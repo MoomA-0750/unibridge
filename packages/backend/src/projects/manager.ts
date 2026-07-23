@@ -1,0 +1,268 @@
+import fs from "fs";
+import path from "path";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import { config } from "../config.js";
+import { startWatcher, stopWatcher } from "./watcher.js";
+
+const execFileAsync = promisify(execFile);
+
+// ---------------------------------------------------------------------------
+// 型定義
+// ---------------------------------------------------------------------------
+
+export type Project = {
+  /** ディレクトリ名（URL セーフなスラッグとして使用） */
+  id: string;
+  /** 表示名（= id と同じ） */
+  name: string;
+  /** 絶対パス */
+  path: string;
+  /** .git があるか */
+  hasGit: boolean;
+  /** origin の remote URL */
+  remoteUrl?: string;
+  /** Assets/ ディレクトリの最終更新日時 */
+  lastModified: string;
+};
+
+type State = {
+  currentProjectId: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// 状態ファイル
+// PROJECTS_ROOT/.boxport-state.json に現在のプロジェクトを永続化する
+// ---------------------------------------------------------------------------
+
+function stateFilePath(): string {
+  return path.join(config.projectsRoot, ".boxport-state.json");
+}
+
+function loadState(): State {
+  try {
+    const raw = fs.readFileSync(stateFilePath(), "utf-8");
+    return JSON.parse(raw) as State;
+  } catch {
+    return { currentProjectId: null };
+  }
+}
+
+function saveState(state: State): void {
+  try {
+    fs.writeFileSync(stateFilePath(), JSON.stringify(state, null, 2), "utf-8");
+  } catch (e) {
+    console.error("[Projects] 状態ファイルの保存に失敗:", e);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// プロジェクトスキャン
+// PROJECTS_ROOT 直下のディレクトリで Assets/ を持つものを Unity プロジェクトと判定
+// ---------------------------------------------------------------------------
+
+async function getRemoteUrl(projectPath: string): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-c", "core.quotepath=false", "remote", "get-url", "origin"],
+      { cwd: projectPath }
+    );
+    return stdout.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function scanProjects(): Promise<Project[]> {
+  const root = config.projectsRoot;
+  if (!fs.existsSync(root)) return [];
+
+  const entries = fs.readdirSync(root, { withFileTypes: true });
+  const projects: Project[] = [];
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    // 隠しディレクトリはスキップ
+    if (entry.name.startsWith(".")) continue;
+
+    const projectPath = path.join(root, entry.name);
+    const assetsDir = path.join(projectPath, "Assets");
+
+    // Assets/ がなければ Unity プロジェクトではない
+    if (!fs.existsSync(assetsDir)) continue;
+
+    const hasGit = fs.existsSync(path.join(projectPath, ".git"));
+    const stat = fs.statSync(assetsDir);
+    const remoteUrl = hasGit ? await getRemoteUrl(projectPath) : undefined;
+
+    projects.push({
+      id: entry.name,
+      name: entry.name,
+      path: projectPath,
+      hasGit,
+      remoteUrl,
+      lastModified: stat.mtime.toISOString(),
+    });
+  }
+
+  // 最終更新日時の新しい順
+  return projects.sort(
+    (a, b) => new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime()
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 現在のプロジェクト管理
+// ---------------------------------------------------------------------------
+
+export function getCurrentProject(): Project | null {
+  const state = loadState();
+  if (!state.currentProjectId) return null;
+
+  const projectPath = path.join(config.projectsRoot, state.currentProjectId);
+  const assetsDir = path.join(projectPath, "Assets");
+
+  // ディレクトリが消えていたら null に戻す
+  if (!fs.existsSync(assetsDir)) {
+    saveState({ currentProjectId: null });
+    return null;
+  }
+
+  const hasGit = fs.existsSync(path.join(projectPath, ".git"));
+  const stat = fs.statSync(assetsDir);
+
+  return {
+    id: state.currentProjectId,
+    name: state.currentProjectId,
+    path: projectPath,
+    hasGit,
+    lastModified: stat.mtime.toISOString(),
+  };
+}
+
+export function setCurrentProject(id: string): Project {
+  // 空文字 = 選択解除
+  if (!id) {
+    saveState({ currentProjectId: null });
+    stopWatcher().catch(() => {});
+    return null as unknown as Project;
+  }
+
+  const projectPath = path.join(config.projectsRoot, id);
+  const assetsDir = path.join(projectPath, "Assets");
+
+  if (!fs.existsSync(assetsDir)) {
+    throw new Error(`プロジェクトが見つかりません: ${id}`);
+  }
+
+  saveState({ currentProjectId: id });
+
+  // ファイル監視を新しいプロジェクトに切り替える（非同期・エラーは握り潰す）
+  startWatcher(projectPath).catch((e) =>
+    console.error("[Projects] watcher 起動失敗:", e)
+  );
+
+  const hasGit = fs.existsSync(path.join(projectPath, ".git"));
+  const stat = fs.statSync(assetsDir);
+
+  console.log(`[Projects] 現在のプロジェクト: ${id} (${projectPath})`);
+
+  return {
+    id,
+    name: id,
+    path: projectPath,
+    hasGit,
+    lastModified: stat.mtime.toISOString(),
+  };
+}
+
+/**
+ * 現在のプロジェクトパスを返す。
+ * 未選択の場合は Error を throw する（各ルートで 409 を返す用途）。
+ */
+export function requireCurrentProjectPath(): string {
+  const p = getCurrentProject();
+  if (!p) {
+    throw new ProjectNotOpenError();
+  }
+  return p.path;
+}
+
+export class ProjectNotOpenError extends Error {
+  constructor() {
+    super("プロジェクトが開かれていません。/api/projects/current で選択してください。");
+    this.name = "ProjectNotOpenError";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// git clone
+// ---------------------------------------------------------------------------
+
+export type CloneOptions = {
+  /** clone する git URL */
+  url: string;
+  /**
+   * PROJECTS_ROOT 内のディレクトリ名。
+   * 省略時は URL の末尾から自動生成（例: foo/bar.git → bar）
+   */
+  name?: string;
+};
+
+export async function cloneProject(
+  opts: CloneOptions,
+  onProgress?: (line: string) => void
+): Promise<Project> {
+  const dirName = opts.name ?? inferDirName(opts.url);
+  const dest = path.join(config.projectsRoot, dirName);
+
+  if (fs.existsSync(dest)) {
+    throw new Error(`${dirName} はすでに存在します`);
+  }
+
+  onProgress?.(`[Clone] git clone ${opts.url} → ${dest}`);
+
+  await new Promise<void>((resolve, reject) => {
+    const proc = execFile(
+      "git",
+      ["clone", "--progress", opts.url, dest],
+      (err) => {
+        if (err) reject(new Error(`git clone failed: ${err.message}`));
+        else resolve();
+      }
+    );
+    // git clone は進捗を stderr に出す
+    proc.stderr?.on("data", (chunk: Buffer) => {
+      for (const line of chunk.toString().split(/\r?\n/)) {
+        if (line.trim()) onProgress?.(line);
+      }
+    });
+  });
+
+  // clone 後に Assets/ が存在しない = Unity プロジェクトではない
+  const assetsDir = path.join(dest, "Assets");
+  if (!fs.existsSync(assetsDir)) {
+    // clone したが Unity プロジェクトでない場合は警告だけ出してそのまま返す
+    onProgress?.(`[Clone] 警告: Assets/ が見つかりません（Unity プロジェクトではないかもしれません）`);
+  }
+
+  onProgress?.(`[Clone] 完了: ${dirName}`);
+
+  return {
+    id: dirName,
+    name: dirName,
+    path: dest,
+    hasGit: true,
+    remoteUrl: opts.url,
+    lastModified: new Date().toISOString(),
+  };
+}
+
+function inferDirName(url: string): string {
+  return url
+    .replace(/\.git$/, "")
+    .split("/")
+    .filter(Boolean)
+    .pop() ?? "project";
+}

@@ -1,0 +1,76 @@
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
+import dotenv from "dotenv";
+
+// ---------------------------------------------------------------------------
+// .env をロード（packages/backend/.env が存在すれば読み込む）
+// ---------------------------------------------------------------------------
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, "..", ".env") });
+
+// ---------------------------------------------------------------------------
+// 環境変数から設定を読み込む。未設定の場合はデフォルト値を使用。
+// ---------------------------------------------------------------------------
+
+/** Windows 絶対パスを安全に解決する（CWD が誤って付与されないようにする） */
+function resolveAbsolute(p: string): string {
+  if (path.isAbsolute(p)) return path.normalize(p);
+  return path.resolve(p);
+}
+
+// projectsRoot を先に確定させてサムネイルディレクトリのデフォルト値に使う
+const _projectsRoot = resolveAbsolute(
+  process.env.PROJECTS_ROOT ??
+  (process.env.UNITY_PROJECT_PATH
+    ? path.dirname(process.env.UNITY_PROJECT_PATH)
+    : path.join(os.homedir(), "UnityProjects"))
+);
+
+export const config = {
+  /** サーバーがListenするポート */
+  port: Number(process.env.PORT ?? 3001),
+
+  /** Redis接続情報 */
+  redis: {
+    host: process.env.REDIS_HOST ?? "127.0.0.1",
+    port: Number(process.env.REDIS_PORT ?? 6379),
+  },
+
+  /** Unity Editor の実行ファイルパス */
+  unityEditorPath: resolveAbsolute(
+    process.env.UNITY_EDITOR_PATH ??
+    (os.platform() === "win32"
+      ? "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.22f1\\Editor\\Unity.exe"
+      : "/usr/bin/unity-editor")
+  ),
+
+  /**
+   * 全 Unity プロジェクトを置く親ディレクトリ。
+   * UNITY_PROJECT_PATH が指定されている場合はその親を使う（後方互換）。
+   */
+  projectsRoot: _projectsRoot,
+
+  /** プロジェクトごとのサムネイル画像を保存するディレクトリ */
+  thumbnailsDir: resolveAbsolute(
+    process.env.THUMBNAIL_DIR ?? path.join(_projectsRoot, ".boxport-thumbnails")
+  ),
+
+  /** スクリーンショットの出力先ディレクトリ */
+  screenshotDir: resolveAbsolute(
+    process.env.SCREENSHOT_DIR ??
+    path.join(os.tmpdir(), "boxport", "screenshots")
+  ),
+
+  /** Gitea サーバーのベース URL */
+  giteaBaseUrl: process.env.GITEA_BASE_URL ?? "http://localhost:3000",
+
+  /** Gitea アクセストークン */
+  giteaToken: process.env.GITEA_TOKEN ?? "",
+} as const;
+
+// 起動時ログ
+console.log("[Config] UNITY_EDITOR_PATH:", config.unityEditorPath);
+console.log("[Config] PROJECTS_ROOT    :", config.projectsRoot);
+console.log("[Config] THUMBNAIL_DIR    :", config.thumbnailsDir);
+console.log("[Config] SCREENSHOT_DIR   :", config.screenshotDir);

@@ -1,0 +1,379 @@
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
+import {
+  allRegistries,
+  addUserRegistry,
+  removeUserRegistry,
+  fetchRegistry,
+  loadVccUserRepos,
+  syncAlcomRepos,
+  clearCache,
+  latestVersion,
+} from "../vpm/registry.js";
+import {
+  resolvePackageStatuses,
+  installedPackages,
+  installPackage,
+} from "../vpm/manifest.js";
+import {
+  isVrcgetAvailable,
+  vrcgetOutdated,
+  vrcgetInstall,
+  vrcgetRemove,
+  vrcgetUpdate,
+  vrcgetRepoUpdate,
+} from "../vpm/vrcget.js";
+import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
+
+export const vpmRouter = new Hono();
+
+// ProjectNotOpenError を 409 に変換、その他は 500 でメッセージを返す
+vpmRouter.onError((err, c) => {
+  if (err instanceof ProjectNotOpenError) return c.json({ error: err.message }, 409);
+  console.error("[VPM] error:", err);
+  return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/vpm/tools
+// vrc-get など利用可能なツールの状態を返す
+// ---------------------------------------------------------------------------
+vpmRouter.get("/tools", async (c) => {
+  const vrcget = await isVrcgetAvailable();
+  return c.json({
+    vrcget: {
+      available: vrcget,
+      description: "https://github.com/vrc-get/vrc-get からインストール可能",
+    },
+  });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/vpm/registries
+// ---------------------------------------------------------------------------
+vpmRouter.get("/registries", (c) => {
+  const registries = allRegistries();
+  const vccRepos = loadVccUserRepos();
+  return c.json({ registries, vccRepos });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/registries/sync-alcom
+// ---------------------------------------------------------------------------
+vpmRouter.post("/registries/sync-alcom", (c) => {
+  const added = syncAlcomRepos();
+  const registries = allRegistries();
+  return c.json({ added, registries });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/registries
+// ---------------------------------------------------------------------------
+vpmRouter.post(
+  "/registries",
+  zValidator("json", z.object({
+    name: z.string().min(1),
+    url: z.string().url(),
+  })),
+  (c) => {
+    const { name, url } = c.req.valid("json");
+    const updated = addUserRegistry(name, url);
+    return c.json({ registries: updated });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// DELETE /api/vpm/registries
+// ---------------------------------------------------------------------------
+vpmRouter.delete(
+  "/registries",
+  zValidator("json", z.object({ url: z.string().url() })),
+  (c) => {
+    const { url } = c.req.valid("json");
+    const updated = removeUserRegistry(url);
+    return c.json({ registries: updated });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/registries/update-cache
+// vrc-get があれば repo update、なければ HTTP フェッチでキャッシュを更新する
+// ---------------------------------------------------------------------------
+vpmRouter.post("/registries/update-cache", async (c) => {
+  return streamSSE(c, async (stream) => {
+    const hasVrcget = await isVrcgetAvailable();
+
+    if (hasVrcget) {
+      await stream.writeSSE({ event: "log", data: "vrc-get repo update を実行中..." });
+      await vrcgetRepoUpdate(async (line) => {
+        await stream.writeSSE({ event: "log", data: line });
+      });
+      clearCache(); // インメモリキャッシュもクリア
+      await stream.writeSSE({ event: "done", data: JSON.stringify({ method: "vrc-get" }) });
+    } else {
+      // HTTP で全レジストリを再取得
+      clearCache();
+      await stream.writeSSE({ event: "log", data: "HTTP でレジストリを再取得中..." });
+      const registries = allRegistries();
+      let ok = 0, fail = 0;
+      for (const reg of registries) {
+        try {
+          await fetchRegistry(reg.url, reg.localPath);
+          ok++;
+          await stream.writeSSE({ event: "log", data: `✓ ${reg.name}` });
+        } catch (e) {
+          fail++;
+          await stream.writeSSE({ event: "log", data: `✗ ${reg.name}: ${e}` });
+        }
+      }
+      await stream.writeSSE({
+        event: "done",
+        data: JSON.stringify({ method: "http", ok, fail }),
+      });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/vpm/packages?registry=<url>
+// ---------------------------------------------------------------------------
+vpmRouter.get("/packages", async (c) => {
+  const registryUrl = c.req.query("registry");
+  if (!registryUrl) return c.json({ error: "registry query param is required" }, 400);
+
+  const reg = allRegistries().find((r) => r.url === registryUrl);
+  const registry = await fetchRegistry(registryUrl, reg?.localPath);
+
+  const packages = Object.entries(registry.packages).map(([id, pkg]) => {
+    const latest = latestVersion(pkg);
+    const info = pkg.versions[latest];
+    return {
+      id,
+      displayName: info?.displayName ?? id,
+      latestVersion: latest,
+      description: info?.description,
+      url: info?.url,
+      unity: info?.unity,
+    };
+  }).sort((a, b) => a.id.localeCompare(b.id));
+
+  return c.json({ registryName: registry.name, count: packages.length, packages });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/vpm/packages/:id/versions?registry=<url>
+// ---------------------------------------------------------------------------
+vpmRouter.get("/packages/:id/versions", async (c) => {
+  const packageId = c.req.param("id");
+  const registryUrl = c.req.query("registry");
+  if (!registryUrl) return c.json({ error: "registry query param is required" }, 400);
+
+  const reg = allRegistries().find((r) => r.url === registryUrl);
+  const registry = await fetchRegistry(registryUrl, reg?.localPath);
+  const pkg = registry.packages[packageId];
+  if (!pkg) return c.json({ error: `Package not found: ${packageId}` }, 404);
+
+  const versions = Object.entries(pkg.versions)
+    .map(([ver, info]) => ({
+      version: ver,
+      url: info.url,
+      unity: info.unity,
+      dependencies: info.dependencies,
+    }))
+    .sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+
+  return c.json({ id: packageId, versions });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/vpm/installed
+// ---------------------------------------------------------------------------
+vpmRouter.get("/installed", (c) => {
+  const projectPath = requireCurrentProjectPath();
+  const map = installedPackages(projectPath);
+  const packages = [...map.entries()].map(([id, version]) => ({ id, version }));
+  return c.json({ count: packages.length, packages });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/vpm/status
+// vrc-get があれば outdated コマンドで高速取得、なければ HTTP 比較
+// ---------------------------------------------------------------------------
+vpmRouter.get("/status", async (c) => {
+  const projectPath = requireCurrentProjectPath();
+  const hasVrcget = await isVrcgetAvailable();
+
+  if (hasVrcget) {
+    // vrc-get outdated は依存解決済みの正確な比較をしてくれる
+    const [outdated, installed] = await Promise.all([
+      vrcgetOutdated(projectPath).catch(() => []),
+      installedPackages(projectPath),
+    ]);
+
+    // レジストリから displayName を取得（ALCOM ローカルキャッシュがあれば即時）
+    const displayNames = new Map<string, string>();
+    await Promise.allSettled(
+      allRegistries().map(async (reg) => {
+        try {
+          const registry = await fetchRegistry(reg.url, reg.localPath);
+          for (const [pkgId, pkgEntry] of Object.entries(registry.packages)) {
+            if (!displayNames.has(pkgId)) {
+              const latest = latestVersion(pkgEntry);
+              const info = pkgEntry.versions[latest];
+              if (info?.displayName) displayNames.set(pkgId, info.displayName);
+            }
+          }
+        } catch { /* ネットワーク不可などはスキップ */ }
+      })
+    );
+
+    const outdatedMap = new Map(
+      outdated.map((e) => [e.name, e.latest_version])
+    );
+
+    const packages = [...installed.entries()].map(([id, version]) => ({
+      id,
+      displayName: displayNames.get(id) ?? id,
+      installedVersion: version,
+      latestVersion: outdatedMap.get(id) ?? version,
+      updateAvailable: outdatedMap.has(id),
+      installed: true,
+      source: "vpm" as const,
+      engine: "vrc-get",
+    }));
+
+    return c.json({
+      engine: "vrc-get",
+      installed: packages.length,
+      updatable: outdated.length,
+      packages,
+    });
+  }
+
+  // フォールバック: HTTP 比較（レジストリ取得が失敗してもスキップして続行）
+  try {
+    const statuses = await resolvePackageStatuses(projectPath);
+    return c.json({
+      engine: "http",
+      installed: statuses.filter((s) => s.installed).length,
+      updatable: statuses.filter((s) => s.updateAvailable).length,
+      packages: statuses,
+    });
+  } catch (e) {
+    return c.json({
+      engine: "http",
+      error: `レジストリ取得中にエラーが発生しました: ${e instanceof Error ? e.message : String(e)}`,
+      installed: 0,
+      updatable: 0,
+      packages: [],
+    }, 200); // エラーでも 200 で返して詳細はメッセージで伝える
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/install  — SSE でログ配信
+// ---------------------------------------------------------------------------
+vpmRouter.post(
+  "/install",
+  zValidator("json", z.object({
+    packageId: z.string().min(1),
+    version: z.string().optional(),
+  })),
+  async (c) => {
+    const { packageId, version } = c.req.valid("json");
+    const projectPath = requireCurrentProjectPath();
+    const hasVrcget = await isVrcgetAvailable();
+
+    return streamSSE(c, async (stream) => {
+      await stream.writeSSE({
+        event: "start",
+        data: JSON.stringify({ packageId, version, engine: hasVrcget ? "vrc-get" : "fallback" }),
+      });
+
+      try {
+        if (hasVrcget) {
+          await vrcgetInstall(projectPath, packageId, version, async (line) => {
+            if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
+          });
+          await stream.writeSSE({
+            event: "done",
+            data: JSON.stringify({ success: true, engine: "vrc-get" }),
+          });
+        } else {
+          const result = await installPackage(
+            projectPath, packageId, version,
+            async (line) => {
+              if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
+            }
+          );
+          await stream.writeSSE({ event: "done", data: JSON.stringify(result) });
+        }
+      } catch (e) {
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({ success: false, error: String(e) }),
+        });
+      }
+    });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// DELETE /api/vpm/packages/:id  — パッケージを削除（vrc-get 必須）
+// ---------------------------------------------------------------------------
+vpmRouter.delete("/packages/:id", async (c) => {
+  const packageId = c.req.param("id");
+  const projectPath = requireCurrentProjectPath();
+
+  return streamSSE(c, async (stream) => {
+    try {
+      await vrcgetRemove(projectPath, packageId, async (line) => {
+        if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
+      });
+      await stream.writeSSE({
+        event: "done",
+        data: JSON.stringify({ success: true, packageId }),
+      });
+    } catch (e) {
+      await stream.writeSSE({
+        event: "done",
+        data: JSON.stringify({ success: false, error: String(e) }),
+      });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/update-all  — 全パッケージを更新（vrc-get 必須）
+// ---------------------------------------------------------------------------
+vpmRouter.post("/update-all", async (c) => {
+  const projectPath = requireCurrentProjectPath();
+
+  return streamSSE(c, async (stream) => {
+    try {
+      await vrcgetUpdate(projectPath, async (line) => {
+        if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
+      });
+      await stream.writeSSE({
+        event: "done",
+        data: JSON.stringify({ success: true }),
+      });
+    } catch (e) {
+      await stream.writeSSE({
+        event: "done",
+        data: JSON.stringify({ success: false, error: String(e) }),
+      });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/cache/clear
+// ---------------------------------------------------------------------------
+vpmRouter.post("/cache/clear", (c) => {
+  const url = c.req.query("registry");
+  clearCache(url);
+  return c.json({ cleared: url ?? "all" });
+});

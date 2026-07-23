@@ -1,0 +1,314 @@
+import { Hono } from "hono";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
+import * as local from "../git/local.js";
+import * as gitea from "../git/gitea.js";
+import { ProjectNotOpenError } from "../projects/manager.js";
+
+// ---------------------------------------------------------------------------
+// /api/git
+//
+// ローカル操作 (git CLI)  → /api/git/local/*
+// Gitea リモート操作      → /api/git/remote/*
+// ---------------------------------------------------------------------------
+
+export const gitRouter = new Hono();
+
+// ProjectNotOpenError を 409 に変換するミドルウェア
+gitRouter.onError((err, c) => {
+  if (err instanceof ProjectNotOpenError) {
+    return c.json({ error: err.message }, 409);
+  }
+  throw err;
+});
+
+// ---------------------------------------------------------------------------
+// ヘルパー: owner/repo をクエリパラメータまたは git remote から解決する
+// クエリで明示された場合はそちらを優先し、省略時は origin URL から自動検出する
+// ---------------------------------------------------------------------------
+async function resolveOwnerRepo(
+  ownerQ: string | undefined,
+  repoQ: string | undefined
+): Promise<{ owner: string; repo: string }> {
+  if (ownerQ && repoQ) return { owner: ownerQ, repo: repoQ };
+
+  const detected = await local.detectGiteaRepo();
+  if (!detected) {
+    throw new Error(
+      "owner/repo が指定されておらず、git remote からも自動検出できませんでした"
+    );
+  }
+  return { owner: detected.owner, repo: detected.repo };
+}
+
+// ============================================================
+// ローカル git 操作
+// ============================================================
+
+/**
+ * GET /api/git/local/status
+ * 変更ファイル一覧 + 現在のブランチ + リモート一覧
+ */
+gitRouter.get("/local/status", async (c) => {
+  const [files, branch, remotes] = await Promise.all([
+    local.localStatus(),
+    local.currentBranch(),
+    local.localRemotes(),
+  ]);
+  return c.json({ branch, remotes, files });
+});
+
+/**
+ * GET /api/git/local/log?limit=30
+ * ローカルコミット履歴
+ */
+gitRouter.get("/local/log", async (c) => {
+  const limit = Number(c.req.query("limit") ?? 30);
+  const commits = await local.localLog(Math.min(limit, 200));
+  return c.json({ commits });
+});
+
+/**
+ * GET /api/git/local/branches
+ * ローカル + リモートブランチ一覧
+ */
+gitRouter.get("/local/branches", async (c) => {
+  const branches = await local.localBranches();
+  return c.json({ branches });
+});
+
+/**
+ * GET /api/git/local/diff?file=Assets/foo.unity&staged=false&context=3
+ * ファイル diff（全体または個別ファイル）
+ */
+gitRouter.get("/local/diff", async (c) => {
+  const filePath = c.req.query("file");
+  const staged = c.req.query("staged") === "true";
+  const context = Number(c.req.query("context") ?? 3);
+
+  const [patch, stat] = await Promise.all([
+    local.localDiff({ filePath, staged, context }),
+    local.localDiffStat(staged),
+  ]);
+
+  return c.json({ patch, stat });
+});
+
+/**
+ * POST /api/git/local/checkout
+ * ブランチをチェックアウト（create=true で新規作成）
+ */
+gitRouter.post(
+  "/local/checkout",
+  zValidator("json", z.object({
+    branch: z.string().min(1),
+    create: z.boolean().optional(),
+  })),
+  async (c) => {
+    const { branch, create = false } = c.req.valid("json");
+    await local.localCheckout(branch, create);
+    return c.json({ branch, created: create });
+  }
+);
+
+/**
+ * POST /api/git/local/stage
+ * ファイルをステージ（git add）
+ */
+gitRouter.post(
+  "/local/stage",
+  zValidator("json", z.object({
+    files: z.array(z.string().min(1)).min(1),
+  })),
+  async (c) => {
+    const { files } = c.req.valid("json");
+    await local.localAdd(files);
+    return c.json({ staged: files });
+  }
+);
+
+/**
+ * POST /api/git/local/commit
+ * ステージ済みファイルをコミット
+ */
+gitRouter.post(
+  "/local/commit",
+  zValidator("json", z.object({
+    message: z.string().min(1),
+    /** 省略時はすでにステージ済みのものをコミット。指定時は add → commit を一括実行 */
+    files: z.array(z.string()).optional(),
+  })),
+  async (c) => {
+    const { message, files } = c.req.valid("json");
+    if (files && files.length > 0) {
+      await local.localAdd(files);
+    }
+    const { hash } = await local.localCommit(message);
+    return c.json({ hash, message });
+  }
+);
+
+/**
+ * POST /api/git/local/push
+ * リモートに push
+ */
+gitRouter.post(
+  "/local/push",
+  zValidator("json", z.object({
+    remote: z.string().optional(),
+    branch: z.string().optional(),
+  })),
+  async (c) => {
+    const { remote = "origin", branch } = c.req.valid("json");
+    const output = await local.localPush(remote, branch);
+    return c.json({ output });
+  }
+);
+
+/**
+ * POST /api/git/local/pull
+ * リモートから pull
+ */
+gitRouter.post(
+  "/local/pull",
+  zValidator("json", z.object({
+    remote: z.string().optional(),
+    branch: z.string().optional(),
+  })),
+  async (c) => {
+    const { remote = "origin", branch } = c.req.valid("json");
+    const output = await local.localPull(remote, branch);
+    return c.json({ output });
+  }
+);
+
+// ============================================================
+// Gitea リモート操作
+// ============================================================
+
+/**
+ * GET /api/git/remote/ping
+ * Gitea への疎通確認（トークン検証）
+ */
+gitRouter.get("/remote/ping", async (c) => {
+  try {
+    const user = await gitea.getAuthenticatedUser();
+    return c.json({ ok: true, user });
+  } catch (e) {
+    return c.json({ ok: false, error: String(e) }, 502);
+  }
+});
+
+/**
+ * GET /api/git/remote/repo?owner=x&repo=y  (owner/repo 省略時は自動検出)
+ * リポジトリ情報
+ */
+gitRouter.get("/remote/repo", async (c) => {
+  const { owner, repo } = await resolveOwnerRepo(
+    c.req.query("owner"), c.req.query("repo")
+  );
+  const data = await gitea.getRepo(owner, repo);
+  return c.json({ _resolved: { owner, repo }, ...data });
+});
+
+/**
+ * GET /api/git/remote/branches?owner=x&repo=y  (省略可)
+ * Gitea のブランチ一覧
+ */
+gitRouter.get("/remote/branches", async (c) => {
+  const { owner, repo } = await resolveOwnerRepo(
+    c.req.query("owner"), c.req.query("repo")
+  );
+  const branches = await gitea.getBranches(owner, repo);
+  return c.json({ owner, repo, branches });
+});
+
+/**
+ * GET /api/git/remote/commits?branch=main&limit=30  (owner/repo 省略可)
+ * Gitea のコミット履歴
+ */
+gitRouter.get("/remote/commits", async (c) => {
+  const { owner, repo } = await resolveOwnerRepo(
+    c.req.query("owner"), c.req.query("repo")
+  );
+  const branch = c.req.query("branch");
+  const limit = Number(c.req.query("limit") ?? 30);
+  const commits = await gitea.getCommits(owner, repo, { branch, limit });
+  return c.json({ owner, repo, commits });
+});
+
+/**
+ * GET /api/git/remote/file?path=Assets/foo.unity&ref=main  (owner/repo 省略可)
+ * Gitea からファイル内容を取得
+ */
+gitRouter.get("/remote/file", async (c) => {
+  const path = c.req.query("path");
+  if (!path) return c.json({ error: "path is required" }, 400);
+
+  const { owner, repo } = await resolveOwnerRepo(
+    c.req.query("owner"), c.req.query("repo")
+  );
+  const ref = c.req.query("ref");
+  const file = await gitea.getFileContent(owner, repo, path, ref);
+  return c.json({ owner, repo, ...file });
+});
+
+/**
+ * PUT /api/git/remote/file
+ * Gitea 上のファイルを更新してコミット（owner/repo 省略可）
+ */
+gitRouter.put(
+  "/remote/file",
+  zValidator("json", z.object({
+    owner: z.string().optional(),
+    repo: z.string().optional(),
+    filePath: z.string(),
+    content: z.string(),
+    message: z.string().min(1),
+    sha: z.string(),
+    branch: z.string().optional(),
+    authorName: z.string().optional(),
+    authorEmail: z.string().optional(),
+  })),
+  async (c) => {
+    const body = c.req.valid("json");
+    const { owner, repo } = await resolveOwnerRepo(body.owner, body.repo);
+    const result = await gitea.updateFile({ ...body, owner, repo });
+    return c.json(result);
+  }
+);
+
+/**
+ * GET /api/git/remote/prs?state=open  (owner/repo 省略可)
+ * Pull Request 一覧
+ */
+gitRouter.get("/remote/prs", async (c) => {
+  const { owner, repo } = await resolveOwnerRepo(
+    c.req.query("owner"), c.req.query("repo")
+  );
+  const state = (c.req.query("state") ?? "open") as "open" | "closed" | "all";
+  const prs = await gitea.getPullRequests(owner, repo, state);
+  return c.json({ owner, repo, prs });
+});
+
+/**
+ * POST /api/git/remote/prs
+ * Pull Request を作成（owner/repo 省略可）
+ */
+gitRouter.post(
+  "/remote/prs",
+  zValidator("json", z.object({
+    owner: z.string().optional(),
+    repo: z.string().optional(),
+    title: z.string().min(1),
+    body: z.string().optional(),
+    head: z.string().min(1),
+    base: z.string().min(1),
+  })),
+  async (c) => {
+    const body = c.req.valid("json");
+    const { owner, repo } = await resolveOwnerRepo(body.owner, body.repo);
+    const pr = await gitea.createPullRequest({ ...body, owner, repo });
+    return c.json(pr);
+  }
+);

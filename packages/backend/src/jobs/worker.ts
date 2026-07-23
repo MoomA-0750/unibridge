@@ -1,0 +1,136 @@
+import { Worker, type Job } from "bullmq";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import fs from "fs";
+import path from "path";
+import { redis } from "../redis.js";
+import { config } from "../config.js";
+import { runUnityJob } from "../unity/process.js";
+import { getCurrentProject } from "../projects/manager.js";
+import { QUEUE_NAME } from "./queue.js";
+import type { AnyJobData } from "./types.js";
+
+const execFileAsync = promisify(execFile);
+
+// ---------------------------------------------------------------------------
+// BullMQ ワーカー：ジョブを順番に処理する
+// ---------------------------------------------------------------------------
+
+export function startWorker() {
+  const worker = new Worker<AnyJobData>(
+    QUEUE_NAME,
+    async (job: Job<AnyJobData>) => {
+      const { name } = job.data;
+      await job.log(`[Worker] start job: ${name} (id=${job.id})`);
+
+      const onLog = async (line: string) => {
+        await job.log(line);
+      };
+
+      switch (name) {
+        case "screenshot":
+          await runUnityJob(
+            {
+              executeMethod: "BoxportTools.CaptureScreenshot",
+              extraArgs: job.data.scenePath
+                ? ["-scenePath", job.data.scenePath]
+                : [],
+            },
+            onLog
+          );
+          // スクリーンショットを現在のプロジェクトのサムネイルとして保存
+          {
+            const current = getCurrentProject();
+            if (current) {
+              const srcPath = path.join(config.screenshotDir, "latest.png");
+              if (fs.existsSync(srcPath)) {
+                fs.mkdirSync(config.thumbnailsDir, { recursive: true });
+                const destPath = path.join(config.thumbnailsDir, `${current.id}.png`);
+                fs.copyFileSync(srcPath, destPath);
+                await onLog(`[Worker] Thumbnail saved: ${destPath}`);
+              }
+            }
+          }
+          break;
+
+        case "fbx-import":
+          await runUnityJob(
+            {
+              executeMethod: "BoxportTools.ImportFbx",
+              extraArgs: ["-fbxPath", job.data.fbxPath],
+            },
+            onLog
+          );
+          break;
+
+        case "scene-build":
+          await runUnityJob(
+            {
+              executeMethod: "BoxportTools.BuildScene",
+              extraArgs: ["-scenePath", job.data.scenePath],
+            },
+            onLog
+          );
+          break;
+
+        case "package-import":
+          await runUnityJob(
+            {
+              executeMethod: "BoxportTools.ImportPackage",
+              extraArgs: ["-packagePath", job.data.packagePath],
+            },
+            onLog
+          );
+          break;
+
+        case "list-scenes":
+          await runUnityJob(
+            { executeMethod: "BoxportTools.ListScenes" },
+            onLog
+          );
+          break;
+
+        case "git-pull": {
+          // git pull は Unity を起動しないので直接実行する
+          const { projectPath, remote = "origin", branch } = job.data;
+          const args = ["-c", "core.quotepath=false", "pull", remote];
+          if (branch) args.push(branch);
+
+          await onLog(`[git] git pull ${remote}${branch ? ` ${branch}` : ""} in ${projectPath}`);
+
+          const { stdout, stderr } = await execFileAsync("git", args, {
+            cwd: projectPath,
+            maxBuffer: 2 * 1024 * 1024,
+          }).catch((e: { stdout?: string; stderr?: string; message: string }) => {
+            throw new Error(e.stderr ?? e.message);
+          });
+
+          for (const line of (stdout + stderr).split(/\r?\n/)) {
+            if (line.trim()) await onLog(line);
+          }
+          break;
+        }
+
+        default:
+          throw new Error(`Unknown job name: ${(job.data as AnyJobData).name}`);
+      }
+
+      await job.log(`[Worker] completed: ${name}`);
+    },
+    {
+      connection: redis,
+      concurrency: 1,
+    }
+  );
+
+  worker.on("completed", (job) => {
+    console.log(`[Worker] job completed: ${job.id} (${job.data.name})`);
+  });
+
+  worker.on("failed", (job, err) => {
+    console.error(`[Worker] job failed: ${job?.id} (${job?.data?.name}): ${err.message}`);
+  });
+
+  console.log("[Worker] started, waiting for jobs...");
+  return worker;
+}

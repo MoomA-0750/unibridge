@@ -1,0 +1,355 @@
+import { execFile } from "child_process";
+import { promisify } from "util";
+import { requireCurrentProjectPath } from "../projects/manager.js";
+
+const execFileAsync = promisify(execFile);
+
+// ---------------------------------------------------------------------------
+// ローカル git CLI ラッパー
+// すべての操作は config.unityProjectPath を cwd として実行する
+// ---------------------------------------------------------------------------
+
+/** git コマンドを実行して stdout を返す */
+async function git(...args: string[]): Promise<string> {
+  // core.quotepath=false: 日本語などの非ASCII文字をオクタルエスケープしない
+  const { stdout } = await execFileAsync(
+    "git",
+    ["-c", "core.quotepath=false", ...args],
+    {
+      cwd: requireCurrentProjectPath(),
+      maxBuffer: 10 * 1024 * 1024,
+    }
+  );
+  return stdout.trimEnd();
+}
+
+// ---------------------------------------------------------------------------
+// 型定義
+// ---------------------------------------------------------------------------
+
+export type FileStatus =
+  | "modified"    // M
+  | "added"       // A
+  | "deleted"     // D
+  | "renamed"     // R
+  | "untracked"   // ?
+  | "staged"      // index のみ変更
+  | "conflict"    // U / AA / DD
+  | "other";
+
+export type ChangedFile = {
+  path: string;
+  /** 元のパス（リネーム時のみ） */
+  originalPath?: string;
+  status: FileStatus;
+  /** index (staged) 側の変化 */
+  staged: boolean;
+  /** worktree 側の変化 */
+  unstaged: boolean;
+};
+
+export type CommitInfo = {
+  hash: string;
+  shortHash: string;
+  subject: string;
+  author: string;
+  email: string;
+  date: string;   // ISO 8601
+};
+
+export type BranchInfo = {
+  name: string;
+  current: boolean;
+  remote: boolean;
+  upstream?: string;
+};
+
+export type DiffStat = {
+  path: string;
+  insertions: number;
+  deletions: number;
+};
+
+// ---------------------------------------------------------------------------
+// 実装
+// ---------------------------------------------------------------------------
+
+/** git status --porcelain=v1 をパースして変更ファイル一覧を返す */
+export async function localStatus(): Promise<ChangedFile[]> {
+  let out: string;
+  try {
+    out = await git("status", "--porcelain=v1", "-u");
+  } catch (e) {
+    throw new Error(`git status failed: ${e}`);
+  }
+
+  if (!out) return [];
+
+  return out.split("\n").map((line): ChangedFile => {
+    const xy = line.slice(0, 2);        // "XY" (index, worktree)
+    const rest = line.slice(3);
+
+    const x = xy[0]; // index  状態
+    const y = xy[1]; // worktree 状態
+
+    let status: FileStatus;
+    if (xy === "??") status = "untracked";
+    else if (x === "U" || y === "U" || xy === "AA" || xy === "DD") status = "conflict";
+    else if (x === "R" || y === "R") status = "renamed";
+    else if (x === "A") status = "added";
+    else if (x === "D" || y === "D") status = "deleted";
+    else if (x === "M" || y === "M") status = "modified";
+    else status = "other";
+
+    // リネームの場合は "new -> old" 形式
+    const [rawPath, rawOriginalPath] = rest.includes(" -> ")
+      ? rest.split(" -> ").reverse()
+      : [rest, undefined];
+
+    // git が稀に残す先頭・末尾クォートを除去
+    const unquote = (s: string) => s.trim().replace(/^"|"$/g, "");
+
+    return {
+      path: unquote(rawPath),
+      originalPath: rawOriginalPath ? unquote(rawOriginalPath) : undefined,
+      status,
+      staged: x !== " " && x !== "?",
+      unstaged: y !== " " && y !== "?",
+    };
+  });
+}
+
+/** git log でコミット履歴を返す */
+export async function localLog(limit = 30): Promise<CommitInfo[]> {
+  const fmt = "%H%x1f%h%x1f%s%x1f%an%x1f%ae%x1f%aI";
+  let out: string;
+  try {
+    out = await git("log", `--max-count=${limit}`, `--format=${fmt}`);
+  } catch (e) {
+    throw new Error(`git log failed: ${e}`);
+  }
+
+  if (!out) return [];
+
+  return out.split("\n").map((line) => {
+    const [hash, shortHash, subject, author, email, date] = line.split("\x1f");
+    return { hash, shortHash, subject, author, email, date };
+  });
+}
+
+/** ローカルブランチ一覧（現在のブランチ・upstream 含む） */
+export async function localBranches(): Promise<BranchInfo[]> {
+  let out: string;
+  try {
+    out = await git(
+      "branch",
+      "--list",
+      "--all",
+      "--format=%(HEAD)|%(refname:short)|%(upstream:short)"
+    );
+  } catch (e) {
+    throw new Error(`git branch failed: ${e}`);
+  }
+
+  if (!out) return [];
+
+  return out.split("\n")
+    .filter(Boolean)
+    .map((line): BranchInfo => {
+      const [head, name, upstream] = line.split("|");
+      const isRemote = name.startsWith("remotes/");
+      return {
+        name: isRemote ? name.replace(/^remotes\//, "") : name,
+        current: head === "*",
+        remote: isRemote,
+        upstream: upstream || undefined,
+      };
+    });
+}
+
+/** ブランチをチェックアウト（存在しなければ -b で作成） */
+export async function localCheckout(branch: string, create = false): Promise<void> {
+  try {
+    if (create) {
+      await git("checkout", "-b", branch);
+    } else {
+      await git("checkout", branch);
+    }
+  } catch (e) {
+    throw new Error(`git checkout failed: ${e}`);
+  }
+}
+
+/** 指定ファイル（または全体）の diff を返す */
+export async function localDiff(opts: {
+  filePath?: string;
+  staged?: boolean;
+  context?: number;
+}): Promise<string> {
+  const args = ["diff", `--unified=${opts.context ?? 3}`];
+  if (opts.staged) args.push("--staged");
+  if (opts.filePath) args.push("--", opts.filePath);
+
+  try {
+    return await git(...args);
+  } catch (e) {
+    throw new Error(`git diff failed: ${e}`);
+  }
+}
+
+/** diff --stat を返す（変更ファイルと行数） */
+export async function localDiffStat(staged = false): Promise<DiffStat[]> {
+  const args = ["diff", "--numstat"];
+  if (staged) args.push("--staged");
+
+  let out: string;
+  try {
+    out = await git(...args);
+  } catch (e) {
+    throw new Error(`git diff --numstat failed: ${e}`);
+  }
+
+  if (!out) return [];
+
+  return out.split("\n").filter(Boolean).map((line) => {
+    const [ins, del, path] = line.split("\t");
+    return {
+      path,
+      insertions: Number(ins) || 0,
+      deletions: Number(del) || 0,
+    };
+  });
+}
+
+/** ファイルをステージ（git add） */
+export async function localAdd(files: string[]): Promise<void> {
+  if (files.length === 0) return;
+  try {
+    await git("add", "--", ...files);
+  } catch (e) {
+    throw new Error(`git add failed: ${e}`);
+  }
+}
+
+/** ステージ済みファイルのコミット */
+export async function localCommit(message: string): Promise<{ hash: string }> {
+  let out: string;
+  try {
+    out = await git("commit", "-m", message);
+  } catch (e) {
+    throw new Error(`git commit failed: ${e}`);
+  }
+
+  // "master abc1234" のような行から hash を抽出
+  const match = out.match(/\[.+ ([0-9a-f]+)\]/);
+  return { hash: match?.[1] ?? "unknown" };
+}
+
+/** push */
+export async function localPush(remote = "origin", branch?: string): Promise<string> {
+  const args = ["push", remote];
+  if (branch) args.push(branch);
+  try {
+    // push は stderr にも出るので両方取る
+    const { stdout, stderr } = await execFileAsync("git", args, {
+      cwd: requireCurrentProjectPath(),
+    });
+    return (stdout + stderr).trimEnd();
+  } catch (e: unknown) {
+    const err = e as { stdout?: string; stderr?: string; message?: string };
+    throw new Error(`git push failed: ${err.stderr ?? err.message ?? String(e)}`);
+  }
+}
+
+/** pull */
+export async function localPull(remote = "origin", branch?: string): Promise<string> {
+  const args = ["pull", remote];
+  if (branch) args.push(branch);
+  try {
+    const { stdout, stderr } = await execFileAsync("git", args, {
+      cwd: requireCurrentProjectPath(),
+    });
+    return (stdout + stderr).trimEnd();
+  } catch (e: unknown) {
+    const err = e as { stdout?: string; stderr?: string; message?: string };
+    throw new Error(`git pull failed: ${err.stderr ?? err.message ?? String(e)}`);
+  }
+}
+
+/** 現在のブランチ名 */
+export async function currentBranch(): Promise<string> {
+  try {
+    return await git("rev-parse", "--abbrev-ref", "HEAD");
+  } catch {
+    return "unknown";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Gitea URL パーサー
+// ---------------------------------------------------------------------------
+
+/**
+ * git remote の URL から { owner, repo } を抽出する。
+ *
+ * 対応フォーマット:
+ *   http(s)://host[:port]/owner/repo[.git]
+ *   git@host:owner/repo[.git]
+ *   ssh://git@host[:port]/owner/repo[.git]
+ */
+export function parseGiteaOwnerRepo(
+  url: string
+): { owner: string; repo: string } | null {
+  // SSH: git@host:owner/repo.git
+  const sshMatch = url.match(/^git@[^:]+:([^/]+)\/(.+?)(?:\.git)?$/);
+  if (sshMatch) return { owner: sshMatch[1], repo: sshMatch[2] };
+
+  // HTTP(S) / SSH URL: https://host/owner/repo.git
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.replace(/^\//, "").replace(/\.git$/, "").split("/");
+    if (parts.length >= 2) {
+      return { owner: parts[0], repo: parts[1] };
+    }
+  } catch {
+    // URL パース失敗は無視
+  }
+  return null;
+}
+
+/**
+ * origin の remote URL から owner/repo を返す。
+ * origin が見つからない場合は最初のリモートを使う。
+ */
+export async function detectGiteaRepo(): Promise<{ owner: string; repo: string; remote: string; url: string } | null> {
+  const remotes = await localRemotes();
+  const target = remotes.find((r) => r.name === "origin") ?? remotes[0];
+  if (!target) return null;
+
+  const parsed = parseGiteaOwnerRepo(target.url);
+  if (!parsed) return null;
+
+  return { ...parsed, remote: target.name, url: target.url };
+}
+
+/** リモート一覧 */
+export async function localRemotes(): Promise<{ name: string; url: string }[]> {
+  let out: string;
+  try {
+    out = await git("remote", "-v");
+  } catch {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const result: { name: string; url: string }[] = [];
+
+  for (const line of out.split("\n").filter(Boolean)) {
+    const [name, url] = line.split("\t");
+    if (!seen.has(name)) {
+      seen.add(name);
+      result.push({ name, url: url.replace(/ \(fetch\)$| \(push\)$/, "") });
+    }
+  }
+  return result;
+}

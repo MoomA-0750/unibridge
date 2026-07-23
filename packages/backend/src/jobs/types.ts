@@ -1,0 +1,53 @@
+// ---------------------------------------------------------------------------
+// ジョブの種類と入力データの型定義
+// ---------------------------------------------------------------------------
+
+export type JobName =
+  | "screenshot"      // スクリーンショット取得
+  | "fbx-import"      // FBX インポート
+  | "scene-build"     // Scene ビルド・保存
+  | "package-import"  // unitypackage インポート
+  | "list-scenes"    // シーン一覧を scenes.json に出力
+  | "git-pull";      // プロジェクトの git pull
+
+export type ScreenshotJobData = {
+  name: "screenshot";
+  /** 撮影するシーンのパス（省略時は自動検出） e.g. "Assets/scene/foo.unity" */
+  scenePath?: string;
+};
+
+export type FbxImportJobData = {
+  name: "fbx-import";
+  /** プロジェクト内の相対パス */
+  fbxPath: string;
+};
+
+export type SceneBuildJobData = {
+  name: "scene-build";
+  scenePath: string;
+};
+
+export type PackageImportJobData = {
+  name: "package-import";
+  packagePath: string;
+};
+
+export type ListScenesJobData = {
+  name: "list-scenes";
+};
+
+export type GitPullJobData = {
+  name: "git-pull";
+  /** pull 対象のプロジェクト絶対パス */
+  projectPath: string;
+  remote?: string;
+  branch?: string;
+};
+
+export type AnyJobData =
+  | ScreenshotJobData
+  | FbxImportJobData
+  | SceneBuildJobData
+  | PackageImportJobData
+  | ListScenesJobData
+  | GitPullJobData;
