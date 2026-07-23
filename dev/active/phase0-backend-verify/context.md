@@ -25,18 +25,18 @@
 ## 対象ホスト情報
 
 - **gco**（Vault: `Data/Homelab/Fedora44(Steam検証用・現居住地).md`）
-  - SSH alias: `gco` / IP: `192.0.2.98`（DHCP） / OS: Fedora Linux 44 Workstation / role: VM on mooma-lpve
-  - **Tailscale未導入**、現居住地のローカルネットワーク経由でのみアクセス可（他端末からadvertiseされたルート経由）
-  - 元々はwinebox-steamworks-bridge調査用に構築。Android Studio導入済みだがUnity/Node/pnpm等は未確認
+  - SSH alias: `gco` / LAN IP: `192.0.2.98`（DHCP） / OS: Fedora Linux 44 Workstation / role: VM on mooma-lpve
+  - **Tailscale導入済み**（2026-07-24確認、tailnet上のホスト名`general-console`、Tailscale IP `198.51.100.113`）
+  - 元々はwinebox-steamworks-bridge調査用に構築。Android Studio導入済みだがUnity/Node/pnpm/vrcget等は未確認
 - **to-fu**（Vault: `Data/Homelab/to-fu.md`）
-  - SSH alias: `tofu` / IP: `192.0.2.5`（DHCP固定） / Tailscale IP: `198.51.100.11`
+  - SSH alias: `tofu` / LAN IP: `192.0.2.5`（DHCP固定） / Tailscale IP: `198.51.100.11`
   - OS: Windows 11 / HW: Ryzen 7 3700X, RTX 3060（Vulkan対応）, RAM 96GB, NVMe 1TB
-  - 「メインPC」表記だがモニター等は繋がず遠隔操作対象として運用。**Tailscale導入済み**
-  - VRChatアバター改変で普段からUnity・VCC（VRChat Creator Companion）を使っている本命機の可能性が高い（Vault: `AI/Context/hobbies.md`）→ 環境構築の手間が少ない分、Phase 0はこちらから着手する方が早いかもしれない
+  - 「メインPC」表記だがモニター等は繋がず遠隔操作対象として運用。Tailscale導入済み
+  - VRChatアバター改変で普段からUnity・VCC（VRChat Creator Companion）を使っている本命機の可能性が高い（Vault: `AI/Context/hobbies.md`）→ 環境構築の手間が少ない分、**Phase 0はこちらから着手する**（2026-07-24、ユーザーと合意済み）
 
 ## Gitea到達性についての注意
 
-Git連携の検証には実家TrueNAS上のGiteaへの疎通が必要。to-fuはTailscale導入済みなので実家Giteaに届くはず。gcoはTailscale未導入のため、現居住地LAN経由の既存ルート次第で届かない可能性がある（届かなければ、このタスク中にgcoへTailscaleを導入するか、Git連携の検証だけto-fu側で行うか判断する）。
+Git連携の検証には実家TrueNAS上のGiteaへの疎通が必要。gco・to-fuとも現在Tailscale導入済みのため、どちらからでも実家Giteaに届くはず（未検証、Phase 0の中で実際に疎通確認する）。
 
 ## 参考: 持ち込んだbackendのファイル構成（2026-07-23時点）
 
