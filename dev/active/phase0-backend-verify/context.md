@@ -2,7 +2,7 @@
 
 ## 一次情報源
 
-- Vault: `Human/Projects/Boxport.md`（要件・ロードマップの全体像。プロジェクトの呼び名は変わったがノート自体は同じファイルで継続管理。このリポジトリのdev-docsより先にこちらを読むこと）
+- Vault: `Human/Projects/Unibridge.md`（要件・ロードマップの全体像。このリポジトリのdev-docsより先にこちらを読むこと。※旧`Boxport.md`からリネーム済み）
 - Vault: `Human/Learning/AI駆動開発の進め方(Spec-Driven Development).md`（開発プロセスの方針。Vault=索引・意思決定ログ、このリポジトリ=作業メモリという役割分担）
 - 前身リポジトリ: `MoomA-0750/boxport`（GitHub、Private、Archive化済み）。design docや過去の設計判断を確認したい場合はこちらを参照（今後の更新は行われない）
 
@@ -57,4 +57,6 @@ packages/backend/src/
 
 ## Unity側
 
-`unity-editor/BoxportTools.cs` を対象UnityプロジェクトのAssets/Editorに配置する前提（`-executeMethod`呼び出し用）。中身は未確認、Phase 0で実際に叩く際に合わせて確認する。
+`unity-editor/UnibridgeTools.cs` を対象UnityプロジェクトのAssets/Editorに配置する前提（`-executeMethod`呼び出し用）。
+
+※Phase 0開始時点のファイル名は `BoxportTools.cs`（クラス名 `BoxportTools`、環境変数 `BOXPORT_SCREENSHOT_DIR` / `BOXPORT_SCENE_PATH`）だったが、Phase 0完了後に `UnibridgeTools.cs` / `UnibridgeTools` / `UNIBRIDGE_SCREENSHOT_DIR` / `UNIBRIDGE_SCENE_PATH` へリネームした（2026-07-27）。findings.md内の記述は検証当時のファイル名のままなので読み替えること。
