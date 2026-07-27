@@ -32,11 +32,11 @@ type State = {
 
 // ---------------------------------------------------------------------------
 // 状態ファイル
-// PROJECTS_ROOT/.boxport-state.json に現在のプロジェクトを永続化する
+// PROJECTS_ROOT/.unibridge-state.json に現在のプロジェクトを永続化する
 // ---------------------------------------------------------------------------
 
 function stateFilePath(): string {
-  return path.join(config.projectsRoot, ".boxport-state.json");
+  return path.join(config.projectsRoot, ".unibridge-state.json");
 }
 
 function loadState(): State {

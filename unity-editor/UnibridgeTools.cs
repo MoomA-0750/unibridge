@@ -1,9 +1,9 @@
 // =============================================================================
-// BoxportTools.cs
+// UnibridgeTools.cs
 // Unity Editor側のバッチメソッド群。
 // バックエンドから -executeMethod で呼び出される。
 //
-// 配置先: Assets/Editor/BoxportTools.cs
+// 配置先: Assets/Editor/UnibridgeTools.cs
 // =============================================================================
 
 using System;
@@ -13,7 +13,7 @@ using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 
-public static class BoxportTools
+public static class UnibridgeTools
 {
     // -------------------------------------------------------------------------
     // 共通: コマンドライン引数を取得するユーティリティ
@@ -32,7 +32,7 @@ public static class BoxportTools
     // シーンをロードするユーティリティ
     // 優先順位:
     //   1. コマンドライン引数 -scenePath
-    //   2. 環境変数 BOXPORT_SCENE_PATH
+    //   2. 環境変数 UNIBRIDGE_SCENE_PATH
     //   3. Assets 以下の最初の .unity ファイル（自動検出）
     // -------------------------------------------------------------------------
     private static bool TryLoadScene(out string loadedPath)
@@ -44,7 +44,7 @@ public static class BoxportTools
 
         // 2. 環境変数
         if (string.IsNullOrEmpty(scenePath))
-            scenePath = System.Environment.GetEnvironmentVariable("BOXPORT_SCENE_PATH");
+            scenePath = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCENE_PATH");
 
         // 3. 自動検出
         if (string.IsNullOrEmpty(scenePath))
@@ -52,7 +52,7 @@ public static class BoxportTools
             string[] guids = AssetDatabase.FindAssets("t:Scene", new[] { "Assets" });
             if (guids.Length == 0)
             {
-                Debug.LogWarning("[BoxportTools] シーンが見つかりませんでした。空のシーンでキャプチャします。");
+                Debug.LogWarning("[UnibridgeTools] シーンが見つかりませんでした。空のシーンでキャプチャします。");
                 return false;
             }
             // Assets/scene/ 直下のものを優先
@@ -63,11 +63,11 @@ public static class BoxportTools
             scenePath = sorted.First();
         }
 
-        Debug.Log($"[BoxportTools] シーンを開きます: {scenePath}");
+        Debug.Log($"[UnibridgeTools] シーンを開きます: {scenePath}");
         var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
         if (!scene.IsValid())
         {
-            Debug.LogError($"[BoxportTools] シーンのオープンに失敗: {scenePath}");
+            Debug.LogError($"[UnibridgeTools] シーンのオープンに失敗: {scenePath}");
             return false;
         }
 
@@ -77,15 +77,15 @@ public static class BoxportTools
 
     // -------------------------------------------------------------------------
     // スクリーンショット取得
-    // 呼び出し: -executeMethod BoxportTools.CaptureScreenshot [-scenePath Assets/scene/foo.unity]
+    // 呼び出し: -executeMethod UnibridgeTools.CaptureScreenshot [-scenePath Assets/scene/foo.unity]
     // -------------------------------------------------------------------------
     public static void CaptureScreenshot()
     {
         try
         {
-            // 出力先ディレクトリ（環境変数 BOXPORT_SCREENSHOT_DIR が優先）
-            string dir = System.Environment.GetEnvironmentVariable("BOXPORT_SCREENSHOT_DIR")
-                         ?? Path.Combine(Path.GetTempPath(), "boxport", "screenshots");
+            // 出力先ディレクトリ（環境変数 UNIBRIDGE_SCREENSHOT_DIR が優先）
+            string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                         ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
 
             Directory.CreateDirectory(dir);
             string outPath = Path.Combine(dir, "latest.png");
@@ -103,18 +103,18 @@ public static class BoxportTools
                 if (allCams.Length > 0)
                 {
                     cam = allCams[0];
-                    Debug.Log($"[BoxportTools] Camera.main が見つからず、{cam.name} を使用します");
+                    Debug.Log($"[UnibridgeTools] Camera.main が見つからず、{cam.name} を使用します");
                 }
                 else
                 {
                     // カメラが一切ない場合は仮カメラ（スカイボックスで描画）
-                    GameObject go = new GameObject("_BoxportCamera");
+                    GameObject go = new GameObject("_UnibridgeCamera");
                     cam = go.AddComponent<Camera>();
                     cam.clearFlags = CameraClearFlags.Skybox;
                     cam.transform.position = new Vector3(0, 1.5f, -3f);
                     cam.transform.rotation = Quaternion.Euler(10f, 0f, 0f);
                     tempCamera = true;
-                    Debug.LogWarning("[BoxportTools] カメラが見つかりません。仮カメラを使用します");
+                    Debug.LogWarning("[UnibridgeTools] カメラが見つかりません。仮カメラを使用します");
                 }
             }
 
@@ -140,13 +140,13 @@ public static class BoxportTools
             byte[] png = tex.EncodeToPNG();
             File.WriteAllBytes(outPath, png);
 
-            Debug.Log($"[BoxportTools] Screenshot saved: {outPath}");
+            Debug.Log($"[UnibridgeTools] Screenshot saved: {outPath}");
             if (loadedScene != null)
-                Debug.Log($"[BoxportTools] Scene: {loadedScene}");
+                Debug.Log($"[UnibridgeTools] Scene: {loadedScene}");
         }
         catch (Exception e)
         {
-            Debug.LogError($"[BoxportTools] CaptureScreenshot failed: {e}");
+            Debug.LogError($"[UnibridgeTools] CaptureScreenshot failed: {e}");
             EditorApplication.Exit(1);
             return;
         }
@@ -156,14 +156,14 @@ public static class BoxportTools
 
     // -------------------------------------------------------------------------
     // 利用可能なシーン一覧を JSON で出力する
-    // 呼び出し: -executeMethod BoxportTools.ListScenes
+    // 呼び出し: -executeMethod UnibridgeTools.ListScenes
     // -------------------------------------------------------------------------
     public static void ListScenes()
     {
         try
         {
-            string dir = System.Environment.GetEnvironmentVariable("BOXPORT_SCREENSHOT_DIR")
-                         ?? Path.Combine(Path.GetTempPath(), "boxport", "screenshots");
+            string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                         ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
             Directory.CreateDirectory(dir);
 
             string[] guids = AssetDatabase.FindAssets("t:Scene", new[] { "Assets" });
@@ -172,11 +172,11 @@ public static class BoxportTools
 
             string outPath = Path.Combine(dir, "scenes.json");
             File.WriteAllText(outPath, json);
-            Debug.Log($"[BoxportTools] Scenes list saved: {outPath}");
+            Debug.Log($"[UnibridgeTools] Scenes list saved: {outPath}");
         }
         catch (Exception e)
         {
-            Debug.LogError($"[BoxportTools] ListScenes failed: {e}");
+            Debug.LogError($"[UnibridgeTools] ListScenes failed: {e}");
             EditorApplication.Exit(1);
             return;
         }
@@ -185,14 +185,14 @@ public static class BoxportTools
 
     // -------------------------------------------------------------------------
     // FBX インポート
-    // 呼び出し: -executeMethod BoxportTools.ImportFbx -fbxPath Assets/Models/foo.fbx
+    // 呼び出し: -executeMethod UnibridgeTools.ImportFbx -fbxPath Assets/Models/foo.fbx
     // -------------------------------------------------------------------------
     public static void ImportFbx()
     {
         string fbxPath = GetArg("-fbxPath");
         if (string.IsNullOrEmpty(fbxPath))
         {
-            Debug.LogError("[BoxportTools] -fbxPath not specified");
+            Debug.LogError("[UnibridgeTools] -fbxPath not specified");
             EditorApplication.Exit(1);
             return;
         }
@@ -200,11 +200,11 @@ public static class BoxportTools
         {
             AssetDatabase.ImportAsset(fbxPath, ImportAssetOptions.ForceUpdate);
             AssetDatabase.Refresh();
-            Debug.Log($"[BoxportTools] FBX imported: {fbxPath}");
+            Debug.Log($"[UnibridgeTools] FBX imported: {fbxPath}");
         }
         catch (Exception e)
         {
-            Debug.LogError($"[BoxportTools] ImportFbx failed: {e}");
+            Debug.LogError($"[UnibridgeTools] ImportFbx failed: {e}");
             EditorApplication.Exit(1);
             return;
         }
@@ -213,14 +213,14 @@ public static class BoxportTools
 
     // -------------------------------------------------------------------------
     // Scene ビルド & 保存
-    // 呼び出し: -executeMethod BoxportTools.BuildScene -scenePath Assets/Scenes/Main.unity
+    // 呼び出し: -executeMethod UnibridgeTools.BuildScene -scenePath Assets/Scenes/Main.unity
     // -------------------------------------------------------------------------
     public static void BuildScene()
     {
         string scenePath = GetArg("-scenePath");
         if (string.IsNullOrEmpty(scenePath))
         {
-            Debug.LogError("[BoxportTools] -scenePath not specified");
+            Debug.LogError("[UnibridgeTools] -scenePath not specified");
             EditorApplication.Exit(1);
             return;
         }
@@ -229,11 +229,11 @@ public static class BoxportTools
             var scene = EditorSceneManager.OpenScene(scenePath);
             EditorSceneManager.SaveScene(scene);
             AssetDatabase.SaveAssets();
-            Debug.Log($"[BoxportTools] Scene saved: {scenePath}");
+            Debug.Log($"[UnibridgeTools] Scene saved: {scenePath}");
         }
         catch (Exception e)
         {
-            Debug.LogError($"[BoxportTools] BuildScene failed: {e}");
+            Debug.LogError($"[UnibridgeTools] BuildScene failed: {e}");
             EditorApplication.Exit(1);
             return;
         }
@@ -242,14 +242,14 @@ public static class BoxportTools
 
     // -------------------------------------------------------------------------
     // unitypackage インポート
-    // 呼び出し: -executeMethod BoxportTools.ImportPackage -packagePath /path/to/foo.unitypackage
+    // 呼び出し: -executeMethod UnibridgeTools.ImportPackage -packagePath /path/to/foo.unitypackage
     // -------------------------------------------------------------------------
     public static void ImportPackage()
     {
         string packagePath = GetArg("-packagePath");
         if (string.IsNullOrEmpty(packagePath))
         {
-            Debug.LogError("[BoxportTools] -packagePath not specified");
+            Debug.LogError("[UnibridgeTools] -packagePath not specified");
             EditorApplication.Exit(1);
             return;
         }
@@ -257,11 +257,11 @@ public static class BoxportTools
         {
             AssetDatabase.ImportPackage(packagePath, interactive: false);
             AssetDatabase.Refresh();
-            Debug.Log($"[BoxportTools] Package imported: {packagePath}");
+            Debug.Log($"[UnibridgeTools] Package imported: {packagePath}");
         }
         catch (Exception e)
         {
-            Debug.LogError($"[BoxportTools] ImportPackage failed: {e}");
+            Debug.LogError($"[UnibridgeTools] ImportPackage failed: {e}");
             EditorApplication.Exit(1);
             return;
         }

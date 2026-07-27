@@ -102,7 +102,7 @@ scenesRouter.get("/", (c) => {
 
 // ---------------------------------------------------------------------------
 // GET /api/scenes/cached
-// BoxportTools.ListScenes が出力した scenes.json を返す（Unity 経由・詳細版）
+// UnibridgeTools.ListScenes が出力した scenes.json を返す（Unity 経由・詳細版）
 // ---------------------------------------------------------------------------
 scenesRouter.get("/cached", (c) => {
   const jsonPath = path.join(config.screenshotDir, "scenes.json");

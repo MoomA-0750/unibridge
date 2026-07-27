@@ -31,7 +31,7 @@ export function startWorker() {
         case "screenshot":
           await runUnityJob(
             {
-              executeMethod: "BoxportTools.CaptureScreenshot",
+              executeMethod: "UnibridgeTools.CaptureScreenshot",
               extraArgs: job.data.scenePath
                 ? ["-scenePath", job.data.scenePath]
                 : [],
@@ -56,7 +56,7 @@ export function startWorker() {
         case "fbx-import":
           await runUnityJob(
             {
-              executeMethod: "BoxportTools.ImportFbx",
+              executeMethod: "UnibridgeTools.ImportFbx",
               extraArgs: ["-fbxPath", job.data.fbxPath],
             },
             onLog
@@ -66,7 +66,7 @@ export function startWorker() {
         case "scene-build":
           await runUnityJob(
             {
-              executeMethod: "BoxportTools.BuildScene",
+              executeMethod: "UnibridgeTools.BuildScene",
               extraArgs: ["-scenePath", job.data.scenePath],
             },
             onLog
@@ -76,7 +76,7 @@ export function startWorker() {
         case "package-import":
           await runUnityJob(
             {
-              executeMethod: "BoxportTools.ImportPackage",
+              executeMethod: "UnibridgeTools.ImportPackage",
               extraArgs: ["-packagePath", job.data.packagePath],
             },
             onLog
@@ -85,7 +85,7 @@ export function startWorker() {
 
         case "list-scenes":
           await runUnityJob(
-            { executeMethod: "BoxportTools.ListScenes" },
+            { executeMethod: "UnibridgeTools.ListScenes" },
             onLog
           );
           break;
