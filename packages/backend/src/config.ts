@@ -53,13 +53,13 @@ export const config = {
 
   /** プロジェクトごとのサムネイル画像を保存するディレクトリ */
   thumbnailsDir: resolveAbsolute(
-    process.env.THUMBNAIL_DIR ?? path.join(_projectsRoot, ".boxport-thumbnails")
+    process.env.THUMBNAIL_DIR ?? path.join(_projectsRoot, ".unibridge-thumbnails")
   ),
 
   /** スクリーンショットの出力先ディレクトリ */
   screenshotDir: resolveAbsolute(
     process.env.SCREENSHOT_DIR ??
-    path.join(os.tmpdir(), "boxport", "screenshots")
+    path.join(os.tmpdir(), "unibridge", "screenshots")
   ),
 
   /** Gitea サーバーのベース URL */

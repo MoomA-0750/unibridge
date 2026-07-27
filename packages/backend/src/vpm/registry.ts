@@ -22,11 +22,11 @@ export const BUILTIN_REGISTRIES: RegistryConfig[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// ユーザー設定レジストリ（PROJECTS_ROOT/.boxport-vpm-registries.json）
+// ユーザー設定レジストリ（PROJECTS_ROOT/.unibridge-vpm-registries.json）
 // ---------------------------------------------------------------------------
 
 function registriesFilePath(): string {
-  return path.join(config.projectsRoot, ".boxport-vpm-registries.json");
+  return path.join(config.projectsRoot, ".unibridge-vpm-registries.json");
 }
 
 export function loadUserRegistries(): RegistryConfig[] {
@@ -112,7 +112,7 @@ export function loadVccUserRepos(): RegistryConfig[] {
 }
 
 /**
- * ALCOM のユーザーレポをすべて自動的に boxport のレジストリとして登録する。
+ * ALCOM のユーザーレポをすべて自動的に unibridge のレジストリとして登録する。
  * すでに登録済みの URL はスキップする。
  * 戻り値: 新たに追加されたレジストリの数
  */

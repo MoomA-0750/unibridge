@@ -4,7 +4,7 @@
 
 前身リポジトリ`boxport`（2026-05頃にvibe codingで書かれ、一度も実機で動作確認されないまま約2ヶ月放置）から、backendコード一式と設計ドキュメント（`unity-remote-webui.md`, `unity-editor/BoxportTools.cs`）だけをこの`unibridge`にコピーして持ち込んだ（2026-07-23、リポジトリを作り直す方針に変更したため）。`boxport`自体はGitHub上でArchive化して参照用に残してある。
 
-要件・意思決定の全体像はVault側 `Human/Projects/Boxport.md`（プロジェクトノート自体はリポジトリ名変更後も同じファイルで管理、内容は本リポジトリ名に更新済み）が一次情報源。このplan.mdはそこから逆算した最初の1タスク分。
+要件・意思決定の全体像はVault側 `Human/Projects/Unibridge.md`（旧`Boxport.md`からリネーム済み）が一次情報源。このplan.mdはそこから逆算した最初の1タスク分。
 
 frontend（SvelteKit）は持ち込んでいない。Next.jsで新規に作り直すことが確定済みのため。
 

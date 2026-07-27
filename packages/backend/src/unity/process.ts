@@ -66,11 +66,11 @@ export async function runUnityJob(
 
   onLog?.(`[Unity] spawn: ${cmd} ${cmdArgs.join(" ")}`);
 
-  // Unity 子プロセスに BOXPORT_SCREENSHOT_DIR を渡す。
-  // C# 側は Environment.GetEnvironmentVariable("BOXPORT_SCREENSHOT_DIR") で参照する。
+  // Unity 子プロセスに UNIBRIDGE_SCREENSHOT_DIR を渡す。
+  // C# 側は Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR") で参照する。
   const childEnv = {
     ...process.env,
-    BOXPORT_SCREENSHOT_DIR: config.screenshotDir,
+    UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir,
   };
 
   // ログを蓄積して「成功相当」の判定に使う
