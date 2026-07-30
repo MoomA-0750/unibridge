@@ -27,8 +27,10 @@ Vault `Human/Projects/Unibridge.md` の「T1: frontend土台＋プロジェク�
 - [x] スマホ画面幅でのレイアウト調整 → 800px境界でレイアウト再構築（`DockviewShell.tsx`）
 
 ## 検証
-- [ ] PCのブラウザで受け入れ条件を1つずつ確認する
-      → **未実施。Claude in Chrome拡張が未接続で自動確認できず、ユーザーによる目視確認が必要**
+- [x] PCのブラウザで受け入れ条件を1つずつ確認する
+      → Claude in Chrome拡張が再接続でき実施。dockviewパネル未表示のバグを発見・修正
+      （詳細はfindings.md参照）。project一覧表示・選択・リロード後の復元・
+      タブ切替すべて実ブラウザで確認済み
 - [x] Next.js dev serverを外部からアクセス可能にする（`--hostname 0.0.0.0`等）
 - [ ] **Tailscale経由でスマホの実機ブラウザから接続し、操作できることを確認する**
       → 未実施。実機が必要なためユーザー側の確認待ち
