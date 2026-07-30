@@ -487,34 +487,131 @@ public static class UnibridgeTools
         }
     }
 
+    // 配列展開のしきい値。
+    // 要素数がこれ以下なら全要素を出す（マテリアルは通常2〜十数件でここに収まる）
+    private const int ArrayExpandAllMax = 32;
+    // 上記を超える配列は既定値以外だけを出すが、それでも多すぎる場合の保険
+    private const int ArrayExpandCap = 64;
+
+    /// <summary>
+    /// 配列要素が「既定値のまま」かどうか。要素数の多い配列
+    /// （BlendShapeWeightは756件など）から、実際に触られたものだけを拾うのに使う。
+    /// 判定できない型は「既定値ではない」扱いにして必ず出す（取りこぼさない側に倒す）。
+    /// </summary>
+    private static bool IsDefaultValue(SerializedProperty p)
+    {
+        switch (p.propertyType)
+        {
+            case SerializedPropertyType.Float: return Mathf.Approximately(p.floatValue, 0f);
+            case SerializedPropertyType.Integer: return p.intValue == 0;
+            case SerializedPropertyType.Boolean: return !p.boolValue;
+            case SerializedPropertyType.String: return string.IsNullOrEmpty(p.stringValue);
+            case SerializedPropertyType.ObjectReference: return p.objectReferenceValue == null;
+            default: return false;
+        }
+    }
+
+    private static bool IsEditableType(SerializedPropertyType t)
+    {
+        return t == SerializedPropertyType.Integer
+            || t == SerializedPropertyType.Boolean
+            || t == SerializedPropertyType.Float
+            || t == SerializedPropertyType.String;
+    }
+
+    /// <summary>
+    /// 配列プロパティの要素を list に展開する。
+    ///
+    /// 要素数が ArrayExpandAllMax 以下なら全部出す。それを超える場合は
+    /// 既定値のままの要素を省いて「実際に設定されているもの」だけを出す
+    /// （BlendShapeWeightは756件中ほとんどが0のため）。
+    ///
+    /// **省略した場合は必ずサマリ行を出す。** 静かに切り捨てると、
+    /// Hierarchyの深さ制限バグ（dev/done/phase2-hierarchy-depth-fix/）と同じ
+    /// 「動いているように見えて実はデータが欠けている」状態を作ってしまう。
+    /// </summary>
+    private static void ExpandArrayElements(SerializedProperty arrayProp, List<PropertyEntry> list)
+    {
+        int size = arrayProp.arraySize;
+        bool expandAll = size <= ArrayExpandAllMax;
+
+        int shown = 0;
+        int skippedDefault = 0;
+        int notReached = 0;
+
+        for (int i = 0; i < size; i++)
+        {
+            if (shown >= ArrayExpandCap) { notReached = size - i; break; }
+
+            SerializedProperty el = arrayProp.GetArrayElementAtIndex(i);
+
+            if (!expandAll && IsDefaultValue(el)) { skippedDefault++; continue; }
+
+            list.Add(new PropertyEntry
+            {
+                name = $"　[{i}]",
+                value = PropertyToDisplayString(el),
+                path = el.propertyPath,
+                type = el.propertyType.ToString(),
+                editable = IsEditableType(el.propertyType),
+            });
+            shown++;
+        }
+
+        if (skippedDefault > 0 || notReached > 0)
+        {
+            string reason = skippedDefault > 0
+                ? $"{skippedDefault}件は既定値のため省略"
+                : "";
+            if (notReached > 0)
+            {
+                if (reason.Length > 0) reason += "、";
+                reason += $"{notReached}件は表示上限({ArrayExpandCap})のため未表示";
+            }
+            list.Add(new PropertyEntry
+            {
+                name = "　…",
+                value = $"（全{size}件中{shown}件を表示／{reason}）",
+                path = arrayProp.propertyPath + ".__summary",
+                type = "Summary",
+                editable = false,
+            });
+        }
+    }
+
     /// <summary>
     /// コンポーネントの直下の可視プロパティを列挙する。
-    /// NextVisible(false)で兄弟だけを辿るため、配列・ネストした構造体の中までは
-    /// 再帰しない（Phase 2タスク2は読み取り専用の一覧表示が目的のため、
-    /// 深い再帰は複雑さに見合わないと判断した）。
+    /// NextVisible(false)で兄弟だけを辿るので、ネストした構造体の中までは再帰しないが、
+    /// **配列だけは中身を展開する**（マテリアルやBlendShapeWeightが要素数だけしか
+    /// 見えず、Prefab Variantの差分がUIから分からなかったため。
+    /// dev/done/phase2-prefab-variant-verify/ 参照）。
     /// </summary>
     private static PropertyEntry[] DumpComponentProperties(Component comp)
     {
         var so = new SerializedObject(comp);
-        var list = new System.Collections.Generic.List<PropertyEntry>();
+        var list = new List<PropertyEntry>();
         SerializedProperty it = so.GetIterator();
         bool enterChildren = true;
         while (it.NextVisible(enterChildren))
         {
             enterChildren = false;
             if (it.name == "m_Script") continue; // スクリプト参照は内部情報なので除外
-            bool editable = it.propertyType == SerializedPropertyType.Integer
-                || it.propertyType == SerializedPropertyType.Boolean
-                || it.propertyType == SerializedPropertyType.Float
-                || it.propertyType == SerializedPropertyType.String;
             list.Add(new PropertyEntry
             {
                 name = it.displayName,
                 value = PropertyToDisplayString(it),
                 path = it.propertyPath,
                 type = it.propertyType.ToString(),
-                editable = editable,
+                editable = IsEditableType(it.propertyType),
             });
+
+            // 配列は中身も出す。文字列もSerializedProperty上はisArrayがtrueに
+            // なることがあるため、Generic型のものだけを対象にする
+            if (it.propertyType == SerializedPropertyType.Generic && it.isArray)
+            {
+                // イテレータ本体を進めずに済むよう、コピーに対して要素を辿る
+                ExpandArrayElements(it.Copy(), list);
+            }
         }
         return list.ToArray();
     }
