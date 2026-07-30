@@ -122,11 +122,16 @@ export function DockviewShell() {
   const apiRef = useRef<DockviewApi | null>(null);
   const isMobileRef = useRef<boolean | null>(null);
 
-  const applyLayoutForWidth = useCallback(() => {
+  // 幅の区分が変わった時だけ再構築する（リサイズのたびにパネルを壊さないため）。
+  // 現在のapiインスタンスに対して未構築かどうかで判定する必要がある — 単に
+  // 「その幅は構築済みか」で判定すると、React Strict Modeの開発時二重実行で
+  // onReadyが2回呼ばれた際、1回目（すぐ破棄される旧インスタンス）で構築済みと
+  // 記録されてしまい、2回目（実際に使われるインスタンス）への構築がスキップされてしまう
+  const applyLayoutForWidth = useCallback((force = false) => {
     const api = apiRef.current;
     if (!api) return;
     const isMobile = window.innerWidth <= MOBILE_BREAKPOINT;
-    if (isMobileRef.current === isMobile) return;
+    if (!force && isMobileRef.current === isMobile) return;
     isMobileRef.current = isMobile;
     buildLayout(api, isMobile);
   }, []);
@@ -134,14 +139,15 @@ export function DockviewShell() {
   const onReady = useCallback(
     (event: DockviewReadyEvent) => {
       apiRef.current = event.api;
-      applyLayoutForWidth();
+      applyLayoutForWidth(true);
     },
     [applyLayoutForWidth],
   );
 
   useEffect(() => {
-    window.addEventListener("resize", applyLayoutForWidth);
-    return () => window.removeEventListener("resize", applyLayoutForWidth);
+    const onResize = () => applyLayoutForWidth(false);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, [applyLayoutForWidth]);
 
   return (
