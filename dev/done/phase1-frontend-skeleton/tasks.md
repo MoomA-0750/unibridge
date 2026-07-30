@@ -32,8 +32,11 @@ Vault `Human/Projects/Unibridge.md` の「T1: frontend土台＋プロジェク�
       （詳細はfindings.md参照）。project一覧表示・選択・リロード後の復元・
       タブ切替すべて実ブラウザで確認済み
 - [x] Next.js dev serverを外部からアクセス可能にする（`--hostname 0.0.0.0`等）
-- [ ] **Tailscale経由でスマホの実機ブラウザから接続し、操作できることを確認する**
-      → 未実施。実機が必要なためユーザー側の確認待ち
+- [x] **Tailscale経由でスマホの実機ブラウザから接続し、操作できることを確認する**
+      → 2026-07-30、ユーザーが実機（Pixel 3実機、adb接続）で`http://198.51.100.11:3000`
+      （Tailscale IP）へアクセスし、スクリーンショットで確認。プロジェクト選択・
+      ファイルブラウザともにスマホ幅の単一タブグループUIで正常動作。
+      Claude側でも同じ端末へ`adb shell screencap`で接続し同一画面を独立に確認した
 - [x] 数万ファイル規模のプロジェクト（`phase0-testproj`）で一覧・選択が数秒以内に完了することを確認
       → backendログで確認: 初回`GET /api/projects`（watcher起動込み）3秒、以降95ms
 
