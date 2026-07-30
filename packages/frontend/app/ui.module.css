@@ -166,6 +166,129 @@
 }
 
 /* ---------------------------------------------------------------------------
+   ファイルブラウザ
+--------------------------------------------------------------------------- */
+
+.fileBrowser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.fileBrowserToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.breadcrumbs {
+  font-size: 13px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.breadcrumbs button {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+
+.uploadButton {
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.uploadButton:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.uploadProgress {
+  position: relative;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  height: 22px;
+  overflow: hidden;
+  font-size: 12px;
+}
+
+.uploadProgressBar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+  opacity: 0.35;
+  transition: width 0.2s ease;
+}
+
+.uploadProgress span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.fileList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.fileRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+}
+
+.fileRow:hover {
+  background: var(--raised);
+}
+
+.fileRowButton {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileRowMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.fileDownloadLink {
+  color: var(--accent);
+}
+
+/* ---------------------------------------------------------------------------
    状態表示
 --------------------------------------------------------------------------- */
 

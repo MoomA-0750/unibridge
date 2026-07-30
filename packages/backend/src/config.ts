@@ -62,6 +62,12 @@ export const config = {
     path.join(os.tmpdir(), "unibridge", "screenshots")
   ),
 
+  /** アップロード中のチャンクを溜める一時ディレクトリ（完了時に最終配置先へrenameする） */
+  uploadsTempDir: resolveAbsolute(
+    process.env.UPLOADS_TEMP_DIR ??
+    path.join(os.tmpdir(), "unibridge", "uploads")
+  ),
+
   /** Gitea サーバーのベース URL */
   giteaBaseUrl: process.env.GITEA_BASE_URL ?? "http://localhost:3000",
 

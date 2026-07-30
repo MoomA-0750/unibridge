@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
+import { config } from "../config.js";
 
 // ---------------------------------------------------------------------------
 // /api/files  — 現在のプロジェクトのファイルブラウザ API
@@ -9,25 +11,49 @@ import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/mana
 
 export const filesRouter = new Hono();
 
+/** 拡張子からのContent-Type簡易マッピング（分からなければoctet-stream） */
+const MIME_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".txt": "text/plain",
+  ".json": "application/json",
+  ".yaml": "text/yaml",
+  ".yml": "text/yaml",
+  ".cs": "text/plain",
+  ".shader": "text/plain",
+};
+
 /** パスをプロジェクトルート基準に解決し、ディレクトリトラバーサルを防ぐ */
 function resolveSafe(projectRoot: string, relativePath: string): string {
   const base = path.resolve(projectRoot);
   const resolved = path.resolve(base, relativePath.replace(/^\/+/, ""));
-  if (!resolved.startsWith(base)) {
+  // 単純な前方一致だと `base` の兄弟ディレクトリ（例: `<base>-evil`）が
+  // `resolved.startsWith(base)` を満たしてしまい通過してしまうため、
+  // 「baseそのもの」か「baseの直下（区切り文字込み）」かで判定する
+  if (resolved !== base && !resolved.startsWith(base + path.sep)) {
     throw new Error("Path traversal detected");
   }
   return resolved;
 }
 
-/** ファイル/ディレクトリ一覧 */
-filesRouter.get("/", (c) => {
-  let projectRoot: string;
+function currentProjectRootOrError(c: {
+  json: (body: unknown, status: 409) => Response;
+}): string | Response {
   try {
-    projectRoot = requireCurrentProjectPath();
+    return requireCurrentProjectPath();
   } catch (e) {
     if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
     throw e;
   }
+}
+
+/** ファイル/ディレクトリ一覧 */
+filesRouter.get("/", (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
 
   const rel = c.req.query("path") ?? "";
 
@@ -41,25 +67,33 @@ filesRouter.get("/", (c) => {
   if (!fs.existsSync(target)) return c.json({ error: "Path not found" }, 404);
   if (!fs.statSync(target).isDirectory()) return c.json({ error: "Not a directory" }, 400);
 
-  const entries = fs.readdirSync(target, { withFileTypes: true }).map((e) => ({
-    name: e.name,
-    type: e.isDirectory() ? "directory" : "file",
-    path: path.relative(projectRoot, path.join(target, e.name)).replace(/\\/g, "/"),
-    ext: e.isFile() ? path.extname(e.name) : null,
-  }));
+  const entries = fs
+    .readdirSync(target, { withFileTypes: true })
+    .map((e) => {
+      const entryPath = path.join(target, e.name);
+      const stat = fs.statSync(entryPath);
+      return {
+        name: e.name,
+        type: e.isDirectory() ? ("directory" as const) : ("file" as const),
+        path: path.relative(projectRoot, entryPath).replace(/\\/g, "/"),
+        ext: e.isFile() ? path.extname(e.name) : null,
+        size: e.isFile() ? stat.size : null,
+        lastModified: stat.mtime.toISOString(),
+      };
+    })
+    // ディレクトリ→ファイルの順、それぞれ名前順
+    .sort((a, b) => {
+      if (a.type !== b.type) return a.type === "directory" ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
 
   return c.json({ path: rel || "/", entries });
 });
 
-/** ファイル内容取得（テキスト） */
+/** ファイル内容取得（テキスト編集用。UTF-8前提） */
 filesRouter.get("/content", (c) => {
-  let projectRoot: string;
-  try {
-    projectRoot = requireCurrentProjectPath();
-  } catch (e) {
-    if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
-    throw e;
-  }
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
 
   const rel = c.req.query("path") ?? "";
   if (!rel) return c.json({ error: "path is required" }, 400);
@@ -79,15 +113,10 @@ filesRouter.get("/content", (c) => {
   return c.json({ path: rel, content });
 });
 
-/** ファイル書き込み（上書き保存） */
+/** ファイル書き込み（テキストの上書き保存） */
 filesRouter.put("/content", async (c) => {
-  let projectRoot: string;
-  try {
-    projectRoot = requireCurrentProjectPath();
-  } catch (e) {
-    if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
-    throw e;
-  }
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
 
   const body = await c.req.json<{ path: string; content: string }>();
   const { path: rel, content } = body;
@@ -109,4 +138,137 @@ filesRouter.put("/content", async (c) => {
 
   fs.writeFileSync(target, content, "utf-8");
   return c.json({ path: rel, saved: true });
+});
+
+/**
+ * バイナリ安全なダウンロード。
+ * `/content`とは違いencodingを指定せずBufferのまま読むため、
+ * PNG等のマジックバイトを破損させない（Phase 0で実証されたバグの修正）。
+ */
+filesRouter.get("/download", (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+
+  const rel = c.req.query("path") ?? "";
+  if (!rel) return c.json({ error: "path is required" }, 400);
+
+  let target: string;
+  try {
+    target = resolveSafe(projectRoot, rel);
+  } catch {
+    return c.json({ error: "Invalid path" }, 400);
+  }
+
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    return c.json({ error: "File not found" }, 404);
+  }
+
+  const buffer = fs.readFileSync(target);
+  const ext = path.extname(target).toLowerCase();
+  const filename = path.basename(target);
+
+  return new Response(new Uint8Array(buffer), {
+    headers: {
+      "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
+      "Content-Length": String(buffer.byteLength),
+      "Content-Disposition": `attachment; filename="${encodeURIComponent(filename)}"`,
+    },
+  });
+});
+
+// ---------------------------------------------------------------------------
+// チャンクアップロード
+//
+// 中断時に「不完全なファイルを最終配置先に残さない」ため、
+// チャンクは一旦PROJECTS_ROOT外の一時ディレクトリ（config.uploadsTempDir）に
+// 追記していき、完了確認できてから最終配置先へrenameする。
+// アップロードの状態はメモリ上のMapで管理する（サーバー再起動をまたぐ
+// レジュームはPhase 1のEARS要件に含まれないため作らない）。
+// ---------------------------------------------------------------------------
+
+type UploadState = {
+  tempPath: string;
+  finalPath: string;
+  size: number;
+  received: number;
+};
+
+const uploads = new Map<string, UploadState>();
+
+function ensureUploadsDir(): void {
+  fs.mkdirSync(config.uploadsTempDir, { recursive: true });
+}
+
+filesRouter.post("/upload/start", async (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+
+  const body = await c.req.json<{ path: string; size: number }>();
+  const { path: rel, size } = body;
+
+  if (!rel || typeof size !== "number" || size < 0) {
+    return c.json({ error: "path and size are required" }, 400);
+  }
+
+  let finalPath: string;
+  try {
+    finalPath = resolveSafe(projectRoot, rel);
+  } catch {
+    return c.json({ error: "Invalid path" }, 400);
+  }
+
+  ensureUploadsDir();
+  const uploadId = crypto.randomUUID();
+  const tempPath = path.join(config.uploadsTempDir, `${uploadId}.part`);
+  fs.writeFileSync(tempPath, Buffer.alloc(0));
+
+  uploads.set(uploadId, { tempPath, finalPath, size, received: 0 });
+
+  return c.json({ uploadId });
+});
+
+filesRouter.put("/upload/:uploadId/chunk", async (c) => {
+  const uploadId = c.req.param("uploadId");
+  const state = uploads.get(uploadId);
+  if (!state) return c.json({ error: "Unknown uploadId" }, 404);
+
+  const chunk = new Uint8Array(await c.req.arrayBuffer());
+  fs.appendFileSync(state.tempPath, chunk);
+  state.received += chunk.byteLength;
+
+  return c.json({ received: state.received, size: state.size });
+});
+
+filesRouter.post("/upload/:uploadId/complete", (c) => {
+  const uploadId = c.req.param("uploadId");
+  const state = uploads.get(uploadId);
+  if (!state) return c.json({ error: "Unknown uploadId" }, 404);
+
+  if (state.received !== state.size) {
+    return c.json(
+      { error: `Incomplete upload: received ${state.received} of ${state.size} bytes` },
+      400,
+    );
+  }
+
+  fs.mkdirSync(path.dirname(state.finalPath), { recursive: true });
+  fs.renameSync(state.tempPath, state.finalPath);
+  uploads.delete(uploadId);
+
+  return c.json({ path: c.req.query("path"), saved: true });
+});
+
+filesRouter.delete("/upload/:uploadId", (c) => {
+  const uploadId = c.req.param("uploadId");
+  const state = uploads.get(uploadId);
+  if (!state) return c.json({ error: "Unknown uploadId" }, 404);
+
+  try {
+    fs.unlinkSync(state.tempPath);
+  } catch {
+    // 既に消えていても問題ない
+  }
+  uploads.delete(uploadId);
+
+  return c.json({ aborted: true });
 });

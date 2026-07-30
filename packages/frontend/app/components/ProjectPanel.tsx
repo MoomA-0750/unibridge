@@ -43,6 +43,9 @@ export function ProjectPanel({
   }, [onCurrentChange]);
 
   useEffect(() => {
+    // マウント時のデータ取得。eslint-config-nextの`set-state-in-effect`は
+    // このごく標準的な「fetch on mount」パターンも一律で検知するため無効化する
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 

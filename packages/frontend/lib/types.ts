@@ -35,3 +35,20 @@ export type CurrentProjectResponse = {
 export type SetCurrentProjectResponse = {
   current: Project;
 };
+
+/** `GET /api/files` の entries[] */
+export type FileEntry = {
+  name: string;
+  type: "directory" | "file";
+  /** プロジェクトルートからの相対パス（Unixスラッシュ） */
+  path: string;
+  ext: string | null;
+  size: number | null;
+  lastModified: string;
+};
+
+/** `GET /api/files` */
+export type FileListResponse = {
+  path: string;
+  entries: FileEntry[];
+};

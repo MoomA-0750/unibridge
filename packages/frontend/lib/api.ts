@@ -1,5 +1,6 @@
 import type {
   CurrentProjectResponse,
+  FileListResponse,
   ProjectListResponse,
   SetCurrentProjectResponse,
 } from "./types";
@@ -114,4 +115,22 @@ export function setCurrentProject(id: string): Promise<SetCurrentProjectResponse
     method: "PUT",
     body: JSON.stringify({ id }),
   });
+}
+
+// ---------------------------------------------------------------------------
+// ファイルブラウザ
+// ---------------------------------------------------------------------------
+
+/** 現在のプロジェクト内のディレクトリ一覧（relPath省略時はルート） */
+export function fetchFileList(relPath: string): Promise<FileListResponse> {
+  const q = relPath ? `?path=${encodeURIComponent(relPath)}` : "";
+  return request<FileListResponse>(`/api/files${q}`, { cache: "no-store" });
+}
+
+/**
+ * ダウンロードURL。生バイナリを`<a href>`のブラウザ標準ダウンロードに
+ * 任せるため、fetch/Blob化はしない（数GB級のファイルをメモリに載せないため）。
+ */
+export function fileDownloadUrl(relPath: string): string {
+  return `/api/files/download?path=${encodeURIComponent(relPath)}`;
 }

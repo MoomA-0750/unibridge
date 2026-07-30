@@ -8,6 +8,7 @@ import {
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { ProjectPanel } from "./ProjectPanel";
+import { FileBrowser } from "./FileBrowser";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -40,8 +41,11 @@ function ProjectDockPanel() {
 
 function FilesDockPanel() {
   const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
   return (
-    <PlaceholderBody note={current ? "タスク2で実装します。" : NO_PROJECT_NOTE} />
+    <div className={styles.dockPanelBody}>
+      <FileBrowser projectId={current.id} />
+    </div>
   );
 }
 
