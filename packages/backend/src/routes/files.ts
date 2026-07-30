@@ -252,7 +252,17 @@ filesRouter.post("/upload/:uploadId/complete", (c) => {
   }
 
   fs.mkdirSync(path.dirname(state.finalPath), { recursive: true });
-  fs.renameSync(state.tempPath, state.finalPath);
+  try {
+    fs.renameSync(state.tempPath, state.finalPath);
+  } catch (e) {
+    // uploadsTempDir（既定: OS一時ディレクトリ）とプロジェクトディレクトリが
+    // 別ファイルシステム上にある場合、renameは`EXDEV`で失敗する
+    // （Linuxでは/tmpがtmpfsで他マウントと分かれているのがよくあるケース）。
+    // その場合はコピー後に元ファイルを消すことで代替する
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+    fs.copyFileSync(state.tempPath, state.finalPath);
+    fs.unlinkSync(state.tempPath);
+  }
   uploads.delete(uploadId);
 
   return c.json({ path: c.req.query("path"), saved: true });

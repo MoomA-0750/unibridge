@@ -65,20 +65,40 @@ export function allRegistries(): RegistryConfig[] {
 // ALCOM/VCC のユーザーレポを取得する
 //
 // 設定ファイルの場所:
-//   ALCOM: %LocalAppData%\VRChatCreatorCompanion\settings.json
-//   VCC:   %AppData%\VRChatCreatorCompanion\settings.json  （旧）
+//   Windows ALCOM: %LocalAppData%\VRChatCreatorCompanion\settings.json
+//   Windows VCC:   %AppData%\VRChatCreatorCompanion\settings.json  （旧）
+//   Linux   ALCOM: .NETの SpecialFolder.LocalApplicationData は
+//                  Linux では $XDG_DATA_HOME（既定 ~/.local/share）に解決される
+//                  ため、そちら配下に設定ファイルが置かれる想定
+//                  （gco実機での実在確認はまだできていない。無ければ
+//                  syncAlcomRepos()は単に0件で返り、ユーザーレジストリ手動
+//                  追加にフォールバックする）
 //
 // localPath があれば ALCOM がローカルにキャッシュしたファイルを使えるので
 // ネットワーク取得より優先する
 // ---------------------------------------------------------------------------
 
 function findAlcomSettingsPath(): string | null {
-  const candidates = [
-    // ALCOM (Local)
-    path.join(os.homedir(), "AppData", "Local", "VRChatCreatorCompanion", "settings.json"),
-    // VCC 旧バージョン (Roaming)
-    path.join(os.homedir(), "AppData", "Roaming", "VRChatCreatorCompanion", "settings.json"),
-  ];
+  const candidates =
+    os.platform() === "win32"
+      ? [
+          // ALCOM (Local)
+          path.join(os.homedir(), "AppData", "Local", "VRChatCreatorCompanion", "settings.json"),
+          // VCC 旧バージョン (Roaming)
+          path.join(os.homedir(), "AppData", "Roaming", "VRChatCreatorCompanion", "settings.json"),
+        ]
+      : [
+          path.join(
+            process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"),
+            "VRChatCreatorCompanion",
+            "settings.json",
+          ),
+          path.join(
+            process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), ".config"),
+            "VRChatCreatorCompanion",
+            "settings.json",
+          ),
+        ];
   return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 

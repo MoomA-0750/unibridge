@@ -58,10 +58,13 @@ export async function runUnityJob(
     "-quit",
   ];
 
-  // Linux のみ Xvfb でラップ（Windows は不要）
+  // Linux のみ Xvfb でラップ（Windows は不要）。
+  // -a (--auto-servernum) 無しだとディスプレイ番号99固定になり、前回起動が
+  // 異常終了してロックが残っていた場合などに「Server is already active for
+  // display 99」で起動自体が失敗する。空いている番号を自動選択させる
   const [cmd, cmdArgs] =
     os.platform() === "linux"
-      ? ["xvfb-run", [config.unityEditorPath, ...args]]
+      ? ["xvfb-run", ["-a", config.unityEditorPath, ...args]]
       : [config.unityEditorPath, args];
 
   onLog?.(`[Unity] spawn: ${cmd} ${cmdArgs.join(" ")}`);
