@@ -241,19 +241,28 @@ public static class UnibridgeTools
     [Serializable]
     private class HierarchyDump
     {
+        // シーンモードなら scenePath、Prefabモードなら prefabPath にパスが入り、
+        // もう片方は空文字になる（JsonUtilityはnull stringの扱いが不安定なため
+        // 両方常に埋める方式にした）
         public string scenePath;
+        public string prefabPath;
         public GameObjectNode[] roots;
     }
 
-    private static GameObjectNode BuildNode(GameObject go)
+    /// <summary>
+    /// GameObjectNodeを再帰的に構築する。
+    /// hierarchyPathがnullならシーンモード（idはGlobalObjectId）、
+    /// 文字列（ルートは""）ならPrefabモード（idはPrefabルートからの相対パス）。
+    /// PrefabUtility.LoadPrefabContentsが返すルートは一時的な非保存シーンの
+    /// GameObjectであり、GlobalObjectIdの安定性が未検証だったため、Prefab
+    /// モードではヒエラルキーパスで識別する方式にした（Phase 2タスク4）。
+    /// </summary>
+    private static GameObjectNode BuildNode(GameObject go, string hierarchyPath = null)
     {
         Transform t = go.transform;
         var node = new GameObjectNode
         {
-            // GlobalObjectIdはEditor拡張向けにUnityが提供する、シーンをまたいでも
-            // 安定したオブジェクト参照方式。Inspector表示・編集（タスク2・3）で
-            // 「どのGameObjectか」を後から引けるようにするためのid
-            id = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString(),
+            id = hierarchyPath ?? GlobalObjectId.GetGlobalObjectIdSlow(go).ToString(),
             name = go.name,
             active = go.activeSelf,
             components = go.GetComponents<Component>()
@@ -266,7 +275,13 @@ public static class UnibridgeTools
             children = new GameObjectNode[t.childCount],
         };
         for (int i = 0; i < t.childCount; i++)
-            node.children[i] = BuildNode(t.GetChild(i).gameObject);
+        {
+            Transform child = t.GetChild(i);
+            string childPath = hierarchyPath == null
+                ? null
+                : (hierarchyPath.Length == 0 ? child.name : hierarchyPath + "/" + child.name);
+            node.children[i] = BuildNode(child.gameObject, childPath);
+        }
         return node;
     }
 
@@ -284,7 +299,8 @@ public static class UnibridgeTools
             var dump = new HierarchyDump
             {
                 scenePath = loadedScene ?? scene.path,
-                roots = scene.GetRootGameObjects().Select(BuildNode).ToArray(),
+                prefabPath = "",
+                roots = scene.GetRootGameObjects().Select(go => BuildNode(go)).ToArray(),
             };
 
             string json = JsonUtility.ToJson(dump, true);
@@ -297,6 +313,54 @@ public static class UnibridgeTools
             Debug.LogError($"[UnibridgeTools] DumpHierarchy failed: {e}");
             EditorApplication.Exit(1);
             return;
+        }
+        EditorApplication.Exit(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Prefabアセットの階層をJSONにダンプする（Phase 2 タスク4）
+    // 呼び出し: -executeMethod UnibridgeTools.DumpPrefabHierarchy -prefabPath Assets/Foo.prefab
+    // -------------------------------------------------------------------------
+    public static void DumpPrefabHierarchy()
+    {
+        GameObject root = null;
+        try
+        {
+            string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                         ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
+            Directory.CreateDirectory(dir);
+
+            string prefabPath = GetArg("-prefabPath");
+            if (string.IsNullOrEmpty(prefabPath))
+            {
+                Debug.LogError("[UnibridgeTools] -prefabPath not specified");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            root = PrefabUtility.LoadPrefabContents(prefabPath);
+
+            var dump = new HierarchyDump
+            {
+                scenePath = "",
+                prefabPath = prefabPath,
+                roots = new[] { BuildNode(root, "") },
+            };
+
+            string json = JsonUtility.ToJson(dump, true);
+            string outPath = Path.Combine(dir, "hierarchy.json");
+            File.WriteAllText(outPath, json);
+            Debug.Log($"[UnibridgeTools] Prefab hierarchy dumped: {prefabPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] DumpPrefabHierarchy failed: {e}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        finally
+        {
+            if (root != null) PrefabUtility.UnloadPrefabContents(root);
         }
         EditorApplication.Exit(0);
     }
@@ -491,6 +555,72 @@ public static class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // Prefab内の指定GameObjectのコンポーネント・プロパティをJSONにダンプする
+    // （Phase 2 タスク4）
+    // 呼び出し: -executeMethod UnibridgeTools.DumpPrefabGameObjectDetail
+    //           -prefabPath Assets/Foo.prefab [-targetPath Armature/Hips]
+    //           （-targetPath省略時はPrefabルート自身）
+    // -------------------------------------------------------------------------
+    public static void DumpPrefabGameObjectDetail()
+    {
+        GameObject root = null;
+        try
+        {
+            string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                         ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
+            Directory.CreateDirectory(dir);
+
+            string prefabPath = GetArg("-prefabPath");
+            if (string.IsNullOrEmpty(prefabPath))
+            {
+                Debug.LogError("[UnibridgeTools] -prefabPath not specified");
+                EditorApplication.Exit(1);
+                return;
+            }
+            string targetPath = GetArg("-targetPath") ?? "";
+
+            root = PrefabUtility.LoadPrefabContents(prefabPath);
+            GameObject go = targetPath.Length == 0 ? root : root.transform.Find(targetPath)?.gameObject;
+            if (go == null)
+            {
+                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetPath}");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            var detail = new GameObjectDetail
+            {
+                id = targetPath,
+                name = go.name,
+                components = go.GetComponents<Component>()
+                    .Where(c => c != null)
+                    .Select(c => new ComponentDetail
+                    {
+                        type = c.GetType().Name,
+                        properties = DumpComponentProperties(c),
+                    })
+                    .ToArray(),
+            };
+
+            string json = JsonUtility.ToJson(detail, true);
+            string outPath = Path.Combine(dir, "inspector.json");
+            File.WriteAllText(outPath, json);
+            Debug.Log($"[UnibridgeTools] Prefab GameObject detail dumped: {targetPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] DumpPrefabGameObjectDetail failed: {e}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        finally
+        {
+            if (root != null) PrefabUtility.UnloadPrefabContents(root);
+        }
+        EditorApplication.Exit(0);
+    }
+
+    // -------------------------------------------------------------------------
     // 指定したGameObjectのプロパティを編集して保存する（Phase 2 タスク3）
     // 呼び出し: -executeMethod UnibridgeTools.ApplyGameObjectEdit
     //           -targetId <GlobalObjectId文字列> -editsPath <編集内容JSONのパス>
@@ -607,6 +737,80 @@ public static class UnibridgeTools
             Debug.LogError($"[UnibridgeTools] ApplyGameObjectEdit failed: {e}");
             EditorApplication.Exit(1);
             return;
+        }
+        EditorApplication.Exit(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Prefab内の指定GameObjectのプロパティを編集して保存する（Phase 2 タスク4）
+    // 呼び出し: -executeMethod UnibridgeTools.ApplyPrefabGameObjectEdit
+    //           -prefabPath Assets/Foo.prefab [-targetPath Armature/Hips]
+    //           -editsPath <編集内容JSONのパス>
+    // -------------------------------------------------------------------------
+    public static void ApplyPrefabGameObjectEdit()
+    {
+        GameObject root = null;
+        try
+        {
+            string prefabPath = GetArg("-prefabPath");
+            string editsPath = GetArg("-editsPath");
+            if (string.IsNullOrEmpty(prefabPath) || string.IsNullOrEmpty(editsPath))
+            {
+                Debug.LogError("[UnibridgeTools] -prefabPath / -editsPath not specified");
+                EditorApplication.Exit(1);
+                return;
+            }
+            string targetPath = GetArg("-targetPath") ?? "";
+
+            string editsJson = File.ReadAllText(editsPath);
+            var request = JsonUtility.FromJson<PropertyEditRequest>(editsJson);
+            if (request == null || request.edits == null || request.edits.Length == 0)
+            {
+                Debug.LogError("[UnibridgeTools] 編集内容が空です");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            root = PrefabUtility.LoadPrefabContents(prefabPath);
+            GameObject go = targetPath.Length == 0 ? root : root.transform.Find(targetPath)?.gameObject;
+            if (go == null)
+            {
+                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetPath}");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            // nullコンポーネントを除いた配列。ダンプ時と同じ絞り込みに揃える
+            Component[] components = go.GetComponents<Component>().Where(c => c != null).ToArray();
+
+            // 1件でも失敗したら保存しない（シーン版と同じ設計）
+            foreach (PropertyEdit edit in request.edits)
+            {
+                if (edit.componentIndex < 0 || edit.componentIndex >= components.Length)
+                    throw new Exception($"componentIndexが不正です: {edit.componentIndex}");
+
+                var so = new SerializedObject(components[edit.componentIndex]);
+                SerializedProperty prop = so.FindProperty(edit.path);
+                if (prop == null)
+                    throw new Exception($"プロパティが見つかりません: {edit.path}");
+
+                ApplyEditToProperty(prop, edit.type, edit.value);
+                so.ApplyModifiedProperties();
+                Debug.Log($"[UnibridgeTools] {components[edit.componentIndex].GetType().Name}.{edit.path} を更新: {edit.value}");
+            }
+
+            PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            Debug.Log($"[UnibridgeTools] Prefabを保存しました: {prefabPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] ApplyPrefabGameObjectEdit failed: {e}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        finally
+        {
+            if (root != null) PrefabUtility.UnloadPrefabContents(root);
         }
         EditorApplication.Exit(0);
     }

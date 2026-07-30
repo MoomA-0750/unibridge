@@ -153,7 +153,23 @@ export type GameObjectNode = {
 /** `GET /api/hierarchy` */
 export type HierarchyResponse = {
   scenePath: string;
+  prefabPath: string;
   roots: GameObjectNode[];
+};
+
+/** `GET /api/prefabs` の prefabs[] */
+export type PrefabEntry = {
+  assetPath: string;
+  name: string;
+  lastModified: string;
+  size: number;
+};
+
+/** `GET /api/prefabs` */
+export type PrefabsResponse = {
+  projectPath: string;
+  count: number;
+  prefabs: PrefabEntry[];
 };
 
 /** `GET /api/inspector` の各コンポーネントのプロパティ */

@@ -21,16 +21,20 @@ const submitSchema = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("hierarchy-dump"),
     scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
   }),
   z.object({
     name: z.literal("inspector-dump"),
-    targetId: z.string().min(1),
+    // Prefabモードではルート自身を""で表すため、空文字も許容する
+    targetId: z.string(),
     scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
   }),
   z.object({
     name: z.literal("apply-edit"),
-    targetId: z.string().min(1),
+    targetId: z.string(),
     scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
     edits: z.array(z.object({
       componentIndex: z.number().int().min(0),
       path: z.string().min(1),

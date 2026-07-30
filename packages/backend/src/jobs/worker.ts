@@ -91,26 +91,46 @@ export function startWorker() {
           break;
 
         case "hierarchy-dump":
+          // prefabPathが指定されていればPrefab版のUnityメソッドを呼ぶ
+          // （ジョブ種別は増やさず、既存のhierarchy-dumpのまま分岐する。Phase 2タスク4）
           await runUnityJob(
-            {
-              executeMethod: "UnibridgeTools.DumpHierarchy",
-              extraArgs: job.data.scenePath
-                ? ["-scenePath", job.data.scenePath]
-                : [],
-            },
+            job.data.prefabPath
+              ? {
+                  executeMethod: "UnibridgeTools.DumpPrefabHierarchy",
+                  extraArgs: ["-prefabPath", job.data.prefabPath],
+                }
+              : {
+                  executeMethod: "UnibridgeTools.DumpHierarchy",
+                  extraArgs: job.data.scenePath
+                    ? ["-scenePath", job.data.scenePath]
+                    : [],
+                },
             onLog
           );
           break;
 
         case "inspector-dump":
           await runUnityJob(
-            {
-              executeMethod: "UnibridgeTools.DumpGameObjectDetail",
-              extraArgs: [
-                "-targetId", job.data.targetId,
-                ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
-              ],
-            },
+            job.data.prefabPath
+              ? {
+                  executeMethod: "UnibridgeTools.DumpPrefabGameObjectDetail",
+                  // targetIdが""（Prefabルート自身）の場合、空文字を
+                  // コマンドライン引数の値として渡すとWindowsの引数変換で
+                  // 消えてしまう（実機で確認: 次の引数(-quit)を誤って
+                  // 値として読んでしまうバグが発生した）。フラグごと
+                  // 省略することでC#側のデフォルト値（""）に委ねる
+                  extraArgs: [
+                    "-prefabPath", job.data.prefabPath,
+                    ...(job.data.targetId ? ["-targetPath", job.data.targetId] : []),
+                  ],
+                }
+              : {
+                  executeMethod: "UnibridgeTools.DumpGameObjectDetail",
+                  extraArgs: [
+                    "-targetId", job.data.targetId,
+                    ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                  ],
+                },
             onLog
           );
           break;
@@ -123,14 +143,25 @@ export function startWorker() {
           fs.writeFileSync(editsPath, JSON.stringify({ edits: job.data.edits }));
 
           await runUnityJob(
-            {
-              executeMethod: "UnibridgeTools.ApplyGameObjectEdit",
-              extraArgs: [
-                "-targetId", job.data.targetId,
-                "-editsPath", editsPath,
-                ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
-              ],
-            },
+            job.data.prefabPath
+              ? {
+                  executeMethod: "UnibridgeTools.ApplyPrefabGameObjectEdit",
+                  // 理由はinspector-dumpの分岐と同じ（targetId=""をそのまま
+                  // 渡すとWindowsの引数変換で消えるため、フラグごと省略する）
+                  extraArgs: [
+                    "-prefabPath", job.data.prefabPath,
+                    ...(job.data.targetId ? ["-targetPath", job.data.targetId] : []),
+                    "-editsPath", editsPath,
+                  ],
+                }
+              : {
+                  executeMethod: "UnibridgeTools.ApplyGameObjectEdit",
+                  extraArgs: [
+                    "-targetId", job.data.targetId,
+                    "-editsPath", editsPath,
+                    ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                  ],
+                },
             onLog
           );
           break;

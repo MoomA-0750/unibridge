@@ -5,6 +5,7 @@ import type {
   GitStatusResponse,
   HierarchyResponse,
   InspectorResponse,
+  PrefabsResponse,
   PreviewMetaResponse,
   ProjectListResponse,
   PropertyEdit,
@@ -236,11 +237,22 @@ export function fetchHierarchy(): Promise<HierarchyResponse> {
   return request<HierarchyResponse>("/api/hierarchy", { cache: "no-store" });
 }
 
-/** Hierarchyダンプジョブを投入する（Unity起動を伴う） */
-export function submitHierarchyDumpJob(scenePath?: string): Promise<SubmitJobResponse> {
+/** プロジェクト内のPrefab一覧（FSスキャン、Unity起動不要で高速） */
+export function fetchPrefabs(): Promise<PrefabsResponse> {
+  return request<PrefabsResponse>("/api/prefabs", { cache: "no-store" });
+}
+
+/**
+ * Hierarchyダンプジョブを投入する（Unity起動を伴う）。
+ * prefabPathを指定するとシーンではなくPrefabアセットが対象になる（Phase 2タスク4）。
+ */
+export function submitHierarchyDumpJob(
+  scenePath?: string,
+  prefabPath?: string,
+): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "hierarchy-dump", scenePath }),
+    body: JSON.stringify({ name: "hierarchy-dump", scenePath, prefabPath }),
   });
 }
 
@@ -249,25 +261,31 @@ export function fetchInspector(): Promise<InspectorResponse> {
   return request<InspectorResponse>("/api/inspector", { cache: "no-store" });
 }
 
-/** 指定GameObjectの詳細ダンプジョブを投入する（Unity起動を伴う） */
+/**
+ * 指定GameObjectの詳細ダンプジョブを投入する（Unity起動を伴う）。
+ * シーンモードのtargetIdはGlobalObjectId、Prefabモードはヒエラルキーパス
+ * （ルートは""）。
+ */
 export function submitInspectorDumpJob(
   targetId: string,
   scenePath?: string,
+  prefabPath?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "inspector-dump", targetId, scenePath }),
+    body: JSON.stringify({ name: "inspector-dump", targetId, scenePath, prefabPath }),
   });
 }
 
-/** プロパティ編集を適用してシーンに保存するジョブを投入する（Unity起動を伴う） */
+/** プロパティ編集を適用してシーン/Prefabに保存するジョブを投入する（Unity起動を伴う） */
 export function submitApplyEditJob(
   targetId: string,
   edits: PropertyEdit[],
   scenePath?: string,
+  prefabPath?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "apply-edit", targetId, edits, scenePath }),
+    body: JSON.stringify({ name: "apply-edit", targetId, edits, scenePath, prefabPath }),
   });
 }

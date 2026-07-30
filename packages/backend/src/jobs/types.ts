@@ -23,14 +23,18 @@ export type HierarchyDumpJobData = {
   name: "hierarchy-dump";
   /** ダンプ対象のシーンのパス（省略時は自動検出） e.g. "Assets/scene/foo.unity" */
   scenePath?: string;
+  /** 指定時はシーンではなくPrefabアセットをダンプする（Phase 2タスク4） */
+  prefabPath?: string;
 };
 
 export type InspectorDumpJobData = {
   name: "inspector-dump";
-  /** DumpHierarchyが払い出したGlobalObjectId文字列 */
+  /** シーンモード: GlobalObjectId文字列 / Prefabモード: ヒエラルキーパス（ルートは""） */
   targetId: string;
   /** 対象GameObjectがあるシーンのパス（省略時は自動検出） */
   scenePath?: string;
+  /** 指定時はシーンではなくPrefabアセットを対象にする（Phase 2タスク4） */
+  prefabPath?: string;
 };
 
 export type PropertyEdit = {
@@ -48,6 +52,8 @@ export type ApplyEditJobData = {
   name: "apply-edit";
   targetId: string;
   scenePath?: string;
+  /** 指定時はシーンではなくPrefabアセットを対象にする（Phase 2タスク4） */
+  prefabPath?: string;
   edits: PropertyEdit[];
 };
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   fetchHierarchy,
   fetchInspector,
+  fetchPrefabs,
   fetchScenes,
   submitApplyEditJob,
   submitHierarchyDumpJob,
@@ -13,6 +14,7 @@ import type {
   ComponentDetail,
   GameObjectNode,
   InspectorResponse,
+  PrefabEntry,
   PropertyEdit,
   SceneEntry,
 } from "@/lib/types";
@@ -193,10 +195,18 @@ function InspectorView({
 }
 
 export function HierarchyPanel() {
+  const [assetType, setAssetType] = useState<"scene" | "prefab">("scene");
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
   const [selectedScene, setSelectedScene] = useState("");
+  const [prefabs, setPrefabs] = useState<PrefabEntry[]>([]);
+  const [selectedPrefab, setSelectedPrefab] = useState("");
   const [roots, setRoots] = useState<GameObjectNode[] | null>(null);
+  // 実際にダンプされた対象（ドロップダウンの現在値と食い違うことがあるため
+  // 別管理にしている。タスク2で発見したバグ: dumpedScenePathを使わず
+  // ドロップダウンの値をそのまま使うと、ページ再読み込み直後などに
+  // 別シーン/Prefabを対象にしてしまいGameObjectが見つからなくなる）
   const [dumpedScenePath, setDumpedScenePath] = useState<string | null>(null);
+  const [dumpedPrefabPath, setDumpedPrefabPath] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [running, setRunning] = useState(false);
   const [log, setLog] = useState<string[]>([]);
@@ -218,11 +228,22 @@ export function HierarchyPanel() {
     }
   }, []);
 
+  const loadPrefabs = useCallback(async () => {
+    try {
+      const res = await fetchPrefabs();
+      setPrefabs(res.prefabs);
+      setSelectedPrefab((prev) => prev || res.prefabs[0]?.assetPath || "");
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
   const loadHierarchy = useCallback(async () => {
     try {
       const res = await fetchHierarchy();
       setRoots(res.roots);
-      setDumpedScenePath(res.scenePath);
+      setDumpedScenePath(res.scenePath || null);
+      setDumpedPrefabPath(res.prefabPath || null);
     } catch {
       // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
       setRoots(null);
@@ -234,8 +255,9 @@ export function HierarchyPanel() {
     // 標準的なfetch-on-mountパターンも一律で検知するため無効化する
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadScenes();
+    void loadPrefabs();
     void loadHierarchy();
-  }, [loadScenes, loadHierarchy]);
+  }, [loadScenes, loadPrefabs, loadHierarchy]);
 
   const refresh = async () => {
     setRunning(true);
@@ -245,7 +267,10 @@ export function HierarchyPanel() {
     ]);
 
     try {
-      const job = await submitHierarchyDumpJob(selectedScene || undefined);
+      const job =
+        assetType === "prefab"
+          ? await submitHierarchyDumpJob(undefined, selectedPrefab || undefined)
+          : await submitHierarchyDumpJob(selectedScene || undefined);
       const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
 
       await new Promise<void>((resolve, reject) => {
@@ -280,7 +305,11 @@ export function HierarchyPanel() {
 
   /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
   const runInspectorDump = async (targetId: string) => {
-    const job = await submitInspectorDumpJob(targetId, dumpedScenePath ?? undefined);
+    const job = await submitInspectorDumpJob(
+      targetId,
+      dumpedScenePath ?? undefined,
+      dumpedPrefabPath ?? undefined,
+    );
     const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
 
     await new Promise<void>((resolve, reject) => {
@@ -338,6 +367,7 @@ export function HierarchyPanel() {
         selectedNode.id,
         [...pendingEdits.values()],
         dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
       );
       const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
 
@@ -372,17 +402,40 @@ export function HierarchyPanel() {
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
         <select
-          value={selectedScene}
-          onChange={(e) => setSelectedScene(e.target.value)}
-          disabled={running || scenes.length === 0}
+          value={assetType}
+          onChange={(e) => setAssetType(e.target.value as "scene" | "prefab")}
+          disabled={running}
         >
-          {scenes.length === 0 && <option value="">シーンが見つかりません</option>}
-          {scenes.map((s) => (
-            <option key={s.assetPath} value={s.assetPath}>
-              {s.name}
-            </option>
-          ))}
+          <option value="scene">シーン</option>
+          <option value="prefab">Prefab</option>
         </select>
+        {assetType === "scene" ? (
+          <select
+            value={selectedScene}
+            onChange={(e) => setSelectedScene(e.target.value)}
+            disabled={running || scenes.length === 0}
+          >
+            {scenes.length === 0 && <option value="">シーンが見つかりません</option>}
+            {scenes.map((s) => (
+              <option key={s.assetPath} value={s.assetPath}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <select
+            value={selectedPrefab}
+            onChange={(e) => setSelectedPrefab(e.target.value)}
+            disabled={running || prefabs.length === 0}
+          >
+            {prefabs.length === 0 && <option value="">Prefabが見つかりません</option>}
+            {prefabs.map((p) => (
+              <option key={p.assetPath} value={p.assetPath}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
         <button
           type="button"
           className={styles.uploadButton}
@@ -405,6 +458,9 @@ export function HierarchyPanel() {
 
       {dumpedScenePath && (
         <p className={styles.muted}>シーン: {dumpedScenePath}</p>
+      )}
+      {dumpedPrefabPath && (
+        <p className={styles.muted}>Prefab: {dumpedPrefabPath}</p>
       )}
 
       {roots === null && !running && !error && (
