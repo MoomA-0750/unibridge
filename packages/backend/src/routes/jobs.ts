@@ -22,6 +22,11 @@ const submitSchema = z.discriminatedUnion("name", [
     name: z.literal("hierarchy-dump"),
     scenePath: z.string().optional(),
   }),
+  z.object({
+    name: z.literal("inspector-dump"),
+    targetId: z.string().min(1),
+    scenePath: z.string().optional(),
+  }),
 ]);
 
 /** ジョブ投入 */

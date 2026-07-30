@@ -102,6 +102,19 @@ export function startWorker() {
           );
           break;
 
+        case "inspector-dump":
+          await runUnityJob(
+            {
+              executeMethod: "UnibridgeTools.DumpGameObjectDetail",
+              extraArgs: [
+                "-targetId", job.data.targetId,
+                ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+              ],
+            },
+            onLog
+          );
+          break;
+
         case "git-pull": {
           // git pull は Unity を起動しないので直接実行する
           const { projectPath, remote = "origin", branch } = job.data;

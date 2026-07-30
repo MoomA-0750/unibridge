@@ -3,14 +3,26 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   fetchHierarchy,
+  fetchInspector,
   fetchScenes,
   submitHierarchyDumpJob,
+  submitInspectorDumpJob,
 } from "@/lib/api";
-import type { GameObjectNode, SceneEntry } from "@/lib/types";
+import type { GameObjectNode, InspectorResponse, SceneEntry } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
-function TreeNode({ node, depth }: { node: GameObjectNode; depth: number }) {
+function TreeNode({
+  node,
+  depth,
+  selectedId,
+  onSelect,
+}: {
+  node: GameObjectNode;
+  depth: number;
+  selectedId: string | null;
+  onSelect: (node: GameObjectNode) => void;
+}) {
   // 深い階層（ボーン構造等）はデフォルトで畳んでおく。上位2階層だけ開いておけば
   // アバターのルートや主要なGameObjectはひと目で見える
   const [expanded, setExpanded] = useState(depth < 2);
@@ -19,7 +31,7 @@ function TreeNode({ node, depth }: { node: GameObjectNode; depth: number }) {
   return (
     <li>
       <div
-        className={styles.hierarchyRow}
+        className={`${styles.hierarchyRow} ${node.id === selectedId ? styles.hierarchyRowSelected : ""}`}
         style={{ paddingLeft: depth * 16 }}
       >
         {hasChildren ? (
@@ -33,12 +45,16 @@ function TreeNode({ node, depth }: { node: GameObjectNode; depth: number }) {
         ) : (
           <span className={styles.hierarchyToggle} />
         )}
-        <span
-          className={node.active ? styles.hierarchyName : styles.hierarchyNameInactive}
+        <button
+          type="button"
+          className={
+            node.active ? styles.hierarchyName : styles.hierarchyNameInactive
+          }
           title={node.components.join(", ")}
+          onClick={() => onSelect(node)}
         >
           {node.name}
-        </span>
+        </button>
         <span className={styles.hierarchyComponentCount}>
           {node.components.length}
         </span>
@@ -46,11 +62,40 @@ function TreeNode({ node, depth }: { node: GameObjectNode; depth: number }) {
       {hasChildren && expanded && (
         <ul className={styles.hierarchyChildren}>
           {node.children.map((child) => (
-            <TreeNode key={child.id} node={child} depth={depth + 1} />
+            <TreeNode
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              selectedId={selectedId}
+              onSelect={onSelect}
+            />
           ))}
         </ul>
       )}
     </li>
+  );
+}
+
+function InspectorView({ detail }: { detail: InspectorResponse }) {
+  return (
+    <div className={styles.inspectorView}>
+      <p className={styles.inspectorTitle}>{detail.name}</p>
+      {detail.components.map((comp, i) => (
+        <div key={i} className={styles.inspectorComponent}>
+          <p className={styles.inspectorComponentType}>{comp.type}</p>
+          <table className={styles.inspectorTable}>
+            <tbody>
+              {comp.properties.map((prop) => (
+                <tr key={prop.name}>
+                  <td className={styles.inspectorPropName}>{prop.name}</td>
+                  <td className={styles.inspectorPropValue}>{prop.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -62,6 +107,11 @@ export function HierarchyPanel() {
   const [error, setError] = useState<unknown>(null);
   const [running, setRunning] = useState(false);
   const [log, setLog] = useState<string[]>([]);
+
+  const [selectedNode, setSelectedNode] = useState<GameObjectNode | null>(null);
+  const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
+  const [inspectorRunning, setInspectorRunning] = useState(false);
+  const [inspectorError, setInspectorError] = useState<unknown>(null);
 
   const loadScenes = useCallback(async () => {
     try {
@@ -133,6 +183,46 @@ export function HierarchyPanel() {
     }
   };
 
+  const selectNode = async (node: GameObjectNode) => {
+    setSelectedNode(node);
+    setInspectorDetail(null);
+    setInspectorError(null);
+    setInspectorRunning(true);
+
+    try {
+      // シーン選択ドロップダウンの現在値ではなく、今表示中のツリーが実際に
+      // ダンプされたシーン（dumpedScenePath）を使う必要がある。GlobalObjectIdは
+      // 特定のシーンに紐づくため、ドロップダウンの選択が「更新」未実行のまま
+      // 別シーンを指していると対象が見つからずUnityが失敗する
+      // （実機で発見: ページ読み込み直後はドロップダウンが一覧の先頭シーンに
+      // デフォルトされ、実際に表示中のツリーとシーンが食い違っていた）
+      const job = await submitInspectorDumpJob(node.id, dumpedScenePath ?? undefined);
+      const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
+
+      await new Promise<void>((resolve, reject) => {
+        es.addEventListener("done", (ev) => {
+          const data = JSON.parse((ev as MessageEvent).data) as {
+            state: "completed" | "failed";
+            reason?: string;
+          };
+          es.close();
+          if (data.state === "completed") resolve();
+          else reject(new Error(data.reason ?? "Inspector取得ジョブが失敗しました"));
+        });
+        es.addEventListener("error", () => {
+          es.close();
+          reject(new Error("ジョブの進捗ストリームが切断されました"));
+        });
+      });
+      const detail = await fetchInspector();
+      setInspectorDetail(detail);
+    } catch (e) {
+      setInspectorError(e);
+    } finally {
+      setInspectorRunning(false);
+    }
+  };
+
   return (
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
@@ -181,9 +271,34 @@ export function HierarchyPanel() {
       {roots !== null && roots.length > 0 && (
         <ul className={styles.hierarchyRoot}>
           {roots.map((node) => (
-            <TreeNode key={node.id} node={node} depth={0} />
+            <TreeNode
+              key={node.id}
+              node={node}
+              depth={0}
+              selectedId={selectedNode?.id ?? null}
+              onSelect={(n) => void selectNode(n)}
+            />
           ))}
         </ul>
+      )}
+
+      {selectedNode && (
+        <div className={styles.inspectorSection}>
+          {inspectorRunning && (
+            <p className={styles.muted}>
+              {selectedNode.name} を取得中…（Unity起動を伴うため数十秒かかります）
+            </p>
+          )}
+          {inspectorError ? (
+            <ErrorNotice
+              error={inspectorError}
+              onRetry={() => void selectNode(selectedNode)}
+            />
+          ) : null}
+          {inspectorDetail && !inspectorRunning && (
+            <InspectorView detail={inspectorDetail} />
+          )}
+        </div>
       )}
     </div>
   );

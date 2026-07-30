@@ -4,6 +4,7 @@ import type {
   GitBranchesResponse,
   GitStatusResponse,
   HierarchyResponse,
+  InspectorResponse,
   PreviewMetaResponse,
   ProjectListResponse,
   ScenesResponse,
@@ -239,5 +240,21 @@ export function submitHierarchyDumpJob(scenePath?: string): Promise<SubmitJobRes
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({ name: "hierarchy-dump", scenePath }),
+  });
+}
+
+/** 最後にダンプしたGameObjectの詳細（コンポーネント・プロパティ） */
+export function fetchInspector(): Promise<InspectorResponse> {
+  return request<InspectorResponse>("/api/inspector", { cache: "no-store" });
+}
+
+/** 指定GameObjectの詳細ダンプジョブを投入する（Unity起動を伴う） */
+export function submitInspectorDumpJob(
+  targetId: string,
+  scenePath?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "inspector-dump", targetId, scenePath }),
   });
 }

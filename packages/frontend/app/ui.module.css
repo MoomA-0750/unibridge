@@ -403,6 +403,11 @@
   background: var(--raised);
 }
 
+.hierarchyRowSelected {
+  background: var(--raised);
+  outline: 1px solid var(--accent);
+}
+
 .hierarchyToggle {
   background: none;
   border: none;
@@ -414,16 +419,21 @@
   padding: 0;
 }
 
-.hierarchyName {
+.hierarchyName,
+.hierarchyNameInactive {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  padding: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .hierarchyNameInactive {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--muted);
   font-style: italic;
 }
@@ -433,6 +443,57 @@
   color: var(--muted);
   font-size: 11px;
   flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Inspector（Phase 2）
+--------------------------------------------------------------------------- */
+
+.inspectorSection {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  overflow-y: auto;
+}
+
+.inspectorView {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inspectorTitle {
+  font-weight: 600;
+}
+
+.inspectorComponent {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+}
+
+.inspectorComponentType {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.inspectorTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.inspectorPropName {
+  color: var(--muted);
+  padding: 2px 8px 2px 0;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.inspectorPropValue {
+  padding: 2px 0;
+  word-break: break-word;
 }
 
 .vpmLog {

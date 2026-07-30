@@ -302,6 +302,181 @@ public static class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // 指定したGameObjectのコンポーネント・プロパティをJSONにダンプする（Phase 2 タスク2）
+    // 呼び出し: -executeMethod UnibridgeTools.DumpGameObjectDetail
+    //           -targetId <GlobalObjectId文字列> [-scenePath Assets/scene/foo.unity]
+    // -------------------------------------------------------------------------
+
+    [Serializable]
+    private class PropertyEntry
+    {
+        public string name;
+        public string value;
+    }
+
+    [Serializable]
+    private class ComponentDetail
+    {
+        public string type;
+        public PropertyEntry[] properties;
+    }
+
+    [Serializable]
+    private class GameObjectDetail
+    {
+        public string id;
+        public string name;
+        public ComponentDetail[] components;
+    }
+
+    /// <summary>
+    /// SerializedPropertyの値を表示用の文字列に変換する。
+    /// 型ごとに人間可読な形式にする（Vector3は"(x, y, z)"、ObjectReferenceは
+    /// 参照先オブジェクトの名前、等）。未対応の型はpropertyType名をそのまま出す。
+    /// </summary>
+    private static string PropertyToDisplayString(SerializedProperty prop)
+    {
+        switch (prop.propertyType)
+        {
+            case SerializedPropertyType.Integer: return prop.intValue.ToString();
+            case SerializedPropertyType.Boolean: return prop.boolValue.ToString();
+            case SerializedPropertyType.Float: return prop.floatValue.ToString("F3");
+            case SerializedPropertyType.String: return prop.stringValue;
+            case SerializedPropertyType.Color:
+            {
+                Color c = prop.colorValue;
+                return $"({c.r:F2}, {c.g:F2}, {c.b:F2}, {c.a:F2})";
+            }
+            case SerializedPropertyType.ObjectReference:
+                return prop.objectReferenceValue != null ? prop.objectReferenceValue.name : "(None)";
+            case SerializedPropertyType.LayerMask:
+                return prop.intValue.ToString();
+            case SerializedPropertyType.Enum:
+                return (prop.enumValueIndex >= 0 && prop.enumValueIndex < prop.enumDisplayNames.Length)
+                    ? prop.enumDisplayNames[prop.enumValueIndex]
+                    : prop.enumValueIndex.ToString();
+            case SerializedPropertyType.Vector2:
+            {
+                Vector2 v = prop.vector2Value;
+                return $"({v.x:F3}, {v.y:F3})";
+            }
+            case SerializedPropertyType.Vector3:
+            {
+                Vector3 v = prop.vector3Value;
+                return $"({v.x:F3}, {v.y:F3}, {v.z:F3})";
+            }
+            case SerializedPropertyType.Vector4:
+            {
+                Vector4 v = prop.vector4Value;
+                return $"({v.x:F3}, {v.y:F3}, {v.z:F3}, {v.w:F3})";
+            }
+            case SerializedPropertyType.Quaternion:
+            {
+                Vector3 v = prop.quaternionValue.eulerAngles;
+                return $"({v.x:F3}, {v.y:F3}, {v.z:F3})";
+            }
+            case SerializedPropertyType.Rect:
+            {
+                Rect r = prop.rectValue;
+                return $"({r.x:F1}, {r.y:F1}, {r.width:F1}, {r.height:F1})";
+            }
+            case SerializedPropertyType.ArraySize:
+                return prop.intValue.ToString();
+            case SerializedPropertyType.Generic:
+                return prop.isArray ? $"[{prop.arraySize} 件]" : "(...)";
+            default:
+                return prop.propertyType.ToString();
+        }
+    }
+
+    /// <summary>
+    /// コンポーネントの直下の可視プロパティを列挙する。
+    /// NextVisible(false)で兄弟だけを辿るため、配列・ネストした構造体の中までは
+    /// 再帰しない（Phase 2タスク2は読み取り専用の一覧表示が目的のため、
+    /// 深い再帰は複雑さに見合わないと判断した）。
+    /// </summary>
+    private static PropertyEntry[] DumpComponentProperties(Component comp)
+    {
+        var so = new SerializedObject(comp);
+        var list = new System.Collections.Generic.List<PropertyEntry>();
+        SerializedProperty it = so.GetIterator();
+        bool enterChildren = true;
+        while (it.NextVisible(enterChildren))
+        {
+            enterChildren = false;
+            if (it.name == "m_Script") continue; // スクリプト参照は内部情報なので除外
+            list.Add(new PropertyEntry
+            {
+                name = it.displayName,
+                value = PropertyToDisplayString(it),
+            });
+        }
+        return list.ToArray();
+    }
+
+    public static void DumpGameObjectDetail()
+    {
+        try
+        {
+            string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                         ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
+            Directory.CreateDirectory(dir);
+
+            TryLoadScene(out string loadedScene);
+
+            string targetId = GetArg("-targetId");
+            if (string.IsNullOrEmpty(targetId))
+            {
+                Debug.LogError("[UnibridgeTools] -targetId not specified");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
+            {
+                Debug.LogError($"[UnibridgeTools] GlobalObjectIdのパースに失敗: {targetId}");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            UnityEngine.Object obj = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid);
+            GameObject go = obj as GameObject;
+            if (go == null)
+            {
+                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetId}");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            var detail = new GameObjectDetail
+            {
+                id = targetId,
+                name = go.name,
+                components = go.GetComponents<Component>()
+                    .Where(c => c != null)
+                    .Select(c => new ComponentDetail
+                    {
+                        type = c.GetType().Name,
+                        properties = DumpComponentProperties(c),
+                    })
+                    .ToArray(),
+            };
+
+            string json = JsonUtility.ToJson(detail, true);
+            string outPath = Path.Combine(dir, "inspector.json");
+            File.WriteAllText(outPath, json);
+            Debug.Log($"[UnibridgeTools] Inspector detail dumped: {outPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] DumpGameObjectDetail failed: {e}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        EditorApplication.Exit(0);
+    }
+
+    // -------------------------------------------------------------------------
     // 利用可能なシーン一覧を JSON で出力する
     // 呼び出し: -executeMethod UnibridgeTools.ListScenes
     // -------------------------------------------------------------------------

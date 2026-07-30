@@ -155,3 +155,22 @@ export type HierarchyResponse = {
   scenePath: string;
   roots: GameObjectNode[];
 };
+
+/** `GET /api/inspector` の各コンポーネントのプロパティ */
+export type PropertyEntry = {
+  name: string;
+  value: string;
+};
+
+/** `GET /api/inspector` の各コンポーネント */
+export type ComponentDetail = {
+  type: string;
+  properties: PropertyEntry[];
+};
+
+/** `GET /api/inspector` */
+export type InspectorResponse = {
+  id: string;
+  name: string;
+  components: ComponentDetail[];
+};
