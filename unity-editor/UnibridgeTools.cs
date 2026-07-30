@@ -7,6 +7,7 @@
 // =============================================================================
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -235,7 +236,13 @@ public static class UnibridgeTools
         public float[] position;
         public float[] rotation;
         public float[] scale;
-        public GameObjectNode[] children;
+        // 親ノードの nodes 配列内インデックス。ルートは -1。
+        // かつては GameObjectNode[] children を持つ木構造だったが、JsonUtility は
+        // ネスト10段までしかシリアライズできず、それより深い階層が例外も出さずに
+        // 静かに落ちていた（VRChatアバターの髪・耳・指ボーンは普通に10段を超える）。
+        // フラット配列＋親インデックスに変えることで階層の深さに依存しなくなる。
+        // 木の再構築は backend の routes/hierarchy.ts が行う
+        public int parentIndex;
     }
 
     [Serializable]
@@ -246,21 +253,29 @@ public static class UnibridgeTools
         // 両方常に埋める方式にした）
         public string scenePath;
         public string prefabPath;
-        public GameObjectNode[] roots;
+        // DFS順のフラット配列。親は必ず自分より前に現れる（parentIndex < 自身のindex）
+        public GameObjectNode[] nodes;
     }
 
     /// <summary>
-    /// GameObjectNodeを再帰的に構築する。
+    /// GameObjectの階層をDFSでフラットな配列に詰める。
     /// hierarchyPathがnullならシーンモード（idはGlobalObjectId）、
     /// 文字列（ルートは""）ならPrefabモード（idはPrefabルートからの相対パス）。
     /// PrefabUtility.LoadPrefabContentsが返すルートは一時的な非保存シーンの
     /// GameObjectであり、GlobalObjectIdの安定性が未検証だったため、Prefab
     /// モードではヒエラルキーパスで識別する方式にした（Phase 2タスク4）。
+    ///
+    /// 自分をoutにAppendしてから子を再帰処理するため、親のindexは必ず子より小さくなる。
+    /// backend側は前から1パスで木を再構築できる。
     /// </summary>
-    private static GameObjectNode BuildNode(GameObject go, string hierarchyPath = null)
+    private static void FlattenNode(
+        GameObject go,
+        int parentIndex,
+        List<GameObjectNode> outNodes,
+        string hierarchyPath = null)
     {
         Transform t = go.transform;
-        var node = new GameObjectNode
+        outNodes.Add(new GameObjectNode
         {
             id = hierarchyPath ?? GlobalObjectId.GetGlobalObjectIdSlow(go).ToString(),
             name = go.name,
@@ -272,17 +287,20 @@ public static class UnibridgeTools
             position = new[] { t.localPosition.x, t.localPosition.y, t.localPosition.z },
             rotation = new[] { t.localEulerAngles.x, t.localEulerAngles.y, t.localEulerAngles.z },
             scale = new[] { t.localScale.x, t.localScale.y, t.localScale.z },
-            children = new GameObjectNode[t.childCount],
-        };
+            parentIndex = parentIndex,
+        });
+
+        // 自分のindexは Add 直後の末尾。子はこれを親として登録する
+        int myIndex = outNodes.Count - 1;
+
         for (int i = 0; i < t.childCount; i++)
         {
             Transform child = t.GetChild(i);
             string childPath = hierarchyPath == null
                 ? null
                 : (hierarchyPath.Length == 0 ? child.name : hierarchyPath + "/" + child.name);
-            node.children[i] = BuildNode(child.gameObject, childPath);
+            FlattenNode(child.gameObject, myIndex, outNodes, childPath);
         }
-        return node;
     }
 
     public static void DumpHierarchy()
@@ -296,11 +314,17 @@ public static class UnibridgeTools
             TryLoadScene(out string loadedScene);
             var scene = EditorSceneManager.GetActiveScene();
 
+            var nodes = new List<GameObjectNode>();
+            foreach (GameObject go in scene.GetRootGameObjects())
+            {
+                FlattenNode(go, -1, nodes);
+            }
+
             var dump = new HierarchyDump
             {
                 scenePath = loadedScene ?? scene.path,
                 prefabPath = "",
-                roots = scene.GetRootGameObjects().Select(go => BuildNode(go)).ToArray(),
+                nodes = nodes.ToArray(),
             };
 
             string json = JsonUtility.ToJson(dump, true);
@@ -340,11 +364,14 @@ public static class UnibridgeTools
 
             root = PrefabUtility.LoadPrefabContents(prefabPath);
 
+            var nodes = new List<GameObjectNode>();
+            FlattenNode(root, -1, nodes, "");
+
             var dump = new HierarchyDump
             {
                 scenePath = "",
                 prefabPath = prefabPath,
-                roots = new[] { BuildNode(root, "") },
+                nodes = nodes.ToArray(),
             };
 
             string json = JsonUtility.ToJson(dump, true);

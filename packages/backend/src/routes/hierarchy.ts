@@ -13,6 +13,58 @@ import { config } from "../config.js";
 
 export const hierarchyRouter = new Hono();
 
+// ---------------------------------------------------------------------------
+// Unity側は木構造ではなく「DFS順のフラット配列 + parentIndex」を出力する。
+// JsonUtilityがネスト10段までしかシリアライズできず、それより深い階層を
+// 例外も出さずに落としていたため（VRChatアバターの髪・耳・指ボーンは普通に
+// 10段を超える）。木への組み立てはここで行い、APIのレスポンス形状は
+// 従来どおり roots[] + children[] に保つ（frontendは変更不要）。
+// ---------------------------------------------------------------------------
+
+type FlatNode = {
+  id: string;
+  name: string;
+  active: boolean;
+  components: string[];
+  position: number[];
+  rotation: number[];
+  scale: number[];
+  parentIndex: number;
+};
+
+type TreeNode = Omit<FlatNode, "parentIndex"> & { children: TreeNode[] };
+
+/**
+ * フラット配列から木を組み立てる。
+ * Unity側がDFS順（親は必ず自分より前）で出力するので前から1パスで済む。
+ * ただし壊れたparentIndex（範囲外・自己参照・前方参照）が来ても
+ * 落とさずルート扱いにフォールバックする。
+ */
+function buildTree(nodes: FlatNode[]): TreeNode[] {
+  const built: TreeNode[] = nodes.map((n) => ({
+    id: n.id,
+    name: n.name,
+    active: n.active,
+    components: n.components,
+    position: n.position,
+    rotation: n.rotation,
+    scale: n.scale,
+    children: [],
+  }));
+
+  const roots: TreeNode[] = [];
+  nodes.forEach((n, i) => {
+    const p = n.parentIndex;
+    if (p >= 0 && p < i) {
+      built[p].children.push(built[i]);
+    } else {
+      roots.push(built[i]);
+    }
+  });
+
+  return roots;
+}
+
 /** 最後にダンプしたHierarchyのJSONを返す */
 hierarchyRouter.get("/", (c) => {
   const jsonPath = path.join(config.screenshotDir, "hierarchy.json");
@@ -26,7 +78,19 @@ hierarchyRouter.get("/", (c) => {
 
   try {
     const raw = fs.readFileSync(jsonPath, "utf-8");
-    return c.json(JSON.parse(raw));
+    const dump = JSON.parse(raw);
+
+    // 旧形式（roots に木がそのまま入っている）のダンプが残っていても壊れないようにする。
+    // 深い階層が欠けたままではあるが、再ダンプすれば新形式になる
+    if (!Array.isArray(dump.nodes)) {
+      return c.json(dump);
+    }
+
+    return c.json({
+      scenePath: dump.scenePath,
+      prefabPath: dump.prefabPath,
+      roots: buildTree(dump.nodes as FlatNode[]),
+    });
   } catch (e) {
     return c.json({ error: `hierarchy.jsonの解析に失敗しました: ${e}` }, 500);
   }
