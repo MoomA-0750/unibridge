@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchVpmStatus } from "@/lib/api";
+import { streamSSE } from "@/lib/sse";
+import type { VpmPackage } from "@/lib/types";
+import { ErrorNotice } from "./ErrorNotice";
+import styles from "../ui.module.css";
+
+type Busy = { kind: "install" | "remove" | "update-all"; packageId?: string } | null;
+
+export function VpmPanel() {
+  const [status, setStatus] = useState<{
+    engine: string;
+    installed: number;
+    updatable: number;
+    packages: VpmPackage[];
+  } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [log, setLog] = useState<string[]>([]);
+  const [newPackageId, setNewPackageId] = useState("");
+  const logEndRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await fetchVpmStatus();
+      setStatus(res);
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  useEffect(() => {
+    // マウント時のデータ取得。eslint-config-nextの`set-state-in-effect`は
+    // 標準的なfetch-on-mountパターンも一律で検知するため無効化する
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ block: "nearest" });
+  }, [log]);
+
+  const runOperation = async (
+    kind: "install" | "remove" | "update-all",
+    packageId: string | undefined,
+    path: string,
+    init: { method: "POST" | "DELETE"; body?: unknown },
+  ) => {
+    setBusy({ kind, packageId });
+    setLog([]);
+    setError(null);
+    try {
+      for await (const evt of streamSSE(path, init)) {
+        if (evt.event === "log") {
+          setLog((prev) => [...prev, evt.data]);
+        } else if (evt.event === "done") {
+          const result = JSON.parse(evt.data) as { success: boolean; error?: string };
+          if (!result.success) {
+            setLog((prev) => [...prev, `[失敗] ${result.error ?? "unknown error"}`]);
+          }
+        }
+      }
+      await load();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const updateCache = () =>
+    runOperation("update-all", undefined, "/api/vpm/registries/update-cache", {
+      method: "POST",
+    });
+
+  const updateAll = () =>
+    runOperation("update-all", undefined, "/api/vpm/update-all", { method: "POST" });
+
+  const updatePackage = (pkg: VpmPackage) =>
+    runOperation("install", pkg.id, "/api/vpm/install", {
+      method: "POST",
+      body: { packageId: pkg.id, version: pkg.latestVersion },
+    });
+
+  const removePackage = (pkg: VpmPackage) =>
+    runOperation("remove", pkg.id, `/api/vpm/packages/${encodeURIComponent(pkg.id)}`, {
+      method: "DELETE",
+    });
+
+  const installNew = () => {
+    const id = newPackageId.trim();
+    if (!id) return;
+    setNewPackageId("");
+    void runOperation("install", id, "/api/vpm/install", {
+      method: "POST",
+      body: { packageId: id },
+    });
+  };
+
+  return (
+    <div className={styles.fileBrowser}>
+      <div className={styles.fileBrowserToolbar}>
+        <span className={styles.muted}>
+          {status
+            ? `インストール済み ${status.installed} / 更新可能 ${status.updatable}`
+            : ""}
+        </span>
+        <div className={styles.vpmToolbarActions}>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => void updateCache()}
+            disabled={busy !== null}
+          >
+            レジストリ更新
+          </button>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => void updateAll()}
+            disabled={busy !== null || !status?.updatable}
+          >
+            すべて更新
+          </button>
+        </div>
+      </div>
+
+      <div className={styles.vpmInstallForm}>
+        <input
+          type="text"
+          placeholder="パッケージID (例: com.vrchat.avatars)"
+          value={newPackageId}
+          onChange={(e) => setNewPackageId(e.target.value)}
+          disabled={busy !== null}
+        />
+        <button
+          type="button"
+          className={styles.uploadButton}
+          onClick={installNew}
+          disabled={busy !== null || !newPackageId.trim()}
+        >
+          インストール
+        </button>
+      </div>
+
+      {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+
+      {busy && (
+        <div className={styles.vpmLog}>
+          {log.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+          <div ref={logEndRef} />
+        </div>
+      )}
+
+      {!status && !error && <p className={styles.muted}>読み込み中…</p>}
+
+      {status && status.packages.length === 0 && (
+        <p className={styles.muted}>インストール済みのパッケージがありません。</p>
+      )}
+
+      {status && status.packages.length > 0 && (
+        <ul className={styles.fileList}>
+          {status.packages.map((pkg) => (
+            <li key={pkg.id} className={styles.fileRow}>
+              <span className={styles.fileRowButton} title={pkg.id}>
+                {pkg.displayName}
+              </span>
+              <span className={styles.fileRowMeta}>
+                <span>
+                  {pkg.installedVersion}
+                  {pkg.updateAvailable && ` → ${pkg.latestVersion}`}
+                </span>
+                {pkg.updateAvailable && (
+                  <span className={`${styles.badge} ${styles.badgeCurrent}`}>
+                    更新可能
+                  </span>
+                )}
+                {pkg.updateAvailable && (
+                  <button
+                    type="button"
+                    className={styles.fileDownloadLink}
+                    onClick={() => void updatePackage(pkg)}
+                    disabled={busy !== null}
+                  >
+                    更新
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={styles.fileDownloadLink}
+                  onClick={() => void removePackage(pkg)}
+                  disabled={busy !== null}
+                >
+                  削除
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

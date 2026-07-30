@@ -46,20 +46,24 @@ export async function startWatcher(projectPath: string): Promise<void> {
 
   currentProjectPath = projectPath;
 
-  // chokidarのignoredグロブマッチングはフォワードスラッシュ前提。
-  // Windowsではpath.joinがバックスラッシュを返すため、素通しすると
-  // パターンが一切マッチせずLibrary/Temp配下もそのまま監視されてしまう
-  // （Unity実行中にTemp配下がロックされEBUSYの原因になる。Phase 0で確認済み）
-  const toGlob = (...segments: string[]) =>
-    path.join(...segments).replace(/\\/g, "/");
+  // chokidar v4は`ignored`の文字列パターンをグロブとしてではなく
+  // 「完全一致」でしか見ない（v3までのanymatch/picomatchベースのグロブ対応が
+  // v4で削除された）。そのため`"<root>/Temp/**"`のような文字列を渡しても
+  // 実際のファイルパスとは絶対に一致せず、無視されるはずのTemp配下が
+  // そのまま監視対象になってしまう（Unity実行中にロックされEBUSYの原因。
+  // 「バックスラッシュのせい」という誤診断でフォワードスラッシュに直しただけの
+  // 対応では直らないことを実機で確認した。関数マッチャーで判定する）
+  const ignoredTopLevelDirs = new Set(["Library", "Temp", "Logs", "obj"]);
+  const isInIgnoredDir = (testPath: string): boolean => {
+    const rel = path.relative(projectPath, testPath).replace(/\\/g, "/");
+    const firstSegment = rel.split("/")[0];
+    return ignoredTopLevelDirs.has(firstSegment);
+  };
 
   const watcher = chokidar.watch(projectPath, {
     ignored: [
       // Library・Temp はビルド成果物なので無視
-      toGlob(projectPath, "Library", "**"),
-      toGlob(projectPath, "Temp", "**"),
-      toGlob(projectPath, "Logs", "**"),
-      toGlob(projectPath, "obj", "**"),
+      isInIgnoredDir,
       /(^|[/\\])\../,  // 隠しファイル
     ],
     persistent: true,

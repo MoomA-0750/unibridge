@@ -52,3 +52,22 @@ export type FileListResponse = {
   path: string;
   entries: FileEntry[];
 };
+
+/** `GET /api/vpm/status` の packages[] */
+export type VpmPackage = {
+  id: string;
+  displayName: string;
+  installedVersion: string | null;
+  latestVersion: string;
+  updateAvailable: boolean;
+  installed: boolean;
+};
+
+/** `GET /api/vpm/status` */
+export type VpmStatusResponse = {
+  engine: "vrc-get" | "http";
+  installed: number;
+  updatable: number;
+  packages: VpmPackage[];
+  error?: string;
+};

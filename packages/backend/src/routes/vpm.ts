@@ -12,11 +12,7 @@ import {
   clearCache,
   latestVersion,
 } from "../vpm/registry.js";
-import {
-  resolvePackageStatuses,
-  installedPackages,
-  installPackage,
-} from "../vpm/manifest.js";
+import { resolvePackageStatuses, installedPackages } from "../vpm/manifest.js";
 import {
   isVrcgetAvailable,
   vrcgetOutdated,
@@ -26,8 +22,32 @@ import {
   vrcgetRepoUpdate,
 } from "../vpm/vrcget.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
+import { stopWatcher, startWatcher } from "../projects/watcher.js";
 
 export const vpmRouter = new Hono();
+
+/**
+ * vrc-getの書き込み系操作（install/remove/upgrade）を実行している間だけ
+ * ファイル監視(chokidar)を止める。
+ *
+ * 実機で発見した問題: プロジェクトが監視中だと、chokidarがWindows上でファイル
+ * ハンドルを保持したままになり、vrc-getがPackages配下を書き換えようとした時に
+ * 「Access is denied. (os error 5)」で失敗する。プロジェクトを切り替えて
+ * 監視を止めた状態なら同じ操作が成功することを確認して原因を特定した。
+ */
+async function withWatcherPaused<T>(
+  projectPath: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  await stopWatcher();
+  try {
+    return await fn();
+  } finally {
+    await startWatcher(projectPath).catch((e) => {
+      console.error("[VPM] ウォッチャーの再開に失敗:", e);
+    });
+  }
+}
 
 // ProjectNotOpenError を 409 に変換、その他は 500 でメッセージを返す
 vpmRouter.onError((err, c) => {
@@ -206,9 +226,11 @@ vpmRouter.get("/status", async (c) => {
   const hasVrcget = await isVrcgetAvailable();
 
   if (hasVrcget) {
-    // vrc-get outdated は依存解決済みの正確な比較をしてくれる
+    // vrc-get outdated は依存解決済みの正確な比較をしてくれる。
+    // ここで握り潰すと「更新0件」という嘘を返す(Phase 0で実際に発生したバグ)ため、
+    // 失敗したらそのままthrowしてonErrorハンドラでエラーとして返す
     const [outdated, installed] = await Promise.all([
-      vrcgetOutdated(projectPath).catch(() => []),
+      vrcgetOutdated(projectPath),
       installedPackages(projectPath),
     ]);
 
@@ -230,7 +252,7 @@ vpmRouter.get("/status", async (c) => {
     );
 
     const outdatedMap = new Map(
-      outdated.map((e) => [e.name, e.latest_version])
+      outdated.map((e) => [e.package_name, e.newer_version])
     );
 
     const packages = [...installed.entries()].map(([id, version]) => ({
@@ -289,27 +311,30 @@ vpmRouter.post(
     return streamSSE(c, async (stream) => {
       await stream.writeSSE({
         event: "start",
-        data: JSON.stringify({ packageId, version, engine: hasVrcget ? "vrc-get" : "fallback" }),
+        data: JSON.stringify({ packageId, version, engine: "vrc-get" }),
       });
 
+      if (!hasVrcget) {
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({
+            success: false,
+            error: "vrc-getが見つかりません。インストールしてから再度お試しください。",
+          }),
+        });
+        return;
+      }
+
       try {
-        if (hasVrcget) {
-          await vrcgetInstall(projectPath, packageId, version, async (line) => {
+        await withWatcherPaused(projectPath, () =>
+          vrcgetInstall(projectPath, packageId, version, async (line) => {
             if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-          });
-          await stream.writeSSE({
-            event: "done",
-            data: JSON.stringify({ success: true, engine: "vrc-get" }),
-          });
-        } else {
-          const result = await installPackage(
-            projectPath, packageId, version,
-            async (line) => {
-              if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-            }
-          );
-          await stream.writeSSE({ event: "done", data: JSON.stringify(result) });
-        }
+          })
+        );
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({ success: true, engine: "vrc-get" }),
+        });
       } catch (e) {
         await stream.writeSSE({
           event: "done",
@@ -329,9 +354,11 @@ vpmRouter.delete("/packages/:id", async (c) => {
 
   return streamSSE(c, async (stream) => {
     try {
-      await vrcgetRemove(projectPath, packageId, async (line) => {
-        if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-      });
+      await withWatcherPaused(projectPath, () =>
+        vrcgetRemove(projectPath, packageId, async (line) => {
+          if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
+        })
+      );
       await stream.writeSSE({
         event: "done",
         data: JSON.stringify({ success: true, packageId }),
@@ -353,9 +380,11 @@ vpmRouter.post("/update-all", async (c) => {
 
   return streamSSE(c, async (stream) => {
     try {
-      await vrcgetUpdate(projectPath, async (line) => {
-        if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-      });
+      await withWatcherPaused(projectPath, () =>
+        vrcgetUpdate(projectPath, async (line) => {
+          if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
+        })
+      );
       await stream.writeSSE({
         event: "done",
         data: JSON.stringify({ success: true }),

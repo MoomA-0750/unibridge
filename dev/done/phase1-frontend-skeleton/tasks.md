@@ -44,6 +44,12 @@ Vault `Human/Projects/Unibridge.md` の「T1: frontend土台＋プロジェク�
 - [x] `projects/watcher.ts` の`ignored`パターンをフォワードスラッシュに正規化する
       （Windowsで効いておらず、Unity実行のたびにEBUSYエラーが出る。`current/watch`のSSEを使うなら影響あり）
       → 修正済み。`path.join`の結果を`.replace(/\\/g, "/")`する`toGlob`ヘルパーを追加
+      **【2026-07-30タスク3にて訂正】この修正は実は効いていなかった。原因は
+      バックスラッシュではなく、chokidar v4が`ignored`の文字列パターンを
+      グロブとしてではなく完全一致でしか見ないこと（v3までのグロブ対応が
+      v4で削除された）。タスク3でEBUSYが再発しているのを実機で確認し、
+      関数マッチャーに書き換えて正しく修正した。詳細は
+      `dev/done/phase1-vpm-management/findings.md`参照**
 
 ## まとめ
 

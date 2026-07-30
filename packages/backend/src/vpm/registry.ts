@@ -146,9 +146,16 @@ export async function fetchRegistry(
   localPath?: string
 ): Promise<VpmRegistry> {
   // 1. ALCOM ローカルキャッシュ
+  // ALCOMのキャッシュファイルは生のレジストリJSON（HTTPで直接取得した時と同じ
+  // { packages, name, ... } という平坦な形）を `{ repo: {...}, "vrc-get": {...} }`
+  // でラップして保存している。ここを見落とすと`packages`が常にundefinedになり、
+  // displayName等が一切引けなくなる（実機で発見したバグ）
   if (localPath && fs.existsSync(localPath)) {
     try {
-      const data = JSON.parse(fs.readFileSync(localPath, "utf-8")) as VpmRegistry;
+      const raw = JSON.parse(fs.readFileSync(localPath, "utf-8")) as
+        | VpmRegistry
+        | { repo: VpmRegistry };
+      const data = "repo" in raw ? raw.repo : raw;
       // インメモリキャッシュにも乗せておく
       cache.set(url, { data, fetchedAt: Date.now() });
       return data;
@@ -164,8 +171,14 @@ export async function fetchRegistry(
   }
 
   // 3. URL から fetch
+  // packages.vrchat.com はUser-Agent無しのリクエストを403で拒否する
+  // （実機で確認。curlでも再現した）。ブラウザ的なUser-Agentを付けると
+  // 302リダイレクト経由で200が返る
   const res = await fetch(url, {
-    headers: { Accept: "application/json" },
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "unibridge/0.1 (+https://github.com/MoomA-0750/unibridge)",
+    },
     signal: AbortSignal.timeout(15_000),
   });
 

@@ -286,6 +286,54 @@
 
 .fileDownloadLink {
   color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.fileDownloadLink:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------------------
+   VPMパッケージ管理
+--------------------------------------------------------------------------- */
+
+.vpmToolbarActions {
+  display: flex;
+  gap: 8px;
+}
+
+.vpmInstallForm {
+  display: flex;
+  gap: 8px;
+}
+
+.vpmInstallForm input {
+  flex: 1;
+  min-width: 0;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  color: inherit;
+  font: inherit;
+}
+
+.vpmLog {
+  background: #000;
+  color: #d6d6d6;
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  max-height: 160px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 /* ---------------------------------------------------------------------------

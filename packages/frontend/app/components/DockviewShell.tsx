@@ -9,6 +9,7 @@ import {
 import "dockview-react/dist/styles/dockview.css";
 import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
+import { VpmPanel } from "./VpmPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -51,8 +52,11 @@ function FilesDockPanel() {
 
 function VpmDockPanel() {
   const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
   return (
-    <PlaceholderBody note={current ? "タスク3で実装します。" : NO_PROJECT_NOTE} />
+    <div className={styles.dockPanelBody}>
+      <VpmPanel key={current.id} />
+    </div>
   );
 }
 

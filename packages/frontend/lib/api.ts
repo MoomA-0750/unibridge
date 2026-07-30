@@ -3,6 +3,7 @@ import type {
   FileListResponse,
   ProjectListResponse,
   SetCurrentProjectResponse,
+  VpmStatusResponse,
 } from "./types";
 
 /**
@@ -133,4 +134,13 @@ export function fetchFileList(relPath: string): Promise<FileListResponse> {
  */
 export function fileDownloadUrl(relPath: string): string {
   return `/api/files/download?path=${encodeURIComponent(relPath)}`;
+}
+
+// ---------------------------------------------------------------------------
+// VPMパッケージ管理
+// ---------------------------------------------------------------------------
+
+/** インストール済みパッケージと更新可能状況 */
+export function fetchVpmStatus(): Promise<VpmStatusResponse> {
+  return request<VpmStatusResponse>("/api/vpm/status", { cache: "no-store" });
 }

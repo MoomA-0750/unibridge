@@ -56,11 +56,16 @@ export async function isVrcgetAvailable(): Promise<boolean> {
 // プロジェクト操作
 // ---------------------------------------------------------------------------
 
-/** vrc-get outdated --project <path> の出力型 */
+/**
+ * `vrc-get outdated --json-format 1` の出力型。
+ * 実機で確認した実際のフィールド名（`vrc-get --help`が示す`--format json`は
+ * 存在しないフラグで、正しくは`--json-format <N>`。フィールド名も
+ * `name`/`latest_version`ではなく`package_name`/`newer_version`）。
+ */
 export type VrcgetOutdatedEntry = {
-  name: string;
+  package_name: string;
   installed_version: string;
-  latest_version: string;
+  newer_version: string;
 };
 
 /** アップデート可能なパッケージを返す */
@@ -73,7 +78,9 @@ export async function vrcgetOutdated(
   try {
     const { stdout } = await execFileAsync(
       bin,
-      ["outdated", "--project", projectPath, "--format", "json"],
+      // --offline: レジストリキャッシュの更新は/api/vpm/registries/update-cache側で
+      // 明示的に行う設計にしているため、状態確認のたびにネットワークへ行かせない
+      ["outdated", "--project", projectPath, "--json-format", "1", "--offline"],
       { cwd: projectPath }
     );
     return JSON.parse(stdout) as VrcgetOutdatedEntry[];
@@ -98,8 +105,12 @@ export async function vrcgetInstall(
   const bin = await findVrcget();
   if (!bin) throw new Error("vrc-get が見つかりません");
 
-  const pkgArg = version ? `${packageId}@${version}` : packageId;
-  const args = ["install", pkgArg, "--project", projectPath];
+  // vrc-getのCLIは `install [ID] [VERSION]` と別々の位置引数を取る（`id@version`ではない）。
+  // `--yes`は対話確認をスキップするために必須（無いと非対話プロセスから
+  // 確認待ちのままハングする）
+  const args = ["install", packageId];
+  if (version) args.push(version);
+  args.push("--project", projectPath, "--yes");
 
   onLog?.(`[vrc-get] ${bin} ${args.join(" ")}`);
 
@@ -130,7 +141,7 @@ export async function vrcgetRemove(
   const bin = await findVrcget();
   if (!bin) throw new Error("vrc-get が見つかりません");
 
-  const args = ["remove", packageId, "--project", projectPath];
+  const args = ["remove", packageId, "--project", projectPath, "--yes"];
   onLog?.(`[vrc-get] ${bin} ${args.join(" ")}`);
 
   return new Promise((resolve, reject) => {
@@ -146,7 +157,12 @@ export async function vrcgetRemove(
   });
 }
 
-/** 全パッケージを更新する */
+/**
+ * 全パッケージを更新する。
+ * `vrc-get update`（引数無し）はリポジトリキャッシュの更新であり`--project`を
+ * 受け付けない別コマンド。プロジェクト内パッケージの更新は`upgrade`
+ * （NAME省略で全パッケージ対象）が正しい。
+ */
 export async function vrcgetUpdate(
   projectPath: string,
   onLog?: (line: string) => void
@@ -154,7 +170,7 @@ export async function vrcgetUpdate(
   const bin = await findVrcget();
   if (!bin) throw new Error("vrc-get が見つかりません");
 
-  const args = ["update", "--project", projectPath];
+  const args = ["upgrade", "--project", projectPath, "--yes"];
   onLog?.(`[vrc-get] ${bin} ${args.join(" ")}`);
 
   return new Promise((resolve, reject) => {
@@ -174,7 +190,12 @@ export async function vrcgetUpdate(
 // レジストリキャッシュ更新
 // ---------------------------------------------------------------------------
 
-/** vrc-get repo update — 全レジストリのキャッシュを更新する */
+/**
+ * 全レジストリのキャッシュを更新する。
+ * `repo update`というサブコマンドは存在しない（`repo`配下は
+ * list/add/remove/cleanup/packages/import/exportのみ）。正しくは
+ * トップレベルの`vrc-get update`（引数無し）。
+ */
 export async function vrcgetRepoUpdate(
   onLog?: (line: string) => void
 ): Promise<void> {
@@ -182,7 +203,7 @@ export async function vrcgetRepoUpdate(
   if (!bin) throw new Error("vrc-get が見つかりません");
 
   return new Promise((resolve, reject) => {
-    const proc = execFile(bin, ["repo", "update"], (err) => {
+    const proc = execFile(bin, ["update"], (err) => {
       if (err) reject(new Error(err.message));
       else resolve();
     });
