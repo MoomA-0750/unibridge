@@ -1,0 +1,216 @@
+/* ---------------------------------------------------------------------------
+   アプリ全体のシェル
+   Phase 1では「パネルを並べられる」ことだけを満たす最小のグリッド。
+   タイリングライブラリ導入時にこのレイアウトを差し替える。
+--------------------------------------------------------------------------- */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  flex-wrap: wrap;
+}
+
+.brand {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.headerCurrent {
+  color: var(--muted);
+  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headerCurrent strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* dockviewの描画領域。flexの入れ子でheightが伝播するよう min-height: 0 が必須 */
+.dockviewContainer {
+  flex: 1;
+  min-height: 0;
+}
+
+.dockPanelBody {
+  height: 100%;
+  overflow: auto;
+  padding: 12px;
+}
+
+/* ---------------------------------------------------------------------------
+   パネル
+--------------------------------------------------------------------------- */
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--raised);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.panelBody {
+  padding: 12px;
+}
+
+/* 未選択時に操作不可であることを示す */
+.panelDisabled {
+  opacity: 0.55;
+}
+
+.disabledNote {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------------------
+   プロジェクト一覧
+--------------------------------------------------------------------------- */
+
+.projectList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.projectItem {
+  width: 100%;
+  text-align: left;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  /* タッチ操作でタップ判定を確保する */
+  min-height: 56px;
+}
+
+.projectItem:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.projectItem:disabled {
+  cursor: default;
+}
+
+.projectItemCurrent {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+.projectName {
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.projectMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.badge {
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.badgeCurrent {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.remoteUrl {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+/* ---------------------------------------------------------------------------
+   状態表示
+--------------------------------------------------------------------------- */
+
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.error {
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  color: var(--danger);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.errorTitle {
+  font-weight: 600;
+}
+
+.errorDetail {
+  color: var(--foreground);
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.retry {
+  align-self: flex-start;
+  background: transparent;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  border-radius: var(--radius);
+  padding: 4px 12px;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.prompt {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}

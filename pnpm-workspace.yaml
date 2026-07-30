@@ -1,5 +1,13 @@
 packages:
   - "packages/*"
+
+# ネイティブ依存のビルドスクリプト実行可否。
+# sharp / unrs-resolver は create-next-app が packages/frontend 配下の
+# pnpm-workspace.yaml に ignoredBuiltDependencies として生成していたものを
+# ここへ集約した（ネストした pnpm-workspace.yaml は別のワークスペースルートとして
+# 扱われてしまうため）。どちらもプリビルドバイナリが配布されるのでビルドは不要。
 allowBuilds:
   esbuild: true
   msgpackr-extract: true
+  sharp: false
+  unrs-resolver: false

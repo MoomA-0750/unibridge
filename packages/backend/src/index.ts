@@ -22,10 +22,33 @@ const app = new Hono();
 
 // ミドルウェア
 app.use("*", logger());
+
+// CORS。
+// 通常frontend（Next.js）は next.config.ts の rewrites で `/api/*` を
+// このサーバーへ中継するため、ブラウザから見たオリジンは1つだけになり
+// CORSプリフライトは発生しない。この設定は「frontendを通さず直接叩く」
+// 開発時のデバッグ用の保険。
+//
+// アクセス制御はTailscaleのネットワークレベルで行う方針（アプリ側の認証は無し）
+// なので、ここでオリジンを絞ることはセキュリティ境界にはなっていない。
 app.use(
   "/api/*",
   cors({
-    origin: ["http://localhost:5173", "http://localhost:4173"],
+    origin: (origin) => {
+      // Originヘッダ無し（curl等）は許可
+      if (!origin) return origin;
+      try {
+        const { hostname } = new URL(origin);
+        // localhost / LAN / Tailscale(CGNAT 100.64.0.0/10) / MagicDNS を許可
+        if (hostname === "localhost" || hostname === "127.0.0.1") return origin;
+        if (hostname.endsWith(".ts.net")) return origin;
+        if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return origin;
+        if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(hostname)) return origin;
+      } catch {
+        // パース不能なOriginは拒否
+      }
+      return null;
+    },
     allowMethods: ["GET", "POST", "PUT", "DELETE"],
   })
 );

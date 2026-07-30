@@ -1,0 +1,37 @@
+/**
+ * backend（packages/backend）のレスポンス型。
+ * backend側の型定義をそのまま共有パッケージにする案もあるが、Phase 1の間は
+ * backendの改修が続く見込みなので、まずはfrontend側で必要な形だけを定義する。
+ */
+
+/** `GET /api/projects` の projects[] / `GET /api/projects/current` の current */
+export type Project = {
+  /** ディレクトリ名（URLセーフなスラッグとして使われる） */
+  id: string;
+  name: string;
+  /** ホスト上の絶対パス */
+  path: string;
+  hasGit: boolean;
+  /** origin の remote URL（gitリポジトリかつoriginがある場合のみ） */
+  remoteUrl?: string;
+  /** Assets/ の最終更新日時（ISO 8601） */
+  lastModified: string;
+};
+
+/** `GET /api/projects` */
+export type ProjectListResponse = {
+  currentId: string | null;
+  count: number;
+  projects: Project[];
+};
+
+/** `GET /api/projects/current` */
+export type CurrentProjectResponse = {
+  current: Project | null;
+  message?: string;
+};
+
+/** `PUT /api/projects/current` */
+export type SetCurrentProjectResponse = {
+  current: Project;
+};

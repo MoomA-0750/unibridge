@@ -1,0 +1,127 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { fetchProjects, setCurrentProject } from "@/lib/api";
+import type { Project } from "@/lib/types";
+import { Panel } from "./Panel";
+import { ErrorNotice } from "./ErrorNotice";
+import styles from "../ui.module.css";
+
+/** ISO 8601 を「2026/07/27 14:07」の形に整える */
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+export function ProjectPanel({
+  currentId,
+  onCurrentChange,
+}: {
+  currentId: string | null;
+  onCurrentChange: (project: Project | null) => void;
+}) {
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  /** 切り替え中のプロジェクトID（多重クリック防止と表示に使う） */
+  const [switching, setSwitching] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await fetchProjects();
+      setProjects(res.projects);
+      // backendが保持している選択状態を正とする（リロード後の復元もこれで効く）
+      onCurrentChange(
+        res.projects.find((p) => p.id === res.currentId) ?? null,
+      );
+    } catch (e) {
+      setError(e);
+      setProjects(null);
+    }
+  }, [onCurrentChange]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const select = async (project: Project) => {
+    if (project.id === currentId || switching) return;
+    setSwitching(project.id);
+    setError(null);
+    try {
+      const res = await setCurrentProject(project.id);
+      onCurrentChange(res.current);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSwitching(null);
+    }
+  };
+
+  return (
+    <Panel
+      title="プロジェクト"
+      actions={
+        <button
+          type="button"
+          className={styles.retry}
+          onClick={() => void load()}
+        >
+          再読み込み
+        </button>
+      }
+    >
+      {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+
+      {!projects && !error && <p className={styles.muted}>読み込み中…</p>}
+
+      {projects?.length === 0 && (
+        <p className={styles.muted}>
+          PROJECTS_ROOT配下にUnityプロジェクトが見つかりませんでした。
+          backendの <code>PROJECTS_ROOT</code> 設定を確認してください
+          （<code>Assets/</code> を持つディレクトリのみ対象です）。
+        </p>
+      )}
+
+      {projects && projects.length > 0 && (
+        <ul className={styles.projectList}>
+          {projects.map((p) => {
+            const isCurrent = p.id === currentId;
+            return (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  className={`${styles.projectItem} ${isCurrent ? styles.projectItemCurrent : ""}`}
+                  onClick={() => void select(p)}
+                  disabled={isCurrent || switching !== null}
+                  aria-current={isCurrent || undefined}
+                >
+                  <span className={styles.projectName}>{p.name}</span>
+                  <span className={styles.projectMeta}>
+                    {isCurrent && (
+                      <span className={`${styles.badge} ${styles.badgeCurrent}`}>
+                        選択中
+                      </span>
+                    )}
+                    {switching === p.id && (
+                      <span className={styles.badge}>切り替え中…</span>
+                    )}
+                    <span className={styles.badge}>
+                      {p.hasGit ? "git" : "git無し"}
+                    </span>
+                    <span>更新 {formatDate(p.lastModified)}</span>
+                  </span>
+                  {p.remoteUrl && (
+                    <span className={styles.remoteUrl}>{p.remoteUrl}</span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}

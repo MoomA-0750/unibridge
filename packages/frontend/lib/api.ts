@@ -1,0 +1,117 @@
+import type {
+  CurrentProjectResponse,
+  ProjectListResponse,
+  SetCurrentProjectResponse,
+} from "./types";
+
+/**
+ * backendのAPIクライアント。
+ *
+ * 通信先を相対パス `/api/...` に固定しているのが要点。
+ * next.config.ts の rewrites がこれをbackendへ中継するため、
+ * ブラウザから見たオリジンはNext.jsの1つだけになる。
+ * localhost / LAN / Tailscale のどこから開いても同じコードで動く。
+ *
+ * エラーは握り潰さず必ず例外として投げる。
+ * Phase 0で `/api/vpm/status` が内部エラーを `.catch(() => [])` で潰した結果
+ * 「更新可能パッケージ0件」という嘘の値を返していたため、
+ * 「エラーはUIに表示する」ことがPhase 1の受け入れ条件になっている。
+ */
+
+/** APIがエラーを返したことを表す例外。UIはこれを捕まえて内容を表示する。 */
+export class ApiError extends Error {
+  constructor(
+    /** HTTPステータスコード（ネットワーク到達前の失敗は0） */
+    readonly status: number,
+    /** 人間が読めるエラー本文 */
+    message: string,
+    /** レスポンス本文の生データ（JSONパースできた場合はその値） */
+    readonly body?: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** ステータスコードに応じた日本語の補足。原因の切り分けを助ける。 */
+function hintFor(status: number): string {
+  if (status === 409) return "プロジェクトが開かれていない可能性があります";
+  if (status === 404) return "対象が見つかりません";
+  if (status === 502) return "backendから外部サービス（Gitea等）へ到達できません";
+  if (status >= 500) return "backend側で処理に失敗しました";
+  return "";
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (e) {
+    // backendが落ちている / Next.jsのプロキシ先に繋がらない等
+    throw new ApiError(
+      0,
+      `backendに接続できませんでした（${path}）。backendが起動しているか確認してください。`,
+      e,
+    );
+  }
+
+  // backendは常にJSONを返すとは限らない。
+  // Phase 0で確認した通り、routes/git.ts の onError は詳細を落として
+  // プレーンテキストの "Internal Server Error" を返すことがある。
+  const raw = await res.text();
+  let parsed: unknown = undefined;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = raw;
+    }
+  }
+
+  if (!res.ok) {
+    const fromBody =
+      parsed && typeof parsed === "object" && "error" in parsed
+        ? String((parsed as { error: unknown }).error)
+        : typeof parsed === "string" && parsed
+          ? parsed
+          : res.statusText;
+    const hint = hintFor(res.status);
+    throw new ApiError(
+      res.status,
+      hint ? `${fromBody}（${hint}）` : fromBody,
+      parsed,
+    );
+  }
+
+  return parsed as T;
+}
+
+// ---------------------------------------------------------------------------
+// プロジェクト
+// ---------------------------------------------------------------------------
+
+/** PROJECTS_ROOT配下のUnityプロジェクト一覧 */
+export function fetchProjects(): Promise<ProjectListResponse> {
+  return request<ProjectListResponse>("/api/projects", { cache: "no-store" });
+}
+
+/** 現在開いているプロジェクト */
+export function fetchCurrentProject(): Promise<CurrentProjectResponse> {
+  return request<CurrentProjectResponse>("/api/projects/current", {
+    cache: "no-store",
+  });
+}
+
+/** プロジェクトを開く（切り替え）。backend側で選択状態が永続化される。 */
+export function setCurrentProject(id: string): Promise<SetCurrentProjectResponse> {
+  return request<SetCurrentProjectResponse>("/api/projects/current", {
+    method: "PUT",
+    body: JSON.stringify({ id }),
+  });
+}
