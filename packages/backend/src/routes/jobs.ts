@@ -27,6 +27,17 @@ const submitSchema = z.discriminatedUnion("name", [
     targetId: z.string().min(1),
     scenePath: z.string().optional(),
   }),
+  z.object({
+    name: z.literal("apply-edit"),
+    targetId: z.string().min(1),
+    scenePath: z.string().optional(),
+    edits: z.array(z.object({
+      componentIndex: z.number().int().min(0),
+      path: z.string().min(1),
+      type: z.string().min(1),
+      value: z.string(),
+    })).min(1),
+  }),
 ]);
 
 /** ジョブ投入 */

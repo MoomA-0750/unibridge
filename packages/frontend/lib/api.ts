@@ -7,6 +7,7 @@ import type {
   InspectorResponse,
   PreviewMetaResponse,
   ProjectListResponse,
+  PropertyEdit,
   ScenesResponse,
   SetCurrentProjectResponse,
   SubmitJobResponse,
@@ -256,5 +257,17 @@ export function submitInspectorDumpJob(
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({ name: "inspector-dump", targetId, scenePath }),
+  });
+}
+
+/** プロパティ編集を適用してシーンに保存するジョブを投入する（Unity起動を伴う） */
+export function submitApplyEditJob(
+  targetId: string,
+  edits: PropertyEdit[],
+  scenePath?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "apply-edit", targetId, edits, scenePath }),
   });
 }

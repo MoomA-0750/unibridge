@@ -160,6 +160,9 @@ export type HierarchyResponse = {
 export type PropertyEntry = {
   name: string;
   value: string;
+  path: string;
+  type: string;
+  editable: boolean;
 };
 
 /** `GET /api/inspector` の各コンポーネント */
@@ -173,4 +176,12 @@ export type InspectorResponse = {
   id: string;
   name: string;
   components: ComponentDetail[];
+};
+
+/** `POST /api/jobs` の apply-edit ジョブの edits[] */
+export type PropertyEdit = {
+  componentIndex: number;
+  path: string;
+  type: string;
+  value: string;
 };

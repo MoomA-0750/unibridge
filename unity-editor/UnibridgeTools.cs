@@ -312,6 +312,13 @@ public static class UnibridgeTools
     {
         public string name;
         public string value;
+        // SerializedProperty.propertyPath。編集時に対象を再特定するための技術的な識別子
+        public string path;
+        // SerializedPropertyType名。編集時にどう値を書き戻すか判断するために使う
+        public string type;
+        // 単純型（Integer/Boolean/Float/String）のみtrue。Phase 2タスク3では
+        // Vector3等の複合型・ObjectReference・Enumは編集対象外にしている
+        public bool editable;
     }
 
     [Serializable]
@@ -405,10 +412,17 @@ public static class UnibridgeTools
         {
             enterChildren = false;
             if (it.name == "m_Script") continue; // スクリプト参照は内部情報なので除外
+            bool editable = it.propertyType == SerializedPropertyType.Integer
+                || it.propertyType == SerializedPropertyType.Boolean
+                || it.propertyType == SerializedPropertyType.Float
+                || it.propertyType == SerializedPropertyType.String;
             list.Add(new PropertyEntry
             {
                 name = it.displayName,
                 value = PropertyToDisplayString(it),
+                path = it.propertyPath,
+                type = it.propertyType.ToString(),
+                editable = editable,
             });
         }
         return list.ToArray();
@@ -470,6 +484,127 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] DumpGameObjectDetail failed: {e}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        EditorApplication.Exit(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // 指定したGameObjectのプロパティを編集して保存する（Phase 2 タスク3）
+    // 呼び出し: -executeMethod UnibridgeTools.ApplyGameObjectEdit
+    //           -targetId <GlobalObjectId文字列> -editsPath <編集内容JSONのパス>
+    //           [-scenePath Assets/scene/foo.unity]
+    //
+    // 対応する型はInteger/Boolean/Float/Stringのみ（Vector3等の複合型・
+    // ObjectReference・Enumはスコープ外。構造的な変更(GameObject/コンポーネントの
+    // 追加削除)もスコープ外）。
+    // -------------------------------------------------------------------------
+
+    [Serializable]
+    private class PropertyEdit
+    {
+        public int componentIndex;
+        public string path;
+        public string type;
+        public string value;
+    }
+
+    [Serializable]
+    private class PropertyEditRequest
+    {
+        public PropertyEdit[] edits;
+    }
+
+    private static void ApplyEditToProperty(SerializedProperty prop, string type, string value)
+    {
+        switch (type)
+        {
+            case "Integer":
+                prop.intValue = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            case "Boolean":
+                prop.boolValue = bool.Parse(value);
+                break;
+            case "Float":
+                prop.floatValue = float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            case "String":
+                prop.stringValue = value;
+                break;
+            default:
+                throw new Exception($"編集に対応していない型です: {type}");
+        }
+    }
+
+    public static void ApplyGameObjectEdit()
+    {
+        try
+        {
+            TryLoadScene(out string loadedScene);
+
+            string targetId = GetArg("-targetId");
+            string editsPath = GetArg("-editsPath");
+            if (string.IsNullOrEmpty(targetId) || string.IsNullOrEmpty(editsPath))
+            {
+                Debug.LogError("[UnibridgeTools] -targetId / -editsPath not specified");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
+            {
+                Debug.LogError($"[UnibridgeTools] GlobalObjectIdのパースに失敗: {targetId}");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            GameObject go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+            if (go == null)
+            {
+                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetId}");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            string editsJson = File.ReadAllText(editsPath);
+            var request = JsonUtility.FromJson<PropertyEditRequest>(editsJson);
+            if (request == null || request.edits == null || request.edits.Length == 0)
+            {
+                Debug.LogError("[UnibridgeTools] 編集内容が空です");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            // nullコンポーネント（missing script等）を除いた配列。DumpGameObjectDetailと
+            // 同じ絞り込みに揃えないとcomponentIndexがずれる
+            Component[] components = go.GetComponents<Component>().Where(c => c != null).ToArray();
+
+            // 1件でも失敗したら保存しない（部分的な破損状態を作らないため、
+            // すべて適用し終えてから最後にまとめて保存する）
+            foreach (PropertyEdit edit in request.edits)
+            {
+                if (edit.componentIndex < 0 || edit.componentIndex >= components.Length)
+                    throw new Exception($"componentIndexが不正です: {edit.componentIndex}");
+
+                var so = new SerializedObject(components[edit.componentIndex]);
+                SerializedProperty prop = so.FindProperty(edit.path);
+                if (prop == null)
+                    throw new Exception($"プロパティが見つかりません: {edit.path}");
+
+                ApplyEditToProperty(prop, edit.type, edit.value);
+                so.ApplyModifiedProperties();
+                Debug.Log($"[UnibridgeTools] {components[edit.componentIndex].GetType().Name}.{edit.path} を更新: {edit.value}");
+            }
+
+            var scene = EditorSceneManager.GetActiveScene();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] ApplyGameObjectEdit failed: {e}");
             EditorApplication.Exit(1);
             return;
         }

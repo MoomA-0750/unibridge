@@ -10,7 +10,8 @@ export type JobName =
   | "list-scenes"    // シーン一覧を scenes.json に出力
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
-  | "inspector-dump"; // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
+  | "inspector-dump" // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
+  | "apply-edit";    // 指定GameObjectのプロパティを編集して保存（Phase 2）
 
 export type ScreenshotJobData = {
   name: "screenshot";
@@ -30,6 +31,24 @@ export type InspectorDumpJobData = {
   targetId: string;
   /** 対象GameObjectがあるシーンのパス（省略時は自動検出） */
   scenePath?: string;
+};
+
+export type PropertyEdit = {
+  /** GameObject.GetComponents<Component>()（null除外後）でのインデックス */
+  componentIndex: number;
+  /** SerializedProperty.propertyPath */
+  path: string;
+  /** SerializedPropertyType名（Integer/Boolean/Float/Stringのみ対応） */
+  type: string;
+  /** 新しい値（文字列化されたもの） */
+  value: string;
+};
+
+export type ApplyEditJobData = {
+  name: "apply-edit";
+  targetId: string;
+  scenePath?: string;
+  edits: PropertyEdit[];
 };
 
 export type FbxImportJobData = {
@@ -68,4 +87,5 @@ export type AnyJobData =
   | ListScenesJobData
   | GitPullJobData
   | HierarchyDumpJobData
-  | InspectorDumpJobData;
+  | InspectorDumpJobData
+  | ApplyEditJobData;

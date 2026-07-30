@@ -115,6 +115,27 @@ export function startWorker() {
           );
           break;
 
+        case "apply-edit": {
+          // 編集内容はコマンドライン引数の長さ・エスケープ問題を避けるため
+          // 一時JSONファイルに書き出してからUnityへパスだけ渡す
+          fs.mkdirSync(config.screenshotDir, { recursive: true });
+          const editsPath = path.join(config.screenshotDir, "edits.json");
+          fs.writeFileSync(editsPath, JSON.stringify({ edits: job.data.edits }));
+
+          await runUnityJob(
+            {
+              executeMethod: "UnibridgeTools.ApplyGameObjectEdit",
+              extraArgs: [
+                "-targetId", job.data.targetId,
+                "-editsPath", editsPath,
+                ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+              ],
+            },
+            onLog
+          );
+          break;
+        }
+
         case "git-pull": {
           // git pull は Unity を起動しないので直接実行する
           const { projectPath, remote = "origin", branch } = job.data;

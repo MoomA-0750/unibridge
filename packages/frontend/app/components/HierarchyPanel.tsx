@@ -5,10 +5,17 @@ import {
   fetchHierarchy,
   fetchInspector,
   fetchScenes,
+  submitApplyEditJob,
   submitHierarchyDumpJob,
   submitInspectorDumpJob,
 } from "@/lib/api";
-import type { GameObjectNode, InspectorResponse, SceneEntry } from "@/lib/types";
+import type {
+  ComponentDetail,
+  GameObjectNode,
+  InspectorResponse,
+  PropertyEdit,
+  SceneEntry,
+} from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -76,19 +83,105 @@ function TreeNode({
   );
 }
 
-function InspectorView({ detail }: { detail: InspectorResponse }) {
+/** キー生成: componentIndexとpropertyPathの組で一意になる */
+function editKey(componentIndex: number, path: string): string {
+  return `${componentIndex}:${path}`;
+}
+
+function PropertyInput({
+  componentIndex,
+  path,
+  type,
+  displayValue,
+  pendingValue,
+  onChange,
+  disabled,
+}: {
+  componentIndex: number;
+  path: string;
+  type: string;
+  displayValue: string;
+  pendingValue: string | undefined;
+  onChange: (componentIndex: number, path: string, type: string, value: string) => void;
+  disabled: boolean;
+}) {
+  const current = pendingValue ?? displayValue;
+
+  if (type === "Boolean") {
+    return (
+      <input
+        type="checkbox"
+        checked={current === "True"}
+        disabled={disabled}
+        onChange={(e) =>
+          onChange(componentIndex, path, type, e.target.checked ? "True" : "False")
+        }
+      />
+    );
+  }
+
+  if (type === "Integer" || type === "Float") {
+    return (
+      <input
+        type="number"
+        className={styles.inspectorEditInput}
+        value={current}
+        disabled={disabled}
+        step={type === "Float" ? "any" : 1}
+        onChange={(e) => onChange(componentIndex, path, type, e.target.value)}
+      />
+    );
+  }
+
+  // String
+  return (
+    <input
+      type="text"
+      className={styles.inspectorEditInput}
+      value={current}
+      disabled={disabled}
+      onChange={(e) => onChange(componentIndex, path, type, e.target.value)}
+    />
+  );
+}
+
+function InspectorView({
+  detail,
+  pendingEdits,
+  onChange,
+  disabled,
+}: {
+  detail: InspectorResponse;
+  pendingEdits: Map<string, PropertyEdit>;
+  onChange: (componentIndex: number, path: string, type: string, value: string) => void;
+  disabled: boolean;
+}) {
   return (
     <div className={styles.inspectorView}>
       <p className={styles.inspectorTitle}>{detail.name}</p>
-      {detail.components.map((comp, i) => (
-        <div key={i} className={styles.inspectorComponent}>
+      {detail.components.map((comp: ComponentDetail, componentIndex) => (
+        <div key={componentIndex} className={styles.inspectorComponent}>
           <p className={styles.inspectorComponentType}>{comp.type}</p>
           <table className={styles.inspectorTable}>
             <tbody>
               {comp.properties.map((prop) => (
-                <tr key={prop.name}>
+                <tr key={prop.path}>
                   <td className={styles.inspectorPropName}>{prop.name}</td>
-                  <td className={styles.inspectorPropValue}>{prop.value}</td>
+                  <td className={styles.inspectorPropValue}>
+                    {prop.editable ? (
+                      <PropertyInput
+                        componentIndex={componentIndex}
+                        path={prop.path}
+                        type={prop.type}
+                        displayValue={prop.value}
+                        pendingValue={pendingEdits.get(editKey(componentIndex, prop.path))?.value}
+                        onChange={onChange}
+                        disabled={disabled}
+                      />
+                    ) : (
+                      prop.value
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -112,6 +205,8 @@ export function HierarchyPanel() {
   const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
   const [inspectorRunning, setInspectorRunning] = useState(false);
   const [inspectorError, setInspectorError] = useState<unknown>(null);
+  const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
+  const [saving, setSaving] = useState(false);
 
   const loadScenes = useCallback(async () => {
     try {
@@ -183,20 +278,67 @@ export function HierarchyPanel() {
     }
   };
 
+  /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
+  const runInspectorDump = async (targetId: string) => {
+    const job = await submitInspectorDumpJob(targetId, dumpedScenePath ?? undefined);
+    const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
+
+    await new Promise<void>((resolve, reject) => {
+      es.addEventListener("done", (ev) => {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          state: "completed" | "failed";
+          reason?: string;
+        };
+        es.close();
+        if (data.state === "completed") resolve();
+        else reject(new Error(data.reason ?? "Inspector取得ジョブが失敗しました"));
+      });
+      es.addEventListener("error", () => {
+        es.close();
+        reject(new Error("ジョブの進捗ストリームが切断されました"));
+      });
+    });
+    setInspectorDetail(await fetchInspector());
+  };
+
   const selectNode = async (node: GameObjectNode) => {
     setSelectedNode(node);
     setInspectorDetail(null);
     setInspectorError(null);
+    setPendingEdits(new Map());
     setInspectorRunning(true);
-
     try {
-      // シーン選択ドロップダウンの現在値ではなく、今表示中のツリーが実際に
-      // ダンプされたシーン（dumpedScenePath）を使う必要がある。GlobalObjectIdは
-      // 特定のシーンに紐づくため、ドロップダウンの選択が「更新」未実行のまま
-      // 別シーンを指していると対象が見つからずUnityが失敗する
-      // （実機で発見: ページ読み込み直後はドロップダウンが一覧の先頭シーンに
-      // デフォルトされ、実際に表示中のツリーとシーンが食い違っていた）
-      const job = await submitInspectorDumpJob(node.id, dumpedScenePath ?? undefined);
+      await runInspectorDump(node.id);
+    } catch (e) {
+      setInspectorError(e);
+    } finally {
+      setInspectorRunning(false);
+    }
+  };
+
+  const handlePropertyChange = (
+    componentIndex: number,
+    path: string,
+    type: string,
+    value: string,
+  ) => {
+    setPendingEdits((prev) => {
+      const next = new Map(prev);
+      next.set(editKey(componentIndex, path), { componentIndex, path, type, value });
+      return next;
+    });
+  };
+
+  const saveEdits = async () => {
+    if (!selectedNode || pendingEdits.size === 0) return;
+    setSaving(true);
+    setInspectorError(null);
+    try {
+      const job = await submitApplyEditJob(
+        selectedNode.id,
+        [...pendingEdits.values()],
+        dumpedScenePath ?? undefined,
+      );
       const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
 
       await new Promise<void>((resolve, reject) => {
@@ -207,19 +349,22 @@ export function HierarchyPanel() {
           };
           es.close();
           if (data.state === "completed") resolve();
-          else reject(new Error(data.reason ?? "Inspector取得ジョブが失敗しました"));
+          else reject(new Error(data.reason ?? "保存ジョブが失敗しました"));
         });
         es.addEventListener("error", () => {
           es.close();
           reject(new Error("ジョブの進捗ストリームが切断されました"));
         });
       });
-      const detail = await fetchInspector();
-      setInspectorDetail(detail);
+      // 保存できたことをUnity側の実際の値で確認する（楽観的更新はしない）
+      await runInspectorDump(selectedNode.id);
+      setPendingEdits(new Map());
     } catch (e) {
+      // 失敗時はpendingEditsを保持したまま（入力済みの値を失わせない）。
+      // シーン側は保存前にthrowしているため変更前の値のまま保たれている
       setInspectorError(e);
     } finally {
-      setInspectorRunning(false);
+      setSaving(false);
     }
   };
 
@@ -296,7 +441,26 @@ export function HierarchyPanel() {
             />
           ) : null}
           {inspectorDetail && !inspectorRunning && (
-            <InspectorView detail={inspectorDetail} />
+            <>
+              <InspectorView
+                detail={inspectorDetail}
+                pendingEdits={pendingEdits}
+                onChange={handlePropertyChange}
+                disabled={saving}
+              />
+              {pendingEdits.size > 0 && (
+                <button
+                  type="button"
+                  className={styles.uploadButton}
+                  onClick={() => void saveEdits()}
+                  disabled={saving}
+                >
+                  {saving
+                    ? "保存中…（Unity起動を伴うため数十秒かかります）"
+                    : `変更した${pendingEdits.size}件を保存`}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
