@@ -10,6 +10,7 @@ import "dockview-react/dist/styles/dockview.css";
 import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
 import { VpmPanel } from "./VpmPanel";
+import { GitPanel } from "./GitPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -62,8 +63,11 @@ function VpmDockPanel() {
 
 function GitDockPanel() {
   const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
   return (
-    <PlaceholderBody note={current ? "タスク4で実装します。" : NO_PROJECT_NOTE} />
+    <div className={styles.dockPanelBody}>
+      <GitPanel key={current.id} />
+    </div>
   );
 }
 

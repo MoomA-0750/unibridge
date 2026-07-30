@@ -1,6 +1,8 @@
 import type {
   CurrentProjectResponse,
   FileListResponse,
+  GitBranchesResponse,
+  GitStatusResponse,
   ProjectListResponse,
   SetCurrentProjectResponse,
   VpmStatusResponse,
@@ -143,4 +145,49 @@ export function fileDownloadUrl(relPath: string): string {
 /** インストール済みパッケージと更新可能状況 */
 export function fetchVpmStatus(): Promise<VpmStatusResponse> {
   return request<VpmStatusResponse>("/api/vpm/status", { cache: "no-store" });
+}
+
+// ---------------------------------------------------------------------------
+// Git操作
+// ---------------------------------------------------------------------------
+
+export function fetchGitStatus(): Promise<GitStatusResponse> {
+  return request<GitStatusResponse>("/api/git/local/status", { cache: "no-store" });
+}
+
+export function fetchGitBranches(): Promise<GitBranchesResponse> {
+  return request<GitBranchesResponse>("/api/git/local/branches", {
+    cache: "no-store",
+  });
+}
+
+export function stageFiles(files: string[]): Promise<{ staged: string[] }> {
+  return request("/api/git/local/stage", {
+    method: "POST",
+    body: JSON.stringify({ files }),
+  });
+}
+
+export function commitFiles(
+  message: string,
+  files?: string[],
+): Promise<{ hash: string; message: string }> {
+  return request("/api/git/local/commit", {
+    method: "POST",
+    body: JSON.stringify(files && files.length > 0 ? { message, files } : { message }),
+  });
+}
+
+export function pushGit(): Promise<{ output: string }> {
+  return request("/api/git/local/push", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function pullGit(): Promise<{ output: string }> {
+  return request("/api/git/local/pull", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }

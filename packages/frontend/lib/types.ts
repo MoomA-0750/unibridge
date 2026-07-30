@@ -71,3 +71,40 @@ export type VpmStatusResponse = {
   packages: VpmPackage[];
   error?: string;
 };
+
+/** `GET /api/git/local/status` の files[] */
+export type GitChangedFile = {
+  path: string;
+  originalPath?: string;
+  status:
+    | "modified"
+    | "added"
+    | "deleted"
+    | "renamed"
+    | "untracked"
+    | "staged"
+    | "conflict"
+    | "other";
+  staged: boolean;
+  unstaged: boolean;
+};
+
+/** `GET /api/git/local/status` */
+export type GitStatusResponse = {
+  branch: string;
+  remotes: { name: string; url: string }[];
+  files: GitChangedFile[];
+};
+
+/** `GET /api/git/local/branches` の branches[] */
+export type GitBranch = {
+  name: string;
+  current: boolean;
+  remote: boolean;
+  upstream?: string;
+};
+
+/** `GET /api/git/local/branches` */
+export type GitBranchesResponse = {
+  branches: GitBranch[];
+};

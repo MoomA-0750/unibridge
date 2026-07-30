@@ -141,11 +141,15 @@ export async function localLog(limit = 30): Promise<CommitInfo[]> {
 export async function localBranches(): Promise<BranchInfo[]> {
   let out: string;
   try {
+    // %(refname:short) は既に "remotes/" を剥がした形（例: "origin/master"）を
+    // 返すため、そこから isRemote を判定しようとすると常にfalseになるバグが
+    // あった（Phase 0で発見）。フルの%(refname)（例: "refs/remotes/origin/master"）
+    // から判定し、表示名は別途剥がす
     out = await git(
       "branch",
       "--list",
       "--all",
-      "--format=%(HEAD)|%(refname:short)|%(upstream:short)"
+      "--format=%(HEAD)|%(refname)|%(upstream:short)"
     );
   } catch (e) {
     throw new Error(`git branch failed: ${e}`);
@@ -156,15 +160,18 @@ export async function localBranches(): Promise<BranchInfo[]> {
   return out.split("\n")
     .filter(Boolean)
     .map((line): BranchInfo => {
-      const [head, name, upstream] = line.split("|");
-      const isRemote = name.startsWith("remotes/");
+      const [head, refname, upstream] = line.split("|");
+      const isRemote = refname.startsWith("refs/remotes/");
+      const name = refname.replace(/^refs\/(heads|remotes)\//, "");
       return {
-        name: isRemote ? name.replace(/^remotes\//, "") : name,
+        name,
         current: head === "*",
         remote: isRemote,
         upstream: upstream || undefined,
       };
-    });
+    })
+    // origin/HEAD -> origin/master のようなシンボリック参照は表示上ノイズなので除外
+    .filter((b) => !b.name.endsWith("/HEAD"));
 }
 
 /** ブランチをチェックアウト（存在しなければ -b で作成） */
@@ -245,10 +252,16 @@ export async function localCommit(message: string): Promise<{ hash: string }> {
   return { hash: match?.[1] ?? "unknown" };
 }
 
-/** push */
+/**
+ * push。
+ * branch省略時は現在のブランチを明示的に解決してから渡す。
+ * upstreamが設定されていない場合`git push origin`（ブランチ省略）は
+ * 「そのブランチをどこにpushするか分からない」エラーになるため
+ * （Phase 0で`git pull origin`が同種の理由で失敗するのを実測済み）
+ */
 export async function localPush(remote = "origin", branch?: string): Promise<string> {
-  const args = ["push", remote];
-  if (branch) args.push(branch);
+  const targetBranch = branch ?? (await currentBranch());
+  const args = ["push", remote, targetBranch];
   try {
     // push は stderr にも出るので両方取る
     const { stdout, stderr } = await execFileAsync("git", args, {
@@ -261,10 +274,14 @@ export async function localPush(remote = "origin", branch?: string): Promise<str
   }
 }
 
-/** pull */
+/**
+ * pull。
+ * branch省略時は現在のブランチを明示的に解決してから渡す（理由はlocalPush参照。
+ * Phase 0で`git pull origin`がブランチ未指定のため失敗することを実測済み）
+ */
 export async function localPull(remote = "origin", branch?: string): Promise<string> {
-  const args = ["pull", remote];
-  if (branch) args.push(branch);
+  const targetBranch = branch ?? (await currentBranch());
+  const args = ["pull", remote, targetBranch];
   try {
     const { stdout, stderr } = await execFileAsync("git", args, {
       cwd: requireCurrentProjectPath(),
