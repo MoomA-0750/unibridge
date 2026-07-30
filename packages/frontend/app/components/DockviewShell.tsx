@@ -11,6 +11,7 @@ import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
 import { VpmPanel } from "./VpmPanel";
 import { GitPanel } from "./GitPanel";
+import { PreviewPanel } from "./PreviewPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -73,8 +74,11 @@ function GitDockPanel() {
 
 function PreviewDockPanel() {
   const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
   return (
-    <PlaceholderBody note={current ? "タスク5で実装します。" : NO_PROJECT_NOTE} />
+    <div className={styles.dockPanelBody}>
+      <PreviewPanel key={current.id} />
+    </div>
   );
 }
 

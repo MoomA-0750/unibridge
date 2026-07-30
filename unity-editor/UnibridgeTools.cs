@@ -55,10 +55,12 @@ public static class UnibridgeTools
                 Debug.LogWarning("[UnibridgeTools] シーンが見つかりませんでした。空のシーンでキャプチャします。");
                 return false;
             }
-            // Assets/scene/ 直下のものを優先
+            // Assets/scene/ 直下のものを優先（大文字小文字を区別しない。
+            // 実プロジェクトでは "Assets/Scene/" のように大文字始まりのことが多く、
+            // Containsの大文字小文字区別により優先ソートが機能しないバグがあった）
             var sorted = guids
                 .Select(g => AssetDatabase.GUIDToAssetPath(g))
-                .OrderBy(p => p.Contains("/scene/") ? 0 : 1)
+                .OrderBy(p => p.IndexOf("/scene/", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1)
                 .ThenBy(p => p);
             scenePath = sorted.First();
         }
@@ -73,6 +75,67 @@ public static class UnibridgeTools
 
         loadedPath = scenePath;
         return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // カメラをシーン内のRendererの合成バウンディングボックスに収まるよう自動調整する。
+    // Phase 0の実測でアバターがフレームの約2%しか写っていなかった問題への対応。
+    // VRCSDKの型に直接依存すると、SDK未導入プロジェクトでのコンパイルが壊れるため、
+    // 「シーン内の全Renderer」から汎用的にバウンディングボックスを求める方式にした。
+    // -------------------------------------------------------------------------
+    private static void FrameCameraOnContent(Camera cam)
+    {
+        // アバターは基本的にSkinnedMeshRenderer（ボーン・ブレンドシェイプのため）。
+        // 地面・環境オブジェクトは通常ただのMeshRendererで、しかも巨大なことが多く、
+        // 全Rendererを合成するとそちらに引っ張られてアバターが小さく写ってしまう
+        // （実機で確認: 地面を含めるとdistance=4.5になり、アバターが画面の一部にしか
+        // 写らなかった）。SkinnedMeshRendererがあればそちらだけを優先する
+        Renderer[] renderers = UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>()
+            .Where(r => r.gameObject.activeInHierarchy && r.enabled)
+            .Cast<Renderer>()
+            .ToArray();
+
+        if (renderers.Length == 0)
+        {
+            renderers = UnityEngine.Object.FindObjectsOfType<Renderer>()
+                .Where(r => r.gameObject.activeInHierarchy && r.enabled)
+                .ToArray();
+        }
+
+        if (renderers.Length == 0)
+        {
+            Debug.LogWarning("[UnibridgeTools] Rendererが見つからず、カメラの自動フレーミングをスキップします");
+            return;
+        }
+
+        Bounds bounds = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            bounds.Encapsulate(renderers[i].bounds);
+
+        // bounds.extents.magnitude（3次元対角線の半分）を単純に球の半径として使うと、
+        // T字ポーズで腕を広げた分まで含めた対角線基準になり、実際に必要な距離より
+        // かなり遠くなってしまう（実機で確認: これだとdistance=4.5でアバターが
+        // 画面の一部にしか写らなかった）。「縦方向はvFOV、横方向はhFOVでそれぞれ
+        // ちょうど収まる距離」を別々に計算し、大きい方を採用する方式に直した
+        float halfHeight = Mathf.Max(bounds.extents.y, 0.01f);
+        float halfWidth = Mathf.Max(bounds.extents.x, bounds.extents.z, 0.01f);
+
+        float vFovRad = cam.fieldOfView * Mathf.Deg2Rad;
+        float hFovRad = 2f * Mathf.Atan(Mathf.Tan(vFovRad * 0.5f) * cam.aspect);
+
+        float distanceForHeight = halfHeight / Mathf.Tan(vFovRad * 0.5f);
+        float distanceForWidth = halfWidth / Mathf.Tan(hFovRad * 0.5f);
+
+        // 余白として1.15倍（EARSの「十分な大きさ」を満たしつつ多少の余白は残す）
+        float distance = Mathf.Max(distanceForHeight, distanceForWidth) * 1.15f;
+
+        // やや正面・やや高い位置から見下ろす角度（VRChatアバターの立ち姿を
+        // 想定した構図。真正面だと単調になるため少し見下ろす）
+        Vector3 direction = new Vector3(0f, 0.15f, -1f).normalized;
+        cam.transform.position = bounds.center - direction * distance;
+        cam.transform.LookAt(bounds.center);
+
+        Debug.Log($"[UnibridgeTools] カメラを自動フレーミングしました（center={bounds.center}, halfHeight={halfHeight:F2}, halfWidth={halfWidth:F2}, distance={distance:F2}）");
     }
 
     // -------------------------------------------------------------------------
@@ -117,6 +180,9 @@ public static class UnibridgeTools
                     Debug.LogWarning("[UnibridgeTools] カメラが見つかりません。仮カメラを使用します");
                 }
             }
+
+            // カメラをアバター（シーン内Rendererの合成bounds）に合わせて自動調整する
+            FrameCameraOnContent(cam);
 
             int width  = 1280;
             int height = 720;

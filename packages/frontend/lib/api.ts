@@ -3,8 +3,11 @@ import type {
   FileListResponse,
   GitBranchesResponse,
   GitStatusResponse,
+  PreviewMetaResponse,
   ProjectListResponse,
+  ScenesResponse,
   SetCurrentProjectResponse,
+  SubmitJobResponse,
   VpmStatusResponse,
 } from "./types";
 
@@ -190,4 +193,33 @@ export function pullGit(): Promise<{ output: string }> {
     method: "POST",
     body: JSON.stringify({}),
   });
+}
+
+// ---------------------------------------------------------------------------
+// 手動プレビュー
+// ---------------------------------------------------------------------------
+
+/** プロジェクト内のシーン一覧（FSスキャン、Unity起動不要で高速） */
+export function fetchScenes(): Promise<ScenesResponse> {
+  return request<ScenesResponse>("/api/scenes", { cache: "no-store" });
+}
+
+/** 最新スクリーンショットのメタ情報 */
+export function fetchPreviewMeta(): Promise<PreviewMetaResponse> {
+  return request<PreviewMetaResponse>("/api/preview/meta", {
+    cache: "no-store",
+  });
+}
+
+/** スクリーンショット撮影ジョブを投入する */
+export function submitScreenshotJob(scenePath?: string): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "screenshot", scenePath }),
+  });
+}
+
+/** キャッシュを回避した最新スクリーンショットのURL */
+export function previewImageUrl(cacheBust: number): string {
+  return `/api/preview?t=${cacheBust}`;
 }

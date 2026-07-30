@@ -97,6 +97,13 @@ export async function startWatcher(projectPath: string): Promise<void> {
   watcher.on("unlinkDir", (p) => emit("unlinkDir", p));
 
   watcher.on("error", (err) => {
+    // Unity実行中、Temp配下のロックファイル（UnityLockfile・FSTimeGet-*等）に対する
+    // 監視開始が稀にEBUSY/EPERMで失敗することがある。`ignored`で無視対象にしている
+    // ディレクトリ配下でのこの種のエラーは無害（実際にUnityジョブの成否には影響しない
+    // ことを実機で確認済み）なので、ログを汚さないよう黙らせる。無視対象外での
+    // エラーは引き続き出力する
+    const errPath = (err as NodeJS.ErrnoException & { path?: string }).path;
+    if (errPath && isInIgnoredDir(errPath)) return;
     console.error("[Watcher] error:", err);
   });
 

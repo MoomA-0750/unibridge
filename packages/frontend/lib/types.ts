@@ -108,3 +108,32 @@ export type GitBranch = {
 export type GitBranchesResponse = {
   branches: GitBranch[];
 };
+
+/** `GET /api/scenes` の scenes[] */
+export type SceneEntry = {
+  assetPath: string;
+  name: string;
+  lastModified: string;
+  size: number;
+};
+
+/** `GET /api/scenes` */
+export type ScenesResponse = {
+  projectPath: string;
+  count: number;
+  scenes: SceneEntry[];
+};
+
+/** `POST /api/jobs` */
+export type SubmitJobResponse = {
+  id: string;
+  name: string;
+  status: "queued";
+};
+
+/** `GET /api/preview/meta` */
+export type PreviewMetaResponse = {
+  available: boolean;
+  lastModified?: string;
+  unityRunning: boolean;
+};

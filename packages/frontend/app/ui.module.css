@@ -356,6 +356,27 @@
   padding-top: 10px;
 }
 
+/* ---------------------------------------------------------------------------
+   手動プレビュー
+--------------------------------------------------------------------------- */
+
+.fileBrowserToolbar select {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  color: inherit;
+  font: inherit;
+  flex: 1;
+  min-width: 0;
+}
+
+.previewImage {
+  max-width: 100%;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
 .vpmLog {
   background: #000;
   color: #d6d6d6;
