@@ -3,6 +3,7 @@ import type {
   FileListResponse,
   GitBranchesResponse,
   GitStatusResponse,
+  HierarchyResponse,
   PreviewMetaResponse,
   ProjectListResponse,
   ScenesResponse,
@@ -222,4 +223,21 @@ export function submitScreenshotJob(scenePath?: string): Promise<SubmitJobRespon
 /** キャッシュを回避した最新スクリーンショットのURL */
 export function previewImageUrl(cacheBust: number): string {
   return `/api/preview?t=${cacheBust}`;
+}
+
+// ---------------------------------------------------------------------------
+// Hierarchy（Phase 2）
+// ---------------------------------------------------------------------------
+
+/** 最後にダンプしたHierarchy（GameObject階層） */
+export function fetchHierarchy(): Promise<HierarchyResponse> {
+  return request<HierarchyResponse>("/api/hierarchy", { cache: "no-store" });
+}
+
+/** Hierarchyダンプジョブを投入する（Unity起動を伴う） */
+export function submitHierarchyDumpJob(scenePath?: string): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "hierarchy-dump", scenePath }),
+  });
 }

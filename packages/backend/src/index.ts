@@ -10,6 +10,7 @@ import { gitRouter } from "./routes/git.js";
 import { scenesRouter } from "./routes/scenes.js";
 import { projectsRouter } from "./routes/projects.js";
 import { vpmRouter } from "./routes/vpm.js";
+import { hierarchyRouter } from "./routes/hierarchy.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
 import { startWatcher } from "./projects/watcher.js";
@@ -66,6 +67,7 @@ app.route("/api/preview", previewRouter);
 app.route("/api/files", filesRouter);
 app.route("/api/git", gitRouter);
 app.route("/api/scenes", scenesRouter);
+app.route("/api/hierarchy", hierarchyRouter);
 
 // ---------------------------------------------------------------------------
 // 起動

@@ -221,6 +221,87 @@ public static class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // Hierarchy（GameObject階層）をJSONにダンプする（Phase 2 タスク1）
+    // 呼び出し: -executeMethod UnibridgeTools.DumpHierarchy [-scenePath Assets/scene/foo.unity]
+    // -------------------------------------------------------------------------
+
+    [Serializable]
+    private class GameObjectNode
+    {
+        public string id;
+        public string name;
+        public bool active;
+        public string[] components;
+        public float[] position;
+        public float[] rotation;
+        public float[] scale;
+        public GameObjectNode[] children;
+    }
+
+    [Serializable]
+    private class HierarchyDump
+    {
+        public string scenePath;
+        public GameObjectNode[] roots;
+    }
+
+    private static GameObjectNode BuildNode(GameObject go)
+    {
+        Transform t = go.transform;
+        var node = new GameObjectNode
+        {
+            // GlobalObjectIdはEditor拡張向けにUnityが提供する、シーンをまたいでも
+            // 安定したオブジェクト参照方式。Inspector表示・編集（タスク2・3）で
+            // 「どのGameObjectか」を後から引けるようにするためのid
+            id = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString(),
+            name = go.name,
+            active = go.activeSelf,
+            components = go.GetComponents<Component>()
+                .Where(c => c != null)
+                .Select(c => c.GetType().Name)
+                .ToArray(),
+            position = new[] { t.localPosition.x, t.localPosition.y, t.localPosition.z },
+            rotation = new[] { t.localEulerAngles.x, t.localEulerAngles.y, t.localEulerAngles.z },
+            scale = new[] { t.localScale.x, t.localScale.y, t.localScale.z },
+            children = new GameObjectNode[t.childCount],
+        };
+        for (int i = 0; i < t.childCount; i++)
+            node.children[i] = BuildNode(t.GetChild(i).gameObject);
+        return node;
+    }
+
+    public static void DumpHierarchy()
+    {
+        try
+        {
+            string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                         ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
+            Directory.CreateDirectory(dir);
+
+            TryLoadScene(out string loadedScene);
+            var scene = EditorSceneManager.GetActiveScene();
+
+            var dump = new HierarchyDump
+            {
+                scenePath = loadedScene ?? scene.path,
+                roots = scene.GetRootGameObjects().Select(BuildNode).ToArray(),
+            };
+
+            string json = JsonUtility.ToJson(dump, true);
+            string outPath = Path.Combine(dir, "hierarchy.json");
+            File.WriteAllText(outPath, json);
+            Debug.Log($"[UnibridgeTools] Hierarchy dumped: {outPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] DumpHierarchy failed: {e}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        EditorApplication.Exit(0);
+    }
+
+    // -------------------------------------------------------------------------
     // 利用可能なシーン一覧を JSON で出力する
     // 呼び出し: -executeMethod UnibridgeTools.ListScenes
     // -------------------------------------------------------------------------

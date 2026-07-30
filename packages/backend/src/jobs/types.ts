@@ -8,11 +8,18 @@ export type JobName =
   | "scene-build"     // Scene ビルド・保存
   | "package-import"  // unitypackage インポート
   | "list-scenes"    // シーン一覧を scenes.json に出力
-  | "git-pull";      // プロジェクトの git pull
+  | "git-pull"       // プロジェクトの git pull
+  | "hierarchy-dump"; // GameObject階層をJSONにダンプ（Phase 2）
 
 export type ScreenshotJobData = {
   name: "screenshot";
   /** 撮影するシーンのパス（省略時は自動検出） e.g. "Assets/scene/foo.unity" */
+  scenePath?: string;
+};
+
+export type HierarchyDumpJobData = {
+  name: "hierarchy-dump";
+  /** ダンプ対象のシーンのパス（省略時は自動検出） e.g. "Assets/scene/foo.unity" */
   scenePath?: string;
 };
 
@@ -50,4 +57,5 @@ export type AnyJobData =
   | SceneBuildJobData
   | PackageImportJobData
   | ListScenesJobData
-  | GitPullJobData;
+  | GitPullJobData
+  | HierarchyDumpJobData;

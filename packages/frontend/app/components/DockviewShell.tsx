@@ -12,6 +12,7 @@ import { FileBrowser } from "./FileBrowser";
 import { VpmPanel } from "./VpmPanel";
 import { GitPanel } from "./GitPanel";
 import { PreviewPanel } from "./PreviewPanel";
+import { HierarchyPanel } from "./HierarchyPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -82,12 +83,23 @@ function PreviewDockPanel() {
   );
 }
 
+function HierarchyDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <HierarchyPanel key={current.id} />
+    </div>
+  );
+}
+
 const components = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
   vpm: VpmDockPanel,
   git: GitDockPanel,
   preview: PreviewDockPanel,
+  hierarchy: HierarchyDockPanel,
 };
 
 const PANELS: { id: keyof typeof components; title: string }[] = [
@@ -96,6 +108,7 @@ const PANELS: { id: keyof typeof components; title: string }[] = [
   { id: "vpm", title: "パッケージ (VPM)" },
   { id: "git", title: "Git" },
   { id: "preview", title: "プレビュー" },
+  { id: "hierarchy", title: "Hierarchy" },
 ];
 
 function buildLayout(api: DockviewApi, isMobile: boolean) {

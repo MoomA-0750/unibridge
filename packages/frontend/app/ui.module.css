@@ -377,6 +377,64 @@
   border: 1px solid var(--border);
 }
 
+/* ---------------------------------------------------------------------------
+   Hierarchy（Phase 2）
+--------------------------------------------------------------------------- */
+
+.hierarchyRoot {
+  list-style: none;
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+.hierarchyChildren {
+  list-style: none;
+}
+
+.hierarchyRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: var(--radius);
+}
+
+.hierarchyRow:hover {
+  background: var(--raised);
+}
+
+.hierarchyToggle {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  width: 14px;
+  flex-shrink: 0;
+  font: inherit;
+  padding: 0;
+}
+
+.hierarchyName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hierarchyNameInactive {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.hierarchyComponentCount {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
 .vpmLog {
   background: #000;
   color: #d6d6d6;

@@ -18,6 +18,10 @@ const submitSchema = z.discriminatedUnion("name", [
     name: z.literal("package-import"),
     packagePath: z.string().min(1),
   }),
+  z.object({
+    name: z.literal("hierarchy-dump"),
+    scenePath: z.string().optional(),
+  }),
 ]);
 
 /** ジョブ投入 */

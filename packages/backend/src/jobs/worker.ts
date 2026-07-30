@@ -90,6 +90,18 @@ export function startWorker() {
           );
           break;
 
+        case "hierarchy-dump":
+          await runUnityJob(
+            {
+              executeMethod: "UnibridgeTools.DumpHierarchy",
+              extraArgs: job.data.scenePath
+                ? ["-scenePath", job.data.scenePath]
+                : [],
+            },
+            onLog
+          );
+          break;
+
         case "git-pull": {
           // git pull は Unity を起動しないので直接実行する
           const { projectPath, remote = "origin", branch } = job.data;

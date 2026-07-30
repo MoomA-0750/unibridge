@@ -137,3 +137,21 @@ export type PreviewMetaResponse = {
   lastModified?: string;
   unityRunning: boolean;
 };
+
+/** `GET /api/hierarchy` の各GameObjectノード */
+export type GameObjectNode = {
+  id: string;
+  name: string;
+  active: boolean;
+  components: string[];
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: [number, number, number];
+  children: GameObjectNode[];
+};
+
+/** `GET /api/hierarchy` */
+export type HierarchyResponse = {
+  scenePath: string;
+  roots: GameObjectNode[];
+};
