@@ -46,13 +46,20 @@ export async function startWatcher(projectPath: string): Promise<void> {
 
   currentProjectPath = projectPath;
 
+  // chokidarのignoredグロブマッチングはフォワードスラッシュ前提。
+  // Windowsではpath.joinがバックスラッシュを返すため、素通しすると
+  // パターンが一切マッチせずLibrary/Temp配下もそのまま監視されてしまう
+  // （Unity実行中にTemp配下がロックされEBUSYの原因になる。Phase 0で確認済み）
+  const toGlob = (...segments: string[]) =>
+    path.join(...segments).replace(/\\/g, "/");
+
   const watcher = chokidar.watch(projectPath, {
     ignored: [
       // Library・Temp はビルド成果物なので無視
-      path.join(projectPath, "Library", "**"),
-      path.join(projectPath, "Temp", "**"),
-      path.join(projectPath, "Logs", "**"),
-      path.join(projectPath, "obj", "**"),
+      toGlob(projectPath, "Library", "**"),
+      toGlob(projectPath, "Temp", "**"),
+      toGlob(projectPath, "Logs", "**"),
+      toGlob(projectPath, "obj", "**"),
       /(^|[/\\])\../,  // 隠しファイル
     ],
     persistent: true,
