@@ -496,6 +496,28 @@
   word-break: break-word;
 }
 
+/* 配列プロパティの親行。クリックで要素の開閉ができることを示す */
+.inspectorArrayRow {
+  cursor: pointer;
+  user-select: none;
+}
+
+.inspectorArrayRow:hover {
+  background: var(--hover, rgba(255, 255, 255, 0.06));
+}
+
+.inspectorArrayToggle {
+  display: inline-block;
+  width: 1.2em;
+  color: var(--muted);
+}
+
+/* 配列要素の行。親行との階層をインデントで示す
+   （字下げを名前の文字列に埋め込むのではなくCSSで表現する） */
+.inspectorArrayElement {
+  padding-left: 1.6em;
+}
+
 .inspectorEditInput {
   width: 100%;
   max-width: 160px;

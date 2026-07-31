@@ -410,6 +410,10 @@ public static class UnibridgeTools
         // 単純型（Integer/Boolean/Float/String）のみtrue。Phase 2タスク3では
         // Vector3等の複合型・ObjectReference・Enumは編集対象外にしている
         public bool editable;
+        // 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
+        // frontendはこれを見て折りたたみのグループを作る。
+        // （見た目の字下げを name に埋め込むのではなく、階層はデータ構造で表す）
+        public string arrayOwnerPath;
     }
 
     [Serializable]
@@ -487,11 +491,12 @@ public static class UnibridgeTools
         }
     }
 
-    // 配列展開のしきい値。
-    // 要素数がこれ以下なら全要素を出す（マテリアルは通常2〜十数件でここに収まる）
-    private const int ArrayExpandAllMax = 32;
-    // 上記を超える配列は既定値以外だけを出すが、それでも多すぎる場合の保険
-    private const int ArrayExpandCap = 64;
+    // 配列要素の表示上限。
+    // frontendが折りたたんで表示するようになったため、既定値による省略はやめて
+    // 全要素を出す方針にした（BlendShapeが756件あっても畳んでおけば邪魔にならず、
+    // 「日本語名のBlendShapeがあるか見たい」といった用途に応えられる）。
+    // これは暴走防止の保険で、超えた場合は未表示件数を明示する
+    private const int ArrayExpandCap = 2000;
 
     /// <summary>
     /// 配列要素が「既定値のまま」かどうか。要素数の多い配列
@@ -556,16 +561,22 @@ public static class UnibridgeTools
         return names;
     }
 
+    /// <summary>
+    /// 配列プロパティの全要素を list に展開する。
+    ///
+    /// frontendが折りたたんで表示するため、要素数が多くても全部出す。
+    /// 代わりに親行(parentEntry)へ「うち何件が既定値以外か」を書き戻し、
+    /// 畳んだままでも「実際に設定されている要素がいくつあるか」が分かるようにする。
+    /// </summary>
     private static void ExpandArrayElements(
         SerializedProperty arrayProp,
         List<PropertyEntry> list,
-        string[] elementLabels = null)
+        string[] elementLabels,
+        PropertyEntry parentEntry)
     {
         int size = arrayProp.arraySize;
-        bool expandAll = size <= ArrayExpandAllMax;
-
         int shown = 0;
-        int skippedDefault = 0;
+        int nonDefault = 0;
         int notReached = 0;
 
         for (int i = 0; i < size; i++)
@@ -573,8 +584,7 @@ public static class UnibridgeTools
             if (shown >= ArrayExpandCap) { notReached = size - i; break; }
 
             SerializedProperty el = arrayProp.GetArrayElementAtIndex(i);
-
-            if (!expandAll && IsDefaultValue(el)) { skippedDefault++; continue; }
+            if (!IsDefaultValue(el)) nonDefault++;
 
             // ラベルが引けない要素（メッシュ差し替えで件数が食い違う場合など）は
             // 添字だけにフォールバックする
@@ -584,34 +594,21 @@ public static class UnibridgeTools
 
             list.Add(new PropertyEntry
             {
-                name = string.IsNullOrEmpty(label) ? $"　[{i}]" : $"　[{i}] {label}",
+                name = string.IsNullOrEmpty(label) ? $"[{i}]" : $"[{i}] {label}",
                 value = PropertyToDisplayString(el),
                 path = el.propertyPath,
                 type = el.propertyType.ToString(),
                 editable = IsEditableType(el.propertyType),
+                arrayOwnerPath = arrayProp.propertyPath,
             });
             shown++;
         }
 
-        if (skippedDefault > 0 || notReached > 0)
-        {
-            string reason = skippedDefault > 0
-                ? $"{skippedDefault}件は既定値のため省略"
-                : "";
-            if (notReached > 0)
-            {
-                if (reason.Length > 0) reason += "、";
-                reason += $"{notReached}件は表示上限({ArrayExpandCap})のため未表示";
-            }
-            list.Add(new PropertyEntry
-            {
-                name = "　…",
-                value = $"（全{size}件中{shown}件を表示／{reason}）",
-                path = arrayProp.propertyPath + ".__summary",
-                type = "Summary",
-                editable = false,
-            });
-        }
+        // 親行の値を「件数＋既定値以外の件数」に差し替える。
+        // 打ち切りが起きた場合は未表示件数を必ず明示する（静かに切り捨てない）
+        parentEntry.value = notReached > 0
+            ? $"[{size} 件／うち{nonDefault}件が既定値以外／{notReached}件は表示上限({ArrayExpandCap})のため未表示]"
+            : $"[{size} 件／うち{nonDefault}件が既定値以外]";
     }
 
     /// <summary>
@@ -631,21 +628,24 @@ public static class UnibridgeTools
         {
             enterChildren = false;
             if (it.name == "m_Script") continue; // スクリプト参照は内部情報なので除外
-            list.Add(new PropertyEntry
+            var entry = new PropertyEntry
             {
                 name = it.displayName,
                 value = PropertyToDisplayString(it),
                 path = it.propertyPath,
                 type = it.propertyType.ToString(),
                 editable = IsEditableType(it.propertyType),
-            });
+                arrayOwnerPath = "",
+            };
+            list.Add(entry);
 
             // 配列は中身も出す。文字列もSerializedProperty上はisArrayがtrueに
             // なることがあるため、Generic型のものだけを対象にする
             if (it.propertyType == SerializedPropertyType.Generic && it.isArray)
             {
-                // イテレータ本体を進めずに済むよう、コピーに対して要素を辿る
-                ExpandArrayElements(it.Copy(), list, TryGetArrayElementLabels(comp, it));
+                // イテレータ本体を進めずに済むよう、コピーに対して要素を辿る。
+                // entry は展開処理の中で件数表示に差し替えられる
+                ExpandArrayElements(it.Copy(), list, TryGetArrayElementLabels(comp, it), entry);
             }
         }
         return list.ToArray();

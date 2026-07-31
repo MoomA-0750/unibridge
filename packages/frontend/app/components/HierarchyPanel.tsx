@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   fetchHierarchy,
   fetchInspector,
@@ -16,6 +16,7 @@ import type {
   InspectorResponse,
   PrefabEntry,
   PropertyEdit,
+  PropertyEntry,
   SceneEntry,
 } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
@@ -147,6 +148,35 @@ function PropertyInput({
   );
 }
 
+/**
+ * フラットなプロパティ配列を「トップレベル行 + その配下の配列要素」にまとめる。
+ * Unity側が各要素に arrayOwnerPath（所属する配列プロパティのpath）を付けてくれるので、
+ * それを見てグループ化するだけでよい。
+ */
+type PropertyGroup = { parent: PropertyEntry; children: PropertyEntry[] };
+
+function groupProperties(properties: PropertyEntry[]): PropertyGroup[] {
+  const groups: PropertyGroup[] = [];
+  const byPath = new Map<string, PropertyGroup>();
+
+  for (const prop of properties) {
+    const owner = prop.arrayOwnerPath;
+    if (owner) {
+      // 親が見つからない場合（想定外だが）は取りこぼさずトップレベル扱いにする
+      const group = byPath.get(owner);
+      if (group) {
+        group.children.push(prop);
+        continue;
+      }
+    }
+    const group: PropertyGroup = { parent: prop, children: [] };
+    groups.push(group);
+    byPath.set(prop.path, group);
+  }
+
+  return groups;
+}
+
 function InspectorView({
   detail,
   pendingEdits,
@@ -158,6 +188,34 @@ function InspectorView({
   onChange: (componentIndex: number, path: string, type: string, value: string) => void;
   disabled: boolean;
 }) {
+  // 開いている配列のキー（`${componentIndex}:${path}`）。
+  // 既定は閉じた状態。BlendShapeWeightは数百件あるため開きっぱなしだと実用にならない
+  const [openArrays, setOpenArrays] = useState<Set<string>>(new Set());
+
+  const toggleArray = (key: string) => {
+    setOpenArrays((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const renderValue = (prop: PropertyEntry, componentIndex: number) =>
+    prop.editable ? (
+      <PropertyInput
+        componentIndex={componentIndex}
+        path={prop.path}
+        type={prop.type}
+        displayValue={prop.value}
+        pendingValue={pendingEdits.get(editKey(componentIndex, prop.path))?.value}
+        onChange={onChange}
+        disabled={disabled}
+      />
+    ) : (
+      prop.value
+    );
+
   return (
     <div className={styles.inspectorView}>
       <p className={styles.inspectorTitle}>{detail.name}</p>
@@ -166,26 +224,46 @@ function InspectorView({
           <p className={styles.inspectorComponentType}>{comp.type}</p>
           <table className={styles.inspectorTable}>
             <tbody>
-              {comp.properties.map((prop) => (
-                <tr key={prop.path}>
-                  <td className={styles.inspectorPropName}>{prop.name}</td>
-                  <td className={styles.inspectorPropValue}>
-                    {prop.editable ? (
-                      <PropertyInput
-                        componentIndex={componentIndex}
-                        path={prop.path}
-                        type={prop.type}
-                        displayValue={prop.value}
-                        pendingValue={pendingEdits.get(editKey(componentIndex, prop.path))?.value}
-                        onChange={onChange}
-                        disabled={disabled}
-                      />
-                    ) : (
-                      prop.value
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {groupProperties(comp.properties).map((group) => {
+                const key = `${componentIndex}:${group.parent.path}`;
+                const hasChildren = group.children.length > 0;
+                const open = openArrays.has(key);
+
+                return (
+                  <Fragment key={group.parent.path}>
+                    <tr
+                      className={hasChildren ? styles.inspectorArrayRow : undefined}
+                      onClick={hasChildren ? () => toggleArray(key) : undefined}
+                    >
+                      <td className={styles.inspectorPropName}>
+                        {hasChildren && (
+                          <span className={styles.inspectorArrayToggle}>
+                            {open ? "▼" : "▶"}
+                          </span>
+                        )}
+                        {group.parent.name}
+                      </td>
+                      <td className={styles.inspectorPropValue}>
+                        {renderValue(group.parent, componentIndex)}
+                      </td>
+                    </tr>
+
+                    {open &&
+                      group.children.map((child) => (
+                        <tr key={child.path}>
+                          <td
+                            className={`${styles.inspectorPropName} ${styles.inspectorArrayElement}`}
+                          >
+                            {child.name}
+                          </td>
+                          <td className={styles.inspectorPropValue}>
+                            {renderValue(child, componentIndex)}
+                          </td>
+                        </tr>
+                      ))}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

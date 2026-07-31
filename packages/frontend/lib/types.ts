@@ -179,6 +179,12 @@ export type PropertyEntry = {
   path: string;
   type: string;
   editable: boolean;
+  /**
+   * 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
+   * Inspectorはこれを見て配列要素を親行の下に畳んで表示する。
+   * 古いダンプJSONには存在しないため省略可能にしてある。
+   */
+  arrayOwnerPath?: string;
 };
 
 /** `GET /api/inspector` の各コンポーネント */
