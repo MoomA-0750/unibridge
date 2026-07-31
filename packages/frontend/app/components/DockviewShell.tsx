@@ -119,14 +119,17 @@ export const MANAGE_PANELS: PanelSpec[] = [
 /**
  * Unityで開いた画面（`/project/[id]`）のパネル。
  *
- * Gitは管理画面と両方に置いてある。編集したらそのままコミットしたいため。
- * commit/pushは常駐Unityを落とさないのでこの画面から使って問題ない。
- * pull・チェックアウトは落とすが、それはヘッダのステータス表示に出るし、
- * 次の操作で起動し直される（透過的な再起動は元からの挙動）。
+ * Git・ファイルは管理画面と両方に置いてある。編集したらそのままコミットしたい、
+ * 編集中にファイルを見たり差し替えたりしたいため。
+ * commit/push・一覧・ダウンロードは常駐Unityを落とさない。
+ * pull・チェックアウト・アップロード（＝プロジェクトが外から書き換わる操作）は落とすが、
+ * それはヘッダのステータス表示に出るし、次の操作で起動し直される
+ * （透過的な再起動は元からの挙動）。
  */
 export const EDITOR_PANELS: PanelSpec[] = [
   { id: "hierarchy", title: "Hierarchy" },
   { id: "preview", title: "プレビュー" },
+  { id: "files", title: "ファイル" },
   { id: "git", title: "Git" },
 ];
 
