@@ -1,0 +1,235 @@
+# Tasks
+
+VRChatアバターアップロード連携の実装。**1セッション1タスク。**
+
+## 1. Unity側 `UploadAvatar`（2026-08-01 完了）
+
+- [x] `unity-editor/UnibridgeUpload.cs` を新規作成（`#if VRC_SDK_VRCSDK3` で囲う。理由はplan.md D1）
+- [x] `-uploadPhase prepare` … 読み取りだけ。書き込みゼロ
+- [x] `-uploadPhase execute` … 採番 → `Agree` → ビルド → アップロード
+- [x] 1プロセス1プラットフォーム（`activeBuildTarget` を検査し、プロセス内で切り替えない）
+- [x] 対象の解決（`-targetId` → `-targetPath` → 自動。複数あれば候補を返して中止）
+- [x] 未保存シーンの検査（GTKの保存ダイアログでハングするのを防ぐ）
+- [x] 資格情報の復元（`ApiCredentials.Load()` → `InitialFetchCurrentUser()`）
+- [x] `ShowControlPanel()` → OnGUI 120フレーム → `TryGetBuilder`
+- [x] 同意（`VRCCopyrightAgreement.Agree` をリフレクション。`-uploadAgreed` が無ければ中止）
+- [x] 上書きの安全装置（`-uploadAllowOverwrite` + `-uploadExpectedBlueprintId` の一致を要求）
+- [x] 失敗時に採番したレコードを消す（`finally`）
+- [x] 成功時に `blueprintId` をシーンへ保存（保存しないと毎回新規作成になる）
+- [x] 進捗を機械可読な形で `Debug.Log`（既存のSSE経路に乗る）
+- [x] 結果JSON（backendとのインターフェース）
+- [x] `DeleteAvatarRecord`（killされて残ったレコードの後始末用の入口）
+- [x] gco実機で検証（下記）
+
+### 検証結果（gco実機、2026-08-01）
+
+| | 内容 | 結果 |
+|---|---|---|
+| T1 | `prepare`（`base 1.unity`、blueprintId空） | `mode=create`。33秒・batchmode |
+| T2 | `execute` を `-uploadAgreed` 無しで | `not_agreed` で中止。**レコードは採番されない** |
+| T3 | `execute` を上書き対象に許可フラグ無しで | `overwrite_not_allowed`。リモート名「Plum Base」を返す |
+| T4 | `prepare` を `-scenePath` 無し（無題シーン） | `scene_unsaved`。**ハングしない** |
+| T5 | `execute` を新規で完走（GUIモード） | **成功**。正味118秒 / プロセス全体197.7秒 |
+| T6 | `DeleteAvatarRecord` でT5のアバターを削除 | 成功。2.2秒 |
+| T7 | `prepare` で実アバターを再確認 | `Plum Base` ver 7 / 2026-05-24 のまま**無変更** |
+
+## 2. backend — 起動経路とジョブ（次セッション）
+
+- [ ] `unity/process.ts` の `UnityJobOptions` に `requiresGui?: boolean` を足す
+      （`-batchmode` を外す / `-force-vulkan` ではなく `-force-glcore` /
+      `xvfb-run -a -s "-screen 0 1920x1080x24"`）。**既存のプレビュー撮影は触らない**
+- [ ] アップロードの前に `stopUnityDaemon()`（同じプロジェクトを別プロセスが開くため）
+- [ ] `POST /api/upload/prepare` … batchmodeで `-uploadPhase prepare`。結果JSONを返す
+- [ ] `POST /api/upload/execute` … BullMQに載せてGUIモードで `-uploadPhase execute`
+- [ ] 結果JSONの `orphanRecordId` が空でなければ `DeleteAvatarRecord` を投げる
+- [ ] タイムアウトでkillした場合も同様（Unity側の `finally` は走らないため）
+- [ ] （将来）プラットフォームのループはbackendが持つ。`-buildTarget Android` を付けて起動し直す
+
+## 3. 著作権同意のUI導線（未着手）
+
+## 4. バリデーション失敗の可視化（未着手）
+
+- [ ] `unity/log.ts` に `Encountered the following validation issues during build:` の
+      **直後の行**を拾う機構（現在の行ごとの正規表現マッチだけでは足りない）
+
+## 5. frontend — アップロードパネル（未着手）
+
+---
+
+# 【重要】Unity側 ⇄ backend のインターフェース（タスク1で確定）
+
+タスク2はこれに合わせて書く。**変えるならタスク1のC#と同時に変えること。**
+
+## 配置
+
+`unity-editor/UnibridgeUpload.cs` を対象プロジェクトの `Assets/Editor/` に置く
+（`UnibridgeTools.cs` と同じ扱い）。VRChat SDKが無いプロジェクトでは
+`#if VRC_SDK_VRCSDK3` の外側のスタブが「SDKが無い」と言って exit 1 する。
+
+## 起動（prepare）— **batchmodeでよい**
+
+ビルダーもGUIも使わないので、既存の `runUnityJob({ requiresFreshDomain: true })` の
+経路（`-batchmode -force-vulkan`）にそのまま載る。実測33秒。
+
+```
+Unity -batchmode -force-vulkan -projectPath <proj>
+      -executeMethod UnibridgeUpload.UploadAvatar
+      -uploadPhase prepare
+      -scenePath "Assets/Scene/base.unity"        # 省略時は現在開いているシーン
+      [-targetId <GlobalObjectId>]                # 省略時は -targetPath → 自動選択
+      [-targetPath Root/Child]
+      -uploadResultPath <出力JSON>                 # 省略時 $UNIBRIDGE_SCREENSHOT_DIR/upload-result.json
+      [-uploadTimeout 300]                        # 秒。既定900
+      -logFile <ログ>
+```
+
+## 起動（execute）— **GUIモード必須**
+
+```
+xvfb-run -a -s "-screen 0 1920x1080x24" \
+Unity -force-glcore -projectPath <proj> -buildTarget Win64
+      -executeMethod UnibridgeUpload.UploadAvatar
+      -uploadPhase execute
+      -scenePath "Assets/Scene/base.unity" [-targetId <GlobalObjectId>]
+      -uploadInfoPath <アバター情報JSON>
+      -uploadAgreed 1                             # ブラウザで同意済みの証。無ければ中止
+      [-uploadAllowOverwrite 1 -uploadExpectedBlueprintId avtr_xxx]   # 上書き時は両方必須
+      -uploadResultPath <出力JSON> [-uploadTimeout 900] -logFile <ログ>
+```
+
+- **`-quit` を付けないこと。** 完了時にUnityが自分で `EditorApplication.Exit` する
+- **`-batchmode` を付けないこと。** SDKのバリデーションがOnGUI前提で、
+  batchmodeだとアセットバンドルを作り終えてからNREになる
+- **`-force-vulkan` にしないこと。** GUIモードではXvfbがDRI3非対応で起動しない
+- `-buildTarget` はUnityの標準引数（`Win64` / `Android`）。
+  **プロセス内では切り替えない**（切り替えるとドメインリロードでasync継続が消える）
+
+## 起動（残骸の掃除）— batchmodeでよい
+
+```
+Unity -batchmode -force-vulkan -projectPath <proj>
+      -executeMethod UnibridgeUpload.DeleteAvatarRecord
+      -uploadAvatarId avtr_xxx [-uploadResultPath <出力JSON>] -logFile <ログ>
+```
+
+## `-uploadInfoPath` に渡すJSON
+
+日本語や改行を含む説明文をコマンドライン引数に載せずに済むよう、
+既存の `-editsPath` と同じくファイルで渡す。
+
+```json
+{
+  "name": "アバター名",
+  "description": "説明",
+  "tags": [],
+  "releaseStatus": "private",
+  "thumbnailPath": "/home/.../unibridge/screenshots/latest.png"
+}
+```
+
+- 新規作成では `name` と `thumbnailPath` が必須
+- 上書きでは空欄はリモートの現在値を引き継ぐ。`thumbnailPath` を渡した場合だけ差し替わる
+- **サムネイルは既存のプレビュー撮影のPNG（1280×720）がそのまま通る**（加工不要）
+
+## 結果JSON
+
+**成功・失敗にかかわらず必ず1つ書かれる**（起動時に古いファイルを消すので、
+前回の結果を読むことはない）。**ファイルが無い＝結果を書く前にプロセスが死んだ**。
+終了コードは成功 0 / 失敗 1。
+
+```jsonc
+{
+  "phase": "prepare",              // "prepare" | "execute" | "delete-record"
+  "ok": true,
+  "errorCode": "",                 // 失敗時のみ。下の一覧
+  "error": "",                     // 日本語のメッセージ。そのままUIに出せる
+
+  "scenePath": "Assets/Scene/base.unity",
+  "targetId": "GlobalObjectId_V1-2-...",   // 自動選択でも必ず埋まる。executeにそのまま渡せる
+  "targetName": "Plum",
+  "candidates": [],                // ambiguous_target のときだけ候補名が入る
+
+  "buildTarget": "StandaloneWindows64",
+  "platform": "standalonewindows",
+
+  "loggedIn": true,
+  "userDisplayName": "MoomA。",
+  "canPublishAvatars": true,
+
+  "mode": "overwrite",             // "create" | "overwrite"
+  "blueprintId": "avtr_bb2ca...",  // createのprepareでは空。executeでは採番したid
+  "agreementText": "By clicking OK, I certify that ...",   // 全文をブラウザに出す
+  "remote": {                      // mode=="overwrite" のときだけ意味を持つ
+    "id": "avtr_bb2ca...", "name": "Plum Base", "description": "Plum Base",
+    "releaseStatus": "private", "version": 7,
+    "updatedAt": "2026-05-24T05:15:39.0000000Z",   // UTC。末尾Zを付けてある
+    "thumbnailImageUrl": "https://...", "authorId": "usr_...", "authorName": "MoomA。",
+    "ownedByCurrentUser": true
+  },
+
+  "uploaded": false,               // execute成功時 true
+  "avatarUrl": "", "version": 0, "bundleBytes": 0,
+  "blueprintIdSaved": false,       // 新規作成でidをシーンに保存したか
+  "orphanRecordId": "",            // 空でなければbackendが DeleteAvatarRecord で消すこと
+
+  "recordMs": 0, "agreeMs": 0, "buildMs": 0, "uploadMs": 0, "totalMs": 3606
+}
+```
+
+**`remote` はJsonUtilityの都合で常にオブジェクトとして出る**（nullにならない）。
+`mode === "overwrite"` のときだけ読むこと。
+
+### errorCode の一覧
+
+| code | 意味 | UIの出し方 |
+|---|---|---|
+| `unsupported_build_target` | `activeBuildTarget` がVRChat向けでない | 不具合。起動引数を直す |
+| `scene_not_found` | シーンを開けない | |
+| `scene_unsaved` | 未保存。進めるとハングする | 「シーンを保存してください」 |
+| `no_target` | アバターが見つからない | |
+| `ambiguous_target` | 候補が複数 | `candidates` から選ばせる |
+| `no_descriptor` / `no_pipeline_manager` | 対象がアバターではない | |
+| `not_logged_in` | 資格情報を復元できない | **「UnityのGUIでログインし直してください」の導線** |
+| `cannot_publish` | 公開権限が無いアカウント | |
+| `remote_not_found` | blueprintIdのアバターが存在しない | |
+| `not_owner` | 他人のアバター | 上書きさせない |
+| `overwrite_not_allowed` | 上書きだが許可フラグが無い | 確認ダイアログを出して再送 |
+| `blueprint_mismatch` | 確認画面のidと実物が食い違う | 確認をやり直す |
+| `not_agreed` | 同意フラグが無い | 同意文を出して再送 |
+| `missing_name` / `missing_thumbnail` | 新規作成の必須項目が無い | |
+| `builder_unavailable` | SDKのビルダーを取れない | |
+| `agreement_failed` | `Agree()` が失敗 | |
+| `build_failed` | ビルド失敗（バリデーション含む） | **理由はUnityログから拾う（タスク4）** |
+| `upload_failed` | アップロード失敗 | |
+| `timeout` | Unity側の自前タイムアウト | `orphanRecordId` の掃除が要る |
+| `internal_error` | 想定外 | |
+
+## 進捗ログ（SSEでブラウザへ流す行）
+
+```
+[UnibridgeUpload] progress build - Building the Asset Bundle
+[UnibridgeUpload] progress upload 45 File Uploaded!
+[UnibridgeUpload] step record-created avtr_xxx
+[UnibridgeUpload] step agreed avtr_xxx
+[UnibridgeUpload] step built /tmp/.../xxx.vrca (8731744 bytes)
+[UnibridgeUpload] step uploaded avtr_xxx version=2
+[UnibridgeUpload] step record-deleted avtr_xxx
+[UnibridgeUpload] result <結果JSONのパス>
+[UnibridgeUpload] done exitCode=0
+```
+
+`progress <build|upload> <0-100|-> <status>` の3フィールド固定。
+ビルドは百分率を持たないので `-`。アップロードは0〜100の整数
+（アセットバンドルで0→50、サムネイルで50→100に割り振られる）。
+
+## タスク2で気をつけること
+
+- **prepareとexecuteでUnityを2回起こす**（prepare 33秒 + execute 198秒）。
+  prepareを常駐Unityに載せられれば0.4秒になるが、常駐のディスパッチが同期で
+  asyncメソッドを扱えないため、**今回は見送っている**
+- `blueprintId` は**成功時にシーンへ保存される**。保存でシーンのYAMLが
+  大きく書き換わる（Unityの行折り返し。既知の事象）ので、gitパネルの差分が膨らむ
+- アセットバンドルは `/tmp/DefaultCompany/<productName>/*.vrca` に残る（8MB前後）。
+  掃除はしていない。気になるなら後で消す仕組みを足す
+- バンドルサイズの上限チェック（SDKの `CheckIfAssetBundleFileTooLarge`）は入れていない。
+  上限超過はアップロードのエラーとして返る

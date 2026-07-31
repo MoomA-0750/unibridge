@@ -1,0 +1,1051 @@
+// =============================================================================
+// UnibridgeUpload.cs
+// VRChatアバターのアップロード（Phase 3 タスク1）。
+//
+// UnibridgeTools.cs とは別ファイルにしてある。あちらは「VRCSDKの型に一切依存しない」
+// 設計で、SDKの無いプロジェクトでもコンパイルが通ることが前提になっている。
+// アップロードはSDKの型に正面から依存するため、同居させるとSDK未導入の
+// プロジェクトで Assembly-CSharp-Editor ごと落ち、unibridgeの機能が全部死ぬ。
+// そこで #if VRC_SDK_VRCSDK3 で囲い、SDKが無ければスタブだけが残る形にする。
+//
+// 呼び出しは常駐（StartDaemon）ではなく独立した -executeMethod。理由:
+//   - ビルドにはGUIモードのUnityが要る（-batchmode ではSDKのバリデーションが通らない）
+//   - 同じプロジェクトを2プロセスで開けないので、backendは先に常駐を落とす
+//   - -quit は付けない。asyncの継続がエディタループで回るため、-quit だと
+//     完了前にプロセスが落ちる。終わったら自分で EditorApplication.Exit する
+//
+// 配置先: Assets/Editor/UnibridgeUpload.cs
+// =============================================================================
+
+using System;
+using UnityEngine;
+using UnityEditor;
+
+#if VRC_SDK_VRCSDK3
+
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using UnityEditor.SceneManagement;
+using UnityEngine.SceneManagement;
+using VRC.Core;
+using VRC.SDK3.Avatars.Components;
+using VRC.SDK3A.Editor;
+using VRC.SDKBase;
+using VRC.SDKBase.Editor.Api;
+
+public static class UnibridgeUpload
+{
+    private const string Tag = "[UnibridgeUpload]";
+
+    // VRChatが受け付けるビルドターゲット。Linuxエディタで動かしているので、
+    // うっかり StandaloneLinux64 のバンドルを上げないための歯止め。
+    // プラットフォームの切り替えはプロセス内では行わない（ドメインリロードで
+    // asyncの継続が消えるため）。ターゲットは起動引数 -buildTarget で決める
+    private static readonly BuildTarget[] SupportedTargets =
+    {
+        BuildTarget.StandaloneWindows64,
+        BuildTarget.Android,
+    };
+
+    // -------------------------------------------------------------------------
+    // 結果JSON（backendとのインターフェース）
+    //
+    // 成功・失敗にかかわらず必ず1つ書く。backendはこれを読んで判断する。
+    // 起動時に古いファイルを消すので、前回の結果を読んでしまうことはない
+    // （プロセスが結果を書く前に死んだ場合はファイルが存在しない）。
+    // -------------------------------------------------------------------------
+
+    [Serializable]
+    private class RemoteAvatarInfo
+    {
+        public string id = "";
+        public string name = "";
+        public string description = "";
+        public string releaseStatus = "";
+        public int version;
+        public string updatedAt = "";
+        public string thumbnailImageUrl = "";
+        public string authorId = "";
+        public string authorName = "";
+        public bool ownedByCurrentUser;
+    }
+
+    [Serializable]
+    private class UploadResult
+    {
+        /// <summary>"prepare" / "execute" / "delete-record"</summary>
+        public string phase = "";
+        public bool ok;
+        /// <summary>失敗時のみ。backendがUIの出し分けに使う識別子（下の一覧参照）</summary>
+        public string errorCode = "";
+        public string error = "";
+
+        public string scenePath = "";
+        public string targetId = "";
+        public string targetName = "";
+        /// <summary>対象が一意に決まらなかった場合の候補（ambiguous_target）</summary>
+        public string[] candidates = new string[0];
+
+        public string buildTarget = "";
+        public string platform = "";
+
+        public bool loggedIn;
+        public string userDisplayName = "";
+        public bool canPublishAvatars;
+
+        /// <summary>"create"（新規作成）または "overwrite"（上書き）</summary>
+        public string mode = "";
+        public string blueprintId = "";
+        /// <summary>著作権所有の同意文。ブラウザで全文を出してユーザーに承諾させる</summary>
+        public string agreementText = "";
+        /// <summary>mode=="overwrite" のときだけ意味を持つ（JsonUtilityはnullを空オブジェクトにする）</summary>
+        public RemoteAvatarInfo remote = new RemoteAvatarInfo();
+
+        public bool uploaded;
+        public string avatarUrl = "";
+        public int version;
+        public long bundleBytes;
+        /// <summary>新規作成でidをシーンに保存したか（次回から上書きになる）</summary>
+        public bool blueprintIdSaved;
+        /// <summary>採番したレコードを巻き戻せずに残した場合、その id。backendが後始末に使う</summary>
+        public string orphanRecordId = "";
+
+        public long recordMs;
+        public long agreeMs;
+        public long buildMs;
+        public long uploadMs;
+        public long totalMs;
+    }
+
+    // errorCode の一覧（backendはこの文字列で分岐する）:
+    //   unsupported_build_target … activeBuildTargetがVRChat向けでない
+    //   scene_not_found          … シーンを開けなかった
+    //   scene_unsaved            … 未保存。そのまま進めるとGTKの保存ダイアログで固まる
+    //   no_target                … アバター（VRCAvatarDescriptor）が見つからない
+    //   ambiguous_target         … 候補が複数。candidates を見て選び直す
+    //   no_descriptor            … 指定されたGameObjectがアバターではない
+    //   no_pipeline_manager      … PipelineManagerが付いていない
+    //   not_logged_in            … 資格情報を復元できない。GUIのUnityで入れ直してもらう
+    //   cannot_publish           … アバターの公開権限が無いアカウント
+    //   remote_not_found         … blueprintIdのアバターがVRChat側に存在しない
+    //   not_owner                … blueprintIdが他人のアバター
+    //   overwrite_not_allowed    … 上書きになるが許可フラグが無い
+    //   blueprint_mismatch       … 確認画面で見せたidと実物が食い違う
+    //   not_agreed               … 著作権所有の同意フラグが無い
+    //   missing_name             … 新規作成なのに名前が無い
+    //   missing_thumbnail        … サムネイル画像が無い／見つからない
+    //   builder_unavailable      … SDKのビルダーを取得できない
+    //   agreement_failed         … Agree() が失敗した
+    //   build_failed             … ビルド失敗（バリデーション含む。理由はUnityログ）
+    //   upload_failed            … アップロード失敗
+    //   timeout                  … 自前のタイムアウト
+    //   internal_error           … 想定外
+
+    /// <summary>-uploadInfoPath で渡すアバター情報。日本語や改行を含む説明文を
+    /// コマンドライン引数に載せずに済むよう、既存の -editsPath と同じくJSONファイルで渡す</summary>
+    [Serializable]
+    private class UploadInfo
+    {
+        public string name = "";
+        public string description = "";
+        public string[] tags = new string[0];
+        public string releaseStatus = "private";
+        public string thumbnailPath = "";
+    }
+
+    // -------------------------------------------------------------------------
+    // 実行状態
+    // -------------------------------------------------------------------------
+    private static UploadResult result;
+    private static string resultPath;
+    private static double startedAt;
+    private static double timeoutSeconds;
+    private static bool finished;
+
+    /// <summary>このプロセスで採番したid。アップロードまで到達しなければ消す</summary>
+    private static string reservedRecordId;
+    private static PipelineManager reservedPipelineManager;
+
+    // -------------------------------------------------------------------------
+    // 引数
+    // -------------------------------------------------------------------------
+    private static string GetArg(string name)
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == name) return args[i + 1];
+        }
+        return null;
+    }
+
+    private static bool GetFlag(string name)
+    {
+        string v = GetArg(name);
+        return v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string OutputDir()
+    {
+        string dir = Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                     ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    // =========================================================================
+    // 入口: アバターのアップロード
+    //
+    // 呼び出し（prepare。読み取りだけなので -batchmode で動く）:
+    //   Unity -batchmode -force-vulkan -projectPath <proj> \
+    //     -executeMethod UnibridgeUpload.UploadAvatar -uploadPhase prepare \
+    //     [-scenePath Assets/Scene/base.unity] [-targetId <GlobalObjectId>]
+    //     [-uploadResultPath <出力先>] [-uploadTimeout 300]
+    //
+    // 呼び出し（execute。ビルドが要るのでGUIモード必須）:
+    //   xvfb-run -a -s "-screen 0 1920x1080x24" Unity -force-glcore \
+    //     -projectPath <proj> -buildTarget StandaloneWindows64 \
+    //     -executeMethod UnibridgeUpload.UploadAvatar -uploadPhase execute \
+    //     -scenePath Assets/Scene/base.unity -targetId <GlobalObjectId> \
+    //     -uploadInfoPath /tmp/xxx/upload-info.json -uploadAgreed 1 \
+    //     [-uploadAllowOverwrite 1 -uploadExpectedBlueprintId avtr_xxx]
+    //
+    // どちらも -quit を付けないこと（asyncの継続が完了前に落ちる）。
+    // =========================================================================
+    public static void UploadAvatar()
+    {
+        Begin(900);
+        Run(RunUploadAsync);
+    }
+
+    // =========================================================================
+    // 入口: 中断で残ったアバターレコードの掃除
+    //
+    //   Unity -batchmode -force-vulkan -projectPath <proj> \
+    //     -executeMethod UnibridgeUpload.DeleteAvatarRecord -uploadAvatarId avtr_xxx
+    //
+    // backendがタイムアウトでUnityをkillした場合、finallyが走らないので
+    // 空のレコード（version=1 / pendingUpload=true）がVRChat側に残る。
+    // 結果JSONの orphanRecordId を見てこれを叩く。
+    // =========================================================================
+    public static void DeleteAvatarRecord()
+    {
+        Begin(180);
+        result.phase = "delete-record";
+        Run(DeleteAvatarRecordAsync);
+    }
+
+    private static void Begin(double defaultTimeout)
+    {
+        result = new UploadResult();
+        finished = false;
+        reservedRecordId = null;
+        reservedPipelineManager = null;
+        startedAt = EditorApplication.timeSinceStartup;
+        timeoutSeconds = defaultTimeout;
+
+        resultPath = GetArg("-uploadResultPath");
+        if (string.IsNullOrEmpty(resultPath))
+            resultPath = Path.Combine(OutputDir(), "upload-result.json");
+
+        // 前回の結果を読まれないよう、先に消しておく
+        try { if (File.Exists(resultPath)) File.Delete(resultPath); } catch { }
+
+        string timeoutArg = GetArg("-uploadTimeout");
+        if (!string.IsNullOrEmpty(timeoutArg) &&
+            double.TryParse(timeoutArg, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out double t) && t > 0)
+        {
+            timeoutSeconds = t;
+        }
+
+        // 自前のタイムアウト。何かがモーダルを出すとメインスレッドごと止まるので
+        // これは万能ではない（その場合はbackendがkillする）が、ネットワーク待ちなど
+        // エディタループが回っているままのハングはここで拾える
+        EditorApplication.update += TimeoutTick;
+    }
+
+    /// <summary>
+    /// 本体を走らせ、終わったら必ず結果JSONを書いてプロセスを終える。
+    /// 失敗を記録する SetFail は Exit を呼ばない。ExecuteUpload の finally（採番の
+    /// 巻き戻し）を確実に通してから終了させたいため、終了はここに一本化してある。
+    /// </summary>
+    private static async void Run(Func<Task> body)
+    {
+        try
+        {
+            await body();
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"{Tag} unexpected failure: {e}");
+            SetFail("internal_error", e.Message);
+        }
+        Finish();
+    }
+
+    private static void TimeoutTick()
+    {
+        if (finished) return;
+        if (EditorApplication.timeSinceStartup - startedAt < timeoutSeconds) return;
+
+        // ここから DeleteAvatar を await する余地は無いので、採番したidを
+        // 結果JSONに載せてbackendに後始末（DeleteAvatarRecord）を任せる
+        result.orphanRecordId = reservedRecordId ?? "";
+        SetFail("timeout", $"処理が {timeoutSeconds} 秒を超えました");
+        Finish();
+    }
+
+    // =========================================================================
+    // prepare / execute 共通の前段
+    // =========================================================================
+    private static async Task RunUploadAsync()
+    {
+        string phase = GetArg("-uploadPhase") ?? "prepare";
+        result.phase = phase;
+
+        if (phase != "prepare" && phase != "execute")
+        {
+            SetFail("internal_error", $"-uploadPhase は prepare か execute です: {phase}");
+            return;
+        }
+
+        // --- ビルドターゲット（プロセス内では切り替えない） -------------------
+        BuildTarget buildTarget = EditorUserBuildSettings.activeBuildTarget;
+        result.buildTarget = buildTarget.ToString();
+        result.platform = VRC.Tools.Platform;
+        if (!SupportedTargets.Contains(buildTarget))
+        {
+            SetFail("unsupported_build_target",
+                    $"VRChatが受け付けないビルドターゲットです: {buildTarget}（起動時に -buildTarget で指定してください）");
+            return;
+        }
+
+        // --- 対象の解決 -------------------------------------------------------
+        if (!TryOpenScene(out Scene scene)) return;
+        if (!TryResolveTarget(scene, out GameObject targetGo)) return;
+
+        if (targetGo.GetComponent<VRCAvatarDescriptor>() == null)
+        {
+            SetFail("no_descriptor", $"VRCAvatarDescriptorが付いていません: {targetGo.name}");
+            return;
+        }
+        if (!targetGo.TryGetComponent<PipelineManager>(out var pipelineManager))
+        {
+            SetFail("no_pipeline_manager", $"PipelineManagerが付いていません: {targetGo.name}");
+            return;
+        }
+
+        // --- 【罠3】未保存シーンはGTKの保存ダイアログで固まる ------------------
+        // SDKのビルドが活動中シーンを保存しようとする。untitledだと
+        // ネイティブのファイル保存ダイアログが開いて無応答のまま止まる
+        if (string.IsNullOrEmpty(scene.path))
+        {
+            SetFail("scene_unsaved", "シーンが未保存です。ファイルとして保存してから実行してください");
+            return;
+        }
+        if (scene.isDirty)
+        {
+            SetFail("scene_unsaved", $"シーンに未保存の変更があります: {scene.path}");
+            return;
+        }
+
+        // --- 認証（unibridgeは資格情報を持たない。GUIで入れた分を復元する）-----
+        if (!await InitRemoteConfig()) return;
+        if (!await RestoreLogin()) return;
+
+        result.agreementText = VRCCopyrightAgreement.AgreementText;
+
+        // --- 新規か上書きか ---------------------------------------------------
+        string blueprintId = pipelineManager.blueprintId ?? "";
+        bool overwrite = !string.IsNullOrWhiteSpace(blueprintId);
+        result.mode = overwrite ? "overwrite" : "create";
+        result.blueprintId = overwrite ? blueprintId : "";
+
+        VRCAvatar remote = default;
+        if (overwrite)
+        {
+            try
+            {
+                remote = await VRCApi.GetAvatar(blueprintId, forceRefresh: true);
+            }
+            catch (Exception e)
+            {
+                SetFail("remote_not_found",
+                        $"blueprintId {blueprintId} のアバターをVRChat側で見つけられません: {e.Message}");
+                return;
+            }
+
+            bool owned = APIUser.CurrentUser != null && remote.AuthorId == APIUser.CurrentUser.id;
+            result.remote = new RemoteAvatarInfo
+            {
+                id = remote.ID ?? blueprintId,
+                name = remote.Name ?? "",
+                description = remote.Description ?? "",
+                releaseStatus = remote.ReleaseStatus ?? "",
+                version = remote.Version,
+                updatedAt = FormatUtc(remote.UpdatedAt),
+                thumbnailImageUrl = remote.ThumbnailImageUrl ?? "",
+                authorId = remote.AuthorId ?? "",
+                authorName = remote.AuthorName ?? "",
+                ownedByCurrentUser = owned,
+            };
+            if (!owned)
+            {
+                SetFail("not_owner", $"blueprintId {blueprintId} は他のユーザーのアバターです");
+                return;
+            }
+        }
+
+        if (phase == "prepare")
+        {
+            Debug.Log($"{Tag} prepare ok: mode={result.mode} blueprintId={(overwrite ? blueprintId : "<EMPTY>")}");
+            result.ok = true;
+            return;
+        }
+
+        await ExecuteUpload(targetGo, pipelineManager, scene, overwrite, remote);
+    }
+
+    // =========================================================================
+    // execute 本体
+    // =========================================================================
+    private static async Task ExecuteUpload(
+        GameObject targetGo, PipelineManager pipelineManager, Scene scene,
+        bool overwrite, VRCAvatar remote)
+    {
+        // --- 確認を経ていないリクエストは通さない（決定1・2）-------------------
+        if (!GetFlag("-uploadAgreed"))
+        {
+            SetFail("not_agreed", "著作権所有の同意が確認できません（-uploadAgreed 1 が必要です）");
+            return;
+        }
+        if (overwrite)
+        {
+            if (!GetFlag("-uploadAllowOverwrite"))
+            {
+                SetFail("overwrite_not_allowed",
+                        $"既存のアバター「{result.remote.name}」への上書きになります。確認の上で許可してください");
+                return;
+            }
+            string expected = GetArg("-uploadExpectedBlueprintId");
+            if (string.IsNullOrWhiteSpace(expected) || expected != pipelineManager.blueprintId)
+            {
+                SetFail("blueprint_mismatch",
+                        $"上書き対象のidが一致しません（指定: {expected ?? "(なし)"} / 実際: {pipelineManager.blueprintId}）");
+                return;
+            }
+        }
+
+        UploadInfo info = LoadUploadInfo();
+        if (!overwrite && string.IsNullOrWhiteSpace(info.name))
+        {
+            SetFail("missing_name", "新規作成にはアバター名が必要です");
+            return;
+        }
+        if (!overwrite && string.IsNullOrWhiteSpace(info.thumbnailPath))
+        {
+            SetFail("missing_thumbnail", "新規作成にはサムネイル画像が必要です");
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(info.thumbnailPath) && !File.Exists(info.thumbnailPath))
+        {
+            SetFail("missing_thumbnail", $"サムネイル画像が見つかりません: {info.thumbnailPath}");
+            return;
+        }
+
+        // --- 【罠4】ビルダーの取得は ShowControlPanel() を正規手順で -----------
+        IVRCSdkAvatarBuilderApi builder = await AcquireBuilder();
+        if (builder == null)
+        {
+            SetFail("builder_unavailable", "VRChat SDKのビルダーを取得できませんでした");
+            return;
+        }
+
+        // 進捗は既存のSSE経路でブラウザまで届く。frontendがパースできるよう
+        // "progress <build|upload> <0-100|-> <status>" の形に固定する
+        builder.OnSdkBuildProgress += (_, status) => Debug.Log($"{Tag} progress build - {status}");
+        builder.OnSdkBuildError += (_, err) => Debug.LogError($"{Tag} build error: {err}");
+
+        var avatar = new VRCAvatar
+        {
+            Name = string.IsNullOrWhiteSpace(info.name) ? (remote.Name ?? "") : info.name,
+            Description = string.IsNullOrWhiteSpace(info.description)
+                ? (overwrite ? (remote.Description ?? "") : "")
+                : info.description,
+            Tags = info.tags != null && info.tags.Length > 0
+                ? info.tags.ToList()
+                : (overwrite ? (remote.Tags ?? new List<string>()) : new List<string>()),
+            ReleaseStatus = string.IsNullOrWhiteSpace(info.releaseStatus)
+                ? (overwrite ? (remote.ReleaseStatus ?? "private") : "private")
+                : info.releaseStatus,
+            ID = overwrite ? pipelineManager.blueprintId : null,
+        };
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        try
+        {
+            // --- 1. 新規なら採番。ここで初めてVRChat側に書き込みが起きる --------
+            if (!overwrite)
+            {
+                long t0 = sw.ElapsedMilliseconds;
+                VRCAvatar created = await VRCApi.CreateAvatarRecord(avatar);
+                result.recordMs = sw.ElapsedMilliseconds - t0;
+                if (string.IsNullOrWhiteSpace(created.ID))
+                {
+                    SetFail("upload_failed", "アバターIDの採番に失敗しました");
+                    return;
+                }
+                avatar = created;
+                // ビルドがidをバンドルに焼き込むので、ビルド前に入れる必要がある
+                Undo.RecordObject(pipelineManager, "Assigning a new blueprint id");
+                pipelineManager.blueprintId = created.ID;
+                EditorUtility.SetDirty(pipelineManager);
+                reservedRecordId = created.ID;
+                reservedPipelineManager = pipelineManager;
+                result.blueprintId = created.ID;
+                Debug.Log($"{Tag} step record-created {created.ID}");
+            }
+
+            // --- 2. 著作権同意 -------------------------------------------------
+            // ブラウザでユーザーが承諾済み（-uploadAgreed）であることを前提に、
+            // このUnityセッション分の同意をAPIへ送る。HasAgreement が
+            // 「API側の同意 かつ そのセッションでの同意」を要求するため、
+            // プロセスを起こすたびに1回必要（＝将来のQuest分でも各プロセスで呼ぶ）
+            {
+                long t0 = sw.ElapsedMilliseconds;
+                bool agreed = await AgreeCopyright(pipelineManager.blueprintId);
+                result.agreeMs = sw.ElapsedMilliseconds - t0;
+                if (!agreed)
+                {
+                    SetFail("agreement_failed", "著作権所有の同意をVRChatへ送れませんでした");
+                    return;
+                }
+                Debug.Log($"{Tag} step agreed {pipelineManager.blueprintId}");
+            }
+
+            // --- 3. ビルド -----------------------------------------------------
+            string bundlePath;
+            {
+                long t0 = sw.ElapsedMilliseconds;
+                try
+                {
+                    bundlePath = await builder.Build(targetGo);
+                }
+                catch (Exception e)
+                {
+                    // バリデーション失敗の理由は例外に乗らない（SDKが e.Message しか
+                    // errorTask に入れないため）。Unityログの
+                    // "Encountered the following validation issues during build:" の
+                    // 直後に出ているので、backend側で拾う（タスク4）
+                    SetFail("build_failed", e.Message);
+                    return;
+                }
+                result.buildMs = sw.ElapsedMilliseconds - t0;
+                if (string.IsNullOrWhiteSpace(bundlePath) || !File.Exists(bundlePath))
+                {
+                    SetFail("build_failed", "アセットバンドルが出力されませんでした");
+                    return;
+                }
+                result.bundleBytes = new FileInfo(bundlePath).Length;
+                Debug.Log($"{Tag} step built {bundlePath} ({result.bundleBytes} bytes)");
+            }
+
+            // --- 4. アップロード -----------------------------------------------
+            {
+                long t0 = sw.ElapsedMilliseconds;
+                Action<string, float> onProgress = (status, percentage) =>
+                    Debug.Log($"{Tag} progress upload {Mathf.RoundToInt(percentage * 100f)} {status}");
+                VRCAvatar uploaded;
+                try
+                {
+                    if (!overwrite)
+                    {
+                        uploaded = await VRCApi.CreateNewAvatar(
+                            avatar.ID, avatar, bundlePath, info.thumbnailPath, onProgress);
+                    }
+                    else
+                    {
+                        // 情報が変わっていれば先に反映する（バンドル更新で
+                        // 名前・説明を巻き戻してしまわないよう、SDKと同じ順序にする）
+                        if (ContentInfoChanged(remote, avatar))
+                        {
+                            avatar = await VRCApi.UpdateAvatarInfo(avatar.ID, avatar);
+                        }
+                        if (!string.IsNullOrWhiteSpace(info.thumbnailPath))
+                        {
+                            avatar = await VRCApi.UpdateAvatarImage(
+                                avatar.ID, avatar, info.thumbnailPath, onProgress);
+                        }
+                        uploaded = await VRCApi.UpdateAvatarBundle(
+                            avatar.ID, avatar, bundlePath, onProgress);
+                    }
+                }
+                catch (Exception e)
+                {
+                    SetFail("upload_failed", e.Message);
+                    return;
+                }
+                result.uploadMs = sw.ElapsedMilliseconds - t0;
+                result.uploaded = true;
+                result.version = uploaded.Version;
+                result.avatarUrl = $"https://vrchat.com/home/avatar/{avatar.ID}";
+                Debug.Log($"{Tag} step uploaded {avatar.ID} version={uploaded.Version}");
+            }
+
+            // --- 5. 採番したidをシーンに保存 -------------------------------------
+            // 保存しないと次回も新規作成になり、アップロードのたびにアバターが増える
+            if (!overwrite)
+            {
+                reservedRecordId = null; // 成功したので巻き戻さない
+                result.blueprintIdSaved = SaveScene(scene);
+            }
+
+            result.totalMs = sw.ElapsedMilliseconds;
+            result.ok = true;
+        }
+        finally
+        {
+            // 【罠6】採番だけして先に進めなかった場合、空のレコードを残さない
+            if (!string.IsNullOrEmpty(reservedRecordId))
+            {
+                string orphan = reservedRecordId;
+                reservedRecordId = null;
+                try
+                {
+                    await VRCApi.DeleteAvatar(orphan);
+                    Debug.Log($"{Tag} step record-deleted {orphan}");
+                    if (reservedPipelineManager != null)
+                    {
+                        // ビルド中にSDKがシーンを保存してidを書き込んでいる可能性があるので、
+                        // 戻したうえでもう一度保存する
+                        Undo.RecordObject(reservedPipelineManager, "Clearing id after a failed upload");
+                        reservedPipelineManager.blueprintId = "";
+                        EditorUtility.SetDirty(reservedPipelineManager);
+                        SaveScene(scene);
+                    }
+                }
+                catch (Exception e)
+                {
+                    // 消せなかった場合はbackendに後始末を任せる
+                    result.orphanRecordId = orphan;
+                    Debug.LogError($"{Tag} 採番したレコード {orphan} を削除できませんでした: {e.Message}");
+                }
+            }
+        }
+    }
+
+    private static async Task DeleteAvatarRecordAsync()
+    {
+        string id = GetArg("-uploadAvatarId");
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            SetFail("internal_error", "-uploadAvatarId が指定されていません");
+            return;
+        }
+        result.blueprintId = id;
+
+        if (!await InitRemoteConfig()) return;
+        if (!await RestoreLogin()) return;
+
+        try
+        {
+            await VRCApi.DeleteAvatar(id);
+        }
+        catch (Exception e)
+        {
+            SetFail("internal_error", $"レコード {id} を削除できませんでした: {e.Message}");
+            return;
+        }
+        Debug.Log($"{Tag} step record-deleted {id}");
+        result.ok = true;
+    }
+
+    // =========================================================================
+    // 部品
+    // =========================================================================
+
+    private static bool TryOpenScene(out Scene scene)
+    {
+        scene = default;
+        string scenePath = GetArg("-scenePath");
+
+        if (string.IsNullOrEmpty(scenePath))
+        {
+            // 指定が無ければ現在開いているシーンを使う。
+            // -executeMethod で起動した直後は無題（path が空）のシーンなので、
+            // そのまま進めるとSDKが保存ダイアログを開いて固まる
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid())
+            {
+                SetFail("scene_not_found", "-scenePath が指定されておらず、開いているシーンもありません");
+                return false;
+            }
+            if (string.IsNullOrEmpty(active.path))
+            {
+                SetFail("scene_unsaved",
+                        "開いているシーンが未保存です。-scenePath で保存済みのシーンを指定してください");
+                return false;
+            }
+            scene = active;
+            result.scenePath = active.path;
+            return true;
+        }
+
+        try
+        {
+            scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+        }
+        catch (Exception e)
+        {
+            SetFail("scene_not_found", $"シーンを開けません: {scenePath} ({e.Message})");
+            return false;
+        }
+        if (!scene.IsValid())
+        {
+            SetFail("scene_not_found", $"シーンを開けません: {scenePath}");
+            return false;
+        }
+        result.scenePath = scene.path;
+        Debug.Log($"{Tag} opened scene: {scene.path}");
+        return true;
+    }
+
+    /// <summary>
+    /// 対象アバターを決める。-targetId（GlobalObjectId。Hierarchyパネルが持っている形）が
+    /// 第一で、-targetPath（シーンルートからの相対パス）が代替。どちらも無ければ
+    /// シーン内のVRCAvatarDescriptorが1つだけの場合に限り自動で選ぶ。
+    /// </summary>
+    private static bool TryResolveTarget(Scene scene, out GameObject go)
+    {
+        go = null;
+
+        string targetId = GetArg("-targetId");
+        if (!string.IsNullOrEmpty(targetId))
+        {
+            if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
+            {
+                SetFail("no_target", $"GlobalObjectIdのパースに失敗: {targetId}");
+                return false;
+            }
+            go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+            if (go == null)
+            {
+                SetFail("no_target", $"指定されたGameObjectが見つかりません: {targetId}");
+                return false;
+            }
+            result.targetId = targetId;
+            result.targetName = go.name;
+            return true;
+        }
+
+        string targetPath = GetArg("-targetPath");
+        if (!string.IsNullOrEmpty(targetPath))
+        {
+            string[] parts = targetPath.Split('/');
+            GameObject root = scene.GetRootGameObjects().FirstOrDefault(r => r.name == parts[0]);
+            go = root == null
+                ? null
+                : parts.Length == 1
+                    ? root
+                    : root.transform.Find(string.Join("/", parts.Skip(1)))?.gameObject;
+            if (go == null)
+            {
+                SetFail("no_target", $"指定されたGameObjectが見つかりません: {targetPath}");
+                return false;
+            }
+            result.targetName = go.name;
+            result.targetId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
+            return true;
+        }
+
+        GameObject[] avatars = scene.GetRootGameObjects()
+            .SelectMany(r => r.GetComponentsInChildren<VRCAvatarDescriptor>(true))
+            .Select(d => d.gameObject)
+            .Distinct()
+            .ToArray();
+
+        if (avatars.Length == 0)
+        {
+            SetFail("no_target", $"シーンにアバター（VRCAvatarDescriptor）がありません: {scene.path}");
+            return false;
+        }
+        if (avatars.Length > 1)
+        {
+            result.candidates = avatars.Select(d => d.name).ToArray();
+            SetFail("ambiguous_target",
+                    $"アバターが複数あります（{string.Join(", ", result.candidates)}）。-targetId で指定してください");
+            return false;
+        }
+
+        go = avatars[0];
+        result.targetName = go.name;
+        result.targetId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
+        return true;
+    }
+
+    /// <summary>RemoteConfigの初期化を待つ。ビルダーの取得と認証の前提</summary>
+    private static async Task<bool> InitRemoteConfig()
+    {
+        if (ConfigManager.RemoteConfig.IsInitialized()) return true;
+
+        VRC.Core.API.SetOnlineMode(true);
+        ConfigManager.RemoteConfig.Init();
+
+        for (int i = 0; i < 600 && !ConfigManager.RemoteConfig.IsInitialized(); i++)
+            await WaitFrame();
+
+        if (!ConfigManager.RemoteConfig.IsInitialized())
+        {
+            SetFail("not_logged_in", "VRChatのRemoteConfigを初期化できませんでした（ネットワークを確認してください）");
+            return false;
+        }
+        Debug.Log($"{Tag} remote config initialized");
+        return true;
+    }
+
+    /// <summary>
+    /// GUIのUnityで入れた資格情報を復元する。unibridgeは認証情報を一切保持しない。
+    /// 保存先は PlayerPrefs（~/.config/unity3d/&lt;Company&gt;/&lt;Product&gt;/prefs）と
+    /// 同ディレクトリのCookieJar。2FAはこの経路では再要求されない。
+    /// </summary>
+    private static async Task<bool> RestoreLogin()
+    {
+        if (!APIUser.IsLoggedIn)
+        {
+            if (!ApiCredentials.Load())
+            {
+                SetFail("not_logged_in",
+                        "VRChatの資格情報がありません。UnityのGUIを開き、VRChat SDKのControl Panelからログインしてください");
+                return false;
+            }
+
+            var done = new TaskCompletionSource<string>();
+            APIUser.InitialFetchCurrentUser(
+                c => done.TrySetResult(c.Model is APIUser ? null : "ユーザー情報を取得できませんでした"),
+                c => done.TrySetResult(string.IsNullOrEmpty(c.Error) ? "ユーザー情報の取得に失敗しました" : c.Error));
+
+            for (int i = 0; i < 1200 && !done.Task.IsCompleted; i++)
+                await WaitFrame();
+
+            if (!done.Task.IsCompleted)
+            {
+                SetFail("not_logged_in", "VRChatへのログイン確認がタイムアウトしました");
+                return false;
+            }
+            string error = done.Task.Result;
+            if (error != null)
+            {
+                SetFail("not_logged_in", $"VRChatへのログインを復元できません: {error}。UnityのGUIから入れ直してください");
+                return false;
+            }
+        }
+
+        result.loggedIn = APIUser.IsLoggedIn;
+        result.userDisplayName = APIUser.CurrentUser?.displayName ?? "";
+        result.canPublishAvatars = APIUser.CurrentUser?.canPublishAvatars ?? false;
+        Debug.Log($"{Tag} logged in as {result.userDisplayName} (canPublishAvatars={result.canPublishAvatars})");
+
+        if (!result.canPublishAvatars)
+        {
+            SetFail("cannot_publish", "このアカウントにはアバターを公開する権限がありません");
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// SDKのビルダーを取る。ShowControlPanel() を正規手順で呼び、OnGUIを回してから
+    /// TryGetBuilder すること。CreateInstance で static window を埋めるだけでも
+    /// TryGetBuilder は通るが、バリデーション（OnGUIAvatarCheck）が
+    /// 「アセットバンドルを作り終えてから」NREになる。
+    /// </summary>
+    private static async Task<IVRCSdkAvatarBuilderApi> AcquireBuilder()
+    {
+        // ShowControlPanel は internal
+        MethodInfo show = typeof(VRCSdkControlPanel)
+            .GetMethod("ShowControlPanel", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        if (show == null)
+        {
+            Debug.LogError($"{Tag} VRCSdkControlPanel.ShowControlPanel が見つかりません");
+            return null;
+        }
+        show.Invoke(null, null);
+        Debug.Log($"{Tag} ShowControlPanel invoked");
+
+        // OnGUIを回してパネルの内部状態を立てる
+        for (int i = 0; i < 120; i++)
+        {
+            if (VRCSdkControlPanel.window != null) VRCSdkControlPanel.window.Repaint();
+            await WaitFrame();
+        }
+
+        if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder) || builder == null)
+        {
+            Debug.LogError($"{Tag} TryGetBuilder に失敗しました");
+            return null;
+        }
+        Debug.Log($"{Tag} builder={builder.GetType().FullName}");
+        return builder;
+    }
+
+    /// <summary>
+    /// 著作権所有の同意を送る。VRCCopyrightAgreement.Agree は internal なのでリフレクション。
+    /// 【重要】これはユーザーがブラウザで承諾したこと（-uploadAgreed）を受けてのみ呼ぶ。
+    /// SDKの CheckCopyrightAgreement は使わない（同意が無いとモーダルで人を待つため）。
+    /// </summary>
+    private static async Task<bool> AgreeCopyright(string contentId)
+    {
+        MethodInfo agree = typeof(VRCCopyrightAgreement)
+            .GetMethod("Agree", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        if (agree == null)
+        {
+            Debug.LogError($"{Tag} VRCCopyrightAgreement.Agree が見つかりません");
+            return false;
+        }
+        var task = (Task<bool>)agree.Invoke(null, new object[] { contentId });
+        return await task;
+    }
+
+    /// <summary>
+    /// 名前・説明・タグ・公開範囲がリモートと違うか。VRCAvatar.ContentInfoEqual は
+    /// Tags や Name が null だと落ちるので、こちらで包んで「判定できなければ更新する」に倒す。
+    /// </summary>
+    private static bool ContentInfoChanged(VRCAvatar remote, VRCAvatar local)
+    {
+        try
+        {
+            return !remote.ContentInfoEqual(local);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// SDKが返す DateTime に末尾のZを付けてブラウザへ渡す。
+    /// VRChat APIの日時はUTCだが、SDKのデシリアライザ（DateTimeNoneHandler）が
+    /// タイムゾーン指定の無い文字列として DateTime.Parse するため Kind が Unspecified になり、
+    /// そのまま渡すとブラウザ側でローカル時刻と解釈されて9時間ずれる。
+    /// 「いつ更新されたアバターを上書きするのか」の表示に効くので、ここで確定させる。
+    /// </summary>
+    private static string FormatUtc(DateTime value)
+    {
+        if (value == DateTime.MinValue) return "";
+        return DateTime.SpecifyKind(value, DateTimeKind.Utc).ToString("o");
+    }
+
+    private static UploadInfo LoadUploadInfo()
+    {
+        string infoPath = GetArg("-uploadInfoPath");
+        if (string.IsNullOrEmpty(infoPath) || !File.Exists(infoPath)) return new UploadInfo();
+        try
+        {
+            var info = JsonUtility.FromJson<UploadInfo>(File.ReadAllText(infoPath)) ?? new UploadInfo();
+            if (info.tags == null) info.tags = new string[0];
+            return info;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} -uploadInfoPath を読めませんでした: {e.Message}");
+            return new UploadInfo();
+        }
+    }
+
+    private static bool SaveScene(Scene scene)
+    {
+        try
+        {
+            EditorSceneManager.MarkSceneDirty(scene);
+            bool saved = EditorSceneManager.SaveScene(scene);
+            Debug.Log($"{Tag} saved scene {scene.path}: {saved}");
+            return saved;
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"{Tag} シーンを保存できませんでした: {e.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>1フレーム進める。asyncの継続はエディタループで回るのでこれで待てる</summary>
+    private static Task WaitFrame()
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        void Tick()
+        {
+            EditorApplication.update -= Tick;
+            tcs.TrySetResult(true);
+        }
+        EditorApplication.update += Tick;
+        return tcs.Task;
+    }
+
+    // -------------------------------------------------------------------------
+    // 終了処理
+    // -------------------------------------------------------------------------
+
+    private static void SetFail(string code, string message)
+    {
+        if (finished || !string.IsNullOrEmpty(result.errorCode)) return;
+        result.ok = false;
+        result.errorCode = code;
+        result.error = message;
+        Debug.LogError($"{Tag} {code}: {message}");
+    }
+
+    private static void Finish()
+    {
+        if (finished) return;
+        finished = true;
+        EditorApplication.update -= TimeoutTick;
+
+        try
+        {
+            if (result.totalMs == 0)
+                result.totalMs = (long)((EditorApplication.timeSinceStartup - startedAt) * 1000);
+            string dir = Path.GetDirectoryName(resultPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(resultPath, JsonUtility.ToJson(result, true));
+            Debug.Log($"{Tag} result {resultPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"{Tag} 結果JSONを書けませんでした: {e}");
+        }
+
+        int code = result.ok ? 0 : 1;
+        Debug.Log($"{Tag} done exitCode={code}");
+        EditorApplication.Exit(code);
+    }
+}
+
+#else
+
+// VRChat SDK（VRC_SDK_VRCSDK3）が入っていないプロジェクト向けのスタブ。
+// -executeMethod のメソッド解決が失敗して意味の分からない落ち方をするより、
+// 理由を出して終わる方がbackendにとって扱いやすい。
+public static class UnibridgeUpload
+{
+    private const string Message =
+        "[UnibridgeUpload] VRChat SDK（VRCSDK3）がこのプロジェクトに入っていないため、アップロードは実行できません";
+
+    public static void UploadAvatar()
+    {
+        Debug.LogError(Message);
+        EditorApplication.Exit(1);
+    }
+
+    public static void DeleteAvatarRecord()
+    {
+        Debug.LogError(Message);
+        EditorApplication.Exit(1);
+    }
+}
+
+#endif

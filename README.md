@@ -79,6 +79,12 @@ Unity プロジェクトの `Assets/Editor` フォルダに、`unity-editor/Unib
 スクリプトの変更を検知しないためで、backendは配置済みファイルのタイムスタンプを見て
 自動的に起動し直します（次のUnity操作が20秒ほどかかります）。
 
+VRChatアバターのアップロードを使う場合は、同じフォルダに `unity-editor/UnibridgeUpload.cs`
+も配置します（VRChat SDKが入っていないプロジェクトでは何もしません）。
+アップロードは常駐Unityではなく専用のプロセスで動き、**一度Unityの画面から
+VRChat SDKにログインしてあること**が前提です（unibridgeは認証情報を保持しません）。
+※ブラウザからの操作はまだ繋がっていません（実装中）。
+
 ## Unityの常駐について
 
 Unity操作は**起動しっぱなしのUnityにHTTPで指示を投げる**方式で動いています。
