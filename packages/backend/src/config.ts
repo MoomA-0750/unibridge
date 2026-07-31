@@ -46,6 +46,31 @@ export const config = {
   ),
 
   /**
+   * 常駐Unity（unity/daemon.ts）の設定。
+   *
+   * 毎回起動する方式では1操作あたり約25秒かかり、その100%が起動と終了の
+   * オーバーヘッドだった（実処理は0.000秒）。常駐させると0.32秒になる代わりに
+   * RSS 2.0GBを占有し続けるため、アイドル時に落とす折衷にしている。
+   */
+  unityDaemon: {
+    /** false にすると全操作が従来の「毎回起動」方式に戻る（退避経路） */
+    enabled: (process.env.UNITY_DAEMON_ENABLED ?? "true") !== "false",
+
+    /** 無操作でこの時間が過ぎたら常駐を終了させ、2GBを解放する */
+    idleMs: Number(process.env.UNITY_DAEMON_IDLE_MS ?? 10 * 60 * 1000),
+
+    /**
+     * 待ち受けが立つまで待つ上限。
+     * 温起動は約20秒だが、冷起動（Libraryの再生成を伴う場合）は271秒かかった
+     * 実績があるため長めに取る
+     */
+    startupTimeoutMs: Number(process.env.UNITY_DAEMON_STARTUP_TIMEOUT_MS ?? 5 * 60 * 1000),
+
+    /** 1リクエストの上限 */
+    requestTimeoutMs: Number(process.env.UNITY_DAEMON_REQUEST_TIMEOUT_MS ?? 5 * 60 * 1000),
+  },
+
+  /**
    * 全 Unity プロジェクトを置く親ディレクトリ。
    * UNITY_PROJECT_PATH が指定されている場合はその親を使う（後方互換）。
    */

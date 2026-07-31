@@ -4,6 +4,7 @@ import { z } from "zod";
 import * as local from "../git/local.js";
 import * as gitea from "../git/gitea.js";
 import { ProjectNotOpenError } from "../projects/manager.js";
+import { stopUnityDaemon } from "../unity/process.js";
 
 // ---------------------------------------------------------------------------
 // /api/git
@@ -107,6 +108,7 @@ gitRouter.post(
   async (c) => {
     const { branch, create = false } = c.req.valid("json");
     await local.localCheckout(branch, create);
+    void stopUnityDaemon("チェックアウトでプロジェクトの内容が変わったため");
     return c.json({ branch, created: create });
   }
 );
@@ -178,6 +180,7 @@ gitRouter.post(
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
     const output = await local.localPull(remote, branch);
+    void stopUnityDaemon("git pull でプロジェクトが更新されたため");
     return c.json({ output });
   }
 );

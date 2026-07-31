@@ -1,7 +1,11 @@
 // =============================================================================
 // UnibridgeTools.cs
-// Unity Editor側のバッチメソッド群。
-// バックエンドから -executeMethod で呼び出される。
+// Unity Editor側の処理群。
+//
+// 2通りの呼ばれ方をする:
+//   - 常駐モード（既定） … StartDaemon で待ち受け、backendがHTTPで指示を投げる
+//   - バッチ実行         … 従来どおり -executeMethod で1回だけ実行して終了する
+// どちらでも各メソッドの本体は共通で、引数の入口と終了の出口だけが切り替わる。
 //
 // 配置先: Assets/Editor/UnibridgeTools.cs
 // =============================================================================
@@ -10,6 +14,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
 using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -17,16 +25,47 @@ using UnityEditor.SceneManagement;
 public static class UnibridgeTools
 {
     // -------------------------------------------------------------------------
-    // 共通: コマンドライン引数を取得するユーティリティ
+    // 共通: 引数の取得と終了処理
+    //
+    // 呼び出し方が2通りある:
+    //   (a) 従来のバッチ実行  … -executeMethod で起動され、引数はコマンドライン、
+    //                          終了は EditorApplication.Exit
+    //   (b) 常駐（デーモン）  … StartDaemon で待ち受け、引数はリクエストで渡され、
+    //                          終了コードは記録するだけでプロセスは生かし続ける
+    //
+    // 各メソッドの本体は(a)(b)で共通。差し替えるのはこの「入口」と「出口」だけ。
+    // 引数をコマンドラインと同じ文字列配列の形で受け取ることで、GetArgの
+    // 解釈ロジックをそのまま再利用できる。
     // -------------------------------------------------------------------------
+
+    /// <summary>非nullなら常駐のリクエストを処理中。その場合はこちらを引数として使う</summary>
+    private static string[] requestArgs = null;
+
+    /// <summary>常駐のリクエスト処理中に Done() で記録される終了コード</summary>
+    private static int daemonExitCode = 0;
+
     private static string GetArg(string name)
     {
-        string[] args = System.Environment.GetCommandLineArgs();
+        string[] args = requestArgs ?? System.Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++)
         {
             if (args[i] == name) return args[i + 1];
         }
         return null;
+    }
+
+    /// <summary>
+    /// 処理の終了。バッチ実行ではプロセスを終了し、常駐では終了コードを記録するだけ。
+    /// 呼び出し側は従来どおり Done(1); return; で以降の処理を飛ばす。
+    /// </summary>
+    private static void Done(int code)
+    {
+        if (requestArgs != null)
+        {
+            daemonExitCode = code;
+            return;
+        }
+        EditorApplication.Exit(code);
     }
 
     // -------------------------------------------------------------------------
@@ -214,11 +253,11 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] CaptureScreenshot failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
 
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -335,10 +374,10 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] DumpHierarchy failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -358,7 +397,7 @@ public static class UnibridgeTools
             if (string.IsNullOrEmpty(prefabPath))
             {
                 Debug.LogError("[UnibridgeTools] -prefabPath not specified");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -382,14 +421,14 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] DumpPrefabHierarchy failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
         finally
         {
             if (root != null) PrefabUtility.UnloadPrefabContents(root);
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -665,14 +704,14 @@ public static class UnibridgeTools
             if (string.IsNullOrEmpty(targetId))
             {
                 Debug.LogError("[UnibridgeTools] -targetId not specified");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
             {
                 Debug.LogError($"[UnibridgeTools] GlobalObjectIdのパースに失敗: {targetId}");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -681,7 +720,7 @@ public static class UnibridgeTools
             if (go == null)
             {
                 Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetId}");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -707,10 +746,10 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] DumpGameObjectDetail failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -733,7 +772,7 @@ public static class UnibridgeTools
             if (string.IsNullOrEmpty(prefabPath))
             {
                 Debug.LogError("[UnibridgeTools] -prefabPath not specified");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
             string targetPath = GetArg("-targetPath") ?? "";
@@ -743,7 +782,7 @@ public static class UnibridgeTools
             if (go == null)
             {
                 Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetPath}");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -769,14 +808,14 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] DumpPrefabGameObjectDetail failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
         finally
         {
             if (root != null) PrefabUtility.UnloadPrefabContents(root);
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -837,14 +876,14 @@ public static class UnibridgeTools
             if (string.IsNullOrEmpty(targetId) || string.IsNullOrEmpty(editsPath))
             {
                 Debug.LogError("[UnibridgeTools] -targetId / -editsPath not specified");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
             {
                 Debug.LogError($"[UnibridgeTools] GlobalObjectIdのパースに失敗: {targetId}");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -852,7 +891,7 @@ public static class UnibridgeTools
             if (go == null)
             {
                 Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetId}");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -861,7 +900,7 @@ public static class UnibridgeTools
             if (request == null || request.edits == null || request.edits.Length == 0)
             {
                 Debug.LogError("[UnibridgeTools] 編集内容が空です");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -894,10 +933,10 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] ApplyGameObjectEdit failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -916,7 +955,7 @@ public static class UnibridgeTools
             if (string.IsNullOrEmpty(prefabPath) || string.IsNullOrEmpty(editsPath))
             {
                 Debug.LogError("[UnibridgeTools] -prefabPath / -editsPath not specified");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
             string targetPath = GetArg("-targetPath") ?? "";
@@ -926,7 +965,7 @@ public static class UnibridgeTools
             if (request == null || request.edits == null || request.edits.Length == 0)
             {
                 Debug.LogError("[UnibridgeTools] 編集内容が空です");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -935,7 +974,7 @@ public static class UnibridgeTools
             if (go == null)
             {
                 Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetPath}");
-                EditorApplication.Exit(1);
+                Done(1);
                 return;
             }
 
@@ -964,14 +1003,14 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] ApplyPrefabGameObjectEdit failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
         finally
         {
             if (root != null) PrefabUtility.UnloadPrefabContents(root);
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -997,10 +1036,10 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] ListScenes failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -1013,7 +1052,7 @@ public static class UnibridgeTools
         if (string.IsNullOrEmpty(fbxPath))
         {
             Debug.LogError("[UnibridgeTools] -fbxPath not specified");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
         try
@@ -1025,10 +1064,10 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] ImportFbx failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -1041,7 +1080,7 @@ public static class UnibridgeTools
         if (string.IsNullOrEmpty(scenePath))
         {
             Debug.LogError("[UnibridgeTools] -scenePath not specified");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
         try
@@ -1054,10 +1093,10 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] BuildScene failed: {e}");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
-        EditorApplication.Exit(0);
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -1070,7 +1109,7 @@ public static class UnibridgeTools
         if (string.IsNullOrEmpty(packagePath))
         {
             Debug.LogError("[UnibridgeTools] -packagePath not specified");
-            EditorApplication.Exit(1);
+            Done(1);
             return;
         }
         try
@@ -1082,9 +1121,428 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] ImportPackage failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // =========================================================================
+    // 常駐（デーモン）モード
+    //
+    // Unityの起動と終了に約25秒かかり、そのうち実処理は0.000秒だった
+    // （dev/done/phase3-unity-latency-spike/ の実測）。-quit を付けずに
+    // 起動しっぱなしにして指示だけを投げることで、この25秒を毎回払わずに済む。
+    //
+    // 起動: Unity -batchmode -projectPath P
+    //         -executeMethod UnibridgeTools.StartDaemon -daemonPort N
+    //       （-quit を付けないこと）
+    //
+    // 【重要】HttpListener は使えない。UnityのMonoでは例外を出さず Start() が
+    // 成功するのに実際にはソケットが開かない（/proc/net/tcp にも ss にも
+    // エントリが出ず、接続が拒否される）。TcpListener で最小限のHTTPを
+    // 自前で喋る。調査で実証済みの制約なので、安易に戻さないこと。
+    // =========================================================================
+
+    /// <summary>リクエスト1件あたりの上限。backend側にも別途タイムアウトがある</summary>
+    private const int DaemonRequestTimeoutMs = 600000;
+
+    /// <summary>1リクエストで返すログ行数の上限（暴走防止）</summary>
+    private const int DaemonMaxLogLines = 200;
+
+    /// <summary>
+    /// 待ち受けポートの保存先。SessionStateはドメインリロードをまたいで
+    /// 生き残るので、リロード後に待ち受けを立て直せる
+    /// </summary>
+    private const string DaemonSessionKeyPort = "Unibridge.DaemonPort";
+
+    [Serializable]
+    private class DaemonRequest
+    {
+        /// <summary>"DumpHierarchy" または "UnibridgeTools.DumpHierarchy"</summary>
+        public string method;
+        /// <summary>コマンドラインと同じ形式（["-scenePath", "Assets/x.unity"]）</summary>
+        public string[] args;
+    }
+
+    [Serializable]
+    private class DaemonResponse
+    {
+        public bool ok;
+        public int exitCode;
+        public int elapsedMs;
+        /// <summary>処理中に出たUnibridgeのログ・警告・エラー</summary>
+        public string[] logs;
+    }
+
+    /// <summary>受信スレッドからメインスレッドへ渡す1件分の処理</summary>
+    private class DaemonWorkItem
+    {
+        public DaemonRequest request;
+        public DaemonResponse response;
+        public readonly ManualResetEventSlim done = new ManualResetEventSlim(false);
+    }
+
+    private static TcpListener daemonListener;
+    private static Thread daemonAcceptThread;
+    private static volatile bool daemonStopping;
+    private static volatile bool daemonShutdownRequested;
+    private static readonly Queue<DaemonWorkItem> daemonQueue = new Queue<DaemonWorkItem>();
+    private static readonly List<string> daemonCapturedLogs = new List<string>();
+
+    /// <summary>
+    /// 常駐の入口。-executeMethod で呼ばれる（-quit は付けない）。
+    /// </summary>
+    public static void StartDaemon()
+    {
+        int port;
+        if (!int.TryParse(GetArg("-daemonPort"), out port) || port <= 0)
+        {
+            Debug.LogError("[UnibridgeDaemon] -daemonPort not specified");
             EditorApplication.Exit(1);
             return;
         }
-        EditorApplication.Exit(0);
+        StartListening(port);
+    }
+
+    /// <summary>
+    /// ドメインリロード（スクリプト再コンパイル等）で待ち受けとメインスレッドの
+    /// ポンプは失われるが、プロセス自体は生き残る。放置すると2GBを抱えたまま
+    /// 一切応答しないゾンビになるため、SessionStateに残したポートで復帰する。
+    /// 復帰に失敗した場合はプロセスを終了させる（無反応で残るよりましで、
+    /// backend側が起動し直せる）。
+    /// </summary>
+    [InitializeOnLoadMethod]
+    private static void ReviveDaemonAfterDomainReload()
+    {
+        int port = SessionState.GetInt(DaemonSessionKeyPort, 0);
+        if (port <= 0) return;
+        Debug.Log($"[UnibridgeDaemon] ドメインリロードを検知したため待ち受けを再開します (port={port})");
+        StartListening(port);
+    }
+
+    private static void StartListening(int port)
+    {
+        if (daemonListener != null) return;
+
+        try
+        {
+            daemonListener = new TcpListener(IPAddress.Loopback, port);
+            daemonListener.Start();
+        }
+        catch (Exception e)
+        {
+            daemonListener = null;
+            Debug.LogError($"[UnibridgeDaemon] 待ち受けの開始に失敗しました (port={port}): {e}");
+            SessionState.SetInt(DaemonSessionKeyPort, 0);
+            EditorApplication.Exit(1);
+            return;
+        }
+
+        daemonStopping = false;
+        daemonShutdownRequested = false;
+        SessionState.SetInt(DaemonSessionKeyPort, port);
+
+        // ドメインリロードの直前に待ち受けを畳んでポートを解放する。
+        // 畳まないとリロード後の再バインドが「使用中」で失敗する
+        AssemblyReloadEvents.beforeAssemblyReload -= StopListening;
+        AssemblyReloadEvents.beforeAssemblyReload += StopListening;
+
+        // バッチモードでも EditorApplication.update は回る（調査で12000ティック確認済み）。
+        // Unity APIはメインスレッド前提なので、受信スレッドからここへ処理を渡す
+        EditorApplication.update -= PumpDaemonQueue;
+        EditorApplication.update += PumpDaemonQueue;
+
+        daemonAcceptThread = new Thread(DaemonAcceptLoop)
+        {
+            IsBackground = true,
+            Name = "UnibridgeDaemon",
+        };
+        daemonAcceptThread.Start();
+
+        Debug.Log($"[UnibridgeDaemon] READY port={port}");
+    }
+
+    private static void StopListening()
+    {
+        daemonStopping = true;
+        try { if (daemonListener != null) daemonListener.Stop(); } catch { }
+        daemonListener = null;
+    }
+
+    private static void DaemonAcceptLoop()
+    {
+        while (!daemonStopping)
+        {
+            TcpClient client;
+            try
+            {
+                client = daemonListener.AcceptTcpClient();
+            }
+            catch
+            {
+                // Stop() による正常な打ち切り。ループを抜ける
+                break;
+            }
+
+            try
+            {
+                HandleDaemonClient(client);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[UnibridgeDaemon] リクエストの処理に失敗しました: {e}");
+            }
+            finally
+            {
+                try { client.Close(); } catch { }
+            }
+        }
+    }
+
+    private static void HandleDaemonClient(TcpClient client)
+    {
+        client.NoDelay = true;
+        NetworkStream stream = client.GetStream();
+
+        // リクエスト行とヘッダを \r\n\r\n まで読む（ヘッダはASCIIなので1バイトずつで足りる）
+        var header = new StringBuilder();
+        var one = new byte[1];
+        while (!(header.Length >= 4
+                 && header[header.Length - 4] == '\r' && header[header.Length - 3] == '\n'
+                 && header[header.Length - 2] == '\r' && header[header.Length - 1] == '\n'))
+        {
+            int n = stream.Read(one, 0, 1);
+            if (n <= 0) return; // 切断された
+            header.Append((char)one[0]);
+            if (header.Length > 16384) throw new Exception("HTTPヘッダが大きすぎます");
+        }
+
+        string[] lines = header.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None);
+        string[] requestLine = lines.Length > 0 ? lines[0].Split(' ') : new string[0];
+        string path = requestLine.Length > 1 ? requestLine[1] : "/";
+        int query = path.IndexOf('?');
+        if (query >= 0) path = path.Substring(0, query);
+
+        int contentLength = 0;
+        foreach (string line in lines)
+        {
+            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                int.TryParse(line.Substring("Content-Length:".Length).Trim(), out contentLength);
+        }
+
+        string body = "";
+        if (contentLength > 0)
+        {
+            var buf = new byte[contentLength];
+            int read = 0;
+            while (read < contentLength)
+            {
+                int n = stream.Read(buf, read, contentLength - read);
+                if (n <= 0) break;
+                read += n;
+            }
+            body = Encoding.UTF8.GetString(buf, 0, read);
+        }
+
+        switch (path)
+        {
+            case "/ping":
+                // 自分のプロセスIDを返す。Linuxでは xvfb-run 経由で起動され、
+                // さらにUnityが自前でsetsid()するため、backendがspawnで得たpidからは
+                // Unity本体を辿れない（プロセスグループごとkillしても届かない）。
+                // 強制終了と死活監視の対象を確実にするために本人に名乗らせる
+                WriteHttpJson(stream, $"{{\"ok\":true,\"pid\":{System.Diagnostics.Process.GetCurrentProcess().Id}}}");
+                return;
+
+            case "/shutdown":
+                WriteHttpJson(stream, "{\"ok\":true}");
+                // レスポンスを確実に送り切ってから終了フラグを立てる。
+                // 実際の Exit はメインスレッド（ポンプ）で行う
+                try { client.Close(); } catch { }
+                daemonShutdownRequested = true;
+                return;
+
+            case "/run":
+                WriteHttpJson(stream, JsonUtility.ToJson(RunOnMainThread(body)));
+                return;
+
+            default:
+                WriteHttpJson(stream, "{\"ok\":false,\"error\":\"unknown path\"}", "404 Not Found");
+                return;
+        }
+    }
+
+    /// <summary>リクエストをメインスレッドのキューに積み、完了を待つ</summary>
+    private static DaemonResponse RunOnMainThread(string body)
+    {
+        DaemonRequest request;
+        try
+        {
+            request = JsonUtility.FromJson<DaemonRequest>(body);
+        }
+        catch (Exception e)
+        {
+            return new DaemonResponse
+            {
+                ok = false,
+                exitCode = 1,
+                logs = new[] { $"[UnibridgeDaemon] リクエストのJSONを解釈できませんでした: {e.Message}" },
+            };
+        }
+
+        if (request == null || string.IsNullOrEmpty(request.method))
+        {
+            return new DaemonResponse
+            {
+                ok = false,
+                exitCode = 1,
+                logs = new[] { "[UnibridgeDaemon] method が指定されていません" },
+            };
+        }
+
+        var item = new DaemonWorkItem { request = request };
+        lock (daemonQueue) daemonQueue.Enqueue(item);
+
+        if (!item.done.Wait(DaemonRequestTimeoutMs))
+        {
+            return new DaemonResponse
+            {
+                ok = false,
+                exitCode = 1,
+                elapsedMs = DaemonRequestTimeoutMs,
+                logs = new[] { $"[UnibridgeDaemon] {request.method} がタイムアウトしました（{DaemonRequestTimeoutMs}ms）" },
+            };
+        }
+
+        return item.response;
+    }
+
+    /// <summary>メインスレッド側のポンプ。EditorApplication.update から呼ばれる</summary>
+    private static void PumpDaemonQueue()
+    {
+        if (daemonShutdownRequested)
+        {
+            Debug.Log("[UnibridgeDaemon] シャットダウンします");
+            SessionState.SetInt(DaemonSessionKeyPort, 0);
+            StopListening();
+            EditorApplication.Exit(0);
+            return;
+        }
+
+        DaemonWorkItem item = null;
+        lock (daemonQueue)
+        {
+            if (daemonQueue.Count > 0) item = daemonQueue.Dequeue();
+        }
+        if (item == null) return;
+
+        item.response = ExecuteDaemonRequest(item.request);
+        item.done.Set();
+    }
+
+    private static DaemonResponse ExecuteDaemonRequest(DaemonRequest request)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        daemonCapturedLogs.Clear();
+        Application.logMessageReceived += CaptureDaemonLog;
+
+        // ここから GetArg / Done が常駐モードとして振る舞う
+        requestArgs = request.args ?? new string[0];
+        daemonExitCode = 0;
+
+        try
+        {
+            Action method = ResolveDaemonMethod(request.method);
+            if (method == null)
+            {
+                Debug.LogError($"[UnibridgeDaemon] 常駐で実行できないメソッドです: {request.method}");
+                daemonExitCode = 1;
+            }
+            else
+            {
+                method();
+            }
+        }
+        catch (Exception e)
+        {
+            // 各メソッドは自前でcatchするが、想定外の例外で常駐ごと落ちないようにする
+            Debug.LogError($"[UnibridgeDaemon] {request.method} が例外で失敗しました: {e}");
+            daemonExitCode = 1;
+        }
+        finally
+        {
+            requestArgs = null;
+            Application.logMessageReceived -= CaptureDaemonLog;
+        }
+
+        sw.Stop();
+        return new DaemonResponse
+        {
+            ok = daemonExitCode == 0,
+            exitCode = daemonExitCode,
+            elapsedMs = (int)sw.ElapsedMilliseconds,
+            logs = daemonCapturedLogs.ToArray(),
+        };
+    }
+
+    /// <summary>
+    /// 処理中のログを集めてレスポンスに載せる。
+    /// 従来は失敗の原因がUnityのログファイルにしか無く、backendが後からログを
+    /// 漁っていた（dev/done/phase2-unity-error-surfacing/）。常駐方式では
+    /// その場で返せる。
+    /// </summary>
+    private static void CaptureDaemonLog(string condition, string stackTrace, LogType type)
+    {
+        // 通常ログはUnibridge由来のものだけ。警告・エラーは出所を問わず拾う
+        if (type == LogType.Log && !condition.StartsWith("[Unibridge")) return;
+        if (daemonCapturedLogs.Count >= DaemonMaxLogLines) return;
+
+        daemonCapturedLogs.Add(type == LogType.Log ? condition : $"[{type}] {condition}");
+    }
+
+    /// <summary>
+    /// 常駐で受け付けるメソッド。
+    ///
+    /// ImportFbx / ImportPackage は意図的に含めていない。AssetDatabase.Refresh()が
+    /// ドメインリロードを起こし、待ち受けと処理中のリクエストが飛ぶため、
+    /// backend側で従来のspawn方式に回している。
+    /// </summary>
+    private static Action ResolveDaemonMethod(string name)
+    {
+        const string prefix = "UnibridgeTools.";
+        string key = name.StartsWith(prefix) ? name.Substring(prefix.Length) : name;
+
+        switch (key)
+        {
+            case "CaptureScreenshot":            return CaptureScreenshot;
+            case "DumpHierarchy":                return DumpHierarchy;
+            case "DumpPrefabHierarchy":          return DumpPrefabHierarchy;
+            case "DumpGameObjectDetail":         return DumpGameObjectDetail;
+            case "DumpPrefabGameObjectDetail":   return DumpPrefabGameObjectDetail;
+            case "ApplyGameObjectEdit":          return ApplyGameObjectEdit;
+            case "ApplyPrefabGameObjectEdit":    return ApplyPrefabGameObjectEdit;
+            case "ListScenes":                   return ListScenes;
+            case "BuildScene":                   return BuildScene;
+            default:                             return null;
+        }
+    }
+
+    private static void WriteHttpJson(NetworkStream stream, string json, string status = "200 OK")
+    {
+        // Content-Length は文字数ではなくUTF-8のバイト数。
+        // ログに日本語が載るため、ここを間違えるとレスポンスが途中で切れる
+        byte[] payload = Encoding.UTF8.GetBytes(json);
+        byte[] head = Encoding.ASCII.GetBytes(
+            $"HTTP/1.1 {status}\r\n" +
+            "Content-Type: application/json; charset=utf-8\r\n" +
+            $"Content-Length: {payload.Length}\r\n" +
+            // keep-aliveの状態機械を持たない。1接続1リクエストで閉じる
+            "Connection: close\r\n\r\n");
+
+        stream.Write(head, 0, head.Length);
+        stream.Write(payload, 0, payload.Length);
+        stream.Flush();
     }
 }

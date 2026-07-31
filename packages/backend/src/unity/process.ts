@@ -4,6 +4,13 @@ import os from "os";
 import path from "path";
 import { config } from "../config.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
+import { extractUnityLogExcerpt } from "./log.js";
+import { isDaemonRunning, runViaDaemon, stopUnityDaemon } from "./daemon.js";
+
+// 従来ここに定義していたが、常駐の起動失敗時にも使うため log.ts へ移した。
+// 既存の import 経路を壊さないよう再エクスポートする
+export { extractUnityLogExcerpt } from "./log.js";
+export { stopUnityDaemon } from "./daemon.js";
 
 // ---------------------------------------------------------------------------
 // Unity の終了コードのうち「実質成功」とみなすもの
@@ -17,106 +24,69 @@ const TOLERATED_EXIT_CODES = new Set([
 
 // ---------------------------------------------------------------------------
 // Unity プロセス管理
+//
+// 通常の操作は常駐Unity（unity/daemon.ts）へHTTPで投げる。25秒の実処理は
+// 0.000秒で、残り全部が起動と終了のオーバーヘッドだったため
+// （dev/done/phase3-unity-latency-spike/）。
+//
+// 「毎回起動する」従来の方式も残してある。AssetDatabase.Refresh() を伴う
+// インポート処理はドメインリロードを起こし、常駐の待ち受けと処理中の
+// リクエストを飛ばしてしまうため。
 // ---------------------------------------------------------------------------
 
 let runningProcess: ChildProcess | null = null;
 
-// ---------------------------------------------------------------------------
-// Unity のログファイルから失敗原因を抜き出す
-//
-// Unity は -logFile に出力するため、stdout/stderr を拾っているだけでは
-// 「exit code 1」しか分からず、原因（例外メッセージ等）がAPIに出てこなかった。
-// リモートから使うのが本製品の目的なので、原因究明のたびにサーバーの
-// unity.log を直接見に行くのでは意味がない。
-// ---------------------------------------------------------------------------
-
-/** ログ中で「原因」とみなす行のパターン */
-const ERROR_PATTERNS = [
-  /\[UnibridgeTools\].*(failed|not specified|パースに失敗)/i,
-  /^\s*\w*(Exception|Error):/,
-  /error CS\d+/,
-  /Unhandled Exception/i,
-];
-
-/**
- * Unityは終了時に必ずアロケータの統計を大量に吐く。末尾を見せる際に
- * これが埋め尽くすと何の役にも立たないので落とす
- */
-const NOISE_PATTERNS = [
-  /^\s*\[ALLOC_/,
-  /^\s*(Peak|Requested|Used|Large) /,
-  /^##utp:/,
-  /^\s*Overflow /,
-];
-
-const MAX_ERROR_LINES = 15;
-const MAX_TAIL_LINES = 20;
-
-type UnityLogExcerpt = {
-  /** 原因として最も確からしい1行（Errorメッセージに載せる） */
-  summary: string | null;
-  /** ユーザーに提示する抜粋行 */
-  lines: string[];
-};
-
-/**
- * Unityのログから、エラーらしき行と末尾の文脈を抜き出す。
- * ログが巨大（数万行）になるため全部は返さない。
- */
-export function extractUnityLogExcerpt(logPath: string): UnityLogExcerpt {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(logPath, "utf-8");
-  } catch {
-    return { summary: null, lines: [`(Unityのログを読めませんでした: ${logPath})`] };
-  }
-
-  const all = raw.split(/\r?\n/);
-  const errors = all.filter((l) => ERROR_PATTERNS.some((re) => re.test(l)));
-
-  const lines: string[] = [];
-
-  if (errors.length > 0) {
-    lines.push("--- Unityログ中のエラー ---");
-    lines.push(...errors.slice(0, MAX_ERROR_LINES));
-    if (errors.length > MAX_ERROR_LINES) {
-      lines.push(`(ほか${errors.length - MAX_ERROR_LINES}件のエラー行は省略)`);
-    }
-  } else {
-    // エラーらしき行を拾えなかった場合のみ末尾を出す。
-    // エラーが取れているのに末尾も足すと、Unityの終了時統計で埋まって読みにくい
-    const tail = all
-      .filter((l) => l.trim() && !NOISE_PATTERNS.some((re) => re.test(l)))
-      .slice(-MAX_TAIL_LINES);
-    lines.push("--- Unityログ中にエラー行が見つかりませんでした。末尾を表示します ---");
-    lines.push(...tail);
-  }
-
-  lines.push(`(全文: ${logPath})`);
-
-  return { summary: errors.length > 0 ? errors[0].trim() : null, lines };
-}
-
 export type UnityJobOptions = {
-  /** -executeMethod に渡すメソッド名 */
+  /** 実行するメソッド名（例: "UnibridgeTools.DumpHierarchy"） */
   executeMethod: string;
-  /** 追加の引数（カスタムパラメータ用） */
+  /** 追加の引数（["-scenePath", "Assets/x.unity"] の形式） */
   extraArgs?: string[];
+  /**
+   * true の場合、常駐を使わず毎回Unityを起動し直す。
+   *
+   * AssetDatabase.Refresh() を呼ぶ処理（FBX・unitypackageのインポート）向け。
+   * ドメインリロードで常駐の待ち受けが飛ぶうえ、インポート後のプロジェクト状態を
+   * 常駐が知らないままになるため、素直に起動し直す方が確実。
+   */
+  requiresFreshDomain?: boolean;
 };
 
 /**
- * Unity Editor をバッチモードで起動し、指定のメソッドを実行する。
+ * Unity で処理を1つ実行する。
+ * 常駐へ投げるか、毎回起動するかは options.requiresFreshDomain で決まる。
  */
 export async function runUnityJob(
   options: UnityJobOptions,
   onLog?: (line: string) => void
 ): Promise<void> {
+  const projectPath = requireCurrentProjectPath();
+
+  if (config.unityDaemon.enabled && !options.requiresFreshDomain) {
+    await runViaDaemon(
+      { method: options.executeMethod, args: options.extraArgs ?? [] },
+      projectPath,
+      onLog
+    );
+    return;
+  }
+
+  // 同一プロジェクトでUnityを2つ起動することはできない（ロックファイル）。
+  // 起動し直す方式を使う前に常駐を落とす
+  await stopUnityDaemon("Unityを起動し直す処理を実行するため");
+  await runUnitySpawn(options, projectPath, onLog);
+}
+
+/**
+ * Unity Editor をバッチモードで起動し、指定のメソッドを実行して終了させる（従来方式）。
+ */
+async function runUnitySpawn(
+  options: UnityJobOptions,
+  projectPath: string,
+  onLog?: (line: string) => void
+): Promise<void> {
   if (runningProcess) {
     throw new Error("Unity process is already running");
   }
-
-  // 現在のプロジェクトを取得（未選択なら例外）
-  const projectPath = requireCurrentProjectPath();
 
   // スクリーンショット出力先を確保
   fs.mkdirSync(config.screenshotDir, { recursive: true });
@@ -217,15 +187,16 @@ export async function runUnityJob(
   });
 }
 
-/** 現在 Unity プロセスが動いているか */
+/** 現在 Unity プロセスが動いているか（常駐・使い捨てのどちらも含む） */
 export function isUnityRunning(): boolean {
-  return runningProcess !== null;
+  return runningProcess !== null || isDaemonRunning();
 }
 
-/** 実行中の Unity プロセスを強制終了 */
-export function killUnity(): void {
+/** 実行中の Unity を終了させる */
+export async function killUnity(): Promise<void> {
   if (runningProcess) {
     runningProcess.kill("SIGTERM");
     runningProcess = null;
   }
+  await stopUnityDaemon("停止を要求されたため");
 }

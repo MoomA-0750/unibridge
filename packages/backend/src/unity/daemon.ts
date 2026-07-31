@@ -1,0 +1,539 @@
+import { spawn } from "child_process";
+import fs from "fs";
+import net from "net";
+import os from "os";
+import path from "path";
+import { config } from "../config.js";
+import { extractUnityLogExcerpt } from "./log.js";
+
+// ---------------------------------------------------------------------------
+// 常駐Unityのライフサイクル管理
+//
+// 従来は操作のたびに Unity -batchmode ... -quit を起動していたが、25秒の
+// 100%が起動(17〜21秒)と終了(約6秒)のオーバーヘッドで実処理は0.000秒だった
+// （dev/done/phase3-unity-latency-spike/ の実測）。Unityを起動したままにして
+// HTTPで指示を投げることで、この25秒を毎回払わずに済む（実測0.32秒）。
+//
+// 代わりに必要になるのがこのライフサイクル管理:
+//   - 遅延起動（最初の1回だけ起動時間を払う）
+//   - アイドル終了（常駐はRSS 2.0GBを占有するため）
+//   - 死活監視と再起動
+//   - プロジェクト切替・スクリプト更新の検知
+//   - backend再起動をまたいだ引き継ぎ
+// ---------------------------------------------------------------------------
+
+/** Unity側のレスポンス（UnibridgeTools.cs の DaemonResponse と対応） */
+type DaemonRunResponse = {
+  ok: boolean;
+  exitCode: number;
+  elapsedMs: number;
+  logs?: string[];
+};
+
+type DaemonState = {
+  /** 待ち受けポート */
+  port: number;
+  /**
+   * Unity本体のプロセスID（常駐が /ping で自分から名乗る）。
+   *
+   * spawnで得られるpidはLinuxでは xvfb-run のもので、しかもUnityは自前で
+   * setsid() するため、こちらのプロセスグループをkillしてもUnity本体には届かない
+   * （実機で確認: 無応答の常駐を強制終了できず、次の起動がロックで失敗した）。
+   * 死活監視も強制終了もこのpidを使う
+   */
+  unityPid: number;
+  /** spawnで起動したプロセス（Linuxでは xvfb-run）。Xvfbの後始末のために併せて落とす */
+  launcherPid: number;
+  /** 起動時のプロジェクトパス。切り替わったら起動し直す */
+  projectPath: string;
+  /** 配置済み UnibridgeTools.cs のスタンプ。変わったら起動し直す */
+  toolsStamp: string;
+  idleTimer: NodeJS.Timeout | null;
+};
+
+/** 引き継ぎ用の状態ファイルの中身 */
+type PersistedState = Pick<
+  DaemonState,
+  "port" | "unityPid" | "launcherPid" | "projectPath" | "toolsStamp"
+>;
+
+let daemon: DaemonState | null = null;
+
+/**
+ * 起動処理の進行中を表す。複数のリクエストが同時に来ても
+ * Unityを2つ起動しないようにする（同一プロジェクトでの多重起動はUnityの
+ * ロックファイルで失敗する）
+ */
+let starting: Promise<DaemonState> | null = null;
+
+/**
+ * 終了処理の進行中を表す。終了を待たずに次の起動を始めると、
+ * 同じプロジェクトでUnityが2つ動く瞬間ができてしまう
+ */
+let stopping: Promise<void> | null = null;
+
+/** リクエストの直列化。BullMQのconcurrencyは1だが、多重呼び出しにも耐えるようにする */
+let chain: Promise<unknown> = Promise.resolve();
+
+function stateFilePath(): string {
+  return path.join(config.screenshotDir, "unity-daemon.json");
+}
+
+function daemonLogPath(): string {
+  return path.join(config.screenshotDir, "unity-daemon.log");
+}
+
+/**
+ * 配置済み UnibridgeTools.cs の「版」を表す文字列。
+ *
+ * バッチモードのUnityはスクリプトの変更を検知しないため、ファイルを置き直しても
+ * 常駐は古いコードのまま動き続ける（調査で実測確認済みの罠）。
+ * mtimeとサイズが変わったら常駐を起動し直す。
+ */
+function readToolsStamp(projectPath: string): string {
+  try {
+    const st = fs.statSync(path.join(projectPath, "Assets", "Editor", "UnibridgeTools.cs"));
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return "missing";
+  }
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 強制終了。
+ *
+ * Unity本体は自分でsetsid()して独立したプロセスグループになるため、
+ * まずUnityのpidを直接落とす。そのうえで xvfb-run 側のグループも落として
+ * Xvfbが残らないようにする（順序を逆にするとUnityが取り残される）。
+ */
+function forceKill(state: Pick<DaemonState, "unityPid" | "launcherPid">): void {
+  const kill = (pid: number, group: boolean) => {
+    if (pid <= 0) return;
+    try {
+      process.kill(group && os.platform() !== "win32" ? -pid : pid, "SIGKILL");
+    } catch {
+      // すでに終了している
+    }
+  };
+
+  kill(state.unityPid, false);
+  kill(state.launcherPid, false);
+  kill(state.launcherPid, true);
+}
+
+function findFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+      srv.close(() => (port > 0 ? resolve(port) : reject(new Error("空きポートを取得できませんでした"))));
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 常駐へのHTTPリクエスト
+// ---------------------------------------------------------------------------
+
+async function requestDaemon<T>(
+  port: number,
+  endpoint: string,
+  body: unknown,
+  timeoutMs: number
+): Promise<T> {
+  const res = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return (await res.json()) as T;
+}
+
+/**
+ * 生きていて応答するかを確かめ、応答したらUnity本体のpidを返す。
+ * 応答しなければ null。
+ */
+async function ping(port: number, timeoutMs = 2000): Promise<number | null> {
+  try {
+    const r = await requestDaemon<{ ok: boolean; pid?: number }>(port, "/ping", {}, timeoutMs);
+    return r.ok === true ? (r.pid ?? 0) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 起動・停止
+// ---------------------------------------------------------------------------
+
+function clearIdleTimer(): void {
+  if (daemon?.idleTimer) {
+    clearTimeout(daemon.idleTimer);
+    daemon.idleTimer = null;
+  }
+}
+
+function scheduleIdleShutdown(): void {
+  if (!daemon) return;
+  clearIdleTimer();
+  daemon.idleTimer = setTimeout(() => {
+    void stopUnityDaemon(`${Math.round(config.unityDaemon.idleMs / 1000)}秒間使われなかったため`);
+  }, config.unityDaemon.idleMs);
+  // アイドル終了のタイマーだけでプロセスを生かし続けない
+  daemon.idleTimer.unref?.();
+}
+
+function persist(state: DaemonState): void {
+  const data: PersistedState = {
+    port: state.port,
+    unityPid: state.unityPid,
+    launcherPid: state.launcherPid,
+    projectPath: state.projectPath,
+    toolsStamp: state.toolsStamp,
+  };
+  try {
+    fs.mkdirSync(config.screenshotDir, { recursive: true });
+    fs.writeFileSync(stateFilePath(), JSON.stringify(data, null, 2), "utf-8");
+  } catch (e) {
+    console.error("[UnityDaemon] 状態ファイルの保存に失敗:", e);
+  }
+}
+
+function clearPersisted(): void {
+  try {
+    fs.unlinkSync(stateFilePath());
+  } catch {
+    // 無ければそれでよい
+  }
+}
+
+/**
+ * backend再起動をまたいで生きている常駐を拾い直す。
+ *
+ * これが無いと、開発中にbackendを再起動するたびに2GBのUnityが無主のまま残り、
+ * 同じプロジェクトでの次の起動がUnityのロックファイルで失敗する。
+ */
+async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<DaemonState | null> {
+  let saved: PersistedState;
+  try {
+    saved = JSON.parse(fs.readFileSync(stateFilePath(), "utf-8")) as PersistedState;
+  } catch {
+    return null;
+  }
+
+  if (!saved.unityPid || !isProcessAlive(saved.unityPid)) {
+    clearPersisted();
+    return null;
+  }
+
+  // 生きてはいるが、別プロジェクト・古いスクリプト・無応答なら使えない。
+  // いずれの場合も放置はできない（ロックファイルを握っている）ので落とす
+  const usable =
+    saved.projectPath === projectPath &&
+    saved.toolsStamp === toolsStamp &&
+    (await ping(saved.port)) !== null;
+
+  if (!usable) {
+    forceKill(saved);
+    clearPersisted();
+    return null;
+  }
+
+  console.log(
+    `[UnityDaemon] 既存の常駐を引き継ぎました (pid=${saved.unityPid}, port=${saved.port})`
+  );
+  return { ...saved, idleTimer: null };
+}
+
+async function launch(
+  projectPath: string,
+  toolsStamp: string,
+  onLog?: (line: string) => void
+): Promise<DaemonState> {
+  const port = await findFreePort();
+  const logPath = daemonLogPath();
+  fs.mkdirSync(config.screenshotDir, { recursive: true });
+
+  const args = [
+    "-batchmode",
+    "-force-vulkan",
+    "-projectPath",
+    projectPath,
+    "-executeMethod",
+    "UnibridgeTools.StartDaemon",
+    "-daemonPort",
+    String(port),
+    "-logFile",
+    logPath,
+    // -quit は付けない。付けると待ち受けを立てた直後に終了してしまう
+  ];
+
+  const isLinux = os.platform() === "linux";
+  const [cmd, cmdArgs] = isLinux
+    ? ["xvfb-run", ["-a", config.unityEditorPath, ...args]]
+    : [config.unityEditorPath, args];
+
+  onLog?.(`[UnityDaemon] 起動します: ${cmd} ${cmdArgs.join(" ")}`);
+  console.log(`[UnityDaemon] 起動します (port=${port}, project=${projectPath})`);
+
+  const proc = spawn(cmd, cmdArgs, {
+    // 標準出力はUnityが -logFile に書くのでほぼ空。パイプを持たない方が
+    // backendの終了を妨げない
+    stdio: "ignore",
+    env: { ...process.env, UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir },
+    // Linuxでは xvfb-run 経由でUnityが孫になるため、プロセスグループを作って
+    // まとめて落とせるようにする。またbackendの終了時に道連れにしない
+    // （次回起動時に引き継ぐ）
+    detached: isLinux,
+  });
+
+  if (!proc.pid) throw new Error("Unityの起動に失敗しました（pidを取得できませんでした）");
+  const launcherPid = proc.pid;
+  proc.unref();
+
+  let exited = false;
+  proc.on("exit", () => {
+    exited = true;
+  });
+  proc.on("error", () => {
+    exited = true;
+  });
+
+  // 待ち受けが立つまでポーリングする。
+  // 冷起動は271秒かかった実績があるので既定の上限は長め
+  const deadline = Date.now() + config.unityDaemon.startupTimeoutMs;
+  const startedAt = Date.now();
+
+  while (Date.now() < deadline) {
+    // 起動できたかの確認と同時に、Unity本体のpidを本人から受け取る
+    const unityPid = await ping(port, 1000);
+    if (unityPid !== null) {
+      const elapsed = Date.now() - startedAt;
+      onLog?.(`[UnityDaemon] 起動しました (${(elapsed / 1000).toFixed(1)}秒, port=${port})`);
+      console.log(
+        `[UnityDaemon] 起動しました (${(elapsed / 1000).toFixed(1)}秒, pid=${unityPid}, port=${port})`
+      );
+
+      const state: DaemonState = {
+        port,
+        unityPid,
+        launcherPid,
+        projectPath,
+        toolsStamp,
+        idleTimer: null,
+      };
+      persist(state);
+      return state;
+    }
+
+    if (exited) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+
+  // 起動に失敗した。レスポンスが存在しないのでUnityのログを見るしかない
+  // （dev/done/phase2-unity-error-surfacing/ の仕組みがここで効く）
+  forceKill({ unityPid: 0, launcherPid });
+
+  const excerpt = extractUnityLogExcerpt(logPath);
+  for (const line of excerpt.lines) onLog?.(line);
+
+  const reason = exited
+    ? "Unityが起動途中で終了しました"
+    : `${Math.round(config.unityDaemon.startupTimeoutMs / 1000)}秒以内に待ち受けが立ちませんでした`;
+
+  throw new Error(
+    excerpt.summary
+      ? `常駐Unityの起動に失敗しました（${reason}）: ${excerpt.summary}`
+      : `常駐Unityの起動に失敗しました（${reason}。詳細は上のUnityログ抜粋を参照）`
+  );
+}
+
+/**
+ * 使える常駐を用意する。
+ * 生きていて・同じプロジェクトで・同じスクリプトなら再利用し、
+ * どれかが違えば落として起動し直す。
+ */
+async function ensureDaemon(
+  projectPath: string,
+  onLog?: (line: string) => void
+): Promise<DaemonState> {
+  // 前の常駐が終了しきる前に起動すると、同じプロジェクトでUnityが2つ動く
+  if (stopping) await stopping;
+
+  // 起動処理が進行中なら相乗りする
+  if (starting) return starting;
+
+  const toolsStamp = readToolsStamp(projectPath);
+
+  if (daemon) {
+    if (!isProcessAlive(daemon.unityPid)) {
+      onLog?.("[UnityDaemon] 常駐Unityが終了していたため起動し直します");
+      clearIdleTimer();
+      daemon = null;
+      clearPersisted();
+    } else if (daemon.projectPath !== projectPath) {
+      await stopUnityDaemon("プロジェクトが切り替わったため");
+    } else if (daemon.toolsStamp !== toolsStamp) {
+      // バッチモードのUnityはスクリプト変更を検知しないので、
+      // 置き直したら再起動しないと古いコードのまま動き続ける
+      await stopUnityDaemon("UnibridgeTools.cs が更新されたため");
+    } else if (!(await ping(daemon.port, 3000))) {
+      // プロセスは生きているが応答しない（ドメインリロードで待ち受けが飛んだ等）。
+      // ここで確かめておかないと、本処理のタイムアウト（既定5分）まで待つことになる。
+      // 往復は数ミリ秒なので、毎回確認しても実用上の負担にならない
+      onLog?.("[UnityDaemon] 常駐Unityが応答しないため起動し直します");
+      await stopUnityDaemon("応答しなくなったため");
+    } else {
+      return daemon;
+    }
+  }
+
+  starting = (async () => {
+    const adopted = await adoptPersisted(projectPath, toolsStamp);
+    return adopted ?? (await launch(projectPath, toolsStamp, onLog));
+  })();
+
+  try {
+    daemon = await starting;
+    scheduleIdleShutdown();
+    return daemon;
+  } finally {
+    starting = null;
+  }
+}
+
+/**
+ * 常駐Unityを終了させる。
+ *
+ * プロジェクトを外から書き換える操作（git pull・ファイル操作・VPM操作）の後にも
+ * 呼ぶ。常駐はAssetDatabaseを抱えたままなので、外部での変更を知らないため。
+ */
+export function stopUnityDaemon(reason?: string): Promise<void> {
+  // すでに終了処理中なら相乗りする
+  if (stopping) return stopping;
+
+  const target = daemon;
+  // 終了を待っている間に「使える常駐がある」と誤解されないよう、
+  // 参照と状態ファイルは同期的に消す
+  daemon = null;
+  clearPersisted();
+
+  if (!target) return Promise.resolve();
+  if (target.idleTimer) clearTimeout(target.idleTimer);
+
+  console.log(`[UnityDaemon] 終了させます${reason ? `（${reason}）` : ""} (pid=${target.unityPid})`);
+
+  stopping = (async () => {
+    // まずは正常終了を試みる（/shutdown → EditorApplication.Exit(0)）
+    try {
+      await requestDaemon(target.port, "/shutdown", {}, 5000);
+    } catch {
+      // 応答が無くても構わない。下で終了を待って、駄目なら強制終了する
+    }
+
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      if (!isProcessAlive(target.unityPid)) {
+        // Unityは落ちた。xvfb-run と Xvfb が取り残されないよう念のため掃除する
+        forceKill({ unityPid: 0, launcherPid: target.launcherPid });
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+
+    console.warn(`[UnityDaemon] 正常終了しなかったため強制終了します (pid=${target.unityPid})`);
+    forceKill(target);
+  })();
+
+  return stopping.finally(() => {
+    stopping = null;
+  });
+}
+
+/** 常駐Unityが動いているか（プレビューのメタ情報表示用） */
+export function isDaemonRunning(): boolean {
+  return daemon !== null && isProcessAlive(daemon.unityPid);
+}
+
+// ---------------------------------------------------------------------------
+// 実行
+// ---------------------------------------------------------------------------
+
+export type DaemonJob = {
+  /** "UnibridgeTools.DumpHierarchy" のような名前（プレフィックスは省略可） */
+  method: string;
+  /** コマンドラインと同じ形式（["-scenePath", "Assets/x.unity"]） */
+  args: string[];
+};
+
+async function runOnce(
+  job: DaemonJob,
+  projectPath: string,
+  onLog?: (line: string) => void
+): Promise<DaemonRunResponse> {
+  const state = await ensureDaemon(projectPath, onLog);
+  const res = await requestDaemon<DaemonRunResponse>(
+    state.port,
+    "/run",
+    { method: job.method, args: job.args },
+    config.unityDaemon.requestTimeoutMs
+  );
+  scheduleIdleShutdown();
+  return res;
+}
+
+/**
+ * 常駐Unityで1つの処理を実行する。
+ * 接続に失敗した場合（常駐が死んでいた・応答しなくなった）だけ、
+ * 1回だけ起動し直して再試行する。
+ */
+export async function runViaDaemon(
+  job: DaemonJob,
+  projectPath: string,
+  onLog?: (line: string) => void
+): Promise<void> {
+  // リクエストを直列化する（Unity側もメインスレッドで1件ずつ処理する）
+  const run = chain.then(async () => {
+    let res: DaemonRunResponse;
+    try {
+      res = await runOnce(job, projectPath, onLog);
+    } catch (e) {
+      // 起動そのものの失敗は再試行しても同じなので、そのまま投げる
+      if (e instanceof Error && e.message.startsWith("常駐Unityの起動に失敗")) throw e;
+
+      onLog?.(`[UnityDaemon] 常駐との通信に失敗しました。起動し直して再試行します: ${e}`);
+      await stopUnityDaemon("応答しなくなったため");
+      res = await runOnce(job, projectPath, onLog);
+    }
+
+    const logs = res.logs ?? [];
+    for (const line of logs) onLog?.(line);
+    onLog?.(`[UnityDaemon] ${job.method} 完了 (${res.elapsedMs}ms)`);
+
+    if (!res.ok) {
+      // 失敗の原因はレスポンスに載っている（ログファイルを漁る必要がない）
+      const summary = logs.find((l) => l.includes("failed") || l.startsWith("[Error]"));
+      throw new Error(
+        summary
+          ? `Unityでの処理に失敗しました: ${summary}`
+          : `Unityでの処理に失敗しました (exitCode=${res.exitCode})`
+      );
+    }
+  });
+
+  // 失敗しても後続のリクエストが道連れにならないようにする
+  chain = run.catch(() => {});
+  return run;
+}

@@ -5,7 +5,7 @@ import fs from "fs";
 import path from "path";
 import { redis } from "../redis.js";
 import { config } from "../config.js";
-import { runUnityJob } from "../unity/process.js";
+import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { QUEUE_NAME } from "./queue.js";
 import type { AnyJobData } from "./types.js";
@@ -58,6 +58,9 @@ export function startWorker() {
             {
               executeMethod: "UnibridgeTools.ImportFbx",
               extraArgs: ["-fbxPath", job.data.fbxPath],
+              // AssetDatabase.Refresh() がドメインリロードを起こし、常駐の
+              // 待ち受けが飛ぶため、この処理だけは毎回起動し直す
+              requiresFreshDomain: true,
             },
             onLog
           );
@@ -78,6 +81,9 @@ export function startWorker() {
             {
               executeMethod: "UnibridgeTools.ImportPackage",
               extraArgs: ["-packagePath", job.data.packagePath],
+              // 理由は fbx-import と同じ（AssetDatabase.Refresh() による
+              // ドメインリロードで常駐の待ち受けが飛ぶ）
+              requiresFreshDomain: true,
             },
             onLog
           );
@@ -185,6 +191,10 @@ export function startWorker() {
           for (const line of (stdout + stderr).split(/\r?\n/)) {
             if (line.trim()) await onLog(line);
           }
+
+          // 常駐UnityはAssetDatabaseを抱えたままなので、Unityの外で
+          // プロジェクトが書き換わったことを知らない。落として作り直させる
+          await stopUnityDaemon("git pull でプロジェクトが更新されたため");
           break;
         }
 

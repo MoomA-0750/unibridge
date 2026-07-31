@@ -26,8 +26,8 @@ unibridge Web UI
     └── バックエンド API (Hono / Node.js、boxportから引き継ぎ・Phase 0で検証済み)
             ├── ジョブキュー (BullMQ + Redis)
             └── Unity プロセス制御
-                    ↓
-                Unity Editor (UnibridgeTools.cs)
+                    ↓ (HTTP / ローカルループバック)
+                常駐 Unity Editor (UnibridgeTools.cs)
 ```
 
 ## セットアップ
@@ -65,10 +65,44 @@ pnpm dev         # backend起動（http://localhost:3001）
 - `PROJECTS_ROOT`: Unity プロジェクトが格納されているルートディレクトリ
 - `REDIS_HOST`, `REDIS_PORT`: Redis の接続情報
 
+常駐Unity（後述）の設定:
+- `UNITY_DAEMON_ENABLED`: `false` にすると常駐を使わず、操作のたびにUnityを起動する従来方式に戻る（デフォルト: 有効）
+- `UNITY_DAEMON_IDLE_MS`: 無操作でこの時間が過ぎたら常駐を終了させる（デフォルト: 600000 = 10分）
+- `UNITY_DAEMON_STARTUP_TIMEOUT_MS`: 常駐の起動完了を待つ上限（デフォルト: 300000 = 5分）
+- `UNITY_DAEMON_REQUEST_TIMEOUT_MS`: 1操作あたりの上限（デフォルト: 300000 = 5分）
+
 ## Unity 側の準備
 
 Unity プロジェクトの `Assets/Editor` フォルダに、`unity-editor/UnibridgeTools.cs` を配置する必要があります。
-これにより、バックエンドからの `-executeMethod` 呼び出しが可能になります。
+
+**配置し直したら常駐Unityが再起動されるまで反映されません。** バッチモードのUnityは
+スクリプトの変更を検知しないためで、backendは配置済みファイルのタイムスタンプを見て
+自動的に起動し直します（次のUnity操作が20秒ほどかかります）。
+
+## Unityの常駐について
+
+Unity操作は**起動しっぱなしのUnityにHTTPで指示を投げる**方式で動いています。
+操作のたびに `Unity -batchmode ... -quit` を起動していた頃は1操作あたり約25秒かかっており、
+その**100%が起動と終了のオーバーヘッド**でした（実処理は0.000秒）。
+
+| 操作 | 毎回起動していた頃 | 常駐方式 |
+|---|---|---|
+| Hierarchy取得 | 約25秒 | **0.40秒** |
+| Inspector取得 | 約25秒 | **0.41秒** |
+| プロパティ編集 | 約25秒 | **0.50秒** |
+| プレビュー撮影 | 約25秒 | **0.55秒** |
+
+常駐Unityは**約2GBのメモリを占有する**ため、`UNITY_DAEMON_IDLE_MS`（デフォルト10分）
+使われなければ自動的に終了し、次の操作で起動し直します（その回だけ20秒ほどかかります）。
+
+次の場合も常駐を終了させ、次の操作で作り直します:
+- プロジェクトを切り替えたとき
+- `Assets/Editor/UnibridgeTools.cs` を配置し直したとき
+- git pull・チェックアウト・ファイルのアップロード・VPM操作でプロジェクトが外から書き換わったとき
+- 常駐が応答しなくなったとき
+
+なおFBX・unitypackageのインポートだけは常駐を使わず、従来どおり毎回Unityを起動します
+（`AssetDatabase.Refresh()` がドメインリロードを起こし、常駐の待ち受けが飛ぶため）。
 
 ---
 

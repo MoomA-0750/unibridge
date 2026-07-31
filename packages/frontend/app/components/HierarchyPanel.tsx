@@ -341,7 +341,7 @@ export function HierarchyPanel() {
     setRunning(true);
     setError(null);
     setLog([
-      "Hierarchyを取得します（初回はUnity起動込みで約5分、2回目以降は約25秒かかります）…",
+      "Hierarchyを取得します（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…",
     ]);
 
     try {
@@ -565,7 +565,7 @@ export function HierarchyPanel() {
         <div className={styles.inspectorSection}>
           {inspectorRunning && (
             <p className={styles.muted}>
-              {selectedNode.name} を取得中…（Unity起動を伴うため数十秒かかります）
+              {selectedNode.name} を取得中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）
             </p>
           )}
           {inspectorError ? (
@@ -590,7 +590,7 @@ export function HierarchyPanel() {
                   disabled={saving}
                 >
                   {saving
-                    ? "保存中…（Unity起動を伴うため数十秒かかります）"
+                    ? "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）"
                     : `変更した${pendingEdits.size}件を保存`}
                 </button>
               )}

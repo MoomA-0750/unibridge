@@ -50,7 +50,7 @@ export function PreviewPanel() {
     setRunning(true);
     setError(null);
     setLog([
-      "撮影を開始します（初回はUnity起動込みで約5分、2回目以降は約25秒かかります）…",
+      "撮影を開始します（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…",
     ]);
 
     try {

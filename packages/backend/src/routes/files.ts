@@ -4,6 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { config } from "../config.js";
+import { stopUnityDaemon } from "../unity/process.js";
 
 // ---------------------------------------------------------------------------
 // /api/files  — 現在のプロジェクトのファイルブラウザ API
@@ -137,6 +138,7 @@ filesRouter.put("/content", async (c) => {
   }
 
   fs.writeFileSync(target, content, "utf-8");
+  void stopUnityDaemon("プロジェクト内のファイルが書き換えられたため");
   return c.json({ path: rel, saved: true });
 });
 
@@ -265,6 +267,7 @@ filesRouter.post("/upload/:uploadId/complete", (c) => {
   }
   uploads.delete(uploadId);
 
+  void stopUnityDaemon("プロジェクトにファイルが追加されたため");
   return c.json({ path: c.req.query("path"), saved: true });
 });
 
