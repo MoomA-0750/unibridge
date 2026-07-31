@@ -116,10 +116,18 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "git", title: "Git" },
 ];
 
-/** Unityで開いた画面（`/project/[id]`）のパネル */
+/**
+ * Unityで開いた画面（`/project/[id]`）のパネル。
+ *
+ * Gitは管理画面と両方に置いてある。編集したらそのままコミットしたいため。
+ * commit/pushは常駐Unityを落とさないのでこの画面から使って問題ない。
+ * pull・チェックアウトは落とすが、それはヘッダのステータス表示に出るし、
+ * 次の操作で起動し直される（透過的な再起動は元からの挙動）。
+ */
 export const EDITOR_PANELS: PanelSpec[] = [
   { id: "hierarchy", title: "Hierarchy" },
   { id: "preview", title: "プレビュー" },
+  { id: "git", title: "Git" },
 ];
 
 function buildLayout(
