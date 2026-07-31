@@ -93,6 +93,35 @@ export const config = {
     path.join(os.tmpdir(), "unibridge", "uploads")
   ),
 
+  /**
+   * VRChatアバターのアップロード（unity/upload.ts）。
+   *
+   * タスク1の実測（gco実機）: prepare 33秒 / execute はプロセス全体197.7秒
+   * （正味118秒 = 採番0.9 + 同意0.5 + ビルド69.5 + アップロード46.9）。
+   * 実アバターやQuest（Androidへ切り替えるとアセットが全再インポートされる）は
+   * これより大幅に長くなりうるので、上限は余裕を持たせてある。
+   */
+  upload: {
+    /** prepare（読み取りだけ・batchmode）を強制終了するまでの時間 */
+    prepareTimeoutMs: Number(process.env.UPLOAD_PREPARE_TIMEOUT_MS ?? 10 * 60 * 1000),
+
+    /** execute（ビルド＋アップロード・GUIモード）を強制終了するまでの時間 */
+    executeTimeoutMs: Number(process.env.UPLOAD_EXECUTE_TIMEOUT_MS ?? 30 * 60 * 1000),
+
+    /** 残骸レコードの削除（DeleteAvatarRecord）。実測2.2秒 */
+    deleteRecordTimeoutMs: Number(process.env.UPLOAD_DELETE_RECORD_TIMEOUT_MS ?? 5 * 60 * 1000),
+
+    /**
+     * Unity側の自前タイムアウト（-uploadTimeout）を、backendがkillする時刻より
+     * どれだけ手前に置くか。
+     *
+     * Unityが自分で気づいて終われば、採番したレコードの後始末が結果JSONの
+     * orphanRecordId として返ってくる。backendのkillが先に来るとその情報が
+     * 失われる（ログから拾い直す羽目になる）ので、Unityに先に諦めさせる。
+     */
+    unityTimeoutMarginMs: Number(process.env.UPLOAD_UNITY_TIMEOUT_MARGIN_MS ?? 2 * 60 * 1000),
+  },
+
   /** Gitea サーバーのベース URL */
   giteaBaseUrl: process.env.GITEA_BASE_URL ?? "http://localhost:3000",
 

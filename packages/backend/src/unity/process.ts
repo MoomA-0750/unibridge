@@ -1,7 +1,8 @@
-import { spawn, type ChildProcess } from "child_process";
+import { execFileSync, spawn, type ChildProcess } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { StringDecoder } from "string_decoder";
 import { config } from "../config.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
 import { extractUnityLogExcerpt } from "./log.js";
@@ -49,6 +50,59 @@ export type UnityJobOptions = {
    * 常駐が知らないままになるため、素直に起動し直す方が確実。
    */
   requiresFreshDomain?: boolean;
+  /**
+   * true の場合、batchmodeではなくGUIモード（Xvfb上の本物のエディタ）で起動する。
+   *
+   * VRChat SDKのアバターのバリデーションがSDKパネルのOnGUI前提で書かれており、
+   * batchmodeではアセットバンドルを作り終えてからNREになる。また他社のエディタ拡張が
+   * batchmodeで使えない EditorStyles を静的初期化子で触っていると、その拡張の
+   * NDMFパスが道連れで全滅してビルドが中断する（dev/done/phase3-vrchat-upload/ の罠1・4）。
+   *
+   * このモードでは -force-vulkan が使えない（XvfbがDRI3非対応で
+   * "MESA: vulkan: No DRI3 support detected" になり起動自体が失敗する）ため
+   * -force-glcore にする。**既存のプレビュー撮影はbatchmode + -force-vulkan のままでよい。**
+   */
+  requiresGui?: boolean;
+  /**
+   * true の場合 -quit を付けない。
+   *
+   * asyncな処理（アップロード）は -executeMethod が即座に戻るため、-quit を付けると
+   * 継続が走る前にUnityが終了してしまう。この場合Unity側が自分で
+   * EditorApplication.Exit を呼んで終わる。
+   */
+  selfExits?: boolean;
+  /**
+   * Unityの -buildTarget（"Win64" / "Android"）。
+   * プラットフォームのループはbackendが持ち、Unityは1プロセス1プラットフォーム
+   * （プロセス内で切り替えるとドメインリロードでasyncの継続が消える）。
+   */
+  buildTarget?: string;
+  /** Unityのログ出力先（既定: <screenshotDir>/unity.log） */
+  logPath?: string;
+  /**
+   * 実行中のUnityログのうち `[Unibridge...]` で始まる行を onLog へ流す。
+   *
+   * -logFile を指定したUnityは標準出力に何も出さないので、進捗をブラウザ（SSE）へ
+   * 届けるにはログファイルを追いかけるしかない。Unityのログは数千行あるため
+   * 自前のタグが付いた行だけを拾う。
+   */
+  streamUnityLog?: boolean;
+  /** これを超えたらUnityを強制終了する（既定: 無制限） */
+  timeoutMs?: number;
+  /**
+   * 0以外の終了コードで reject せず、そのまま返す。
+   *
+   * アップロードは「同意フラグが無いので中止」のような**正常な失敗**でも
+   * exit 1 になり、理由は結果JSONに入っている。例外にしてしまうとそれが読めない。
+   */
+  tolerateNonZeroExit?: boolean;
+};
+
+export type UnityRunResult = {
+  /** Unityの終了コード（取得できなかった場合は -1） */
+  exitCode: number;
+  /** timeoutMs を超えてbackendが強制終了したか */
+  timedOut: boolean;
 };
 
 /**
@@ -58,32 +112,182 @@ export type UnityJobOptions = {
 export async function runUnityJob(
   options: UnityJobOptions,
   onLog?: (line: string) => void
-): Promise<void> {
+): Promise<UnityRunResult> {
   const projectPath = requireCurrentProjectPath();
 
-  if (config.unityDaemon.enabled && !options.requiresFreshDomain) {
+  // GUIモードは常駐（batchmode）では代替できないので、必ず起動し直す
+  const freshDomain = options.requiresFreshDomain === true || options.requiresGui === true;
+
+  if (config.unityDaemon.enabled && !freshDomain) {
     await runViaDaemon(
       { method: options.executeMethod, args: options.extraArgs ?? [] },
       projectPath,
       onLog
     );
-    return;
+    return { exitCode: 0, timedOut: false };
   }
 
   // 同一プロジェクトでUnityを2つ起動することはできない（ロックファイル）。
   // 起動し直す方式を使う前に常駐を落とす
   await stopUnityDaemon("Unityを起動し直す処理を実行するため");
-  await runUnitySpawn(options, projectPath, onLog);
+  return await runUnitySpawn(options, projectPath, onLog);
+}
+
+// ---------------------------------------------------------------------------
+// 実行中のUnityログを追いかける
+// ---------------------------------------------------------------------------
+
+/** `[Unibridge...]` で始まる行だけを拾う（Unityのログ本体は数千行あるため） */
+const UNIBRIDGE_LOG_LINE = /^\[Unibridge[A-Za-z]*\]/;
+
+/**
+ * ログファイルの末尾を定期的に読み、新しく増えた行を onLine へ渡す。
+ * 戻り値を呼ぶと監視を止め、最後に残っていた分を読み切る。
+ */
+function tailUnityLog(logPath: string, onLine: (line: string) => void): () => void {
+  let offset = 0;
+  let pending = "";
+  // 日本語のログ行がread境界で分断されても壊れないようにする
+  const decoder = new StringDecoder("utf8");
+
+  const pump = () => {
+    let size: number;
+    try {
+      size = fs.statSync(logPath).size;
+    } catch {
+      return; // まだ作られていない
+    }
+    // Unityが起動時にログを作り直した場合は先頭から読み直す
+    if (size < offset) {
+      offset = 0;
+      pending = "";
+    }
+    if (size === offset) return;
+
+    let fd: number | undefined;
+    try {
+      fd = fs.openSync(logPath, "r");
+      const buf = Buffer.alloc(size - offset);
+      const read = fs.readSync(fd, buf, 0, buf.length, offset);
+      offset += read;
+      pending += decoder.write(buf.subarray(0, read));
+    } catch {
+      return;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
+
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed && UNIBRIDGE_LOG_LINE.test(trimmed)) onLine(trimmed);
+    }
+  };
+
+  const timer = setInterval(pump, 300);
+  timer.unref?.();
+
+  return () => {
+    clearInterval(timer);
+    pump();
+    const rest = pending.trim();
+    if (rest && UNIBRIDGE_LOG_LINE.test(rest)) onLine(rest);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// タイムアウト時の強制終了
+// ---------------------------------------------------------------------------
+
+/**
+ * Unity本体のpidを引く。
+ *
+ * Unityは自前で setsid() して独立したプロセスグループになるため、spawnで得られる
+ * pid（Linuxでは xvfb-run のもの）のプロセスグループを落としてもUnity本体には
+ * 届かない（daemon.ts と同じ事情）。プロジェクトの Temp/UnityLockfile を開いている
+ * プロセスを lsof で引くのが確実。
+ *
+ * `pgrep -f` / `pkill -f` は使わない。自分自身のコマンドラインにマッチして
+ * 無関係なプロセスを巻き込む事故が起きている。
+ */
+function findUnityPidByLockfile(projectPath: string): number | null {
+  if (os.platform() === "win32") return null; // Windowsでは xvfb-run を挟まないので不要
+  const lockfile = path.join(projectPath, "Temp", "UnityLockfile");
+  try {
+    const out = execFileSync("lsof", ["-t", lockfile], {
+      encoding: "utf-8",
+      timeout: 5000,
+    });
+    for (const token of out.split(/\s+/)) {
+      const pid = Number(token);
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    }
+  } catch {
+    // lsof が無い / ロックファイルを誰も開いていない
+  }
+  return null;
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Unity Editor をバッチモードで起動し、指定のメソッドを実行して終了させる（従来方式）。
+ * Unityを強制終了する。まず本体へSIGTERM、駄目ならSIGKILL、最後に
+ * xvfb-run 側も落としてXvfbを残さない（daemon.ts の forceKill と同じ順序）。
+ */
+async function forceStopUnity(
+  projectPath: string,
+  proc: ChildProcess,
+  onLog?: (line: string) => void
+): Promise<void> {
+  const unityPid = findUnityPidByLockfile(projectPath);
+
+  if (unityPid) {
+    onLog?.(`[Unity] 強制終了します (pid=${unityPid})`);
+    try {
+      process.kill(unityPid, "SIGTERM");
+    } catch {
+      // すでに終了している
+    }
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && isProcessAlive(unityPid)) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (isProcessAlive(unityPid)) {
+      try {
+        process.kill(unityPid, "SIGKILL");
+      } catch {
+        // すでに終了している
+      }
+    }
+  } else {
+    onLog?.("[Unity] Unity本体のpidを特定できませんでした（ランチャーのみ終了させます）");
+  }
+
+  // xvfb-run（とその下のXvfb）を残さない
+  try {
+    proc.kill("SIGKILL");
+  } catch {
+    // すでに終了している
+  }
+}
+
+/**
+ * Unity Editor を起動し、指定のメソッドを実行して終了させる（従来方式）。
+ * 既定はバッチモード。options.requiresGui でXvfb上のGUIモードに切り替わる。
  */
 async function runUnitySpawn(
   options: UnityJobOptions,
   projectPath: string,
   onLog?: (line: string) => void
-): Promise<void> {
+): Promise<UnityRunResult> {
   if (runningProcess) {
     throw new Error("Unity process is already running");
   }
@@ -91,28 +295,52 @@ async function runUnitySpawn(
   // スクリーンショット出力先を確保
   fs.mkdirSync(config.screenshotDir, { recursive: true });
 
-  const unityLogPath = path.join(config.screenshotDir, "unity.log");
+  const unityLogPath = options.logPath ?? path.join(config.screenshotDir, "unity.log");
+  fs.mkdirSync(path.dirname(unityLogPath), { recursive: true });
+
+  // 前回のログを消しておく。Unityが -logFile を開き直すまでには数秒あり、
+  // 残っていると監視（tailUnityLog）が前回の行を今回の進捗として流してしまう
+  // （実測: 前回の失敗ログがそのままジョブのログの先頭に出た）
+  if (options.streamUnityLog) {
+    try {
+      fs.rmSync(unityLogPath, { force: true });
+    } catch {
+      // 消せなくても致命的ではない（Unityが上書きする）
+    }
+  }
+
+  const gui = options.requiresGui === true;
 
   const args = [
-    "-batchmode",
-    "-force-vulkan",
+    ...(gui ? [] : ["-batchmode"]),
+    // GUIモードでは -force-vulkan が使えない（XvfbがDRI3非対応）
+    gui ? "-force-glcore" : "-force-vulkan",
     "-projectPath",
     projectPath,
+    ...(options.buildTarget ? ["-buildTarget", options.buildTarget] : []),
     "-executeMethod",
     options.executeMethod,
     "-logFile",
     unityLogPath,
     ...(options.extraArgs ?? []),
-    "-quit",
+    ...(options.selfExits ? [] : ["-quit"]),
   ];
 
   // Linux のみ Xvfb でラップ（Windows は不要）。
   // -a (--auto-servernum) 無しだとディスプレイ番号99固定になり、前回起動が
   // 異常終了してロックが残っていた場合などに「Server is already active for
-  // display 99」で起動自体が失敗する。空いている番号を自動選択させる
+  // display 99」で起動自体が失敗する。空いている番号を自動選択させる。
+  //
+  // GUIモードでは -s で画面の大きさを渡す。既定（1280x1024x8）だと色深度が
+  // 足りずエディタが立ち上がらない
   const [cmd, cmdArgs] =
     os.platform() === "linux"
-      ? ["xvfb-run", ["-a", config.unityEditorPath, ...args]]
+      ? [
+          "xvfb-run",
+          gui
+            ? ["-a", "-s", "-screen 0 1920x1080x24", config.unityEditorPath, ...args]
+            : ["-a", config.unityEditorPath, ...args],
+        ]
       : [config.unityEditorPath, args];
 
   onLog?.(`[Unity] spawn: ${cmd} ${cmdArgs.join(" ")}`);
@@ -144,11 +372,51 @@ async function runUnitySpawn(
     proc.stdout?.on("data", handleLine);
     proc.stderr?.on("data", handleLine);
 
-    proc.on("close", (code) => {
+    // -logFile を指定したUnityは標準出力に何も書かないので、進捗を拾うには
+    // ログファイルを追いかける必要がある
+    const stopTail = options.streamUnityLog
+      ? tailUnityLog(unityLogPath, (line) => {
+          logLines.push(line);
+          onLog?.(line);
+        })
+      : null;
+
+    let timedOut = false;
+    const timer =
+      options.timeoutMs && options.timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            onLog?.(
+              `[Unity] ${Math.round(options.timeoutMs! / 1000)}秒を超えたため強制終了します`
+            );
+            void forceStopUnity(projectPath, proc, onLog);
+          }, options.timeoutMs)
+        : null;
+
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      stopTail?.();
       runningProcess = null;
+    };
+
+    proc.on("close", (code) => {
+      cleanup();
+
+      if (timedOut) {
+        if (options.tolerateNonZeroExit) {
+          resolve({ exitCode: code ?? -1, timedOut: true });
+          return;
+        }
+        reject(
+          new Error(
+            `Unityが${Math.round((options.timeoutMs ?? 0) / 1000)}秒以内に終わらなかったため強制終了しました`
+          )
+        );
+        return;
+      }
 
       if (code === 0) {
-        resolve();
+        resolve({ exitCode: 0, timedOut: false });
         return;
       }
 
@@ -161,9 +429,16 @@ async function runUnitySpawn(
         );
         if (hasSuccessMarker) {
           onLog?.(`[Unity] exit code ${code} (tolerated) — 処理は完了しています`);
-          resolve();
+          resolve({ exitCode: code, timedOut: false });
           return;
         }
+      }
+
+      // 「同意フラグが無いので中止」のように、失敗の理由を呼び出し元が
+      // 別の形（結果JSON）で受け取る処理は、例外にせず終了コードを返す
+      if (options.tolerateNonZeroExit) {
+        resolve({ exitCode: code ?? -1, timedOut: false });
+        return;
       }
 
       // 失敗した場合は Unity のログから原因を抜き出してユーザーに見せる。
@@ -181,7 +456,7 @@ async function runUnitySpawn(
     });
 
     proc.on("error", (err) => {
-      runningProcess = null;
+      cleanup();
       reject(err);
     });
   });

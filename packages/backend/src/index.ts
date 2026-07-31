@@ -14,6 +14,7 @@ import { hierarchyRouter } from "./routes/hierarchy.js";
 import { inspectorRouter } from "./routes/inspector.js";
 import { prefabsRouter } from "./routes/prefabs.js";
 import { unityRouter } from "./routes/unity.js";
+import { uploadRouter } from "./routes/upload.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
 import { startWatcher } from "./projects/watcher.js";
@@ -74,6 +75,7 @@ app.route("/api/hierarchy", hierarchyRouter);
 app.route("/api/inspector", inspectorRouter);
 app.route("/api/prefabs", prefabsRouter);
 app.route("/api/unity", unityRouter);
+app.route("/api/upload", uploadRouter);
 
 // ---------------------------------------------------------------------------
 // 起動

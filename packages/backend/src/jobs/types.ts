@@ -11,7 +11,9 @@ export type JobName =
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
   | "inspector-dump" // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
-  | "apply-edit";    // 指定GameObjectのプロパティを編集して保存（Phase 2）
+  | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
+  | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
+  | "upload-execute";// VRChatアバターのビルドとアップロード（Phase 3）
 
 export type ScreenshotJobData = {
   name: "screenshot";
@@ -85,6 +87,49 @@ export type GitPullJobData = {
   branch?: string;
 };
 
+// ---------------------------------------------------------------------------
+// VRChatアバターのアップロード（Phase 3）
+//
+// 起動の詳細は unity/upload.ts。prepare（読み取りだけ）と execute（ビルドと
+// アップロード）を分けているのは、その間にブラウザで著作権所有の同意と
+// 上書きの確認を取るため。
+// ---------------------------------------------------------------------------
+
+export type UploadBuildTargetName = "Win64" | "Android";
+
+export type UploadPrepareJobData = {
+  name: "upload-prepare";
+  /** 省略時は現在開いているシーン（起動直後は無題なので実質必須） */
+  scenePath?: string;
+  /** GlobalObjectId。省略時は targetPath → シーン内で一意なアバターを自動選択 */
+  targetId?: string;
+  targetPath?: string;
+  /** 明示するとビルドターゲットの切り替え（アセットの再インポート）が起きる */
+  buildTarget?: UploadBuildTargetName;
+};
+
+export type UploadExecuteJobData = {
+  name: "upload-execute";
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  /** 1プロセス1プラットフォーム。ループはbackend（worker）が回す */
+  buildTargets: UploadBuildTargetName[];
+  /** ブラウザで同意を取った証。APIレベルで true 以外は受け付けない */
+  agreed: true;
+  /** 上書きの許可。expectedBlueprintId とセットでなければ受け付けない */
+  allowOverwrite?: boolean;
+  expectedBlueprintId?: string;
+  info?: {
+    name?: string;
+    description?: string;
+    tags?: string[];
+    releaseStatus?: string;
+    /** 省略時はプレビュー撮影の画像（1280×720のPNG）を使う */
+    thumbnailPath?: string;
+  };
+};
+
 export type AnyJobData =
   | ScreenshotJobData
   | FbxImportJobData
@@ -94,4 +139,6 @@ export type AnyJobData =
   | GitPullJobData
   | HierarchyDumpJobData
   | InspectorDumpJobData
-  | ApplyEditJobData;
+  | ApplyEditJobData
+  | UploadPrepareJobData
+  | UploadExecuteJobData;

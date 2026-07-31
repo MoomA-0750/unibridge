@@ -11,7 +11,9 @@ import fs from "fs";
 
 /** ログ中で「原因」とみなす行のパターン */
 const ERROR_PATTERNS = [
-  /\[UnibridgeTools\].*(failed|not specified|パースに失敗)/i,
+  // UnibridgeTools / UnibridgeUpload の両方。アップロードは結果JSONに理由が入るが、
+  // それを書く前に死んだ場合はログしか手がかりがない
+  /\[Unibridge[A-Za-z]*\].*(failed|not specified|パースに失敗|できません|ありません)/i,
   /^\s*\w*(Exception|Error):/,
   /error CS\d+/,
   /Unhandled Exception/i,

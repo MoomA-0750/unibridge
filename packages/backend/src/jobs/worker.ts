@@ -6,6 +6,7 @@ import path from "path";
 import { redis } from "../redis.js";
 import { config } from "../config.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
+import { runUploadExecute, runUploadPrepare } from "../unity/upload.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { QUEUE_NAME } from "./queue.js";
 import type { AnyJobData } from "./types.js";
@@ -26,6 +27,9 @@ export function startWorker() {
       const onLog = async (line: string) => {
         await job.log(line);
       };
+
+      /** ジョブの戻り値（BullMQのreturnvalueに載る）。使うのはアップロードだけ */
+      let returnValue: unknown = undefined;
 
       switch (name) {
         case "screenshot":
@@ -173,6 +177,64 @@ export function startWorker() {
           break;
         }
 
+        case "upload-prepare": {
+          // 読み取りだけ（採番もアップロードもしない）。実測33秒
+          const outcome = await runUploadPrepare(
+            {
+              scenePath: job.data.scenePath,
+              targetId: job.data.targetId,
+              targetPath: job.data.targetPath,
+              buildTarget: job.data.buildTarget,
+            },
+            onLog
+          );
+
+          // 結果はGET /api/upload/result/prepareで読む。errorCodeごとのUIの
+          // 出し分けがあるので、Unity側の「正常な失敗」ではジョブを失敗させない。
+          // ジョブの失敗は「結果すら受け取れなかった」場合に限る
+          if (!outcome.result) {
+            throw new Error(
+              outcome.logExcerpt
+                ? `アップロードの下調べに失敗しました: ${outcome.logExcerpt}`
+                : "アップロードの下調べに失敗しました（Unityが結果を返しませんでした）"
+            );
+          }
+          returnValue = outcome.result;
+          break;
+        }
+
+        case "upload-execute": {
+          // ビルドとアップロード。GUIモード必須・プロセス全体で実測197.7秒。
+          // プラットフォームのループはここが持つ（Unityは1プロセス1プラットフォーム）
+          const outcomes = await runUploadExecute(
+            {
+              scenePath: job.data.scenePath,
+              targetId: job.data.targetId,
+              targetPath: job.data.targetPath,
+              buildTargets: job.data.buildTargets,
+              agreed: job.data.agreed,
+              allowOverwrite: job.data.allowOverwrite,
+              expectedBlueprintId: job.data.expectedBlueprintId,
+              info: job.data.info,
+            },
+            onLog
+          );
+
+          const failed = outcomes.find((o) => !o.result?.ok);
+          if (failed) {
+            // アップロードは押した本人が結果を待っている操作なので、失敗は
+            // ジョブの失敗として出す（理由は結果JSONの errorCode / error）
+            throw new Error(
+              failed.result
+                ? `${failed.buildTarget}: ${failed.result.errorCode} — ${failed.result.error}`
+                : `${failed.buildTarget}: Unityが結果を返しませんでした` +
+                  (failed.logExcerpt ? `: ${failed.logExcerpt}` : "")
+            );
+          }
+          returnValue = outcomes.map((o) => o.result);
+          break;
+        }
+
         case "git-pull": {
           // git pull は Unity を起動しないので直接実行する
           const { projectPath, remote = "origin", branch } = job.data;
@@ -203,6 +265,7 @@ export function startWorker() {
       }
 
       await job.log(`[Worker] completed: ${name}`);
+      return returnValue;
     },
     {
       connection: redis,

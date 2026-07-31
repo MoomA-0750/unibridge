@@ -33,17 +33,45 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
 | T6 | `DeleteAvatarRecord` でT5のアバターを削除 | 成功。2.2秒 |
 | T7 | `prepare` で実アバターを再確認 | `Plum Base` ver 7 / 2026-05-24 のまま**無変更** |
 
-## 2. backend — 起動経路とジョブ（次セッション）
+## 2. backend — 起動経路とジョブ（2026-08-01 完了）
 
-- [ ] `unity/process.ts` の `UnityJobOptions` に `requiresGui?: boolean` を足す
+- [x] `unity/process.ts` の `UnityJobOptions` に `requiresGui?: boolean` を足す
       （`-batchmode` を外す / `-force-vulkan` ではなく `-force-glcore` /
-      `xvfb-run -a -s "-screen 0 1920x1080x24"`）。**既存のプレビュー撮影は触らない**
-- [ ] アップロードの前に `stopUnityDaemon()`（同じプロジェクトを別プロセスが開くため）
-- [ ] `POST /api/upload/prepare` … batchmodeで `-uploadPhase prepare`。結果JSONを返す
-- [ ] `POST /api/upload/execute` … BullMQに載せてGUIモードで `-uploadPhase execute`
-- [ ] 結果JSONの `orphanRecordId` が空でなければ `DeleteAvatarRecord` を投げる
-- [ ] タイムアウトでkillした場合も同様（Unity側の `finally` は走らないため）
-- [ ] （将来）プラットフォームのループはbackendが持つ。`-buildTarget Android` を付けて起動し直す
+      `xvfb-run -a -s "-screen 0 1920x1080x24"`）。**既存のプレビュー撮影は触っていない**
+- [x] アップロードの前に `stopUnityDaemon()`（同じプロジェクトを別プロセスが開くため）
+      … `runUnityJob` が `requiresFreshDomain`／`requiresGui` で行う
+- [x] `POST /api/upload/prepare` … batchmodeで `-uploadPhase prepare`
+- [x] `POST /api/upload/execute` … BullMQに載せてGUIモードで `-uploadPhase execute`
+- [x] `GET /api/upload/result/:phase` … 結果JSONを返す
+      （`/api/hierarchy`・`/api/inspector` と同じ「ジョブが書いたJSONをGETで読む」形）
+- [x] 結果JSONの `orphanRecordId` が空でなければ `DeleteAvatarRecord` を投げる
+- [x] タイムアウトでkillした場合も同様（Unity側の `finally` は走らないため）。
+      結果JSONが無いので**進捗ログの `step record-created` から拾う**
+- [x] Unityの強制終了（`lsof` でロックファイルからUnity本体のpidを引く）
+- [x] プラットフォームのループはbackendが持つ。`buildTargets: ["Win64", "Android"]`
+      （Androidの実装・検証は今回やらない。構造だけ）
+- [x] gco実機で検証（下記）
+
+### 追加した設定（`config.upload`）
+
+| 環境変数 | 既定 | 用途 |
+|---|---|---|
+| `UPLOAD_PREPARE_TIMEOUT_MS` | 10分 | prepareのkillまで |
+| `UPLOAD_EXECUTE_TIMEOUT_MS` | 30分 | executeのkillまで |
+| `UPLOAD_DELETE_RECORD_TIMEOUT_MS` | 5分 | 残骸削除のkillまで |
+| `UPLOAD_UNITY_TIMEOUT_MARGIN_MS` | 2分 | Unityの`-uploadTimeout`をkillより手前に置く幅 |
+
+### 検証結果（gco実機、2026-08-01）
+
+| | 内容 | 結果 |
+|---|---|---|
+| B1 | `POST /api/upload/prepare`（`base 1.unity`） | `mode=create`。28.2秒 |
+| B2 | `POST /api/upload/prepare`（`base.unity`） | `mode=overwrite` / `Plum Base` ver7・2026-05-24（無変更） |
+| B3 | `execute` を `agreed` 無し／`allowOverwrite`のみで | どちらも400（Unityを起動しない） |
+| B4 | `execute` を上書き対象に許可フラグ無しで | `overwrite_not_allowed`でジョブ失敗。47.6秒・**GUIモード起動を確認** |
+| B5 | `execute` を新規で完走 | **成功**。142.9秒（Unity正味76.7秒）。進捗ログがSSEに乗る |
+| B6 | `deleteAvatarRecord` でB5のアバターを削除 | 成功。2.3秒 |
+| B7 | タイムアウト90秒で `execute` をkill | **Unityを落とし、採番済みレコードを自動削除** |
 
 ## 3. 著作権同意のUI導線（未着手）
 

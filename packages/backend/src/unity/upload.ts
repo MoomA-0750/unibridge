@@ -1,0 +1,480 @@
+import fs from "fs";
+import path from "path";
+import { config } from "../config.js";
+import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
+
+// ---------------------------------------------------------------------------
+// VRChatアバターのアップロード（Unity側 UnibridgeUpload との橋渡し）
+//
+// Unity側のインターフェースは dev/active/phase3-vrchat-upload-impl/tasks.md で
+// 確定している。ここは「起動し方」と「後始末」だけを持つ。
+//
+// 守っていること:
+//   - prepare は読み取りだけなのでbatchmode、execute はビルドが要るのでGUIモード
+//     （SDKのバリデーションがOnGUI前提。罠1・4）
+//   - -quit を付けない（Unityが自分で EditorApplication.Exit する）
+//   - 起動の前に常駐Unityを落とす（runUnityJob が requiresFreshDomain で行う）
+//   - 採番されたレコードを残さない。結果JSONの orphanRecordId、および
+//     結果JSONを書く前にプロセスが死んだ場合はログから拾って DeleteAvatarRecord を投げる
+//   - プラットフォームのループはbackendが持つ（Unityは1プロセス1プラットフォーム）
+// ---------------------------------------------------------------------------
+
+/** Unityの -buildTarget に渡せる値。VRChatが受け付けるのはこの2つだけ */
+export const UPLOAD_BUILD_TARGETS = ["Win64", "Android"] as const;
+export type UploadBuildTarget = (typeof UPLOAD_BUILD_TARGETS)[number];
+
+/** -uploadInfoPath で渡すアバター情報（Unity側 UploadInfo と対応） */
+export type UploadInfo = {
+  name?: string;
+  description?: string;
+  tags?: string[];
+  releaseStatus?: string;
+  /** 省略時はプレビュー撮影の画像を使う */
+  thumbnailPath?: string;
+};
+
+/** Unity側が書く結果JSON（tasks.md の「結果JSON」と対応） */
+export type UploadResult = {
+  phase: "prepare" | "execute" | "delete-record" | string;
+  ok: boolean;
+  errorCode: string;
+  error: string;
+
+  scenePath: string;
+  targetId: string;
+  targetName: string;
+  candidates: string[];
+
+  buildTarget: string;
+  platform: string;
+
+  loggedIn: boolean;
+  userDisplayName: string;
+  canPublishAvatars: boolean;
+
+  mode: "create" | "overwrite" | string;
+  blueprintId: string;
+  agreementText: string;
+  /** mode === "overwrite" のときだけ意味を持つ（JsonUtilityがnullを空オブジェクトにする） */
+  remote: {
+    id: string;
+    name: string;
+    description: string;
+    releaseStatus: string;
+    version: number;
+    updatedAt: string;
+    thumbnailImageUrl: string;
+    authorId: string;
+    authorName: string;
+    ownedByCurrentUser: boolean;
+  };
+
+  uploaded: boolean;
+  avatarUrl: string;
+  version: number;
+  bundleBytes: number;
+  blueprintIdSaved: boolean;
+  orphanRecordId: string;
+
+  recordMs: number;
+  agreeMs: number;
+  buildMs: number;
+  uploadMs: number;
+  totalMs: number;
+};
+
+/** 1プラットフォーム分の実行結果。結果JSONが書かれなかった場合は result が null */
+export type UploadRunOutcome = {
+  buildTarget?: UploadBuildTarget;
+  exitCode: number;
+  timedOut: boolean;
+  result: UploadResult | null;
+  /** 結果JSONを読めなかった場合の理由（Unityログからの抜粋） */
+  logExcerpt?: string;
+};
+
+// ---------------------------------------------------------------------------
+// 出力先
+// ---------------------------------------------------------------------------
+
+function uploadDir(): string {
+  const dir = path.join(config.screenshotDir, "upload");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/**
+ * 結果JSONの置き場。フェーズごと・プラットフォームごとに分ける。
+ * frontendは GET /api/upload/result/:phase でこれを読む。
+ */
+export function resultPathFor(phase: string, buildTarget?: string): string {
+  const name = buildTarget ? `${phase}-${buildTarget}` : phase;
+  return path.join(uploadDir(), `${name}.json`);
+}
+
+function logPathFor(phase: string, buildTarget?: string): string {
+  const name = buildTarget ? `${phase}-${buildTarget}` : phase;
+  return path.join(uploadDir(), `${name}.log`);
+}
+
+/** 結果JSONを読む。無ければ null（＝結果を書く前にUnityが死んだ） */
+export function readUploadResult(phase: string, buildTarget?: string): UploadResult | null {
+  try {
+    return JSON.parse(fs.readFileSync(resultPathFor(phase, buildTarget), "utf-8")) as UploadResult;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 前回の結果を消しておく。
+ *
+ * Unity側も起動時に消しているが、それは -executeMethod が呼ばれた後の話で、
+ * スクリプトのコンパイルエラーなど**そこへ到達せずに死んだ場合は前回の結果が残る**。
+ * 「ファイルが無い＝結果を書く前に死んだ」という判定を成立させるため、
+ * 起動する側でも消す。
+ */
+function clearResult(phase: string, buildTarget?: string): void {
+  try {
+    fs.unlinkSync(resultPathFor(phase, buildTarget));
+  } catch {
+    // 無ければそれでよい
+  }
+}
+
+/**
+ * サムネイルの既定値。
+ * 新規作成には必須で、既存のプレビュー撮影のPNG（1280×720）がそのまま通る。
+ */
+function defaultThumbnailPath(): string | null {
+  const latest = path.join(config.screenshotDir, "latest.png");
+  return fs.existsSync(latest) ? latest : null;
+}
+
+// ---------------------------------------------------------------------------
+// 採番されたレコードの追跡
+//
+// Unityは失敗しても finally で自分の採番を巻き戻すが、backendがkillした場合は
+// finally が走らない。その場合に備えて、進捗ログから採番の有無を拾っておく。
+// ---------------------------------------------------------------------------
+
+type RecordTracker = {
+  /** ログを1行渡す */
+  observe: (line: string) => void;
+  /**
+   * 後始末が必要な id。
+   * アップロードまで成功した／Unity側で消えた場合は空（消してはいけない）。
+   */
+  orphanId: () => string;
+};
+
+function createRecordTracker(): RecordTracker {
+  let recordId = "";
+  let settled = false;
+
+  return {
+    observe(line: string) {
+      const created = /^\[UnibridgeUpload\] step record-created (\S+)/.exec(line);
+      if (created) {
+        recordId = created[1];
+        settled = false;
+        return;
+      }
+      // 消えた／本物のアバターになった。どちらも後始末の対象ではない
+      if (/^\[UnibridgeUpload\] step (record-deleted|uploaded) /.test(line)) {
+        settled = true;
+      }
+    },
+    orphanId: () => (recordId && !settled ? recordId : ""),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// prepare — 読み取りだけ。batchmodeでよい（実測33秒）
+// ---------------------------------------------------------------------------
+
+export type PrepareOptions = {
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  /**
+   * 省略時はプロジェクトの現在のビルドターゲットのまま調べる。
+   * 明示するとターゲット切り替えが起きてアセットの再インポートが走るので、
+   * 必要な場合だけ指定する。
+   */
+  buildTarget?: UploadBuildTarget;
+};
+
+export async function runUploadPrepare(
+  options: PrepareOptions,
+  onLog: (line: string) => void
+): Promise<UploadRunOutcome> {
+  const resultPath = resultPathFor("prepare");
+  const timeoutMs = config.upload.prepareTimeoutMs;
+  clearResult("prepare");
+
+  const run = await runUnityJob(
+    {
+      executeMethod: "UnibridgeUpload.UploadAvatar",
+      requiresFreshDomain: true, // 常駐は使わない（起動の前に落とされる）
+      selfExits: true, // -quit を付けるとasyncの継続が走る前に終了してしまう
+      buildTarget: options.buildTarget,
+      logPath: logPathFor("prepare"),
+      streamUnityLog: true,
+      timeoutMs,
+      tolerateNonZeroExit: true,
+      extraArgs: [
+        "-uploadPhase", "prepare",
+        ...(options.scenePath ? ["-scenePath", options.scenePath] : []),
+        ...(options.targetId ? ["-targetId", options.targetId] : []),
+        ...(options.targetPath ? ["-targetPath", options.targetPath] : []),
+        "-uploadResultPath", resultPath,
+        "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+      ],
+    },
+    onLog
+  );
+
+  return finishOutcome(run, "prepare", undefined, onLog);
+}
+
+// ---------------------------------------------------------------------------
+// execute — ビルドとアップロード。GUIモード必須（プロセス全体で実測197.7秒）
+// ---------------------------------------------------------------------------
+
+export type ExecuteOptions = {
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  /** プラットフォームのループはbackendが持つ。Unityは1プロセス1プラットフォーム */
+  buildTargets: UploadBuildTarget[];
+  /** ブラウザで著作権所有の同意を取った証。無ければUnity側が not_agreed で中止する */
+  agreed: boolean;
+  /** 上書きの許可。expectedBlueprintId とセットでしか通らない */
+  allowOverwrite?: boolean;
+  expectedBlueprintId?: string;
+  info?: UploadInfo;
+};
+
+export async function runUploadExecute(
+  options: ExecuteOptions,
+  onLog: (line: string) => void
+): Promise<UploadRunOutcome[]> {
+  const infoPath = writeUploadInfo(options.info ?? {}, onLog);
+  const outcomes: UploadRunOutcome[] = [];
+
+  let allowOverwrite = options.allowOverwrite === true;
+  let expectedBlueprintId = options.expectedBlueprintId ?? "";
+
+  for (const buildTarget of options.buildTargets) {
+    onLog(`[Upload] ${buildTarget} 向けのアップロードを開始します`);
+
+    const outcome = await runExecuteOnce(
+      options,
+      buildTarget,
+      infoPath,
+      allowOverwrite,
+      expectedBlueprintId,
+      onLog
+    );
+    outcomes.push(outcome);
+
+    if (!outcome.result?.ok) {
+      onLog(`[Upload] ${buildTarget} で失敗したため、残りのプラットフォームは実行しません`);
+      break;
+    }
+
+    // 2つ目以降のプラットフォームは、1つ目で採番されたidへの上書きになる
+    // （成功時にUnityがシーンへ blueprintId を保存しているため）。
+    // ユーザーはこのアップロード自体を承諾しているので、ここは確認を取り直さない
+    if (outcome.result.blueprintId) {
+      allowOverwrite = true;
+      expectedBlueprintId = outcome.result.blueprintId;
+    }
+  }
+
+  return outcomes;
+}
+
+async function runExecuteOnce(
+  options: ExecuteOptions,
+  buildTarget: UploadBuildTarget,
+  infoPath: string,
+  allowOverwrite: boolean,
+  expectedBlueprintId: string,
+  onLog: (line: string) => void
+): Promise<UploadRunOutcome> {
+  const resultPath = resultPathFor("execute", buildTarget);
+  const timeoutMs = config.upload.executeTimeoutMs;
+  const tracker = createRecordTracker();
+  clearResult("execute", buildTarget);
+
+  const run = await runUnityJob(
+    {
+      executeMethod: "UnibridgeUpload.UploadAvatar",
+      // SDKのバリデーションがOnGUI前提なのでGUIモード。
+      // requiresGui が常駐を使わないことも保証する
+      requiresGui: true,
+      selfExits: true,
+      buildTarget,
+      logPath: logPathFor("execute", buildTarget),
+      streamUnityLog: true,
+      timeoutMs,
+      tolerateNonZeroExit: true,
+      extraArgs: [
+        "-uploadPhase", "execute",
+        ...(options.scenePath ? ["-scenePath", options.scenePath] : []),
+        ...(options.targetId ? ["-targetId", options.targetId] : []),
+        ...(options.targetPath ? ["-targetPath", options.targetPath] : []),
+        "-uploadInfoPath", infoPath,
+        ...(options.agreed ? ["-uploadAgreed", "1"] : []),
+        ...(allowOverwrite
+          ? ["-uploadAllowOverwrite", "1", "-uploadExpectedBlueprintId", expectedBlueprintId]
+          : []),
+        "-uploadResultPath", resultPath,
+        "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+      ],
+    },
+    (line) => {
+      tracker.observe(line);
+      onLog(line);
+    }
+  );
+
+  const outcome = finishOutcome(run, "execute", buildTarget, onLog);
+
+  // 後始末。結果JSONが書けていればそこに、書く前に死んでいればログに答えがある
+  const orphan = outcome.result ? outcome.result.orphanRecordId : tracker.orphanId();
+  if (orphan) {
+    onLog(`[Upload] 中断で残ったアバターレコード ${orphan} を削除します`);
+    await deleteAvatarRecord(orphan, onLog);
+
+    // Unityは採番と同時に PipelineManager へidを入れ、ビルドの途中でSDKが
+    // シーンを保存することがある。正常な失敗ならUnityのfinallyがidを戻して
+    // 保存し直すが、backendがkillした場合はそれが走らない。
+    // 消したidがシーンに残ると、次のprepareが remote_not_found になる
+    if (!outcome.result) {
+      onLog(
+        `[Upload] シーンに ${orphan} が書き込まれたまま残っている可能性があります。` +
+          `次のアップロードが「アバターが存在しない」になる場合は、` +
+          `対象の Blueprint ID を空にしてからやり直してください`
+      );
+    }
+  }
+
+  return outcome;
+}
+
+// ---------------------------------------------------------------------------
+// 残骸レコードの削除（batchmodeでよい。実測2.2秒）
+// ---------------------------------------------------------------------------
+
+export async function deleteAvatarRecord(
+  avatarId: string,
+  onLog: (line: string) => void
+): Promise<UploadRunOutcome> {
+  const resultPath = resultPathFor("delete-record");
+  const timeoutMs = config.upload.deleteRecordTimeoutMs;
+  clearResult("delete-record");
+
+  const run = await runUnityJob(
+    {
+      executeMethod: "UnibridgeUpload.DeleteAvatarRecord",
+      requiresFreshDomain: true,
+      selfExits: true,
+      logPath: logPathFor("delete-record"),
+      streamUnityLog: true,
+      timeoutMs,
+      tolerateNonZeroExit: true,
+      extraArgs: [
+        "-uploadAvatarId", avatarId,
+        "-uploadResultPath", resultPath,
+        "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+      ],
+    },
+    onLog
+  );
+
+  const outcome = finishOutcome(run, "delete-record", undefined, onLog);
+  if (!outcome.result?.ok) {
+    // ここで失敗すると空のレコードがVRChat側に残る。ジョブは失敗させず
+    // 記録だけ残す（アップロード自体の結果を上書きしてしまわないため）
+    onLog(`[Upload] レコード ${avatarId} を削除できませんでした。VRChat側に残っている可能性があります`);
+  }
+  return outcome;
+}
+
+// ---------------------------------------------------------------------------
+// 共通
+// ---------------------------------------------------------------------------
+
+/**
+ * Unity側の自前タイムアウト（秒）。
+ * backendのkillより手前に置いて、Unityに自分で後始末をさせる余地を残す。
+ */
+function unityTimeoutSeconds(timeoutMs: number): number {
+  return Math.max(60, Math.round((timeoutMs - config.upload.unityTimeoutMarginMs) / 1000));
+}
+
+/**
+ * 日本語や改行を含む説明文をコマンドライン引数に載せずに済むよう、
+ * アバター情報はファイルで渡す（既存の -editsPath と同じ）。
+ */
+function writeUploadInfo(info: UploadInfo, onLog: (line: string) => void): string {
+  const thumbnailPath = info.thumbnailPath ?? defaultThumbnailPath() ?? "";
+  if (!info.thumbnailPath && thumbnailPath) {
+    onLog(`[Upload] サムネイルにプレビュー撮影の画像を使います: ${thumbnailPath}`);
+  }
+
+  const payload = {
+    name: info.name ?? "",
+    description: info.description ?? "",
+    tags: info.tags ?? [],
+    releaseStatus: info.releaseStatus ?? "private",
+    thumbnailPath,
+  };
+
+  const infoPath = path.join(uploadDir(), "info.json");
+  fs.writeFileSync(infoPath, JSON.stringify(payload, null, 2), "utf-8");
+  return infoPath;
+}
+
+/**
+ * 結果JSONを読み、読めなければUnityログから理由を拾って onLog に出す。
+ *
+ * 結果JSONは成功・失敗にかかわらず必ず1つ書かれ、起動時に古いものは消される。
+ * **無い＝結果を書く前にプロセスが死んだ**（backendのkillを含む）。
+ */
+function finishOutcome(
+  run: { exitCode: number; timedOut: boolean },
+  phase: string,
+  buildTarget: UploadBuildTarget | undefined,
+  onLog: (line: string) => void
+): UploadRunOutcome {
+  const result = readUploadResult(phase, buildTarget);
+
+  if (result) {
+    if (result.ok) {
+      onLog(`[Upload] ${phase} 成功 (${(result.totalMs / 1000).toFixed(1)}秒)`);
+    } else {
+      onLog(`[Upload] ${phase} 失敗: ${result.errorCode} — ${result.error}`);
+    }
+    return { buildTarget, exitCode: run.exitCode, timedOut: run.timedOut, result };
+  }
+
+  const excerpt = extractUnityLogExcerpt(logPathFor(phase, buildTarget));
+  for (const line of excerpt.lines) onLog(line);
+  onLog(
+    run.timedOut
+      ? `[Upload] ${phase} はタイムアウトで強制終了しました（結果JSONは書かれていません）`
+      : `[Upload] ${phase} は結果JSONを書く前に終了しました (exitCode=${run.exitCode})`
+  );
+
+  return {
+    buildTarget,
+    exitCode: run.exitCode,
+    timedOut: run.timedOut,
+    result: null,
+    logExcerpt: excerpt.summary ?? undefined,
+  };
+}
