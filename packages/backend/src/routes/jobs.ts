@@ -137,11 +137,19 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
 
       // 完了 or 失敗でストリーム終了
       if (state === "completed" || state === "failed") {
+        // failedReasonは上の`job`を取ってから書き込まれることがあるので取り直す。
+        // 古いスナップショットのまま返すと理由が空になり、UIに「unknown」としか
+        // 出せなくなる（自動再撮影で撮影失敗が目に付きやすくなったため修正）
+        const failed =
+          state === "failed" ? await unityQueue.getJob(id) : undefined;
         await stream.writeSSE({
           event: "done",
           data: JSON.stringify({
             state,
-            reason: state === "failed" ? (job.failedReason ?? "unknown") : undefined,
+            reason:
+              state === "failed"
+                ? (failed?.failedReason || job.failedReason || "unknown")
+                : undefined,
           }),
         });
         break;

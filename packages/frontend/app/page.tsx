@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import dynamic from "next/dynamic";
 import { ProjectContext } from "./context/ProjectContext";
+import { AutoPreviewProvider } from "./context/AutoPreviewContext";
 import type { Project } from "@/lib/types";
 import styles from "./ui.module.css";
 
@@ -30,22 +31,26 @@ export default function Home() {
 
   return (
     <ProjectContext.Provider value={{ current, setCurrent: setCurrentStable }}>
-      <div className={styles.shell}>
-        <header className={styles.header}>
-          <span className={styles.brand}>unibridge</span>
-          <span className={styles.headerCurrent}>
-            {current ? (
-              <>
-                選択中: <strong>{current.name}</strong>
-              </>
-            ) : (
-              "プロジェクト未選択"
-            )}
-          </span>
-        </header>
+      {/* 自動再撮影はプレビュータブを閉じている間も動く必要があるため、
+          PreviewPanelの中ではなくここ（provider階層）に状態と実行を置く */}
+      <AutoPreviewProvider>
+        <div className={styles.shell}>
+          <header className={styles.header}>
+            <span className={styles.brand}>unibridge</span>
+            <span className={styles.headerCurrent}>
+              {current ? (
+                <>
+                  選択中: <strong>{current.name}</strong>
+                </>
+              ) : (
+                "プロジェクト未選択"
+              )}
+            </span>
+          </header>
 
-        <DockviewShell />
-      </div>
+          <DockviewShell />
+        </div>
+      </AutoPreviewProvider>
     </ProjectContext.Provider>
   );
 }

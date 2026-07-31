@@ -224,7 +224,7 @@ export function submitScreenshotJob(scenePath?: string): Promise<SubmitJobRespon
 }
 
 /** キャッシュを回避した最新スクリーンショットのURL */
-export function previewImageUrl(cacheBust: number): string {
+export function previewImageUrl(cacheBust: string | number): string {
   return `/api/preview?t=${cacheBust}`;
 }
 

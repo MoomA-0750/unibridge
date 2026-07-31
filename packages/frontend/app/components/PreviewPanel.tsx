@@ -1,13 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  fetchPreviewMeta,
-  fetchScenes,
-  previewImageUrl,
-  submitScreenshotJob,
-} from "@/lib/api";
+import { fetchPreviewMeta, fetchScenes, previewImageUrl } from "@/lib/api";
 import type { SceneEntry } from "@/lib/types";
+import { useAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -15,10 +11,22 @@ export function PreviewPanel() {
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
   const [selectedScene, setSelectedScene] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const [running, setRunning] = useState(false);
-  const [log, setLog] = useState<string[]>([]);
-  const [imageVersion, setImageVersion] = useState<number | null>(null);
+  // 既に撮影済みの画像があるかどうか（マウント時のmetaで判定）。
+  // 値はキャッシュバスターの基準時刻も兼ねる
+  const [imageBase, setImageBase] = useState<number | null>(null);
   const logEndRef = useRef<HTMLDivElement>(null);
+
+  // 撮影の実行・ログ・トグルはprovider側にある（プレビュータブを閉じている間も
+  // 自動再撮影を動かすため）。ここは投入と表示だけを受け持つ
+  const {
+    enabled,
+    setEnabled,
+    capture,
+    capturing,
+    captureVersion,
+    log,
+    error: captureError,
+  } = useAutoPreview();
 
   const load = useCallback(async () => {
     setError(null);
@@ -29,7 +37,7 @@ export function PreviewPanel() {
       ]);
       setScenes(scenesRes.scenes);
       setSelectedScene((prev) => prev || scenesRes.scenes[0]?.assetPath || "");
-      if (meta.available) setImageVersion(Date.now());
+      if (meta.available) setImageBase(Date.now());
     } catch (e) {
       setError(e);
     }
@@ -46,46 +54,10 @@ export function PreviewPanel() {
     logEndRef.current?.scrollIntoView({ block: "nearest" });
   }, [log]);
 
-  const capture = async () => {
-    setRunning(true);
-    setError(null);
-    setLog([
-      "撮影を開始します（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…",
-    ]);
-
-    try {
-      const job = await submitScreenshotJob(selectedScene || undefined);
-      const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
-
-      await new Promise<void>((resolve, reject) => {
-        es.addEventListener("log", (ev) => {
-          const data = JSON.parse((ev as MessageEvent).data) as { line: string };
-          setLog((prev) => [...prev, data.line]);
-        });
-        es.addEventListener("done", (ev) => {
-          const data = JSON.parse((ev as MessageEvent).data) as {
-            state: "completed" | "failed";
-            reason?: string;
-          };
-          es.close();
-          if (data.state === "completed") {
-            setImageVersion(Date.now());
-            resolve();
-          } else {
-            reject(new Error(data.reason ?? "撮影ジョブが失敗しました"));
-          }
-        });
-        es.addEventListener("error", () => {
-          es.close();
-          reject(new Error("ジョブの進捗ストリームが切断されました"));
-        });
-      });
-    } catch (e) {
-      setError(e);
-    } finally {
-      setRunning(false);
-    }
-  };
+  // タブを閉じている間に自動再撮影が走っていても、開き直した時点のcaptureVersionが
+  // 0より大きければ画像はある。キャッシュバスターにも混ぜて毎回取り直す
+  const hasImage = imageBase !== null || captureVersion > 0;
+  const cacheBust = `${imageBase ?? 0}.${captureVersion}`;
 
   return (
     <div className={styles.fileBrowser}>
@@ -93,7 +65,7 @@ export function PreviewPanel() {
         <select
           value={selectedScene}
           onChange={(e) => setSelectedScene(e.target.value)}
-          disabled={running || scenes.length === 0}
+          disabled={capturing || scenes.length === 0}
         >
           {scenes.length === 0 && <option value="">シーンが見つかりません</option>}
           {scenes.map((s) => (
@@ -105,16 +77,26 @@ export function PreviewPanel() {
         <button
           type="button"
           className={styles.uploadButton}
-          onClick={() => void capture()}
-          disabled={running}
+          onClick={() => capture(selectedScene || undefined)}
+          disabled={capturing}
         >
-          {running ? "撮影中…" : "撮影"}
+          {capturing ? "撮影中…" : "撮影"}
         </button>
       </div>
 
-      {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+      <label className={styles.toggleLabel}>
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+        />
+        編集したら自動で撮り直す
+      </label>
 
-      {(running || log.length > 0) && (
+      {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+      {captureError ? <ErrorNotice error={captureError} /> : null}
+
+      {(capturing || log.length > 0) && (
         <div className={styles.vpmLog}>
           {log.map((line, i) => (
             <div key={i}>{line}</div>
@@ -123,16 +105,16 @@ export function PreviewPanel() {
         </div>
       )}
 
-      {imageVersion !== null ? (
+      {hasImage ? (
         // backendの/api/previewをそのまま表示するだけなのでnext/imageの最適化は不要
         // eslint-disable-next-line @next/next/no-img-element
         <img
           className={styles.previewImage}
-          src={previewImageUrl(imageVersion)}
+          src={previewImageUrl(cacheBust)}
           alt="プレビュー"
         />
       ) : (
-        !running && <p className={styles.muted}>まだ撮影されていません。</p>
+        !capturing && <p className={styles.muted}>まだ撮影されていません。</p>
       )}
     </div>
   );

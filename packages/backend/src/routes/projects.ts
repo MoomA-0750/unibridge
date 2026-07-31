@@ -55,12 +55,14 @@ projectsRouter.put(
     try {
       const project = setCurrentProject(id);
 
-      // サムネイルがなければ自動キャプチャをキューに入れる（非同期・失敗は握り潰す）
-      const thumbPath = path.join(config.thumbnailsDir, `${id}.png`);
-      if (!fs.existsSync(thumbPath)) {
-        unityQueue.add("screenshot" as never, { name: "screenshot" } as never)
-          .catch((e) => console.error("[Projects] auto-capture queue error:", e));
-      }
+      // 常駐Unityの先読み起動を兼ねた自動キャプチャ。
+      // プロジェクトを選んだ時点で常駐を起こしておくと、以降のプレビュー撮影・
+      // Hierarchy取得・Inspector取得が待ち時間なし（0.4〜0.6秒）で始められる。
+      // 撮れた画像はそのままサムネイルにも初回プレビューにもなるので、
+      // 「サムネイルが無ければ」ではなく選択のたびに毎回積む。
+      // キューに積むだけでレスポンスはブロックしない（失敗はログに出して握り潰す）。
+      unityQueue.add("screenshot" as never, { name: "screenshot" } as never)
+        .catch((e) => console.error("[Projects] auto-capture queue error:", e));
 
       return c.json({ current: project });
     } catch (e) {

@@ -371,6 +371,28 @@
   min-width: 0;
 }
 
+/* 自動再撮影のトグル。スマホでの誤タップを避けるため、
+   ラベル全体を44px以上の高さのタップ領域にしてある */
+.toggleLabel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 2px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggleLabel input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .previewImage {
   max-width: 100%;
   border-radius: var(--radius);

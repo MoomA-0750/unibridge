@@ -19,6 +19,7 @@ import type {
   PropertyEntry,
   SceneEntry,
 } from "@/lib/types";
+import { useAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -296,6 +297,8 @@ export function HierarchyPanel() {
   const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
   const [saving, setSaving] = useState(false);
 
+  const { requestRecapture } = useAutoPreview();
+
   const loadScenes = useCallback(async () => {
     try {
       const res = await fetchScenes();
@@ -467,6 +470,9 @@ export function HierarchyPanel() {
       // 保存できたことをUnity側の実際の値で確認する（楽観的更新はしない）
       await runInspectorDump(selectedNode.id);
       setPendingEdits(new Map());
+      // 自動再撮影。トグルの判定・デバウンス・重複排除はprovider側に任せる。
+      // 撮影が失敗しても編集は成功しているので、ここでは待たないしthrowもさせない
+      requestRecapture(dumpedScenePath ?? undefined);
     } catch (e) {
       // 失敗時はpendingEditsを保持したまま（入力済みの値を失わせない）。
       // シーン側は保存前にthrowしているため変更前の値のまま保たれている
