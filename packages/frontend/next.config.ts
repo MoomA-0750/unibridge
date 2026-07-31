@@ -36,9 +36,14 @@ const nextConfig: NextConfig = {
    * （本番ビルドには影響しない設定）
    */
   allowedDevOrigins: [
+    // to-fu（Windows）
     "to-fu.tailnet.example",
     "198.51.100.11",
     "192.0.2.5",
+    // gco（Fedora Linux 44）
+    "general-console.tailnet.example",
+    "198.51.100.113",
+    "192.0.2.98",
   ],
 };
 
