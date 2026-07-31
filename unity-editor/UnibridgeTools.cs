@@ -530,7 +530,36 @@ public static class UnibridgeTools
     /// Hierarchyの深さ制限バグ（dev/done/phase2-hierarchy-depth-fix/）と同じ
     /// 「動いているように見えて実はデータが欠けている」状態を作ってしまう。
     /// </summary>
-    private static void ExpandArrayElements(SerializedProperty arrayProp, List<PropertyEntry> list)
+    /// <summary>
+    /// 配列要素に付ける人間可読なラベルを返す（無ければnull）。
+    ///
+    /// 今のところ SkinnedMeshRenderer の m_BlendShapeWeights だけが対象。
+    /// VRChatアバターのBlendShapeは表情（口_あ等）・体型調整・衣装の変形で
+    /// **名前にこそ意味がある**ため、添字だけでは実質使えない。
+    ///
+    /// 名前が引けないことでダンプ全体を失敗させてはいけない（あくまで付加情報で、
+    /// 無くても既存機能は成立する）ので、判断できない場合はnullを返す。
+    /// </summary>
+    private static string[] TryGetArrayElementLabels(Component comp, SerializedProperty arrayProp)
+    {
+        if (arrayProp.propertyPath != "m_BlendShapeWeights") return null;
+
+        var smr = comp as SkinnedMeshRenderer;
+        Mesh mesh = smr != null ? smr.sharedMesh : null;
+        if (mesh == null) return null;
+
+        var names = new string[mesh.blendShapeCount];
+        for (int i = 0; i < names.Length; i++)
+        {
+            names[i] = mesh.GetBlendShapeName(i);
+        }
+        return names;
+    }
+
+    private static void ExpandArrayElements(
+        SerializedProperty arrayProp,
+        List<PropertyEntry> list,
+        string[] elementLabels = null)
     {
         int size = arrayProp.arraySize;
         bool expandAll = size <= ArrayExpandAllMax;
@@ -547,9 +576,15 @@ public static class UnibridgeTools
 
             if (!expandAll && IsDefaultValue(el)) { skippedDefault++; continue; }
 
+            // ラベルが引けない要素（メッシュ差し替えで件数が食い違う場合など）は
+            // 添字だけにフォールバックする
+            string label = (elementLabels != null && i < elementLabels.Length)
+                ? elementLabels[i]
+                : null;
+
             list.Add(new PropertyEntry
             {
-                name = $"　[{i}]",
+                name = string.IsNullOrEmpty(label) ? $"　[{i}]" : $"　[{i}] {label}",
                 value = PropertyToDisplayString(el),
                 path = el.propertyPath,
                 type = el.propertyType.ToString(),
@@ -610,7 +645,7 @@ public static class UnibridgeTools
             if (it.propertyType == SerializedPropertyType.Generic && it.isArray)
             {
                 // イテレータ本体を進めずに済むよう、コピーに対して要素を辿る
-                ExpandArrayElements(it.Copy(), list);
+                ExpandArrayElements(it.Copy(), list, TryGetArrayElementLabels(comp, it));
             }
         }
         return list.ToArray();
