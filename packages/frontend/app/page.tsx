@@ -3,7 +3,8 @@
 import { useCallback, useState } from "react";
 import dynamic from "next/dynamic";
 import { ProjectContext } from "./context/ProjectContext";
-import { AutoPreviewProvider } from "./context/AutoPreviewContext";
+import { AppHeader } from "./components/AppHeader";
+import { MANAGE_PANELS } from "./components/DockviewShell";
 import type { Project } from "@/lib/types";
 import styles from "./ui.module.css";
 
@@ -14,11 +15,11 @@ const DockviewShell = dynamic(
 );
 
 /**
- * ホーム画面。
+ * 管理画面。プロジェクト選択・ファイル・VPM・Git。
  *
- * Phase 1タスク1のスコープは「frontend土台＋プロジェクト選択の縦切り」。
- * ファイルブラウザ / VPM / Git / プレビューはタスク2〜5で実装するため、
- * ここではdockviewのパネル配置とプロジェクト未選択時の操作不可状態だけを用意している。
+ * **この画面ではUnityを起動しない。** ここでの操作はどれも常駐Unityを落とすため
+ * （git pull・チェックアウト・ファイル書き換え・VPM操作）、先に起こしても捨てることになる。
+ * 常駐の起動は「Unityで開く」（`/project/[id]` への遷移）まで遅らせている。
  */
 export default function Home() {
   const [current, setCurrent] = useState<Project | null>(null);
@@ -31,26 +32,21 @@ export default function Home() {
 
   return (
     <ProjectContext.Provider value={{ current, setCurrent: setCurrentStable }}>
-      {/* 自動再撮影はプレビュータブを閉じている間も動く必要があるため、
-          PreviewPanelの中ではなくここ（provider階層）に状態と実行を置く */}
-      <AutoPreviewProvider>
-        <div className={styles.shell}>
-          <header className={styles.header}>
-            <span className={styles.brand}>unibridge</span>
-            <span className={styles.headerCurrent}>
-              {current ? (
-                <>
-                  選択中: <strong>{current.name}</strong>
-                </>
-              ) : (
-                "プロジェクト未選択"
-              )}
-            </span>
-          </header>
+      <div className={styles.shell}>
+        <AppHeader>
+          <span className={styles.headerCurrent}>
+            {current ? (
+              <>
+                選択中: <strong>{current.name}</strong>
+              </>
+            ) : (
+              "プロジェクト未選択"
+            )}
+          </span>
+        </AppHeader>
 
-          <DockviewShell />
-        </div>
-      </AutoPreviewProvider>
+        <DockviewShell panels={MANAGE_PANELS} primaryId="project" />
+      </div>
     </ProjectContext.Provider>
   );
 }

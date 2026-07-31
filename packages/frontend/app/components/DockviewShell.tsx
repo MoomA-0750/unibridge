@@ -102,22 +102,41 @@ const components = {
   hierarchy: HierarchyDockPanel,
 };
 
-const PANELS: { id: keyof typeof components; title: string }[] = [
+export type PanelId = keyof typeof components;
+export type PanelSpec = { id: PanelId; title: string };
+
+/**
+ * 管理画面（`/`）のパネル。ここでの操作はどれも常駐Unityを落とすので、
+ * Unityを起動しない画面としてまとめてある。
+ */
+export const MANAGE_PANELS: PanelSpec[] = [
   { id: "project", title: "プロジェクト" },
   { id: "files", title: "ファイル" },
   { id: "vpm", title: "パッケージ (VPM)" },
   { id: "git", title: "Git" },
-  { id: "preview", title: "プレビュー" },
-  { id: "hierarchy", title: "Hierarchy" },
 ];
 
-function buildLayout(api: DockviewApi, isMobile: boolean) {
+/** Unityで開いた画面（`/project/[id]`）のパネル */
+export const EDITOR_PANELS: PanelSpec[] = [
+  { id: "hierarchy", title: "Hierarchy" },
+  { id: "preview", title: "プレビュー" },
+];
+
+function buildLayout(
+  api: DockviewApi,
+  isMobile: boolean,
+  panels: PanelSpec[],
+  primaryId: PanelId | undefined,
+) {
   api.clear();
 
-  if (isMobile) {
-    // スマホ幅: 全パネルを1グループのタブにまとめる（並べ替えドラッグ不要）
+  // スマホ幅、または左に固定するパネルの指定が無いときは
+  // 全パネルを1グループのタブにまとめる（並べ替えドラッグ不要）
+  const primary = isMobile ? undefined : primaryId;
+
+  if (!primary) {
     let previousId: string | null = null;
-    for (const p of PANELS) {
+    for (const p of panels) {
       api.addPanel({
         id: p.id,
         component: p.id,
@@ -131,23 +150,40 @@ function buildLayout(api: DockviewApi, isMobile: boolean) {
     return;
   }
 
-  // タブレット/PC幅: プロジェクト一覧を左に固定し、残りは右側で1グループのタブにする
-  api.addPanel({ id: "project", component: "project", title: "プロジェクト" });
+  // タブレット/PC幅: 指定されたパネルを左に固定し、残りは右側で1グループのタブにする
+  const primarySpec = panels.find((p) => p.id === primary);
+  api.addPanel({
+    id: primary,
+    component: primary,
+    title: primarySpec?.title ?? primary,
+  });
   let previousId: string | null = null;
-  for (const p of PANELS.filter((p) => p.id !== "project")) {
+  for (const p of panels.filter((p) => p.id !== primary)) {
     api.addPanel({
       id: p.id,
       component: p.id,
       title: p.title,
       position: previousId
         ? { referencePanel: previousId, direction: "within" }
-        : { referencePanel: "project", direction: "right" },
+        : { referencePanel: primary, direction: "right" },
     });
     previousId = p.id;
   }
 }
 
-export function DockviewShell() {
+/**
+ * タイリングレイアウトの器。管理画面とUnity画面で同じものを使い回す。
+ *
+ * @param panels このシェルに並べるパネル
+ * @param primaryId タブレット/PC幅で左に固定するパネル（省略時は全部タブにまとめる）
+ */
+export function DockviewShell({
+  panels,
+  primaryId,
+}: {
+  panels: PanelSpec[];
+  primaryId?: PanelId;
+}) {
   const apiRef = useRef<DockviewApi | null>(null);
   const isMobileRef = useRef<boolean | null>(null);
 
@@ -156,14 +192,17 @@ export function DockviewShell() {
   // 「その幅は構築済みか」で判定すると、React Strict Modeの開発時二重実行で
   // onReadyが2回呼ばれた際、1回目（すぐ破棄される旧インスタンス）で構築済みと
   // 記録されてしまい、2回目（実際に使われるインスタンス）への構築がスキップされてしまう
-  const applyLayoutForWidth = useCallback((force = false) => {
-    const api = apiRef.current;
-    if (!api) return;
-    const isMobile = window.innerWidth <= MOBILE_BREAKPOINT;
-    if (!force && isMobileRef.current === isMobile) return;
-    isMobileRef.current = isMobile;
-    buildLayout(api, isMobile);
-  }, []);
+  const applyLayoutForWidth = useCallback(
+    (force = false) => {
+      const api = apiRef.current;
+      if (!api) return;
+      const isMobile = window.innerWidth <= MOBILE_BREAKPOINT;
+      if (!force && isMobileRef.current === isMobile) return;
+      isMobileRef.current = isMobile;
+      buildLayout(api, isMobile, panels, primaryId);
+    },
+    [panels, primaryId],
+  );
 
   const onReady = useCallback(
     (event: DockviewReadyEvent) => {

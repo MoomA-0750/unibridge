@@ -19,7 +19,11 @@ const STORAGE_KEY = "unibridge.autoPreview.enabled";
  */
 const DEBOUNCE_MS = 600;
 
-type CaptureRequest = { scenePath?: string };
+type CaptureRequest = {
+  scenePath?: string;
+  /** 指定時は新しくジョブを投入せず、既にあるジョブの完了を待つ */
+  jobId?: string;
+};
 
 type AutoPreviewContextValue = {
   /** 編集後に自動で撮り直すかどうか */
@@ -27,6 +31,11 @@ type AutoPreviewContextValue = {
   setEnabled: (v: boolean) => void;
   /** 手動撮影。デバウンスせずすぐ投入する */
   capture: (scenePath?: string) => void;
+  /**
+   * 既に投入済みの撮影ジョブの完了を待つ（「Unityで開く」が積んだジョブ用）。
+   * 撮影中の扱いも画像の更新も自前で撮った場合と同じになる。
+   */
+  followCapture: (jobId: string) => void;
   /**
    * 「撮り直しが要る」ことを知らせる。実際に撮るかどうか（トグル）、
    * デバウンス、重複排除はすべてprovider側の責任。
@@ -56,13 +65,16 @@ export function useAutoPreview(): AutoPreviewContextValue {
   return ctx;
 }
 
-/** 撮影ジョブを1件投入し、完了までSSEで追う */
+/**
+ * 撮影ジョブ1件の完了までSSEで追う。
+ * `req.jobId` があればそれを追い、無ければ新しく投入する。
+ */
 async function captureOnce(
-  scenePath: string | undefined,
+  req: CaptureRequest,
   onLog: (line: string) => void,
 ): Promise<void> {
-  const job = await submitScreenshotJob(scenePath);
-  const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
+  const jobId = req.jobId ?? (await submitScreenshotJob(req.scenePath)).id;
+  const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
 
   await new Promise<void>((resolve, reject) => {
     es.addEventListener("log", (ev) => {
@@ -126,16 +138,16 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
    * 走っている方が終わったあとに1回だけ引き継いで撮る（キューには積み増さない）。
    * backendのworkerはconcurrency=1なので、積み増すとHierarchy取得やInspector取得まで詰まる。
    */
-  const runCapture = useCallback(async (scenePath?: string) => {
+  const runCapture = useCallback(async (req: CaptureRequest) => {
     if (capturingRef.current) {
-      pendingRef.current = { scenePath };
+      pendingRef.current = req;
       return;
     }
 
     capturingRef.current = true;
     setCapturing(true);
     try {
-      let next: CaptureRequest | null = { scenePath };
+      let next: CaptureRequest | null = req;
       while (next) {
         const target: CaptureRequest = next;
         pendingRef.current = null;
@@ -144,9 +156,7 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
           "撮影を開始します（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…",
         ]);
         try {
-          await captureOnce(target.scenePath, (line) =>
-            setLog((prev) => [...prev, line]),
-          );
+          await captureOnce(target, (line) => setLog((prev) => [...prev, line]));
           setCaptureVersion((v) => v + 1);
         } catch (e) {
           setError(e);
@@ -165,7 +175,14 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
         clearTimeout(debounceRef.current);
         debounceRef.current = null;
       }
-      void runCapture(scenePath);
+      void runCapture({ scenePath });
+    },
+    [runCapture],
+  );
+
+  const followCapture = useCallback(
+    (jobId: string) => {
+      void runCapture({ jobId });
     },
     [runCapture],
   );
@@ -176,7 +193,7 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
       if (debounceRef.current) clearTimeout(debounceRef.current);
       debounceRef.current = setTimeout(() => {
         debounceRef.current = null;
-        void runCapture(scenePath);
+        void runCapture({ scenePath });
       }, DEBOUNCE_MS);
     },
     [enabled, runCapture],
@@ -194,6 +211,7 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
         enabled,
         setEnabled,
         capture,
+        followCapture,
         requestRecapture,
         captureVersion,
         capturing,

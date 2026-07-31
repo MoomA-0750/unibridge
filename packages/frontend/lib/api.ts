@@ -5,6 +5,7 @@ import type {
   GitStatusResponse,
   HierarchyResponse,
   InspectorResponse,
+  OpenProjectResponse,
   PrefabsResponse,
   PreviewMetaResponse,
   ProjectListResponse,
@@ -12,6 +13,7 @@ import type {
   ScenesResponse,
   SetCurrentProjectResponse,
   SubmitJobResponse,
+  UnityStatusResponse,
   VpmStatusResponse,
 } from "./types";
 
@@ -124,6 +126,31 @@ export function setCurrentProject(id: string): Promise<SetCurrentProjectResponse
   return request<SetCurrentProjectResponse>("/api/projects/current", {
     method: "PUT",
     body: JSON.stringify({ id }),
+  });
+}
+
+/**
+ * 選択中のプロジェクトをUnityで開く（常駐の起動＋初回プレビューの撮影）。
+ * 常駐の起動には20秒ほどかかるが、backendはキューに積んだ時点で返す。
+ */
+export function openProjectInUnity(): Promise<OpenProjectResponse> {
+  return request<OpenProjectResponse>("/api/projects/current/open", {
+    method: "POST",
+  });
+}
+
+/** Unity（常駐）を終了させる。プロジェクトの選択自体は解除しない */
+export function closeProjectInUnity(): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/projects/current/close", {
+    method: "POST",
+  });
+}
+
+/** 常駐Unityの状態（画面上部のバーの表示用） */
+export function fetchUnityStatus(signal?: AbortSignal): Promise<UnityStatusResponse> {
+  return request<UnityStatusResponse>("/api/unity/status", {
+    cache: "no-store",
+    signal,
   });
 }
 

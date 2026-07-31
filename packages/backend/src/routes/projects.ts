@@ -14,6 +14,7 @@ import {
 import { readProjectMeta } from "../projects/meta.js";
 import { watchEmitter, getWatchedProject, type WatchEvent } from "../projects/watcher.js";
 import { unityQueue } from "../jobs/queue.js";
+import { killUnity } from "../unity/process.js";
 
 export const projectsRouter = new Hono();
 
@@ -45,7 +46,7 @@ projectsRouter.get("/current", (c) => {
 
 // ---------------------------------------------------------------------------
 // PUT /api/projects/current
-// プロジェクトを開く（切り替え）
+// 操作対象のプロジェクトを選ぶ（切り替え）。Unityは起動しない
 // ---------------------------------------------------------------------------
 projectsRouter.put(
   "/current",
@@ -55,21 +56,47 @@ projectsRouter.put(
     try {
       const project = setCurrentProject(id);
 
-      // 常駐Unityの先読み起動を兼ねた自動キャプチャ。
-      // プロジェクトを選んだ時点で常駐を起こしておくと、以降のプレビュー撮影・
-      // Hierarchy取得・Inspector取得が待ち時間なし（0.4〜0.6秒）で始められる。
-      // 撮れた画像はそのままサムネイルにも初回プレビューにもなるので、
-      // 「サムネイルが無ければ」ではなく選択のたびに毎回積む。
-      // キューに積むだけでレスポンスはブロックしない（失敗はログに出して握り潰す）。
-      unityQueue.add("screenshot" as never, { name: "screenshot" } as never)
-        .catch((e) => console.error("[Projects] auto-capture queue error:", e));
-
+      // ここではUnityを起動しない。管理画面（プロジェクト選択・ファイル・VPM・Git）の
+      // 操作はどれも常駐Unityを落とすため（git pull・チェックアウト・ファイル書き換え・
+      // VPM操作）、選択と同時に起こしても捨てることになる。
+      // 常駐の起動は「Unityで開く」（POST /current/open）まで遅らせる。
       return c.json({ current: project });
     } catch (e) {
       return c.json({ error: String(e) }, 404);
     }
   }
 );
+
+// ---------------------------------------------------------------------------
+// POST /api/projects/current/open
+// 選択中のプロジェクトをUnityで開く（常駐の起動＋初回プレビューの撮影）
+// ---------------------------------------------------------------------------
+projectsRouter.post("/current/open", async (c) => {
+  const project = getCurrentProject();
+  if (!project) {
+    return c.json({ error: "プロジェクトが選択されていません" }, 409);
+  }
+
+  // screenshotジョブを積むだけでよい。workerが runUnityJob → ensureDaemon で
+  // 常駐を起こすので、「常駐の起動」と「初回プレビュー」が1件でまかなえる。
+  // 起動には20秒ほどかかるため、ここでは待たずにジョブIDだけ返す
+  // （frontendは /api/jobs/:id/logs/stream で進捗を追える）。
+  const job = await unityQueue.add(
+    "screenshot" as never,
+    { name: "screenshot" } as never
+  );
+
+  return c.json({ jobId: job.id, current: project });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/projects/current/close
+// Unityを閉じる（常駐を終了させる）。プロジェクトの選択自体は解除しない
+// ---------------------------------------------------------------------------
+projectsRouter.post("/current/close", async (c) => {
+  await killUnity();
+  return c.json({ ok: true });
+});
 
 // ---------------------------------------------------------------------------
 // DELETE /api/projects/current

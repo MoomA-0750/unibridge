@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { fetchProjects, setCurrentProject } from "@/lib/api";
 import type { Project } from "@/lib/types";
 import { Panel } from "./Panel";
@@ -120,6 +121,14 @@ export function ProjectPanel({
                     <span className={styles.remoteUrl}>{p.remoteUrl}</span>
                   )}
                 </button>
+
+                {/* Unityの起動はここまで遅らせている。VPM操作やgit pullを
+                    済ませてから開けば、常駐を起こし直さずに済む */}
+                {isCurrent && (
+                  <Link href={`/project/${p.id}`} className={styles.openInUnity}>
+                    Unityで開く
+                  </Link>
+                )}
               </li>
             );
           })}

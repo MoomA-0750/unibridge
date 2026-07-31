@@ -41,6 +41,84 @@
   font-weight: 600;
 }
 
+/* ヘッダ右端の常駐ステータスを押しやるための余白 */
+.headerSpacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.backLink {
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  /* スマホでのタップ領域を確保する */
+  padding: 8px 4px;
+}
+
+.backLink:hover {
+  color: var(--foreground);
+}
+
+/* ---------------------------------------------------------------------------
+   常駐Unityの状態表示（画面上部のバー）
+--------------------------------------------------------------------------- */
+
+.unityStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.unityDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.unityDotStopped {
+  background: var(--muted);
+}
+
+.unityDotBusy {
+  background: #d9a441;
+}
+
+.unityDotRunning {
+  background: #46a758;
+}
+
+.unityStatusProject {
+  color: var(--muted);
+  opacity: 0.8;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 選択中のプロジェクトにだけ出る「Unityで開く」 */
+.openInUnity {
+  display: block;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.openInUnity:hover {
+  opacity: 0.9;
+}
+
 /* dockviewの描画領域。flexの入れ子でheightが伝播するよう min-height: 0 が必須 */
 .dockviewContainer {
   flex: 1;

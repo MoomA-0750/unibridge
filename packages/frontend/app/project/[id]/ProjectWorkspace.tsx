@@ -1,0 +1,172 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import {
+  closeProjectInUnity,
+  fetchProjects,
+  fetchUnityStatus,
+  openProjectInUnity,
+  setCurrentProject,
+} from "@/lib/api";
+import type { Project } from "@/lib/types";
+import { ProjectContext } from "../../context/ProjectContext";
+import {
+  AutoPreviewProvider,
+  useAutoPreview,
+} from "../../context/AutoPreviewContext";
+import { AppHeader } from "../../components/AppHeader";
+import { ErrorNotice } from "../../components/ErrorNotice";
+import { EDITOR_PANELS } from "../../components/DockviewShell";
+import styles from "../../ui.module.css";
+
+// dockviewは実ピクセルサイズを前提にレイアウト計算するため、SSRさせずクライアント専用でマウントする
+const DockviewShell = dynamic(
+  () => import("../../components/DockviewShell").then((m) => m.DockviewShell),
+  { ssr: false },
+);
+
+/**
+ * 「Unityで開く」の実務。providerの内側に置く必要があるので別コンポーネントにしてある。
+ *
+ * この画面に居ること自体が「このプロジェクトをUnityで開いている」状態なので、
+ * 直リンクやリロードで来た場合もここで常駐を起こし直す。
+ * ただし**そのプロジェクトの常駐が既に生きているなら撮り直さない**
+ * （リロードのたびに無駄な撮影と通信が走るため）。
+ */
+function UnityOpener({ project }: { project: Project }) {
+  const { followCapture } = useAutoPreview();
+  const doneRef = useRef(false);
+
+  useEffect(() => {
+    // React Strict Modeの開発時二重実行で2回開かないようにする
+    if (doneRef.current) return;
+    doneRef.current = true;
+
+    void (async () => {
+      try {
+        const status = await fetchUnityStatus();
+        const alreadyOpen =
+          status.state === "running" && status.projectName === project.name;
+        if (alreadyOpen) return;
+        const res = await openProjectInUnity();
+        followCapture(res.jobId);
+      } catch {
+        // 起動の失敗はプレビューパネル側（followCapture経由）か、
+        // 実際に操作したときのエラー表示で出る。ここでは黙って諦める
+      }
+    })();
+  }, [project.name, followCapture]);
+
+  return null;
+}
+
+/**
+ * Unityで開いた画面（`/project/[id]`）の中身。
+ *
+ * 管理画面と同じ `DockviewShell` を、パネルの集合だけ差し替えて使っている。
+ */
+export function ProjectWorkspace({ projectId }: { projectId: string }) {
+  const [project, setProject] = useState<Project | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [closing, setClosing] = useState(false);
+  const router = useRouter();
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await fetchProjects();
+      const found = res.projects.find((p) => p.id === projectId);
+      if (!found) {
+        throw new Error(`プロジェクトが見つかりません: ${projectId}`);
+      }
+      // URLが正。backendの選択状態をこのプロジェクトに合わせる
+      // （リロード・直リンク・別タブからの復元がこれで効く）
+      if (res.currentId !== projectId) await setCurrentProject(projectId);
+      setProject(found);
+    } catch (e) {
+      setError(e);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    // マウント時のデータ取得。eslint-config-nextの`set-state-in-effect`は
+    // 標準的なfetch-on-mountパターンも一律で検知するため無効化する
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  const setCurrentNoop = useCallback(() => {
+    // この画面ではプロジェクトはURLが決める。contextのsetterは使わない
+  }, []);
+
+  /**
+   * 常駐Unityを明示的に終了させて管理画面に戻る。
+   * 放っておいても10分で自動終了するが、常駐は約2GB使うので
+   * 「もう使わない」と分かっている時にすぐ解放できるようにしてある。
+   */
+  const closeAndLeave = async () => {
+    setClosing(true);
+    try {
+      await closeProjectInUnity();
+    } catch {
+      // 終了に失敗しても管理画面には戻す（状態はヘッダの表示で分かる）
+    } finally {
+      setClosing(false);
+      router.push("/");
+    }
+  };
+
+  return (
+    <ProjectContext.Provider
+      value={{ current: project, setCurrent: setCurrentNoop }}
+    >
+      <AutoPreviewProvider>
+        <div className={styles.shell}>
+          <AppHeader>
+            <Link href="/" className={styles.backLink}>
+              ← プロジェクト一覧
+            </Link>
+            <span className={styles.headerCurrent}>
+              {project ? (
+                <>
+                  Unityで編集中: <strong>{project.name}</strong>
+                </>
+              ) : (
+                "読み込み中…"
+              )}
+            </span>
+            <button
+              type="button"
+              className={styles.retry}
+              onClick={() => void closeAndLeave()}
+              disabled={closing}
+            >
+              {closing ? "終了中…" : "Unityを閉じる"}
+            </button>
+          </AppHeader>
+
+          {error ? (
+            <div className={styles.dockPanelBody}>
+              <ErrorNotice error={error} onRetry={() => void load()} />
+            </div>
+          ) : project ? (
+            <>
+              <UnityOpener project={project} />
+              {/* PC幅ではHierarchyを左に固定してプレビューと並べる。
+                  編集対象を選びながら結果を見られる方が自然なため
+                  （スマホ幅では管理画面と同じくタブに畳まれる） */}
+              <DockviewShell panels={EDITOR_PANELS} primaryId="hierarchy" />
+            </>
+          ) : (
+            <div className={styles.dockPanelBody}>
+              <p className={styles.muted}>読み込み中…</p>
+            </div>
+          )}
+        </div>
+      </AutoPreviewProvider>
+    </ProjectContext.Provider>
+  );
+}

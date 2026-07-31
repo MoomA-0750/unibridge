@@ -138,6 +138,20 @@ export type PreviewMetaResponse = {
   unityRunning: boolean;
 };
 
+/** `POST /api/projects/current/open` */
+export type OpenProjectResponse = {
+  /** 常駐の起動と初回プレビューを兼ねた撮影ジョブ。進捗はSSEで追える */
+  jobId: string;
+  current: Project;
+};
+
+/** `GET /api/unity/status` */
+export type UnityStatusResponse = {
+  state: "stopped" | "starting" | "stopping" | "running";
+  /** running のときだけ。どのプロジェクトの常駐が生きているか */
+  projectName?: string;
+};
+
 /** `GET /api/hierarchy` の各GameObjectノード */
 export type GameObjectNode = {
   id: string;

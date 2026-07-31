@@ -467,6 +467,30 @@ export function isDaemonRunning(): boolean {
   return daemon !== null && isProcessAlive(daemon.unityPid);
 }
 
+export type DaemonStatus = {
+  state: "stopped" | "starting" | "stopping" | "running";
+  /** running のときだけ。どのプロジェクトの常駐が生きているか */
+  projectPath?: string;
+};
+
+/**
+ * 画面上部のバーに出す常駐の状態。
+ *
+ * 起動には20秒ほどかかり、その間はプレビューもInspectorも待たされる。
+ * 「今なぜ遅いのか」がユーザーに分かるよう `starting` を独立した状態にしている。
+ *
+ * workerは `index.ts` から同一プロセスで起動しているので、APIルートから
+ * このモジュールの状態がそのまま見える（別プロセスなら状態ファイル経由が要る）。
+ */
+export function getDaemonStatus(): DaemonStatus {
+  if (stopping) return { state: "stopping" };
+  if (starting) return { state: "starting" };
+  if (daemon && isProcessAlive(daemon.unityPid)) {
+    return { state: "running", projectPath: daemon.projectPath };
+  }
+  return { state: "stopped" };
+}
+
 // ---------------------------------------------------------------------------
 // 実行
 // ---------------------------------------------------------------------------
