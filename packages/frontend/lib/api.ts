@@ -14,6 +14,11 @@ import type {
   SetCurrentProjectResponse,
   SubmitJobResponse,
   UnityStatusResponse,
+  UploadBuildTarget,
+  UploadExecuteRequest,
+  UploadPhase,
+  UploadPrepareRequest,
+  UploadResult,
   VpmStatusResponse,
 } from "./types";
 
@@ -301,6 +306,59 @@ export function submitInspectorDumpJob(
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({ name: "inspector-dump", targetId, scenePath, prefabPath }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// VRChatアバターのアップロード（Phase 3）
+//
+// 2段構え。**この順序と分担を崩さないこと**（決定事項）:
+//   1. prepare … 読み取りだけ。何も採番しないしアップロードもしない（約28秒）
+//   2. ブラウザで同意文を全文見せ、上書きなら対象を見せて確認を取る
+//   3. execute … その承諾に基づいて採番 → 同意 → ビルド → アップロード（約143秒）
+//
+// どちらもBullMQのジョブidを返す。進捗は GET /api/jobs/:id/logs/stream（SSE）、
+// 結果は GET /api/upload/result/:phase で読む。
+// ---------------------------------------------------------------------------
+
+/** アップロードの下調べジョブを投入する（読み取りだけ。VRChat側は何も変わらない） */
+export function submitUploadPrepare(
+  body: UploadPrepareRequest,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/upload/prepare", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * アップロード本体のジョブを投入する。
+ *
+ * **`agreed` はユーザーが同意文を読んで承諾した場合にのみ立てる。**
+ * プログラムの判断で立ててはいけない（Phase 3の決定事項）。
+ */
+export function submitUploadExecute(
+  body: UploadExecuteRequest,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/upload/execute", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * 直前のアップロードジョブが書いた結果JSON。
+ *
+ * 404は「まだ実行していない」か「結果を書く前にUnityが死んだ」。
+ * executeはプラットフォームごとに分かれる。
+ */
+export function fetchUploadResult(
+  phase: UploadPhase,
+  buildTarget?: UploadBuildTarget,
+): Promise<UploadResult> {
+  const q = buildTarget ? `?buildTarget=${encodeURIComponent(buildTarget)}` : "";
+  return request<UploadResult>(`/api/upload/result/${phase}${q}`, {
+    cache: "no-store",
   });
 }
 

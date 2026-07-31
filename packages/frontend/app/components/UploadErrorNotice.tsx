@@ -1,0 +1,211 @@
+"use client";
+
+import type { UploadFailure } from "../context/UploadContext";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// アップロードの失敗表示（errorCodeごとの出し分け）
+//
+// errorCodeの一覧は dev/active/phase3-vrchat-upload-impl/tasks.md にある。
+// Unity側が返す `error` は日本語でそのまま出せるので、ここでは
+// **「それでユーザーは何をすればいいのか」**だけを足す。
+//
+// 特に `not_logged_in` は導線が要る（unibridgeは認証情報を持たない設計なので、
+// ホストのUnityをGUIで開いてログインし直してもらうしかない）。
+// ---------------------------------------------------------------------------
+
+type Guidance = {
+  /** 次にやること。エラー本文とは別に必ず出す */
+  hint: string;
+  /** 下調べからやり直せば直る見込みがあるか */
+  reprepare?: boolean;
+};
+
+const GUIDANCE: Record<string, Guidance> = {
+  // --- 環境・引数 -----------------------------------------------------------
+  unsupported_build_target: {
+    hint:
+      "ビルド対象がVRChat向け（Windows / Android）になっていません。" +
+      "unibridge側の不具合の可能性が高いので、ジョブのログを添えて報告してください。",
+  },
+
+  // --- 対象の解決 -----------------------------------------------------------
+  scene_not_found: {
+    hint: "シーンのパスを確認してください。ファイル一覧で存在を確かめられます。",
+    reprepare: true,
+  },
+  scene_unsaved: {
+    hint:
+      "シーンに未保存の変更があります。保存してからやり直してください" +
+      "（未保存のまま進めるとUnityが保存ダイアログを開いて応答しなくなります）。",
+    reprepare: true,
+  },
+  no_target: {
+    hint:
+      "このシーンにVRCAvatarDescriptorを持つGameObjectがありません。" +
+      "アバターをシーンに置いて保存してからやり直してください。",
+    reprepare: true,
+  },
+  ambiguous_target: {
+    hint:
+      "シーンにアバターが複数あります。1体だけを残すか、" +
+      "アップロードしたいアバターだけがあるシーンを選んでください。",
+    reprepare: true,
+  },
+  no_descriptor: {
+    hint: "選んだGameObjectはアバターではありません（VRCAvatarDescriptorがありません）。",
+    reprepare: true,
+  },
+  no_pipeline_manager: {
+    hint: "選んだGameObjectにPipelineManagerがありません。VRChatのアバターではない可能性があります。",
+    reprepare: true,
+  },
+
+  // --- ログイン -------------------------------------------------------------
+  not_logged_in: {
+    hint:
+      "unibridgeはVRChatのパスワードも2FAコードも保持しません。" +
+      "アップロードにはホストのUnityに保存された資格情報を使うため、" +
+      "ホストマシンでUnityを通常どおり（GUIで）起動し、" +
+      "VRChat SDK Control Panel（メニューの VRChat SDK → Show Control Panel）で" +
+      "ログインし直してください。ログインし直したあと、この画面でやり直せます。",
+    reprepare: true,
+  },
+  cannot_publish: {
+    hint:
+      "このアカウントはアバターを公開できません。" +
+      "VRChat側のトラストランクやアカウントの状態を確認してください。",
+  },
+
+  // --- 上書きの安全装置 -----------------------------------------------------
+  remote_not_found: {
+    hint:
+      "シーンのBlueprint IDに対応するアバターがVRChatにありません（削除された可能性があります）。" +
+      "新規作成としてアップロードするには、対象のPipelineManagerのBlueprint IDを空にしてください。",
+    reprepare: true,
+  },
+  not_owner: {
+    hint: "他人のアバターは上書きできません。新規作成するにはBlueprint IDを空にしてください。",
+  },
+  overwrite_not_allowed: {
+    hint:
+      "上書きの確認が取れていない状態でアップロードされました。" +
+      "下調べからやり直して、確認画面で上書きに同意してください。",
+    reprepare: true,
+  },
+  blueprint_mismatch: {
+    hint:
+      "確認画面で見せたアバターと、いまシーンにあるアバターが食い違っています。" +
+      "下調べからやり直して、どのアバターを上書きするのか確認し直してください。",
+    reprepare: true,
+  },
+
+  // --- 同意 -----------------------------------------------------------------
+  not_agreed: {
+    hint:
+      "著作権所有の同意が取れていません。下調べからやり直して、" +
+      "確認画面の同意文に同意してください。",
+    reprepare: true,
+  },
+
+  // --- 入力 -----------------------------------------------------------------
+  missing_name: {
+    hint: "新規作成にはアバター名が必要です。名前を入れてからやり直してください。",
+    reprepare: true,
+  },
+  missing_thumbnail: {
+    hint:
+      "新規作成にはサムネイルが必要です。プレビューパネルで一度撮影すると、" +
+      "その画像がサムネイルとして使われます。",
+    reprepare: true,
+  },
+
+  // --- ビルド・アップロード -------------------------------------------------
+  builder_unavailable: {
+    hint:
+      "VRChat SDKのビルダーを取得できませんでした。" +
+      "SDKのバージョンやプロジェクトの状態を確認してください。",
+    reprepare: true,
+  },
+  agreement_failed: {
+    hint: "VRChat APIへの同意の送信に失敗しました。時間をおいてやり直してください。",
+    reprepare: true,
+  },
+  build_failed: {
+    hint:
+      "アバターのビルドに失敗しました。" +
+      "VRChat SDKのバリデーション（肩の高さ等）に引っかかっている場合は、" +
+      "下のログに理由が出ていることがあります。",
+    reprepare: true,
+  },
+  upload_failed: {
+    hint:
+      "ビルドはできましたが、VRChatへの送信に失敗しました。" +
+      "通信状態を確認してやり直してください。",
+    reprepare: true,
+  },
+
+  // --- その他 ---------------------------------------------------------------
+  timeout: {
+    hint:
+      "Unity側の制限時間を超えました。採番済みのアバターレコードはbackendが削除します。" +
+      "時間をおいてやり直してください。",
+    reprepare: true,
+  },
+  internal_error: {
+    hint: "想定外のエラーです。下のログを添えて報告してください。",
+  },
+};
+
+/** 結果JSONすら受け取れなかった場合（Unityが結果を書く前に死んだ） */
+const NO_RESULT_HINT =
+  "Unityが結果を返す前に終了しました。ジョブのログに理由が出ていることがあります。" +
+  "採番済みのアバターレコードが残っていた場合はbackendが自動で削除します。";
+
+export function UploadErrorNotice({
+  failure,
+  onReprepare,
+}: {
+  failure: UploadFailure;
+  onReprepare?: () => void;
+}) {
+  const { phase, result, reason } = failure;
+  const guidance = result ? GUIDANCE[result.errorCode] : undefined;
+
+  const title =
+    phase === "prepare"
+      ? "アップロードの下調べに失敗しました"
+      : "アップロードに失敗しました";
+
+  return (
+    <div className={styles.error} role="alert">
+      <span className={styles.errorTitle}>
+        {title}
+        {result?.errorCode ? `（${result.errorCode}）` : ""}
+      </span>
+      <span className={styles.errorDetail}>{result?.error || reason}</span>
+
+      <span className={styles.errorDetail}>
+        {result ? (guidance?.hint ?? "下のログを確認してください。") : NO_RESULT_HINT}
+      </span>
+
+      {result?.errorCode === "ambiguous_target" && result.candidates.length > 0 && (
+        <span className={styles.errorDetail}>
+          候補: {result.candidates.join(" / ")}
+        </span>
+      )}
+
+      {result?.errorCode === "not_owner" && result.remote.authorName && (
+        <span className={styles.errorDetail}>
+          このアバターの作者: {result.remote.authorName}
+        </span>
+      )}
+
+      {onReprepare && (!result || guidance?.reprepare) && (
+        <button type="button" className={styles.retry} onClick={onReprepare}>
+          下調べからやり直す
+        </button>
+      )}
+    </div>
+  );
+}

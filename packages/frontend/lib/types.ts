@@ -221,3 +221,118 @@ export type PropertyEdit = {
   type: string;
   value: string;
 };
+
+// ---------------------------------------------------------------------------
+// VRChatアバターのアップロード（Phase 3）
+//
+// backend側の型は packages/backend/src/unity/upload.ts の UploadResult。
+// 実体はUnityが書いた結果JSONで、仕様は
+// dev/active/phase3-vrchat-upload-impl/tasks.md の「結果JSON」にある。
+// ---------------------------------------------------------------------------
+
+/** `GET /api/upload/result/:phase` の phase */
+export type UploadPhase = "prepare" | "execute" | "delete-record";
+
+/** Unityの -buildTarget。VRChatが受け付けるのはこの2つだけ */
+export type UploadBuildTarget = "Win64" | "Android";
+
+/** 上書き対象のリモートアバター（`mode === "overwrite"` のときだけ意味を持つ） */
+export type UploadRemoteAvatar = {
+  id: string;
+  name: string;
+  description: string;
+  releaseStatus: string;
+  version: number;
+  /** UTC（末尾Z付き）。Unity側で Kind を明示してから渡している */
+  updatedAt: string;
+  thumbnailImageUrl: string;
+  authorId: string;
+  authorName: string;
+  ownedByCurrentUser: boolean;
+};
+
+/**
+ * `GET /api/upload/result/:phase`。
+ *
+ * **成功・失敗にかかわらず必ず1つ書かれる**（起動時に古いものは消される）。
+ * 404は「まだ実行していない」か「結果を書く前にUnityが死んだ」。
+ */
+export type UploadResult = {
+  phase: string;
+  ok: boolean;
+  /** 失敗時のみ。UIの出し分けはこれで行う（UploadErrorNotice） */
+  errorCode: string;
+  /** 日本語のメッセージ。そのまま表示できる */
+  error: string;
+
+  scenePath: string;
+  /** 自動選択でも必ず埋まる。executeにそのまま渡せる */
+  targetId: string;
+  targetName: string;
+  /** ambiguous_target のときだけ候補名が入る */
+  candidates: string[];
+
+  buildTarget: string;
+  platform: string;
+
+  loggedIn: boolean;
+  userDisplayName: string;
+  canPublishAvatars: boolean;
+
+  mode: "create" | "overwrite" | string;
+  /** createのprepareでは空。executeでは採番したid */
+  blueprintId: string;
+  /** VRChat SDKの著作権同意文（原文）。**全文をユーザーに見せる** */
+  agreementText: string;
+  remote: UploadRemoteAvatar;
+
+  uploaded: boolean;
+  avatarUrl: string;
+  version: number;
+  bundleBytes: number;
+  blueprintIdSaved: boolean;
+  /** 空でなければbackendが DeleteAvatarRecord で消す（frontendは触らない） */
+  orphanRecordId: string;
+
+  recordMs: number;
+  agreeMs: number;
+  buildMs: number;
+  uploadMs: number;
+  totalMs: number;
+};
+
+/** `POST /api/upload/execute` の info（アバターの表示情報） */
+export type UploadInfo = {
+  name?: string;
+  description?: string;
+  tags?: string[];
+  releaseStatus?: "private" | "public";
+  /** 省略時はbackendが直近のプレビュー撮影の画像を使う */
+  thumbnailPath?: string;
+};
+
+/** `POST /api/upload/prepare` のリクエスト */
+export type UploadPrepareRequest = {
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  buildTarget?: UploadBuildTarget;
+};
+
+/**
+ * `POST /api/upload/execute` のリクエスト。
+ *
+ * `agreed` は**ブラウザでユーザーが同意文を読んで承諾したこと**の表明で、
+ * プログラムから勝手に立ててはいけない（決定事項）。
+ * `allowOverwrite` と `expectedBlueprintId` は片方だけだとAPIが400を返す。
+ */
+export type UploadExecuteRequest = {
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  buildTargets?: UploadBuildTarget[];
+  agreed: true;
+  allowOverwrite?: boolean;
+  expectedBlueprintId?: string;
+  info?: UploadInfo;
+};

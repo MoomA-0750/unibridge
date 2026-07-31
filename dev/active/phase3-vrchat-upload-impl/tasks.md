@@ -73,7 +73,44 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
 | B6 | `deleteAvatarRecord` でB5のアバターを削除 | 成功。2.3秒 |
 | B7 | タイムアウト90秒で `execute` をkill | **Unityを落とし、採番済みレコードを自動削除** |
 
-## 3. 著作権同意のUI導線（未着手）
+## 3. 著作権同意のUI導線（2026-08-01 完了）
+
+- [x] `lib/types.ts` に結果JSONの型（`UploadResult` 他）とリクエスト型を追加
+- [x] `lib/api.ts` に `submitUploadPrepare` / `submitUploadExecute` / `fetchUploadResult`
+- [x] `app/context/UploadContext.tsx` … prepare → 確認 → execute の状態機械。
+      **`agreed: true` を立てるのは `agreeAndExecute` だけ**で、
+      呼べるのは `stage === "confirming"`（＝ダイアログが出ている）ときに限る
+- [x] providerはパネルの外（`ProjectWorkspace`）に置く。executeは約3分かかり、
+      dockviewのタブを切り替えるとパネルはアンマウントされるため
+- [x] `app/components/UploadAgreementDialog.tsx` … **同意文を全文表示**。
+      チェックを入れるまでアップロードのボタンは押せない
+- [x] 上書きのときはリモートのアバター名・ver・最終更新（ローカル時刻＋UTC）・
+      公開範囲・Blueprint IDを出し、**同意とは別のチェック**で確認を取る
+- [x] `execute` には prepare の結果の `scenePath` / `targetId` をそのまま渡す
+      （確認したものと違うアバターを上げないため）。上書きなら
+      `allowOverwrite` + `expectedBlueprintId` を自動で付ける
+- [x] 送る内容（名前・説明・公開範囲・サムネイル）は **prepare の時点で確定**させ、
+      ダイアログ表示中は入力欄をロックする
+- [x] `app/components/UploadErrorNotice.tsx` … `errorCode` ごとの出し分け（20件）。
+      `not_logged_in` は「ホストのUnityをGUIで開いてSDKでログインし直す」導線
+- [x] 結果JSONが無い場合（Unityが結果を書く前に死んだ）の文言と再試行導線
+- [x] 進捗表示（`progress <build|upload> <0-100|-> <status>` をパース。
+      ビルドは百分率が無いので不定バー）
+- [x] `app/components/UploadPanel.tsx` … **タスク5の器としての最小構成**
+      （シーン選択・アバター名・確認ボタン・進捗・ログ・成功表示）
+- [x] `DockviewShell` の `EDITOR_PANELS` に「アップロード」タブを追加
+- [x] gco実機・実ブラウザで検証（下記）
+
+### 検証結果（gco実機・実ブラウザ、2026-08-01）
+
+| | 内容 | 結果 |
+|---|---|---|
+| U1 | `Def.unity` で確認 → 新規作成ダイアログ | 同意文が全文出る。**名前未入力なのでボタンは押せない**（同意チェックを入れても） |
+| U2 | `base.unity`（実アバター）で確認 | 「Plum Base」ver 7 → ver 8 / 最終更新 2026-05-24 14:15:39（UTC付き）を表示。**チェック2つが揃うまで押せない**。取りやめて終了 |
+| U3 | `base 1.unity` で新規アップロードを完走 | **成功**。ジョブ87.5秒（ビルド42.3秒 / 送信43.8秒）。8.7MB・ver 2 |
+| U4 | U3のアバターを `DeleteAvatarRecord` で削除 | 成功。2.3秒 |
+| U5 | 下調べ中にUnityをkill（結果JSONが無い経路） | 「Unityが結果を返す前に終了しました」＋Unityログ抜粋＋再試行ボタン |
+| U6 | U5の「下調べからやり直す」 | prepareが走り直して確認ダイアログが出る |
 
 ## 4. バリデーション失敗の可視化（未着手）
 

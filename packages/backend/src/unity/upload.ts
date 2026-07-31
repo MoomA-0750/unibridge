@@ -430,7 +430,11 @@ function writeUploadInfo(info: UploadInfo, onLog: (line: string) => void): strin
     name: info.name ?? "",
     description: info.description ?? "",
     tags: info.tags ?? [],
-    releaseStatus: info.releaseStatus ?? "private",
+    // 空欄のまま渡す。Unity側が「新規なら private / 上書きならリモートの現在値」に
+    // 倒す（tasks.mdの「上書きでは空欄はリモートの現在値を引き継ぐ」）。
+    // ここで "private" を埋めてしまうと、指定していないのに
+    // **公開中のアバターを上書きした瞬間に非公開へ変わる**
+    releaseStatus: info.releaseStatus ?? "",
     thumbnailPath,
   };
 

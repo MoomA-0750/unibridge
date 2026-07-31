@@ -644,6 +644,206 @@
 }
 
 /* ---------------------------------------------------------------------------
+   アップロード（VRChatアバター）
+--------------------------------------------------------------------------- */
+
+.uploadField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.uploadField input {
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* ビルドは百分率を持たないので、進んでいることだけを見せる */
+.uploadProgressIndeterminate {
+  animation: uploadPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes uploadPulse {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.uploadResult {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--ok);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.uploadResultTitle {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------
+   アップロード前の確認ダイアログ（著作権同意）
+
+   パネルではなく画面全体に出す。同意を求めている最中にタブ切り替えで
+   消えてしまわないようにするため。
+--------------------------------------------------------------------------- */
+
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgb(0 0 0 / 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal {
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 16px;
+  width: min(640px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.modalTitle {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.modalFacts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.modalFacts dt {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.modalFacts dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+.modalMono {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+
+/* 上書きの確認。「いつ更新された何を上書きするのか」を出す場所 */
+.modalWarn {
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.modalWarnTitle {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.modalMissing {
+  color: var(--danger);
+}
+
+/* 同意文は要約せず全文を出す。長文でもここだけスクロールする */
+.agreementBlock {
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.agreementLabel {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.agreementText {
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.agreementTranslation {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.modalCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.modalCheck input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.modalPrimary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 6px 16px;
+  min-height: 32px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.modalPrimary:disabled {
+  background: var(--raised);
+  color: var(--muted);
+  border-color: var(--border-strong);
+  cursor: default;
+}
+
+/* ---------------------------------------------------------------------------
    状態表示
 --------------------------------------------------------------------------- */
 

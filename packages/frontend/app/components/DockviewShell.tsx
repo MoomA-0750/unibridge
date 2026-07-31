@@ -13,6 +13,7 @@ import { VpmPanel } from "./VpmPanel";
 import { GitPanel } from "./GitPanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
+import { UploadPanel } from "./UploadPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -93,6 +94,16 @@ function HierarchyDockPanel() {
   );
 }
 
+function UploadDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <UploadPanel key={current.id} />
+    </div>
+  );
+}
+
 const components = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -100,6 +111,7 @@ const components = {
   git: GitDockPanel,
   preview: PreviewDockPanel,
   hierarchy: HierarchyDockPanel,
+  upload: UploadDockPanel,
 };
 
 export type PanelId = keyof typeof components;
@@ -129,6 +141,7 @@ export const MANAGE_PANELS: PanelSpec[] = [
 export const EDITOR_PANELS: PanelSpec[] = [
   { id: "hierarchy", title: "Hierarchy" },
   { id: "preview", title: "プレビュー" },
+  { id: "upload", title: "アップロード" },
   { id: "files", title: "ファイル" },
   { id: "git", title: "Git" },
 ];
