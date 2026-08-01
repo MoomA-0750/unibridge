@@ -222,11 +222,18 @@ export function startWorker() {
 
           const failed = outcomes.find((o) => !o.result?.ok);
           if (failed) {
+            // バリデーション失敗の理由は結果JSONに入らない（SDKが例外に載せない）。
+            // Unityログから拾えていればここに添える。失敗理由が
+            // 「Avatar validation failed」だけで終わらないようにするため
+            const issues = failed.logIssues?.length
+              ? `: ${failed.logIssues.join(" / ")}`
+              : "";
+
             // アップロードは押した本人が結果を待っている操作なので、失敗は
             // ジョブの失敗として出す（理由は結果JSONの errorCode / error）
             throw new Error(
               failed.result
-                ? `${failed.buildTarget}: ${failed.result.errorCode} — ${failed.result.error}`
+                ? `${failed.buildTarget}: ${failed.result.errorCode} — ${failed.result.error}${issues}`
                 : `${failed.buildTarget}: Unityが結果を返しませんでした` +
                   (failed.logExcerpt ? `: ${failed.logExcerpt}` : "")
             );

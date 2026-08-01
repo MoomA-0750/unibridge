@@ -33,11 +33,150 @@ const NOISE_PATTERNS = [
 const MAX_ERROR_LINES = 15;
 const MAX_TAIL_LINES = 20;
 
+// ---------------------------------------------------------------------------
+// マーカー行に続けて出力される「理由」を拾う
+//
+// VRChat SDKのバリデーション失敗は、理由が例外にもAPIにも乗らない。
+// `ValidationException.Errors` に理由が全部入っているのに、SDKの `AvatarValidation`
+// が `errorTask.TrySetResult(e.Message)` としているため、呼び出し元には
+// `BuilderException("Avatar validation failed")` しか届かない
+// （dev/done/phase3-vrchat-upload/findings.md の罠7）。
+// 一方 `CheckAvatarForValidationIssues` は投げる前に
+//
+//   Debug.LogError("Encountered the following validation issues during build:");
+//   foreach (var error in validationException.Errors) Debug.LogError(error);
+//
+// としているので、**理由はUnityのログからしか取れない**。
+//
+// ただし「マーカーの直後の行」を素直に読むことはできない。Unityのログは
+// Debug.Log 1件につき
+//
+//   メッセージ → スタックトレース → 空行 → (Filename: ... Line: N) → 空行
+//
+// の順に書かれるため、直後の行はスタックトレースの1行目になる（実測）。
+// そこでログを「1件のログ＝1エントリ」に分解し、**マーカーと同じ呼び出し元から
+// 続けて出力されたエントリ**のメッセージだけを理由として拾う。
+// 同じ呼び出し元かどうかで見るのは、SDKが上記のとおり同じメソッドの中の
+// 連続した `Debug.LogError` で出しているため。無関係な後続のログを
+// 巻き込まずに済む。
+// ---------------------------------------------------------------------------
+
+type ContextMarker = {
+  /** この行を見つけたら、続くエントリを理由として拾う */
+  pattern: RegExp;
+  /** 抜粋に付ける見出し（日本語でそのまま出す） */
+  label: string;
+  /** 拾う理由の上限行数 */
+  maxIssues: number;
+};
+
+const CONTEXT_MARKERS: ContextMarker[] = [
+  {
+    pattern: /^Encountered the following validation issues during build:/,
+    label: "VRChat SDKのバリデーションで見つかった問題",
+    maxIssues: 20,
+  },
+];
+
+/** スタックトレースの1行（`UnityEngine.Debug:LogError (object)` / `Foo.Bar:Baz () (at x.cs:1)`） */
+const STACK_FRAME = /^\S+:\S+\s*\(/;
+
+/** 1件のログの終わりに入る行 */
+const LOG_ENTRY_FOOTER = /^\(Filename:/;
+
+/** スタックトレースの先頭に必ず並ぶ Debug 自身のフレーム。呼び出し元はこれより後ろ */
+const DEBUG_FRAME = /^UnityEngine\.(StackTraceUtility|DebugLogHandler|Logger|Debug):/;
+
+/**
+ * フレーム末尾の `(at ファイル:行)`。
+ *
+ * **行番号まで込みで比べてはいけない。** マーカーと理由はSDKの同じメソッドの中の
+ * 別々の行（`:2964` と `:2967`）から出ているので、外さないと同一視できない（実測）。
+ */
+const FRAME_LOCATION = /\s*\(at [^)]*\)\s*$/;
+
+type LogEntry = {
+  /** メッセージ本文（複数行のこともある） */
+  message: string[];
+  /** Debug の内部フレームを除いた最初のフレーム＝どのメソッドから出したログか */
+  caller: string | null;
+  /** 次のエントリの先頭 index */
+  next: number;
+};
+
+/** ログの `start` 行目から1件分を読む */
+function readLogEntry(all: string[], start: number): LogEntry {
+  const message: string[] = [];
+  let i = start;
+
+  for (; i < all.length; i++) {
+    const line = all[i].trim();
+    if (!line || STACK_FRAME.test(line) || LOG_ENTRY_FOOTER.test(line)) break;
+    message.push(line);
+  }
+
+  let caller: string | null = null;
+  for (; i < all.length; i++) {
+    const line = all[i].trim();
+    if (!STACK_FRAME.test(line)) break;
+    if (!caller && !DEBUG_FRAME.test(line)) caller = line.replace(FRAME_LOCATION, "");
+  }
+
+  // 空行と (Filename: ...) を読み飛ばして次のエントリの先頭に付ける
+  for (; i < all.length; i++) {
+    const line = all[i].trim();
+    if (line && !LOG_ENTRY_FOOTER.test(line)) break;
+  }
+
+  return { message, caller, next: i };
+}
+
+type MarkerContext = { label: string; reasons: string[] };
+
+/** マーカー行に続く理由を拾う。見つからなければ空配列 */
+function collectMarkerContexts(all: string[]): MarkerContext[] {
+  const contexts: MarkerContext[] = [];
+
+  for (let i = 0; i < all.length; i++) {
+    const line = all[i].trim();
+    const marker = CONTEXT_MARKERS.find((m) => m.pattern.test(line));
+    if (!marker) continue;
+
+    const head = readLogEntry(all, i);
+    const reasons: string[] = [];
+    let cursor = head.next;
+
+    while (cursor < all.length && reasons.length < marker.maxIssues) {
+      const entry = readLogEntry(all, cursor);
+      if (entry.message.length === 0) break;
+      // マーカーと違う場所から出たログはもう理由ではない
+      if (head.caller && entry.caller !== head.caller) break;
+      reasons.push(...entry.message);
+      cursor = entry.next;
+      // スタックトレースが無いログ（Unityの設定次第）では続きを判別できないので、
+      // 直後の1件だけを拾って止める。取りすぎて無関係な行を理由に見せない
+      if (!head.caller) break;
+    }
+
+    if (reasons.length > 0) {
+      contexts.push({ label: marker.label, reasons });
+    }
+    i = Math.max(i, cursor - 1);
+  }
+
+  return contexts;
+}
+
 type UnityLogExcerpt = {
   /** 原因として最も確からしい1行（Errorメッセージに載せる） */
   summary: string | null;
   /** ユーザーに提示する抜粋行 */
   lines: string[];
+  /**
+   * マーカー行に続けて出力された理由（バリデーション失敗の内訳など）。
+   * 例外にもAPIにも乗らないので、ここが唯一の情報源になる
+   */
+  issues: string[];
 };
 
 /**
@@ -45,17 +184,26 @@ type UnityLogExcerpt = {
  * ログが巨大（数万行）になるため全部は返さない。
  */
 export function extractUnityLogExcerpt(logPath: string): UnityLogExcerpt {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(logPath, "utf-8");
-  } catch {
-    return { summary: null, lines: [`(Unityのログを読めませんでした: ${logPath})`] };
+  const all = readLogLines(logPath);
+  if (!all) {
+    return {
+      summary: null,
+      lines: [`(Unityのログを読めませんでした: ${logPath})`],
+      issues: [],
+    };
   }
 
-  const all = raw.split(/\r?\n/);
   const errors = all.filter((l) => ERROR_PATTERNS.some((re) => re.test(l)));
+  const contexts = collectMarkerContexts(all);
+  const issues = contexts.flatMap((c) => c.reasons);
 
   const lines: string[] = [];
+
+  // 理由が取れているなら最初に出す。エラー行の羅列より読む価値がある
+  for (const context of contexts) {
+    lines.push(`--- ${context.label} ---`);
+    lines.push(...context.reasons);
+  }
 
   if (errors.length > 0) {
     lines.push("--- Unityログ中のエラー ---");
@@ -63,9 +211,9 @@ export function extractUnityLogExcerpt(logPath: string): UnityLogExcerpt {
     if (errors.length > MAX_ERROR_LINES) {
       lines.push(`(ほか${errors.length - MAX_ERROR_LINES}件のエラー行は省略)`);
     }
-  } else {
-    // エラーらしき行を拾えなかった場合のみ末尾を出す。
-    // エラーが取れているのに末尾も足すと、Unityの終了時統計で埋まって読みにくい
+  } else if (issues.length === 0) {
+    // エラーらしき行も理由も拾えなかった場合のみ末尾を出す。
+    // 取れているのに末尾も足すと、Unityの終了時統計で埋まって読みにくい
     const tail = all
       .filter((l) => l.trim() && !NOISE_PATTERNS.some((re) => re.test(l)))
       .slice(-MAX_TAIL_LINES);
@@ -75,5 +223,30 @@ export function extractUnityLogExcerpt(logPath: string): UnityLogExcerpt {
 
   lines.push(`(全文: ${logPath})`);
 
-  return { summary: errors.length > 0 ? errors[0].trim() : null, lines };
+  // 理由が取れているならそれを要約にする。「Avatar validation failed」のような
+  // 何も言っていないエラー行より、「肩の高さが20cm未満」の方が原因そのもの
+  const summary = issues[0] ?? (errors.length > 0 ? errors[0].trim() : null);
+
+  return { summary, lines, issues };
+}
+
+/**
+ * マーカー行に続く理由だけを拾う。
+ *
+ * 結果JSON（errorCode入り）が書けている失敗では、ログ全体の抜粋を出すと
+ * 900KBのUnityログから拾った無関係な `Exception:` 行まで並んでしまう。
+ * 「例外に乗らない理由」だけが欲しい場合はこちらを使う。
+ */
+export function extractUnityLogIssues(logPath: string): string[] {
+  const all = readLogLines(logPath);
+  if (!all) return [];
+  return collectMarkerContexts(all).flatMap((c) => c.reasons);
+}
+
+function readLogLines(logPath: string): string[] | null {
+  try {
+    return fs.readFileSync(logPath, "utf-8").split(/\r?\n/);
+  } catch {
+    return null;
+  }
 }

@@ -1,7 +1,8 @@
-# findings — タスク1（Unity側 `UploadAvatar`）／タスク2（backend）／タスク3（同意UI）
+# findings — タスク1（Unity側 `UploadAvatar`）／タスク2（backend）／タスク3（同意UI）／タスク4（バリデーション失敗の可視化）
 
 タスク2の分は「# findings — タスク2」以降、
-タスク3の分は「# findings — タスク3」以降にある。
+タスク3の分は「# findings — タスク3」以降、
+タスク4の分は「# findings — タスク4」以降にある。
 
 ---
 
@@ -525,3 +526,135 @@ Unity側の上書き経路が
 - `Assets/Scene/base 1.unity` は再びsha256一致で復元（`blueprintId` の記述0件）
 - 資格情報は退避前とsha256一致で復元。**ユーザーの再ログインは不要**
 - 実アバター `Plum Base` は**このセッションで一度も上書きしていない**
+
+---
+
+# findings — タスク4（バリデーション失敗の可視化）
+
+**理由がUIに出るところまで実測で通した。**
+変更は backend 3ファイル（`unity/log.ts`・`unity/upload.ts`・`jobs/worker.ts`）と
+frontend 3ファイル（`lib/types.ts`・`UploadErrorNotice.tsx`・`ui.module.css`）。
+**Unity側C#は無変更**（結果JSONの仕様も変えていない）。
+
+```
+アップロードに失敗しました（build_failed）
+Avatar validation failed
+ ・This avatar is too short. The minimum is 20cm shoulder height.   ← 足したのはここ
+アバターのビルドに失敗しました。VRChat SDKのバリデーションに引っかかっている場合は…
+```
+
+## 実測（gco実機・実ブラウザ、2026-08-01）
+
+| | 内容 | 結果 |
+|---|---|---|
+| V1 | execute（1回目）でバリデーション失敗を再現 | `build_failed` / `Avatar validation failed`。66.8秒 |
+| V2 | 実ログを見て抽出を修正 | 下記「同一視の判定が厳しすぎた」 |
+| V3 | execute（2回目） | **ブラウザに理由が出た**。SSEログ・`failedReason` にも載った。66.9秒 |
+
+失敗の作り方は**ファイルを一切動かしていない**。`base 1.unity` の PrefabInstance に
+ルートTransformの `m_LocalScale` オーバーライド（0.01）を足しただけ。
+Prefab退避で `.meta` が再生成されGUIDが変わった過去の事故を踏まないための措置で、
+シーンは検証後にsha256一致で復元した。
+
+`failedReason`（`GET /api/jobs/:id`）:
+
+```
+Win64: build_failed — Avatar validation failed: This avatar is too short. The minimum is 20cm shoulder height.
+```
+
+## 実装で分かったこと
+
+### 1. 「マーカーの直後の行」は素直には取れない
+
+調査の申し送りは「`Encountered the following validation issues during build:` の
+**直後の行**を拾えばよい」だったが、**実ログはそうなっていなかった**。
+Unityのログは Debug.Log 1件につきこの順で書かれる（GUIモード・batchmodeとも）:
+
+```
+Encountered the following validation issues during build:      ← マーカー
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at …)      ← 直後はスタックトレース
+… （フレームが30行ほど続く）
+(Filename: …/VRCSdkControlPanelAvatarBuilder.cs Line: 2964)
+
+This avatar is too short. The minimum is 20cm shoulder height. ← 理由はここ
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at …)
+```
+
+そこでログを「1件のログ＝1エントリ（メッセージ＋スタックトレース＋`(Filename:`）」に
+分解し、**マーカーと同じ呼び出し元から続けて出たエントリのメッセージ**を理由として拾う。
+SDKが同じメソッド内の連続した `Debug.LogError` で出しているため
+（`Debug.LogError(マーカー)` → `foreach(Errors) Debug.LogError(error)`）、
+この条件なら**後続の無関係なログを巻き込まない**。実際 `[UnibridgeUpload] result …` の
+直前で正しく止まっている。
+
+### 2. 【1回目の実行で踏んだ】呼び出し元の同一視に行番号を含めてはいけない
+
+最初の実装はフレームの文字列をそのまま比較していたため、**1回目の実機実行で
+理由を1件も拾えなかった**。マーカーと理由は同じメソッドの**別の行**から出ている:
+
+```
+…/<<Build>g__AvatarValidation|1>d:MoveNext () (at …AvatarBuilder.cs:2964)   ← マーカー
+…/<<Build>g__AvatarValidation|1>d:MoveNext () (at …AvatarBuilder.cs:2967)   ← 理由
+```
+
+末尾の `(at ファイル:行)` を外してから比較する形に直した。
+
+**教訓**: 合成したログで先に通してしまい、それを根拠に進めたのが誤り。
+合成した検体は自分の想定をそのまま写すので、想定が外れている箇所は
+絶対に検出できない。**実ログを取ってから判定条件を決めるべきだった**
+（Phase 2の「実機で確認したと書いてもその確認がどの範囲をカバーしていたかまで
+残さないと後から誤った安心材料になる」と同じ穴）。
+
+### 3. 拾った理由は「結果を読むとき」に足す
+
+`readUploadResult()` が **`ok === false` のときだけ**ログから拾って
+`logIssues` に足す。こうすると
+
+- `GET /api/upload/result/:phase`（frontendが読む経路）
+- `finishOutcome()`（ジョブのログとworkerの例外メッセージ）
+
+の両方が同じ1か所を通るので、片方だけ理由が出ないという状態が作れない。
+ログはフェーズごとに起動時に消されるので、前回の実行の理由を読むこともない。
+
+`UploadResult` に `logIssues?: string[]` を足したが、これは
+**Unity側が書かない欄**なので、型のコメントとtasks.mdの結果JSON仕様の両方に明記した。
+
+### 4. `extractUnityLogExcerpt()` の既存の挙動は変えていない
+
+- 理由が取れた場合は先頭に `--- VRChat SDKのバリデーションで見つかった問題 ---` を出す
+- 理由が取れた場合は**末尾20行を出さない**（既存の「エラー行が取れたら末尾は出さない」
+  と同じ理由。Unityの終了時統計で埋まる）
+- 要約（`summary` → `Unity exited with code N: …`）は理由があればそちらを優先する。
+  「Avatar validation failed」より「肩の高さが20cm未満」の方が原因そのもの
+- マーカーが無いログでの出力は従来と1バイトも変わらない（成功時の実ログで確認）
+
+### 5. バリデーション失敗でもビルドは最後まで走る（調査時の記録どおり）
+
+```
+progress build - Validating the Avatar
+build error: Avatar validation failed      ← ここで失敗は確定している
+progress build - Creating an Asset Bundle
+…
+progress build - Build Complete            ← それでも最後まで進む
+```
+
+`errorTask` が先に立つので結果としては失敗が返るが、**66秒は消費される**。
+SDK側の作りなのでunibridgeでは短縮できない。
+
+## 残したもの・気になっていること
+
+- 拾えるのは**バリデーション失敗だけ**（マーカーは1件しか登録していない）。
+  他に「例外に乗らない理由」が見つかったら `CONTEXT_MARKERS` に足す形で増やせる
+- 理由が複数ある場合の表示は未実測（今回は1件しか出なかった）。
+  20件で打ち切り、`<ul>` で並ぶだけなので破綻はしないはず
+- `errorCode` 20件のうち画面で実際に出したのは `not_logged_in` /
+  「結果JSONが無い」/ **`build_failed`** の3つになった
+
+## 後始末
+
+- 採番されたレコード（`avtr_15c47bb1-…` / `avtr_e64959d2-…`）は**2件ともUnityが削除済み**。
+  結果JSONの `orphanRecordId` も空で、backendの掃除も走っていない
+- `Assets/Scene/base 1.unity` はバックアップからsha256一致で復元
+  （検証中にUnityがシーンを保存して1125行増えていたが、復元後は検証前の29行差分に戻った）
+- 実アバターには触れていない
+- アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にさらに2件増えた（各8MB前後）

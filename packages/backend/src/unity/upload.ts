@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import { extractUnityLogIssues } from "./log.js";
 import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
 
 // ---------------------------------------------------------------------------
@@ -81,6 +82,15 @@ export type UploadResult = {
   buildMs: number;
   uploadMs: number;
   totalMs: number;
+
+  /**
+   * **Unity側は書かない。backendがログから拾って足す欄**（タスク4）。
+   *
+   * バリデーション失敗の理由はSDKが例外を握り潰すので、`error` には
+   * 「Avatar validation failed」しか入らない。理由はUnityのログにしか出ないため、
+   * 失敗した結果を読むときにログから拾って添える。
+   */
+  logIssues?: string[];
 };
 
 /** 1プラットフォーム分の実行結果。結果JSONが書かれなかった場合は result が null */
@@ -91,6 +101,11 @@ export type UploadRunOutcome = {
   result: UploadResult | null;
   /** 結果JSONを読めなかった場合の理由（Unityログからの抜粋） */
   logExcerpt?: string;
+  /**
+   * Unityログからしか取れない失敗の理由（バリデーションの内訳）。
+   * `result.error` が「Avatar validation failed」しか言わない場合の唯一の手がかり
+   */
+  logIssues?: string[];
 };
 
 // ---------------------------------------------------------------------------
@@ -117,13 +132,28 @@ function logPathFor(phase: string, buildTarget?: string): string {
   return path.join(uploadDir(), `${name}.log`);
 }
 
-/** 結果JSONを読む。無ければ null（＝結果を書く前にUnityが死んだ） */
+/**
+ * 結果JSONを読む。無ければ null（＝結果を書く前にUnityが死んだ）。
+ *
+ * 失敗している場合は、**例外にもAPIにも乗らない理由**をUnityのログから拾って
+ * `logIssues` に足す（バリデーション失敗の内訳。タスク4）。ログはこのフェーズの
+ * 起動時に消されているので、前回の実行の理由を読むことはない。
+ */
 export function readUploadResult(phase: string, buildTarget?: string): UploadResult | null {
+  let result: UploadResult;
   try {
-    return JSON.parse(fs.readFileSync(resultPathFor(phase, buildTarget), "utf-8")) as UploadResult;
+    result = JSON.parse(
+      fs.readFileSync(resultPathFor(phase, buildTarget), "utf-8")
+    ) as UploadResult;
   } catch {
     return null;
   }
+
+  if (!result.ok) {
+    const issues = extractUnityLogIssues(logPathFor(phase, buildTarget));
+    if (issues.length > 0) result.logIssues = issues;
+  }
+  return result;
 }
 
 /**
@@ -460,10 +490,23 @@ function finishOutcome(
   if (result) {
     if (result.ok) {
       onLog(`[Upload] ${phase} 成功 (${(result.totalMs / 1000).toFixed(1)}秒)`);
-    } else {
-      onLog(`[Upload] ${phase} 失敗: ${result.errorCode} — ${result.error}`);
+      return { buildTarget, exitCode: run.exitCode, timedOut: run.timedOut, result };
     }
-    return { buildTarget, exitCode: run.exitCode, timedOut: run.timedOut, result };
+
+    onLog(`[Upload] ${phase} 失敗: ${result.errorCode} — ${result.error}`);
+    // SDKが握り潰した理由をログから拾えていたら、そのまま進捗ログにも出す。
+    // 「失敗の理由を握り潰さない」（Phase 0以来の方針）はUIに出す前に
+    // ジョブのログで成立させておく
+    for (const issue of result.logIssues ?? []) {
+      onLog(`[Upload] 理由: ${issue}`);
+    }
+    return {
+      buildTarget,
+      exitCode: run.exitCode,
+      timedOut: run.timedOut,
+      result,
+      logIssues: result.logIssues,
+    };
   }
 
   const excerpt = extractUnityLogExcerpt(logPathFor(phase, buildTarget));
@@ -480,5 +523,6 @@ function finishOutcome(
     timedOut: run.timedOut,
     result: null,
     logExcerpt: excerpt.summary ?? undefined,
+    logIssues: excerpt.issues.length > 0 ? excerpt.issues : undefined,
   };
 }

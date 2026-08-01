@@ -874,6 +874,17 @@
   white-space: pre-wrap;
 }
 
+/* エラー本文に添える理由の箇条書き（バリデーション失敗の内訳など） */
+.errorList {
+  color: var(--foreground);
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  word-break: break-word;
+}
+
 .retry {
   align-self: flex-start;
   background: transparent;

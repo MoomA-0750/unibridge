@@ -299,6 +299,15 @@ export type UploadResult = {
   buildMs: number;
   uploadMs: number;
   totalMs: number;
+
+  /**
+   * **Unityは書かない。backendがUnityのログから拾って足す欄**（タスク4）。
+   *
+   * VRChat SDKはバリデーション失敗の理由を例外に載せないため、`error` は
+   * 「Avatar validation failed」としか言わない。実際の理由（肩の高さ等）は
+   * Unityのログにしか出ないので、失敗時だけbackendが拾って添える
+   */
+  logIssues?: string[];
 };
 
 /** `POST /api/upload/execute` の info（アバターの表示情報） */

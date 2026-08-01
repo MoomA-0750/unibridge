@@ -134,8 +134,9 @@ const GUIDANCE: Record<string, Guidance> = {
   build_failed: {
     hint:
       "アバターのビルドに失敗しました。" +
-      "VRChat SDKのバリデーション（肩の高さ等）に引っかかっている場合は、" +
-      "下のログに理由が出ていることがあります。",
+      "VRChat SDKのバリデーションに引っかかっている場合は理由を上に出しています" +
+      "（出ていない場合は下のログを確認してください）。" +
+      "Unityで修正してからやり直してください。",
     reprepare: true,
   },
   upload_failed: {
@@ -184,6 +185,19 @@ export function UploadErrorNotice({
         {result?.errorCode ? `（${result.errorCode}）` : ""}
       </span>
       <span className={styles.errorDetail}>{result?.error || reason}</span>
+
+      {/*
+        SDKが例外に載せない理由（バリデーションの内訳）。backendがUnityのログから
+        拾ったもので、`error` より具体的なのでエラー本文の直後に出す。
+        ログ欄にも同じ行が流れるが、そこは数十行あるので見落とす
+      */}
+      {result?.logIssues && result.logIssues.length > 0 && (
+        <ul className={styles.errorList}>
+          {result.logIssues.map((issue, i) => (
+            <li key={i}>{issue}</li>
+          ))}
+        </ul>
+      )}
 
       <span className={styles.errorDetail}>
         {result ? (guidance?.hint ?? "下のログを確認してください。") : NO_RESULT_HINT}
