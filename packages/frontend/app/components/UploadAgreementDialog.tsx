@@ -110,7 +110,10 @@ export function UploadAgreementDialog({
               <dd>{remote.name || "（名前なし）"}</dd>
               <dt>バージョン</dt>
               <dd>
-                ver {remote.version} → ver {remote.version + 1}
+                現在 ver {remote.version}
+                <span className={styles.muted}>
+                  （アップロードすると新しいバージョンになります）
+                </span>
               </dd>
               <dt>最終更新</dt>
               <dd>{formatUpdatedAt(remote.updatedAt)}</dd>
@@ -157,7 +160,12 @@ export function UploadAgreementDialog({
             )}
           </dd>
           <dt>サムネイル</dt>
-          <dd className={styles.muted}>直近のプレビュー撮影の画像を使います</dd>
+          <dd className={styles.muted}>
+            {/* 上書きでもサムネイルは必ず送るので、既存の画像は置き換わる。
+                「何が変わるのか」の一部なので確認画面で言い切っておく */}
+            直近のプレビュー撮影の画像
+            {overwrite ? "に差し替わります" : "を使います"}
+          </dd>
         </dl>
 
         {/* --- 著作権同意文（全文） ------------------------------------------ */}
