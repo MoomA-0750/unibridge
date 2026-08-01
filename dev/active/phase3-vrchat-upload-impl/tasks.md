@@ -230,11 +230,41 @@ VRChatアバターアップロード連携の実装。**1セッション1タス�
 **実アバター `Plum Base` には触れていない。** 検証用に作った
 `Assets/Scene/upload-multi-test.unity` と一時スクリプトは削除済み。
 
-### 次のタスク候補（このタスクで見つかったもの）
+## 6. 上書きで「サムネイルを変更しない」を選べるようにする（未着手）
 
-- **上書きで「サムネイルを変更しない」を選べるようにする。**
-  今はbackendが空欄を直近のプレビュー画像で埋めるため必ず送られ、
-  同じ画像だとVRChatが `This file was already uploaded` で拒否する
+**タスク5の実測で見つかった不具合の解消。** ユーザーが次にやると決めた項目
+（2026-08-02）。
+
+### 何が起きているか
+
+- 上書きは Unity側で **情報 → サムネイル → バンドル** の順に送る。
+  サムネイルは `info.thumbnailPath` が空でない限り**必ず送られる**
+- backendの `writeUploadInfo`（`unity/upload.ts`）が
+  `info.thumbnailPath ?? defaultThumbnailPath()` で**空欄を直近のプレビュー画像で埋める**
+  ため、frontendからは「送らない」を表現できない
+- VRChatは**同じ画像の再送を拒否する**（`upload_failed` /
+  `This file was already uploaded`）。しかも `UpdateAvatarImage` で落ちるので
+  **アバター本体は更新されない**（情報だけ反映される部分適用になる）
+- いま失敗していないのは「プレビュー撮影の画像が毎回変わるから」という偶然だけで、
+  **プロジェクト内の固定画像を指定すると2回目の上書きで必ず失敗する**（W10で実測）
+
+### やること
+
+- [ ] backend: `UploadInfo` に `keepThumbnail?: boolean` を足し、立っていたら
+      `thumbnailPath` を**空のまま**渡す（`defaultThumbnailPath()` で埋めない）。
+      `routes/upload.ts` のzodスキーマにも足す
+- [ ] frontend: サムネイルの選択肢に「変更しない（上書きのみ）」を足す
+- [ ] **新規作成では選べない。** 選んだまま新規作成に行くと Unity側が
+      `missing_thumbnail` で止まる（3分待たされる）ので、
+      `UploadAgreementDialog` が `mode === "create"` のときに
+      `missingName` と同じ形で先に止める
+- [ ] 確認ダイアログの「サムネイル」の行を「変更しません」に出し分ける
+- [ ] gco実機で検証（**同じ画像のまま2回上書きして2回とも成功すること**。
+      これが今回の合格条件。実アップロードの前にユーザーに確認を取る）
+
+**Unity側C#は変更不要**（`thumbnailPath` が空なら画像を送らない作りが既にある）。
+
+---
 
 ---
 
