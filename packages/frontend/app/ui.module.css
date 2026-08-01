@@ -647,6 +647,15 @@
    アップロード（VRChatアバター）
 --------------------------------------------------------------------------- */
 
+/* 入力欄が増えた（タスク5）ので、パネル内で縦にスクロールさせる */
+.uploadPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  overflow-y: auto;
+}
+
 .uploadField {
   display: flex;
   flex-direction: column;
@@ -655,13 +664,87 @@
   color: var(--muted);
 }
 
-.uploadField input {
+.uploadField input[type="text"],
+.uploadField textarea,
+.uploadField select {
   background: var(--raised);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   padding: 6px 8px;
   color: var(--foreground);
   font: inherit;
+  font-size: 13px;
+  width: 100%;
+  min-width: 0;
+}
+
+.uploadField textarea {
+  resize: vertical;
+}
+
+/* 入力欄とボタンを横に並べる行（対象アバターの選択など） */
+.uploadRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.uploadRow select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ラジオはスマホでの誤タップを避けるためタップ領域を広く取る */
+.uploadRadio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--foreground);
+  font-size: 13px;
+}
+
+.uploadRadio input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+/* 実際にUnityへ渡すパスを見せる。何が送られるのかを隠さないため */
+.uploadPathHint {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+/* 送るサムネイルの実物。上書きでも必ず置き換わるので現物を出す */
+.uploadThumbnail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--raised);
+  min-height: 72px;
+  padding: 6px;
+  font-size: 12px;
+}
+
+.uploadThumbnail img {
+  max-width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  border-radius: var(--radius);
+}
+
+/* 上書き時に見せるリモートの現在値 */
+.uploadRemote {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
   font-size: 13px;
 }
 

@@ -77,8 +77,19 @@ type UploadContextValue = {
   /** API・SSEレベルの失敗（結果JSON以前の問題） */
   error: unknown;
 
-  /** 下調べを始める。**この時点ではVRChat側は何も変わらない** */
-  prepare: (req: { scenePath?: string; info: UploadInfo }) => void;
+  /**
+   * 下調べを始める。**この時点ではVRChat側は何も変わらない**。
+   *
+   * `targetId`（GlobalObjectId）と `targetPath`（シーンルートからのパス）は
+   * シーンにアバターが複数ある場合の指定（タスク5）。どちらも省略すると
+   * Unity側が自動で選び、複数あれば `ambiguous_target` で候補を返す。
+   */
+  prepare: (req: {
+    scenePath?: string;
+    targetId?: string;
+    targetPath?: string;
+    info: UploadInfo;
+  }) => void;
   /**
    * ユーザーが同意文を読んで承諾した。**ここで初めて execute を投げる。**
    * confirming 以外では何もしない（プログラムからの自動同意を防ぐ）。
@@ -157,7 +168,12 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const prepare = useCallback(
-    (req: { scenePath?: string; info: UploadInfo }) => {
+    (req: {
+      scenePath?: string;
+      targetId?: string;
+      targetPath?: string;
+      info: UploadInfo;
+    }) => {
       if (busyRef.current) return;
       busyRef.current = true;
 
@@ -176,7 +192,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         ]);
 
         try {
-          const job = await submitUploadPrepare({ scenePath: req.scenePath });
+          const job = await submitUploadPrepare({
+            scenePath: req.scenePath,
+            targetId: req.targetId,
+            targetPath: req.targetPath,
+          });
           const outcome = await followJob(job.id, appendLog);
           const result = await fetchUploadResult("prepare").catch(() => null);
 
@@ -267,9 +287,13 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   }, [stage, prepared, info, appendLog]);
 
   const cancel = useCallback(() => {
-    // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない
+    // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。
+    //
+    // **prepared は消さない。** 上書きのときにパネルが「リモートの現在値」を
+    // 見せて入力欄へ取り込ませるため（タスク5）。stageがidleに落ちるので
+    // ダイアログは閉じるし、agreeAndExecute は confirming でしか動かないので、
+    // 残っている prepared が勝手にアップロードに使われることはない
     setStage("idle");
-    setPrepared(null);
     setLog((prev) => [...prev, "アップロードを取りやめました（VRChat側には何も作られていません）"]);
   }, []);
 

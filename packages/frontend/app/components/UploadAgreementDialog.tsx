@@ -159,11 +159,28 @@ export function UploadAgreementDialog({
               <ReleaseStatusLabel status="private" />
             )}
           </dd>
+          <dt>タグ</dt>
+          <dd>
+            {info?.tags && info.tags.length > 0 ? (
+              info.tags.join(" / ")
+            ) : (
+              <span className={styles.muted}>
+                {overwrite ? "変更しない" : "なし"}
+              </span>
+            )}
+          </dd>
           <dt>サムネイル</dt>
           <dd className={styles.muted}>
             {/* 上書きでもサムネイルは必ず送るので、既存の画像は置き換わる。
                 「何が変わるのか」の一部なので確認画面で言い切っておく */}
-            直近のプレビュー撮影の画像
+            {info?.thumbnailPath ? (
+              <>
+                指定した画像
+                <span className={styles.modalMono}>（{info.thumbnailPath}）</span>
+              </>
+            ) : (
+              "直近のプレビュー撮影の画像"
+            )}
             {overwrite ? "に差し替わります" : "を使います"}
           </dd>
         </dl>
