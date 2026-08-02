@@ -96,7 +96,28 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
     return c.json({ error: "Job not found" }, 404);
   }
 
-  return streamSSE(c, async (stream) => {
+  // **中継が圧縮・バッファしないよう明示する。**
+  //
+  // frontendは `/api/*` をNext.jsのdevサーバー経由でここへ中継しており、
+  // Next.jsはブラウザの `Accept-Encoding: gzip` を見てレスポンスをgzipする。
+  // SSEは「1行書いたらすぐ届く」ことが前提なのに、gzipのバッファに溜まって
+  // **一定量たまるかストリームが終わるまでブラウザに1バイトも届かなくなる**。
+  // 短いジョブ（数秒）は終了時のフラッシュで結果的に届いていたが、
+  // アップロードのように**数分かかってログが疎に出る**ジョブでは
+  // 進捗が最後まで一切表示されなかった（2026-08-02に実測。
+  // curlは既定でAccept-Encodingを送らないため再現しない）。
+  //
+  //   - `no-transform` … 中継に「本文を変換するな」と伝える標準の指示
+  //   - `Content-Encoding: identity` … 圧縮しないことを明示する
+  //   - `X-Accel-Buffering: no` … nginx系のリバースプロキシ向け（将来の配置用）
+  //
+  // `Cache-Control` は **streamSSE を呼んだあとに上書きする**。
+  // hono の streamSSE が内部で `no-cache` を無条件に代入するため、
+  // 先に設定しても消える。
+  c.header("Content-Encoding", "identity");
+  c.header("X-Accel-Buffering", "no");
+
+  const res = streamSSE(c, async (stream) => {
     let lastLogCount = 0;
     let lastState = "";
     let heartbeatTimer = 0;
@@ -165,6 +186,9 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
       await stream.sleep(POLL_MS);
     }
   });
+
+  res.headers.set("Cache-Control", "no-cache, no-transform");
+  return res;
 });
 
 /** 個別ジョブの状態とログ（スナップショット） */

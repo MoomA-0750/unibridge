@@ -173,18 +173,63 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
   const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
 
   return new Promise<JobOutcome>((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      es.close();
+      window.clearInterval(poll);
+      fn();
+    };
+
+    /**
+     * **SSEが黙って死んでも先へ進めるための保険。**
+     *
+     * アップロードは1回で数分かかり、その間に**EventSourceが無言で止まることが
+     * 実際に起きる**（`error` も `done` も飛ばず、ログだけが途中で止まる。
+     * 張り直した接続では即座に `done` が返るので、切れているのは
+     * この接続だけ）。これが起きると**ジョブは正常に終わっているのに
+     * パネルが「アップロード中…」のまま永久に止まる** —— しかも
+     * VRChat側にはアバターが上がっているので、ユーザーは
+     * 「失敗したのか」が分からないまま上げ直してしまう。
+     *
+     * そこでジョブの状態そのものを定期的に見に行き、終わっていたら
+     * SSEを待たずに確定させる。**進捗ログはSSEのままなので、
+     * 正常時の体験は何も変わらない**（保険が働くのは壊れたときだけ）。
+     */
+    const poll = window.setInterval(() => {
+      void (async () => {
+        try {
+          const res = await fetch(`/api/jobs/${jobId}`);
+          if (!res.ok) return;
+          const job = (await res.json()) as {
+            state?: string;
+            failedReason?: string;
+          };
+          if (job.state === "completed" || job.state === "failed") {
+            finish(() =>
+              resolve({
+                state: job.state as "completed" | "failed",
+                reason: job.failedReason,
+              }),
+            );
+          }
+        } catch {
+          // 一時的な通信失敗はSSE側で拾えることもあるので握って続ける
+        }
+      })();
+    }, 5000);
+
     es.addEventListener("log", (ev) => {
       const data = JSON.parse((ev as MessageEvent).data) as { line: string };
       onLog(data.line);
     });
     es.addEventListener("done", (ev) => {
       const data = JSON.parse((ev as MessageEvent).data) as JobOutcome;
-      es.close();
-      resolve(data);
+      finish(() => resolve(data));
     });
     es.addEventListener("error", () => {
-      es.close();
-      reject(new Error("ジョブの進捗ストリームが切断されました"));
+      finish(() => reject(new Error("ジョブの進捗ストリームが切断されました")));
     });
   });
 }
