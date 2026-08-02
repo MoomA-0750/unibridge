@@ -10,6 +10,7 @@ import type {
   UploadBuildTarget,
   UploadInfo,
   UploadResult,
+  UploadTargetOutcome,
 } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
@@ -36,6 +37,37 @@ import type {
 /** 進捗行 `[UnibridgeUpload] progress <build|upload> <0-100|-> <status>` */
 const PROGRESS_LINE = /^\[UnibridgeUpload\] progress (build|upload) (\d+|-) (.*)$/;
 
+/**
+ * backendがプラットフォームのループに入るときに出す行。
+ * これで「いまどのプラットフォームを処理しているか」が分かる
+ * （進捗行そのものにはターゲットが乗らない）。
+ */
+const TARGET_START_LINE = /^\[Upload\] (\S+) 向けのアップロードを開始します$/;
+
+/**
+ * 送る順。**ユーザーがチェックした順ではなくこの順に正規化する。**
+ *
+ * 2つ目以降のプラットフォームは1つ目で採番されたidへの上書きになる
+ * （backendの `runUploadExecute` がそうしている）ので、順序が結果に効く。
+ */
+export const UPLOAD_BUILD_TARGET_ORDER: readonly UploadBuildTarget[] = [
+  "Win64",
+  "Android",
+];
+
+/** 画面に出す名前。`Win64` のような内部名だけを見せない */
+export const UPLOAD_BUILD_TARGET_LABEL: Record<UploadBuildTarget, string> = {
+  Win64: "PC (Windows)",
+  Android: "Quest (Android)",
+};
+
+/** チェックされたものを送る順に並べ直す */
+export function sortBuildTargets(
+  targets: readonly UploadBuildTarget[],
+): UploadBuildTarget[] {
+  return UPLOAD_BUILD_TARGET_ORDER.filter((t) => targets.includes(t));
+}
+
 export type UploadStage =
   | "idle"
   /** prepareのジョブが走っている */
@@ -52,6 +84,8 @@ export type UploadProgress = {
   /** ビルドは百分率を持たない（Unity側が `-` を送る） */
   percent: number | null;
   status: string;
+  /** いま処理しているプラットフォーム（進捗行には乗らないのでログから拾う） */
+  buildTarget: UploadBuildTarget | null;
 };
 
 /** 失敗の記録。errorCodeごとの出し分けは UploadErrorNotice が行う */
@@ -61,6 +95,8 @@ export type UploadFailure = {
   result: UploadResult | null;
   /** ジョブの失敗理由（結果JSONが無い場合の唯一の手がかり） */
   reason: string;
+  /** executeのとき、どのプラットフォームで失敗したか */
+  buildTarget?: UploadBuildTarget;
 };
 
 type UploadContextValue = {
@@ -69,8 +105,19 @@ type UploadContextValue = {
   prepared: UploadResult | null;
   /** 同意した時点で確定したアバター情報。ダイアログに出した内容がそのまま送られる */
   info: UploadInfo | null;
-  /** executeの結果（成功時） */
-  executed: UploadResult | null;
+  /**
+   * 同意した時点で確定したアップロード先。**送る順に正規化済み**。
+   * 確認ダイアログと結果表示はこれを見る（プロジェクトの
+   * アクティブビルドターゲットではなく、ユーザーが選んだもの）
+   */
+  buildTargets: UploadBuildTarget[];
+  /**
+   * executeの結果。**選んだプラットフォームの数だけ並ぶ**。
+   *
+   * **失敗しても捨てない。** 片方成功・片方失敗のときに
+   * 「PCは上がっている」という事実を画面から読み取れなくなるため。
+   */
+  executed: UploadTargetOutcome[];
   failure: UploadFailure | null;
   progress: UploadProgress | null;
   log: string[];
@@ -89,6 +136,8 @@ type UploadContextValue = {
     targetId?: string;
     targetPath?: string;
     info: UploadInfo;
+    /** アップロード先。1件以上。順序はここで正規化される */
+    buildTargets: UploadBuildTarget[];
   }) => void;
   /**
    * ユーザーが同意文を読んで承諾した。**ここで初めて execute を投げる。**
@@ -144,7 +193,8 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const [stage, setStage] = useState<UploadStage>("idle");
   const [prepared, setPrepared] = useState<UploadResult | null>(null);
   const [info, setInfo] = useState<UploadInfo | null>(null);
-  const [executed, setExecuted] = useState<UploadResult | null>(null);
+  const [buildTargets, setBuildTargets] = useState<UploadBuildTarget[]>(["Win64"]);
+  const [executed, setExecuted] = useState<UploadTargetOutcome[]>([]);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -155,14 +205,33 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   // 「たぶん大丈夫」ではなく確実に1回に絞る
   const busyRef = useRef(false);
 
+  /**
+   * いま処理中のプラットフォーム。進捗行には乗らないので、backendが出す
+   * 「〈ターゲット〉 向けのアップロードを開始します」から拾って持ち回る。
+   * setStateではなくrefなのは、同じ `appendLog` の中で直後の進捗行に
+   * 使いたいため（stateだと1行遅れる）
+   */
+  const currentTargetRef = useRef<UploadBuildTarget | null>(null);
+
   const appendLog = useCallback((line: string) => {
     setLog((prev) => [...prev, line]);
+
+    const started = TARGET_START_LINE.exec(line);
+    if (started) {
+      currentTargetRef.current = started[1] as UploadBuildTarget;
+      // プラットフォームが切り替わった時点で前のターゲットの進捗は無効。
+      // 残しておくと「Androidのビルド中」なのにPCの100%が出たままになる
+      setProgress(null);
+      return;
+    }
+
     const m = PROGRESS_LINE.exec(line);
     if (m) {
       setProgress({
         kind: m[1] as "build" | "upload",
         percent: m[2] === "-" ? null : Number(m[2]),
         status: m[3],
+        buildTarget: currentTargetRef.current,
       });
     }
   }, []);
@@ -173,20 +242,26 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       targetId?: string;
       targetPath?: string;
       info: UploadInfo;
+      buildTargets: UploadBuildTarget[];
     }) => {
       if (busyRef.current) return;
+      const targets = sortBuildTargets(req.buildTargets);
+      // 呼び出し側（パネル）が0件では押せないようにしているが、ここでも止める。
+      // 0件のまま通すとAPIのzod（min(1)）で落ちるだけで理由が出ない
+      if (targets.length === 0) return;
       busyRef.current = true;
 
       void (async () => {
         setStage("preparing");
         setPrepared(null);
-        setExecuted(null);
+        setExecuted([]);
         setFailure(null);
         setProgress(null);
         setError(null);
         // 同意ダイアログに出す内容はここで確定させる。ダイアログを開いてから
         // 入力欄をいじられると「確認した内容」と「送る内容」がずれるため
         setInfo(req.info);
+        setBuildTargets(targets);
         setLog([
           "アップロードの下調べを始めます（読み取りだけで、VRChat側には何も作られません）。Unityの起動を含めて30秒ほどかかります…",
         ]);
@@ -237,15 +312,22 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     const target = prepared;
     const overwrite = target.mode === "overwrite";
 
+    const targets = buildTargets;
+    const platforms = targets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" と ");
+    // 1プラットフォームあたり約3分。2つ選べばその分だけ伸びる（backendが
+    // Unityを1プラットフォームにつき1回起動するため）
+    const estimate = `${targets.length * 3}分ほど`;
+
     void (async () => {
       setStage("executing");
       setProgress(null);
       setFailure(null);
       setError(null);
+      currentTargetRef.current = null;
       setLog([
         overwrite
-          ? `「${target.remote.name}」を上書きします。ビルドとアップロードで3分ほどかかります…`
-          : "アバターを新規作成します。ビルドとアップロードで3分ほどかかります…",
+          ? `「${target.remote.name}」を ${platforms} に上書きします。ビルドとアップロードで${estimate}かかります…`
+          : `アバターを ${platforms} に新規作成します。ビルドとアップロードで${estimate}かかります…`,
       ]);
 
       try {
@@ -254,6 +336,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         const job = await submitUploadExecute({
           scenePath: target.scenePath || undefined,
           targetId: target.targetId || undefined,
+          buildTargets: targets,
           agreed: true,
           ...(overwrite
             ? { allowOverwrite: true, expectedBlueprintId: target.blueprintId }
@@ -262,20 +345,35 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         });
 
         const outcome = await followJob(job.id, appendLog);
-        const buildTarget: UploadBuildTarget = "Win64";
-        const result = await fetchUploadResult("execute", buildTarget).catch(() => null);
 
-        if (!result || !result.ok) {
+        // **選んだ全プラットフォーム分を読む。** 結果はターゲットごとに
+        // 別ファイルで、backendが実行前に全部消しているので、
+        // 404 = 「このターゲットは結果を書かなかった」が今回の実行について言える
+        const results: UploadTargetOutcome[] = [];
+        for (const buildTarget of targets) {
+          const result = await fetchUploadResult("execute", buildTarget).catch(
+            () => null,
+          );
+          results.push({ buildTarget, result });
+        }
+        setExecuted(results);
+
+        // 最初に失敗したものを失敗として出す（それ以降は実行されていない）
+        const failed = results.find((r) => !r.result?.ok);
+        if (failed) {
           setFailure({
             phase: "execute",
-            result,
-            reason: outcome.reason ?? result?.error ?? "アップロードに失敗しました",
+            result: failed.result,
+            reason:
+              failed.result?.error ??
+              outcome.reason ??
+              "アップロードに失敗しました",
+            buildTarget: failed.buildTarget,
           });
           setStage("failed");
           return;
         }
 
-        setExecuted(result);
         setStage("succeeded");
       } catch (e) {
         setError(e);
@@ -284,7 +382,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         busyRef.current = false;
       }
     })();
-  }, [stage, prepared, info, appendLog]);
+  }, [stage, prepared, info, buildTargets, appendLog]);
 
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。
@@ -301,7 +399,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     if (busyRef.current) return;
     setStage("idle");
     setPrepared(null);
-    setExecuted(null);
+    setExecuted([]);
     setFailure(null);
     setProgress(null);
     setError(null);
@@ -314,6 +412,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         stage,
         prepared,
         info,
+        buildTargets,
         executed,
         failure,
         progress,

@@ -294,6 +294,20 @@ export type UploadPhase = "prepare" | "execute" | "delete-record";
 /** Unityの -buildTarget。VRChatが受け付けるのはこの2つだけ */
 export type UploadBuildTarget = "Win64" | "Android";
 
+/**
+ * `POST /api/upload/execute` の1プラットフォーム分の結果。
+ *
+ * `result` が null なのは2通りあり、**区別できない**（どちらも結果JSONが無い）:
+ *   - 前のプラットフォームが失敗して、このターゲットは実行されなかった
+ *   - 実行したがUnityが結果を書く前に死んだ
+ * 前者は「自分より前に失敗したターゲットがあるか」で判別できるので、
+ * 表示側（UploadPanel）がその文脈から出し分ける。
+ */
+export type UploadTargetOutcome = {
+  buildTarget: UploadBuildTarget;
+  result: UploadResult | null;
+};
+
 /** 上書き対象のリモートアバター（`mode === "overwrite"` のときだけ意味を持つ） */
 export type UploadRemoteAvatar = {
   id: string;

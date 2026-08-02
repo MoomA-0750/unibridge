@@ -868,7 +868,8 @@
   font-size: 13px;
 }
 
-.uploadRadio input[type="radio"] {
+.uploadRadio input[type="radio"],
+.uploadRadio input[type="checkbox"] {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
@@ -939,6 +940,42 @@
 
 .uploadResultTitle {
   color: var(--ok);
+  font-weight: 600;
+}
+
+/* プラットフォームごとの結果を縦に並べる（PC / Quest） */
+.uploadResults {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 失敗したプラットフォーム。中身は UploadErrorNotice がそのまま入る */
+.uploadResultFailed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.uploadResultFailed .uploadResultTitle {
+  color: var(--foreground);
+}
+
+/* 前のプラットフォームが失敗して実行されなかったもの。
+   成功（緑）とも失敗（赤）とも違うことが一目で分かるようにする */
+.uploadResultSkipped {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.uploadResultSkippedTitle {
+  color: var(--muted);
   font-weight: 600;
 }
 

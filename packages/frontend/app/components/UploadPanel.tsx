@@ -9,9 +9,20 @@ import {
   previewImageUrl,
   submitHierarchyDumpJob,
 } from "@/lib/api";
-import type { GameObjectNode, SceneEntry, UploadInfo } from "@/lib/types";
+import type {
+  GameObjectNode,
+  SceneEntry,
+  UploadBuildTarget,
+  UploadInfo,
+  UploadTargetOutcome,
+} from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
-import { useUpload } from "../context/UploadContext";
+import {
+  sortBuildTargets,
+  UPLOAD_BUILD_TARGET_LABEL,
+  UPLOAD_BUILD_TARGET_ORDER,
+  useUpload,
+} from "../context/UploadContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { UploadErrorNotice } from "./UploadErrorNotice";
 import styles from "../ui.module.css";
@@ -77,6 +88,11 @@ function parseTags(raw: string): string[] {
 type UploadForm = {
   scenePath: string;
   targetKey: string;
+  /**
+   * アップロード先。**既定はPCだけ**（Questを足す前と同じ挙動）。
+   * 0件だと何も上げられないので「アップロードの確認」を押せなくする
+   */
+  targets: UploadBuildTarget[];
   /** 一度選んだ対象。候補は失敗にぶら下がっていて消えるので取っておく */
   picked: TargetChoice[];
   /** 「シーンから探す」で見つけたアバター */
@@ -96,6 +112,7 @@ const STORAGE_KEY = "unibridge.upload.form";
 const EMPTY_FORM: UploadForm = {
   scenePath: "",
   targetKey: "",
+  targets: ["Win64"],
   picked: [],
   scanned: [],
   name: "",
@@ -143,8 +160,17 @@ export function UploadPanel() {
 
   const logEndRef = useRef<HTMLDivElement>(null);
 
-  const { stage, prepared, prepare, log, progress, executed, failure, error, reset } =
-    useUpload();
+  const {
+    stage,
+    prepared,
+    prepare,
+    log,
+    progress,
+    executed,
+    failure,
+    error,
+    reset,
+  } = useUpload();
   // 自動プレビューが撮り直すたびにサムネイルの見た目も追随させる
   // （既定のサムネイルは「直近のプレビュー撮影の画像」そのものなので）
   const { captureVersion } = useAutoPreview();
@@ -158,6 +184,18 @@ export function UploadPanel() {
     dirtyRef.current = true;
     setForm((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  // 復元した値が壊れていても知らないターゲットを送らないようにする
+  const selectedTargets = sortBuildTargets(form.targets);
+  const noTargetSelected = selectedTargets.length === 0;
+
+  const toggleTarget = (target: UploadBuildTarget, checked: boolean) => {
+    update({
+      targets: checked
+        ? sortBuildTargets([...selectedTargets, target])
+        : selectedTargets.filter((t) => t !== target),
+    });
+  };
 
   const loadScenes = useCallback(async () => {
     setLoadError(null);
@@ -348,7 +386,7 @@ export function UploadPanel() {
   };
 
   const startPrepare = () => {
-    if (thumbnailUnresolved) return;
+    if (thumbnailUnresolved || noTargetSelected) return;
     const sep = effectiveTargetKey.indexOf(":");
     const kind = sep < 0 ? "" : effectiveTargetKey.slice(0, sep);
     const value = sep < 0 ? "" : effectiveTargetKey.slice(sep + 1);
@@ -357,6 +395,7 @@ export function UploadPanel() {
       targetId: kind === "id" ? value : undefined,
       targetPath: kind === "path" ? value : undefined,
       info: buildInfo(),
+      buildTargets: selectedTargets,
     });
   };
 
@@ -379,10 +418,52 @@ export function UploadPanel() {
           type="button"
           className={styles.uploadButton}
           onClick={startPrepare}
-          disabled={locked || thumbnailUnresolved}
+          disabled={locked || thumbnailUnresolved || noTargetSelected}
         >
           {stage === "preparing" ? "下調べ中…" : "アップロードの確認"}
         </button>
+      </div>
+
+      {/* --- アップロード先 --------------------------------------------------
+          対象アバターより先に置いてある。ここが空だと何も始められないため
+          （視界の一番上に来るようにしてある） */}
+      <div className={styles.uploadField}>
+        アップロード先
+        <div className={styles.uploadRow}>
+          {UPLOAD_BUILD_TARGET_ORDER.map((target) => (
+            <label key={target} className={styles.uploadRadio}>
+              <input
+                type="checkbox"
+                checked={selectedTargets.includes(target)}
+                disabled={locked}
+                onChange={(e) => toggleTarget(target, e.target.checked)}
+              />
+              {UPLOAD_BUILD_TARGET_LABEL[target]}
+            </label>
+          ))}
+        </div>
+        {noTargetSelected && (
+          <span className={styles.modalMissing}>
+            アップロード先を1つ以上選んでください。
+          </span>
+        )}
+        {selectedTargets.length > 1 && (
+          <span className={styles.uploadPathHint}>
+            {selectedTargets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" → ")}
+            の順に1つずつ上げます（Unityをプラットフォームごとに起動し直すため、
+            所要時間もその分だけ増えます）。
+            <strong>先に失敗したら、そこで止めて残りは実行しません。</strong>
+          </span>
+        )}
+        {selectedTargets.includes("Android") && (
+          <span className={styles.uploadPathHint}>
+            Questはマテリアルのシェーダーが <code>VRChat/Mobile/*</code> 系でないと
+            バリデーションで止まります（lilToon等は不可）。
+            またAndroid向けのビルドがこのプロジェクトで初めての場合だけ、
+            アセットの再インポートで余計に時間がかかります
+            （実測: 検証用アバターで約66秒。2回目以降は追加コストなし）。
+          </span>
+        )}
       </div>
 
       {/* --- 対象のアバター --------------------------------------------------- */}
@@ -650,7 +731,9 @@ export function UploadPanel() {
         <ErrorNotice error={loadError} onRetry={() => void loadScenes()} />
       ) : null}
       {error ? <ErrorNotice error={error} /> : null}
-      {failure ? (
+      {/* executeの失敗はプラットフォームごとのカードの中に出す（下）。
+          ここに出すのは下調べの失敗と、カードを1枚も作れなかった場合だけ */}
+      {failure && (failure.phase === "prepare" || executed.length === 0) ? (
         <UploadErrorNotice failure={failure} onReprepare={startPrepare} />
       ) : null}
 
@@ -665,6 +748,11 @@ export function UploadPanel() {
             style={{ width: progress?.percent == null ? "100%" : `${progress.percent}%` }}
           />
           <span>
+            {/* 2つ選んでいるときは、どちらを処理しているのかが分からないと
+                「同じ画面のまま止まっている」ように見える */}
+            {progress?.buildTarget && selectedTargets.length > 1
+              ? `[${UPLOAD_BUILD_TARGET_LABEL[progress.buildTarget]}] `
+              : ""}
             {progress == null
               ? "Unityを起動しています…（GUIモードのため1分ほどかかります）"
               : progress.kind === "build"
@@ -683,39 +771,99 @@ export function UploadPanel() {
         </div>
       )}
 
-      {stage === "succeeded" && executed && (
-        <div className={styles.uploadResult}>
-          <p className={styles.uploadResultTitle}>アップロードしました</p>
-          <dl className={styles.modalFacts}>
-            <dt>アバター</dt>
-            <dd>
-              {executed.targetName}（ver {executed.version}）
-            </dd>
-            <dt>URL</dt>
-            <dd>
-              <a href={executed.avatarUrl} target="_blank" rel="noreferrer noopener">
-                {executed.avatarUrl}
-              </a>
-            </dd>
-            <dt>サイズ</dt>
-            <dd>{megabytes(executed.bundleBytes)}</dd>
-            <dt>所要</dt>
-            <dd>
-              合計 {seconds(executed.totalMs)}（ビルド {seconds(executed.buildMs)} /
-              送信 {seconds(executed.uploadMs)}）
-            </dd>
-          </dl>
-          {executed.blueprintIdSaved && (
-            <p className={styles.muted}>
-              新しいBlueprint IDをシーンに保存しました（{executed.blueprintId}）。
-              次回からは同じアバターへの上書きになります。
-              保存によりシーンのYAMLが大きく書き換わるため、Gitパネルの差分は膨らみます。
-            </p>
-          )}
+      {/* --- 結果（プラットフォームごとに1枚） --------------------------------
+          **失敗しても成功した方を必ず出す。** 片方だけ失敗したときに
+          「PCは上がっている」が画面から読めないと、次に何をすればいいのか
+          分からなくなる（既に上がっているものをもう一度上げに行ってしまう） */}
+      {executed.length > 0 && (stage === "succeeded" || stage === "failed") && (
+        <div className={styles.uploadResults}>
+          {executed.map((outcome, i) => (
+            <UploadTargetCard
+              key={outcome.buildTarget}
+              outcome={outcome}
+              // 自分より前のターゲットが失敗していたら、このターゲットは
+              // 「実行されなかった」。結果JSONが無い理由がそれで説明できる
+              skipped={executed.slice(0, i).some((o) => !o.result?.ok)}
+              reason={failure?.reason ?? ""}
+              onReprepare={startPrepare}
+            />
+          ))}
           <button type="button" className={styles.retry} onClick={reset}>
             閉じる
           </button>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 1プラットフォーム分の結果。成功・失敗・未実行の3通りを出し分ける */
+function UploadTargetCard({
+  outcome,
+  skipped,
+  reason,
+  onReprepare,
+}: {
+  outcome: UploadTargetOutcome;
+  skipped: boolean;
+  reason: string;
+  onReprepare: () => void;
+}) {
+  const { buildTarget, result } = outcome;
+  const label = UPLOAD_BUILD_TARGET_LABEL[buildTarget];
+
+  if (skipped && !result) {
+    return (
+      <div className={styles.uploadResultSkipped}>
+        <p className={styles.uploadResultSkippedTitle}>{label}: 実行しませんでした</p>
+        <p className={styles.muted}>
+          先に上げるプラットフォームが失敗したため、ここは実行していません。
+          原因を直してからやり直してください。
+        </p>
+      </div>
+    );
+  }
+
+  if (!result || !result.ok) {
+    return (
+      <div className={styles.uploadResultFailed}>
+        <p className={styles.uploadResultTitle}>{label}</p>
+        <UploadErrorNotice
+          failure={{ phase: "execute", result, reason, buildTarget }}
+          onReprepare={onReprepare}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.uploadResult}>
+      <p className={styles.uploadResultTitle}>{label}: アップロードしました</p>
+      <dl className={styles.modalFacts}>
+        <dt>アバター</dt>
+        <dd>
+          {result.targetName}（ver {result.version}）
+        </dd>
+        <dt>URL</dt>
+        <dd>
+          <a href={result.avatarUrl} target="_blank" rel="noreferrer noopener">
+            {result.avatarUrl}
+          </a>
+        </dd>
+        <dt>サイズ</dt>
+        <dd>{megabytes(result.bundleBytes)}</dd>
+        <dt>所要</dt>
+        <dd>
+          合計 {seconds(result.totalMs)}（ビルド {seconds(result.buildMs)} / 送信{" "}
+          {seconds(result.uploadMs)}）
+        </dd>
+      </dl>
+      {result.blueprintIdSaved && (
+        <p className={styles.muted}>
+          新しいBlueprint IDをシーンに保存しました（{result.blueprintId}）。
+          次回からは同じアバターへの上書きになります。
+          保存によりシーンのYAMLが大きく書き換わるため、Gitパネルの差分は膨らみます。
+        </p>
       )}
     </div>
   );

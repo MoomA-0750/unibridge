@@ -11,7 +11,7 @@ import { UploadAgreementDialog } from "./UploadAgreementDialog";
  * 同意を求めている最中にダイアログごと消えてしまう。
  */
 export function UploadDialogHost() {
-  const { stage, prepared, info, agreeAndExecute, cancel } = useUpload();
+  const { stage, prepared, info, buildTargets, agreeAndExecute, cancel } = useUpload();
 
   if (stage !== "confirming" || !prepared) return null;
 
@@ -19,6 +19,7 @@ export function UploadDialogHost() {
     <UploadAgreementDialog
       prepared={prepared}
       info={info}
+      buildTargets={buildTargets}
       onAgree={agreeAndExecute}
       onCancel={cancel}
     />

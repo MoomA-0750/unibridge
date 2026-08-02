@@ -140,7 +140,14 @@ const GUIDANCE: Record<string, Guidance> = {
       "アバターのビルドに失敗しました。" +
       "VRChat SDKのバリデーションに引っかかっている場合は理由を上に出しています" +
       "（出ていない場合は下のログを確認してください）。" +
-      "Unityで修正してからやり直してください。",
+      "Unityで修正してからやり直してください。" +
+      // Quest向けはPCで通るアバターがそのままでは通らない。ここに書いておかないと
+      // 「PCは成功したのにQuestだけ落ちる」理由の説明がどこにも無い
+      "Quest (Android) で失敗した場合、まずマテリアルのシェーダーを疑ってください。" +
+      "VRChatのQuestは VRChat/Mobile/* 系のシェーダーしか受け付けません" +
+      "（lilToon・Standard等は不可）。Inspectorのマテリアル差し替えで" +
+      "Quest対応のマテリアルに変えてからやり直せます。" +
+      "ポリゴン数・マテリアル枚数などのQuest固有の上限に引っかかることもあります。",
     reprepare: true,
   },
   upload_failed: {

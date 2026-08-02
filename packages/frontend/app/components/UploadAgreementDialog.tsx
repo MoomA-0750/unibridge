@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { UploadInfo, UploadResult } from "@/lib/types";
+import type { UploadBuildTarget, UploadInfo, UploadResult } from "@/lib/types";
+import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -50,11 +51,14 @@ function ReleaseStatusLabel({ status }: { status: string }) {
 export function UploadAgreementDialog({
   prepared,
   info,
+  buildTargets,
   onAgree,
   onCancel,
 }: {
   prepared: UploadResult;
   info: UploadInfo | null;
+  /** ユーザーが選んだアップロード先（送る順に正規化済み） */
+  buildTargets: UploadBuildTarget[];
   onAgree: () => void;
   onCancel: () => void;
 }) {
@@ -71,6 +75,7 @@ export function UploadAgreementDialog({
   const missingThumbnail = !overwrite && keepThumbnail;
   const canUpload =
     agreed && (!overwrite || overwriteConfirmed) && !missingName && !missingThumbnail;
+  const includesQuest = buildTargets.includes("Android");
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -103,9 +108,32 @@ export function UploadAgreementDialog({
           </dd>
           <dt>アカウント</dt>
           <dd>{prepared.userDisplayName}</dd>
-          <dt>ビルド対象</dt>
-          <dd>PC / Windows（{prepared.buildTarget}）</dd>
+          {/* **prepared.buildTarget は出さない。** あれは「プロジェクトの
+              現在のアクティブビルドターゲット」であって、これから上げる先ではない
+              （前回Questに上げていればAndroidのまま残っている） */}
+          <dt>アップロード先</dt>
+          <dd>
+            {buildTargets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" と ")}
+            {buildTargets.length > 1 && (
+              <span className={styles.muted}>
+                （{buildTargets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" → ")}
+                の順に、1つずつ上げます）
+              </span>
+            )}
+          </dd>
         </dl>
+
+        {includesQuest && (
+          <p className={styles.muted}>
+            Quest向けはビルドターゲットの切り替えが要ります。
+            <strong>このプロジェクトでAndroid向けのビルドが初めての場合だけ</strong>
+            、アセットの再インポートで余計に時間がかかります
+            （2回目以降は往復しても追加コストはありません）。
+            また<strong>Questはシェーダーの制約が厳しく</strong>、
+            <code>VRChat/Mobile/*</code> 系以外のマテリアル（lilToon等）が付いていると
+            ビルドがバリデーションで止まります。
+          </p>
+        )}
 
         {/* --- 上書きの確認 ------------------------------------------------- */}
         {overwrite && (
@@ -203,6 +231,16 @@ export function UploadAgreementDialog({
                   "直近のプレビュー撮影の画像"
                 )}
                 {overwrite ? "に差し替わります" : "を使います"}
+                {/* サムネイルはアバターの属性なので、プラットフォームごとに
+                    送るものではない。同じ画像を送り直すとVRChatが拒否するため、
+                    2つ目以降には送らない（backendがそうしている） */}
+                {buildTargets.length > 1 && (
+                  <>
+                    （
+                    {UPLOAD_BUILD_TARGET_LABEL[buildTargets[0]]}
+                    のときだけ送ります）
+                  </>
+                )}
               </>
             )}
           </dd>
@@ -269,7 +307,8 @@ export function UploadAgreementDialog({
             onClick={onAgree}
             disabled={!canUpload}
           >
-            {overwrite ? "同意して上書きする" : "同意してアップロードする"}（約3分）
+            {overwrite ? "同意して上書きする" : "同意してアップロードする"}（約
+            {buildTargets.length * 3}分）
           </button>
         </div>
       </div>

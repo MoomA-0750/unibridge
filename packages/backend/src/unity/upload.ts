@@ -308,19 +308,61 @@ export async function runUploadExecute(
   options: ExecuteOptions,
   onLog: (line: string) => void
 ): Promise<UploadRunOutcome[]> {
-  const infoPath = writeUploadInfo(options.info ?? {}, onLog);
+  const info = options.info ?? {};
+  const infoPath = writeUploadInfo(info, onLog);
   const outcomes: UploadRunOutcome[] = [];
+
+  // **ループに入る前に、選ばれた全ターゲットの結果を消す。**
+  // runExecuteOnce は自分のターゲット分しか消さないので、前段が失敗して
+  // break すると後段には**前回の実行の結果JSONが残ったまま**になる。
+  // frontendはターゲットごとに結果を読むので、それを今回の結果として
+  // 表示してしまう（＝失敗したのに前回の成功URLが出る）
+  for (const buildTarget of options.buildTargets) {
+    clearResult("execute", buildTarget);
+  }
 
   let allowOverwrite = options.allowOverwrite === true;
   let expectedBlueprintId = options.expectedBlueprintId ?? "";
 
-  for (const buildTarget of options.buildTargets) {
+  /**
+   * 2つ目以降のプラットフォーム用のアバター情報。**サムネイルを送らない。**
+   *
+   * サムネイルはアバターの属性であってプラットフォームごとの持ち物ではないので、
+   * 1つ目で送ったものと同じ画像を2つ目でも送ることになる。ところが
+   * **VRChatは同じ画像の再送を拒否する**（`upload_failed` /
+   * `This file was already uploaded`。タスク5・6で踏んだのと同じ制約）。
+   * そのため、これが無いと**PCとQuestを一度に上げると必ずQuest側が失敗する**
+   * （2026-08-02に実測。Androidのビルドは成功していたのに送信で落ちた）。
+   *
+   * 遅延生成なのは、1プラットフォームだけのときに余計なファイルを作らないため。
+   */
+  let laterInfoPath: string | null = null;
+  const infoPathFor = (index: number): string => {
+    if (index === 0) return infoPath;
+    if (!laterInfoPath) {
+      laterInfoPath = writeUploadInfo(
+        { ...info, thumbnailPath: undefined, keepThumbnail: true },
+        () => {}, // 「サムネイルを送りません」のログはここでは出さない（下で理由付きで出す）
+        "later"
+      );
+    }
+    return laterInfoPath;
+  };
+
+  for (const [index, buildTarget] of options.buildTargets.entries()) {
     onLog(`[Upload] ${buildTarget} 向けのアップロードを開始します`);
+    if (index > 0) {
+      onLog(
+        "[Upload] サムネイルは送りません" +
+          "（1つ目のプラットフォームで送った画像がそのまま使われます。" +
+          "同じ画像を送り直すとVRChatが拒否するため）"
+      );
+    }
 
     const outcome = await runExecuteOnce(
       options,
       buildTarget,
-      infoPath,
+      infoPathFor(index),
       allowOverwrite,
       expectedBlueprintId,
       onLog
@@ -468,7 +510,12 @@ function unityTimeoutSeconds(timeoutMs: number): number {
  * 日本語や改行を含む説明文をコマンドライン引数に載せずに済むよう、
  * アバター情報はファイルで渡す（既存の -editsPath と同じ）。
  */
-function writeUploadInfo(info: UploadInfo, onLog: (line: string) => void): string {
+function writeUploadInfo(
+  info: UploadInfo,
+  onLog: (line: string) => void,
+  /** ファイル名の接尾辞。1回のexecuteで複数のinfoを書き分けるときに使う */
+  suffix?: string
+): string {
   // keepThumbnail が立っていたら**空のまま渡す**。ここで既定値を埋めると
   // 「サムネイルを送らない」が表現できず、同じ画像の再送でVRChatに拒否される
   const thumbnailPath = info.keepThumbnail
@@ -493,7 +540,7 @@ function writeUploadInfo(info: UploadInfo, onLog: (line: string) => void): strin
     thumbnailPath,
   };
 
-  const infoPath = path.join(uploadDir(), "info.json");
+  const infoPath = path.join(uploadDir(), suffix ? `info-${suffix}.json` : "info.json");
   fs.writeFileSync(infoPath, JSON.stringify(payload, null, 2), "utf-8");
   return infoPath;
 }
