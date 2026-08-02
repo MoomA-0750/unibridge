@@ -199,12 +199,19 @@ export type PropertyEntry = {
   editable: boolean;
   /**
    * 編集用のフル精度な値。複合型はカンマ区切り（Vector3なら`0,1.2,0`、
-   * Quaternionは**オイラー角**、Enumは`options`の添字）。
+   * Quaternionは**オイラー角**、Enumは`options`の添字、
+   * ObjectReferenceは`GUID:localFileId`／現在値がnullなら空文字）。
    * 古いダンプJSONには存在しないため省略可能にしてある
    */
   editValue?: string;
   /** Enumの選択肢（表示名）。Enum以外では空配列 */
   options?: string[];
+  /**
+   * ObjectReferenceの参照先の型名（`Material`・`Mesh`等）。
+   * `InspectorResponse.assetCandidates` をこれで引いて差し替え候補を出す。
+   * 編集できない参照（シーン内オブジェクトへの参照）では空文字
+   */
+  objectType?: string;
   /**
    * 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
    * Inspectorはこれを見て配列要素を親行の下に畳んで表示する。
@@ -219,11 +226,35 @@ export type ComponentDetail = {
   properties: PropertyEntry[];
 };
 
+/** 参照の差し替え候補1件 */
+export type AssetCandidate = {
+  /** 編集値そのもの（`GUID:localFileId`） */
+  value: string;
+  /** 画面に出す名前。サブアセットは`Plum.fbx › Body`の形 */
+  label: string;
+  assetPath: string;
+  isSubAsset: boolean;
+};
+
+/** 参照先の型ごとの差し替え候補 */
+export type AssetCandidateGroup = {
+  typeName: string;
+  entries: AssetCandidate[];
+  /** 上限で列挙しきれなかった件数。0以外なら画面に出す（静かに切り捨てない） */
+  notListed: number;
+};
+
 /** `GET /api/inspector` */
 export type InspectorResponse = {
   id: string;
   name: string;
   components: ComponentDetail[];
+  /**
+   * このGameObjectに出てきた参照型についての差し替え候補。
+   * 別APIではなくダンプに同梱されている（ドロップダウンを開いた瞬間に選択肢が揃う）。
+   * 古いダンプJSONには存在しないため省略可能にしてある
+   */
+  assetCandidates?: AssetCandidateGroup[];
 };
 
 /** `POST /api/jobs` の apply-edit ジョブの edits[] */

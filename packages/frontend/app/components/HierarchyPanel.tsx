@@ -11,6 +11,7 @@ import {
   submitInspectorDumpJob,
 } from "@/lib/api";
 import type {
+  AssetCandidateGroup,
   ComponentDetail,
   GameObjectNode,
   InspectorResponse,
@@ -110,6 +111,18 @@ const AXIS_LABELS: Record<string, string[]> = {
 /** 1成分だけの数値として扱う型（LayerMaskは生のビットマスク値） */
 const SCALAR_NUMBER_TYPES = ["Integer", "Float", "LayerMask"];
 
+/**
+ * ドロップダウン内でのEnterを、外側の「Enterで保存」に伝えないためのハンドラ。
+ *
+ * `<select>` にとってEnterは「いま合わせている選択肢で確定する」という
+ * ネイティブの意味を持つ。これをそのまま外へ通すと、**選択肢を選んだ瞬間に
+ * 保存まで走ってしまい**、保存バーで見直す機会が無くなる（実機で確認した）。
+ * マウスで選んだ場合は保存されないので、操作方法によって挙動も食い違っていた。
+ */
+function stopEnterPropagation(e: React.KeyboardEvent) {
+  if (e.key === "Enter") e.stopPropagation();
+}
+
 /** カンマ区切りの値を成分ごとに分ける。足りない分は"0"で埋める */
 function splitAxes(value: string, count: number): string[] {
   const parts = value.split(",");
@@ -142,6 +155,15 @@ function validateEdits(
     )?.name ?? edit.path;
 
   for (const edit of edits) {
+    // 参照は「GUID:localFileId」の文字列。参照を外す操作は今回のスコープ外なので、
+    // 空になっていたら送らずに止める（Unity側も空文字は例外にしている）
+    if (edit.type === "ObjectReference") {
+      if (!edit.value) {
+        return `${displayName(edit)} の参照先が選ばれていません`;
+      }
+      continue;
+    }
+
     const axes = AXIS_LABELS[edit.type];
     const isScalar = SCALAR_NUMBER_TYPES.includes(edit.type);
     if (!axes && !isScalar) continue;
@@ -167,18 +189,107 @@ function validateEdits(
   return null;
 }
 
+/**
+ * 参照（マテリアル等）の差し替え。
+ *
+ * 値は`GUID:localFileId`。GUIDだけではFBX内のサブアセットを指せないため
+ * （実測済み）、識別子はこの組で扱う。
+ *
+ * **参照を外す操作（(None)にする）は今回のスコープ外。** 現在値がnullの場合は
+ * `(None)`を選択中の状態としてだけ出し、選べる選択肢としては出さない。
+ */
+function ObjectReferenceInput({
+  prop,
+  current,
+  emit,
+  disabled,
+  group,
+}: {
+  prop: PropertyEntry;
+  current: string;
+  emit: (value: string) => void;
+  disabled: boolean;
+  group: AssetCandidateGroup | undefined;
+}) {
+  const [filter, setFilter] = useState("");
+
+  const entries = group?.entries ?? [];
+  const query = filter.trim().toLowerCase();
+  const filtered = query
+    ? entries.filter(
+        (e) =>
+          e.label.toLowerCase().includes(query) ||
+          e.assetPath.toLowerCase().includes(query),
+      )
+    : entries;
+
+  // 現在値は候補一覧に無くても必ず選択肢として残す。絞り込みで消えたり、
+  // 候補の打ち切りで載っていなかったりしたときに、開いた瞬間に別の値へ
+  // 化けてしまうのを防ぐ
+  const currentMissing = current !== "" && !filtered.some((e) => e.value === current);
+
+  return (
+    <span className={styles.inspectorRefRow}>
+      <input
+        type="text"
+        className={styles.inspectorRefFilter}
+        placeholder="絞り込み"
+        value={filter}
+        disabled={disabled}
+        onChange={(e) => setFilter(e.target.value)}
+        // 絞り込み中のEnterで保存が走らないようにする
+        // （絞り込みはまだ値を決めていない段階）
+        onKeyDown={stopEnterPropagation}
+      />
+      <select
+        className={styles.inspectorEditInput}
+        value={current}
+        disabled={disabled}
+        onChange={(e) => emit(e.target.value)}
+        onKeyDown={stopEnterPropagation}
+      >
+        {current === "" && (
+          // 参照が無い状態。選べる選択肢としては出さない（参照を外す操作は
+          // スコープ外だが、いま参照が無いことは見えている必要がある）
+          <option value="" disabled>
+            (None)
+          </option>
+        )}
+        {currentMissing && <option value={current}>{prop.value}（現在の値）</option>}
+        {filtered.map((e) => (
+          <option key={e.value} value={e.value} title={e.assetPath}>
+            {e.label}
+          </option>
+        ))}
+      </select>
+      {entries.length === 0 && (
+        <span className={styles.inspectorRefNote}>候補が見つかりませんでした</span>
+      )}
+      {group != null && group.notListed > 0 && (
+        // 静かに切り捨てない（配列要素の表示上限と同じ方針）
+        <span className={styles.inspectorRefNote}>
+          ほか{group.notListed}件は表示上限のため未掲載
+        </span>
+      )}
+    </span>
+  );
+}
+
 function PropertyInput({
   prop,
   componentIndex,
   pendingValue,
   onChange,
   disabled,
+  candidates,
 }: {
   prop: PropertyEntry;
   componentIndex: number;
   pendingValue: string | undefined;
   onChange: (componentIndex: number, path: string, type: string, value: string) => void;
   disabled: boolean;
+  /** 参照先の型名 → 差し替え候補 */
+  candidates: Map<string, AssetCandidateGroup>;
 }) {
   const { path, type } = prop;
   // 編集の初期値は必ずeditValue（フル精度）を使う。表示用のvalueは丸めてあるので、
@@ -198,6 +309,20 @@ function PropertyInput({
     );
   }
 
+  if (type === "ObjectReference") {
+    return (
+      <ObjectReferenceInput
+        prop={prop}
+        // 参照だけは`value`（表示名）へのフォールバックをしない。
+        // 表示名を選択値として扱うと、候補に無い値としてselectに出てしまう
+        current={pendingValue ?? prop.editValue ?? ""}
+        emit={emit}
+        disabled={disabled}
+        group={prop.objectType ? candidates.get(prop.objectType) : undefined}
+      />
+    );
+  }
+
   // 列挙型は選択肢から選ばせる。値はoptionsの添字（Unity側の enumValueIndex）
   if (type === "Enum" && prop.options && prop.options.length > 0) {
     return (
@@ -206,6 +331,7 @@ function PropertyInput({
         value={current}
         disabled={disabled}
         onChange={(e) => emit(e.target.value)}
+        onKeyDown={stopEnterPropagation}
       >
         {prop.options.map((label, index) => (
           <option key={label} value={String(index)}>
@@ -323,6 +449,12 @@ function InspectorView({
   // 既定は閉じた状態。BlendShapeWeightは数百件あるため開きっぱなしだと実用にならない
   const [openArrays, setOpenArrays] = useState<Set<string>>(new Set());
 
+  // 参照の差し替え候補は型名で引く。ダンプ全体で1つなので、
+  // コンポーネント・プロパティを跨いで同じ一覧を使い回す
+  const candidates = new Map<string, AssetCandidateGroup>(
+    (detail.assetCandidates ?? []).map((g) => [g.typeName, g]),
+  );
+
   const toggleArray = (key: string) => {
     setOpenArrays((prev) => {
       const next = new Set(prev);
@@ -340,6 +472,7 @@ function InspectorView({
         pendingValue={pendingEdits.get(editKey(componentIndex, prop.path))?.value}
         onChange={onChange}
         disabled={disabled}
+        candidates={candidates}
       />
     ) : (
       prop.value

@@ -682,6 +682,27 @@
   height: 100%;
 }
 
+/* 参照（マテリアル等）の差し替え。絞り込み欄とドロップダウンを縦に積む。
+   絞り込み欄は件数によらず常に出す（型によって操作が変わらないようにするため） */
+.inspectorRefRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.inspectorRefFilter {
+  composes: inspectorEditInput;
+  font-size: 11px;
+  padding: 1px 6px;
+}
+
+/* 候補が無い・打ち切った、といった但し書き。静かに切り捨てないための表示 */
+.inspectorRefNote {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 /* 未保存の変更がある行。保存前に「どこを触ったか」が分かるようにする */
 .inspectorEditedRow > td {
   background: color-mix(in srgb, var(--accent) 16%, transparent);

@@ -46,13 +46,14 @@ export type PropertyEdit = {
   path: string;
   /**
    * SerializedPropertyType名。単純型（Integer/Boolean/Float/String）に加え、
-   * Vector2/3/4・Quaternion・Color・Enum・LayerMask に対応する
-   * （対応表はUnity側の `IsEditableType()` が正）
+   * Vector2/3/4・Quaternion・Color・Enum・LayerMask・ObjectReference に対応する
+   * （対応表はUnity側の `IsEditableProperty()` が正）
    */
   type: string;
   /**
    * 新しい値（文字列化されたもの）。複合型はカンマ区切りで表す
-   * （Vector3は`0,1.2,0`、Quaternionは**オイラー角**3成分、Enumは選択肢の添字）。
+   * （Vector3は`0,1.2,0`、Quaternionは**オイラー角**3成分、Enumは選択肢の添字、
+   * ObjectReferenceは`GUID:localFileId`）。
    * backendは中身を解釈せずそのままUnityへ渡す
    */
   value: string;

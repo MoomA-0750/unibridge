@@ -448,16 +448,20 @@ public static class UnibridgeTools
         public string path;
         // SerializedPropertyType名。編集時にどう値を書き戻すか判断するために使う
         public string type;
-        // 編集可能な型かどうか。単純型に加え、Vector2/3/4・Quaternion・Color・
-        // Enum・LayerMask を対象にしている（ObjectReference・Rect・Genericは対象外）
+        // 編集可能なプロパティかどうか。判定は IsEditableProperty() が正
         public bool editable;
         // 編集用のフル精度な値。丸めた value をそのまま書き戻すと、1軸だけ直した
         // つもりで他の軸が丸め値で上書きされるため、表示用とは別に持つ。
         // 複合型はカンマ区切り（Vector3なら"0,1.2,0"、Quaternionは**オイラー角**、
-        // Enumは options の添字）。editable でない場合は空文字
+        // Enumは options の添字、ObjectReferenceは"GUID:localFileId"）。
+        // editable でない場合は空文字
         public string editValue;
         // Enumの選択肢（enumDisplayNames）。Enum以外では空配列
         public string[] options;
+        // ObjectReferenceの参照先の型名（`PPtr<Material>` から取り出した `Material`）。
+        // frontendはこれをキーに assetCandidates から選択肢を引く。
+        // ObjectReference以外、または型を解決できなかった場合は空文字
+        public string objectType;
         // 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
         // frontendはこれを見て折りたたみのグループを作る。
         // （見た目の字下げを name に埋め込むのではなく、階層はデータ構造で表す）
@@ -471,12 +475,41 @@ public static class UnibridgeTools
         public PropertyEntry[] properties;
     }
 
+    /// <summary>
+    /// 参照の差し替え候補1件。`ref` が編集値そのもの（`GUID:localFileId`）。
+    /// </summary>
+    [Serializable]
+    private class AssetCandidate
+    {
+        // 編集値。`GUID:localFileId`
+        public string value;
+        // 画面に出す名前。メインアセットは "Plum_Face"、
+        // サブアセットは "Plum.fbx › Body"
+        public string label;
+        // 絞り込みと曖昧さの解消のために出す（同名のマテリアルが複数ありうる）
+        public string assetPath;
+        public bool isSubAsset;
+    }
+
+    /// <summary>参照先の型ごとの候補一覧。同じ型を何度も列挙しないようダンプ全体で1つ持つ</summary>
+    [Serializable]
+    private class AssetCandidateGroup
+    {
+        public string typeName;
+        public AssetCandidate[] entries;
+        // 上限で打ち切った件数。0以外なら**必ず画面に出す**（静かに切り捨てない）
+        public int notListed;
+    }
+
     [Serializable]
     private class GameObjectDetail
     {
         public string id;
         public string name;
         public ComponentDetail[] components;
+        // このGameObjectに実際に出てきた参照型についてだけ集めた差し替え候補。
+        // ドロップダウンを開いた瞬間に選択肢が揃うよう、ダンプに同梱している
+        public AssetCandidateGroup[] assetCandidates;
     }
 
     /// <summary>
@@ -659,6 +692,11 @@ public static class UnibridgeTools
                 Color c = prop.colorValue;
                 return Join(c.r, c.g, c.b, c.a);
             }
+            case SerializedPropertyType.ObjectReference:
+                // アセットを指す `GUID:localFileId`。null（(None)）と、GUIDが引けない
+                // 参照は空文字。後者は IsEditableProperty() が編集不可に倒しているので、
+                // 空文字が編集の初期値として使われるのは (None) の場合だけになる
+                return TryGetAssetRef(prop.objectReferenceValue) ?? "";
             default:
                 return "";
         }
@@ -689,15 +727,126 @@ public static class UnibridgeTools
         }
     }
 
+    // -------------------------------------------------------------------------
+    // 参照（ObjectReference）の解決
+    //
+    // 参照には性質の違う2種類があり、識別方式が別物:
+    //   (a) アセットへの参照（マテリアル・メッシュ）… GUIDが引ける → **今回の対象**
+    //   (b) シーン内オブジェクトへの参照（ボーン・アンカー）… GUIDが引けない → 対象外
+    // (b)を編集できるようにするには対象を選ぶUI（Hierarchyツリー）と
+    // シーン/Prefabで別々の識別方式が要るため、今回はスコープ外にしている。
+    // -------------------------------------------------------------------------
+
+    /// <summary>型名 → System.Type の対応表。アセンブリ全走査は重いので1回で済ませる</summary>
+    private static Dictionary<string, Type> _objectTypeCache;
+
     /// <summary>
-    /// 編集に対応している型かどうか。ここに足したら ApplyEditToProperty にも足すこと
-    /// （読めるのに保存で必ず落ちる、という状態を作らない）。
+    /// `SerializedProperty.type` の `PPtr&lt;Material&gt;` から参照先の System.Type を引く。
     ///
-    /// ObjectReference は参照の解決とアセット選択UIが要るため対象外。
-    /// Rect / Generic / ArraySize もアバター編集では必要性が低いので対象外にしている。
+    /// **値がnullの `(None)` 欄でも型が取れる**のが要点（実測済み）。
+    /// リフレクションでフィールド型を引く方法はネイティブ実装のコンポーネントで
+    /// 使えない（複合型タスクのEnumで確認済み）が、この経路は効く。
+    ///
+    /// 解決できない場合はnullを返す。呼び出し側は「編集不可」に倒すこと
+    /// （読めるのに保存で必ず落ちる、という状態を作らない）。
     /// </summary>
-    private static bool IsEditableType(SerializedPropertyType t)
+    private static Type ResolveObjectReferenceType(SerializedProperty prop)
     {
+        string raw = prop.type ?? "";
+        if (!raw.StartsWith("PPtr<") || !raw.EndsWith(">")) return null;
+
+        // `PPtr<$VRCExpressionsMenu>` のように、スクリプト定義の型には `$` が付く
+        string name = raw.Substring(5, raw.Length - 6).TrimStart('$');
+        return ResolveTypeByName(name);
+    }
+
+    /// <summary>型名から UnityEngine.Object 派生の型を引く。見つからなければnull</summary>
+    private static Type ResolveTypeByName(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+
+        if (_objectTypeCache == null)
+        {
+            _objectTypeCache = new Dictionary<string, Type>();
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types;
+                // 参照が揃っていないアセンブリは型の読み込みで落ちる。
+                // 読めたぶんだけ使う（ここで例外を投げるとダンプ全体が失敗する）
+                try { types = asm.GetTypes(); }
+                catch (System.Reflection.ReflectionTypeLoadException e) { types = e.Types; }
+                catch { continue; }
+
+                foreach (Type t in types)
+                {
+                    if (t == null || !typeof(UnityEngine.Object).IsAssignableFrom(t)) continue;
+                    // 同名の型が複数ある場合は先勝ち。UnityEngineのものを優先したいので
+                    // アセンブリの走査順に依存しないよう、UnityEngine名前空間を上書き許可にする
+                    if (!_objectTypeCache.ContainsKey(t.Name) ||
+                        (t.Namespace != null && t.Namespace.StartsWith("UnityEngine")))
+                    {
+                        _objectTypeCache[t.Name] = t;
+                    }
+                }
+            }
+        }
+
+        Type resolved;
+        return _objectTypeCache.TryGetValue(name, out resolved) ? resolved : null;
+    }
+
+    /// <summary>
+    /// アセットとして存在しうる型か（＝シーン内オブジェクトへの参照ではないか）。
+    /// Component と GameObject はシーン内のオブジェクトを指すため対象外にする。
+    /// </summary>
+    private static bool IsAssetReferenceType(Type t)
+    {
+        if (t == null) return false;
+        if (typeof(Component).IsAssignableFrom(t)) return false;
+        if (t == typeof(GameObject)) return false;
+        return typeof(UnityEngine.Object).IsAssignableFrom(t);
+    }
+
+    /// <summary>
+    /// アセットを指す `GUID:localFileId` を返す。引けない場合はnull。
+    ///
+    /// **GUIDだけでは足りない。** FBX内のメッシュはサブアセットなので、
+    /// GUIDだけだとFBXのどのオブジェクトかを指せない（実測済み）。
+    /// </summary>
+    private static string TryGetAssetRef(UnityEngine.Object obj)
+    {
+        if (obj == null) return null;
+        string guid;
+        long localId;
+        if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(obj, out guid, out localId)) return null;
+        if (string.IsNullOrEmpty(guid)) return null;
+        return guid + ":" + localId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// 編集に対応しているプロパティかどうか。ここに足したら ApplyEditToProperty にも
+    /// 足すこと（読めるのに保存で必ず落ちる、という状態を作らない）。
+    ///
+    /// 単純型に加え Vector2/3/4・Quaternion・Color・Enum・LayerMask、
+    /// それに**アセットへの参照**（ObjectReference）が対象。
+    /// Rect / Generic / ArraySize はアバター編集では必要性が低いので対象外。
+    /// </summary>
+    private static bool IsEditableProperty(SerializedProperty p)
+    {
+        SerializedPropertyType t = p.propertyType;
+
+        if (t == SerializedPropertyType.ObjectReference)
+        {
+            // アセット型でなければ (b) シーン内参照。読み取り専用のまま残す
+            if (!IsAssetReferenceType(ResolveObjectReferenceType(p))) return false;
+            // 現在値があるのに GUID:localFileId を引けないもの（シーン内に埋め込まれた
+            // マテリアル等）は編集不可にする。編集可能に見せると、ドロップダウンの
+            // 現在値が空＝(None)に見えてしまい、触っていないのに参照が外れかねない
+            if (p.objectReferenceValue != null && TryGetAssetRef(p.objectReferenceValue) == null)
+                return false;
+            return true;
+        }
+
         return t == SerializedPropertyType.Integer
             || t == SerializedPropertyType.Boolean
             || t == SerializedPropertyType.Float
@@ -709,6 +858,16 @@ public static class UnibridgeTools
             || t == SerializedPropertyType.Color
             || t == SerializedPropertyType.Enum
             || t == SerializedPropertyType.LayerMask;
+    }
+
+    /// <summary>
+    /// frontendが候補を引くためのキー。編集可能なObjectReferenceのときだけ型名を返す。
+    /// </summary>
+    private static string ObjectTypeName(SerializedProperty p)
+    {
+        if (p.propertyType != SerializedPropertyType.ObjectReference) return "";
+        Type t = ResolveObjectReferenceType(p);
+        return IsAssetReferenceType(t) ? t.Name : "";
     }
 
     /// <summary>Enumの選択肢。Enum以外では空配列（JsonUtilityはnullを空配列にする）</summary>
@@ -787,15 +946,20 @@ public static class UnibridgeTools
                 ? elementLabels[i]
                 : null;
 
+            bool editable = IsEditableProperty(el);
             list.Add(new PropertyEntry
             {
                 name = string.IsNullOrEmpty(label) ? $"[{i}]" : $"[{i}] {label}",
                 value = PropertyToDisplayString(el),
                 path = el.propertyPath,
                 type = el.propertyType.ToString(),
-                editable = IsEditableType(el.propertyType),
+                editable = editable,
                 editValue = PropertyToEditString(el),
                 options = EnumOptions(el),
+                // マテリアルは m_Materials.Array.data[0] という**配列要素**にある。
+                // ここに objectType を付け忘れると、目的そのもの（マテリアルの
+                // 差し替え）が果たせない
+                objectType = editable ? ObjectTypeName(el) : "",
                 arrayOwnerPath = arrayProp.propertyPath,
             });
             shown++;
@@ -828,15 +992,17 @@ public static class UnibridgeTools
             // 回転の入力値を保持するための内部フィールド。回転を編集すると
             // こちらも一緒に更新するので、独立した編集対象として出すと混乱を招く
             if (it.name == "m_LocalEulerAnglesHint") continue;
+            bool editable = IsEditableProperty(it);
             var entry = new PropertyEntry
             {
                 name = it.displayName,
                 value = PropertyToDisplayString(it),
                 path = it.propertyPath,
                 type = it.propertyType.ToString(),
-                editable = IsEditableType(it.propertyType),
+                editable = editable,
                 editValue = PropertyToEditString(it),
                 options = EnumOptions(it),
+                objectType = editable ? ObjectTypeName(it) : "",
                 arrayOwnerPath = "",
             };
             list.Add(entry);
@@ -851,6 +1017,118 @@ public static class UnibridgeTools
             }
         }
         return list.ToArray();
+    }
+
+    // 1つの型あたりの候補件数の上限。暴走防止の保険で、
+    // 超えた場合は未列挙の件数を明示する（ArrayExpandCapと同じ方針。静かに切り捨てない）
+    private const int AssetCandidateCap = 500;
+
+    /// <summary>
+    /// ダンプしたプロパティに出てきた参照型についてだけ、差し替え候補を集める。
+    ///
+    /// 別APIにせずダンプへ同梱しているのは、ドロップダウンを開いた瞬間に選択肢が
+    /// 揃うようにするため（ジョブ種別もSSEの経路も増やさずに済む）。
+    /// 列挙するのは**そのGameObjectに実際に出てきた型だけ**なので、
+    /// プロジェクト全体のアセットを毎回舐めることにはならない。
+    /// </summary>
+    private static AssetCandidateGroup[] CollectAssetCandidates(ComponentDetail[] components)
+    {
+        var typeNames = new List<string>();
+        foreach (ComponentDetail comp in components)
+        {
+            if (comp.properties == null) continue;
+            foreach (PropertyEntry p in comp.properties)
+            {
+                if (!string.IsNullOrEmpty(p.objectType) && !typeNames.Contains(p.objectType))
+                    typeNames.Add(p.objectType);
+            }
+        }
+
+        var groups = new List<AssetCandidateGroup>();
+        foreach (string typeName in typeNames)
+        {
+            AssetCandidateGroup group = BuildAssetCandidateGroup(typeName);
+            if (group != null) groups.Add(group);
+        }
+        return groups.ToArray();
+    }
+
+    /// <summary>
+    /// 指定した型のアセットを列挙する。**サブアセットも出す**
+    /// （FBX内のメッシュ・マテリアルは `LoadAllAssetRepresentationsAtPath` でしか取れず、
+    /// これを出さないとメッシュの差し替えが成立しない）。
+    /// </summary>
+    private static AssetCandidateGroup BuildAssetCandidateGroup(string typeName)
+    {
+        Type type = ResolveTypeByName(typeName);
+        if (type == null) return null;
+
+        var entries = new List<AssetCandidate>();
+        int notListed = 0;
+
+        foreach (string guid in AssetDatabase.FindAssets("t:" + typeName))
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(path)) continue;
+            // シーンはアセットとして読み込めない（例外になる）ので除く
+            if (path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (entries.Count >= AssetCandidateCap) { notListed++; continue; }
+
+            string fileName = Path.GetFileName(path);
+
+            UnityEngine.Object main = AssetDatabase.LoadMainAssetAtPath(path);
+            if (main != null && type.IsInstanceOfType(main))
+            {
+                AddCandidate(entries, main, path, fileName, false, ref notListed);
+            }
+
+            // サブアセット（FBX内のメッシュ・マテリアル等）
+            foreach (UnityEngine.Object rep in AssetDatabase.LoadAllAssetRepresentationsAtPath(path))
+            {
+                if (rep == null || !type.IsInstanceOfType(rep)) continue;
+                AddCandidate(entries, rep, path, fileName, true, ref notListed);
+            }
+        }
+
+        // 同じ名前のアセットが別フォルダにあることは珍しくないので、
+        // 名前 → パスの順で並べて隣同士に来るようにする
+        entries.Sort((a, b) =>
+        {
+            int byLabel = string.Compare(a.label, b.label, StringComparison.OrdinalIgnoreCase);
+            return byLabel != 0 ? byLabel : string.Compare(a.assetPath, b.assetPath, StringComparison.OrdinalIgnoreCase);
+        });
+
+        return new AssetCandidateGroup
+        {
+            typeName = typeName,
+            entries = entries.ToArray(),
+            notListed = notListed,
+        };
+    }
+
+    private static void AddCandidate(
+        List<AssetCandidate> entries,
+        UnityEngine.Object obj,
+        string path,
+        string fileName,
+        bool isSubAsset,
+        ref int notListed)
+    {
+        string reference = TryGetAssetRef(obj);
+        // 参照として指せないものは候補に出さない
+        // （選べるのに保存で必ず落ちる、という状態を作らない）
+        if (reference == null) return;
+
+        if (entries.Count >= AssetCandidateCap) { notListed++; return; }
+
+        entries.Add(new AssetCandidate
+        {
+            value = reference,
+            label = isSubAsset ? $"{fileName} › {obj.name}" : obj.name,
+            assetPath = path,
+            isSubAsset = isSubAsset,
+        });
     }
 
     public static void DumpGameObjectDetail()
@@ -900,6 +1178,7 @@ public static class UnibridgeTools
                     })
                     .ToArray(),
             };
+            detail.assetCandidates = CollectAssetCandidates(detail.components);
 
             string json = JsonUtility.ToJson(detail, true);
             string outPath = Path.Combine(dir, "inspector.json");
@@ -962,6 +1241,7 @@ public static class UnibridgeTools
                     })
                     .ToArray(),
             };
+            detail.assetCandidates = CollectAssetCandidates(detail.components);
 
             string json = JsonUtility.ToJson(detail, true);
             string outPath = Path.Combine(dir, "inspector.json");
@@ -987,9 +1267,10 @@ public static class UnibridgeTools
     //           -targetId <GlobalObjectId文字列> -editsPath <編集内容JSONのパス>
     //           [-scenePath Assets/scene/foo.unity]
     //
-    // 対応する型は IsEditableType() を参照（単純型に加え Vector2/3/4・Quaternion・
-    // Color・Enum・LayerMask）。ObjectReference と構造的な変更
-    // （GameObject/コンポーネントの追加削除）はスコープ外。
+    // 対応する型は IsEditableProperty() を参照（単純型に加え Vector2/3/4・
+    // Quaternion・Color・Enum・LayerMask、それに**アセットへの参照**）。
+    // シーン内オブジェクトへの参照（ボーン・アンカー）、参照を外す操作、
+    // 構造的な変更（GameObject/コンポーネントの追加削除）はスコープ外。
     // -------------------------------------------------------------------------
 
     [Serializable]
@@ -1132,8 +1413,80 @@ public static class UnibridgeTools
                         "[Flags]付きの列挙型はこの経路では編集できません");
                 break;
             }
+            case "ObjectReference":
+            {
+                UnityEngine.Object target = ResolveAssetRef(value, prop);
+                prop.objectReferenceValue = target;
+                // Enumと同じく**書いた直後に読み戻して検証する**。
+                // 型が合わない参照はUnityが黙ってnullにすることがあり、
+                // それを「保存できた」と見せてしまうと参照が消えたことに気付けない
+                if (prop.objectReferenceValue != target)
+                    throw new Exception(
+                        $"参照 {prop.propertyPath} の書き戻しを検証できませんでした" +
+                        $"（{target.name} を書いたが " +
+                        $"{(prop.objectReferenceValue == null ? "(None)" : prop.objectReferenceValue.name)} が読み戻された）。" +
+                        "参照先の型が合っていない可能性があります");
+                break;
+            }
             default:
                 throw new Exception($"編集に対応していない型です: {type}");
+        }
+    }
+
+    /// <summary>
+    /// `GUID:localFileId` からアセットを引く。
+    ///
+    /// **GUIDだけでは足りない。** FBX内のメッシュはサブアセットなので、
+    /// 同じGUIDの中から localFileId 一致のオブジェクトを選ぶ必要がある（実測済み）。
+    ///
+    /// 解決できない場合は必ず例外を投げる。呼び出し側は全件成功してから初めて
+    /// 保存するので、ここで投げれば参照が外れた状態は保存されない（EARS T3）。
+    /// </summary>
+    private static UnityEngine.Object ResolveAssetRef(string value, SerializedProperty prop)
+    {
+        // 参照を外す操作（(None)にする）は今回のスコープ外。空文字が届くのは
+        // 想定外の経路なので、黙って参照を消さずに落とす
+        if (string.IsNullOrEmpty(value))
+            throw new Exception($"参照 {prop.propertyPath} に空の値が指定されました（参照を外す操作には対応していません）");
+
+        int sep = value.LastIndexOf(':');
+        if (sep <= 0)
+            throw new Exception($"参照の指定が「GUID:localFileId」の形式ではありません: \"{value}\"");
+
+        string guid = value.Substring(0, sep);
+        long localId;
+        if (!long.TryParse(
+                value.Substring(sep + 1),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out localId))
+        {
+            throw new Exception($"参照のlocalFileIdが整数として読めません: \"{value}\"");
+        }
+
+        string path = AssetDatabase.GUIDToAssetPath(guid);
+        if (string.IsNullOrEmpty(path))
+            throw new Exception($"指定されたGUIDのアセットが見つかりません: {guid}");
+
+        foreach (UnityEngine.Object obj in EnumerateAssetsAtPath(path))
+        {
+            string objGuid;
+            long objLocalId;
+            if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(obj, out objGuid, out objLocalId)) continue;
+            if (objGuid == guid && objLocalId == localId) return obj;
+        }
+
+        throw new Exception($"アセット {path} の中に localFileId {localId} のオブジェクトが見つかりません");
+    }
+
+    /// <summary>アセットのメインオブジェクトとサブアセットを順に返す</summary>
+    private static IEnumerable<UnityEngine.Object> EnumerateAssetsAtPath(string path)
+    {
+        UnityEngine.Object main = AssetDatabase.LoadMainAssetAtPath(path);
+        if (main != null) yield return main;
+        foreach (UnityEngine.Object rep in AssetDatabase.LoadAllAssetRepresentationsAtPath(path))
+        {
+            if (rep != null) yield return rep;
         }
     }
 
