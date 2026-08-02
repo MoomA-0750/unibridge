@@ -14,6 +14,9 @@ import styles from "../ui.module.css";
 //   - 上書きのときは「**いつ更新された何を**上書きするのか」を出し、
 //     同意とは別のチェックで確認を取る
 //   - 送る内容（名前・公開範囲・サムネイル）を押す前に見せる
+//   - **新規作成に必須のものが欠けていたらここで止める**（名前 /
+//     「サムネイルを変更しない」）。Unityに投げると3分待たされた末に
+//     missing_name・missing_thumbnail で落ちるため
 // ---------------------------------------------------------------------------
 
 /**
@@ -62,7 +65,12 @@ export function UploadAgreementDialog({
   const remote = prepared.remote;
   // 新規作成は名前が必須（無いまま投げると約3分待たされた末に missing_name になる）
   const missingName = !overwrite && !info?.name?.trim();
-  const canUpload = agreed && (!overwrite || overwriteConfirmed) && !missingName;
+  // サムネイルも同じ。「変更しない」は上書き専用で、新規作成のまま投げると
+  // Unity側が missing_thumbnail で止まる（こちらも気づくのは3分後）
+  const keepThumbnail = info?.keepThumbnail === true;
+  const missingThumbnail = !overwrite && keepThumbnail;
+  const canUpload =
+    agreed && (!overwrite || overwriteConfirmed) && !missingName && !missingThumbnail;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -171,17 +179,32 @@ export function UploadAgreementDialog({
           </dd>
           <dt>サムネイル</dt>
           <dd className={styles.muted}>
-            {/* 上書きでもサムネイルは必ず送るので、既存の画像は置き換わる。
-                「何が変わるのか」の一部なので確認画面で言い切っておく */}
-            {info?.thumbnailPath ? (
-              <>
-                指定した画像
-                <span className={styles.modalMono}>（{info.thumbnailPath}）</span>
-              </>
+            {/* サムネイルを送れば既存の画像は置き換わる。「何が変わるのか」の
+                一部なので、変えるのか変えないのかを確認画面で言い切っておく */}
+            {keepThumbnail ? (
+              missingThumbnail ? (
+                <span className={styles.modalMissing}>
+                  変更しない（新規作成では選べません）
+                </span>
+              ) : (
+                <>
+                  <strong>変更しません</strong>
+                  （現在の画像がそのまま残ります）
+                </>
+              )
             ) : (
-              "直近のプレビュー撮影の画像"
+              <>
+                {info?.thumbnailPath ? (
+                  <>
+                    指定した画像
+                    <span className={styles.modalMono}>（{info.thumbnailPath}）</span>
+                  </>
+                ) : (
+                  "直近のプレビュー撮影の画像"
+                )}
+                {overwrite ? "に差し替わります" : "を使います"}
+              </>
             )}
-            {overwrite ? "に差し替わります" : "を使います"}
           </dd>
         </dl>
 
@@ -224,6 +247,15 @@ export function UploadAgreementDialog({
           <p className={styles.modalMissing}>
             新規作成にはアバター名が必要です。いったん取りやめて、
             アップロードパネルで名前を入れてからやり直してください。
+          </p>
+        )}
+
+        {missingThumbnail && (
+          <p className={styles.modalMissing}>
+            サムネイルの「変更しない」は上書きのときだけ選べます
+            （このアバターは新規作成です）。いったん取りやめて、
+            アップロードパネルでサムネイルの画像を選び直してからやり直してください。
+            そのまま進めるとUnityが3分ほど走ったあと missing_thumbnail で止まります。
           </p>
         )}
 

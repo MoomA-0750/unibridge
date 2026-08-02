@@ -86,7 +86,8 @@ type UploadForm = {
   tags: string;
   /** `""` は「指定しない」。**既定でprivateを送ってはいけない** */
   releaseStatus: "" | "private" | "public";
-  thumbnailMode: "preview" | "custom";
+  /** `keep` は上書き専用（新規作成は確認ダイアログで止まる） */
+  thumbnailMode: "preview" | "custom" | "keep";
   thumbnailInput: string;
 };
 
@@ -339,7 +340,10 @@ export function UploadPanel() {
     if (parsedTags.length > 0) info.tags = parsedTags;
     // 空欄は送らない。Unity側が「新規はprivate / 上書きはリモートの現在値」に倒す
     if (form.releaseStatus) info.releaseStatus = form.releaseStatus;
-    if (thumbnailPath) info.thumbnailPath = thumbnailPath;
+    // 「変更しない」はbackendの既定値埋め（直近のプレビュー画像）まで止める必要がある。
+    // 指定が無いこととは別なので、専用のフラグで伝える
+    if (form.thumbnailMode === "keep") info.keepThumbnail = true;
+    else if (thumbnailPath) info.thumbnailPath = thumbnailPath;
     return info;
   };
 
@@ -501,6 +505,28 @@ export function UploadPanel() {
           />
           画像ファイルを指定する
         </label>
+        {/* 上書き専用。新規作成のまま選ばれていると確認ダイアログで止まる
+            （Unityに投げると missing_thumbnail まで3分待たされるため） */}
+        <label className={styles.uploadRadio}>
+          <input
+            type="radio"
+            name="upload-thumbnail"
+            checked={form.thumbnailMode === "keep"}
+            disabled={locked}
+            onChange={() => update({ thumbnailMode: "keep" })}
+          />
+          変更しない（上書きのみ）
+        </label>
+        {form.thumbnailMode === "keep" && (
+          <span className={styles.uploadPathHint}>
+            サムネイルを送りません。VRChat側の現在の画像がそのまま残ります。
+            <strong>
+              同じ画像を送り直すとVRChatが拒否する（This file was already
+              uploaded）ので、画像を変えない上書きではこれを選んでください。
+            </strong>
+            新規作成には使えません（サムネイルが必須です）。
+          </span>
+        )}
         {form.thumbnailMode === "custom" && (
           <>
             <input
@@ -537,10 +563,14 @@ export function UploadPanel() {
             )}
           </>
         )}
-        {/* 上書きでもサムネイルは必ず送る＝既存の画像は必ず置き換わるので、
-            何が送られるのかを実物で見せておく */}
+        {/* 送るなら既存の画像は必ず置き換わるので、何が送られるのかを実物で見せる
+            （「変更しない」を選んだときだけ、送るものが無いので文言にする） */}
         <div className={styles.uploadThumbnail}>
-          {form.thumbnailMode === "preview" ? (
+          {form.thumbnailMode === "keep" ? (
+            <span className={styles.muted}>
+              サムネイルは送りません（現在の画像のまま）
+            </span>
+          ) : form.thumbnailMode === "preview" ? (
             previewBust == null ? (
               <span className={styles.muted}>読み込み中…</span>
             ) : (

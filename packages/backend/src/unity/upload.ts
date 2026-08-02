@@ -30,8 +30,26 @@ export type UploadInfo = {
   description?: string;
   tags?: string[];
   releaseStatus?: string;
-  /** 省略時はプレビュー撮影の画像を使う */
+  /** 省略時はプレビュー撮影の画像を使う（`keepThumbnail` が立っている場合を除く） */
   thumbnailPath?: string;
+  /**
+   * **上書きでサムネイルを送らない**（現在の画像をそのまま残す）。
+   *
+   * 立っていると `thumbnailPath` を空のままUnityへ渡す。Unity側は空なら
+   * `UpdateAvatarImage` を呼ばないので、画像は一切触られない。
+   *
+   * これが無いと「送らない」を表現できなかった: 上書きは
+   * **情報 → サムネイル → バンドル** の順で送り、サムネイルは
+   * `thumbnailPath` が空でない限り必ず送られる。空欄をここで
+   * `defaultThumbnailPath()` が埋めていたため、固定の画像を指定して2回上書きすると
+   * VRChatが同じ画像の再送を拒否し（`upload_failed` /
+   * `This file was already uploaded`）、**アバター本体が更新されないまま
+   * 名前・説明だけ反映される部分適用**になっていた（タスク5 W10で実測）。
+   *
+   * **新規作成では使えない**（Unity側が `missing_thumbnail` で止まる）。
+   * frontendは確認ダイアログで、APIはzodのrefineで先に弾く。
+   */
+  keepThumbnail?: boolean;
 };
 
 /** Unity側が書く結果JSON（tasks.md の「結果JSON」と対応） */
@@ -451,8 +469,15 @@ function unityTimeoutSeconds(timeoutMs: number): number {
  * アバター情報はファイルで渡す（既存の -editsPath と同じ）。
  */
 function writeUploadInfo(info: UploadInfo, onLog: (line: string) => void): string {
-  const thumbnailPath = info.thumbnailPath ?? defaultThumbnailPath() ?? "";
-  if (!info.thumbnailPath && thumbnailPath) {
+  // keepThumbnail が立っていたら**空のまま渡す**。ここで既定値を埋めると
+  // 「サムネイルを送らない」が表現できず、同じ画像の再送でVRChatに拒否される
+  const thumbnailPath = info.keepThumbnail
+    ? ""
+    : (info.thumbnailPath ?? defaultThumbnailPath() ?? "");
+
+  if (info.keepThumbnail) {
+    onLog("[Upload] サムネイルは送りません（現在の画像がそのまま残ります）");
+  } else if (!info.thumbnailPath && thumbnailPath) {
     onLog(`[Upload] サムネイルにプレビュー撮影の画像を使います: ${thumbnailPath}`);
   }
 

@@ -857,3 +857,102 @@ W7〜W12はすべて使い捨てのアバター1体（`avtr_9a364da5-…`）に�
 - backendに置いた一時スクリプト `tmp-delete-avatar.ts` は削除済み
 - ブラウザのlocalStorageに残った入力欄の下書きも消した
 - アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にさらに3件増えた（各8.7MB前後）
+
+---
+
+# findings — タスク6（上書きで「サムネイルを変更しない」）
+
+**タスク5のW10で実測した不具合の解消。** 変更したのは backend 3ファイル
+（`unity/upload.ts` の `UploadInfo` と `writeUploadInfo`・`routes/upload.ts` のzod・
+`jobs/types.ts` の型）と frontend 4ファイル（`lib/types.ts`・`UploadPanel.tsx`・
+`UploadAgreementDialog.tsx`・`UploadErrorNotice.tsx` の文言）。
+**Unity側C#は1文字も変えていない**（`thumbnailPath` が空なら画像を送らない作りが既にある）。
+
+## 何が壊れていたか（再掲）
+
+上書きは **情報 → サムネイル → バンドル** の順に送り、サムネイルは
+`info.thumbnailPath` が空でない限り必ず送られる。backendの `writeUploadInfo` が
+`info.thumbnailPath ?? defaultThumbnailPath()` で**空欄を直近のプレビュー画像で埋めていた**
+ため、frontendからは「送らない」を表現できなかった。VRChatは同じ画像の再送を
+`upload_failed` / `This file was already uploaded` で拒否し、しかも
+`UpdateAvatarImage` で落ちるので**アバター本体が更新されない**（情報だけ反映される
+部分適用になる）。
+
+## 実装で決めたこと
+
+### 1. 「指定が無い」と「送らない」は別物なので、専用のフラグにした
+
+`thumbnailPath: ""` を「送らない」の意味に使うことはできない。空欄には
+**「指定していないので既定値（プレビュー撮影の画像）で埋めてほしい」**という
+既存の意味があり、新規作成はその既定値に頼っているため。
+`keepThumbnail?: boolean` を足して、立っているときだけ `defaultThumbnailPath()` を
+飛ばす形にした（`writeUploadInfo` の分岐1つ）。
+
+frontend側も `thumbnailMode` に `"keep"` を足しただけで、
+`thumbnailInput`（指定パス）は消さずに残す。「変更しない」と「画像ファイルを指定する」を
+行き来しても入力が消えない。
+
+### 2. 新規作成での事故はAPIでも弾いた
+
+「変更しない」のまま新規作成に行くとUnity側が `missing_thumbnail` で止まるが、
+**それが分かるのはGUIモードのUnityを起こしたあと＝3分後**。確認ダイアログで
+`missingName` と同じ形で止めるのに加えて、`routes/upload.ts` のzodにも
+`refine` を足した（`keepThumbnail` は `allowOverwrite` とセットでのみ通る）。
+
+タスク2の「確認を経ていないリクエストはAPIでも弾く」の続き。
+**上書きは必ず `allowOverwrite` を伴う**（無ければUnityが `overwrite_not_allowed` で
+中止する）ので、この条件で正しい経路を塞ぐことはない。
+
+### 3. 【実測】バージョンの進み方が「画像を送っていない」ことの証拠になる
+
+タスク3のU9では上書き1回で **ver が+2進んだ**（`UpdateAvatarImage` と
+`UpdateAvatarBundle` がそれぞれ上げるため。当時これをUIの誤りとして直した）。
+今回の「変更しない」での上書きは **1回につき+1しか進まない**（ver 2 → 3 → 4）。
+`UpdateAvatarImage` が呼ばれていないということで、
+`info.json` の `"thumbnailPath": ""` と合わせて二重に確認できた。
+
+### 4. `upload_failed` の文言を更新した
+
+従来は「プレビューを撮り直すか別の画像にしてください」としか言えなかった
+（backendが埋めてしまうので回避策が無かった）。今は
+「画像を変えないまま上書きするなら『変更しない（上書きのみ）』を選べ」と言える。
+
+## 実測（gco実機・実ブラウザ、2026-08-02）
+
+| | 内容 | 結果 |
+|---|---|---|
+| K1 | `keepThumbnail` を `allowOverwrite` 無しでPOST | **400**。Unityを起動しない。既存の2つのrefineも無傷 |
+| K2 | 名前入力済み・「変更しない」のまま**新規作成**で確認 | ダイアログが**先に止めた**。同意チェックを入れてもボタンは `disabled` のまま |
+| K3 | サムネイルを固定画像（`heart.png` 512×512）にして新規作成 | **成功**。76.9秒・8.7MB・ver 2 |
+| K4 | 「変更しない」で**1回目の上書き** | **成功**。63.2秒・ver 2 → 3。`info.json` は `"thumbnailPath": ""` |
+| K5 | 同じまま**2回目の上書き** | **成功**。63.0秒・ver 3 → 4。**これが合格条件** |
+| K6 | テスト用アバターを削除 | 成功。2.3秒 |
+
+K5は**従来なら必ず `upload_failed: This file was already uploaded` で落ちていた経路**。
+`releaseStatus` は3回とも空欄のまま送られたことを `info.json` で毎回確認した。
+
+## 残したもの・気になっていること
+
+- **「変更しない」は上書きでしか意味を持たないが、パネルの時点では
+  新規/上書きが確定していない**（分かるのはprepareのあと）。選択肢は常に出しておいて、
+  確認ダイアログとAPIで止める形にした。パネル側でグレーアウトするには
+  prepare前に mode を知る必要があり、そのための追加のUnity起動は割に合わない
+- リモートの現在のサムネイル画像（`remote.thumbnailImageUrl`）はパネルに出していない。
+  「変更しない」を選んだときに現物を見せられると親切だが、VRChatのCDNへの
+  外部リクエストになるので今回は文言だけにした
+- タグがVRChat側にどう入ったかは**引き続き未確認**（結果JSONに `remote.tags` が無い）
+
+## 後始末
+
+- テスト用アバター `avtr_fec61376-…` は削除済み（K6）
+- backendに置いた一時スクリプト `tmp-delete-avatar.ts` は削除済み
+- ブラウザのlocalStorageに残った入力欄の下書きも消した
+- **`Assets/Scene/base 1.unity` は「新規作成に使える状態」に戻したが、
+  検証前とバイト単位で同一ではない。** K3の成功でUnityが書き込んだ
+  `blueprintId`（4行）はYAMLから取り除いたので、blueprintIdは空＝新規作成に使える。
+  ただしUnityは保存時にシーンを書き直しており、**VRChat SDKがビルド中に書いた
+  `animationHashSet`（269エントリ）と、再計算された `m_IndirectSpecularColor`** が
+  残っている。どちらもUnity/SDKが自分で書いたもので、手で消して復元する方が
+  risky だと判断した（次のビルドで再生成される）。
+  既存のblendshapeのオーバーライド7件は無傷
+- アセットバンドルが `/tmp/DefaultCompany/plum-avatar/` にさらに3件増えた（各8.7MB前後）

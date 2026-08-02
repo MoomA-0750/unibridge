@@ -127,6 +127,11 @@ export type UploadExecuteJobData = {
     releaseStatus?: string;
     /** 省略時はプレビュー撮影の画像（1280×720のPNG）を使う */
     thumbnailPath?: string;
+    /**
+     * 上書きでサムネイルを送らない（現在の画像をそのまま残す）。
+     * 立っていると thumbnailPath は空のままUnityへ渡る。新規作成では使えない
+     */
+    keepThumbnail?: boolean;
   };
 };
 

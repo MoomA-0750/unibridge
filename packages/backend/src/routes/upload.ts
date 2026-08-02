@@ -54,6 +54,8 @@ const executeSchema = z
         tags: z.array(z.string()).optional(),
         releaseStatus: z.enum(["private", "public"]).optional(),
         thumbnailPath: z.string().min(1).optional(),
+        /** 上書きでサムネイルを送らない（現在の画像を残す）。新規作成では使えない */
+        keepThumbnail: z.boolean().optional(),
       })
       .optional(),
   })
@@ -65,6 +67,16 @@ const executeSchema = z
   .refine((d) => d.allowOverwrite || !d.expectedBlueprintId, {
     message: "expectedBlueprintId を指定する場合は allowOverwrite も必要です",
     path: ["allowOverwrite"],
+  })
+  // 新規作成でサムネイルを送らないと、Unity側が missing_thumbnail で止まる。
+  // ただしそれが分かるのはGUIモードのUnityを起こしたあと＝3分待たされたあとなので、
+  // ここで弾く。上書きは必ず allowOverwrite を伴う（無いとUnityが
+  // overwrite_not_allowed で中止する）ので、正しい経路を塞ぐことはない
+  .refine((d) => !d.info?.keepThumbnail || d.allowOverwrite === true, {
+    message:
+      "keepThumbnail（サムネイルを変更しない）は上書きのときだけ指定できます。" +
+      "新規作成にはサムネイルが必須です",
+    path: ["info", "keepThumbnail"],
   });
 
 /** 下調べ（読み取りだけ。何も採番しないしアップロードもしない） */

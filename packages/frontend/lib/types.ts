@@ -318,6 +318,19 @@ export type UploadInfo = {
   releaseStatus?: "private" | "public";
   /** 省略時はbackendが直近のプレビュー撮影の画像を使う */
   thumbnailPath?: string;
+  /**
+   * **上書きでサムネイルを送らない**（現在の画像をそのまま残す）。
+   *
+   * 上書きは「情報 → サムネイル → バンドル」の順に送り、サムネイルは
+   * 指定が空でも backend が直近のプレビュー画像で埋めていたため、
+   * **固定の画像を指定して2回上書きするとVRChatが同じ画像の再送を拒否し**
+   * （`upload_failed` / `This file was already uploaded`）、
+   * アバター本体が更新されないまま情報だけ反映される部分適用になっていた。
+   *
+   * **新規作成では使えない**（Unity側が `missing_thumbnail` で止まり、
+   * それが分かるのは3分後）。確認ダイアログとAPIの両方で先に弾く。
+   */
+  keepThumbnail?: boolean;
 };
 
 /** `POST /api/upload/prepare` のリクエスト */
