@@ -44,9 +44,17 @@ export type PropertyEdit = {
   componentIndex: number;
   /** SerializedProperty.propertyPath */
   path: string;
-  /** SerializedPropertyType名（Integer/Boolean/Float/Stringのみ対応） */
+  /**
+   * SerializedPropertyType名。単純型（Integer/Boolean/Float/String）に加え、
+   * Vector2/3/4・Quaternion・Color・Enum・LayerMask に対応する
+   * （対応表はUnity側の `IsEditableType()` が正）
+   */
   type: string;
-  /** 新しい値（文字列化されたもの） */
+  /**
+   * 新しい値（文字列化されたもの）。複合型はカンマ区切りで表す
+   * （Vector3は`0,1.2,0`、Quaternionは**オイラー角**3成分、Enumは選択肢の添字）。
+   * backendは中身を解釈せずそのままUnityへ渡す
+   */
   value: string;
 };
 

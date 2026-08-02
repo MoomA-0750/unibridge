@@ -189,10 +189,22 @@ export type PrefabsResponse = {
 /** `GET /api/inspector` の各コンポーネントのプロパティ */
 export type PropertyEntry = {
   name: string;
+  /**
+   * 人間が読むための表示用の値（Vector3は`(1.000, 2.000, 3.000)`のように丸めてある）。
+   * **編集の初期値にこれを使ってはいけない。** `editValue`を使うこと
+   */
   value: string;
   path: string;
   type: string;
   editable: boolean;
+  /**
+   * 編集用のフル精度な値。複合型はカンマ区切り（Vector3なら`0,1.2,0`、
+   * Quaternionは**オイラー角**、Enumは`options`の添字）。
+   * 古いダンプJSONには存在しないため省略可能にしてある
+   */
+  editValue?: string;
+  /** Enumの選択肢（表示名）。Enum以外では空配列 */
+  options?: string[];
   /**
    * 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
    * Inspectorはこれを見て配列要素を親行の下に畳んで表示する。

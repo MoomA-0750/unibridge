@@ -630,6 +630,65 @@
   font-size: 12px;
 }
 
+/* 複合型（Vector3・Color等）の成分ごとの入力を横に並べる。
+   幅が足りないときは折り返す（Inspectorは狭いペインに置かれることがある） */
+.inspectorAxisRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.inspectorAxis {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.inspectorAxisLabel {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.inspectorAxisInput {
+  composes: inspectorEditInput;
+  /* 成分ごとの入力なので1つあたりは短くてよいが、フル精度の値
+     （0.12345679 など）が途中で切れない程度の幅は要る */
+  width: 6.5em;
+  max-width: none;
+}
+
+/* Colorの色見本。数値だけでは何色か分からないため添える（表示専用）。
+   半透明の色でもアルファが分かるよう、市松模様の上に色を重ねる */
+.inspectorColorSwatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  background-image:
+    linear-gradient(45deg, #8a8a8a 25%, transparent 25%, transparent 75%, #8a8a8a 75%),
+    linear-gradient(45deg, #8a8a8a 25%, transparent 25%, transparent 75%, #8a8a8a 75%);
+  background-color: #fff;
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+/* 実際の色はこちら。市松模様の上に重ねるため入れ子にしている */
+.inspectorColorSwatchFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 保存前の入力チェックに引っかかった理由。APIエラー(ErrorNotice)とは別物 */
+.inspectorValidationError {
+  color: var(--danger);
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+
 .vpmLog {
   background: #000;
   color: #d6d6d6;

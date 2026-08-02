@@ -441,14 +441,23 @@ public static class UnibridgeTools
     private class PropertyEntry
     {
         public string name;
+        // 人間が読むための表示用の値。Vector3は"(1.000, 2.000, 3.000)"のように
+        // 丸めてある。**編集の初期値にこれを使ってはいけない**（editValueを使う）
         public string value;
         // SerializedProperty.propertyPath。編集時に対象を再特定するための技術的な識別子
         public string path;
         // SerializedPropertyType名。編集時にどう値を書き戻すか判断するために使う
         public string type;
-        // 単純型（Integer/Boolean/Float/String）のみtrue。Phase 2タスク3では
-        // Vector3等の複合型・ObjectReference・Enumは編集対象外にしている
+        // 編集可能な型かどうか。単純型に加え、Vector2/3/4・Quaternion・Color・
+        // Enum・LayerMask を対象にしている（ObjectReference・Rect・Genericは対象外）
         public bool editable;
+        // 編集用のフル精度な値。丸めた value をそのまま書き戻すと、1軸だけ直した
+        // つもりで他の軸が丸め値で上書きされるため、表示用とは別に持つ。
+        // 複合型はカンマ区切り（Vector3なら"0,1.2,0"、Quaternionは**オイラー角**、
+        // Enumは options の添字）。editable でない場合は空文字
+        public string editValue;
+        // Enumの選択肢（enumDisplayNames）。Enum以外では空配列
+        public string[] options;
         // 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
         // frontendはこれを見て折りたたみのグループを作る。
         // （見た目の字下げを name に埋め込むのではなく、階層はデータ構造で表す）
@@ -513,7 +522,7 @@ public static class UnibridgeTools
             }
             case SerializedPropertyType.Quaternion:
             {
-                Vector3 v = prop.quaternionValue.eulerAngles;
+                Vector3 v = QuaternionToEuler(prop);
                 return $"({v.x:F3}, {v.y:F3}, {v.z:F3})";
             }
             case SerializedPropertyType.Rect:
@@ -527,6 +536,131 @@ public static class UnibridgeTools
                 return prop.isArray ? $"[{prop.arraySize} 件]" : "(...)";
             default:
                 return prop.propertyType.ToString();
+        }
+    }
+
+    /// <summary>
+    /// floatを「パースし直すと元の値に戻る最短の表記」にする。
+    ///
+    /// 表示用の`F3`のような丸めた文字列を編集の初期値に使うと、1軸だけ直した
+    /// つもりで他の軸が丸め値で書き戻されて壊れる。かといって`G9`決め打ちだと
+    /// 0.3が"0.300000012"と出て入力欄として使い物にならないので、
+    /// 短い方から試して往復できた最初のものを採る。
+    /// </summary>
+    private static string FloatToRoundTrip(float v)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+        // 1周目は指数表記を弾く。G書式は桁数が少ないと -10 を "-1E+01" にしてしまい、
+        // 往復自体はできるものの入力欄に出す値としては読めたものではない
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int digits = 1; digits <= 9; digits++)
+            {
+                string s = v.ToString("G" + digits, inv);
+                if (pass == 0 && s.IndexOf('E') >= 0) continue;
+                if (float.TryParse(s, System.Globalization.NumberStyles.Float, inv, out float back) && back == v)
+                    return s;
+            }
+        }
+        // G9でfloatは必ず往復できるが、保険として最後の値を返す
+        return v.ToString("G9", inv);
+    }
+
+    private static string Join(params float[] values)
+    {
+        return string.Join(",", values.Select(FloatToRoundTrip));
+    }
+
+    /// <summary>
+    /// Transformの回転（m_LocalRotation）に対応する`m_LocalEulerAnglesHint`を返す。
+    ///
+    /// オイラー角 → クォータニオン → オイラー角は一意でないため、`eulerAngles`から
+    /// 毎回導出すると`(0,0,270)`が`(0,0,-90)`相当に化けたり、ジンバルロック付近で
+    /// 軸が入れ替わったりする。Unity本体のInspectorは「ユーザーが入力した
+    /// オイラー角そのもの」をこの隠しフィールドに持たせて回避しているので、同じ手を使う。
+    ///
+    /// 実際の回転と食い違っている場合（スクリプトから直接クォータニオンを
+    /// 書かれた等）はhintを信用せずnullを返す。
+    /// </summary>
+    private static SerializedProperty FindEulerHint(SerializedProperty rotation)
+    {
+        if (rotation.propertyType != SerializedPropertyType.Quaternion) return null;
+        if (rotation.propertyPath != "m_LocalRotation") return null;
+        return rotation.serializedObject.FindProperty("m_LocalEulerAnglesHint");
+    }
+
+    /// <summary>
+    /// 回転を人間が扱うオイラー角にする。
+    ///
+    /// `m_LocalEulerAnglesHint` があり、かつ実際の回転と一致していればそれを使う。
+    /// 一致しない場合（スクリプトから直接クォータニオンを書かれた等）はhintを
+    /// 信用せず `eulerAngles` から導出する。
+    ///
+    /// **表示用と編集用で同じ値を返すためにここに集約している。**
+    /// 片方だけhintを見ると、同じプロパティに2つの違う値が並ぶことになる
+    /// （実測: 入力 `(-45, 400, 10)` は `eulerAngles` 経由だと `(315, 40, 10)` になる）。
+    /// </summary>
+    private static Vector3 QuaternionToEuler(SerializedProperty prop)
+    {
+        SerializedProperty hint = FindEulerHint(prop);
+        if (hint != null)
+        {
+            Vector3 h = hint.vector3Value;
+            if (Quaternion.Angle(Quaternion.Euler(h), prop.quaternionValue) < 0.01f)
+                return h;
+        }
+        return prop.quaternionValue.eulerAngles;
+    }
+
+    /// <summary>
+    /// SerializedPropertyの値を「編集用のフル精度な文字列」に変換する。
+    /// 表示用の PropertyToDisplayString とは別物で、こちらは丸めない。
+    /// 複合型はカンマ区切り、Enumは enumDisplayNames の添字。
+    /// </summary>
+    private static string PropertyToEditString(SerializedProperty prop)
+    {
+        switch (prop.propertyType)
+        {
+            case SerializedPropertyType.Integer:
+            case SerializedPropertyType.LayerMask:
+            case SerializedPropertyType.ArraySize:
+                return prop.intValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case SerializedPropertyType.Boolean:
+                return prop.boolValue.ToString();
+            case SerializedPropertyType.Float:
+                return FloatToRoundTrip(prop.floatValue);
+            case SerializedPropertyType.String:
+                return prop.stringValue;
+            case SerializedPropertyType.Enum:
+                return prop.enumValueIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case SerializedPropertyType.Vector2:
+            {
+                Vector2 v = prop.vector2Value;
+                return Join(v.x, v.y);
+            }
+            case SerializedPropertyType.Vector3:
+            {
+                Vector3 v = prop.vector3Value;
+                return Join(v.x, v.y, v.z);
+            }
+            case SerializedPropertyType.Vector4:
+            {
+                Vector4 v = prop.vector4Value;
+                return Join(v.x, v.y, v.z, v.w);
+            }
+            case SerializedPropertyType.Quaternion:
+            {
+                Vector3 e = QuaternionToEuler(prop);
+                return Join(e.x, e.y, e.z);
+            }
+            case SerializedPropertyType.Color:
+            {
+                Color c = prop.colorValue;
+                return Join(c.r, c.g, c.b, c.a);
+            }
+            default:
+                return "";
         }
     }
 
@@ -555,12 +689,34 @@ public static class UnibridgeTools
         }
     }
 
+    /// <summary>
+    /// 編集に対応している型かどうか。ここに足したら ApplyEditToProperty にも足すこと
+    /// （読めるのに保存で必ず落ちる、という状態を作らない）。
+    ///
+    /// ObjectReference は参照の解決とアセット選択UIが要るため対象外。
+    /// Rect / Generic / ArraySize もアバター編集では必要性が低いので対象外にしている。
+    /// </summary>
     private static bool IsEditableType(SerializedPropertyType t)
     {
         return t == SerializedPropertyType.Integer
             || t == SerializedPropertyType.Boolean
             || t == SerializedPropertyType.Float
-            || t == SerializedPropertyType.String;
+            || t == SerializedPropertyType.String
+            || t == SerializedPropertyType.Vector2
+            || t == SerializedPropertyType.Vector3
+            || t == SerializedPropertyType.Vector4
+            || t == SerializedPropertyType.Quaternion
+            || t == SerializedPropertyType.Color
+            || t == SerializedPropertyType.Enum
+            || t == SerializedPropertyType.LayerMask;
+    }
+
+    /// <summary>Enumの選択肢。Enum以外では空配列（JsonUtilityはnullを空配列にする）</summary>
+    private static string[] EnumOptions(SerializedProperty p)
+    {
+        return p.propertyType == SerializedPropertyType.Enum
+            ? p.enumDisplayNames
+            : new string[0];
     }
 
     /// <summary>
@@ -638,6 +794,8 @@ public static class UnibridgeTools
                 path = el.propertyPath,
                 type = el.propertyType.ToString(),
                 editable = IsEditableType(el.propertyType),
+                editValue = PropertyToEditString(el),
+                options = EnumOptions(el),
                 arrayOwnerPath = arrayProp.propertyPath,
             });
             shown++;
@@ -667,6 +825,9 @@ public static class UnibridgeTools
         {
             enterChildren = false;
             if (it.name == "m_Script") continue; // スクリプト参照は内部情報なので除外
+            // 回転の入力値を保持するための内部フィールド。回転を編集すると
+            // こちらも一緒に更新するので、独立した編集対象として出すと混乱を招く
+            if (it.name == "m_LocalEulerAnglesHint") continue;
             var entry = new PropertyEntry
             {
                 name = it.displayName,
@@ -674,6 +835,8 @@ public static class UnibridgeTools
                 path = it.propertyPath,
                 type = it.propertyType.ToString(),
                 editable = IsEditableType(it.propertyType),
+                editValue = PropertyToEditString(it),
+                options = EnumOptions(it),
                 arrayOwnerPath = "",
             };
             list.Add(entry);
@@ -824,9 +987,9 @@ public static class UnibridgeTools
     //           -targetId <GlobalObjectId文字列> -editsPath <編集内容JSONのパス>
     //           [-scenePath Assets/scene/foo.unity]
     //
-    // 対応する型はInteger/Boolean/Float/Stringのみ（Vector3等の複合型・
-    // ObjectReference・Enumはスコープ外。構造的な変更(GameObject/コンポーネントの
-    // 追加削除)もスコープ外）。
+    // 対応する型は IsEditableType() を参照（単純型に加え Vector2/3/4・Quaternion・
+    // Color・Enum・LayerMask）。ObjectReference と構造的な変更
+    // （GameObject/コンポーネントの追加削除）はスコープ外。
     // -------------------------------------------------------------------------
 
     [Serializable]
@@ -844,22 +1007,131 @@ public static class UnibridgeTools
         public PropertyEdit[] edits;
     }
 
+    /// <summary>
+    /// カンマ区切りの値をfloat配列にする。要素数が合わない・数値として読めない場合は
+    /// 例外を投げる（**呼び出し側はこの例外で保存ごと中断する**。中途半端に
+    /// 一部の成分だけ書き込まれた状態を作らないため）。
+    /// </summary>
+    private static float[] ParseFloats(string value, int expected, string type)
+    {
+        string[] parts = (value ?? "").Split(',');
+        if (parts.Length != expected)
+            throw new Exception($"{type}には{expected}個の数値が必要です（受け取った値: \"{value}\"）");
+
+        var result = new float[expected];
+        for (int i = 0; i < expected; i++)
+        {
+            if (!float.TryParse(
+                    parts[i].Trim(),
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out result[i]))
+            {
+                throw new Exception($"{type}の{i + 1}番目が数値として読めません: \"{parts[i]}\"");
+            }
+            if (float.IsNaN(result[i]) || float.IsInfinity(result[i]))
+                throw new Exception($"{type}の{i + 1}番目が有限な数値ではありません: \"{parts[i]}\"");
+        }
+        return result;
+    }
+
+    private static int ParseInt(string value, string type)
+    {
+        if (!int.TryParse(
+                (value ?? "").Trim(),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out int result))
+        {
+            throw new Exception($"{type}が整数として読めません: \"{value}\"");
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 編集値をSerializedPropertyへ書き戻す。
+    ///
+    /// 複合型はカンマ区切りの文字列で受け取る（Quaternionは**オイラー角3成分**、
+    /// Enumは enumDisplayNames の添字）。値の形式は PropertyToEditString と対になっている。
+    ///
+    /// **どの経路も、おかしな値を受け取ったら書かずに例外を投げる。**
+    /// 呼び出し側は全件成功してから初めてシーン/Prefabを保存するので、
+    /// ここで投げれば部分的な破損は発生しない（EARS T3）。
+    /// </summary>
     private static void ApplyEditToProperty(SerializedProperty prop, string type, string value)
     {
         switch (type)
         {
             case "Integer":
-                prop.intValue = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                prop.intValue = ParseInt(value, type);
+                break;
+            case "LayerMask":
+                // 生のビットマスク値として扱う（表示側も同じく整数で出している）
+                prop.intValue = ParseInt(value, type);
                 break;
             case "Boolean":
                 prop.boolValue = bool.Parse(value);
                 break;
             case "Float":
-                prop.floatValue = float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                prop.floatValue = ParseFloats(value, 1, type)[0];
                 break;
             case "String":
                 prop.stringValue = value;
                 break;
+            case "Vector2":
+            {
+                float[] v = ParseFloats(value, 2, type);
+                prop.vector2Value = new Vector2(v[0], v[1]);
+                break;
+            }
+            case "Vector3":
+            {
+                float[] v = ParseFloats(value, 3, type);
+                prop.vector3Value = new Vector3(v[0], v[1], v[2]);
+                break;
+            }
+            case "Vector4":
+            {
+                float[] v = ParseFloats(value, 4, type);
+                prop.vector4Value = new Vector4(v[0], v[1], v[2], v[3]);
+                break;
+            }
+            case "Quaternion":
+            {
+                float[] v = ParseFloats(value, 3, type);
+                var euler = new Vector3(v[0], v[1], v[2]);
+                prop.quaternionValue = Quaternion.Euler(euler);
+                // 入力されたオイラー角をそのまま隠しフィールドにも残す。
+                // これをやらないと、再取得時にeulerAnglesから導出し直されて
+                // (0,0,270)が(0,0,-90)相当に化けるなど、往復で値が変わる
+                SerializedProperty hint = FindEulerHint(prop);
+                if (hint != null) hint.vector3Value = euler;
+                break;
+            }
+            case "Color":
+            {
+                float[] v = ParseFloats(value, 4, type);
+                prop.colorValue = new Color(v[0], v[1], v[2], v[3]);
+                break;
+            }
+            case "Enum":
+            {
+                int index = ParseInt(value, type);
+                if (index < 0 || index >= prop.enumNames.Length)
+                    throw new Exception($"列挙型の選択肢の範囲外です: {index}（選択肢は{prop.enumNames.Length}件）");
+                prop.enumValueIndex = index;
+                // [Flags]付きの列挙型ではenumValueIndexが添字として振る舞わない。
+                // SerializedPropertyから[Flags]かどうかを確実に判定するAPIは無く、
+                // Rendererのようなネイティブ実装のコンポーネントはリフレクションでも
+                // フィールド型を引けないため、**書いた直後に読み戻して確かめる**。
+                // 食い違えばここで落として保存させない（壊れた値を残さない）
+                if (prop.enumValueIndex != index)
+                    throw new Exception(
+                        $"列挙型 {prop.propertyPath} の書き戻しを検証できませんでした" +
+                        $"（{index} を書いたが {prop.enumValueIndex} が読み戻された）。" +
+                        "[Flags]付きの列挙型はこの経路では編集できません");
+                break;
+            }
             default:
                 throw new Exception($"編集に対応していない型です: {type}");
         }

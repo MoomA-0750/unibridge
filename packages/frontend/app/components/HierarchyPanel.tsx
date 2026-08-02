@@ -92,24 +92,100 @@ function editKey(componentIndex: number, path: string): string {
   return `${componentIndex}:${path}`;
 }
 
+/**
+ * 複合型の成分ラベル。ここに載っている型はカンマ区切りの値としてやり取りし、
+ * 成分ごとにnumber inputを並べる（Unity本体のInspectorと同じ形）。
+ *
+ * Quaternionが3成分なのは、回転を**オイラー角**で扱っているため
+ * （クォータニオンの4成分をそのまま人間に触らせても意味がない）。
+ */
+const AXIS_LABELS: Record<string, string[]> = {
+  Vector2: ["X", "Y"],
+  Vector3: ["X", "Y", "Z"],
+  Vector4: ["X", "Y", "Z", "W"],
+  Quaternion: ["X", "Y", "Z"],
+  Color: ["R", "G", "B", "A"],
+};
+
+/** 1成分だけの数値として扱う型（LayerMaskは生のビットマスク値） */
+const SCALAR_NUMBER_TYPES = ["Integer", "Float", "LayerMask"];
+
+/** カンマ区切りの値を成分ごとに分ける。足りない分は"0"で埋める */
+function splitAxes(value: string, count: number): string[] {
+  const parts = value.split(",");
+  return Array.from({ length: count }, (_, i) => parts[i]?.trim() ?? "0");
+}
+
+/** RGBA成分から色見本用のCSS色を作る。読めない値のときは指定なし扱いにする */
+function swatchColor(parts: string[]): string | undefined {
+  const nums = parts.map(Number);
+  if (nums.some((n) => !Number.isFinite(n))) return undefined;
+  const ch = (n: number) => Math.round(Math.min(Math.max(n, 0), 1) * 255);
+  return `rgba(${ch(nums[0])}, ${ch(nums[1])}, ${ch(nums[2])}, ${Math.min(Math.max(nums[3], 0), 1)})`;
+}
+
+/**
+ * 保存前の入力チェック。
+ *
+ * 数値として読めない値はUnity側で例外になり保存ごと中断される（設計どおりで
+ * 壊れはしないが、20秒待たされた末に失敗するだけになる）。送る前にここで止めて
+ * 理由を出す。
+ */
+function validateEdits(
+  edits: PropertyEdit[],
+  detail: InspectorResponse | null,
+): string | null {
+  /** 内部名（m_LocalScale）ではなく画面に出ている表示名（Local Scale）で伝える */
+  const displayName = (edit: PropertyEdit) =>
+    detail?.components[edit.componentIndex]?.properties.find(
+      (p) => p.path === edit.path,
+    )?.name ?? edit.path;
+
+  for (const edit of edits) {
+    const axes = AXIS_LABELS[edit.type];
+    const isScalar = SCALAR_NUMBER_TYPES.includes(edit.type);
+    if (!axes && !isScalar) continue;
+
+    const labels = axes ?? [""];
+    const parts = splitAxes(edit.value, labels.length);
+    for (let i = 0; i < labels.length; i++) {
+      const raw = parts[i];
+      const n = Number(raw);
+      const name = displayName(edit);
+      const where = axes ? `${name} の ${labels[i]}` : name;
+      if (raw === "" || !Number.isFinite(n)) {
+        return `${where} が数値になっていません（"${raw}"）`;
+      }
+      if (
+        (edit.type === "Integer" || edit.type === "LayerMask") &&
+        !Number.isInteger(n)
+      ) {
+        return `${where} は整数で指定してください（"${raw}"）`;
+      }
+    }
+  }
+  return null;
+}
+
 function PropertyInput({
+  prop,
   componentIndex,
-  path,
-  type,
-  displayValue,
   pendingValue,
   onChange,
   disabled,
 }: {
+  prop: PropertyEntry;
   componentIndex: number;
-  path: string;
-  type: string;
-  displayValue: string;
   pendingValue: string | undefined;
   onChange: (componentIndex: number, path: string, type: string, value: string) => void;
   disabled: boolean;
 }) {
-  const current = pendingValue ?? displayValue;
+  const { path, type } = prop;
+  // 編集の初期値は必ずeditValue（フル精度）を使う。表示用のvalueは丸めてあるので、
+  // それを初期値にすると1成分だけ直したつもりで他の成分が丸め値で書き戻される。
+  // editValueが無いのはUnity側を更新する前の古いダンプJSONだけ
+  const current = pendingValue ?? prop.editValue ?? prop.value;
+  const emit = (value: string) => onChange(componentIndex, path, type, value);
 
   if (type === "Boolean") {
     return (
@@ -117,14 +193,65 @@ function PropertyInput({
         type="checkbox"
         checked={current === "True"}
         disabled={disabled}
-        onChange={(e) =>
-          onChange(componentIndex, path, type, e.target.checked ? "True" : "False")
-        }
+        onChange={(e) => emit(e.target.checked ? "True" : "False")}
       />
     );
   }
 
-  if (type === "Integer" || type === "Float") {
+  // 列挙型は選択肢から選ばせる。値はoptionsの添字（Unity側の enumValueIndex）
+  if (type === "Enum" && prop.options && prop.options.length > 0) {
+    return (
+      <select
+        className={styles.inspectorEditInput}
+        value={current}
+        disabled={disabled}
+        onChange={(e) => emit(e.target.value)}
+      >
+        {prop.options.map((label, index) => (
+          <option key={label} value={String(index)}>
+            {label}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  const axes = AXIS_LABELS[type];
+  if (axes) {
+    const parts = splitAxes(current, axes.length);
+    return (
+      <span className={styles.inspectorAxisRow}>
+        {type === "Color" && (
+          <span className={styles.inspectorColorSwatch}>
+            <span
+              className={styles.inspectorColorSwatchFill}
+              style={{ background: swatchColor(parts) }}
+            />
+          </span>
+        )}
+        {axes.map((axis, index) => (
+          <label key={axis} className={styles.inspectorAxis}>
+            <span className={styles.inspectorAxisLabel}>{axis}</span>
+            <input
+              type="number"
+              className={styles.inspectorAxisInput}
+              value={parts[index]}
+              disabled={disabled}
+              step="any"
+              onChange={(e) => {
+                // 触った成分だけ差し替える。他の成分は元の値のまま保つ
+                const next = [...parts];
+                next[index] = e.target.value;
+                emit(next.join(","));
+              }}
+            />
+          </label>
+        ))}
+      </span>
+    );
+  }
+
+  if (SCALAR_NUMBER_TYPES.includes(type)) {
     return (
       <input
         type="number"
@@ -132,7 +259,7 @@ function PropertyInput({
         value={current}
         disabled={disabled}
         step={type === "Float" ? "any" : 1}
-        onChange={(e) => onChange(componentIndex, path, type, e.target.value)}
+        onChange={(e) => emit(e.target.value)}
       />
     );
   }
@@ -144,7 +271,7 @@ function PropertyInput({
       className={styles.inspectorEditInput}
       value={current}
       disabled={disabled}
-      onChange={(e) => onChange(componentIndex, path, type, e.target.value)}
+      onChange={(e) => emit(e.target.value)}
     />
   );
 }
@@ -205,10 +332,8 @@ function InspectorView({
   const renderValue = (prop: PropertyEntry, componentIndex: number) =>
     prop.editable ? (
       <PropertyInput
+        prop={prop}
         componentIndex={componentIndex}
-        path={prop.path}
-        type={prop.type}
-        displayValue={prop.value}
         pendingValue={pendingEdits.get(editKey(componentIndex, prop.path))?.value}
         onChange={onChange}
         disabled={disabled}
@@ -296,6 +421,9 @@ export function HierarchyPanel() {
   const [inspectorError, setInspectorError] = useState<unknown>(null);
   const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
   const [saving, setSaving] = useState(false);
+  // 保存前の入力チェックに引っかかった理由。APIエラーとは別物なので
+  // ErrorNoticeではなく保存ボタンの近くに出す
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   const { requestRecapture } = useAutoPreview();
 
@@ -416,6 +544,7 @@ export function HierarchyPanel() {
     setInspectorDetail(null);
     setInspectorError(null);
     setPendingEdits(new Map());
+    setValidationError(null);
     setInspectorRunning(true);
     try {
       await runInspectorDump(node.id);
@@ -441,12 +570,19 @@ export function HierarchyPanel() {
 
   const saveEdits = async () => {
     if (!selectedNode || pendingEdits.size === 0) return;
+
+    // 数値として読めない値はUnity側で保存ごと中断される。送る前に止めて理由を出す
+    const edits = [...pendingEdits.values()];
+    const invalid = validateEdits(edits, inspectorDetail);
+    setValidationError(invalid);
+    if (invalid) return;
+
     setSaving(true);
     setInspectorError(null);
     try {
       const job = await submitApplyEditJob(
         selectedNode.id,
-        [...pendingEdits.values()],
+        edits,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
       );
@@ -589,16 +725,23 @@ export function HierarchyPanel() {
                 disabled={saving}
               />
               {pendingEdits.size > 0 && (
-                <button
-                  type="button"
-                  className={styles.uploadButton}
-                  onClick={() => void saveEdits()}
-                  disabled={saving}
-                >
-                  {saving
-                    ? "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）"
-                    : `変更した${pendingEdits.size}件を保存`}
-                </button>
+                <>
+                  {validationError && (
+                    <p className={styles.inspectorValidationError} role="alert">
+                      {validationError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.uploadButton}
+                    onClick={() => void saveEdits()}
+                    disabled={saving}
+                  >
+                    {saving
+                      ? "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）"
+                      : `変更した${pendingEdits.size}件を保存`}
+                  </button>
+                </>
               )}
             </>
           )}
