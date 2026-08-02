@@ -218,12 +218,27 @@ export type PropertyEntry = {
    * 古いダンプJSONには存在しないため省略可能にしてある。
    */
   arrayOwnerPath?: string;
+  /**
+   * このシーン/Prefabで**変更されている**か（Unity側の`prefabOverride`）。
+   * Unity本体のInspectorが太字＋青帯で出しているのと同じ判定。
+   *
+   * 以前は「値が型のゼロ値と違うか」を「既定値以外」と称して出していたが、
+   * 参照は割り当てられていれば必ず非ゼロなので、触っていないマテリアルまで
+   * 「既定値以外」になっていた（2026-08-02にユーザーの指摘で発覚）。
+   * `ComponentDetail.isPrefabInstance` が false のときは常に false
+   */
+  changed?: boolean;
 };
 
 /** `GET /api/inspector` の各コンポーネント */
 export type ComponentDetail = {
   type: string;
   properties: PropertyEntry[];
+  /**
+   * Prefabインスタンスのコンポーネントか。falseなら`changed`は常にfalseなので、
+   * 「変更ありのみ」の絞り込み自体を出さない（押しても必ず0件になるため）
+   */
+  isPrefabInstance?: boolean;
 };
 
 /** 参照の差し替え候補1件 */

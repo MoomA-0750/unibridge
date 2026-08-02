@@ -403,6 +403,25 @@ function PropertyInput({
 }
 
 /**
+ * 検索の突き合わせ用に名前を正規化する。
+ *
+ * 実データ（VRChatアバターのBlendShape 756件）で必要と分かっているもの:
+ * - **NFKC**: 半角カタカナ（`ｳｨﾝｸ２右`）と全角数字（`あ２`）がある。
+ *   これが無いと `ウィンク` で `ｳｨﾝｸ２右` が引っかからない
+ * - **小文字化**: 大文字を含む名前が338件（`vrc.Blink` 等）
+ * - **ひらがな→カタカナ**: `まばたき` を `マバタキ` でも引けるようにする
+ *   （`あ`が`ア`にマッチする副作用は承知のうえでユーザーが選択）
+ */
+function normalizeForSearch(s: string): string {
+  return s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[ぁ-ゖ]/g, (c) =>
+      String.fromCharCode(c.charCodeAt(0) + 0x60),
+    );
+}
+
+/**
  * フラットなプロパティ配列を「トップレベル行 + その配下の配列要素」にまとめる。
  * Unity側が各要素に arrayOwnerPath（所属する配列プロパティのpath）を付けてくれるので、
  * それを見てグループ化するだけでよい。
@@ -431,6 +450,68 @@ function groupProperties(properties: PropertyEntry[]): PropertyGroup[] {
   return groups;
 }
 
+/** 配列1つ分の絞り込み条件 */
+type ArrayFilter = { query: string; changedOnly: boolean };
+
+const EMPTY_FILTER: ArrayFilter = { query: "", changedOnly: false };
+
+/**
+ * 展開した配列の中を絞り込むツールバー。
+ *
+ * BlendShapeが756件あって目的のシェイプに辿り着けない、というのが出発点
+ * （実測値は dev/active/blendshape-search/context.md）。
+ * 検索欄と「変更ありのみ」は用途が違うので両方置く。
+ */
+function ArrayFilterBar({
+  filter,
+  onChange,
+  total,
+  shown,
+  canFilterChanged,
+  disabled,
+}: {
+  filter: ArrayFilter;
+  onChange: (next: ArrayFilter) => void;
+  total: number;
+  shown: number;
+  /** Prefabインスタンスでなければ`changed`は常にfalseなのでトグルを出さない */
+  canFilterChanged: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <div className={styles.arrayFilterBar}>
+      <input
+        type="text"
+        className={styles.arrayFilterInput}
+        placeholder="名前で検索"
+        value={filter.query}
+        disabled={disabled}
+        onChange={(e) => onChange({ ...filter, query: e.target.value })}
+        // 検索中のEnterで保存が走らないようにする（まだ値を決めていない段階）。
+        // 参照編集タスクで、ドロップダウン内のEnterが「Enterで保存」まで届いて
+        // 選んだ瞬間に保存される問題を踏んでいる
+        onKeyDown={stopEnterPropagation}
+      />
+      {canFilterChanged && (
+        <label className={styles.arrayFilterToggle}>
+          <input
+            type="checkbox"
+            checked={filter.changedOnly}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...filter, changedOnly: e.target.checked })}
+          />
+          変更ありのみ
+        </label>
+      )}
+      {/* 表示件数は必ず出す。0件のときに「壊れている」のか「該当が無い」のかが
+          分からなくならないようにするため */}
+      <span className={styles.arrayFilterCount}>
+        {shown === total ? `${total}件` : `${total}件中 ${shown}件`}
+      </span>
+    </div>
+  );
+}
+
 function InspectorView({
   detail,
   pendingEdits,
@@ -448,6 +529,12 @@ function InspectorView({
   // 開いている配列のキー（`${componentIndex}:${path}`）。
   // 既定は閉じた状態。BlendShapeWeightは数百件あるため開きっぱなしだと実用にならない
   const [openArrays, setOpenArrays] = useState<Set<string>>(new Set());
+  // 配列ごとの絞り込み条件（キーは openArrays と同じ）
+  const [arrayFilters, setArrayFilters] = useState<Map<string, ArrayFilter>>(new Map());
+
+  const setArrayFilter = (key: string, next: ArrayFilter) => {
+    setArrayFilters((prev) => new Map(prev).set(key, next));
+  };
 
   // 参照の差し替え候補は型名で引く。ダンプ全体で1つなので、
   // コンポーネント・プロパティを跨いで同じ一覧を使い回す
@@ -482,6 +569,37 @@ function InspectorView({
   const isEdited = (prop: PropertyEntry, componentIndex: number) =>
     pendingEdits.has(editKey(componentIndex, prop.path));
 
+  /**
+   * 配列要素に絞り込みを適用する。
+   *
+   * **未保存の編集がある行は、条件に一致しなくても必ず残す。** 絞り込みで
+   * 見えなくなった編集も保存されるので、隠したまま保存すると「何を保存したのか」が
+   * 分からなくなる。参照編集タスクで「現在値は候補から消えても選択肢に残す」と
+   * したのと同じ考え方。残した行には印を付ける（keptForEdit）。
+   */
+  const applyFilter = (
+    children: PropertyEntry[],
+    filter: ArrayFilter,
+    componentIndex: number,
+  ): { rows: { prop: PropertyEntry; keptForEdit: boolean }[]; matched: number } => {
+    const q = normalizeForSearch(filter.query.trim());
+    let matched = 0;
+    const rows: { prop: PropertyEntry; keptForEdit: boolean }[] = [];
+
+    for (const prop of children) {
+      const hit =
+        (!q || normalizeForSearch(prop.name).includes(q)) &&
+        (!filter.changedOnly || prop.changed === true);
+      if (hit) {
+        matched++;
+        rows.push({ prop, keptForEdit: false });
+      } else if (isEdited(prop, componentIndex)) {
+        rows.push({ prop, keptForEdit: true });
+      }
+    }
+    return { rows, matched };
+  };
+
   return (
     <div
       className={styles.inspectorView}
@@ -503,6 +621,11 @@ function InspectorView({
                 const key = `${componentIndex}:${group.parent.path}`;
                 const hasChildren = group.children.length > 0;
                 const open = openArrays.has(key);
+                const filter = arrayFilters.get(key) ?? EMPTY_FILTER;
+                const filtered =
+                  hasChildren && open
+                    ? applyFilter(group.children, filter, componentIndex)
+                    : null;
 
                 return (
                   <Fragment key={group.parent.path}>
@@ -530,8 +653,23 @@ function InspectorView({
                       </td>
                     </tr>
 
+                    {open && filtered && (
+                      <tr>
+                        <td colSpan={2} className={styles.arrayFilterCell}>
+                          <ArrayFilterBar
+                            filter={filter}
+                            onChange={(next) => setArrayFilter(key, next)}
+                            total={group.children.length}
+                            shown={filtered.matched}
+                            canFilterChanged={comp.isPrefabInstance === true}
+                            disabled={disabled}
+                          />
+                        </td>
+                      </tr>
+                    )}
+
                     {open &&
-                      group.children.map((child) => (
+                      filtered?.rows.map(({ prop: child, keptForEdit }) => (
                         <tr
                           key={child.path}
                           className={
@@ -544,6 +682,13 @@ function InspectorView({
                             className={`${styles.inspectorPropName} ${styles.inspectorArrayElement}`}
                           >
                             {child.name}
+                            {keptForEdit && (
+                              // 絞り込みに一致しないが未保存の編集があるので残した行。
+                              // 黙って隠すと、保存したときに何が入ったのか分からなくなる
+                              <span className={styles.arrayFilterKept}>
+                                絞り込み対象外（未保存の変更あり）
+                              </span>
+                            )}
                           </td>
                           <td className={styles.inspectorPropValue}>
                             {renderValue(child, componentIndex)}

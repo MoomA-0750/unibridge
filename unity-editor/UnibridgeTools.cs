@@ -466,6 +466,18 @@ public static class UnibridgeTools
         // frontendはこれを見て折りたたみのグループを作る。
         // （見た目の字下げを name に埋め込むのではなく、階層はデータ構造で表す）
         public string arrayOwnerPath;
+        // このシーン/Prefabで**変更されている**か（`SerializedProperty.prefabOverride`）。
+        // Unity本体のInspectorが太字＋青帯で出しているのと同じ判定。
+        //
+        // 以前は「値が型のゼロ値と違うか」を「既定値以外」と称して出していたが、
+        // **参照は割り当てられていれば必ず非ゼロ**なので、インポートしたまま
+        // 触っていないマテリアルまで「既定値以外」になっていた（ユーザーの指摘で発覚）。
+        // 「値が入っているか」と「変更されたか」は別物で、実測では
+        // どちらも他方の部分集合ではなかった（オーバーライドで0にする変更がある）。
+        //
+        // ComponentDetail.isPrefabInstance が false のときは常に false になる
+        // （素のGameObjectには比較対象が無い）ので、frontendはそこで出し分ける
+        public bool changed;
     }
 
     [Serializable]
@@ -473,6 +485,10 @@ public static class UnibridgeTools
     {
         public string type;
         public PropertyEntry[] properties;
+        // Prefabインスタンスのコンポーネントか（`SerializedProperty.isInstantiatedPrefab`）。
+        // falseなら prefabOverride は常にfalseなので、frontendは
+        // 「変更ありのみ」の絞り込み自体を出さない
+        public bool isPrefabInstance;
     }
 
     /// <summary>
@@ -709,23 +725,16 @@ public static class UnibridgeTools
     // これは暴走防止の保険で、超えた場合は未表示件数を明示する
     private const int ArrayExpandCap = 2000;
 
-    /// <summary>
-    /// 配列要素が「既定値のまま」かどうか。要素数の多い配列
-    /// （BlendShapeWeightは756件など）から、実際に触られたものだけを拾うのに使う。
-    /// 判定できない型は「既定値ではない」扱いにして必ず出す（取りこぼさない側に倒す）。
-    /// </summary>
-    private static bool IsDefaultValue(SerializedProperty p)
-    {
-        switch (p.propertyType)
-        {
-            case SerializedPropertyType.Float: return Mathf.Approximately(p.floatValue, 0f);
-            case SerializedPropertyType.Integer: return p.intValue == 0;
-            case SerializedPropertyType.Boolean: return !p.boolValue;
-            case SerializedPropertyType.String: return string.IsNullOrEmpty(p.stringValue);
-            case SerializedPropertyType.ObjectReference: return p.objectReferenceValue == null;
-            default: return false;
-        }
-    }
+    // ここには以前 IsDefaultValue()（値が型のゼロ値と違うか）があり、その否定を
+    // 「既定値以外」と称して親行の件数に出していた。**これは誤りだったので削除した。**
+    //
+    // 参照は割り当てられていれば必ず非ゼロなので、インポートしたまま触っていない
+    // マテリアルまで「既定値以外」と表示されていた（2026-08-02、ユーザーの指摘で発覚）。
+    // 「値が入っているか」と「このシーン/Prefabで変更されたか」は別物で、実測では
+    // どちらも他方の部分集合ではなかった（オーバーライドで値を0にする変更があるため、
+    // 「0でない」判定はそれを取りこぼす）。
+    //
+    // 「変更されたか」は PropertyEntry.changed（`prefabOverride`）が答える。
 
     // -------------------------------------------------------------------------
     // 参照（ObjectReference）の解決
@@ -919,8 +928,8 @@ public static class UnibridgeTools
     /// 配列プロパティの全要素を list に展開する。
     ///
     /// frontendが折りたたんで表示するため、要素数が多くても全部出す。
-    /// 代わりに親行(parentEntry)へ「うち何件が既定値以外か」を書き戻し、
-    /// 畳んだままでも「実際に設定されている要素がいくつあるか」が分かるようにする。
+    /// 代わりに親行(parentEntry)へ「うち何件が変更されているか」を書き戻し、
+    /// 畳んだままでも触られた要素の数が分かるようにする。
     /// </summary>
     private static void ExpandArrayElements(
         SerializedProperty arrayProp,
@@ -930,7 +939,7 @@ public static class UnibridgeTools
     {
         int size = arrayProp.arraySize;
         int shown = 0;
-        int nonDefault = 0;
+        int changed = 0;
         int notReached = 0;
 
         for (int i = 0; i < size; i++)
@@ -938,7 +947,7 @@ public static class UnibridgeTools
             if (shown >= ArrayExpandCap) { notReached = size - i; break; }
 
             SerializedProperty el = arrayProp.GetArrayElementAtIndex(i);
-            if (!IsDefaultValue(el)) nonDefault++;
+            if (el.prefabOverride) changed++;
 
             // ラベルが引けない要素（メッシュ差し替えで件数が食い違う場合など）は
             // 添字だけにフォールバックする
@@ -961,15 +970,20 @@ public static class UnibridgeTools
                 // 差し替え）が果たせない
                 objectType = editable ? ObjectTypeName(el) : "",
                 arrayOwnerPath = arrayProp.propertyPath,
+                changed = el.prefabOverride,
             });
             shown++;
         }
 
-        // 親行の値を「件数＋既定値以外の件数」に差し替える。
+        // 親行の値を件数表示に差し替える。
+        // 変更が1件も無い（またはPrefabインスタンスでない）場合は内訳を出さない
+        // ——「うち0件が…」は情報が無いうえに、以前の誤った「既定値以外」表示と
+        // 同じく読み手に余計な意味を持たせてしまうため。
         // 打ち切りが起きた場合は未表示件数を必ず明示する（静かに切り捨てない）
+        string breakdown = changed > 0 ? $"／変更あり {changed}件" : "";
         parentEntry.value = notReached > 0
-            ? $"[{size} 件／うち{nonDefault}件が既定値以外／{notReached}件は表示上限({ArrayExpandCap})のため未表示]"
-            : $"[{size} 件／うち{nonDefault}件が既定値以外]";
+            ? $"[{size} 件{breakdown}／{notReached}件は表示上限({ArrayExpandCap})のため未表示]"
+            : $"[{size} 件{breakdown}]";
     }
 
     /// <summary>
@@ -979,11 +993,35 @@ public static class UnibridgeTools
     /// 見えず、Prefab Variantの差分がUIから分からなかったため。
     /// dev/done/phase2-prefab-variant-verify/ 参照）。
     /// </summary>
-    private static PropertyEntry[] DumpComponentProperties(Component comp)
+    /// <summary>
+    /// 1コンポーネント分のダンプ。シーン版とPrefab版の両方から使う
+    /// （どちらか片方だけ直して食い違う、という事故を避けるためここに集約する）。
+    /// </summary>
+    private static ComponentDetail BuildComponentDetail(Component comp)
+    {
+        bool isPrefabInstance;
+        PropertyEntry[] properties = DumpComponentProperties(comp, out isPrefabInstance);
+        return new ComponentDetail
+        {
+            type = comp.GetType().Name,
+            properties = properties,
+            isPrefabInstance = isPrefabInstance,
+        };
+    }
+
+    /// <param name="isPrefabInstance">
+    /// Prefabインスタンスのコンポーネントか。偽なら prefabOverride は常に偽なので、
+    /// frontendは「変更ありのみ」の絞り込みを出さない。
+    /// **`SerializedProperty.isInstantiatedPrefab` をそのまま使う**
+    /// （`PrefabUtility` 側の似た判定とは意味が微妙に違うため、
+    /// `changed` の出どころと同じAPIに揃える）
+    /// </param>
+    private static PropertyEntry[] DumpComponentProperties(Component comp, out bool isPrefabInstance)
     {
         var so = new SerializedObject(comp);
         var list = new List<PropertyEntry>();
         SerializedProperty it = so.GetIterator();
+        isPrefabInstance = it.isInstantiatedPrefab;
         bool enterChildren = true;
         while (it.NextVisible(enterChildren))
         {
@@ -1004,6 +1042,7 @@ public static class UnibridgeTools
                 options = EnumOptions(it),
                 objectType = editable ? ObjectTypeName(it) : "",
                 arrayOwnerPath = "",
+                changed = it.prefabOverride,
             };
             list.Add(entry);
 
@@ -1171,11 +1210,7 @@ public static class UnibridgeTools
                 name = go.name,
                 components = go.GetComponents<Component>()
                     .Where(c => c != null)
-                    .Select(c => new ComponentDetail
-                    {
-                        type = c.GetType().Name,
-                        properties = DumpComponentProperties(c),
-                    })
+                    .Select(BuildComponentDetail)
                     .ToArray(),
             };
             detail.assetCandidates = CollectAssetCandidates(detail.components);
@@ -1234,11 +1269,7 @@ public static class UnibridgeTools
                 name = go.name,
                 components = go.GetComponents<Component>()
                     .Where(c => c != null)
-                    .Select(c => new ComponentDetail
-                    {
-                        type = c.GetType().Name,
-                        properties = DumpComponentProperties(c),
-                    })
+                    .Select(BuildComponentDetail)
                     .ToArray(),
             };
             detail.assetCandidates = CollectAssetCandidates(detail.components);

@@ -703,6 +703,47 @@
   color: var(--muted);
 }
 
+/* 展開した配列の絞り込みツールバー。BlendShapeが756件あって探せない、が出発点。
+   親行のすぐ下に置き、その配列の中だけに効く */
+.arrayFilterCell {
+  padding: 4px 0 6px 18px;
+}
+
+.arrayFilterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.arrayFilterInput {
+  composes: inspectorEditInput;
+  max-width: 200px;
+}
+
+.arrayFilterToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.arrayFilterCount {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: auto;
+}
+
+/* 絞り込みに一致しないが未保存の変更があるので残した行の但し書き。
+   黙って隠すと保存時に何が入ったか分からなくなるため必ず出す */
+.arrayFilterKept {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 /* 未保存の変更がある行。保存前に「どこを触ったか」が分かるようにする */
 .inspectorEditedRow > td {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
