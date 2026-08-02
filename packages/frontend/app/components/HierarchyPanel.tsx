@@ -309,11 +309,14 @@ function InspectorView({
   detail,
   pendingEdits,
   onChange,
+  onSubmit,
   disabled,
 }: {
   detail: InspectorResponse;
   pendingEdits: Map<string, PropertyEdit>;
   onChange: (componentIndex: number, path: string, type: string, value: string) => void;
+  /** 入力欄でEnterを押したときの保存 */
+  onSubmit: () => void;
   disabled: boolean;
 }) {
   // 開いている配列のキー（`${componentIndex}:${path}`）。
@@ -342,8 +345,21 @@ function InspectorView({
       prop.value
     );
 
+  /** 未保存の変更がある行かどうか（保存前に「どこを触ったか」が分かるようにする） */
+  const isEdited = (prop: PropertyEntry, componentIndex: number) =>
+    pendingEdits.has(editKey(componentIndex, prop.path));
+
   return (
-    <div className={styles.inspectorView}>
+    <div
+      className={styles.inspectorView}
+      // 入力欄でEnterを押したら保存する。プロパティが数百行あると保存ボタンまで
+      // スクロールするのが現実的でないため、キーボードだけで完結できるようにする
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || disabled) return;
+        e.preventDefault();
+        onSubmit();
+      }}
+    >
       <p className={styles.inspectorTitle}>{detail.name}</p>
       {detail.components.map((comp: ComponentDetail, componentIndex) => (
         <div key={componentIndex} className={styles.inspectorComponent}>
@@ -358,7 +374,14 @@ function InspectorView({
                 return (
                   <Fragment key={group.parent.path}>
                     <tr
-                      className={hasChildren ? styles.inspectorArrayRow : undefined}
+                      className={[
+                        hasChildren ? styles.inspectorArrayRow : "",
+                        isEdited(group.parent, componentIndex)
+                          ? styles.inspectorEditedRow
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
                       onClick={hasChildren ? () => toggleArray(key) : undefined}
                     >
                       <td className={styles.inspectorPropName}>
@@ -376,7 +399,14 @@ function InspectorView({
 
                     {open &&
                       group.children.map((child) => (
-                        <tr key={child.path}>
+                        <tr
+                          key={child.path}
+                          className={
+                            isEdited(child, componentIndex)
+                              ? styles.inspectorEditedRow
+                              : undefined
+                          }
+                        >
                           <td
                             className={`${styles.inspectorPropName} ${styles.inspectorArrayElement}`}
                           >
@@ -722,26 +752,43 @@ export function HierarchyPanel() {
                 detail={inspectorDetail}
                 pendingEdits={pendingEdits}
                 onChange={handlePropertyChange}
+                onSubmit={() => void saveEdits()}
                 disabled={saving}
               />
               {pendingEdits.size > 0 && (
-                <>
+                // プロパティは数百行になることがあり、末尾に置いた保存ボタンは
+                // スクロールしないと見えない＝存在に気付けなかった（実機で判明）。
+                // 未保存の変更がある間は下端に貼り付けて必ず見えるようにする
+                <div className={styles.inspectorSaveBar}>
                   {validationError && (
                     <p className={styles.inspectorValidationError} role="alert">
                       {validationError}
                     </p>
                   )}
-                  <button
-                    type="button"
-                    className={styles.uploadButton}
-                    onClick={() => void saveEdits()}
-                    disabled={saving}
-                  >
-                    {saving
-                      ? "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）"
-                      : `変更した${pendingEdits.size}件を保存`}
-                  </button>
-                </>
+                  <div className={styles.inspectorSaveBarButtons}>
+                    <button
+                      type="button"
+                      className={styles.uploadButton}
+                      onClick={() => void saveEdits()}
+                      disabled={saving}
+                    >
+                      {saving
+                        ? "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）"
+                        : `変更した${pendingEdits.size}件を保存`}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.inspectorDiscardButton}
+                      onClick={() => {
+                        setPendingEdits(new Map());
+                        setValidationError(null);
+                      }}
+                      disabled={saving}
+                    >
+                      破棄
+                    </button>
+                  </div>
+                </div>
               )}
             </>
           )}

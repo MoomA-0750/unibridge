@@ -682,6 +682,49 @@
   height: 100%;
 }
 
+/* 未保存の変更がある行。保存前に「どこを触ったか」が分かるようにする */
+.inspectorEditedRow > td {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* 未保存の変更がある間だけ出る保存バー。
+   Inspectorのスクロール領域の下端に貼り付ける（プロパティが数百行あると
+   末尾に置いた保存ボタンには実質たどり着けないため） */
+.inspectorSaveBar {
+  position: sticky;
+  bottom: 0;
+  background: var(--background);
+  border-top: 1px solid var(--border-strong);
+  padding: 8px 0 2px;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 1;
+}
+
+.inspectorSaveBarButtons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inspectorDiscardButton {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.inspectorDiscardButton:hover:not(:disabled) {
+  color: inherit;
+}
+
 /* 保存前の入力チェックに引っかかった理由。APIエラー(ErrorNotice)とは別物 */
 .inspectorValidationError {
   color: var(--danger);
