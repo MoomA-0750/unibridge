@@ -174,6 +174,9 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
 
   return new Promise<JobOutcome>((resolve, reject) => {
     let settled = false;
+    /** SSEで受け取った最後のログ行の番号。取りこぼしの検出に使う */
+    let lastIndex = -1;
+
     const finish = (fn: () => void) => {
       if (settled) return;
       settled = true;
@@ -196,6 +199,13 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
      * そこでジョブの状態そのものを定期的に見に行き、終わっていたら
      * SSEを待たずに確定させる。**進捗ログはSSEのままなので、
      * 正常時の体験は何も変わらない**（保険が働くのは壊れたときだけ）。
+     *
+     * **確定するときに、SSEが取りこぼした行も足す。**
+     * ここで叩いている `GET /api/jobs/:id` のレスポンスにログが全部入って
+     * いるので、追加のリクエストは要らない。これが無いと
+     * 「切れた時点から後のログが画面に出ないまま終わる」ことになり、
+     * 何が起きたのか（どのプラットフォームでどう失敗したのか）を
+     * ログから追えなくなる。
      */
     const poll = window.setInterval(() => {
       void (async () => {
@@ -205,14 +215,19 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
           const job = (await res.json()) as {
             state?: string;
             failedReason?: string;
+            logs?: string[];
           };
           if (job.state === "completed" || job.state === "failed") {
-            finish(() =>
+            finish(() => {
+              // SSEが届いていた行の続きだけを足す（全部届いていれば何も足さない）
+              for (const line of (job.logs ?? []).slice(lastIndex + 1)) {
+                onLog(line);
+              }
               resolve({
                 state: job.state as "completed" | "failed",
                 reason: job.failedReason,
-              }),
-            );
+              });
+            });
           }
         } catch {
           // 一時的な通信失敗はSSE側で拾えることもあるので握って続ける
@@ -221,7 +236,11 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
     }, 5000);
 
     es.addEventListener("log", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as { line: string };
+      const data = JSON.parse((ev as MessageEvent).data) as {
+        line: string;
+        index: number;
+      };
+      lastIndex = data.index;
       onLog(data.line);
     });
     es.addEventListener("done", (ev) => {
