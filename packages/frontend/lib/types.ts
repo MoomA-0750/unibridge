@@ -321,6 +321,13 @@ export type StructuralEditResult = {
   removalKind: RemovalKind | "";
   /** 削除のみ。removalKindが removed-override のとき、実体が残っているPrefab */
   sourcePrefabPath: string;
+  /**
+   * 削除のみ。削除したGameObjectに親がいたか。
+   * **シーンのルート直下を消したときはfalseで、このとき `parentId` は空**
+   * （Prefabモードのルートを表す""と紛らわしいので明示的に持っている）。
+   * falseなら選択できる先が無いので選択を解除する
+   */
+  hadParent: boolean;
 };
 
 // ---------------------------------------------------------------------------

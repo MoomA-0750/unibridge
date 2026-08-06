@@ -1711,6 +1711,12 @@ public static class UnibridgeTools
         public string removalKind;
         /// <summary>removalKind が removed-override のとき、実体が残っているPrefabのパス</summary>
         public string sourcePrefabPath;
+        /// <summary>
+        /// 削除したGameObjectに親がいたか。**シーンのルート直下ではfalseになり、
+        /// このとき parentId は空**（Prefabモードのルート""と紛らわしいので明示的に持つ）。
+        /// falseならUIは選択を解除する
+        /// </summary>
+        public bool hadParent;
     }
 
     private static void WriteStructuralEditResult(StructuralEditResult result)
@@ -1942,6 +1948,16 @@ public static class UnibridgeTools
             return;
         }
 
+        // **Prefabインスタンスのルート自身を消すのはオーバーライドではない。**
+        // インスタンスまるごとがここから消えるだけで、m_RemovedGameObjects は増えない。
+        // ここを removed-override と報告すると「アセットには残っており、ここで出さない
+        // 指定が増えただけ」という嘘になる（実際には本当に消えている）
+        if (PrefabUtility.GetOutermostPrefabInstanceRoot(go) == go)
+        {
+            kind = "plain";
+            return;
+        }
+
         if (PrefabUtility.IsAddedGameObjectOverride(go))
         {
             // このシーン／Prefabで足したもの。消すと追加のオーバーライドごと消える
@@ -1982,11 +1998,9 @@ public static class UnibridgeTools
             if (target == null)
                 throw new Exception($"削除するGameObjectが見つかりません: {targetId}");
 
-            // ルート直下は削除後に選択する親が無いので断る（1バイトも書く前に）
+            // ルート直下（親がいない）も削除できる。削除後に選択する先が無いので、
+            // UI側は「選択なし」に戻る（hadParent=false で伝える）
             Transform parent = target.transform.parent;
-            if (parent == null)
-                throw new Exception(
-                    $"{target.name} はシーンのルート直下なので削除できません（削除後に選択する親がありません）");
 
             string deletedName = target.name;
             DescribeRemoval(target, out string kind, out string sourcePrefabPath);
@@ -1998,7 +2012,9 @@ public static class UnibridgeTools
             EditorSceneManager.SaveScene(scene);
 
             // 親は削除の影響を受けないが、idは保存後のファイルを基準に取る（追加と同じ規則）
-            string parentId = GlobalObjectId.GetGlobalObjectIdSlow(parent.gameObject).ToString();
+            string parentId = parent == null
+                ? ""
+                : GlobalObjectId.GetGlobalObjectIdSlow(parent.gameObject).ToString();
 
             WriteStructuralEditResult(new StructuralEditResult
             {
@@ -2013,6 +2029,7 @@ public static class UnibridgeTools
                 deletedName = deletedName,
                 removalKind = kind,
                 sourcePrefabPath = sourcePrefabPath,
+                hadParent = parent != null,
             });
 
             Debug.Log($"[UnibridgeTools] {deletedName} を削除しました（{kind}）");
@@ -2081,6 +2098,8 @@ public static class UnibridgeTools
                 deletedName = deletedName,
                 removalKind = kind,
                 sourcePrefabPath = sourcePrefabPath,
+                // Prefabモードはルート自身を拒否しているので、親は必ずいる
+                hadParent = true,
             });
 
             Debug.Log($"[UnibridgeTools] {deletedName} を削除しました（{kind}）");

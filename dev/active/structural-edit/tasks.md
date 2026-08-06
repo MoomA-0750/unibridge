@@ -118,3 +118,34 @@
 - [x] `findings.md`
 - [x] Vault `Human/Projects/Unibridge.md` に結果を追記
 - [x] コミット（ワーキングツリーをクリーンに）
+
+---
+
+# その2の申し送りのうち小さい2件（2026-08-06、同日追加）
+
+ユーザーの判断で、履歴機能に着手する前に小さい2件を先に片付けた。
+
+## 12. シーンのルート直下も削除できるようにする
+
+- [x] Unity側: 親がいない場合の拒否をやめ、`hadParent` を結果に持たせる
+- [x] frontend: `hadParent=false` なら**選択を解除**（`clearSelection`）。
+      「見つからなかった」とは書かない（異常ではないため）
+- [x] **`DescribeRemoval` の誤分類を修正**: Prefabインスタンスの**ルート自身**を
+      消すのはオーバーライドではないので `plain`
+      （`GetOutermostPrefabInstanceRoot(go) == go`）
+
+## 13. Hierarchyの取得元が変わったら選択を解除する
+
+- [x] `loadHierarchy` が取得元を返すようにし、`refresh` で前後を比較して
+      変わっていれば `clearSelection`
+
+## 14. 検証
+
+- [x] V1 シーンのルート直下かつPrefabインスタンスのルート（`Plum`）の削除 →
+      **`plain`**・`hadParent=false`・`Plum.prefab` 無変更・274→3ノード
+- [x] V2 シーン→Prefabに切り替えて更新 → Inspectorごと消える（実ブラウザ）
+- [x] V3 ルート直下の削除（実ブラウザ）→ 選択解除・**通知は残る**
+- [x] **V4 常駐Unityを動かしたままシーンを控えから戻す → 次のダンプで
+      ディスクから読み直され、ファイルも書き換わらない**（履歴機能の下調べ）
+- [x] 控えからの復元（sha256一致）
+- [x] `tsc --noEmit` / `eslint .`

@@ -818,15 +818,21 @@ export function HierarchyPanel() {
     }
   }, []);
 
-  const loadHierarchy = useCallback(async () => {
+  /** 取得できたら、そのツリーがどこ由来かを返す（呼び出し側が取得元の変化を見るため） */
+  const loadHierarchy = useCallback(async (): Promise<{
+    scenePath: string | null;
+    prefabPath: string | null;
+  } | null> => {
     try {
       const res = await fetchHierarchy();
       setRoots(res.roots);
       setDumpedScenePath(res.scenePath || null);
       setDumpedPrefabPath(res.prefabPath || null);
+      return { scenePath: res.scenePath || null, prefabPath: res.prefabPath || null };
     } catch {
       // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
       setRoots(null);
+      return null;
     }
   }, []);
 
@@ -840,6 +846,10 @@ export function HierarchyPanel() {
   }, [loadScenes, loadPrefabs, loadHierarchy]);
 
   const refresh = async () => {
+    // 取得元が変わったかを見るために、取り直す前の値を控えておく
+    const prevScene = dumpedScenePath;
+    const prevPrefab = dumpedPrefabPath;
+
     setRunning(true);
     setError(null);
     setLog([
@@ -875,7 +885,18 @@ export function HierarchyPanel() {
           reject(new Error("ジョブの進捗ストリームが切断されました"));
         });
       });
-      await loadHierarchy();
+      const loaded = await loadHierarchy();
+
+      // **取得元が変わったら選択を解除する。**
+      // シーンで選んだままPrefabに切り替えると、Inspectorには表示中のツリーに
+      // 存在しないGameObjectが残り、その存在しない対象に対して追加・削除の
+      // ボタンが出てしまう（識別子の形式が違うので実行すれば必ず失敗する）
+      if (
+        loaded &&
+        (loaded.scenePath !== prevScene || loaded.prefabPath !== prevPrefab)
+      ) {
+        clearSelection();
+      }
     } catch (e) {
       setError(e);
     } finally {
@@ -1053,17 +1074,22 @@ export function HierarchyPanel() {
 
       setDeleteNotice(describeDeletion(result));
 
-      // 消した対象はもう選べないので親へ移る。
-      // **見つからなければ別のものを選ばない**（追加のときと同じ方針）
-      const parent = findNodeById(tree.roots, result.parentId);
-      if (parent) {
-        await selectNode(parent);
+      if (!result.hadParent) {
+        // シーンのルート直下を消した場合。選ぶ先が無いのは**異常ではない**ので、
+        // 「見つからなかった」とは書かずに選択なしへ戻す
+        clearSelection();
       } else {
-        setSelectedNode(null);
-        setInspectorDetail(null);
-        setDeleteNotice(
-          `${describeDeletion(result)} — ただし削除後に選択する親をHierarchyの中に見つけられなかったため、選択を解除しました`,
-        );
+        // 消した対象はもう選べないので親へ移る。
+        // **見つからなければ別のものを選ばない**（追加のときと同じ方針）
+        const parent = findNodeById(tree.roots, result.parentId);
+        if (parent) {
+          await selectNode(parent);
+        } else {
+          clearSelection();
+          setDeleteNotice(
+            `${describeDeletion(result)} — ただし削除後に選択する親をHierarchyの中に見つけられなかったため、選択を解除しました`,
+          );
+        }
       }
 
       // 自動再撮影（保存・追加と同じ扱い）。撮影の失敗は削除の成否と関係ないので待たない
@@ -1104,6 +1130,23 @@ export function HierarchyPanel() {
   const clearUnsavedEditBlocks = () => {
     setAddBlockReason(null);
     setDeleteBlockReason(null);
+  };
+
+  /**
+   * 選択を解除する（Inspectorも追加・削除の入り口も消える）。
+   *
+   * **「選択なし」は正式な状態**。シーンのルート直下を消したときは選ぶ先が無いし、
+   * Hierarchyの取得元がシーン⇄Prefabで変わったときは、前の選択はもう
+   * 表示中のツリーに存在しない
+   */
+  const clearSelection = () => {
+    setSelectedNode(null);
+    setInspectorDetail(null);
+    setInspectorError(null);
+    setPendingEdits(new Map());
+    setValidationError(null);
+    setDeleteConfirming(false);
+    clearUnsavedEditBlocks();
   };
 
   const handlePropertyChange = (
@@ -1227,6 +1270,14 @@ export function HierarchyPanel() {
           ))}
         </div>
       )}
+
+      {/*
+        削除の結果は**選択の外に出す**。ルート直下を消すと選択が無くなるので、
+        選択中のブロックの中に置くと「消えたことを伝える文言ごと消える」
+        （操作は成功しているのに画面が何も言わない状態になる）
+      */}
+      {deleteNotice && <p className={styles.structuralAddNotice}>{deleteNotice}</p>}
+      {deleteError ? <ErrorNotice error={deleteError} /> : null}
 
       {dumpedScenePath && (
         <p className={styles.muted}>シーン: {dumpedScenePath}</p>
@@ -1374,10 +1425,7 @@ export function HierarchyPanel() {
                 {deleteBlockReason}
               </p>
             )}
-            {deleteNotice && (
-              <p className={styles.structuralAddNotice}>{deleteNotice}</p>
-            )}
-            {deleteError ? <ErrorNotice error={deleteError} /> : null}
+            {/* 削除の結果（deleteNotice / deleteError）はツリーの上に出している */}
           </div>
 
           {inspectorRunning && (
