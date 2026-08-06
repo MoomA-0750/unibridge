@@ -281,23 +281,46 @@ export type PropertyEdit = {
 };
 
 /**
- * `GET /api/structural-edit/result` — 構造的な変更（GameObjectの追加）の結果。
+ * 削除したときに実際に何が起きたのか。
  *
- * **`newId` を返すのがこのAPIの存在理由。** 値の編集と違い、追加された
- * GameObjectは操作前には存在せず指しようがないので、idは結果として受け取る。
- * 取り直したHierarchyの中からこのidでノードを探して選択する。
+ * **これを画面に出さないと嘘になる。** シーンのGameObjectはPrefabインスタンスの
+ * 一部でありうるので、同じ「削除」でも意味が3通りに分かれる。
+ */
+export type RemovalKind =
+  /** Prefabインスタンスの一部ではない。実体が消えた */
+  | "plain"
+  /** 自分で追加したもの。追加のオーバーライドごと消えた（＝追加の取り消し） */
+  | "added-override-removed"
+  /** Prefab由来。**アセットには残っており**、ここで出さないという指定が増えただけ */
+  | "removed-override";
+
+/**
+ * `GET /api/structural-edit/result` — 構造的な変更（追加・削除）の結果。
+ *
+ * **操作の結果としてidを返すのがこのAPIの存在理由。** 値の編集と違い、
+ * 構造的な変更は操作そのものが識別子を変える。追加されたGameObjectは操作前には
+ * 存在せず指しようがないし、削除した対象は操作後にもう存在しない。
+ * 取り直したHierarchyの中からこのidでノードを探して選択する
+ * （追加なら `newId`、削除なら `parentId`）。
  */
 export type StructuralEditResult = {
   ok: boolean;
-  op: "add-prefab";
-  /** シーンモードはGlobalObjectId、Prefabモードはヒエラルキーパス */
+  op: "add-prefab" | "delete-gameobject";
+  /** 追加のみ。シーンモードはGlobalObjectId、Prefabモードはヒエラルキーパス */
   newId: string;
-  /** 同名の兄弟がいた場合は一意化されているので、指定した名前と違うことがある */
+  /** 追加のみ。同名の兄弟がいた場合は一意化されているので、指定した名前と違うことがある */
   newName: string;
+  /** 追加では追加先。削除では**削除後に選択する先** */
   parentId: string;
   addedPrefabPath: string;
   scenePath: string;
   prefabPath: string;
+  /** 削除のみ */
+  deletedName: string;
+  /** 削除のみ */
+  removalKind: RemovalKind | "";
+  /** 削除のみ。removalKindが removed-override のとき、実体が残っているPrefab */
+  sourcePrefabPath: string;
 };
 
 // ---------------------------------------------------------------------------

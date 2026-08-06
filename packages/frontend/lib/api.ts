@@ -402,6 +402,30 @@ export function submitAddPrefabJob(
   });
 }
 
+/**
+ * 構造的な変更（GameObjectの削除）のジョブを投入する。
+ *
+ * **Undoが無い**（戻す手段はGitパネルだけ）ので、呼ぶ前にユーザーの確認を取ること。
+ * targetIdはシーンモードではGlobalObjectId、Prefabモードでは
+ * ヒエラルキーパス（ルート自身の""は削除できないのでbackendが400にする）。
+ */
+export function submitDeleteGameObjectJob(
+  targetId: string,
+  scenePath?: string,
+  prefabPath?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "structural-edit",
+      op: "delete-gameobject",
+      targetId,
+      scenePath,
+      prefabPath,
+    }),
+  });
+}
+
 /** 直近の構造的な変更の結果（追加されたGameObjectのid）を読む */
 export function fetchStructuralEditResult(): Promise<StructuralEditResult> {
   return request<StructuralEditResult>("/api/structural-edit/result", {

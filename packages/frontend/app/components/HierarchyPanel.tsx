@@ -9,6 +9,7 @@ import {
   fetchStructuralEditResult,
   submitAddPrefabJob,
   submitApplyEditJob,
+  submitDeleteGameObjectJob,
   submitHierarchyDumpJob,
   submitInspectorDumpJob,
 } from "@/lib/api";
@@ -21,6 +22,7 @@ import type {
   PropertyEdit,
   PropertyEntry,
   SceneEntry,
+  StructuralEditResult,
 } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -781,6 +783,19 @@ export function HierarchyPanel() {
   /** 追加の結果。「追加したが選択できなかった」も含めてそのまま出す */
   const [addNotice, setAddNotice] = useState<string | null>(null);
 
+  // 構造的な変更（選択中のGameObjectを削除する）
+  /**
+   * 削除の確認待ちかどうか。**Undoが無い**（戻す手段はGitパネルだけ）ので、
+   * ボタン一発では実行せず、対象名を出したうえでもう一度押させる
+   */
+  const [deleteConfirming, setDeleteConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
+  /** 削除を実行しなかった理由（addBlockReasonと同じ扱い。異常ではない） */
+  const [deleteBlockReason, setDeleteBlockReason] = useState<string | null>(null);
+  /** 削除の結果。**何が起きたのか**（removalKind）まで含めて出す */
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+
   const { requestRecapture } = useAutoPreview();
 
   const loadScenes = useCallback(async () => {
@@ -965,12 +980,111 @@ export function HierarchyPanel() {
     }
   };
 
+  /**
+   * 削除の結果を人間が読める1行にする。
+   *
+   * **「削除しました」だけでは画面が嘘をつく。** Prefab由来のGameObjectを消しても
+   * Prefabアセットからは消えておらず、増えたのは「ここでは出さない」という
+   * オーバーライドだけなので、同じPrefabを使う他の場所には影響しない。
+   */
+  const describeDeletion = (result: StructuralEditResult): string => {
+    switch (result.removalKind) {
+      case "added-override-removed":
+        return `${result.deletedName} を削除しました（追加を取り消しました）`;
+      case "removed-override":
+        return (
+          `${result.deletedName} を削除しました。ただし ${result.sourcePrefabPath} には` +
+          `残っており、ここでは出さないという指定が増えただけです` +
+          `（同じPrefabを使っている他の場所には影響しません）`
+        );
+      default:
+        return `${result.deletedName} を削除しました`;
+    }
+  };
+
+  /**
+   * 選択中のGameObjectを削除する（構造的な変更）。
+   *
+   * 追加と対称に見えるが、**Undoが無い**のと、**消した対象は操作後には
+   * 指せない**のが違う。削除後は親を選び直す（親は必ず存在する。ルートは
+   * Unity側とbackendの入口の両方で断っている）。
+   */
+  const deleteSelected = async () => {
+    if (!selectedNode || deleting) return;
+
+    // 未保存の編集を黙って捨てない（追加と同じガード）。
+    // 削除すると選択が親に移りInspectorを取り直すため、残っている変更は失われる
+    if (pendingEdits.size > 0) {
+      setDeleteNotice(null);
+      setDeleteError(null);
+      setDeleteConfirming(false);
+      setDeleteBlockReason(
+        `未保存の変更が${pendingEdits.size}件あります。先に保存するか破棄してから削除してください`,
+      );
+      return;
+    }
+
+    setDeleting(true);
+    setDeleteConfirming(false);
+    setDeleteError(null);
+    setDeleteNotice(null);
+    setDeleteBlockReason(null);
+    try {
+      const job = await submitDeleteGameObjectJob(
+        selectedNode.id,
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(job.id, "GameObjectの削除ジョブが失敗しました");
+
+      const result = await fetchStructuralEditResult();
+
+      // 構造が変わっているので、Unityにダンプし直させてからツリーを作り直す
+      // （`GET /api/hierarchy` は最後にダンプされたJSONを読むだけ）
+      const dumpJob = await submitHierarchyDumpJob(
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+      const tree = await fetchHierarchy();
+      setRoots(tree.roots);
+      setDumpedScenePath(tree.scenePath || null);
+      setDumpedPrefabPath(tree.prefabPath || null);
+
+      setDeleteNotice(describeDeletion(result));
+
+      // 消した対象はもう選べないので親へ移る。
+      // **見つからなければ別のものを選ばない**（追加のときと同じ方針）
+      const parent = findNodeById(tree.roots, result.parentId);
+      if (parent) {
+        await selectNode(parent);
+      } else {
+        setSelectedNode(null);
+        setInspectorDetail(null);
+        setDeleteNotice(
+          `${describeDeletion(result)} — ただし削除後に選択する親をHierarchyの中に見つけられなかったため、選択を解除しました`,
+        );
+      }
+
+      // 自動再撮影（保存・追加と同じ扱い）。撮影の失敗は削除の成否と関係ないので待たない
+      requestRecapture(tree.scenePath || undefined);
+    } catch (e) {
+      setDeleteError(e);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const selectNode = async (node: GameObjectNode) => {
     setSelectedNode(node);
     setInspectorDetail(null);
     setInspectorError(null);
     setPendingEdits(new Map());
     setValidationError(null);
+    // 別のGameObjectに移ったら削除の確認は取り消す
+    // （前の対象で構えた「本当に削除する」が新しい対象に効いてはいけない）
+    setDeleteConfirming(false);
+    setDeleteBlockReason(null);
     setInspectorRunning(true);
     try {
       await runInspectorDump(node.id);
@@ -979,6 +1093,17 @@ export function HierarchyPanel() {
     } finally {
       setInspectorRunning(false);
     }
+  };
+
+  /**
+   * 「未保存の変更があるので実行しなかった」という表示を消す。
+   *
+   * **保存・破棄で前提条件が解消したら消さないと画面が嘘をつく**
+   * （もう変更は残っていないのに「先に保存するか破棄してください」が出たままになる）。
+   */
+  const clearUnsavedEditBlocks = () => {
+    setAddBlockReason(null);
+    setDeleteBlockReason(null);
   };
 
   const handlePropertyChange = (
@@ -1032,6 +1157,7 @@ export function HierarchyPanel() {
       // 保存できたことをUnity側の実際の値で確認する（楽観的更新はしない）
       await runInspectorDump(selectedNode.id);
       setPendingEdits(new Map());
+      clearUnsavedEditBlocks();
       // 自動再撮影。トグルの判定・デバウンス・重複排除はprovider側に任せる。
       // 撮影が失敗しても編集は成功しているので、ここでは待たないしthrowもさせない
       requestRecapture(dumpedScenePath ?? undefined);
@@ -1193,6 +1319,67 @@ export function HierarchyPanel() {
             {addError ? <ErrorNotice error={addError} /> : null}
           </div>
 
+          {/*
+            削除。**Undoが無い**（戻す手段はGitパネルだけ）ので2段階にしてある。
+            構えた状態で対象名と「子ごと消える」ことを出してから実行する
+          */}
+          <div className={styles.structuralAddBar}>
+            <label className={styles.structuralAddLabel}>
+              {selectedNode.name} を削除
+            </label>
+            {deleteConfirming ? (
+              <>
+                <p className={styles.inspectorValidationError} role="alert">
+                  {selectedNode.name} とその配下をすべて削除します。取り消せません
+                  （戻すときはGitパネルを使ってください）
+                </p>
+                <div className={styles.structuralAddRow}>
+                  <button
+                    type="button"
+                    className={styles.uploadButton}
+                    onClick={() => void deleteSelected()}
+                    disabled={deleting}
+                  >
+                    {deleting ? "削除中…" : "本当に削除する"}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.uploadButton}
+                    onClick={() => setDeleteConfirming(false)}
+                    disabled={deleting}
+                  >
+                    やめる
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className={styles.structuralAddRow}>
+                <button
+                  type="button"
+                  className={styles.uploadButton}
+                  onClick={() => {
+                    setDeleteNotice(null);
+                    setDeleteError(null);
+                    setDeleteBlockReason(null);
+                    setDeleteConfirming(true);
+                  }}
+                  disabled={deleting}
+                >
+                  削除
+                </button>
+              </div>
+            )}
+            {deleteBlockReason && (
+              <p className={styles.inspectorValidationError} role="alert">
+                {deleteBlockReason}
+              </p>
+            )}
+            {deleteNotice && (
+              <p className={styles.structuralAddNotice}>{deleteNotice}</p>
+            )}
+            {deleteError ? <ErrorNotice error={deleteError} /> : null}
+          </div>
+
           {inspectorRunning && (
             <p className={styles.muted}>
               {selectedNode.name} を取得中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）
@@ -1240,6 +1427,7 @@ export function HierarchyPanel() {
                       onClick={() => {
                         setPendingEdits(new Map());
                         setValidationError(null);
+                        clearUnsavedEditBlocks();
                       }}
                       disabled={saving}
                     >

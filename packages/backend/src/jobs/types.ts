@@ -82,9 +82,9 @@ export type ApplyEditJobData = {
 // Phase 2からの「1件でも失敗したら全体を保存しない」がそのまま成り立つ。
 // ---------------------------------------------------------------------------
 
-export type StructuralEditJobData = {
+/** Prefabを選択中のGameObjectの配下に追加する */
+export type AddPrefabJobData = {
   name: "structural-edit";
-  /** いまは追加のみ。削除・コンポーネント操作は別の縦切り */
   op: "add-prefab";
   /**
    * 追加先の親。シーンモードはGlobalObjectId（必須）、
@@ -97,6 +97,29 @@ export type StructuralEditJobData = {
   /** 指定時はシーンではなくPrefabアセットを対象にする（入れ子Prefabになる） */
   prefabPath?: string;
 };
+
+/**
+ * 選択中のGameObjectを削除する。
+ *
+ * **Undoが無い**（戻す手段はGitパネルだけ）。またシーンのGameObjectは
+ * Prefabインスタンスの一部でありうるので、同じ「削除」でも意味が分かれる。
+ * 何が起きたのかは結果JSONの `removalKind` で返す。
+ */
+export type DeleteGameObjectJobData = {
+  name: "structural-edit";
+  op: "delete-gameobject";
+  /**
+   * 削除する対象。シーンモードはGlobalObjectId、
+   * Prefabモードはヒエラルキーパス（ルート自身""は拒否される）
+   */
+  targetId: string;
+  scenePath?: string;
+  /** 指定時はシーンではなくPrefabアセットを対象にする */
+  prefabPath?: string;
+};
+
+/** 構造的な変更。**1リクエスト1操作**（値の編集と違いバッチにしない） */
+export type StructuralEditJobData = AddPrefabJobData | DeleteGameObjectJobData;
 
 export type FbxImportJobData = {
   name: "fbx-import";

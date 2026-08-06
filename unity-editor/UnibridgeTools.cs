@@ -1697,6 +1697,20 @@ public static class UnibridgeTools
         public string scenePath;
         /// <summary>Prefabモードのみ（編集対象のPrefab）</summary>
         public string prefabPath;
+
+        // --- 削除（op = "delete-gameobject"）のみ ---
+        /// <summary>削除したGameObjectの名前</summary>
+        public string deletedName;
+        /// <summary>
+        /// 何が起きたのか。**「削除しました」だけでは画面が嘘をつく**ので必ず返す。
+        /// plain                  … Prefabインスタンスの一部ではない。実体が消えた
+        /// added-override-removed … 自分で追加したもの。追加のオーバーライドごと消えた
+        /// removed-override       … Prefab由来。**アセットには残っており**、
+        ///                          このシーン／Prefabで出さないというオーバーライドが増えた
+        /// </summary>
+        public string removalKind;
+        /// <summary>removalKind が removed-override のとき、実体が残っているPrefabのパス</summary>
+        public string sourcePrefabPath;
     }
 
     private static void WriteStructuralEditResult(StructuralEditResult result)
@@ -1888,6 +1902,193 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] AddPrefabInstanceToPrefab failed: {e}");
+            Done(1);
+            return;
+        }
+        finally
+        {
+            if (root != null) PrefabUtility.UnloadPrefabContents(root);
+        }
+        Done(0);
+    }
+
+    // =========================================================================
+    // 構造的な変更（GameObjectの削除）
+    //
+    // 追加の裏返しではない。追加で問題だったのは「これから作るものを操作前には
+    // 指せない」ことだったが、削除は逆に**指せていたものが操作後に消える**。
+    // しかも**Undoが無い**（戻す手段はGitパネルだけ）。
+    //
+    // そして今回の核心は識別子ではなく、**シーンのGameObjectはPrefabインスタンスの
+    // 一部である**こと。同じ「削除」でも意味が3通りに分かれるので、
+    // 何が起きたのかを removalKind として返す（DescribeRemoval）。
+    // =========================================================================
+
+    /// <summary>
+    /// 削除しようとしているGameObjectが、消したときに何になるのかを調べる。
+    /// **削除する前に呼ぶこと**（消した後では判定材料が無くなる）。
+    ///
+    /// Prefabインスタンス由来の子を消しても**Prefabアセットからは消えない**。
+    /// 増えるのは「このシーン／Prefabでは出さない」というオーバーライドだけで、
+    /// 同じPrefabを使う他の場所には影響しない。これを画面に出さないと嘘になる。
+    /// </summary>
+    private static void DescribeRemoval(GameObject go, out string kind, out string sourcePrefabPath)
+    {
+        sourcePrefabPath = "";
+
+        if (!PrefabUtility.IsPartOfPrefabInstance(go))
+        {
+            kind = "plain";
+            return;
+        }
+
+        if (PrefabUtility.IsAddedGameObjectOverride(go))
+        {
+            // このシーン／Prefabで足したもの。消すと追加のオーバーライドごと消える
+            kind = "added-override-removed";
+            return;
+        }
+
+        kind = "removed-override";
+
+        var source = PrefabUtility.GetCorrespondingObjectFromSource(go);
+        if (source != null)
+            sourcePrefabPath = AssetDatabase.GetAssetPath(source);
+    }
+
+    // -------------------------------------------------------------------------
+    // シーン上の指定GameObjectを削除する
+    // 呼び出し: -executeMethod UnibridgeTools.DeleteGameObject
+    //           [-scenePath Assets/Scene/foo.unity] -targetId <GlobalObjectId>
+    // -------------------------------------------------------------------------
+    public static void DeleteGameObject()
+    {
+        try
+        {
+            TryLoadScene(out string loadedScene);
+
+            string targetId = GetArg("-targetId");
+            if (string.IsNullOrEmpty(targetId))
+            {
+                Debug.LogError("[UnibridgeTools] -targetId not specified");
+                Done(1);
+                return;
+            }
+
+            if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
+                throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+
+            var target = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+            if (target == null)
+                throw new Exception($"削除するGameObjectが見つかりません: {targetId}");
+
+            // ルート直下は削除後に選択する親が無いので断る（1バイトも書く前に）
+            Transform parent = target.transform.parent;
+            if (parent == null)
+                throw new Exception(
+                    $"{target.name} はシーンのルート直下なので削除できません（削除後に選択する親がありません）");
+
+            string deletedName = target.name;
+            DescribeRemoval(target, out string kind, out string sourcePrefabPath);
+
+            UnityEngine.Object.DestroyImmediate(target);
+
+            var scene = EditorSceneManager.GetActiveScene();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            // 親は削除の影響を受けないが、idは保存後のファイルを基準に取る（追加と同じ規則）
+            string parentId = GlobalObjectId.GetGlobalObjectIdSlow(parent.gameObject).ToString();
+
+            WriteStructuralEditResult(new StructuralEditResult
+            {
+                ok = true,
+                op = "delete-gameobject",
+                newId = "",
+                newName = "",
+                parentId = parentId,
+                addedPrefabPath = "",
+                scenePath = loadedScene ?? scene.path,
+                prefabPath = "",
+                deletedName = deletedName,
+                removalKind = kind,
+                sourcePrefabPath = sourcePrefabPath,
+            });
+
+            Debug.Log($"[UnibridgeTools] {deletedName} を削除しました（{kind}）");
+            Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] DeleteGameObject failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Prefabアセット内の指定GameObjectを削除する
+    // 呼び出し: -executeMethod UnibridgeTools.DeleteGameObjectInPrefab
+    //           -prefabPath Assets/Bar.prefab -targetPath Armature/Hips/Foo
+    // -------------------------------------------------------------------------
+    public static void DeleteGameObjectInPrefab()
+    {
+        GameObject root = null;
+        try
+        {
+            string prefabPath = GetArg("-prefabPath");
+            if (string.IsNullOrEmpty(prefabPath))
+            {
+                Debug.LogError("[UnibridgeTools] -prefabPath not specified");
+                Done(1);
+                return;
+            }
+
+            // 空文字を引数の値として渡すとWindowsの引数変換で消えるため、
+            // ルート（""）はフラグごと省略される。削除では**それ自体が拒否理由**
+            string targetPath = GetArg("-targetPath") ?? "";
+            if (targetPath.Length == 0)
+                throw new Exception("Prefabのルート自身は削除できません");
+
+            root = PrefabUtility.LoadPrefabContents(prefabPath);
+
+            GameObject target = root.transform.Find(targetPath)?.gameObject;
+            if (target == null)
+                throw new Exception($"削除するGameObjectが見つかりません: {targetPath}");
+
+            string deletedName = target.name;
+            DescribeRemoval(target, out string kind, out string sourcePrefabPath);
+
+            UnityEngine.Object.DestroyImmediate(target);
+
+            PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+
+            // Prefabモードのidはヒエラルキーパス。親は最後の区切りより前（無ければルート）
+            int slash = targetPath.LastIndexOf('/');
+            string parentPath = slash < 0 ? "" : targetPath.Substring(0, slash);
+
+            WriteStructuralEditResult(new StructuralEditResult
+            {
+                ok = true,
+                op = "delete-gameobject",
+                newId = "",
+                newName = "",
+                parentId = parentPath,
+                addedPrefabPath = "",
+                scenePath = "",
+                prefabPath = prefabPath,
+                deletedName = deletedName,
+                removalKind = kind,
+                sourcePrefabPath = sourcePrefabPath,
+            });
+
+            Debug.Log($"[UnibridgeTools] {deletedName} を削除しました（{kind}）");
+            Debug.Log($"[UnibridgeTools] Prefabを保存しました: {prefabPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] DeleteGameObjectInPrefab failed: {e}");
             Done(1);
             return;
         }
@@ -2410,6 +2611,8 @@ public static class UnibridgeTools
             case "ApplyPrefabGameObjectEdit":    return ApplyPrefabGameObjectEdit;
             case "AddPrefabInstance":            return AddPrefabInstance;
             case "AddPrefabInstanceToPrefab":    return AddPrefabInstanceToPrefab;
+            case "DeleteGameObject":            return DeleteGameObject;
+            case "DeleteGameObjectInPrefab":    return DeleteGameObjectInPrefab;
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             default:                             return null;

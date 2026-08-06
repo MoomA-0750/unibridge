@@ -57,3 +57,64 @@
 - [x] `findings.md`
 - [x] Vault `Human/Projects/Unibridge.md` に結果を追記
 - [x] コミット（ワーキングツリーをクリーンに）
+
+---
+
+# その2: GameObjectの削除（2026-08-06）
+
+決定事項は `plan.md` 15章。設計は同12章、**核心は10章**（Prefabインスタンスの中身を消す意味）。
+
+## 6. 準備
+
+- [x] 実行中のジョブが無いことを確認（backendのコードを触る前）
+- [x] 検証対象を `Assets` の外へコピーして控える（`~/backup-verify/structural-edit-delete-2026-08-06/`）
+- [x] Hierarchyの基準値（ノード数）を控え直す（セッションをまたぐと変わりうる）
+- [x] **R0: `DestroyImmediate` がPrefabインスタンスの子に対して何をするかを最初に実測**
+      （例外か、Removed GameObject オーバーライドか）
+
+## 7. Unity側（`unity-editor/UnibridgeTools.cs`）
+
+- [x] `DeleteGameObject`（シーン）: `-scenePath` `-targetId`(GlobalObjectId)
+- [x] `DeleteGameObjectInPrefab`（Prefab）: `-prefabPath` `-targetPath`
+- [x] 拒否: Prefabルート自身 / シーンのルート直下 / 見つからないid
+- [x] `removalKind` の判定（`IsAddedGameObjectOverride` / `GetRemovedGameObjects`）
+- [x] 削除後の親のidを返す（削除前に取っておく）
+- [x] 結果JSON `structural-edit.json` に `op: "delete-gameobject"` で書く
+- [x] `ResolveMethod` に登録
+- [x] 検証用プロジェクトの `Assets/Editor/` へコピー
+
+## 8. backend
+
+- [x] `jobs/types.ts`: `op` を union に。削除用のフィールド（`targetId`）
+- [x] `jobs/worker.ts`: op とシーン／Prefabの分岐。**実行前に結果JSONを消す**（既存の処理を維持）
+- [x] `routes/jobs.ts`: zodスキーマを discriminated union に
+
+## 9. frontend
+
+- [x] `lib/types.ts` / `lib/api.ts`: `op` union、`removalKind`、削除ジョブ投入
+- [x] `HierarchyPanel.tsx`: 追加UIの隣に削除（2段階ボタン、対象名と「子ごと消える」旨）
+- [x] 未保存の編集があるときは止める（追加と同じガード）
+- [x] 成功後: 再ダンプ → **親を選択** → Inspector → `requestRecapture()`
+- [x] `removalKind` が `removed-override` のときは**Prefabには残っていることを出す**
+
+## 10. 検証（`plan.md` 14章）
+
+- [x] R0 `DestroyImmediate` の挙動
+- [x] R1 追加したものの削除（`m_AddedGameObjects` が減る／YAML）
+- [x] R2 Prefab由来の子の削除（`m_RemovedGameObjects` が増える／Prefabアセット無変更）
+- [x] R3 Prefabアセットの中の子の削除（YAML）
+- [x] R4 ルートの拒否（ファイル無変更）
+- [x] R5 存在しないid（ファイル無変更・結果JSONは404）
+- [x] R6 削除後に親が選択されInspectorが開く
+- [x] R7 未保存の編集があるとき止まる
+- [x] R8 自動プレビューの撮り直し
+- [x] R9 削除UIが初期表示の視界に入っているか（スクリーンショット）
+- [x] R10 所要時間の実測
+- [x] R11 控えからの復元（sha256一致）
+
+## 11. 仕上げ
+
+- [x] `tsc --noEmit`（backend / frontend）、`eslint .`
+- [x] `findings.md`
+- [x] Vault `Human/Projects/Unibridge.md` に結果を追記
+- [x] コミット（ワーキングツリーをクリーンに）

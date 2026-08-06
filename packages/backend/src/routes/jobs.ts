@@ -10,7 +10,30 @@ import { unityQueue } from "../jobs/queue.js";
 
 export const jobsRouter = new Hono();
 
-const submitSchema = z.discriminatedUnion("name", [
+// 構造的な変更だけは name が同じまま op で分かれるので、内側でもう一段
+// 判別する（z.discriminatedUnion は同じ判別値を2つ持てない）
+const structuralEditSchema = z.discriminatedUnion("op", [
+  z.object({
+    name: z.literal("structural-edit"),
+    op: z.literal("add-prefab"),
+    // Prefabモードではルート自身を""で表すため空文字も許容する
+    // （シーンモードで空の場合はハンドラ側で400にする）
+    parentId: z.string(),
+    addPrefabPath: z.string().min(1),
+    scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
+  }),
+  z.object({
+    name: z.literal("structural-edit"),
+    op: z.literal("delete-gameobject"),
+    // Prefabモードのルート自身（""）は削除できないのでハンドラ側で400にする
+    targetId: z.string(),
+    scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
+  }),
+]);
+
+const otherJobsSchema = z.discriminatedUnion("name", [
   z.object({ name: z.literal("screenshot"), scenePath: z.string().optional() }),
   z.object({ name: z.literal("fbx-import"), fbxPath: z.string().min(1) }),
   z.object({ name: z.literal("scene-build"), scenePath: z.string().min(1) }),
@@ -42,29 +65,35 @@ const submitSchema = z.discriminatedUnion("name", [
       value: z.string(),
     })).min(1),
   }),
-  z.object({
-    name: z.literal("structural-edit"),
-    op: z.literal("add-prefab"),
-    // Prefabモードではルート自身を""で表すため空文字も許容する
-    // （シーンモードで空の場合はハンドラ側で400にする）
-    parentId: z.string(),
-    addPrefabPath: z.string().min(1),
-    scenePath: z.string().optional(),
-    prefabPath: z.string().optional(),
-  }),
 ]);
+
+const submitSchema = z.union([otherJobsSchema, structuralEditSchema]);
 
 /** ジョブ投入 */
 jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
   const data = c.req.valid("json");
 
-  // シーンには「ルート直下に追加」がまだ無いので、追加先の指定は必須。
   // Unityを起動してから失敗させると数十秒待たせることになるので入口で止める
-  if (data.name === "structural-edit" && !data.prefabPath && !data.parentId) {
-    return c.json(
-      { error: "追加先のGameObjectが指定されていません（Hierarchyで選択してください）" },
-      400,
-    );
+  if (data.name === "structural-edit") {
+    // シーンには「ルート直下に追加」がまだ無いので、追加先の指定は必須
+    if (data.op === "add-prefab" && !data.prefabPath && !data.parentId) {
+      return c.json(
+        { error: "追加先のGameObjectが指定されていません（Hierarchyで選択してください）" },
+        400,
+      );
+    }
+    // 削除では空のidが「Prefabのルート自身」を意味してしまう。
+    // ルートを消すとPrefabが空になるので、シーン・Prefabのどちらでも断る
+    if (data.op === "delete-gameobject" && !data.targetId) {
+      return c.json(
+        {
+          error: data.prefabPath
+            ? "Prefabのルート自身は削除できません"
+            : "削除するGameObjectが指定されていません（Hierarchyで選択してください）",
+        },
+        400,
+      );
+    }
   }
 
   const job = await unityQueue.add(data.name, data);
