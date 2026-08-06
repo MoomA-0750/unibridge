@@ -472,6 +472,34 @@ export function submitRevertRemovedGameObjectJob(
   });
 }
 
+/**
+ * 隠しているコンポーネント（Prefabの削除オーバーライド）を1件だけ戻すジョブを投入する。
+ *
+ * GameObject版と同じ形。`assetId` は `GET /api/hierarchy` の
+ * `removedComponents[].assetId`（Unity側が現物と突き合わせる）。
+ */
+export function submitRevertRemovedComponentJob(
+  instanceId: string,
+  assetId: string,
+  scenePath?: string,
+  prefabPath?: string,
+  /** 操作履歴に出す表示名 */
+  label?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "structural-edit",
+      op: "revert-removed-component",
+      instanceId,
+      assetId,
+      scenePath,
+      prefabPath,
+      label,
+    }),
+  });
+}
+
 /** 直近の構造的な変更の結果（追加されたGameObjectのid）を読む */
 export function fetchStructuralEditResult(): Promise<StructuralEditResult> {
   return request<StructuralEditResult>("/api/structural-edit/result", {

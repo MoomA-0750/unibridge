@@ -185,6 +185,27 @@ export type RemovedGameObjectEntry = {
   sourcePrefabPath: string;
 };
 
+/**
+ * `GET /api/hierarchy` の `removedComponents[]`。
+ *
+ * Prefabインスタンスから削除された**コンポーネント**（`m_RemovedComponents`）。
+ * GameObject版と違い、**付いていたGameObjectはツリーにちゃんと居る**
+ * （無いのはInspectorに並ぶはずのコンポーネントだけ）。
+ */
+export type RemovedComponentEntry = {
+  instanceId: string;
+  instanceName: string;
+  /** Prefabアセット側の実体（コンポーネント）のid。**戻すときの鍵** */
+  assetId: string;
+  /** コンポーネントの型名 */
+  typeName: string;
+  /** 付いていたGameObjectのツリーのid（戻したあとに選ぶ先） */
+  gameObjectId: string;
+  /** 同・表示用のパス */
+  gameObjectPath: string;
+  sourcePrefabPath: string;
+};
+
 /** `GET /api/hierarchy` */
 export type HierarchyResponse = {
   scenePath: string;
@@ -192,6 +213,8 @@ export type HierarchyResponse = {
   roots: GameObjectNode[];
   /** ツリーに出てこない「隠しているGameObject」（古いダンプでは空配列） */
   removedGameObjects: RemovedGameObjectEntry[];
+  /** 「隠しているコンポーネント」（同上） */
+  removedComponents: RemovedComponentEntry[];
 };
 
 /** `GET /api/prefabs` の prefabs[] */
@@ -328,7 +351,11 @@ export type RemovalKind =
  */
 export type StructuralEditResult = {
   ok: boolean;
-  op: "add-prefab" | "delete-gameobject" | "revert-removed-gameobject";
+  op:
+    | "add-prefab"
+    | "delete-gameobject"
+    | "revert-removed-gameobject"
+    | "revert-removed-component";
   /** 追加のみ。シーンモードはGlobalObjectId、Prefabモードはヒエラルキーパス */
   newId: string;
   /** 追加のみ。同名の兄弟がいた場合は一意化されているので、指定した名前と違うことがある */
@@ -363,6 +390,8 @@ export type StructuralEditResult = {
    * **falseでも戻す操作自体は成功している**（選択できなかっただけ）
    */
   restoredFound: boolean;
+  /** コンポーネントを戻したときのみ。戻した先のGameObjectの名前 */
+  restoredOnName: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -545,6 +574,12 @@ export type HistoryDetail =
   | {
       /** 隠していたGameObjectを1件だけ戻した（ファイル単位の巻き戻しとは別物） */
       kind: "revert-removed-gameobject";
+      instanceId: string;
+      assetId: string;
+    }
+  | {
+      /** 隠していたコンポーネントを1件だけ戻した */
+      kind: "revert-removed-component";
       instanceId: string;
       assetId: string;
     }

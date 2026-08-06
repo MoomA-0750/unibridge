@@ -12,6 +12,7 @@ import {
   submitDeleteGameObjectJob,
   submitHierarchyDumpJob,
   submitInspectorDumpJob,
+  submitRevertRemovedComponentJob,
   submitRevertRemovedGameObjectJob,
 } from "@/lib/api";
 import type {
@@ -23,6 +24,7 @@ import type {
   PrefabEntry,
   PropertyEdit,
   PropertyEntry,
+  RemovedComponentEntry,
   RemovedGameObjectEntry,
   SceneEntry,
   StructuralEditResult,
@@ -128,6 +130,17 @@ function findNodeById(nodes: GameObjectNode[], id: string): GameObjectNode | nul
   }
   return null;
 }
+
+/**
+ * 「Prefabで隠しているもの」の一覧の1行。
+ *
+ * GameObjectとコンポーネントは**同じ列に並べる**（どちらも「Prefabに実体は残って
+ * いるのに、ここでは出さないと指定してあるもの」で、ユーザーから見れば同じ困りごと）。
+ * ただし**戻したあとに何が起きるかが違う**ので、行には種別を必ず出す。
+ */
+type RemovedRow =
+  | { kind: "gameobject"; entry: RemovedGameObjectEntry }
+  | { kind: "component"; entry: RemovedComponentEntry };
 
 /** キー生成: componentIndexとpropertyPathの組で一意になる */
 function editKey(componentIndex: number, path: string): string {
@@ -800,9 +813,11 @@ export function HierarchyPanel() {
   /** 削除の結果。**何が起きたのか**（removalKind）まで含めて出す */
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
-  // 隠しているGameObject（Prefabの削除オーバーライド）の一覧と、1件だけ戻す操作。
-  // **ツリーには出てこないものを扱う**ので、選択の有無に関係なくツリーの下に常設する
+  // 隠しているもの（Prefabの削除オーバーライド。GameObjectとコンポーネントの両方）の
+  // 一覧と、1件だけ戻す操作。**ツリーには出てこないものを扱う**ので、
+  // 選択の有無に関係なくツリーの下に常設する
   const [removedGameObjects, setRemovedGameObjects] = useState<RemovedGameObjectEntry[]>([]);
+  const [removedComponents, setRemovedComponents] = useState<RemovedComponentEntry[]>([]);
   /** いま戻しているものの assetId（行ごとにボタンの表示を変えるため） */
   const [restoringAssetId, setRestoringAssetId] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
@@ -858,6 +873,7 @@ export function HierarchyPanel() {
     setDumpedScenePath(tree.scenePath || null);
     setDumpedPrefabPath(tree.prefabPath || null);
     setRemovedGameObjects(tree.removedGameObjects ?? []);
+    setRemovedComponents(tree.removedComponents ?? []);
   }, []);
 
   /** 取得できたら、そのツリーがどこ由来かを返す（呼び出し側が取得元の変化を見るため） */
@@ -873,6 +889,7 @@ export function HierarchyPanel() {
       // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
       setRoots(null);
       setRemovedGameObjects([]);
+      setRemovedComponents([]);
       return null;
     }
   }, [applyHierarchy]);
@@ -1145,17 +1162,21 @@ export function HierarchyPanel() {
   };
 
   /**
-   * 隠しているGameObjectを**1件だけ**戻す。
+   * 隠していたもの（GameObject／コンポーネント）を**1件だけ**戻す。
    *
    * 履歴からの巻き戻しと違って、**後の変更を巻き込まない**（あちらはファイル1本の
-   * 時間を戻す）。戻せるのはPrefabに実体が残っているもの＝削除のときに
-   * `removed-override` と報告されたものだけで、一覧に出ているのもそれだけ。
+   * 時間を戻す）。戻せるのはPrefabに実体が残っているものだけで、一覧に出ているのも
+   * それだけ。
    *
    * 一覧は前回のダンプの内容なので古いことがある。**Unity側が `assetId` で
    * 現物と突き合わせてから戻す**ので、古い一覧から押しても別のものは復活しない
    * （突き合わせに失敗したらファイルを1バイトも書かずに失敗する）。
+   *
+   * 戻したあとに選ぶ先は、GameObjectなら**戻ったもの自身**、コンポーネントなら
+   * **それが付いたGameObject**（Inspectorに戻ってきたコンポーネントが出る）。
+   * どちらも結果の `newId` として返ってくるので、ここでは区別しない。
    */
-  const restoreRemovedGameObject = async (entry: RemovedGameObjectEntry) => {
+  const restoreRemoved = async (row: RemovedRow) => {
     if (restoringAssetId) return;
 
     // 未保存の編集を黙って捨てない（追加・削除と同じガード）。
@@ -1169,19 +1190,35 @@ export function HierarchyPanel() {
       return;
     }
 
-    setRestoringAssetId(entry.assetId);
+    const assetId = row.entry.assetId;
+    const isComponent = row.kind === "component";
+    /** 戻す先の呼び名（コンポーネントは付いていたGameObject、GameObjectはインスタンス） */
+    const restoreTo = isComponent
+      ? (row.entry.gameObjectPath.split("/").pop() ?? row.entry.gameObjectPath)
+      : row.entry.instanceName;
+    const what = isComponent ? row.entry.typeName : row.entry.name;
+
+    setRestoringAssetId(assetId);
     setRestoreNotice(null);
     setRestoreError(null);
     setRestoreBlockReason(null);
     try {
-      const job = await submitRevertRemovedGameObjectJob(
-        entry.instanceId,
-        entry.assetId,
+      const submit = isComponent
+        ? submitRevertRemovedComponentJob
+        : submitRevertRemovedGameObjectJob;
+      const job = await submit(
+        row.entry.instanceId,
+        assetId,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
-        `${entry.name} を ${entry.instanceName} に戻す`,
+        `${what} を ${restoreTo} に戻す`,
       );
-      await awaitJobDone(job.id, "隠していたGameObjectを戻すジョブが失敗しました");
+      await awaitJobDone(
+        job.id,
+        isComponent
+          ? "隠していたコンポーネントを戻すジョブが失敗しました"
+          : "隠していたGameObjectを戻すジョブが失敗しました",
+      );
 
       const result = await fetchStructuralEditResult();
 
@@ -1196,16 +1233,17 @@ export function HierarchyPanel() {
       applyHierarchy(tree);
 
       const restored = result.newId ? findNodeById(tree.roots, result.newId) : null;
+      const where = isComponent ? (result.restoredOnName || restoreTo) : restoreTo;
       if (restored) {
         setRestoreNotice(
-          `${result.restoredName} を ${entry.instanceName} に戻しました（この1件だけです。他の変更はそのままです）`,
+          `${result.restoredName} を ${where} に戻しました（この1件だけです。他の変更はそのままです）`,
         );
         await selectNode(restored);
       } else {
         // **別のものを選ばない**（追加・削除と同じ方針）。
         // 戻す操作自体は成功しているので、そう読める文言にする
         setRestoreNotice(
-          `${result.restoredName} を ${entry.instanceName} に戻しましたが、` +
+          `${result.restoredName} を ${where} に戻しましたが、` +
             `Hierarchyの中に見つけられなかったためInspectorは開けませんでした`,
         );
       }
@@ -1404,6 +1442,12 @@ export function HierarchyPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastRevert, handledRevertSeq]);
 
+  // GameObjectとコンポーネントを1つの列にまとめる（表示の順はダンプの順のまま）
+  const removedRows: RemovedRow[] = [
+    ...removedGameObjects.map((entry) => ({ kind: "gameobject" as const, entry })),
+    ...removedComponents.map((entry) => ({ kind: "component" as const, entry })),
+  ];
+
   return (
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
@@ -1513,7 +1557,8 @@ export function HierarchyPanel() {
       )}
 
       {/*
-        隠しているGameObject（Prefabの削除オーバーライド）の一覧。
+        隠しているもの（Prefabの削除オーバーライド）の一覧。GameObjectとコンポーネントを
+        同じ列に並べ、行に種別を出す。
 
         **ツリーには原理的に出てこないものを扱う**ので、選択に関係なくここに常設する。
         出るのは「Prefabに実体が残っていて、ここでは出さないと指定してあるもの」だけ。
@@ -1521,10 +1566,10 @@ export function HierarchyPanel() {
         ——**「消したものは何でもここから戻せる」と読めてはいけない**ので、
         対象の範囲と、履歴との違い（後の変更を巻き込むかどうか）を説明文に書いている
       */}
-      {removedGameObjects.length > 0 && (
+      {removedRows.length > 0 && (
         <div className={styles.removedSection}>
           <p className={styles.removedTitle}>
-            Prefabで隠しているGameObject（{removedGameObjects.length}件）
+            Prefabで隠しているもの（{removedRows.length}件）
           </p>
           <p className={styles.removedNote}>
             Prefabに実体が残っていて、ここでは出さないという指定になっているものだけが
@@ -1536,27 +1581,34 @@ export function HierarchyPanel() {
             ファイルごと時間を戻すので、後の変更も一緒に失われます）。
           </p>
           <ul className={styles.removedList}>
-            {removedGameObjects.map((entry) => (
+            {removedRows.map((row) => (
               <li
-                key={`${entry.instanceId} ${entry.assetId}`}
+                key={`${row.entry.instanceId} ${row.entry.assetId}`}
                 className={styles.removedItem}
               >
                 <span className={styles.removedItemBody}>
-                  <span className={styles.removedName}>{entry.name}</span>
-                  <span className={styles.removedMeta}>
-                    元の親: {entry.parentPath || "（不明）"}
+                  <span className={styles.removedName}>
+                    <span className={styles.removedKind}>
+                      {row.kind === "component" ? "コンポーネント" : "GameObject"}
+                    </span>
+                    {row.kind === "component" ? row.entry.typeName : row.entry.name}
                   </span>
                   <span className={styles.removedMeta}>
-                    実体: {entry.sourcePrefabPath || "（不明）"}
+                    {row.kind === "component"
+                      ? `ついていたGameObject: ${row.entry.gameObjectPath || "（不明）"}`
+                      : `元の親: ${row.entry.parentPath || "（不明）"}`}
+                  </span>
+                  <span className={styles.removedMeta}>
+                    実体: {row.entry.sourcePrefabPath || "（不明）"}
                   </span>
                 </span>
                 <button
                   type="button"
                   className={styles.uploadButton}
-                  onClick={() => void restoreRemovedGameObject(entry)}
+                  onClick={() => void restoreRemoved(row)}
                   disabled={restoringAssetId !== null}
                 >
-                  {restoringAssetId === entry.assetId ? "戻しています…" : "戻す"}
+                  {restoringAssetId === row.entry.assetId ? "戻しています…" : "戻す"}
                 </button>
               </li>
             ))}

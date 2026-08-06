@@ -48,6 +48,12 @@ export type HistoryDetail =
       /** 戻した対象（Prefabアセット側の実体のid） */
       assetId: string;
     }
+  | {
+      /** 隠していたコンポーネントを1件だけ戻した */
+      kind: "revert-removed-component";
+      instanceId: string;
+      assetId: string;
+    }
   | { kind: "upload-execute"; buildTargets: string[] }
   | {
       kind: "history-revert";
@@ -214,6 +220,12 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
         case "revert-removed-gameobject":
           return {
             kind: "revert-removed-gameobject",
+            instanceId: data.instanceId,
+            assetId: data.assetId,
+          };
+        case "revert-removed-component":
+          return {
+            kind: "revert-removed-component",
             instanceId: data.instanceId,
             assetId: data.assetId,
           };

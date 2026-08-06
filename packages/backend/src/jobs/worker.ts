@@ -250,8 +250,27 @@ export function startWorker() {
                       ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
                     ],
                   };
+            } else if (data.op === "revert-removed-component") {
+              // 隠していたコンポーネントを1件戻す（GameObject版と同じ引数の形）
+              unityJob = data.prefabPath
+                ? {
+                    executeMethod: "UnibridgeTools.RevertRemovedComponentInPrefab",
+                    extraArgs: [
+                      "-prefabPath", data.prefabPath,
+                      ...(data.instanceId ? ["-instancePath", data.instanceId] : []),
+                      "-assetId", data.assetId,
+                    ],
+                  }
+                : {
+                    executeMethod: "UnibridgeTools.RevertRemovedComponentInScene",
+                    extraArgs: [
+                      "-instanceId", data.instanceId,
+                      "-assetId", data.assetId,
+                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
+                    ],
+                  };
             } else {
-              // 隠していたものを1件戻す。Prefabモードではインスタンスのルート自身を
+              // 隠していたGameObjectを1件戻す。Prefabモードではインスタンスのルート自身を
               // ""で表すので、他の操作と同じくフラグごと省略する
               unityJob = data.prefabPath
                 ? {

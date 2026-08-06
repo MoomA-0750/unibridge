@@ -165,11 +165,36 @@ export type RevertRemovedGameObjectJobData = {
   label?: string;
 };
 
+/**
+ * 隠しているコンポーネント（`m_RemovedComponents` オーバーライド）を1件だけ戻す。
+ *
+ * GameObject版との違いは**戻す先のGameObjectがツリーに居る**こと
+ * （消えているのはInspectorに並ぶはずのコンポーネントだけ）。
+ * **いまのunibridgeはコンポーネントを削除できない**ので、これが効くのは
+ * Unity本体で消したオーバーライドに対して。
+ */
+export type RevertRemovedComponentJobData = {
+  name: "structural-edit";
+  op: "revert-removed-component";
+  /** 戻す先のPrefabインスタンスのルート（Prefabモードのルート自身は""） */
+  instanceId: string;
+  /**
+   * 戻す対象を指すPrefabアセット側のコンポーネントのGlobalObjectId
+   * （`GET /api/hierarchy` の `removedComponents[].assetId`）
+   */
+  assetId: string;
+  scenePath?: string;
+  prefabPath?: string;
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
+};
+
 /** 構造的な変更。**1リクエスト1操作**（値の編集と違いバッチにしない） */
 export type StructuralEditJobData =
   | AddPrefabJobData
   | DeleteGameObjectJobData
-  | RevertRemovedGameObjectJobData;
+  | RevertRemovedGameObjectJobData
+  | RevertRemovedComponentJobData;
 
 export type FbxImportJobData = {
   name: "fbx-import";

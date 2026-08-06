@@ -1455,3 +1455,15 @@
   color: var(--muted);
   word-break: break-all;
 }
+
+/* 行の種別（GameObject / コンポーネント）。同じ列に並べるので必ず出す */
+.removedKind {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--muted);
+  vertical-align: middle;
+}

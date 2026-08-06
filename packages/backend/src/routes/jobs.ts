@@ -42,6 +42,15 @@ const structuralEditSchema = z.discriminatedUnion("op", [
   }),
   z.object({
     name: z.literal("structural-edit"),
+    op: z.literal("revert-removed-component"),
+    instanceId: z.string(),
+    assetId: z.string().min(1),
+    scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
+    label: historyLabel,
+  }),
+  z.object({
+    name: z.literal("structural-edit"),
     op: z.literal("revert-removed-gameobject"),
     // Prefabモードではインスタンスのルート自身を""で表すため空文字も許容する
     instanceId: z.string(),
@@ -118,7 +127,8 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
     // シーンモードではインスタンスのルートを空で表せない（""はPrefabモードの
     // ルート自身の意味）。空のまま通すとUnity側でパースに失敗するだけなので入口で断る
     if (
-      data.op === "revert-removed-gameobject" &&
+      (data.op === "revert-removed-gameobject" ||
+        data.op === "revert-removed-component") &&
       !data.prefabPath &&
       !data.instanceId
     ) {

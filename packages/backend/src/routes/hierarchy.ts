@@ -96,6 +96,10 @@ hierarchyRouter.get("/", (c) => {
       removedGameObjects: Array.isArray(dump.removedGameObjects)
         ? dump.removedGameObjects
         : [],
+      // 同じく、隠しているコンポーネント（`m_RemovedComponents`）
+      removedComponents: Array.isArray(dump.removedComponents)
+        ? dump.removedComponents
+        : [],
     });
   } catch (e) {
     return c.json({ error: `hierarchy.jsonの解析に失敗しました: ${e}` }, 500);
