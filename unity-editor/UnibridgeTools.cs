@@ -1708,6 +1708,28 @@ public static class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // Prefabを保存すると `m_Name` のオーバーライドが書き換わることがある
+    // （2026-08-06に調べて**直さないと決めた**もの。同じことを繰り返さないための記録）
+    //
+    // 症状: `Plum_kaihen.prefab` を保存すると、ファイル内の
+    //       `propertyPath: m_Name / value: Plum_kaihen Variant` が
+    //       `value: Plum_kaihen`（＝ファイル名）に変わる。値を1つも変えない編集でも起きる。
+    //
+    // 調べたこと: **Unityが実際に使っている名前はもともと `Plum_kaihen` の方**だった。
+    //   - `AssetDatabase.LoadAssetAtPath<GameObject>(path).name` → `Plum_kaihen`
+    //   - そのPrefabをシーンに追加すると、できるGameObjectの名前も `Plum_kaihen`
+    //   ファイルに残っていた `Plum_kaihen Variant` は、Prefabのファイル名が後から
+    //   変わったときの**古い値**で、Unityは読み込み時に使っていない
+    //   （Prefabアセットのルート名はファイル名に追従する。Prefab Modeでルートの
+    //   名前を変えられないのもこのため）。
+    //
+    // つまり保存で起きているのは**Unityによる正規化**であって、こちらが名前を
+    // 変えているのではない。表示にも実体にも影響がなく、出るのは
+    // 「そのPrefabを初めてunibridgeで書いたときのgitの差分1行」だけ。
+    // 元に戻す処理を入れると、**Unityが使っていない古い値をわざわざ書き戻す**ことになる。
+    // -------------------------------------------------------------------------
+
+    // -------------------------------------------------------------------------
     // Prefab内の指定GameObjectのプロパティを編集して保存する（Phase 2 タスク4）
     // 呼び出し: -executeMethod UnibridgeTools.ApplyPrefabGameObjectEdit
     //           -prefabPath Assets/Foo.prefab [-targetPath Armature/Hips]
