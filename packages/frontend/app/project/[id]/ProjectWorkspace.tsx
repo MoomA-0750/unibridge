@@ -18,6 +18,7 @@ import {
   useAutoPreview,
 } from "../../context/AutoPreviewContext";
 import { UploadProvider } from "../../context/UploadContext";
+import { HistoryProvider } from "../../context/HistoryContext";
 import { AppHeader } from "../../components/AppHeader";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { UploadDialogHost } from "../../components/UploadDialogHost";
@@ -129,50 +130,54 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         {/* アップロードの状態はパネルの外に置く。executeは3分近くかかり、
             dockviewのタブを切り替えるとパネルはアンマウントされるため */}
         <UploadProvider>
-          <div className={styles.shell}>
-            <AppHeader>
-              <Link href="/" className={styles.backLink}>
-                ← プロジェクト一覧
-              </Link>
-              <span className={styles.headerCurrent}>
-                {project ? (
-                  <>
-                    Unityで編集中: <strong>{project.name}</strong>
-                  </>
-                ) : (
-                  "読み込み中…"
-                )}
-              </span>
-              <button
-                type="button"
-                className={styles.retry}
-                onClick={() => void closeAndLeave()}
-                disabled={closing}
-              >
-                {closing ? "終了中…" : "Unityを閉じる"}
-              </button>
-            </AppHeader>
+          {/* 履歴の「取り直しの合図」もパネルの外に置く（履歴タブを開いていない
+              間に操作しても、開いたときには最新が出るように） */}
+          <HistoryProvider>
+            <div className={styles.shell}>
+              <AppHeader>
+                <Link href="/" className={styles.backLink}>
+                  ← プロジェクト一覧
+                </Link>
+                <span className={styles.headerCurrent}>
+                  {project ? (
+                    <>
+                      Unityで編集中: <strong>{project.name}</strong>
+                    </>
+                  ) : (
+                    "読み込み中…"
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className={styles.retry}
+                  onClick={() => void closeAndLeave()}
+                  disabled={closing}
+                >
+                  {closing ? "終了中…" : "Unityを閉じる"}
+                </button>
+              </AppHeader>
 
-            {error ? (
-              <div className={styles.dockPanelBody}>
-                <ErrorNotice error={error} onRetry={() => void load()} />
-              </div>
-            ) : project ? (
-              <>
-                <UnityOpener project={project} />
-                {/* PC幅ではHierarchyを左に固定してプレビューと並べる。
-                    編集対象を選びながら結果を見られる方が自然なため
-                    （スマホ幅では管理画面と同じくタブに畳まれる） */}
-                <DockviewShell panels={EDITOR_PANELS} primaryId="hierarchy" />
-                {/* 著作権同意の確認ダイアログ。パネルではなく画面全体に出す */}
-                <UploadDialogHost />
-              </>
-            ) : (
-              <div className={styles.dockPanelBody}>
-                <p className={styles.muted}>読み込み中…</p>
-              </div>
-            )}
-          </div>
+              {error ? (
+                <div className={styles.dockPanelBody}>
+                  <ErrorNotice error={error} onRetry={() => void load()} />
+                </div>
+              ) : project ? (
+                <>
+                  <UnityOpener project={project} />
+                  {/* PC幅ではHierarchyを左に固定してプレビューと並べる。
+                      編集対象を選びながら結果を見られる方が自然なため
+                      （スマホ幅では管理画面と同じくタブに畳まれる） */}
+                  <DockviewShell panels={EDITOR_PANELS} primaryId="hierarchy" />
+                  {/* 著作権同意の確認ダイアログ。パネルではなく画面全体に出す */}
+                  <UploadDialogHost />
+                </>
+              ) : (
+                <div className={styles.dockPanelBody}>
+                  <p className={styles.muted}>読み込み中…</p>
+                </div>
+              )}
+            </div>
+          </HistoryProvider>
         </UploadProvider>
       </AutoPreviewProvider>
     </ProjectContext.Provider>

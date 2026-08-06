@@ -480,3 +480,62 @@ export type UploadExecuteRequest = {
   expectedBlueprintId?: string;
   info?: UploadInfo;
 };
+
+// ---------------------------------------------------------------------------
+// 操作履歴（`GET /api/history`）
+//
+// backendは書き込むジョブの実行前に対象ファイルをコピーで控え、
+// 前後のsha256とともに記録する。**T1は記録と表示のみで巻き戻しは無い。**
+// ---------------------------------------------------------------------------
+
+/** 履歴に残るジョブ種別 */
+export type HistoryJobName = "apply-edit" | "structural-edit" | "upload-execute";
+
+/** ジョブのデータ由来の事実（画面用の `label` とは別。こちらが正） */
+export type HistoryDetail =
+  | {
+      kind: "apply-edit";
+      editCount: number;
+      edits: PropertyEdit[];
+      /** 編集が多すぎて `edits` を切り詰めた */
+      truncated: boolean;
+    }
+  | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
+  | { kind: "delete-gameobject"; targetId: string }
+  | { kind: "upload-execute"; buildTargets: string[] };
+
+export type HistoryEntry = {
+  id: string;
+  jobId: string;
+  /** 操作を開始した時刻（ISO8601） */
+  at: string;
+  job: HistoryJobName;
+  /** プロジェクト相対パス。null = 対象ファイルを特定できなかった */
+  assetPath: string | null;
+  assetKind: "scene" | "prefab" | null;
+  detail: HistoryDetail;
+  /** 画面用の表示名（frontendが投入時に添えたもの）。無いこともある */
+  label: string | null;
+  /** 控えの相対パス。**null = 控えなし＝この時点には戻せない** */
+  snapshot: string | null;
+  /** 控えを取れなかった理由。隠さず画面に出す */
+  snapshotError: string | null;
+  sha256Before: string | null;
+  sha256After: string | null;
+  /** false は「ファイルが1バイトも変わっていない」 */
+  changed: boolean;
+  /** この操作の直前に、unibridge以外からの変更があった */
+  chainBroken: boolean;
+  state: "completed" | "failed";
+  error: string | null;
+};
+
+export type HistoryResponse = {
+  projectId: string;
+  /** 新しい順 */
+  entries: HistoryEntry[];
+  /** 履歴に出てくる各ファイルの**いまの**sha256（消えていれば null） */
+  current: Record<string, string | null>;
+  /** 保持数の上限（超えた分は古いものから消える） */
+  maxEntries: number;
+};

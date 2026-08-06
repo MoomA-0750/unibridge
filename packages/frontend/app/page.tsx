@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import dynamic from "next/dynamic";
 import { ProjectContext } from "./context/ProjectContext";
+import { HistoryProvider } from "./context/HistoryContext";
 import { AppHeader } from "./components/AppHeader";
 import { MANAGE_PANELS } from "./components/DockviewShell";
 import type { Project } from "@/lib/types";
@@ -32,21 +33,25 @@ export default function Home() {
 
   return (
     <ProjectContext.Provider value={{ current, setCurrent: setCurrentStable }}>
-      <div className={styles.shell}>
-        <AppHeader>
-          <span className={styles.headerCurrent}>
-            {current ? (
-              <>
-                選択中: <strong>{current.name}</strong>
-              </>
-            ) : (
-              "プロジェクト未選択"
-            )}
-          </span>
-        </AppHeader>
+      {/* この画面では履歴に載る操作は起きないが、履歴パネルは両方の画面に置くため
+          providerも両方に要る（パネル側は同じコードを使い回している） */}
+      <HistoryProvider>
+        <div className={styles.shell}>
+          <AppHeader>
+            <span className={styles.headerCurrent}>
+              {current ? (
+                <>
+                  選択中: <strong>{current.name}</strong>
+                </>
+              ) : (
+                "プロジェクト未選択"
+              )}
+            </span>
+          </AppHeader>
 
-        <DockviewShell panels={MANAGE_PANELS} primaryId="project" />
-      </div>
+          <DockviewShell panels={MANAGE_PANELS} primaryId="project" />
+        </div>
+      </HistoryProvider>
     </ProjectContext.Provider>
   );
 }

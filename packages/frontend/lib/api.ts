@@ -4,6 +4,7 @@ import type {
   GitBranchesResponse,
   GitStatusResponse,
   HierarchyResponse,
+  HistoryResponse,
   InspectorResponse,
   OpenProjectResponse,
   PrefabsResponse,
@@ -369,10 +370,19 @@ export function submitApplyEditJob(
   edits: PropertyEdit[],
   scenePath?: string,
   prefabPath?: string,
+  /** 操作履歴に出す表示名。対象の名前を知っているのはfrontendだけなので添える */
+  label?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "apply-edit", targetId, edits, scenePath, prefabPath }),
+    body: JSON.stringify({
+      name: "apply-edit",
+      targetId,
+      edits,
+      scenePath,
+      prefabPath,
+      label,
+    }),
   });
 }
 
@@ -388,6 +398,8 @@ export function submitAddPrefabJob(
   addPrefabPath: string,
   scenePath?: string,
   prefabPath?: string,
+  /** 操作履歴に出す表示名 */
+  label?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
@@ -398,6 +410,7 @@ export function submitAddPrefabJob(
       addPrefabPath,
       scenePath,
       prefabPath,
+      label,
     }),
   });
 }
@@ -413,6 +426,8 @@ export function submitDeleteGameObjectJob(
   targetId: string,
   scenePath?: string,
   prefabPath?: string,
+  /** 操作履歴に出す表示名 */
+  label?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
@@ -422,6 +437,7 @@ export function submitDeleteGameObjectJob(
       targetId,
       scenePath,
       prefabPath,
+      label,
     }),
   });
 }
@@ -431,4 +447,23 @@ export function fetchStructuralEditResult(): Promise<StructuralEditResult> {
   return request<StructuralEditResult>("/api/structural-edit/result", {
     cache: "no-store",
   });
+}
+
+// ---------------------------------------------------------------------------
+// 操作履歴
+// ---------------------------------------------------------------------------
+
+/** 現在のプロジェクトの操作履歴（新しい順） */
+export function fetchHistory(limit = 100): Promise<HistoryResponse> {
+  return request<HistoryResponse>(`/api/history?limit=${limit}`, {
+    cache: "no-store",
+  });
+}
+
+/**
+ * その操作の**直前**のファイルそのもの（控え）のダウンロードURL。
+ * 巻き戻す前に中身を確かめられるようにしてある（巻き戻し自体はT2）。
+ */
+export function historySnapshotUrl(entryId: string): string {
+  return `/api/history/${encodeURIComponent(entryId)}/snapshot`;
 }

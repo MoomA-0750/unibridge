@@ -25,6 +25,7 @@ import type {
   StructuralEditResult,
 } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
+import { useHistory } from "../context/HistoryContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -797,6 +798,8 @@ export function HierarchyPanel() {
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
   const { requestRecapture } = useAutoPreview();
+  // 書き込む操作のたびに履歴が1件増えるので、履歴パネルに取り直させる
+  const { bumpHistory } = useHistory();
 
   const loadScenes = useCallback(async () => {
     try {
@@ -962,6 +965,7 @@ export function HierarchyPanel() {
         addPrefabPath,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
+        `${selectedNode.name} の配下に ${addPrefabPath.split("/").pop()} を追加`,
       );
       await awaitJobDone(job.id, "Prefabの追加ジョブが失敗しました");
 
@@ -998,6 +1002,9 @@ export function HierarchyPanel() {
       setAddError(e);
     } finally {
       setAdding(false);
+      // 失敗した操作も履歴に残る（何も書かれていないことの記録になる）ので、
+      // 成否にかかわらず取り直しの合図を出す
+      bumpHistory();
     }
   };
 
@@ -1055,6 +1062,7 @@ export function HierarchyPanel() {
         selectedNode.id,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
+        `${selectedNode.name} を削除`,
       );
       await awaitJobDone(job.id, "GameObjectの削除ジョブが失敗しました");
 
@@ -1098,6 +1106,7 @@ export function HierarchyPanel() {
       setDeleteError(e);
     } finally {
       setDeleting(false);
+      bumpHistory();
     }
   };
 
@@ -1179,6 +1188,7 @@ export function HierarchyPanel() {
         edits,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
+        `${selectedNode.name} のプロパティを${edits.length}件編集`,
       );
       const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
 
@@ -1210,6 +1220,7 @@ export function HierarchyPanel() {
       setInspectorError(e);
     } finally {
       setSaving(false);
+      bumpHistory();
     }
   };
 

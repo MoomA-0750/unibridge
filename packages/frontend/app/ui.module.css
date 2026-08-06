@@ -1221,3 +1221,138 @@
   font-size: 12px;
   color: var(--muted);
 }
+
+/* -------------------------------------------------------------------------
+   操作履歴パネル（T1: 記録と表示）。
+
+   1行＝1ジョブ。展開すると何をしたかの詳細と、控えのダウンロードが出る。
+   「控えなし」「変わっていない」「unibridge以外からの変更」は目立たせる
+   （戻せないものを戻せるように見せないため）。
+   ------------------------------------------------------------------------- */
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.historyEntry {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+}
+
+.historyRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.historyToggle {
+  width: 12px;
+  color: var(--muted);
+  flex: none;
+}
+
+.historyTime {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  color: var(--muted);
+  flex: none;
+}
+
+.historySummary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.historyOp {
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.historyFile {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.historyBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0 20px;
+}
+
+.historyBadge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.historyBadgeWarn {
+  border-color: #b58900;
+  color: #d4a017;
+}
+
+.historyBadgeError {
+  border-color: #d33;
+  color: #e66;
+}
+
+.historyDetail {
+  margin: 6px 0 2px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.historyFacts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.historyFacts dt {
+  color: var(--muted);
+}
+
+.historyFacts dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.historyMono {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.historyEdits {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.historyEdits td {
+  padding: 1px 8px 1px 0;
+  vertical-align: top;
+}
+
+.historyError {
+  font-size: 12px;
+  color: #e66;
+  word-break: break-all;
+}

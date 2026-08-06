@@ -81,6 +81,24 @@ export const config = {
     process.env.THUMBNAIL_DIR ?? path.join(_projectsRoot, ".unibridge-thumbnails")
   ),
 
+  /**
+   * 操作履歴（書き込むジョブの前に対象ファイルを控える）の置き場所。
+   *
+   * **Unityプロジェクトの中には絶対に置かない**（`.meta` が生えてUnityが
+   * アセットとして取り込む事故になる）。PROJECTS_ROOT直下の隠しディレクトリは
+   * 各プロジェクトの外なのでこれに当たらず、サムネイル（.unibridge-thumbnails）と
+   * 同じ流儀でプロジェクト群と一緒に持ち運べる。
+   */
+  historyDir: resolveAbsolute(
+    process.env.HISTORY_DIR ?? path.join(_projectsRoot, ".unibridge-history")
+  ),
+
+  /**
+   * プロジェクトごとに残す履歴の件数。超えた分は古いものから控えのファイルごと消す。
+   * 1操作あたりの控えは実測で最大160.7KB（Plum.prefab）なので、200件でも32MB程度。
+   */
+  historyMaxEntries: Number(process.env.HISTORY_MAX_ENTRIES ?? 200),
+
   /** スクリーンショットの出力先ディレクトリ */
   screenshotDir: resolveAbsolute(
     process.env.SCREENSHOT_DIR ??
@@ -134,3 +152,4 @@ console.log("[Config] UNITY_EDITOR_PATH:", config.unityEditorPath);
 console.log("[Config] PROJECTS_ROOT    :", config.projectsRoot);
 console.log("[Config] THUMBNAIL_DIR    :", config.thumbnailsDir);
 console.log("[Config] SCREENSHOT_DIR   :", config.screenshotDir);
+console.log("[Config] HISTORY_DIR      :", config.historyDir);

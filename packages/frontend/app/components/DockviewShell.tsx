@@ -14,6 +14,7 @@ import { GitPanel } from "./GitPanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
 import { UploadPanel } from "./UploadPanel";
+import { HistoryPanel } from "./HistoryPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -104,6 +105,16 @@ function UploadDockPanel() {
   );
 }
 
+function HistoryDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <HistoryPanel key={current.id} />
+    </div>
+  );
+}
+
 const components = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -112,6 +123,7 @@ const components = {
   preview: PreviewDockPanel,
   hierarchy: HierarchyDockPanel,
   upload: UploadDockPanel,
+  history: HistoryDockPanel,
 };
 
 export type PanelId = keyof typeof components;
@@ -126,6 +138,8 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "files", title: "ファイル" },
   { id: "vpm", title: "パッケージ (VPM)" },
   { id: "git", title: "Git" },
+  // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
+  { id: "history", title: "履歴" },
 ];
 
 /**
@@ -144,6 +158,7 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "upload", title: "アップロード" },
   { id: "files", title: "ファイル" },
   { id: "git", title: "Git" },
+  { id: "history", title: "履歴" },
 ];
 
 function buildLayout(
@@ -171,6 +186,7 @@ function buildLayout(
       });
       previousId = p.id;
     }
+    activateFirst(api, panels[0]?.id);
     return;
   }
 
@@ -193,6 +209,20 @@ function buildLayout(
     });
     previousId = p.id;
   }
+  activateFirst(api, panels.find((p) => p.id !== primary)?.id);
+}
+
+/**
+ * 最初のパネルをアクティブにする。
+ *
+ * dockviewは**最後に追加したパネル**をアクティブにするため、これを呼ばないと
+ * 「パネルを1枚足したら初期表示のタブが変わる」ことになる（履歴パネルを
+ * 足したときに実際にそうなった）。並びの先頭を初期表示にすると決めておけば、
+ * 今後パネルが増えても初期表示は変わらない。
+ */
+function activateFirst(api: DockviewApi, id: PanelId | undefined) {
+  if (!id) return;
+  api.getPanel(id)?.api.setActive();
 }
 
 /**

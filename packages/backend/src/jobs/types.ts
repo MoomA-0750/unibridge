@@ -67,7 +67,18 @@ export type ApplyEditJobData = {
   /** 指定時はシーンではなくPrefabアセットを対象にする（Phase 2タスク4） */
   prefabPath?: string;
   edits: PropertyEdit[];
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
 };
+
+/**
+ * 操作履歴（`history/store.ts`）に出す表示名。
+ *
+ * 選択中のGameObjectの名前を知っているのはfrontendだけなので、投入時に添えてもらう。
+ * **backendは中身を解釈しない**し、無くても履歴は成立する
+ * （何を編集したのかという事実はジョブのデータから作る `detail` の方）。
+ */
+export type HistoryLabel = { label?: string };
 
 // ---------------------------------------------------------------------------
 // 構造的な変更（GameObjectの追加）
@@ -96,6 +107,8 @@ export type AddPrefabJobData = {
   scenePath?: string;
   /** 指定時はシーンではなくPrefabアセットを対象にする（入れ子Prefabになる） */
   prefabPath?: string;
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
 };
 
 /**
@@ -116,6 +129,8 @@ export type DeleteGameObjectJobData = {
   scenePath?: string;
   /** 指定時はシーンではなくPrefabアセットを対象にする */
   prefabPath?: string;
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
 };
 
 /** 構造的な変更。**1リクエスト1操作**（値の編集と違いバッチにしない） */

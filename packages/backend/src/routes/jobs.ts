@@ -10,6 +10,13 @@ import { unityQueue } from "../jobs/queue.js";
 
 export const jobsRouter = new Hono();
 
+/**
+ * 操作履歴に出す表示名（任意）。**backendは中身を解釈せず、そのまま記録する**。
+ * 選択中のGameObjectの名前を知っているのはfrontendだけなので添えてもらう。
+ * 長さだけは制限する（履歴の索引に入るため）。
+ */
+const historyLabel = z.string().max(200).optional();
+
 // 構造的な変更だけは name が同じまま op で分かれるので、内側でもう一段
 // 判別する（z.discriminatedUnion は同じ判別値を2つ持てない）
 const structuralEditSchema = z.discriminatedUnion("op", [
@@ -22,6 +29,7 @@ const structuralEditSchema = z.discriminatedUnion("op", [
     addPrefabPath: z.string().min(1),
     scenePath: z.string().optional(),
     prefabPath: z.string().optional(),
+    label: historyLabel,
   }),
   z.object({
     name: z.literal("structural-edit"),
@@ -30,6 +38,7 @@ const structuralEditSchema = z.discriminatedUnion("op", [
     targetId: z.string(),
     scenePath: z.string().optional(),
     prefabPath: z.string().optional(),
+    label: historyLabel,
   }),
 ]);
 
@@ -64,6 +73,7 @@ const otherJobsSchema = z.discriminatedUnion("name", [
       type: z.string().min(1),
       value: z.string(),
     })).min(1),
+    label: historyLabel,
   }),
 ]);
 
