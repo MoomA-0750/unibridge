@@ -59,3 +59,60 @@
 - [x] `DockviewShell.buildLayout`: 並びの先頭をアクティブにする（`activateFirst`）。
       dockviewは最後に追加したパネルをアクティブにするため、履歴パネルを足した
       だけで `/project/[id]` の初期表示がプレビューから履歴に変わってしまっていた
+
+---
+
+# T2: 履歴からの巻き戻し（2026-08-06）
+
+決定事項は `plan.md` 9章。設計は同7章。検証は同8章。
+
+## 6. 準備
+
+- [x] 実行中のジョブが無いことを確認（backendのコードを触る前）
+- [x] 検証対象を `Assets` の外へコピーして控える
+      （`~/backup-verify/operation-history-t2-2026-08-06/`、`baseline-sha256.txt`、10ファイル）
+
+## 7. backend
+
+- [x] `jobs/types.ts`: `history-revert` ジョブ
+- [x] `history/store.ts`: `revertToEntry()`（実行直前の突き合わせ込み）/
+      巻き戻しの記録（`isRecorded`・`resolveAssetPath`・`buildDetail`）/
+      `listHistory` に `revert`（巻き戻せるかの判定）を足す
+- [x] `jobs/worker.ts`: `history-revert` の case（Unityは起動しない）
+- [x] `routes/history.ts`: `POST /api/history/:id/revert`
+
+## 8. frontend
+
+- [x] `lib/types.ts` / `lib/api.ts`: 型とAPI
+- [x] `context/HistoryContext.tsx`: `lastRevert` と `notifyReverted()`
+- [x] `components/HistoryPanel.tsx`: 2段階の巻き戻しボタン（展開時の詳細の中）・
+      失う件数と警告の文言・押せない行は理由を出す・巻き戻しの行の見せ方
+- [x] `components/HierarchyPanel.tsx`: 巻き戻し後にダンプし直して選択を保つ／解除する
+- [x] `project/[id]/ProjectWorkspace.tsx`: 巻き戻し後の `requestRecapture()`
+
+## 9. 検証（`plan.md` 8章、gco実機）
+
+- [x] R1 値の編集（シーン）を巻き戻す
+- [x] R2 値の編集（Prefab）を巻き戻す
+- [x] R3 GameObjectの削除を巻き戻す（今回の動機）
+- [x] R4 Prefabの追加を巻き戻す
+- [x] R5 巻き戻しを巻き戻す
+- [x] R6 控えなしの行
+- [x] R7 控えのファイルが消えた行
+- [x] R8 現物のずれ（警告して進める）
+- [x] R9 投入から実行までの間に現物が変わった（巻き戻さない）
+- [x] R10 失う件数
+- [x] R11 常駐Unityを動かしたまま巻き戻す
+- [x] R12 対象ファイルが存在しない
+- [x] R13 管理画面から巻き戻す
+- [x] R14 初期表示・スマホ幅（T1の申し送り）
+- [x] R15 `tsc --noEmit`・`eslint .`
+- [x] R16 検証で書き換えたアセットの復元
+
+## 10. 検証中に足したもの
+
+- [x] 巻き戻せない理由の文言から「巻き戻せません」を抜き、画面側で前置きするようにした
+      （実機で「巻き戻せません: この操作の控えがないため巻き戻せません: …」と二重になっていた）
+- [x] `useOptionalAutoPreview()`（providerが無ければnull）。
+      **「この画面はプレビューを撮り直せるか」の判定そのもの**として使い、
+      履歴パネルが管理画面とUnity画面で振る舞いを変える根拠にした

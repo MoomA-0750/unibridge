@@ -462,8 +462,30 @@ export function fetchHistory(limit = 100): Promise<HistoryResponse> {
 
 /**
  * その操作の**直前**のファイルそのもの（控え）のダウンロードURL。
- * 巻き戻す前に中身を確かめられるようにしてある（巻き戻し自体はT2）。
+ * 巻き戻す前に中身を確かめられるようにしてある。
  */
 export function historySnapshotUrl(entryId: string): string {
   return `/api/history/${encodeURIComponent(entryId)}/snapshot`;
+}
+
+/**
+ * その操作の**直前**の状態へファイルを書き戻すジョブを投入する（T2）。
+ *
+ * `expectedCurrentSha256` は**画面が見ていた現物**のsha256。押してから実行されるまでの
+ * 間に別の操作が挟まると食い違い、backendが巻き戻しを断る
+ * （ユーザーが見ていない変更を消さないため）。
+ */
+export function submitHistoryRevertJob(
+  entryId: string,
+  expectedCurrentSha256: string,
+  label?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>(
+    `/api/history/${encodeURIComponent(entryId)}/revert`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expectedCurrentSha256, label }),
+    },
+  );
 }

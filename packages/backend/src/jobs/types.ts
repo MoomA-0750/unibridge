@@ -14,7 +14,8 @@ export type JobName =
   | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
   | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
-  | "upload-execute";// VRChatアバターのビルドとアップロード（Phase 3）
+  | "upload-execute"// VRChatアバターのビルドとアップロード（Phase 3）
+  | "history-revert";// 操作履歴の控えからファイルを書き戻す（T2）
 
 export type ScreenshotJobData = {
   name: "screenshot";
@@ -212,6 +213,31 @@ export type UploadExecuteJobData = {
   };
 };
 
+// ---------------------------------------------------------------------------
+// 操作履歴からの巻き戻し（T2）
+//
+// **やることは「控えたファイルを対象のパスへコピーで書き戻す」だけで、Unityは
+// 起動しない**（T1のH6で、控えを書き戻すとsha256が完全一致することを実証済み）。
+// それでもジョブにしているのは、workerが concurrency=1 だからで、
+// **他のジョブの実行中にファイルが差し替わらないことがそれだけで保証される**。
+// ---------------------------------------------------------------------------
+
+export type HistoryRevertJobData = {
+  name: "history-revert";
+  /** 巻き戻す履歴エントリのid（＝そのエントリの**操作前**の状態に戻す） */
+  entryId: string;
+  /**
+   * 押した時点で画面が見ていた対象ファイルのsha256（ファイルが無ければ null）。
+   *
+   * **実行の直前にもう一度突き合わせ、食い違っていたら巻き戻さない。**
+   * ジョブは順番待ちをするので、押してから実行されるまでの間に別の操作が
+   * 挟まりうる。そのまま進めると**ユーザーが見ていない変更**を消すことになる
+   */
+  expectedCurrentSha256: string | null;
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
+};
+
 export type AnyJobData =
   | ScreenshotJobData
   | FbxImportJobData
@@ -224,4 +250,5 @@ export type AnyJobData =
   | ApplyEditJobData
   | StructuralEditJobData
   | UploadPrepareJobData
-  | UploadExecuteJobData;
+  | UploadExecuteJobData
+  | HistoryRevertJobData;

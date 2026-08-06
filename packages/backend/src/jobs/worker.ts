@@ -8,7 +8,11 @@ import { config } from "../config.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { runUploadExecute, runUploadPrepare } from "../unity/upload.js";
 import { getCurrentProject } from "../projects/manager.js";
-import { beginHistoryEntry, finishHistoryEntry } from "../history/store.js";
+import {
+  beginHistoryEntry,
+  finishHistoryEntry,
+  revertToEntry,
+} from "../history/store.js";
 import { QUEUE_NAME } from "./queue.js";
 import type { AnyJobData } from "./types.js";
 
@@ -310,6 +314,23 @@ export function startWorker() {
               );
             }
             returnValue = outcomes.map((o) => o.result);
+            break;
+          }
+
+          case "history-revert": {
+            // **Unityは起動しない。** やるのは控えたファイルのコピーだけで、
+            // 常駐が生きていても落とす必要は無い（各ジョブが OpenScene で開き直す。
+            // T1の5章で再確認済み）。ジョブにしてあるのは worker が concurrency=1 で、
+            // **他のジョブの実行中にファイルが差し替わらない**ことをそれだけで
+            // 保証できるため
+            const done = revertToEntry(
+              job.data.entryId,
+              job.data.expectedCurrentSha256,
+            );
+            await onLog(
+              `[History] ${done.assetPath} を巻き戻しました` +
+                `（${done.discardedChanges}件の変更を破棄 / sha256 ${done.restoredSha256.slice(0, 12)}…）`,
+            );
             break;
           }
 

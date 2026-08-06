@@ -1,16 +1,21 @@
 import { Hono } from "hono";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
 import fs from "fs";
 import path from "path";
 import { getCurrentProject } from "../projects/manager.js";
-import { listHistory, snapshotAbsPath } from "../history/store.js";
+import { listHistory, planRevert, snapshotAbsPath } from "../history/store.js";
+import { unityQueue } from "../jobs/queue.js";
 
 // ---------------------------------------------------------------------------
 // /api/history
 //
-// 記録そのものは worker が行う（history/store.ts）。ここは読み出しだけ。
+// 記録そのものは worker が行う（history/store.ts）。ここは読み出しと、
+// 巻き戻しジョブの投入（T2）。
 //
-// **T1では巻き戻しのエンドポイントを置かない。** 記録と表示だけに絞り、
-// 「戻せる」と読めるものを画面にもAPIにも出さない。
+// **巻き戻しの実行はここではしない。** ジョブとして投入し、worker
+// （concurrency=1）に順番を守らせる。実行中の別のジョブの足元でファイルが
+// 差し替わらないことが、それだけで保証される。
 // ---------------------------------------------------------------------------
 
 export const historyRouter = new Hono();
@@ -53,4 +58,59 @@ historyRouter.get("/:id/snapshot", (c) => {
     `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(abs))}`,
   );
   return c.body(new Uint8Array(body));
+});
+
+const revertSchema = z.object({
+  /**
+   * 押した時点で画面が見ていた対象ファイルのsha256。
+   * **必須**にしてある（省略できると「何を消すか確かめずに投げる」経路ができる）
+   */
+  expectedCurrentSha256: z.string().min(1),
+  label: z.string().max(200).optional(),
+});
+
+/**
+ * その操作の**直前**の状態へファイルを書き戻す（T2）。
+ *
+ * ここでは投入前の判定だけを行い、実行は worker に任せる。
+ * **同じ判定を実行の直前にもう一度行う**（順番待ちの間に状況が変わりうるため）。
+ * それでも入口で見るのは、無理だと分かっている操作をキューに積んで
+ * ジョブの失敗として見せないため。
+ */
+historyRouter.post("/:id/revert", zValidator("json", revertSchema), async (c) => {
+  const project = getCurrentProject();
+  if (!project) {
+    return c.json({ error: "プロジェクトが開かれていません" }, 409);
+  }
+
+  const id = c.req.param("id");
+  const { expectedCurrentSha256, label } = c.req.valid("json");
+
+  let plan;
+  try {
+    plan = planRevert(project.id, project.path, id);
+  } catch (e) {
+    // 「控えがない」「対象ファイルが無い」等。理由をそのまま返す
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+  }
+
+  if (plan.currentSha256 !== expectedCurrentSha256) {
+    return c.json(
+      {
+        error:
+          `画面の情報が古くなっています（${plan.assetPath} は表示したあとに変わりました）。` +
+          "履歴を更新して、失う変更を確かめ直してからやり直してください",
+      },
+      409,
+    );
+  }
+
+  const job = await unityQueue.add("history-revert", {
+    name: "history-revert",
+    entryId: id,
+    expectedCurrentSha256,
+    label,
+  });
+
+  return c.json({ id: job.id, name: "history-revert", status: "queued" }, 201);
 });

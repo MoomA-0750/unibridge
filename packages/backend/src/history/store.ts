@@ -6,7 +6,7 @@ import { getCurrentProject } from "../projects/manager.js";
 import type { AnyJobData } from "../jobs/types.js";
 
 // ---------------------------------------------------------------------------
-// 操作履歴の記録（T1: 記録と表示。巻き戻しはT2）
+// 操作履歴の記録と、履歴からの巻き戻し（T1: 記録と表示 / T2: 巻き戻し）
 //
 // **方式は「操作のたびに、書き換わるファイルをコピーで控える」。**
 // 削除の逆操作を実装する方式は採らない（素のGameObjectを子・全コンポーネントごと
@@ -23,7 +23,12 @@ import type { AnyJobData } from "../jobs/types.js";
 // ---------------------------------------------------------------------------
 
 /** 履歴に残すジョブ種別 */
-export type HistoryJobName = "apply-edit" | "structural-edit" | "upload-execute";
+export type HistoryJobName =
+  | "apply-edit"
+  | "structural-edit"
+  | "upload-execute"
+  /** 巻き戻し自体も記録する（戻したのを戻せるように） */
+  | "history-revert";
 
 export type HistoryDetail =
   | {
@@ -35,7 +40,17 @@ export type HistoryDetail =
     }
   | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
   | { kind: "delete-gameobject"; targetId: string }
-  | { kind: "upload-execute"; buildTargets: string[] };
+  | { kind: "upload-execute"; buildTargets: string[] }
+  | {
+      kind: "history-revert";
+      /** どのエントリの直前へ戻したか */
+      targetEntryId: string;
+      /** その操作の時刻（エントリが保持数を超えて消えても、いつに戻したかは残る） */
+      targetAt: string | null;
+      targetLabel: string | null;
+      /** 巻き戻しで捨てた変更の件数（**何を捨てたのかを記録に残す**） */
+      discardedChanges: number;
+    };
 
 export type HistoryEntry = {
   /** `<タイムスタンプ>-<jobId>`。文字列としてソートすると時系列になる */
@@ -153,7 +168,7 @@ function pruneEntries(projectId: string, entries: HistoryEntry[]): HistoryEntry[
  * **`scenePath` が省略されている場合は null を返す**（Unity側の自動検出に任せる経路）。
  * ここで推測して別のファイルを控えると、T2で**まったく違うファイルを巻き戻す**ことになる。
  */
-function resolveAssetPath(data: AnyJobData): string | null {
+function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | null {
   switch (data.name) {
     case "apply-edit":
     case "structural-edit":
@@ -161,12 +176,15 @@ function resolveAssetPath(data: AnyJobData): string | null {
     case "upload-execute":
       // 成功時に blueprintId をシーンへ書き込む（見落としやすい副作用）
       return data.scenePath ?? null;
+    case "history-revert":
+      // 巻き戻しが書き換えるのは、戻す先のエントリと同じファイル
+      return entries.find((e) => e.id === data.entryId)?.assetPath ?? null;
     default:
       return null;
   }
 }
 
-function buildDetail(data: AnyJobData): HistoryDetail | null {
+function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail | null {
   switch (data.name) {
     case "apply-edit":
       return {
@@ -181,9 +199,34 @@ function buildDetail(data: AnyJobData): HistoryDetail | null {
         : { kind: "delete-gameobject", targetId: data.targetId };
     case "upload-execute":
       return { kind: "upload-execute", buildTargets: data.buildTargets };
+    case "history-revert": {
+      // **書き戻す前の索引で数える**（これが「捨てた変更」の件数そのもの）
+      const target = entries.find((e) => e.id === data.entryId);
+      return {
+        kind: "history-revert",
+        targetEntryId: data.entryId,
+        targetAt: target?.at ?? null,
+        targetLabel: target?.label ?? null,
+        discardedChanges: target ? countDiscardedChanges(entries, target) : 0,
+      };
+    }
     default:
       return null;
   }
+}
+
+/**
+ * その操作の直前へ戻したときに失う変更の件数。
+ *
+ * **その操作自身も数に入る**（「この操作の直前に戻す」＝この操作の変更も無かったことになる）。
+ * ファイルを1バイトも変えていない記録（失敗したジョブなど）は数えない。
+ */
+function countDiscardedChanges(entries: HistoryEntry[], target: HistoryEntry): number {
+  const from = entries.findIndex((e) => e.id === target.id);
+  if (from < 0) return 0;
+  return entries
+    .slice(from)
+    .filter((e) => e.assetPath === target.assetPath && e.changed).length;
 }
 
 /**
@@ -198,7 +241,12 @@ function resolveLabel(data: AnyJobData): string | null {
 }
 
 function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
-  return name === "apply-edit" || name === "structural-edit" || name === "upload-execute";
+  return (
+    name === "apply-edit" ||
+    name === "structural-edit" ||
+    name === "upload-execute" ||
+    name === "history-revert"
+  );
 }
 
 /** プロジェクトルート外を指す指定は記録しない（files.ts と同じ境界チェック） */
@@ -229,15 +277,18 @@ export function beginHistoryEntry(
 ): PendingHistoryEntry | null {
   if (!isRecorded(data.name)) return null;
 
-  const detail = buildDetail(data);
-  if (!detail) return null;
-
   const project = getCurrentProject();
   if (!project) return null;
 
+  // 巻き戻しは「戻す先のエントリ」から対象ファイルと件数を引くので、索引を先に読む
+  const existing = readIndex(project.id);
+
+  const detail = buildDetail(data, existing);
+  if (!detail) return null;
+
   const at = new Date();
   const id = timestampId(at, jobId);
-  const assetPath = resolveAssetPath(data);
+  const assetPath = resolveAssetPath(data, existing);
 
   const entry: HistoryEntry = {
     id,
@@ -251,7 +302,9 @@ export function beginHistoryEntry(
     snapshot: null,
     snapshotError: assetPath
       ? null
-      : "対象ファイルが指定されていません（Unity側の自動検出に任せる操作のため、何を書き換えるかbackendからは確定できません）",
+      : data.name === "history-revert"
+        ? "戻す先の記録が見つかりませんでした（保持数の上限を超えて消えた可能性があります）"
+        : "対象ファイルが指定されていません（Unity側の自動検出に任せる操作のため、何を書き換えるかbackendからは確定できません）",
     sha256Before: null,
     sha256After: null,
     changed: false,
@@ -291,7 +344,7 @@ export function beginHistoryEntry(
     entry.snapshot = snapshotRel;
 
     // 直前の同じファイルの記録と食い違えば、その間にunibridge以外からの変更があった
-    const previous = readIndex(project.id)
+    const previous = existing
       .filter((e) => e.assetPath === assetPath && e.sha256After)
       .pop();
     if (previous && previous.sha256After !== entry.sha256Before) {
@@ -343,6 +396,27 @@ export function finishHistoryEntry(
 // 読み出し（routes/history.ts から）
 // ---------------------------------------------------------------------------
 
+/**
+ * その行から巻き戻せるか（T2）。**判定はbackendが持つ。**
+ *
+ * frontendが `snapshot` の有無だけで推測すると、控えのファイルが実際には
+ * 消えている場合（保持数の上限超過）や対象ファイルが消えている場合に、
+ * **押せるふりをする**ことになる。
+ */
+export type HistoryRevertability = {
+  canRevert: boolean;
+  /** 巻き戻せない理由（canRevert=false のときだけ）。押せないボタンを黙って置かない */
+  blockedReason: string | null;
+  /** 巻き戻すと失う変更の件数（**その操作自身も含む**） */
+  discardedChanges: number;
+  /** 失う変更の中に、unibridge以外からの変更をまたぐものがある */
+  discardedChainBroken: boolean;
+  /** いまの現物が履歴の最後の記録と食い違う＝控えの無い変更が混ざっている */
+  driftedNow: boolean;
+  /** いまの現物がこの控えと同一（＝戻す意味がない） */
+  alreadyAtThisState: boolean;
+};
+
 export type HistoryListResult = {
   projectId: string;
   /** 新しい順 */
@@ -352,9 +426,69 @@ export type HistoryListResult = {
    * 「履歴の最後の状態と現物が一致しているか」を画面で言うために返す
    */
   current: Record<string, string | null>;
+  /** エントリidごとの「巻き戻せるか」（T2） */
+  revert: Record<string, HistoryRevertability>;
   /** 保持数の上限（画面に出す） */
   maxEntries: number;
 };
+
+/**
+ * 1件分の「巻き戻せるか」を組み立てる。
+ *
+ * **止めるのは4つだけ**（控えが無い / 控えのファイルが消えた / 対象ファイルが無い /
+ * すでにその状態）。`chainBroken` と現物のずれは**警告して進める**
+ * ——巻き戻しが要るのはまさに状態が壊れているときなので、そこで止めるのは本末転倒
+ * （2026-08-06、ユーザー決定）。
+ */
+function describeRevertability(
+  projectId: string,
+  all: HistoryEntry[],
+  entry: HistoryEntry,
+  currentSha: string | null,
+): HistoryRevertability {
+  const from = all.findIndex((e) => e.id === entry.id);
+  const after = from < 0 ? [] : all.slice(from).filter((e) => e.assetPath === entry.assetPath);
+
+  // そのファイルのいちばん新しい「操作後」の記録と現物を突き合わせる
+  const newestAfter = all
+    .filter((e) => e.assetPath === entry.assetPath && e.sha256After)
+    .pop()?.sha256After;
+
+  const base: Omit<HistoryRevertability, "canRevert" | "blockedReason"> = {
+    discardedChanges: after.filter((e) => e.changed).length,
+    discardedChainBroken: after.some((e) => e.chainBroken),
+    driftedNow:
+      currentSha !== null && newestAfter !== undefined && currentSha !== newestAfter,
+    alreadyAtThisState: currentSha !== null && currentSha === entry.sha256Before,
+  };
+
+  const blocked = (reason: string): HistoryRevertability => ({
+    ...base,
+    canRevert: false,
+    blockedReason: reason,
+  });
+
+  // 理由は**それだけで読める短い文**にする（画面側が「巻き戻せません: 」を付ける）
+  if (!entry.snapshot) {
+    return blocked(
+      `この操作の控えがありません — ${entry.snapshotError ?? "理由は記録されていません"}`,
+    );
+  }
+  if (!fs.existsSync(path.join(projectDir(projectId), entry.snapshot))) {
+    return blocked("控えのファイルが残っていません（保持数の上限を超えて消えました）");
+  }
+  if (currentSha === null) {
+    // 書き戻すと `.meta` が再生成され、GUIDが変わって参照が壊れる
+    return blocked(
+      `対象ファイルがいま見つかりません（${entry.assetPath}）。書き戻すと .meta が再生成されGUIDが変わります`,
+    );
+  }
+  if (base.alreadyAtThisState) {
+    return blocked("いまのファイルはすでにこの状態です");
+  }
+
+  return { ...base, canRevert: true, blockedReason: null };
+}
 
 export function listHistory(projectId: string, projectPath: string, limit: number): HistoryListResult {
   const all = readIndex(projectId);
@@ -367,7 +501,120 @@ export function listHistory(projectId: string, projectPath: string, limit: numbe
     current[e.assetPath] = insideProject(projectPath, abs) ? sha256File(abs) : null;
   }
 
-  return { projectId, entries, current, maxEntries: config.historyMaxEntries };
+  const revert: Record<string, HistoryRevertability> = {};
+  for (const e of entries) {
+    // **件数と食い違いは索引の全件で数える**（表示の上限で切った分は見えないだけ）
+    revert[e.id] = describeRevertability(
+      projectId,
+      all,
+      e,
+      e.assetPath ? (current[e.assetPath] ?? null) : null,
+    );
+  }
+
+  return { projectId, entries, current, revert, maxEntries: config.historyMaxEntries };
+}
+
+// ---------------------------------------------------------------------------
+// 巻き戻し（T2）
+// ---------------------------------------------------------------------------
+
+export type RevertPlan = {
+  entry: HistoryEntry;
+  assetPath: string;
+  /** 対象ファイルの絶対パス */
+  absPath: string;
+  /** 控えの絶対パス */
+  snapshotAbs: string;
+  currentSha256: string;
+  revertability: HistoryRevertability;
+};
+
+/** 巻き戻しが成立するかを確かめる。成立しない場合は理由を持つ Error を投げる */
+export function planRevert(
+  projectId: string,
+  projectPath: string,
+  entryId: string,
+): RevertPlan {
+  const all = readIndex(projectId);
+  const entry = all.find((e) => e.id === entryId);
+  if (!entry) {
+    throw new Error(
+      "その操作の記録が見つかりません（保持数の上限を超えて消えた可能性があります）",
+    );
+  }
+  if (!entry.assetPath) {
+    throw new Error(
+      `対象ファイルが分からないため巻き戻せません: ${entry.snapshotError ?? ""}`,
+    );
+  }
+
+  const abs = path.resolve(projectPath, entry.assetPath);
+  if (!insideProject(projectPath, abs)) {
+    throw new Error(`プロジェクトの外を指しています: ${entry.assetPath}`);
+  }
+
+  const revertability = describeRevertability(projectId, all, entry, sha256File(abs));
+  if (!revertability.canRevert) {
+    throw new Error(`巻き戻せません: ${revertability.blockedReason}`);
+  }
+
+  return {
+    entry,
+    assetPath: entry.assetPath,
+    absPath: abs,
+    // canRevert が立っている時点で控えも現物も存在する（describeRevertability が確認済み）
+    snapshotAbs: path.join(projectDir(projectId), entry.snapshot as string),
+    currentSha256: sha256File(abs) as string,
+    revertability,
+  };
+}
+
+/**
+ * 控えたファイルを対象のパスへ書き戻す。**Unityは起動しない。**
+ *
+ * `expectedCurrentSha256` は**押した時点で画面が見ていた現物**のsha256。
+ * ジョブは順番待ちをするので、押してから実行されるまでの間に別の操作が挟まりうる。
+ * 食い違ったまま進めると**ユーザーが見ていない変更**を消すことになるので、
+ * ここで止める。
+ *
+ * 一時ファイル + rename は使わない。`Assets` の中に一時ファイルを作ると
+ * `.meta` が生えるため（T1のH6・H13が実証しているのも直接の上書きの方）。
+ */
+export function revertToEntry(
+  entryId: string,
+  expectedCurrentSha256: string | null,
+): { assetPath: string; restoredSha256: string; discardedChanges: number } {
+  const project = getCurrentProject();
+  if (!project) throw new Error("プロジェクトが開かれていません");
+
+  const plan = planRevert(project.id, project.path, entryId);
+
+  if (expectedCurrentSha256 !== plan.currentSha256) {
+    throw new Error(
+      `画面の情報が古くなっています（${plan.assetPath} は巻き戻しを押したあとに変わりました）。` +
+        "履歴を更新して、失う変更を確かめ直してからやり直してください",
+    );
+  }
+
+  fs.copyFileSync(plan.snapshotAbs, plan.absPath);
+
+  const restored = sha256File(plan.absPath);
+  if (restored === null) {
+    throw new Error(`書き戻したファイルを読み直せませんでした: ${plan.assetPath}`);
+  }
+  if (restored !== plan.entry.sha256Before) {
+    // 控えのsha256は記録と一致するはず。ずれたら黙って成功にしない
+    throw new Error(
+      `書き戻した結果が記録と一致しません（期待 ${plan.entry.sha256Before} / 実際 ${restored}）`,
+    );
+  }
+
+  return {
+    assetPath: plan.assetPath,
+    restoredSha256: restored,
+    discardedChanges: plan.revertability.discardedChanges,
+  };
 }
 
 /** 控えたファイルの絶対パスを返す（存在しなければ null） */

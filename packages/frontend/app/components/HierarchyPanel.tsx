@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchHierarchy,
   fetchInspector,
@@ -797,9 +797,20 @@ export function HierarchyPanel() {
   /** 削除の結果。**何が起きたのか**（removalKind）まで含めて出す */
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
+  /** 巻き戻したあとの取り直しの状態（成功・失敗とも履歴パネルではなくここに出す） */
+  const [revertReloading, setRevertReloading] = useState(false);
+  const [revertNotice, setRevertNotice] = useState<string | null>(null);
+  const [revertError, setRevertError] = useState<unknown>(null);
+  /**
+   * すでに取り直した巻き戻しの連番（同じ合図で二度ダンプしない）。
+   * 描画には関わらないのでstateではなくrefで持つ
+   */
+  const handledRevertSeq = useRef(0);
+
   const { requestRecapture } = useAutoPreview();
-  // 書き込む操作のたびに履歴が1件増えるので、履歴パネルに取り直させる
-  const { bumpHistory } = useHistory();
+  // 書き込む操作のたびに履歴が1件増えるので、履歴パネルに取り直させる。
+  // 巻き戻し（履歴パネルから実行される）のあとは、ここでツリーを取り直す
+  const { bumpHistory, lastRevert } = useHistory();
 
   const loadScenes = useCallback(async () => {
     try {
@@ -1224,6 +1235,76 @@ export function HierarchyPanel() {
     }
   };
 
+  /**
+   * 巻き戻しのあとにHierarchyを取り直す（巻き戻し自体は履歴パネルが実行する）。
+   *
+   * **巻き戻したのが表示中と別のファイルでも取り直す。** Prefabを戻すと、
+   * そのPrefabを使っているシーンのツリーも変わるため。
+   * `GET /api/hierarchy` は最後にダンプされたJSONを読むだけなので、
+   * **Unityにダンプし直させるところまでやる**（追加・削除と同じ）。
+   */
+  useEffect(() => {
+    if (!lastRevert || lastRevert.seq === handledRevertSeq.current) return;
+    // 同じ合図で二度走らせない（React Strict Modeの二重実行も含む）
+    handledRevertSeq.current = lastRevert.seq;
+    // まだ一度もダンプしていなければ取り直す対象が無い（開いた時に取る）
+    if (!dumpedScenePath && !dumpedPrefabPath) return;
+
+    const revertedPath = lastRevert.assetPath;
+    void (async () => {
+      setRevertReloading(true);
+      setRevertError(null);
+      setRevertNotice(null);
+      try {
+        const dumpJob = await submitHierarchyDumpJob(
+          dumpedScenePath ?? undefined,
+          dumpedPrefabPath ?? undefined,
+        );
+        await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+        const tree = await fetchHierarchy();
+        setRoots(tree.roots);
+        setDumpedScenePath(tree.scenePath || null);
+        setDumpedPrefabPath(tree.prefabPath || null);
+
+        // 未保存の変更は巻き戻し前の値に対するもの。黙って残すと
+        // 「保存したら古い値が書かれる」ことになるので捨てて、捨てたと言う
+        const dropped = pendingEdits.size;
+        setPendingEdits(new Map());
+        setValidationError(null);
+        const droppedNote =
+          dropped > 0 ? `。未保存の変更${dropped}件は巻き戻し前のものなので破棄しました` : "";
+
+        const kept = selectedNode ? findNodeById(tree.roots, selectedNode.id) : null;
+        if (selectedNode && !kept) {
+          // **別のものを勝手に選ばない**（追加・削除と同じ方針）
+          clearSelection();
+          setRevertNotice(
+            `${revertedPath} を巻き戻したのでHierarchyを取り直しました。選択していたGameObjectは無くなったため選択を解除しました${droppedNote}`,
+          );
+        } else {
+          setRevertNotice(
+            `${revertedPath} を巻き戻したのでHierarchyを取り直しました${droppedNote}`,
+          );
+          // 選択が残っているなら、Inspectorの値も巻き戻し後のもので取り直す
+          // （古い値が出たままだと画面が嘘をつく）
+          if (kept) {
+            try {
+              await runInspectorDump(kept.id);
+            } catch (e) {
+              setInspectorError(e);
+            }
+          }
+        }
+      } catch (e) {
+        setRevertError(e);
+      } finally {
+        setRevertReloading(false);
+      }
+    })();
+    // 巻き戻しの合図だけをきっかけにする（他の値は実行時の状態を読むだけ）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastRevert, handledRevertSeq]);
+
   return (
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
@@ -1289,6 +1370,14 @@ export function HierarchyPanel() {
       */}
       {deleteNotice && <p className={styles.structuralAddNotice}>{deleteNotice}</p>}
       {deleteError ? <ErrorNotice error={deleteError} /> : null}
+
+      {/* 巻き戻しは履歴パネルから実行されるが、**ツリーを取り直したのはこちら**なので
+          結果もここに出す（選択が解除されることがあるので選択の外に置く） */}
+      {revertReloading && (
+        <p className={styles.muted}>巻き戻したのでHierarchyを取り直しています…</p>
+      )}
+      {revertNotice && <p className={styles.structuralAddNotice}>{revertNotice}</p>}
+      {revertError ? <ErrorNotice error={revertError} /> : null}
 
       {dumpedScenePath && (
         <p className={styles.muted}>シーン: {dumpedScenePath}</p>

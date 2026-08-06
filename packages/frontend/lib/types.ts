@@ -485,11 +485,16 @@ export type UploadExecuteRequest = {
 // 操作履歴（`GET /api/history`）
 //
 // backendは書き込むジョブの実行前に対象ファイルをコピーで控え、
-// 前後のsha256とともに記録する。**T1は記録と表示のみで巻き戻しは無い。**
+// 前後のsha256とともに記録する。**その控えへ書き戻すのが巻き戻し（T2）。**
 // ---------------------------------------------------------------------------
 
 /** 履歴に残るジョブ種別 */
-export type HistoryJobName = "apply-edit" | "structural-edit" | "upload-execute";
+export type HistoryJobName =
+  | "apply-edit"
+  | "structural-edit"
+  | "upload-execute"
+  /** 巻き戻し自体も記録される（戻したのを戻せる） */
+  | "history-revert";
 
 /** ジョブのデータ由来の事実（画面用の `label` とは別。こちらが正） */
 export type HistoryDetail =
@@ -502,7 +507,16 @@ export type HistoryDetail =
     }
   | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
   | { kind: "delete-gameobject"; targetId: string }
-  | { kind: "upload-execute"; buildTargets: string[] };
+  | { kind: "upload-execute"; buildTargets: string[] }
+  | {
+      kind: "history-revert";
+      targetEntryId: string;
+      /** 戻した先の操作の時刻（その記録が消えていても、いつに戻したかは残る） */
+      targetAt: string | null;
+      targetLabel: string | null;
+      /** 巻き戻しで捨てた変更の件数 */
+      discardedChanges: number;
+    };
 
 export type HistoryEntry = {
   id: string;
@@ -530,12 +544,34 @@ export type HistoryEntry = {
   error: string | null;
 };
 
+/**
+ * その行から巻き戻せるか（T2）。**判定はbackendが持つ。**
+ *
+ * `snapshot` の有無だけで画面が推測すると、控えのファイルが実際には消えている
+ * 場合（保持数の上限超過）や対象ファイルが消えている場合に押せるふりをする。
+ */
+export type HistoryRevertability = {
+  canRevert: boolean;
+  /** 巻き戻せない理由（canRevert=false のときだけ）。そのまま画面に出す */
+  blockedReason: string | null;
+  /** 巻き戻すと失う変更の件数（**その操作自身も含む**） */
+  discardedChanges: number;
+  /** 失う変更の中に、unibridge以外からの変更をまたぐものがある */
+  discardedChainBroken: boolean;
+  /** いまの現物が履歴の最後の記録と食い違う＝控えの無い変更が混ざっている */
+  driftedNow: boolean;
+  /** いまの現物がこの控えと同一（＝戻す意味がない） */
+  alreadyAtThisState: boolean;
+};
+
 export type HistoryResponse = {
   projectId: string;
   /** 新しい順 */
   entries: HistoryEntry[];
   /** 履歴に出てくる各ファイルの**いまの**sha256（消えていれば null） */
   current: Record<string, string | null>;
+  /** エントリidごとの「巻き戻せるか」 */
+  revert: Record<string, HistoryRevertability>;
   /** 保持数の上限（超えた分は古いものから消える） */
   maxEntries: number;
 };

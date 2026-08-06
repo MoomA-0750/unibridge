@@ -66,6 +66,18 @@ export function useAutoPreview(): AutoPreviewContextValue {
 }
 
 /**
+ * providerが無ければ null を返す版。
+ *
+ * **「この画面はプレビューを撮り直せるか」の判定そのもの**として使う。
+ * このproviderがあるのは `/project/[id]`（Unityで編集する画面）だけで、
+ * 管理画面（`/`）には無い——あの画面はUnityを起動しないため。
+ * 履歴パネルのように**両方の画面に置くもの**は、これで振る舞いを変える。
+ */
+export function useOptionalAutoPreview(): AutoPreviewContextValue | null {
+  return useContext(AutoPreviewContext);
+}
+
+/**
  * 撮影ジョブ1件の完了までSSEで追う。
  * `req.jobId` があればそれを追い、無ければ新しく投入する。
  */
