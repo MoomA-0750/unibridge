@@ -442,6 +442,36 @@ export function submitDeleteGameObjectJob(
   });
 }
 
+/**
+ * 隠しているGameObject（Prefabの削除オーバーライド）を1件だけ戻すジョブを投入する。
+ *
+ * **履歴からの巻き戻しとは別物**。あちらはファイル1本の時間を戻すので後の変更も
+ * 失われるが、これはオーバーライド1件だけを取り消す。
+ * `assetId` は `GET /api/hierarchy` の `removedGameObjects[].assetId`
+ * （Unity側が現物と突き合わせるので、一覧が古ければ**戻さずに失敗する**）。
+ */
+export function submitRevertRemovedGameObjectJob(
+  instanceId: string,
+  assetId: string,
+  scenePath?: string,
+  prefabPath?: string,
+  /** 操作履歴に出す表示名 */
+  label?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "structural-edit",
+      op: "revert-removed-gameobject",
+      instanceId,
+      assetId,
+      scenePath,
+      prefabPath,
+      label,
+    }),
+  });
+}
+
 /** 直近の構造的な変更の結果（追加されたGameObjectのid）を読む */
 export function fetchStructuralEditResult(): Promise<StructuralEditResult> {
   return request<StructuralEditResult>("/api/structural-edit/result", {

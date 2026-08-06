@@ -164,11 +164,34 @@ export type GameObjectNode = {
   children: GameObjectNode[];
 };
 
+/**
+ * `GET /api/hierarchy` の `removedGameObjects[]`。
+ *
+ * **ツリーには出てこないもの**——Prefabインスタンスから削除された結果
+ * `m_RemovedGameObjects` オーバーライドになっているGameObject。
+ * 実体はPrefabアセット側に残っていて、消えているのは「ここでは出さない」という
+ * 指定だけなので、**1件だけ戻せる**（履歴の巻き戻しと違って後の変更を巻き込まない）。
+ */
+export type RemovedGameObjectEntry = {
+  /** 戻す先のPrefabインスタンスのルート（ツリーのidと同じ形式） */
+  instanceId: string;
+  instanceName: string;
+  /** Prefabアセット側の実体のid。**戻すときの鍵**（名前や並び順では指さない） */
+  assetId: string;
+  name: string;
+  /** インスタンス側の元の親。表示用のパス（識別子ではない） */
+  parentPath: string;
+  /** 実体が残っているPrefabアセットのパス */
+  sourcePrefabPath: string;
+};
+
 /** `GET /api/hierarchy` */
 export type HierarchyResponse = {
   scenePath: string;
   prefabPath: string;
   roots: GameObjectNode[];
+  /** ツリーに出てこない「隠しているGameObject」（古いダンプでは空配列） */
+  removedGameObjects: RemovedGameObjectEntry[];
 };
 
 /** `GET /api/prefabs` の prefabs[] */
@@ -305,7 +328,7 @@ export type RemovalKind =
  */
 export type StructuralEditResult = {
   ok: boolean;
-  op: "add-prefab" | "delete-gameobject";
+  op: "add-prefab" | "delete-gameobject" | "revert-removed-gameobject";
   /** 追加のみ。シーンモードはGlobalObjectId、Prefabモードはヒエラルキーパス */
   newId: string;
   /** 追加のみ。同名の兄弟がいた場合は一意化されているので、指定した名前と違うことがある */
@@ -328,6 +351,18 @@ export type StructuralEditResult = {
    * falseなら選択できる先が無いので選択を解除する
    */
   hadParent: boolean;
+
+  /** 戻すのみ。戻したGameObjectの名前 */
+  restoredName: string;
+  /** 戻すのみ。指定した対象（Prefabアセット側の実体のid） */
+  assetId: string;
+  /** 戻すのみ。戻した先のPrefabインスタンス */
+  instanceId: string;
+  /**
+   * 戻すのみ。戻ったGameObjectをツリーの中で見つけられたか。
+   * **falseでも戻す操作自体は成功している**（選択できなかっただけ）
+   */
+  restoredFound: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -507,6 +542,12 @@ export type HistoryDetail =
     }
   | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
   | { kind: "delete-gameobject"; targetId: string }
+  | {
+      /** 隠していたGameObjectを1件だけ戻した（ファイル単位の巻き戻しとは別物） */
+      kind: "revert-removed-gameobject";
+      instanceId: string;
+      assetId: string;
+    }
   | { kind: "upload-execute"; buildTargets: string[] }
   | {
       kind: "history-revert";

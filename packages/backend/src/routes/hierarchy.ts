@@ -90,6 +90,12 @@ hierarchyRouter.get("/", (c) => {
       scenePath: dump.scenePath,
       prefabPath: dump.prefabPath,
       roots: buildTree(dump.nodes as FlatNode[]),
+      // **ツリーには出てこないもの**（Prefabインスタンスから削除されたGameObject）。
+      // Unity側のダンプに相乗りしているので、ツリーと必ず同じ瞬間の状態になる。
+      // このフィールドを持たない古いダンプでも落ちないよう空配列に倒す
+      removedGameObjects: Array.isArray(dump.removedGameObjects)
+        ? dump.removedGameObjects
+        : [],
     });
   } catch (e) {
     return c.json({ error: `hierarchy.jsonの解析に失敗しました: ${e}` }, 500);

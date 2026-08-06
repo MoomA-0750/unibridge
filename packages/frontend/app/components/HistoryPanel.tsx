@@ -58,6 +58,10 @@ function describeDetail(detail: HistoryDetail): string {
       return `Prefabを追加: ${detail.addPrefabPath}`;
     case "delete-gameobject":
       return "GameObjectを削除";
+    case "revert-removed-gameobject":
+      // **ファイル単位の巻き戻し（この下の history-revert）とは別物**なので、
+      // 「戻した」で終わらせず何を戻したのかまで書く
+      return "隠していたGameObjectを1件戻した";
     case "upload-execute":
       return `VRChatへアップロード（${detail.buildTargets.join(" / ")}）`;
     case "history-revert":
@@ -264,6 +268,12 @@ function EntryDetail({
 
       {detail.kind === "delete-gameobject" && (
         <p className={styles.historyMono}>削除した対象: {detail.targetId}</p>
+      )}
+
+      {detail.kind === "revert-removed-gameobject" && (
+        <p className={styles.historyMono}>
+          戻した対象: {detail.assetId}（Prefabインスタンス: {detail.instanceId || "（ルート）"}）
+        </p>
       )}
 
       {entry.error && <p className={styles.historyError}>失敗の理由: {entry.error}</p>}

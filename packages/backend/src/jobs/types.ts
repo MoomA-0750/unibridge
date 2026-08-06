@@ -134,8 +134,42 @@ export type DeleteGameObjectJobData = {
   label?: string;
 };
 
+/**
+ * 隠しているGameObject（`m_RemovedGameObjects` オーバーライド）を1件だけ戻す。
+ *
+ * **削除の取り消しではない。** 戻せるのは `removalKind` が `removed-override`
+ * だったものだけで、実体が消えたもの（`plain`）と追加を取り消したもの
+ * （`added-override-removed`）は履歴からの巻き戻しの領分。
+ *
+ * 履歴の巻き戻しが**ファイル1本の時間を戻す**のに対し、これは
+ * **オーバーライド1件だけ**を取り消すので後の変更を巻き込まない。
+ */
+export type RevertRemovedGameObjectJobData = {
+  name: "structural-edit";
+  op: "revert-removed-gameobject";
+  /**
+   * 戻す先のPrefabインスタンスのルート。
+   * シーンモードはGlobalObjectId、Prefabモードはヒエラルキーパス（ルート自身は""）
+   */
+  instanceId: string;
+  /**
+   * 戻す対象を指すPrefabアセット側の実体のGlobalObjectId
+   * （`GET /api/hierarchy` の `removedGameObjects[].assetId`）。
+   * **Unity側は一覧の添字ではなくこのidで現物と突き合わせてから戻す**
+   */
+  assetId: string;
+  scenePath?: string;
+  /** 指定時はシーンではなくPrefabアセットを対象にする */
+  prefabPath?: string;
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
+};
+
 /** 構造的な変更。**1リクエスト1操作**（値の編集と違いバッチにしない） */
-export type StructuralEditJobData = AddPrefabJobData | DeleteGameObjectJobData;
+export type StructuralEditJobData =
+  | AddPrefabJobData
+  | DeleteGameObjectJobData
+  | RevertRemovedGameObjectJobData;
 
 export type FbxImportJobData = {
   name: "fbx-import";

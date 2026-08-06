@@ -40,6 +40,14 @@ export type HistoryDetail =
     }
   | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
   | { kind: "delete-gameobject"; targetId: string }
+  | {
+      /** 隠していたGameObjectを1件だけ戻した（削除の取り消しではない） */
+      kind: "revert-removed-gameobject";
+      /** 戻した先のPrefabインスタンス */
+      instanceId: string;
+      /** 戻した対象（Prefabアセット側の実体のid） */
+      assetId: string;
+    }
   | { kind: "upload-execute"; buildTargets: string[] }
   | {
       kind: "history-revert";
@@ -194,9 +202,23 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
         truncated: data.edits.length > MAX_STORED_EDITS,
       };
     case "structural-edit":
-      return data.op === "add-prefab"
-        ? { kind: "add-prefab", addPrefabPath: data.addPrefabPath, parentId: data.parentId }
-        : { kind: "delete-gameobject", targetId: data.targetId };
+      switch (data.op) {
+        case "add-prefab":
+          return {
+            kind: "add-prefab",
+            addPrefabPath: data.addPrefabPath,
+            parentId: data.parentId,
+          };
+        case "delete-gameobject":
+          return { kind: "delete-gameobject", targetId: data.targetId };
+        case "revert-removed-gameobject":
+          return {
+            kind: "revert-removed-gameobject",
+            instanceId: data.instanceId,
+            assetId: data.assetId,
+          };
+      }
+      return null;
     case "upload-execute":
       return { kind: "upload-execute", buildTargets: data.buildTargets };
     case "history-revert": {

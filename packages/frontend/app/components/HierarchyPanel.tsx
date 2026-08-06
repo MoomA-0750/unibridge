@@ -12,15 +12,18 @@ import {
   submitDeleteGameObjectJob,
   submitHierarchyDumpJob,
   submitInspectorDumpJob,
+  submitRevertRemovedGameObjectJob,
 } from "@/lib/api";
 import type {
   AssetCandidateGroup,
   ComponentDetail,
   GameObjectNode,
+  HierarchyResponse,
   InspectorResponse,
   PrefabEntry,
   PropertyEdit,
   PropertyEntry,
+  RemovedGameObjectEntry,
   SceneEntry,
   StructuralEditResult,
 } from "@/lib/types";
@@ -797,6 +800,16 @@ export function HierarchyPanel() {
   /** 削除の結果。**何が起きたのか**（removalKind）まで含めて出す */
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
+  // 隠しているGameObject（Prefabの削除オーバーライド）の一覧と、1件だけ戻す操作。
+  // **ツリーには出てこないものを扱う**ので、選択の有無に関係なくツリーの下に常設する
+  const [removedGameObjects, setRemovedGameObjects] = useState<RemovedGameObjectEntry[]>([]);
+  /** いま戻しているものの assetId（行ごとにボタンの表示を変えるため） */
+  const [restoringAssetId, setRestoringAssetId] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<unknown>(null);
+  /** 戻す操作を実行しなかった理由（addBlockReason / deleteBlockReason と同じ扱い） */
+  const [restoreBlockReason, setRestoreBlockReason] = useState<string | null>(null);
+
   /** 巻き戻したあとの取り直しの状態（成功・失敗とも履歴パネルではなくここに出す） */
   const [revertReloading, setRevertReloading] = useState(false);
   const [revertNotice, setRevertNotice] = useState<string | null>(null);
@@ -832,6 +845,21 @@ export function HierarchyPanel() {
     }
   }, []);
 
+  /**
+   * ダンプの結果を画面に反映する。
+   *
+   * **「隠しているものの一覧」もここで必ず一緒に更新する。** ツリーと別々に
+   * 更新すると、追加・削除・巻き戻しのあとに一覧だけ古いまま残り、
+   * すでに戻したものが並んでいる（＝画面が嘘をつく）ことになる。
+   * 一覧はUnityのダンプに相乗りしているので、同じ瞬間の状態が必ず入っている
+   */
+  const applyHierarchy = useCallback((tree: HierarchyResponse) => {
+    setRoots(tree.roots);
+    setDumpedScenePath(tree.scenePath || null);
+    setDumpedPrefabPath(tree.prefabPath || null);
+    setRemovedGameObjects(tree.removedGameObjects ?? []);
+  }, []);
+
   /** 取得できたら、そのツリーがどこ由来かを返す（呼び出し側が取得元の変化を見るため） */
   const loadHierarchy = useCallback(async (): Promise<{
     scenePath: string | null;
@@ -839,16 +867,15 @@ export function HierarchyPanel() {
   } | null> => {
     try {
       const res = await fetchHierarchy();
-      setRoots(res.roots);
-      setDumpedScenePath(res.scenePath || null);
-      setDumpedPrefabPath(res.prefabPath || null);
+      applyHierarchy(res);
       return { scenePath: res.scenePath || null, prefabPath: res.prefabPath || null };
     } catch {
       // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
       setRoots(null);
+      setRemovedGameObjects([]);
       return null;
     }
-  }, []);
+  }, [applyHierarchy]);
 
   useEffect(() => {
     // マウント時のデータ取得。eslint-config-nextの`set-state-in-effect`は
@@ -992,9 +1019,7 @@ export function HierarchyPanel() {
       );
       await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
       const tree = await fetchHierarchy();
-      setRoots(tree.roots);
-      setDumpedScenePath(tree.scenePath || null);
-      setDumpedPrefabPath(tree.prefabPath || null);
+      applyHierarchy(tree);
 
       const added = findNodeById(tree.roots, result.newId);
       if (added) {
@@ -1087,9 +1112,7 @@ export function HierarchyPanel() {
       );
       await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
       const tree = await fetchHierarchy();
-      setRoots(tree.roots);
-      setDumpedScenePath(tree.scenePath || null);
-      setDumpedPrefabPath(tree.prefabPath || null);
+      applyHierarchy(tree);
 
       setDeleteNotice(describeDeletion(result));
 
@@ -1117,6 +1140,83 @@ export function HierarchyPanel() {
       setDeleteError(e);
     } finally {
       setDeleting(false);
+      bumpHistory();
+    }
+  };
+
+  /**
+   * 隠しているGameObjectを**1件だけ**戻す。
+   *
+   * 履歴からの巻き戻しと違って、**後の変更を巻き込まない**（あちらはファイル1本の
+   * 時間を戻す）。戻せるのはPrefabに実体が残っているもの＝削除のときに
+   * `removed-override` と報告されたものだけで、一覧に出ているのもそれだけ。
+   *
+   * 一覧は前回のダンプの内容なので古いことがある。**Unity側が `assetId` で
+   * 現物と突き合わせてから戻す**ので、古い一覧から押しても別のものは復活しない
+   * （突き合わせに失敗したらファイルを1バイトも書かずに失敗する）。
+   */
+  const restoreRemovedGameObject = async (entry: RemovedGameObjectEntry) => {
+    if (restoringAssetId) return;
+
+    // 未保存の編集を黙って捨てない（追加・削除と同じガード）。
+    // 戻したものを選ぶためにInspectorを取り直すので、残っている変更は失われる
+    if (pendingEdits.size > 0) {
+      setRestoreNotice(null);
+      setRestoreError(null);
+      setRestoreBlockReason(
+        `未保存の変更が${pendingEdits.size}件あります。先に保存するか破棄してから戻してください`,
+      );
+      return;
+    }
+
+    setRestoringAssetId(entry.assetId);
+    setRestoreNotice(null);
+    setRestoreError(null);
+    setRestoreBlockReason(null);
+    try {
+      const job = await submitRevertRemovedGameObjectJob(
+        entry.instanceId,
+        entry.assetId,
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        `${entry.name} を ${entry.instanceName} に戻す`,
+      );
+      await awaitJobDone(job.id, "隠していたGameObjectを戻すジョブが失敗しました");
+
+      const result = await fetchStructuralEditResult();
+
+      // 構造が変わっているので、Unityにダンプし直させてからツリーと一覧を作り直す
+      // （`GET /api/hierarchy` は最後にダンプされたJSONを読むだけ）
+      const dumpJob = await submitHierarchyDumpJob(
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+      const tree = await fetchHierarchy();
+      applyHierarchy(tree);
+
+      const restored = result.newId ? findNodeById(tree.roots, result.newId) : null;
+      if (restored) {
+        setRestoreNotice(
+          `${result.restoredName} を ${entry.instanceName} に戻しました（この1件だけです。他の変更はそのままです）`,
+        );
+        await selectNode(restored);
+      } else {
+        // **別のものを選ばない**（追加・削除と同じ方針）。
+        // 戻す操作自体は成功しているので、そう読める文言にする
+        setRestoreNotice(
+          `${result.restoredName} を ${entry.instanceName} に戻しましたが、` +
+            `Hierarchyの中に見つけられなかったためInspectorは開けませんでした`,
+        );
+      }
+
+      // 自動再撮影（編集・追加・削除と同じ扱い）。撮影の失敗は戻す操作の成否と関係ない
+      requestRecapture(tree.scenePath || undefined);
+    } catch (e) {
+      setRestoreError(e);
+    } finally {
+      setRestoringAssetId(null);
+      // 失敗した操作も履歴に残る（何も書かれていないことの記録になる）
       bumpHistory();
     }
   };
@@ -1150,6 +1250,7 @@ export function HierarchyPanel() {
   const clearUnsavedEditBlocks = () => {
     setAddBlockReason(null);
     setDeleteBlockReason(null);
+    setRestoreBlockReason(null);
   };
 
   /**
@@ -1262,9 +1363,7 @@ export function HierarchyPanel() {
         );
         await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
         const tree = await fetchHierarchy();
-        setRoots(tree.roots);
-        setDumpedScenePath(tree.scenePath || null);
-        setDumpedPrefabPath(tree.prefabPath || null);
+        applyHierarchy(tree);
 
         // 未保存の変更は巻き戻し前の値に対するもの。黙って残すと
         // 「保存したら古い値が書かれる」ことになるので捨てて、捨てたと言う
@@ -1371,6 +1470,13 @@ export function HierarchyPanel() {
       {deleteNotice && <p className={styles.structuralAddNotice}>{deleteNotice}</p>}
       {deleteError ? <ErrorNotice error={deleteError} /> : null}
 
+      {/*
+        戻した結果も**一覧の外**に出す。最後の1件を戻すとセクションごと消えるので、
+        中に置くと「戻したという文言ごと消える」（削除の通知で踏んだのと同じ形）
+      */}
+      {restoreNotice && <p className={styles.structuralAddNotice}>{restoreNotice}</p>}
+      {restoreError ? <ErrorNotice error={restoreError} /> : null}
+
       {/* 巻き戻しは履歴パネルから実行されるが、**ツリーを取り直したのはこちら**なので
           結果もここに出す（選択が解除されることがあるので選択の外に置く） */}
       {revertReloading && (
@@ -1404,6 +1510,63 @@ export function HierarchyPanel() {
             />
           ))}
         </ul>
+      )}
+
+      {/*
+        隠しているGameObject（Prefabの削除オーバーライド）の一覧。
+
+        **ツリーには原理的に出てこないものを扱う**ので、選択に関係なくここに常設する。
+        出るのは「Prefabに実体が残っていて、ここでは出さないと指定してあるもの」だけ。
+        実体ごと消したもの・追加を取り消したものは出ない（履歴からの巻き戻しの領分）
+        ——**「消したものは何でもここから戻せる」と読めてはいけない**ので、
+        対象の範囲と、履歴との違い（後の変更を巻き込むかどうか）を説明文に書いている
+      */}
+      {removedGameObjects.length > 0 && (
+        <div className={styles.removedSection}>
+          <p className={styles.removedTitle}>
+            Prefabで隠しているGameObject（{removedGameObjects.length}件）
+          </p>
+          <p className={styles.removedNote}>
+            Prefabに実体が残っていて、ここでは出さないという指定になっているものだけが
+            並びます（実体ごと消したものや、追加を取り消したものは出ません。それらは
+            履歴パネルから巻き戻します）。
+            <br />
+            ここから戻せるのは<strong>1件だけ</strong>で、
+            そのあとにした他の変更は失われません（履歴からの巻き戻しは
+            ファイルごと時間を戻すので、後の変更も一緒に失われます）。
+          </p>
+          <ul className={styles.removedList}>
+            {removedGameObjects.map((entry) => (
+              <li
+                key={`${entry.instanceId} ${entry.assetId}`}
+                className={styles.removedItem}
+              >
+                <span className={styles.removedItemBody}>
+                  <span className={styles.removedName}>{entry.name}</span>
+                  <span className={styles.removedMeta}>
+                    元の親: {entry.parentPath || "（不明）"}
+                  </span>
+                  <span className={styles.removedMeta}>
+                    実体: {entry.sourcePrefabPath || "（不明）"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className={styles.uploadButton}
+                  onClick={() => void restoreRemovedGameObject(entry)}
+                  disabled={restoringAssetId !== null}
+                >
+                  {restoringAssetId === entry.assetId ? "戻しています…" : "戻す"}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {restoreBlockReason && (
+            <p className={styles.inspectorValidationError} role="alert">
+              {restoreBlockReason}
+            </p>
+          )}
+        </div>
       )}
 
       {selectedNode && (

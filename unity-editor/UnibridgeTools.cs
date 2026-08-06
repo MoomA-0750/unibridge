@@ -284,6 +284,34 @@ public static class UnibridgeTools
         public int parentIndex;
     }
 
+    /// <summary>
+    /// **ツリーには出てこないもの**——Prefabインスタンスから削除されたGameObject
+    /// （`m_RemovedGameObjects` オーバーライド）1件分。
+    ///
+    /// 実体はPrefabアセット側に無傷で残っており、消えているのは「ここでは出さない」
+    /// という指定だけ。ツリーは現在の中身を歩いているだけなので、これらは
+    /// 原理的に出てこない。**戻す導線を作るには一覧として別に返すしかない。**
+    /// </summary>
+    [Serializable]
+    private class RemovedGameObjectEntry
+    {
+        /// <summary>Prefabインスタンスのルート。idの形式はツリーのidと同じ</summary>
+        public string instanceId;
+        public string instanceName;
+        /// <summary>
+        /// Prefabアセット側の実体のGlobalObjectId。**これが戻すときの鍵**。
+        /// 名前は重複しうるし一覧の並び順は次のダンプで変わりうるので、
+        /// 一意で検証可能なものを使う（指し間違いは「別のものが復活する」事故になる）
+        /// </summary>
+        public string assetId;
+        /// <summary>消えているGameObjectの名前（Prefabアセット側の名前）</summary>
+        public string name;
+        /// <summary>インスタンス側の元の親（インスタンスのルートを含むパス）。不明なら空</summary>
+        public string parentPath;
+        /// <summary>実体が残っているPrefabアセットのパス</summary>
+        public string sourcePrefabPath;
+    }
+
     [Serializable]
     private class HierarchyDump
     {
@@ -294,6 +322,8 @@ public static class UnibridgeTools
         public string prefabPath;
         // DFS順のフラット配列。親は必ず自分より前に現れる（parentIndex < 自身のindex）
         public GameObjectNode[] nodes;
+        // ツリーに出てこない「削除オーバーライド」の一覧（相乗りさせている）
+        public RemovedGameObjectEntry[] removedGameObjects;
     }
 
     /// <summary>
@@ -342,6 +372,80 @@ public static class UnibridgeTools
         }
     }
 
+    /// <summary>
+    /// 表示用のヒエラルキーパス（"Plum/Costume" のような名前の連なり）。
+    /// **識別子ではなく人間が読むためのもの**（同名の兄弟がいれば曖昧になる）。
+    /// </summary>
+    private static string TransformDisplayPath(Transform t)
+    {
+        if (t == null) return "";
+        var parts = new List<string>();
+        for (Transform cur = t; cur != null; cur = cur.parent) parts.Add(cur.name);
+        parts.Reverse();
+        return string.Join("/", parts);
+    }
+
+    /// <summary>
+    /// Prefabインスタンスから削除されたGameObject（`m_RemovedGameObjects`）を集める。
+    ///
+    /// **ツリーの走査と同じ範囲を歩く**（シーンのルート群／読み込んだPrefabの中身）。
+    /// Prefabインスタンスのルートごとに `PrefabUtility.GetRemovedGameObjects` を呼ぶ。
+    /// 入れ子Prefabでは内側のインスタンスもルートなので、同じものを2度拾わないよう
+    /// (instanceId, assetId) で畳む。
+    ///
+    /// hierarchyPath が null ならシーンモード（instanceIdはGlobalObjectId）、
+    /// 文字列（ルートは""）ならPrefabモード（instanceIdはルートからの相対パス）。
+    /// </summary>
+    private static void CollectRemovedGameObjects(
+        GameObject go,
+        List<RemovedGameObjectEntry> outEntries,
+        HashSet<string> seen,
+        string hierarchyPath = null)
+    {
+        if (PrefabUtility.IsAnyPrefabInstanceRoot(go))
+        {
+            string instanceId = hierarchyPath ?? GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
+
+            foreach (var removed in PrefabUtility.GetRemovedGameObjects(go))
+            {
+                GameObject asset = removed.assetGameObject;
+                if (asset == null)
+                {
+                    // 実体が辿れないものは戻しようがない。**黙って飲み込まず**ログに出す
+                    Debug.LogWarning(
+                        $"[UnibridgeTools] {go.name} の削除オーバーライドに実体の辿れないものがあります（一覧には出しません）");
+                    continue;
+                }
+
+                string assetId = GlobalObjectId.GetGlobalObjectIdSlow(asset).ToString();
+                if (!seen.Add(instanceId + " " + assetId)) continue;
+
+                outEntries.Add(new RemovedGameObjectEntry
+                {
+                    instanceId = instanceId,
+                    instanceName = go.name,
+                    assetId = assetId,
+                    name = asset.name,
+                    parentPath = TransformDisplayPath(
+                        removed.parentOfRemovedGameObjectInInstance != null
+                            ? removed.parentOfRemovedGameObjectInInstance.transform
+                            : null),
+                    sourcePrefabPath = AssetDatabase.GetAssetPath(asset) ?? "",
+                });
+            }
+        }
+
+        Transform t = go.transform;
+        for (int i = 0; i < t.childCount; i++)
+        {
+            Transform child = t.GetChild(i);
+            string childPath = hierarchyPath == null
+                ? null
+                : (hierarchyPath.Length == 0 ? child.name : hierarchyPath + "/" + child.name);
+            CollectRemovedGameObjects(child.gameObject, outEntries, seen, childPath);
+        }
+    }
+
     public static void DumpHierarchy()
     {
         try
@@ -354,9 +458,12 @@ public static class UnibridgeTools
             var scene = EditorSceneManager.GetActiveScene();
 
             var nodes = new List<GameObjectNode>();
+            var removed = new List<RemovedGameObjectEntry>();
+            var seen = new HashSet<string>();
             foreach (GameObject go in scene.GetRootGameObjects())
             {
                 FlattenNode(go, -1, nodes);
+                CollectRemovedGameObjects(go, removed, seen);
             }
 
             var dump = new HierarchyDump
@@ -364,6 +471,7 @@ public static class UnibridgeTools
                 scenePath = loadedScene ?? scene.path,
                 prefabPath = "",
                 nodes = nodes.ToArray(),
+                removedGameObjects = removed.ToArray(),
             };
 
             string json = JsonUtility.ToJson(dump, true);
@@ -406,11 +514,15 @@ public static class UnibridgeTools
             var nodes = new List<GameObjectNode>();
             FlattenNode(root, -1, nodes, "");
 
+            var removed = new List<RemovedGameObjectEntry>();
+            CollectRemovedGameObjects(root, removed, new HashSet<string>(), "");
+
             var dump = new HierarchyDump
             {
                 scenePath = "",
                 prefabPath = prefabPath,
                 nodes = nodes.ToArray(),
+                removedGameObjects = removed.ToArray(),
             };
 
             string json = JsonUtility.ToJson(dump, true);
@@ -1717,6 +1829,20 @@ public static class UnibridgeTools
         /// falseならUIは選択を解除する
         /// </summary>
         public bool hadParent;
+
+        // --- 隠していたものを1件戻す（op = "revert-removed-gameobject"）のみ ---
+        /// <summary>戻したGameObjectの名前</summary>
+        public string restoredName;
+        /// <summary>戻す対象を指していたPrefabアセット側のid（画面から送られてきたもの）</summary>
+        public string assetId;
+        /// <summary>戻した先のPrefabインスタンスのルート（画面から送られてきたもの）</summary>
+        public string instanceId;
+        /// <summary>
+        /// 戻ったGameObjectをツリーの中で見つけられたか。
+        /// **見つからなくても戻す操作自体は成功している**ので、選択できなかったことを
+        /// 画面に出すために別に持つ（newId が空になる）
+        /// </summary>
+        public bool restoredFound;
     }
 
     private static void WriteStructuralEditResult(StructuralEditResult result)
@@ -2108,6 +2234,227 @@ public static class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] DeleteGameObjectInPrefab failed: {e}");
+            Done(1);
+            return;
+        }
+        finally
+        {
+            if (root != null) PrefabUtility.UnloadPrefabContents(root);
+        }
+        Done(0);
+    }
+
+    // =========================================================================
+    // 構造的な変更（隠していたGameObjectを1件だけ戻す）
+    //
+    // 削除の裏返しに見えるが、**戻せるのは `removed-override` として消したものだけ**。
+    // 実体が消えた（plain）ものと、追加を取り消した（added-override-removed）ものは
+    // ここでは戻せない（履歴からの巻き戻しの領分）。
+    //
+    // 履歴の巻き戻しが「ファイル1本の時間を戻す」のに対し、こちらは
+    // **オーバーライド1件だけを取り消す**ので、後の変更を巻き込まない。
+    //
+    // 使うAPIは `PrefabUtility.RevertRemovedGameObject`（= 戻す）。
+    // **`ApplyRemovedGameObject` は「Prefabアセット側から消す」正反対の操作**なので
+    // 呼ばない（2026-08-06、UnityEditor.xml のドキュメントで確認）。
+    // =========================================================================
+
+    /// <summary>表示用ではなくツリーのidとして使うパス（ルート自身は""）</summary>
+    private static string HierarchyPathFromRoot(Transform root, Transform t)
+    {
+        if (t == null || t == root) return "";
+        var parts = new List<string>();
+        for (Transform cur = t; cur != null && cur != root; cur = cur.parent) parts.Add(cur.name);
+        parts.Reverse();
+        return string.Join("/", parts);
+    }
+
+    /// <summary>
+    /// 指定のPrefabインスタンスで、`assetId` が指す削除オーバーライドを1件だけ戻す。
+    ///
+    /// **一覧の添字ではなく、いまの現物と突き合わせてから戻す。** 画面の一覧は
+    /// 前回のダンプの内容なので、古い一覧から押されることがある。突き合わせに
+    /// 失敗したら**何もせず失敗させる**（別のものが復活する事故を起こさない）。
+    /// </summary>
+    private static GameObject RevertRemovedGameObjectOn(
+        GameObject instanceRoot, string assetId, out string restoredName)
+    {
+        if (!PrefabUtility.IsAnyPrefabInstanceRoot(instanceRoot))
+            throw new Exception(
+                $"{instanceRoot.name} はPrefabインスタンスのルートではありません（隠しているGameObjectを持てるのはPrefabインスタンスだけです）");
+
+        GameObject assetGo = null;
+        foreach (var removed in PrefabUtility.GetRemovedGameObjects(instanceRoot))
+        {
+            GameObject asset = removed.assetGameObject;
+            if (asset == null) continue;
+            if (GlobalObjectId.GetGlobalObjectIdSlow(asset).ToString() == assetId)
+            {
+                assetGo = asset;
+                break;
+            }
+        }
+
+        if (assetGo == null)
+            throw new Exception(
+                $"戻す対象が {instanceRoot.name} の隠しているGameObjectの中に見つかりません" +
+                $"（すでに戻されているか、画面の一覧が古くなっています）: {assetId}");
+
+        restoredName = assetGo.name;
+        PrefabUtility.RevertRemovedGameObject(instanceRoot, assetGo, InteractionMode.AutomatedAction);
+        return assetGo;
+    }
+
+    /// <summary>
+    /// Prefabアセット側の実体に対応するインスタンス側のGameObjectを探す。
+    /// 戻した直後にツリーのidを作るために使う（**見つからなくても操作は成功している**）。
+    /// </summary>
+    private static GameObject FindInstanceOfAsset(GameObject instanceRoot, GameObject assetGo)
+    {
+        foreach (Transform t in instanceRoot.GetComponentsInChildren<Transform>(true))
+        {
+            if (PrefabUtility.GetCorrespondingObjectFromSource(t.gameObject) == assetGo)
+                return t.gameObject;
+        }
+        return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // シーン上のPrefabインスタンスで、隠していたGameObjectを1件戻す
+    // 呼び出し: -executeMethod UnibridgeTools.RevertRemovedGameObjectInScene
+    //           [-scenePath Assets/Scene/foo.unity] -instanceId <GlobalObjectId>
+    //           -assetId <GlobalObjectId>
+    // -------------------------------------------------------------------------
+    public static void RevertRemovedGameObjectInScene()
+    {
+        try
+        {
+            TryLoadScene(out string loadedScene);
+
+            string instanceId = GetArg("-instanceId");
+            string assetId = GetArg("-assetId");
+            if (string.IsNullOrEmpty(instanceId) || string.IsNullOrEmpty(assetId))
+            {
+                Debug.LogError("[UnibridgeTools] -instanceId / -assetId not specified");
+                Done(1);
+                return;
+            }
+
+            if (!GlobalObjectId.TryParse(instanceId, out GlobalObjectId gid))
+                throw new Exception($"GlobalObjectIdのパースに失敗: {instanceId}");
+
+            var instanceRoot = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+            if (instanceRoot == null)
+                throw new Exception($"戻す先のPrefabインスタンスが見つかりません: {instanceId}");
+
+            GameObject assetGo = RevertRemovedGameObjectOn(instanceRoot, assetId, out string restoredName);
+
+            var scene = EditorSceneManager.GetActiveScene();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            // idは保存の**後**に取る（保存前はファイル上のlocalFileIdを持たない。追加と同じ）
+            GameObject restored = FindInstanceOfAsset(instanceRoot, assetGo);
+            string newId = restored == null
+                ? ""
+                : GlobalObjectId.GetGlobalObjectIdSlow(restored).ToString();
+
+            WriteStructuralEditResult(new StructuralEditResult
+            {
+                ok = true,
+                op = "revert-removed-gameobject",
+                newId = newId,
+                newName = restoredName,
+                parentId = "",
+                addedPrefabPath = "",
+                scenePath = loadedScene ?? scene.path,
+                prefabPath = "",
+                restoredName = restoredName,
+                assetId = assetId,
+                instanceId = instanceId,
+                sourcePrefabPath = AssetDatabase.GetAssetPath(assetGo) ?? "",
+                restoredFound = restored != null,
+            });
+
+            Debug.Log($"[UnibridgeTools] {restoredName} を {instanceRoot.name} に戻しました");
+            Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] RevertRemovedGameObjectInScene failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Prefabアセットの中のPrefabインスタンスで、隠していたGameObjectを1件戻す
+    // 呼び出し: -executeMethod UnibridgeTools.RevertRemovedGameObjectInPrefab
+    //           -prefabPath Assets/Bar.prefab [-instancePath Armature/Hips]
+    //           -assetId <GlobalObjectId>
+    // -------------------------------------------------------------------------
+    public static void RevertRemovedGameObjectInPrefab()
+    {
+        GameObject root = null;
+        try
+        {
+            string prefabPath = GetArg("-prefabPath");
+            string assetId = GetArg("-assetId");
+            if (string.IsNullOrEmpty(prefabPath) || string.IsNullOrEmpty(assetId))
+            {
+                Debug.LogError("[UnibridgeTools] -prefabPath / -assetId not specified");
+                Done(1);
+                return;
+            }
+            // 空文字を引数の値として渡すとWindowsの引数変換で消えるため、
+            // ルート自身（""）はフラグごと省略される（他の操作と同じ約束）
+            string instancePath = GetArg("-instancePath") ?? "";
+
+            root = PrefabUtility.LoadPrefabContents(prefabPath);
+
+            GameObject instanceRoot = instancePath.Length == 0
+                ? root
+                : root.transform.Find(instancePath)?.gameObject;
+            if (instanceRoot == null)
+                throw new Exception($"戻す先のPrefabインスタンスが見つかりません: {instancePath}");
+
+            GameObject assetGo = RevertRemovedGameObjectOn(instanceRoot, assetId, out string restoredName);
+
+            PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+
+            // Prefabモードのidはヒエラルキーパス。**戻ったものの名前は変えない**
+            // （名前を一意化すると名前のオーバーライドが増えてしまう）ので、
+            // 同名の兄弟がいる場合はツリー上で指せないことがある。そのときは
+            // restoredFound=false と同じ扱いで「選べなかった」と画面に出す
+            GameObject restored = FindInstanceOfAsset(instanceRoot, assetGo);
+            string newId = restored == null
+                ? ""
+                : HierarchyPathFromRoot(root.transform, restored.transform);
+
+            WriteStructuralEditResult(new StructuralEditResult
+            {
+                ok = true,
+                op = "revert-removed-gameobject",
+                newId = newId,
+                newName = restoredName,
+                parentId = "",
+                addedPrefabPath = "",
+                scenePath = "",
+                prefabPath = prefabPath,
+                restoredName = restoredName,
+                assetId = assetId,
+                instanceId = instancePath,
+                sourcePrefabPath = AssetDatabase.GetAssetPath(assetGo) ?? "",
+                restoredFound = restored != null,
+            });
+
+            Debug.Log($"[UnibridgeTools] {restoredName} を {instanceRoot.name} に戻しました");
+            Debug.Log($"[UnibridgeTools] Prefabを保存しました: {prefabPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] RevertRemovedGameObjectInPrefab failed: {e}");
             Done(1);
             return;
         }
@@ -2632,6 +2979,8 @@ public static class UnibridgeTools
             case "AddPrefabInstanceToPrefab":    return AddPrefabInstanceToPrefab;
             case "DeleteGameObject":            return DeleteGameObject;
             case "DeleteGameObjectInPrefab":    return DeleteGameObjectInPrefab;
+            case "RevertRemovedGameObjectInScene":  return RevertRemovedGameObjectInScene;
+            case "RevertRemovedGameObjectInPrefab": return RevertRemovedGameObjectInPrefab;
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             default:                             return null;

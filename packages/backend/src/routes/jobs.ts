@@ -40,6 +40,17 @@ const structuralEditSchema = z.discriminatedUnion("op", [
     prefabPath: z.string().optional(),
     label: historyLabel,
   }),
+  z.object({
+    name: z.literal("structural-edit"),
+    op: z.literal("revert-removed-gameobject"),
+    // Prefabモードではインスタンスのルート自身を""で表すため空文字も許容する
+    instanceId: z.string(),
+    // 戻す対象。**空だと「どれでもいい」になってしまう**ので必須
+    assetId: z.string().min(1),
+    scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
+    label: historyLabel,
+  }),
 ]);
 
 const otherJobsSchema = z.discriminatedUnion("name", [
@@ -101,6 +112,18 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
             ? "Prefabのルート自身は削除できません"
             : "削除するGameObjectが指定されていません（Hierarchyで選択してください）",
         },
+        400,
+      );
+    }
+    // シーンモードではインスタンスのルートを空で表せない（""はPrefabモードの
+    // ルート自身の意味）。空のまま通すとUnity側でパースに失敗するだけなので入口で断る
+    if (
+      data.op === "revert-removed-gameobject" &&
+      !data.prefabPath &&
+      !data.instanceId
+    ) {
+      return c.json(
+        { error: "戻す先のPrefabインスタンスが指定されていません" },
         400,
       );
     }

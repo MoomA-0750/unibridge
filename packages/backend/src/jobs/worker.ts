@@ -211,42 +211,66 @@ export function startWorker() {
             // 空文字を引数の値として渡すとWindowsの引数変換で消え、次の引数を値として
             // 読んでしまうため、Prefabルート（""）はフラグごと省略する
             // （inspector-dump・apply-editと同じ理由）
-            const unityJob =
-              job.data.op === "add-prefab"
-                ? job.data.prefabPath
-                  ? {
-                      executeMethod: "UnibridgeTools.AddPrefabInstanceToPrefab",
-                      extraArgs: [
-                        "-prefabPath", job.data.prefabPath,
-                        ...(job.data.parentId ? ["-parentPath", job.data.parentId] : []),
-                        "-addPrefabPath", job.data.addPrefabPath,
-                      ],
-                    }
-                  : {
-                      executeMethod: "UnibridgeTools.AddPrefabInstance",
-                      extraArgs: [
-                        "-parentId", job.data.parentId,
-                        "-addPrefabPath", job.data.addPrefabPath,
-                        ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
-                      ],
-                    }
-                : job.data.prefabPath
-                  ? {
-                      executeMethod: "UnibridgeTools.DeleteGameObjectInPrefab",
-                      // 削除ではルート（""）は拒否対象。省略した結果Unity側が
-                      // 「ルート自身は削除できません」を返す形になる
-                      extraArgs: [
-                        "-prefabPath", job.data.prefabPath,
-                        ...(job.data.targetId ? ["-targetPath", job.data.targetId] : []),
-                      ],
-                    }
-                  : {
-                      executeMethod: "UnibridgeTools.DeleteGameObject",
-                      extraArgs: [
-                        "-targetId", job.data.targetId,
-                        ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
-                      ],
-                    };
+            const data = job.data;
+            let unityJob: { executeMethod: string; extraArgs: string[] };
+
+            if (data.op === "add-prefab") {
+              unityJob = data.prefabPath
+                ? {
+                    executeMethod: "UnibridgeTools.AddPrefabInstanceToPrefab",
+                    extraArgs: [
+                      "-prefabPath", data.prefabPath,
+                      ...(data.parentId ? ["-parentPath", data.parentId] : []),
+                      "-addPrefabPath", data.addPrefabPath,
+                    ],
+                  }
+                : {
+                    executeMethod: "UnibridgeTools.AddPrefabInstance",
+                    extraArgs: [
+                      "-parentId", data.parentId,
+                      "-addPrefabPath", data.addPrefabPath,
+                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
+                    ],
+                  };
+            } else if (data.op === "delete-gameobject") {
+              unityJob = data.prefabPath
+                ? {
+                    executeMethod: "UnibridgeTools.DeleteGameObjectInPrefab",
+                    // 削除ではルート（""）は拒否対象。省略した結果Unity側が
+                    // 「ルート自身は削除できません」を返す形になる
+                    extraArgs: [
+                      "-prefabPath", data.prefabPath,
+                      ...(data.targetId ? ["-targetPath", data.targetId] : []),
+                    ],
+                  }
+                : {
+                    executeMethod: "UnibridgeTools.DeleteGameObject",
+                    extraArgs: [
+                      "-targetId", data.targetId,
+                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
+                    ],
+                  };
+            } else {
+              // 隠していたものを1件戻す。Prefabモードではインスタンスのルート自身を
+              // ""で表すので、他の操作と同じくフラグごと省略する
+              unityJob = data.prefabPath
+                ? {
+                    executeMethod: "UnibridgeTools.RevertRemovedGameObjectInPrefab",
+                    extraArgs: [
+                      "-prefabPath", data.prefabPath,
+                      ...(data.instanceId ? ["-instancePath", data.instanceId] : []),
+                      "-assetId", data.assetId,
+                    ],
+                  }
+                : {
+                    executeMethod: "UnibridgeTools.RevertRemovedGameObjectInScene",
+                    extraArgs: [
+                      "-instanceId", data.instanceId,
+                      "-assetId", data.assetId,
+                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
+                    ],
+                  };
+            }
 
             await runUnityJob(unityJob, onLog);
             break;
