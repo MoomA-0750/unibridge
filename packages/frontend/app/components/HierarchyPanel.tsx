@@ -6,6 +6,8 @@ import {
   fetchInspector,
   fetchPrefabs,
   fetchScenes,
+  fetchStructuralEditResult,
+  submitAddPrefabJob,
   submitApplyEditJob,
   submitHierarchyDumpJob,
   submitInspectorDumpJob,
@@ -86,6 +88,39 @@ function TreeNode({
       )}
     </li>
   );
+}
+
+/**
+ * ジョブの完了を待つ（SSEのdoneイベント）。
+ * 進捗ログを使わない短い操作向けの最小版。
+ */
+function awaitJobDone(jobId: string, failMessage: string): Promise<void> {
+  const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
+  return new Promise<void>((resolve, reject) => {
+    es.addEventListener("done", (ev) => {
+      const data = JSON.parse((ev as MessageEvent).data) as {
+        state: "completed" | "failed";
+        reason?: string;
+      };
+      es.close();
+      if (data.state === "completed") resolve();
+      else reject(new Error(data.reason ?? failMessage));
+    });
+    es.addEventListener("error", () => {
+      es.close();
+      reject(new Error("ジョブの進捗ストリームが切断されました"));
+    });
+  });
+}
+
+/** idの一致するノードを木から探す。構造変更で追加されたGameObjectを選ぶのに使う */
+function findNodeById(nodes: GameObjectNode[], id: string): GameObjectNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const hit = findNodeById(node.children, id);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /** キー生成: componentIndexとpropertyPathの組で一意になる */
@@ -733,6 +768,19 @@ export function HierarchyPanel() {
   // ErrorNoticeではなく保存ボタンの近くに出す
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  // 構造的な変更（選択中のGameObjectの配下にPrefabを追加する）
+  const [addPrefabPath, setAddPrefabPath] = useState("");
+  const [addPrefabFilter, setAddPrefabFilter] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<unknown>(null);
+  /**
+   * 追加を実行しなかった理由（先に片付けてほしい前提条件）。
+   * APIや実行の失敗とは別物なので、ErrorNoticeの「予期しないエラー」には流さない
+   */
+  const [addBlockReason, setAddBlockReason] = useState<string | null>(null);
+  /** 追加の結果。「追加したが選択できなかった」も含めてそのまま出す */
+  const [addNotice, setAddNotice] = useState<string | null>(null);
+
   const { requestRecapture } = useAutoPreview();
 
   const loadScenes = useCallback(async () => {
@@ -845,6 +893,76 @@ export function HierarchyPanel() {
       });
     });
     setInspectorDetail(await fetchInspector());
+  };
+
+  /**
+   * 選択中のGameObjectの配下にPrefabを追加する（構造的な変更）。
+   *
+   * 値の編集と決定的に違うのは、**追加されたGameObjectは操作前には
+   * 指しようがない**こと。idは結果として受け取り、Hierarchyを取り直してから
+   * そのidでノードを探して選択する（楽観的更新はしない）。
+   */
+  const addPrefabUnderSelected = async () => {
+    if (!selectedNode || !addPrefabPath || adding) return;
+
+    // 未保存の編集を黙って捨てない。追加すると選択が移りInspectorを取り直すため、
+    // ここで残っている変更は失われる
+    if (pendingEdits.size > 0) {
+      setAddNotice(null);
+      setAddError(null);
+      setAddBlockReason(
+        `未保存の変更が${pendingEdits.size}件あります。先に保存するか破棄してから追加してください`,
+      );
+      return;
+    }
+
+    setAdding(true);
+    setAddError(null);
+    setAddNotice(null);
+    setAddBlockReason(null);
+    try {
+      const job = await submitAddPrefabJob(
+        selectedNode.id,
+        addPrefabPath,
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(job.id, "Prefabの追加ジョブが失敗しました");
+
+      const result = await fetchStructuralEditResult();
+
+      // 構造が変わっているので、表示中のツリーは必ず作り直す。
+      // **Unityにダンプし直させるところまでやる**（`GET /api/hierarchy` は
+      // 最後にダンプされたJSONを読むだけなので、これが無いと追加前のツリーが
+      // 返り、追加したGameObjectが「見つからない」ことになる）
+      const dumpJob = await submitHierarchyDumpJob(
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+      const tree = await fetchHierarchy();
+      setRoots(tree.roots);
+      setDumpedScenePath(tree.scenePath || null);
+      setDumpedPrefabPath(tree.prefabPath || null);
+
+      const added = findNodeById(tree.roots, result.newId);
+      if (added) {
+        setAddNotice(`${result.newName} を追加しました`);
+        await selectNode(added);
+      } else {
+        // **別のものを選ばない。** 選択は追加先のまま残し、選べなかったことを出す
+        setAddNotice(
+          `${result.newName} を追加しましたが、Hierarchyの中に見つけられなかったためInspectorは開けませんでした`,
+        );
+      }
+
+      // 自動再撮影（保存と同じ扱い）。撮影の失敗は追加の成否と関係ないので待たない
+      requestRecapture(tree.scenePath || undefined);
+    } catch (e) {
+      setAddError(e);
+    } finally {
+      setAdding(false);
+    }
   };
 
   const selectNode = async (node: GameObjectNode) => {
@@ -1013,6 +1131,68 @@ export function HierarchyPanel() {
 
       {selectedNode && (
         <div className={styles.inspectorSection}>
+          {/*
+            構造的な変更の入り口。**右クリックメニューにしていない**のは、
+            主要な利用端末がスマホ・タブレットで右クリックが無いため。
+            選択中のGameObjectの直下に置いて、どこに追加されるのかを明示する
+          */}
+          <div className={styles.structuralAddBar}>
+            <label className={styles.structuralAddLabel}>
+              {selectedNode.name} の配下にPrefabを追加
+            </label>
+            <div className={styles.structuralAddRow}>
+              <input
+                type="text"
+                className={styles.inspectorRefFilter}
+                placeholder="絞り込み"
+                value={addPrefabFilter}
+                disabled={adding}
+                onChange={(e) => setAddPrefabFilter(e.target.value)}
+                onKeyDown={stopEnterPropagation}
+              />
+              <select
+                className={styles.inspectorEditInput}
+                value={addPrefabPath}
+                disabled={adding || prefabs.length === 0}
+                onChange={(e) => setAddPrefabPath(e.target.value)}
+                onKeyDown={stopEnterPropagation}
+              >
+                <option value="" disabled>
+                  {prefabs.length === 0 ? "Prefabが見つかりません" : "Prefabを選択"}
+                </option>
+                {prefabs
+                  .filter((p) => {
+                    const q = addPrefabFilter.trim().toLowerCase();
+                    return (
+                      !q ||
+                      p.name.toLowerCase().includes(q) ||
+                      p.assetPath.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((p) => (
+                    <option key={p.assetPath} value={p.assetPath} title={p.assetPath}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                className={styles.uploadButton}
+                onClick={() => void addPrefabUnderSelected()}
+                disabled={adding || !addPrefabPath}
+              >
+                {adding ? "追加中…" : "追加"}
+              </button>
+            </div>
+            {addBlockReason && (
+              <p className={styles.inspectorValidationError} role="alert">
+                {addBlockReason}
+              </p>
+            )}
+            {addNotice && <p className={styles.structuralAddNotice}>{addNotice}</p>}
+            {addError ? <ErrorNotice error={addError} /> : null}
+          </div>
+
           {inspectorRunning && (
             <p className={styles.muted}>
               {selectedNode.name} を取得中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）

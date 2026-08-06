@@ -177,6 +177,41 @@ export function startWorker() {
           break;
         }
 
+        case "structural-edit": {
+          // **前回の結果を必ず消してから走る。** 残っていると、今回が失敗しても
+          // frontendが前回の結果を今回のものとして読む（Quest対応で実際に
+          // 「実行すらされていないのに前回の成功が出る」を踏んでいる）
+          fs.mkdirSync(config.screenshotDir, { recursive: true });
+          fs.rmSync(path.join(config.screenshotDir, "structural-edit.json"), {
+            force: true,
+          });
+
+          await runUnityJob(
+            job.data.prefabPath
+              ? {
+                  executeMethod: "UnibridgeTools.AddPrefabInstanceToPrefab",
+                  // parentIdが""（Prefabルート自身）のときフラグごと省略するのは
+                  // inspector-dump・apply-editと同じ理由（空文字を引数の値として
+                  // 渡すとWindowsの引数変換で消え、次の引数を値として読んでしまう）
+                  extraArgs: [
+                    "-prefabPath", job.data.prefabPath,
+                    ...(job.data.parentId ? ["-parentPath", job.data.parentId] : []),
+                    "-addPrefabPath", job.data.addPrefabPath,
+                  ],
+                }
+              : {
+                  executeMethod: "UnibridgeTools.AddPrefabInstance",
+                  extraArgs: [
+                    "-parentId", job.data.parentId,
+                    "-addPrefabPath", job.data.addPrefabPath,
+                    ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                  ],
+                },
+            onLog
+          );
+          break;
+        }
+
         case "upload-prepare": {
           // 読み取りだけ（採番もアップロードもしない）。実測33秒
           const outcome = await runUploadPrepare(

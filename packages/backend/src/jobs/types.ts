@@ -12,6 +12,7 @@ export type JobName =
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
   | "inspector-dump" // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
   | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
+  | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
   | "upload-execute";// VRChatアバターのビルドとアップロード（Phase 3）
 
@@ -66,6 +67,35 @@ export type ApplyEditJobData = {
   /** 指定時はシーンではなくPrefabアセットを対象にする（Phase 2タスク4） */
   prefabPath?: string;
   edits: PropertyEdit[];
+};
+
+// ---------------------------------------------------------------------------
+// 構造的な変更（GameObjectの追加）
+//
+// 値の編集（apply-edit）と違い、**操作そのものが識別子を変える**。
+// 特に「これから作るもの」は操作前には指せないので、追加されたGameObjectのidは
+// 結果（GET /api/structural-edit/result）として返す。
+//
+// **1リクエスト1操作**にしてある。複数の構造変更を1バッチで受けると、
+// 各操作が「どの時点のツリーに対する指定なのか」を持ち回る必要が出てくる。
+// 1操作なら「成功して保存」か「何も書かずに失敗」の2択にしかならず、
+// Phase 2からの「1件でも失敗したら全体を保存しない」がそのまま成り立つ。
+// ---------------------------------------------------------------------------
+
+export type StructuralEditJobData = {
+  name: "structural-edit";
+  /** いまは追加のみ。削除・コンポーネント操作は別の縦切り */
+  op: "add-prefab";
+  /**
+   * 追加先の親。シーンモードはGlobalObjectId（必須）、
+   * Prefabモードはヒエラルキーパス（ルート自身は""）
+   */
+  parentId: string;
+  /** 追加するPrefabアセットのパス e.g. "Assets/Foo/Costume.prefab" */
+  addPrefabPath: string;
+  scenePath?: string;
+  /** 指定時はシーンではなくPrefabアセットを対象にする（入れ子Prefabになる） */
+  prefabPath?: string;
 };
 
 export type FbxImportJobData = {
@@ -154,5 +184,6 @@ export type AnyJobData =
   | HierarchyDumpJobData
   | InspectorDumpJobData
   | ApplyEditJobData
+  | StructuralEditJobData
   | UploadPrepareJobData
   | UploadExecuteJobData;

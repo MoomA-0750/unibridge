@@ -42,11 +42,31 @@ const submitSchema = z.discriminatedUnion("name", [
       value: z.string(),
     })).min(1),
   }),
+  z.object({
+    name: z.literal("structural-edit"),
+    op: z.literal("add-prefab"),
+    // Prefabモードではルート自身を""で表すため空文字も許容する
+    // （シーンモードで空の場合はハンドラ側で400にする）
+    parentId: z.string(),
+    addPrefabPath: z.string().min(1),
+    scenePath: z.string().optional(),
+    prefabPath: z.string().optional(),
+  }),
 ]);
 
 /** ジョブ投入 */
 jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
   const data = c.req.valid("json");
+
+  // シーンには「ルート直下に追加」がまだ無いので、追加先の指定は必須。
+  // Unityを起動してから失敗させると数十秒待たせることになるので入口で止める
+  if (data.name === "structural-edit" && !data.prefabPath && !data.parentId) {
+    return c.json(
+      { error: "追加先のGameObjectが指定されていません（Hierarchyで選択してください）" },
+      400,
+    );
+  }
+
   const job = await unityQueue.add(data.name, data);
   return c.json({ id: job.id, name: data.name, status: "queued" }, 201);
 });

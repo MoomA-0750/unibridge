@@ -12,6 +12,7 @@ import type {
   PropertyEdit,
   ScenesResponse,
   SetCurrentProjectResponse,
+  StructuralEditResult,
   SubmitJobResponse,
   UnityStatusResponse,
   UploadBuildTarget,
@@ -372,5 +373,38 @@ export function submitApplyEditJob(
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({ name: "apply-edit", targetId, edits, scenePath, prefabPath }),
+  });
+}
+
+/**
+ * 構造的な変更（GameObjectの追加）のジョブを投入する。
+ *
+ * **1リクエスト1操作**（値の編集と違いバッチにしない）。
+ * parentIdはシーンモードではGlobalObjectId、Prefabモードでは
+ * ヒエラルキーパス（ルート自身は""）。
+ */
+export function submitAddPrefabJob(
+  parentId: string,
+  addPrefabPath: string,
+  scenePath?: string,
+  prefabPath?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "structural-edit",
+      op: "add-prefab",
+      parentId,
+      addPrefabPath,
+      scenePath,
+      prefabPath,
+    }),
+  });
+}
+
+/** 直近の構造的な変更の結果（追加されたGameObjectのid）を読む */
+export function fetchStructuralEditResult(): Promise<StructuralEditResult> {
+  return request<StructuralEditResult>("/api/structural-edit/result", {
+    cache: "no-store",
   });
 }

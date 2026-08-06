@@ -1669,6 +1669,235 @@ public static class UnibridgeTools
         Done(0);
     }
 
+    // =========================================================================
+    // 構造的な変更（GameObjectの追加）
+    //
+    // これまでの編集（ApplyGameObjectEdit）は「既に存在する対象」に値を書くだけで、
+    // 対象は GlobalObjectId（シーン）かヒエラルキーパス（Prefab）で必ず指せた。
+    // 構造的な変更は**これから作るものを操作前には指せない**のが決定的に違う。
+    // そこで、**操作の結果として新しいidを返す**（structural-edit.json）。
+    //
+    // 1リクエスト1操作。複数の構造変更をまとめて受け取らないので、
+    // 「1件でも失敗したら全体を保存しない」（Phase 2からの方針）は
+    // 「成功して保存」か「何も書かずに失敗」の2択として自明に成り立つ。
+    // =========================================================================
+
+    [Serializable]
+    private class StructuralEditResult
+    {
+        public bool ok;
+        public string op;
+        /// <summary>追加されたGameObjectのid。シーンはGlobalObjectId、Prefabはヒエラルキーパス</summary>
+        public string newId;
+        public string newName;
+        public string parentId;
+        /// <summary>追加したPrefabアセットのパス</summary>
+        public string addedPrefabPath;
+        /// <summary>シーンモードのみ</summary>
+        public string scenePath;
+        /// <summary>Prefabモードのみ（編集対象のPrefab）</summary>
+        public string prefabPath;
+    }
+
+    private static void WriteStructuralEditResult(StructuralEditResult result)
+    {
+        string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
+                     ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(
+            Path.Combine(dir, "structural-edit.json"),
+            JsonUtility.ToJson(result, true));
+    }
+
+    /// <summary>追加するPrefabアセットを読む。Prefabでなければ例外</summary>
+    private static GameObject LoadPrefabAssetToAdd(string assetPath)
+    {
+        if (string.IsNullOrEmpty(assetPath))
+            throw new Exception("追加するPrefabのパスが指定されていません");
+
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+        if (prefab == null)
+            throw new Exception($"追加するPrefabが見つかりません: {assetPath}");
+        if (PrefabUtility.GetPrefabAssetType(prefab) == PrefabAssetType.NotAPrefab)
+            throw new Exception($"Prefabアセットではありません: {assetPath}");
+
+        return prefab;
+    }
+
+    /// <summary>
+    /// Prefabアセットの中に自分自身（またはそれをベースに持つVariant・自分を含む
+    /// 入れ子Prefab）を入れようとしていないか調べる。
+    ///
+    /// これを通すとPrefabが循環参照になる。Unityが何をするかに任せず、
+    /// **1バイトも書く前に**理由を付けて止める。依存の再帰的な集合で見るので、
+    /// 「Variantのベース」「入れ子の入れ子」も同じ1つの判定で拾える。
+    /// </summary>
+    private static void EnsureNoPrefabCycle(string editedPrefabPath, string addedPrefabPath)
+    {
+        if (string.Equals(editedPrefabPath, addedPrefabPath, StringComparison.Ordinal))
+            throw new Exception($"編集中のPrefab自身は追加できません（循環参照になります）: {addedPrefabPath}");
+
+        string[] deps = AssetDatabase.GetDependencies(addedPrefabPath, true);
+        if (deps.Any(d => string.Equals(d, editedPrefabPath, StringComparison.Ordinal)))
+        {
+            throw new Exception(
+                $"{addedPrefabPath} は編集中のPrefab（{editedPrefabPath}）を参照しているため追加できません（循環参照になります）");
+        }
+    }
+
+    /// <summary>
+    /// Prefabをインスタンス化して親の配下に置く。
+    ///
+    /// **名前は必ず兄弟の中で一意にする。** Prefabモードのidはヒエラルキーパス
+    /// （名前ベース）なので、同名の兄弟ができると Transform.Find が先頭しか
+    /// 返せなくなり、以後その2つを区別して指せなくなる。Unity本体が複製時に
+    /// やっているのと同じ処理（GameObjectUtility.EnsureUniqueNameForSibling）。
+    /// </summary>
+    private static GameObject InstantiatePrefabUnder(GameObject prefabAsset, Transform parent)
+    {
+        var instance = PrefabUtility.InstantiatePrefab(prefabAsset, parent) as GameObject;
+        if (instance == null)
+            throw new Exception("Prefabのインスタンス化に失敗しました");
+
+        GameObjectUtility.EnsureUniqueNameForSibling(instance);
+        return instance;
+    }
+
+    // -------------------------------------------------------------------------
+    // シーン上の指定GameObjectの配下にPrefabを追加する
+    // 呼び出し: -executeMethod UnibridgeTools.AddPrefabInstance
+    //           [-scenePath Assets/Scene/foo.unity] -parentId <GlobalObjectId>
+    //           -addPrefabPath Assets/Foo.prefab
+    // -------------------------------------------------------------------------
+    public static void AddPrefabInstance()
+    {
+        try
+        {
+            TryLoadScene(out string loadedScene);
+
+            string parentId = GetArg("-parentId");
+            string addPrefabPath = GetArg("-addPrefabPath");
+            if (string.IsNullOrEmpty(parentId))
+            {
+                Debug.LogError("[UnibridgeTools] -parentId not specified");
+                Done(1);
+                return;
+            }
+
+            GameObject prefabAsset = LoadPrefabAssetToAdd(addPrefabPath);
+
+            if (!GlobalObjectId.TryParse(parentId, out GlobalObjectId gid))
+                throw new Exception($"GlobalObjectIdのパースに失敗: {parentId}");
+
+            var parent = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+            if (parent == null)
+                throw new Exception($"追加先のGameObjectが見つかりません: {parentId}");
+
+            GameObject instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
+
+            var scene = EditorSceneManager.GetActiveScene();
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+
+            // **idを取るのは保存より後**。保存前のGameObjectはまだファイル上の
+            // localFileIdを持たないため、先に取るとダンプ側のidと一致しない
+            string newId = GlobalObjectId.GetGlobalObjectIdSlow(instance).ToString();
+
+            WriteStructuralEditResult(new StructuralEditResult
+            {
+                ok = true,
+                op = "add-prefab",
+                newId = newId,
+                newName = instance.name,
+                parentId = parentId,
+                addedPrefabPath = addPrefabPath,
+                scenePath = loadedScene ?? scene.path,
+                prefabPath = "",
+            });
+
+            Debug.Log($"[UnibridgeTools] {addPrefabPath} を {parent.name} の配下に追加しました: {instance.name}");
+            Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] AddPrefabInstance failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Prefabアセット内の指定GameObjectの配下にPrefabを追加する（入れ子Prefabになる）
+    // 呼び出し: -executeMethod UnibridgeTools.AddPrefabInstanceToPrefab
+    //           -prefabPath Assets/Bar.prefab [-parentPath Armature/Hips]
+    //           -addPrefabPath Assets/Foo.prefab
+    // -------------------------------------------------------------------------
+    public static void AddPrefabInstanceToPrefab()
+    {
+        GameObject root = null;
+        try
+        {
+            string prefabPath = GetArg("-prefabPath");
+            string addPrefabPath = GetArg("-addPrefabPath");
+            if (string.IsNullOrEmpty(prefabPath))
+            {
+                Debug.LogError("[UnibridgeTools] -prefabPath not specified");
+                Done(1);
+                return;
+            }
+            // 空文字を引数の値として渡すとWindowsの引数変換で消えるため、
+            // frontend/backendはPrefabルート（""）のときフラグごと省略する
+            string parentPath = GetArg("-parentPath") ?? "";
+
+            GameObject prefabAsset = LoadPrefabAssetToAdd(addPrefabPath);
+            EnsureNoPrefabCycle(prefabPath, addPrefabPath);
+
+            root = PrefabUtility.LoadPrefabContents(prefabPath);
+            GameObject parent = parentPath.Length == 0
+                ? root
+                : root.transform.Find(parentPath)?.gameObject;
+            if (parent == null)
+                throw new Exception($"追加先のGameObjectが見つかりません: {parentPath}");
+
+            GameObject instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
+
+            PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+
+            // Prefabモードのidはヒエラルキーパス。名前を一意にしてあるので、
+            // 次回のダンプが作るパスと必ず一致する
+            string newId = parentPath.Length == 0
+                ? instance.name
+                : parentPath + "/" + instance.name;
+
+            WriteStructuralEditResult(new StructuralEditResult
+            {
+                ok = true,
+                op = "add-prefab",
+                newId = newId,
+                newName = instance.name,
+                parentId = parentPath,
+                addedPrefabPath = addPrefabPath,
+                scenePath = "",
+                prefabPath = prefabPath,
+            });
+
+            Debug.Log($"[UnibridgeTools] {addPrefabPath} を {parent.name} の配下に追加しました: {instance.name}");
+            Debug.Log($"[UnibridgeTools] Prefabを保存しました: {prefabPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] AddPrefabInstanceToPrefab failed: {e}");
+            Done(1);
+            return;
+        }
+        finally
+        {
+            if (root != null) PrefabUtility.UnloadPrefabContents(root);
+        }
+        Done(0);
+    }
+
     // -------------------------------------------------------------------------
     // 利用可能なシーン一覧を JSON で出力する
     // 呼び出し: -executeMethod UnibridgeTools.ListScenes
@@ -2179,6 +2408,8 @@ public static class UnibridgeTools
             case "DumpPrefabGameObjectDetail":   return DumpPrefabGameObjectDetail;
             case "ApplyGameObjectEdit":          return ApplyGameObjectEdit;
             case "ApplyPrefabGameObjectEdit":    return ApplyPrefabGameObjectEdit;
+            case "AddPrefabInstance":            return AddPrefabInstance;
+            case "AddPrefabInstanceToPrefab":    return AddPrefabInstanceToPrefab;
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             default:                             return null;

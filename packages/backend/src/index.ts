@@ -13,6 +13,7 @@ import { vpmRouter } from "./routes/vpm.js";
 import { hierarchyRouter } from "./routes/hierarchy.js";
 import { inspectorRouter } from "./routes/inspector.js";
 import { prefabsRouter } from "./routes/prefabs.js";
+import { structuralEditRouter } from "./routes/structural-edit.js";
 import { unityRouter } from "./routes/unity.js";
 import { uploadRouter } from "./routes/upload.js";
 import { startWorker } from "./jobs/worker.js";
@@ -74,6 +75,7 @@ app.route("/api/scenes", scenesRouter);
 app.route("/api/hierarchy", hierarchyRouter);
 app.route("/api/inspector", inspectorRouter);
 app.route("/api/prefabs", prefabsRouter);
+app.route("/api/structural-edit", structuralEditRouter);
 app.route("/api/unity", unityRouter);
 app.route("/api/upload", uploadRouter);
 

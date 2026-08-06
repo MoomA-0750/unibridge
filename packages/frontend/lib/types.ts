@@ -280,6 +280,26 @@ export type PropertyEdit = {
   value: string;
 };
 
+/**
+ * `GET /api/structural-edit/result` — 構造的な変更（GameObjectの追加）の結果。
+ *
+ * **`newId` を返すのがこのAPIの存在理由。** 値の編集と違い、追加された
+ * GameObjectは操作前には存在せず指しようがないので、idは結果として受け取る。
+ * 取り直したHierarchyの中からこのidでノードを探して選択する。
+ */
+export type StructuralEditResult = {
+  ok: boolean;
+  op: "add-prefab";
+  /** シーンモードはGlobalObjectId、Prefabモードはヒエラルキーパス */
+  newId: string;
+  /** 同名の兄弟がいた場合は一意化されているので、指定した名前と違うことがある */
+  newName: string;
+  parentId: string;
+  addedPrefabPath: string;
+  scenePath: string;
+  prefabPath: string;
+};
+
 // ---------------------------------------------------------------------------
 // VRChatアバターのアップロード（Phase 3）
 //
