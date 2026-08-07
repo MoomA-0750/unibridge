@@ -9,51 +9,141 @@ Unity アバター編集 Web UI リモートクライアント。
 
 unibridge は、Unity エディタをリモートで操作し、VRChatアバターの編集・VPMパッケージ管理・ファイル管理・Git操作を行うための Web アプリケーションです。Tailscale を利用し、外出先からスマートフォンやタブレットを使って自宅内マシン上で動作する Unity を操作することを目的としています。
 
-## 現在のステータス（2026-07-27）
+## 現在のステータス（2026-08-07）
 
-- **frontend は未着手**: Next.js（React）で新規構築予定。タイリング/ドッキングUIのエコシステムの厚さを重視して選定した
-- **backend（Hono/BullMQ/vrcget/git連携）は前身`boxport`から引き継ぎ、Phase 0で動作確認済み**: to-fu（Windows）実機で全モジュールを検証し、流用判定を確定させた。結果は [`dev/active/phase0-backend-verify/tasks.md`](dev/active/phase0-backend-verify/tasks.md)（判定）と [`findings.md`](dev/active/phase0-backend-verify/findings.md)（実測ログ）を参照
-  - 破棄と判定したのは `routes/files.ts` のみ（大容量バイナリのアップロード/ダウンロードが未実装のため作り直し）。残りは「そのまま流用」または「原因特定済みの改修」
-- 要件・仕様（EARS記法によるPhase 1 Spec含む）の一次情報源はこのリポジトリではなくObsidian Vault側 `Human/Projects/Unibridge.md`。このリポジトリはコード＋作業メモリ、Vaultが索引・意思決定ログという役割分担
+ブラウザから**アバターを編集してVRChatにアップロードするところまで**通っています。
 
-## アーキテクチャ（前身`boxport`からの引き継ぎ、frontendはNext.jsで新規構築）
+| できること | 補足 |
+|---|---|
+| Hierarchy / Inspector の表示 | シーンとPrefabの両方 |
+| プロパティの編集 | 数値・真偽・文字列・Vector/Quaternion/Color・Enum・LayerMask・**参照（マテリアル等）** |
+| BlendShapeの検索・絞り込み | 「変更あり」だけに絞れる |
+| プレビューの撮影 | 編集したら自動で撮り直す（既定ON） |
+| **構造的な変更** | Prefabの追加 / GameObjectの削除 |
+| **操作履歴と巻き戻し** | 書き込む操作のたびに直前のファイルを控え、その時点へ戻せる |
+| **隠しているものを1件だけ戻す** | Prefabの削除オーバーライド（GameObject・コンポーネント） |
+| VRChatへのアップロード | 新規・上書き、PC / Quest(Android) |
+| ファイル・Git・VPM | 一覧/アップロード/ダウンロード、commit/push/pull/チェックアウト、パッケージ更新 |
+
+要件・仕様・意思決定ログの一次情報源はこのリポジトリではなくObsidian Vault側 `Human/Projects/Unibridge.md` です。このリポジトリはコード＋作業メモリ（`dev/active/*`）という役割分担になっています。
+
+## アーキテクチャ
 
 ```text
 ブラウザ（スマホ / タブレット / PC）
-    ↓ (Tailscale 経由)
+    ↓ (Tailscale 経由・ポート3000)
 unibridge Web UI
-    ├── フロントエンド (Next.js、未着手)
-    └── バックエンド API (Hono / Node.js、boxportから引き継ぎ・Phase 0で検証済み)
-            ├── ジョブキュー (BullMQ + Redis)
+    ├── フロントエンド (Next.js / dockview、:3000)
+    │       └── /api/* を backend へリライトして中継（CORS不要・端末からは3000番だけ見える）
+    └── バックエンド API (Hono / Node.js、:3001)
+            ├── ジョブキュー (BullMQ + Redis、同時実行数1)
+            ├── 操作履歴（書き込むジョブの直前のファイルを控える）
             └── Unity プロセス制御
                     ↓ (HTTP / ローカルループバック)
                 常駐 Unity Editor (UnibridgeTools.cs)
 ```
 
-## セットアップ
+---
 
-### 必須環境
+# 起動と停止
 
-- **Node.js**: v18 以上
-- **pnpm**: パッケージマネージャ
-- **Docker**: Redis (ジョブキュー用) の実行に必要
-- **Unity**: 2022.3.x 推奨 (Vulkan 対応環境)
-- **vrcget**: VRChat Package Manager操作用CLI
+## 必要なもの
 
-### インストール
+- **Node.js** v18 以上 / **pnpm**
+- **Redis**（Docker または Podman で動かす）
+- **Unity** 2022.3.x（Vulkan対応環境）
+- **vrcget**（VPM操作用CLI。使わないならパッケージ画面だけが動きません）
+
+## 初回だけ
 
 ```bash
 pnpm install
+cp packages/backend/.env.example packages/backend/.env   # 環境に合わせて編集（後述「設定」）
 ```
 
-### 開発用サーバーの起動（現時点はbackendのみ）
+Unityプロジェクト側の準備は後述の「Unity 側の準備」を参照してください（`UnibridgeTools.cs` の配置）。
+
+## 起動
+
+**上から順に。1と2は別々に落とせます。**
 
 ```bash
-pnpm docker:up   # Redis起動
-pnpm dev         # backend起動（http://localhost:3001）
+# 1. Redis（ジョブキュー）
+pnpm docker:up                    # Docker の場合
+podman start unibridge-redis      # Podman の場合（初回は下の補足を参照）
+
+# 2. backend + frontend をまとめて起動
+pnpm dev                          # backend :3001 / frontend :3000
+
+#    個別に起動したい場合
+pnpm dev:backend                  # :3001
+pnpm dev:frontend                 # :3000
 ```
 
-- **Docker 停止**: `pnpm docker:down`
+ブラウザで **http://localhost:3000** を開きます。スマホ・タブレットからは同じLANか
+Tailscale経由で `http://<ホスト名>:3000`（例: `http://general-console.tailnet.example:3000`）。
+**3001番は開かなくて構いません**（frontendが `/api/*` を中継するため、端末から見えるのは3000番だけです）。
+
+**この時点ではUnityは起動しません。** Unityが起きるのはプロジェクト一覧の
+**「Unityで開く」**を押したときです（初回は起動に20〜25秒）。
+
+生きているか確かめる:
+
+```bash
+curl localhost:3001/api/unity/status     # {"state":"stopped"|"starting"|"running", ...}
+curl localhost:3000/api/unity/status     # frontend経由でも同じ結果が返る（中継の確認）
+```
+
+<details>
+<summary>Podmanでコンテナを作っていない場合（初回）</summary>
+
+```bash
+podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis:7-alpine
+```
+</details>
+
+## 停止
+
+**止めたいものによって手順が違います。** とくにUnity（約2GB）はアプリを止めなくても単体で落とせます。
+
+| 止めたいもの | やり方 | 補足 |
+|---|---|---|
+| **Unityだけ** | ヘッダの **「Unityを閉じる」** | メモリ約2GBが解放される。次の操作で自動的に起動し直す |
+| 同上（CLIから） | `curl -X POST localhost:3001/api/projects/current/close` | 画面を開いていないときはこちら |
+| 同上（放置） | 何もしない | 無操作10分（`UNITY_DAEMON_IDLE_MS`）で自動終了する |
+| **開発サーバー** | `pnpm dev` を実行した端末で **Ctrl+C** | backendとfrontendが両方止まる。**常駐Unityは道連れにならないことがある**（下の注意を参照） |
+| **Redis** | `pnpm docker:down` / `podman stop unibridge-redis` | Docker Composeの構成ではボリュームに保存されるので、積まれていたジョブは残る |
+
+### 止めるときの注意
+
+- **実行中のジョブがあるときにbackendを止めない・backendのコードを保存しない。**
+  開発サーバーは `tsx watch` なので、ファイルを保存すると再起動します。実行中のジョブがあると
+  BullMQがそれを**頭から実行し直し**、先に起動していたUnityが**孤児として残る**ことがあります。
+  ジョブが動いているかは画面の進捗表示か `curl localhost:3001/api/jobs` で分かります。
+- 孤児が残った場合は、プロセスを確認して終了させてください。
+
+  ```bash
+  ps -eo pid,etime,comm | grep -i unity     # 残っているUnityを探す
+  kill <PID>
+  ```
+
+  **`pkill -f` / `pgrep -f` は使わないこと**（パターンが自分自身のコマンドラインにも一致します）。
+- **開発サーバーを止めても常駐Unityが残ることがあります。** backendには終了時に常駐を
+  片付ける処理が入っていません。同じ端末での `Ctrl+C` は同じプロセスグループに信号が届くので
+  一緒に落ちることが多いのですが、`kill <pid>` で止めた場合や別セッションから起動していた場合は
+  残ります。**確実に解放したいときは先に「Unityを閉じる」を押してください**（約2GBのメモリ）。
+- アップロード中（数分かかります）は止めないでください。VRChat側に中途半端な状態が残ります。
+
+### 繋がらないとき
+
+| 症状 | 見るところ |
+|---|---|
+| 画面が真っ白／`/api/*` が404 | backendが起きているか（`curl localhost:3001/api/unity/status`） |
+| 操作が20秒待たされる | 常駐Unityが落ちている。正常（起動し直している） |
+| ジョブが積まれたまま進まない | Redisは起きているか。workerは**同時実行数1**なので、長い操作（アップロード等）の後ろで待っている場合もある |
+| **3000番に繋がらないのに「Another next dev server is already running」と言われる** | 前のNext.jsのプロセスが残って**ロックだけ持っている**状態。表示されたPIDを `kill -9 <PID>` で落とし、`packages/frontend/.next/dev/lock` を消してから起動し直す |
+
+---
 
 ## 設定
 
@@ -62,14 +152,23 @@ pnpm dev         # backend起動（http://localhost:3001）
 主な設定項目:
 - `PORT`: バックエンドのポート番号 (デフォルト: 3001)
 - `UNITY_EDITOR_PATH`: Unity.exe / unity-editor の実行ファイルパス
-- `PROJECTS_ROOT`: Unity プロジェクトが格納されているルートディレクトリ
+- `PROJECTS_ROOT`: Unity プロジェクトが格納されているルートディレクトリ（この下の `Assets/` を持つディレクトリが一覧に出る）
+- `SCREENSHOT_DIR`: プレビュー画像とUnityが書く結果JSONの置き場所
 - `REDIS_HOST`, `REDIS_PORT`: Redis の接続情報
+- `GITEA_BASE_URL`, `GITEA_TOKEN`: Gitea連携（使わない場合は未設定でよい）
 
 常駐Unity（後述）の設定:
 - `UNITY_DAEMON_ENABLED`: `false` にすると常駐を使わず、操作のたびにUnityを起動する従来方式に戻る（デフォルト: 有効）
 - `UNITY_DAEMON_IDLE_MS`: 無操作でこの時間が過ぎたら常駐を終了させる（デフォルト: 600000 = 10分）
 - `UNITY_DAEMON_STARTUP_TIMEOUT_MS`: 常駐の起動完了を待つ上限（デフォルト: 300000 = 5分）
 - `UNITY_DAEMON_REQUEST_TIMEOUT_MS`: 1操作あたりの上限（デフォルト: 300000 = 5分）
+
+操作履歴の設定:
+- `HISTORY_DIR`: 控えの置き場所（デフォルト: `PROJECTS_ROOT/.unibridge-history`）。**Unityプロジェクトの中には置かないこと**（`.meta` が生えるため）
+- `HISTORY_MAX_ENTRIES`: 保持する履歴の件数（デフォルト: 200）。超えた分は古い方から控えのファイルごと消える
+
+backendを別ホストで動かす場合のみ、frontend側に `UNIBRIDGE_BACKEND_ORIGIN` を設定します
+（既定は `http://127.0.0.1:3001`）。
 
 ## Unity 側の準備
 
@@ -83,7 +182,6 @@ VRChatアバターのアップロードを使う場合は、同じフォルダ�
 も配置します（VRChat SDKが入っていないプロジェクトでは何もしません）。
 アップロードは常駐Unityではなく専用のプロセスで動き、**一度Unityの画面から
 VRChat SDKにログインしてあること**が前提です（unibridgeは認証情報を保持しません）。
-※ブラウザからの操作はまだ繋がっていません（実装中）。
 
 ## Unityの常駐について
 
@@ -93,10 +191,11 @@ Unity操作は**起動しっぱなしのUnityにHTTPで指示を投げる**方�
 
 | 操作 | 毎回起動していた頃 | 常駐方式 |
 |---|---|---|
-| Hierarchy取得 | 約25秒 | **0.40秒** |
+| Hierarchy取得 | 約25秒 | **0.30秒** |
 | Inspector取得 | 約25秒 | **0.41秒** |
 | プロパティ編集 | 約25秒 | **0.50秒** |
-| プレビュー撮影 | 約25秒 | **0.55秒** |
+| プレビュー撮影 | 約25秒 | **0.55〜3.0秒**（シーンの重さによる） |
+| GameObjectの追加・削除 | — | **0.41〜0.77秒** |
 
 常駐Unityは**約2GBのメモリを占有する**ため、`UNITY_DAEMON_IDLE_MS`（デフォルト10分）
 使われなければ自動的に終了し、次の操作で起動し直します（その回だけ20秒ほどかかります）。
@@ -116,8 +215,8 @@ Unity操作は**起動しっぱなしのUnityにHTTPで指示を投げる**方�
 
 | 画面 | URL | パネル |
 |---|---|---|
-| 管理 | `/` | プロジェクト / ファイル / パッケージ (VPM) / Git |
-| Unityで編集 | `/project/[id]` | Hierarchy / プレビュー / ファイル / Git |
+| 管理 | `/` | プロジェクト / ファイル / パッケージ (VPM) / Git / 履歴 |
+| Unityで編集 | `/project/[id]` | Hierarchy / プレビュー / アップロード / ファイル / Git / 履歴 |
 
 管理画面の操作（git pull・チェックアウト・ファイルのアップロード・VPM操作）は
 **どれも常駐Unityを落とします**。先に起動しても捨てることになるので、Unityの起動は
@@ -163,6 +262,54 @@ OFFにしてください。設定はブラウザのlocalStorageに保存され�
 連続して編集した場合、撮影は600ms のデバウンスでまとめられ、撮影中に来た要求は
 「終わったらもう1回だけ」に畳まれます（backendのworkerは同時実行数1なので、
 撮影ジョブを積み増すとHierarchy取得やInspector取得まで詰まるため）。
+
+## 構造的な変更（追加・削除）
+
+Hierarchyで選んだGameObjectに対して、**Prefabの追加**と**GameObjectの削除**ができます。
+どちらも1リクエスト1操作で、成功して保存されるか、何も書かずに失敗するかのどちらかです。
+
+削除には**取り消しがありません**（Unity本体のUndoは効きません）。戻す手段は次の2つです:
+
+- **操作履歴からの巻き戻し**（後述）… ファイル1本を、その操作の直前の状態へ戻す
+- **隠しているものを1件だけ戻す**（後述）… Prefab由来のものを消した場合のみ
+
+削除は消す対象によって**意味が3通りに分かれます**。画面には毎回どれだったかを出します:
+
+| 種類 | 何が起きたか |
+|---|---|
+| 実体が消えた | そのGameObjectがファイルから消えた |
+| 追加の取り消し | 自分で追加したものを消した（追加のオーバーライドごと消える） |
+| **Prefabに残っている** | **Prefabアセットには残っていて、ここでは出さないという指定が増えただけ**（同じPrefabを使う他の場所には影響しません） |
+
+## 操作履歴と巻き戻し
+
+**ファイルを書き換える操作のたびに、その直前のファイルを控えています。**
+対象は値の編集・構造的な変更・アップロード（成功時にblueprintIdをシーンへ書くため）と、
+巻き戻し自体（戻したのを戻せます）。履歴パネルの行を開くと **「この操作の直前に戻す」** が出ます。
+
+- **粒度はファイル単位**です。ある操作の直前に戻すと、**そのファイルへのそれ以降の変更もまとめて失われます**。
+  確認の画面に失う件数を出します
+- 押せない行にはボタンを出さず、理由を出します（控えが無い／控えのファイルが消えた／
+  対象ファイルが無い／すでにその状態）
+- 管理画面（`/`）からも巻き戻せます（巻き戻しにUnityは要りません）。ただしその画面では
+  Hierarchyやプレビューを取り直さないので、そう画面に書いてあります
+- git pull・チェックアウト・VPM操作・ファイルのアップロードは記録の対象外ですが、
+  **そこで外から書き換わったことは検知して印を付けます**
+
+## 隠しているものを1件だけ戻す
+
+Prefab由来のGameObjectやコンポーネントを削除すると、実体はPrefabアセットに残ったまま
+**「ここでは出さない」というオーバーライド**が増えます。これらは**ツリーにもInspectorにも
+出てこない**ので、Hierarchyパネルのツリーの下に一覧として出しています。
+
+- 出るのは**Prefabに実体が残っているものだけ**です（実体ごと消したものや、
+  追加を取り消したものは出ません。それらは履歴から巻き戻します）
+- **戻せるのは1件だけ**で、そのあとにした他の変更は失われません
+  （履歴からの巻き戻しはファイルごと時間を戻すので、後の変更も一緒に失われます）
+- 戻したあとは、GameObjectなら**戻ったもの自身**を、コンポーネントなら
+  **それが付いていたGameObject**を選びます
+- **コンポーネントの削除はunibridgeにはまだありません**。コンポーネントがここに出るのは、
+  Unity本体で消した場合です
 
 ---
 
