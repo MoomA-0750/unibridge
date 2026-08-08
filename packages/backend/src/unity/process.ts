@@ -5,6 +5,7 @@ import path from "path";
 import { StringDecoder } from "string_decoder";
 import { config } from "../config.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
+import { describeSyncResult, syncEditorScripts } from "../projects/editor-scripts.js";
 import { extractUnityLogExcerpt } from "./log.js";
 import {
   editorScriptPath,
@@ -111,34 +112,41 @@ export type UnityRunResult = {
 };
 
 /**
- * `-executeMethod` で呼ぶクラスの .cs がプロジェクトに置かれているか確かめる。
+ * `-executeMethod` で呼ぶクラスの .cs を、配布元と同じ中身に揃えてから先へ進む。
  *
- * 置き忘れていると、Unityは**正常に起動しきったうえで**クラスが見つからずに終了する。
- * 常駐は待ち受けが立たないまま起動失敗と判定されるが、その頃には20〜30秒経っており、
- * しかもUnityのログに残る原因は
+ * プロジェクト選択時にも揃えているが、ここでも見る。**選択は一度きりでも
+ * backendの再起動やスクリプトの更新はその後に起きる**ので、ここを最後の砦にする。
+ * 中身が同じなら書かないので、揃っている限り数ミリ秒で通過する。
+ *
+ * 揃えられなかった場合はUnityを起こさずに止める。置き忘れていると、Unityは
+ * **正常に起動しきったうえで**クラスが見つからずに終了し、常駐は待ち受けが
+ * 立たないまま起動失敗と判定される。その頃には20〜30秒経っており、
+ * Unityのログに残る原因は
  *
  *   executeMethod class 'UnibridgeTools' could not be found.
  *
- * の1行だけで、当時のログ抜粋はこれを拾えずアロケータ統計を並べていた
- * （実際にこれで詰まった。本番プロジェクト側にだけ置き忘れていた）。
- * ファイルの有無は0秒で分かるので、Unityを起こす前にここで止める。
- *
- * 常駐・毎回起動のどちらもここを通り、UnibridgeTools / UnibridgeUpload の
- * 両方を同じ規則（`Assets/Editor/<クラス名>.cs`）で見る。
+ * の1行だけだった（実際にこれで詰まった）。
  */
 function requireEditorScript(projectPath: string, executeMethod: string): void {
   const className = executeMethod.split(".")[0];
   const scriptPath = editorScriptPath(projectPath, className);
+
+  const result = syncEditorScripts(projectPath);
+  const summary = describeSyncResult(result);
+  if (summary) console.log(`[Unity] Unity側スクリプト: ${summary}`);
+
   if (fs.existsSync(scriptPath)) return;
 
+  const failure = result.failed.find((f) => f.name === `${className}.cs`);
   const extra =
     className === "UnibridgeUpload"
       ? "（VRChatへのアップロードに必要です）"
       : "（Unityを使う操作すべてに必要です）";
 
   throw new Error(
-    `Unityの操作に必要な ${className}.cs がプロジェクトに置かれていません${extra}。` +
-      `unibridgeの unity-editor/${className}.cs を ${scriptPath} へコピーしてください`
+    `Unityの操作に必要な ${className}.cs をプロジェクトへ配置できませんでした${extra}: ` +
+      `${scriptPath}` +
+      (failure ? `（理由: ${failure.reason}）` : "")
   );
 }
 

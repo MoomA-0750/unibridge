@@ -17,12 +17,13 @@ export type Project = {
   /** Assets/ の最終更新日時（ISO 8601） */
   lastModified: string;
   /**
-   * `Assets/Editor/UnibridgeTools.cs` が置かれているか。
-   * 置かれていないとUnityを使う操作が1つもできない
+   * `Assets/Editor/UnibridgeTools.cs` が配布元と同じ中身で置かれているか。
+   * 配置はプロジェクトを選んだ時点でbackendが行うので、false は
+   * 「まだ選んでいない」か「配置に失敗した」のどちらか
    */
-  toolsInstalled: boolean;
-  /** `Assets/Editor/UnibridgeUpload.cs` が置かれているか（VRChatへのアップロードに必要） */
-  uploadToolsInstalled: boolean;
+  toolsReady: boolean;
+  /** `Assets/Editor/UnibridgeUpload.cs` が同様に揃っているか（アップロードに必要） */
+  uploadToolsReady: boolean;
 };
 
 /** `GET /api/projects` */

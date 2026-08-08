@@ -4,6 +4,11 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { config } from "../config.js";
 import { startWatcher, stopWatcher } from "./watcher.js";
+import {
+  describeSyncResult,
+  readScriptStates,
+  syncEditorScripts,
+} from "./editor-scripts.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -25,26 +30,29 @@ export type Project = {
   /** Assets/ ディレクトリの最終更新日時 */
   lastModified: string;
   /**
-   * `Assets/Editor/UnibridgeTools.cs` が置かれているか。
+   * `Assets/Editor/UnibridgeTools.cs` が**配布元と同じ中身で**置かれているか。
    *
-   * **置き忘れると、Unityを使う操作が全部できない。** それも「Unityで開く」を押して
-   * 20〜30秒待たされた末に失敗する形で分かる（実際に本番プロジェクトで起きた）。
-   * 押す前に分かるよう、一覧の時点で持たせる
+   * 有無だけでは足りない。スクリプトにバージョン表記が無いため、古いコピーが
+   * 残っていても見分けがつかず、後から足した操作だけが失敗する
+   * （実際に931行のまま取り残されたプロジェクトがあった）。
+   *
+   * プロジェクトを選んだ時点でbackendが配置し直すので、これが false なのは
+   * **まだ一度も選んでいないか、配置に失敗したか**のどちらか
    */
-  toolsInstalled: boolean;
-  /** `Assets/Editor/UnibridgeUpload.cs` が置かれているか（VRChatへのアップロードに必要） */
-  uploadToolsInstalled: boolean;
+  toolsReady: boolean;
+  /** `Assets/Editor/UnibridgeUpload.cs` が同様に揃っているか（アップロードに必要） */
+  uploadToolsReady: boolean;
 };
 
-/** そのプロジェクトにunibridgeのEditorスクリプトが置かれているか */
+/** そのプロジェクトのEditorスクリプトが配布元と揃っているか（書き込まずに調べる） */
 function readSetupState(projectPath: string): Pick<
   Project,
-  "toolsInstalled" | "uploadToolsInstalled"
+  "toolsReady" | "uploadToolsReady"
 > {
-  const editorDir = path.join(projectPath, "Assets", "Editor");
+  const states = readScriptStates(projectPath);
   return {
-    toolsInstalled: fs.existsSync(path.join(editorDir, "UnibridgeTools.cs")),
-    uploadToolsInstalled: fs.existsSync(path.join(editorDir, "UnibridgeUpload.cs")),
+    toolsReady: states["UnibridgeTools.cs"] === "up-to-date",
+    uploadToolsReady: states["UnibridgeUpload.cs"] === "up-to-date",
   };
 }
 
@@ -181,6 +189,12 @@ export function setCurrentProject(id: string): Project {
   }
 
   saveState({ currentProjectId: id });
+
+  // Unity側スクリプトはbackendの一部なので、選んだ時点でこちらが揃える。
+  // **監視を始める前に書く。** 後に回すと自分で書いた変更が変更通知として流れる
+  const sync = syncEditorScripts(projectPath);
+  const summary = describeSyncResult(sync);
+  if (summary) console.log(`[Projects] Unity側スクリプト: ${summary}`);
 
   // ファイル監視を新しいプロジェクトに切り替える（非同期・エラーは握り潰す）
   startWatcher(projectPath).catch((e) =>

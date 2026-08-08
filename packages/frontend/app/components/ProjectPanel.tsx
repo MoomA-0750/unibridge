@@ -112,11 +112,12 @@ export function ProjectPanel({
                     {switching === p.id && (
                       <span className={styles.badge}>切り替え中…</span>
                     )}
-                    {/* Unityを使う操作が1つもできない状態。選ぶ前に分かるようにする */}
-                    {!p.toolsInstalled && (
-                      <span className={`${styles.badge} ${styles.badgeBroken}`}>
-                        準備が必要
-                      </span>
+                    {/*
+                      Unity側スクリプトがまだ揃っていない（または古い）。
+                      選べばbackendが自動で揃えるので、警告ではなく予告として出す
+                    */}
+                    {!p.toolsReady && (
+                      <span className={styles.badge}>選ぶと準備されます</span>
                     )}
                     <span className={styles.badge}>
                       {p.hasGit ? "git" : "git無し"}
@@ -129,34 +130,32 @@ export function ProjectPanel({
                 </button>
 
                 {/*
-                  スクリプトが無いプロジェクトに「Unityで開く」を出さない。
-                  押しても20〜30秒待たされた末に必ず失敗するので、
-                  導線を出すこと自体が嘘になる（実際にこれで詰まった）。
-                  代わりに、何をどこへ置けばよいかを出す
+                  選択済みなのに揃っていない＝**自動配置に失敗した**ということ。
+                  押せば20〜30秒待たされた末に必ず失敗するので「Unityで開く」は出さず、
+                  失敗していることと手で置く方法を出す
                 */}
-                {isCurrent && !p.toolsInstalled && (
+                {isCurrent && !p.toolsReady && (
                   <p className={styles.projectSetupNotice}>
-                    このプロジェクトはまだUnityで開けません。unibridgeの{" "}
+                    Unity側スクリプトを自動で配置できませんでした。このままではUnityで開けません。
+                    backendのログで理由を確認するか、unibridgeの{" "}
                     <code>unity-editor/UnibridgeTools.cs</code> を{" "}
-                    <code>{p.path}/Assets/Editor/</code>{" "}
-                    へコピーしてください（VRChatへのアップロードも使う場合は{" "}
-                    <code>UnibridgeUpload.cs</code> も同じ場所へ）。
+                    <code>{p.path}/Assets/Editor/</code> へ手でコピーしてください。
                   </p>
                 )}
 
                 {/* Unityの起動はここまで遅らせている。VPM操作やgit pullを
                     済ませてから開けば、常駐を起こし直さずに済む */}
-                {isCurrent && p.toolsInstalled && (
+                {isCurrent && p.toolsReady && (
                   <Link href={`/project/${p.id}`} className={styles.openInUnity}>
                     Unityで開く
                   </Link>
                 )}
 
                 {/* アップロードだけができない状態。Unityは開けるので注意書きに留める */}
-                {isCurrent && p.toolsInstalled && !p.uploadToolsInstalled && (
+                {isCurrent && p.toolsReady && !p.uploadToolsReady && (
                   <p className={styles.projectSetupNotice}>
                     <code>UnibridgeUpload.cs</code>{" "}
-                    が置かれていないため、VRChatへのアップロードはできません（他の操作は使えます）。
+                    を配置できなかったため、VRChatへのアップロードはできません（他の操作は使えます）。
                   </p>
                 )}
               </li>
