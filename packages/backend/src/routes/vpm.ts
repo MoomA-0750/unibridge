@@ -12,7 +12,11 @@ import {
   clearCache,
   latestVersion,
 } from "../vpm/registry.js";
-import { resolvePackageStatuses, installedPackages } from "../vpm/manifest.js";
+import {
+  resolvePackageStatuses,
+  installedPackages,
+  collectPackageProblems,
+} from "../vpm/manifest.js";
 import {
   isVrcgetAvailable,
   vrcgetOutdated,
@@ -259,6 +263,10 @@ vpmRouter.get("/status", async (c) => {
       outdated.map((e) => [e.package_name, e.newer_version])
     );
 
+    // vrc-getもmanifestを見ているだけなので、空フォルダは「入っている」と答える。
+    // ディスク側はこちらで確かめる
+    const { problems, healthById } = collectPackageProblems(projectPath, installed);
+
     const packages = [...installed.entries()].map(([id, version]) => ({
       id,
       displayName: displayNames.get(id) ?? id,
@@ -268,6 +276,7 @@ vpmRouter.get("/status", async (c) => {
       installed: true,
       source: "vpm" as const,
       engine: "vrc-get",
+      ...(healthById.get(id) ?? { health: "ok" as const }),
     }));
 
     return c.json({
@@ -275,17 +284,20 @@ vpmRouter.get("/status", async (c) => {
       installed: packages.length,
       updatable: outdated.length,
       packages,
+      problems,
     });
   }
 
   // フォールバック: HTTP 比較（レジストリ取得が失敗してもスキップして続行）
   try {
     const statuses = await resolvePackageStatuses(projectPath);
+    const { problems } = collectPackageProblems(projectPath, installedPackages(projectPath));
     return c.json({
       engine: "http",
       installed: statuses.filter((s) => s.installed).length,
       updatable: statuses.filter((s) => s.updateAvailable).length,
       packages: statuses,
+      problems,
     });
   } catch (e) {
     return c.json({
@@ -294,6 +306,9 @@ vpmRouter.get("/status", async (c) => {
       installed: 0,
       updatable: 0,
       packages: [],
+      // レジストリが引けなくてもディスク側は見られる。
+      // ここを空で返すと「問題なし」に見えてしまう
+      problems: collectPackageProblems(projectPath, installedPackages(projectPath)).problems,
     }, 200); // エラーでも 200 で返して詳細はメッセージで伝える
   }
 });

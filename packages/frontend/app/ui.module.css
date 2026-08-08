@@ -119,6 +119,26 @@
   opacity: 0.9;
 }
 
+/*
+  「Unityで開く」を出せないとき、その代わりに出す案内。
+  押せないボタンを置くより、何をどこへ置けばよいかを書く
+*/
+.projectSetupNotice {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.projectSetupNotice code {
+  font-family: var(--font-geist-mono), monospace;
+  color: inherit;
+  word-break: break-all;
+}
+
 /* dockviewの描画領域。flexの入れ子でheightが伝播するよう min-height: 0 が必須 */
 .dockviewContainer {
   flex: 1;
@@ -235,6 +255,12 @@
 .badgeCurrent {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* 「入っているように見えるが実体が無い」等、事実と食い違っている状態 */
+.badgeBroken {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .remoteUrl {
@@ -397,6 +423,53 @@
 .vpmInstallForm {
   display: flex;
   gap: 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   パッケージの問題。
+
+   **一覧の行だけでは気づけない**ので、リストの上に常設する。
+   vpm-manifest.json しか見ていなかった頃は、中身が空のフォルダでも
+   「インストール済み」としか出ず、Unityのログを読むまで気づけなかった。
+   0件のときはブロックごと出さない。
+--------------------------------------------------------------------------- */
+.vpmProblems {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  padding: 8px;
+  font-size: 12px;
+}
+
+.vpmProblemsTitle {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.vpmProblemList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+
+.vpmProblemId {
+  font-family: var(--font-geist-mono), monospace;
+  word-break: break-all;
+}
+
+.vpmProblemMessage {
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.vpmProblemHint {
+  color: var(--muted);
+  margin: 0;
 }
 
 .vpmInstallForm input {

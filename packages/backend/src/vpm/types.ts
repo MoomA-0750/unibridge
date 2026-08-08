@@ -48,6 +48,38 @@ export type RegistryConfig = {
   localPath?: string;
 };
 
+// ---------------------------------------------------------------------------
+// ディスク側の実体の状態
+//
+// インストール済みかどうかを vpm-manifest.json だけで判定していたため、
+// **フォルダが空でも「入っている」ようにしか見えなかった**（実機で発覚:
+// io.github.azukimochi.bone-renamer が中身ゼロのフォルダだけ残っており、
+// Unityは毎回 `missing package manifest` と警告していたのに画面には出ていなかった）。
+// Packages/<id>/ を実際に見て、manifestとの食い違いを状態として持つ。
+// ---------------------------------------------------------------------------
+
+export type PackageHealth =
+  /** manifestどおりに入っている */
+  | "ok"
+  /** manifestにあるのにフォルダが無い */
+  | "folder-missing"
+  /** フォルダはあるが空。Unityからはパッケージとして見えない */
+  | "folder-empty"
+  /** 中身はあるが package.json が無い（または壊れている）。Unityが認識しない */
+  | "no-package-json"
+  /** manifestのバージョンと package.json のバージョンが食い違う */
+  | "version-mismatch";
+
+/** パッケージ1件の問題（画面の警告一覧にそのまま出す） */
+export type VpmProblem = {
+  /** パッケージID。manifestに無いフォルダの場合はフォルダ名 */
+  id: string;
+  /** manifestに無いのに Packages/ にある、package.json を持たないフォルダ */
+  health: PackageHealth | "stray-folder";
+  /** 何が起きているか（日本語1文） */
+  message: string;
+};
+
 /** インストール状態と比較した結果 */
 export type PackageStatus = {
   id: string;
@@ -63,4 +95,8 @@ export type PackageStatus = {
   downloadUrl?: string;
   description?: string;
   registryName: string;
+  /** Packages/<id>/ の実体の状態 */
+  health: PackageHealth;
+  /** health が "ok" でないときの説明（画面にそのまま出す） */
+  healthDetail?: string;
 };

@@ -6,7 +6,12 @@ import { StringDecoder } from "string_decoder";
 import { config } from "../config.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
 import { extractUnityLogExcerpt } from "./log.js";
-import { isDaemonRunning, runViaDaemon, stopUnityDaemon } from "./daemon.js";
+import {
+  editorScriptPath,
+  isDaemonRunning,
+  runViaDaemon,
+  stopUnityDaemon,
+} from "./daemon.js";
 
 // 従来ここに定義していたが、常駐の起動失敗時にも使うため log.ts へ移した。
 // 既存の import 経路を壊さないよう再エクスポートする
@@ -106,6 +111,38 @@ export type UnityRunResult = {
 };
 
 /**
+ * `-executeMethod` で呼ぶクラスの .cs がプロジェクトに置かれているか確かめる。
+ *
+ * 置き忘れていると、Unityは**正常に起動しきったうえで**クラスが見つからずに終了する。
+ * 常駐は待ち受けが立たないまま起動失敗と判定されるが、その頃には20〜30秒経っており、
+ * しかもUnityのログに残る原因は
+ *
+ *   executeMethod class 'UnibridgeTools' could not be found.
+ *
+ * の1行だけで、当時のログ抜粋はこれを拾えずアロケータ統計を並べていた
+ * （実際にこれで詰まった。本番プロジェクト側にだけ置き忘れていた）。
+ * ファイルの有無は0秒で分かるので、Unityを起こす前にここで止める。
+ *
+ * 常駐・毎回起動のどちらもここを通り、UnibridgeTools / UnibridgeUpload の
+ * 両方を同じ規則（`Assets/Editor/<クラス名>.cs`）で見る。
+ */
+function requireEditorScript(projectPath: string, executeMethod: string): void {
+  const className = executeMethod.split(".")[0];
+  const scriptPath = editorScriptPath(projectPath, className);
+  if (fs.existsSync(scriptPath)) return;
+
+  const extra =
+    className === "UnibridgeUpload"
+      ? "（VRChatへのアップロードに必要です）"
+      : "（Unityを使う操作すべてに必要です）";
+
+  throw new Error(
+    `Unityの操作に必要な ${className}.cs がプロジェクトに置かれていません${extra}。` +
+      `unibridgeの unity-editor/${className}.cs を ${scriptPath} へコピーしてください`
+  );
+}
+
+/**
  * Unity で処理を1つ実行する。
  * 常駐へ投げるか、毎回起動するかは options.requiresFreshDomain で決まる。
  */
@@ -114,6 +151,8 @@ export async function runUnityJob(
   onLog?: (line: string) => void
 ): Promise<UnityRunResult> {
   const projectPath = requireCurrentProjectPath();
+
+  requireEditorScript(projectPath, options.executeMethod);
 
   // GUIモードは常駐（batchmode）では代替できないので、必ず起動し直す
   const freshDomain = options.requiresFreshDomain === true || options.requiresGui === true;

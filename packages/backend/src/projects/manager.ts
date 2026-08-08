@@ -24,7 +24,29 @@ export type Project = {
   remoteUrl?: string;
   /** Assets/ ディレクトリの最終更新日時 */
   lastModified: string;
+  /**
+   * `Assets/Editor/UnibridgeTools.cs` が置かれているか。
+   *
+   * **置き忘れると、Unityを使う操作が全部できない。** それも「Unityで開く」を押して
+   * 20〜30秒待たされた末に失敗する形で分かる（実際に本番プロジェクトで起きた）。
+   * 押す前に分かるよう、一覧の時点で持たせる
+   */
+  toolsInstalled: boolean;
+  /** `Assets/Editor/UnibridgeUpload.cs` が置かれているか（VRChatへのアップロードに必要） */
+  uploadToolsInstalled: boolean;
 };
+
+/** そのプロジェクトにunibridgeのEditorスクリプトが置かれているか */
+function readSetupState(projectPath: string): Pick<
+  Project,
+  "toolsInstalled" | "uploadToolsInstalled"
+> {
+  const editorDir = path.join(projectPath, "Assets", "Editor");
+  return {
+    toolsInstalled: fs.existsSync(path.join(editorDir, "UnibridgeTools.cs")),
+    uploadToolsInstalled: fs.existsSync(path.join(editorDir, "UnibridgeUpload.cs")),
+  };
+}
 
 type State = {
   currentProjectId: string | null;
@@ -103,6 +125,7 @@ export async function scanProjects(): Promise<Project[]> {
       hasGit,
       remoteUrl,
       lastModified: stat.mtime.toISOString(),
+      ...readSetupState(projectPath),
     });
   }
 
@@ -138,6 +161,7 @@ export function getCurrentProject(): Project | null {
     path: projectPath,
     hasGit,
     lastModified: stat.mtime.toISOString(),
+    ...readSetupState(projectPath),
   };
 }
 
@@ -174,6 +198,7 @@ export function setCurrentProject(id: string): Project {
     path: projectPath,
     hasGit,
     lastModified: stat.mtime.toISOString(),
+    ...readSetupState(projectPath),
   };
 }
 
@@ -256,6 +281,9 @@ export async function cloneProject(
     hasGit: true,
     remoteUrl: opts.url,
     lastModified: new Date().toISOString(),
+    // cloneしたてのプロジェクトはまず置かれていない。ここで嘘をつくと
+    // 一覧に「準備が必要」が出ないまま「Unityで開く」を押させてしまう
+    ...readSetupState(dest),
   };
 }
 

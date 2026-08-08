@@ -3,19 +3,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchVpmStatus } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
-import type { VpmPackage } from "@/lib/types";
+import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
 type Busy = { kind: "install" | "remove" | "update-all"; packageId?: string } | null;
 
+/**
+ * 行に出す短いラベル。
+ * **「入っている」としか読めない表示を避ける**のが目的なので、
+ * 「壊れています」で済まさず、何が起きているかで書き分ける
+ */
+const HEALTH_LABEL: Record<VpmPackage["health"], string> = {
+  ok: "",
+  "folder-missing": "実体が無い",
+  "folder-empty": "中身が空",
+  "no-package-json": "認識されない",
+  "version-mismatch": "バージョン食い違い",
+};
+
 export function VpmPanel() {
-  const [status, setStatus] = useState<{
-    engine: string;
-    installed: number;
-    updatable: number;
-    packages: VpmPackage[];
-  } | null>(null);
+  const [status, setStatus] = useState<VpmStatusResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -100,12 +108,15 @@ export function VpmPanel() {
     });
   };
 
+  const problems: VpmProblem[] = status?.problems ?? [];
+
   return (
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
           {status
-            ? `インストール済み ${status.installed} / 更新可能 ${status.updatable}`
+            ? `インストール済み ${status.installed} / 更新可能 ${status.updatable}` +
+              (problems.length > 0 ? ` / 問題 ${problems.length}` : "")
             : ""}
         </span>
         <div className={styles.vpmToolbarActions}>
@@ -148,6 +159,35 @@ export function VpmPanel() {
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
+      {/*
+        一覧の行だけでは気づけないので、リストの上に出す。
+        「入っているのに使えていない」ことがあるのを、ここで初めて知れるようにする
+      */}
+      {problems.length > 0 && (
+        <div className={styles.vpmProblems}>
+          <span className={styles.vpmProblemsTitle}>
+            パッケージに問題が{problems.length}件あります
+          </span>
+          <ul className={styles.vpmProblemList}>
+            {problems.map((p) => (
+              <li key={p.id}>
+                <div className={styles.vpmProblemId}>{p.id}</div>
+                <div className={styles.vpmProblemMessage}>{p.message}</div>
+              </li>
+            ))}
+          </ul>
+          {/*
+            「インストール」で直ると書かない。manifest上はすでに入っているので
+            vrc-getは何もせず終わる（実際に確認済み）。嘘の手順を出さない
+          */}
+          <p className={styles.vpmProblemHint}>
+            manifest上は入っていることになっているため、「インストール」を押しても直りません。
+            一度「削除」してから入れ直してください（そのパッケージを配布しているレジストリが
+            登録されている必要があります）。
+          </p>
+        </div>
+      )}
+
       {busy && (
         <div className={styles.vpmLog}>
           {log.map((line, i) => (
@@ -175,6 +215,18 @@ export function VpmPanel() {
                   {pkg.installedVersion}
                   {pkg.updateAvailable && ` → ${pkg.latestVersion}`}
                 </span>
+                {/*
+                  バージョンだけ見ると入っているようにしか見えないので、
+                  食い違っている行にはその場で印を付ける（詳細はtitleと上の一覧）
+                */}
+                {pkg.health !== "ok" && (
+                  <span
+                    className={`${styles.badge} ${styles.badgeBroken}`}
+                    title={pkg.healthDetail}
+                  >
+                    {HEALTH_LABEL[pkg.health]}
+                  </span>
+                )}
                 {pkg.updateAvailable && (
                   <span className={`${styles.badge} ${styles.badgeCurrent}`}>
                     更新可能

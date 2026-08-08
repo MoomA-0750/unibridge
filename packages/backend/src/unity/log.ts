@@ -17,6 +17,13 @@ const ERROR_PATTERNS = [
   /^\s*\w*(Exception|Error):/,
   /error CS\d+/,
   /Unhandled Exception/i,
+  // `-executeMethod` の呼び出し自体が失敗した場合。Unityは起動しきってから
+  // この1行を出して終了するため、これを拾えないと「原因の行が1つも無い」ことになり、
+  // 抜粋が終了時のアロケータ統計で埋まる（実際にこれで原因が分からなかった）。
+  // クラスが無い・メソッドが無い・staticでない・複数アセンブリにある、を全部拾う
+  /^\s*executeMethod (class|method)\b/,
+  // executeMethod が例外を投げた場合にUnityが出す行。直後に例外が続く
+  /^\s*Aborting batchmode due to failure/,
 ];
 
 /**

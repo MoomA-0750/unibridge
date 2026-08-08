@@ -16,6 +16,13 @@ export type Project = {
   remoteUrl?: string;
   /** Assets/ の最終更新日時（ISO 8601） */
   lastModified: string;
+  /**
+   * `Assets/Editor/UnibridgeTools.cs` が置かれているか。
+   * 置かれていないとUnityを使う操作が1つもできない
+   */
+  toolsInstalled: boolean;
+  /** `Assets/Editor/UnibridgeUpload.cs` が置かれているか（VRChatへのアップロードに必要） */
+  uploadToolsInstalled: boolean;
 };
 
 /** `GET /api/projects` */
@@ -54,6 +61,18 @@ export type FileListResponse = {
 };
 
 /** `GET /api/vpm/status` の packages[] */
+/**
+ * Packages/<id>/ の実体の状態。
+ * vpm-manifest.json だけを見ると空フォルダでも「入っている」ように見えるため、
+ * backendがディスク側と突き合わせた結果が入る
+ */
+export type VpmPackageHealth =
+  | "ok"
+  | "folder-missing"
+  | "folder-empty"
+  | "no-package-json"
+  | "version-mismatch";
+
 export type VpmPackage = {
   id: string;
   displayName: string;
@@ -61,6 +80,16 @@ export type VpmPackage = {
   latestVersion: string;
   updateAvailable: boolean;
   installed: boolean;
+  health: VpmPackageHealth;
+  /** health が "ok" でないときの説明 */
+  healthDetail?: string;
+};
+
+/** パッケージまわりの問題1件（一覧の上にまとめて出す） */
+export type VpmProblem = {
+  id: string;
+  health: VpmPackageHealth | "stray-folder";
+  message: string;
 };
 
 /** `GET /api/vpm/status` */
@@ -69,6 +98,8 @@ export type VpmStatusResponse = {
   installed: number;
   updatable: number;
   packages: VpmPackage[];
+  /** 古いbackendからは返らないので省略可 */
+  problems?: VpmProblem[];
   error?: string;
 };
 

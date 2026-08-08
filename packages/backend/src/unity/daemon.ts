@@ -84,6 +84,14 @@ function daemonLogPath(): string {
 }
 
 /**
+ * `-executeMethod` で呼ぶクラスに対応する、プロジェクト側の配置先。
+ * unibridgeの `unity-editor/<クラス名>.cs` をここへコピーして使う。
+ */
+export function editorScriptPath(projectPath: string, className: string): string {
+  return path.join(projectPath, "Assets", "Editor", `${className}.cs`);
+}
+
+/**
  * 配置済み UnibridgeTools.cs の「版」を表す文字列。
  *
  * バッチモードのUnityはスクリプトの変更を検知しないため、ファイルを置き直しても
@@ -92,7 +100,7 @@ function daemonLogPath(): string {
  */
 function readToolsStamp(projectPath: string): string {
   try {
-    const st = fs.statSync(path.join(projectPath, "Assets", "Editor", "UnibridgeTools.cs"));
+    const st = fs.statSync(editorScriptPath(projectPath, "UnibridgeTools"));
     return `${st.mtimeMs}:${st.size}`;
   } catch {
     return "missing";
