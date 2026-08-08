@@ -85,11 +85,11 @@
 }
 
 .unityDotBusy {
-  background: #d9a441;
+  background: var(--busy);
 }
 
 .unityDotRunning {
-  background: #46a758;
+  background: var(--ok);
 }
 
 .unityStatusProject {
@@ -285,6 +285,15 @@
   cursor: pointer;
   font-size: 13px;
   white-space: nowrap;
+}
+
+/* ライトでは面がほぼ白一色になり、押せる場所が見た目で分からなくなるため
+   ホバーを付ける。--hoverは半透明なので、面の上に一枚重ねる形で敷く */
+.uploadButton:hover:not(:disabled) {
+  background:
+    linear-gradient(var(--hover), var(--hover)),
+    var(--raised);
+  border-color: var(--border-strong);
 }
 
 .uploadButton:has(input:disabled) {
@@ -603,7 +612,7 @@
 }
 
 .inspectorArrayRow:hover {
-  background: var(--hover, rgba(255, 255, 255, 0.06));
+  background: var(--hover);
 }
 
 .inspectorArrayToggle {
@@ -659,7 +668,8 @@
 }
 
 /* Colorの色見本。数値だけでは何色か分からないため添える（表示専用）。
-   半透明の色でもアルファが分かるよう、市松模様の上に色を重ねる */
+   半透明の色でもアルファが分かるよう、市松模様の上に色を重ねる。
+   市松模様の灰と白は「透明」を表す慣習的な模様なので、テーマには追従させない */
 .inspectorColorSwatch {
   width: 14px;
   height: 14px;
@@ -795,8 +805,9 @@
 }
 
 .vpmLog {
-  background: #000;
-  color: #d6d6d6;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px 10px;
   font-family: var(--font-geist-mono), monospace;
@@ -990,7 +1001,7 @@
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgb(0 0 0 / 0.6);
+  background: var(--overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1303,13 +1314,13 @@
 }
 
 .historyBadgeWarn {
-  border-color: #b58900;
-  color: #d4a017;
+  border-color: var(--warn-border);
+  color: var(--warn);
 }
 
 .historyBadgeError {
-  border-color: #d33;
-  color: #e66;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .historyDetail {
@@ -1354,7 +1365,7 @@
 
 .historyError {
   font-size: 12px;
-  color: #e66;
+  color: var(--danger);
   word-break: break-all;
 }
 
@@ -1379,7 +1390,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border: 1px solid #b58900;
+  border: 1px solid var(--warn-border);
   border-radius: var(--radius);
   padding: 8px;
   font-size: 12px;
@@ -1390,7 +1401,7 @@
 }
 
 .historyRevertWarn {
-  color: #d4a017;
+  color: var(--warn);
 }
 
 /* ---------------------------------------------------------------------------

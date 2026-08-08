@@ -70,7 +70,7 @@ export function ProjectPanel({
       actions={
         <button
           type="button"
-          className={styles.retry}
+          className={styles.uploadButton}
           onClick={() => void load()}
         >
           再読み込み

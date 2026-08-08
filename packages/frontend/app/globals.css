@@ -1,16 +1,44 @@
+/* ---------------------------------------------------------------------------
+   配色トークン
+
+   端末（OS）のテーマ設定に追従する。**色は必ずここのトークン経由で使う**こと。
+   個別のCSSに生の色を書くと、片方のテーマだけ壊れる（文字が背景に沈んで
+   読めなくなる、一部だけ配色が合わない）。
+--------------------------------------------------------------------------- */
+
 :root {
+  /* 面。background（最背面）→ panel（パネルの面）→ raised（その上の部品）の順に手前 */
   --background: #14161a;
-  --foreground: #e6e8ec;
   --panel: #1b1e24;
   --raised: #232730;
+
+  --foreground: #e6e8ec;
+  --muted: #949cab;
+
   --border: #333944;
   --border-strong: #454d5a;
-  --muted: #949cab;
+
   --accent: #4a9eff;
   --accent-fg: #06121f;
+
   --danger: #ff6b6b;
   --danger-bg: #2c1a1c;
   --ok: #5fd68a;
+  /* 注意・取り消せない操作の確認に使う黄系 */
+  --warn: #d4a017;
+  --warn-border: #b58900;
+  /* 常駐Unityが処理中であることを示すドット */
+  --busy: #d9a441;
+
+  /* 行のホバーなど、面の上に薄く重ねる色 */
+  --hover: rgb(255 255 255 / 0.06);
+  /* モーダルの背後を覆う色 */
+  --overlay: rgb(0 0 0 / 0.6);
+  /* 浮いている要素（dockviewのフローティンググループ） */
+  --shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  /* vrcgetなどの実行ログ。等幅で流す領域 */
+  --code-bg: #000000;
+  --code-fg: #d6d6d6;
 
   --radius: 8px;
   --gap: 12px;
@@ -20,21 +48,85 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --background: #f4f5f7;
-    --foreground: #1b1f27;
+    /* ライトでは「手前ほど明るい」が成り立たない（panelが白で頭打ちになる）ため、
+       panelを白、raisedをその上に載る部品用のわずかなグレーとして扱う。
+       背面のbackgroundはパネルより暗くして、パネルの輪郭が出るようにする */
+    --background: #eceef2;
     --panel: #ffffff;
-    --raised: #f0f2f5;
-    --border: #d8dce3;
-    --border-strong: #b9c0cb;
-    --muted: #5d6675;
+    --raised: #f2f4f7;
+
+    --foreground: #1b1f27;
+    --muted: #59616f;
+
+    --border: #d6dae2;
+    --border-strong: #b4bcc9;
+
     --accent: #0b6bcb;
     --accent-fg: #ffffff;
+
     --danger: #b4232b;
     --danger-bg: #fdeced;
-    --ok: #1f7a44;
+    --ok: #1a7a45;
+    --warn: #8a6100;
+    --warn-border: #b58900;
+    --busy: #b8860b;
+
+    --hover: rgb(0 0 0 / 0.05);
+    --overlay: rgb(0 0 0 / 0.45);
+    --shadow: 0 8px 24px rgb(15 23 42 / 0.14);
+    /* ライトで黒いログ領域だけが浮くのを避け、面としては明るいまま等幅で見せる */
+    --code-bg: #f4f6f8;
+    --code-fg: #2b313b;
 
     color-scheme: light;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   dockviewの配色を上のトークンに載せ替える
+
+   dockviewのテーマは `dockview-theme-dark` のような**固定のクラス**で、OSの
+   ライト/ダークには追従しない。クラスのままだとライトでもタブや土台が黒く残り、
+   その上に載るパネルの文字（暗色）が読めなくなる。
+   そこで構造的な変数（高さ・角丸など）はテーマクラスから借り、色だけここで
+   差し替える。
+
+   - `.unibridge-dock` を2回書いているのは詳細度を上げるため。dockview.cssと
+     globals.cssのどちらが後に読まれても、こちらが必ず勝つようにしている。
+   - `:root` にも同じものを置くのは、コンテキストメニューのようにdockの外側へ
+     描かれる要素にも効かせるため。
+--------------------------------------------------------------------------- */
+
+:root,
+.unibridge-dock.unibridge-dock {
+  --dv-group-view-background-color: var(--panel);
+  --dv-tabs-and-actions-container-background-color: var(--background);
+
+  --dv-activegroup-visiblepanel-tab-background-color: var(--panel);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--background);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--panel);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--background);
+
+  --dv-activegroup-visiblepanel-tab-color: var(--foreground);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: color-mix(in srgb, var(--muted) 70%, transparent);
+
+  --dv-tab-divider-color: var(--border);
+  --dv-separator-border: var(--border);
+  --dv-paneview-header-border-color: var(--border-strong);
+  --dv-paneview-active-outline-color: var(--accent);
+
+  --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  --dv-icon-hover-background-color: var(--hover);
+  --dv-scrollbar-background-color: var(--border-strong);
+  --dv-tabs-container-scrollbar-color: var(--border-strong);
+
+  --dv-floating-border: 1px solid var(--border-strong);
+  --dv-floating-box-shadow: var(--shadow);
+
+  --dv-context-menu-background-color: var(--raised);
+  --dv-context-menu-color: var(--foreground);
 }
 
 html {
@@ -81,4 +173,11 @@ button {
 code {
   font-family: var(--font-geist-mono), monospace;
   font-size: 0.9em;
+}
+
+/* キーボード操作の現在位置。ライトでは既定の輪郭が背景に沈むことがあるので、
+   テーマに合わせたアクセント色で明示する */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

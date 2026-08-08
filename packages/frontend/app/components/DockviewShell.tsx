@@ -272,12 +272,15 @@ export function DockviewShell({
     return () => window.removeEventListener("resize", onResize);
   }, [applyLayoutForWidth]);
 
+  // dockviewのテーマクラスはOSのライト/ダークに追従しない。高さ・角丸といった
+  // 構造的な変数だけをテーマクラスから借り、色は `unibridge-dock` 側で
+  // globals.cssのトークンに差し替えている（詳細はglobals.cssのコメント）。
   return (
     <div className={styles.dockviewContainer}>
       <DockviewReact
         components={components}
         onReady={onReady}
-        className="dockview-theme-dark"
+        className="dockview-theme-dark unibridge-dock"
       />
     </div>
   );
