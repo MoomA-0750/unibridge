@@ -152,45 +152,6 @@
 }
 
 /* ---------------------------------------------------------------------------
-   パネル
---------------------------------------------------------------------------- */
-
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.panelHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--raised);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.panelBody {
-  padding: 12px;
-}
-
-/* 未選択時に操作不可であることを示す */
-.panelDisabled {
-  opacity: 0.55;
-}
-
-.disabledNote {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-/* ---------------------------------------------------------------------------
    プロジェクト一覧
 --------------------------------------------------------------------------- */
 

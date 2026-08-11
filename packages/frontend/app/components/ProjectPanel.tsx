@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchProjects, setCurrentProject } from "@/lib/api";
 import type { Project } from "@/lib/types";
-import { Panel } from "./Panel";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -64,19 +63,26 @@ export function ProjectPanel({
     }
   };
 
+  // 他のパネル（ファイル・VPM・Git）と同じ「ツールバー＋中身」の形にそろえる。
+  // ここだけ枠付きのPanelを被せていたため、dockviewのタブに「プロジェクト」と
+  // 出ているうえに中でもう一度枠とタイトルが出ていた（Phase 1の名残）
   return (
-    <Panel
-      title="プロジェクト"
-      actions={
-        <button
-          type="button"
-          className={styles.uploadButton}
-          onClick={() => void load()}
-        >
-          再読み込み
-        </button>
-      }
-    >
+    <div className={styles.fileBrowser}>
+      <div className={styles.fileBrowserToolbar}>
+        <span className={styles.muted}>
+          {projects ? `${projects.length}件` : ""}
+        </span>
+        <div className={styles.vpmToolbarActions}>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => void load()}
+          >
+            再読み込み
+          </button>
+        </div>
+      </div>
+
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
       {!projects && !error && <p className={styles.muted}>読み込み中…</p>}
@@ -163,6 +169,6 @@ export function ProjectPanel({
           })}
         </ul>
       )}
-    </Panel>
+    </div>
   );
 }
