@@ -68,27 +68,56 @@ export type VrcgetOutdatedEntry = {
   newer_version: string;
 };
 
-/** アップデート可能なパッケージを返す */
+export type VrcgetOutdatedResult = {
+  entries: VrcgetOutdatedEntry[];
+  /**
+   * どのリポジトリにも見つからず、最新版と突き合わせられなかったパッケージID。
+   *
+   * vrc-getはこれを **stderr に出したうえで exit code 0 で終わる**。stdoutだけを
+   * 読むと「更新可能◯件」が、実際には比較すらできていないパッケージを黙って
+   * 除外した数になる（実機: 10件中7件が照合不能なのに「更新可能2件」と表示）。
+   */
+  unresolved: string[];
+};
+
+/** stderr の `e: latest version for package <id> not found.` を拾う */
+function parseUnresolved(stderr: string | undefined): string[] {
+  if (!stderr) return [];
+  const ids: string[] = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    const m = /latest version for package (\S+?)\.? not found/.exec(line);
+    if (m) ids.push(m[1]);
+  }
+  return ids;
+}
+
+/** アップデート可能なパッケージと、照合できなかったパッケージを返す */
 export async function vrcgetOutdated(
   projectPath: string
-): Promise<VrcgetOutdatedEntry[]> {
+): Promise<VrcgetOutdatedResult> {
   const bin = await findVrcget();
   if (!bin) throw new Error("vrc-get が見つかりません");
 
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout, stderr } = await execFileAsync(
       bin,
       // --offline: レジストリキャッシュの更新は/api/vpm/registries/update-cache側で
       // 明示的に行う設計にしているため、状態確認のたびにネットワークへ行かせない
       ["outdated", "--project", projectPath, "--json-format", "1", "--offline"],
       { cwd: projectPath }
     );
-    return JSON.parse(stdout) as VrcgetOutdatedEntry[];
+    return {
+      entries: JSON.parse(stdout) as VrcgetOutdatedEntry[],
+      unresolved: parseUnresolved(stderr),
+    };
   } catch (e: unknown) {
     const err = e as { stdout?: string; stderr?: string; message?: string };
     // 更新なしの場合は空配列を返す（exit code 0 以外もあり得る）
     try {
-      return JSON.parse(err.stdout ?? "[]") as VrcgetOutdatedEntry[];
+      return {
+        entries: JSON.parse(err.stdout ?? "[]") as VrcgetOutdatedEntry[],
+        unresolved: parseUnresolved(err.stderr),
+      };
     } catch {
       throw new Error(err.stderr ?? err.message ?? String(e));
     }
@@ -157,20 +186,17 @@ export async function vrcgetRemove(
   });
 }
 
-/**
- * 全パッケージを更新する。
- * `vrc-get update`（引数無し）はリポジトリキャッシュの更新であり`--project`を
- * 受け付けない別コマンド。プロジェクト内パッケージの更新は`upgrade`
- * （NAME省略で全パッケージ対象）が正しい。
- */
-export async function vrcgetUpdate(
+/** 1パッケージを更新する（NAME指定の `vrc-get upgrade`） */
+function vrcgetUpgradeOne(
+  bin: string,
   projectPath: string,
+  packageId: string,
+  version: string | undefined,
   onLog?: (line: string) => void
 ): Promise<void> {
-  const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
-
-  const args = ["upgrade", "--project", projectPath, "--yes"];
+  const args = ["upgrade", packageId];
+  if (version) args.push(version);
+  args.push("--project", projectPath, "--yes");
   onLog?.(`[vrc-get] ${bin} ${args.join(" ")}`);
 
   return new Promise((resolve, reject) => {
@@ -183,7 +209,68 @@ export async function vrcgetUpdate(
         if (line.trim()) onLog?.(line);
       }
     });
+    proc.stderr?.on("data", (chunk: Buffer) => {
+      for (const line of chunk.toString().split(/\r?\n/)) {
+        if (line.trim()) onLog?.(line);
+      }
+    });
   });
+}
+
+export type VrcgetUpdateAllResult = {
+  updated: { id: string; version: string }[];
+  failed: { id: string; error: string }[];
+  /** リポジトリ未登録などで最新版が引けず、更新対象にできなかったもの */
+  unresolved: string[];
+};
+
+/**
+ * 更新可能なパッケージをすべて更新する。
+ *
+ * NAMEを省いた `vrc-get upgrade` は**依存の1つでもリポジトリに無いと
+ * 「no matching package not found」で全体が中断する**（実機で発生: リポジトリを
+ * 登録していないlilToon等が入っていたため、更新可能な2件も更新されなかった）。
+ * outdatedで確定した「実際に新版があるもの」だけを名指しで更新し、
+ * 照合できなかったものは結果として返して画面に出す。
+ */
+export async function vrcgetUpdate(
+  projectPath: string,
+  onLog?: (line: string) => void
+): Promise<VrcgetUpdateAllResult> {
+  const bin = await findVrcget();
+  if (!bin) throw new Error("vrc-get が見つかりません");
+
+  const { entries, unresolved } = await vrcgetOutdated(projectPath);
+  if (unresolved.length > 0) {
+    onLog?.(
+      `[注意] 次のパッケージはどのリポジトリにも見つからず、更新できるか確認できません: ${unresolved.join(", ")}`
+    );
+  }
+  if (entries.length === 0) {
+    onLog?.("更新可能なパッケージはありません。");
+    return { updated: [], failed: [], unresolved };
+  }
+
+  const updated: VrcgetUpdateAllResult["updated"] = [];
+  const failed: VrcgetUpdateAllResult["failed"] = [];
+  for (const entry of entries) {
+    try {
+      await vrcgetUpgradeOne(
+        bin,
+        projectPath,
+        entry.package_name,
+        entry.newer_version,
+        onLog
+      );
+      updated.push({ id: entry.package_name, version: entry.newer_version });
+    } catch (e) {
+      // 1件失敗しても残りは試す（どれが失敗したかは呼び出し元が画面に出す）
+      const message = e instanceof Error ? e.message : String(e);
+      onLog?.(`[失敗] ${entry.package_name}: ${message}`);
+      failed.push({ id: entry.package_name, error: message });
+    }
+  }
+  return { updated, failed, unresolved };
 }
 
 // ---------------------------------------------------------------------------

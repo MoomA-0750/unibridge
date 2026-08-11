@@ -610,6 +610,15 @@
   font: inherit;
   text-align: left;
   padding: 0;
+  /* 行の残り幅すべてを押せる範囲にする（中身は名前とコンポーネント数） */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.hierarchyNameText {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

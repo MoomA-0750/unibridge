@@ -26,6 +26,8 @@ const STATUS_LABEL: Record<GitChangedFile["status"], string> = {
 
 export function GitPanel() {
   const [branch, setBranch] = useState<string | null>(null);
+  // null = まだ読み込んでいない
+  const [isRepo, setIsRepo] = useState<boolean | null>(null);
   const [remotes, setRemotes] = useState<{ name: string; url: string }[]>([]);
   const [files, setFiles] = useState<GitChangedFile[]>([]);
   const [branches, setBranches] = useState<GitBranch[]>([]);
@@ -42,6 +44,8 @@ export function GitPanel() {
         fetchGitStatus(),
         fetchGitBranches(),
       ]);
+      // 古いbackendは isRepo を返さない。その場合は今までどおり読めたもの勝ち
+      setIsRepo(status.isRepo ?? true);
       setBranch(status.branch);
       setRemotes(status.remotes);
       setFiles(status.files);
@@ -124,7 +128,7 @@ export function GitPanel() {
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
-          {branch ? `ブランチ: ${branch}` : ""}
+          {isRepo === false ? "Gitリポジトリではありません" : branch ? `ブランチ: ${branch}` : ""}
           {remotes.length > 0 && ` / リモート: ${remotes.map((r) => r.name).join(", ")}`}
         </span>
         <div className={styles.vpmToolbarActions}>
@@ -132,7 +136,7 @@ export function GitPanel() {
             type="button"
             className={styles.uploadButton}
             onClick={() => void pull()}
-            disabled={busy !== null}
+            disabled={busy !== null || isRepo === false}
           >
             Pull
           </button>
@@ -140,7 +144,7 @@ export function GitPanel() {
             type="button"
             className={styles.uploadButton}
             onClick={() => void push()}
-            disabled={busy !== null}
+            disabled={busy !== null || isRepo === false}
           >
             Push
           </button>
@@ -151,7 +155,14 @@ export function GitPanel() {
 
       {lastOutput && <div className={styles.vpmLog}>{lastOutput}</div>}
 
-      {!branch && !error && <p className={styles.muted}>読み込み中…</p>}
+      {isRepo === false && (
+        <p className={styles.muted}>
+          このプロジェクトはGit管理下にありません。git init はまだこの画面からはできないので、
+          必要ならターミナルから作成してください。
+        </p>
+      )}
+
+      {isRepo === null && !error && <p className={styles.muted}>読み込み中…</p>}
 
       {branch && files.length === 0 && (
         <p className={styles.muted}>変更されたファイルはありません。</p>

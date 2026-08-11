@@ -72,7 +72,9 @@ export type VpmPackageHealth =
   | "folder-missing"
   | "folder-empty"
   | "no-package-json"
-  | "version-mismatch";
+  | "version-mismatch"
+  /** どのリポジトリにも見つからず、最新版と比較できない（リポジトリ未登録） */
+  | "no-registry";
 
 export type VpmPackage = {
   id: string;
@@ -98,6 +100,8 @@ export type VpmStatusResponse = {
   engine: "vrc-get" | "http";
   installed: number;
   updatable: number;
+  /** 最新版と比較できなかったパッケージID（古いbackendからは返らない） */
+  unresolved?: string[];
   packages: VpmPackage[];
   /** 古いbackendからは返らないので省略可 */
   problems?: VpmProblem[];
@@ -123,7 +127,9 @@ export type GitChangedFile = {
 
 /** `GET /api/git/local/status` */
 export type GitStatusResponse = {
-  branch: string;
+  /** git管理下でなければ false（古いbackendからは返らないので省略可） */
+  isRepo?: boolean;
+  branch: string | null;
   remotes: { name: string; url: string }[];
   files: GitChangedFile[];
 };

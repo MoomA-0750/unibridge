@@ -74,6 +74,21 @@ export type DiffStat = {
 // 実装
 // ---------------------------------------------------------------------------
 
+/**
+ * 現在のプロジェクトがgit管理下か。
+ *
+ * Gitでないプロジェクトを開くと `git status` が失敗し、そのまま500になって
+ * 「backend側で処理に失敗しました」と出ていた。**壊れているのではなく
+ * Gitリポジトリでないだけ**なので、状態として返して画面で書き分ける。
+ */
+export async function isGitRepo(): Promise<boolean> {
+  try {
+    return (await git("rev-parse", "--is-inside-work-tree")) === "true";
+  } catch {
+    return false;
+  }
+}
+
 /** git status --porcelain=v1 をパースして変更ファイル一覧を返す */
 export async function localStatus(): Promise<ChangedFile[]> {
   let out: string;

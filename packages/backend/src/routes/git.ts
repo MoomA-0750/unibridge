@@ -51,12 +51,17 @@ async function resolveOwnerRepo(
  * 変更ファイル一覧 + 現在のブランチ + リモート一覧
  */
 gitRouter.get("/local/status", async (c) => {
+  // Gitでないプロジェクトはエラーではない。ここで弾かないとgit CLIの失敗が
+  // そのまま500になり、画面には「backend側で処理に失敗しました」としか出ない
+  if (!(await local.isGitRepo())) {
+    return c.json({ isRepo: false, branch: null, remotes: [], files: [] });
+  }
   const [files, branch, remotes] = await Promise.all([
     local.localStatus(),
     local.currentBranch(),
     local.localRemotes(),
   ]);
-  return c.json({ branch, remotes, files });
+  return c.json({ isRepo: true, branch, remotes, files });
 });
 
 /**
@@ -74,8 +79,11 @@ gitRouter.get("/local/log", async (c) => {
  * ローカル + リモートブランチ一覧
  */
 gitRouter.get("/local/branches", async (c) => {
+  // status と同じ理由でGitでないプロジェクトは空で返す（画面は status の
+  // isRepo=false を見て「Gitリポジトリではない」旨を出す）
+  if (!(await local.isGitRepo())) return c.json({ isRepo: false, branches: [] });
   const branches = await local.localBranches();
-  return c.json({ branches });
+  return c.json({ isRepo: true, branches });
 });
 
 /**

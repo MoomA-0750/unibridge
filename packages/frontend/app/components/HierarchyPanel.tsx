@@ -67,6 +67,9 @@ function TreeNode({
         ) : (
           <span className={styles.hierarchyToggle} />
         )}
+        {/* 名前だけでなく行の右端まで押せるようにする（スマホで名前の短い
+            GameObjectが極端に選びにくかった）。コンポーネント数もボタンの中に
+            入れて、行の中に押せない場所を残さない */}
         <button
           type="button"
           className={
@@ -75,11 +78,11 @@ function TreeNode({
           title={node.components.join(", ")}
           onClick={() => onSelect(node)}
         >
-          {node.name}
+          <span className={styles.hierarchyNameText}>{node.name}</span>
+          <span className={styles.hierarchyComponentCount}>
+            {node.components.length}
+          </span>
         </button>
-        <span className={styles.hierarchyComponentCount}>
-          {node.components.length}
-        </span>
       </div>
       {hasChildren && expanded && (
         <ul className={styles.hierarchyChildren}>

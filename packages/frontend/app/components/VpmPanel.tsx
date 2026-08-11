@@ -20,6 +20,7 @@ const HEALTH_LABEL: Record<VpmPackage["health"], string> = {
   "folder-empty": "中身が空",
   "no-package-json": "認識されない",
   "version-mismatch": "バージョン食い違い",
+  "no-registry": "更新を確認できない",
 };
 
 export function VpmPanel() {
@@ -116,6 +117,11 @@ export function VpmPanel() {
         <span className={styles.muted}>
           {status
             ? `インストール済み ${status.installed} / 更新可能 ${status.updatable}` +
+              // 「更新可能◯件」はリポジトリで照合できたものの中での数。
+              // 照合できなかった分を書かないと「残りは最新」という嘘になる
+              (status.unresolved && status.unresolved.length > 0
+                ? ` / 未照合 ${status.unresolved.length}`
+                : "") +
               (problems.length > 0 ? ` / 問題 ${problems.length}` : "")
             : ""}
         </span>

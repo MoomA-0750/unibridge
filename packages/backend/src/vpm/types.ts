@@ -68,7 +68,13 @@ export type PackageHealth =
   /** 中身はあるが package.json が無い（または壊れている）。Unityが認識しない */
   | "no-package-json"
   /** manifestのバージョンと package.json のバージョンが食い違う */
-  | "version-mismatch";
+  | "version-mismatch"
+  /**
+   * ディスク上は正常だが、どのリポジトリにも見つからず最新版と比較できない。
+   * リポジトリ未登録のまま入っているパッケージがこれになる（更新の可否が不明で、
+   * `vrc-get upgrade` の全体指定を中断させる原因にもなる）
+   */
+  | "no-registry";
 
 /** パッケージ1件の問題（画面の警告一覧にそのまま出す） */
 export type VpmProblem = {

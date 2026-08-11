@@ -133,13 +133,26 @@ vpmRouter.post("/registries/update-cache", async (c) => {
   return streamSSE(c, async (stream) => {
     const hasVrcget = await isVrcgetAvailable();
 
+    // 画面は done の success を見て成否を出す。ここに success を載せ忘れると
+    // **成功しても「[失敗] unknown error」と出る**（実機で発生した）ので、
+    // どの経路でも必ず success を入れる
     if (hasVrcget) {
-      await stream.writeSSE({ event: "log", data: "vrc-get repo update を実行中..." });
-      await vrcgetRepoUpdate(async (line) => {
-        await stream.writeSSE({ event: "log", data: line });
-      });
-      clearCache(); // インメモリキャッシュもクリア
-      await stream.writeSSE({ event: "done", data: JSON.stringify({ method: "vrc-get" }) });
+      try {
+        await stream.writeSSE({ event: "log", data: "vrc-get update を実行中..." });
+        await vrcgetRepoUpdate(async (line) => {
+          await stream.writeSSE({ event: "log", data: line });
+        });
+        clearCache(); // インメモリキャッシュもクリア
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({ success: true, method: "vrc-get" }),
+        });
+      } catch (e) {
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({ success: false, error: String(e) }),
+        });
+      }
     } else {
       // HTTP で全レジストリを再取得
       clearCache();
@@ -158,7 +171,14 @@ vpmRouter.post("/registries/update-cache", async (c) => {
       }
       await stream.writeSSE({
         event: "done",
-        data: JSON.stringify({ method: "http", ok, fail }),
+        data: JSON.stringify({
+          // 1件でも取れなければ「更新できた」とは言わせない
+          success: fail === 0,
+          error: fail > 0 ? `${fail}件のレジストリを取得できませんでした` : undefined,
+          method: "http",
+          ok,
+          fail,
+        }),
       });
     }
   });
@@ -237,7 +257,7 @@ vpmRouter.get("/status", async (c) => {
     // vrc-get outdated は依存解決済みの正確な比較をしてくれる。
     // ここで握り潰すと「更新0件」という嘘を返す(Phase 0で実際に発生したバグ)ため、
     // 失敗したらそのままthrowしてonErrorハンドラでエラーとして返す
-    const [outdated, installed] = await Promise.all([
+    const [{ entries: outdated, unresolved }, installed] = await Promise.all([
       vrcgetOutdated(projectPath),
       installedPackages(projectPath),
     ]);
@@ -267,6 +287,20 @@ vpmRouter.get("/status", async (c) => {
     // ディスク側はこちらで確かめる
     const { problems, healthById } = collectPackageProblems(projectPath, installed);
 
+    // 「更新可能◯件」は、照合できたパッケージの中での話でしかない。
+    // 照合できなかったものを黙って落とすと「全部最新」に見えてしまうので、
+    // 問題として並べて件数の意味を画面から分かるようにする
+    const unresolvedSet = new Set(unresolved);
+    for (const id of unresolved) {
+      problems.push({
+        id,
+        health: "no-registry",
+        message:
+          "どのリポジトリにも見つからないため、最新版と比較できません（リポジトリが未登録の可能性）",
+      });
+    }
+    problems.sort((a, b) => a.id.localeCompare(b.id));
+
     const packages = [...installed.entries()].map(([id, version]) => ({
       id,
       displayName: displayNames.get(id) ?? id,
@@ -276,13 +310,17 @@ vpmRouter.get("/status", async (c) => {
       installed: true,
       source: "vpm" as const,
       engine: "vrc-get",
-      ...(healthById.get(id) ?? { health: "ok" as const }),
+      ...(healthById.get(id) ??
+        (unresolvedSet.has(id)
+          ? { health: "no-registry" as const }
+          : { health: "ok" as const })),
     }));
 
     return c.json({
       engine: "vrc-get",
       installed: packages.length,
       updatable: outdated.length,
+      unresolved,
       packages,
       problems,
     });
@@ -399,14 +437,22 @@ vpmRouter.post("/update-all", async (c) => {
 
   return streamSSE(c, async (stream) => {
     try {
-      await withWatcherPaused(projectPath, () =>
+      const result = await withWatcherPaused(projectPath, () =>
         vrcgetUpdate(projectPath, async (line) => {
           if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
         })
       );
       await stream.writeSSE({
         event: "done",
-        data: JSON.stringify({ success: true }),
+        data: JSON.stringify({
+          // 1件でも更新に失敗したなら成功とは言わない
+          success: result.failed.length === 0,
+          error:
+            result.failed.length > 0
+              ? `更新に失敗: ${result.failed.map((f) => f.id).join(", ")}`
+              : undefined,
+          ...result,
+        }),
       });
     } catch (e) {
       await stream.writeSSE({
