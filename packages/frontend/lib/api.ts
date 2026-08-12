@@ -2,6 +2,7 @@ import type {
   CurrentProjectResponse,
   FileListResponse,
   GitBranchesResponse,
+  GitInitResponse,
   GitStatusResponse,
   HierarchyResponse,
   HistoryResponse,
@@ -270,6 +271,14 @@ export function fetchGitStatus(): Promise<GitStatusResponse> {
 export function fetchGitBranches(): Promise<GitBranchesResponse> {
   return request<GitBranchesResponse>("/api/git/local/branches", {
     cache: "no-store",
+  });
+}
+
+/** プロジェクトをGit管理下に置く（`git init` ＋ Unity向けの `.gitignore`） */
+export function initGitRepo(): Promise<GitInitResponse> {
+  return request("/api/git/local/init", {
+    method: "POST",
+    body: JSON.stringify({}),
   });
 }
 

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchVpmCatalog } from "@/lib/api";
+import { applyRangeSelection } from "@/lib/rangeSelect";
 import { streamSSE } from "@/lib/sse";
 import { notifyPackagesChanged, onPackagesChanged } from "@/lib/events";
 import type { VpmCatalogPackage, VpmCatalogResponse } from "@/lib/types";
@@ -34,6 +35,8 @@ export function VpmCatalog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  /** Shift+クリックの起点（最後に押した行） */
+  const anchor = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -98,13 +101,18 @@ export function VpmCatalog({
     });
   }, [packages, query, registryUrl, showInstalled]);
 
-  const toggle = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  // 範囲に入れるのは**今表示されていて、かつ選べる行**だけ（Q24）。
+  // 入っているもの・プレリリースしか無いものは飛び越える
+  const selectableKeys = useMemo(
+    () => visible.filter((p) => !p.installed && p.installable).map((p) => p.id),
+    [visible],
+  );
+
+  const toggle = (id: string, checked: boolean, withShift: boolean) => {
+    // 起点は setSelected を呼ぶ前に読む（理由は `GitPanel.tsx` の同じ場所）
+    const from = withShift ? anchor.current : null;
+    setSelected((prev) => applyRangeSelection(prev, selectableKeys, from, id, checked));
+    anchor.current = id;
   };
 
   const installSelected = async () => {
@@ -229,7 +237,7 @@ export function VpmCatalog({
               pkg={pkg}
               checked={selected.has(pkg.id)}
               disabled={locked}
-              onToggle={() => toggle(pkg.id)}
+              onToggle={(checked, withShift) => toggle(pkg.id, checked, withShift)}
             />
           ))}
         </ul>
@@ -272,11 +280,13 @@ function CatalogRow({
   pkg: VpmCatalogPackage;
   checked: boolean;
   disabled: boolean;
-  onToggle: () => void;
+  onToggle: (checked: boolean, withShift: boolean) => void;
 }) {
   // 入っているもの・プレリリースしか無いものは選べない。
   // **行ごと消さずに理由を出す**（消すと「リポジトリに無い」のと区別が付かない）
   const selectable = !pkg.installed && pkg.installable;
+  // Shiftが押されていたかはclickでしか読めない（`lib/rangeSelect.ts` の頭）
+  const shiftHeld = useRef(false);
 
   return (
     <li className={styles.fileRow}>
@@ -284,7 +294,11 @@ function CatalogRow({
         <input
           type="checkbox"
           checked={checked}
-          onChange={onToggle}
+          // Shift+クリックで範囲選択（Q24）
+          onClick={(e) => {
+            shiftHeld.current = e.shiftKey;
+          }}
+          onChange={(e) => onToggle(e.target.checked, shiftHeld.current)}
           disabled={disabled || !selectable}
           title={selectable ? undefined : (pkg.reason ?? "すでにインストールされています")}
         />

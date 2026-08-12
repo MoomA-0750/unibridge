@@ -40,3 +40,20 @@ export function onPackagesChanged(handler: () => void): () => void {
   window.addEventListener(PACKAGES_CHANGED, handler);
   return () => window.removeEventListener(PACKAGES_CHANGED, handler);
 }
+
+/**
+ * プロジェクトそのものの性質が変わった。
+ *
+ * 実際に困った場面: Gitパネルから `git init` したのに、プロジェクトパネルの
+ * カードは「git無し」の印を出したままだった（一覧はマウント時に読んだきり）。
+ */
+export const PROJECTS_CHANGED = "unibridge:projects-changed";
+
+export function notifyProjectsChanged(): void {
+  window.dispatchEvent(new CustomEvent(PROJECTS_CHANGED));
+}
+
+export function onProjectsChanged(handler: () => void): () => void {
+  window.addEventListener(PROJECTS_CHANGED, handler);
+  return () => window.removeEventListener(PROJECTS_CHANGED, handler);
+}

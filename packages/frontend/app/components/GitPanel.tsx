@@ -1,14 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commitFiles,
   fetchGitBranches,
   fetchGitStatus,
+  initGitRepo,
   pullGit,
   pushGit,
   stageFiles,
 } from "@/lib/api";
+import { notifyProjectsChanged } from "@/lib/events";
+import { applyRangeSelection } from "@/lib/rangeSelect";
 import type { GitBranch, GitChangedFile } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -28,14 +31,23 @@ export function GitPanel() {
   const [branch, setBranch] = useState<string | null>(null);
   // null = まだ読み込んでいない
   const [isRepo, setIsRepo] = useState<boolean | null>(null);
+  // プロジェクト未選択と「Gitリポジトリでない」は別の状態（`GitStatusResponse` 参照）
+  const [projectOpen, setProjectOpen] = useState<boolean | null>(null);
+  const [hasGitignore, setHasGitignore] = useState(false);
+  const [outsideRoot, setOutsideRoot] = useState<string | null>(null);
   const [remotes, setRemotes] = useState<{ name: string; url: string }[]>([]);
   const [files, setFiles] = useState<GitChangedFile[]>([]);
   const [branches, setBranches] = useState<GitBranch[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState<"commit" | "push" | "pull" | null>(null);
+  const [busy, setBusy] = useState<"commit" | "push" | "pull" | "init" | null>(null);
   const [lastOutput, setLastOutput] = useState<string | null>(null);
+  /** Shift+クリックの起点（最後に押した行）。表示には出さないのでrefで持つ */
+  const anchor = useRef<string | null>(null);
+  /** 押した時にShiftが押されていたか（`lib/rangeSelect.ts` の頭を参照） */
+  const shiftHeld = useRef(false);
+  const selectAll = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -44,8 +56,12 @@ export function GitPanel() {
         fetchGitStatus(),
         fetchGitBranches(),
       ]);
-      // 古いbackendは isRepo を返さない。その場合は今までどおり読めたもの勝ち
+      // 古いbackendは isRepo / projectOpen を返さない。
+      // その場合は今までどおり読めたもの勝ち
+      setProjectOpen(status.projectOpen ?? true);
       setIsRepo(status.isRepo ?? true);
+      setHasGitignore(status.hasGitignore ?? false);
+      setOutsideRoot(status.rootOutsideProject ? (status.root ?? null) : null);
       setBranch(status.branch);
       setRemotes(status.remotes);
       setFiles(status.files);
@@ -66,13 +82,53 @@ export function GitPanel() {
     void load();
   }, [load]);
 
-  const toggle = (path: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
+  // 「一部だけ選んでいる」はHTMLの属性では書けず、DOMのプロパティにしか無い
+  useEffect(() => {
+    if (selectAll.current) {
+      selectAll.current.indeterminate =
+        selected.size > 0 && selected.size < files.length;
+    }
+  }, [selected, files]);
+
+  const toggle = (path: string, checked: boolean, withShift: boolean) => {
+    const keys = files.map((f) => f.path);
+    // **起点は setSelected を呼ぶ前に読む。** 更新関数は後から呼ばれるので、
+    // 中で `anchor.current` を読むと、下で書き換えた後の値（＝今押した行）に
+    // なってしまう。実測で「Shift+クリックしても1行しか変わらない」を踏んだ
+    const from = withShift ? anchor.current : null;
+    setSelected((prev) => applyRangeSelection(prev, keys, from, path, checked));
+    anchor.current = path;
+  };
+
+  // 全選択（Q19）。**数えるのは今表示されている行**。
+  // 全部選ばれている時に押したら解除する
+  const allSelected = files.length > 0 && selected.size === files.length;
+  const toggleAll = () => {
+    setSelected(allSelected ? new Set() : new Set(files.map((f) => f.path)));
+    anchor.current = null;
+  };
+
+  const runInit = async () => {
+    setBusy("init");
+    setError(null);
+    setLastOutput(null);
+    try {
+      const res = await initGitRepo();
+      setLastOutput(
+        `Gitリポジトリを作りました（ブランチ: ${res.branch}）。` +
+          (res.gitignore === "created"
+            ? ".gitignore も作りました。"
+            : ".gitignore はすでにあったので触っていません。") +
+          "最初のコミットはまだありません。",
+      );
+      // プロジェクトのカードに出ている「git無し」の印は、これでもう嘘になる
+      notifyProjectsChanged();
+      await load();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const commit = async () => {
@@ -128,7 +184,13 @@ export function GitPanel() {
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
-          {isRepo === false ? "Gitリポジトリではありません" : branch ? `ブランチ: ${branch}` : ""}
+          {isRepo === false
+            ? projectOpen === false
+              ? "プロジェクト未選択"
+              : "Gitリポジトリではありません"
+            : branch
+              ? `ブランチ: ${branch}`
+              : ""}
           {remotes.length > 0 && ` / リモート: ${remotes.map((r) => r.name).join(", ")}`}
         </span>
         <div className={styles.vpmToolbarActions}>
@@ -159,40 +221,97 @@ export function GitPanel() {
       */}
       {lastOutput && <p className={styles.muted}>{lastOutput}</p>}
 
-      {isRepo === false && (
-        <p className={styles.muted}>
-          このプロジェクトはGit管理下にありません。git init はまだこの画面からはできないので、
-          必要ならターミナルから作成してください。
+      {/* 外側のリポジトリを見ている時は、並んでいるファイルが
+          このプロジェクトのものとは限らない。黙って並べない */}
+      {outsideRoot && (
+        <p className={styles.settingsWarn}>
+          このプロジェクト自身にはリポジトリがありません。外側の{" "}
+          <code>{outsideRoot}</code>{" "}
+          を見ているので、下の一覧にはプロジェクトの外のファイルも入ります。
         </p>
+      )}
+
+      {projectOpen === false && (
+        <p className={styles.muted}>
+          プロジェクトが選択されていません。プロジェクトパネルで選ぶと、
+          そのプロジェクトの変更がここに出ます。
+        </p>
+      )}
+
+      {projectOpen && isRepo === false && (
+        <div className={styles.gitInit}>
+          <p className={styles.muted}>このプロジェクトはGit管理下にありません。</p>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => void runInit()}
+            disabled={busy !== null}
+          >
+            {busy === "init" ? "作成中…" : "Gitリポジトリを作る"}
+          </button>
+          <p className={styles.muted}>
+            {hasGitignore
+              ? "git init を実行します。.gitignore はすでにあるので、そのまま使います。"
+              : "git init を実行し、Unity・VRChat向けの .gitignore を作ります。"}
+            <br />
+            最初のコミットは作りません（何を入れるかは、この一覧から選んでください）。
+          </p>
+        </div>
       )}
 
       {isRepo === null && !error && <p className={styles.muted}>読み込み中…</p>}
 
-      {branch && files.length === 0 && (
+      {isRepo && files.length === 0 && (
         <p className={styles.muted}>変更されたファイルはありません。</p>
       )}
 
       {files.length > 0 && (
-        <ul className={styles.fileList}>
-          {files.map((f) => (
-            <li key={f.path} className={styles.fileRow}>
-              <label className={styles.gitFileLabel}>
-                <input
-                  type="checkbox"
-                  checked={selected.has(f.path)}
-                  onChange={() => toggle(f.path)}
-                  disabled={busy !== null}
-                />
-                <span className={styles.fileRowButton} title={f.path}>
-                  {f.path}
+        <>
+          {/* 全選択（Q19）。ボタン2つより、押すたびに今の状態が同じ場所に出る */}
+          <div className={styles.gitSelectAll}>
+            <label className={styles.gitFileLabel}>
+              <input
+                ref={selectAll}
+                type="checkbox"
+                checked={allSelected}
+                onChange={toggleAll}
+                disabled={busy !== null}
+              />
+              <span>すべて選択</span>
+            </label>
+            <span className={styles.fileRowMeta}>
+              {files.length}件中 {selected.size}件を選択
+            </span>
+          </div>
+
+          <ul className={styles.fileList}>
+            {files.map((f) => (
+              <li key={f.path} className={styles.fileRow}>
+                <label className={styles.gitFileLabel}>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(f.path)}
+                    // Shift+クリックで範囲選択（Q24）。Shiftはclickでしか
+                    // 読めない（`lib/rangeSelect.ts` の頭に実測を書いた）
+                    onClick={(e) => {
+                      shiftHeld.current = e.shiftKey;
+                    }}
+                    onChange={(e) =>
+                      toggle(f.path, e.target.checked, shiftHeld.current)
+                    }
+                    disabled={busy !== null}
+                  />
+                  <span className={styles.fileRowButton} title={f.path}>
+                    {f.path}
+                  </span>
+                </label>
+                <span className={styles.fileRowMeta}>
+                  <span className={styles.badge}>{STATUS_LABEL[f.status]}</span>
                 </span>
-              </label>
-              <span className={styles.fileRowMeta}>
-                <span className={styles.badge}>{STATUS_LABEL[f.status]}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {files.length > 0 && (

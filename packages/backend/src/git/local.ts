@@ -1,6 +1,9 @@
 import { execFile } from "child_process";
+import fs from "fs";
+import path from "path";
 import { promisify } from "util";
 import { requireCurrentProjectPath } from "../projects/manager.js";
+import { UNITY_GITIGNORE } from "./unity-gitignore.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -86,6 +89,98 @@ export async function isGitRepo(): Promise<boolean> {
     return (await git("rev-parse", "--is-inside-work-tree")) === "true";
   } catch {
     return false;
+  }
+}
+
+/**
+ * リポジトリのルート（作業ツリーの最上位）。git管理下でなければ null。
+ *
+ * `isGitRepo()` は**プロジェクトの外側にあるリポジトリでも true** になる
+ * （プロジェクト自身に `.git` が無くても、親がリポジトリなら true）。
+ * その場合パネルはプロジェクトと関係の無いファイルまで並べるので、
+ * どこのリポジトリを見ているのかを画面から読めるようにする。
+ */
+export async function gitRootInfo(): Promise<{
+  root: string | null;
+  /** リポジトリのルートがプロジェクトの外にある */
+  outsideProject: boolean;
+}> {
+  let root: string;
+  try {
+    root = await git("rev-parse", "--show-toplevel");
+  } catch {
+    return { root: null, outsideProject: false };
+  }
+
+  // `--show-toplevel` はシンボリックリンクを解決した形で返る。
+  // 設定に入っているプロジェクトパスは解決されていないことがあるので揃える
+  const resolve = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  return {
+    root,
+    outsideProject: resolve(root) !== resolve(requireCurrentProjectPath()),
+  };
+}
+
+/** プロジェクト直下に `.gitignore` があるか（作る前に画面で言うために使う） */
+export function hasGitignore(): boolean {
+  return fs.existsSync(path.join(requireCurrentProjectPath(), ".gitignore"));
+}
+
+/**
+ * プロジェクトをGit管理下に置く（`git init` ＋ `.gitignore`）。
+ *
+ * - **最初のコミットは作らない**（Q20）。何を最初のコミットに含めるかは
+ *   ユーザーが選ぶ。init直後は全ファイルが「未追跡」で一覧に並ぶ
+ * - **`.gitignore` がすでにあれば触らない**（Q22）。上書きも追記もしない。
+ *   作ったかどうかを返り値で言い分ける
+ */
+export async function localInit(): Promise<{
+  branch: string;
+  gitignore: "created" | "kept";
+}> {
+  const projectPath = requireCurrentProjectPath();
+  if (fs.existsSync(path.join(projectPath, ".git"))) {
+    throw new AlreadyGitRepoError(projectPath);
+  }
+
+  // 環境のgitの既定（多くは `master`）に任せると、gitが毎回出す長い警告ごと
+  // 入ってくる。かといって `main` を強制するとユーザーの設定を無視することになる
+  let branch = "main";
+  try {
+    const configured = (await git("config", "--get", "init.defaultBranch")).trim();
+    if (configured) branch = configured;
+  } catch {
+    // 未設定なら `git config --get` は終了コード1。既定の main のまま
+  }
+
+  try {
+    // `git init -b <branch>` は git 2.28 以降にしか無い。
+    // init してから HEAD を差し替えれば版に依らない（コミットが無いので安全）
+    await git("init");
+    await git("symbolic-ref", "HEAD", `refs/heads/${branch}`);
+  } catch (e) {
+    throw new Error(`git init failed: ${e}`);
+  }
+
+  const gitignorePath = path.join(projectPath, ".gitignore");
+  if (fs.existsSync(gitignorePath)) {
+    return { branch, gitignore: "kept" };
+  }
+  fs.writeFileSync(gitignorePath, UNITY_GITIGNORE, "utf-8");
+  return { branch, gitignore: "created" };
+}
+
+/** すでにGit管理下のプロジェクトに `git init` を投げた時（409にする） */
+export class AlreadyGitRepoError extends Error {
+  constructor(projectPath: string) {
+    super(`${projectPath} はすでにGit管理下です`);
+    this.name = "AlreadyGitRepoError";
   }
 }
 
@@ -313,7 +408,15 @@ export async function currentBranch(): Promise<string> {
   try {
     return await git("rev-parse", "--abbrev-ref", "HEAD");
   } catch {
-    return "unknown";
+    // コミットが1つも無いリポジトリでは `rev-parse HEAD` が失敗する
+    // （`git init` の直後がこれ）。ブランチが無いのではなく、まだ指す先が
+    // 無いだけなので、`symbolic-ref` から名前を取る。
+    // これが無いと init 直後のパネルに「ブランチ: unknown」と出る（実測）
+    try {
+      return await git("symbolic-ref", "--short", "HEAD");
+    } catch {
+      return "unknown";
+    }
   }
 }
 

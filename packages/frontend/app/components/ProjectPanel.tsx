@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchProjects, setCurrentProject } from "@/lib/api";
+import { onProjectsChanged } from "@/lib/events";
 import type { Project } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -48,6 +49,9 @@ export function ProjectPanel({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  // Gitパネルから `git init` すると、このカードの「git無し」の印はその場で嘘になる
+  useEffect(() => onProjectsChanged(() => void load()), [load]);
 
   const select = async (project: Project) => {
     if (project.id === currentId || switching) return;

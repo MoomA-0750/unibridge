@@ -250,11 +250,30 @@ export type GitChangedFile = {
 
 /** `GET /api/git/local/status` */
 export type GitStatusResponse = {
+  /**
+   * プロジェクトが選択されているか。
+   * **未選択と「Gitリポジトリでない」は別の状態。** 混ぜると、何も選んでいない
+   * だけの時に「Gitリポジトリを作る」を押せてしまう
+   */
+  projectOpen?: boolean;
   /** git管理下でなければ false（古いbackendからは返らないので省略可） */
   isRepo?: boolean;
   branch: string | null;
   remotes: { name: string; url: string }[];
   files: GitChangedFile[];
+  /** リポジトリのルート（作業ツリーの最上位） */
+  root?: string | null;
+  /** そのルートがプロジェクトの外にある（外側のリポジトリを見ている） */
+  rootOutsideProject?: boolean;
+  /** `isRepo: false` の時だけ意味がある。プロジェクト直下に `.gitignore` があるか */
+  hasGitignore?: boolean;
+};
+
+/** `POST /api/git/local/init` */
+export type GitInitResponse = {
+  branch: string;
+  /** `.gitignore` を作ったのか、すでにあったので触っていないのか */
+  gitignore: "created" | "kept";
 };
 
 /** `GET /api/git/local/branches` の branches[] */

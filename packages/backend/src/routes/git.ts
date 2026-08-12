@@ -4,7 +4,7 @@ import { z } from "zod";
 import * as local from "../git/local.js";
 import * as gitea from "../git/gitea.js";
 import { pushLog } from "../logs/bus.js";
-import { ProjectNotOpenError } from "../projects/manager.js";
+import { getCurrentProject, ProjectNotOpenError } from "../projects/manager.js";
 import { stopUnityDaemon } from "../unity/process.js";
 
 // ---------------------------------------------------------------------------
@@ -19,6 +19,9 @@ export const gitRouter = new Hono();
 // ProjectNotOpenError を 409 に変換するミドルウェア
 gitRouter.onError((err, c) => {
   if (err instanceof ProjectNotOpenError) {
+    return c.json({ error: err.message }, 409);
+  }
+  if (err instanceof local.AlreadyGitRepoError) {
     return c.json({ error: err.message }, 409);
   }
   // Gitの失敗（衝突・認証・非fast-forward）は理由が本体なので集約ログに残す
@@ -56,15 +59,68 @@ async function resolveOwnerRepo(
 gitRouter.get("/local/status", async (c) => {
   // Gitでないプロジェクトはエラーではない。ここで弾かないとgit CLIの失敗が
   // そのまま500になり、画面には「backend側で処理に失敗しました」としか出ない
-  if (!(await local.isGitRepo())) {
-    return c.json({ isRepo: false, branch: null, remotes: [], files: [] });
+  // **プロジェクト未選択と「Gitリポジトリでない」は別の状態。**
+  // 今までは前者でも `isRepo: false` を返していたので、画面には
+  // 「Gitリポジトリではありません」と出ていた（何も選んでいないだけなのに）。
+  // 「Gitリポジトリを作る」を出すようになった以上、押しても作れない状態を
+  // 作れる状態と混ぜられない
+  if (!getCurrentProject()) {
+    return c.json({
+      projectOpen: false,
+      isRepo: false,
+      branch: null,
+      remotes: [],
+      files: [],
+      root: null,
+      rootOutsideProject: false,
+      hasGitignore: false,
+    });
   }
-  const [files, branch, remotes] = await Promise.all([
+
+  if (!(await local.isGitRepo())) {
+    // `hasGitignore` は「Gitリポジトリを作る」を押す**前に**、
+    // .gitignore を作るのか既にあるものを使うのかを画面で言うために返す
+    return c.json({
+      projectOpen: true,
+      isRepo: false,
+      branch: null,
+      remotes: [],
+      files: [],
+      root: null,
+      rootOutsideProject: false,
+      hasGitignore: local.hasGitignore(),
+    });
+  }
+  const [files, branch, remotes, rootInfo] = await Promise.all([
     local.localStatus(),
     local.currentBranch(),
     local.localRemotes(),
+    // プロジェクトの外側のリポジトリを見ていることがある（`local.gitRootInfo` 参照）
+    local.gitRootInfo(),
   ]);
-  return c.json({ isRepo: true, branch, remotes, files });
+  return c.json({
+    projectOpen: true,
+    isRepo: true,
+    branch,
+    remotes,
+    files,
+    root: rootInfo.root,
+    rootOutsideProject: rootInfo.outsideProject,
+  });
+});
+
+/**
+ * POST /api/git/local/init
+ * プロジェクトをGit管理下に置く（`git init` ＋ Unity向けの `.gitignore`）
+ */
+gitRouter.post("/local/init", async (c) => {
+  const result = await local.localInit();
+  pushLog(
+    "git",
+    `[git] init (ブランチ: ${result.branch}) / .gitignore: ` +
+      (result.gitignore === "created" ? "作成" : "すでにあるので触っていない")
+  );
+  return c.json(result);
 });
 
 /**
