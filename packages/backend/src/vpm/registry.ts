@@ -1,8 +1,8 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { config } from "../config.js";
 import {
+  VrcgetMissingError,
   isVrcgetAvailable,
   vrcgetRepoAdd,
   vrcgetRepoRemove,
@@ -32,29 +32,15 @@ export const BUILTIN_REGISTRIES: RegistryConfig[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// ユーザー設定レジストリ（~/.unibridge/vpm-registries.json）
+// 全レジストリ（組み込み + vrc-get/ALCOM の userRepos）
+//
+// **unibridge独自の写し（`~/.unibridge/vpm-registries.json`）は廃止した。**
+// vrc-getが無い環境用のフォールバックとして残していたが、そこに書いても
+// パッケージの解決には一切使われないので、「登録できたように見えて効かない」
+// 表示を作るだけだった（2026-08-12にユーザーが決定。vrc-getは前提条件とし、
+// 無ければ導入を促す）。
 // ---------------------------------------------------------------------------
 
-function registriesFilePath(): string {
-  return config.vpmRegistriesFile;
-}
-
-export function loadUserRegistries(): RegistryConfig[] {
-  try {
-    const raw = fs.readFileSync(registriesFilePath(), "utf-8");
-    return JSON.parse(raw) as RegistryConfig[];
-  } catch {
-    return [];
-  }
-}
-
-export function saveUserRegistries(registries: RegistryConfig[]): void {
-  // 置き場が ~/.unibridge に移ったので、親が無いことがある
-  fs.mkdirSync(path.dirname(registriesFilePath()), { recursive: true });
-  fs.writeFileSync(registriesFilePath(), JSON.stringify(registries, null, 2));
-}
-
-/** 全レジストリ（組み込み + vrc-get/ALCOM の userRepos + unibridge独自の写し） */
 export function allRegistries(): RegistryConfig[] {
   return registryEntries().map(({ source: _source, ...rest }) => rest);
 }
@@ -137,18 +123,17 @@ export function vccSettingsPath(): string | null {
 // ---------------------------------------------------------------------------
 // 登録済みリポジトリの一覧と追加・削除
 //
-// **正は vrc-get 側（＝ALCOM/VCCと共有の settings.json）。**
+// **登録先は vrc-get 側（＝ALCOM/VCCと共有の settings.json）だけ。**
 // 以前は `syncAlcomRepos()` で settings.json → `vpm-registries.json` に
 // 一方向コピーし、追加は写しにしか書いていなかった。逆向きが無いので、
 // **画面から足したリポジトリが vrc-get に伝わらず「未照合」が解消しない。**
-// 写しは vrc-get が無い環境のフォールバックとしてのみ残す。
 // ---------------------------------------------------------------------------
 
 /**
  * 全レジストリを、どこに登録されているかを添えて返す。
  *
- * 同じURLが両方にある場合は settings.json 側（`vrc-get`）を採る。
- * localPath を持っているのはそちらなので、表示にもキャッシュ利用にも都合が良い。
+ * 一覧の出どころは settings.json（`vrc-get repo export` ではなく直読み）。
+ * localPath を持っているのはこちらなので、表示にもキャッシュ利用にも都合が良い。
  */
 export function registryEntries(): RegistryEntry[] {
   const entries: RegistryEntry[] = BUILTIN_REGISTRIES.map((r) => ({
@@ -163,64 +148,41 @@ export function registryEntries(): RegistryEntry[] {
     entries.push({ ...repo, source: "vrc-get" });
   }
 
-  for (const repo of loadUserRegistries()) {
-    if (seen.has(repo.url)) continue;
-    seen.add(repo.url);
-    entries.push({ ...repo, source: "unibridge-only" });
-  }
-
   return entries;
 }
 
 /**
- * リポジトリを登録する。
+ * リポジトリを登録する（vrc-get 必須）。
  *
- * vrc-get があれば vrc-get に登録する（**解決に使われるのはこちらだけ**）。
- * 無い環境では写しに書いて、HTTP比較のフォールバック経路で使えるようにする。
+ * **vrc-getが無い時に自前の一覧へ足さない。** 足しても解決には使われないので、
+ * 「登録できた」と見える表示を作るだけになる。前提が無いことをそのまま返す。
  */
 export async function addRegistry(
   url: string,
   name: string | undefined,
   onLog?: (line: string) => void
 ): Promise<void> {
+  if (!(await isVrcgetAvailable())) throw new VrcgetMissingError();
+
   if (registryEntries().some((r) => r.url === url)) {
     onLog?.("このリポジトリはすでに登録されています。");
     return;
   }
 
-  if (await isVrcgetAvailable()) {
-    await vrcgetRepoAdd(url, name, onLog);
-    // 追加直後は新しいレジストリの中身をまだ読んでいない
-    clearCache(url);
-    return;
-  }
-
-  onLog?.(
-    "vrc-get が見つからないため、unibridge の一覧にのみ追加します" +
-      "（この状態ではパッケージの更新可否の判定には使われません）。"
-  );
-  saveUserRegistries([
-    ...loadUserRegistries(),
-    { name: name ?? url, url, builtin: false },
-  ]);
+  await vrcgetRepoAdd(url, name, onLog);
+  // 追加直後は新しいレジストリの中身をまだ読んでいない
+  clearCache(url);
 }
 
-/**
- * リポジトリの登録を解除する。
- * **両方から消す。** 片方に残っていると、一覧から消えたのに解決には使われ続ける
- * （またはその逆）という説明のつかない状態になる。
- */
+/** リポジトリの登録を解除する（vrc-get 必須） */
 export async function removeRegistry(
   url: string,
   onLog?: (line: string) => void
 ): Promise<void> {
-  if (await isVrcgetAvailable()) {
-    const urls = await vrcgetRepoUrls();
-    if (urls.includes(url)) await vrcgetRepoRemove(url, onLog);
-  }
+  if (!(await isVrcgetAvailable())) throw new VrcgetMissingError();
 
-  const kept = loadUserRegistries().filter((r) => r.url !== url);
-  if (kept.length !== loadUserRegistries().length) saveUserRegistries(kept);
+  const urls = await vrcgetRepoUrls();
+  if (urls.includes(url)) await vrcgetRepoRemove(url, onLog);
 
   clearCache(url);
 }

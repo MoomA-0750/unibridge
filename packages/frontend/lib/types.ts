@@ -95,27 +95,41 @@ export type VpmProblem = {
   message: string;
 };
 
-/** `GET /api/vpm/status` */
-export type VpmStatusResponse = {
-  engine: "vrc-get" | "http";
-  installed: number;
-  updatable: number;
-  /** 最新版と比較できなかったパッケージID（古いbackendからは返らない） */
-  unresolved?: string[];
-  packages: VpmPackage[];
-  /** 古いbackendからは返らないので省略可 */
-  problems?: VpmProblem[];
-  error?: string;
-};
+/**
+ * `GET /api/vpm/status`
+ *
+ * **vrc-getが無い時は数字が返らない。** 「0件」と「分からない」は別物なので、
+ * backendは `vrcgetMissing` だけを返す（HTTP比較のフォールバックは廃止した）。
+ * 画面はこれを見て、一覧ではなく導入の案内を出す
+ */
+export type VpmStatusResponse =
+  | {
+      vrcgetMissing?: false;
+      engine: "vrc-get";
+      installed: number;
+      updatable: number;
+      /** 最新版と比較できなかったパッケージID（古いbackendからは返らない） */
+      unresolved?: string[];
+      packages: VpmPackage[];
+      /** 古いbackendからは返らないので省略可 */
+      problems?: VpmProblem[];
+      error?: string;
+    }
+  | {
+      vrcgetMissing: true;
+      engine: "none";
+      /** 導入の案内（backendの文面をそのまま出せる） */
+      hint?: string;
+    };
 
 /**
  * そのリポジトリがどこに登録されているか。
  *
- * パッケージの解決（更新可否の判定・インストール）をしているのはvrc-getなので、
- * **`unibridge-only` は解決に使われない。** 一覧に並べるだけだと
- * 「登録したのに未照合のまま」という説明のつかない状態になるので区別する。
+ * 登録先はvrc-get側（ALCOM／VCCと共有のsettings.json）だけ。
+ * かつてあった `unibridge-only`（自前ファイルにしか無いもの）は、
+ * 登録できても解決に使われないため廃止した。
  */
-export type VpmRegistrySource = "builtin" | "vrc-get" | "unibridge-only";
+export type VpmRegistrySource = "builtin" | "vrc-get";
 
 /** `GET /api/vpm/registries` の registries[] */
 export type VpmRegistry = {
@@ -130,8 +144,13 @@ export type VpmRegistry = {
 /** `GET /api/vpm/registries` */
 export type VpmRegistriesResponse = {
   registries: VpmRegistry[];
-  /** false なら、登録しても更新可否の判定には使われない */
+  /** false なら、リポジトリの追加も更新可否の判定もできない（導入を促す） */
   vrcgetAvailable: boolean;
+};
+
+/** `GET /api/vpm/tools` と `POST /api/vpm/tools/recheck` */
+export type VpmToolsResponse = {
+  vrcget: { available: boolean; description: string };
 };
 
 // ---------------------------------------------------------------------------

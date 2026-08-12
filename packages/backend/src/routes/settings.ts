@@ -97,13 +97,6 @@ settingsRouter.get("/", async (c) => {
     storage: [
       pathItem("configDir", "設定・データの置き場", config.configDir, ["UNIBRIDGE_CONFIG_DIR"]),
       pathItem("stateFile", "選択中のプロジェクト等", config.stateFile, ["STATE_FILE"]),
-      pathItem(
-        "vpmRegistriesFile",
-        "unibridge独自のリポジトリ一覧",
-        config.vpmRegistriesFile,
-        ["VPM_REGISTRIES_FILE"],
-        "vrc-getが使える環境では使われません（リポジトリの登録先はvrc-get側です）。",
-      ),
       pathItem("historyDir", "操作履歴", config.historyDir, ["HISTORY_DIR"]),
       pathItem("thumbnailsDir", "サムネイル", config.thumbnailsDir, ["THUMBNAIL_DIR"]),
     ],

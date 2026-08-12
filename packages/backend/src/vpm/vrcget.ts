@@ -11,10 +11,36 @@ const execFileAsync = promisify(execFile);
 // vrc-get は ALCOM のバックエンド CLI。ALCOM と同じ設定ディレクトリを共有する。
 // https://github.com/vrc-get/vrc-get
 //
+// **vrc-get は前提条件（必須）。** パッケージの解決（更新可否の判定・
+// インストール・更新）も、リポジトリの登録先も vrc-get 側にしかない。
+// 無い時に unibridge が自前で代わりを務めると、
+//   - リポジトリを足しても解決には効かない（自前ファイルにしか書けない）
+//   - 「更新可能◯件」がHTTP比較の別物になる（依存解決をしていない）
+// という、**画面の表示が嘘になる**状態しか作れない（2026-08-12にユーザーが決定）。
+// 見つからない時は代わりを務めず、導入を促す。
+//
 // インストール方法:
 //   cargo install vrc-get
 //   または GitHub Releases からバイナリを取得して PATH に置く
 // ---------------------------------------------------------------------------
+
+/** 導入の案内。エラーの文面と画面の両方で同じことを言うためにここに置く */
+export const VRCGET_INSTALL_HINT =
+  "cargo install vrc-get でインストールするか、" +
+  "https://github.com/vrc-get/vrc-get/releases のバイナリを PATH（または ~/.cargo/bin/）に置いてください。";
+
+/**
+ * vrc-get が見つからないこと。
+ *
+ * ルータ側でこれを見て 409 を返す。「操作に失敗した」ではなく
+ * 「前提が揃っていない」なので、失敗の理由としてではなく導入の案内として出す。
+ */
+export class VrcgetMissingError extends Error {
+  constructor() {
+    super(`vrc-getが見つかりません。${VRCGET_INSTALL_HINT}`);
+    this.name = "VrcgetMissingError";
+  }
+}
 
 /** vrc-get の実行ファイルパス（見つからなければ null） */
 let _vrcgetPath: string | null | undefined = undefined; // undefined = 未確認
@@ -50,6 +76,17 @@ export async function findVrcget(): Promise<string | null> {
 /** vrc-get が使えるか */
 export async function isVrcgetAvailable(): Promise<boolean> {
   return (await findVrcget()) !== null;
+}
+
+/**
+ * 探索結果を捨てて、次の呼び出しで探し直させる。
+ *
+ * **導入を促す以上、入れた直後に効くようにする。** 結果を握ったままだと
+ * 「入れたのに見つからない」ままbackendの再起動を強いることになる
+ * （画面の「再確認」ボタンがここを叩く）。
+ */
+export function resetVrcgetCache(): void {
+  _vrcgetPath = undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -96,7 +133,7 @@ export async function vrcgetOutdated(
   projectPath: string
 ): Promise<VrcgetOutdatedResult> {
   const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
+  if (!bin) throw new VrcgetMissingError();
 
   try {
     const { stdout, stderr } = await execFileAsync(
@@ -132,7 +169,7 @@ export async function vrcgetInstall(
   onLog?: (line: string) => void
 ): Promise<void> {
   const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
+  if (!bin) throw new VrcgetMissingError();
 
   // vrc-getのCLIは `install [ID] [VERSION]` と別々の位置引数を取る（`id@version`ではない）。
   // `--yes`は対話確認をスキップするために必須（無いと非対話プロセスから
@@ -168,7 +205,7 @@ export async function vrcgetRemove(
   onLog?: (line: string) => void
 ): Promise<void> {
   const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
+  if (!bin) throw new VrcgetMissingError();
 
   const args = ["remove", packageId, "--project", projectPath, "--yes"];
   onLog?.(`[vrc-get] ${bin} ${args.join(" ")}`);
@@ -238,7 +275,7 @@ export async function vrcgetUpdate(
   onLog?: (line: string) => void
 ): Promise<VrcgetUpdateAllResult> {
   const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
+  if (!bin) throw new VrcgetMissingError();
 
   const { entries, unresolved } = await vrcgetOutdated(projectPath);
   if (unresolved.length > 0) {
@@ -340,7 +377,7 @@ export async function vrcgetRepoAdd(
   onLog?: (line: string) => void
 ): Promise<void> {
   const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
+  if (!bin) throw new VrcgetMissingError();
   const args = ["repo", "add", url];
   if (name) args.push(name);
   await runRepoCommand(bin, args, onLog);
@@ -352,7 +389,7 @@ export async function vrcgetRepoRemove(
   onLog?: (line: string) => void
 ): Promise<void> {
   const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
+  if (!bin) throw new VrcgetMissingError();
   await runRepoCommand(bin, ["repo", "remove", "--url", url], onLog);
 }
 
@@ -393,7 +430,7 @@ export async function vrcgetRepoUpdate(
   onLog?: (line: string) => void
 ): Promise<void> {
   const bin = await findVrcget();
-  if (!bin) throw new Error("vrc-get が見つかりません");
+  if (!bin) throw new VrcgetMissingError();
 
   return new Promise((resolve, reject) => {
     const proc = execFile(bin, ["update"], (err) => {

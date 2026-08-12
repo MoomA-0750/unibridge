@@ -24,6 +24,7 @@ import type {
   UploadResult,
   VpmRegistriesResponse,
   VpmStatusResponse,
+  VpmToolsResponse,
 } from "./types";
 
 /**
@@ -193,6 +194,16 @@ export function fileDownloadUrl(relPath: string): string {
 /** インストール済みパッケージと更新可能状況 */
 export function fetchVpmStatus(): Promise<VpmStatusResponse> {
   return request<VpmStatusResponse>("/api/vpm/status", { cache: "no-store" });
+}
+
+/**
+ * vrc-getが入っているか探し直させる。
+ *
+ * backendは探索結果を握ったままなので、**入れた直後は「見つからない」のまま**。
+ * 導入を促す以上、backendを再起動せずに反映できる経路が要る。
+ */
+export function recheckVrcget(): Promise<VpmToolsResponse> {
+  return request<VpmToolsResponse>("/api/vpm/tools/recheck", { method: "POST" });
 }
 
 /** 登録済みのVPMリポジトリ（どこに登録されているかの区別つき） */

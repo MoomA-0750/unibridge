@@ -13,12 +13,14 @@ import {
   latestVersion,
 } from "../vpm/registry.js";
 import {
-  resolvePackageStatuses,
   installedPackages,
   collectPackageProblems,
 } from "../vpm/manifest.js";
 import {
+  VRCGET_INSTALL_HINT,
+  VrcgetMissingError,
   isVrcgetAvailable,
+  resetVrcgetCache,
   vrcgetOutdated,
   vrcgetInstall,
   vrcgetRemove,
@@ -91,9 +93,13 @@ async function withWatcherPaused<T>(
   }
 }
 
-// ProjectNotOpenError を 409 に変換、その他は 500 でメッセージを返す
+// ProjectNotOpenError / VrcgetMissingError を 409 に変換、その他は 500 でメッセージを返す
 vpmRouter.onError((err, c) => {
   if (err instanceof ProjectNotOpenError) return c.json({ error: err.message }, 409);
+  // 「操作に失敗した」ではなく「前提が揃っていない」。画面は導入の案内を出す
+  if (err instanceof VrcgetMissingError) {
+    return c.json({ error: err.message, vrcgetMissing: true }, 409);
+  }
   reportLog("vpm", `[VPM] error: ${err instanceof Error ? err.stack ?? err.message : err}`, "error");
   return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
 });
@@ -107,8 +113,24 @@ vpmRouter.get("/tools", async (c) => {
   return c.json({
     vrcget: {
       available: vrcget,
-      description: "https://github.com/vrc-get/vrc-get からインストール可能",
+      description: VRCGET_INSTALL_HINT,
     },
+  });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/tools/recheck
+//
+// **導入を促した以上、入れた直後に効くようにする。** 探索結果は
+// プロセスが生きている間ずっと握られるので、これが無いと
+// 「入れたのに見つからない」ままbackendの再起動を強いることになる
+// ---------------------------------------------------------------------------
+vpmRouter.post("/tools/recheck", async (c) => {
+  resetVrcgetCache();
+  const vrcget = await isVrcgetAvailable();
+  pushLog("vpm", `[VPM] vrc-getを再確認: ${vrcget ? "見つかりました" : "見つかりません"}`);
+  return c.json({
+    vrcget: { available: vrcget, description: VRCGET_INSTALL_HINT },
   });
 });
 
@@ -172,47 +194,30 @@ vpmRouter.delete(
 
 // ---------------------------------------------------------------------------
 // POST /api/vpm/registries/update-cache
-// vrc-get があれば repo update、なければ HTTP フェッチでキャッシュを更新する
+//
+// `vrc-get update` でレジストリのキャッシュを更新する。
+// **HTTPで取り直すフォールバックは廃止した。** unibridgeが自分で取り直しても
+// vrc-getのキャッシュは古いままなので、「更新した」と言いながら
+// 更新可否の判定は変わらない、という嘘の成功になっていた
 // ---------------------------------------------------------------------------
 vpmRouter.post("/registries/update-cache", async (c) => {
   return streamSSE(c, async (stream) => {
-    const hasVrcget = await isVrcgetAvailable();
-
     // 画面は done の success を見て成否を出す。ここに success を載せ忘れると
     // **成功しても「[失敗] unknown error」と出る**（実機で発生した）ので、
     // どの経路でも必ず success を入れる
-    if (hasVrcget) {
-      try {
-        await sseLog(stream, "vrc-get update を実行中...");
-        await vrcgetRepoUpdate((line) => sseLog(stream, line));
-        clearCache(); // インメモリキャッシュもクリア
-        await sseDone(stream, { success: true, method: "vrc-get" });
-      } catch (e) {
-        await sseDone(stream, { success: false, error: String(e) });
-      }
-    } else {
-      // HTTP で全レジストリを再取得
-      clearCache();
-      await sseLog(stream, "HTTP でレジストリを再取得中...");
-      const registries = allRegistries();
-      let ok = 0, fail = 0;
-      for (const reg of registries) {
-        try {
-          await fetchRegistry(reg.url, reg.localPath);
-          ok++;
-          await sseLog(stream, `✓ ${reg.name}`);
-        } catch (e) {
-          fail++;
-          await sseLog(stream, `✗ ${reg.name}: ${e}`);
-        }
-      }
+    try {
+      // 先に前提を確かめる。**「実行中」と書いてから落ちると、
+      // 走っていないコマンドが走ったように読める**
+      if (!(await isVrcgetAvailable())) throw new VrcgetMissingError();
+      await sseLog(stream, "vrc-get update を実行中...");
+      await vrcgetRepoUpdate((line) => sseLog(stream, line));
+      clearCache(); // インメモリキャッシュもクリア
+      await sseDone(stream, { success: true, method: "vrc-get" });
+    } catch (e) {
       await sseDone(stream, {
-        // 1件でも取れなければ「更新できた」とは言わせない
-        success: fail === 0,
-        error: fail > 0 ? `${fail}件のレジストリを取得できませんでした` : undefined,
-        method: "http",
-        ok,
-        fail,
+        success: false,
+        error: e instanceof Error ? e.message : String(e),
+        vrcgetMissing: e instanceof VrcgetMissingError,
       });
     }
   });
@@ -281,108 +286,91 @@ vpmRouter.get("/installed", (c) => {
 
 // ---------------------------------------------------------------------------
 // GET /api/vpm/status
-// vrc-get があれば outdated コマンドで高速取得、なければ HTTP 比較
+//
+// vrc-get の outdated が唯一の判定経路。
+// **HTTP比較のフォールバックは廃止した**（`engine: "http"`）。依存解決をしない
+// 単純なバージョン比較なので、同じ画面に別物の数字が出るだけだった。
+// vrc-getが無い時は数字を作らず、`vrcgetMissing` だけを返して導入を促す
 // ---------------------------------------------------------------------------
 vpmRouter.get("/status", async (c) => {
   const projectPath = requireCurrentProjectPath();
-  const hasVrcget = await isVrcgetAvailable();
 
-  if (hasVrcget) {
-    // vrc-get outdated は依存解決済みの正確な比較をしてくれる。
-    // ここで握り潰すと「更新0件」という嘘を返す(Phase 0で実際に発生したバグ)ため、
-    // 失敗したらそのままthrowしてonErrorハンドラでエラーとして返す
-    const [{ entries: outdated, unresolved }, installed] = await Promise.all([
-      vrcgetOutdated(projectPath),
-      installedPackages(projectPath),
-    ]);
+  if (!(await isVrcgetAvailable())) {
+    // ここで installed: 0 のような数字を返さない。
+    // 「0件」と「分からない」は別物で、混ぜると画面が嘘をつく
+    return c.json({ engine: "none", vrcgetMissing: true, hint: VRCGET_INSTALL_HINT });
+  }
 
-    // レジストリから displayName を取得（ALCOM ローカルキャッシュがあれば即時）
-    const displayNames = new Map<string, string>();
-    await Promise.allSettled(
-      allRegistries().map(async (reg) => {
-        try {
-          const registry = await fetchRegistry(reg.url, reg.localPath);
-          for (const [pkgId, pkgEntry] of Object.entries(registry.packages)) {
-            if (!displayNames.has(pkgId)) {
-              const latest = latestVersion(pkgEntry);
-              const info = pkgEntry.versions[latest];
-              if (info?.displayName) displayNames.set(pkgId, info.displayName);
-            }
+  // vrc-get outdated は依存解決済みの正確な比較をしてくれる。
+  // ここで握り潰すと「更新0件」という嘘を返す(Phase 0で実際に発生したバグ)ため、
+  // 失敗したらそのままthrowしてonErrorハンドラでエラーとして返す
+  const [{ entries: outdated, unresolved }, installed] = await Promise.all([
+    vrcgetOutdated(projectPath),
+    installedPackages(projectPath),
+  ]);
+
+  // レジストリから displayName を取得（ALCOM ローカルキャッシュがあれば即時）
+  const displayNames = new Map<string, string>();
+  await Promise.allSettled(
+    allRegistries().map(async (reg) => {
+      try {
+        const registry = await fetchRegistry(reg.url, reg.localPath);
+        for (const [pkgId, pkgEntry] of Object.entries(registry.packages)) {
+          if (!displayNames.has(pkgId)) {
+            const latest = latestVersion(pkgEntry);
+            const info = pkgEntry.versions[latest];
+            if (info?.displayName) displayNames.set(pkgId, info.displayName);
           }
-        } catch { /* ネットワーク不可などはスキップ */ }
-      })
-    );
+        }
+      } catch { /* ネットワーク不可などはスキップ */ }
+    })
+  );
 
-    const outdatedMap = new Map(
-      outdated.map((e) => [e.package_name, e.newer_version])
-    );
+  const outdatedMap = new Map(
+    outdated.map((e) => [e.package_name, e.newer_version])
+  );
 
-    // vrc-getもmanifestを見ているだけなので、空フォルダは「入っている」と答える。
-    // ディスク側はこちらで確かめる
-    const { problems, healthById } = collectPackageProblems(projectPath, installed);
+  // vrc-getもmanifestを見ているだけなので、空フォルダは「入っている」と答える。
+  // ディスク側はこちらで確かめる
+  const { problems, healthById } = collectPackageProblems(projectPath, installed);
 
-    // 「更新可能◯件」は、照合できたパッケージの中での話でしかない。
-    // 照合できなかったものを黙って落とすと「全部最新」に見えてしまうので、
-    // 問題として並べて件数の意味を画面から分かるようにする
-    const unresolvedSet = new Set(unresolved);
-    for (const id of unresolved) {
-      problems.push({
-        id,
-        health: "no-registry",
-        message:
-          "どのリポジトリにも見つからないため、最新版と比較できません（リポジトリが未登録の可能性）",
-      });
-    }
-    problems.sort((a, b) => a.id.localeCompare(b.id));
-
-    const packages = [...installed.entries()].map(([id, version]) => ({
+  // 「更新可能◯件」は、照合できたパッケージの中での話でしかない。
+  // 照合できなかったものを黙って落とすと「全部最新」に見えてしまうので、
+  // 問題として並べて件数の意味を画面から分かるようにする
+  const unresolvedSet = new Set(unresolved);
+  for (const id of unresolved) {
+    problems.push({
       id,
-      displayName: displayNames.get(id) ?? id,
-      installedVersion: version,
-      latestVersion: outdatedMap.get(id) ?? version,
-      updateAvailable: outdatedMap.has(id),
-      installed: true,
-      source: "vpm" as const,
-      engine: "vrc-get",
-      ...(healthById.get(id) ??
-        (unresolvedSet.has(id)
-          ? { health: "no-registry" as const }
-          : { health: "ok" as const })),
-    }));
-
-    return c.json({
-      engine: "vrc-get",
-      installed: packages.length,
-      updatable: outdated.length,
-      unresolved,
-      packages,
-      problems,
+      health: "no-registry",
+      message:
+        "どのリポジトリにも見つからないため、最新版と比較できません（リポジトリが未登録の可能性）",
     });
   }
+  problems.sort((a, b) => a.id.localeCompare(b.id));
 
-  // フォールバック: HTTP 比較（レジストリ取得が失敗してもスキップして続行）
-  try {
-    const statuses = await resolvePackageStatuses(projectPath);
-    const { problems } = collectPackageProblems(projectPath, installedPackages(projectPath));
-    return c.json({
-      engine: "http",
-      installed: statuses.filter((s) => s.installed).length,
-      updatable: statuses.filter((s) => s.updateAvailable).length,
-      packages: statuses,
-      problems,
-    });
-  } catch (e) {
-    return c.json({
-      engine: "http",
-      error: `レジストリ取得中にエラーが発生しました: ${e instanceof Error ? e.message : String(e)}`,
-      installed: 0,
-      updatable: 0,
-      packages: [],
-      // レジストリが引けなくてもディスク側は見られる。
-      // ここを空で返すと「問題なし」に見えてしまう
-      problems: collectPackageProblems(projectPath, installedPackages(projectPath)).problems,
-    }, 200); // エラーでも 200 で返して詳細はメッセージで伝える
-  }
+  const packages = [...installed.entries()].map(([id, version]) => ({
+    id,
+    displayName: displayNames.get(id) ?? id,
+    installedVersion: version,
+    latestVersion: outdatedMap.get(id) ?? version,
+    updateAvailable: outdatedMap.has(id),
+    installed: true,
+    source: "vpm" as const,
+    engine: "vrc-get",
+    ...(healthById.get(id) ??
+      (unresolvedSet.has(id)
+        ? { health: "no-registry" as const }
+        : { health: "ok" as const })),
+  }));
+
+  return c.json({
+    engine: "vrc-get",
+    installed: packages.length,
+    updatable: outdated.length,
+    unresolved,
+    packages,
+    problems,
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -410,7 +398,8 @@ vpmRouter.post(
       if (!hasVrcget) {
         await sseDone(stream, {
           success: false,
-          error: "vrc-getが見つかりません。インストールしてから再度お試しください。",
+          error: new VrcgetMissingError().message,
+          vrcgetMissing: true,
         });
         return;
       }
@@ -421,7 +410,11 @@ vpmRouter.post(
         );
         await sseDone(stream, { success: true, engine: "vrc-get" });
       } catch (e) {
-        await sseDone(stream, { success: false, error: String(e) });
+        await sseDone(stream, {
+          success: false,
+          error: e instanceof Error ? e.message : String(e),
+          vrcgetMissing: e instanceof VrcgetMissingError,
+        });
       }
     });
   }
@@ -442,7 +435,11 @@ vpmRouter.delete("/packages/:id", async (c) => {
       );
       await sseDone(stream, { success: true, packageId });
     } catch (e) {
-      await sseDone(stream, { success: false, error: String(e) });
+      await sseDone(stream, {
+        success: false,
+        error: e instanceof Error ? e.message : String(e),
+        vrcgetMissing: e instanceof VrcgetMissingError,
+      });
     }
   });
 });
@@ -469,7 +466,11 @@ vpmRouter.post("/update-all", async (c) => {
         ...result,
       });
     } catch (e) {
-      await sseDone(stream, { success: false, error: String(e) });
+      await sseDone(stream, {
+        success: false,
+        error: e instanceof Error ? e.message : String(e),
+        vrcgetMissing: e instanceof VrcgetMissingError,
+      });
     }
   });
 });

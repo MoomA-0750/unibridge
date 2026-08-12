@@ -54,15 +54,16 @@ export type RegistryConfig = {
  * パッケージの解決（更新可否の判定・インストール）をしているのは vrc-get なので、
  * **vrc-getが知らないリポジトリは解決に使われない。** unibridgeの一覧に
  * 出ているだけで「使える」ように見せると、「登録したのに未照合のまま」という
- * 説明のつかない状態になる（実機で踏みかけた）。区別できるようにしておく。
+ * 説明のつかない状態になる（実機で踏みかけた）。
+ *
+ * かつてあった `unibridge-only`（自前ファイルにしか無いリポジトリ）は廃止した。
+ * 解決に使われないものを登録できてしまう経路そのものを無くしてある。
  */
 export type RegistrySource =
   /** VRChat公式・Curated。vrc-getにもunibridgeにも最初から入っている */
   | "builtin"
   /** vrc-get / ALCOM / VCC が共有する settings.json にある。解決に使われる */
-  | "vrc-get"
-  /** unibridgeの `vpm-registries.json` にしか無い。**解決には使われない** */
-  | "unibridge-only";
+  | "vrc-get";
 
 /** 一覧表示用のレジストリ（どこに登録されているかを添えたもの） */
 export type RegistryEntry = RegistryConfig & { source: RegistrySource };
@@ -105,23 +106,3 @@ export type VpmProblem = {
   message: string;
 };
 
-/** インストール状態と比較した結果 */
-export type PackageStatus = {
-  id: string;
-  displayName: string;
-  installedVersion: string | null;
-  latestVersion: string;
-  /** インストール済みかつ最新でない */
-  updateAvailable: boolean;
-  /** インストール済み */
-  installed: boolean;
-  source: "vpm";
-  /** ダウンロード URL（最新バージョン） */
-  downloadUrl?: string;
-  description?: string;
-  registryName: string;
-  /** Packages/<id>/ の実体の状態 */
-  health: PackageHealth;
-  /** health が "ok" でないときの説明（画面にそのまま出す） */
-  healthDetail?: string;
-};

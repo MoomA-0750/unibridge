@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchSettings, fetchVpmRegistries, removeVpmRegistry } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
-import { notifyRegistriesChanged } from "@/lib/events";
+import { notifyRegistriesChanged, onRegistriesChanged } from "@/lib/events";
 import {
   THEME_LABEL,
   applyThemeChoice,
@@ -18,20 +18,15 @@ import type {
 } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
+import { VrcgetRequired } from "./VrcgetRequired";
 import styles from "../ui.module.css";
 
 const THEME_CHOICES: ThemeChoice[] = ["system", "light", "dark"];
 
-/**
- * リポジトリがどこに登録されているか。
- *
- * **`unibridge-only` はパッケージの解決に使われない。** そこを黙っていると
- * 「登録したのに未照合のまま」という説明のつかない状態になる。
- */
+/** リポジトリがどこに登録されているか（登録先はvrc-get側だけ） */
 const SOURCE_LABEL: Record<VpmRegistry["source"], string> = {
   builtin: "組み込み",
   "vrc-get": "vrc-get",
-  "unibridge-only": "unibridgeのみ",
 };
 
 export function SettingsPanel() {
@@ -60,6 +55,10 @@ export function SettingsPanel() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  // 同じ合図をVPMパネルも聞いている。**vrc-getの導入の案内は両方に出る**ので、
+  // どちらで「再確認」を押しても両方が直るようにする
+  useEffect(() => onRegistriesChanged(() => void load()), [load]);
 
   useEffect(() => {
     // 保存されている選択はlocalStorageにしかない。サーバー側の描画とは必ず
@@ -142,14 +141,17 @@ export function SettingsPanel() {
           ALCOM／VCCに登録済みのリポジトリはそのまま出ます（設定ファイルを共有しています）。
         </p>
 
+        {/*
+          **vrc-getが無い時は一覧も追加フォームも出さない。**
+          登録先はvrc-get側にしかないので、ここに出せるのは
+          「押しても登録できないフォーム」か「unibridgeからは使えない一覧」の
+          どちらかになる。前提の揃え方だけを出す
+        */}
         {registries && !registries.vrcgetAvailable && (
-          <p className={styles.settingsWarn}>
-            vrc-getが見つかりません。この状態で追加したリポジトリはunibridgeの一覧に
-            載るだけで、パッケージの更新可否の判定には使われません。
-          </p>
+          <VrcgetRequired onFound={() => void load()} />
         )}
 
-        {registries && (
+        {registries?.vrcgetAvailable && (
           <ul className={styles.settingsList}>
             {registries.registries.map((r) => (
               <li key={r.url} className={styles.settingsRow}>
@@ -158,18 +160,7 @@ export function SettingsPanel() {
                   <span className={styles.settingsPath}>{r.url}</span>
                 </span>
                 <span className={styles.fileRowMeta}>
-                  <span
-                    className={`${styles.badge} ${
-                      r.source === "unibridge-only" ? styles.badgeBroken : ""
-                    }`}
-                    title={
-                      r.source === "unibridge-only"
-                        ? "vrc-getが知らないため、パッケージの解決には使われません"
-                        : undefined
-                    }
-                  >
-                    {SOURCE_LABEL[r.source]}
-                  </span>
+                  <span className={styles.badge}>{SOURCE_LABEL[r.source]}</span>
                   {/* 組み込みは消せない（vrc-getにもunibridgeにも常にある） */}
                   {!r.builtin && (
                     <button
@@ -187,30 +178,32 @@ export function SettingsPanel() {
           </ul>
         )}
 
-        <div className={styles.settingsAddForm}>
-          <input
-            type="url"
-            placeholder="リポジトリのURL (例: https://vpm.anatawa12.com/vpm.json)"
-            value={newUrl}
-            onChange={(e) => setNewUrl(e.target.value)}
-            disabled={busy}
-          />
-          <input
-            type="text"
-            placeholder="表示名（省略可）"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            disabled={busy}
-          />
-          <button
-            type="button"
-            className={styles.uploadButton}
-            onClick={() => void addRegistry()}
-            disabled={busy || !newUrl.trim()}
-          >
-            追加
-          </button>
-        </div>
+        {registries?.vrcgetAvailable && (
+          <div className={styles.settingsAddForm}>
+            <input
+              type="url"
+              placeholder="リポジトリのURL (例: https://vpm.anatawa12.com/vpm.json)"
+              value={newUrl}
+              onChange={(e) => setNewUrl(e.target.value)}
+              disabled={busy}
+            />
+            <input
+              type="text"
+              placeholder="表示名（省略可）"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              disabled={busy}
+            />
+            <button
+              type="button"
+              className={styles.uploadButton}
+              onClick={() => void addRegistry()}
+              disabled={busy || !newUrl.trim()}
+            >
+              追加
+            </button>
+          </div>
+        )}
 
         <PanelActivity
           running={busy}
@@ -282,8 +275,9 @@ export function SettingsPanel() {
                   </code>
                 </>
               ) : (
-                "vrc-getが見つかりません。パッケージのインストール・更新はできず、" +
-                "レジストリの照合もHTTP経由の簡易比較になります。"
+                // 上の「VPMリポジトリ」に入れ方を出しているので、ここでは繰り返さない
+                "vrc-getが見つかりません。パッケージの一覧・更新・インストールと、" +
+                "VPMリポジトリの登録は、vrc-getを入れるまで動きません（入れ方は上に出しています）。"
               )}
             </p>
             {settings.tools.vccSettings.path && (

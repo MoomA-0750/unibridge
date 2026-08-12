@@ -44,12 +44,10 @@ function entries(): Entry[] {
       kind: "file",
       label: "状態",
     },
-    {
-      from: path.join(root, ".unibridge-vpm-registries.json"),
-      to: config.vpmRegistriesFile,
-      kind: "file",
-      label: "VPMレジストリ",
-    },
+    // `.unibridge-vpm-registries.json` は移行しない。
+    // 自前のレジストリ一覧そのものを廃止した（登録先はvrc-get側だけ）ので、
+    // 移す先が無い。**旧い場所のファイルは消さずに残す**（ユーザーのファイルで、
+    // 消しても得るものが無い）
   ];
 }
 

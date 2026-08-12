@@ -63,11 +63,9 @@ export const config = {
     process.env.STATE_FILE ?? path.join(_configDir, "state.json")
   ),
 
-  /** ユーザーが追加したVPMレジストリ */
-  vpmRegistriesFile: resolveAbsolute(
-    process.env.VPM_REGISTRIES_FILE ??
-    path.join(_configDir, "vpm-registries.json")
-  ),
+  // VPMレジストリの自前一覧（`vpm-registries.json` / `VPM_REGISTRIES_FILE`）は
+  // 廃止した。リポジトリの登録先は vrc-get 側だけで、自前ファイルに書いても
+  // パッケージの解決には使われなかった（2026-08-12にユーザーが決定）
 
   /**
    * ログ集約（`logs/bus.ts`）。

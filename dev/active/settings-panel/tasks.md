@@ -50,7 +50,7 @@
       ※ 登録の増減による更新はS4aで先に入れた（`lib/events.ts`）
 
 ## 積み残し
-- [ ] `~/.unibridge/vpm-registries.json` に `syncAlcomRepos` 時代の写し（bd_）が
-      残っている。一覧では settings.json 側が優先されるので二重には出ないが、
-      vrc-getを外した環境では幽霊として現れる。掃除するかは要判断
-      （ユーザーのファイルなので勝手に消さない）
+- [x] `~/.unibridge/vpm-registries.json` に `syncAlcomRepos` 時代の写し（bd_）が
+      残っていた件 → **`dev/active/vrcget-required/` で片づけた**（2026-08-12）。
+      ユーザーの決定で**vrc-getを前提条件**にし、写しを使う経路（自前のリポジトリ一覧・
+      HTTP比較）ごと廃止したうえで、ファイルを削除した

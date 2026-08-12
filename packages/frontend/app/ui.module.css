@@ -1670,6 +1670,41 @@
   margin: 0;
 }
 
+/* ---------------------------------------------------------------------------
+   vrc-getの導入の案内（VrcgetRequired）
+
+   前提が揃っていないことの説明なので、器は .settingsWarn を使い回す。
+   ここで足すのは、その中の段落・箇条書き・ボタンの間隔だけ。
+--------------------------------------------------------------------------- */
+
+.settingsWarn p {
+  margin: 0 0 6px;
+}
+
+.settingsWarn p:last-child {
+  margin-bottom: 0;
+}
+
+.vrcgetRequiredTitle {
+  font-weight: 600;
+}
+
+.vrcgetRequiredList {
+  margin: 0 0 6px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vrcgetRequiredActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .settingsList {
   list-style: none;
   display: flex;

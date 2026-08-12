@@ -7,6 +7,7 @@ import { onRegistriesChanged } from "@/lib/events";
 import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
+import { VrcgetRequired } from "./VrcgetRequired";
 import { usePanelHost } from "../context/PanelHostContext";
 import styles from "../ui.module.css";
 
@@ -115,9 +116,21 @@ export function VpmPanel() {
     });
   };
 
+  const panelHost = usePanelHost();
+
+  // vrc-getが無い時、backendは数字を返さない（「0件」と「分からない」は別物）。
+  // ここで操作の並んだ画面を出すと、押せるのに何も起きないボタンが並ぶ。
+  // **前提が揃っていないことと、その揃え方だけを出す**
+  if (status?.vrcgetMissing) {
+    return (
+      <div className={styles.fileBrowser}>
+        <VrcgetRequired onFound={() => void load()} />
+      </div>
+    );
+  }
+
   const problems: VpmProblem[] = status?.problems ?? [];
   const unresolvedCount = status?.unresolved?.length ?? 0;
-  const panelHost = usePanelHost();
 
   return (
     <div className={styles.fileBrowser}>
