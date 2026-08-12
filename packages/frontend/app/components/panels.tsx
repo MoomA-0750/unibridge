@@ -11,6 +11,7 @@ import { HierarchyPanel } from "./HierarchyPanel";
 import { UploadPanel } from "./UploadPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { SettingsPanel } from "./SettingsPanel";
+import { LogPanel } from "./LogPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -132,6 +133,19 @@ function SettingsDockPanel() {
   );
 }
 
+/**
+ * ログパネルも**プロジェクトを選んでいなくても開ける**。
+ * サーバーの起動やプロジェクトの切り替え自体のログがここに出るので、
+ * 「まずプロジェクトを選べ」と言われる画面でこそ読めないと困る。
+ */
+function LogsDockPanel() {
+  return (
+    <div className={styles.dockPanelBody}>
+      <LogPanel />
+    </div>
+  );
+}
+
 function HistoryDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
@@ -152,6 +166,7 @@ export const panelComponents = {
   upload: UploadDockPanel,
   history: HistoryDockPanel,
   settings: SettingsDockPanel,
+  logs: LogsDockPanel,
 };
 
 export type PanelId = keyof typeof panelComponents;
@@ -232,6 +247,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <path d="M8 4.5V8l2.5 1.5" />
     </>
   ),
+  // 横線の並び（ログ）。行が並んでいる様子をそのまま出す
+  logs: (
+    <>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M4.5 6h7M4.5 8.5h7M4.5 11h4" />
+    </>
+  ),
   // スライダー（設定）。歯車は線が細かすぎて16pxで潰れる
   settings: (
     <>
@@ -275,7 +297,10 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "git", title: "Git" },
   // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
   { id: "history", title: "履歴" },
-  // 設定はメニューからだけ開く（普段は見ない画面なのでタブを占領させない）
+  // ログと設定はメニューからだけ開く。
+  // **必要になるのは何かが失敗した時**なので、常時タブを1枚占領させない
+  // （エラーの案内からこのパネルを開く導線が各パネルにある）
+  { id: "logs", title: "ログ", initial: false },
   { id: "settings", title: "設定", initial: false },
 ];
 
@@ -296,5 +321,6 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "files", title: "ファイル" },
   { id: "git", title: "Git" },
   { id: "history", title: "履歴" },
+  { id: "logs", title: "ログ", initial: false },
   { id: "settings", title: "設定", initial: false },
 ];

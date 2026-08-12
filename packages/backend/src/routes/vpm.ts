@@ -1,7 +1,8 @@
 import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
+import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
+import { pushLog, reportLog } from "../logs/bus.js";
 import {
   allRegistries,
   registryEntries,
@@ -30,6 +31,40 @@ import { stopUnityDaemon } from "../unity/process.js";
 
 export const vpmRouter = new Hono();
 
+// ---------------------------------------------------------------------------
+// SSEに書く時は必ずこの2つを通す。
+//
+// **SSEにだけ書くと、接続が切れた瞬間にログが消える。** VPMの操作は
+// 画面上でも「終わった瞬間に表示が消える」作りになっていて、
+// いちばん読みたい失敗の理由が読めなかった（dev/active/log-panel/context.md 2章B）。
+// 集約バスに同じ行を流しておけば、パネルを閉じても後から追える
+// ---------------------------------------------------------------------------
+
+/** SSEの1行を集約ログにも流す */
+function sseLog(stream: SSEStreamingApi, line: string): Promise<void> {
+  pushLog("vpm", line);
+  if (stream.closed) return Promise.resolve();
+  return stream.writeSSE({ event: "log", data: line });
+}
+
+/**
+ * `done` を書く。
+ *
+ * **`success` は必ず入れる。** 画面はこれだけを見て成否を出すので、
+ * 載せ忘れると成功しても「[失敗] unknown error」と表示される（実機で発生した）。
+ * 失敗の理由は集約ログにも残す
+ */
+function sseDone(
+  stream: SSEStreamingApi,
+  payload: { success: boolean; error?: string } & Record<string, unknown>
+): Promise<void> {
+  if (!payload.success) {
+    pushLog("vpm", `[失敗] ${payload.error ?? "unknown error"}`, "error");
+  }
+  if (stream.closed) return Promise.resolve();
+  return stream.writeSSE({ event: "done", data: JSON.stringify(payload) });
+}
+
 /**
  * vrc-getの書き込み系操作（install/remove/upgrade）を実行している間だけ
  * ファイル監視(chokidar)を止める。
@@ -51,7 +86,7 @@ async function withWatcherPaused<T>(
     return await fn();
   } finally {
     await startWatcher(projectPath).catch((e) => {
-      console.error("[VPM] ウォッチャーの再開に失敗:", e);
+      reportLog("vpm", `[VPM] ウォッチャーの再開に失敗: ${e}`, "error");
     });
   }
 }
@@ -59,7 +94,7 @@ async function withWatcherPaused<T>(
 // ProjectNotOpenError を 409 に変換、その他は 500 でメッセージを返す
 vpmRouter.onError((err, c) => {
   if (err instanceof ProjectNotOpenError) return c.json({ error: err.message }, 409);
-  console.error("[VPM] error:", err);
+  reportLog("vpm", `[VPM] error: ${err instanceof Error ? err.stack ?? err.message : err}`, "error");
   return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
 });
 
@@ -110,20 +145,12 @@ vpmRouter.post(
     const { name, url } = c.req.valid("json");
     return streamSSE(c, async (stream) => {
       try {
-        await addRegistry(url, name?.trim() || undefined, async (line) => {
-          if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-        });
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({ success: true, registries: registryEntries() }),
-        });
+        await addRegistry(url, name?.trim() || undefined, (line) => sseLog(stream, line));
+        await sseDone(stream, { success: true, registries: registryEntries() });
       } catch (e) {
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({
-            success: false,
-            error: e instanceof Error ? e.message : String(e),
-          }),
+        await sseDone(stream, {
+          success: false,
+          error: e instanceof Error ? e.message : String(e),
         });
       }
     });
@@ -156,47 +183,36 @@ vpmRouter.post("/registries/update-cache", async (c) => {
     // どの経路でも必ず success を入れる
     if (hasVrcget) {
       try {
-        await stream.writeSSE({ event: "log", data: "vrc-get update を実行中..." });
-        await vrcgetRepoUpdate(async (line) => {
-          await stream.writeSSE({ event: "log", data: line });
-        });
+        await sseLog(stream, "vrc-get update を実行中...");
+        await vrcgetRepoUpdate((line) => sseLog(stream, line));
         clearCache(); // インメモリキャッシュもクリア
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({ success: true, method: "vrc-get" }),
-        });
+        await sseDone(stream, { success: true, method: "vrc-get" });
       } catch (e) {
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({ success: false, error: String(e) }),
-        });
+        await sseDone(stream, { success: false, error: String(e) });
       }
     } else {
       // HTTP で全レジストリを再取得
       clearCache();
-      await stream.writeSSE({ event: "log", data: "HTTP でレジストリを再取得中..." });
+      await sseLog(stream, "HTTP でレジストリを再取得中...");
       const registries = allRegistries();
       let ok = 0, fail = 0;
       for (const reg of registries) {
         try {
           await fetchRegistry(reg.url, reg.localPath);
           ok++;
-          await stream.writeSSE({ event: "log", data: `✓ ${reg.name}` });
+          await sseLog(stream, `✓ ${reg.name}`);
         } catch (e) {
           fail++;
-          await stream.writeSSE({ event: "log", data: `✗ ${reg.name}: ${e}` });
+          await sseLog(stream, `✗ ${reg.name}: ${e}`);
         }
       }
-      await stream.writeSSE({
-        event: "done",
-        data: JSON.stringify({
-          // 1件でも取れなければ「更新できた」とは言わせない
-          success: fail === 0,
-          error: fail > 0 ? `${fail}件のレジストリを取得できませんでした` : undefined,
-          method: "http",
-          ok,
-          fail,
-        }),
+      await sseDone(stream, {
+        // 1件でも取れなければ「更新できた」とは言わせない
+        success: fail === 0,
+        error: fail > 0 ? `${fail}件のレジストリを取得できませんでした` : undefined,
+        method: "http",
+        ok,
+        fail,
       });
     }
   });
@@ -388,33 +404,24 @@ vpmRouter.post(
         event: "start",
         data: JSON.stringify({ packageId, version, engine: "vrc-get" }),
       });
+      // 何を始めたのかが分からないと、後からログパネルを見ても読めない
+      pushLog("vpm", `[VPM] インストール: ${packageId}${version ? ` ${version}` : ""}`);
 
       if (!hasVrcget) {
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({
-            success: false,
-            error: "vrc-getが見つかりません。インストールしてから再度お試しください。",
-          }),
+        await sseDone(stream, {
+          success: false,
+          error: "vrc-getが見つかりません。インストールしてから再度お試しください。",
         });
         return;
       }
 
       try {
         await withWatcherPaused(projectPath, () =>
-          vrcgetInstall(projectPath, packageId, version, async (line) => {
-            if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-          })
+          vrcgetInstall(projectPath, packageId, version, (line) => sseLog(stream, line))
         );
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({ success: true, engine: "vrc-get" }),
-        });
+        await sseDone(stream, { success: true, engine: "vrc-get" });
       } catch (e) {
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({ success: false, error: String(e) }),
-        });
+        await sseDone(stream, { success: false, error: String(e) });
       }
     });
   }
@@ -428,21 +435,14 @@ vpmRouter.delete("/packages/:id", async (c) => {
   const projectPath = requireCurrentProjectPath();
 
   return streamSSE(c, async (stream) => {
+    pushLog("vpm", `[VPM] 削除: ${packageId}`);
     try {
       await withWatcherPaused(projectPath, () =>
-        vrcgetRemove(projectPath, packageId, async (line) => {
-          if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-        })
+        vrcgetRemove(projectPath, packageId, (line) => sseLog(stream, line))
       );
-      await stream.writeSSE({
-        event: "done",
-        data: JSON.stringify({ success: true, packageId }),
-      });
+      await sseDone(stream, { success: true, packageId });
     } catch (e) {
-      await stream.writeSSE({
-        event: "done",
-        data: JSON.stringify({ success: false, error: String(e) }),
-      });
+      await sseDone(stream, { success: false, error: String(e) });
     }
   });
 });
@@ -454,29 +454,22 @@ vpmRouter.post("/update-all", async (c) => {
   const projectPath = requireCurrentProjectPath();
 
   return streamSSE(c, async (stream) => {
+    pushLog("vpm", "[VPM] すべて更新");
     try {
       const result = await withWatcherPaused(projectPath, () =>
-        vrcgetUpdate(projectPath, async (line) => {
-          if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
-        })
+        vrcgetUpdate(projectPath, (line) => sseLog(stream, line))
       );
-      await stream.writeSSE({
-        event: "done",
-        data: JSON.stringify({
-          // 1件でも更新に失敗したなら成功とは言わない
-          success: result.failed.length === 0,
-          error:
-            result.failed.length > 0
-              ? `更新に失敗: ${result.failed.map((f) => f.id).join(", ")}`
-              : undefined,
-          ...result,
-        }),
+      await sseDone(stream, {
+        // 1件でも更新に失敗したなら成功とは言わない
+        success: result.failed.length === 0,
+        error:
+          result.failed.length > 0
+            ? `更新に失敗: ${result.failed.map((f) => f.id).join(", ")}`
+            : undefined,
+        ...result,
       });
     } catch (e) {
-      await stream.writeSSE({
-        event: "done",
-        data: JSON.stringify({ success: false, error: String(e) }),
-      });
+      await sseDone(stream, { success: false, error: String(e) });
     }
   });
 });

@@ -13,14 +13,35 @@ import {
   finishHistoryEntry,
   revertToEntry,
 } from "../history/store.js";
+import { pushLog, reportLog, type LogLevel, type LogSource } from "../logs/bus.js";
 import { QUEUE_NAME } from "./queue.js";
-import type { AnyJobData } from "./types.js";
+import type { AnyJobData, JobName } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
 // ---------------------------------------------------------------------------
 // BullMQ ワーカー：ジョブを順番に処理する
 // ---------------------------------------------------------------------------
+
+/**
+ * ジョブの種類を、ログパネルの絞り込みで使う出どころに割り当てる。
+ *
+ * **実装の都合（ジョブかどうか）ではなく、ユーザーから見て何の話かで切る。**
+ * git pull もアップロードもジョブだが、探すときは「Git」「アップロード」で探す
+ */
+function logSourceForJob(name: JobName): LogSource {
+  switch (name) {
+    case "git-pull":
+      return "git";
+    case "upload-prepare":
+    case "upload-execute":
+      return "upload";
+    case "history-revert":
+      return "history";
+    default:
+      return "unity";
+  }
+}
 
 export function startWorker() {
   const worker = new Worker<AnyJobData>(
@@ -29,8 +50,18 @@ export function startWorker() {
       const { name } = job.data;
       await job.log(`[Worker] start job: ${name} (id=${job.id})`);
 
-      const onLog = async (line: string) => {
+      const source = logSourceForJob(name);
+      pushLog(source, `[Worker] start job: ${name} (id=${job.id})`);
+
+      // ジョブのログはこの1か所しか通らないので、ここで集約バスにも流せば
+      // 全種類が漏れなく載る（各caseには手を入れない）。
+      //
+      // `level` を受け取るのは、Unityログの抜粋のように
+      // **呼び出し先が「これはエラーだ」と知っている**行があるため。
+      // 既定のinfoのままだと、集約ログで他の進捗に埋もれる
+      const onLog = async (line: string, level: LogLevel = "info") => {
         await job.log(line);
+        pushLog(source, line, level);
       };
 
       /** ジョブの戻り値（BullMQのreturnvalueに載る）。使うのはアップロードだけ */
@@ -413,11 +444,13 @@ export function startWorker() {
           state: "failed",
           error: e instanceof Error ? e.message : String(e),
         });
+        // バスへは worker の failed ハンドラが載せる（この try の外で落ちた分も拾うため）
         throw e;
       }
       finishHistoryEntry(history, { state: "completed" });
 
       await job.log(`[Worker] completed: ${name}`);
+      pushLog(source, `[Worker] completed: ${name}`);
       return returnValue;
     },
     {
@@ -430,10 +463,22 @@ export function startWorker() {
     console.log(`[Worker] job completed: ${job.id} (${job.data.name})`);
   });
 
+  // **失敗の理由をバスに載せるのはここ1か所にする。**
+  // ハンドラの中の catch でも書けるが、それだと try に入る前
+  // （履歴の控えの作成など）で落ちた分が漏れる。
+  //
+  // これが無いと、Unityログの抜粋は各行が載っているのに
+  // 「何が失敗したのか」の1行だけがログパネルに出ない状態になる
   worker.on("failed", (job, err) => {
-    console.error(`[Worker] job failed: ${job?.id} (${job?.data?.name}): ${err.message}`);
+    const name = job?.data?.name;
+    console.error(`[Worker] job failed: ${job?.id} (${name}): ${err.message}`);
+    pushLog(
+      name ? logSourceForJob(name) : "system",
+      `[失敗] ${name ?? "job"}: ${err.message}`,
+      "error"
+    );
   });
 
-  console.log("[Worker] started, waiting for jobs...");
+  reportLog("system", "[Worker] started, waiting for jobs...");
   return worker;
 }

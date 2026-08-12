@@ -964,19 +964,9 @@
   margin: 6px 0 0;
 }
 
-.vpmLog {
-  background: var(--code-bg);
-  color: var(--code-fg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  max-height: 160px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
+/* ログ行を等幅で並べる箱は**ログパネルだけが持つ**（.logList）。
+   各パネルにあった `.vpmLog` は、ログを1か所に集約した時点で消した
+   （2026-08-12。dev/active/log-panel/） */
 
 /* ---------------------------------------------------------------------------
    アップロード（VRChatアバター）
@@ -1758,9 +1748,140 @@
   user-select: none;
 }
 
-.settingsChoice input[type="radio"] {
+.settingsChoice input[type="radio"],
+.settingsChoice input[type="checkbox"] {
   width: 18px;
   height: 18px;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+/* ---------------------------------------------------------------------------
+   ログ集約パネル
+
+   新しい配色は足していない。色は既存のトークン（--code-bg / --danger / --warn）
+   をそのまま使い、行は等幅で1行1件にする。
+--------------------------------------------------------------------------- */
+
+.logPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.logToolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.logSearch {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.logFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 出どころの絞り込み。押すたびに表示・非表示が入れ替わる */
+.logFilterChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--foreground);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+/* 消している状態。**押せることは分かるまま**にするので薄くするだけにする */
+.logFilterChipOff {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.logFilterCount {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* ここだけが伸び縮みする。上の絞り込みは常に見えていてほしい */
+.logList {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+
+/* 「まだログがありません」。箱の中に置くので、等幅ではなく本文の字面にする */
+.logEmpty {
+  margin: 0;
+  padding: 4px 0;
+  color: var(--muted);
+  font-family: var(--font-geist-sans), sans-serif;
+}
+
+.logRow {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 1px 0;
+}
+
+.logRowWarn {
+  color: var(--warn);
+}
+
+.logRowError {
+  color: var(--danger);
+}
+
+.logTime {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 出どころは幅を揃える。揃っていないと行の頭が読めない。
+   幅はいちばん長い「アップロード」「プロジェクト」（6文字）に合わせる —
+   足りないと省略記号になって、どの出どころなのかが読めなくなる */
+.logSource {
+  flex: 0 0 7em;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logLine {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* スマホ幅では時刻と出どころが本文を圧迫するので、行を折る */
+@media (max-width: 600px) {
+  .logRow {
+    flex-wrap: wrap;
+  }
+
+  .logLine {
+    flex-basis: 100%;
+  }
 }

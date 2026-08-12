@@ -32,6 +32,7 @@ import type {
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHistory } from "../context/HistoryContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
 
 function TreeNode({
@@ -778,7 +779,6 @@ export function HierarchyPanel() {
   const [dumpedPrefabPath, setDumpedPrefabPath] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [running, setRunning] = useState(false);
-  const [log, setLog] = useState<string[]>([]);
 
   const [selectedNode, setSelectedNode] = useState<GameObjectNode | null>(null);
   const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
@@ -913,9 +913,6 @@ export function HierarchyPanel() {
 
     setRunning(true);
     setError(null);
-    setLog([
-      "Hierarchyを取得します（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…",
-    ]);
 
     try {
       const job =
@@ -925,10 +922,9 @@ export function HierarchyPanel() {
       const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
 
       await new Promise<void>((resolve, reject) => {
-        es.addEventListener("log", (ev) => {
-          const data = JSON.parse((ev as MessageEvent).data) as { line: string };
-          setLog((prev) => [...prev, data.line]);
-        });
+        // ログ行はbackendが集約バスへ流している（ログパネルで読める）。
+        // **ここで購読していなかったのがS5の発端**で、Unityの起動に失敗すると
+        // 「詳細は…を参照」とだけ出て抜粋がどこにも出なかった
         es.addEventListener("done", (ev) => {
           const data = JSON.parse((ev as MessageEvent).data) as {
             state: "completed" | "failed";
@@ -1501,13 +1497,10 @@ export function HierarchyPanel() {
 
       {error ? <ErrorNotice error={error} onRetry={() => void refresh()} /> : null}
 
-      {(running || log.length > 0) && (
-        <div className={styles.vpmLog}>
-          {log.map((line, i) => (
-            <div key={i}>{line}</div>
-          ))}
-        </div>
-      )}
+      <PanelActivity
+        running={running}
+        runningLabel="Hierarchyを取得しています（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…"
+      />
 
       {/*
         削除の結果は**選択の外に出す**。ルート直下を消すと選択が無くなるので、

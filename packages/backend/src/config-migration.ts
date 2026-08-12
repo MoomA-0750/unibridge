@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { config } from "./config.js";
+import { reportLog } from "./logs/bus.js";
 
 // ---------------------------------------------------------------------------
 // 旧い置き場（PROJECTS_ROOT 直下の .unibridge-*）から ~/.unibridge/ への移行
@@ -85,8 +86,10 @@ export function migrateLegacyConfigLocations(): void {
 
       // 移行先に既にあるなら触らない。**混ぜると、どちらが正か分からなくなる**
       if (fs.existsSync(entry.to)) {
-        console.warn(
-          `[Migration] ${entry.label}: 移行先に既にあるため旧い方を残しました（${entry.from}）`
+        reportLog(
+          "system",
+          `[Migration] ${entry.label}: 移行先に既にあるため旧い方を残しました（${entry.from}）`,
+          "warn"
         );
         continue;
       }
@@ -95,17 +98,19 @@ export function migrateLegacyConfigLocations(): void {
       fs.cpSync(entry.from, entry.to, { recursive: true });
 
       if (!copiedIntact(entry)) {
-        console.error(
-          `[Migration] ${entry.label}: コピー結果が一致しないため旧い方を残しました（${entry.from}）`
+        reportLog(
+          "system",
+          `[Migration] ${entry.label}: コピー結果が一致しないため旧い方を残しました（${entry.from}）`,
+          "error"
         );
         continue;
       }
 
       fs.rmSync(entry.from, { recursive: true, force: true });
-      console.log(`[Migration] ${entry.label}: ${entry.from} → ${entry.to}`);
+      reportLog("system", `[Migration] ${entry.label}: ${entry.from} → ${entry.to}`);
     } catch (e) {
       // 移行に失敗しても起動は続ける（旧い方は消していないので次回また試す）
-      console.error(`[Migration] ${entry.label}: 移行に失敗しました:`, e);
+      reportLog("system", `[Migration] ${entry.label}: 移行に失敗しました: ${e}`, "error");
     }
   }
 }

@@ -584,3 +584,16 @@ export function submitHistoryRevertJob(
     },
   );
 }
+
+// ---------------------------------------------------------------------------
+// 集約ログ
+//
+// **受信はここを通らない。** `EventSource("/api/logs/stream")` を直接使う
+// （GETなのでブラウザ標準のもので足りる。`lib/sse.ts` はPOST用）。
+// 接続すると溜まっている分が先に流れてくるので、過去分を別途取る必要も無い。
+// ---------------------------------------------------------------------------
+
+/** 溜まっているログを消す（backendのバッファごと。全員に効く） */
+export function clearLogs(): Promise<{ cleared: boolean }> {
+  return request<{ cleared: boolean }>("/api/logs", { method: "DELETE" });
+}

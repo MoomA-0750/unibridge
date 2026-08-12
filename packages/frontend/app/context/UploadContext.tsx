@@ -120,7 +120,14 @@ type UploadContextValue = {
   executed: UploadTargetOutcome[];
   failure: UploadFailure | null;
   progress: UploadProgress | null;
-  log: string[];
+  /**
+   * いま何をしているか（1行）。
+   *
+   * **元はジョブのログ行を全部溜めた配列だった。** ログ行はログパネルへ寄せたが、
+   * 「下調べを始めます」「取りやめました」のような**ログではない案内**が
+   * その中に混ざっていたので、そちらだけをここに残す
+   */
+  notice: string | null;
   /** API・SSEレベルの失敗（結果JSON以前の問題） */
   error: unknown;
 
@@ -261,7 +268,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const [executed, setExecuted] = useState<UploadTargetOutcome[]>([]);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
-  const [log, setLog] = useState<string[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   // stageのsetStateの反映を待たずに二重投入を弾く（連打対策）。
@@ -272,14 +279,20 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   /**
    * いま処理中のプラットフォーム。進捗行には乗らないので、backendが出す
    * 「〈ターゲット〉 向けのアップロードを開始します」から拾って持ち回る。
-   * setStateではなくrefなのは、同じ `appendLog` の中で直後の進捗行に
+   * setStateではなくrefなのは、同じ `onJobLog` の中で直後の進捗行に
    * 使いたいため（stateだと1行遅れる）
    */
   const currentTargetRef = useRef<UploadBuildTarget | null>(null);
 
-  const appendLog = useCallback((line: string) => {
-    setLog((prev) => [...prev, line]);
-
+  /**
+   * ジョブのログ行1件。
+   *
+   * **画面に出すためではなく、進捗を読み取るために見ている**
+   * （行そのものはbackendが集約バスへ流していて、ログパネルで読める）。
+   * 進捗はUnity側が `[UnibridgeUpload]` の行として出すので、
+   * ここを外すと進捗バーが動かなくなる
+   */
+  const onJobLog = useCallback((line: string) => {
     const started = TARGET_START_LINE.exec(line);
     if (started) {
       currentTargetRef.current = started[1] as UploadBuildTarget;
@@ -326,9 +339,9 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         // 入力欄をいじられると「確認した内容」と「送る内容」がずれるため
         setInfo(req.info);
         setBuildTargets(targets);
-        setLog([
+        setNotice(
           "アップロードの下調べを始めます（読み取りだけで、VRChat側には何も作られません）。Unityの起動を含めて30秒ほどかかります…",
-        ]);
+        );
 
         try {
           const job = await submitUploadPrepare({
@@ -336,7 +349,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
             targetId: req.targetId,
             targetPath: req.targetPath,
           });
-          const outcome = await followJob(job.id, appendLog);
+          const outcome = await followJob(job.id, onJobLog);
           const result = await fetchUploadResult("prepare").catch(() => null);
 
           if (!result) {
@@ -364,7 +377,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         }
       })();
     },
-    [appendLog],
+    [onJobLog],
   );
 
   const agreeAndExecute = useCallback(() => {
@@ -388,11 +401,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       setFailure(null);
       setError(null);
       currentTargetRef.current = null;
-      setLog([
+      setNotice(
         overwrite
           ? `「${target.remote.name}」を ${platforms} に上書きします。ビルドとアップロードで${estimate}かかります…`
           : `アバターを ${platforms} に新規作成します。ビルドとアップロードで${estimate}かかります…`,
-      ]);
+      );
 
       try {
         // 対象はprepareの結果をそのまま使う（自動選択でもtargetIdは必ず埋まっている）。
@@ -408,7 +421,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
           info: info ?? undefined,
         });
 
-        const outcome = await followJob(job.id, appendLog);
+        const outcome = await followJob(job.id, onJobLog);
 
         // **選んだ全プラットフォーム分を読む。** 結果はターゲットごとに
         // 別ファイルで、backendが実行前に全部消しているので、
@@ -446,7 +459,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         busyRef.current = false;
       }
     })();
-  }, [stage, prepared, info, buildTargets, appendLog]);
+  }, [stage, prepared, info, buildTargets, onJobLog]);
 
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。
@@ -456,7 +469,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     // ダイアログは閉じるし、agreeAndExecute は confirming でしか動かないので、
     // 残っている prepared が勝手にアップロードに使われることはない
     setStage("idle");
-    setLog((prev) => [...prev, "アップロードを取りやめました（VRChat側には何も作られていません）"]);
+    setNotice("アップロードを取りやめました（VRChat側には何も作られていません）");
   }, []);
 
   const reset = useCallback(() => {
@@ -467,7 +480,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     setFailure(null);
     setProgress(null);
     setError(null);
-    setLog([]);
+    setNotice(null);
   }, []);
 
   return (
@@ -480,7 +493,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         executed,
         failure,
         progress,
-        log,
+        notice,
         error,
         prepare,
         agreeAndExecute,

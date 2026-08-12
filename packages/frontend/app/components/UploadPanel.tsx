@@ -24,6 +24,7 @@ import {
   useUpload,
 } from "../context/UploadContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
 import { UploadErrorNotice } from "./UploadErrorNotice";
 import styles from "../ui.module.css";
 
@@ -158,13 +159,11 @@ export function UploadPanel() {
     null,
   );
 
-  const logEndRef = useRef<HTMLDivElement>(null);
-
   const {
     stage,
     prepared,
     prepare,
-    log,
+    notice,
     progress,
     executed,
     failure,
@@ -242,10 +241,6 @@ export function UploadPanel() {
     if (!dirtyRef.current) return;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
   }, [form]);
-
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ block: "nearest" });
-  }, [log]);
 
   /**
    * シーンからアバターを探す（Hierarchyダンプ）。
@@ -762,14 +757,12 @@ export function UploadPanel() {
         </div>
       )}
 
-      {(busy || log.length > 0) && (
-        <div className={styles.vpmLog}>
-          {log.map((line, i) => (
-            <div key={i}>{line}</div>
-          ))}
-          <div ref={logEndRef} />
-        </div>
-      )}
+      {/*
+        ログ行はログパネルへ寄せた。ここに残すのは
+        「いま何をしているか」の1行と、ログパネルへの導線だけ
+      */}
+      {notice && <p className={styles.muted}>{notice}</p>}
+      <PanelActivity running={busy} runningLabel="実行中…" />
 
       {/* --- 結果（プラットフォームごとに1枚） --------------------------------
           **失敗しても成功した方を必ず出す。** 片方だけ失敗したときに

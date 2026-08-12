@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchVpmStatus } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
 import { onRegistriesChanged } from "@/lib/events";
 import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
 import { usePanelHost } from "../context/PanelHostContext";
 import styles from "../ui.module.css";
 
@@ -29,9 +30,13 @@ export function VpmPanel() {
   const [status, setStatus] = useState<VpmStatusResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<Busy>(null);
-  const [log, setLog] = useState<string[]>([]);
   const [newPackageId, setNewPackageId] = useState("");
-  const logEndRef = useRef<HTMLDivElement>(null);
+  /**
+   * 直前の操作が失敗した理由。
+   * **ログ行はログパネルに寄せたが、失敗したという事実はここに残す。**
+   * 押した画面に何も出ないと「押せていない」のか「失敗した」のか分からない
+   */
+  const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -54,10 +59,6 @@ export function VpmPanel() {
   // （実機: 5つ登録して未照合が0になったのに、7件のままだった）
   useEffect(() => onRegistriesChanged(() => void load()), [load]);
 
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ block: "nearest" });
-  }, [log]);
-
   const runOperation = async (
     kind: "install" | "remove" | "update-all",
     packageId: string | undefined,
@@ -65,16 +66,15 @@ export function VpmPanel() {
     init: { method: "POST" | "DELETE"; body?: unknown },
   ) => {
     setBusy({ kind, packageId });
-    setLog([]);
+    setFailure(null);
     setError(null);
     try {
       for await (const evt of streamSSE(path, init)) {
-        if (evt.event === "log") {
-          setLog((prev) => [...prev, evt.data]);
-        } else if (evt.event === "done") {
+        // ログ行はbackendが集約バスへ流している。ここでは受け取るだけで表示しない
+        if (evt.event === "done") {
           const result = JSON.parse(evt.data) as { success: boolean; error?: string };
           if (!result.success) {
-            setLog((prev) => [...prev, `[失敗] ${result.error ?? "unknown error"}`]);
+            setFailure(result.error ?? "処理に失敗しました");
           }
         }
       }
@@ -226,14 +226,17 @@ export function VpmPanel() {
         </div>
       )}
 
-      {busy && (
-        <div className={styles.vpmLog}>
-          {log.map((line, i) => (
-            <div key={i}>{line}</div>
-          ))}
-          <div ref={logEndRef} />
-        </div>
-      )}
+      <PanelActivity
+        running={busy !== null}
+        runningLabel={
+          busy?.kind === "remove"
+            ? `${busy.packageId} を削除しています…`
+            : busy?.kind === "install"
+              ? `${busy.packageId} を反映しています…`
+              : "実行中…"
+        }
+        failure={failure}
+      />
 
       {!status && !error && <p className={styles.muted}>読み込み中…</p>}
 

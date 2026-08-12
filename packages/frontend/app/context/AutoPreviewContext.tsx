@@ -44,8 +44,6 @@ type AutoPreviewContextValue = {
   /** 撮影が成功するたびに増える。プレビュー画像の再取得のトリガーに使う */
   captureVersion: number;
   capturing: boolean;
-  /** 進行中／直近の撮影ジョブのログ */
-  log: string[];
   /** 撮影の失敗。編集の失敗とは別物として扱う */
   error: unknown;
 };
@@ -81,18 +79,12 @@ export function useOptionalAutoPreview(): AutoPreviewContextValue | null {
  * 撮影ジョブ1件の完了までSSEで追う。
  * `req.jobId` があればそれを追い、無ければ新しく投入する。
  */
-async function captureOnce(
-  req: CaptureRequest,
-  onLog: (line: string) => void,
-): Promise<void> {
+async function captureOnce(req: CaptureRequest): Promise<void> {
   const jobId = req.jobId ?? (await submitScreenshotJob(req.scenePath)).id;
   const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
 
   await new Promise<void>((resolve, reject) => {
-    es.addEventListener("log", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as { line: string };
-      onLog(data.line);
-    });
+    // ログ行はbackendが集約バスへ流している（ログパネルで読める）
     es.addEventListener("done", (ev) => {
       const data = JSON.parse((ev as MessageEvent).data) as {
         state: "completed" | "failed";
@@ -123,7 +115,6 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
   const [enabled, setEnabledState] = useState(true);
   const [capturing, setCapturing] = useState(false);
   const [captureVersion, setCaptureVersion] = useState(0);
-  const [log, setLog] = useState<string[]>([]);
   const [error, setError] = useState<unknown>(null);
 
   // 撮影中かどうかはsetStateの反映を待たずに判定する必要がある（連打対策）
@@ -164,11 +155,8 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
         const target: CaptureRequest = next;
         pendingRef.current = null;
         setError(null);
-        setLog([
-          "撮影を開始します（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…",
-        ]);
         try {
-          await captureOnce(target, (line) => setLog((prev) => [...prev, line]));
+          await captureOnce(target);
           setCaptureVersion((v) => v + 1);
         } catch (e) {
           setError(e);
@@ -227,7 +215,6 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
         requestRecapture,
         captureVersion,
         capturing,
-        log,
         error,
       }}
     >

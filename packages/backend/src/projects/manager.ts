@@ -3,6 +3,7 @@ import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { config } from "../config.js";
+import { reportLog } from "../logs/bus.js";
 import { startWatcher, stopWatcher } from "./watcher.js";
 import {
   describeSyncResult,
@@ -84,7 +85,7 @@ function saveState(state: State): void {
     fs.mkdirSync(path.dirname(stateFilePath()), { recursive: true });
     fs.writeFileSync(stateFilePath(), JSON.stringify(state, null, 2), "utf-8");
   } catch (e) {
-    console.error("[Projects] 状態ファイルの保存に失敗:", e);
+    reportLog("project", `[Projects] 状態ファイルの保存に失敗: ${e}`, "error");
   }
 }
 
@@ -196,17 +197,17 @@ export function setCurrentProject(id: string): Project {
   // **監視を始める前に書く。** 後に回すと自分で書いた変更が変更通知として流れる
   const sync = syncEditorScripts(projectPath);
   const summary = describeSyncResult(sync);
-  if (summary) console.log(`[Projects] Unity側スクリプト: ${summary}`);
+  if (summary) reportLog("project", `[Projects] Unity側スクリプト: ${summary}`);
 
   // ファイル監視を新しいプロジェクトに切り替える（非同期・エラーは握り潰す）
   startWatcher(projectPath).catch((e) =>
-    console.error("[Projects] watcher 起動失敗:", e)
+    reportLog("project", `[Projects] watcher 起動失敗: ${e}`, "error")
   );
 
   const hasGit = fs.existsSync(path.join(projectPath, ".git"));
   const stat = fs.statSync(assetsDir);
 
-  console.log(`[Projects] 現在のプロジェクト: ${id} (${projectPath})`);
+  reportLog("project", `[Projects] 現在のプロジェクト: ${id} (${projectPath})`);
 
   return {
     id,

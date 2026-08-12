@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { config } from "./config.js";
+import { reportLog } from "./logs/bus.js";
 import { migrateLegacyConfigLocations } from "./config-migration.js";
 import { jobsRouter } from "./routes/jobs.js";
 import { previewRouter } from "./routes/preview.js";
@@ -19,6 +20,7 @@ import { unityRouter } from "./routes/unity.js";
 import { uploadRouter } from "./routes/upload.js";
 import { historyRouter } from "./routes/history.js";
 import { settingsRouter } from "./routes/settings.js";
+import { logsRouter } from "./routes/logs.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
 import { startWatcher } from "./projects/watcher.js";
@@ -83,6 +85,7 @@ app.route("/api/unity", unityRouter);
 app.route("/api/upload", uploadRouter);
 app.route("/api/history", historyRouter);
 app.route("/api/settings", settingsRouter);
+app.route("/api/logs", logsRouter);
 
 // ---------------------------------------------------------------------------
 // 起動
@@ -99,12 +102,12 @@ startWorker();
 const savedProject = getCurrentProject();
 if (savedProject) {
   startWatcher(savedProject.path).catch((e) =>
-    console.error("[Startup] watcher 起動失敗:", e)
+    reportLog("system", `[Startup] watcher 起動失敗: ${e}`, "error")
   );
 }
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
-  console.log(`[Server] listening on http://localhost:${config.port}`);
+  reportLog("system", `[Server] listening on http://localhost:${config.port}`);
 });
 
 // ポート競合を明示的に報告する

@@ -14,6 +14,7 @@ import {
 import { readProjectMeta } from "../projects/meta.js";
 import { watchEmitter, getWatchedProject, type WatchEvent } from "../projects/watcher.js";
 import { unityQueue } from "../jobs/queue.js";
+import { pushLog } from "../logs/bus.js";
 import { killUnity, stopUnityDaemon } from "../unity/process.js";
 
 export const projectsRouter = new Hono();
@@ -171,18 +172,23 @@ projectsRouter.post(
     const { url, name } = c.req.valid("json");
 
     return streamSSE(c, async (stream) => {
+      // SSEにだけ書くと接続が切れた瞬間に消える。集約バスにも同じ行を流す
+      pushLog("project", `[Project] git clone ${url}`);
       try {
         const project = await cloneProject(
           { url, name },
           async (line) => {
-            await stream.writeSSE({ event: "progress", data: line });
+            pushLog("project", line);
+            if (!stream.closed) await stream.writeSSE({ event: "progress", data: line });
           }
         );
+        pushLog("project", `[Project] clone しました: ${project.path}`);
         await stream.writeSSE({
           event: "done",
           data: JSON.stringify({ success: true, project }),
         });
       } catch (e) {
+        pushLog("project", `[失敗] git clone ${url}: ${e}`, "error");
         await stream.writeSSE({
           event: "done",
           data: JSON.stringify({ success: false, error: String(e) }),

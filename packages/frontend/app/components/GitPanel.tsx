@@ -153,7 +153,11 @@ export function GitPanel() {
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
-      {lastOutput && <div className={styles.vpmLog}>{lastOutput}</div>}
+      {/*
+        押した操作の結果（1〜数行）。**ログ行の羅列はログパネルへ寄せた**ので、
+        ここは結果の表示に留める。git本体の出力はbackendが集約バスへ流している
+      */}
+      {lastOutput && <p className={styles.muted}>{lastOutput}</p>}
 
       {isRepo === false && (
         <p className={styles.muted}>

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import { reportLog } from "../logs/bus.js";
 import { getCurrentProject } from "../projects/manager.js";
 import type { AnyJobData } from "../jobs/types.js";
 
@@ -166,7 +167,7 @@ function pruneEntries(projectId: string, entries: HistoryEntry[]): HistoryEntry[
     try {
       fs.rmSync(path.join(projectDir(projectId), e.snapshot), { force: true });
     } catch (err) {
-      console.error(`[History] 控えの削除に失敗: ${e.snapshot}: ${err}`);
+      reportLog("history", `[History] 控えの削除に失敗: ${e.snapshot}: ${err}`, "error");
     }
   }
   return entries.slice(entries.length - max);
@@ -387,7 +388,7 @@ export function beginHistoryEntry(
   } catch (e) {
     entry.snapshot = null;
     entry.snapshotError = `控えの作成に失敗しました: ${e}`;
-    console.error(`[History] 控えの作成に失敗: ${assetPath}: ${e}`);
+    reportLog("history", `[History] 控えの作成に失敗: ${assetPath}: ${e}`, "error");
   }
 
   return pending;
@@ -422,7 +423,7 @@ export function finishHistoryEntry(
     entries.push(entry);
     writeIndex(pending.projectId, pruneEntries(pending.projectId, entries));
   } catch (e) {
-    console.error(`[History] 履歴の記録に失敗: ${entry.id}: ${e}`);
+    reportLog("history", `[History] 履歴の記録に失敗: ${entry.id}: ${e}`, "error");
   }
 }
 

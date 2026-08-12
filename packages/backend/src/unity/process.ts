@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { StringDecoder } from "string_decoder";
 import { config } from "../config.js";
+import { reportLog, type OnLog } from "../logs/bus.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
 import { describeSyncResult, syncEditorScripts } from "../projects/editor-scripts.js";
 import { extractUnityLogExcerpt } from "./log.js";
@@ -133,7 +134,7 @@ function requireEditorScript(projectPath: string, executeMethod: string): void {
 
   const result = syncEditorScripts(projectPath);
   const summary = describeSyncResult(result);
-  if (summary) console.log(`[Unity] Unity側スクリプト: ${summary}`);
+  if (summary) reportLog("unity", `[Unity] Unity側スクリプト: ${summary}`);
 
   if (fs.existsSync(scriptPath)) return;
 
@@ -156,7 +157,7 @@ function requireEditorScript(projectPath: string, executeMethod: string): void {
  */
 export async function runUnityJob(
   options: UnityJobOptions,
-  onLog?: (line: string) => void
+  onLog?: OnLog
 ): Promise<UnityRunResult> {
   const projectPath = requireCurrentProjectPath();
 
@@ -292,7 +293,7 @@ function isProcessAlive(pid: number): boolean {
 async function forceStopUnity(
   projectPath: string,
   proc: ChildProcess,
-  onLog?: (line: string) => void
+  onLog?: OnLog
 ): Promise<void> {
   const unityPid = findUnityPidByLockfile(projectPath);
 
@@ -333,7 +334,7 @@ async function forceStopUnity(
 async function runUnitySpawn(
   options: UnityJobOptions,
   projectPath: string,
-  onLog?: (line: string) => void
+  onLog?: OnLog
 ): Promise<UnityRunResult> {
   if (runningProcess) {
     throw new Error("Unity process is already running");
@@ -489,15 +490,16 @@ async function runUnitySpawn(
       }
 
       // 失敗した場合は Unity のログから原因を抜き出してユーザーに見せる。
-      // onLog 経由でジョブのログに載せると SSE / GET /api/jobs/:id にも出る
+      // onLog はジョブのログと集約バスの両方に流す（daemon.ts と同じ理由で、
+      // ここでバスへ直接書き足すと抜粋が2回出る）
       const excerpt = extractUnityLogExcerpt(unityLogPath);
-      for (const line of excerpt.lines) onLog?.(line);
+      for (const line of excerpt.lines) onLog?.(line, "error");
 
       reject(
         new Error(
           excerpt.summary
             ? `Unity exited with code ${code}: ${excerpt.summary}`
-            : `Unity exited with code ${code} (詳細は上のUnityログ抜粋を参照)`
+            : `Unity exited with code ${code}（原因はログパネルのUnityログ抜粋を確認してください）`
         )
       );
     });

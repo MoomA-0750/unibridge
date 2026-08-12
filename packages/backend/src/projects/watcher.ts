@@ -1,6 +1,7 @@
 import chokidar, { type FSWatcher } from "chokidar";
 import path from "path";
 import { EventEmitter } from "events";
+import { reportLog } from "../logs/bus.js";
 
 // ---------------------------------------------------------------------------
 // プロジェクトファイル監視モジュール
@@ -104,11 +105,11 @@ export async function startWatcher(projectPath: string): Promise<void> {
     // エラーは引き続き出力する
     const errPath = (err as NodeJS.ErrnoException & { path?: string }).path;
     if (errPath && isInIgnoredDir(errPath)) return;
-    console.error("[Watcher] error:", err);
+    reportLog("project", `[Watcher] error: ${err}`, "error");
   });
 
   watcher.on("ready", () => {
-    console.log(`[Watcher] watching: ${projectPath}`);
+    reportLog("project", `[Watcher] watching: ${projectPath}`);
     watchEmitter.emit("ready", { projectPath });
   });
 
@@ -120,7 +121,7 @@ export async function stopWatcher(): Promise<void> {
     await currentWatcher.close();
     currentWatcher = null;
     currentProjectPath = null;
-    console.log("[Watcher] stopped");
+    reportLog("project", "[Watcher] stopped");
   }
 }
 

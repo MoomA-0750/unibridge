@@ -1,5 +1,6 @@
 import IORedis from "ioredis";
 import { config } from "./config.js";
+import { reportLog } from "./logs/bus.js";
 
 // BullMQ が要求する maxRetriesPerRequest: null を設定
 export const redis = new IORedis({
@@ -9,9 +10,9 @@ export const redis = new IORedis({
 });
 
 redis.on("connect", () => {
-  console.log("[Redis] connected");
+  reportLog("system", "[Redis] connected");
 });
 
 redis.on("error", (err) => {
-  console.error("[Redis] error:", err.message);
+  reportLog("system", `[Redis] error: ${err.message}`, "error");
 });

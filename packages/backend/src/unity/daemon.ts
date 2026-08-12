@@ -4,6 +4,7 @@ import net from "net";
 import os from "os";
 import path from "path";
 import { config } from "../config.js";
+import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
 import { extractUnityLogExcerpt } from "./log.js";
 
 // ---------------------------------------------------------------------------
@@ -215,7 +216,7 @@ function persist(state: DaemonState): void {
     fs.mkdirSync(config.screenshotDir, { recursive: true });
     fs.writeFileSync(stateFilePath(), JSON.stringify(data, null, 2), "utf-8");
   } catch (e) {
-    console.error("[UnityDaemon] 状態ファイルの保存に失敗:", e);
+    reportLog("unity", `[UnityDaemon] 状態ファイルの保存に失敗: ${e}`, "error");
   }
 }
 
@@ -259,7 +260,8 @@ async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<
     return null;
   }
 
-  console.log(
+  reportLog(
+    "unity",
     `[UnityDaemon] 既存の常駐を引き継ぎました (pid=${saved.unityPid}, port=${saved.port})`
   );
   return { ...saved, idleTimer: null };
@@ -268,7 +270,7 @@ async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<
 async function launch(
   projectPath: string,
   toolsStamp: string,
-  onLog?: (line: string) => void
+  onLog?: OnLog
 ): Promise<DaemonState> {
   const port = await findFreePort();
   const logPath = daemonLogPath();
@@ -294,7 +296,7 @@ async function launch(
     : [config.unityEditorPath, args];
 
   onLog?.(`[UnityDaemon] 起動します: ${cmd} ${cmdArgs.join(" ")}`);
-  console.log(`[UnityDaemon] 起動します (port=${port}, project=${projectPath})`);
+  reportLog("unity", `[UnityDaemon] 起動します (port=${port}, project=${projectPath})`);
 
   const proc = spawn(cmd, cmdArgs, {
     // 標準出力はUnityが -logFile に書くのでほぼ空。パイプを持たない方が
@@ -330,7 +332,8 @@ async function launch(
     if (unityPid !== null) {
       const elapsed = Date.now() - startedAt;
       onLog?.(`[UnityDaemon] 起動しました (${(elapsed / 1000).toFixed(1)}秒, port=${port})`);
-      console.log(
+      reportLog(
+        "unity",
         `[UnityDaemon] 起動しました (${(elapsed / 1000).toFixed(1)}秒, pid=${unityPid}, port=${port})`
       );
 
@@ -355,7 +358,21 @@ async function launch(
   forceKill({ unityPid: 0, launcherPid });
 
   const excerpt = extractUnityLogExcerpt(logPath);
-  for (const line of excerpt.lines) onLog?.(line);
+
+  // **抜粋は onLog だけに任せない。**
+  //
+  // ここは常駐の起動なので、呼び出し元がジョブとは限らず onLog が無いことがある。
+  // その場合、抜粋がどこにも出ないまま「詳細は◯◯を参照」とだけ言うことになる
+  // （実際にそうなっていた。dev/active/log-panel/context.md 2章）。
+  //
+  // **onLog があるときにバスへ直接書いてはいけない。** ジョブ経由の onLog は
+  // 中で既にバスへ流しているので、両方やると抜粋が2回出る（実測で発見）。
+  // しかも直接書いた分と level が食い違い、片方が「エラーと警告だけ」の
+  // 絞り込みから漏れる
+  for (const line of excerpt.lines) {
+    if (onLog) onLog(line, "error");
+    else pushLog("unity", line, "error");
+  }
 
   const reason = exited
     ? "Unityが起動途中で終了しました"
@@ -364,7 +381,7 @@ async function launch(
   throw new Error(
     excerpt.summary
       ? `常駐Unityの起動に失敗しました（${reason}）: ${excerpt.summary}`
-      : `常駐Unityの起動に失敗しました（${reason}。詳細は上のUnityログ抜粋を参照）`
+      : `常駐Unityの起動に失敗しました（${reason}）。原因はログパネルのUnityログ抜粋を確認してください`
   );
 }
 
@@ -375,7 +392,7 @@ async function launch(
  */
 async function ensureDaemon(
   projectPath: string,
-  onLog?: (line: string) => void
+  onLog?: OnLog
 ): Promise<DaemonState> {
   // 前の常駐が終了しきる前に起動すると、同じプロジェクトでUnityが2つ動く
   if (stopping) await stopping;
@@ -441,7 +458,10 @@ export function stopUnityDaemon(reason?: string): Promise<void> {
   if (!target) return Promise.resolve();
   if (target.idleTimer) clearTimeout(target.idleTimer);
 
-  console.log(`[UnityDaemon] 終了させます${reason ? `（${reason}）` : ""} (pid=${target.unityPid})`);
+  reportLog(
+    "unity",
+    `[UnityDaemon] 終了させます${reason ? `（${reason}）` : ""} (pid=${target.unityPid})`
+  );
 
   stopping = (async () => {
     // まずは正常終了を試みる（/shutdown → EditorApplication.Exit(0)）
@@ -461,7 +481,11 @@ export function stopUnityDaemon(reason?: string): Promise<void> {
       await new Promise((r) => setTimeout(r, 200));
     }
 
-    console.warn(`[UnityDaemon] 正常終了しなかったため強制終了します (pid=${target.unityPid})`);
+    reportLog(
+      "unity",
+      `[UnityDaemon] 正常終了しなかったため強制終了します (pid=${target.unityPid})`,
+      "warn"
+    );
     forceKill(target);
   })();
 
@@ -513,7 +537,7 @@ export type DaemonJob = {
 async function runOnce(
   job: DaemonJob,
   projectPath: string,
-  onLog?: (line: string) => void
+  onLog?: OnLog
 ): Promise<DaemonRunResponse> {
   const state = await ensureDaemon(projectPath, onLog);
   const res = await requestDaemon<DaemonRunResponse>(
@@ -534,7 +558,7 @@ async function runOnce(
 export async function runViaDaemon(
   job: DaemonJob,
   projectPath: string,
-  onLog?: (line: string) => void
+  onLog?: OnLog
 ): Promise<void> {
   // リクエストを直列化する（Unity側もメインスレッドで1件ずつ処理する）
   const run = chain.then(async () => {

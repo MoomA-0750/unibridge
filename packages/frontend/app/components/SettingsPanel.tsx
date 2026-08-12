@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchSettings, fetchVpmRegistries, removeVpmRegistry } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
 import { notifyRegistriesChanged } from "@/lib/events";
@@ -17,6 +17,7 @@ import type {
   VpmRegistry,
 } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
 
 const THEME_CHOICES: ThemeChoice[] = ["system", "light", "dark"];
@@ -38,11 +39,11 @@ export function SettingsPanel() {
   const [registries, setRegistries] = useState<VpmRegistriesResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [log, setLog] = useState<string[]>([]);
   const [newUrl, setNewUrl] = useState("");
   const [newName, setNewName] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>("system");
-  const logEndRef = useRef<HTMLDivElement>(null);
+  /** 追加・解除が失敗した理由。ログ行はログパネルに寄せたが、これは残す */
+  const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -67,10 +68,6 @@ export function SettingsPanel() {
     setTheme(readThemeChoice());
   }, []);
 
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ block: "nearest" });
-  }, [log]);
-
   const chooseTheme = (choice: ThemeChoice) => {
     setTheme(choice);
     applyThemeChoice(choice);
@@ -85,22 +82,21 @@ export function SettingsPanel() {
     const url = newUrl.trim();
     if (!url) return;
     setBusy(true);
-    setLog([]);
+    setFailure(null);
     setError(null);
     try {
       for await (const evt of streamSSE("/api/vpm/registries", {
         method: "POST",
         body: { url, name: newName.trim() || undefined },
       })) {
-        if (evt.event === "log") {
-          setLog((prev) => [...prev, evt.data]);
-        } else if (evt.event === "done") {
+        // ログ行はbackendが集約バスへ流している。ここでは結果だけを見る
+        if (evt.event === "done") {
           const result = JSON.parse(evt.data) as { success: boolean; error?: string };
           if (result.success) {
             setNewUrl("");
             setNewName("");
           } else {
-            setLog((prev) => [...prev, `[失敗] ${result.error ?? "unknown error"}`]);
+            setFailure(result.error ?? "リポジトリを追加できませんでした");
           }
         }
       }
@@ -116,6 +112,7 @@ export function SettingsPanel() {
 
   const removeRegistry = async (registry: VpmRegistry) => {
     setBusy(true);
+    setFailure(null);
     setError(null);
     try {
       setRegistries(await removeVpmRegistry(registry.url));
@@ -215,14 +212,11 @@ export function SettingsPanel() {
           </button>
         </div>
 
-        {log.length > 0 && (
-          <div className={styles.vpmLog}>
-            {log.map((line, i) => (
-              <div key={i}>{line}</div>
-            ))}
-            <div ref={logEndRef} />
-          </div>
-        )}
+        <PanelActivity
+          running={busy}
+          runningLabel="リポジトリを確認しています（配布元のJSONを取得します）…"
+          failure={failure}
+        />
       </section>
 
       {/* ------------------------------------------------------------------

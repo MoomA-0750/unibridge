@@ -750,3 +750,37 @@ export type HistoryResponse = {
   /** 保持数の上限（超えた分は古いものから消える） */
   maxEntries: number;
 };
+
+// ---------------------------------------------------------------------------
+// 集約ログ（backendの logs/bus.ts）
+// ---------------------------------------------------------------------------
+
+/** ログの出どころ。**画面の絞り込みがそのまま「どのパネルの話か」になる** */
+export type LogSource =
+  | "unity"
+  | "vpm"
+  | "git"
+  | "upload"
+  | "project"
+  | "history"
+  | "system";
+
+export type LogLevel = "info" | "warn" | "error";
+
+export type LogEntry = {
+  /** 通し番号。再接続時に「どこまで受け取ったか」を言うために使う */
+  seq: number;
+  /** epoch ms。表示の書式は画面側が決める */
+  time: number;
+  source: LogSource;
+  level: LogLevel;
+  line: string;
+};
+
+/** ストリームの接続直後に1回だけ来る `hello` イベント */
+export type LogStreamHello = {
+  /** 上限を超えて捨てた累計件数。**0でないなら画面にそう出す** */
+  dropped: number;
+  /** バッファの上限（何件まで残るか） */
+  capacity: number;
+};

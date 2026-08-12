@@ -69,6 +69,18 @@ export const config = {
     path.join(_configDir, "vpm-registries.json")
   ),
 
+  /**
+   * ログ集約（`logs/bus.ts`）。
+   *
+   * **メモリ上のリングバッファだけで、ファイルには残さない**
+   * （2026-08-12にユーザーが決定。本家Unityのコンソールと同じく、
+   * サーバーを再起動したら消えてよい）。
+   * 1行あたり数百バイトなので、2000件でも1MB前後にしかならない。
+   */
+  logs: {
+    maxEntries: Number(process.env.LOG_MAX_ENTRIES ?? 2000),
+  },
+
   /** Redis接続情報 */
   redis: {
     host: process.env.REDIS_HOST ?? "127.0.0.1",

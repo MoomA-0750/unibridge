@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchPreviewMeta, fetchScenes, previewImageUrl } from "@/lib/api";
 import type { SceneEntry } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
 
 export function PreviewPanel() {
@@ -14,7 +15,6 @@ export function PreviewPanel() {
   // 既に撮影済みの画像があるかどうか（マウント時のmetaで判定）。
   // 値はキャッシュバスターの基準時刻も兼ねる
   const [imageBase, setImageBase] = useState<number | null>(null);
-  const logEndRef = useRef<HTMLDivElement>(null);
 
   // 撮影の実行・ログ・トグルはprovider側にある（プレビュータブを閉じている間も
   // 自動再撮影を動かすため）。ここは投入と表示だけを受け持つ
@@ -24,7 +24,6 @@ export function PreviewPanel() {
     capture,
     capturing,
     captureVersion,
-    log,
     error: captureError,
   } = useAutoPreview();
 
@@ -49,10 +48,6 @@ export function PreviewPanel() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
-
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ block: "nearest" });
-  }, [log]);
 
   // タブを閉じている間に自動再撮影が走っていても、開き直した時点のcaptureVersionが
   // 0より大きければ画像はある。キャッシュバスターにも混ぜて毎回取り直す
@@ -96,14 +91,7 @@ export function PreviewPanel() {
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {captureError ? <ErrorNotice error={captureError} /> : null}
 
-      {(capturing || log.length > 0) && (
-        <div className={styles.vpmLog}>
-          {log.map((line, i) => (
-            <div key={i}>{line}</div>
-          ))}
-          <div ref={logEndRef} />
-        </div>
-      )}
+      <PanelActivity running={capturing} runningLabel="撮影しています…" />
 
       {hasImage ? (
         // backendの/api/previewをそのまま表示するだけなのでnext/imageの最適化は不要

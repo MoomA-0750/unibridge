@@ -2,6 +2,7 @@ import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { reportLog } from "../logs/bus.js";
 
 // ---------------------------------------------------------------------------
 // Unity側スクリプト（UnibridgeTools.cs / UnibridgeUpload.cs）の配置
@@ -227,10 +228,12 @@ function excludeFromGit(projectPath: string): void {
     );
   } catch (e) {
     // 無視の登録に失敗しても配置自体は成立している。差分に出るだけなので止めない
-    console.warn(
+    reportLog(
+      "project",
       `[EditorScripts] .git/info/exclude を更新できませんでした: ${
         e instanceof Error ? e.message : String(e)
-      }`
+      }`,
+      "warn"
     );
   }
 }

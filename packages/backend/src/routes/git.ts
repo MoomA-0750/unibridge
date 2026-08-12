@@ -3,6 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import * as local from "../git/local.js";
 import * as gitea from "../git/gitea.js";
+import { pushLog } from "../logs/bus.js";
 import { ProjectNotOpenError } from "../projects/manager.js";
 import { stopUnityDaemon } from "../unity/process.js";
 
@@ -20,6 +21,8 @@ gitRouter.onError((err, c) => {
   if (err instanceof ProjectNotOpenError) {
     return c.json({ error: err.message }, 409);
   }
+  // Gitの失敗（衝突・認証・非fast-forward）は理由が本体なので集約ログに残す
+  pushLog("git", `[失敗] ${err instanceof Error ? err.message : String(err)}`, "error");
   throw err;
 });
 
@@ -115,6 +118,7 @@ gitRouter.post(
   })),
   async (c) => {
     const { branch, create = false } = c.req.valid("json");
+    pushLog("git", `[git] checkout ${create ? "-b " : ""}${branch}`);
     await local.localCheckout(branch, create);
     void stopUnityDaemon("チェックアウトでプロジェクトの内容が変わったため");
     return c.json({ branch, created: create });
@@ -133,6 +137,7 @@ gitRouter.post(
   async (c) => {
     const { files } = c.req.valid("json");
     await local.localAdd(files);
+    pushLog("git", `[git] add ${files.length}件: ${files.join(" ")}`);
     return c.json({ staged: files });
   }
 );
@@ -154,6 +159,7 @@ gitRouter.post(
       await local.localAdd(files);
     }
     const { hash } = await local.localCommit(message);
+    pushLog("git", `[git] commit ${hash}: ${message}`);
     return c.json({ hash, message });
   }
 );
@@ -170,7 +176,9 @@ gitRouter.post(
   })),
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
+    pushLog("git", `[git] push ${remote}${branch ? ` ${branch}` : ""}`);
     const output = await local.localPush(remote, branch);
+    pushLog("git", output);
     return c.json({ output });
   }
 );
@@ -187,7 +195,9 @@ gitRouter.post(
   })),
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
+    pushLog("git", `[git] pull ${remote}${branch ? ` ${branch}` : ""}`);
     const output = await local.localPull(remote, branch);
+    pushLog("git", output);
     void stopUnityDaemon("git pull でプロジェクトが更新されたため");
     return c.json({ output });
   }
