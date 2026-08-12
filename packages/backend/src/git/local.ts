@@ -153,6 +153,54 @@ function fromRepoRoot(p: string): string {
   return `:(top,literal)${p}`;
 }
 
+/**
+ * 外側のリポジトリが、**このプロジェクトのファイルをすでに追跡しているか**。
+ *
+ * 「このプロジェクトにリポジトリを作る」を出してよいかの判定に使う。
+ * 入れ子のリポジトリは、この一点で起きることがまるで別物になる（実測、git 2.53.0）:
+ *
+ * - **追跡されている**まま中で `git init` すると、外側は何事もなかったように
+ *   同じファイルを追跡し続ける（gitlinkにならず、警告も出ない）。
+ *   内側と外側が同じファイルを二重に管理する状態になり、しかも
+ *   **内側の `.gitignore` は外側には効かない**（`Library/` を無視させても
+ *   外側は追跡したままで、変更のたびに一覧に出続けた）
+ * - **追跡されていない**なら、外側から見ると `?? proj/` の1行に畳まれ、
+ *   `git add` した時にgitlink（mode 160000）になる。壊れた入れ子ではあるが、
+ *   少なくとも二重管理にはならない
+ *
+ * `git ls-files` は**cwdの下だけ**を、cwdからの相対で返す（実測）。
+ * ここでのcwdはプロジェクトなので、そのまま「このプロジェクトの分」になる。
+ */
+export async function outerRepoTracksProject(): Promise<boolean> {
+  try {
+    return (await git("ls-files", "-z")).length > 0;
+  } catch {
+    // 読めなければ「追跡されているかもしれない」側に倒す（作らせない方が安全）
+    return true;
+  }
+}
+
+/**
+ * 外側のリポジトリが、このプロジェクトを**無視する設定になっているか**
+ * （外側の `.gitignore` に入っている）。
+ *
+ * 追跡もされず無視もされていない場合、外側から見ると `?? proj/` の1行になり、
+ * 誰かが `git add` するとgitlink（中身の入っていない入れ物）になる。
+ * さらに**最初のコミットを作るまで外側の `git add -A` が丸ごと失敗する**
+ * （実測: `error: 'proj/' does not have a commit checked out` → `fatal: adding files failed`）。
+ * 無視されているなら、そのどちらも起きない。**画面に書く文言が変わる**ので分ける。
+ *
+ * `git check-ignore -q .` は無視されていれば終了コード0、そうでなければ1（実測）。
+ */
+export async function outerRepoIgnoresProject(): Promise<boolean> {
+  try {
+    await git("check-ignore", "-q", ".");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** プロジェクト直下に `.gitignore` があるか（作る前に画面で言うために使う） */
 export function hasGitignore(): boolean {
   return fs.existsSync(path.join(requireCurrentProjectPath(), ".gitignore"));
@@ -173,6 +221,16 @@ export async function localInit(): Promise<{
   const projectPath = requireCurrentProjectPath();
   if (fs.existsSync(path.join(projectPath, ".git"))) {
     throw new AlreadyGitRepoError(projectPath);
+  }
+
+  // 外側のリポジトリがこのプロジェクトを追跡しているなら作らせない。
+  // **画面だけの歯止めにしない**（`outerRepoTracksProject` の実測を参照）。
+  // ここで作ると二重管理になり、しかもそれが警告も出ずに静かに起きる
+  if (await isGitRepo()) {
+    const info = await gitRootInfo();
+    if (info.outsideProject && (await outerRepoTracksProject())) {
+      throw new OuterRepoTracksProjectError(info.root ?? "(不明)");
+    }
   }
 
   // 環境のgitの既定（多くは `master`）に任せると、gitが毎回出す長い警告ごと
@@ -207,6 +265,20 @@ export class AlreadyGitRepoError extends Error {
   constructor(projectPath: string) {
     super(`${projectPath} はすでにGit管理下です`);
     this.name = "AlreadyGitRepoError";
+  }
+}
+
+/**
+ * 外側のリポジトリがこのプロジェクトを追跡しているのに
+ * `git init` を投げた時（409にする）。
+ */
+export class OuterRepoTracksProjectError extends Error {
+  constructor(root: string) {
+    super(
+      `外側のリポジトリ ${root} がこのプロジェクトのファイルをすでに管理しています。` +
+        "ここでリポジトリを作ると、同じファイルを2つのリポジトリが二重に管理する状態になります"
+    );
+    this.name = "OuterRepoTracksProjectError";
   }
 }
 

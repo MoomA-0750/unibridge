@@ -21,7 +21,10 @@ gitRouter.onError((err, c) => {
   if (err instanceof ProjectNotOpenError) {
     return c.json({ error: err.message }, 409);
   }
-  if (err instanceof local.AlreadyGitRepoError) {
+  if (
+    err instanceof local.AlreadyGitRepoError ||
+    err instanceof local.OuterRepoTracksProjectError
+  ) {
     return c.json({ error: err.message }, 409);
   }
   // Gitの失敗（衝突・認証・非fast-forward）は理由が本体なので集約ログに残す
@@ -98,6 +101,17 @@ gitRouter.get("/local/status", async (c) => {
     // プロジェクトの外側のリポジトリを見ていることがある（`local.gitRootInfo` 参照）
     local.gitRootInfo(),
   ]);
+
+  // 外側を見ている時だけ、「このプロジェクトにリポジトリを作れるか」も返す。
+  // 作れるかどうかは**外側がこのプロジェクトを追跡しているか**で決まる
+  // （`local.outerRepoTracksProject` の実測を参照）
+  const [outerTracksProject, outerIgnoresProject] = rootInfo.outsideProject
+    ? await Promise.all([
+        local.outerRepoTracksProject(),
+        local.outerRepoIgnoresProject(),
+      ])
+    : [false, false];
+
   return c.json({
     projectOpen: true,
     isRepo: true,
@@ -106,6 +120,8 @@ gitRouter.get("/local/status", async (c) => {
     files,
     root: rootInfo.root,
     rootOutsideProject: rootInfo.outsideProject,
+    outerTracksProject,
+    outerIgnoresProject,
   });
 });
 

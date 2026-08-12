@@ -35,6 +35,10 @@ export function GitPanel() {
   const [projectOpen, setProjectOpen] = useState<boolean | null>(null);
   const [hasGitignore, setHasGitignore] = useState(false);
   const [outsideRoot, setOutsideRoot] = useState<string | null>(null);
+  /** 外側のリポジトリがこのプロジェクトを追跡しているか（`GitStatusResponse` 参照） */
+  const [outerTracks, setOuterTracks] = useState(false);
+  /** 外側がこのプロジェクトを無視する設定になっているか（作っても外側に影響しない） */
+  const [outerIgnores, setOuterIgnores] = useState(false);
   const [remotes, setRemotes] = useState<{ name: string; url: string }[]>([]);
   const [files, setFiles] = useState<GitChangedFile[]>([]);
   const [branches, setBranches] = useState<GitBranch[]>([]);
@@ -62,6 +66,10 @@ export function GitPanel() {
       setIsRepo(status.isRepo ?? true);
       setHasGitignore(status.hasGitignore ?? false);
       setOutsideRoot(status.rootOutsideProject ? (status.root ?? null) : null);
+      // 古いbackendは返さない。その場合は「追跡されているかもしれない」側に倒す
+      // （作らせない方が安全）
+      setOuterTracks(status.outerTracksProject ?? true);
+      setOuterIgnores(status.outerIgnoresProject ?? false);
       setBranch(status.branch);
       setRemotes(status.remotes);
       setFiles(status.files);
@@ -224,11 +232,54 @@ export function GitPanel() {
       {/* 外側のリポジトリを見ている時は、並んでいるファイルが
           このプロジェクトのものとは限らない。黙って並べない */}
       {outsideRoot && (
-        <p className={styles.settingsWarn}>
-          このプロジェクト自身にはリポジトリがありません。外側の{" "}
-          <code>{outsideRoot}</code>{" "}
-          を見ているので、下の一覧にはプロジェクトの外のファイルも入ります。
-        </p>
+        <div className={styles.gitInit}>
+          <p className={styles.settingsWarn}>
+            このプロジェクト自身にはリポジトリがありません。外側の{" "}
+            <code>{outsideRoot}</code>{" "}
+            を見ているので、下の一覧にはプロジェクトの外のファイルも入ります。
+          </p>
+
+          {/* ここでリポジトリを作れるかは、**外側がこのプロジェクトを
+              追跡しているか**で決まる。追跡されている状態で作ると、
+              警告も出ないまま同じファイルを2つのリポジトリが二重に管理する */}
+          {outerTracks ? (
+            <p className={styles.muted}>
+              このプロジェクトのファイルは、すでに外側のリポジトリで管理されています。
+              そのため、ここにリポジトリを作ることはできません（同じファイルを
+              2つのリポジトリが二重に管理する状態になり、このプロジェクトの{" "}
+              <code>.gitignore</code> も外側には効きません）。
+            </p>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={styles.uploadButton}
+                onClick={() => void runInit()}
+                disabled={busy !== null}
+              >
+                {busy === "init" ? "作成中…" : "このプロジェクトにリポジトリを作る"}
+              </button>
+              {outerIgnores ? (
+                <p className={styles.muted}>
+                  外側のリポジトリはこのプロジェクトを無視する設定になっているので、
+                  ここにリポジトリを作っても外側には影響しません。
+                </p>
+              ) : (
+                <p className={styles.muted}>
+                  外側はこのプロジェクトのファイルをまだ管理していないので、作れます。
+                  ただし作ったあとは、
+                  <strong>
+                    外側から見るとこのプロジェクトは中身の無い1つの入れ物になります
+                  </strong>
+                  （外側のリポジトリをcloneした人にはファイルが届きません）。
+                  <br />
+                  また、ここで最初のコミットを作るまでの間、外側のリポジトリで{" "}
+                  <code>git add -A</code> が失敗します。
+                </p>
+              )}
+            </>
+          )}
+        </div>
       )}
 
       {projectOpen === false && (

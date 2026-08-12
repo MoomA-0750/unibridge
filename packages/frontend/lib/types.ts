@@ -265,6 +265,19 @@ export type GitStatusResponse = {
   root?: string | null;
   /** そのルートがプロジェクトの外にある（外側のリポジトリを見ている） */
   rootOutsideProject?: boolean;
+  /**
+   * `rootOutsideProject: true` の時だけ意味がある。
+   * **外側のリポジトリがこのプロジェクトのファイルをすでに追跡しているか。**
+   * 追跡されているなら、ここでリポジトリを作ると二重管理になるので作らせない
+   * （backendの `outerRepoTracksProject` に実測の根拠がある）
+   */
+  outerTracksProject?: boolean;
+  /**
+   * `rootOutsideProject: true` の時だけ意味がある。
+   * 外側のリポジトリがこのプロジェクトを**無視する設定になっているか**。
+   * 無視されているなら、ここにリポジトリを作っても外側には何も起きない
+   */
+  outerIgnoresProject?: boolean;
   /** `isRepo: false` の時だけ意味がある。プロジェクト直下に `.gitignore` があるか */
   hasGitignore?: boolean;
 };
