@@ -148,6 +148,49 @@ export type VpmRegistriesResponse = {
   vrcgetAvailable: boolean;
 };
 
+// ---------------------------------------------------------------------------
+// カタログ（`GET /api/vpm/catalog`）
+//
+// 登録済みリポジトリの中にある「入れられるもの」。
+// **更新可否はここには無い。** 版を比べているのは vrc-get（`/status`）だけで、
+// カタログはリポジトリJSONを読んでいるだけなので、ここで比べたら別物の数字になる
+// ---------------------------------------------------------------------------
+
+export type VpmCatalogPackage = {
+  id: string;
+  displayName: string;
+  description?: string;
+  /** 入れることになる版（安定版の最新）。入れられない時は null */
+  version: string | null;
+  unity?: string;
+  registryUrl: string;
+  registryName: string;
+  installed: boolean;
+  installedVersion?: string;
+  /** false になるのはプレリリース版しか無い時（理由は reason に入る） */
+  installable: boolean;
+  reason?: string;
+};
+
+/** カタログの材料になったリポジトリ1件の状態 */
+export type VpmCatalogRegistry = {
+  url: string;
+  name: string;
+  source: VpmRegistrySource;
+  /** **読めなかったら null。** 0件と混ぜない */
+  packageCount: number | null;
+  from: "cache" | "network";
+  error?: string;
+};
+
+export type VpmCatalogResponse =
+  | {
+      vrcgetMissing?: false;
+      packages: VpmCatalogPackage[];
+      registries: VpmCatalogRegistry[];
+    }
+  | { vrcgetMissing: true; hint?: string };
+
 /** `GET /api/vpm/tools` と `POST /api/vpm/tools/recheck` */
 export type VpmToolsResponse = {
   vrcget: { available: boolean; description: string };

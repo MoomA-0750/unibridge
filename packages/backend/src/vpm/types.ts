@@ -13,6 +13,11 @@ export type VpmPackageVersion = {
   dependencies?: Record<string, string>;
   vpmDependencies?: Record<string, string>;
   unity?: string;
+  /**
+   * 配布を取り下げた版（VPMの仕様。理由の文字列が入ることもある）。
+   * gco実機の8リポジトリには1件も無かったので、**実測できていない経路**。
+   */
+  yanked?: boolean | string;
   legacyPackages?: string[];
   legacyFolders?: Record<string, string>;
   legacyFiles?: Record<string, string>;
@@ -95,6 +100,50 @@ export type PackageHealth =
    * `vrc-get upgrade` の全体指定を中断させる原因にもなる）
    */
   | "no-registry";
+
+// ---------------------------------------------------------------------------
+// カタログ（登録済みリポジトリの中にある「入れられるもの」）
+//
+// **更新可否はここでは言わない。** 版の比較をしているのは `vrc-get outdated` で、
+// カタログはリポジトリJSONを読んでいるだけ。ここで版を比べ始めると、
+// S4aで廃止したHTTP比較と同じ「別の仕組みで作った数字」が同じ画面に並ぶ。
+// ---------------------------------------------------------------------------
+
+export type CatalogPackage = {
+  id: string;
+  displayName: string;
+  description?: string;
+  /** 入れることになる版（安定版の最新）。入れられない時は null */
+  version: string | null;
+  unity?: string;
+  registryUrl: string;
+  registryName: string;
+  installed: boolean;
+  /** 入っている版（vpm-manifest.json 側の値） */
+  installedVersion?: string;
+  /**
+   * このままインストールできるか。
+   * false になるのは**安定版が1つも無い時だけ**（プレリリースしか無いもの）。
+   * 一覧から黙って消すと「このリポジトリには無い」という別の嘘になるので、
+   * 行としては出して理由を書く
+   */
+  installable: boolean;
+  /** installable が false のときの理由（日本語1文） */
+  reason?: string;
+};
+
+/** カタログの材料になったリポジトリ1件の状態 */
+export type CatalogRegistryStatus = {
+  url: string;
+  name: string;
+  source: RegistrySource;
+  /** 読めた時だけ数える。**読めなかったら null**（0件と混ぜない） */
+  packageCount: number | null;
+  /** どこから読んだか。cache = vrc-getが持っているファイル */
+  from: "cache" | "network";
+  /** 読めなかった理由 */
+  error?: string;
+};
 
 /** パッケージ1件の問題（画面の警告一覧にそのまま出す） */
 export type VpmProblem = {

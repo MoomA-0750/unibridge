@@ -337,11 +337,10 @@ export async function vrcgetUpdate(
 // リポジトリ（レジストリ）の登録
 //
 // **ここがunibridgeの「登録済みリポジトリ」の正。**
-// unibridgeは `~/.unibridge/vpm-registries.json` にも一覧を持っているが、
 // パッケージの解決（outdated / install / upgrade）をしているのは vrc-get で、
 // vrc-get は自分の設定（ALCOM/VCCと共有の settings.json）しか見ない。
-// 自前ファイルにだけ足しても**「未照合」は解消しない**ので、
-// vrc-get が使える環境では必ずこちらを通す。
+// かつてunibridgeが持っていた自前の一覧（`~/.unibridge/vpm-registries.json`）は、
+// そこに足しても**「未照合」が解消しない**ので廃止した（登録先はここだけ）。
 // ---------------------------------------------------------------------------
 
 /** `vrc-get repo <args>` を実行し、出力を1行ずつ流す */

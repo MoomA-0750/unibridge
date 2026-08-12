@@ -22,6 +22,7 @@ import type {
   UploadPhase,
   UploadPrepareRequest,
   UploadResult,
+  VpmCatalogResponse,
   VpmRegistriesResponse,
   VpmStatusResponse,
   VpmToolsResponse,
@@ -204,6 +205,16 @@ export function fetchVpmStatus(): Promise<VpmStatusResponse> {
  */
 export function recheckVrcget(): Promise<VpmToolsResponse> {
   return request<VpmToolsResponse>("/api/vpm/tools/recheck", { method: "POST" });
+}
+
+/**
+ * 登録済みリポジトリの中にある「入れられるもの」。
+ *
+ * インストール済みかどうかは backend が vpm-manifest.json を見て付ける。
+ * **更新可否は入っていない**（それは `/api/vpm/status` の担当）。
+ */
+export function fetchVpmCatalog(): Promise<VpmCatalogResponse> {
+  return request<VpmCatalogResponse>("/api/vpm/catalog", { cache: "no-store" });
 }
 
 /** 登録済みのVPMリポジトリ（どこに登録されているかの区別つき） */

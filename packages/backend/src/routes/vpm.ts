@@ -16,6 +16,7 @@ import {
   installedPackages,
   collectPackageProblems,
 } from "../vpm/manifest.js";
+import { buildCatalog } from "../vpm/catalog.js";
 import {
   VRCGET_INSTALL_HINT,
   VrcgetMissingError,
@@ -200,6 +201,15 @@ vpmRouter.delete(
 // vrc-getのキャッシュは古いままなので、「更新した」と言いながら
 // 更新可否の判定は変わらない、という嘘の成功になっていた
 // ---------------------------------------------------------------------------
+/**
+ * 実行中の `vrc-get update`。
+ *
+ * **VPMパネルは何枚でも開けて、開いた時に自動で更新する。** 2枚同時に開くと
+ * 同じ共有ディレクトリ（ALCOM/VCCと共有の `Repos/`）へ2つのvrc-getが
+ * 同時に書きに行くことになるので、後から来た方は同じ処理の完了を待つ
+ */
+let updateInFlight: Promise<void> | null = null;
+
 vpmRouter.post("/registries/update-cache", async (c) => {
   return streamSSE(c, async (stream) => {
     // 画面は done の success を見て成否を出す。ここに success を載せ忘れると
@@ -209,8 +219,20 @@ vpmRouter.post("/registries/update-cache", async (c) => {
       // 先に前提を確かめる。**「実行中」と書いてから落ちると、
       // 走っていないコマンドが走ったように読める**
       if (!(await isVrcgetAvailable())) throw new VrcgetMissingError();
-      await sseLog(stream, "vrc-get update を実行中...");
-      await vrcgetRepoUpdate((line) => sseLog(stream, line));
+
+      if (updateInFlight) {
+        // 走っていないコマンドを「実行中」と書かない。待っているだけだと言う
+        await sseLog(stream, "他の画面が実行中の vrc-get update の完了を待っています...");
+        await updateInFlight;
+      } else {
+        await sseLog(stream, "vrc-get update を実行中...");
+        updateInFlight = vrcgetRepoUpdate((line) => sseLog(stream, line));
+        try {
+          await updateInFlight;
+        } finally {
+          updateInFlight = null;
+        }
+      }
       clearCache(); // インメモリキャッシュもクリア
       await sseDone(stream, { success: true, method: "vrc-get" });
     } catch (e) {
@@ -374,6 +396,25 @@ vpmRouter.get("/status", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// GET /api/vpm/catalog
+//
+// 登録済みリポジトリの中にある「入れられるもの」。
+// **更新可否はここでは返さない**（`/status` の vrc-get outdated が正）。
+// ---------------------------------------------------------------------------
+vpmRouter.get("/catalog", async (c) => {
+  const projectPath = requireCurrentProjectPath();
+
+  if (!(await isVrcgetAvailable())) {
+    // 一覧を作ること自体はできるが、**押しても入れられない一覧**になる。
+    // `/status` と同じ形で返して、画面は導入の案内だけを出す
+    return c.json({ vrcgetMissing: true, hint: VRCGET_INSTALL_HINT });
+  }
+
+  const catalog = await buildCatalog(projectPath);
+  return c.json(catalog);
+});
+
+// ---------------------------------------------------------------------------
 // POST /api/vpm/install  — SSE でログ配信
 // ---------------------------------------------------------------------------
 vpmRouter.post(
@@ -414,6 +455,92 @@ vpmRouter.post(
           success: false,
           error: e instanceof Error ? e.message : String(e),
           vrcgetMissing: e instanceof VrcgetMissingError,
+        });
+      }
+    });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/vpm/install-many  — 選んだものをまとめて入れる（SSE）
+//
+// **1件ずつ別リクエストにしない。** install はその都度ファイル監視と常駐Unityを
+// 止めて再開するので、5件選ぶとUnityが5回落ちる。ここは1回の停止で回す。
+// ---------------------------------------------------------------------------
+vpmRouter.post(
+  "/install-many",
+  zValidator("json", z.object({
+    packageIds: z.array(z.string().min(1)).min(1),
+  })),
+  async (c) => {
+    const { packageIds } = c.req.valid("json");
+    const projectPath = requireCurrentProjectPath();
+
+    return streamSSE(c, async (stream) => {
+      pushLog("vpm", `[VPM] まとめてインストール: ${packageIds.join(", ")}`);
+
+      const installed: string[] = [];
+      const failed: { id: string; error: string }[] = [];
+      // 依存として一緒に入ったので、自分では入れなかったもの
+      const skipped: { id: string; by: string }[] = [];
+
+      try {
+        if (!(await isVrcgetAvailable())) throw new VrcgetMissingError();
+
+        await withWatcherPaused(projectPath, async () => {
+          const remaining = [...packageIds];
+          while (remaining.length > 0) {
+            const packageId = remaining.shift()!;
+
+            try {
+              // 版は指定しない。**指定するとカタログを作った時点の版で固定される**が、
+              // 実際に何が入るかを決めるのは vrc-get の解決（依存も含む）
+              await vrcgetInstall(projectPath, packageId, undefined, (line) =>
+                sseLog(stream, line)
+              );
+              installed.push(packageId);
+            } catch (e) {
+              const message = e instanceof Error ? e.message : String(e);
+              await sseLog(stream, `[失敗] ${packageId}: ${message}`);
+              failed.push({ id: packageId, error: message });
+              continue;
+            }
+
+            if (remaining.length === 0) break;
+
+            // **1件入れると、その依存も一緒に入る。** すでに入ったものを
+            // 名指しで入れ直そうとする形は避ける（`vrc-get upgrade` で同じ形を踏み、
+            // 成功したものを失敗として報告していた）。manifestを読み直して確かめる
+            const nowInstalled = installedPackages(projectPath);
+            for (const id of [...remaining]) {
+              if (nowInstalled.has(id)) {
+                remaining.splice(remaining.indexOf(id), 1);
+                skipped.push({ id, by: packageId });
+                await sseLog(stream, `${id} は ${packageId} の依存として一緒に入りました`);
+              }
+            }
+          }
+        });
+
+        await sseDone(stream, {
+          // 1件でも失敗したなら成功とは言わない
+          success: failed.length === 0,
+          error:
+            failed.length > 0
+              ? `インストールに失敗: ${failed.map((f) => f.id).join(", ")}`
+              : undefined,
+          installed,
+          failed,
+          skipped,
+        });
+      } catch (e) {
+        await sseDone(stream, {
+          success: false,
+          error: e instanceof Error ? e.message : String(e),
+          vrcgetMissing: e instanceof VrcgetMissingError,
+          installed,
+          failed,
+          skipped,
         });
       }
     });

@@ -504,6 +504,67 @@
 }
 
 /* ---------------------------------------------------------------------------
+   カタログ（「追加」ビュー）。
+   絞り込みは常に見えていてほしいので、伸び縮みするのは一覧だけ。
+--------------------------------------------------------------------------- */
+
+.vpmCatalog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.vpmCatalogToolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vpmCatalogToolbar select {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  color: inherit;
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* 名前と説明を縦に積む。行の右側（版・リポジトリ名）とは分ける */
+.vpmCatalogText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 説明は1行に留める。ここが伸びると一覧を見渡せなくなる */
+.vpmCatalogDescription {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vpmCatalogRegistry {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 12ch;
+}
+
+.vpmCatalogActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------------------
    パッケージの問題。
 
    **一覧の行だけでは気づけない**ので、リストの上に常設する。

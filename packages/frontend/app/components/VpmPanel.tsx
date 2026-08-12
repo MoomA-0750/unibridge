@@ -1,17 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchVpmStatus } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
-import { onRegistriesChanged } from "@/lib/events";
+import { notifyPackagesChanged, onPackagesChanged, onRegistriesChanged } from "@/lib/events";
 import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
+import { VpmCatalog } from "./VpmCatalog";
 import { VrcgetRequired } from "./VrcgetRequired";
 import { usePanelHost } from "../context/PanelHostContext";
 import styles from "../ui.module.css";
 
-type Busy = { kind: "install" | "remove" | "update-all"; packageId?: string } | null;
+type Busy = {
+  kind: "install" | "remove" | "update-all" | "refresh";
+  packageId?: string;
+} | null;
+
+/** 「インストール済み」＝いま入っているもの / 「追加」＝入れられるもの */
+type View = "installed" | "catalog";
 
 /**
  * 行に出す短いラベル。
@@ -38,6 +45,7 @@ export function VpmPanel() {
    * 押した画面に何も出ないと「押せていない」のか「失敗した」のか分からない
    */
   const [failure, setFailure] = useState<string | null>(null);
+  const [view, setView] = useState<View>("installed");
 
   const load = useCallback(async () => {
     setError(null);
@@ -60,8 +68,11 @@ export function VpmPanel() {
   // （実機: 5つ登録して未照合が0になったのに、7件のままだった）
   useEffect(() => onRegistriesChanged(() => void load()), [load]);
 
+  // 「追加」ビューや他のVPMパネルで入れたものは、こちらの数字にも効く
+  useEffect(() => onPackagesChanged(() => void load()), [load]);
+
   const runOperation = async (
-    kind: "install" | "remove" | "update-all",
+    kind: Exclude<NonNullable<Busy>["kind"], never>,
     packageId: string | undefined,
     path: string,
     init: { method: "POST" | "DELETE"; body?: unknown },
@@ -79,7 +90,10 @@ export function VpmPanel() {
           }
         }
       }
-      await load();
+      // **読み直しは知らせに一本化する。** 自分もこれを購読しているので、
+      // ここで load() を直に呼ぶと2回読む。同じ合図で「追加」ビューと
+      // 他のVPMパネルも直る（片方だけ直るのは何度も踏んでいる）
+      notifyPackagesChanged();
     } catch (e) {
       setError(e);
     } finally {
@@ -87,10 +101,29 @@ export function VpmPanel() {
     }
   };
 
-  const updateCache = () =>
-    runOperation("update-all", undefined, "/api/vpm/registries/update-cache", {
+  const updateCache = (auto = false) =>
+    runOperation(auto ? "refresh" : "update-all", undefined, "/api/vpm/registries/update-cache", {
       method: "POST",
     });
+
+  /**
+   * パネルを開いた時に、リポジトリ情報を1回だけ自動更新する。
+   *
+   * 手動ボタンは残す（元メモ p.35）。実測で `vrc-get update` は約1秒
+   * （変わっていないリポジトリはetagで取り直さない）なので、条件は付けていない。
+   * 同時に2枚開いた時に `vrc-get update` が二重に走らないよう、
+   * backend側で単発化してある。
+   */
+  const autoRefreshed = useRef(false);
+  useEffect(() => {
+    // vrc-getが無い時は走らせない（前提が無いだけなのに失敗の記録が残る）
+    if (autoRefreshed.current || !status || status.vrcgetMissing) return;
+    autoRefreshed.current = true;
+    void updateCache(true);
+    // updateCacheは毎レンダー作り直されるが、ここはrefで1回に絞っているので
+    // 依存に入れない（入れると開くたびではなく描画のたびに走る）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   const updateAll = () =>
     runOperation("update-all", undefined, "/api/vpm/update-all", { method: "POST" });
@@ -166,23 +199,48 @@ export function VpmPanel() {
         </div>
       </div>
 
-      <div className={styles.vpmInstallForm}>
-        <input
-          type="text"
-          placeholder="パッケージID (例: com.vrchat.avatars)"
-          value={newPackageId}
-          onChange={(e) => setNewPackageId(e.target.value)}
-          disabled={busy !== null}
-        />
-        <button
-          type="button"
-          className={styles.uploadButton}
-          onClick={installNew}
-          disabled={busy !== null || !newPackageId.trim()}
-        >
-          インストール
-        </button>
+      {/*
+        「入っているもの」と「入れられるもの」は別の話なので、同じ一覧に混ぜない。
+        行の意味（版が何を指すか・押せるボタン）が行ごとに変わってしまう
+      */}
+      <div className={styles.logFilters}>
+        {(
+          [
+            ["installed", "インストール済み"],
+            ["catalog", "追加"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`${styles.logFilterChip} ${view === id ? "" : styles.logFilterChipOff}`}
+            onClick={() => setView(id)}
+            aria-pressed={view === id}
+          >
+            {label}
+          </button>
+        ))}
       </div>
+
+      {view === "catalog" && (
+        <div className={styles.vpmInstallForm}>
+          <input
+            type="text"
+            placeholder="パッケージID (例: com.vrchat.avatars)"
+            value={newPackageId}
+            onChange={(e) => setNewPackageId(e.target.value)}
+            disabled={busy !== null}
+          />
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={installNew}
+            disabled={busy !== null || !newPackageId.trim()}
+          >
+            インストール
+          </button>
+        </div>
+      )}
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
@@ -190,7 +248,7 @@ export function VpmPanel() {
         「更新を確認できない」は、直し方が**この画面の外**にある唯一の問題。
         リポジトリを登録すれば解消するのに、そこへの行き方がどこにも無かった
       */}
-      {unresolvedCount > 0 && panelHost?.ready && (
+      {view === "installed" && unresolvedCount > 0 && panelHost?.ready && (
         <p className={styles.vpmProblemHint}>
           {unresolvedCount}件のパッケージが、配布元のリポジトリが登録されていないため
           最新版と比べられません。
@@ -208,7 +266,7 @@ export function VpmPanel() {
         一覧の行だけでは気づけないので、リストの上に出す。
         「入っているのに使えていない」ことがあるのを、ここで初めて知れるようにする
       */}
-      {problems.length > 0 && (
+      {view === "installed" && problems.length > 0 && (
         <div className={styles.vpmProblems}>
           <span className={styles.vpmProblemsTitle}>
             パッケージに問題が{problems.length}件あります
@@ -246,18 +304,24 @@ export function VpmPanel() {
             ? `${busy.packageId} を削除しています…`
             : busy?.kind === "install"
               ? `${busy.packageId} を反映しています…`
-              : "実行中…"
+              : busy?.kind === "refresh"
+                ? "リポジトリ情報を更新しています…"
+                : "実行中…"
         }
         failure={failure}
       />
 
-      {!status && !error && <p className={styles.muted}>読み込み中…</p>}
+      {view === "catalog" && <VpmCatalog disabled={busy !== null} />}
 
-      {status && status.packages.length === 0 && (
+      {view === "installed" && !status && !error && (
+        <p className={styles.muted}>読み込み中…</p>
+      )}
+
+      {view === "installed" && status && status.packages.length === 0 && (
         <p className={styles.muted}>インストール済みのパッケージがありません。</p>
       )}
 
-      {status && status.packages.length > 0 && (
+      {view === "installed" && status && status.packages.length > 0 && (
         <ul className={styles.fileList}>
           {status.packages.map((pkg) => (
             <li key={pkg.id} className={styles.fileRow}>

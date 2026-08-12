@@ -1,0 +1,316 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { fetchVpmCatalog } from "@/lib/api";
+import { streamSSE } from "@/lib/sse";
+import { notifyPackagesChanged, onPackagesChanged } from "@/lib/events";
+import type { VpmCatalogPackage, VpmCatalogResponse } from "@/lib/types";
+import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// 「追加」ビュー = 登録済みリポジトリの中にある、入れられるもの。
+//
+// **ここでは更新可否を言わない。** 版を比べているのは vrc-get（「インストール済み」
+// 側の数字）だけで、こちらはリポジトリJSONを読んでいるだけ。同じ画面に
+// 別の仕組みで作った「更新可能」を並べると、どちらが本当か分からなくなる。
+// ---------------------------------------------------------------------------
+
+const ALL_REGISTRIES = "";
+
+export function VpmCatalog({
+  disabled,
+}: {
+  /** 「インストール済み」側が操作中。同時にvrc-getを走らせない */
+  disabled: boolean;
+}) {
+  const [catalog, setCatalog] = useState<VpmCatalogResponse | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [query, setQuery] = useState("");
+  const [registryUrl, setRegistryUrl] = useState(ALL_REGISTRIES);
+  const [showInstalled, setShowInstalled] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await fetchVpmCatalog();
+      setCatalog(res);
+      // 入ったものは選択から外す（選んだままだと次に押した時に入れ直そうとする）
+      if (!res.vrcgetMissing) {
+        const selectable = new Set(
+          res.packages.filter((p) => !p.installed).map((p) => p.id)
+        );
+        setSelected((prev) => new Set([...prev].filter((id) => selectable.has(id))));
+      }
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  useEffect(() => {
+    // マウント時のデータ取得。eslint-config-nextの`set-state-in-effect`は
+    // 標準的なfetch-on-mountパターンも一律で検知するため無効化する
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  // 「インストール済み」側で入れたり消したりすると、こちらの印はその場で嘘になる。
+  // パネルを2枚開いている時も同じ（自分が出した知らせでも読み直して構わない）。
+  //
+  // **直前の結果もここで消す。** 「1件を追加しました」は、その後に別の画面で
+  // 消されたら残しておく意味が無い（実測: 2枚目のパネルで削除したあとも
+  // 1枚目に出たままだった）。自分の操作の結果は notify の**後**に書くので消えない
+  useEffect(
+    () =>
+      onPackagesChanged(() => {
+        setResult(null);
+        setFailure(null);
+        void load();
+      }),
+    [load]
+  );
+
+  const packages = useMemo(
+    () => (catalog && !catalog.vrcgetMissing ? catalog.packages : []),
+    [catalog]
+  );
+  const registries = catalog && !catalog.vrcgetMissing ? catalog.registries : [];
+  // **読めなかったリポジトリは0件ではない。** 黙って除くと、探しているものが
+  // 見つからない理由が画面から消える
+  const unreadable = registries.filter((r) => r.packageCount === null);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return packages.filter((p) => {
+      if (!showInstalled && p.installed) return false;
+      if (registryUrl !== ALL_REGISTRIES && p.registryUrl !== registryUrl) return false;
+      if (!q) return true;
+      return (
+        p.displayName.toLowerCase().includes(q) ||
+        p.id.toLowerCase().includes(q) ||
+        (p.description?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [packages, query, registryUrl, showInstalled]);
+
+  const toggle = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const installSelected = async () => {
+    if (selected.size === 0) return;
+    setBusy(true);
+    setFailure(null);
+    setResult(null);
+    setError(null);
+    // 結果の文面は知らせを流したあとに書く（購読側で消しているため）
+    let message: string | null = null;
+    let failureMessage: string | null = null;
+
+    try {
+      for await (const evt of streamSSE("/api/vpm/install-many", {
+        method: "POST",
+        body: { packageIds: [...selected] },
+      })) {
+        // ログ行はbackendが集約バスへ流している。ここでは結果だけを見る
+        if (evt.event !== "done") continue;
+        const done = JSON.parse(evt.data) as {
+          success: boolean;
+          error?: string;
+          installed?: string[];
+          failed?: { id: string; error: string }[];
+          skipped?: { id: string; by: string }[];
+        };
+        const installedCount = done.installed?.length ?? 0;
+        const skipped = done.skipped ?? [];
+        if (done.success) {
+          message =
+            `${installedCount}件を追加しました。` +
+            // **依存として一緒に入った分は、自分では入れていない。**
+            // 数が合わないまま黙ると「押したのに入っていない」に見える
+            (skipped.length > 0
+              ? `${skipped.map((s) => s.id).join("、")}は依存として一緒に入りました。`
+              : "");
+        } else {
+          failureMessage = done.error ?? "インストールに失敗しました";
+          // 全部失敗とは限らない。入った分は入ったと言う
+          if (installedCount > 0) message = `${installedCount}件は追加できました。`;
+        }
+      }
+      setSelected(new Set());
+      // **読み直しは知らせに一本化する。** 自分もこれを購読しているので
+      // ここで直接 load() も呼ぶと2回読むし、「インストール済み」側と
+      // 他のVPMパネルにも同じ合図で届く
+      notifyPackagesChanged();
+      setResult(message);
+      setFailure(failureMessage);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const locked = busy || disabled;
+
+  return (
+    <div className={styles.vpmCatalog}>
+      <div className={styles.vpmCatalogToolbar}>
+        <input
+          type="search"
+          className={styles.logSearch}
+          placeholder="名前・ID・説明で検索"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select value={registryUrl} onChange={(e) => setRegistryUrl(e.target.value)}>
+          <option value={ALL_REGISTRIES}>すべてのリポジトリ</option>
+          {registries.map((r) => (
+            <option key={r.url} value={r.url}>
+              {r.name}
+              {r.packageCount === null ? "（読めません）" : `（${r.packageCount}）`}
+            </option>
+          ))}
+        </select>
+        <label className={styles.settingsChoice}>
+          <input
+            type="checkbox"
+            checked={showInstalled}
+            onChange={(e) => setShowInstalled(e.target.checked)}
+          />
+          インストール済みも表示
+        </label>
+      </div>
+
+      {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+
+      {unreadable.length > 0 && (
+        <p className={styles.settingsWarn}>
+          {unreadable.map((r) => r.name).join("、")}
+          の中身を読めませんでした。ここに出ている一覧には、このリポジトリの
+          パッケージが含まれていません（{unreadable[0].error}）。
+        </p>
+      )}
+
+      <PanelActivity
+        running={busy}
+        runningLabel={`${selected.size}件をインストールしています…`}
+        failure={failure}
+      />
+      {result && <p className={styles.muted}>{result}</p>}
+
+      {!catalog && !error && <p className={styles.muted}>読み込み中…</p>}
+
+      {catalog && !catalog.vrcgetMissing && visible.length === 0 && (
+        <p className={styles.muted}>
+          {packages.length === 0
+            ? "登録済みのリポジトリにパッケージが見つかりません。"
+            : showInstalled
+              ? "条件に合うパッケージがありません。"
+              : "条件に合う未インストールのパッケージがありません。"}
+        </p>
+      )}
+
+      {visible.length > 0 && (
+        <ul className={styles.fileList}>
+          {visible.map((pkg) => (
+            <CatalogRow
+              key={pkg.id}
+              pkg={pkg}
+              checked={selected.has(pkg.id)}
+              disabled={locked}
+              onToggle={() => toggle(pkg.id)}
+            />
+          ))}
+        </ul>
+      )}
+
+      {/*
+        選べる行が1つも無い時にボタンだけ残すと、押せないボタンを見せるだけになる。
+        Gitパネルと同じく、選んだ数をボタンに出す
+      */}
+      {selected.size > 0 && (
+        <div className={styles.vpmCatalogActions}>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => void installSelected()}
+            disabled={locked}
+          >
+            選択した{selected.size}件をインストール
+          </button>
+          <button
+            type="button"
+            className={styles.fileDownloadLink}
+            onClick={() => setSelected(new Set())}
+            disabled={locked}
+          >
+            選択を解除
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CatalogRow({
+  pkg,
+  checked,
+  disabled,
+  onToggle,
+}: {
+  pkg: VpmCatalogPackage;
+  checked: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  // 入っているもの・プレリリースしか無いものは選べない。
+  // **行ごと消さずに理由を出す**（消すと「リポジトリに無い」のと区別が付かない）
+  const selectable = !pkg.installed && pkg.installable;
+
+  return (
+    <li className={styles.fileRow}>
+      <label className={styles.gitFileLabel}>
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onToggle}
+          disabled={disabled || !selectable}
+          title={selectable ? undefined : (pkg.reason ?? "すでにインストールされています")}
+        />
+        <span className={styles.vpmCatalogText}>
+          <span className={styles.fileRowButton} title={pkg.id}>
+            {pkg.displayName}
+          </span>
+          {pkg.description && (
+            <span className={styles.vpmCatalogDescription}>{pkg.description}</span>
+          )}
+        </span>
+      </label>
+      <span className={styles.fileRowMeta}>
+        <span className={styles.vpmCatalogRegistry}>{pkg.registryName}</span>
+        <span>{pkg.installed ? pkg.installedVersion : pkg.version}</span>
+        {pkg.installed && (
+          <span className={`${styles.badge} ${styles.badgeCurrent}`}>
+            インストール済み
+          </span>
+        )}
+        {!pkg.installable && !pkg.installed && (
+          <span className={styles.badge} title={pkg.reason}>
+            プレリリースのみ
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}

@@ -45,6 +45,46 @@ export function allRegistries(): RegistryConfig[] {
   return registryEntries().map(({ source: _source, ...rest }) => rest);
 }
 
+/**
+ * 組み込みリポジトリの、vrc-getが持っているキャッシュファイル。
+ *
+ * `Repos/` には組み込み分（公式・Curated）も置いてあるが、
+ * `settings.json` の `userRepos` には載っていないので `localPath` が付かない。
+ * 付けないままだと unibridge だけがHTTPで取りに行くことになり、
+ * **入れるのはvrc-getなのに、画面に出す中身だけ別経路**になる。
+ *
+ * ファイル名（`vrc-official.json`）はvrc-get側の都合なので、
+ * **中の `repo.id` を読んで一致した時だけ**使う。合わなければ今までどおりHTTP。
+ */
+const BUILTIN_CACHE_FILES: Record<string, { file: string; repoId: string }> = {
+  "https://packages.vrchat.com/official?download": {
+    file: "vrc-official.json",
+    repoId: "com.vrchat.repos.official",
+  },
+  "https://packages.vrchat.com/curated?download": {
+    file: "vrc-curated.json",
+    repoId: "com.vrchat.repos.curated",
+  },
+};
+
+function builtinLocalPath(url: string): string | undefined {
+  const hint = BUILTIN_CACHE_FILES[url];
+  const settingsPath = findAlcomSettingsPath();
+  if (!hint || !settingsPath) return undefined;
+
+  const p = path.join(path.dirname(settingsPath), "Repos", hint.file);
+  try {
+    const raw = JSON.parse(fs.readFileSync(p, "utf-8")) as {
+      repo?: { id?: string };
+      id?: string;
+    };
+    const id = raw.repo?.id ?? raw.id;
+    return id === hint.repoId ? p : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ALCOM/VCC のユーザーレポを取得する
 //
@@ -138,6 +178,7 @@ export function vccSettingsPath(): string | null {
 export function registryEntries(): RegistryEntry[] {
   const entries: RegistryEntry[] = BUILTIN_REGISTRIES.map((r) => ({
     ...r,
+    localPath: builtinLocalPath(r.url),
     source: "builtin" as const,
   }));
   const seen = new Set(entries.map((r) => r.url));
@@ -196,7 +237,7 @@ export async function removeRegistry(
 //   3. URL から fetch する
 // ---------------------------------------------------------------------------
 
-type CacheEntry = { data: VpmRegistry; fetchedAt: number };
+type CacheEntry = { data: VpmRegistry; fetchedAt: number; from: "cache" | "network" };
 const cache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 分
 
@@ -204,6 +245,19 @@ export async function fetchRegistry(
   url: string,
   localPath?: string
 ): Promise<VpmRegistry> {
+  return (await fetchRegistryDetailed(url, localPath)).data;
+}
+
+/**
+ * 中身と一緒に**どこから読んだか**を返す。
+ *
+ * カタログはこれを画面に出す。`cache` は vrc-get が解決に使っているファイルなので、
+ * 「入れることになるものと同じ中身を見ている」と言える。`network` はそうではない
+ */
+export async function fetchRegistryDetailed(
+  url: string,
+  localPath?: string
+): Promise<{ data: VpmRegistry; from: "cache" | "network" }> {
   // 1. ALCOM ローカルキャッシュ
   // ALCOMのキャッシュファイルは生のレジストリJSON（HTTPで直接取得した時と同じ
   // { packages, name, ... } という平坦な形）を `{ repo: {...}, "vrc-get": {...} }`
@@ -216,8 +270,8 @@ export async function fetchRegistry(
         | { repo: VpmRegistry };
       const data = "repo" in raw ? raw.repo : raw;
       // インメモリキャッシュにも乗せておく
-      cache.set(url, { data, fetchedAt: Date.now() });
-      return data;
+      cache.set(url, { data, fetchedAt: Date.now(), from: "cache" });
+      return { data, from: "cache" };
     } catch {
       // 読み込み失敗は無視して URL フェッチへ
     }
@@ -226,7 +280,7 @@ export async function fetchRegistry(
   // 2. インメモリキャッシュ
   const cached = cache.get(url);
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached.data;
+    return { data: cached.data, from: cached.from };
   }
 
   // 3. URL から fetch
@@ -246,8 +300,8 @@ export async function fetchRegistry(
   }
 
   const data = (await res.json()) as VpmRegistry;
-  cache.set(url, { data, fetchedAt: Date.now() });
-  return data;
+  cache.set(url, { data, fetchedAt: Date.now(), from: "network" });
+  return { data, from: "network" };
 }
 
 export function clearCache(url?: string): void {
@@ -257,17 +311,49 @@ export function clearCache(url?: string): void {
 
 // ---------------------------------------------------------------------------
 // パッケージ一覧の正規化（最新バージョンを先頭に）
+//
+// **プレリリースは「最新」にしない。** `vrc-get install` は `--prerelease` を
+// 付けない限り安定版を入れるので、プレリリースを最新として出すと
+// **画面に出した版と実際に入る版が違う**ことになる。
+//
+// しかも `compareSemver` は数字以外を落とすので、`1.9.17-beta.1` と `1.9.17` は
+// 同じ [1,9,17] になり、どちらが先に来るかは並びの運だった
+// （実測: com.anatawa12.avatar-optimizer が 1.9.17-beta.1 と出ていた）。
 // ---------------------------------------------------------------------------
 
-export function latestVersion(pkg: VpmRegistry["packages"][string]): string {
-  const versions = Object.keys(pkg.versions).sort((a, b) =>
-    compareSemver(b, a)
-  );
-  return versions[0] ?? "0.0.0";
+/** プレリリース（`1.2.0-beta.1`）と、配布取り下げ（yanked）を除いた版 */
+function stableVersions(pkg: VpmRegistry["packages"][string]): string[] {
+  return Object.entries(pkg.versions)
+    .filter(([version, info]) => !version.includes("-") && !info.yanked)
+    .map(([version]) => version)
+    .sort((a, b) => compareSemver(b, a));
 }
 
-/** 簡易 semver 比較（major.minor.patch のみ対応） */
-function compareSemver(a: string, b: string): number {
+/**
+ * 安定版の最新。**1つも無ければ `null`。**
+ *
+ * 「0.0.0」のような作り物を返すと、そのまま画面に出て嘘になる
+ * （安定版が無いパッケージは実在する: dev.hai-vr.lightbox-viewer-urp ほか）。
+ */
+export function latestStableVersion(
+  pkg: VpmRegistry["packages"][string]
+): string | null {
+  return stableVersions(pkg)[0] ?? null;
+}
+
+/**
+ * 表示名などを引くための代表バージョン。
+ * 安定版があればそれ、無ければ持っている中でいちばん新しいもの。
+ */
+export function latestVersion(pkg: VpmRegistry["packages"][string]): string {
+  const stable = latestStableVersion(pkg);
+  if (stable) return stable;
+  const all = Object.keys(pkg.versions).sort((a, b) => compareSemver(b, a));
+  return all[0] ?? "0.0.0";
+}
+
+/** 簡易 semver 比較（major.minor.patch のみ対応）。a が新しければ正 */
+export function compareSemver(a: string, b: string): number {
   const parse = (v: string) =>
     v.replace(/[^0-9.]/g, "").split(".").map(Number);
   const [aMaj = 0, aMin = 0, aPat = 0] = parse(a);

@@ -21,3 +21,22 @@ export function onRegistriesChanged(handler: () => void): () => void {
   window.addEventListener(REGISTRIES_CHANGED, handler);
   return () => window.removeEventListener(REGISTRIES_CHANGED, handler);
 }
+
+/**
+ * パッケージの増減。
+ *
+ * **VPMパネルは何枚でも開ける**うえ、同じパネルの中でも
+ * 「インストール済み」と「追加」は別々に読み込んでいる。
+ * 片方で入れたら、もう片方は自分が読み直すまで古い（リポジトリの時と同じ形）。
+ */
+export const PACKAGES_CHANGED = "unibridge:packages-changed";
+
+/** インストール・削除・更新が終わったことを知らせる */
+export function notifyPackagesChanged(): void {
+  window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED));
+}
+
+export function onPackagesChanged(handler: () => void): () => void {
+  window.addEventListener(PACKAGES_CHANGED, handler);
+  return () => window.removeEventListener(PACKAGES_CHANGED, handler);
+}
