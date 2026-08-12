@@ -23,9 +23,16 @@ function formatSize(bytes: number | null): string {
 /** プロジェクトの現在のディレクトリを一覧表示・アップロード・ダウンロードするパネル本体 */
 export function FileBrowser({
   projectId,
+  initialPath = "",
   onPathChange,
 }: {
   projectId: string;
+  /**
+   * 最初に開く場所（プロジェクトルートからの相対パス）。
+   * 保存したレイアウトを呼び出した時に、**そのパネルが見ていた場所**まで戻すために使う
+   * （複数枚開ける以上、全部ルートに戻ると同じ名前のタブが並ぶ）。
+   */
+  initialPath?: string;
   /**
    * 見ている場所が変わったときに呼ぶ。タブの名前に出すために使っている
    * （このパネルは複数枚開けるので、どれがどこを見ているかがタブから分かる必要がある）
@@ -33,7 +40,7 @@ export function FileBrowser({
   onPathChange?: (path: string) => void;
 }) {
   // プロジェクトルートからの相対パス。空文字はルート
-  const [currentPath, setCurrentPath] = useState("");
+  const [currentPath, setCurrentPath] = useState(initialPath);
   // projectIdが変わった時にルートへ戻す。Effectではなくレンダー中に前回値と
   // 比較して調整する（Reactの「propが変わったらstateをリセットする」推奨パターン）
   const [prevProjectId, setPrevProjectId] = useState(projectId);

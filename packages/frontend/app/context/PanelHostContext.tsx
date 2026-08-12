@@ -2,22 +2,33 @@
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { PanelId, PanelSpec } from "../components/panels";
+import type { LayoutScope } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
-// ヘッダの「パネル」メニューから、画面の中のdockviewにパネルを足すための橋渡し。
+// ヘッダの「パネル」「レイアウト」メニューから、画面の中のdockviewを触るための橋渡し。
 //
-// ヘッダはdockviewの外（`AppHeader`）にあるので、パネルを足す関数を
-// `DockviewShell` から預かってヘッダ側に配る。dockviewのapiそのものを配ると
+// ヘッダはdockviewの外（`AppHeader`）にあるので、必要な操作を関数にして
+// `DockviewShell` から預かり、ヘッダ側に配る。dockviewのapiそのものを配ると
 // 採番や配置のルールがヘッダ側に漏れるので、関数だけを渡す。
 // ---------------------------------------------------------------------------
 
-type AddPanel = (type: PanelId) => void;
+/** `DockviewShell` が預ける操作 */
+export type PanelActions = {
+  /** 1枚足す。**既に開いていても増やす**（同じ種類を何枚でも出せる） */
+  addPanel: (type: PanelId) => void;
+  /** 今の並びを取り出す（dockviewの `toJSON()`）。取れなければ null */
+  getLayout: () => unknown | null;
+  /** 保存した並びを当てる。**当てられないものは例外**（理由を画面に出す） */
+  applyLayout: (grid: unknown) => void;
+  /** 初期レイアウトに戻す（以後はまた画面幅に追従する） */
+  resetLayout: () => void;
+};
 
-type PanelHost = {
+type PanelHost = PanelActions & {
   /** この画面で出せるパネルの種類 */
   panels: PanelSpec[];
-  /** 1枚足す。**既に開いていても増やす**（同じ種類を何枚でも出せる） */
-  addPanel: AddPanel;
+  /** どの画面か。保存したレイアウトはこの単位で分かれている（Q6） */
+  scope: LayoutScope;
   /** dockviewの準備ができているか（できるまでメニューは押させない） */
   ready: boolean;
 };
@@ -29,35 +40,53 @@ export function usePanelHost(): PanelHost | null {
   return useContext(PanelHostContext);
 }
 
-const RegisterContext = createContext<((add: AddPanel | null) => void) | null>(null);
+const RegisterContext = createContext<((actions: PanelActions | null) => void) | null>(
+  null
+);
 
-/** `DockviewShell` 側から、パネルを足す関数を預けるための口 */
+/** `DockviewShell` 側から、操作を預けるための口 */
 export function useRegisterPanelHost() {
   return useContext(RegisterContext);
 }
 
 export function PanelHostProvider({
   panels,
+  scope,
   children,
 }: {
   panels: PanelSpec[];
+  scope: LayoutScope;
   children: React.ReactNode;
 }) {
-  const addRef = useRef<AddPanel | null>(null);
+  const actionsRef = useRef<PanelActions | null>(null);
   const [ready, setReady] = useState(false);
 
-  const register = useCallback((add: AddPanel | null) => {
-    addRef.current = add;
-    setReady(add !== null);
+  const register = useCallback((actions: PanelActions | null) => {
+    actionsRef.current = actions;
+    setReady(actions !== null);
   }, []);
 
   const addPanel = useCallback((type: PanelId) => {
-    addRef.current?.(type);
+    actionsRef.current?.addPanel(type);
+  }, []);
+
+  const getLayout = useCallback(() => actionsRef.current?.getLayout() ?? null, []);
+
+  const applyLayout = useCallback((grid: unknown) => {
+    const actions = actionsRef.current;
+    // 預かっていない＝dockviewがまだ居ない。黙って何もしないと
+    // 「押したのに何も起きない」になるので、理由を投げる
+    if (!actions) throw new Error("画面の準備ができていません");
+    actions.applyLayout(grid);
+  }, []);
+
+  const resetLayout = useCallback(() => {
+    actionsRef.current?.resetLayout();
   }, []);
 
   const value = useMemo<PanelHost>(
-    () => ({ panels, addPanel, ready }),
-    [panels, addPanel, ready]
+    () => ({ panels, scope, addPanel, getLayout, applyLayout, resetLayout, ready }),
+    [panels, scope, addPanel, getLayout, applyLayout, resetLayout, ready]
   );
 
   return (

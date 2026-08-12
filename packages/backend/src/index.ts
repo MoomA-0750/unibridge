@@ -21,6 +21,7 @@ import { uploadRouter } from "./routes/upload.js";
 import { historyRouter } from "./routes/history.js";
 import { settingsRouter } from "./routes/settings.js";
 import { logsRouter } from "./routes/logs.js";
+import { layoutsRouter } from "./routes/layouts.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
 import { startWatcher } from "./projects/watcher.js";
@@ -86,6 +87,7 @@ app.route("/api/upload", uploadRouter);
 app.route("/api/history", historyRouter);
 app.route("/api/settings", settingsRouter);
 app.route("/api/logs", logsRouter);
+app.route("/api/layouts", layoutsRouter);
 
 // ---------------------------------------------------------------------------
 // 起動

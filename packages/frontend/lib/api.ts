@@ -6,11 +6,14 @@ import type {
   HierarchyResponse,
   HistoryResponse,
   InspectorResponse,
+  LayoutScope,
+  LayoutsResponse,
   OpenProjectResponse,
   PrefabsResponse,
   PreviewMetaResponse,
   ProjectListResponse,
   PropertyEdit,
+  SavedLayout,
   ScenesResponse,
   SetCurrentProjectResponse,
   SettingsResponse,
@@ -99,13 +102,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
-    const fromBody =
+    // backendが自分の言葉で理由を言っているか（JSONの `error`）
+    const explained =
       parsed && typeof parsed === "object" && "error" in parsed
         ? String((parsed as { error: unknown }).error)
-        : typeof parsed === "string" && parsed
-          ? parsed
-          : res.statusText;
-    const hint = hintFor(res.status);
+        : null;
+    const fromBody =
+      explained ?? (typeof parsed === "string" && parsed ? parsed : res.statusText);
+    /**
+     * ステータスからの推測は、**backendが理由を言っていない時だけ**足す。
+     *
+     * 足しっぱなしにしていたら、レイアウト名の重複（409）に
+     * 「プロジェクトが開かれていない可能性があります」が付いて嘘になっていた。
+     * プレーンテキストの本文（git の "Internal Server Error" 等）は
+     * 理由になっていないので、そちらには今までどおり付ける。
+     */
+    const hint = explained === null ? hintFor(res.status) : "";
     throw new ApiError(
       res.status,
       hint ? `${fromBody}（${hint}）` : fromBody,
@@ -618,4 +630,51 @@ export function submitHistoryRevertJob(
 /** 溜まっているログを消す（backendのバッファごと。全員に効く） */
 export function clearLogs(): Promise<{ cleared: boolean }> {
   return request<{ cleared: boolean }>("/api/logs", { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------------
+// 保存したレイアウト
+//
+// **保存したと画面に出せるのは、これが返ってきた時だけ。**
+// 失敗はいつもどおり例外として投げる（`request` が理由を持っている）。
+// ---------------------------------------------------------------------------
+
+/** その画面で保存したレイアウト（新しい順） */
+export function fetchLayouts(scope: LayoutScope): Promise<LayoutsResponse> {
+  return request<LayoutsResponse>(`/api/layouts?scope=${scope}`, {
+    cache: "no-store",
+  });
+}
+
+/** 名前を付けて新しく保存する */
+export function createLayout(input: {
+  name: string;
+  scope: LayoutScope;
+  savedWidth: number | null;
+  grid: unknown;
+}): Promise<{ layout: SavedLayout }> {
+  return request<{ layout: SavedLayout }>("/api/layouts", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * 上書き保存。**ユーザーが押した時だけ呼ぶ。**
+ * 呼び出し中のレイアウトを自動で書き換えてはいけない（元メモp.18）。
+ */
+export function updateLayout(
+  id: string,
+  input: { name?: string; savedWidth: number | null; grid: unknown },
+): Promise<{ layout: SavedLayout }> {
+  return request<{ layout: SavedLayout }>(`/api/layouts/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteLayout(id: string): Promise<{ deleted: boolean }> {
+  return request<{ deleted: boolean }>(`/api/layouts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }

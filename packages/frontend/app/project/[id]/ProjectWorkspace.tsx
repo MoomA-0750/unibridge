@@ -21,6 +21,7 @@ import { AppHeader } from "../../components/AppHeader";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { UploadDialogHost } from "../../components/UploadDialogHost";
 import { PanelMenu } from "../../components/PanelMenu";
+import { LayoutMenu } from "../../components/LayoutMenu";
 import { PanelHostProvider } from "../../context/PanelHostContext";
 import { EDITOR_PANELS } from "../../components/panels";
 import styles from "../../ui.module.css";
@@ -114,11 +115,12 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           {/* 履歴の「取り直しの合図」もパネルの外に置く（履歴タブを開いていない
               間に操作しても、開いたときには最新が出るように） */}
           <HistoryProvider>
-            {/* ヘッダの「パネル」メニューから、この画面のdockviewにパネルを足せるようにする */}
-            <PanelHostProvider panels={EDITOR_PANELS}>
+            {/* ヘッダの「パネル」「レイアウト」メニューから、この画面のdockviewを触れるようにする */}
+            <PanelHostProvider panels={EDITOR_PANELS} scope="editor">
             <div className={styles.shell}>
               <AppHeader>
                 <PanelMenu />
+                <LayoutMenu />
                 {/* Unityを明示的に終了させるボタンは置かない。
                     常駐は放っておけば10分で自動終了し、パッケージ更新や
                     プロジェクトの切り替えのように落とすべき場面はbackendが落とす。
@@ -147,7 +149,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                   {/* PC幅ではHierarchyを左に固定してプレビューと並べる。
                       編集対象を選びながら結果を見られる方が自然なため
                       （スマホ幅では管理画面と同じくタブに畳まれる） */}
-                  <DockviewShell panels={EDITOR_PANELS} primaryId="hierarchy" />
+                  <DockviewShell panels={EDITOR_PANELS} scope="editor" primaryId="hierarchy" />
                   {/* 著作権同意の確認ダイアログ。パネルではなく画面全体に出す */}
                   <UploadDialogHost />
                 </>

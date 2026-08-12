@@ -48,18 +48,35 @@ function ProjectDockPanel() {
  */
 function FilesDockPanel(props: IDockviewPanelProps) {
   const { current } = useProjectContext();
-  const { api } = props;
+  const { api, params } = props;
 
+  /**
+   * 見ている場所をパネルの `params` にも書き戻す。
+   *
+   * `params` はdockviewの `toJSON()` に入るので、**レイアウトを保存すると
+   * どのパネルがどこを見ていたかも一緒に残る**（Q18）。
+   * `updateParameters` は既にある値と混ぜるので、`type`（タブのアイコン）は消えない。
+   */
   // 毎レンダー新しい関数を渡すと、受け側のeffectが毎回走る
   const handlePathChange = useCallback(
-    (path: string) => api.setTitle(path === "" ? "ファイル" : basename(path)),
+    (path: string) => {
+      api.setTitle(path === "" ? "ファイル" : basename(path));
+      api.updateParameters({ path });
+    },
     [api]
   );
+
+  // 最初に開く場所。読むのはマウント時の1回だけ（`FileBrowser` 側のstateの初期値）
+  const initialPath = typeof params.path === "string" ? params.path : "";
 
   if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
   return (
     <div className={styles.dockPanelBody}>
-      <FileBrowser projectId={current.id} onPathChange={handlePathChange} />
+      <FileBrowser
+        projectId={current.id}
+        initialPath={initialPath}
+        onPathChange={handlePathChange}
+      />
     </div>
   );
 }

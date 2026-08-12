@@ -846,3 +846,28 @@ export type LogStreamHello = {
   /** バッファの上限（何件まで残るか） */
   capacity: number;
 };
+
+// ---------------------------------------------------------------------------
+// 保存したレイアウト（backendの layouts/store.ts）
+// ---------------------------------------------------------------------------
+
+/**
+ * どの画面のレイアウトか。
+ * **管理画面とUnity画面ではパネルの種類が違う**ので、一覧は混ぜない
+ * （Unity画面のレイアウトを管理画面に当てても、Hierarchy等が解決できない）。
+ */
+export type LayoutScope = "manage" | "editor";
+
+export type SavedLayout = {
+  id: string;
+  name: string;
+  scope: LayoutScope;
+  /** 保存した時刻（ISO文字列） */
+  savedAt: string;
+  /** 保存した時の画面幅。**表示用**で、当てる動作は変わらない（取れなければ null） */
+  savedWidth: number | null;
+  /** dockviewの `toJSON()` そのまま。形を知っているのはdockviewだけ */
+  grid: unknown;
+};
+
+export type LayoutsResponse = { layouts: SavedLayout[] };

@@ -5,11 +5,15 @@ import {
   DockviewReact,
   type DockviewApi,
   type DockviewReadyEvent,
+  type SerializedDockview,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { panelComponents, type PanelId, type PanelSpec } from "./panels";
 import { PanelTab } from "./PanelTab";
 import { useRegisterPanelHost } from "../context/PanelHostContext";
+import { fetchLayouts } from "@/lib/api";
+import { layoutRejectReason, readAppliedLayoutId, writeAppliedLayoutId } from "@/lib/layouts";
+import type { LayoutScope } from "@/lib/types";
 import styles from "../ui.module.css";
 
 // 初期レイアウトの定義は panels.tsx 側。ここは器の話だけを持つ
@@ -125,17 +129,28 @@ function activateFirst(api: DockviewApi, id: PanelId | undefined) {
  * タイリングレイアウトの器。管理画面とUnity画面で同じものを使い回す。
  *
  * @param panels このシェルに並べるパネル
+ * @param scope 保存したレイアウトの単位（管理画面 / Unity画面。Q6）
  * @param primaryId タブレット/PC幅で左に固定するパネル（省略時は全部タブにまとめる）
  */
 export function DockviewShell({
   panels,
+  scope,
   primaryId,
 }: {
   panels: PanelSpec[];
+  scope: LayoutScope;
   primaryId?: PanelId;
 }) {
   const apiRef = useRef<DockviewApi | null>(null);
   const isMobileRef = useRef<boolean | null>(null);
+  /**
+   * 保存したレイアウトを当てている最中か。
+   *
+   * **当てている間は画面幅で組み直さない。** 組み直すと、ユーザーが自分で
+   * 呼び出したものを画面が勝手に捨てることになる（「初期レイアウトに戻す」で
+   * 抜けると、そこからはまた幅に追従する）。
+   */
+  const usingSavedRef = useRef(false);
   const registerPanelHost = useRegisterPanelHost();
 
   // 幅の区分が変わった時だけ再構築する（リサイズのたびにパネルを壊さないため）。
@@ -150,31 +165,98 @@ export function DockviewShell({
       const isMobile = window.innerWidth <= MOBILE_BREAKPOINT;
       if (!force && isMobileRef.current === isMobile) return;
       isMobileRef.current = isMobile;
+      usingSavedRef.current = false;
       buildLayout(api, isMobile, panels, primaryId);
     },
     [panels, primaryId],
   );
 
+  /** 保存したレイアウトを当てる。**当てられないものは理由を投げる** */
+  const applySavedLayout = useCallback(
+    (api: DockviewApi, grid: unknown) => {
+      const reason = layoutRejectReason(
+        grid,
+        panels.map((p) => p.id),
+      );
+      if (reason) throw new Error(reason);
+
+      try {
+        api.fromJSON(grid as SerializedDockview);
+      } catch (e) {
+        // 途中まで当たった半端な状態で放置しない。既定に戻してから理由を渡す
+        applyLayoutForWidth(true);
+        throw new Error(
+          `レイアウトを当てられませんでした: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+      isMobileRef.current = window.innerWidth <= MOBILE_BREAKPOINT;
+      usingSavedRef.current = true;
+    },
+    [applyLayoutForWidth, panels],
+  );
+
+  /**
+   * リロードした時に、最後に当てたレイアウトを当て直す（Q16）。
+   *
+   * **既定を組んでから差し替えると、別の並びが一瞬見えてから入れ替わる。**
+   * 覚えているIDがある時だけ、取得できるまで組むのを待つ。
+   */
+  const restoreSavedLayout = useCallback(
+    async (api: DockviewApi, id: string) => {
+      try {
+        const res = await fetchLayouts(scope);
+        // 待っている間にアンマウント（またはStrict Modeの二重実行で作り直し）された
+        if (apiRef.current !== api) return;
+        const saved = res.layouts.find((l) => l.id === id);
+        if (!saved) {
+          // 消されたレイアウトを指したまま毎回探しに行かない
+          writeAppliedLayoutId(scope, null);
+          applyLayoutForWidth(true);
+          return;
+        }
+        applySavedLayout(api, saved.grid);
+      } catch {
+        // 取れなかった／当てられなかった時は既定で始める。
+        // **IDは消さない**（通信の失敗と「消された」を混ぜない）。
+        // 理由はヘッダの「レイアウト」メニューを開いた時に出る
+        if (apiRef.current === api) applyLayoutForWidth(true);
+      }
+    },
+    [applyLayoutForWidth, applySavedLayout, scope],
+  );
+
   const onReady = useCallback(
     (event: DockviewReadyEvent) => {
-      apiRef.current = event.api;
-      applyLayoutForWidth(true);
+      const api = event.api;
+      apiRef.current = api;
 
-      // ヘッダの「パネル」メニューから1枚足せるようにする。
-      // 追加先は「今見ているグループ」（位置を指定しなければそこに入る）
-      registerPanelHost?.((type: PanelId) => {
-        const api = apiRef.current;
-        if (!api) return;
-        const spec = panels.find((p) => p.id === type);
-        const panel = addPanelOfType(api, type, spec?.title ?? type);
-        panel.api.setActive();
+      const remembered = readAppliedLayoutId(scope);
+      if (remembered) void restoreSavedLayout(api, remembered);
+      else applyLayoutForWidth(true);
+
+      // ヘッダのメニューから触れるようにする。
+      // パネルの追加先は「今見ているグループ」（位置を指定しなければそこに入る）
+      registerPanelHost?.({
+        addPanel: (type: PanelId) => {
+          if (apiRef.current !== api) return;
+          const spec = panels.find((p) => p.id === type);
+          const panel = addPanelOfType(api, type, spec?.title ?? type);
+          panel.api.setActive();
+        },
+        getLayout: () => (apiRef.current === api ? api.toJSON() : null),
+        applyLayout: (grid: unknown) => applySavedLayout(api, grid),
+        resetLayout: () => applyLayoutForWidth(true),
       });
     },
-    [applyLayoutForWidth, panels, registerPanelHost],
+    [applyLayoutForWidth, applySavedLayout, panels, registerPanelHost, restoreSavedLayout, scope],
   );
 
   useEffect(() => {
-    const onResize = () => applyLayoutForWidth(false);
+    const onResize = () => {
+      // 呼び出したレイアウトを使っている間は、幅をまたいでも組み直さない
+      if (usingSavedRef.current) return;
+      applyLayoutForWidth(false);
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [applyLayoutForWidth]);
