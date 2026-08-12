@@ -17,10 +17,36 @@ export type JobName =
   | "upload-execute"// VRChatアバターのビルドとアップロード（Phase 3）
   | "history-revert";// 操作履歴の控えからファイルを書き戻す（T2）
 
+/**
+ * プレビューで動かした視点（軌道カメラ）。
+ * 注視点を中心に、方位角・仰角・距離で表す。frontendが持っていて、
+ * 描画のたびにUnityへ渡す（Unity側には状態を持たせない）。
+ */
+export type PreviewPose = {
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  yaw: number;
+  pitch: number;
+  distance: number;
+};
+
+/** 視点をUnityのコマンドライン引数の形（`-yaw 12.3` …）に直す */
+export function poseArgs(pose: PreviewPose | undefined): string[] {
+  if (!pose) return [];
+  return Object.entries(pose).flatMap(([k, v]) => [`-${k}`, String(v)]);
+}
+
 export type ScreenshotJobData = {
   name: "screenshot";
   /** 撮影するシーンのパス（省略時は自動検出） e.g. "Assets/scene/foo.unity" */
   scenePath?: string;
+  /**
+   * 撮影に使う視点。**省略時は今までどおり自動フレーミング。**
+   * プレビューで視点を動かしている時だけ渡ってくる（見えているものが
+   * そのまま撮れるようにするため。2026-08-13のQ28）
+   */
+  pose?: PreviewPose;
 };
 
 export type HierarchyDumpJobData = {

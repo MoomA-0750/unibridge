@@ -876,6 +876,35 @@
   border: 1px solid var(--border);
 }
 
+/* 視点操作を受ける枠。
+   `touch-action: none` が要る。**これが無いとスマホでは指の動きを
+   ブラウザがスクロールとピンチズームに持っていってしまい、
+   視点操作のイベントが最初の1回しか届かない**。
+   マウスでは掴んでいることが分かるようにカーソルを変える */
+.previewViewport {
+  touch-action: none;
+  cursor: grab;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.previewViewport:active {
+  cursor: grabbing;
+}
+
+/* 枠自体はキーボード操作（本家Unity寄りのWASD）のために
+   フォーカスを取れるが、既定の輪郭は出しっぱなしにしない */
+.previewViewport:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.previewHint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 /* ---------------------------------------------------------------------------
    Hierarchy（Phase 2）
 --------------------------------------------------------------------------- */

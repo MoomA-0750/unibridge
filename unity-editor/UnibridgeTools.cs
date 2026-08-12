@@ -125,6 +125,27 @@ public static class UnibridgeTools
     // -------------------------------------------------------------------------
     private static void FrameCameraOnContent(Camera cam)
     {
+        Vector3 center;
+        float distance;
+        if (!TryComputeContentFrame(cam, out center, out distance)) return;
+
+        // やや正面・やや高い位置から見下ろす角度（VRChatアバターの立ち姿を
+        // 想定した構図。真正面だと単調になるため少し見下ろす）
+        Vector3 direction = new Vector3(0f, 0.15f, -1f).normalized;
+        cam.transform.position = center - direction * distance;
+        cam.transform.LookAt(center);
+    }
+
+    /// <summary>
+    /// シーンの中身が収まる「中心」と「そこからの距離」を求める。
+    /// 撮影の自動フレーミングと、プレビューの初期視点の**両方**がこれを使う。
+    /// 求め方を1か所にしておかないと、撮った絵と流れている絵の構図がずれる。
+    /// </summary>
+    private static bool TryComputeContentFrame(Camera cam, out Vector3 center, out float distance)
+    {
+        center = Vector3.zero;
+        distance = 1f;
+
         // アバターは基本的にSkinnedMeshRenderer（ボーン・ブレンドシェイプのため）。
         // 地面・環境オブジェクトは通常ただのMeshRendererで、しかも巨大なことが多く、
         // 全Rendererを合成するとそちらに引っ張られてアバターが小さく写ってしまう
@@ -145,7 +166,7 @@ public static class UnibridgeTools
         if (renderers.Length == 0)
         {
             Debug.LogWarning("[UnibridgeTools] Rendererが見つからず、カメラの自動フレーミングをスキップします");
-            return;
+            return false;
         }
 
         Bounds bounds = renderers[0].bounds;
@@ -167,15 +188,245 @@ public static class UnibridgeTools
         float distanceForWidth = halfWidth / Mathf.Tan(hFovRad * 0.5f);
 
         // 余白として1.15倍（EARSの「十分な大きさ」を満たしつつ多少の余白は残す）
-        float distance = Mathf.Max(distanceForHeight, distanceForWidth) * 1.15f;
-
-        // やや正面・やや高い位置から見下ろす角度（VRChatアバターの立ち姿を
-        // 想定した構図。真正面だと単調になるため少し見下ろす）
-        Vector3 direction = new Vector3(0f, 0.15f, -1f).normalized;
-        cam.transform.position = bounds.center - direction * distance;
-        cam.transform.LookAt(bounds.center);
+        distance = Mathf.Max(distanceForHeight, distanceForWidth) * 1.15f;
+        center = bounds.center;
 
         Debug.Log($"[UnibridgeTools] カメラを自動フレーミングしました（center={bounds.center}, halfHeight={halfHeight:F2}, halfWidth={halfWidth:F2}, distance={distance:F2}）");
+        return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // プレビュー（ストリームと視点操作。S8）
+    //
+    // 呼び出し: RenderPreviewFrame -out <path> [-width 960 -height 540 -quality 75]
+    //           [-targetX .. -targetY .. -targetZ .. -yaw .. -pitch .. -distance ..]
+    //
+    // 視点はUnity側に持たない。frontendが持っていて毎回渡ってくる。常駐は
+    // ドメインリロードや起動し直しで静的フィールドを失うので、こちらが正を持つと
+    // 「画面では動かしたのにUnityは元の位置」という食い違いが起きる。
+    // 視点が渡ってこなかった1枚目だけ、自動フレーミングした視点を計算して返す。
+    // -------------------------------------------------------------------------
+
+    /// <summary>軌道カメラの視点。注視点を中心に、方位角・仰角・距離で表す</summary>
+    private struct PreviewPose
+    {
+        public Vector3 target;
+        public float yaw;
+        public float pitch;
+        public float distance;
+    }
+
+    /// <summary>
+    /// プレビュー専用のカメラ。
+    ///
+    /// **シーンの Camera.main は絶対に使わない。** 撮影（CaptureScreenshot）は
+    /// シーンのカメラのTransformを直接動かしているが、あちらは毎回シーンを
+    /// 開き直すので巻き戻る。ストリームは開き直さないため、同じことをすると
+    /// 次の編集の SaveScene で**動かしたカメラがシーンに焼き付く**。
+    /// `HideFlags.HideAndDontSave` はそのうえでの二重の歯止め。
+    /// </summary>
+    private static Camera previewCamera;
+
+    /// <summary>描画先の使い回し。毎フレーム作り直すと確保だけで時間を食う</summary>
+    private static RenderTexture previewRt;
+    private static Texture2D previewTex;
+
+    private static Camera EnsurePreviewCamera()
+    {
+        // シーンを開き直すとGameObjectごと消えるが、Unityの == null は
+        // 破棄済みオブジェクトにも true を返すのでこの判定で拾える
+        if (previewCamera != null) return previewCamera;
+
+        var go = new GameObject("_UnibridgePreviewCamera");
+        go.hideFlags = HideFlags.HideAndDontSave;
+        Camera cam = go.AddComponent<Camera>();
+        cam.clearFlags = CameraClearFlags.Skybox;
+        cam.fieldOfView = 60f;
+        cam.nearClipPlane = 0.01f;
+        cam.farClipPlane = 1000f;
+        // 自動描画には参加させない。cam.Render() で必要な時だけ描く
+        cam.enabled = false;
+        previewCamera = cam;
+        return cam;
+    }
+
+    private static void ApplyPose(Camera cam, PreviewPose pose)
+    {
+        Quaternion rot = Quaternion.Euler(pose.pitch, pose.yaw, 0f);
+        cam.transform.rotation = rot;
+        cam.transform.position = pose.target - (rot * Vector3.forward) * pose.distance;
+    }
+
+    private static float ParseFloatArg(string name, float fallback)
+    {
+        string raw = GetArg(name);
+        float v;
+        if (string.IsNullOrEmpty(raw)) return fallback;
+        return float.TryParse(raw, System.Globalization.NumberStyles.Float,
+                              System.Globalization.CultureInfo.InvariantCulture, out v)
+            ? v
+            : fallback;
+    }
+
+    private static int ParseIntArg(string name, int fallback)
+    {
+        string raw = GetArg(name);
+        int v;
+        if (string.IsNullOrEmpty(raw)) return fallback;
+        return int.TryParse(raw, out v) ? v : fallback;
+    }
+
+    /// <summary>引数に視点が載っていれば読む。1つでも欠けていたら「無し」とする</summary>
+    private static bool TryReadPose(out PreviewPose pose)
+    {
+        pose = new PreviewPose();
+        if (string.IsNullOrEmpty(GetArg("-distance"))) return false;
+
+        pose.target = new Vector3(
+            ParseFloatArg("-targetX", 0f),
+            ParseFloatArg("-targetY", 0f),
+            ParseFloatArg("-targetZ", 0f));
+        pose.yaw = ParseFloatArg("-yaw", 180f);
+        pose.pitch = ParseFloatArg("-pitch", 0f);
+        pose.distance = Mathf.Max(ParseFloatArg("-distance", 3f), 0.01f);
+        return true;
+    }
+
+    /// <summary>
+    /// 自動フレーミングの結果を軌道カメラの形で返す。
+    /// 撮影と同じ `TryComputeContentFrame` を使うので、**構図は撮影と一致する**。
+    /// </summary>
+    private static PreviewPose AutoPose(Camera cam)
+    {
+        Vector3 center;
+        float distance;
+        if (!TryComputeContentFrame(cam, out center, out distance))
+        {
+            center = Vector3.zero;
+            distance = 3f;
+        }
+
+        // 撮影と同じ「やや正面」の向き
+        Vector3 direction = new Vector3(0f, 0.15f, -1f).normalized;
+        Vector3 euler = Quaternion.LookRotation(direction).eulerAngles;
+
+        var pose = new PreviewPose { target = center, distance = distance };
+        // eulerAngles は 0〜360 で返る。frontend側で仰角を ±89 に丸めるので、
+        // ここで ±180 の範囲に直しておかないと初期値が丸めに引っかかる
+        pose.pitch = euler.x > 180f ? euler.x - 360f : euler.x;
+        pose.yaw = euler.y > 180f ? euler.y - 360f : euler.y;
+        return pose;
+    }
+
+    private static string PoseJson(PreviewPose p)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        return "{"
+            + $"\"targetX\":{p.target.x.ToString("F4", c)},"
+            + $"\"targetY\":{p.target.y.ToString("F4", c)},"
+            + $"\"targetZ\":{p.target.z.ToString("F4", c)},"
+            + $"\"yaw\":{p.yaw.ToString("F3", c)},"
+            + $"\"pitch\":{p.pitch.ToString("F3", c)},"
+            + $"\"distance\":{p.distance.ToString("F4", c)}"
+            + "}";
+    }
+
+    /// <summary>指定した視点で1枚描く。返すTexture2Dは使い回しなので保持しないこと</summary>
+    private static Texture2D RenderPreviewTexture(PreviewPose pose, int width, int height)
+    {
+        Camera cam = EnsurePreviewCamera();
+        cam.aspect = (float)width / height;
+        ApplyPose(cam, pose);
+
+        if (previewRt == null || previewRt.width != width || previewRt.height != height)
+        {
+            if (previewRt != null)
+            {
+                previewRt.Release();
+                UnityEngine.Object.DestroyImmediate(previewRt);
+            }
+            previewRt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+        }
+        if (previewTex == null || previewTex.width != width || previewTex.height != height)
+        {
+            if (previewTex != null) UnityEngine.Object.DestroyImmediate(previewTex);
+            previewTex = new Texture2D(width, height, TextureFormat.RGB24, false);
+        }
+
+        cam.targetTexture = previewRt;
+        cam.Render();
+        cam.targetTexture = null;
+
+        RenderTexture active = RenderTexture.active;
+        RenderTexture.active = previewRt;
+        previewTex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+        previewTex.Apply();
+        RenderTexture.active = active;
+
+        return previewTex;
+    }
+
+    /// <summary>
+    /// ストリーム用に1枚描く。
+    ///
+    /// **シーンは必要な時だけ開く。** 撮影は毎回開き直しているが、それが実測で
+    /// 450msのうち320msを占めていた（`dev/active/preview-stream/findings.md`）。
+    /// 毎フレーム払える額ではないうえ、開き直すと編集中のシーンの状態も巻き戻る。
+    /// </summary>
+    public static void RenderPreviewFrame()
+    {
+        try
+        {
+            string outPath = GetArg("-out");
+            if (string.IsNullOrEmpty(outPath))
+            {
+                Debug.LogError("[UnibridgeTools] RenderPreviewFrame: -out が指定されていません");
+                Done(1);
+                return;
+            }
+
+            int width = Mathf.Clamp(ParseIntArg("-width", 960), 64, 1920);
+            int height = Mathf.Clamp(ParseIntArg("-height", 540), 64, 1080);
+            int quality = Mathf.Clamp(ParseIntArg("-quality", 75), 1, 100);
+
+            string wanted = GetArg("-scenePath");
+            var active = EditorSceneManager.GetActiveScene();
+            bool alreadyOpen = active.IsValid() && active.isLoaded
+                               && !string.IsNullOrEmpty(active.path)
+                               && (string.IsNullOrEmpty(wanted) || active.path == wanted);
+            if (!alreadyOpen) TryLoadScene(out string _);
+
+            PreviewPose pose;
+            bool computed = !TryReadPose(out pose);
+            if (computed)
+            {
+                EnsurePreviewCamera().aspect = (float)width / height;
+                pose = AutoPose(EnsurePreviewCamera());
+            }
+
+            byte[] jpg = RenderPreviewTexture(pose, width, height).EncodeToJPG(quality);
+
+            // 書いている途中の絵を掴まれないよう、別名で書いてから置き換える
+            string tmp = outPath + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+            File.WriteAllBytes(tmp, jpg);
+            if (File.Exists(outPath)) File.Delete(outPath);
+            File.Move(tmp, outPath);
+
+            // **自分で計算した時だけ**返す。渡された視点をそのまま返してはいけない。
+            // frontendは「視点を持っていない時に返ってきたもの」を採用するので、
+            // 渡したものを返すと、視点を捨てた直後に**捨てたはずの視点が
+            // そのまま復活する**（実機で確認: 「フレームに合わせる」が効かなかった）
+            if (computed) Debug.Log($"[UnibridgePreview] pose {PoseJson(pose)}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] RenderPreviewFrame failed: {e}");
+            Done(1);
+            return;
+        }
+
+        Done(0);
     }
 
     // -------------------------------------------------------------------------
@@ -195,6 +446,24 @@ public static class UnibridgeTools
 
             // シーンをロード
             TryLoadScene(out string loadedScene);
+
+            int width  = 1280;
+            int height = 720;
+
+            // プレビューで視点を動かしていれば、その視点で撮る（Q28）。
+            // **見えているものがそのまま撮れる**ようにするための分岐で、
+            // ここではシーンのカメラを一切触らない
+            PreviewPose posed;
+            if (TryReadPose(out posed))
+            {
+                byte[] posedPng = RenderPreviewTexture(posed, width, height).EncodeToPNG();
+                File.WriteAllBytes(outPath, posedPng);
+                Debug.Log($"[UnibridgeTools] Screenshot saved: {outPath}");
+                if (loadedScene != null)
+                    Debug.Log($"[UnibridgeTools] Scene: {loadedScene}");
+                Done(0);
+                return;
+            }
 
             // カメラを取得（シーン内の MainCamera を優先）
             Camera cam = Camera.main;
@@ -223,9 +492,6 @@ public static class UnibridgeTools
 
             // カメラをアバター（シーン内Rendererの合成bounds）に合わせて自動調整する
             FrameCameraOnContent(cam);
-
-            int width  = 1280;
-            int height = 720;
 
             RenderTexture rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
             cam.targetTexture = rt;
@@ -3242,6 +3508,7 @@ public static class UnibridgeTools
         switch (key)
         {
             case "CaptureScreenshot":            return CaptureScreenshot;
+            case "RenderPreviewFrame":           return RenderPreviewFrame;
             case "DumpHierarchy":                return DumpHierarchy;
             case "DumpPrefabHierarchy":          return DumpPrefabHierarchy;
             case "DumpGameObjectDetail":         return DumpGameObjectDetail;

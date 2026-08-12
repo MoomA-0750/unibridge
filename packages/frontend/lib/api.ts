@@ -11,7 +11,9 @@ import type {
   LayoutsResponse,
   OpenProjectResponse,
   PrefabsResponse,
+  PreviewFrame,
   PreviewMetaResponse,
+  PreviewPose,
   ProjectListResponse,
   PropertyEdit,
   SavedLayout,
@@ -329,17 +331,89 @@ export function fetchPreviewMeta(): Promise<PreviewMetaResponse> {
   });
 }
 
-/** スクリーンショット撮影ジョブを投入する */
-export function submitScreenshotJob(scenePath?: string): Promise<SubmitJobResponse> {
+/**
+ * スクリーンショット撮影ジョブを投入する。
+ *
+ * `pose` を渡すと**その視点で撮る**（プレビューで動かした視点。Q28）。
+ * 渡さなければ今までどおり自動フレーミングになる。
+ */
+export function submitScreenshotJob(
+  scenePath?: string,
+  pose?: PreviewPose,
+): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "screenshot", scenePath }),
+    body: JSON.stringify({ name: "screenshot", scenePath, pose }),
   });
 }
 
 /** キャッシュを回避した最新スクリーンショットのURL */
 export function previewImageUrl(cacheBust: string | number): string {
   return `/api/preview?t=${cacheBust}`;
+}
+
+/**
+ * ストリーム用に1枚もらう。
+ *
+ * **1枚受け取ってから次を頼む**こと。常駐Unityは1件ずつしか処理しないので、
+ * 積み増すと編集やHierarchy取得がフレームの行列の後ろに並ぶ
+ * （`dev/active/preview-stream/plan.md`）。
+ *
+ * `pose` を渡さないと、Unityが自動フレーミングした視点を計算して
+ * `PreviewFrame.pose` に載せて返す。以後はそれを起点に動かす。
+ */
+export async function fetchPreviewFrame(
+  opts: {
+    pose?: PreviewPose | null;
+    width?: number;
+    height?: number;
+    quality?: number;
+    scenePath?: string;
+  },
+  signal?: AbortSignal,
+): Promise<PreviewFrame> {
+  const params = new URLSearchParams();
+  if (opts.width) params.set("width", String(Math.round(opts.width)));
+  if (opts.height) params.set("height", String(Math.round(opts.height)));
+  if (opts.quality) params.set("quality", String(opts.quality));
+  if (opts.scenePath) params.set("scenePath", opts.scenePath);
+  if (opts.pose) {
+    for (const [k, v] of Object.entries(opts.pose)) params.set(k, String(v));
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`/api/preview/frame?${params}`, { signal, cache: "no-store" });
+  } catch (e) {
+    // 中断（パネルを閉じた・ストリームを止めた）は失敗ではない
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new ApiError(0, "backendに接続できませんでした（/api/preview/frame）", e);
+  }
+
+  if (!res.ok) {
+    const raw = await res.text();
+    let explained = raw;
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown };
+      if (parsed && parsed.error !== undefined) explained = String(parsed.error);
+    } catch {
+      // JSONでなければ本文をそのまま出す
+    }
+    throw new ApiError(res.status, explained || res.statusText, raw);
+  }
+
+  const blob = await res.blob();
+  const header = res.headers.get("X-Preview-Pose");
+  let pose: PreviewPose | null = null;
+  if (header) {
+    try {
+      pose = JSON.parse(header) as PreviewPose;
+    } catch {
+      // 視点が読めなくても絵は出せる。次の1枚で読み直せばよい
+    }
+  }
+
+  return { url: URL.createObjectURL(blob), bytes: blob.size, pose };
 }
 
 // ---------------------------------------------------------------------------

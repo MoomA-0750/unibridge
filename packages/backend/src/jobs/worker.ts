@@ -15,6 +15,7 @@ import {
 } from "../history/store.js";
 import { pushLog, reportLog, type LogLevel, type LogSource } from "../logs/bus.js";
 import { QUEUE_NAME } from "./queue.js";
+import { poseArgs } from "./types.js";
 import type { AnyJobData, JobName } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -89,9 +90,11 @@ export function startWorker() {
             await runUnityJob(
               {
                 executeMethod: "UnibridgeTools.CaptureScreenshot",
-                extraArgs: job.data.scenePath
-                  ? ["-scenePath", job.data.scenePath]
-                  : [],
+                extraArgs: [
+                  ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                  // 視点が渡っていればその視点で撮る（Q28）。無ければ自動フレーミング
+                  ...poseArgs(job.data.pose),
+                ],
               },
               onLog
             );

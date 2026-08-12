@@ -3,7 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchSettings, fetchVpmRegistries, removeVpmRegistry } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
-import { notifyRegistriesChanged, onRegistriesChanged } from "@/lib/events";
+import {
+  notifyPreviewControlsChanged,
+  notifyRegistriesChanged,
+  onRegistriesChanged,
+} from "@/lib/events";
+import {
+  CONTROL_HINT,
+  CONTROL_LABEL,
+  readControlScheme,
+  writeControlScheme,
+  type PreviewControlScheme,
+} from "@/lib/previewControls";
 import {
   THEME_LABEL,
   applyThemeChoice,
@@ -22,6 +33,7 @@ import { VrcgetRequired } from "./VrcgetRequired";
 import styles from "../ui.module.css";
 
 const THEME_CHOICES: ThemeChoice[] = ["system", "light", "dark"];
+const CONTROL_SCHEMES: PreviewControlScheme[] = ["simple", "unity"];
 
 /** リポジトリがどこに登録されているか（登録先はvrc-get側だけ） */
 const SOURCE_LABEL: Record<VpmRegistry["source"], string> = {
@@ -37,6 +49,7 @@ export function SettingsPanel() {
   const [newUrl, setNewUrl] = useState("");
   const [newName, setNewName] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>("system");
+  const [controls, setControls] = useState<PreviewControlScheme>("simple");
   /** 追加・解除が失敗した理由。ログ行はログパネルに寄せたが、これは残す */
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -65,11 +78,19 @@ export function SettingsPanel() {
     // 食い違うので、マウント後に読む
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTheme(readThemeChoice());
+    setControls(readControlScheme());
   }, []);
 
   const chooseTheme = (choice: ThemeChoice) => {
     setTheme(choice);
     applyThemeChoice(choice);
+  };
+
+  const chooseControls = (choice: PreviewControlScheme) => {
+    setControls(choice);
+    writeControlScheme(choice);
+    // プレビューは別のパネル。開きっぱなしのまま切り替えても効くようにする
+    notifyPreviewControlsChanged();
   };
 
   /**
@@ -232,6 +253,32 @@ export function SettingsPanel() {
         </div>
         <p className={styles.settingsNote}>
           この端末（このブラウザ）にだけ保存されます。スマホとPCで別々に選べます。
+        </p>
+      </section>
+
+      {/* ------------------------------------------------------------------
+          プレビューの視点操作。テーマと同じく端末ごと（localStorage）。
+          **スマホでは修飾キーもWASDも押せない**ので、片方に揃えられない
+      ------------------------------------------------------------------ */}
+      <section className={styles.settingsSection}>
+        <h2 className={styles.settingsHeading}>プレビューの視点操作</h2>
+        <div className={styles.settingsChoices}>
+          {CONTROL_SCHEMES.map((c) => (
+            <label key={c} className={styles.settingsChoice}>
+              <input
+                type="radio"
+                name="preview-controls"
+                checked={controls === c}
+                onChange={() => chooseControls(c)}
+              />
+              {CONTROL_LABEL[c]}
+            </label>
+          ))}
+        </div>
+        <p className={styles.settingsNote}>{CONTROL_HINT[controls]}</p>
+        <p className={styles.settingsNote}>
+          タッチ操作では、どちらを選んでも指1本で回転・2本指で拡縮と平行移動になります
+          （修飾キーとWASDが押せないため）。
         </p>
       </section>
 

@@ -17,6 +17,20 @@ export const jobsRouter = new Hono();
  */
 const historyLabel = z.string().max(200).optional();
 
+/**
+ * プレビューで動かした視点。**6つ揃っていないと視点として成立しない**ので、
+ * 個別に省略可能にはしない（1つ欠けたまま渡ると、Unity側が既定値で
+ * 埋めてまったく別の構図を撮ってしまう）。
+ */
+const previewPoseSchema = z.object({
+  targetX: z.number(),
+  targetY: z.number(),
+  targetZ: z.number(),
+  yaw: z.number(),
+  pitch: z.number(),
+  distance: z.number().positive(),
+});
+
 // 構造的な変更だけは name が同じまま op で分かれるので、内側でもう一段
 // 判別する（z.discriminatedUnion は同じ判別値を2つ持てない）
 const structuralEditSchema = z.discriminatedUnion("op", [
@@ -63,7 +77,12 @@ const structuralEditSchema = z.discriminatedUnion("op", [
 ]);
 
 const otherJobsSchema = z.discriminatedUnion("name", [
-  z.object({ name: z.literal("screenshot"), scenePath: z.string().optional() }),
+  z.object({
+    name: z.literal("screenshot"),
+    scenePath: z.string().optional(),
+    // プレビューで動かした視点。省略時は今までどおり自動フレーミング（Q28）
+    pose: previewPoseSchema.optional(),
+  }),
   z.object({ name: z.literal("fbx-import"), fbxPath: z.string().min(1) }),
   z.object({ name: z.literal("scene-build"), scenePath: z.string().min(1) }),
   z.object({

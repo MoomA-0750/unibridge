@@ -57,3 +57,21 @@ export function onProjectsChanged(handler: () => void): () => void {
   window.addEventListener(PROJECTS_CHANGED, handler);
   return () => window.removeEventListener(PROJECTS_CHANGED, handler);
 }
+
+/**
+ * プレビューの視点操作の操作系が変わった（`lib/previewControls.ts`）。
+ *
+ * 設定パネルで切り替えても、**プレビューパネルは別のパネル**なので
+ * localStorageを読み直す機会がない。テーマと違って `<html>` の属性ではなく
+ * パネルの中の振る舞いなので、合図で伝える。
+ */
+export const PREVIEW_CONTROLS_CHANGED = "unibridge:preview-controls-changed";
+
+export function notifyPreviewControlsChanged(): void {
+  window.dispatchEvent(new CustomEvent(PREVIEW_CONTROLS_CHANGED));
+}
+
+export function onPreviewControlsChanged(handler: () => void): () => void {
+  window.addEventListener(PREVIEW_CONTROLS_CHANGED, handler);
+  return () => window.removeEventListener(PREVIEW_CONTROLS_CHANGED, handler);
+}

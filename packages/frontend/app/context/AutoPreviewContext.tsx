@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { submitScreenshotJob } from "@/lib/api";
+import type { PreviewPose } from "@/lib/types";
 
 /** トグルの状態の保存先。プロジェクトを跨いで共有する（単一キー） */
 const STORAGE_KEY = "unibridge.autoPreview.enabled";
@@ -23,6 +24,8 @@ type CaptureRequest = {
   scenePath?: string;
   /** 指定時は新しくジョブを投入せず、既にあるジョブの完了を待つ */
   jobId?: string;
+  /** 撮影に使う視点。省略時は自動フレーミング */
+  pose?: PreviewPose | null;
 };
 
 type AutoPreviewContextValue = {
@@ -46,6 +49,14 @@ type AutoPreviewContextValue = {
   capturing: boolean;
   /** 撮影の失敗。編集の失敗とは別物として扱う */
   error: unknown;
+  /**
+   * プレビューで動かした視点。**未操作なら null**（＝自動フレーミング）。
+   *
+   * プレビューパネルではなくここに置く。パネルを閉じている間に走る自動再撮影も
+   * この視点で撮らないと、編集するたびに構図が勝手に戻ってしまう。
+   */
+  pose: PreviewPose | null;
+  setPose: (pose: PreviewPose | null) => void;
 };
 
 const AutoPreviewContext = createContext<AutoPreviewContextValue | null>(null);
@@ -80,7 +91,8 @@ export function useOptionalAutoPreview(): AutoPreviewContextValue | null {
  * `req.jobId` があればそれを追い、無ければ新しく投入する。
  */
 async function captureOnce(req: CaptureRequest): Promise<void> {
-  const jobId = req.jobId ?? (await submitScreenshotJob(req.scenePath)).id;
+  const jobId =
+    req.jobId ?? (await submitScreenshotJob(req.scenePath, req.pose ?? undefined)).id;
   const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
 
   await new Promise<void>((resolve, reject) => {
@@ -116,6 +128,11 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
   const [capturing, setCapturing] = useState(false);
   const [captureVersion, setCaptureVersion] = useState(0);
   const [error, setError] = useState<unknown>(null);
+  const [pose, setPoseState] = useState<PreviewPose | null>(null);
+
+  // 撮影の投入は `runCapture` の中（＝古いクロージャの中）で起きるので、
+  // 「その瞬間の視点」を読めるようにrefでも持つ
+  const poseRef = useRef<PreviewPose | null>(null);
 
   // 撮影中かどうかはsetStateの反映を待たずに判定する必要がある（連打対策）
   const capturingRef = useRef(false);
@@ -152,7 +169,9 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
     try {
       let next: CaptureRequest | null = req;
       while (next) {
-        const target: CaptureRequest = next;
+        // 視点は投入する瞬間のものを使う（畳んで持ち越した要求でも、
+        // 撮るのは「今の視点」であってほしい）
+        const target: CaptureRequest = { ...next, pose: poseRef.current };
         pendingRef.current = null;
         setError(null);
         try {
@@ -199,6 +218,11 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
     [enabled, runCapture],
   );
 
+  const setPose = useCallback((next: PreviewPose | null) => {
+    poseRef.current = next;
+    setPoseState(next);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -216,6 +240,8 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
         captureVersion,
         capturing,
         error,
+        pose,
+        setPose,
       }}
     >
       {children}

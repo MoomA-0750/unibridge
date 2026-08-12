@@ -1,12 +1,66 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { fetchPreviewMeta, fetchScenes, previewImageUrl } from "@/lib/api";
-import type { SceneEntry } from "@/lib/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  fetchPreviewFrame,
+  fetchPreviewMeta,
+  fetchScenes,
+  previewImageUrl,
+} from "@/lib/api";
+import { onPreviewControlsChanged } from "@/lib/events";
+import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
+import {
+  CONTROL_HINT,
+  readControlScheme,
+  type PreviewControlScheme,
+} from "@/lib/previewControls";
+import type { PreviewPose, SceneEntry } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
+
+/**
+ * ストリームの解像度。
+ *
+ * 実測（`dev/active/preview-stream/findings.md`）で、Unity側の1枚の費用は
+ * 640x360で約16ms・10KB、960x540で約26ms・19KB、1280x720で約82ms・31KB。
+ * 720pは12fpsが上限になるうえ `ReadPixels` が63msと跳ねるので、
+ * **広い画面でも540pまで**にしている（滑らかさを取る）。
+ */
+function streamSize(width: number): { width: number; height: number } {
+  return width <= 480 ? { width: 640, height: 360 } : { width: 960, height: 540 };
+}
+
+const QUALITY = 75;
+
+/**
+ * 画面が表示されるまで待つ。
+ *
+ * **見ていない間はUnityを回さない。** 常駐は2GBを抱えたまま描き続けるので、
+ * 隠れているタブのために毎秒20枚描かせる理由がない。
+ *
+ * 止めるのではなく「待つ」のは、`document.hidden` が
+ * 「ユーザーが見ていない」より広いため（別のタブ・最小化のほか、
+ * 環境によっては他のウィンドウに隠れただけでも真になる）。
+ * 止めてしまうと、見えているのに勝手に止まったように見える。
+ */
+function whenVisible(signal: AbortSignal): Promise<void> {
+  if (!document.hidden) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      if (document.hidden && !signal.aborted) return;
+      document.removeEventListener("visibilitychange", done);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", done);
+    signal.addEventListener("abort", done);
+  });
+}
+
+/** 直近の実測値。「今どれだけ流れているか」を画面に出すために持つ */
+type Stats = { fps: number; kbps: number };
 
 export function PreviewPanel() {
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
@@ -25,7 +79,49 @@ export function PreviewPanel() {
     capturing,
     captureVersion,
     error: captureError,
+    pose,
+    setPose,
   } = useAutoPreview();
+
+  // ストリーム（Q26で「押している間だけ」に決めた。既定は写真のまま）
+  const [streaming, setStreaming] = useState(false);
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [streamError, setStreamError] = useState<unknown>(null);
+  /** 表示されていないので描くのを待っている状態（止めたわけではない） */
+  const [paused, setPaused] = useState(false);
+  const [scheme, setScheme] = useState<PreviewControlScheme>("simple");
+  /**
+   * Unityが自動フレーミングした視点。**「動かしたかどうか」の基準**にする。
+   * 視点を捨てると次の1枚でこれを受け取り直すので、
+   * 「フレームに合わせる」を押したあとはボタンが消える
+   */
+  const [autoPose, setAutoPose] = useState<PreviewPose | null>(null);
+
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * 「今の視点」。
+   *
+   * stateだけでは足りない。`pointermove` はReactが再描画するより速く飛んでくるので、
+   * stateを読むと**ドラッグ中ずっと同じ値を起点に計算してしまい、
+   * 指を動かしても最初の1回分しか動かない**（S7のShift+クリックと同じ形の罠）。
+   * 更新は必ず `commitPose` を通して、refとstateを同時に進める。
+   */
+  const poseRef = useRef<PreviewPose | null>(null);
+
+  const commitPose = useCallback(
+    (next: PreviewPose | null) => {
+      poseRef.current = next;
+      setPose(next);
+    },
+    [setPose],
+  );
+
+  // 別の経路（provider側の撮影など）で視点が変わった時に追従する
+  useEffect(() => {
+    poseRef.current = pose;
+  }, [pose]);
 
   const load = useCallback(async () => {
     setError(null);
@@ -49,10 +145,245 @@ export function PreviewPanel() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    // 操作系の選択はlocalStorageにしかない。サーバー側の描画とは必ず食い違うので
+    // マウント後に読む（テーマと同じ）
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setScheme(readControlScheme());
+    return onPreviewControlsChanged(() => setScheme(readControlScheme()));
+  }, []);
+
+  // ------------------------------------------------------------------
+  // ストリーム本体。
+  //
+  // **1枚受け取ってから次を頼む。** 常駐Unityは1件ずつしか処理しないので、
+  // 積み増すと編集やHierarchy取得がフレームの行列の後ろに並ぶ。
+  // この形なら飛んでいるリクエストは常に1件で、遅い時は勝手にfpsが落ちるだけ。
+  // ------------------------------------------------------------------
+  useEffect(() => {
+    if (!streaming) return;
+
+    const controller = new AbortController();
+    let stopped = false;
+    let shownUrl: string | null = null;
+    let frames = 0;
+    let bytes = 0;
+    let windowStart = performance.now();
+
+    const run = async () => {
+      while (!stopped) {
+        // **見ていないなら次を頼まない。** イベントを聞くだけでは足りない
+        // （実測: タブを切り替えても止まらず、隠れたタブが毎秒21枚を
+        // Unityに描かせ続けていた）。頼む直前に毎回確かめる
+        if (document.hidden) {
+          setPaused(true);
+          await whenVisible(controller.signal);
+          if (stopped) return;
+          setPaused(false);
+          windowStart = performance.now();
+          frames = 0;
+          bytes = 0;
+          continue;
+        }
+        const size = streamSize(viewportRef.current?.clientWidth ?? 960);
+        // **この1枚を視点なしで頼んだかどうか**を覚えておく。
+        // 「今視点を持っていないか」で判断すると、視点を捨てた直後に
+        // 飛んでいた古い1枚の返事を採用してしまい、捨てた視点が復活する
+        const asked = poseRef.current;
+        try {
+          const frame = await fetchPreviewFrame(
+            {
+              pose: asked,
+              width: size.width,
+              height: size.height,
+              quality: QUALITY,
+              scenePath: selectedScene || undefined,
+            },
+            controller.signal,
+          );
+
+          if (stopped) {
+            URL.revokeObjectURL(frame.url);
+            return;
+          }
+
+          // 視点なしで頼んだ1枚だけ、Unityが自動フレーミングした視点を返す。
+          // それを以後の操作の起点にする
+          if (frame.pose && asked === null && !poseRef.current) {
+            commitPose(frame.pose);
+            setAutoPose(frame.pose);
+          }
+
+          // 表示を差し替えてから前のURLを解放する。**解放しないと
+          // 1秒に15個ずつBlobが積み上がる**
+          const previous = shownUrl;
+          shownUrl = frame.url;
+          setFrameUrl(frame.url);
+          if (previous) URL.revokeObjectURL(previous);
+
+          frames += 1;
+          bytes += frame.bytes;
+          const elapsed = performance.now() - windowStart;
+          if (elapsed >= 1000) {
+            setStats({
+              fps: Math.round((frames * 1000) / elapsed),
+              kbps: Math.round(bytes / 1024 / (elapsed / 1000)),
+            });
+            frames = 0;
+            bytes = 0;
+            windowStart = performance.now();
+          }
+        } catch (e) {
+          if (stopped || controller.signal.aborted) return;
+          // 止まった理由を出さずに黙って止めない（Unityが落ちた・
+          // プロジェクトが切り替わった等はここでしか分からない）
+          setStreamError(e);
+          setStreaming(false);
+          return;
+        }
+      }
+    };
+
+    void run();
+
+    return () => {
+      stopped = true;
+      controller.abort();
+      if (shownUrl) URL.revokeObjectURL(shownUrl);
+      setFrameUrl(null);
+      setStats(null);
+      setPaused(false);
+    };
+  }, [streaming, selectedScene, commitPose]);
+
+  // ------------------------------------------------------------------
+  // 視点操作
+  // ------------------------------------------------------------------
+
+  /** 押している指・ボタン。2つになったらピンチとして扱う */
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const drag = useRef<{ mode: "orbit" | "pan" | "look" } | null>(null);
+  const pinchDistance = useRef<number | null>(null);
+
+  const applyPose = useCallback(
+    (update: (p: PreviewPose) => PreviewPose) => {
+      const current = poseRef.current;
+      // 1枚も受け取っていない＝視点が分かっていない時は動かせない
+      if (!current) return;
+      commitPose(update(current));
+    },
+    [commitPose],
+  );
+
+  const dragMode = (e: React.PointerEvent): "orbit" | "pan" | "look" | null => {
+    // タッチには修飾キーも中ボタンも右ボタンも無い。**どちらの操作系でも
+    // 指1本は回転**にしないと、スマホで何もできなくなる
+    if (e.pointerType !== "mouse") return "orbit";
+    if (e.button === 1) return "pan";
+    if (scheme === "unity") {
+      if (e.button === 2) return "look";
+      return e.altKey ? "orbit" : null;
+    }
+    if (e.button === 2) return null;
+    return e.shiftKey ? "pan" : "orbit";
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) {
+      drag.current = null;
+      pinchDistance.current = null;
+      return;
+    }
+    const mode = dragMode(e);
+    if (!mode) return;
+    // 枠の外まで指・カーソルが出ても操作を続けられるようにする。
+    // **失敗しても操作そのものは続けられる**（枠の中にいる限り届く）ので、
+    // ここで例外を投げてドラッグごと死なせない
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 捕まえられないポインタ（合成イベント等）
+    }
+    drag.current = { mode };
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const previous = pointers.current.get(e.pointerId);
+    if (!previous) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    const height = viewportRef.current?.clientHeight ?? 360;
+
+    // 2本指: 間隔で拡縮、中心の移動で平行移動
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDistance.current !== null && distance > 0) {
+        const ratio = pinchDistance.current / distance;
+        applyPose((p) => zoom(p, ratio));
+      }
+      pinchDistance.current = distance;
+      const dx = e.clientX - previous.x;
+      const dy = e.clientY - previous.y;
+      // 2本指ぶん重ねて動かさないよう、移動量は半分にする
+      applyPose((p) => pan(p, dx / 2, dy / 2, height));
+      return;
+    }
+
+    if (!drag.current) return;
+    const dx = e.clientX - previous.x;
+    const dy = e.clientY - previous.y;
+    if (drag.current.mode === "orbit") applyPose((p) => orbit(p, dx, dy));
+    else if (drag.current.mode === "look") applyPose((p) => look(p, dx, dy));
+    else applyPose((p) => pan(p, dx, dy, height));
+  };
+
+  const endPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinchDistance.current = null;
+    if (pointers.current.size === 0) drag.current = null;
+  };
+
+  // ホイールは**Reactのイベントでは止められない**。Reactはルートに
+  // passiveなリスナとして付けるので、`onWheel` の中の preventDefault が効かず、
+  // 拡縮のたびに画面ごとスクロールしてしまう。ここだけ直に付ける
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const current = poseRef.current;
+      if (!current) return;
+      commitPose(zoom(current, Math.exp(e.deltaY * 0.001)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [commitPose]);
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (scheme !== "unity") return;
+    const key = e.key.toLowerCase();
+    const move: Record<string, [number, number, number]> = {
+      w: [1, 0, 0],
+      s: [-1, 0, 0],
+      a: [0, -1, 0],
+      d: [0, 1, 0],
+      q: [0, 0, -1],
+      e: [0, 0, 1],
+    };
+    const v = move[key];
+    if (!v) return;
+    e.preventDefault();
+    applyPose((p) => fly(p, v[0], v[1], v[2]));
+  };
+
   // タブを閉じている間に自動再撮影が走っていても、開き直した時点のcaptureVersionが
   // 0より大きければ画像はある。キャッシュバスターにも混ぜて毎回取り直す
   const hasImage = imageBase !== null || captureVersion > 0;
   const cacheBust = `${imageBase ?? 0}.${captureVersion}`;
+  // 自動フレーミングのままなら「フレームに合わせる」を出す意味がない
+  const moved = pose !== null && !samePose(pose, autoPose);
 
   return (
     <div className={styles.fileBrowser}>
@@ -77,6 +408,28 @@ export function PreviewPanel() {
         >
           {capturing ? "撮影中…" : "撮影"}
         </button>
+        <button
+          type="button"
+          className={styles.uploadButton}
+          onClick={() => {
+            setStreamError(null);
+            setStreaming((v) => !v);
+          }}
+        >
+          {streaming ? "ストリーム停止" : "ストリーム"}
+        </button>
+        {moved && (
+          <button
+            type="button"
+            onClick={() => {
+              // 視点を捨てると、次の1枚でUnityが自動フレーミングし直す
+              commitPose(null);
+              if (!streaming) capture(selectedScene || undefined);
+            }}
+          >
+            フレームに合わせる
+          </button>
+        )}
       </div>
 
       <label className={styles.toggleLabel}>
@@ -90,20 +443,52 @@ export function PreviewPanel() {
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {captureError ? <ErrorNotice error={captureError} /> : null}
+      {streamError ? <ErrorNotice error={streamError} /> : null}
 
       <PanelActivity running={capturing} runningLabel="撮影しています…" />
 
-      {hasImage ? (
-        // backendの/api/previewをそのまま表示するだけなのでnext/imageの最適化は不要
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className={styles.previewImage}
-          src={previewImageUrl(cacheBust)}
-          alt="プレビュー"
-        />
-      ) : (
-        !capturing && <p className={styles.muted}>まだ撮影されていません。</p>
-      )}
+      <div
+        ref={viewportRef}
+        className={styles.previewViewport}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+        onKeyDown={onKeyDown}
+        // 本家Unity寄りの操作系では右ドラッグで見回すので、
+        // ブラウザのメニューが出ると操作にならない
+        onContextMenu={(e) => e.preventDefault()}
+        tabIndex={0}
+      >
+        {streaming && frameUrl ? (
+          // backendが返すJPEGをそのまま出すだけなのでnext/imageの最適化は不要
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={styles.previewImage} src={frameUrl} alt="プレビュー" />
+        ) : hasImage ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className={styles.previewImage}
+            src={previewImageUrl(cacheBust)}
+            alt="プレビュー"
+          />
+        ) : (
+          !capturing && <p className={styles.muted}>まだ撮影されていません。</p>
+        )}
+        {streaming && !frameUrl && !paused && (
+          <p className={styles.muted}>ストリームを開始しています…</p>
+        )}
+      </div>
+
+      <p className={styles.previewHint}>
+        {CONTROL_HINT[scheme]}
+        {!streaming
+          ? ""
+          : paused
+            ? "　／　表示していない間は止めています"
+            : stats
+              ? `　／　${stats.fps}fps・${stats.kbps}KB/s`
+              : "　／　計測中…"}
+      </p>
     </div>
   );
 }

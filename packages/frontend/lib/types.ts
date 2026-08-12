@@ -318,6 +318,28 @@ export type PreviewMetaResponse = {
   unityRunning: boolean;
 };
 
+/**
+ * プレビューの視点（軌道カメラ）。注視点・方位角・仰角・距離。
+ * **持っているのはfrontend**で、描くたびにUnityへ渡す（`lib/previewCamera.ts`）。
+ */
+export type PreviewPose = {
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  yaw: number;
+  pitch: number;
+  distance: number;
+};
+
+/** ストリームで受け取った1枚 */
+export type PreviewFrame = {
+  /** `URL.createObjectURL` で作ったURL。**使い終わったら必ず revoke する** */
+  url: string;
+  bytes: number;
+  /** 視点を渡さずに頼んだ時（1枚目）だけ、Unityが自動フレーミングした視点を返す */
+  pose: PreviewPose | null;
+};
+
 /** `POST /api/projects/current/open` */
 export type OpenProjectResponse = {
   /** 常駐の起動と初回プレビューを兼ねた撮影ジョブ。進捗はSSEで追える */
