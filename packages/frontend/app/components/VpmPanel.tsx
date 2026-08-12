@@ -175,8 +175,14 @@ export function VpmPanel() {
             パッケージに問題が{problems.length}件あります
           </span>
           <ul className={styles.vpmProblemList}>
+            {/*
+              1つのパッケージが複数の問題を持つことがある（例: 中身が空で、かつ
+              どのリポジトリにも無い）。どちらも別々に本当のことなので両方出す。
+              **keyはIDだけでは重複する**（実機で `io.github.azukimochi.bone-renamer`
+              が2件並んでReactが警告した）
+            */}
             {problems.map((p) => (
-              <li key={p.id}>
+              <li key={`${p.id}:${p.health}`}>
                 <div className={styles.vpmProblemId}>{p.id}</div>
                 <div className={styles.vpmProblemMessage}>{p.message}</div>
               </li>
