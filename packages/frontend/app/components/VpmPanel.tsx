@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchVpmStatus } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
+import { onRegistriesChanged } from "@/lib/events";
 import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { usePanelHost } from "../context/PanelHostContext";
 import styles from "../ui.module.css";
 
 type Busy = { kind: "install" | "remove" | "update-all"; packageId?: string } | null;
@@ -47,6 +49,10 @@ export function VpmPanel() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  // 設定パネルでリポジトリが増減すると、「未照合◯件」はその場で嘘になる
+  // （実機: 5つ登録して未照合が0になったのに、7件のままだった）
+  useEffect(() => onRegistriesChanged(() => void load()), [load]);
 
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ block: "nearest" });
@@ -110,6 +116,8 @@ export function VpmPanel() {
   };
 
   const problems: VpmProblem[] = status?.problems ?? [];
+  const unresolvedCount = status?.unresolved?.length ?? 0;
+  const panelHost = usePanelHost();
 
   return (
     <div className={styles.fileBrowser}>
@@ -164,6 +172,24 @@ export function VpmPanel() {
       </div>
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+
+      {/*
+        「更新を確認できない」は、直し方が**この画面の外**にある唯一の問題。
+        リポジトリを登録すれば解消するのに、そこへの行き方がどこにも無かった
+      */}
+      {unresolvedCount > 0 && panelHost?.ready && (
+        <p className={styles.vpmProblemHint}>
+          {unresolvedCount}件のパッケージが、配布元のリポジトリが登録されていないため
+          最新版と比べられません。
+          <button
+            type="button"
+            className={styles.fileDownloadLink}
+            onClick={() => panelHost.addPanel("settings")}
+          >
+            設定でリポジトリを追加
+          </button>
+        </p>
+      )}
 
       {/*
         一覧の行だけでは気づけないので、リストの上に出す。

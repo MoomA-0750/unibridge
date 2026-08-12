@@ -66,13 +66,18 @@ function buildLayout(
 ) {
   api.clear();
 
+  // **メニューに並ぶ種類と、最初から開く種類は別。**
+  // 設定のように「必要な時に開くもの」を初期レイアウトに混ぜると、
+  // 常時タブを1枚占領するうえに初期表示のタブまで変わる
+  const opened = panels.filter((p) => p.initial !== false);
+
   // スマホ幅、または左に固定するパネルの指定が無いときは
   // 全パネルを1グループのタブにまとめる（並べ替えドラッグ不要）
   const primary = isMobile ? undefined : primaryId;
 
   if (!primary) {
     let previousId: string | null = null;
-    for (const p of panels) {
+    for (const p of opened) {
       const panel = addPanelOfType(
         api,
         p.id,
@@ -81,15 +86,15 @@ function buildLayout(
       );
       previousId = panel.id;
     }
-    activateFirst(api, panels[0]?.id);
+    activateFirst(api, opened[0]?.id);
     return;
   }
 
   // タブレット/PC幅: 指定されたパネルを左に固定し、残りは右側で1グループのタブにする
-  const primarySpec = panels.find((p) => p.id === primary);
+  const primarySpec = opened.find((p) => p.id === primary);
   addPanelOfType(api, primary, primarySpec?.title ?? primary);
   let previousId: string | null = null;
-  for (const p of panels.filter((p) => p.id !== primary)) {
+  for (const p of opened.filter((p) => p.id !== primary)) {
     const panel = addPanelOfType(
       api,
       p.id,
@@ -100,7 +105,7 @@ function buildLayout(
     );
     previousId = panel.id;
   }
-  activateFirst(api, panels.find((p) => p.id !== primary)?.id);
+  activateFirst(api, opened.find((p) => p.id !== primary)?.id);
 }
 
 /**

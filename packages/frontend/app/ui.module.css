@@ -1638,3 +1638,129 @@
   color: var(--muted);
   vertical-align: middle;
 }
+
+/* ---------------------------------------------------------------------------
+   設定パネル
+
+   節ごとに区切るだけで、新しい配色も新しい部品も足していない。
+   入力欄・ボタン・バッジは既存のクラス（.uploadButton / .badge /
+   .fileRowMeta / .fileDownloadLink）をそのまま使う。
+--------------------------------------------------------------------------- */
+
+.settingsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+}
+
+.settingsHeading {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0;
+}
+
+.settingsNote {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 0;
+  word-break: break-word;
+}
+
+/* 「登録しても解決には使われない」ような、放っておくと詰まる状態の説明 */
+.settingsWarn {
+  font-size: 12px;
+  color: var(--warn);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  padding: 8px;
+  margin: 0;
+}
+
+.settingsList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+
+.settingsRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settingsRow:last-child {
+  border-bottom: none;
+}
+
+.settingsRowMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* URLやパスは長い。ここが縮まないと行ごと横にはみ出す */
+  flex: 1;
+  min-width: 0;
+}
+
+.settingsRowName {
+  font-size: 13px;
+}
+
+/* パスとURL。折り返さないと画面ごと横スクロールする */
+.settingsPath {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.settingsAddForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settingsAddForm input {
+  flex: 1;
+  min-width: 160px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  color: inherit;
+  font: inherit;
+}
+
+.settingsChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* スマホでの誤タップを避けるため、ラベル全体を44px以上のタップ領域にする
+   （.toggleLabel と同じ考え方） */
+.settingsChoice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.settingsChoice input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

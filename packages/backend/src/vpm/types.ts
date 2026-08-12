@@ -48,6 +48,25 @@ export type RegistryConfig = {
   localPath?: string;
 };
 
+/**
+ * そのリポジトリが**どこに登録されているか**。
+ *
+ * パッケージの解決（更新可否の判定・インストール）をしているのは vrc-get なので、
+ * **vrc-getが知らないリポジトリは解決に使われない。** unibridgeの一覧に
+ * 出ているだけで「使える」ように見せると、「登録したのに未照合のまま」という
+ * 説明のつかない状態になる（実機で踏みかけた）。区別できるようにしておく。
+ */
+export type RegistrySource =
+  /** VRChat公式・Curated。vrc-getにもunibridgeにも最初から入っている */
+  | "builtin"
+  /** vrc-get / ALCOM / VCC が共有する settings.json にある。解決に使われる */
+  | "vrc-get"
+  /** unibridgeの `vpm-registries.json` にしか無い。**解決には使われない** */
+  | "unibridge-only";
+
+/** 一覧表示用のレジストリ（どこに登録されているかを添えたもの） */
+export type RegistryEntry = RegistryConfig & { source: RegistrySource };
+
 // ---------------------------------------------------------------------------
 // ディスク側の実体の状態
 //

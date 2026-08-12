@@ -2,7 +2,17 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { config } from "../config.js";
-import type { VpmRegistry, RegistryConfig } from "./types.js";
+import {
+  isVrcgetAvailable,
+  vrcgetRepoAdd,
+  vrcgetRepoRemove,
+  vrcgetRepoUrls,
+} from "./vrcget.js";
+import type {
+  VpmRegistry,
+  RegistryConfig,
+  RegistryEntry,
+} from "./types.js";
 
 // ---------------------------------------------------------------------------
 // 組み込みレジストリ
@@ -44,23 +54,9 @@ export function saveUserRegistries(registries: RegistryConfig[]): void {
   fs.writeFileSync(registriesFilePath(), JSON.stringify(registries, null, 2));
 }
 
-export function addUserRegistry(name: string, url: string, localPath?: string): RegistryConfig[] {
-  const current = loadUserRegistries();
-  if (current.some((r) => r.url === url)) return current;
-  const updated = [...current, { name, url, builtin: false, localPath }];
-  saveUserRegistries(updated);
-  return updated;
-}
-
-export function removeUserRegistry(url: string): RegistryConfig[] {
-  const updated = loadUserRegistries().filter((r) => r.url !== url);
-  saveUserRegistries(updated);
-  return updated;
-}
-
-/** 全レジストリ（組み込み + ユーザー追加） */
+/** 全レジストリ（組み込み + vrc-get/ALCOM の userRepos + unibridge独自の写し） */
 export function allRegistries(): RegistryConfig[] {
-  return [...BUILTIN_REGISTRIES, ...loadUserRegistries()];
+  return registryEntries().map(({ source: _source, ...rest }) => rest);
 }
 
 // ---------------------------------------------------------------------------
@@ -133,21 +129,100 @@ export function loadVccUserRepos(): RegistryConfig[] {
   }
 }
 
+/** ALCOM/VCC の settings.json の場所（設定パネルにそのまま出す） */
+export function vccSettingsPath(): string | null {
+  return findAlcomSettingsPath();
+}
+
+// ---------------------------------------------------------------------------
+// 登録済みリポジトリの一覧と追加・削除
+//
+// **正は vrc-get 側（＝ALCOM/VCCと共有の settings.json）。**
+// 以前は `syncAlcomRepos()` で settings.json → `vpm-registries.json` に
+// 一方向コピーし、追加は写しにしか書いていなかった。逆向きが無いので、
+// **画面から足したリポジトリが vrc-get に伝わらず「未照合」が解消しない。**
+// 写しは vrc-get が無い環境のフォールバックとしてのみ残す。
+// ---------------------------------------------------------------------------
+
 /**
- * ALCOM のユーザーレポをすべて自動的に unibridge のレジストリとして登録する。
- * すでに登録済みの URL はスキップする。
- * 戻り値: 新たに追加されたレジストリの数
+ * 全レジストリを、どこに登録されているかを添えて返す。
+ *
+ * 同じURLが両方にある場合は settings.json 側（`vrc-get`）を採る。
+ * localPath を持っているのはそちらなので、表示にもキャッシュ利用にも都合が良い。
  */
-export function syncAlcomRepos(): number {
-  const alcomRepos = loadVccUserRepos();
-  const current = loadUserRegistries();
-  const existingUrls = new Set(current.map((r) => r.url));
+export function registryEntries(): RegistryEntry[] {
+  const entries: RegistryEntry[] = BUILTIN_REGISTRIES.map((r) => ({
+    ...r,
+    source: "builtin" as const,
+  }));
+  const seen = new Set(entries.map((r) => r.url));
 
-  const toAdd = alcomRepos.filter((r) => !existingUrls.has(r.url));
-  if (toAdd.length === 0) return 0;
+  for (const repo of loadVccUserRepos()) {
+    if (seen.has(repo.url)) continue;
+    seen.add(repo.url);
+    entries.push({ ...repo, source: "vrc-get" });
+  }
 
-  saveUserRegistries([...current, ...toAdd]);
-  return toAdd.length;
+  for (const repo of loadUserRegistries()) {
+    if (seen.has(repo.url)) continue;
+    seen.add(repo.url);
+    entries.push({ ...repo, source: "unibridge-only" });
+  }
+
+  return entries;
+}
+
+/**
+ * リポジトリを登録する。
+ *
+ * vrc-get があれば vrc-get に登録する（**解決に使われるのはこちらだけ**）。
+ * 無い環境では写しに書いて、HTTP比較のフォールバック経路で使えるようにする。
+ */
+export async function addRegistry(
+  url: string,
+  name: string | undefined,
+  onLog?: (line: string) => void
+): Promise<void> {
+  if (registryEntries().some((r) => r.url === url)) {
+    onLog?.("このリポジトリはすでに登録されています。");
+    return;
+  }
+
+  if (await isVrcgetAvailable()) {
+    await vrcgetRepoAdd(url, name, onLog);
+    // 追加直後は新しいレジストリの中身をまだ読んでいない
+    clearCache(url);
+    return;
+  }
+
+  onLog?.(
+    "vrc-get が見つからないため、unibridge の一覧にのみ追加します" +
+      "（この状態ではパッケージの更新可否の判定には使われません）。"
+  );
+  saveUserRegistries([
+    ...loadUserRegistries(),
+    { name: name ?? url, url, builtin: false },
+  ]);
+}
+
+/**
+ * リポジトリの登録を解除する。
+ * **両方から消す。** 片方に残っていると、一覧から消えたのに解決には使われ続ける
+ * （またはその逆）という説明のつかない状態になる。
+ */
+export async function removeRegistry(
+  url: string,
+  onLog?: (line: string) => void
+): Promise<void> {
+  if (await isVrcgetAvailable()) {
+    const urls = await vrcgetRepoUrls();
+    if (urls.includes(url)) await vrcgetRepoRemove(url, onLog);
+  }
+
+  const kept = loadUserRegistries().filter((r) => r.url !== url);
+  if (kept.length !== loadUserRegistries().length) saveUserRegistries(kept);
+
+  clearCache(url);
 }
 
 // ---------------------------------------------------------------------------

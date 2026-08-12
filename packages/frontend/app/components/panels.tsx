@@ -10,6 +10,7 @@ import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
 import { UploadPanel } from "./UploadPanel";
 import { HistoryPanel } from "./HistoryPanel";
+import { SettingsPanel } from "./SettingsPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import styles from "../ui.module.css";
 
@@ -118,6 +119,19 @@ function UploadDockPanel() {
   );
 }
 
+/**
+ * 設定パネルだけは**プロジェクトを選んでいなくても開ける**。
+ * リポジトリの登録もテーマも、どのプロジェクトを見ているかとは関係が無いし、
+ * 「まずプロジェクトを選べ」と言われる画面から設定に行けないのは筋が悪い。
+ */
+function SettingsDockPanel() {
+  return (
+    <div className={styles.dockPanelBody}>
+      <SettingsPanel />
+    </div>
+  );
+}
+
 function HistoryDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
@@ -137,10 +151,23 @@ export const panelComponents = {
   hierarchy: HierarchyDockPanel,
   upload: UploadDockPanel,
   history: HistoryDockPanel,
+  settings: SettingsDockPanel,
 };
 
 export type PanelId = keyof typeof panelComponents;
-export type PanelSpec = { id: PanelId; title: string };
+
+export type PanelSpec = {
+  id: PanelId;
+  title: string;
+  /**
+   * 初期レイアウトに並べるか（既定はtrue）。
+   *
+   * **ヘッダの「パネル」メニューには `initial` に関係なく全部出る。**
+   * 設定のように「必要な時に開くもの」は false にする。常時タブを
+   * 1枚占領させないため。
+   */
+  initial?: boolean;
+};
 
 // ---------------------------------------------------------------------------
 // アイコン
@@ -205,6 +232,14 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <path d="M8 4.5V8l2.5 1.5" />
     </>
   ),
+  // スライダー（設定）。歯車は線が細かすぎて16pxで潰れる
+  settings: (
+    <>
+      <path d="M2.5 5h11M2.5 11h11" />
+      <circle cx="6" cy="5" r="1.8" />
+      <circle cx="10.5" cy="11" r="1.8" />
+    </>
+  ),
 };
 
 /** パネルの種類を表すアイコン。タブとメニューの両方で使う */
@@ -240,6 +275,8 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "git", title: "Git" },
   // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
   { id: "history", title: "履歴" },
+  // 設定はメニューからだけ開く（普段は見ない画面なのでタブを占領させない）
+  { id: "settings", title: "設定", initial: false },
 ];
 
 /**
@@ -259,4 +296,5 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "files", title: "ファイル" },
   { id: "git", title: "Git" },
   { id: "history", title: "履歴" },
+  { id: "settings", title: "設定", initial: false },
 ];

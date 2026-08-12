@@ -297,6 +297,89 @@ export async function vrcgetUpdate(
 }
 
 // ---------------------------------------------------------------------------
+// リポジトリ（レジストリ）の登録
+//
+// **ここがunibridgeの「登録済みリポジトリ」の正。**
+// unibridgeは `~/.unibridge/vpm-registries.json` にも一覧を持っているが、
+// パッケージの解決（outdated / install / upgrade）をしているのは vrc-get で、
+// vrc-get は自分の設定（ALCOM/VCCと共有の settings.json）しか見ない。
+// 自前ファイルにだけ足しても**「未照合」は解消しない**ので、
+// vrc-get が使える環境では必ずこちらを通す。
+// ---------------------------------------------------------------------------
+
+/** `vrc-get repo <args>` を実行し、出力を1行ずつ流す */
+function runRepoCommand(
+  bin: string,
+  args: string[],
+  onLog?: (line: string) => void
+): Promise<void> {
+  onLog?.(`[vrc-get] ${bin} ${args.join(" ")}`);
+  return new Promise((resolve, reject) => {
+    const proc = execFile(bin, args, (err) => {
+      if (err) reject(new Error(err.message));
+      else resolve();
+    });
+    for (const s of [proc.stdout, proc.stderr]) {
+      s?.on("data", (chunk: Buffer) => {
+        for (const line of chunk.toString().split(/\r?\n/)) {
+          if (line.trim()) onLog?.(line);
+        }
+      });
+    }
+  });
+}
+
+/**
+ * リポジトリを登録する。
+ * **ネットワーク取得を伴う**（vrc-getがレジストリJSONを取りに行って検証する）ので、
+ * URLが間違っていればここで失敗する＝画面に出せる。
+ */
+export async function vrcgetRepoAdd(
+  url: string,
+  name: string | undefined,
+  onLog?: (line: string) => void
+): Promise<void> {
+  const bin = await findVrcget();
+  if (!bin) throw new Error("vrc-get が見つかりません");
+  const args = ["repo", "add", url];
+  if (name) args.push(name);
+  await runRepoCommand(bin, args, onLog);
+}
+
+/** リポジトリの登録を解除する（URLで指定。名前やidと違って一意） */
+export async function vrcgetRepoRemove(
+  url: string,
+  onLog?: (line: string) => void
+): Promise<void> {
+  const bin = await findVrcget();
+  if (!bin) throw new Error("vrc-get が見つかりません");
+  await runRepoCommand(bin, ["repo", "remove", "--url", url], onLog);
+}
+
+/**
+ * vrc-get が知っているユーザーリポジトリのURL一覧。
+ *
+ * `repo list` の `<id>: <name> (from <url>)` ではなく `repo export` を読む。
+ * **exportはURLを1行ずつ出すだけ**なので、表示文面が変わっても壊れない。
+ * `--offline` を付けるのは、一覧を見るだけでネットワークを待たされないため。
+ */
+export async function vrcgetRepoUrls(): Promise<string[]> {
+  const bin = await findVrcget();
+  if (!bin) return [];
+  try {
+    const { stdout } = await execFileAsync(bin, ["repo", "export", "--offline"]);
+    return stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+  } catch {
+    // 一覧が取れないことと「1件も登録が無い」ことは違う。
+    // ここで空配列を返すと後者に化けるので、呼び出し元が区別できるよう投げる
+    throw new Error("vrc-get のリポジトリ一覧を取得できませんでした");
+  }
+}
+
+// ---------------------------------------------------------------------------
 // レジストリキャッシュ更新
 // ---------------------------------------------------------------------------
 

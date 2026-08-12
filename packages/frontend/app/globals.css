@@ -1,11 +1,19 @@
 /* ---------------------------------------------------------------------------
    配色トークン
 
-   端末（OS）のテーマ設定に追従する。**色は必ずここのトークン経由で使う**こと。
-   個別のCSSに生の色を書くと、片方のテーマだけ壊れる（文字が背景に沈んで
-   読めなくなる、一部だけ配色が合わない）。
+   **色は必ずここのトークン経由で使う**こと。個別のCSSに生の色を書くと、
+   片方のテーマだけ壊れる（文字が背景に沈んで読めなくなる、一部だけ配色が
+   合わない）。
+
+   どちらのテーマになるかは `<html data-theme>` だけで決まる。
+   「端末に合わせる」を選んでいる場合も、**描画前に走るスクリプト**
+   （`lib/theme.ts` の `THEME_INIT_SCRIPT`）が `light` / `dark` のどちらかに
+   解決して属性を立てる。`@media (prefers-color-scheme)` をここに書かないのは、
+   **同じ色の組を2か所に持つと必ず片方だけ直し忘れる**ため
+   （このリポジトリはライトの配色を一度作り直している）。
 --------------------------------------------------------------------------- */
 
+/* 既定はダーク。属性が立たなかった場合もここに落ちる */
 :root {
   /* 面。background（最背面）→ panel（パネルの面）→ raised（その上の部品）の順に手前 */
   --background: #14161a;
@@ -46,40 +54,38 @@
   color-scheme: dark;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    /* ライトでは「手前ほど明るい」が成り立たない（panelが白で頭打ちになる）ため、
-       panelを白、raisedをその上に載る部品用のわずかなグレーとして扱う。
-       背面のbackgroundはパネルより暗くして、パネルの輪郭が出るようにする */
-    --background: #eceef2;
-    --panel: #ffffff;
-    --raised: #f2f4f7;
+:root[data-theme="light"] {
+  /* ライトでは「手前ほど明るい」が成り立たない（panelが白で頭打ちになる）ため、
+     panelを白、raisedをその上に載る部品用のわずかなグレーとして扱う。
+     背面のbackgroundはパネルより暗くして、パネルの輪郭が出るようにする */
+  --background: #eceef2;
+  --panel: #ffffff;
+  --raised: #f2f4f7;
 
-    --foreground: #1b1f27;
-    --muted: #59616f;
+  --foreground: #1b1f27;
+  --muted: #59616f;
 
-    --border: #d6dae2;
-    --border-strong: #b4bcc9;
+  --border: #d6dae2;
+  --border-strong: #b4bcc9;
 
-    --accent: #0b6bcb;
-    --accent-fg: #ffffff;
+  --accent: #0b6bcb;
+  --accent-fg: #ffffff;
 
-    --danger: #b4232b;
-    --danger-bg: #fdeced;
-    --ok: #1a7a45;
-    --warn: #8a6100;
-    --warn-border: #b58900;
-    --busy: #b8860b;
+  --danger: #b4232b;
+  --danger-bg: #fdeced;
+  --ok: #1a7a45;
+  --warn: #8a6100;
+  --warn-border: #b58900;
+  --busy: #b8860b;
 
-    --hover: rgb(0 0 0 / 0.05);
-    --overlay: rgb(0 0 0 / 0.45);
-    --shadow: 0 8px 24px rgb(15 23 42 / 0.14);
-    /* ライトで黒いログ領域だけが浮くのを避け、面としては明るいまま等幅で見せる */
-    --code-bg: #f4f6f8;
-    --code-fg: #2b313b;
+  --hover: rgb(0 0 0 / 0.05);
+  --overlay: rgb(0 0 0 / 0.45);
+  --shadow: 0 8px 24px rgb(15 23 42 / 0.14);
+  /* ライトで黒いログ領域だけが浮くのを避け、面としては明るいまま等幅で見せる */
+  --code-bg: #f4f6f8;
+  --code-fg: #2b313b;
 
-    color-scheme: light;
-  }
+  color-scheme: light;
 }
 
 /* ---------------------------------------------------------------------------

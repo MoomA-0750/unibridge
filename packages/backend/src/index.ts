@@ -18,6 +18,7 @@ import { structuralEditRouter } from "./routes/structural-edit.js";
 import { unityRouter } from "./routes/unity.js";
 import { uploadRouter } from "./routes/upload.js";
 import { historyRouter } from "./routes/history.js";
+import { settingsRouter } from "./routes/settings.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
 import { startWatcher } from "./projects/watcher.js";
@@ -81,6 +82,7 @@ app.route("/api/structural-edit", structuralEditRouter);
 app.route("/api/unity", unityRouter);
 app.route("/api/upload", uploadRouter);
 app.route("/api/history", historyRouter);
+app.route("/api/settings", settingsRouter);
 
 // ---------------------------------------------------------------------------
 // 起動

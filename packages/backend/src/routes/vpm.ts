@@ -4,11 +4,10 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import {
   allRegistries,
-  addUserRegistry,
-  removeUserRegistry,
+  registryEntries,
+  addRegistry,
+  removeRegistry,
   fetchRegistry,
-  loadVccUserRepos,
-  syncAlcomRepos,
   clearCache,
   latestVersion,
 } from "../vpm/registry.js";
@@ -80,35 +79,54 @@ vpmRouter.get("/tools", async (c) => {
 
 // ---------------------------------------------------------------------------
 // GET /api/vpm/registries
+//
+// `source` で「vrc-getが知っているか」を返す。**知らないリポジトリは
+// パッケージの解決に使われない**ので、一覧に混ぜるだけだと嘘になる
 // ---------------------------------------------------------------------------
-vpmRouter.get("/registries", (c) => {
-  const registries = allRegistries();
-  const vccRepos = loadVccUserRepos();
-  return c.json({ registries, vccRepos });
+vpmRouter.get("/registries", async (c) => {
+  const registries = registryEntries();
+  return c.json({
+    registries,
+    // vrc-getが無いと「登録しても解決には効かない」。画面がそう言えるようにする
+    vrcgetAvailable: await isVrcgetAvailable(),
+  });
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/vpm/registries/sync-alcom
-// ---------------------------------------------------------------------------
-vpmRouter.post("/registries/sync-alcom", (c) => {
-  const added = syncAlcomRepos();
-  const registries = allRegistries();
-  return c.json({ added, registries });
-});
-
-// ---------------------------------------------------------------------------
-// POST /api/vpm/registries
+// POST /api/vpm/registries  — SSE でログ配信
+//
+// `vrc-get repo add` は**レジストリJSONを実際に取りに行って検証する**ので
+// 数秒かかることがあり、URLが間違っていればここで落ちる。
+// 待ち時間と失敗の理由をそのまま画面に出したいのでSSEにしている
 // ---------------------------------------------------------------------------
 vpmRouter.post(
   "/registries",
   zValidator("json", z.object({
-    name: z.string().min(1),
+    // 名前は任意。省略するとvrc-getがレジストリJSONのnameを使う
+    name: z.string().optional(),
     url: z.string().url(),
   })),
-  (c) => {
+  async (c) => {
     const { name, url } = c.req.valid("json");
-    const updated = addUserRegistry(name, url);
-    return c.json({ registries: updated });
+    return streamSSE(c, async (stream) => {
+      try {
+        await addRegistry(url, name?.trim() || undefined, async (line) => {
+          if (!stream.closed) await stream.writeSSE({ event: "log", data: line });
+        });
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({ success: true, registries: registryEntries() }),
+        });
+      } catch (e) {
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({
+            success: false,
+            error: e instanceof Error ? e.message : String(e),
+          }),
+        });
+      }
+    });
   }
 );
 
@@ -118,10 +136,10 @@ vpmRouter.post(
 vpmRouter.delete(
   "/registries",
   zValidator("json", z.object({ url: z.string().url() })),
-  (c) => {
+  async (c) => {
     const { url } = c.req.valid("json");
-    const updated = removeUserRegistry(url);
-    return c.json({ registries: updated });
+    await removeRegistry(url);
+    return c.json({ registries: registryEntries() });
   }
 );
 

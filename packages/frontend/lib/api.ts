@@ -13,6 +13,7 @@ import type {
   PropertyEdit,
   ScenesResponse,
   SetCurrentProjectResponse,
+  SettingsResponse,
   StructuralEditResult,
   SubmitJobResponse,
   UnityStatusResponse,
@@ -21,6 +22,7 @@ import type {
   UploadPhase,
   UploadPrepareRequest,
   UploadResult,
+  VpmRegistriesResponse,
   VpmStatusResponse,
 } from "./types";
 
@@ -191,6 +193,36 @@ export function fileDownloadUrl(relPath: string): string {
 /** インストール済みパッケージと更新可能状況 */
 export function fetchVpmStatus(): Promise<VpmStatusResponse> {
   return request<VpmStatusResponse>("/api/vpm/status", { cache: "no-store" });
+}
+
+/** 登録済みのVPMリポジトリ（どこに登録されているかの区別つき） */
+export function fetchVpmRegistries(): Promise<VpmRegistriesResponse> {
+  return request<VpmRegistriesResponse>("/api/vpm/registries", {
+    cache: "no-store",
+  });
+}
+
+/**
+ * リポジトリの登録を解除する。
+ *
+ * 追加の方は `POST /api/vpm/registries` がSSEなので `streamSSE` を直接使う
+ * （`vrc-get repo add` はレジストリJSONを取りに行くため数秒かかることがあり、
+ * その間の様子と失敗の理由を画面に出したい）。
+ */
+export function removeVpmRegistry(url: string): Promise<VpmRegistriesResponse> {
+  return request<VpmRegistriesResponse>("/api/vpm/registries", {
+    method: "DELETE",
+    body: JSON.stringify({ url }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 設定
+// ---------------------------------------------------------------------------
+
+/** 設定パネルに出す現在値（すべて読み取り専用） */
+export function fetchSettings(): Promise<SettingsResponse> {
+  return request<SettingsResponse>("/api/settings", { cache: "no-store" });
 }
 
 // ---------------------------------------------------------------------------

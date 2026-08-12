@@ -108,6 +108,67 @@ export type VpmStatusResponse = {
   error?: string;
 };
 
+/**
+ * そのリポジトリがどこに登録されているか。
+ *
+ * パッケージの解決（更新可否の判定・インストール）をしているのはvrc-getなので、
+ * **`unibridge-only` は解決に使われない。** 一覧に並べるだけだと
+ * 「登録したのに未照合のまま」という説明のつかない状態になるので区別する。
+ */
+export type VpmRegistrySource = "builtin" | "vrc-get" | "unibridge-only";
+
+/** `GET /api/vpm/registries` の registries[] */
+export type VpmRegistry = {
+  name: string;
+  url: string;
+  builtin: boolean;
+  /** ALCOM/VCCがローカルにキャッシュしたレジストリJSONのパス */
+  localPath?: string;
+  source: VpmRegistrySource;
+};
+
+/** `GET /api/vpm/registries` */
+export type VpmRegistriesResponse = {
+  registries: VpmRegistry[];
+  /** false なら、登録しても更新可否の判定には使われない */
+  vrcgetAvailable: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// 設定（`GET /api/settings`）
+//
+// **どれも読み取り専用。** 値だけでなく「どこで決まっているか」（`.env`で
+// 明示されたのか既定値なのか）を持つ。出どころが分からないと、画面に出ている
+// のに変えられない表示にしかならない
+// ---------------------------------------------------------------------------
+
+export type SettingsItem = {
+  key: string;
+  label: string;
+  value: string;
+  /** `env` = `.env`かシェルで明示されている / `default` = backendの既定値 */
+  origin: "env" | "default";
+  /** その場所が実在するか（書いてあっても無いことがある） */
+  exists?: boolean;
+  note?: string;
+};
+
+export type SettingsResponse = {
+  envFile: { path: string; exists: boolean };
+  projects: SettingsItem[];
+  storage: SettingsItem[];
+  unityDaemon: {
+    enabled: boolean;
+    idleMs: number;
+    origin: "env" | "default";
+  };
+  tools: {
+    vrcget: { available: boolean; path: string | null; version: string | null };
+    /** ALCOM/VCCと共有する設定ファイル。リポジトリの登録先 */
+    vccSettings: { path: string | null; exists: boolean };
+  };
+};
+
 /** `GET /api/git/local/status` の files[] */
 export type GitChangedFile = {
   path: string;

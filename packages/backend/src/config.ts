@@ -7,7 +7,8 @@ import dotenv from "dotenv";
 // .env をロード（packages/backend/.env が存在すれば読み込む）
 // ---------------------------------------------------------------------------
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(__dirname, "..", ".env") });
+const _envFile = path.resolve(__dirname, "..", ".env");
+dotenv.config({ path: _envFile });
 
 // ---------------------------------------------------------------------------
 // 環境変数から設定を読み込む。未設定の場合はデフォルト値を使用。
@@ -44,6 +45,13 @@ const _configDir = resolveAbsolute(
 );
 
 export const config = {
+  /**
+   * 設定を読んでいる `.env` の場所。
+   * 設定パネルは値を**読み取り専用**で出す（2026-08-12のQ5-a）ので、
+   * 「変えたいならここ」と画面から言えるようにパスを持っておく。
+   */
+  envFile: _envFile,
+
   /** サーバーがListenするポート */
   port: Number(process.env.PORT ?? 3001),
 
