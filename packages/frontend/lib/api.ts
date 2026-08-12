@@ -146,7 +146,12 @@ export function openProjectInUnity(): Promise<OpenProjectResponse> {
   });
 }
 
-/** Unity（常駐）を終了させる。プロジェクトの選択自体は解除しない */
+/**
+ * Unity（常駐）を終了させる。プロジェクトの選択自体は解除しない。
+ *
+ * 画面からは呼んでいない（「Unityを閉じる」ボタンは廃止し、常駐は自動終了と
+ * backend側の判断に任せる方針にしたため）。APIと合わせて残してある。
+ */
 export function closeProjectInUnity(): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>("/api/projects/current/close", {
     method: "POST",

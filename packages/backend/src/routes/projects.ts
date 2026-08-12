@@ -14,7 +14,7 @@ import {
 import { readProjectMeta } from "../projects/meta.js";
 import { watchEmitter, getWatchedProject, type WatchEvent } from "../projects/watcher.js";
 import { unityQueue } from "../jobs/queue.js";
-import { killUnity } from "../unity/process.js";
+import { killUnity, stopUnityDaemon } from "../unity/process.js";
 
 export const projectsRouter = new Hono();
 
@@ -51,9 +51,20 @@ projectsRouter.get("/current", (c) => {
 projectsRouter.put(
   "/current",
   zValidator("json", z.object({ id: z.string().min(1) })),
-  (c) => {
+  async (c) => {
     const { id } = c.req.valid("json");
     try {
+      // 別のプロジェクトに移るなら、その場で常駐を落とす。
+      //
+      // 落とさなくても次にUnityを使う操作が来た時点で落ちるが、それまで
+      // **もう見ていないプロジェクトのUnityが2GBを抱えたまま**になる。
+      // 画面から「Unityを閉じる」を無くした（＝常駐は自動終了に任せる）以上、
+      // 「別のプロジェクトを選んだ」という明確な合図はここで拾う。
+      const previous = getCurrentProject();
+      if (previous && previous.id !== id) {
+        await stopUnityDaemon("別のプロジェクトが選ばれたため");
+      }
+
       const project = setCurrentProject(id);
 
       // ここではUnityを起動しない。管理画面（プロジェクト選択・ファイル・VPM・Git）の

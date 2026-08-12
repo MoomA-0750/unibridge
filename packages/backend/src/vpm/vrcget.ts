@@ -253,23 +253,46 @@ export async function vrcgetUpdate(
 
   const updated: VrcgetUpdateAllResult["updated"] = [];
   const failed: VrcgetUpdateAllResult["failed"] = [];
-  for (const entry of entries) {
+
+  // **1件更新すると、その依存として他のパッケージも一緒に上がる。**
+  // 上がりきったものを名指しで更新しようとすると vrc-get は「nothing to do」と
+  // 言って非ゼロで終わるため、素直にループすると**成功したものを失敗と報告する**
+  // （実測: modular-avatar 1.18.1 の更新で ndmf 1.14.4 も上がり、その後の
+  // ndmf の名指し更新が失敗扱いになった）。1件終わるごとに残りを引き直す。
+  const remaining = new Map(
+    entries.map((e) => [e.package_name, e.newer_version] as const)
+  );
+
+  while (remaining.size > 0) {
+    const [packageId, version] = remaining.entries().next().value!;
+    remaining.delete(packageId);
+
     try {
-      await vrcgetUpgradeOne(
-        bin,
-        projectPath,
-        entry.package_name,
-        entry.newer_version,
-        onLog
-      );
-      updated.push({ id: entry.package_name, version: entry.newer_version });
+      await vrcgetUpgradeOne(bin, projectPath, packageId, version, onLog);
+      updated.push({ id: packageId, version });
     } catch (e) {
       // 1件失敗しても残りは試す（どれが失敗したかは呼び出し元が画面に出す）
       const message = e instanceof Error ? e.message : String(e);
-      onLog?.(`[失敗] ${entry.package_name}: ${message}`);
-      failed.push({ id: entry.package_name, error: message });
+      onLog?.(`[失敗] ${packageId}: ${message}`);
+      failed.push({ id: packageId, error: message });
+      continue;
+    }
+
+    if (remaining.size === 0) break;
+
+    // 依存として一緒に上がったものを残りから外す。
+    // 判定はメッセージの文面ではなく outdated の引き直しで行う（文面は変わりうる）
+    const { entries: stillOutdated } = await vrcgetOutdated(projectPath);
+    const stillOutdatedIds = new Set(stillOutdated.map((e) => e.package_name));
+    for (const [id, ver] of [...remaining]) {
+      if (!stillOutdatedIds.has(id)) {
+        remaining.delete(id);
+        updated.push({ id, version: ver });
+        onLog?.(`${id} は ${packageId} の依存として一緒に更新されました`);
+      }
     }
   }
+
   return { updated, failed, unresolved };
 }
 

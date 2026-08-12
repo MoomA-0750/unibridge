@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import {
-  closeProjectInUnity,
   fetchProjects,
   fetchUnityStatus,
   openProjectInUnity,
@@ -74,8 +72,6 @@ function UnityOpener({ project }: { project: Project }) {
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [closing, setClosing] = useState(false);
-  const router = useRouter();
 
   const load = useCallback(async () => {
     setError(null);
@@ -105,23 +101,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     // この画面ではプロジェクトはURLが決める。contextのsetterは使わない
   }, []);
 
-  /**
-   * 常駐Unityを明示的に終了させて管理画面に戻る。
-   * 放っておいても10分で自動終了するが、常駐は約2GB使うので
-   * 「もう使わない」と分かっている時にすぐ解放できるようにしてある。
-   */
-  const closeAndLeave = async () => {
-    setClosing(true);
-    try {
-      await closeProjectInUnity();
-    } catch {
-      // 終了に失敗しても管理画面には戻す（状態はヘッダの表示で分かる）
-    } finally {
-      setClosing(false);
-      router.push("/");
-    }
-  };
-
   return (
     <ProjectContext.Provider
       value={{ current: project, setCurrent: setCurrentNoop }}
@@ -135,6 +114,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           <HistoryProvider>
             <div className={styles.shell}>
               <AppHeader>
+                {/* Unityを明示的に終了させるボタンは置かない。
+                    常駐は放っておけば10分で自動終了し、パッケージ更新や
+                    プロジェクトの切り替えのように落とすべき場面はbackendが落とす。
+                    使う側から見て「戻る」以外の選択肢を作らない */}
                 <Link href="/" className={styles.backLink}>
                   ← プロジェクト一覧
                 </Link>
@@ -147,14 +130,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                     "読み込み中…"
                   )}
                 </span>
-                <button
-                  type="button"
-                  className={styles.retry}
-                  onClick={() => void closeAndLeave()}
-                  disabled={closing}
-                >
-                  {closing ? "終了中…" : "Unityを閉じる"}
-                </button>
               </AppHeader>
 
               {error ? (
