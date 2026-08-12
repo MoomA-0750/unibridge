@@ -155,12 +155,139 @@ change shiftKey=null   Event
 
 ## 6. 実測できていないこと
 
-- **プロジェクトの外側にリポジトリがある状態**（`rootOutsideProject` の警告）。
-  作るにはプロジェクトの置き場そのものをリポジトリにする必要があり、
-  `git status -u` が全プロジェクトを舐めることになるのでやめた。
-  代わりに、仕組みだけ手元の入れ子ディレクトリで確認した:
-  `rev-parse --is-inside-work-tree` は入れ子の中でも `true`、
-  `--show-toplevel` は外側を返す（＝比較すれば検出できる）
+- ~~**プロジェクトの外側にリポジトリがある状態**~~ → **7章で実測した**（2026-08-12、追試）
 - **`git init` の失敗**（権限が無いなど）。エラーはそのまま画面に出る作りだが、
   その状況は作っていない
 - Windows での `git init`（Linuxでのみ確認）
+
+---
+
+## 7. 追試: プロジェクトの外側にリポジトリがある状態（実測）
+
+6章で「作るのが高くつく」として飛ばしていた分。**実機の環境には一切触らずに**
+測れる形を用意した。
+
+### 7-1. 測り方（実機のプロジェクトを1つも巻き込まない）
+
+`PROJECTS_ROOT` は環境変数で差し替えられるので、**使い捨てのbackendを別ポートで
+立てる**ことで、丸ごと隔離できる:
+
+```
+scratchpad/outside/            ← ここをリポジトリにし、PROJECTS_ROOT にもする
+  .git/
+  docs/outside-note.txt        ← プロジェクトの外にあるファイル
+  proj/                        ← Unityプロジェクト（.git を持たない）
+    Assets/ ProjectSettings/
+  flat/                        ← 比較用（自分が .git を持つ ＝ 普通の状態）
+```
+
+```
+PORT=3002 PROJECTS_ROOT=…/outside UNIBRIDGE_CONFIG_DIR=…/cfg REDIS_PORT=6399 tsx src/index.ts
+```
+
+- `UNIBRIDGE_CONFIG_DIR` を分けたので、実機の `~/.unibridge/state.json` は無傷
+- `REDIS_PORT` をわざと空きポートにして、**実機のジョブキューを横取りしない**
+  ようにした（キュー名は `unity-jobs` で共通なので、繋がると持っていってしまう）
+- `git status -u` が舐めるのはこの使い捨てディレクトリだけなので一瞬で終わる。
+  6章で懸念していたコストはこれで消える
+- 画面は `packages/frontend` の使い捨てコピーを3006番で動かし、3002へ中継した
+  （検証後に削除）
+
+### 7-2. 結果（backend）
+
+```json
+{"projectOpen":true,"isRepo":true,"branch":"master",
+ "root":"…/scratchpad/outside","rootOutsideProject":true,
+ "files":[{"path":"docs/outside-note.txt"},{"path":"proj/Assets/readme.txt"}, …]}
+```
+
+`flat`（自分がリポジトリのルート）に切り替えると `rootOutsideProject: false`。
+
+### 7-3. 結果（画面・1316x903）
+
+注意書きがそのまま出た:
+
+> このプロジェクト自身にはリポジトリがありません。外側の `…/scratchpad/outside`
+> を見ているので、下の一覧にはプロジェクトの外のファイルも入ります。
+
+**一覧の1行目が実際に `docs/outside-note.txt`**（プロジェクトの外）で、
+注意書きの言っていることが画面と一致している。Shift+クリックの範囲選択も
+この状態で効き、「5件中 3件を選択」まで確認した。
+
+プロジェクトのカードは「git無し」のまま（プロジェクト自身に `.git` が無いので
+正しい）。**カードの印とGitパネルの食い違いを説明しているのがこの注意書き**にあたる。
+
+## 8. 追試で初めて出た不具合（その場で直した）
+
+### 8-1. 外側のリポジトリだと、選んでもコミットできなかった（実装ミス）
+
+`git status --porcelain` が返すパスは**リポジトリのルートからの相対**。
+一方 `git add` は cwd（＝プロジェクト）で動く。同じものだと思っていた:
+
+```
+cwd=…/outside/proj で git add -- proj/Assets/readme.txt
+  → warning: could not open directory 'proj/proj/Assets/'
+  → fatal: pathspec 'proj/Assets/readme.txt' did not match any files
+```
+
+つまり、注意書きを出して「選べます」という顔をしておきながら、
+**押すと必ず失敗する**状態だった。`:(top,literal)` を付けて直した
+（`fromRepoRoot()`）。直した後、画面から3件を選んでコミットが通っている:
+
+```
+b5c1928 外側リポジトリからのコミット
+  docs/outside-note.txt / proj/Assets/Editor/UnibridgeTools.cs / proj/Assets/readme.txt
+```
+
+`literal` の方も効く。**チェックを入れていないファイルまでステージされる**のを防ぐ:
+
+```
+git add -- 'Assets/star*.txt'                  → star*.txt と starA.txt の両方
+git add -- ':(top,literal)Assets/star*.txt'    → 選んだ1件だけ
+```
+
+（`Assets/Item [1].prefab` の方は、マジック無しでも一致した。gitは
+リテラル一致も見るため。角かっこは大丈夫で、`*` は駄目、という実測）
+
+`git diff` にも同じずれがある。こちらは**エラーにならず空を返す**ので
+気づけない分たちが悪い。同じ関数を通した。
+
+### 8-2. 画面が低いと、一覧が高さ0まで潰れて1件も選べなかった
+
+403x476（403x655のウィンドウ）で、「2件中 0件を選択」と出ているのに
+**行が1つも見えなかった**。実測:
+
+```
+ul.fileList → height 0px / 子要素は2件ある
+```
+
+`.fileList` は `overflow-y: auto` を持つため `min-height: auto` が0に解決され、
+縦に積まれた兄弟（コミット欄・ブランチ一覧）に押されていくらでも縮む。
+S7の検証では「全選択の行が収まること」しか見ておらず、**その下を見ていなかった**。
+
+一覧に下限（`min-height: 88px` ＝ 2行）を与え、収まらない分はGitパネルごと
+縦スクロールさせた（`.gitPanel { overflow-y: auto }`）。直した後:
+
+```
+ul.fileList → height 88px / 行が2つとも描画されている / パネルはスクロール可
+```
+
+1316x903 の実機（変更234件）でも、一覧が今までどおり内側でスクロールし、
+コミット欄とブランチ一覧が下に並ぶことを確認した（見た目の変化なし）。
+
+## 9. 追試で触ったもの（控えと復帰）
+
+| 対象 | 最終状態 |
+|---|---|
+| 使い捨てbackend（3002）・使い捨てfrontend（3006） | 停止済み |
+| `packages/frontend-verify/`（frontendの使い捨てコピー） | 削除済み |
+| 実機のbackend（3001）・frontend（3000） | **触っていない**（止めていない） |
+| 実機の `~/.unibridge/` | **触っていない**（使い捨て側は別ディレクトリ） |
+| 現在のプロジェクト | `plum-avatar-testproj` のまま（変更234件も手つかず） |
+
+## 10. 追試で残った疑問（未着手）
+
+- 外側のリポジトリを見ている時に、**このプロジェクト自身にリポジトリを作る**
+  導線を出すか。今は `isRepo: true` なので「Gitリポジトリを作る」は出ない。
+  出せば作れはするが、**外側から見ると入れ子のリポジトリ**になり、
+  外側のコミットにはgitlinkとして入る。ここはユーザーに聞いてから決める

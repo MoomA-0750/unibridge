@@ -127,6 +127,32 @@ export async function gitRootInfo(): Promise<{
   };
 }
 
+/**
+ * `git status --porcelain` が返したパスを、そのままpathspecとして渡せる形にする。
+ *
+ * **porcelainのパスはリポジトリのルートからの相対**で、cwd（＝プロジェクト）
+ * からの相対ではない。プロジェクト自身がリポジトリのルートなら同じものだが、
+ * 外側のリポジトリを見ている時はずれる。実測（`findings.md` 7章）:
+ *
+ * ```
+ * cwd=<root>/proj で git add -- proj/Assets/readme.txt
+ *   → fatal: pathspec 'proj/Assets/readme.txt' did not match any files
+ * ```
+ *
+ * `:(top,literal)` を付けるとルートからの相対として解釈される。
+ * `literal` はついでにグロブを無効にする。これも実測で効く:
+ *
+ * ```
+ * git add -- 'Assets/star*.txt'
+ *   → Assets/star*.txt と Assets/starA.txt の**両方**がステージされた
+ *      （チェックを入れていないファイルまで入る）
+ * git add -- ':(top,literal)Assets/star*.txt'  → 選んだ1件だけ
+ * ```
+ */
+function fromRepoRoot(p: string): string {
+  return `:(top,literal)${p}`;
+}
+
 /** プロジェクト直下に `.gitignore` があるか（作る前に画面で言うために使う） */
 export function hasGitignore(): boolean {
   return fs.existsSync(path.join(requireCurrentProjectPath(), ".gitignore"));
@@ -305,7 +331,9 @@ export async function localDiff(opts: {
 }): Promise<string> {
   const args = ["diff", `--unified=${opts.context ?? 3}`];
   if (opts.staged) args.push("--staged");
-  if (opts.filePath) args.push("--", opts.filePath);
+  // 一覧から渡ってくるパスは status のもの（＝ルートからの相対）なので揃える。
+  // diffは無関係なパスでもエラーにならず**空を返す**ので、ずれても気づけない
+  if (opts.filePath) args.push("--", fromRepoRoot(opts.filePath));
 
   try {
     return await git(...args);
@@ -342,7 +370,7 @@ export async function localDiffStat(staged = false): Promise<DiffStat[]> {
 export async function localAdd(files: string[]): Promise<void> {
   if (files.length === 0) return;
   try {
-    await git("add", "--", ...files);
+    await git("add", "--", ...files.map(fromRepoRoot));
   } catch (e) {
     throw new Error(`git add failed: ${e}`);
   }

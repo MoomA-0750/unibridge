@@ -181,7 +181,7 @@ export function GitPanel() {
   };
 
   return (
-    <div className={styles.fileBrowser}>
+    <div className={`${styles.fileBrowser} ${styles.gitPanel}`}>
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
           {isRepo === false
@@ -284,7 +284,7 @@ export function GitPanel() {
             </span>
           </div>
 
-          <ul className={styles.fileList}>
+          <ul className={`${styles.fileList} ${styles.gitFileList}`}>
             {files.map((f) => (
               <li key={f.path} className={styles.fileRow}>
                 <label className={styles.gitFileLabel}>
