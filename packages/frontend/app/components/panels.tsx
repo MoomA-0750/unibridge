@@ -1,0 +1,262 @@
+"use client";
+
+import { useCallback } from "react";
+import type { IDockviewPanelProps } from "dockview-react";
+import { ProjectPanel } from "./ProjectPanel";
+import { FileBrowser } from "./FileBrowser";
+import { VpmPanel } from "./VpmPanel";
+import { GitPanel } from "./GitPanel";
+import { PreviewPanel } from "./PreviewPanel";
+import { HierarchyPanel } from "./HierarchyPanel";
+import { UploadPanel } from "./UploadPanel";
+import { HistoryPanel } from "./HistoryPanel";
+import { useProjectContext } from "../context/ProjectContext";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// パネルの種類と、それぞれの中身。
+//
+// **種類（ここのキー）とパネル1枚（dockviewのインスタンスID）は別物。**
+// 同じ種類を何枚でも開けるようにしたので、IDは `files-2` のように採番する
+// （`DockviewShell` の `nextPanelId`）。
+// ---------------------------------------------------------------------------
+
+const NO_PROJECT_NOTE = "先にプロジェクトを選択してください。";
+
+function PlaceholderBody({ note }: { note: string }) {
+  return (
+    <div className={styles.dockPanelBody}>
+      <p className={styles.muted}>{note}</p>
+    </div>
+  );
+}
+
+function ProjectDockPanel() {
+  const { current, setCurrent } = useProjectContext();
+  return (
+    <div className={styles.dockPanelBody}>
+      <ProjectPanel currentId={current?.id ?? null} onCurrentChange={setCurrent} />
+    </div>
+  );
+}
+
+/**
+ * ファイルパネルだけはタブに見ている場所を出す。
+ * 複数枚開けるようにした以上、どれがどこを見ているのかがタブから分からないと選べない。
+ */
+function FilesDockPanel(props: IDockviewPanelProps) {
+  const { current } = useProjectContext();
+  const { api } = props;
+
+  // 毎レンダー新しい関数を渡すと、受け側のeffectが毎回走る
+  const handlePathChange = useCallback(
+    (path: string) => api.setTitle(path === "" ? "ファイル" : basename(path)),
+    [api]
+  );
+
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <FileBrowser projectId={current.id} onPathChange={handlePathChange} />
+    </div>
+  );
+}
+
+/** `Assets/Amatousagi/Plum` → `Plum`（タブに出す短い名前） */
+function basename(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+function VpmDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <VpmPanel key={current.id} />
+    </div>
+  );
+}
+
+function GitDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <GitPanel key={current.id} />
+    </div>
+  );
+}
+
+function PreviewDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <PreviewPanel key={current.id} />
+    </div>
+  );
+}
+
+function HierarchyDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <HierarchyPanel key={current.id} />
+    </div>
+  );
+}
+
+function UploadDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <UploadPanel key={current.id} />
+    </div>
+  );
+}
+
+function HistoryDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <HistoryPanel key={current.id} />
+    </div>
+  );
+}
+
+export const panelComponents = {
+  project: ProjectDockPanel,
+  files: FilesDockPanel,
+  vpm: VpmDockPanel,
+  git: GitDockPanel,
+  preview: PreviewDockPanel,
+  hierarchy: HierarchyDockPanel,
+  upload: UploadDockPanel,
+  history: HistoryDockPanel,
+};
+
+export type PanelId = keyof typeof panelComponents;
+export type PanelSpec = { id: PanelId; title: string };
+
+// ---------------------------------------------------------------------------
+// アイコン
+//
+// タブの名前は中身に合わせて変わる（ファイルパネルは見ているディレクトリ名）ので、
+// **種類はアイコンで分かるようにする。** 色は `currentColor` にしてあるので、
+// テーマの切り替えにも選択中のタブにも自動で追従する。
+// ---------------------------------------------------------------------------
+
+const ICON_PATHS: Record<PanelId, React.ReactNode> = {
+  // 四角を4分割（プロジェクトの一覧）
+  project: (
+    <>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
+      <path d="M8 2.5v11M2.5 8h11" />
+    </>
+  ),
+  // フォルダ
+  files: <path d="M2 12.5v-9h4l1.5 2h6.5v7z" />,
+  // 箱（パッケージ）
+  vpm: (
+    <>
+      <path d="M8 2l5.5 3v6L8 14l-5.5-3V5z" />
+      <path d="M2.5 5L8 8l5.5-3M8 8v6" />
+    </>
+  ),
+  // 枝分かれ（git）
+  git: (
+    <>
+      <circle cx="4.5" cy="3.5" r="1.5" />
+      <circle cx="4.5" cy="12.5" r="1.5" />
+      <circle cx="11.5" cy="6.5" r="1.5" />
+      <path d="M4.5 5v6M6 6.5h4M10 7.5c0 2-2 2.5-5.5 2.5" />
+    </>
+  ),
+  // 画像（プレビュー）
+  preview: (
+    <>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M2 10.5l3.5-3 3 2.5 2.5-2 3 2.5" />
+    </>
+  ),
+  // 入れ子のリスト（Hierarchy）
+  hierarchy: (
+    <>
+      <path d="M2.5 3.5h11M5.5 8h8M8.5 12.5h5" />
+      <path d="M3.5 3.5v9h1.5M6.5 8v4.5h1.5" />
+    </>
+  ),
+  // 上向き矢印（アップロード）
+  upload: (
+    <>
+      <path d="M8 12.5V3.5" />
+      <path d="M4.5 7L8 3.5 11.5 7" />
+      <path d="M2.5 13.5h11" />
+    </>
+  ),
+  // 時計（履歴）
+  history: (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 4.5V8l2.5 1.5" />
+    </>
+  ),
+};
+
+/** パネルの種類を表すアイコン。タブとメニューの両方で使う */
+export function PanelIcon({ type }: { type: PanelId }) {
+  return (
+    <svg
+      className={styles.panelIcon}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {ICON_PATHS[type]}
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 画面ごとの初期レイアウト
+// ---------------------------------------------------------------------------
+
+/**
+ * 管理画面（`/`）のパネル。ここでの操作はどれも常駐Unityを落とすので、
+ * Unityを起動しない画面としてまとめてある。
+ */
+export const MANAGE_PANELS: PanelSpec[] = [
+  { id: "project", title: "プロジェクト" },
+  { id: "files", title: "ファイル" },
+  { id: "vpm", title: "パッケージ (VPM)" },
+  { id: "git", title: "Git" },
+  // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
+  { id: "history", title: "履歴" },
+];
+
+/**
+ * Unityで開いた画面（`/project/[id]`）のパネル。
+ *
+ * Git・ファイルは管理画面と両方に置いてある。編集したらそのままコミットしたい、
+ * 編集中にファイルを見たり差し替えたりしたいため。
+ * commit/push・一覧・ダウンロードは常駐Unityを落とさない。
+ * pull・チェックアウト・アップロード（＝プロジェクトが外から書き換わる操作）は落とすが、
+ * それはヘッダのステータス表示に出るし、次の操作で起動し直される
+ * （透過的な再起動は元からの挙動）。
+ */
+export const EDITOR_PANELS: PanelSpec[] = [
+  { id: "hierarchy", title: "Hierarchy" },
+  { id: "preview", title: "プレビュー" },
+  { id: "upload", title: "アップロード" },
+  { id: "files", title: "ファイル" },
+  { id: "git", title: "Git" },
+  { id: "history", title: "履歴" },
+];

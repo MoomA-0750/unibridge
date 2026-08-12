@@ -20,7 +20,9 @@ import { HistoryProvider } from "../../context/HistoryContext";
 import { AppHeader } from "../../components/AppHeader";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { UploadDialogHost } from "../../components/UploadDialogHost";
-import { EDITOR_PANELS } from "../../components/DockviewShell";
+import { PanelMenu } from "../../components/PanelMenu";
+import { PanelHostProvider } from "../../context/PanelHostContext";
+import { EDITOR_PANELS } from "../../components/panels";
 import styles from "../../ui.module.css";
 
 // dockviewは実ピクセルサイズを前提にレイアウト計算するため、SSRさせずクライアント専用でマウントする
@@ -112,8 +114,11 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           {/* 履歴の「取り直しの合図」もパネルの外に置く（履歴タブを開いていない
               間に操作しても、開いたときには最新が出るように） */}
           <HistoryProvider>
+            {/* ヘッダの「パネル」メニューから、この画面のdockviewにパネルを足せるようにする */}
+            <PanelHostProvider panels={EDITOR_PANELS}>
             <div className={styles.shell}>
               <AppHeader>
+                <PanelMenu />
                 {/* Unityを明示的に終了させるボタンは置かない。
                     常駐は放っておけば10分で自動終了し、パッケージ更新や
                     プロジェクトの切り替えのように落とすべき場面はbackendが落とす。
@@ -152,6 +157,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                 </div>
               )}
             </div>
+            </PanelHostProvider>
           </HistoryProvider>
         </UploadProvider>
       </AutoPreviewProvider>

@@ -7,18 +7,14 @@ import {
   type DockviewReadyEvent,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { ProjectPanel } from "./ProjectPanel";
-import { FileBrowser } from "./FileBrowser";
-import { VpmPanel } from "./VpmPanel";
-import { GitPanel } from "./GitPanel";
-import { PreviewPanel } from "./PreviewPanel";
-import { HierarchyPanel } from "./HierarchyPanel";
-import { UploadPanel } from "./UploadPanel";
-import { HistoryPanel } from "./HistoryPanel";
-import { useProjectContext } from "../context/ProjectContext";
+import { panelComponents, type PanelId, type PanelSpec } from "./panels";
+import { PanelTab } from "./PanelTab";
+import { useRegisterPanelHost } from "../context/PanelHostContext";
 import styles from "../ui.module.css";
 
-const NO_PROJECT_NOTE = "先にプロジェクトを選択してください。";
+// 初期レイアウトの定義は panels.tsx 側。ここは器の話だけを持つ
+export { MANAGE_PANELS, EDITOR_PANELS } from "./panels";
+export type { PanelId, PanelSpec } from "./panels";
 
 /**
  * この幅を境に「タブ切替のみ（ドラッグ不要）」⇔「複数グループの自由配置」を切り替える。
@@ -28,138 +24,39 @@ const NO_PROJECT_NOTE = "先にプロジェクトを選択してください。"
  */
 const MOBILE_BREAKPOINT = 800;
 
-function PlaceholderBody({ note }: { note: string }) {
-  return (
-    <div className={styles.dockPanelBody}>
-      <p className={styles.muted}>{note}</p>
-    </div>
-  );
-}
-
-function ProjectDockPanel() {
-  const { current, setCurrent } = useProjectContext();
-  return (
-    <div className={styles.dockPanelBody}>
-      <ProjectPanel currentId={current?.id ?? null} onCurrentChange={setCurrent} />
-    </div>
-  );
-}
-
-function FilesDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
-  return (
-    <div className={styles.dockPanelBody}>
-      <FileBrowser projectId={current.id} />
-    </div>
-  );
-}
-
-function VpmDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
-  return (
-    <div className={styles.dockPanelBody}>
-      <VpmPanel key={current.id} />
-    </div>
-  );
-}
-
-function GitDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
-  return (
-    <div className={styles.dockPanelBody}>
-      <GitPanel key={current.id} />
-    </div>
-  );
-}
-
-function PreviewDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
-  return (
-    <div className={styles.dockPanelBody}>
-      <PreviewPanel key={current.id} />
-    </div>
-  );
-}
-
-function HierarchyDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
-  return (
-    <div className={styles.dockPanelBody}>
-      <HierarchyPanel key={current.id} />
-    </div>
-  );
-}
-
-function UploadDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
-  return (
-    <div className={styles.dockPanelBody}>
-      <UploadPanel key={current.id} />
-    </div>
-  );
-}
-
-function HistoryDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
-  return (
-    <div className={styles.dockPanelBody}>
-      <HistoryPanel key={current.id} />
-    </div>
-  );
-}
-
-const components = {
-  project: ProjectDockPanel,
-  files: FilesDockPanel,
-  vpm: VpmDockPanel,
-  git: GitDockPanel,
-  preview: PreviewDockPanel,
-  hierarchy: HierarchyDockPanel,
-  upload: UploadDockPanel,
-  history: HistoryDockPanel,
-};
-
-export type PanelId = keyof typeof components;
-export type PanelSpec = { id: PanelId; title: string };
+const tabComponents = { panelTab: PanelTab };
 
 /**
- * 管理画面（`/`）のパネル。ここでの操作はどれも常駐Unityを落とすので、
- * Unityを起動しない画面としてまとめてある。
- */
-export const MANAGE_PANELS: PanelSpec[] = [
-  { id: "project", title: "プロジェクト" },
-  { id: "files", title: "ファイル" },
-  { id: "vpm", title: "パッケージ (VPM)" },
-  { id: "git", title: "Git" },
-  // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
-  { id: "history", title: "履歴" },
-];
-
-/**
- * Unityで開いた画面（`/project/[id]`）のパネル。
+ * パネル1枚のIDを採番する。
  *
- * Git・ファイルは管理画面と両方に置いてある。編集したらそのままコミットしたい、
- * 編集中にファイルを見たり差し替えたりしたいため。
- * commit/push・一覧・ダウンロードは常駐Unityを落とさない。
- * pull・チェックアウト・アップロード（＝プロジェクトが外から書き換わる操作）は落とすが、
- * それはヘッダのステータス表示に出るし、次の操作で起動し直される
- * （透過的な再起動は元からの挙動）。
+ * **種類とパネル1枚は別物。** 1枚目は種類名そのまま（`files`）、2枚目からは
+ * `files-2` のように増やす。1枚目を種類名にしておくと、初期レイアウトの
+ * IDが今までと変わらない（`primaryId` の指定もそのまま効く）。
  */
-export const EDITOR_PANELS: PanelSpec[] = [
-  { id: "hierarchy", title: "Hierarchy" },
-  { id: "preview", title: "プレビュー" },
-  { id: "upload", title: "アップロード" },
-  { id: "files", title: "ファイル" },
-  { id: "git", title: "Git" },
-  { id: "history", title: "履歴" },
-];
+function nextPanelId(api: DockviewApi, type: PanelId): string {
+  if (!api.getPanel(type)) return type;
+  for (let n = 2; ; n++) {
+    const id = `${type}-${n}`;
+    if (!api.getPanel(id)) return id;
+  }
+}
+
+function addPanelOfType(
+  api: DockviewApi,
+  type: PanelId,
+  title: string,
+  position?: Parameters<DockviewApi["addPanel"]>[0]["position"]
+) {
+  return api.addPanel({
+    id: nextPanelId(api, type),
+    component: type,
+    tabComponent: "panelTab",
+    title,
+    // タブがアイコンを出すために種類を持たせる（IDから引くとインスタンスの採番と混ざる）
+    params: { type },
+    position,
+  });
+}
 
 function buildLayout(
   api: DockviewApi,
@@ -176,15 +73,13 @@ function buildLayout(
   if (!primary) {
     let previousId: string | null = null;
     for (const p of panels) {
-      api.addPanel({
-        id: p.id,
-        component: p.id,
-        title: p.title,
-        position: previousId
-          ? { referencePanel: previousId, direction: "within" }
-          : undefined,
-      });
-      previousId = p.id;
+      const panel = addPanelOfType(
+        api,
+        p.id,
+        p.title,
+        previousId ? { referencePanel: previousId, direction: "within" } : undefined
+      );
+      previousId = panel.id;
     }
     activateFirst(api, panels[0]?.id);
     return;
@@ -192,22 +87,18 @@ function buildLayout(
 
   // タブレット/PC幅: 指定されたパネルを左に固定し、残りは右側で1グループのタブにする
   const primarySpec = panels.find((p) => p.id === primary);
-  api.addPanel({
-    id: primary,
-    component: primary,
-    title: primarySpec?.title ?? primary,
-  });
+  addPanelOfType(api, primary, primarySpec?.title ?? primary);
   let previousId: string | null = null;
   for (const p of panels.filter((p) => p.id !== primary)) {
-    api.addPanel({
-      id: p.id,
-      component: p.id,
-      title: p.title,
-      position: previousId
+    const panel = addPanelOfType(
+      api,
+      p.id,
+      p.title,
+      previousId
         ? { referencePanel: previousId, direction: "within" }
-        : { referencePanel: primary, direction: "right" },
-    });
-    previousId = p.id;
+        : { referencePanel: primary, direction: "right" }
+    );
+    previousId = panel.id;
   }
   activateFirst(api, panels.find((p) => p.id !== primary)?.id);
 }
@@ -240,6 +131,7 @@ export function DockviewShell({
 }) {
   const apiRef = useRef<DockviewApi | null>(null);
   const isMobileRef = useRef<boolean | null>(null);
+  const registerPanelHost = useRegisterPanelHost();
 
   // 幅の区分が変わった時だけ再構築する（リサイズのたびにパネルを壊さないため）。
   // 現在のapiインスタンスに対して未構築かどうかで判定する必要がある — 単に
@@ -262,8 +154,18 @@ export function DockviewShell({
     (event: DockviewReadyEvent) => {
       apiRef.current = event.api;
       applyLayoutForWidth(true);
+
+      // ヘッダの「パネル」メニューから1枚足せるようにする。
+      // 追加先は「今見ているグループ」（位置を指定しなければそこに入る）
+      registerPanelHost?.((type: PanelId) => {
+        const api = apiRef.current;
+        if (!api) return;
+        const spec = panels.find((p) => p.id === type);
+        const panel = addPanelOfType(api, type, spec?.title ?? type);
+        panel.api.setActive();
+      });
     },
-    [applyLayoutForWidth],
+    [applyLayoutForWidth, panels, registerPanelHost],
   );
 
   useEffect(() => {
@@ -272,13 +174,19 @@ export function DockviewShell({
     return () => window.removeEventListener("resize", onResize);
   }, [applyLayoutForWidth]);
 
+  // アンマウント時に預けた関数を外す（古いapiを掴んだままにしない）
+  useEffect(() => {
+    return () => registerPanelHost?.(null);
+  }, [registerPanelHost]);
+
   // dockviewのテーマクラスはOSのライト/ダークに追従しない。高さ・角丸といった
   // 構造的な変数だけをテーマクラスから借り、色は `unibridge-dock` 側で
   // globals.cssのトークンに差し替えている（詳細はglobals.cssのコメント）。
   return (
     <div className={styles.dockviewContainer}>
       <DockviewReact
-        components={components}
+        components={panelComponents}
+        tabComponents={tabComponents}
         onReady={onReady}
         className="dockview-theme-dark unibridge-dock"
       />

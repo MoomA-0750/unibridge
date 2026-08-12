@@ -21,7 +21,17 @@ function formatSize(bytes: number | null): string {
 }
 
 /** プロジェクトの現在のディレクトリを一覧表示・アップロード・ダウンロードするパネル本体 */
-export function FileBrowser({ projectId }: { projectId: string }) {
+export function FileBrowser({
+  projectId,
+  onPathChange,
+}: {
+  projectId: string;
+  /**
+   * 見ている場所が変わったときに呼ぶ。タブの名前に出すために使っている
+   * （このパネルは複数枚開けるので、どれがどこを見ているかがタブから分かる必要がある）
+   */
+  onPathChange?: (path: string) => void;
+}) {
   // プロジェクトルートからの相対パス。空文字はルート
   const [currentPath, setCurrentPath] = useState("");
   // projectIdが変わった時にルートへ戻す。Effectではなくレンダー中に前回値と
@@ -54,6 +64,10 @@ export function FileBrowser({ projectId }: { projectId: string }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(currentPath);
   }, [load, currentPath]);
+
+  useEffect(() => {
+    onPathChange?.(currentPath);
+  }, [currentPath, onPathChange]);
 
   const openDirectory = (entry: FileEntry) => {
     if (entry.type !== "directory") return;

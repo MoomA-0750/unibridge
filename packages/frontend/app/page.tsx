@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import { ProjectContext } from "./context/ProjectContext";
 import { HistoryProvider } from "./context/HistoryContext";
 import { AppHeader } from "./components/AppHeader";
-import { MANAGE_PANELS } from "./components/DockviewShell";
+import { PanelMenu } from "./components/PanelMenu";
+import { PanelHostProvider } from "./context/PanelHostContext";
+import { MANAGE_PANELS } from "./components/panels";
 import type { Project } from "@/lib/types";
 import styles from "./ui.module.css";
 
@@ -36,8 +38,11 @@ export default function Home() {
       {/* この画面では履歴に載る操作は起きないが、履歴パネルは両方の画面に置くため
           providerも両方に要る（パネル側は同じコードを使い回している） */}
       <HistoryProvider>
+        {/* ヘッダの「パネル」メニューから、この画面のdockviewにパネルを足せるようにする */}
+        <PanelHostProvider panels={MANAGE_PANELS}>
         <div className={styles.shell}>
           <AppHeader>
+            <PanelMenu />
             <span className={styles.headerCurrent}>
               {current ? (
                 <>
@@ -51,6 +56,7 @@ export default function Home() {
 
           <DockviewShell panels={MANAGE_PANELS} primaryId="project" />
         </div>
+        </PanelHostProvider>
       </HistoryProvider>
     </ProjectContext.Provider>
   );

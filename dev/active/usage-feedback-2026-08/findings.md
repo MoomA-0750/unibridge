@@ -194,6 +194,42 @@ nothing to do
 移行が走った**。コピー → 確認 → 削除の順にしてあったので実害は無かったが、
 「置き場を変える」類の変更をする時は先にdevサーバーを止めること。
 
+## 10. パネルを出す導線と複数枚（S3）
+
+### dockview側で分かったこと
+
+- `api.addPanel({ id })` の **IDはパネル1枚の識別子**で、種類（`component`）とは別。
+  今までは種類名をそのままIDにしていたので**同じ種類を2枚出せなかった**。
+  1枚目は種類名のまま（`files`）、2枚目から `files-2` と採番する形にした。
+  1枚目のIDを変えていないので、初期レイアウトも `primaryId` もそのまま効く
+- **`DockviewDefaultTab` は名前しか出せない。** 実装が `title` を自前で描いていて
+  `children` を見ないので、アイコンを足すには自前のタブを書くしかない
+  （`tabComponents` に登録して `addPanel({ tabComponent })` で指定する）。
+  中クリックで閉じる挙動は標準タブが持っていたので同じものを入れてある
+- タブの名前は `panel.api.setTitle()` で変えられる。変更は
+  `api.onDidTitleChange` を購読しないとタブに反映されない
+- アイコンはインラインSVG＋`stroke="currentColor"`。dockviewが選択中/非選択で
+  文字色（`--dv-*-tab-color`）を変えるので、色の指定を足さなくても追従する
+
+### 構成
+
+| ファイル | 役割 |
+|---|---|
+| `components/panels.tsx` | 種類・中身・アイコン・初期レイアウト（`MANAGE_PANELS`／`EDITOR_PANELS`） |
+| `components/DockviewShell.tsx` | 器。採番と配置 |
+| `components/PanelTab.tsx` | タブ（アイコン＋名前＋閉じる） |
+| `components/PanelMenu.tsx` | ヘッダの「パネル」メニュー |
+| `context/PanelHostContext.tsx` | ヘッダ（dockviewの外）とシェルの橋渡し |
+
+ヘッダにはdockviewのapiではなく**「パネルを足す関数」だけ**を預けている。
+apiを直接配ると採番と配置のルールがヘッダ側に漏れる。
+
+### 未了
+
+**画面での確認ができていない。** Chrome拡張が接続できなかった
+（`Browser extension is not connected`）。型チェックとlintは通っていて、
+管理画面のSSR出力にヘッダの「パネル」ボタンが出ることまでは確認した。
+
 ## 7. 環境の確認（S1・S2の前提）
 
 - **プロジェクトを切り替えても常駐Unityはその場では落ちない。**

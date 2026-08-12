@@ -152,6 +152,123 @@
 }
 
 /* ---------------------------------------------------------------------------
+   タブ（自前）とパネルメニュー
+
+   タブの名前は中身に合わせて変わる（ファイルパネルは見ているディレクトリ名）ので、
+   種類はアイコンで示す。色は currentColor なので、選択中/非選択の文字色
+   （dockviewの --dv-*-tab-color）にそのまま追従する。
+--------------------------------------------------------------------------- */
+
+.panelTab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 100%;
+  color: inherit;
+  /* タブの幅が中身で決まるようにする（長いディレクトリ名は下で省略する） */
+  max-width: 220px;
+}
+
+.panelIcon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  /* 文字のベースラインではなく行の中央に合わせる */
+  display: block;
+}
+
+.panelTabTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panelTabClose {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: var(--radius);
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+.panelTabClose:hover {
+  background: var(--hover);
+  opacity: 1;
+}
+
+.panelMenu {
+  position: relative;
+}
+
+.panelMenuButton {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  /* スマホでのタップ領域を確保する */
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+
+.panelMenuButton:hover:not(:disabled) {
+  color: var(--foreground);
+  border-color: var(--border-strong);
+}
+
+.panelMenuButton:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.panelMenuCaret {
+  font-size: 10px;
+}
+
+.panelMenuList {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.panelMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  padding: 8px 10px;
+}
+
+.panelMenuItem:hover {
+  background: var(--hover);
+}
+
+/* ---------------------------------------------------------------------------
    プロジェクト一覧
 --------------------------------------------------------------------------- */
 
