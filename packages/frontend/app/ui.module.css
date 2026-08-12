@@ -880,12 +880,28 @@
    `touch-action: none` が要る。**これが無いとスマホでは指の動きを
    ブラウザがスクロールとピンチズームに持っていってしまい、
    視点操作のイベントが最初の1回しか届かない**。
-   マウスでは掴んでいることが分かるようにカーソルを変える */
+   マウスでは掴んでいることが分かるようにカーソルを変える。
+
+   `user-select` と `-webkit-user-drag` も要る。ブラウザは既定で
+   **画像をドラッグ＆ドロップの対象として掴む**ので、視点を回そうとすると
+   代わりに画像の半透明な複製が付いてくる（実機で確認: Mac の Safari /
+   Chrome / Zen で、ドラッグ系の操作が一切できなかった）。
+   文字選択も同様に邪魔で、iPadにマウスを繋ぐと選択の青がドラッグ中ずっと出る。
+   `-webkit-user-drag` は標準ではないが、Safariはこれを見る */
 .previewViewport {
   touch-action: none;
   cursor: grab;
   min-height: 0;
   overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.previewViewport img {
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .previewViewport:active {

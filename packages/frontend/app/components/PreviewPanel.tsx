@@ -458,18 +458,29 @@ export function PreviewPanel() {
         // 本家Unity寄りの操作系では右ドラッグで見回すので、
         // ブラウザのメニューが出ると操作にならない
         onContextMenu={(e) => e.preventDefault()}
+        // **ブラウザは画像をドラッグ＆ドロップの対象として掴む。**
+        // CSSだけでは足りない環境があるので、ここでも止める
+        // （実機で確認: Macでは視点を回そうとすると画像の複製が付いてきて、
+        // ドラッグ系の操作が一切できなかった）
+        onDragStart={(e) => e.preventDefault()}
         tabIndex={0}
       >
         {streaming && frameUrl ? (
           // backendが返すJPEGをそのまま出すだけなのでnext/imageの最適化は不要
           // eslint-disable-next-line @next/next/no-img-element
-          <img className={styles.previewImage} src={frameUrl} alt="プレビュー" />
+          <img
+            className={styles.previewImage}
+            src={frameUrl}
+            alt="プレビュー"
+            draggable={false}
+          />
         ) : hasImage ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             className={styles.previewImage}
             src={previewImageUrl(cacheBust)}
             alt="プレビュー"
+            draggable={false}
           />
         ) : (
           !capturing && <p className={styles.muted}>まだ撮影されていません。</p>

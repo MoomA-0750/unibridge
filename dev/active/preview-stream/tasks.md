@@ -48,6 +48,13 @@
 - [x] 「フレームに合わせる」が出っぱなしで、押しても何も起きない状態があった
 - [x] **隠れたタブがUnityを毎秒21枚描かせ続けていた**（`visibilitychange` が届いていなかった）
 
+### ユーザーの実機報告で出た不具合（2026-08-13、Mac / iPad）
+- [x] **Macではドラッグ系の操作が一切できなかった**（Safari / Chrome / Zen）。
+      ブラウザが画像をドラッグ＆ドロップで掴んでいた。
+      `draggable={false}` ＋ `onDragStart` ＋ CSS（`-webkit-user-drag` / `user-select`）で止めた
+- [x] iPadにマウスを繋ぐと文字選択の青が出ていた（同じ直しで消える）
+- [x] **合成イベントでは再現しないこと**を記録した（`findings.md` 3-4）
+
 ## 6. 仕上げ
 - [x] README
 - [x] `findings.md`
