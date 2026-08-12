@@ -22,11 +22,11 @@ export const BUILTIN_REGISTRIES: RegistryConfig[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// ユーザー設定レジストリ（PROJECTS_ROOT/.unibridge-vpm-registries.json）
+// ユーザー設定レジストリ（~/.unibridge/vpm-registries.json）
 // ---------------------------------------------------------------------------
 
 function registriesFilePath(): string {
-  return path.join(config.projectsRoot, ".unibridge-vpm-registries.json");
+  return config.vpmRegistriesFile;
 }
 
 export function loadUserRegistries(): RegistryConfig[] {
@@ -39,6 +39,8 @@ export function loadUserRegistries(): RegistryConfig[] {
 }
 
 export function saveUserRegistries(registries: RegistryConfig[]): void {
+  // 置き場が ~/.unibridge に移ったので、親が無いことがある
+  fs.mkdirSync(path.dirname(registriesFilePath()), { recursive: true });
   fs.writeFileSync(registriesFilePath(), JSON.stringify(registries, null, 2));
 }
 

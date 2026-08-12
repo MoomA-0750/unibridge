@@ -62,11 +62,11 @@ type State = {
 
 // ---------------------------------------------------------------------------
 // 状態ファイル
-// PROJECTS_ROOT/.unibridge-state.json に現在のプロジェクトを永続化する
+// ~/.unibridge/state.json に現在のプロジェクトを永続化する
 // ---------------------------------------------------------------------------
 
 function stateFilePath(): string {
-  return path.join(config.projectsRoot, ".unibridge-state.json");
+  return config.stateFile;
 }
 
 function loadState(): State {
@@ -80,6 +80,8 @@ function loadState(): State {
 
 function saveState(state: State): void {
   try {
+    // 置き場が ~/.unibridge に移ったので、親が無いことがある
+    fs.mkdirSync(path.dirname(stateFilePath()), { recursive: true });
     fs.writeFileSync(stateFilePath(), JSON.stringify(state, null, 2), "utf-8");
   } catch (e) {
     console.error("[Projects] 状態ファイルの保存に失敗:", e);

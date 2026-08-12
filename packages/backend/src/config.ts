@@ -27,9 +27,39 @@ const _projectsRoot = resolveAbsolute(
     : path.join(os.homedir(), "UnityProjects"))
 );
 
+/**
+ * unibridge自身の設定・データの置き場。
+ *
+ * 以前は `PROJECTS_ROOT` 直下に `.unibridge-*` を4つ置いていたが、
+ * **リポジトリを並べているだけのディレクトリが散らかる**のと、
+ * ディレクトリ構造の違うWindowsでも同じルールにできることから
+ * ホーム直下に集約した（2026-08-12にユーザーが決定）。
+ * 旧い場所からの移行は `config-migration.ts` が起動時に行う。
+ *
+ * **Unityプロジェクトの中には置けない**（`.meta`が生えてアセット扱いになる）。
+ * この制約は移動後も変わらない。
+ */
+const _configDir = resolveAbsolute(
+  process.env.UNIBRIDGE_CONFIG_DIR ?? path.join(os.homedir(), ".unibridge")
+);
+
 export const config = {
   /** サーバーがListenするポート */
   port: Number(process.env.PORT ?? 3001),
+
+  /** unibridge自身の設定・データの置き場（既定 `~/.unibridge`） */
+  configDir: _configDir,
+
+  /** 選択中のプロジェクト等の状態 */
+  stateFile: resolveAbsolute(
+    process.env.STATE_FILE ?? path.join(_configDir, "state.json")
+  ),
+
+  /** ユーザーが追加したVPMレジストリ */
+  vpmRegistriesFile: resolveAbsolute(
+    process.env.VPM_REGISTRIES_FILE ??
+    path.join(_configDir, "vpm-registries.json")
+  ),
 
   /** Redis接続情報 */
   redis: {
@@ -76,21 +106,19 @@ export const config = {
    */
   projectsRoot: _projectsRoot,
 
-  /** プロジェクトごとのサムネイル画像を保存するディレクトリ */
+  /** プロジェクトごとのサムネイル画像を保存するディレクトリ（中は `<id>.png`） */
   thumbnailsDir: resolveAbsolute(
-    process.env.THUMBNAIL_DIR ?? path.join(_projectsRoot, ".unibridge-thumbnails")
+    process.env.THUMBNAIL_DIR ?? path.join(_configDir, "thumbnails")
   ),
 
   /**
-   * 操作履歴（書き込むジョブの前に対象ファイルを控える）の置き場所。
+   * 操作履歴（書き込むジョブの前に対象ファイルを控える）の置き場所。中は `<id>/`。
    *
    * **Unityプロジェクトの中には絶対に置かない**（`.meta` が生えてUnityが
-   * アセットとして取り込む事故になる）。PROJECTS_ROOT直下の隠しディレクトリは
-   * 各プロジェクトの外なのでこれに当たらず、サムネイル（.unibridge-thumbnails）と
-   * 同じ流儀でプロジェクト群と一緒に持ち運べる。
+   * アセットとして取り込む事故になる）。
    */
   historyDir: resolveAbsolute(
-    process.env.HISTORY_DIR ?? path.join(_projectsRoot, ".unibridge-history")
+    process.env.HISTORY_DIR ?? path.join(_configDir, "history")
   ),
 
   /**
@@ -150,6 +178,7 @@ export const config = {
 // 起動時ログ
 console.log("[Config] UNITY_EDITOR_PATH:", config.unityEditorPath);
 console.log("[Config] PROJECTS_ROOT    :", config.projectsRoot);
+console.log("[Config] CONFIG_DIR       :", config.configDir);
 console.log("[Config] THUMBNAIL_DIR    :", config.thumbnailsDir);
 console.log("[Config] SCREENSHOT_DIR   :", config.screenshotDir);
 console.log("[Config] HISTORY_DIR      :", config.historyDir);

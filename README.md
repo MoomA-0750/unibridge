@@ -109,9 +109,9 @@ podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis
 
 | 止めたいもの | やり方 | 補足 |
 |---|---|---|
-| **Unityだけ** | ヘッダの **「Unityを閉じる」** | メモリ約2GBが解放される。次の操作で自動的に起動し直す |
-| 同上（CLIから） | `curl -X POST localhost:3001/api/projects/current/close` | 画面を開いていないときはこちら |
-| 同上（放置） | 何もしない | 無操作10分（`UNITY_DAEMON_IDLE_MS`）で自動終了する |
+| **Unityだけ** | 何もしない | 無操作10分（`UNITY_DAEMON_IDLE_MS`）で自動終了し、メモリ約2GBが解放される。次の操作で自動的に起動し直す |
+| 同上（すぐ解放したい） | 別のプロジェクトを選ぶ | 選び直した時点で前のプロジェクトの常駐を落とす |
+| 同上（CLIから） | `curl -X POST localhost:3001/api/projects/current/close` | 画面には終了させるボタンを置いていない（自動終了に任せる方針のため）。APIは残してある |
 | **開発サーバー** | `pnpm dev` を実行した端末で **Ctrl+C** | backendとfrontendが両方止まる。**常駐Unityは道連れにならないことがある**（下の注意を参照） |
 | **Redis** | `pnpm docker:down` / `podman stop unibridge-redis` | Docker Composeの構成ではボリュームに保存されるので、積まれていたジョブは残る |
 
@@ -132,7 +132,8 @@ podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis
 - **開発サーバーを止めても常駐Unityが残ることがあります。** backendには終了時に常駐を
   片付ける処理が入っていません。同じ端末での `Ctrl+C` は同じプロセスグループに信号が届くので
   一緒に落ちることが多いのですが、`kill <pid>` で止めた場合や別セッションから起動していた場合は
-  残ります。**確実に解放したいときは先に「Unityを閉じる」を押してください**（約2GBのメモリ）。
+  残ります。**確実に解放したいときは先に
+  `curl -X POST localhost:3001/api/projects/current/close` を叩いてください**（約2GBのメモリ）。
 - アップロード中（数分かかります）は止めないでください。VRChat側に中途半端な状態が残ります。
 
 ### 繋がらないとき
@@ -156,6 +157,7 @@ podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis
 - `UNITY_EDITOR_PATH`: Unity.exe / unity-editor の実行ファイルパス
 - `PROJECTS_ROOT`: Unity プロジェクトが格納されているルートディレクトリ（この下の `Assets/` を持つディレクトリが一覧に出る）
 - `SCREENSHOT_DIR`: プレビュー画像とUnityが書く結果JSONの置き場所
+- `UNIBRIDGE_CONFIG_DIR`: unibridge自身の設定・データの置き場（デフォルト: `~/.unibridge`）
 - `REDIS_HOST`, `REDIS_PORT`: Redis の接続情報
 - `GITEA_BASE_URL`, `GITEA_TOKEN`: Gitea連携（使わない場合は未設定でよい）
 
@@ -166,11 +168,29 @@ podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis
 - `UNITY_DAEMON_REQUEST_TIMEOUT_MS`: 1操作あたりの上限（デフォルト: 300000 = 5分）
 
 操作履歴の設定:
-- `HISTORY_DIR`: 控えの置き場所（デフォルト: `PROJECTS_ROOT/.unibridge-history`）。**Unityプロジェクトの中には置かないこと**（`.meta` が生えるため）
+- `HISTORY_DIR`: 控えの置き場所（デフォルト: `~/.unibridge/history`）。**Unityプロジェクトの中には置かないこと**（`.meta` が生えるため）
 - `HISTORY_MAX_ENTRIES`: 保持する履歴の件数（デフォルト: 200）。超えた分は古い方から控えのファイルごと消える
 
 backendを別ホストで動かす場合のみ、frontend側に `UNIBRIDGE_BACKEND_ORIGIN` を設定します
 （既定は `http://127.0.0.1:3001`）。
+
+### 設定・データの置き場（`~/.unibridge/`）
+
+unibridge自身が作るファイルはホーム直下にまとまっています。**Unityプロジェクトの中には
+置きません**（`.meta` が生えてUnityがアセットとして取り込んでしまうため）。
+
+```text
+~/.unibridge/
+├── history/<プロジェクトID>/   操作履歴の控え（HISTORY_DIR）
+├── thumbnails/<プロジェクトID>.png  プロジェクトのサムネイル（THUMBNAIL_DIR）
+├── state.json                  選択中のプロジェクト（STATE_FILE）
+└── vpm-registries.json         追加したVPMレジストリ（VPM_REGISTRIES_FILE）
+```
+
+2026-08-12より前は `PROJECTS_ROOT` 直下に `.unibridge-*` という名前で置いていました。
+**旧い場所にファイルが残っていれば、起動時に自動で移します**（コピーしてから消すので、
+途中で失敗しても元が残ります。移行先に既に同名のものがある場合は混ぜずに旧い方を残し、
+ログに出します）。
 
 ## Unity 側の準備
 
@@ -286,8 +306,8 @@ pull・チェックアウト・ファイルのアップロードは落としま�
 （落ちたことはヘッダのステータス表示に出て、次の操作で起動し直されます）。
 
 戻るときはヘッダの「← プロジェクト一覧」か、ブラウザの戻るボタン。
-常駐は10分無操作で自動終了しますが、約2GB使うのですぐ解放したい場合は
-ヘッダの **「Unityを閉じる」** を使ってください。
+Unityを終了させる操作は画面には置いていません（常駐は10分無操作で自動終了し、
+別のプロジェクトを選んだ時点でも落ちます）。
 
 タイリングレイアウトの仕組みは両画面で共通です（`DockviewShell` にパネルの集合を渡す形）。
 

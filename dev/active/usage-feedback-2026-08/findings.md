@@ -118,6 +118,82 @@ ProjectPanelだけ移行から漏れていた。結果、dockviewのタブに「
 他と同じ形にして、`Panel.tsx` と `.panel*` / `.disabledNote` のCSSを削除した
 （他に参照は無し。`eslint` の `jsx-a11y` 警告も一緒に消えた）。
 
+## 8. 「すべて更新」の実走で、直したはずの側にバグが出た
+
+控え: `~/backup-verify/vpm-update-all-2026-08-12/`（`Packages/` 丸ごと 6619ファイル・95MB）。
+`Packages/` はgit管理下だが**44件の未コミット変更がある**ので、`git checkout` では
+検証前に戻せない。コピーで控えた。
+
+1回目の実走:
+
+```
+[vrc-get] vrc-get upgrade nadena.dev.modular-avatar 1.18.1 …
+upgraded nadena.dev.modular-avatar to 1.18.1
+upgraded nadena.dev.ndmf to 1.14.4          ← 依存として一緒に上がった
+[vrc-get] vrc-get upgrade nadena.dev.ndmf 1.14.4 …
+nothing to do
+[失敗] nadena.dev.ndmf: Command failed: …   ← 成功しているのに失敗と報告
+```
+
+**vrc-getは「nothing to do」を非ゼロで返す。** 1件更新すると依存も一緒に上がるので、
+素直にループすると**上がりきったものを失敗として報告する**。直したばかりの
+「成功を失敗と表示する」のと同じ種類の嘘を、自分で作っていた。
+
+対策は**1件終わるごとに `outdated` を引き直し、残りから外す**こと。
+メッセージの文面（"nothing to do"）で判定すると文面が変わったときに壊れる。
+
+控えから戻して再実行:
+
+```
+{"success":true,
+ "updated":[{"id":"nadena.dev.ndmf","version":"1.14.4"},
+            {"id":"nadena.dev.modular-avatar","version":"1.18.1"}],
+ "failed":[], "unresolved":[7件]}
+```
+
+依存で一緒に上がる経路も手で確認した（`modular-avatar` を単体で更新 → その後の
+`outdated` が `[]` → `ndmf` は残りから外れる、が成立する）。
+実行後の `/api/vpm/status` は `更新可能 0 / 未照合 7 / インストール済み 11`。
+
+## 9. 設定ファイルの `~/.unibridge/` への移行（S2）
+
+構造は平らにした。履歴もサムネイルも**中で既にプロジェクト別に分かれている**ので、
+さらに `projects/<id>/` で切ると二重になる。
+
+```text
+~/.unibridge/
+├── history/<id>/            （旧 PROJECTS_ROOT/.unibridge-history）
+├── thumbnails/<id>.png      （旧 .unibridge-thumbnails）
+├── state.json               （旧 .unibridge-state.json）
+└── vpm-registries.json      （旧 .unibridge-vpm-registries.json）
+```
+
+移行は起動時に自動。**コピー → 中身の一致を確認 → 旧い方を消す**の順で、
+移動（rename）は使わない。履歴は「戻せる」ことが売りなので、
+移行の途中で落ちて失うと機能そのものが嘘になる。
+
+実機（gco）での結果: 47件の履歴・3件のサムネイル・状態・レジストリがすべて移り、
+旧い場所の4つは消えた。移行後に `GET /api/history` が47件を返し、
+サムネイルは200、レジストリ一覧も3件のままであることを確認した。
+
+一時ディレクトリでの4通りの確認:
+
+| 状況 | 結果 |
+|---|---|
+| まっさら（旧いものが無い） | 何もしない。`~/.unibridge`も作らない |
+| 旧い場所にある | 移して旧い方を消す |
+| もう一度呼ぶ | 何も起きない（冪等） |
+| 新旧どちらもある | **混ぜずに旧い方を残し**、警告を出す |
+
+`saveState`・`saveUserRegistries` は書き込み前に親ディレクトリを作る
+（以前の親は`PROJECTS_ROOT`で必ず存在したが、`~/.unibridge`は無いことがある）。
+
+### 手順の反省
+
+`tsx watch` が動いたままbackendのコードを保存したため、**控えを取る前に
+移行が走った**。コピー → 確認 → 削除の順にしてあったので実害は無かったが、
+「置き場を変える」類の変更をする時は先にdevサーバーを止めること。
+
 ## 7. 環境の確認（S1・S2の前提）
 
 - **プロジェクトを切り替えても常駐Unityはその場では落ちない。**

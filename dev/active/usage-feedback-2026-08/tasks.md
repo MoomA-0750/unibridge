@@ -10,26 +10,31 @@
 - [x] Gitでないプロジェクトを500ではなく状態として返すようにした
 - [x] Hierarchyの行を右端まで押せるようにした
 - [x] プロジェクトパネルの二重の枠を他とそろえた（`Panel`とCSSを削除）
-- [ ] **「すべて更新」の実走検証**（plum-avatar-testproj: ndmf 1.14.1→1.14.4 /
-      modular-avatar 1.17.1→1.18.1。プロジェクトを書き換えるのでユーザーの合図待ち）
+- [x] **「すべて更新」の実走検証**（`findings.md` 8章）。
+      **検証で自分の直しのバグが出た**（依存として一緒に上がったものを
+      名指しで更新しようとして「nothing to do」で失敗扱い）。直して再検証済み
 
-## S1. 「Unityを閉じる」の廃止（決定済み D1）
-- [ ] `ProjectWorkspace.tsx` からボタンと `closeAndLeave` を削除
-- [ ] `PUT /api/projects/current` で、**別のプロジェクトに切り替わる時は常駐を落とす**
-      （今は次にUnityを使う時まで遅延している。ユーザーの言う「落としてよい場面」に合わせる）
-- [ ] `POST /api/projects/current/close` はAPIとして残す（画面からは呼ばなくなるだけ）
-- [ ] 「←プロジェクト一覧」の文言を、Unityが残ることが分かる形にするか検討
-- [ ] 検証: 戻ってもUnityが生きていること／10分で落ちること／切り替えで落ちること
+## S1. 「Unityを閉じる」の廃止（決定済み D1）— 完了（`acb57f9`）
+- [x] `ProjectWorkspace.tsx` からボタンと `closeAndLeave` を削除
+- [x] `PUT /api/projects/current` で、**別のプロジェクトに切り替わる時は常駐を落とす**
+- [x] `POST /api/projects/current/close` はAPIとして残す（画面からは呼ばなくなるだけ）
+- [x] 検証: 切り替えた直後に `state: stopped` になること（実機）
+- [x] README の停止手順を書き換え
+- [ ] 「←プロジェクト一覧」の文言は変えていない（Unityが残ることを画面から読めるようにするか、
+      ヘッダの常駐ステータス表示で足りるかは、しばらく使ってから判断する）
 
 ## S2. 設定ファイルを `~/.unibridge/` へ（決定済み D2）
-- [ ] Q1・Q2を決める（`plan.md` 3章）
-- [ ] `config.ts` の `historyDir` / `thumbnailsDir` の既定値を変更
-- [ ] `projects/meta.ts`（`.unibridge-state.json`）の置き場を変更
-- [ ] `vpm/registry.ts`（`.unibridge-vpm-registries.json`）の置き場を変更
-- [ ] 移行処理: 旧 `PROJECTS_ROOT` 直下の4つを**コピーしてから消す**
-- [ ] 環境変数での上書きは今までどおり効くこと
-- [ ] 検証: 移行後に履歴から巻き戻せること・サムネイルが出ること・
-      レジストリ一覧が消えていないこと
+- [x] Q1: **平らに置く**（`history/<id>/` `thumbnails/<id>.png` `state.json`
+      `vpm-registries.json`）。履歴もサムネイルも中でプロジェクト別に分かれているので、
+      さらに `projects/<id>/` で切ると二重になる
+- [x] Q2: **起動時に自動**。コピー → 中身の一致を確認 → 旧い方を消す
+- [x] `config.ts`: `configDir` を足し、`historyDir` / `thumbnailsDir` の既定値を変更
+- [x] `projects/manager.ts`（状態）/ `vpm/registry.ts`（レジストリ）の置き場を変更
+- [x] `config-migration.ts`: 旧 `PROJECTS_ROOT` 直下の4つを**コピーしてから消す**
+- [x] 環境変数での上書き（`UNIBRIDGE_CONFIG_DIR` ほか）
+- [x] 検証: 実機の47件の履歴・サムネイル・レジストリが移行後も読めること
+- [x] 検証: まっさら／移行あり／二度目（冪等）／新旧どちらもある、の4通り
+- [x] README に置き場と移行の説明を追加
 
 ## S3. パネルを出す導線／同じパネルを複数枚
 - [ ] Q3・Q4を決める

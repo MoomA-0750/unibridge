@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { config } from "./config.js";
+import { migrateLegacyConfigLocations } from "./config-migration.js";
 import { jobsRouter } from "./routes/jobs.js";
 import { previewRouter } from "./routes/preview.js";
 import { filesRouter } from "./routes/files.js";
@@ -84,6 +85,10 @@ app.route("/api/history", historyRouter);
 // ---------------------------------------------------------------------------
 // 起動
 // ---------------------------------------------------------------------------
+
+// 旧い置き場（PROJECTS_ROOT直下の .unibridge-*）から ~/.unibridge/ へ移す。
+// **状態ファイルを読む前に済ませる**（getCurrentProject が新しい場所を見るため）
+migrateLegacyConfigLocations();
 
 // BullMQ ワーカーを同プロセスで起動（開発時はシンプルにまとめる）
 startWorker();
