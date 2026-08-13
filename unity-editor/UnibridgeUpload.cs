@@ -295,7 +295,7 @@ public static class UnibridgeUpload
         // ここから DeleteAvatar を await する余地は無いので、採番したidを
         // 結果JSONに載せてbackendに後始末（DeleteAvatarRecord）を任せる
         result.orphanRecordId = reservedRecordId ?? "";
-        SetFail("timeout", $"処理が {timeoutSeconds} 秒を超えました");
+        SetFail("timeout", $"Timed out after {timeoutSeconds} seconds");
         Finish();
     }
 
@@ -309,7 +309,7 @@ public static class UnibridgeUpload
 
         if (phase != "prepare" && phase != "execute")
         {
-            SetFail("internal_error", $"-uploadPhase は prepare か execute です: {phase}");
+            SetFail("internal_error", $"-uploadPhase must be prepare or execute: {phase}");
             return;
         }
 
@@ -320,7 +320,7 @@ public static class UnibridgeUpload
         if (!SupportedTargets.Contains(buildTarget))
         {
             SetFail("unsupported_build_target",
-                    $"VRChatが受け付けないビルドターゲットです: {buildTarget}（起動時に -buildTarget で指定してください）");
+                    $"Build target not accepted by VRChat: {buildTarget} (pass it with -buildTarget at startup)");
             return;
         }
 
@@ -330,12 +330,12 @@ public static class UnibridgeUpload
 
         if (targetGo.GetComponent<VRCAvatarDescriptor>() == null)
         {
-            SetFail("no_descriptor", $"VRCAvatarDescriptorが付いていません: {targetGo.name}");
+            SetFail("no_descriptor", $"No VRCAvatarDescriptor on: {targetGo.name}");
             return;
         }
         if (!targetGo.TryGetComponent<PipelineManager>(out var pipelineManager))
         {
-            SetFail("no_pipeline_manager", $"PipelineManagerが付いていません: {targetGo.name}");
+            SetFail("no_pipeline_manager", $"No PipelineManager on: {targetGo.name}");
             return;
         }
 
@@ -344,12 +344,12 @@ public static class UnibridgeUpload
         // ネイティブのファイル保存ダイアログが開いて無応答のまま止まる
         if (string.IsNullOrEmpty(scene.path))
         {
-            SetFail("scene_unsaved", "シーンが未保存です。ファイルとして保存してから実行してください");
+            SetFail("scene_unsaved", "The scene has never been saved. Save it as a file and try again");
             return;
         }
         if (scene.isDirty)
         {
-            SetFail("scene_unsaved", $"シーンに未保存の変更があります: {scene.path}");
+            SetFail("scene_unsaved", $"The scene has unsaved changes: {scene.path}");
             return;
         }
 
@@ -375,7 +375,7 @@ public static class UnibridgeUpload
             catch (Exception e)
             {
                 SetFail("remote_not_found",
-                        $"blueprintId {blueprintId} のアバターをVRChat側で見つけられません: {e.Message}");
+                        $"No avatar on VRChat for blueprintId {blueprintId}: {e.Message}");
                 return;
             }
 
@@ -395,7 +395,7 @@ public static class UnibridgeUpload
             };
             if (!owned)
             {
-                SetFail("not_owner", $"blueprintId {blueprintId} は他のユーザーのアバターです");
+                SetFail("not_owner", $"blueprintId {blueprintId} belongs to another user");
                 return;
             }
         }
@@ -420,7 +420,7 @@ public static class UnibridgeUpload
         // --- 確認を経ていないリクエストは通さない（決定1・2）-------------------
         if (!GetFlag("-uploadAgreed"))
         {
-            SetFail("not_agreed", "著作権所有の同意が確認できません（-uploadAgreed 1 が必要です）");
+            SetFail("not_agreed", "The copyright agreement was not confirmed (-uploadAgreed 1 is required)");
             return;
         }
         if (overwrite)
@@ -428,14 +428,14 @@ public static class UnibridgeUpload
             if (!GetFlag("-uploadAllowOverwrite"))
             {
                 SetFail("overwrite_not_allowed",
-                        $"既存のアバター「{result.remote.name}」への上書きになります。確認の上で許可してください");
+                        $"This would overwrite the existing avatar '{result.remote.name}'. Confirm and allow it first");
                 return;
             }
             string expected = GetArg("-uploadExpectedBlueprintId");
             if (string.IsNullOrWhiteSpace(expected) || expected != pipelineManager.blueprintId)
             {
                 SetFail("blueprint_mismatch",
-                        $"上書き対象のidが一致しません（指定: {expected ?? "(なし)"} / 実際: {pipelineManager.blueprintId}）");
+                        $"The overwrite target id does not match (given: {expected ?? "(none)"} / actual: {pipelineManager.blueprintId})");
                 return;
             }
         }
@@ -443,17 +443,17 @@ public static class UnibridgeUpload
         UploadInfo info = LoadUploadInfo();
         if (!overwrite && string.IsNullOrWhiteSpace(info.name))
         {
-            SetFail("missing_name", "新規作成にはアバター名が必要です");
+            SetFail("missing_name", "Creating a new avatar requires a name");
             return;
         }
         if (!overwrite && string.IsNullOrWhiteSpace(info.thumbnailPath))
         {
-            SetFail("missing_thumbnail", "新規作成にはサムネイル画像が必要です");
+            SetFail("missing_thumbnail", "Creating a new avatar requires a thumbnail image");
             return;
         }
         if (!string.IsNullOrWhiteSpace(info.thumbnailPath) && !File.Exists(info.thumbnailPath))
         {
-            SetFail("missing_thumbnail", $"サムネイル画像が見つかりません: {info.thumbnailPath}");
+            SetFail("missing_thumbnail", $"Thumbnail image not found: {info.thumbnailPath}");
             return;
         }
 
@@ -461,7 +461,7 @@ public static class UnibridgeUpload
         IVRCSdkAvatarBuilderApi builder = await AcquireBuilder();
         if (builder == null)
         {
-            SetFail("builder_unavailable", "VRChat SDKのビルダーを取得できませんでした");
+            SetFail("builder_unavailable", "Could not obtain the VRChat SDK builder");
             return;
         }
 
@@ -497,7 +497,7 @@ public static class UnibridgeUpload
                 result.recordMs = sw.ElapsedMilliseconds - t0;
                 if (string.IsNullOrWhiteSpace(created.ID))
                 {
-                    SetFail("upload_failed", "アバターIDの採番に失敗しました");
+                    SetFail("upload_failed", "Failed to reserve an avatar ID");
                     return;
                 }
                 avatar = created;
@@ -522,7 +522,7 @@ public static class UnibridgeUpload
                 result.agreeMs = sw.ElapsedMilliseconds - t0;
                 if (!agreed)
                 {
-                    SetFail("agreement_failed", "著作権所有の同意をVRChatへ送れませんでした");
+                    SetFail("agreement_failed", "Could not send the copyright agreement to VRChat");
                     return;
                 }
                 Debug.Log($"{Tag} step agreed {pipelineManager.blueprintId}");
@@ -548,7 +548,7 @@ public static class UnibridgeUpload
                 result.buildMs = sw.ElapsedMilliseconds - t0;
                 if (string.IsNullOrWhiteSpace(bundlePath) || !File.Exists(bundlePath))
                 {
-                    SetFail("build_failed", "アセットバンドルが出力されませんでした");
+                    SetFail("build_failed", "No asset bundle was produced");
                     return;
                 }
                 result.bundleBytes = new FileInfo(bundlePath).Length;
@@ -644,7 +644,7 @@ public static class UnibridgeUpload
         string id = GetArg("-uploadAvatarId");
         if (string.IsNullOrWhiteSpace(id))
         {
-            SetFail("internal_error", "-uploadAvatarId が指定されていません");
+            SetFail("internal_error", "-uploadAvatarId was not specified");
             return;
         }
         result.blueprintId = id;
@@ -658,7 +658,7 @@ public static class UnibridgeUpload
         }
         catch (Exception e)
         {
-            SetFail("internal_error", $"レコード {id} を削除できませんでした: {e.Message}");
+            SetFail("internal_error", $"Could not delete record {id}: {e.Message}");
             return;
         }
         Debug.Log($"{Tag} step record-deleted {id}");
@@ -682,13 +682,13 @@ public static class UnibridgeUpload
             Scene active = SceneManager.GetActiveScene();
             if (!active.IsValid())
             {
-                SetFail("scene_not_found", "-scenePath が指定されておらず、開いているシーンもありません");
+                SetFail("scene_not_found", "-scenePath was not given and no scene is open");
                 return false;
             }
             if (string.IsNullOrEmpty(active.path))
             {
                 SetFail("scene_unsaved",
-                        "開いているシーンが未保存です。-scenePath で保存済みのシーンを指定してください");
+                        "The open scene has unsaved changes. Point -scenePath at a saved scene");
                 return false;
             }
             scene = active;
@@ -702,12 +702,12 @@ public static class UnibridgeUpload
         }
         catch (Exception e)
         {
-            SetFail("scene_not_found", $"シーンを開けません: {scenePath} ({e.Message})");
+            SetFail("scene_not_found", $"Cannot open scene: {scenePath} ({e.Message})");
             return false;
         }
         if (!scene.IsValid())
         {
-            SetFail("scene_not_found", $"シーンを開けません: {scenePath}");
+            SetFail("scene_not_found", $"Cannot open scene: {scenePath}");
             return false;
         }
         result.scenePath = scene.path;
@@ -729,13 +729,13 @@ public static class UnibridgeUpload
         {
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
             {
-                SetFail("no_target", $"GlobalObjectIdのパースに失敗: {targetId}");
+                SetFail("no_target", $"Failed to parse GlobalObjectId: {targetId}");
                 return false;
             }
             go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (go == null)
             {
-                SetFail("no_target", $"指定されたGameObjectが見つかりません: {targetId}");
+                SetFail("no_target", $"The specified GameObject was not found: {targetId}");
                 return false;
             }
             result.targetId = targetId;
@@ -755,7 +755,7 @@ public static class UnibridgeUpload
                     : root.transform.Find(string.Join("/", parts.Skip(1)))?.gameObject;
             if (go == null)
             {
-                SetFail("no_target", $"指定されたGameObjectが見つかりません: {targetPath}");
+                SetFail("no_target", $"The specified GameObject was not found: {targetPath}");
                 return false;
             }
             result.targetName = go.name;
@@ -771,14 +771,14 @@ public static class UnibridgeUpload
 
         if (avatars.Length == 0)
         {
-            SetFail("no_target", $"シーンにアバター（VRCAvatarDescriptor）がありません: {scene.path}");
+            SetFail("no_target", $"No avatar (VRCAvatarDescriptor) in the scene: {scene.path}");
             return false;
         }
         if (avatars.Length > 1)
         {
             result.candidates = avatars.Select(d => d.name).ToArray();
             SetFail("ambiguous_target",
-                    $"アバターが複数あります（{string.Join(", ", result.candidates)}）。-targetId で指定してください");
+                    $"The scene has more than one avatar ({string.Join(", ", result.candidates)}). Pick one with -targetId");
             return false;
         }
 
@@ -801,7 +801,7 @@ public static class UnibridgeUpload
 
         if (!ConfigManager.RemoteConfig.IsInitialized())
         {
-            SetFail("not_logged_in", "VRChatのRemoteConfigを初期化できませんでした（ネットワークを確認してください）");
+            SetFail("not_logged_in", "Could not initialize VRChat RemoteConfig (check your network)");
             return false;
         }
         Debug.Log($"{Tag} remote config initialized");
@@ -820,7 +820,7 @@ public static class UnibridgeUpload
             if (!ApiCredentials.Load())
             {
                 SetFail("not_logged_in",
-                        "VRChatの資格情報がありません。UnityのGUIを開き、VRChat SDKのControl Panelからログインしてください");
+                        "No VRChat credentials. Open Unity's GUI and log in from the VRChat SDK Control Panel");
                 return false;
             }
 
@@ -834,13 +834,13 @@ public static class UnibridgeUpload
 
             if (!done.Task.IsCompleted)
             {
-                SetFail("not_logged_in", "VRChatへのログイン確認がタイムアウトしました");
+                SetFail("not_logged_in", "Timed out while checking the VRChat login");
                 return false;
             }
             string error = done.Task.Result;
             if (error != null)
             {
-                SetFail("not_logged_in", $"VRChatへのログインを復元できません: {error}。UnityのGUIから入れ直してください");
+                SetFail("not_logged_in", $"Could not restore the VRChat login: {error}. Log in again from Unity's GUI");
                 return false;
             }
         }
@@ -852,7 +852,7 @@ public static class UnibridgeUpload
 
         if (!result.canPublishAvatars)
         {
-            SetFail("cannot_publish", "このアカウントにはアバターを公開する権限がありません");
+            SetFail("cannot_publish", "This account is not allowed to publish avatars");
             return false;
         }
         return true;
@@ -990,6 +990,22 @@ public static class UnibridgeUpload
     // 終了処理
     // -------------------------------------------------------------------------
 
+    /// <summary>
+    /// 失敗を記録する。`message` は `result.error` として画面の「詳細」行に出る。
+    ///
+    /// **`message` は英語で書くこと**（2026-08-13に決めた。`dev/active/i18n/findings.md` 5章）。
+    /// 画面は「詳細（この行）」「SDKのバリデーション内訳」「案内（`upload.err.&lt;code&gt;`）」の
+    /// 3段で、日英の切り替えが効くのは案内だけ。詳細は Unity と VRChat SDK の状態を
+    /// 中継する診断用の行で、`e.Message` や SDK のログ抜粋のように**元から英語で
+    /// 翻訳できないものが同じ行に混ざる**ため、ここだけ日本語にしても揃わない。
+    ///
+    /// 辞書に寄せる案（コード＋値にして frontend で組み立てる）は採らなかった。
+    /// 上記の理由で完成しない上に、`SetFail` を1つ足すたびに ja/en 2つの辞書エントリが
+    /// 要る。C#はこのリポジトリで辞書から最も遠く、抜けると詳細そのものが消える
+    /// （案内の fallback に落ちる）。英語なら最悪でも情報は残る。
+    ///
+    /// 埋め込んだ値（名前・パス・blueprintId）は消さないこと。そちらが本体。
+    /// </summary>
     private static void SetFail(string code, string message)
     {
         if (finished || !string.IsNullOrEmpty(result.errorCode)) return;

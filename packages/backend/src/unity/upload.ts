@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import type { OnLog } from "../logs/bus.js";
 import { extractUnityLogIssues } from "./log.js";
 import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
 
@@ -255,7 +256,7 @@ export type PrepareOptions = {
 
 export async function runUploadPrepare(
   options: PrepareOptions,
-  onLog: (line: string) => void
+  onLog: OnLog
 ): Promise<UploadRunOutcome> {
   const resultPath = resultPathFor("prepare");
   const timeoutMs = config.upload.prepareTimeoutMs;
@@ -306,7 +307,7 @@ export type ExecuteOptions = {
 
 export async function runUploadExecute(
   options: ExecuteOptions,
-  onLog: (line: string) => void
+  onLog: OnLog
 ): Promise<UploadRunOutcome[]> {
   const info = options.info ?? {};
   const infoPath = writeUploadInfo(info, onLog);
@@ -370,7 +371,10 @@ export async function runUploadExecute(
     outcomes.push(outcome);
 
     if (!outcome.result?.ok) {
-      onLog(`[Upload] ${buildTarget} で失敗したため、残りのプラットフォームは実行しません`);
+      onLog(
+        `[Upload] ${buildTarget} で失敗したため、残りのプラットフォームは実行しません`,
+        "warn"
+      );
       break;
     }
 
@@ -392,7 +396,7 @@ async function runExecuteOnce(
   infoPath: string,
   allowOverwrite: boolean,
   expectedBlueprintId: string,
-  onLog: (line: string) => void
+  onLog: OnLog
 ): Promise<UploadRunOutcome> {
   const resultPath = resultPathFor("execute", buildTarget);
   const timeoutMs = config.upload.executeTimeoutMs;
@@ -425,6 +429,10 @@ async function runExecuteOnce(
         "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
       ],
     },
+    // Unityの生出力はレベルを付けずに流す。失敗は直後の finishOutcome が
+    // `[Upload] execute 失敗: …` として error で出すので、ここで
+    // `[UnibridgeUpload] <code>:` を拾うと同じ失敗が2回エラーとして並ぶ
+    // （`log-panel/findings.md` 4章と同じ壊れ方）
     (line) => {
       tracker.observe(line);
       onLog(line);
@@ -436,7 +444,7 @@ async function runExecuteOnce(
   // 後始末。結果JSONが書けていればそこに、書く前に死んでいればログに答えがある
   const orphan = outcome.result ? outcome.result.orphanRecordId : tracker.orphanId();
   if (orphan) {
-    onLog(`[Upload] 中断で残ったアバターレコード ${orphan} を削除します`);
+    onLog(`[Upload] 中断で残ったアバターレコード ${orphan} を削除します`, "warn");
     await deleteAvatarRecord(orphan, onLog);
 
     // Unityは採番と同時に PipelineManager へidを入れ、ビルドの途中でSDKが
@@ -447,7 +455,8 @@ async function runExecuteOnce(
       onLog(
         `[Upload] シーンに ${orphan} が書き込まれたまま残っている可能性があります。` +
           `次のアップロードが「アバターが存在しない」になる場合は、` +
-          `対象の Blueprint ID を空にしてからやり直してください`
+          `対象の Blueprint ID を空にしてからやり直してください`,
+        "warn"
       );
     }
   }
@@ -461,7 +470,7 @@ async function runExecuteOnce(
 
 export async function deleteAvatarRecord(
   avatarId: string,
-  onLog: (line: string) => void
+  onLog: OnLog
 ): Promise<UploadRunOutcome> {
   const resultPath = resultPathFor("delete-record");
   const timeoutMs = config.upload.deleteRecordTimeoutMs;
@@ -489,7 +498,10 @@ export async function deleteAvatarRecord(
   if (!outcome.result?.ok) {
     // ここで失敗すると空のレコードがVRChat側に残る。ジョブは失敗させず
     // 記録だけ残す（アップロード自体の結果を上書きしてしまわないため）
-    onLog(`[Upload] レコード ${avatarId} を削除できませんでした。VRChat側に残っている可能性があります`);
+    onLog(
+      `[Upload] レコード ${avatarId} を削除できませんでした。VRChat側に残っている可能性があります`,
+      "warn"
+    );
   }
   return outcome;
 }
@@ -512,7 +524,7 @@ function unityTimeoutSeconds(timeoutMs: number): number {
  */
 function writeUploadInfo(
   info: UploadInfo,
-  onLog: (line: string) => void,
+  onLog: OnLog,
   /** ファイル名の接尾辞。1回のexecuteで複数のinfoを書き分けるときに使う */
   suffix?: string
 ): string {
@@ -555,7 +567,7 @@ function finishOutcome(
   run: { exitCode: number; timedOut: boolean },
   phase: string,
   buildTarget: UploadBuildTarget | undefined,
-  onLog: (line: string) => void
+  onLog: OnLog
 ): UploadRunOutcome {
   const result = readUploadResult(phase, buildTarget);
 
@@ -565,12 +577,12 @@ function finishOutcome(
       return { buildTarget, exitCode: run.exitCode, timedOut: run.timedOut, result };
     }
 
-    onLog(`[Upload] ${phase} 失敗: ${result.errorCode} — ${result.error}`);
+    onLog(`[Upload] ${phase} 失敗: ${result.errorCode} — ${result.error}`, "error");
     // SDKが握り潰した理由をログから拾えていたら、そのまま進捗ログにも出す。
     // 「失敗の理由を握り潰さない」（Phase 0以来の方針）はUIに出す前に
     // ジョブのログで成立させておく
     for (const issue of result.logIssues ?? []) {
-      onLog(`[Upload] 理由: ${issue}`);
+      onLog(`[Upload] 理由: ${issue}`, "error");
     }
     return {
       buildTarget,
@@ -582,11 +594,12 @@ function finishOutcome(
   }
 
   const excerpt = extractUnityLogExcerpt(logPathFor(phase, buildTarget));
-  for (const line of excerpt.lines) onLog(line);
+  for (const line of excerpt.lines) onLog(line, "error");
   onLog(
     run.timedOut
       ? `[Upload] ${phase} はタイムアウトで強制終了しました（結果JSONは書かれていません）`
-      : `[Upload] ${phase} は結果JSONを書く前に終了しました (exitCode=${run.exitCode})`
+      : `[Upload] ${phase} は結果JSONを書く前に終了しました (exitCode=${run.exitCode})`,
+    "error"
   );
 
   return {
