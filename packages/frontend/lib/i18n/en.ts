@@ -842,6 +842,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.bad_scene_path":
     "{path} is not a usable scene path (must be under Assets/ and end with .unity)",
   "error.scene_exists": "{path} already exists",
+  "error.unity_project_locked":
+    "Another Unity (pid {pid}) already has this project open. Close it and try again",
   "error.project_create_sdk_missing":
     "vrc-get reported success but {id} is not in Packages/",
   "error.vrcget_repo_list_failed": "Could not get the repository list from vrc-get",

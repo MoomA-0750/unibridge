@@ -59,6 +59,7 @@ export type ApiErrorCode =
   | "vrcget_repo_list_failed"
   | "registry_fetch_failed"
   | "unity_start_failed"
+  | "unity_project_locked"
   | "revert_outside_project"
   | "revert_blocked"
   | "revert_reread_failed"
@@ -126,6 +127,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
   unity_start_failed: "Failed to start Unity (no pid)",
+  unity_project_locked:
+    "Another Unity (pid {pid}) already has this project open. Close it and try again",
   revert_outside_project: "That points outside the project: {path}",
   revert_blocked: "Cannot revert: {reason}",
   revert_reread_failed: "Could not re-read the restored file: {path}",

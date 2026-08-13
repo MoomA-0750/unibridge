@@ -1,4 +1,4 @@
-import { spawn } from "child_process";
+import { execFileSync, spawn } from "child_process";
 import { CodedError } from "../api-errors";
 import fs from "fs";
 import net from "net";
@@ -236,6 +236,23 @@ function clearPersisted(): void {
  * これが無いと、開発中にbackendを再起動するたびに2GBのUnityが無主のまま残り、
  * 同じプロジェクトでの次の起動がUnityのロックファイルで失敗する。
  */
+/**
+ * 状態ファイルに残っている常駐を読む（**生きているものだけ**）。
+ *
+ * `adoptPersisted` と違って「使えるか」は見ない。落とす相手を探すためのもので、
+ * プロジェクトが違っても古くても、生きているなら落とす対象になる。
+ */
+function readPersistedDaemon(): DaemonState | null {
+  let saved: PersistedState;
+  try {
+    saved = JSON.parse(fs.readFileSync(stateFilePath(), "utf-8")) as PersistedState;
+  } catch {
+    return null;
+  }
+  if (!saved.unityPid || !isProcessAlive(saved.unityPid)) return null;
+  return { ...saved, idleTimer: null };
+}
+
 async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<DaemonState | null> {
   let saved: PersistedState;
   try {
@@ -269,11 +286,80 @@ async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<
   return { ...saved, idleTimer: null };
 }
 
+/**
+ * そのプロジェクトのロックファイルを掴んでいるUnityを探す。
+ *
+ * **記録が消えても現物は残る**ので、最後の砦としてOSに聞く。
+ * `Temp/UnityLockfile` を開いているプロセスを `lsof` で引く
+ * （`pgrep -f` は自分自身のコマンドラインに当たる事故があるので使わない。
+ * `unity/process.ts` の `findUnityPidByLockfile` と同じ理由・同じ方法）。
+ *
+ * @returns 掴んでいるプロセスと、**それがunibridgeの起動した常駐かどうか**
+ */
+function findLockHolder(
+  projectPath: string
+): { pid: number; ours: boolean } | null {
+  if (os.platform() === "win32") return null;
+  const lockfile = path.join(projectPath, "Temp", "UnityLockfile");
+  let pid = 0;
+  try {
+    const out = execFileSync("lsof", ["-t", lockfile], {
+      encoding: "utf-8",
+      timeout: 5000,
+    });
+    pid = Number(out.split(/\s+/).find((t) => Number(t) > 0));
+  } catch {
+    // lsofが無い / 誰も開いていない
+    return null;
+  }
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+
+  // **人が開いたUnityを勝手に落とさない。** 落としていいのは
+  // うちが `-executeMethod UnibridgeTools.StartDaemon` で起動したものだけ
+  let args = "";
+  try {
+    args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], {
+      encoding: "utf-8",
+      timeout: 5000,
+    });
+  } catch {
+    // 読めなければ「うちのではない」側に倒す（消さない方に倒す）
+  }
+  return { pid, ours: args.includes("UnibridgeTools.StartDaemon") };
+}
+
 async function launch(
   projectPath: string,
   toolsStamp: string,
   onLog?: OnLog
 ): Promise<DaemonState> {
+  // **起動する前に、そのプロジェクトが既に開かれていないか確かめる。**
+  //
+  // 開かれているまま起動すると、Unityは
+  // 「It looks like another Unity instance is running with this project open」で
+  // **`abort()` する**。SIGKILLされるのと違い、これはmacOSにクラッシュとして
+  // 記録され、以降Unityを開くたびに「前回異常終了しました」のダイアログが出る。
+  // ここで気づけば、そのダイアログを出さずに済む
+  const holder = findLockHolder(projectPath);
+  if (holder?.ours) {
+    // うちが起動した常駐が記録から外れて残っていた（backendの再起動など）。
+    // 落として構わない
+    reportLog(
+      "unity",
+      `[UnityDaemon] 記録に無い常駐が残っていたので落とします (pid=${holder.pid})`,
+      "warn"
+    );
+    forceKill({ unityPid: holder.pid, launcherPid: 0 });
+    // ロックが外れるのを少しだけ待つ（外れないまま起動するとabortする）
+    for (let i = 0; i < 50 && isProcessAlive(holder.pid); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  } else if (holder) {
+    // 人がUnity Hubから開いている等。**勝手に落とさない**し、
+    // 起動して落ちるのでもなく、理由を出して断る
+    throw new CodedError("unity_project_locked", { pid: String(holder.pid) });
+  }
+
   const port = await findFreePort();
   const logPath = daemonLogPath();
   fs.mkdirSync(config.screenshotDir, { recursive: true });
@@ -451,7 +537,20 @@ export function stopUnityDaemon(reason?: string): Promise<void> {
   // すでに終了処理中なら相乗りする
   if (stopping) return stopping;
 
-  const target = daemon;
+  // **メモリ上の参照が無くても、動いているUnityは動いている。**
+  //
+  // backendを起動し直すと（`tsx watch` の再起動も含む）`daemon` は空になるが、
+  // Unityはプロジェクトのロックを握ったまま生き続ける。ここで
+  // 「参照が無い＝落とすものが無い」と判断して**記録だけ消して帰る**と、
+  // 生きているUnityが誰からも把握されない孤児になる。
+  //
+  // その次に常駐が要る操作が来ると、`adoptPersisted` は消えた記録を読めず
+  // 新しいUnityを起動し、Unityは
+  // 「It looks like another Unity instance is running with this project open」で
+  // **`abort()` する**。macOSはこれをクラッシュとして記録するので、
+  // 以降Unityを開くたびに「前回異常終了しました」のダイアログが出る
+  // （2026-08-14に実測。`findings.md` 17章）。
+  const target = daemon ?? readPersistedDaemon();
   // 終了を待っている間に「使える常駐がある」と誤解されないよう、
   // 参照と状態ファイルは同期的に消す
   daemon = null;

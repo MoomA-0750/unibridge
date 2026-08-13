@@ -888,6 +888,8 @@ export const ja = {
   "error.bad_scene_path":
     "{path} はシーンのパスとして使えません（Assets/ の下で、.unity で終わる必要があります）",
   "error.scene_exists": "{path} はすでにあります",
+  "error.unity_project_locked":
+    "別のUnity（pid {pid}）がこのプロジェクトを開いています。閉じてからやり直してください",
   "error.project_create_sdk_missing":
     "vrc-getは成功したと言いましたが、{id} が Packages/ にありません",
   "error.vrcget_repo_list_failed": "vrc-get のリポジトリ一覧を取得できませんでした",

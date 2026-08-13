@@ -635,3 +635,111 @@ CDPに `code: "Key6"` を送っていて、アプリ側は `code === "Digit6"` �
 
 **検証で書き換えた `base 1.unity` は控えから戻し、sha256の一致と
 `git status` が空であることを確認した。**
+
+## 17. 「前回Unityが異常終了しました」のダイアログの原因（2026-08-14）
+
+ユーザーから「Unityが開くたびにこのポップアップが出る」（macOSの
+"The last time you opened Unity, it unexpectedly quit while reopening windows"）
+という報告。**unibridgeの不具合だった。**
+
+### 17-1. 追い方
+
+macOSのダイアログは「アプリがクラッシュした」という記録に対して出る。まず現物を見る:
+
+```bash
+ls ~/Library/Logs/DiagnosticReports/ | grep -i unity
+```
+
+**今日の6件だけ**（8/7からの他アプリの記録は残っているのでフォルダは消えていない）。
+`.ips` はJSONが2つ連結されたファイルで、2つ目に落ち方とスタックが入っている:
+
+```
+exception: {'type': 'EXC_CRASH', 'signal': 'SIGABRT'}
+termination: {'byProc': 'Unity', 'indicator': 'Abort trap: 6'}
+parentProc: node          ← unibridge が起動したUnity
+asi: {'libsystem_c.dylib': ['abort() called']}
+
+faultingThread:
+  abort
+  CrashDontLaunchBugReporter()
+  EditorMonoConsole::LogToConsoleImplementation(...)
+  DebugStringToFile(...)
+  HandleProjectAlreadyOpenInAnotherInstance()   ← これ
+  Application::InitializeProject()
+```
+
+**SIGKILLではなくSIGABRT**、つまりUnityが自分で `abort()` している。
+理由は `HandleProjectAlreadyOpenInAnotherInstance`。`unity-daemon.log` にも出ていた:
+
+```
+Fatal Error! It looks like another Unity instance is running with this project open.
+Multiple Unity instances cannot open the same project.
+Project: /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj
+```
+
+**同じプロジェクトを2つ目のUnityで開こうとしたときの終わり方が `abort()`。**
+SIGKILLで落とすぶんにはクラッシュ扱いされないが、これはされる。
+だからmacOSが「前回異常終了した」と覚え、次に開くたびに聞いてくる。
+
+### 17-2. 原因: `stopUnityDaemon` が「殺さずに記録だけ消す」ことがあった
+
+```ts
+const target = daemon;   // ← メモリ上の参照
+daemon = null;
+clearPersisted();        // ← 状態ファイルを消す
+if (!target) return;     // ← 参照が無いとここで終わる
+```
+
+**backendを起動し直すと `daemon` は空になる。** `tsx watch` はソースを触るたびに
+再起動するので、開発中は何度でも起きる。ところがUnityは
+プロジェクトのロックを握ったまま生き続けている。
+
+この状態で `stopUnityDaemon` が呼ばれると（プロジェクトの切り替え・
+`POST /api/projects/current/close`・新規作成の頭など）、**生きているUnityには
+指一本触れずに状態ファイルだけ消す。** 以降そのUnityは誰からも把握されない孤児になる。
+
+次に常駐が要る操作が来ると `adoptPersisted` は消えた記録を読めないので
+新しいUnityを起動し、**それがabortする。**
+
+実際、報告を受けた時点で現物がその状態だった:
+
+| | |
+|---|---|
+| Unity | pid 93340 が27分間 `plum-avatar-testproj` を掴んで生存 |
+| `unity-daemon.json` | **存在しない** |
+| `GET /api/unity/status` | `{"state":"stopped"}` |
+
+### 17-3. 直したこと2つ
+
+**1. 記録が残っていれば、参照が無くてもそれを落とす**（`readPersistedDaemon`）。
+`adoptPersisted` と違って「使えるか」は見ない。落とす相手を探すためのものなので、
+プロジェクトが違っても古くても、生きているなら対象。
+
+**2. 起動する前にロックの持ち主を確かめる**（`findLockHolder`）。
+記録ごと失われた場合の最後の砦として、`Temp/UnityLockfile` を
+`lsof` で引く（`pgrep -f` は自分のコマンドラインに当たる事故があるので使わない。
+`unity/process.ts` と同じ方法）。持ち主が居たら:
+
+- **うちが起動した常駐なら**（`ps` の引数に `UnibridgeTools.StartDaemon` がある）
+  落としてから起動する
+- **そうでなければ**（人がUnity Hubから開いている等）**勝手に落とさない。**
+  `unity_project_locked` で断る。**起動して落ちるのではなく、起動する前に断る**
+  ——これがダイアログを出さないための肝
+
+### 17-4. 実測での確認
+
+修正後、**孤児が残ったまま**（状態ファイルも無いまま）常駐が要る操作を投げた。
+
+| | |
+|---|---|
+| クラッシュレポート | **6件のまま増えなかった**（修正前なら必ず1件増える場面） |
+| 孤児 | 落とされ、新しい常駐に置き換わった |
+
+### 17-5. ユーザー側の後始末
+
+ダイアログはクラッシュの記録に対して出るので、**Unityが一度まともに起動して
+終われば出なくなる。** 消えない場合は
+`~/Library/Saved Application State/` のUnityのフォルダを消せばよい。
+
+なお `Don't Reopen` を選んで構わない。バッチモードのUnityに復元すべき
+ウィンドウは無い。
