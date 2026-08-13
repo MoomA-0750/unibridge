@@ -796,10 +796,7 @@ public static class UnibridgeUpload
         VRC.Core.API.SetOnlineMode(true);
         ConfigManager.RemoteConfig.Init();
 
-        for (int i = 0; i < 600 && !ConfigManager.RemoteConfig.IsInitialized(); i++)
-            await WaitFrame();
-
-        if (!ConfigManager.RemoteConfig.IsInitialized())
+        if (!await WaitUntil(() => ConfigManager.RemoteConfig.IsInitialized(), 30))
         {
             SetFail("not_logged_in", "Could not initialize VRChat RemoteConfig (check your network)");
             return false;
@@ -830,8 +827,8 @@ public static class UnibridgeUpload
             // `ApiModelContainer<APIUser>` にキャストしてから渡すので、
             // モデルを伴わない応答（資格情報が通らなかったとき）は null になる。
             //
-            // ここで例外を投げると `done` が永久に立たず、下のループが空回りして
-            // **「Timed out」という嘘の理由**だけが残る。本当の理由はNREに
+            // ここで例外を投げると `done` が永久に立たず、下の `WaitUntil` が
+            // 時間切れになって**「Timed out」という嘘の理由**だけが残る。本当の理由はNREに
             // 飲み込まれてUnityのログにしか出ない（2026-08-13に実測）。
             // コールバックは何があっても `done` を立てること。
             //
@@ -845,10 +842,7 @@ public static class UnibridgeUpload
                         ? "the API rejected the stored credentials"
                         : c.Error));
 
-            for (int i = 0; i < 1200 && !done.Task.IsCompleted; i++)
-                await WaitFrame();
-
-            if (!done.Task.IsCompleted)
+            if (!await WaitUntil(() => done.Task.IsCompleted, 60))
             {
                 SetFail("not_logged_in", "Timed out while checking the VRChat login");
                 return false;
@@ -987,6 +981,24 @@ public static class UnibridgeUpload
             Debug.LogError($"{Tag} シーンを保存できませんでした: {e.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// 条件が立つまで待つ。**待ち時間は必ず秒で数えること。**
+    ///
+    /// `WaitFrame` の回数で打ち切ってはいけない。batchmodeの
+    /// `EditorApplication.update` は描画に縛られずに回るので、
+    /// 「600フレーム」は**実測で約2秒**にしかならなかった（2026-08-13、M1 Mac）。
+    /// VRChatとの往復はそれより普通に長く、RemoteConfigの初期化が
+    /// **諦めたあとに完了していた**。ネットワークの遅い日に落ちる、
+    /// 再現しにくい失敗になる。
+    /// </summary>
+    private static async Task<bool> WaitUntil(Func<bool> condition, double timeoutSeconds)
+    {
+        double deadline = EditorApplication.timeSinceStartup + timeoutSeconds;
+        while (!condition() && EditorApplication.timeSinceStartup < deadline)
+            await WaitFrame();
+        return condition();
     }
 
     /// <summary>1フレーム進める。asyncの継続はエディタループで回るのでこれで待てる</summary>
