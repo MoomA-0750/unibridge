@@ -37,6 +37,7 @@ export const ja = {
   "panel.git": "Git",
   "panel.preview": "プレビュー",
   "panel.hierarchy": "Hierarchy",
+  "panel.inspector": "Inspector",
   "panel.upload": "アップロード",
   "panel.history": "履歴",
   "panel.logs": "ログ",
@@ -535,6 +536,8 @@ export const ja = {
   "inspector.count_all": "{total}件",
   "inspector.count_shown": "{total}件中 {shown}件",
   "inspector.kept_for_edit": "絞り込み対象外（未保存の変更あり）",
+  "inspector.no_selection":
+    "Hierarchyパネルで GameObject を選ぶと、ここにプロパティが出ます。",
 
   "hierarchy.type.scene": "シーン",
   "hierarchy.no_scenes": "シーンが見つかりません",

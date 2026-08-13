@@ -1,0 +1,914 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  fetchHierarchy,
+  fetchInspector,
+  fetchPrefabs,
+  fetchScenes,
+  fetchStructuralEditResult,
+  submitAddPrefabJob,
+  submitApplyEditJob,
+  submitDeleteGameObjectJob,
+  submitHierarchyDumpJob,
+  submitInspectorDumpJob,
+  submitRevertRemovedComponentJob,
+  submitRevertRemovedGameObjectJob,
+} from "@/lib/api";
+import type {
+  GameObjectNode,
+  HierarchyResponse,
+  InspectorResponse,
+  PrefabEntry,
+  PropertyEdit,
+  RemovedComponentEntry,
+  RemovedGameObjectEntry,
+  SceneEntry,
+  StructuralEditResult,
+} from "@/lib/types";
+import { editKey, validateEdits } from "@/lib/inspector";
+import { useAutoPreview } from "./AutoPreviewContext";
+import { useHistory } from "./HistoryContext";
+import { useT } from "./LocaleContext";
+import { UiError, type MessageKey } from "@/lib/i18n";
+
+// ---------------------------------------------------------------------------
+// Hierarchy と Inspector が共有する状態。
+//
+// **パネルの中には置けない。** Inspectorを独立したパネルにしたので、
+// タブを切り替えるとdockviewがパネルをアンマウントする。状態をパネルに
+// 持たせたままだと、**Inspectorのタブから離れた瞬間に未保存の編集が黙って
+// 消える**（`UploadContext` を外に出したのと同じ理由）。
+//
+// 選択中のGameObjectも同じで、これが消えると
+// 「ツリーで選んだのにInspectorには何も出ない」ことになる。
+//
+// ついでに、**タブを行き来してもツリーを取り直さなくなった。**
+// 分離する前はパネルのマウントのたびにUnityへダンプを頼んでいた。
+// ---------------------------------------------------------------------------
+
+/**
+ * ジョブの完了を待つ（SSEのdoneイベント）。
+ * 進捗ログを使わない短い操作向けの最小版。
+ */
+function awaitJobDone(jobId: string, failKey: MessageKey): Promise<void> {
+  const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
+  return new Promise<void>((resolve, reject) => {
+    es.addEventListener("done", (ev) => {
+      const data = JSON.parse((ev as MessageEvent).data) as {
+        state: "completed" | "failed";
+        reason?: string;
+      };
+      es.close();
+      if (data.state === "completed") resolve();
+      else reject(data.reason ? new Error(data.reason) : new UiError(failKey));
+    });
+    es.addEventListener("error", () => {
+      es.close();
+      reject(new UiError("job.stream_disconnected"));
+    });
+  });
+}
+
+/** idの一致するノードを木から探す。構造変更で追加されたGameObjectを選ぶのに使う */
+function findNodeById(nodes: GameObjectNode[], id: string): GameObjectNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const hit = findNodeById(node.children, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * 「Prefabで隠しているもの」の一覧の1行。
+ *
+ * GameObjectとコンポーネントは**同じ列に並べる**（どちらも「Prefabに実体は残って
+ * いるのに、ここでは出さないと指定してあるもの」で、ユーザーから見れば同じ困りごと）。
+ * ただし**戻したあとに何が起きるかが違う**ので、行には種別を必ず出す。
+ */
+export type RemovedRow =
+  | { kind: "gameobject"; entry: RemovedGameObjectEntry }
+  | { kind: "component"; entry: RemovedComponentEntry };
+
+function useHierarchyState() {
+  const t = useT();
+  const [assetType, setAssetType] = useState<"scene" | "prefab">("scene");
+  const [scenes, setScenes] = useState<SceneEntry[]>([]);
+  const [selectedScene, setSelectedScene] = useState("");
+  const [prefabs, setPrefabs] = useState<PrefabEntry[]>([]);
+  const [selectedPrefab, setSelectedPrefab] = useState("");
+  const [roots, setRoots] = useState<GameObjectNode[] | null>(null);
+  // 実際にダンプされた対象（ドロップダウンの現在値と食い違うことがあるため
+  // 別管理にしている。タスク2で発見したバグ: dumpedScenePathを使わず
+  // ドロップダウンの値をそのまま使うと、ページ再読み込み直後などに
+  // 別シーン/Prefabを対象にしてしまいGameObjectが見つからなくなる）
+  const [dumpedScenePath, setDumpedScenePath] = useState<string | null>(null);
+  const [dumpedPrefabPath, setDumpedPrefabPath] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [running, setRunning] = useState(false);
+
+  const [selectedNode, setSelectedNode] = useState<GameObjectNode | null>(null);
+  const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
+  const [inspectorRunning, setInspectorRunning] = useState(false);
+  const [inspectorError, setInspectorError] = useState<unknown>(null);
+  const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
+  const [saving, setSaving] = useState(false);
+  // 保存前の入力チェックに引っかかった理由。APIエラーとは別物なので
+  // ErrorNoticeではなく保存ボタンの近くに出す
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  // 構造的な変更（選択中のGameObjectの配下にPrefabを追加する）
+  const [addPrefabPath, setAddPrefabPath] = useState("");
+  const [addPrefabFilter, setAddPrefabFilter] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<unknown>(null);
+  /**
+   * 追加を実行しなかった理由（先に片付けてほしい前提条件）。
+   * APIや実行の失敗とは別物なので、ErrorNoticeの「予期しないエラー」には流さない
+   */
+  const [addBlockReason, setAddBlockReason] = useState<string | null>(null);
+  /** 追加の結果。「追加したが選択できなかった」も含めてそのまま出す */
+  const [addNotice, setAddNotice] = useState<string | null>(null);
+
+  // 構造的な変更（選択中のGameObjectを削除する）
+  /**
+   * 削除の確認待ちかどうか。**Undoが無い**（戻す手段はGitパネルだけ）ので、
+   * ボタン一発では実行せず、対象名を出したうえでもう一度押させる
+   */
+  const [deleteConfirming, setDeleteConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
+  /** 削除を実行しなかった理由（addBlockReasonと同じ扱い。異常ではない） */
+  const [deleteBlockReason, setDeleteBlockReason] = useState<string | null>(null);
+  /** 削除の結果。**何が起きたのか**（removalKind）まで含めて出す */
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+
+  // 隠しているもの（Prefabの削除オーバーライド。GameObjectとコンポーネントの両方）の
+  // 一覧と、1件だけ戻す操作。**ツリーには出てこないものを扱う**ので、
+  // 選択の有無に関係なくツリーの下に常設する
+  const [removedGameObjects, setRemovedGameObjects] = useState<RemovedGameObjectEntry[]>([]);
+  const [removedComponents, setRemovedComponents] = useState<RemovedComponentEntry[]>([]);
+  /** いま戻しているものの assetId（行ごとにボタンの表示を変えるため） */
+  const [restoringAssetId, setRestoringAssetId] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<unknown>(null);
+  /** 戻す操作を実行しなかった理由（addBlockReason / deleteBlockReason と同じ扱い） */
+  const [restoreBlockReason, setRestoreBlockReason] = useState<string | null>(null);
+
+  /** 巻き戻したあとの取り直しの状態（成功・失敗とも履歴パネルではなくここに出す） */
+  const [revertReloading, setRevertReloading] = useState(false);
+  const [revertNotice, setRevertNotice] = useState<string | null>(null);
+  const [revertError, setRevertError] = useState<unknown>(null);
+  /**
+   * すでに取り直した巻き戻しの連番（同じ合図で二度ダンプしない）。
+   * 描画には関わらないのでstateではなくrefで持つ
+   */
+  const handledRevertSeq = useRef(0);
+
+  const { requestRecapture } = useAutoPreview();
+  // 書き込む操作のたびに履歴が1件増えるので、履歴パネルに取り直させる。
+  // 巻き戻し（履歴パネルから実行される）のあとは、ここでツリーを取り直す
+  const { bumpHistory, lastRevert } = useHistory();
+
+  const loadScenes = useCallback(async () => {
+    try {
+      const res = await fetchScenes();
+      setScenes(res.scenes);
+      setSelectedScene((prev) => prev || res.scenes[0]?.assetPath || "");
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  const loadPrefabs = useCallback(async () => {
+    try {
+      const res = await fetchPrefabs();
+      setPrefabs(res.prefabs);
+      setSelectedPrefab((prev) => prev || res.prefabs[0]?.assetPath || "");
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  /**
+   * ダンプの結果を画面に反映する。
+   *
+   * **「隠しているものの一覧」もここで必ず一緒に更新する。** ツリーと別々に
+   * 更新すると、追加・削除・巻き戻しのあとに一覧だけ古いまま残り、
+   * すでに戻したものが並んでいる（＝画面が嘘をつく）ことになる。
+   * 一覧はUnityのダンプに相乗りしているので、同じ瞬間の状態が必ず入っている
+   */
+  const applyHierarchy = useCallback((tree: HierarchyResponse) => {
+    setRoots(tree.roots);
+    setDumpedScenePath(tree.scenePath || null);
+    setDumpedPrefabPath(tree.prefabPath || null);
+    setRemovedGameObjects(tree.removedGameObjects ?? []);
+    setRemovedComponents(tree.removedComponents ?? []);
+  }, []);
+
+  /** 取得できたら、そのツリーがどこ由来かを返す（呼び出し側が取得元の変化を見るため） */
+  const loadHierarchy = useCallback(async (): Promise<{
+    scenePath: string | null;
+    prefabPath: string | null;
+  } | null> => {
+    try {
+      const res = await fetchHierarchy();
+      applyHierarchy(res);
+      return { scenePath: res.scenePath || null, prefabPath: res.prefabPath || null };
+    } catch {
+      // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
+      setRoots(null);
+      setRemovedGameObjects([]);
+      setRemovedComponents([]);
+      return null;
+    }
+  }, [applyHierarchy]);
+
+  /**
+   * 初回だけ取りに行く。**providerはページを開いた時点で立つ**ので、
+   * ここで自動的に取ると、Hierarchyパネルを閉じているレイアウトでも
+   * 常駐Unityを起こしにいくことになる。取りに行くきっかけは
+   * 「ツリーが表示されたこと」のままにしておく（`HierarchyPanel` が呼ぶ）。
+   *
+   * 2回目以降は何もしない。パネルはタブを切り替えるたびに
+   * アンマウントされるので、呼ぶたびに取り直すと**タブを行き来しただけで
+   * Unityが何度も走る**（分離する前は実際にそうなっていた）。
+   */
+  const loadedRef = useRef(false);
+  const ensureLoaded = useCallback(() => {
+    if (loadedRef.current) return;
+    loadedRef.current = true;
+    void loadScenes();
+    void loadPrefabs();
+    void loadHierarchy();
+  }, [loadScenes, loadPrefabs, loadHierarchy]);
+
+  const refresh = async () => {
+    // 取得元が変わったかを見るために、取り直す前の値を控えておく
+    const prevScene = dumpedScenePath;
+    const prevPrefab = dumpedPrefabPath;
+
+    setRunning(true);
+    setError(null);
+
+    try {
+      const job =
+        assetType === "prefab"
+          ? await submitHierarchyDumpJob(undefined, selectedPrefab || undefined)
+          : await submitHierarchyDumpJob(selectedScene || undefined);
+      const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
+
+      await new Promise<void>((resolve, reject) => {
+        // ログ行はbackendが集約バスへ流している（ログパネルで読める）。
+        // **ここで購読していなかったのがS5の発端**で、Unityの起動に失敗すると
+        // 「詳細は…を参照」とだけ出て抜粋がどこにも出なかった
+        es.addEventListener("done", (ev) => {
+          const data = JSON.parse((ev as MessageEvent).data) as {
+            state: "completed" | "failed";
+            reason?: string;
+          };
+          es.close();
+          if (data.state === "completed") {
+            resolve();
+          } else {
+            reject(
+              data.reason
+                ? new Error(data.reason)
+                : new UiError("hierarchy.job.hierarchy_dump_failed"),
+            );
+          }
+        });
+        es.addEventListener("error", () => {
+          es.close();
+          reject(new UiError("job.stream_disconnected"));
+        });
+      });
+      const loaded = await loadHierarchy();
+
+      // **取得元が変わったら選択を解除する。**
+      // シーンで選んだままPrefabに切り替えると、Inspectorには表示中のツリーに
+      // 存在しないGameObjectが残り、その存在しない対象に対して追加・削除の
+      // ボタンが出てしまう（識別子の形式が違うので実行すれば必ず失敗する）
+      if (
+        loaded &&
+        (loaded.scenePath !== prevScene || loaded.prefabPath !== prevPrefab)
+      ) {
+        clearSelection();
+      }
+    } catch (e) {
+      setError(e);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
+  const runInspectorDump = async (targetId: string) => {
+    const job = await submitInspectorDumpJob(
+      targetId,
+      dumpedScenePath ?? undefined,
+      dumpedPrefabPath ?? undefined,
+    );
+    const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
+
+    await new Promise<void>((resolve, reject) => {
+      es.addEventListener("done", (ev) => {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          state: "completed" | "failed";
+          reason?: string;
+        };
+        es.close();
+        if (data.state === "completed") resolve();
+        else
+          reject(
+            data.reason
+              ? new Error(data.reason)
+              : new UiError("hierarchy.job.inspector_failed"),
+          );
+      });
+      es.addEventListener("error", () => {
+        es.close();
+        reject(new UiError("job.stream_disconnected"));
+      });
+    });
+    setInspectorDetail(await fetchInspector());
+  };
+
+  /**
+   * 選択中のGameObjectの配下にPrefabを追加する（構造的な変更）。
+   *
+   * 値の編集と決定的に違うのは、**追加されたGameObjectは操作前には
+   * 指しようがない**こと。idは結果として受け取り、Hierarchyを取り直してから
+   * そのidでノードを探して選択する（楽観的更新はしない）。
+   */
+  const addPrefabUnderSelected = async () => {
+    if (!selectedNode || !addPrefabPath || adding) return;
+
+    // 未保存の編集を黙って捨てない。追加すると選択が移りInspectorを取り直すため、
+    // ここで残っている変更は失われる
+    if (pendingEdits.size > 0) {
+      setAddNotice(null);
+      setAddError(null);
+      setAddBlockReason(
+        t("hierarchy.unsaved.add", { count: pendingEdits.size }),
+      );
+      return;
+    }
+
+    setAdding(true);
+    setAddError(null);
+    setAddNotice(null);
+    setAddBlockReason(null);
+    try {
+      const job = await submitAddPrefabJob(
+        selectedNode.id,
+        addPrefabPath,
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        t("hierarchy.add.job_label", {
+          parent: selectedNode.name,
+          prefab: addPrefabPath.split("/").pop() ?? addPrefabPath,
+        }),
+      );
+      await awaitJobDone(job.id, "hierarchy.job.add_prefab_failed");
+
+      const result = await fetchStructuralEditResult();
+
+      // 構造が変わっているので、表示中のツリーは必ず作り直す。
+      // **Unityにダンプし直させるところまでやる**（`GET /api/hierarchy` は
+      // 最後にダンプされたJSONを読むだけなので、これが無いと追加前のツリーが
+      // 返り、追加したGameObjectが「見つからない」ことになる）
+      const dumpJob = await submitHierarchyDumpJob(
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
+      const tree = await fetchHierarchy();
+      applyHierarchy(tree);
+
+      const added = findNodeById(tree.roots, result.newId);
+      if (added) {
+        setAddNotice(t("hierarchy.add.done", { name: result.newName ?? "" }));
+        await selectNode(added);
+      } else {
+        // **別のものを選ばない。** 選択は追加先のまま残し、選べなかったことを出す
+        setAddNotice(
+          t("hierarchy.add.done_not_found", { name: result.newName ?? "" }),
+        );
+      }
+
+      // 自動再撮影（保存と同じ扱い）。撮影の失敗は追加の成否と関係ないので待たない
+      requestRecapture(tree.scenePath || undefined);
+    } catch (e) {
+      setAddError(e);
+    } finally {
+      setAdding(false);
+      // 失敗した操作も履歴に残る（何も書かれていないことの記録になる）ので、
+      // 成否にかかわらず取り直しの合図を出す
+      bumpHistory();
+    }
+  };
+
+  /**
+   * 削除の結果を人間が読める1行にする。
+   *
+   * **「削除しました」だけでは画面が嘘をつく。** Prefab由来のGameObjectを消しても
+   * Prefabアセットからは消えておらず、増えたのは「ここでは出さない」という
+   * オーバーライドだけなので、同じPrefabを使う他の場所には影響しない。
+   */
+  const describeDeletion = (result: StructuralEditResult): string => {
+    switch (result.removalKind) {
+      case "added-override-removed":
+        return t("hierarchy.delete.done_added_override", {
+          name: result.deletedName ?? "",
+        });
+      case "removed-override":
+        return t("hierarchy.delete.done_removed_override", {
+          name: result.deletedName ?? "",
+          path: result.sourcePrefabPath ?? "",
+        });
+      default:
+        return t("hierarchy.delete.done", { name: result.deletedName ?? "" });
+    }
+  };
+
+  /**
+   * 選択中のGameObjectを削除する（構造的な変更）。
+   *
+   * 追加と対称に見えるが、**Undoが無い**のと、**消した対象は操作後には
+   * 指せない**のが違う。削除後は親を選び直す（親は必ず存在する。ルートは
+   * Unity側とbackendの入口の両方で断っている）。
+   */
+  const deleteSelected = async () => {
+    if (!selectedNode || deleting) return;
+
+    // 未保存の編集を黙って捨てない（追加と同じガード）。
+    // 削除すると選択が親に移りInspectorを取り直すため、残っている変更は失われる
+    if (pendingEdits.size > 0) {
+      setDeleteNotice(null);
+      setDeleteError(null);
+      setDeleteConfirming(false);
+      setDeleteBlockReason(
+        t("hierarchy.unsaved.delete", { count: pendingEdits.size }),
+      );
+      return;
+    }
+
+    setDeleting(true);
+    setDeleteConfirming(false);
+    setDeleteError(null);
+    setDeleteNotice(null);
+    setDeleteBlockReason(null);
+    try {
+      const job = await submitDeleteGameObjectJob(
+        selectedNode.id,
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        t("hierarchy.delete.job_label", { name: selectedNode.name }),
+      );
+      await awaitJobDone(job.id, "hierarchy.job.delete_failed");
+
+      const result = await fetchStructuralEditResult();
+
+      // 構造が変わっているので、Unityにダンプし直させてからツリーを作り直す
+      // （`GET /api/hierarchy` は最後にダンプされたJSONを読むだけ）
+      const dumpJob = await submitHierarchyDumpJob(
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
+      const tree = await fetchHierarchy();
+      applyHierarchy(tree);
+
+      setDeleteNotice(describeDeletion(result));
+
+      if (!result.hadParent) {
+        // シーンのルート直下を消した場合。選ぶ先が無いのは**異常ではない**ので、
+        // 「見つからなかった」とは書かずに選択なしへ戻す
+        clearSelection();
+      } else {
+        // 消した対象はもう選べないので親へ移る。
+        // **見つからなければ別のものを選ばない**（追加のときと同じ方針）
+        const parent = findNodeById(tree.roots, result.parentId);
+        if (parent) {
+          await selectNode(parent);
+        } else {
+          clearSelection();
+          setDeleteNotice(
+            t("hierarchy.delete.done_no_parent", {
+              message: describeDeletion(result),
+            }),
+          );
+        }
+      }
+
+      // 自動再撮影（保存・追加と同じ扱い）。撮影の失敗は削除の成否と関係ないので待たない
+      requestRecapture(tree.scenePath || undefined);
+    } catch (e) {
+      setDeleteError(e);
+    } finally {
+      setDeleting(false);
+      bumpHistory();
+    }
+  };
+
+  /**
+   * 隠していたもの（GameObject／コンポーネント）を**1件だけ**戻す。
+   *
+   * 履歴からの巻き戻しと違って、**後の変更を巻き込まない**（あちらはファイル1本の
+   * 時間を戻す）。戻せるのはPrefabに実体が残っているものだけで、一覧に出ているのも
+   * それだけ。
+   *
+   * 一覧は前回のダンプの内容なので古いことがある。**Unity側が `assetId` で
+   * 現物と突き合わせてから戻す**ので、古い一覧から押しても別のものは復活しない
+   * （突き合わせに失敗したらファイルを1バイトも書かずに失敗する）。
+   *
+   * 戻したあとに選ぶ先は、GameObjectなら**戻ったもの自身**、コンポーネントなら
+   * **それが付いたGameObject**（Inspectorに戻ってきたコンポーネントが出る）。
+   * どちらも結果の `newId` として返ってくるので、ここでは区別しない。
+   */
+  const restoreRemoved = async (row: RemovedRow) => {
+    if (restoringAssetId) return;
+
+    // 未保存の編集を黙って捨てない（追加・削除と同じガード）。
+    // 戻したものを選ぶためにInspectorを取り直すので、残っている変更は失われる
+    if (pendingEdits.size > 0) {
+      setRestoreNotice(null);
+      setRestoreError(null);
+      setRestoreBlockReason(
+        t("hierarchy.unsaved.restore", { count: pendingEdits.size }),
+      );
+      return;
+    }
+
+    const assetId = row.entry.assetId;
+    const isComponent = row.kind === "component";
+    /** 戻す先の呼び名（コンポーネントは付いていたGameObject、GameObjectはインスタンス） */
+    const restoreTo = isComponent
+      ? (row.entry.gameObjectPath.split("/").pop() ?? row.entry.gameObjectPath)
+      : row.entry.instanceName;
+    const what = isComponent ? row.entry.typeName : row.entry.name;
+
+    setRestoringAssetId(assetId);
+    setRestoreNotice(null);
+    setRestoreError(null);
+    setRestoreBlockReason(null);
+    try {
+      const submit = isComponent
+        ? submitRevertRemovedComponentJob
+        : submitRevertRemovedGameObjectJob;
+      const job = await submit(
+        row.entry.instanceId,
+        assetId,
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        t("hierarchy.restore.job_label", { what, where: restoreTo }),
+      );
+      await awaitJobDone(
+        job.id,
+        isComponent
+          ? "hierarchy.job.restore_component_failed"
+          : "hierarchy.job.restore_gameobject_failed",
+      );
+
+      const result = await fetchStructuralEditResult();
+
+      // 構造が変わっているので、Unityにダンプし直させてからツリーと一覧を作り直す
+      // （`GET /api/hierarchy` は最後にダンプされたJSONを読むだけ）
+      const dumpJob = await submitHierarchyDumpJob(
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+      );
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
+      const tree = await fetchHierarchy();
+      applyHierarchy(tree);
+
+      const restored = result.newId ? findNodeById(tree.roots, result.newId) : null;
+      const where = isComponent ? (result.restoredOnName || restoreTo) : restoreTo;
+      if (restored) {
+        setRestoreNotice(
+          t("hierarchy.restore.done", {
+            name: result.restoredName ?? "",
+            where,
+          }),
+        );
+        await selectNode(restored);
+      } else {
+        // **別のものを選ばない**（追加・削除と同じ方針）。
+        // 戻す操作自体は成功しているので、そう読める文言にする
+        setRestoreNotice(
+          t("hierarchy.restore.done_not_found", {
+            name: result.restoredName ?? "",
+            where,
+          }),
+        );
+      }
+
+      // 自動再撮影（編集・追加・削除と同じ扱い）。撮影の失敗は戻す操作の成否と関係ない
+      requestRecapture(tree.scenePath || undefined);
+    } catch (e) {
+      setRestoreError(e);
+    } finally {
+      setRestoringAssetId(null);
+      // 失敗した操作も履歴に残る（何も書かれていないことの記録になる）
+      bumpHistory();
+    }
+  };
+
+  const selectNode = async (node: GameObjectNode) => {
+    setSelectedNode(node);
+    setInspectorDetail(null);
+    setInspectorError(null);
+    setPendingEdits(new Map());
+    setValidationError(null);
+    // 別のGameObjectに移ったら削除の確認は取り消す
+    // （前の対象で構えた「本当に削除する」が新しい対象に効いてはいけない）
+    setDeleteConfirming(false);
+    setDeleteBlockReason(null);
+    setInspectorRunning(true);
+    try {
+      await runInspectorDump(node.id);
+    } catch (e) {
+      setInspectorError(e);
+    } finally {
+      setInspectorRunning(false);
+    }
+  };
+
+  /**
+   * 「未保存の変更があるので実行しなかった」という表示を消す。
+   *
+   * **保存・破棄で前提条件が解消したら消さないと画面が嘘をつく**
+   * （もう変更は残っていないのに「先に保存するか破棄してください」が出たままになる）。
+   */
+  const clearUnsavedEditBlocks = () => {
+    setAddBlockReason(null);
+    setDeleteBlockReason(null);
+    setRestoreBlockReason(null);
+  };
+
+  /**
+   * 選択を解除する（Inspectorも追加・削除の入り口も消える）。
+   *
+   * **「選択なし」は正式な状態**。シーンのルート直下を消したときは選ぶ先が無いし、
+   * Hierarchyの取得元がシーン⇄Prefabで変わったときは、前の選択はもう
+   * 表示中のツリーに存在しない
+   */
+  const clearSelection = () => {
+    setSelectedNode(null);
+    setInspectorDetail(null);
+    setInspectorError(null);
+    setPendingEdits(new Map());
+    setValidationError(null);
+    setDeleteConfirming(false);
+    clearUnsavedEditBlocks();
+  };
+
+  const handlePropertyChange = (
+    componentIndex: number,
+    path: string,
+    type: string,
+    value: string,
+  ) => {
+    setPendingEdits((prev) => {
+      const next = new Map(prev);
+      next.set(editKey(componentIndex, path), { componentIndex, path, type, value });
+      return next;
+    });
+  };
+
+  const saveEdits = async () => {
+    if (!selectedNode || pendingEdits.size === 0) return;
+
+    // 数値として読めない値はUnity側で保存ごと中断される。送る前に止めて理由を出す
+    const edits = [...pendingEdits.values()];
+    const invalid = validateEdits(edits, inspectorDetail, t);
+    setValidationError(invalid);
+    if (invalid) return;
+
+    setSaving(true);
+    setInspectorError(null);
+    try {
+      const job = await submitApplyEditJob(
+        selectedNode.id,
+        edits,
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        t("hierarchy.save.job_label", {
+          name: selectedNode.name,
+          count: edits.length,
+        }),
+      );
+      const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
+
+      await new Promise<void>((resolve, reject) => {
+        es.addEventListener("done", (ev) => {
+          const data = JSON.parse((ev as MessageEvent).data) as {
+            state: "completed" | "failed";
+            reason?: string;
+          };
+          es.close();
+          if (data.state === "completed") resolve();
+          else
+            reject(
+              data.reason
+                ? new Error(data.reason)
+                : new UiError("hierarchy.job.save_failed"),
+            );
+        });
+        es.addEventListener("error", () => {
+          es.close();
+          reject(new UiError("job.stream_disconnected"));
+        });
+      });
+      // 保存できたことをUnity側の実際の値で確認する（楽観的更新はしない）
+      await runInspectorDump(selectedNode.id);
+      setPendingEdits(new Map());
+      clearUnsavedEditBlocks();
+      // 自動再撮影。トグルの判定・デバウンス・重複排除はprovider側に任せる。
+      // 撮影が失敗しても編集は成功しているので、ここでは待たないしthrowもさせない
+      requestRecapture(dumpedScenePath ?? undefined);
+    } catch (e) {
+      // 失敗時はpendingEditsを保持したまま（入力済みの値を失わせない）。
+      // シーン側は保存前にthrowしているため変更前の値のまま保たれている
+      setInspectorError(e);
+    } finally {
+      setSaving(false);
+      bumpHistory();
+    }
+  };
+
+  /**
+   * 巻き戻しのあとにHierarchyを取り直す（巻き戻し自体は履歴パネルが実行する）。
+   *
+   * **巻き戻したのが表示中と別のファイルでも取り直す。** Prefabを戻すと、
+   * そのPrefabを使っているシーンのツリーも変わるため。
+   * `GET /api/hierarchy` は最後にダンプされたJSONを読むだけなので、
+   * **Unityにダンプし直させるところまでやる**（追加・削除と同じ）。
+   */
+  useEffect(() => {
+    if (!lastRevert || lastRevert.seq === handledRevertSeq.current) return;
+    // 同じ合図で二度走らせない（React Strict Modeの二重実行も含む）
+    handledRevertSeq.current = lastRevert.seq;
+    // まだ一度もダンプしていなければ取り直す対象が無い（開いた時に取る）
+    if (!dumpedScenePath && !dumpedPrefabPath) return;
+
+    const revertedPath = lastRevert.assetPath;
+    void (async () => {
+      setRevertReloading(true);
+      setRevertError(null);
+      setRevertNotice(null);
+      try {
+        const dumpJob = await submitHierarchyDumpJob(
+          dumpedScenePath ?? undefined,
+          dumpedPrefabPath ?? undefined,
+        );
+        await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
+        const tree = await fetchHierarchy();
+        applyHierarchy(tree);
+
+        // 未保存の変更は巻き戻し前の値に対するもの。黙って残すと
+        // 「保存したら古い値が書かれる」ことになるので捨てて、捨てたと言う
+        const dropped = pendingEdits.size;
+        setPendingEdits(new Map());
+        setValidationError(null);
+        const droppedNote =
+          dropped > 0 ? t("hierarchy.revert.dropped", { count: dropped }) : "";
+
+        const kept = selectedNode ? findNodeById(tree.roots, selectedNode.id) : null;
+        if (selectedNode && !kept) {
+          // **別のものを勝手に選ばない**（追加・削除と同じ方針）
+          clearSelection();
+          setRevertNotice(
+            t("hierarchy.revert.done_deselected", {
+              path: revertedPath,
+              dropped: droppedNote,
+            }),
+          );
+        } else {
+          setRevertNotice(
+            t("hierarchy.revert.done", {
+              path: revertedPath,
+              dropped: droppedNote,
+            }),
+          );
+          // 選択が残っているなら、Inspectorの値も巻き戻し後のもので取り直す
+          // （古い値が出たままだと画面が嘘をつく）
+          if (kept) {
+            try {
+              await runInspectorDump(kept.id);
+            } catch (e) {
+              setInspectorError(e);
+            }
+          }
+        }
+      } catch (e) {
+        setRevertError(e);
+      } finally {
+        setRevertReloading(false);
+      }
+    })();
+    // 巻き戻しの合図だけをきっかけにする（他の値は実行時の状態を読むだけ）。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastRevert, handledRevertSeq]);
+
+  // GameObjectとコンポーネントを1つの列にまとめる（表示の順はダンプの順のまま）
+  const removedRows: RemovedRow[] = [
+    ...removedGameObjects.map((entry) => ({ kind: "gameobject" as const, entry })),
+    ...removedComponents.map((entry) => ({ kind: "component" as const, entry })),
+  ];
+
+
+  return {
+    // ツリーの取得元
+    assetType,
+    setAssetType,
+    scenes,
+    selectedScene,
+    setSelectedScene,
+    prefabs,
+    selectedPrefab,
+    setSelectedPrefab,
+    running,
+    error,
+    refresh,
+    ensureLoaded,
+    // ツリーそのもの
+    roots,
+    dumpedScenePath,
+    dumpedPrefabPath,
+    selectedNode,
+    selectNode,
+    // Inspector
+    inspectorDetail,
+    inspectorRunning,
+    inspectorError,
+    pendingEdits,
+    setPendingEdits,
+    handlePropertyChange,
+    saveEdits,
+    saving,
+    validationError,
+    setValidationError,
+    clearUnsavedEditBlocks,
+    // 構造の変更（追加）
+    addPrefabPath,
+    setAddPrefabPath,
+    addPrefabFilter,
+    setAddPrefabFilter,
+    adding,
+    addPrefabUnderSelected,
+    addBlockReason,
+    addNotice,
+    addError,
+    // 構造の変更（削除）
+    deleteConfirming,
+    setDeleteConfirming,
+    deleting,
+    deleteSelected,
+    deleteBlockReason,
+    setDeleteBlockReason,
+    deleteNotice,
+    setDeleteNotice,
+    deleteError,
+    setDeleteError,
+    // 隠しているものを戻す
+    removedRows,
+    restoreRemoved,
+    restoringAssetId,
+    restoreNotice,
+    restoreError,
+    restoreBlockReason,
+    // 巻き戻したあとの取り直し
+    revertReloading,
+    revertNotice,
+    revertError,
+  };
+}
+
+type HierarchyContextValue = ReturnType<typeof useHierarchyState>;
+
+const HierarchyContext = createContext<HierarchyContextValue | null>(null);
+
+export function useHierarchy(): HierarchyContextValue {
+  const ctx = useContext(HierarchyContext);
+  if (!ctx) {
+    throw new Error("useHierarchy must be used within HierarchyProvider");
+  }
+  return ctx;
+}
+
+export function HierarchyProvider({ children }: { children: React.ReactNode }) {
+  const value = useHierarchyState();
+  return (
+    <HierarchyContext.Provider value={value}>{children}</HierarchyContext.Provider>
+  );
+}

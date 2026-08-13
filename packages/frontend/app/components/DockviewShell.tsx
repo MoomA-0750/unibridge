@@ -36,6 +36,16 @@ const MOBILE_BREAKPOINT = 800;
 const tabComponents = { panelTab: PanelTab };
 
 /**
+ * 左列に積んだ2枚目以降のパネルの高さ（列全体に対する割合）。
+ *
+ * dockviewの既定は**半分ずつ**で、それだとHierarchyのツリーが
+ * 8行ほどで切れた（1000px弱の高さのウィンドウで実測）。
+ * ツリーはいちばんスクロールする場所なので、上を広く取る。
+ * 呼び出した人が動かせるし、その状態はレイアウトとして保存できる。
+ */
+const STACKED_PANEL_RATIO = 0.4;
+
+/**
  * パネル1枚のIDを採番する。
  *
  * **種類とパネル1枚は別物。** 1枚目は種類名そのまま（`files`）、2枚目からは
@@ -61,7 +71,8 @@ function nextPanelId(api: DockviewApi, type: PanelId): string {
 function addPanelOfType(
   api: DockviewApi,
   type: PanelId,
-  position?: Parameters<DockviewApi["addPanel"]>[0]["position"]
+  position?: Parameters<DockviewApi["addPanel"]>[0]["position"],
+  initialHeight?: number
 ) {
   return api.addPanel({
     id: nextPanelId(api, type),
@@ -70,6 +81,7 @@ function addPanelOfType(
     // タブがアイコンを出すために種類を持たせる（IDから引くとインスタンスの採番と混ざる）
     params: { type },
     position,
+    initialHeight,
   });
 }
 
@@ -77,7 +89,7 @@ function buildLayout(
   api: DockviewApi,
   isMobile: boolean,
   panels: PanelSpec[],
-  primaryId: PanelId | undefined,
+  primaryIds: PanelId[] | undefined,
 ) {
   api.clear();
 
@@ -87,8 +99,12 @@ function buildLayout(
   const opened = panels.filter((p) => p.initial !== false);
 
   // スマホ幅、または左に固定するパネルの指定が無いときは
-  // 全パネルを1グループのタブにまとめる（並べ替えドラッグ不要）
-  const primary = isMobile ? undefined : primaryId;
+  // 全パネルを1グループのタブにまとめる（並べ替えドラッグ不要）。
+  // **初期レイアウトに出さないパネルは固定の対象にもしない**
+  const primaries = isMobile
+    ? []
+    : (primaryIds ?? []).filter((id) => opened.some((p) => p.id === id));
+  const primary = primaries[0];
 
   if (!primary) {
     let previousId: string | null = null;
@@ -104,10 +120,27 @@ function buildLayout(
     return;
   }
 
-  // タブレット/PC幅: 指定されたパネルを左に固定し、残りは右側で1グループのタブにする
+  // タブレット/PC幅: 指定されたパネルを左に**縦に積んで**固定し、
+  // 残りは右側で1グループのタブにする。
+  //
+  // 積めるようにしたのはInspectorのため（Q32）。ツリーとプロパティは
+  // 同時に見えている必要があるので、**片方をタブの裏に隠さない**
   addPanelOfType(api, primary);
+  // 高さが取れない場面（測る前）では既定の半分ずつに任せる
+  const stackedHeight =
+    api.height > 0 ? Math.round(api.height * STACKED_PANEL_RATIO) : undefined;
+  for (let i = 1; i < primaries.length; i++) {
+    addPanelOfType(
+      api,
+      primaries[i],
+      { referencePanel: primaries[i - 1], direction: "below" },
+      stackedHeight
+    );
+  }
+
+  const rest = opened.filter((p) => !primaries.includes(p.id));
   let previousId: string | null = null;
-  for (const p of opened.filter((p) => p.id !== primary)) {
+  for (const p of rest) {
     const panel = addPanelOfType(
       api,
       p.id,
@@ -117,7 +150,7 @@ function buildLayout(
     );
     previousId = panel.id;
   }
-  activateFirst(api, opened.find((p) => p.id !== primary)?.id);
+  activateFirst(api, rest[0]?.id);
 }
 
 /**
@@ -138,16 +171,17 @@ function activateFirst(api: DockviewApi, id: PanelId | undefined) {
  *
  * @param panels このシェルに並べるパネル
  * @param scope 保存したレイアウトの単位（管理画面 / Unity画面。Q6）
- * @param primaryId タブレット/PC幅で左に固定するパネル（省略時は全部タブにまとめる）
+ * @param primaryIds タブレット/PC幅で左に固定するパネル。
+ *   複数渡すと**上から順に縦に積む**（省略時は全部タブにまとめる）
  */
 export function DockviewShell({
   panels,
   scope,
-  primaryId,
+  primaryIds,
 }: {
   panels: PanelSpec[];
   scope: LayoutScope;
-  primaryId?: PanelId;
+  primaryIds?: PanelId[];
 }) {
   const apiRef = useRef<DockviewApi | null>(null);
   const isMobileRef = useRef<boolean | null>(null);
@@ -174,9 +208,9 @@ export function DockviewShell({
       if (!force && isMobileRef.current === isMobile) return;
       isMobileRef.current = isMobile;
       usingSavedRef.current = false;
-      buildLayout(api, isMobile, panels, primaryId);
+      buildLayout(api, isMobile, panels, primaryIds);
     },
-    [panels, primaryId],
+    [panels, primaryIds],
   );
 
   /** 保存したレイアウトを当てる。**当てられないものは理由を投げる** */

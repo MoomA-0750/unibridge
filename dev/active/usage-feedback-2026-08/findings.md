@@ -256,3 +256,69 @@ Next.jsのdevオーバーレイが `Encountered two children with the same key` 
 - `PROJECTS_ROOT`（`~/Documents/git-cloned`）直下に実在する4つ:
   `.unibridge-history/` `.unibridge-thumbnails/` `.unibridge-state.json`
   `.unibridge-vpm-registries.json`
+
+---
+
+## 2026-08-14
+
+## 12. Inspectorを独立したパネルにした（小粒1つ目、p.48）
+
+決定は `context.md` 3章のD5〜D7。
+
+### 12-1. いちばん大事なのは配置ではなく**状態の置き場**
+
+`HierarchyPanel.tsx` は1877行でリポジトリ最大のファイルだった。ツリー・
+「隠しているもの」一覧・追加/削除・Inspectorが1枚のパネルに同居していて、
+状態も全部そのコンポーネントの中にあった。
+
+**Inspectorを別のパネルにすると、状態をそこに置いたままにはできない。**
+dockviewはタブを切り替えるとパネルをアンマウントする（`ProjectWorkspace` に
+既に書いてある通り）。つまり
+
+- 未保存の編集は**Inspectorのタブから離れた瞬間に黙って消える**
+- 選択中のGameObjectも消えるので、戻ってくると何も選ばれていない
+
+`UploadContext` を外に出したのと同じ理由で、`HierarchyProvider` を作って
+`ProjectWorkspace` に置いた。分割後:
+
+| ファイル | 行 | 役割 |
+|---|---|---|
+| `context/HierarchyContext.tsx` | 914 | 状態と操作（ツリー取得・選択・保存・追加・削除・戻す・巻き戻し後の取り直し） |
+| `components/InspectorPanel.tsx` | 603 | プロパティの描画と保存バー |
+| `components/HierarchyPanel.tsx` | 464 | ツリー、隠しているもの一覧、構造の変更 |
+| `lib/inspector.ts` | 169 | 両方から引かれる値まわり（`validateEdits` は保存側、`AXIS_LABELS` 等は描画側） |
+
+`lib/inspector.ts` を作ったのは、**パネルとcontextが互いを参照するのを防ぐため**。
+`validateEdits` を `InspectorPanel` に置くと、保存する `HierarchyContext` が
+パネルをimportすることになる。
+
+### 12-2. ついでに直った: タブを行き来するたびにUnityが走っていた
+
+分割前は、パネルがマウントするたびに `loadScenes` / `loadPrefabs` /
+`loadHierarchy` を呼んでいた。dockviewはタブを切り替えるとアンマウントするので、
+**Hierarchyタブとプレビュータブを行き来しただけで毎回Unityにダンプを頼んでいた。**
+状態がcontextに移ったので、取得は `ensureLoaded()` で初回だけにした。
+
+取りに行くきっかけを**providerではなくツリーの表示**に紐づけてあるのは、
+providerがページを開いた時点で立つため。providerで取ると、Hierarchyを
+閉じたレイアウトを使っている人の常駐Unityまで起こしにいくことになる。
+
+### 12-3. 画面で見て直したこと: 左列の50/50でツリーが8行に切れた
+
+dockviewの `direction: "below"` は既定で**半分ずつ**に割る。実測（高さ1000px弱の
+ウィンドウ）でHierarchyのツリーが8行で切れた。ツリーはいちばんスクロールする
+場所なので、積んだ2枚目に `initialHeight` を渡して6:4にした（12行出るようになった）。
+呼び出した人が動かせるし、その状態はレイアウトとして保存できる。
+
+### 12-4. 保存したレイアウトは壊れない（確認）
+
+`layoutRejectReason` は**知らない種類が入っていたら断る**という向きの検査なので、
+種類が1つ増えても既存の保存済みレイアウトはそのまま当たる。
+当てた場合Inspectorは並ばないが、ヘッダの「パネル」メニューから開ける。
+
+### 12-5. `osascript` でのキー送信はこのMacでは使わないこと
+
+画面を撮り直すのに `tell application "System Events" to keystroke "r" using command down`
+を使ったら、アクセシビリティ権限の確認で**返ってこなくなった**（120秒でタイムアウト）。
+`open <URL>` で開き直す方でよい。
+（`osascript` でUnityを終了させられなかったのと合わせて2件目）

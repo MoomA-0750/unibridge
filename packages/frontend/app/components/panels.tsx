@@ -8,6 +8,7 @@ import { VpmPanel } from "./VpmPanel";
 import { GitPanel } from "./GitPanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
+import { InspectorPanel } from "./InspectorPanel";
 import { UploadPanel } from "./UploadPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -126,7 +127,22 @@ function HierarchyDockPanel() {
   if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
-      <HierarchyPanel key={current.id} />
+      <HierarchyPanel />
+    </div>
+  );
+}
+
+/**
+ * Inspector。**Hierarchyと状態を共有している**（`HierarchyProvider`）ので、
+ * ここでプロジェクトごとに `key` を振らない。振る場所は provider の側
+ * （`ProjectWorkspace`）で、片方だけ作り直すと選択とツリーが食い違う。
+ */
+function InspectorDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <InspectorPanel />
     </div>
   );
 }
@@ -184,6 +200,7 @@ export const panelComponents = {
   git: GitDockPanel,
   preview: PreviewDockPanel,
   hierarchy: HierarchyDockPanel,
+  inspector: InspectorDockPanel,
   upload: UploadDockPanel,
   history: HistoryDockPanel,
   settings: SettingsDockPanel,
@@ -255,6 +272,14 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <path d="M2 10.5l3.5-3 3 2.5 2.5-2 3 2.5" />
     </>
   ),
+  // 表の1行目と左の見出し列（プロパティの一覧）
+  inspector: (
+    <>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M2 6h12M6.5 6v7.5" />
+      <path d="M8.5 8.5h4M8.5 11h2" />
+    </>
+  ),
   // 入れ子のリスト（Hierarchy）
   hierarchy: (
     <>
@@ -320,6 +345,18 @@ export function PanelIcon({ type }: { type: PanelId }) {
  * 管理画面（`/`）のパネル。ここでの操作はどれも常駐Unityを落とすので、
  * Unityを起動しない画面としてまとめてある。
  */
+/**
+ * タブレット/PC幅で左に縦に積んで固定するパネル。
+ *
+ * **モジュール定数にすること。** JSXに配列リテラルを直接書くと、
+ * レンダーのたびに別物になり、`DockviewShell` の
+ * 「幅が変わったら組み直す」`useCallback` が毎回作り直される。
+ */
+export const MANAGE_PRIMARY_PANELS: PanelId[] = ["project"];
+
+/** Hierarchyの下にInspectorを積む（Q32） */
+export const EDITOR_PRIMARY_PANELS: PanelId[] = ["hierarchy", "inspector"];
+
 export const MANAGE_PANELS: PanelSpec[] = [
   { id: "project" },
   { id: "files" },
@@ -346,6 +383,9 @@ export const MANAGE_PANELS: PanelSpec[] = [
  */
 export const EDITOR_PANELS: PanelSpec[] = [
   { id: "hierarchy" },
+  // Hierarchyの真下に置く（Q32）。選んだものが**その場で**見えないと、
+  // タブを切り替えるまで「選べたのかどうか」すら分からない
+  { id: "inspector" },
   { id: "preview" },
   { id: "upload" },
   { id: "files" },

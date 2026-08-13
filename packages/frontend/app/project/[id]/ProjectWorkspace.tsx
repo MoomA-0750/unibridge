@@ -17,13 +17,14 @@ import {
 } from "../../context/AutoPreviewContext";
 import { UploadProvider } from "../../context/UploadContext";
 import { HistoryProvider } from "../../context/HistoryContext";
+import { HierarchyProvider } from "../../context/HierarchyContext";
 import { AppHeader } from "../../components/AppHeader";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { UploadDialogHost } from "../../components/UploadDialogHost";
 import { PanelMenu } from "../../components/PanelMenu";
 import { LayoutMenu } from "../../components/LayoutMenu";
 import { PanelHostProvider } from "../../context/PanelHostContext";
-import { EDITOR_PANELS } from "../../components/panels";
+import { EDITOR_PANELS, EDITOR_PRIMARY_PANELS } from "../../components/panels";
 import { useT } from "../../context/LocaleContext";
 import styles from "../../ui.module.css";
 
@@ -117,6 +118,11 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           {/* 履歴の「取り直しの合図」もパネルの外に置く（履歴タブを開いていない
               間に操作しても、開いたときには最新が出るように） */}
           <HistoryProvider>
+            {/* ツリーと選択とInspectorの未保存の編集。**パネルの外に置く。**
+                Inspectorは独立したパネルなので、タブを切り替えると
+                dockviewがアンマウントする（中に置くと編集が黙って消える）。
+                `key` はここに振る（プロジェクトが変われば選択もツリーも作り直す） */}
+            <HierarchyProvider key={projectId}>
             {/* ヘッダの「パネル」「レイアウト」メニューから、この画面のdockviewを触れるようにする */}
             <PanelHostProvider panels={EDITOR_PANELS} scope="editor">
             <div className={styles.shell}>
@@ -149,10 +155,16 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               ) : project ? (
                 <>
                   <UnityOpener project={project} />
-                  {/* PC幅ではHierarchyを左に固定してプレビューと並べる。
+                  {/* PC幅では左にHierarchyとInspectorを縦に積み、右にプレビューを並べる。
                       編集対象を選びながら結果を見られる方が自然なため
-                      （スマホ幅では管理画面と同じくタブに畳まれる） */}
-                  <DockviewShell panels={EDITOR_PANELS} scope="editor" primaryId="hierarchy" />
+                      （スマホ幅では管理画面と同じくタブに畳まれる）。
+                      **Inspectorをタブの裏に置かない**のは、選んだ結果が
+                      その場で見えないと選べたのかどうか分からないため（Q32） */}
+                  <DockviewShell
+                    panels={EDITOR_PANELS}
+                    scope="editor"
+                    primaryIds={EDITOR_PRIMARY_PANELS}
+                  />
                   {/* 著作権同意の確認ダイアログ。パネルではなく画面全体に出す */}
                   <UploadDialogHost />
                 </>
@@ -163,6 +175,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               )}
             </div>
             </PanelHostProvider>
+            </HierarchyProvider>
           </HistoryProvider>
         </UploadProvider>
       </AutoPreviewProvider>

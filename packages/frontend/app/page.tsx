@@ -9,7 +9,7 @@ import { PanelMenu } from "./components/PanelMenu";
 import { LayoutMenu } from "./components/LayoutMenu";
 import { PanelHostProvider } from "./context/PanelHostContext";
 import { useT } from "./context/LocaleContext";
-import { MANAGE_PANELS } from "./components/panels";
+import { MANAGE_PANELS, MANAGE_PRIMARY_PANELS } from "./components/panels";
 import type { Project } from "@/lib/types";
 import styles from "./ui.module.css";
 
@@ -58,7 +58,11 @@ export default function Home() {
             </span>
           </AppHeader>
 
-          <DockviewShell panels={MANAGE_PANELS} scope="manage" primaryId="project" />
+          <DockviewShell
+            panels={MANAGE_PANELS}
+            scope="manage"
+            primaryIds={MANAGE_PRIMARY_PANELS}
+          />
         </div>
         </PanelHostProvider>
       </HistoryProvider>

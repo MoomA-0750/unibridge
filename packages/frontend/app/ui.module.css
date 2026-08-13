@@ -1002,10 +1002,16 @@
    Inspector（Phase 2）
 --------------------------------------------------------------------------- */
 
-.inspectorSection {
+/* 選択中のGameObjectに対する構造の変更（追加・削除）。
+   Inspectorを別パネルに出したあとも、**構造の変更はツリーの側に残す**（Q34）。
+   本家Unityと同じ分担で、「どこに追加されるのか」は追加先を選んだ
+   ツリーの近くに出ていないと分からない */
+.selectionSection {
   border-top: 1px solid var(--border);
   padding-top: 10px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .inspectorView {

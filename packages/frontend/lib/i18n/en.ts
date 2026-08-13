@@ -27,6 +27,7 @@ export const en: Record<keyof typeof ja, string> = {
   "panel.git": "Git",
   "panel.preview": "Preview",
   "panel.hierarchy": "Hierarchy",
+  "panel.inspector": "Inspector",
   "panel.upload": "Upload",
   "panel.history": "History",
   "panel.logs": "Logs",
@@ -495,6 +496,8 @@ export const en: Record<keyof typeof ja, string> = {
   "inspector.count_all": "{total} shown",
   "inspector.count_shown": "{shown} of {total}",
   "inspector.kept_for_edit": "not in the filter (has unsaved changes)",
+  "inspector.no_selection":
+    "Select a GameObject in the Hierarchy panel to see its properties here.",
 
   "hierarchy.type.scene": "Scene",
   "hierarchy.no_scenes": "No scenes found",
