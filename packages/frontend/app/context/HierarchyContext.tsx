@@ -115,6 +115,30 @@ function useHierarchyState() {
   const [error, setError] = useState<unknown>(null);
   const [running, setRunning] = useState(false);
 
+  /**
+   * ツリーの開閉。**「開いているIDの集合」ではなく「既定からの差分」を持つ。**
+   *
+   * 既定は深さ2未満だけ開いた状態（ボーン構造まで開くと実用にならない）。
+   * 集合で持つと、取り直すたびに種を蒔き直すことになり、**ユーザーが
+   * 自分で開いた場所が「更新」を押すたびに閉じる**。差分なら既定の規則を
+   * 変えずに上書きだけを覚えられる。
+   *
+   * ここ（provider）に置いてあるので、タブを切り替えて戻ってきても
+   * 開いたところは開いたまま。
+   */
+  const [expandedOverrides, setExpandedOverrides] = useState<Map<string, boolean>>(
+    new Map(),
+  );
+
+  const isExpanded = useCallback(
+    (id: string, depth: number) => expandedOverrides.get(id) ?? depth < 2,
+    [expandedOverrides],
+  );
+
+  const setExpanded = useCallback((id: string, next: boolean) => {
+    setExpandedOverrides((prev) => new Map(prev).set(id, next));
+  }, []);
+
   const [selectedNode, setSelectedNode] = useState<GameObjectNode | null>(null);
   const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
   const [inspectorRunning, setInspectorRunning] = useState(false);
@@ -847,6 +871,8 @@ function useHierarchyState() {
     dumpedPrefabPath,
     selectedNode,
     selectNode,
+    isExpanded,
+    setExpanded,
     // Inspector
     inspectorDetail,
     inspectorRunning,

@@ -40,15 +40,21 @@ export const AXIS_LABELS: Record<string, string[]> = {
 export const SCALAR_NUMBER_TYPES = ["Integer", "Float", "LayerMask"];
 
 /**
- * ドロップダウン内でのEnterを、外側の「Enterで保存」に伝えないためのハンドラ。
+ * ドロップダウンや絞り込み欄の中でのEnter・Escapeを、外側のショートカットに
+ * 伝えないためのハンドラ。
  *
  * `<select>` にとってEnterは「いま合わせている選択肢で確定する」という
  * ネイティブの意味を持つ。これをそのまま外へ通すと、**選択肢を選んだ瞬間に
  * 保存まで走ってしまい**、保存バーで見直す機会が無くなる（実機で確認した）。
  * マウスで選んだ場合は保存されないので、操作方法によって挙動も食い違っていた。
+ *
+ * Escapeも同じ理由で止める。開いているドロップダウンを閉じる／絞り込みを
+ * やめる、というネイティブの意味があるのに、**外に通すと編集ごと破棄の
+ * 確認が出る**。Reactは合成イベントの `stopPropagation` で
+ * ネイティブ側の伝播も止めるので、`document` に付けたショートカットまで届かない。
  */
 export function stopEnterPropagation(e: KeyboardEvent) {
-  if (e.key === "Enter") e.stopPropagation();
+  if (e.key === "Enter" || e.key === "Escape") e.stopPropagation();
 }
 
 /** カンマ区切りの値を成分ごとに分ける。足りない分は"0"で埋める */

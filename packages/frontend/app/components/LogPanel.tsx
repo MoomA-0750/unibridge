@@ -5,6 +5,7 @@ import { clearLogs } from "@/lib/api";
 import type { LogEntry, LogSource, LogStreamHello } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
+import { useSearchShortcut } from "./useSearchShortcut";
 import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
@@ -61,6 +62,8 @@ export function LogPanel() {
   const [query, setQuery] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  useSearchShortcut(rootRef);
   const listRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -159,12 +162,13 @@ export function LogPanel() {
   }, [entries]);
 
   return (
-    <div className={styles.logPanel}>
+    <div className={styles.logPanel} ref={rootRef}>
       {error ? <ErrorNotice error={error} /> : null}
 
       <div className={styles.logToolbar}>
         <input
           type="search"
+          data-search
           className={styles.logSearch}
           placeholder={t("log.search")}
           value={query}

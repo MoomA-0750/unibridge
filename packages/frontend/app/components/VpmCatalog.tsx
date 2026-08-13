@@ -9,6 +9,7 @@ import type { VpmCatalogPackage, VpmCatalogResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import { PanelActivity } from "./PanelActivity";
+import { useSearchShortcut } from "./useSearchShortcut";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -39,6 +40,8 @@ export function VpmCatalog({
   const [result, setResult] = useState<string | null>(null);
   /** Shift+クリックの起点（最後に押した行） */
   const anchor = useRef<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useSearchShortcut(rootRef);
 
   const load = useCallback(async () => {
     setError(null);
@@ -177,10 +180,11 @@ export function VpmCatalog({
   const locked = busy || disabled;
 
   return (
-    <div className={styles.vpmCatalog}>
+    <div className={styles.vpmCatalog} ref={rootRef}>
       <div className={styles.vpmCatalogToolbar}>
         <input
           type="search"
+          data-search
           className={styles.logSearch}
           placeholder={t("vpm.catalog.search")}
           value={query}

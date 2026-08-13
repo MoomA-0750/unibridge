@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type {
   AssetCandidateGroup,
   ComponentDetail,
@@ -18,6 +18,8 @@ import {
   stopEnterPropagation,
   swatchColor,
 } from "@/lib/inspector";
+import { isSaveKey } from "@/lib/shortcuts";
+import { useSearchShortcut } from "./useSearchShortcut";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -78,6 +80,7 @@ function ObjectReferenceInput({
     <span className={styles.inspectorRefRow}>
       <input
         type="text"
+        data-search
         className={styles.inspectorRefFilter}
         placeholder={t("inspector.filter")}
         value={filter}
@@ -287,6 +290,7 @@ function ArrayFilterBar({
     <div className={styles.arrayFilterBar}>
       <input
         type="text"
+        data-search
         className={styles.arrayFilterInput}
         placeholder={t("inspector.search_by_name")}
         value={filter.query}
@@ -532,6 +536,64 @@ export function InspectorPanel() {
     clearUnsavedEditBlocks,
   } = useHierarchy();
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  useSearchShortcut(rootRef);
+
+  /**
+   * Escを1回押した時点の未保存の件数（押していなければ null）。
+   *
+   * **1回で破棄しない。** 打ち込んだ値を戻す手段が無いのに、Escは
+   * 「今のを閉じる」つもりで押されるキーでもある。Undoの無い削除を
+   * 2段階にしてあるのと同じ扱いにした（`hierarchy.delete` のコメント）。
+   *
+   * 真偽値ではなく**件数**を覚えているのは、構えたあとに状況が変わったら
+   * 構え直させるため。保存・巻き戻し・追加の編集のどれでも件数が変わるので、
+   * 「いつの間にか構えたままだった」状態が残らない（effectで消しに行かなくて済む）。
+   */
+  const [escArmedAt, setEscArmedAt] = useState<number | null>(null);
+  const escArmed = escArmedAt !== null && escArmedAt === pendingEdits.size;
+
+  const discard = () => {
+    setPendingEdits(new Map());
+    setValidationError(null);
+    clearUnsavedEditBlocks();
+    setEscArmedAt(null);
+  };
+
+  /**
+   * Cmd/Ctrl+Sで保存、Escで破棄（p.11）。
+   *
+   * `document` に付けるが、**このパネルはタブを切り替えるとアンマウントされる**
+   * ので、生きているのは「Inspectorが見えている間」だけ。見えていない場所で
+   * 押した保存が黙って走ることはない。
+   *
+   * ドロップダウンや絞り込み欄の中では `stopEnterPropagation` が止めるので
+   * ここまで届かない。
+   */
+  useEffect(() => {
+    if (pendingEdits.size === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isSaveKey(e)) {
+        // ブラウザの「ページを保存」を出さない
+        e.preventDefault();
+        if (saving) return;
+        setEscArmedAt(null);
+        void saveEdits();
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (saving) return;
+        if (escArmed) discard();
+        else setEscArmedAt(pendingEdits.size);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+    // `discard` は毎レンダー作り直されるので依存に入れない（中身は状態を消すだけ）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingEdits.size, saving, escArmed, saveEdits]);
+
   // 「選択なし」は正式な状態（`clearSelection` のコメント）。
   // 異常ではないので、エラーではなく次にすることを出す
   if (!selectedNode) {
@@ -539,7 +601,7 @@ export function InspectorPanel() {
   }
 
   return (
-    <>
+    <div ref={rootRef}>
           {inspectorRunning && (
             <p className={styles.muted}>
               {t("hierarchy.inspector_loading", { name: selectedNode.name })}
@@ -584,20 +646,25 @@ export function InspectorPanel() {
                     <button
                       type="button"
                       className={styles.inspectorDiscardButton}
-                      onClick={() => {
-                        setPendingEdits(new Map());
-                        setValidationError(null);
-                        clearUnsavedEditBlocks();
-                      }}
+                      onClick={discard}
                       disabled={saving}
                     >
-                      {t("hierarchy.save.discard")}
+                      {escArmed
+                        ? t("hierarchy.save.discard_confirm")
+                        : t("hierarchy.save.discard")}
                     </button>
+                    <span className={styles.inspectorSaveHint}>
+                      {escArmed
+                        ? t("shortcut.hint.esc_again", {
+                            count: pendingEdits.size,
+                          })
+                        : t("shortcut.hint.save")}
+                    </span>
                   </div>
                 </div>
               )}
             </>
           )}
-    </>
+    </div>
   );
 }

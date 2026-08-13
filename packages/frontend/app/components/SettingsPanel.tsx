@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { fetchSettings, fetchVpmRegistries, removeVpmRegistry } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
 import {
@@ -29,6 +29,9 @@ import { VrcgetRequired } from "./VrcgetRequired";
 import styles from "../ui.module.css";
 
 const THEME_CHOICES: ThemeChoice[] = ["system", "light", "dark"];
+/** 設定パネルに出すショートカット。並びは覚えやすさ順（編集 → 移動 → 画面） */
+const SHORTCUTS = ["save", "discard", "tree", "search", "panels"] as const;
+
 const CONTROL_SCHEMES: PreviewControlScheme[] = ["simple", "unity"];
 const LOCALE_CHOICES: LocaleChoice[] = ["system", "ja", "en"];
 
@@ -298,6 +301,33 @@ export function SettingsPanel() {
           {t(`controls.hint.${controls}` as MessageKey)}
         </p>
         <p className={styles.settingsNote}>{t("settings.controls.touch_note")}</p>
+      </section>
+
+      {/* ------------------------------------------------------------------
+          キーボードショートカットの一覧（p.11）。
+
+          **押せることを画面のどこにも書かないと、無いのと同じ。**
+          押した時に何かが出るわけでもないので、一覧はここに置く。
+          設定できるものではないが、設定パネルは「この画面のことを
+          知りたい時に開く場所」として既にそうなっている
+      ------------------------------------------------------------------ */}
+      <section className={styles.settingsSection}>
+        <h2 className={styles.settingsHeading}>
+          {t("settings.shortcuts.heading")}
+        </h2>
+        <dl className={styles.shortcutList}>
+          {SHORTCUTS.map((s) => (
+            <Fragment key={s}>
+              <dt className={styles.shortcutKeys}>
+                {t(`shortcut.keys.${s}` as MessageKey)}
+              </dt>
+              <dd className={styles.shortcutWhat}>
+                {t(`shortcut.${s}` as MessageKey)}
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+        <p className={styles.settingsNote}>{t("settings.shortcuts.note")}</p>
       </section>
 
       {/* ------------------------------------------------------------------

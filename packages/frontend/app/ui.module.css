@@ -931,10 +931,6 @@
   font-size: 13px;
 }
 
-.hierarchyChildren {
-  list-style: none;
-}
-
 .hierarchyRow {
   display: flex;
   align-items: center;
@@ -978,6 +974,15 @@
   gap: 6px;
   flex: 1;
   min-width: 0;
+}
+
+/* キーボードで来た行。↑↓で動いている間、どこに居るかが見えないと使えない
+   （`:focus-visible` なのでマウスで押した時には出ない） */
+.hierarchyName:focus-visible,
+.hierarchyNameInactive:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-radius: var(--radius);
 }
 
 .hierarchyNameText {
@@ -2209,4 +2214,44 @@
   .logLine {
     flex-basis: 100%;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   キーボードショートカット（設定パネルの一覧）
+
+   キーの綴りは等幅で、説明はその右。403px幅では上下に積む
+--------------------------------------------------------------------------- */
+
+.shortcutList {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.shortcutKeys {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.shortcutWhat {
+  color: var(--muted);
+}
+
+@media (max-width: 520px) {
+  .shortcutList {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .shortcutWhat {
+    margin-bottom: 6px;
+  }
+}
+
+/* 保存バーの右に出る一言（Ctrl+Sでも保存できる／もう一度Escで破棄） */
+.inspectorSaveHint {
+  color: var(--muted);
+  font-size: 12px;
 }

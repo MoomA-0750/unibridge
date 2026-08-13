@@ -131,6 +131,27 @@ export const ja = {
   "language.ja": "日本語",
   "language.en": "English",
 
+  // -------------------------------------------------------------------------
+  // キーボードショートカット（設定パネルの一覧と、その場に出す案内）
+  //
+  // **キーの綴りも辞書に置く。** 「/ または Cmd+F」の「または」は日本語。
+  // -------------------------------------------------------------------------
+  "settings.shortcuts.heading": "キーボードショートカット",
+  "settings.shortcuts.note":
+    "Cmd+数字は使えません（macOSのブラウザがタブの切り替えに握っていて、こちらからは止められない）。そのためパネルの切り替えはCtrlです。",
+  "shortcut.save": "Inspectorの変更を保存",
+  "shortcut.discard": "Inspectorの変更を破棄（2回押す）",
+  "shortcut.tree": "Hierarchyのツリーを移動・開閉",
+  "shortcut.search": "今見ているパネルの検索欄へ",
+  "shortcut.panels": "パネルを切り替え",
+  "shortcut.keys.save": "Ctrl / Cmd + S",
+  "shortcut.keys.discard": "Esc",
+  "shortcut.keys.tree": "↑ ↓ ← →",
+  "shortcut.keys.search": "/ または Ctrl / Cmd + F",
+  "shortcut.keys.panels": "Ctrl + 1〜9",
+  "shortcut.hint.save": "Ctrl / Cmd + S でも保存できます",
+  "shortcut.hint.esc_again": "もう一度Escを押すと{count}件の変更を破棄します",
+
   "settings.controls.heading": "プレビューの視点操作",
   "controls.simple": "単純",
   "controls.unity": "本家Unity寄り",
@@ -607,6 +628,7 @@ export const ja = {
   "hierarchy.save.saving": "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）",
   "hierarchy.save.button": "変更した{count}件を保存",
   "hierarchy.save.discard": "破棄",
+  "hierarchy.save.discard_confirm": "本当に破棄する",
   "hierarchy.inspector_loading":
     "{name} を取得中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）",
 

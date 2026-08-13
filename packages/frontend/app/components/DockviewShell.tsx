@@ -18,6 +18,7 @@ import {
   readAppliedLayoutId,
   writeAppliedLayoutId,
 } from "@/lib/layouts";
+import { panelIndexFromKey } from "@/lib/shortcuts";
 import type { LayoutScope } from "@/lib/types";
 import styles from "../ui.module.css";
 
@@ -301,6 +302,29 @@ export function DockviewShell({
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [applyLayoutForWidth]);
+
+  /**
+   * Ctrl+1〜9 でパネルを切り替える（p.11）。
+   *
+   * 並びは**dockviewが持っているパネルの順**（＝置いた順）で、
+   * 呼び出したレイアウトを使っている時はその並び。番号を画面に出していないので
+   * 数え間違えはするが、押しても壊れるものが無いので出していない
+   * （出すとタブの文字がその分狭くなる）。
+   *
+   * 文字を打っている最中でも効かせる。Ctrl+数字を打ちたい入力欄が無いため。
+   */
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const index = panelIndexFromKey(e);
+      if (index === null) return;
+      const panel = apiRef.current?.panels[index];
+      if (!panel) return;
+      e.preventDefault();
+      panel.api.setActive();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // アンマウント時に預けた関数を外す（古いapiを掴んだままにしない）
   useEffect(() => {

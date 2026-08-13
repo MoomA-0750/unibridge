@@ -113,6 +113,23 @@ export const en: Record<keyof typeof ja, string> = {
   "language.ja": "\u65e5\u672c\u8a9e",
   "language.en": "English",
 
+  // キーボードショートカット
+  "settings.shortcuts.heading": "Keyboard shortcuts",
+  "settings.shortcuts.note":
+    "Cmd+number is not available (browsers on macOS reserve it for their own tabs and will not let the page take it), so panel switching uses Ctrl.",
+  "shortcut.save": "Save the Inspector changes",
+  "shortcut.discard": "Discard the Inspector changes (press twice)",
+  "shortcut.tree": "Move around and expand the Hierarchy tree",
+  "shortcut.search": "Jump to the search box of the panel you are in",
+  "shortcut.panels": "Switch panels",
+  "shortcut.keys.save": "Ctrl / Cmd + S",
+  "shortcut.keys.discard": "Esc",
+  "shortcut.keys.tree": "\u2191 \u2193 \u2190 \u2192",
+  "shortcut.keys.search": "/ or Ctrl / Cmd + F",
+  "shortcut.keys.panels": "Ctrl + 1\u20139",
+  "shortcut.hint.save": "Ctrl / Cmd + S also saves",
+  "shortcut.hint.esc_again": "Press Esc again to discard {count} change(s)",
+
   "settings.controls.heading": "Preview camera controls",
   "controls.simple": "Simple",
   "controls.unity": "Unity-like",
@@ -567,6 +584,7 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.save.saving": "Saving\u2026 (about 20 seconds if Unity has to start)",
   "hierarchy.save.button": "Save changes ({count})",
   "hierarchy.save.discard": "Discard",
+  "hierarchy.save.discard_confirm": "Discard for real",
   "hierarchy.inspector_loading":
     "Fetching {name}\u2026 (about 20 seconds if Unity has to start)",
 

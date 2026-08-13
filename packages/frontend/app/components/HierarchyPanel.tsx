@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameObjectNode } from "@/lib/types";
 import { stopEnterPropagation } from "@/lib/inspector";
+import { useSearchShortcut } from "./useSearchShortcut";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -19,33 +20,73 @@ import styles from "../ui.module.css";
 // 状態はすべて `HierarchyContext`。ここには描き方しか無い。
 // ---------------------------------------------------------------------------
 
-function TreeNode({
-  node,
-  depth,
-  selectedId,
-  onSelect,
-}: {
+/** 表示されている1行 */
+type FlatRow = {
   node: GameObjectNode;
   depth: number;
-  selectedId: string | null;
+  /** ←で戻る先。ルート直下は null */
+  parentId: string | null;
+};
+
+/**
+ * 開いているところだけを平らに並べる。
+ *
+ * **入れ子の `<ul>` をやめて1枚のリストにした。** ↑↓で動くには
+ * 「次に見えている行」が分かる必要があり、木のままだと押すたびに辿り直すことになる。
+ * 見た目は変わらない（字下げは元から `depth * 16` のinline styleで、
+ * 入れ子の `<ul>` は箇条書きの点を消していただけ）。
+ */
+function flattenVisible(
+  nodes: GameObjectNode[],
+  isExpanded: (id: string, depth: number) => boolean,
+  depth = 0,
+  parentId: string | null = null,
+  out: FlatRow[] = [],
+): FlatRow[] {
+  for (const node of nodes) {
+    out.push({ node, depth, parentId });
+    if (node.children.length > 0 && isExpanded(node.id, depth)) {
+      flattenVisible(node.children, isExpanded, depth + 1, node.id, out);
+    }
+  }
+  return out;
+}
+
+function TreeRow({
+  row,
+  selected,
+  expanded,
+  tabbable,
+  onSelect,
+  onToggle,
+  onFocus,
+}: {
+  row: FlatRow;
+  selected: boolean;
+  expanded: boolean;
+  /** キーボードでツリーに入ってきた時に降りる行かどうか（roving tabindex） */
+  tabbable: boolean;
   onSelect: (node: GameObjectNode) => void;
+  onToggle: (id: string, next: boolean) => void;
+  onFocus: (id: string) => void;
 }) {
-  // 深い階層（ボーン構造等）はデフォルトで畳んでおく。上位2階層だけ開いておけば
-  // アバターのルートや主要なGameObjectはひと目で見える
-  const [expanded, setExpanded] = useState(depth < 2);
+  const { node, depth } = row;
   const hasChildren = node.children.length > 0;
 
   return (
     <li>
       <div
-        className={`${styles.hierarchyRow} ${node.id === selectedId ? styles.hierarchyRowSelected : ""}`}
+        className={`${styles.hierarchyRow} ${selected ? styles.hierarchyRowSelected : ""}`}
         style={{ paddingLeft: depth * 16 }}
       >
         {hasChildren ? (
           <button
             type="button"
             className={styles.hierarchyToggle}
-            onClick={() => setExpanded((v) => !v)}
+            // Tabで開閉ボタンには止まらない（開閉は←→でやる）。
+            // 止めると1つのGameObjectにつき2回Tabを押すことになる
+            tabIndex={-1}
+            onClick={() => onToggle(node.id, !expanded)}
           >
             {expanded ? "▾" : "▸"}
           </button>
@@ -57,11 +98,14 @@ function TreeNode({
             入れて、行の中に押せない場所を残さない */}
         <button
           type="button"
+          data-node-id={node.id}
+          tabIndex={tabbable ? 0 : -1}
           className={
             node.active ? styles.hierarchyName : styles.hierarchyNameInactive
           }
           title={node.components.join(", ")}
           onClick={() => onSelect(node)}
+          onFocus={() => onFocus(node.id)}
         >
           <span className={styles.hierarchyNameText}>{node.name}</span>
           <span className={styles.hierarchyComponentCount}>
@@ -69,19 +113,6 @@ function TreeNode({
           </span>
         </button>
       </div>
-      {hasChildren && expanded && (
-        <ul className={styles.hierarchyChildren}>
-          {node.children.map((child) => (
-            <TreeNode
-              key={child.id}
-              node={child}
-              depth={depth + 1}
-              selectedId={selectedId}
-              onSelect={onSelect}
-            />
-          ))}
-        </ul>
-      )}
     </li>
   );
 }
@@ -106,6 +137,8 @@ export function HierarchyPanel() {
     dumpedPrefabPath,
     selectedNode,
     selectNode,
+    isExpanded,
+    setExpanded,
     addPrefabPath,
     setAddPrefabPath,
     addPrefabFilter,
@@ -143,8 +176,74 @@ export function HierarchyPanel() {
     ensureLoaded();
   }, [ensureLoaded]);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  useSearchShortcut(rootRef);
+
+  // ---------------------------------------------------------------------
+  // キーボードでのツリー操作（p.11）
+  //
+  // Enter/Spaceは書いていない。行そのものが `<button>` なので、
+  // ブラウザが最初からその2つでクリックを起こしてくれる。
+  // ---------------------------------------------------------------------
+
+  const treeRef = useRef<HTMLUListElement>(null);
+  /** いま矢印キーの起点になっている行。**選択とは別物**（見て回るだけでは選ばない） */
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+
+  const flat = useMemo(
+    () => flattenVisible(roots ?? [], isExpanded),
+    [roots, isExpanded],
+  );
+
+  /** キーボードで入ってきた時に降りる行。まだどこにも居なければ先頭 */
+  const tabbableId = focusedId ?? flat[0]?.node.id ?? null;
+
+  const focusNode = useCallback((id: string | undefined) => {
+    if (!id) return;
+    setFocusedId(id);
+    // 見えている行のDOMは既にあるので、その場で移せる。
+    // idにCSSセレクタで扱えない文字が入りうるので `querySelector` では引かない
+    const el = Array.from(
+      treeRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [],
+    ).find((e) => e.dataset.nodeId === id);
+    el?.focus();
+  }, []);
+
+  const onTreeKeyDown = (e: React.KeyboardEvent) => {
+    if (
+      e.key !== "ArrowDown" &&
+      e.key !== "ArrowUp" &&
+      e.key !== "ArrowRight" &&
+      e.key !== "ArrowLeft"
+    ) {
+      return;
+    }
+    const index = flat.findIndex((r) => r.node.id === tabbableId);
+    if (index < 0) return;
+    // ここまで来たらツリーの操作。ページのスクロールは起こさない
+    e.preventDefault();
+
+    const row = flat[index];
+    const hasChildren = row.node.children.length > 0;
+    const open = isExpanded(row.node.id, row.depth);
+
+    if (e.key === "ArrowDown") {
+      focusNode(flat[index + 1]?.node.id);
+    } else if (e.key === "ArrowUp") {
+      focusNode(flat[index - 1]?.node.id);
+    } else if (e.key === "ArrowRight") {
+      // 閉じているなら開く。開いているなら最初の子へ（＝次の行）
+      if (hasChildren && !open) setExpanded(row.node.id, true);
+      else if (hasChildren) focusNode(flat[index + 1]?.node.id);
+    } else {
+      // 開いているなら閉じる。閉じている（子が無い）なら親へ戻る
+      if (hasChildren && open) setExpanded(row.node.id, false);
+      else if (row.parentId) focusNode(row.parentId);
+    }
+  };
+
   return (
-    <div className={styles.fileBrowser}>
+    <div className={styles.fileBrowser} ref={rootRef}>
       <div className={styles.fileBrowserToolbar}>
         <select
           value={assetType}
@@ -241,14 +340,21 @@ export function HierarchyPanel() {
       )}
 
       {roots !== null && roots.length > 0 && (
-        <ul className={styles.hierarchyRoot}>
-          {roots.map((node) => (
-            <TreeNode
-              key={node.id}
-              node={node}
-              depth={0}
-              selectedId={selectedNode?.id ?? null}
+        <ul
+          className={styles.hierarchyRoot}
+          ref={treeRef}
+          onKeyDown={onTreeKeyDown}
+        >
+          {flat.map((row) => (
+            <TreeRow
+              key={row.node.id}
+              row={row}
+              selected={row.node.id === selectedNode?.id}
+              expanded={isExpanded(row.node.id, row.depth)}
+              tabbable={row.node.id === tabbableId}
               onSelect={(n) => void selectNode(n)}
+              onToggle={setExpanded}
+              onFocus={setFocusedId}
             />
           ))}
         </ul>
@@ -346,6 +452,7 @@ export function HierarchyPanel() {
             <div className={styles.structuralAddRow}>
               <input
                 type="text"
+                data-search
                 className={styles.inspectorRefFilter}
                 placeholder={t("inspector.filter")}
                 value={addPrefabFilter}
