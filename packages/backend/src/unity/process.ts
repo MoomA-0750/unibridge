@@ -7,6 +7,7 @@ import { config } from "../config.js";
 import { reportLog, type OnLog } from "../logs/bus.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
 import { describeSyncResult, syncEditorScripts } from "../projects/editor-scripts.js";
+import { graphicsApiArg } from "./graphics.js";
 import { extractUnityLogExcerpt } from "./log.js";
 import {
   editorScriptPath,
@@ -65,9 +66,10 @@ export type UnityJobOptions = {
    * batchmodeで使えない EditorStyles を静的初期化子で触っていると、その拡張の
    * NDMFパスが道連れで全滅してビルドが中断する（dev/done/phase3-vrchat-upload/ の罠1・4）。
    *
-   * このモードでは -force-vulkan が使えない（XvfbがDRI3非対応で
+   * Linux/Windowsではこのモードで -force-vulkan が使えない（XvfbがDRI3非対応で
    * "MESA: vulkan: No DRI3 support detected" になり起動自体が失敗する）ため
    * -force-glcore にする。**既存のプレビュー撮影はbatchmode + -force-vulkan のままでよい。**
+   * macOSはGUI・バッチともMetal（`graphics.ts` を参照）。
    */
   requiresGui?: boolean;
   /**
@@ -361,8 +363,7 @@ async function runUnitySpawn(
 
   const args = [
     ...(gui ? [] : ["-batchmode"]),
-    // GUIモードでは -force-vulkan が使えない（XvfbがDRI3非対応）
-    gui ? "-force-glcore" : "-force-vulkan",
+    graphicsApiArg(gui),
     "-projectPath",
     projectPath,
     ...(options.buildTarget ? ["-buildTarget", options.buildTarget] : []),

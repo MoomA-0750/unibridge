@@ -52,8 +52,10 @@ unibridge Web UI
 ## 必要なもの
 
 - **Node.js** v18 以上 / **pnpm**
-- **Redis**（Docker または Podman で動かす）
-- **Unity** 2022.3.x（Vulkan対応環境）
+- **Redis**（Docker / Podman、または Homebrew などで直に入れる）
+- **Unity** 2022.3.x
+  （グラフィックスAPIは自動で選びます。Linux/Windowsは Vulkan、macOSは Metal。
+  `packages/backend/src/unity/graphics.ts`）
 - **vrc-get**（VPM操作用CLI。**必須**。詳細は後述「vrc-getは前提条件です」）
 
 ## 初回だけ
@@ -74,6 +76,7 @@ backendが配置します（後述の「Unity 側の準備」）。
 # 1. Redis（ジョブキュー）
 pnpm docker:up                    # Docker の場合
 podman start unibridge-redis      # Podman の場合（初回は下の補足を参照）
+brew services start redis         # macOS で直に入れた場合（下の補足を参照）
 
 # 2. backend + frontend をまとめて起動
 pnpm dev                          # backend :3001 / frontend :3000
@@ -105,6 +108,22 @@ podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis
 ```
 </details>
 
+<details>
+<summary>macOSでコンテナを使わずRedisを直に入れる場合</summary>
+
+```bash
+brew install redis
+brew services start redis
+redis-cli ping        # PONG が返れば起動している
+```
+
+`brew services list` が `error` になる場合は `/opt/homebrew/var/log/redis.log` を見てください。
+**redis 8.10.0 のボトルには `loadmodule` が指すモジュールが同梱されておらず、
+`/opt/homebrew/etc/redis.conf` の末尾にある4行の `loadmodule` が原因で起動が中断します**
+（`Can't load module from ./modules/redisbloom/redisbloom.so: server aborting`）。
+unibridgeはRedisをジョブキューにしか使わないので、その4行をコメントアウトすれば動きます。
+</details>
+
 ## 停止
 
 **止めたいものによって手順が違います。** とくにUnity（約2GB）はアプリを止めなくても単体で落とせます。
@@ -115,7 +134,7 @@ podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis
 | 同上（すぐ解放したい） | 別のプロジェクトを選ぶ | 選び直した時点で前のプロジェクトの常駐を落とす |
 | 同上（CLIから） | `curl -X POST localhost:3001/api/projects/current/close` | 画面には終了させるボタンを置いていない（自動終了に任せる方針のため）。APIは残してある |
 | **開発サーバー** | `pnpm dev` を実行した端末で **Ctrl+C** | backendとfrontendが両方止まる。**常駐Unityは道連れにならないことがある**（下の注意を参照） |
-| **Redis** | `pnpm docker:down` / `podman stop unibridge-redis` | Docker Composeの構成ではボリュームに保存されるので、積まれていたジョブは残る |
+| **Redis** | `pnpm docker:down` / `podman stop unibridge-redis` / `brew services stop redis` | Docker Composeの構成ではボリュームに保存されるので、積まれていたジョブは残る |
 
 ### 止めるときの注意
 

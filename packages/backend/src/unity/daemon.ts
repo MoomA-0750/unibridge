@@ -6,6 +6,7 @@ import os from "os";
 import path from "path";
 import { config } from "../config.js";
 import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
+import { graphicsApiArg } from "./graphics.js";
 import { extractUnityLogExcerpt } from "./log.js";
 
 // ---------------------------------------------------------------------------
@@ -279,7 +280,7 @@ async function launch(
 
   const args = [
     "-batchmode",
-    "-force-vulkan",
+    graphicsApiArg(false),
     "-projectPath",
     projectPath,
     "-executeMethod",

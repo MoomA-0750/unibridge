@@ -20,6 +20,27 @@ function resolveAbsolute(p: string): string {
   return path.resolve(p);
 }
 
+/**
+ * `UNITY_EDITOR_PATH` 未設定時の既定値。
+ *
+ * どのOSでもUnity Hub経由インストールの標準的な位置を指すだけで、バージョンまでは
+ * 当てられない。**実際には `.env` で明示するのが前提**で、これは
+ * 「設定を忘れた時にそれらしいエラーが出る」ための値。
+ *
+ * macOSではEditorが `.app` バンドルで、実行ファイルはその中の
+ * `Contents/MacOS/Unity`（`Unity.app` を直接指しても起動しない）。
+ */
+function defaultUnityEditorPath(): string {
+  switch (os.platform()) {
+    case "win32":
+      return "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.22f1\\Editor\\Unity.exe";
+    case "darwin":
+      return "/Applications/Unity/Hub/Editor/2022.3.22f1/Unity.app/Contents/MacOS/Unity";
+    default:
+      return "/usr/bin/unity-editor";
+  }
+}
+
 // projectsRoot を先に確定させてサムネイルディレクトリのデフォルト値に使う
 const _projectsRoot = resolveAbsolute(
   process.env.PROJECTS_ROOT ??
@@ -87,10 +108,7 @@ export const config = {
 
   /** Unity Editor の実行ファイルパス */
   unityEditorPath: resolveAbsolute(
-    process.env.UNITY_EDITOR_PATH ??
-    (os.platform() === "win32"
-      ? "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.22f1\\Editor\\Unity.exe"
-      : "/usr/bin/unity-editor")
+    process.env.UNITY_EDITOR_PATH ?? defaultUnityEditorPath()
   ),
 
   /**
