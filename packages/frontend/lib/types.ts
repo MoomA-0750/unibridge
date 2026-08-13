@@ -86,13 +86,20 @@ export type VpmPackage = {
   health: VpmPackageHealth;
   /** health が "ok" でないときの説明 */
   healthDetail?: string;
+  /** frontendが訳すためのコード（`healthDetail` はその落ちどころ） */
+  healthCode?: string;
+  healthParams?: Record<string, string | number>;
 };
 
 /** パッケージまわりの問題1件（一覧の上にまとめて出す） */
 export type VpmProblem = {
   id: string;
   health: VpmPackageHealth | "stray-folder";
+  /** 訳せなかった時に出す本文（backendの英語） */
   message: string;
+  /** frontendが訳すためのコード */
+  code?: string;
+  params?: Record<string, string | number>;
 };
 
 /**

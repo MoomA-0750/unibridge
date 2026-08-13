@@ -88,6 +88,17 @@ export function writeLocaleChoice(choice: LocaleChoice): void {
   }
 }
 
+/**
+ * `Intl` に渡すロケールタグ。
+ *
+ * **日付と数の書式は辞書では吸収できない**ので、表示言語から引く。
+ * `toLocaleString()` を引数無しで呼ぶと**ブラウザの設定**に従ってしまい、
+ * 設定パネルで選んだ言語と食い違う（英語にしているのに日付だけ日本語式になる）。
+ */
+export function intlTag(locale: Locale): string {
+  return locale === "ja" ? "ja-JP" : "en-US";
+}
+
 /** 選択を実際の言語に解決する（クライアント側） */
 export function resolveLocale(choice: LocaleChoice): Locale {
   return choice === "system" ? systemLocale() : choice;

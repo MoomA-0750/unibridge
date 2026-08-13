@@ -818,4 +818,18 @@ export const ja = {
   "error.revert_outside_project": "プロジェクトの外を指しています: {path}",
   "error.revert_blocked": "巻き戻せません: {reason}",
   "error.revert_reread_failed": "書き戻したファイルを読み直せませんでした: {path}",
+
+  "error.vpm_folder_missing":
+    "{path} がありません。vpm-manifest.json には {version} と書かれていますが、実体は入っていません",
+  "error.vpm_unreadable": "{path} を読めません: {detail}",
+  "error.vpm_folder_empty":
+    "{path} が空です。vpm-manifest.json には {version} と書かれていますが、Unityからはパッケージとして見えていません",
+  "error.vpm_no_package_json":
+    "{path} に package.json がありません（または壊れています）。Unityはこのフォルダをパッケージとして認識しません",
+  "error.vpm_version_mismatch":
+    "vpm-manifest.json は {manifestVersion}、{path}/package.json は {diskVersion} と食い違っています",
+  "error.vpm_stray_folder":
+    "Packages/{name} は package.json を持たないフォルダです（vpm-manifest.json にもありません）。Unityが起動のたびに警告します",
+  "error.vpm_no_registry":
+    "どのリポジトリにも見つからないため、最新版と比較できません（リポジトリが未登録の可能性）",
 } as const;

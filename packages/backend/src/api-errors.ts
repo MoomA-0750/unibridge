@@ -55,7 +55,14 @@ export type ApiErrorCode =
   | "unity_start_failed"
   | "revert_outside_project"
   | "revert_blocked"
-  | "revert_reread_failed";
+  | "revert_reread_failed"
+  | "vpm_folder_missing"
+  | "vpm_unreadable"
+  | "vpm_folder_empty"
+  | "vpm_no_package_json"
+  | "vpm_version_mismatch"
+  | "vpm_stray_folder"
+  | "vpm_no_registry";
 
 export type ApiErrorParams = Record<string, string | number>;
 
@@ -106,6 +113,19 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   revert_outside_project: "That points outside the project: {path}",
   revert_blocked: "Cannot revert: {reason}",
   revert_reread_failed: "Could not re-read the restored file: {path}",
+  vpm_folder_missing:
+    "{path} is missing. vpm-manifest.json says {version}, but nothing is installed there",
+  vpm_unreadable: "Could not read {path}: {detail}",
+  vpm_folder_empty:
+    "{path} is empty. vpm-manifest.json says {version}, but Unity does not see a package there",
+  vpm_no_package_json:
+    "{path} has no package.json (or it is broken). Unity does not recognize this folder as a package",
+  vpm_version_mismatch:
+    "vpm-manifest.json says {manifestVersion} but {path}/package.json says {diskVersion}",
+  vpm_stray_folder:
+    "Packages/{name} is a folder without a package.json (and it is not in vpm-manifest.json). Unity warns about it on every start",
+  vpm_no_registry:
+    "Not found in any registry, so it cannot be compared against the latest version (its repository may not be registered)",
 };
 
 function fill(template: string, params?: ApiErrorParams): string {

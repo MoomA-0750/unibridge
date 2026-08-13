@@ -1,3 +1,4 @@
+import type { ApiErrorCode, ApiErrorParams } from "../api-errors.js";
 // ---------------------------------------------------------------------------
 // VPM (VRChat Package Manager) 型定義
 // ---------------------------------------------------------------------------
@@ -151,7 +152,10 @@ export type VpmProblem = {
   id: string;
   /** manifestに無いのに Packages/ にある、package.json を持たないフォルダ */
   health: PackageHealth | "stray-folder";
-  /** 何が起きているか（日本語1文） */
+  /** 何が起きているか（英語1文。訳せなかった時の落ちどころ） */
   message: string;
+  /** frontendが訳すためのコード */
+  code?: ApiErrorCode;
+  params?: ApiErrorParams;
 };
 

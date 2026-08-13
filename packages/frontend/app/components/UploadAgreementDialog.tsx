@@ -5,6 +5,7 @@ import type { UploadBuildTarget, UploadInfo, UploadResult } from "@/lib/types";
 import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
 import { useLocale, useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
+import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -33,11 +34,17 @@ const KNOWN_AGREEMENT_TEXT =
   "and that it will not infringe on any third-party legal or intellectual property rights.";
 
 /** UTCのISO文字列をローカル時刻で読める形にする（Unity側が末尾Zを付けてくれている） */
-function formatUpdatedAt(iso: string, t: (key: MessageKey) => string): string {
+function formatUpdatedAt(
+  iso: string,
+  t: (key: MessageKey) => string,
+  locale: Locale,
+): string {
   if (!iso) return t("upload.dialog.updated_unknown");
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toLocaleString()}（UTC: ${d.toISOString().replace(".000Z", "Z")}）`;
+  // 引数無しの `toLocaleString()` は**ブラウザの設定**に従う。
+  // 設定パネルで選んだ言語と食い違うので、必ずタグを渡す
+  return `${d.toLocaleString(intlTag(locale))}（UTC: ${d.toISOString().replace(".000Z", "Z")}）`;
 }
 
 function ReleaseStatusLabel({ status }: { status: string }) {
@@ -159,7 +166,7 @@ export function UploadAgreementDialog({
                 </span>
               </dd>
               <dt>{t("upload.dialog.updated_at")}</dt>
-              <dd>{formatUpdatedAt(remote.updatedAt, t)}</dd>
+              <dd>{formatUpdatedAt(remote.updatedAt, t, locale)}</dd>
               <dt>{t("upload.dialog.release_status")}</dt>
               <dd>
                 <ReleaseStatusLabel status={remote.releaseStatus} />

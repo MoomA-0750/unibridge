@@ -17,7 +17,7 @@ import { useOptionalAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { useLocale } from "../context/LocaleContext";
 import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
-import type { Locale } from "@/lib/i18n/locale";
+import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -38,7 +38,7 @@ type T = (key: MessageKey, params?: MessageParams) => string;
 
 /** 日付と時刻は**表示している言語で組む**（`ja-JP` を決め打ちにしない） */
 function formatTime(iso: string, locale: Locale): string {
-  const tag = locale === "ja" ? "ja-JP" : "en-US";
+  const tag = intlTag(locale);
   const d = new Date(iso);
   const today = new Date();
   const sameDay =

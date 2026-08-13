@@ -6,15 +6,22 @@ import { fetchProjects, setCurrentProject } from "@/lib/api";
 import { onProjectsChanged } from "@/lib/events";
 import type { Project } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
-import { useT } from "../context/LocaleContext";
+import { useLocale } from "../context/LocaleContext";
+import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
 
 /** ISO 8601 を「2026/07/27 14:07」の形に整える */
-function formatDate(iso: string): string {
+/** 表示言語で組む（`ja-JP` を決め打ちにしない） */
+function formatDate(iso: string, locale: Locale): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return d.toLocaleString(intlTag(locale), {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export function ProjectPanel({
@@ -24,7 +31,7 @@ export function ProjectPanel({
   currentId: string | null;
   onCurrentChange: (project: Project | null) => void;
 }) {
-  const t = useT();
+  const { t, locale } = useLocale();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** 切り替え中のプロジェクトID（多重クリック防止と表示に使う） */
@@ -135,7 +142,7 @@ export function ProjectPanel({
                       {p.hasGit ? t("project.has_git") : t("project.no_git")}
                     </span>
                     <span>
-                      {t("project.updated", { date: formatDate(p.lastModified) })}
+                      {t("project.updated", { date: formatDate(p.lastModified, locale) })}
                     </span>
                   </span>
                   {p.remoteUrl && (

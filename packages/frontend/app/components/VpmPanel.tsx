@@ -6,7 +6,7 @@ import { streamSSE } from "@/lib/sse";
 import { notifyPackagesChanged, onPackagesChanged, onRegistriesChanged } from "@/lib/events";
 import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
-import { useT } from "../context/LocaleContext";
+import { useLocale } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { PanelActivity } from "./PanelActivity";
 import { VpmCatalog } from "./VpmCatalog";
@@ -35,7 +35,7 @@ function healthLabel(
 }
 
 export function VpmPanel() {
-  const t = useT();
+  const { t, tCode } = useLocale();
   const [status, setStatus] = useState<VpmStatusResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<Busy>(null);
@@ -286,7 +286,9 @@ export function VpmPanel() {
             {problems.map((p) => (
               <li key={`${p.id}:${p.health}`}>
                 <div className={styles.vpmProblemId}>{p.id}</div>
-                <div className={styles.vpmProblemMessage}>{p.message}</div>
+                <div className={styles.vpmProblemMessage}>
+                  {(p.code ? tCode(p.code, p.params) : null) ?? p.message}
+                </div>
               </li>
             ))}
           </ul>
@@ -341,7 +343,10 @@ export function VpmPanel() {
                 {pkg.health !== "ok" && (
                   <span
                     className={`${styles.badge} ${styles.badgeBroken}`}
-                    title={pkg.healthDetail}
+                    title={
+                      (pkg.healthCode ? tCode(pkg.healthCode, pkg.healthParams) : null) ??
+                      pkg.healthDetail
+                    }
                   >
                     {healthLabel(pkg.health, t)}
                   </span>

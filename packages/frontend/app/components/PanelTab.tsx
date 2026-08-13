@@ -30,14 +30,20 @@ export function PanelTab(props: IDockviewPanelHeaderProps) {
   }, [api]);
 
   /**
-   * 名前は**種類から引く**。`api.title` を使うのはファイルパネルが
-   * 見ている場所を入れている時だけ。
+   * 名前は**種類から引く**。`api.title` を見るのはファイルパネルだけ。
    *
    * dockviewの `title` は保存したレイアウト（`layouts.json`）にそのまま入るので、
    * ここで文字列を持つと**保存した時の言語が焼き付く**。種類から引けば、
    * 昔保存したレイアウトを呼び出しても今の言語で出る。
+   *
+   * **`title` が空かどうかで判定してはいけない。** `addPanel` に `title` を
+   * 渡さないと、dockviewは**パネルのIDを既定のタイトルにする**（実機で
+   * タブが `project` `vpm` `git` と生のIDで並んだ）。空にはならないので、
+   * **IDと同じなら「名前は付いていない」**と読む。
    */
-  const label = title || (type ? t(panelTitleKey(type)) : t("panel_tab.fallback"));
+  const custom = title && title !== api.id ? title : null;
+  const label =
+    custom ?? (type ? t(panelTitleKey(type)) : t("panel_tab.fallback"));
 
   return (
     <div

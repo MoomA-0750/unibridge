@@ -191,14 +191,14 @@ export const en: Record<keyof typeof ja, string> = {
   "log.errors_only": "Errors and warnings only",
   "log.clear": "Clear",
   "log.dropped":
-    "{dropped} older lines are gone because the limit ({capacity} lines) was exceeded.",
+    "Older lines dropped: {dropped} (the limit is {capacity} lines).",
   "log.gaps": "Some lines from before the reconnect are missing.",
   "log.disconnected": "The log stream is disconnected (it will reconnect automatically).",
   "log.empty": "No logs yet. They appear here as you work with Unity and packages.",
   "log.no_match": "No logs match the filter (of {total} lines).",
 
   // プロジェクトパネル
-  "project.count": "{count}",
+  "project.count": "Projects: {count}",
   "project.reload": "Reload",
   "project.none":
     "No Unity projects were found under PROJECTS_ROOT. Check the backend\u2019s PROJECTS_ROOT setting (only directories containing Assets/ are listed).",
@@ -295,7 +295,7 @@ export const en: Record<keyof typeof ja, string> = {
   "git.select_all": "Select all",
   "git.selected_count": "{selected} of {total} selected",
   "git.commit_message": "Commit message",
-  "git.commit_selected": "Commit {count} selected",
+  "git.commit_selected": "Commit selected ({count})",
   "git.branches": "Branches",
   "git.branch_current": "current",
   "git.branch_remote": "remote",
@@ -315,7 +315,7 @@ export const en: Record<keyof typeof ja, string> = {
   "git.outer.plain.before":
     "The outer repository does not track this project\u2019s files yet, so you can create one. Note that afterwards,",
   "git.outer.plain.strong":
-    "from the outer repository this project becomes a single empty container",
+    " from the outer repository this project becomes a single empty container",
   "git.outer.plain.middle":
     " (anyone who clones the outer repository will not get these files).",
   "git.outer.plain.add_before":
@@ -344,9 +344,9 @@ export const en: Record<keyof typeof ja, string> = {
   "vpm.package_id_placeholder": "Package ID (e.g. com.vrchat.avatars)",
   "vpm.install": "Install",
   "vpm.unresolved_hint":
-    "{count} packages cannot be compared against the latest version because their repository is not registered.",
+    "Cannot check updates for {count} (their repository is not registered).",
   "vpm.open_settings": "Add a repository in Settings",
-  "vpm.problems_title": "{count} packages have problems",
+  "vpm.problems_title": "Packages with problems: {count}",
   "vpm.problems_hint":
     "The manifest already lists them as installed, so pressing \u201cInstall\u201d will not fix this. Remove them first and install again (the registry that publishes the package must be registered).",
   "vpm.removing": "Removing {id}\u2026",
@@ -358,15 +358,15 @@ export const en: Record<keyof typeof ja, string> = {
   "vpm.remove": "Remove",
 
   // 「追加」（カタログ）
-  "vpm.catalog.installed_n": "Added {count} packages.",
-  "vpm.catalog.installed_deps": "{ids} came along as dependencies.",
+  "vpm.catalog.installed_n": "Packages added: {count}.",
+  "vpm.catalog.installed_deps": "Came along as dependencies: {ids}.",
   "vpm.catalog.install_failed": "The install failed",
-  "vpm.catalog.partial": "{count} were added.",
+  "vpm.catalog.partial": "Packages added: {count}.",
   "vpm.catalog.search": "Search by name, ID or description",
   "vpm.catalog.all_registries": "All repositories",
   "vpm.catalog.count_unknown": " (unreadable)",
   "vpm.catalog.count": " ({count})",
-  "vpm.catalog.installing": "Installing {count} packages\u2026",
+  "vpm.catalog.installing": "Installing packages\u2026 ({count})",
   "vpm.catalog.empty": "No packages found in the registered repositories.",
   "vpm.catalog.no_match": "No packages match.",
   "vpm.catalog.no_match_uninstalled": "No uninstalled packages match.",
@@ -394,22 +394,23 @@ export const en: Record<keyof typeof ja, string> = {
   "history.job.structural-edit": "Structural change",
   "history.job.upload-execute": "Upload",
   "history.job.history-revert": "Revert",
-  "history.detail.apply-edit": "Edited {count} properties",
+  "history.detail.apply-edit": "Edited properties ({count})",
   "history.detail.add-prefab": "Added a prefab: {path}",
   "history.detail.delete-gameobject": "Deleted a GameObject",
   "history.detail.revert-removed-gameobject": "Restored one hidden GameObject",
   "history.detail.revert-removed-component": "Restored one hidden component",
   "history.detail.upload-execute": "Uploaded to VRChat ({targets})",
   "history.detail.history-revert":
-    "Reverted to just before {at} (discarding {count} changes)",
+    "Reverted to just before {at} (changes discarded: {count})",
   "history.detail.lost_record": "an operation no longer recorded",
   "history.unknown_file": "(file unknown)",
   "history.revert_job_failed": "The revert job failed",
   "history.blocked": "Cannot revert: {reason}",
   "history.revert_button": "Revert to just before this",
   "history.revert_confirm_title": "This restores {file} to just before this operation.",
-  "history.revert_confirm_before": "This operation and every later change to this file \u2014",
-  "history.revert_confirm_strong": "{count} changes \u2014 will be lost",
+  "history.revert_confirm_before":
+    "This operation and every later change to this file will be lost \u2014",
+  "history.revert_confirm_strong": " {count} in total",
   "history.revert_confirm_after": " (reverting works one file at a time).",
   "history.revert_keeps_snapshot":
     "The current state is kept as this revert\u2019s snapshot, so you can come back to it from the revert entry.",
@@ -445,10 +446,10 @@ export const en: Record<keyof typeof ja, string> = {
   "history.loading": "Fetching\u2026",
   "history.refresh": "Refresh",
   "history.newest_first": "Newest first",
-  "history.count": " \u00b7 {count} entries (limit {max})",
+  "history.count": " \u00b7 {count} (limit {max})",
   "history.intro_before":
     "Every value edit, prefab addition, GameObject deletion and upload snapshots the scene or prefab as it was just before. Open a row and you can",
-  "history.intro_strong1": "revert to that point",
+  "history.intro_strong1": " revert to that point",
   "history.intro_middle": ". ",
   "history.intro_strong2": "Reverting works one file at a time",
   "history.intro_after":
@@ -481,7 +482,7 @@ export const en: Record<keyof typeof ja, string> = {
   "inspector.not_listed": "{count} more are not listed (display limit)",
   "inspector.search_by_name": "Search by name",
   "inspector.changed_only": "Changed only",
-  "inspector.count_all": "{total}",
+  "inspector.count_all": "{total} shown",
   "inspector.count_shown": "{shown} of {total}",
 
   "hierarchy.type.scene": "Scene",
@@ -500,7 +501,7 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.removed.note_before":
     "Only things that still exist in the prefab but are marked as not shown here are listed (things deleted outright, or whose addition was undone, do not appear \u2014 revert those from the history panel).",
   "hierarchy.removed.note_after_before": "Restoring from here restores",
-  "hierarchy.removed.note_strong": "only that one item",
+  "hierarchy.removed.note_strong": " only that one item",
   "hierarchy.removed.note_after":
     ", and later changes are kept (reverting from history rewinds the whole file, losing later changes with it).",
   "hierarchy.removed.kind_component": "Component",
@@ -542,15 +543,15 @@ export const en: Record<keyof typeof ja, string> = {
     "Restored {name} to {where}, but it could not be found in the hierarchy, so the inspector could not be opened",
 
   "hierarchy.unsaved.add":
-    "There are {count} unsaved changes. Save or discard them before adding",
+    "Unsaved changes: {count}. Save or discard them before adding",
   "hierarchy.unsaved.delete":
-    "There are {count} unsaved changes. Save or discard them before deleting",
+    "Unsaved changes: {count}. Save or discard them before deleting",
   "hierarchy.unsaved.restore":
-    "There are {count} unsaved changes. Save or discard them before restoring",
+    "Unsaved changes: {count}. Save or discard them before restoring",
 
-  "hierarchy.save.job_label": "Edit {count} properties of {name}",
+  "hierarchy.save.job_label": "Edit properties of {name} ({count})",
   "hierarchy.save.saving": "Saving\u2026 (about 20 seconds if Unity has to start)",
-  "hierarchy.save.button": "Save {count} changes",
+  "hierarchy.save.button": "Save changes ({count})",
   "hierarchy.save.discard": "Discard",
   "hierarchy.inspector_loading":
     "Fetching {name}\u2026 (about 20 seconds if Unity has to start)",
@@ -570,10 +571,10 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.dialog.order": " (uploaded one at a time, in the order {order})",
   "upload.dialog.quest_before": "Quest builds require switching build target.",
   "upload.dialog.quest_strong1":
-    "Only the first Android build in this project",
+    " Only the first Android build in this project",
   "upload.dialog.quest_middle":
     " costs extra time for re-importing assets (later switches cost nothing extra). Also,",
-  "upload.dialog.quest_strong2": "Quest has strict shader limits",
+  "upload.dialog.quest_strong2": " Quest has strict shader limits",
   "upload.dialog.quest_after":
     " materials (lilToon and the like) will stop the build at validation.",
   "upload.dialog.overwrite_warn":
@@ -691,7 +692,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.order_note":
     ", one at a time (Unity is restarted for each platform, so it takes correspondingly longer).",
   "upload.order_note_strong":
-    "If an earlier one fails, it stops there and the rest are not run.",
+    " If an earlier one fails, it stops there and the rest are not run.",
   "upload.quest_note_before": "On Quest, materials must use",
   "upload.quest_note_after":
     " shaders or the build stops at validation (lilToon and the like are rejected). Also, only the first Android build in this project costs extra time for re-importing assets (measured: about 66 seconds for the test avatar; later builds cost nothing extra).",
@@ -723,9 +724,9 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.thumb_keep_note_before":
     "No thumbnail is sent. The current image on VRChat stays as it is.",
   "upload.thumb_keep_note_strong":
-    "Sending the same image again is rejected by VRChat (\u201cThis file was already uploaded\u201d), so choose this when overwriting without changing the image.",
+    " Sending the same image again is rejected by VRChat (\u201cThis file was already uploaded\u201d), so choose this when overwriting without changing the image.",
   "upload.thumb_keep_note_after":
-    "It cannot be used for a new avatar (a thumbnail is required).",
+    " It cannot be used for a new avatar (a thumbnail is required).",
   "upload.thumb_path_placeholder":
     "Assets/Thumbnails/avatar.png (a leading / means an absolute path on the host)",
   "upload.thumb_path_resolved": "Path passed to Unity: {path}",
@@ -741,8 +742,8 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.thumb_pick_to_preview": "Pick an image and it appears here",
   "upload.remote_current":
     "Current values for \u201c{name}\u201d from the pre-flight check (ver {version}).",
-  "upload.remote_current_strong": "Empty fields keep these values as they are.",
-  "upload.remote_current_after": "Import them only if you want to change them.",
+  "upload.remote_current_strong": " Empty fields keep these values as they are.",
+  "upload.remote_current_after": " Import them only if you want to change them.",
   "upload.remote_none": "(none)",
   "upload.remote_unknown": "(unknown)",
   "upload.import_name_desc": "Import the name and description into the fields",
@@ -780,4 +781,18 @@ export const en: Record<keyof typeof ja, string> = {
   "error.revert_outside_project": "That points outside the project: {path}",
   "error.revert_blocked": "Cannot revert: {reason}",
   "error.revert_reread_failed": "Could not re-read the restored file: {path}",
+
+  "error.vpm_folder_missing":
+    "{path} is missing. vpm-manifest.json says {version}, but nothing is installed there",
+  "error.vpm_unreadable": "Could not read {path}: {detail}",
+  "error.vpm_folder_empty":
+    "{path} is empty. vpm-manifest.json says {version}, but Unity does not see a package there",
+  "error.vpm_no_package_json":
+    "{path} has no package.json (or it is broken). Unity does not recognize this folder as a package",
+  "error.vpm_version_mismatch":
+    "vpm-manifest.json says {manifestVersion} but {path}/package.json says {diskVersion}",
+  "error.vpm_stray_folder":
+    "Packages/{name} is a folder without a package.json (and it is not in vpm-manifest.json). Unity warns about it on every start",
+  "error.vpm_no_registry":
+    "Not found in any registry, so it cannot be compared against the latest version (its repository may not be registered)",
 };

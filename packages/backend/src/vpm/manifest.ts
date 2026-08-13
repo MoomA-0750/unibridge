@@ -1,6 +1,24 @@
 import fs from "fs";
 import path from "path";
 import type { PackageHealth, VpmProblem } from "./types.js";
+import { apiError, type ApiErrorCode, type ApiErrorParams } from "../api-errors.js";
+
+/**
+ * 健康診断の説明。**文言ではなくコードと値で返す**（S9）。
+ * `healthDetail` は訳せなかった時の落ちどころ（英語）。
+ */
+function detail(code: ApiErrorCode, params?: ApiErrorParams) {
+  return {
+    healthDetail: apiError(code, params).error,
+    healthCode: code,
+    healthParams: params,
+  };
+}
+
+/** 同じものを `VpmProblem` の形で返す */
+function apiProblem(code: ApiErrorCode, params?: ApiErrorParams) {
+  return { message: apiError(code, params).error, code, params };
+}
 
 // ---------------------------------------------------------------------------
 // vpm-manifest.json の読み取り
@@ -57,6 +75,9 @@ function readDiskVersion(folder: string): string | null {
 
 export type PackageHealthResult = {
   health: PackageHealth;
+  /** frontendが訳すためのコード */
+  healthCode?: ApiErrorCode;
+  healthParams?: ApiErrorParams;
   /** health が "ok" でないときだけ入る（PackageStatus へそのまま展開できる名前にしてある） */
   healthDetail?: string;
 };
@@ -73,7 +94,7 @@ export function inspectPackageFolder(
   if (!fs.existsSync(folder)) {
     return {
       health: "folder-missing",
-      healthDetail: `${rel} がありません。vpm-manifest.json には ${lockedVersion} と書かれていますが、実体は入っていません`,
+      ...detail("vpm_folder_missing", { path: rel, version: lockedVersion }),
     };
   }
 
@@ -83,14 +104,17 @@ export function inspectPackageFolder(
   } catch (e) {
     return {
       health: "no-package-json",
-      healthDetail: `${rel} を読めません: ${e instanceof Error ? e.message : String(e)}`,
+      ...detail("vpm_unreadable", {
+        path: rel,
+        detail: e instanceof Error ? e.message : String(e),
+      }),
     };
   }
 
   if (entries.length === 0) {
     return {
       health: "folder-empty",
-      healthDetail: `${rel} が空です。vpm-manifest.json には ${lockedVersion} と書かれていますが、Unityからはパッケージとして見えていません`,
+      ...detail("vpm_folder_empty", { path: rel, version: lockedVersion }),
     };
   }
 
@@ -98,14 +122,18 @@ export function inspectPackageFolder(
   if (diskVersion === null) {
     return {
       health: "no-package-json",
-      healthDetail: `${rel} に package.json がありません（または壊れています）。Unityはこのフォルダをパッケージとして認識しません`,
+      ...detail("vpm_no_package_json", { path: rel }),
     };
   }
 
   if (diskVersion !== lockedVersion) {
     return {
       health: "version-mismatch",
-      healthDetail: `vpm-manifest.json は ${lockedVersion}、${rel}/package.json は ${diskVersion} と食い違っています`,
+      ...detail("vpm_version_mismatch", {
+        manifestVersion: lockedVersion,
+        path: rel,
+        diskVersion,
+      }),
     };
   }
 
@@ -138,7 +166,7 @@ function findStrayFolders(projectPath: string, managed: Set<string>): VpmProblem
     strays.push({
       id: entry.name,
       health: "stray-folder",
-      message: `Packages/${entry.name} は package.json を持たないフォルダです（vpm-manifest.json にもありません）。Unityが起動のたびに警告します`,
+      ...apiProblem("vpm_stray_folder", { name: entry.name }),
     });
   }
   return strays;
@@ -159,7 +187,13 @@ export function collectPackageProblems(
     const result = inspectPackageFolder(projectPath, id, version);
     healthById.set(id, result);
     if (result.health !== "ok") {
-      problems.push({ id, health: result.health, message: result.healthDetail ?? "" });
+      problems.push({
+        id,
+        health: result.health,
+        message: result.healthDetail ?? "",
+        code: result.healthCode,
+        params: result.healthParams,
+      });
     }
   }
 

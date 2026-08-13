@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors.js";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -364,8 +365,9 @@ vpmRouter.get("/status", async (c) => {
     problems.push({
       id,
       health: "no-registry",
-      message:
-        "どのリポジトリにも見つからないため、最新版と比較できません（リポジトリが未登録の可能性）",
+      ...(({ error, code, params }) => ({ message: error, code, params }))(
+        apiError("vpm_no_registry"),
+      ),
     });
   }
   problems.sort((a, b) => a.id.localeCompare(b.id));
