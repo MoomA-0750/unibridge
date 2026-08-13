@@ -101,10 +101,26 @@ GET /api/layouts?scope=bogus → {"error":"scope must be manage or editor","code
 
 ## 6. 確かめられなかったこと
 
-**ブラウザでの目視確認ができていない。** この作業機のChromeから
-`localhost:3000` に届かない（`ERR_CONNECTION_REFUSED`。同じホストの `curl` は200）。
-2つのポート・IPv4/IPv6・タブの開き直しまで試して同じだったので、
-**接続しているChromeがこのホストのネットワークに居ない**と判断して止めた。
+**ブラウザでの目視確認ができていない。** ブラウザ操作ツールが繋がっている
+Chromeから開発サーバーに届かない。ユーザーがChromeを起動し直したうえで再試行しても
+同じだったので、**繋がっているChromeはこのホストに居ない**と判断した。
+
+実測（2026-08-13）:
+
+| 試したURL | 結果 |
+|---|---|
+| `http://localhost:3000/` | `ERR_CONNECTION_REFUSED` |
+| `http://127.0.0.1:3000/` | `ERR_CONNECTION_REFUSED` |
+| `http://192.0.2.98:3000/`（Nextが出すLAN側のURL） | **`ERR_ADDRESS_UNREACHABLE`** |
+| 同じホストからの `curl http://localhost:3000/` | 200 |
+
+- サーバーのログに**ブラウザからのリクエストは1件も届いていない**
+  （残っているのは自分で叩いた `curl` の2件だけ）
+- このホストのChrome（pid 52321）とサーバーは**同じnetns**（`net:[4026531833]`）で、
+  プロキシ設定も `none`。ここに居るChromeなら届くはずなので、
+  **繋がっている先はそれとは別**
+- LAN側のIPが `ADDRESS_UNREACHABLE` になるのが決め手。
+  同じLANに居るなら経路がある
 
 代わりに確かめたもの:
 
