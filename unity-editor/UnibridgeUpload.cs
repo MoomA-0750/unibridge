@@ -825,9 +825,25 @@ public static class UnibridgeUpload
             }
 
             var done = new TaskCompletionSource<string>();
+
+            // **`c` は null で来る。** SDKは受け取った `ApiContainer` を
+            // `ApiModelContainer<APIUser>` にキャストしてから渡すので、
+            // モデルを伴わない応答（資格情報が通らなかったとき）は null になる。
+            //
+            // ここで例外を投げると `done` が永久に立たず、下のループが空回りして
+            // **「Timed out」という嘘の理由**だけが残る。本当の理由はNREに
+            // 飲み込まれてUnityのログにしか出ない（2026-08-13に実測）。
+            // コールバックは何があっても `done` を立てること。
+            //
+            // 文面が英語なのは `SetFail` のdocコメントと同じ理由。ここは
+            // `SetFail` ではないが、下で `{error}` として詳細行に埋め込まれる。
             APIUser.InitialFetchCurrentUser(
-                c => done.TrySetResult(c.Model is APIUser ? null : "ユーザー情報を取得できませんでした"),
-                c => done.TrySetResult(string.IsNullOrEmpty(c.Error) ? "ユーザー情報の取得に失敗しました" : c.Error));
+                c => done.TrySetResult(c?.Model is APIUser
+                        ? null
+                        : "the API returned no user for the stored credentials"),
+                c => done.TrySetResult(string.IsNullOrEmpty(c?.Error)
+                        ? "the API rejected the stored credentials"
+                        : c.Error));
 
             for (int i = 0; i < 1200 && !done.Task.IsCompleted; i++)
                 await WaitFrame();
