@@ -43,6 +43,11 @@ const PROGRESS_LINE = /^\[UnibridgeUpload\] progress (build|upload) (\d+|-) (.*)
  * backendがプラットフォームのループに入るときに出す行。
  * これで「いまどのプラットフォームを処理しているか」が分かる
  * （進捗行そのものにはターゲットが乗らない）。
+ *
+ * **文面は `packages/backend/src/unity/upload.ts` の `onLog` と1文字ずつ揃っている。**
+ * ログ行はS9の翻訳の対象外と決めたので日本語のまま照合しているが、
+ * 向こうを書き換えると**エラーも出ないままプラットフォーム別の進捗だけが消える**。
+ * 変えるときは両方を一緒に変えること。
  */
 const TARGET_START_LINE = /^\[Upload\] (\S+) 向けのアップロードを開始します$/;
 

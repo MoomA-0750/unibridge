@@ -263,7 +263,7 @@ export function VpmCatalog({
             onClick={() => void installSelected()}
             disabled={locked}
           >
-            選択した{selected.size}件をインストール
+            {t("vpm.catalog.install_selected", { count: selected.size })}
           </button>
           <button
             type="button"
@@ -271,7 +271,7 @@ export function VpmCatalog({
             onClick={() => setSelected(new Set())}
             disabled={locked}
           >
-            選択を解除
+            {t("vpm.catalog.clear_selection")}
           </button>
         </div>
       )}
@@ -327,12 +327,12 @@ function CatalogRow({
         <span>{pkg.installed ? pkg.installedVersion : pkg.version}</span>
         {pkg.installed && (
           <span className={`${styles.badge} ${styles.badgeCurrent}`}>
-            インストール済み
+            {t("vpm.catalog.badge_installed")}
           </span>
         )}
         {!pkg.installable && !pkg.installed && (
           <span className={styles.badge} title={pkg.reason}>
-            プレリリースのみ
+            {t("vpm.catalog.badge_prerelease")}
           </span>
         )}
       </span>

@@ -599,6 +599,7 @@ function InspectorView({
   onSubmit: () => void;
   disabled: boolean;
 }) {
+  const t = useT();
   // 開いている配列のキー（`${componentIndex}:${path}`）。
   // 既定は閉じた状態。BlendShapeWeightは数百件あるため開きっぱなしだと実用にならない
   const [openArrays, setOpenArrays] = useState<Set<string>>(new Set());
@@ -759,7 +760,7 @@ function InspectorView({
                               // 絞り込みに一致しないが未保存の編集があるので残した行。
                               // 黙って隠すと、保存したときに何が入ったのか分からなくなる
                               <span className={styles.arrayFilterKept}>
-                                絞り込み対象外（未保存の変更あり）
+                                {t("inspector.kept_for_edit")}
                               </span>
                             )}
                           </td>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { UploadBuildTarget, UploadInfo, UploadResult } from "@/lib/types";
 import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
 import { useLocale, useT } from "../context/LocaleContext";
-import type { MessageKey } from "@/lib/i18n";
+import type { MessageKey, MessageParams } from "@/lib/i18n";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
 
@@ -36,7 +36,7 @@ const KNOWN_AGREEMENT_TEXT =
 /** UTCのISO文字列をローカル時刻で読める形にする（Unity側が末尾Zを付けてくれている） */
 function formatUpdatedAt(
   iso: string,
-  t: (key: MessageKey) => string,
+  t: (key: MessageKey, params?: MessageParams) => string,
   locale: Locale,
 ): string {
   if (!iso) return t("upload.dialog.updated_unknown");
@@ -44,7 +44,10 @@ function formatUpdatedAt(
   if (Number.isNaN(d.getTime())) return iso;
   // 引数無しの `toLocaleString()` は**ブラウザの設定**に従う。
   // 設定パネルで選んだ言語と食い違うので、必ずタグを渡す
-  return `${d.toLocaleString(intlTag(locale))}（UTC: ${d.toISOString().replace(".000Z", "Z")}）`;
+  return t("upload.dialog.updated_line", {
+    local: d.toLocaleString(intlTag(locale)),
+    utc: d.toISOString().replace(".000Z", "Z"),
+  });
 }
 
 function ReleaseStatusLabel({ status }: { status: string }) {
@@ -113,7 +116,9 @@ export function UploadAgreementDialog({
           <dt>{t("upload.dialog.target")}</dt>
           <dd>
             {prepared.targetName}
-            <span className={styles.muted}>（{prepared.scenePath}）</span>
+            <span className={styles.muted}>
+              {t("upload.dialog.target_scene", { path: prepared.scenePath })}
+            </span>
           </dd>
           <dt>{t("upload.dialog.account")}</dt>
           <dd>{prepared.userDisplayName}</dd>
@@ -143,7 +148,7 @@ export function UploadAgreementDialog({
             <strong>{t("upload.dialog.quest_strong1")}</strong>
             {t("upload.dialog.quest_middle")}
             <strong>{t("upload.dialog.quest_strong2")}</strong>
-            {"、"}
+            {t("upload.dialog.quest_before_code")}
             <code>VRChat/Mobile/*</code>
             {t("upload.dialog.quest_after")}
           </p>
@@ -244,7 +249,9 @@ export function UploadAgreementDialog({
                 {info?.thumbnailPath ? (
                   <>
                     {t("upload.dialog.thumb_specified")}
-                    <span className={styles.modalMono}>（{info.thumbnailPath}）</span>
+                    <span className={styles.modalMono}>
+                      {t("upload.dialog.thumb_path", { path: info.thumbnailPath })}
+                    </span>
                   </>
                 ) : (
                   t("upload.dialog.thumb_latest_preview")

@@ -112,7 +112,7 @@ export function FileBrowser({
       <div className={styles.fileBrowserToolbar}>
         <nav className={styles.breadcrumbs}>
           <button type="button" onClick={() => setCurrentPath("")}>
-            プロジェクトルート
+            {t("files.project_root")}
           </button>
           {breadcrumbs.map((seg, i) => (
             <span key={i}>
@@ -125,7 +125,7 @@ export function FileBrowser({
         </nav>
 
         <label className={styles.uploadButton}>
-          アップロード
+          {t("files.upload")}
           <input
             type="file"
             onChange={(e) => void handleUpload(e.target.files)}
@@ -178,7 +178,7 @@ export function FileBrowser({
                       className={styles.fileDownloadLink}
                       href={fileDownloadUrl(entry.path)}
                     >
-                      ダウンロード
+                      {t("files.download")}
                     </a>
                   </>
                 )}

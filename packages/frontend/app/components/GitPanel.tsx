@@ -293,7 +293,7 @@ export function GitPanel() {
               ? t("git.init.note_kept")
               : t("git.init.note_create")}
             <br />
-            最初のコミットは作りません（何を入れるかは、この一覧から選んでください）。
+            {t("git.init.note_no_first_commit")}
           </p>
         </div>
       )}

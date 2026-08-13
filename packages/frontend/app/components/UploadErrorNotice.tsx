@@ -63,7 +63,9 @@ export function UploadErrorNotice({
     <div className={styles.error} role="alert">
       <span className={styles.errorTitle}>
         {title}
-        {result?.errorCode ? `（${result.errorCode}）` : ""}
+        {result?.errorCode
+          ? t("upload.err.code_suffix", { code: result.errorCode })
+          : ""}
       </span>
       <span className={styles.errorDetail}>{result?.error || reason}</span>
 

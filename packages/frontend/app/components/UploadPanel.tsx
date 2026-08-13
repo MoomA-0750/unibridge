@@ -481,7 +481,7 @@ export function UploadPanel() {
             {targetChoices.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.label}
-                {c.note ? `（${c.note}）` : ""}
+                {c.note ? t("upload.target_note", { note: c.note }) : ""}
               </option>
             ))}
           </select>
@@ -785,7 +785,7 @@ export function UploadPanel() {
             />
           ))}
           <button type="button" className={styles.retry} onClick={reset}>
-            閉じる
+            {t("common.close")}
           </button>
         </div>
       )}
@@ -815,10 +815,7 @@ function UploadTargetCard({
         <p className={styles.uploadResultSkippedTitle}>
           {t("upload.result_skipped", { label })}
         </p>
-        <p className={styles.muted}>
-          {t("upload.result_skipped_note")}
-          原因を直してからやり直してください。
-        </p>
+        <p className={styles.muted}>{t("upload.result_skipped_note")}</p>
       </div>
     );
   }

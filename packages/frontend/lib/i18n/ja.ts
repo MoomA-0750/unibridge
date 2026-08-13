@@ -257,6 +257,9 @@ export const ja = {
   // ファイル・実行中の表示
   // -------------------------------------------------------------------------
   "files.empty": "このディレクトリは空です。",
+  "files.project_root": "プロジェクトルート",
+  "files.upload": "アップロード",
+  "files.download": "ダウンロード",
   "activity.open_logs": "ログを見る",
   "activity.running": "実行中…",
   "activity.watch_logs": "進捗をログで見る",
@@ -322,6 +325,8 @@ export const ja = {
     "git init を実行します。.gitignore はすでにあるので、そのまま使います。",
   "git.init.note_create":
     "git init を実行し、Unity・VRChat向けの .gitignore を作ります。",
+  "git.init.note_no_first_commit":
+    "最初のコミットは作りません（何を入れるかは、この一覧から選んでください）。",
   "git.no_changes": "変更されたファイルはありません。",
   "git.select_all": "すべて選択",
   "git.selected_count": "{total}件中 {selected}件を選択",
@@ -405,6 +410,10 @@ export const ja = {
   "vpm.catalog.no_match": "条件に合うパッケージがありません。",
   "vpm.catalog.no_match_uninstalled": "条件に合う未インストールのパッケージがありません。",
   "vpm.catalog.already_installed": "すでにインストールされています",
+  "vpm.catalog.install_selected": "選択した{count}件をインストール",
+  "vpm.catalog.clear_selection": "選択を解除",
+  "vpm.catalog.badge_installed": "インストール済み",
+  "vpm.catalog.badge_prerelease": "プレリリースのみ",
 
   "vpm.catalog.show_installed": "インストール済みも表示",
   "vpm.catalog.unreadable":
@@ -461,6 +470,7 @@ export const ja = {
   "history.fact.target_unknown": "特定できませんでした",
   "history.fact.operation": "操作",
   "history.fact.job": "ジョブ",
+  "history.fact.job_line": "#{id}（{state}）",
   "history.fact.job_ok": "成功",
   "history.fact.job_failed": "失敗",
   "history.fact.before": "操作前",
@@ -524,6 +534,7 @@ export const ja = {
   "inspector.changed_only": "変更ありのみ",
   "inspector.count_all": "{total}件",
   "inspector.count_shown": "{total}件中 {shown}件",
+  "inspector.kept_for_edit": "絞り込み対象外（未保存の変更あり）",
 
   "hierarchy.type.scene": "シーン",
   "hierarchy.no_scenes": "シーンが見つかりません",
@@ -607,6 +618,7 @@ export const ja = {
   "upload.dialog.title_overwrite": "アバターを上書きします",
   "upload.dialog.title_new": "アバターを新規アップロードします",
   "upload.dialog.target": "対象",
+  "upload.dialog.target_scene": "（{path}）",
   "upload.dialog.account": "アカウント",
   "upload.dialog.destination": "アップロード先",
   "upload.dialog.order": "（{order}の順に、1つずつ上げます）",
@@ -615,6 +627,9 @@ export const ja = {
   "upload.dialog.quest_middle":
     "、アセットの再インポートで余計に時間がかかります（2回目以降は往復しても追加コストはありません）。また",
   "upload.dialog.quest_strong2": "Questはシェーダーの制約が厳しく",
+  // `<code>VRChat/Mobile/*</code>` の直前に挟む繋ぎ。**読点を直に書かないこと。**
+  // 英語で全角の「、」が出るうえ、ここは前後の意味を繋ぐ語（"other than"）が要る
+  "upload.dialog.quest_before_code": "、",
   "upload.dialog.quest_after":
     "系以外のマテリアル（lilToon等）が付いているとビルドがバリデーションで止まります。",
   "upload.dialog.overwrite_warn": "既存のアバターを上書きします。元に戻せません。",
@@ -625,6 +640,7 @@ export const ja = {
   "upload.dialog.version_note": "（アップロードすると新しいバージョンになります）",
   "upload.dialog.updated_at": "最終更新",
   "upload.dialog.updated_unknown": "不明",
+  "upload.dialog.updated_line": "{local}（UTC: {utc}）",
   "upload.dialog.release_status": "公開範囲",
   "upload.dialog.status_public": "公開 (public)",
   "upload.dialog.status_private": "非公開 (private)",
@@ -643,6 +659,7 @@ export const ja = {
   "upload.dialog.thumb_keep_strong": "変更しません",
   "upload.dialog.thumb_keep_note": "（現在の画像がそのまま残ります）",
   "upload.dialog.thumb_specified": "指定した画像",
+  "upload.dialog.thumb_path": "（{path}）",
   "upload.dialog.thumb_latest_preview": "直近のプレビュー撮影の画像",
   "upload.dialog.thumb_replaced": "に差し替わります",
   "upload.dialog.thumb_used": "を使います",
@@ -716,6 +733,7 @@ export const ja = {
     "Unityが結果を返す前に終了しました。ジョブのログに理由が出ていることがあります。採番済みのアバターレコードが残っていた場合はbackendが自動で削除します。",
   "upload.err.title_prepare": "アップロードの下調べに失敗しました",
   "upload.err.title_execute": "アップロードに失敗しました",
+  "upload.err.code_suffix": "（{code}）",
   "upload.err.candidates": "候補: {names}",
   "upload.err.author": "このアバターの作者: {name}",
   "upload.err.reprepare": "下調べからやり直す",
@@ -739,6 +757,7 @@ export const ja = {
   "upload.quest_note_after":
     "系でないとバリデーションで止まります（lilToon等は不可）。またAndroid向けのビルドがこのプロジェクトで初めての場合だけ、アセットの再インポートで余計に時間がかかります（実測: 検証用アバターで約66秒。2回目以降は追加コストなし）。",
   "upload.target_avatar": "対象のアバター",
+  "upload.target_note": "（{note}）",
   "upload.scanning": "検出中…",
   "upload.scan": "シーンから探す",
   "upload.target_help":
@@ -801,8 +820,10 @@ export const ja = {
     "新しいBlueprint IDをシーンに保存しました（{id}）。次回からは同じアバターへの上書きになります。保存によりシーンのYAMLが大きく書き換わるため、Gitパネルの差分は膨らみます。",
 
   "upload.result_skipped": "{label}: 実行しませんでした",
+  // 2文を1つのキーにまとめてある。JSXで並べると**改行だけの空白が落ちて
+  // 英語で文がくっつく**（S9の `i18n/findings.md` 6章で踏んだ形）
   "upload.result_skipped_note":
-    "先に上げるプラットフォームが失敗したため、ここは実行していません。",
+    "先に上げるプラットフォームが失敗したため、ここは実行していません。原因を直してからやり直してください。",
 
   "error.revert_no_snapshot": "この操作の控えがありません — {detail}",
   "error.revert_snapshot_gone":

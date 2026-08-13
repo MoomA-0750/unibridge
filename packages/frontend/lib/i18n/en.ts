@@ -229,6 +229,9 @@ export const en: Record<keyof typeof ja, string> = {
 
   // ファイル・実行中の表示
   "files.empty": "This directory is empty.",
+  "files.project_root": "Project root",
+  "files.upload": "Upload",
+  "files.download": "Download",
   "activity.open_logs": "Open logs",
   "activity.running": "Running\u2026",
   "activity.watch_logs": "Watch progress in the logs",
@@ -291,6 +294,8 @@ export const en: Record<keyof typeof ja, string> = {
     "Runs git init. A .gitignore already exists, so it is used as-is.",
   "git.init.note_create":
     "Runs git init and creates a .gitignore for Unity and VRChat.",
+  "git.init.note_no_first_commit":
+    "It does not create a first commit — pick what goes in from the list below.",
   "git.no_changes": "No changed files.",
   "git.select_all": "Select all",
   "git.selected_count": "{selected} of {total} selected",
@@ -371,6 +376,10 @@ export const en: Record<keyof typeof ja, string> = {
   "vpm.catalog.no_match": "No packages match.",
   "vpm.catalog.no_match_uninstalled": "No uninstalled packages match.",
   "vpm.catalog.already_installed": "Already installed",
+  "vpm.catalog.install_selected": "Install {count} selected",
+  "vpm.catalog.clear_selection": "Clear selection",
+  "vpm.catalog.badge_installed": "Installed",
+  "vpm.catalog.badge_prerelease": "Pre-release only",
 
   "vpm.catalog.show_installed": "Show installed too",
   "vpm.catalog.unreadable":
@@ -424,6 +433,7 @@ export const en: Record<keyof typeof ja, string> = {
   "history.fact.target_unknown": "could not be determined",
   "history.fact.operation": "Operation",
   "history.fact.job": "Job",
+  "history.fact.job_line": "#{id} ({state})",
   "history.fact.job_ok": "succeeded",
   "history.fact.job_failed": "failed",
   "history.fact.before": "Before",
@@ -484,6 +494,7 @@ export const en: Record<keyof typeof ja, string> = {
   "inspector.changed_only": "Changed only",
   "inspector.count_all": "{total} shown",
   "inspector.count_shown": "{shown} of {total}",
+  "inspector.kept_for_edit": "not in the filter (has unsaved changes)",
 
   "hierarchy.type.scene": "Scene",
   "hierarchy.no_scenes": "No scenes found",
@@ -566,6 +577,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.dialog.title_overwrite": "Overwriting an avatar",
   "upload.dialog.title_new": "Uploading a new avatar",
   "upload.dialog.target": "Target",
+  "upload.dialog.target_scene": " ({path})",
   "upload.dialog.account": "Account",
   "upload.dialog.destination": "Uploading to",
   "upload.dialog.order": " (uploaded one at a time, in the order {order})",
@@ -575,8 +587,9 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.dialog.quest_middle":
     " costs extra time for re-importing assets (later switches cost nothing extra). Also,",
   "upload.dialog.quest_strong2": " Quest has strict shader limits",
+  "upload.dialog.quest_before_code": ", and materials other than ",
   "upload.dialog.quest_after":
-    " materials (lilToon and the like) will stop the build at validation.",
+    " (lilToon and the like) will stop the build at validation.",
   "upload.dialog.overwrite_warn":
     "This overwrites an existing avatar. It cannot be undone.",
   "upload.dialog.avatar_name": "Avatar name",
@@ -586,6 +599,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.dialog.version_note": " (uploading creates a new version)",
   "upload.dialog.updated_at": "Last updated",
   "upload.dialog.updated_unknown": "unknown",
+  "upload.dialog.updated_line": "{local} (UTC: {utc})",
   "upload.dialog.release_status": "Visibility",
   "upload.dialog.status_public": "public",
   "upload.dialog.status_private": "private",
@@ -605,6 +619,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.dialog.thumb_keep_strong": "will not change",
   "upload.dialog.thumb_keep_note": " (the current image stays)",
   "upload.dialog.thumb_specified": "the image you chose",
+  "upload.dialog.thumb_path": " ({path})",
   "upload.dialog.thumb_latest_preview": "the most recent preview capture",
   "upload.dialog.thumb_replaced": " will replace it",
   "upload.dialog.thumb_used": " will be used",
@@ -675,6 +690,7 @@ export const en: Record<keyof typeof ja, string> = {
     "Unity exited before returning a result. The job log may say why. If a reserved avatar record was left behind, the backend deletes it automatically.",
   "upload.err.title_prepare": "The pre-flight check failed",
   "upload.err.title_execute": "The upload failed",
+  "upload.err.code_suffix": " ({code})",
   "upload.err.candidates": "Candidates: {names}",
   "upload.err.author": "This avatar\u2019s author: {name}",
   "upload.err.reprepare": "Start over from the pre-flight check",
@@ -697,6 +713,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.quest_note_after":
     " shaders or the build stops at validation (lilToon and the like are rejected). Also, only the first Android build in this project costs extra time for re-importing assets (measured: about 66 seconds for the test avatar; later builds cost nothing extra).",
   "upload.target_avatar": "Target avatar",
+  "upload.target_note": " ({note})",
   "upload.scanning": "Scanning\u2026",
   "upload.scan": "Find in scene",
   "upload.target_help":
@@ -765,7 +782,7 @@ export const en: Record<keyof typeof ja, string> = {
 
   "upload.result_skipped": "{label}: not run",
   "upload.result_skipped_note":
-    "An earlier platform failed, so this one was not run.",
+    "An earlier platform failed, so this one was not run. Fix the cause and try again.",
 
   "error.revert_no_snapshot": "There is no snapshot for this operation \u2014 {detail}",
   "error.revert_snapshot_gone":

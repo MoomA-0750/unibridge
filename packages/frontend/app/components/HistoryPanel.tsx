@@ -255,11 +255,13 @@ function EntryDetail({
         <dd>{describeDetail(detail, t, locale)}</dd>
         <dt>{t("history.fact.job")}</dt>
         <dd className={styles.historyMono}>
-          #{entry.jobId}（
-          {entry.state === "completed"
-            ? t("history.fact.job_ok")
-            : t("history.fact.job_failed")}
-          ）
+          {t("history.fact.job_line", {
+            id: entry.jobId,
+            state:
+              entry.state === "completed"
+                ? t("history.fact.job_ok")
+                : t("history.fact.job_failed"),
+          })}
         </dd>
         <dt>{t("history.fact.before")}</dt>
         <dd className={styles.historyMono}>{shortHash(entry.sha256Before)}</dd>
