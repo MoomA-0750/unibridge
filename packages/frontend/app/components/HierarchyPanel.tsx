@@ -132,6 +132,10 @@ export function HierarchyPanel() {
     error,
     refresh,
     ensureLoaded,
+    createScene,
+    sceneCreating,
+    sceneCreateError,
+    sceneCreateNotice,
     roots,
     dumpedScenePath,
     dumpedPrefabPath,
@@ -178,6 +182,14 @@ export function HierarchyPanel() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
+
+  /**
+   * 「シーンを作る」を開いているか。
+   * **シーンが1枚も無いときは最初から開いておく**（そこ以外に進みようがない）
+   */
+  const [newSceneOpen, setNewSceneOpen] = useState(false);
+  const [newScenePath, setNewScenePath] = useState("Assets/Scenes/Main.unity");
+  const noScenes = scenes.length === 0;
 
   // ---------------------------------------------------------------------
   // キーボードでのツリー操作（p.11）
@@ -292,7 +304,67 @@ export function HierarchyPanel() {
         >
           {running ? t("hierarchy.loading") : t("hierarchy.refresh")}
         </button>
+        <button
+          type="button"
+          className={styles.uploadButton}
+          onClick={() => setNewSceneOpen((v) => !v)}
+          disabled={sceneCreating}
+        >
+          {t("hierarchy.scene.new")}
+        </button>
       </div>
+
+      {/* ------------------------------------------------------------------
+          シーンの新規作成。
+
+          **シーンが0枚のときは「無い」で終わらせない。** `-createProject` で
+          作ったプロジェクトはこの状態で始まり、シーンが無いと
+          Hierarchyもプレビューもアップロードも使えない
+      ------------------------------------------------------------------ */}
+      {noScenes && !running && (
+        <p className={styles.muted}>{t("hierarchy.scene.none_hint")}</p>
+      )}
+
+      {(newSceneOpen || (noScenes && !running)) && (
+        <div className={styles.structuralAddRow}>
+          <input
+            type="text"
+            className={styles.inspectorEditInput}
+            placeholder={t("hierarchy.scene.placeholder")}
+            value={newScenePath}
+            disabled={sceneCreating}
+            onChange={(e) => setNewScenePath(e.target.value)}
+            // ここでのEnterは「作る」。押した先で20秒待つ操作なので、
+            // 外側（Inspectorの保存）に漏らさない
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") {
+                stopEnterPropagation(e);
+                return;
+              }
+              e.preventDefault();
+              e.stopPropagation();
+              if (!sceneCreating && newScenePath.trim()) {
+                void createScene(newScenePath.trim());
+              }
+            }}
+          />
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => void createScene(newScenePath.trim())}
+            disabled={sceneCreating || newScenePath.trim() === ""}
+          >
+            {sceneCreating
+              ? t("hierarchy.scene.creating")
+              : t("hierarchy.scene.new")}
+          </button>
+        </div>
+      )}
+
+      {sceneCreateNotice && (
+        <p className={styles.structuralAddNotice}>{sceneCreateNotice}</p>
+      )}
+      {sceneCreateError ? <ErrorNotice error={sceneCreateError} /> : null}
 
       {error ? <ErrorNotice error={error} onRetry={() => void refresh()} /> : null}
 

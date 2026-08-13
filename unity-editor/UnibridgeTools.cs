@@ -3091,6 +3091,75 @@ public static class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // シーンの新規作成
+    // 呼び出し: -executeMethod UnibridgeTools.CreateScene -scenePath Assets/Scenes/Main.unity
+    //
+    // Unity Hubのテンプレートを通らずに作ったプロジェクト（`-createProject`）には
+    // シーンが1つも無い。そのままだとHierarchyもプレビューもアップロードも
+    // 使えないので、ここから作れるようにする。
+    // -------------------------------------------------------------------------
+    public static void CreateScene()
+    {
+        string scenePath = GetArg("-scenePath");
+        if (string.IsNullOrEmpty(scenePath))
+        {
+            Debug.LogError("[UnibridgeTools] -scenePath not specified");
+            Done(1);
+            return;
+        }
+
+        // **すでにあるものは絶対に潰さない。** これは「作る」操作であって
+        // 「置き換える」操作ではない。上書きを許すと、名前を打ち間違えただけで
+        // 作業中のシーンが白紙に戻る（戻す手段はGitパネルしかない）
+        if (File.Exists(scenePath))
+        {
+            Debug.LogError($"[UnibridgeTools] scene already exists: {scenePath}");
+            Done(1);
+            return;
+        }
+
+        // **開いているシーンに未保存の変更があるなら何もしない。**
+        // NewScene(..., Single) は今開いているシーンを閉じるので、
+        // ここで進むと保存していない編集を黙って捨てることになる。
+        // 常駐Unityは画面から見えないぶん、こちらが気をつけるしかない
+        var current = EditorSceneManager.GetActiveScene();
+        if (current.isDirty)
+        {
+            Debug.LogError(
+                $"[UnibridgeTools] the open scene has unsaved changes: {current.path}");
+            Done(1);
+            return;
+        }
+
+        try
+        {
+            string dir = Path.GetDirectoryName(scenePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            // DefaultGameObjects = Main Camera と Directional Light が入った、
+            // Unityで「新しいシーン」を作った時と同じ中身
+            var scene = EditorSceneManager.NewScene(
+                NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+
+            if (!EditorSceneManager.SaveScene(scene, scenePath))
+            {
+                Debug.LogError($"[UnibridgeTools] SaveScene failed: {scenePath}");
+                Done(1);
+                return;
+            }
+            AssetDatabase.Refresh();
+            Debug.Log($"[UnibridgeTools] Scene created: {scenePath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] CreateScene failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // -------------------------------------------------------------------------
     // unitypackage インポート
     // 呼び出し: -executeMethod UnibridgeTools.ImportPackage -packagePath /path/to/foo.unitypackage
     // -------------------------------------------------------------------------
@@ -3525,6 +3594,7 @@ public static class UnibridgeTools
             case "RevertRemovedComponentInPrefab":  return RevertRemovedComponentInPrefab;
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
+            case "CreateScene":                  return CreateScene;
             default:                             return null;
         }
     }

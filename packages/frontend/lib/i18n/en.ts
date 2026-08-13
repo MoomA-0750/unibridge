@@ -227,7 +227,7 @@ export const en: Record<keyof typeof ja, string> = {
   "project.create.submit": "Create",
   "project.create.creating": "Creating\u2026",
   "project.create.note":
-    "Unity creates an empty project first, then vrc-get installs the VRChat SDK. Measured at about 30 seconds (slower if fetching the SDK is slow). The resident Unity is stopped while this runs.",
+    "Unity creates an empty project, vrc-get installs the VRChat SDK, then one scene is created. Unity starts twice, so this took anywhere from 30 seconds to 6.5 minutes when measured (it depends on the packages being imported and on the machine). The resident Unity is stopped while this runs.",
   "project.create.done": "Created {name}. You can pick it from the list.",
   "project.create.failed": "Could not create the project",
   "project.none":
@@ -540,6 +540,15 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.prefab_label": "Prefab: {path}",
   "hierarchy.not_dumped": "The hierarchy has not been fetched yet. Press Refresh.",
 
+  // シーンの新規作成
+  "hierarchy.scene.new": "New scene",
+  "hierarchy.scene.creating": "Creating\u2026",
+  "hierarchy.scene.placeholder": "Assets/Scenes/Main.unity",
+  "hierarchy.scene.none_hint":
+    "This project has no scenes. Create one to start using the hierarchy, preview and upload.",
+  "hierarchy.scene.created": "Created {path}.",
+  "hierarchy.scene.create_failed": "The scene creation job failed",
+
   "hierarchy.removed.title": "Hidden by the prefab ({count})",
   "hierarchy.removed.note_before":
     "Only things that still exist in the prefab but are marked as not shown here are listed (things deleted outright, or whose addition was undone, do not appear \u2014 revert those from the history panel).",
@@ -829,6 +838,10 @@ export const en: Record<keyof typeof ja, string> = {
     "{name} cannot be used as a folder name (letters, digits, . _ - only)",
   "error.project_create_no_assets":
     "Unity finished but there is no Assets folder in {path}",
+  "error.project_create_no_scene": "Unity finished but {path} was not created",
+  "error.bad_scene_path":
+    "{path} is not a usable scene path (must be under Assets/ and end with .unity)",
+  "error.scene_exists": "{path} already exists",
   "error.project_create_sdk_missing":
     "vrc-get reported success but {id} is not in Packages/",
   "error.vrcget_repo_list_failed": "Could not get the repository list from vrc-get",

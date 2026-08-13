@@ -498,3 +498,140 @@ Unibridgeのスクリプトしか入らない（`SampleScene.unity` が無い）
 
 （`curl > file` は `-N` を付けてもstdioのバッファに載るので、
 killすると受信済みの行が消える。測る時は `| tee` を挟むこと）
+
+## 15. シーンの新規作成（14-4の穴を埋めた）
+
+ユーザーの依頼で、14-4に書いた「作ったプロジェクトにシーンが無い」を埋めた。
+
+### 15-1. 入れたもの
+
+| 層 | 内容 |
+|---|---|
+| Unity C# | `UnibridgeTools.CreateScene`（`-scenePath`）。常駐のディスパッチにも登録 |
+| backend | ジョブ `scene-create` と `POST /api/scenes` |
+| 新規作成 | SDKを入れたあとに `Assets/Scenes/SampleScene.unity` を作る |
+| frontend | Hierarchyパネルの「シーンを作る」。**シーンが0枚のときは最初から開いておく** |
+
+**壊さないための断り方を3つ入れた。**
+
+- **すでにあるシーンは絶対に潰さない**（Unity側とbackend側の両方で見る）。
+  これは「作る」操作であって「置き換える」操作ではない。上書きを許すと、
+  名前を打ち間違えただけで作業中のシーンが白紙に戻る（戻す手段はGitパネルだけ）
+- **開いているシーンに未保存の変更があるなら何もしない。**
+  `NewScene(..., Single)` は今開いているシーンを閉じるので、
+  進むと保存していない編集を黙って捨てる。常駐Unityは画面が見えないぶん
+  こちらで気をつけるしかない
+- **プロジェクトの外に書かせない**（`Assets/` の下・`.unity` で終わる・`..` を含まない）。
+  `Assets/../../evil.unity` が400で断られることを実測した
+
+### 15-2. 【実測して見つけた不具合】`-createProject` のプロジェクトでは**SDKがコンパイルできない**
+
+シーン作成を足して最初に流したら `Scripts have compiler errors.` で止まった。
+**私のC#ではなく、VRChat SDK側**だった:
+
+```
+Packages/com.vrchat.base/Editor/VRCSDK/**/Tests/*.cs: error CS0246:
+  The type or namespace name 'NUnit' could not be found
+```
+
+SDKにはテストが同梱されていてNUnit（＝Unity Test Framework）を参照している。
+ところが `-createProject` で作ったプロジェクトの `Packages/manifest.json` は
+**`com.unity.modules.*` しか持たない**（Unity Hubのテンプレートを通らないため）。
+
+**14章の時点では見つからなかった。** あの時はUnityを1回しか起動しておらず、
+コンパイルが必要な場面が無かったから。**「作れた」と「使える」は別**で、
+シーンを作ろうとして初めてUnityにコンパイルさせたことで表面化した。
+
+直し方は**推測せず、実機のVCC製プロジェクトの `manifest.json` を写した**
+（`.gitignore` の雛形でやったのと同じ。`dev/active/git-panel/`）:
+
+```
+com.unity.feature.development  1.0.1   ← これがTest Frameworkを連れてくる
+com.unity.textmeshpro          3.0.6
+com.unity.timeline             1.7.5
+com.unity.ugui                 1.0.0
+```
+
+`com.unity.collab-proxy`（Unity Version Control）だけは外した。
+unibridgeはgitを使うので、入れても使われないまま起動時間を延ばすだけ。
+
+### 15-3. 所要時間が大きく振れる
+
+Unityを**2回**起動する（1回目は空のプロジェクト、2回目はシーン作成。
+`UnibridgeTools` は1回目の時点でまだ置かれていないので、1回で済ませられない）。
+
+| | 実測 |
+|---|---|
+| 14章の時点（パッケージ・シーンなし） | 28.2秒 |
+| シーン作成込み | **6分25秒**（うち `-createProject` が243.9秒） |
+
+同じ `-createProject` が9.3秒の回と243.9秒の回がある。**原因は特定できていない**
+（パッケージの取り込みは後の工程なので説明にならない）。画面の注意書きは
+「30秒〜6分半と大きく振れます」と実測の幅のまま出した。
+**測る前の見積もりを画面に出さない**（14-2で一度やった）。
+
+### 15-4. 気づいたが直していないこと（既存の挙動）
+
+別のプロジェクトを開いた直後、Hierarchyパネルの見出しに
+**前のプロジェクトのシーンのパス**が出ていた（`Scene: Assets/Scene/base 1.unity`）。
+`GET /api/hierarchy` が「最後にダンプされたJSON」を1つだけ持っていて、
+プロジェクト別になっていないため。**Inspectorの分離より前からある挙動**で、
+今回の変更とは関係ない。画面が嘘をつく類なので記録しておく。
+
+### 15-5. 実機での確認（Chrome + CDP）
+
+このセッションから**ブラウザを操作できるようになった**（下の16章）。
+確認したこと:
+
+- 新規作成したプロジェクトに `SampleScene`（Main Camera と Directional Light）が
+  でき、シーンのドロップダウンに出る
+- Hierarchyパネルの「シーンを作る」で2枚目（`Second.unity`）が作れ、
+  一覧に増え、「作りました」が出る
+- すでにある名前 → 409 `scene_exists` / `.txt` → 400 / `..` を含む → 400
+
+## 16. ブラウザを操作できるようになった（CDP）
+
+これまで「クリックとキー入力ができない」ことを理由に、画面の確認をユーザーに
+頼んでいた。2026-08-14、**Chrome DevTools Protocol で駆動できるようにした。**
+
+```bash
+# ユーザーが使っているChromeとは別インスタンス（プロファイルを分ける）
+"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary" \
+  --remote-debugging-port=9222 --user-data-dir=<scratchpad>/chrome-profile \
+  --no-first-run --no-default-browser-check
+```
+
+**すでに起動しているChromeには繋げない**（`--remote-debugging-port` は
+起動時にしか効かない）。ユーザーのセッションを畳ませないために、
+プロファイルを分けた別インスタンスを立てる。
+
+ドライバは `scratchpad/cdp.mjs`（Node標準の `WebSocket` だけで書ける。依存なし）。
+`eval` / `click` / `key` / `text` / `shot` / `goto`。
+`click` は `.click()` ではなく `Input.dispatchMouseEvent` にしてある
+（Reactのフォーカスと `:focus-visible` まで本番と同じ経路を通すため）。
+
+### 16-1. 踏んだ罠: キーの `code` を間違えると「機能が効いていない」と誤読する
+
+Ctrl+1〜9 を試して「効かない」と判断しかけたが、**テスト側の不備**だった。
+CDPに `code: "Key6"` を送っていて、アプリ側は `code === "Digit6"` を見ている。
+`Digit6` を送ったら通った。
+
+`/` も同様に `code: "Slash"` が要る。**`key` だけ送って動くかどうかは
+アプリ側が `key` と `code` のどちらを見ているかで変わる。**
+
+### 16-2. これで確認できたこと（12・13章の積み残し）
+
+| | 結果 |
+|---|---|
+| ツリーの行を押すとInspectorに出る | **出た**（Body → Transform / SkinnedMeshRenderer、26行） |
+| ↑↓ で行を移動 | Body → Body_base → Bra → Body_base |
+| ← で畳む / → で開く / もう一度→で最初の子へ | 26行→25行→26行→Hips |
+| 保存バーとその案内 | `Save changes (1) / Discard / Ctrl / Cmd + S also saves` |
+| Escを1回 | `Discard for real` と `Press Esc again to discard 1 change(s)` に変わる |
+| Escを2回 | 破棄され保存バーが消える |
+| **Cmd+S** | **実際に保存された**（`base 1.unity` に `m_LocalRotation` が書かれた。控えから戻してsha256一致を確認） |
+| Ctrl+6 / Ctrl+4 | Git / Upload に切り替わる |
+| `/`（ツリーにフォーカスがある状態） | `data-search` の付いた絞り込み欄にフォーカスが移る |
+
+**検証で書き換えた `base 1.unity` は控えから戻し、sha256の一致と
+`git status` が空であることを確認した。**

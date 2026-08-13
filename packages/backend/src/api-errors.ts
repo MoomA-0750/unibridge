@@ -53,6 +53,9 @@ export type ApiErrorCode =
   | "invalid_project_name"
   | "project_create_no_assets"
   | "project_create_sdk_missing"
+  | "project_create_no_scene"
+  | "bad_scene_path"
+  | "scene_exists"
   | "vrcget_repo_list_failed"
   | "registry_fetch_failed"
   | "unity_start_failed"
@@ -116,6 +119,10 @@ const MESSAGES: Record<ApiErrorCode, string> = {
     "Unity finished but there is no Assets folder in {path}",
   project_create_sdk_missing:
     "vrc-get reported success but {id} is not in Packages/",
+  project_create_no_scene: "Unity finished but {path} was not created",
+  bad_scene_path:
+    "{path} is not a usable scene path (must be under Assets/ and end with .unity)",
+  scene_exists: "{path} already exists",
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
   unity_start_failed: "Failed to start Unity (no pid)",

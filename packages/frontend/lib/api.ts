@@ -464,6 +464,20 @@ export function fetchPrefabs(): Promise<PrefabsResponse> {
  * Hierarchyダンプジョブを投入する（Unity起動を伴う）。
  * prefabPathを指定するとシーンではなくPrefabアセットが対象になる（Phase 2タスク4）。
  */
+/**
+ * 空のシーンを作る。
+ *
+ * **`/api/jobs` ではなく `/api/scenes` に投げる。** 先に断れる条件
+ * （プロジェクトの外・すでにある・拡張子違い）をジョブにする前に見たいため。
+ * 返るのはジョブIDなので、あとの追い方は他と同じ
+ */
+export function submitCreateSceneJob(scenePath: string): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/scenes", {
+    method: "POST",
+    body: JSON.stringify({ scenePath }),
+  });
+}
+
 export function submitHierarchyDumpJob(
   scenePath?: string,
   prefabPath?: string,

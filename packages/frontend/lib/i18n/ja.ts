@@ -255,7 +255,7 @@ export const ja = {
   "project.create.submit": "作る",
   "project.create.creating": "作っています…",
   "project.create.note":
-    "Unityに空のプロジェクトを作らせてから、VRChat SDKをvrc-getで入れます。実測30秒ほど（回線が遅いとSDKの取得で延びます）。作っている間、常駐Unityは落ちます。",
+    "Unityに空のプロジェクトを作らせ、VRChat SDKをvrc-getで入れ、シーンを1枚作ります。Unityを2回起動するので、実測で30秒〜6分半と大きく振れます（取り込むパッケージとマシンの状況で変わります）。作っている間、常駐Unityは落ちます。",
   "project.create.done": "{name} を作りました。一覧から選べます。",
   "project.create.failed": "プロジェクトを作れませんでした",
   "project.none":
@@ -584,6 +584,16 @@ export const ja = {
   "hierarchy.prefab_label": "Prefab: {path}",
   "hierarchy.not_dumped": "まだHierarchyが取得されていません。「更新」を押してください。",
 
+  // シーンの新規作成。**シーンが1枚も無いプロジェクトは何もできない**ので、
+  // 0件のときは「無い」だけで終わらせずに作る導線をその場に出す
+  "hierarchy.scene.new": "シーンを作る",
+  "hierarchy.scene.creating": "作っています…",
+  "hierarchy.scene.placeholder": "Assets/Scenes/Main.unity",
+  "hierarchy.scene.none_hint":
+    "このプロジェクトにはシーンがありません。1枚作るとHierarchy・プレビュー・アップロードが使えるようになります。",
+  "hierarchy.scene.created": "{path} を作りました。",
+  "hierarchy.scene.create_failed": "シーンの作成ジョブが失敗しました",
+
   "hierarchy.removed.title": "Prefabで隠しているもの（{count}件）",
   "hierarchy.removed.note_before":
     "Prefabに実体が残っていて、ここでは出さないという指定になっているものだけが並びます（実体ごと消したものや、追加を取り消したものは出ません。それらは履歴パネルから巻き戻します）。",
@@ -874,6 +884,10 @@ export const ja = {
     "{name} はフォルダ名に使えません（英数字と . _ - だけ）",
   "error.project_create_no_assets":
     "Unityは終わりましたが {path} に Assets フォルダがありません",
+  "error.project_create_no_scene": "Unityは終わりましたが {path} が作られていません",
+  "error.bad_scene_path":
+    "{path} はシーンのパスとして使えません（Assets/ の下で、.unity で終わる必要があります）",
+  "error.scene_exists": "{path} はすでにあります",
   "error.project_create_sdk_missing":
     "vrc-getは成功したと言いましたが、{id} が Packages/ にありません",
   "error.vrcget_repo_list_failed": "vrc-get のリポジトリ一覧を取得できませんでした",

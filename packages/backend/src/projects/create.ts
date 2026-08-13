@@ -54,23 +54,80 @@ const SDK_PACKAGE: Record<ProjectKind, string> = {
  */
 const SAFE_NAME = /^[a-zA-Z0-9._-]+$/;
 
+/** 作った直後のプロジェクトに置くシーン。Unityの既定と同じ場所・同じ名前 */
+const DEFAULT_SCENE_PATH = "Assets/Scenes/SampleScene.unity";
+
 /**
- * Unityに空のプロジェクトを作らせる。
+ * `-createProject` に足りないUnityのパッケージ。
  *
- * `-createProject` は `-executeMethod` を伴わないので、`unity/process.ts` の
- * `runUnityJob` は使えない（あちらは常駐と「今のプロジェクト」を前提にしている）。
- * ここだけ自前で起動する。
+ * **これが無いとVRChat SDKがコンパイルできない。** SDKには
+ * `Packages/com.vrchat.base/Editor/VRCSDK/**\/Tests/*.cs` が入っていて、
+ * NUnit（＝Test Framework）を参照している。`-createProject` で作った
+ * プロジェクトは `com.unity.modules.*` しか持たないので、
+ * **`Scripts have compiler errors.` でUnityが何もできなくなる**（実測）。
+ *
+ * **中身は推測せず、実機のVCC製プロジェクトに入っているものを写した**
+ * （`.gitignore` の雛形をそうしたのと同じ。`dev/active/git-panel/`）。
+ * `com.unity.collab-proxy`（Unity Version Control）だけは外してある。
+ * unibridgeはgitを使うので、入れても使われないまま起動時間を延ばすだけ。
  */
-function runUnityCreate(dest: string, onLog?: (line: string) => void): Promise<void> {
-  const logPath = path.join(config.screenshotDir, "unity-create.log");
+const UNITY_PACKAGES: Record<string, string> = {
+  "com.unity.feature.development": "1.0.1",
+  "com.unity.textmeshpro": "3.0.6",
+  "com.unity.timeline": "1.7.5",
+  "com.unity.ugui": "1.0.0",
+};
+
+/**
+ * `Packages/manifest.json` に足りないパッケージを足す。
+ *
+ * **既にある物は触らない**（Unityが書いたバージョンを上書きしない）。
+ */
+function addUnityPackages(dest: string, onLog?: (line: string) => void): void {
+  const manifestPath = path.join(dest, "Packages", "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8")) as {
+    dependencies: Record<string, string>;
+  };
+
+  const added: string[] = [];
+  for (const [id, version] of Object.entries(UNITY_PACKAGES)) {
+    if (manifest.dependencies[id]) continue;
+    manifest.dependencies[id] = version;
+    added.push(id);
+  }
+  if (added.length === 0) return;
+
+  // Unityが書く形に合わせて依存を名前順にする（差分を読みやすくするため）
+  manifest.dependencies = Object.fromEntries(
+    Object.entries(manifest.dependencies).sort(([a], [b]) => a.localeCompare(b)),
+  );
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+  onLog?.(`[Create] Unityのパッケージを足しました: ${added.join(", ")}`);
+}
+
+/**
+ * Unityを1回だけ起動する（新しいプロジェクトに対して）。
+ *
+ * `unity/process.ts` の `runUnityJob` は使えない。あちらは**常駐と
+ * 「今のプロジェクト」**を前提にしていて、ここで相手にするのは
+ * まだ一覧にも載っていないディレクトリだから。
+ *
+ * @param what ログとエラー文に出す作業名
+ * @param unityArgs `-batchmode` とグラフィックスAPIとログの指定を除いた部分
+ */
+function runUnityOnce(
+  what: string,
+  unityArgs: string[],
+  onLog?: (line: string) => void,
+): Promise<void> {
+  const logPath = path.join(config.screenshotDir, `unity-${what}.log`);
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
 
   const args = [
     "-batchmode",
     // macOSにVulkanもOpenGLも無い件と同じ分岐を通す（`unity/graphics.ts`）
     graphicsApiArg(false),
-    "-createProject",
-    dest,
+    ...unityArgs,
     "-logFile",
     logPath,
     "-quit",
@@ -105,7 +162,7 @@ function runUnityCreate(dest: string, onLog?: (line: string) => void): Promise<v
       // ここは「初回だけ数分かかる」処理なので、待った末に理由が無いのが一番困る
       reject(
         new Error(
-          `Unity が終了コード ${code} で終わりました（詳細は ${logPath}）`,
+          `Unity が終了コード ${code} で終わりました（${what}。詳細は ${logPath}）`,
         ),
       );
     });
@@ -142,7 +199,7 @@ export async function createProject(
 
   onLog?.(`[Create] ${dest} に空のUnityプロジェクトを作ります（初回は数分かかります）`);
   const startedAt = Date.now();
-  await runUnityCreate(dest, onLog);
+  await runUnityOnce("create", ["-createProject", dest], onLog);
 
   // `-createProject` が黙って何も作らずに終わる場合に備える。
   // ここで見ておかないと、次の vrc-get が「プロジェクトではない」で落ちて
@@ -153,6 +210,10 @@ export async function createProject(
   onLog?.(
     `[Create] 空のプロジェクトができました（${((Date.now() - startedAt) / 1000).toFixed(1)}秒）`,
   );
+
+  // **VRChat SDKより先に足す。** SDKはTest Frameworkが無いとコンパイルできず、
+  // コンパイルが通らないUnityはこの後の `-executeMethod` も実行しない
+  addUnityPackages(dest, onLog);
 
   const packageId = SDK_PACKAGE[opts.kind];
   onLog?.(`[Create] VRChat SDK を入れます: ${packageId}`);
@@ -171,6 +232,24 @@ export async function createProject(
   // 作ったばかりのものが最初から不足を抱えて見えるのは筋が悪い
   const synced = syncEditorScripts(dest);
   onLog?.(`[Create] Unity側スクリプト: ${describeSyncResult(synced)}`);
+
+  // **シーンを1枚作る。** `-createProject` はUnity Hubのテンプレートを
+  // 通らないので `Assets/` が空のまま出来上がり、シーンが1つも無い。
+  // そのままだとHierarchyもプレビューもアップロードも使えず、
+  // 「作れました」と言った先で何もできない
+  //
+  // Unityをもう一度起こす必要がある（1回目は `Assets/Editor` を置く前なので、
+  // `UnibridgeTools` がまだコンパイルされていない）
+  onLog?.(`[Create] 既定のシーンを作ります: ${DEFAULT_SCENE_PATH}`);
+  await runUnityOnce(
+    "scene",
+    ["-projectPath", dest, "-executeMethod", "UnibridgeTools.CreateScene",
+     "-scenePath", DEFAULT_SCENE_PATH],
+    onLog,
+  );
+  if (!fs.existsSync(path.join(dest, DEFAULT_SCENE_PATH))) {
+    throw new CodedError("project_create_no_scene", { path: DEFAULT_SCENE_PATH });
+  }
 
   onLog?.(`[Create] 完了: ${name}`);
   return { id: name, path: dest };

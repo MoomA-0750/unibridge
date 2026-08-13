@@ -1,6 +1,9 @@
 import { Hono } from "hono";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
 import fs from "fs";
 import path from "path";
+import { apiError } from "../api-errors.js";
 import { config } from "../config.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { unityQueue } from "../jobs/queue.js";
@@ -99,6 +102,57 @@ scenesRouter.get("/", (c) => {
     scenes,
   });
 });
+
+// ---------------------------------------------------------------------------
+// POST /api/scenes
+// 空のシーンを作る。
+//
+// **`-createProject` で作ったプロジェクトにはシーンが1つも無い**
+// （Unity Hubのテンプレートを通らないため）。シーンが無いと
+// Hierarchyもプレビューもアップロードも使えないので、ここから作れるようにする。
+// ---------------------------------------------------------------------------
+scenesRouter.post(
+  "/",
+  zValidator("json", z.object({
+    /** プロジェクト相対。`Assets/` の下だけを許す */
+    scenePath: z.string().min(1).max(255),
+  })),
+  async (c) => {
+    const { scenePath } = c.req.valid("json");
+
+    let projectRoot: string;
+    try {
+      projectRoot = requireCurrentProjectPath();
+    } catch (e) {
+      if (e instanceof ProjectNotOpenError) return c.json(apiError("project_not_open"), 409);
+      throw e;
+    }
+
+    // **プロジェクトの外に書かせない。** `..` や絶対パスを弾く。
+    // 履歴の巻き戻しで同じ穴を塞いだのと同じ考え方（`revert_outside_project`）
+    const normalized = path.posix.normalize(scenePath.replace(/\\/g, "/"));
+    if (
+      !normalized.startsWith("Assets/") ||
+      normalized.includes("..") ||
+      !normalized.endsWith(".unity")
+    ) {
+      return c.json(apiError("bad_scene_path", { path: scenePath }), 400);
+    }
+
+    // **すでにあるものは潰さない。** Unity側でも見ているが、
+    // ここで断れば20秒待たせずに理由を返せる
+    if (fs.existsSync(path.join(projectRoot, normalized))) {
+      return c.json(apiError("scene_exists", { path: normalized }), 409);
+    }
+
+    const job = await unityQueue.add("scene-create", {
+      name: "scene-create" as never,
+      scenePath: normalized,
+    } as never);
+
+    return c.json({ id: job.id, status: "queued", scenePath: normalized }, 202);
+  }
+);
 
 // ---------------------------------------------------------------------------
 // GET /api/scenes/cached

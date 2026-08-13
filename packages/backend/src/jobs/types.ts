@@ -8,6 +8,7 @@ export type JobName =
   | "scene-build"     // Scene ビルド・保存
   | "package-import"  // unitypackage インポート
   | "list-scenes"    // シーン一覧を scenes.json に出力
+  | "scene-create"   // 空のシーンを作って保存する
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
   | "inspector-dump" // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
@@ -47,6 +48,12 @@ export type ScreenshotJobData = {
    * そのまま撮れるようにするため。2026-08-13のQ28）
    */
   pose?: PreviewPose;
+};
+
+export type SceneCreateJobData = {
+  name: "scene-create";
+  /** 作るシーンのパス（プロジェクト相対） e.g. "Assets/Scenes/Main.unity" */
+  scenePath: string;
 };
 
 export type HierarchyDumpJobData = {
@@ -330,6 +337,7 @@ export type AnyJobData =
   | PackageImportJobData
   | ListScenesJobData
   | GitPullJobData
+  | SceneCreateJobData
   | HierarchyDumpJobData
   | InspectorDumpJobData
   | ApplyEditJobData

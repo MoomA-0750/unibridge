@@ -18,6 +18,7 @@ import {
   submitApplyEditJob,
   submitDeleteGameObjectJob,
   submitHierarchyDumpJob,
+  submitCreateSceneJob,
   submitInspectorDumpJob,
   submitRevertRemovedComponentJob,
   submitRevertRemovedGameObjectJob,
@@ -202,6 +203,12 @@ function useHierarchyState() {
   // 巻き戻し（履歴パネルから実行される）のあとは、ここでツリーを取り直す
   const { bumpHistory, lastRevert } = useHistory();
 
+  // --- シーンの新規作成 ---------------------------------------------------
+  /** 作っている最中か */
+  const [sceneCreating, setSceneCreating] = useState(false);
+  const [sceneCreateError, setSceneCreateError] = useState<unknown>(null);
+  const [sceneCreateNotice, setSceneCreateNotice] = useState<string | null>(null);
+
   const loadScenes = useCallback(async () => {
     try {
       const res = await fetchScenes();
@@ -274,6 +281,41 @@ function useHierarchyState() {
     void loadPrefabs();
     void loadHierarchy();
   }, [loadScenes, loadPrefabs, loadHierarchy]);
+
+  /**
+   * 空のシーンを作る。
+   *
+   * **`-createProject` で作ったプロジェクトにはシーンが1枚も無い**ので、
+   * ここが無いとHierarchyもプレビューもアップロードも使えないまま詰む。
+   *
+   * 作ったら一覧を取り直し、**そのシーンを選んでダンプまでやる**
+   * （作っただけで何も表示が変わらないと、成功したのか分からない）。
+   */
+  const createScene = async (scenePath: string) => {
+    if (sceneCreating) return;
+    setSceneCreating(true);
+    setSceneCreateError(null);
+    setSceneCreateNotice(null);
+    try {
+      const job = await submitCreateSceneJob(scenePath);
+      await awaitJobDone(job.id, "hierarchy.scene.create_failed");
+      await loadScenes();
+      setAssetType("scene");
+      setSelectedScene(scenePath);
+
+      const dumpJob = await submitHierarchyDumpJob(scenePath);
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
+      applyHierarchy(await fetchHierarchy());
+      clearSelection();
+      setSceneCreateNotice(t("hierarchy.scene.created", { path: scenePath }));
+    } catch (e) {
+      setSceneCreateError(e);
+    } finally {
+      setSceneCreating(false);
+      // 失敗しても履歴には残る（何も書かれていないことの記録になる）
+      bumpHistory();
+    }
+  };
 
   const refresh = async () => {
     // 取得元が変わったかを見るために、取り直す前の値を控えておく
@@ -865,6 +907,11 @@ function useHierarchyState() {
     error,
     refresh,
     ensureLoaded,
+    // シーンの新規作成
+    createScene,
+    sceneCreating,
+    sceneCreateError,
+    sceneCreateNotice,
     // ツリーそのもの
     roots,
     dumpedScenePath,

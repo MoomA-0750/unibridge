@@ -156,6 +156,16 @@ export function startWorker() {
             );
             break;
 
+          case "scene-create":
+            await runUnityJob(
+              {
+                executeMethod: "UnibridgeTools.CreateScene",
+                extraArgs: ["-scenePath", job.data.scenePath],
+              },
+              onLog
+            );
+            break;
+
           case "hierarchy-dump":
             // prefabPathが指定されていればPrefab版のUnityメソッドを呼ぶ
             // （ジョブ種別は増やさず、既存のhierarchy-dumpのまま分岐する。Phase 2タスク4）
