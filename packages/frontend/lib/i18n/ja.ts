@@ -246,6 +246,18 @@ export const ja = {
   // -------------------------------------------------------------------------
   "project.count": "{count}件",
   "project.reload": "再読み込み",
+
+  // 新規作成（p.22-23）。雛形は抱えず、Unityに空で作らせてvrc-getでSDKを入れる
+  "project.create.button": "新規作成",
+  "project.create.name_placeholder": "フォルダ名（英数字と . _ - のみ）",
+  "project.create.kind_avatar": "アバター",
+  "project.create.kind_world": "ワールド",
+  "project.create.submit": "作る",
+  "project.create.creating": "作っています…",
+  "project.create.note":
+    "Unityに空のプロジェクトを作らせてから、VRChat SDKをvrc-getで入れます。実測30秒ほど（回線が遅いとSDKの取得で延びます）。作っている間、常駐Unityは落ちます。",
+  "project.create.done": "{name} を作りました。一覧から選べます。",
+  "project.create.failed": "プロジェクトを作れませんでした",
   "project.none":
     "PROJECTS_ROOT配下にUnityプロジェクトが見つかりませんでした。backendの PROJECTS_ROOT 設定を確認してください（Assets/ を持つディレクトリのみ対象です）。",
   "project.current": "選択中",
@@ -858,6 +870,12 @@ export const ja = {
   "error.revert_already_at_state": "いまのファイルはすでにこの状態です",
   "error.gitea_token_missing": "GITEA_TOKEN が設定されていません",
   "error.project_dir_exists": "{name} はすでに存在します",
+  "error.invalid_project_name":
+    "{name} はフォルダ名に使えません（英数字と . _ - だけ）",
+  "error.project_create_no_assets":
+    "Unityは終わりましたが {path} に Assets フォルダがありません",
+  "error.project_create_sdk_missing":
+    "vrc-getは成功したと言いましたが、{id} が Packages/ にありません",
   "error.vrcget_repo_list_failed": "vrc-get のリポジトリ一覧を取得できませんでした",
   "error.registry_fetch_failed": "レジストリ取得失敗 ({status}): {url}",
   "error.unity_start_failed": "Unityの起動に失敗しました（pidを取得できませんでした）",

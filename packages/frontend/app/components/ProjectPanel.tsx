@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { fetchProjects, setCurrentProject } from "@/lib/api";
-import { onProjectsChanged } from "@/lib/events";
+import { streamSSE } from "@/lib/sse";
+import { notifyProjectsChanged, onProjectsChanged } from "@/lib/events";
 import type { Project } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
 import { useLocale } from "../context/LocaleContext";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
+import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
 /** ISO 8601 を「2026/07/27 14:07」の形に整える */
@@ -31,11 +34,23 @@ export function ProjectPanel({
   currentId: string | null;
   onCurrentChange: (project: Project | null) => void;
 }) {
-  const { t, locale } = useLocale();
+  const { t, tCode, locale } = useLocale();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** 切り替え中のプロジェクトID（多重クリック防止と表示に使う） */
   const [switching, setSwitching] = useState<string | null>(null);
+
+  // --- 新規作成（p.22-23） -------------------------------------------------
+  /** フォームを開いているか。常時出しておくものではないので畳んでおく */
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newKind, setNewKind] = useState<"avatar" | "world">("avatar");
+  const [busy, setBusy] = useState(false);
+  /** いま何をしているか（Unityとvrc-getの最後の1行）。全部はログパネルに出る */
+  const [progress, setProgress] = useState<string | null>(null);
+  /** 作成に失敗した理由。APIの到達不能とは別物なのでErrorNoticeには流さない */
+  const [createFailure, setCreateFailure] = useState<string | null>(null);
+  const [createDone, setCreateDone] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -61,6 +76,59 @@ export function ProjectPanel({
 
   // Gitパネルから `git init` すると、このカードの「git無し」の印はその場で嘘になる
   useEffect(() => onProjectsChanged(() => void load()), [load]);
+
+  /**
+   * 新しいプロジェクトを作る。
+   *
+   * **数分かかる。** Unityが空のプロジェクトを作り（初回はパッケージの
+   * 取り込みで特に長い）、そのあと vrc-get がSDKを取ってくる。
+   * 途中経過はSSEで来るが、全部の行はログパネルに出る。
+   */
+  const create = async () => {
+    const name = newName.trim();
+    if (!name || busy) return;
+    setBusy(true);
+    setProgress(null);
+    setCreateFailure(null);
+    setCreateDone(null);
+    try {
+      for await (const evt of streamSSE("/api/projects/create", {
+        method: "POST",
+        body: { name, kind: newKind },
+      })) {
+        if (evt.event === "progress") {
+          setProgress(evt.data);
+        } else if (evt.event === "done") {
+          const result = JSON.parse(evt.data) as {
+            success: boolean;
+            error?: string;
+            code?: string;
+            params?: Record<string, string | number>;
+          };
+          if (result.success) {
+            setCreateDone(t("project.create.done", { name }));
+            setNewName("");
+            setCreating(false);
+            // 一覧が増えた。他のパネルにも知らせる（Gitパネル等が見ている）
+            notifyProjectsChanged();
+          } else {
+            // backendはコードで返す。訳せないものだけ英語の文章にする
+            setCreateFailure(
+              (result.code ? tCode(result.code, result.params) : null) ??
+                result.error ??
+                t("project.create.failed"),
+            );
+          }
+        }
+      }
+      await load();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
 
   const select = async (project: Project) => {
     if (project.id === currentId || switching) return;
@@ -89,6 +157,14 @@ export function ProjectPanel({
           <button
             type="button"
             className={styles.uploadButton}
+            onClick={() => setCreating((v) => !v)}
+            disabled={busy}
+          >
+            {t("project.create.button")}
+          </button>
+          <button
+            type="button"
+            className={styles.uploadButton}
             onClick={() => void load()}
           >
             {t("project.reload")}
@@ -97,6 +173,55 @@ export function ProjectPanel({
       </div>
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+
+      {/* ------------------------------------------------------------------
+          新規作成（p.22-23）。
+
+          **雛形は抱えていない。** Unityに空で作らせて vrc-get でSDKを入れるので、
+          数分かかる。押した直後から何が起きているかを出す
+      ------------------------------------------------------------------ */}
+      {creating && (
+        <div className={styles.settingsAddForm}>
+          <input
+            type="text"
+            placeholder={t("project.create.name_placeholder")}
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            disabled={busy}
+          />
+          <div className={styles.settingsChoices}>
+            {(["avatar", "world"] as const).map((k) => (
+              <label key={k} className={styles.settingsChoice}>
+                <input
+                  type="radio"
+                  name="new-project-kind"
+                  checked={newKind === k}
+                  onChange={() => setNewKind(k)}
+                  disabled={busy}
+                />
+                {t(`project.create.kind_${k}` as MessageKey)}
+              </label>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => void create()}
+            disabled={busy || newName.trim() === ""}
+          >
+            {busy ? t("project.create.creating") : t("project.create.submit")}
+          </button>
+          <p className={styles.settingsNote}>{t("project.create.note")}</p>
+        </div>
+      )}
+
+      {/* 押した反応。ログ行の羅列はログパネルに寄せてあるので最後の1行だけ */}
+      <PanelActivity
+        running={busy}
+        runningLabel={progress ?? t("project.create.creating")}
+        failure={createFailure}
+      />
+      {createDone && <p className={styles.structuralAddNotice}>{createDone}</p>}
 
       {!projects && !error && <p className={styles.muted}>{t("common.loading")}</p>}
 

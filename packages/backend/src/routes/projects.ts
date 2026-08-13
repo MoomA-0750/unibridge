@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { apiError } from "../api-errors";
+import { apiError, CodedError } from "../api-errors";
 import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import {
   setCurrentProject,
   cloneProject,
 } from "../projects/manager.js";
+import { createProject } from "../projects/create.js";
 import { readProjectMeta } from "../projects/meta.js";
 import { watchEmitter, getWatchedProject, type WatchEvent } from "../projects/watcher.js";
 import { unityQueue } from "../jobs/queue.js";
@@ -193,6 +194,53 @@ projectsRouter.post(
         await stream.writeSSE({
           event: "done",
           data: JSON.stringify({ success: false, error: String(e) }),
+        });
+      }
+    });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/projects/create
+// 新しいUnityプロジェクトを作ってVRChat SDKを入れる（SSEで進捗）
+//
+// cloneと同じ形にしてある。**ジョブにしていない**のは、これが「今の
+// プロジェクト」に対する操作ではないため（workerのUnityジョブは常駐と
+// 選択中プロジェクトを前提にしている）。接続が切れても処理は続き、
+// 進捗は集約バス＝ログパネルで読める。
+// ---------------------------------------------------------------------------
+projectsRouter.post(
+  "/create",
+  zValidator("json", z.object({
+    name: z.string().min(1).max(64),
+    kind: z.enum(["avatar", "world"]),
+  })),
+  async (c) => {
+    const { name, kind } = c.req.valid("json");
+
+    return streamSSE(c, async (stream) => {
+      pushLog("project", `[Project] 新規作成 ${name}（${kind}）`);
+      try {
+        const created = await createProject({ name, kind }, async (line) => {
+          pushLog("project", line);
+          if (!stream.closed) await stream.writeSSE({ event: "progress", data: line });
+        });
+        pushLog("project", `[Project] 作成しました: ${created.path}`);
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({ success: true, project: created }),
+        });
+      } catch (e) {
+        pushLog("project", `[失敗] 新規作成 ${name}: ${e}`, "error");
+        // **コードで返す。** 画面に出る文章はfrontendが訳す（S9）。
+        // コードを持たない失敗（Unityの終了コード等）は英語の文章だけになる
+        const body =
+          e instanceof CodedError
+            ? e.body()
+            : { error: String(e) };
+        await stream.writeSSE({
+          event: "done",
+          data: JSON.stringify({ success: false, ...body }),
         });
       }
     });

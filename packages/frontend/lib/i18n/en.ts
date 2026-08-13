@@ -218,6 +218,18 @@ export const en: Record<keyof typeof ja, string> = {
   // プロジェクトパネル
   "project.count": "Projects: {count}",
   "project.reload": "Reload",
+
+  // 新規作成
+  "project.create.button": "New project",
+  "project.create.name_placeholder": "Folder name (letters, digits, . _ - only)",
+  "project.create.kind_avatar": "Avatar",
+  "project.create.kind_world": "World",
+  "project.create.submit": "Create",
+  "project.create.creating": "Creating\u2026",
+  "project.create.note":
+    "Unity creates an empty project first, then vrc-get installs the VRChat SDK. Measured at about 30 seconds (slower if fetching the SDK is slow). The resident Unity is stopped while this runs.",
+  "project.create.done": "Created {name}. You can pick it from the list.",
+  "project.create.failed": "Could not create the project",
   "project.none":
     "No Unity projects were found under PROJECTS_ROOT. Check the backend\u2019s PROJECTS_ROOT setting (only directories containing Assets/ are listed).",
   "project.current": "current",
@@ -813,6 +825,12 @@ export const en: Record<keyof typeof ja, string> = {
   "error.revert_already_at_state": "The file is already in this state",
   "error.gitea_token_missing": "GITEA_TOKEN is not set",
   "error.project_dir_exists": "{name} already exists",
+  "error.invalid_project_name":
+    "{name} cannot be used as a folder name (letters, digits, . _ - only)",
+  "error.project_create_no_assets":
+    "Unity finished but there is no Assets folder in {path}",
+  "error.project_create_sdk_missing":
+    "vrc-get reported success but {id} is not in Packages/",
   "error.vrcget_repo_list_failed": "Could not get the repository list from vrc-get",
   "error.registry_fetch_failed": "Failed to fetch the registry ({status}): {url}",
   "error.unity_start_failed": "Failed to start Unity (no pid)",

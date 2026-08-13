@@ -50,6 +50,9 @@ export type ApiErrorCode =
   | "revert_already_at_state"
   | "gitea_token_missing"
   | "project_dir_exists"
+  | "invalid_project_name"
+  | "project_create_no_assets"
+  | "project_create_sdk_missing"
   | "vrcget_repo_list_failed"
   | "registry_fetch_failed"
   | "unity_start_failed"
@@ -107,6 +110,12 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   revert_already_at_state: "The file is already in this state",
   gitea_token_missing: "GITEA_TOKEN is not set",
   project_dir_exists: "{name} already exists",
+  invalid_project_name:
+    "{name} cannot be used as a folder name (letters, digits, . _ - only)",
+  project_create_no_assets:
+    "Unity finished but there is no Assets folder in {path}",
+  project_create_sdk_missing:
+    "vrc-get reported success but {id} is not in Packages/",
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
   unity_start_failed: "Failed to start Unity (no pid)",
