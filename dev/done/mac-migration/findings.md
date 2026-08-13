@@ -144,6 +144,74 @@ curl -X POST localhost:3001/api/projects/current/close
   今回それに起因する不具合は出ていないが、今後の変更では意識すること
 - ALCOM／VCC の `settings.json` はMac側に無い。リポジトリの正はvrc-get側なので実害は無いが、
   設定パネルの「リポジトリの登録先」は「見つかりません」と出る
-- Quest（Android）向けのアップロードは試していない。ビルドサポートは入っている
+- ~~Quest（Android）向けのアップロードは試していない~~
+  → **2026-08-13に通した。下の8章**
 - GUIのUnityを終わらせるとき `osascript -e 'tell application "Unity" to quit'` は効かなかった。
   Cmd+Q で普通に終了する
+
+---
+
+## 8. Quest（Android）もmacOSで通る（2026-08-13）
+
+7章で「試していない」と残していた最後の項目。**結論: 通る。**
+
+`plum-avatar-testproj` の `Plum`（`avtr_1ec59523…`、使い捨て）を Android 向けに
+上書きして成功した。Quest対応マテリアルは2026-08-02のLinux検証で作ったものが
+そのまま使えた（`dev/done/quest-android/findings.md` 5章の対応表で貼り直す）。
+
+| | 実測 |
+|---|---|
+| ビルド | 27.5秒 |
+| 転送 | 98.5秒 |
+| 合計 | **126.8秒** |
+| バンドル | 8,879,236 bytes（version 3） |
+
+Linux機（ビルド22.6秒・合計41.2秒）と比べて転送が長いが、これは回線の差。
+**ビルド自体はLinuxと同程度**で、Apple Silicon固有の遅さは出ていない。
+
+### ビルドターゲットの切り替えは初回だけ（Linuxと同じ）
+
+`prepare` に `buildTarget` を付けるだけで測れる（**読み取りだけ。VRChat側に
+何も作らない**）。
+
+| | 実測 |
+|---|---|
+| Android 初回（切り替え発生） | **59.7秒**（Unity側の処理は8.0秒） |
+| Android 2回目 | 19.2秒 |
+
+初回の上乗せは**約+57秒**で、Linuxの+65.8秒とほぼ同じ。
+D7「アップロード後にアクティブターゲットを戻さない」はmacOSでもそのままでよい。
+
+### Androidモジュールの同梱JDKはx86_64（Rosetta必須）
+
+```
+PlaybackEngines/AndroidPlayer/OpenJDK/bin/java  Mach-O 64-bit executable x86_64
+Unity.app/Contents/MacOS/Unity                  Mach-O 64-bit executable arm64
+```
+
+Rosetta 2 が入っていれば動く（このMacでは `java -version` が通った）。
+**ただしアバターのアップロードはAssetBundleを焼くだけでAPKを組まないので、
+この経路でJDKが要るところまでは行っていない。** 「Rosettaが無いと
+Quest向けアップロードができない」とまでは今回の実測では言えない。
+NDKのclangは universal（arm64を含む）。
+
+### Modular AvatarのHarmonyパッチはApple Siliconで当たらない
+
+Unityの起動ごとに出る:
+
+```
+Exception: mprotect returned EACCES
+  at MonoMod.RuntimeDetour.Platforms.DetourNativeMonoPosixPlatform.SetMemPerms
+  at nadena.dev.modular_avatar.core.editor.HarmonyPatches.VRCSDKBuildInitiationHook.Patch
+```
+
+Apple SiliconはW^Xを強制するので、MonoMod／Harmonyの実行時パッチが書き込み権限を
+取れない。**検証に使ったアバターには影響しない**（prefabのスクリプトを全部辿ったら
+PhysBone・Constraint・VRCSDK3Aだけで、Modular Avatarのコンポーネントは無かった）。
+PC向けアップロードが成功しているのも同じ理由。
+**MAを使うアバターをMacで扱うときは、ここが効く可能性がある。**
+
+### `Plugins: Couldn't open …/AudioPluginOculusSpatializer.bundle`
+
+毎回9行出るが、VRChat SDK同梱のオーディオプラグインのネイティブバンドルの話で、
+アップロードには影響していない（成功した実行でも同じ行が出る）。

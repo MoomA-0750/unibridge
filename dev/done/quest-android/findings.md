@@ -304,3 +304,67 @@ Questの `.vrca` は少し大きい（8.38MB → 8.88MB）。
   足せばUIは自動で増える作りにしてある（チェックボックスは配列から生成）
 - **アップロードの進捗表示がパネルの一番下にあり、初期表示では見えない**。
   入力欄が縦に長いため。今回プラットフォームの選択で更に伸びた（Quest選択時 +約100px）
+
+---
+
+## 2026-08-13（macOSでの追試）
+
+M1 Macへの移行後、Quest向けが**一度も実行されていなかった**ので通した。
+所要時間などmacOS側の数字は `dev/done/mac-migration/findings.md` 8章にある。
+ここには**このとき見つけて直した実装の不具合2件**を書く。どちらも
+Quest固有ではなく、**アップロードの経路全体に効いていた**。
+
+### 10. ログインの失敗が「タイムアウト」という嘘の理由になっていた
+
+`prepare` が `not_logged_in` で止まり、詳細に
+`Timed out while checking the VRChat login` と出た。実際はタイムアウトではない。
+
+```
+NullReferenceException: Object reference not set to an instance of an object
+  at UnibridgeUpload+<>c__DisplayClass26_0.<RestoreLogin>b__1 (ApiModelContainer`1[T] c)
+  at VRC.Core.APIUser+<>c__DisplayClass399_0.<InitialFetchCurrentUser>b__1 (ApiContainer c)
+```
+
+SDKは受け取った `ApiContainer` を `ApiModelContainer<APIUser>` にキャストしてから
+渡すので、**モデルを伴わない応答（資格情報が通らなかったとき）は null で来る**。
+`c.Error` を触って落ち、`done` が永久に立たず、待ちが空振りして
+タイムアウト扱いになっていた。**本当の理由はNREに飲み込まれ、Unityのログにしか
+残っていなかった。**
+
+null安全に書き直したら、同じ条件で
+`the API rejected the stored credentials` と正しく出た（実際にセッションが
+切れていた）。
+
+**教訓: 失敗を報告するコールバックが失敗すると、失敗の理由が消える。**
+コールバックは何があっても結果を立てること。エラー経路は成功経路より
+通らないので、こういう穴は長く残る。
+
+なおこの2行の文面は**日本語のまま残っていた**。同日の「C#の失敗の文面を英語にする」
+（`dev/active/i18n/findings.md` 5章）で見落とした箇所で、`SetFail` の呼び出しでは
+ないが `{error}` として詳細行に埋め込まれるため、混ざると詳細行が日英混在になる。
+**`SetFail` だけを見て回ったのが漏れの原因。**
+
+### 11. 待ち時間をフレーム数で数えていた（実質2秒）
+
+10を直したら、今度は `Could not initialize VRChat RemoteConfig (check your network)`
+で落ちるようになった。ネットワークは正常で、**同じ条件で通ったり落ちたりする**。
+
+Unityログの時刻を見ると、失敗は**起動2秒後**だった。
+
+```csharp
+for (int i = 0; i < 600 && !ConfigManager.RemoteConfig.IsInitialized(); i++)
+    await WaitFrame();
+```
+
+`WaitFrame` は `EditorApplication.update` を1回待つ。**batchmodeのそれは描画に
+縛られずに回るので、フレーム数は時間の単位にならない。** 600フレームは実測で
+約2秒、ログインの1200フレームは約4秒。VRChatとの往復はそれより普通に長く、
+ログの後半では **RemoteConfigの初期化が「諦めたあとで」完了していた**。
+
+`WaitUntil(条件, 秒)` を足して置き換えた（RemoteConfig 30秒 / ログイン 60秒）。
+`AcquireBuilder` の120フレームは**残した**。あれはタイムアウトではなく
+「OnGUIをN回回してパネルの内部状態を立てる」ための固定回数で、性質が違う。
+
+**この2件は「Questを通す」こととは無関係に効いていた。** 2026-08-02の検証は
+Linux機で全部成功していたので踏まなかっただけで、**成功する経路しか通らない
+検証では見つからない**類の不具合だった。
