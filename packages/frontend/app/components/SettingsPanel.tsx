@@ -9,18 +9,14 @@ import {
   onRegistriesChanged,
 } from "@/lib/events";
 import {
-  CONTROL_HINT,
-  CONTROL_LABEL,
   readControlScheme,
   writeControlScheme,
   type PreviewControlScheme,
 } from "@/lib/previewControls";
-import {
-  THEME_LABEL,
-  applyThemeChoice,
-  readThemeChoice,
-  type ThemeChoice,
-} from "@/lib/theme";
+import { applyThemeChoice, readThemeChoice, type ThemeChoice } from "@/lib/theme";
+import type { LocaleChoice } from "@/lib/i18n/locale";
+import { hasKey, type MessageKey } from "@/lib/i18n";
+import { useLocale } from "../context/LocaleContext";
 import type {
   SettingsItem,
   SettingsResponse,
@@ -34,14 +30,21 @@ import styles from "../ui.module.css";
 
 const THEME_CHOICES: ThemeChoice[] = ["system", "light", "dark"];
 const CONTROL_SCHEMES: PreviewControlScheme[] = ["simple", "unity"];
+const LOCALE_CHOICES: LocaleChoice[] = ["system", "ja", "en"];
 
-/** リポジトリがどこに登録されているか（登録先はvrc-get側だけ） */
-const SOURCE_LABEL: Record<VpmRegistry["source"], string> = {
-  builtin: "組み込み",
-  "vrc-get": "vrc-get",
-};
+/**
+ * リポジトリがどこに登録されているか（登録先はvrc-get側だけ）。
+ * `vrc-get` は製品名なので訳さない
+ */
+function sourceLabel(
+  source: VpmRegistry["source"],
+  t: (key: MessageKey) => string,
+): string {
+  return source === "builtin" ? t("settings.vpm.source.builtin") : "vrc-get";
+}
 
 export function SettingsPanel() {
+  const { t, choice: locale, setChoice: setLocale } = useLocale();
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [registries, setRegistries] = useState<VpmRegistriesResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -116,7 +119,7 @@ export function SettingsPanel() {
             setNewUrl("");
             setNewName("");
           } else {
-            setFailure(result.error ?? "リポジトリを追加できませんでした");
+            setFailure(result.error ?? t("settings.vpm.add_failed"));
           }
         }
       }
@@ -155,12 +158,8 @@ export function SettingsPanel() {
           パッケージは「更新できるか分からない」ままになる
       ------------------------------------------------------------------ */}
       <section className={styles.settingsSection}>
-        <h2 className={styles.settingsHeading}>VPMリポジトリ</h2>
-        <p className={styles.settingsNote}>
-          パッケージの配布元。ここに登録されていないリポジトリのパッケージは、
-          最新版と比べられないため「更新を確認できない」と出ます。
-          ALCOM／VCCに登録済みのリポジトリはそのまま出ます（設定ファイルを共有しています）。
-        </p>
+        <h2 className={styles.settingsHeading}>{t("settings.vpm.heading")}</h2>
+        <p className={styles.settingsNote}>{t("settings.vpm.note")}</p>
 
         {/*
           **vrc-getが無い時は一覧も追加フォームも出さない。**
@@ -181,7 +180,7 @@ export function SettingsPanel() {
                   <span className={styles.settingsPath}>{r.url}</span>
                 </span>
                 <span className={styles.fileRowMeta}>
-                  <span className={styles.badge}>{SOURCE_LABEL[r.source]}</span>
+                  <span className={styles.badge}>{sourceLabel(r.source, t)}</span>
                   {/* 組み込みは消せない（vrc-getにもunibridgeにも常にある） */}
                   {!r.builtin && (
                     <button
@@ -190,7 +189,7 @@ export function SettingsPanel() {
                       onClick={() => void removeRegistry(r)}
                       disabled={busy}
                     >
-                      登録解除
+                      {t("settings.vpm.unregister")}
                     </button>
                   )}
                 </span>
@@ -203,14 +202,14 @@ export function SettingsPanel() {
           <div className={styles.settingsAddForm}>
             <input
               type="url"
-              placeholder="リポジトリのURL (例: https://vpm.anatawa12.com/vpm.json)"
+              placeholder={t("settings.vpm.url_placeholder")}
               value={newUrl}
               onChange={(e) => setNewUrl(e.target.value)}
               disabled={busy}
             />
             <input
               type="text"
-              placeholder="表示名（省略可）"
+              placeholder={t("settings.vpm.name_placeholder")}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               disabled={busy}
@@ -221,14 +220,14 @@ export function SettingsPanel() {
               onClick={() => void addRegistry()}
               disabled={busy || !newUrl.trim()}
             >
-              追加
+              {t("settings.vpm.add")}
             </button>
           </div>
         )}
 
         <PanelActivity
           running={busy}
-          runningLabel="リポジトリを確認しています（配布元のJSONを取得します）…"
+          runningLabel={t("settings.vpm.checking")}
           failure={failure}
         />
       </section>
@@ -237,7 +236,7 @@ export function SettingsPanel() {
           テーマ。保存先は端末ごと（localStorage）
       ------------------------------------------------------------------ */}
       <section className={styles.settingsSection}>
-        <h2 className={styles.settingsHeading}>テーマ</h2>
+        <h2 className={styles.settingsHeading}>{t("settings.theme.heading")}</h2>
         <div className={styles.settingsChoices}>
           {THEME_CHOICES.map((c) => (
             <label key={c} className={styles.settingsChoice}>
@@ -247,13 +246,33 @@ export function SettingsPanel() {
                 checked={theme === c}
                 onChange={() => chooseTheme(c)}
               />
-              {THEME_LABEL[c]}
+              {t(`theme.${c}` as MessageKey)}
             </label>
           ))}
         </div>
-        <p className={styles.settingsNote}>
-          この端末（このブラウザ）にだけ保存されます。スマホとPCで別々に選べます。
-        </p>
+        <p className={styles.settingsNote}>{t("settings.device_only")}</p>
+      </section>
+
+      {/* ------------------------------------------------------------------
+          言語。**保存先はcookie**（テーマと違い、サーバーが読めないと
+          最初の1描画が日本語になる。`lib/i18n/locale.ts` の頭）
+      ------------------------------------------------------------------ */}
+      <section className={styles.settingsSection}>
+        <h2 className={styles.settingsHeading}>{t("settings.language.heading")}</h2>
+        <div className={styles.settingsChoices}>
+          {LOCALE_CHOICES.map((c) => (
+            <label key={c} className={styles.settingsChoice}>
+              <input
+                type="radio"
+                name="locale"
+                checked={locale === c}
+                onChange={() => setLocale(c)}
+              />
+              {t(`language.${c}` as MessageKey)}
+            </label>
+          ))}
+        </div>
+        <p className={styles.settingsNote}>{t("settings.device_only")}</p>
       </section>
 
       {/* ------------------------------------------------------------------
@@ -261,7 +280,7 @@ export function SettingsPanel() {
           **スマホでは修飾キーもWASDも押せない**ので、片方に揃えられない
       ------------------------------------------------------------------ */}
       <section className={styles.settingsSection}>
-        <h2 className={styles.settingsHeading}>プレビューの視点操作</h2>
+        <h2 className={styles.settingsHeading}>{t("settings.controls.heading")}</h2>
         <div className={styles.settingsChoices}>
           {CONTROL_SCHEMES.map((c) => (
             <label key={c} className={styles.settingsChoice}>
@@ -271,15 +290,14 @@ export function SettingsPanel() {
                 checked={controls === c}
                 onChange={() => chooseControls(c)}
               />
-              {CONTROL_LABEL[c]}
+              {t(`controls.${c}` as MessageKey)}
             </label>
           ))}
         </div>
-        <p className={styles.settingsNote}>{CONTROL_HINT[controls]}</p>
         <p className={styles.settingsNote}>
-          タッチ操作では、どちらを選んでも指1本で回転・2本指で拡縮と平行移動になります
-          （修飾キーとWASDが押せないため）。
+          {t(`controls.hint.${controls}` as MessageKey)}
         </p>
+        <p className={styles.settingsNote}>{t("settings.controls.touch_note")}</p>
       </section>
 
       {/* ------------------------------------------------------------------
@@ -290,28 +308,38 @@ export function SettingsPanel() {
       {settings && (
         <>
           <section className={styles.settingsSection}>
-            <h2 className={styles.settingsHeading}>プロジェクトとUnity</h2>
+            <h2 className={styles.settingsHeading}>
+              {t("settings.projects.heading")}
+            </h2>
             <ReadOnlyItems items={settings.projects} />
           </section>
 
           <section className={styles.settingsSection}>
-            <h2 className={styles.settingsHeading}>unibridgeのデータの置き場</h2>
+            <h2 className={styles.settingsHeading}>
+              {t("settings.storage.heading")}
+            </h2>
             <ReadOnlyItems items={settings.storage} />
           </section>
 
           <section className={styles.settingsSection}>
-            <h2 className={styles.settingsHeading}>常駐Unity</h2>
+            <h2 className={styles.settingsHeading}>
+              {t("settings.daemon.heading")}
+            </h2>
             <p className={styles.settingsNote}>
               {settings.unityDaemon.enabled
-                ? `操作が${Math.round(settings.unityDaemon.idleMs / 60000)}分間なければ自動で終了し、メモリを解放します。` +
-                  "パッケージの更新やプロジェクトの切り替えでも終了します。"
-                : "常駐は無効です。操作のたびにUnityを起動し直します（1操作あたり25秒ほどかかります）。"}
-              {settings.unityDaemon.origin === "default" && "（既定値）"}
+                ? t("settings.daemon.enabled", {
+                    minutes: Math.round(settings.unityDaemon.idleMs / 60000),
+                  })
+                : t("settings.daemon.disabled")}
+              {settings.unityDaemon.origin === "default" &&
+                t("settings.daemon.default_suffix")}
             </p>
           </section>
 
           <section className={styles.settingsSection}>
-            <h2 className={styles.settingsHeading}>パッケージ管理ツール</h2>
+            <h2 className={styles.settingsHeading}>
+              {t("settings.tools.heading")}
+            </h2>
             <p className={styles.settingsNote}>
               {settings.tools.vrcget.available ? (
                 <>
@@ -323,13 +351,12 @@ export function SettingsPanel() {
                 </>
               ) : (
                 // 上の「VPMリポジトリ」に入れ方を出しているので、ここでは繰り返さない
-                "vrc-getが見つかりません。パッケージの一覧・更新・インストールと、" +
-                "VPMリポジトリの登録は、vrc-getを入れるまで動きません（入れ方は上に出しています）。"
+                t("settings.tools.vrcget_missing")
               )}
             </p>
             {settings.tools.vccSettings.path && (
               <p className={styles.settingsNote}>
-                リポジトリの登録先（ALCOM／VCCと共有）:
+                {t("settings.tools.registry_location")}
                 <br />
                 <code className={styles.settingsPath}>
                   {settings.tools.vccSettings.path}
@@ -339,28 +366,40 @@ export function SettingsPanel() {
           </section>
 
           <p className={styles.settingsNote}>
-            上の値はこの画面からは変えられません。変えるにはbackendの
-            <code className={styles.settingsPath}>{settings.envFile.path}</code>
-            を編集してbackendを起動し直してください。
+            {t("settings.readonly_note.before")}{" "}
+            <code className={styles.settingsPath}>{settings.envFile.path}</code>{" "}
+            {t("settings.readonly_note.after")}
           </p>
         </>
       )}
 
-      {!settings && !error && <p className={styles.muted}>読み込み中…</p>}
+      {!settings && !error && <p className={styles.muted}>{t("common.loading")}</p>}
     </div>
   );
 }
 
-/** 読み取り専用の値。**どこで決まっているかを必ず添える** */
+/**
+ * 読み取り専用の値。**どこで決まっているかを必ず添える**
+ *
+ * 名前と補足は**backendの `key` で辞書を引く**（`settings.item.<key>`）。
+ * backendが英語で送ってくる `label` は、辞書に無いキーが来た時の落ちどころ。
+ */
 function ReadOnlyItems({ items }: { items: SettingsItem[] }) {
+  const { t } = useLocale();
+  const label = (item: SettingsItem) =>
+    hasKey(`settings.item.${item.key}`) ? t(`settings.item.${item.key}` as MessageKey) : item.label;
+  const note = (item: SettingsItem) =>
+    hasKey(`settings.item.${item.key}.note`)
+      ? t(`settings.item.${item.key}.note` as MessageKey)
+      : item.note;
   return (
     <ul className={styles.settingsList}>
       {items.map((item) => (
         <li key={item.key} className={styles.settingsRow}>
           <span className={styles.settingsRowMain}>
-            <span className={styles.settingsRowName}>{item.label}</span>
+            <span className={styles.settingsRowName}>{label(item)}</span>
             <span className={styles.settingsPath}>{item.value}</span>
-            {item.note && <span className={styles.settingsNote}>{item.note}</span>}
+            {note(item) && <span className={styles.settingsNote}>{note(item)}</span>}
           </span>
           <span className={styles.fileRowMeta}>
             {/*
@@ -369,11 +408,11 @@ function ReadOnlyItems({ items }: { items: SettingsItem[] }) {
             */}
             {item.exists === false && (
               <span className={`${styles.badge} ${styles.badgeBroken}`}>
-                見つかりません
+                {t("settings.readonly.not_found")}
               </span>
             )}
             <span className={styles.badge}>
-              {item.origin === "env" ? ".env" : "既定値"}
+              {item.origin === "env" ? ".env" : t("settings.readonly.origin_default")}
             </span>
           </span>
         </li>

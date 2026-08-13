@@ -15,6 +15,9 @@ import type {
 import { useHistory } from "../context/HistoryContext";
 import { useOptionalAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { useLocale } from "../context/LocaleContext";
+import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
+import type { Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -31,14 +34,11 @@ import styles from "../ui.module.css";
 // （2026-08-06、ユーザー決定）。畳んだ行からは押せない。
 // ---------------------------------------------------------------------------
 
-const JOB_LABEL: Record<HistoryEntry["job"], string> = {
-  "apply-edit": "値の編集",
-  "structural-edit": "構造の変更",
-  "upload-execute": "アップロード",
-  "history-revert": "巻き戻し",
-};
+type T = (key: MessageKey, params?: MessageParams) => string;
 
-function formatTime(iso: string): string {
+/** 日付と時刻は**表示している言語で組む**（`ja-JP` を決め打ちにしない） */
+function formatTime(iso: string, locale: Locale): string {
+  const tag = locale === "ja" ? "ja-JP" : "en-US";
   const d = new Date(iso);
   const today = new Date();
   const sameDay =
@@ -46,36 +46,40 @@ function formatTime(iso: string): string {
     d.getMonth() === today.getMonth() &&
     d.getDate() === today.getDate();
   return sameDay
-    ? d.toLocaleTimeString("ja-JP")
-    : `${d.toLocaleDateString("ja-JP")} ${d.toLocaleTimeString("ja-JP")}`;
+    ? d.toLocaleTimeString(tag)
+    : `${d.toLocaleDateString(tag)} ${d.toLocaleTimeString(tag)}`;
 }
 
-function describeDetail(detail: HistoryDetail): string {
+function describeDetail(detail: HistoryDetail, t: T, locale: Locale): string {
   switch (detail.kind) {
     case "apply-edit":
-      return `プロパティを${detail.editCount}件編集`;
+      return t("history.detail.apply-edit", { count: detail.editCount });
     case "add-prefab":
-      return `Prefabを追加: ${detail.addPrefabPath}`;
+      return t("history.detail.add-prefab", { path: detail.addPrefabPath ?? "" });
     case "delete-gameobject":
-      return "GameObjectを削除";
+      return t("history.detail.delete-gameobject");
     case "revert-removed-gameobject":
       // **ファイル単位の巻き戻し（この下の history-revert）とは別物**なので、
       // 「戻した」で終わらせず何を戻したのかまで書く
-      return "隠していたGameObjectを1件戻した";
+      return t("history.detail.revert-removed-gameobject");
     case "revert-removed-component":
-      return "隠していたコンポーネントを1件戻した";
+      return t("history.detail.revert-removed-component");
     case "upload-execute":
-      return `VRChatへアップロード（${detail.buildTargets.join(" / ")}）`;
+      return t("history.detail.upload-execute", {
+        targets: detail.buildTargets.join(" / "),
+      });
     case "history-revert":
-      return (
-        `${detail.targetAt ? formatTime(detail.targetAt) : "記録の消えた操作"}の直前に戻した` +
-        `（${detail.discardedChanges}件の変更を破棄）`
-      );
+      return t("history.detail.history-revert", {
+        at: detail.targetAt
+          ? formatTime(detail.targetAt, locale)
+          : t("history.detail.lost_record"),
+        count: detail.discardedChanges,
+      });
   }
 }
 
-function fileName(assetPath: string | null): string {
-  if (!assetPath) return "（対象ファイル不明）";
+function fileName(assetPath: string | null, t: T): string {
+  if (!assetPath) return t("history.unknown_file");
   return assetPath.split("/").pop() ?? assetPath;
 }
 
@@ -94,11 +98,11 @@ function awaitRevertJob(jobId: string): Promise<void> {
       };
       es.close();
       if (data.state === "completed") resolve();
-      else reject(new Error(data.reason ?? "巻き戻しジョブが失敗しました"));
+      else reject(data.reason ? new Error(data.reason) : new UiError("history.revert_job_failed"));
     });
     es.addEventListener("error", () => {
       es.close();
-      reject(new Error("ジョブの進捗ストリームが切断されました"));
+      reject(new UiError("job.stream_disconnected"));
     });
   });
 }
@@ -122,6 +126,7 @@ function RevertBlock({
   currentSha: string | null;
   onDone: (assetPath: string) => void;
 }) {
+  const { t, tCode } = useLocale();
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -132,12 +137,19 @@ function RevertBlock({
     // **押せないボタンを黙って置かない。** 理由をそのまま出す
     return (
       <p className={styles.historyRevertBlocked}>
-        巻き戻せません: {revertability.blockedReason}
+        {t("history.blocked", {
+          reason:
+            (revertability.blockedCode
+              ? tCode(revertability.blockedCode, revertability.blockedParams)
+              : null) ??
+            revertability.blockedReason ??
+            "",
+        })}
       </p>
     );
   }
 
-  const fileLabel = fileName(entry.assetPath);
+  const fileLabel = fileName(entry.assetPath, t);
 
   const run = async () => {
     if (!entry.assetPath || !currentSha) return;
@@ -166,30 +178,32 @@ function RevertBlock({
           onClick={() => setConfirming(true)}
           disabled={running}
         >
-          この操作の直前に戻す
+          {t("history.revert_button")}
         </button>
       ) : (
         <div className={styles.historyRevertConfirm}>
           <p>
-            <strong>この操作の直前の {fileLabel} に戻します。</strong>
+            <strong>
+              {t("history.revert_confirm_title", { file: fileLabel })}
+            </strong>
             <br />
-            この操作を含む、このファイルへの
-            <strong>{revertability.discardedChanges}件の変更が失われます</strong>
-            （巻き戻しの粒度はファイル単位です）。
+            {t("history.revert_confirm_before")}{" "}
+            <strong>
+              {t("history.revert_confirm_strong", {
+                count: revertability.discardedChanges,
+              })}
+            </strong>
+            {t("history.revert_confirm_after")}
           </p>
-          <p className={styles.muted}>
-            いまの状態はこの巻き戻しの控えとして残るので、戻したくなったら
-            巻き戻しの行から戻せます。
-          </p>
+          <p className={styles.muted}>{t("history.revert_keeps_snapshot")}</p>
           {revertability.driftedNow && (
             <p className={styles.historyRevertWarn}>
-              いまの {fileLabel} には、unibridge以外からの変更が含まれています
-              （控えがないので一緒に失われます）。
+              {t("history.warn_drifted", { file: fileLabel })}
             </p>
           )}
           {revertability.discardedChainBroken && (
             <p className={styles.historyRevertWarn}>
-              失う変更の中に、unibridge以外からの変更をまたぐものがあります。
+              {t("history.warn_chain_broken")}
             </p>
           )}
           <div className={styles.structuralAddRow}>
@@ -199,7 +213,7 @@ function RevertBlock({
               onClick={() => void run()}
               disabled={running}
             >
-              {running ? "巻き戻し中…" : "戻す"}
+              {running ? t("history.reverting") : t("history.revert")}
             </button>
             <button
               type="button"
@@ -207,7 +221,7 @@ function RevertBlock({
               onClick={() => setConfirming(false)}
               disabled={running}
             >
-              やめる
+              {t("common.cancel")}
             </button>
           </div>
         </div>
@@ -228,21 +242,28 @@ function EntryDetail({
   currentSha: string | null;
   onReverted: (assetPath: string) => void;
 }) {
+  const { t, locale } = useLocale();
   const { detail } = entry;
   return (
     <div className={styles.historyDetail}>
       <dl className={styles.historyFacts}>
-        <dt>対象</dt>
-        <dd className={styles.historyMono}>{entry.assetPath ?? "特定できませんでした"}</dd>
-        <dt>操作</dt>
-        <dd>{describeDetail(detail)}</dd>
-        <dt>ジョブ</dt>
+        <dt>{t("history.fact.target")}</dt>
         <dd className={styles.historyMono}>
-          #{entry.jobId}（{entry.state === "completed" ? "成功" : "失敗"}）
+          {entry.assetPath ?? t("history.fact.target_unknown")}
         </dd>
-        <dt>操作前</dt>
+        <dt>{t("history.fact.operation")}</dt>
+        <dd>{describeDetail(detail, t, locale)}</dd>
+        <dt>{t("history.fact.job")}</dt>
+        <dd className={styles.historyMono}>
+          #{entry.jobId}（
+          {entry.state === "completed"
+            ? t("history.fact.job_ok")
+            : t("history.fact.job_failed")}
+          ）
+        </dd>
+        <dt>{t("history.fact.before")}</dt>
         <dd className={styles.historyMono}>{shortHash(entry.sha256Before)}</dd>
-        <dt>操作後</dt>
+        <dt>{t("history.fact.after")}</dt>
         <dd className={styles.historyMono}>{shortHash(entry.sha256After)}</dd>
       </dl>
 
@@ -260,7 +281,7 @@ function EntryDetail({
             {detail.truncated && (
               <tr>
                 <td colSpan={2} className={styles.muted}>
-                  （表示しきれない編集があります）
+                  {t("history.edits_truncated")}
                 </td>
               </tr>
             )}
@@ -269,17 +290,26 @@ function EntryDetail({
       )}
 
       {detail.kind === "delete-gameobject" && (
-        <p className={styles.historyMono}>削除した対象: {detail.targetId}</p>
+        <p className={styles.historyMono}>
+          {t("history.deleted_target", { id: detail.targetId ?? "" })}
+        </p>
       )}
 
       {(detail.kind === "revert-removed-gameobject" ||
         detail.kind === "revert-removed-component") && (
         <p className={styles.historyMono}>
-          戻した対象: {detail.assetId}（Prefabインスタンス: {detail.instanceId || "（ルート）"}）
+          {t("history.reverted_target", {
+            id: detail.assetId ?? "",
+            instance: detail.instanceId || t("history.instance_root"),
+          })}
         </p>
       )}
 
-      {entry.error && <p className={styles.historyError}>失敗の理由: {entry.error}</p>}
+      {entry.error && (
+        <p className={styles.historyError}>
+          {t("history.failure_reason", { reason: entry.error })}
+        </p>
+      )}
 
       {entry.snapshot ? (
         <p>
@@ -288,12 +318,14 @@ function EntryDetail({
             href={historySnapshotUrl(entry.id)}
             download
           >
-            この操作の直前のファイルをダウンロード
+            {t("history.download_snapshot")}
           </a>
         </p>
       ) : (
         <p className={styles.muted}>
-          控えなし: {entry.snapshotError ?? "理由は記録されていません"}
+          {t("history.no_snapshot", {
+            reason: entry.snapshotError ?? t("history.no_snapshot_reason_unknown"),
+          })}
         </p>
       )}
 
@@ -318,6 +350,7 @@ function EntryDetail({
  * ここの責任で、その判定は `AutoPreviewProvider` があるかどうかで分かる。
  */
 export function HistoryPanel() {
+  const { t, locale } = useLocale();
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
@@ -330,14 +363,13 @@ export function HistoryPanel() {
   const handleReverted = useCallback(
     (assetPath: string) => {
       setRevertNotice(
-        `${assetPath} を巻き戻しました。` +
+        t("history.reverted_notice", { path: assetPath }) +
           (autoPreview
-            ? `Hierarchyを取り直します。${
-                autoPreview.enabled
-                  ? "プレビューも撮り直します。"
-                  : "自動再撮影がOFFなのでプレビューは撮り直しません。"
-              }`
-            : "この画面ではプレビューとHierarchyは取り直しません（Unityで編集する画面で「更新」を押すか、開き直してください）。"),
+            ? t("history.reverted_refetch") +
+              (autoPreview.enabled
+                ? t("history.reverted_recapture")
+                : t("history.reverted_no_recapture"))
+            : t("history.reverted_manage_screen")),
       );
       // 巻き戻し自体も履歴に1件増える
       bumpHistory();
@@ -346,7 +378,7 @@ export function HistoryPanel() {
       // Hierarchyの取り直しはツリーを持っているHierarchyPanelに任せる
       notifyReverted(assetPath);
     },
-    [autoPreview, bumpHistory, notifyReverted],
+    [autoPreview, bumpHistory, notifyReverted, t],
   );
 
   const load = useCallback(async () => {
@@ -397,21 +429,25 @@ export function HistoryPanel() {
           onClick={() => void load()}
           disabled={loading}
         >
-          {loading ? "取得中…" : "更新"}
+          {loading ? t("history.loading") : t("history.refresh")}
         </button>
         <span className={styles.muted}>
-          新しい順
-          {data ? `・${data.entries.length}件（上限${data.maxEntries}件）` : ""}
+          {t("history.newest_first")}
+          {data
+            ? t("history.count", {
+                count: data.entries.length,
+                max: data.maxEntries,
+              })
+            : ""}
         </span>
       </div>
 
       <p className={styles.muted}>
-        値の編集・Prefabの追加・GameObjectの削除・アップロードのたびに、その直前の
-        シーン／Prefabを控えています。行を開くと
-        <strong>その時点まで巻き戻せます</strong>。
-        <strong>巻き戻しの粒度はファイル単位</strong>
-        なので、ある操作の直前に戻すと、そのファイルへのそれ以降の変更も
-        まとめて失われます。
+        {t("history.intro_before")}
+        <strong>{t("history.intro_strong1")}</strong>
+        {t("history.intro_middle")}
+        <strong>{t("history.intro_strong2")}</strong>
+        {t("history.intro_after")}
       </p>
 
       {revertNotice && <p className={styles.structuralAddNotice}>{revertNotice}</p>}
@@ -419,7 +455,7 @@ export function HistoryPanel() {
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
       {data && data.entries.length === 0 && !error && (
-        <p className={styles.muted}>まだ記録がありません。</p>
+        <p className={styles.muted}>{t("history.empty")}</p>
       )}
 
       <div className={styles.historyList}>
@@ -446,37 +482,44 @@ export function HistoryPanel() {
                 aria-expanded={isOpen}
               >
                 <span className={styles.historyToggle}>{isOpen ? "▾" : "▸"}</span>
-                <span className={styles.historyTime}>{formatTime(entry.at)}</span>
+                <span className={styles.historyTime}>
+                  {formatTime(entry.at, locale)}
+                </span>
                 <span className={styles.historySummary}>
                   <span className={styles.historyOp}>
-                    {JOB_LABEL[entry.job]}: {entry.label ?? describeDetail(entry.detail)}
+                    {t(`history.job.${entry.job}` as MessageKey)}:{" "}
+                    {entry.label ?? describeDetail(entry.detail, t, locale)}
                   </span>
-                  <span className={styles.historyFile}>{fileName(entry.assetPath)}</span>
+                  <span className={styles.historyFile}>
+                    {fileName(entry.assetPath, t)}
+                  </span>
                 </span>
               </button>
 
               <div className={styles.historyBadges}>
                 {entry.state === "failed" && (
                   <span className={`${styles.historyBadge} ${styles.historyBadgeError}`}>
-                    失敗
+                    {t("history.badge.failed")}
                   </span>
                 )}
                 {entry.state === "completed" && !entry.changed && (
-                  <span className={styles.historyBadge}>ファイルは変わっていません</span>
+                  <span className={styles.historyBadge}>
+                    {t("history.badge.unchanged")}
+                  </span>
                 )}
                 {!entry.snapshot && (
                   <span className={`${styles.historyBadge} ${styles.historyBadgeWarn}`}>
-                    控えなし
+                    {t("history.badge.no_snapshot")}
                   </span>
                 )}
                 {entry.chainBroken && (
                   <span className={`${styles.historyBadge} ${styles.historyBadgeWarn}`}>
-                    この直前にunibridge以外からの変更あり
+                    {t("history.badge.chain_broken")}
                   </span>
                 )}
                 {driftedAfter && (
                   <span className={`${styles.historyBadge} ${styles.historyBadgeWarn}`}>
-                    この後にunibridge以外からの変更あり
+                    {t("history.badge.drifted_after")}
                   </span>
                 )}
               </div>

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
@@ -71,7 +72,7 @@ hierarchyRouter.get("/", (c) => {
 
   if (!fs.existsSync(jsonPath)) {
     return c.json(
-      { error: "まだHierarchyがダンプされていません。先に更新を実行してください。" },
+      apiError("hierarchy_not_dumped"),
       404,
     );
   }
@@ -102,6 +103,6 @@ hierarchyRouter.get("/", (c) => {
         : [],
     });
   } catch (e) {
-    return c.json({ error: `hierarchy.jsonの解析に失敗しました: ${e}` }, 500);
+    return c.json(apiError("parse_failed", { file: "hierarchy.json", detail: String(e) }), 500);
   }
 });

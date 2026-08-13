@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
@@ -19,7 +20,7 @@ inspectorRouter.get("/", (c) => {
 
   if (!fs.existsSync(jsonPath)) {
     return c.json(
-      { error: "まだInspectorがダンプされていません。GameObjectを選択してください。" },
+      apiError("inspector_not_dumped"),
       404,
     );
   }
@@ -28,6 +29,6 @@ inspectorRouter.get("/", (c) => {
     const raw = fs.readFileSync(jsonPath, "utf-8");
     return c.json(JSON.parse(raw));
   } catch (e) {
-    return c.json({ error: `inspector.jsonの解析に失敗しました: ${e}` }, 500);
+    return c.json(apiError("parse_failed", { file: "inspector.json", detail: String(e) }), 500);
   }
 });

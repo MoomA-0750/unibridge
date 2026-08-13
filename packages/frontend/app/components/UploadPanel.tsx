@@ -24,6 +24,8 @@ import {
   useUpload,
 } from "../context/UploadContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
+import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
 import { PanelActivity } from "./PanelActivity";
 import { UploadErrorNotice } from "./UploadErrorNotice";
 import styles from "../ui.module.css";
@@ -124,8 +126,8 @@ const EMPTY_FORM: UploadForm = {
   thumbnailInput: "",
 };
 
-function seconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)}秒`;
+function seconds(ms: number, t: (key: MessageKey, p?: MessageParams) => string): string {
+  return t("upload.seconds", { value: (ms / 1000).toFixed(1) });
 }
 
 function megabytes(bytes: number): string {
@@ -133,6 +135,7 @@ function megabytes(bytes: number): string {
 }
 
 export function UploadPanel() {
+  const t = useT();
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
   /** ホスト上の絶対パス。サムネイルの相対パスを絶対パスに直すのに要る */
   const [projectPath, setProjectPath] = useState("");
@@ -263,11 +266,16 @@ export function UploadPanel() {
           };
           es.close();
           if (data.state === "completed") resolve();
-          else reject(new Error(data.reason ?? "Hierarchyの取得に失敗しました"));
+          else
+            reject(
+              data.reason
+                ? new Error(data.reason)
+                : new UiError("upload.hierarchy_failed"),
+            );
         });
         es.addEventListener("error", () => {
           es.close();
-          reject(new Error("ジョブの進捗ストリームが切断されました"));
+          reject(new UiError("job.stream_disconnected"));
         });
       });
 
@@ -288,14 +296,14 @@ export function UploadPanel() {
   /** 選べる対象の一覧。3つの出どころを重複なく並べる */
   const targetChoices: TargetChoice[] = useMemo(() => {
     const choices: TargetChoice[] = [
-      { key: "", label: "自動（シーンにアバターが1体だけなら自動で選ばれます）" },
+      { key: "", label: t("upload.target.auto") },
     ];
     const push = (choice: TargetChoice) => {
       if (!choices.some((c) => c.key === choice.key)) choices.push(choice);
     };
 
     for (const a of form.scanned) {
-      push({ key: `id:${a.id}`, label: a.path, note: "シーンから検出" });
+      push({ key: `id:${a.id}`, label: a.path, note: t("upload.target.from_scene") });
     }
     // 一度選んだものは残す。候補は「直前の失敗」に付いてくるもので、
     // やり直しでprepareが走ると消えるため、これが無いと**実行中に選択が
@@ -309,10 +317,10 @@ export function UploadPanel() {
         ? failure.result.candidates
         : [];
     for (const c of candidates) {
-      push({ key: `path:${c}`, label: c, note: "Unityが返した候補" });
+      push({ key: `path:${c}`, label: c, note: t("upload.target.from_unity") });
     }
     return choices;
-  }, [form.scanned, form.picked, failure]);
+  }, [form.scanned, form.picked, failure, t]);
 
   // 選択が一覧から消えた場合（シーンを変えた等）は自動に落とす
   const effectiveTargetKey = targetChoices.some((c) => c.key === form.targetKey)
@@ -402,7 +410,9 @@ export function UploadPanel() {
           onChange={(e) => onSceneChange(e.target.value)}
           disabled={locked || scenes.length === 0}
         >
-          {scenes.length === 0 && <option value="">シーンが見つかりません</option>}
+          {scenes.length === 0 && (
+            <option value="">{t("preview.no_scenes")}</option>
+          )}
           {scenes.map((s) => (
             <option key={s.assetPath} value={s.assetPath}>
               {s.name}
@@ -415,7 +425,9 @@ export function UploadPanel() {
           onClick={startPrepare}
           disabled={locked || thumbnailUnresolved || noTargetSelected}
         >
-          {stage === "preparing" ? "下調べ中…" : "アップロードの確認"}
+          {stage === "preparing"
+            ? t("upload.preparing")
+            : t("upload.confirm_button")}
         </button>
       </div>
 
@@ -423,7 +435,7 @@ export function UploadPanel() {
           対象アバターより先に置いてある。ここが空だと何も始められないため
           （視界の一番上に来るようにしてある） */}
       <div className={styles.uploadField}>
-        アップロード先
+        {t("upload.destination")}
         <div className={styles.uploadRow}>
           {UPLOAD_BUILD_TARGET_ORDER.map((target) => (
             <label key={target} className={styles.uploadRadio}>
@@ -439,31 +451,27 @@ export function UploadPanel() {
         </div>
         {noTargetSelected && (
           <span className={styles.modalMissing}>
-            アップロード先を1つ以上選んでください。
+            {t("upload.no_destination")}
           </span>
         )}
         {selectedTargets.length > 1 && (
           <span className={styles.uploadPathHint}>
-            {selectedTargets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" → ")}
-            の順に1つずつ上げます（Unityをプラットフォームごとに起動し直すため、
-            所要時間もその分だけ増えます）。
-            <strong>先に失敗したら、そこで止めて残りは実行しません。</strong>
+            {selectedTargets.map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt]).join(" → ")}
+            {t("upload.order_note")}
+            <strong>{t("upload.order_note_strong")}</strong>
           </span>
         )}
         {selectedTargets.includes("Android") && (
           <span className={styles.uploadPathHint}>
-            Questはマテリアルのシェーダーが <code>VRChat/Mobile/*</code> 系でないと
-            バリデーションで止まります（lilToon等は不可）。
-            またAndroid向けのビルドがこのプロジェクトで初めての場合だけ、
-            アセットの再インポートで余計に時間がかかります
-            （実測: 検証用アバターで約66秒。2回目以降は追加コストなし）。
+            {t("upload.quest_note_before")} <code>VRChat/Mobile/*</code>
+            {t("upload.quest_note_after")}
           </span>
         )}
       </div>
 
       {/* --- 対象のアバター --------------------------------------------------- */}
       <label className={styles.uploadField}>
-        対象のアバター
+        {t("upload.target_avatar")}
         <div className={styles.uploadRow}>
           <select
             value={effectiveTargetKey}
@@ -483,49 +491,47 @@ export function UploadPanel() {
             onClick={() => void scanAvatars()}
             disabled={locked || scanning || !form.scenePath}
           >
-            {scanning ? "検出中…" : "シーンから探す"}
+            {scanning ? t("upload.scanning") : t("upload.scan")}
           </button>
         </div>
       </label>
       <p className={styles.muted}>
-        シーンにアバターが複数ある場合はここで選びます（1体だけなら自動で選ばれます）。
-        「シーンから探す」はUnityにHierarchyを出させて
-        VRCAvatarDescriptorを持つGameObjectを拾います（常駐中なら1秒ほど）。
+        {t("upload.target_help")}
       </p>
       {scanError ? <ErrorNotice error={scanError} onRetry={() => void scanAvatars()} /> : null}
       {form.scanned.length === 0 && !scanning && !scanError ? null : (
         <p className={styles.muted}>
           {scanning
-            ? "Hierarchyを取得しています…"
-            : `このシーンで見つかったアバター: ${form.scanned.length}体`}
+            ? t("upload.scanning_hierarchy")
+            : t("upload.scanned_count", { count: form.scanned.length })}
         </p>
       )}
 
       {/* --- 送る内容 --------------------------------------------------------- */}
       <label className={styles.uploadField}>
-        アバター名
+        {t("upload.name")}
         <input
           type="text"
           value={form.name}
           disabled={locked}
-          placeholder="新規作成には必須（上書きなら空欄で現在の名前のまま）"
+          placeholder={t("upload.name_placeholder")}
           onChange={(e) => update({ name: e.target.value })}
         />
       </label>
 
       <label className={styles.uploadField}>
-        説明
+        {t("upload.description")}
         <textarea
           value={form.description}
           disabled={locked}
           rows={2}
-          placeholder="空欄なら、新規は説明なし・上書きは現在の説明のまま"
+          placeholder={t("upload.description_placeholder")}
           onChange={(e) => update({ description: e.target.value })}
         />
       </label>
 
       <label className={styles.uploadField}>
-        公開範囲
+        {t("upload.release_status")}
         <select
           value={form.releaseStatus}
           onChange={(e) =>
@@ -535,26 +541,26 @@ export function UploadPanel() {
         >
           {/* 既定は「指定しない」。ここでprivateを既定にすると、
               公開中のアバターを上書きした瞬間に非公開になる */}
-          <option value="">指定しない（新規は非公開 / 上書きは現在のまま）</option>
-          <option value="private">非公開 (private)</option>
-          <option value="public">公開 (public)</option>
+          <option value="">{t("upload.status_unspecified")}</option>
+          <option value="private">{t("upload.dialog.status_private")}</option>
+          <option value="public">{t("upload.dialog.status_public")}</option>
         </select>
       </label>
 
       <label className={styles.uploadField}>
-        タグ
+        {t("upload.tags")}
         <input
           type="text"
           value={form.tags}
           disabled={locked}
-          placeholder="カンマまたは空白区切り（空欄なら上書き時は現在のタグのまま）"
+          placeholder={t("upload.tags_placeholder")}
           onChange={(e) => update({ tags: e.target.value })}
         />
       </label>
 
       {/* --- サムネイル ------------------------------------------------------- */}
       <div className={styles.uploadField}>
-        サムネイル
+        {t("upload.thumbnail")}
         <label className={styles.uploadRadio}>
           <input
             type="radio"
@@ -563,12 +569,11 @@ export function UploadPanel() {
             disabled={locked}
             onChange={() => update({ thumbnailMode: "preview" })}
           />
-          直近のプレビュー撮影の画像を使う
+          {t("upload.thumb_use_preview")}
         </label>
         {form.thumbnailMode === "preview" && !previewAvailable && (
           <span className={styles.uploadPathHint}>
-            プレビュー画像がまだありません。新規作成にはサムネイルが必要なので、
-            プレビューパネルで一度撮影するか、画像ファイルを指定してください。
+            {t("upload.thumb_no_preview")}
           </span>
         )}
         <label className={styles.uploadRadio}>
@@ -579,7 +584,7 @@ export function UploadPanel() {
             disabled={locked}
             onChange={() => update({ thumbnailMode: "custom" })}
           />
-          画像ファイルを指定する
+          {t("upload.thumb_use_file")}
         </label>
         {/* 上書き専用。新規作成のまま選ばれていると確認ダイアログで止まる
             （Unityに投げると missing_thumbnail まで3分待たされるため） */}
@@ -591,16 +596,13 @@ export function UploadPanel() {
             disabled={locked}
             onChange={() => update({ thumbnailMode: "keep" })}
           />
-          変更しない（上書きのみ）
+          {t("upload.thumb_keep")}
         </label>
         {form.thumbnailMode === "keep" && (
           <span className={styles.uploadPathHint}>
-            サムネイルを送りません。VRChat側の現在の画像がそのまま残ります。
-            <strong>
-              同じ画像を送り直すとVRChatが拒否する（This file was already
-              uploaded）ので、画像を変えない上書きではこれを選んでください。
-            </strong>
-            新規作成には使えません（サムネイルが必須です）。
+            {t("upload.thumb_keep_note_before")}
+            <strong>{t("upload.thumb_keep_note_strong")}</strong>
+            {t("upload.thumb_keep_note_after")}
           </span>
         )}
         {form.thumbnailMode === "custom" && (
@@ -609,30 +611,29 @@ export function UploadPanel() {
               type="text"
               value={form.thumbnailInput}
               disabled={locked}
-              placeholder="Assets/Thumbnails/avatar.png（/で始めるとホスト上の絶対パス）"
+              placeholder={t("upload.thumb_path_placeholder")}
               onChange={(e) => update({ thumbnailInput: e.target.value })}
             />
             <span className={styles.uploadPathHint}>
               {thumbnailPath
-                ? `Unityに渡すパス: ${thumbnailPath}`
+                ? t("upload.thumb_path_resolved", { path: thumbnailPath })
                 : customThumbnail
-                  ? "プロジェクトのパスがまだ取れていません"
-                  : "パスを入れてください"}
+                  ? t("upload.thumb_project_path_pending")
+                  : t("upload.thumb_enter_path")}
             </span>
             {thumbnailSize && (
               <span className={styles.uploadPathHint}>
-                画像のサイズ: {thumbnailSize.w}×{thumbnailSize.h}
+                {t("upload.thumb_size", {
+                  w: thumbnailSize.w,
+                  h: thumbnailSize.h,
+                })}
                 {oversizedThumbnail && (
                   // 実測: 4096×4096 のテクスチャを指定したらVRChat側が受け取らず、
                   // アップロードの最後（サムネイル送信）で upload_failed になった。
                   // ビルドまで済んでから3分後に落ちるので、押す前に言う
                   <>
                     {" — "}
-                    <strong>
-                      大きすぎます。VRChat側が受け取らずアップロードの最後で失敗します
-                      （実測: 4096×4096 で失敗）。1200×900 程度に縮めるか、
-                      プレビュー撮影の画像（1280×720）を使ってください。
-                    </strong>
+                    <strong>{t("upload.thumb_oversized")}</strong>
                   </>
                 )}
               </span>
@@ -643,24 +644,22 @@ export function UploadPanel() {
             （「変更しない」を選んだときだけ、送るものが無いので文言にする） */}
         <div className={styles.uploadThumbnail}>
           {form.thumbnailMode === "keep" ? (
-            <span className={styles.muted}>
-              サムネイルは送りません（現在の画像のまま）
-            </span>
+            <span className={styles.muted}>{t("upload.thumb_not_sent")}</span>
           ) : form.thumbnailMode === "preview" ? (
             previewBust == null ? (
-              <span className={styles.muted}>読み込み中…</span>
+              <span className={styles.muted}>{t("common.loading")}</span>
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={previewImageUrl(`${previewBust}-${captureVersion}`)}
-                alt="送るサムネイル"
+                alt={t("upload.thumb_alt")}
               />
             )
           ) : thumbnailPath && !customIsAbsolute ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={fileDownloadUrl(customThumbnail.replace(/^\.?\//, ""))}
-              alt="送るサムネイル"
+              alt={t("upload.thumb_alt")}
               onLoad={(e) =>
                 setThumbnailSize({
                   w: e.currentTarget.naturalWidth,
@@ -672,8 +671,8 @@ export function UploadPanel() {
           ) : (
             <span className={styles.muted}>
               {customIsAbsolute
-                ? "プロジェクト外の画像はここには出せません（Unityには渡されます）"
-                : "画像を指定するとここに出ます"}
+                ? t("upload.thumb_outside_project")
+                : t("upload.thumb_pick_to_preview")}
             </span>
           )}
         </div>
@@ -683,18 +682,22 @@ export function UploadPanel() {
       {overwriteRemote && stage !== "confirming" && (
         <div className={styles.uploadRemote}>
           <p className={styles.muted}>
-            下調べで分かった「{overwriteRemote.name || "（名前なし）"}」の現在の値
-            （ver {overwriteRemote.version}）。
-            <strong>入力欄が空ならこの値がそのまま保たれます。</strong>
-            変えたい場合だけ取り込んで編集してください。
+            {t("upload.remote_current", {
+              name: overwriteRemote.name || t("upload.dialog.no_name"),
+              version: overwriteRemote.version,
+            })}
+            <strong>{t("upload.remote_current_strong")}</strong>
+            {t("upload.remote_current_after")}
           </p>
           <dl className={styles.modalFacts}>
-            <dt>名前</dt>
-            <dd>{overwriteRemote.name || "（なし）"}</dd>
-            <dt>説明</dt>
-            <dd>{overwriteRemote.description || "（なし）"}</dd>
-            <dt>公開範囲</dt>
-            <dd>{overwriteRemote.releaseStatus || "（不明）"}</dd>
+            <dt>{t("upload.dialog.name")}</dt>
+            <dd>{overwriteRemote.name || t("upload.remote_none")}</dd>
+            <dt>{t("upload.description")}</dt>
+            <dd>{overwriteRemote.description || t("upload.remote_none")}</dd>
+            <dt>{t("upload.release_status")}</dt>
+            <dd>
+              {overwriteRemote.releaseStatus || t("upload.remote_unknown")}
+            </dd>
           </dl>
           <button
             type="button"
@@ -707,19 +710,16 @@ export function UploadPanel() {
               })
             }
           >
-            名前と説明を入力欄に取り込む
+            {t("upload.import_name_desc")}
           </button>
           <p className={styles.muted}>
-            公開範囲は取り込みません（指定しない＝現在のまま。
-            変えるときだけ選んでください）。
+            {t("upload.import_note")}
           </p>
         </div>
       )}
 
       <p className={styles.muted}>
-        「アップロードの確認」を押すと、対象のアバターとログイン状態を調べて
-        確認画面を出します（読み取りだけで、VRChat側には何も作られません。30秒ほど）。
-        実際のアップロードは確認画面で同意してから始まります。
+        {t("upload.confirm_help")}
       </p>
 
       {loadError ? (
@@ -749,10 +749,13 @@ export function UploadPanel() {
               ? `[${UPLOAD_BUILD_TARGET_LABEL[progress.buildTarget]}] `
               : ""}
             {progress == null
-              ? "Unityを起動しています…（GUIモードのため1分ほどかかります）"
+              ? t("upload.starting_unity")
               : progress.kind === "build"
-                ? `ビルド中: ${progress.status}`
-                : `アップロード中 ${progress.percent}%: ${progress.status}`}
+                ? t("upload.building", { status: progress.status })
+                : t("upload.uploading", {
+                    percent: progress.percent ?? 0,
+                    status: progress.status,
+                  })}
           </span>
         </div>
       )}
@@ -762,7 +765,7 @@ export function UploadPanel() {
         「いま何をしているか」の1行と、ログパネルへの導線だけ
       */}
       {notice && <p className={styles.muted}>{notice}</p>}
-      <PanelActivity running={busy} runningLabel="実行中…" />
+      <PanelActivity running={busy} runningLabel={t("activity.running")} />
 
       {/* --- 結果（プラットフォームごとに1枚） --------------------------------
           **失敗しても成功した方を必ず出す。** 片方だけ失敗したときに
@@ -802,15 +805,18 @@ function UploadTargetCard({
   reason: string;
   onReprepare: () => void;
 }) {
+  const t = useT();
   const { buildTarget, result } = outcome;
   const label = UPLOAD_BUILD_TARGET_LABEL[buildTarget];
 
   if (skipped && !result) {
     return (
       <div className={styles.uploadResultSkipped}>
-        <p className={styles.uploadResultSkippedTitle}>{label}: 実行しませんでした</p>
+        <p className={styles.uploadResultSkippedTitle}>
+          {t("upload.result_skipped", { label })}
+        </p>
         <p className={styles.muted}>
-          先に上げるプラットフォームが失敗したため、ここは実行していません。
+          {t("upload.result_skipped_note")}
           原因を直してからやり直してください。
         </p>
       </div>
@@ -831,11 +837,16 @@ function UploadTargetCard({
 
   return (
     <div className={styles.uploadResult}>
-      <p className={styles.uploadResultTitle}>{label}: アップロードしました</p>
+      <p className={styles.uploadResultTitle}>
+        {t("upload.result_done", { label })}
+      </p>
       <dl className={styles.modalFacts}>
-        <dt>アバター</dt>
+        <dt>{t("upload.result.avatar")}</dt>
         <dd>
-          {result.targetName}（ver {result.version}）
+          {t("upload.result.avatar_value", {
+            name: result.targetName,
+            version: result.version,
+          })}
         </dd>
         <dt>URL</dt>
         <dd>
@@ -843,19 +854,20 @@ function UploadTargetCard({
             {result.avatarUrl}
           </a>
         </dd>
-        <dt>サイズ</dt>
+        <dt>{t("upload.result.size")}</dt>
         <dd>{megabytes(result.bundleBytes)}</dd>
-        <dt>所要</dt>
+        <dt>{t("upload.result.elapsed")}</dt>
         <dd>
-          合計 {seconds(result.totalMs)}（ビルド {seconds(result.buildMs)} / 送信{" "}
-          {seconds(result.uploadMs)}）
+          {t("upload.result.elapsed_value", {
+            total: seconds(result.totalMs, t),
+            build: seconds(result.buildMs, t),
+            upload: seconds(result.uploadMs, t),
+          })}
         </dd>
       </dl>
       {result.blueprintIdSaved && (
         <p className={styles.muted}>
-          新しいBlueprint IDをシーンに保存しました（{result.blueprintId}）。
-          次回からは同じアバターへの上書きになります。
-          保存によりシーンのYAMLが大きく書き換わるため、Gitパネルの差分は膨らみます。
+          {t("upload.blueprint_saved", { id: result.blueprintId })}
         </p>
       )}
     </div>

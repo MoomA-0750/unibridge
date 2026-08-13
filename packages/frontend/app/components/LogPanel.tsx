@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clearLogs } from "@/lib/api";
 import type { LogEntry, LogSource, LogStreamHello } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
+import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -17,15 +19,17 @@ import styles from "../ui.module.css";
 // 全部消すと、このパネルを開いていない人にはボタンを押した反応が無くなる。
 // ---------------------------------------------------------------------------
 
-const SOURCE_LABEL: Record<LogSource, string> = {
-  unity: "Unity",
-  vpm: "パッケージ",
-  git: "Git",
-  upload: "アップロード",
-  project: "プロジェクト",
-  history: "履歴",
-  system: "サーバー",
-};
+/**
+ * ログの出どころの名前。
+ *
+ * `Unity` と `Git` は製品名なので訳さない（辞書にも入れない）。
+ * 残りは辞書から引く
+ */
+function sourceLabel(source: LogSource, t: (key: MessageKey) => string): string {
+  if (source === "unity") return "Unity";
+  if (source === "git") return "Git";
+  return t(`log.source.${source}` as MessageKey);
+}
 
 const SOURCE_ORDER: LogSource[] = [
   "unity",
@@ -45,6 +49,7 @@ function formatTime(ms: number): string {
 }
 
 export function LogPanel() {
+  const t = useT();
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [connected, setConnected] = useState(false);
   const [hello, setHello] = useState<LogStreamHello | null>(null);
@@ -161,7 +166,7 @@ export function LogPanel() {
         <input
           type="search"
           className={styles.logSearch}
-          placeholder="ログを検索"
+          placeholder={t("log.search")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -171,10 +176,10 @@ export function LogPanel() {
             checked={errorsOnly}
             onChange={(e) => setErrorsOnly(e.target.checked)}
           />
-          エラーと警告だけ
+          {t("log.errors_only")}
         </label>
         <button type="button" className={styles.fileDownloadLink} onClick={() => void clear()}>
-          消す
+          {t("log.clear")}
         </button>
       </div>
 
@@ -189,7 +194,7 @@ export function LogPanel() {
             onClick={() => toggleSource(s)}
             aria-pressed={!hidden.has(s)}
           >
-            {SOURCE_LABEL[s]}
+            {sourceLabel(s, t)}
             <span className={styles.logFilterCount}>{counts.get(s) ?? 0}</span>
           </button>
         ))}
@@ -201,18 +206,14 @@ export function LogPanel() {
       */}
       {hello && hello.dropped > 0 && (
         <p className={styles.settingsWarn}>
-          古い{hello.dropped}行は上限（{hello.capacity}行）を超えたため残っていません。
+          {t("log.dropped", { dropped: hello.dropped, capacity: hello.capacity })}
         </p>
       )}
       {gaps > 0 && (
-        <p className={styles.settingsWarn}>
-          再接続までの間のログが一部残っていません。
-        </p>
+        <p className={styles.settingsWarn}>{t("log.gaps")}</p>
       )}
       {!connected && (
-        <p className={styles.settingsWarn}>
-          ログの受信が切れています（自動で再接続します）。
-        </p>
+        <p className={styles.settingsWarn}>{t("log.disconnected")}</p>
       )}
 
       {/*
@@ -221,13 +222,11 @@ export function LogPanel() {
       */}
       <div className={styles.logList} ref={listRef} onScroll={onScroll}>
         {entries.length === 0 && connected && (
-          <p className={styles.logEmpty}>
-            まだログがありません。Unityやパッケージの操作をすると、ここに出ます。
-          </p>
+          <p className={styles.logEmpty}>{t("log.empty")}</p>
         )}
         {entries.length > 0 && filtered.length === 0 && (
           <p className={styles.logEmpty}>
-            絞り込みに一致するログがありません（全{entries.length}行）。
+            {t("log.no_match", { total: entries.length })}
           </p>
         )}
         {filtered.map((e) => (
@@ -242,7 +241,7 @@ export function LogPanel() {
             }`}
           >
             <span className={styles.logTime}>{formatTime(e.time)}</span>
-            <span className={styles.logSource}>{SOURCE_LABEL[e.source]}</span>
+            <span className={styles.logSource}>{sourceLabel(e.source, t)}</span>
             <span className={styles.logLine}>{e.line}</span>
           </div>
         ))}

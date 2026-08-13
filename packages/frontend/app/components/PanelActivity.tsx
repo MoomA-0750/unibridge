@@ -1,6 +1,7 @@
 "use client";
 
 import { usePanelHost } from "../context/PanelHostContext";
+import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -16,7 +17,9 @@ import styles from "../ui.module.css";
 // ---------------------------------------------------------------------------
 
 /** ログパネルを開くボタン。dockviewの外（＝出せない場所）では何も出さない */
-export function OpenLogsButton({ label = "ログを見る" }: { label?: string }) {
+export function OpenLogsButton({ label }: { label?: string }) {
+  const t = useT();
+  const text = label ?? t("activity.open_logs");
   const panelHost = usePanelHost();
   if (!panelHost?.ready) return null;
   return (
@@ -25,14 +28,14 @@ export function OpenLogsButton({ label = "ログを見る" }: { label?: string }
       className={styles.fileDownloadLink}
       onClick={() => panelHost.addPanel("logs")}
     >
-      {label}
+      {text}
     </button>
   );
 }
 
 export function PanelActivity({
   running,
-  runningLabel = "実行中…",
+  runningLabel,
   failure,
 }: {
   running: boolean;
@@ -41,13 +44,16 @@ export function PanelActivity({
   /** 直前の操作が失敗した理由。**成功したら消す**（残すと嘘になる） */
   failure?: string | null;
 }) {
+  const t = useT();
   if (!running && !failure) return null;
 
   return (
     <p className={running ? styles.muted : styles.vpmProblemHint}>
-      {running ? runningLabel : failure}
+      {running ? (runningLabel ?? t("activity.running")) : failure}
       {" "}
-      <OpenLogsButton label={running ? "進捗をログで見る" : "ログで詳細を見る"} />
+      <OpenLogsButton
+        label={running ? t("activity.watch_logs") : t("activity.see_logs")}
+      />
     </p>
   );
 }

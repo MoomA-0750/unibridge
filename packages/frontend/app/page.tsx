@@ -8,6 +8,7 @@ import { AppHeader } from "./components/AppHeader";
 import { PanelMenu } from "./components/PanelMenu";
 import { LayoutMenu } from "./components/LayoutMenu";
 import { PanelHostProvider } from "./context/PanelHostContext";
+import { useT } from "./context/LocaleContext";
 import { MANAGE_PANELS } from "./components/panels";
 import type { Project } from "@/lib/types";
 import styles from "./ui.module.css";
@@ -26,6 +27,7 @@ const DockviewShell = dynamic(
  * 常駐の起動は「Unityで開く」（`/project/[id]` への遷移）まで遅らせている。
  */
 export default function Home() {
+  const t = useT();
   const [current, setCurrent] = useState<Project | null>(null);
 
   // DockviewShell配下の各パネルはportal経由でマウントされるが、
@@ -48,10 +50,10 @@ export default function Home() {
             <span className={styles.headerCurrent}>
               {current ? (
                 <>
-                  選択中: <strong>{current.name}</strong>
+                  {t("header.current")} <strong>{current.name}</strong>
                 </>
               ) : (
-                "プロジェクト未選択"
+                t("header.no_project")
               )}
             </span>
           </AppHeader>

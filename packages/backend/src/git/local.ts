@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { CodedError } from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { promisify } from "util";
@@ -261,9 +262,9 @@ export async function localInit(): Promise<{
 }
 
 /** すでにGit管理下のプロジェクトに `git init` を投げた時（409にする） */
-export class AlreadyGitRepoError extends Error {
+export class AlreadyGitRepoError extends CodedError {
   constructor(projectPath: string) {
-    super(`${projectPath} はすでにGit管理下です`);
+    super("already_git_repo", { path: projectPath });
     this.name = "AlreadyGitRepoError";
   }
 }
@@ -272,12 +273,9 @@ export class AlreadyGitRepoError extends Error {
  * 外側のリポジトリがこのプロジェクトを追跡しているのに
  * `git init` を投げた時（409にする）。
  */
-export class OuterRepoTracksProjectError extends Error {
+export class OuterRepoTracksProjectError extends CodedError {
   constructor(root: string) {
-    super(
-      `外側のリポジトリ ${root} がこのプロジェクトのファイルをすでに管理しています。` +
-        "ここでリポジトリを作ると、同じファイルを2つのリポジトリが二重に管理する状態になります"
-    );
+    super("outer_repo_tracks_project", { root });
     this.name = "OuterRepoTracksProjectError";
   }
 }

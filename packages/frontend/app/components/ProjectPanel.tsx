@@ -6,6 +6,7 @@ import { fetchProjects, setCurrentProject } from "@/lib/api";
 import { onProjectsChanged } from "@/lib/events";
 import type { Project } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
 /** ISO 8601 を「2026/07/27 14:07」の形に整える */
@@ -23,6 +24,7 @@ export function ProjectPanel({
   currentId: string | null;
   onCurrentChange: (project: Project | null) => void;
 }) {
+  const t = useT();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** 切り替え中のプロジェクトID（多重クリック防止と表示に使う） */
@@ -74,7 +76,7 @@ export function ProjectPanel({
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
-          {projects ? `${projects.length}件` : ""}
+          {projects ? t("project.count", { count: projects.length }) : ""}
         </span>
         <div className={styles.vpmToolbarActions}>
           <button
@@ -82,21 +84,17 @@ export function ProjectPanel({
             className={styles.uploadButton}
             onClick={() => void load()}
           >
-            再読み込み
+            {t("project.reload")}
           </button>
         </div>
       </div>
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
-      {!projects && !error && <p className={styles.muted}>読み込み中…</p>}
+      {!projects && !error && <p className={styles.muted}>{t("common.loading")}</p>}
 
       {projects?.length === 0 && (
-        <p className={styles.muted}>
-          PROJECTS_ROOT配下にUnityプロジェクトが見つかりませんでした。
-          backendの <code>PROJECTS_ROOT</code> 設定を確認してください
-          （<code>Assets/</code> を持つディレクトリのみ対象です）。
-        </p>
+        <p className={styles.muted}>{t("project.none")}</p>
       )}
 
       {projects && projects.length > 0 && (
@@ -116,23 +114,29 @@ export function ProjectPanel({
                   <span className={styles.projectMeta}>
                     {isCurrent && (
                       <span className={`${styles.badge} ${styles.badgeCurrent}`}>
-                        選択中
+                        {t("project.current")}
                       </span>
                     )}
                     {switching === p.id && (
-                      <span className={styles.badge}>切り替え中…</span>
+                      <span className={styles.badge}>
+                        {t("project.switching")}
+                      </span>
                     )}
                     {/*
                       Unity側スクリプトがまだ揃っていない（または古い）。
                       選べばbackendが自動で揃えるので、警告ではなく予告として出す
                     */}
                     {!p.toolsReady && (
-                      <span className={styles.badge}>選ぶと準備されます</span>
+                      <span className={styles.badge}>
+                        {t("project.will_prepare")}
+                      </span>
                     )}
                     <span className={styles.badge}>
-                      {p.hasGit ? "git" : "git無し"}
+                      {p.hasGit ? t("project.has_git") : t("project.no_git")}
                     </span>
-                    <span>更新 {formatDate(p.lastModified)}</span>
+                    <span>
+                      {t("project.updated", { date: formatDate(p.lastModified) })}
+                    </span>
                   </span>
                   {p.remoteUrl && (
                     <span className={styles.remoteUrl}>{p.remoteUrl}</span>
@@ -146,10 +150,11 @@ export function ProjectPanel({
                 */}
                 {isCurrent && !p.toolsReady && (
                   <p className={styles.projectSetupNotice}>
-                    Unity側スクリプトを自動で配置できませんでした。このままではUnityで開けません。
-                    backendのログで理由を確認するか、unibridgeの{" "}
-                    <code>unity-editor/UnibridgeTools.cs</code> を{" "}
-                    <code>{p.path}/Assets/Editor/</code> へ手でコピーしてください。
+                    {t("project.tools_failed.before")}{" "}
+                    <code>unity-editor/UnibridgeTools.cs</code>{" "}
+                    {t("project.tools_failed.middle")}{" "}
+                    <code>{p.path}/Assets/Editor/</code>{" "}
+                    {t("project.tools_failed.after")}
                   </p>
                 )}
 
@@ -157,7 +162,7 @@ export function ProjectPanel({
                     済ませてから開けば、常駐を起こし直さずに済む */}
                 {isCurrent && p.toolsReady && (
                   <Link href={`/project/${p.id}`} className={styles.openInUnity}>
-                    Unityで開く
+                    {t("project.open_in_unity")}
                   </Link>
                 )}
 
@@ -165,7 +170,7 @@ export function ProjectPanel({
                 {isCurrent && p.toolsReady && !p.uploadToolsReady && (
                   <p className={styles.projectSetupNotice}>
                     <code>UnibridgeUpload.cs</code>{" "}
-                    を配置できなかったため、VRChatへのアップロードはできません（他の操作は使えます）。
+                    {t("project.upload_tools_missing")}
                   </p>
                 )}
               </li>

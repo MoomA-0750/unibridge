@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -86,7 +87,7 @@ projectsRouter.put(
 projectsRouter.post("/current/open", async (c) => {
   const project = getCurrentProject();
   if (!project) {
-    return c.json({ error: "プロジェクトが選択されていません" }, 409);
+    return c.json(apiError("project_not_selected"), 409);
   }
 
   // screenshotジョブを積むだけでよい。workerが runUnityJob → ensureDaemon で
@@ -128,7 +129,7 @@ projectsRouter.get("/:id", async (c) => {
   const id = c.req.param("id");
   const projects = await scanProjects();
   const project = projects.find((p) => p.id === id);
-  if (!project) return c.json({ error: "プロジェクトが見つかりません" }, 404);
+  if (!project) return c.json(apiError("project_not_found"), 404);
 
   const current = getCurrentProject();
   return c.json({ ...project, isCurrent: current?.id === id });
@@ -140,7 +141,7 @@ projectsRouter.get("/:id", async (c) => {
 // ---------------------------------------------------------------------------
 projectsRouter.get("/current/meta", (c) => {
   const project = getCurrentProject();
-  if (!project) return c.json({ error: "プロジェクトが開かれていません" }, 409);
+  if (!project) return c.json(apiError("project_not_open"), 409);
   const meta = readProjectMeta(project.id, project.path);
   return c.json(meta);
 });
@@ -153,7 +154,7 @@ projectsRouter.get("/:id/meta", async (c) => {
   const id = c.req.param("id");
   const projects = await scanProjects();
   const project = projects.find((p) => p.id === id);
-  if (!project) return c.json({ error: "プロジェクトが見つかりません" }, 404);
+  if (!project) return c.json(apiError("project_not_found"), 404);
   const meta = readProjectMeta(project.id, project.path);
   return c.json(meta);
 });
@@ -209,7 +210,7 @@ projectsRouter.post(
 // ---------------------------------------------------------------------------
 projectsRouter.get("/current/watch", async (c) => {
   const project = getCurrentProject();
-  if (!project) return c.json({ error: "プロジェクトが開かれていません" }, 409);
+  if (!project) return c.json(apiError("project_not_open"), 409);
 
   return streamSSE(c, async (stream) => {
     // 接続時点の監視中プロジェクトを通知
@@ -303,8 +304,8 @@ projectsRouter.post("/:id/pull", async (c) => {
   const id = c.req.param("id");
   const projects = await scanProjects();
   const project = projects.find((p) => p.id === id);
-  if (!project) return c.json({ error: "プロジェクトが見つかりません" }, 404);
-  if (!project.hasGit) return c.json({ error: "git リポジトリではありません" }, 400);
+  if (!project) return c.json(apiError("project_not_found"), 404);
+  if (!project.hasGit) return c.json(apiError("not_a_git_repo"), 400);
 
   // pull ジョブを BullMQ に投入（プロジェクトパスを明示）
   const job = await unityQueue.add("git-pull" as never, {

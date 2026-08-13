@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { submitScreenshotJob } from "@/lib/api";
+import { UiError } from "@/lib/i18n";
 import type { PreviewPose } from "@/lib/types";
 
 /** トグルの状態の保存先。プロジェクトを跨いで共有する（単一キー） */
@@ -104,11 +105,11 @@ async function captureOnce(req: CaptureRequest): Promise<void> {
       };
       es.close();
       if (data.state === "completed") resolve();
-      else reject(new Error(data.reason ?? "撮影ジョブが失敗しました"));
+      else reject(data.reason ? new Error(data.reason) : new UiError("capture.failed"));
     });
     es.addEventListener("error", () => {
       es.close();
-      reject(new Error("ジョブの進捗ストリームが切断されました"));
+      reject(new UiError("job.stream_disconnected"));
     });
   });
 }

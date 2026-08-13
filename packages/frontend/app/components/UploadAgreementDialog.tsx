@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import type { UploadBuildTarget, UploadInfo, UploadResult } from "@/lib/types";
 import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
+import { useLocale, useT } from "../context/LocaleContext";
+import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -30,22 +32,19 @@ const KNOWN_AGREEMENT_TEXT =
   "By clicking OK, I certify that I have the necessary rights to upload this content " +
   "and that it will not infringe on any third-party legal or intellectual property rights.";
 
-const KNOWN_AGREEMENT_TRANSLATION =
-  "（参考訳）私は、このコンテンツをアップロードするために必要な権利を有しており、" +
-  "それが第三者の法的権利または知的財産権を侵害しないことを表明します。";
-
 /** UTCのISO文字列をローカル時刻で読める形にする（Unity側が末尾Zを付けてくれている） */
-function formatUpdatedAt(iso: string): string {
-  if (!iso) return "不明";
+function formatUpdatedAt(iso: string, t: (key: MessageKey) => string): string {
+  if (!iso) return t("upload.dialog.updated_unknown");
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return `${d.toLocaleString()}（UTC: ${d.toISOString().replace(".000Z", "Z")}）`;
 }
 
 function ReleaseStatusLabel({ status }: { status: string }) {
-  if (status === "public") return <>公開 (public)</>;
-  if (status === "private") return <>非公開 (private)</>;
-  return <>{status || "未設定"}</>;
+  const t = useT();
+  if (status === "public") return <>{t("upload.dialog.status_public")}</>;
+  if (status === "private") return <>{t("upload.dialog.status_private")}</>;
+  return <>{status || t("upload.dialog.status_unset")}</>;
 }
 
 export function UploadAgreementDialog({
@@ -62,6 +61,7 @@ export function UploadAgreementDialog({
   onAgree: () => void;
   onCancel: () => void;
 }) {
+  const { t, locale } = useLocale();
   const [agreed, setAgreed] = useState(false);
   const [overwriteConfirmed, setOverwriteConfirmed] = useState(false);
 
@@ -96,28 +96,35 @@ export function UploadAgreementDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className={styles.modalTitle} id="upload-dialog-title">
-          {overwrite ? "アバターを上書きします" : "アバターを新規アップロードします"}
+          {overwrite
+            ? t("upload.dialog.title_overwrite")
+            : t("upload.dialog.title_new")}
         </h2>
 
         {/* --- 何を、どこへ ------------------------------------------------ */}
         <dl className={styles.modalFacts}>
-          <dt>対象</dt>
+          <dt>{t("upload.dialog.target")}</dt>
           <dd>
             {prepared.targetName}
             <span className={styles.muted}>（{prepared.scenePath}）</span>
           </dd>
-          <dt>アカウント</dt>
+          <dt>{t("upload.dialog.account")}</dt>
           <dd>{prepared.userDisplayName}</dd>
           {/* **prepared.buildTarget は出さない。** あれは「プロジェクトの
               現在のアクティブビルドターゲット」であって、これから上げる先ではない
               （前回Questに上げていればAndroidのまま残っている） */}
-          <dt>アップロード先</dt>
+          <dt>{t("upload.dialog.destination")}</dt>
           <dd>
-            {buildTargets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" と ")}
+            {buildTargets
+              .map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt])
+              .join(t("upload.platform_join"))}
             {buildTargets.length > 1 && (
               <span className={styles.muted}>
-                （{buildTargets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" → ")}
-                の順に、1つずつ上げます）
+                {t("upload.dialog.order", {
+                  order: buildTargets
+                    .map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt])
+                    .join(" → "),
+                })}
               </span>
             )}
           </dd>
@@ -125,13 +132,13 @@ export function UploadAgreementDialog({
 
         {includesQuest && (
           <p className={styles.muted}>
-            Quest向けはビルドターゲットの切り替えが要ります。
-            <strong>このプロジェクトでAndroid向けのビルドが初めての場合だけ</strong>
-            、アセットの再インポートで余計に時間がかかります
-            （2回目以降は往復しても追加コストはありません）。
-            また<strong>Questはシェーダーの制約が厳しく</strong>、
-            <code>VRChat/Mobile/*</code> 系以外のマテリアル（lilToon等）が付いていると
-            ビルドがバリデーションで止まります。
+            {t("upload.dialog.quest_before")}
+            <strong>{t("upload.dialog.quest_strong1")}</strong>
+            {t("upload.dialog.quest_middle")}
+            <strong>{t("upload.dialog.quest_strong2")}</strong>
+            {"、"}
+            <code>VRChat/Mobile/*</code>
+            {t("upload.dialog.quest_after")}
           </p>
         )}
 
@@ -139,21 +146,21 @@ export function UploadAgreementDialog({
         {overwrite && (
           <div className={styles.modalWarn}>
             <p className={styles.modalWarnTitle}>
-              既存のアバターを上書きします。元に戻せません。
+              {t("upload.dialog.overwrite_warn")}
             </p>
             <dl className={styles.modalFacts}>
-              <dt>アバター名</dt>
-              <dd>{remote.name || "（名前なし）"}</dd>
-              <dt>バージョン</dt>
+              <dt>{t("upload.dialog.avatar_name")}</dt>
+              <dd>{remote.name || t("upload.dialog.no_name")}</dd>
+              <dt>{t("upload.dialog.version")}</dt>
               <dd>
-                現在 ver {remote.version}
+                {t("upload.dialog.version_current", { version: remote.version })}
                 <span className={styles.muted}>
-                  （アップロードすると新しいバージョンになります）
+                  {t("upload.dialog.version_note")}
                 </span>
               </dd>
-              <dt>最終更新</dt>
-              <dd>{formatUpdatedAt(remote.updatedAt)}</dd>
-              <dt>公開範囲</dt>
+              <dt>{t("upload.dialog.updated_at")}</dt>
+              <dd>{formatUpdatedAt(remote.updatedAt, t)}</dd>
+              <dt>{t("upload.dialog.release_status")}</dt>
               <dd>
                 <ReleaseStatusLabel status={remote.releaseStatus} />
               </dd>
@@ -165,80 +172,87 @@ export function UploadAgreementDialog({
 
         {/* --- 送る内容 ------------------------------------------------------ */}
         <dl className={styles.modalFacts}>
-          <dt>名前</dt>
+          <dt>{t("upload.dialog.name")}</dt>
           <dd>
             {info?.name?.trim() ||
               (overwrite ? (
-                <span className={styles.muted}>変更しない（{remote.name}のまま）</span>
+                <span className={styles.muted}>
+                  {t("upload.dialog.keep_name", { name: remote.name })}
+                </span>
               ) : (
-                <span className={styles.modalMissing}>未入力</span>
+                <span className={styles.modalMissing}>
+                  {t("upload.dialog.name_missing")}
+                </span>
               ))}
           </dd>
-          <dt>説明</dt>
+          <dt>{t("upload.dialog.description")}</dt>
           <dd>
             {info?.description?.trim() || (
               <span className={styles.muted}>
-                {overwrite ? "変更しない" : "なし"}
+                {overwrite ? t("upload.dialog.keep") : t("upload.dialog.none")}
               </span>
             )}
           </dd>
-          <dt>公開範囲</dt>
+          <dt>{t("upload.dialog.release_status")}</dt>
           <dd>
             {info?.releaseStatus ? (
               <ReleaseStatusLabel status={info.releaseStatus} />
             ) : overwrite ? (
               <span className={styles.muted}>
-                変更しない（<ReleaseStatusLabel status={remote.releaseStatus} />
-                のまま）
+                {t("upload.dialog.keep_status_before")}
+                <ReleaseStatusLabel status={remote.releaseStatus} />
+                {t("upload.dialog.keep_status_after")}
               </span>
             ) : (
               <ReleaseStatusLabel status="private" />
             )}
           </dd>
-          <dt>タグ</dt>
+          <dt>{t("upload.dialog.tags")}</dt>
           <dd>
             {info?.tags && info.tags.length > 0 ? (
               info.tags.join(" / ")
             ) : (
               <span className={styles.muted}>
-                {overwrite ? "変更しない" : "なし"}
+                {overwrite ? t("upload.dialog.keep") : t("upload.dialog.none")}
               </span>
             )}
           </dd>
-          <dt>サムネイル</dt>
+          <dt>{t("upload.dialog.thumbnail")}</dt>
           <dd className={styles.muted}>
             {/* サムネイルを送れば既存の画像は置き換わる。「何が変わるのか」の
                 一部なので、変えるのか変えないのかを確認画面で言い切っておく */}
             {keepThumbnail ? (
               missingThumbnail ? (
                 <span className={styles.modalMissing}>
-                  変更しない（新規作成では選べません）
+                  {t("upload.dialog.thumb_keep_unavailable")}
                 </span>
               ) : (
                 <>
-                  <strong>変更しません</strong>
-                  （現在の画像がそのまま残ります）
+                  <strong>{t("upload.dialog.thumb_keep_strong")}</strong>
+                  {t("upload.dialog.thumb_keep_note")}
                 </>
               )
             ) : (
               <>
                 {info?.thumbnailPath ? (
                   <>
-                    指定した画像
+                    {t("upload.dialog.thumb_specified")}
                     <span className={styles.modalMono}>（{info.thumbnailPath}）</span>
                   </>
                 ) : (
-                  "直近のプレビュー撮影の画像"
+                  t("upload.dialog.thumb_latest_preview")
                 )}
-                {overwrite ? "に差し替わります" : "を使います"}
+                {overwrite
+                  ? t("upload.dialog.thumb_replaced")
+                  : t("upload.dialog.thumb_used")}
                 {/* サムネイルはアバターの属性なので、プラットフォームごとに
                     送るものではない。同じ画像を送り直すとVRChatが拒否するため、
                     2つ目以降には送らない（backendがそうしている） */}
                 {buildTargets.length > 1 && (
                   <>
-                    （
-                    {UPLOAD_BUILD_TARGET_LABEL[buildTargets[0]]}
-                    のときだけ送ります）
+                    {t("upload.dialog.thumb_first_only", {
+                      platform: UPLOAD_BUILD_TARGET_LABEL[buildTargets[0]],
+                    })}
                   </>
                 )}
               </>
@@ -249,14 +263,19 @@ export function UploadAgreementDialog({
         {/* --- 著作権同意文（全文） ------------------------------------------ */}
         <div className={styles.agreementBlock}>
           <p className={styles.agreementLabel}>
-            VRChat SDKの著作権に関する同意事項（原文）
+            {t("upload.dialog.agreement_label")}
           </p>
           <p className={styles.agreementText}>{prepared.agreementText}</p>
-          {prepared.agreementText === KNOWN_AGREEMENT_TEXT && (
+          {/*
+            **参考訳は日本語で見ている時だけ出す。** 原文が英語なので、
+            英語表示のときに出しても「英語の下に英語」か、意味の無い重複になる。
+            訳を出さない判断は元からの方針（SDKが文面を変えたら訳は出さない）と同じ筋
+          */}
+          {locale === "ja" && prepared.agreementText === KNOWN_AGREEMENT_TEXT && (
             <p className={styles.agreementTranslation}>
-              {KNOWN_AGREEMENT_TRANSLATION}
+              {t("upload.dialog.agreement_translation")}
               <br />
-              ※ 同意の対象は上の原文です。訳はunibridgeが付けた参考です。
+              {t("upload.dialog.agreement_translation_note")}
             </p>
           )}
         </div>
@@ -267,7 +286,7 @@ export function UploadAgreementDialog({
             checked={agreed}
             onChange={(e) => setAgreed(e.target.checked)}
           />
-          上記の同意事項に同意します
+          {t("upload.dialog.agree_check")}
         </label>
 
         {overwrite && (
@@ -277,29 +296,28 @@ export function UploadAgreementDialog({
               checked={overwriteConfirmed}
               onChange={(e) => setOverwriteConfirmed(e.target.checked)}
             />
-            「{remote.name}」(ver {remote.version}) を上書きすることを確認しました
+            {t("upload.dialog.overwrite_check", {
+              name: remote.name,
+              version: remote.version,
+            })}
           </label>
         )}
 
         {missingName && (
           <p className={styles.modalMissing}>
-            新規作成にはアバター名が必要です。いったん取りやめて、
-            アップロードパネルで名前を入れてからやり直してください。
+            {t("upload.dialog.missing_name")}
           </p>
         )}
 
         {missingThumbnail && (
           <p className={styles.modalMissing}>
-            サムネイルの「変更しない」は上書きのときだけ選べます
-            （このアバターは新規作成です）。いったん取りやめて、
-            アップロードパネルでサムネイルの画像を選び直してからやり直してください。
-            そのまま進めるとUnityが3分ほど走ったあと missing_thumbnail で止まります。
+            {t("upload.dialog.missing_thumbnail")}
           </p>
         )}
 
         <div className={styles.modalActions}>
           <button type="button" className={styles.retry} onClick={onCancel}>
-            取りやめる
+            {t("upload.dialog.cancel")}
           </button>
           <button
             type="button"
@@ -307,8 +325,12 @@ export function UploadAgreementDialog({
             onClick={onAgree}
             disabled={!canUpload}
           >
-            {overwrite ? "同意して上書きする" : "同意してアップロードする"}（約
-            {buildTargets.length * 3}分）
+            {overwrite
+              ? t("upload.dialog.agree_overwrite")
+              : t("upload.dialog.agree_upload")}
+            {t("upload.dialog.estimate_suffix", {
+              minutes: buildTargets.length * 3,
+            })}
           </button>
         </div>
       </div>

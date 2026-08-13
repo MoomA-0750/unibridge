@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { UiError } from "@/lib/i18n";
+import { useT } from "./LocaleContext";
 import {
   fetchUploadResult,
   submitUploadExecute,
@@ -255,12 +257,13 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
       finish(() => resolve(data));
     });
     es.addEventListener("error", () => {
-      finish(() => reject(new Error("ジョブの進捗ストリームが切断されました")));
+      finish(() => reject(new UiError("job.stream_disconnected")));
     });
   });
 }
 
 export function UploadProvider({ children }: { children: React.ReactNode }) {
+  const t = useT();
   const [stage, setStage] = useState<UploadStage>("idle");
   const [prepared, setPrepared] = useState<UploadResult | null>(null);
   const [info, setInfo] = useState<UploadInfo | null>(null);
@@ -339,9 +342,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         // 入力欄をいじられると「確認した内容」と「送る内容」がずれるため
         setInfo(req.info);
         setBuildTargets(targets);
-        setNotice(
-          "アップロードの下調べを始めます（読み取りだけで、VRChat側には何も作られません）。Unityの起動を含めて30秒ほどかかります…",
-        );
+        setNotice(t("upload.notice.preparing"));
 
         try {
           const job = await submitUploadPrepare({
@@ -356,7 +357,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
             setFailure({
               phase: "prepare",
               result: null,
-              reason: outcome.reason ?? "Unityが結果を返しませんでした",
+              reason: outcome.reason ?? t("upload.no_result"),
             });
             setStage("failed");
             return;
@@ -377,7 +378,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         }
       })();
     },
-    [onJobLog],
+    [onJobLog, t],
   );
 
   const agreeAndExecute = useCallback(() => {
@@ -390,10 +391,12 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     const overwrite = target.mode === "overwrite";
 
     const targets = buildTargets;
-    const platforms = targets.map((t) => UPLOAD_BUILD_TARGET_LABEL[t]).join(" と ");
+    const platforms = targets
+      .map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt])
+      .join(t("upload.platform_join"));
     // 1プラットフォームあたり約3分。2つ選べばその分だけ伸びる（backendが
     // Unityを1プラットフォームにつき1回起動するため）
-    const estimate = `${targets.length * 3}分ほど`;
+    const estimate = t("upload.estimate", { minutes: targets.length * 3 });
 
     void (async () => {
       setStage("executing");
@@ -403,8 +406,12 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       currentTargetRef.current = null;
       setNotice(
         overwrite
-          ? `「${target.remote.name}」を ${platforms} に上書きします。ビルドとアップロードで${estimate}かかります…`
-          : `アバターを ${platforms} に新規作成します。ビルドとアップロードで${estimate}かかります…`,
+          ? t("upload.notice.overwrite", {
+              name: target.remote.name,
+              platforms,
+              estimate,
+            })
+          : t("upload.notice.create", { platforms, estimate }),
       );
 
       try {
@@ -444,7 +451,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
             reason:
               failed.result?.error ??
               outcome.reason ??
-              "アップロードに失敗しました",
+              t("upload.failed"),
             buildTarget: failed.buildTarget,
           });
           setStage("failed");
@@ -459,7 +466,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         busyRef.current = false;
       }
     })();
-  }, [stage, prepared, info, buildTargets, onJobLog]);
+  }, [stage, prepared, info, buildTargets, onJobLog, t]);
 
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。
@@ -469,8 +476,8 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     // ダイアログは閉じるし、agreeAndExecute は confirming でしか動かないので、
     // 残っている prepared が勝手にアップロードに使われることはない
     setStage("idle");
-    setNotice("アップロードを取りやめました（VRChat側には何も作られていません）");
-  }, []);
+    setNotice(t("upload.notice.cancelled"));
+  }, [t]);
 
   const reset = useCallback(() => {
     if (busyRef.current) return;

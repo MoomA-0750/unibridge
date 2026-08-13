@@ -3,17 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchUnityStatus } from "@/lib/api";
 import type { UnityStatusResponse } from "@/lib/types";
+import { useT } from "../context/LocaleContext";
+import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
 /** ポーリング間隔。常駐の起動は20秒ほどかかるので、この粒度で十分追える */
 const POLL_MS = 5000;
 
-const LABELS: Record<UnityStatusResponse["state"], string> = {
-  stopped: "停止中",
-  starting: "起動中…",
-  stopping: "終了中…",
-  running: "常駐中",
-};
 
 const DOT_CLASS: Record<UnityStatusResponse["state"], string> = {
   stopped: styles.unityDotStopped,
@@ -33,6 +29,7 @@ const DOT_CLASS: Record<UnityStatusResponse["state"], string> = {
  * > 遅いときも納得がいきます
  */
 export function UnityStatus() {
+  const t = useT();
   const [status, setStatus] = useState<UnityStatusResponse | null>(null);
   /** backendに繋がらない場合。エラー表示までは出さず、状態を「不明」に落とす */
   const [unreachable, setUnreachable] = useState(false);
@@ -82,7 +79,8 @@ export function UnityStatus() {
   }, [poll]);
 
   const state = status?.state ?? "stopped";
-  const label = unreachable || !status ? "不明" : LABELS[state];
+  const label =
+    unreachable || !status ? t("unity.unknown") : t(`unity.${state}` as MessageKey);
   const dot = unreachable || !status ? styles.unityDotStopped : DOT_CLASS[state];
 
   return (
@@ -90,8 +88,8 @@ export function UnityStatus() {
       className={styles.unityStatus}
       title={
         status?.projectName
-          ? `${status.projectName} の常駐Unityが動いています`
-          : "常駐Unityの状態"
+          ? t("unity.title_running", { name: status.projectName })
+          : t("unity.title")
       }
     >
       <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />

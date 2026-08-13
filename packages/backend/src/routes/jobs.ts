@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -127,7 +128,7 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
     // シーンには「ルート直下に追加」がまだ無いので、追加先の指定は必須
     if (data.op === "add-prefab" && !data.prefabPath && !data.parentId) {
       return c.json(
-        { error: "追加先のGameObjectが指定されていません（Hierarchyで選択してください）" },
+        apiError("no_target_gameobject"),
         400,
       );
     }
@@ -152,7 +153,7 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
       !data.instanceId
     ) {
       return c.json(
-        { error: "戻す先のPrefabインスタンスが指定されていません" },
+        apiError("no_target_prefab"),
         400,
       );
     }

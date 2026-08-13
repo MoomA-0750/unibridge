@@ -5,6 +5,7 @@ import { fetchFileList, fileDownloadUrl } from "@/lib/api";
 import { uploadFile } from "@/lib/upload";
 import type { FileEntry } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
 function formatSize(bytes: number | null): string {
@@ -39,6 +40,7 @@ export function FileBrowser({
    */
   onPathChange?: (path: string) => void;
 }) {
+  const t = useT();
   // プロジェクトルートからの相対パス。空文字はルート
   const [currentPath, setCurrentPath] = useState(initialPath);
   // projectIdが変わった時にルートへ戻す。Effectではなくレンダー中に前回値と
@@ -147,10 +149,10 @@ export function FileBrowser({
         <ErrorNotice error={error} onRetry={() => void load(currentPath)} />
       ) : null}
 
-      {!entries && !error && <p className={styles.muted}>読み込み中…</p>}
+      {!entries && !error && <p className={styles.muted}>{t("common.loading")}</p>}
 
       {entries && entries.length === 0 && (
-        <p className={styles.muted}>このディレクトリは空です。</p>
+        <p className={styles.muted}>{t("files.empty")}</p>
       )}
 
       {entries && entries.length > 0 && (

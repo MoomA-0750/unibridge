@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { CodedError } from "../api-errors";
 
 // ---------------------------------------------------------------------------
 // Gitea REST API クライアント
@@ -16,7 +17,7 @@ async function giteaFetch<T>(
   init?: RequestInit
 ): Promise<T> {
   if (!config.giteaToken) {
-    throw new Error("GITEA_TOKEN が設定されていません");
+    throw new CodedError("gitea_token_missing");
   }
 
   const url = `${config.giteaBaseUrl}/api/v1${endpoint}`;

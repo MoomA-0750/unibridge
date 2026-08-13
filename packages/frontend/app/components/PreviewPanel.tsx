@@ -10,13 +10,14 @@ import {
 import { onPreviewControlsChanged } from "@/lib/events";
 import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
 import {
-  CONTROL_HINT,
   readControlScheme,
   type PreviewControlScheme,
 } from "@/lib/previewControls";
 import type { PreviewPose, SceneEntry } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
+import type { MessageKey } from "@/lib/i18n";
 import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
 
@@ -63,6 +64,7 @@ function whenVisible(signal: AbortSignal): Promise<void> {
 type Stats = { fps: number; kbps: number };
 
 export function PreviewPanel() {
+  const t = useT();
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
   const [selectedScene, setSelectedScene] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -393,7 +395,9 @@ export function PreviewPanel() {
           onChange={(e) => setSelectedScene(e.target.value)}
           disabled={capturing || scenes.length === 0}
         >
-          {scenes.length === 0 && <option value="">シーンが見つかりません</option>}
+          {scenes.length === 0 && (
+            <option value="">{t("preview.no_scenes")}</option>
+          )}
           {scenes.map((s) => (
             <option key={s.assetPath} value={s.assetPath}>
               {s.name}
@@ -406,7 +410,7 @@ export function PreviewPanel() {
           onClick={() => capture(selectedScene || undefined)}
           disabled={capturing}
         >
-          {capturing ? "撮影中…" : "撮影"}
+          {capturing ? t("preview.capturing") : t("preview.capture")}
         </button>
         <button
           type="button"
@@ -416,7 +420,7 @@ export function PreviewPanel() {
             setStreaming((v) => !v);
           }}
         >
-          {streaming ? "ストリーム停止" : "ストリーム"}
+          {streaming ? t("preview.stream_stop") : t("preview.stream_start")}
         </button>
         {moved && (
           <button
@@ -427,7 +431,7 @@ export function PreviewPanel() {
               if (!streaming) capture(selectedScene || undefined);
             }}
           >
-            フレームに合わせる
+            {t("preview.frame_content")}
           </button>
         )}
       </div>
@@ -438,14 +442,14 @@ export function PreviewPanel() {
           checked={enabled}
           onChange={(e) => setEnabled(e.target.checked)}
         />
-        編集したら自動で撮り直す
+        {t("preview.auto_recapture")}
       </label>
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {captureError ? <ErrorNotice error={captureError} /> : null}
       {streamError ? <ErrorNotice error={streamError} /> : null}
 
-      <PanelActivity running={capturing} runningLabel="撮影しています…" />
+      <PanelActivity running={capturing} runningLabel={t("preview.capturing_activity")} />
 
       <div
         ref={viewportRef}
@@ -471,7 +475,7 @@ export function PreviewPanel() {
           <img
             className={styles.previewImage}
             src={frameUrl}
-            alt="プレビュー"
+            alt={t("preview.alt")}
             draggable={false}
           />
         ) : hasImage ? (
@@ -479,26 +483,28 @@ export function PreviewPanel() {
           <img
             className={styles.previewImage}
             src={previewImageUrl(cacheBust)}
-            alt="プレビュー"
+            alt={t("preview.alt")}
             draggable={false}
           />
         ) : (
-          !capturing && <p className={styles.muted}>まだ撮影されていません。</p>
+          !capturing && (
+            <p className={styles.muted}>{t("preview.not_captured")}</p>
+          )
         )}
         {streaming && !frameUrl && !paused && (
-          <p className={styles.muted}>ストリームを開始しています…</p>
+          <p className={styles.muted}>{t("preview.starting_stream")}</p>
         )}
       </div>
 
       <p className={styles.previewHint}>
-        {CONTROL_HINT[scheme]}
+        {t(`controls.hint.${scheme}` as MessageKey)}
         {!streaming
           ? ""
           : paused
-            ? "　／　表示していない間は止めています"
+            ? t("preview.paused")
             : stats
-              ? `　／　${stats.fps}fps・${stats.kbps}KB/s`
-              : "　／　計測中…"}
+              ? t("preview.stats", { fps: stats.fps, kbps: stats.kbps })
+              : t("preview.measuring")}
       </p>
     </div>
   );

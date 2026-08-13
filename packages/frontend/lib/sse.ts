@@ -21,7 +21,9 @@ export async function* streamSSE(
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
   } catch (e) {
-    throw new ApiError(0, `backendに接続できませんでした（${path}）`, e);
+    throw new ApiError(0, `Could not reach the backend (${path})`, e, "unreachable", {
+      path,
+    });
   }
 
   if (!res.ok || !res.body) {

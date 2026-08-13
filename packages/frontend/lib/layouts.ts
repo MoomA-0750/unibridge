@@ -1,3 +1,4 @@
+import { UiError, type MessageKey, type MessageParams } from "./i18n";
 /**
  * 保存したレイアウトを当てる前の確認と、「今どれを使っているか」の記録。
  *
@@ -60,13 +61,42 @@ export function layoutPanelTypes(grid: unknown): string[] | null {
  * この画面で当てられるか。**当てられない理由をそのまま画面に出す**ための文字列を返す
  * （当てられるなら null）。
  */
-export function layoutRejectReason(grid: unknown, known: readonly string[]): string | null {
+/**
+ * 断る理由。**文言ではなくキーと値で返す。**
+ *
+ * ここは表示する場所から遠い（dockviewのコールバックの中）ので、
+ * 文字列にしてしまうと訳せる場所が無くなる。
+ */
+/**
+ * 当てられなかったこと。**訳す前のキーのまま運ぶ。**
+ * 投げる場所（dockviewのコールバック）と出す場所（メニュー）が離れている
+ */
+export class LayoutApplyError extends UiError {
+  constructor(key: MessageKey, params?: MessageParams) {
+    super(key, params);
+    this.name = "LayoutApplyError";
+  }
+}
+
+export type LayoutReject = {
+  key: MessageKey;
+  params?: MessageParams;
+};
+
+export function layoutRejectReason(
+  grid: unknown,
+  known: readonly string[],
+): LayoutReject | null {
   const types = layoutPanelTypes(grid);
-  if (types === null) return "このレイアウトの中身を読めませんでした";
-  if (types.length === 0) return "このレイアウトにはパネルが1枚もありません";
+  if (types === null) return { key: "layout.reject.unreadable" };
+  if (types.length === 0) return { key: "layout.reject.empty" };
+
   const unknownTypes = types.filter((t) => !known.includes(t));
   if (unknownTypes.length > 0) {
-    return `この画面には無いパネルが入っています（${unknownTypes.join(", ")}）`;
+    return {
+      key: "layout.reject.unknown_panels",
+      params: { types: unknownTypes.join(", ") },
+    };
   }
   return null;
 }

@@ -7,6 +7,7 @@ import { streamSSE } from "@/lib/sse";
 import { notifyPackagesChanged, onPackagesChanged } from "@/lib/events";
 import type { VpmCatalogPackage, VpmCatalogResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
 import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
 
@@ -26,6 +27,7 @@ export function VpmCatalog({
   /** 「インストール済み」側が操作中。同時にvrc-getを走らせない */
   disabled: boolean;
 }) {
+  const t = useT();
   const [catalog, setCatalog] = useState<VpmCatalogResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
@@ -143,16 +145,19 @@ export function VpmCatalog({
         const skipped = done.skipped ?? [];
         if (done.success) {
           message =
-            `${installedCount}件を追加しました。` +
+            t("vpm.catalog.installed_n", { count: installedCount }) +
             // **依存として一緒に入った分は、自分では入れていない。**
             // 数が合わないまま黙ると「押したのに入っていない」に見える
             (skipped.length > 0
-              ? `${skipped.map((s) => s.id).join("、")}は依存として一緒に入りました。`
+              ? t("vpm.catalog.installed_deps", {
+                  ids: skipped.map((s) => s.id).join(", "),
+                })
               : "");
         } else {
-          failureMessage = done.error ?? "インストールに失敗しました";
+          failureMessage = done.error ?? t("vpm.catalog.install_failed");
           // 全部失敗とは限らない。入った分は入ったと言う
-          if (installedCount > 0) message = `${installedCount}件は追加できました。`;
+          if (installedCount > 0)
+            message = t("vpm.catalog.partial", { count: installedCount });
         }
       }
       setSelected(new Set());
@@ -177,16 +182,18 @@ export function VpmCatalog({
         <input
           type="search"
           className={styles.logSearch}
-          placeholder="名前・ID・説明で検索"
+          placeholder={t("vpm.catalog.search")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <select value={registryUrl} onChange={(e) => setRegistryUrl(e.target.value)}>
-          <option value={ALL_REGISTRIES}>すべてのリポジトリ</option>
+          <option value={ALL_REGISTRIES}>{t("vpm.catalog.all_registries")}</option>
           {registries.map((r) => (
             <option key={r.url} value={r.url}>
               {r.name}
-              {r.packageCount === null ? "（読めません）" : `（${r.packageCount}）`}
+              {r.packageCount === null
+                ? t("vpm.catalog.count_unknown")
+                : t("vpm.catalog.count", { count: r.packageCount })}
             </option>
           ))}
         </select>
@@ -196,7 +203,7 @@ export function VpmCatalog({
             checked={showInstalled}
             onChange={(e) => setShowInstalled(e.target.checked)}
           />
-          インストール済みも表示
+          {t("vpm.catalog.show_installed")}
         </label>
       </div>
 
@@ -204,28 +211,29 @@ export function VpmCatalog({
 
       {unreadable.length > 0 && (
         <p className={styles.settingsWarn}>
-          {unreadable.map((r) => r.name).join("、")}
-          の中身を読めませんでした。ここに出ている一覧には、このリポジトリの
-          パッケージが含まれていません（{unreadable[0].error}）。
+          {t("vpm.catalog.unreadable", {
+            names: unreadable.map((r) => r.name).join(", "),
+            detail: unreadable[0].error ?? "",
+          })}
         </p>
       )}
 
       <PanelActivity
         running={busy}
-        runningLabel={`${selected.size}件をインストールしています…`}
+        runningLabel={t("vpm.catalog.installing", { count: selected.size })}
         failure={failure}
       />
       {result && <p className={styles.muted}>{result}</p>}
 
-      {!catalog && !error && <p className={styles.muted}>読み込み中…</p>}
+      {!catalog && !error && <p className={styles.muted}>{t("common.loading")}</p>}
 
       {catalog && !catalog.vrcgetMissing && visible.length === 0 && (
         <p className={styles.muted}>
           {packages.length === 0
-            ? "登録済みのリポジトリにパッケージが見つかりません。"
+            ? t("vpm.catalog.empty")
             : showInstalled
-              ? "条件に合うパッケージがありません。"
-              : "条件に合う未インストールのパッケージがありません。"}
+              ? t("vpm.catalog.no_match")
+              : t("vpm.catalog.no_match_uninstalled")}
         </p>
       )}
 
@@ -282,6 +290,7 @@ function CatalogRow({
   disabled: boolean;
   onToggle: (checked: boolean, withShift: boolean) => void;
 }) {
+  const t = useT();
   // 入っているもの・プレリリースしか無いものは選べない。
   // **行ごと消さずに理由を出す**（消すと「リポジトリに無い」のと区別が付かない）
   const selectable = !pkg.installed && pkg.installable;
@@ -300,7 +309,9 @@ function CatalogRow({
           }}
           onChange={(e) => onToggle(e.target.checked, shiftHeld.current)}
           disabled={disabled || !selectable}
-          title={selectable ? undefined : (pkg.reason ?? "すでにインストールされています")}
+          title={
+            selectable ? undefined : (pkg.reason ?? t("vpm.catalog.already_installed"))
+          }
         />
         <span className={styles.vpmCatalogText}>
           <span className={styles.fileRowButton} title={pkg.id}>

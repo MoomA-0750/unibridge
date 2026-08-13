@@ -1,4 +1,5 @@
 import fs from "fs";
+import { CodedError } from "../api-errors";
 import path from "path";
 import os from "os";
 import {
@@ -296,7 +297,7 @@ export async function fetchRegistryDetailed(
   });
 
   if (!res.ok) {
-    throw new Error(`レジストリ取得失敗 (${res.status}): ${url}`);
+    throw new CodedError("registry_fetch_failed", { status: res.status, url });
   }
 
   const data = (await res.json()) as VpmRegistry;

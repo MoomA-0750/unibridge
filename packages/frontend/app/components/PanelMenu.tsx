@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePanelHost } from "../context/PanelHostContext";
-import { PanelIcon } from "./panels";
+import { PanelIcon, panelTitleKey } from "./panels";
+import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
 /**
@@ -13,6 +14,7 @@ import styles from "../ui.module.css";
  */
 export function PanelMenu() {
   const host = usePanelHost();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -45,7 +47,7 @@ export function PanelMenu() {
         aria-expanded={open}
         aria-haspopup="menu"
       >
-        パネル <span className={styles.panelMenuCaret}>▾</span>
+        {t("panel_menu.button")} <span className={styles.panelMenuCaret}>▾</span>
       </button>
 
       {open && (
@@ -62,7 +64,7 @@ export function PanelMenu() {
               }}
             >
               <PanelIcon type={p.id} />
-              {p.title}
+              {t(panelTitleKey(p.id))}
             </button>
           ))}
         </div>

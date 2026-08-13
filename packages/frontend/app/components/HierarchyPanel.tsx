@@ -32,6 +32,8 @@ import type {
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHistory } from "../context/HistoryContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
+import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
 import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
 
@@ -106,7 +108,7 @@ function TreeNode({
  * ジョブの完了を待つ（SSEのdoneイベント）。
  * 進捗ログを使わない短い操作向けの最小版。
  */
-function awaitJobDone(jobId: string, failMessage: string): Promise<void> {
+function awaitJobDone(jobId: string, failKey: MessageKey): Promise<void> {
   const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
   return new Promise<void>((resolve, reject) => {
     es.addEventListener("done", (ev) => {
@@ -116,11 +118,11 @@ function awaitJobDone(jobId: string, failMessage: string): Promise<void> {
       };
       es.close();
       if (data.state === "completed") resolve();
-      else reject(new Error(data.reason ?? failMessage));
+      else reject(data.reason ? new Error(data.reason) : new UiError(failKey));
     });
     es.addEventListener("error", () => {
       es.close();
-      reject(new Error("ジョブの進捗ストリームが切断されました"));
+      reject(new UiError("job.stream_disconnected"));
     });
   });
 }
@@ -205,6 +207,7 @@ function swatchColor(parts: string[]): string | undefined {
 function validateEdits(
   edits: PropertyEdit[],
   detail: InspectorResponse | null,
+  t: (key: MessageKey, params?: MessageParams) => string,
 ): string | null {
   /** 内部名（m_LocalScale）ではなく画面に出ている表示名（Local Scale）で伝える */
   const displayName = (edit: PropertyEdit) =>
@@ -217,7 +220,7 @@ function validateEdits(
     // 空になっていたら送らずに止める（Unity側も空文字は例外にしている）
     if (edit.type === "ObjectReference") {
       if (!edit.value) {
-        return `${displayName(edit)} の参照先が選ばれていません`;
+        return t("inspector.ref_not_selected", { name: displayName(edit) });
       }
       continue;
     }
@@ -232,15 +235,17 @@ function validateEdits(
       const raw = parts[i];
       const n = Number(raw);
       const name = displayName(edit);
-      const where = axes ? `${name} の ${labels[i]}` : name;
+      const where = axes
+        ? t("inspector.axis_of", { name, axis: labels[i] ?? "" })
+        : name;
       if (raw === "" || !Number.isFinite(n)) {
-        return `${where} が数値になっていません（"${raw}"）`;
+        return t("inspector.not_a_number", { where, raw: raw ?? "" });
       }
       if (
         (edit.type === "Integer" || edit.type === "LayerMask") &&
         !Number.isInteger(n)
       ) {
-        return `${where} は整数で指定してください（"${raw}"）`;
+        return t("inspector.not_an_integer", { where, raw: raw ?? "" });
       }
     }
   }
@@ -269,6 +274,7 @@ function ObjectReferenceInput({
   disabled: boolean;
   group: AssetCandidateGroup | undefined;
 }) {
+  const t = useT();
   const [filter, setFilter] = useState("");
 
   const entries = group?.entries ?? [];
@@ -291,7 +297,7 @@ function ObjectReferenceInput({
       <input
         type="text"
         className={styles.inspectorRefFilter}
-        placeholder="絞り込み"
+        placeholder={t("inspector.filter")}
         value={filter}
         disabled={disabled}
         onChange={(e) => setFilter(e.target.value)}
@@ -313,7 +319,11 @@ function ObjectReferenceInput({
             (None)
           </option>
         )}
-        {currentMissing && <option value={current}>{prop.value}（現在の値）</option>}
+        {currentMissing && (
+          <option value={current}>
+            {t("inspector.current_value", { value: prop.value })}
+          </option>
+        )}
         {filtered.map((e) => (
           <option key={e.value} value={e.value} title={e.assetPath}>
             {e.label}
@@ -321,12 +331,14 @@ function ObjectReferenceInput({
         ))}
       </select>
       {entries.length === 0 && (
-        <span className={styles.inspectorRefNote}>候補が見つかりませんでした</span>
+        <span className={styles.inspectorRefNote}>
+          {t("inspector.no_candidates")}
+        </span>
       )}
       {group != null && group.notListed > 0 && (
         // 静かに切り捨てない（配列要素の表示上限と同じ方針）
         <span className={styles.inspectorRefNote}>
-          ほか{group.notListed}件は表示上限のため未掲載
+          {t("inspector.not_listed", { count: group.notListed })}
         </span>
       )}
     </span>
@@ -536,12 +548,13 @@ function ArrayFilterBar({
   canFilterChanged: boolean;
   disabled: boolean;
 }) {
+  const t = useT();
   return (
     <div className={styles.arrayFilterBar}>
       <input
         type="text"
         className={styles.arrayFilterInput}
-        placeholder="名前で検索"
+        placeholder={t("inspector.search_by_name")}
         value={filter.query}
         disabled={disabled}
         onChange={(e) => onChange({ ...filter, query: e.target.value })}
@@ -558,13 +571,15 @@ function ArrayFilterBar({
             disabled={disabled}
             onChange={(e) => onChange({ ...filter, changedOnly: e.target.checked })}
           />
-          変更ありのみ
+          {t("inspector.changed_only")}
         </label>
       )}
       {/* 表示件数は必ず出す。0件のときに「壊れている」のか「該当が無い」のかが
           分からなくならないようにするため */}
       <span className={styles.arrayFilterCount}>
-        {shown === total ? `${total}件` : `${total}件中 ${shown}件`}
+        {shown === total
+          ? t("inspector.count_all", { total })
+          : t("inspector.count_shown", { total, shown })}
       </span>
     </div>
   );
@@ -765,6 +780,7 @@ function InspectorView({
 }
 
 export function HierarchyPanel() {
+  const t = useT();
   const [assetType, setAssetType] = useState<"scene" | "prefab">("scene");
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
   const [selectedScene, setSelectedScene] = useState("");
@@ -934,12 +950,16 @@ export function HierarchyPanel() {
           if (data.state === "completed") {
             resolve();
           } else {
-            reject(new Error(data.reason ?? "Hierarchy取得ジョブが失敗しました"));
+            reject(
+              data.reason
+                ? new Error(data.reason)
+                : new UiError("hierarchy.job.hierarchy_dump_failed"),
+            );
           }
         });
         es.addEventListener("error", () => {
           es.close();
-          reject(new Error("ジョブの進捗ストリームが切断されました"));
+          reject(new UiError("job.stream_disconnected"));
         });
       });
       const loaded = await loadHierarchy();
@@ -978,11 +998,16 @@ export function HierarchyPanel() {
         };
         es.close();
         if (data.state === "completed") resolve();
-        else reject(new Error(data.reason ?? "Inspector取得ジョブが失敗しました"));
+        else
+          reject(
+            data.reason
+              ? new Error(data.reason)
+              : new UiError("hierarchy.job.inspector_failed"),
+          );
       });
       es.addEventListener("error", () => {
         es.close();
-        reject(new Error("ジョブの進捗ストリームが切断されました"));
+        reject(new UiError("job.stream_disconnected"));
       });
     });
     setInspectorDetail(await fetchInspector());
@@ -1004,7 +1029,7 @@ export function HierarchyPanel() {
       setAddNotice(null);
       setAddError(null);
       setAddBlockReason(
-        `未保存の変更が${pendingEdits.size}件あります。先に保存するか破棄してから追加してください`,
+        t("hierarchy.unsaved.add", { count: pendingEdits.size }),
       );
       return;
     }
@@ -1019,9 +1044,12 @@ export function HierarchyPanel() {
         addPrefabPath,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
-        `${selectedNode.name} の配下に ${addPrefabPath.split("/").pop()} を追加`,
+        t("hierarchy.add.job_label", {
+          parent: selectedNode.name,
+          prefab: addPrefabPath.split("/").pop() ?? addPrefabPath,
+        }),
       );
-      await awaitJobDone(job.id, "Prefabの追加ジョブが失敗しました");
+      await awaitJobDone(job.id, "hierarchy.job.add_prefab_failed");
 
       const result = await fetchStructuralEditResult();
 
@@ -1033,18 +1061,18 @@ export function HierarchyPanel() {
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
       );
-      await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
       const tree = await fetchHierarchy();
       applyHierarchy(tree);
 
       const added = findNodeById(tree.roots, result.newId);
       if (added) {
-        setAddNotice(`${result.newName} を追加しました`);
+        setAddNotice(t("hierarchy.add.done", { name: result.newName ?? "" }));
         await selectNode(added);
       } else {
         // **別のものを選ばない。** 選択は追加先のまま残し、選べなかったことを出す
         setAddNotice(
-          `${result.newName} を追加しましたが、Hierarchyの中に見つけられなかったためInspectorは開けませんでした`,
+          t("hierarchy.add.done_not_found", { name: result.newName ?? "" }),
         );
       }
 
@@ -1070,15 +1098,16 @@ export function HierarchyPanel() {
   const describeDeletion = (result: StructuralEditResult): string => {
     switch (result.removalKind) {
       case "added-override-removed":
-        return `${result.deletedName} を削除しました（追加を取り消しました）`;
+        return t("hierarchy.delete.done_added_override", {
+          name: result.deletedName ?? "",
+        });
       case "removed-override":
-        return (
-          `${result.deletedName} を削除しました。ただし ${result.sourcePrefabPath} には` +
-          `残っており、ここでは出さないという指定が増えただけです` +
-          `（同じPrefabを使っている他の場所には影響しません）`
-        );
+        return t("hierarchy.delete.done_removed_override", {
+          name: result.deletedName ?? "",
+          path: result.sourcePrefabPath ?? "",
+        });
       default:
-        return `${result.deletedName} を削除しました`;
+        return t("hierarchy.delete.done", { name: result.deletedName ?? "" });
     }
   };
 
@@ -1099,7 +1128,7 @@ export function HierarchyPanel() {
       setDeleteError(null);
       setDeleteConfirming(false);
       setDeleteBlockReason(
-        `未保存の変更が${pendingEdits.size}件あります。先に保存するか破棄してから削除してください`,
+        t("hierarchy.unsaved.delete", { count: pendingEdits.size }),
       );
       return;
     }
@@ -1114,9 +1143,9 @@ export function HierarchyPanel() {
         selectedNode.id,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
-        `${selectedNode.name} を削除`,
+        t("hierarchy.delete.job_label", { name: selectedNode.name }),
       );
-      await awaitJobDone(job.id, "GameObjectの削除ジョブが失敗しました");
+      await awaitJobDone(job.id, "hierarchy.job.delete_failed");
 
       const result = await fetchStructuralEditResult();
 
@@ -1126,7 +1155,7 @@ export function HierarchyPanel() {
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
       );
-      await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
       const tree = await fetchHierarchy();
       applyHierarchy(tree);
 
@@ -1145,7 +1174,9 @@ export function HierarchyPanel() {
         } else {
           clearSelection();
           setDeleteNotice(
-            `${describeDeletion(result)} — ただし削除後に選択する親をHierarchyの中に見つけられなかったため、選択を解除しました`,
+            t("hierarchy.delete.done_no_parent", {
+              message: describeDeletion(result),
+            }),
           );
         }
       }
@@ -1184,7 +1215,7 @@ export function HierarchyPanel() {
       setRestoreNotice(null);
       setRestoreError(null);
       setRestoreBlockReason(
-        `未保存の変更が${pendingEdits.size}件あります。先に保存するか破棄してから戻してください`,
+        t("hierarchy.unsaved.restore", { count: pendingEdits.size }),
       );
       return;
     }
@@ -1210,13 +1241,13 @@ export function HierarchyPanel() {
         assetId,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
-        `${what} を ${restoreTo} に戻す`,
+        t("hierarchy.restore.job_label", { what, where: restoreTo }),
       );
       await awaitJobDone(
         job.id,
         isComponent
-          ? "隠していたコンポーネントを戻すジョブが失敗しました"
-          : "隠していたGameObjectを戻すジョブが失敗しました",
+          ? "hierarchy.job.restore_component_failed"
+          : "hierarchy.job.restore_gameobject_failed",
       );
 
       const result = await fetchStructuralEditResult();
@@ -1227,7 +1258,7 @@ export function HierarchyPanel() {
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
       );
-      await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
       const tree = await fetchHierarchy();
       applyHierarchy(tree);
 
@@ -1235,15 +1266,20 @@ export function HierarchyPanel() {
       const where = isComponent ? (result.restoredOnName || restoreTo) : restoreTo;
       if (restored) {
         setRestoreNotice(
-          `${result.restoredName} を ${where} に戻しました（この1件だけです。他の変更はそのままです）`,
+          t("hierarchy.restore.done", {
+            name: result.restoredName ?? "",
+            where,
+          }),
         );
         await selectNode(restored);
       } else {
         // **別のものを選ばない**（追加・削除と同じ方針）。
         // 戻す操作自体は成功しているので、そう読める文言にする
         setRestoreNotice(
-          `${result.restoredName} を ${where} に戻しましたが、` +
-            `Hierarchyの中に見つけられなかったためInspectorは開けませんでした`,
+          t("hierarchy.restore.done_not_found", {
+            name: result.restoredName ?? "",
+            where,
+          }),
         );
       }
 
@@ -1325,7 +1361,7 @@ export function HierarchyPanel() {
 
     // 数値として読めない値はUnity側で保存ごと中断される。送る前に止めて理由を出す
     const edits = [...pendingEdits.values()];
-    const invalid = validateEdits(edits, inspectorDetail);
+    const invalid = validateEdits(edits, inspectorDetail, t);
     setValidationError(invalid);
     if (invalid) return;
 
@@ -1337,7 +1373,10 @@ export function HierarchyPanel() {
         edits,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
-        `${selectedNode.name} のプロパティを${edits.length}件編集`,
+        t("hierarchy.save.job_label", {
+          name: selectedNode.name,
+          count: edits.length,
+        }),
       );
       const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
 
@@ -1349,11 +1388,16 @@ export function HierarchyPanel() {
           };
           es.close();
           if (data.state === "completed") resolve();
-          else reject(new Error(data.reason ?? "保存ジョブが失敗しました"));
+          else
+            reject(
+              data.reason
+                ? new Error(data.reason)
+                : new UiError("hierarchy.job.save_failed"),
+            );
         });
         es.addEventListener("error", () => {
           es.close();
-          reject(new Error("ジョブの進捗ストリームが切断されました"));
+          reject(new UiError("job.stream_disconnected"));
         });
       });
       // 保存できたことをUnity側の実際の値で確認する（楽観的更新はしない）
@@ -1398,7 +1442,7 @@ export function HierarchyPanel() {
           dumpedScenePath ?? undefined,
           dumpedPrefabPath ?? undefined,
         );
-        await awaitJobDone(dumpJob.id, "Hierarchyの取得ジョブが失敗しました");
+        await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
         const tree = await fetchHierarchy();
         applyHierarchy(tree);
 
@@ -1408,18 +1452,24 @@ export function HierarchyPanel() {
         setPendingEdits(new Map());
         setValidationError(null);
         const droppedNote =
-          dropped > 0 ? `。未保存の変更${dropped}件は巻き戻し前のものなので破棄しました` : "";
+          dropped > 0 ? t("hierarchy.revert.dropped", { count: dropped }) : "";
 
         const kept = selectedNode ? findNodeById(tree.roots, selectedNode.id) : null;
         if (selectedNode && !kept) {
           // **別のものを勝手に選ばない**（追加・削除と同じ方針）
           clearSelection();
           setRevertNotice(
-            `${revertedPath} を巻き戻したのでHierarchyを取り直しました。選択していたGameObjectは無くなったため選択を解除しました${droppedNote}`,
+            t("hierarchy.revert.done_deselected", {
+              path: revertedPath,
+              dropped: droppedNote,
+            }),
           );
         } else {
           setRevertNotice(
-            `${revertedPath} を巻き戻したのでHierarchyを取り直しました${droppedNote}`,
+            t("hierarchy.revert.done", {
+              path: revertedPath,
+              dropped: droppedNote,
+            }),
           );
           // 選択が残っているなら、Inspectorの値も巻き戻し後のもので取り直す
           // （古い値が出たままだと画面が嘘をつく）
@@ -1455,7 +1505,7 @@ export function HierarchyPanel() {
           onChange={(e) => setAssetType(e.target.value as "scene" | "prefab")}
           disabled={running}
         >
-          <option value="scene">シーン</option>
+          <option value="scene">{t("hierarchy.type.scene")}</option>
           <option value="prefab">Prefab</option>
         </select>
         {assetType === "scene" ? (
@@ -1464,7 +1514,9 @@ export function HierarchyPanel() {
             onChange={(e) => setSelectedScene(e.target.value)}
             disabled={running || scenes.length === 0}
           >
-            {scenes.length === 0 && <option value="">シーンが見つかりません</option>}
+            {scenes.length === 0 && (
+              <option value="">{t("hierarchy.no_scenes")}</option>
+            )}
             {scenes.map((s) => (
               <option key={s.assetPath} value={s.assetPath}>
                 {s.name}
@@ -1477,7 +1529,9 @@ export function HierarchyPanel() {
             onChange={(e) => setSelectedPrefab(e.target.value)}
             disabled={running || prefabs.length === 0}
           >
-            {prefabs.length === 0 && <option value="">Prefabが見つかりません</option>}
+            {prefabs.length === 0 && (
+              <option value="">{t("hierarchy.no_prefabs")}</option>
+            )}
             {prefabs.map((p) => (
               <option key={p.assetPath} value={p.assetPath}>
                 {p.name}
@@ -1491,7 +1545,7 @@ export function HierarchyPanel() {
           onClick={() => void refresh()}
           disabled={running}
         >
-          {running ? "取得中…" : "更新"}
+          {running ? t("hierarchy.loading") : t("hierarchy.refresh")}
         </button>
       </div>
 
@@ -1499,7 +1553,7 @@ export function HierarchyPanel() {
 
       <PanelActivity
         running={running}
-        runningLabel="Hierarchyを取得しています（常駐中のUnityが応答すれば1秒以内。常駐が落ちている場合は起動に20秒ほどかかります）…"
+        runningLabel={t("hierarchy.fetching")}
       />
 
       {/*
@@ -1520,22 +1574,24 @@ export function HierarchyPanel() {
       {/* 巻き戻しは履歴パネルから実行されるが、**ツリーを取り直したのはこちら**なので
           結果もここに出す（選択が解除されることがあるので選択の外に置く） */}
       {revertReloading && (
-        <p className={styles.muted}>巻き戻したのでHierarchyを取り直しています…</p>
+        <p className={styles.muted}>{t("hierarchy.revert_reloading")}</p>
       )}
       {revertNotice && <p className={styles.structuralAddNotice}>{revertNotice}</p>}
       {revertError ? <ErrorNotice error={revertError} /> : null}
 
       {dumpedScenePath && (
-        <p className={styles.muted}>シーン: {dumpedScenePath}</p>
+        <p className={styles.muted}>
+          {t("hierarchy.scene_label", { path: dumpedScenePath })}
+        </p>
       )}
       {dumpedPrefabPath && (
-        <p className={styles.muted}>Prefab: {dumpedPrefabPath}</p>
+        <p className={styles.muted}>
+          {t("hierarchy.prefab_label", { path: dumpedPrefabPath })}
+        </p>
       )}
 
       {roots === null && !running && !error && (
-        <p className={styles.muted}>
-          まだHierarchyが取得されていません。「更新」を押してください。
-        </p>
+        <p className={styles.muted}>{t("hierarchy.not_dumped")}</p>
       )}
 
       {roots !== null && roots.length > 0 && (
@@ -1565,16 +1621,14 @@ export function HierarchyPanel() {
       {removedRows.length > 0 && (
         <div className={styles.removedSection}>
           <p className={styles.removedTitle}>
-            Prefabで隠しているもの（{removedRows.length}件）
+            {t("hierarchy.removed.title", { count: removedRows.length })}
           </p>
           <p className={styles.removedNote}>
-            Prefabに実体が残っていて、ここでは出さないという指定になっているものだけが
-            並びます（実体ごと消したものや、追加を取り消したものは出ません。それらは
-            履歴パネルから巻き戻します）。
+            {t("hierarchy.removed.note_before")}
             <br />
-            ここから戻せるのは<strong>1件だけ</strong>で、
-            そのあとにした他の変更は失われません（履歴からの巻き戻しは
-            ファイルごと時間を戻すので、後の変更も一緒に失われます）。
+            {t("hierarchy.removed.note_after_before")}
+            <strong>{t("hierarchy.removed.note_strong")}</strong>
+            {t("hierarchy.removed.note_after")}
           </p>
           <ul className={styles.removedList}>
             {removedRows.map((row) => (
@@ -1585,17 +1639,30 @@ export function HierarchyPanel() {
                 <span className={styles.removedItemBody}>
                   <span className={styles.removedName}>
                     <span className={styles.removedKind}>
-                      {row.kind === "component" ? "コンポーネント" : "GameObject"}
+                      {row.kind === "component"
+                        ? t("hierarchy.removed.kind_component")
+                        : t("hierarchy.removed.kind_gameobject")}
                     </span>
                     {row.kind === "component" ? row.entry.typeName : row.entry.name}
                   </span>
                   <span className={styles.removedMeta}>
                     {row.kind === "component"
-                      ? `ついていたGameObject: ${row.entry.gameObjectPath || "（不明）"}`
-                      : `元の親: ${row.entry.parentPath || "（不明）"}`}
+                      ? t("hierarchy.removed.attached_to", {
+                          path:
+                            row.entry.gameObjectPath ||
+                            t("hierarchy.removed.unknown"),
+                        })
+                      : t("hierarchy.removed.parent_was", {
+                          path:
+                            row.entry.parentPath || t("hierarchy.removed.unknown"),
+                        })}
                   </span>
                   <span className={styles.removedMeta}>
-                    実体: {row.entry.sourcePrefabPath || "（不明）"}
+                    {t("hierarchy.removed.source", {
+                      path:
+                        row.entry.sourcePrefabPath ||
+                        t("hierarchy.removed.unknown"),
+                    })}
                   </span>
                 </span>
                 <button
@@ -1604,7 +1671,9 @@ export function HierarchyPanel() {
                   onClick={() => void restoreRemoved(row)}
                   disabled={restoringAssetId !== null}
                 >
-                  {restoringAssetId === row.entry.assetId ? "戻しています…" : "戻す"}
+                  {restoringAssetId === row.entry.assetId
+                    ? t("hierarchy.removed.restoring")
+                    : t("hierarchy.removed.restore")}
                 </button>
               </li>
             ))}
@@ -1626,13 +1695,13 @@ export function HierarchyPanel() {
           */}
           <div className={styles.structuralAddBar}>
             <label className={styles.structuralAddLabel}>
-              {selectedNode.name} の配下にPrefabを追加
+              {t("hierarchy.add.label", { name: selectedNode.name })}
             </label>
             <div className={styles.structuralAddRow}>
               <input
                 type="text"
                 className={styles.inspectorRefFilter}
-                placeholder="絞り込み"
+                placeholder={t("inspector.filter")}
                 value={addPrefabFilter}
                 disabled={adding}
                 onChange={(e) => setAddPrefabFilter(e.target.value)}
@@ -1646,7 +1715,9 @@ export function HierarchyPanel() {
                 onKeyDown={stopEnterPropagation}
               >
                 <option value="" disabled>
-                  {prefabs.length === 0 ? "Prefabが見つかりません" : "Prefabを選択"}
+                  {prefabs.length === 0
+                    ? t("hierarchy.no_prefabs")
+                    : t("hierarchy.add.select_prefab")}
                 </option>
                 {prefabs
                   .filter((p) => {
@@ -1669,7 +1740,7 @@ export function HierarchyPanel() {
                 onClick={() => void addPrefabUnderSelected()}
                 disabled={adding || !addPrefabPath}
               >
-                {adding ? "追加中…" : "追加"}
+                {adding ? t("hierarchy.add.adding") : t("hierarchy.add.add")}
               </button>
             </div>
             {addBlockReason && (
@@ -1687,13 +1758,12 @@ export function HierarchyPanel() {
           */}
           <div className={styles.structuralAddBar}>
             <label className={styles.structuralAddLabel}>
-              {selectedNode.name} を削除
+              {t("hierarchy.delete.label", { name: selectedNode.name })}
             </label>
             {deleteConfirming ? (
               <>
                 <p className={styles.inspectorValidationError} role="alert">
-                  {selectedNode.name} とその配下をすべて削除します。取り消せません
-                  （戻すときはGitパネルを使ってください）
+                  {t("hierarchy.delete.confirm", { name: selectedNode.name })}
                 </p>
                 <div className={styles.structuralAddRow}>
                   <button
@@ -1702,7 +1772,9 @@ export function HierarchyPanel() {
                     onClick={() => void deleteSelected()}
                     disabled={deleting}
                   >
-                    {deleting ? "削除中…" : "本当に削除する"}
+                    {deleting
+                      ? t("hierarchy.delete.deleting")
+                      : t("hierarchy.delete.confirm_button")}
                   </button>
                   <button
                     type="button"
@@ -1710,7 +1782,7 @@ export function HierarchyPanel() {
                     onClick={() => setDeleteConfirming(false)}
                     disabled={deleting}
                   >
-                    やめる
+                    {t("common.cancel")}
                   </button>
                 </div>
               </>
@@ -1727,7 +1799,7 @@ export function HierarchyPanel() {
                   }}
                   disabled={deleting}
                 >
-                  削除
+                  {t("hierarchy.delete.button")}
                 </button>
               </div>
             )}
@@ -1741,7 +1813,7 @@ export function HierarchyPanel() {
 
           {inspectorRunning && (
             <p className={styles.muted}>
-              {selectedNode.name} を取得中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）
+              {t("hierarchy.inspector_loading", { name: selectedNode.name })}
             </p>
           )}
           {inspectorError ? (
@@ -1777,8 +1849,8 @@ export function HierarchyPanel() {
                       disabled={saving}
                     >
                       {saving
-                        ? "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）"
-                        : `変更した${pendingEdits.size}件を保存`}
+                        ? t("hierarchy.save.saving")
+                        : t("hierarchy.save.button", { count: pendingEdits.size })}
                     </button>
                     <button
                       type="button"
@@ -1790,7 +1862,7 @@ export function HierarchyPanel() {
                       }}
                       disabled={saving}
                     >
-                      破棄
+                      {t("hierarchy.save.discard")}
                     </button>
                   </div>
                 </div>

@@ -12,7 +12,12 @@ import { panelComponents, type PanelId, type PanelSpec } from "./panels";
 import { PanelTab } from "./PanelTab";
 import { useRegisterPanelHost } from "../context/PanelHostContext";
 import { fetchLayouts } from "@/lib/api";
-import { layoutRejectReason, readAppliedLayoutId, writeAppliedLayoutId } from "@/lib/layouts";
+import {
+  LayoutApplyError,
+  layoutRejectReason,
+  readAppliedLayoutId,
+  writeAppliedLayoutId,
+} from "@/lib/layouts";
 import type { LayoutScope } from "@/lib/types";
 import styles from "../ui.module.css";
 
@@ -45,17 +50,23 @@ function nextPanelId(api: DockviewApi, type: PanelId): string {
   }
 }
 
+/**
+ * **名前（`title`）を渡さない。**
+ *
+ * dockviewの `title` は `toJSON()` に入る＝保存したレイアウトに焼き付くので、
+ * ここで言語ごとの文字列を入れると、日本語で保存したレイアウトを英語で
+ * 呼び出した時に名前だけ日本語で残る。名前はタブ（`PanelTab`）が
+ * 種類から引く（`panelTitleKey`）。
+ */
 function addPanelOfType(
   api: DockviewApi,
   type: PanelId,
-  title: string,
   position?: Parameters<DockviewApi["addPanel"]>[0]["position"]
 ) {
   return api.addPanel({
     id: nextPanelId(api, type),
     component: type,
     tabComponent: "panelTab",
-    title,
     // タブがアイコンを出すために種類を持たせる（IDから引くとインスタンスの採番と混ざる）
     params: { type },
     position,
@@ -85,7 +96,6 @@ function buildLayout(
       const panel = addPanelOfType(
         api,
         p.id,
-        p.title,
         previousId ? { referencePanel: previousId, direction: "within" } : undefined
       );
       previousId = panel.id;
@@ -95,14 +105,12 @@ function buildLayout(
   }
 
   // タブレット/PC幅: 指定されたパネルを左に固定し、残りは右側で1グループのタブにする
-  const primarySpec = opened.find((p) => p.id === primary);
-  addPanelOfType(api, primary, primarySpec?.title ?? primary);
+  addPanelOfType(api, primary);
   let previousId: string | null = null;
   for (const p of opened.filter((p) => p.id !== primary)) {
     const panel = addPanelOfType(
       api,
       p.id,
-      p.title,
       previousId
         ? { referencePanel: previousId, direction: "within" }
         : { referencePanel: primary, direction: "right" }
@@ -178,16 +186,16 @@ export function DockviewShell({
         grid,
         panels.map((p) => p.id),
       );
-      if (reason) throw new Error(reason);
+      if (reason) throw new LayoutApplyError(reason.key, reason.params);
 
       try {
         api.fromJSON(grid as SerializedDockview);
       } catch (e) {
         // 途中まで当たった半端な状態で放置しない。既定に戻してから理由を渡す
         applyLayoutForWidth(true);
-        throw new Error(
-          `レイアウトを当てられませんでした: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        throw new LayoutApplyError("layout.apply_failed", {
+          detail: e instanceof Error ? e.message : String(e),
+        });
       }
       isMobileRef.current = window.innerWidth <= MOBILE_BREAKPOINT;
       usingSavedRef.current = true;
@@ -239,8 +247,7 @@ export function DockviewShell({
       registerPanelHost?.({
         addPanel: (type: PanelId) => {
           if (apiRef.current !== api) return;
-          const spec = panels.find((p) => p.id === type);
-          const panel = addPanelOfType(api, type, spec?.title ?? type);
+          const panel = addPanelOfType(api, type);
           panel.api.setActive();
         },
         getLayout: () => (apiRef.current === api ? api.toJSON() : null),
@@ -248,7 +255,7 @@ export function DockviewShell({
         resetLayout: () => applyLayoutForWidth(true),
       });
     },
-    [applyLayoutForWidth, applySavedLayout, panels, registerPanelHost, restoreSavedLayout, scope],
+    [applyLayoutForWidth, applySavedLayout, registerPanelHost, restoreSavedLayout, scope],
   );
 
   useEffect(() => {

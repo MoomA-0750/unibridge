@@ -1,4 +1,5 @@
 import fs from "fs";
+import { CodedError } from "../api-errors";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
@@ -188,7 +189,7 @@ export function setCurrentProject(id: string): Project {
   const assetsDir = path.join(projectPath, "Assets");
 
   if (!fs.existsSync(assetsDir)) {
-    throw new Error(`プロジェクトが見つかりません: ${id}`);
+    throw new CodedError("project_not_found");
   }
 
   saveState({ currentProjectId: id });
@@ -231,9 +232,9 @@ export function requireCurrentProjectPath(): string {
   return p.path;
 }
 
-export class ProjectNotOpenError extends Error {
+export class ProjectNotOpenError extends CodedError {
   constructor() {
-    super("プロジェクトが開かれていません。/api/projects/current で選択してください。");
+    super("project_not_open");
     this.name = "ProjectNotOpenError";
   }
 }
@@ -260,7 +261,7 @@ export async function cloneProject(
   const dest = path.join(config.projectsRoot, dirName);
 
   if (fs.existsSync(dest)) {
-    throw new Error(`${dirName} はすでに存在します`);
+    throw new CodedError("project_dir_exists", { name: dirName });
   }
 
   onProgress?.(`[Clone] git clone ${opts.url} → ${dest}`);

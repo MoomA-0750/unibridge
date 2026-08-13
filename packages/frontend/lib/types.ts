@@ -845,6 +845,9 @@ export type HistoryRevertability = {
   canRevert: boolean;
   /** 巻き戻せない理由（canRevert=false のときだけ）。そのまま画面に出す */
   blockedReason: string | null;
+  /** frontendが訳すためのコード（`blockedReason` はその落ちどころ） */
+  blockedCode?: string;
+  blockedParams?: Record<string, string | number>;
   /** 巻き戻すと失う変更の件数（**その操作自身も含む**） */
   discardedChanges: number;
   /** 失う変更の中に、unibridge以外からの変更をまたぐものがある */

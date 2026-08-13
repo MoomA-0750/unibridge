@@ -11,15 +11,8 @@ export type PreviewControlScheme = "simple" | "unity";
 
 export const CONTROL_STORAGE_KEY = "unibridge.preview.controls";
 
-export const CONTROL_LABEL: Record<PreviewControlScheme, string> = {
-  simple: "単純",
-  unity: "本家Unity寄り",
-};
-
-export const CONTROL_HINT: Record<PreviewControlScheme, string> = {
-  simple: "ドラッグで回転／ホイール・ピンチで拡縮／Shift・2本指で平行移動",
-  unity: "Alt+ドラッグで回転／右ドラッグで見回し／中ドラッグで平行移動／WASDで移動",
-};
+// 操作系の名前と説明は辞書（`lib/i18n`）に置く。ここに文字列で持つと、
+// 言語を切り替えても**モジュールを読み込んだ時の言語のまま**残る
 
 export function isControlScheme(v: unknown): v is PreviewControlScheme {
   return v === "simple" || v === "unity";

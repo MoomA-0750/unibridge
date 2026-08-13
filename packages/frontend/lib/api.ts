@@ -48,28 +48,44 @@ import type {
  * 「エラーはUIに表示する」ことがPhase 1の受け入れ条件になっている。
  */
 
-/** APIがエラーを返したことを表す例外。UIはこれを捕まえて内容を表示する。 */
+/**
+ * APIがエラーを返したことを表す例外。UIはこれを捕まえて内容を表示する。
+ *
+ * **文面はここで組み立てない。** backendは `{ error, code, params }` を返すので、
+ * `code` と `params` をそのまま持ち回り、**表示する時点の言語で**訳す
+ * （`ErrorNotice`）。ここで文字列にしてしまうと、言語を切り替えても
+ * 画面に出ているエラーだけ前の言語のまま残る。
+ *
+ * `message` は訳せなかった時の落ちどころ（backendが返す英語の文章、
+ * またはプレーンテキストの本文）。
+ */
 export class ApiError extends Error {
   constructor(
     /** HTTPステータスコード（ネットワーク到達前の失敗は0） */
     readonly status: number,
-    /** 人間が読めるエラー本文 */
+    /** 訳せなかった時に出す本文（backendの `error`。英語） */
     message: string,
     /** レスポンス本文の生データ（JSONパースできた場合はその値） */
     readonly body?: unknown,
+    /** backendが返したエラーコード（`lib/i18n` の `error.<code>` を引く） */
+    readonly code?: string,
+    /** コードに埋める値 */
+    readonly params?: Record<string, string | number>,
+    /** ステータスからの補足（backendが理由を言っていない時だけ入る） */
+    readonly hintCode?: string,
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-/** ステータスコードに応じた日本語の補足。原因の切り分けを助ける。 */
-function hintFor(status: number): string {
-  if (status === 409) return "プロジェクトが開かれていない可能性があります";
-  if (status === 404) return "対象が見つかりません";
-  if (status === 502) return "backendから外部サービス（Gitea等）へ到達できません";
-  if (status >= 500) return "backend側で処理に失敗しました";
-  return "";
+/** ステータスコードに応じた補足のコード。原因の切り分けを助ける。 */
+function hintCodeFor(status: number): string | undefined {
+  if (status === 409) return "hint.409";
+  if (status === 404) return "hint.404";
+  if (status === 502) return "hint.502";
+  if (status >= 500) return "hint.500";
+  return undefined;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -86,8 +102,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // backendが落ちている / Next.jsのプロキシ先に繋がらない等
     throw new ApiError(
       0,
-      `backendに接続できませんでした（${path}）。backendが起動しているか確認してください。`,
+      `Could not reach the backend (${path}). Check that the backend is running.`,
       e,
+      "unreachable",
+      { path },
     );
   }
 
@@ -112,6 +130,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         : null;
     const fromBody =
       explained ?? (typeof parsed === "string" && parsed ? parsed : res.statusText);
+
+    // 訳すためのコードと値（backendが載せてくる。古いbackendには無い）
+    const asObject =
+      parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+    const code = typeof asObject?.code === "string" ? asObject.code : undefined;
+    const params =
+      asObject?.params && typeof asObject.params === "object"
+        ? (asObject.params as Record<string, string | number>)
+        : undefined;
+
     /**
      * ステータスからの推測は、**backendが理由を言っていない時だけ**足す。
      *
@@ -120,12 +148,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
      * プレーンテキストの本文（git の "Internal Server Error" 等）は
      * 理由になっていないので、そちらには今までどおり付ける。
      */
-    const hint = explained === null ? hintFor(res.status) : "";
-    throw new ApiError(
-      res.status,
-      hint ? `${fromBody}（${hint}）` : fromBody,
-      parsed,
-    );
+    const hintCode = explained === null ? hintCodeFor(res.status) : undefined;
+    throw new ApiError(res.status, fromBody, parsed, code, params, hintCode);
   }
 
   return parsed as T;
@@ -387,7 +411,13 @@ export async function fetchPreviewFrame(
   } catch (e) {
     // 中断（パネルを閉じた・ストリームを止めた）は失敗ではない
     if (e instanceof DOMException && e.name === "AbortError") throw e;
-    throw new ApiError(0, "backendに接続できませんでした（/api/preview/frame）", e);
+    throw new ApiError(
+      0,
+      "Could not reach the backend (/api/preview/frame)",
+      e,
+      "unreachable",
+      { path: "/api/preview/frame" },
+    );
   }
 
   if (!res.ok) {

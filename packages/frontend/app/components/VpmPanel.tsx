@@ -6,6 +6,8 @@ import { streamSSE } from "@/lib/sse";
 import { notifyPackagesChanged, onPackagesChanged, onRegistriesChanged } from "@/lib/events";
 import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
+import type { MessageKey } from "@/lib/i18n";
 import { PanelActivity } from "./PanelActivity";
 import { VpmCatalog } from "./VpmCatalog";
 import { VrcgetRequired } from "./VrcgetRequired";
@@ -25,16 +27,15 @@ type View = "installed" | "catalog";
  * **「入っている」としか読めない表示を避ける**のが目的なので、
  * 「壊れています」で済まさず、何が起きているかで書き分ける
  */
-const HEALTH_LABEL: Record<VpmPackage["health"], string> = {
-  ok: "",
-  "folder-missing": "実体が無い",
-  "folder-empty": "中身が空",
-  "no-package-json": "認識されない",
-  "version-mismatch": "バージョン食い違い",
-  "no-registry": "更新を確認できない",
-};
+function healthLabel(
+  health: VpmPackage["health"],
+  t: (key: MessageKey) => string,
+): string {
+  return health === "ok" ? "" : t(`vpm.health.${health}` as MessageKey);
+}
 
 export function VpmPanel() {
+  const t = useT();
   const [status, setStatus] = useState<VpmStatusResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<Busy>(null);
@@ -86,7 +87,7 @@ export function VpmPanel() {
         if (evt.event === "done") {
           const result = JSON.parse(evt.data) as { success: boolean; error?: string };
           if (!result.success) {
-            setFailure(result.error ?? "処理に失敗しました");
+            setFailure(result.error ?? t("vpm.failed"));
           }
         }
       }
@@ -170,13 +171,18 @@ export function VpmPanel() {
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
           {status
-            ? `インストール済み ${status.installed} / 更新可能 ${status.updatable}` +
+            ? t("vpm.summary", {
+                installed: status.installed,
+                updatable: status.updatable,
+              }) +
               // 「更新可能◯件」はリポジトリで照合できたものの中での数。
               // 照合できなかった分を書かないと「残りは最新」という嘘になる
               (status.unresolved && status.unresolved.length > 0
-                ? ` / 未照合 ${status.unresolved.length}`
+                ? t("vpm.summary.unresolved", { count: status.unresolved.length })
                 : "") +
-              (problems.length > 0 ? ` / 問題 ${problems.length}` : "")
+              (problems.length > 0
+                ? t("vpm.summary.problems", { count: problems.length })
+                : "")
             : ""}
         </span>
         <div className={styles.vpmToolbarActions}>
@@ -186,7 +192,7 @@ export function VpmPanel() {
             onClick={() => void updateCache()}
             disabled={busy !== null}
           >
-            レジストリ更新
+            {t("vpm.update_registries")}
           </button>
           <button
             type="button"
@@ -194,7 +200,7 @@ export function VpmPanel() {
             onClick={() => void updateAll()}
             disabled={busy !== null || !status?.updatable}
           >
-            すべて更新
+            {t("vpm.update_all")}
           </button>
         </div>
       </div>
@@ -206,10 +212,10 @@ export function VpmPanel() {
       <div className={styles.logFilters}>
         {(
           [
-            ["installed", "インストール済み"],
-            ["catalog", "追加"],
+            ["installed", "vpm.view.installed"],
+            ["catalog", "vpm.view.catalog"],
           ] as const
-        ).map(([id, label]) => (
+        ).map(([id, labelKey]) => (
           <button
             key={id}
             type="button"
@@ -217,7 +223,7 @@ export function VpmPanel() {
             onClick={() => setView(id)}
             aria-pressed={view === id}
           >
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
@@ -226,7 +232,7 @@ export function VpmPanel() {
         <div className={styles.vpmInstallForm}>
           <input
             type="text"
-            placeholder="パッケージID (例: com.vrchat.avatars)"
+            placeholder={t("vpm.package_id_placeholder")}
             value={newPackageId}
             onChange={(e) => setNewPackageId(e.target.value)}
             disabled={busy !== null}
@@ -237,7 +243,7 @@ export function VpmPanel() {
             onClick={installNew}
             disabled={busy !== null || !newPackageId.trim()}
           >
-            インストール
+            {t("vpm.install")}
           </button>
         </div>
       )}
@@ -250,14 +256,13 @@ export function VpmPanel() {
       */}
       {view === "installed" && unresolvedCount > 0 && panelHost?.ready && (
         <p className={styles.vpmProblemHint}>
-          {unresolvedCount}件のパッケージが、配布元のリポジトリが登録されていないため
-          最新版と比べられません。
+          {t("vpm.unresolved_hint", { count: unresolvedCount })}
           <button
             type="button"
             className={styles.fileDownloadLink}
             onClick={() => panelHost.addPanel("settings")}
           >
-            設定でリポジトリを追加
+            {t("vpm.open_settings")}
           </button>
         </p>
       )}
@@ -269,7 +274,7 @@ export function VpmPanel() {
       {view === "installed" && problems.length > 0 && (
         <div className={styles.vpmProblems}>
           <span className={styles.vpmProblemsTitle}>
-            パッケージに問題が{problems.length}件あります
+            {t("vpm.problems_title", { count: problems.length })}
           </span>
           <ul className={styles.vpmProblemList}>
             {/*
@@ -289,11 +294,7 @@ export function VpmPanel() {
             「インストール」で直ると書かない。manifest上はすでに入っているので
             vrc-getは何もせず終わる（実際に確認済み）。嘘の手順を出さない
           */}
-          <p className={styles.vpmProblemHint}>
-            manifest上は入っていることになっているため、「インストール」を押しても直りません。
-            一度「削除」してから入れ直してください（そのパッケージを配布しているレジストリが
-            登録されている必要があります）。
-          </p>
+          <p className={styles.vpmProblemHint}>{t("vpm.problems_hint")}</p>
         </div>
       )}
 
@@ -301,12 +302,12 @@ export function VpmPanel() {
         running={busy !== null}
         runningLabel={
           busy?.kind === "remove"
-            ? `${busy.packageId} を削除しています…`
+            ? t("vpm.removing", { id: busy.packageId ?? "" })
             : busy?.kind === "install"
-              ? `${busy.packageId} を反映しています…`
+              ? t("vpm.installing", { id: busy.packageId ?? "" })
               : busy?.kind === "refresh"
-                ? "リポジトリ情報を更新しています…"
-                : "実行中…"
+                ? t("vpm.refreshing")
+                : t("activity.running")
         }
         failure={failure}
       />
@@ -314,11 +315,11 @@ export function VpmPanel() {
       {view === "catalog" && <VpmCatalog disabled={busy !== null} />}
 
       {view === "installed" && !status && !error && (
-        <p className={styles.muted}>読み込み中…</p>
+        <p className={styles.muted}>{t("common.loading")}</p>
       )}
 
       {view === "installed" && status && status.packages.length === 0 && (
-        <p className={styles.muted}>インストール済みのパッケージがありません。</p>
+        <p className={styles.muted}>{t("vpm.none_installed")}</p>
       )}
 
       {view === "installed" && status && status.packages.length > 0 && (
@@ -342,12 +343,12 @@ export function VpmPanel() {
                     className={`${styles.badge} ${styles.badgeBroken}`}
                     title={pkg.healthDetail}
                   >
-                    {HEALTH_LABEL[pkg.health]}
+                    {healthLabel(pkg.health, t)}
                   </span>
                 )}
                 {pkg.updateAvailable && (
                   <span className={`${styles.badge} ${styles.badgeCurrent}`}>
-                    更新可能
+                    {t("vpm.update_available")}
                   </span>
                 )}
                 {pkg.updateAvailable && (
@@ -357,7 +358,7 @@ export function VpmPanel() {
                     onClick={() => void updatePackage(pkg)}
                     disabled={busy !== null}
                   >
-                    更新
+                    {t("vpm.update")}
                   </button>
                 )}
                 <button
@@ -366,7 +367,7 @@ export function VpmPanel() {
                   onClick={() => void removePackage(pkg)}
                   disabled={busy !== null}
                 >
-                  削除
+                  {t("vpm.remove")}
                 </button>
               </span>
             </li>

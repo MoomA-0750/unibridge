@@ -14,20 +14,19 @@ import { notifyProjectsChanged } from "@/lib/events";
 import { applyRangeSelection } from "@/lib/rangeSelect";
 import type { GitBranch, GitChangedFile } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { useT } from "../context/LocaleContext";
+import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
-const STATUS_LABEL: Record<GitChangedFile["status"], string> = {
-  modified: "変更",
-  added: "追加",
-  deleted: "削除",
-  renamed: "リネーム",
-  untracked: "未追跡",
-  staged: "ステージ済み",
-  conflict: "コンフリクト",
-  other: "その他",
-};
+function statusLabel(
+  status: GitChangedFile["status"],
+  t: (key: MessageKey) => string,
+): string {
+  return t(`git.status.${status}` as MessageKey);
+}
 
 export function GitPanel() {
+  const t = useT();
   const [branch, setBranch] = useState<string | null>(null);
   // null = まだ読み込んでいない
   const [isRepo, setIsRepo] = useState<boolean | null>(null);
@@ -123,11 +122,11 @@ export function GitPanel() {
     try {
       const res = await initGitRepo();
       setLastOutput(
-        `Gitリポジトリを作りました（ブランチ: ${res.branch}）。` +
+        t("git.init.done", { branch: res.branch }) +
           (res.gitignore === "created"
-            ? ".gitignore も作りました。"
-            : ".gitignore はすでにあったので触っていません。") +
-          "最初のコミットはまだありません。",
+            ? t("git.init.gitignore_created")
+            : t("git.init.gitignore_kept")) +
+          t("git.init.no_commit_yet"),
       );
       // プロジェクトのカードに出ている「git無し」の印は、これでもう嘘になる
       notifyProjectsChanged();
@@ -147,7 +146,7 @@ export function GitPanel() {
     try {
       await stageFiles([...selected]);
       const res = await commitFiles(message.trim(), [...selected]);
-      setLastOutput(`コミットしました: ${res.hash}`);
+      setLastOutput(t("git.committed", { hash: res.hash }));
       setMessage("");
       setSelected(new Set());
       await load();
@@ -194,12 +193,13 @@ export function GitPanel() {
         <span className={styles.muted}>
           {isRepo === false
             ? projectOpen === false
-              ? "プロジェクト未選択"
-              : "Gitリポジトリではありません"
+              ? t("git.no_project")
+              : t("git.not_a_repo")
             : branch
-              ? `ブランチ: ${branch}`
+              ? t("git.branch", { branch })
               : ""}
-          {remotes.length > 0 && ` / リモート: ${remotes.map((r) => r.name).join(", ")}`}
+          {remotes.length > 0 &&
+            t("git.remotes", { names: remotes.map((r) => r.name).join(", ") })}
         </span>
         <div className={styles.vpmToolbarActions}>
           <button
@@ -234,9 +234,8 @@ export function GitPanel() {
       {outsideRoot && (
         <div className={styles.gitInit}>
           <p className={styles.settingsWarn}>
-            このプロジェクト自身にはリポジトリがありません。外側の{" "}
-            <code>{outsideRoot}</code>{" "}
-            を見ているので、下の一覧にはプロジェクトの外のファイルも入ります。
+            {t("git.outer.warn.before")} <code>{outsideRoot}</code>{" "}
+            {t("git.outer.warn.after")}
           </p>
 
           {/* ここでリポジトリを作れるかは、**外側がこのプロジェクトを
@@ -244,10 +243,8 @@ export function GitPanel() {
               警告も出ないまま同じファイルを2つのリポジトリが二重に管理する */}
           {outerTracks ? (
             <p className={styles.muted}>
-              このプロジェクトのファイルは、すでに外側のリポジトリで管理されています。
-              そのため、ここにリポジトリを作ることはできません（同じファイルを
-              2つのリポジトリが二重に管理する状態になり、このプロジェクトの{" "}
-              <code>.gitignore</code> も外側には効きません）。
+              {t("git.outer.tracked.before")} <code>.gitignore</code>{" "}
+              {t("git.outer.tracked.after")}
             </p>
           ) : (
             <>
@@ -257,24 +254,18 @@ export function GitPanel() {
                 onClick={() => void runInit()}
                 disabled={busy !== null}
               >
-                {busy === "init" ? "作成中…" : "このプロジェクトにリポジトリを作る"}
+                {busy === "init" ? t("git.creating") : t("git.init.here")}
               </button>
               {outerIgnores ? (
-                <p className={styles.muted}>
-                  外側のリポジトリはこのプロジェクトを無視する設定になっているので、
-                  ここにリポジトリを作っても外側には影響しません。
-                </p>
+                <p className={styles.muted}>{t("git.outer.ignored")}</p>
               ) : (
                 <p className={styles.muted}>
-                  外側はこのプロジェクトのファイルをまだ管理していないので、作れます。
-                  ただし作ったあとは、
-                  <strong>
-                    外側から見るとこのプロジェクトは中身の無い1つの入れ物になります
-                  </strong>
-                  （外側のリポジトリをcloneした人にはファイルが届きません）。
+                  {t("git.outer.plain.before")}{" "}
+                  <strong>{t("git.outer.plain.strong")}</strong>
+                  {t("git.outer.plain.middle")}
                   <br />
-                  また、ここで最初のコミットを作るまでの間、外側のリポジトリで{" "}
-                  <code>git add -A</code> が失敗します。
+                  {t("git.outer.plain.add_before")} <code>git add -A</code>{" "}
+                  {t("git.outer.plain.add_after")}
                 </p>
               )}
             </>
@@ -283,37 +274,36 @@ export function GitPanel() {
       )}
 
       {projectOpen === false && (
-        <p className={styles.muted}>
-          プロジェクトが選択されていません。プロジェクトパネルで選ぶと、
-          そのプロジェクトの変更がここに出ます。
-        </p>
+        <p className={styles.muted}>{t("git.project_not_selected")}</p>
       )}
 
       {projectOpen && isRepo === false && (
         <div className={styles.gitInit}>
-          <p className={styles.muted}>このプロジェクトはGit管理下にありません。</p>
+          <p className={styles.muted}>{t("git.not_managed")}</p>
           <button
             type="button"
             className={styles.uploadButton}
             onClick={() => void runInit()}
             disabled={busy !== null}
           >
-            {busy === "init" ? "作成中…" : "Gitリポジトリを作る"}
+            {busy === "init" ? t("git.creating") : t("git.init.button")}
           </button>
           <p className={styles.muted}>
             {hasGitignore
-              ? "git init を実行します。.gitignore はすでにあるので、そのまま使います。"
-              : "git init を実行し、Unity・VRChat向けの .gitignore を作ります。"}
+              ? t("git.init.note_kept")
+              : t("git.init.note_create")}
             <br />
             最初のコミットは作りません（何を入れるかは、この一覧から選んでください）。
           </p>
         </div>
       )}
 
-      {isRepo === null && !error && <p className={styles.muted}>読み込み中…</p>}
+      {isRepo === null && !error && (
+        <p className={styles.muted}>{t("common.loading")}</p>
+      )}
 
       {isRepo && files.length === 0 && (
-        <p className={styles.muted}>変更されたファイルはありません。</p>
+        <p className={styles.muted}>{t("git.no_changes")}</p>
       )}
 
       {files.length > 0 && (
@@ -328,10 +318,13 @@ export function GitPanel() {
                 onChange={toggleAll}
                 disabled={busy !== null}
               />
-              <span>すべて選択</span>
+              <span>{t("git.select_all")}</span>
             </label>
             <span className={styles.fileRowMeta}>
-              {files.length}件中 {selected.size}件を選択
+              {t("git.selected_count", {
+                total: files.length,
+                selected: selected.size,
+              })}
             </span>
           </div>
 
@@ -357,7 +350,7 @@ export function GitPanel() {
                   </span>
                 </label>
                 <span className={styles.fileRowMeta}>
-                  <span className={styles.badge}>{STATUS_LABEL[f.status]}</span>
+                  <span className={styles.badge}>{statusLabel(f.status, t)}</span>
                 </span>
               </li>
             ))}
@@ -368,7 +361,7 @@ export function GitPanel() {
       {files.length > 0 && (
         <div className={styles.gitCommitForm}>
           <textarea
-            placeholder="コミットメッセージ"
+            placeholder={t("git.commit_message")}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             disabled={busy !== null}
@@ -380,14 +373,14 @@ export function GitPanel() {
             onClick={() => void commit()}
             disabled={busy !== null || selected.size === 0 || !message.trim()}
           >
-            選択した{selected.size}件をコミット
+            {t("git.commit_selected", { count: selected.size })}
           </button>
         </div>
       )}
 
       {branches.length > 0 && (
         <div className={styles.gitBranchList}>
-          <p className={styles.muted}>ブランチ</p>
+          <p className={styles.muted}>{t("git.branches")}</p>
           <ul className={styles.fileList}>
             {branches.map((b) => (
               <li key={b.name} className={styles.fileRow}>
@@ -395,10 +388,12 @@ export function GitPanel() {
                 <span className={styles.fileRowMeta}>
                   {b.current && (
                     <span className={`${styles.badge} ${styles.badgeCurrent}`}>
-                      現在
+                      {t("git.branch_current")}
                     </span>
                   )}
-                  {b.remote && <span className={styles.badge}>リモート</span>}
+                  {b.remote && (
+                    <span className={styles.badge}>{t("git.branch_remote")}</span>
+                  )}
                 </span>
               </li>
             ))}

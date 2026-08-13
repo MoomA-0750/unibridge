@@ -1,0 +1,150 @@
+/**
+ * 画面に文章として出るエラーの返し方。
+ *
+ * **backendは日本語を持たない**（S9・`dev/active/i18n/context.md` 5章）。
+ * コードと値を返し、**frontendが表示する時点の言語で訳す**。辞書は
+ * `packages/frontend/lib/i18n/` の1か所だけに置く。
+ *
+ * `error` に英語の文章も載せるのは、frontend以外の読み手（curl・`fetch`）と、
+ * frontendが知らないコードを受け取った時の落ちどころのため。
+ * **ここの英語は辞書ではない。** 画面に出るのはfrontendが訳した方で、
+ * この文面が出るのは「コードを知らない」時だけ。
+ *
+ * ログ行はこの仕組みに載せない（Q30）。Unityとvrc-getの生出力が
+ * そのまま混ざる場所なので、訳しても揃わない。
+ */
+
+/** frontendの辞書の `error.<code>` と対応する */
+export type ApiErrorCode =
+  | "project_not_selected"
+  | "project_not_found"
+  | "project_not_open"
+  | "not_a_git_repo"
+  | "already_git_repo"
+  | "outer_repo_tracks_project"
+  | "hierarchy_not_dumped"
+  | "inspector_not_dumped"
+  | "structural_edit_no_result"
+  | "parse_failed"
+  | "history_snapshot_missing"
+  | "unknown_phase"
+  | "unknown_build_target"
+  | "phase_result_missing"
+  | "no_target_gameobject"
+  | "no_target_prefab"
+  | "layout_save_failed"
+  | "bad_scope"
+  | "bad_body"
+  | "vrcget_missing"
+  | "layout_name_required"
+  | "layout_name_too_long"
+  | "layout_empty"
+  | "layout_too_large"
+  | "layout_duplicate"
+  | "layout_duplicate_advice"
+  | "layout_limit"
+  | "layout_not_found"
+  | "revert_no_snapshot"
+  | "revert_snapshot_gone"
+  | "revert_file_missing"
+  | "revert_already_at_state"
+  | "gitea_token_missing"
+  | "project_dir_exists"
+  | "vrcget_repo_list_failed"
+  | "registry_fetch_failed"
+  | "unity_start_failed"
+  | "revert_outside_project"
+  | "revert_blocked"
+  | "revert_reread_failed";
+
+export type ApiErrorParams = Record<string, string | number>;
+
+const MESSAGES: Record<ApiErrorCode, string> = {
+  project_not_selected: "No project is selected",
+  project_not_found: "Project not found",
+  project_not_open: "The project is not open",
+  not_a_git_repo: "Not a git repository",
+  already_git_repo: "{path} is already under git",
+  outer_repo_tracks_project:
+    "The outer repository {root} already tracks this project's files. " +
+    "Creating a repository here would leave the same files tracked by two repositories at once",
+  hierarchy_not_dumped: "The hierarchy has not been dumped yet. Run a refresh first.",
+  inspector_not_dumped: "The inspector has not been dumped yet. Select a GameObject.",
+  structural_edit_no_result:
+    "No result from the structural edit (it has not run yet, or Unity exited before writing the result)",
+  parse_failed: "Failed to parse {file}: {detail}",
+  history_snapshot_missing: "There is no snapshot for this operation",
+  unknown_phase: "Unknown phase: {phase}",
+  unknown_build_target: "Unknown buildTarget: {target}",
+  phase_result_missing: "No result for {phase} yet",
+  no_target_gameobject: "No target GameObject was given (select one in the hierarchy)",
+  no_target_prefab: "No target prefab instance was given",
+  layout_save_failed: "Could not save the layout to {path}: {detail}",
+  bad_scope: "scope must be manage or editor",
+  bad_body: "Could not read the request body",
+  vrcget_missing: "vrc-get was not found. {hint}",
+  layout_name_required: "Enter a name for the layout",
+  layout_name_too_long: "That name is too long (up to {max} characters)",
+  layout_empty: "The layout has no content",
+  layout_too_large: "The layout is too large ({kb}KB)",
+  layout_duplicate: "\u201c{name}\u201d already exists",
+  layout_duplicate_advice:
+    "\u201c{name}\u201d already exists. Use a different name, or overwrite that one",
+  layout_limit: "You can save up to {max} layouts. Delete one you no longer need",
+  layout_not_found: "That layout is gone",
+  revert_no_snapshot: "There is no snapshot for this operation \u2014 {detail}",
+  revert_snapshot_gone:
+    "The snapshot file is gone (it fell off the end of the retention limit)",
+  revert_file_missing:
+    "The target file is missing right now ({path}). Restoring it would regenerate its .meta and change the GUID",
+  revert_already_at_state: "The file is already in this state",
+  gitea_token_missing: "GITEA_TOKEN is not set",
+  project_dir_exists: "{name} already exists",
+  vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
+  registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
+  unity_start_failed: "Failed to start Unity (no pid)",
+  revert_outside_project: "That points outside the project: {path}",
+  revert_blocked: "Cannot revert: {reason}",
+  revert_reread_failed: "Could not re-read the restored file: {path}",
+};
+
+function fill(template: string, params?: ApiErrorParams): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in params ? String(params[name]) : whole,
+  );
+}
+
+export type ApiErrorBody = {
+  error: string;
+  code: ApiErrorCode;
+  params?: ApiErrorParams;
+};
+
+/** `return c.json(apiError("project_not_found"), 404)` の形で使う */
+export function apiError(
+  code: ApiErrorCode,
+  params?: ApiErrorParams,
+): ApiErrorBody {
+  return { error: fill(MESSAGES[code], params), code, params };
+}
+
+/**
+ * コードを持つエラー。throwしてルータの `onError` で拾う用。
+ *
+ * `message` は英語（`MESSAGES` から作る）。ログにもこれが出るので、
+ * 日本語で書いてしまうと**backendのログだけ言語が混ざる**。
+ */
+export class CodedError extends Error {
+  constructor(
+    readonly code: ApiErrorCode,
+    readonly params?: ApiErrorParams,
+  ) {
+    super(fill(MESSAGES[code], params));
+    this.name = "CodedError";
+  }
+
+  body(): ApiErrorBody {
+    return { error: this.message, code: this.code, params: this.params };
+  }
+}

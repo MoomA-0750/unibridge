@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { UiError } from "@/lib/i18n";
 import type { PanelId, PanelSpec } from "../components/panels";
 import type { LayoutScope } from "@/lib/types";
 
@@ -76,7 +77,7 @@ export function PanelHostProvider({
     const actions = actionsRef.current;
     // 預かっていない＝dockviewがまだ居ない。黙って何もしないと
     // 「押したのに何も起きない」になるので、理由を投げる
-    if (!actions) throw new Error("画面の準備ができていません");
+    if (!actions) throw new UiError("panel_host.not_ready");
     actions.applyLayout(grid);
   }, []);
 

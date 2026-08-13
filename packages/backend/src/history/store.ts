@@ -1,4 +1,10 @@
 import crypto from "crypto";
+import {
+  CodedError,
+  apiError,
+  type ApiErrorCode,
+  type ApiErrorParams,
+} from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
@@ -442,6 +448,9 @@ export type HistoryRevertability = {
   canRevert: boolean;
   /** 巻き戻せない理由（canRevert=false のときだけ）。押せないボタンを黙って置かない */
   blockedReason: string | null;
+  /** frontendが訳すためのコード（`blockedReason` はその落ちどころ） */
+  blockedCode?: ApiErrorCode;
+  blockedParams?: ApiErrorParams;
   /** 巻き戻すと失う変更の件数（**その操作自身も含む**） */
   discardedChanges: number;
   /** 失う変更の中に、unibridge以外からの変更をまたぐものがある */
@@ -497,29 +506,36 @@ function describeRevertability(
     alreadyAtThisState: currentSha !== null && currentSha === entry.sha256Before,
   };
 
-  const blocked = (reason: string): HistoryRevertability => ({
+  /**
+   * 断る理由は**コードで返す**（S9）。`blockedReason` は英語の落ちどころで、
+   * 画面に出るのはfrontendが訳した方（`error.<code>` を引く）。
+   * 理由は**それだけで読める短い文**にする（画面側が「巻き戻せません: 」を付ける）
+   */
+  const blocked = (
+    code: ApiErrorCode,
+    params?: ApiErrorParams,
+  ): HistoryRevertability => ({
     ...base,
     canRevert: false,
-    blockedReason: reason,
+    blockedReason: apiError(code, params).error,
+    blockedCode: code,
+    blockedParams: params,
   });
 
-  // 理由は**それだけで読める短い文**にする（画面側が「巻き戻せません: 」を付ける）
   if (!entry.snapshot) {
-    return blocked(
-      `この操作の控えがありません — ${entry.snapshotError ?? "理由は記録されていません"}`,
-    );
+    return blocked("revert_no_snapshot", {
+      detail: entry.snapshotError ?? "no reason was recorded",
+    });
   }
   if (!fs.existsSync(path.join(projectDir(projectId), entry.snapshot))) {
-    return blocked("控えのファイルが残っていません（保持数の上限を超えて消えました）");
+    return blocked("revert_snapshot_gone");
   }
   if (currentSha === null) {
     // 書き戻すと `.meta` が再生成され、GUIDが変わって参照が壊れる
-    return blocked(
-      `対象ファイルがいま見つかりません（${entry.assetPath}）。書き戻すと .meta が再生成されGUIDが変わります`,
-    );
+    return blocked("revert_file_missing", { path: entry.assetPath ?? "" });
   }
   if (base.alreadyAtThisState) {
-    return blocked("いまのファイルはすでにこの状態です");
+    return blocked("revert_already_at_state");
   }
 
   return { ...base, canRevert: true, blockedReason: null };
@@ -586,12 +602,12 @@ export function planRevert(
 
   const abs = path.resolve(projectPath, entry.assetPath);
   if (!insideProject(projectPath, abs)) {
-    throw new Error(`プロジェクトの外を指しています: ${entry.assetPath}`);
+    throw new CodedError("revert_outside_project", { path: entry.assetPath ?? "" });
   }
 
   const revertability = describeRevertability(projectId, all, entry, sha256File(abs));
   if (!revertability.canRevert) {
-    throw new Error(`巻き戻せません: ${revertability.blockedReason}`);
+    throw new CodedError("revert_blocked", { reason: revertability.blockedReason ?? "" });
   }
 
   return {
@@ -621,7 +637,7 @@ export function revertToEntry(
   expectedCurrentSha256: string | null,
 ): { assetPath: string; restoredSha256: string; discardedChanges: number } {
   const project = getCurrentProject();
-  if (!project) throw new Error("プロジェクトが開かれていません");
+  if (!project) throw new CodedError("project_not_open");
 
   const plan = planRevert(project.id, project.path, entryId);
 
@@ -636,7 +652,7 @@ export function revertToEntry(
 
   const restored = sha256File(plan.absPath);
   if (restored === null) {
-    throw new Error(`書き戻したファイルを読み直せませんでした: ${plan.assetPath}`);
+    throw new CodedError("revert_reread_failed", { path: plan.assetPath });
   }
   if (restored !== plan.entry.sha256Before) {
     // 控えのsha256は記録と一致するはず。ずれたら黙って成功にしない

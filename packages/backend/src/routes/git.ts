@@ -18,14 +18,13 @@ export const gitRouter = new Hono();
 
 // ProjectNotOpenError を 409 に変換するミドルウェア
 gitRouter.onError((err, c) => {
-  if (err instanceof ProjectNotOpenError) {
-    return c.json({ error: err.message }, 409);
-  }
   if (
+    err instanceof ProjectNotOpenError ||
     err instanceof local.AlreadyGitRepoError ||
     err instanceof local.OuterRepoTracksProjectError
   ) {
-    return c.json({ error: err.message }, 409);
+    // 文面はfrontendが訳す。ここはコードと値を返すだけ
+    return c.json(err.body(), 409);
   }
   // Gitの失敗（衝突・認証・非fast-forward）は理由が本体なので集約ログに残す
   pushLog("git", `[失敗] ${err instanceof Error ? err.message : String(err)}`, "error");

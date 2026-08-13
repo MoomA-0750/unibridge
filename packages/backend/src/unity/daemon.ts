@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { CodedError } from "../api-errors";
 import fs from "fs";
 import net from "net";
 import os from "os";
@@ -309,7 +310,7 @@ async function launch(
     detached: isLinux,
   });
 
-  if (!proc.pid) throw new Error("Unityの起動に失敗しました（pidを取得できませんでした）");
+  if (!proc.pid) throw new CodedError("unity_start_failed");
   const launcherPid = proc.pid;
   proc.unref();
 

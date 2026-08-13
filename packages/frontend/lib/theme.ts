@@ -16,11 +16,8 @@ export function isThemeChoice(v: unknown): v is ThemeChoice {
   return v === "system" || v === "light" || v === "dark";
 }
 
-export const THEME_LABEL: Record<ThemeChoice, string> = {
-  system: "端末に合わせる",
-  light: "ライト",
-  dark: "ダーク",
-};
+// 選択肢の名前は辞書（`lib/i18n`）に置く。ここに文字列で持つと、
+// 言語を切り替えても**モジュールを読み込んだ時の言語のまま**残る
 
 /**
  * 描画前に `<html data-theme>` を立てるスクリプト。

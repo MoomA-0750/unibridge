@@ -1,4 +1,5 @@
 import fs from "fs";
+import { CodedError, type ApiErrorCode, type ApiErrorParams } from "../api-errors";
 import path from "path";
 import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";
@@ -46,12 +47,13 @@ const MAX_PER_SCOPE = 50;
 const MAX_NAME_LENGTH = 60;
 
 /** 呼び出し側がHTTPステータスに直せるように、理由を型で持つ */
-export class LayoutStoreError extends Error {
+export class LayoutStoreError extends CodedError {
   constructor(
     readonly kind: "invalid" | "notFound" | "conflict",
-    message: string
+    code: ApiErrorCode,
+    params?: ApiErrorParams
   ) {
-    super(message);
+    super(code, params);
     this.name = "LayoutStoreError";
   }
 }
@@ -132,27 +134,25 @@ function newId(existing: SavedLayout[]): string {
 function normalizeName(raw: unknown): string {
   const name = typeof raw === "string" ? raw.trim() : "";
   if (name === "") {
-    throw new LayoutStoreError("invalid", "レイアウトの名前を入れてください");
+    throw new LayoutStoreError("invalid", "layout_name_required");
   }
   if (name.length > MAX_NAME_LENGTH) {
-    throw new LayoutStoreError(
-      "invalid",
-      `名前が長すぎます（${MAX_NAME_LENGTH}文字まで）`
-    );
+    throw new LayoutStoreError("invalid", "layout_name_too_long", {
+      max: MAX_NAME_LENGTH,
+    });
   }
   return name;
 }
 
 function checkGrid(grid: unknown): void {
   if (typeof grid !== "object" || grid === null) {
-    throw new LayoutStoreError("invalid", "レイアウトの中身がありません");
+    throw new LayoutStoreError("invalid", "layout_empty");
   }
   const size = Buffer.byteLength(JSON.stringify(grid), "utf-8");
   if (size > MAX_GRID_BYTES) {
-    throw new LayoutStoreError(
-      "invalid",
-      `レイアウトが大きすぎます（${Math.round(size / 1024)}KB）`
-    );
+    throw new LayoutStoreError("invalid", "layout_too_large", {
+      kb: Math.round(size / 1024),
+    });
   }
 }
 
@@ -181,16 +181,10 @@ export function createLayout(input: {
   const store = load();
   const sameScope = store.layouts.filter((l) => l.scope === input.scope);
   if (sameScope.some((l) => l.name === name)) {
-    throw new LayoutStoreError(
-      "conflict",
-      `「${name}」はもうあります。別の名前にするか、そちらを上書き保存してください`
-    );
+    throw new LayoutStoreError("conflict", "layout_duplicate_advice", { name });
   }
   if (sameScope.length >= MAX_PER_SCOPE) {
-    throw new LayoutStoreError(
-      "invalid",
-      `保存できるレイアウトは${MAX_PER_SCOPE}件までです。いらないものを消してください`
-    );
+    throw new LayoutStoreError("invalid", "layout_limit", { max: MAX_PER_SCOPE });
   }
 
   const layout: SavedLayout = {
@@ -219,7 +213,7 @@ export function updateLayout(
   const store = load();
   const target = store.layouts.find((l) => l.id === id);
   if (!target) {
-    throw new LayoutStoreError("notFound", "そのレイアウトはもうありません");
+    throw new LayoutStoreError("notFound", "layout_not_found");
   }
 
   if (input.name !== undefined) {
@@ -229,7 +223,7 @@ export function updateLayout(
         (l) => l.id !== id && l.scope === target.scope && l.name === name
       )
     ) {
-      throw new LayoutStoreError("conflict", `「${name}」はもうあります`);
+      throw new LayoutStoreError("conflict", "layout_duplicate", { name });
     }
     target.name = name;
   }
@@ -244,7 +238,7 @@ export function deleteLayout(id: string): void {
   const store = load();
   const rest = store.layouts.filter((l) => l.id !== id);
   if (rest.length === store.layouts.length) {
-    throw new LayoutStoreError("notFound", "そのレイアウトはもうありません");
+    throw new LayoutStoreError("notFound", "layout_not_found");
   }
   save({ layouts: rest });
 }

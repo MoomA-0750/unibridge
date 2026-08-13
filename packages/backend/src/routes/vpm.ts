@@ -96,10 +96,10 @@ async function withWatcherPaused<T>(
 
 // ProjectNotOpenError / VrcgetMissingError を 409 に変換、その他は 500 でメッセージを返す
 vpmRouter.onError((err, c) => {
-  if (err instanceof ProjectNotOpenError) return c.json({ error: err.message }, 409);
+  if (err instanceof ProjectNotOpenError) return c.json(err.body(), 409);
   // 「操作に失敗した」ではなく「前提が揃っていない」。画面は導入の案内を出す
   if (err instanceof VrcgetMissingError) {
-    return c.json({ error: err.message, vrcgetMissing: true }, 409);
+    return c.json({ ...err.body(), vrcgetMissing: true }, 409);
   }
   reportLog("vpm", `[VPM] error: ${err instanceof Error ? err.stack ?? err.message : err}`, "error");
   return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);

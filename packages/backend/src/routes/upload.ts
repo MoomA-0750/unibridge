@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
@@ -106,19 +107,19 @@ uploadRouter.post("/execute", zValidator("json", executeSchema), async (c) => {
 uploadRouter.get("/result/:phase", (c) => {
   const phase = c.req.param("phase");
   if (phase !== "prepare" && phase !== "execute" && phase !== "delete-record") {
-    return c.json({ error: `未知のphaseです: ${phase}` }, 400);
+    return c.json(apiError("unknown_phase", { phase }), 400);
   }
 
   // executeはプラットフォームごとに結果が分かれる
   const buildTarget =
     phase === "execute" ? (c.req.query("buildTarget") ?? "Win64") : undefined;
   if (buildTarget && !UPLOAD_BUILD_TARGETS.includes(buildTarget as never)) {
-    return c.json({ error: `未知のbuildTargetです: ${buildTarget}` }, 400);
+    return c.json(apiError("unknown_build_target", { target: buildTarget }), 400);
   }
 
   const result = readUploadResult(phase, buildTarget);
   if (!result) {
-    return c.json({ error: `${phase} の結果がまだありません` }, 404);
+    return c.json(apiError("phase_result_missing", { phase }), 404);
   }
   return c.json(result);
 });

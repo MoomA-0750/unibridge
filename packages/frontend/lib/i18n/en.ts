@@ -1,0 +1,783 @@
+/**
+ * 英語の辞書。
+ *
+ * **キーの正は `ja.ts`。** ここは `Record<keyof typeof ja, string>` で受けるので、
+ * 足りないキーがあると `tsc --noEmit` が落ちる。
+ */
+
+import type { ja } from "./ja";
+
+export const en: Record<keyof typeof ja, string> = {
+  // 共通
+  "common.loading": "Loading…",
+  "common.retry": "Retry",
+  "common.cancel": "Cancel",
+  "common.close": "Close",
+  "common.select_project_first": "Select a project first.",
+
+  // ヘッダ
+  "header.current": "Current:",
+  "header.no_project": "No project selected",
+  "header.back_to_projects": "← Projects",
+
+  // パネルの名前
+  "panel.project": "Projects",
+  "panel.files": "Files",
+  "panel.vpm": "Packages (VPM)",
+  "panel.git": "Git",
+  "panel.preview": "Preview",
+  "panel.hierarchy": "Hierarchy",
+  "panel.upload": "Upload",
+  "panel.history": "History",
+  "panel.logs": "Logs",
+  "panel.settings": "Settings",
+
+  "panel_menu.button": "Panels",
+  "panel_tab.fallback": "Panel",
+  "panel_tab.close": "Close {name}",
+
+  // エラー表示
+  "error.title.api": "API error (HTTP {status})",
+  "error.title.offline": "Cannot reach the backend",
+  "error.title.unexpected": "Unexpected error",
+  "error.unreachable":
+    "Could not reach the backend ({path}). Check that the backend is running.",
+
+  "error.with_hint": "{message} ({hint})",
+
+  "error.hint.409": "The project may not be open",
+  "error.hint.404": "Not found",
+  "error.hint.502": "The backend cannot reach an external service (Gitea, etc.)",
+  "error.hint.500": "The backend failed to process the request",
+
+  // backendが返すエラーコード
+  "error.project_not_selected": "No project is selected",
+  "error.project_not_found": "Project not found",
+  "error.project_not_open": "The project is not open",
+  "error.not_a_git_repo": "Not a git repository",
+  "error.already_git_repo": "{path} is already under git",
+  "error.outer_repo_tracks_project":
+    "The outer repository {root} already tracks this project's files. Creating a repository here would leave the same files tracked by two repositories at once",
+  "error.hierarchy_not_dumped":
+    "The hierarchy has not been dumped yet. Run a refresh first.",
+  "error.inspector_not_dumped":
+    "The inspector has not been dumped yet. Select a GameObject.",
+  "error.structural_edit_no_result":
+    "No result from the structural edit (it has not run yet, or Unity exited before writing the result)",
+  "error.parse_failed": "Failed to parse {file}: {detail}",
+  "error.history_snapshot_missing": "There is no snapshot for this operation",
+  "error.unknown_phase": "Unknown phase: {phase}",
+  "error.unknown_build_target": "Unknown buildTarget: {target}",
+  "error.phase_result_missing": "No result for {phase} yet",
+  "error.no_target_gameobject":
+    "No target GameObject was given (select one in the hierarchy)",
+  "error.no_target_prefab": "No target prefab instance was given",
+  "error.layout_save_failed": "Could not save the layout to {path}: {detail}",
+  "error.bad_scope": "scope must be manage or editor",
+  "error.bad_body": "Could not read the request body",
+  "error.vrcget_missing": "vrc-get was not found. {hint}",
+  "error.layout_name_required": "Enter a name for the layout",
+  "error.layout_name_too_long": "That name is too long (up to {max} characters)",
+  "error.layout_empty": "The layout has no content",
+  "error.layout_too_large": "The layout is too large ({kb}KB)",
+  "error.layout_duplicate": "“{name}” already exists",
+  "error.layout_duplicate_advice":
+    "“{name}” already exists. Use a different name, or overwrite that one",
+  "error.layout_limit":
+    "You can save up to {max} layouts. Delete one you no longer need",
+  "error.layout_not_found": "That layout is gone",
+
+  // 設定パネル
+  "settings.vpm.heading": "VPM repositories",
+  "settings.vpm.note":
+    "Where packages come from. Packages from a repository that is not listed here cannot be compared against the latest version, so they show up as \u201ccannot check for updates\u201d. Repositories already registered in ALCOM/VCC appear here as-is (the settings file is shared).",
+  "settings.vpm.source.builtin": "built-in",
+  "settings.vpm.unregister": "Remove",
+  "settings.vpm.url_placeholder":
+    "Repository URL (e.g. https://vpm.anatawa12.com/vpm.json)",
+  "settings.vpm.name_placeholder": "Display name (optional)",
+  "settings.vpm.add": "Add",
+  "settings.vpm.checking": "Checking the repository (fetching its JSON)\u2026",
+  "settings.vpm.add_failed": "Could not add the repository",
+
+  "settings.theme.heading": "Theme",
+  "theme.system": "Match device",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "settings.device_only":
+    "Saved on this device (this browser) only. You can choose differently on your phone and your PC.",
+
+  "settings.language.heading": "Language",
+  "language.system": "Match device",
+  "language.ja": "\u65e5\u672c\u8a9e",
+  "language.en": "English",
+
+  "settings.controls.heading": "Preview camera controls",
+  "controls.simple": "Simple",
+  "controls.unity": "Unity-like",
+  "controls.hint.simple":
+    "Drag to orbit / wheel or pinch to zoom / Shift or two fingers to pan",
+  "controls.hint.unity":
+    "Alt+drag to orbit / right-drag to look around / middle-drag to pan / WASD to move",
+  "settings.controls.touch_note":
+    "With touch, either choice gives you one finger to orbit and two fingers to zoom and pan (modifier keys and WASD are not available).",
+
+  "settings.projects.heading": "Projects and Unity",
+  "settings.storage.heading": "Where unibridge keeps its data",
+  "settings.daemon.heading": "Resident Unity",
+  "settings.daemon.enabled":
+    "Unity exits automatically after {minutes} minutes without activity, freeing its memory. It also exits when packages are updated or the project changes.",
+  "settings.daemon.disabled":
+    "Keeping Unity resident is disabled. Unity is restarted for every operation (about 25 seconds each).",
+  "settings.daemon.default_suffix": " (default)",
+
+  "settings.tools.heading": "Package manager",
+  "settings.tools.vrcget_missing":
+    "vrc-get was not found. Listing, updating and installing packages, and registering VPM repositories, will not work until vrc-get is installed (instructions are above).",
+  "settings.tools.registry_location": "Repositories are registered here (shared with ALCOM/VCC):",
+
+  "settings.readonly_note.before":
+    "The values above cannot be changed from this screen. To change them, edit the backend\u2019s",
+  "settings.readonly_note.after": "and restart the backend.",
+  "settings.readonly.not_found": "not found",
+  "settings.readonly.origin_default": "default",
+
+  "settings.item.projectsRoot": "Where projects are looked for",
+  "settings.item.projectsRoot.note":
+    "Unity projects directly under this directory appear in the list. Changing it replaces the whole project list and breaks the links to history and thumbnails.",
+  "settings.item.unityEditorPath": "Unity Editor",
+  "settings.item.configDir": "Settings and data",
+  "settings.item.stateFile": "Selected project, etc.",
+  "settings.item.historyDir": "Operation history",
+  "settings.item.thumbnailsDir": "Thumbnails",
+
+  // vrc-getの導入の案内
+  "vrcget.title": "vrc-get was not found",
+  "vrcget.why":
+    "Listing, updating and installing packages, and registering VPM repositories, all go through vrc-get. unibridge cannot stand in for it, so this screen will not work until vrc-get is installed.",
+  "vrcget.how": "Install it in one of these two ways.",
+  "vrcget.releases_before": " binary on your PATH (or in ",
+  "vrcget.releases_after": ")",
+  "vrcget.shared_note":
+    "Repositories already registered in ALCOM/VCC work as-is once vrc-get is installed (the settings file is shared).",
+  "vrcget.rechecking": "Checking\u2026",
+  "vrcget.recheck": "I installed it \u2014 check again",
+  "vrcget.still_missing":
+    "Still not found. Check that it is on the PATH of the machine running the backend (if you are viewing this from a phone, it needs to be installed on the backend machine, not the phone).",
+
+  // プレビュー
+  "preview.no_scenes": "No scenes found",
+  "preview.capturing": "Capturing\u2026",
+  "preview.capture": "Capture",
+  "preview.stream_stop": "Stop stream",
+  "preview.stream_start": "Stream",
+  "preview.frame_content": "Frame content",
+  "preview.capturing_activity": "Capturing\u2026",
+  "preview.alt": "Preview",
+  "preview.not_captured": "Nothing captured yet.",
+  "preview.starting_stream": "Starting the stream\u2026",
+  "preview.auto_recapture": "Re-capture automatically after edits",
+  "preview.paused": " \u2014 paused while not visible",
+  "preview.stats": " \u2014 {fps}fps, {kbps}KB/s",
+  "preview.measuring": " \u2014 measuring\u2026",
+
+  // ログパネル
+  "log.source.vpm": "Packages",
+  "log.source.upload": "Upload",
+  "log.source.project": "Project",
+  "log.source.history": "History",
+  "log.source.system": "Server",
+  "log.search": "Search logs",
+  "log.errors_only": "Errors and warnings only",
+  "log.clear": "Clear",
+  "log.dropped":
+    "{dropped} older lines are gone because the limit ({capacity} lines) was exceeded.",
+  "log.gaps": "Some lines from before the reconnect are missing.",
+  "log.disconnected": "The log stream is disconnected (it will reconnect automatically).",
+  "log.empty": "No logs yet. They appear here as you work with Unity and packages.",
+  "log.no_match": "No logs match the filter (of {total} lines).",
+
+  // プロジェクトパネル
+  "project.count": "{count}",
+  "project.reload": "Reload",
+  "project.none":
+    "No Unity projects were found under PROJECTS_ROOT. Check the backend\u2019s PROJECTS_ROOT setting (only directories containing Assets/ are listed).",
+  "project.current": "current",
+  "project.switching": "switching\u2026",
+  "project.will_prepare": "prepared when selected",
+  "project.has_git": "git",
+  "project.no_git": "no git",
+  "project.updated": "updated {date}",
+  "project.tools_failed.before":
+    "The Unity-side script could not be installed automatically, so this project cannot be opened in Unity. Check the backend logs for the reason, or copy unibridge\u2019s",
+  "project.tools_failed.middle": "to",
+  "project.tools_failed.after": "by hand.",
+  "project.open_in_unity": "Open in Unity",
+  "project.upload_tools_missing":
+    "could not be installed, so uploading to VRChat is unavailable (everything else works).",
+  "project.not_found": "Project not found: {id}",
+  "project.editing_in_unity": "Editing in Unity:",
+
+  // 常駐Unityの状態
+  "unity.stopped": "stopped",
+  "unity.starting": "starting\u2026",
+  "unity.stopping": "stopping\u2026",
+  "unity.running": "running",
+  "unity.unknown": "unknown",
+  "unity.title_running": "Unity is running for {name}",
+  "unity.title": "Resident Unity status",
+
+  // ファイル・実行中の表示
+  "files.empty": "This directory is empty.",
+  "activity.open_logs": "Open logs",
+  "activity.running": "Running\u2026",
+  "activity.watch_logs": "Watch progress in the logs",
+  "activity.see_logs": "See details in the logs",
+
+  // レイアウトのメニュー
+  "layout.menu.button": "Layout",
+  "layout.menu.title_applied": "In use: {name}",
+  "layout.menu.title": "Saved layouts",
+  "layout.applied_prefix": "In use:",
+  "layout.applied_note":
+    "Rearranging panels does not change what is saved until you press Overwrite.",
+  "layout.none_applied": "Default layout (no saved layout in use)",
+  "layout.empty": "No layouts saved yet.",
+  "layout.confirm_delete": "Delete \u201c{name}\u201d?",
+  "layout.delete": "Delete",
+  "layout.delete_cancel": "Cancel",
+  "layout.in_use": "in use \u00b7 ",
+  "layout.width_unknown": "width unknown",
+  "layout.width": "width {width}px",
+  "layout.overwrite": "Overwrite",
+  "layout.overwrite_title": "Replace this layout with the current arrangement",
+  "layout.delete_aria": "Delete {name}",
+  "layout.delete_title": "Delete this layout",
+  "layout.name_placeholder": "Name the current arrangement and save",
+  "layout.save": "Save",
+  "layout.reset": "Back to the default layout",
+  "layout.saved": "Saved \u201c{name}\u201d",
+  "layout.overwritten": "Overwrote \u201c{name}\u201d with the current arrangement",
+  "layout.deleted": "Deleted \u201c{name}\u201d (the current arrangement is unchanged)",
+  "layout.grid_unreadable": "Could not read the current layout",
+  "layout.apply_failed": "Could not apply the layout: {detail}",
+  "layout.reject.unreadable": "Could not read this layout",
+  "layout.reject.empty": "This layout has no panels in it",
+  "layout.reject.unknown_panels": "It contains panels this screen does not have ({types})",
+
+  // Gitパネル
+  "git.status.modified": "modified",
+  "git.status.added": "added",
+  "git.status.deleted": "deleted",
+  "git.status.renamed": "renamed",
+  "git.status.untracked": "untracked",
+  "git.status.staged": "staged",
+  "git.status.conflict": "conflict",
+  "git.status.other": "other",
+  "git.init.done": "Created a git repository (branch: {branch}).",
+  "git.init.gitignore_created": "A .gitignore was created too.",
+  "git.init.gitignore_kept": "A .gitignore already existed, so it was left alone.",
+  "git.init.no_commit_yet": "There is no first commit yet.",
+  "git.committed": "Committed: {hash}",
+  "git.no_project": "No project selected",
+  "git.not_a_repo": "Not a git repository",
+  "git.branch": "Branch: {branch}",
+  "git.remotes": " / remotes: {names}",
+  "git.creating": "Creating\u2026",
+  "git.init.here": "Create a repository for this project",
+  "git.init.button": "Create a git repository",
+  "git.not_managed": "This project is not under git.",
+  "git.init.note_kept":
+    "Runs git init. A .gitignore already exists, so it is used as-is.",
+  "git.init.note_create":
+    "Runs git init and creates a .gitignore for Unity and VRChat.",
+  "git.no_changes": "No changed files.",
+  "git.select_all": "Select all",
+  "git.selected_count": "{selected} of {total} selected",
+  "git.commit_message": "Commit message",
+  "git.commit_selected": "Commit {count} selected",
+  "git.branches": "Branches",
+  "git.branch_current": "current",
+  "git.branch_remote": "remote",
+  "git.project_not_selected":
+    "No project is selected. Pick one in the projects panel and its changes will show up here.",
+
+  // 外側にリポジトリがある時
+  "git.outer.warn.before":
+    "This project has no repository of its own. It is showing the outer",
+  "git.outer.warn.after":
+    ", so the list below also includes files from outside the project.",
+  "git.outer.tracked.before":
+    "This project\u2019s files are already tracked by the outer repository, so a repository cannot be created here (the same files would end up tracked by two repositories at once, and this project\u2019s",
+  "git.outer.tracked.after": "would not apply to the outer one).",
+  "git.outer.ignored":
+    "The outer repository is set to ignore this project, so creating a repository here does not affect it.",
+  "git.outer.plain.before":
+    "The outer repository does not track this project\u2019s files yet, so you can create one. Note that afterwards,",
+  "git.outer.plain.strong":
+    "from the outer repository this project becomes a single empty container",
+  "git.outer.plain.middle":
+    " (anyone who clones the outer repository will not get these files).",
+  "git.outer.plain.add_before":
+    "Also, until you make the first commit here, running",
+  "git.outer.plain.add_after": "in the outer repository will fail.",
+
+  // その他
+  "capture.failed": "The capture job failed",
+  "job.stream_disconnected": "The job progress stream was disconnected",
+  "panel_host.not_ready": "The screen is not ready yet",
+
+  // VPMパネル
+  "vpm.health.folder-missing": "missing on disk",
+  "vpm.health.folder-empty": "empty",
+  "vpm.health.no-package-json": "not recognized",
+  "vpm.health.version-mismatch": "version mismatch",
+  "vpm.health.no-registry": "cannot check updates",
+  "vpm.failed": "The operation failed",
+  "vpm.summary": "{installed} installed / {updatable} updatable",
+  "vpm.summary.unresolved": " / {count} unmatched",
+  "vpm.summary.problems": " / {count} with problems",
+  "vpm.update_registries": "Update registries",
+  "vpm.update_all": "Update all",
+  "vpm.view.installed": "Installed",
+  "vpm.view.catalog": "Add",
+  "vpm.package_id_placeholder": "Package ID (e.g. com.vrchat.avatars)",
+  "vpm.install": "Install",
+  "vpm.unresolved_hint":
+    "{count} packages cannot be compared against the latest version because their repository is not registered.",
+  "vpm.open_settings": "Add a repository in Settings",
+  "vpm.problems_title": "{count} packages have problems",
+  "vpm.problems_hint":
+    "The manifest already lists them as installed, so pressing \u201cInstall\u201d will not fix this. Remove them first and install again (the registry that publishes the package must be registered).",
+  "vpm.removing": "Removing {id}\u2026",
+  "vpm.installing": "Applying {id}\u2026",
+  "vpm.refreshing": "Updating repository information\u2026",
+  "vpm.none_installed": "No packages are installed.",
+  "vpm.update_available": "update available",
+  "vpm.update": "Update",
+  "vpm.remove": "Remove",
+
+  // 「追加」（カタログ）
+  "vpm.catalog.installed_n": "Added {count} packages.",
+  "vpm.catalog.installed_deps": "{ids} came along as dependencies.",
+  "vpm.catalog.install_failed": "The install failed",
+  "vpm.catalog.partial": "{count} were added.",
+  "vpm.catalog.search": "Search by name, ID or description",
+  "vpm.catalog.all_registries": "All repositories",
+  "vpm.catalog.count_unknown": " (unreadable)",
+  "vpm.catalog.count": " ({count})",
+  "vpm.catalog.installing": "Installing {count} packages\u2026",
+  "vpm.catalog.empty": "No packages found in the registered repositories.",
+  "vpm.catalog.no_match": "No packages match.",
+  "vpm.catalog.no_match_uninstalled": "No uninstalled packages match.",
+  "vpm.catalog.already_installed": "Already installed",
+
+  "vpm.catalog.show_installed": "Show installed too",
+  "vpm.catalog.unreadable":
+    "Could not read {names}. The list below does not include packages from that repository ({detail}).",
+
+  // アップロード（共通の進行の知らせ）
+  "upload.platform_join": " and ",
+  "upload.notice.preparing":
+    "Starting the pre-flight check (read-only \u2014 nothing is created on VRChat). It takes about 30 seconds, including starting Unity\u2026",
+  "upload.no_result": "Unity did not return a result",
+  "upload.estimate": "about {minutes} minutes",
+  "upload.notice.overwrite":
+    "Overwriting \u201c{name}\u201d on {platforms}. Building and uploading takes {estimate}\u2026",
+  "upload.notice.create":
+    "Creating a new avatar on {platforms}. Building and uploading takes {estimate}\u2026",
+  "upload.failed": "The upload failed",
+  "upload.notice.cancelled": "Upload cancelled (nothing was created on VRChat)",
+
+  // 履歴パネル
+  "history.job.apply-edit": "Value edit",
+  "history.job.structural-edit": "Structural change",
+  "history.job.upload-execute": "Upload",
+  "history.job.history-revert": "Revert",
+  "history.detail.apply-edit": "Edited {count} properties",
+  "history.detail.add-prefab": "Added a prefab: {path}",
+  "history.detail.delete-gameobject": "Deleted a GameObject",
+  "history.detail.revert-removed-gameobject": "Restored one hidden GameObject",
+  "history.detail.revert-removed-component": "Restored one hidden component",
+  "history.detail.upload-execute": "Uploaded to VRChat ({targets})",
+  "history.detail.history-revert":
+    "Reverted to just before {at} (discarding {count} changes)",
+  "history.detail.lost_record": "an operation no longer recorded",
+  "history.unknown_file": "(file unknown)",
+  "history.revert_job_failed": "The revert job failed",
+  "history.blocked": "Cannot revert: {reason}",
+  "history.revert_button": "Revert to just before this",
+  "history.revert_confirm_title": "This restores {file} to just before this operation.",
+  "history.revert_confirm_before": "This operation and every later change to this file \u2014",
+  "history.revert_confirm_strong": "{count} changes \u2014 will be lost",
+  "history.revert_confirm_after": " (reverting works one file at a time).",
+  "history.revert_keeps_snapshot":
+    "The current state is kept as this revert\u2019s snapshot, so you can come back to it from the revert entry.",
+  "history.warn_drifted":
+    "The current {file} contains changes made outside unibridge (there is no snapshot for them, so they are lost too).",
+  "history.warn_chain_broken":
+    "Some of the changes being lost span edits made outside unibridge.",
+  "history.reverting": "Reverting\u2026",
+  "history.revert": "Revert",
+  "history.fact.target": "File",
+  "history.fact.target_unknown": "could not be determined",
+  "history.fact.operation": "Operation",
+  "history.fact.job": "Job",
+  "history.fact.job_ok": "succeeded",
+  "history.fact.job_failed": "failed",
+  "history.fact.before": "Before",
+  "history.fact.after": "After",
+  "history.edits_truncated": "(some edits are not shown)",
+  "history.deleted_target": "Deleted: {id}",
+  "history.reverted_target": "Restored: {id} (prefab instance: {instance})",
+  "history.instance_root": "(root)",
+  "history.failure_reason": "Reason for failure: {reason}",
+  "history.download_snapshot": "Download the file as it was before this operation",
+  "history.no_snapshot": "No snapshot: {reason}",
+  "history.no_snapshot_reason_unknown": "no reason was recorded",
+  "history.reverted_notice": "Reverted {path}.",
+  "history.reverted_refetch": "The hierarchy will be re-fetched.",
+  "history.reverted_recapture": "The preview will be re-captured too.",
+  "history.reverted_no_recapture":
+    "Auto re-capture is off, so the preview will not be re-captured.",
+  "history.reverted_manage_screen":
+    "This screen does not re-fetch the preview or hierarchy (press Refresh on the Unity editing screen, or reopen it).",
+  "history.loading": "Fetching\u2026",
+  "history.refresh": "Refresh",
+  "history.newest_first": "Newest first",
+  "history.count": " \u00b7 {count} entries (limit {max})",
+  "history.intro_before":
+    "Every value edit, prefab addition, GameObject deletion and upload snapshots the scene or prefab as it was just before. Open a row and you can",
+  "history.intro_strong1": "revert to that point",
+  "history.intro_middle": ". ",
+  "history.intro_strong2": "Reverting works one file at a time",
+  "history.intro_after":
+    ", so reverting to just before an operation also discards every later change to that file.",
+  "history.empty": "Nothing recorded yet.",
+  "history.badge.failed": "failed",
+  "history.badge.unchanged": "file unchanged",
+  "history.badge.no_snapshot": "no snapshot",
+  "history.badge.chain_broken": "changed outside unibridge just before this",
+  "history.badge.drifted_after": "changed outside unibridge after this",
+
+  "app.description": "Remote web client for editing Unity avatars",
+
+  // Hierarchy / Inspector
+  "hierarchy.job.hierarchy_dump_failed": "The hierarchy dump job failed",
+  "hierarchy.job.inspector_failed": "The inspector dump job failed",
+  "hierarchy.job.add_prefab_failed": "The add-prefab job failed",
+  "hierarchy.job.delete_failed": "The delete-GameObject job failed",
+  "hierarchy.job.restore_component_failed": "The restore-component job failed",
+  "hierarchy.job.restore_gameobject_failed": "The restore-GameObject job failed",
+  "hierarchy.job.save_failed": "The save job failed",
+
+  "inspector.ref_not_selected": "No reference is selected for {name}",
+  "inspector.not_a_number": "{where} is not a number (\"{raw}\")",
+  "inspector.not_an_integer": "{where} must be an integer (\"{raw}\")",
+  "inspector.axis_of": "{axis} of {name}",
+  "inspector.filter": "Filter",
+  "inspector.no_candidates": "No candidates found",
+  "inspector.current_value": "{value} (current value)",
+  "inspector.not_listed": "{count} more are not listed (display limit)",
+  "inspector.search_by_name": "Search by name",
+  "inspector.changed_only": "Changed only",
+  "inspector.count_all": "{total}",
+  "inspector.count_shown": "{shown} of {total}",
+
+  "hierarchy.type.scene": "Scene",
+  "hierarchy.no_scenes": "No scenes found",
+  "hierarchy.no_prefabs": "No prefabs found",
+  "hierarchy.loading": "Fetching\u2026",
+  "hierarchy.refresh": "Refresh",
+  "hierarchy.fetching":
+    "Fetching the hierarchy (under a second if Unity is already running; about 20 seconds if it has to start)\u2026",
+  "hierarchy.revert_reloading": "Re-fetching the hierarchy after the revert\u2026",
+  "hierarchy.scene_label": "Scene: {path}",
+  "hierarchy.prefab_label": "Prefab: {path}",
+  "hierarchy.not_dumped": "The hierarchy has not been fetched yet. Press Refresh.",
+
+  "hierarchy.removed.title": "Hidden by the prefab ({count})",
+  "hierarchy.removed.note_before":
+    "Only things that still exist in the prefab but are marked as not shown here are listed (things deleted outright, or whose addition was undone, do not appear \u2014 revert those from the history panel).",
+  "hierarchy.removed.note_after_before": "Restoring from here restores",
+  "hierarchy.removed.note_strong": "only that one item",
+  "hierarchy.removed.note_after":
+    ", and later changes are kept (reverting from history rewinds the whole file, losing later changes with it).",
+  "hierarchy.removed.kind_component": "Component",
+  "hierarchy.removed.kind_gameobject": "GameObject",
+  "hierarchy.removed.attached_to": "Was attached to: {path}",
+  "hierarchy.removed.parent_was": "Original parent: {path}",
+  "hierarchy.removed.source": "Source: {path}",
+  "hierarchy.removed.unknown": "(unknown)",
+  "hierarchy.removed.restoring": "Restoring\u2026",
+  "hierarchy.removed.restore": "Restore",
+
+  "hierarchy.add.label": "Add a prefab under {name}",
+  "hierarchy.add.select_prefab": "Select a prefab",
+  "hierarchy.add.adding": "Adding\u2026",
+  "hierarchy.add.add": "Add",
+  "hierarchy.add.job_label": "Add {prefab} under {parent}",
+  "hierarchy.add.done": "Added {name}",
+  "hierarchy.add.done_not_found":
+    "Added {name}, but it could not be found in the hierarchy, so the inspector could not be opened",
+
+  "hierarchy.delete.label": "Delete {name}",
+  "hierarchy.delete.confirm":
+    "This deletes {name} and everything under it. It cannot be undone (use the Git panel to get it back)",
+  "hierarchy.delete.deleting": "Deleting\u2026",
+  "hierarchy.delete.confirm_button": "Yes, delete it",
+  "hierarchy.delete.button": "Delete",
+  "hierarchy.delete.job_label": "Delete {name}",
+  "hierarchy.delete.done_added_override": "Deleted {name} (undid the addition)",
+  "hierarchy.delete.done_removed_override":
+    "Deleted {name}. It still exists in {path}; all that changed is an override saying not to show it here (other places using the same prefab are unaffected)",
+  "hierarchy.delete.done": "Deleted {name}",
+  "hierarchy.delete.done_no_parent":
+    "{message} \u2014 but the parent to select afterwards could not be found in the hierarchy, so the selection was cleared",
+
+  "hierarchy.restore.job_label": "Restore {what} to {where}",
+  "hierarchy.restore.done":
+    "Restored {name} to {where} (just this one \u2014 other changes are untouched)",
+  "hierarchy.restore.done_not_found":
+    "Restored {name} to {where}, but it could not be found in the hierarchy, so the inspector could not be opened",
+
+  "hierarchy.unsaved.add":
+    "There are {count} unsaved changes. Save or discard them before adding",
+  "hierarchy.unsaved.delete":
+    "There are {count} unsaved changes. Save or discard them before deleting",
+  "hierarchy.unsaved.restore":
+    "There are {count} unsaved changes. Save or discard them before restoring",
+
+  "hierarchy.save.job_label": "Edit {count} properties of {name}",
+  "hierarchy.save.saving": "Saving\u2026 (about 20 seconds if Unity has to start)",
+  "hierarchy.save.button": "Save {count} changes",
+  "hierarchy.save.discard": "Discard",
+  "hierarchy.inspector_loading":
+    "Fetching {name}\u2026 (about 20 seconds if Unity has to start)",
+
+  "hierarchy.revert.dropped":
+    ". {count} unsaved changes were discarded because they applied to the pre-revert values",
+  "hierarchy.revert.done_deselected":
+    "Re-fetched the hierarchy after reverting {path}. The selected GameObject is gone, so the selection was cleared{dropped}",
+  "hierarchy.revert.done": "Re-fetched the hierarchy after reverting {path}{dropped}",
+
+  // アップロードの同意ダイアログ
+  "upload.dialog.title_overwrite": "Overwriting an avatar",
+  "upload.dialog.title_new": "Uploading a new avatar",
+  "upload.dialog.target": "Target",
+  "upload.dialog.account": "Account",
+  "upload.dialog.destination": "Uploading to",
+  "upload.dialog.order": " (uploaded one at a time, in the order {order})",
+  "upload.dialog.quest_before": "Quest builds require switching build target.",
+  "upload.dialog.quest_strong1":
+    "Only the first Android build in this project",
+  "upload.dialog.quest_middle":
+    " costs extra time for re-importing assets (later switches cost nothing extra). Also,",
+  "upload.dialog.quest_strong2": "Quest has strict shader limits",
+  "upload.dialog.quest_after":
+    " materials (lilToon and the like) will stop the build at validation.",
+  "upload.dialog.overwrite_warn":
+    "This overwrites an existing avatar. It cannot be undone.",
+  "upload.dialog.avatar_name": "Avatar name",
+  "upload.dialog.no_name": "(no name)",
+  "upload.dialog.version": "Version",
+  "upload.dialog.version_current": "currently ver {version}",
+  "upload.dialog.version_note": " (uploading creates a new version)",
+  "upload.dialog.updated_at": "Last updated",
+  "upload.dialog.updated_unknown": "unknown",
+  "upload.dialog.release_status": "Visibility",
+  "upload.dialog.status_public": "public",
+  "upload.dialog.status_private": "private",
+  "upload.dialog.status_unset": "not set",
+  "upload.dialog.name": "Name",
+  "upload.dialog.keep_name": "unchanged (stays {name})",
+  "upload.dialog.name_missing": "not entered",
+  "upload.dialog.description": "Description",
+  "upload.dialog.keep": "unchanged",
+  "upload.dialog.none": "none",
+  "upload.dialog.keep_status_before": "unchanged (stays ",
+  "upload.dialog.keep_status_after": ")",
+  "upload.dialog.tags": "Tags",
+  "upload.dialog.thumbnail": "Thumbnail",
+  "upload.dialog.thumb_keep_unavailable":
+    "unchanged (not available when creating a new avatar)",
+  "upload.dialog.thumb_keep_strong": "will not change",
+  "upload.dialog.thumb_keep_note": " (the current image stays)",
+  "upload.dialog.thumb_specified": "the image you chose",
+  "upload.dialog.thumb_latest_preview": "the most recent preview capture",
+  "upload.dialog.thumb_replaced": " will replace it",
+  "upload.dialog.thumb_used": " will be used",
+  "upload.dialog.thumb_first_only": " (sent only with {platform})",
+  "upload.dialog.agreement_label":
+    "VRChat SDK copyright agreement (original text)",
+  "upload.dialog.agreement_translation": "",
+  "upload.dialog.agreement_translation_note": "",
+  "upload.dialog.agree_check": "I agree to the terms above",
+  "upload.dialog.overwrite_check":
+    "I confirm that \u201c{name}\u201d (ver {version}) will be overwritten",
+  "upload.dialog.missing_name":
+    "Creating a new avatar requires a name. Cancel, enter a name in the upload panel, and try again.",
+  "upload.dialog.missing_thumbnail":
+    "\u201cKeep the thumbnail\u201d is only available when overwriting (this avatar is new). Cancel, pick a thumbnail image in the upload panel, and try again. Going ahead anyway makes Unity run for about three minutes and then stop with missing_thumbnail.",
+  "upload.dialog.cancel": "Cancel",
+  "upload.dialog.agree_overwrite": "Agree and overwrite",
+  "upload.dialog.agree_upload": "Agree and upload",
+  "upload.dialog.estimate_suffix": " (about {minutes} min)",
+
+  // アップロードの失敗の案内
+  "upload.err.unsupported_build_target":
+    "The build target is not one VRChat supports (Windows / Android). This is most likely a bug in unibridge — please report it with the job log.",
+  "upload.err.scene_not_found":
+    "Check the scene path. You can confirm it exists in the file browser.",
+  "upload.err.scene_unsaved":
+    "The scene has unsaved changes. Save it and try again (going ahead makes Unity open a save dialog and stop responding).",
+  "upload.err.no_target":
+    "The target avatar was not found. Put a GameObject with a VRCAvatarDescriptor in the scene and save, or if you named a target, pick it again with “Find in scene” in the panel (a target given by name can only be resolved at the scene root; nested avatars must be picked with “Find in scene”).",
+  "upload.err.ambiguous_target":
+    "The scene has more than one avatar. Choose which one to upload under “Target avatar” in the panel and try again (if it is not listed, or is nested, “Find in scene” will find it).",
+  "upload.err.no_descriptor":
+    "The GameObject you picked is not an avatar (it has no VRCAvatarDescriptor).",
+  "upload.err.no_pipeline_manager":
+    "The GameObject you picked has no PipelineManager. It may not be a VRChat avatar.",
+  "upload.err.not_logged_in":
+    "unibridge never stores your VRChat password or 2FA code. Uploading uses the credentials saved in Unity on the host, so start Unity normally (with its GUI) on the host machine and log in again from the VRChat SDK Control Panel (menu: VRChat SDK → Show Control Panel). After logging in, you can retry from this screen.",
+  "upload.err.cannot_publish":
+    "This account cannot publish avatars. Check your VRChat trust rank and account status.",
+  "upload.err.remote_not_found":
+    "There is no avatar on VRChat matching the scene’s Blueprint ID (it may have been deleted). To upload as a new avatar, clear the Blueprint ID on the target’s PipelineManager.",
+  "upload.err.not_owner":
+    "You cannot overwrite someone else’s avatar. To create a new one, clear the Blueprint ID.",
+  "upload.err.overwrite_not_allowed":
+    "The upload ran without a confirmed overwrite. Start over from the pre-flight check and agree to the overwrite on the confirmation screen.",
+  "upload.err.blueprint_mismatch":
+    "The avatar shown on the confirmation screen and the one now in the scene do not match. Start over from the pre-flight check and confirm which avatar you are overwriting.",
+  "upload.err.not_agreed":
+    "The copyright agreement was not accepted. Start over from the pre-flight check and accept it on the confirmation screen.",
+  "upload.err.missing_name":
+    "Creating a new avatar requires a name. Enter one and try again.",
+  "upload.err.missing_thumbnail":
+    "Creating a new avatar requires a thumbnail. Capture once in the preview panel and that image is used as the thumbnail.",
+  "upload.err.builder_unavailable":
+    "Could not obtain the VRChat SDK builder. Check the SDK version and the state of the project.",
+  "upload.err.agreement_failed":
+    "Sending the agreement to the VRChat API failed. Wait a moment and try again.",
+  "upload.err.build_failed":
+    "Building the avatar failed. If it is a VRChat SDK validation failure the reason is shown above (if not, check the log below). Fix it in Unity and try again. If it failed on Quest (Android), suspect the material shaders first: VRChat on Quest only accepts VRChat/Mobile/* shaders (lilToon, Standard and so on are rejected). You can swap the material in the inspector to a Quest-ready one and retry. Quest-specific limits on polygon count and material count can also be the cause.",
+  "upload.err.upload_failed":
+    "The build succeeded but sending it to VRChat failed. The thumbnail is the usual cause, so check that first (observed case 1: “This file was already uploaded” — the exact same image was sent again; if you are overwriting without changing the image, choose “keep the thumbnail (overwrite only)”, and if you want to replace it, re-capture the preview or pick another image. Observed case 2: a 4096×4096 image is rejected by VRChat — scale it down to around 1200×900). If that does not help, check your connection and try again. When creating a new avatar, Unity deletes the reserved record, so no empty avatar is left behind. When overwriting, the order is info → thumbnail → avatar, so a failure can leave the name, description, tags and visibility already applied (observed).",
+  "upload.err.timeout":
+    "Unity exceeded its time limit. The backend deletes the reserved avatar record. Wait a moment and try again.",
+  "upload.err.internal_error":
+    "Something unexpected happened. Please report it with the log below.",
+  "upload.err.fallback": "Check the log below.",
+  "upload.err.no_result":
+    "Unity exited before returning a result. The job log may say why. If a reserved avatar record was left behind, the backend deletes it automatically.",
+  "upload.err.title_prepare": "The pre-flight check failed",
+  "upload.err.title_execute": "The upload failed",
+  "upload.err.candidates": "Candidates: {names}",
+  "upload.err.author": "This avatar\u2019s author: {name}",
+  "upload.err.reprepare": "Start over from the pre-flight check",
+
+  // アップロードパネル
+  "upload.seconds": "{value}s",
+  "upload.hierarchy_failed": "Fetching the hierarchy failed",
+  "upload.target.auto": "Automatic (used when the scene has exactly one avatar)",
+  "upload.target.from_scene": "found in scene",
+  "upload.target.from_unity": "candidate from Unity",
+  "upload.preparing": "Checking\u2026",
+  "upload.confirm_button": "Review the upload",
+  "upload.destination": "Upload to",
+  "upload.no_destination": "Choose at least one platform to upload to.",
+  "upload.order_note":
+    ", one at a time (Unity is restarted for each platform, so it takes correspondingly longer).",
+  "upload.order_note_strong":
+    "If an earlier one fails, it stops there and the rest are not run.",
+  "upload.quest_note_before": "On Quest, materials must use",
+  "upload.quest_note_after":
+    " shaders or the build stops at validation (lilToon and the like are rejected). Also, only the first Android build in this project costs extra time for re-importing assets (measured: about 66 seconds for the test avatar; later builds cost nothing extra).",
+  "upload.target_avatar": "Target avatar",
+  "upload.scanning": "Scanning\u2026",
+  "upload.scan": "Find in scene",
+  "upload.target_help":
+    "Pick which avatar to upload when the scene has more than one (with exactly one it is chosen automatically). \u201cFind in scene\u201d asks Unity for the hierarchy and collects GameObjects with a VRCAvatarDescriptor (about a second if Unity is already running).",
+  "upload.scanning_hierarchy": "Fetching the hierarchy\u2026",
+  "upload.scanned_count": "Avatars found in this scene: {count}",
+  "upload.name": "Avatar name",
+  "upload.name_placeholder":
+    "Required for a new avatar (leave empty when overwriting to keep the current name)",
+  "upload.description": "Description",
+  "upload.description_placeholder":
+    "Leave empty for no description on a new avatar, or to keep the current one when overwriting",
+  "upload.release_status": "Visibility",
+  "upload.status_unspecified":
+    "Unspecified (new avatars are private; overwrites keep the current setting)",
+  "upload.tags": "Tags",
+  "upload.tags_placeholder":
+    "Separated by commas or spaces (empty keeps the current tags when overwriting)",
+  "upload.thumbnail": "Thumbnail",
+  "upload.thumb_use_preview": "Use the most recent preview capture",
+  "upload.thumb_no_preview":
+    "There is no preview image yet. A new avatar needs a thumbnail, so capture once in the preview panel or point to an image file.",
+  "upload.thumb_use_file": "Use an image file",
+  "upload.thumb_keep": "Keep the current one (overwrite only)",
+  "upload.thumb_keep_note_before":
+    "No thumbnail is sent. The current image on VRChat stays as it is.",
+  "upload.thumb_keep_note_strong":
+    "Sending the same image again is rejected by VRChat (\u201cThis file was already uploaded\u201d), so choose this when overwriting without changing the image.",
+  "upload.thumb_keep_note_after":
+    "It cannot be used for a new avatar (a thumbnail is required).",
+  "upload.thumb_path_placeholder":
+    "Assets/Thumbnails/avatar.png (a leading / means an absolute path on the host)",
+  "upload.thumb_path_resolved": "Path passed to Unity: {path}",
+  "upload.thumb_project_path_pending": "The project path is not available yet",
+  "upload.thumb_enter_path": "Enter a path",
+  "upload.thumb_size": "Image size: {w}\u00d7{h}",
+  "upload.thumb_oversized":
+    "Too large. VRChat will not accept it and the upload fails at the very end (measured: 4096\u00d74096 failed). Scale it to around 1200\u00d7900, or use a preview capture (1280\u00d7720).",
+  "upload.thumb_not_sent": "No thumbnail is sent (the current image stays)",
+  "upload.thumb_alt": "Thumbnail to be sent",
+  "upload.thumb_outside_project":
+    "Images outside the project cannot be previewed here (they are still passed to Unity)",
+  "upload.thumb_pick_to_preview": "Pick an image and it appears here",
+  "upload.remote_current":
+    "Current values for \u201c{name}\u201d from the pre-flight check (ver {version}).",
+  "upload.remote_current_strong": "Empty fields keep these values as they are.",
+  "upload.remote_current_after": "Import them only if you want to change them.",
+  "upload.remote_none": "(none)",
+  "upload.remote_unknown": "(unknown)",
+  "upload.import_name_desc": "Import the name and description into the fields",
+  "upload.import_note":
+    "Visibility is not imported (unspecified means unchanged \u2014 pick one only if you want to change it).",
+  "upload.confirm_help":
+    "\u201cReview the upload\u201d checks the target avatar and your login, then shows a confirmation screen (read-only \u2014 nothing is created on VRChat; about 30 seconds). The actual upload starts only after you agree there.",
+  "upload.starting_unity": "Starting Unity\u2026 (about a minute, since it runs with its GUI)",
+  "upload.building": "Building: {status}",
+  "upload.uploading": "Uploading {percent}%: {status}",
+  "upload.result_done": "{label}: uploaded",
+  "upload.result.avatar": "Avatar",
+  "upload.result.avatar_value": "{name} (ver {version})",
+  "upload.result.size": "Size",
+  "upload.result.elapsed": "Time",
+  "upload.result.elapsed_value": "{total} total (build {build} / upload {upload})",
+  "upload.blueprint_saved":
+    "The new Blueprint ID was saved into the scene ({id}). From now on this overwrites the same avatar. Saving rewrites a large part of the scene YAML, so the diff in the Git panel will be big.",
+
+  "upload.result_skipped": "{label}: not run",
+  "upload.result_skipped_note":
+    "An earlier platform failed, so this one was not run.",
+
+  "error.revert_no_snapshot": "There is no snapshot for this operation \u2014 {detail}",
+  "error.revert_snapshot_gone":
+    "The snapshot file is gone (it fell off the end of the retention limit)",
+  "error.revert_file_missing":
+    "The target file is missing right now ({path}). Restoring it would regenerate its .meta and change the GUID",
+  "error.revert_already_at_state": "The file is already in this state",
+  "error.gitea_token_missing": "GITEA_TOKEN is not set",
+  "error.project_dir_exists": "{name} already exists",
+  "error.vrcget_repo_list_failed": "Could not get the repository list from vrc-get",
+  "error.registry_fetch_failed": "Failed to fetch the registry ({status}): {url}",
+  "error.unity_start_failed": "Failed to start Unity (no pid)",
+  "error.revert_outside_project": "That points outside the project: {path}",
+  "error.revert_blocked": "Cannot revert: {reason}",
+  "error.revert_reread_failed": "Could not re-read the restored file: {path}",
+};

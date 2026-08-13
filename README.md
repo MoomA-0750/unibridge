@@ -25,6 +25,7 @@ unibridge は、Unity エディタをリモートで操作し、VRChatアバタ�
 | **隠しているものを1件だけ戻す** | Prefabの削除オーバーライド（GameObject・コンポーネント） |
 | VRChatへのアップロード | 新規・上書き、PC / Quest(Android) |
 | ファイル・Git・VPM | 一覧/アップロード/ダウンロード、commit/push/pull/チェックアウト、パッケージ更新 |
+| **日本語 / English** | 端末ごとに切り替え。既定はブラウザの言語に合わせる |
 
 要件・仕様・意思決定ログの一次情報源はこのリポジトリではなくObsidian Vault側 `Human/Projects/Unibridge.md` です。このリポジトリはコード＋作業メモリ（`dev/active/*`）という役割分担になっています。
 
@@ -177,6 +178,37 @@ podman run -d --name unibridge-redis -p 6379:6379 --restart unless-stopped redis
 
 backendを別ホストで動かす場合のみ、frontend側に `UNIBRIDGE_BACKEND_ORIGIN` を設定します
 （既定は `http://127.0.0.1:3001`）。
+
+### 表示言語（日本語 / English）
+
+設定パネルの「言語」で切り替えます。**保存先は端末ごと**なので、
+スマホとPCから同じbackendを見ていても別々に選べます（テーマと同じ扱い）。
+
+| 選択 | 何が起きるか |
+|---|---|
+| 端末に合わせる（既定） | ブラウザの言語設定（`Accept-Language`）で決まる |
+| 日本語 / English | その言語に固定する |
+
+置き場は**cookie**（`unibridge-locale`）です。localStorageではありません。
+サーバーが読めないと**最初の1描画が既定の言語になり、englishにしている人は
+リロードのたびに一瞬日本語を見る**ことになるためです
+（テーマは属性を立てるだけなので描画前のスクリプトで足りますが、文字は足りません）。
+
+#### 文言を足すとき
+
+1. `packages/frontend/lib/i18n/ja.ts` にキーと日本語を足す（**キーの正はこのファイル**）
+2. `en.ts` に同じキーで英語を足す
+
+`en.ts` は `Record<keyof typeof ja, string>` で受けているので、
+**足し忘れると `tsc --noEmit` が落ちます**。画面を一枚ずつ見て回らなくても漏れが出ます。
+
+backendは**文言を持ちません**。画面に文章として出るエラーは
+`{ error, code, params }` の形で返し、frontendが `code` から辞書を引きます
+（`packages/backend/src/api-errors.ts`）。`error` に入っている英語は、
+frontendが知らないコードを受け取ったときの落ちどころです。
+
+**ログ行は翻訳の対象外**です。Unityとvrc-getの生出力がそのまま混ざる場所なので、
+訳しても揃いません。
 
 ### 設定・データの置き場（`~/.unibridge/`）
 

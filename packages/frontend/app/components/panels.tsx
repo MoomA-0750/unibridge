@@ -13,6 +13,8 @@ import { HistoryPanel } from "./HistoryPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { LogPanel } from "./LogPanel";
 import { useProjectContext } from "../context/ProjectContext";
+import { useT } from "../context/LocaleContext";
+import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -23,12 +25,11 @@ import styles from "../ui.module.css";
 // （`DockviewShell` の `nextPanelId`）。
 // ---------------------------------------------------------------------------
 
-const NO_PROJECT_NOTE = "先にプロジェクトを選択してください。";
-
-function PlaceholderBody({ note }: { note: string }) {
+function PlaceholderBody() {
+  const t = useT();
   return (
     <div className={styles.dockPanelBody}>
-      <p className={styles.muted}>{note}</p>
+      <p className={styles.muted}>{t("common.select_project_first")}</p>
     </div>
   );
 }
@@ -58,9 +59,12 @@ function FilesDockPanel(props: IDockviewPanelProps) {
    * `updateParameters` は既にある値と混ぜるので、`type`（タブのアイコン）は消えない。
    */
   // 毎レンダー新しい関数を渡すと、受け側のeffectが毎回走る
+  //
+  // **ルート（`path === ""`）では名前を空にする。** そこにパネル名を入れると
+  // 保存したレイアウトに言語が焼き付く。タブ側が空を見て `panel.files` を引く
   const handlePathChange = useCallback(
     (path: string) => {
-      api.setTitle(path === "" ? "ファイル" : basename(path));
+      api.setTitle(path === "" ? "" : basename(path));
       api.updateParameters({ path });
     },
     [api]
@@ -69,7 +73,7 @@ function FilesDockPanel(props: IDockviewPanelProps) {
   // 最初に開く場所。読むのはマウント時の1回だけ（`FileBrowser` 側のstateの初期値）
   const initialPath = typeof params.path === "string" ? params.path : "";
 
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
       <FileBrowser
@@ -89,7 +93,7 @@ function basename(path: string): string {
 
 function VpmDockPanel() {
   const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
       <VpmPanel key={current.id} />
@@ -99,7 +103,7 @@ function VpmDockPanel() {
 
 function GitDockPanel() {
   const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
       <GitPanel key={current.id} />
@@ -109,7 +113,7 @@ function GitDockPanel() {
 
 function PreviewDockPanel() {
   const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
       <PreviewPanel key={current.id} />
@@ -119,7 +123,7 @@ function PreviewDockPanel() {
 
 function HierarchyDockPanel() {
   const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
       <HierarchyPanel key={current.id} />
@@ -129,7 +133,7 @@ function HierarchyDockPanel() {
 
 function UploadDockPanel() {
   const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
       <UploadPanel key={current.id} />
@@ -165,7 +169,7 @@ function LogsDockPanel() {
 
 function HistoryDockPanel() {
   const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody note={NO_PROJECT_NOTE} />;
+  if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBody}>
       <HistoryPanel key={current.id} />
@@ -188,9 +192,18 @@ export const panelComponents = {
 
 export type PanelId = keyof typeof panelComponents;
 
+/**
+ * パネルの名前の引き方。
+ *
+ * **名前を `PanelSpec` に文字列で持たない。** 持つと、言語を切り替えても
+ * 初期レイアウトを組んだ時の言語のまま残る。種類とキーは1対1なので引けば足りる。
+ */
+export function panelTitleKey(id: PanelId): MessageKey {
+  return `panel.${id}` as MessageKey;
+}
+
 export type PanelSpec = {
   id: PanelId;
-  title: string;
   /**
    * 初期レイアウトに並べるか（既定はtrue）。
    *
@@ -308,17 +321,17 @@ export function PanelIcon({ type }: { type: PanelId }) {
  * Unityを起動しない画面としてまとめてある。
  */
 export const MANAGE_PANELS: PanelSpec[] = [
-  { id: "project", title: "プロジェクト" },
-  { id: "files", title: "ファイル" },
-  { id: "vpm", title: "パッケージ (VPM)" },
-  { id: "git", title: "Git" },
+  { id: "project" },
+  { id: "files" },
+  { id: "vpm" },
+  { id: "git" },
   // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
-  { id: "history", title: "履歴" },
+  { id: "history" },
   // ログと設定はメニューからだけ開く。
   // **必要になるのは何かが失敗した時**なので、常時タブを1枚占領させない
   // （エラーの案内からこのパネルを開く導線が各パネルにある）
-  { id: "logs", title: "ログ", initial: false },
-  { id: "settings", title: "設定", initial: false },
+  { id: "logs", initial: false },
+  { id: "settings", initial: false },
 ];
 
 /**
@@ -332,12 +345,12 @@ export const MANAGE_PANELS: PanelSpec[] = [
  * （透過的な再起動は元からの挙動）。
  */
 export const EDITOR_PANELS: PanelSpec[] = [
-  { id: "hierarchy", title: "Hierarchy" },
-  { id: "preview", title: "プレビュー" },
-  { id: "upload", title: "アップロード" },
-  { id: "files", title: "ファイル" },
-  { id: "git", title: "Git" },
-  { id: "history", title: "履歴" },
-  { id: "logs", title: "ログ", initial: false },
-  { id: "settings", title: "設定", initial: false },
+  { id: "hierarchy" },
+  { id: "preview" },
+  { id: "upload" },
+  { id: "files" },
+  { id: "git" },
+  { id: "history" },
+  { id: "logs", initial: false },
+  { id: "settings", initial: false },
 ];

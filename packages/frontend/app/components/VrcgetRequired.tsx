@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { recheckVrcget } from "@/lib/api";
 import { notifyRegistriesChanged } from "@/lib/events";
+import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
 /**
@@ -23,6 +24,7 @@ export function VrcgetRequired({
 }: {
   onFound: () => void;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   /** 押した結果。押しても何も変わらないと「効いていない」と読めてしまう */
   const [stillMissing, setStillMissing] = useState(false);
@@ -50,13 +52,9 @@ export function VrcgetRequired({
 
   return (
     <div className={styles.settingsWarn}>
-      <p className={styles.vrcgetRequiredTitle}>vrc-getが見つかりません</p>
-      <p>
-        パッケージの一覧・更新・インストールと、VPMリポジトリの登録は、
-        すべてvrc-getを通して行っています。unibridgeだけでは代わりができないため、
-        この画面はvrc-getを入れるまで動きません。
-      </p>
-      <p>次のどちらかで入れてください。</p>
+      <p className={styles.vrcgetRequiredTitle}>{t("vrcget.title")}</p>
+      <p>{t("vrcget.why")}</p>
+      <p>{t("vrcget.how")}</p>
       <ul className={styles.vrcgetRequiredList}>
         <li>
           <code className={styles.settingsPath}>cargo install vrc-get</code>
@@ -70,15 +68,12 @@ export function VrcgetRequired({
           >
             GitHub Releases
           </a>
-          {" のバイナリを PATH（または "}
+          {t("vrcget.releases_before")}
           <code className={styles.settingsPath}>~/.cargo/bin/</code>
-          ）に置く
+          {t("vrcget.releases_after")}
         </li>
       </ul>
-      <p>
-        ALCOM／VCCで登録済みのリポジトリは、vrc-getを入れればそのまま使えます
-        （設定ファイルを共有しています）。
-      </p>
+      <p>{t("vrcget.shared_note")}</p>
       <div className={styles.vrcgetRequiredActions}>
         <button
           type="button"
@@ -86,13 +81,10 @@ export function VrcgetRequired({
           onClick={() => void recheck()}
           disabled={busy}
         >
-          {busy ? "確認中…" : "入れたので再確認"}
+          {busy ? t("vrcget.rechecking") : t("vrcget.recheck")}
         </button>
         {stillMissing && (
-          <span>
-            まだ見つかりません。backendを動かしているマシンのPATHに入っているか確認してください
-            （スマホから見ている場合、入れる先はスマホではなくbackendのマシンです）。
-          </span>
+          <span>{t("vrcget.still_missing")}</span>
         )}
       </div>
     </div>

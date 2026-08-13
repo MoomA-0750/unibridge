@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { CodedError } from "../api-errors";
 import { promisify } from "util";
 import path from "path";
 import os from "os";
@@ -24,10 +25,15 @@ const execFileAsync = promisify(execFile);
 //   または GitHub Releases からバイナリを取得して PATH に置く
 // ---------------------------------------------------------------------------
 
-/** 導入の案内。エラーの文面と画面の両方で同じことを言うためにここに置く */
+/**
+ * 導入の案内。
+ *
+ * **画面に出るのはfrontendが持つ案内**（`VrcgetRequired.tsx`）で、これはAPIの
+ * 応答に載るだけ（S9で英語にした。backendは日本語を持たない）。
+ */
 export const VRCGET_INSTALL_HINT =
-  "cargo install vrc-get でインストールするか、" +
-  "https://github.com/vrc-get/vrc-get/releases のバイナリを PATH（または ~/.cargo/bin/）に置いてください。";
+  "Install it with `cargo install vrc-get`, or put a binary from " +
+  "https://github.com/vrc-get/vrc-get/releases on your PATH (or in ~/.cargo/bin/).";
 
 /**
  * vrc-get が見つからないこと。
@@ -35,9 +41,9 @@ export const VRCGET_INSTALL_HINT =
  * ルータ側でこれを見て 409 を返す。「操作に失敗した」ではなく
  * 「前提が揃っていない」なので、失敗の理由としてではなく導入の案内として出す。
  */
-export class VrcgetMissingError extends Error {
+export class VrcgetMissingError extends CodedError {
   constructor() {
-    super(`vrc-getが見つかりません。${VRCGET_INSTALL_HINT}`);
+    super("vrcget_missing", { hint: VRCGET_INSTALL_HINT });
     this.name = "VrcgetMissingError";
   }
 }
@@ -411,7 +417,7 @@ export async function vrcgetRepoUrls(): Promise<string[]> {
   } catch {
     // 一覧が取れないことと「1件も登録が無い」ことは違う。
     // ここで空配列を返すと後者に化けるので、呼び出し元が区別できるよう投げる
-    throw new Error("vrc-get のリポジトリ一覧を取得できませんでした");
+    throw new CodedError("vrcget_repo_list_failed");
   }
 }
 

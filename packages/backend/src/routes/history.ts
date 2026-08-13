@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import fs from "fs";
@@ -24,7 +25,7 @@ export const historyRouter = new Hono();
 historyRouter.get("/", (c) => {
   const project = getCurrentProject();
   if (!project) {
-    return c.json({ error: "プロジェクトが開かれていません" }, 409);
+    return c.json(apiError("project_not_open"), 409);
   }
 
   const limitRaw = Number(c.req.query("limit") ?? 100);
@@ -40,13 +41,13 @@ historyRouter.get("/", (c) => {
 historyRouter.get("/:id/snapshot", (c) => {
   const project = getCurrentProject();
   if (!project) {
-    return c.json({ error: "プロジェクトが開かれていません" }, 409);
+    return c.json(apiError("project_not_open"), 409);
   }
 
   const id = c.req.param("id");
   const abs = snapshotAbsPath(project.id, id);
   if (!abs) {
-    return c.json({ error: "この操作の控えはありません" }, 404);
+    return c.json(apiError("history_snapshot_missing"), 404);
   }
 
   // シーン・PrefabはテキストのYAMLだが、ブラウザに解釈させる必要はないので
@@ -80,7 +81,7 @@ const revertSchema = z.object({
 historyRouter.post("/:id/revert", zValidator("json", revertSchema), async (c) => {
   const project = getCurrentProject();
   if (!project) {
-    return c.json({ error: "プロジェクトが開かれていません" }, 409);
+    return c.json(apiError("project_not_open"), 409);
   }
 
   const id = c.req.param("id");

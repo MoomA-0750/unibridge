@@ -24,6 +24,7 @@ import { PanelMenu } from "../../components/PanelMenu";
 import { LayoutMenu } from "../../components/LayoutMenu";
 import { PanelHostProvider } from "../../context/PanelHostContext";
 import { EDITOR_PANELS } from "../../components/panels";
+import { useT } from "../../context/LocaleContext";
 import styles from "../../ui.module.css";
 
 // dockviewは実ピクセルサイズを前提にレイアウト計算するため、SSRさせずクライアント専用でマウントする
@@ -73,6 +74,7 @@ function UnityOpener({ project }: { project: Project }) {
  * 管理画面と同じ `DockviewShell` を、パネルの集合だけ差し替えて使っている。
  */
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
+  const t = useT();
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -82,7 +84,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       const res = await fetchProjects();
       const found = res.projects.find((p) => p.id === projectId);
       if (!found) {
-        throw new Error(`プロジェクトが見つかりません: ${projectId}`);
+        throw new Error(`Project not found: ${projectId}`);
       }
       // URLが正。backendの選択状態をこのプロジェクトに合わせる
       // （リロード・直リンク・別タブからの復元がこれで効く）
@@ -126,15 +128,16 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                     プロジェクトの切り替えのように落とすべき場面はbackendが落とす。
                     使う側から見て「戻る」以外の選択肢を作らない */}
                 <Link href="/" className={styles.backLink}>
-                  ← プロジェクト一覧
+                  {t("header.back_to_projects")}
                 </Link>
                 <span className={styles.headerCurrent}>
                   {project ? (
                     <>
-                      Unityで編集中: <strong>{project.name}</strong>
+                      {t("project.editing_in_unity")}{" "}
+                      <strong>{project.name}</strong>
                     </>
                   ) : (
-                    "読み込み中…"
+                    t("common.loading")
                   )}
                 </span>
               </AppHeader>
@@ -155,7 +158,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                 </>
               ) : (
                 <div className={styles.dockPanelBody}>
-                  <p className={styles.muted}>読み込み中…</p>
+                  <p className={styles.muted}>{t("common.loading")}</p>
                 </div>
               )}
             </div>

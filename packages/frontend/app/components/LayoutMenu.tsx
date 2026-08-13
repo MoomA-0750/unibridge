@@ -8,7 +8,12 @@ import {
   fetchLayouts,
   updateLayout,
 } from "@/lib/api";
-import { readAppliedLayoutId, writeAppliedLayoutId } from "@/lib/layouts";
+import {
+  LayoutApplyError,
+  readAppliedLayoutId,
+  writeAppliedLayoutId,
+} from "@/lib/layouts";
+import { useT } from "../context/LocaleContext";
 import type { SavedLayout } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -21,6 +26,7 @@ import styles from "../ui.module.css";
  * 押した時だけ書き換わることが分かるように、使用中の名前を常に出す。
  */
 export function LayoutMenu() {
+  const t = useT();
   const host = usePanelHost();
   const scope = host?.scope;
 
@@ -96,7 +102,7 @@ export function LayoutMenu() {
   /** 今の並びを取り出す。取れないまま保存させない */
   const currentGrid = (): unknown => {
     const grid = host.getLayout();
-    if (grid === null) throw new Error("今のレイアウトを読み取れませんでした");
+    if (grid === null) throw new LayoutApplyError("layout.grid_unreadable");
     return grid;
   };
 
@@ -128,7 +134,7 @@ export function LayoutMenu() {
       setAppliedId(res.layout.id);
       setName("");
       await load();
-      setMessage(`「${res.layout.name}」を保存しました`);
+      setMessage(t("layout.saved", { name: res.layout.name }));
     });
 
   const overwrite = (layout: SavedLayout) =>
@@ -141,7 +147,7 @@ export function LayoutMenu() {
       writeAppliedLayoutId(scope, res.layout.id);
       setAppliedId(res.layout.id);
       await load();
-      setMessage(`「${res.layout.name}」を今の並びで上書きしました`);
+      setMessage(t("layout.overwritten", { name: res.layout.name }));
     });
 
   /**
@@ -158,7 +164,13 @@ export function LayoutMenu() {
     try {
       host.applyLayout(layout.grid);
     } catch (e) {
-      setRefusal(e instanceof Error ? e.message : String(e));
+      setRefusal(
+        e instanceof LayoutApplyError
+          ? t(e.key, e.params)
+          : e instanceof Error
+            ? e.message
+            : String(e),
+      );
       return;
     }
     writeAppliedLayoutId(scope, layout.id);
@@ -176,7 +188,7 @@ export function LayoutMenu() {
       }
       setConfirmDeleteId(null);
       await load();
-      setMessage(`「${layout.name}」を消しました（今の並びはそのままです）`);
+      setMessage(t("layout.deleted", { name: layout.name }));
     });
 
   const reset = () => {
@@ -198,9 +210,13 @@ export function LayoutMenu() {
         aria-haspopup="menu"
         // 使用中の名前はボタン自身には出さない（幅が名前で伸び縮みするため）。
         // 開けば先頭に出る
-        title={applied ? `使用中: ${applied.name}` : "保存したレイアウト"}
+        title={
+          applied
+            ? t("layout.menu.title_applied", { name: applied.name })
+            : t("layout.menu.title")
+        }
       >
-        レイアウト <span className={styles.panelMenuCaret}>▾</span>
+        {t("layout.menu.button")} <span className={styles.panelMenuCaret}>▾</span>
       </button>
 
       {open && (
@@ -208,19 +224,19 @@ export function LayoutMenu() {
           <p className={styles.layoutMenuNote}>
             {applied ? (
               <>
-                使用中: <strong>{applied.name}</strong>
+                {t("layout.applied_prefix")} <strong>{applied.name}</strong>
                 <br />
-                並べ替えても、上書き保存を押すまで保存内容は変わりません。
+                {t("layout.applied_note")}
               </>
             ) : (
-              "初期レイアウト（保存したものは使っていません）"
+              t("layout.none_applied")
             )}
           </p>
 
           {layouts === null && !error ? (
-            <p className={styles.layoutMenuNote}>読み込み中…</p>
+            <p className={styles.layoutMenuNote}>{t("common.loading")}</p>
           ) : layouts && layouts.length === 0 ? (
-            <p className={styles.layoutMenuNote}>保存したレイアウトはまだありません。</p>
+            <p className={styles.layoutMenuNote}>{t("layout.empty")}</p>
           ) : (
             <ul className={styles.layoutMenuItems}>
               {layouts?.map((l) => (
@@ -228,7 +244,7 @@ export function LayoutMenu() {
                   {confirmDeleteId === l.id ? (
                     <>
                       <span className={styles.layoutMenuName}>
-                        「{l.name}」を消しますか？
+                        {t("layout.confirm_delete", { name: l.name })}
                       </span>
                       <button
                         type="button"
@@ -236,7 +252,7 @@ export function LayoutMenu() {
                         onClick={() => void remove(l)}
                         disabled={busy}
                       >
-                        消す
+                        {t("layout.delete")}
                       </button>
                       <button
                         type="button"
@@ -244,7 +260,7 @@ export function LayoutMenu() {
                         onClick={() => setConfirmDeleteId(null)}
                         disabled={busy}
                       >
-                        やめる
+                        {t("layout.delete_cancel")}
                       </button>
                     </>
                   ) : (
@@ -258,8 +274,10 @@ export function LayoutMenu() {
                       >
                         <span className={styles.layoutMenuName}>{l.name}</span>
                         <span className={styles.layoutMenuMeta}>
-                          {l.id === appliedId ? "使用中・" : ""}
-                          {l.savedWidth === null ? "幅は不明" : `幅${l.savedWidth}px`}
+                          {l.id === appliedId ? t("layout.in_use") : ""}
+                          {l.savedWidth === null
+                            ? t("layout.width_unknown")
+                            : t("layout.width", { width: l.savedWidth })}
                         </span>
                       </button>
                       {l.id === appliedId && (
@@ -268,9 +286,9 @@ export function LayoutMenu() {
                           className={styles.layoutMenuSmallButton}
                           onClick={() => void overwrite(l)}
                           disabled={busy}
-                          title="今の並びでこのレイアウトを書き換える"
+                          title={t("layout.overwrite_title")}
                         >
-                          上書き
+                          {t("layout.overwrite")}
                         </button>
                       )}
                       <button
@@ -278,8 +296,8 @@ export function LayoutMenu() {
                         className={styles.layoutMenuSmallButton}
                         onClick={() => setConfirmDeleteId(l.id)}
                         disabled={busy}
-                        aria-label={`${l.name} を消す`}
-                        title="このレイアウトを消す"
+                        aria-label={t("layout.delete_aria", { name: l.name })}
+                        title={t("layout.delete_title")}
                       >
                         ×
                       </button>
@@ -295,7 +313,7 @@ export function LayoutMenu() {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="今の並びに名前を付けて保存"
+              placeholder={t("layout.name_placeholder")}
               maxLength={60}
               className={styles.layoutMenuInput}
               onKeyDown={(e) => {
@@ -308,7 +326,7 @@ export function LayoutMenu() {
               onClick={() => void saveNew()}
               disabled={busy || name.trim() === ""}
             >
-              保存
+              {t("layout.save")}
             </button>
           </div>
 
@@ -319,7 +337,7 @@ export function LayoutMenu() {
             onClick={reset}
             disabled={busy}
           >
-            初期レイアウトに戻す
+            {t("layout.reset")}
           </button>
 
           {message && <p className={styles.layoutMenuMessage}>{message}</p>}

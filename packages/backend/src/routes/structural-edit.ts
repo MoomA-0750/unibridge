@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
@@ -26,7 +27,7 @@ structuralEditRouter.get("/result", (c) => {
 
   if (!fs.existsSync(jsonPath)) {
     return c.json(
-      { error: "構造的な変更の結果がありません（まだ実行していないか、結果を書く前にUnityが終了しました）" },
+      apiError("structural_edit_no_result"),
       404,
     );
   }
@@ -35,6 +36,6 @@ structuralEditRouter.get("/result", (c) => {
     const raw = fs.readFileSync(jsonPath, "utf-8");
     return c.json(JSON.parse(raw));
   } catch (e) {
-    return c.json({ error: `structural-edit.jsonの解析に失敗しました: ${e}` }, 500);
+    return c.json(apiError("parse_failed", { file: "structural-edit.json", detail: String(e) }), 500);
   }
 });

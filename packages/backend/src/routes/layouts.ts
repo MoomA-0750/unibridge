@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { apiError } from "../api-errors";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   LayoutStoreError,
@@ -30,13 +31,14 @@ const STATUS: Record<LayoutStoreError["kind"], ContentfulStatusCode> = {
 /** 保存できなかった理由をそのまま画面に出す（「保存しました」と言わせないため） */
 function fail(e: unknown) {
   if (e instanceof LayoutStoreError) {
-    return { body: { error: e.message }, status: STATUS[e.kind] };
+    return { body: e.body(), status: STATUS[e.kind] };
   }
   const message = e instanceof Error ? e.message : String(e);
   return {
-    body: {
-      error: `レイアウトを ${layoutsFilePath()} に保存できませんでした: ${message}`,
-    },
+    body: apiError("layout_save_failed", {
+      path: layoutsFilePath(),
+      detail: message,
+    }),
     status: 500 as ContentfulStatusCode,
   };
 }
@@ -45,7 +47,7 @@ function fail(e: unknown) {
 layoutsRouter.get("/", (c) => {
   const scope = c.req.query("scope");
   if (!isLayoutScope(scope)) {
-    return c.json({ error: "scope は manage か editor です" }, 400);
+    return c.json(apiError("bad_scope"), 400);
   }
   return c.json({ layouts: listLayouts(scope) });
 });
@@ -53,11 +55,11 @@ layoutsRouter.get("/", (c) => {
 layoutsRouter.post("/", async (c) => {
   const body = await c.req.json().catch(() => null);
   if (typeof body !== "object" || body === null) {
-    return c.json({ error: "リクエストの本文が読めません" }, 400);
+    return c.json(apiError("bad_body"), 400);
   }
   const { name, scope, savedWidth, grid } = body as Record<string, unknown>;
   if (!isLayoutScope(scope)) {
-    return c.json({ error: "scope は manage か editor です" }, 400);
+    return c.json(apiError("bad_scope"), 400);
   }
   try {
     return c.json({ layout: createLayout({ name, scope, savedWidth, grid }) });
@@ -71,7 +73,7 @@ layoutsRouter.post("/", async (c) => {
 layoutsRouter.put("/:id", async (c) => {
   const body = await c.req.json().catch(() => null);
   if (typeof body !== "object" || body === null) {
-    return c.json({ error: "リクエストの本文が読めません" }, 400);
+    return c.json(apiError("bad_body"), 400);
   }
   const { name, savedWidth, grid } = body as Record<string, unknown>;
   try {
