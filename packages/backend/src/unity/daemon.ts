@@ -366,6 +366,19 @@ async function launch(
 
   const args = [
     "-batchmode",
+    // **macOSのウィンドウ復元を切る。**
+    //
+    // 一度でもUnityがクラッシュ扱いで終わると（同じプロジェクトを2つ目で開いた
+    // ときの `abort()` など）、次の起動でmacOSが
+    // 「前回異常終了しました。ウィンドウを復元しますか」を**モーダルで出す**。
+    // batchmodeでも出るうえに押す人が居ないので、**Unityはそこで止まったまま**になり、
+    // 起動待ちがタイムアウトするまで何も進まない（2026-08-14に実測。
+    // `promptToIgnorePersistentStateWithCrashHistory:` → `[NSAlert runModal]`）。
+    //
+    // macOSは**argvの `-Key Value` をNSUserDefaultsの上書きとして読む**ので、
+    // これで**この子プロセスにだけ**効く。ユーザーのUnityの設定は変えない。
+    "-ApplePersistenceIgnoreState",
+    "YES",
     graphicsApiArg(false),
     "-projectPath",
     projectPath,

@@ -735,11 +735,55 @@ if (!target) return;     // ← 参照が無いとここで終わる
 | クラッシュレポート | **6件のまま増えなかった**（修正前なら必ず1件増える場面） |
 | 孤児 | 落とされ、新しい常駐に置き換わった |
 
-### 17-5. ユーザー側の後始末
+### 17-5. 【もっと悪い】あのダイアログは**常駐の起動を止めていた**
 
-ダイアログはクラッシュの記録に対して出るので、**Unityが一度まともに起動して
-終われば出なくなる。** 消えない場合は
-`~/Library/Saved Application State/` のUnityのフォルダを消せばよい。
+17-4のあと、常駐が「300秒以内に待ち受けが立ちませんでした」で立たなくなった。
+Unityは生きているのにCPU 0.8%で、ログはライセンスの26行で止まったまま。
+`sample <pid>` を採ると、待っている場所がそのまま出た:
 
-なお `Don't Reopen` を選んで構わない。バッチモードのUnityに復元すべき
-ウィンドウは無い。
+```
+NSApplicationMain → [NSApplication run] → _handleAEOpenEvent:
+  → _reopenWindowsAsNecessaryIncludingRestorableState:
+  → [NSPersistentUIManager promptToIgnorePersistentState]
+  → [NSPersistentUIRestorer promptToIgnorePersistentStateWithCrashHistory:]
+  → [NSAlert runModal] → [NSApplication runModalForWindow:] → _doModalLoop
+```
+
+**Unityが、まさにあのダイアログをモーダルで出して人のクリックを待っていた。**
+`-batchmode` でも出るし、押す人は居ない。つまりあのダイアログは
+**見た目の問題ではなく、unibridgeのUnity起動を止めるデッドロック**だった
+（常駐が要る操作は全部300秒待たされたうえで失敗する）。
+
+17-1〜17-3で直したのは「クラッシュを起こさない」側。**すでに記録されて
+しまったクラッシュ履歴**に対しては別の手当が要る。
+
+### 17-6. 直し方: 起動する子プロセスにだけ復元を切る
+
+macOSは**argvの `-Key Value` をNSUserDefaultsの上書きとして読む**。
+Unityの起動引数に
+
+```
+-ApplePersistenceIgnoreState YES
+```
+
+を足すと、**その子プロセスにだけ**ウィンドウ復元が無効になる。
+`defaults write com.unity3d.UnityEditor5.x ...` と違って
+**ユーザーのUnityの設定は変えない**（GUIで自分で開くUnityは今までどおり）。
+
+unibridgeがUnityを起こす3か所すべてに入れた: `unity/daemon.ts`（常駐）、
+`unity/process.ts`（使い捨てとGUIのアップロード）、`projects/create.ts`（新規作成の2回）。
+
+**実測:**
+
+| | 直す前 | 直したあと |
+|---|---|---|
+| `unity-daemon.log` | 26行で停止（ライセンスまで） | **727行、常駐が起動** |
+| `GET /api/unity/status` | `starting` のまま300秒 | `running` |
+| ジョブ | 300秒後に失敗 | `completed` |
+| クラッシュレポート | — | **6件のまま増えず** |
+
+### 17-7. ユーザー側の後始末
+
+上の対処で**unibridge経由のUnityではもう出ない**。
+自分でUnity Hubから開いたときに残っていたら `Don't Reopen` で構わない
+（バッチモードのUnityに復元すべきウィンドウは無い）。

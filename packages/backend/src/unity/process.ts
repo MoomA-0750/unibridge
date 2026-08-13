@@ -363,6 +363,9 @@ async function runUnitySpawn(
 
   const args = [
     ...(gui ? [] : ["-batchmode"]),
+    // ウィンドウ復元のモーダルで止まらないようにする（`daemon.ts` の同じ指定を参照）
+    "-ApplePersistenceIgnoreState",
+    "YES",
     graphicsApiArg(gui),
     "-projectPath",
     projectPath,

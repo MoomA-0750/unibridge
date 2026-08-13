@@ -125,6 +125,9 @@ function runUnityOnce(
 
   const args = [
     "-batchmode",
+    // ウィンドウ復元のモーダルで止まらないようにする（`daemon.ts` の同じ指定を参照）
+    "-ApplePersistenceIgnoreState",
+    "YES",
     // macOSにVulkanもOpenGLも無い件と同じ分岐を通す（`unity/graphics.ts`）
     graphicsApiArg(false),
     ...unityArgs,
