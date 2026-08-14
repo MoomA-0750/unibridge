@@ -7,6 +7,15 @@
 > `BOXPORT_SCENE_PATH`→`UNIBRIDGE_SCENE_PATH`、状態ファイル`.boxport-*`→`.unibridge-*`。
 > 本ドキュメントおよび`findings.md`の検証記録は**当時の名前のまま**残してあるので読み替えること。
 
+> **【2026-08-14 追記】この章に残っている `[ ]` 4件は、やり残しではない。**
+> to-fu（Windows）での準備手順で、そのマシンでは最後まで詰めなかったもの。
+> **その後 gco（Linux）へ、さらに M1 Mac へ移っていて、4件とも別の形で解決済み**:
+> Redisはdockerではなく `brew services`（Macでは `redis.conf` の `loadmodule` を
+> 外す必要があった。`dev/done/mac-migration/findings.md` 3章）、vrc-getは
+> Homebrewで導入済み、検証用プロジェクトは `plum-avatar-testproj` として現存、
+> `.env` も設定済み。**チェックを付けると「to-fuでやった」という嘘になる**ので、
+> 外したまま残してこの注記で説明する。
+
 ## 準備
 - [x] 対象機を選ぶ（gco or to-fu） → **to-fu**
 - [x] Node.js / pnpm 導入確認 → Node v26.2.0 / pnpm 11.0.8、いずれもOK
