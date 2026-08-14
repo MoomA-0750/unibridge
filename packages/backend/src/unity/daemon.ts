@@ -110,6 +110,47 @@ function readToolsStamp(projectPath: string): string {
   }
 }
 
+/**
+ * 起動を待っている間、Unityが何をしているかを流す間隔。
+ *
+ * **冷起動（`Library` の再生成を伴う）は実測4分以上かかる。** その間、
+ * 画面には「Unity: 起動中…」と「進捗はログで」しか出ておらず、
+ * **肝心のログが1行も増えていなかった**（2026-08-14に実測。ログは11行のまま、
+ * 一方Unity側のログは9399行まで伸びてアセットを取り込んでいた）。
+ * 案内した先が空なのは、S5で直したはずの形の再発。
+ */
+const STARTUP_HEARTBEAT_MS = 10_000;
+
+/**
+ * Unityのログの最後の1行を読む。
+ *
+ * **全部は流さない。** 冷起動では取り込みの行が数千行出るので、
+ * そのままバスへ流すとログパネルが埋まる（バスはメモリだけで上限がある）。
+ * 「いま何をしているか」が分かればいいので、定期的に末尾の1行だけを見る。
+ */
+function lastUnityLogLine(logPath: string): string | null {
+  try {
+    const fd = fs.openSync(logPath, "r");
+    try {
+      const size = fs.fstatSync(fd).size;
+      const len = Math.min(8192, size);
+      if (len === 0) return null;
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      const lines = buf
+        .toString("utf-8")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+      return lines[lines.length - 1] ?? null;
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
 function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -441,6 +482,7 @@ async function launch(
   // 冷起動は271秒かかった実績があるので既定の上限は長め
   const deadline = Date.now() + config.unityDaemon.startupTimeoutMs;
   const startedAt = Date.now();
+  let lastBeat = startedAt;
 
   while (Date.now() < deadline) {
     // 起動できたかの確認と同時に、Unity本体のpidを本人から受け取る
@@ -466,6 +508,21 @@ async function launch(
     }
 
     if (exited) break;
+
+    // **待たせている間、何が起きているかを出す。**
+    // 冷起動は4分以上かかるので、無言だと止まったようにしか見えない。
+    // `onLog` は中でバスにも流れるので、両方やると二重に載る（S5で実測済み）
+    if (Date.now() - lastBeat >= STARTUP_HEARTBEAT_MS) {
+      lastBeat = Date.now();
+      const secs = Math.round((Date.now() - startedAt) / 1000);
+      const line = lastUnityLogLine(logPath);
+      const msg = line
+        ? `[UnityDaemon] 起動を待っています（${secs}秒） — ${line.slice(0, 120)}`
+        : `[UnityDaemon] 起動を待っています（${secs}秒）`;
+      if (onLog) onLog(msg);
+      else reportLog("unity", msg);
+    }
+
     await new Promise((r) => setTimeout(r, 500));
   }
 

@@ -177,6 +177,30 @@ export function getCurrentProject(): Project | null {
   };
 }
 
+/**
+ * Unityが吐いた結果のキャッシュを捨てる。
+ *
+ * **これらはプロジェクト別になっていない。** `screenshotDir` に1つずつ置いてあり、
+ * 「最後にダンプしたもの」しか持たない。プロジェクトを切り替えたあとも
+ * 残っていると、`GET /api/hierarchy` が**前のプロジェクトの中身**を返す。
+ *
+ * 実際、新しく作ったプロジェクトを開いた画面に、**すでに削除した別プロジェクトの**
+ * シーン名（`Scene: Assets/Scenes/Second.unity`）が出ていた（2026-08-14に実測）。
+ * 画面が嘘をつくので、切り替えの時点で捨てる。
+ *
+ * 捨てれば「まだHierarchyが取得されていません」に戻るだけで、
+ * 「更新」を押せば正しいものが入る。
+ */
+function clearProjectScopedCaches(): void {
+  for (const name of ["hierarchy.json", "inspector.json", "edits.json", "scenes.json"]) {
+    try {
+      fs.rmSync(path.join(config.screenshotDir, name), { force: true });
+    } catch {
+      // 消せなくても致命的ではない（次のダンプで上書きされる）
+    }
+  }
+}
+
 export function setCurrentProject(id: string): Project {
   // 空文字 = 選択解除
   if (!id) {
@@ -191,6 +215,10 @@ export function setCurrentProject(id: string): Project {
   if (!fs.existsSync(assetsDir)) {
     throw new CodedError("project_not_found");
   }
+
+  // **切り替えるなら、前のプロジェクトのダンプは捨てる**（同じプロジェクトを
+  // 選び直しただけなら残す。「更新」を押し直す手間を増やさない）
+  if (loadState().currentProjectId !== id) clearProjectScopedCaches();
 
   saveState({ currentProjectId: id });
 
