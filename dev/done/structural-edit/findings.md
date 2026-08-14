@@ -298,10 +298,10 @@ Phase 0から繰り返している教訓と同じ形）。
   「Revert Removed GameObject」があり、APIも `RevertRemovedGameObject` として
   存在するが、今回は入れていない。**Prefab由来を消すと、ブラウザからは
   ツリーに出てこなくなるので戻せない**（Gitパネルでファイルごと戻すしかない）~~
-  → **2026-08-06に解消**（`dev/active/removed-override-restore/`）。
+  → **2026-08-06に解消**（`dev/done/removed-override-restore/`）。
   Hierarchyのツリーの下に「Prefabで隠しているもの」の一覧が常設され、
   そこから1件だけ戻せる。コンポーネントの削除オーバーライドも同日に対応した
-  （`dev/active/removed-component-restore/`）
+  （`dev/done/removed-component-restore/`）
 - **選択中のGameObjectとツリーの取得元がずれても選択が残る**（その1からの既存の挙動）。
   シーンで選んだ状態でPrefabに切り替えて更新すると、Inspectorは前の対象のまま残る。
   この状態で削除しても**identifierの形式が違うため必ず失敗する**（誤った対象を
@@ -388,5 +388,5 @@ Prefabは毎回 `LoadPrefabContents` で読み直すので元から問題にな�
 - コンポーネントの追加・削除／移動・並べ替え・複製／空のGameObjectの新規作成
 - ~~オーバーライドとして消したものを**個別に**戻す導線（`RevertRemovedGameObject`）。
   履歴が「時間を巻き戻す」のに対し、こちらは後の操作を巻き込まずに1件だけ戻せる~~
-  → **2026-08-06に完了**（`dev/active/removed-override-restore/`。
+  → **2026-08-06に完了**（`dev/done/removed-override-restore/`。
   コンポーネント版も同日）

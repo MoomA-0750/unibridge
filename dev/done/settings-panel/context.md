@@ -1,7 +1,7 @@
 # Context — S4 設定パネル＋VPMリポジトリ管理（着手前に分かっていること）
 
 対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-12
-親: `dev/active/usage-feedback-2026-08/`（S4はそこの単位の1つ）
+親: `dev/done/usage-feedback-2026-08/`（S4はそこの単位の1つ）
 元メモ: Vault `Inbox/Unibridge-使用メモ.md` p.8-10, p.31-33, p.35
 
 ---

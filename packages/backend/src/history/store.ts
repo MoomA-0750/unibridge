@@ -20,7 +20,7 @@ import type { AnyJobData } from "../jobs/types.js";
 // 作り直すのは実質不可能）。検証のたびに手作業でやってきたこと
 // （Assetsの外へコピー → sha256で復元）をbackendに任せているだけ。
 //
-// 成立の根拠（すべて実測済み・dev/active/operation-history/context.md 1章）:
+// 成立の根拠（すべて実測済み・dev/done/operation-history/context.md 1章）:
 //   - 書き込む操作は全部ジョブを通り、**ジョブのデータに対象ファイルが入っている**
 //   - ファイルが小さい（シーン11.8KB、最大のPrefabで160.7KB、全10本で1.1MB）
 //   - 常駐Unityを動かしたまま控えから戻しても、次のジョブはディスクから読み直す

@@ -24,7 +24,7 @@ import styles from "../ui.module.css";
 /**
  * ストリームの解像度。
  *
- * 実測（`dev/active/preview-stream/findings.md`）で、Unity側の1枚の費用は
+ * 実測（`dev/done/preview-stream/findings.md`）で、Unity側の1枚の費用は
  * 640x360で約16ms・10KB、960x540で約26ms・19KB、1280x720で約82ms・31KB。
  * 720pは12fpsが上限になるうえ `ReadPixels` が63msと跳ねるので、
  * **広い画面でも540pまで**にしている（滑らかさを取る）。

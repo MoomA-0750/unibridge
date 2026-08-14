@@ -1,7 +1,7 @@
 # Context — S4b パッケージのカタログ（着手前に分かっていること）
 
 対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-12
-親: `dev/active/settings-panel/`（そのS4b）。元メモ: `Inbox/Unibridge-使用メモ.md` p.31-35
+親: `dev/done/settings-panel/`（そのS4b）。元メモ: `Inbox/Unibridge-使用メモ.md` p.31-35
 
 ---
 

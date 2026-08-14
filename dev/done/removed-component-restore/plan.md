@@ -1,7 +1,7 @@
 # Plan — 隠しているコンポーネントの一覧＋個別に戻す
 
 対象リポジトリ: unibridge / 作業機: gco
-前提: `dev/active/removed-override-restore/`（GameObject版。今回はその対称）
+前提: `dev/done/removed-override-restore/`（GameObject版。今回はその対称）
 
 ---
 

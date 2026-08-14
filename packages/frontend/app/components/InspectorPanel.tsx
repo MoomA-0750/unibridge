@@ -266,7 +266,7 @@ const EMPTY_FILTER: ArrayFilter = { query: "", changedOnly: false };
  * 展開した配列の中を絞り込むツールバー。
  *
  * BlendShapeが756件あって目的のシェイプに辿り着けない、というのが出発点
- * （実測値は dev/active/blendshape-search/context.md）。
+ * （実測値は dev/done/blendshape-search/context.md）。
  * 検索欄と「変更ありのみ」は用途が違うので両方置く。
  */
 function ArrayFilterBar({

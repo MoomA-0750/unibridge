@@ -8,7 +8,7 @@ import styles from "../ui.module.css";
 // ---------------------------------------------------------------------------
 // アップロードの失敗表示（errorCodeごとの出し分け）
 //
-// errorCodeの一覧は dev/active/phase3-vrchat-upload-impl/tasks.md にある。
+// errorCodeの一覧は dev/done/phase3-vrchat-upload-impl/tasks.md にある。
 // Unity側が返す `error` は日本語でそのまま出せるので、ここでは
 // **「それでユーザーは何をすればいいのか」**だけを足す。
 //

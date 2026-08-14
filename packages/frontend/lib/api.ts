@@ -381,7 +381,7 @@ export function previewImageUrl(cacheBust: string | number): string {
  *
  * **1枚受け取ってから次を頼む**こと。常駐Unityは1件ずつしか処理しないので、
  * 積み増すと編集やHierarchy取得がフレームの行列の後ろに並ぶ
- * （`dev/active/preview-stream/plan.md`）。
+ * （`dev/done/preview-stream/plan.md`）。
  *
  * `pose` を渡さないと、Unityが自動フレーミングした視点を計算して
  * `PreviewFrame.pose` に載せて返す。以後はそれを起点に動かす。

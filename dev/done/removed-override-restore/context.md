@@ -12,7 +12,7 @@
 
 ## 1. なぜ要るか
 
-`dev/active/structural-edit/findings.md` 2章のとおり、Prefab由来の子を削除すると
+`dev/done/structural-edit/findings.md` 2章のとおり、Prefab由来の子を削除すると
 実体は消えず「ここでは出さない」というオーバーライドが増えるだけになる。
 **その結果、消したものはHierarchyのツリーに出てこない**（ツリーはシーン／Prefabの
 現在の中身を歩いているだけなので、隠れているものは原理的に出ない）。

@@ -17,7 +17,7 @@ import styles from "../ui.module.css";
  *
  * **backendの文面をここで訳す。** backendは `{ error, code, params }` を返し、
  * `code` が辞書にあればそれを、無ければ `error`（英語）をそのまま出す
- * （S9・`dev/active/i18n/context.md` 5章）。訳せないコードが来ても
+ * （S9・`dev/done/i18n/context.md` 5章）。訳せないコードが来ても
  * **画面が空にならない**ことがこの作りの狙い。
  */
 export function ErrorNotice({

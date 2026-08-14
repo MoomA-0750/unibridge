@@ -1021,7 +1021,7 @@ public static class UnibridgeUpload
     /// <summary>
     /// 失敗を記録する。`message` は `result.error` として画面の「詳細」行に出る。
     ///
-    /// **`message` は英語で書くこと**（2026-08-13に決めた。`dev/active/i18n/findings.md` 5章）。
+    /// **`message` は英語で書くこと**（2026-08-13に決めた。`dev/done/i18n/findings.md` 5章）。
     /// 画面は「詳細（この行）」「SDKのバリデーション内訳」「案内（`upload.err.&lt;code&gt;`）」の
     /// 3段で、日英の切り替えが効くのは案内だけ。詳細は Unity と VRChat SDK の状態を
     /// 中継する診断用の行で、`e.Message` や SDK のログ抜粋のように**元から英語で

@@ -1,6 +1,6 @@
 # Context — S7 Gitパネルの底上げ（着手前に分かっていること）
 
-親: `dev/active/usage-feedback-2026-08/`（そちらのS7）。作業機: gco / 起票 2026-08-12
+親: `dev/done/usage-feedback-2026-08/`（そちらのS7）。作業機: gco / 起票 2026-08-12
 元メモ: Vault `Inbox/Unibridge-使用メモ.md` p.12, p.38-40
 
 ---

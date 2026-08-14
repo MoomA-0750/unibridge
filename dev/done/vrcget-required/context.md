@@ -1,7 +1,7 @@
 # Context — vrc-getを前提条件にする（着手前に分かっていること）
 
 対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-12
-親: `dev/active/settings-panel/`（そこの「積み残し」から出た単位）
+親: `dev/done/settings-panel/`（そこの「積み残し」から出た単位）
 
 ---
 

@@ -1,6 +1,6 @@
 # Tasks — S4 設定パネル＋VPMリポジトリ管理
 
-親: `dev/active/usage-feedback-2026-08/`（そちらのS4）。決定は `context.md`、
+親: `dev/done/usage-feedback-2026-08/`（そちらのS4）。決定は `context.md`、
 進め方は `plan.md`、実測は `findings.md`。
 
 ## S4a. リポジトリの正をvrc-getに寄せる＋設定パネル — 完了
@@ -42,7 +42,7 @@
 - [x] 1280px幅と403px幅。初期レイアウトは変わっていない（設定タブは出ない）
 - [x] READMEに設定パネルとリポジトリの登録先を追記
 
-## S4b. パッケージのカタログ — 完了（`dev/active/vpm-catalog/`、2026-08-12）
+## S4b. パッケージのカタログ — 完了（`dev/done/vpm-catalog/`、2026-08-12）
 - [x] `GET /api/vpm/catalog`: 登録済みリポジトリ横断で「入れられるもの」を返す。
       材料は**vrc-getが解決に使うキャッシュ**（`Repos/*.json`）。組み込み2件も
       `repo.id` を照合してそこから読む
@@ -60,6 +60,6 @@
 
 ## 積み残し
 - [x] `~/.unibridge/vpm-registries.json` に `syncAlcomRepos` 時代の写し（bd_）が
-      残っていた件 → **`dev/active/vrcget-required/` で片づけた**（2026-08-12）。
+      残っていた件 → **`dev/done/vrcget-required/` で片づけた**（2026-08-12）。
       ユーザーの決定で**vrc-getを前提条件**にし、写しを使う経路（自前のリポジトリ一覧・
       HTTP比較）ごと廃止したうえで、ファイルを削除した

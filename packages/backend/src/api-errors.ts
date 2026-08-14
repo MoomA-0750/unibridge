@@ -1,7 +1,7 @@
 /**
  * 画面に文章として出るエラーの返し方。
  *
- * **backendは日本語を持たない**（S9・`dev/active/i18n/context.md` 5章）。
+ * **backendは日本語を持たない**（S9・`dev/done/i18n/context.md` 5章）。
  * コードと値を返し、**frontendが表示する時点の言語で訳す**。辞書は
  * `packages/frontend/lib/i18n/` の1か所だけに置く。
  *

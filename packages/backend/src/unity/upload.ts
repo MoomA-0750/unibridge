@@ -8,7 +8,7 @@ import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
 // ---------------------------------------------------------------------------
 // VRChatアバターのアップロード（Unity側 UnibridgeUpload との橋渡し）
 //
-// Unity側のインターフェースは dev/active/phase3-vrchat-upload-impl/tasks.md で
+// Unity側のインターフェースは dev/done/phase3-vrchat-upload-impl/tasks.md で
 // 確定している。ここは「起動し方」と「後始末」だけを持つ。
 //
 // 守っていること:

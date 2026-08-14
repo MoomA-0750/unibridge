@@ -370,7 +370,7 @@ public static class UnibridgeTools
     /// ストリーム用に1枚描く。
     ///
     /// **シーンは必要な時だけ開く。** 撮影は毎回開き直しているが、それが実測で
-    /// 450msのうち320msを占めていた（`dev/active/preview-stream/findings.md`）。
+    /// 450msのうち320msを占めていた（`dev/done/preview-stream/findings.md`）。
     /// 毎フレーム払える額ではないうえ、開き直すと編集中のシーンの状態も巻き戻る。
     /// </summary>
     public static void RenderPreviewFrame()

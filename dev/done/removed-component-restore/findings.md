@@ -4,7 +4,7 @@
 
 検証環境: gco / `~/Documents/git-cloned/plum-avatar-testproj`
 控え: `~/backup-verify/prefab-name-override-2026-08-06/`（`baseline-sha256.txt`、10ファイル）
-前提: `dev/active/removed-override-restore/`（GameObject版。今回はその対称）
+前提: `dev/done/removed-override-restore/`（GameObject版。今回はその対称）
 
 決定は `plan.md` 3章。ユーザーが選んだのは**戻すだけ（削除は入れない）/
 GameObjectの一覧と同じセクション**。

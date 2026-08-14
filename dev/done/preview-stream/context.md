@@ -1,6 +1,6 @@
 # Context — S8 プレビューのストリームと視点操作（着手前に分かっていること）
 
-親: `dev/active/usage-feedback-2026-08/`（S8）／元メモ p.49-53
+親: `dev/done/usage-feedback-2026-08/`（S8）／元メモ p.49-53
 対象リポジトリ: unibridge / 作業機: gco / 起票 2026-08-13
 
 ---

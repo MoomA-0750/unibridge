@@ -67,7 +67,7 @@ const DEFAULT_SCENE_PATH = "Assets/Scenes/SampleScene.unity";
  * **`Scripts have compiler errors.` でUnityが何もできなくなる**（実測）。
  *
  * **中身は推測せず、実機のVCC製プロジェクトに入っているものを写した**
- * （`.gitignore` の雛形をそうしたのと同じ。`dev/active/git-panel/`）。
+ * （`.gitignore` の雛形をそうしたのと同じ。`dev/done/git-panel/`）。
  * `com.unity.collab-proxy`（Unity Version Control）だけは外してある。
  * unibridgeはgitを使うので、入れても使われないまま起動時間を延ばすだけ。
  */

@@ -543,7 +543,7 @@ SDKにはテストが同梱されていてNUnit（＝Unity Test Framework）を�
 シーンを作ろうとして初めてUnityにコンパイルさせたことで表面化した。
 
 直し方は**推測せず、実機のVCC製プロジェクトの `manifest.json` を写した**
-（`.gitignore` の雛形でやったのと同じ。`dev/active/git-panel/`）:
+（`.gitignore` の雛形でやったのと同じ。`dev/done/git-panel/`）:
 
 ```
 com.unity.feature.development  1.0.1   ← これがTest Frameworkを連れてくる

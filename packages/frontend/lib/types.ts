@@ -621,7 +621,7 @@ export type StructuralEditResult = {
 //
 // backend側の型は packages/backend/src/unity/upload.ts の UploadResult。
 // 実体はUnityが書いた結果JSONで、仕様は
-// dev/active/phase3-vrchat-upload-impl/tasks.md の「結果JSON」にある。
+// dev/done/phase3-vrchat-upload-impl/tasks.md の「結果JSON」にある。
 // ---------------------------------------------------------------------------
 
 /** `GET /api/upload/result/:phase` の phase */
