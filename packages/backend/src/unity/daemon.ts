@@ -148,7 +148,7 @@ function findFreePort(): Promise<number> {
     srv.listen(0, "127.0.0.1", () => {
       const addr = srv.address();
       const port = typeof addr === "object" && addr !== null ? addr.port : 0;
-      srv.close(() => (port > 0 ? resolve(port) : reject(new Error("空きポートを取得できませんでした"))));
+      srv.close(() => (port > 0 ? resolve(port) : reject(new Error("Could not find a free port"))));
     });
   });
 }
@@ -328,6 +328,21 @@ function findLockHolder(
   return { pid, ours: args.includes("UnibridgeTools.StartDaemon") };
 }
 
+/**
+ * 常駐そのものが起動できなかった。
+ *
+ * **文面で見分けていたのをやめてクラスにした。** 元は
+ * `e.message.startsWith("常駐Unityの起動に失敗")` で分岐していたので、
+ * 文面を englishにした瞬間に**エラーも出ないまま再試行の分岐が変わる**
+ * ところだった（`UploadContext` のログ行照合と同じ形の罠）。
+ */
+export class DaemonStartupError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DaemonStartupError";
+  }
+}
+
 async function launch(
   projectPath: string,
   toolsStamp: string,
@@ -476,13 +491,13 @@ async function launch(
   }
 
   const reason = exited
-    ? "Unityが起動途中で終了しました"
-    : `${Math.round(config.unityDaemon.startupTimeoutMs / 1000)}秒以内に待ち受けが立ちませんでした`;
+    ? "it exited during startup"
+    : `the listener did not come up within ${Math.round(config.unityDaemon.startupTimeoutMs / 1000)}s`;
 
-  throw new Error(
+  throw new DaemonStartupError(
     excerpt.summary
-      ? `常駐Unityの起動に失敗しました（${reason}）: ${excerpt.summary}`
-      : `常駐Unityの起動に失敗しました（${reason}）。原因はログパネルのUnityログ抜粋を確認してください`
+      ? `Could not start the resident Unity (${reason}): ${excerpt.summary}`
+      : `Could not start the resident Unity (${reason}). See the Unity log excerpt in the log panel`
   );
 }
 
@@ -681,7 +696,7 @@ export async function runViaDaemon(
       res = await runOnce(job, projectPath, onLog);
     } catch (e) {
       // 起動そのものの失敗は再試行しても同じなので、そのまま投げる
-      if (e instanceof Error && e.message.startsWith("常駐Unityの起動に失敗")) throw e;
+      if (e instanceof DaemonStartupError) throw e;
 
       onLog?.(`[UnityDaemon] 常駐との通信に失敗しました。起動し直して再試行します: ${e}`);
       await stopUnityDaemon("応答しなくなったため");
@@ -697,8 +712,8 @@ export async function runViaDaemon(
       const summary = logs.find((l) => l.includes("failed") || l.startsWith("[Error]"));
       throw new Error(
         summary
-          ? `Unityでの処理に失敗しました: ${summary}`
-          : `Unityでの処理に失敗しました (exitCode=${res.exitCode})`
+          ? `Unity failed to run the operation: ${summary}`
+          : `Unity failed to run the operation (exitCode=${res.exitCode})`
       );
     }
   });

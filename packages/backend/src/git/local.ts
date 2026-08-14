@@ -230,7 +230,7 @@ export async function localInit(): Promise<{
   if (await isGitRepo()) {
     const info = await gitRootInfo();
     if (info.outsideProject && (await outerRepoTracksProject())) {
-      throw new OuterRepoTracksProjectError(info.root ?? "(不明)");
+      throw new OuterRepoTracksProjectError(info.root ?? "(unknown)");
     }
   }
 

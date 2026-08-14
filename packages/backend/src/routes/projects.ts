@@ -42,7 +42,7 @@ projectsRouter.get("/", async (c) => {
 projectsRouter.get("/current", (c) => {
   const project = getCurrentProject();
   if (!project) {
-    return c.json({ current: null, message: "プロジェクトが開かれていません" });
+    return c.json({ current: null, message: "No project is open" });
   }
   return c.json({ current: project });
 });

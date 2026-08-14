@@ -357,8 +357,8 @@ export function startWorker() {
             if (!outcome.result) {
               throw new Error(
                 outcome.logExcerpt
-                  ? `アップロードの下調べに失敗しました: ${outcome.logExcerpt}`
-                  : "アップロードの下調べに失敗しました（Unityが結果を返しませんでした）"
+                  ? `The upload pre-check failed: ${outcome.logExcerpt}`
+                  : "The upload pre-check failed (Unity returned no result)"
               );
             }
             returnValue = outcome.result;
@@ -396,7 +396,7 @@ export function startWorker() {
               throw new Error(
                 failed.result
                   ? `${failed.buildTarget}: ${failed.result.errorCode} — ${failed.result.error}${issues}`
-                  : `${failed.buildTarget}: Unityが結果を返しませんでした` +
+                  : `${failed.buildTarget}: Unity returned no result` +
                     (failed.logExcerpt ? `: ${failed.logExcerpt}` : "")
               );
             }

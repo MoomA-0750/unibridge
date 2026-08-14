@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { apiError } from "../api-errors";
+import { apiError, CodedError } from "../api-errors";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import fs from "fs";
@@ -91,19 +91,15 @@ historyRouter.post("/:id/revert", zValidator("json", revertSchema), async (c) =>
   try {
     plan = planRevert(project.id, project.path, id);
   } catch (e) {
-    // 「控えがない」「対象ファイルが無い」等。理由をそのまま返す
+    // 「控えがない」「対象ファイルが無い」等。
+    // **コードを落とさない。** `{ error: メッセージ }` に潰していたので、
+    // `CodedError` で投げた分まで訳せなくなっていた（S9の穴）
+    if (e instanceof CodedError) return c.json(e.body(), 409);
     return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
   }
 
   if (plan.currentSha256 !== expectedCurrentSha256) {
-    return c.json(
-      {
-        error:
-          `画面の情報が古くなっています（${plan.assetPath} は表示したあとに変わりました）。` +
-          "履歴を更新して、失う変更を確かめ直してからやり直してください",
-      },
-      409,
-    );
+    return c.json(apiError("revert_stale_view", { path: plan.assetPath }), 409);
   }
 
   const job = await unityQueue.add("history-revert", {

@@ -79,11 +79,11 @@ settingsRouter.get("/", async (c) => {
     projects: [
       pathItem(
         "projectsRoot",
-        "プロジェクトを探す場所",
+        "Where projects are looked for",
         config.projectsRoot,
         ["PROJECTS_ROOT", "UNITY_PROJECT_PATH"],
-        "ここの直下にあるUnityプロジェクトが一覧に出ます。" +
-          "変えるとプロジェクト一覧が丸ごと入れ替わり、履歴やサムネイルとの結び付きも切れます。",
+        "Unity projects directly under this directory appear in the list. " +
+          "Changing it replaces the whole project list and breaks the links to history and thumbnails.",
       ),
       pathItem(
         "unityEditorPath",
@@ -95,10 +95,10 @@ settingsRouter.get("/", async (c) => {
 
     /** unibridge自身のデータの置き場（読み取り専用） */
     storage: [
-      pathItem("configDir", "設定・データの置き場", config.configDir, ["UNIBRIDGE_CONFIG_DIR"]),
-      pathItem("stateFile", "選択中のプロジェクト等", config.stateFile, ["STATE_FILE"]),
-      pathItem("historyDir", "操作履歴", config.historyDir, ["HISTORY_DIR"]),
-      pathItem("thumbnailsDir", "サムネイル", config.thumbnailsDir, ["THUMBNAIL_DIR"]),
+      pathItem("configDir", "Settings and data", config.configDir, ["UNIBRIDGE_CONFIG_DIR"]),
+      pathItem("stateFile", "Selected project, etc.", config.stateFile, ["STATE_FILE"]),
+      pathItem("historyDir", "Operation history", config.historyDir, ["HISTORY_DIR"]),
+      pathItem("thumbnailsDir", "Thumbnails", config.thumbnailsDir, ["THUMBNAIL_DIR"]),
     ],
 
     /** 常駐Unityの挙動（読み取り専用） */

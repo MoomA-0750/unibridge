@@ -62,11 +62,11 @@ const executeSchema = z
   })
   .refine((d) => !d.allowOverwrite || !!d.expectedBlueprintId, {
     message:
-      "上書きするには expectedBlueprintId（確認画面で見せたアバターのid）が必要です",
+      "Overwriting needs expectedBlueprintId (the avatar id shown on the confirmation screen)",
     path: ["expectedBlueprintId"],
   })
   .refine((d) => d.allowOverwrite || !d.expectedBlueprintId, {
-    message: "expectedBlueprintId を指定する場合は allowOverwrite も必要です",
+    message: "expectedBlueprintId also needs allowOverwrite",
     path: ["allowOverwrite"],
   })
   // 新規作成でサムネイルを送らないと、Unity側が missing_thumbnail で止まる。
@@ -75,8 +75,7 @@ const executeSchema = z
   // overwrite_not_allowed で中止する）ので、正しい経路を塞ぐことはない
   .refine((d) => !d.info?.keepThumbnail || d.allowOverwrite === true, {
     message:
-      "keepThumbnail（サムネイルを変更しない）は上書きのときだけ指定できます。" +
-      "新規作成にはサムネイルが必須です",
+      "keepThumbnail can only be used when overwriting; a new avatar always needs a thumbnail",
     path: ["info", "keepThumbnail"],
   });
 

@@ -529,7 +529,7 @@ vpmRouter.post(
           success: failed.length === 0,
           error:
             failed.length > 0
-              ? `インストールに失敗: ${failed.map((f) => f.id).join(", ")}`
+              ? `Install failed: ${failed.map((f) => f.id).join(", ")}`
               : undefined,
           installed,
           failed,
@@ -590,7 +590,7 @@ vpmRouter.post("/update-all", async (c) => {
         success: result.failed.length === 0,
         error:
           result.failed.length > 0
-            ? `更新に失敗: ${result.failed.map((f) => f.id).join(", ")}`
+            ? `Update failed: ${result.failed.map((f) => f.id).join(", ")}`
             : undefined,
         ...result,
       });

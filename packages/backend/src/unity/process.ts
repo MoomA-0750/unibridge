@@ -143,13 +143,13 @@ function requireEditorScript(projectPath: string, executeMethod: string): void {
   const failure = result.failed.find((f) => f.name === `${className}.cs`);
   const extra =
     className === "UnibridgeUpload"
-      ? "（VRChatへのアップロードに必要です）"
-      : "（Unityを使う操作すべてに必要です）";
+      ? " (it is required for uploading to VRChat)"
+      : " (it is required for every operation that uses Unity)";
 
   throw new Error(
-    `Unityの操作に必要な ${className}.cs をプロジェクトへ配置できませんでした${extra}: ` +
+    `Could not place ${className}.cs into the project${extra}: ` +
       `${scriptPath}` +
-      (failure ? `（理由: ${failure.reason}）` : "")
+      (failure ? ` (reason: ${failure.reason})` : "")
   );
 }
 
@@ -461,7 +461,7 @@ async function runUnitySpawn(
         }
         reject(
           new Error(
-            `Unityが${Math.round((options.timeoutMs ?? 0) / 1000)}秒以内に終わらなかったため強制終了しました`
+            `Unity did not finish within ${Math.round((options.timeoutMs ?? 0) / 1000)}s and was force-stopped`
           )
         );
         return;
@@ -503,7 +503,7 @@ async function runUnitySpawn(
         new Error(
           excerpt.summary
             ? `Unity exited with code ${code}: ${excerpt.summary}`
-            : `Unity exited with code ${code}（原因はログパネルのUnityログ抜粋を確認してください）`
+            : `Unity exited with code ${code} (see the Unity log excerpt in the log panel)`
         )
       );
     });

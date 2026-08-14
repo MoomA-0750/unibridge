@@ -344,8 +344,8 @@ export function beginHistoryEntry(
     snapshotError: assetPath
       ? null
       : data.name === "history-revert"
-        ? "戻す先の記録が見つかりませんでした（保持数の上限を超えて消えた可能性があります）"
-        : "対象ファイルが指定されていません（Unity側の自動検出に任せる操作のため、何を書き換えるかbackendからは確定できません）",
+        ? "The record to restore was not found (it may have fallen off the retention limit)"
+        : "No target file was given (this operation lets Unity detect it, so the backend cannot tell what will be written)",
     sha256Before: null,
     sha256After: null,
     changed: false,
@@ -366,13 +366,13 @@ export function beginHistoryEntry(
   try {
     const abs = path.resolve(project.path, assetPath);
     if (!insideProject(project.path, abs)) {
-      entry.snapshotError = `プロジェクトの外を指しています: ${assetPath}`;
+      entry.snapshotError = `It points outside the project: ${assetPath}`;
       return pending;
     }
     pending.absPath = abs;
 
     if (!fs.existsSync(abs)) {
-      entry.snapshotError = `操作前にファイルが存在しませんでした: ${assetPath}`;
+      entry.snapshotError = `The file did not exist before the operation: ${assetPath}`;
       return pending;
     }
 
@@ -393,7 +393,7 @@ export function beginHistoryEntry(
     }
   } catch (e) {
     entry.snapshot = null;
-    entry.snapshotError = `控えの作成に失敗しました: ${e}`;
+    entry.snapshotError = `Could not create the snapshot: ${e}`;
     reportLog("history", `[History] 控えの作成に失敗: ${assetPath}: ${e}`, "error");
   }
 
@@ -590,14 +590,12 @@ export function planRevert(
   const all = readIndex(projectId);
   const entry = all.find((e) => e.id === entryId);
   if (!entry) {
-    throw new Error(
-      "その操作の記録が見つかりません（保持数の上限を超えて消えた可能性があります）",
-    );
+    throw new CodedError("revert_entry_gone");
   }
   if (!entry.assetPath) {
-    throw new Error(
-      `対象ファイルが分からないため巻き戻せません: ${entry.snapshotError ?? ""}`,
-    );
+    throw new CodedError("revert_no_asset_path", {
+      detail: entry.snapshotError ?? "",
+    });
   }
 
   const abs = path.resolve(projectPath, entry.assetPath);
@@ -642,10 +640,7 @@ export function revertToEntry(
   const plan = planRevert(project.id, project.path, entryId);
 
   if (expectedCurrentSha256 !== plan.currentSha256) {
-    throw new Error(
-      `画面の情報が古くなっています（${plan.assetPath} は巻き戻しを押したあとに変わりました）。` +
-        "履歴を更新して、失う変更を確かめ直してからやり直してください",
-    );
+    throw new CodedError("revert_stale_view", { path: plan.assetPath });
   }
 
   fs.copyFileSync(plan.snapshotAbs, plan.absPath);
@@ -656,9 +651,12 @@ export function revertToEntry(
   }
   if (restored !== plan.entry.sha256Before) {
     // 控えのsha256は記録と一致するはず。ずれたら黙って成功にしない
-    throw new Error(
-      `書き戻した結果が記録と一致しません（期待 ${plan.entry.sha256Before} / 実際 ${restored}）`,
-    );
+    throw new CodedError("revert_sha_mismatch", {
+      // 記録が無いケースは上の revertability で弾かれているが、
+      // 型としては null を取りうるので落とさずに済む形にしておく
+      expected: plan.entry.sha256Before ?? "-",
+      actual: restored,
+    });
   }
 
   return {

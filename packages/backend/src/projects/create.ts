@@ -155,7 +155,7 @@ function runUnityOnce(
     proc.stdout?.on("data", handleLine);
     proc.stderr?.on("data", handleLine);
 
-    proc.on("error", (e) => reject(new Error(`Unity を起動できませんでした: ${e.message}`)));
+    proc.on("error", (e) => reject(new Error(`Could not start Unity: ${e.message}`)));
     proc.on("close", (code) => {
       if (code === 0) {
         resolve();
@@ -165,7 +165,7 @@ function runUnityOnce(
       // ここは「初回だけ数分かかる」処理なので、待った末に理由が無いのが一番困る
       reject(
         new Error(
-          `Unity が終了コード ${code} で終わりました（${what}。詳細は ${logPath}）`,
+          `Unity exited with code ${code} (${what}; see ${logPath})`,
         ),
       );
     });

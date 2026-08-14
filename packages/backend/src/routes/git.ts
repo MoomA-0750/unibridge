@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
+import { CodedError } from "../api-errors.js";
 import * as local from "../git/local.js";
 import * as gitea from "../git/gitea.js";
 import { pushLog } from "../logs/bus.js";
@@ -26,6 +27,10 @@ gitRouter.onError((err, c) => {
     // 文面はfrontendが訳す。ここはコードと値を返すだけ
     return c.json(err.body(), 409);
   }
+  // 呼び方の間違い（owner/repo が決まらない）。壊れているのではないので400
+  if (err instanceof CodedError && err.code === "gitea_owner_repo_unresolved") {
+    return c.json(err.body(), 400);
+  }
   // Gitの失敗（衝突・認証・非fast-forward）は理由が本体なので集約ログに残す
   pushLog("git", `[失敗] ${err instanceof Error ? err.message : String(err)}`, "error");
   throw err;
@@ -43,9 +48,10 @@ async function resolveOwnerRepo(
 
   const detected = await local.detectGiteaRepo();
   if (!detected) {
-    throw new Error(
-      "owner/repo が指定されておらず、git remote からも自動検出できませんでした"
-    );
+    // **素の Error にしない。** 投げっぱなしだと Hono が 500 にしてしまい、
+    // 「backend側で処理に失敗しました」としか出ない（＝呼び方の間違いなのに
+    // 壊れたように見える）。Phase 0 から申し送られていた既知課題
+    throw new CodedError("gitea_owner_repo_unresolved");
   }
   return { owner: detected.owner, repo: detected.repo };
 }

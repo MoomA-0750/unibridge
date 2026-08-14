@@ -135,12 +135,11 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
     // 削除では空のidが「Prefabのルート自身」を意味してしまう。
     // ルートを消すとPrefabが空になるので、シーン・Prefabのどちらでも断る
     if (data.op === "delete-gameobject" && !data.targetId) {
+      // **文字列ではなくコードで返す。** `no_target_gameobject` は既にある
       return c.json(
-        {
-          error: data.prefabPath
-            ? "Prefabのルート自身は削除できません"
-            : "削除するGameObjectが指定されていません（Hierarchyで選択してください）",
-        },
+        data.prefabPath
+          ? apiError("prefab_root_not_deletable")
+          : apiError("no_target_gameobject"),
         400,
       );
     }

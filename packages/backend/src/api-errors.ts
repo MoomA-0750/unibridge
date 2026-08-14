@@ -32,6 +32,7 @@ export type ApiErrorCode =
   | "phase_result_missing"
   | "no_target_gameobject"
   | "no_target_prefab"
+  | "prefab_root_not_deletable"
   | "layout_save_failed"
   | "bad_scope"
   | "bad_body"
@@ -49,6 +50,7 @@ export type ApiErrorCode =
   | "revert_file_missing"
   | "revert_already_at_state"
   | "gitea_token_missing"
+  | "gitea_owner_repo_unresolved"
   | "project_dir_exists"
   | "invalid_project_name"
   | "project_create_no_assets"
@@ -63,6 +65,10 @@ export type ApiErrorCode =
   | "revert_outside_project"
   | "revert_blocked"
   | "revert_reread_failed"
+  | "revert_entry_gone"
+  | "revert_no_asset_path"
+  | "revert_stale_view"
+  | "revert_sha_mismatch"
   | "vpm_folder_missing"
   | "vpm_unreadable"
   | "vpm_folder_empty"
@@ -93,6 +99,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   phase_result_missing: "No result for {phase} yet",
   no_target_gameobject: "No target GameObject was given (select one in the hierarchy)",
   no_target_prefab: "No target prefab instance was given",
+  prefab_root_not_deletable: "The prefab root itself cannot be deleted",
   layout_save_failed: "Could not save the layout to {path}: {detail}",
   bad_scope: "scope must be manage or editor",
   bad_body: "Could not read the request body",
@@ -113,6 +120,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
     "The target file is missing right now ({path}). Restoring it would regenerate its .meta and change the GUID",
   revert_already_at_state: "The file is already in this state",
   gitea_token_missing: "GITEA_TOKEN is not set",
+  gitea_owner_repo_unresolved:
+    "No owner/repo was given, and it could not be detected from the git remote",
   project_dir_exists: "{name} already exists",
   invalid_project_name:
     "{name} cannot be used as a folder name (letters, digits, . _ - only)",
@@ -132,6 +141,13 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   revert_outside_project: "That points outside the project: {path}",
   revert_blocked: "Cannot revert: {reason}",
   revert_reread_failed: "Could not re-read the restored file: {path}",
+  revert_entry_gone:
+    "There is no record of that operation (it may have fallen off the retention limit)",
+  revert_no_asset_path: "Cannot revert: the target file is unknown \u2014 {detail}",
+  revert_stale_view:
+    "What you are looking at is out of date ({path} changed after it was shown). Refresh the history and check what you would lose before trying again",
+  revert_sha_mismatch:
+    "The restored file does not match the record (expected {expected}, got {actual})",
   vpm_folder_missing:
     "{path} is missing. vpm-manifest.json says {version}, but nothing is installed there",
   vpm_unreadable: "Could not read {path}: {detail}",

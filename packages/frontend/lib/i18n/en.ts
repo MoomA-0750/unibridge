@@ -72,6 +72,7 @@ export const en: Record<keyof typeof ja, string> = {
   "error.phase_result_missing": "No result for {phase} yet",
   "error.no_target_gameobject":
     "No target GameObject was given (select one in the hierarchy)",
+  "error.prefab_root_not_deletable": "The prefab root itself cannot be deleted",
   "error.no_target_prefab": "No target prefab instance was given",
   "error.layout_save_failed": "Could not save the layout to {path}: {detail}",
   "error.bad_scope": "scope must be manage or editor",
@@ -832,6 +833,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.revert_file_missing":
     "The target file is missing right now ({path}). Restoring it would regenerate its .meta and change the GUID",
   "error.revert_already_at_state": "The file is already in this state",
+  "error.gitea_owner_repo_unresolved":
+    "No owner/repo was given, and it could not be detected from the git remote",
   "error.gitea_token_missing": "GITEA_TOKEN is not set",
   "error.project_dir_exists": "{name} already exists",
   "error.invalid_project_name":
@@ -851,6 +854,13 @@ export const en: Record<keyof typeof ja, string> = {
   "error.unity_start_failed": "Failed to start Unity (no pid)",
   "error.revert_outside_project": "That points outside the project: {path}",
   "error.revert_blocked": "Cannot revert: {reason}",
+  "error.revert_entry_gone":
+    "There is no record of that operation (it may have fallen off the retention limit)",
+  "error.revert_no_asset_path": "Cannot revert: the target file is unknown \u2014 {detail}",
+  "error.revert_stale_view":
+    "What you are looking at is out of date ({path} changed after it was shown). Refresh the history and check what you would lose before trying again",
+  "error.revert_sha_mismatch":
+    "The restored file does not match the record (expected {expected}, got {actual})",
   "error.revert_reread_failed": "Could not re-read the restored file: {path}",
 
   "error.vpm_folder_missing":

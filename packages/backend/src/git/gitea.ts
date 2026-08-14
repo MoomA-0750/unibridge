@@ -102,9 +102,32 @@ export type GiteaPullRequest = {
 // API メソッド
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// URLに埋める値の符号化
+//
+// **Phase 0で見つけて、Phase 1・2・3と申し送られ続けていた積み残し**
+// （Vault `Human/Projects/Unibridge.md` の「軽微な既知課題」）。
+// owner・repo・パスをそのまま埋めていたので、空白や `#` `?` を含む名前で
+// URLが壊れる（`Assets/My Folder/a.txt` の空白、`#` 以降がフラグメント扱いになる等）。
+// ---------------------------------------------------------------------------
+
+/** 1つの区切りとして符号化する（`/` を含まない値に使う） */
+function seg(value: string): string {
+  return encodeURIComponent(value);
+}
+
+/**
+ * パスを符号化する。**`/` は区切りとして残す。**
+ * `encodeURIComponent` を丸ごとかけると `/` まで `%2F` になり、
+ * Giteaが1つのファイル名として解釈してしまう。
+ */
+function encodePath(value: string): string {
+  return value.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+}
+
 /** リポジトリ情報 */
 export async function getRepo(owner: string, repo: string): Promise<GiteaRepo> {
-  return giteaFetch(`/repos/${owner}/${repo}`);
+  return giteaFetch(`/repos/${seg(owner)}/${seg(repo)}`);
 }
 
 /** ブランチ一覧（最大 50 件） */
@@ -113,7 +136,7 @@ export async function getBranches(
   repo: string,
   limit = 50
 ): Promise<GiteaBranch[]> {
-  return giteaFetch(`/repos/${owner}/${repo}/branches?limit=${limit}`);
+  return giteaFetch(`/repos/${seg(owner)}/${seg(repo)}/branches?limit=${limit}`);
 }
 
 /** コミット履歴 */
@@ -126,7 +149,7 @@ export async function getCommits(
   if (opts.branch) params.set("sha", opts.branch);
   params.set("limit", String(opts.limit ?? 30));
   params.set("page", String(opts.page ?? 1));
-  return giteaFetch(`/repos/${owner}/${repo}/commits?${params}`);
+  return giteaFetch(`/repos/${seg(owner)}/${seg(repo)}/commits?${params}`);
 }
 
 /** ファイル内容を取得（base64 デコード済み） */
@@ -138,7 +161,7 @@ export async function getFileContent(
 ): Promise<{ content: string; sha: string; path: string }> {
   const params = ref ? `?ref=${encodeURIComponent(ref)}` : "";
   const data = await giteaFetch<GiteaFileContent>(
-    `/repos/${owner}/${repo}/contents/${filePath}${params}`
+    `/repos/${seg(owner)}/${seg(repo)}/contents/${encodePath(filePath)}${params}`
   );
   return {
     sha: data.sha,
@@ -170,7 +193,7 @@ export async function updateFile(params: {
       ? { author: { name: params.authorName, email: params.authorEmail } }
       : {}),
   };
-  return giteaFetch(`/repos/${params.owner}/${params.repo}/contents/${params.filePath}`, {
+  return giteaFetch(`/repos/${seg(params.owner)}/${seg(params.repo)}/contents/${encodePath(params.filePath)}`, {
     method: "PUT",
     body: JSON.stringify(body),
   });
@@ -183,7 +206,7 @@ export async function createBranch(
   newBranch: string,
   oldBranch = "main"
 ): Promise<GiteaBranch> {
-  return giteaFetch(`/repos/${owner}/${repo}/branches`, {
+  return giteaFetch(`/repos/${seg(owner)}/${seg(repo)}/branches`, {
     method: "POST",
     body: JSON.stringify({ new_branch_name: newBranch, old_branch_name: oldBranch }),
   });
@@ -195,7 +218,7 @@ export async function getPullRequests(
   repo: string,
   state: "open" | "closed" | "all" = "open"
 ): Promise<GiteaPullRequest[]> {
-  return giteaFetch(`/repos/${owner}/${repo}/pulls?state=${state}&limit=20`);
+  return giteaFetch(`/repos/${seg(owner)}/${seg(repo)}/pulls?state=${seg(state)}&limit=20`);
 }
 
 /** Pull Request 作成 */
@@ -207,7 +230,7 @@ export async function createPullRequest(params: {
   head: string;
   base: string;
 }): Promise<GiteaPullRequest> {
-  return giteaFetch(`/repos/${params.owner}/${params.repo}/pulls`, {
+  return giteaFetch(`/repos/${seg(params.owner)}/${seg(params.repo)}/pulls`, {
     method: "POST",
     body: JSON.stringify({
       title: params.title,

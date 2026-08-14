@@ -89,6 +89,7 @@ export const ja = {
   "error.phase_result_missing": "{phase} の結果がまだありません",
   "error.no_target_gameobject":
     "追加先のGameObjectが指定されていません（Hierarchyで選択してください）",
+  "error.prefab_root_not_deletable": "Prefabのルート自身は削除できません",
   "error.no_target_prefab": "戻す先のPrefabインスタンスが指定されていません",
   "error.layout_save_failed": "レイアウトを {path} に保存できませんでした: {detail}",
   "error.bad_scope": "scope は manage か editor です",
@@ -878,6 +879,8 @@ export const ja = {
   "error.revert_file_missing":
     "対象ファイルがいま見つかりません（{path}）。書き戻すと .meta が再生成されGUIDが変わります",
   "error.revert_already_at_state": "いまのファイルはすでにこの状態です",
+  "error.gitea_owner_repo_unresolved":
+    "owner/repo が指定されておらず、git の remote からも自動検出できませんでした",
   "error.gitea_token_missing": "GITEA_TOKEN が設定されていません",
   "error.project_dir_exists": "{name} はすでに存在します",
   "error.invalid_project_name":
@@ -897,6 +900,13 @@ export const ja = {
   "error.unity_start_failed": "Unityの起動に失敗しました（pidを取得できませんでした）",
   "error.revert_outside_project": "プロジェクトの外を指しています: {path}",
   "error.revert_blocked": "巻き戻せません: {reason}",
+  "error.revert_entry_gone":
+    "その操作の記録が見つかりません（保持数の上限を超えて消えた可能性があります）",
+  "error.revert_no_asset_path": "対象ファイルが分からないため巻き戻せません — {detail}",
+  "error.revert_stale_view":
+    "画面の情報が古くなっています（{path} は表示したあとに変わりました）。履歴を更新して、失う変更を確かめ直してからやり直してください",
+  "error.revert_sha_mismatch":
+    "書き戻した結果が記録と一致しません（期待 {expected} / 実際 {actual}）",
   "error.revert_reread_failed": "書き戻したファイルを読み直せませんでした: {path}",
 
   "error.vpm_folder_missing":

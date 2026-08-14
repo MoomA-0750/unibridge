@@ -143,7 +143,7 @@ export function syncEditorScripts(projectPath: string): SyncResult {
     if (!source) {
       result.failed.push({
         name,
-        reason: `配布元が見つかりません: ${path.join(sourceDir(), name)}`,
+        reason: `The source file was not found: ${path.join(sourceDir(), name)}`,
       });
       continue;
     }
