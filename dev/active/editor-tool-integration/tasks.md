@@ -6,20 +6,20 @@
 
 - [x] ブランチを分ける（`feat/editor-tool-integration`）
 - [x] インストール済みパッケージの入口（`[MenuItem]` / `[AddComponentMenu]`）を全部拾って分類する
-- [ ] Q1〜Q4 をユーザーに確認する（`plan.md` 5章）
+- [x] 方針を「グローバルに効くものだけ。個別対応は拡張機能の口へ」に確定（`plan.md` 0章）
 - [ ] 検証対象を `Assets` の外へコピーして控える
 - [ ] Vault `Human/Projects/Unibridge.md` のマージ衝突マーカーを直す（context.md 4章）
 
 ## 1. 事前の実測（ここで前提が崩れたら設計をやり直す）
 
-- [ ] **常駐（batchmode）の Unity から MA/NDMF の型が見えるか**を確かめる
-      （`Type.GetType("nadena.dev.ndmf.AvatarProcessor, nadena.dev.ndmf.editor")`）
 - [ ] `TypeCache.GetTypesDerivedFrom<Component>()` が batchmode で MAの40件を返すか
 - [ ] `[AddComponentMenu]` のパスが実際に取れるか（付いていない拡張がどれくらいあるか）
-- [ ] **NDMF `ManualProcessAvatar` が batchmode で通るか**（`context.md` 3章の罠が再現するか）
-      → 落ちるなら D8 は GUIモード送りになり、応答が数十秒になる
+- [ ] `TypeCache.GetMethodsWithAttribute<MenuItem>()` と `Menu.GetEnabled` が batchmode で効くか
+- [ ] **NDMF の Manual bake が batchmode のメニュー実行で通るか**（`context.md` 3章の罠が再現するか）
+      → 落ちるならL2の一部はGUIモード送りになり、応答が数十秒になる
+- [ ] `EditorUtility.DisplayDialog` を出すメニュー項目が batchmode でどうなるか（返るのか固まるのか）
 
-## 2. 種類A: コンポーネントの追加・削除
+## 2. L1: コンポーネントの追加・削除（ツール個別のコード0行）
 
 ### Unity側（`unity-editor/UnibridgeTools.cs`）
 - [ ] `ListComponentTypes` → `component-types.json`（型名・アセンブリ修飾名・メニューパス・パッケージ）
@@ -47,18 +47,18 @@
 - [ ] MA Menu Installer / MA Menu Item を足して構成できる
 - [ ] 付けた MA を取り外して、履歴から巻き戻せる
 
-## 3. 種類B: 公開APIの一発実行
+## 3. L2: メニュー項目の列挙と実行（ツール個別のコード0行）
 
-- [ ] `ToolAction` の表と `ListToolActions` / `RunToolAction`（D7）
-- [ ] NDMF Manual bake（`CanProcessObject` で先に検証する）
-- [ ] MA Setup Outfit（`ValidateSetupOutfit` 相当を先に通し、エラーウィンドウの経路に入らない）
-- [ ] bake → 生成物を選択 → プレビュー撮影 の導線（D8）
-- [ ] 入っていないツールはカタログに出ないことを確認する
+- [ ] `ListMenuItems`（`TypeCache.GetMethodsWithAttribute<MenuItem>()` + `Menu.GetEnabled`）
+- [ ] `RunMenuItem`（実行前に `Selection.activeGameObject` を立てる。D8）
+- [ ] メニュー実行専用の短い上限と、「戻ってこなかった」の記録（D10）
+- [ ] NDMF bake → 生成物を選択 → プレビュー撮影 の導線
+- [ ] コマンドパレットの供給源として設計する（D11）
 
-## 4. 種類C: メニュー項目（Q2次第。既定は後回し）
+## 4. L3 / L4（別判断。ここでは着手しない）
 
-- [ ] `ListMenuItems` / `ExecuteMenuItem`（専用の短い上限つき）
-- [ ] コマンドパレットの供給源として設計する（D10）
+- [ ] L3をやるかの判断材料を揃える（GUIモードの常駐が成立するか／ホストがLinuxか。D13）
+- [ ] L4はL1・L2を実際に使って具体的な欠けが出てからにする（D14の方針）
 
 ## 5. 仕上げ
 
