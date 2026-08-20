@@ -1,232 +1,350 @@
 # Plan — プロジェクトに入っているエディタ拡張を unibridge から使う
 
 対象リポジトリ: unibridge / ブランチ `feat/editor-tool-integration`
-着手前の事実は `context.md`。実測は `findings.md`。
+着手前の事実は `context.md`（**6章がレビューで判明した欠け。ここが設計の前提**）。実測は `findings.md`。
 
 ---
 
 ## 0. 方針（ユーザーが決めた前提）
 
 > 独自実装するものは特定のツールだけに対応するものではなく**グローバルに効く部分**にして、
-> 無理なら**全く別の形態**を考える（例えば個別ツールに対応させる実装を**拡張機能的に**入れられるようにする）
+> 無理なら**全く別の形態**を考える（例えば個別ツールに対応させる実装を
+> **拡張機能的に**入れられるようにするとか）
 
-**この制約は設計を厳しくするのではなく、単純にする。**
-「MAに対応する」「NDMFに対応する」という項目は**一切作らない**。
-作るのは**Unityが全ての拡張に対して共通で持っている口**を3つ、リモート化するだけ。
+**「MAに対応する」「NDMFに対応する」という項目は作らない。**
+作るのは Unity が全ての拡張に対して共通で持っている口のリモート化と、
+そこで届かないものを**データとして**足す置き場。
 
-| 層 | Unityが持っている共通の口 | ツール個別のコード |
+| 層 | 中身 | ツール個別のコード |
 |---|---|---|
-| **L1. コンポーネント** | `[AddComponentMenu]` / `TypeCache.GetTypesDerivedFrom<Component>()` | **0行** |
-| **L2. メニュー項目** | `[MenuItem]` / `TypeCache.GetMethodsWithAttribute<MenuItem>()` / `ExecuteMenuItem` | **0行** |
-| **L3. EditorWindow** | `TypeCache.GetTypesDerivedFrom<EditorWindow>()` + 画面の配信 | **0行** |
-| L4. 逃げ道 | 上で届かないものを**データ（マニフェスト）**で足す | コアには入らない |
-
-**初版の `plan.md` にあった `KnownTools` の表（NDMF・MAを名指しでリフレクション呼び出しする）は撤回した。**
-理由は方針違反であるだけでなく、**そもそも不要**だったから — 3章のとおり、
-NDMFのbakeもMAのSetup Outfitも**メニュー項目として登録されている**ので、L2で自動的に入る。
+| **L0** | ツール固有データの置き場 + 方針を守る機械的な歯止め + 常駐の地固め | — |
+| **L1** | コンポーネント追加・削除／**配列要素の追加・削除**／**シーン内参照の編集** | 0行 |
+| **L2** | メニュー項目の列挙と実行 | 0行 |
+| **L3** | EditorWindow の配信（別判断） | 0行 |
+| **L4** | 既存プリミティブの**レシピ**（L0のデータ置き場の一形態） | コアには入らない |
 
 ---
 
-## 1. L1: コンポーネントの追加・削除（ツール個別のコード0行）
+## 1. 初版から変えた点と、その理由
 
-### D1. 「Unityの Add Component」をそのまま移植する
+初版（`git show 46d4fca`）から3つ構造を変えた。**根拠はすべて `context.md` 6章**。
 
-MA が `[AddComponentMenu("Modular Avatar/MA Merge Armature")]` を付けている以上、
-**Unity自身がすでに階層メニューという形でカタログを公開している**。
-`TypeCache.GetTypesDerivedFrom<Component>()` で列挙して `AddComponentMenu` のパスで木にすれば、
-**MAもAAOもLLCも、まだ知らない拡張も、同じ1つの実装で並ぶ。**
+### 変更1: L1 の範囲を広げた（D15・D16 を新設）
 
-追加した後の編集は**既存の汎用Inspectorがそのまま担当する**（新規実装なし）。
-カスタムInspectorは「便利な見た目」であってデータの実体ではなく、
-実体は普通の `SerializedProperty` なので、既に読み書きできる。
+初版は「コンポーネントを足せば、あとは既存の汎用Inspectorが担当する。新規実装0行」
+としていたが、**これは成立しない**（`context.md` 6章A）:
 
-### D2. 新規メソッドは追加・削除の4つ。`structural-edit` の `op` を増やす
+- 配列・リストの要素を追加できない → **MA Object Toggle の中身が1件も入らない**
+- `AvatarObjectReference.Get()` は `targetObject` を優先する →
+  設定済みの参照は文字列を書き換えても**黙って無視される**
 
-新ジョブ種別は作らない。シーンとPrefabで別メソッドという既存の形を踏襲する:
+どちらも `SerializedProperty` の標準機能で、**完全に汎用**（ツール名を1文字も書かない）。
+**この2つが無いとL1はMAに対して実用にならない**ので、L1の一部に格上げする。
 
-| op | Unity側メソッド | 引数 |
-|---|---|---|
-| `add-component` | `AddComponentToGameObject` | `-scenePath` `-targetId`(GlobalObjectId) `-componentType` |
-| `add-component` | `AddComponentToPrefab` | `-prefabPath` `-targetPath` `-componentType` |
-| `remove-component` | `RemoveComponentFromGameObject` | `-scenePath` `-targetId` `-componentIndex` |
-| `remove-component` | `RemoveComponentFromPrefab` | `-prefabPath` `-targetPath` `-componentIndex` |
+### 変更2: L0 を先頭に置いた
 
-カタログは読み取り専用なので別建て: `ListComponentTypes` → `component-types.json`
-→ `GET /api/component-types`（`routes/inspector.ts` と同じ設計）。
+「コアにツール名を書かない」は**規則だけでは保たない**。圧力は4方向から、
+どれも「1行足せば今日の問題が消える」形で来る（危険なメニューの除外、内部コンポーネントの除外、
+表示順、ツールごとの後処理）。
+→ **ツール固有の知識を置いてよい場所を1つに決め、それ以外に書けなくする**（D17・D18）。
 
-### D3. 型は**アセンブリ修飾名**で指定する。`ResolveTypeByName` は使わない
+あわせて、L1とL2の**両方が前提にする常駐の地固め**をここでやる（D19〜D22）。
+どれも数行〜10行で、後から足すと状態ファイルの互換や過去の実測の扱いが問題になる。
 
-既存の `ResolveTypeByName` は**単純名で引く先勝ちの表**（`context.md` 3章）。
-`Settings` や `Parameters` のような名前は拡張間で衝突する。
-追加は「別のコンポーネントが付く」という取り返しのつきにくい失敗になるので、
-カタログが返した `Type.AssemblyQualifiedName` をそのまま投げ返してもらう。
+### 変更3: L4 を「C#のリフレクション実行器」から「既存プリミティブのレシピ」に変えた
 
-### D4. 追加結果は `componentIndex` を返す
+**Unity側でマニフェストを読む手段が無い**（`context.md` 6章D-2）。
+`JsonUtility` は可変形状を扱えずネスト10段で無言で落ちる。`Newtonsoft` は `using` できない。
 
-既存の Inspector は「`GetComponents<Component>()`（null除外後）のインデックス」で
-コンポーネントを指している（`jobs/types.ts` の `PropertyEdit.componentIndex`）ので、
-**追加直後にその欄をブラウザで開く**にはこの値が要る。
-`AddPrefabInstance` が `newId` を返したのと同じ理由（`dev/done/structural-edit/plan.md` D2）。
+→ **マニフェストは backend（TypeScript、zodがある）で解釈し、Unityへは
+固定shapeの命令列を渡す。Unity側の新規コードは0行。**
+中身は「プロパティ編集・配列要素追加・コンポーネント追加・メニュー実行」の**並び**にする。
 
-### D5. 削除は「まず消せるかを確かめてから消す」
-
-`DestroyImmediate(component)` は `[RequireComponent]` の依存があると失敗する。
-Unity側で依存を先に調べ、**消せない理由を文言として返す**。
-`Transform` / `RectTransform` は最初から候補に出さない。
-
-### D6. 書き込みなので既存の履歴に必ず乗せる
-
-`beginHistoryEntry` / `finishHistoryEntry` を通す。
-コンポーネントの追加・削除は**巻き戻したくなる操作の筆頭**（MAは付け外しで試すもの）。
+これで `context.md` 6章A-3（MAの `InitSettings` が走らない）も解ける。
+`InitSettings()` が設定するのは全部シリアライズフィールドなので、**既存の `apply-edit` で書ける**。
+L4は新規機構ではなく**L0のデータ置き場の一形態**なので、後回しではなく最初から在る。
 
 ---
 
-## 2. L2: メニュー項目の列挙と実行（ツール個別のコード0行）
+## 2. L0: 置き場と歯止めと地固め
 
-### D7. `TypeCache` で全部拾い、`ExecuteMenuItem` で叩く。**表を持たない**
+### D17. ツール固有の知識は `~/.unibridge/tool-data/` にだけ置く
 
-```csharp
-TypeCache.GetMethodsWithAttribute<MenuItem>()   // 全拡張のメニュー項目
-UnityEditor.Menu.GetEnabled(path)               // 各拡張のvalidate関数がそのまま効く
-EditorApplication.ExecuteMenuItem(path)         // 実行
-```
+除外リスト・表示順・注意書き・L4のレシピを1箇所に集約する。
+Unity と backend は**そのパスだけを知る**。
+**frontend に表示上のツール名が出るのは許す**（翻訳・アイコン・並び順は表示の都合）。
+ここを曖昧にすると「じゃあコアにも書いていいか」が毎回蒸し返される。
 
-**これだけで、名指しのコードを1行も書かずに次が入る**（インストール済みから実測で確認）:
+### D18. 方針を grep で守れる形にする
 
-```
-Tools/NDM Framework/Manual bake avatar      GameObject/NDM Framework/Manual bake avatar
-Tools/Modular Avatar/Manual bake avatar     GameObject/Modular Avatar/Setup Outfit
-FaceEmo/New Menu                            FaceEmo/Restore Menu
-```
+`unity-editor/*.cs` と `packages/backend/src/` に既知ツール名の文字列リテラルが
+無いことを検査するスクリプトを1本足し、既存の `tsc --noEmit` / `eslint .` と並べて回す。
+検査対象の語（`Modular Avatar` `NDM Framework` `FaceEmo` `nadena.dev` `jp.suzuryg` `anatawa12` …）は
+D17のデータファイルから読む。**3か月後の自分が守れる形にしておく。**
 
-### D8. `GameObject/…` のメニューは `Selection` を先に立てる
+### D19. accept をクライアントごとに分ける
 
-`GameObject/` 配下のメニューは `MenuCommand.context`／`Selection.activeGameObject` を見る。
-実行前に `Selection.activeGameObject` を**リクエストで指定されたGameObjectに設定する**のが
-汎用の作法になる（NDMFのbakeもMAのSetup Outfitもこれで正しい対象に効く）。
+`DaemonAcceptLoop` が `HandleDaemonClient` を直列に呼んでいるため、
+`/run` の処理中は**次の接続をacceptしない**。結果として `ensureDaemon` の `ping(3000)` が落ち、
+**書き込み中のUnityがSIGKILLされる**（`context.md` 6章B-4）。
+あわせて `/status` に「今どのmethodを何秒実行中か」を返させる
+（L2を入れるなら、5分間まったくの無表示は許容できない）。
 
-### D9. validate関数を使って「押せない項目」を先に落とす
+### D20. リトライを冪等なものだけに限る／上限の前後関係を直す
 
-`Menu.GetEnabled(path)` は**各拡張が自分で書いたvalidate関数**を呼ぶ。
-NDMFなら `CanProcessObject(Selection.activeGameObject)` がそのまま効く。
-**ツールの都合をツール自身に判定させる**ので、unibridge側にツールの知識が要らない。
+ジョブに `idempotent` を持たせ、falseは `runViaDaemon` のリトライ経路から外す。
+**backendの上限をUnity側より長くする**（今は逆で、backendが先に諦めるので
+「Unityはまだ作業中なのに殺して再実行」になる）。
 
-### D10. 危険性はツール名ではなく**振る舞いの実測**で分類する
+### D21. `readToolsStamp` を全スクリプトの内容ハッシュにする
 
-「ウィンドウを開いて人の入力を待つ項目」は batchmode で返ってこない可能性がある。
-これを**ツール名の一覧で除外するのは方針違反**なので、代わりに:
+`UnibridgeTools.cs` の mtime とサイズしか見ていないので、
+**ファイルを分割した瞬間に「新しいファイルだけ直しても常駐が古いまま動く」が生まれる**
+（`context.md` 6章D-1）。約10行。**分割の前提条件。**
 
-- メニュー実行だけ**短い専用の上限**を持たせる（常駐の既定は600秒。長すぎる）
-- 上限に当たった項目は**「戻ってこなかった」という事実として記録し**、次からは警告付きで出す。
-  判断材料は**そのプロジェクトで実際に起きたこと**であって、内蔵の知識ではない
-- UIでは「動作は保証しない」区画に置く
+### D22. 今のうちに足しておく小さいもの
 
-### D11. コマンドパレット（バックログ）と入口を合流させる
-
-Vault のバックログにある「コマンドパレット」＝「名前で検索して実行する」もの。
-**メニュー項目の列挙はその中身そのもの**なので、最初から供給源になる形で作る。
-
----
-
-## 3. L3: EditorWindow — 唯一の汎用解は「画面を持ってくる」
-
-`context.md` 2章の種類D（FaceEmo / av3emulator / animation-viewer）。
-**ウィンドウの中身は IMGUI/UIElements の描画コードであって、読み取れる構造ではない。**
-だから「データを取り出してブラウザで組み直す」路線には**汎用解が存在しない**。
-
-汎用解があるのは**逆方向**: 描かれた結果（ピクセル）を運び、入力を送り返す。
-
-### D12. 「デスクトップ配信」ではなく「EditorWindow配信」にする
-
-`TypeCache.GetTypesDerivedFrom<EditorWindow>()` で**全拡張のウィンドウを列挙**できる。
-選ばれた1つを `EditorWindow.GetWindow(type)` で開き、`window.position`（スクリーン座標）の
-矩形だけを配信し、その矩形に対する座標で入力を送り返す。
-
-**これも完全に汎用**（ツール個別のコード0行）で、しかも:
-- FaceEmo・animation-viewer・VRChat SDKパネル・**まだ存在しないツール**まで一度に入る
-- **Game View も EditorWindow** なので、Play Mode と組み合わせれば **av3emulator もここに入る**
-
-### D13. ただしL3は前提が2つ変わる（ここが最大の判断）
-
-1. **常駐UnityをGUIモードにする必要がある。** いまの常駐は `-batchmode`
-   （`process.ts:365`）。GUIモードは存在するが**一発実行専用**で、
-   同 `:168` に「GUIモードは常駐（batchmode）では代替できないので、必ず起動し直す」とある。
-   常駐そのものは `TcpListener` なので batchmode を要求していない。
-   **「GUIモードの常駐」は作れるはずだが、未検証。**
-2. **Linux（Xvfb）が前提になる。** 仮想ディスプレイに描かせて掴む形。
-   `process.ts` に Xvfb の配線は**すでにある**（`-screen 0 1920x1080x24`）。
-   **macOSには Xvfb が無い**ので、いまの開発機（M1 Mac）では同じ形にできない。
-
-**L3をやるなら、Unityを動かすホストはLinuxという前提が付く。**
+- `PersistedState` に `mode: "batch" | "gui"` を足す（常に `"batch"` を入れるだけ）。
+  L3で足すと、既存の状態ファイルに `mode` が無い互換を考えることになる
+- **`Selection` はリクエスト内で `try/finally` により設定・復元し、跨いで持ち越さない**を規約にする。
+  持ち越すとL3で「ブラウザの選択とUnityの `Selection` の同期」という今は無い問題が生まれる。
+  逆順（先に持ち越し、後から絞る）は不可能
+- メソッド表に **Play Mode を抜ける手段**を足す（`context.md` 6章B-6）
+- ファイル分割は行数ではなく**コンパイル失敗の爆風半径**で切る。
+  `UnibridgeTools.cs`（デーモン本体。ここが落ちたら全滅なので依存を増やさない）/
+  `UnibridgeCatalog.cs`（`TypeCache` 依存）/ `UnibridgeMenus.cs`（`Selection` を触る唯一の場所）/
+  将来 `UnibridgeCapture.cs`（未文書API依存）。
+  **ディスパッチは `ResolveDaemonMethod` の明示的なswitchのまま**にする
+  （属性ベースの自動登録にすると「登録されなかったことに気づけない」失敗が増える）
 
 ---
 
-## 4. L4: 拡張機能の口（L1〜L3で届かないものだけ）
+## 3. L1: コンポーネントと、値を入れるための2つの汎用機能
 
-**コアにツールの知識を入れない**という方針を守ったまま個別対応を可能にする置き場。
-**コードではなくデータにする**のが要点。
+### D1. カタログは**平坦なリスト＋検索**にする。ツリーは作らない
 
-```jsonc
-// ~/.unibridge/tool-adapters/*.json — 落とすだけで増える。unibridge本体は再ビルド不要
-{
-  "id": "example-tool-action",
-  "label": "…",
-  "type": "Some.Namespace.SomeClass, Some.Assembly",  // Type.GetType で解決
-  "method": "SomeStaticMethod",
-  "args": [{ "kind": "selectedGameObject" }]
-}
-```
+`[AddComponentMenu("")]` は「Add Componentから隠せ」の慣用句で実測17件、
+FaceEmoは属性が0件、VRChat SDKの2件はどちらも空文字（`context.md` 6章C-1）。
+属性のパスで木を組むと、**Unity本体のフォールバック規則（属性が無ければ `Scripts/型名`、
+空文字は隠す）を再実装することになる**。平坦なリストなら再現がほぼ不要。
 
-Unity側は**このマニフェストを解釈するリフレクションの実行器**を1つ持つだけで、
-どのツールの話かを知らない。**解決できなかったものはカタログに出さない**
-（押せるのに必ず落ちるボタンを作らない）。
+### D23. 列挙の条件と、落としたものの説明可能性
 
-**L4は最初から作らない。** L1・L2を実際に使ってみて、
-「メニューにもコンポーネントにも出てこないが欲しい入口」が具体的に出てきてから作る。
-先に作ると、使われない汎用機構がコアに増えるだけになる。
+- 条件: `[AddComponentMenu]` があり、**かつパスが空でない**
+- 除外: abstract / generic / `ContainsGenericParameters` / `[Obsolete]` /
+  **Editorアセンブリ由来のComponent**（AAOに実在。シーンに付けるとビルドで参照が解決できない）
+- **落とした件数と理由を型ごとに保持し、カタログの隅に出せるようにする。**
+  「なぜMA Merge Armatureが出ないのか」を後から調べられないと、
+  パッケージ更新で静かに消えたときに気づけない
+
+### D2. `structural-edit` の `op` を増やす。opは2つ、Unity側メソッドは4つ
+
+新ジョブ種別は作らない。**まずシーンのみ**（Prefab版は後回し）。
+`worker.ts` の巨大なif/else連鎖はこれ以上伸ばさず、
+`op → { sceneMethod, prefabMethod, argsOf(data) }` の表に置き換える。
+
+### D3'. 型IDは `MonoScriptのGUID` を第一、`"FullName, AssemblyName"` を第二にする
+
+`AssemblyQualifiedName` は `Version=` を含み、VRChat SDKはプリコンパイルDLLを配っているので
+**パッケージ更新でIDが壊れる**（`context.md` 6章C-2）。
+GUIDはパッケージ更新でも名前空間リネームでも変わらず、
+**シーン/PrefabのYAMLが実際に持っている識別子と同じもの**。
+ビルトイン型にはMonoScriptが無いので `{kind:"script", guid}` / `{kind:"builtin", typeName}` の2形式。
+
+### D4'. `newComponentIndex` は `Array.IndexOf(実体)` で取る
+
+末尾決め打ちにしない。`[RequireComponent]` で複数生えるケースがあり
+（MA Blendshape Sync を足すと SkinnedMeshRenderer も付く）、
+`AddComponent` が null を返した場合（abstract / `[DisallowMultipleComponent]` 違反）
+末尾は**無関係な既存コンポーネント**を指す。nullは明示的に失敗にする。
+
+### D24. 【重要】`componentIndex` を指すリクエストには**期待する型を同送して照合する**
+
+`componentIndex` は**シーンを触っていなくてもずれる**（missing scriptの増減、
+Prefabアセット側の変更、既存の `RevertRemovedComponent`、`[RequireComponent]` の自動追加）。
+`ApplyGameObjectEdit` は範囲チェックしかしないので、範囲内なら
+**別コンポーネントに黙って書き込んで保存する**（`context.md` 6章C-3）。
+
+**削除機能を入れると、この経路が既存の `apply-edit` にも開通する。**
+不一致は `stale_view` として拒否する。`api-errors.ts` に既に同じ発想のコードがあるので1つ足すだけ。
+`jobs/types.ts:186-190` に「Unity側は一覧の添字ではなくこのidで現物と突き合わせてから戻す」と、
+このリポジトリが同じ教訓を学習した記録がある。
+
+### D5'. 削除は Unity の判定に任せ、**文言ではなくコードを返す**
+
+`[RequireComponent]` の依存グラフを自前で組まない。`DestroyImmediate` が失敗すると
+Unity自身が理由を出すので、それを**コードとパラメータ**に直して返す
+（`{"code":"required_by","params":{"by":"VRCPhysBone"}}`）。
+backendは日本語を持たない方針（`api-errors.ts` 冒頭）を崩さない。
+`Transform` / `RectTransform` は候補に出さない。
+**削除後に `GetComponent` で消えたことを確認する**（無言で失敗する疑いがあるため）。
+
+### D25. Prefabインスタンス由来のコンポーネントの削除は removed-override になる
+
+GameObject側では既に `removalKind`（`plain` / `added-override-removed` / `removed-override`）を
+作り込んでおり、戻す側（`RevertRemovedComponent`）も存在する。
+**コンポーネントで同じ嘘を再発させない**。既存のrevert経路に接続する。
+
+### D15.【新設】配列・リスト要素の追加・削除
+
+`SerializedProperty.InsertArrayElementAtIndex` / `DeleteArrayElementAtIndex` / `arraySize`。
+**完全に汎用**で、MA Object Toggle / Shape Changer / Parameters だけでなく、
+リストを持つあらゆる拡張のコンポーネントに効く。
+**これが無いとL1はMAに対して実用にならない**（`context.md` 6章A-1）。
+
+### D16.【新設】シーン内オブジェクトへの参照の編集
+
+バックログの「(b)」。既存Inspectorは `IsAssetReferenceType` で
+**Component と GameObject を編集対象外にしている**（`:1251-1257`）。
+`ModularAvatarOutfitRoot.armatureRoot` のような素の `Transform` フィールドは
+これが無いと設定できず、`AvatarObjectReference` も `targetObject` 側を触れないと
+**設定済みの参照を直せない**（`context.md` 6章A-2）。
+識別方式はシーン=`GlobalObjectId` / Prefab=ヒエラルキーパスの既存2本立てをそのまま使う。
+あわせて **参照を外す（`(None)` にする）** も入れる。
+
+### D6. 書き込みなので既存の履歴に載せる
+
+`beginHistoryEntry` / `finishHistoryEntry`。付け外しで試すものなので、巻き戻しは必須。
 
 ---
 
-## 5. どこまで届くか（現時点の見積もり）
+## 4. L2: メニュー項目の列挙と実行
 
-| ユーザーが挙げたもの | 届く層 | 状態 |
-|---|---|---|
-| **ndmf / modular avatar** | **L1 + L2** | **ほぼ完全**。40コンポーネント＋bake＋Setup Outfit |
-| ボーンリネーム系 | 未確定 | パッケージが空で分類できない（`context.md` 4章） |
-| **faceemo（表情管理）** | L1で**データは見える**／L3で**本来のUI** | 下記 |
-| **av3 emulator（動作確認）** | **L3 + Play Mode のみ** | L1・L2では届かない |
+**L2は「opを1つ足す」ではなく別種の実行モデル。** 下のD26が解けるまで実装に入らない。
 
-**FaceEmoの補足（実測）**: データ実体は `FaceEmoProject : ScriptableObject`
-（`SerializableMenu` / `AV3Setting` …）と `MenuRepositoryComponent : MonoBehaviour`。
-**つまりL1の汎用Inspectorから生の入れ子データとして見え、書けもする。**
-ただし「どの表情がどのジェスチャに割り当たっているか」は入れ子のSerializableクラスの構造に
-埋まっているので、**触れはするが意味の分かる形ではない**。実用にはL3が要る。
+### D7. `TypeCache` で全部拾う。内蔵の表を持たない
 
-**動作確認の代替**: NDMFのbake（L2）は**処理済みのアバターをシーンに生成する**。
-既存のプレビュー撮影と繋げば「MAのマージが効いたか」が**絵で**確認できる。
-Play Modeを必要としないので、**av3emulatorが欲しい理由のうち静的な確認の部分はL2で埋まる**。
-「実際に動かして遊ぶ」まで求めるならL3。
+`TypeCache.GetMethodsWithAttribute<MenuItem>()` + `Menu.GetEnabled` + `ExecuteMenuItem`。
+ただし列挙時に落とすものがある（D27）。
+
+### D8'. 入口は2種類ある。**引数の形で分岐する**
+
+- `Selection.activeGameObject` を見るもの（NDMF bake）→ `Selection` を立てて `ExecuteMenuItem`
+- **`MenuCommand` しか見ないもの（MA Setup Outfit）** → `ExecuteMenuItem` では context が渡らない。
+  **シグネチャが `(MenuCommand)` のメソッドは `MethodInfo` を直接 Invoke する**
+
+型名ではなく**引数の形**で分岐するので汎用性は保たれる。
+**副次効果**: contextが入れば Setup Outfit は失敗経路に入らないので、
+`ESOErrorWindow.InitStyles()` が batchmode で `EditorStyles` を触る罠も回避できる。
+
+### D26.【最重要】実行結果は「実測して返す」。ここが解けるまで着手しない
+
+メニュー実行の結果は**保存されず、次のリクエストの `OpenScene(Single)` が黙って捨てる**
+（`context.md` 6章B-2）。かといって「実行後は必ず保存」に倒すと、
+ウィンドウを開くだけのメニューでも保存が走り、途中で失敗した中間状態も確定する。
+
+→ **実行前後で「dirtyなシーン」と `AssetDatabase.GetAllAssetPaths()` の差分を取り、
+`dirtyScenes[] / createdAssets[] / modifiedAssets[]` を結果に載せる。**
+履歴はジョブデータからの推測ではなく、**この実測されたファイル一覧**を対象にする。
+これができないなら、L2は「読み取り専用と判定できたメニューだけ」に絞る。
+
+### D27. 列挙から落とすもの
+
+- **validate関数**（`[MenuItem(path, true)]`）。実測133件中30件。
+  しかもMAは validate と実行で**パスの大文字小文字が違う**ので、単純なdedupでは潰れない
+- `CONTEXT/…`（`MenuCommand` 必須で `ExecuteMenuItem` から動かない）
+- `Assets/…`（Projectウィンドウの選択が前提）
+- ホットキー接尾辞（`%` `#` `&` `_`）と `...` を剥がす。`MenuItem` は `AllowMultiple`
+- **宣言元アセンブリがUnityEditor/UnityEngine系のもの**
+  （`File/Exit` や `Assets/Reimport All` を一覧に出さない。ツール名は書かずに実現できる）
+
+### D28. `ExecuteMenuItem` の戻り値 `bool` を必ず結果に載せる
+
+false = そのパスが見つからなかった。今の設計では捨てられて「成功」になる。
+
+### D9'. `Menu.GetEnabled` は `Selection` を立てた**後**に呼ぶ
+
+validate関数は `Selection` を読む（NDMFの `ValidateManualBakeGameObject` がまさにそれ）。
+
+### D29. トグル型は `Menu.GetChecked` でトグルとして描く
+
+NDMF の `Apply on Play` / `Apply on Build` / `Enable Previews` は状態を持つチェック項目。
+ボタンとして出すと、**押して外した次のアップロードが
+非破壊改変なしでVRChatに上がる**（気づくのはゲーム内）。
+状態が取れない項目とはUI上で明確に分ける。
+
+### D10'. 危険性はツール名ではなく**振る舞いの実測**で記録する。ただし `mode` をキーに含める
+
+`DisplayDialog` は batchmode では返る可能性があるが、**GUIモードでは本物のモーダルが出て
+誰も押せないので永久に止まる**。L2で「安全」と記録した項目が、L3導入後に無反応の原因になる。
+→ 記録は `{path, mode} → outcome`。今1つフィールドを足しておけば済む。
+
+### D30. ドメインリロードで中断されたことを記録する
+
+実行前に `SessionState` へ実行IDを書き、`ReviveDaemonAfterDomainReload` が復帰時に
+「前回の実行はリロードで中断された」と結果に残す。
+これがあると「戻ってこなかった」をD20のリトライと区別できる。
+
+### D11. コマンドパレット（バックログ）の供給源になる形で作る
+
+ただし**形を先に決めない**。供給先がまだ無いので、いまはジョブ1本のAPIでよい。
+
+---
+
+## 5. L3 / L4
+
+### L3（別判断のまま）
+
+`context.md` 2章の種類D。`TypeCache.GetTypesDerivedFrom<EditorWindow>()` で列挙し、
+`window.position` の矩形を配信、入力は `EditorWindow.SendEvent(Event)`、
+キャプチャは `InternalEditorUtility.ReadScreenPixel`。
+**OSのキャプチャAPI/入力注入を通らないので、macOSのTCC権限が不要**になる。
+
+未検証が多く、**L1・L2とは規模が違う**ので独立した判断として立てる:
+- `GetWindow(type)` だけでは開けないウィンドウがある
+  （FaceEmoの `MainWindow.Initialize(launcherObjectPath)` はDI前提）
+- 主要ツールのUIは**UIToolkit**（MA 28 / NDMF 7 / FaceEmo 6 の `.uxml`）。
+  IMGUIの `Event` が届くか未検証。届かなければ「映るのに押せない」
+- 1リクエスト=メインスレッド1回の同期呼び出し、というプロトコルでは
+  「入力→Layout→Repaint→読み取り」の**複数フレームにまたがる操作**が組めない
+- Retina（`pixelsPerPoint == 2`）での `position`（ポイント）と `ReadScreenPixel`（ピクセル）の対応
+- **GUI常駐とVRChatアップロード（GUI必須・毎回起動し直し）は排他**になる
+
+### L4: 既存プリミティブのレシピ
+
+D17のデータ置き場に、既存プリミティブの**呼び出しの並び**を置く。
+backend（zod）が読んで検証し、固定shapeの命令列に正規化してUnityへ渡す。**Unity側は0行。**
+
+- `schemaVersion` を必須にし、未知バージョンは「読めなかった理由」として画面に出す
+- `GET /api/tool-adapters` は「読めた／型が解決できなかった（理由付き）／JSONが壊れている（行番号付き）」の
+  **3分類を必ず返す**。「解決できないものは出さない」だけだと、書いた本人が唯一のデバッガなのに
+  失敗が黙って消える
+- `writes: "none" | "scene" | "assets"` の申告を必須にし、`none` 以外はD26の実測を通す
 
 ---
 
 ## 6. 段取り
 
-1. **L1**（コンポーネント追加・削除）— 土台。MA/NDMFがここで実用になる
-2. **L2**（メニュー列挙・実行）— L1で組んだものをbakeして確認できるようになる
-3. ここで一度**実際に改変してみる**。L1+L2で何が足りないかは、使うまで分からない
-4. **L3**（EditorWindow配信）— 前提が変わる（D13）ので、独立した判断として立てる
-5. **L4** — 3で具体的な欠けが出たときだけ
+```
+L0  置き場・歯止め・地固め（D17〜D22）
+ ↓
+L1  コンポーネント追加削除 + 配列要素 + シーン内参照（シーンのみ）
+ ↓  ← ここで一度、実際に服を着せてみる
+L2  メニュー実行（D26が解けてから）
+ ↓
+L3  EditorWindow配信（別判断）
+```
+
+L4はL0のデータ置き場の一形態として最初から在る。
+Prefab版のコンポーネント操作は、シーン版が実用になってから。
 
 ---
 
 ## 7. 絶対に守ること
 
 1. **ツール名を条件に書かない。** `if (toolName == "ndmf")` の類がコアに1つでも入ったら方針違反。
-   ツールの都合は**ツール自身のvalidate関数・属性・マニフェスト**に判定させる
-2. **MA/NDMF/その他の型を `using` しない。** 1行でも直接参照した瞬間、
-   そのパッケージが無いプロジェクトで unibridge 全体が壊れる（`context.md` 3章）
+   ツールの都合は**ツール自身のvalidate関数・属性・D17のデータファイル**に判定させる。
+   **D18のgrep検査で機械的に守る**
+2. **他社パッケージの型を `using` しない。** 1行でも直接参照した瞬間、
+   そのパッケージが無いプロジェクトで unibridge 全体が壊れる
 3. **1ジョブ1操作。** `apply-edit` のバッチに構造変更を混ぜない
 4. **worker はジョブ実行前に結果JSONを消す**（既に踏んでいる罠）
-5. **書き込む操作は履歴に載せる**
-6. **押せるのに必ず落ちるボタンを作らない。** 解決できないものはカタログに出さない
-7. **検証は本物のプロジェクトを壊さずに行う。** `Assets` の外にコピーを控えてから着手する
+5. **書き込む操作は履歴に載せる。** L2は「何が変わったか」を実測してから載せる（D26）
+6. **押せるのに必ず落ちるボタンを作らない。** ただし
+   **落としたものは件数と理由を残す**（黙って消えると更新時に気づけない）
+7. **表示が嘘をつく経路を作らない。** 特に
+   「成功したと表示するが実際は捨てられている」（D26）と
+   「別のコンポーネントに書き込む」（D24）
+8. **Unity側に日本語のUI文言を書かない。** コードとパラメータを返し、frontendが訳す。
+   ただし**メニューパスとコンポーネント名は翻訳しない**（他社ツールが決めた識別子）
+9. **検証は本物のプロジェクトを壊さずに行う。** `Assets` の外にコピーを控えてから着手する
