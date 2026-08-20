@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "child_process";
+import crypto from "crypto";
 import { CodedError } from "../api-errors";
 import fs from "fs";
 import net from "net";
@@ -6,8 +7,9 @@ import os from "os";
 import path from "path";
 import { config } from "../config.js";
 import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
+import { EDITOR_SCRIPTS, destPath } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
-import { extractUnityLogExcerpt } from "./log.js";
+import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
 
 // ---------------------------------------------------------------------------
 // 常駐Unityのライフサイクル管理
@@ -49,15 +51,39 @@ type DaemonState = {
   launcherPid: number;
   /** 起動時のプロジェクトパス。切り替わったら起動し直す */
   projectPath: string;
-  /** 配置済み UnibridgeTools.cs のスタンプ。変わったら起動し直す */
+  /** 配置済みUnity側スクリプトのスタンプ。変わったら起動し直す */
   toolsStamp: string;
+  /**
+   * この常駐がどちらのモードで起動したか（D22）。
+   *
+   * batchmode と GUI では**同じメソッドでも振る舞いが違う**。実測でも、
+   * batchmode では `DisplayDialog` が即座に否定側を返し（F13）、
+   * `delayCall` が自動で回らないため `Menu.GetChecked` が1手ずれる（F11）。
+   * GUI では逆に、モーダルが本当に出て人を待つ可能性がある。
+   *
+   * つまり「今のUnityがどちらか」は結果の解釈に影響する。記録しておかないと、
+   * backendを再起動して引き継いだ常駐のモードが分からなくなる
+   */
+  mode: DaemonMode;
   idleTimer: NodeJS.Timeout | null;
 };
+
+export type DaemonMode = "batch" | "gui";
+
+/**
+ * 常駐が起動するモード。**今は batchmode 固定**。
+ *
+ * GUIが要る処理（VRChatへのアップロード）は常駐を使わず毎回起動する経路
+ * （`unity/process.ts` の requiresGui）へ回っているため、常駐がGUIになることはない。
+ * それでも状態として持っておくのは、引き継いだ常駐のモードを取り違えないため
+ * と、GUI常駐を足すときに判定漏れを起こさないため（D22）
+ */
+const DAEMON_MODE: DaemonMode = "batch";
 
 /** 引き継ぎ用の状態ファイルの中身 */
 type PersistedState = Pick<
   DaemonState,
-  "port" | "unityPid" | "launcherPid" | "projectPath" | "toolsStamp"
+  "port" | "unityPid" | "launcherPid" | "projectPath" | "toolsStamp" | "mode"
 >;
 
 let daemon: DaemonState | null = null;
@@ -95,19 +121,37 @@ export function editorScriptPath(projectPath: string, className: string): string
 }
 
 /**
- * 配置済み UnibridgeTools.cs の「版」を表す文字列。
+ * 配置済みのUnity側スクリプトの「版」を表す文字列。
  *
  * バッチモードのUnityはスクリプトの変更を検知しないため、ファイルを置き直しても
  * 常駐は古いコードのまま動き続ける（調査で実測確認済みの罠）。
- * mtimeとサイズが変わったら常駐を起動し直す。
+ * この文字列が変わったら常駐を起動し直す。
+ *
+ * **中身のハッシュにしてある**（D21）。以前は UnibridgeTools.cs 1本の
+ * mtime + サイズだけを見ていたが、これには2つ穴があった:
+ *
+ *   - **他のスクリプトの変更を見ていない。** UnibridgeUpload.cs を直しても
+ *     常駐は古いまま。スクリプトを分割（UnibridgeCatalog.cs 等）すると
+ *     この穴がそのまま広がるので、分割の前提条件として直す
+ *   - **mtimeとサイズは当てにならない。** 同じ長さの書き換え（定数の値を
+ *     変える等）でmtimeが保たれるコピー方法（rsync -t・git checkout）だと
+ *     すり抜ける
+ *
+ * 対象は `EDITOR_SCRIPTS`。スクリプトを増やしたらそちらに足すだけで、
+ * この判定は自動で追随する。
  */
 function readToolsStamp(projectPath: string): string {
-  try {
-    const st = fs.statSync(editorScriptPath(projectPath, "UnibridgeTools"));
-    return `${st.mtimeMs}:${st.size}`;
-  } catch {
-    return "missing";
+  const hash = crypto.createHash("sha256");
+  for (const name of EDITOR_SCRIPTS) {
+    hash.update(name);
+    try {
+      hash.update(fs.readFileSync(destPath(projectPath, name)));
+    } catch {
+      // 置かれていないことも「版」の一部。置かれた瞬間にスタンプが変わる
+      hash.update("missing");
+    }
   }
+  return hash.digest("hex").slice(0, 16);
 }
 
 /**
@@ -254,6 +298,7 @@ function persist(state: DaemonState): void {
     launcherPid: state.launcherPid,
     projectPath: state.projectPath,
     toolsStamp: state.toolsStamp,
+    mode: state.mode,
   };
   try {
     fs.mkdirSync(config.screenshotDir, { recursive: true });
@@ -291,10 +336,16 @@ function readPersistedDaemon(): DaemonState | null {
     return null;
   }
   if (!saved.unityPid || !isProcessAlive(saved.unityPid)) return null;
-  return { ...saved, idleTimer: null };
+  // mode が無いのは、この項目を足す前に書かれた状態ファイル。
+  // 当時の常駐は必ず batchmode だった
+  return { ...saved, mode: saved.mode ?? "batch", idleTimer: null };
 }
 
-async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<DaemonState | null> {
+async function adoptPersisted(
+  projectPath: string,
+  toolsStamp: string,
+  wantedMode: DaemonMode
+): Promise<DaemonState | null> {
   let saved: PersistedState;
   try {
     saved = JSON.parse(fs.readFileSync(stateFilePath(), "utf-8")) as PersistedState;
@@ -307,11 +358,12 @@ async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<
     return null;
   }
 
-  // 生きてはいるが、別プロジェクト・古いスクリプト・無応答なら使えない。
-  // いずれの場合も放置はできない（ロックファイルを握っている）ので落とす
+  // 生きてはいるが、別プロジェクト・古いスクリプト・**別のモード**・無応答なら
+  // 使えない。いずれの場合も放置はできない（ロックファイルを握っている）ので落とす
   const usable =
     saved.projectPath === projectPath &&
     saved.toolsStamp === toolsStamp &&
+    (saved.mode ?? "batch") === wantedMode &&
     (await ping(saved.port)) !== null;
 
   if (!usable) {
@@ -324,7 +376,7 @@ async function adoptPersisted(projectPath: string, toolsStamp: string): Promise<
     "unity",
     `[UnityDaemon] 既存の常駐を引き継ぎました (pid=${saved.unityPid}, port=${saved.port})`
   );
-  return { ...saved, idleTimer: null };
+  return { ...saved, mode: saved.mode ?? "batch", idleTimer: null };
 }
 
 /**
@@ -501,6 +553,7 @@ async function launch(
         launcherPid,
         projectPath,
         toolsStamp,
+        mode: DAEMON_MODE,
         idleTimer: null,
       };
       persist(state);
@@ -547,6 +600,19 @@ async function launch(
     else pushLog("unity", line, "error");
   }
 
+  // **ライセンス切れは名指しで返す**（findings.md F0）。
+  // 抜粋の中に紛れさせると、「起動しなかった」という他の失敗と区別がつかない。
+  // 直し方（Unity Hubを一度開く）が決まっているので、そこまで言い切る
+  const license = detectUnityLicenseFailure(logPath);
+  if (license) {
+    if (license.detail) {
+      const line = `[UnityDaemon] ライセンスの紐付けが食い違っています: ${license.detail}`;
+      if (onLog) onLog(line, "error");
+      else pushLog("unity", line, "error");
+    }
+    throw new CodedError("unity_license_unbound");
+  }
+
   const reason = exited
     ? "it exited during startup"
     : `the listener did not come up within ${Math.round(config.unityDaemon.startupTimeoutMs / 1000)}s`;
@@ -586,7 +652,7 @@ async function ensureDaemon(
     } else if (daemon.toolsStamp !== toolsStamp) {
       // バッチモードのUnityはスクリプト変更を検知しないので、
       // 置き直したら再起動しないと古いコードのまま動き続ける
-      await stopUnityDaemon("UnibridgeTools.cs が更新されたため");
+      await stopUnityDaemon("Unity側スクリプトが更新されたため");
     } else if (!(await ping(daemon.port, 3000))) {
       // プロセスは生きているが応答しない（ドメインリロードで待ち受けが飛んだ等）。
       // ここで確かめておかないと、本処理のタイムアウト（既定5分）まで待つことになる。
@@ -599,7 +665,7 @@ async function ensureDaemon(
   }
 
   starting = (async () => {
-    const adopted = await adoptPersisted(projectPath, toolsStamp);
+    const adopted = await adoptPersisted(projectPath, toolsStamp, DAEMON_MODE);
     return adopted ?? (await launch(projectPath, toolsStamp, onLog));
   })();
 
@@ -718,7 +784,38 @@ export type DaemonJob = {
   method: string;
   /** コマンドラインと同じ形式（["-scenePath", "Assets/x.unity"]） */
   args: string[];
+  /**
+   * 2回実行しても結果が変わらない処理か（D20）。
+   *
+   * **既定は false（＝安全側）**。読み取り専用の処理（DumpHierarchy・
+   * プレビュー撮影など）にだけ明示的に true を付ける。
+   *
+   * true でない処理は、Unityに届いた可能性がある限り再試行しない。
+   * 「メニュー項目を実行する」のような処理は、届いた後に接続が切れただけでも
+   * 再試行すると2回実行されうる
+   */
+  idempotent?: boolean;
 };
+
+/**
+ * 「Unityに届いていないことが確実」な失敗かを見分ける（D20）。
+ *
+ * 接続を拒否された・そもそも繋がらなかった場合は、Unity側は何もしていない。
+ * この場合だけは、冪等でない処理でも起動し直して再試行してよい。
+ *
+ * 逆に、繋がった後のタイムアウトや切断は「向こうで動いているかもしれない」
+ * ので再試行してはいけない
+ */
+function neverReachedUnity(e: unknown): boolean {
+  const codes = new Set(["ECONNREFUSED", "ENOENT", "EHOSTUNREACH", "ENETUNREACH"]);
+  let cur: unknown = e;
+  for (let depth = 0; cur && depth < 5; depth++) {
+    const code = (cur as { code?: unknown }).code;
+    if (typeof code === "string" && codes.has(code)) return true;
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return false;
+}
 
 async function runOnce(
   job: DaemonJob,
@@ -752,8 +849,22 @@ export async function runViaDaemon(
     try {
       res = await runOnce(job, projectPath, onLog);
     } catch (e) {
-      // 起動そのものの失敗は再試行しても同じなので、そのまま投げる
-      if (e instanceof DaemonStartupError) throw e;
+      // 起動そのものの失敗は再試行しても同じなので、そのまま投げる。
+      // CodedError は原因を特定できた失敗（ライセンス切れ・プロジェクトが
+      // 他のUnityに開かれている等）なので、同じくもう一度やっても変わらない
+      if (e instanceof DaemonStartupError || e instanceof CodedError) throw e;
+
+      // **届いた可能性がある処理を、勝手にもう一度実行しない**（D20）。
+      // 繋がらなかったことが確実な場合か、2回実行しても同じ処理だけ再試行する
+      const safeToRetry = neverReachedUnity(e) || job.idempotent === true;
+      if (!safeToRetry) {
+        onLog?.(
+          `[UnityDaemon] 常駐との通信に失敗しました。${job.method} は` +
+            `Unity側で実行された可能性があるため、再試行しません: ${e}`
+        );
+        await stopUnityDaemon("応答しなくなったため");
+        throw e;
+      }
 
       onLog?.(`[UnityDaemon] 常駐との通信に失敗しました。起動し直して再試行します: ${e}`);
       await stopUnityDaemon("応答しなくなったため");

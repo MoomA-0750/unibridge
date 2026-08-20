@@ -7,6 +7,9 @@
     "dev:backend": "pnpm --filter backend dev",
     "dev:frontend": "pnpm --filter frontend dev",
     "build": "pnpm --filter backend build && pnpm --filter frontend build",
+    "check": "pnpm check:tool-names && pnpm check:types",
+    "check:tool-names": "node scripts/check-no-tool-names.mjs",
+    "check:types": "pnpm --filter backend exec tsc --noEmit && pnpm --filter frontend exec tsc --noEmit",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down"
   },

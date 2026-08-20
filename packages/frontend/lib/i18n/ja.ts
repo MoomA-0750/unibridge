@@ -893,6 +893,11 @@ export const ja = {
   "error.scene_exists": "{path} はすでにあります",
   "error.unity_project_locked":
     "別のUnity（pid {pid}）がこのプロジェクトを開いています。閉じてからやり直してください",
+  "error.unity_license_unbound":
+    "このマシンで有効なUnityのライセンスが見つかりません。" +
+    "ライセンスのマシン紐付けが外れている可能性が高いです" +
+    "（macOSのプライベートWi-Fiアドレスが変わると紐付けが食い違います）。" +
+    "Unity Hubを一度起動してライセンスを取り直してから、やり直してください",
   "error.project_create_sdk_missing":
     "vrc-getは成功したと言いましたが、{id} が Packages/ にありません",
   "error.vrcget_repo_list_failed": "vrc-get のリポジトリ一覧を取得できませんでした",

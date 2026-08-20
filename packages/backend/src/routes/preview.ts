@@ -83,7 +83,7 @@ previewRouter.get("/frame", async (c) => {
 
   try {
     await runUnityJob(
-      { executeMethod: "UnibridgeTools.RenderPreviewFrame", extraArgs: args },
+      { executeMethod: "UnibridgeTools.RenderPreviewFrame", idempotent: true, extraArgs: args },
       onLog
     );
 

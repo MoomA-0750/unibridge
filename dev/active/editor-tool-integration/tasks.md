@@ -70,21 +70,33 @@
 
 ## 2. L0: 置き場・歯止め・地固め
 
-- [ ] **`unity_license_unbound` エラーコードを足す**（`findings.md` F0）。Unityのログの
-      `Legacy MachineBinding validation failed` / `No valid Unity Editor license found` を拾い、
-      「ライセンスのマシン紐付けが外れた」と名指しで返す。放置すると2週間おきに
-      機能不具合と見分けのつかない形で常駐が上がらなくなる
-- [ ] `~/.unibridge/tool-data/` を作る（D17）
-- [ ] 既知ツール名の文字列リテラル検査スクリプト + CIに追加（D18）
-- [ ] `DaemonAcceptLoop`: クライアントごとにaccept を分ける **＋ `ReceiveTimeout` を設定する**（D19、F1）
-- [ ] `/status`: 実行中のmethodと経過秒を返す（D19）
-- [ ] ジョブに `idempotent` を足し、falseはリトライ経路から外す（D20）
-- [ ] backendの上限をUnity側より長くする（D20）
-- [ ] `readToolsStamp` を全スクリプトの内容ハッシュにする（D21。**分割の前提条件**）
-- [ ] `PersistedState` に `mode: "batch" | "gui"` を足す（D22）
+**実装済みは全て実機のUnityで動かして確認した（`findings.md` F14）。**
+
+- [x] **`unity_license_unbound` エラーコードを足す**（F0）。エディタのログに加えて
+      ライセンスクライアントのログから `MachineBinding: ... != ...` の内訳も拾い、
+      「Unity Hubを一度開けば直る」まで言い切る。`CodedError` なので再試行もしない
+- [x] `~/.unibridge/tool-data/` を作る（D17）。配布元は リポジトリの `tool-data/`。
+      **既にあるファイルは上書きしない**（ユーザーが直したものを更新で消さない）
+- [x] 既知ツール名の文字列リテラル検査スクリプト（D18。`pnpm check:tool-names`）。
+      **検査語は `tool-data/known-tools.json` から読む**（スクリプト自身がツール名を
+      持たない）。コメント行は見ない（F14-6）。わざと違反を書いて検出を確認済み
+- [x] `DaemonAcceptLoop`: クライアントごとにacceptを分ける ＋ ソケットに2秒の
+      タイムアウト（D19、F1）。**黙った接続を開いたまま ping が3msで返ることを確認**（F14-2）
+- [x] `/status`: 実行中のmethod・経過ms・キュー深度・Play Mode を返す（D19）。
+      **メインスレッドを経由しない。**1秒の処理中に3msで返ることを確認（F14-3）
+- [x] ジョブに `idempotent` を足し、falseはリトライ経路から外す（D20）。
+      読み取り専用の7メソッドにだけ `true` を付けた
+- [x] backendの上限をUnity側より長くする（D20）。5分 → **11分**（Unity側は10分）
+- [x] `readToolsStamp` を `EDITOR_SCRIPTS` 全部の内容ハッシュにする（D21。F14-5）
+- [x] `PersistedState` に `mode: "batch" | "gui"` を足す（D22）。
+      引き継ぎ時にモードが違えば使わない。`mode` の無い旧い状態ファイルは `"batch"` 扱い
+- [x] メソッド表に Play Mode を抜ける手段を足す（D22。`ExitPlayMode`）。
+      `/status` の `playMode` で入ってしまったことに気づける
 - [ ] `Selection` は `try/finally` で設定・復元、跨いで持ち越さないを規約化（D22）
-- [ ] メソッド表に Play Mode を抜ける手段を足す（D22）
-- [ ] `UnibridgeCatalog.cs` / `UnibridgeMenus.cs` へ分割（D21の後）
+      → **L2でSelectionを使い始める時に入れる**（現状のコードは `Selection` を一切使っていない）
+- [ ] `UnibridgeCatalog.cs` / `UnibridgeMenus.cs` へ分割（D21は済んだので着手可能）
+- [ ] CIに `pnpm check` を載せる → **このリポジトリにはまだCIが無い**。
+      CIを作る時に一緒に入れる（今は `pnpm check` として手元で回せる）
 
 ## 3. L1: コンポーネントと、値を入れるための2つの汎用機能
 
@@ -126,8 +138,10 @@
 
 ## 4. L2: メニュー項目（D26は解けた → F3）
 
-- [ ] **`TryLoadScene` に「同じパスが既に開いていれば開き直さない」を入れる（最優先。F3）**
-      `isDirty` は当てにならないので**パス一致だけ**で判定する
+- [x] **`TryLoadScene` に「同じパスが既に開いていれば開き直さない」を入れた（F3）**
+      `isDirty` は当てにならないので**パス一致だけ**で判定する。呼び出し9箇所すべてに効く
+      （以前は歯止めが `RenderPreviewFrame` の1箇所にしか無かった）。
+      副産物として2回目以降が **729ms → 6ms** になった（F14-1）
 - [ ] メニュー実行は**実行〜観測〜後始末を1リクエストで完結**させる（F3）
 - [ ] 結果に**増えたシーンのルート名**と**`Assets`直下の差分**を同梱する（F3）
 - [ ] 実行中のログ（`[Exception]` / `[Error]`）を捕まえて結果に添える（F4。戻り値は当てにならない）

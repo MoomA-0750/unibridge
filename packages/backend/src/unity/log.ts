@@ -257,3 +257,72 @@ function readLogLines(logPath: string): string[] | null {
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// ライセンスのマシン紐付けが外れた場合の検出（findings.md F0）
+//
+// Unityのライセンスは「マシン紐付け」で検証される。その1要素が Wi-Fi の
+// MACアドレス（Legacy.MachineBinding5）で、macOS の「プライベートWi-Fiアドレス」は
+// 定期的に変わる。つまり**何も壊していなくても、ある日突然Unityが起動しなくなる**。
+//
+// このとき起動失敗の見え方は「待ち受けが立たないまま終了した」でしかなく、
+// unibridge側の機能不具合と区別がつかない。実際に2026-08-20の実測でこれに詰まり、
+// 原因はエディタのログではなくライセンスクライアントのログにしか無かった。
+//
+// 直し方は「Unity Hub を一度起動する」だけなので、その1行を出せれば済む。
+// ---------------------------------------------------------------------------
+
+/** エディタ本体のログに出るライセンス失敗の行 */
+const LICENSE_PATTERNS = [
+  /No valid Unity Editor license found/i,
+  /License is not active|Licensing::Module\].*(Error|failed)/i,
+  /Machine ?[Bb]inding.*(validation )?failed/i,
+  /Access token is unavailable/i,
+];
+
+/**
+ * ライセンスクライアントのログ。エディタのログに詳細が出ないため、
+ * 「どの要素が食い違ったか」はここにしか無い。
+ * OSごとに場所が違うので、存在するものだけ読む
+ */
+function licensingClientLogPaths(): string[] {
+  const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
+  if (!home) return [];
+  return [
+    // macOS
+    `${home}/Library/Logs/Unity/Unity.Licensing.Client.log`,
+    // Linux
+    `${home}/.config/unity3d/Unity/Unity.Licensing.Client.log`,
+    // Windows
+    `${home}/AppData/Local/Unity/Unity.Licensing.Client.log`,
+  ];
+}
+
+export type UnityLicenseFailure = {
+  /** 食い違った紐付けの内訳（取れた場合のみ）。例: "Legacy.MachineBinding5: ..." */
+  detail: string | null;
+};
+
+/**
+ * Unityの起動失敗がライセンスのマシン紐付け切れによるものかを判定する。
+ * そうでなければ null。
+ */
+export function detectUnityLicenseFailure(logPath: string): UnityLicenseFailure | null {
+  const all = readLogLines(logPath);
+  if (!all) return null;
+  if (!all.some((l) => LICENSE_PATTERNS.some((re) => re.test(l)))) return null;
+
+  // 内訳はライセンスクライアントのログ側にある。無くても判定は覆さない
+  for (const clientLog of licensingClientLogPaths()) {
+    const lines = readLogLines(clientLog);
+    if (!lines) continue;
+    // 末尾から探す。過去に成功した時の行を拾っても意味がない
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (/MachineBinding\d*:.*!=/.test(lines[i])) {
+        return { detail: lines[i].trim() };
+      }
+    }
+  }
+
+  return { detail: null };
+}

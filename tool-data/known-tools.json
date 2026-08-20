@@ -1,0 +1,58 @@
+{
+  "$comment": [
+    "既知のエディタ拡張の識別子。scripts/check-no-tool-names.mjs がここを読み、",
+    "製品コード（packages/ と unity-editor/）にこれらがベタ書きされていないかを検査する。",
+    "",
+    "検査の狙いは『振る舞いの分岐』であって『言及』ではないので、コメント行は見ない。",
+    "ツールを足すときはここに1件足すだけでよく、検査スクリプトは触らない。",
+    "",
+    "patterns は JavaScript の正規表現。大文字小文字は区別しない。"
+  ],
+  "tools": [
+    {
+      "id": "nadena.dev.ndmf",
+      "label": "NDMF",
+      "patterns": ["\\bNDMF\\b", "\\bNDM\\s*Framework\\b", "nadena\\.dev\\.ndmf"]
+    },
+    {
+      "id": "nadena.dev.modular-avatar",
+      "label": "Modular Avatar",
+      "patterns": ["modular[_\\s-]?avatar", "nadena\\.dev\\.modular"]
+    },
+    {
+      "id": "jp.suzuryg.face-emo",
+      "label": "FaceEmo",
+      "patterns": ["\\bFaceEmo\\b", "jp\\.suzuryg"]
+    },
+    {
+      "id": "lyuma.av3emulator",
+      "label": "av3 emulator",
+      "patterns": ["\\bav3\\s*emulator\\b", "lyuma\\.av3"]
+    },
+    {
+      "id": "com.anatawa12.avatar-optimizer",
+      "label": "AAO Avatar Optimizer",
+      "patterns": ["avatar[_\\s-]?optimizer", "\\banatawa12\\b"]
+    },
+    {
+      "id": "jp.lilxyzw.liltoon",
+      "label": "lilToon",
+      "patterns": ["\\blilToon\\b", "lilxyzw"]
+    },
+    {
+      "id": "poiyomi",
+      "label": "Poiyomi",
+      "patterns": ["\\bPoiyomi\\b"]
+    },
+    {
+      "id": "d4rk.avatar-optimizer",
+      "label": "d4rkAvatarOptimizer",
+      "patterns": ["\\bd4rkAvatarOptimizer\\b", "\\bd4rkpl4y3r\\b"]
+    },
+    {
+      "id": "com.github.kurotu.vrc-quest-tools",
+      "label": "VRCQuestTools",
+      "patterns": ["\\bVRCQuestTools\\b", "kurotu"]
+    }
+  ]
+}

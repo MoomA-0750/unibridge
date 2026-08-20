@@ -62,6 +62,7 @@ export type ApiErrorCode =
   | "registry_fetch_failed"
   | "unity_start_failed"
   | "unity_project_locked"
+  | "unity_license_unbound"
   | "revert_outside_project"
   | "revert_blocked"
   | "revert_reread_failed"
@@ -138,6 +139,15 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   unity_start_failed: "Failed to start Unity (no pid)",
   unity_project_locked:
     "Another Unity (pid {pid}) already has this project open. Close it and try again",
+  // Unityのライセンスはマシンに紐付いており、その紐付けの1要素がWi-FiのMACアドレス。
+  // macOSのプライベートWi-Fiアドレスは定期的に変わるため、**何も壊していなくても
+  // 2週間程度で常駐が起動しなくなる**。ログには「起動しなかった」としか出ないので、
+  // 機能不具合と区別がつかない。名指しで返す（findings.md F0）
+  unity_license_unbound:
+    "Unity has no valid license on this machine right now. " +
+    "This usually means the license's machine binding no longer matches " +
+    "(macOS rotates the private Wi-Fi address, which is part of the binding). " +
+    "Open Unity Hub once and let it re-issue the license, then try again",
   revert_outside_project: "That points outside the project: {path}",
   revert_blocked: "Cannot revert: {reason}",
   revert_reread_failed: "Could not re-read the restored file: {path}",

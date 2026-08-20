@@ -847,6 +847,11 @@ export const en: Record<keyof typeof ja, string> = {
   "error.scene_exists": "{path} already exists",
   "error.unity_project_locked":
     "Another Unity (pid {pid}) already has this project open. Close it and try again",
+  "error.unity_license_unbound":
+    "Unity has no valid license on this machine right now. " +
+    "This usually means the license's machine binding no longer matches " +
+    "(macOS rotates the private Wi-Fi address, which is part of the binding). " +
+    "Open Unity Hub once and let it re-issue the license, then try again",
   "error.project_create_sdk_missing":
     "vrc-get reported success but {id} is not in Packages/",
   "error.vrcget_repo_list_failed": "Could not get the repository list from vrc-get",

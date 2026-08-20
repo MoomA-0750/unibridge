@@ -25,6 +25,7 @@ import { layoutsRouter } from "./routes/layouts.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
 import { startWatcher } from "./projects/watcher.js";
+import { ensureToolData } from "./tools/tool-data.js";
 
 // ---------------------------------------------------------------------------
 // Hono アプリ構築
@@ -96,6 +97,11 @@ app.route("/api/layouts", layoutsRouter);
 // 旧い置き場（PROJECTS_ROOT直下の .unibridge-*）から ~/.unibridge/ へ移す。
 // **状態ファイルを読む前に済ませる**（getCurrentProject が新しい場所を見るため）
 migrateLegacyConfigLocations();
+
+// ツール固有の知識の置き場（D17）。既定値を置くだけで、既にあるものは触らない。
+// 起動時にやるのは、ユーザーが「どこを直せばいいか」を探せるようにするため
+// （使われるまで作られないと、存在に気づけない）
+ensureToolData();
 
 // BullMQ ワーカーを同プロセスで起動（開発時はシンプルにまとめる）
 startWorker();

@@ -51,6 +51,12 @@ export type UnityJobOptions = {
   /** 追加の引数（["-scenePath", "Assets/x.unity"] の形式） */
   extraArgs?: string[];
   /**
+   * 2回実行しても結果が変わらない処理か（D20）。
+   * 既定は false（安全側）。読み取り専用の処理にだけ true を付ける。
+   * 詳細は `unity/daemon.ts` の DaemonJob.idempotent を参照
+   */
+  idempotent?: boolean;
+  /**
    * true の場合、常駐を使わず毎回Unityを起動し直す。
    *
    * AssetDatabase.Refresh() を呼ぶ処理（FBX・unitypackageのインポート）向け。
@@ -170,7 +176,11 @@ export async function runUnityJob(
 
   if (config.unityDaemon.enabled && !freshDomain) {
     await runViaDaemon(
-      { method: options.executeMethod, args: options.extraArgs ?? [] },
+      {
+        method: options.executeMethod,
+        args: options.extraArgs ?? [],
+        idempotent: options.idempotent === true,
+      },
       projectPath,
       onLog
     );

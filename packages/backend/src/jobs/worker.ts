@@ -89,7 +89,7 @@ export function startWorker() {
           case "screenshot":
             await runUnityJob(
               {
-                executeMethod: "UnibridgeTools.CaptureScreenshot",
+                executeMethod: "UnibridgeTools.CaptureScreenshot", idempotent: true,
                 extraArgs: [
                   ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
                   // 視点が渡っていればその視点で撮る（Q28）。無ければ自動フレーミング
@@ -151,7 +151,7 @@ export function startWorker() {
 
           case "list-scenes":
             await runUnityJob(
-              { executeMethod: "UnibridgeTools.ListScenes" },
+              { executeMethod: "UnibridgeTools.ListScenes", idempotent: true },
               onLog
             );
             break;
@@ -172,11 +172,11 @@ export function startWorker() {
             await runUnityJob(
               job.data.prefabPath
                 ? {
-                    executeMethod: "UnibridgeTools.DumpPrefabHierarchy",
+                    executeMethod: "UnibridgeTools.DumpPrefabHierarchy", idempotent: true,
                     extraArgs: ["-prefabPath", job.data.prefabPath],
                   }
                 : {
-                    executeMethod: "UnibridgeTools.DumpHierarchy",
+                    executeMethod: "UnibridgeTools.DumpHierarchy", idempotent: true,
                     extraArgs: job.data.scenePath
                       ? ["-scenePath", job.data.scenePath]
                       : [],
@@ -189,7 +189,7 @@ export function startWorker() {
             await runUnityJob(
               job.data.prefabPath
                 ? {
-                    executeMethod: "UnibridgeTools.DumpPrefabGameObjectDetail",
+                    executeMethod: "UnibridgeTools.DumpPrefabGameObjectDetail", idempotent: true,
                     // targetIdが""（Prefabルート自身）の場合、空文字を
                     // コマンドライン引数の値として渡すとWindowsの引数変換で
                     // 消えてしまう（実機で確認: 次の引数(-quit)を誤って
@@ -201,7 +201,7 @@ export function startWorker() {
                     ],
                   }
                 : {
-                    executeMethod: "UnibridgeTools.DumpGameObjectDetail",
+                    executeMethod: "UnibridgeTools.DumpGameObjectDetail", idempotent: true,
                     extraArgs: [
                       "-targetId", job.data.targetId,
                       ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),

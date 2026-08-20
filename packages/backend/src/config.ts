@@ -132,8 +132,19 @@ export const config = {
      */
     startupTimeoutMs: Number(process.env.UNITY_DAEMON_STARTUP_TIMEOUT_MS ?? 5 * 60 * 1000),
 
-    /** 1リクエストの上限 */
-    requestTimeoutMs: Number(process.env.UNITY_DAEMON_REQUEST_TIMEOUT_MS ?? 5 * 60 * 1000),
+    /**
+     * 1リクエストの上限。
+     *
+     * **Unity側の上限（UnibridgeTools.cs の DaemonRequestTimeoutMs = 10分）より
+     * 必ず長くする。** 以前は逆で、backendが5分で先に諦めていた。すると
+     * `runViaDaemon` の catch が「通信に失敗した」と解釈して、**まだ作業中の
+     * Unityを SIGKILL してから同じ処理をもう一度投げていた**（D20）。
+     *
+     * こちらが後から諦めるようにしておけば、詰まった場合でもUnityが自分の
+     * タイムアウトで「失敗した」と正しい形のレスポンスを返し、backendは
+     * それを結果として扱える。殺すのも再試行するのも要らなくなる
+     */
+    requestTimeoutMs: Number(process.env.UNITY_DAEMON_REQUEST_TIMEOUT_MS ?? 11 * 60 * 1000),
   },
 
   /**

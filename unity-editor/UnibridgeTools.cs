@@ -74,6 +74,16 @@ public static class UnibridgeTools
     //   1. コマンドライン引数 -scenePath
     //   2. 環境変数 UNIBRIDGE_SCENE_PATH
     //   3. Assets 以下の最初の .unity ファイル（自動検出）
+    //
+    // 【重要】既に開いているシーンは開き直さない（findings.md F3）
+    // 常駐モードでは1つのUnityが連続してリクエストを処理する。無条件に
+    // OpenScene(Single) を呼ぶと、前のリクエストがシーン上に作ったものが
+    // 警告もログも無しに消える。NDMF の Manual bake がまさにこれで、
+    // 生成した Plum(Clone) は消えるのに Assets 側の生成物だけがディスクに残る。
+    //
+    // しかも bake 後の scene.isDirty は False のままなので、「未保存の変更が
+    // あるかどうか」では判定できない。**パスの一致だけ**で判定する。
+    // 明示的な要求が無い場合は、今開いているシーンをそのまま使う。
     // -------------------------------------------------------------------------
     private static bool TryLoadScene(out string loadedPath)
     {
@@ -85,6 +95,11 @@ public static class UnibridgeTools
         // 2. 環境変数
         if (string.IsNullOrEmpty(scenePath))
             scenePath = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCENE_PATH");
+
+        // 既に開いているシーンで足りるなら、開き直さずにそれを使う。
+        // 明示要求が無い（scenePath が空）場合も、今開いているものを優先する。
+        // 自動検出は「まだ何も開いていない」ときの最後の手段に降格させる。
+        if (IsSceneAlreadyOpen(scenePath, out loadedPath)) return true;
 
         // 3. 自動検出
         if (string.IsNullOrEmpty(scenePath))
@@ -105,6 +120,9 @@ public static class UnibridgeTools
             scenePath = sorted.First();
         }
 
+        // 自動検出の結果が既に開いているものと同じなら、やはり開き直さない
+        if (IsSceneAlreadyOpen(scenePath, out loadedPath)) return true;
+
         Debug.Log($"[UnibridgeTools] シーンを開きます: {scenePath}");
         var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
         if (!scene.IsValid())
@@ -115,6 +133,42 @@ public static class UnibridgeTools
 
         loadedPath = scenePath;
         return true;
+    }
+
+    /// <summary>
+    /// 今開いているシーンで要求を満たせるかを判定する（findings.md F3）。
+    /// wanted が空なら「何か有効なシーンが開いていればそれでよい」、
+    /// wanted があれば「そのパスが開いていること」を要求する。
+    ///
+    /// パス比較は大文字小文字を区別しない。macOS/Windows のファイルシステムが
+    /// 区別しない以上、区別して「別のシーンだ」と誤判定して開き直すほうが害が大きい
+    /// （開き直しは前のリクエストの成果を無言で消す）。
+    ///
+    /// Prefabモード中は active.path が空になるためここでは false を返し、
+    /// 従来どおり OpenScene に進む（＝Prefabステージを閉じてシーンに戻る）。
+    /// </summary>
+    private static bool IsSceneAlreadyOpen(string wanted, out string openPath)
+    {
+        openPath = null;
+
+        var active = EditorSceneManager.GetActiveScene();
+        if (!active.IsValid() || !active.isLoaded || string.IsNullOrEmpty(active.path))
+            return false;
+
+        if (!string.IsNullOrEmpty(wanted)
+            && !string.Equals(NormalizeAssetPath(active.path), NormalizeAssetPath(wanted),
+                              StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        openPath = active.path;
+        Debug.Log($"[UnibridgeTools] シーンは既に開いています。開き直しません: {openPath}");
+        return true;
+    }
+
+    private static string NormalizeAssetPath(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return path;
+        return path.Replace('\\', '/').TrimEnd('/');
     }
 
     // -------------------------------------------------------------------------
@@ -389,12 +443,9 @@ public static class UnibridgeTools
             int height = Mathf.Clamp(ParseIntArg("-height", 540), 64, 1080);
             int quality = Mathf.Clamp(ParseIntArg("-quality", 75), 1, 100);
 
-            string wanted = GetArg("-scenePath");
-            var active = EditorSceneManager.GetActiveScene();
-            bool alreadyOpen = active.IsValid() && active.isLoaded
-                               && !string.IsNullOrEmpty(active.path)
-                               && (string.IsNullOrEmpty(wanted) || active.path == wanted);
-            if (!alreadyOpen) TryLoadScene(out string _);
+            // 開き直さない判定は TryLoadScene 側に移した（findings.md F3）。
+            // ここにだけあった歯止めが、他の8箇所の呼び出しには無かったのが問題だった
+            TryLoadScene(out string _);
 
             PreviewPose pose;
             bool computed = !TryReadPose(out pose);
@@ -3211,6 +3262,13 @@ public static class UnibridgeTools
     private const int DaemonMaxLogLines = 200;
 
     /// <summary>
+    /// HTTPのヘッダ・ボディの読み書きに掛ける上限（F1）。
+    /// Unityの処理時間ではなくソケットの沈黙に対する上限なので短くてよい。
+    /// backendは同じ相手に対して ping を3秒で切るので、それより短くする
+    /// </summary>
+    private const int DaemonSocketTimeoutMs = 2000;
+
+    /// <summary>
     /// 待ち受けポートの保存先。SessionStateはドメインリロードをまたいで
     /// 生き残るので、リロード後に待ち受けを立て直せる
     /// </summary>
@@ -3249,6 +3307,16 @@ public static class UnibridgeTools
     private static volatile bool daemonShutdownRequested;
     private static readonly Queue<DaemonWorkItem> daemonQueue = new Queue<DaemonWorkItem>();
     private static readonly List<string> daemonCapturedLogs = new List<string>();
+
+    // /status 用。今メインスレッドで動いているメソッドを外から見えるようにする（D19）
+    private static volatile string daemonCurrentMethod;
+    private static long daemonCurrentStartedAtTicks;
+
+    /// <summary>
+    /// Play Mode かどうか。**受信スレッドから Unity API は呼べない**ので、
+    /// メインスレッドのポンプが毎tick写しておく（D22）
+    /// </summary>
+    private static volatile bool daemonPlayModeFlag;
 
     /// <summary>
     /// 常駐の入口。-executeMethod で呼ばれる（-quit は付けない）。
@@ -3330,6 +3398,21 @@ public static class UnibridgeTools
         daemonListener = null;
     }
 
+    /// <summary>
+    /// 待ち受けループ。**接続の処理はここでやらない**（findings.md F1）。
+    ///
+    /// 以前はこのループの中で HandleDaemonClient を直に呼んでいた。そのため、
+    /// 接続だけして何も送ってこないクライアントが1本いるだけで、1バイトずつの
+    /// ヘッダ読みが永久にブロックし、待ち受けごと止まった。止まると backend の
+    /// 3秒 ping が外れ、**処理中の Unity が SIGKILL される**。
+    ///
+    /// 対策は2つ重ねてある:
+    ///   1. 接続ごとにスレッドを分け、1本が詰まっても accept は回り続ける
+    ///   2. ソケットに受信・送信のタイムアウトを設定し、詰まった1本も必ず死ぬ
+    ///
+    /// 実際のUnityの処理はメインスレッドのポンプが1件ずつ捌くので、
+    /// 並行に受けても作業が重なることはない。
+    /// </summary>
     private static void DaemonAcceptLoop()
     {
         while (!daemonStopping)
@@ -3345,24 +3428,67 @@ public static class UnibridgeTools
                 break;
             }
 
-            try
+            var worker = new Thread(() => HandleDaemonClientSafe(client))
             {
-                HandleDaemonClient(client);
-            }
-            catch (Exception e)
+                IsBackground = true,
+                Name = "UnibridgeDaemonClient",
+            };
+            worker.Start();
+        }
+    }
+
+    /// <summary>
+    /// 手組みのJSONに文字列を埋めるための最小限のエスケープ。
+    /// method はリクエストのボディ由来＝外から来た文字列なので、
+    /// ディスパッチ表に無い名前でもJSONを壊さないようにする
+    /// </summary>
+    private static string EscapeJson(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var sb = new StringBuilder(value.Length + 8);
+        foreach (char c in value)
+        {
+            switch (c)
             {
-                Debug.LogError($"[UnibridgeDaemon] リクエストの処理に失敗しました: {e}");
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                    else sb.Append(c);
+                    break;
             }
-            finally
-            {
-                try { client.Close(); } catch { }
-            }
+        }
+        return sb.ToString();
+    }
+
+    private static void HandleDaemonClientSafe(TcpClient client)
+    {
+        try
+        {
+            HandleDaemonClient(client);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeDaemon] リクエストの処理に失敗しました: {e}");
+        }
+        finally
+        {
+            try { client.Close(); } catch { }
         }
     }
 
     private static void HandleDaemonClient(TcpClient client)
     {
         client.NoDelay = true;
+
+        // 黙り込んだ接続を必ず殺す（F1）。ヘッダとボディの読み書きにだけ効き、
+        // Unity側の処理時間には掛からない（処理待ちは done.Wait 側で数える）
+        client.ReceiveTimeout = DaemonSocketTimeoutMs;
+        client.SendTimeout = DaemonSocketTimeoutMs;
+
         NetworkStream stream = client.GetStream();
 
         // リクエスト行とヘッダを \r\n\r\n まで読む（ヘッダはASCIIなので1バイトずつで足りる）
@@ -3413,6 +3539,37 @@ public static class UnibridgeTools
                 // Unity本体を辿れない（プロセスグループごとkillしても届かない）。
                 // 強制終了と死活監視の対象を確実にするために本人に名乗らせる
                 WriteHttpJson(stream, $"{{\"ok\":true,\"pid\":{System.Diagnostics.Process.GetCurrentProcess().Id}}}");
+                return;
+
+            case "/status":
+                // メインスレッドを一切経由しない（D19）。
+                // 「Unityは生きているが長い処理の最中である」ことを、
+                // 処理そのものを待たずに答えられる必要がある。
+                // これが無いと backend は「無反応」と「時間の掛かる作業中」を
+                // 区別できず、動いている Unity を殺してしまう
+                {
+                    string running = daemonCurrentMethod;
+                    long startedTicks = Interlocked.Read(ref daemonCurrentStartedAtTicks);
+                    int elapsedMs = running == null || startedTicks == 0
+                        ? 0
+                        : (int)((DateTime.UtcNow.Ticks - startedTicks) / TimeSpan.TicksPerMillisecond);
+                    int queued;
+                    lock (daemonQueue) queued = daemonQueue.Count;
+
+                    string methodJson = running == null ? "null" : "\"" + EscapeJson(running) + "\"";
+                    WriteHttpJson(stream,
+                        "{\"ok\":true"
+                        + ",\"pid\":" + System.Diagnostics.Process.GetCurrentProcess().Id
+                        + ",\"busy\":" + (running != null ? "true" : "false")
+                        + ",\"method\":" + methodJson
+                        + ",\"elapsedMs\":" + elapsedMs
+                        + ",\"queued\":" + queued
+                        // Play Mode に入ったままだと、以降の編集系メソッドが
+                        // 「実行はできるが保存されない」形で無意味になる（D22）。
+                        // 外から見えないと原因不明の不具合になるので必ず出す
+                        + ",\"playMode\":" + (daemonPlayModeFlag ? "true" : "false")
+                        + "}");
+                }
                 return;
 
             case "/shutdown":
@@ -3490,6 +3647,9 @@ public static class UnibridgeTools
             return;
         }
 
+        // Play Mode の状態を受信スレッドから見える場所へ写す（D22）
+        daemonPlayModeFlag = EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;
+
         DaemonWorkItem item = null;
         lock (daemonQueue)
         {
@@ -3507,6 +3667,10 @@ public static class UnibridgeTools
 
         daemonCapturedLogs.Clear();
         Application.logMessageReceived += CaptureDaemonLog;
+
+        // /status から見える形にする（D19）
+        daemonCurrentMethod = request.method;
+        Interlocked.Exchange(ref daemonCurrentStartedAtTicks, DateTime.UtcNow.Ticks);
 
         // ここから GetArg / Done が常駐モードとして振る舞う
         requestArgs = request.args ?? new string[0];
@@ -3535,6 +3699,8 @@ public static class UnibridgeTools
         {
             requestArgs = null;
             Application.logMessageReceived -= CaptureDaemonLog;
+            daemonCurrentMethod = null;
+            Interlocked.Exchange(ref daemonCurrentStartedAtTicks, 0);
         }
 
         sw.Stop();
@@ -3569,6 +3735,35 @@ public static class UnibridgeTools
     /// ドメインリロードを起こし、待ち受けと処理中のリクエストが飛ぶため、
     /// backend側で従来のspawn方式に回している。
     /// </summary>
+    /// <summary>
+    /// Play Mode を抜ける（D22）。
+    ///
+    /// **常駐に対する脱出ハッチ。** メニュー項目の中には Play Mode に入るものがあり
+    /// （エミュレータ系が典型）、入られると以降の編集は保存されない。Play Mode 中の
+    /// 変更は抜けた瞬間に破棄されるので、気づかずに操作を続けると
+    /// 「実行は全部成功しているのに何も残らない」という、最も分かりにくい壊れ方をする。
+    ///
+    /// これが無いと、抜ける手段は常駐ごと落とすことだけになる。
+    ///
+    /// 抜けるのは即座ではない（Unityは次のフレームで切り替える）ので、
+    /// **このメソッドは「要求を出した」までしか保証しない**。
+    /// 抜けたかどうかは /status の playMode を見て確かめる。
+    /// </summary>
+    private static void ExitPlayMode()
+    {
+        if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.Log("[UnibridgeTools] Play Mode ではありません");
+            Done(0);
+            return;
+        }
+
+        Debug.LogWarning("[UnibridgeTools] Play Mode を抜けるよう要求しました。"
+                         + "Play Mode 中に行った変更は破棄されます");
+        EditorApplication.isPlaying = false;
+        Done(0);
+    }
+
     private static Action ResolveDaemonMethod(string name)
     {
         const string prefix = "UnibridgeTools.";
@@ -3576,6 +3771,7 @@ public static class UnibridgeTools
 
         switch (key)
         {
+            case "ExitPlayMode":                 return ExitPlayMode;
             case "CaptureScreenshot":            return CaptureScreenshot;
             case "RenderPreviewFrame":           return RenderPreviewFrame;
             case "DumpHierarchy":                return DumpHierarchy;
