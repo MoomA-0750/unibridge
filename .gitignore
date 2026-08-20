@@ -9,3 +9,6 @@ Thumbs.db
 
 # Claude Code のマシンごとのローカル設定
 .claude/settings.local.json
+
+# 実測時のUnityログ（生成物）
+dev/**/probe/unity.log

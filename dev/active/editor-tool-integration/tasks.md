@@ -8,8 +8,9 @@
 - [x] インストール済みパッケージの入口（`[MenuItem]` / `[AddComponentMenu]`）を全部拾って分類する
 - [x] 方針を「グローバルに効くものだけ。個別対応は拡張機能の口へ」に確定
 - [x] 独立した3体のサブエージェントにプランをレビューさせ、指摘を `context.md` 6章に反映
-- [ ] 検証対象を `Assets` の外へコピーして控える
-- [ ] Vault `Human/Projects/Unibridge.md` のマージ衝突マーカーを直す（`context.md` 4章）
+- [x] 検証対象を `Assets` の外へコピーして控える（`backup-before-probe/`。git HEADも記録）
+- [x] Vault `Human/Projects/Unibridge.md` のマージ衝突マーカーを直す（`context.md` 4章）
+- [x] 実測用プローブを書く（`probe/UnibridgeProbe.cs`。S1〜S14）
 
 ## 1. 事前の実測（ここで前提が崩れたら設計をやり直す）
 
@@ -17,7 +18,10 @@
 
 - [ ] **NDMF Manual bake を実行した直後に `DumpHierarchy` を1回叩き、bake結果が残るか消えるか**
       （`plan.md` D26。今回いちばん重要な実測）
-- [ ] メニュー実行中に別接続から `/ping` が返るか（D19）
+- [x] メニュー実行中に別接続から `/ping` が返るか（D19）
+      → **ソースだけで確定。`findings.md` F1**。受け口は1スレッドで `HandleDaemonClient` を
+      ループ内直呼び、しかも `ReceiveTimeout` 無し。黙った接続1本で常駐が永久に固まり、
+      backendの3秒pingが外れて**動作中のUnityをSIGKILLする**
 
 ### L1 のための実測
 - [ ] `TypeCache.GetTypesDerivedFrom<Component>()` が batchmode で MA の件数を返すか
@@ -35,6 +39,9 @@
       MonoScript の GUID から型を引けるか（D3'）
 
 ### L2 のための実測
+- [x] メニューのパスを静的に読み出せるか → **不可。`findings.md` F2**。
+      インストール済み133個のうち**45%が非リテラル**（MAは68%）。使いたい
+      `Tools/NDM Framework/Manual bake avatar` がまさに const 参照。実行時列挙が唯一の手段
 - [ ] `TypeCache.GetMethodsWithAttribute<MenuItem>()` が
       **UnityEditor本体のメニューを何件返すか**（アセンブリフィルタの要否）
 - [ ] `MenuItem.validate == true` を判別できるか（フィールドがpublicか）（D27）
@@ -52,9 +59,13 @@
 
 ## 2. L0: 置き場・歯止め・地固め
 
+- [ ] **`unity_license_unbound` エラーコードを足す**（`findings.md` F0）。Unityのログの
+      `Legacy MachineBinding validation failed` / `No valid Unity Editor license found` を拾い、
+      「ライセンスのマシン紐付けが外れた」と名指しで返す。放置すると2週間おきに
+      機能不具合と見分けのつかない形で常駐が上がらなくなる
 - [ ] `~/.unibridge/tool-data/` を作る（D17）
 - [ ] 既知ツール名の文字列リテラル検査スクリプト + CIに追加（D18）
-- [ ] `DaemonAcceptLoop`: クライアントごとにaccept を分ける（D19）
+- [ ] `DaemonAcceptLoop`: クライアントごとにaccept を分ける **＋ `ReceiveTimeout` を設定する**（D19、F1）
 - [ ] `/status`: 実行中のmethodと経過秒を返す（D19）
 - [ ] ジョブに `idempotent` を足し、falseはリトライ経路から外す（D20）
 - [ ] backendの上限をUnity側より長くする（D20）
