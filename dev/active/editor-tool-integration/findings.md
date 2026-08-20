@@ -4,50 +4,49 @@
 
 ---
 
-## F0. 実測は Unity のライセンスで止まっている（2026-08-20）
+## F0. Unityのライセンスで一度止まった。原因はMACの紐付け（2026-08-20、解決済み）
 
-`-batchmode -executeMethod` での起動が **`No valid Unity Editor license found.`** で即終了する。
-プローブ（`probe/UnibridgeProbe.cs`）は書けているが、まだ1項目も走っていない。
+最初の起動が **`No valid Unity Editor license found.`** で即終了した。
+その後 Unity Hub が立ち上がったことで解決し、実測は完走している。記録として残す。
 
-### 原因（`~/Library/Logs/Unity/Unity.Licensing.Client.log` で特定）
+### 何が起きていたか
 
 ```
 Legacy.MachineBinding5: License value (c0:95:6d:42:ec:5a) != Current context (86:4a:2d:a6:c1:23)
-Legacy MachineBinding validation failed
-… Found 0 entitlements
+Legacy MachineBinding validation failed … Found 0 entitlements
 ```
 
-- ライセンス `~/Library/Unity/licenses/UnityEntitlementLicense.xml` は**期限内**
-  （`UpdateDate 2026-09-13`、Unity Personal）。切れたわけではない。
-- 失敗しているのは**マシン紐付け**。ライセンスは `Legacy.MachineBinding5` として
-  Wi-Fi の MAC アドレス `c0:95:6d:42:ec:5a` を焼き込んでいる。
-- `networksetup -listallhardwareports` が返す **en0 本来のMACは `c0:95:6d:42:ec:5a`**
-  （`c0:95:6d` はAppleのOUI）。ところが現在の `ifconfig en0` は `86:4a:2d:a6:c1:23` で、
-  第2ニブルにローカル管理ビットが立った**ランダムMAC**。
-- つまり **macOS の「プライベートWi-Fiアドレス」がローテートし、
-  ライセンスの紐付け先とズレた**。8/14には `Found 2 entitlements` で通っていた。
-- 併せて `Token not found in cache` も出ており、サインインの資格情報が無いので
-  ライセンスの**再発行による自動復旧もできない**。
+- ライセンスは**期限内**（Unity Personal、`UpdateDate 2026-09-13`）。切れたのではない
+- 外れていたのは**マシン紐付け**。`Legacy.MachineBinding5` に Wi-Fi の MAC が焼かれている
+- `networksetup -listallhardwareports` の **en0 本来のMACは `c0:95:6d:42:ec:5a`**
+  （`c0:95:6d` はAppleのOUI）。一方 `ifconfig en0` は `86:4a:2d:a6:c1:23` で、
+  ローカル管理ビットの立った**ランダムMAC**＝ macOS のプライベートWi-Fiアドレス
 
-### 直し方
+### 直った理由（ログで確認）
 
-| | 内容 | 持続性 |
+| | 失敗した起動 (20:09) | 成功した起動 (20:19) |
 |---|---|---|
-| A | 対象のWi-Fiネットワークで「プライベートWi-Fiアドレス」をオフにする。en0が `c0:95:6d:42:ec:5a` に戻り、**今あるライセンスがそのまま通る**（サインイン不要） | ローテートに影響されなくなる |
-| B | Unity Hub にサインインし直してライセンスを再発行する | 次のローテートで**また壊れる** |
+| ライセンスクライアント | Editor同梱 `Unity.app/…/UnityLicensingClient.app` **v1.15.0** | **Unity Hub** の `Unity Hub.app/…/UnityLicensingClient_V1.app` **v1.17.4** |
+| 接続 | `channel doesn't exist` → 自前で起動 | `Successfully connected` |
+| 結果 | MachineBinding不一致 → `Found 0 entitlements` | `Successfully updated license` → 動いた |
 
-**Aが本筋。** どちらもGUI操作なのでCC側からは実施できない。
+**Unity Hub が動いていなかったため、Editorが同梱の古いライセンスクライアントを
+自分で起動し、それが現在のランダムMACで照合して落ちていた。**
+Hub側の新しいクライアントが引き継いだ後は、再発行されたライセンスが
+**ハードウェア本来のMAC `c0:95:6d:42:ec:5a` に紐付いて**通っている
+（`IssueDate 2026-08-20T11:20:28`、`Legacy.MachineBinding5 = c0:95:6d:42:ec:5a` を確認）。
+MACはランダムのままなのに通るので、新しいクライアントはハードウェアMACを見ている。
 
-### これは unibridge 自身の問題でもある
+なお「新しいクライアントの照合方法が違う」のか「Hubのトークンで再発行できた」のかは、
+Hubを落とさないと切り分けられないので**断定はしていない**。実務上の結論は同じ。
 
-- 常駐Unityは**同じ理由で、2週間おきに無言で起動しなくなる**。しかも失敗は
-  「ライセンスが無い」という、機能の不具合と見分けのつかない形で出る。
-- 対策として、起動失敗時に Unity のログから
-  `Legacy MachineBinding validation failed` / `No valid Unity Editor license found`
-  を拾い、**「ライセンスのマシン紐付けが外れた」という専用のエラーコードで返す**必要がある。
-  `api-errors.ts` に `unity_license_unbound` を足す（`plan.md` L0 に追加すべき項目）。
+### unibridge への影響（対処が要る）
 
----
+- **常駐Unityは、Unity Hub が動いていないと同じ理由で上がらなくなりうる。**
+  しかも「ライセンスが無い」という、機能の不具合と区別のつかない形で失敗する
+- 起動失敗時に Unity のログから `Legacy MachineBinding validation failed` /
+  `No valid Unity Editor license found` を拾い、
+  **`unity_license_unbound` という専用のエラーコードで返す**（L0に追加済み）
 
 ## F1. D19（受け口の直列性）は**ソースだけで確定した**。Unity起動を待つ必要はなかった
 
@@ -120,8 +119,237 @@ Legacy MachineBinding validation failed
 
 ---
 
-## 未測定（Unityが起動でき次第）
+## F3. ★D26の答え: bake結果は「次のリクエスト」で無言のうちに消える
 
-`tasks.md` 1章のうち、F1で片付いた `/ping` 以外は全部残っている。最優先は変わらず
-**NDMF Manual bake 直後に同じシーンを開き直して、bake結果が残るか消えるか（D26）**。
-プローブの S13 がこれを測る（bake → ルート差分 → `OpenScene(同じパス, Single)` → 再度ルート差分）。
+**`tasks.md` 最優先項目の答え。プランの前提が崩れる。**
+
+検証用プロジェクト（アバター `Plum`、NDMF 1.x + MA 1.18.1）で実測した流れと結果:
+
+```
+bake前のルート(4): Main Camera | Directional Light | nadena.dev.ndmf__Activator | Plum
+Menu.GetEnabled("Tools/NDM Framework/Manual bake avatar") = True
+ExecuteMenuItem(bake) = True / 所要 1670ms
+bake後のルート(5): … | Plum | Plum(Clone)     ← 生成物はシーンのルートに現れる
+bake後の scene.isDirty = False                 ← ★汚れたことになっていない
+Assets直下に増えたもの: ZZZ_GeneratedAssets    ← ディスク側の生成物は残る
+
+--- 次のリクエストを模す: OpenScene(同じパス, Single) ---
+再オープン後のルート(4): Main Camera | Directional Light | nadena.dev.ndmf__Activator | Plum
+★bake結果が残っているか: 消えた（ログ0件）
+```
+
+### 意味するところ
+
+1. **bake自体は batchmode の常駐で普通に動く。**1.7秒。GUIもPlay Modeも要らない
+2. しかし現行の `TryLoadScene`（`UnibridgeTools.cs:78-118`）は**毎リクエスト無条件に
+   `EditorSceneManager.OpenScene(scenePath, Single)` を呼ぶ**。つまり
+   **「bakeして、結果を見るために `DumpHierarchy` を叩く」の2手目で生成物が消える**
+3. しかも **`scene.isDirty` が `False` のまま**なので、
+   「未保存の変更があるから開き直すのをやめる」という判断ができない。
+   Unityは警告も出さない（再オープンのログは0件）
+4. ディスク側の `Assets/ZZZ_GeneratedAssets` だけが残る。
+   **シーンから参照が消えた生成物が孤児として溜まっていく**
+
+### 対処（L2の形が決まる）
+
+- `TryLoadScene` に「**すでに同じパスが開いていれば開き直さない**」を入れるのは**必須**。
+  ただし `isDirty` が当てにならないので、判定は**パスの一致だけ**で行う
+- そのうえで、bake のような**シーンの状態を作るメニュー**は、
+  実行〜結果の観測〜破棄までを**1リクエストの中で完結させる**のが安全。
+  「実行するリクエスト」と「見るリクエスト」を分けない
+- L2の戻り値に、**そのメニューがシーンに何を足したか（増えたルート名）と
+  ディスクに何を書いたか（`Assets`直下の差分）を同梱する**。
+  これがあれば、消える前にユーザーへ見せられる
+
+---
+
+## F4. `ExecuteMenuItem` の戻り値は成功を意味しない（D28）
+
+| 呼び方 | 戻り値 | 実際 |
+|---|---|---|
+| 存在しないパス | `False` | エラーログ `ExecuteMenuItem failed because there is no menu named '…'` |
+| 選択なしで NDMF bake | `False` | **validate は尊重される**（ログ0件、静かに拒否） |
+| `CONTEXT/StateMachineBehaviour/Remove` を対象なしで | **`True`** | **何も起きていないのに true**（ログ0件） |
+| bake（成功パス） | `True` | ただし**実行中に `NullReferenceException` が3件出ていても `True`** |
+
+つまり戻り値で分かるのは「**メニュー項目を叩けたか**」だけで、
+成功も、対象があったかも分からない。**D28は想定より悪い**。
+
+- `CONTEXT/` は対象を `MenuCommand` で受け取る作りなので、`ExecuteMenuItem` からは
+  対象を渡せない。**89件ある `CONTEXT/` は L2 の一覧から丸ごと除外する**
+- 例外が出ても `True` なので、**実行中のログを捕まえて結果に添えるのは必須**
+  （`Application.logMessageReceived` で `[Exception]` / `[Error]` を拾う）
+
+## F5. メニューのパス照合は**大文字小文字を区別する**。MAの validate が実際に孤立している
+
+- `ExecuteMenuItem("tools/ndm framework/manual bake avatar")` → **`False`**
+  （`no menu named` のエラー）。`Menu.GetEnabled` も同様に `False`
+- そのうえで、実行時列挙(421件)の中に**大文字小文字だけが違う組が1組だけ実在した**:
+
+| パス | validate | メソッド |
+|---|---|---|
+| `Tools/Modular Avatar/Manual bake avatar` | False（本体） | `AvatarProcessor.ApplyToCurrentAvatar` |
+| `Tools/Modular Avatar/Manual **B**ake **A**vatar` | True（検証） | `AvatarProcessor.ValidateApplyToCurrentAvatar` |
+
+**MAのトップレベルbakeは、validateが別パス扱いになっていて効いていない。**
+（`GameObject/Modular Avatar/Manual Bake Avatar` の方は正しく対になっている）
+→ `Menu.GetEnabled` が `True` を返しても、**そのメニューが安全に実行できるとは限らない**。
+L2は「validateの対が存在するか」も一覧に持たせ、**対が無い項目は区別して見せる**。
+
+## F6. D3' は**逆にすべき**。MonoScript GUID は builtin に効かない
+
+| 方式 | Component 449件のうち解決できた数 |
+|---|---|
+| `Type.GetType("FullName, AssemblyName")` | **449 / 449** |
+| `Type.GetType(AssemblyQualifiedName)` | 449 / 449 |
+| MonoScript の GUID | **209 / 449** |
+
+GUIDが引けないのは `UnityEngine.CoreModule`(27)、`Physics2DModule`(28)、`UniTask`(67) など、
+**MonoScriptアセットを持たないビルトインやDLL提供の型**。MAは 41/42 で引ける。
+
+→ **型IDは `"FullName, AssemblyName"` を第一にし、MonoScript GUID は補助**にする
+（`plan.md` D3' は「GUID優先、FullNameを第二」だった。**入れ替える**）。
+なお `FindAssets("t:MonoScript")` は 4105件で13ms、全部 `GetClass()` しても34ms なので、
+補助として持つこと自体の負担は無い。
+
+### 単純名の一致は使ってはいけない（現行 `ResolveTypeByName` の危険性）
+
+単純名が衝突している Component が **3組7件**あり、内容が悪い:
+
+```
+AvatarActivator x3  MA / AvatarOptimizer / NDMF  ← 3つのツールで同名
+Activator       x2  MA / AvatarOptimizer
+DropdownItem    x2  UnityEngine.UI / TextMeshPro
+```
+
+`UnibridgeTools.cs:1219` の `ResolveTypeByName` は**先勝ち**なので、
+アセンブリの読み込み順しだいで別ツールの型を掴む。FullNameの衝突は0組。
+
+## F7. `AddComponent` はどの方法でも MA の初期化を走らせない（6章A-3の答え）
+
+`AddComponent` / `ObjectFactory.AddComponent` / `Undo.AddComponent` の**3つとも同じ**で、
+`RuntimeUtil.IsResetFromInspector()` のゲートを通らない。追加直後の実値:
+
+```
+ModularAvatarMergeAnimator: "deleteAttachedAnimator":false, "matchAvatarWriteDefaults":false
+```
+
+MAの `InitSettings()` は**両方 `true` にする**（`Runtime/ModularAvatarMergeAnimator.cs:82-86`）。
+つまり **Inspectorから足したものとは違う設定のコンポーネントが載る**。しかも黙って。
+
+同様に `ModularAvatarMenuItem` は `isSaved` / `isSynced` が `true` にならず、
+`PortableControl.Type` も Toggle にならない。`ModularAvatarSyncParameterSequence` は
+`PrimaryPlatform` が PC にならない。
+
+`InitSettings()` は `internal` なので外から呼べず、名指しで呼ぶのは
+「ツール名を書かない」規約にも反する。**L1では「追加はできるが初期値はツールの
+Inspector経由と異なりうる」ことを明示し、埋め合わせは L4 のレシピに寄せる。**
+
+## F8. コンポーネント削除は「例外」ではなく「エラーログ＋無変化」（L1の実装形）
+
+```
+Transform:        [Error] Can't destroy Transform component of '…'. … not allowed.
+RequireComponent: [Error] Can't remove AudioSource because VRCSpatialAudioSource (Script), … depends on it
+```
+
+どちらも **`DestroyImmediate` は例外を投げず、戻り値も無く、対象は残ったまま**。
+→ **削除後に `GetComponent` で消えたことを必ず確認する**（`plan.md` D5' のとおり）。
+拒否理由はログからしか取れないので、`logMessageReceived` で捕まえて訳して返す。
+
+### 実装で踏む罠
+
+**`RequireComponent` を2つ以上持つ型が24件ある。**
+`GetCustomAttribute<RequireComponent>()`（単数形）は
+`AmbiguousMatchException: Multiple custom attributes of the same type found` を投げる。
+**必ず `GetCustomAttributes<T>()`（複数形）を使う**（プローブ自身がこれで一度落ちた）。
+
+## F9. Prefab まわり: removed-override は素直、`componentIndex` は素直でない
+
+- **D25**: Prefabインスタンスのコンポーネントを `DestroyImmediate(comp, true)` すると、
+  拒否されずに **removed-override として記録される**（0件→1件、ログ0件）。
+  `PrefabUtility.RevertRemovedComponent(...)` で戻せることも確認。既存のrevert経路に繋げられる
+- **6章C-3**: Prefab**アセット**側にコンポーネントを足して並べ替えると、
+  **開いているシーンのインスタンス側の並びが即座に追随する**:
+
+  ```
+  インスタンス(前): Transform, BoxCollider, Light
+  アセット側で追加+上へ移動
+  インスタンス(後): Transform, SphereCollider, BoxCollider, Light
+  ```
+
+  → **`componentIndex` は他の操作で無言のうちにずれる**。D24（indexを指すリクエストの
+  型照合）は必須。照合に失敗したら `stale_view` で拒否する
+
+## F10. Prefabモードでも Selection は立つ（L2の適用範囲が広がる）
+
+```
+LoadPrefabContents("…/Plum_kaihen.prefab") 成功 / scene=Plum_kaihen (isLoaded=True)
+Selection.activeGameObject 読み戻し: Plum_kaihen   ← 立つ
+その状態での Menu.GetEnabled(bake) = True          ← 効く
+```
+
+プレビューシーンのオブジェクトも `Selection` に入り、`Menu.GetEnabled` も正しく反応する。
+**Prefabモードでもメニュー実行を提供できる**。
+
+## F11. `Menu.GetChecked` は batchmode で**1手ずれる**（D29）
+
+```
+初期値 = False
+トグル実行(戻り値True) → 直後の GetChecked = False   ← 追随していない
+もう一度トグル        → GetChecked = True            ← 前回の結果が今ごろ出る
+EditorApplication.Internal_CallDelayFunctions() を呼ぶ → GetChecked = True
+```
+
+NDMFは `Config.OnChange` → `EditorApplication.delayCall` 経由で `Menu.SetChecked` している。
+**batchmodeでは delayCall が自動で回らない**ため、状態が1手遅れる。
+
+→ **`Menu.GetChecked` を読む前に delayCall をポンプする**。
+`Internal_CallDelayFunctions` は非公開なので、公開APIで同じことをする手段
+（1フレーム進める等）を用意するか、**トグル系は「実行はできるが現在値は保証しない」**
+として扱う。`plan.md` D29 に条件を追記する。
+
+## F12. 一覧の材料（L1/L2の規模感）
+
+| | 件数 |
+|---|---|
+| `TypeCache.GetTypesDerivedFrom<Component>()` | 530（abstract/generic除いて **449**）0ms |
+| うち `AddComponentMenu` 属性あり | 149（**空文字が41件** = メニューに出さない指定） |
+| Modular Avatar の Component | **42** |
+| アセンブリ名に `Editor` を含む Component | 18（`PipelineManager` 等。シーンに付けると壊れる候補） |
+| `TypeCache.GetMethodsWithAttribute<MenuItem>()` | 419メソッド / **421属性** 0ms |
+| うち `validate=true` | **82**（`MenuItem.validate` は **publicフィールド**。素直に読める） |
+| `UnityEditor.CoreModule` 由来 | **146** ← フィルタ必須 |
+| `CONTEXT/` | **89** ← F4より除外 |
+| `internal:` 始まり | 14 ← 除外 |
+
+`MenuItem` のpublicフィールドは `menuItem` / `validate` / `priority` /
+`secondaryPriority` / `editorModes`。**D27の「validateを判別できるか」は解決**。
+
+## F13. batchmode のモーダルは固まらない。しかも**安全側に倒れる**
+
+```
+isBatchMode = True
+DisplayDialog("OK"/"Cancel")  -> False (0ms)
+DisplayDialogComplex(A/B/C)   -> 1     (0ms)   ← Unityの慣習では ok=0 / cancel=1 / alt=2
+DisplayDialog("OK"のみ)       -> False (0ms)
+```
+
+3つとも**即座に返り**、すべて**否定側の答え**を返す。
+`tasks.md` で恐れていた「無人でOKが押されて破壊的操作が自動承認される」は**起きない**。
+
+裏返しの問題はある: **確認を求めるツールは黙って何もせずに終わる。**
+`ExecuteMenuItem` は `True` を返す（F4）ので、**「成功したのに何も起きていない」**になる。
+`createdAssets[]` の差分と実行中ログの併記でしか気づけない。
+
+なお **GUIモード（L3）では本物のモーダルが出て誰も押せないので永久に止まる**はずで、
+こちらは未実測。`{path, mode}` をキーに記録する必要性（D10''）は変わらない。
+
+---
+
+## 残っている実測
+
+- `[AddComponentMenu("")]` の41件が Add Component メニューに出ないことの裏取り（属性値は取れている）
+- Editorアセンブリ定義のComponentをシーンに付けて保存し、再オープンで何が起きるか
+- `ShowModal` / `ShowModalUtility`（`DisplayDialog` は F13 で解決済み）
+- **GUIモード**でのモーダルの挙動（L3の判断材料）
+- Play Mode を跨ぐ挙動

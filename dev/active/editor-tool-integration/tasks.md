@@ -16,46 +16,57 @@
 
 **最優先。この2つの答えが出るまでL2の実装に入らない:**
 
-- [ ] **NDMF Manual bake を実行した直後に `DumpHierarchy` を1回叩き、bake結果が残るか消えるか**
-      （`plan.md` D26。今回いちばん重要な実測）
+- [x] **NDMF Manual bake を実行した直後に `DumpHierarchy` を1回叩き、bake結果が残るか消えるか**
+      → **消える。`findings.md` F3**。bake自体は batchmode で1.7秒で通り `Plum(Clone)` が
+      ルートに出るが、`scene.isDirty` は `False` のままで、次のリクエストの
+      `TryLoadScene` の無条件 `OpenScene` が**ログも警告も無しに消す**。
+      ディスクの `Assets/ZZZ_GeneratedAssets` だけが孤児として残る
 - [x] メニュー実行中に別接続から `/ping` が返るか（D19）
       → **ソースだけで確定。`findings.md` F1**。受け口は1スレッドで `HandleDaemonClient` を
       ループ内直呼び、しかも `ReceiveTimeout` 無し。黙った接続1本で常駐が永久に固まり、
       backendの3秒pingが外れて**動作中のUnityをSIGKILLする**
 
 ### L1 のための実測
-- [ ] `TypeCache.GetTypesDerivedFrom<Component>()` が batchmode で MA の件数を返すか
-- [ ] `[AddComponentMenu("")]` の型が列挙に出るか、属性値が空文字として取れるか（実測17件ある）
+- [x] `TypeCache.GetTypesDerivedFrom<Component>()` が batchmode で MA の件数を返すか
+      → **返す。MA 42件、全体449件（abstract/generic除く）0ms**（F12）
+- [~] `[AddComponentMenu("")]` の属性値が空文字として取れるか → **取れる。41件**（F12）。
+      「メニューに出ない」ことの裏取りはまだ
 - [ ] Editorアセンブリ定義のComponentをシーンに付けて保存し、再オープンで何が起きるか
-- [ ] `GameObject.AddComponent` / `ObjectFactory.AddComponent` / `Undo.AddComponent` の
-      どれが `Reset()` を呼ぶか。そのとき MA の `IsResetFromInspector()` が何を返すか（6章A-3）
-- [ ] `[RequireComponent]` に守られたコンポーネントへの `DestroyImmediate` の戻り
-      （無言で何もしない疑い）
-- [ ] Prefabインスタンス由来のコンポーネントを `DestroyImmediate` すると
-      removed-override になるのか、拒否されるのか（D25）
-- [ ] Prefab**アセット**への追加/削除が、開いているシーンのインスタンス側の
-      `GetComponents` 順に与える影響（6章C-3）
-- [ ] `Type.GetType("FullName, AssemblyName")` がバージョン抜きで解決できるか。
-      MonoScript の GUID から型を引けるか（D3'）
+- [x] `GameObject.AddComponent` / `ObjectFactory.AddComponent` / `Undo.AddComponent` の
+      どれが `Reset()` を呼ぶか → **3つとも同じで、MAの初期化は走らない。F7**。
+      `deleteAttachedAnimator` / `matchAvatarWriteDefaults` が `false` のまま載る
+- [x] `[RequireComponent]` に守られたコンポーネントへの `DestroyImmediate` の戻り
+      → **例外も戻り値も無く、エラーログを出して残る。F8**。
+      ついでに **`RequireComponent` を2つ以上持つ型が24件**あり、単数形の
+      `GetCustomAttribute<T>()` は `AmbiguousMatchException` を投げる
+- [x] Prefabインスタンス由来のコンポーネントを `DestroyImmediate` すると
+      → **removed-override になる（0→1）。`RevertRemovedComponent` で戻せる。F9**
+- [x] Prefab**アセット**への追加/削除が、開いているシーンのインスタンス側の
+      `GetComponents` 順に与える影響 → **即座にずれる。F9**。`componentIndex` は当てにならない
+- [x] `Type.GetType("FullName, AssemblyName")` / MonoScript GUID
+      → **FullNameは449/449、GUIDは209/449。D3'は逆にする。F6**。
+      単純名の衝突も3組7件あり（`AvatarActivator` がMA/AAO/NDMFで同名）
 
 ### L2 のための実測
 - [x] メニューのパスを静的に読み出せるか → **不可。`findings.md` F2**。
       インストール済み133個のうち**45%が非リテラル**（MAは68%）。使いたい
       `Tools/NDM Framework/Manual bake avatar` がまさに const 参照。実行時列挙が唯一の手段
-- [ ] `TypeCache.GetMethodsWithAttribute<MenuItem>()` が
-      **UnityEditor本体のメニューを何件返すか**（アセンブリフィルタの要否）
-- [ ] `MenuItem.validate == true` を判別できるか（フィールドがpublicか）（D27）
-- [ ] Unityのメニューパス照合は**大文字小文字を区別するか**
-      （MAの validate が孤立しているかが決まる）
-- [ ] `Menu.GetEnabled` の**偽になるべきケース**（Selection空でのNDMF bake）が
-      実際に false を返すか。**真になるケースと対で測る**（片側だけだと壊れても気づけない）
-- [ ] `Menu.GetChecked("Tools/NDM Framework/Apply on Build")` が正しい状態を返すか（D29）
-- [ ] `ExecuteMenuItem` を `CONTEXT/…` に対して呼んだときの戻り値（D28）
-- [ ] `ShowModal` / `ShowModalUtility` / `DisplayDialog` が batchmode で
-      **返るのか固まるのか。返る場合どのボタンが押されたことになるのか**
-      （返る方が危険。破壊的操作の確認が無人で自動承認される）
-- [ ] Prefabモード（`LoadPrefabContents` のプレビューシーン）で
-      `Selection.activeGameObject` を立てられるか、立てて意味があるか
+- [x] `TypeCache.GetMethodsWithAttribute<MenuItem>()` の内訳
+      → **421属性 / `UnityEditor.CoreModule` が146。フィルタ必須。F12**
+- [x] `MenuItem.validate == true` を判別できるか → **publicフィールド。82件。F12**
+- [x] メニューパス照合は大文字小文字を区別するか → **区別する。F5**。
+      その結果 **MAのトップレベルbakeの validate が実際に孤立している**
+      （`Manual bake avatar` と `Manual Bake Avatar`）
+- [x] `Menu.GetEnabled` を対で測る → **選択なし=False / アバター選択=True**。正しく効く
+- [x] `Menu.GetChecked` が正しい状態を返すか → **batchmodeでは1手ずれる。F11**。
+      NDMFが `delayCall` 経由で `SetChecked` しており、batchmodeでは自動で回らない
+- [x] `ExecuteMenuItem` の戻り値 → **成功を意味しない。F4**。`CONTEXT/` は対象が無くても
+      `True`、bakeは例外3件出ても `True`。`CONTEXT/` 89件はL2から丸ごと除外する
+- [x] `DisplayDialog` が batchmode で返るのか固まるのか
+      → **即座に返り、すべて否定側（False / 1）。安全側に倒れる。F13**。
+      恐れていた「無人で自動承認」は起きない。裏返しに「黙って何もせず成功扱い」になる
+- [ ] `ShowModal` / `ShowModalUtility` と、**GUIモード**でのモーダル（L3の判断材料）
+- [x] Prefabモードで `Selection` を立てられるか → **立つ。`Menu.GetEnabled` も効く。F10**
 
 ## 2. L0: 置き場・歯止め・地固め
 
@@ -80,7 +91,7 @@
 ### Unity側
 - [ ] `ListComponentTypes` → **平坦なリスト**（D1）。除外の理由も型ごとに残す（D23）
 - [ ] `AddComponentToGameObject` / `RemoveComponentFromGameObject`（**まずシーンのみ**）
-- [ ] 型IDは MonoScript GUID 優先、`"FullName, AssemblyName"` を第二に（D3'）
+- [ ] 型IDは **`"FullName, AssemblyName"` 優先、MonoScript GUID を補助**に（D3'を反転。F6）
 - [ ] `newComponentIndex` は `Array.IndexOf(実体)`。nullは明示的に失敗（D4'）
 - [ ] **`componentIndex` を指すリクエストの型照合**（D24。`ApplyGameObjectEdit` にも入れる）
 - [ ] 削除: Unityの判定に任せ、**コードとパラメータ**を返す。消えたことを確認する（D5'）
@@ -113,9 +124,15 @@
 - [ ] 付けたMAを取り外して、履歴から巻き戻せる
 - [ ] `Reset()` が走らなかった場合の埋め合わせをL4のレシピで書けるか（6章A-3）
 
-## 4. L2: メニュー項目（D26が解けてから）
+## 4. L2: メニュー項目（D26は解けた → F3）
 
-- [ ] `ListMenuItems`（D27の除外込み）
+- [ ] **`TryLoadScene` に「同じパスが既に開いていれば開き直さない」を入れる（最優先。F3）**
+      `isDirty` は当てにならないので**パス一致だけ**で判定する
+- [ ] メニュー実行は**実行〜観測〜後始末を1リクエストで完結**させる（F3）
+- [ ] 結果に**増えたシーンのルート名**と**`Assets`直下の差分**を同梱する（F3）
+- [ ] 実行中のログ（`[Exception]` / `[Error]`）を捕まえて結果に添える（F4。戻り値は当てにならない）
+- [ ] `ListMenuItems`: `CONTEXT/`(89) と `internal:`(14) と `UnityEditor.CoreModule`(146) を除外（F4/F12）
+- [ ] **validateの対が無い項目を区別して見せる**（F5。`GetEnabled=True` でも安全とは限らない）
 - [ ] `RunMenuItem`: **引数の形で `ExecuteMenuItem` と `MethodInfo` 直呼びを分岐**（D8'）
 - [ ] 実行前後のファイル差分の実測と結果への同梱（D26）
 - [ ] `ExecuteMenuItem` の戻り値を結果に載せる（D28）

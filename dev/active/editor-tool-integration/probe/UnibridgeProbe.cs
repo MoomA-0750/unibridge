@@ -331,21 +331,42 @@ public static class UnibridgeProbe
 
     // ---------------------------------------------------------------- S6
 
+    private static Type DescriptorType()
+    {
+        return TypeCache.GetTypesDerivedFrom<Component>().FirstOrDefault(t => t.Name == "VRCAvatarDescriptor");
+    }
+
+    /// <summary>Assets配下のシーンを片端から開いて、アバターが居るものを選ぶ。</summary>
     private static string FindAvatarScene()
     {
-        foreach (var guid in AssetDatabase.FindAssets("t:Scene"))
+        var descType = DescriptorType();
+        W("  VRCAvatarDescriptor 型: " + (descType == null ? "(見つからない)" : descType.FullName));
+        var scenes = AssetDatabase.FindAssets("t:Scene")
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Where(p => p.StartsWith("Assets/"))
+            .OrderBy(p => p).ToList();
+        W("  Assets配下のシーン " + scenes.Count + "件: " + string.Join(" | ", scenes));
+        if (descType == null) return scenes.FirstOrDefault();
+
+        string best = null; int bestCount = 0;
+        foreach (var p in scenes)
         {
-            var p = AssetDatabase.GUIDToAssetPath(guid);
-            if (!p.StartsWith("Assets/")) continue;
-            var txt = File.ReadAllText(p);
-            if (txt.Contains("VRCAvatarDescriptor") || txt.Length > 200000) return p;
+            try
+            {
+                EditorSceneManager.OpenScene(p, OpenSceneMode.Single);
+                int n = Object.FindObjectsOfType(descType, true).Length;
+                int roots = SceneManager.GetActiveScene().GetRootGameObjects().Length;
+                W("    " + p + " -> Descriptor " + n + "件 / ルート " + roots);
+                if (n > bestCount) { bestCount = n; best = p; }
+            }
+            catch (Exception e) { W("    " + p + " -> 開けない: " + e.Message); }
         }
-        return null;
+        return best ?? scenes.FirstOrDefault();
     }
 
     private static GameObject FindAvatarRoot()
     {
-        var descType = TypeCache.GetTypesDerivedFrom<Component>().FirstOrDefault(t => t.Name == "VRCAvatarDescriptor");
+        var descType = DescriptorType();
         if (descType == null) { W("  (VRCAvatarDescriptor 型が見つからない)"); return null; }
         var found = Object.FindObjectsOfType(descType, true);
         W("  シーン内の VRCAvatarDescriptor: " + found.Length + "件");
@@ -359,10 +380,11 @@ public static class UnibridgeProbe
     {
         if (!string.IsNullOrEmpty(openedScenePath)) return;
         var p = FindAvatarScene();
-        W("  開くシーン: " + (p ?? "(見つからない)"));
+        W("  ★使うシーン: " + (p ?? "(見つからない)"));
         if (p == null) return;
         var sw = Stopwatch.StartNew();
-        EditorSceneManager.OpenScene(p, OpenSceneMode.Single);
+        if (SceneManager.GetActiveScene().path != p)
+            EditorSceneManager.OpenScene(p, OpenSceneMode.Single);
         sw.Stop();
         openedScenePath = p;
         W("  OpenScene 所要: " + sw.ElapsedMilliseconds + "ms / ルート数 " + SceneManager.GetActiveScene().GetRootGameObjects().Length);
@@ -399,6 +421,14 @@ public static class UnibridgeProbe
         EditorApplication.ExecuteMenuItem(NdmfApplyOnBuildMenu);
         var restored = Menu.GetChecked(NdmfApplyOnBuildMenu);
         W("  戻した後の GetChecked = " + restored + "（初期値と一致すべき: " + (restored == before) + "）");
+        W("  ★1手ずれて見えるのは Menu.SetChecked が delayCall 経由のため、という仮説の確認:");
+        try
+        {
+            var pump = typeof(EditorApplication).GetMethod("Internal_CallDelayFunctions", BindingFlags.NonPublic | BindingFlags.Static);
+            W("    Internal_CallDelayFunctions: " + (pump != null ? "ある" : "ない"));
+            if (pump != null) { pump.Invoke(null, null); W("    ポンプ後の GetChecked = " + Menu.GetChecked(NdmfApplyOnBuildMenu)); }
+        }
+        catch (Exception e) { W("    ポンプ失敗: " + (e.InnerException ?? e).Message); }
 
         Selection.activeGameObject = null;
     }
@@ -453,12 +483,9 @@ public static class UnibridgeProbe
                     if (resetM != null) { try { resetM.Invoke(c, null); } catch (Exception e) { W("      Reset呼び出し例外: " + (e.InnerException ?? e).Message); } }
                     var j2 = EditorJsonUtility.ToJson(c);
                     var same = j1 == j2;
-                    W("      " + how.PadRight(13) + " 追加直後とReset()後が同一: " + same + (same ? "  → 追加時にResetが走っていた/Resetが無意味" : "  ★追加時にResetが走っていない"));
-                    if (!same)
-                    {
-                        W("        追加直後 : " + Trunc(j1, 220));
-                        W("        Reset後  : " + Trunc(j2, 220));
-                    }
+                    W("      " + how.PadRight(13) + " 追加直後とReset()後が同一: " + same);
+                    W("        追加直後 : " + Trunc(j1, 300));
+                    if (!same) W("        Reset後  : " + Trunc(j2, 300));
                 }
                 catch (Exception e) { W("      " + how + " 失敗: " + e.GetType().Name + ": " + e.Message); }
                 finally { Object.DestroyImmediate(go); }
@@ -488,15 +515,21 @@ public static class UnibridgeProbe
         W("  Transform削除後も残っている: " + (go.GetComponent<Transform>() != null));
 
         // (b) RequireComponent に守られたもの
+        // 同じ型に RequireComponent が複数付いていることがある（GetCustomAttribute<T>() は
+        // そこで AmbiguousMatchException を投げる）。必ず複数形で取る
+        Func<Type, RequireComponent> firstReq = t => t.GetCustomAttributes<RequireComponent>().FirstOrDefault();
+        var multi = TypeCache.GetTypesDerivedFrom<Component>()
+            .Count(t => t.GetCustomAttributes<RequireComponent>().Count() > 1);
+        W("  RequireComponent を2つ以上持つ型: " + multi + "件（単数形のGetCustomAttributeは例外になる）");
         var req = TypeCache.GetTypesDerivedFrom<Component>()
-            .Where(t => !t.IsAbstract && !t.IsGenericTypeDefinition && t.GetCustomAttribute<RequireComponent>() != null)
-            .FirstOrDefault(t => t.GetCustomAttribute<RequireComponent>().m_Type0 != null
-                              && !t.GetCustomAttribute<RequireComponent>().m_Type0.IsAbstract
-                              && t.GetCustomAttribute<RequireComponent>().m_Type0 != typeof(Transform));
+            .Where(t => !t.IsAbstract && !t.IsGenericTypeDefinition && firstReq(t) != null)
+            .FirstOrDefault(t => firstReq(t).m_Type0 != null
+                              && !firstReq(t).m_Type0.IsAbstract
+                              && firstReq(t).m_Type0 != typeof(Transform));
         if (req == null) W("  RequireComponent を持つ手ごろな型が見つからない");
         else
         {
-            var needed = req.GetCustomAttribute<RequireComponent>().m_Type0;
+            var needed = firstReq(req).m_Type0;
             W("  試す型: " + req.FullName + " が要求する " + needed.FullName);
             var go2 = new GameObject("__probe_require");
             try
@@ -624,7 +657,7 @@ public static class UnibridgeProbe
             W("  ★Selection.activeGameObject 読み戻し: " + (read == null ? "null" : read.name) + "  ← nullならプレビューシーンのオブジェクトは選択できない");
             W("  その状態での Menu.GetEnabled(bake) = " + Menu.GetEnabled(NdmfBakeMenu));
 
-            var descType = TypeCache.GetTypesDerivedFrom<Component>().FirstOrDefault(t => t.Name == "VRCAvatarDescriptor");
+            var descType = DescriptorType();
             if (descType != null) W("  このPrefabがアバターか: " + (contents.GetComponentInChildren(descType, true) != null));
         }
         catch (Exception e) { W("  例外: " + e.GetType().Name + ": " + e.Message); }

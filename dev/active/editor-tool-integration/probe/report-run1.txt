@@ -1,0 +1,357 @@
+==== UnibridgeProbe.RunAll 2026-08-20 20:20:46 ====
+
+################ S1 環境
+  Unity: 2022.3.22f1
+  isBatchMode: True
+  platform: OSXEditor
+  activeBuildTarget: Android
+  isPlaying: False
+  読み込まれているアセンブリ: 254本
+  projectPath: /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj
+(所要 1ms)
+
+################ S2 Componentの型（L1: 一覧の材料）
+  TypeCache.GetTypesDerivedFrom<Component>() = 530件 (0ms)
+  うち abstract/generic を除く: 449件
+  アセンブリ別 上位15:
+       70  UniTask
+       42  nadena.dev.modular-avatar.core
+       35  UnityEngine.UI
+       35  jp.suzuryg.face-emo.external.neuecc.unirx.Runtime
+       28  UnityEngine.Physics2DModule
+       27  UnityEngine.CoreModule
+       21  com.anatawa12.avatar-optimizer.runtime
+       17  jp.suzuryg.face-emo.external.mathijs-bakker.extenject.Runtime
+       15  nadena.dev.ndmf.runtime
+       15  UnityEngine.PhysicsModule
+       12  VRC.Dynamics
+       11  Unity.TextMeshPro
+       10  UnityEngine.AudioModule
+        8  VRCCore-Editor
+        8  UnityEngine.AnimationModule
+  アセンブリ総数: 57
+  AddComponentMenu を持つ: 149件 / そのうち空文字: 41件
+  空文字だったもの（＝Add Componentメニューに出ない指定）:
+    - VRC.Dynamics.ManagedTypes.VRCLookAtConstraintBase
+    - VRC.Dynamics.ManagedTypes.VRCAimConstraintBase
+    - VRC.Dynamics.ManagedTypes.VRCParentConstraintBase
+    - VRC.Dynamics.PhysBoneRoot
+    - VRC.Dynamics.ManagedTypes.VRCRotationConstraintBase
+    - VRC.Dynamics.ManagedTypes.VRCScaleConstraintBase
+    - VRC.Dynamics.PhysBoneManager
+    - VRC.Dynamics.ContactSender
+    - VRC.Dynamics.ParentChangeDetector
+    - VRC.Dynamics.ContactReceiver
+    - VRC.Dynamics.ManagedTypes.VRCPositionConstraintBase
+    - VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone
+    - VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBoneRoot
+    - DG.Tweening.Core.DOTweenComponent
+    - VRC.SDK3.Dynamics.Constraint.Components.VRCPositionConstraint
+    - VRC.SDK3.Dynamics.Constraint.Components.VRCLookAtConstraint
+    - VRC.SDK3.Dynamics.Constraint.Components.VRCParentConstraint
+    - VRC.SDK3.Dynamics.Constraint.Components.VRCRotationConstraint
+    - VRC.SDK3.Dynamics.Constraint.Components.VRCScaleConstraint
+    - VRC.SDK3.Dynamics.Constraint.Components.VRCAimConstraint
+    - VRC.SDK3.Dynamics.Contact.Components.VRCContactReceiver
+    - VRC.SDK3.Dynamics.Contact.Components.VRCContactSender
+    - nadena.dev.ndmf.VRChat.ContextHolder
+    - UnityEngine.TestTools.TestRunner.Callbacks.PlayModeRunnerCallback
+    - UnityEngine.TestTools.TestRunner.Callbacks.RemoteTestResultSender
+  Modular Avatar 名前空間の Component: 42件
+    - Activator  "/"
+    - AvatarActivator  "/"
+    - EditModePBManager  ""
+    - MAMoveIndependently  "Modular Avatar/MA Move Independently"
+    - ModularAvatarBlendshapeSync  "Modular Avatar/MA Blendshape Sync"
+    - ModularAvatarBoneProxy  "Modular Avatar/MA Bone Proxy"
+    - ModularAvatarConvertConstraints  "Modular Avatar/MA Convert Constraints"
+    - ModularAvatarFloorAdjuster  "Modular Avatar/MA Floor Adjuster"
+    - ModularAvatarGlobalCollider  "Modular Avatar/MA Global Collider"
+    - ModularAvatarMaterialSetter  "Modular Avatar/MA Material Setter"
+    - ModularAvatarMaterialSwap  "Modular Avatar/MA Material Swap"
+    - ModularAvatarMenuGroup  "Modular Avatar/MA Menu Group"
+    - ModularAvatarMenuInstaller  "Modular Avatar/MA Menu Installer"
+    - ModularAvatarMenuInstallTarget  "Modular Avatar/MA Menu Install Target"
+    - ModularAvatarMenuItem  "Modular Avatar/MA Menu Item"
+    - ModularAvatarMergeAnimator  "Modular Avatar/MA Merge Animator"
+    - ModularAvatarMergeArmature  "Modular Avatar/MA Merge Armature"
+    - ModularAvatarMergeBlendTree  "Modular Avatar/MA Merge Motion (Blend Tree)"
+    - ModularAvatarMeshCutter  "Modular Avatar/MA Mesh Cutter"
+    - ModularAvatarMeshSettings  "Modular Avatar/MA Mesh Settings"
+    - ModularAvatarMoveTo  "Modular Avatar/MA Move To"
+    - ModularAvatarObjectToggle  "Modular Avatar/MA Object Toggle"
+    - ModularAvatarOutfitRoot  "Modular Avatar/MA Outfit Root"
+    - ModularAvatarParameters  "Modular Avatar/MA Parameters"
+    - ModularAvatarPBBlocker  "Modular Avatar/MA PhysBone Blocker"
+    - ModularAvatarPlatformFilter  "Modular Avatar/MA Platform Filter"
+    - ModularAvatarRemoveVertexColor  "Modular Avatar/MA Remove Vertex Color"
+    - ModularAvatarRenameVRChatCollisionTags  "Modular Avatar/MA Rename VRChat Collision Tags"
+    - ModularAvatarReplaceObject  "Modular Avatar/MA Replace Object"
+    - ModularAvatarScaleAdjuster  "Modular Avatar/MA Scale Adjuster"
+    - ModularAvatarShapeChanger  "Modular Avatar/MA Shape Changer"
+    - ModularAvatarSyncParameterSequence  "Modular Avatar/MA Sync Parameter Sequence"
+    - ModularAvatarVisibleHeadAccessory  "Modular Avatar/MA Visible Head Accessory"
+    - ModularAvatarVRChatSettings  "Modular Avatar/MA VRChat Settings"
+    - ModularAvatarWorldFixedObject  "Modular Avatar/MA World Fixed Object"
+    - ModularAvatarWorldScaleObject  "Modular Avatar/MA World Scale Object"
+    - TestComponent  [属性なし]
+    - VertexFilterByAxisComponent  "Modular Avatar/Vertex Filters/MA Vertex Filter - By Axis"
+    - VertexFilterByBoneComponent  "Modular Avatar/Vertex Filters/MA Vertex Filter - By Bone"
+    - VertexFilterByMaskComponent  "Modular Avatar/Vertex Filters/MA Vertex Filter - By Mask"
+    - VertexFilterByShapeComponent  "Modular Avatar/Vertex Filters/MA Vertex Filter - By Blendshape"
+    - VertexFilterByUVTileComponent  "Modular Avatar/Vertex Filters/MA Vertex Filter - By UV Tile"
+  アセンブリ名に Editor を含む Component: 18件
+    - VRC.Core.PipelineManager  @VRCCore-Editor
+    - VRC.Compression.GZipTest  @VRCCore-Editor
+    - SealedPrefab  @VRCCore-Editor
+    - CameraImageCapture  @VRCCore-Editor
+    - VRC.Core.Pool.PoolManager  @VRCCore-Editor
+    - PipelineSaver  @VRCCore-Editor
+    - BestHTTP.HTTPUpdateDelegator  @VRCCore-Editor
+    - VRCProjectSettings  @VRCCore-Editor
+    - VRC.SDKBase.Editor.VRC_SdkBuilder  @VRCSDKBase-Editor
+    - VRC.SDKBase.Editor.AssetExporter  @VRCSDKBase-Editor
+    - lilToon.CoroutineHandler  @lilToon.Editor
+    - Anatawa12.AvatarOptimizer.InternalAutoFreezeNonAnimatedBlendShapes  @com.anatawa12.avatar-optimizer.editor
+    - Anatawa12.AvatarOptimizer.InternalAutoFreezeMeaninglessBlendShape  @com.anatawa12.avatar-optimizer.editor
+    - Anatawa12.AvatarOptimizer.Processors.GCDebugPass+GCDebugRoot  @com.anatawa12.avatar-optimizer.editor
+    - Anatawa12.AvatarOptimizer.InternalRevertEvacuateUVChannel  @com.anatawa12.avatar-optimizer.editor
+(所要 22ms)
+
+################ S3 MonoScript GUID から型を引けるか（D3'）
+  FindAssets("t:MonoScript") = 4105件 (13ms)
+  Assets配下=3 / Packages配下=4102 / その他=0
+  GetClass() が型を返したもの: 3239件（型が重複: 190件） 全走査 34ms
+  Component型のうちGUIDを引けたもの: 209 / 449
+  引けなかったもののアセンブリ別 上位10（＝GUID方式が効かない範囲）:
+       67  UniTask
+       28  UnityEngine.Physics2DModule
+       27  UnityEngine.CoreModule
+       15  UnityEngine.PhysicsModule
+       12  VRC.Dynamics
+       10  UnityEngine.AudioModule
+        8  UnityEngine.AnimationModule
+        7  VRCCore-Editor
+        7  VRCSDK3A
+        7  com.anatawa12.avatar-optimizer.editor
+  MAのComponentのGUID被覆: 41 / 42
+    例: ModularAvatarMeshCutter -> 762726b8618cac7419e39bdc2b572b3d
+    例: ModularAvatarMenuItem -> 3b29d45007c5493d926d2cd45a489529
+    例: ModularAvatarSyncParameterSequence -> 934543afe4744213b5621aa13a67e3b4
+(所要 53ms)
+
+################ S4 Type.GetType と単純名の衝突（D3'）
+  単純名が衝突している Component: 3組 / 影響する型 7件
+    AvatarActivator x3  [nadena.dev.modular_avatar.core.AvatarActivator@nadena.dev.modular-avatar.core | Anatawa12.AvatarOptimizer.AvatarActivator@com.anatawa12.avatar-optimizer.runtime | nadena.dev.ndmf.runtime.AvatarActivator@nadena.dev.ndmf.runtime]
+    DropdownItem x2  [UnityEngine.UI.Dropdown+DropdownItem@UnityEngine.UI | TMPro.TMP_Dropdown+DropdownItem@Unity.TextMeshPro]
+    Activator x2  [nadena.dev.modular_avatar.core.Activator@nadena.dev.modular-avatar.core | Anatawa12.AvatarOptimizer.Activator@com.anatawa12.avatar-optimizer.runtime]
+  FullName が衝突している Component: 0組
+  Type.GetType("FullName, AssemblyName") 成功: 449 / 失敗: 0
+  Type.GetType(AssemblyQualifiedName) 成功: 449 / 失敗: 0
+(所要 10ms)
+
+################ S5 MenuItem の列挙（D27）
+  MenuItem のpublicフィールド: String menuItem, Boolean validate, Int32 priority, Single secondaryPriority, String[] editorModes
+  MenuItem のpublicプロパティ: Object TypeId
+  MenuItem の非publicフィールド: 
+  TypeCache.GetMethodsWithAttribute<MenuItem>() = 419件 (0ms)
+  属性の実体（1メソッドが複数持つ場合を展開）: 421件
+  validate=true と判定できたもの: 82件  ← 0ならフィールドが読めていない
+  アセンブリ別 上位20（＝フィルタの要否）:
+      146  UnityEditor.CoreModule
+       27  Unity.TextMeshPro.Editor
+       27  UnityEditor.TextCoreTextEngineModule
+       21  nadena.dev.ndmf
+       20  lilToon.Editor
+       19  nadena.dev.modular-avatar.core.editor
+       16  com.anatawa12.avatar-optimizer.editor
+       16  Unity.Burst.Editor
+       15  UnityEditor.QuickSearchModule
+       14  VRC.SDKBase.Editor
+       13  UnityEditor.UI
+       13  UnityEditor.UIElementsModule
+        9  UnityEditor.Graphs
+        7  VRC.SDK3A.Editor
+        5  UnityEditor.TestRunner
+        5  UnityEditor.SceneTemplateModule
+        4  jp.suzuryg.face-emo.detail.Editor
+        4  jp.suzuryg.face-emo.appmain.Editor
+        3  io.github.azukimochi.light-limit-changer.editor
+        3  Unity.Timeline.Editor
+  アセンブリ総数: 42
+  接頭辞別:
+       93  GameObject/
+       89  CONTEXT/
+       72  Assets/
+       55  Window/
+       39  Tools/
+       20  VRChat SDK/
+       16  Jobs/
+       12  internal:Window/
+       10  Edit/
+        7  FaceEmo/
+        2  Help/
+        2  Services/
+        2  File/
+        1  internal:Assets/
+        1  internal:Project/
+  "internal:" 始まり: 14
+  CONTEXT/ 始まり: 89
+  ★大文字小文字だけが違うパスの組: 1組
+    "Tools/Modular Avatar/Manual Bake Avatar"(validate=True, nadena.dev.modular_avatar.core.editor.AvatarProcessor.ValidateApplyToCurrentAvatar) ||| "Tools/Modular Avatar/Manual bake avatar"(validate=False, nadena.dev.modular_avatar.core.editor.AvatarProcessor.ApplyToCurrentAvatar)
+  戻り値がboolのメソッド: 81件（validateの代替判定になりうる）
+  引数を取るメソッド: 144件（MenuCommandを取るCONTEXT系）
+  NDMF / MA / FaceEmo / bone-renamer の登録:
+    "Assets/Create/BlendTree"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.CreateBlendTree.CreateNewBlendTree
+    "Assets/Create/FaceEmo_EmoteOverrideExample"  validate=False  [jp.suzuryg.face-emo.detail.Editor] Suzuryg.FaceEmo.Detail.AV3.EmoteOverrideGenerator.Generate
+    "Assets/Modular Avatar/Reset version information"  validate=True  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.editor.version.ResetVersionInformationMenuItems.ValidateResetPrefabAssets
+    "Assets/Modular Avatar/Reset version information"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.editor.version.ResetVersionInformationMenuItems.ResetPrefabAssets
+    "CONTEXT/LightLimitChangerSettings/Manual Bake (For Advanced User)"  validate=False  [io.github.azukimochi.light-limit-changer.editor] io.github.azukimochi.LightLimitChanger.ManualBake
+    "FaceEmo/Debug/GenerateTemplateFx"  validate=False  [jp.suzuryg.face-emo.detail.Editor] Suzuryg.FaceEmo.Detail.AV3.TemplateFxGenerator.Generate
+    "FaceEmo/Debug/ReplaceSmoothingLayer"  validate=False  [jp.suzuryg.face-emo.detail.Editor] Suzuryg.FaceEmo.Detail.AV3.TemplateFxGenerator.ReplaceSmoothingLayer
+    "FaceEmo/Debug/ResetLocale"  validate=False  [jp.suzuryg.face-emo.detail.Editor] Suzuryg.FaceEmo.Detail.Localization.LocalizationSetting.ResetLocale
+    "FaceEmo/Hide Hierarchy Icon"  validate=False  [jp.suzuryg.face-emo.appmain.Editor] Suzuryg.FaceEmo.AppMain.FaceEmoLauncher.HideHierarchyIcon
+    "FaceEmo/Hide Hierarchy Icon"  validate=True  [jp.suzuryg.face-emo.appmain.Editor] Suzuryg.FaceEmo.AppMain.FaceEmoLauncher.HideHierarchyIconValidate
+    "FaceEmo/New Menu"  validate=False  [jp.suzuryg.face-emo.appmain.Editor] Suzuryg.FaceEmo.AppMain.FaceEmoLauncher.CreateCommand
+    "FaceEmo/Restore Menu"  validate=False  [jp.suzuryg.face-emo.appmain.Editor] Suzuryg.FaceEmo.AppMain.FaceEmoLauncher.RestoreCommand
+    "GameObject/Light Limit Changer/Setup"  validate=False  [io.github.azukimochi.light-limit-changer.editor] io.github.azukimochi.LightLimitChanger.ApplytoAvatar
+    "GameObject/Light Limit Changer/Setup"  validate=True  [io.github.azukimochi.light-limit-changer.editor] io.github.azukimochi.LightLimitChanger.ValidateApplytoAvatar
+    "GameObject/Modular Avatar/Create Toggle"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.ToggleCreatorShortcut.CreateToggle
+    "GameObject/Modular Avatar/Create Toggle for Selection"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.ToggleCreatorShortcut.CreateToggleForSelection
+    "GameObject/Modular Avatar/Extract Menu"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.MenuExtractor.ExtractMenu
+    "GameObject/Modular Avatar/Manual Bake Avatar"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.AvatarProcessor.ApplyToCurrentAvatarGameobject
+    "GameObject/Modular Avatar/Manual Bake Avatar"  validate=True  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.AvatarProcessor.ValidateApplyToCurrentAvatarGameobject
+    "GameObject/Modular Avatar/Reset version information"  validate=True  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.editor.version.ResetVersionInformationMenuItems.ValidateResetSceneObjects
+    "GameObject/Modular Avatar/Reset version information"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.editor.version.ResetVersionInformationMenuItems.ResetSceneObjects
+    "GameObject/Modular Avatar/Setup Outfit"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.SetupOutfit.SetupOutfitMenu
+    "GameObject/Modular Avatar/Show Fit Preview"  validate=True  [nadena.dev.modular-avatar.fit-preview] nadena.dev.modular_avatar.editor.fit_preview.FitPreviewWindow.ShowWindow_Validate
+    "GameObject/Modular Avatar/Show Fit Preview"  validate=False  [nadena.dev.modular-avatar.fit-preview] nadena.dev.modular_avatar.editor.fit_preview.FitPreviewWindow.ShowWindow
+    "GameObject/Modular Avatar/Show Modular Avatar Information"  validate=True  [nadena.dev.modular-avatar.param-introspection] nadena.dev.modular_avatar.core.editor.ParamsUsageWindow.ValidateShowWindowFromGameObject
+    "GameObject/Modular Avatar/Show Modular Avatar Information"  validate=False  [nadena.dev.modular-avatar.param-introspection] nadena.dev.modular_avatar.core.editor.ParamsUsageWindow.ShowWindowFromGameObject
+    "GameObject/Modular Avatar/Show Reaction Debugger"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.Simulator.ROSimulator.ShowWindow
+    "GameObject/NDM Framework/Manual bake avatar"  validate=True  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ValidateManualBakeGameObject
+    "GameObject/NDM Framework/Manual bake avatar"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ManualBakeGameObject
+    "GameObject/NDM Framework/Show NDMF Console"  validate=True  [nadena.dev.ndmf] nadena.dev.ndmf.ui.ErrorReportWindow.ShowCurrentAvatarErrorReportValidation
+    "GameObject/NDM Framework/Show NDMF Console"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.ErrorReportWindow.ShowCurrentAvatarErrorReport
+    "Tools/Modular Avatar/Debug/Log Sync Parameter Sequence"  validate=True  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.SyncParameterSequence.SyncParameterSequenceDebugLog.ToggleDebugLogValidate
+    "Tools/Modular Avatar/Debug/Log Sync Parameter Sequence"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.SyncParameterSequence.SyncParameterSequenceDebugLog.ToggleDebugLog
+    "Tools/Modular Avatar/Debug/Show Version Mismatch Warning"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.editor.version.VersionMismatchWindow.ShowTestWindow
+    "Tools/Modular Avatar/Debug/Show Version Mismatch Warning (Non-Modal)"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.editor.version.VersionMismatchWindow.ShowTestWindowNonModal
+    "Tools/Modular Avatar/Manual bake avatar"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.AvatarProcessor.ApplyToCurrentAvatar
+    "Tools/Modular Avatar/Manual Bake Avatar"  validate=True  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.AvatarProcessor.ValidateApplyToCurrentAvatar
+    "Tools/Modular Avatar/Reload Localizations"  validate=False  [nadena.dev.modular-avatar.core.editor] nadena.dev.modular_avatar.core.editor.Localization.Reload
+    "Tools/Modular Avatar/Show Modular Avatar Information"  validate=False  [nadena.dev.modular-avatar.param-introspection] nadena.dev.modular_avatar.core.editor.ParamsUsageWindow.ShowWindow
+    "Tools/Modular Avatar/Sync Bones in Edit Mode"  validate=False  [nadena.dev.modular-avatar.core] nadena.dev.modular_avatar.core.armature_lock.ArmatureLockConfig.ToggleBoneSync
+    "Tools/NDM Framework/Apply on Build"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ApplyOnBuild
+    "Tools/NDM Framework/Apply on Play"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ApplyOnPlay
+    "Tools/NDM Framework/Configure Previews"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.preview.UI.PreviewPrefsUI.ShowPreviewConfigWindow
+    "Tools/NDM Framework/Debug Tools/Arm frametime profiler"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ArmProfiler
+    "Tools/NDM Framework/Debug Tools/Enable-Disable Plugins"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.DisableWindow.ShowWindow
+    "Tools/NDM Framework/Debug Tools/Force Reset Preview"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.preview.NDMFPreview.ForceResetPreview
+    "Tools/NDM Framework/Debug Tools/Plugin sequence display"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.SolverWindow.ShowWindow
+    "Tools/NDM Framework/Debug Tools/Preview trace"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.preview.trace.TraceWindow.ShowWindow
+    "Tools/NDM Framework/Debug Tools/Profile build"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ProfileBuild
+    "Tools/NDM Framework/Debug Tools/Profile build"  validate=True  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ProfileBuild_Validate
+    "Tools/NDM Framework/Debug Tools/Show Preview Scene"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.preview.NDMFPreviewSceneManager.ShowPreviewSceneMenuItem
+    "Tools/NDM Framework/Debug Tools/Single-step build"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.SingleStepBuildWindow.ShowWindow
+    "Tools/NDM Framework/Enable Previews"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.preview.NDMFPreview.ToggleEnablePreviews
+    "Tools/NDM Framework/Experimental Features"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.ExperimentalFeaturesControlWindow.ShowWindow
+    "Tools/NDM Framework/Manual bake avatar"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ManualBakeToplevel
+    "Tools/NDM Framework/Manual bake avatar"  validate=True  [nadena.dev.ndmf] nadena.dev.ndmf.ui.Menus.ValidateManualBakeToplevel
+    "Tools/NDM Framework/Show NDMF Console"  validate=False  [nadena.dev.ndmf] nadena.dev.ndmf.ui.ErrorReportWindow.ShowErrorReportWindow
+(所要 26ms)
+
+################ S6 Menu.GetEnabled / GetChecked（D29）
+  開くシーン: (見つからない)
+  シーン内の VRCAvatarDescriptor: 0件
+  アバターのルート: (なし)
+  [選択なし] Menu.GetEnabled(bake) = False
+  存在しないパスの GetEnabled = False
+  小文字化したパスの GetEnabled = False
+  GetChecked(Apply on Build) 初期値 = False
+  トグル実行 戻り値=True / 直後の GetChecked = False  ← 変わっていれば追随している
+  戻した後の GetChecked = True（初期値と一致すべき: False）
+(所要 14ms)
+
+################ S7 AddComponent と Reset()（6章A-3）
+  開くシーン: (見つからない)
+  RuntimeUtil.IsResetFromInspector 見つかった: True
+  プローブから直接呼んだ戻り値 = False
+  --- ModularAvatarMergeAnimator (nadena.dev.modular_avatar.core.ModularAvatarMergeAnimator)
+      Reset() を持つ: True (宣言型 ModularAvatarMergeAnimator)
+      AddComponent  追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+      ObjectFactory 追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+      Undo          追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+  --- ModularAvatarMenuItem (nadena.dev.modular_avatar.core.ModularAvatarMenuItem)
+      Reset() を持つ: True (宣言型 ModularAvatarMenuItem)
+      AddComponent  追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+      ObjectFactory 追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+      Undo          追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+  --- ModularAvatarObjectToggle (nadena.dev.modular_avatar.core.ModularAvatarObjectToggle)
+      Reset() を持つ: True (宣言型 AvatarTagComponent)
+      AddComponent  追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+      ObjectFactory 追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+      Undo          追加直後とReset()後が同一: True  → 追加時にResetが走っていた/Resetが無意味
+(所要 72ms)
+
+################ S8 DestroyImmediate の拒否（RequireComponent / Transform）
+  開くシーン: (見つからない)
+  Transform削除 のログ 1件:
+    | [Error] Can't destroy Transform component of '__probe_destroy'. If you want to destroy the game object, please call 'Destroy' on the game object instead. Destroying the transform component is not allowed.
+  Transform削除後も残っている: True
+!! 例外: AmbiguousMatchException: Multiple custom attributes of the same type found.
+!!   at System.Attribute.GetCustomAttribute (System.Reflection.MemberInfo element, System.Type attributeType, System.Boolean inherit) [0x00026] in <b904252b6b4e4277834bcca7e51f318d>:0 
+  at System.Attribute.GetCustomAttribute (System.Reflection.MemberInfo element, System.Type attributeType) [0x00000] in <b904252b6b4e4277834bcca7e51f318d>:0 
+  at System.Reflection.CustomAttributeExtensions.GetCustomAttribute (System.Reflection.MemberInfo element, System.Type attributeType) [0x00000] in <b904252b6b4e4277834bcca7e51f318d>:0 
+  at System.Reflection.CustomAttributeExtensions.GetCustomAttribute[T] (System.Reflection.MemberInfo element) [0x00000] in <b904252b6b4e4277834bcca7e51f318d>:0 
+  at UnibridgeProbe+<>c.<S8_DestroyRefusal>b__28_0 (System.Type t) [0x00000] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeProbe.cs:492 
+  at System.Linq.Enumerable+WhereEnumerableIterator`1[TSource].MoveNext () [0x00037] in <70b746ce69814738ab036ed807e71d03>:0 
+  at System.Linq.Enumerable.TryGetFirst[TSource] (System.Collections.Generic.IEnumerable`1[T] source, System.Func`2[T,TResult] predicate, System.Boolean& found) [0x0004f] in <70b746ce69814738ab036ed807e71d03>:0 
+  at System.Linq.Enumerable.FirstOrDefault[TSource] (System.Collections.Generic.IEnumerable`1[T] source, System.Func`2[T,TResult] predicate) [0x00000] in <70b746ce69814738ab036ed807e71d03>:0 
+  at UnibridgeProbe.S8_DestroyRefusal () [0x00077] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeProbe.cs:491 
+  at UnibridgeProbe.Run (System.String name, System.Action body) [0x0000c] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeProbe.cs:57 
+(所要 11ms)
+
+################ S9 Prefabインスタンスのコンポーネント削除（D25）
+  開くシーン: (見つからない)
+  シーンにPrefabインスタンスのルートが無い
+(所要 9ms)
+
+################ S10 Prefabアセットへの追加がインスタンスの並びに与える影響（6章C-3）
+  一時Prefabを作成: Assets/__unibridge_probe_tmp/probe.prefab
+  インスタンス側の並び(前): Transform, BoxCollider, Light
+  アセット側で MoveComponentUp: True
+  アセット側の並び: Transform, SphereCollider, BoxCollider, Light
+  ★インスタンス側の並び(後): Transform, SphereCollider, BoxCollider, Light
+  ★＝componentIndex がアセット側の編集でずれるかどうか
+  一時Prefabを削除: 残っていない = True
+(所要 139ms)
+
+################ S11 Prefabモードで Selection を立てられるか
+  対象: Assets/Amatousagi/Plum/Kaihen_prefab/Plum_kaihen.prefab
+  LoadPrefabContents 成功: Plum_kaihen / scene=Plum_kaihen (isLoaded=True)
+  ★Selection.activeGameObject 読み戻し: Plum_kaihen  ← nullならプレビューシーンのオブジェクトは選択できない
+  その状態での Menu.GetEnabled(bake) = True
+  このPrefabがアバターか: True
+(所要 339ms)
+
+################ S12 ExecuteMenuItem の戻り値（D28）
+  存在しないパス のログ 1件:
+    | [Error] ExecuteMenuItem failed because there is no menu named 'This/Does/Not/Exist'
+  存在しないパス -> False
+  選択なしでbake のログ 0件:
+  ★選択なしで bake -> False  ← trueだと validate を無視して走っている
+  CONTEXT の例: "CONTEXT/StateMachineBehaviour/Remove"
+  CONTEXT実行 のログ 0件:
+  ★CONTEXT/ を対象なしで実行 -> True
+  小文字化パス のログ 1件:
+    | [Error] ExecuteMenuItem failed because there is no menu named 'tools/ndm framework/manual bake avatar'
+  ★小文字化したパス -> False  ← trueならパス照合は大文字小文字を区別しない
+(所要 15ms)
+
+################ S13 ★NDMF Manual bake → その後の再オープン（D26。最重要）
+  開くシーン: (見つからない)
+  シーンが開けていないので測定できない
+(所要 21ms)
+
+==== 完了 ====

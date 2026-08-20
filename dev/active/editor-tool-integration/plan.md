@@ -143,13 +143,28 @@ FaceEmoは属性が0件、VRChat SDKの2件はどちらも空文字（`context.m
 `worker.ts` の巨大なif/else連鎖はこれ以上伸ばさず、
 `op → { sceneMethod, prefabMethod, argsOf(data) }` の表に置き換える。
 
-### D3'. 型IDは `MonoScriptのGUID` を第一、`"FullName, AssemblyName"` を第二にする
+### D3''. 型IDは `"FullName, AssemblyName"` を第一、MonoScriptのGUIDを補助にする
 
-`AssemblyQualifiedName` は `Version=` を含み、VRChat SDKはプリコンパイルDLLを配っているので
-**パッケージ更新でIDが壊れる**（`context.md` 6章C-2）。
-GUIDはパッケージ更新でも名前空間リネームでも変わらず、
-**シーン/PrefabのYAMLが実際に持っている識別子と同じもの**。
-ビルトイン型にはMonoScriptが無いので `{kind:"script", guid}` / `{kind:"builtin", typeName}` の2形式。
+**2026-08-20の実測で D3' を反転した**（`findings.md` F6）。
+
+| 方式 | Component 449件のうち解決できた数 |
+|---|---|
+| `Type.GetType("FullName, AssemblyName")` | **449 / 449** |
+| MonoScript の GUID | **209 / 449** |
+
+GUIDが引けないのは `UnityEngine.CoreModule`(27) や `Physics2DModule`(28) など
+**MonoScriptアセットを持たないビルトイン**。「GUIDを第一」だと半分が表現できない。
+`AssemblyQualifiedName` の `Version=` 問題は、**バージョンを含まない
+`"FullName, AssemblyName"` 形式を使えば起きない**（449/449で解決することを実測済み）。
+
+→ `{kind:"qualified", name:"Ns.Type, Asm"}` を主、`{kind:"script", guid}` を副に持ち、
+**両方あれば突き合わせる**。GUIDは名前空間リネームに強いので、補助として持つ価値はある
+（`FindAssets("t:MonoScript")` は4105件13ms、全件 `GetClass()` しても34msで無視できる）。
+
+**単純名での解決は禁止。** 単純名が衝突しているComponentが3組7件あり、
+`AvatarActivator` は **MA / AvatarOptimizer / NDMF の3つで同名**。
+現行 `UnibridgeTools.cs:1219` の `ResolveTypeByName` は先勝ちなので、
+アセンブリの読み込み順しだいで別ツールの型を掴む。FullNameの衝突は0組。
 
 ### D4'. `newComponentIndex` は `Array.IndexOf(実体)` で取る
 
@@ -162,6 +177,9 @@ GUIDはパッケージ更新でも名前空間リネームでも変わらず、
 
 `componentIndex` は**シーンを触っていなくてもずれる**（missing scriptの増減、
 Prefabアセット側の変更、既存の `RevertRemovedComponent`、`[RequireComponent]` の自動追加）。
+**実測で確認済み**（`findings.md` F9）: Prefabアセット側にコンポーネントを足して並べ替えると、
+開いているシーンのインスタンスの並びが**即座に追随する**
+（`Transform, BoxCollider, Light` → `Transform, SphereCollider, BoxCollider, Light`）。
 `ApplyGameObjectEdit` は範囲チェックしかしないので、範囲内なら
 **別コンポーネントに黙って書き込んで保存する**（`context.md` 6章C-3）。
 
@@ -177,7 +195,18 @@ Unity自身が理由を出すので、それを**コードとパラメータ**�
 （`{"code":"required_by","params":{"by":"VRCPhysBone"}}`）。
 backendは日本語を持たない方針（`api-errors.ts` 冒頭）を崩さない。
 `Transform` / `RectTransform` は候補に出さない。
-**削除後に `GetComponent` で消えたことを確認する**（無言で失敗する疑いがあるため）。
+**削除後に `GetComponent` で消えたことを確認する。**
+実測（`findings.md` F8）で確定: `DestroyImmediate` は**例外も戻り値も返さず、
+エラーログを出して対象を残す**。
+
+```
+[Error] Can't remove AudioSource because VRCSpatialAudioSource (Script), … depends on it
+[Error] Can't destroy Transform component of '…'. … not allowed.
+```
+
+**実装の罠**: `RequireComponent` を2つ以上持つ型が**24件**あり、単数形の
+`GetCustomAttribute<RequireComponent>()` は `AmbiguousMatchException` を投げる。
+必ず `GetCustomAttributes<T>()`（複数形）を使う。
 
 ### D25. Prefabインスタンス由来のコンポーネントの削除は removed-override になる
 
@@ -210,7 +239,8 @@ GameObject側では既に `removalKind`（`plain` / `added-override-removed` / `
 
 ## 4. L2: メニュー項目の列挙と実行
 
-**L2は「opを1つ足す」ではなく別種の実行モデル。** 下のD26が解けるまで実装に入らない。
+**L2は「opを1つ足す」ではなく別種の実行モデル。**
+D26は解けた（`findings.md` F3）。ただし **`TryLoadScene` の修正が前提条件**。
 
 ### D7. `TypeCache` で全部拾う。内蔵の表を持たない
 
@@ -227,46 +257,116 @@ GameObject側では既に `removalKind`（`plain` / `added-override-removed` / `
 **副次効果**: contextが入れば Setup Outfit は失敗経路に入らないので、
 `ESOErrorWindow.InitStyles()` が batchmode で `EditorStyles` を触る罠も回避できる。
 
-### D26.【最重要】実行結果は「実測して返す」。ここが解けるまで着手しない
+### D26'.【解決】実測で答えが出た。`TryLoadScene` を直すのが先
 
-メニュー実行の結果は**保存されず、次のリクエストの `OpenScene(Single)` が黙って捨てる**
-（`context.md` 6章B-2）。かといって「実行後は必ず保存」に倒すと、
-ウィンドウを開くだけのメニューでも保存が走り、途中で失敗した中間状態も確定する。
+**2026-08-20に実測（`findings.md` F3）。疑いは事実だった。しかも想定より悪い。**
 
-→ **実行前後で「dirtyなシーン」と `AssetDatabase.GetAllAssetPaths()` の差分を取り、
-`dirtyScenes[] / createdAssets[] / modifiedAssets[]` を結果に載せる。**
-履歴はジョブデータからの推測ではなく、**この実測されたファイル一覧**を対象にする。
-これができないなら、L2は「読み取り専用と判定できたメニューだけ」に絞る。
+```
+ExecuteMenuItem("Tools/NDM Framework/Manual bake avatar") = True / 1670ms
+bake後のルート: … | Plum | Plum(Clone)      ← 生成物はシーンに出る
+bake後の scene.isDirty = False               ← ★汚れたことになっていない
+Assets直下に増えたもの: ZZZ_GeneratedAssets  ← ディスク側は残る
+→ OpenScene(同じパス, Single) → Plum(Clone) は消えた（ログ0件）
+```
 
-### D27. 列挙から落とすもの
+良い知らせ: **bake は batchmode の常駐で普通に動く。**1.7秒。GUIもPlay Modeも要らない。
 
-- **validate関数**（`[MenuItem(path, true)]`）。実測133件中30件。
-  しかもMAは validate と実行で**パスの大文字小文字が違う**ので、単純なdedupでは潰れない
-- `CONTEXT/…`（`MenuCommand` 必須で `ExecuteMenuItem` から動かない）
+悪い知らせ: **`isDirty` が `False` なので「未保存の変更があるか」で判断できない。**
+「dirtyなシーンの差分を取る」という元の案は**成立しない**。
+
+→ 決定を3つに分ける:
+
+1. **`TryLoadScene`（`UnibridgeTools.cs:78-118`）に
+   「すでに同じパスが開いていれば `OpenScene` を呼ばない」を入れる。これが前提条件。**
+   判定は `isDirty` ではなく**開いているシーンのパス一致だけ**で行う
+2. メニュー実行は**実行・観測・後始末を1リクエストの中で完結させる。**
+   「実行するリクエスト」と「結果を見るリクエスト」を分けない
+3. 結果には **`addedSceneRoots[]`（増えたルートのGlobalObjectId）** と
+   **`createdAssets[]`（`Assets`直下の差分）** を載せる。
+   `isDirty` は使わない。ディスク側の生成物（`ZZZ_GeneratedAssets`）は
+   シーンから参照が消えると**孤児として溜まる**ので、これも見せる
+
+### D27'. 列挙から落とすもの（実測で件数が確定）
+
+実行時列挙は **419メソッド / 421属性、0ms**（`findings.md` F12）。落とすもの:
+
+- **validate関数**（`[MenuItem(path, true)]`）**82件**。
+  `MenuItem.validate` は**publicフィールド**なので素直に読める（D27の懸念は解消）
+- `CONTEXT/…` **89件**。`MenuCommand` 必須で `ExecuteMenuItem` から対象を渡せない。
+  しかも**対象が無くても `True` を返す**（F4）ので、残すと嘘の成功を報告することになる
+- `internal:` 始まり **14件**
+- **宣言元アセンブリが `UnityEditor.*` のもの**。`UnityEditor.CoreModule` だけで**146件**
+
+**MAのトップレベルbakeは validate が実際に孤立している**（`findings.md` F5）:
+`Tools/Modular Avatar/Manual bake avatar`（本体）に対して
+validate は `Tools/Modular Avatar/Manual **B**ake **A**vatar` にあり、
+**Unityのパス照合は大文字小文字を区別する**ので効いていない。
+→ 一覧には「validateの対があるか」を持たせ、**対が無い項目は区別して見せる**。
+`Menu.GetEnabled` が `True` でも安全に実行できるとは限らない
 - `Assets/…`（Projectウィンドウの選択が前提）
 - ホットキー接尾辞（`%` `#` `&` `_`）と `...` を剥がす。`MenuItem` は `AllowMultiple`
 - **宣言元アセンブリがUnityEditor/UnityEngine系のもの**
   （`File/Exit` や `Assets/Reimport All` を一覧に出さない。ツール名は書かずに実現できる）
 
-### D28. `ExecuteMenuItem` の戻り値 `bool` を必ず結果に載せる
+### D28'. `ExecuteMenuItem` の戻り値は**成功を意味しない**。ログを併記する
 
-false = そのパスが見つからなかった。今の設計では捨てられて「成功」になる。
+実測（`findings.md` F4）:
+
+| 呼び方 | 戻り値 | 実際 |
+|---|---|---|
+| 存在しないパス | `False` | エラーログあり |
+| 選択なしで NDMF bake | `False` | **validateは尊重される**（静かに拒否） |
+| `CONTEXT/…` を対象なしで | **`True`** | **何も起きていないのに true** |
+| bake（成功パス） | `True` | **`NullReferenceException` が3件出ていても `True`** |
+
+戻り値で分かるのは「メニュー項目を叩けたか」だけ。
+→ **実行中の `Application.logMessageReceived` を捕まえ、
+`[Exception]` / `[Error]` を結果に添える。** これをしないと失敗を成功として報告する。
 
 ### D9'. `Menu.GetEnabled` は `Selection` を立てた**後**に呼ぶ
 
 validate関数は `Selection` を読む（NDMFの `ValidateManualBakeGameObject` がまさにそれ）。
 
-### D29. トグル型は `Menu.GetChecked` でトグルとして描く
+### D29'. トグル型は `Menu.GetChecked` で描く。ただし **batchmodeでは1手ずれる**
 
 NDMF の `Apply on Play` / `Apply on Build` / `Enable Previews` は状態を持つチェック項目。
 ボタンとして出すと、**押して外した次のアップロードが
 非破壊改変なしでVRChatに上がる**（気づくのはゲーム内）。
-状態が取れない項目とはUI上で明確に分ける。
 
-### D10'. 危険性はツール名ではなく**振る舞いの実測**で記録する。ただし `mode` をキーに含める
+**実測で分かった制約**（`findings.md` F11）:
 
-`DisplayDialog` は batchmode では返る可能性があるが、**GUIモードでは本物のモーダルが出て
-誰も押せないので永久に止まる**。L2で「安全」と記録した項目が、L3導入後に無反応の原因になる。
+```
+初期値=False → トグル実行 → GetChecked=False（追随しない）
+             → もう一度  → GetChecked=True （前回の結果が今ごろ出る）
+```
+
+NDMFは `Config.OnChange` → `EditorApplication.delayCall` → `Menu.SetChecked` と繋いでおり、
+**batchmodeでは delayCall が自動で回らない**。
+`EditorApplication.Internal_CallDelayFunctions()`（非公開）を呼ぶと正しくなることは確認済み。
+
+→ 非公開APIに寄りかからず、**トグルは「実行はできるが表示中の状態は保証しない」**として扱い、
+現在値が取れない旨をUIに出す。状態が取れない項目とはUI上で明確に分ける。
+
+### D10''. 危険性は**振る舞いの実測**で記録する。`mode` をキーに含める（実測で前提が変わった）
+
+**batchmodeのモーダルは、固まらず、しかも安全側に倒れる**（`findings.md` F13）:
+
+```
+DisplayDialog(OK/Cancel) -> False (0ms)
+DisplayDialogComplex     -> 1     (0ms)   ← Unityの慣習では ok=0 / cancel=1 / alt=2
+DisplayDialog(OKのみ)    -> False (0ms)
+```
+
+つまり**破壊的操作の確認は無人で「いいえ」と答えられる**。
+着手前に恐れていた「無人でOKが押される」は起きない。
+
+ただし裏返しとして、**確認を求めるツールは黙って何もせず終わる**。
+`ExecuteMenuItem` は `True` を返すので（D28'）、
+**「成功したのに何も起きていない」が起きる**。`createdAssets[]` の差分と
+ログの併記でしか気づけない。
+
+**GUIモードでは本物のモーダルが出て誰も押せないので永久に止まる**（こちらは未実測）。
+L2で「安全」と記録した項目が、L3導入後に無反応の原因になる。
 → 記録は `{path, mode} → outcome`。今1つフィールドを足しておけば済む。
 
 ### D30. ドメインリロードで中断されたことを記録する
@@ -320,7 +420,7 @@ L0  置き場・歯止め・地固め（D17〜D22）
  ↓
 L1  コンポーネント追加削除 + 配列要素 + シーン内参照（シーンのみ）
  ↓  ← ここで一度、実際に服を着せてみる
-L2  メニュー実行（D26が解けてから）
+L2  メニュー実行（`TryLoadScene` の修正が前提。D26'）
  ↓
 L3  EditorWindow配信（別判断）
 ```
