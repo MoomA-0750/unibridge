@@ -957,6 +957,17 @@ public static partial class UnibridgeTools
         // frontendはこれをキーに assetCandidates から選択肢を引く。
         // ObjectReference以外、または型を解決できなかった場合は空文字
         public string objectType;
+        // ObjectReferenceの参照先がどちら側にあるか。"asset" / "scene" / ""（参照でない）。
+        // frontendはこれで**アセットのドロップダウン**と**Hierarchyからの選択**を出し分ける。
+        // アセット候補はダンプに同梱されるが、シーン内オブジェクトの候補は
+        // frontendが既に持っているツリーそのものなので同梱しない
+        public string refKind;
+        // 配列プロパティ本体か（要素ではなく親行のほう）。frontendはこの行に
+        // 「+」「−」を出す。**editable とは別**（配列そのものに値は書けない）
+        public bool isArray;
+        // 入れ子の深さ。0はコンポーネント直下。配列要素の中の構造体を出すために使う。
+        // 見た目の字下げを name に埋め込まず、階層はデータとして持つ
+        public int depth;
         // 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
         // frontendはこれを見て折りたたみのグループを作る。
         // （見た目の字下げを name に埋め込むのではなく、階層はデータ構造で表す）
@@ -1214,10 +1225,13 @@ public static partial class UnibridgeTools
                 return Join(c.r, c.g, c.b, c.a);
             }
             case SerializedPropertyType.ObjectReference:
-                // アセットを指す `GUID:localFileId`。null（(None)）と、GUIDが引けない
-                // 参照は空文字。後者は IsEditableProperty() が編集不可に倒しているので、
-                // 空文字が編集の初期値として使われるのは (None) の場合だけになる
-                return TryGetAssetRef(prop.objectReferenceValue) ?? "";
+                // アセットは `GUID:localFileId`、シーン内は `GlobalObjectId`。
+                // null（(None)）と、引けない参照は空文字。後者は IsEditableProperty() が
+                // 編集不可に倒しているので、空文字が編集の初期値として使われるのは
+                // (None) の場合だけになる
+                return (RefKindOf(prop) == "scene"
+                        ? TryGetSceneRef(prop.objectReferenceValue)
+                        : TryGetAssetRef(prop.objectReferenceValue)) ?? "";
             default:
                 return "";
         }
@@ -1322,6 +1336,43 @@ public static partial class UnibridgeTools
     }
 
     /// <summary>
+    /// シーンの中のオブジェクトを指す `GlobalObjectId` 文字列。引けない場合はnull。
+    /// ヒエラルキーのidと**同じ表現**にしてある（frontendはツリーの選択を
+    /// そのまま編集値として送れる）。
+    /// </summary>
+    private static string TryGetSceneRef(UnityEngine.Object obj)
+    {
+        if (obj == null) return null;
+        string id = GlobalObjectId.GetGlobalObjectIdSlow(obj).ToString();
+        // 解決できないものは identifierType=0 の縮退したidになる。
+        // これを編集値として渡すと戻せないので、引けなかった扱いにする
+        return id.StartsWith("GlobalObjectId_V1-0-") ? null : id;
+    }
+
+    /// <summary>
+    /// シーンの中のオブジェクトを指す型か（Component / GameObject）。
+    /// `IsAssetReferenceType` のちょうど裏返しで、**この2つで全体を覆う**。
+    /// </summary>
+    private static bool IsSceneReferenceType(Type t)
+    {
+        if (t == null) return false;
+        return typeof(Component).IsAssignableFrom(t) || t == typeof(GameObject);
+    }
+
+    /// <summary>
+    /// その参照プロパティがどちら側を指すか。**現在値ではなく宣言された型で決める**
+    /// （nullのときに現在値から判断できないため）。参照でなければ空文字
+    /// </summary>
+    private static string RefKindOf(SerializedProperty p)
+    {
+        if (p.propertyType != SerializedPropertyType.ObjectReference) return "";
+        Type t = ResolveObjectReferenceType(p);
+        if (IsSceneReferenceType(t)) return "scene";
+        if (IsAssetReferenceType(t)) return "asset";
+        return "";
+    }
+
+    /// <summary>
     /// アセットを指す `GUID:localFileId` を返す。引けない場合はnull。
     ///
     /// **GUIDだけでは足りない。** FBX内のメッシュはサブアセットなので、
@@ -1351,8 +1402,21 @@ public static partial class UnibridgeTools
 
         if (t == SerializedPropertyType.ObjectReference)
         {
-            // アセット型でなければ (b) シーン内参照。読み取り専用のまま残す
-            if (!IsAssetReferenceType(ResolveObjectReferenceType(p))) return false;
+            Type refType = ResolveObjectReferenceType(p);
+
+            // (b) シーン内のオブジェクトへの参照（D16）。ボーンやアンカーがこれで、
+            // 以前は読み取り専用にしていた。これが無いと素の Transform フィールドを
+            // 設定できず、設定済みの参照を直すこともできない
+            if (IsSceneReferenceType(refType))
+            {
+                // 現在値があるのに GlobalObjectId を引けないものは編集不可。
+                // 理由はアセット側と同じ（現在値が空に見えて、触っていないのに外れる）
+                if (p.objectReferenceValue != null && TryGetSceneRef(p.objectReferenceValue) == null)
+                    return false;
+                return true;
+            }
+
+            if (!IsAssetReferenceType(refType)) return false;
             // 現在値があるのに GUID:localFileId を引けないもの（シーン内に埋め込まれた
             // マテリアル等）は編集不可にする。編集可能に見せると、ドロップダウンの
             // 現在値が空＝(None)に見えてしまい、触っていないのに参照が外れかねない
@@ -1381,7 +1445,9 @@ public static partial class UnibridgeTools
     {
         if (p.propertyType != SerializedPropertyType.ObjectReference) return "";
         Type t = ResolveObjectReferenceType(p);
-        return IsAssetReferenceType(t) ? t.Name : "";
+        // シーン内参照でも型名を返す（frontendが「Transformを持つものだけ選べる」等の
+        // 絞り込みに使う）。アセット候補の引き当てキーとしても従来どおり使える
+        return (IsAssetReferenceType(t) || IsSceneReferenceType(t)) ? t.Name : "";
     }
 
     /// <summary>Enumの選択肢。Enum以外では空配列（JsonUtilityはnullを空配列にする）</summary>
@@ -1429,6 +1495,59 @@ public static partial class UnibridgeTools
         return names;
     }
 
+    // 配列要素の中身をいくつまで出すか。要素数×フィールド数で効くので、
+    // ArrayExpandCap とは別に持つ
+    private const int NestedExpandCap = 600;
+
+    /// <summary>
+    /// 構造体プロパティの中身を list に展開する（配列要素の内側で使う）。
+    ///
+    /// `SerializedProperty` の子孫を平坦に辿り、`depth` で階層をデータとして持つ。
+    /// **終端は `GetEndProperty()` で判定する**（そうしないと隣の要素まで食い込む）。
+    /// </summary>
+    private static void ExpandNested(
+        SerializedProperty parent,
+        List<PropertyEntry> list,
+        string arrayOwnerPath,
+        int baseDepth,
+        ref int budget)
+    {
+        SerializedProperty end = parent.GetEndProperty();
+        SerializedProperty p = parent.Copy();
+        int parentDots = CountDots(parent.propertyPath);
+
+        while (p.NextVisible(true) && !SerializedProperty.EqualContents(p, end))
+        {
+            if (budget <= 0) return;
+            budget--;
+
+            bool editable = IsEditableProperty(p);
+            list.Add(new PropertyEntry
+            {
+                name = p.displayName,
+                value = PropertyToDisplayString(p),
+                path = p.propertyPath,
+                type = p.propertyType.ToString(),
+                editable = editable,
+                editValue = PropertyToEditString(p),
+                options = EnumOptions(p),
+                objectType = editable ? ObjectTypeName(p) : "",
+                refKind = RefKindOf(p),
+                isArray = p.propertyType == SerializedPropertyType.Generic && p.isArray,
+                depth = baseDepth + (CountDots(p.propertyPath) - parentDots - 1),
+                arrayOwnerPath = arrayOwnerPath,
+                changed = p.prefabOverride,
+            });
+        }
+    }
+
+    private static int CountDots(string path)
+    {
+        int n = 0;
+        for (int i = 0; i < path.Length; i++) if (path[i] == '.') n++;
+        return n;
+    }
+
     /// <summary>
     /// 配列プロパティの全要素を list に展開する。
     ///
@@ -1446,6 +1565,9 @@ public static partial class UnibridgeTools
         int shown = 0;
         int changed = 0;
         int notReached = 0;
+        // 入れ子の展開はここで打ち止めにする（要素数×フィールド数で膨らむため）。
+        // ArrayExpandCapと同じ方針で、静かに切り捨てず打ち切りを親行に出す
+        int nestedBudget = NestedExpandCap;
 
         for (int i = 0; i < size; i++)
         {
@@ -1474,10 +1596,22 @@ public static partial class UnibridgeTools
                 // ここに objectType を付け忘れると、目的そのもの（マテリアルの
                 // 差し替え）が果たせない
                 objectType = editable ? ObjectTypeName(el) : "",
+                refKind = RefKindOf(el),
+                isArray = el.propertyType == SerializedPropertyType.Generic && el.isArray,
+                depth = 1,
                 arrayOwnerPath = arrayProp.propertyPath,
                 changed = el.prefabOverride,
             });
             shown++;
+
+            // **要素が構造体なら中身も出す。**
+            // リストの1件が `{ 対象オブジェクト, 有効/無効 }` のような組になっている
+            // 拡張は多く、要素を「(...)」としか出せないとリストを持つコンポーネントは
+            // 実質編集できない（D15を入れてもリストに空の行が増えるだけになる）
+            if (el.propertyType == SerializedPropertyType.Generic && !el.isArray)
+            {
+                ExpandNested(el, list, arrayProp.propertyPath, 2, ref nestedBudget);
+            }
         }
 
         // 親行の値を件数表示に差し替える。
@@ -1486,9 +1620,10 @@ public static partial class UnibridgeTools
         // 同じく読み手に余計な意味を持たせてしまうため。
         // 打ち切りが起きた場合は未表示件数を必ず明示する（静かに切り捨てない）
         string breakdown = changed > 0 ? $"／変更あり {changed}件" : "";
+        string nestedNote = nestedBudget <= 0 ? "／要素の中身は表示上限のため一部のみ" : "";
         parentEntry.value = notReached > 0
-            ? $"[{size} 件{breakdown}／{notReached}件は表示上限({ArrayExpandCap})のため未表示]"
-            : $"[{size} 件{breakdown}]";
+            ? $"[{size} 件{breakdown}／{notReached}件は表示上限({ArrayExpandCap})のため未表示{nestedNote}]"
+            : $"[{size} 件{breakdown}{nestedNote}]";
     }
 
     /// <summary>
@@ -1549,6 +1684,9 @@ public static partial class UnibridgeTools
                 editValue = PropertyToEditString(it),
                 options = EnumOptions(it),
                 objectType = editable ? ObjectTypeName(it) : "",
+                refKind = RefKindOf(it),
+                isArray = it.propertyType == SerializedPropertyType.Generic && it.isArray,
+                depth = 0,
                 arrayOwnerPath = "",
                 changed = it.prefabOverride,
             };
@@ -1958,9 +2096,60 @@ public static partial class UnibridgeTools
                         "[Flags]付きの列挙型はこの経路では編集できません");
                 break;
             }
+            case "ArrayInsert":
+            {
+                // 配列・リストに要素を1つ足す（D15）。値は挿入位置で、
+                // 空または要素数以上なら末尾に足す
+                if (!prop.isArray || prop.propertyType != SerializedPropertyType.Generic)
+                    throw new Exception($"{prop.propertyPath} は配列ではありません");
+
+                int size = prop.arraySize;
+                int at = string.IsNullOrEmpty(value) ? size : ParseInt(value, "ArrayInsert");
+                if (at < 0 || at > size)
+                    throw new Exception($"挿入位置が範囲外です: {at}（要素数 {size}）");
+
+                if (at >= size)
+                {
+                    // 末尾は arraySize を伸ばす。**既定値の要素**が増える
+                    prop.arraySize = size + 1;
+                }
+                else
+                {
+                    // 途中への挿入は Unity の Inspector の「+」と同じで、
+                    // **その位置の要素の複製**が入る（参照も引き継ぐ）。
+                    // 空の要素が欲しい場合は末尾に足してから並べ替える
+                    prop.InsertArrayElementAtIndex(at);
+                }
+
+                if (prop.arraySize != size + 1)
+                    throw new Exception(
+                        $"要素を追加できませんでした（{size} 件のまま）: {prop.propertyPath}");
+                break;
+            }
+            case "ArrayDelete":
+            {
+                if (!prop.isArray || prop.propertyType != SerializedPropertyType.Generic)
+                    throw new Exception($"{prop.propertyPath} は配列ではありません");
+
+                int size = prop.arraySize;
+                int at = ParseInt(value, "ArrayDelete");
+                if (at < 0 || at >= size)
+                    throw new Exception($"削除位置が範囲外です: {at}（要素数 {size}）");
+
+                prop.DeleteArrayElementAtIndex(at);
+
+                // **Unityの積年の癖**: 要素が参照型で中身がnullでない場合、
+                // 1回目の呼び出しは「参照をnullにする」だけで要素が減らない。
+                // 減っていなければもう一度呼ぶ（2回とも減らなければ失敗）
+                if (prop.arraySize == size) prop.DeleteArrayElementAtIndex(at);
+                if (prop.arraySize != size - 1)
+                    throw new Exception(
+                        $"要素を削除できませんでした（{size} 件のまま）: {prop.propertyPath}");
+                break;
+            }
             case "ObjectReference":
             {
-                UnityEngine.Object target = ResolveAssetRef(value, prop);
+                UnityEngine.Object target = ResolveReference(value, prop);
                 prop.objectReferenceValue = target;
                 // Enumと同じく**書いた直後に読み戻して検証する**。
                 // 型が合わない参照はUnityが黙ってnullにすることがあり、
@@ -1968,7 +2157,7 @@ public static partial class UnibridgeTools
                 if (prop.objectReferenceValue != target)
                     throw new Exception(
                         $"参照 {prop.propertyPath} の書き戻しを検証できませんでした" +
-                        $"（{target.name} を書いたが " +
+                        $"（{(target == null ? "(None)" : target.name)} を書いたが " +
                         $"{(prop.objectReferenceValue == null ? "(None)" : prop.objectReferenceValue.name)} が読み戻された）。" +
                         "参照先の型が合っていない可能性があります");
                 break;
@@ -1976,6 +2165,80 @@ public static partial class UnibridgeTools
             default:
                 throw new Exception($"編集に対応していない型です: {type}");
         }
+    }
+
+    /// <summary>
+    /// 参照の編集値から実体を引く。**3通りある**（D16）:
+    ///
+    ///   "(None)"                  … 参照を外す（nullを書く）
+    ///   "GlobalObjectId_V1-…"     … シーンの中のオブジェクト
+    ///   "GUID:localFileId"        … アセット
+    ///
+    /// **空文字は受け付けない。** 参照を外すのは `(None)` という明示的な合図でだけ
+    /// 行う。空文字を「外す」の意味にすると、値の組み立てを間違えた経路が
+    /// 黙って参照を消していく（外したのかバグなのかを後から区別できない）。
+    /// </summary>
+    private static UnityEngine.Object ResolveReference(string value, SerializedProperty prop)
+    {
+        if (string.IsNullOrEmpty(value))
+            throw new Exception(
+                $"参照 {prop.propertyPath} に空の値が指定されました" +
+                "（参照を外す場合は \"(None)\" を明示してください）");
+
+        if (value == "(None)") return null;
+
+        string kind = RefKindOf(prop);
+        bool looksLikeSceneRef = value.StartsWith("GlobalObjectId_V1-", StringComparison.Ordinal);
+
+        // 送られてきた値の種類と、プロパティが受け取れる種類が食い違う場合は
+        // 書かずに落とす。Unityは型の合わない参照を**黙ってnullにする**ので、
+        // ここを通すと「保存できたのに参照が消えている」になる
+        if (looksLikeSceneRef && kind != "scene")
+            throw new Exception(
+                $"{prop.propertyPath} はシーン内のオブジェクトを受け取れません（アセットへの参照です）");
+        if (!looksLikeSceneRef && kind == "scene")
+            throw new Exception(
+                $"{prop.propertyPath} はシーン内のオブジェクトを指すプロパティです" +
+                $"（アセットの指定を受け取りました: \"{value}\"）");
+
+        return looksLikeSceneRef ? ResolveSceneRef(value, prop) : ResolveAssetRef(value, prop);
+    }
+
+    /// <summary>
+    /// `GlobalObjectId` からシーンの中のオブジェクトを引く。
+    ///
+    /// idが指すのはGameObjectでも、プロパティが欲しいのが `Transform` や
+    /// 特定のコンポーネントであることがある（ボーンの指定が典型）。
+    /// **画面はGameObjectを選ぶ**ので、ここで必要な型に落とす。
+    /// </summary>
+    private static UnityEngine.Object ResolveSceneRef(string value, SerializedProperty prop)
+    {
+        if (!GlobalObjectId.TryParse(value, out GlobalObjectId gid))
+            throw new Exception($"参照のGlobalObjectIdをパースできません: \"{value}\"");
+
+        UnityEngine.Object obj = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid);
+        if (obj == null)
+            throw new Exception($"参照先のオブジェクトが見つかりません: {value}");
+
+        Type wanted = ResolveObjectReferenceType(prop);
+        if (wanted == null || wanted.IsInstanceOfType(obj)) return obj;
+
+        var go = obj as GameObject;
+        if (go == null && obj is Component c) go = c.gameObject;
+        if (go == null)
+            throw new Exception($"参照先を {wanted.Name} として扱えません: {obj.GetType().Name}");
+
+        if (wanted == typeof(GameObject)) return go;
+
+        if (typeof(Component).IsAssignableFrom(wanted))
+        {
+            Component found = go.GetComponent(wanted);
+            if (found == null)
+                throw new Exception($"{go.name} に {wanted.Name} が付いていません");
+            return found;
+        }
+
+        throw new Exception($"参照先を {wanted.Name} として扱えません: {obj.GetType().Name}");
     }
 
     /// <summary>
@@ -1989,10 +2252,10 @@ public static partial class UnibridgeTools
     /// </summary>
     private static UnityEngine.Object ResolveAssetRef(string value, SerializedProperty prop)
     {
-        // 参照を外す操作（(None)にする）は今回のスコープ外。空文字が届くのは
-        // 想定外の経路なので、黙って参照を消さずに落とす
+        // 空文字と "(None)" は ResolveReference が先に処理している。
+        // ここに来た時点で値はアセットの指定であるはず
         if (string.IsNullOrEmpty(value))
-            throw new Exception($"参照 {prop.propertyPath} に空の値が指定されました（参照を外す操作には対応していません）");
+            throw new Exception($"参照 {prop.propertyPath} に空の値が指定されました");
 
         int sep = value.LastIndexOf(':');
         if (sep <= 0)

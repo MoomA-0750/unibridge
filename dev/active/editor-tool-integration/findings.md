@@ -616,3 +616,72 @@ gitの優先順位は「`.gitignore` > `.git/info/exclude`」なので**必ず�
 こちら側に直す手立てが無いので、`isTrackedByGit` が `.meta` も見るようにして
 **報告だけはできる**ようにした（配置済みで中身が同じ場合も見る。
 以前は初回配置時にしか報告されなかった）。
+
+## F16. 配列とシーン内参照（D15 / D16）。**入れ子の展開が抜けていた**
+
+### F16-1. D15とD16だけでは足りない。リストの要素が「(...)」のままだった
+
+MA Object Toggle のリスト要素は `{ AvatarObjectReference Object, bool Active }` という
+**構造体**で、`Object` の中にさらに `referencePath` / `targetObject` がある。
+既存の `ExpandArrayElements` は要素そのものを1行出すだけで中には降りないため、
+D15（要素の追加）とD16（参照の編集）を入れても、
+**リストに `(...)` という空の行が増えるだけ**で目的は果たせない。
+
+配列要素が構造体なら中身も出すようにした（`ExpandNested`）。実際の出力:
+
+```
+d0 m_objects                                    Generic  array=True   [1 件]
+d1 m_objects.Array.data[0]                      Generic
+d2 m_objects.Array.data[0].Object               Generic
+d3 m_objects.Array.data[0].Object.referencePath String   editable=True
+d3 m_objects.Array.data[0].Object.targetObject  ObjRef   editable=True refKind='scene'
+d2 m_objects.Array.data[0].Active               Boolean  editable=True
+```
+
+階層は `depth` としてデータに持たせる（字下げを name に埋め込まない）。
+終端の判定は `GetEndProperty()`——これを使わないと**隣の要素まで食い込む**。
+要素数×フィールド数で膨らむため、`ArrayExpandCap` とは別に上限（600行）を持ち、
+打ち切ったら親行に明示する。
+
+### F16-2. L1の到達目標（服のON/OFFトグル）は実機で通った
+
+```
+1. MA Object Toggle を追加            → idx=4
+2. m_objects に ArrayInsert           → [1 件]
+3. targetObject に Costume_MaidApron  → 'Costume_MaidApron'
+4. Active = false                     → 'False'
+5. 2件目を足して Costume_Socks        → [2 件]
+6. 参照が入っている [0] を ArrayDelete → [1 件]（Costume_Socks が残る）
+7. 範囲外の削除                        → 拒否
+8. 全部消す                            → [0 件]
+```
+
+### F16-3. 参照の編集値は3種類。**空文字は「外す」の意味にしない**
+
+```
+"(None)"               → 参照を外す
+"GlobalObjectId_V1-…"  → シーンの中のオブジェクト
+"GUID:localFileId"     → アセット
+""                     → **エラー**（拒否されることを実測で確認）
+```
+
+空文字を「外す」に割り当てると、値の組み立てを間違えた経路が黙って参照を消していき、
+**外したのかバグなのかを後から区別できない**。`(None)` を明示的な合図にした。
+
+送られてきた値の種類とプロパティが受け取れる種類が食い違う場合も書かずに落とす。
+Unityは型の合わない参照を**黙ってnullにする**ので、通すと
+「保存できたのに参照が消えている」になる。
+
+シーン側のidが指すのはGameObjectだが、プロパティが欲しいのは `Transform` や
+特定のコンポーネントであることがある（ボーンの指定が典型）。
+**画面はGameObjectを選ぶ**ので、Unity側で必要な型に落とす。
+
+### F16-4. 配列の増減で踏んだUnityの癖
+
+- **途中への挿入は複製**。`InsertArrayElementAtIndex(i)` はその位置の要素をコピーする
+  （参照も引き継ぐ）。Unity本体の「+」と同じ挙動。空の要素が欲しければ末尾に足す
+  （末尾は `arraySize` を伸ばす＝既定値の要素が増える）
+- **要素が参照型だと1回の `DeleteArrayElementAtIndex` では消えない**。
+  1回目は「参照をnullにする」だけで要素が減らない。減っていなければもう一度呼ぶ
+- どちらも**操作後に `arraySize` を検算**して、期待どおりでなければ例外にしている
+  （増減は目視で気づきにくく、静かに失敗されると一番困る）
