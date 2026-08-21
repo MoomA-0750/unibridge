@@ -9,6 +9,7 @@ import { GitPanel } from "./GitPanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
 import { InspectorPanel } from "./InspectorPanel";
+import { MenusPanel } from "./MenusPanel";
 import { UploadPanel } from "./UploadPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -193,6 +194,12 @@ function HistoryDockPanel() {
   );
 }
 
+function MenusDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <MenusPanel key={current.id} />;
+}
+
 export const panelComponents = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -201,6 +208,7 @@ export const panelComponents = {
   preview: PreviewDockPanel,
   hierarchy: HierarchyDockPanel,
   inspector: InspectorDockPanel,
+  menus: MenusDockPanel,
   upload: UploadDockPanel,
   history: HistoryDockPanel,
   settings: SettingsDockPanel,
@@ -285,6 +293,15 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
     <>
       <path d="M2.5 3.5h11M5.5 8h8M8.5 12.5h5" />
       <path d="M3.5 3.5v9h1.5M6.5 8v4.5h1.5" />
+    </>
+  ),
+  // 箇条書き（メニュー）。左のドットが「押せる項目が並んでいる」感じを出す
+  menus: (
+    <>
+      <circle cx="3.5" cy="4.5" r="1" />
+      <circle cx="3.5" cy="8" r="1" />
+      <circle cx="3.5" cy="11.5" r="1" />
+      <path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h4.5" />
     </>
   ),
   // 上向き矢印（アップロード）
@@ -386,6 +403,9 @@ export const EDITOR_PANELS: PanelSpec[] = [
   // Hierarchyの真下に置く（Q32）。選んだものが**その場で**見えないと、
   // タブを切り替えるまで「選べたのかどうか」すら分からない
   { id: "inspector" },
+  // メニュー項目（L2）。Hierarchyで選んだものが対象になるので、
+  // 選択を持っている画面の側に置く
+  { id: "menus" },
   { id: "preview" },
   { id: "upload" },
   { id: "files" },

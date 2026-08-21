@@ -1,0 +1,431 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type {
+  MenuItemCatalog,
+  MenuItemEntry,
+  MenuOutcomeRecord,
+  MenuRunResult,
+} from "@unibridge/shared";
+import {
+  fetchMenuItems,
+  fetchMenuOutcomes,
+  fetchMenuRunResult,
+  submitMenuItemsJob,
+  submitMenuRunJob,
+} from "@/lib/api";
+import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
+import { useHierarchy } from "../context/HierarchyContext";
+import { useT } from "../context/LocaleContext";
+import { ErrorNotice } from "./ErrorNotice";
+import { UiError } from "@/lib/i18n";
+import { awaitJobDone } from "@/lib/jobs";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// メニュー項目のパネル（L2）
+//
+// **コンポーネントの一覧（Add Component）と決定的に違うのは、
+// 一覧の中身が「今なにを選んでいるか」に依存すること。**
+// 検証関数は `Selection` を読むので、選択が変われば押せる項目が変わる
+// （実測: 選択なし89件 → アバター選択103件）。だから一覧には
+// 「どれを選んだ状態で作ったか」が入っていて、今の選択とずれていたら
+// その旨を出す。黙って古い判定を見せると「押せるはずなのに何も起きない」になる。
+//
+// もう1つ、**押せることと安全であることは別**。Unityは検証関数が無い項目を
+// 常に有効として扱うだけで、何も確かめていない。しかも大文字小文字違いで
+// 検証が孤立している項目が実在する。`hasValidate` が false の項目は
+// 「検証されていない」と明示して区別する。
+// ---------------------------------------------------------------------------
+
+/** 一覧を作った時の選択と、今の選択が食い違っているか */
+function isTargetStale(catalog: MenuItemCatalog, currentId: string | null): boolean {
+  return (catalog.targetId || "") !== (currentId ?? "");
+}
+
+function outcomeKey(path: string, mode: string): string {
+  return `${mode}\t${path}`;
+}
+
+/**
+ * 実行ボタン。**2段階**（コンポーネントの取り外しと同じ）。
+ *
+ * メニュー項目は何をするか分からない——ファイルを作るもの、Play Modeに入るもの、
+ * トグルなど、押した結果が戻せないものが混ざっている。1クリックで走らせない。
+ */
+function RunMenuButton({
+  disabled,
+  validated,
+  onRun,
+}: {
+  disabled: boolean;
+  /** validate の対があるか。無い場合、「押せる」はUnityが何も確かめていない */
+  validated: boolean;
+  onRun: () => void;
+}) {
+  const t = useT();
+  const [armed, setArmed] = useState(false);
+
+  return (
+    <>
+      {/* **注意書きは構えた時だけ出す。**
+          検証関数を持たない項目は全体の8割近くあり、常時バッジにすると
+          ほぼ全部の行に同じ印が並んで、警告としての意味が消える。
+          読んでほしいのは「まさに今これを走らせようとしている」瞬間だけ */}
+      {armed && !validated && (
+        <span className={styles.menuBadgeWarn} title={t("menus.no_validate_hint")}>
+          {t("menus.no_validate")}
+        </span>
+      )}
+      <button
+        type="button"
+        className={armed ? styles.inspectorMinorButtonArmed : styles.inspectorMinorButton}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (armed) {
+            setArmed(false);
+            onRun();
+          } else {
+            setArmed(true);
+          }
+        }}
+        onBlur={() => setArmed(false)}
+      >
+        {armed ? t("menus.run_confirm") : t("menus.run")}
+      </button>
+    </>
+  );
+}
+
+/** 1件分のログ。スタックトレースは畳んでおく（8件並ぶと本文が読めない） */
+function RunLogRow({ type, message, stackTrace }: MenuRunResult["errors"][number]) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <li className={styles.menuLogRow}>
+      <span className={styles.menuLogType}>{type}</span>
+      <span className={styles.menuLogMessage}>{message}</span>
+      {stackTrace ? (
+        <>
+          <button
+            type="button"
+            className={styles.inspectorMinorButton}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? t("menus.hide_stack") : t("menus.show_stack")}
+          </button>
+          {open && <pre className={styles.menuStack}>{stackTrace}</pre>}
+        </>
+      ) : null}
+    </li>
+  );
+}
+
+function RunResultBox({ result }: { result: MenuRunResult }) {
+  const t = useT();
+
+  return (
+    <div className={styles.menuResult}>
+      <div className={styles.menuResultHead}>
+        <strong>{result.menuPath}</strong>
+        <span className={styles.addComponentGroup}>
+          {t("menus.result_elapsed", { ms: result.elapsedMs })}
+        </span>
+      </div>
+
+      {result.failureCode ? (
+        <p className={styles.menuResultBad}>
+          {t(`menus.fail.${result.failureCode}` as const)}
+          {result.failureMessage ? ` — ${result.failureMessage}` : ""}
+        </p>
+      ) : (
+        <p className={styles.inspectorNotice}>{t("menus.result_ran")}</p>
+      )}
+
+      {/* **戻り値だけを見せない。** Unityの true は「メニューを叩けた」しか
+          意味しないので、エラーが出ていればそちらを先に出す */}
+      {result.hadErrors && (
+        <p className={styles.menuResultBad}>
+          {t("menus.result_errors", { count: result.errors.length })}
+          {result.returnValue && !result.failureCode
+            ? ` — ${t("menus.result_return_value_note")}`
+            : ""}
+        </p>
+      )}
+
+      {result.playModeEntered && (
+        <p className={styles.menuResultBad}>{t("menus.result_play_mode")}</p>
+      )}
+
+      {result.addedSceneRoots.length > 0 && (
+        <>
+          <p className={styles.inspectorNotice}>
+            {t("menus.result_added_roots", {
+              names: result.addedSceneRoots.map((r) => r.name).join(", "),
+            })}
+          </p>
+          {/* Unity側は保存しない。**これを言わないと消えたときに事故に見える** */}
+          <p className={styles.addComponentGroup}>{t("menus.result_not_saved")}</p>
+        </>
+      )}
+
+      {result.createdAssets.length > 0 && (
+        <p className={styles.inspectorNotice}>
+          {t("menus.result_created_assets", { paths: result.createdAssets.join(", ") })}
+        </p>
+      )}
+      {result.deletedAssets.length > 0 && (
+        <p className={styles.inspectorNotice}>
+          {t("menus.result_deleted_assets", { paths: result.deletedAssets.join(", ") })}
+        </p>
+      )}
+
+      {result.errors.length > 0 && (
+        <ul className={styles.menuLogList}>
+          {result.errors.map((e, i) => (
+            <RunLogRow key={i} {...e} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function MenusPanel() {
+  const t = useT();
+  const { selectedNode, dumpedScenePath, assetType, pendingEdits, refresh } = useHierarchy();
+
+  const [catalog, setCatalog] = useState<MenuItemCatalog | null>(null);
+  const [outcomes, setOutcomes] = useState<Map<string, MenuOutcomeRecord>>(new Map());
+  const [loading, setLoading] = useState(false);
+  const [listError, setListError] = useState<unknown>(null);
+  const [runError, setRunError] = useState<unknown>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const [result, setResult] = useState<MenuRunResult | null>(null);
+  const [filter, setFilter] = useState("");
+
+  const selectedId = selectedNode?.id ?? null;
+  const scenePath = assetType === "scene" ? (dumpedScenePath ?? undefined) : undefined;
+
+  // 蓄積した振る舞いの記録は最初に1度だけ読む（押す前の警告に使う）
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetchMenuOutcomes();
+        setOutcomes(new Map(res.outcomes.map((o) => [outcomeKey(o.path, o.mode), o])));
+      } catch {
+        // 記録が無いのは普通のこと。警告が出ないだけで一覧は使える
+      }
+    })();
+  }, []);
+
+  const loadCatalog = async (rebuild: boolean) => {
+    if (loading) return;
+    setLoading(true);
+    setListError(null);
+    try {
+      if (!rebuild) {
+        try {
+          setCatalog(await fetchMenuItems());
+          return;
+        } catch {
+          // 404（まだ一度も作っていない）。作ってから取り直す
+        }
+      }
+      const job = await submitMenuItemsJob(selectedId ?? undefined, scenePath);
+      await awaitJobDone(job.id, "menus.items_job_failed");
+      setCatalog(await fetchMenuItems());
+    } catch (e) {
+      setListError(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const runItem = async (entry: MenuItemEntry) => {
+    if (running) return;
+
+    // 未保存の編集を黙って捨てない。メニューはシーンを作り替えることがある
+    if (pendingEdits.size > 0) {
+      setRunError(new UiError("menus.blocked_unsaved"));
+      return;
+    }
+
+    setRunning(entry.path);
+    setRunError(null);
+    setResult(null);
+    try {
+      const job = await submitMenuRunJob(
+        entry.path,
+        entry.method,
+        selectedId ?? undefined,
+        scenePath
+      );
+      await awaitJobDone(job.id, "menus.job_failed");
+      const runResult = await fetchMenuRunResult();
+      setResult(runResult);
+
+      // 記録を取り直す（次に押す時の警告に効く）
+      try {
+        const res = await fetchMenuOutcomes();
+        setOutcomes(new Map(res.outcomes.map((o) => [outcomeKey(o.path, o.mode), o])));
+      } catch {
+        // 記録が読めなくても実行は終わっている
+      }
+
+      // シーンに何か増えたなら、ツリーを取り直さないと見えない。
+      // **保存されていないので、取り直しは今のUnityの中身を読むだけ**
+      if (runResult.addedSceneRoots.length > 0 || runResult.removedSceneRoots.length > 0) {
+        await refresh();
+      }
+    } catch (e) {
+      setRunError(e);
+    } finally {
+      setRunning(null);
+    }
+  };
+
+  const q = normalizeForSearch(filter.trim());
+  const all = catalog?.items ?? [];
+  const filtered = q
+    ? all.filter(
+        (e) =>
+          normalizeForSearch(e.path).includes(q) ||
+          normalizeForSearch(e.assembly).includes(q)
+      )
+    : all;
+
+  const stale = catalog ? isTargetStale(catalog, selectedId) : false;
+
+  return (
+    <div className={styles.dockPanelBody}>
+      <div className={styles.menuHead}>
+        <span className={styles.addComponentGroup}>
+          {selectedNode
+            ? t("menus.target", { name: selectedNode.name })
+            : t("menus.target_none")}
+        </span>
+        <button
+          type="button"
+          className={styles.inspectorMinorButton}
+          disabled={loading || running !== null}
+          onClick={() => void loadCatalog(true)}
+        >
+          {catalog ? t("menus.rebuild") : t("menus.build")}
+        </button>
+      </div>
+
+      {loading && <p className={styles.addComponentGroup}>{t("menus.building")}</p>}
+      {listError ? (
+        <ErrorNotice error={listError} onRetry={() => void loadCatalog(true)} />
+      ) : null}
+
+      {!catalog && !loading && !listError && (
+        <p className={styles.muted}>{t("menus.empty")}</p>
+      )}
+
+      {catalog && (
+        <>
+          {/* **一覧を作った時の選択と今の選択がずれていたら必ず言う。**
+              ずれたまま押すと、押せると出ている項目が実際には拒否される */}
+          {stale && (
+            <p className={styles.menuResultBad}>
+              {t("menus.target_stale", {
+                listed: catalog.targetName || t("menus.target_none_short"),
+                current: selectedNode?.name ?? t("menus.target_none_short"),
+              })}
+            </p>
+          )}
+
+          <input
+            type="text"
+            data-search
+            className={styles.inspectorRefFilter}
+            placeholder={t("menus.filter_placeholder")}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={stopEnterPropagation}
+          />
+
+          {/* **必ず1つの器に入れて折り返させる。**
+              素の span を並べると、隣り合った数字どうしが繋がって
+              「2 / 10577 of them have…」のような読めない1行になる（実測で踏んだ） */}
+          <div className={styles.menuMeta}>
+            <span>{t("menus.count", { shown: filtered.length, total: all.length })}</span>
+            {/* 一覧全体としての注意。**個々の行ではなくここに1度だけ出す** */}
+            <span>
+              {t("menus.unvalidated_count", {
+                count: all.filter((e) => !e.hasValidate).length,
+                total: all.length,
+              })}
+            </span>
+            {catalog.excluded.length > 0 && (
+              // 落としたものの件数を出す（コンポーネントの一覧と同じ理由）。
+              // 「なぜあれが出ないのか」を後から調べられないと、
+              // パッケージ更新で静かに消えたときに気づけない
+              <span>{t("menus.excluded", { count: catalog.excluded.length })}</span>
+            )}
+            {!catalog.checkedStateReliable && <span>{t("menus.checked_unreliable")}</span>}
+          </div>
+
+          {filtered.length === 0 ? (
+            <p className={styles.muted}>{t("menus.no_match")}</p>
+          ) : (
+            <ul className={styles.menuList}>
+              {filtered.map((entry) => {
+                const outcome = outcomes.get(outcomeKey(entry.path, catalog.mode));
+                return (
+                  <li key={entry.path} className={styles.menuItem}>
+                    <div className={styles.menuItemMain}>
+                      <span className={styles.menuItemLabel}>{entry.label}</span>
+                      <span className={styles.addComponentGroup}>{entry.group}</span>
+                    </div>
+
+                    <div className={styles.menuItemBadges}>
+                      {entry.checkedNow && catalog.checkedStateReliable && (
+                        <span className={styles.menuBadge}>{t("menus.checked")}</span>
+                      )}
+                      {outcome?.everEnteredPlayMode && (
+                        <span className={styles.menuBadgeWarn}>
+                          {t("menus.warn_play_mode")}
+                        </span>
+                      )}
+                      {outcome?.everCreatedAssets && (
+                        <span className={styles.menuBadgeWarn}>
+                          {t("menus.warn_creates_assets")}
+                        </span>
+                      )}
+                      {outcome?.everAddedSceneRoots && (
+                        <span className={styles.menuBadgeWarn}>
+                          {t("menus.warn_adds_roots")}
+                        </span>
+                      )}
+
+                      {entry.enabled ? (
+                        <RunMenuButton
+                          disabled={running !== null}
+                          validated={entry.hasValidate}
+                          onRun={() => void runItem(entry)}
+                        />
+                      ) : (
+                        <span className={styles.addComponentGroup}>
+                          {t("menus.disabled")}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+
+      {running && <p className={styles.addComponentGroup}>{t("menus.running")}</p>}
+      {runError ? <ErrorNotice error={runError} /> : null}
+      {result && <RunResultBox result={result} />}
+    </div>
+  );
+}

@@ -58,8 +58,10 @@
       その結果 **MAのトップレベルbakeの validate が実際に孤立している**
       （`Manual bake avatar` と `Manual Bake Avatar`）
 - [x] `Menu.GetEnabled` を対で測る → **選択なし=False / アバター選択=True**。正しく効く
-- [x] `Menu.GetChecked` が正しい状態を返すか → **batchmodeでは1手ずれる。F11**。
-      NDMFが `delayCall` 経由で `SetChecked` しており、batchmodeでは自動で回らない
+- [x] `Menu.GetChecked` が正しい状態を返すか → **一発実行では1手ずれる。F11**。
+      NDMFが `delayCall` 経由で `SetChecked` しており、エディタのループが回らないと反映されない。
+      → **L2で測り直したら常駐ではずれなかった（F19-3）。** 効いていたのは
+      batchmodeかどうかではなく、`EditorApplication.update` が回っているか
 - [x] `ExecuteMenuItem` の戻り値 → **成功を意味しない。F4**。`CONTEXT/` は対象が無くても
       `True`、bakeは例外3件出ても `True`。`CONTEXT/` 89件はL2から丸ごと除外する
 - [x] `DisplayDialog` が batchmode で返るのか固まるのか
@@ -92,8 +94,8 @@
       引き継ぎ時にモードが違えば使わない。`mode` の無い旧い状態ファイルは `"batch"` 扱い
 - [x] メソッド表に Play Mode を抜ける手段を足す（D22。`ExitPlayMode`）。
       `/status` の `playMode` で入ってしまったことに気づける
-- [ ] `Selection` は `try/finally` で設定・復元、跨いで持ち越さないを規約化（D22）
-      → **L2でSelectionを使い始める時に入れる**（現状のコードは `Selection` を一切使っていない）
+- [x] `Selection` は `try/finally` で設定・復元、跨いで持ち越さないを規約化（D22）
+      → L2で `SelectionScope`（`IDisposable`）として入れた。`UnibridgeMenus.cs`
 - [x] `UnibridgeCatalog.cs` へ分割（D21は済んだので着手可能）
       → L1で `UnibridgeCatalog.cs` / `UnibridgeComponents.cs` を新設した。
       既存コードの移動はしていない（新しいコードを本体に足さない、という形で達成）。
@@ -162,18 +164,57 @@
       `isDirty` は当てにならないので**パス一致だけ**で判定する。呼び出し9箇所すべてに効く
       （以前は歯止めが `RenderPreviewFrame` の1箇所にしか無かった）。
       副産物として2回目以降が **729ms → 6ms** になった（F14-1）
-- [ ] メニュー実行は**実行〜観測〜後始末を1リクエストで完結**させる（F3）
-- [ ] 結果に**増えたシーンのルート名**と**`Assets`直下の差分**を同梱する（F3）
-- [ ] 実行中のログ（`[Exception]` / `[Error]`）を捕まえて結果に添える（F4。戻り値は当てにならない）
-- [ ] `ListMenuItems`: `CONTEXT/`(89) と `internal:`(14) と `UnityEditor.CoreModule`(146) を除外（F4/F12）
-- [ ] **validateの対が無い項目を区別して見せる**（F5。`GetEnabled=True` でも安全とは限らない）
-- [ ] `RunMenuItem`: **引数の形で `ExecuteMenuItem` と `MethodInfo` 直呼びを分岐**（D8'）
-- [ ] 実行前後のファイル差分の実測と結果への同梱（D26）
-- [ ] `ExecuteMenuItem` の戻り値を結果に載せる（D28）
-- [ ] `Menu.GetChecked` によるトグル表示（D29）
-- [ ] `{path, mode} → outcome` の記録（D10'）
-- [ ] ドメインリロード中断の記録（D30）
+**Unity単体（F19）・backend経由・ブラウザ（F20）の3層すべてで実機確認済み。**
+
+### Unity側（`UnibridgeMenus.cs`）
+- [x] メニュー実行は**実行〜観測〜後始末を1リクエストで完結**させる（F3）
+- [x] 結果に**増えたシーンのルート名**と**`Assets`直下の差分**を同梱する（F3）
+      → ルートの突き合わせは**名前ではなくInstanceID**で行う（bakeの生成物は
+      元と1文字違いなので、名前で見ると取り違える）
+- [x] 実行中のログを捕まえて結果に添える（F4）
+      → **メッセージだけでは足りなかった**（F19-6）。8件全部が同じ
+      `NullReferenceException` の文言で、スタックトレースを見て初めて
+      別パッケージの静的初期化が原因だと分かった。トレースまで載せる
+- [x] `ListMenuItems`: 除外は **validate(82) / CONTEXT(63) / internal(14) /
+      Assets(53) / Unity本体アセンブリ(104)** で計316件、残り105件（F19-1）。
+      件数がD27'と違うのは判定の順番のため
+- [x] **validateの対が無い項目を区別して見せる**（F5）→ `hasValidate`
+- [x] `RunMenuItem`: **引数の形で `ExecuteMenuItem` と `MethodInfo` 直呼びを分岐**（D8'）
+      → 直呼びで `ESOErrorWindow.InitStyles()` の罠を実際に踏んだ（F19-4）。
+      **contextを渡しても、ツールが画面を出そうとする経路はbatchmodeで落ちる**
+- [x] `ExecuteMenuItem` の戻り値を結果に載せる（D28）。**成功とは別の欄**にする
+- [x] `Menu.GetChecked` によるトグル表示（D29）
+      → **F11の「1手ずれる」は常駐では起きなかった**（F19-3）。効いていたのは
+      batchmodeかどうかではなくエディタのループが回っているか。判定を変えた
+- [x] ドメインリロード中断の記録（D30。`SessionState` の実行中フラグ）
+- [x] `Selection` を try/finally で立てて戻す規約（D22。L0で保留していたもの）
+- [x] ホットキー接尾辞（`%` `#` `&` `_`）を剥がす。**`...` は剥がさない**（実行パスの一部）
+- [x] **パスを作り損ねたことに気づく自己検査**（F19-1）。
+      「validateの対が無いのに `GetEnabled=false`」＝Unityがそのパスを知らない
+
+### backend
+- [x] ジョブ2つ（`menu-items` / `menu-run`）。**`menu-run` に `idempotent` を付けない**（D20）
+- [x] `GET /api/menus/{items,run-result,outcomes}`
+- [x] `stale_view` を `menu-run` にも通す（`runUnityJobMappingStaleView` を再利用）
+- [x] `{path, mode} → outcome` の記録（D10'）→ `menus/outcomes.ts`。
+      **履歴には載せない**（F20-1。保存しないので `changed:false` が並ぶうえ、
+      戻せない生成物を「戻せる」棚に置くことになる）
+- [x] `UnibridgeMenus.cs` を `EDITOR_SCRIPTS` に登録
+- [x] `error.stale_view` の文言を Inspector 専用から広げる（F20-3）
+
+### frontend
+- [x] 共有パッケージに型（`MenuItemCatalog` / `MenuRunResult` / `MenuOutcomeRecord`）
+- [x] `Menus` パネル（**平坦なリスト＋絞り込み**。コンポーネントの一覧と同じ形）
+- [x] 一覧を作った時の選択と今の選択がずれていたら警告する（**この一覧は選択依存**）
+- [x] 実行は2段階。**「Unityは確かめていません」は構えた時だけ出す**（F20-4）
+- [x] 結果: 増えたルート・増えたAssets・保存していない旨・エラー（トレースは畳む）
+- [x] 実行で増えたルートがあればHierarchyを取り直す
+- [x] `awaitJobDone` を `lib/jobs.ts` へ出した（コンテキストの外から使うため）
+- [x] **ブラウザでの画面確認**（F20-4/F20-5）。画面でしか出ない不具合が2つ
+
+### 残り
 - [ ] NDMF bake → 生成物を選択 → プレビュー撮影 の導線
+      （bakeまでは通った。プレビューへの受け渡しは未着手）
 
 ## 5. L3 / L4
 

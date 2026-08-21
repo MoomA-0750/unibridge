@@ -951,9 +951,11 @@ export const ja = {
   "error.scene_exists": "{path} はすでにあります",
   "error.unity_project_locked":
     "別のUnity（pid {pid}）がこのプロジェクトを開いています。閉じてからやり直してください",
+  // **Inspector専用の文にしないこと**（L2でメニューの実行も同じコードを使う）
   "error.stale_view":
-    "画面に出ている一覧が古くなっています（コンポーネントの並びが変わりました）。" +
-    "Inspectorを取り直してからやり直してください",
+    "画面に出ている一覧が、Unity側の現物と食い違っています" +
+    "（コンポーネントの並びか、メニューの中身が変わりました）。" +
+    "一覧を取り直してからやり直してください",
   "error.component_required_by": "他のコンポーネントがこれに依存しています",
   "error.component_not_removable": "このコンポーネントは取り外せません",
   "error.component_remove_refused": "Unityがこのコンポーネントの取り外しを断りました",
@@ -995,4 +997,61 @@ export const ja = {
     "Packages/{name} は package.json を持たないフォルダです（vpm-manifest.json にもありません）。Unityが起動のたびに警告します",
   "error.vpm_no_registry":
     "どのリポジトリにも見つからないため、最新版と比較できません（リポジトリが未登録の可能性）",
+
+  // --- メニュー項目（L2） ---
+  "panel.menus": "メニュー",
+  "menus.empty": "メニュー項目の一覧がまだありません",
+  "menus.build": "一覧を作る",
+  "menus.rebuild": "今の選択で作り直す",
+  "menus.building": "一覧を作っています…",
+  "menus.target": "対象: {name}",
+  "menus.target_none": "対象なし（Hierarchyで何も選んでいません）",
+  "menus.target_none_short": "選択なし",
+  "menus.target_stale":
+    "この一覧は「{listed}」を選んだ状態で作ったものです。今の選択は「{current}」なので、" +
+    "押せるかどうかの判定が合っていません。作り直してください",
+  "menus.filter_placeholder": "メニュー項目を絞り込む",
+  "menus.count": "{shown} / {total}",
+  "menus.excluded": "除外 {count} 件",
+  "menus.no_match": "一致する項目がありません",
+  "menus.run": "実行",
+  "menus.run_confirm": "本当に実行",
+  "menus.running": "実行しています…",
+  "menus.disabled": "今の選択では押せません",
+  "menus.no_validate": "Unityは確かめていません",
+  "menus.unvalidated_count":
+    "うち {count} 件は検証関数を持ちません（Unityは押せるかどうかを確かめていません）",
+  "menus.no_validate_hint":
+    "この項目には検証関数が付いていないので、Unityは常に押せるものとして扱います。" +
+    "押せることと、今の対象に対して安全であることは別です",
+  "menus.checked": "オン",
+  "menus.checked_unreliable":
+    "この画面ではトグルの現在の状態を確かめられません（表示は当てにしないでください）",
+  "menus.warn_creates_assets": "前回はAssetsにファイルを作りました",
+  "menus.warn_adds_roots": "前回はシーンにオブジェクトを増やしました",
+  "menus.warn_play_mode": "前回はPlay Modeに入りました",
+  "menus.result_ran": "実行しました",
+  "menus.result_elapsed": "{ms}ms",
+  "menus.result_errors": "実行中にエラーが {count} 件出ました",
+  "menus.result_return_value_note":
+    "Unityは成功を返していますが、それは「メニューを叩けた」という意味しかありません",
+  "menus.result_added_roots": "シーンに増えたもの: {names}",
+  "menus.result_created_assets": "Assetsに増えたもの: {paths}",
+  "menus.result_deleted_assets": "Assetsから消えたもの: {paths}",
+  "menus.result_not_saved":
+    "シーンは保存していません。別のシーンを開くとこの結果は消えます（Assets側の生成物だけが残ります）",
+  "menus.result_play_mode":
+    "Play Modeに入りました。このままでは以降の編集が保存されません",
+  "menus.fail.menu_disabled": "今の選択では実行できません",
+  "menus.fail.menu_not_executed": "実行されませんでした（Unityがメニューを叩けませんでした）",
+  "menus.fail.menu_threw": "呼び出せましたが、処理の途中で失敗しました",
+  "menus.fail.domain_reload": "スクリプトの再読み込みが起きて中断されました",
+  "menus.show_stack": "詳細",
+  "menus.hide_stack": "閉じる",
+  "menus.blocked_unsaved":
+    "未保存の編集があります。保存するか取り消してから実行してください",
+  "menus.job_failed": "メニュー項目の実行に失敗しました",
+  "menus.items_job_failed": "メニュー項目の一覧を作れませんでした",
+  "error.menu_items_not_listed": "メニュー項目の一覧がまだ作られていません",
+  "error.menu_run_no_result": "メニュー項目の実行結果がありません",
 } as const;

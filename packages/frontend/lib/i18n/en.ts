@@ -904,8 +904,9 @@ export const en: Record<keyof typeof ja, string> = {
   "error.unity_project_locked":
     "Another Unity (pid {pid}) already has this project open. Close it and try again",
   "error.stale_view":
-    "What you are looking at is out of date (the component list changed). " +
-    "Reload the inspector and try again",
+    "What you are looking at no longer matches Unity " +
+    "(the component order or the menu contents changed). " +
+    "Reload the list and try again",
   "error.component_required_by": "Another component depends on this one",
   "error.component_not_removable": "This component cannot be removed",
   "error.component_remove_refused": "Unity refused to remove this component",
@@ -946,4 +947,61 @@ export const en: Record<keyof typeof ja, string> = {
     "Packages/{name} is a folder without a package.json (and it is not in vpm-manifest.json). Unity warns about it on every start",
   "error.vpm_no_registry":
     "Not found in any registry, so it cannot be compared against the latest version (its repository may not be registered)",
+
+  // --- Menu items (L2) ---
+  "panel.menus": "Menus",
+  "menus.empty": "The menu catalog has not been built yet",
+  "menus.build": "Build the list",
+  "menus.rebuild": "Rebuild for the current selection",
+  "menus.building": "Building the list...",
+  "menus.target": "Target: {name}",
+  "menus.target_none": "No target (nothing is selected in the hierarchy)",
+  "menus.target_none_short": "nothing",
+  "menus.target_stale":
+    "This list was built with \"{listed}\" selected. The current selection is \"{current}\", " +
+    "so what it says about being clickable no longer applies. Rebuild it",
+  "menus.filter_placeholder": "Filter menu items",
+  "menus.count": "{shown} / {total}",
+  "menus.excluded": "{count} excluded",
+  "menus.no_match": "No matching items",
+  "menus.run": "Run",
+  "menus.run_confirm": "Really run",
+  "menus.running": "Running...",
+  "menus.disabled": "Not available for this selection",
+  "menus.no_validate": "Unity has not checked this",
+  "menus.unvalidated_count":
+    "{count} of them have no validate function (Unity has not checked whether they can run)",
+  "menus.no_validate_hint":
+    "This item has no validate function, so Unity always treats it as clickable. " +
+    "Being clickable is not the same as being safe for the current target",
+  "menus.checked": "on",
+  "menus.checked_unreliable":
+    "Toggle states cannot be confirmed here (do not trust what is shown)",
+  "menus.warn_creates_assets": "created files under Assets last time",
+  "menus.warn_adds_roots": "added objects to the scene last time",
+  "menus.warn_play_mode": "entered Play Mode last time",
+  "menus.result_ran": "Ran it",
+  "menus.result_elapsed": "{ms}ms",
+  "menus.result_errors": "{count} errors during the run",
+  "menus.result_return_value_note":
+    "Unity reported success, but that only means the menu item could be invoked",
+  "menus.result_added_roots": "Added to the scene: {names}",
+  "menus.result_created_assets": "Added under Assets: {paths}",
+  "menus.result_deleted_assets": "Removed from Assets: {paths}",
+  "menus.result_not_saved":
+    "The scene was not saved. Opening another scene discards this (only the generated assets stay)",
+  "menus.result_play_mode":
+    "It entered Play Mode. Edits will not be saved until you leave it",
+  "menus.fail.menu_disabled": "Not available for the current selection",
+  "menus.fail.menu_not_executed": "It did not run (Unity could not invoke the menu item)",
+  "menus.fail.menu_threw": "It was invoked but failed partway through",
+  "menus.fail.domain_reload": "A script reload interrupted it",
+  "menus.show_stack": "Details",
+  "menus.hide_stack": "Close",
+  "menus.blocked_unsaved":
+    "There are unsaved edits. Save or discard them before running this",
+  "menus.job_failed": "Could not run the menu item",
+  "menus.items_job_failed": "Could not build the menu catalog",
+  "error.menu_items_not_listed": "The menu catalog has not been built yet",
+  "error.menu_run_no_result": "No menu run result is available",
 };

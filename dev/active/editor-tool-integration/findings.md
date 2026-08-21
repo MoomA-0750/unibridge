@@ -953,3 +953,94 @@ D28'は「`[Exception]`/`[Error]` を結果に添える」だったが、
 
 `stale_view` だけを例外にしているのは、他が「Unityが正しく答えを返した」のに対し、
 これだけが**こちらの持っている情報が古い**＝画面を取り直させる必要があるため。
+
+---
+
+## F20. L2をbackendとfrontendまで通した（2026-08-21）
+
+ジョブは2つ（`menu-items` / `menu-run`）、APIは `GET /api/menus/{items,run-result,outcomes}`、
+画面は `Menus` パネルを1枚。backend経由の通しと、CDP付きの別プロファイルのChromeでの
+画面操作の両方で確かめた。
+
+### F20-1. メニュー実行は**履歴（history）に載せてはいけない**
+
+最初は L1 と揃えて履歴に載せるつもりだったが、載せると害になると分かった:
+
+- Unity側はシーンを保存しない（F19-5）。だから対象ファイルは1バイトも変わらず、
+  履歴には `changed: false` の記録が並ぶ
+- なのに `Assets` 側には生成物が残る。
+  → **戻せないものを「戻せる」の棚に置くことになる。**無いより悪い
+
+代わりに `menus/outcomes.ts` を作った。**巻き戻しには使わない、振る舞いの観測だけの記録**。
+置き場は `<historyDir>/<projectId>/menu-outcomes.json`。
+
+### F20-2. D10'' の `{path, mode} → outcome` は、画面に出て初めて意味が出た
+
+記録の形:
+
+```json
+{ "path": "Tools/NDM Framework/Manual bake avatar", "mode": "batch",
+  "runs": 1, "lastErrorCount": 8, "lastElapsedMs": 1825,
+  "everCreatedAssets": true, "everAddedSceneRoots": true, "everEnteredPlayMode": false }
+```
+
+画面ではこれが項目の右のバッジになる（「前回はAssetsにファイルを作りました」
+「前回はシーンにオブジェクトを増やしました」）。**押す前に出るのが要点。**
+
+`ever*` は一度立ったら下ろさない。「前回は何も作らなかった」は
+「作らない項目だ」を意味しない（選択や状態しだいで変わる）。
+警告として使う以上、危険側に倒れたままにしておくのが正しい。
+
+### F20-3. `stale_view` の文言が Inspector 専用だった
+
+`error.stale_view` は「**Inspector**を取り直してください」と書いてあった。
+L2で同じコードをメニューにも使うので、Inspectorを開いていない人にも
+Inspectorの話をすることになる。「一覧を取り直してください」に広げた
+（backendの英語・frontendの日英の3箇所）。
+
+**共有するエラーコードに、片方の画面の名前を書いていたのが原因。**
+コード自体は正しく共有できていたので、翻訳側だけ直せば済んだ。
+
+### F20-4. 画面で見て初めて分かった不具合が2つ
+
+**(a) 「未検証」バッジが8割の行に並んで、警告として死んでいた。**
+`hasValidate === false` は105件中77件。全部の行に印を付けたら、
+それは印ではなく背景になる。**読んでほしいのは「まさに今これを走らせようとしている」
+瞬間だけ**なので、2段階ボタンが構えた状態のときにだけ出すように変えた。
+一覧全体の注意（「うち77件は検証関数を持ちません」）は上に1度だけ出す。
+
+**(b) 件数の span を素で並べたら、数字どうしが繋がって読めなくなった。**
+
+```
+2 / 10577 of them have no validate function (…)316 excluded
+```
+
+`2 / 105` と `77 of them…` と `316 excluded` が地続きになっている。
+flexの器（`.menuMeta`）に入れて折り返させた。
+**これはコードを読んでも気づけない類**で、L1のときと同じ種類の見落とし。
+
+### F20-5. 通しで見えた形
+
+```
+Plum を選ぶ → 「一覧を作る」 → 105件（うち77件は未検証 / 316件除外）
+  Tools/NDM Framework/Manual bake avatar に
+  「前回はAssetsにファイルを作りました」「前回はシーンにオブジェクトを増やしました」
+「実行」→「本当に実行」→ 実行結果:
+  Ran it / 358ms
+  3 errors during the run — Unity reported success, but that only means
+                            the menu item could be invoked
+  Added to the scene: Plum(Clone)
+  The scene was not saved. …
+  [Details] を開くと nadena.dev.ndmf.AssetSaver..ctor のスタックトレース
+Hierarchy にも Plum(Clone) が出る（結果を見て自動で取り直している）
+選択を Body に変えると:
+  "This list was built with "Plum" selected. The current selection is "Body",
+   so what it says about being clickable no longer applies. Rebuild it"
+```
+
+**この3件のエラーは自分で作った。** 前の検証で作られた `Assets/ZZZ_GeneratedAssets` を
+**Unityを起動したまま**ディスクから退避したため、AssetDatabase側に食い違いが残って
+`AssetSaver` が落ちた。**結果としてL2の値打ちが出た**——Unityは `true` を返しており、
+スタックトレースが無ければ「成功したのに何も作られない」で終わっていた。
+
+教訓として: 検証用プロジェクトの生成物を片付けるのは、**Unityを止めてから**。

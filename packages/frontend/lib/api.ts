@@ -33,7 +33,12 @@ import type {
   VpmStatusResponse,
   VpmToolsResponse,
 } from "./types";
-import type { ComponentTypeCatalog } from "@unibridge/shared";
+import type {
+  ComponentTypeCatalog,
+  MenuItemCatalog,
+  MenuOutcomeRecord,
+  MenuRunResult,
+} from "@unibridge/shared";
 
 /**
  * backendのAPIクライアント。
@@ -886,5 +891,70 @@ export function updateLayout(
 export function deleteLayout(id: string): Promise<{ deleted: boolean }> {
   return request<{ deleted: boolean }>(`/api/layouts/${encodeURIComponent(id)}`, {
     method: "DELETE",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// メニュー項目（L2）
+// ---------------------------------------------------------------------------
+
+/**
+ * メニュー項目の一覧を作るジョブを投入する。
+ *
+ * **`targetId` を渡すかどうかで結果が変わる。** 検証関数は `Selection` を読むので、
+ * 渡さないとアバターに対する項目がほぼ全部 disabled で返る
+ * （実測: 選択なし89件 → アバター選択103件）。
+ * 「今これを選んでいる状態で押せるものはどれか」を出すなら必ず渡す。
+ */
+export function submitMenuItemsJob(
+  targetId?: string,
+  scenePath?: string
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "menu-items", targetId, scenePath }),
+  });
+}
+
+/** 作ってある一覧を取る。**404は「まだ一度も作っていない」** */
+export function fetchMenuItems(): Promise<MenuItemCatalog> {
+  return request<MenuItemCatalog>("/api/menus/items", { cache: "no-store" });
+}
+
+/**
+ * メニュー項目を1つ実行するジョブを投入する。
+ *
+ * **`expectedMethod` は一覧から取ったものをそのまま渡す**（省略できない）。
+ * パッケージの更新で、同じパスが別の処理に差し替わっていることがある。
+ *
+ * **やり直しを自動でしないこと。** べき等ではないので、トグルなら元に戻り、
+ * 生成系なら生成物が2つできる。
+ */
+export function submitMenuRunJob(
+  menuPath: string,
+  expectedMethod: string,
+  targetId?: string,
+  scenePath?: string
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "menu-run", menuPath, expectedMethod, targetId, scenePath }),
+  });
+}
+
+/**
+ * 直近の実行結果。
+ *
+ * **`ok` と「中身が成功したか」は別物。** `returnValue` が true でも
+ * 実行中に例外が出ていることがあるので、`hadErrors` と `errors[]` まで見る。
+ */
+export function fetchMenuRunResult(): Promise<MenuRunResult> {
+  return request<MenuRunResult>("/api/menus/run-result", { cache: "no-store" });
+}
+
+/** 「この項目をこのモードで実行したら何が起きたか」の蓄積。押す前の警告に使う */
+export function fetchMenuOutcomes(): Promise<{ outcomes: MenuOutcomeRecord[] }> {
+  return request<{ outcomes: MenuOutcomeRecord[] }>("/api/menus/outcomes", {
+    cache: "no-store",
   });
 }

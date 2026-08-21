@@ -2353,3 +2353,156 @@
   background: var(--raised);
   border: 1px solid var(--border);
 }
+
+/* --- メニュー項目のパネル（L2） --- */
+
+.menuHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.menuList {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 一覧は**平坦**（コンポーネントの一覧と同じ）。グループ名は各行に薄く添える */
+.menuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.menuItem:hover {
+  background: var(--hover);
+}
+
+.menuItemMain {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.menuItemLabel {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menuItemBadges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.menuBadge {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* 「押せるが検証されていない」「前回これが起きた」の類。
+   エラーではないので赤にはしない。**気づけるが邪魔をしない**強さにする */
+.menuBadgeWarn {
+  composes: menuBadge;
+  border-color: var(--warning, #b8860b);
+  color: var(--warning, #b8860b);
+}
+
+.menuResult {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.menuResultHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.menuResultBad {
+  font-size: 12px;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--raised);
+  border: 1px solid var(--danger, #c0392b);
+  color: var(--danger, #c0392b);
+}
+
+.menuLogList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.menuLogRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.menuLogType {
+  color: var(--danger, #c0392b);
+  white-space: nowrap;
+}
+
+.menuLogMessage {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* スタックトレース。**折り返さず横スクロールさせる**——
+   Unityのトレースは1行が長く、折り返すと段の境目が読めなくなる */
+.menuStack {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* 一覧の上に出る件数・注意書き。**器に入れて折り返させる**——
+   素のspanを並べると数字どうしが繋がって読めない1行になる */
+.menuMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+}

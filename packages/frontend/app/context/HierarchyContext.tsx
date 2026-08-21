@@ -45,6 +45,7 @@ import { useAutoPreview } from "./AutoPreviewContext";
 import { useHistory } from "./HistoryContext";
 import { useT } from "./LocaleContext";
 import { UiError, type MessageKey } from "@/lib/i18n";
+import { awaitJobDone } from "@/lib/jobs";
 
 // ---------------------------------------------------------------------------
 // Hierarchy と Inspector が共有する状態。
@@ -60,29 +61,6 @@ import { UiError, type MessageKey } from "@/lib/i18n";
 // ついでに、**タブを行き来してもツリーを取り直さなくなった。**
 // 分離する前はパネルのマウントのたびにUnityへダンプを頼んでいた。
 // ---------------------------------------------------------------------------
-
-/**
- * ジョブの完了を待つ（SSEのdoneイベント）。
- * 進捗ログを使わない短い操作向けの最小版。
- */
-function awaitJobDone(jobId: string, failKey: MessageKey): Promise<void> {
-  const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
-  return new Promise<void>((resolve, reject) => {
-    es.addEventListener("done", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as {
-        state: "completed" | "failed";
-        reason?: string;
-      };
-      es.close();
-      if (data.state === "completed") resolve();
-      else reject(data.reason ? new Error(data.reason) : new UiError(failKey));
-    });
-    es.addEventListener("error", () => {
-      es.close();
-      reject(new UiError("job.stream_disconnected"));
-    });
-  });
-}
 
 /** idの一致するノードを木から探す。構造変更で追加されたGameObjectを選ぶのに使う */
 function findNodeById(nodes: GameObjectNode[], id: string): GameObjectNode | null {

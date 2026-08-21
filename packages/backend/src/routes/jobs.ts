@@ -132,6 +132,22 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     name: z.literal("component-types"),
   }),
   z.object({
+    name: z.literal("menu-items"),
+    // 選択状態で `enabled` が変わる（D9'）。省略＝選択なしで測る
+    targetId: z.string().optional(),
+    scenePath: z.string().optional(),
+  }),
+  z.object({
+    name: z.literal("menu-run"),
+    menuPath: z.string().min(1),
+    // 一覧を作ったときに見えていたメソッド。食い違えば `stale_view`（D24）。
+    // **省略を許さない**——省略できると「とりあえず実行」の経路ができ、
+    // パッケージ更新で同じ名前の別の処理を叩くことになる
+    expectedMethod: z.string().min(1),
+    targetId: z.string().optional(),
+    scenePath: z.string().optional(),
+  }),
+  z.object({
     name: z.literal("apply-edit"),
     targetId: z.string(),
     scenePath: z.string().optional(),

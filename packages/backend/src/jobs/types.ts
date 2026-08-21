@@ -13,6 +13,8 @@ export type JobName =
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
   | "inspector-dump" // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
   | "component-types"// 付けられるコンポーネントの一覧を component-types.json に出力
+  | "menu-items"     // メニュー項目の一覧を menu-items.json に出力（L2）
+  | "menu-run"       // メニュー項目を1つ実行する（L2。**べき等ではない**）
   | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
   | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
@@ -299,6 +301,46 @@ export type ComponentTypesJobData = {
   name: "component-types";
 };
 
+/**
+ * メニュー項目の一覧を作る。
+ *
+ * **`targetId` を渡すかどうかで結果が変わる。** validate関数は `Selection` を
+ * 読むので（D9'）、渡さないとアバターに対する項目がほぼ全部 disabled で返る
+ * （実測: 選択なし89件 → アバター選択103件。findings F19-2）。
+ * 「今これを選んでいる状態で押せるものはどれか」を出したいなら必ず渡す。
+ */
+export type MenuItemsJobData = {
+  name: "menu-items";
+  /** 選択状態にするGameObject（GlobalObjectId）。省略＝選択なしで測る */
+  targetId?: string;
+  scenePath?: string;
+};
+
+/**
+ * メニュー項目を1つ実行する。
+ *
+ * **べき等ではない。** リトライ経路から外す（D20）。同じ項目を2回叩くと
+ * トグルなら元に戻り、生成系なら生成物が2つできる。
+ *
+ * **実行・観測・後始末はUnity側の1リクエストで完結する**（F3）。
+ * 「実行する」と「結果を見る」を分けたジョブにはしない。分けると、
+ * 2手目でシーンが開き直されて生成物が消える。
+ */
+export type MenuRunJobData = {
+  name: "menu-run";
+  /** `GET /api/menus/items` の `items[].path`（ホットキーを剥がした実行用のパス） */
+  menuPath: string;
+  /**
+   * その項目が指しているはずのメソッド（`items[].method`）。
+   * 食い違えば `stale_view`（D24と同じ考え方。パッケージ更新で
+   * 同じ名前の別の処理に差し替わっていることがある）
+   */
+  expectedMethod: string;
+  /** 選択状態にするGameObject。項目によっては無いと実行できない */
+  targetId?: string;
+  scenePath?: string;
+};
+
 export type FbxImportJobData = {
   name: "fbx-import";
   /** プロジェクト内の相対パス */
@@ -411,6 +453,8 @@ export type AnyJobData =
   | HierarchyDumpJobData
   | InspectorDumpJobData
   | ComponentTypesJobData
+  | MenuItemsJobData
+  | MenuRunJobData
   | ApplyEditJobData
   | StructuralEditJobData
   | UploadPrepareJobData

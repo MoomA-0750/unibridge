@@ -31,6 +31,8 @@ export type ApiErrorCode =
   | "component_remove_refused"
   | "prefab_mode_unsupported"
   | "component_types_not_listed"
+  | "menu_items_not_listed"
+  | "menu_run_no_result"
   | "parse_failed"
   | "history_snapshot_missing"
   | "unknown_phase"
@@ -90,7 +92,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // 画面が持っている一覧と、Unity側の現物が食い違っている（D24）。
   // componentIndex は誰も何もしていなくてもずれるので、**通常運転で起きる**。
   // 「壊れた」ではなく「取り直して」と読める文面にする
-  stale_view: "The view is out of date. Reload the inspector and try again.",
+  stale_view: "The view is out of date. Reload the list and try again.",
   // 取り外そうとしたコンポーネントに、他のコンポーネントが依存している。
   // params.by に依存している側の名前が入る（Unityが出した文言から取る）
   component_required_by: "Another component depends on this one.",
@@ -100,6 +102,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // その操作はまだPrefabアセット側に対応していない（付け外しはシーンのみ）
   prefab_mode_unsupported: "This operation is not available in prefab mode yet.",
   component_types_not_listed: "The component catalog has not been built yet.",
+  menu_items_not_listed: "The menu catalog has not been built yet.",
+  menu_run_no_result: "No menu run result is available.",
   project_not_selected: "No project is selected",
   project_not_found: "Project not found",
   project_not_open: "The project is not open",

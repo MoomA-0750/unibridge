@@ -106,3 +106,205 @@ export type ComponentRemovalFailureCode =
   | "not-removable"
   /** Unityは断ったが、こちらが理由を型に落とせなかった。`failureMessage` に原文 */
   | "refused";
+
+// -----------------------------------------------------------------------------
+// メニュー項目（L2。`GET /api/menus/items` と `GET /api/menus/run-result`）
+// -----------------------------------------------------------------------------
+
+/**
+ * メニューの一覧から落とした理由。**日本語はfrontendの辞書が持つ**。
+ * コンポーネントの `ComponentExclusionReason` と同じ考え方（D23）。
+ */
+export type MenuExclusionReason =
+  /** `[MenuItem(path, true)]` の検証関数。項目そのものではない */
+  | "validate"
+  /**
+   * `CONTEXT/…`。対象を `MenuCommand` で受け取る作りで、
+   * `ExecuteMenuItem` からは対象を渡せない。しかも**対象が無くても
+   * `True` を返す**（findings F4）ので、残すと嘘の成功を報告することになる
+   */
+  | "context-menu"
+  /** `internal:` 始まり。Unity内部用 */
+  | "internal"
+  /** `Assets/…`。Projectウィンドウの選択が前提で、unibridgeにその概念が無い */
+  | "project-window"
+  /** 宣言元が `UnityEditor.*` / `UnityEngine.*`。Unity本体の機能 */
+  | "editor-builtin"
+  /** 同じパスに本体が2つあった。先に見つけた方を使う */
+  | "duplicate";
+
+/** メニュー項目1件 */
+export type MenuItemEntry = {
+  /** 実行に使うパス。**ホットキーの接尾辞（`%#c` 等）を落とした形** */
+  path: string;
+  /** 属性に書かれていた生の文字列。剥がし間違いに気づけるように残している */
+  rawPath: string;
+  /** 末端の表示名（`...` は落としてある。**`path` からは落とさない**） */
+  label: string;
+  /** 親のパス。画面での見出しに使う */
+  group: string;
+  assembly: string;
+  /** `DeclaringType.FullName + "." + Name`。実行時の突き合わせに使う */
+  method: string;
+  /**
+   * validate の対があるか。
+   *
+   * **false のとき `enabled` は「押せる」の根拠にならない。**
+   * Unityは検証関数が無ければ常に有効として扱うだけで、
+   * 実際に安全かどうかは何も確かめていない。しかも大文字小文字違いで
+   * 対が孤立している項目が実在する（findings F5 / F19-2）
+   */
+  hasValidate: boolean;
+  /** `(MenuCommand)` を取るか。true なら実行は `MethodInfo` の直呼び（D8'） */
+  takesMenuCommand: boolean;
+  priority: number;
+  /** 一覧を作ったときの選択状態での `Menu.GetEnabled`（D9'） */
+  enabled: boolean;
+  /** `Menu.GetChecked`。`checkedStateReliable` が false なら信用しない */
+  checkedNow: boolean;
+};
+
+export type ExcludedMenuItem = {
+  path: string;
+  assembly: string;
+  reason: MenuExclusionReason;
+};
+
+export type MenuItemCatalog = {
+  ok: boolean;
+  items: MenuItemEntry[];
+  excluded: ExcludedMenuItem[];
+  /** 展開した属性の総数（除外前） */
+  totalScanned: number;
+  /** 一覧を作ったときに選択していたGameObject（空＝選択なし） */
+  targetId: string;
+  targetName: string;
+  scenePath: string;
+  mode: EditorMode;
+  /**
+   * `checkedNow` を信じてよいか。
+   *
+   * 判定材料は batchmode かどうかでは**ない**。トグルは `delayCall` 経由で
+   * `Menu.SetChecked` する作りが普通で、エディタのループが回っていないと
+   * 反映が次回に持ち越される。常駐はループを回し続けているので問題にならない
+   * （findings F19-3）
+   */
+  checkedStateReliable: boolean;
+  /** `Menu.GetEnabled` を全件舐めるのにかかった時間（ms） */
+  enabledProbeMs: number;
+  hotkeyStripped: number;
+};
+
+/** Unityの動かし方。**同じ項目でも振る舞いが変わる**ので記録に含める（D10''） */
+export type EditorMode = "batch" | "gui";
+
+/** メニュー実行中に出たログ1件 */
+export type MenuRunLogEntry = {
+  /** Error / Exception / Assert / Warning */
+  type: string;
+  message: string;
+  /**
+   * スタックトレース。
+   * **メッセージだけでは足りない**——実測では8件全部が
+   * `NullReferenceException: Object reference not set to an instance of an object`
+   * で、トレースを見て初めて別のパッケージの静的初期化が原因だと分かった（F19-6）
+   */
+  stackTrace: string;
+};
+
+export type SceneRootRef = {
+  /** GlobalObjectId。実行前から在ったものについては空 */
+  id: string;
+  name: string;
+};
+
+/**
+ * メニュー実行が断られた／失敗した理由。
+ *
+ * **「呼べなかった」と「呼んだが落ちた」を分ける**（findings F19-4）。
+ * 次にやることが違う——前者は対象や条件を直す、後者はツール側の問題を見る。
+ */
+export type MenuRunFailureCode =
+  /** 今の選択では実行できない（validateが拒否した） */
+  | "menu_disabled"
+  /** `ExecuteMenuItem` が false を返した。叩けなかった */
+  | "menu_not_executed"
+  /** 呼べたが、処理の途中で例外が出て落ちた */
+  | "menu_threw"
+  /** 実行中にスクリプトの再読み込みが起きて中断された（D30） */
+  | "domain_reload";
+
+export type MenuRunResult = {
+  /** 実行として成立したか。**中身が成功したかどうかではない** */
+  ok: boolean;
+  menuPath: string;
+  method: string;
+  /** `execute-menu-item` か `method-invoke`（D8'） */
+  invocation: string;
+  /**
+   * `ExecuteMenuItem` の戻り値。**成功を意味しない**（findings F4）。
+   * 実測では例外が8件出ていても `true` だった。`hadErrors` と併せて見る
+   */
+  returnValue: boolean;
+  elapsedMs: number;
+  scenePath: string;
+  targetId: string;
+  targetName: string;
+  mode: EditorMode;
+
+  /**
+   * 実行で**増えた**シーンのルート。
+   * **保存はしていない。** 別のシーンを開くと消える（findings F3）
+   */
+  addedSceneRoots: SceneRootRef[];
+  removedSceneRoots: SceneRootRef[];
+  /** `Assets` 直下に増えたもの。参照が切れると孤児として溜まる（F3） */
+  createdAssets: string[];
+  deletedAssets: string[];
+
+  errors: MenuRunLogEntry[];
+  warnings: MenuRunLogEntry[];
+  /** 実行中に Error / Exception が出たか。`returnValue` とは独立（F4） */
+  hadErrors: boolean;
+
+  /**
+   * Unityが言う「未保存の変更がある」。
+   * **「何も起きなかった」の根拠にはならない**——bake後も false のことがある（F3）
+   */
+  sceneDirty: boolean;
+  /** 実行でPlay Modeに入ったか。入られると以降の編集は保存されない */
+  playModeEntered: boolean;
+
+  checkedBefore: boolean;
+  checkedAfter: boolean;
+  checkedStateReliable: boolean;
+
+  /** 空文字＝断られても落ちてもいない */
+  failureCode: MenuRunFailureCode | "";
+  failureMessage: string;
+};
+
+/**
+ * 「この項目をこのモードで実行したら何が起きたか」の記録（D10''）。
+ *
+ * **`mode` をキーに含めるのが要点。** batchmodeのモーダルは固まらず
+ * すべて否定側に倒れる（findings F13）が、GUIモードでは本物のモーダルが出て
+ * 誰も押せない。batchで「安全」と記録した項目が、GUI導入後に無反応の原因になる。
+ */
+export type MenuOutcomeRecord = {
+  path: string;
+  mode: EditorMode;
+  /** 最後に実行した時刻（ISO8601） */
+  lastAt: string;
+  /** これまでの実行回数 */
+  runs: number;
+  lastFailureCode: MenuRunFailureCode | "";
+  lastErrorCount: number;
+  lastElapsedMs: number;
+  /** 一度でも `Assets` にものを作ったか */
+  everCreatedAssets: boolean;
+  /** 一度でもシーンのルートを増やしたか */
+  everAddedSceneRoots: boolean;
+  /** 一度でもPlay Modeに入ったか。**これは押す前に警告する価値がある** */
+  everEnteredPlayMode: boolean;
+};

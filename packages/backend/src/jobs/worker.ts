@@ -18,6 +18,8 @@ import { CodedError } from "../api-errors.js";
 import { QUEUE_NAME } from "./queue.js";
 import { poseArgs } from "./types.js";
 import type { AnyJobData, JobName, StructuralEditJobData } from "./types.js";
+import { recordMenuOutcome } from "../menus/outcomes.js";
+import type { MenuRunResult } from "@unibridge/shared";
 
 const execFileAsync = promisify(execFile);
 
@@ -198,6 +200,22 @@ async function runUnityJobMappingStaleView(
       throw new CodedError("stale_view", {});
     }
     throw e;
+  }
+}
+
+/**
+ * メニュー実行の結果ファイルを読んで、振る舞いの記録に畳み込む（D10''）。
+ *
+ * **失敗させない。** これは観測の蓄積であって、実行の一部ではない。
+ * 記録が取れなかったからといって、成功した実行を失敗として報告する理由は無い。
+ */
+function recordMenuOutcomeFromFile(onLog: OnLog): void {
+  const resultPath = path.join(config.screenshotDir, "menu-run.json");
+  try {
+    const result = JSON.parse(fs.readFileSync(resultPath, "utf-8")) as MenuRunResult;
+    recordMenuOutcome(result);
+  } catch (e) {
+    onLog(`[Menus] 実行結果を読めなかったので記録を残しませんでした: ${String(e)}`);
   }
 }
 
@@ -439,6 +457,50 @@ export function startWorker() {
               { executeMethod: "UnibridgeTools.ListComponentTypes", idempotent: true },
               onLog
             );
+            break;
+          }
+
+          case "menu-items": {
+            // 前回の結果を消してから走る（component-types と同じ理由）
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            fs.rmSync(path.join(config.screenshotDir, "menu-items.json"), { force: true });
+            await runUnityJob(
+              {
+                executeMethod: "UnibridgeTools.ListMenuItems",
+                extraArgs: [
+                  ...(job.data.targetId ? ["-targetId", job.data.targetId] : []),
+                  ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                ],
+                idempotent: true,
+              },
+              onLog
+            );
+            break;
+          }
+
+          case "menu-run": {
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            fs.rmSync(path.join(config.screenshotDir, "menu-run.json"), { force: true });
+
+            // **idempotent を付けない**（D20）。同じ項目を2回叩くと、
+            // トグルなら元に戻り、生成系なら生成物が2つできる。
+            // 「返事が来なかったのでもう一度」が一番やってはいけない操作になる
+            await runUnityJobMappingStaleView(
+              {
+                executeMethod: "UnibridgeTools.RunMenuItem",
+                extraArgs: [
+                  "-menuPath", job.data.menuPath,
+                  "-expectedMethod", job.data.expectedMethod,
+                  ...(job.data.targetId ? ["-targetId", job.data.targetId] : []),
+                  ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                ],
+              },
+              onLog
+            );
+
+            // 「この項目をこのモードで実行したら何が起きたか」を溜める（D10''）。
+            // **履歴には載せない**（menus/outcomes.ts の頭に理由）
+            recordMenuOutcomeFromFile(onLog);
             break;
           }
 

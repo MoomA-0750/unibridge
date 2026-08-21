@@ -1,0 +1,49 @@
+import { Hono } from "hono";
+import { apiError } from "../api-errors";
+import fs from "fs";
+import path from "path";
+import { config } from "../config.js";
+import { listMenuOutcomes } from "../menus/outcomes.js";
+
+// ---------------------------------------------------------------------------
+// /api/menus
+//
+// Unity側 ListMenuItems / RunMenuItem が出力したJSONを返す
+// （routes/component-types.ts と同じ設計）。操作自体は
+// POST /api/jobs { name: "menu-items" | "menu-run" } で起動する。
+//
+// **一覧は選択状態に依存する**（component-types と決定的に違うところ）。
+// 検証関数は `Selection` を読むので、どのGameObjectを選んで作った一覧かで
+// `enabled` が変わる（実測: 選択なし89件 → アバター選択103件。findings F19-2）。
+// だから `menu-items.json` には `targetId` / `targetName` が入っている。
+// frontendは「今選んでいるものと一致しているか」を確かめてから使うこと。
+// ---------------------------------------------------------------------------
+
+export const menusRouter = new Hono();
+
+function readJsonFile(fileName: string, code: "menu_items_not_listed" | "menu_run_no_result") {
+  const jsonPath = path.join(config.screenshotDir, fileName);
+  if (!fs.existsSync(jsonPath)) return { status: 404 as const, body: apiError(code) };
+  try {
+    return { status: 200 as const, body: JSON.parse(fs.readFileSync(jsonPath, "utf-8")) };
+  } catch (e) {
+    return {
+      status: 500 as const,
+      body: apiError("parse_failed", { file: fileName, detail: String(e) }),
+    };
+  }
+}
+
+menusRouter.get("/items", (c) => {
+  const r = readJsonFile("menu-items.json", "menu_items_not_listed");
+  return c.json(r.body, r.status);
+});
+
+menusRouter.get("/run-result", (c) => {
+  const r = readJsonFile("menu-run.json", "menu_run_no_result");
+  return c.json(r.body, r.status);
+});
+
+// 「この項目をこのモードで実行したら何が起きたか」の蓄積（D10''）。
+// 押す前の警告に使う。**巻き戻しには使えない**（menus/outcomes.ts の頭を参照）
+menusRouter.get("/outcomes", (c) => c.json({ outcomes: listMenuOutcomes() }));

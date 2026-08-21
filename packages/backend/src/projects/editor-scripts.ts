@@ -27,6 +27,7 @@ export const EDITOR_SCRIPTS = [
   "UnibridgeTools.cs",
   "UnibridgeCatalog.cs",
   "UnibridgeComponents.cs",
+  "UnibridgeMenus.cs",
   "UnibridgeUpload.cs",
 ] as const;
 export type EditorScriptName = (typeof EDITOR_SCRIPTS)[number];
