@@ -5,7 +5,7 @@ import { fileURLToPath } from "url";
 import { reportLog } from "../logs/bus.js";
 
 // ---------------------------------------------------------------------------
-// Unity側スクリプト（UnibridgeTools.cs / UnibridgeUpload.cs）の配置
+// Unity側スクリプト（UnibridgeTools.cs ほか）の配置
 //
 // **これらは独立した成果物ではなく backend の一部**。デーモンのHTTPプロトコルも
 // `-executeMethod` で呼ぶメソッド名も、TypeScript側とC#側の両方に書かれているので、
@@ -23,8 +23,22 @@ import { reportLog } from "../logs/bus.js";
 // ---------------------------------------------------------------------------
 
 /** 配置するファイル。Uploadが無くてもUnity操作自体はできる（アップロードだけ不可） */
-export const EDITOR_SCRIPTS = ["UnibridgeTools.cs", "UnibridgeUpload.cs"] as const;
+export const EDITOR_SCRIPTS = [
+  "UnibridgeTools.cs",
+  "UnibridgeCatalog.cs",
+  "UnibridgeComponents.cs",
+  "UnibridgeUpload.cs",
+] as const;
 export type EditorScriptName = (typeof EDITOR_SCRIPTS)[number];
+
+/**
+ * Unity操作の本体。**同じ partial class を分けて書いたもの**なので、
+ * 1本でも欠けると残りもコンパイルが通らない（一部の操作だけ失敗、にはならない）。
+ * アップロード専用の `UnibridgeUpload.cs` だけは独立していて、無くても操作はできる。
+ */
+export const OPERATION_SCRIPTS = EDITOR_SCRIPTS.filter(
+  (n) => n !== "UnibridgeUpload.cs"
+) as readonly EditorScriptName[];
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -96,10 +110,11 @@ export function scriptState(projectPath: string, name: EditorScriptName): Script
 
 /** そのプロジェクトでUnity操作・アップロードが使える状態か（書き込まずに調べる） */
 export function readScriptStates(projectPath: string): Record<EditorScriptName, ScriptState> {
-  return {
-    "UnibridgeTools.cs": scriptState(projectPath, "UnibridgeTools.cs"),
-    "UnibridgeUpload.cs": scriptState(projectPath, "UnibridgeUpload.cs"),
-  };
+  // EDITOR_SCRIPTS から作る。列挙を手で書くと、スクリプトを1本足したときに
+  // ここだけ古いまま残り「置いたのに古い判定が出ない」という壊れ方をする
+  return Object.fromEntries(
+    EDITOR_SCRIPTS.map((name) => [name, scriptState(projectPath, name)])
+  ) as Record<EditorScriptName, ScriptState>;
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +167,9 @@ export function syncEditorScripts(projectPath: string): SyncResult {
     const state = scriptState(projectPath, name);
     if (state === "up-to-date") {
       result.unchanged.push(name);
+      // 中身が同じでも追跡されていることはある（`.meta` が典型）。
+      // ここで見ないと、一度配置し終えた後は永遠に報告されない
+      if (isTrackedByGit(projectPath, name)) result.tracked.push(name);
       continue;
     }
 
@@ -180,28 +198,48 @@ export function syncEditorScripts(projectPath: string): SyncResult {
 // **そのマシンにだけ効く `.git/info/exclude`** に書く。
 // ---------------------------------------------------------------------------
 
-/** そのファイルがgitで追跡されているか（追跡済みには exclude が効かない） */
+// ---------------------------------------------------------------------------
+// **`.meta` は無視できない。**
+//
+// Unityが配布する標準の `.gitignore` には、Assets配下のすべての `.meta` を
+// 無視の対象から**外す否定パターン**が入っている（`!/[Aa]ssets/` で始まり
+// `*.meta` で終わる1行）。gitの優先順位は「`.gitignore` > `.git/info/exclude`」
+// なので、こちらが exclude に `.cs.meta` を書いても**必ず負ける**。
+//
+// 結果、`.cs` は無視できても `.meta` だけは差分に出続け、気づかないうちに
+// アバターのリポジトリにコミットされる。2026-08-20、検証用プロジェクトで
+// 実際に `UnibridgeTools.cs.meta` と `UnibridgeUpload.cs.meta` が
+// 追跡済みになっているのを見つけた（この仕組みが防ぐはずだったもの）。
+//
+// 直す手立てがこちら側に無い以上、せめて**気づけるように報告する**。
+// ---------------------------------------------------------------------------
+
+/** そのファイル（または対応する `.meta`）がgitで追跡されているか */
 function isTrackedByGit(projectPath: string, name: EditorScriptName): boolean {
   const gitDir = path.join(projectPath, ".git");
   if (!fs.existsSync(gitDir)) return false;
-  try {
-    // 追跡状況はindexを読まないと分からないのでgitに聞く。
-    // 失敗したら「追跡していない」扱いでよい（excludeを書いても害はない）
-    execFileSync("git", ["ls-files", "--error-unmatch", `Assets/Editor/${name}`], {
-      cwd: projectPath,
-      stdio: "ignore",
-    });
-    return true;
-  } catch {
-    return false;
+  for (const rel of [`Assets/Editor/${name}`, `Assets/Editor/${name}.meta`]) {
+    try {
+      // 追跡状況はindexを読まないと分からないのでgitに聞く。
+      // 失敗したら「追跡していない」扱いでよい（excludeを書いても害はない）
+      execFileSync("git", ["ls-files", "--error-unmatch", rel], {
+        cwd: projectPath,
+        stdio: "ignore",
+      });
+      return true;
+    } catch {
+      // このファイルは追跡されていない。もう片方を見る
+    }
   }
+  return false;
 }
 
 function excludeFromGit(projectPath: string): void {
   const excludePath = path.join(projectPath, ".git", "info", "exclude");
   if (!fs.existsSync(path.join(projectPath, ".git"))) return;
 
-  // .meta はUnityが生成する。これも一緒に無視しないと結局差分に出る
+  // .meta も書く。標準の `.gitignore` の否定パターンに負けて効かないことが多いが
+  // （isTrackedByGit の注記）、`.gitignore` を持たないプロジェクトでは効く
   const wanted = EDITOR_SCRIPTS.flatMap((name) => [
     `/Assets/Editor/${name}`,
     `/Assets/Editor/${name}.meta`,

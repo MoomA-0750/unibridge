@@ -22,7 +22,7 @@ using UnityEngine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 
-public static class UnibridgeTools
+public static partial class UnibridgeTools
 {
     // -------------------------------------------------------------------------
     // 共通: 引数の取得と終了処理
@@ -979,6 +979,16 @@ public static class UnibridgeTools
     private class ComponentDetail
     {
         public string type;
+        /// <summary>
+        /// `"Namespace.Type, AssemblyName"`（D3''）。**添字と一緒に必ず送り返してもらう**。
+        ///
+        /// componentIndex は**こちらが何もしていなくてもずれる**（missing scriptの増減、
+        /// Prefabアセット側の変更、`[RequireComponent]` の自動追加。findings.md F9で実測）。
+        /// 添字だけで受けると、範囲内である限り**別のコンポーネントに黙って書き込む**。
+        /// </summary>
+        public string typeId;
+        /// <summary>取り外せるか（Transform等はfalse）。ボタンを出すかの判断に使う</summary>
+        public bool removable;
         public PropertyEntry[] properties;
         // Prefabインスタンスのコンポーネントか（`SerializedProperty.isInstantiatedPrefab`）。
         // falseなら prefabOverride は常にfalseなので、frontendは
@@ -1496,9 +1506,12 @@ public static class UnibridgeTools
     {
         bool isPrefabInstance;
         PropertyEntry[] properties = DumpComponentProperties(comp, out isPrefabInstance);
+        Type t = comp.GetType();
         return new ComponentDetail
         {
-            type = comp.GetType().Name,
+            type = t.Name,
+            typeId = MakeTypeId(t),
+            removable = IsRemovableComponentType(t),
             properties = properties,
             isPrefabInstance = isPrefabInstance,
         };
@@ -1803,6 +1816,12 @@ public static class UnibridgeTools
     private class PropertyEdit
     {
         public int componentIndex;
+        /// <summary>
+        /// その添字にあるはずの型（`"Ns.Type, Asm"`）。**必須**（D24）。
+        /// 添字だけで受けると、範囲内である限り**別のコンポーネントに黙って書き込む**。
+        /// 送られてこない呼び出しは通さない（ResolveComponentAt が拒否する）
+        /// </summary>
+        public string expectedTypeId;
         public string path;
         public string type;
         public string value;
@@ -2063,17 +2082,18 @@ public static class UnibridgeTools
             // すべて適用し終えてから最後にまとめて保存する）
             foreach (PropertyEdit edit in request.edits)
             {
-                if (edit.componentIndex < 0 || edit.componentIndex >= components.Length)
-                    throw new Exception($"componentIndexが不正です: {edit.componentIndex}");
+                // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
+                Component comp = ResolveComponentAt(
+                    components, edit.componentIndex, edit.expectedTypeId, go.name);
 
-                var so = new SerializedObject(components[edit.componentIndex]);
+                var so = new SerializedObject(comp);
                 SerializedProperty prop = so.FindProperty(edit.path);
                 if (prop == null)
                     throw new Exception($"プロパティが見つかりません: {edit.path}");
 
                 ApplyEditToProperty(prop, edit.type, edit.value);
                 so.ApplyModifiedProperties();
-                Debug.Log($"[UnibridgeTools] {components[edit.componentIndex].GetType().Name}.{edit.path} を更新: {edit.value}");
+                Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
             }
 
             var scene = EditorSceneManager.GetActiveScene();
@@ -2157,17 +2177,18 @@ public static class UnibridgeTools
             // 1件でも失敗したら保存しない（シーン版と同じ設計）
             foreach (PropertyEdit edit in request.edits)
             {
-                if (edit.componentIndex < 0 || edit.componentIndex >= components.Length)
-                    throw new Exception($"componentIndexが不正です: {edit.componentIndex}");
+                // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
+                Component comp = ResolveComponentAt(
+                    components, edit.componentIndex, edit.expectedTypeId, go.name);
 
-                var so = new SerializedObject(components[edit.componentIndex]);
+                var so = new SerializedObject(comp);
                 SerializedProperty prop = so.FindProperty(edit.path);
                 if (prop == null)
                     throw new Exception($"プロパティが見つかりません: {edit.path}");
 
                 ApplyEditToProperty(prop, edit.type, edit.value);
                 so.ApplyModifiedProperties();
-                Debug.Log($"[UnibridgeTools] {components[edit.componentIndex].GetType().Name}.{edit.path} を更新: {edit.value}");
+                Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
             }
 
             PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
@@ -2244,6 +2265,36 @@ public static class UnibridgeTools
         public string instanceId;
         /// <summary>戻すのみ（コンポーネント）。戻した先のGameObjectの名前</summary>
         public string restoredOnName;
+        // --- コンポーネントの追加・削除（op = "add-component" / "remove-component"）のみ ---
+        /// <summary>対象コンポーネントの型ID（`"Ns.Type, Asm"`）</summary>
+        public string componentTypeId;
+        /// <summary>画面に出す名前（型の単純名）</summary>
+        public string componentLabel;
+        /// <summary>
+        /// 追加後にInspectorで開く添字。**末尾決め打ちにしない**（D4'）。
+        /// `[RequireComponent]` で複数生えることがあり、末尾は無関係なコンポーネントを指す。
+        /// 実体を `Array.IndexOf` で探して取る。取れなければ -1
+        /// </summary>
+        public int newComponentIndex;
+        /// <summary>`[RequireComponent]` で一緒に生えたものの名前（頼んでいないので必ず伝える）</summary>
+        public string[] alsoAdded;
+        /// <summary>
+        /// 追加後に `Reset()` を呼べたか。GUIのAdd Componentと揃えるための処理で、
+        /// これが false なら**そのコンポーネントの既定値は入っていない**（findings.md F7）
+        /// </summary>
+        public bool resetInvoked;
+        /// <summary>
+        /// 削除を断られた理由のコード。空なら成功。日本語はfrontendが当てる（D5'）。
+        /// required_by … 他のコンポーネントが依存している（failureBy にその名前）
+        /// not-removable … Transform等、そもそも外せないもの
+        /// refused     … Unityが理由を出したが、こちらが型に落とせなかった（messageを見る）
+        /// </summary>
+        public string failureCode;
+        /// <summary>failureCode = required_by のとき、依存している側の名前</summary>
+        public string[] failureBy;
+        /// <summary>Unityが実際に出した文言（型に落とせなかった場合の手がかり）</summary>
+        public string failureMessage;
+
         /// <summary>
         /// 戻ったGameObjectをツリーの中で見つけられたか。
         /// **見つからなくても戻す操作自体は成功している**ので、選択できなかったことを
@@ -2475,6 +2526,11 @@ public static class UnibridgeTools
     {
         sourcePrefabPath = "";
 
+        // **GameObjectとコンポーネントで `IsPartOfPrefabInstance` の答えが違う**（F15）。
+        // GameObjectは足したものでも True を返すのでこの順序で正しいが、
+        // コンポーネントは足したものだと False を返す。同じ形で書くと
+        // added-override-removed の分岐に永久に到達しない
+        // （UnibridgeComponents.cs の DescribeComponentRemoval を参照）
         if (!PrefabUtility.IsPartOfPrefabInstance(go))
         {
             kind = "plain";
@@ -3788,6 +3844,9 @@ public static class UnibridgeTools
             case "RevertRemovedGameObjectInPrefab": return RevertRemovedGameObjectInPrefab;
             case "RevertRemovedComponentInScene":   return RevertRemovedComponentInScene;
             case "RevertRemovedComponentInPrefab":  return RevertRemovedComponentInPrefab;
+            case "ListComponentTypes":           return ListComponentTypes;
+            case "AddComponentToGameObject":     return AddComponentToGameObject;
+            case "RemoveComponentFromGameObject": return RemoveComponentFromGameObject;
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             case "CreateScene":                  return CreateScene;

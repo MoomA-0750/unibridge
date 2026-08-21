@@ -8,6 +8,7 @@ import { reportLog } from "../logs/bus.js";
 import { startWatcher, stopWatcher } from "./watcher.js";
 import {
   describeSyncResult,
+  OPERATION_SCRIPTS,
   readScriptStates,
   syncEditorScripts,
 } from "./editor-scripts.js";
@@ -32,7 +33,8 @@ export type Project = {
   /** Assets/ ディレクトリの最終更新日時 */
   lastModified: string;
   /**
-   * `Assets/Editor/UnibridgeTools.cs` が**配布元と同じ中身で**置かれているか。
+   * Unity操作用のスクリプト（`UnibridgeTools.cs` / `UnibridgeCatalog.cs`）が
+   * **配布元と同じ中身で**揃って置かれているか。
    *
    * 有無だけでは足りない。スクリプトにバージョン表記が無いため、古いコピーが
    * 残っていても見分けがつかず、後から足した操作だけが失敗する
@@ -53,7 +55,10 @@ function readSetupState(projectPath: string): Pick<
 > {
   const states = readScriptStates(projectPath);
   return {
-    toolsReady: states["UnibridgeTools.cs"] === "up-to-date",
+    // Unity操作は本体スクリプトが**揃って初めて**成立する。同じ partial class を
+    // 分けて書いたものなので、1本欠けると残りもコンパイルが通らない
+    // （揃っていない状態は「一部の操作が失敗する」ではなく「Unity側が全部死ぬ」）
+    toolsReady: OPERATION_SCRIPTS.every((n) => states[n] === "up-to-date"),
     uploadToolsReady: states["UnibridgeUpload.cs"] === "up-to-date",
   };
 }

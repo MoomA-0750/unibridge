@@ -456,3 +456,163 @@ D18の検査スクリプトを最初に書いたとき、15件引っかかった
 - `ShowModal` / `ShowModalUtility`（`DisplayDialog` は F13 で解決済み）
 - **GUIモード**でのモーダルの挙動（L3の判断材料）
 - Play Mode を跨ぐ挙動
+
+---
+
+## F15. L1のUnity側を実装して、実機で確かめたこと（2026-08-21）
+
+`ListComponentTypes` / `AddComponentToGameObject` / `RemoveComponentFromGameObject` と
+D24の型照合を書き、**同じUnity（plum-avatar-testproj / 2022.3.22f1）で動かして確かめた**。
+
+### F15-1. D23の列挙条件は**そのままでは使えなかった**。285件が落ちる
+
+D23は「`[AddComponentMenu]` があり、かつパスが空でないもの」だったが、実際に走らせると
+
+```
+コンポーネント型: 388件（走査530件 / 除外142件:
+  abstract=75, hidden-menu=41, editor-assembly=10, obsolete=8, generic=6, not-addable=2）
+```
+
+**一覧に出した388件のうち285件は `[AddComponentMenu]` を持っていない。**
+D23の条件を素直に適用すると一覧は約103件になり、落ちるのは:
+
+| 型 | アセンブリ | 属性 |
+|---|---|---|
+| `UnityEngine.BoxCollider` | `UnityEngine.PhysicsModule` | 無し |
+| `UnityEngine.SkinnedMeshRenderer` | `UnityEngine.CoreModule` | 無し |
+| `UnityEngine.Animator` | `UnityEngine.AnimationModule` | 無し |
+| `VRC.Core.PipelineManager` | `VRCCore-Editor` | 無し |
+
+ビルトインはC#の属性ではなく**ネイティブ側でメニューに載っている**ので属性を持たない。
+→ 条件を「**中身の無いメニューパスを持つものだけ除外**」に変えた。
+平坦なリスト（D1）なのでフォールバック規則の再現は「ラベル＝型名」の1行で済む。
+
+### F15-2. 「隠せ」の書き方は1つではない。`[AddComponentMenu("")]` と `[AddComponentMenu("/")]`
+
+空文字が38件、**`"/"` が3件**あった。後者はMAの `Activator` / `AvatarActivator` と
+NDMFの `ProxyTagComponent`——どれも内部用のマーカーで、人が手で付けるものではない。
+最初の実装は空文字しか見ておらず、この3件が**ラベル空欄のまま一覧に出た**。
+「区切り記号と空白を取り除いて何も残らないパス」を隠す指定とみなすことで両方拾える。
+
+### F15-3. エディタ専用アセンブリは**名前で判定してはいけない**
+
+F12は「アセンブリ名に `Editor` を含む Component 18件」を挙げていたが、その中に
+**`VRC.Core.PipelineManager @VRCCore-Editor`** が入っていた。これはBlueprint IDを持つ、
+**全VRChatアバターに必ず付いているランタイムのコンポーネント**で、名前で弾くと
+最重要のものが消える。
+
+`CompilationPipeline.GetAssemblies` の Editor集合 − Player集合（＝asmdefで
+エディタ専用にコンパイルされたスクリプトアセンブリ）で判定すると、
+プリコンパイルDLLである `VRCCore-Editor` は掛からず、狙ったものだけが落ちた:
+
+```
+Anatawa12.AvatarOptimizer.Internal*          @ com.anatawa12.avatar-optimizer.editor  (7件)
+lilToon.CoroutineHandler                     @ lilToon.Editor
+nadena.dev.ndmf.AvatarBuildStateTracker      @ nadena.dev.ndmf
+nadena.dev.ndmf.VRChat.ContextHolder         @ nadena.dev.ndmf.vrchat
+```
+
+D23の「AAOに実在」は正しかった。判定方法だけが違った。
+
+### F15-4. `Reset()` は呼べる。だが**MAは呼ばれても既定値を入れない**（意図的に）
+
+追加直後に `Reset()` を呼ぶようにした（UnityのGUIがAdd Componentでやっていることで、
+`AddComponent` / `ObjectFactory.AddComponent` / `Undo.AddComponent` はどれもやらない＝F7）。
+MAのコンポーネントでは `resetInvoked=True` になる。**それでも値は変わらなかった**:
+
+```
+deleteAttachedAnimator     = False      ← F7の実測値と同じ
+matchAvatarWriteDefaults   = False
+```
+
+理由はMAのソースを読んで確定した:
+
+```csharp
+protected override void Reset() {
+    base.Reset();
+    // Init settings only when added or reset manually from the Inspector.
+    // Otherwise, some plugins that add this component may break in non-playmode builds.
+    if (RuntimeUtil.IsResetFromInspector()) InitSettings();
+}
+```
+
+`IsResetFromInspector()` は**スタックトレースを見る**。フレーム数が1（Unityのネイティブが
+直接呼んだ＝コンテキストメニューのReset）か、フレームのどれかの宣言型が
+UnityのAddComponentウィンドウであるときだけ真になる。リフレクション経由の呼び出しは
+どちらにも当たらない。
+
+**これはMA側の意図的な設計**（「プラグインがこのコンポーネントを足すケースで壊れないように」）
+なので、通すために偽装するのは方針違反であり、MAの意図にも反する。
+`Reset()` の呼び出し自体は汎用の正しい処理なので残すが、
+**`resetInvoked=True` は「既定値が入った」を意味しない**。
+MA固有の既定値は、L1で編集できるようになった2つのチェックボックスを人が入れるか、
+L4のレシピが受け持つ（プラン6章A-3の想定どおり）。
+
+### F15-5. 削除の4パターンは全部意図どおりに出た（D5' / D24 / D25）
+
+```
+A. [RequireComponent] に守られた AudioSource を外す
+   → ok=false  failureCode=required_by  failureBy=['VRCSpatialAudioSource']
+     "Can't remove AudioSource because VRCSpatialAudioSource (Script),
+      VRCSpatialAudioSource (Script) depends on it"
+     （Unityは同じ名前を2回出す。重複は落としてある）
+B. Transform を外す              → ok=false  failureCode=not-removable
+C. 添字1に AudioSource を期待して要求（実際は Animator）
+   → 拒否。"stale_view: componentIndex 1 は … のはずでしたが、現在は … です"
+D. 依存している側から順に外す    → 両方 ok=true
+```
+
+`DestroyImmediate` が**例外も戻り値も返さない**（F8）ので、
+実行中のログを捕まえて `ok=false + failureCode` に直している。
+**断られた場合はシーンを保存しない**（何も変わっていないため）。
+
+### F15-6. removed-override は既存の戻す経路にそのまま繋がった（D25）
+
+```
+Prefab由来の PipelineManager を外す
+  → removalKind=removed-override
+    sourcePrefabPath=Assets/Amatousagi/Plum/Plum.prefab
+    assetId=GlobalObjectId_V1-1-f68f9d1e…-8801055366525735552-0
+  → GET /api/hierarchy の removedComponents に PipelineManager が出る
+  → RevertRemovedComponentInScene に同じ assetId を渡す
+  → 元の添字[3]に戻った
+```
+
+コンポーネント側で同じ嘘を再発させない、というD25の要求は満たせている。
+
+### F15-7. 【罠】`IsPartOfPrefabInstance` は**GameObjectとコンポーネントで答えが逆**
+
+既存の `DescribeRemoval`（GameObject版）と同じ順序でコンポーネント版を書いたら、
+自分で足したコンポーネントを外しても `added-override-removed` にならず
+`plain` が返った。実測:
+
+| | `IsPartOfPrefabInstance` | `IsAdded…Override` |
+|---|---|---|
+| 足したコンポーネント | **False** | True |
+| Prefab由来のコンポーネント | True | False |
+| 足したGameObject | **True** | True |
+
+GameObjectは足したものでも `True` を返すので、`!IsPartOfPrefabInstance → plain` を
+先に置く形で成立している。**コンポーネントは `False` を返すので、同じ順序だと
+`added-override-removed` の分岐に永久に到達しない。**
+コンポーネント版は `IsAddedComponentOverride` を先に見る形に直した。
+
+なお GameObject 版には別の不正確さがある。Prefabインスタンスの配下に
+Prefabを足してから消すと、`IsAddedGameObjectOverride=True` なのに
+「ルート自身か」の特別扱いが先に効いて `plain` が返る。
+ただし**どちらも「本当に消えた」を意味する**ので、
+`removed-override`（アセットには残っている）を誤って出すような危険な嘘ではない。
+既存の特別扱いには明示的な理由が書かれているため、**今回は変えない**。
+
+### F15-8. `.meta` は無視できていなかった
+
+検証中に気づいた別件。`syncEditorScripts` は `.git/info/exclude` に
+`.cs` と `.cs.meta` の両方を書いているが、Unityが配布する標準の `.gitignore` には
+Assets配下の `.meta` を無視対象から**外す否定パターン**が入っており、
+gitの優先順位は「`.gitignore` > `.git/info/exclude`」なので**必ず負ける**。
+
+検証用プロジェクトでは実際に `UnibridgeTools.cs.meta` と `UnibridgeUpload.cs.meta` が
+**追跡済みになっていた**（この仕組みが防ぐはずだったもの）。
+こちら側に直す手立てが無いので、`isTrackedByGit` が `.meta` も見るようにして
+**報告だけはできる**ようにした（配置済みで中身が同じ場合も見る。
+以前は初回配置時にしか報告されなかった）。
