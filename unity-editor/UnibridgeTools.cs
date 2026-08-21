@@ -172,33 +172,47 @@ public static partial class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
-    // カメラをシーン内のRendererの合成バウンディングボックスに収まるよう自動調整する。
+    // 自動フレーミング。
     // Phase 0の実測でアバターがフレームの約2%しか写っていなかった問題への対応。
     // VRCSDKの型に直接依存すると、SDK未導入プロジェクトでのコンパイルが壊れるため、
     // 「シーン内の全Renderer」から汎用的にバウンディングボックスを求める方式にした。
+    //
+    // **シーンのカメラを動かす版（`FrameCameraOnContent`）は消した。**
+    // 動かした結果が開いたまま残り、次の保存でシーンファイルに書き込まれていた
+    // （findings F21-6）。撮影・ストリームとも `AutoPose` で視点を計算し、
+    // 専用カメラ（`HideFlags.HideAndDontSave`）で描く。
     // -------------------------------------------------------------------------
-    private static void FrameCameraOnContent(Camera cam)
-    {
-        Vector3 center;
-        float distance;
-        if (!TryComputeContentFrame(cam, out center, out distance)) return;
-
-        // やや正面・やや高い位置から見下ろす角度（VRChatアバターの立ち姿を
-        // 想定した構図。真正面だと単調になるため少し見下ろす）
-        Vector3 direction = new Vector3(0f, 0.15f, -1f).normalized;
-        cam.transform.position = center - direction * distance;
-        cam.transform.LookAt(center);
-    }
 
     /// <summary>
     /// シーンの中身が収まる「中心」と「そこからの距離」を求める。
     /// 撮影の自動フレーミングと、プレビューの初期視点の**両方**がこれを使う。
     /// 求め方を1か所にしておかないと、撮った絵と流れている絵の構図がずれる。
     /// </summary>
-    private static bool TryComputeContentFrame(Camera cam, out Vector3 center, out float distance)
+    private static bool TryComputeContentFrame(Camera cam, GameObject focus, out Vector3 center, out float distance)
     {
         center = Vector3.zero;
         distance = 1f;
+
+        // 注視対象があれば、その配下のRendererだけを見る。
+        //
+        // **どのツールにも依存しない。** 「指したものに寄る」だけの機能で、
+        // 使う側（メニュー実行の結果・Hierarchyの選択など）が対象を決める。
+        // 対象の配下にRendererが1つも無い場合は**黙ってシーン全体に落とさない**。
+        // falseを返して呼び出し側に「寄れなかった」と言わせる（F21-1）
+        if (focus != null)
+        {
+            Renderer[] focused = focus.GetComponentsInChildren<Renderer>(false)
+                .Where(r => r.enabled)
+                .ToArray();
+
+            if (focused.Length == 0)
+            {
+                Debug.LogWarning($"[UnibridgeTools] {focus.name} の配下にRendererが無く、寄せられません");
+                return false;
+            }
+
+            return ComputeFrameFromRenderers(cam, focused, out center, out distance);
+        }
 
         // アバターは基本的にSkinnedMeshRenderer（ボーン・ブレンドシェイプのため）。
         // 地面・環境オブジェクトは通常ただのMeshRendererで、しかも巨大なことが多く、
@@ -223,6 +237,15 @@ public static partial class UnibridgeTools
             return false;
         }
 
+        return ComputeFrameFromRenderers(cam, renderers, out center, out distance);
+    }
+
+    /// <summary>
+    /// Rendererの集合から「中心」と「そこからの距離」を求める。
+    /// シーン全体を見る場合も、注視対象の配下だけを見る場合もここに合流する。
+    /// </summary>
+    private static bool ComputeFrameFromRenderers(Camera cam, Renderer[] renderers, out Vector3 center, out float distance)
+    {
         Bounds bounds = renderers[0].bounds;
         for (int i = 1; i < renderers.Length; i++)
             bounds.Encapsulate(renderers[i].bounds);
@@ -250,10 +273,87 @@ public static partial class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // 注視対象（-focusId）
+    //
+    // 「増えたものを見せてほしい」に応えるための汎用の口。**特定のツールを
+    // 知らない**——メニュー実行の結果でも、Hierarchyの選択でも、
+    // GlobalObjectId を渡せば同じように寄る。
+    //
+    // 引けなかったときに黙ってシーン全体へ落とすことは**しない**。
+    // 保存されていないオブジェクトのidはInstanceID由来で、ドメインリロードを
+    // 跨ぐと振り直される可能性がある（F21-1）。「寄ったつもりで全体が写っている」
+    // のが一番たちが悪いので、状態をログ行として返して呼び出し側に言わせる。
+    // -------------------------------------------------------------------------
+
+    /// <summary>注視対象の解決結果。frontendがそのまま文言に使えるよう文字列で持つ</summary>
+    private const string FocusStateNone = "none";
+    private const string FocusStateOk = "ok";
+    private const string FocusStateUnresolved = "unresolved";
+    private const string FocusStateNoRenderers = "no-renderers";
+
+    /// <summary>
+    /// `-focusId` を読んで解決する。指定が無ければ `focus = null` / `none`。
+    /// 解決できた場合だけ `focus` が入る。
+    /// </summary>
+    private static string ResolveFocusTarget(out GameObject focus)
+    {
+        focus = null;
+        string focusId = GetArg("-focusId");
+        if (string.IsNullOrEmpty(focusId)) return FocusStateNone;
+
+        if (!GlobalObjectId.TryParse(focusId, out GlobalObjectId gid))
+        {
+            Debug.LogWarning($"[UnibridgeTools] 注視対象のidをパースできません: {focusId}");
+            return FocusStateUnresolved;
+        }
+
+        var go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+        if (go == null)
+        {
+            Debug.LogWarning($"[UnibridgeTools] 注視対象が見つかりません: {focusId}");
+            return FocusStateUnresolved;
+        }
+
+        focus = go;
+        return FocusStateOk;
+    }
+
+    /// <summary>
+    /// 寄せるために解決する。**描けない対象は解決できなかったのと同じ扱い**にする。
+    /// 「見つかったが何も写らない」は、呼ぶ側から見れば寄れていないのと変わらない。
+    /// </summary>
+    private static string ResolveFocusForFraming(out GameObject focus)
+    {
+        string state = ResolveFocusTarget(out focus);
+        if (focus == null) return state;
+
+        if (!focus.GetComponentsInChildren<Renderer>(false).Any(r => r.enabled))
+        {
+            Debug.LogWarning($"[UnibridgeTools] {focus.name} の配下にRendererが無く、寄せられません");
+            focus = null;
+            return FocusStateNoRenderers;
+        }
+
+        return FocusStateOk;
+    }
+
+    /// <summary>
+    /// 注視の結果を1行で報告する。backendがこれを拾ってfrontendへ渡す。
+    /// **指定が無かったときは何も出さない**（毎フレーム流れると他のログが読めない）
+    /// </summary>
+    private static void ReportFocus(string state, GameObject focus)
+    {
+        if (state == FocusStateNone) return;
+        string name = focus != null ? focus.name : "";
+        Debug.Log($"[UnibridgePreview] focus {{\"state\":\"{state}\",\"name\":\"{EscapeJson(name)}\"}}");
+    }
+
+    // -------------------------------------------------------------------------
     // プレビュー（ストリームと視点操作。S8）
     //
     // 呼び出し: RenderPreviewFrame -out <path> [-width 960 -height 540 -quality 75]
     //           [-targetX .. -targetY .. -targetZ .. -yaw .. -pitch .. -distance ..]
+    //           [-focusId <GlobalObjectId>]
     //
     // 視点はUnity側に持たない。frontendが持っていて毎回渡ってくる。常駐は
     // ドメインリロードや起動し直しで静的フィールドを失うので、こちらが正を持つと
@@ -350,11 +450,18 @@ public static partial class UnibridgeTools
     /// 自動フレーミングの結果を軌道カメラの形で返す。
     /// 撮影と同じ `TryComputeContentFrame` を使うので、**構図は撮影と一致する**。
     /// </summary>
-    private static PreviewPose AutoPose(Camera cam)
+    private static PreviewPose AutoPose(Camera cam, GameObject focus)
     {
         Vector3 center;
         float distance;
-        if (!TryComputeContentFrame(cam, out center, out distance))
+        bool framed = TryComputeContentFrame(cam, focus, out center, out distance);
+
+        // 注視対象に寄れなかった場合はシーン全体で取り直す。
+        // **黙って落とすのではない**——呼び出し側が `ReportFocus` で状態を返している
+        if (!framed && focus != null)
+            framed = TryComputeContentFrame(cam, null, out center, out distance);
+
+        if (!framed)
         {
             center = Vector3.zero;
             distance = 3f;
@@ -451,8 +558,14 @@ public static partial class UnibridgeTools
             bool computed = !TryReadPose(out pose);
             if (computed)
             {
+                // 注視対象は**視点を計算するときだけ**効く。視点が渡ってきている
+                // 間は frontend が持っているものをそのまま使う（寄せた結果の視点も
+                // 1枚目で返しているので、以後は普通の視点操作として続く）
+                string focusState = ResolveFocusForFraming(out GameObject focus);
+                ReportFocus(focusState, focus);
+
                 EnsurePreviewCamera().aspect = (float)width / height;
-                pose = AutoPose(EnsurePreviewCamera());
+                pose = AutoPose(EnsurePreviewCamera(), focus);
             }
 
             byte[] jpg = RenderPreviewTexture(pose, width, height).EncodeToJPG(quality);
@@ -483,6 +596,7 @@ public static partial class UnibridgeTools
     // -------------------------------------------------------------------------
     // スクリーンショット取得
     // 呼び出し: -executeMethod UnibridgeTools.CaptureScreenshot [-scenePath Assets/scene/foo.unity]
+    //           [-focusId <GlobalObjectId>]
     // -------------------------------------------------------------------------
     public static void CaptureScreenshot()
     {
@@ -516,51 +630,28 @@ public static partial class UnibridgeTools
                 return;
             }
 
-            // カメラを取得（シーン内の MainCamera を優先）
-            Camera cam = Camera.main;
-            bool tempCamera = false;
-            if (cam == null)
-            {
-                // シーン内の全カメラから最初のものを使う
-                Camera[] allCams = UnityEngine.Object.FindObjectsOfType<Camera>();
-                if (allCams.Length > 0)
-                {
-                    cam = allCams[0];
-                    Debug.Log($"[UnibridgeTools] Camera.main が見つからず、{cam.name} を使用します");
-                }
-                else
-                {
-                    // カメラが一切ない場合は仮カメラ（スカイボックスで描画）
-                    GameObject go = new GameObject("_UnibridgeCamera");
-                    cam = go.AddComponent<Camera>();
-                    cam.clearFlags = CameraClearFlags.Skybox;
-                    cam.transform.position = new Vector3(0, 1.5f, -3f);
-                    cam.transform.rotation = Quaternion.Euler(10f, 0f, 0f);
-                    tempCamera = true;
-                    Debug.LogWarning("[UnibridgeTools] カメラが見つかりません。仮カメラを使用します");
-                }
-            }
+            // ---------------------------------------------------------------
+            // 自動フレーミングして撮る。
+            //
+            // **シーンのカメラは触らない。** 以前はここで `Camera.main` の
+            // Transformを直接動かしていた。それが成り立っていたのは
+            // 「撮影は毎回シーンを開き直すので巻き戻る」という前提があったからで、
+            // L2でその開き直しをやめた（F3の対処）ときに前提だけが消えた。
+            // 結果、動かしたカメラが開いたまま残り、**次の保存でユーザーの
+            // シーンファイルに書き込まれていた**（findings F21-6）。
+            //
+            // 視点が渡ってきた時の経路（上の分岐）は元から専用カメラを
+            // 使っていたので、自動フレーミングもそちらに寄せる。
+            // シーンを触る経路そのものが無くなり、
+            // 「撮った絵と流れている絵の構図が一致する」も完全になる。
+            // ---------------------------------------------------------------
+            string captureFocusState = ResolveFocusForFraming(out GameObject captureFocus);
+            ReportFocus(captureFocusState, captureFocus);
 
-            // カメラをアバター（シーン内Rendererの合成bounds）に合わせて自動調整する
-            FrameCameraOnContent(cam);
+            EnsurePreviewCamera().aspect = (float)width / height;
+            PreviewPose autoPose = AutoPose(EnsurePreviewCamera(), captureFocus);
 
-            RenderTexture rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            cam.targetTexture = rt;
-            cam.Render();
-
-            RenderTexture.active = rt;
-            Texture2D tex = new Texture2D(width, height, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-            tex.Apply();
-
-            cam.targetTexture = null;
-            RenderTexture.active = null;
-
-            // 仮カメラを削除
-            if (tempCamera)
-                UnityEngine.Object.DestroyImmediate(cam.gameObject);
-
-            byte[] png = tex.EncodeToPNG();
+            byte[] png = RenderPreviewTexture(autoPose, width, height).EncodeToPNG();
             File.WriteAllBytes(outPath, png);
 
             Debug.Log($"[UnibridgeTools] Screenshot saved: {outPath}");

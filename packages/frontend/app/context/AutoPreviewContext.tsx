@@ -8,9 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { submitScreenshotJob } from "@/lib/api";
+import { fetchPreviewFrame, submitScreenshotJob } from "@/lib/api";
 import { UiError } from "@/lib/i18n";
 import type { PreviewPose } from "@/lib/types";
+import type { PreviewFocus, PreviewFocusResult } from "@unibridge/shared";
 
 /** トグルの状態の保存先。プロジェクトを跨いで共有する（単一キー） */
 const STORAGE_KEY = "unibridge.autoPreview.enabled";
@@ -58,6 +59,23 @@ type AutoPreviewContextValue = {
    */
   pose: PreviewPose | null;
   setPose: (pose: PreviewPose | null) => void;
+
+  /**
+   * 「これを見る」。渡したものが画面いっぱいに写る視点にして、撮り直す。
+   *
+   * **どのツールにも紐づかない。** メニュー実行で増えたオブジェクトでも、
+   * Hierarchyで選んだものでも、`GlobalObjectId` を渡せば同じように寄る。
+   */
+  focusOn: (target: PreviewFocus) => void;
+  /** 寄せている最中か（ボタンを二度押しさせないため） */
+  focusing: boolean;
+  /**
+   * 直近の「これを見る」の結果。**`ok` 以外も入る**。
+   * 寄れなかったときに黙って全体を見せると、
+   * 「寄ったつもりで別のものを見ている」に気づけない（findings F21-4）
+   */
+  focusResult: { target: PreviewFocus; result: PreviewFocusResult | null } | null;
+  clearFocusResult: () => void;
 };
 
 const AutoPreviewContext = createContext<AutoPreviewContextValue | null>(null);
@@ -130,6 +148,9 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
   const [captureVersion, setCaptureVersion] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const [pose, setPoseState] = useState<PreviewPose | null>(null);
+  const [focusing, setFocusing] = useState(false);
+  const [focusResult, setFocusResult] =
+    useState<{ target: PreviewFocus; result: PreviewFocusResult | null } | null>(null);
 
   // 撮影の投入は `runCapture` の中（＝古いクロージャの中）で起きるので、
   // 「その瞬間の視点」を読めるようにrefでも持つ
@@ -137,6 +158,8 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
 
   // 撮影中かどうかはsetStateの反映を待たずに判定する必要がある（連打対策）
   const capturingRef = useRef(false);
+  // 「これを見る」の二度押し止め。setStateの反映を待たずに判定する
+  const focusingRef = useRef(false);
   // 撮影中に届いた要求。「終わったらもう1回だけ」に畳むための1件だけの置き場
   const pendingRef = useRef<CaptureRequest | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -222,7 +245,59 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
   const setPose = useCallback((next: PreviewPose | null) => {
     poseRef.current = next;
     setPoseState(next);
+    // 視点を捨てる＝自動フレーミングに戻す。**寄せていた事実もそこで終わる**。
+    // 残しておくと「〜に寄せています」がシーン全体を見ている間も出続けて嘘になる
+    if (next === null) setFocusResult(null);
   }, []);
+
+  /**
+   * 「これを見る」。
+   *
+   * **やっているのは「視点を計算し直す」だけ。**
+   * ストリーム用の1枚を `focusId` 付きで頼み、Unityが返してくる視点だけを採る
+   * （絵は捨てる）。以後はその視点が普通の視点として効くので、
+   * 撮影もストリームもそのまま寄った構図になる。**撮影ジョブ側に
+   * 寄せる仕組みは要らない**——視点が寄せた結果そのものだから。
+   *
+   * `scenePath` は**渡さない**。渡すとUnityがそのシーンを開き直す可能性があり、
+   * メニュー実行で増えた（まだ保存されていない）オブジェクトはそこで消える（F3）。
+   * 寄せたい相手は今開いているシーンの中にしか居ない。
+   */
+  const focusOn = useCallback(
+    (target: PreviewFocus) => {
+      if (focusingRef.current) return;
+      focusingRef.current = true;
+      setFocusing(true);
+      setError(null);
+
+      void (async () => {
+        try {
+          // 小さめに頼む。欲しいのは視点であって絵ではない
+          const frame = await fetchPreviewFrame({ focusId: target.id, width: 320, height: 180 });
+          URL.revokeObjectURL(frame.url);
+
+          const result = frame.focus;
+          setFocusResult({ target, result });
+
+          // **寄れた時だけ視点を採る。** 寄れていない視点を採ると
+          // 「押したら構図が変わったので寄れたのだろう」と読めてしまう
+          if (result?.state === "ok" && frame.pose) {
+            poseRef.current = frame.pose;
+            setPoseState(frame.pose);
+            void runCapture({});
+          }
+        } catch (e) {
+          setError(e);
+        } finally {
+          focusingRef.current = false;
+          setFocusing(false);
+        }
+      })();
+    },
+    [runCapture],
+  );
+
+  const clearFocusResult = useCallback(() => setFocusResult(null), []);
 
   useEffect(() => {
     return () => {
@@ -243,6 +318,10 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
         error,
         pose,
         setPose,
+        focusOn,
+        focusing,
+        focusResult,
+        clearFocusResult,
       }}
     >
       {children}

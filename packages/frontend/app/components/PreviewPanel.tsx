@@ -83,6 +83,7 @@ export function PreviewPanel() {
     error: captureError,
     pose,
     setPose,
+    focusResult,
   } = useAutoPreview();
 
   // ストリーム（Q26で「押している間だけ」に決めた。既定は写真のまま）
@@ -435,6 +436,15 @@ export function PreviewPanel() {
           </button>
         )}
       </div>
+
+      {/* 今どこに寄せているか。**視点を捨てた時点で消える**ようにしてある
+          （providerの `setPose(null)` が結果ごと捨てる）ので、
+          「寄せています」と出ている間は本当に寄っている */}
+      {focusResult?.result?.state === "ok" && (
+        <p className={styles.previewFocusNote}>
+          {t("preview.focused_on", { name: focusResult.target.name })}
+        </p>
+      )}
 
       <label className={styles.toggleLabel}>
         <input

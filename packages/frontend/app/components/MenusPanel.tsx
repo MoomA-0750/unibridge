@@ -6,6 +6,7 @@ import type {
   MenuItemEntry,
   MenuOutcomeRecord,
   MenuRunResult,
+  SceneRootRef,
 } from "@unibridge/shared";
 import {
   fetchMenuItems,
@@ -15,6 +16,7 @@ import {
   submitMenuRunJob,
 } from "@/lib/api";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
+import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -123,6 +125,45 @@ function RunLogRow({ type, message, stackTrace }: MenuRunResult["errors"][number
   );
 }
 
+/**
+ * 「これを見る」。増えたオブジェクトにプレビューを寄せる。
+ *
+ * **メニュー項目のことは何も知らない。** 渡っているのは名前と
+ * `GlobalObjectId` だけで、寄せる仕組み自体（{@link useAutoPreview.focusOn}）も
+ * 特定のツールに紐づいていない。
+ */
+function FocusButton({ target }: { target: SceneRootRef }) {
+  const t = useT();
+  const { focusOn, focusing, focusResult } = useAutoPreview();
+
+  // idが空＝Unityが引ける形のidを作れなかった。押しても寄れないので出さない
+  if (!target.id) {
+    return <span className={styles.addComponentGroup}>{t("menus.focus_no_id")}</span>;
+  }
+
+  // **自分に対する結果だけ見る。** 別の行を押した結果をここに出すと嘘になる
+  const mine = focusResult && focusResult.target.id === target.id ? focusResult : null;
+  const failed = mine && mine.result?.state !== "ok" ? (mine.result?.state ?? "unresolved") : null;
+
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.inspectorMinorButton}
+        disabled={focusing}
+        onClick={() => focusOn({ id: target.id, name: target.name })}
+      >
+        {focusing ? t("menus.focusing") : t("menus.focus")}
+      </button>
+      {failed && (
+        <span className={styles.menuResultBad}>
+          {t(`menus.focus_failed.${failed}` as const)}
+        </span>
+      )}
+    </>
+  );
+}
+
 function RunResultBox({ result }: { result: MenuRunResult }) {
   const t = useT();
 
@@ -166,6 +207,16 @@ function RunResultBox({ result }: { result: MenuRunResult }) {
               names: result.addedSceneRoots.map((r) => r.name).join(", "),
             })}
           </p>
+          {/* 増えたものは1行ずつ出す。**まとめて1つのボタンにはしない**——
+              どれを見に行くのかが決まらない */}
+          <ul className={styles.menuLogList}>
+            {result.addedSceneRoots.map((r) => (
+              <li key={r.id || r.name} className={styles.menuFocusRow}>
+                <span className={styles.menuLogMessage}>{r.name}</span>
+                <FocusButton target={r} />
+              </li>
+            ))}
+          </ul>
           {/* Unity側は保存しない。**これを言わないと消えたときに事故に見える** */}
           <p className={styles.addComponentGroup}>{t("menus.result_not_saved")}</p>
         </>

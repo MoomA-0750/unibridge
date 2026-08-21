@@ -8,6 +8,7 @@
 import type {
   ComponentRemovalFailureCode,
   NoneReference,
+  PreviewFocusResult,
   ReferenceKind,
 } from "@unibridge/shared";
 
@@ -365,6 +366,8 @@ export type PreviewFrame = {
   bytes: number;
   /** 視点を渡さずに頼んだ時（1枚目）だけ、Unityが自動フレーミングした視点を返す */
   pose: PreviewPose | null;
+  /** 寄せるよう頼んだ時だけ返る。**`ok` 以外でも絵は返っている**（F21-4） */
+  focus: PreviewFocusResult | null;
 };
 
 /** `POST /api/projects/current/open` */

@@ -46,6 +46,15 @@ let frameSeq = 0;
 /** Unityが返す視点（`[UnibridgePreview] pose {...}` の行） */
 const POSE_LINE = /^\[UnibridgePreview\] pose (\{.*\})$/;
 
+/**
+ * 寄せた結果（`[UnibridgePreview] focus {...}` の行）。
+ *
+ * **引けなかったことを黙って飲み込まない。** Unityは対象を引けなければ
+ * シーン全体に落として絵は返すので、この行が無いと
+ * 「寄ったつもりで別のものを見ている」に気づけない
+ */
+const FOCUS_LINE = /^\[UnibridgePreview\] focus (\{.*\})$/;
+
 function numberParam(c: { req: { query: (k: string) => string | undefined } }, name: string): string | null {
   const raw = c.req.query(name);
   if (raw === undefined || raw === "") return null;
@@ -71,14 +80,22 @@ previewRouter.get("/frame", async (c) => {
   const scenePath = c.req.query("scenePath");
   if (scenePath) args.push("-scenePath", scenePath);
 
+  // 寄せる対象。Unity側は視点を計算する時にだけ見るので、視点を渡している間は
+  // 付いていても効かない（frontendも寄せ直す時だけ視点を捨てて渡してくる）
+  const focusId = c.req.query("focusId");
+  if (focusId) args.push("-focusId", focusId);
+
   // 1枚ごとのログは集約バスへ流さない（毎秒15行流れて、他のログが読めなくなる）。
   // 視点の行だけここで拾う
   let poseJson: string | null = null;
+  let focusJson: string | null = null;
   const lines: string[] = [];
   const onLog = (line: string) => {
     lines.push(line);
     const m = POSE_LINE.exec(line);
     if (m) poseJson = m[1];
+    const f = FOCUS_LINE.exec(line);
+    if (f) focusJson = f[1];
   };
 
   try {
@@ -93,6 +110,8 @@ previewRouter.get("/frame", async (c) => {
     c.header("Cache-Control", "no-store");
     // frontendは視点を持っていない1枚目だけこれを読んで、以後の操作の起点にする
     if (poseJson) c.header("X-Preview-Pose", poseJson);
+    // 寄せるよう頼まれた時だけ出る。frontendは寄れたかどうかをここで知る
+    if (focusJson) c.header("X-Preview-Focus", focusJson);
     return c.body(buf);
   } catch (e) {
     return c.json(

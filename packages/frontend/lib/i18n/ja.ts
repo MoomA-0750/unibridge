@@ -216,6 +216,7 @@ export const ja = {
   "preview.stream_stop": "ストリーム停止",
   "preview.stream_start": "ストリーム",
   "preview.frame_content": "フレームに合わせる",
+  "preview.focused_on": "「{name}」に寄せています（「フレームに合わせる」で全体に戻ります）",
   "preview.capturing_activity": "撮影しています…",
   "preview.alt": "プレビュー",
   "preview.not_captured": "まだ撮影されていません。",
@@ -1039,13 +1040,19 @@ export const ja = {
   "menus.result_created_assets": "Assetsに増えたもの: {paths}",
   "menus.result_deleted_assets": "Assetsから消えたもの: {paths}",
   "menus.result_not_saved":
-    "シーンは保存していません。別のシーンを開くとこの結果は消えます（Assets側の生成物だけが残ります）",
+    "シーンは保存していません。別のシーンを開くとこの結果は消えますが、このまま何か編集して保存するとシーンに残ります（Assets側の生成物はどちらの場合も残ります）",
   "menus.result_play_mode":
     "Play Modeに入りました。このままでは以降の編集が保存されません",
   "menus.fail.menu_disabled": "今の選択では実行できません",
   "menus.fail.menu_not_executed": "実行されませんでした（Unityがメニューを叩けませんでした）",
   "menus.fail.menu_threw": "呼び出せましたが、処理の途中で失敗しました",
   "menus.fail.domain_reload": "スクリプトの再読み込みが起きて中断されました",
+  "menus.focus": "これを見る",
+  "menus.focusing": "寄せています…",
+  "menus.focus_no_id": "このオブジェクトは指定できません（Unityが引ける形のIDがありません）",
+  "menus.focus_failed.unresolved":
+    "寄せられませんでした。このオブジェクトはまだ保存されていないため、Unityを起動し直したあとや、スクリプトが再読み込みされたあとは指定できなくなります",
+  "menus.focus_failed.no-renderers": "寄せられませんでした（このオブジェクトには描かれるものがありません）",
   "menus.show_stack": "詳細",
   "menus.hide_stack": "閉じる",
   "menus.blocked_unsaved":

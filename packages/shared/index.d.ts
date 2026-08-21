@@ -308,3 +308,36 @@ export type MenuOutcomeRecord = {
   /** 一度でもPlay Modeに入ったか。**これは押す前に警告する価値がある** */
   everEnteredPlayMode: boolean;
 };
+
+// ---------------------------------------------------------------------------
+// プレビューの注視対象（L2の残り）
+// ---------------------------------------------------------------------------
+
+/**
+ * 「寄せてほしい」と頼んだ結果。
+ *
+ * **`ok` 以外でも絵は返る**（Unityはシーン全体に落として描く）。
+ * だからこの値を見ずに絵だけ出すと、
+ * **寄ったつもりで別のものを見ている**状態に気づけない（findings F21-4）。
+ */
+export type PreviewFocusState =
+  /** 寄せられた */
+  | "ok"
+  /** idを引けなかった。保存されていないオブジェクトのidは振り直される */
+  | "unresolved"
+  /** 見つかったが配下に描けるものが無い（寄れないのと同じ扱い） */
+  | "no-renderers";
+
+export type PreviewFocusResult = {
+  state: PreviewFocusState;
+  /** 引けた場合の名前。引けなければ空 */
+  name: string;
+};
+
+/** プレビューで今どこに寄っているか。frontendが持つ */
+export type PreviewFocus = {
+  /** 対象の `GlobalObjectId` */
+  id: string;
+  /** 頼んだ時点で分かっていた名前（表示用） */
+  name: string;
+};

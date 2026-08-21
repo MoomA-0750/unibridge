@@ -2506,3 +2506,19 @@
   font-size: 11px;
   color: var(--muted);
 }
+
+/* 実行で増えたオブジェクトの1行。名前と「これを見る」を並べる */
+.menuFocusRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* 今どこに寄せているかの1行。控えめに出す（警告ではない） */
+.previewFocusNote {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}

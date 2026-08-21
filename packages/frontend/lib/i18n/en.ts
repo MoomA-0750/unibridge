@@ -191,6 +191,7 @@ export const en: Record<keyof typeof ja, string> = {
   "preview.stream_stop": "Stop stream",
   "preview.stream_start": "Stream",
   "preview.frame_content": "Frame content",
+  "preview.focused_on": "Framed on \"{name}\" — use \"Frame content\" to see everything again",
   "preview.capturing_activity": "Capturing\u2026",
   "preview.alt": "Preview",
   "preview.not_captured": "Nothing captured yet.",
@@ -989,13 +990,19 @@ export const en: Record<keyof typeof ja, string> = {
   "menus.result_created_assets": "Added under Assets: {paths}",
   "menus.result_deleted_assets": "Removed from Assets: {paths}",
   "menus.result_not_saved":
-    "The scene was not saved. Opening another scene discards this (only the generated assets stay)",
+    "The scene was not saved. Opening another scene discards this, but editing anything else from here saves it into the scene (the generated assets stay either way)",
   "menus.result_play_mode":
     "It entered Play Mode. Edits will not be saved until you leave it",
   "menus.fail.menu_disabled": "Not available for the current selection",
   "menus.fail.menu_not_executed": "It did not run (Unity could not invoke the menu item)",
   "menus.fail.menu_threw": "It was invoked but failed partway through",
   "menus.fail.domain_reload": "A script reload interrupted it",
+  "menus.focus": "Look at this",
+  "menus.focusing": "Framing it...",
+  "menus.focus_no_id": "This object cannot be targeted (Unity has no usable ID for it)",
+  "menus.focus_failed.unresolved":
+    "Could not frame it. This object has not been saved, so it cannot be targeted after Unity restarts or after a script reload",
+  "menus.focus_failed.no-renderers": "Could not frame it (there is nothing to draw under this object)",
   "menus.show_stack": "Details",
   "menus.hide_stack": "Close",
   "menus.blocked_unsaved":

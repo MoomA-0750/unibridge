@@ -38,6 +38,7 @@ import type {
   MenuItemCatalog,
   MenuOutcomeRecord,
   MenuRunResult,
+  PreviewFocusResult,
 } from "@unibridge/shared";
 
 /**
@@ -391,6 +392,9 @@ export function previewImageUrl(cacheBust: string | number): string {
  *
  * `pose` を渡さないと、Unityが自動フレーミングした視点を計算して
  * `PreviewFrame.pose` に載せて返す。以後はそれを起点に動かす。
+ *
+ * `focusId` は**視点を渡さない時だけ**効く（寄せるとは構図を計算し直すこと
+ * なので、構図そのものである視点が来ているなら寄せる余地が無い）。
  */
 export async function fetchPreviewFrame(
   opts: {
@@ -399,6 +403,7 @@ export async function fetchPreviewFrame(
     height?: number;
     quality?: number;
     scenePath?: string;
+    focusId?: string | null;
   },
   signal?: AbortSignal,
 ): Promise<PreviewFrame> {
@@ -407,6 +412,7 @@ export async function fetchPreviewFrame(
   if (opts.height) params.set("height", String(Math.round(opts.height)));
   if (opts.quality) params.set("quality", String(opts.quality));
   if (opts.scenePath) params.set("scenePath", opts.scenePath);
+  if (opts.focusId) params.set("focusId", opts.focusId);
   if (opts.pose) {
     for (const [k, v] of Object.entries(opts.pose)) params.set(k, String(v));
   }
@@ -449,7 +455,17 @@ export async function fetchPreviewFrame(
     }
   }
 
-  return { url: URL.createObjectURL(blob), bytes: blob.size, pose };
+  const focusHeader = res.headers.get("X-Preview-Focus");
+  let focus: PreviewFocusResult | null = null;
+  if (focusHeader) {
+    try {
+      focus = JSON.parse(focusHeader) as PreviewFocusResult;
+    } catch {
+      // 読めなくても絵は出せる。ただし**寄れた扱いにはしない**
+    }
+  }
+
+  return { url: URL.createObjectURL(blob), bytes: blob.size, pose, focus };
 }
 
 // ---------------------------------------------------------------------------
