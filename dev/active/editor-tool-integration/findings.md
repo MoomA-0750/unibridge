@@ -735,3 +735,68 @@ C#が `stale_view:` の前置きで例外を投げ、backendが `runUnityJobMapp
 frontend側の `PropertyEdit` が別定義だったため、
 **型検査は通ったまま実行時に400になる**状態が一瞬できたため。
 二重定義がある限りこれは繰り返し起きる。
+
+## F18. ブラウザで実際に触った（2026-08-21）
+
+Chromeの拡張が使えなかったので、**別プロファイルのChromeをCDP付きで立てて
+puppeteer-coreで操作した**（ユーザーが開いていたセッションには触らない）。
+redis → backend(:3001) → Next.js(:3000) → 常駐Unity の通しで、L1のUIを全部押した。
+
+```
+Plum を選ぶ            → Transform に Remove が無く、Animator には出る（removable が効いている）
+Add Component          → 388件の平坦なリスト。"Object Toggle" で1件に絞れる
+                         行に「AudioSource will be added as well」（RequireComponent）
+MA Object Toggle を追加 → "Added ModularAvatarObjectToggle"
++ Add element          → [1]
+展開                   → [0] › Object › Reference Path / Target Object / Active が字下げ付きで出る
+Target Object          → "Pick from Hierarchy" ＋ Plum/Costume_MaidApron を選ぶ
+保存                   → シーンに targetObject: {fileID: 53951046} が書かれる
+Remove（2段階）        → "Really remove" に変わり、2回目で外れる
+```
+
+**画面で初めて分かった不具合が4つ**あった。どれも型検査と `next build` では出ない。
+
+### F18-1. Unityが日本語の表示文字列を組み立てていた
+
+配列の親行が英語UIでも `[1 件]` と出た。`ExpandArrayElements` が
+`$"[{size} 件／変更あり {changed}件]"` を組み立てて `value` に入れていたため。
+**backendもUnity側も日本語を持たない**という方針（`api-errors.ts` 冒頭）に
+真正面から反しているのに、日本語で使っている限り誰も気づかない。
+
+Unity側は `arraySize` / `arrayChangedCount` / `arrayNotShown` の**数だけ返し**、
+文言はfrontendの `arrayLabel()` が組み立てる形にした。
+
+### F18-2. 「n shown」が入れ子のフィールドまで数えていた
+
+要素1件のリストが `1 of 5` と出た。絞り込みバーの母数が `group.children.length`
+＝**要素＋入れ子のフィールド**だったため。F16-1で入れ子を展開できるように
+したことの副作用で、展開を入れるまでは children ＝ 要素だった。
+`depth === 1` の行だけを数えるようにした（母数はUnityが返す `arraySize` を優先）。
+
+### F18-3. `arraySize` を伸ばすと**末尾の要素が複製される**
+
+テストの当て先を間違えて VRCAvatarDescriptor の `VisemeBlendShapes` に
+3件足してしまい、`vrc.v_ou` が3つ増えているのを見つけた。
+コードのコメントには「**既定値の要素**が増える」と書いていたが**嘘**だった。
+
+空のリストに1件目を足すときは既定値になる（MA Object Toggleで見えていたのは
+これ）。要素があるところに足すと Unity は末尾の値を複製する。
+Unity本体のInspectorの「+」と同じ挙動なので**動作は変えず、コメントを直した**。
+
+### F18-4. テストの当て先が間違っていても、画面は正しく動いていた
+
+`+ Add element` を押しても何も起きないように見えたのは、
+`textContent === "+ Add element"` で**最初に見つかったボタン**を押していて、
+それが VRCAvatarDescriptor の配列だったから。
+リクエストを覗いて `componentIndex: 2` が飛んでいるのに気づいた。
+
+**「動かない」と判断する前に、何が飛んでいるかを見ること。**
+このときUIは正しく動いており、直すべきものは何も無かった。
+
+### F18-5. 残りの但し書き
+
+- 一覧に `VRC_SdkBuilder`（`VRCSDKBase-Editor`）が出る。プリコンパイルDLLなので
+  `CompilationPipeline` の判定に掛からない。**名前で弾くと `PipelineManager` が
+  消える**（F15-3）ので、今はこちらの誤検出を受け入れている
+- Next.jsのdevサーバーは `127.0.0.1` を dev リソースの cross-origin として弾く。
+  `localhost:3000` で開く必要がある（`allowedDevOrigins` の設定でも回避できる）

@@ -14,6 +14,7 @@ import type { ComponentTypeEntry } from "@unibridge/shared";
 import {
   AXIS_LABELS,
   SCALAR_NUMBER_TYPES,
+  arrayLabel,
   editKey,
   groupProperties,
   normalizeForSearch,
@@ -288,18 +289,18 @@ function AddComponentBox({
               shown: filtered.length,
               total: all.length,
             })}
-            {componentCatalog.excluded.length > 0 && (
-              // **落としたものの件数を必ず出す**（D23）。
-              // 「なぜあれが出ないのか」を後から調べられないと、
-              // パッケージ更新で静かに消えたときに気づけない
-              <>
-                {" / "}
-                {t("inspector.add_component_excluded", {
-                  count: componentCatalog.excluded.length,
-                })}
-              </>
-            )}
           </span>
+          {componentCatalog.excluded.length > 0 && (
+            // **落としたものの件数を必ず出す**（D23）。
+            // 「なぜあれが出ないのか」を後から調べられないと、
+            // パッケージ更新で静かに消えたときに気づけない。
+            // 件数（388 / 388）と同じ行に続けると1つの数列に見えるので行を分ける
+            <span className={styles.inspectorRefNote}>
+              {t("inspector.add_component_excluded", {
+                count: componentCatalog.excluded.length,
+              })}
+            </span>
+          )}
 
           <div className={styles.addComponentList}>
             {filtered.length === 0 && (
@@ -723,11 +724,15 @@ function InspectorView({
     const rows: { prop: PropertyEntry; keptForEdit: boolean }[] = [];
 
     for (const prop of children) {
+      // **入れ子のフィールドは要素として数えない。** リストの要素1件が
+      // `{対象, 有効/無効}` のような構造体だと、中のフィールドまで数に入って
+      // 「1件のリストなのに5件表示」になる（実機で出た）
+      const isElement = (prop.depth ?? 1) === 1;
       const hit =
         (!q || normalizeForSearch(prop.name).includes(q)) &&
         (!filter.changedOnly || prop.changed === true);
       if (hit) {
-        matched++;
+        if (isElement) matched++;
         rows.push({ prop, keptForEdit: false });
       } else if (isEdited(prop, componentIndex)) {
         rows.push({ prop, keptForEdit: true });
@@ -803,7 +808,11 @@ function InspectorView({
                         {group.parent.name}
                       </td>
                       <td className={styles.inspectorPropValue}>
-                        {renderValue(group.parent, componentIndex)}
+                        {/* 配列の親行は件数表示。**Unityは数しか返さない**ので
+                            文言はここで組み立てる（backendもUnityも日本語を持たない） */}
+                        {group.parent.isArray
+                          ? arrayLabel(group.parent, t)
+                          : renderValue(group.parent, componentIndex)}
                         {group.parent.isArray && comp.typeId && (
                           <button
                             type="button"
@@ -832,7 +841,12 @@ function InspectorView({
                           <ArrayFilterBar
                             filter={filter}
                             onChange={(next) => setArrayFilter(key, next)}
-                            total={group.children.length}
+                            // **要素の数**。入れ子のフィールドを混ぜない
+                            // （Unityが返した arraySize があればそれが正）
+                            total={
+                              group.parent.arraySize ??
+                              group.children.filter((c) => (c.depth ?? 1) === 1).length
+                            }
                             shown={filtered.matched}
                             canFilterChanged={comp.isPrefabInstance === true}
                             disabled={disabled}

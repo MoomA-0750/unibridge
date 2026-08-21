@@ -684,6 +684,9 @@ export const ja = {
   "hierarchy.component.array_inserted": "要素を1件追加しました",
   "hierarchy.component.array_deleted": "{index}番目の要素を削除しました",
 
+  "inspector.array_count": "{count} 件",
+  "inspector.array_changed": "変更あり {count}件",
+  "inspector.array_truncated": "表示上限のため一部は未表示",
   "inspector.add_component": "コンポーネントを追加",
   "inspector.add_component_search": "型名で絞り込み",
   "inspector.add_component_loading": "一覧を作成中…（Unityを1往復します）",

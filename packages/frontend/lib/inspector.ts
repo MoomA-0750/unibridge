@@ -173,3 +173,28 @@ export function groupProperties(properties: PropertyEntry[]): PropertyGroup[] {
 
   return groups;
 }
+
+/**
+ * 配列の親行に出す件数表示。
+ *
+ * **Unity側は数しか返さない**（以前はUnityが `"[3 件／変更あり 1件]"` という
+ * 日本語を組み立てており、英語表示のときも日本語が出ていた）。
+ *
+ * 変更が1件も無い場合は内訳を出さない——「うち0件が…」は情報が無いうえに、
+ * 以前の誤った「既定値以外」表示と同じく読み手に余計な意味を持たせてしまう。
+ * 打ち切りが起きた場合は**必ず明示する**（静かに切り捨てない）。
+ */
+export function arrayLabel(
+  prop: { arraySize?: number; arrayChangedCount?: number; arrayNotShown?: number; value: string },
+  t: (key: MessageKey, params?: MessageParams) => string,
+): string {
+  // 古いダンプJSONにはこれらが無い。そのときはUnityが組み立てた文字列を出す
+  if (prop.arraySize === undefined) return prop.value;
+
+  const parts = [t("inspector.array_count", { count: prop.arraySize })];
+  if ((prop.arrayChangedCount ?? 0) > 0) {
+    parts.push(t("inspector.array_changed", { count: prop.arrayChangedCount! }));
+  }
+  if ((prop.arrayNotShown ?? 0) > 0) parts.push(t("inspector.array_truncated"));
+  return `[${parts.join(" / ")}]`;
+}

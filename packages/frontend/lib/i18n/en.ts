@@ -637,6 +637,9 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.component.array_inserted": "Added one element",
   "hierarchy.component.array_deleted": "Deleted element {index}",
 
+  "inspector.array_count": "{count}",  // 単複を辞書で分けられないので数だけ出す（[15] / [15 / 3 changed]）
+  "inspector.array_changed": "{count} changed",
+  "inspector.array_truncated": "some are not shown (display limit)",
   "inspector.add_component": "Add Component",
   "inspector.add_component_search": "Filter by type name",
   "inspector.add_component_loading": "Building the catalog\u2026 (one Unity round trip)",

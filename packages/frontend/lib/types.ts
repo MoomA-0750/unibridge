@@ -499,6 +499,14 @@ export type PropertyEntry = {
    */
   isArray?: boolean;
   /**
+   * 配列の要素数・うち変更されている数・出せなかった数。
+   * **文言ではなく数で受け取る**（Unity側もbackendも日本語を持たない）。
+   * 表示は `arrayLabel()` が組み立てる
+   */
+  arraySize?: number;
+  arrayChangedCount?: number;
+  arrayNotShown?: number;
+  /**
    * 入れ子の深さ。0はコンポーネント直下。**字下げをnameに埋め込まず、
    * 階層はデータとして持つ**（リスト要素の中の構造体を出すために必要。F16-1）
    */

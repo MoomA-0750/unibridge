@@ -965,6 +965,13 @@ public static partial class UnibridgeTools
         // 配列プロパティ本体か（要素ではなく親行のほう）。frontendはこの行に
         // 「+」「−」を出す。**editable とは別**（配列そのものに値は書けない）
         public bool isArray;
+        // 配列の要素数・うち変更されている数・出せなかった数。
+        // **文言ではなく数で返す**（backendもUnity側も日本語を持たない方針。
+        // 以前はここで "[3 件／変更あり 1件]" という日本語を組み立てており、
+        // 英語表示のときも日本語が出ていた）。isArray が false のときは 0
+        public int arraySize;
+        public int arrayChangedCount;
+        public int arrayNotShown;
         // 入れ子の深さ。0はコンポーネント直下。配列要素の中の構造体を出すために使う。
         // 見た目の字下げを name に埋め込まず、階層はデータとして持つ
         public int depth;
@@ -1614,16 +1621,15 @@ public static partial class UnibridgeTools
             }
         }
 
-        // 親行の値を件数表示に差し替える。
-        // 変更が1件も無い（またはPrefabインスタンスでない）場合は内訳を出さない
-        // ——「うち0件が…」は情報が無いうえに、以前の誤った「既定値以外」表示と
-        // 同じく読み手に余計な意味を持たせてしまうため。
-        // 打ち切りが起きた場合は未表示件数を必ず明示する（静かに切り捨てない）
-        string breakdown = changed > 0 ? $"／変更あり {changed}件" : "";
-        string nestedNote = nestedBudget <= 0 ? "／要素の中身は表示上限のため一部のみ" : "";
-        parentEntry.value = notReached > 0
-            ? $"[{size} 件{breakdown}／{notReached}件は表示上限({ArrayExpandCap})のため未表示{nestedNote}]"
-            : $"[{size} 件{breakdown}{nestedNote}]";
+        // 親行に件数を書き戻す。畳んだままでも触られた要素の数が分かるようにする。
+        // 「うち0件が…」を出さない・打ち切りを必ず明示する、という判断は
+        // frontend側（`arrayLabel`）へ移した
+        // **文言はfrontendが組み立てる。** ここは数だけ返す
+        parentEntry.value = "";
+        parentEntry.arraySize = size;
+        parentEntry.arrayChangedCount = changed;
+        // 入れ子の打ち切りも「出せなかった」に含める（静かに切り捨てない）
+        parentEntry.arrayNotShown = notReached + (nestedBudget <= 0 ? 1 : 0);
     }
 
     /// <summary>
@@ -2110,7 +2116,11 @@ public static partial class UnibridgeTools
 
                 if (at >= size)
                 {
-                    // 末尾は arraySize を伸ばす。**既定値の要素**が増える
+                    // 末尾は arraySize を伸ばす。
+                    // **既定値の要素が増えるとは限らない。** 空のリストに1件目を足すと
+                    // 既定値になるが、要素があるところに足すと **Unityは末尾の値を複製する**
+                    // （実測: VisemeBlendShapes に足したら "vrc.v_ou" が3つ増えた）。
+                    // Unity本体のInspectorの「+」と同じ挙動なので、これに合わせる
                     prop.arraySize = size + 1;
                 }
                 else
