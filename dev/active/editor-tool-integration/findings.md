@@ -453,8 +453,8 @@ D18の検査スクリプトを最初に書いたとき、15件引っかかった
 
 - `[AddComponentMenu("")]` の41件が Add Component メニューに出ないことの裏取り（属性値は取れている）
 - Editorアセンブリ定義のComponentをシーンに付けて保存し、再オープンで何が起きるか
-- `ShowModal` / `ShowModalUtility`（`DisplayDialog` は F13 で解決済み）
-- **GUIモード**でのモーダルの挙動（L3の判断材料）
+- ~~`ShowModal` / `ShowModalUtility`~~ → **F22-9で解決**
+- ~~**GUIモード**でのモーダルの挙動（L3の判断材料）~~ → **F22-9で解決**
 - Play Mode を跨ぐ挙動
 
 ---
@@ -1265,3 +1265,259 @@ anything else from here saves it into the scene (the generated assets stay eith�
 
 Hierarchyに `Plum(Clone)` が自動で出てくる（増えたルートを見て取り直す）ことも
 同じ通しで確認した。
+
+---
+
+## F22. L3（EditorWindowの配信）の判断材料（2026-08-22）
+
+`plan.md` 5章が挙げた未検証5点を測る。プローブは `probe/UnibridgeProbeL3.cs`
+（`RunStatic` / `RunGui` / `RunModal` の3入口。危険度で分けてある）。
+出力は `/tmp/claude-501/.../scratchpad/l3/` に控えた。
+
+### F22-1. ★`plan.md` の「主要ツールのUIはUIToolkit」は**間違いだった**
+
+plan.md 5章は `.uxml` の数（MA 28 / NDMF 7 / FaceEmo 6）を根拠に
+「主要ツールのUIはUIToolkit。IMGUIの `Event` が届かなければ**映るのに押せない**」と
+書いていた。**数えていたものが違った。**
+
+`EditorWindow` 派生 **225件**（abstract/generic除く）のうち、導入済みツール由来は **32件**。
+`OnGUI` / `CreateGUI` を**どの型が宣言しているか**（基底も辿る）で判別した内訳:
+
+| | IMGUI | UIToolkit | どちらも無し |
+|---|---|---|---|
+| ツール由来32件 | **21** | 6 | 5 |
+| 全体225件 | 155 | 21 | 48（+両方1） |
+
+`.uxml` の持ち主を数え直すと理由がはっきりする:
+
+| アセンブリ | EditorWindow | Editor（Inspector） |
+|---|---|---|
+| `nadena.dev.modular-avatar.core.editor` | 6 | **42** |
+| `nadena.dev.ndmf` | 7 | 6 |
+
+**MAの28個の `.uxml` は、ウィンドウではなくInspector（コンポーネントの
+カスタムエディタ42件）のものだった。** つまりL1で既に扱っている領域であって、
+L3のリスクではない。**L3最大の懸念だった「映るのに押せない」は、
+少なくともウィンドウについては前提から外れる。**
+
+UIToolkitだった6件は `ErrorReportWindow` `SingleStepBuildWindow` `PreviewPrefsUI`
+`ParamsUsageWindow` `VersionMismatchWindow` `ReadableErrorWindow`。
+**どれも報告・設定系で、アバター改変の本筋ではない。**
+
+### F22-2. `GetWindow` だけでは開けないものは実在した（FaceEmo。plan.mdは正しい）
+
+引数を要求する `Initialize` を持つウィンドウは**FaceEmoに5件**あった:
+
+```
+Suzuryg.FaceEmo.AppMain.MainWindow                    Initialize(String launcherObjectPath)
+…ExpressionEditor.Views.PreviewWindow                 Initialize(Vector3 target)
+…ExpressionEditor.Views.PropertyEditorWindow          Initialize(PropertyEditorViewFacade viewFacade)
+…View.InspectorWindow                                 Initialize(InspectorView inspectorView)
+…View.Element.CombineClipsDialog / View.SubWindowBase  IsInitialized { get; set; }
+```
+
+`PropertyEditorViewFacade` / `InspectorView` は**そのツールの内部型**で、
+外から組み立てられない。plan.md の見立てどおり **DI前提**。
+MA/NDMF/AAO/lilToon 側には引数付き `Initialize` は無かった。
+
+一方**引数なしコンストラクタを持たない `EditorWindow` は225件中11件**で、
+そのうちツール由来は `FitPreviewWindow` の1件だけ。
+**「生成」の段でDIに阻まれるわけではない**（阻まれるのは初期化）。
+
+### F22-3. `PreviewWindow` / `FitPreviewWindow` は `SceneView` 派生だった
+
+どちらも `OnGUI` を自分では宣言せず、基底の **`SceneView`** から継いでいる。
+L3の配信対象として見ると、**シーンを描くビューをもう1枚配信する**ことになる。
+unibridgeは既に専用カメラでシーンを撮っている（F21）ので、
+**この2つはL3ではなく既存のプレビュー機構の延長で考えるほうが筋がいい。**
+
+### F22-4. ★`GetWindow(type)` は**32件すべて開けた**。詰まるのは生成ではなく初期化
+
+GUIモードで `EditorWindow.GetWindow(t, false, t.Name, false)` を
+ツール由来の32件**全部**に試した結果:
+
+```
+★GetWindow(type) だけで開けた = 32 / 失敗 = 0
+```
+
+FaceEmoの `MainWindow` / `PropertyEditorWindow` / `InspectorWindow` も**開く**。
+plan.md の「`GetWindow(type)` だけでは開けないウィンドウがある」は、
+**開けないのではなく、開いても中身が空**という話だった（F22-2の `Initialize` 引数）。
+20tick後に生きていたのは29件で、3件は自分で閉じている。
+
+L3の設計としては差が大きい。「開けない型を除外する」ではなく
+**「開いた後に意味のある状態にできるかは型ごとに違う」**になる。
+前者は列挙で機械的に落とせるが、後者は落とせない。
+
+### F22-5. ★`SendEvent` は IMGUI にも UIToolkit にも届く。しかも**同じ呼び出しの中で**
+
+自作の最小ウィンドウを2つ（IMGUIの `GUI.Button` と UIToolkitの `Button`）用意して、
+`EditorWindow.SendEvent` に `MouseDown` / `MouseUp` を流した。
+**押されたことをウィンドウ自身に数えさせている**ので、届いたかどうかに解釈の余地がない。
+
+```
+G3 IMGUI      SendEvent(MouseDown@(120,40)) -> True / MouseUp -> True
+              送った直後の clicks = 1          ← **戻ってきた時点でもう押されている**
+G4 UIToolkit  SendEvent(MouseDown@(120,40)) -> True / MouseUp -> True
+              送った直後の clicks = 1          ← **同じ**
+```
+
+これで plan.md の未検証点が2つ同時に解ける:
+
+- **「UIToolkitに `Event` が届かなければ映るのに押せない」→ 届く。** しかも
+  UIToolkit側の送り先は `button.worldBound.center`（パネル座標）で素直に当たった
+- **「1リクエスト＝メインスレッド1回の同期呼び出しでは複数フレームにまたがる操作が組めない」
+  → 入力の反映にフレームを跨ぐ必要が無い。** `SendEvent` が返った時点でハンドラは走り終えている。
+  跨ぐ必要があるのは**描き直して読む**ほうだけ
+
+`PointerDownEvent.GetPooled(Event)` は 2022.3 には**存在しなかった**（反射で確認）。
+B案は不要だったが、`SendEvent` が効くので問題にならない。
+
+### F22-6. ★★`InternalEditorUtility.ReadScreenPixel` は**Unityごと落とす**（L3の要が壊れている）
+
+plan.md 5章はL3の売りを「**OSのキャプチャAPI/入力注入を通らないので、
+macOSのTCC権限が不要**」と書いていた。**キャプチャ側は通っていた。**
+
+```
+Assertion failed on expression: 'image != nil'
+UnityEditorInternal.InternalEditorUtility:ReadScreenPixel (Vector2,int,int)
+…
+*** Terminating app due to uncaught exception 'NSInternalInconsistencyException',
+    reason: 'Invalid parameter not satisfying: cgImage != NULL'
+  3  AppKit  -[NSBitmapImageRep initWithCGImage:] + 200
+  4  Unity   ReadScreenPixelsImpl(float,float,int,int,unsigned int,ColorRGBAf*)
+```
+
+**`ReadScreenPixel` の実体は `CGImage` → `NSBitmapImageRep`、つまりOSのキャプチャ経路そのもの。**
+`CGImage` が NULL になると `NSException` が飛び、**C#の `try/catch` では捕まらずプロセスごと abort する**
+（実測の終了コードは 134 = SIGABRT）。
+
+座標のせいではないことも切り分け済み。**`(0,0)` から `4x4` を読むだけでも同じく落ちた**ので、
+Retina（`pixelsPerPoint == 2`）の換算を直しても届かない。plan.md の未検証点4
+「`position`（ポイント）と `ReadScreenPixel`（ピクセル）の対応」は、
+**そこに辿り着く前に死ぬので問い自体が成立しない。**
+
+この環境には画面収録の権限が無い（`CGPreflightScreenCaptureAccess() == False`、
+`CGWindowListCopyWindowInfo` も引けない）。原因が権限だとしても結論は変わらない:
+
+- 権限が要る＝**plan.md が L3 の利点として挙げた「TCC不要」は成り立たない**
+- 権限が無いときに **null が返るのではなく落ちる**＝常駐サーバの部品として失格
+
+### F22-7. ★★代わりは在った。`HostView.GrabPixels` は**OSを通らずに撮れる**
+
+`EditorWindow.m_Parent`（internal）は `UnityEditor.HostView` / `DockArea`。
+反射で口を並べると、OSを経由しない読み出しが見つかる:
+
+```
+候補: RepaintImmediately()          候補: GrabPixels(RenderTexture, Rect)
+候補: CaptureRenderDocScene()       候補: CaptureMetalScene()  ほか
+```
+
+`GrabPixels(RenderTexture, Rect)` は**Unity自身のGPU経路**（`GfxDeviceMetalBase::
+GrabIntoRenderTextureFromWindow`）で描画面をRenderTextureに写す。撮れた:
+
+| 対象 | 種別 | 結果 |
+|---|---|---|
+| 自作の最小ウィンドウ | IMGUI | 800x400、色数155 |
+| 自作の最小ウィンドウ | UIToolkit | 800x400、色数136 |
+| **NDMF Console（`ErrorReportWindow`）** | UIToolkit・実物 | **800x600、色数182。ドロップダウン・ボタン・"No avatar selected" まで読める** |
+| **NDMF `SolverWindow`** | IMGUI・実物 | 800x600、色数154 |
+
+つまり **plan.md がL3の利点として書いた「OSのキャプチャAPIを通らない」は、
+提案されていた `ReadScreenPixel` では偽だったが、`GrabPixels` なら本当**になる。
+`ReadScreenPixel` が落ちた環境（画面収録の権限なし）でそのまま成功している。
+
+**Retina（未検証点4）もこれで解ける。** `RenderTexture` は**ピクセル**（400x200点 → 800x400）、
+`GrabPixels` に渡す矩形は**ポイント**（`Rect(0,0,400,200)`）。両方正しく渡せば素直に撮れた。
+
+罠を2つ踏んだので書いておく:
+
+- **`Repaint()` では駄目。`RepaintImmediately()` が要る。** `Repaint()` は予約するだけなので、
+  同じ呼び出しの中で読むと**背景色1色**が返る（最初これを「撮れていない」と誤読した）
+- **上下が反転する**（RenderTextureの原点が左下）。読み出し側で1回ひっくり返せば済む
+
+ただし `GrabPixels` も `m_Parent` も **internal**。反射で触っている以上、
+Unityのバージョンが変われば黙って壊れる。**L3を選ぶならここが最大の負債**になる。
+
+### F22-8. ★ドッキング中のウィンドウを撮ると**Metalドライバごと落ちる**
+
+`GetWindow(t, false, …)` で開いたウィンドウは**1つのドックにタブとしてまとまる**
+（32件すべてが `position=(649,385,321,552)` と同じ矩形を返した）。
+この状態の `m_Parent` は `DockArea` で、**見えていないタブは描画面を持たない**。
+そこへ `GrabPixels` を投げると:
+
+```
+_ZN18GfxDeviceMetalBase31GrabIntoRenderTextureFromWindowE… → SIGSEGV（exit 255）
+```
+
+**null や空画像ではなく、GPUワーカースレッドでのセグメンテーション違反**。
+`try/catch` では捕まらない。
+
+`GetWindow(t, true /* utility */, …)` で**浮かせて**開き直すと `m_Parent` が `HostView` になり、
+同じウィンドウが問題なく撮れた（F22-7の表の実物2件がそれ）。
+
+**L3の実装制約として決定的**: 配信するウィンドウは1枚ずつ浮かせて持つ。
+ドックに積んではいけない。積むと「見えていないほうを撮った瞬間にUnityが死ぬ」。
+
+### F22-9. モーダル: `ShowModal` は助けられる。**`DisplayDialog` は助けられない**
+
+GUIモードで測った（F13はbatchmodeの話なので別物）:
+
+| 呼び出し | ブロックするか | 最中に `EditorApplication.update` は回るか | 助かるか |
+|---|---|---|---|
+| `EditorWindow.ShowModal()` | する | **回る**（5891msの間に41回） | **回る＝外から `Close()` できる** |
+| `EditorWindow.ShowModalUtility()` | する | **回る**（4473msの間に40回） | 同上 |
+| `EditorUtility.DisplayDialog(...)` | **する。返らない** | **止まる。1回も回らない** | **無理** |
+
+`ShowModal` / `ShowModalUtility` は入れ子のイベントループを回すので、
+先に `EditorApplication.update` へ仕掛けておいた保険から `Close()` して脱出できた。
+`DisplayDialog` はネイティブの `NSAlert` で、**エディタのループごと止まる**。
+150秒待っても鼓動が1回も出ず、`SIGKILL` 以外に戻す手が無かった。
+
+**batchmodeとGUIで真逆**なのが要点:
+
+- batchmode（F13）: `DisplayDialog` は即座に否定側を返す。**黙って何もせず成功扱い**になる危険
+- GUIモード: `DisplayDialog` は**永久に固まる**。backendのping切れ→SIGKILLでしか復旧しない
+
+L0で `PersistedState` に `mode: "batch" | "gui"` を入れ、`menus/outcomes` のキーにも
+`mode` を含めたのは正しかった（D22 / D10''）。**同じメニュー項目が、モードによって
+「無言で失敗」と「常駐ごと死亡」に分かれる。**
+
+### F22-10. 排他（未検証点5）は測らず、既に分かっていることで足りる
+
+「GUI常駐とVRChatアップロード（GUI必須・毎回起動し直し）は排他」は、
+**同じプロジェクトをUnityで2つ開くと `abort()` する**という既知の事実そのもの
+（`unity/daemon.ts` の `-ApplePersistenceIgnoreState` のコメントに経緯がある）。
+`unity/process.ts` は既に「GUIモードは常駐では代替できないので必ず起動し直す」として
+常駐を止めてから起こす作りになっている。**L3で常駐をGUIにしても、この構造は変わらない**
+（アップロードのたびにL3のウィンドウが全部消える）。新たな実測は要らないと判断した。
+
+### F22-11. まとめ: plan.md 5章の5点がどうなったか
+
+| plan.md の懸念 | 実測 |
+|---|---|
+| 1. `GetWindow(type)` だけでは開けないものがある | **外れ。32/32 開いた。** 詰まるのは初期化（FaceEmoの5件が引数付き `Initialize`。F22-2 / F22-4） |
+| 2. UIToolkitに `Event` が届かず「映るのに押せない」 | **外れ。IMGUIにもUIToolkitにも届く**（F22-5）。そもそもツールのウィンドウ32件中21件はIMGUIだった（F22-1） |
+| 3. 同期1回のプロトコルでは複数フレームを跨げない | **入力は跨がない**（`SendEvent` が返った時点で処理済み）。跨ぐのは描画だけで、`RepaintImmediately()` で同じ呼び出しに畳める（F22-5 / F22-7） |
+| 4. Retina の `position`（点）と読み出し（ピクセル）の対応 | **解けた。** RenderTextureはピクセル、矩形はポイント（F22-7） |
+| 5. GUI常駐とVRChatアップロードは排他 | **そのとおり。**変わらない（F22-10） |
+
+**plan.md が挙げた懸念のうち4つは、消えたか解けた。** 代わりに、
+plan.md には**書かれていなかった**問題が3つ出た:
+
+1. **提案されていた撮影API（`ReadScreenPixel`）が使えない。** 4x4を読むだけでUnityが abort する（F22-6）。
+   代わりの `GrabPixels` は**internal**で、反射でしか触れない＝**Unityのバージョン更新で黙って壊れる**
+2. **ドックに積んだウィンドウを撮るとGPUワーカーで SIGSEGV**（F22-8）。
+   「1枚ずつ浮かせて持つ」がL3の必須制約になる
+3. **GUIモードの `DisplayDialog` は復旧不能**（F22-9）。batchmodeとは真逆で、
+   `EditorApplication.update` ごと止まるため**Unityの中からは何もできない**
+
+差し引きで、L3は**「未検証で危ない」から「できるが、internalへの依存と凍結リスクを抱える」**に変わった。
+判断そのものはユーザーのもの。材料として言えるのは:
+
+- **L3を選ぶなら**、`GrabPixels` / `m_Parent` の反射を1箇所に閉じ込め、
+  **バージョンが変わったら黙って壊れるのではなく「読めなかった」と言える**形にすること。
+  L4の「3分類のエラー報告」と同じ思想がそのまま要る
+- **L4のほうが安い。** Unity側0行で、L1/L2で作った既存プリミティブの並べ替えだけで済む。
+  L3が要る場面（FaceEmoのようにウィンドウでしか操作できないツール）は、
+  L4では**原理的に届かない**ので、両者は代替ではなく別物

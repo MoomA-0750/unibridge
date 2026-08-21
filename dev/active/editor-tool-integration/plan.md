@@ -383,22 +383,40 @@ L2で「安全」と記録した項目が、L3導入後に無反応の原因に�
 
 ## 5. L3 / L4
 
-### L3（別判断のまま）
+### L3（別判断のまま。**判断材料は F22 で揃えた**）
 
 `context.md` 2章の種類D。`TypeCache.GetTypesDerivedFrom<EditorWindow>()` で列挙し、
-`window.position` の矩形を配信、入力は `EditorWindow.SendEvent(Event)`、
-キャプチャは `InternalEditorUtility.ReadScreenPixel`。
-**OSのキャプチャAPI/入力注入を通らないので、macOSのTCC権限が不要**になる。
+`window.position` の矩形を配信、入力は `EditorWindow.SendEvent(Event)`。
 
-未検証が多く、**L1・L2とは規模が違う**ので独立した判断として立てる:
-- `GetWindow(type)` だけでは開けないウィンドウがある
-  （FaceEmoの `MainWindow.Initialize(launcherObjectPath)` はDI前提）
-- 主要ツールのUIは**UIToolkit**（MA 28 / NDMF 7 / FaceEmo 6 の `.uxml`）。
-  IMGUIの `Event` が届くか未検証。届かなければ「映るのに押せない」
-- 1リクエスト=メインスレッド1回の同期呼び出し、というプロトコルでは
-  「入力→Layout→Repaint→読み取り」の**複数フレームにまたがる操作**が組めない
-- Retina（`pixelsPerPoint == 2`）での `position`（ポイント）と `ReadScreenPixel`（ピクセル）の対応
-- **GUI常駐とVRChatアップロード（GUI必須・毎回起動し直し）は排他**になる
+**2026-08-22に5つの未検証点を全部測った（`findings.md` F22）。結論だけ書き直す:**
+
+| 当初の懸念 | 実測（F22） |
+|---|---|
+| `GetWindow(type)` だけでは開けないものがある | **外れ。ツール由来32件すべて開いた。**詰まるのは初期化（FaceEmoの5件が引数付き `Initialize`） |
+| 主要ツールはUIToolkitで、IMGUIの `Event` が届かない | **二重に外れ。**ツールのウィンドウ32件中**21件がIMGUI**（`.uxml` 28件はMAのInspector 42件のもので、ウィンドウのものではなかった）。しかも `SendEvent` は**UIToolkitにも届く** |
+| 同期1回のプロトコルでは複数フレームを跨げない | **入力は跨がない。**`SendEvent` が返った時点で処理済み。跨ぐのは描画だけで `RepaintImmediately()` で畳める |
+| Retina の点とピクセルの対応 | **解けた。**RenderTextureはピクセル、矩形はポイント |
+| GUI常駐とVRChatアップロードは排他 | **そのとおり。**変わらない |
+
+**キャプチャの手段は差し替えが要る。** 当初書いていた
+`InternalEditorUtility.ReadScreenPixel` は**OSのキャプチャ経路（`CGImage` →
+`NSBitmapImageRep`）そのもの**で、しかも失敗時に `NSException` で
+**Unityごと abort する**（`try/catch` 不可）。代わりに `EditorWindow.m_Parent`
+（`HostView`）の **`GrabPixels(RenderTexture, Rect)`** を使えば、
+OSを通らずに実物のウィンドウが撮れる（NDMF Console を実際に撮って確認済み）。
+**「TCC権限が不要」という利点は、`ReadScreenPixel` では偽だが `GrabPixels` なら本当。**
+
+L3を選ぶ場合に**必ず守ること**（どれも実測で踏んだ）:
+
+- **ウィンドウは1枚ずつ浮かせて持つ**（`GetWindow(t, utility: true, …)`）。
+  ドックに積むと、見えていないタブを撮った瞬間に**GPUワーカーでSIGSEGV**
+- **`Repaint()` ではなく `RepaintImmediately()`**。前者は予約するだけで、背景色1色が返る
+- **撮った絵は上下が反転している**（RenderTextureの原点が左下）
+- **`m_Parent` も `GrabPixels` も internal。** 反射を1箇所に閉じ込め、
+  バージョンが変わったときに黙って壊れず「読めなかった」と言えるようにする
+- **GUIモードの `DisplayDialog` は復旧不能**（`EditorApplication.update` ごと止まる。
+  batchmodeとは真逆）。`ShowModal` / `ShowModalUtility` は update が回るので
+  保険から `Close()` して脱出できる
 
 ### L4: 既存プリミティブのレシピ
 

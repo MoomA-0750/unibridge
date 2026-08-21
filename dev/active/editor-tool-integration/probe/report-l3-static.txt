@@ -1,0 +1,131 @@
+==== UnibridgeProbeL3.RunStatic 2026-08-22 03:13:56 ====
+isBatchMode = True / unity 2022.3.22f1
+
+################ S15 EditorWindow の棚卸し
+  EditorWindow派生（abstract/generic除く） = 225件
+  アセンブリ別（上位12）:
+     104  UnityEditor.CoreModule
+      24  Unity.PlasticSCM.Editor
+      11  UnityEditor.QuickSearchModule
+      11  UnityEditor.UIBuilderModule
+       8  jp.suzuryg.face-emo.detail.Editor
+       7  nadena.dev.ndmf
+       6  nadena.dev.modular-avatar.core.editor
+       6  UnityEditor.UIElementsModule
+       5  com.anatawa12.avatar-optimizer.editor
+       4  Unity.TextMeshPro.Editor
+       4  UnityEditor.Graphs
+       4  VRC.SDKBase.Editor
+  ★導入済みツール由来 = 32件
+      Anatawa12.AvatarOptimizer.AnimatorParsersV2.AnimatorParserDebugWindow   [com.anatawa12.avatar-optimizer.editor]
+      Anatawa12.AvatarOptimizer.BugReportHelper.BugReportHelper   [com.anatawa12.avatar-optimizer.editor]
+      Anatawa12.AvatarOptimizer.ComponentDependencyRetriever+ConfirmAutoFixDialog   [com.anatawa12.avatar-optimizer.editor]
+      Anatawa12.AvatarOptimizer.MergeSkinnedMeshWindow   [com.anatawa12.avatar-optimizer.editor]
+      Anatawa12.AvatarOptimizer.RenameBlendShapeEditor+BlendShapePicker   [com.anatawa12.avatar-optimizer.editor]
+      Anatawa12.AvatarOptimizer.TracingManagerWindow   [com.anatawa12.avatar-optimizer.internal.utils]
+      Suzuryg.FaceEmo.AppMain.MainWindow   [jp.suzuryg.face-emo.appmain.Editor]
+      Suzuryg.FaceEmo.Detail.ExpressionEditor.Views.PreviewWindow   [jp.suzuryg.face-emo.detail.Editor]
+      Suzuryg.FaceEmo.Detail.ExpressionEditor.Views.PropertyEditorWindow   [jp.suzuryg.face-emo.detail.Editor]
+      Suzuryg.FaceEmo.Detail.ReadableErrorWindow   [jp.suzuryg.face-emo.detail.Editor]
+      Suzuryg.FaceEmo.Detail.View.Element.CombineClipsDialog   [jp.suzuryg.face-emo.detail.Editor]
+      Suzuryg.FaceEmo.Detail.View.GestureTableWindow   [jp.suzuryg.face-emo.detail.Editor]
+      Suzuryg.FaceEmo.Detail.View.InspectorWindow   [jp.suzuryg.face-emo.detail.Editor]
+      Suzuryg.FaceEmo.Detail.View.OptoutableDialog   [jp.suzuryg.face-emo.detail.Editor]
+      Suzuryg.FaceEmo.Detail.View.SubWindowBase   [jp.suzuryg.face-emo.detail.Editor]
+      lilToon.lilToonInspector+lilMaterialEditor   [lilToon.Editor]
+      lilToonPreset+lilPresetWindow   [lilToon.Editor]
+      nadena.dev.modular_avatar.core.editor.AvMenuTreeViewWindow   [nadena.dev.modular-avatar.core.editor]
+      nadena.dev.modular_avatar.core.editor.BlendshapeSelectWindow   [nadena.dev.modular-avatar.core.editor]
+      nadena.dev.modular_avatar.core.editor.ESOErrorWindow   [nadena.dev.modular-avatar.core.editor]
+      nadena.dev.modular_avatar.core.editor.Simulator.ROSimulator   [nadena.dev.modular-avatar.core.editor]
+      nadena.dev.modular_avatar.editor.version.ResetVersionInformationWindow   [nadena.dev.modular-avatar.core.editor]
+      nadena.dev.modular_avatar.editor.version.VersionMismatchWindow   [nadena.dev.modular-avatar.core.editor]
+      nadena.dev.modular_avatar.editor.fit_preview.FitPreviewWindow   [nadena.dev.modular-avatar.fit-preview]
+      nadena.dev.modular_avatar.core.editor.ParamsUsageWindow   [nadena.dev.modular-avatar.param-introspection]
+      nadena.dev.ndmf.preview.trace.TraceWindow   [nadena.dev.ndmf]
+      nadena.dev.ndmf.preview.UI.PreviewPrefsUI   [nadena.dev.ndmf]
+      nadena.dev.ndmf.ui.DisableWindow   [nadena.dev.ndmf]
+      nadena.dev.ndmf.ui.ErrorReportWindow   [nadena.dev.ndmf]
+      nadena.dev.ndmf.ui.ExperimentalFeaturesControlWindow   [nadena.dev.ndmf]
+      nadena.dev.ndmf.ui.SingleStepBuildWindow   [nadena.dev.ndmf]
+      nadena.dev.ndmf.ui.SolverWindow   [nadena.dev.ndmf]
+(所要 11ms)
+
+################ S16 IMGUI か UIToolkit かを**静的に**判別する
+  全体: IMGUIのみ=155 / UIToolkitのみ=21 / 両方=1 / どちらも宣言なし=48
+  ★導入済みツール由来の内訳:
+      IMGUI       Anatawa12.AvatarOptimizer.AnimatorParsersV2.AnimatorParserDebugWindow
+      IMGUI       Anatawa12.AvatarOptimizer.BugReportHelper.BugReportHelper
+      どちらも無し      Anatawa12.AvatarOptimizer.ComponentDependencyRetriever+ConfirmAutoFixDialog
+      IMGUI       Anatawa12.AvatarOptimizer.MergeSkinnedMeshWindow
+      IMGUI       Anatawa12.AvatarOptimizer.RenameBlendShapeEditor+BlendShapePicker
+      IMGUI       Anatawa12.AvatarOptimizer.TracingManagerWindow
+      IMGUI       Suzuryg.FaceEmo.AppMain.MainWindow
+      IMGUI       Suzuryg.FaceEmo.Detail.ExpressionEditor.Views.PreviewWindow  OnGUIは基底 SceneView
+      IMGUI       Suzuryg.FaceEmo.Detail.ExpressionEditor.Views.PropertyEditorWindow
+      UIToolkit   Suzuryg.FaceEmo.Detail.ReadableErrorWindow
+      IMGUI       Suzuryg.FaceEmo.Detail.View.Element.CombineClipsDialog
+      IMGUI       Suzuryg.FaceEmo.Detail.View.GestureTableWindow
+      IMGUI       Suzuryg.FaceEmo.Detail.View.InspectorWindow
+      IMGUI       Suzuryg.FaceEmo.Detail.View.OptoutableDialog
+      どちらも無し      Suzuryg.FaceEmo.Detail.View.SubWindowBase
+      IMGUI       lilToon.lilToonInspector+lilMaterialEditor
+      IMGUI       lilToonPreset+lilPresetWindow
+      IMGUI       nadena.dev.modular_avatar.core.editor.AvMenuTreeViewWindow
+      IMGUI       nadena.dev.modular_avatar.core.editor.BlendshapeSelectWindow
+      IMGUI       nadena.dev.modular_avatar.core.editor.ESOErrorWindow
+      どちらも無し      nadena.dev.modular_avatar.core.editor.Simulator.ROSimulator
+      UIToolkit   nadena.dev.modular_avatar.editor.version.ResetVersionInformationWindow
+      UIToolkit   nadena.dev.modular_avatar.editor.version.VersionMismatchWindow
+      IMGUI       nadena.dev.modular_avatar.editor.fit_preview.FitPreviewWindow  OnGUIは基底 SceneView
+      UIToolkit   nadena.dev.modular_avatar.core.editor.ParamsUsageWindow
+      どちらも無し      nadena.dev.ndmf.preview.trace.TraceWindow
+      UIToolkit   nadena.dev.ndmf.preview.UI.PreviewPrefsUI
+      IMGUI       nadena.dev.ndmf.ui.DisableWindow
+      UIToolkit   nadena.dev.ndmf.ui.ErrorReportWindow
+      どちらも無し      nadena.dev.ndmf.ui.ExperimentalFeaturesControlWindow
+      UIToolkit   nadena.dev.ndmf.ui.SingleStepBuildWindow
+      IMGUI       nadena.dev.ndmf.ui.SolverWindow
+  .uxml（VisualTreeAsset）= 82件
+        28  nadena.dev.modular-avatar
+        16  com.vrchat.avatars
+        15  com.vrchat.base
+        10  com.unity.collab-proxy
+         7  nadena.dev.ndmf
+         6  jp.suzuryg.face-emo
+(所要 25ms)
+
+################ S17 ウィンドウを開く入口（MenuItem）と、引数を要求するもの
+  導入済みツール由来の MenuItem = 100件（うちウィンドウを開きそうなものを見る）
+    Suzuryg.FaceEmo.AppMain.MainWindow
+        Initialize(String launcherObjectPath)   ← ★引数が要る＝GetWindow だけでは足りない
+    Suzuryg.FaceEmo.Detail.ExpressionEditor.Views.PreviewWindow
+        Initialize(Vector3 target)   ← ★引数が要る＝GetWindow だけでは足りない
+    Suzuryg.FaceEmo.Detail.ExpressionEditor.Views.PropertyEditorWindow
+        Initialize(PropertyEditorViewFacade viewFacade)   ← ★引数が要る＝GetWindow だけでは足りない
+    Suzuryg.FaceEmo.Detail.View.Element.CombineClipsDialog
+        get_IsInitialized()
+        set_IsInitialized(Boolean value)   ← ★引数が要る＝GetWindow だけでは足りない
+    Suzuryg.FaceEmo.Detail.View.InspectorWindow
+        Initialize(InspectorView inspectorView)   ← ★引数が要る＝GetWindow だけでは足りない
+    Suzuryg.FaceEmo.Detail.View.SubWindowBase
+        get_IsInitialized()
+        set_IsInitialized(Boolean value)   ← ★引数が要る＝GetWindow だけでは足りない
+    nadena.dev.modular-avatar.core.editor: EditorWindow=6 / Editor(Inspector)=42
+    nadena.dev.ndmf: EditorWindow=7 / Editor(Inspector)=6
+  引数なしのコンストラクタを持たない EditorWindow:
+      nadena.dev.modular_avatar.editor.fit_preview.FitPreviewWindow   [nadena.dev.modular-avatar.fit-preview]
+      UnityEditor.AnimationWindow   [UnityEditor.CoreModule]
+      UnityEditor.ExternalPlayModeView   [UnityEditor.CoreModule]
+      UnityEditor.FallbackEditorWindow   [UnityEditor.CoreModule]
+      UnityEditor.GUIViewDebuggerWindow   [UnityEditor.CoreModule]
+      UnityEditor.LightingWindow   [UnityEditor.CoreModule]
+      UnityEditor.ParticleSystemWindow   [UnityEditor.CoreModule]
+      UnityEditor.PopupWindow   [UnityEditor.CoreModule]
+      UnityEditor.ProfilerWindow   [UnityEditor.CoreModule]
+      UnityEditor.ProjectBrowser   [UnityEditor.CoreModule]
+      UnityEditor.PropertyEditor   [UnityEditor.CoreModule]
+  = 11件（0ならDIの心配は少なくとも**生成**の段では無い）
+(所要 15ms)
+
+==== 完了 ====

@@ -67,7 +67,11 @@
 - [x] `DisplayDialog` が batchmode で返るのか固まるのか
       → **即座に返り、すべて否定側（False / 1）。安全側に倒れる。F13**。
       恐れていた「無人で自動承認」は起きない。裏返しに「黙って何もせず成功扱い」になる
-- [ ] `ShowModal` / `ShowModalUtility` と、**GUIモード**でのモーダル（L3の判断材料）
+- [x] `ShowModal` / `ShowModalUtility` と、**GUIモード**でのモーダル（L3の判断材料）
+      → **`ShowModal`/`ShowModalUtility` はブロックするが `EditorApplication.update` は
+      回り続けるので、先に仕掛けた保険から `Close()` して脱出できる**（F22-9）。
+      **`DisplayDialog` はGUIモードだと update ごと止まり、Unityの中からは復旧できない。**
+      batchmode（F13の「即座に否定側」）と**真逆**
 - [x] Prefabモードで `Selection` を立てられるか → **立つ。`Menu.GetEnabled` も効く。F10**
 
 ## 2. L0: 置き場・歯止め・地固め
@@ -235,7 +239,24 @@
 
 ## 5. L3 / L4
 
-- [ ] L3の判断材料を揃える（`plan.md` 5章の未検証5点）
+### L3の判断材料（`findings.md` F22。**判断そのものは未着手**）
+
+- [x] L3の判断材料を揃える（`plan.md` 5章の未検証5点）→ **5点すべて実測した。
+      plan.mdの懸念4つは消えたか解けた**。5章の表を実測結果で書き直した
+- [x] `EditorWindow` の棚卸し（225件 / ツール由来32件）と IMGUI/UIToolkit の判別（F22-1）
+      → **`.uxml` を数えていたのが誤り**。MAの28件はInspector（42件）のもので、
+      ウィンドウのものではなかった。ツールのウィンドウは**32件中21件がIMGUI**
+- [x] `GetWindow(type)` で開けるか（F22-4）→ **32/32 開く**。詰まるのは初期化
+- [x] `SendEvent` が IMGUI / UIToolkit の両方に届くか（F22-5）
+      → **両方届く。しかも `SendEvent` が返った時点で処理済み**（フレームを跨がない）
+- [x] 撮影経路（F22-6 / F22-7 / F22-8）
+      → **`ReadScreenPixel` はOSのキャプチャ経路で、失敗すると `NSException` で
+      Unityごと abort する（`try/catch` 不可）。** 代わりに `HostView.GrabPixels` なら
+      OSを通らずに撮れる（NDMF Console を実際に撮った）。ただし internal ＝バージョン負債。
+      **ドック中のウィンドウを撮るとGPUワーカーで SIGSEGV**するので1枚ずつ浮かせる
+- [x] Retinaの点とピクセル（F22-7）→ RenderTextureはピクセル、矩形はポイント
+- [x] GUI常駐とアップロードの排他（F22-10）→ 既知の事実で足りる。新規実測はしない
+- [ ] **L3をやるかどうかの判断**（材料は揃った。ユーザーの判断待ち）
 - [ ] L4: `schemaVersion` / 3分類のエラー報告 / `writes` 申告（`plan.md` 5章）
 
 ## 6. 仕上げ

@@ -1,0 +1,392 @@
+==== UnibridgeProbeL3.RunGui 2026-08-22 03:24:02 ====
+isBatchMode = False  ← Falseでなければこの測定は無意味
+pixelsPerPoint = 2
+Screen.currentResolution = 3360 x 2100 @ 60.0024000960038Hz
+  （EditorApplication.update に乗せた。以降はtickごとに進む）
+
+################ G1 自作ウィンドウを2つ開く  [tick 1]
+  開いた: imgui=True uitk=True
+
+################ G2 開いた直後の状態  [tick 13]
+  imgui: position=(x:209.00, y:100.00, width:400.00, height:200.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:0.00, width:400.00, height:200.00)
+      root直下の要素: (なし)
+      panel=Editor
+  uitk: position=(x:560.00, y:100.00, width:400.00, height:200.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:0.00, width:400.00, height:200.00)
+      root直下の要素: Button
+      panel=Editor
+  OnGUI 呼び出し回数（10tick後） = 6
+  UIToolkitのButton worldBound = (x:20.00, y:20.00, width:200.00, height:40.00)
+
+################ G3 ★IMGUIウィンドウへ SendEvent（MouseDown+MouseUp）  [tick 14]
+  SendEvent(MouseDown@(120.00, 40.00)) -> True
+  SendEvent(MouseUp@(120.00, 40.00))   -> True
+  送った直後の clicks = 1 / OnGUI回数 = 10
+  ★IMGUI が反応した: 1（送信から 1 tick後）
+
+################ G4 ★UIToolkitウィンドウへ SendEvent（MouseDown+MouseUp）  [tick 27]
+  送り先（panel座標） = (120.00, 40.00)
+  SendEvent(MouseDown@(120.00, 40.00)) -> True
+  SendEvent(MouseUp@(120.00, 40.00))   -> True
+  送った直後の clicks = 1
+  ★UIToolkit が反応した: 1（送信から 1 tick後）
+
+################ G5 UIToolkitへ Pointer系を直送する（SendEvent を通さないB案）  [tick 40]
+  PointerDownEvent.GetPooled(Event) が無い
+  PointerUpEvent.GetPooled(Event) が無い
+  ★VisualElement.SendEvent 直送の結果: 1 -> 1
+
+################ G7 ツール由来の EditorWindow を GetWindow(type) で開けるか（32件全部）  [tick 45]
+    ○ AnimatorParserDebugWindow
+    ○ BugReportHelper
+    ○ ConfirmAutoFixDialog
+    ○ MergeSkinnedMeshWindow
+    ○ BlendShapePicker
+    ○ TracingManagerWindow
+    ○ MainWindow
+    ○ PreviewWindow
+    ○ PropertyEditorWindow
+    ○ ReadableErrorWindow
+    ○ CombineClipsDialog
+    ○ GestureTableWindow
+    ○ InspectorWindow
+    ○ OptoutableDialog
+    ○ SubWindowBase
+    ○ lilMaterialEditor
+    ○ lilPresetWindow
+    ○ AvMenuTreeViewWindow
+    ○ BlendshapeSelectWindow
+    ○ ESOErrorWindow
+    ○ ROSimulator
+    ○ ResetVersionInformationWindow
+    ○ VersionMismatchWindow
+    ○ FitPreviewWindow
+    ○ ParamsUsageWindow
+    ○ TraceWindow
+    ○ PreviewPrefsUI
+    ○ DisableWindow
+    ○ ErrorReportWindow
+    ○ ExperimentalFeaturesControlWindow
+    ○ SingleStepBuildWindow
+    ○ SolverWindow
+  ★GetWindow(type) だけで開けた = 32 / 失敗 = 0
+
+################ G7b 開いたものを測る（撮影はまだしない）  [tick 67]
+  実際に生きているツール由来のウィンドウ = 29件
+  tool:SolverWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:SingleStepBuildWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: VisualElement
+      panel=Editor
+  tool:ExperimentalFeaturesControlWindow: position=(x:649.00, y:385.00, width:400.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:400.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:ErrorReportWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:DisableWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:PreviewPrefsUI: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:TraceWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:ParamsUsageWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool-SolverWindow: m_Parent = UnityEditor.DockArea
+      候補: RepaintImmediately()
+      候補: CaptureRenderDocScene()
+      候補: CaptureRenderDocFullContent()
+      候補: BeginCaptureRenderDoc()
+      候補: EndCaptureRenderDoc()
+      候補: RenderCurrentSceneForCapture()
+      候補: StealMouseCapture()
+      候補: GrabPixels(RenderTexture, Rect)
+      候補: CaptureMetalScene()
+      RepaintImmediately() を先に呼んだ
+==== UnibridgeProbeL3.RunGui 2026-08-22 03:24:59 ====
+isBatchMode = False  ← Falseでなければこの測定は無意味
+pixelsPerPoint = 2
+Screen.currentResolution = 3360 x 2100 @ 60.0024000960038Hz
+  （EditorApplication.update に乗せた。以降はtickごとに進む）
+
+################ G1 自作ウィンドウを2つ開く  [tick 1]
+  開いた: imgui=True uitk=True
+
+################ G2 開いた直後の状態  [tick 13]
+  imgui: position=(x:209.00, y:100.00, width:400.00, height:200.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:0.00, width:400.00, height:200.00)
+      root直下の要素: (なし)
+      panel=Editor
+  uitk: position=(x:560.00, y:100.00, width:400.00, height:200.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:0.00, width:400.00, height:200.00)
+      root直下の要素: Button
+      panel=Editor
+  OnGUI 呼び出し回数（10tick後） = 6
+  UIToolkitのButton worldBound = (x:20.00, y:20.00, width:200.00, height:40.00)
+
+################ G3 ★IMGUIウィンドウへ SendEvent（MouseDown+MouseUp）  [tick 14]
+  SendEvent(MouseDown@(120.00, 40.00)) -> True
+  SendEvent(MouseUp@(120.00, 40.00))   -> True
+  送った直後の clicks = 1 / OnGUI回数 = 10
+  ★IMGUI が反応した: 1（送信から 1 tick後）
+
+################ G4 ★UIToolkitウィンドウへ SendEvent（MouseDown+MouseUp）  [tick 27]
+  送り先（panel座標） = (120.00, 40.00)
+  SendEvent(MouseDown@(120.00, 40.00)) -> True
+  SendEvent(MouseUp@(120.00, 40.00))   -> True
+  送った直後の clicks = 1
+  ★UIToolkit が反応した: 1（送信から 1 tick後）
+
+################ G5 UIToolkitへ Pointer系を直送する（SendEvent を通さないB案）  [tick 40]
+  PointerDownEvent.GetPooled(Event) が無い
+  PointerUpEvent.GetPooled(Event) が無い
+  ★VisualElement.SendEvent 直送の結果: 1 -> 1
+
+################ G7 ツール由来の EditorWindow を GetWindow(type) で開けるか（32件全部）  [tick 45]
+    ○ AnimatorParserDebugWindow
+    ○ BugReportHelper
+    ○ ConfirmAutoFixDialog
+    ○ MergeSkinnedMeshWindow
+    ○ BlendShapePicker
+    ○ TracingManagerWindow
+    ○ MainWindow
+    ○ PreviewWindow
+    ○ PropertyEditorWindow
+    ○ ReadableErrorWindow
+    ○ CombineClipsDialog
+    ○ GestureTableWindow
+    ○ InspectorWindow
+    ○ OptoutableDialog
+    ○ SubWindowBase
+    ○ lilMaterialEditor
+    ○ lilPresetWindow
+    ○ AvMenuTreeViewWindow
+    ○ BlendshapeSelectWindow
+    ○ ESOErrorWindow
+    ○ ROSimulator
+    ○ ResetVersionInformationWindow
+    ○ VersionMismatchWindow
+    ○ FitPreviewWindow
+    ○ ParamsUsageWindow
+    ○ TraceWindow
+    ○ PreviewPrefsUI
+    ○ DisableWindow
+    ○ ErrorReportWindow
+    ○ ExperimentalFeaturesControlWindow
+    ○ SingleStepBuildWindow
+    ○ SolverWindow
+  ★GetWindow(type) だけで開けた = 32 / 失敗 = 0
+
+################ G7b 開いたものを測る（撮影はまだしない）  [tick 67]
+  実際に生きているツール由来のウィンドウ = 29件
+  tool:SolverWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:SingleStepBuildWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: VisualElement
+      panel=Editor
+  tool:ExperimentalFeaturesControlWindow: position=(x:649.00, y:385.00, width:400.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:400.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:ErrorReportWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:DisableWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:PreviewPrefsUI: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:TraceWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:ParamsUsageWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool-SolverWindow: m_Parent = UnityEditor.DockArea
+      候補: RepaintImmediately()
+      候補: CaptureRenderDocScene()
+      候補: CaptureRenderDocFullContent()
+      候補: BeginCaptureRenderDoc()
+      候補: EndCaptureRenderDoc()
+      候補: RenderCurrentSceneForCapture()
+      候補: StealMouseCapture()
+      候補: GrabPixels(RenderTexture, Rect)
+      候補: CaptureMetalScene()
+      RepaintImmediately() を先に呼んだ
+==== UnibridgeProbeL3.RunGui 2026-08-22 03:26:08 ====
+isBatchMode = False  ← Falseでなければこの測定は無意味
+pixelsPerPoint = 2
+Screen.currentResolution = 3360 x 2100 @ 60.0024000960038Hz
+  （EditorApplication.update に乗せた。以降はtickごとに進む）
+
+################ G1 自作ウィンドウを2つ開く  [tick 1]
+  開いた: imgui=True uitk=True
+
+################ G2 開いた直後の状態  [tick 13]
+  imgui: position=(x:209.00, y:100.00, width:400.00, height:200.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:0.00, width:400.00, height:200.00)
+      root直下の要素: (なし)
+      panel=Editor
+  uitk: position=(x:560.00, y:100.00, width:400.00, height:200.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:0.00, width:400.00, height:200.00)
+      root直下の要素: Button
+      panel=Editor
+  OnGUI 呼び出し回数（10tick後） = 6
+  UIToolkitのButton worldBound = (x:20.00, y:20.00, width:200.00, height:40.00)
+
+################ G3 ★IMGUIウィンドウへ SendEvent（MouseDown+MouseUp）  [tick 14]
+  SendEvent(MouseDown@(120.00, 40.00)) -> True
+  SendEvent(MouseUp@(120.00, 40.00))   -> True
+  送った直後の clicks = 1 / OnGUI回数 = 10
+  ★IMGUI が反応した: 1（送信から 1 tick後）
+
+################ G4 ★UIToolkitウィンドウへ SendEvent（MouseDown+MouseUp）  [tick 27]
+  送り先（panel座標） = (120.00, 40.00)
+  SendEvent(MouseDown@(120.00, 40.00)) -> True
+  SendEvent(MouseUp@(120.00, 40.00))   -> True
+  送った直後の clicks = 1
+  ★UIToolkit が反応した: 1（送信から 1 tick後）
+
+################ G5 UIToolkitへ Pointer系を直送する（SendEvent を通さないB案）  [tick 40]
+  PointerDownEvent.GetPooled(Event) が無い
+  PointerUpEvent.GetPooled(Event) が無い
+  ★VisualElement.SendEvent 直送の結果: 1 -> 1
+
+################ G7 ツール由来の EditorWindow を GetWindow(type) で開けるか（32件全部）  [tick 45]
+    ○ AnimatorParserDebugWindow
+    ○ BugReportHelper
+    ○ ConfirmAutoFixDialog
+    ○ MergeSkinnedMeshWindow
+    ○ BlendShapePicker
+    ○ TracingManagerWindow
+    ○ MainWindow
+    ○ PreviewWindow
+    ○ PropertyEditorWindow
+    ○ ReadableErrorWindow
+    ○ CombineClipsDialog
+    ○ GestureTableWindow
+    ○ InspectorWindow
+    ○ OptoutableDialog
+    ○ SubWindowBase
+    ○ lilMaterialEditor
+    ○ lilPresetWindow
+    ○ AvMenuTreeViewWindow
+    ○ BlendshapeSelectWindow
+    ○ ESOErrorWindow
+    ○ ROSimulator
+    ○ ResetVersionInformationWindow
+    ○ VersionMismatchWindow
+    ○ FitPreviewWindow
+    ○ ParamsUsageWindow
+    ○ TraceWindow
+    ○ PreviewPrefsUI
+    ○ DisableWindow
+    ○ ErrorReportWindow
+    ○ ExperimentalFeaturesControlWindow
+    ○ SingleStepBuildWindow
+    ○ SolverWindow
+  ★GetWindow(type) だけで開けた = 32 / 失敗 = 0
+
+################ G7b 開いたものを測る（撮影はまだしない）  [tick 67]
+  実際に生きているツール由来のウィンドウ = 29件
+  tool:SolverWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:SingleStepBuildWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: VisualElement
+      panel=Editor
+  tool:ExperimentalFeaturesControlWindow: position=(x:649.00, y:385.00, width:400.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:400.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:ErrorReportWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:DisableWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:PreviewPrefsUI: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  tool:TraceWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=0 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: (なし)
+      panel=Editor
+  tool:ParamsUsageWindow: position=(x:649.00, y:385.00, width:321.00, height:552.00) hasFocus=True rootVisualElement.childCount=1 layout=(x:0.00, y:21.00, width:321.00, height:552.00)
+      root直下の要素: TemplateContainer
+      panel=Editor
+  SolverWindow は DockArea に載っている（ドック中は撮ると落ちるので撮らない）
+  ErrorReportWindow は DockArea に載っている（ドック中は撮ると落ちるので撮らない）
+  MainWindow は DockArea に載っている（ドック中は撮ると落ちるので撮らない）
+
+################ G7c ツールのウィンドウを閉じて、浮いた（utility）状態で開き直す  [tick 68]
+
+################ G7c2 2つだけ浮かせて開く  [tick 80]
+  SolverWindow を浮かせて開いた: HostView
+  ErrorReportWindow を浮かせて開いた: HostView
+
+################ G7d ★浮いたツールのウィンドウを GrabPixels で撮る  [tick 102]
+  tool-ErrorReportWindow: m_Parent = UnityEditor.HostView
+      候補: RepaintImmediately()
+      候補: CaptureRenderDocScene()
+      候補: CaptureRenderDocFullContent()
+      候補: BeginCaptureRenderDoc()
+      候補: EndCaptureRenderDoc()
+      候補: RenderCurrentSceneForCapture()
+      候補: StealMouseCapture()
+      候補: GrabPixels(RenderTexture, Rect)
+      候補: CaptureMetalScene()
+      RepaintImmediately() を先に呼んだ
+      ★GrabPixels 成功: 800x600 色数(先頭2万)=182 → /private/tmp/claude-501/-Users-mooma-0750-Documents-git-cloned-Obsidian-Vault/70a3b244-28f5-4738-a011-8c062a41631f/scratchpad/l3/shots/l3-grab-tool-ErrorReportWindow.png
+  tool-SolverWindow: m_Parent = UnityEditor.HostView
+      候補: RepaintImmediately()
+      候補: CaptureRenderDocScene()
+      候補: CaptureRenderDocFullContent()
+      候補: BeginCaptureRenderDoc()
+      候補: EndCaptureRenderDoc()
+      候補: RenderCurrentSceneForCapture()
+      候補: StealMouseCapture()
+      候補: GrabPixels(RenderTexture, Rect)
+      候補: CaptureMetalScene()
+      RepaintImmediately() を先に呼んだ
+      ★GrabPixels 成功: 800x600 色数(先頭2万)=154 → /private/tmp/claude-501/-Users-mooma-0750-Documents-git-cloned-Obsidian-Vault/70a3b244-28f5-4738-a011-8c062a41631f/scratchpad/l3/shots/l3-grab-tool-SolverWindow.png
+
+################ G6y GUIView.GrabPixels（OSのキャプチャを通らない経路を探す）  [tick 103]
+  uitk: m_Parent = UnityEditor.HostView
+      候補: RepaintImmediately()
+      候補: CaptureRenderDocScene()
+      候補: CaptureRenderDocFullContent()
+      候補: BeginCaptureRenderDoc()
+      候補: EndCaptureRenderDoc()
+      候補: RenderCurrentSceneForCapture()
+      候補: StealMouseCapture()
+      候補: GrabPixels(RenderTexture, Rect)
+      候補: CaptureMetalScene()
+      RepaintImmediately() を先に呼んだ
+      ★GrabPixels 成功: 800x400 色数(先頭2万)=136 → /private/tmp/claude-501/-Users-mooma-0750-Documents-git-cloned-Obsidian-Vault/70a3b244-28f5-4738-a011-8c062a41631f/scratchpad/l3/shots/l3-grab-uitk.png
+  imgui: m_Parent = UnityEditor.HostView
+      候補: RepaintImmediately()
+      候補: CaptureRenderDocScene()
+      候補: CaptureRenderDocFullContent()
+      候補: BeginCaptureRenderDoc()
+      候補: EndCaptureRenderDoc()
+      候補: RenderCurrentSceneForCapture()
+      候補: StealMouseCapture()
+      候補: GrabPixels(RenderTexture, Rect)
+      候補: CaptureMetalScene()
+      RepaintImmediately() を先に呼んだ
+      ★GrabPixels 成功: 800x400 色数(先頭2万)=155 → /private/tmp/claude-501/-Users-mooma-0750-Documents-git-cloned-Obsidian-Vault/70a3b244-28f5-4738-a011-8c062a41631f/scratchpad/l3/shots/l3-grab-imgui.png
+
+################ G6z ReadScreenPixel（既定では呼ばない）  [tick 104]
+  UNIBRIDGE_PROBE_READSCREEN=1 でないので飛ばす（呼ぶとabortする）
+
+################ G6 ★ReadScreenPixel でウィンドウを読む（Retinaの対応を見る）  [tick 105]
+  uitk: position(点)=(x:560.00, y:100.00, width:400.00, height:200.00) ppp=2 → ピクセル 800x400
+      （ReadScreenPixel は abort するので飛ばす。F22-6）
+
+################ G6b IMGUI側も同じく  [tick 106]
+  imgui: position(点)=(x:209.00, y:100.00, width:400.00, height:200.00) ppp=2 → ピクセル 800x400
+      （ReadScreenPixel は abort するので飛ばす。F22-6）
+
+################ G8 後始末  [tick 107]
+
+==== 完了（tick 114） ====
