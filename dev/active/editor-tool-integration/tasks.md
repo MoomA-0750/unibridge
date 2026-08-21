@@ -94,47 +94,64 @@
       `/status` の `playMode` で入ってしまったことに気づける
 - [ ] `Selection` は `try/finally` で設定・復元、跨いで持ち越さないを規約化（D22）
       → **L2でSelectionを使い始める時に入れる**（現状のコードは `Selection` を一切使っていない）
-- [ ] `UnibridgeCatalog.cs` / `UnibridgeMenus.cs` へ分割（D21は済んだので着手可能）
+- [x] `UnibridgeCatalog.cs` へ分割（D21は済んだので着手可能）
+      → L1で `UnibridgeCatalog.cs` / `UnibridgeComponents.cs` を新設した。
+      既存コードの移動はしていない（新しいコードを本体に足さない、という形で達成）。
+      `UnibridgeMenus.cs` はL2で作る
 - [ ] CIに `pnpm check` を載せる → **このリポジトリにはまだCIが無い**。
       CIを作る時に一緒に入れる（今は `pnpm check` として手元で回せる）
 
 ## 3. L1: コンポーネントと、値を入れるための2つの汎用機能
 
+**Unity単体（F15/F16）と backend 経由の通し（F17）の両方で実機確認済み。**
+
 ### Unity側
-- [ ] `ListComponentTypes` → **平坦なリスト**（D1）。除外の理由も型ごとに残す（D23）
-- [ ] `AddComponentToGameObject` / `RemoveComponentFromGameObject`（**まずシーンのみ**）
-- [ ] 型IDは **`"FullName, AssemblyName"` 優先、MonoScript GUID を補助**に（D3'を反転。F6）
-- [ ] `newComponentIndex` は `Array.IndexOf(実体)`。nullは明示的に失敗（D4'）
-- [ ] **`componentIndex` を指すリクエストの型照合**（D24。`ApplyGameObjectEdit` にも入れる）
-- [ ] 削除: Unityの判定に任せ、**コードとパラメータ**を返す。消えたことを確認する（D5'）
-- [ ] removed-override の扱いを既存のrevert経路に接続（D25）
-- [ ] **配列要素の追加・削除**（D15）
-- [ ] **シーン内オブジェクト参照の編集 + `(None)` にする**（D16）
-- [ ] ディスパッチ表（`ResolveDaemonMethod`）に登録
-- [ ] 検証用プロジェクトの `Assets/Editor/` へコピー
+- [x] `ListComponentTypes` → **平坦なリスト**（D1）。除外の理由も型ごとに残す（D23）
+      → **388件 / 除外142件**。ただし**D23の列挙条件はそのままでは使えなかった**（F15-1）。
+      「`[AddComponentMenu]` があり空でない」だと103件になり、`BoxCollider` や
+      `PipelineManager` が落ちる。「中身の無いメニューパスだけ除外」に変えた
+- [x] `AddComponentToGameObject` / `RemoveComponentFromGameObject`（**まずシーンのみ**）
+- [x] 型IDは **`"FullName, AssemblyName"` 優先、MonoScript GUID を補助**に（D3'を反転。F6）
+- [x] `newComponentIndex` は `Array.IndexOf(実体)`。nullは明示的に失敗（D4'）
+- [x] **`componentIndex` を指すリクエストの型照合**（D24。`ApplyGameObjectEdit` にも入れた）
+- [x] 削除: Unityの判定に任せ、**コードとパラメータ**を返す。消えたことを確認する（D5'）
+      → `required_by` / `not-removable` / `refused` の3コード。F15-5で4パターン確認
+- [x] removed-override の扱いを既存のrevert経路に接続（D25）→ F15-6で往復を確認
+- [x] **配列要素の追加・削除**（D15）
+- [x] **シーン内オブジェクト参照の編集 + `(None)` にする**（D16）
+- [x] **配列要素の中の構造体を展開する**（D15/D16だけでは足りなかった。F16-1）
+- [x] ディスパッチ表（`ResolveDaemonMethod`）に登録
+- [x] 検証用プロジェクトの `Assets/Editor/` へコピー
+- [x] `UnibridgeCatalog.cs` / `UnibridgeComponents.cs` へ分割（L0で保留していたもの。
+      新しいコードを本体に足さずに済んだ）
 
 ### backend
-- [ ] `structural-edit` に `op: "add-component" | "remove-component"`
-- [ ] `worker.ts` の if/else 連鎖を `op → {sceneMethod, prefabMethod, argsOf}` の表に置き換える
-- [ ] `routes/jobs.ts` の zod スキーマ
-- [ ] `GET /api/component-types`
-- [ ] `api-errors.ts` に `stale_view` 系と `component_required_by` を足す
-- [ ] 履歴に載せる（D6）
+- [x] `structural-edit` に `op: "add-component" | "remove-component"`
+- [x] `worker.ts` の if/else 連鎖を `op → {scene, prefab}` の表に置き換える（D2）
+- [x] `routes/jobs.ts` の zod スキーマ
+- [x] `GET /api/component-types` と `component-types` ジョブ
+- [x] `api-errors.ts` に `stale_view` 系と `component_required_by` を足す
+- [x] 履歴に載せる（D6）→ F17の12番で型IDつきで載ることを確認
 
 ### frontend
-- [ ] 型とAPI（**新規の型は `packages/shared` に置く**。既存937行の移行は不要）
-- [ ] Inspectorに「Add Component」（**平坦なリスト＋検索**）
-- [ ] 各コンポーネント欄に「取り外す」（消せない理由を訳して出す）
-- [ ] 配列欄の「+」「−」
-- [ ] シーン内参照欄のHierarchyツリーからの選択と `(None)`
-- [ ] 追加後: Inspectorを取り直し → `newComponentIndex` を開く → `requestRecapture()`
+- [x] 型とAPI（**新規の型は `packages/shared` に置いた**。既存937行の移行はしない）
+- [x] Inspectorに「Add Component」（**平坦なリスト＋検索**。除外件数も出す）
+- [x] 各コンポーネント欄に「取り外す」（消せない理由を訳して出す。2段階）
+- [x] 配列欄の「+」「−」（**溜めずにその場で保存する**。添字がずれるため）
+- [x] シーン内参照欄のHierarchyツリーからの選択と `(None)`
+- [x] 追加後: Inspectorを取り直し → `newComponentIndex` を開く → `requestRecapture()`
+- [ ] **ブラウザでの画面確認**（型検査と `next build` は通っている。実機操作は未確認）
 
 ### 検証（実アバターで）
-- [ ] MA Merge Armature を足して設定できる
-- [ ] **MA Object Toggle を足して、リストに要素を1件入れて、参照を設定できる**
-      （＝「服のON/OFFトグルを作る」がL1で到達できたかの判定）
-- [ ] 付けたMAを取り外して、履歴から巻き戻せる
-- [ ] `Reset()` が走らなかった場合の埋め合わせをL4のレシピで書けるか（6章A-3）
+- [x] MA Merge Armature を足して設定できる
+- [x] **MA Object Toggle を足して、リストに要素を1件入れて、参照を設定できる**
+      （＝「服のON/OFFトグルを作る」がL1で到達できた。F16-2 / F17）
+- [x] 付けたMAを取り外せる（履歴にも載る）
+- [x] `Reset()` が走らなかった場合の埋め合わせをL4のレシピで書けるか（6章A-3）
+      → **Reset()は呼べるが、MAは意図的に既定値を入れない**（F15-4）。
+      スタックトレースを見て「Inspectorから足されたときだけ初期化する」と
+      決めているため、通すには偽装が要る＝方針違反。L1で編集できるように
+      なったのでユーザーが直せるが、L4のレシピの出番はここ
 
 ## 4. L2: メニュー項目（D26は解けた → F3）
 

@@ -685,3 +685,53 @@ Unityは型の合わない参照を**黙ってnullにする**ので、通すと
   1回目は「参照をnullにする」だけで要素が減らない。減っていなければもう一度呼ぶ
 - どちらも**操作後に `arraySize` を検算**して、期待どおりでなければ例外にしている
   （増減は目視で気づきにくく、静かに失敗されると一番困る）
+
+## F17. L1を通しで確かめた（backend経由。2026-08-21）
+
+Unity単体ではなく、**redis → backend(:3001) → BullMQ → 常駐Unity** の実際の経路で
+L1の全機能を動かした。frontendはビルドが通ることまで（画面操作は未確認）。
+
+```
+ 1. component-types ジョブ          → completed / 388件・除外142件
+ 2. add-component（MA Object Toggle）→ newComponentIndex=4 resetInvoked=True alsoAdded=[]
+ 3. inspector-dump                  → typeId・removable が載っている
+ 4. ArrayInsert（apply-edit経由）    → [1 件]、入れ子のフィールドが4行出る
+ 5. targetObject に Costume_MaidApron / Active=false → 反映
+ 6. **添字1にMA Object Toggleを期待して編集** → ジョブ failed
+      reason: "The view is out of date. Reload the inspector and try again."
+ 7. 参照を外す "(None)"             → '(None)'
+ 8. ArrayDelete                     → [0 件]
+ 9. remove-component                → ok=true kind=added-override-removed
+10. AudioSource を依存されたまま外す → **ジョブは completed、ok=false**
+      failureCode=required_by  failureBy=['VRCSpatialAudioSource']
+11. 後片付け                        → 元の4コンポーネントに戻る
+12. 履歴                            → add-component / remove-component が型IDつきで載る
+```
+
+### F17-1. 「断られた」と「失敗した」を別の返し方にしたのが効いている
+
+10番は**ジョブとしては成功**（`completed`）し、結果JSONに `ok=false` と理由の
+コードが入る。6番は**ジョブとして失敗**し、コード付きのエラーになる。
+
+前者は「Unityが正しく判断して断った」＝画面は理由を出せばよい。
+後者は「送った指定が現物と合っていない」＝取り直しが要る。
+どちらも `failed` にしていたら、画面はこの2つを区別できなかった。
+
+### F17-2. `stale_view` はUnityの文言をまたいで伝わる
+
+C#が `stale_view:` の前置きで例外を投げ、backendが `runUnityJobMappingStaleView`
+でそれを拾って `CodedError` に直し、frontendの辞書が
+「画面に出ている一覧が古くなっています…」に訳す。
+**前置きの文字列はC#とTypeScriptの取り決め**なので、片方だけ変えると
+黙って生のUnityエラーに戻る（両側のコメントに書いてある）。
+
+### F17-3. 罠: 共有パッケージ（`.d.ts`）に実行時の値を置いてしまった
+
+`packages/shared` は型だけの `.d.ts` 1本なので、`export const NONE_REFERENCE = "(None)"`
+と書くと**import した瞬間に落ちる**（型検査は通る）。型だけを共有パッケージに置き、
+値は `packages/frontend/lib/types.ts` に移した。
+
+そもそも共有パッケージを作ったのは、`expectedTypeId` をzodで必須にしたとき
+frontend側の `PropertyEdit` が別定義だったため、
+**型検査は通ったまま実行時に400になる**状態が一瞬できたため。
+二重定義がある限りこれは繰り返し起きる。
