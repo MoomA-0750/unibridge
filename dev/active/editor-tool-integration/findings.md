@@ -800,3 +800,156 @@ Unity本体のInspectorの「+」と同じ挙動なので**動作は変えず、
   消える**（F15-3）ので、今はこちらの誤検出を受け入れている
 - Next.jsのdevサーバーは `127.0.0.1` を dev リソースの cross-origin として弾く。
   `localhost:3000` で開く必要がある（`allowedDevOrigins` の設定でも回避できる）
+
+---
+
+## F19. L2のUnity側を実装して、実機で確かめたこと（2026-08-21）
+
+`unity-editor/UnibridgeMenus.cs`（`ListMenuItems` / `RunMenuItem`）。
+検証は常駐（`-batchmode -force-metal`、**backendと同じ起動の仕方**）で行った。
+一度 `-nographics` でも測ったが、結果は同じで、副作用として lilToon の
+`CurrentRP.txt` が `Metal` → `Null` に書き換わっただけだった（戻した）。
+
+### F19-1. 列挙は105件。**パスを作り損ねたことを自分で検査できる**
+
+```
+走査421件 / 残り105件 / 除外316件
+  editor-builtin=104  validate=82  context-menu=63  project-window=53  internal=14
+GetEnabled 105件 = 4ms
+```
+
+除外の件数がD27'の数字（`CONTEXT/`89、`internal:`14、`UnityEditor.CoreModule`146）と
+違うのは**判定の順番**のせい。validate → CONTEXT → internal → Assets → 本体アセンブリ
+の順に落としているので、後ろの条件はすでに落ちた分を数えない。
+
+ホットキーの剥がしは37件。実例:
+
+```
+"Assets/Create/TextMeshPro/Font Asset #%F12" -> "Assets/Create/TextMeshPro/Font Asset"
+"Edit/Search All... %k"                      -> "Edit/Search All..."
+"Window/General/Services %0"                 -> "Window/General/Services"
+"GameObject/Create Empty Child &#n"          -> "GameObject/Create Empty Child"
+"Assets/Properties... _&P"                   -> "Assets/Properties..."
+```
+
+**`...` は残す。**`ExecuteMenuItem` に渡すパスの一部なので、落とすと弾かれる。
+表示名からだけ落とす。
+
+剥がした37件はこのプロジェクトでは全部Unity本体側で、一覧に残らなかった。
+つまり**剥がし規則を実行で裏取りする機会が無い**。代わりに自己検査を入れた:
+
+> validate の対が無い項目は、Unityは常に有効として扱う。
+> **にもかかわらず `Menu.GetEnabled` が false なら、Unityがそのパスを知らない**
+> ＝こちらの作ったパスが間違っている。
+
+このプロジェクトでは該当0件（＝105件すべてUnityが認識している）。
+規則を壊す変更を入れれば、次の列挙で警告として出る。
+
+### F19-2. `Selection` を立てると enabled が 89 → 103 になる（D9'の裏取り）
+
+選択なしでは validate を持つ26件が全部落ちる。アバターを選ぶと通る。
+`Tools/NDM Framework/Manual bake avatar` もここで初めて有効になる。
+
+**`Tools/Modular Avatar/Manual bake avatar` は選択が無くても `enabled=True` のまま。**
+F5のとおり validate が大文字違いのパスに孤立していて効いていない。
+一覧の `hasValidate` が `false` で出るので、画面で区別できる。
+
+### F19-3. ★F11の「1手ずれる」は**常駐では起きない**。判定材料が違った
+
+F11は「batchmodeでは `Menu.GetChecked` が1手ずれる」と記録した。
+常駐で測ったら**ずれなかった**:
+
+| 項目 | 1回目 | 2回目 |
+|---|---|---|
+| `Tools/NDM Framework/Enable Previews` | before=True → after=False | before=False → after=True |
+| `Tools/NDM Framework/Apply on Play`   | before=True → after=False | before=False → after=True |
+
+同じリクエストの中で新しい値になり、後から一覧を取り直しても一致した
+（3つのトグルとも元のTrueに戻っている）。
+
+**原因はbatchmodeではなく「エディタのループが回っているか」。**
+トグルは `EditorApplication.delayCall` 経由で `Menu.SetChecked` する作りが普通で、
+F11が測った**一発実行**（`-executeMethod` で起動してその場で終わる）では
+ループが回らないまま終わるので反映が次回に持ち越される。
+常駐は `EditorApplication.update` を回し続けているのでこれが起きない。
+
+→ D29' の「トグルは表示中の状態を保証しない」は**常駐に限れば不要**。
+`checkedStateReliable` の判定を `Application.isBatchMode` から
+**「常駐のリクエスト処理中か」**（`requestArgs != null`）に変えた。
+
+### F19-4. 「呼べなかった」と「呼んだが落ちた」は別物。**最初これを取り違えた**
+
+D8'の直呼び（`(MenuCommand)` を取るメソッド）を実装した最初の版は、
+例外を捕まえたあと `returnValue` が false のままなので
+`failureCode = "menu_not_executed"`（＝「実行されませんでした」）を返していた。
+**嘘。**実際には呼ばれていて、処理の途中で落ちている。次にやることが違う
+（前者は対象や条件を直す、後者はツール側の問題を見る）。
+
+→ `menu_threw` を分けた。実測:
+
+```
+GameObject/Modular Avatar/Setup Outfit を Plum（＝服ではない）に対して直呼び
+  invocation = method-invoke        ← contextは渡っている
+  failureCode = menu_threw
+  ESOErrorWindow.InitStyles () at SetupOutfit.cs:32
+  ESOErrorWindow.Show (…)     at SetupOutfit.cs:47
+  SetupOutfit.SetupOutfitUI (outfitRoot) at SetupOutfit.cs:141
+```
+
+**プランが予想した `ESOErrorWindow.InitStyles()` の罠を実際に踏んだ。**
+ただし踏み方が予想と違う。プランは「contextが入れば失敗経路に入らないので罠も回避できる」
+としていたが、contextは正しく渡っていて、**対象が条件を満たさなかったので
+ツールがエラー画面を出そうとし、そこで `EditorStyles` を触って落ちた**。
+
+つまり **context を渡しても、ツールが画面を出そうとする経路はbatchmodeで落ちる。**
+落ちること自体は避けられない（相手のコード）。避けられるのは
+「落ちたのに成功と報告すること」だけで、それはできている。
+
+### F19-5. bake は L2 の形で通った。**戻り値True・例外8件・isDirty False が同時に成立する**
+
+```
+Tools/NDM Framework/Manual bake avatar（Plum選択）  2234ms
+  returnValue      True     ← 成功を意味しない（F4）
+  hadErrors        True     ← 例外8件
+  sceneDirty       False    ← bakeしても汚れていないことになっている（F3）
+  addedSceneRoots  ["Plum(Clone)"]
+  createdAssets    ["Assets/ZZZ_GeneratedAssets"]
+```
+
+F3・F4が予告した3つの嘘が**同じ1回の実行の中で全部出た**。
+`returnValue` だけを見ていたら「成功」と報告していた。
+
+次のリクエストで `DumpHierarchy` を叩くと `Plum(Clone)` は**残っていた**。
+`TryLoadScene` の開き直し防止（F3の対処）が効いている。
+
+**保存はしない。**bakeの生成物をシーンに焼き付けるのは利用者の判断で、
+実行しただけで永続化するものではない。代わりに「増えた」ことを結果に載せ、
+ログにも「保存していない。別のシーンを開くと消える」と出す。
+
+### F19-6. 8件のNREの正体は、スタックトレースがあって初めて分かった
+
+メッセージはどれも `NullReferenceException: Object reference not set to an instance of an object`
+で、それだけでは何も分からない。スタックトレースを添えると:
+
+```
+io.github.azukimochi.Utils..cctor () at Utils.cs:13
+Rethrow as TypeInitializationException
+io.github.azukimochi.Passes+Session.InitializeSession (…) at Passes.cs:110
+```
+
+**Light Limit Changer の静的初期化がbatchmodeで落ちている**（bake本体ではない）。
+D28'は「`[Exception]`/`[Error]` を結果に添える」だったが、
+**メッセージだけでは足りない。スタックトレースまで載せて初めて使える。**
+
+### F19-7. 断りと失敗の切り分けは L1 と同じ形に揃えた
+
+| 状況 | ジョブ | `ok` | コード |
+|---|---|---|---|
+| 選択が条件を満たさない | 完了 | false | `menu_disabled` |
+| `ExecuteMenuItem` が false | 完了 | false | `menu_not_executed` |
+| 呼べたが例外で落ちた | 完了 | false | `menu_threw` |
+| 一覧が古い（別のメソッドを指している） | 失敗 | — | `stale_view`（例外） |
+| ドメインリロードで中断 | — | false | `domain_reload`（次回起動時に記録） |
+
+`stale_view` だけを例外にしているのは、他が「Unityが正しく答えを返した」のに対し、
+これだけが**こちらの持っている情報が古い**＝画面を取り直させる必要があるため。

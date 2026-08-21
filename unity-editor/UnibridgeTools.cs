@@ -4120,6 +4120,8 @@ public static partial class UnibridgeTools
             case "ListComponentTypes":           return ListComponentTypes;
             case "AddComponentToGameObject":     return AddComponentToGameObject;
             case "RemoveComponentFromGameObject": return RemoveComponentFromGameObject;
+            case "ListMenuItems":                return ListMenuItems;
+            case "RunMenuItem":                  return RunMenuItem;
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             case "CreateScene":                  return CreateScene;
