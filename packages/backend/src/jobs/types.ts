@@ -12,6 +12,7 @@ export type JobName =
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
   | "inspector-dump" // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
+  | "component-types"// 付けられるコンポーネントの一覧を component-types.json に出力
   | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
   | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
@@ -92,6 +93,17 @@ export type PropertyEdit = {
    * backendは中身を解釈せずそのままUnityへ渡す
    */
   value: string;
+  /**
+   * その `componentIndex` にあるはずの型（`"Ns.Type, Asm"`）。**必須**（D24）。
+   *
+   * componentIndex は**誰も何もしていなくてもずれる**（missing scriptの増減、
+   * Prefabアセット側の変更、`[RequireComponent]` の自動追加。実測: findings F9）。
+   * 添字だけで送ると、範囲内である限りUnityは**別のコンポーネントに黙って
+   * 書き込んで保存する**。食い違いは `stale_view` として拒否される。
+   *
+   * 値は `GET /api/inspector` の `components[].typeId` をそのまま送り返す
+   */
+  expectedTypeId: string;
 };
 
 export type ApplyEditJobData = {
@@ -222,12 +234,70 @@ export type RevertRemovedComponentJobData = {
   label?: string;
 };
 
+/**
+ * 選択中のGameObjectにコンポーネントを1つ追加する。
+ *
+ * **まずシーンのみ**（Prefabアセット側は後回し）。`prefabPath` が指定された
+ * リクエストは投入時に断る——Unityを起動してから「対応していません」を返すと
+ * 数十秒待たせることになるため。
+ */
+export type AddComponentJobData = {
+  name: "structural-edit";
+  op: "add-component";
+  /** 追加先のGameObject（シーンなのでGlobalObjectId） */
+  targetId: string;
+  /**
+   * 追加する型（`"Ns.Type, Asm"`）。`GET /api/component-types` の `types[].id`。
+   * **単純名は受け付けない**——単純名が衝突しているComponentが3組7件あり
+   * （実測: findings F6）、先勝ちで引くと別のツールの型を掴む
+   */
+  typeId: string;
+  /** 補助の識別子（`types[].scriptGuid`）。あればUnity側が型IDと突き合わせる */
+  scriptGuid?: string;
+  scenePath?: string;
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
+};
+
+/**
+ * 選択中のGameObjectからコンポーネントを1つ取り外す。
+ *
+ * **取り外せるとは限らない。** `[RequireComponent]` に守られていると
+ * Unityが拒否するので、結果は `ok=false` + 理由のコードで返る
+ * （ジョブとしては成功。落ちたのか断られたのかを区別するため）。
+ */
+export type RemoveComponentJobData = {
+  name: "structural-edit";
+  op: "remove-component";
+  targetId: string;
+  /** Inspectorでの添字 */
+  componentIndex: number;
+  /** その添字にあるはずの型。食い違えば `stale_view`（D24。@see PropertyEdit） */
+  expectedTypeId: string;
+  scenePath?: string;
+  /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
+  label?: string;
+};
+
 /** 構造的な変更。**1リクエスト1操作**（値の編集と違いバッチにしない） */
 export type StructuralEditJobData =
   | AddPrefabJobData
   | DeleteGameObjectJobData
   | RevertRemovedGameObjectJobData
-  | RevertRemovedComponentJobData;
+  | RevertRemovedComponentJobData
+  | AddComponentJobData
+  | RemoveComponentJobData;
+
+/**
+ * 付けられるコンポーネントの一覧を作る（Add Componentの選択肢）。
+ *
+ * **入力は無い。** 中身が変わるのは「そのプロジェクトに何が入っているか」が
+ * 変わったとき——つまりパッケージの追加・更新のときだけなので、
+ * frontendは開くたびではなく必要になったときに1度取ればよい。
+ */
+export type ComponentTypesJobData = {
+  name: "component-types";
+};
 
 export type FbxImportJobData = {
   name: "fbx-import";
@@ -340,6 +410,7 @@ export type AnyJobData =
   | SceneCreateJobData
   | HierarchyDumpJobData
   | InspectorDumpJobData
+  | ComponentTypesJobData
   | ApplyEditJobData
   | StructuralEditJobData
   | UploadPrepareJobData

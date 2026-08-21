@@ -17,7 +17,8 @@
     "ioredis": "^5.6.1",
     "@hono/node-server": "^1.14.1",
     "@hono/zod-validator": "^0.4.3",
-    "zod": "^3.24.4"
+    "zod": "^3.24.4",
+    "@unibridge/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.15.18",

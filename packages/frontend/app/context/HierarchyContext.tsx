@@ -744,9 +744,24 @@ function useHierarchyState() {
     type: string,
     value: string,
   ) => {
+    // **添字と一緒に型も控える**（D24）。componentIndex は誰も何もしていなくても
+    // ずれるので、添字だけで送るとUnityは範囲内である限り**別のコンポーネントに
+    // 黙って書き込んで保存する**。ここで控えた型と食い違えばUnity側が拒否する。
+    //
+    // 型が取れないのは、backendより古いダンプJSONを読んでいる場合だけ。
+    // そのときは空のまま送り、**backendの入口で400になる**
+    // （黙って古い危ない挙動に戻すよりよい）
+    const expectedTypeId = inspectorDetail?.components[componentIndex]?.typeId ?? "";
+
     setPendingEdits((prev) => {
       const next = new Map(prev);
-      next.set(editKey(componentIndex, path), { componentIndex, path, type, value });
+      next.set(editKey(componentIndex, path), {
+        componentIndex,
+        expectedTypeId,
+        path,
+        type,
+        value,
+      });
       return next;
     });
   };

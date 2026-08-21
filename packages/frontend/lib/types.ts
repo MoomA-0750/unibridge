@@ -1,8 +1,11 @@
 /**
  * backend（packages/backend）のレスポンス型。
- * backend側の型定義をそのまま共有パッケージにする案もあるが、Phase 1の間は
- * backendの改修が続く見込みなので、まずはfrontend側で必要な形だけを定義する。
+ * **新しい型は `packages/shared` に置く**（両側が同じ形だと思っているものは
+ * 二重に定義しない）。このファイルに残っているのは、共有パッケージを作る前に
+ * 書かれた既存の型で、必要になったときに移す。
  */
+
+import type { ReferenceKind } from "@unibridge/shared";
 
 /** `GET /api/projects` の projects[] / `GET /api/projects/current` の current */
 export type Project = {
@@ -481,6 +484,22 @@ export type PropertyEntry = {
    */
   objectType?: string;
   /**
+   * 参照先がどちら側にあるか（D16）。`"asset"`はダンプ同梱の候補から選び、
+   * `"scene"`はHierarchyツリーから選ぶ。参照でなければ空文字。
+   * 古いダンプJSONには存在しないため省略可能にしてある
+   */
+  refKind?: ReferenceKind;
+  /**
+   * 配列プロパティ**本体**か（要素ではなく親行のほう）。この行に「+」を出す。
+   * `editable`とは別（配列そのものに値は書けない）
+   */
+  isArray?: boolean;
+  /**
+   * 入れ子の深さ。0はコンポーネント直下。**字下げをnameに埋め込まず、
+   * 階層はデータとして持つ**（リスト要素の中の構造体を出すために必要。F16-1）
+   */
+  depth?: number;
+  /**
    * 配列要素の場合、その配列プロパティのpath。トップレベルのプロパティでは空文字。
    * Inspectorはこれを見て配列要素を親行の下に畳んで表示する。
    * 古いダンプJSONには存在しないため省略可能にしてある。
@@ -501,6 +520,15 @@ export type PropertyEntry = {
 /** `GET /api/inspector` の各コンポーネント */
 export type ComponentDetail = {
   type: string;
+  /**
+   * `"Namespace.Type, AssemblyName"`（D24）。**編集や取り外しのときに添字と
+   * 一緒に必ず送り返す。** componentIndex は誰も何もしていなくてもずれるので、
+   * 添字だけで送るとUnityは別のコンポーネントに黙って書き込む。
+   * 古いダンプJSONには存在しないため省略可能にしてある
+   */
+  typeId?: string;
+  /** 取り外せるか（Transform等はfalse）。「取り外す」を出すかの判断に使う */
+  removable?: boolean;
   properties: PropertyEntry[];
   /**
    * Prefabインスタンスのコンポーネントか。falseなら`changed`は常にfalseなので、
@@ -508,6 +536,14 @@ export type ComponentDetail = {
    */
   isPrefabInstance?: boolean;
 };
+
+/** 参照の差し替え候補1件 */
+/**
+ * 配列要素の増減（D15）。`type`にこれを入れて`path`は配列プロパティ、
+ * `value`は位置（Insertは空なら末尾）。**通常の値の編集と同じ経路**を通る。
+ */
+export const ARRAY_INSERT = "ArrayInsert";
+export const ARRAY_DELETE = "ArrayDelete";
 
 /** 参照の差し替え候補1件 */
 export type AssetCandidate = {
@@ -543,6 +579,11 @@ export type InspectorResponse = {
 /** `POST /api/jobs` の apply-edit ジョブの edits[] */
 export type PropertyEdit = {
   componentIndex: number;
+  /**
+   * その添字にあるはずの型（`ComponentDetail.typeId`をそのまま送り返す）。**必須**（D24）。
+   * backendのzodも必須にしてあるので、**省略すると400になる**
+   */
+  expectedTypeId: string;
   path: string;
   type: string;
   value: string;

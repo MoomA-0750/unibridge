@@ -12,7 +12,8 @@
     "dockview-react": "^7.0.4",
     "next": "16.2.12",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "@unibridge/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20",

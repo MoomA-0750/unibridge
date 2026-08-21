@@ -33,6 +33,7 @@ import type {
   VpmStatusResponse,
   VpmToolsResponse,
 } from "./types";
+import type { ComponentTypeCatalog } from "@unibridge/shared";
 
 /**
  * backendのAPIクライアント。
@@ -579,6 +580,88 @@ export function submitApplyEditJob(
       edits,
       scenePath,
       prefabPath,
+      label,
+    }),
+  });
+}
+
+/**
+ * 付けられるコンポーネントの一覧を作るジョブを投入する（Unity起動を伴う）。
+ *
+ * **開くたびに呼ぶものではない。** 中身が変わるのはプロジェクトに入っている
+ * パッケージが変わったときだけなので、必要になったときに1度だけ作って使い回す。
+ */
+export function submitComponentTypesJob(): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "component-types" }),
+  });
+}
+
+/**
+ * 作ってある一覧を取る。**404は「まだ一度も作っていない」**なので、
+ * 呼び出し側は `submitComponentTypesJob()` を投げてから取り直す。
+ */
+export function fetchComponentTypes(): Promise<ComponentTypeCatalog> {
+  return request<ComponentTypeCatalog>("/api/component-types", {
+    cache: "no-store",
+  });
+}
+
+/**
+ * コンポーネントを1つ追加するジョブを投入する。
+ *
+ * **`typeId` は必ず `"Namespace.Type, AssemblyName"` の形**。単純名で指定すると
+ * 別のツールの同名の型を掴むことがある（実測で3組7件の衝突があった）。
+ */
+export function submitAddComponentJob(
+  targetId: string,
+  typeId: string,
+  scriptGuid?: string,
+  scenePath?: string,
+  /** 操作履歴に出す表示名 */
+  label?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "structural-edit",
+      op: "add-component",
+      targetId,
+      typeId,
+      scriptGuid,
+      scenePath,
+      label,
+    }),
+  });
+}
+
+/**
+ * コンポーネントを1つ取り外すジョブを投入する。
+ *
+ * **取り外せるとは限らない。** 依存されている場合はUnityが断り、
+ * 結果は `GET /api/structural-edit/result` に `ok=false` と理由のコードで返る
+ * （ジョブ自体は成功する。落ちたのか断られたのかを区別するため）。
+ *
+ * `expectedTypeId` は `ComponentDetail.typeId` をそのまま渡す（D24）。
+ */
+export function submitRemoveComponentJob(
+  targetId: string,
+  componentIndex: number,
+  expectedTypeId: string,
+  scenePath?: string,
+  /** 操作履歴に出す表示名 */
+  label?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "structural-edit",
+      op: "remove-component",
+      targetId,
+      componentIndex,
+      expectedTypeId,
+      scenePath,
       label,
     }),
   });

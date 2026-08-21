@@ -61,6 +61,21 @@ export type HistoryDetail =
       instanceId: string;
       assetId: string;
     }
+  | {
+      /** コンポーネントを1つ足した */
+      kind: "add-component";
+      targetId: string;
+      /** `"Ns.Type, Asm"`。表示名はfrontendが型IDの前半から作る */
+      typeId: string;
+    }
+  | {
+      /** コンポーネントを1つ外した */
+      kind: "remove-component";
+      targetId: string;
+      componentIndex: number;
+      /** 外した型。**添字だけだと後から何を外したのか分からない** */
+      expectedTypeId: string;
+    }
   | { kind: "upload-execute"; buildTargets: string[] }
   | {
       kind: "history-revert";
@@ -193,7 +208,11 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
   switch (data.name) {
     case "apply-edit":
     case "structural-edit":
-      return data.prefabPath ?? data.scenePath ?? null;
+      // 付け外し（add/remove-component）はシーンのみなので prefabPath を持たない。
+      // 持っている op だけ見るために in で確かめる
+      return (
+        ("prefabPath" in data ? data.prefabPath : undefined) ?? data.scenePath ?? null
+      );
     case "upload-execute":
       // 成功時に blueprintId をシーンへ書き込む（見落としやすい副作用）
       return data.scenePath ?? null;
@@ -235,6 +254,19 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
             kind: "revert-removed-component",
             instanceId: data.instanceId,
             assetId: data.assetId,
+          };
+        case "add-component":
+          return {
+            kind: "add-component",
+            targetId: data.targetId,
+            typeId: data.typeId,
+          };
+        case "remove-component":
+          return {
+            kind: "remove-component",
+            targetId: data.targetId,
+            componentIndex: data.componentIndex,
+            expectedTypeId: data.expectedTypeId,
           };
       }
       return null;

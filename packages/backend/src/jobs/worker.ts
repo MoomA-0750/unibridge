@@ -13,16 +13,201 @@ import {
   finishHistoryEntry,
   revertToEntry,
 } from "../history/store.js";
-import { pushLog, reportLog, type LogLevel, type LogSource } from "../logs/bus.js";
+import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
+import { CodedError } from "../api-errors.js";
 import { QUEUE_NAME } from "./queue.js";
 import { poseArgs } from "./types.js";
-import type { AnyJobData, JobName } from "./types.js";
+import type { AnyJobData, JobName, StructuralEditJobData } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 
 // ---------------------------------------------------------------------------
 // BullMQ ワーカー：ジョブを順番に処理する
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 構造的な変更 → Unity側メソッドの対応表（D2）
+//
+// 以前はここが `if (op === …) else if (op === …)` の連鎖で、opを1つ増やすたびに
+// 30行伸びていた。opは今回で6つになる。**表にすると、どのopがPrefabモードに
+// 対応していないのかが一目で分かる**（`prefab: null`）。
+//
+// 引数の組み立てで共通して効いている決まりごと:
+//   空文字を引数の**値**として渡すとWindowsの引数変換で消え、次の引数を値として
+//   読んでしまう。Prefabのルートは "" で表すので、**フラグごと省略する**
+//   （inspector-dump・apply-editと同じ理由）。
+// ---------------------------------------------------------------------------
+
+type UnityJobSpec = { executeMethod: string; extraArgs: string[] };
+
+/** その op のUnity側メソッド。`prefab` が null なら Prefabモード未対応 */
+type StructuralEditEntry = {
+  scene: (d: StructuralEditJobData) => UnityJobSpec;
+  prefab: ((d: StructuralEditJobData) => UnityJobSpec) | null;
+};
+
+const STRUCTURAL_EDIT_OPS: Record<StructuralEditJobData["op"], StructuralEditEntry> = {
+  "add-prefab": {
+    scene: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "add-prefab" }>;
+      return {
+        executeMethod: "UnibridgeTools.AddPrefabInstance",
+        extraArgs: [
+          "-parentId", a.parentId,
+          "-addPrefabPath", a.addPrefabPath,
+          ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
+        ],
+      };
+    },
+    prefab: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "add-prefab" }>;
+      return {
+        executeMethod: "UnibridgeTools.AddPrefabInstanceToPrefab",
+        extraArgs: [
+          "-prefabPath", a.prefabPath!,
+          ...(a.parentId ? ["-parentPath", a.parentId] : []),
+          "-addPrefabPath", a.addPrefabPath,
+        ],
+      };
+    },
+  },
+  "delete-gameobject": {
+    scene: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "delete-gameobject" }>;
+      return {
+        executeMethod: "UnibridgeTools.DeleteGameObject",
+        extraArgs: [
+          "-targetId", a.targetId,
+          ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
+        ],
+      };
+    },
+    // 削除ではルート（""）は拒否対象。省略した結果Unity側が
+    // 「ルート自身は削除できません」を返す形になる
+    prefab: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "delete-gameobject" }>;
+      return {
+        executeMethod: "UnibridgeTools.DeleteGameObjectInPrefab",
+        extraArgs: [
+          "-prefabPath", a.prefabPath!,
+          ...(a.targetId ? ["-targetPath", a.targetId] : []),
+        ],
+      };
+    },
+  },
+  "revert-removed-gameobject": {
+    scene: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "revert-removed-gameobject" }>;
+      return {
+        executeMethod: "UnibridgeTools.RevertRemovedGameObjectInScene",
+        extraArgs: [
+          "-instanceId", a.instanceId,
+          "-assetId", a.assetId,
+          ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
+        ],
+      };
+    },
+    prefab: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "revert-removed-gameobject" }>;
+      return {
+        executeMethod: "UnibridgeTools.RevertRemovedGameObjectInPrefab",
+        extraArgs: [
+          "-prefabPath", a.prefabPath!,
+          ...(a.instanceId ? ["-instancePath", a.instanceId] : []),
+          "-assetId", a.assetId,
+        ],
+      };
+    },
+  },
+  "revert-removed-component": {
+    scene: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "revert-removed-component" }>;
+      return {
+        executeMethod: "UnibridgeTools.RevertRemovedComponentInScene",
+        extraArgs: [
+          "-instanceId", a.instanceId,
+          "-assetId", a.assetId,
+          ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
+        ],
+      };
+    },
+    prefab: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "revert-removed-component" }>;
+      return {
+        executeMethod: "UnibridgeTools.RevertRemovedComponentInPrefab",
+        extraArgs: [
+          "-prefabPath", a.prefabPath!,
+          ...(a.instanceId ? ["-instancePath", a.instanceId] : []),
+          "-assetId", a.assetId,
+        ],
+      };
+    },
+  },
+  // 付け外しは**まずシーンのみ**。Prefabアセット側は後回し（D2）
+  "add-component": {
+    scene: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "add-component" }>;
+      return {
+        executeMethod: "UnibridgeTools.AddComponentToGameObject",
+        extraArgs: [
+          "-targetId", a.targetId,
+          "-typeId", a.typeId,
+          ...(a.scriptGuid ? ["-scriptGuid", a.scriptGuid] : []),
+          ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
+        ],
+      };
+    },
+    prefab: null,
+  },
+  "remove-component": {
+    scene: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "remove-component" }>;
+      return {
+        executeMethod: "UnibridgeTools.RemoveComponentFromGameObject",
+        extraArgs: [
+          "-targetId", a.targetId,
+          "-componentIndex", String(a.componentIndex),
+          // 添字だけでなく型も送る（D24）。食い違えば stale_view で拒否される
+          "-expectedTypeId", a.expectedTypeId,
+          ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
+        ],
+      };
+    },
+    prefab: null,
+  },
+};
+
+/**
+ * 「画面の一覧が古い」だけは、Unityの生の失敗ではなく**コード付きのエラー**に直す（D24）。
+ *
+ * componentIndex は誰も何もしていなくてもずれるので、これは壊れたときではなく
+ * **通常運転で起きる**。ログに `System.Exception: stale_view: …` と出るだけでは、
+ * 画面は「Unityで何かが失敗した」としか言えず、ユーザーは打つ手が分からない。
+ *
+ * **`stale_view:` という前置きはC#側との取り決め**
+ * （`UnibridgeComponents.cs` の `ResolveComponentAt`）。片方だけ変えないこと。
+ */
+async function runUnityJobMappingStaleView(
+  spec: UnityJobSpec,
+  onLog: OnLog
+): Promise<void> {
+  try {
+    await runUnityJob(spec, onLog);
+  } catch (e) {
+    if (e instanceof Error && e.message.includes("stale_view:")) {
+      throw new CodedError("stale_view", {});
+    }
+    throw e;
+  }
+}
+
+function buildStructuralEditJob(data: StructuralEditJobData): UnityJobSpec {
+  const entry = STRUCTURAL_EDIT_OPS[data.op];
+  const wantsPrefab = "prefabPath" in data && Boolean(data.prefabPath);
+  if (!wantsPrefab) return entry.scene(data);
+  if (!entry.prefab) throw new CodedError("prefab_mode_unsupported", { op: data.op });
+  return entry.prefab(data);
+}
 
 /**
  * ジョブの種類を、ログパネルの絞り込みで使う出どころに割り当てる。
@@ -218,7 +403,7 @@ export function startWorker() {
             const editsPath = path.join(config.screenshotDir, "edits.json");
             fs.writeFileSync(editsPath, JSON.stringify({ edits: job.data.edits }));
 
-            await runUnityJob(
+            await runUnityJobMappingStaleView(
               job.data.prefabPath
                 ? {
                     executeMethod: "UnibridgeTools.ApplyPrefabGameObjectEdit",
@@ -243,6 +428,20 @@ export function startWorker() {
             break;
           }
 
+          case "component-types": {
+            // 前回の結果を消してから走る（structural-editと同じ理由。
+            // 残っていると、今回が失敗しても前回の一覧を今回のものとして読む）
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            fs.rmSync(path.join(config.screenshotDir, "component-types.json"), {
+              force: true,
+            });
+            await runUnityJob(
+              { executeMethod: "UnibridgeTools.ListComponentTypes", idempotent: true },
+              onLog
+            );
+            break;
+          }
+
           case "structural-edit": {
             // **前回の結果を必ず消してから走る。** 残っていると、今回が失敗しても
             // frontendが前回の結果を今回のものとして読む（Quest対応で実際に
@@ -252,90 +451,7 @@ export function startWorker() {
               force: true,
             });
 
-            // 空文字を引数の値として渡すとWindowsの引数変換で消え、次の引数を値として
-            // 読んでしまうため、Prefabルート（""）はフラグごと省略する
-            // （inspector-dump・apply-editと同じ理由）
-            const data = job.data;
-            let unityJob: { executeMethod: string; extraArgs: string[] };
-
-            if (data.op === "add-prefab") {
-              unityJob = data.prefabPath
-                ? {
-                    executeMethod: "UnibridgeTools.AddPrefabInstanceToPrefab",
-                    extraArgs: [
-                      "-prefabPath", data.prefabPath,
-                      ...(data.parentId ? ["-parentPath", data.parentId] : []),
-                      "-addPrefabPath", data.addPrefabPath,
-                    ],
-                  }
-                : {
-                    executeMethod: "UnibridgeTools.AddPrefabInstance",
-                    extraArgs: [
-                      "-parentId", data.parentId,
-                      "-addPrefabPath", data.addPrefabPath,
-                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
-                    ],
-                  };
-            } else if (data.op === "delete-gameobject") {
-              unityJob = data.prefabPath
-                ? {
-                    executeMethod: "UnibridgeTools.DeleteGameObjectInPrefab",
-                    // 削除ではルート（""）は拒否対象。省略した結果Unity側が
-                    // 「ルート自身は削除できません」を返す形になる
-                    extraArgs: [
-                      "-prefabPath", data.prefabPath,
-                      ...(data.targetId ? ["-targetPath", data.targetId] : []),
-                    ],
-                  }
-                : {
-                    executeMethod: "UnibridgeTools.DeleteGameObject",
-                    extraArgs: [
-                      "-targetId", data.targetId,
-                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
-                    ],
-                  };
-            } else if (data.op === "revert-removed-component") {
-              // 隠していたコンポーネントを1件戻す（GameObject版と同じ引数の形）
-              unityJob = data.prefabPath
-                ? {
-                    executeMethod: "UnibridgeTools.RevertRemovedComponentInPrefab",
-                    extraArgs: [
-                      "-prefabPath", data.prefabPath,
-                      ...(data.instanceId ? ["-instancePath", data.instanceId] : []),
-                      "-assetId", data.assetId,
-                    ],
-                  }
-                : {
-                    executeMethod: "UnibridgeTools.RevertRemovedComponentInScene",
-                    extraArgs: [
-                      "-instanceId", data.instanceId,
-                      "-assetId", data.assetId,
-                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
-                    ],
-                  };
-            } else {
-              // 隠していたGameObjectを1件戻す。Prefabモードではインスタンスのルート自身を
-              // ""で表すので、他の操作と同じくフラグごと省略する
-              unityJob = data.prefabPath
-                ? {
-                    executeMethod: "UnibridgeTools.RevertRemovedGameObjectInPrefab",
-                    extraArgs: [
-                      "-prefabPath", data.prefabPath,
-                      ...(data.instanceId ? ["-instancePath", data.instanceId] : []),
-                      "-assetId", data.assetId,
-                    ],
-                  }
-                : {
-                    executeMethod: "UnibridgeTools.RevertRemovedGameObjectInScene",
-                    extraArgs: [
-                      "-instanceId", data.instanceId,
-                      "-assetId", data.assetId,
-                      ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
-                    ],
-                  };
-            }
-
-            await runUnityJob(unityJob, onLog);
+            await runUnityJobMappingStaleView(buildStructuralEditJob(job.data), onLog);
             break;
           }
 

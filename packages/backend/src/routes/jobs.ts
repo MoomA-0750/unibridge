@@ -66,6 +66,31 @@ const structuralEditSchema = z.discriminatedUnion("op", [
   }),
   z.object({
     name: z.literal("structural-edit"),
+    op: z.literal("add-component"),
+    targetId: z.string().min(1),
+    // **単純名は受け付けない**（"Ns.Type, Asm" の形）。単純名が衝突している
+    // Componentが3組7件あり、先勝ちで引くと別のツールの型を掴む（実測 F6）
+    typeId: z.string().min(1).refine((v) => v.includes(","), {
+      message: 'typeId must be "Namespace.Type, AssemblyName"',
+    }),
+    scriptGuid: z.string().optional(),
+    scenePath: z.string().optional(),
+    // 付け外しはまだシーンのみ。**受け取ってから断るのではなく型で持たない**
+    label: historyLabel,
+  }),
+  z.object({
+    name: z.literal("structural-edit"),
+    op: z.literal("remove-component"),
+    targetId: z.string().min(1),
+    componentIndex: z.number().int().min(0),
+    // 添字と一緒に必ず型を送る（D24）。**optionalにしない**——
+    // 送り忘れた経路だけが黙って古い危ない挙動に戻る、という塞ぎ方をしないため
+    expectedTypeId: z.string().min(1),
+    scenePath: z.string().optional(),
+    label: historyLabel,
+  }),
+  z.object({
+    name: z.literal("structural-edit"),
     op: z.literal("revert-removed-gameobject"),
     // Prefabモードではインスタンスのルート自身を""で表すため空文字も許容する
     instanceId: z.string(),
@@ -103,12 +128,18 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     prefabPath: z.string().optional(),
   }),
   z.object({
+    // 入力は無い。中身が変わるのはパッケージの追加・更新のときだけ
+    name: z.literal("component-types"),
+  }),
+  z.object({
     name: z.literal("apply-edit"),
     targetId: z.string(),
     scenePath: z.string().optional(),
     prefabPath: z.string().optional(),
     edits: z.array(z.object({
       componentIndex: z.number().int().min(0),
+      // @see PropertyEdit.expectedTypeId（D24）。必須
+      expectedTypeId: z.string().min(1),
       path: z.string().min(1),
       type: z.string().min(1),
       value: z.string(),

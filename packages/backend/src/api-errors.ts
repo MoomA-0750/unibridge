@@ -25,6 +25,12 @@ export type ApiErrorCode =
   | "hierarchy_not_dumped"
   | "inspector_not_dumped"
   | "structural_edit_no_result"
+  | "stale_view"
+  | "component_required_by"
+  | "component_not_removable"
+  | "component_remove_refused"
+  | "prefab_mode_unsupported"
+  | "component_types_not_listed"
   | "parse_failed"
   | "history_snapshot_missing"
   | "unknown_phase"
@@ -81,6 +87,19 @@ export type ApiErrorCode =
 export type ApiErrorParams = Record<string, string | number>;
 
 const MESSAGES: Record<ApiErrorCode, string> = {
+  // 画面が持っている一覧と、Unity側の現物が食い違っている（D24）。
+  // componentIndex は誰も何もしていなくてもずれるので、**通常運転で起きる**。
+  // 「壊れた」ではなく「取り直して」と読める文面にする
+  stale_view: "The view is out of date. Reload the inspector and try again.",
+  // 取り外そうとしたコンポーネントに、他のコンポーネントが依存している。
+  // params.by に依存している側の名前が入る（Unityが出した文言から取る）
+  component_required_by: "Another component depends on this one.",
+  component_not_removable: "This component cannot be removed.",
+  // Unityは断ったが、こちらが理由を型に落とせなかった。params.message に原文
+  component_remove_refused: "Unity refused to remove this component.",
+  // その操作はまだPrefabアセット側に対応していない（付け外しはシーンのみ）
+  prefab_mode_unsupported: "This operation is not available in prefab mode yet.",
+  component_types_not_listed: "The component catalog has not been built yet.",
   project_not_selected: "No project is selected",
   project_not_found: "Project not found",
   project_not_open: "The project is not open",
