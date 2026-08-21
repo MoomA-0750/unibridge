@@ -80,12 +80,16 @@ export type ComponentTypeCatalog = {
 export type ReferenceKind = "" | "asset" | "scene";
 
 /**
- * 参照を外すときに送る値。**空文字は使わない**。
+ * 参照を外すときに送る値の型。**空文字は使わない**。
  *
  * 空文字を「外す」の意味にすると、値の組み立てを間違えた経路が黙って参照を
  * 消していき、**外したのかバグなのかを後から区別できない**（findings F16-3）。
+ *
+ * **実体（文字列そのもの）はここに置けない。** このパッケージは `.d.ts` 1本で、
+ * 実行時には何も存在しないため、`const` を書くと import した瞬間に落ちる。
+ * 値は `packages/frontend/lib/types.ts` の `NONE_REFERENCE` にある。
  */
-export const NONE_REFERENCE = "(None)";
+export type NoneReference = "(None)";
 
 // -----------------------------------------------------------------------------
 // コンポーネントの取り外しが断られたときの理由（D5'）

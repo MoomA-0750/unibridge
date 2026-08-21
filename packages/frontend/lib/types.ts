@@ -5,7 +5,11 @@
  * 書かれた既存の型で、必要になったときに移す。
  */
 
-import type { ReferenceKind } from "@unibridge/shared";
+import type {
+  ComponentRemovalFailureCode,
+  NoneReference,
+  ReferenceKind,
+} from "@unibridge/shared";
 
 /** `GET /api/projects` の projects[] / `GET /api/projects/current` の current */
 export type Project = {
@@ -545,6 +549,15 @@ export type ComponentDetail = {
 export const ARRAY_INSERT = "ArrayInsert";
 export const ARRAY_DELETE = "ArrayDelete";
 
+/**
+ * 参照を外すときに送る値（D16）。**空文字は使わない**——
+ * 空文字を「外す」の意味にすると、値の組み立てを間違えた経路が黙って参照を
+ * 消していき、外したのかバグなのかを後から区別できない。
+ *
+ * Unity側（`ResolveReference`）と揃っている文字列。片方だけ変えないこと。
+ */
+export const NONE_REFERENCE: NoneReference = "(None)";
+
 /** 参照の差し替え候補1件 */
 export type AssetCandidate = {
   /** 編集値そのもの（`GUID:localFileId`） */
@@ -655,6 +668,40 @@ export type StructuralEditResult = {
   restoredFound: boolean;
   /** コンポーネントを戻したときのみ。戻した先のGameObjectの名前 */
   restoredOnName: string;
+
+  // --- コンポーネントの追加・取り外し（L1）のみ ---
+  /** 対象コンポーネントの型ID（`"Ns.Type, Asm"`） */
+  componentTypeId?: string;
+  /** 画面に出す名前（型の単純名） */
+  componentLabel?: string;
+  /**
+   * 追加のみ。Inspectorで開く添字。**末尾とは限らない**——
+   * `[RequireComponent]` で複数生えることがあるので、Unityが実体を
+   * `Array.IndexOf` で探して返す。取れなければ -1
+   */
+  newComponentIndex?: number;
+  /**
+   * 追加のみ。`[RequireComponent]` で一緒に生えたものの名前。
+   * **頼んでいないものが増えたら必ず出す**
+   */
+  alsoAdded?: string[];
+  /**
+   * 追加のみ。`Reset()` を呼べたか。
+   *
+   * **trueでも「既定値が入った」を意味しない。** 拡張によっては
+   * 「Inspectorから足されたときだけ初期化する」と決めており、
+   * プログラムから足した場合は既定値を入れない（findings F15-4）
+   */
+  resetInvoked?: boolean;
+  /**
+   * 取り外しのみ。断られた理由のコード。空なら成功。
+   * **`ok=false` でもジョブは成功している**（落ちたのか断られたのかを区別するため）
+   */
+  failureCode?: ComponentRemovalFailureCode | "";
+  /** `required_by` のとき、依存している側の名前 */
+  failureBy?: string[];
+  /** Unityが実際に出した文言（理由を型に落とせなかった場合の手がかり） */
+  failureMessage?: string;
 };
 
 // ---------------------------------------------------------------------------

@@ -1,13 +1,16 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AssetCandidateGroup,
   ComponentDetail,
+  GameObjectNode,
   InspectorResponse,
   PropertyEdit,
   PropertyEntry,
 } from "@/lib/types";
+import { ARRAY_DELETE, ARRAY_INSERT, NONE_REFERENCE } from "@/lib/types";
+import type { ComponentTypeEntry } from "@unibridge/shared";
 import {
   AXIS_LABELS,
   SCALAR_NUMBER_TYPES,
@@ -130,6 +133,293 @@ function ObjectReferenceInput({
   );
 }
 
+/**
+ * Hierarchyのツリーを平坦にして、シーン内参照の候補にする（D16）。
+ *
+ * `path` を `Plum/Armature/Hips` の形にするのは、**同名のGameObjectが
+ * いくらでもある**ため（`Skirt_1_L` のようなボーンは左右・階層で重複する）。
+ * 名前だけの一覧では選び分けられない。
+ */
+function flattenNodes(
+  roots: GameObjectNode[],
+): { id: string; name: string; path: string }[] {
+  const out: { id: string; name: string; path: string }[] = [];
+  const walk = (nodes: GameObjectNode[], prefix: string) => {
+    for (const n of nodes) {
+      const path = prefix ? `${prefix}/${n.name}` : n.name;
+      out.push({ id: n.id, name: n.name, path });
+      if (n.children.length > 0) walk(n.children, path);
+    }
+  };
+  walk(roots, "");
+  return out;
+}
+
+/**
+ * `m_objects.Array.data[3]` から `3` を取る。
+ * 取れない場合は 0（**呼び出し側は要素の行にだけ出しているので、
+ * ここに来る path は必ず添字を持っている**）。
+ */
+function arrayElementIndex(path: string): number {
+  const m = /\[(\d+)\]$/.exec(path);
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * 取り外しは**2段階**。
+ *
+ * 削除と同じ扱いにしてある——押し間違えたときに戻す手段が
+ * 「履歴からファイルごと巻き戻す」しかないため。
+ * 構えた状態は他の場所へ移ると消える（`key` の付け替え）。
+ */
+function RemoveComponentButton({
+  disabled,
+  onRemove,
+}: {
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  const t = useT();
+  const [armed, setArmed] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className={armed ? styles.inspectorMinorButtonArmed : styles.inspectorMinorButton}
+      disabled={disabled}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onRemove();
+        } else {
+          setArmed(true);
+        }
+      }}
+      onBlur={() => setArmed(false)}
+    >
+      {armed ? t("inspector.remove_component_confirm") : t("inspector.remove_component")}
+    </button>
+  );
+}
+
+/**
+ * Add Component。**平坦なリスト＋絞り込み**（D1）。
+ *
+ * ツリーにしないのは、`[AddComponentMenu]` のパスで木を組むと
+ * Unity本体のフォールバック規則を再実装することになるから。実測では
+ * 一覧に出る388件のうち285件がそもそも属性を持っていなかった。
+ *
+ * 一覧はUnityを1往復して作るので、**開いた時点では作らない**。
+ * 「追加」を開いたときに初めて用意する。
+ */
+function AddComponentBox({
+  disabled,
+  onAdd,
+}: {
+  disabled: boolean;
+  onAdd: (entry: ComponentTypeEntry) => void;
+}) {
+  const t = useT();
+  const { componentCatalog, catalogLoading, catalogError, ensureComponentCatalog } =
+    useHierarchy();
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+
+  const openBox = () => {
+    setOpen(true);
+    void ensureComponentCatalog();
+  };
+
+  if (!open) {
+    return (
+      <div className={styles.addComponentBox}>
+        <button
+          type="button"
+          className={styles.uploadButton}
+          disabled={disabled}
+          onClick={openBox}
+        >
+          {t("inspector.add_component")}
+        </button>
+      </div>
+    );
+  }
+
+  const all = componentCatalog?.types ?? [];
+  const q = normalizeForSearch(filter.trim());
+  // 絞り込みは**表示名だけでなく型IDまで**見る。同名のコンポーネントが
+  // 別パッケージにあるとき、どちらなのかは名前空間でしか区別できない
+  const filtered = q
+    ? all.filter(
+        (e) =>
+          normalizeForSearch(e.label).includes(q) ||
+          normalizeForSearch(e.group).includes(q) ||
+          normalizeForSearch(e.fullName).includes(q),
+      )
+    : all;
+
+  return (
+    <div className={styles.addComponentBox}>
+      <input
+        type="text"
+        data-search
+        className={styles.inspectorRefFilter}
+        placeholder={t("inspector.add_component_search")}
+        value={filter}
+        disabled={disabled}
+        autoFocus
+        onChange={(e) => setFilter(e.target.value)}
+        onKeyDown={stopEnterPropagation}
+      />
+
+      {catalogLoading && (
+        <span className={styles.inspectorRefNote}>
+          {t("inspector.add_component_loading")}
+        </span>
+      )}
+      {catalogError ? (
+        <ErrorNotice error={catalogError} onRetry={() => void ensureComponentCatalog(true)} />
+      ) : null}
+
+      {componentCatalog && (
+        <>
+          <span className={styles.inspectorRefNote}>
+            {t("inspector.add_component_count", {
+              shown: filtered.length,
+              total: all.length,
+            })}
+            {componentCatalog.excluded.length > 0 && (
+              // **落としたものの件数を必ず出す**（D23）。
+              // 「なぜあれが出ないのか」を後から調べられないと、
+              // パッケージ更新で静かに消えたときに気づけない
+              <>
+                {" / "}
+                {t("inspector.add_component_excluded", {
+                  count: componentCatalog.excluded.length,
+                })}
+              </>
+            )}
+          </span>
+
+          <div className={styles.addComponentList}>
+            {filtered.length === 0 && (
+              <span className={styles.inspectorRefNote}>
+                {t("inspector.add_component_none")}
+              </span>
+            )}
+            {filtered.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={styles.addComponentItem}
+                disabled={disabled}
+                title={entry.id}
+                onClick={() => {
+                  setOpen(false);
+                  setFilter("");
+                  onAdd(entry);
+                }}
+              >
+                <span>
+                  {entry.label}
+                  {entry.requires.length > 0 && (
+                    // 頼んでいないものが一緒に生えることを**押す前に**出す
+                    <span className={styles.addComponentGroup}>
+                      {" "}
+                      {t("inspector.add_component_requires", {
+                        list: entry.requires.join(", "),
+                      })}
+                    </span>
+                  )}
+                </span>
+                <span className={styles.addComponentGroup}>{entry.group}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * シーンの中のオブジェクトへの参照（D16）。
+ *
+ * **アセットの差し替えとは選び方が違う。** 候補はダンプに同梱されておらず、
+ * frontendが既に持っているHierarchyのツリーそのものが候補になる
+ * （同じものを2つ持たない）。
+ *
+ * 「参照を外す」は `(None)` という**明示的な値**で送る。空文字を「外す」に
+ * 割り当てると、値の組み立てを間違えた経路が黙って参照を消していき、
+ * 外したのかバグなのかを後から区別できない。
+ */
+function SceneReferenceInput({
+  prop,
+  current,
+  emit,
+  disabled,
+  nodes,
+}: {
+  prop: PropertyEntry;
+  current: string;
+  emit: (value: string) => void;
+  disabled: boolean;
+  /** Hierarchyを平坦にしたもの（id と名前） */
+  nodes: { id: string; name: string; path: string }[];
+}) {
+  const t = useT();
+  const [filter, setFilter] = useState("");
+
+  const q = normalizeForSearch(filter.trim());
+  const filtered = q
+    ? nodes.filter((n) => normalizeForSearch(n.path).includes(q))
+    : nodes;
+
+  // 現在値がツリーに見つからないことがある（参照先が別のシーンにある等）。
+  // **選択肢から消さない**——開いた瞬間に別の値へ化けるのを防ぐ
+  const currentMissing =
+    current !== "" && current !== NONE_REFERENCE && !filtered.some((n) => n.id === current);
+
+  return (
+    <span className={styles.inspectorRefRow}>
+      <input
+        type="text"
+        data-search
+        className={styles.inspectorRefFilter}
+        placeholder={t("inspector.scene_ref_pick")}
+        value={filter}
+        disabled={disabled}
+        onChange={(e) => setFilter(e.target.value)}
+        onKeyDown={stopEnterPropagation}
+      />
+      <select
+        className={styles.inspectorEditInput}
+        value={current}
+        disabled={disabled}
+        onChange={(e) => emit(e.target.value)}
+        onKeyDown={stopEnterPropagation}
+      >
+        {current === "" && (
+          <option value="" disabled>
+            (None)
+          </option>
+        )}
+        {currentMissing && (
+          <option value={current}>
+            {t("inspector.scene_ref_current", { name: prop.value })}
+          </option>
+        )}
+        <option value={NONE_REFERENCE}>{t("inspector.scene_ref_none")}</option>
+        {filtered.map((n) => (
+          <option key={n.id} value={n.id} title={n.path}>
+            {n.path}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
 function PropertyInput({
   prop,
   componentIndex,
@@ -137,14 +427,17 @@ function PropertyInput({
   onChange,
   disabled,
   candidates,
+  sceneNodes,
 }: {
   prop: PropertyEntry;
   componentIndex: number;
   pendingValue: string | undefined;
   onChange: (componentIndex: number, path: string, type: string, value: string) => void;
   disabled: boolean;
-  /** 参照先の型名 → 差し替え候補 */
+  /** 参照先の型名 → 差し替え候補（アセット側） */
   candidates: Map<string, AssetCandidateGroup>;
+  /** Hierarchyを平坦にしたもの（シーン内参照の候補） */
+  sceneNodes: { id: string; name: string; path: string }[];
 }) {
   const { path, type } = prop;
   // 編集の初期値は必ずeditValue（フル精度）を使う。表示用のvalueは丸めてあるので、
@@ -165,6 +458,18 @@ function PropertyInput({
   }
 
   if (type === "ObjectReference") {
+    // 参照先がシーンの中かアセットかで選び方が変わる（D16）
+    if (prop.refKind === "scene") {
+      return (
+        <SceneReferenceInput
+          prop={prop}
+          current={pendingValue ?? prop.editValue ?? ""}
+          emit={emit}
+          disabled={disabled}
+          nodes={sceneNodes}
+        />
+      );
+    }
     return (
       <ObjectReferenceInput
         prop={prop}
@@ -329,6 +634,10 @@ function InspectorView({
   onChange,
   onSubmit,
   disabled,
+  sceneNodes,
+  onRemoveComponent,
+  onArrayOp,
+  openComponentIndex,
 }: {
   detail: InspectorResponse;
   pendingEdits: Map<string, PropertyEdit>;
@@ -336,6 +645,20 @@ function InspectorView({
   /** 入力欄でEnterを押したときの保存 */
   onSubmit: () => void;
   disabled: boolean;
+  /** Hierarchyを平坦にしたもの（シーン内参照の候補） */
+  sceneNodes: { id: string; name: string; path: string }[];
+  /** コンポーネントを取り外す（断られることがある） */
+  onRemoveComponent: (componentIndex: number, expectedTypeId: string) => void;
+  /** 配列・リストの要素を増減する。**溜めずにその場で保存される** */
+  onArrayOp: (
+    componentIndex: number,
+    expectedTypeId: string,
+    arrayPath: string,
+    op: typeof ARRAY_INSERT | typeof ARRAY_DELETE,
+    index?: number,
+  ) => void;
+  /** 追加直後に開いておく添字（Unityが実体から取ったもの） */
+  openComponentIndex: number | null;
 }) {
   const t = useT();
   // 開いている配列のキー（`${componentIndex}:${path}`）。
@@ -372,6 +695,7 @@ function InspectorView({
         onChange={onChange}
         disabled={disabled}
         candidates={candidates}
+        sceneNodes={sceneNodes}
       />
     ) : (
       prop.value
@@ -425,8 +749,26 @@ function InspectorView({
     >
       <p className={styles.inspectorTitle}>{detail.name}</p>
       {detail.components.map((comp: ComponentDetail, componentIndex) => (
-        <div key={componentIndex} className={styles.inspectorComponent}>
-          <p className={styles.inspectorComponentType}>{comp.type}</p>
+        <div
+          key={componentIndex}
+          className={styles.inspectorComponent}
+          // 追加直後のコンポーネントへスクロールする。**末尾とは限らない**ので、
+          // Unityが返した添字（実体をIndexOfで探したもの）で合わせる
+          ref={
+            componentIndex === openComponentIndex
+              ? (el) => el?.scrollIntoView({ block: "nearest" })
+              : undefined
+          }
+        >
+          <div className={styles.inspectorComponentHead}>
+            <span className={styles.inspectorComponentType}>{comp.type}</span>
+            {comp.removable && comp.typeId && (
+              <RemoveComponentButton
+                disabled={disabled}
+                onRemove={() => onRemoveComponent(componentIndex, comp.typeId!)}
+              />
+            )}
+          </div>
           <table className={styles.inspectorTable}>
             <tbody>
               {groupProperties(comp.properties).map((group) => {
@@ -462,6 +804,25 @@ function InspectorView({
                       </td>
                       <td className={styles.inspectorPropValue}>
                         {renderValue(group.parent, componentIndex)}
+                        {group.parent.isArray && comp.typeId && (
+                          <button
+                            type="button"
+                            className={styles.inspectorMinorButton}
+                            disabled={disabled}
+                            // 親行のクリックは開閉なので、ここで止める
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onArrayOp(
+                                componentIndex,
+                                comp.typeId!,
+                                group.parent.path,
+                                ARRAY_INSERT,
+                              );
+                            }}
+                          >
+                            {t("inspector.array_insert")}
+                          </button>
+                        )}
                       </td>
                     </tr>
 
@@ -492,6 +853,11 @@ function InspectorView({
                         >
                           <td
                             className={`${styles.inspectorPropName} ${styles.inspectorArrayElement}`}
+                            // 入れ子の深さは**データとして持っている**（F16-1）。
+                            // 字下げを名前の文字列に埋め込まない
+                            style={{
+                              paddingLeft: `${1.6 * (child.depth ?? 1)}em`,
+                            }}
                           >
                             {child.name}
                             {keptForEdit && (
@@ -504,6 +870,29 @@ function InspectorView({
                           </td>
                           <td className={styles.inspectorPropValue}>
                             {renderValue(child, componentIndex)}
+                            {/* 要素そのものの行にだけ「−」を出す（中の
+                                フィールドには出さない）。添字は path の
+                                `Array.data[n]` から取る */}
+                            {group.parent.isArray &&
+                              comp.typeId &&
+                              (child.depth ?? 1) === 1 && (
+                                <button
+                                  type="button"
+                                  className={styles.inspectorMinorButton}
+                                  disabled={disabled}
+                                  onClick={() =>
+                                    onArrayOp(
+                                      componentIndex,
+                                      comp.typeId!,
+                                      group.parent.path,
+                                      ARRAY_DELETE,
+                                      arrayElementIndex(child.path),
+                                    )
+                                  }
+                                >
+                                  {t("inspector.array_delete")}
+                                </button>
+                              )}
                           </td>
                         </tr>
                       ))}
@@ -534,7 +923,24 @@ export function InspectorPanel() {
     validationError,
     setValidationError,
     clearUnsavedEditBlocks,
+    roots,
+    addComponent,
+    removeComponent,
+    applyArrayOp,
+    componentBusy,
+    componentNotice,
+    componentError,
+    componentBlockReason,
+    openComponentIndex,
   } = useHierarchy();
+
+  /**
+   * シーン内参照の候補。**Hierarchyのツリーを平坦にしたもの**で、
+   * 候補を別に持たない（同じものを2つ持つと必ず食い違う）。
+   * `path` は `Plum/Armature/Hips` のような読める形にして、
+   * 同名のGameObjectが複数あっても選び分けられるようにする
+   */
+  const sceneNodes = useMemo(() => flattenNodes(roots ?? []), [roots]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
@@ -613,6 +1019,13 @@ export function InspectorPanel() {
               onRetry={() => void selectNode(selectedNode)}
             />
           ) : null}
+          {componentBlockReason && (
+            <p className={styles.inspectorNotice}>{componentBlockReason}</p>
+          )}
+          {componentNotice && (
+            <p className={styles.inspectorNotice}>{componentNotice}</p>
+          )}
+          {componentError ? <ErrorNotice error={componentError} /> : null}
           {inspectorDetail && !inspectorRunning && (
             <>
               <InspectorView
@@ -620,7 +1033,19 @@ export function InspectorPanel() {
                 pendingEdits={pendingEdits}
                 onChange={handlePropertyChange}
                 onSubmit={() => void saveEdits()}
-                disabled={saving}
+                disabled={saving || componentBusy}
+                sceneNodes={sceneNodes}
+                onRemoveComponent={(i, typeId) => void removeComponent(i, typeId)}
+                onArrayOp={(i, typeId, path, op, index) =>
+                  void applyArrayOp(i, typeId, path, op, index)
+                }
+                openComponentIndex={openComponentIndex}
+              />
+              {/* Add Component は**プロパティの下**に置く。Unity本体と同じ位置で、
+                  「このGameObjectに足す」という関係が見た目のまとまりで分かる */}
+              <AddComponentBox
+                disabled={saving || componentBusy}
+                onAdd={(entry) => void addComponent(entry)}
               />
               {pendingEdits.size > 0 && (
                 // プロパティは数百行になることがあり、末尾に置いた保存ボタンは

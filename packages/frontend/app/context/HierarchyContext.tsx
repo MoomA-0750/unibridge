@@ -22,6 +22,10 @@ import {
   submitInspectorDumpJob,
   submitRevertRemovedComponentJob,
   submitRevertRemovedGameObjectJob,
+  fetchComponentTypes,
+  submitComponentTypesJob,
+  submitAddComponentJob,
+  submitRemoveComponentJob,
 } from "@/lib/api";
 import type {
   GameObjectNode,
@@ -34,6 +38,8 @@ import type {
   SceneEntry,
   StructuralEditResult,
 } from "@/lib/types";
+import { ARRAY_DELETE, ARRAY_INSERT } from "@/lib/types";
+import type { ComponentTypeCatalog, ComponentTypeEntry } from "@unibridge/shared";
 import { editKey, validateEdits } from "@/lib/inspector";
 import { useAutoPreview } from "./AutoPreviewContext";
 import { useHistory } from "./HistoryContext";
@@ -145,6 +151,19 @@ function useHierarchyState() {
   const [inspectorRunning, setInspectorRunning] = useState(false);
   const [inspectorError, setInspectorError] = useState<unknown>(null);
   const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
+
+  // --- コンポーネント（L1） ---
+  /** 付けられるコンポーネントの一覧。**一度取れたら使い回す**（作るのにUnityを1往復する） */
+  const [componentCatalog, setComponentCatalog] = useState<ComponentTypeCatalog | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<unknown>(null);
+  /** 追加・取り外し・配列の増減が走っている間（同時に走らせない） */
+  const [componentBusy, setComponentBusy] = useState(false);
+  const [componentNotice, setComponentNotice] = useState<string | null>(null);
+  const [componentError, setComponentError] = useState<unknown>(null);
+  const [componentBlockReason, setComponentBlockReason] = useState<string | null>(null);
+  /** 追加直後に開いておくコンポーネントの添字（Unityが実体から取ったもの） */
+  const [openComponentIndex, setOpenComponentIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   // 保存前の入力チェックに引っかかった理由。APIエラーとは別物なので
   // ErrorNoticeではなく保存ボタンの近くに出す
@@ -406,6 +425,274 @@ function useHierarchyState() {
       });
     });
     setInspectorDetail(await fetchInspector());
+  };
+
+  // ---------------------------------------------------------------------
+  // コンポーネント（L1）
+  //
+  // GameObjectの追加・削除と形は同じだが、**対象がツリーではなくInspectorの中**
+  // なので、取り直すのはHierarchyではなくInspectorだけでよい。
+  // ---------------------------------------------------------------------
+
+  /**
+   * 付けられるコンポーネントの一覧を用意する。
+   *
+   * **開くたびには作り直さない。** 中身が変わるのはプロジェクトに入っている
+   * パッケージが変わったときだけなので、一度取れたら使い回す
+   * （作るのにUnityを1往復するため）。`force` で作り直せる。
+   */
+  const ensureComponentCatalog = async (force = false) => {
+    if (catalogLoading) return;
+    if (componentCatalog && !force) return;
+
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      if (!force) {
+        try {
+          setComponentCatalog(await fetchComponentTypes());
+          return;
+        } catch {
+          // 404（まだ一度も作っていない）。作ってから取り直す
+        }
+      }
+      const job = await submitComponentTypesJob();
+      await awaitJobDone(job.id, "hierarchy.job.component_types_failed");
+      setComponentCatalog(await fetchComponentTypes());
+    } catch (e) {
+      setCatalogError(e);
+    } finally {
+      setCatalogLoading(false);
+    }
+  };
+
+  /**
+   * 選択中のGameObjectにコンポーネントを1つ足す。
+   *
+   * 足した後は **Inspectorを取り直してから** 追加された添字を開く。
+   * 添字はUnityが実体から `Array.IndexOf` で取ったものなので、
+   * 末尾とは限らない（`[RequireComponent]` で複数生えることがある）。
+   */
+  const addComponent = async (entry: ComponentTypeEntry) => {
+    if (!selectedNode || componentBusy) return;
+
+    // 未保存の編集を黙って捨てない（追加・削除と同じガード）。
+    // 追加後にInspectorを取り直すため、残っている変更は失われる
+    if (pendingEdits.size > 0) {
+      setComponentNotice(null);
+      setComponentError(null);
+      setComponentBlockReason(
+        t("hierarchy.unsaved.add_component", { count: pendingEdits.size }),
+      );
+      return;
+    }
+
+    setComponentBusy(true);
+    setComponentError(null);
+    setComponentNotice(null);
+    setComponentBlockReason(null);
+    try {
+      const job = await submitAddComponentJob(
+        selectedNode.id,
+        entry.id,
+        entry.scriptGuid || undefined,
+        dumpedScenePath ?? undefined,
+        t("hierarchy.component.add_job_label", {
+          name: selectedNode.name,
+          type: entry.label,
+        }),
+      );
+      await awaitJobDone(job.id, "hierarchy.job.add_component_failed");
+      const result = await fetchStructuralEditResult();
+
+      await runInspectorDump(selectedNode.id);
+      setOpenComponentIndex(result.newComponentIndex ?? null);
+
+      // 頼んでいないものが一緒に生えたら必ず伝える（[RequireComponent]）
+      const also = result.alsoAdded ?? [];
+      setComponentNotice(
+        also.length > 0
+          ? t("hierarchy.component.added_with", {
+              type: result.componentLabel ?? entry.label,
+              also: also.join(", "),
+            })
+          : t("hierarchy.component.added", {
+              type: result.componentLabel ?? entry.label,
+            })
+      );
+
+      // Reset()は呼んだが既定値が入らないことがある（拡張側が
+      // 「Inspectorから足されたときだけ初期化する」と決めている場合）。
+      // **黙って済ませない。** 値が入っていないことに気づけないと、
+      // 動かない原因がこのコンポーネントだと分からない
+      if (result.resetInvoked === false) {
+        setComponentNotice((prev) =>
+          `${prev ?? ""} ${t("hierarchy.component.no_reset")}`.trim()
+        );
+      }
+
+      requestRecapture(dumpedScenePath || undefined);
+    } catch (e) {
+      setComponentError(e);
+    } finally {
+      setComponentBusy(false);
+      bumpHistory();
+    }
+  };
+
+  /**
+   * 取り外しを断られた理由を1行にする。
+   *
+   * **backendもUnityも日本語を持たない**（コードとパラメータだけ返す）。
+   * 訳すのはここ1か所。
+   */
+  const describeRemovalFailure = (result: StructuralEditResult): string => {
+    switch (result.failureCode) {
+      case "required_by":
+        return t("hierarchy.component.refused_required_by", {
+          type: result.componentLabel ?? "",
+          by: (result.failureBy ?? []).join(", "),
+        });
+      case "not-removable":
+        return t("hierarchy.component.refused_not_removable", {
+          type: result.componentLabel ?? "",
+        });
+      default:
+        return t("hierarchy.component.refused", {
+          type: result.componentLabel ?? "",
+          detail: result.failureMessage ?? "",
+        });
+    }
+  };
+
+  /**
+   * コンポーネントを1つ取り外す。
+   *
+   * **取り外せるとは限らない。** 依存されている場合Unityが断り、
+   * ジョブは成功したまま `ok=false` と理由のコードが返る。
+   * 断られたときは**シーンは保存されていない**ので、取り直しも要らない。
+   */
+  const removeComponent = async (componentIndex: number, expectedTypeId: string) => {
+    if (!selectedNode || componentBusy) return;
+
+    if (pendingEdits.size > 0) {
+      setComponentNotice(null);
+      setComponentError(null);
+      setComponentBlockReason(
+        t("hierarchy.unsaved.remove_component", { count: pendingEdits.size }),
+      );
+      return;
+    }
+
+    setComponentBusy(true);
+    setComponentError(null);
+    setComponentNotice(null);
+    setComponentBlockReason(null);
+    try {
+      const job = await submitRemoveComponentJob(
+        selectedNode.id,
+        componentIndex,
+        expectedTypeId,
+        dumpedScenePath ?? undefined,
+        t("hierarchy.component.remove_job_label", {
+          name: selectedNode.name,
+          type: expectedTypeId.split(",")[0].split(".").pop() ?? expectedTypeId,
+        }),
+      );
+      await awaitJobDone(job.id, "hierarchy.job.remove_component_failed");
+      const result = await fetchStructuralEditResult();
+
+      if (!result.ok) {
+        // 断られた。**何も変わっていない**ので取り直さない
+        setComponentNotice(describeRemovalFailure(result));
+        return;
+      }
+
+      setOpenComponentIndex(null);
+      await runInspectorDump(selectedNode.id);
+
+      // Prefab由来のものを外しても**アセットからは消えていない**。
+      // 「取り外しました」だけで済ませると画面が嘘をつく（GameObject側と同じ）
+      setComponentNotice(
+        result.removalKind === "removed-override"
+          ? t("hierarchy.component.removed_override", {
+              type: result.componentLabel ?? "",
+              path: result.sourcePrefabPath ?? "",
+            })
+          : t("hierarchy.component.removed", { type: result.componentLabel ?? "" })
+      );
+
+      requestRecapture(dumpedScenePath || undefined);
+    } catch (e) {
+      setComponentError(e);
+    } finally {
+      setComponentBusy(false);
+      bumpHistory();
+    }
+  };
+
+  /**
+   * 配列・リストの要素を1つ増やす／減らす（D15）。
+   *
+   * **溜めずにその場で保存する。** 要素の増減は後続の添字を全部ずらすので、
+   * 他の編集と一緒に溜めると「どの時点の添字なのか」を持ち回ることになる。
+   * 1操作1保存にすれば、常に「いま画面に出ている添字」で指せる。
+   */
+  const applyArrayOp = async (
+    componentIndex: number,
+    expectedTypeId: string,
+    arrayPath: string,
+    op: typeof ARRAY_INSERT | typeof ARRAY_DELETE,
+    index?: number,
+  ) => {
+    if (!selectedNode || componentBusy) return;
+
+    if (pendingEdits.size > 0) {
+      setComponentNotice(null);
+      setComponentError(null);
+      setComponentBlockReason(
+        t("hierarchy.unsaved.array_op", { count: pendingEdits.size }),
+      );
+      return;
+    }
+
+    setComponentBusy(true);
+    setComponentError(null);
+    setComponentNotice(null);
+    setComponentBlockReason(null);
+    try {
+      const job = await submitApplyEditJob(
+        selectedNode.id,
+        [
+          {
+            componentIndex,
+            expectedTypeId,
+            path: arrayPath,
+            type: op,
+            value: index === undefined ? "" : String(index),
+          },
+        ],
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        t("hierarchy.component.array_job_label", {
+          name: selectedNode.name,
+          path: arrayPath,
+        }),
+      );
+      await awaitJobDone(job.id, "hierarchy.job.save_failed");
+      await runInspectorDump(selectedNode.id);
+      setComponentNotice(
+        op === ARRAY_INSERT
+          ? t("hierarchy.component.array_inserted")
+          : t("hierarchy.component.array_deleted", { index: index ?? 0 })
+      );
+      requestRecapture(dumpedScenePath || undefined);
+    } catch (e) {
+      setComponentError(e);
+    } finally {
+      setComponentBusy(false);
+      bumpHistory();
+    }
   };
 
   /**
@@ -699,6 +986,11 @@ function useHierarchyState() {
     // （前の対象で構えた「本当に削除する」が新しい対象に効いてはいけない）
     setDeleteConfirming(false);
     setDeleteBlockReason(null);
+    // 前の対象についての通知を新しい対象の話として残さない
+    setComponentNotice(null);
+    setComponentError(null);
+    setComponentBlockReason(null);
+    setOpenComponentIndex(null);
     setInspectorRunning(true);
     try {
       await runInspectorDump(node.id);
@@ -719,6 +1011,7 @@ function useHierarchyState() {
     setAddBlockReason(null);
     setDeleteBlockReason(null);
     setRestoreBlockReason(null);
+    setComponentBlockReason(null);
   };
 
   /**
@@ -947,6 +1240,21 @@ function useHierarchyState() {
     validationError,
     setValidationError,
     clearUnsavedEditBlocks,
+    // コンポーネント（L1）
+    componentCatalog,
+    catalogLoading,
+    catalogError,
+    ensureComponentCatalog,
+    addComponent,
+    removeComponent,
+    applyArrayOp,
+    componentBusy,
+    componentNotice,
+    setComponentNotice,
+    componentError,
+    componentBlockReason,
+    openComponentIndex,
+    setOpenComponentIndex,
     // 構造の変更（追加）
     addPrefabPath,
     setAddPrefabPath,

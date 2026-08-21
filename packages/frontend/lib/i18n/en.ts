@@ -602,6 +602,59 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.unsaved.restore":
     "Unsaved changes: {count}. Save or discard them before restoring",
 
+
+  // --- Components (L1) ---
+  "hierarchy.unsaved.add_component":
+    "There are {count} unsaved changes. Save or discard them before adding a component.",
+  "hierarchy.unsaved.remove_component":
+    "There are {count} unsaved changes. Save or discard them before removing a component.",
+  "hierarchy.unsaved.array_op":
+    "There are {count} unsaved changes. Save or discard them before changing list elements.",
+
+  "hierarchy.job.component_types_failed": "The component catalog job failed",
+  "hierarchy.job.add_component_failed": "The add-component job failed",
+  "hierarchy.job.remove_component_failed": "The remove-component job failed",
+
+  "hierarchy.component.add_job_label": "Add {type} to {name}",
+  "hierarchy.component.remove_job_label": "Remove {type} from {name}",
+  "hierarchy.component.array_job_label": "Change list elements of {path} on {name}",
+
+  "hierarchy.component.added": "Added {type}",
+  "hierarchy.component.added_with":
+    "Added {type} (it depends on {also}, which was added as well)",
+  "hierarchy.component.no_reset":
+    "Default values may not have been filled in \u2014 this component only initialises itself when added from Unity's own inspector. Check its values.",
+
+  "hierarchy.component.removed": "Removed {type}",
+  "hierarchy.component.removed_override":
+    "Removed {type} from this scene. **It is still in the prefab asset ({path})** \u2014 only an override saying \"do not show it here\" was added, so other places using the same prefab are unaffected.",
+
+  "hierarchy.component.refused_required_by":
+    "{type} could not be removed: {by} depends on it (remove that first)",
+  "hierarchy.component.refused_not_removable": "{type} cannot be removed",
+  "hierarchy.component.refused": "{type} could not be removed: {detail}",
+
+  "hierarchy.component.array_inserted": "Added one element",
+  "hierarchy.component.array_deleted": "Deleted element {index}",
+
+  "inspector.add_component": "Add Component",
+  "inspector.add_component_search": "Filter by type name",
+  "inspector.add_component_loading": "Building the catalog\u2026 (one Unity round trip)",
+  "inspector.add_component_refresh": "Rebuild the catalog",
+  "inspector.add_component_count": "{shown} / {total}",
+  "inspector.add_component_none": "No component matches",
+  "inspector.add_component_excluded":
+    "{count} types are not listed (abstract, editor-only, or hidden by their author)",
+  "inspector.add_component_requires": "{list} will be added as well",
+  "inspector.add_component_multiple": "Only one per GameObject",
+  "inspector.remove_component": "Remove",
+  "inspector.remove_component_confirm": "Really remove",
+  "inspector.array_insert": "+ Add element",
+  "inspector.array_delete": "\u2212 Delete this element",
+  "inspector.scene_ref_pick": "Pick from Hierarchy",
+  "inspector.scene_ref_none": "Clear reference",
+  "inspector.scene_ref_current": "Current: {name}",
+
   "hierarchy.save.job_label": "Edit properties of {name} ({count})",
   "hierarchy.save.saving": "Saving\u2026 (about 20 seconds if Unity has to start)",
   "hierarchy.save.button": "Save changes ({count})",
@@ -847,6 +900,15 @@ export const en: Record<keyof typeof ja, string> = {
   "error.scene_exists": "{path} already exists",
   "error.unity_project_locked":
     "Another Unity (pid {pid}) already has this project open. Close it and try again",
+  "error.stale_view":
+    "What you are looking at is out of date (the component list changed). " +
+    "Reload the inspector and try again",
+  "error.component_required_by": "Another component depends on this one",
+  "error.component_not_removable": "This component cannot be removed",
+  "error.component_remove_refused": "Unity refused to remove this component",
+  "error.prefab_mode_unsupported":
+    "This operation is not available on prefab assets yet (scene only)",
+  "error.component_types_not_listed": "The component catalog has not been built yet",
   "error.unity_license_unbound":
     "Unity has no valid license on this machine right now. " +
     "This usually means the license's machine binding no longer matches " +

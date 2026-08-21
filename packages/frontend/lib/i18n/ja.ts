@@ -647,6 +647,61 @@ export const ja = {
   "hierarchy.unsaved.restore":
     "未保存の変更が{count}件あります。先に保存するか破棄してから戻してください",
 
+
+  // --- コンポーネント（L1） ---
+  "hierarchy.unsaved.add_component":
+    "未保存の変更が{count}件あります。先に保存するか破棄してからコンポーネントを追加してください",
+  "hierarchy.unsaved.remove_component":
+    "未保存の変更が{count}件あります。先に保存するか破棄してから取り外してください",
+  "hierarchy.unsaved.array_op":
+    "未保存の変更が{count}件あります。先に保存するか破棄してから要素を増減してください",
+
+  "hierarchy.job.component_types_failed": "コンポーネント一覧の作成ジョブが失敗しました",
+  "hierarchy.job.add_component_failed": "コンポーネントの追加ジョブが失敗しました",
+  "hierarchy.job.remove_component_failed": "コンポーネントの取り外しジョブが失敗しました",
+
+  "hierarchy.component.add_job_label": "{name} に {type} を追加",
+  "hierarchy.component.remove_job_label": "{name} から {type} を取り外し",
+  "hierarchy.component.array_job_label": "{name} の {path} の要素を増減",
+
+  "hierarchy.component.added": "{type} を追加しました",
+  "hierarchy.component.added_with":
+    "{type} を追加しました（依存しているため {also} も一緒に付きました）",
+  // Reset()は呼んだが、拡張側が「Inspectorから足されたときだけ初期化する」と
+  // 決めている場合がある。黙って済ませると、値が入っていないことに気づけない
+  "hierarchy.component.no_reset":
+    "既定値は入っていない可能性があります（このコンポーネントは、Unityの画面から追加されたときだけ初期化する作りになっています）。値を確認してください",
+
+  "hierarchy.component.removed": "{type} を取り外しました",
+  "hierarchy.component.removed_override":
+    "{type} をこのシーンから取り外しました。**Prefabアセット（{path}）には残っています**（このシーンで出さない指定が増えただけなので、同じPrefabを使う他の場所には影響しません）",
+
+  "hierarchy.component.refused_required_by":
+    "{type} は取り外せませんでした。{by} が依存しています（先にそちらを外してください）",
+  "hierarchy.component.refused_not_removable": "{type} は取り外せません",
+  "hierarchy.component.refused": "{type} を取り外せませんでした: {detail}",
+
+  "hierarchy.component.array_inserted": "要素を1件追加しました",
+  "hierarchy.component.array_deleted": "{index}番目の要素を削除しました",
+
+  "inspector.add_component": "コンポーネントを追加",
+  "inspector.add_component_search": "型名で絞り込み",
+  "inspector.add_component_loading": "一覧を作成中…（Unityを1往復します）",
+  "inspector.add_component_refresh": "一覧を作り直す",
+  "inspector.add_component_count": "{shown} / {total} 件",
+  "inspector.add_component_none": "一致するコンポーネントがありません",
+  "inspector.add_component_excluded":
+    "{count}件は一覧に出していません（抽象クラス・エディタ専用・作者が隠す指定をしたもの等）",
+  "inspector.add_component_requires": "一緒に {list} も付きます",
+  "inspector.add_component_multiple": "1つのGameObjectに1つまで",
+  "inspector.remove_component": "取り外す",
+  "inspector.remove_component_confirm": "本当に取り外す",
+  "inspector.array_insert": "＋ 要素を追加",
+  "inspector.array_delete": "− この要素を削除",
+  "inspector.scene_ref_pick": "Hierarchyから選ぶ",
+  "inspector.scene_ref_none": "参照を外す",
+  "inspector.scene_ref_current": "現在: {name}",
+
   "hierarchy.save.job_label": "{name} のプロパティを{count}件編集",
   "hierarchy.save.saving": "保存中…（常駐Unityが落ちている場合は起動に20秒ほどかかります）",
   "hierarchy.save.button": "変更した{count}件を保存",
@@ -893,6 +948,16 @@ export const ja = {
   "error.scene_exists": "{path} はすでにあります",
   "error.unity_project_locked":
     "別のUnity（pid {pid}）がこのプロジェクトを開いています。閉じてからやり直してください",
+  "error.stale_view":
+    "画面に出ている一覧が古くなっています（コンポーネントの並びが変わりました）。" +
+    "Inspectorを取り直してからやり直してください",
+  "error.component_required_by": "他のコンポーネントがこれに依存しています",
+  "error.component_not_removable": "このコンポーネントは取り外せません",
+  "error.component_remove_refused": "Unityがこのコンポーネントの取り外しを断りました",
+  "error.prefab_mode_unsupported":
+    "この操作はまだPrefabアセットに対しては行えません（シーン上でのみ可能です）",
+  "error.component_types_not_listed":
+    "コンポーネントの一覧がまだ作られていません",
   "error.unity_license_unbound":
     "このマシンで有効なUnityのライセンスが見つかりません。" +
     "ライセンスのマシン紐付けが外れている可能性が高いです" +

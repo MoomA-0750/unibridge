@@ -2255,3 +2255,101 @@
   color: var(--muted);
   font-size: 12px;
 }
+
+/* ---------------------------------------------------------------------------
+   コンポーネントの追加・取り外し（L1）
+   --------------------------------------------------------------------------- */
+
+/* コンポーネントの見出し行。型名の右端に「取り外す」を置く */
+.inspectorComponentHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+/* 取り外す・要素の増減。**押し間違えると消えるもの**なので、
+   保存や追加のような主動線のボタンとは見た目を分ける（枠だけ・小さく） */
+.inspectorMinorButton {
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.inspectorMinorButton:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.inspectorMinorButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 構えた状態（もう一度押すと実行）。削除の2段階と同じ扱い */
+.inspectorMinorButtonArmed {
+  composes: inspectorMinorButton;
+  border-color: var(--danger, #c0392b);
+  color: var(--danger, #c0392b);
+}
+
+/* Add Component の入口。Inspectorの末尾に置く */
+.addComponentBox {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.addComponentList {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 一覧は**平坦**（D1）。グループ名は各行の右に薄く添えるだけで、
+   ツリーにはしない（Unity本体のフォールバック規則の再実装を避けるため） */
+.addComponentItem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.addComponentItem:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.addComponentGroup {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* 操作の結果（追加した・断られた等）。エラーではないので警告色にしない */
+.inspectorNotice {
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+}
