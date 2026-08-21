@@ -1229,3 +1229,39 @@ git status "Assets/Scene/base 1.unity"                        ← 変更なし
 
 ついでに **撮影側の `-focusId` もこれで実際に通した**。
 使われない道を残すと、いつか誰かが通った時に初めて壊れているのが分かる。
+
+### F21-9. ブラウザで通した。**画面でしか出なかった不具合が1つ**
+
+```
+Plum を選ぶ → 一覧を作る（105件） → Tools/NDM Framework/Manual bake avatar に絞る
+「実行」→「本当に実行」→ 1111ms
+  Ran it
+  8 errors during the run — Unity reported success, but that only means
+                            the menu item could be invoked
+  Added to the scene: Plum(Clone)
+    Plum(Clone)                                        [ Look at this ]
+  The scene was not saved. Opening another scene discards this, but editing
+  anything else from here saves it into the scene (…)
+「Look at this」を押す
+Preview タブ:
+  Framed on "Plum(Clone)" — use "Frame content" to see everything again
+  → 絵が Plum(Clone) に寄ったものに変わる
+「Frame content」を押す
+  → 「Framed on …」の行が消え、シーン全体の構図に戻る
+```
+
+**Menusパネルが横スクロールしていて、注意書きの末尾が読めなかった。**
+
+```
+The scene was not saved. Opening another scene discards this, but editing
+anything else from here saves it into the scene (the generated assets stay eith▓
+                                                                              ↑ ここで切れる
+```
+
+原因は `.addComponentGroup`（**短いラベル用**で `white-space: nowrap`）を
+文章に使い回していたこと。F21-7で文言を長くしたことで表面化したが、
+**元の文言でも同じ性質のバグ**だった。折り返す `.menuResultFootnote` を作って移した。
+`scrollWidth === clientWidth` になったことを確認済み。
+
+Hierarchyに `Plum(Clone)` が自動で出てくる（増えたルートを見て取り直す）ことも
+同じ通しで確認した。

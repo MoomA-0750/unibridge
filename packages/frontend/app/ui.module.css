@@ -2522,3 +2522,13 @@
   font-size: 11px;
   color: var(--muted);
 }
+
+/* 実行結果の下に添える注意書き。**文章なので必ず折り返す**
+   （短いラベル用の .addComponentGroup は nowrap なので使えない） */
+.menuResultFootnote {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: normal;
+  word-break: break-word;
+}

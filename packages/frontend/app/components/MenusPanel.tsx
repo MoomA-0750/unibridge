@@ -217,8 +217,10 @@ function RunResultBox({ result }: { result: MenuRunResult }) {
               </li>
             ))}
           </ul>
-          {/* Unity側は保存しない。**これを言わないと消えたときに事故に見える** */}
-          <p className={styles.addComponentGroup}>{t("menus.result_not_saved")}</p>
+          {/* Unity側は保存しない。**これを言わないと消えたときに事故に見える**。
+              `addComponentGroup` は短いラベル用で `white-space: nowrap` が効いており、
+              文章を入れるとパネルが横スクロールして末尾が読めなくなる（実際になった） */}
+          <p className={styles.menuResultFootnote}>{t("menus.result_not_saved")}</p>
         </>
       )}
 
