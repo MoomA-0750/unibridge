@@ -692,6 +692,114 @@ public static class UnibridgeProbeL3
         return s.Length > 140 ? s.Substring(0, 140) + "…" : s;
     }
 
+    // ================================================================ 入口4: メニュー経由で開くとどうなるか
+
+    // ★L2（メニュー実行）とL3（ウィンドウ配信）が噛み合うかの確認。
+    // 型から GetWindow すると FaceEmo の MainWindow は Initialize(引数) が要る（F22-2）。
+    // **ツール自身のメニュー項目こそ、その引数を組み立てている本人**のはず。
+    // だとすれば L3 は「開く」を担当しなくてよく、「映して押す」だけで足りる
+    public static void RunMenuOpen()
+    {
+        Open("/tmp/unibridge-probe-l3-menu.txt");
+        W("==== UnibridgeProbeL3.RunMenuOpen " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+        W("isBatchMode = " + Application.isBatchMode + "  ← Falseでなければ意味がない");
+
+        plan = new Queue<Action>();
+
+        Step("M1 実行前に開いているツール由来のウィンドウ", () => DumpToolWindows("実行前"));
+
+        // ★分かれ目の実験。
+        // ツールが自分で開いたウィンドウはドックに載る＝撮れない（F22-8 / 単独タブでも落ちた）。
+        // **先にこちらが「浮いた実体」を作っておけば、ツール側の GetWindow は
+        // 新しく作らずそれを返すはず。**そうなら「初期化はツールに、置き場はこちらに」が成立する
+        Step("M1b 先に ErrorReportWindow を浮かせて作っておく", () =>
+        {
+            var t = WindowTypes().FirstOrDefault(x => x.Name == "ErrorReportWindow");
+            if (t == null) { W("  型が無い"); return; }
+            var w = EditorWindow.GetWindow(t, true, "NDMF Console (先に作った)", false);
+            W("  作った: parent=" + FiParent(w) + " position=" + w.position);
+        });
+        Wait(15);
+
+        foreach (var path in new[] { "Tools/NDM Framework/Show NDMF Console" })
+        {
+            string p2 = path;
+            Step("M2 " + p2 + " を実行", () =>
+            {
+                var logs = new List<string>();
+                Application.LogCallback h = (c, st, t) =>
+                {
+                    if (t == LogType.Error || t == LogType.Exception)
+                        if (logs.Count < 10) logs.Add("[" + t + "] " + Trim(c));
+                };
+                Application.logMessageReceived += h;
+                bool enabled = false, ok = false;
+                try { enabled = Menu.GetEnabled(p2); } catch { }
+                try { ok = EditorApplication.ExecuteMenuItem(p2); }
+                catch (Exception e) { W("  例外: " + e.GetType().Name + ": " + Trim(e.Message)); }
+                Application.logMessageReceived -= h;
+                W("  enabled=" + enabled + " execute=" + ok + " / エラーログ " + logs.Count + "件");
+                foreach (var l in logs) W("      | " + l);
+            });
+            Wait(30);
+            Step("M3 " + p2 + " の後の状態", () => DumpToolWindows("実行後"));
+        }
+
+        Step("M4 開いたウィンドウを撮ってみる（浮いているものだけ）", () =>
+        {
+            foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>()
+                         .Where(w => IsToolAsm(w.GetType().Assembly.GetName().Name)))
+            {
+                string parent = FiParent(w);
+                W("  " + w.GetType().Name + " の親は " + parent);
+                if (parent == "DockArea")
+                {
+                    // **F22-8で落ちたのはタブ29枚のうち「見えていない1枚」だった。**
+                    // 1枚しか無い＝見えているドックでも落ちるのかを確かめる。
+                    // ここが分かれ目: 「浮かせないと撮れない」なら、ツールが自分で開いた
+                    // ウィンドウは撮れない（開き直すと初期化が失われる）
+                    var fi = typeof(EditorWindow).GetField("m_Parent",
+                        BindingFlags.Instance | BindingFlags.NonPublic);
+                    object dock = fi.GetValue(w);
+                    var panes = dock.GetType().GetProperty("m_Panes",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                        ?? dock.GetType().BaseType.GetProperty("m_Panes",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    var panesF = dock.GetType().GetField("m_Panes",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    object list = panes != null ? panes.GetValue(dock) : (panesF != null ? panesF.GetValue(dock) : null);
+                    int count = -1;
+                    if (list is System.Collections.ICollection c2) count = c2.Count;
+                    var selF = dock.GetType().GetField("m_Selected",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    W("      タブ数=" + count + " 選択中=" + (selF != null ? selF.GetValue(dock) : "?"));
+                    W("      → このまま撮ってみる（落ちたらそれが答え）");
+                }
+                GrabPixelsTest(w, "menu-" + w.GetType().Name);
+            }
+        });
+
+        Step("M5 後始末", () =>
+        {
+            foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>()
+                         .Where(w => IsToolAsm(w.GetType().Assembly.GetName().Name)).ToList())
+                try { w.Close(); } catch { }
+        });
+        Wait(5);
+
+        EditorApplication.update += Pump;
+    }
+
+    private static void DumpToolWindows(string label)
+    {
+        var open = Resources.FindObjectsOfTypeAll<EditorWindow>()
+            .Where(w => IsToolAsm(w.GetType().Assembly.GetName().Name)).ToList();
+        W("  " + label + ": ツール由来のウィンドウ " + open.Count + "件");
+        foreach (var w in open)
+            W("      " + w.GetType().Name + "  parent=" + FiParent(w)
+              + " position=" + w.position + " title=" + w.titleContent.text);
+    }
+
     // ================================================================ 入口3: モーダル（固まりうる）
 
     public static void RunModal()

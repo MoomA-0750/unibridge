@@ -1,0 +1,34 @@
+==== UnibridgeProbeL3.RunMenuOpen 2026-08-22 03:51:24 ====
+isBatchMode = False  ← Falseでなければ意味がない
+
+################ M1 実行前に開いているツール由来のウィンドウ  [tick 1]
+  実行前: ツール由来のウィンドウ 0件
+
+################ M1b 先に ErrorReportWindow を浮かせて作っておく  [tick 2]
+  作った: parent=HostView position=(x:0.00, y:0.00, width:400.00, height:421.00)
+
+################ M2 Tools/NDM Framework/Show NDMF Console を実行  [tick 19]
+  enabled=True execute=True / エラーログ 0件
+
+################ M3 Tools/NDM Framework/Show NDMF Console の後の状態  [tick 51]
+  実行後: ツール由来のウィンドウ 1件
+      ErrorReportWindow  parent=HostView position=(x:620.00, y:150.00, width:400.00, height:421.00) title=NDMF Console
+
+################ M4 開いたウィンドウを撮ってみる（浮いているものだけ）  [tick 52]
+  ErrorReportWindow の親は HostView
+  menu-ErrorReportWindow: m_Parent = UnityEditor.HostView
+      候補: RepaintImmediately()
+      候補: CaptureRenderDocScene()
+      候補: CaptureRenderDocFullContent()
+      候補: BeginCaptureRenderDoc()
+      候補: EndCaptureRenderDoc()
+      候補: RenderCurrentSceneForCapture()
+      候補: StealMouseCapture()
+      候補: GrabPixels(RenderTexture, Rect)
+      候補: CaptureMetalScene()
+      RepaintImmediately() を先に呼んだ
+      ★GrabPixels 成功: 800x842 色数(先頭2万)=182 → /private/tmp/claude-501/-Users-mooma-0750-Documents-git-cloned-Obsidian-Vault/70a3b244-28f5-4738-a011-8c062a41631f/scratchpad/l3/shots/l3-grab-menu-ErrorReportWindow.png
+
+################ M5 後始末  [tick 53]
+
+==== 完了（tick 60） ====
