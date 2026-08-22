@@ -1902,3 +1902,174 @@ F24-5と同じ形（メニュー項目から `EditorUtility.DisplayDialog` を�
 - `launch()` の引数をモードで分岐（`-batchmode` / `graphicsApiArg(gui)` /
   xvfbの `-s "-screen 0 1920x1080x24"` / `-burst-disable-compilation`）
 - `stopUnityDaemon` に「GUI常駐だったので窓と選択と未保存の変更が失われる」告知を1箇所で
+
+---
+
+## F28. モーダル脱出フックを実装して測った（2026-08-23）
+
+L3-aの残り。`plan.md` 7.1.2の「常駐の起動時に `EditorApplication.update` へフックを
+常設し、backendから叩けるようにする」を実装して、**GUI常駐で本当に脱出できるか**を測った。
+
+### F28-1. ★`EditorApplication.update` は**再入しない**。F22-9の救済はそのままでは使えない
+
+F22-9は「`ShowModal` 中に `EditorApplication.update` が 41回/5891ms 回った」を根拠に
+「先に仕掛けておけば `Close()` で脱出できる」と結論した。**production の呼ばれ方では回らない。**
+
+実測（GUI常駐 port=58241、`ShowModal` する `MenuItem` を `/run` 経由で叩いた）:
+
+```
+[8秒後]  {"busy":true,"method":"RunMenuItem","elapsedMs":8057, "lastTickAgoMs":8058}
+[28秒後] {"busy":true,"method":"RunMenuItem","elapsedMs":28103,"lastTickAgoMs":28104}
+   /escape-modal -> {"ok":false,"closed":0,"reason":"main-thread-not-ticking"}（5秒待って諦め）
+```
+
+`lastTickAgoMs` が `elapsedMs` にぴったり張り付く＝**リクエストが始まってから update が
+1回も回っていない**。理由はUnityのログのスタックトレースに出ていた:
+
+```
+UnityEngine.UIElements.TimerEventScheduler:UpdateScheduledEvents ()
+UnityEngine.UIElements.UIElementsUtility:UpdateSchedulers ()
+UnityEditor.RetainedMode:UpdateSchedulers ()          ← **これは回る**
+UnityEditor.EditorWindow:MakeModal ()                  (EditorWindow.cs:538)
+UnityEditor.EditorWindow:ShowModal ()
+UnibridgeModalProbe:BlockWithShowModal ()
+UnityEditor.EditorApplication:ExecuteMenuItem (string)
+UnibridgeTools:RunMenuItem ()
+UnibridgeTools:ExecuteDaemonRequest ()
+UnibridgeTools:PumpDaemonQueue ()
+UnityEditor.EditorApplication:Internal_CallUpdateFunctions ()  ← **既にこの中に居る**
+```
+
+`MakeModal` の入れ子ループが回すのは **UIElementsのスケジューラ**であって、
+`EditorApplication.update`（`Internal_CallUpdateFunctions`）ではない。
+そして常駐は**その `Internal_CallUpdateFunctions` の中から**リクエストを実行している。
+
+F22-9との差は**どこから `ShowModal` を呼んだか**だけ。F22-9のプローブは
+`-executeMethod` から呼んだので update ループの外に居り、入れ子ループが
+update を回してくれた。**常駐は必ず update の中から呼ぶ**ので、同じ手は効かない。
+
+> 測った条件が production の呼ばれ方と違うと、**「できる」と結論した実測が
+> そのまま罠になる**。F22-9は嘘ではないが、使える場所が限られていた。
+
+### F28-2. 代わりに使えるのは UIElements のスケジューラ
+
+上のスタックが示すとおり、`MakeModal` は `RetainedMode.UpdateSchedulers()` を回す。
+これは `UIElementsUtility` が持つ**全パネル**のスケジュールを進めるので、
+どれか1枚の `EditorWindow.rootVisualElement` に
+`schedule.Execute(...).Every(n)` で載せておけば、モーダル中も動く。
+
+- 「**先に**仕掛けておく」条件は変わらない（開いてからでは間に合わない）
+- 反射は要らない。`rootVisualElement` も `schedule` も public
+- 載せ先の窓が閉じたら（`panel == null`）張り直す
+
+### F28-3. ポンプは再入する。ガードが要る
+
+同じスタックが「`PumpDaemonQueue` の中でモーダルが開き、そこから
+`UpdateSchedulers` が回る」ことを示している。つまり**入れ子ループから
+ポンプがもう一度呼ばれうる**。素通しすると後から来たリクエストが
+`requestArgs` / `daemonExitCode` / `daemonCurrentMethod` を上書きし、
+直列（concurrency 1）の前提が崩れる。`daemonPumpBusy` で塞いだ。
+
+### F28-4. `freezeMs` の単一閾値は**正常な長い処理を殺す**（前日の実装の誤り）
+
+`bf3ad8c` で入れた凍結監視は「鼓動が60秒止まったら落とす」だったが、上の実測が示すとおり
+**リクエスト実行中は正常でも鼓動が止まる**（ポンプは `update` の中から処理本体を
+同期で呼ぶ）。10分かかる正しい処理を毎回クラッシュ扱いで潰すことになる。
+
+- 手が空いているのに止まっている → `freezeMs`（60秒）で落とす。これは曖昧さが無い
+- 実行中（`busy`）→ `busyFreezeMs`（12分）。Unity側10分・backend側11分の
+  **どちらのタイムアウトよりも後ろ**に置く。そこまで来れば待っている人は居ない
+
+`config.ts` に書いていた「長い処理中も鼓動は止まらない（ポンプは処理の前後で回る）」は
+**誤り**だったので直した。
+
+### F28-5. `dirtyScenes` を `/status` に出した（7.2.3）
+
+常駐を落とす前に「何を捨てるか」を名指しで言えるようにした。受信スレッドからは
+Unity APIを触れないので、`daemonPlayModeFlag` と同じくポンプが2秒ごとに写す。
+
+**`isDirty` が False でも未保存の変更は在りうる**（NDMFのbake後がそれ。F3）。
+だから「名前が出ない＝安全」とは言わない。告知の文面もそう書き分けてある。
+
+### F28-6. スケジューラに載せ替えたら脱出できた（実測）
+
+`ShowModal` する `MenuItem` を `/run` 経由で叩き、詰まらせた状態で `/escape-modal`:
+
+```
+[8秒後]  {"busy":true,"method":"RunMenuItem","elapsedMs":8041, "queued":0,"lastTickAgoMs":8044}
+（詰まっている間にもう1本 /run を投げる）
+[11秒後] {"busy":true,"method":"RunMenuItem","elapsedMs":11079,"queued":1,"lastTickAgoMs":11080}
+   /escape-modal -> {"ok":true,"closed":1,"windows":["UnibridgeModalProbeWindow"],"failed":[]}   209ms
+   詰まっていたリクエスト -> {"ok":true,"exitCode":0,"elapsedMs":11328}
+   後から積んだリクエスト -> {"ok":true,"exitCode":0,"elapsedMs":15}
+   その後の status      -> {"busy":false,"queued":0,"lastTickAgoMs":3}
+```
+
+- **閉じたのはモーダル1枚だけ。** 「手が空いていたときの一覧」との差分で選ぶので、
+  元から開いていたエディタの窓（`VRCSdkControlPanel` 等）には触れていない
+- `queued:1` は**再入ガードが効いた証拠**。素通しなら2本目が入れ子で走っていた
+- 常駐は死んでいない。窓も `Selection` も残ったまま元の処理が再開した
+
+載せ先は起動時に見つかった窓（この環境では `VRCSdkControlPanel`）。
+**どの窓でもよい**（`UpdateSchedulers` は全パネルを進める）。
+ドメインリロード後は静的フィールドが飛ぶが、2秒以内に張り直すことも確認した。
+
+### F28-7. 受け入れ条件の実測
+
+**1. `DisplayDialog` を踏ませて自動復帰する** — backendを `UNITY_DAEMON_MODE=gui` で動かし、
+`busyFreezeMs` を45秒に縮めて実測（`runViaDaemon` を直接叩く使い捨てスクリプト）:
+
+```
+起動 17.1秒 → ListScenes 完了(3ms)  … 正常
+DisplayDialog を踏む
+ 47秒: メインスレッドが47秒止まっています（RunMenuItem の最中）。まず脱出を試みます
+       脱出フックが動きません（update が回っていない）。…終了させて起動し直します
+       メインスレッドが止まっているため正常終了は試みません → forceKill
+       RunMenuItem はUnity側で実行された可能性があるため、再試行しません（D20）
+ → 次のリクエストで 17.6秒かけて起動し直し、ListScenes 完了(4ms)
+```
+
+固まってから次の処理が通るまで**約73秒**。理由も画面（ログ）に出ている。
+ただし**FaceEmo固有の経路（MA/VRCSDKを欠いた環境で `CanLaunch()` が出すダイアログ）は
+まだ踏ませていない**。踏ませたのは同じ `EditorUtility.DisplayDialog` を直接呼ぶ検証用の項目。
+
+**2. ドメインリロードで殺されない** — `EditorUtility.RequestScriptReload()` を
+メニュー経由で呼んで実測。ping が落ちていたのは**4〜6秒**で、同じポート・同じPIDで復帰した:
+
+```
+[UnibridgeDaemon] ドメインリロードを検知したため待ち受けを再開します (port=58243)
+[UnibridgeDaemon] READY port=58243
+[UnibridgeDaemon] モーダル脱出フックを … のスケジューラに載せました   ← 張り直しも確認
+```
+
+`reloadGraceMs`（60秒）には十分収まる。
+
+**ついでに分かったこと: GUI常駐はフォーカスが無いとスクリプト変更に気付かない。**
+`.cs` を書き換えてから60秒待ってもリロードは起きなかった（自動リフレッシュは
+アプリのフォーカス時に走るため）。**macOSでは常駐が実画面に居るので（7.1.4）、
+人がUnityのウィンドウをクリックした瞬間にリロードが始まる**＝リロードは
+「起こしたとき」ではなく「人が触ったとき」に来る。猶予はそのためにこそ要る。
+
+**3. GUI常駐でプレビューが撮れる** — `RenderPreviewFrame` を GUI常駐で実行し、
+640x360のJPEGが50msで取れた（絵も正しい）。ただし**macOSは GUI/batch とも
+`-force-metal`** なので、`vulkan → glcore` の切り替わりが効くのは Linux。
+**Linux（gco）でのGUI常駐は未実測**。
+
+### F28-8. ★GUI常駐は**勝手にプロジェクトを書き換える**
+
+検証後、テストプロジェクトに身に覚えのない差分が残っていた:
+
+```
+ProjectSettings/ProjectSettings.asset
+-  legacyClampBlendShapeWeights: 0
++  legacyClampBlendShapeWeights: 1
+```
+
+unibridgeは何も書いていない。GUIで開いたことで**VRChat SDKのコントロールパネルが
+起動して検証を走らせ、設定を自動修正した**（ログにも `VRCSdkControlPanel:RunValidations`
+のスタックが出ている）。batchモードでは窓が開かないので起きなかった。
+
+**L3でGUIに切り替えるということは、「ツールが勝手に動く環境」に切り替えるということ。**
+ユーザーのアバターのリポジトリで起きると、**身に覚えのない差分がコミット対象に現れる**。
+`ProjectSettings` に限らず、初回起動時に何かを生成するツールは他にもありうる。
+GUIモードに入る前に「ツールが勝手に設定を書き換えることがある」と伝える導線が要る。

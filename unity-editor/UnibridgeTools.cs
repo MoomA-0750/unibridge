@@ -19,6 +19,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using UnityEngine;
+using UnityEngine.UIElements;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 
@@ -3753,6 +3754,75 @@ public static partial class UnibridgeTools
     private static long daemonLastTickTicks;
 
     /// <summary>
+    /// モーダル脱出の要求（`/escape-modal`）。受信スレッドが立て、メインスレッドに
+    /// **常設した**フックが消化する。
+    ///
+    /// ★載せ先は `EditorApplication.update` では**ない**（F28-1）。
+    /// `EditorWindow.MakeModal` の入れ子ループが回すのは
+    /// `RetainedMode.UpdateSchedulers()`＝**UIElementsのスケジューラ**だけで、
+    /// `Internal_CallUpdateFunctions`（＝`EditorApplication.update`）は回らない。
+    /// しかも常駐はその `Internal_CallUpdateFunctions` の中からリクエストを実行するので、
+    /// update に載せたフックはモーダル中に**1回も呼ばれない**（実測: 28秒間0回）。
+    ///
+    /// F22-9が「update が41回回った」と測れたのは `-executeMethod` から
+    /// `ShowModal` を呼んだからで、**production の呼ばれ方とは違っていた**。
+    ///
+    /// 「**先に**仕掛けておく」条件だけは変わらない。開いてからでは間に合わない。
+    /// </summary>
+    private static volatile bool daemonEscapeRequested;
+    private static volatile string daemonEscapeResult;
+    private static readonly ManualResetEventSlim daemonEscapeDone = new ManualResetEventSlim(false);
+
+    /// <summary>
+    /// 脱出フックを載せている `VisualElement`（どれかの `EditorWindow` の `rootVisualElement`）。
+    /// **どの窓でもよい。** `UpdateSchedulers` は全パネルのスケジュールを進めるので、
+    /// 載せ先とモーダルが別の窓でも動く。閉じられたら（`panel == null`）張り直す
+    /// </summary>
+    private static VisualElement daemonEscapeHost;
+    private static IVisualElementScheduledItem daemonEscapeSchedule;
+
+    /// <summary>脱出フックの実行間隔（ミリ秒）</summary>
+    private const int DaemonEscapePollMs = 200;
+
+    /// <summary>
+    /// **手が空いていたときに開いていた**ウィンドウのinstanceID。
+    /// 脱出はこの差分だけを閉じる＝「詰まっている最中に増えた窓」だけを閉じる。
+    ///
+    /// モーダルかどうかを内部API（`ContainerWindow.m_ShowMode` 等）で判定しないのは、
+    /// 反射がUnityのバージョン更新で黙って壊れるため（F22-11と同じ理由）。
+    /// 差分で見れば型名も内部APIも要らず、どのツールが何を出しても同じ扱いになる
+    /// </summary>
+    private static readonly HashSet<int> daemonIdleWindowIds = new HashSet<int>();
+    private static long daemonIdleSnapshotTicks;
+
+    /// <summary>アイドル時のウィンドウ一覧を取り直す間隔。全走査は安くないので間引く</summary>
+    private const int DaemonIdleSnapshotIntervalMs = 2000;
+
+    /// <summary>`/escape-modal` が常設フックの実行を待つ上限</summary>
+    private const int DaemonEscapeWaitMs = 5000;
+
+    /// <summary>
+    /// ポンプが再入したかどうか。`ShowModal` の入れ子ループから
+    /// `PumpDaemonQueue` がもう一度呼ばれるため（GUIモードでのみ起きる）
+    /// </summary>
+    private static bool daemonPumpBusy;
+
+    /// <summary>
+    /// 未保存の変更を抱えているシーンの名前（無ければ null）。
+    /// **受信スレッドから Unity API は呼べない**のでポンプが写す（`daemonPlayModeFlag` と同じ）。
+    ///
+    /// 常駐は9経路で勝手に落ちる（ファイル書き換え・git pull・VPM・アイドル…）。
+    /// 落とす前に「何を捨てるのか」を言えるようにしておく。
+    /// **ただし `isDirty` は False でも未保存の変更は在りうる**（NDMFのbake後がそれ。
+    /// このファイル冒頭のコメント参照）。だから名前が出ないことを「安全」の根拠にしない
+    /// </summary>
+    private static volatile string daemonDirtyScenesFlag;
+    private static long daemonDirtyScanTicks;
+
+    /// <summary>未保存シーンの走査間隔。毎tick文字列を作らないための間引き</summary>
+    private const int DaemonDirtyScanIntervalMs = 2000;
+
+    /// <summary>
     /// 常駐の入口。-executeMethod で呼ばれる（-quit は付けない）。
     /// </summary>
     public static void StartDaemon()
@@ -3812,6 +3882,16 @@ public static partial class UnibridgeTools
 
         // バッチモードでも EditorApplication.update は回る（調査で12000ティック確認済み）。
         // Unity APIはメインスレッド前提なので、受信スレッドからここへ処理を渡す
+        // **モーダル脱出のフックはポンプより先に、必ずここで張る。**
+        // ブロックしてから仕掛けることはできない（F22-9）。だから常駐が立ち上がる
+        // 時点で常設し、以後外さない。
+        //
+        // update 側は「手が空いているときの窓一覧を控える」ためのもので、
+        // **モーダル中に動くのはUIElementsのスケジューラに載せたほうだけ**（F28-1）。
+        // 載せ先の窓はここではまだ無いかもしれないので、update から張り直す
+        EditorApplication.update -= PumpModalEscape;
+        EditorApplication.update += PumpModalEscape;
+
         EditorApplication.update -= PumpDaemonQueue;
         EditorApplication.update += PumpDaemonQueue;
 
@@ -4006,7 +4086,37 @@ public static partial class UnibridgeTools
                         // メインスレッドが最後に回ってから何ミリ秒経ったか。
                         // 0 はまだ1度も回っていない（起動直後）を表す
                         + ",\"lastTickAgoMs\":" + LastTickAgoMs()
+                        // 常駐を落とす前に「何を捨てるか」を言うための材料（L3 / 7.2.3）。
+                        // **False を「安全」の根拠にしてはいけない**（NDMFのbake後は
+                        // 変更がシーンに出ていても isDirty が False のまま）
+                        + ",\"dirtyScenes\":" + (daemonDirtyScenesFlag == null
+                            ? "null"
+                            : "\"" + EscapeJson(daemonDirtyScenesFlag) + "\"")
                         + "}");
+                }
+                return;
+
+            case "/escape-modal":
+                // **メインスレッドを待たない経路**（`/ping` `/status` と同じ理由＝D19）。
+                // 詰まっているのはメインスレッドそのものなので、キューに積んだら永久に返らない。
+                // フラグだけ立てて、常設フックが消化するのを待つ
+                {
+                    daemonEscapeDone.Reset();
+                    daemonEscapeResult = null;
+                    daemonEscapeRequested = true;
+                    if (daemonEscapeDone.Wait(DaemonEscapeWaitMs) && daemonEscapeResult != null)
+                    {
+                        WriteHttpJson(stream, daemonEscapeResult);
+                    }
+                    else
+                    {
+                        daemonEscapeRequested = false;
+                        // **待ちぼうけ自体が答えになる。** フックが動かない＝
+                        // `EditorApplication.update` が回っていない＝`DisplayDialog` の類で、
+                        // Unityの中からは絶対に復旧できない（F22-9）。backendは強制終了へ進む
+                        WriteHttpJson(stream,
+                            "{\"ok\":false,\"closed\":0,\"reason\":\"main-thread-not-ticking\"}");
+                    }
                 }
                 return;
 
@@ -4084,6 +4194,159 @@ public static partial class UnibridgeTools
         return (DateTime.UtcNow.Ticks - ticks) / TimeSpan.TicksPerMillisecond;
     }
 
+    /// <summary>
+    /// 脱出フックをUIElementsのスケジューラへ載せ直す（F28-2）。
+    ///
+    /// **モーダル中に動く経路はこれだけ。** `EditorApplication.update` は
+    /// 入れ子ループから再入しないので、update に載せたものは呼ばれない。
+    /// 載せ先はどの `EditorWindow` でもよく（`UpdateSchedulers` は全パネルを進める）、
+    /// その窓が閉じられたら次の窓へ張り直す。
+    ///
+    /// batchモードには窓が無いので何も起きない。それでよい
+    /// （batchの `DisplayDialog` は即座に否定側を返すので固まらない＝F13）
+    /// </summary>
+    private static void EnsureModalEscapeSchedule()
+    {
+        if (daemonEscapeHost != null && daemonEscapeHost.panel != null && daemonEscapeSchedule != null)
+        {
+            return;
+        }
+
+        daemonEscapeHost = null;
+        daemonEscapeSchedule = null;
+
+        foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>())
+        {
+            if (w == null) continue;
+            VisualElement root;
+            try
+            {
+                root = w.rootVisualElement;
+            }
+            catch
+            {
+                continue;
+            }
+            if (root == null || root.panel == null) continue;
+
+            daemonEscapeHost = root;
+            daemonEscapeSchedule = root.schedule.Execute(PumpModalEscape).Every(DaemonEscapePollMs);
+            Debug.Log("[UnibridgeDaemon] モーダル脱出フックを " + w.GetType().Name
+                      + " のスケジューラに載せました");
+            return;
+        }
+    }
+
+    /// <summary>
+    /// 未保存の変更を抱えているシーンの名前をまとめる。無ければ null。
+    /// メインスレッドからのみ呼ぶ
+    /// </summary>
+    private static string CollectDirtyScenes()
+    {
+        var names = new List<string>();
+        int count = UnityEngine.SceneManagement.SceneManager.sceneCount;
+        for (int i = 0; i < count; i++)
+        {
+            var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+            if (!sc.IsValid() || !sc.isDirty) continue;
+            names.Add(string.IsNullOrEmpty(sc.name) ? "(名前の無いシーン)" : sc.name);
+        }
+        return names.Count == 0 ? null : string.Join(", ", names.ToArray());
+    }
+
+    /// <summary>
+    /// **常設のモーダル脱出フック。** `StartListening` で `EditorApplication.update` に
+    /// 張り、以後外さない。
+    ///
+    /// 普段は「手が空いているときのウィンドウ一覧」を控えているだけで、
+    /// `/escape-modal` が来たときに**その後で増えた窓だけ**を閉じる。
+    /// `ShowModal` の入れ子ループからも呼ばれるので、そこから `Close()` して脱出できる。
+    /// `DisplayDialog` はループごと止めるためここは呼ばれない＝脱出できない（F22-9）。
+    /// </summary>
+    private static void PumpModalEscape()
+    {
+        if (daemonEscapeRequested)
+        {
+            daemonEscapeRequested = false;
+            daemonEscapeResult = CloseWindowsOpenedSinceIdle();
+            daemonEscapeDone.Set();
+            return;
+        }
+
+        // 手が空いている間だけ基準を取り直す。
+        // **詰まっている最中に取り直してはいけない**（モーダルを基準に入れてしまう）
+        if (daemonCurrentMethod != null) return;
+        lock (daemonQueue)
+        {
+            if (daemonQueue.Count > 0) return;
+        }
+
+        long now = DateTime.UtcNow.Ticks;
+        if (daemonIdleSnapshotTicks != 0
+            && (now - daemonIdleSnapshotTicks) / TimeSpan.TicksPerMillisecond < DaemonIdleSnapshotIntervalMs)
+        {
+            return;
+        }
+        daemonIdleSnapshotTicks = now;
+
+        // 載せ先の窓が無くなっていたら張り直す。**全窓の走査は安くない**ので、
+        // 基準の取り直しと同じ間引きの中でやる
+        EnsureModalEscapeSchedule();
+
+        daemonIdleWindowIds.Clear();
+        foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>())
+        {
+            if (w != null) daemonIdleWindowIds.Add(w.GetInstanceID());
+        }
+    }
+
+    /// <summary>
+    /// 「手が空いていたときには無かった」ウィンドウだけを閉じる。
+    /// 返り値はそのまま `/escape-modal` の応答になるJSON
+    /// </summary>
+    private static string CloseWindowsOpenedSinceIdle()
+    {
+        var closed = new List<string>();
+        var failed = new List<string>();
+
+        foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>())
+        {
+            if (w == null) continue;
+            if (daemonIdleWindowIds.Contains(w.GetInstanceID())) continue;
+
+            string name = w.GetType().Name;
+            try
+            {
+                w.Close();
+                closed.Add(name);
+            }
+            catch (Exception e)
+            {
+                failed.Add(name + ": " + e.Message);
+            }
+        }
+
+        Debug.Log("[UnibridgeDaemon] モーダル脱出: " + closed.Count + "件閉じた"
+                  + (closed.Count > 0 ? "（" + string.Join(", ", closed.ToArray()) + "）" : "")
+                  + (failed.Count > 0 ? " / 閉じられなかったもの: " + string.Join(", ", failed.ToArray()) : ""));
+
+        var sb = new StringBuilder();
+        sb.Append("{\"ok\":true,\"closed\":").Append(closed.Count).Append(",\"windows\":[");
+        for (int i = 0; i < closed.Count; i++)
+        {
+            if (i > 0) sb.Append(",");
+            sb.Append("\"").Append(EscapeJson(closed[i])).Append("\"");
+        }
+        sb.Append("],\"failed\":[");
+        for (int i = 0; i < failed.Count; i++)
+        {
+            if (i > 0) sb.Append(",");
+            sb.Append("\"").Append(EscapeJson(failed[i])).Append("\"");
+        }
+        sb.Append("]}");
+        return sb.ToString();
+    }
+
     /// <summary>メインスレッド側のポンプ。EditorApplication.update から呼ばれる</summary>
     private static void PumpDaemonQueue()
     {
@@ -4102,6 +4365,22 @@ public static partial class UnibridgeTools
         // Play Mode の状態を受信スレッドから見える場所へ写す（D22）
         daemonPlayModeFlag = EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;
 
+        // 未保存のシーンも同じく写す（間引き付き）
+        long nowTicks = DateTime.UtcNow.Ticks;
+        if ((nowTicks - daemonDirtyScanTicks) / TimeSpan.TicksPerMillisecond >= DaemonDirtyScanIntervalMs)
+        {
+            daemonDirtyScanTicks = nowTicks;
+            daemonDirtyScenesFlag = CollectDirtyScenes();
+        }
+
+        // **入れ子で2本目を走らせない。**
+        // `ShowModal` は入れ子のイベントループを回すので、リクエストの実行中に
+        // このポンプが再入する（GUIモードでのみ起きる）。素通しすると、後から来た
+        // リクエストが `requestArgs` / `daemonExitCode` / `daemonCurrentMethod` を
+        // 上書きし、直列（concurrency 1）という前提そのものが崩れる。
+        // 詰まっている間、後続は積まれたまま待つ＝それが正しい
+        if (daemonPumpBusy) return;
+
         DaemonWorkItem item = null;
         lock (daemonQueue)
         {
@@ -4109,7 +4388,15 @@ public static partial class UnibridgeTools
         }
         if (item == null) return;
 
-        item.response = ExecuteDaemonRequest(item.request);
+        daemonPumpBusy = true;
+        try
+        {
+            item.response = ExecuteDaemonRequest(item.request);
+        }
+        finally
+        {
+            daemonPumpBusy = false;
+        }
         item.done.Set();
     }
 

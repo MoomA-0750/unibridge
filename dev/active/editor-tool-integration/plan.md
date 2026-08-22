@@ -605,7 +605,12 @@ F22-9の「Unity側に保険を書くな」は**復帰**の話であって、**�
 Interlocked.Exchange(ref daemonLastTickTicks, DateTime.UtcNow.Ticks);
 ```
 
-これを `/status` に `lastTickMs` として載せ、**backendの判定はpingではなくこの値を見る**。
+これを `/status` に `lastTickAgoMs` として載せ、**backendの判定はpingではなくこの値を見る**。
+
+> ★ただし**単一の閾値では駄目**（F28-4）。ポンプは `update` の中から処理本体を
+> **同期で**呼ぶので、**正常な長い処理の最中も鼓動は止まる**。手が空いているとき
+> （`busy:false`）は60秒で落としてよいが、実行中は Unity側10分・backend側11分の
+> **どちらのタイムアウトよりも後ろ**（12分）で判定する。
 F22-9が測ったのは「`ShowModal` 中に update が 41回/5891ms 回る」という
 **まさにこのカウンタ相当の値**なので、実測にも素直に乗る。
 ドメインリロード中（接続拒否）は猶予を伸ばす。
@@ -618,9 +623,18 @@ F24-5の `CanLaunch()` は `OnGUI` から `DisplayDialog` を呼ぶので
 **だから `busy` ではなく `lastTickMs` で判定する。**
 
 **`ShowModal` からの脱出は別立てで要る**（F22-9の救済側）。
-`ShowModal` / `ShowModalUtility` は update が回るので、**先に仕掛けておいた**保険から
-`Close()` して脱出できた。「先に」が肝で、開いてから仕掛けることはできない。
-常駐の起動時に `EditorApplication.update` へフックを常設し、backendから叩けるようにする。
+「**先に**仕掛けておく」が肝で、開いてから仕掛けることはできない。
+常駐の起動時にフックを常設し、backendから `/escape-modal` で叩けるようにする。
+
+> ★**載せ先は `EditorApplication.update` では駄目だった**（実装して測って判明。F28-1）。
+> `MakeModal` の入れ子ループが回すのは `RetainedMode.UpdateSchedulers()`＝
+> **UIElementsのスケジューラ**だけで、`Internal_CallUpdateFunctions`
+> （＝`EditorApplication.update`）は回らない。しかも常駐は**その中から**
+> リクエストを実行するので、update に載せたフックはモーダル中に1回も呼ばれない。
+> F22-9が「41回回った」と測れたのは `-executeMethod` から呼んだからで、
+> **production の呼ばれ方とは違っていた**。
+> 実際の載せ先は、どれかの `EditorWindow.rootVisualElement` の
+> `schedule.Execute(...).Every(200)`。反射は要らない（F28-2）。
 
 #### 7.1.3 検証環境では踏めない（F24-5）
 

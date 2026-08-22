@@ -126,6 +126,18 @@ export const config = {
     idleMs: Number(process.env.UNITY_DAEMON_IDLE_MS ?? 10 * 60 * 1000),
 
     /**
+     * GUI常駐でのアイドル上限（L3）。
+     *
+     * **10分は対話に合っていない。** L3の使い方は「撮る → 絵を見る → 考える →
+     * 押す」で、人が絵を見ている時間は普通に10分を超える。超えると窓も
+     * `Selection` も消え、次は温起動20秒（冷起動は実績271秒）から。
+     * batchの1リクエスト完結とは前提が違うので、別の値を持たせる。
+     *
+     * それでも**無制限にはしない**。2GBを抱えたUnityが実画面に居座り続ける
+     */
+    guiIdleMs: Number(process.env.UNITY_DAEMON_GUI_IDLE_MS ?? 60 * 60 * 1000),
+
+    /**
      * 常駐を起動するモード（L3）。**既定は batch のまま**。
      *
      * GUIにすると `EditorWindow` を撮って操作できるようになる代わりに、
@@ -147,10 +159,28 @@ export const config = {
      * 待ち受けが畳まれて ping が落ちるが、これは異常ではない。
      * だから `/status` の `lastTickAgoMs`（メインスレッドの鼓動）だけで判定する。
      *
-     * 長い処理中も鼓動は止まらない（ポンプは処理の前後で回る）ので、
-     * 処理時間の上限とは無関係に短くてよい
+     * **これは「手が空いているのに止まっている」場合の閾値。**
+     * リクエストの実行中（`busy`）には適用しない。ポンプは
+     * `EditorApplication.update` の中から処理本体を**同期で**呼ぶので、
+     * 長い処理の最中は鼓動もろとも止まる＝「固まった」と見分けが付かない。
+     * 60秒で殺すと、正常に働いている10分の処理を毎回クラッシュ扱いで潰す。
+     * 実行中は下の `busyFreezeMs` を使う
      */
     freezeMs: Number(process.env.UNITY_DAEMON_FREEZE_MS ?? 60 * 1000),
+
+    /**
+     * リクエストの実行中に「メインスレッドが止まった」と判定するまでの時間。
+     *
+     * 実行中は「長い処理」と「`DisplayDialog` で固まった」を鼓動では区別できない。
+     * だから**どちらのタイムアウトよりも後ろ**に置く:
+     * Unity側が10分（`DaemonRequestTimeoutMs`）、backend側が11分
+     * （`requestTimeoutMs`）で諦めるので、それを過ぎてなお鼓動が無いなら
+     * 待っている人はもう居ない＝殺してよい。
+     *
+     * `daemonCurrentMethod` はメインスレッドの `finally` で消えるため、
+     * 固まったままだと `busy` は永久に `true` のまま残る（＝この経路が唯一の出口）
+     */
+    busyFreezeMs: Number(process.env.UNITY_DAEMON_BUSY_FREEZE_MS ?? 12 * 60 * 1000),
 
     /** 凍結監視の間隔 */
     freezeCheckMs: Number(process.env.UNITY_DAEMON_FREEZE_CHECK_MS ?? 10 * 1000),

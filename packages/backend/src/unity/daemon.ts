@@ -333,20 +333,58 @@ function clearIdleTimer(): void {
 async function daemonStatus(
   port: number,
   timeoutMs = 2000
-): Promise<{ lastTickAgoMs: number; busy: boolean; method: string | null } | null> {
+): Promise<{
+  lastTickAgoMs: number;
+  busy: boolean;
+  method: string | null;
+  elapsedMs: number;
+  dirtyScenes: string | null;
+} | null> {
   try {
     const r = await requestDaemon<{
       ok: boolean;
       lastTickAgoMs?: number;
       busy?: boolean;
       method?: string | null;
+      elapsedMs?: number;
+      dirtyScenes?: string | null;
     }>(port, "/status", {}, timeoutMs);
     if (r.ok !== true || typeof r.lastTickAgoMs !== "number") return null;
     return {
       lastTickAgoMs: r.lastTickAgoMs,
       busy: r.busy === true,
       method: r.method ?? null,
+      elapsedMs: r.elapsedMs ?? 0,
+      dirtyScenes: r.dirtyScenes ?? null,
     };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 常駐に**モーダルからの脱出**を頼む（L3 / F22-9）。
+ *
+ * Unity側は「手が空いていたときには無かったウィンドウ」だけを閉じる。
+ * `ShowModal` / `ShowModalUtility` は入れ子のイベントループを回すので、
+ * 常駐の起動時に張ってあるフックがそこで動き、閉じれば元の処理が再開する。
+ *
+ * **返らない＝それが答え。** フックが動かないのは `EditorApplication.update` が
+ * 回っていないということで、`DisplayDialog` の類＝Unityの中からは復旧できない。
+ * 呼び出し側は強制終了へ進んでよい
+ */
+async function escapeModal(
+  port: number,
+  timeoutMs = 8000
+): Promise<{ closed: number; windows: string[] } | null> {
+  try {
+    const r = await requestDaemon<{
+      ok: boolean;
+      closed?: number;
+      windows?: string[];
+    }>(port, "/escape-modal", {}, timeoutMs);
+    if (r.ok !== true) return null;
+    return { closed: r.closed ?? 0, windows: r.windows ?? [] };
   } catch {
     return null;
   }
@@ -373,42 +411,92 @@ function clearFreezeTimer(): void {
  *
  * GUIモードの `DisplayDialog` はUnityの中からは絶対に復旧できないので（F22-9で実測）、
  * 出口はここしかない。
+ *
+ * **ただし「鼓動が無い＝異常」ではない。**
+ * ポンプは `EditorApplication.update` の中から処理本体を同期で呼ぶので、
+ * 正常な長い処理の最中も鼓動は止まる。実行中（`busy`）と手が空いているときとで
+ * 閾値を分けないと、10分かかる正しい処理を60秒でSIGKILLすることになる。
+ *
+ * 殺す前に必ず一度 `/escape-modal` を試す。閉じられれば常駐も窓も `Selection` も残る
  */
 function scheduleFreezeWatch(): void {
   if (!daemon || daemon.mode !== "gui") return;
   clearFreezeTimer();
 
   const port = daemon.port;
+  // 1回の判定は最大で「status 2秒 + 脱出 8秒」かかる。巡回は5〜10秒なので、
+  // 見張っていないと**前の判定が終わる前に次が始まり**、同じ警告が二重に出る
+  let checking = false;
   daemon.freezeTimer = setInterval(() => {
     void (async () => {
       if (!daemon || daemon.port !== port) return;
-      const st = await daemonStatus(port);
-      // **応答が無いのは異常ではない**（リロード中）。判定材料にしない
-      if (!st) return;
-      if (st.lastTickAgoMs < 0) return; // まだ1度も回っていない（起動直後）
-      if (st.lastTickAgoMs < config.unityDaemon.freezeMs) return;
-
-      const secs = Math.round(st.lastTickAgoMs / 1000);
-      const what = st.busy && st.method ? `（${st.method} の最中）` : "";
-      reportLog(
-        "unity",
-        `[UnityDaemon] メインスレッドが${secs}秒止まっています${what}。` +
-          `モーダルダイアログで固まった可能性が高いため、終了させて起動し直します`
-      );
-      await stopUnityDaemon(
-        `GUI常駐のメインスレッドが${secs}秒止まっていたため（モーダルの可能性）`
-      );
+      if (checking) return;
+      checking = true;
+      try {
+        await checkFreezeOnce(port);
+      } finally {
+        checking = false;
+      }
     })();
   }, config.unityDaemon.freezeCheckMs);
   daemon.freezeTimer.unref?.();
 }
 
+/** 凍結監視の1回分。`scheduleFreezeWatch` から重ならないように呼ばれる */
+async function checkFreezeOnce(port: number): Promise<void> {
+  const st = await daemonStatus(port);
+  // **応答が無いのは異常ではない**（リロード中）。判定材料にしない
+  if (!st) return;
+  if (st.lastTickAgoMs < 0) return; // まだ1度も回っていない（起動直後）
+
+  // 実行中は「長い処理」と「固まった」を鼓動では区別できないので、
+  // Unity側(10分)・backend側(11分)のどちらのタイムアウトよりも後ろで判定する
+  const limit = st.busy
+    ? config.unityDaemon.busyFreezeMs
+    : config.unityDaemon.freezeMs;
+  if (st.lastTickAgoMs < limit) return;
+
+  const secs = Math.round(st.lastTickAgoMs / 1000);
+  const what = st.busy && st.method ? `（${st.method} の最中）` : "";
+  reportLog(
+    "unity",
+    `[UnityDaemon] メインスレッドが${secs}秒止まっています${what}。` +
+      `モーダルで固まっている可能性があるため、まず脱出を試みます`
+  );
+
+  // 先に穏当な手を打つ。`ShowModal` の類なら、常駐を殺さずに戻せる
+  const escaped = await escapeModal(port);
+  if (!daemon || daemon.port !== port) return;
+  if (escaped && escaped.closed > 0) {
+    reportLog(
+      "unity",
+      `[UnityDaemon] 詰まっていた最中に開いた${escaped.closed}件のウィンドウを閉じました` +
+        `（${escaped.windows.join(", ")}）。次の巡回で戻っていなければ終了させます`
+    );
+    return; // 効いたかどうかは次の巡回の鼓動で分かる
+  }
+
+  reportLog(
+    "unity",
+    escaped
+      ? `[UnityDaemon] 閉じられるウィンドウがありませんでした。終了させて起動し直します`
+      : `[UnityDaemon] 脱出フックが動きません（update が回っていない）。` +
+          `Unityの中からは復旧できないため、終了させて起動し直します`
+  );
+  await stopUnityDaemon(
+    `GUI常駐のメインスレッドが${secs}秒止まっていたため（モーダルの可能性）`
+  );
+}
+
 function scheduleIdleShutdown(): void {
   if (!daemon) return;
   clearIdleTimer();
+  // GUI常駐は跨いで状態を持つので、消すまでの猶予を別に持つ（7.2.1）
+  const idleMs =
+    daemon.mode === "gui" ? config.unityDaemon.guiIdleMs : config.unityDaemon.idleMs;
   daemon.idleTimer = setTimeout(() => {
-    void stopUnityDaemon(`${Math.round(config.unityDaemon.idleMs / 1000)}秒間使われなかったため`);
-  }, config.unityDaemon.idleMs);
+    void stopUnityDaemon(`${Math.round(idleMs / 60000)}分間使われなかったため`);
+  }, idleMs);
   // アイドル終了のタイマーだけでプロセスを生かし続けない
   daemon.idleTimer.unref?.();
 }
@@ -876,15 +964,36 @@ export function stopUnityDaemon(reason?: string): Promise<void> {
   //
   // 消える経路はアップロードだけではない。ファイルを1本書き換えただけでも、
   // git pull でも、アイドル10分でも落ちる。だから告知はここ1箇所で持つ
-  if (target.mode === "gui") {
-    reportLog(
-      "unity",
-      "[UnityDaemon] GUI常駐だったため、開いていたエディタウィンドウと選択状態は失われます。" +
-        "未保存のシーン変更があれば破棄されます"
-    );
-  }
-
   stopping = (async () => {
+    if (target.mode === "gui") {
+      // 何を捨てるのかを、落とす前に名指しで言う。
+      // **`dirtyScenes` が空でも「安全」とは言わない。** シーンに変更が出ていても
+      // `isDirty` が False のままになる経路が実在する（NDMFのbake後。F3）
+      const st = await daemonStatus(target.port, 2000);
+      reportLog(
+        "unity",
+        "[UnityDaemon] GUI常駐だったため、開いていたエディタウィンドウと選択状態は失われます。" +
+          (st?.dirtyScenes
+            ? `**未保存の変更があるシーン: ${st.dirtyScenes}** も破棄されます`
+            : "未保存のシーン変更があれば破棄されます"),
+        st?.dirtyScenes ? "warn" : "info"
+      );
+
+      // **鼓動が止まっているなら `/shutdown` は届かない。**
+      // `/shutdown` はフラグを立てるだけで、実際に終わらせるのはメインスレッドの
+      // ポンプ。そのポンプが止まっているのだから、下の正常終了は必ず15秒待って
+      // 空振りする。固まっていると分かっている場合はその15秒を省く
+      if (st && st.lastTickAgoMs > 5000) {
+        reportLog(
+          "unity",
+          `[UnityDaemon] メインスレッドが止まっているため正常終了は試みません (pid=${target.unityPid})`,
+          "warn"
+        );
+        forceKill(target);
+        return;
+      }
+    }
+
     // まずは正常終了を試みる（/shutdown → EditorApplication.Exit(0)）
     try {
       await requestDaemon(target.port, "/shutdown", {}, 5000);
