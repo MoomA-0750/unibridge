@@ -259,8 +259,16 @@
 - [x] リスクを詰める追加実測（F23）→ **ドックに載っていると1枚でも撮れない**。
       ツールが自分で開いたウィンドウは必ずドックに載る。**先に浮かせた実体を作っておけば
       ツール側の `GetWindow` がそれを初期化する**ので両立できる（NDMF Consoleで確認）
-- [ ] **FaceEmo の `New Menu` がウィンドウを出さない件**（F23-4）。
-      L3の動機の中心なので、判断の前にここだけは詰める
+- [x] **FaceEmo の `New Menu` がウィンドウを出さない件**（F23-4）→ **決着（F24〜F26）**。
+      `New Menu` は**ウィンドウを開くコードを持っていない**（シーンにGameObjectを作るだけ＝
+      `writes: "scene"`）。本当の入口は **CustomEditor のボタン**で、しかも
+      `Target Avatar` 未設定だとボタン自体が出ず「Please specify the target avatar.」になる
+- [x] **インスペクタ経路の実測**（F26）→ **撮れて、押せた**。浮かせた `InspectorWindow` を
+      `GrabPixels` で撮り、`SendEvent` で FaceEmo の折りたたみを開くところまで確認。
+      **使った型は `InspectorWindow` と `IMGUIContainer` だけ＝ツール名に依らない**。
+      `SendEvent` が `False` を返すのは経路ではなく**座標**のことがある（F26-2）
+- [ ] `Target Avatar` を差す導線（F26-5）。◉ → `ObjectSelector` を撮って選ぶ、で足りるはず。
+      **仕組みは通っているので残りリスクは小さい**が未実測
 - [ ] **L3をやるかどうかの判断**（材料は揃った。ユーザーの判断待ち）
 - [ ] L4: `schemaVersion` / 3分類のエラー報告 / `writes` 申告（`plan.md` 5章）
 

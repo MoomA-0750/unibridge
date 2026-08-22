@@ -64,6 +64,32 @@ public class ProbeUiToolkitWindow : EditorWindow
     }
 }
 
+
+/// <summary>
+/// ★インスペクタと**同じ構造**の対照。UIToolkitのパネルの中に IMGUIContainer を置き、
+/// その中でIMGUIのボタンを描く。F22-5で測ったのは
+/// 「HostView直下のOnGUI」と「純UIToolkit」の2つで、**この形は測っていなかった**。
+/// </summary>
+public class ProbeHybridWindow : EditorWindow
+{
+    public static int Clicks;
+    public static int GuiCalls;
+    public static readonly Rect ButtonRect = new Rect(20, 20, 200, 40);
+    public static IMGUIContainer Container;
+
+    private void CreateGUI()
+    {
+        var c = new IMGUIContainer(() =>
+        {
+            GuiCalls++;
+            if (GUI.Button(ButtonRect, "probe-hybrid")) Clicks++;
+        });
+        c.style.flexGrow = 1;
+        rootVisualElement.Add(c);
+        Container = c;
+    }
+}
+
 public static class UnibridgeProbeL3
 {
     // 測る対象のパッケージ。**ここに名前を書いてよいのはプローブだけ**
@@ -868,4 +894,401 @@ public static class UnibridgeProbeL3
         W("==== 完了（固まらずに返った） ====");
         EditorApplication.Exit(0);
     }
+
+    // ================================================================ 入口5: インスペクタを浮かせて配信できるか
+
+    // ★F24-3の検証。FaceEmoの入口は MenuItem ではなく **CustomEditor のボタン**だった。
+    // インスペクタ自身も EditorWindow なので、**浮かせて撮って押せる**なら、
+    // ツール名を一切知らずに種類Dへ到達できる（＝制約を守ったまま）。
+    // 副産物として、独自インスペクタを持つツール全部が同じ導線に乗る。
+    //
+    // 2パスで測る:
+    //   1回目 … クリック座標なしで撮るだけ。出てきたPNGを人が見てボタンの位置を決める
+    //   2回目 … UNIBRIDGE_PROBE_CLICK="x,y"（**点**単位・ウィンドウローカル）で押す
+    // これは製品での動き（人が絵を見て座標を返す）と同じ形にしてある。
+    public static void RunInspector()
+    {
+        Open("/tmp/unibridge-probe-l3-inspector.txt");
+        W("==== UnibridgeProbeL3.RunInspector " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
+        W("isBatchMode = " + Application.isBatchMode + "  ← Falseでなければ意味がない");
+
+        plan = new Queue<Action>();
+
+        Step("N1 先に MainWindow を浮かせて作っておく（F24-4: Launch は FindObjectsOfTypeAll で拾う）", () =>
+        {
+            var t = WindowTypes().FirstOrDefault(
+                x => x.Name == "MainWindow" && IsToolAsm(x.Assembly.GetName().Name));
+            if (t == null) { W("  MainWindow 型が見つからない"); return; }
+            W("  型 = " + t.FullName + " (" + t.Assembly.GetName().Name + ")");
+            // **GetWindow ではなく CreateInstance + ShowUtility。**
+            // GetWindow は既存のドック済み実体を拾ってしまうことがある
+            var w = ScriptableObject.CreateInstance(t) as EditorWindow;
+            if (w == null) { W("  CreateInstance が EditorWindow でない"); return; }
+            w.titleContent = new GUIContent("(先に作った)");
+            var su = t.GetMethod("ShowUtility", BindingFlags.Instance | BindingFlags.Public);
+            if (su != null) su.Invoke(w, null); else w.ShowUtility();
+            W("  作った: parent=" + FiParent(w) + " position=" + w.position);
+        });
+        Wait(5);
+
+        Step("N2 FaceEmo/New Menu を実行（F24-1: シーンにGameObjectを作るだけのはず）", () =>
+        {
+            bool r = EditorApplication.ExecuteMenuItem("FaceEmo/New Menu");
+            W("  execute=" + r);
+        });
+        Wait(5);
+
+        Step("N3 作られたGameObjectを選択する", () =>
+        {
+            // ツール由来のアセンブリの Component を持つ GameObject を探す（型名は名指ししない）
+            var go = UnityEngine.Object.FindObjectsOfType<GameObject>()
+                .FirstOrDefault(g => g.GetComponents<Component>()
+                    .Any(c => c != null && IsToolAsm(c.GetType().Assembly.GetName().Name)));
+            if (go == null) { W("  ツール由来のComponentを持つGameObjectが無い"); return; }
+            Selection.activeGameObject = go;
+            W("  選択した: " + go.name);
+            foreach (var c in go.GetComponents<Component>().Where(c => c != null))
+                W("      Component: " + c.GetType().FullName);
+        });
+        Wait(5);
+
+        Step("N4 インスペクタを**浮かせて**開く", () =>
+        {
+            var t = typeof(EditorWindow).Assembly.GetType("UnityEditor.InspectorWindow");
+            if (t == null) { W("  UnityEditor.InspectorWindow が無い"); return; }
+            var w = ScriptableObject.CreateInstance(t) as EditorWindow;
+            if (w == null) { W("  CreateInstance に失敗"); return; }
+            w.titleContent = new GUIContent("probe-inspector");
+            w.ShowUtility();
+            w.position = new Rect(80, 80, 420, 760);
+            inspector = w;
+            W("  parent=" + FiParent(w) + " position=" + w.position);
+        });
+        WaitSeconds(2.0);      // OnInspectorGUI が何度か回る猶予
+
+        Step("N5 浮いたインスペクタを撮る", () =>
+        {
+            if (inspector == null) { W("  インスペクタが無い"); return; }
+            W("  parent=" + FiParent(inspector) + " position=" + inspector.position);
+            GrabPixelsTest(inspector, "inspector");
+        });
+
+        Step("N5b シーンに何が居るか（アバターが要るか判断するため）", () =>
+        {
+            foreach (var go in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+            {
+                var comps = string.Join(", ", go.GetComponents<Component>()
+                    .Where(c => c != null).Select(c => c.GetType().Name));
+                W("      root: " + go.name + "  [" + comps + "]");
+            }
+        });
+
+        Step("N5c ターゲットアバターを差す（プローブ限定の近道。製品ではピッカーを配信して人が選ぶ）", () =>
+        {
+            if (Environment.GetEnvironmentVariable("UNIBRIDGE_PROBE_SETAVATAR") != "1")
+            { W("  指定されていないので差さない"); return; }
+
+            var desc = UnityEngine.Object.FindObjectsOfType<Component>()
+                .FirstOrDefault(c => c != null && c.GetType().Name == "VRCAvatarDescriptor");
+            if (desc == null) { W("  シーンに VRCAvatarDescriptor が無い"); return; }
+            W("  見つけた: " + desc.gameObject.name);
+
+            var launcher = UnityEngine.Object.FindObjectsOfType<Component>()
+                .FirstOrDefault(c => c != null && c.GetType().Name == "FaceEmoLauncherComponent");
+            if (launcher == null) { W("  FaceEmoLauncherComponent が無い"); return; }
+
+            var so = new SerializedObject(launcher);
+            var it = so.GetIterator();
+            bool set = false;
+            while (it.NextVisible(true))
+            {
+                if (it.propertyType != SerializedPropertyType.ObjectReference) continue;
+                if (it.objectReferenceValue != null) continue;
+                try
+                {
+                    it.objectReferenceValue = desc;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    so.Update();
+                    if (it.objectReferenceValue == desc)
+                    { W("  ★差さった: プロパティ = " + it.propertyPath); set = true; break; }
+                }
+                catch (Exception e) { W("      " + it.propertyPath + ": " + e.GetType().Name); }
+            }
+            if (!set) W("  差せるObjectReferenceプロパティが無かった");
+            if (inspector != null) inspector.Repaint();
+        });
+        WaitSeconds(2.0);
+
+        Step("N5d アバターを差した後のインスペクタを撮る", () =>
+        {
+            GrabPixelsTest(inspector, "inspector-avatar");
+        });
+
+        Step("N6 指定座標を押す（UNIBRIDGE_PROBE_CLICK 未指定なら飛ばす）", () =>
+        {
+            var v = Environment.GetEnvironmentVariable("UNIBRIDGE_PROBE_CLICK");
+            if (string.IsNullOrEmpty(v)) { W("  座標が指定されていないので押さない（1パス目）"); return; }
+            var parts = v.Split(',');
+            var at = new Vector2(float.Parse(parts[0]), float.Parse(parts[1]));
+            W("  押す座標（点・ウィンドウローカル）= " + at);
+            SendClick(inspector, at);
+            sentAtTick = guiTick;
+        });
+        WaitSeconds(3.0);
+
+        Step("N6a インスペクタの中身の実レイアウトを見る（座標の当てずっぽうをやめる）", () =>
+        {
+            if (inspector == null) { W("  無い"); return; }
+            Describe("inspector", inspector);
+            var root = inspector.rootVisualElement;
+            W("      panel.visualTree.layout = " + (root.panel == null ? "(panel null)"
+                : root.panel.visualTree.layout.ToString()));
+            int n = 0;
+            DumpTree(root, 0, ref n);
+            W("      （要素 " + n + "件 まで出した）");
+
+            // IMGUIContainer が本体。その worldBound の中心が正しい狙い所
+            imgui = Find(root, e => e is IMGUIContainer && e.worldBound.height > 100);
+            if (imgui == null) { W("      ★IMGUIContainer が見つからない"); return; }
+            W("      ★IMGUIContainer worldBound = " + imgui.worldBound);
+        });
+
+        Step("N6b 対照: 自作IMGUI窓を同じ SendEvent で押す（F22-5の再現）", () =>
+        {
+            var w = ScriptableObject.CreateInstance<ProbeImguiWindow>();
+            w.titleContent = new GUIContent("probe-control");
+            w.ShowUtility();
+            w.position = new Rect(600, 80, 300, 120);
+            control = w;
+            W("  parent=" + FiParent(w) + " OnGuiCalls=" + ProbeImguiWindow.OnGuiCalls);
+        });
+        Wait(10);
+
+        Step("N6c 対照窓のボタンを押す", () =>
+        {
+            ProbeImguiWindow.Clicks = 0;
+            var c = ProbeImguiWindow.ButtonRect.center;
+            SendClick(control, c);
+            W("  → Clicks=" + ProbeImguiWindow.Clicks + " OnGuiCalls=" + ProbeImguiWindow.OnGuiCalls);
+        });
+        Wait(10);
+        Step("N6d 対照の結果", () =>
+            W("  ★対照窓 Clicks=" + ProbeImguiWindow.Clicks
+              + "（0なら送り方そのものが壊れている / 1以上ならインスペクタ固有の問題）"));
+
+        // ★本命の切り分け: 実際にイベントを配っているのは EditorWindow ではなく
+        // m_Parent（GUIView）のほう。**internal な GUIView.SendEvent を直に叩く。**
+        Step("N6e インスペクタに GUIView.SendEvent で送る", () =>
+        {
+            var v = Environment.GetEnvironmentVariable("UNIBRIDGE_PROBE_CLICK");
+            if (string.IsNullOrEmpty(v) || inspector == null) { W("  飛ばす"); return; }
+            var parts = v.Split(',');
+            var at = new Vector2(float.Parse(parts[0]), float.Parse(parts[1]));
+
+            var fi = typeof(EditorWindow).GetField("m_Parent",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            object parent = fi == null ? null : fi.GetValue(inspector);
+            if (parent == null) { W("  m_Parent が無い"); return; }
+
+            // GUIView の SendEvent を、継承をたどって探す
+            MethodInfo se = null;
+            for (Type t = parent.GetType(); t != null && se == null; t = t.BaseType)
+                se = t.GetMethod("SendEvent",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                    | BindingFlags.DeclaredOnly, null, new[] { typeof(Event) }, null);
+            if (se == null) { W("  ★GUIView.SendEvent(Event) が見つからない"); return; }
+            W("  見つけた: " + se.DeclaringType.FullName + "." + se.Name);
+
+            inspector.Focus();
+            foreach (var et in new[] { EventType.MouseDown, EventType.MouseUp })
+            {
+                var e = new Event { type = et, mousePosition = at, button = 0, clickCount = 1 };
+                object r = se.Invoke(parent, new object[] { e });
+                W("  GUIView.SendEvent(" + et + "@" + at + ") -> " + r);
+            }
+        });
+        WaitSeconds(2.0);
+
+        Step("N6f GUIView経由で送った後を撮る", () => GrabPixelsTest(inspector, "inspector-guiview"));
+
+        // ★★決定的な対照: インスペクタと同じ「UIToolkitパネルの中のIMGUI」に、
+        // 同じ3経路で送ってみる。ここが通ればインスペクタ固有、
+        // ここも通らなければ**この構造そのものにイベントを送れない**が結論になる
+        Step("N6x 対照2: UIToolkitパネル内IMGUI（インスペクタと同じ構造）を作る", () =>
+        {
+            var w = ScriptableObject.CreateInstance<ProbeHybridWindow>();
+            w.titleContent = new GUIContent("probe-hybrid");
+            w.ShowUtility();
+            w.position = new Rect(600, 300, 300, 160);
+            hybrid = w;
+            W("  parent=" + FiParent(w) + " GuiCalls=" + ProbeHybridWindow.GuiCalls);
+        });
+        Wait(10);
+
+        Step("N6y 対照2を3経路で押す", () =>
+        {
+            var at = ProbeHybridWindow.ButtonRect.center;
+            W("  --- 経路A: EditorWindow.SendEvent");
+            ProbeHybridWindow.Clicks = 0;
+            SendClick(hybrid, at);
+            W("      Clicks=" + ProbeHybridWindow.Clicks);
+
+            W("  --- 経路B: GUIView.SendEvent");
+            ProbeHybridWindow.Clicks = 0;
+            var fi = typeof(EditorWindow).GetField("m_Parent",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            object parent = fi.GetValue(hybrid);
+            MethodInfo se = null;
+            for (Type t = parent.GetType(); t != null && se == null; t = t.BaseType)
+                se = t.GetMethod("SendEvent", BindingFlags.Instance | BindingFlags.Public
+                    | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+                    null, new[] { typeof(Event) }, null);
+            if (se != null)
+                foreach (var et in new[] { EventType.MouseDown, EventType.MouseUp })
+                    W("      " + et + " -> " + se.Invoke(parent,
+                        new object[] { new Event { type = et, mousePosition = at, button = 0, clickCount = 1 } }));
+            W("      Clicks=" + ProbeHybridWindow.Clicks);
+
+            W("  --- 経路C: IMGUIContainer.HandleIMGUIEvent");
+            ProbeHybridWindow.Clicks = 0;
+            var c = ProbeHybridWindow.Container;
+            if (c == null) { W("      Container が null"); }
+            else
+            {
+                var h = c.GetType().GetMethod("HandleIMGUIEvent",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, new[] { typeof(Event), typeof(bool) }, null);
+                var wb = c.worldBound;
+                var local = new Vector2(at.x - wb.x, at.y - wb.y);
+                W("      worldBound=" + wb + " local=" + local);
+                foreach (var et in new[] { EventType.MouseDown, EventType.MouseUp })
+                    W("      " + et + " -> " + h.Invoke(c,
+                        new object[] { new Event { type = et, mousePosition = local, button = 0, clickCount = 1 }, true }));
+            }
+            W("      Clicks=" + ProbeHybridWindow.Clicks);
+        });
+        Wait(12);
+        Step("N6z 対照2の結果", () =>
+            W("  ★UIToolkit内IMGUI: 累計 GuiCalls=" + ProbeHybridWindow.GuiCalls
+              + " 最後の経路の Clicks=" + ProbeHybridWindow.Clicks));
+
+        // ★UIToolkitのパネル越しではなく、**IMGUIContainer 本人に渡す**。
+        // FaceEmoの独自インスペクタは IMGUIContainer の中のIMGUIなので、
+        // ここに届けば「押せる」が成立する。IMGUIContainer は型なので**ツール名に依らない**
+        Step("N6g IMGUIContainer に直接イベントを渡す", () =>
+        {
+            if (imgui == null) { W("  IMGUIContainer が無い"); return; }
+            var t = imgui.GetType();
+            foreach (var m in t.GetMethods(BindingFlags.Instance | BindingFlags.Public
+                                           | BindingFlags.NonPublic)
+                         .Where(m => m.Name.IndexOf("Handle", StringComparison.OrdinalIgnoreCase) >= 0
+                                     || m.Name.IndexOf("DoIMGUI", StringComparison.OrdinalIgnoreCase) >= 0))
+                W("      候補: " + m.DeclaringType.Name + "." + m.Name + "("
+                  + string.Join(", ", m.GetParameters().Select(x => x.ParameterType.Name)) + ")");
+
+            var wb = imgui.worldBound;
+            var v = Environment.GetEnvironmentVariable("UNIBRIDGE_PROBE_CLICK");
+            var parts = (string.IsNullOrEmpty(v) ? "60,480" : v).Split(',');
+            var win = new Vector2(float.Parse(parts[0]), float.Parse(parts[1]));
+            var local = new Vector2(win.x - wb.x, win.y - wb.y);   // IMGUIContainer ローカルへ
+            W("      ウィンドウ座標 " + win + " → IMGUIContainerローカル " + local);
+
+            var h = t.GetMethod("HandleIMGUIEvent",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, new[] { typeof(Event), typeof(bool) }, null);
+            if (h == null) { W("      ★HandleIMGUIEvent(Event, bool) が無い"); return; }
+
+            foreach (var et in new[] { EventType.MouseDown, EventType.MouseUp })
+            {
+                var e = new Event { type = et, mousePosition = local, button = 0, clickCount = 1 };
+                object r = h.Invoke(imgui, new object[] { e, true });
+                W("      HandleIMGUIEvent(" + et + ") -> " + r);
+            }
+            inspector.Repaint();
+        });
+        WaitSeconds(2.0);
+
+        Step("N6h IMGUIContainer経由の後を撮る", () => GrabPixelsTest(inspector, "inspector-imgui"));
+
+        // ★対照2が3経路とも通った以上、構造は無罪。残る容疑は**x座標**。
+        // EditorGUILayout.Foldout は既定でラベルを押しても反応せず、矢印しか効かない。
+        // 同じ行を左から掃いて、**どこが効くか**を実測で出す
+        Step("N6i 同じ行(y)を左から掃いて、効く x を探す", () =>
+        {
+            if (inspector == null) return;
+            var v = Environment.GetEnvironmentVariable("UNIBRIDGE_PROBE_CLICK");
+            var parts = (string.IsNullOrEmpty(v) ? "60,480" : v).Split(',');
+            float y = float.Parse(parts[1]);
+            foreach (float x in new float[] { 8, 12, 16, 20, 24, 30, 40, 60, 100, 200 })
+            {
+                var at = new Vector2(x, y);
+                bool d = inspector.SendEvent(new Event
+                    { type = EventType.MouseDown, mousePosition = at, button = 0, clickCount = 1 });
+                bool u = inspector.SendEvent(new Event
+                    { type = EventType.MouseUp, mousePosition = at, button = 0, clickCount = 1 });
+                W("      x=" + x + " y=" + y + " -> down=" + d + " up=" + u);
+                if (d || u) { W("      ★ここが効いた: x=" + x); hitX = x; break; }
+            }
+            if (hitX < 0) W("      ★この行はどこを押しても効かなかった");
+            inspector.Repaint();
+        });
+        WaitSeconds(2.0);
+
+        Step("N6j 掃いた後を撮る（折りたたみが開いていれば絵が変わる）", () =>
+            GrabPixelsTest(inspector, "inspector-sweep"));
+
+        Step("N7 押した後に何が開いたか", () =>
+        {
+            DumpToolWindows("押した後");
+            foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>()
+                         .Where(w => IsToolAsm(w.GetType().Assembly.GetName().Name)).ToList())
+            {
+                W("  --- " + w.GetType().Name + " parent=" + FiParent(w));
+                if (FiParent(w) == "DockArea")
+                {
+                    W("      ドックに載っている → 撮ると落ちる（F23-1）ので撮らない");
+                    continue;
+                }
+                GrabPixelsTest(w, "launched-" + w.GetType().Name);
+            }
+            // インスペクタ側も、押した後の見た目を撮っておく
+            GrabPixelsTest(inspector, "inspector-after");
+        });
+
+        Step("N8 後始末", () =>
+        {
+            foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>()
+                         .Where(w => IsToolAsm(w.GetType().Assembly.GetName().Name)
+                                     || w == inspector).ToList())
+                try { w.Close(); } catch { }
+        });
+        Wait(5);
+
+        EditorApplication.update += Pump;
+    }
+
+
+    private static VisualElement imgui;
+
+    private static void DumpTree(VisualElement e, int depth, ref int n)
+    {
+        if (n > 60 || depth > 8) return;
+        n++;
+        W("      " + new string(' ', depth * 2) + "- " + e.GetType().Name
+          + (string.IsNullOrEmpty(e.name) ? "" : " #" + e.name)
+          + " world=" + e.worldBound);
+        foreach (var c in e.Children()) DumpTree(c, depth + 1, ref n);
+    }
+
+    private static VisualElement Find(VisualElement e, Func<VisualElement, bool> pred)
+    {
+        if (pred(e)) return e;
+        foreach (var c in e.Children()) { var r = Find(c, pred); if (r != null) return r; }
+        return null;
+    }
+
+    private static EditorWindow inspector;
+    private static EditorWindow control;
+    private static EditorWindow hybrid;
+    private static float hitX = -1;
 }

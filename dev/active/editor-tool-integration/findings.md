@@ -1594,3 +1594,249 @@ FaceEmo/New Menu を実行: enabled=True execute=True / エラーログ 0件
 **L3の動機として一番大きいのがFaceEmoなので、ここが空白のままなのは効く。**
 L3をやると決める前に、これだけは詰めたほうがいい（アバターを選択した状態で再実行する、
 `New Menu` の実装を読む、の2手で済むはず）。
+
+## F24. FaceEmoの入口は「メニュー」ではなく「インスペクタのボタン」だった（2026-08-22）
+
+F23-4の空白を、実装を読んで埋めた。
+`Packages/jp.suzuryg.face-emo/Editor/AppMain/FaceEmoLauncher.cs`
+
+### F24-1. `New Menu` は**ウィンドウを開くコードを1行も持っていない**
+
+```csharp
+[MenuItem("FaceEmo/New Menu", false, 0)]
+public static GameObject CreateCommand()
+{
+    var gameObject = GetLauncherObject();
+    // アクティブシーン内で名前が衝突しないようにする
+    while (GameObject.Find(objectName)) { objectName = $"{baseName}_{cnt}"; cnt++; }
+    gameObject.name = objectName;
+    return gameObject;
+}
+```
+
+**`execute=True` は正しかった。** シーンに `FaceEmoLauncherComponent` を持つGameObjectを
+1個作って終わる、それだけのメニュー項目だった。ウィンドウが出ないのが正常動作。
+
+- L3の失敗ではない。**むしろ `New Menu` はL2（メニュー実行）とL1（コンポーネント）で足りる**
+- ただし `writes` は `none` ではなく **`scene`**（L4の申告対象）
+
+### F24-2. ★ウィンドウを開くのは `FaceEmoLauncher` = **CustomEditor のボタン**
+
+```csharp
+[CustomEditor(typeof(FaceEmoLauncherComponent))]
+public class FaceEmoLauncher : ScriptlessEditor
+{
+    public override void OnInspectorGUI()
+    {
+        base.OnInspectorGUI(); Initialize(); _inspectorView?.OnGUI();
+    }
+    private void Initialize()
+    {
+        _inspectorView.OnLaunchButtonClicked.Synchronize()
+            .Subscribe(_ => Launch(target as FaceEmoLauncherComponent)).AddTo(_disposables);
+        …
+    }
+}
+```
+
+つまりFaceEmoの起動手順は:
+
+1. `FaceEmo/New Menu` → シーンにGameObjectができる（**L2で到達済み**）
+2. **そのGameObjectを選択し、インスペクタに出るFaceEmo独自のIMGUIの「Launch」ボタンを押す**
+3. `Launch()` が `MainWindow` を作って `Initialize(path)` → `Show()`
+
+**2 が今のL1〜L3のどれにも無い。** `context.md` §2 のA/B/C/D分類に
+「**独自CustomEditorのボタンが入口**」という形が抜けていた。
+
+### F24-3. ここからL3の射程が変わる: **インスペクタ自体もEditorWindow**
+
+`UnityEditor.InspectorWindow` はEditorWindowなので、
+**L3がインスペクタを浮かせて配信できれば、ツール名を一切知らずに 2 を押せる。**
+FaceEmo専用の導線を書かずに済む——制約（「グローバルに効く部分にする」）を守れる。
+
+しかも副産物が大きい: **CustomEditorを持つツール全部が同じ導線に乗る**
+（種類Aのうち、インスペクタに独自UIを出すものすべて）。
+
+未測定:
+- 浮いた `InspectorWindow` が `GrabPixels` で撮れるか
+- そこへの `SendEvent` でFaceEmoの `_inspectorView.OnGUI()` のボタンが反応するか
+
+### F24-4. `Launch` は public static なので、種類Bとしても呼べる（が使わない）
+
+```csharp
+public static void Launch(FaceEmoLauncherComponent launcher)
+```
+
+F23-3の「先に浮かせて作っておく」もそのまま効く。`Launch` は `GetWindow` ではなく
+`Resources.FindObjectsOfTypeAll<MainWindow>()` で既存を探すので、
+**こちらが先に作った実体を確実に拾う**（`GetWindow` より条件が緩い）。
+
+ただし**メソッド名を名指しする実装は制約違反**なので、製品としてはF24-3を採る。
+（実測でL3の到達可否を確かめる用途としてだけ使う）
+
+### F24-5. ⚠ FaceEmoの起動路は `DisplayDialog` を踏む
+
+```csharp
+private static bool CanLaunch()
+{
+#if !USE_MODULAR_AVATAR
+    EditorUtility.DisplayDialog(DomainConstants.SystemName, …, "OK"); canLaunch = false;
+#endif
+#if !VALID_VRCSDK3_AVATARS
+    EditorUtility.DisplayDialog(…); canLaunch = false;
+#endif
+```
+
+このテストプロジェクトは両方入っているので `#if` で消えるが、
+**片方でも欠けたユーザープロジェクトでは、GUIモードの常駐が復帰不能に固まる**（F22-9）。
+F22-9の risk が、よりによってL3の主目的のツールで実際に踏める形で在る、という実例。
+
+## F25. インスペクタは「撮れる」が「まだ押せていない」（2026-08-22）
+
+F24-3（インスペクタを浮かせて配信すればツール名を知らずに種類Dへ届く）を実測した。
+
+### F25-1. ★浮いたインスペクタは撮れる。しかも完全に描けている
+
+```
+N4 インスペクタを浮かせて開く : parent=HostView position=(0,0,420,760)
+N5 GrabPixels               : ★成功 840x1520 色数=366
+```
+
+`ScriptableObject.CreateInstance(UnityEditor.InspectorWindow)` + `ShowUtility()` で
+**確実に浮く**（`GetWindow` だと既存のドック済みインスペクタを拾ってしまう）。
+
+撮れた絵には FaceEmo の独自インスペクタが**そのまま**写っていた:
+`FaceEmo 1.7.0` / `Import Expression Patterns From Avatar` / `Target Avatar` /
+`Blink Settings` 以下の折りたたみ群まで、すべて。
+
+**つまり配信側（見せる）はインスペクタでも成立する。**
+
+### F25-2. ★★そして「Launchボタンが無い」のがF23-4の全貌だった
+
+撮れた絵のボタンがあるべき場所には、こう出ていた:
+
+```
+        Please specify the target avatar.
+```
+
+`Target Avatar` が `None (VRC Avatar Descriptor)` なので、
+**FaceEmoは起動ボタン自体を出していない。** F23-4で「何も起きない」ように見えたのは、
+`New Menu` がGameObjectを作るだけ（F24-1）＋その先の入口が未成立、の二段構えだった。
+
+`writes` の観点でも確認: `New Menu` は**シーンに書く**（`writes: "scene"`）。
+
+### F25-3. ⚠ `EditorWindow.SendEvent` はインスペクタに**届かなかった**（→ **F26で決着。原因は座標だった**）
+
+```
+SendEvent(MouseDown@(60,480)) -> False
+SendEvent(MouseUp@(60,480))   -> False
+```
+
+折りたたみ（`Blink Settings`）を狙って押したが、前後のPNGが**md5まで同一**:
+
+```
+l3-grab-inspector.png        31fd475d76099aa8c1ffc9537eb358f6
+l3-grab-inspector-avatar.png 31fd475d76099aa8c1ffc9537eb358f6
+l3-grab-inspector-after.png  31fd475d76099aa8c1ffc9537eb358f6
+```
+
+F22-5では**自作のIMGUI窓とUIToolkit窓の両方に同期で届いていた**ので、
+「SendEventは使える」という前提が、インスペクタでは崩れている。
+
+切り分けが要る（未確定）:
+- 座標系の取り違え（ユーティリティ窓のタイトルバー分のずれ等）なのか
+- `EditorWindow.SendEvent` がインスペクタの経路には合わないのか
+  （実際にイベントを配るのは `m_Parent`＝`GUIView.SendEvent` のほう）
+
+**ここが通らないとF24-3の道は成立しない**ので、次はこの2つを分けて測る。
+
+### F25-4. 前提の副次確認: 先に作った `MainWindow` は最後まで `HostView` のままだった
+
+```
+N1  作った  : parent=HostView (321x573)
+N7  最後まで: parent=HostView position=(649,385,321,573)
+```
+
+F23-3の「先に浮かせておく」はFaceEmoでも崩れない（`Launch` は `GetWindow` ではなく
+`Resources.FindObjectsOfTypeAll<MainWindow>()` で拾うので、条件はむしろ緩い＝F24-4）。
+中身は空（色数=1）＝`Initialize` 未実行、で期待どおり。
+
+## F26. ★決着: インスペクタは撮れるし、押せる（2026-08-22）
+
+F25-3の「届かない」は**送り口の問題ではなく、x座標の問題**だった。
+順に潰した記録を残す（同じ回り道を二度しないため）。
+
+### F26-1. 切り分けの経過
+
+| 試したこと | 結果 |
+|---|---|
+| 対照1: 自作IMGUI窓（`OnGUI` 直下）に `EditorWindow.SendEvent` | `True` / `Clicks=1` |
+| インスペクタに `EditorWindow.SendEvent` @(60,480) | `False` / 絵はmd5まで同一 |
+| インスペクタに `GUIView.SendEvent`（internal）@(60,480) | `False` |
+| インスペクタの `IMGUIContainer.HandleIMGUIEvent` @local(60,306) | `False` |
+| **対照2: UIToolkitパネルの中のIMGUI**（＝インスペクタと同じ構造）に上記3経路 | **3経路とも `True` / `Clicks=1`** |
+
+対照2が全部通ったので「構造（UIToolkitパネル内のIMGUI）が悪い」は消えた。
+残るのは座標だけ。**同じ行を左から掃いた**:
+
+```
+x=8 y=480 -> down=True up=True    ★1発目で当たり
+```
+
+### F26-2. 原因: `EditorGUILayout.Foldout` は**ラベルを押しても反応しない**
+
+既定では矢印しか効かない（`toggleOnLabelClick` の既定が false）。
+x=60 はラベルの上、x=8 は矢印の上。**送り口はどれも最初から正しかった。**
+
+> 教訓: `SendEvent` が `False` を返したとき、それは「経路が違う」ではなく
+> **「そこに押せるものが無い」**でもある。経路を疑う前に座標を掃く。
+
+### F26-3. ★★結論: **撮れて、押せて、ツール名を知らなくていい**
+
+押した後のPNGが変わり（md5 `31fd475d…` → `5da77b94…`）、絵を見ると
+`Blink Settings` が開いて `Specify AnimationClip for Blink` /
+`None (Animation Clip)` が現れていた。**FaceEmo自身のインスペクタUIが反応した。**
+
+使った型は `UnityEditor.InspectorWindow` と `IMGUIContainer` だけ。
+**FaceEmoの型名もメソッド名も一切登場しない。**
+制約（「グローバルに効く部分にする」）を守ったまま、独自インスペクタを持つツール全部に効く。
+
+### F26-4. 手順（これがL3のインスペクタ経路の最小形）
+
+```csharp
+// 1. 必ず「浮いた」インスペクタを作る（GetWindow だと既存のドック済みを拾う→撮ると落ちる）
+var t = typeof(EditorWindow).Assembly.GetType("UnityEditor.InspectorWindow");
+var w = ScriptableObject.CreateInstance(t) as EditorWindow;
+w.ShowUtility();
+w.position = new Rect(80, 80, 420, 760);
+
+// 2. 見せたい対象を選択（Selection.activeGameObject）
+// 3. RepaintImmediately() → HostView.GrabPixels() で撮る（F22-11）
+// 4. ブラウザ側の座標を **点** に直して w.SendEvent(MouseDown/MouseUp)
+```
+
+`GrabPixels` の出力は上下反転なので、読み出し側で1回ひっくり返す。
+ppp=2 なので **画像ピクセル ÷ 2 = ウィンドウ点**、そのまま `mousePosition` に渡せる
+（今回 840x1520px の画像座標 (16,960) → 点 (8,480) で当たった）。
+
+### F26-5. 残った1点: `Target Avatar` を差す導線
+
+Launchボタンが出るには `Target Avatar` が要る（F25-2）。これは `ObjectField` なので、
+製品では **右端の ◉ を押す → `ObjectSelector` ウィンドウが開く → そこを撮って選ぶ**
+という、同じ仕組みの繰り返しで足りるはず（`ObjectSelector` もEditorWindow）。
+**未実測**だが、F26-3で仕組み自体は通っているので、残りリスクは小さい。
+
+### F26-6. ついでに踏んだ罠: Burstのバックグラウンドコンパイラが落ちる
+
+```
+Obtained 35 stack frames.
+#1 Burst.Compiler.IL.Server.LibraryCompiler:CompileMethodGroupImpl … [Burst Child Domain]
+→ exit=138
+```
+
+自分のコードと無関係にエディタごと落ちた（1回だけ）。`-burst-disable-compilation` を
+付けて回避した。**常駐サーバとしては「自分のせいでない死に方」もあるという実例**なので、
+backend側の再起動導線は結局要る。
+
+（同じログに Modular Avatar の `mprotect returned EACCES`（HarmonyのW^X）も毎回出るが、
+こちらは例外ログだけで落ちはしない）

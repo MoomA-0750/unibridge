@@ -418,6 +418,42 @@ L3を選ぶ場合に**必ず守ること**（どれも実測で踏んだ）:
   batchmodeとは真逆）。`ShowModal` / `ShowModalUtility` は update が回るので
   保険から `Close()` して脱出できる
 
+#### L3の中身が変わった: **主役は「ツールのウィンドウ」ではなく「インスペクタ」**（F24〜F26）
+
+L3の動機だったFaceEmoを追ったら、前提が1つずれていた。
+
+- `FaceEmo/New Menu` は**ウィンドウを開かない**。シーンにGameObjectを作るだけ（`writes: "scene"`）
+- 本当の入口は **CustomEditor のボタン**。しかも `Target Avatar` 未設定だと
+  ボタン自体が描かれず「Please specify the target avatar.」になる（F23-4の正体）
+
+つまり**メニュー→ウィンドウ**という想定の外に入口があった。
+そして**インスペクタ自体がEditorWindow**なので、L3の仕組みがそのまま使える:
+
+```csharp
+var t = typeof(EditorWindow).Assembly.GetType("UnityEditor.InspectorWindow");
+var w = ScriptableObject.CreateInstance(t) as EditorWindow;   // ★GetWindow は使わない
+w.ShowUtility();                                              //   （既存のドック済みを拾う）
+w.position = new Rect(80, 80, 420, 760);
+Selection.activeGameObject = target;
+// RepaintImmediately() → GrabPixels() で撮る → SendEvent(MouseDown/MouseUp) で押す
+```
+
+**実測で、FaceEmoの独自インスペクタを撮って、折りたたみを開くところまで通した**（F26-3）。
+使った型は `InspectorWindow` と `IMGUIContainer` だけで、**ツール名は1つも出てこない**。
+
+これはL3の価値を上げる:
+
+- **独自インスペクタを持つツール全部**が同じ導線に乗る（種類Aの多くを含む）
+- ツールごとの対応表が要らないので、制約（「グローバルに効く部分にする」）を守れる
+- 座標変換は単純: 画像ピクセル ÷ `pixelsPerPoint` = ウィンドウ点（上下反転を1回戻すだけ）
+
+追加で守ること:
+
+- **`SendEvent` の `False` は「経路が違う」ではなく「そこに押せるものが無い」でもある**。
+  `EditorGUILayout.Foldout` は既定でラベルが効かず矢印しか効かない。
+  経路を疑う前に**同じ行を左から掃く**（F26-2で1時間分の回り道をした）
+- 残る未実測は `ObjectField` の ◉ →`ObjectSelector` を撮って選ぶ導線（F26-5）
+
 ### L4: 既存プリミティブのレシピ
 
 D17のデータ置き場に、既存プリミティブの**呼び出しの並び**を置く。
