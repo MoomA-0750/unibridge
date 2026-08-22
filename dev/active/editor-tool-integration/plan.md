@@ -502,3 +502,75 @@ Prefab版のコンポーネント操作は、シーン版が実用になって�
 8. **Unity側に日本語のUI文言を書かない。** コードとパラメータを返し、frontendが訳す。
    ただし**メニューパスとコンポーネント名は翻訳しない**（他社ツールが決めた識別子）
 9. **検証は本物のプロジェクトを壊さずに行う。** `Assets` の外にコピーを控えてから着手する
+
+---
+
+## 7. L3 実装計画（F22〜F26の実測に基づく）
+
+L3の主役は**インスペクタ**になった（F26）。ツールのウィンドウはその次に来る。
+どちらも「浮かせる → 撮る → 点で押す」という**同じ1本の仕組み**で扱える。
+
+### 7.1 前提: 常駐をGUIモードにする
+
+`unity/daemon.ts` の `DAEMON_MODE` は**すでに定数1つに切り出されている**（D22）ので、
+そこを設定で切り替えられるようにする。**既定は `batch` のまま**変えない。
+
+GUIにすると壊れ方が変わるので、対で必ず要るもの:
+
+- **無応答からの復帰**（F22-9）。GUIモードの `DisplayDialog` は
+  `EditorApplication.update` ごと止まるので、**Unityの中からは絶対に助からない**。
+  `ping` が既にあるので、GUI常駐のときだけ「N秒無応答 → `forceKill` → 起動し直し →
+  画面に理由を出す」を足す。**Unity側に保険を書こうとしないこと**（F22-9で実測済み）
+- **アップロードとの排他**（F22-10）。アップロードは `requiresGui` で別プロセスを立てる。
+  GUI常駐が居るとプロジェクトロックで衝突するので、アップロード前に常駐を止める。
+  **止めた時点で開いていたウィンドウは全部消える**ので、これは画面に出す
+- 「自分のせいでない死に方」もある（F26-6でBurstのコンパイラが落ちた）。
+  上の復帰導線はそこも拾う
+
+### 7.2 Unity側: `UnibridgeWindows.cs`（新規）
+
+**反射をこの1ファイルに閉じ込める。** `m_Parent` / `GrabPixels` / `RepaintImmediately` は
+どれも internal なので、Unityを上げたときに**黙って壊れず「読めなかった」と返す**ようにする。
+
+| コマンド | すること | 実測の裏付け |
+|---|---|---|
+| `OpenEditorWindow` | 型名（または「インスペクタ」）を**浮かせて**開く。`ScriptableObject.CreateInstance` + `ShowUtility`。**`GetWindow` は使わない**（既存のドック済みを拾う） | F26-4 |
+| `ListEditorWindows` | 開いているウィンドウ一覧。**`m_Parent` が `HostView` か `DockArea` かを必ず返す** | F23-1 |
+| `CaptureEditorWindow` | `RepaintImmediately()` → `GrabPixels` → PNG。**上下反転を戻して**書き出す | F22-11 / F26-4 |
+| `SendEditorWindowInput` | `MouseDown` / `MouseUp` / `MouseMove` / `ScrollWheel` / `KeyDown` を点座標で送る | F22-5 / F26-3 |
+
+**絶対に守ること（どれも実測で踏んだ）:**
+
+- `CaptureEditorWindow` は、対象が `DockArea` の下に居たら**撮らずに断る**。
+  撮ると `try/catch` 不能なSIGSEGVでエディタごと死ぬ（F23-1。タブ1枚でも落ちる）
+- `ReadScreenPixel` は使わない（OSのキャプチャ経路。失敗すると abort。F22-6）
+- ツールが自分で開いたウィンドウはドックに載る（F23-2）。**先に浮かせた実体を作っておく**と
+  ツール側がそれを初期化する（F23-3 / F24-4）
+
+### 7.3 backend: `routes/editor-windows.ts`（新規）
+
+- `POST /api/editor-windows` 開く / `GET` 一覧 / `GET .../capture` 撮る / `POST .../input` 押す
+- **キャプチャはジョブキューに載せない。** BullMQ(concurrency 1)は「1操作＝1ジョブ」の
+  粒度で作ってあり、対話的に何度も撮る用途には重い。`/run` を直接叩く軽い経路にする
+- GUI常駐でないときは、**開こうとした時点で**理由を出して断る（撮ってから気付かない）
+
+### 7.4 frontend
+
+- ウィンドウを画像で出し、クリック位置を**点**に直して送る:
+  **画像ピクセル ÷ `pixelsPerPoint` = 点**（今回 840x1520px の (16,960) → 点 (8,480)）
+- 押しても何も起きないことは**普通に起きる**（F26-2: 折りたたみはラベルが効かず矢印だけ）。
+  「効かなかった」を失敗として出さず、そのまま撮り直して見せる
+
+### 7.5 段取り（それぞれ単体で確かめられる粒度）
+
+```
+L3-a  GUI常駐に切り替えられるようにする＋無応答からの復帰（7.1）
+ ↓    ← ここで「GUIで常駐して、pingが返り続ける」だけを確認する
+L3-b  撮る（OpenEditorWindow / ListEditorWindows / CaptureEditorWindow）
+ ↓    ← ブラウザにインスペクタが出るところまで
+L3-c  押す（SendEditorWindowInput）
+ ↓    ← FaceEmoの折りたたみがブラウザから開くところまで（F26の再現）
+L3-d  ObjectField の ◉ → ObjectSelector（F26-5。唯一の未実測）
+```
+
+L3-a を先に済ませるのは、**GUI常駐が安定しないと以降の実測が全部信用できない**ため。

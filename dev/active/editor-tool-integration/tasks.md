@@ -272,6 +272,36 @@
 - [ ] **L3をやるかどうかの判断**（材料は揃った。ユーザーの判断待ち）
 - [ ] L4: `schemaVersion` / 3分類のエラー報告 / `writes` 申告（`plan.md` 5章）
 
+## 5.5 L3の実装（`plan.md` 7章）
+
+### L3-a GUI常駐（これが安定しないと以降の実測が信用できない）
+- [ ] `DAEMON_MODE` を設定で切り替えられるようにする（**既定は `batch` のまま**）
+- [ ] GUI起動時は `-batchmode` を外す。`-ApplePersistenceIgnoreState YES` は残す
+- [ ] **無応答からの復帰**: GUI常駐のときだけ ping 監視 → `forceKill` → 起動し直し。
+      **Unity側に保険を書かないこと**（F22-9: GUIの `DisplayDialog` は update ごと止まる）
+- [ ] アップロード前に常駐を止める（F22-10）。**開いていたウィンドウが消えることを画面に出す**
+- [ ] 確認: GUIで常駐して ping が返り続ける／落ちても勝手に戻る
+
+### L3-b 撮る
+- [ ] `unity-editor/UnibridgeWindows.cs` を新規作成（**反射はこの1ファイルに閉じ込める**）
+- [ ] `OpenEditorWindow`（`CreateInstance` + `ShowUtility`。`GetWindow` は使わない）
+- [ ] `ListEditorWindows`（`HostView` か `DockArea` かを必ず返す）
+- [ ] `CaptureEditorWindow`（`RepaintImmediately` → `GrabPixels` → 上下反転を戻す。
+      **`DockArea` の下なら撮らずに断る**＝F23-1のSIGSEGV回避）
+- [ ] internal が消えていたら「読めなかった」と返す（黙って壊れない）
+- [ ] backend `routes/editor-windows.ts`（**キャプチャはジョブキューに載せない**）
+- [ ] frontend: ウィンドウを画像で表示
+- [ ] 確認: ブラウザにFaceEmoのインスペクタが出る
+
+### L3-c 押す
+- [ ] `SendEditorWindowInput`（Mouse Down/Up/Move、ScrollWheel、KeyDown。座標は点）
+- [ ] frontend: 画像ピクセル ÷ ppp = 点 に直して送る
+- [ ] 「効かなかった」を失敗として出さない（F26-2）
+- [ ] 確認: ブラウザからFaceEmoの折りたたみが開く（F26の再現）
+
+### L3-d 残り
+- [ ] `ObjectField` の ◉ → `ObjectSelector` を撮って選ぶ（F26-5。唯一の未実測）
+
 ## 6. 仕上げ
 
 - [ ] `findings.md` に実測と踏んだ罠を書く（**作業の区切りごとに逐次**）
