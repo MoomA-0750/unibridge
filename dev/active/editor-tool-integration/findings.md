@@ -1840,3 +1840,65 @@ backend側の再起動導線は結局要る。
 
 （同じログに Modular Avatar の `mprotect returned EACCES`（HarmonyのW^X）も毎回出るが、
 こちらは例外ログだけで落ちはしない）
+
+## F27. L3-a: `ping` が嘘をつくことを実際に踏んで確かめた（2026-08-22）
+
+レビューの指摘（「`ping` では凍結を検知できない」）を、GUI常駐を立てて実測で確定させた。
+
+### F27-1. ★56秒固まっていても `/ping` は `ok:true` を返し続ける
+
+F24-5と同じ形（メニュー項目から `EditorUtility.DisplayDialog` を呼ぶ）を
+検証用に1本作り、常駐の `RunMenuItem` で叩いた:
+
+```
+[10秒後] ping={"ok":true,"pid":22701}
+         status={... busy:true, method:"RunMenuItem", elapsedMs:5638,  lastTickAgoMs:5640}
+[30秒後] ping={"ok":true,"pid":22701}
+         status={... elapsedMs:25766, lastTickAgoMs:25766}
+[60秒後] ping={"ok":true,"pid":22701}
+         status={... elapsedMs:55971, lastTickAgoMs:55972}
+```
+
+**`ping` は最後まで健全を主張し続けた。** `/ping` も `/status` も受信スレッドが
+直接答える作りなので（D19。意図的にそうなっている）、
+`EditorApplication.update` が止まっても影響を受けない。
+
+> **初版の計画（コミット `975d416`）の「N秒無応答 → `forceKill`」は、
+> この経路では永久に発火しない。** 実装前にレビューで拾えたのは大きい。
+
+### F27-2. 足した鼓動（`lastTickAgoMs`）はそのまま使える
+
+`PumpDaemonQueue` の**先頭**で `Interlocked.Exchange(ref daemonLastTickTicks, …)` を打ち、
+`/status` に「最後に回ってから何ミリ秒経ったか」として出す。上の実測どおり、
+止まった瞬間から素直に伸びる。**プロセス間の時計合わせが要らない**形にしてある。
+
+### F27-3. 起動直後は `lastTickAgoMs = -1`（待ち受けはポンプより先に立つ）
+
+```
+再起動して待ち受けが立った
+{"ok":true, …, "lastTickAgoMs":-1}
+```
+
+**待ち受けが立った時点ではまだ1度も `update` が回っていない。**
+監視側は `-1` を「凍結」と読んではいけない（実装済み）。
+
+### F27-4. この経路では `elapsedMs` でも拾えた。が、一般には拾えない
+
+上の実測では `busy:true` / `method:"RunMenuItem"` も一緒に伸びており、
+`elapsedMs` を見ても検知できた。**ただしそれはダイアログがリクエストの中で
+開いたから**で、ツールが `delayCall` 越しに開く形だと `daemonCurrentMethod` は
+`null` のまま＝`busy:false` になる。**だから判定は `lastTickAgoMs` に寄せる。**
+
+### F27-5. 実装した対処（backend側）
+
+- `scheduleFreezeWatch()`: GUIモードのときだけ回す。**応答が無い場合は何もしない**
+  （ドメインリロード中かもしれない）。応答したうえで `lastTickAgoMs` が閾値超過
+  のときだけ落として起動し直す
+- `pingWithReloadGrace()`: GUIではUnityが自分で再コンパイルし、その間
+  `beforeAssemblyReload` → `StopListening` で ping が落ちる。**猶予無しだと
+  正常なリロードのたびに殺す**ので、GUIのときだけ猶予を置く
+- `ensureDaemon` のメモリ上の再利用判定に `mode` を追加（**抜けていた**。
+  `adoptPersisted` は見ていたのにこちらは見ていなかった）
+- `launch()` の引数をモードで分岐（`-batchmode` / `graphicsApiArg(gui)` /
+  xvfbの `-s "-screen 0 1920x1080x24"` / `-burst-disable-compilation`）
+- `stopUnityDaemon` に「GUI常駐だったので窓と選択と未保存の変更が失われる」告知を1箇所で

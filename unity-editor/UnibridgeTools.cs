@@ -3739,6 +3739,20 @@ public static partial class UnibridgeTools
     private static volatile bool daemonPlayModeFlag;
 
     /// <summary>
+    /// **メインスレッドが最後に動いた時刻**（`EditorApplication.update` の毎tick）。
+    ///
+    /// `/ping` と `/status` は受信スレッドが直接答えるので（D19）、
+    /// **メインスレッドが完全に止まっていても ok を返し続ける**。
+    /// GUIモードの `DisplayDialog` は `EditorApplication.update` ごと止めるため（F22-9）、
+    /// 「生きているか」を ping で判定すると必ず取り逃がす。
+    ///
+    /// 逆に、ドメインリロード中は待ち受け自体が畳まれて ping が接続拒否になるが、
+    /// これは異常ではない。**落ちた ping は殺す理由にならず、返る ping は生存の証明にならない。**
+    /// だから死活の判定材料はこの1つに寄せる。
+    /// </summary>
+    private static long daemonLastTickTicks;
+
+    /// <summary>
     /// 常駐の入口。-executeMethod で呼ばれる（-quit は付けない）。
     /// </summary>
     public static void StartDaemon()
@@ -3988,6 +4002,10 @@ public static partial class UnibridgeTools
                         // 「実行はできるが保存されない」形で無意味になる（D22）。
                         // 外から見えないと原因不明の不具合になるので必ず出す
                         + ",\"playMode\":" + (daemonPlayModeFlag ? "true" : "false")
+                        // **死活判定はこれで行う（pingでもbusyでもなく）。**
+                        // メインスレッドが最後に回ってから何ミリ秒経ったか。
+                        // 0 はまだ1度も回っていない（起動直後）を表す
+                        + ",\"lastTickAgoMs\":" + LastTickAgoMs()
                         + "}");
                 }
                 return;
@@ -4055,9 +4073,23 @@ public static partial class UnibridgeTools
         return item.response;
     }
 
+    /// <summary>
+    /// メインスレッドが最後に回ってからの経過ミリ秒。まだ1度も回っていなければ -1。
+    /// **受信スレッドから呼ばれる**ので Unity API は触らない
+    /// </summary>
+    private static long LastTickAgoMs()
+    {
+        long ticks = Interlocked.Read(ref daemonLastTickTicks);
+        if (ticks == 0) return -1;
+        return (DateTime.UtcNow.Ticks - ticks) / TimeSpan.TicksPerMillisecond;
+    }
+
     /// <summary>メインスレッド側のポンプ。EditorApplication.update から呼ばれる</summary>
     private static void PumpDaemonQueue()
     {
+        // **いちばん最初に打つ。** 早期returnより前でなければ「回っている」の証拠にならない
+        Interlocked.Exchange(ref daemonLastTickTicks, DateTime.UtcNow.Ticks);
+
         if (daemonShutdownRequested)
         {
             Debug.Log("[UnibridgeDaemon] シャットダウンします");

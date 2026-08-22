@@ -278,16 +278,20 @@
 > 「`DAEMON_MODE` を切り替えればGUIになる」（**記録用の定数で切替点ではない**）。
 
 ### L3-a GUI常駐（これが安定しないと以降の実測が信用できない）
-- [ ] `launch()` の引数をモードで分岐（`-batchmode` を外す / `graphicsApiArg(gui)` /
+- [x] `launch()` の引数をモードで分岐（`-batchmode` を外す / `graphicsApiArg(gui)` /
       xvfbに `-s "-screen 0 1920x1080x24"` / `-burst-disable-compilation`）。
       **`DAEMON_MODE` は記録用。切替点ではない**
-- [ ] `ensureDaemon` のメモリ上の再利用判定に `mode` を足す（今は projectPath/toolsStamp/ping のみ）
-- [ ] `getDaemonStatus()` に `mode` を出す（無いと「今はbatchなので使えない」を画面に書けない）
-- [ ] モードの粒度は**常駐単位**。切り替えは明示操作で1回だけ再起動する
-- [ ] **★`PumpDaemonQueue` にメインスレッドの鼓動（`lastTickMs`）を足し、`/status` に出す。**
+- [x] `ensureDaemon` のメモリ上の再利用判定に `mode` を足す（今は projectPath/toolsStamp/ping のみ）
+- [x] `getDaemonStatus()` に `mode` を出す（無いと「今はbatchなので使えない」を画面に書けない）
+- [x] モードの粒度は**常駐単位**。切り替えは明示操作で1回だけ再起動する
+- [x] **★`PumpDaemonQueue` にメインスレッドの鼓動（`lastTickMs`）を足し、`/status` に出す。**
       backendの死活判定はpingではなくこれを見る。ドメインリロード中は猶予を伸ばす
+- [x] **ドメインリロード中の猶予**（`pingWithReloadGrace`）。GUIではUnityが自分で再コンパイルし、
+      その間 ping が落ちる。猶予無しだとリロードのたびに殺すことになる
+- [x] 凍結監視（`scheduleFreezeWatch`）。**応答が無いときは何もしない**（リロードかもしれない）。
+      応答したうえで `lastTickAgoMs` が閾値を超えた場合だけ落として起動し直す
 - [ ] 起動時に `EditorApplication.update` へモーダル脱出フックを常設（**後付けでは効かない**）
-- [ ] 窓が消える9経路の告知を `stopUnityDaemon` に一箇所で持たせる（GUIのときだけ）
+- [x] 窓が消える9経路の告知を `stopUnityDaemon` に一箇所で持たせる（GUIのときだけ）
 - [ ] アイドル10分の扱いを決める（延ばす / セッション中はリースで止める）
 - [ ] 未保存のシーン変更を抱えたまま落ちるときの告知
 - [ ] 受け入れ条件（**「pingが返り続ける」では不十分**）:

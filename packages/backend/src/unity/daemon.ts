@@ -66,19 +66,26 @@ type DaemonState = {
    */
   mode: DaemonMode;
   idleTimer: NodeJS.Timeout | null;
+  /** GUIモードのときだけ動く凍結監視（L3）。batchでは null のまま */
+  freezeTimer: NodeJS.Timeout | null;
 };
 
 export type DaemonMode = "batch" | "gui";
 
 /**
- * 常駐が起動するモード。**今は batchmode 固定**。
+ * これから起動する常駐のモード（D22 / L3）。**既定は batch。**
  *
- * GUIが要る処理（VRChatへのアップロード）は常駐を使わず毎回起動する経路
- * （`unity/process.ts` の requiresGui）へ回っているため、常駐がGUIになることはない。
- * それでも状態として持っておくのは、引き継いだ常駐のモードを取り違えないため
- * と、GUI常駐を足すときに判定漏れを起こさないため（D22）
+ * 以前はここが `const DAEMON_MODE = "batch"` だったが、**この定数は状態の記録に
+ * しか使われておらず、起動引数の `-batchmode` は `launch()` にベタ書きだった**。
+ * 「定数を切り替えればGUIになる」は成り立たなかったので、`launch()` 側にも
+ * 分岐を入れたうえで、ここは設定を読むだけにしている。
+ *
+ * モードは**常駐単位**。リクエストごとに要求する形にすると、モード不一致の
+ * たびに再起動が挟まる
  */
-const DAEMON_MODE: DaemonMode = "batch";
+function wantedMode(): DaemonMode {
+  return config.unityDaemon.mode === "gui" ? "gui" : "batch";
+}
 
 /** 引き継ぎ用の状態ファイルの中身 */
 type PersistedState = Pick<
@@ -270,6 +277,44 @@ async function ping(port: number, timeoutMs = 2000): Promise<number | null> {
   }
 }
 
+/**
+ * GUI常駐向けの ping。**落ちてもすぐには諦めない。**
+ *
+ * GUIのUnityは自分でスクリプト変更を検知して再コンパイルし、その間
+ * `beforeAssemblyReload` で待ち受けを畳む（`UnibridgeTools.cs` の `StopListening`）。
+ * つまり**接続拒否は正常な経過でもある**。batchでは起きないので猶予は要らない。
+ *
+ * プロセスが本当に消えていれば `isProcessAlive` が先に弾くので、
+ * ここで待つのは「生きてはいるが応答しない」場合だけ
+ */
+async function pingWithReloadGrace(
+  port: number,
+  unityPid: number,
+  onLog?: (line: string) => void
+): Promise<number | null> {
+  const first = await ping(port, 3000);
+  if (first !== null) return first;
+
+  const deadline = Date.now() + config.unityDaemon.reloadGraceMs;
+  let told = false;
+  while (Date.now() < deadline) {
+    if (!isProcessAlive(unityPid)) return null;
+    if (!told) {
+      told = true;
+      onLog?.(
+        "[UnityDaemon] 常駐が応答しません。ドメインリロード中の可能性があるので待ちます"
+      );
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+    const again = await ping(port, 3000);
+    if (again !== null) {
+      onLog?.("[UnityDaemon] 常駐が戻りました（ドメインリロードだったようです）");
+      return again;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // 起動・停止
 // ---------------------------------------------------------------------------
@@ -279,6 +324,83 @@ function clearIdleTimer(): void {
     clearTimeout(daemon.idleTimer);
     daemon.idleTimer = null;
   }
+}
+
+/**
+ * `/status` を読む。**`ping` と違い、メインスレッドが回っているかまで分かる。**
+ * 応答が無ければ null（＝ドメインリロード中かもしれないので、異常とは決めない）
+ */
+async function daemonStatus(
+  port: number,
+  timeoutMs = 2000
+): Promise<{ lastTickAgoMs: number; busy: boolean; method: string | null } | null> {
+  try {
+    const r = await requestDaemon<{
+      ok: boolean;
+      lastTickAgoMs?: number;
+      busy?: boolean;
+      method?: string | null;
+    }>(port, "/status", {}, timeoutMs);
+    if (r.ok !== true || typeof r.lastTickAgoMs !== "number") return null;
+    return {
+      lastTickAgoMs: r.lastTickAgoMs,
+      busy: r.busy === true,
+      method: r.method ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearFreezeTimer(): void {
+  if (daemon?.freezeTimer) {
+    clearInterval(daemon.freezeTimer);
+    daemon.freezeTimer = null;
+  }
+}
+
+/**
+ * GUI常駐の凍結監視（L3 / F22-9）。
+ *
+ * **`ping` は両方向に嘘をつく。**
+ * - 固まっていても `ok` を返す（`/ping` も `/status` も受信スレッドが直接答える＝D19）
+ * - 健全でも落ちる（ドメインリロード中は待ち受けが畳まれる）
+ *
+ * だから判定は `/status` の `lastTickAgoMs`（メインスレッドの鼓動）**だけ**を見る。
+ * **応答が無い場合は何もしない。** 応答が無い＝リロード中かもしれない、であって
+ * 殺す理由にはならない。プロセスが本当に死んでいる場合は `ensureDaemon` の
+ * `isProcessAlive` が拾う。
+ *
+ * GUIモードの `DisplayDialog` はUnityの中からは絶対に復旧できないので（F22-9で実測）、
+ * 出口はここしかない。
+ */
+function scheduleFreezeWatch(): void {
+  if (!daemon || daemon.mode !== "gui") return;
+  clearFreezeTimer();
+
+  const port = daemon.port;
+  daemon.freezeTimer = setInterval(() => {
+    void (async () => {
+      if (!daemon || daemon.port !== port) return;
+      const st = await daemonStatus(port);
+      // **応答が無いのは異常ではない**（リロード中）。判定材料にしない
+      if (!st) return;
+      if (st.lastTickAgoMs < 0) return; // まだ1度も回っていない（起動直後）
+      if (st.lastTickAgoMs < config.unityDaemon.freezeMs) return;
+
+      const secs = Math.round(st.lastTickAgoMs / 1000);
+      const what = st.busy && st.method ? `（${st.method} の最中）` : "";
+      reportLog(
+        "unity",
+        `[UnityDaemon] メインスレッドが${secs}秒止まっています${what}。` +
+          `モーダルダイアログで固まった可能性が高いため、終了させて起動し直します`
+      );
+      await stopUnityDaemon(
+        `GUI常駐のメインスレッドが${secs}秒止まっていたため（モーダルの可能性）`
+      );
+    })();
+  }, config.unityDaemon.freezeCheckMs);
+  daemon.freezeTimer.unref?.();
 }
 
 function scheduleIdleShutdown(): void {
@@ -338,13 +460,13 @@ function readPersistedDaemon(): DaemonState | null {
   if (!saved.unityPid || !isProcessAlive(saved.unityPid)) return null;
   // mode が無いのは、この項目を足す前に書かれた状態ファイル。
   // 当時の常駐は必ず batchmode だった
-  return { ...saved, mode: saved.mode ?? "batch", idleTimer: null };
+  return { ...saved, mode: saved.mode ?? "batch", idleTimer: null, freezeTimer: null };
 }
 
 async function adoptPersisted(
   projectPath: string,
   toolsStamp: string,
-  wantedMode: DaemonMode
+  wanted: DaemonMode
 ): Promise<DaemonState | null> {
   let saved: PersistedState;
   try {
@@ -363,7 +485,7 @@ async function adoptPersisted(
   const usable =
     saved.projectPath === projectPath &&
     saved.toolsStamp === toolsStamp &&
-    (saved.mode ?? "batch") === wantedMode &&
+    (saved.mode ?? "batch") === wanted &&
     (await ping(saved.port)) !== null;
 
   if (!usable) {
@@ -376,7 +498,7 @@ async function adoptPersisted(
     "unity",
     `[UnityDaemon] 既存の常駐を引き継ぎました (pid=${saved.unityPid}, port=${saved.port})`
   );
-  return { ...saved, mode: saved.mode ?? "batch", idleTimer: null };
+  return { ...saved, mode: saved.mode ?? "batch", idleTimer: null, freezeTimer: null };
 }
 
 /**
@@ -472,8 +594,15 @@ async function launch(
   const logPath = daemonLogPath();
   fs.mkdirSync(config.screenshotDir, { recursive: true });
 
+  const gui = wantedMode() === "gui";
+
   const args = [
-    "-batchmode",
+    // GUIモードでは付けない。**`EditorWindow` を撮る・押すにはGUIが要る**（L3）
+    ...(gui ? [] : ["-batchmode"]),
+    // ★F26-6: GUIモードでBurstの子ドメインが落ち、エディタごと死んだ（exit=138）。
+    // 自分のコードと無関係に常駐が消えるので、判明している回避策は先に入れておく。
+    // batchでは踏んでいないので、GUIのときだけ付ける
+    ...(gui ? ["-burst-disable-compilation"] : []),
     // **macOSのウィンドウ復元を切る。**
     //
     // 一度でもUnityがクラッシュ扱いで終わると（同じプロジェクトを2つ目で開いた
@@ -487,7 +616,8 @@ async function launch(
     // これで**この子プロセスにだけ**効く。ユーザーのUnityの設定は変えない。
     "-ApplePersistenceIgnoreState",
     "YES",
-    graphicsApiArg(false),
+    // LinuxのXvfbはDRI3非対応でVulkanが上がらない。**GUIでvulkanだと起動自体が失敗する**
+    graphicsApiArg(gui),
     "-projectPath",
     projectPath,
     "-executeMethod",
@@ -500,8 +630,15 @@ async function launch(
   ];
 
   const isLinux = os.platform() === "linux";
+  // GUIモードでは -s で画面の大きさを渡す。**既定（1280x1024x8）だと色深度が
+  // 足りずエディタが立ち上がらない**（`process.ts` の同じ指定を参照）
   const [cmd, cmdArgs] = isLinux
-    ? ["xvfb-run", ["-a", config.unityEditorPath, ...args]]
+    ? [
+        "xvfb-run",
+        gui
+          ? ["-a", "-s", "-screen 0 1920x1080x24", config.unityEditorPath, ...args]
+          : ["-a", config.unityEditorPath, ...args],
+      ]
     : [config.unityEditorPath, args];
 
   onLog?.(`[UnityDaemon] 起動します: ${cmd} ${cmdArgs.join(" ")}`);
@@ -553,8 +690,9 @@ async function launch(
         launcherPid,
         projectPath,
         toolsStamp,
-        mode: DAEMON_MODE,
+        mode: wantedMode(),
         idleTimer: null,
+        freezeTimer: null,
       };
       persist(state);
       return state;
@@ -645,6 +783,7 @@ async function ensureDaemon(
     if (!isProcessAlive(daemon.unityPid)) {
       onLog?.("[UnityDaemon] 常駐Unityが終了していたため起動し直します");
       clearIdleTimer();
+      clearFreezeTimer();
       daemon = null;
       clearPersisted();
     } else if (daemon.projectPath !== projectPath) {
@@ -653,10 +792,24 @@ async function ensureDaemon(
       // バッチモードのUnityはスクリプト変更を検知しないので、
       // 置き直したら再起動しないと古いコードのまま動き続ける
       await stopUnityDaemon("Unity側スクリプトが更新されたため");
-    } else if (!(await ping(daemon.port, 3000))) {
-      // プロセスは生きているが応答しない（ドメインリロードで待ち受けが飛んだ等）。
-      // ここで確かめておかないと、本処理のタイムアウト（既定5分）まで待つことになる。
-      // 往復は数ミリ秒なので、毎回確認しても実用上の負担にならない
+    } else if (daemon.mode !== wantedMode()) {
+      // **ここが抜けていた。** `adoptPersisted`（引き継ぎ）はモードを見ていたが、
+      // メモリ上の常駐を再利用する分岐は見ていなかったので、設定を切り替えても
+      // 既存の batch 常駐を使い続けてしまう
+      await stopUnityDaemon(
+        `常駐のモードを ${daemon.mode} から ${wantedMode()} へ切り替えるため`
+      );
+    } else if (
+      !(daemon.mode === "gui"
+        ? await pingWithReloadGrace(daemon.port, daemon.unityPid, onLog)
+        : await ping(daemon.port, 3000))
+    ) {
+      // プロセスは生きているが応答しない。
+      // ここで確かめておかないと、本処理のタイムアウトまで待つことになる。
+      // 往復は数ミリ秒なので、毎回確認しても実用上の負担にならない。
+      //
+      // **GUIではドメインリロード中も応答しない**ので、そのときだけ猶予を置く。
+      // 猶予無しだと、Unityが自分で再コンパイルするたびに殺すことになる
       onLog?.("[UnityDaemon] 常駐Unityが応答しないため起動し直します");
       await stopUnityDaemon("応答しなくなったため");
     } else {
@@ -665,13 +818,14 @@ async function ensureDaemon(
   }
 
   starting = (async () => {
-    const adopted = await adoptPersisted(projectPath, toolsStamp, DAEMON_MODE);
+    const adopted = await adoptPersisted(projectPath, toolsStamp, wantedMode());
     return adopted ?? (await launch(projectPath, toolsStamp, onLog));
   })();
 
   try {
     daemon = await starting;
     scheduleIdleShutdown();
+    scheduleFreezeWatch();
     return daemon;
   } finally {
     starting = null;
@@ -709,11 +863,26 @@ export function stopUnityDaemon(reason?: string): Promise<void> {
 
   if (!target) return Promise.resolve();
   if (target.idleTimer) clearTimeout(target.idleTimer);
+  if (target.freezeTimer) clearInterval(target.freezeTimer);
 
   reportLog(
     "unity",
     `[UnityDaemon] 終了させます${reason ? `（${reason}）` : ""} (pid=${target.unityPid})`
   );
+
+  // ★GUI常駐は「跨いで持つ状態」を抱えている（L3。開いたEditorWindow・Selection・
+  // 未保存のシーン変更）。落とせば全部消えるが、**呼び出し元の多くは
+  // `void stopUnityDaemon(...)` の投げっぱなし**で、ユーザーには何も伝わらない。
+  //
+  // 消える経路はアップロードだけではない。ファイルを1本書き換えただけでも、
+  // git pull でも、アイドル10分でも落ちる。だから告知はここ1箇所で持つ
+  if (target.mode === "gui") {
+    reportLog(
+      "unity",
+      "[UnityDaemon] GUI常駐だったため、開いていたエディタウィンドウと選択状態は失われます。" +
+        "未保存のシーン変更があれば破棄されます"
+    );
+  }
 
   stopping = (async () => {
     // まずは正常終了を試みる（/shutdown → EditorApplication.Exit(0)）
@@ -755,6 +924,11 @@ export type DaemonStatus = {
   state: "stopped" | "starting" | "stopping" | "running";
   /** running のときだけ。どのプロジェクトの常駐が生きているか */
   projectPath?: string;
+  /**
+   * running のときだけ。どちらのモードで起動しているか。
+   * **「今は batch なので EditorWindow は扱えない」を画面に書くために要る**（L3）
+   */
+  mode?: DaemonMode;
 };
 
 /**
@@ -770,7 +944,7 @@ export function getDaemonStatus(): DaemonStatus {
   if (stopping) return { state: "stopping" };
   if (starting) return { state: "starting" };
   if (daemon && isProcessAlive(daemon.unityPid)) {
-    return { state: "running", projectPath: daemon.projectPath };
+    return { state: "running", projectPath: daemon.projectPath, mode: daemon.mode };
   }
   return { state: "stopped" };
 }

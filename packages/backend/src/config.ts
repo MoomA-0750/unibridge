@@ -126,6 +126,49 @@ export const config = {
     idleMs: Number(process.env.UNITY_DAEMON_IDLE_MS ?? 10 * 60 * 1000),
 
     /**
+     * 常駐を起動するモード（L3）。**既定は batch のまま**。
+     *
+     * GUIにすると `EditorWindow` を撮って操作できるようになる代わりに、
+     * 壊れ方が変わる。いちばん効くのは `EditorUtility.DisplayDialog` で、
+     * batchでは即座に否定側を返すのに（F13）、**GUIでは
+     * `EditorApplication.update` ごと止まり、Unityの中からは復旧できない**（F22-9）。
+     * だから GUI を選ぶときは下の `freezeMs` の監視が対で要る。
+     *
+     * 切り替えは常駐単位。リクエストごとに要求する形にすると、モード不一致の
+     * たびに再起動（温起動20秒・冷起動は実績271秒）が挟まる
+     */
+    mode: (process.env.UNITY_DAEMON_MODE ?? "batch") === "gui" ? "gui" : "batch",
+
+    /**
+     * GUI常駐で「メインスレッドが止まった」と判定するまでの時間。
+     *
+     * **`ping` では判定できない。** `/ping` も `/status` も受信スレッドが直接
+     * 答えるので（D19）、固まっていても `ok` を返し続ける。逆にドメインリロード中は
+     * 待ち受けが畳まれて ping が落ちるが、これは異常ではない。
+     * だから `/status` の `lastTickAgoMs`（メインスレッドの鼓動）だけで判定する。
+     *
+     * 長い処理中も鼓動は止まらない（ポンプは処理の前後で回る）ので、
+     * 処理時間の上限とは無関係に短くてよい
+     */
+    freezeMs: Number(process.env.UNITY_DAEMON_FREEZE_MS ?? 60 * 1000),
+
+    /** 凍結監視の間隔 */
+    freezeCheckMs: Number(process.env.UNITY_DAEMON_FREEZE_CHECK_MS ?? 10 * 1000),
+
+    /**
+     * GUI常駐で ping が落ちてから「本当に駄目だ」と決めるまでの猶予。
+     *
+     * **GUIのUnityは自分でスクリプト変更を検知して再コンパイルする。**
+     * ドメインリロード中は `beforeAssemblyReload` で待ち受けが畳まれるので
+     * ping は接続拒否になるが、これは正常な経過であって死んだのではない。
+     * 猶予を置かないと、リロードのたびに常駐を殺して起動し直すことになる
+     * （温起動20秒・冷起動は実績271秒）。
+     *
+     * batchのUnityはスクリプト変更を検知しないのでリロードは起きず、猶予は不要
+     */
+    reloadGraceMs: Number(process.env.UNITY_DAEMON_RELOAD_GRACE_MS ?? 60 * 1000),
+
+    /**
      * 待ち受けが立つまで待つ上限。
      * 温起動は約20秒だが、冷起動（Libraryの再生成を伴う場合）は271秒かかった
      * 実績があるため長めに取る

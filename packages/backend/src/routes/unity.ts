@@ -20,5 +20,8 @@ unityRouter.get("/status", (c) => {
   return c.json({
     state,
     projectName: status.projectPath ? path.basename(status.projectPath) : undefined,
+    // どちらのモードで常駐しているか（L3）。
+    // batch では EditorWindow を撮る・押すができないので、画面側がその旨を出せるようにする
+    mode: status.mode,
   });
 });
