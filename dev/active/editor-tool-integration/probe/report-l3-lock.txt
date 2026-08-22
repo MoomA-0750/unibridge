@@ -1,0 +1,27 @@
+
+==== Lock 1 (03:11:21) isBatch=False ====
+  対象: Main Camera
+  インスペクタを浮かせて開いた: UnityEditor.InspectorWindow
+  Selection を立てた: Main Camera
+      撮れた: 840x1520 色数=1 hash=519BD0BC14A7 → /tmp/lock-1-selected.png
+  この時点の inspected = null
+      isLocked を見つけた: UnityEditor.InspectorWindow  get=True set=True
+  ★isLocked = true にした → 読み返し True
+  Selection を戻した（D22）: null
+      撮れた: 840x1520 色数=345 hash=E329FB2DF3BC → /tmp/lock-2-locked-noselection.png
+  inspected = Main Camera (GameObject)
+
+==== Lock 5 (03:11:21) 別のものを選んでも追従しないか ====
+      InspectorWindow は 2件:
+        title=Inspector parent=HostView position=(x:0.00, y:0.00, width:420.00, height:760.00)
+        title=Inspector parent=DockArea position=(x:0.00, y:126.00, width:479.00, height:861.00)
+      撮れた: 840x1520 色数=345 hash=E329FB2DF3BC → /tmp/lock-6-before-other.png
+  今の inspected = Main Camera (GameObject)
+  別のものを選ぶ: Directional Light
+  Selection = Directional Light
+      撮れた: 840x1520 色数=345 hash=E329FB2DF3BC → /tmp/lock-7-during-other.png
+  inspected = Main Camera (GameObject)
+  絵は **同じ**（追従していない）
+      撮れた: 840x1520 色数=345 hash=E329FB2DF3BC → /tmp/lock-8-after-other.png
+  戻した後の inspected = Main Camera (GameObject)
+  絵は **同じ**

@@ -2073,3 +2073,81 @@ unibridgeは何も書いていない。GUIで開いたことで**VRChat SDKの�
 ユーザーのアバターのリポジトリで起きると、**身に覚えのない差分がコミット対象に現れる**。
 `ProjectSettings` に限らず、初回起動時に何かを生成するツールは他にもありうる。
 GUIモードに入る前に「ツールが勝手に設定を書き換えることがある」と伝える導線が要る。
+
+---
+
+## F29. L3-a2: `InspectorWindow.isLocked` で D22 と両立できる（2026-08-23）
+
+`plan.md` 7.2.4 の未解決点。「撮る→押す→撮り直す」を**別リクエストで**繰り返すには
+対象が跨いで残らないといけないが、D22は「`Selection` はリクエストを跨いで持ち越さない」を
+要求する。案1（施錠）を実測した。**成立する。**
+
+★測り方: 各ステップを別々の `MenuItem` にして、**常駐へ別々のリクエストとして**投げた。
+F28-1で「`-executeMethod` から測ると本番と違う」を踏んだので、最初から本番の
+呼ばれ方（update の中／リクエスト境界を跨ぐ）で測っている。
+
+### F29-1. `isLocked` は反射で読み書きできる
+
+```
+isLocked を見つけた: UnityEditor.InspectorWindow  get=True set=True
+★isLocked = true にした → 読み返し True
+```
+
+`UnityEditor.InspectorWindow` 自身が持っている（基底の `PropertyEditor` ではなかった）。
+
+### F29-2. ★施錠すると `Selection` を空にしても対象を保持する
+
+```
+Selection を立てた: Main Camera
+★isLocked = true
+Selection を戻した（D22）: null
+  inspected = Main Camera (GameObject)      ← 保持されている
+```
+
+### F29-3. ★**別のリクエストから見ても**保持されている
+
+```
+==== Lock 2  別リクエストから見る ====
+  Selection = null
+  isLocked = True
+  inspected = Main Camera (GameObject)
+  前のリクエストの絵と **同じ**（E329FB2DF3BC vs E329FB2DF3BC）
+```
+
+### F29-4. ★**別のものを選んでも追従しない**（L2との共存の可否そのもの）
+
+L2のメニュー実行は `SelectionScope` で別のオブジェクトを選ぶ。これに引きずられたら共存できない。
+
+```
+今の inspected = Main Camera (GameObject)
+別のものを選ぶ: Directional Light
+  Selection = Directional Light
+  inspected = Main Camera (GameObject)      ← 追従していない
+  絵は **同じ**（追従していない）
+```
+
+**→ 案1を採用する。** `Selection` は今までどおり try/finally で立てて戻し（D22を変えない）、
+L3の対象は施錠したインスペクタが持つ。案2（毎回立て直す）も案3（D22を緩める）も要らない。
+
+### F29-5. 施錠したまま押せる。押しても `Selection` は汚れない
+
+```
+★反応した座標: (8, 40) down=True up=True
+Selection = null  ← 押しても選択は汚れていない
+```
+
+絵は変わらなかったが、それは押した場所に折りたためるものが無かったから（F26-2の話）。
+`SendEvent` が受け取られたことと、`Selection` が汚れないことが分かればここでは足りる。
+
+### F29-6. L3-bに効く付随的な実測
+
+| 見たこと | L3-bで守ること |
+|---|---|
+| **開いた直後の1枚目は真っ白**（色数=1。2枚目は345色） | 開いた直後に撮って返さない。描かせてから撮る |
+| **`position` がリクエスト間で動く**（`(0,0,420,760)` → `(209,80,420,760)`） | 座標をfrontendにキャッシュさせない。**毎回のキャプチャに `position` を載せる** |
+| **タイトルは自分で書き換わる**（`probe-inspector` → `Inspector`） | タイトルを同一性の判定に使えない。**別途ウィンドウIDが要る**（7.2.2の裏付け） |
+| `InspectorWindow` が2枚ある（ドック側と浮かせた側） | **`HostView` かを肯定形で確かめて**から撮る（7.3の設計どおり。ドック側を撮ると死ぬ＝F22-8） |
+| 絵のハッシュはウィンドウが動くだけで変わる | ハッシュ「一致」を正常の条件にしない。**不一致を撮り直しの合図に使うだけ**にする |
+
+**記録**: プローブは `probe/UnibridgeLockProbe.cs`、実測ログは `probe/report-l3-lock.txt`、
+撮れた絵は `probe/l3-shots/lock-*.png`（上下反転しているのは既知＝F22）。

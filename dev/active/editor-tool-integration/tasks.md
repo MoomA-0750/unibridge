@@ -309,9 +309,11 @@
 - [ ] ★GUIに切り替えると**ツールが勝手にプロジェクトを書き換える**ことを伝える導線（F28-8。
       検証中に VRChat SDK が `ProjectSettings.asset` を自動修正していた）
 
-### L3-a2 `Selection` をどう持つか決める（★D22と正面衝突。未解決）
-- [ ] `InspectorWindow.isLocked` を実測する（`Selection` を汚さず対象を固定できるか）← 第一候補
-- [ ] 決まるまでL3-cに進まない
+### L3-a2 `Selection` をどう持つか決める（★D22と正面衝突）→ **解決。案1を採用**
+- [x] `InspectorWindow.isLocked` を実測（F29）。反射で読み書きでき、`Selection` を空にしても、
+      **別リクエストから見ても、別のものを選んでも**対象を保持する
+- [x] **D22は変えない。** `Selection` は今までどおり立てて戻し、L3の対象は施錠が持つ
+- [x] 施錠したまま `SendEvent` が通り、押しても `Selection` は汚れないことも確認
 
 ### L3-b 撮る
 - [ ] `unity-editor/UnibridgeWindows.cs` を新規作成（**反射をこの1ファイルに閉じ込める**）
