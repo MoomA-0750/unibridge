@@ -505,72 +505,350 @@ Prefab版のコンポーネント操作は、シーン版が実用になって�
 
 ---
 
-## 7. L3 実装計画（F22〜F26の実測に基づく）
+## 7. L3 実装計画
+
+> **2026-08-22に全面的に書き直した。** 初版は3つの独立レビューで重い穴が見つかった。
+> 特に「`ping` で無応答を検知して復帰する」と「`DAEMON_MODE` を切り替えればGUIになる」は
+> **どちらも成り立たない**（7.1）。初版は `dev/active/editor-tool-integration` のgit履歴
+> （コミット `975d416`）に残っている。
 
 L3の主役は**インスペクタ**になった（F26）。ツールのウィンドウはその次に来る。
 どちらも「浮かせる → 撮る → 点で押す」という**同じ1本の仕組み**で扱える。
 
+**Unity側（7.3 / 7.5）は実測に裏打ちされている。難所はUnityの外**——
+常駐をGUIにしたときの運用（7.1）と、キューを外す判断（7.4）に集中している。
+
+### 7.0 実測済みと未実測の線引き（ここを曖昧にしない）
+
+**7章の設計のうち実測に裏打ちされているもの**:
+
+| こと | F番号 |
+|---|---|
+| 浮いたウィンドウは `GrabPixels` で撮れる。ドックに載ると1枚でも落ちる | F22-7 / F23-1 |
+| `MouseDown` / `MouseUp` は IMGUI・UIToolkit・インスペクタのどれにも届く | F22-5 / F26-3 |
+| `ReadScreenPixel` は使えない（OSのキャプチャ経路。失敗すると abort） | F22-6 |
+| `Repaint()` ではなく `RepaintImmediately()` が要る | F22-7 |
+| ツールが自分で開いた窓はドックに載る。先に浮かせておけば両立する | F23-2 / F23-3 |
+| GUIモードの `DisplayDialog` は `EditorApplication.update` ごと止まる | F22-9 |
+
+**まだ測っていないもの（実装中に測る。「唯一の未実測」ではない）**:
+
+- **`MouseMove` / `MouseDrag` / `ScrollWheel` / `KeyDown` / `KeyUp` / `Event.character`**。
+  findings に1件も出てこない。測ったのは `MouseDown` / `MouseUp` だけ。
+  **インスペクタは縦に長いので、スクロールできないと下半分に触れない**
+- **ブラウザ経由の通し**。F22〜F26 はすべてUnity内のプローブ直叩き。
+  L2では画面で通して初めて出た不具合が3件ある（F20-4 / F21-9）。
+  L3は画像・座標変換・上下反転・pppと層をまたぐ変換が多く、同じことが起きる公算が高い
+- **`pixelsPerPoint` が 2 以外の環境**。実測はRetina（ppp=2）のみ
+- **Play Mode**。F22〜F26 はすべて edit mode。av3emulatorはPlay Mode前提
+- **`SceneView` 派生（`PreviewWindow` / `FitPreviewWindow`）を撮ること**（F22-3）
+- **`CreateInstance` で作った実体を、ツール側の `GetWindow` が拾うか**（F23-3は `GetWindow` で測った）
+- **中身が入った `MainWindow` を撮って押せるか**。F25-4で撮れたのは空（色数=1）の状態
+
 ### 7.1 前提: 常駐をGUIモードにする
 
-`unity/daemon.ts` の `DAEMON_MODE` は**すでに定数1つに切り出されている**（D22）ので、
-そこを設定で切り替えられるようにする。**既定は `batch` のまま**変えない。
+#### 7.1.1 `DAEMON_MODE` は切替点ではない（初版の誤り）
 
-GUIにすると壊れ方が変わるので、対で必ず要るもの:
+`DAEMON_MODE`（`daemon.ts:81`）は**状態の記録にしか使われていない**:
 
-- **無応答からの復帰**（F22-9）。GUIモードの `DisplayDialog` は
-  `EditorApplication.update` ごと止まるので、**Unityの中からは絶対に助からない**。
-  `ping` が既にあるので、GUI常駐のときだけ「N秒無応答 → `forceKill` → 起動し直し →
-  画面に理由を出す」を足す。**Unity側に保険を書こうとしないこと**（F22-9で実測済み）
-- **アップロードとの排他**（F22-10）。アップロードは `requiresGui` で別プロセスを立てる。
-  GUI常駐が居るとプロジェクトロックで衝突するので、アップロード前に常駐を止める。
-  **止めた時点で開いていたウィンドウは全部消える**ので、これは画面に出す
-- 「自分のせいでない死に方」もある（F26-6でBurstのコンパイラが落ちた）。
-  上の復帰導線はそこも拾う
+```
+:556  mode: DAEMON_MODE,                                  ← stateに入れるだけ
+:668  adoptPersisted(projectPath, toolsStamp, DAEMON_MODE) ← 引き継ぎ判定に使うだけ
+```
 
-### 7.2 Unity側: `UnibridgeWindows.cs`（新規）
+実際の起動引数は `launch()` にベタ書きで、GUI化には3か所の分岐が要る
+（`process.ts` の `requiresGui` 経路が既に持っている形に揃える）:
+
+| 直すもの | 今 | GUIでは | 理由 |
+|---|---|---|---|
+| `daemon.ts:476` | `"-batchmode"` 固定 | 外す | |
+| `daemon.ts:490` | `graphicsApiArg(false)` | `graphicsApiArg(gui)` | LinuxでXvfbはDRI3非対応。vulkanでは**起動自体が失敗する** |
+| `daemon.ts:504` | `xvfb-run -a` | `-s "-screen 0 1920x1080x24"` を足す | 既定 1280x1024x8 は**色深度が足りずエディタが立ち上がらない**（`process.ts:396` に実測コメント） |
+| （追加） | — | `-burst-disable-compilation` | F26-6でBurstの子ドメインが落ちてエディタごと死んだ。**判明している回避策は先に入れる** |
+
+**`ensureDaemon` のメモリ上の再利用判定に `mode` が無い**（`daemon.ts:644-665` は
+projectPath・toolsStamp・ping しか見ない）。足さないと、切り替えても既存のbatch常駐を使い続ける。
+
+**モードの粒度は「常駐単位」。** リクエストごとに要求する形にすると
+`adoptPersisted` のモード不一致（`daemon.ts:437-447`）が毎回 `forceKill`→再起動を引き、
+**キャプチャと通常ジョブを交互にやるだけで20秒〜4分の再起動が挟まる**。
+切り替えは明示操作で1回だけ再起動する。
+
+`getDaemonStatus()`（`daemon.ts:769`）に `mode` を足す。
+「今はbatchなのでL3は使えない」を画面に書けない。
+
+#### 7.1.2 ★`ping` は**両方向に嘘をつく**（初版の最大の誤り）
+
+初版は「`ping` が既にあるので N秒無応答 → `forceKill`」と書いた。**成り立たない。**
+
+**嘘その1: 固まっていても `ok` を返す。**
+`/ping`（`UnibridgeTools.cs:3956`）も `/status`（同 `:3964`）も**受信スレッドが直接答え、
+メインスレッドを一切経由しない**。D19が意図してそう作った（「長い処理中」を
+処理を待たずに答えるため）。F22-9で止まるのは `EditorApplication.update` であって
+acceptスレッドではないので、**完全に固まった常駐は ping に永久に `ok:true` を返す。**
+
+**嘘その2: 健全でも落ちる。**
+GUI常駐はbatchと違い、Unity自身がスクリプト変更を検知して再コンパイルする。
+リロード中は `beforeAssemblyReload` で `StopListening`（`UnibridgeTools.cs:3789`）が走り、
+**その間 ping は ECONNREFUSED になる**。「N秒無応答→`forceKill`」だと、
+大きなプロジェクトで数十秒かかる正常なリロードを毎回クラッシュ扱いで殺す。
+
+> **落ちた ping は殺す理由にならない（リロード中かもしれない）。**
+> **返る ping は生存の証明にならない（凍結中かもしれない）。**
+
+**直し方: メインスレッドの鼓動を1つ足す。**
+
+F22-9の「Unity側に保険を書くな」は**復帰**の話であって、**検知**にはUnity側に1行要る:
+
+```csharp
+// PumpDaemonQueue の中（いま daemonPlayModeFlag だけを書いている場所）
+Interlocked.Exchange(ref daemonLastTickTicks, DateTime.UtcNow.Ticks);
+```
+
+これを `/status` に `lastTickMs` として載せ、**backendの判定はpingではなくこの値を見る**。
+F22-9が測ったのは「`ShowModal` 中に update が 41回/5891ms 回る」という
+**まさにこのカウンタ相当の値**なので、実測にも素直に乗る。
+ドメインリロード中（接続拒否）は猶予を伸ばす。
+
+**リクエスト境界の外で固まる経路が実在する。**
+F24-5の `CanLaunch()` は `OnGUI` から `DisplayDialog` を呼ぶので
+`RepaintImmediately()` の最中＝リクエスト内で止まり、`RunOnMainThread` の
+600秒待ち（`UnibridgeTools.cs:3679`）に落ちる。一方、ツールが `delayCall` から
+出す形なら `daemonCurrentMethod` は `null` のままで `/status` の `busy` すら `false`。
+**だから `busy` ではなく `lastTickMs` で判定する。**
+
+**`ShowModal` からの脱出は別立てで要る**（F22-9の救済側）。
+`ShowModal` / `ShowModalUtility` は update が回るので、**先に仕掛けておいた**保険から
+`Close()` して脱出できた。「先に」が肝で、開いてから仕掛けることはできない。
+常駐の起動時に `EditorApplication.update` へフックを常設し、backendから叩けるようにする。
+
+#### 7.1.3 検証環境では踏めない（F24-5）
+
+FaceEmoの起動路は `#if !USE_MODULAR_AVATAR` / `#if !VALID_VRCSDK3_AVATARS` で
+`DisplayDialog` を呼ぶ。**テストプロジェクトは両方入っているので `#if` で消える。**
+つまり**L3が通っても、それは環境が幸運だっただけ**。
+MA/VRCSDKを欠いた検証用プロジェクトで**1回わざと踏ませて**復帰導線を確かめる。
+
+#### 7.1.4 macOSでは本物のUnityがユーザーの画面に出る
+
+LinuxはXvfbに隠れるが、**macOSにXvfbは無い**。GUI常駐は実画面に出てフォーカスを奪い、
+7.3が浮かせる窓が画面上を動く。そして backend はその「人が触れる状態のエディタ」を
+watchdogでSIGKILLしうる。`findLockHolder` の `ours` 判定（`daemon.ts:421`）は
+引数で見るので機能は保つが、**取り違えるのは人間の側**。
+ウィンドウタイトル等に「unibridgeが開いたUnity。手で閉じないこと」が分かる印を付ける。
+
+### 7.2 ★GUI常駐は「消えやすい状態」を持つようになる
+
+これが初版でいちばん軽く見ていた点。L1/L2は1リクエスト完結だったので、
+常駐が落ちても次で開き直せば済んだ。**L3は窓・`Selection`・未保存のシーンを跨いで持つ。**
+
+#### 7.2.1 窓が消える経路は9つ以上ある（初版は1つしか挙げていなかった）
+
+| 経路 | 場所 |
+|---|---|
+| ファイル書き換え / 追加 | `routes/files.ts:141` / `:270`（**`void` の投げっぱなし**） |
+| git checkout / pull | `routes/git.ts:200` / `:278` / `jobs/worker.ts:623`（同上） |
+| VPM操作 | `routes/vpm.ts:88` |
+| プロジェクト切替 / 停止 / 新規作成 | `routes/projects.ts:68` / `:111` / `projects/create.ts:201` |
+| **アイドル10分** | `daemon.ts:284` + `config.ts:126` |
+| toolsStamp変化 / ping失敗 | `daemon.ts:650-664` |
+| アップロード（`requiresGui`） | `process.ts:189`（**既に実装済み**。新規作業ではない） |
+
+**ブラウザのファイルマネージャで1本ファイルを置いただけで、
+投げっぱなしの `void stopUnityDaemon` が対話セッションを黙って消す。**
+
+告知は `stopUnityDaemon` 側に**一箇所で**持たせる（`reason` を既に受け取っている）。
+GUIモードのときだけ「開いていた窓 N 枚が閉じた（理由）」を必ず出す。
+
+**アイドル10分は対話用途に合っていない。** 「撮って、絵を見て、考えて、押す」は
+普通に10分を超える。超えると窓も `Selection` も消え、次は温起動20秒（冷起動は実績271秒）。
+しかも `scheduleIdleShutdown()` を呼ぶのは `runOnce`（`daemon.ts:832`）と
+`ensureDaemon`（`:674`）だけなので、**7.4の直接経路が `runViaDaemon` を通らないなら
+撮り続けていても10分後に死ぬ**。GUIモード時はidleを延ばすか、セッション中はリースで止める。
+
+#### 7.2.2 ★世代IDを持たせる（表示が嘘をつく経路を塞ぐ）
+
+常駐は上の9経路で勝手に落ちて上がり直す。**落ちて再作成された窓に、
+古いスクショの座標でクリックが飛ぶ**と、ユーザーが見ていたのと違うUIを押す。
+「絶対に守ること」7（表示が嘘をつく経路を作らない）に真正面から当たる。
+
+- `CaptureEditorWindow` は **常駐の世代ID（起動ごとのnonce）＋ウィンドウID＋絵のハッシュ** を返す
+- `SendEditorWindowInput` はそれを**必須で**受け取り、一致しなければ拒否して撮り直しを促す
+
+7.6の「押しても何も起きないのは普通、そのまま撮り直して見せる」は
+**絵が変わっていないと確認できて初めて**言えることで、世代IDが無いと両者を区別できない。
+
+#### 7.2.3 未保存のシーン変更が黙って捨てられる
+
+`/shutdown` → `EditorApplication.Exit(0)` も `forceKill` も、汚れたシーンを保存せず落とす。
+L3の対話は押すたびにシーンが汚れる（`New Menu` は `writes: "scene"`）。
+この領域は一度事故っている（F21-7 / コミット `f6bd72c`）。
+常駐が落ちるとき「未保存の変更を抱えている」を画面に出す導線が要る。
+
+#### 7.2.4 `Selection` をどう持つか（★D22との正面衝突。未解決）
+
+F26-4の手順は `Selection.activeGameObject = target` だが、`UnibridgeMenus.cs:37` の
+D22規約は真逆を要求する:
+
+> **`Selection` は必ず try/finally で立てて戻す。リクエストを跨いで持ち越さない。**
+
+しかも `plan.md` のD22本文（109-111行）が、**この衝突を予告していた**:
+
+> 持ち越すとL3で「ブラウザの選択とUnityの `Selection` の同期」という今は無い問題が生まれる。
+> **逆順（先に持ち越し、後から絞る）は不可能**
+
+インスペクタ経路は「撮る→押す→撮り直す」を別リクエストで繰り返すので、
+対象が跨いで残らないと成立しない。**取りうる案（どれも未実測）**:
+
+1. **`InspectorWindow.isLocked` で対象を固定する**。`Selection` を汚さずに済むので
+   D22と両立する。ただし internal 相当なので実測が要る ← **第一候補**
+2. リクエストごとに `SelectionScope` で立てて戻す（D22を守るが、押した瞬間の
+   ツール側の状態が毎回リセットされる可能性がある）
+3. L3セッション中だけD22を緩める（**最後の手段**。L2のメニュー実行と互いを壊す）
+
+**案1が測れるまでL3-cに進まない。** ここが決まらないと設計が固まらない。
+
+### 7.3 Unity側: `UnibridgeWindows.cs`（新規）
 
 **反射をこの1ファイルに閉じ込める。** `m_Parent` / `GrabPixels` / `RepaintImmediately` は
-どれも internal なので、Unityを上げたときに**黙って壊れず「読めなかった」と返す**ようにする。
+どれも internal なので、Unityを上げたときに**黙って壊れず「読めなかった」と返す**。
 
-| コマンド | すること | 実測の裏付け |
-|---|---|---|
-| `OpenEditorWindow` | 型名（または「インスペクタ」）を**浮かせて**開く。`ScriptableObject.CreateInstance` + `ShowUtility`。**`GetWindow` は使わない**（既存のドック済みを拾う） | F26-4 |
-| `ListEditorWindows` | 開いているウィンドウ一覧。**`m_Parent` が `HostView` か `DockArea` かを必ず返す** | F23-1 |
-| `CaptureEditorWindow` | `RepaintImmediately()` → `GrabPixels` → PNG。**上下反転を戻して**書き出す | F22-11 / F26-4 |
-| `SendEditorWindowInput` | `MouseDown` / `MouseUp` / `MouseMove` / `ScrollWheel` / `KeyDown` を点座標で送る | F22-5 / F26-3 |
+> 名前は D22 が予告していた `UnibridgeCapture.cs` と揃えるか要検討（`plan.md:117` 付近）。
+> 「コンパイル失敗の爆風半径で切る」という意図自体は一致している。
+
+**`EDITOR_SCRIPTS`（`projects/editor-scripts.ts:26-32`）への追加を忘れないこと。**
+配置されないだけでなく `readToolsStamp` にも入らない。しかも**同じ partial class なので
+1本欠けると残りもコンパイルが通らず、新機能だけでなく全操作が死ぬ**（同ファイル `:34-42`）。
+
+| コマンド | すること |
+|---|---|
+| `ListEditorWindowTypes` | 開ける型を列挙し、**宣言元アセンブリごと**返す（`UnibridgeMenus.cs` がMenuItemにやっているのと同じ形） |
+| `OpenEditorWindow` | 型を**浮かせて**開く。返り値に安定したid（`GetInstanceID()`） |
+| `ListEditorWindows` | 開いている窓の一覧。**`m_Parent` が `HostView` か `DockArea` かを必ず返す** |
+| `CaptureEditorWindow` | `RepaintImmediately()` → `GrabPixels` → **上下反転を戻して** PNG |
+| `SendEditorWindowInput` | 点座標でイベントを送る |
+| `CloseEditorWindow` | 閉じる（**無いと開いたものが溜まる一方**） |
+| `CloseModalWindow` | 起動時に常設したフックからモーダルを閉じる（7.1.2） |
+
+**対象の指し方はid。型名では足りない。** `OpenEditorWindow` は `CreateInstance` を使うので
+**`GetWindow` にあった重複排除が無く、同じ型を2回開けば2枚できる**。
+FaceEmoだけでも同時に開きうる型が複数ある（F22-2）。
 
 **絶対に守ること（どれも実測で踏んだ）:**
 
-- `CaptureEditorWindow` は、対象が `DockArea` の下に居たら**撮らずに断る**。
-  撮ると `try/catch` 不能なSIGSEGVでエディタごと死ぬ（F23-1。タブ1枚でも落ちる）
-- `ReadScreenPixel` は使わない（OSのキャプチャ経路。失敗すると abort。F22-6）
-- ツールが自分で開いたウィンドウはドックに載る（F23-2）。**先に浮かせた実体を作っておく**と
-  ツール側がそれを初期化する（F23-3 / F24-4）
+- `CaptureEditorWindow` は**親が `HostView` だと確認できた場合のみ撮る**（肯定形で書く）。
+  「`DockArea` なら断る」という否定形だと、**反射が失敗して判定できないときに素通りする**。
+  判定不能で撮りにいくと `try/catch` 不能のSIGSEGVでエディタごと死ぬ（F23-1）
+- `ReadScreenPixel` は使わない（F22-6）
+- 反射のガードは既存の形に合わせる: `MethodInfo` が null なら
+  `Debug.LogError($"{Tag} … が見つかりません")` して失敗を返す（`UnibridgeUpload.cs:881-886` が見本）
+- **入力をドック配下に送ってよいかは未実測**（F23-1は撮影の話しかしていない）。
+  measure するまでは撮影と同じく断る
 
-### 7.3 backend: `routes/editor-windows.ts`（新規）
+**結果の返し方は既存の2択に合わせる**（常駐の応答は `ok/exitCode/elapsedMs/logs` だけで、
+`runViaDaemon` は本体を捨てる）:
 
-- `POST /api/editor-windows` 開く / `GET` 一覧 / `GET .../capture` 撮る / `POST .../input` 押す
-- **キャプチャはジョブキューに載せない。** BullMQ(concurrency 1)は「1操作＝1ジョブ」の
-  粒度で作ってあり、対話的に何度も撮る用途には重い。`/run` を直接叩く軽い経路にする
-- GUI常駐でないときは、**開こうとした時点で**理由を出して断る（撮ってから気付かない）
+- 一覧系（`ListEditorWindowTypes` / `ListEditorWindows`）→ 固定名JSON
+  （`WriteMenuJson` → `routes/menus.ts:25-34` と同じ）
+- キャプチャ → `-out` にファイル、メタはログ行から拾う（`routes/preview.ts:64-125` と同じ）
 
-### 7.4 frontend
+**「どの型を先に浮かせておくか」の対応表はコードに書かない**（F23-3の抜け道）。
+`~/.unibridge/tool-data/`（D17/L4）側のデータで持つ。ここが制約の抜け道になりやすい。
+
+### 7.4 backend: キューを外す話の切り分け（初版の誤り）
+
+初版は「キャプチャはジョブキューに載せない」とだけ書いた。**2つの別の話を混ぜていた。**
+
+- **BullMQに載せない**（Redis往復・ジョブのライフサイクルを避ける）→ 妥当
+- **`runViaDaemon` を通さない** → **やってはいけない**
+
+`runViaDaemon` は3つを担っている:
+
+1. **Unityの二重起動の防止**。キューの外から `ensureDaemon` が走ると、
+   アップロード用Unityが `Temp/UnityLockfile` を掴む前の窓で `findLockHolder`
+   （`daemon.ts:404`）が `null` を返し、2つ目のUnityが起動する。これは
+   `daemon.ts:474-487` のコメントが名指しで避けている `abort()`＝
+   **macOSにクラッシュとして記録され、以降Unityを開くたびにダイアログが出る**事象そのもの
+2. `chain` による直列化
+3. `requireEditorScript`
+
+preview（`routes/preview.ts:102`）が既にこの形（BullMQの外だが `runUnityJob` 経由）。
+**同じ形にする。**
+
+加えて、`requiresGui` のジョブ（アップロード）が走っている間は
+キャプチャ／入力を明示的に断るプロセス内ゲートを置く（`process.ts:530` の
+`runningProcess` が判定材料）。
+
+**押す＝書き込む操作。履歴に載せる。**
+`SendEditorWindowInput` はF25-2のLaunchボタンやbakeを押せる＝`writes: "assets"` 相当。
+履歴は worker の中で `beginHistoryEntry`（`jobs/worker.ts:282`）が作るので、
+**キューを通らない経路には控えが1件も残らない**。「絶対に守ること」5に反する。
+
+- **撮る＝キュー外**（`runViaDaemon` 経由）／**押す＝キュー内**（履歴あり）に割る
+- 入力ジョブに **`idempotent` を付けない**（D20。`worker.ts:485-487` と同じ理由。
+  クリックの再送は二重押下になる）
+- `GET .../capture` ではなく **POST**。`RepaintImmediately()` と `Selection` 変更を伴う
+  副作用があり、GETだとブラウザ／プロキシの先読みで意図しないタイミングに走る
+
+**新しい失敗に `ApiErrorCode` を足す。** 「GUI常駐でないので断る」「反射が解決できず
+読めなかった」「世代が違うので拒否した」はどれも画面に出る文章。backendは日本語を持たない
+規約なので、`ApiErrorCode` → `MESSAGES`（英語）→ `frontend/lib/i18n/ja.ts` / `en.ts` の
+`error.<code>` まで足す。
+
+### 7.5 GUI化がL1/L2に及ぼすもの
+
+- **`menu-outcomes` は `mode` をキーに持つ**（`menus/outcomes.ts:33`。設計は正しい）ので、
+  GUIに倒すと**batchで溜めた「安全」の記録が1件も使えなくなる**。
+  F24-5の通りGUIで `DisplayDialog` を踏む項目は常駐ごと固まるので、これは実害に直結する。
+  **記録の無い項目を実行する前に警告する**か、**L3セッション中はメニュー実行を止める**
+- **`menu-items.json` のモード不一致が検査されていない**。`MenuItemCatalog` は `mode` を持つ
+  （`shared/index.d.ts:183`）のに `routes/menus.ts:38` はそのまま返す。
+  切替時に捨てるか、不一致を画面に出す
+- **プレビュー撮影がglcoreに変わる**（`graphics.ts:17-20`。GUI=glcore / batch=vulkan）。
+  既存の `RenderPreviewFrame` / `CaptureScreenshot` はvulkanでの実測しかない。
+  L3-aの確認項目に「GUI常駐でプレビューが今までどおり撮れるか」を入れる
+
+### 7.6 frontend
 
 - ウィンドウを画像で出し、クリック位置を**点**に直して送る:
-  **画像ピクセル ÷ `pixelsPerPoint` = 点**（今回 840x1520px の (16,960) → 点 (8,480)）
+  **画像ピクセル ÷ `pixelsPerPoint` = 点**
+- **`pixelsPerPoint` は `CaptureEditorWindow` の返り値に必ず含める。**
+  frontendに定数2を焼き込まない（実測はppp=2の環境しかない）。
+  `position`（点の矩形）も併せて返す
+- **型名の一覧をfrontendに持たせない。** `check-no-tool-names.mjs:85-95` のALLOW例外は
+  i18nの2ファイルなので、そこに型名を並べると**検査を通ったまま制約を破れる**。
+  型は `ListEditorWindowTypes` で取る
 - 押しても何も起きないことは**普通に起きる**（F26-2: 折りたたみはラベルが効かず矢印だけ）。
-  「効かなかった」を失敗として出さず、そのまま撮り直して見せる
+  「効かなかった」を失敗として出さず、そのまま撮り直して見せる（ただし7.2.2の世代IDが前提）
 
-### 7.5 段取り（それぞれ単体で確かめられる粒度）
+### 7.7 段取り
 
 ```
-L3-a  GUI常駐に切り替えられるようにする＋無応答からの復帰（7.1）
- ↓    ← ここで「GUIで常駐して、pingが返り続ける」だけを確認する
-L3-b  撮る（OpenEditorWindow / ListEditorWindows / CaptureEditorWindow）
- ↓    ← ブラウザにインスペクタが出るところまで
-L3-c  押す（SendEditorWindowInput）
- ↓    ← FaceEmoの折りたたみがブラウザから開くところまで（F26の再現）
-L3-d  ObjectField の ◉ → ObjectSelector（F26-5。唯一の未実測）
+L3-a  GUI常駐（7.1）＋消えやすさへの対処（7.2.1〜7.2.3）
+ ↓    受け入れ条件は「pingが返り続ける」では**不十分**:
+ ↓      1. わざと DisplayDialog を出して、N秒後に自動復帰し、理由が画面に出る
+ ↓         （MA/VRCSDKを欠いた検証用プロジェクトで踏ませる。7.1.3）
+ ↓      2. わざとスクリプトを触ってドメインリロードさせても殺されない（7.1.2）
+ ↓      3. GUI常駐でプレビューが今までどおり撮れる（7.5）
+ ↓
+L3-a2 Selection をどう持つか決める（7.2.4）。**`isLocked` を実測する**
+ ↓    ← ここが決まらないと以降の設計が固まらない
+ ↓
+L3-b  撮る（型の列挙／開く／一覧／撮る／閉じる）
+ ↓    ← ブラウザにFaceEmoのインスペクタが出る
+ ↓
+L3-c  押す（MouseDown/Up）＋**未実測の入力種別を測る**（Move / Drag / Scroll / Key / character）
+ ↓    ← ブラウザからFaceEmoの折りたたみが開く（F26の再現）
+ ↓      **ScrollWheel は先に測る。** 撮れる範囲がウィンドウの position 分しかないので、
+ ↓      スクロールできないとインスペクタの下半分に触れない
+ ↓
+L3-d  ObjectField の ◉ → ObjectSelector を撮って選ぶ（F26-5）
+ ↓    ← Target Avatar が差さり、**Launchボタンが現れる**
+ ↓
+L3-e  ★ここがL3の動機: Launch を押して MainWindow を開き、撮って押す
+      ← F25-4 で撮れたのは空の MainWindow。中身が入った状態は未実測
 ```
 
-L3-a を先に済ませるのは、**GUI常駐が安定しないと以降の実測が全部信用できない**ため。
+L3-a を先に置くのは、**GUI常駐が安定しないと以降の実測が全部信用できない**ため。
+L3-e まで行って初めて「L3をやった」と言える（初版の段取りは a〜d で止まっていて、
+**L3の動機に到達していなかった**）。

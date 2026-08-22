@@ -272,35 +272,71 @@
 - [ ] **L3をやるかどうかの判断**（材料は揃った。ユーザーの判断待ち）
 - [ ] L4: `schemaVersion` / 3分類のエラー報告 / `writes` 申告（`plan.md` 5章）
 
-## 5.5 L3の実装（`plan.md` 7章）
+## 5.5 L3の実装（`plan.md` 7章。**2026-08-22に3件の独立レビューを受けて全面改稿**）
+
+> 初版の重い誤り2つ: 「`ping` で無応答を検知できる」（**できない。両方向に嘘をつく**）と
+> 「`DAEMON_MODE` を切り替えればGUIになる」（**記録用の定数で切替点ではない**）。
 
 ### L3-a GUI常駐（これが安定しないと以降の実測が信用できない）
-- [ ] `DAEMON_MODE` を設定で切り替えられるようにする（**既定は `batch` のまま**）
-- [ ] GUI起動時は `-batchmode` を外す。`-ApplePersistenceIgnoreState YES` は残す
-- [ ] **無応答からの復帰**: GUI常駐のときだけ ping 監視 → `forceKill` → 起動し直し。
-      **Unity側に保険を書かないこと**（F22-9: GUIの `DisplayDialog` は update ごと止まる）
-- [ ] アップロード前に常駐を止める（F22-10）。**開いていたウィンドウが消えることを画面に出す**
-- [ ] 確認: GUIで常駐して ping が返り続ける／落ちても勝手に戻る
+- [ ] `launch()` の引数をモードで分岐（`-batchmode` を外す / `graphicsApiArg(gui)` /
+      xvfbに `-s "-screen 0 1920x1080x24"` / `-burst-disable-compilation`）。
+      **`DAEMON_MODE` は記録用。切替点ではない**
+- [ ] `ensureDaemon` のメモリ上の再利用判定に `mode` を足す（今は projectPath/toolsStamp/ping のみ）
+- [ ] `getDaemonStatus()` に `mode` を出す（無いと「今はbatchなので使えない」を画面に書けない）
+- [ ] モードの粒度は**常駐単位**。切り替えは明示操作で1回だけ再起動する
+- [ ] **★`PumpDaemonQueue` にメインスレッドの鼓動（`lastTickMs`）を足し、`/status` に出す。**
+      backendの死活判定はpingではなくこれを見る。ドメインリロード中は猶予を伸ばす
+- [ ] 起動時に `EditorApplication.update` へモーダル脱出フックを常設（**後付けでは効かない**）
+- [ ] 窓が消える9経路の告知を `stopUnityDaemon` に一箇所で持たせる（GUIのときだけ）
+- [ ] アイドル10分の扱いを決める（延ばす / セッション中はリースで止める）
+- [ ] 未保存のシーン変更を抱えたまま落ちるときの告知
+- [ ] 受け入れ条件（**「pingが返り続ける」では不十分**）:
+  - [ ] MA/VRCSDKを欠いた検証用プロジェクトで**わざと `DisplayDialog` を踏ませ**、自動復帰する
+  - [ ] **わざとスクリプトを触ってドメインリロードさせても殺されない**
+  - [ ] GUI常駐でプレビューが今までどおり撮れる（vulkan→glcoreに変わる）
+
+### L3-a2 `Selection` をどう持つか決める（★D22と正面衝突。未解決）
+- [ ] `InspectorWindow.isLocked` を実測する（`Selection` を汚さず対象を固定できるか）← 第一候補
+- [ ] 決まるまでL3-cに進まない
 
 ### L3-b 撮る
-- [ ] `unity-editor/UnibridgeWindows.cs` を新規作成（**反射はこの1ファイルに閉じ込める**）
-- [ ] `OpenEditorWindow`（`CreateInstance` + `ShowUtility`。`GetWindow` は使わない）
+- [ ] `unity-editor/UnibridgeWindows.cs` を新規作成（**反射をこの1ファイルに閉じ込める**）
+- [ ] **`EDITOR_SCRIPTS` に足す**（`projects/editor-scripts.ts:26`）。
+      partial classなので**1本欠けると全操作が死ぬ**
+- [ ] `ListEditorWindowTypes`（宣言元アセンブリごと返す。**型名をfrontendに持たせないため**）
+- [ ] `OpenEditorWindow`（`CreateInstance` + `ShowUtility`。返り値に安定id。**重複排除が無い**）
 - [ ] `ListEditorWindows`（`HostView` か `DockArea` かを必ず返す）
-- [ ] `CaptureEditorWindow`（`RepaintImmediately` → `GrabPixels` → 上下反転を戻す。
-      **`DockArea` の下なら撮らずに断る**＝F23-1のSIGSEGV回避）
-- [ ] internal が消えていたら「読めなかった」と返す（黙って壊れない）
-- [ ] backend `routes/editor-windows.ts`（**キャプチャはジョブキューに載せない**）
-- [ ] frontend: ウィンドウを画像で表示
+- [ ] `CaptureEditorWindow`（**親が `HostView` と確認できた場合のみ撮る**＝肯定形。
+      否定形だと判定不能時に素通りしてSIGSEGV）
+- [ ] `CloseEditorWindow`（**無いと開いたものが溜まる一方**）
+- [ ] 返り値に `pixelsPerPoint` と `position` を含める（frontendに定数2を焼き込まない）
+- [ ] **世代ID＋ウィンドウID＋絵のハッシュ**を返す（7.2.2。古い座標のクリックを防ぐ）
+- [ ] backend: BullMQには載せないが**`runUnityJob` は通す**（二重起動防止・直列化・script検査）
+- [ ] `requiresGui` のジョブ実行中はキャプチャ／入力を断るゲート
+- [ ] 新しい失敗の `ApiErrorCode` + i18n（ja/en）
 - [ ] 確認: ブラウザにFaceEmoのインスペクタが出る
 
 ### L3-c 押す
-- [ ] `SendEditorWindowInput`（Mouse Down/Up/Move、ScrollWheel、KeyDown。座標は点）
-- [ ] frontend: 画像ピクセル ÷ ppp = 点 に直して送る
+- [ ] `SendEditorWindowInput`（世代IDを**必須**で受け取る）
+- [ ] **キュー内に置く＝履歴に載せる**（書き込む操作）。`idempotent` は付けない（D20）
+- [ ] `GET` ではなく `POST`（`RepaintImmediately` と `Selection` 変更の副作用がある）
+- [ ] **未実測の入力種別を測る**: `MouseMove` / `MouseDrag` / `ScrollWheel` / `KeyDown` /
+      `KeyUp` / `Event.character`。**`ScrollWheel` を先に**（無いと下半分に触れない）
+- [ ] ドック配下への**入力**の可否を測る（F23-1は撮影の話しかしていない）
 - [ ] 「効かなかった」を失敗として出さない（F26-2）
 - [ ] 確認: ブラウザからFaceEmoの折りたたみが開く（F26の再現）
 
-### L3-d 残り
-- [ ] `ObjectField` の ◉ → `ObjectSelector` を撮って選ぶ（F26-5。唯一の未実測）
+### L3-d `ObjectField` の ◉ → `ObjectSelector`
+- [ ] 撮って選ぶ（F26-5）。確認: `Target Avatar` が差さり **Launchボタンが現れる**
+
+### L3-e ★L3の動機そのもの
+- [ ] Launch を押して `MainWindow` を開き、撮って押す
+      （F25-4で撮れたのは空の `MainWindow`。中身が入った状態は未実測）
+
+### GUI化がL1/L2に及ぼすもの（L3-aと同時に決める）
+- [ ] `menu-outcomes` は `mode` キーなので**batchの記録が使えなくなる**。
+      記録の無い項目を実行する前に警告する or L3セッション中はメニュー実行を止める
+- [ ] `menu-items.json` のモード不一致を検査する（今は素通り）
 
 ## 6. 仕上げ
 
