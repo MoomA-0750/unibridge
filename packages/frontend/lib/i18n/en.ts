@@ -1011,4 +1011,12 @@ export const en: Record<keyof typeof ja, string> = {
   "menus.items_job_failed": "Could not build the menu catalog",
   "error.menu_items_not_listed": "The menu catalog has not been built yet",
   "error.menu_run_no_result": "No menu run result is available",
+  "error.editor_window_not_gui":
+    "Editor windows need the resident Unity Editor running in GUI mode (it is {mode} now)",
+  "error.editor_window_unity_busy":
+    "Unity is busy with another operation. Editor windows are unavailable until it finishes",
+  "error.editor_windows_not_listed": "The editor window list has not been built yet",
+  "error.editor_window_type_required": "Give the type of the editor window to open",
+  "error.editor_window_no_result": "Unity reported success but returned no window",
+  "error.editor_window_failed": "The editor window operation failed: {detail}",
 };

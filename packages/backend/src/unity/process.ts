@@ -525,6 +525,16 @@ async function runUnitySpawn(
   });
 }
 
+/**
+ * 使い捨てのUnity（`requiresFreshDomain` / `requiresGui`）が動いているか。
+ *
+ * **常駐は含まない。** 使い捨てが動いている間は常駐が落とされているので、
+ * `EditorWindow` はどれも存在しない。L3のキャプチャ／入力はこれを見て断る（7.4）
+ */
+export function isSpawnedUnityRunning(): boolean {
+  return runningProcess !== null;
+}
+
 /** 現在 Unity プロセスが動いているか（常駐・使い捨てのどちらも含む） */
 export function isUnityRunning(): boolean {
   return runningProcess !== null || isDaemonRunning();

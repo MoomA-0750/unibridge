@@ -367,7 +367,7 @@ public static partial class UnibridgeTools
                 hotkeyStripped = hotkeyStripped,
             };
 
-            WriteMenuJson("menu-items.json", JsonUtility.ToJson(catalog, true));
+            WriteResultJson("menu-items.json", JsonUtility.ToJson(catalog, true));
 
             string breakdown = string.Join(", ", excluded
                 .GroupBy(e => e.reason)
@@ -502,7 +502,11 @@ public static partial class UnibridgeTools
     /// </summary>
     private const string MenuRunSessionKey = "Unibridge.MenuRunInFlight";
 
-    private static void WriteMenuJson(string fileName, string json)
+    /// <summary>
+    /// 結果を出力ディレクトリへ固定名で置く（backendが名前で読む）。
+    /// メニュー系だけでなく `UnibridgeWindows.cs` からも使う共通の置き場
+    /// </summary>
+    private static void WriteResultJson(string fileName, string json)
     {
         string dir = System.Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR")
                      ?? Path.Combine(Path.GetTempPath(), "unibridge", "screenshots");
@@ -518,7 +522,7 @@ public static partial class UnibridgeTools
         result.deletedAssets = result.deletedAssets ?? new string[0];
         result.errors = result.errors ?? new MenuRunLogEntry[0];
         result.warnings = result.warnings ?? new MenuRunLogEntry[0];
-        WriteMenuJson("menu-run.json", JsonUtility.ToJson(result, true));
+        WriteResultJson("menu-run.json", JsonUtility.ToJson(result, true));
     }
 
     /// <summary>

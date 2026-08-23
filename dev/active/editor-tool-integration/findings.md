@@ -2151,3 +2151,63 @@ Selection = null  ← 押しても選択は汚れていない
 
 **記録**: プローブは `probe/UnibridgeLockProbe.cs`、実測ログは `probe/report-l3-lock.txt`、
 撮れた絵は `probe/l3-shots/lock-*.png`（上下反転しているのは既知＝F22）。
+
+---
+
+## F30. L3-bの実装と、実測がUnityのライセンスで止まったこと（2026-08-24）
+
+### F30-1. 実装したもの（未実測）
+
+| 場所 | 中身 |
+|---|---|
+| `unity-editor/UnibridgeWindows.cs`（新規） | `ListEditorWindowTypes` / `OpenEditorWindow` / `ListEditorWindows` / `CaptureEditorWindow` / `CloseEditorWindow`。**反射はこの1ファイルだけ** |
+| `unity-editor/UnibridgeTools.cs` | `ResolveDaemonMethod` の許可リストに上の5つを追加 |
+| `unity-editor/UnibridgeMenus.cs` | `WriteMenuJson` → `WriteResultJson` に改名（メニュー専用ではなくなったため） |
+| `packages/backend/src/projects/editor-scripts.ts` | `EDITOR_SCRIPTS` に `UnibridgeWindows.cs` を追加（**同じpartial classなので1本欠けると全操作が死ぬ**） |
+| `packages/backend/src/routes/editor-windows.ts`（新規） | `/api/editor-windows`。**BullMQには載せないが `runUnityJob` は通す**（7.4） |
+| `packages/backend/src/unity/process.ts` | `isSpawnedUnityRunning()` を追加（`requiresGui` のジョブ実行中を断るため） |
+| `api-errors.ts` + `i18n/ja.ts` + `i18n/en.ts` | `editor_window_*` の6コード |
+
+**世代IDは `static readonly` の初期化子にした。** プロセスの起動だけでなく
+**ドメインリロードでも変わる**ので、7.2.2が要求するより厳しい側に倒れる。
+窓自体はリロードを跨いで生き残るが `GetInstanceID()` は保証されないので、これで正しい。
+
+**アイドルのリース（7.2.1）は別途要らなかった。** `runViaDaemon` → `runOnce` が
+毎回 `scheduleIdleShutdown()` を呼ぶので、キャプチャのたびにGUIの60分が延びる。
+「7.4の直接経路が `runViaDaemon` を通らないなら10分後に死ぬ」という懸念は、
+`runUnityJob` を通す設計にした時点で消えている。
+
+### F30-2. ★実測できたのは門だけ。Unityがライセンスで起動しない
+
+`packages/backend/l3b-e2e.mts` から**実際のHonoルータをそのまま叩いて**測った
+（Redisが無いので `index.ts` は読み込まない。ルート自体は本物）。
+
+```
+==== 0. batchモードの門（Unityを起こさずに断るか） ====
+  status=400 13ms  {"code":"editor_window_not_gui","params":{"mode":"batch"}}
+
+==== 1. 開ける型の一覧（Unityの起動を含む） ====
+  status=400 89645ms
+  ★失敗: {"code":"unity_license_unbound"}
+```
+
+- **13ms**。GUIでない時にUnityを起こさずに断れている（起こしてから断ると20秒待たせる）
+- 1のほうはUnityのライセンスが切れていて起動しなかった:
+
+```
+[Licensing::Client] Error: Code 500 while updating license in client
+  (status: Unable to update licenses. Errors: No ULF license found.,Token not found in cache)
+[Licensing::Module] Error: License is not active (com.unity.editor.ui)
+No valid Unity Editor license found. Please activate your license.
+```
+
+**これは既知の失敗として既に型に落ちていた**（`unity_license_unbound`）。
+macOSがプライベートWi-Fiアドレスを回すとライセンスの機械紐付けが外れる。
+Unity Hubを一度開いて再発行させるまで、L3-bの残りは測れない。
+
+**したがって、以下はまだ「書いただけ」で一度も動いていない**:
+
+- `UnibridgeWindows.cs` は**コンパイルすら通っていない**（Unityが起動していないため）
+- 上下反転を戻す処理、真っ白対策の2回撮り、色数の標本、`GetInstanceID()` の安定性
+- **ドックに載った窓を撮ろうとした時に、肯定形の門が本当に止めるか**（F22-8。
+  止まらなければエディタごとSIGSEGVで落ちる。**ここは絶対に実測が要る**）

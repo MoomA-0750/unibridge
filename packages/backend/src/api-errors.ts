@@ -84,7 +84,13 @@ export type ApiErrorCode =
   | "vpm_no_package_json"
   | "vpm_version_mismatch"
   | "vpm_stray_folder"
-  | "vpm_no_registry";
+  | "vpm_no_registry"
+  | "editor_window_not_gui"
+  | "editor_window_unity_busy"
+  | "editor_windows_not_listed"
+  | "editor_window_type_required"
+  | "editor_window_no_result"
+  | "editor_window_failed";
 
 export type ApiErrorParams = Record<string, string | number>;
 
@@ -104,6 +110,18 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   component_types_not_listed: "The component catalog has not been built yet.",
   menu_items_not_listed: "The menu catalog has not been built yet.",
   menu_run_no_result: "No menu run result is available.",
+  // L3。窓はGUIモードの常駐にしか存在しない。params.mode に今のモード
+  editor_window_not_gui:
+    "Editor windows need the resident Unity Editor to be running in GUI mode (it is {mode} now).",
+  editor_window_unity_busy:
+    "Unity is busy with an operation that runs in its own editor. Editor windows are unavailable until it finishes.",
+  editor_windows_not_listed: "The editor window list has not been built yet.",
+  editor_window_type_required: "Give the type of the editor window to open.",
+  editor_window_no_result: "Unity reported success but returned no window.",
+  // **理由はUnityの言葉のまま params.detail に載せる。**
+  // 「ドックに載っているので撮らない」「内部の作りが読めなかった」の区別は
+  // Unity側にしか無く、こちらで型に落とすと文面を二重管理することになる
+  editor_window_failed: "The editor window operation failed: {detail}",
   project_not_selected: "No project is selected",
   project_not_found: "Project not found",
   project_not_open: "The project is not open",

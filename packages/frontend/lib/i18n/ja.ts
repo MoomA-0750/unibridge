@@ -1061,4 +1061,12 @@ export const ja = {
   "menus.items_job_failed": "メニュー項目の一覧を作れませんでした",
   "error.menu_items_not_listed": "メニュー項目の一覧がまだ作られていません",
   "error.menu_run_no_result": "メニュー項目の実行結果がありません",
+  "error.editor_window_not_gui":
+    "Unityの窓を扱うには、常駐UnityがGUIモードで動いている必要があります（今は {mode} です）",
+  "error.editor_window_unity_busy":
+    "Unityが別の処理で塞がっています。終わるまで窓は扱えません",
+  "error.editor_windows_not_listed": "窓の一覧がまだ作られていません",
+  "error.editor_window_type_required": "開く窓の型を指定してください",
+  "error.editor_window_no_result": "Unityは成功と言いましたが、窓が返ってきませんでした",
+  "error.editor_window_failed": "窓の操作に失敗しました: {detail}",
 } as const;
