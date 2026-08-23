@@ -7,6 +7,7 @@ import os from "os";
 import path from "path";
 import { config } from "../config.js";
 import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
+import { snapshotBeforeGuiLaunch } from "./gui-writes.js";
 import { EDITOR_SCRIPTS, destPath } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
 import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
@@ -707,6 +708,10 @@ async function launch(
         "gitの差分に見覚えのないものが出たら、まずこれを疑ってください",
       "warn"
     );
+    // ★**Unityを起こす前に**控える。ツールが書くのはプロジェクトを開いた直後が
+    //   いちばん多いので、起動を待ってから撮ると、その書き換えごと控えに入って
+    //   永久に見えなくなる（F28-8）
+    await snapshotBeforeGuiLaunch(projectPath);
   }
 
   const args = [

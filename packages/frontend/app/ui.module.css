@@ -100,6 +100,17 @@
   text-overflow: ellipsis;
 }
 
+/* GUI常駐であることの印。**batchでは出さない**。
+   GUIは「ツールが勝手に動く環境」なので、隠したまま使わせない（F28-8） */
+.unityModeBadge {
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  border: 1px solid var(--warning, #b8860b);
+  color: var(--warning, #b8860b);
+}
+
 /* 選択中のプロジェクトにだけ出る「Unityで開く」 */
 .openInUnity {
   display: block;
@@ -2352,6 +2363,14 @@
   border-radius: 4px;
   background: var(--raised);
   border: 1px solid var(--border);
+}
+
+/* 同じ形の注意書き。**失敗ではないので赤にはしない**（F28-8の「増えた差分」は
+   ツールが書いたとも限らず、ユーザー自身の編集も混ざる） */
+.inspectorNoticeWarn {
+  composes: inspectorNotice;
+  border-color: var(--warning, #b8860b);
+  color: var(--warning, #b8860b);
 }
 
 /* --- メニュー項目のパネル（L2） --- */

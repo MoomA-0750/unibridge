@@ -258,6 +258,8 @@ export const en: Record<keyof typeof ja, string> = {
   "unity.unknown": "unknown",
   "unity.title_running": "Unity is running for {name}",
   "unity.title": "Resident Unity status",
+  "unity.gui_badge_title":
+    "The resident editor is running in GUI mode. In this mode, editor extensions installed in the project can run on their own and modify files, independently of anything you do in unibridge.",
 
   // ファイル・実行中の表示
   "files.empty": "This directory is empty.",
@@ -982,6 +984,21 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.scroll_down": "Scroll down",
   "editor_windows.open_note":
     "Opening the same type twice gives you two windows (Unity does not de-duplicate them here)",
+  // GUI is "an environment where the tools act on their own" (F28-8). No tool names here.
+  "editor_windows.gui_writes_intro":
+    "While the editor runs in GUI mode, editor extensions installed in the project can act on their own and modify files, independently of anything you do in unibridge.",
+  "editor_windows.gui_writes_check": "Show what changed",
+  "editor_windows.gui_writes_found":
+    "{count} change(s) have appeared since the snapshot taken at {since}. This does not mean a tool wrote them — your own edits through unibridge are mixed in. Check them before you commit.",
+  "editor_windows.gui_writes_none":
+    "Nothing has changed since the snapshot taken at {since} ({preexisting} file(s) were already modified at that point and are outside this comparison)",
+  "editor_windows.gui_writes_not_git":
+    "There is no snapshot to compare against (the project is not under git, or the pre-launch state could not be recorded). Nothing here can tell you if a file was rewritten.",
+  "editor_windows.gui_writes_other_project":
+    "A different project is open than the one the snapshot was taken for. No comparison is possible.",
+  "editor_windows.gui_writes_not_gui":
+    "The editor is in batch mode, so nothing runs on its own.",
+  "editor_windows.gui_writes_error": "Could not read git status",
   "menus.empty": "The menu catalog has not been built yet",
   "menus.build": "Build the list",
   "menus.rebuild": "Rebuild for the current selection",

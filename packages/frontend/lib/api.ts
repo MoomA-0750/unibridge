@@ -4,6 +4,7 @@ import type {
   GitBranchesResponse,
   GitInitResponse,
   GitStatusResponse,
+  GuiWriteReport,
   HierarchyResponse,
   HistoryResponse,
   InspectorResponse,
@@ -218,6 +219,19 @@ export function closeProjectInUnity(): Promise<{ ok: boolean }> {
 /** 常駐Unityの状態（画面上部のバーの表示用） */
 export function fetchUnityStatus(signal?: AbortSignal): Promise<UnityStatusResponse> {
   return request<UnityStatusResponse>("/api/unity/status", {
+    cache: "no-store",
+    signal,
+  });
+}
+
+/**
+ * GUI常駐にしてからプロジェクトに増えた差分（F28-8）。
+ *
+ * ★**自動で取りに行かない。** `git status` を毎回回すので、
+ * 見たい時に押してもらう（`/api/unity/status` のような定期取得はしない）
+ */
+export function fetchGuiWrites(signal?: AbortSignal): Promise<GuiWriteReport> {
+  return request<GuiWriteReport>("/api/unity/gui-writes", {
     cache: "no-store",
     signal,
   });

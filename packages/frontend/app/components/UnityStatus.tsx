@@ -97,6 +97,16 @@ export function UnityStatus() {
       {status?.state === "running" && status.projectName && (
         <span className={styles.unityStatusProject}>{status.projectName}</span>
       )}
+      {/* ★**GUIであることを隠さない**（F28-8）。
+          batchでは、Unityはこちらが頼んだことしかしない。GUIでは、入っている
+          エディタ拡張が自分で動いてプロジェクトを書き換える。実測では、
+          unibridgeが1バイトも書いていないのに設定ファイルが書き換わっていた。
+          印を出さないと、ユーザーは今どちらに居るのかを知る手段が無い */}
+      {status?.state === "running" && status.mode === "gui" && (
+        <span className={styles.unityModeBadge} title={t("unity.gui_badge_title")}>
+          GUI
+        </span>
+      )}
     </span>
   );
 }

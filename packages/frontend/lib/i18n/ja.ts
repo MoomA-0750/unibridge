@@ -288,6 +288,8 @@ export const ja = {
   "unity.unknown": "不明",
   "unity.title_running": "{name} の常駐Unityが動いています",
   "unity.title": "常駐Unityの状態",
+  "unity.gui_badge_title":
+    "GUIモードで常駐しています。この状態では、プロジェクトに入っているエディタ拡張がunibridgeの操作と無関係に動き、ファイルを書き換えることがあります",
 
   // -------------------------------------------------------------------------
   // ファイル・実行中の表示
@@ -1031,6 +1033,21 @@ export const ja = {
   "editor_windows.scroll_down": "下へ転がす",
   "editor_windows.open_note":
     "同じ型を2回開くと窓が2枚できます（Unity側に重複をまとめる仕組みがありません）",
+  // ★GUIは「ツールが勝手に動く環境」（F28-8）。**ツール名は出さない**（1つだけの話ではない）
+  "editor_windows.gui_writes_intro":
+    "GUIで常駐している間は、プロジェクトに入っているエディタ拡張が、unibridgeの操作と無関係に動いてファイルを書き換えることがあります。",
+  "editor_windows.gui_writes_check": "増えた差分を見る",
+  "editor_windows.gui_writes_none":
+    "{since} に控えた時点から、差分は増えていません（その時点で既に差分だった{preexisting}件は比較の対象外です）",
+  "editor_windows.gui_writes_found":
+    "{since} に控えた時点から、差分が{count}件増えています。ツールが書いたとは限りません（unibridgeから行った編集も混ざります）。コミットする前に中身を確かめてください",
+  "editor_windows.gui_writes_not_git":
+    "比較する控えがありません（プロジェクトがgit管理外か、GUIで起動する前の状態を控えられませんでした）。書き換わっても気づく手段がない状態です",
+  "editor_windows.gui_writes_other_project":
+    "控えを取った時とは別のプロジェクトを開いています。比較できません",
+  "editor_windows.gui_writes_not_gui":
+    "今は batch モードなので、ツールが勝手に動くことはありません",
+  "editor_windows.gui_writes_error": "git status を読めませんでした",
   "menus.empty": "メニュー項目の一覧がまだありません",
   "menus.build": "一覧を作る",
   "menus.rebuild": "今の選択で作り直す",

@@ -382,6 +382,31 @@ export type UnityStatusResponse = {
   state: "stopped" | "starting" | "stopping" | "running";
   /** running のときだけ。どのプロジェクトの常駐が生きているか */
   projectName?: string;
+  /**
+   * running のときだけ。どちらのモードで常駐しているか（L3）。
+   * **GUIは「ツールが勝手に動く環境」**なので、隠さず出す（F28-8）
+   */
+  mode?: "batch" | "gui";
+};
+
+/**
+ * `GET /api/unity/gui-writes`
+ *
+ * GUI常駐で起こす直前の `git status` と、今の `git status` の差（F28-8）。
+ *
+ * ★**「ツールが書いた分」ではない。** ユーザー自身がunibridgeから行った編集も
+ *   混ざる。分かるのは「GUIにしてから増えた」ことだけ
+ */
+export type GuiWriteReport = {
+  state: "watching" | "not_gui" | "not_git" | "other_project" | "error";
+  /** 控えを取った時刻（ISO）。`watching` のときだけ */
+  since?: string;
+  added: GitChangedFile[];
+  /**
+   * 控えの時点で既に差分だった件数。
+   * **この分は、さらに書き換えられても状態が変わらなければ出てこない**
+   */
+  preexisting: number;
 };
 
 /** `GET /api/hierarchy` の各GameObjectノード */

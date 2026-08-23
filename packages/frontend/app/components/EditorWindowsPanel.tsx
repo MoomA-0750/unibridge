@@ -12,11 +12,13 @@ import type {
   EditorWindowTypeCatalog,
   EditorWindowTypeEntry,
 } from "@unibridge/shared";
+import type { GuiWriteReport } from "@/lib/types";
 import {
   captureEditorWindow,
   closeEditorWindow,
   fetchEditorWindows,
   fetchEditorWindowTypes,
+  fetchGuiWrites,
   openEditorWindow,
   setEditorWindowTarget,
   submitEditorWindowInputJob,
@@ -92,6 +94,11 @@ export function EditorWindowsPanel() {
   const [input, setInput] = useState<EditorWindowInputResult | null>(null);
   /** 直近に差した対象。窓が実際に何を見ているかまで出す */
   const [target, setTarget] = useState<EditorWindowTargetResult | null>(null);
+  /**
+   * GUIにしてからプロジェクトに増えた差分（F28-8）。
+   * **自動では取りに行かない**（`git status` を毎回回すため）
+   */
+  const [writes, setWrites] = useState<GuiWriteReport | null>(null);
 
   // 差す対象はHierarchyで選んでいるもの。**このパネルは対象を自分で持たない**
   const { selectedNode } = useHierarchy();
@@ -220,6 +227,26 @@ export function EditorWindowsPanel() {
     [run, replaceShot],
   );
 
+  /**
+   * ★**GUIは「ツールが勝手に動く環境」**（F28-8）。
+   *
+   * batchでは、Unityはこちらが頼んだことしかしない。GUIにすると、入っている
+   * エディタ拡張が自分で立ち上がって動く。実測では、unibridgeが1バイトも
+   * 書いていないのに `ProjectSettings.asset` が書き換わっていた。
+   * 人のアバターのリポジトリでは**身に覚えのない差分**になる。
+   *
+   * ここに出るのは「GUIで起こす直前の `git status` との差」でしかない。
+   * **ユーザー自身がunibridgeから行った編集も混ざる**ので、
+   * 「ツールが書いた」とは言わず「増えた」としか言わない
+   */
+  const checkWrites = useCallback(
+    () =>
+      run("writes", async () => {
+        setWrites(await fetchGuiWrites());
+      }),
+    [run],
+  );
+
   const close = useCallback(
     (w: EditorWindowEntry) =>
       run("close", async () => {
@@ -271,6 +298,60 @@ export function EditorWindowsPanel() {
       </div>
 
       {error !== null && <ErrorNotice error={error} onRetry={loadWindows} />}
+
+      {/* ------------------------------------------------------------------
+          ★GUIにしているあいだ、プロジェクトは**こちらの操作と無関係に**
+          書き換わりうる（F28-8）。文章だけでは弱いので、
+          「GUIで起こす直前のgit statusとの差」を出せるようにしてある
+      ------------------------------------------------------------------- */}
+      <p className={styles.inspectorNotice}>
+        {t("editor_windows.gui_writes_intro")}{" "}
+        <button
+          type="button"
+          className={styles.inspectorMinorButton}
+          onClick={checkWrites}
+          disabled={busy !== null}
+        >
+          {t("editor_windows.gui_writes_check")}
+        </button>
+      </p>
+
+      {writes !== null && (
+        <p
+          className={
+            writes.state === "watching" && writes.added.length > 0
+              ? styles.inspectorNoticeWarn
+              : styles.inspectorNotice
+          }
+        >
+          {writes.state === "watching" &&
+            (writes.added.length === 0
+              ? t("editor_windows.gui_writes_none", {
+                  since: new Date(writes.since ?? "").toLocaleString(),
+                  preexisting: writes.preexisting,
+                })
+              : t("editor_windows.gui_writes_found", {
+                  count: writes.added.length,
+                  since: new Date(writes.since ?? "").toLocaleString(),
+                }))}
+          {writes.state === "not_git" && t("editor_windows.gui_writes_not_git")}
+          {writes.state === "other_project" &&
+            t("editor_windows.gui_writes_other_project")}
+          {writes.state === "not_gui" && t("editor_windows.gui_writes_not_gui")}
+          {writes.state === "error" && t("editor_windows.gui_writes_error")}
+        </p>
+      )}
+
+      {/* 何が増えたのかを**名指しで**出す。件数だけでは確認のしようがない */}
+      {writes?.state === "watching" && writes.added.length > 0 && (
+        <ul className={styles.menuLogList}>
+          {writes.added.map((f) => (
+            <li key={f.path}>
+              {f.status} {f.path}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* ------------------------------------------------------------------
           開いている窓
