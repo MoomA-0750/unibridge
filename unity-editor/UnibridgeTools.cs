@@ -4532,13 +4532,15 @@ public static partial class UnibridgeTools
             case "RemoveComponentFromGameObject": return RemoveComponentFromGameObject;
             case "ListMenuItems":                return ListMenuItems;
             case "RunMenuItem":                  return RunMenuItem;
-            // L3: EditorWindow を開く・撮る（GUIモードの常駐でのみ意味がある。
+            // L3: EditorWindow を開く・撮る・押す（GUIモードの常駐でのみ意味がある。
             // batchmodeでは各メソッドが自分で断る）
             case "ListEditorWindowTypes":        return ListEditorWindowTypes;
             case "OpenEditorWindow":             return OpenEditorWindow;
             case "ListEditorWindows":            return ListEditorWindows;
             case "CaptureEditorWindow":          return CaptureEditorWindow;
             case "CloseEditorWindow":            return CloseEditorWindow;
+            case "SetEditorWindowTarget":        return SetEditorWindowTarget;
+            case "SendEditorWindowInput":        return SendEditorWindowInput;
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             case "CreateScene":                  return CreateScene;

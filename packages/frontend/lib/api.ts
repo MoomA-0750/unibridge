@@ -38,7 +38,9 @@ import type {
   EditorWindowCaptureMeta,
   EditorWindowCatalog,
   EditorWindowEntry,
+  EditorWindowInputEvent,
   EditorWindowShot,
+  EditorWindowTargetResult,
   EditorWindowTypeCatalog,
   MenuItemCatalog,
   MenuOutcomeRecord,
@@ -1074,4 +1076,49 @@ export async function captureEditorWindow(
     }
   }
   return { url: URL.createObjectURL(blob), bytes: blob.size, meta };
+}
+
+/**
+ * 窓に対象を差して固定する（L3-a2 / F29）。`targetId` を省くと施錠を外す。
+ *
+ * **これを呼ばないとインスペクタは空のまま撮れる。** `Selection` は
+ * リクエストを跨がない（D22）ので、次に撮った時にはもう何も選ばれていない。
+ * 跨いで残るのは施錠だけ、という形にしてある
+ */
+export function setEditorWindowTarget(
+  id: number,
+  targetId?: string,
+): Promise<EditorWindowTargetResult> {
+  return request<EditorWindowTargetResult>(`/api/editor-windows/${id}/target`, {
+    method: "POST",
+    body: JSON.stringify({ targetId: targetId ?? "" }),
+  });
+}
+
+/**
+ * 窓に入力を送るジョブを投入する（L3-c）。
+ *
+ * **撮る経路と違ってキューを通る。** 押すのは書き込む操作で、押した先が
+ * bakeでもアップロードでもありうるので履歴に載せる（plan.md 7.4）。
+ *
+ * ★`generation` は撮った時のものをそのまま渡す。常駐が入れ替わっていれば
+ * Unityが拒否する（`editor_window_stale_generation`）。
+ * **やり直しを自動でしないこと。** クリックの再送は二重押下になる（D20）
+ */
+export function submitEditorWindowInputJob(
+  windowId: number,
+  generation: string,
+  events: EditorWindowInputEvent[],
+  label?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "editor-window-input",
+      windowId,
+      generation,
+      events,
+      label,
+    }),
+  });
 }

@@ -1017,6 +1017,18 @@ export const ja = {
   "editor_windows.types_not_listed": "開ける型はまだ調べていません",
   "editor_windows.list_types": "型を調べる",
   "editor_windows.filter_placeholder": "型名・アセンブリで絞り込む",
+  "editor_windows.target": "差す",
+  "editor_windows.target_none": "Hierarchyで何も選んでいません",
+  "editor_windows.target_result": "{name} を固定しました（施錠 {locked}）",
+  "editor_windows.target_empty": "固定はしましたが、窓は何も見ていません",
+  "editor_windows.press_hint":
+    "絵をクリックするとその場所を押します。反応が無くても失敗ではありません（押せるものが無かっただけのことがあります）",
+  "editor_windows.input_result": "{sent}件送って{used}件受け取られました（{ms}ms）",
+  "editor_windows.input_none": "どれも受け取られませんでした。その座標に押せるものが無かった可能性があります",
+  "editor_windows.input_opened": "押した結果、窓が{count}件開きました",
+  "editor_windows.input_failed": "入力を送れませんでした",
+  "editor_windows.scroll_up": "上へ転がす",
+  "editor_windows.scroll_down": "下へ転がす",
   "editor_windows.open_note":
     "同じ型を2回開くと窓が2枚できます（Unity側に重複をまとめる仕組みがありません）",
   "menus.empty": "メニュー項目の一覧がまだありません",
@@ -1090,5 +1102,8 @@ export const ja = {
   "error.editor_windows_not_listed": "窓の一覧がまだ作られていません",
   "error.editor_window_type_required": "開く窓の型を指定してください",
   "error.editor_window_no_result": "Unityは成功と言いましたが、窓が返ってきませんでした",
+  "error.editor_window_stale_generation":
+    "その絵を撮ったあとに常駐が入れ替わっています。撮り直してから押してください",
+  "error.editor_window_input_required": "送る入力が1つもありません",
   "error.editor_window_failed": "窓の操作に失敗しました: {detail}",
 } as const;

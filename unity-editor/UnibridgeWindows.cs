@@ -588,6 +588,388 @@ public static partial class UnibridgeTools
     }
 
     // =========================================================================
+    // 対象を差す（L3-a2 の実装。F29）
+    //
+    // インスペクタは `Selection` を見て中身を決めるが、D22は
+    // 「`Selection` はリクエストを跨いで持ち越さない」を要求する。そのままだと
+    // **次のリクエストで撮った瞬間に空になる**（F31-3で実際に空を撮っている）。
+    //
+    // F29で実測した解決策がこれ: **立てて、描かせて、施錠して、戻す**。
+    // 施錠したインスペクタは `Selection` が空でも対象を保持し、
+    // 別のものが選ばれても追従しない（F29-2 / F29-3 / F29-4）。
+    // つまりD22を1文字も変えずに、L3の対象だけが跨いで残る。
+    //
+    // ★「描かせて」が要る。`Selection` を立てただけでは窓はまだ拾っておらず、
+    //   その状態で施錠すると**空を固定してしまう**。F29のプローブが
+    //   施錠の前に1枚撮っていたのは、実はこの再描画を挟んでいたということ
+    // =========================================================================
+
+    /// <summary>
+    /// 施錠のプロパティ。`InspectorWindow` 自身が持っている（基底ではない。F29-1）ので
+    /// 型を上へ辿って探す。**持っていない型は施錠できない**＝正直に失敗する
+    /// </summary>
+    private static PropertyInfo WindowLockProperty(EditorWindow w)
+    {
+        for (Type t = w.GetType(); t != null && t != typeof(EditorWindow); t = t.BaseType)
+        {
+            PropertyInfo p = t.GetProperty("isLocked",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                | BindingFlags.DeclaredOnly);
+            if (p != null && p.GetSetMethod(true) != null) return p;
+        }
+        return null;
+    }
+
+    /// <summary>今その窓が何を見ているか。**施錠が効いたことの裏取り**にだけ使う</summary>
+    private static UnityEngine.Object WindowInspectedObject(EditorWindow w)
+    {
+        for (Type t = w.GetType(); t != null && t != typeof(EditorWindow); t = t.BaseType)
+        {
+            MethodInfo m = t.GetMethod("GetInspectedObject",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+            if (m == null) continue;
+            try { return m.Invoke(w, null) as UnityEngine.Object; }
+            catch { return null; }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 撮る時と同じ経路で1回描かせる。**`Repaint()` では足りない**
+    /// （あれは次のフレームに回す予約で、リクエストの中ではフレームが進まない）
+    /// </summary>
+    private static bool WindowRepaintNow(object parent)
+    {
+        MethodInfo m = WindowRepaintNowMethod(parent);
+        if (m == null) return false;
+        try { m.Invoke(parent, null); return true; }
+        catch (Exception e)
+        {
+            Exception inner = e.InnerException ?? e;
+            Debug.LogWarning($"{WindowTag} 再描画に失敗しました: {inner.GetType().Name}: {inner.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 窓に対象を差して固定する。`-targetId` を省くと**施錠を外す**（追従に戻す）。
+    ///
+    /// ★ここは特定のツールの話を一切していない。Unity本体の
+    /// 「インスペクタの南京錠」を外から掛けているだけなので、
+    /// 独自インスペクタを持つツール全部が同じ導線に乗る（F24-3）
+    /// </summary>
+    public static void SetEditorWindowTarget()
+    {
+        try
+        {
+            if (!RequireWindowMode()) { Done(1); return; }
+
+            int id = WindowIdArg();
+            string targetId = GetArg("-targetId");
+
+            EditorWindow w = FindWindowById(id);
+            if (w == null)
+                throw new Exception($"その窓はもう開いていません: id={id}（一覧を取り直してください）");
+
+            string kind;
+            object parent = WindowParentOf(w, out kind);
+            // 撮れない窓に対象を差しても見えない。撮る側と同じ肯定形の門で揃える
+            if (!WindowCapturable(kind) || parent == null)
+                throw new Exception($"この窓には対象を差せません（親={kind}）。"
+                                    + "差せるのは浮いている窓（HostView）だけです");
+
+            PropertyInfo locker = WindowLockProperty(w);
+            if (locker == null)
+                throw new Exception($"この窓は対象を固定できません（{w.GetType().FullName} に isLocked がありません）");
+
+            GameObject target = null;
+            if (!string.IsNullOrEmpty(targetId))
+            {
+                GlobalObjectId gid;
+                if (!GlobalObjectId.TryParse(targetId, out gid))
+                    throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+                target = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+                if (target == null)
+                    throw new Exception($"対象のGameObjectが見つかりません: {targetId}");
+            }
+
+            bool locked;
+            if (target == null)
+            {
+                // 施錠を外す。**外すのに Selection は触らない**（触ると D22 の範囲が広がるだけ）
+                locker.SetValue(w, false);
+                locked = (bool)locker.GetValue(w);
+            }
+            else
+            {
+                // ★D22そのもの。立てて、戻す。戻すのは Dispose が引き受ける
+                using (new SelectionScope(target))
+                {
+                    // 施錠する前に**窓に拾わせる**。ここを飛ばすと空のまま固定される
+                    WindowRepaintNow(parent);
+                    locker.SetValue(w, true);
+                }
+                locked = (bool)locker.GetValue(w);
+                // 戻した後の姿でもう一度描かせておく（次のキャプチャが1枚目にならないように）
+                WindowRepaintNow(parent);
+            }
+
+            UnityEngine.Object inspected = WindowInspectedObject(w);
+            var result = new WindowTargetResult
+            {
+                ok = true,
+                generation = WindowGeneration,
+                id = id,
+                type = w.GetType().FullName,
+                locked = locked,
+                targetId = targetId ?? "",
+                targetName = target != null ? target.name : "",
+                // **頼んだものではなく、窓が実際に見ているもの**を返す。
+                // 施錠が空を掴んでいたらここで分かる
+                inspectedName = inspected != null ? inspected.name : "",
+                inspectedType = inspected != null ? inspected.GetType().FullName : "",
+                selectionAfter = Selection.activeObject != null ? Selection.activeObject.name : "",
+            };
+            Debug.Log($"{WindowTag} target {JsonUtility.ToJson(result)}");
+
+            if (target != null && inspected == null)
+                Debug.LogWarning($"{WindowTag} 施錠はしましたが、窓は何も見ていません（id={id}）。"
+                                 + "対象が拾われる前に固定された可能性があります");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"{WindowTag} SetEditorWindowTarget failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // =========================================================================
+    // 押す（L3-c）
+    //
+    // `EditorWindow.SendEvent` に**窓ローカルの点座標**で投げる。F26で決着済み:
+    //   - 送り口は最初から正しかった。届かなかった原因は**x座標**だった（F26-2）
+    //   - `SendEvent` の `False` は「経路が違う」ではなく
+    //     **「そこに押せるものが無い」**でもある。だから **False を失敗にしない**
+    //   - 画像ピクセル ÷ `pixelsPerPoint` ＝ 窓の点座標。その換算は呼ぶ側でやる
+    //     （`pixelsPerPoint` は毎回のキャプチャに載っている）
+    //
+    // ★世代IDを必須で受け取る（7.2.2）。常駐は9つ以上の経路で勝手に落ちて上がり直す。
+    //   落ちて作り直された窓へ**古いスクリーンショットの座標でクリックが飛ぶ**と、
+    //   ユーザーが見ていたのとは違うUIを押すことになる。
+    //   `WindowGeneration` は static の初期化子なので**ドメインリロードでも変わる**
+    //
+    // ⚠ 押した先が `EditorUtility.DisplayDialog` を呼ぶことがある（F24-5に実例）。
+    //   GUIモードのそれは**本当にメインスレッドを止める**（F13 / F24-5）。
+    //   救済はここではなくモーダル脱出フック（F28-6）が持っている
+    // =========================================================================
+
+    /// <summary>1リクエストで送れるイベント数の上限。押し続けを1往復に詰め込ませない</summary>
+    private const int MaxInputEvents = 64;
+
+    /// <summary>
+    /// 入力を1回ぶん送る。**押し下げと離しは同じリクエストにまとめて送る**
+    /// （別リクエストに割ると、間に他のジョブが挟まって押しっぱなしになりうる）
+    /// </summary>
+    public static void SendEditorWindowInput()
+    {
+        try
+        {
+            if (!RequireWindowMode()) { Done(1); return; }
+
+            int id = WindowIdArg();
+
+            string generation = GetArg("-generation");
+            if (string.IsNullOrEmpty(generation))
+                throw new Exception("-generation が必要です（撮った時の世代IDを渡してください）");
+            if (!string.Equals(generation, WindowGeneration, StringComparison.Ordinal))
+                throw new Exception($"stale_generation: 世代が違います"
+                                    + $"（受け取った {generation} / 今 {WindowGeneration}）。"
+                                    + "常駐が入れ替わっています。撮り直してから押してください");
+
+            string inputPath = GetArg("-inputPath");
+            if (string.IsNullOrEmpty(inputPath))
+                throw new Exception("-inputPath が必要です");
+            if (!File.Exists(inputPath))
+                throw new Exception($"入力の指定が読めません: {inputPath}");
+
+            WindowInputRequest req = JsonUtility.FromJson<WindowInputRequest>(
+                File.ReadAllText(inputPath));
+            if (req == null || req.events == null || req.events.Length == 0)
+                throw new Exception("送るイベントが1つもありません");
+            if (req.events.Length > MaxInputEvents)
+                throw new Exception($"1回に送れるイベントは{MaxInputEvents}件までです"
+                                    + $"（受け取った {req.events.Length}件）");
+
+            EditorWindow w = FindWindowById(id);
+            if (w == null)
+                throw new Exception($"その窓はもう開いていません: id={id}（一覧を取り直してください）");
+
+            string kind;
+            object parent = WindowParentOf(w, out kind);
+            // ★撮れない窓は押さない。**見えないものを押させない**という規則で、
+            //   撮る側の門（F22-8）と同じ肯定形で揃える。
+            //   ドック配下へ `SendEvent` が通るかどうかは測っていないが、
+            //   通ったとしても、ユーザーがその窓を見る手段が無い以上は撮り先が無い
+            if (!WindowCapturable(kind) || parent == null)
+                throw new Exception($"この窓には入力できません（親={kind}）。"
+                                    + "入力できるのは浮いている窓（HostView）だけです");
+
+            string windowType = w.GetType().FullName;
+            var before = new HashSet<int>();
+            foreach (EditorWindow other in Resources.FindObjectsOfTypeAll<EditorWindow>())
+                if (other != null) before.Add(other.GetInstanceID());
+
+            var steps = new List<WindowInputStep>();
+            int used = 0;
+            bool closed = false;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            foreach (WindowInputEvent spec in req.events)
+            {
+                // 種類が分からないイベントは**送らずに止める**。ここまでに送った分は
+                // 結果に残っているので、どこで止まったかは呼ぶ側から見える
+                Event e = BuildInputEvent(spec);
+
+                bool got;
+                try
+                {
+                    got = w.SendEvent(e);
+                }
+                catch (Exception ex)
+                {
+                    Exception inner = ex.InnerException ?? ex;
+                    throw new Exception($"{spec.type} を送れませんでした: "
+                                        + $"{inner.GetType().Name}: {inner.Message}");
+                }
+
+                if (got) used++;
+                steps.Add(new WindowInputStep
+                {
+                    type = spec.type,
+                    x = spec.x,
+                    y = spec.y,
+                    used = got,
+                });
+
+                // 押した結果その窓自身が閉じることがある（ボタンが窓を閉じる等）。
+                // 気づかずに次を送ると `MissingReferenceException` になる
+                if (w == null)
+                {
+                    closed = true;
+                    break;
+                }
+            }
+            sw.Stop();
+
+            // 押した結果**新しく開いた窓**を返す。◉ を押して選択窓が出る、のような
+            // 「押したら別の窓が出た」を、呼ぶ側が一覧を取り直さずに知れる。
+            // ここでも型名は判断に使っていない（差分を返すだけ）
+            var opened = new List<OpenWindowEntry>();
+            var stillOpen = new HashSet<int>();
+            foreach (EditorWindow other in Resources.FindObjectsOfTypeAll<EditorWindow>())
+            {
+                if (other == null) continue;
+                int otherId = other.GetInstanceID();
+                stillOpen.Add(otherId);
+                if (!before.Contains(otherId)) opened.Add(DescribeWindow(other));
+            }
+            var closedIds = new List<int>();
+            foreach (int b in before)
+                if (!stillOpen.Contains(b)) closedIds.Add(b);
+
+            if (!closed) w.Repaint();
+
+            var result = new WindowInputResult
+            {
+                ok = true,
+                generation = WindowGeneration,
+                id = id,
+                type = windowType,
+                sent = steps.Count,
+                used = used,
+                windowClosed = closed,
+                steps = steps.ToArray(),
+                opened = opened.ToArray(),
+                closedIds = closedIds.ToArray(),
+                elapsedMs = (int)sw.ElapsedMilliseconds,
+            };
+            Debug.Log($"{WindowTag} input {JsonUtility.ToJson(result)}");
+
+            // ★**「効かなかった」は失敗ではない**（F26-2）。押せるものが無かっただけ。
+            // 事実として言い、終了コードは0のままにする
+            if (used == 0)
+                Debug.LogWarning($"{WindowTag} 送った{steps.Count}件はどれも受け取られませんでした"
+                                 + $"（id={id}）。その座標に押せるものが無かった可能性があります");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"{WindowTag} SendEditorWindowInput failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    /// <summary>
+    /// 送ってよいイベントだけを組み立てる。**肯定形の白名簿**で、
+    /// 知らない種類は組み立てずに投げる（`Repaint` や `ExecuteCommand` を
+    /// 外から送らせない）
+    /// </summary>
+    private static Event BuildInputEvent(WindowInputEvent spec)
+    {
+        EventType type;
+        switch (spec.type)
+        {
+            case "MouseDown":   type = EventType.MouseDown;   break;
+            case "MouseUp":     type = EventType.MouseUp;     break;
+            case "MouseMove":   type = EventType.MouseMove;   break;
+            case "MouseDrag":   type = EventType.MouseDrag;   break;
+            case "ScrollWheel": type = EventType.ScrollWheel; break;
+            case "KeyDown":     type = EventType.KeyDown;     break;
+            case "KeyUp":       type = EventType.KeyUp;       break;
+            default:
+                throw new Exception($"扱えない入力の種類です: {spec.type ?? "(なし)"}"
+                    + "（MouseDown / MouseUp / MouseMove / MouseDrag / ScrollWheel"
+                    + " / KeyDown / KeyUp）");
+        }
+
+        EventModifiers mods = EventModifiers.None;
+        if (spec.shift) mods |= EventModifiers.Shift;
+        if (spec.ctrl) mods |= EventModifiers.Control;
+        if (spec.alt) mods |= EventModifiers.Alt;
+        if (spec.command) mods |= EventModifiers.Command;
+
+        var e = new Event();
+        e.type = type;
+        // **窓ローカルの点**。画像ピクセルからの換算は呼ぶ側の仕事（F26-4）
+        e.mousePosition = new Vector2(spec.x, spec.y);
+        e.delta = new Vector2(spec.deltaX, spec.deltaY);
+        e.button = spec.button;
+        e.clickCount = spec.clickCount > 0 ? spec.clickCount : 1;
+        e.modifiers = mods;
+
+        if (type == EventType.KeyDown || type == EventType.KeyUp)
+        {
+            if (!string.IsNullOrEmpty(spec.key))
+            {
+                KeyCode kc;
+                if (!Enum.TryParse<KeyCode>(spec.key, false, out kc))
+                    throw new Exception($"知らないキー名です: {spec.key}"
+                                        + "（UnityEngine.KeyCode の名前で指定してください）");
+                e.keyCode = kc;
+            }
+            // IMGUIのテキスト欄が見るのは `keyCode` ではなく **`character`** のほう。
+            // 文字を打つときは `key` を空にして `character` だけ送る
+            if (!string.IsNullOrEmpty(spec.character))
+                e.character = spec.character[0];
+        }
+
+        return e;
+    }
+    // =========================================================================
     // 返り値の形
     // =========================================================================
 
@@ -663,5 +1045,84 @@ public static partial class UnibridgeTools
         public bool blank;
         public int attempts;
         public int bytes;
+    }
+
+    /// <summary>
+    /// 送るイベント1件。**JsonUtilityが読める形**（publicフィールドのみ）。
+    /// 座標は**窓ローカルの点**（画像ピクセルではない）
+    /// </summary>
+    [Serializable]
+    private class WindowInputEvent
+    {
+        /// <summary>MouseDown / MouseUp / MouseMove / MouseDrag / ScrollWheel / KeyDown / KeyUp</summary>
+        public string type;
+        public float x;
+        public float y;
+        public int button;
+        public int clickCount;
+        /// <summary>`ScrollWheel` の量。マウス移動系では移動量</summary>
+        public float deltaX;
+        public float deltaY;
+        /// <summary>`UnityEngine.KeyCode` の名前（KeyDown / KeyUp のみ）</summary>
+        public string key;
+        /// <summary>打ちたい文字。**IMGUIのテキスト欄はこちらしか見ない**</summary>
+        public string character;
+        public bool shift;
+        public bool ctrl;
+        public bool alt;
+        public bool command;
+    }
+
+    [Serializable]
+    private class WindowInputRequest
+    {
+        public WindowInputEvent[] events;
+    }
+
+    [Serializable]
+    private class WindowInputStep
+    {
+        public string type;
+        public float x;
+        public float y;
+        /// <summary>`SendEvent` の戻り。**false は失敗ではない**（F26-2）</summary>
+        public bool used;
+    }
+
+    [Serializable]
+    private class WindowInputResult
+    {
+        public bool ok;
+        public string generation;
+        public int id;
+        public string type;
+        public int sent;
+        /// <summary>受け取られた件数。0でも失敗ではない</summary>
+        public int used;
+        /// <summary>押した結果、その窓自身が閉じた</summary>
+        public bool windowClosed;
+        public WindowInputStep[] steps;
+        /// <summary>押した結果あらたに開いた窓（◉ → 選択窓、のような連鎖）</summary>
+        public OpenWindowEntry[] opened;
+        public int[] closedIds;
+        public int elapsedMs;
+    }
+
+    [Serializable]
+    private class WindowTargetResult
+    {
+        public bool ok;
+        public string generation;
+        public int id;
+        public string type;
+        /// <summary>施錠できたか。false は追従に戻したということ</summary>
+        public bool locked;
+        public string targetId;
+        public string targetName;
+        /// <summary>★頼んだものではなく**窓が実際に見ているもの**（施錠の裏取り）</summary>
+        public string inspectedName;
+        public string inspectedType;
+        /// <summary>D22が守られたことの裏取り。空でないなら持ち越している</summary>
+        public string selectionAfter;
     }
 }

@@ -15,6 +15,7 @@ export type JobName =
   | "component-types"// 付けられるコンポーネントの一覧を component-types.json に出力
   | "menu-items"     // メニュー項目の一覧を menu-items.json に出力（L2）
   | "menu-run"       // メニュー項目を1つ実行する（L2。**べき等ではない**）
+  | "editor-window-input" // 浮いたEditorWindowへ入力を送る（L3-c。**べき等ではない**）
   | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
   | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
@@ -341,6 +342,58 @@ export type MenuRunJobData = {
   scenePath?: string;
 };
 
+/**
+ * 浮いた `EditorWindow` へ入力を送る（L3-c）。
+ *
+ * **押す＝書き込む操作**。押した先がbakeでもアップロードでもありうるので、
+ * キューを通し履歴に載せる（plan.md 7.4）。撮る側（キュー外）とは扱いが違う。
+ *
+ * ★`generation` は必須。常駐が落ちて上がり直すと窓は作り直されるので、
+ * 古いスクリーンショットの座標のまま押すと**見ていたのとは違うUIを押す**。
+ * 一致しなければUnity側が拒否する（`editor_window_stale_generation`）。
+ */
+export type EditorWindowInputJobData = {
+  name: "editor-window-input";
+  /** `GetInstanceID()`。**型名では指さない**（同じ型の窓が何枚も開きうる） */
+  windowId: number;
+  /** キャプチャが返した世代ID。食い違えば拒否 */
+  generation: string;
+  /**
+   * 送るイベント列。**押し下げと離しは同じジョブにまとめる**
+   * （別ジョブに割ると、間に他のジョブが挟まって押しっぱなしになる）。
+   * 座標は**窓ローカルの点**（画像ピクセル ÷ `pixelsPerPoint`）
+   */
+  events: EditorWindowInputEvent[];
+  /** 履歴の表示名（frontendが付ける。backendは解釈しない） */
+  label?: string;
+};
+
+/** 送れる入力1件。種類はUnity側で白名簿と突き合わせる */
+export type EditorWindowInputEvent = {
+  type:
+    | "MouseDown"
+    | "MouseUp"
+    | "MouseMove"
+    | "MouseDrag"
+    | "ScrollWheel"
+    | "KeyDown"
+    | "KeyUp";
+  x: number;
+  y: number;
+  button?: number;
+  clickCount?: number;
+  deltaX?: number;
+  deltaY?: number;
+  /** `UnityEngine.KeyCode` の名前 */
+  key?: string;
+  /** 打ちたい文字。**IMGUIのテキスト欄はこちらしか見ない** */
+  character?: string;
+  shift?: boolean;
+  ctrl?: boolean;
+  alt?: boolean;
+  command?: boolean;
+};
+
 export type FbxImportJobData = {
   name: "fbx-import";
   /** プロジェクト内の相対パス */
@@ -455,6 +508,7 @@ export type AnyJobData =
   | ComponentTypesJobData
   | MenuItemsJobData
   | MenuRunJobData
+  | EditorWindowInputJobData
   | ApplyEditJobData
   | StructuralEditJobData
   | UploadPrepareJobData

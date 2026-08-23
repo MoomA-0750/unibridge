@@ -34,6 +34,14 @@ export type HistoryJobName =
   | "apply-edit"
   | "structural-edit"
   | "upload-execute"
+  /**
+   * 浮いたEditorWindowへの入力（L3-c）。
+   * **控えは取れない**——押した先が何を書くかはUnityの中でしか分からないので、
+   * `assetPath` は null になり `snapshotError` に理由が残る。
+   * それでも記録するのは「いつ・どの窓の・どこを押したか」が残らないと、
+   * 後から「何が起きたのか」を辿る手がかりが1つも無くなるため
+   */
+  | "editor-window-input"
   /** 巻き戻し自体も記録する（戻したのを戻せるように） */
   | "history-revert";
 
@@ -77,6 +85,14 @@ export type HistoryDetail =
       expectedTypeId: string;
     }
   | { kind: "upload-execute"; buildTargets: string[] }
+  | {
+      /** EditorWindowを押した（L3-c） */
+      kind: "editor-window-input";
+      windowId: number;
+      /** 送った種類（"MouseDown" 等）。座標まで残す */
+      events: { type: string; x: number; y: number }[];
+      truncated: boolean;
+    }
   | {
       kind: "history-revert";
       /** どのエントリの直前へ戻したか */
@@ -272,6 +288,15 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
       return null;
     case "upload-execute":
       return { kind: "upload-execute", buildTargets: data.buildTargets };
+    case "editor-window-input":
+      return {
+        kind: "editor-window-input",
+        windowId: data.windowId,
+        events: data.events
+          .slice(0, MAX_STORED_EDITS)
+          .map((e) => ({ type: e.type, x: e.x, y: e.y })),
+        truncated: data.events.length > MAX_STORED_EDITS,
+      };
     case "history-revert": {
       // **書き戻す前の索引で数える**（これが「捨てた変更」の件数そのもの）
       const target = entries.find((e) => e.id === data.entryId);
@@ -318,6 +343,7 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "apply-edit" ||
     name === "structural-edit" ||
     name === "upload-execute" ||
+    name === "editor-window-input" ||
     name === "history-revert"
   );
 }

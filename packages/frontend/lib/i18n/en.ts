@@ -967,6 +967,19 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.types_not_listed": "The list of openable types has not been built yet",
   "editor_windows.list_types": "List types",
   "editor_windows.filter_placeholder": "Filter by type or assembly",
+  "editor_windows.target": "Pin target",
+  "editor_windows.target_none": "Nothing is selected in the hierarchy",
+  "editor_windows.target_result": "Pinned {name} (locked {locked})",
+  "editor_windows.target_empty": "It was locked, but the window is not showing anything",
+  "editor_windows.press_hint":
+    "Click the image to press that spot. Nothing happening is not a failure - there may simply be nothing to press there",
+  "editor_windows.input_result": "Sent {sent}, {used} were taken ({ms}ms)",
+  "editor_windows.input_none":
+    "None were taken. There may be nothing to press at that spot",
+  "editor_windows.input_opened": "{count} window(s) opened as a result",
+  "editor_windows.input_failed": "Could not send the input",
+  "editor_windows.scroll_up": "Scroll up",
+  "editor_windows.scroll_down": "Scroll down",
   "editor_windows.open_note":
     "Opening the same type twice gives you two windows (Unity does not de-duplicate them here)",
   "menus.empty": "The menu catalog has not been built yet",
@@ -1040,5 +1053,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.editor_windows_not_listed": "The editor window list has not been built yet",
   "error.editor_window_type_required": "Give the type of the editor window to open",
   "error.editor_window_no_result": "Unity reported success but returned no window",
+  "error.editor_window_stale_generation":
+    "The resident editor has been restarted since that screenshot. Capture the window again before clicking it",
+  "error.editor_window_input_required": "Give at least one input event to send",
   "error.editor_window_failed": "The editor window operation failed: {detail}",
 };

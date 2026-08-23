@@ -2,9 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  EditorWindowCaptureMeta,
   EditorWindowCatalog,
   EditorWindowEntry,
+  EditorWindowInputEvent,
+  EditorWindowInputResult,
   EditorWindowShot,
+  EditorWindowTargetResult,
   EditorWindowTypeCatalog,
   EditorWindowTypeEntry,
 } from "@unibridge/shared";
@@ -14,8 +18,12 @@ import {
   fetchEditorWindows,
   fetchEditorWindowTypes,
   openEditorWindow,
+  setEditorWindowTarget,
+  submitEditorWindowInputJob,
 } from "@/lib/api";
+import { awaitJobResult } from "@/lib/jobs";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
+import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -28,8 +36,17 @@ import styles from "../ui.module.css";
 // ツールが自分で描いた絵で、こちらから見ればただのピクセルでしかない。
 // だから画面の作りも「一覧から選んで開く／撮る／閉じる」だけに絞ってある。
 //
-// **押す（クリック）はまだ無い**（L3-c）。撮れることと押せることは別で、
-// 押すのは書き込む操作なので履歴に載せる必要がある。
+// **押せる**（L3-c）。絵をクリックするとその場所へ `MouseDown`/`MouseUp` が飛ぶ。
+// 押すのは書き込む操作なのでキューを通り履歴に載る（撮る方はキュー外）。
+//
+// ★**「効かなかった」を失敗として出さない**（F26-2）。`SendEvent` の false は
+//   「経路が違う」ではなく**「そこに押せるものが無い」**でもある。
+//   実際 `EditorGUILayout.Foldout` は既定でラベルを押しても反応せず、矢印しか効かない。
+//   受け取られた件数を事実として出すだけにして、赤いエラーにはしない。
+//
+// ★**インスペクタを出すには対象を差す**（L3-a2 / F29）。`Selection` はリクエストを
+//   跨がない（D22）ので、差してそのままだと次に撮った時には空になっている。
+//   「差す」は施錠まで含めた1操作にしてある。
 //
 // ★ここが守っていること（どれも実測で踏んだもの。findings F29-6）:
 //   - `position` を持ち回らない。**毎回のキャプチャが返す値だけを見る**
@@ -42,6 +59,25 @@ import styles from "../ui.module.css";
 /** 窓を1枚指す。**型名ではなくid**（同じ型が何枚も開きうる） */
 type Selected = { id: number; generation: string } | null;
 
+/**
+ * 絵の上の位置を**窓ローカルの点**に直す。
+ *
+ * 2段階の換算が要る。**どちらも定数にしない**:
+ *   1. 画面上の大きさ → 画像のピクセル（`max-width` で縮んでいることがある）
+ *   2. 画像のピクセル → 点（`pixelsPerPoint`。Retinaなら2、外部モニタでは1）
+ */
+function pointFromClick(
+  e: React.MouseEvent<HTMLImageElement>,
+  meta: EditorWindowCaptureMeta,
+): { x: number; y: number } {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const toImagePx = rect.width > 0 ? meta.widthPx / rect.width : 1;
+  return {
+    x: ((e.clientX - rect.left) * toImagePx) / meta.pixelsPerPoint,
+    y: ((e.clientY - rect.top) * toImagePx) / meta.pixelsPerPoint,
+  };
+}
+
 export function EditorWindowsPanel() {
   const t = useT();
 
@@ -52,6 +88,13 @@ export function EditorWindowsPanel() {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Selected>(null);
   const [shot, setShot] = useState<EditorWindowShot | null>(null);
+  /** 直近に押した結果。**赤いエラーにはしない**（効かなかったのは失敗ではない） */
+  const [input, setInput] = useState<EditorWindowInputResult | null>(null);
+  /** 直近に差した対象。窓が実際に何を見ているかまで出す */
+  const [target, setTarget] = useState<EditorWindowTargetResult | null>(null);
+
+  // 差す対象はHierarchyで選んでいるもの。**このパネルは対象を自分で持たない**
+  const { selectedNode } = useHierarchy();
 
   // objectURLは明示的に捨てないと、撮るたびにBlobが溜まる
   const shotRef = useRef<EditorWindowShot | null>(null);
@@ -124,6 +167,59 @@ export function EditorWindowsPanel() {
     [run, replaceShot],
   );
 
+  /**
+   * 窓に対象を差して固定する（L3-a2）。
+   * 差した直後に撮り直すのは、**差せたかどうかは絵を見ないと分からない**ため
+   */
+  const pin = useCallback(
+    (w: EditorWindowEntry, targetId?: string) =>
+      run("target", async () => {
+        const result = await setEditorWindowTarget(w.id, targetId);
+        setTarget(result);
+        const next = await captureEditorWindow(w.id);
+        setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
+        replaceShot(next);
+      }),
+    [run, replaceShot],
+  );
+
+  /**
+   * 押す。**押したら撮り直す**（押した結果を見るまでが1操作）。
+   *
+   * ★`generation` は「今撮れている絵」のものを使う。常駐が入れ替わっていれば
+   * Unityが拒否するので、**古い座標のまま押すことにはならない**
+   */
+  const press = useCallback(
+    (events: EditorWindowInputEvent[]) =>
+      run("input", async () => {
+        const meta = shotRef.current?.meta;
+        if (!meta) return;
+        const job = await submitEditorWindowInputJob(meta.id, meta.generation, events);
+        const result = await awaitJobResult<EditorWindowInputResult>(
+          job.id,
+          "editor_windows.input_failed",
+        );
+        setInput(result);
+
+        // 押した結果その窓が閉じることがある。閉じた窓を撮りにいかない
+        if (result?.windowClosed) {
+          setSelected(null);
+          replaceShot(null);
+          setWindows(await fetchEditorWindows());
+          return;
+        }
+
+        replaceShot(await captureEditorWindow(meta.id));
+
+        // 押した結果**別の窓が開く**ことがある（◉ → 選択窓）。
+        // 一覧を取り直さないと、その窓を撮ることも閉じることもできない
+        if (result && (result.opened.length > 0 || result.closedIds.length > 0)) {
+          setWindows(await fetchEditorWindows());
+        }
+      }),
+    [run, replaceShot],
+  );
+
   const close = useCallback(
     (w: EditorWindowEntry) =>
       run("close", async () => {
@@ -131,6 +227,8 @@ export function EditorWindowsPanel() {
         if (selected?.id === w.id) {
           setSelected(null);
           replaceShot(null);
+          setInput(null);
+          setTarget(null);
         }
         setWindows(await fetchEditorWindows());
       }),
@@ -204,6 +302,17 @@ export function EditorWindowsPanel() {
               >
                 {t("editor_windows.capture")}
               </button>
+              {/* **対象を差さないとインスペクタは空のまま撮れる**（D22 / F29）。
+                  差す先はHierarchyで選んでいるもの */}
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                onClick={() => pin(w, selectedNode?.id)}
+                disabled={busy !== null || !w.capturable || !selectedNode}
+                title={selectedNode ? undefined : t("editor_windows.target_none")}
+              >
+                {t("editor_windows.target")}
+              </button>
               <button
                 type="button"
                 className={styles.inspectorMinorButton}
@@ -232,8 +341,61 @@ export function EditorWindowsPanel() {
             style={{
               width: shot.meta ? `${shot.meta.widthPx / shot.meta.pixelsPerPoint}px` : undefined,
               maxWidth: "100%",
+              // メタが無い＝世代も縮尺も分からない。**押させない**
+              cursor: shot.meta && busy === null ? "crosshair" : "default",
+            }}
+            onClick={(e) => {
+              const meta = shot.meta;
+              if (!meta || busy !== null) return;
+              const at = pointFromClick(e, meta);
+              // 押し下げと離しは**同じジョブに**（間に他のジョブが挟まると
+              // 押しっぱなしになる）
+              void press([
+                { type: "MouseDown", ...at, clickCount: 1 },
+                { type: "MouseUp", ...at, clickCount: 1 },
+              ]);
             }}
           />
+          {shot.meta && (
+            <div className={styles.menuItemBadges}>
+              {/* 縦に長いインスペクタは、**転がさないと下半分に触れない** */}
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={busy !== null}
+                onClick={() =>
+                  void press([
+                    {
+                      type: "ScrollWheel",
+                      x: shot.meta!.width / 2,
+                      y: shot.meta!.height / 2,
+                      deltaY: -3,
+                    },
+                  ])
+                }
+              >
+                {t("editor_windows.scroll_up")}
+              </button>
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={busy !== null}
+                onClick={() =>
+                  void press([
+                    {
+                      type: "ScrollWheel",
+                      x: shot.meta!.width / 2,
+                      y: shot.meta!.height / 2,
+                      deltaY: 3,
+                    },
+                  ])
+                }
+              >
+                {t("editor_windows.scroll_down")}
+              </button>
+            </div>
+          )}
+          {shot.meta && <p className={styles.previewHint}>{t("editor_windows.press_hint")}</p>}
           {shot.meta && (
             <p className={styles.previewHint}>
               {t("editor_windows.shot_meta", {
@@ -249,8 +411,45 @@ export function EditorWindowsPanel() {
           {shot.meta?.blank && (
             <p className={styles.previewHint}>{t("editor_windows.blank")}</p>
           )}
-          {/* ヘッダを読めなかった＝世代も座標も分からない。押す時に効いてくる */}
+          {/* ヘッダを読めなかった＝世代も座標も分からない。押せない */}
           {!shot.meta && <p className={styles.previewHint}>{t("editor_windows.no_meta")}</p>}
+
+          {/* ---------------------------------------------------------------
+              差した結果。**頼んだものではなく窓が実際に見ているもの**を出す
+          ---------------------------------------------------------------- */}
+          {target && (
+            <p className={styles.previewHint}>
+              {target.inspectedName
+                ? t("editor_windows.target_result", {
+                    name: target.inspectedName,
+                    locked: String(target.locked),
+                  })
+                : t("editor_windows.target_empty")}
+            </p>
+          )}
+
+          {/* ---------------------------------------------------------------
+              押した結果。**0件でも失敗ではない**（F26-2）ので普通の文字で出す
+          ---------------------------------------------------------------- */}
+          {input && (
+            <>
+              <p className={styles.previewHint}>
+                {t("editor_windows.input_result", {
+                  sent: input.sent,
+                  used: input.used,
+                  ms: input.elapsedMs,
+                })}
+              </p>
+              {input.used === 0 && (
+                <p className={styles.previewHint}>{t("editor_windows.input_none")}</p>
+              )}
+              {input.opened.length > 0 && (
+                <p className={styles.previewHint}>
+                  {t("editor_windows.input_opened", { count: input.opened.length })}
+                </p>
+              )}
+            </>
+          )}
         </div>
       )}
 

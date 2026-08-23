@@ -90,6 +90,8 @@ export type ApiErrorCode =
   | "editor_windows_not_listed"
   | "editor_window_type_required"
   | "editor_window_no_result"
+  | "editor_window_stale_generation"
+  | "editor_window_input_required"
   | "editor_window_failed";
 
 export type ApiErrorParams = Record<string, string | number>;
@@ -118,6 +120,10 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   editor_windows_not_listed: "The editor window list has not been built yet.",
   editor_window_type_required: "Give the type of the editor window to open.",
   editor_window_no_result: "Unity reported success but returned no window.",
+  // 常駐が落ちて上がり直すと窓は作り直される。**古い座標のまま押させない**（7.2.2）
+  editor_window_stale_generation:
+    "The resident editor has been restarted since that screenshot was taken. Capture the window again before clicking it.",
+  editor_window_input_required: "Give at least one input event to send.",
   // **理由はUnityの言葉のまま params.detail に載せる。**
   // 「ドックに載っているので撮らない」「内部の作りが読めなかった」の区別は
   // Unity側にしか無く、こちらで型に落とすと文面を二重管理することになる

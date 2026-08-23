@@ -3,8 +3,8 @@ import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
 import { apiError, CodedError } from "../api-errors.js";
-import { runUnityJob, isSpawnedUnityRunning } from "../unity/process.js";
-import { getDaemonStatus } from "../unity/daemon.js";
+import { runUnityJob } from "../unity/process.js";
+import { requireWindowsUsable } from "../unity/window-gate.js";
 
 // ---------------------------------------------------------------------------
 // /api/editor-windows
@@ -20,35 +20,15 @@ import { getDaemonStatus } from "../unity/daemon.js";
 //   3. Unity側スクリプトの配置確認
 // preview（routes/preview.ts）が既にこの形。**同じ形にする。**
 //
-// ★**押す（入力）はここに置かない。** 入力は書き込む操作で、履歴が要る（L3-c）。
+// ★**押す（入力）はここに置いていない。** 入力は書き込む操作で、履歴が要る（L3-c）。
 // 履歴は worker の中で作られるので、キューを通らない経路には控えが1件も残らない。
-// 撮る＝キュー外 / 押す＝キュー内、で割る。
+// 撮る＝キュー外 / 押す＝キュー内、で割った。押す方は
+// `POST /api/jobs { name: "editor-window-input" }` →
+// `unity/editor-window-input.ts`。門（`requireWindowsUsable`）は両方から使うので
+// `unity/window-gate.ts` に出してある。
 // ---------------------------------------------------------------------------
 
 export const editorWindowsRouter = new Hono();
-
-/**
- * 窓を扱える状態か。**扱えない理由を型に落として返す**（画面に文章として出る）。
- *
- * Unity側にも同じ門がある（`RequireWindowMode`）。二重に見えるが役割が違い、
- * こちらは**Unityを起こす前に**断ることで、20秒待たせてから失敗するのを防ぐ。
- */
-function requireWindowsUsable(): void {
-  // モードは常駐単位（daemon.ts の wantedMode）。設定がbatchなら、今の常駐が
-  // たまたまGUIでも次のリクエストで batch に戻される。設定を見るのが正しい
-  if (config.unityDaemon.mode !== "gui") {
-    throw new CodedError("editor_window_not_gui", {
-      mode: getDaemonStatus().mode ?? config.unityDaemon.mode,
-    });
-  }
-
-  // `requiresGui` のジョブ（アップロード）は常駐を落として自前のUnityを起動する。
-  // その間は窓が存在しない。ここで断らないと、ロックファイルを掴まれた状態で
-  // 常駐を起こそうとして分かりにくい失敗になる
-  if (isSpawnedUnityRunning()) {
-    throw new CodedError("editor_window_unity_busy");
-  }
-}
 
 /** Unity側が固定名で書いたJSONを読む */
 function readWindowJson(fileName: string) {
@@ -140,6 +120,8 @@ editorWindowsRouter.get("/", async (c) => {
 const WINDOW_LINE = /^\[UnibridgeWindows\] window (\{.*\})$/;
 /** `[UnibridgeWindows] capture {...}` */
 const CAPTURE_LINE = /^\[UnibridgeWindows\] capture (\{.*\})$/;
+/** `[UnibridgeWindows] target {...}` */
+const TARGET_LINE = /^\[UnibridgeWindows\] target (\{.*\})$/;
 
 /**
  * 型を浮かせて開く。
@@ -177,6 +159,50 @@ editorWindowsRouter.post("/open", async (c) => {
       return c.json({ ...apiError("editor_window_no_result"), logs: lines.slice(-10) }, 500);
     }
     return c.json(JSON.parse(opened));
+  } catch (e) {
+    const f = failure(e, lines);
+    return c.json(f.body, f.status);
+  }
+});
+
+/**
+ * 窓に対象を差して固定する（L3-a2 の実装。F29）。
+ *
+ * **これが無いとインスペクタは空のまま**。インスペクタは `Selection` を見るが、
+ * D22は「`Selection` はリクエストを跨いで持ち越さない」を要求するので、
+ * 次のリクエストで撮った時にはもう何も選ばれていない（F31-3で実際に空を撮っている）。
+ * Unity側で「立てる→描かせる→施錠する→戻す」をやり、跨いで残るのは施錠だけにする。
+ *
+ * `targetId` を省くと施錠を外す（選択に追従する状態に戻す）。
+ * **キューには載せない**——アセットは1バイトも書かないし、
+ * 画面に何を映すかの話は撮る側と同じ扱いでよい
+ */
+editorWindowsRouter.post("/:id/target", async (c) => {
+  const lines: string[] = [];
+  try {
+    requireWindowsUsable();
+    const id = c.req.param("id");
+    const body = await c.req.json().catch(() => null);
+    const targetId =
+      body && typeof body.targetId === "string" ? body.targetId.trim() : "";
+
+    let result: string | null = null;
+    await runUnityJob(
+      {
+        executeMethod: "UnibridgeTools.SetEditorWindowTarget",
+        extraArgs: ["-windowId", id, ...(targetId ? ["-targetId", targetId] : [])],
+      },
+      (l) => {
+        lines.push(l);
+        const m = TARGET_LINE.exec(l);
+        if (m) result = m[1];
+      }
+    );
+
+    if (!result) {
+      return c.json({ ...apiError("editor_window_no_result"), logs: lines.slice(-10) }, 500);
+    }
+    return c.json(JSON.parse(result));
   } catch (e) {
     const f = failure(e, lines);
     return c.json(f.body, f.status);

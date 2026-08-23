@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { apiError } from "../api-errors";
+import { apiError, CodedError } from "../api-errors";
+import { requireWindowsUsable } from "../unity/window-gate.js";
 import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -148,6 +149,48 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     scenePath: z.string().optional(),
   }),
   z.object({
+    name: z.literal("editor-window-input"),
+    // **型名ではなくid**（同じ型の窓が何枚も開きうる。F22-2）
+    windowId: z.number().int(),
+    // 撮った時の世代ID。**省略を許さない**——省略できると
+    // 「古いスクリーンショットの座標のまま押す」経路ができる（7.2.2）
+    generation: z.string().min(1),
+    events: z
+      .array(
+        z.object({
+          // Unity側にも白名簿がある。こちらは**入口で断る**ため
+          type: z.enum([
+            "MouseDown",
+            "MouseUp",
+            "MouseMove",
+            "MouseDrag",
+            "ScrollWheel",
+            "KeyDown",
+            "KeyUp",
+          ]),
+          // 窓ローカルの**点**（画像ピクセルではない）
+          x: z.number(),
+          y: z.number(),
+          button: z.number().int().min(0).max(2).optional(),
+          clickCount: z.number().int().min(1).max(3).optional(),
+          deltaX: z.number().optional(),
+          deltaY: z.number().optional(),
+          key: z.string().optional(),
+          // 1文字だけ。IMGUIのテキスト欄が見るのはこちら
+          character: z.string().length(1).optional(),
+          shift: z.boolean().optional(),
+          ctrl: z.boolean().optional(),
+          alt: z.boolean().optional(),
+          command: z.boolean().optional(),
+        })
+      )
+      // 押し下げと離しを別ジョブに割らせないので複数受ける。
+      // 上限はUnity側と揃える（押し続けを1往復に詰め込ませない）
+      .min(1)
+      .max(64),
+    label: historyLabel,
+  }),
+  z.object({
     name: z.literal("apply-edit"),
     targetId: z.string(),
     scenePath: z.string().optional(),
@@ -202,6 +245,17 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
         apiError("no_target_prefab"),
         400,
       );
+    }
+  }
+
+  // 窓への入力はGUIモードの常駐にしか意味が無い。**投入する前に断る**
+  // （キューに積んでからworkerで落とすと、失敗がジョブの履歴にしか出ない）
+  if (data.name === "editor-window-input") {
+    try {
+      requireWindowsUsable();
+    } catch (e) {
+      if (e instanceof CodedError) return c.json(e.body(), 400);
+      throw e;
     }
   }
 
@@ -329,6 +383,9 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
               state === "failed"
                 ? (failed?.failedReason || job.failedReason || "unknown")
                 : undefined,
+            // 成功したジョブの戻り値。ここで渡さないと、frontendは
+            // 完了を知った直後にもう一度 GET する羽目になる
+            result: state === "completed" ? job.returnvalue : undefined,
           }),
         });
         break;
@@ -368,6 +425,9 @@ jobsRouter.get("/:id", async (c) => {
     finishedOn: job.finishedOn,
     failedReason: job.failedReason,
     logs: logs.logs,
+    // ジョブの戻り値。**ログに書けない構造**（押した結果どの窓が開いたか等）は
+    // こちらに載る。持たないジョブでは undefined のまま落ちる
+    result: job.returnvalue,
   });
 });
 

@@ -454,3 +454,75 @@ export type EditorWindowShot = {
   /** ヘッダを読めなかった場合は null（絵は出せるが、押すことはできない） */
   meta: EditorWindowCaptureMeta | null;
 };
+
+/**
+ * 窓に対象を差した結果（L3-a2 / F29）。
+ * **頼んだものではなく、窓が実際に見ているものが返る**（施錠の裏取り）
+ */
+export type EditorWindowTargetResult = {
+  ok: boolean;
+  generation: string;
+  id: number;
+  type: string;
+  /** 施錠できたか。false は選択に追従する状態に戻したということ */
+  locked: boolean;
+  targetId: string;
+  targetName: string;
+  /** 空なら、対象が拾われる前に固定されている（頼んだのに空＝異常） */
+  inspectedName: string;
+  inspectedType: string;
+  /** D22が守られたことの裏取り。空でなければ選択を持ち越している */
+  selectionAfter: string;
+};
+
+/** 送れる入力1件。座標は**窓ローカルの点**（画像ピクセル ÷ pixelsPerPoint） */
+export type EditorWindowInputEvent = {
+  type:
+    | "MouseDown"
+    | "MouseUp"
+    | "MouseMove"
+    | "MouseDrag"
+    | "ScrollWheel"
+    | "KeyDown"
+    | "KeyUp";
+  x: number;
+  y: number;
+  button?: number;
+  clickCount?: number;
+  deltaX?: number;
+  deltaY?: number;
+  /** `UnityEngine.KeyCode` の名前 */
+  key?: string;
+  /** 打ちたい文字。**IMGUIのテキスト欄はこちらしか見ない** */
+  character?: string;
+  shift?: boolean;
+  ctrl?: boolean;
+  alt?: boolean;
+  command?: boolean;
+};
+
+export type EditorWindowInputStep = {
+  type: string;
+  x: number;
+  y: number;
+  /** `SendEvent` の戻り。**false は失敗ではない**（そこに押せるものが無かった。F26-2） */
+  used: boolean;
+};
+
+/** 押した結果（L3-c）。ジョブの戻り値として返る */
+export type EditorWindowInputResult = {
+  ok: boolean;
+  generation: string;
+  id: number;
+  type: string;
+  sent: number;
+  /** 受け取られた件数。**0でも失敗ではない** */
+  used: number;
+  /** 押した結果、その窓自身が閉じた */
+  windowClosed: boolean;
+  steps: EditorWindowInputStep[];
+  /** 押した結果あらたに開いた窓（◉ → 選択窓、のような連鎖） */
+  opened: EditorWindowEntry[];
+  closedIds: number[];
+  elapsedMs: number;
+};

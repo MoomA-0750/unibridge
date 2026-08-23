@@ -6,6 +6,7 @@ import path from "path";
 import { redis } from "../redis.js";
 import { config } from "../config.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
+import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { runUploadExecute, runUploadPrepare } from "../unity/upload.js";
 import { getCurrentProject } from "../projects/manager.js";
 import {
@@ -501,6 +502,17 @@ export function startWorker() {
             // 「この項目をこのモードで実行したら何が起きたか」を溜める（D10''）。
             // **履歴には載せない**（menus/outcomes.ts の頭に理由）
             recordMenuOutcomeFromFile(onLog);
+            break;
+          }
+
+          case "editor-window-input": {
+            // 押す＝書き込む操作なので**キューを通す**（plan.md 7.4）。
+            // 中身は `unity/editor-window-input.ts` に切り出してある
+            // （実測ではそちらを直接呼ぶ。この環境にはRedisが無い）
+            const outcome = await runEditorWindowInput(job.data, onLog);
+            // 何件受け取られたか・押した結果どの窓が開いたかは、
+            // **ログではなく戻り値で**返す（frontendが座標を決め直すのに使う）
+            returnValue = outcome.result;
             break;
           }
 
