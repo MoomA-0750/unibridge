@@ -1027,6 +1027,8 @@ export const en: Record<keyof typeof ja, string> = {
     "There are unsaved edits. Save or discard them before running this",
   "menus.job_failed": "Could not run the menu item",
   "menus.items_job_failed": "Could not build the menu catalog",
+  "menus.no_records_in_mode":
+    "Nothing has been run in {mode} mode yet ({other} record(s) exist for the other mode, but they do not carry over — the same item behaves differently). Missing warning badges mean \u201cno record\u201d, not \u201csafe\u201d",
   "menus.mode_stale":
     "This catalog was built in {listed} mode but Unity is in {current} mode now. Both what looks runnable and what actually happens can differ. Rebuild it",
   "error.menu_items_not_listed": "The menu catalog has not been built yet",

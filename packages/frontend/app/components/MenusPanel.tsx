@@ -356,6 +356,26 @@ export function MenusPanel() {
   const modeStale =
     catalog?.currentMode !== undefined && catalog.currentMode !== catalog.mode;
 
+  // ---------------------------------------------------------------------
+  // ★**記録はモードごとに別（`menus/outcomes.ts`）。**
+  //
+  // 設計としては正しい（同じ項目でもモードで起きることが違うので、
+  // 混ぜたら記録の意味が無くなる）。ただし副作用として、
+  // **モードを切り替えた瞬間に警告バッジが全部消える**。
+  // 「Play Modeに入る」「アセットを作る」の印が消えるので、
+  // 画面は前より安全そうに見える——実際には**より危ない**のに。
+  //
+  // 行ごとに「未記録」を出すと100件全部に付いて読めなくなるので、
+  // 上に1行だけ、他のモードの記録が在ることを添える
+  // ---------------------------------------------------------------------
+  const thisModeRecords = catalog
+    ? [...outcomes.values()].filter((o) => o.mode === catalog.mode).length
+    : 0;
+  const otherModeRecords = catalog
+    ? [...outcomes.values()].filter((o) => o.mode !== catalog.mode).length
+    : 0;
+  const noRecordsHere = catalog !== null && thisModeRecords === 0 && otherModeRecords > 0;
+
   return (
     <div className={styles.dockPanelBody}>
       <div className={styles.menuHead}>
@@ -398,6 +418,15 @@ export function MenusPanel() {
 
           {/* **モードが変わると同じ項目でも起きることが変わる。**
               batchでは黙って否定側に倒れるダイアログが、GUIでは本当に人を待つ */}
+          {noRecordsHere && (
+            <p className={styles.inspectorNotice}>
+              {t("menus.no_records_in_mode", {
+                mode: catalog.mode,
+                other: otherModeRecords,
+              })}
+            </p>
+          )}
+
           {modeStale && (
             <p className={styles.menuResultBad}>
               {t("menus.mode_stale", {
