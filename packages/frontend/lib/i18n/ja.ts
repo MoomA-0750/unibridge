@@ -1001,6 +1001,24 @@ export const ja = {
 
   // --- メニュー項目（L2） ---
   "panel.menus": "メニュー",
+  "panel.editorWindows": "Unityの窓",
+  "editor_windows.count": "開いている窓 {count}件",
+  "editor_windows.refresh": "取り直す",
+  "editor_windows.capture": "撮る",
+  "editor_windows.open": "開く",
+  "editor_windows.not_capturable":
+    "この窓はドックに載っているため撮れません（浮いている窓だけ撮れます）",
+  "editor_windows.shot_alt": "Unityの窓",
+  "editor_windows.shot_meta": "{w}×{h}px / 倍率 {ppp} / 絵 {hash} / 世代 {generation}",
+  "editor_windows.blank": "窓は開いていますが、まだ中身が描かれていません",
+  "editor_windows.no_meta":
+    "絵は撮れましたが、付随する情報を読めませんでした。撮り直してください",
+  "editor_windows.type_count": "開ける型 {shown}件（全 {total}件）",
+  "editor_windows.types_not_listed": "開ける型はまだ調べていません",
+  "editor_windows.list_types": "型を調べる",
+  "editor_windows.filter_placeholder": "型名・アセンブリで絞り込む",
+  "editor_windows.open_note":
+    "同じ型を2回開くと窓が2枚できます（Unity側に重複をまとめる仕組みがありません）",
   "menus.empty": "メニュー項目の一覧がまだありません",
   "menus.build": "一覧を作る",
   "menus.rebuild": "今の選択で作り直す",

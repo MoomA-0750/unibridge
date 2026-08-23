@@ -2532,3 +2532,17 @@
   white-space: normal;
   word-break: break-word;
 }
+
+/* ---------------------------------------------------------------------------
+   Unityの窓（L3-b）
+--------------------------------------------------------------------------- */
+
+.editorWindowShot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  /* 窓は縦に長い（インスペクタは800px近い）。パネルの高さで切って中でスクロールさせる */
+  max-height: 60vh;
+  overflow: auto;
+}

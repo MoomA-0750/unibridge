@@ -10,6 +10,7 @@ import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
 import { InspectorPanel } from "./InspectorPanel";
 import { MenusPanel } from "./MenusPanel";
+import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { UploadPanel } from "./UploadPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -200,6 +201,16 @@ function MenusDockPanel() {
   return <MenusPanel key={current.id} />;
 }
 
+/**
+ * Unityの窓（L3）。**GUIモードの常駐でだけ意味がある**ので、
+ * 初期レイアウトには並べない（batchのままだと開いても断られるだけ）
+ */
+function EditorWindowsDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <EditorWindowsPanel key={current.id} />;
+}
+
 export const panelComponents = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -209,6 +220,7 @@ export const panelComponents = {
   hierarchy: HierarchyDockPanel,
   inspector: InspectorDockPanel,
   menus: MenusDockPanel,
+  editorWindows: EditorWindowsDockPanel,
   upload: UploadDockPanel,
   history: HistoryDockPanel,
   settings: SettingsDockPanel,
@@ -302,6 +314,14 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <circle cx="3.5" cy="8" r="1" />
       <circle cx="3.5" cy="11.5" r="1" />
       <path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h4.5" />
+    </>
+  ),
+  // 枠の中に小さな枠（別のアプリの窓を映している）
+  editorWindows: (
+    <>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M2 5.5h12" />
+      <rect x="4.5" y="7.5" width="7" height="4" rx="0.8" />
     </>
   ),
   // 上向き矢印（アップロード）
@@ -407,6 +427,8 @@ export const EDITOR_PANELS: PanelSpec[] = [
   // 選択を持っている画面の側に置く
   { id: "menus" },
   { id: "preview" },
+  // Unityの窓（L3）。GUIモードでないと使えないので、メニューからだけ開く
+  { id: "editorWindows", initial: false },
   { id: "upload" },
   { id: "files" },
   { id: "git" },

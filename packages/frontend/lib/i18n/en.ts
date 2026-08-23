@@ -951,6 +951,24 @@ export const en: Record<keyof typeof ja, string> = {
 
   // --- Menu items (L2) ---
   "panel.menus": "Menus",
+  "panel.editorWindows": "Unity windows",
+  "editor_windows.count": "{count} window(s) open",
+  "editor_windows.refresh": "Reload",
+  "editor_windows.capture": "Capture",
+  "editor_windows.open": "Open",
+  "editor_windows.not_capturable":
+    "This window is docked, so it cannot be captured (only floating windows can)",
+  "editor_windows.shot_alt": "Unity window",
+  "editor_windows.shot_meta": "{w}x{h}px / scale {ppp} / image {hash} / generation {generation}",
+  "editor_windows.blank": "The window is open but nothing has been drawn in it yet",
+  "editor_windows.no_meta":
+    "The image came through but its metadata did not. Capture it again",
+  "editor_windows.type_count": "{shown} type(s) shown (of {total})",
+  "editor_windows.types_not_listed": "The list of openable types has not been built yet",
+  "editor_windows.list_types": "List types",
+  "editor_windows.filter_placeholder": "Filter by type or assembly",
+  "editor_windows.open_note":
+    "Opening the same type twice gives you two windows (Unity does not de-duplicate them here)",
   "menus.empty": "The menu catalog has not been built yet",
   "menus.build": "Build the list",
   "menus.rebuild": "Rebuild for the current selection",

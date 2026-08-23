@@ -341,3 +341,106 @@ export type PreviewFocus = {
   /** 頼んだ時点で分かっていた名前（表示用） */
   name: string;
 };
+
+// ---------------------------------------------------------------------------
+// EditorWindow（L3）
+//
+// GUIモードの常駐でだけ意味がある。Unity側は `UnibridgeWindows.cs`。
+// ---------------------------------------------------------------------------
+
+/**
+ * 窓の親。**撮ってよいかはこれで決まる**。
+ *
+ * - `HostView` … 浮いている窓。撮ってよい唯一の形
+ * - `DockArea` … ドックに載っている。**撮るとtry/catch不能のSIGSEGVでエディタごと死ぬ**（F22-8）
+ * - `none`     … まだ親が付いていない
+ * - `unknown`  … Unity内部の作りを読めなかった。**判定不能なので撮らない**
+ *
+ * 文字列型なのは、将来Unityが増やした型名がそのまま返ってくるため
+ * （知らない名前は `capturable` が false になるので、増えても安全側に倒れる）
+ */
+export type EditorWindowParentKind = string;
+
+export type EditorWindowTypeEntry = {
+  /** `CreateInstance` に渡せる完全修飾名 */
+  type: string;
+  /** 表示用の短い名前 */
+  label: string;
+  assembly: string;
+  /** Unity本体のアセンブリで宣言されているか（アセンブリ名の接頭辞判定） */
+  builtin: boolean;
+};
+
+export type EditorWindowTypeCatalog = {
+  ok: boolean;
+  generation: string;
+  mode: EditorMode;
+  items: EditorWindowTypeEntry[];
+  totalScanned: number;
+};
+
+export type EditorWindowEntry = {
+  /** `GetInstanceID()`。**同じ型が何枚も開きうるので、指すのは常にこれ**（F22-2） */
+  id: number;
+  /** 常駐の世代（7.2.2）。落ちて上がり直すと変わる */
+  generation: string;
+  type: string;
+  assembly: string;
+  /**
+   * 表示用。**同一性の判定に使ってはいけない。**
+   * 窓は描画中に自分でタイトルを書き換える（F29-6）
+   */
+  title: string;
+  parentKind: EditorWindowParentKind;
+  /** `parentKind` が `HostView` の時だけ true */
+  capturable: boolean;
+  /** **リクエストを跨いで動く**（F29-6）。frontendにキャッシュさせない */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pixelsPerPoint: number;
+};
+
+export type EditorWindowCatalog = {
+  ok: boolean;
+  generation: string;
+  mode: EditorMode;
+  items: EditorWindowEntry[];
+};
+
+/** キャプチャに付いてくるメタ（HTTPヘッダ `X-Editor-Window`） */
+export type EditorWindowCaptureMeta = {
+  ok: boolean;
+  /** 入力（L3-c）はこれを必須で受け取り、一致しなければ拒否する */
+  generation: string;
+  id: number;
+  type: string;
+  title: string;
+  parentKind: EditorWindowParentKind;
+  widthPx: number;
+  heightPx: number;
+  /** frontendに定数2を焼き込まないために毎回返る */
+  pixelsPerPoint: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** 絵のMD5（先頭16桁）。「押しても絵が変わらなかった」を言うために使う */
+  hash: string;
+  /** 色数の標本（上限64）。1なら真っ白 */
+  colors: number;
+  blank: boolean;
+  /** 何回撮り直したか（1枚目が真っ白なことがある。F29-6） */
+  attempts: number;
+  bytes: number;
+};
+
+/** 撮れた1枚 */
+export type EditorWindowShot = {
+  /** `URL.createObjectURL` したもの。**使い終わったらrevokeする** */
+  url: string;
+  bytes: number;
+  /** ヘッダを読めなかった場合は null（絵は出せるが、押すことはできない） */
+  meta: EditorWindowCaptureMeta | null;
+};

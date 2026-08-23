@@ -35,6 +35,11 @@ import type {
 } from "./types";
 import type {
   ComponentTypeCatalog,
+  EditorWindowCaptureMeta,
+  EditorWindowCatalog,
+  EditorWindowEntry,
+  EditorWindowShot,
+  EditorWindowTypeCatalog,
   MenuItemCatalog,
   MenuOutcomeRecord,
   MenuRunResult,
@@ -973,4 +978,100 @@ export function fetchMenuOutcomes(): Promise<{ outcomes: MenuOutcomeRecord[] }> 
   return request<{ outcomes: MenuOutcomeRecord[] }>("/api/menus/outcomes", {
     cache: "no-store",
   });
+}
+
+// ---------------------------------------------------------------------------
+// EditorWindow（L3-b）
+//
+// **GUIモードの常駐でだけ使える。** batchのときbackendは13msで断る
+// （Unityを起こしてから断ると20秒待たせることになるため）。
+// ---------------------------------------------------------------------------
+
+/** 開ける型の一覧。Unityを起こすので速くはない */
+export function fetchEditorWindowTypes(): Promise<EditorWindowTypeCatalog> {
+  return request<EditorWindowTypeCatalog>("/api/editor-windows/types", { cache: "no-store" });
+}
+
+/** 今開いている窓 */
+export function fetchEditorWindows(): Promise<EditorWindowCatalog> {
+  return request<EditorWindowCatalog>("/api/editor-windows", { cache: "no-store" });
+}
+
+/**
+ * 型を浮かせて開く。
+ *
+ * **再送すると窓が2枚できる**（Unity側は `CreateInstance` を使うので
+ * `GetWindow` にあった重複排除が無い）。押し直しをUIで防ぐこと
+ */
+export function openEditorWindow(opts: {
+  type: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+}): Promise<EditorWindowEntry> {
+  return request<EditorWindowEntry>("/api/editor-windows/open", {
+    method: "POST",
+    body: JSON.stringify(opts),
+  });
+}
+
+export function closeEditorWindow(id: number): Promise<{ ok: boolean; id: number }> {
+  return request<{ ok: boolean; id: number }>(`/api/editor-windows/${id}/close`, {
+    method: "POST",
+  });
+}
+
+/**
+ * 1枚撮る。**GETではなくPOST**（`RepaintImmediately` の副作用があるので、
+ * ブラウザやプロキシの先読みで走ってはいけない）。
+ *
+ * 返ってくる `meta` の `generation` / `id` / `position` は、次に押す時
+ * （L3-c）に必須になる。**座標をここでキャッシュしない**（F29-6）
+ */
+export async function captureEditorWindow(
+  id: number,
+  signal?: AbortSignal,
+): Promise<EditorWindowShot> {
+  let res: Response;
+  const path = `/api/editor-windows/${id}/capture`;
+  try {
+    res = await fetch(path, { method: "POST", signal, cache: "no-store" });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new ApiError(0, `Could not reach the backend (${path})`, e, "unreachable", { path });
+  }
+
+  if (!res.ok) {
+    // 断られた理由（GUIでない・ドックに載っている等）は本文のJSONに入っている
+    const raw = await res.text();
+    let explained = raw;
+    let code: string | undefined;
+    let params: Record<string, string | number> | undefined;
+    try {
+      const parsed = JSON.parse(raw) as {
+        error?: unknown;
+        code?: string;
+        params?: Record<string, string | number>;
+      };
+      if (parsed?.error !== undefined) explained = String(parsed.error);
+      code = parsed?.code;
+      params = parsed?.params;
+    } catch {
+      // JSONでなければ本文をそのまま出す
+    }
+    throw new ApiError(res.status, explained || res.statusText, raw, code, params);
+  }
+
+  const blob = await res.blob();
+  const header = res.headers.get("X-Editor-Window");
+  let meta: EditorWindowCaptureMeta | null = null;
+  if (header) {
+    try {
+      meta = JSON.parse(header) as EditorWindowCaptureMeta;
+    } catch {
+      // 絵は出せるが、世代も座標も分からない＝**押せない**
+    }
+  }
+  return { url: URL.createObjectURL(blob), bytes: blob.size, meta };
 }
