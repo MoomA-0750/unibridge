@@ -819,9 +819,11 @@ preview（`routes/preview.ts:102`）が既にこの形（BullMQの外だが `run
   GUIに倒すと**batchで溜めた「安全」の記録が1件も使えなくなる**。
   F24-5の通りGUIで `DisplayDialog` を踏む項目は常駐ごと固まるので、これは実害に直結する。
   **記録の無い項目を実行する前に警告する**か、**L3セッション中はメニュー実行を止める**
-- **`menu-items.json` のモード不一致が検査されていない**。`MenuItemCatalog` は `mode` を持つ
-  （`shared/index.d.ts:183`）のに `routes/menus.ts:38` はそのまま返す。
-  切替時に捨てるか、不一致を画面に出す
+- ~~**`menu-items.json` のモード不一致が検査されていない**~~ → **塞いだ**（2026-08-24）。
+  `GET /api/menus/items` が `currentMode`（**今これから実行するとどちらになるか**）を
+  足して返し、frontendが一覧の `mode` と突き合わせて画面に出す。捨てはしない。
+  一覧を作り直すのはUnityを起こす作業なので、こちらで勝手に捨てると
+  「開くたびに空」になる
 - **プレビュー撮影がglcoreに変わる**（`graphics.ts:17-20`。GUI=glcore / batch=vulkan）。
   既存の `RenderPreviewFrame` / `CaptureScreenshot` はvulkanでの実測しかない。
   L3-aの確認項目に「GUI常駐でプレビューが今までどおり撮れるか」を入れる

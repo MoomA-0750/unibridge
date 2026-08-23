@@ -193,6 +193,16 @@ export type MenuItemCatalog = {
   /** `Menu.GetEnabled` を全件舐めるのにかかった時間（ms） */
   enabledProbeMs: number;
   hotkeyStripped: number;
+  /**
+   * ★**Unityではなくbackendが足す値。** 一覧を作った時のモード（`mode`）ではなく、
+   * **今これから実行するとしたらどちらになるか**。
+   *
+   * 2つが食い違うと、`enabled` も `checkedNow` も別のモードで測った値になる。
+   * batchの `DisplayDialog` は即座に否定側を返すのに（F13）、GUIでは本当に
+   * 人を待って固まる（F24-5）ので、**同じ項目でも起きることが変わる**。
+   * 黙って古い一覧を見せない
+   */
+  currentMode?: EditorMode;
 };
 
 /** Unityの動かし方。**同じ項目でも振る舞いが変わる**ので記録に含める（D10''） */

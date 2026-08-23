@@ -36,7 +36,14 @@ function readJsonFile(fileName: string, code: "menu_items_not_listed" | "menu_ru
 
 menusRouter.get("/items", (c) => {
   const r = readJsonFile("menu-items.json", "menu_items_not_listed");
-  return c.json(r.body, r.status);
+  if (r.status !== 200) return c.json(r.body, r.status);
+
+  // **一覧を作った時のモードと、今のモードが違うことがある**（7.5）。
+  // `MenuItemCatalog` は `mode` を持っているのに、ここは今まで素通しだった。
+  // 一覧の `enabled` / `checkedNow` は測った時のモードの値なので、
+  // 食い違ったまま見せると「押せると書いてあるのに固まる」になる。
+  // **判定はfrontendにさせる**（画面に出す文章はfrontendの側にしかない）
+  return c.json({ ...(r.body as object), currentMode: config.unityDaemon.mode });
 });
 
 menusRouter.get("/run-result", (c) => {

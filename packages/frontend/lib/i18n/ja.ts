@@ -1077,6 +1077,8 @@ export const ja = {
     "未保存の編集があります。保存するか取り消してから実行してください",
   "menus.job_failed": "メニュー項目の実行に失敗しました",
   "menus.items_job_failed": "メニュー項目の一覧を作れませんでした",
+  "menus.mode_stale":
+    "この一覧は {listed} モードで作られていますが、今は {current} モードです。押せるかどうかの判定も、押した時に起きることも変わります。取り直してください",
   "error.menu_items_not_listed": "メニュー項目の一覧がまだ作られていません",
   "error.menu_run_no_result": "メニュー項目の実行結果がありません",
   "error.editor_window_not_gui":

@@ -351,6 +351,10 @@ export function MenusPanel() {
     : all;
 
   const stale = catalog ? isTargetStale(catalog, selectedId) : false;
+  // 一覧を作った時のモードと、今これから実行するモードが違う（7.5）。
+  // **`enabled` も `checkedNow` も別のモードで測った値**になっている
+  const modeStale =
+    catalog?.currentMode !== undefined && catalog.currentMode !== catalog.mode;
 
   return (
     <div className={styles.dockPanelBody}>
@@ -388,6 +392,17 @@ export function MenusPanel() {
               {t("menus.target_stale", {
                 listed: catalog.targetName || t("menus.target_none_short"),
                 current: selectedNode?.name ?? t("menus.target_none_short"),
+              })}
+            </p>
+          )}
+
+          {/* **モードが変わると同じ項目でも起きることが変わる。**
+              batchでは黙って否定側に倒れるダイアログが、GUIでは本当に人を待つ */}
+          {modeStale && (
+            <p className={styles.menuResultBad}>
+              {t("menus.mode_stale", {
+                listed: catalog.mode,
+                current: catalog.currentMode ?? "",
               })}
             </p>
           )}
