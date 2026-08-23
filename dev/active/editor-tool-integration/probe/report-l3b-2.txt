@@ -1,0 +1,14 @@
+本体以外の型 76件 → /tmp/l3b-types.txt
+
+==== Suzuryg.FaceEmo.Detail.View.InspectorWindow ====
+  開いた id=-2856 親=HostView 撮影可=true
+  1枚目 320ms  色数=64 blank=false 試行=1 hash=02497CB84AB8FF5A 1040x1240 pos=0,0
+  2枚目 178ms  色数=64 blank=false 試行=1 hash=02497CB84AB8FF5A 1040x1240 pos=209,60
+  閉じた status=200
+
+==== Suzuryg.FaceEmo.AppMain.MainWindow ====
+  開いた id=-2890 親=HostView 撮影可=true
+  1枚目 332ms  色数=1 blank=true 試行=2 hash=23AA014D0D5F4484 1040x1240 pos=209,60
+  2枚目 471ms  色数=1 blank=true 試行=2 hash=23AA014D0D5F4484 1040x1240 pos=209,60
+  閉じた status=200
+

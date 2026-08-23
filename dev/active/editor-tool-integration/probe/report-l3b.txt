@@ -1,0 +1,61 @@
+
+==== 0. batchモードの門（Unityを起こさずに断るか） ====
+  status=400 13ms  {"error":"Editor windows need the resident Unity Editor to be running in GUI mode (it is batch now).","code":"editor_window_not_gui","params":{"mode":"batch"}}
+
+==== 1. 開ける型の一覧（Unityの起動を含む） ====
+    | {"seq":1,"time":1787520250505,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+    | {"seq":2,"time":1787520250519,"source":"unity","level":"warn","line":"[UnityDaemon] GUIモードで起動します。この状態では、インストールされているエディタ拡張がunibridgeの操作と無関係に動き、プロジェクトのファイルを書き換えることがあります（実測では、こちらが何も書いていないのに ProjectSettings.asset が書き換わりました）。gitの差分に見覚えのないものが出たら、まずこれを疑ってください"}
+    | {"seq":3,"time":1787520250519,"source":"unity","level":"info","line":"[UnityDaemon] 起動します (port=56733, project=/Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj)"}
+    | {"seq":4,"time":1787520266101,"source":"unity","level":"info","line":"[UnityDaemon] 起動しました (15.6秒, pid=73934, port=56733)"}
+  status=200 16959ms
+  型 223件 / 走査 234件 / 世代=bc6a260695c7 mode=gui
+  本体以外: 76件
+  例: Anatawa12.AvatarOptimizer.AnimatorParsersV2.AnimatorParserDebugWindow(com.anatawa12.avatar-optimizer.editor) | Anatawa12.AvatarOptimizer.BugReportHelper.BugReportHelper(com.anatawa12.avatar-optimizer.editor) | Anatawa12.AvatarOptimizer.ComponentDependencyRetriever+ConfirmAutoFixDialog(com.anatawa12.avatar-optimizer.editor) | Anatawa12.AvatarOptimizer.MergeSkinnedMeshWindow(com.anatawa12.avatar-optimizer.editor) | Anatawa12.AvatarOptimizer.RenameBlendShapeEditor+BlendShapePicker(com.anatawa12.avatar-optimizer.editor)
+
+==== 2. 今開いている窓 ====
+    | {"seq":5,"time":1787520267497,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  status=200 1966ms  9件
+    DockArea  撮影可=false id=30250 UnityEditor.AnimationWindow pos=2247.33349609375,110.66667175292969 1165.0001220703125x755.6666870117188
+    DockArea  撮影可=false id=30266 UnityEditor.ConsoleWindow pos=945,474 734x212
+    DockArea  撮影可=false id=30264 UnityEditor.GameView pos=1006.6666870117188,110.66667175292969 1238.6666259765625x755.6666870117188
+    DockArea  撮影可=false id=30258 UnityEditor.InspectorWindow pos=0,126 479x861
+    DockArea  撮影可=false id=30256 UnityEditor.ProjectBrowser pos=945,384 734x157
+    DockArea  撮影可=false id=30260 UnityEditor.SceneHierarchyWindow pos=576.5,88 366.5x598
+    DockArea  撮影可=false id=30254 UnityEditor.SceneView pos=1311.5,88 367.5x365
+    DockArea  撮影可=false id=30262 UnityEditor.SceneView pos=945,88 364.5x365
+    DockArea  撮影可=false id=30252 VRCSdkControlPanel pos=209,88 366.5x598
+
+==== 3. 浮かせて開く ====
+    | {"seq":6,"time":1787520269445,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  status=200 158ms  {"id":-2862,"generation":"bc6a260695c7","type":"UnityEditor.InspectorWindow","assembly":"UnityEditor.CoreModule","title":"Inspector","parentKind":"HostView","capturable":true,"x":0,"y":0,"width":420,"height":760,"pixelsPerPoint":2}
+
+==== 4. 開いた直後に撮る（★1枚目が真っ白にならないか） ====
+    | {"seq":7,"time":1787520269597,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  status=200 424ms
+  meta={"ok":true,"generation":"bc6a260695c7","id":-2862,"type":"UnityEditor.InspectorWindow","title":"Inspector","parentKind":"HostView","widthPx":840,"heightPx":1520,"pixelsPerPoint":2.0,"x":0.0,"y":0.0,"width":420.0,"height":760.0,"hash":"519BD0BC14A78CFA","colors":1,"blank":true,"attempts":2,"bytes":25556}
+  25556バイト → /tmp/l3b-shots/1-just-opened.png
+
+==== 5. もう一度撮る（絵のハッシュ・座標は毎回返るか） ====
+    | {"seq":8,"time":1787520270024,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  status=200 192ms meta={"ok":true,"generation":"bc6a260695c7","id":-2862,"type":"UnityEditor.InspectorWindow","title":"Inspector","parentKind":"HostView","widthPx":840,"heightPx":1520,"pixelsPerPoint":2.0,"x":209.0,"y":80.0,"width":420.0,"height":760.0,"hash":"519BD0BC14A78CFA","colors":1,"blank":true,"attempts":2,"bytes":25556}
+
+==== 6. ★ドックに載った窓を撮ろうとする（肯定形の門。ここで死んだら負け） ====
+  対象: id=30250 UnityEditor.AnimationWindow 親=DockArea
+    | {"seq":9,"time":1787520270217,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  status=500 450ms  {"error":"The editor window operation failed: Unity failed to run the operation: [Error] [UnibridgeWindows] CaptureEditorWindow failed: System.Exception: この窓は撮影できません（親=DockArea）。撮影できるのは浮いている窓（HostView）だけです\n  at UnibridgeTools.CaptureEditorWindow () [0x00078] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeWindows.cs:393 ","code":"editor_window_failed","params":{"detail":"Unity failed to run the operation: [Error] [UnibridgeWindows] CaptureEditorWindow failed: System.Exception: この窓は撮影できません（親=DockArea）。撮影できるのは浮いている窓（HostView）だけです\n  at UnibridgeTools.CaptureEditorWindow () [0x00078] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeWindows.cs:393 "},"logs":["[Error] [UnibridgeWindows] CaptureEditorWindow failed: System.Exception: この窓は撮影できません（親=DockArea）。撮影できるのは浮いている窓（HostView）だけです\n  at UnibridgeTools.CaptureEditorWindow () [0x00078] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeWindows.cs:393 ","[UnityDaemon] UnibridgeTools.CaptureEditorWindow 完了 (0ms)"]}
+
+==== 7. 門のあとも常駐は生きているか ====
+    | {"seq":10,"time":1787520270676,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  status=200 125ms  10件（生きていれば件数が返る）
+
+==== 8. 閉じる / 閉じたものをもう一度閉じる ====
+    | {"seq":11,"time":1787520270825,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  1回目 status=200 175ms {"ok":true,"id":-2862}
+    | {"seq":12,"time":1787520271009,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  2回目 status=200 161ms {"ok":true,"id":-2862}
+    | {"seq":13,"time":1787520271157,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  閉じた窓を撮る status=500 {"error":"The editor window operation failed: Unity failed to run the operation: [Error] [UnibridgeWindows] CaptureEditorWindow failed: System.Exception: その窓はもう開いていません: id=-2862（一覧を取り直してください）\n  at UnibridgeTools.CaptureEditorWindow () [0x00046] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeWindows.cs:385 ","code":"editor_window_failed","params":{"detail":"Unity failed to run the operation: [Error] [UnibridgeWindows] CaptureEditorWindow failed: System.Exception: その窓はもう開いていません: id=-2862（一覧を取り直してください）\n  at UnibridgeTools.CaptureEditorWindow () [0x00046] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeWindows.cs:385 "},"logs":["[Error] [UnibridgeWindows] CaptureEditorWindow failed: System.Exception: その窓はもう開いていません: id=-2862（一覧を取り直してください）\n  at UnibridgeTools.CaptureEditorWindow () [0x00046] in /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj/Assets/Editor/UnibridgeWindows.cs:385 ","[UnityDaemon] UnibridgeTools.CaptureEditorWindow 完了 (0ms)"]}
+
+==== 後始末 ====
+    | {"seq":14,"time":1787520271172,"source":"unity","level":"info","line":"[UnityDaemon] 終了させます（L3-bの実測が終わったため） (pid=73934)"}
+    | {"seq":15,"time":1787520271175,"source":"unity","level":"info","line":"[UnityDaemon] GUI常駐だったため、開いていたエディタウィンドウと選択状態は失われます。未保存のシーン変更があれば破棄されます"}
