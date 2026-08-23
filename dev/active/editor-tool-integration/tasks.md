@@ -316,21 +316,39 @@
 - [x] 施錠したまま `SendEvent` が通り、押しても `Selection` は汚れないことも確認
 
 ### L3-b 撮る
-- [ ] `unity-editor/UnibridgeWindows.cs` を新規作成（**反射をこの1ファイルに閉じ込める**）
-- [ ] **`EDITOR_SCRIPTS` に足す**（`projects/editor-scripts.ts:26`）。
+
+**書けた。ただしUnityのライセンスが切れていて、一度も動かせていない**（F30-2）。
+`[x]` は「書いた」、`[ ]` は「まだ測っていない」。**測るまでどれも信用しない。**
+
+- [x] `unity-editor/UnibridgeWindows.cs` を新規作成（**反射をこの1ファイルに閉じ込める**）
+- [x] **`EDITOR_SCRIPTS` に足す**（`projects/editor-scripts.ts`）。
       partial classなので**1本欠けると全操作が死ぬ**
-- [ ] `ListEditorWindowTypes`（宣言元アセンブリごと返す。**型名をfrontendに持たせないため**）
-- [ ] `OpenEditorWindow`（`CreateInstance` + `ShowUtility`。返り値に安定id。**重複排除が無い**）
-- [ ] `ListEditorWindows`（`HostView` か `DockArea` かを必ず返す）
-- [ ] `CaptureEditorWindow`（**親が `HostView` と確認できた場合のみ撮る**＝肯定形。
-      否定形だと判定不能時に素通りしてSIGSEGV）
-- [ ] `CloseEditorWindow`（**無いと開いたものが溜まる一方**）
-- [ ] 返り値に `pixelsPerPoint` と `position` を含める（frontendに定数2を焼き込まない）
-- [ ] **世代ID＋ウィンドウID＋絵のハッシュ**を返す（7.2.2。古い座標のクリックを防ぐ）
-- [ ] backend: BullMQには載せないが**`runUnityJob` は通す**（二重起動防止・直列化・script検査）
-- [ ] `requiresGui` のジョブ実行中はキャプチャ／入力を断るゲート
-- [ ] 新しい失敗の `ApiErrorCode` + i18n（ja/en）
+- [x] `ListEditorWindowTypes`（宣言元アセンブリと `builtin` を返す。**型名をfrontendに持たせないため**）
+- [x] `OpenEditorWindow`（`CreateInstance` + `ShowUtility`。返り値に `GetInstanceID()`。
+      **重複排除が無い**ことはUIにも書いた）
+- [x] `ListEditorWindows`（`parentKind` を必ず返す。`none` / `unknown` も区別する）
+- [x] `CaptureEditorWindow`（**親が `HostView` と確認できた場合のみ撮る**＝肯定形）
+- [x] `CloseEditorWindow`（既に閉じている場合も失敗にしない）
+- [x] 返り値に `pixelsPerPoint` と `position` を含める（frontendに定数2を焼き込まない）
+- [x] **世代ID＋ウィンドウID＋絵のハッシュ**を返す。
+      世代は `static readonly` なので**ドメインリロードでも変わる**（要求より厳しい側）
+- [x] backend: BullMQには載せないが**`runUnityJob` は通す**
+- [x] `requiresGui` のジョブ実行中はキャプチャ／入力を断るゲート（`isSpawnedUnityRunning`）
+- [x] 新しい失敗の `ApiErrorCode` + i18n（ja/en）
+- [x] frontend: `EditorWindowsPanel`（一覧・開く・撮る・閉じる）
+- [x] アイドルのリース → **別途不要だった**。`runViaDaemon` が毎回
+      `scheduleIdleShutdown()` を呼ぶので、撮るたびにGUIの60分が延びる
+- [x] 実測: batchモードの門が**Unityを起こさずに**断る（13ms）
+- [ ] ★**`UnibridgeWindows.cs` のコンパイル**（Unityが起動していないので通っていない）
+- [ ] ★**ドックに載った窓への肯定形の門**。止まらなければエディタごとSIGSEGVで落ちる
+- [ ] 上下反転を戻す処理／真っ白対策の2回撮り／色数の標本
+- [ ] `GetInstanceID()` がリクエストを跨いで安定しているか
 - [ ] 確認: ブラウザにFaceEmoのインスペクタが出る
+
+> **止まっている理由**: Unityのライセンスが機械紐付けから外れている
+> （`unity_license_unbound`。macOSがプライベートWi-Fiアドレスを回すと起きる既知のもの）。
+> Unity Hubを一度開いて再発行させれば再開できる。`packages/backend/dev/l3b-e2e.mts` が
+> そのまま測り直せる状態で置いてある。
 
 ### L3-c 押す
 - [ ] `SendEditorWindowInput`（世代IDを**必須**で受け取る）
