@@ -349,6 +349,8 @@
       同じリクエストの中ではエディタが1フレームも進まないので、空なら何回撮っても空。
       無害なので残すが、これを頼りにしない
 
+> （**この2つは L3-d / L3-e で解けた**。F32。ここから下の注記は経緯として残す）
+>
 > ★**L3-bだけでは「ツールの絵が出る」までは行かない**（F31-4）。
 > 型から開いた窓は初期化されていない。`OpenEditorWindow` の本当の役割は
 > 「ツールの代わりに開くこと」ではなく、**「ツールが後で拾う実体を、
@@ -358,22 +360,59 @@
 > ★**ツールが自分で開いた窓はドックに載る＝撮れない**（F31-5）。
 > 先に浮かせておくことは体裁の話ではなく、撮れるかどうかの分かれ目。
 
+### L3-a2の実装（L3-dの前提。これが無いとインスペクタは空のまま）
+
+**動いた**（F32-1）。
+
+- [x] `SetEditorWindowTarget`（`isLocked` を反射で立てる。窓が実際に見ているものを返す）
+- [x] **`Selection` を立てた直後に施錠すると空を固定する**。`RepaintImmediately()` を
+      1回挟んでから施錠する（F29のプローブは偶然これを挟んでいた）
+- [x] キュー外（アセットを1バイトも書かない。撮る側と同じ扱い）
+- [x] 実測: `inspectedName` が対象を指し、`selectionAfter` が空＝**D22を破っていない**
+
 ### L3-c 押す
-- [ ] `SendEditorWindowInput`（世代IDを**必須**で受け取る）
-- [ ] **キュー内に置く＝履歴に載せる**（書き込む操作）。`idempotent` は付けない（D20）
-- [ ] `GET` ではなく `POST`（`RepaintImmediately` と `Selection` 変更の副作用がある）
-- [ ] **未実測の入力種別を測る**: `MouseMove` / `MouseDrag` / `ScrollWheel` / `KeyDown` /
-      `KeyUp` / `Event.character`。**`ScrollWheel` を先に**（無いと下半分に触れない）
-- [ ] ドック配下への**入力**の可否を測る（F23-1は撮影の話しかしていない）
-- [ ] 「効かなかった」を失敗として出さない（F26-2）
-- [ ] 確認: ブラウザからFaceEmoの折りたたみが開く（F26の再現）
+
+**動いた**（F32。`redis-server --daemonize yes` で**本番と同じキュー経路**で測った）。
+
+- [x] `SendEditorWindowInput`（世代IDを**必須**で受け取る）
+- [x] **キュー内に置く＝履歴に載せる**（書き込む操作）。`idempotent` は付けない（D20）
+- [x] `GET` ではなく `POST`（`RepaintImmediately` と `Selection` 変更の副作用がある）
+- [x] 送れる種類は**白名簿**（`Repaint` や `ExecuteCommand` を外から送らせない）
+- [x] 押した結果**あらたに開いた窓を差分で返す**（◉→選択窓。型名は判断に使わない）
+- [x] 「効かなかった」を失敗として出さない（F26-2）
+- [~] **入力種別**: `MouseDown`/`MouseUp`/`KeyDown`/`KeyUp`+`keyCode` は実測（F32-8）。
+      `ScrollWheel` / `MouseMove` / `MouseDrag` / `Event.character` は**未実測**
+      （今回の経路では要らなかった。窓を820点に取ったので転がさずに下まで見えた）
+- [x] ドック配下への**入力**は**撮影と同じ肯定形の門で断る**ことにした。
+      可否そのものは測っていない——**撮れない窓はユーザーが見る手段が無い**ので、
+      押させる意味が無いと判断した（F32-8）
+- [x] 確認: ブラウザからFaceEmoのUIが反応する（F26の再現。さらに先まで行った）
+
+> ★**`used`（`SendEvent` の戻り）を成否の判定に使わない**（F32-4）。
+> `Return` を送った時は `used=0` のまま窓が閉じて値も差さった。
+> 判定材料は**絵のハッシュと窓の増減**のほう。
 
 ### L3-d `ObjectField` の ◉ → `ObjectSelector`
-- [ ] 撮って選ぶ（F26-5）。確認: `Target Avatar` が差さり **Launchボタンが現れる**
+
+**動いた**（F32-2 / F32-3）。
+
+- [x] `ObjectSelector` は `HostView` で開く＝**撮れる**（F26-5の読みが当たった）
+- [x] 撮って選ぶ: 行をクリック→反転表示、`Return` で確定して閉じる
+- [x] 確認: `Target Avatar` に `Plum` が差さり、
+      `Please specify the target avatar.` が **`Launch FaceEmo`** に変わった
 
 ### L3-e ★L3の動機そのもの
-- [ ] Launch を押して `MainWindow` を開き、撮って押す
-      （F25-4で撮れたのは空の `MainWindow`。中身が入った状態は未実測）
+
+**動いた**（F32-5 / F32-6）。
+
+- [x] **先に** `MainWindow` を浮かせて作っておく → Launchを押す →
+      `opened: []` のまま窓の幅が変わった＝**ツールがこちらの実体を拾った**（F24-4）
+- [x] 撮る: `Expression Patterns` / `Expressions` / `Apply to Avatar` まで
+      完全に描かれた 2136x1400px（F31-4の空の `MainWindow` とは別物）
+- [x] 押す: `Show Tree View` を押して `Tree View` ペインが出た
+- [x] ここまでで製品コードに出てくるUnityの型は
+      `InspectorWindow` / `ObjectSelector` / `EditorWindow` / `IMGUIContainer` だけ。
+      **ツールの型名もメソッド名も1つも無い**（`pnpm check:tool-names` も通る）
 
 ### GUI化がL1/L2に及ぼすもの（L3-aと同時に決める）
 - [ ] `menu-outcomes` は `mode` キーなので**batchの記録が使えなくなる**。

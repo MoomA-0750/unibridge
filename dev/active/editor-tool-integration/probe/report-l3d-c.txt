@@ -1,0 +1,26 @@
+    | [Worker] started, waiting for jobs...
+
+==== 1. ★先に MainWindow を浮かせて作っておく（F23-3 / F31-5） ====
+    | [Redis] connected
+    | [UnityDaemon] 既存の常駐を引き継ぎました (pid=86646, port=57423)
+  status=200 {"id":-3144,"generation":"61d456e8da0d","type":"Suzuryg.FaceEmo.AppMain.MainWindow","assembly":"jp.suzuryg.face-emo.appmain.Editor","title":"FaceEmo","parentKind":"HostView","capturable":true,"x":0,"y":0,"width":900,"height":700,"pixelsPerPoint":2}
+  今開いている窓: 11件
+
+==== 2. ★インスペクタの Launch を押す ====
+    | [Worker] start job: editor-window-input (id=5)
+    | [History] 控えなし: No target file was given (this operation lets Unity detect it, so the backend cannot tell what will be written)
+    | [UnibridgeWindows] input {"ok":true,"generation":"61d456e8da0d","id":-2900,"type":"UnityEditor.InspectorWindow","sent":2,"used":2,"windowClosed":false,"steps":[{"type":"MouseDown","x":230.0,"y":245.0,"used":true},{"type":"MouseUp","x":230.0,"y":245.0,"used":true}],"opened":[],"closedIds":[],"elapsedMs":142}
+    | [UnityDaemon] UnibridgeTools.SendEditorWindowInput 完了 (143ms)
+    | [Worker] completed: editor-window-input
+  通った 420ms
+  結果: {"ok":true,"generation":"61d456e8da0d","id":-2900,"type":"UnityEditor.InspectorWindow","sent":2,"used":2,"windowClosed":false,"steps":[{"type":"MouseDown","x":230,"y":245,"used":true},{"type":"MouseUp","x":230,"y":245,"used":true}],"opened":[],"closedIds":[],"elapsedMs":142}
+
+==== 3. 押したあとの窓 ====
+  11件
+  ツール側: Suzuryg.FaceEmo.AppMain.MainWindow id=-3144 親=HostView 撮影可=true 1068x700 title="FaceEmo"
+  ツール側: VRCSdkControlPanel id=30256 親=DockArea 撮影可=false 366.5x598 title="VRChat SDK"
+
+==== 4. ★MainWindow を撮る（中身が入っているか） ====
+  撮った id=-3144 211ms 色数=64 blank=false 2136x1400 hash=3F243EC3EEB35E19
+  撮った id=-2900 155ms 色数=64 blank=false 920x1640 hash=EC348B25E0DBE829
+

@@ -1,0 +1,37 @@
+    | [Worker] started, waiting for jobs...
+
+==== 押す前の窓 ====
+    | [Redis] connected
+    | [UnityDaemon] 既存の常駐を引き継ぎました (pid=86646, port=57423)
+  11件（世代=61d456e8da0d）
+
+==== ★押す id=-3144 ====
+  送るもの: [{"type":"MouseDown","x":15,"y":43,"clickCount":1},{"type":"MouseUp","x":15,"y":43,"clickCount":1}]
+    | [Worker] start job: editor-window-input (id=6)
+    | [History] 控えなし: No target file was given (this operation lets Unity detect it, so the backend cannot tell what will be written)
+    | [UnibridgeWindows] input {"ok":true,"generation":"61d456e8da0d","id":-3144,"type":"Suzuryg.FaceEmo.AppMain.MainWindow","sent":2,"used":2,"windowClosed":false,"steps":[{"type":"MouseDown","x":15.0,"y":43.0,"used":true},{"type":"MouseUp","x":15.0,"y":43.0,"used":true}],"opened":[],"closedIds":[],"elapsedMs":4}
+    | [UnityDaemon] UnibridgeTools.SendEditorWindowInput 完了 (5ms)
+    | [Worker] completed: editor-window-input
+  通った 424ms
+  結果: {"ok":true,"generation":"61d456e8da0d","id":-3144,"type":"Suzuryg.FaceEmo.AppMain.MainWindow","sent":2,"used":2,"windowClosed":false,"steps":[{"type":"MouseDown","x":15,"y":43,"used":true},{"type":"MouseUp","x":15,"y":43,"used":true}],"opened":[],"closedIds":[],"elapsedMs":4}
+
+==== 押したあと ====
+  11件
+  新しく開いた窓は無い
+
+==== 撮り直す ====
+  撮った id=-3144 226ms 色数=64 blank=false 2566x1400 ppp=2 hash=972E9E03A5AF629B → /tmp/l3d-shots/treeview-source.png
+  撮った id=-2900 185ms 色数=64 blank=false 920x1640 ppp=2 hash=EC348B25E0DBE829 → /tmp/l3d-shots/treeview-inspector.png
+
+==== 履歴に載ったか（押す＝書き込む操作。plan.md 7.4） ====
+  2026-08-23T22:06:47.530Z editor-window-input changed=false snapshot=なし
+    detail={"kind":"editor-window-input","windowId":-3144,"events":[{"type":"MouseDown","x":15,"y":43},{"type":"MouseUp","x":15,"y":43}],"truncated":false}
+    控えなしの理由: No target file was given (this operation lets Unity detect it, so the backend cannot tell what will be written)
+  2026-08-23T22:06:22.038Z editor-window-input changed=false snapshot=なし
+    detail={"kind":"editor-window-input","windowId":-2900,"events":[{"type":"MouseDown","x":230,"y":245},{"type":"MouseUp","x":230,"y":245}],"truncated":false}
+    控えなしの理由: No target file was given (this operation lets Unity detect it, so the backend cannot tell what will be written)
+  2026-08-23T22:05:24.972Z editor-window-input changed=false snapshot=なし
+    detail={"kind":"editor-window-input","windowId":-3110,"events":[{"type":"KeyDown","x":49,"y":66},{"type":"KeyUp","x":49,"y":66}],"truncated":false}
+    控えなしの理由: No target file was given (this operation lets Unity detect it, so the backend cannot tell what will be written)
+
+**常駐は止めない**

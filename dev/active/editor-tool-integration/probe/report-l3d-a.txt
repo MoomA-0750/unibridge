@@ -1,0 +1,50 @@
+    | {"seq":1,"time":1787522579818,"source":"system","level":"info","line":"[Worker] started, waiting for jobs..."}
+
+==== 1. FaceEmoの入口になるGameObjectをシーンに作る（L2の道） ====
+    | {"seq":2,"time":1787522579837,"source":"system","level":"info","line":"[Redis] connected"}
+    | {"seq":3,"time":1787522579846,"source":"unity","level":"info","line":"[Worker] start job: menu-run (id=1)"}
+    | {"seq":4,"time":1787522579935,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: 更新 UnibridgeTools.cs, UnibridgeWindows.cs / gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+    | {"seq":5,"time":1787522579947,"source":"unity","level":"warn","line":"[UnityDaemon] GUIモードで起動します。この状態では、インストールされているエディタ拡張がunibridgeの操作と無関係に動き、プロジェクトのファイルを書き換えることがあります（実測では、こちらが何も書いていないのに ProjectSettings.asset が書き換わりました）。gitの差分に見覚えのないものが出たら、まずこれを疑ってください"}
+    | {"seq":6,"time":1787522579947,"source":"unity","level":"info","line":"[UnityDaemon] 起動します (port=57423, project=/Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj)"}
+    | {"seq":7,"time":1787522579953,"source":"unity","level":"info","line":"[UnityDaemon] 起動します: /Applications/Unity/Hub/Editor/2022.3.22f1/Unity.app/Contents/MacOS/Unity -burst-disable-compilation -ApplePersistenceIgnoreState YES -force-metal -projectPath /Users/mooma-0750/Documents/git-cloned/plum-avatar-testproj -executeMethod UnibridgeTools.StartDaemon -daemonPort 57423 -logFile /Users/mooma-0750/.local/share/unibridge/screenshots/unity-daemon.log"}
+    | {"seq":8,"time":1787522589981,"source":"unity","level":"info","line":"[UnityDaemon] 起動を待っています（10秒） — Request finished HTTP/2 POST http://ilpp/UnityILPP.PostProcessing/ConfigurePostProcessors application/grpc - - 200 - app"}
+    | {"seq":9,"time":1787522600003,"source":"unity","level":"info","line":"[UnityDaemon] 起動を待っています（20秒） — Launching external process: /Applications/Unity/Hub/Editor/2022.3.22f1/Unity.app/Contents/Tools/UnityShaderCompiler"}
+    | {"seq":10,"time":1787522603037,"source":"unity","level":"info","line":"[UnityDaemon] 起動しました (23.1秒, pid=86646, port=57423)"}
+    | {"seq":11,"time":1787522603039,"source":"unity","level":"info","line":"[UnityDaemon] 起動しました (23.1秒, port=57423)"}
+    | {"seq":12,"time":1787522604118,"source":"unity","level":"info","line":"[UnibridgeTools] シーンは既に開いています。開き直しません: Assets/Scene/base 1.unity"}
+    | {"seq":13,"time":1787522604118,"source":"unity","level":"info","line":"[UnibridgeTools] FaceEmo/New Menu を実行しました（execute-menu-item / 戻り値=True / 12ms） 増えたルート=1 増えたAssets=0 エラー=0 警告=0"}
+    | {"seq":14,"time":1787522604118,"source":"unity","level":"info","line":"[Warning] [UnibridgeTools] シーンに FaceEmo が増えました。**保存はしていません**。別のシーンを開くと消えます"}
+    | {"seq":15,"time":1787522604118,"source":"unity","level":"info","line":"[UnityDaemon] UnibridgeTools.RunMenuItem 完了 (25ms)"}
+    | {"seq":16,"time":1787522604118,"source":"unity","level":"info","line":"[Worker] completed: menu-run"}
+  作れた 24309ms 
+
+==== 2. 作られたGameObjectのGlobalObjectIdを拾う ====
+    | {"seq":17,"time":1787522604259,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  FaceEmo  components=["Transform","FaceEmoLauncherComponent"]
+  id=GlobalObjectId_V1-2-8486ba72de43a4640b9fa05988ea5830-725870408-0
+  アバター候補: Plum id=GlobalObjectId_V1-2-8486ba72de43a4640b9fa05988ea5830-4112424955460182655-53951043
+
+==== 3. インスペクタを浮かせて開く ====
+    | {"seq":18,"time":1787522606968,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  id=-2900 親=HostView 撮影可=true 世代=61d456e8da0d
+
+==== 4. ★対象を差して施錠する（D22を破らずに跨いで残す） ====
+    | {"seq":19,"time":1787522607119,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  status=200 505ms {"ok":true,"generation":"61d456e8da0d","id":-2900,"type":"UnityEditor.InspectorWindow","locked":true,"targetId":"GlobalObjectId_V1-2-8486ba72de43a4640b9fa05988ea5830-725870408-0","targetName":"FaceEmo","inspectedName":"FaceEmo","inspectedType":"UnityEngine.GameObject","selectionAfter":""}
+
+==== 5. 撮る（ツールの独自インスペクタが出るか） ====
+    | {"seq":20,"time":1787522607634,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  1枚目 181ms 色数=64 blank=false 920x1640 ppp=2 pos=209,80 hash=EA360B1604B2C1D1
+    | {"seq":21,"time":1787522607814,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  2枚目 633ms 色数=64 blank=false 920x1640 ppp=2 pos=209,80 hash=EA360B1604B2C1D1
+
+==== 6. 別リクエストから見ても対象を保持しているか（F29-3の再現） ====
+    | {"seq":22,"time":1787522608456,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  施錠を外す前の状態: {"ok":true,"generation":"61d456e8da0d","id":-2900,"type":"UnityEditor.InspectorWindow","locked":false,"targetId":"","targetName":"","inspectedName":"","inspectedType":"","selectionAfter":""}
+    | {"seq":23,"time":1787522608600,"source":"unity","level":"info","line":"[Unity] Unity側スクリプト: gitで追跡されているため差分に残ります: UnibridgeTools.cs, UnibridgeUpload.cs（git rm --cached で外せます）"}
+  差し直し: {"ok":true,"generation":"61d456e8da0d","id":-2900,"type":"UnityEditor.InspectorWindow","locked":true,"targetId":"GlobalObjectId_V1-2-8486ba72de43a4640b9fa05988ea5830-725870408-0","targetName":"FaceEmo","inspectedName":"FaceEmo","inspectedType":"UnityEngine.GameObject","selectionAfter":""}
+
+★後半で使う値: WINDOW_ID=-2900 GENERATION=61d456e8da0d
+★アバターのid: GlobalObjectId_V1-2-8486ba72de43a4640b9fa05988ea5830-4112424955460182655-53951043
+
+**常駐は止めない**（後半で同じ窓を押すため）

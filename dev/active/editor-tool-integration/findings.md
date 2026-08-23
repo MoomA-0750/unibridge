@@ -2292,3 +2292,170 @@ FaceEmoの `Launch` は `Resources.FindObjectsOfTypeAll<MainWindow>()` で既存
 
 だからF31-4の「先に浮かせて置いておく」は体裁の話ではなく、**撮れるかどうかの分かれ目**。
 先に浮かせておかなければ、ツールは自分でドックに窓を作り、こちらからは一生撮れない。
+
+---
+
+## F32. L3-d / L3-e を実測した。**ブラウザからツールのUIを操作できた**（2026-08-24）
+
+L3-bは「窓が出る」までだった（F31-4。中身は "not initialized"）。今回、
+**対象を差す → ◉を押す → 選ぶ → Launchを押す → ツールの窓を押す**まで一続きに通った。
+
+実測ログは `probe/report-l3d-a.txt` / `-b.txt` / `-c.txt`、
+撮れた絵は `probe/l3d-shots/`。
+
+### F32-0. ★今回はRedisを起こして**本番の経路**で測った
+
+前回まで「この環境にはRedisが無い」としてキューを飛ばしていたが、
+`packages/backend/.env` にそもそも設定が書いてあり、
+`redis-server --daemonize yes` の1行で立った（homebrew版が入っていた）。
+
+**押す（入力）はキュー内と決めた**（plan.md 7.4）ので、キューを飛ばして測ると
+「本番では通らない道」を測ることになる。今回は `startWorker()` を起こし、
+`POST /api/jobs` → worker → Unity という本番と同じ順路で測っている。
+撮る側だけはこれまでどおりキュー外（`editorWindowsRouter` 直叩き）。
+
+### F32-1. ★「真っ白なインスペクタ」の本当の直し方は施錠だった
+
+F31-3で撮れた真っ白は撮り方の問題ではなかったが、**では何を足せば映るのか**が
+空いていた。答えはL3-a2で決めておいた施錠（F29）で、今回それを実装した。
+
+```
+POST /-2900/target {"targetId":"…-725870408-0"}
+→ {"locked":true,"targetName":"FaceEmo","inspectedName":"FaceEmo",
+   "inspectedType":"UnityEngine.GameObject","selectionAfter":""}
+```
+
+- `inspectedName` は**頼んだ名前ではなく窓が実際に見ているもの**を返している。
+  施錠が空を掴む失敗をここで検出できる（実際、施錠を外すと `inspectedName` は空になった）
+- `selectionAfter` が空＝**D22は破っていない**。跨いで残るのは施錠だけ
+- 撮った絵にはFaceEmoの独自インスペクタが全部出た（色数64 / `blank=false` /
+  920x1640px）。F25-1の再現
+
+★**実装で1か所だけ注意が要る**: `Selection` を立てた**直後に施錠すると空を固定する**。
+窓はまだ選択を拾っていない。`RepaintImmediately()` を1回挟んでから施錠する。
+F29のプローブが施錠の前に1枚撮っていたのは、偶然この再描画を挟んでいたということだった。
+
+### F32-2. ★★◉ を押したら `ObjectSelector` が開いた（F26-5の答え合わせ）
+
+インスペクタの `Target Avatar` の右端（窓ローカルの点 `(433, 389)`）を押した結果:
+
+```
+{"sent":2,"used":1,"windowClosed":false,
+ "steps":[{"type":"MouseDown","used":true},{"type":"MouseUp","used":false}],
+ "opened":[{"id":-3110,"type":"UnityEditor.ObjectSelector",
+            "title":"Select VRC Avatar Descriptor",
+            "parentKind":"HostView","capturable":true,"width":200,"height":390}]}
+```
+
+**`ObjectSelector` は `HostView` で開く＝撮れる。** F26-5の「同じ仕組みの繰り返しで
+足りるはず」は当たっていた。ドックに載る心配は無かった。
+
+★**押した結果あらたに開いた窓を差分で返す設計が、ここで効いた。** 一覧を取り直さずに
+「◉を押したら選択窓が出た」と分かる。**型名は判断に使っていない**（差分を返すだけ）ので
+制約も守れている。
+
+### F32-3. 選ぶのは「クリックで選択」→「Enterで確定」の2手
+
+| 送ったもの | 結果 |
+|---|---|
+| `MouseDown`+`MouseUp` @ `(49,66)`（`Plum` の行） | `used=1`。絵が変わり `Plum` が反転表示。**窓は開いたまま** |
+| `KeyDown`+`KeyUp` `Return` | `windowClosed:true` `closedIds:[-3110]`。閉じた |
+
+そして**インスペクタ側が変わった**（hash `EA360B16…` → `D22E81CF…`）:
+
+```
+Target Avatar  [ Plum (VRC Avatar Descriptor) ] ◉
+Please specify the target avatar.  →  [ Launch FaceEmo ]
+```
+
+**L3-dの受け入れ条件そのもの。** `probe/l3d-shots/confirm-inspector.png`。
+
+### F32-4. ★`SendEvent` の `false` は「効かなかった」ではない（F26-2の続き）
+
+Enterを送った時の結果は `used: 0` だった。**それでも窓は閉じ、値は差さっている。**
+
+```
+"sent":1,"used":0,"windowClosed":true,"closedIds":[-3110]
+```
+
+F26-2では「`false` は『そこに押せるものが無い』でもある」と書いたが、
+今回はその逆側の実例が出た: **`false` でも効いていることがある。**
+`used` を成否の判定に使ってはいけない。**判定材料は絵のハッシュと窓の増減**のほう。
+
+（`sent` が1なのは、`KeyDown` で窓が消えたので `KeyUp` を送らずに止めたため。
+送っていたら `MissingReferenceException` になっていた）
+
+### F32-5. ★★Launchを押したら、**先に浮かせておいた窓をツールが拾った**
+
+F24-4 / F31-5の読みどおりだった。順番は:
+
+1. `POST /open {"type":"…MainWindow"}` → `parentKind=HostView` `900x700`
+2. インスペクタの `Launch FaceEmo`（点 `(230, 245)`）を押す
+3. 結果は **`opened: []`**＝**新しい窓は1枚も増えていない**
+
+```
+ツール側: …MainWindow id=-3144 親=HostView 撮影可=true 1068x700 ←幅が変わっている
+```
+
+**`opened` が空なのに窓の大きさが変わった**のが、ツールがこちらの実体を
+拾って初期化した証拠になっている（`900x700` → `1068x700`）。
+`Launch` は `GetWindow` ではなく `Resources.FindObjectsOfTypeAll<MainWindow>()` で
+既存を探す（F24-4）ので、こちらが置いたものが確実に当たる。
+
+撮った絵（`probe/l3d-shots/launch-mainwindow.png`、2136x1400px）には
+`Expression Patterns` / `Expressions` / `Apply to Avatar` まで**完全に描かれていた**。
+F31-4で撮れた空の `MainWindow` とは別物。
+
+### F32-6. ツール自身の窓も押せた
+
+`MainWindow` の `Show Tree View`（点 `(15, 43)`）を押した:
+
+```
+"sent":2,"used":2,"windowClosed":false
+撮り直し: 2566x1400（押す前は 2136x1400）hash 3F243EC3… → 972E9E03…
+```
+
+絵には `Tree View` ペインが増え、`Expression Menu` / `Archive` が出ていた。
+**ここまでで使ったUnityの型は `InspectorWindow` / `ObjectSelector` /
+`EditorWindow` / `IMGUIContainer` だけ**で、ツールの型名もメソッド名も
+製品コードには1つも出てこない（`pnpm check:tool-names` も通っている）。
+
+### F32-7. 履歴は狙いどおりに載った（`writes` が読めない操作の扱い）
+
+```
+2026-08-23T22:04:35Z editor-window-input changed=false snapshot=なし
+  detail={"kind":"editor-window-input","windowId":-2900,
+          "events":[{"type":"MouseDown","x":433,"y":389},{"type":"MouseUp",…}]}
+  控えなしの理由: No target file was given (this operation lets Unity detect it,
+                  so the backend cannot tell what will be written)
+```
+
+**押す操作は控え（スナップショット）を取れない。** 押した先が何を書くかは
+Unityの中にしか無いので、backendは対象ファイルを知りようがない。
+既存の「対象ファイルの指定が無い」経路にそのまま乗り、理由が
+`snapshotError` に残る形になった。**「戻せる」ふりをしない**という既存の方針と一致する。
+
+それでも記録する価値はあり、実際に**いつ・どの窓の・どこを押したか**が3件残った。
+これが無いと、押した結果おかしくなった時に手がかりが1つも無い。
+
+### F32-8. 測った入力の種類（L3-cのタスクの答え）
+
+| 種類 | 実測 |
+|---|---|
+| `MouseDown` / `MouseUp` | 効く。**押し下げと離しは同じジョブに入れる**（別ジョブに割ると間に他が挟まる） |
+| `KeyDown` / `KeyUp` + `keyCode` | 効く（`Return` で `ObjectSelector` が確定して閉じた） |
+| `ScrollWheel` | **未実測**。今回のインスペクタは窓を820点に取ったので下まで見えてしまい、転がす必要が無かった |
+| `MouseMove` / `MouseDrag` / `Event.character` | **未実測**（今回の経路では要らなかった） |
+| ドック配下への入力 | **測っていない。撮影と同じ肯定形の門で断っている**。ドックの窓は撮れない＝ユーザーが見る手段が無いので、押させる意味が無いと判断した |
+
+### F32-9. 踏んだ罠
+
+- **`clickCount` は `MouseUp` にも要る**わけではなかったが、
+  `ObjectSelector` の確定はダブルクリックではなく `Return` の方が確実だった
+  （ダブルクリックは試していない）
+- 実測を2つのプロセスに割り、**間で常駐を止めなかった**のは正しかった。
+  窓のidと世代は常駐が生きている限り有効で、撮れた絵を人間が見て座標を決める
+  という手順がそのまま踏める。`stopUnityDaemon` を `finally` に入れていたら
+  1往復ごとに20秒の再起動が要ることになっていた
+- 後始末で閉じる窓は **idが負のもの**（`CreateInstance` 由来＝こちらが作ったもの）に
+  限った。ドックに元から載っている窓を閉じるとユーザーのレイアウトを壊す
