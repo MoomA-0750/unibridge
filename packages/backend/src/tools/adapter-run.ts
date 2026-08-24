@@ -84,6 +84,8 @@ export type AdapterRunOptions = {
   adapterId: string;
   targetId: string;
   scenePath?: string;
+  /** 結果に焼き込むジョブのid（画面がこの結果を自分のものだと確かめるため） */
+  jobId: string;
 };
 
 export async function runToolAdapter(
@@ -106,12 +108,17 @@ export async function runToolAdapter(
 
   const result: ToolAdapterRunResult = {
     ok: false,
+    jobId: options.jobId,
     adapterId: adapter.id,
     mode,
     targetId: options.targetId,
     scenePath: options.scenePath ?? "",
     declaredWrites: adapter.writes,
     steps: [],
+    // **レシピの総数をここで固定する。** `steps` には試したものしか入らないので、
+    // 後から `steps.length` で総数を数えると、1つ目で落ちたレシピが
+    // 「1ステップのレシピ」になる（F35-9で実測）
+    totalSteps: adapter.steps.length,
     completedSteps: 0,
     failedStep: -1,
     createdAssets: [],

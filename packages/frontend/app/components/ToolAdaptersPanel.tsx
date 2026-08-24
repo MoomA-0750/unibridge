@@ -150,10 +150,10 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
         {failed
           ? t("adapters.result_partial", {
               done: result.completedSteps,
-              total: result.steps.length,
+              total: result.totalSteps,
               step: result.failedStep + 1,
             })
-          : t("adapters.result_ok", { total: result.steps.length })}
+          : t("adapters.result_ok", { total: result.totalSteps })}
       </p>
 
       {/* ★**巻き戻していないことを言う。** 途中で止まったレシピは、
@@ -267,6 +267,8 @@ export function ToolAdaptersPanel() {
     setRunning(entry.id);
     setRunError(null);
     setResult(null);
+    // catch側からも見たいのでtryの外に出す（投入前に落ちたらnullのまま）
+    let jobId: string | null = null;
     try {
       const job = await submitToolAdapterRunJob(
         entry.id,
@@ -274,6 +276,7 @@ export function ToolAdaptersPanel() {
         scenePath,
         `${entry.name} → ${selectedNode?.name ?? ""}`
       );
+      jobId = job.id;
       // **やり直しは自動でしない**（べき等ではない）
       const done = await awaitJobResult<ToolAdapterRunResult>(job.id, "adapters.job_failed");
       if (done) setResult(done);
@@ -281,8 +284,13 @@ export function ToolAdaptersPanel() {
     } catch (e) {
       setRunError(e);
       // ★失敗しても結果は読む。**どこまで進んだかはジョブの失敗より重要**
+      //   （失敗したジョブは結果を返さないので、読めるのはここだけ）
       try {
-        setResult(await fetchToolAdapterRunResult());
+        const fallback = await fetchToolAdapterRunResult();
+        // ★**自分のジョブの結果か確かめてから出す。** 確かめないと、
+        //   ワーカーに届く前に落ちた実行で**前回の成功**が今回の結果として出る。
+        //   「失敗したのに成功が出る」は、黙って何も出さないより悪い
+        if (jobId !== null && fallback.jobId === jobId) setResult(fallback);
       } catch {
         // 結果すら残っていない（Unityに届く前に落ちた）
       }

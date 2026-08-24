@@ -532,6 +532,7 @@ export function startWorker() {
                 adapterId: job.data.adapterId,
                 targetId: job.data.targetId,
                 scenePath: job.data.scenePath,
+                jobId: String(job.id),
               },
               onLog
             );

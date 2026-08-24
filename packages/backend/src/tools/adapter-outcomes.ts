@@ -75,7 +75,7 @@ export function recordToolAdapterOutcome(result: ToolAdapterRunResult): void {
       lastAt: new Date().toISOString(),
       runs: (prev?.runs ?? 0) + 1,
       lastCompletedSteps: result.completedSteps,
-      lastTotalSteps: result.steps.length,
+      lastTotalSteps: result.totalSteps,
       lastFailedStep: result.failedStep,
       everExceededDeclaration:
         (prev?.everExceededDeclaration ?? false) || result.exceededDeclaration,

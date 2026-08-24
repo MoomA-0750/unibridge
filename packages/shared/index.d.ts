@@ -687,13 +687,30 @@ export type ToolAdapterStepResult = {
  */
 export type ToolAdapterRunResult = {
   ok: boolean;
+  /**
+   * この結果を作ったジョブのid。
+   *
+   * ★**画面がこれを照合する。** 失敗した実行の結果はジョブからは取れない
+   *   （失敗時に `returnvalue` を返さない）ので、画面はファイルに残った
+   *   こちらを読む。照合せずに読むと、**ワーカーに届く前に落ちた実行**で
+   *   前回の成功が今回の結果として出る（同種の罠をQuest対応で踏んでいる）
+   */
+  jobId: string;
   adapterId: string;
   mode: EditorMode;
   targetId: string;
   scenePath: string;
   /** 申告 */
   declaredWrites: ToolAdapterWrites;
+  /**
+   * **試したステップだけが入る。** 途中で落ちたら、そこから後ろは入らない。
+   * ★だから**これの件数をレシピの総数として使ってはいけない**
+   *   （1つ目で落ちた3ステップのレシピが「1ステップのレシピ」に見える）。
+   *   総数は `totalSteps` を見ること
+   */
   steps: ToolAdapterStepResult[];
+  /** レシピが持っているステップの総数（試した数ではない） */
+  totalSteps: number;
   /** 最後まで通ったステップ数 */
   completedSteps: number;
   /** 落ちたステップの番号。-1＝落ちていない */
