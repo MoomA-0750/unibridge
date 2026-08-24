@@ -1126,6 +1126,10 @@ export const en: Record<keyof typeof ja, string> = {
     "Rewrite the recipe or update unibridge",
   "adapters.why_parse_at": "{file} stops being valid JSON at line {line}, column {column}",
   "adapters.why_parse": "{file} could not be read as JSON: {detail}",
+  "adapters.why_unreadable":
+    "{file} could not be read \u2014 this is not about the JSON inside, the file itself is inaccessible: {detail}",
+  "adapters.why_parse_between":
+    "{file} stopped being valid JSON somewhere between lines {line} and {lineEnd}: {detail}",
   "adapters.why_parse_near":
     "{file} stopped being valid JSON somewhere around line {line}: {detail}",
   "adapters.why_unresolved_also_unverified":
@@ -1150,6 +1154,8 @@ export const en: Record<keyof typeof ja, string> = {
     "This recipe declared \"{declared}\", but it actually wrote more than that",
   "adapters.result_created_assets": "Created under Assets: {paths}",
   "adapters.result_added_roots": "New scene roots: {names}",
+  "adapters.result_deleted_assets": "Deleted from Assets: {paths}",
+  "adapters.result_removed_roots": "Removed from the scene: {names}",
   "adapters.result_assets_not_revertable":
     "Assets created here are outside the history. Delete them yourself if you want them gone",
   "adapters.result_play_mode": "Play Mode was entered. Edits made now will not be saved",
@@ -1161,6 +1167,14 @@ export const en: Record<keyof typeof ja, string> = {
   "error.tool_adapter_no_run_result": "No recipe has been run yet",
   "error.tool_adapter_step_unity_failed":
     "Step {step} ({op}) failed inside Unity: {detail}",
+  "error.tool_adapter_step_local_failed":
+    "Step {step} ({op}) failed before it reached Unity (this is on the unibridge side; nothing will appear in Unity's log): {detail}",
+  "error.tool_adapter_stale_index":
+    "The component moved while this recipe was running, so the step was refused before it could write to the wrong one: {detail}",
+  "error.tool_adapter_index_untrusted":
+    "Step {step} cannot run: a menu item ran earlier in this recipe, so the component positions recorded before it can no longer be trusted. Split the recipe, or set the properties before running the menu item",
+  "error.tool_adapter_play_mode":
+    "Stopped at step {step}: Unity entered Play Mode, so any further edits would not be saved",
 
   "error.tool_adapter_issue_required": "This field is missing",
   "error.tool_adapter_issue_type": "Expected {expected} but found {received}",

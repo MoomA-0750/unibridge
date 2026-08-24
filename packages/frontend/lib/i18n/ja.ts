@@ -1195,8 +1195,12 @@ export const ja = {
   "adapters.why_parse_at":
     "{file} の {line}行{column}列でJSONとして読めなくなっています",
   "adapters.why_parse": "{file} をJSONとして読めませんでした: {detail}",
+  "adapters.why_unreadable":
+    "{file} を読めませんでした（JSONの中身の問題ではなく、ファイルにアクセスできていません）: {detail}",
   // 行は突き止めたが列は分からない場合（V8が位置を言わないメッセージ＝F38-8）。
   // **「あたり」と言い切らないのが大事**——嘘の列を出すより役に立つ
+  "adapters.why_parse_between":
+    "{file} の {line}〜{lineEnd} 行目のあたりでJSONとして読めなくなりました: {detail}",
   "adapters.why_parse_near":
     "{file} の {line} 行目のあたりでJSONとして読めなくなりました: {detail}",
   "adapters.why_unresolved_also_unverified":
@@ -1227,6 +1231,8 @@ export const ja = {
     "このレシピの申告は「{declared}」でしたが、実際にはそれより広く書き換えました",
   "adapters.result_created_assets": "Assetsに増えたもの: {paths}",
   "adapters.result_added_roots": "シーンに増えたルート: {names}",
+  "adapters.result_deleted_assets": "Assetsから消えたもの: {paths}",
+  "adapters.result_removed_roots": "シーンから消えたルート: {names}",
   "adapters.result_assets_not_revertable":
     "Assetsにできたものは履歴の対象外です。戻したい場合は自分で消してください",
   "adapters.result_play_mode":
@@ -1243,6 +1249,14 @@ export const ja = {
   //   （F38-4。ここが空だったので、この失敗だけ英語で出ていた）
   "error.tool_adapter_step_unity_failed":
     "ステップ {step}（{op}）がUnityの中で失敗しました: {detail}",
+  "error.tool_adapter_step_local_failed":
+    "ステップ {step}（{op}）はUnityに届く前に失敗しました（unibridge側の問題です。Unityのログには何も出ません）: {detail}",
+  "error.tool_adapter_stale_index":
+    "レシピの実行中にコンポーネントの位置がずれたため、別のコンポーネントに書き込む前に断りました: {detail}",
+  "error.tool_adapter_index_untrusted":
+    "ステップ {step} は実行できません。このレシピの手前でメニュー項目を実行しているため、それより前に覚えたコンポーネントの位置が信用できなくなっています（メニューが何をするかは事前に分からず、コンポーネントが1つ消えるだけで並びがずれます）。レシピを分けるか、メニュー実行より前にプロパティを設定してください",
+  "error.tool_adapter_play_mode":
+    "ステップ {step} で止めました。UnityがPlay Modeに入ったので、これ以降の編集は保存されません",
 
   // レシピの書き方が違う理由（F38-5）。**どう直せばいいかが分かる文にする**
   "error.tool_adapter_issue_required": "この項目がありません",

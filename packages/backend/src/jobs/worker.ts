@@ -22,6 +22,7 @@ import type { AnyJobData, JobName, StructuralEditJobData } from "./types.js";
 import { recordMenuOutcome } from "../menus/outcomes.js";
 import { runToolAdapter } from "../tools/adapter-run.js";
 import { recordToolAdapterOutcome } from "../tools/adapter-outcomes.js";
+import type { ToolAdapterRunResult } from "@unibridge/shared";
 import type { MenuRunResult } from "@unibridge/shared";
 
 const execFileAsync = promisify(execFile);
@@ -527,24 +528,44 @@ export function startWorker() {
               force: true,
             });
 
-            const outcome = await runToolAdapter(
-              {
-                adapterId: job.data.adapterId,
-                targetId: job.data.targetId,
-                scenePath: job.data.scenePath,
-                jobId: String(job.id),
-              },
-              onLog
-            );
-
-            // 画面を開き直した後にも読めるように残す（menu-run.json と同じ形）
-            fs.writeFileSync(
-              path.join(config.screenshotDir, "tool-adapter-run.json"),
-              JSON.stringify(outcome, null, 2),
-              "utf-8"
-            );
-            // 申告と観測の突き合わせを溜める（D26）。**履歴とは別**
-            recordToolAdapterOutcome(outcome);
+            // ★**書き出しを `finally` で守る**（レビュー指摘6）。
+            //   宣言は「失敗したジョブは戻り値を残せないので、
+            //   結果はファイルにthrowする前に書いてある」だが、
+            //   **書き出しに辿り着かない経路**があった——
+            //   `runToolAdapter` 自身が最後に `onLog`（Redis）を叩くので、
+            //   そこで落ちると**適用済みなのに結果が1件も残らない**。
+            //   前回分は既に消してあるので、画面のフォールバック読みも404になり、
+            //   「Unityに届く前に落ちた」の枝に落ちる（実際は適用済み）。
+            //   宣言4がいちばん守りたかった状況そのものが抜けていた
+            let outcome: ToolAdapterRunResult | null = null;
+            try {
+              outcome = await runToolAdapter(
+                {
+                  adapterId: job.data.adapterId,
+                  targetId: job.data.targetId,
+                  scenePath: job.data.scenePath,
+                  jobId: String(job.id),
+                },
+                onLog
+              );
+            } finally {
+              if (outcome) {
+                // 画面を開き直した後にも読めるように残す（menu-run.json と同じ形）
+                try {
+                  fs.writeFileSync(
+                    path.join(config.screenshotDir, "tool-adapter-run.json"),
+                    JSON.stringify(outcome, null, 2),
+                    "utf-8"
+                  );
+                } catch (e) {
+                  // **書けなくても実行は終わっている。** ここで投げると
+                  // 「どこまで進んだか」の報告まで巻き添えで消える
+                  onLog(`[ToolAdapters] 結果を控えられませんでした: ${e}`, "error");
+                }
+                // 申告と観測の突き合わせを溜める（D26）。**履歴とは別**
+                recordToolAdapterOutcome(outcome);
+              }
+            }
             returnValue = outcome;
 
             // ★**途中で落ちたらジョブも失敗にする。** 「3つまで適用した」は

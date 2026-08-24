@@ -54,8 +54,17 @@ const typeIdSchema = z
   .min(1)
   // **単純名は受け付けない**（`"Ns.Type, Asm"` の形）。単純名が衝突している
   // Componentが3組7件あり、先勝ちで引くと別のツールの型を掴む（findings F6）
-  .refine((v) => v.includes(","), {
-    message: 'typeId must be "Namespace.Type, AssemblyName"',
+  //
+  // ★**「カンマを含む」だけでは足りない**（レビュー指摘7）。`","` の1文字でも
+  //   通っていて、カタログを作る前は `unverified` → `state: "ok"` になるので
+  //   **明らかに壊れたtypeIdが実行に進んでいた**。Unity側が名乗る形は
+  //   `FullName + ", " + Assembly.GetName().Name`（`UnibridgeCatalog.cs`）で
+  //   カンマは1つだけなので、**両側が空でないカンマ1つ**まで絞る
+  .refine((v) => {
+    const parts = v.split(",");
+    return parts.length === 2 && parts[0].trim().length > 0 && parts[1].trim().length > 0;
+  }, {
+    message: 'typeId must be "Namespace.Type, AssemblyName" (exactly one comma, neither side empty)',
   });
 
 const stepSchema = z.discriminatedUnion("op", [
@@ -216,13 +225,36 @@ type Catalogs = {
   menuItems: Map<string, string> | null;
 };
 
-/** 1回の一覧要求のあいだ使い回す（ファイルを何度も読まないため） */
+/**
+ * 1回の一覧要求のあいだ使い回す（ファイルを何度も読まないため）。
+ *
+ * ★**中身の形まで確かめる**（レビュー指摘2）。`readCatalog` は壊れたJSONを
+ *   nullに落とすが、**JSONとしては正しいが形が違う**もの
+ *   （`{"ok":false,"error":"…"}`、`{}`、別の版の形式、ユーザーが手で置いたもの）は
+ *   素通りして `types.map` で落ちていた。実測: `TypeError: Cannot read
+ *   properties of undefined (reading 'map')` が routes まで抜けて500になり、
+ *   **レシピが画面から1件残らず消える**。原因はカタログ側なのに、
+ *   ユーザーはレシピを疑うことになる。
+ *
+ *   形が違うものは「確かめていない」（null）として扱う。**「無い」と言うより
+ *   正しい**——実際、確かめられていないのだから。
+ */
 function loadCatalogs(): Catalogs {
   const types = readCatalog<ComponentTypeCatalog>("component-types.json");
   const menus = readCatalog<MenuItemCatalog>("menu-items.json");
+  const typeList = Array.isArray(types?.types) ? types.types : null;
+  const menuList = Array.isArray(menus?.items) ? menus.items : null;
   return {
-    componentTypes: types ? new Set(types.types.map((t) => t.id)) : null,
-    menuItems: menus ? new Map(menus.items.map((m) => [m.path, m.method])) : null,
+    componentTypes: typeList
+      ? new Set(typeList.map((t) => String(t?.id ?? "")).filter((id) => id.length > 0))
+      : null,
+    menuItems: menuList
+      ? new Map(
+          menuList
+            .filter((m) => typeof m?.path === "string" && typeof m?.method === "string")
+            .map((m) => [m.path, m.method])
+        )
+      : null,
   };
 }
 
@@ -286,19 +318,26 @@ function resolveRefs(steps: ToolAdapterStep[], catalogs: Catalogs): ToolAdapterR
 function locateJsonError(
   raw: string,
   message: string
-): { line: number; column: number; approximate: boolean } {
-  const lineCol = /line (\d+) column (\d+)/.exec(message);
+): { line: number; lineEnd: number; column: number; approximate: boolean } {
+  // ★**アンカーする。** ここを素の `/position (\d+)/` にしていたら、
+  //   **ファイル本文に入っている数字**を拾って位置として断定する。
+  //   実測: `["position 12",tru]` は、短いのでV8がファイル全体を文面に埋め込み、
+  //   本文の `12` を位置として `approximate: false` で返していた（レビュー指摘11）。
+  //   V8の言い方は `… in JSON at position 53 (line 4 column 1)` で固定なので、
+  //   **前置きごと**照合すれば本文とは衝突しない
+  const lineCol = /in JSON at position \d+ \(line (\d+) column (\d+)\)/.exec(message);
   if (lineCol) {
-    return { line: Number(lineCol[1]), column: Number(lineCol[2]), approximate: false };
+    const line = Number(lineCol[1]);
+    return { line, lineEnd: line, column: Number(lineCol[2]), approximate: false };
   }
 
-  const pos = /position (\d+)/.exec(message);
+  const pos = /in JSON at position (\d+)/.exec(message);
   if (pos) {
     const offset = Math.min(Number(pos[1]), raw.length);
     const before = raw.slice(0, offset);
     const line = before.split("\n").length;
     const column = offset - before.lastIndexOf("\n");
-    return { line, column, approximate: false };
+    return { line, lineEnd: line, column, approximate: false };
   }
 
   // ★V8のメッセージには**位置を言わない種類がある**（F38-8で実測）。
@@ -317,11 +356,19 @@ function locateJsonError(
       .replace(/"$/, "");
     const at = excerpt.length > 0 ? raw.indexOf(excerpt) : -1;
     if (at >= 0) {
-      return { line: raw.slice(0, at).split("\n").length, column: 0, approximate: true };
+      // ★**窓の端を「その1行」として言わない。** 抜粋は誤りを**跨ぐ**窓なので、
+      //   先頭で数えれば1行手前、末尾で数えれば1行後ろを指す
+      //   （実測: `]` が8行目のファイルで、先頭なら7・末尾なら9）。
+      //   どちらも嘘になるので、**分かっているとおり範囲で返す**。
+      //   直したい文字（末尾カンマなど）は落ちた場所の少し手前にあることが多く、
+      //   範囲ならそれも含まれる
+      const line = raw.slice(0, at).split("\n").length;
+      const lineEnd = raw.slice(0, at + excerpt.length).split("\n").length;
+      return { line, lineEnd, column: 0, approximate: true };
     }
   }
 
-  return { line: 0, column: 0, approximate: false };
+  return { line: 0, lineEnd: 0, column: 0, approximate: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -342,25 +389,41 @@ function emptyEntry(id: string, file: string): ToolAdapterEntry {
     issues: [],
     versionMismatch: false,
     foundSchemaVersion: 0,
+    foundSchemaVersionText: "",
     errorLine: 0,
+    errorLineEnd: 0,
     errorColumn: 0,
     errorApproximate: false,
+    readError: false,
     parseMessage: "",
   };
 }
 
 function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
-  const id = path.basename(file, ".json");
+  const id = path.basename(file, path.extname(file));
   const entry = emptyEntry(id, path.basename(file));
 
   let raw: string;
   try {
     raw = fs.readFileSync(file, "utf-8");
   } catch (e) {
+    // ★**「読めなかった」を「JSONが壊れている」と言わない**（レビュー指摘4）。
+    //   権限が無い・ディレクトリだった・リンクが循環している場合、
+    //   JSONは1文字も読んでいないのに画面には「JSONが壊れています」と出て、
+    //   ユーザーはエディタで赤線を探し続けることになる。
+    //   ディレクトリ側では既にENOENTとそれ以外を分けているのに、
+    //   ファイル側では分けていなかった（同じファイルの中の不整合）
     entry.state = "parse-error";
-    entry.parseMessage = String(e);
+    entry.readError = true;
+    entry.parseMessage = e instanceof Error ? e.message : String(e);
     return entry;
   }
+
+  // ★**BOMを剥がす**（レビュー指摘9）。Windowsのメモ帳・PowerShellの `Out-File`
+  //   などが付ける。剥がさないと `Unexpected token '\uFEFF'` になり、
+  //   **目に見えない文字**についての英語エラーが出る。1行目を見ても何も
+  //   間違っていないので、書いた本人が唯一のデバッガという前提では詰む
+  if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
 
   let parsed: unknown;
   try {
@@ -371,6 +434,7 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
     entry.state = "parse-error";
     entry.parseMessage = message;
     entry.errorLine = at.line;
+    entry.errorLineEnd = at.lineEnd;
     entry.errorColumn = at.column;
     entry.errorApproximate = at.approximate;
     return entry;
@@ -379,13 +443,42 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
   // 版だけ先に見る。**版が違う時に他のissueを並べない**——
   // 別の版のフィールドを今の版の目で読んだ文句が数十行出ても、
   // 本当の理由（版が違う）が埋もれるだけ
+  //
+  // ★**数値のときだけ見ていた**（レビュー指摘6）。`"schemaVersion": "2"` と
+  //   引用符付きで書くのは手書きJSONのよくあるtypoなのに、先読みを素通りして
+  //   `versionMismatch` が立たず、画面は版違いの文言に入らなかった。
+  //   **型を問わず「1でない値が書いてある」なら版違い**として扱う
+  const hasVersion =
+    typeof parsed === "object" && parsed !== null && "schemaVersion" in parsed;
   const version = (parsed as { schemaVersion?: unknown })?.schemaVersion;
-  if (typeof version === "number" && version !== SUPPORTED_SCHEMA_VERSION) {
+
+  // ★**「書いていない」と「違う版を書いた」を分ける**（レビュー指摘6）。
+  //   zodの `z.literal` は欠けているものも「値が違う」として扱うので、
+  //   放っておくと `schemaVersion` が無いレシピに「1であるべきです」と出る。
+  //   このファイルは `invalid_type` で「無い／型が違う」を分けているのに、
+  //   **いちばん最初に書くフィールドにだけ効いていなかった**
+  if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) && !hasVersion) {
+    entry.state = "invalid";
+    entry.issues = [
+      {
+        path: "schemaVersion",
+        code: "tool_adapter_issue_required",
+        params: {},
+        message: "This field is missing.",
+      },
+    ];
+    return entry;
+  }
+
+  if (hasVersion && version !== SUPPORTED_SCHEMA_VERSION) {
     entry.state = "invalid";
     // ★**値ではなく旗で伝える。** `"schemaVersion": 0` は「版が違う」なのに
     //   値が0なので、値で判定する画面では**理由の無い行**になる
     entry.versionMismatch = true;
-    entry.foundSchemaVersion = version;
+    // 数値でないこともある（`"2"` など）。**画面には書いてあったものをそのまま見せる**
+    entry.foundSchemaVersion = typeof version === "number" ? version : 0;
+    entry.foundSchemaVersionText =
+      typeof version === "string" ? JSON.stringify(version) : String(version);
     return entry;
   }
 
@@ -487,7 +580,10 @@ export function listToolAdapters(): ToolAdapterCatalog {
   try {
     files = fs
       .readdirSync(dir)
-      .filter((f) => f.endsWith(".json"))
+      // ★**大文字小文字を区別しない**（レビュー指摘5）。`.JSON` で保存された
+      //   ファイルが、一覧にも `invalid` にも出ずに**完全に無音で消えていた**——
+      //   このモジュールがいちばん避けたい形（消えたことにすら気づけない）
+      .filter((f) => f.toLowerCase().endsWith(".json"))
       .sort();
   } catch (e) {
     // ★**「まだ無い」と「読めない」を分ける。**
@@ -504,11 +600,41 @@ export function listToolAdapters(): ToolAdapterCatalog {
   return base;
 }
 
+/**
+ * idが置き場の中の1ファイルを指しているか。
+ *
+ * ★**文字種のホワイトリストで縛らない**（レビュー指摘1）。
+ *   以前は `/^[A-Za-z0-9._-]+$/` だったので、
+ *   **日本語のファイル名・空白入りのファイル名が実行できなかった**——
+ *   しかも一覧には `state: "ok"` で出るので、
+ *   **目の前に映っているレシピに「見つかりません」と言う**形になっていた。
+ *   idはファイル名そのもの（宣言）なのに、ファイル名に隠れた制約を課していた。
+ *
+ *   守りたいのは「置き場の外へ出られないこと」だけなので、それを直接見る:
+ *   区切り文字を含まないこと＋繋いだ先が置き場の直下であること。
+ *   `..` も `/` も `\` も、この2つで落ちる。
+ */
+function resolveAdapterFile(id: string): string | null {
+  if (id.length === 0 || id.length > 200) return null;
+  // 区切りと、パスとして特別な意味を持つものを弾く（`.` 単体・`..` を含む）
+  if (id.includes("/") || id.includes("\\") || id.includes("\0")) return null;
+  if (id === "." || id === ".." || id.startsWith("..")) return null;
+
+  const dir = adaptersDir();
+  const file = path.resolve(dir, `${id}.json`);
+  // **繋いだ結果が置き場の直下でなければ拒む**（記号の並びを数えるより確実）
+  if (path.dirname(file) !== path.resolve(dir)) return null;
+  return file;
+}
+
 /** 1件を引く。**実行の直前にもう一度読む**（一覧を見てから編集されているかもしれない） */
 export function getToolAdapter(id: string): ToolAdapterEntry | null {
-  // idをそのままパスに繋がない。`../` で外へ出られる
-  if (!/^[A-Za-z0-9._-]+$/.test(id) || id.includes("..")) return null;
-  const file = path.join(adaptersDir(), `${id}.json`);
+  // ★一覧を先に開いていなくても引けるようにする（レビュー指摘12）。
+  //   置き場を作るのが `listToolAdapters` 側にしか無かったので、
+  //   起動直後にAPIを直に叩くと**配布レシピすら「見つかりません」**になっていた
+  ensureToolData();
+  const file = resolveAdapterFile(id);
+  if (!file) return null;
   if (!fs.existsSync(file)) return null;
   return readOne(file, loadCatalogs());
 }
@@ -523,6 +649,15 @@ export function getToolAdapter(id: string): ToolAdapterEntry | null {
  */
 export function adapterWritesScene(id: string): boolean {
   const entry = getToolAdapter(id);
-  if (!entry || entry.steps.length === 0) return false;
+  // ★**読めなかったら控えを取る側に倒す**（レビュー指摘3）。
+  //   以前は `false`（控えを取らない）に倒していたが、ここが呼ばれるのは
+  //   **これから書き込む直前**で、しかも実行器は同じファイルを別途もう一度読む。
+  //   ユーザーがちょうど保存中でこちらだけが読めなかった場合、
+  //   **巻き戻せない実行が1回できあがる**。
+  //   余計に控えを取っても、前後のsha256が同じ記録が1件増えるだけで済む
+  if (!entry) return true;
+  // 形が通っていない（`invalid` / `parse-error`）ものは `steps` を根拠にしない
+  if (entry.state !== "ok" && entry.state !== "unresolved") return true;
+  if (entry.steps.length === 0) return true;
   return stepsWriteScene(entry.steps);
 }

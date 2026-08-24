@@ -5,6 +5,7 @@ import { CodedError } from "../api-errors.js";
 import { runUnityJob } from "../unity/process.js";
 import type { OnLog } from "../logs/bus.js";
 import { getToolAdapter } from "./adapters.js";
+import { recordMenuOutcome } from "../menus/outcomes.js";
 import type {
   EditorMode,
   MenuRunResult,
@@ -90,10 +91,50 @@ function firstLine(message: string): string {
   return stripped.length > 300 ? `${stripped.slice(0, 300)}…` : stripped;
 }
 
-/** `stale_view:` の前置きはC#側との取り決め（`UnibridgeComponents.cs`） */
+/**
+ * その失敗がUnityまで届いたものか。
+ *
+ * 届いた失敗は常駐かspawnが必ずこの前置きを付ける
+ * （`unity/daemon.ts` / `unity/process.ts`）。付いていないものは、
+ * **こちら側**（ファイル書き込み・ログ・引数の組み立て）で落ちている。
+ * 判定を外しても意味が反転するだけで済むよう、**より安全な方**
+ * （＝「こちらで落ちた」と言う）に倒れる形にしてある。
+ */
+function reachedUnity(message: string): boolean {
+  return /Unity failed to run the operation|stale_view:|\[UnibridgeTools\]/.test(message);
+}
+
+/**
+ * メニュー実行が実測して返した観測を、レシピ全体の結果へ足す（D26）。
+ *
+ * ★**増えた方だけでなく、減った方も拾う。** 以前は `createdAssets` と
+ * `addedSceneRoots` しか読んでおらず、`deletedAssets` / `removedSceneRoots` を
+ * 捨てていた。単発のメニュー実行の画面では出しているので、
+ * **同じ項目をレシピ経由で叩いた時だけ黙る**という形になっていた。
+ * 消えたアセットは履歴では戻せないので、ここで言わないとどこにも残らない。
+ */
+function absorbObservations(result: ToolAdapterRunResult, run: MenuRunResult): void {
+  result.createdAssets.push(...(run.createdAssets ?? []));
+  result.deletedAssets.push(...(run.deletedAssets ?? []));
+  result.addedSceneRoots.push(...((run.addedSceneRoots ?? []) as SceneRootRef[]));
+  result.removedSceneRoots.push(...((run.removedSceneRoots ?? []) as SceneRootRef[]));
+  result.playModeEntered = result.playModeEntered || run.playModeEntered === true;
+}
+
+/**
+ * `stale_view:` の前置きはC#側との取り決め（`UnibridgeComponents.cs`）。
+ *
+ * ★**Unityが言った中身を捨てない**（レビュー指摘9）。以前は `{}` で投げていたので、
+ *   `componentIndex 4 は X のはずでしたが、現在は Y です` という**唯一の手がかり**が
+ *   `failureMessage` からも消えていた（`CodedError` は message を英文で上書きする）。
+ *   しかも汎用の文言は「一覧を取り直してからやり直してください」で、
+ *   レシピの添字は画面の一覧ではなく**同じ実行の中で採れたもの**なので、
+ *   その助言は実行できない。**レシピ用の言い方**で、中身を添えて投げる。
+ */
 function mapStaleView(e: unknown): never {
   if (e instanceof Error && e.message.includes("stale_view:")) {
-    throw new CodedError("stale_view", {});
+    const detail = e.message.slice(e.message.indexOf("stale_view:") + "stale_view:".length).trim();
+    throw new CodedError("tool_adapter_stale_index", { detail: firstLine(detail) });
   }
   throw e;
 }
@@ -140,7 +181,9 @@ export async function runToolAdapter(
     completedSteps: 0,
     failedStep: -1,
     createdAssets: [],
+    deletedAssets: [],
     addedSceneRoots: [],
+    removedSceneRoots: [],
     playModeEntered: false,
     exceededDeclaration: false,
     elapsedMs: 0,
@@ -150,6 +193,18 @@ export async function runToolAdapter(
   const addedIndex = new Map<number, { index: number; typeId: string }>();
 
   const sceneArgs = options.scenePath ? ["-scenePath", options.scenePath] : [];
+
+  // ステップを跨いで持ち回る入れ物（`indexTrustBroken` を書き換えるため1つにする）
+  const ctx: StepContext = {
+    options,
+    sceneArgs,
+    addedIndex,
+    indexTrustBroken: false,
+    // ステップごとに差し替える
+    stepResult: null as unknown as ToolAdapterStepResult,
+    result,
+    onLog,
+  };
 
   for (const [index, step] of adapter.steps.entries()) {
     const stepStarted = Date.now();
@@ -166,14 +221,8 @@ export async function runToolAdapter(
     };
 
     try {
-      await runStep(step, index, {
-        options,
-        sceneArgs,
-        addedIndex,
-        stepResult,
-        result,
-        onLog,
-      });
+      ctx.stepResult = stepResult;
+      await runStep(step, index, ctx);
       stepResult.ok = true;
       result.completedSteps++;
     } catch (e) {
@@ -189,7 +238,17 @@ export async function runToolAdapter(
         //   `Unity failed to run the operation: [Error] …` と英語で出ていた。
         //   Unityが言っている中身自体は訳せない（C#が組み立てた文字列）ので、
         //   **枠だけを日本語にして、中身はそのまま見せる**。
-        stepResult.failureCode = "tool_adapter_step_unity_failed";
+        //
+        // ★ただし**Unityに届く前に落ちたものを「Unityの中で」と言わない**
+        //   （レビュー指摘5）。同じtryの中に、ディスクへの書き込み
+        //   （`edits.json`）とログ（Redis）がある。ENOSPC・EACCESで落ちたのに
+        //   「Unityの中で失敗しました」と出ると、**次に調べる場所を間違える**
+        //   （Unityのログを見に行っても何も無い）。
+        //   `shared/index.d.ts` の「呼べなかったと、呼んだが落ちたを分ける」の、
+        //   レシピ層での同じ話
+        stepResult.failureCode = reachedUnity(stepResult.failureMessage)
+          ? "tool_adapter_step_unity_failed"
+          : "tool_adapter_step_local_failed";
         stepResult.failureParams = {
           step: index + 1,
           op: step.op,
@@ -242,6 +301,14 @@ type StepContext = {
   options: AdapterRunOptions;
   sceneArgs: string[];
   addedIndex: Map<number, { index: number; typeId: string }>;
+  /**
+   * ★**メニュー実行を1つでも通したか。**
+   *
+   * 通った後の `componentIndex` は信用できない（メニューが何をするかは
+   * 事前に分からず、コンポーネントが消えれば並びが繰り上がる）。
+   * 立ったら後続の `set-property` は走らせず、理由を言って止める。
+   */
+  indexTrustBroken: boolean;
   stepResult: ToolAdapterStepResult;
   result: ToolAdapterRunResult;
   onLog: OnLog;
@@ -270,6 +337,13 @@ async function runStep(step: ToolAdapterStep, index: number, ctx: StepContext): 
       // **Unityが返した型IDを使う**（レシピに書かれた文字列ではなく）。
       // 次のステップの `expectedTypeId` はUnityが名乗ったものと一致していないと
       // 意味が無い（表記ゆれで自分の照合を素通りさせない）
+      // ★Unityが `-1` を返しうる（一覧に見つからなかった場合）。
+      //   そのまま覚えると、後続の `set-property` が「範囲外」として
+      //   `stale_view` になり、**画面には「一覧を取り直してください」という
+      //   実行できない助言**が出る。ここで止めた方が理由が読める
+      if (!Number.isInteger(added.newComponentIndex) || added.newComponentIndex < 0) {
+        throw new CodedError("tool_adapter_step_no_result", { step: index + 1, op: step.op });
+      }
       ctx.addedIndex.set(index, {
         index: added.newComponentIndex,
         typeId: added.componentTypeId || step.typeId,
@@ -278,6 +352,15 @@ async function runStep(step: ToolAdapterStep, index: number, ctx: StepContext): 
     }
 
     case "set-property": {
+      // ★**メニュー実行を跨いだ添字は信用しない**（レビュー指摘4）。
+      //   D24（添字と一緒に型を送る）は「型が違えば止まる」までしか保証できない。
+      //   同じ型を2枚足したレシピでメニューが前方の1枚を消すと、並びが繰り上がって
+      //   **型は一致したまま別のコンポーネントを指す**——`[DisallowMultipleComponent]`
+      //   は普遍ではないので「型で指す」を却下したはずが、そこへ退化する。
+      //   メニューが何をするかは事前に分からない以上、跨いだ時点で覚えた添字を捨てる
+      if (ctx.indexTrustBroken) {
+        throw new CodedError("tool_adapter_index_untrusted", { step: index + 1 });
+      }
       const source = ctx.addedIndex.get(step.componentFromStep);
       if (!source) {
         // スキーマ検証で弾いてあるので、ここに来るのは実装の穴
@@ -326,28 +409,63 @@ async function runStep(step: ToolAdapterStep, index: number, ctx: StepContext): 
       clearResult("menu-run.json");
       await ctx.onLog(`[ToolAdapters] ステップ${index + 1}: ${step.menuPath} を実行します`);
 
-      await runUnityJob(
-        {
-          executeMethod: "UnibridgeTools.RunMenuItem",
-          extraArgs: [
-            "-menuPath", step.menuPath,
-            "-expectedMethod", step.expectedMethod,
-            ...(ctx.options.targetId ? ["-targetId", ctx.options.targetId] : []),
-            ...ctx.sceneArgs,
-          ],
-        },
-        ctx.onLog
-      ).catch(mapStaleView);
+      try {
+        await runUnityJob(
+          {
+            executeMethod: "UnibridgeTools.RunMenuItem",
+            extraArgs: [
+              "-menuPath", step.menuPath,
+              "-expectedMethod", step.expectedMethod,
+              ...(ctx.options.targetId ? ["-targetId", ctx.options.targetId] : []),
+              ...ctx.sceneArgs,
+            ],
+          },
+          ctx.onLog
+        );
+      } catch (e) {
+        // ★**投げる前に観測を拾う。** 常駐が応答しなくなった・時間切れになった
+        //   経路は、`daemon.ts` が自分で「**届いた可能性がある処理は再試行しない**」
+        //   と書いているとおり、**メニューは実行された可能性が高い**。
+        //   ここで拾わないと `createdAssets` が空のままになり、画面は
+        //   「何も残っていない」という顔で止まる——実際には `Assets/` に
+        //   生成物が残っていることがある。
+        //   結果ファイルは呼ぶ前に消してあるので、在るなら今回のもの
+        const partial = readResult<MenuRunResult>("menu-run.json");
+        if (partial) {
+          absorbObservations(ctx.result, partial);
+          recordMenuOutcome(partial);
+        }
+        // 落ちた以上、この先の添字は信用できない（メニューは走った可能性がある）
+        ctx.indexTrustBroken = true;
+        mapStaleView(e);
+      }
 
       const run = readResult<MenuRunResult>("menu-run.json");
       if (!run) {
         throw new CodedError("tool_adapter_step_no_result", { step: index + 1, op: step.op });
       }
 
-      // **観測はここで拾う**（D26）。何が増えたかはUnityが実測して返している
-      ctx.result.createdAssets.push(...(run.createdAssets ?? []));
-      ctx.result.addedSceneRoots.push(...((run.addedSceneRoots ?? []) as SceneRootRef[]));
-      ctx.result.playModeEntered = ctx.result.playModeEntered || run.playModeEntered === true;
+      absorbObservations(ctx.result, run);
+      // ★**メニュー側の記録にも載せる**（レビュー指摘8）。以前はレシピ経由の
+      //   実行が `menus/outcomes.ts` に何も書かず、**レシピで初めて叩かれた
+      //   危険な項目が、メニューのパネルでは「未実行」のまま**警告なしで並んでいた。
+      //   D10''の記録は「次に押す前の判断材料」なので、入口が違っても同じ項目は
+      //   同じ観測に足す。レシピ側の記録（`adapter-outcomes.ts`）はidでキーを
+      //   持つので、こちらの穴は埋まらない
+      recordMenuOutcome(run);
+      // このステップから先、覚えている添字は信用できない（上の `set-property` 参照）
+      ctx.indexTrustBroken = true;
+
+      // ★**Play Modeに入ったらそこで止める。**
+      //   以前は測って持っているだけで、そのまま次のステップへ進んでいた。
+      //   Play Modeに入ると以降の編集は保存されない（`shared/index.d.ts` に
+      //   自分でそう書いてある）ので、**残らないと分かっている変更を
+      //   「適用しました」と報告する**ことになっていた。
+      //   実際、履歴側は「1バイトも書いていない」と言うので、
+      //   同じ実行について画面と履歴が反対のことを言う
+      if (ctx.result.playModeEntered) {
+        throw new CodedError("tool_adapter_play_mode", { step: index + 1 });
+      }
 
       // ★`returnValue` は成功を意味しない（findings F4）。例外が出ていたら止める
       if (run.hadErrors || run.failureCode) {

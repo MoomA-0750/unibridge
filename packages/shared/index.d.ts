@@ -668,10 +668,25 @@ export type ToolAdapterEntry = {
   versionMismatch: boolean;
   /** 読んだ `schemaVersion` の値（`versionMismatch` が true のときだけ意味がある） */
   foundSchemaVersion: number;
+  /**
+   * ★**書いてあったものをそのまま**（`"2"` のように数値でないこともある）。
+   *
+   * `foundSchemaVersion` は number なので、`"2"` と引用符付きで書かれた場合に
+   * 0 に潰れて「版は 0」という嘘になる。画面はこちらを優先して出す。
+   */
+  foundSchemaVersionText: string;
 
   // --- state が "parse-error" のとき ---
   /** `JSON.parse` の例外から拾った位置。取れなければ0 */
   errorLine: number;
+  /**
+   * ★位置が確かでないとき（`errorApproximate`）の**範囲の終わり**。
+   *
+   * 抜粋から場所を割り出す経路では、抜粋の窓が誤りを**跨いでいる**ので、
+   * 端のどちらを取っても1行ずれる。分かっているとおり範囲で出す。
+   * 確かなときは `errorLine` と同じ値。
+   */
+  errorLineEnd: number;
   errorColumn: number;
   /**
    * ★**行は分かったが、列は分からない**（F38-8）。
@@ -681,6 +696,13 @@ export type ToolAdapterEntry = {
    * 画面は「◯行目**のあたり**」と、確かでないことが分かる言い方にする。
    */
   errorApproximate: boolean;
+  /**
+   * ★**ファイルを読むことすらできなかった**（権限・ディレクトリ・I/O）。
+   *
+   * true のとき JSON は1文字も読んでいないので、画面は
+   * 「JSONが壊れています」と言ってはいけない（直す場所が違う）。
+   */
+  readError: boolean;
   parseMessage: string;
 };
 
@@ -771,8 +793,20 @@ export type ToolAdapterRunResult = {
 
   /** 実行で増えた `Assets`（`run-menu-item` があるときだけ埋まる）。**戻せない** */
   createdAssets: string[];
+  /**
+   * ★**メニュー実行が消したもの**（`MenuRunResult.deletedAssets`）。
+   *
+   * 以前は増えた方だけを拾っていて、**減った方を捨てていた**。
+   * 単発のメニュー実行では画面に出しているのに、
+   * 同じ項目をレシピ経由で叩いた時だけ黙る形になっていた。
+   * 消えたアセットは履歴の対象外（控えはシーン/Prefab 1ファイルだけ）なので、
+   * ここで言わないと**どこにも残らない**。
+   */
+  deletedAssets: string[];
   /** 実行で増えたシーンのルート */
   addedSceneRoots: SceneRootRef[];
+  /** メニュー実行で**消えた**シーンのルート。増えた方だけ見ない（同上） */
+  removedSceneRoots: SceneRootRef[];
   playModeEntered: boolean;
   /**
    * ★**申告より広く書き換えたか。** `declaredWrites` が `scene` なのに

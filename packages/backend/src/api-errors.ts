@@ -98,6 +98,10 @@ export type ApiErrorCode =
   | "tool_adapter_step_no_result"
   | "tool_adapter_step_failed"
   | "tool_adapter_step_unity_failed"
+  | "tool_adapter_step_local_failed"
+  | "tool_adapter_stale_index"
+  | "tool_adapter_index_untrusted"
+  | "tool_adapter_play_mode"
   | "tool_adapter_no_run_result"
   // レシピの書き方が違う理由（F38-5。**訳せる形で返す**ためのコード）
   | "tool_adapter_issue_required"
@@ -160,6 +164,21 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // コードが空で、画面に英語の一行がそのまま出ていた。
   // params.detail はUnityが言っている中身（訳せないのでそのまま運ぶ）
   tool_adapter_step_unity_failed: "Step {step} ({op}) failed inside Unity: {detail}",
+  // ★メニュー実行を跨ぐと componentIndex が信用できない。**黙って別の
+  // コンポーネントに書き込むより止める**（同じ型が2枚あると型の照合も素通りする）
+  // ★Unityへ届く前に落ちた（ファイル書き込み・ログ等）。**Unityのログを見に
+  // 行かせない**ためにコードを分けている
+  tool_adapter_step_local_failed:
+    "Step {step} ({op}) failed before it reached Unity: {detail}",
+  // ★レシピの中で添字がずれた。**汎用の `stale_view` を使い回さない**——
+  // あちらの「一覧を取り直して」はレシピでは実行できない助言になる
+  tool_adapter_stale_index:
+    "The component moved while this recipe was running, so the step was refused before it could write to the wrong one: {detail}",
+  tool_adapter_index_untrusted:
+    "Step {step} cannot run: a menu item ran earlier in this recipe, so the component positions recorded before it can no longer be trusted. Split the recipe, or set the properties before running the menu item.",
+  // ★Play Modeに入ると以降の編集は保存されない。**残らない変更を「適用した」と言わない**
+  tool_adapter_play_mode:
+    "Stopped at step {step}: Unity entered Play Mode, so any further edits would not be saved.",
   // ステップ個別の失敗とは別。**まだ一度も走っていない**（差し込む値が無い）。
   // `tool_adapter_step_no_result` を流用すると {step}/{op} が埋まらないまま画面に出る
   tool_adapter_no_run_result: "No recipe has been run yet.",

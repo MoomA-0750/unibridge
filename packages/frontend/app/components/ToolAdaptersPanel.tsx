@@ -79,6 +79,16 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
   const { tCode } = useLocale();
 
   if (entry.state === "parse-error") {
+    // ★**「読めなかった」と「JSONが壊れている」を分ける**（レビュー指摘4）。
+    //   権限が無い・ディレクトリだった場合、JSONは1文字も読んでいない。
+    //   「壊れています」と出すと、ユーザーはエディタで赤線を探し続ける
+    if (entry.readError) {
+      return (
+        <p className={styles.menuResultBad}>
+          {t("adapters.why_unreadable", { file: entry.file, detail: entry.parseMessage })}
+        </p>
+      );
+    }
     // ★**分かっている粒度で言う**（F38-8）。V8は位置を言わないことがあり、
     //   そのときbackendは抜粋を探して**行だけ**突き止めている。
     //   列まで分かったふりをせず、「あたり」と言って原文も添える
@@ -90,11 +100,19 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
             column: entry.errorColumn,
           })
         : entry.errorLine > 0
-          ? t("adapters.why_parse_near", {
-              file: entry.file,
-              line: entry.errorLine,
-              detail: entry.parseMessage,
-            })
+          ? // 範囲で分かっているなら範囲で言う（1行に潰すとどちらかが嘘になる）
+            entry.errorLineEnd > entry.errorLine
+            ? t("adapters.why_parse_between", {
+                file: entry.file,
+                line: entry.errorLine,
+                lineEnd: entry.errorLineEnd,
+                detail: entry.parseMessage,
+              })
+            : t("adapters.why_parse_near", {
+                file: entry.file,
+                line: entry.errorLine,
+                detail: entry.parseMessage,
+              })
           : t("adapters.why_parse", { file: entry.file, detail: entry.parseMessage });
     return <p className={styles.menuResultBad}>{why}</p>;
   }
@@ -108,7 +126,11 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
     if (entry.versionMismatch) {
       return (
         <p className={styles.menuResultBad}>
-          {t("adapters.why_version", { found: entry.foundSchemaVersion })}
+          {/* **書いてあったものをそのまま見せる。** `"2"` のように数値でない
+              ことがあり、数値の欄だけで出すと「版は 0」という嘘になる */}
+          {t("adapters.why_version", {
+            found: entry.foundSchemaVersionText || entry.foundSchemaVersion,
+          })}
         </p>
       );
     }
@@ -250,6 +272,26 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
           {/* 生成物は履歴の対象外。**戻せるふりをしない** */}
           <p className={styles.menuResultFootnote}>{t("adapters.result_assets_not_revertable")}</p>
         </>
+      )}
+
+      {/* ★**消えたものも言う。** 以前は増えた方だけを拾っていて、
+          メニューがAssetsから消したファイルはどこにも出なかった。
+          消えたアセットは履歴では戻せないので、ここで言わないと痕跡が残らない */}
+      {result.deletedAssets.length > 0 && (
+        <>
+          <p className={styles.menuResultBad}>
+            {t("adapters.result_deleted_assets", { paths: result.deletedAssets.join(", ") })}
+          </p>
+          <p className={styles.menuResultFootnote}>{t("adapters.result_assets_not_revertable")}</p>
+        </>
+      )}
+
+      {result.removedSceneRoots.length > 0 && (
+        <p className={styles.menuResultBad}>
+          {t("adapters.result_removed_roots", {
+            names: result.removedSceneRoots.map((r) => r.name).join(", "),
+          })}
+        </p>
       )}
 
       {/* ★測って持っているのに出していなかった。増えたルートは
