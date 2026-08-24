@@ -925,6 +925,9 @@ public static partial class UnibridgeTools
         {
             case "MouseDown":   type = EventType.MouseDown;   break;
             case "MouseUp":     type = EventType.MouseUp;     break;
+            // ★`MouseMove` は**受け取られない**（F34-2）。IMGUIの窓は
+            //   `wantsMouseMove` を立てないとこれを見ないため、送っても
+            //   `used=false` で絵も変わらない。白名簿には残すが、当てにしない
             case "MouseMove":   type = EventType.MouseMove;   break;
             case "MouseDrag":   type = EventType.MouseDrag;   break;
             case "ScrollWheel": type = EventType.ScrollWheel; break;
@@ -962,7 +965,16 @@ public static partial class UnibridgeTools
                 e.keyCode = kc;
             }
             // IMGUIのテキスト欄が見るのは `keyCode` ではなく **`character`** のほう。
-            // 文字を打つときは `key` を空にして `character` だけ送る
+            // 文字を打つときは `key` を空にして `character` だけ送る。
+            //
+            // ★裏取り済み（F34-3）。名前欄に `character:"Z"` を2回送ると `ZZ` に
+            //   なり、同じ場所へ `key:"Y"`（`character` 無し）を送っても**絵は
+            //   1ドットも変わらなかった**。なお `used` は後者でも `true` を返す
+            //   ので、**打てたかどうかの判定には使えない**（F32-4と同じ罠）。
+            //
+            // ★テキスト欄をクリックすると**中身が全選択される**。そこへ1文字目を
+            //   打つと元の値は消える（`Plum` → `Z`）。足したいなら先に `End` を
+            //   送るなどして選択を解くこと
             if (!string.IsNullOrEmpty(spec.character))
                 e.character = spec.character[0];
         }

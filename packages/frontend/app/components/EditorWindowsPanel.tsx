@@ -80,6 +80,28 @@ function pointFromClick(
   };
 }
 
+/**
+ * 転がす量を**窓の高さから決める**。
+ *
+ * `ScrollWheel` の `deltaY` は「行数」ではなく独自の単位で、実測では
+ * **1 あたり約18点**動いた（460x400の窓で `deltaY:3` → 54点、Unity 2022.3.22f1）。
+ * 400点の窓で1回54点は窓の1/8ほどしかなく、長いインスペクタを下まで見るのに
+ * 10回近く押すことになる。**一度に見えている高さの8割**動かす。
+ *
+ * ★大きすぎても安全なことは実測済み（`deltaY:30` は下端で止まり、
+ *   行き過ぎて余白が出ることは無かった）。だから端数は切り上げでよい。
+ */
+function scrollBy(meta: EditorWindowCaptureMeta, dir: 1 | -1) {
+  const POINTS_PER_UNIT = 18;
+  const step = Math.max(1, Math.round((meta.height * 0.8) / POINTS_PER_UNIT));
+  return {
+    type: "ScrollWheel" as const,
+    x: meta.width / 2,
+    y: meta.height / 2,
+    deltaY: step * dir,
+  };
+}
+
 export function EditorWindowsPanel() {
   const t = useT();
 
@@ -444,16 +466,7 @@ export function EditorWindowsPanel() {
                 type="button"
                 className={styles.inspectorMinorButton}
                 disabled={busy !== null}
-                onClick={() =>
-                  void press([
-                    {
-                      type: "ScrollWheel",
-                      x: shot.meta!.width / 2,
-                      y: shot.meta!.height / 2,
-                      deltaY: -3,
-                    },
-                  ])
-                }
+                onClick={() => void press([scrollBy(shot.meta!, -1)])}
               >
                 {t("editor_windows.scroll_up")}
               </button>
@@ -461,16 +474,7 @@ export function EditorWindowsPanel() {
                 type="button"
                 className={styles.inspectorMinorButton}
                 disabled={busy !== null}
-                onClick={() =>
-                  void press([
-                    {
-                      type: "ScrollWheel",
-                      x: shot.meta!.width / 2,
-                      y: shot.meta!.height / 2,
-                      deltaY: 3,
-                    },
-                  ])
-                }
+                onClick={() => void press([scrollBy(shot.meta!, 1)])}
               >
                 {t("editor_windows.scroll_down")}
               </button>
