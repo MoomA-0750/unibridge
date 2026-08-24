@@ -96,7 +96,8 @@ export type ApiErrorCode =
   | "tool_adapter_not_found"
   | "tool_adapter_not_runnable"
   | "tool_adapter_step_no_result"
-  | "tool_adapter_step_failed";
+  | "tool_adapter_step_failed"
+  | "tool_adapter_no_run_result";
 
 export type ApiErrorParams = Record<string, string | number>;
 
@@ -142,6 +143,9 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   tool_adapter_step_no_result: "Step {step} ({op}) returned no result from Unity.",
   // 呼べたが、その中で失敗していた（メニュー実行の例外など）
   tool_adapter_step_failed: "Step {step} failed: {menuPath} ({reason})",
+  // ステップ個別の失敗とは別。**まだ一度も走っていない**（差し込む値が無い）。
+  // `tool_adapter_step_no_result` を流用すると {step}/{op} が埋まらないまま画面に出る
+  tool_adapter_no_run_result: "No recipe has been run yet.",
   project_not_selected: "No project is selected",
   project_not_found: "Project not found",
   project_not_open: "The project is not open",

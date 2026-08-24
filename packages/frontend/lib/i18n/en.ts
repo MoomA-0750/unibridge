@@ -1095,9 +1095,19 @@ export const en: Record<keyof typeof ja, string> = {
   "adapters.blocked_unsaved":
     "You have unsaved edits. This recipe adds components, so save them first",
   "adapters.job_failed": "The recipe failed to run",
+  "adapters.loading": "Reading recipes…",
+  "adapters.dir_unreadable":
+    "The recipe folder could not be read ({dir}). This is not \"none placed yet\" — " +
+    "it could not be reached: {detail}",
+  "adapters.no_match": "No matching recipes",
+  "adapters.mode": "Current mode: {mode} (the warnings below are records from this mode)",
   "adapters.writes_none": "Declared: writes nothing",
   "adapters.writes_scene": "Declared: writes the scene",
   "adapters.writes_assets": "Declared: may create assets",
+  // For use inside a sentence (the badge wording starts with "Declared: ")
+  "adapters.writes_word_none": "writes nothing",
+  "adapters.writes_word_scene": "writes the scene",
+  "adapters.writes_word_assets": "may create assets",
   "adapters.state_unresolved": "Not usable in this project",
   "adapters.state_invalid": "Written incorrectly",
   "adapters.state_parse-error": "Broken JSON",
@@ -1109,6 +1119,9 @@ export const en: Record<keyof typeof ja, string> = {
     "Rewrite the recipe or update unibridge",
   "adapters.why_parse_at": "{file} stops being valid JSON at line {line}, column {column}",
   "adapters.why_parse": "{file} could not be read as JSON: {detail}",
+  "adapters.why_unresolved_also_unverified":
+    "This recipe also has {count} reference(s) that have not been checked " +
+    "(the catalogs were never built — it does not mean they are missing)",
   "adapters.unverified": "{count} unverified",
   "adapters.unverified_hint":
     "The component and menu catalogs have not been built yet, so whether what this " +
@@ -1127,6 +1140,7 @@ export const en: Record<keyof typeof ja, string> = {
   "adapters.result_exceeded":
     "This recipe declared \"{declared}\", but it actually wrote more than that",
   "adapters.result_created_assets": "Created under Assets: {paths}",
+  "adapters.result_added_roots": "New scene roots: {names}",
   "adapters.result_assets_not_revertable":
     "Assets created here are outside the history. Delete them yourself if you want them gone",
   "adapters.result_play_mode": "Play Mode was entered. Edits made now will not be saved",
@@ -1135,4 +1149,5 @@ export const en: Record<keyof typeof ja, string> = {
     "The recipe {id} cannot be run right now ({state}). Check the list for the reason",
   "error.tool_adapter_step_no_result": "Step {step} ({op}) returned no result from Unity",
   "error.tool_adapter_step_failed": "Step {step} failed: {menuPath} ({reason})",
+  "error.tool_adapter_no_run_result": "No recipe has been run yet",
 };

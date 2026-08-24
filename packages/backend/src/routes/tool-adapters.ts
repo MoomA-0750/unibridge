@@ -35,12 +35,21 @@ toolAdaptersRouter.get("/outcomes", (c) =>
 /**
  * 直近の実行結果。
  *
- * ジョブの戻り値としても返るが、**画面を開き直した後にも読めるように**
- * ファイルにも残す（メニュー実行の `menu-run.json` と同じ形）。
+ * ★**失敗したレシピの結果を読む唯一の経路**（F35-8）。
+ *   `routes/jobs.ts` はジョブが `completed` のときしか `returnvalue` を渡さない
+ *   （BullMQ自体、例外を投げたジョブの戻り値を残さない）ので、
+ *   途中で落ちたレシピの「どこまで進んだか」はここからしか取れない。
+ *   だから `jobs/worker.ts` は **throw する前に**このファイルを書いている。
+ *   順序を入れ替えると静かに壊れる。
+ *
+ * 画面はここを**実行が失敗した直後にだけ**読み、`jobId` が自分のものか
+ * 確かめてから出す（確かめないと前回の成功が今回の結果として出る＝F35-10）。
+ * 「開き直した後にも読める」ようには**していない**——どのジョブのものか
+ * 分からない結果を画面に置くと、今の操作の結果に見えるため。
  */
 toolAdaptersRouter.get("/run-result", (c) => {
   const file = path.join(config.screenshotDir, "tool-adapter-run.json");
-  if (!fs.existsSync(file)) return c.json(apiError("tool_adapter_step_no_result"), 404);
+  if (!fs.existsSync(file)) return c.json(apiError("tool_adapter_no_run_result"), 404);
   try {
     return c.json(JSON.parse(fs.readFileSync(file, "utf-8")) as ToolAdapterRunResult);
   } catch (e) {

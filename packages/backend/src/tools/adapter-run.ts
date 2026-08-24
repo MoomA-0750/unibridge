@@ -142,6 +142,7 @@ export async function runToolAdapter(
       componentIndex: -1,
       alsoAdded: [],
       failureCode: "",
+      failureParams: {},
       failureMessage: "",
       elapsedMs: 0,
     };
@@ -160,6 +161,8 @@ export async function runToolAdapter(
     } catch (e) {
       stepResult.failureMessage = e instanceof Error ? e.message : String(e);
       stepResult.failureCode = e instanceof CodedError ? e.code : "";
+      // **コードと一緒に値も運ぶ。** 片方だけだと訳文の `{step}` が埋まらない
+      stepResult.failureParams = e instanceof CodedError ? (e.params ?? {}) : {};
       stepResult.elapsedMs = Date.now() - stepStarted;
       result.steps.push(stepResult);
       result.failedStep = index;
@@ -227,7 +230,7 @@ async function runStep(step: ToolAdapterStep, index: number, ctx: StepContext): 
 
       const added = readResult<StructuralEditResult>("structural-edit.json");
       if (!added || !added.ok) {
-        throw new CodedError("tool_adapter_step_no_result", { step: index, op: step.op });
+        throw new CodedError("tool_adapter_step_no_result", { step: index + 1, op: step.op });
       }
       ctx.stepResult.componentIndex = added.newComponentIndex;
       ctx.stepResult.alsoAdded = added.alsoAdded ?? [];
@@ -245,7 +248,7 @@ async function runStep(step: ToolAdapterStep, index: number, ctx: StepContext): 
       const source = ctx.addedIndex.get(step.componentFromStep);
       if (!source) {
         // スキーマ検証で弾いてあるので、ここに来るのは実装の穴
-        throw new CodedError("tool_adapter_step_no_result", { step: index, op: step.op });
+        throw new CodedError("tool_adapter_step_no_result", { step: index + 1, op: step.op });
       }
 
       // 編集内容は既存の `apply-edit` と同じく一時JSON経由で渡す
@@ -305,7 +308,7 @@ async function runStep(step: ToolAdapterStep, index: number, ctx: StepContext): 
 
       const run = readResult<MenuRunResult>("menu-run.json");
       if (!run) {
-        throw new CodedError("tool_adapter_step_no_result", { step: index, op: step.op });
+        throw new CodedError("tool_adapter_step_no_result", { step: index + 1, op: step.op });
       }
 
       // **観測はここで拾う**（D26）。何が増えたかはUnityが実測して返している
@@ -316,7 +319,8 @@ async function runStep(step: ToolAdapterStep, index: number, ctx: StepContext): 
       // ★`returnValue` は成功を意味しない（findings F4）。例外が出ていたら止める
       if (run.hadErrors || run.failureCode) {
         throw new CodedError("tool_adapter_step_failed", {
-          step: index,
+          // 見出しと同じ1始まりに揃える（片方だけ0始まりだと同じ行で番号が食い違う）
+          step: index + 1,
           menuPath: step.menuPath,
           reason: run.failureCode || "errors",
         });

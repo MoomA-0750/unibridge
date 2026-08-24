@@ -2472,6 +2472,19 @@
   color: var(--danger, #c0392b);
 }
 
+/* 成功したときの一行。`.menuResultBad` と対で使う。
+   **無いクラス名を書くとclassNameがundefinedになり、囲みの中でここだけ
+   素の本文サイズで出る**（枠内の他の行は全部12px） */
+.menuResultOk {
+  font-size: 12px;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  color: var(--fg);
+}
+
 .menuLogList {
   list-style: none;
   margin: 0;

@@ -247,6 +247,7 @@ function emptyEntry(id: string, file: string): ToolAdapterEntry {
     refs: [],
     unverifiedCount: 0,
     issues: [],
+    versionMismatch: false,
     foundSchemaVersion: 0,
     errorLine: 0,
     errorColumn: 0,
@@ -286,6 +287,9 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
   const version = (parsed as { schemaVersion?: unknown })?.schemaVersion;
   if (typeof version === "number" && version !== SUPPORTED_SCHEMA_VERSION) {
     entry.state = "invalid";
+    // ★**値ではなく旗で伝える。** `"schemaVersion": 0` は「版が違う」なのに
+    //   値が0なので、値で判定する画面では**理由の無い行**になる
+    entry.versionMismatch = true;
     entry.foundSchemaVersion = version;
     return entry;
   }
@@ -296,6 +300,12 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
     entry.issues = result.error.issues.map(
       (i): ToolAdapterIssue => ({ path: i.path.join("."), message: i.message })
     );
+    // **理由が1件も無い行を作らない。** ここが空になる道は無いはずだが、
+    // 空のまま返すと画面には名前と「書き方が違います」だけが出て、
+    // どこを直せばいいのか分からない行になる（このパネルが避けたい形そのもの）
+    if (entry.issues.length === 0) {
+      entry.issues = [{ path: "", message: "does not match the expected shape" }];
+    }
     return entry;
   }
 
@@ -361,9 +371,11 @@ export function listToolAdapters(): ToolAdapterCatalog {
   const dir = adaptersDir();
   const base: ToolAdapterCatalog = {
     ok: true,
+    error: "",
     dir,
     adapters: [],
     supportedSchemaVersion: SUPPORTED_SCHEMA_VERSION,
+    mode: config.unityDaemon.mode,
   };
 
   let files: string[];
@@ -372,10 +384,14 @@ export function listToolAdapters(): ToolAdapterCatalog {
       .readdirSync(dir)
       .filter((f) => f.endsWith(".json"))
       .sort();
-  } catch {
-    // ディレクトリが無いのは異常ではない（まだ誰もレシピを置いていない）。
-    // **空の一覧を返す**。エラーにすると「レシピ機能が壊れている」に見える
-    return base;
+  } catch (e) {
+    // ★**「まだ無い」と「読めない」を分ける。**
+    //   ディレクトリが無いのは異常ではない（まだ誰もレシピを置いていない）ので
+    //   空の一覧を返す。**それ以外**（権限・I/O）は読めていないだけなので、
+    //   まとめて「まだありません」と出すと、レシピが入っているのに
+    //   「1つも置いていない」と言われることになる
+    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return base;
+    return { ...base, ok: false, error: String(e) };
   }
 
   const catalogs = loadCatalogs();

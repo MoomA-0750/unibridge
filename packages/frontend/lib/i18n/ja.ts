@@ -1138,6 +1138,12 @@ export const ja = {
   "adapters.empty":
     "レシピがまだありません。{dir} にJSONを置くと、ここに出ます",
   "adapters.dir": "置き場: {dir}",
+  "adapters.loading": "レシピを読んでいます…",
+  "adapters.dir_unreadable":
+    "レシピの置き場を読めませんでした（{dir}）。" +
+    "「まだ1つも置いていない」のではなく、読みに行けていません: {detail}",
+  "adapters.no_match": "一致するレシピがありません",
+  "adapters.mode": "今の動き方: {mode}（下の警告はこのモードでの記録です）",
   "adapters.filter_placeholder": "レシピを絞り込む",
   "adapters.count": "{shown} / {total} 件",
   "adapters.broken_count": "うち実行できないもの {count} 件",
@@ -1156,6 +1162,12 @@ export const ja = {
   "adapters.writes_scene": "申告: シーンを書き換える",
   "adapters.writes_assets": "申告: Assetsにも作る",
 
+  // 文中に差し込む用（バッジの「申告: 〜」をそのまま入れると
+  // 「申告は「申告: 〜」でしたが」という文になる）
+  "adapters.writes_word_none": "書き換えなし",
+  "adapters.writes_word_scene": "シーンを書き換える",
+  "adapters.writes_word_assets": "Assetsにも作る",
+
   // 状態
   "adapters.state_unresolved": "このプロジェクトでは使えません",
   "adapters.state_invalid": "書き方が違います",
@@ -1171,6 +1183,9 @@ export const ja = {
   "adapters.why_parse_at":
     "{file} の {line}行{column}列でJSONとして読めなくなっています",
   "adapters.why_parse": "{file} をJSONとして読めませんでした: {detail}",
+  "adapters.why_unresolved_also_unverified":
+    "このレシピには、まだ確かめていない参照も {count} 件あります" +
+    "（一覧を作っていないだけで、無いと分かったわけではありません）",
 
   // ★確かめていない ≠ 無い
   "adapters.unverified": "未確認 {count} 件",
@@ -1188,13 +1203,14 @@ export const ja = {
   "adapters.result_partial":
     "{total} ステップのうち {done} 件まで適用し、ステップ{step}で止まりました",
   "adapters.result_not_rolled_back":
-    "★**巻き戻していません。** 適用済みのぶんはそのまま残っています" +
+    "巻き戻していません。適用済みのぶんはそのまま残っています" +
     "（シーンを書き換えるレシピなら、履歴から実行前の状態に戻せます）",
   "adapters.result_also_added":
     "頼んでいませんが、依存関係で一緒に付いたものがあります: {names}",
   "adapters.result_exceeded":
-    "★このレシピの申告は「{declared}」でしたが、実際にはそれより広く書き換えました",
+    "このレシピの申告は「{declared}」でしたが、実際にはそれより広く書き換えました",
   "adapters.result_created_assets": "Assetsに増えたもの: {paths}",
+  "adapters.result_added_roots": "シーンに増えたルート: {names}",
   "adapters.result_assets_not_revertable":
     "Assetsにできたものは履歴の対象外です。戻したい場合は自分で消してください",
   "adapters.result_play_mode":
@@ -1206,4 +1222,5 @@ export const ja = {
   "error.tool_adapter_step_no_result":
     "ステップ {step}（{op}）の結果がUnityから返ってきませんでした",
   "error.tool_adapter_step_failed": "ステップ {step} が失敗しました: {menuPath}（{reason}）",
+  "error.tool_adapter_no_run_result": "まだレシピを実行していません",
 } as const;

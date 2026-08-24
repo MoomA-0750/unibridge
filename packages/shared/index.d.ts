@@ -641,8 +641,20 @@ export type ToolAdapterEntry = {
   unverifiedCount: number;
 
   // --- state が "invalid" のとき ---
+  /**
+   * 形が違った箇所。**`versionMismatch` が false のとき、ここは必ず1件以上入る**
+   * ——理由の無い行を出さないため（画面はここを並べるしかない）
+   */
   issues: ToolAdapterIssue[];
-  /** 未知の `schemaVersion` を読んだ場合、その値。0＝そうではない */
+  /**
+   * ★**`schemaVersion` が違ったか。**
+   *
+   * 「値が0かどうか」で判定してはいけない。`"schemaVersion": 0` と書かれた
+   * ファイルは**版が違う**のに `foundSchemaVersion` が0になり、
+   * 0を「版の不一致ではない」の印にすると**理由が1つも出ない行**になる
+   */
+  versionMismatch: boolean;
+  /** 読んだ `schemaVersion` の値（`versionMismatch` が true のときだけ意味がある） */
   foundSchemaVersion: number;
 
   // --- state が "parse-error" のとき ---
@@ -653,13 +665,28 @@ export type ToolAdapterEntry = {
 };
 
 export type ToolAdapterCatalog = {
-  /** 読みに行けたか。ディレクトリごと読めなかった場合だけ false */
+  /**
+   * 読みに行けたか。**ディレクトリごと読めなかった場合だけ false。**
+   *
+   * ★「まだ無い」（ENOENT）と「読めない」（権限・I/O）を混ぜないための旗。
+   *   混ぜると、レシピが入っているのに読めていない人に
+   *   「まだ1つもありません」と出る
+   */
   ok: boolean;
+  /** `ok: false` のときの理由（`fs` の例外の文字列） */
+  error: string;
   /** 実際に読んだディレクトリ（画面に出す。ユーザーが手で置く場所なので） */
   dir: string;
   adapters: ToolAdapterEntry[];
   /** このunibridgeが読める版。`schemaVersion` がこれ以外なら `invalid` */
   supportedSchemaVersion: number;
+  /**
+   * **今の常駐の動き方**（`batch` / `gui`）。
+   *
+   * 蓄積した観測はモードごとに別レコードなので、画面はこれで引く。
+   * 別のモードのレコードで代用すると、**一度立った警告が下がる**
+   */
+  mode: EditorMode;
 };
 
 /** 1ステップの実行結果 */
@@ -674,7 +701,13 @@ export type ToolAdapterStepResult = {
   alsoAdded: string[];
   /** 失敗した場合の理由（コード。文言はfrontendが訳す） */
   failureCode: string;
-  /** コードに落とせなかった場合の原文 */
+  /**
+   * コードの文面に差し込む値。**コードだけ運んで値を運ばないと、
+   * 訳文の `{step}` が埋まらないまま画面に出る**（未指定のプレースホルダは
+   * わざと残す作りなので、素通りしない）
+   */
+  failureParams: Record<string, string | number>;
+  /** コードに落とせなかった場合の原文（訳が無いときだけ使う） */
   failureMessage: string;
   elapsedMs: number;
 };

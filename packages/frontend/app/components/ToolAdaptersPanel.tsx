@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ToolAdapterCatalog,
   ToolAdapterEntry,
@@ -15,7 +15,7 @@ import {
 } from "@/lib/api";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useHierarchy } from "../context/HierarchyContext";
-import { useT } from "../context/LocaleContext";
+import { useLocale, useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { UiError } from "@/lib/i18n";
 import { awaitJobResult } from "@/lib/jobs";
@@ -95,7 +95,9 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
     // 版が違うときは版だけを言う。**他の文句を並べない**——
     // 別の版のフィールドを今の版の目で読んだ文句が数十行出ても、
     // 本当の理由（版が違う）が埋もれるだけ
-    if (entry.foundSchemaVersion > 0) {
+    // ★**値ではなく旗で見る。** `"schemaVersion": 0` は版違いなのに値が0なので、
+    //   値で判定すると理由が1つも出ない行になる（backendも旗を立てている）
+    if (entry.versionMismatch) {
       return (
         <p className={styles.menuResultBad}>
           {t("adapters.why_version", { found: entry.foundSchemaVersion })}
@@ -116,6 +118,11 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
 
   if (entry.state === "unresolved") {
     const missing = entry.refs.filter((r) => r.state === "not-found");
+    // ★**「無い」と「確かめていない」を同じ行の中でも混ぜない。**
+    //   無いものが1つでもあると `unresolved` になるが、同じレシピの中に
+    //   **まだ確かめていない**参照が残っていることがある。ここで落とすと、
+    //   `unverified` を別の状態として持たせた意味が無くなる
+    const unchecked = entry.refs.filter((r) => r.state === "unverified");
     return (
       <>
         {/* ★**「壊れている」ではなく「このプロジェクトには無い」と言う。**
@@ -132,6 +139,11 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
             </li>
           ))}
         </ul>
+        {unchecked.length > 0 && (
+          <p className={styles.menuResultFootnote}>
+            {t("adapters.why_unresolved_also_unverified", { count: unchecked.length })}
+          </p>
+        )}
       </>
     );
   }
@@ -142,7 +154,18 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
 /** 走った結果。**どこまで進んだかを必ず出す** */
 function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
   const t = useT();
+  const { tCode } = useLocale();
   const failed = result.failedStep >= 0;
+
+  // ★**「巻き戻していない」を出す条件は `completedSteps` だけではない。**
+  //   メニュー実行のステップは、実行して生成物を数えた**後**に失敗を投げる。
+  //   `completedSteps` は増えないまま `Assets` が増えていることがあり、
+  //   件数だけで隠すと「何も適用していません」と「Assetsに増えました」が
+  //   同じ枠の中に並ぶ
+  const leftBehind =
+    result.completedSteps > 0 ||
+    result.createdAssets.length > 0 ||
+    result.addedSceneRoots.length > 0;
 
   return (
     <div className={styles.menuResult}>
@@ -159,7 +182,7 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
       {/* ★**巻き戻していないことを言う。** 途中で止まったレシピは、
           途中までが適用されたまま残っている。黙っていると
           「失敗したから何も起きていない」と読まれる */}
-      {failed && result.completedSteps > 0 && (
+      {failed && leftBehind && (
         <p className={styles.menuResultBad}>{t("adapters.result_not_rolled_back")}</p>
       )}
 
@@ -172,8 +195,14 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
                 <span className={styles.menuLogType}>
                   {t("adapters.step_n", { n: s.index + 1 })}
                 </span>
+                {/* ★**コードを訳してから出す。** `failureMessage` はbackendが
+                    組み立てた英文が必ず入っているので、そのまま出すと
+                    日本語の画面に英語の一行だけが混じる。訳が無いコード
+                    （frontendだけ古い等）のときだけ英文に落とす */}
                 <span className={styles.menuLogMessage}>
-                  {s.failureMessage || s.failureCode}
+                  {(s.failureCode ? tCode(s.failureCode, { ...s.failureParams }) : null) ||
+                    s.failureMessage ||
+                    s.failureCode}
                 </span>
               </li>
             ))}
@@ -193,7 +222,9 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
       {/* ★申告と実測の突き合わせ（D26）。**申告より広く書き換えた** */}
       {result.exceededDeclaration && (
         <p className={styles.menuResultBad}>
-          {t("adapters.result_exceeded", { declared: result.declaredWrites })}
+          {t("adapters.result_exceeded", {
+            declared: t(`adapters.writes_word_${result.declaredWrites}`),
+          })}
         </p>
       )}
 
@@ -205,6 +236,16 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
           {/* 生成物は履歴の対象外。**戻せるふりをしない** */}
           <p className={styles.menuResultFootnote}>{t("adapters.result_assets_not_revertable")}</p>
         </>
+      )}
+
+      {/* ★測って持っているのに出していなかった。増えたルートは
+          Hierarchyに現れるが、**このレシピが増やした**ことは他から分からない */}
+      {result.addedSceneRoots.length > 0 && (
+        <p className={styles.inspectorNotice}>
+          {t("adapters.result_added_roots", {
+            names: result.addedSceneRoots.map((r) => r.name).join(", "),
+          })}
+        </p>
       )}
 
       {result.playModeEntered && (
@@ -220,16 +261,24 @@ export function ToolAdaptersPanel() {
 
   const [catalog, setCatalog] = useState<ToolAdapterCatalog | null>(null);
   const [outcomes, setOutcomes] = useState<Map<string, ToolAdapterOutcomeRecord>>(new Map());
+  const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<unknown>(null);
   const [runError, setRunError] = useState<unknown>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<ToolAdapterRunResult | null>(null);
   const [filter, setFilter] = useState("");
+  /** 読み込み中かどうかを**同期的に**見るため（setStateは次の描画まで反映されない） */
+  const loadingRef = useRef(false);
 
   const selectedId = selectedNode?.id ?? null;
   const scenePath = assetType === "scene" ? (dumpedScenePath ?? undefined) : undefined;
 
   const load = async () => {
+    // **重ねて走らせない。** 連打すると複数のfetchが飛び、
+    // 最後に返ってきたものが勝つ（古い応答が新しい応答を上書きしうる）
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setLoading(true);
     setListError(null);
     try {
       setCatalog(await fetchToolAdapters());
@@ -242,6 +291,8 @@ export function ToolAdaptersPanel() {
     } catch {
       // 記録が無いのは普通のこと
     }
+    setLoading(false);
+    loadingRef.current = false;
   };
 
   // **効果の本体から直接setStateしない**（同期的に呼ぶと連鎖描画になる）。
@@ -339,7 +390,20 @@ export function ToolAdaptersPanel() {
 
       {listError ? <ErrorNotice error={listError} onRetry={() => void load()} /> : null}
 
-      {catalog && all.length === 0 && (
+      {/* **読み込み中を黙って空白にしない。** 出るまでの間、
+          「1件も無い」のか「まだ読んでいる」のかが見分けられなくなる */}
+      {loading && !catalog && <p className={styles.muted}>{t("adapters.loading")}</p>}
+
+      {/* ★**「まだ無い」と「読めない」を区別して出す。**
+          読めていないのに「まだありません」と言うと、レシピが入っている人が
+          置き場所を疑い始める */}
+      {catalog && !catalog.ok && (
+        <p className={styles.menuResultBad}>
+          {t("adapters.dir_unreadable", { dir: catalog.dir, detail: catalog.error })}
+        </p>
+      )}
+
+      {catalog && catalog.ok && all.length === 0 && (
         // **エラーにしない。** レシピが1つも無いのは普通の状態
         <p className={styles.muted}>{t("adapters.empty", { dir: catalog.dir })}</p>
       )}
@@ -360,12 +424,20 @@ export function ToolAdaptersPanel() {
             <span>{t("adapters.count", { shown: filtered.length, total: all.length })}</span>
             {broken > 0 && <span>{t("adapters.broken_count", { count: broken })}</span>}
             <span>{t("adapters.dir", { dir: catalog.dir })}</span>
+            <span>{t("adapters.mode", { mode: catalog.mode })}</span>
           </div>
+
+          {filtered.length === 0 && (
+            <p className={styles.muted}>{t("adapters.no_match")}</p>
+          )}
 
           <ul className={styles.menuList}>
             {filtered.map((entry) => {
-              const outcome = outcomes.get(outcomeKey(entry.id, "gui"))
-                ?? outcomes.get(outcomeKey(entry.id, "batch"));
+              // ★**今のモードの記録だけで引く。** 別のモードの記録で代用すると、
+              //   batchで「Assetsを作った」が立った後にguiで1回きれいに走っただけで
+              //   guiの記録が生まれ、`??` が落ちなくなって**警告が消える**。
+              //   証拠が増えるほど画面が静かになるのは逆
+              const outcome = outcomes.get(outcomeKey(entry.id, catalog.mode));
               return (
                 <li key={entry.id} className={styles.menuItem}>
                   <div className={styles.menuItemMain}>
