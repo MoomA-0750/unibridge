@@ -10,6 +10,7 @@ import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
 import { InspectorPanel } from "./InspectorPanel";
 import { MenusPanel } from "./MenusPanel";
+import { ToolAdaptersPanel } from "./ToolAdaptersPanel";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { UploadPanel } from "./UploadPanel";
 import { HistoryPanel } from "./HistoryPanel";
@@ -211,6 +212,16 @@ function EditorWindowsDockPanel() {
   return <EditorWindowsPanel key={current.id} />;
 }
 
+/**
+ * レシピ（L4）。Hierarchyで選んだものが対象になるので、選択を持っている側に置く。
+ * **常駐のモードには依らない**（batchでも走る）
+ */
+function ToolAdaptersDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <ToolAdaptersPanel key={current.id} />;
+}
+
 export const panelComponents = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -221,6 +232,7 @@ export const panelComponents = {
   inspector: InspectorDockPanel,
   menus: MenusDockPanel,
   editorWindows: EditorWindowsDockPanel,
+  toolAdapters: ToolAdaptersDockPanel,
   upload: UploadDockPanel,
   history: HistoryDockPanel,
   settings: SettingsDockPanel,
@@ -314,6 +326,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <circle cx="3.5" cy="8" r="1" />
       <circle cx="3.5" cy="11.5" r="1" />
       <path d="M6.5 4.5h7M6.5 8h7M6.5 11.5h4.5" />
+    </>
+  ),
+  // 手順書（レシピ）。番号付きの並びが「順に走る」ことを表す
+  toolAdapters: (
+    <>
+      <path d="M4 2.5h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z" />
+      <path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
     </>
   ),
   // 枠の中に小さな枠（別のアプリの窓を映している）
@@ -429,6 +448,9 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "preview" },
   // Unityの窓（L3）。GUIモードでないと使えないので、メニューからだけ開く
   { id: "editorWindows", initial: false },
+  // レシピ（L4）。**まだレシピを置いていない人には空の箱**なので、
+  // 初期レイアウトには並べずメニューから開く
+  { id: "toolAdapters", initial: false },
   { id: "upload" },
   { id: "files" },
   { id: "git" },

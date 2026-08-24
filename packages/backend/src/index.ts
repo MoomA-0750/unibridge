@@ -25,6 +25,7 @@ import { settingsRouter } from "./routes/settings.js";
 import { logsRouter } from "./routes/logs.js";
 import { layoutsRouter } from "./routes/layouts.js";
 import { editorWindowsRouter } from "./routes/editor-windows.js";
+import { toolAdaptersRouter } from "./routes/tool-adapters.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
 import { startWatcher } from "./projects/watcher.js";
@@ -95,6 +96,7 @@ app.route("/api/settings", settingsRouter);
 app.route("/api/logs", logsRouter);
 app.route("/api/layouts", layoutsRouter);
 app.route("/api/editor-windows", editorWindowsRouter);
+app.route("/api/tool-adapters", toolAdaptersRouter);
 
 // ---------------------------------------------------------------------------
 // 起動

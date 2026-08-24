@@ -5,6 +5,7 @@ import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
+import { getToolAdapter } from "../tools/adapters.js";
 
 // ---------------------------------------------------------------------------
 // /api/jobs
@@ -191,6 +192,15 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     label: historyLabel,
   }),
   z.object({
+    name: z.literal("tool-adapter-run"),
+    // ファイル名（拡張子なし）。**パスを受け取らない**——受け取ると
+    // `../` でtool-data の外のJSONを読ませられる
+    adapterId: z.string().min(1).max(200).regex(/^[A-Za-z0-9._-]+$/),
+    targetId: z.string().min(1),
+    scenePath: z.string().optional(),
+    label: historyLabel,
+  }),
+  z.object({
     name: z.literal("apply-edit"),
     targetId: z.string(),
     scenePath: z.string().optional(),
@@ -256,6 +266,23 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
     } catch (e) {
       if (e instanceof CodedError) return c.json(e.body(), 400);
       throw e;
+    }
+  }
+
+  // レシピは**ユーザーが手で置くファイル**なので、無い・読めないは普通に起きる。
+  // **投入する前に断る**（Unityを起こしてから失敗させると数十秒待たせる）。
+  // 実行器も直前にもう一度読んで確かめる（一覧を見てから編集されうる）ので、
+  // ここは「早く正しく断る」ためのもので、唯一の関門ではない
+  if (data.name === "tool-adapter-run") {
+    const adapter = getToolAdapter(data.adapterId);
+    if (!adapter) {
+      return c.json(apiError("tool_adapter_not_found", { id: data.adapterId }), 404);
+    }
+    if (adapter.state !== "ok") {
+      return c.json(
+        apiError("tool_adapter_not_runnable", { id: data.adapterId, state: adapter.state }),
+        400,
+      );
     }
   }
 

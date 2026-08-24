@@ -61,26 +61,57 @@ export function ensureToolData(): string {
   }
 
   const seed = seedDir();
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(seed, { withFileTypes: true });
-  } catch {
+  if (!fs.existsSync(seed)) {
     // 配布元が無い構成（distだけを配った場合など）。作った空のディレクトリで続行する
     return dir;
   }
 
   const added: string[] = [];
-  for (const e of entries) {
-    if (!e.isFile()) continue;
-    const dest = path.join(dir, e.name);
-    if (fs.existsSync(dest)) continue;
+
+  /**
+   * 1階層だけ潜って複製する（`adapters/` のようなサブディレクトリのため）。
+   *
+   * **深さを1に留めるのは意図的。** ここは「既定値を置く」だけの仕組みで、
+   * 任意の木を同期する仕組みではない。再帰にすると、ユーザーが自分の
+   * ディレクトリを掘った時に配布元との差分をどう扱うかという問題が増える
+   * （そして「上書きしない」の保証が読み切れなくなる）。
+   */
+  const copyInto = (fromDir: string, intoDir: string, prefix: string, depth: number) => {
+    let items: fs.Dirent[];
     try {
-      fs.copyFileSync(path.join(seed, e.name), dest);
-      added.push(e.name);
-    } catch (e2) {
-      reportLog("system", `[ToolData] ${e.name} を複製できませんでした: ${e2}`, "error");
+      items = fs.readdirSync(fromDir, { withFileTypes: true });
+    } catch {
+      return;
     }
-  }
+    for (const item of items) {
+      const src = path.join(fromDir, item.name);
+      const dest = path.join(intoDir, item.name);
+      if (item.isDirectory()) {
+        if (depth <= 0) continue;
+        try {
+          fs.mkdirSync(dest, { recursive: true });
+        } catch (e2) {
+          reportLog("system", `[ToolData] ${prefix}${item.name}/ を作れませんでした: ${e2}`, "error");
+          continue;
+        }
+        copyInto(src, dest, `${prefix}${item.name}/`, depth - 1);
+        continue;
+      }
+      if (!item.isFile()) continue;
+      // **既にあるものは上書きしない**（ファイル単位で判定する。
+      // ディレクトリ単位で「在るからやめる」にすると、配布元に増えた
+      // レシピが永久に届かなくなる）
+      if (fs.existsSync(dest)) continue;
+      try {
+        fs.copyFileSync(src, dest);
+        added.push(`${prefix}${item.name}`);
+      } catch (e2) {
+        reportLog("system", `[ToolData] ${prefix}${item.name} を複製できませんでした: ${e2}`, "error");
+      }
+    }
+  };
+
+  copyInto(seed, dir, "", 1);
 
   if (added.length > 0) {
     reportLog("system", `[ToolData] ${dir} に既定値を置きました: ${added.join(", ")}`);

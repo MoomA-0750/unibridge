@@ -11,6 +11,7 @@ import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";
 import { getCurrentProject } from "../projects/manager.js";
 import type { AnyJobData } from "../jobs/types.js";
+import { adapterWritesScene, getToolAdapter } from "../tools/adapters.js";
 
 // ---------------------------------------------------------------------------
 // 操作履歴の記録と、履歴からの巻き戻し（T1: 記録と表示 / T2: 巻き戻し）
@@ -42,6 +43,15 @@ export type HistoryJobName =
    * 後から「何が起きたのか」を辿る手がかりが1つも無くなるため
    */
   | "editor-window-input"
+  /**
+   * レシピ（L4）。
+   * **控えを取るのは、シーンを書き換えるステップを含むレシピだけ。**
+   * `run-menu-item` だけのレシピは（メニュー実行と同じで）シーンを保存しないので、
+   * 控えても前後のsha256が同じ記録が並ぶだけ。しかも `Assets` にできた生成物は
+   * 戻せない——**戻せないものを「戻せる」棚に置くこと**になる
+   * （同じ判断が `menus/outcomes.ts` の頭にある）
+   */
+  | "tool-adapter-run"
   /** 巻き戻し自体も記録する（戻したのを戻せるように） */
   | "history-revert";
 
@@ -83,6 +93,15 @@ export type HistoryDetail =
       componentIndex: number;
       /** 外した型。**添字だけだと後から何を外したのか分からない** */
       expectedTypeId: string;
+    }
+  | {
+      /** レシピを1本走らせた（L4） */
+      kind: "tool-adapter-run";
+      adapterId: string;
+      /** 何ステップのレシピだったか。**走った数ではない**（結果は戻り値の側） */
+      stepCount: number;
+      /** 申告。実際に何が起きたかは `adapter-outcomes.json` の側 */
+      writes: string;
     }
   | { kind: "upload-execute"; buildTargets: string[] }
   | {
@@ -232,6 +251,10 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
     case "upload-execute":
       // 成功時に blueprintId をシーンへ書き込む（見落としやすい副作用）
       return data.scenePath ?? null;
+    case "tool-adapter-run":
+      // ★シーンを書き換えないレシピでは**控えを取らない**（null を返す）。
+      //   理由は HistoryJobName の側に書いた
+      return adapterWritesScene(data.adapterId) ? (data.scenePath ?? null) : null;
     case "history-revert":
       // 巻き戻しが書き換えるのは、戻す先のエントリと同じファイル
       return entries.find((e) => e.id === data.entryId)?.assetPath ?? null;
@@ -288,6 +311,15 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
       return null;
     case "upload-execute":
       return { kind: "upload-execute", buildTargets: data.buildTargets };
+    case "tool-adapter-run": {
+      const adapter = getToolAdapter(data.adapterId);
+      return {
+        kind: "tool-adapter-run",
+        adapterId: data.adapterId,
+        stepCount: adapter?.steps.length ?? 0,
+        writes: adapter?.writes ?? "",
+      };
+    }
     case "editor-window-input":
       return {
         kind: "editor-window-input",
@@ -344,6 +376,7 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "structural-edit" ||
     name === "upload-execute" ||
     name === "editor-window-input" ||
+    name === "tool-adapter-run" ||
     name === "history-revert"
   );
 }

@@ -20,6 +20,8 @@ import { QUEUE_NAME } from "./queue.js";
 import { poseArgs } from "./types.js";
 import type { AnyJobData, JobName, StructuralEditJobData } from "./types.js";
 import { recordMenuOutcome } from "../menus/outcomes.js";
+import { runToolAdapter } from "../tools/adapter-run.js";
+import { recordToolAdapterOutcome } from "../tools/adapter-outcomes.js";
 import type { MenuRunResult } from "@unibridge/shared";
 
 const execFileAsync = promisify(execFile);
@@ -513,6 +515,48 @@ export function startWorker() {
             // 何件受け取られたか・押した結果どの窓が開いたかは、
             // **ログではなく戻り値で**返す（frontendが座標を決め直すのに使う）
             returnValue = outcome.result;
+            break;
+          }
+
+          case "tool-adapter-run": {
+            // レシピ（L4）。**1ジョブの中で既存プリミティブを順に叩く**
+            // （子ジョブを積むと concurrency=1 でデッドロックする。
+            //  前例: アップロードも1ジョブでプラットフォーム数だけ回している）
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            fs.rmSync(path.join(config.screenshotDir, "tool-adapter-run.json"), {
+              force: true,
+            });
+
+            const outcome = await runToolAdapter(
+              {
+                adapterId: job.data.adapterId,
+                targetId: job.data.targetId,
+                scenePath: job.data.scenePath,
+              },
+              onLog
+            );
+
+            // 画面を開き直した後にも読めるように残す（menu-run.json と同じ形）
+            fs.writeFileSync(
+              path.join(config.screenshotDir, "tool-adapter-run.json"),
+              JSON.stringify(outcome, null, 2),
+              "utf-8"
+            );
+            // 申告と観測の突き合わせを溜める（D26）。**履歴とは別**
+            recordToolAdapterOutcome(outcome);
+            returnValue = outcome;
+
+            // ★**途中で落ちたらジョブも失敗にする。** 「3つまで適用した」は
+            //   結果に載っているが、ジョブの状態まで成功にすると
+            //   一覧では成功に見えてしまう（表示が嘘をつく経路）
+            if (!outcome.ok) {
+              const failed = outcome.steps[outcome.steps.length - 1];
+              throw new Error(
+                `step ${outcome.failedStep + 1} (${failed?.op ?? "?"}): ` +
+                  `${failed?.failureMessage ?? "unknown"} ` +
+                  `— ${outcome.completedSteps} step(s) already applied, not rolled back`
+              );
+            }
             break;
           }
 

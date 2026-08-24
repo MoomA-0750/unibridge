@@ -16,6 +16,7 @@ export type JobName =
   | "menu-items"     // メニュー項目の一覧を menu-items.json に出力（L2）
   | "menu-run"       // メニュー項目を1つ実行する（L2。**べき等ではない**）
   | "editor-window-input" // 浮いたEditorWindowへ入力を送る（L3-c。**べき等ではない**）
+  | "tool-adapter-run" // レシピを1本走らせる（L4。**べき等ではない**）
   | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
   | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
@@ -394,6 +395,29 @@ export type EditorWindowInputEvent = {
   command?: boolean;
 };
 
+/**
+ * レシピを1本走らせる（L4）。
+ *
+ * ★**中身（ステップの並び）はジョブデータに入れない。** 入れると、
+ * キューに積んだ後にレシピを直しても古い並びが走ることになるし、
+ * 「画面に出ていた並び」と「走った並び」が食い違ったときに
+ * どちらが本当かを追えなくなる。**idだけを渡して、実行の直前に読み直す**。
+ *
+ * ★**べき等ではない**（`idempotent` を付けない。D20）。同じレシピを2回
+ * 走らせると、コンポーネントが2つ付く／生成物が2つできる。
+ * 「返事が来なかったのでもう一度」が一番やってはいけない操作になる。
+ */
+export type ToolAdapterRunJobData = {
+  name: "tool-adapter-run";
+  /** ファイル名（拡張子なし） */
+  adapterId: string;
+  /** 適用先のGameObject（`GlobalObjectId`） */
+  targetId: string;
+  scenePath?: string;
+  /** 履歴の表示名（frontendが付ける。backendは解釈しない） */
+  label?: string;
+};
+
 export type FbxImportJobData = {
   name: "fbx-import";
   /** プロジェクト内の相対パス */
@@ -509,6 +533,7 @@ export type AnyJobData =
   | MenuItemsJobData
   | MenuRunJobData
   | EditorWindowInputJobData
+  | ToolAdapterRunJobData
   | ApplyEditJobData
   | StructuralEditJobData
   | UploadPrepareJobData

@@ -954,6 +954,7 @@ export const en: Record<keyof typeof ja, string> = {
   // --- Menu items (L2) ---
   "panel.menus": "Menus",
   "panel.editorWindows": "Unity windows",
+  "panel.toolAdapters": "Recipes",
   "editor_windows.count": "{count} window(s) open",
   "editor_windows.refresh": "Reload",
   "editor_windows.capture": "Capture",
@@ -1074,4 +1075,64 @@ export const en: Record<keyof typeof ja, string> = {
     "The resident editor has been restarted since that screenshot. Capture the window again before clicking it",
   "error.editor_window_input_required": "Give at least one input event to send",
   "error.editor_window_failed": "The editor window operation failed: {detail}",
+
+  // Recipes (L4). The reasons a recipe could not be read are the important part
+  // here: the person who wrote it is the only one who can debug it.
+  "adapters.target": "Target: {name}",
+  "adapters.target_none": "No target (nothing is selected in the Hierarchy)",
+  "adapters.reload": "Reload",
+  "adapters.empty": "No recipes yet. Drop a JSON file into {dir} and it will show up here",
+  "adapters.dir": "Folder: {dir}",
+  "adapters.filter_placeholder": "Filter recipes",
+  "adapters.count": "{shown} of {total}",
+  "adapters.broken_count": "{count} cannot be run",
+  "adapters.steps": "{count} steps",
+  "adapters.step_n": "Step {n}",
+  "adapters.run": "Run",
+  "adapters.run_confirm": "Press again to run",
+  "adapters.running": "Running the recipe...",
+  "adapters.no_target": "Select the target GameObject in the Hierarchy first",
+  "adapters.blocked_unsaved":
+    "You have unsaved edits. This recipe adds components, so save them first",
+  "adapters.job_failed": "The recipe failed to run",
+  "adapters.writes_none": "Declared: writes nothing",
+  "adapters.writes_scene": "Declared: writes the scene",
+  "adapters.writes_assets": "Declared: may create assets",
+  "adapters.state_unresolved": "Not usable in this project",
+  "adapters.state_invalid": "Written incorrectly",
+  "adapters.state_parse-error": "Broken JSON",
+  "adapters.why_unresolved":
+    "What this recipe points at was not found in this project " +
+    "(it may have been written for another project, or the package is not installed):",
+  "adapters.why_version":
+    "This version of unibridge cannot read it (the recipe says schemaVersion {found}). " +
+    "Rewrite the recipe or update unibridge",
+  "adapters.why_parse_at": "{file} stops being valid JSON at line {line}, column {column}",
+  "adapters.why_parse": "{file} could not be read as JSON: {detail}",
+  "adapters.unverified": "{count} unverified",
+  "adapters.unverified_hint":
+    "The component and menu catalogs have not been built yet, so whether what this " +
+    "recipe points at exists has not been checked (this does not mean it is missing)",
+  "adapters.warn_exceeded": "Has written more than it declared",
+  "adapters.warn_creates_assets": "Has created assets",
+  "adapters.warn_play_mode": "Has entered Play Mode",
+  "adapters.result_ok": "Applied all {total} steps",
+  "adapters.result_partial":
+    "Applied {done} of {total} steps, then stopped at step {step}",
+  "adapters.result_not_rolled_back":
+    "Nothing was rolled back. What was already applied is still there " +
+    "(if the recipe writes the scene, you can restore it from the history)",
+  "adapters.result_also_added":
+    "These came along because of dependencies, without being asked for: {names}",
+  "adapters.result_exceeded":
+    "This recipe declared \"{declared}\", but it actually wrote more than that",
+  "adapters.result_created_assets": "Created under Assets: {paths}",
+  "adapters.result_assets_not_revertable":
+    "Assets created here are outside the history. Delete them yourself if you want them gone",
+  "adapters.result_play_mode": "Play Mode was entered. Edits made now will not be saved",
+  "error.tool_adapter_not_found": "No recipe named {id} was found",
+  "error.tool_adapter_not_runnable":
+    "The recipe {id} cannot be run right now ({state}). Check the list for the reason",
+  "error.tool_adapter_step_no_result": "Step {step} ({op}) returned no result from Unity",
+  "error.tool_adapter_step_failed": "Step {step} failed: {menuPath} ({reason})",
 };

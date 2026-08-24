@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "name": "MA Merge Animator を、よく使う設定で足す",
+  "description": "Modular Avatar の MA Merge Animator を足して、チェックボックスを2つ入れる。このツールは Reset() で既定値を入れない作りなので、足しただけでは両方 false のまま載る（unibridge の実測 F15-4）。なお true が「正しい既定値」なのではなく、これは持ち主の好みを固定したもの——だからコードではなくここに置いてある。合わなければこのファイルを直せばよい。",
+  "writes": "scene",
+  "steps": [
+    {
+      "op": "add-component",
+      "typeId": "nadena.dev.modular_avatar.core.ModularAvatarMergeAnimator, nadena.dev.modular-avatar.core"
+    },
+    {
+      "op": "set-property",
+      "componentFromStep": 0,
+      "path": "deleteAttachedAnimator",
+      "type": "Boolean",
+      "value": "true"
+    },
+    {
+      "op": "set-property",
+      "componentFromStep": 0,
+      "path": "matchAvatarWriteDefaults",
+      "type": "Boolean",
+      "value": "true"
+    }
+  ]
+}

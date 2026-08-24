@@ -526,3 +526,205 @@ export type EditorWindowInputResult = {
   closedIds: number[];
   elapsedMs: number;
 };
+
+// ---------------------------------------------------------------------------
+// ツールのレシピ（L4）
+//
+// `~/.unibridge/tool-data/adapters/*.json` に置かれた、**既存プリミティブの
+// 呼び出しの並び**（plan.md 5章）。Unity側のコードは1行も増えない。
+//
+// これが在る理由は、ユーザーが最初に置いた制約そのもの:
+// 「個別ツールに対応させる実装を拡張機能的に入れられるようにする」。
+// つまり **コードに条件分岐を足す代わりに、データを置けるようにする**。
+//
+// 動機になった実例（findings F15-4）: あるツールのコンポーネントは
+// `Reset()` を呼んでも既定値を入れない（作者が「Inspectorから足された時だけ
+// 初期化する」と決めているため）。結果、真偽値が2つ `false` のまま載る。
+// 「足して、正しい値を入れる」をデータとして書けるようにするのがここ。
+// ---------------------------------------------------------------------------
+
+/** レシピが何を書き換えると**申告している**か。**観測結果ではない**（D26で突き合わせる） */
+export type ToolAdapterWrites =
+  /** 何も書かない（読むだけ。今のところ実例は無い） */
+  | "none"
+  /** シーンを書き換える。履歴から戻せる */
+  | "scene"
+  /** `Assets` にものを作りうる。**戻せない**（生成物は履歴の対象外） */
+  | "assets";
+
+/** レシピ1ステップ。**すべて既存のプリミティブへの写像**で、新しい操作を作らない */
+export type ToolAdapterStep =
+  | {
+      op: "add-component";
+      /** `"Namespace.Type, AssemblyName"`。単純名は受け付けない（F6） */
+      typeId: string;
+    }
+  | {
+      op: "set-property";
+      /**
+       * 書き込む先。**同じレシピの中の `add-component` ステップしか指せない。**
+       *
+       * 「型で既存のコンポーネントを指す」形をわざと入れていない:
+       * `[DisallowMultipleComponent]` は普遍ではないので、同じ型が2つ付いている時に
+       * 型で指すと**どちらか分からない**。先頭を選ぶ実装にすると
+       * plan.md「絶対に守ること」7の「別のコンポーネントに書き込む」を静かに踏む。
+       */
+      componentFromStep: number;
+      path: string;
+      type: string;
+      value: string;
+    }
+  | {
+      op: "run-menu-item";
+      menuPath: string;
+      /** 一覧を作った時のメソッド。食い違えば実行しない（D24と同じ考え方） */
+      expectedMethod: string;
+    };
+
+/**
+ * ステップが参照している識別子が、このプロジェクトで見つかったか。
+ *
+ * ★`unverified` が要る理由: カタログ（`component-types.json` /
+ * `menu-items.json`）をまだ一度も作っていない時に「型が見つかりません」と
+ * 言うのは**嘘**。無いと分かったのか、確かめていないのかを区別する。
+ */
+export type ToolAdapterRefState = "found" | "not-found" | "unverified";
+
+export type ToolAdapterRef = {
+  /** 何番目のステップの参照か */
+  step: number;
+  /** `component-type` か `menu-item` */
+  kind: string;
+  /** 探した識別子そのもの */
+  id: string;
+  state: ToolAdapterRefState;
+};
+
+/**
+ * 読み込みの結果。**読めなかったものも必ず1件返す**（plan.md 5章）。
+ * 「解決できないものは出さない」だけだと、書いた本人が唯一のデバッガなのに
+ * 失敗が黙って消える。
+ */
+export type ToolAdapterState =
+  /** 読めて、参照している識別子も見つかった（または確かめられなかっただけ） */
+  | "ok"
+  /** 読めたが、参照している型やメニューがこのプロジェクトに**無い** */
+  | "unresolved"
+  /** JSONとしては読めたが、形が違う or `schemaVersion` が未知 */
+  | "invalid"
+  /** JSONとして壊れている */
+  | "parse-error";
+
+/** 形が違った箇所。zodのissueを画面に出せる形に落としたもの */
+export type ToolAdapterIssue = {
+  /** `steps.1.path` のようなドット区切り。空文字＝根 */
+  path: string;
+  message: string;
+};
+
+export type ToolAdapterEntry = {
+  /** **ファイル名（拡張子なし）がそのままid。** JSONにidは持たせない */
+  id: string;
+  file: string;
+  state: ToolAdapterState;
+
+  // --- state が "ok" / "unresolved" のときだけ埋まる ---
+  name: string;
+  description: string;
+  writes: ToolAdapterWrites;
+  steps: ToolAdapterStep[];
+  refs: ToolAdapterRef[];
+  /**
+   * 確かめられなかった参照の数。**0でないなら画面は「あります」と言ってはいけない**
+   * （カタログをまだ作っていない）
+   */
+  unverifiedCount: number;
+
+  // --- state が "invalid" のとき ---
+  issues: ToolAdapterIssue[];
+  /** 未知の `schemaVersion` を読んだ場合、その値。0＝そうではない */
+  foundSchemaVersion: number;
+
+  // --- state が "parse-error" のとき ---
+  /** `JSON.parse` の例外から拾った位置。取れなければ0 */
+  errorLine: number;
+  errorColumn: number;
+  parseMessage: string;
+};
+
+export type ToolAdapterCatalog = {
+  /** 読みに行けたか。ディレクトリごと読めなかった場合だけ false */
+  ok: boolean;
+  /** 実際に読んだディレクトリ（画面に出す。ユーザーが手で置く場所なので） */
+  dir: string;
+  adapters: ToolAdapterEntry[];
+  /** このunibridgeが読める版。`schemaVersion` がこれ以外なら `invalid` */
+  supportedSchemaVersion: number;
+};
+
+/** 1ステップの実行結果 */
+export type ToolAdapterStepResult = {
+  index: number;
+  op: string;
+  /** 実行として成立したか */
+  ok: boolean;
+  /** `add-component` のときだけ。次のステップが指す添字 */
+  componentIndex: number;
+  /** 一緒に生えたもの（`[RequireComponent]`）。頼んでいないので必ず出す */
+  alsoAdded: string[];
+  /** 失敗した場合の理由（コード。文言はfrontendが訳す） */
+  failureCode: string;
+  /** コードに落とせなかった場合の原文 */
+  failureMessage: string;
+  elapsedMs: number;
+};
+
+/**
+ * レシピの実行結果（ジョブの戻り値）。
+ *
+ * ★**途中で落ちても巻き戻さない。** どこまで進んだかを必ず出す。
+ * 黙って全部成功に見せない（plan.md「絶対に守ること」7）。
+ */
+export type ToolAdapterRunResult = {
+  ok: boolean;
+  adapterId: string;
+  mode: EditorMode;
+  targetId: string;
+  scenePath: string;
+  /** 申告 */
+  declaredWrites: ToolAdapterWrites;
+  steps: ToolAdapterStepResult[];
+  /** 最後まで通ったステップ数 */
+  completedSteps: number;
+  /** 落ちたステップの番号。-1＝落ちていない */
+  failedStep: number;
+
+  /** 実行で増えた `Assets`（`run-menu-item` があるときだけ埋まる）。**戻せない** */
+  createdAssets: string[];
+  /** 実行で増えたシーンのルート */
+  addedSceneRoots: SceneRootRef[];
+  playModeEntered: boolean;
+  /**
+   * ★**申告より広く書き換えたか。** `declaredWrites` が `scene` なのに
+   * `Assets` にものが増えた場合など。D26の実測と申告の突き合わせそのもの
+   */
+  exceededDeclaration: boolean;
+  elapsedMs: number;
+};
+
+/** 「このレシピをこのモードで実行したら何が起きたか」の記録（D26 / D10''と同型） */
+export type ToolAdapterOutcomeRecord = {
+  id: string;
+  mode: EditorMode;
+  lastAt: string;
+  runs: number;
+  /** 最後の実行で通ったステップ数 / 全ステップ数 */
+  lastCompletedSteps: number;
+  lastTotalSteps: number;
+  lastFailedStep: number;
+  /** 一度でも申告より広く書き換えたか。**一度立ったら下ろさない** */
+  everExceededDeclaration: boolean;
+  everCreatedAssets: boolean;
+  everAddedSceneRoots: boolean;
+  everEnteredPlayMode: boolean;
+};

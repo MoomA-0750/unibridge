@@ -47,6 +47,9 @@ import type {
   MenuOutcomeRecord,
   MenuRunResult,
   PreviewFocusResult,
+  ToolAdapterCatalog,
+  ToolAdapterOutcomeRecord,
+  ToolAdapterRunResult,
 } from "@unibridge/shared";
 
 /**
@@ -1134,5 +1137,50 @@ export function submitEditorWindowInputJob(
       events,
       label,
     }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// ツールのレシピ（L4）
+//
+// **読めなかったものも含めて全部返る。** 一覧から消さないのが仕様
+// （書いた本人が唯一のデバッガなので、消えると気づけない）。
+// ---------------------------------------------------------------------------
+
+export function fetchToolAdapters(): Promise<ToolAdapterCatalog> {
+  return request<ToolAdapterCatalog>("/api/tool-adapters", { cache: "no-store" });
+}
+
+/**
+ * 直近の実行結果。**ジョブが失敗した後にも読む**——
+ * 「どこまで進んだか」はジョブの成否より大事で、そこにしか書いていない
+ */
+export function fetchToolAdapterRunResult(): Promise<ToolAdapterRunResult> {
+  return request<ToolAdapterRunResult>("/api/tool-adapters/run-result", {
+    cache: "no-store",
+  });
+}
+
+export function fetchToolAdapterOutcomes(): Promise<{ outcomes: ToolAdapterOutcomeRecord[] }> {
+  return request<{ outcomes: ToolAdapterOutcomeRecord[] }>("/api/tool-adapters/outcomes", {
+    cache: "no-store",
+  });
+}
+
+/**
+ * レシピを1本走らせるジョブを投入する。
+ *
+ * **やり直しを自動でしないこと。** べき等ではない——2回走らせると
+ * コンポーネントが2つ付く（`menu-run` と同じ理由）。
+ */
+export function submitToolAdapterRunJob(
+  adapterId: string,
+  targetId: string,
+  scenePath?: string,
+  label?: string
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "tool-adapter-run", adapterId, targetId, scenePath, label }),
   });
 }

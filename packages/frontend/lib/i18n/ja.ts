@@ -1004,6 +1004,7 @@ export const ja = {
   // --- メニュー項目（L2） ---
   "panel.menus": "メニュー",
   "panel.editorWindows": "Unityの窓",
+  "panel.toolAdapters": "レシピ",
   "editor_windows.count": "開いている窓 {count}件",
   "editor_windows.refresh": "取り直す",
   "editor_windows.capture": "撮る",
@@ -1123,4 +1124,86 @@ export const ja = {
     "その絵を撮ったあとに常駐が入れ替わっています。撮り直してから押してください",
   "error.editor_window_input_required": "送る入力が1つもありません",
   "error.editor_window_failed": "窓の操作に失敗しました: {detail}",
+
+  // -------------------------------------------------------------------------
+  // レシピ（L4）
+  //
+  // ★**読めなかったレシピの理由が、この辞書の主役。**
+  //   レシピを書くのはユーザー本人なので、「読めません」で終わらせず
+  //   「どこをどう直せばいいか」まで書く
+  // -------------------------------------------------------------------------
+  "adapters.target": "対象: {name}",
+  "adapters.target_none": "対象なし（Hierarchyで何も選んでいません）",
+  "adapters.reload": "読み直す",
+  "adapters.empty":
+    "レシピがまだありません。{dir} にJSONを置くと、ここに出ます",
+  "adapters.dir": "置き場: {dir}",
+  "adapters.filter_placeholder": "レシピを絞り込む",
+  "adapters.count": "{shown} / {total} 件",
+  "adapters.broken_count": "うち実行できないもの {count} 件",
+  "adapters.steps": "{count} ステップ",
+  "adapters.step_n": "ステップ{n}",
+  "adapters.run": "実行",
+  "adapters.run_confirm": "もう一度押すと実行",
+  "adapters.running": "レシピを走らせています…",
+  "adapters.no_target": "先にHierarchyで対象のGameObjectを選んでください",
+  "adapters.blocked_unsaved":
+    "保存していない編集があります。レシピはコンポーネントを足すので、先に保存してください",
+  "adapters.job_failed": "レシピの実行に失敗しました",
+
+  // 申告（`writes`）。**観測ではなく申告**であることが伝わる言葉にする
+  "adapters.writes_none": "申告: 書き換えなし",
+  "adapters.writes_scene": "申告: シーンを書き換える",
+  "adapters.writes_assets": "申告: Assetsにも作る",
+
+  // 状態
+  "adapters.state_unresolved": "このプロジェクトでは使えません",
+  "adapters.state_invalid": "書き方が違います",
+  "adapters.state_parse-error": "JSONが壊れています",
+
+  // 理由
+  "adapters.why_unresolved":
+    "レシピが指しているものが、このプロジェクトに見つかりません" +
+    "（別のプロジェクト向けのレシピか、パッケージが入っていない可能性があります）:",
+  "adapters.why_version":
+    "このunibridgeが読める版ではありません（レシピの schemaVersion は {found}）。" +
+    "レシピを書き直すか、unibridgeを更新してください",
+  "adapters.why_parse_at":
+    "{file} の {line}行{column}列でJSONとして読めなくなっています",
+  "adapters.why_parse": "{file} をJSONとして読めませんでした: {detail}",
+
+  // ★確かめていない ≠ 無い
+  "adapters.unverified": "未確認 {count} 件",
+  "adapters.unverified_hint":
+    "コンポーネントやメニューの一覧をまだ作っていないので、" +
+    "このレシピが指しているものが在るかどうかを確かめていません（無いという意味ではありません）",
+
+  // 蓄積した観測（D26）
+  "adapters.warn_exceeded": "申告より広く書き換えたことがあります",
+  "adapters.warn_creates_assets": "Assetsにものを作ったことがあります",
+  "adapters.warn_play_mode": "Play Modeに入ったことがあります",
+
+  // 結果
+  "adapters.result_ok": "{total} ステップすべて適用しました",
+  "adapters.result_partial":
+    "{total} ステップのうち {done} 件まで適用し、ステップ{step}で止まりました",
+  "adapters.result_not_rolled_back":
+    "★**巻き戻していません。** 適用済みのぶんはそのまま残っています" +
+    "（シーンを書き換えるレシピなら、履歴から実行前の状態に戻せます）",
+  "adapters.result_also_added":
+    "頼んでいませんが、依存関係で一緒に付いたものがあります: {names}",
+  "adapters.result_exceeded":
+    "★このレシピの申告は「{declared}」でしたが、実際にはそれより広く書き換えました",
+  "adapters.result_created_assets": "Assetsに増えたもの: {paths}",
+  "adapters.result_assets_not_revertable":
+    "Assetsにできたものは履歴の対象外です。戻したい場合は自分で消してください",
+  "adapters.result_play_mode":
+    "Play Modeに入りました。この状態での編集は保存されません",
+
+  "error.tool_adapter_not_found": "{id} というレシピが見つかりません",
+  "error.tool_adapter_not_runnable":
+    "レシピ {id} は今は実行できません（{state}）。一覧で理由を確認してください",
+  "error.tool_adapter_step_no_result":
+    "ステップ {step}（{op}）の結果がUnityから返ってきませんでした",
+  "error.tool_adapter_step_failed": "ステップ {step} が失敗しました: {menuPath}（{reason}）",
 } as const;
