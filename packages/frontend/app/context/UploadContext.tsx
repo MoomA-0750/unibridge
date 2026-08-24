@@ -177,6 +177,15 @@ export function useUpload(): UploadContextValue {
 type JobOutcome = { state: "completed" | "failed"; reason?: string };
 
 /**
+ * 続けてこの回数だけジョブの状態を読めなかったら諦める。
+ *
+ * 見に行くのは5秒おきなので、**1分近く読めない**ということ。
+ * 諦めるときも「失敗しました」とは言わない（`job.lost_track`）——
+ * **VRChat側には上がっているかもしれない**ので、上げ直させてはいけない。
+ */
+const MAX_UNREADABLE_POLLS = 10;
+
+/**
  * ジョブ1件をSSEで最後まで追う。
  *
  * 他のパネルと違い**失敗でもrejectしない**。アップロードは失敗しても
@@ -190,6 +199,8 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
     let settled = false;
     /** SSEで受け取った最後のログ行の番号。取りこぼしの検出に使う */
     let lastIndex = -1;
+    /** 続けて何回、ジョブの状態を読めなかったか（`lib/jobs.ts` と同じ考え方） */
+    let unreadable = 0;
 
     const finish = (fn: () => void) => {
       if (settled) return;
@@ -243,8 +254,15 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
               });
             });
           }
+          // 読めた（まだ走っている）。**数え直す**
+          unreadable = 0;
         } catch {
-          // 一時的な通信失敗はSSE側で拾えることもあるので握って続ける
+          // 一時的な通信失敗はSSE側で拾えることもあるので握って続ける。
+          // ただし**続くようなら諦める**（backendごと落ちている）
+          unreadable += 1;
+          if (unreadable >= MAX_UNREADABLE_POLLS) {
+            finish(() => reject(new UiError("job.lost_track")));
+          }
         }
       })();
     }, 5000);
@@ -261,8 +279,16 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
       const data = JSON.parse((ev as MessageEvent).data) as JobOutcome;
       finish(() => resolve(data));
     });
+    // ★**接続が切れただけでは諦めない**（`lib/jobs.ts` と同じ考え方）。
+    //   アップロードは1回に数分かかり、しかも**VRChat側にはもう上がっている
+    //   かもしれない**。ここで「失敗」と言うと上げ直される。
+    //   EventSourceは自分で張り直すし、張り直せなくても上の `poll` が
+    //   状態を見に行って決着させる。**読めない状態が続いたときだけ**諦める
     es.addEventListener("error", () => {
-      finish(() => reject(new UiError("job.stream_disconnected")));
+      unreadable += 1;
+      if (unreadable >= MAX_UNREADABLE_POLLS) {
+        finish(() => reject(new UiError("job.lost_track")));
+      }
     });
   });
 }

@@ -96,6 +96,10 @@ CDPで繋ぐ**ので、先にブラウザとバックエンドとフロントを
 | `11-unreadable.mjs` | 置き場が読めないとき（`chmod 000`） |
 | `17-verify.mjs` / `18-verify-run.mjs` / `19-final.mjs` | F38を直したあとの確認 |
 | `22-cleanup-revert.mjs` | **後始末**（履歴から巻き戻して検証用プロジェクトを元に戻す） |
+| `30-sse-cut.mjs` / `31-sse-cut-recipe.mjs` | ★**SSEをCDPで遮断**して、走っているジョブが「失敗」として出ないか（F39） |
+
+**遮断中は `elementHandle.click()` が固まる**（`Runtime.callFunctionOn timed out`）。
+`page.evaluate` の中で `el.click()` を呼ぶこと（`30`・`31` はそうしてある）。
 
 **レシピは本物の `~/.unibridge/tool-data` を使わない。**
 `UNIBRIDGE_TOOL_DATA_DIR` に一時ディレクトリを見せて、

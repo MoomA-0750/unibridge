@@ -327,33 +327,12 @@ function useHierarchyState() {
         assetType === "prefab"
           ? await submitHierarchyDumpJob(undefined, selectedPrefab || undefined)
           : await submitHierarchyDumpJob(selectedScene || undefined);
-      const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
-
-      await new Promise<void>((resolve, reject) => {
-        // ログ行はbackendが集約バスへ流している（ログパネルで読める）。
-        // **ここで購読していなかったのがS5の発端**で、Unityの起動に失敗すると
-        // 「詳細は…を参照」とだけ出て抜粋がどこにも出なかった
-        es.addEventListener("done", (ev) => {
-          const data = JSON.parse((ev as MessageEvent).data) as {
-            state: "completed" | "failed";
-            reason?: string;
-          };
-          es.close();
-          if (data.state === "completed") {
-            resolve();
-          } else {
-            reject(
-              data.reason
-                ? new Error(data.reason)
-                : new UiError("hierarchy.job.hierarchy_dump_failed"),
-            );
-          }
-        });
-        es.addEventListener("error", () => {
-          es.close();
-          reject(new UiError("job.stream_disconnected"));
-        });
-      });
+      // ログ行はbackendが集約バスへ流している（ログパネルで読める）。
+      // **ここで購読していなかったのがS5の発端**で、Unityの起動に失敗すると
+      // 「詳細は…を参照」とだけ出て抜粋がどこにも出なかった。
+      // **待ち方は共通のものに寄せた**（`lib/jobs.ts`）——写しを置いていた頃は、
+      // 接続が一瞬切れただけで「失敗」として扱っていた
+      await awaitJobDone(job.id, "hierarchy.job.hierarchy_dump_failed");
       const loaded = await loadHierarchy();
 
       // **取得元が変わったら選択を解除する。**
@@ -380,28 +359,7 @@ function useHierarchyState() {
       dumpedScenePath ?? undefined,
       dumpedPrefabPath ?? undefined,
     );
-    const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
-
-    await new Promise<void>((resolve, reject) => {
-      es.addEventListener("done", (ev) => {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          state: "completed" | "failed";
-          reason?: string;
-        };
-        es.close();
-        if (data.state === "completed") resolve();
-        else
-          reject(
-            data.reason
-              ? new Error(data.reason)
-              : new UiError("hierarchy.job.inspector_failed"),
-          );
-      });
-      es.addEventListener("error", () => {
-        es.close();
-        reject(new UiError("job.stream_disconnected"));
-      });
-    });
+    await awaitJobDone(job.id, "hierarchy.job.inspector_failed");
     setInspectorDetail(await fetchInspector());
   };
 
@@ -1059,28 +1017,9 @@ function useHierarchyState() {
           count: edits.length,
         }),
       );
-      const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
-
-      await new Promise<void>((resolve, reject) => {
-        es.addEventListener("done", (ev) => {
-          const data = JSON.parse((ev as MessageEvent).data) as {
-            state: "completed" | "failed";
-            reason?: string;
-          };
-          es.close();
-          if (data.state === "completed") resolve();
-          else
-            reject(
-              data.reason
-                ? new Error(data.reason)
-                : new UiError("hierarchy.job.save_failed"),
-            );
-        });
-        es.addEventListener("error", () => {
-          es.close();
-          reject(new UiError("job.stream_disconnected"));
-        });
-      });
+      // ★保存は**べき等ではない**（同じ編集を2回書くのは無害だが、
+      //   「失敗した」と誤解させると人は押し直す）。待ち方は共通のものに寄せてある
+      await awaitJobDone(job.id, "hierarchy.job.save_failed");
       // 保存できたことをUnity側の実際の値で確認する（楽観的更新はしない）
       await runInspectorDump(selectedNode.id);
       setPendingEdits(new Map());

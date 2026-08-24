@@ -26,6 +26,7 @@ import {
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
+import { awaitJobDone } from "@/lib/jobs";
 import { PanelActivity } from "./PanelActivity";
 import { UploadErrorNotice } from "./UploadErrorNotice";
 import styles from "../ui.module.css";
@@ -257,27 +258,9 @@ export function UploadPanel() {
     setScanError(null);
     try {
       const job = await submitHierarchyDumpJob(form.scenePath || undefined);
-      const es = new EventSource(`/api/jobs/${job.id}/logs/stream`);
-      await new Promise<void>((resolve, reject) => {
-        es.addEventListener("done", (ev) => {
-          const data = JSON.parse((ev as MessageEvent).data) as {
-            state: "completed" | "failed";
-            reason?: string;
-          };
-          es.close();
-          if (data.state === "completed") resolve();
-          else
-            reject(
-              data.reason
-                ? new Error(data.reason)
-                : new UiError("upload.hierarchy_failed"),
-            );
-        });
-        es.addEventListener("error", () => {
-          es.close();
-          reject(new UiError("job.stream_disconnected"));
-        });
-      });
+      // **待ち方は共通のものに寄せた**（`lib/jobs.ts`）。写しを置いていた頃は、
+      // 接続が一瞬切れただけで「失敗」として扱っていた
+      await awaitJobDone(job.id, "upload.hierarchy_failed");
 
       const hierarchy = await fetchHierarchy();
       const avatars = collectAvatars(hierarchy.roots, "");

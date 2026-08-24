@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { fetchPreviewFrame, submitScreenshotJob } from "@/lib/api";
-import { UiError } from "@/lib/i18n";
+import { awaitJobDone } from "@/lib/jobs";
 import type { PreviewPose } from "@/lib/types";
 import type { PreviewFocus, PreviewFocusResult } from "@unibridge/shared";
 
@@ -112,24 +112,10 @@ export function useOptionalAutoPreview(): AutoPreviewContextValue | null {
 async function captureOnce(req: CaptureRequest): Promise<void> {
   const jobId =
     req.jobId ?? (await submitScreenshotJob(req.scenePath, req.pose ?? undefined)).id;
-  const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
-
-  await new Promise<void>((resolve, reject) => {
-    // ログ行はbackendが集約バスへ流している（ログパネルで読める）
-    es.addEventListener("done", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as {
-        state: "completed" | "failed";
-        reason?: string;
-      };
-      es.close();
-      if (data.state === "completed") resolve();
-      else reject(data.reason ? new Error(data.reason) : new UiError("capture.failed"));
-    });
-    es.addEventListener("error", () => {
-      es.close();
-      reject(new UiError("job.stream_disconnected"));
-    });
-  });
+  // ログ行はbackendが集約バスへ流している（ログパネルで読める）。
+  // **待ち方は共通のものに寄せた**（`lib/jobs.ts`）——写しを置いていた頃は、
+  // 接続が一瞬切れただけで撮影が「失敗」として扱われていた
+  await awaitJobDone(jobId, "capture.failed");
 }
 
 /**

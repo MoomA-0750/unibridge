@@ -365,6 +365,10 @@ export const en: Record<keyof typeof ja, string> = {
   // その他
   "capture.failed": "The capture job failed",
   "job.stream_disconnected": "The job progress stream was disconnected",
+  "job.lost_track":
+    "Lost the connection before the result was known. The job may still be running \u2014 reload the view and check before pressing again",
+  "job.record_gone":
+    "No record of that job was found (old records are discarded). Reload the view to see what happened",
   "panel_host.not_ready": "The screen is not ready yet",
 
   // VPMパネル

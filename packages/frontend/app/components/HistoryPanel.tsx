@@ -17,6 +17,7 @@ import { useOptionalAutoPreview } from "../context/AutoPreviewContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { useLocale } from "../context/LocaleContext";
 import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
+import { awaitJobDone } from "@/lib/jobs";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
 
@@ -87,24 +88,15 @@ function shortHash(hash: string | null): string {
   return hash ? `${hash.slice(0, 12)}…` : "—";
 }
 
-/** 巻き戻しジョブ1件の完了まで待つ（Unityは起動しないので普通は1秒かからない） */
+/**
+ * 巻き戻しジョブ1件の完了まで待つ（Unityは起動しないので普通は1秒かからない）。
+ *
+ * **待ち方は共通のものに寄せた**（`lib/jobs.ts`）。ここに写しを置いていた頃は、
+ * 接続が一瞬切れただけで「失敗」と表示していた——巻き戻しは
+ * **押し直すとさらに前へ戻る**ので、失敗に見せるのが一番まずい操作のひとつ
+ */
 function awaitRevertJob(jobId: string): Promise<void> {
-  const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
-  return new Promise<void>((resolve, reject) => {
-    es.addEventListener("done", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as {
-        state: "completed" | "failed";
-        reason?: string;
-      };
-      es.close();
-      if (data.state === "completed") resolve();
-      else reject(data.reason ? new Error(data.reason) : new UiError("history.revert_job_failed"));
-    });
-    es.addEventListener("error", () => {
-      es.close();
-      reject(new UiError("job.stream_disconnected"));
-    });
-  });
+  return awaitJobDone(jobId, "history.revert_job_failed");
 }
 
 /**
