@@ -72,6 +72,24 @@ function readResult<T>(fileName: string): T | null {
   }
 }
 
+/**
+ * 画面に出す1行だけを取る。
+ *
+ * Unityの例外はスタックトレース込みで上がってくる（`at UnibridgeTools.… in
+ * /Users/…/UnibridgeTools.cs:2457`）。**全部を画面に出すと、原因の一行が
+ * ファイルパスと行番号に埋もれる**（F38-3で実測）。
+ * 捨てているわけではない——**全文はログに流れている**し、`failureMessage` にも残る。
+ */
+function firstLine(message: string): string {
+  const line = message.split("\n")[0]?.trim() ?? message;
+  // 常駐が付ける前置き（`unity/daemon.ts` の `Unity failed to run the operation: `）を
+  // 落とす。**訳文の側が「Unityの中で失敗しました」と言っている**ので、
+  // 残すと同じことを英語と日本語で二度言うことになる。
+  // 外れても意味は変わらない（前置きが残るだけ）ので、取り決めが変わっても壊れない
+  const stripped = line.replace(/^Unity failed to run the operation:\s*/, "");
+  return stripped.length > 300 ? `${stripped.slice(0, 300)}…` : stripped;
+}
+
 /** `stale_view:` の前置きはC#側との取り決め（`UnibridgeComponents.cs`） */
 function mapStaleView(e: unknown): never {
   if (e instanceof Error && e.message.includes("stale_view:")) {
@@ -160,9 +178,24 @@ export async function runToolAdapter(
       result.completedSteps++;
     } catch (e) {
       stepResult.failureMessage = e instanceof Error ? e.message : String(e);
-      stepResult.failureCode = e instanceof CodedError ? e.code : "";
-      // **コードと一緒に値も運ぶ。** 片方だけだと訳文の `{step}` が埋まらない
-      stepResult.failureParams = e instanceof CodedError ? (e.params ?? {}) : {};
+      if (e instanceof CodedError) {
+        stepResult.failureCode = e.code;
+        // **コードと一緒に値も運ぶ。** 片方だけだと訳文の `{step}` が埋まらない
+        stepResult.failureParams = e.params ?? {};
+      } else {
+        // ★**Unityの例外がそのまま上がってくる経路にもコードを付ける**（F38-4）。
+        //   ここを空のままにしていたので、**いちばん普通の失敗**
+        //   （Unityの中で例外が出た）だけが訳を通らず、日本語の画面に
+        //   `Unity failed to run the operation: [Error] …` と英語で出ていた。
+        //   Unityが言っている中身自体は訳せない（C#が組み立てた文字列）ので、
+        //   **枠だけを日本語にして、中身はそのまま見せる**。
+        stepResult.failureCode = "tool_adapter_step_unity_failed";
+        stepResult.failureParams = {
+          step: index + 1,
+          op: step.op,
+          detail: firstLine(stepResult.failureMessage),
+        };
+      }
       stepResult.elapsedMs = Date.now() - stepStarted;
       result.steps.push(stepResult);
       result.failedStep = index;

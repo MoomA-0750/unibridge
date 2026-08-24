@@ -29,11 +29,16 @@ export function ErrorNotice({
 }) {
   const { t, tCode } = useLocale();
   const isApi = error instanceof ApiError;
+  // ★`UiError` は**アプリが自分で書いた文面**（「先に保存してください」等）なので、
+  //   「予期しないエラー」と名乗らせない（F38-12）。押した本人に向けて
+  //   用意してある案内が、想定外の事故として出ていた
   const title = isApi
     ? error.status > 0
       ? t("error.title.api", { status: error.status })
       : t("error.title.offline")
-    : t("error.title.unexpected");
+    : error instanceof UiError
+      ? t("error.title.known")
+      : t("error.title.unexpected");
 
   const translated =
     error instanceof UiError

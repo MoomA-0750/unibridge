@@ -41,6 +41,7 @@ export const en: Record<keyof typeof ja, string> = {
   "error.title.api": "API error (HTTP {status})",
   "error.title.offline": "Cannot reach the backend",
   "error.title.unexpected": "Unexpected error",
+  "error.title.known": "Error",
   "error.unreachable":
     "Could not reach the backend ({path}). Check that the backend is running.",
 
@@ -437,6 +438,8 @@ export const en: Record<keyof typeof ja, string> = {
   "history.job.structural-edit": "Structural change",
   "history.job.upload-execute": "Upload",
   "history.job.history-revert": "Revert",
+  "history.job.tool-adapter-run": "Recipe",
+  "history.job.editor-window-input": "Editor window input",
   "history.detail.apply-edit": "Edited properties ({count})",
   "history.detail.add-prefab": "Added a prefab: {path}",
   "history.detail.delete-gameobject": "Deleted a GameObject",
@@ -1119,6 +1122,8 @@ export const en: Record<keyof typeof ja, string> = {
     "Rewrite the recipe or update unibridge",
   "adapters.why_parse_at": "{file} stops being valid JSON at line {line}, column {column}",
   "adapters.why_parse": "{file} could not be read as JSON: {detail}",
+  "adapters.why_parse_near":
+    "{file} stopped being valid JSON somewhere around line {line}: {detail}",
   "adapters.why_unresolved_also_unverified":
     "This recipe also has {count} reference(s) that have not been checked " +
     "(the catalogs were never built — it does not mean they are missing)",
@@ -1150,4 +1155,21 @@ export const en: Record<keyof typeof ja, string> = {
   "error.tool_adapter_step_no_result": "Step {step} ({op}) returned no result from Unity",
   "error.tool_adapter_step_failed": "Step {step} failed: {menuPath} ({reason})",
   "error.tool_adapter_no_run_result": "No recipe has been run yet",
+  "error.tool_adapter_step_unity_failed":
+    "Step {step} ({op}) failed inside Unity: {detail}",
+
+  "error.tool_adapter_issue_required": "This field is missing",
+  "error.tool_adapter_issue_type": "Expected {expected} but found {received}",
+  "error.tool_adapter_issue_literal": "This must be {expected}",
+  "error.tool_adapter_issue_enum": "This must be one of {options} (found {received})",
+  "error.tool_adapter_issue_op": "Unknown step type. It must be one of {options}",
+  "error.tool_adapter_issue_too_small": "This needs at least {minimum}",
+  "error.tool_adapter_issue_too_big": "This allows at most {maximum}",
+  "error.tool_adapter_issue_type_id":
+    "Write the type as \"Namespace.Type, AssemblyName\" (a bare type name cannot be told apart from another type with the same name)",
+  "error.tool_adapter_issue_shape": "This does not match the expected shape ({detail})",
+  "error.tool_adapter_issue_writes":
+    "This recipe declares \"{declared}\" but its steps need at least \"{needed}\"",
+  "error.tool_adapter_issue_component_from_step":
+    "Step {step} must point at an earlier add-component step (it points at {got})",
 };

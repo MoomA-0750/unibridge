@@ -74,3 +74,29 @@ npx tsx dev/<名前>.mts
 **既にあるChromeにCDPで繋いで**使う（L1でそうやった）。
 `npx puppeteer` はChromiumを588MB落として**ディスクを使い切った**ことがある
 （`findings.md` F37）。全ツールがENOSPCで止まり、自力復旧できなかった。
+
+### 画面確認（`browser/`。L4のパネルをブラウザで押す）
+
+`node packages/backend/dev/browser/<名前>.mjs`。**別プロファイルで立てたChromeに
+CDPで繋ぐ**ので、先にブラウザとバックエンドとフロントを上げておく（手順は
+`browser/lib.mjs` の冒頭）。★**`puppeteer` は入れない**（F37）。
+`puppeteer-core` も**リポジトリの依存には入れていない**ので、
+使い捨てのディレクトリへ入れて `NODE_PATH` で見せる。
+
+| ファイル | 何を確かめるか |
+|---|---|
+| `lib.mjs` | 繋ぎ方・撮り方・文字で要素を探す下請け |
+| `01-open.mjs` | アプリが開くか。ヘッダのボタン |
+| `04-recipe-panel.mjs` | レシピのパネルを出して**4つの状態**を見る（対象を選ぶ前） |
+| `05-measure.mjs` | **行がパネルからはみ出していないか**（F38-1の測り方） |
+| `07-run.mjs` | 2段階の実行ボタン → 成功したときの結果 |
+| `08-run-failing.mjs` | **途中で落ちるレシピ**。部分適用の表示と失敗理由 |
+| `09-badges.mjs` | 蓄積した警告のバッジが並んだときの幅 |
+| `10-unsaved.mjs` | 未保存の編集があるときに断るか |
+| `11-unreadable.mjs` | 置き場が読めないとき（`chmod 000`） |
+| `17-verify.mjs` / `18-verify-run.mjs` / `19-final.mjs` | F38を直したあとの確認 |
+| `22-cleanup-revert.mjs` | **後始末**（履歴から巻き戻して検証用プロジェクトを元に戻す） |
+
+**レシピは本物の `~/.unibridge/tool-data` を使わない。**
+`UNIBRIDGE_TOOL_DATA_DIR` に一時ディレクトリを見せて、
+配布レシピの控えとわざと壊した5本を置いて確かめた（F38）。

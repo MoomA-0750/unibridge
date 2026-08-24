@@ -2444,6 +2444,69 @@
   color: var(--warning, #b8860b);
 }
 
+/* --- レシピのパネル（L4） ---
+   ★L2のメニュー項目と**同じ行の形では持たない**。メニュー項目は
+   「短いラベル＋短いバッジ」だが、レシピは
+   - 説明が長い（zodで2000字まで許していて、配布レシピの時点で138字ある）
+   - 読めなかった理由が段落と箇条書きで付く
+   - 蓄積した警告のバッジが最大3つ増える
+   ので、`.menuItem`（1行・nowrap）に押し込むと**パネルごと横に突き破り、
+   「実行」が画面の外に出る**（実測 F38-1: パネル721pxに対して中身1870px）。
+   理由の側は残り幅に潰されて**1文字ずつ縦に折れた**（F38-2）。 */
+
+.adapterItem {
+  composes: menuItem;
+  /* 縦に積む。**横に伸ばさない**のがこのブロック全体の眼目 */
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+}
+
+/* 1行目。**名前と操作だけ**を横に並べる（ここは短いので破綻しない） */
+.adapterItemHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* レシピ名。**説明より優先する**——省略するならこちらではなく説明の側 */
+.adapterItemName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* バッジと「実行」。**折り返させる**（警告が3つ立つと1行に収まらない。
+   収まらないときに押し出されるのが「実行」なのが、いちばん困る） */
+.adapterBadges {
+  composes: menuItemBadges;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* 説明。**折り返す。** `.addComponentGroup` は短いラベル用で `nowrap` なので
+   使えない（`.menuResultFootnote` の上にも同じ注意書きがある） */
+.adapterDescription {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* 読めなかった理由の置き場。**全幅**を与える */
+.adapterWhy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .menuResult {
   margin-top: 10px;
   padding: 8px 10px;

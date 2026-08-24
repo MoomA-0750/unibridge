@@ -76,19 +76,27 @@ function RunAdapterButton({ disabled, onRun }: { disabled: boolean; onRun: () =>
  */
 function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
   const t = useT();
+  const { tCode } = useLocale();
 
   if (entry.state === "parse-error") {
-    return (
-      <p className={styles.menuResultBad}>
-        {entry.errorLine > 0
-          ? t("adapters.why_parse_at", {
+    // ★**分かっている粒度で言う**（F38-8）。V8は位置を言わないことがあり、
+    //   そのときbackendは抜粋を探して**行だけ**突き止めている。
+    //   列まで分かったふりをせず、「あたり」と言って原文も添える
+    const why =
+      entry.errorLine > 0 && !entry.errorApproximate
+        ? t("adapters.why_parse_at", {
+            file: entry.file,
+            line: entry.errorLine,
+            column: entry.errorColumn,
+          })
+        : entry.errorLine > 0
+          ? t("adapters.why_parse_near", {
               file: entry.file,
               line: entry.errorLine,
-              column: entry.errorColumn,
+              detail: entry.parseMessage,
             })
-          : t("adapters.why_parse", { file: entry.file, detail: entry.parseMessage })}
-      </p>
-    );
+          : t("adapters.why_parse", { file: entry.file, detail: entry.parseMessage });
+    return <p className={styles.menuResultBad}>{why}</p>;
   }
 
   if (entry.state === "invalid") {
@@ -109,7 +117,13 @@ function WhyNotRunnable({ entry }: { entry: ToolAdapterEntry }) {
         {entry.issues.map((issue, i) => (
           <li key={i} className={styles.menuLogRow}>
             <span className={styles.menuLogType}>{issue.path || "—"}</span>
-            <span className={styles.menuLogMessage}>{issue.message}</span>
+            {/* ★**コードを訳してから出す**（F38-5）。ここが `issue.message` を
+                そのまま出していたので、日本語の画面に `steps / Required` や
+                `declared "scene" but the steps need at least "assets"` と
+                英語で出ていた。訳が無いコードのときだけ英文に落とす */}
+            <span className={styles.menuLogMessage}>
+              {(issue.code ? tCode(issue.code, { ...issue.params }) : null) || issue.message}
+            </span>
           </li>
         ))}
       </ul>
@@ -269,6 +283,8 @@ export function ToolAdaptersPanel() {
   const [filter, setFilter] = useState("");
   /** 読み込み中かどうかを**同期的に**見るため（setStateは次の描画まで反映されない） */
   const loadingRef = useRef(false);
+  /** 結果の枠。出たときにそこまでスクロールする */
+  const resultRef = useRef<HTMLDivElement>(null);
 
   const selectedId = selectedNode?.id ?? null;
   const scenePath = assetType === "scene" ? (dumpedScenePath ?? undefined) : undefined;
@@ -280,6 +296,12 @@ export function ToolAdaptersPanel() {
     loadingRef.current = true;
     setLoading(true);
     setListError(null);
+    // ★**読み直したら前回の実行の跡は消す**（F38-6）。一覧を読み直すのは
+    //   「レシピを直したのでもう一度見たい」時で、その画面に前回の失敗の枠が
+    //   残っていると、**直した後にもう一度走らせた結果に見える**。
+    //   （初回のマウント時は両方nullなので何も起きない）
+    setRunError(null);
+    setResult(null);
     try {
       setCatalog(await fetchToolAdapters());
     } catch (e) {
@@ -303,8 +325,20 @@ export function ToolAdaptersPanel() {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!result) return;
+    resultRef.current?.scrollIntoView({ block: "nearest" });
+  }, [result]);
+
   const run = async (entry: ToolAdapterEntry) => {
     if (running) return;
+    // ★**断るときも前回の結果を消す**（F38-6）。以前はこの2つの早期returnが
+    //   `setResult(null)` の**手前**にあったので、「保存していない編集が
+    //   あります」の真下に前回の「2件まで適用し、ステップ3で止まりました」が
+    //   並び、**今押したぶんが部分適用されたように読めた**。
+    //   F35-10（逃げ道が前回の結果を出しうる）と同じ穴が別の入口に空いていた
+    setRunError(null);
+    setResult(null);
     if (!selectedId) {
       setRunError(new UiError("adapters.no_target"));
       return;
@@ -316,8 +350,6 @@ export function ToolAdaptersPanel() {
     }
 
     setRunning(entry.id);
-    setRunError(null);
-    setResult(null);
     // catch側からも見たいのでtryの外に出す（投入前に落ちたらnullのまま）
     let jobId: string | null = null;
     try {
@@ -341,7 +373,16 @@ export function ToolAdaptersPanel() {
         // ★**自分のジョブの結果か確かめてから出す。** 確かめないと、
         //   ワーカーに届く前に落ちた実行で**前回の成功**が今回の結果として出る。
         //   「失敗したのに成功が出る」は、黙って何も出さないより悪い
-        if (jobId !== null && fallback.jobId === jobId) setResult(fallback);
+        if (jobId !== null && fallback.jobId === jobId) {
+          setResult(fallback);
+          // ★**同じ失敗を2回出さない**（F38-3）。この結果の枠は
+          //   「どこまで進んだか」「巻き戻していないこと」「止まった理由」を
+          //   画面の言語で並べる。その上に `ErrorNotice` を重ねると、
+          //   **先に読まれるのは生のスタックトレースの方**になり、
+          //   しかも見出しが「予期しないエラー」になる（予期している失敗なのに）。
+          //   Unityの生出力はログのパネルに流れているので、消えるわけではない
+          setRunError(null);
+        }
       } catch {
         // 結果すら残っていない（Unityに届く前に落ちた）
       }
@@ -368,7 +409,10 @@ export function ToolAdaptersPanel() {
       )
     : all;
 
-  const broken = all.filter((a) => a.state !== "ok").length;
+  // ★**出ているものから数える**（F38-7）。`all` から数えると、
+  //   絞り込んで1件だけ出している時にも「うち実行できないもの 5 件」と出て、
+  //   「うち」が指すものが画面と食い違う
+  const broken = filtered.filter((a) => a.state !== "ok").length;
 
   return (
     <div className={styles.dockPanelBody}>
@@ -439,18 +483,19 @@ export function ToolAdaptersPanel() {
               //   証拠が増えるほど画面が静かになるのは逆
               const outcome = outcomes.get(outcomeKey(entry.id, catalog.mode));
               return (
-                <li key={entry.id} className={styles.menuItem}>
-                  <div className={styles.menuItemMain}>
-                    <span className={styles.menuItemLabel}>
+                // ★**行は縦に積む**（F38-1 / F38-2）。L2のメニュー項目と同じ
+                //   1行の形（`.menuItem` の横並び）に入れると、長い説明が
+                //   `nowrap` のまま横に伸びて**パネルごと横スクロールし、
+                //   「実行」が画面の外に出る**。読めなかった理由の側は
+                //   残り幅に潰されて1文字ずつ縦に折れていた
+                <li key={entry.id} className={styles.adapterItem}>
+                  <div className={styles.adapterItemHead}>
+                    {/* 名前を優先して残す。省略するなら説明の側 */}
+                    <span className={styles.adapterItemName}>
                       {entry.name || entry.id}
                     </span>
-                    <span className={styles.addComponentGroup}>
-                      {entry.description || entry.file}
-                    </span>
-                    {entry.state !== "ok" && <WhyNotRunnable entry={entry} />}
-                  </div>
 
-                  <div className={styles.menuItemBadges}>
+                  <div className={styles.adapterBadges}>
                     {entry.state === "ok" && (
                       <span className={styles.menuBadge}>
                         {t("adapters.steps", { count: entry.steps.length })}
@@ -498,7 +543,21 @@ export function ToolAdaptersPanel() {
                         {t(`adapters.state_${entry.state}`)}
                       </span>
                     )}
+                    </div>
                   </div>
+
+                  {/* 説明。**折り返す**（`.addComponentGroup` は短いラベル用で
+                      `white-space: nowrap`。ここに使うと行が横に伸びる） */}
+                  <p className={styles.adapterDescription}>
+                    {entry.description || entry.file}
+                  </p>
+
+                  {/* 読めなかった理由は**全幅**で出す。このパネルで一番大事な仕事 */}
+                  {entry.state !== "ok" && (
+                    <div className={styles.adapterWhy}>
+                      <WhyNotRunnable entry={entry} />
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -508,7 +567,10 @@ export function ToolAdaptersPanel() {
 
       {running && <p className={styles.addComponentGroup}>{t("adapters.running")}</p>}
       {runError ? <ErrorNotice error={runError} /> : null}
-      {result && <RunResultBox result={result} />}
+      {/* ★結果は**一覧の下**に出る。レシピが数本あるだけで画面の外へ落ちるので、
+          出たら見える位置まで送る（`nearest` なのでパネルの外は動かさない）。
+          押した直後に何も変わらないように見えるのを避ける */}
+      <div ref={resultRef}>{result && <RunResultBox result={result} />}</div>
     </div>
   );
 }

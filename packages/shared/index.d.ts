@@ -619,6 +619,18 @@ export type ToolAdapterState =
 export type ToolAdapterIssue = {
   /** `steps.1.path` のようなドット区切り。空文字＝根 */
   path: string;
+  /**
+   * ★**訳すためのコード**（frontendが `error.<code>` を引く）。
+   *
+   * これが無いと、レシピを断った理由が**英語のまま**日本語の画面に出る
+   * （実測 F38-5）。`api-errors.ts` 冒頭の「backendは日本語を持たない。
+   * コードを訳すのはfrontend」という取り決めの、反対側に空いていた穴。
+   * 訳が無いコードのときだけ `message` に落とす。
+   */
+  code: string;
+  /** 訳文の `{expected}` 等に差し込む値。**コードと必ず一緒に運ぶ** */
+  params: Record<string, string | number>;
+  /** 英語の文面。frontendがそのコードを知らないときの落ちどころ */
   message: string;
 };
 
@@ -661,6 +673,14 @@ export type ToolAdapterEntry = {
   /** `JSON.parse` の例外から拾った位置。取れなければ0 */
   errorLine: number;
   errorColumn: number;
+  /**
+   * ★**行は分かったが、列は分からない**（F38-8）。
+   *
+   * V8のメッセージには位置を言わない種類があり（配列の末尾カンマ等）、
+   * そのときは文面に入っている**元ファイルの抜粋**を探して行だけ出す。
+   * 画面は「◯行目**のあたり**」と、確かでないことが分かる言い方にする。
+   */
+  errorApproximate: boolean;
   parseMessage: string;
 };
 

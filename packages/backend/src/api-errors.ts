@@ -97,7 +97,20 @@ export type ApiErrorCode =
   | "tool_adapter_not_runnable"
   | "tool_adapter_step_no_result"
   | "tool_adapter_step_failed"
-  | "tool_adapter_no_run_result";
+  | "tool_adapter_step_unity_failed"
+  | "tool_adapter_no_run_result"
+  // レシピの書き方が違う理由（F38-5。**訳せる形で返す**ためのコード）
+  | "tool_adapter_issue_required"
+  | "tool_adapter_issue_type"
+  | "tool_adapter_issue_literal"
+  | "tool_adapter_issue_enum"
+  | "tool_adapter_issue_op"
+  | "tool_adapter_issue_too_small"
+  | "tool_adapter_issue_too_big"
+  | "tool_adapter_issue_type_id"
+  | "tool_adapter_issue_shape"
+  | "tool_adapter_issue_writes"
+  | "tool_adapter_issue_component_from_step";
 
 export type ApiErrorParams = Record<string, string | number>;
 
@@ -143,9 +156,30 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   tool_adapter_step_no_result: "Step {step} ({op}) returned no result from Unity.",
   // 呼べたが、その中で失敗していた（メニュー実行の例外など）
   tool_adapter_step_failed: "Step {step} failed: {menuPath} ({reason})",
+  // ★Unityの中で例外が出た（**いちばん普通の失敗**）。F38-4まで、この経路だけ
+  // コードが空で、画面に英語の一行がそのまま出ていた。
+  // params.detail はUnityが言っている中身（訳せないのでそのまま運ぶ）
+  tool_adapter_step_unity_failed: "Step {step} ({op}) failed inside Unity: {detail}",
   // ステップ個別の失敗とは別。**まだ一度も走っていない**（差し込む値が無い）。
   // `tool_adapter_step_no_result` を流用すると {step}/{op} が埋まらないまま画面に出る
   tool_adapter_no_run_result: "No recipe has been run yet.",
+  // --- レシピの書き方が違う理由（F38-5） ------------------------------------
+  // **どれも「どう直せばいいか」が分かる文面にする。** レシピを書くのは
+  // ユーザー本人で、しかも書いた本人が唯一のデバッガ（plan.md 5章）
+  tool_adapter_issue_required: "This field is missing.",
+  tool_adapter_issue_type: "Expected {expected} but found {received}.",
+  tool_adapter_issue_literal: "This must be {expected}.",
+  tool_adapter_issue_enum: "This must be one of {options} (found {received}).",
+  tool_adapter_issue_op: 'Unknown step "op". It must be one of {options}.',
+  tool_adapter_issue_too_small: "This needs at least {minimum}.",
+  tool_adapter_issue_too_big: "This allows at most {maximum}.",
+  tool_adapter_issue_type_id:
+    'A type must be written as "Namespace.Type, AssemblyName" (a bare type name is ambiguous).',
+  tool_adapter_issue_shape: "This does not match the expected shape ({detail}).",
+  tool_adapter_issue_writes:
+    'This recipe declares "{declared}" but its steps need at least "{needed}".',
+  tool_adapter_issue_component_from_step:
+    'Step {step} must point at an earlier "add-component" step (it points at {got}).',
   project_not_selected: "No project is selected",
   project_not_found: "Project not found",
   project_not_open: "The project is not open",

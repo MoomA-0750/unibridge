@@ -2936,3 +2936,269 @@ ENOSPCで動かなくなり、ユーザーに消してもらうまで復帰で�
 ★L1でやった画面確認は **`puppeteer-core`**（ブラウザを同梱しない方）を
 **既にあるChromeにCDPで繋いで**使っている。`puppeteer` を入れてはいけない。
 
+
+## F38. L4を**ブラウザで触った**。画面でしか出ない不具合が10件（2026-08-24）
+
+L1〜L3と同じやり方（**`puppeteer-core` を、別プロファイルで立てた
+Chrome CanaryにCDPで繋ぐ**。`puppeteer` は入れない＝F37）で、
+redis → backend(:3001) → Next.js(:3000) → 常駐Unity(batch) の通しで押した。
+
+**本物の `~/.unibridge/tool-data` は触っていない。** `UNIBRIDGE_TOOL_DATA_DIR` で
+一時ディレクトリを見せ、配布レシピの控えに加えて**わざと壊した5本**を置いた
+（JSONが壊れている／`steps` が無い／`schemaVersion: 0`／申告が下限を下回る／
+このプロジェクトに無い型とメニューを指す）。ハーネスは
+`packages/backend/dev/browser/`（`01-open.mjs` 〜 `12-*.mjs`）。
+
+**4つの状態は画面でも正しく出た**（`ok` / `unresolved` / `invalid` / `parse-error`）。
+F36で直した12件のうち、画面で確かめられるものは全部直っていた——
+`schemaVersion: 0` の行に理由が出る／置き場が読めないときに「まだ1つも
+置いていません」と言わない／絞り込みが0件で「一致するレシピがありません」／
+「巻き戻していません」が出る。**その先で7件出た。**
+
+### F38-1. ★★レシピの行が**パネルを横に突き破る**。実行ボタンが画面の外に出る
+
+いちばん重い。**配布している既定レシピ1本だけでも起きる**（＝レシピを
+1つも書いていない人が、パネルを開いた最初の瞬間に踏む）。
+
+実測（パネル幅721px、dockviewの右下に置いた普通の大きさ）:
+
+```
+パネル       clientWidth 721 / scrollWidth 1870   ← 横スクロールバーが出る
+ma-merge…の行 clientWidth 697 / scrollWidth 1858
+```
+
+原因は2つあり、**どちらも「短いラベル用の部品を長文に使った」**:
+
+1. `entry.description` に `.addComponentGroup` を当てている。この class は
+   Add Componentの一覧のグループ名（「Modular Avatar」等）用で
+   **`white-space: nowrap`**。レシピの説明は zod で **2000字まで**許していて、
+   配布レシピの説明は既に**138字**ある。折り返さないので行が1160px伸び、
+   `.menuItemBadges` は `flex-shrink: 0` なので**バッジと「実行」が
+   パネルの外へ押し出される**。しかも `.menuItemLabel` 側は
+   `text-overflow: ellipsis` なので、**大事な方（レシピ名）が「途中で…」に
+   潰れて、説明文が全幅を取る**という優先順位の逆転が起きている
+2. バッジだけでも溢れる。蓄積した警告が3つ立った行（申告より広い／Assetsに
+   作った／Play Modeに入った）は、説明が短くても **815px > 697px**。
+   ★**危ないレシピほど「実行」が画面の外に出る**
+
+`ui.module.css:2559` に「（短いラベル用の `.addComponentGroup` は nowrap なので
+使えない）」というコメントが**既にある**（`menuResultFootnote` を足した時のもの）。
+同じ罠を、同じファイルの中で二度踏んでいる。
+
+### F38-2. ★`unresolved` の理由が**1文字ずつ縦に**折れる
+
+`<li>` は `display:flex`（横並び）で、その第1子 `.menuItemMain` も
+`display:flex` の**横並び**。`WhyNotRunnable` が返す `<p>` と `<ul>` を
+**その横並びの中に置いている**ので、残り幅に潰されて
+
+```
+ス
+テ
+ッ
+プ
+1
+s
+o
+m
+e
+.
+```
+
+のように縦一列になる。L2のメニュー一覧では `.menuItemMain` の中身が
+短い `<span>` 2つだけなので、この形が破綻していなかった。
+**「読めなかった理由を出す」がこのパネルの一番大事な仕事**なのに、
+その理由がいちばん読めない形で出ている。
+
+### F38-3. ★失敗すると**同じことを2回、しかも1回目は生のスタックトレース**で出す
+
+途中で落ちるレシピ（3ステップ目のプロパティ名が存在しない）を押した結果:
+
+```
+┌ 予期しないエラー ───────────────────────────────┐
+│ step 3 (set-property): Unity failed to run the operation: [Error]  │
+│ [UnibridgeTools] ApplyGameObjectEdit failed: System.Exception:      │
+│ プロパティが見つかりません: thisPropertyDoesNotExist                 │
+│   at UnibridgeTools.ApplyGameObjectEdit () [0x00152] in /Users/…/    │
+│ UnibridgeTools.cs:2457 — 2 step(s) already applied, not rolled back  │
+└─────────────────────────────────────────────┘
+  3 ステップのうち 2 件まで適用し、ステップ3で止まりました
+  巻き戻していません。適用済みのぶんはそのまま残っています（…）
+```
+
+下の2行が**このパネルが用意した説明**で、上の枠は `awaitJobResult` が投げた
+`runError` をそのまま `ErrorNotice` に出したもの。**先に読まれるのは上**。
+見出しは「**予期しないエラー**」だが、この失敗は予期されていて、
+すぐ下に日本語で説明が並んでいる。C#のファイルパスと行番号まで出る。
+
+### F38-4. ★★訳の経路は**画面でも通っていなかった**（F36-2の答え）
+
+F36-2で「`failureCode` が空なので `tCode` を通らない。実行中に通した実測が無い」
+と書いた件。**ブラウザで走らせて確かめた: 通らない。**
+ステップの行に出るのは `failureMessage` の英語のままで、
+
+```
+ステップ3
+Unity failed to run the operation: [Error] [UnibridgeTools] …
+```
+
+日本語の画面に英語の一行が出る。F36で直したのは
+「`failureCode` があるのに訳していなかった」経路で、
+**`failureCode` が空になる経路（＝Unityの例外がそのまま上がる、いちばん普通の失敗）
+はそのまま残っている。**
+
+### F38-5. `invalid` の理由も英語のまま出る
+
+```
+writes    declared "scene" but the steps need at least "assets"
+steps     Required
+```
+
+前者は**unibridgeが自分で組み立てている文**（`adapters.ts` の
+`minimumWrites` の突き合わせ）、後者はzodの既定メッセージ。
+`api-errors.ts` 冒頭の「backendは日本語を持たない。コードを訳すのはfrontend」
+という取り決めに対して、`ToolAdapterIssue` は**コードを持っていない**
+（`{path, message}` だけ）ので訳しようがない。F18-1（Unity側が日本語を
+組み立てていた）の裏返しで、**同じ取り決めの反対側の穴**。
+
+### F38-6. ★断ったのに、**前回の結果が下に残る**
+
+未保存の編集があるまま「実行」を押すと:
+
+```
+保存していない編集があります。レシピはコンポーネントを足すので、先に保存してください
+3 ステップのうち 2 件まで適用し、ステップ3で止まりました      ← 前回の結果
+巻き戻していません。適用済みのぶんはそのまま残っています（…）  ← 前回の結果
+```
+
+`run()` の `setResult(null)` は**早期returnの後**にあるので、
+`no_target` / `blocked_unsaved` で断ったときは前回の結果が残ったまま。
+「断られた」と「2ステップ適用された」が同じ画面に並ぶので、
+**今押したぶんが部分適用されたように読める**。F35-10（逃げ道が前回の結果を
+出しうる）と同じ形の穴が、別の入口に空いていた。
+
+「読み直す」を押したときも同じで、`load()` は `runError` / `result` を
+消さないので、**一覧を読み直しても前回の失敗の枠が残る**。
+
+### F38-7. 絞り込むと「うち実行できないもの」だけ全体の数のまま
+
+```
+1 / 7 件   うち実行できないもの 5 件      ← 出ているのは1件（しかも実行できる）
+```
+
+`filtered.length / all.length` の隣に `all` から数えた壊れ件数を置いている。
+「**うち**」と言っているので、出ている1件のうち5件が壊れている、と読める。
+
+### F38-8. JSONが壊れているとき、**いちばん普通のtypoでは行番号が出ない**
+
+`steps` の配列に末尾カンマを1つ足したファイルを置いたときの表示:
+
+```
+broken-json.json をJSONとして読めませんでした:
+Unexpected token ']', ..."ule" }, ] } " is not valid JSON
+```
+
+「壊れた場所（行・列）まで出す」はこのパネルの売り（`adapters.why_parse_at`）
+なのに、**そちらの文面が出ていない**。`locateJsonError` が拾えず0を返したため。
+
+原因はV8のメッセージが**2種類ある**こと（node v26で実測）:
+
+| 壊し方 | メッセージ | 位置 |
+|---|---|---|
+| オブジェクトの末尾カンマ | `Expected double-quoted property name in JSON at position 11 (line 3 column 1)` | **出る** |
+| 閉じ忘れ | `Expected ',' or '}' after property value … at position 10 (line 3 column 1)` | **出る** |
+| **配列の末尾カンマ** | `Unexpected token ']', ..."ule" },\n ]\n}" is not valid JSON` | **出ない** |
+| 値が壊れている（`tru`） | `Unexpected token '}', "{"a": tru}" is not valid JSON` | **出ない** |
+
+F35-4で試した `not-json`（JSONですらない文字列）はたまたま位置の出る側で、
+**レシピで最も踏みやすい「`steps` の末尾カンマ」は出ない側**だった。
+
+ただし後者のメッセージには**元のファイルの抜粋がそのまま入っている**ので、
+`raw.indexOf(抜粋)` で場所を突き止められる（上の表の2件とも実測で当たった）。
+V8が抜粋の窓をどう取るかには依らない方法なので、
+**「この行のあたり」までは嘘をつかずに言える**（列は言わない）。
+
+### F38-9. ★履歴の行に**訳のキーがそのまま**出る（L3とL4の両方）
+
+履歴パネルをブラウザで開いて初めて見えた:
+
+```
+history.job.tool-adapter-run: MA Merge Animator を、よく使う設定で足す → Plum
+history.job.editor-window-input: L3-c ScrollWheelの実測
+```
+
+`HistoryPanel.tsx:492` は `t(\`history.job.${entry.job}\`)` で引いているが、
+辞書にあるのは `apply-edit` / `structural-edit` / `upload-execute` /
+`history-revert` の**4つだけ**。このブランチで足した2つの job 名
+（`tool-adapter-run`＝L4、`editor-window-input`＝L3）は入っていないので、
+`t()` がキーをそのまま返す。**ja / en の両方で同じ**。
+
+`dev/` のハーネスは履歴を `listHistory()` で直接読んでいたので、
+**訳を通る経路を一度も通っていなかった。**
+
+### F38-10. 巻き戻しは画面から通った（後始末そのもの）
+
+「この操作の直前に戻す」→ 2段階目の「戻す」で 4.2秒。
+
+```
+Assets/Scene/base 1.unity を巻き戻しました。Hierarchyを取り直します。プレビューも撮り直します。
+巻き戻し: 19:12:36の直前に戻した（2件の変更を破棄）
+```
+
+**1回の巻き戻しで、成功1本と部分適用1本の両方が消えた**（同じファイルなので
+まとめて戻る＝パネルの説明文どおり）。検証用プロジェクトは
+`.cs.meta` 4件だけの「きれいな状態」に戻った。
+
+### F38-11. `UiError` が全部「予期しないエラー」と名乗っていた（L4以外にも効く）
+
+未保存の編集で断られたときの見出しが**「予期しないエラー」**だった。
+`ErrorNotice` は `ApiError` 以外を全部 `error.title.unexpected` にしていたため。
+
+`UiError` は**アプリが自分で書いた文面**（`UiError("adapters.blocked_unsaved")`
+＝「先に保存してください」）で、`ErrorNotice` 自身がその `key` を訳している。
+**訳文を持っているのに「予期しない」と名乗る**のは辻褄が合わない。
+`UiError` の口は**21箇所**あるので、L4だけの話ではない。
+→ `error.title.known`（「エラー」）を足して分けた。
+
+### F38-12. 直したもの（このF38で挙げた10件すべて）
+
+| 直したもの | どこ |
+|---|---|
+| 行を縦に積み、説明を折り返し、バッジを折り返す（F38-1 / F38-2） | `ui.module.css` に `.adapterItem*` を新設 ＋ `ToolAdaptersPanel.tsx` |
+| 失敗の生の枠を重ねて出さない（F38-3） | `ToolAdaptersPanel.tsx`（結果が自分のジョブのものなら `runError` を下ろす） |
+| Unityの例外にもコードを付けて訳す（F38-4） | `adapter-run.ts` ＋ `api-errors.ts` ＋ 辞書2つ。スタックトレースは1行に畳み、常駐が付ける英語の前置きは落とす |
+| 断った理由を訳せる形にする（F38-5） | `ToolAdapterIssue` に `code`/`params` を足し、zodのissueを11種のコードへ割り当て |
+| 断ったとき・読み直したときに前回の結果を消す（F38-6） | `ToolAdaptersPanel.tsx`（`setResult(null)` を早期returnの手前へ） |
+| 「うち実行できないもの」を出ているものから数える（F38-7） | 同上 |
+| 位置を言わないV8のメッセージから**行だけ**突き止める（F38-8） | `adapters.ts` の `locateJsonError` ＋ `errorApproximate` ＋ 「◯行目のあたり」の文面 |
+| 履歴の2つの job 名を訳す（F38-9） | 辞書2つ（`tool-adapter-run` / `editor-window-input`） |
+| `UiError` の見出しを分ける（F38-11） | `ErrorNotice.tsx` ＋ 辞書2つ |
+
+ついでに、**結果の枠が出たらそこまでスクロールする**ようにした（一覧が数行あるだけで
+画面の外に落ち、押した直後に何も変わっていないように見えるため）。
+
+直したあとに同じ経路をもう一度通した（`dev/browser/17`〜`19`・`22`）:
+
+```
+パネル clientWidth 721 / scrollWidth 721      ← 横に溢れない（1870→721）
+行7本すべて はみ出し無し
+steps → 「この項目がありません」
+writes → 「このレシピの申告は「scene」ですが、ステップの中身は最低でも「assets」です」
+broken-json → 「6 行目のあたりでJSONとして読めなくなりました」
+落ちたレシピ → 生のエラー枠は**無し**。ステップ3の理由は
+              「ステップ 3（set-property）がUnityの中で失敗しました:
+                [Error] [UnibridgeTools] ApplyGameObjectEdit failed:
+                System.Exception: プロパティが見つかりません: thisPropertyDoesNotExist」
+断ったとき → 見出しは「エラー」。前回の結果は残らない
+履歴 → 「レシピ: 途中で落ちるレシピ（実測用） → Plum」
+```
+
+### F38-13. 実測に使ったもの（後始末込み）
+
+- 一時的な置き場: `UNIBRIDGE_TOOL_DATA_DIR`。**本物の `~/.unibridge/tool-data` は最後まで触っていない**
+- 蓄積した警告のバッジ（F38-1の2つ目）を出すために、
+  `~/.unibridge/history/plum-avatar-testproj/adapter-outcomes.json` の
+  `zz-fails-midway` の `ever*` を3つ立てた。**控えを取ってから書き換え、確認後に戻した**
+- ハーネス側で踏んだ自分の罠: 「更新」ボタンはHierarchyにも履歴にもあるので、
+  **DOM順で最初のものを押すと別のパネルを更新して「反映されない」ように見える**。
+  F18-4（当て先を間違えても画面は正しく動いていた）と同じ形なので、
+  **アプリを疑う前に、押したものが何かを確かめる**

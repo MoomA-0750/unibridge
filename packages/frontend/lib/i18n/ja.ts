@@ -54,6 +54,7 @@ export const ja = {
   "error.title.api": "APIエラー (HTTP {status})",
   "error.title.offline": "backendに接続できません",
   "error.title.unexpected": "予期しないエラー",
+  "error.title.known": "エラー",
   "error.unreachable":
     "backendに接続できませんでした（{path}）。backendが起動しているか確認してください。",
 
@@ -480,6 +481,10 @@ export const ja = {
   "history.job.structural-edit": "構造の変更",
   "history.job.upload-execute": "アップロード",
   "history.job.history-revert": "巻き戻し",
+  // ★このブランチで足した2つ。**辞書に無いとキーがそのまま画面に出る**
+  //   （`history.job.tool-adapter-run: …` と出ていた＝F38-9）
+  "history.job.tool-adapter-run": "レシピ",
+  "history.job.editor-window-input": "Unityの窓の操作",
   "history.detail.apply-edit": "プロパティを{count}件編集",
   "history.detail.add-prefab": "Prefabを追加: {path}",
   "history.detail.delete-gameobject": "GameObjectを削除",
@@ -1183,6 +1188,10 @@ export const ja = {
   "adapters.why_parse_at":
     "{file} の {line}行{column}列でJSONとして読めなくなっています",
   "adapters.why_parse": "{file} をJSONとして読めませんでした: {detail}",
+  // 行は突き止めたが列は分からない場合（V8が位置を言わないメッセージ＝F38-8）。
+  // **「あたり」と言い切らないのが大事**——嘘の列を出すより役に立つ
+  "adapters.why_parse_near":
+    "{file} の {line} 行目のあたりでJSONとして読めなくなりました: {detail}",
   "adapters.why_unresolved_also_unverified":
     "このレシピには、まだ確かめていない参照も {count} 件あります" +
     "（一覧を作っていないだけで、無いと分かったわけではありません）",
@@ -1223,4 +1232,24 @@ export const ja = {
     "ステップ {step}（{op}）の結果がUnityから返ってきませんでした",
   "error.tool_adapter_step_failed": "ステップ {step} が失敗しました: {menuPath}（{reason}）",
   "error.tool_adapter_no_run_result": "まだレシピを実行していません",
+  // ★Unityの中で例外が出た経路。**枠だけ訳して、中身はUnityの言葉のまま出す**
+  //   （F38-4。ここが空だったので、この失敗だけ英語で出ていた）
+  "error.tool_adapter_step_unity_failed":
+    "ステップ {step}（{op}）がUnityの中で失敗しました: {detail}",
+
+  // レシピの書き方が違う理由（F38-5）。**どう直せばいいかが分かる文にする**
+  "error.tool_adapter_issue_required": "この項目がありません",
+  "error.tool_adapter_issue_type": "{expected} を期待しましたが {received} でした",
+  "error.tool_adapter_issue_literal": "ここは {expected} でなければなりません",
+  "error.tool_adapter_issue_enum": "{options} のどれかにしてください（今は {received}）",
+  "error.tool_adapter_issue_op": "知らないステップの種類です。{options} のどれかにしてください",
+  "error.tool_adapter_issue_too_small": "最低 {minimum} 必要です",
+  "error.tool_adapter_issue_too_big": "多くても {maximum} までです",
+  "error.tool_adapter_issue_type_id":
+    "型は「Namespace.Type, アセンブリ名」の形で書いてください（型名だけだと、同じ名前の別の型と区別できません）",
+  "error.tool_adapter_issue_shape": "期待している形と違います（{detail}）",
+  "error.tool_adapter_issue_writes":
+    "このレシピの申告は「{declared}」ですが、ステップの中身は最低でも「{needed}」です",
+  "error.tool_adapter_issue_component_from_step":
+    "ステップ {step} は、それより前の add-component のステップを指してください（今は {got} を指しています）",
 } as const;

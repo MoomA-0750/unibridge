@@ -120,6 +120,73 @@ function minimumWrites(steps: ToolAdapterStep[]): ToolAdapterWrites {
   return min;
 }
 
+// ---------------------------------------------------------------------------
+// 断った理由を**訳せる形**にする（F38-5）
+//
+// ★ここが `{path, message}` だけを返していたので、レシピを断った理由が
+//   **英語のまま**日本語の画面に出ていた（`steps / Required` や
+//   `declared "scene" but the steps need at least "assets"`）。
+//   `api-errors.ts` と同じやり方——**コードと値を返し、訳すのはfrontend**——に揃える。
+//   英語の `message` も一緒に返す（frontendがそのコードを知らないときの落ちどころ）。
+//
+// zodのissueは種類がたくさんあるが、**レシピのスキーマで実際に出るもの**だけを
+// 訳す。知らない種類は `tool_adapter_issue_shape` に集めて、zodの英文を
+// 中に入れて出す（訳せていないことを隠すより、英語でも中身を見せる方がまし）。
+// ---------------------------------------------------------------------------
+
+/** zodのissueを、訳せるコードに割り当てる */
+function issueFromZod(issue: z.ZodIssue): ToolAdapterIssue {
+  const path = issue.path.join(".");
+  const base = { path, message: issue.message };
+
+  switch (issue.code) {
+    case "invalid_type":
+      // **「無い」と「型が違う」を分ける。** 直し方が違う（書き足す／書き直す）
+      return issue.received === "undefined"
+        ? { ...base, code: "tool_adapter_issue_required", params: {} }
+        : {
+            ...base,
+            code: "tool_adapter_issue_type",
+            params: { expected: String(issue.expected), received: String(issue.received) },
+          };
+    case "invalid_literal":
+      return {
+        ...base,
+        code: "tool_adapter_issue_literal",
+        params: { expected: JSON.stringify(issue.expected) },
+      };
+    case "invalid_enum_value":
+      return {
+        ...base,
+        code: "tool_adapter_issue_enum",
+        params: { options: issue.options.join(" / "), received: String(issue.received) },
+      };
+    case "invalid_union_discriminator":
+      return {
+        ...base,
+        code: "tool_adapter_issue_op",
+        params: { options: issue.options.map(String).join(" / ") },
+      };
+    case "too_small":
+      return {
+        ...base,
+        code: "tool_adapter_issue_too_small",
+        params: { minimum: String(issue.minimum) },
+      };
+    case "too_big":
+      return {
+        ...base,
+        code: "tool_adapter_issue_too_big",
+        params: { maximum: String(issue.maximum) },
+      };
+    case "custom":
+      // このスキーマの `custom` は `typeId` の `refine` だけ（"Ns.Type, Asm" の形）
+      return { ...base, code: "tool_adapter_issue_type_id", params: {} };
+    default:
+      return { ...base, code: "tool_adapter_issue_shape", params: { detail: issue.message } };
+  }
+}
+
 /** そのレシピがシーンを書き換えるか（履歴の控えを取るかの判断に使う） */
 export function stepsWriteScene(steps: ToolAdapterStep[]): boolean {
   return steps.some((s) => s.op !== "run-menu-item");
@@ -216,9 +283,14 @@ function resolveRefs(steps: ToolAdapterStep[], catalogs: Catalogs): ToolAdapterR
  * `at line 4 column 7 (position 123)` だったりする。**両方見る**。
  * 拾えなければ0を返す（**でっち上げない**——嘘の行番号は無い方がまし）。
  */
-function locateJsonError(raw: string, message: string): { line: number; column: number } {
+function locateJsonError(
+  raw: string,
+  message: string
+): { line: number; column: number; approximate: boolean } {
   const lineCol = /line (\d+) column (\d+)/.exec(message);
-  if (lineCol) return { line: Number(lineCol[1]), column: Number(lineCol[2]) };
+  if (lineCol) {
+    return { line: Number(lineCol[1]), column: Number(lineCol[2]), approximate: false };
+  }
 
   const pos = /position (\d+)/.exec(message);
   if (pos) {
@@ -226,9 +298,30 @@ function locateJsonError(raw: string, message: string): { line: number; column: 
     const before = raw.slice(0, offset);
     const line = before.split("\n").length;
     const column = offset - before.lastIndexOf("\n");
-    return { line, column };
+    return { line, column, approximate: false };
   }
-  return { line: 0, column: 0 };
+
+  // ★V8のメッセージには**位置を言わない種類がある**（F38-8で実測）。
+  //   `Unexpected token ']', ..."ule" },\n  ]\n}" is not valid JSON` の形で、
+  //   **レシピで最も踏みやすい「配列の末尾カンマ」がこちら側**だった。
+  //   ただしこの文面には**元のファイルの抜粋がそのまま入っている**ので、
+  //   その抜粋を探せば場所は分かる。V8が抜粋の窓をどう取るかには依らない。
+  //   **列は言わない**（抜粋の中のどこで落ちたかまでは分からないため。
+  //   分からないものをでっち上げるより、行だけ言う方がまし）
+  const quoted = /^Unexpected token .+?, (.*) is not valid JSON$/s.exec(message);
+  if (quoted?.[1]) {
+    const excerpt = quoted[1]
+      .replace(/^\.\.\./, "")
+      .replace(/\.\.\.$/, "")
+      .replace(/^"/, "")
+      .replace(/"$/, "");
+    const at = excerpt.length > 0 ? raw.indexOf(excerpt) : -1;
+    if (at >= 0) {
+      return { line: raw.slice(0, at).split("\n").length, column: 0, approximate: true };
+    }
+  }
+
+  return { line: 0, column: 0, approximate: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -251,6 +344,7 @@ function emptyEntry(id: string, file: string): ToolAdapterEntry {
     foundSchemaVersion: 0,
     errorLine: 0,
     errorColumn: 0,
+    errorApproximate: false,
     parseMessage: "",
   };
 }
@@ -278,6 +372,7 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
     entry.parseMessage = message;
     entry.errorLine = at.line;
     entry.errorColumn = at.column;
+    entry.errorApproximate = at.approximate;
     return entry;
   }
 
@@ -297,14 +392,19 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
   const result = adapterSchema.safeParse(parsed);
   if (!result.success) {
     entry.state = "invalid";
-    entry.issues = result.error.issues.map(
-      (i): ToolAdapterIssue => ({ path: i.path.join("."), message: i.message })
-    );
+    entry.issues = result.error.issues.map(issueFromZod);
     // **理由が1件も無い行を作らない。** ここが空になる道は無いはずだが、
     // 空のまま返すと画面には名前と「書き方が違います」だけが出て、
     // どこを直せばいいのか分からない行になる（このパネルが避けたい形そのもの）
     if (entry.issues.length === 0) {
-      entry.issues = [{ path: "", message: "does not match the expected shape" }];
+      entry.issues = [
+        {
+          path: "",
+          code: "tool_adapter_issue_shape",
+          params: { detail: "unknown" },
+          message: "does not match the expected shape",
+        },
+      ];
     }
     return entry;
   }
@@ -327,6 +427,9 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
     if (step.componentFromStep >= index || !target || target.op !== "add-component") {
       issues.push({
         path: `steps.${index}.componentFromStep`,
+        code: "tool_adapter_issue_component_from_step",
+        // **ステップ番号は1始まりに揃える**（画面の見出しと食い違わせない。F36で直した線）
+        params: { step: index + 1, got: step.componentFromStep },
         message:
           `must point at an earlier "add-component" step ` +
           `(got ${step.componentFromStep})`,
@@ -339,6 +442,8 @@ function readOne(file: string, catalogs: Catalogs): ToolAdapterEntry {
   if (WRITES_RANK[data.writes] < WRITES_RANK[min]) {
     issues.push({
       path: "writes",
+      code: "tool_adapter_issue_writes",
+      params: { declared: data.writes, needed: min },
       message: `declared "${data.writes}" but the steps need at least "${min}"`,
     });
   }
