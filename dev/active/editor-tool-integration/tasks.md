@@ -497,3 +497,7 @@
 - [ ] `findings.md` に実測と踏んだ罠を書く（**作業の区切りごとに逐次**）
 - [ ] Vault `Human/Projects/Unibridge.md` に節を足す
 - [ ] `dev/active` → `dev/done` へ移し、参照を張り替える
+- [x] **`packages/backend/dev/` の使い捨てハーネス18本は残す**（2026-08-24決定）。
+      `findings.md` の記述はほぼすべてどれかの出力が根拠なので、消すと
+      「なぜそう言えるのか」を再現する手段が無くなる。実行しなければコストも無い。
+      何がどれかは `packages/backend/dev/README.md` に一覧を置いた
