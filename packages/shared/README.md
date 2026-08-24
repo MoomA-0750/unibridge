@@ -16,7 +16,7 @@ frontend の bundler 解決にも引っかからない。
 `packages/frontend/lib/types.ts` には937行の型があり、その多くは backend の
 JSON をそのまま写したもの。一度に移すと差分が巨大になり、レビューできない。
 **新しく作る型からここに置く**という方針で、既存の移行は必要になったときに行う
-（`dev/active/editor-tool-integration/plan.md`）。
+（`dev/done/editor-tool-integration/plan.md`）。
 
 ## 実際に何が起きたか
 

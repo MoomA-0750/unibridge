@@ -3536,3 +3536,162 @@ FaceEmo/Debug/ResetLocale … 載っている（1回 / mode=batch）
 
 いずれも**コードの上では通る形になっている**が、実測は無い。
 `av3emulator` を入れればPlay Modeの経路は作れる（context.md 2章の種類D）。
+
+---
+
+## F44. F43-4の「測れていない3つ」を測りに行った（2026-08-25）
+
+### F44-0. なぜ `av3emulator` ではなく自前のプローブにしたか
+
+F43-4には「`av3emulator` を入れればPlay Modeの経路は作れる」と書いたが、**入れなかった**。
+
+av3emulatorは「**Play Modeに入った状態で使う**」ツールで、
+**メニュー項目からPlay Modeに入る導線があるとは限らない**。
+入れてから「使える項目が無い」と分かる可能性がある。しかも検証プロジェクトの
+パッケージ構成はL1〜L4の実測すべての土台なので、測るためだけに増やすと
+**以降の測定が前と同じ条件でなくなる**。
+
+測りたいのは「Play Modeに入るメニューを踏んだ時の**こちら**の振る舞い」であって
+av3emulatorの振る舞いではない。だから `probe/UnibridgeProbeL4.cs` に
+最小のメニュー項目を6つ用意した（他のプローブと違い、**他社ツールの名前は1つも出てこない**）。
+
+### F44-1. ★消えたものを拾った（`dev/l4-observations.mts`）
+
+レシピは**メニュー4つだけ**（`add-component` を1つも含まない）:
+
+```
+1. Unibridge Probe L4/Create Throwaway Asset   → Assets/zz-probe-l4-throwaway.anim を作る
+2. Unibridge Probe L4/Delete Throwaway Asset   → それを消す
+3. Unibridge Probe L4/Create Scene Root        → シーンに zz-probe-l4-root を足す
+4. Unibridge Probe L4/Remove Scene Root        → それを消す
+```
+
+結果（4/4ステップ完了）:
+
+```
+Assets増  = ["Assets/zz-probe-l4-throwaway.anim"]
+Assets減  = ["Assets/zz-probe-l4-throwaway.anim"]
+ルート増  = ["zz-probe-l4-root"]
+ルート減  = ["zz-probe-l4-root"]
+申告=assets / 申告超え=false
+```
+
+F41で足した `absorbObservations()` の `deletedAssets` / `removedSceneRoots` が
+**両方とも実際に載った**。以前は `addedSceneRoots` しか読んでおらず、
+「消えた」側は画面に出るはずのフィールドが常に空だった。
+
+**作る→消すを別ステップに分ける必要がある。** `RunMenuItem` は1回の実行の前後で
+`Assets/` の**直下だけ**を数える（`SnapshotAssetsTopLevel()`）ので、
+同じ項目の中で作って消すと前後が同じになり、何も観測されない。
+サブフォルダに作っても数えられない。
+
+### F44-2. 踏んだ罠2つ（ハーネス側）
+
+**(a) メニュー一覧のルートは `/items` で、`/` ではない。**
+`/` を叩くと本文が空で返り、`items` が `undefined` になる。
+プローブの項目が**0件に見えた**ので「Unityがコンパイルしていない」と誤読しかけたが、
+`menu-items.json` を直接見たら6件とも載っていた。
+
+**(b) ★`/run-result` はジョブの身元を持たない。**
+上の(a)でレシピが `unresolved` になり、ジョブは**拒否された**（`rejected`）。
+それなのにハーネスは `/run-result` を読んで**前回（`l4-menu-index`）の結果**を
+今回の結果として表示した——「完了2/3ステップ / `tool_adapter_index_untrusted`」という、
+今回のレシピには存在しないステップ構成が出た。
+
+F41-3で `menu-run.json` に `jobId` が無いことを積み残しにしてあるが、
+**`tool-adapter-run.json` も同じ**。拒否・失敗のあとに古い結果を読む経路が実在する。
+ハーネス側は「走らせる前に結果ファイルを消す」「レシピが `ok` でなければ止める」の
+2つで塞いだが、**製品側は塞いでいない**（次の版で `jobId` を入れる）。
+
+### F44-3. ★★Play Modeで本当に止まった（`dev/l4-playmode.mts`）
+
+レシピは2ステップ。1つ目でPlay Modeに入り、2つ目は走らないはず:
+
+```
+ステップ1: Unibridge Probe L4/Enter Play Mode
+ステップ2: Unibridge Probe L4/Create Scene Root
+```
+
+結果（`UNITY_DAEMON_MODE=batch`。**batchmodeでもPlay Modeには入れた**）:
+
+```
+[UnibridgeTools] …Enter Play Mode を実行しました（execute-menu-item / 戻り値=True / 14ms）
+[Warning] [UnibridgeTools] このメニューはPlay Modeに入りました。以降の編集は保存されません
+[ToolAdapters] zz-probe-playmode: ステップ1（run-menu-item）で止まりました。
+               0件は適用済みで、巻き戻していません
+
+完了0/2ステップ / 落ちたのは1番目
+  ステップ1(run-menu-item): ok=false / code=tool_adapter_play_mode / params={"step":1}
+playModeEntered=true
+```
+
+**2つ目は走らなかった。** F41で足した門が、実際にPlay Modeに入った時に効いた。
+
+検出の仕組みは `playModeAfter = isPlaying || isPlayingOrWillChangePlaymode`。
+`EditorApplication.isPlaying = true` は**そのフレームの終わり**に効くので、
+メニューから戻った直後に見ているのは `isPlayingOrWillChangePlaymode` のほう。
+つまり**実際にPlay Modeが始まる前に**気づいて止めている。
+
+### F44-4. ★副産物: batchmodeでPlay Modeに入ると、常駐Unityが応答しなくなる
+
+プローブには「入ったら即座に抜ける」安全網（`playModeStateChanged` +
+`SessionState` でドメインリロードを跨ぐ）を仕込んであったが、**効かなかった**。
+門が止めた**次の**リクエストで:
+
+```
+[UnityDaemon] 終了させます（応答しなくなったため） (pid=12496)
+[UnityDaemon] 正常終了しなかったため強制終了します (pid=12496)
+[UnityDaemon] 起動します (port=53062, …)
+[UnityDaemon] 起動しました (14.0秒, pid=13375)
+```
+
+**`daemon.ts` の凍結監視が自分で気づいて、殺して、立て直した。**
+その後の `hierarchy-dump` は普通に完了している。
+
+これは門の正しさを二重に裏づける。Play Modeに入った時点で
+**この常駐はもう使えない**（14秒かけて作り直すしかない）ので、
+「残りのステップを続ける」選択肢はそもそも成立していなかった。
+止めずに進んでいたら、2つ目以降は**応答しない常駐に投げ続けて**、
+凍結監視が起きるまで待たされた上で「適用しました」と言っていたことになる。
+
+### F44-5. ★`ProjectSettings/` は何も観測していない
+
+L4のプローブを走らせた後、検証プロジェクトに**申告していない差分**が出た:
+
+```
+ M ProjectSettings/ProjectSettings.asset   legacyClampBlendShapeWeights: 0 → 1
+ M ProjectSettings/QualitySettings.asset   realtimeGICPUUsage: 25 → 50 （×6）
+```
+
+中身はUnity自身が既定値を書き直しただけ（レシピが触った値ではない）。
+問題はそこではなく、**`exceededDeclaration` がこれを一切見ていない**こと。
+
+`SnapshotAssetsTopLevel()` が数えるのは `Assets/` の直下だけで、
+`ProjectSettings/` も `Packages/` も `ProjectSettings/Packages/` も範囲外。
+つまり `writes: "assets"` と申告したレシピが `ProjectSettings/` を書き換えても
+**申告超えにならない**。D26の「申告と観測を突き合わせる」は、
+**`Assets/` の直下という狭い窓から覗いているだけ**だと明示しておく。
+
+どのステップで出たのかは切り分けていない（Play Mode入りが最有力。
+Unityは再生に入るときに設定を再直列化する）。切り分けにはUnityの起動が
+もう1往復要るのと、**どのステップかに関わらず窓の狭さは変わらない**ので、
+ここでは範囲の話として記録するに留める。
+
+### F44-6. 残る1つ「メニューが落ちた時に観測を拾う」は、**ほぼ到達しない経路**だと分かった
+
+コードを追い直したところ、salvage（`catch` の中で `menu-run.json` を読む）に
+入れる条件がかなり狭い:
+
+- メニューの中で例外が出た → `RunMenuItem` の**内側**の `try` が拾い、
+  `failureCode = "menu_threw"` を**書いた上で**正常応答する。`catch` には来ない
+- メニューが固まった／常駐が死んだ → `WriteMenuRunResult()` まで到達していないので、
+  **`menu-run.json` はそもそも無い**。拾うものが無い
+
+`catch` かつ結果ファイルが在るのは「**結果を書いた後、完了を返す前に**
+転送が切れた」ときだけ——ミリ秒単位の窓。
+状況を作るには常駐をその窓で殺す必要があり、狙って当てられない。
+
+**測れないので測っていない**が、コードの上では
+`readResult()` が `null` を返せば何もしないので、外した側に倒れている（安全側）。
+拾えるはずのものを拾い損ねる可能性は残るが、**そこに `createdAssets` が
+残っている確率自体が低い**ことが分かったので、F43-4に書いた優先度は下げてよい。

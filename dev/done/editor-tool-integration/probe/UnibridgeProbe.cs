@@ -1,6 +1,6 @@
 // 実測用のプローブ。**製品コードではない**。
 //
-// `dev/active/editor-tool-integration/tasks.md` 1章の実測項目を、Unityを1回起動する間に
+// `dev/done/editor-tool-integration/tasks.md` 1章の実測項目を、Unityを1回起動する間に
 // まとめて測るための使い捨てスクリプト。検証用プロジェクトの Assets/Editor/ に置いて
 // -executeMethod UnibridgeProbe.RunAll で叩く。
 //

@@ -524,9 +524,37 @@
 
 ## 6. 仕上げ
 
-- [ ] `findings.md` に実測と踏んだ罠を書く（**作業の区切りごとに逐次**）
-- [ ] Vault `Human/Projects/Unibridge.md` に節を足す
-- [ ] `dev/active` → `dev/done` へ移し、参照を張り替える
+- [x] `findings.md` に実測と踏んだ罠を書く（**作業の区切りごとに逐次**）
+- [x] Vault `Human/Projects/Unibridge.md` に節を足す
+- [x] `dev/active` → `dev/done` へ移し、参照を張り替える
+- [x] `pnpm check` を**フックとCIの両方**に載せた（2026-08-25）
+      - `.githooks/pre-commit` … **いま効くのはこちら**。GitHubに上げていないので
+        CIは一度も走らない。有効化は `git config core.hooksPath .githooks`（クローンごとに1回）
+      - `.github/workflows/check.yml` … push後の保険。Unityは要らない（`check` はNodeだけ）
+      - 所要3.8秒。フックに載せて痛くない速さだと測ってから決めた
+
+### F43-4に残していた3つ（2026-08-25に決着）
+
+- [x] **Play Modeで止まる** … 止まった（F44-3）。`dev/l4-playmode.mts`
+      ★副産物: **batchmodeでPlay Modeに入ると常駐が応答しなくなる**（F44-4）。
+      凍結監視が自分で殺して立て直した。止めずに進む選択肢はそもそも無かった
+- [x] **消えたアセット・消えたルートを拾う** … 両方拾った（F44-1）。`dev/l4-observations.mts`
+- [ ] **メニューが落ちた時に観測を拾う** … **測らないことにした**（F44-6）。
+      到達条件が「結果を書いた後・完了を返す前に転送が切れる」ミリ秒の窓しかなく、
+      狙って作れない。コードは外した側に倒れている（`readResult()` が null なら何もしない）
+
+> **`av3emulator` は入れなかった**（F44-0）。「Play Modeに入った状態で使う」ツールで
+> メニューから入る導線があるとは限らず、しかも検証プロジェクトのパッケージ構成は
+> L1〜L4の実測全部の土台なので、測るためだけに増やすと以降の条件が変わる。
+> `probe/UnibridgeProbeL4.cs` に最小の項目を6つ用意した
+
+### 積み残し（次の版で）
+
+- [ ] `tool-adapter-run.json` / `menu-run.json` に **`jobId` を入れる**。
+      いまはジョブの身元を持たないので、**拒否・失敗のあとに前回の結果を読む**（F44-2b）
+- [ ] `exceededDeclaration` が見ているのは **`Assets/` の直下だけ**。
+      `ProjectSettings/` も `Packages/` も範囲外（F44-5）
+- [ ] レシピのスキーマを `.strict()` にする（いま通っているレシピが無効になるので、次の版で）
 - [x] **`packages/backend/dev/` の使い捨てハーネス18本は残す**（2026-08-24決定）。
       `findings.md` の記述はほぼすべてどれかの出力が根拠なので、消すと
       「なぜそう言えるのか」を再現する手段が無くなる。実行しなければコストも無い。

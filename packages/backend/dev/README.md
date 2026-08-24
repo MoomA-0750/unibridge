@@ -47,6 +47,16 @@ npx tsx dev/<名前>.mts
 | `l4-e2e.mts` | 本番と同じキュー経路でレシピを1本通す | Unity+Redis |
 | `l4-revert.mts` | 3ステップのレシピが履歴**1件**で戻るか | Unity+Redis |
 | `l4-partial.mts` | **途中で落ちたレシピ**（2種類）。部分適用が残ることと、それでも戻せること | Unity+Redis |
+| `l4-menu-index.mts` | メニューを跨いだ添字を断るか（`tool_adapter_index_untrusted`） | Unity+Redis |
+| `l4-observations.mts` | **消えたAssets・消えたシーンルート**を拾うか（F44-1） | Unity+Redis+プローブ |
+| `l4-playmode.mts` | **Play Modeに入ったら止まるか**（F44-3）。`UNITY_DAEMON_MODE=gui` でも測れる | Unity+Redis+プローブ |
+
+> 末尾2本は `dev/done/editor-tool-integration/probe/UnibridgeProbeL4.cs` を
+> 検証プロジェクトの `Assets/Editor/` に置いてから走らせる（メニュー項目を6つ足す）。
+> **測り終わったら消して `.cs.meta` 4件の状態に戻すこと。**
+> `l4-playmode.mts` は Play Modeに入るので**常駐が応答しなくなる**が、
+> 凍結監視が自分で立て直すので放っておいてよい（F44-4）。
+> `ProjectSettings/` に差分が残るので `git status` で確かめて戻す（F44-5）。
 
 ### L3（Unityの窓）
 

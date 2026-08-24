@@ -11,7 +11,7 @@
 //   パスの接頭辞・宣言元アセンブリ・引数の形だけで振り分ける。
 //   個別ツールへの対応は `~/.unibridge/tool-data/`（backend）側に置く。
 //
-// このファイルが前提にしている実測（dev/active/editor-tool-integration/findings.md）:
+// このファイルが前提にしている実測（dev/done/editor-tool-integration/findings.md）:
 //   F2  メニューのパスは静的に読めない（45%が非リテラル）。実行時列挙が唯一の手段
 //   F3  実行結果はシーンに出るが `isDirty` は False。次に開き直されると無言で消える
 //   F4  `ExecuteMenuItem` の戻り値は成功を意味しない。ログを併記しないと嘘をつく

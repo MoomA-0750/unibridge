@@ -1,0 +1,23 @@
+#!/bin/sh
+# コミット前に `pnpm check` を走らせる。
+#
+# ★**なぜCIだけにしないのか。** このリポジトリはまだGitHubに上げていないので、
+#   `.github/workflows/check.yml` は一度も走らない。**いま守れるのはここだけ**。
+#
+# 止めたいものは2つ:
+#   - 特定のエディタ拡張の名前が製品コードに入ること（D18。`check:tool-names`）
+#   - 型が通らないままコミットされること（`check:types`）
+#
+# 有効にする（クローンごとに1回）:
+#   git config core.hooksPath .githooks
+#
+# 急ぐときは `git commit --no-verify` で飛ばせる。飛ばしたぶんはCIで捕まる（push後）。
+set -e
+
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "pre-commit: pnpm が無いので検査を飛ばします" >&2
+  exit 0
+fi
+
+echo "pre-commit: pnpm check を走らせます（--no-verify で飛ばせます）"
+pnpm check

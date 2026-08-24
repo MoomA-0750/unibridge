@@ -10,7 +10,7 @@
 // ★このファイルの決めごと: **反射をここから外へ漏らさない。**
 //   反射が解決できなかった場合は、黙って続けずに「読めなかった」と返して失敗する。
 //
-// このファイルが前提にしている実測（dev/active/editor-tool-integration/findings.md）:
+// このファイルが前提にしている実測（dev/done/editor-tool-integration/findings.md）:
 //   F22-2 同じ型の窓が同時に何枚も開きうる。**指すのは型名ではなくid**
 //   F22-6 `ReadScreenPixel` は使わない（他の窓が被る／画面外だと撮れない）
 //   F22-8 **ドック（`DockArea`）に載った窓を撮ると try/catch 不能のSIGSEGV**。

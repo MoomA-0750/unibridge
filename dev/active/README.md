@@ -14,4 +14,5 @@ dev/active/<機能名>/
 `dev/active/<名前>` と書いてある箇所がコードのコメントにもある
 （`grep -rn "dev/active/<名前>"` で拾う）。
 
-2026-08-14 時点で active は空。それまでの単位は全部 `dev/done/` にある。
+2026-08-25 時点で active は空。それまでの単位は全部 `dev/done/` にある
+（直近は `dev/done/editor-tool-integration`）。

@@ -27,7 +27,7 @@ unibridge は、Unity エディタをリモートで操作し、VRChatアバタ�
 | ファイル・Git・VPM | 一覧/アップロード/ダウンロード、commit/push/pull/チェックアウト、パッケージ更新 |
 | **日本語 / English** | 端末ごとに切り替え。既定はブラウザの言語に合わせる |
 
-要件・仕様・意思決定ログの一次情報源はこのリポジトリではなくObsidian Vault側 `Human/Projects/Unibridge.md` です。このリポジトリはコード＋作業メモリ（`dev/active/*`）という役割分担になっています。
+要件・仕様・意思決定ログの一次情報源はこのリポジトリではなくObsidian Vault側 `Human/Projects/Unibridge.md` です。このリポジトリはコード＋作業メモリ（`dev/active/*`・終わったものは `dev/done/*`）という役割分担になっています。
 
 ## アーキテクチャ
 
@@ -63,7 +63,12 @@ unibridge Web UI
 ```bash
 pnpm install
 cp packages/backend/.env.example packages/backend/.env   # 環境に合わせて編集（後述「設定」）
+git config core.hooksPath .githooks                      # コミット前に pnpm check を走らせる
 ```
+
+3行目は**開発する場合だけ**。`.githooks/pre-commit` が `pnpm check`
+（特定ツール名のベタ書き検査 + 型検査、3〜4秒）を走らせます。
+急ぐときは `git commit --no-verify` で飛ばせます。
 
 Unityプロジェクト側の準備は要りません。`UnibridgeTools.cs` はプロジェクトを選んだ時点で
 backendが配置します（後述の「Unity 側の準備」）。
