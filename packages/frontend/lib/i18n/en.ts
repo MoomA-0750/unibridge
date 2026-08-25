@@ -1187,6 +1187,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.tool_adapter_issue_too_big": "This allows at most {maximum}",
   "error.tool_adapter_issue_type_id":
     "Write the type as \"Namespace.Type, AssemblyName\" (a bare type name cannot be told apart from another type with the same name)",
+  "error.tool_adapter_issue_unknown_key":
+    "Unknown field(s): {keys} (a typo, or a setting this version does not support)",
   "error.tool_adapter_issue_shape": "This does not match the expected shape ({detail})",
   "error.tool_adapter_issue_writes":
     "This recipe declares \"{declared}\" but its steps need at least \"{needed}\"",

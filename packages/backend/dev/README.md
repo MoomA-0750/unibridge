@@ -50,6 +50,7 @@ npx tsx dev/<名前>.mts
 | `l4-menu-index.mts` | メニューを跨いだ添字を断るか（`tool_adapter_index_untrusted`） | Unity+Redis |
 | `l4-observations.mts` | **消えたAssets・消えたシーンルート**を拾うか（F44-1） | Unity+Redis+プローブ |
 | `l4-playmode.mts` | **Play Modeに入ったら止まるか**（F44-3）。`UNITY_DAEMON_MODE=gui` でも測れる | Unity+Redis+プローブ |
+| `l5-strict-schema.mts` | **知らないキーを断るか**（`.strict()`。F46）。在るレシピが壊れていないことも見る | — |
 
 > 末尾2本は `dev/done/editor-tool-integration/probe/UnibridgeProbeL4.cs` を
 > 検証プロジェクトの `Assets/Editor/` に置いてから走らせる（メニュー項目を6つ足す）。

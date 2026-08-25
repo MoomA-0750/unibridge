@@ -1270,6 +1270,8 @@ export const ja = {
   "error.tool_adapter_issue_too_big": "多くても {maximum} までです",
   "error.tool_adapter_issue_type_id":
     "型は「Namespace.Type, アセンブリ名」の形で書いてください（型名だけだと、同じ名前の別の型と区別できません）",
+  "error.tool_adapter_issue_unknown_key":
+    "知らない項目が書かれています: {keys}（打ち間違いか、この版では効かない指定です）",
   "error.tool_adapter_issue_shape": "期待している形と違います（{detail}）",
   "error.tool_adapter_issue_writes":
     "このレシピの申告は「{declared}」ですが、ステップの中身は最低でも「{needed}」です",

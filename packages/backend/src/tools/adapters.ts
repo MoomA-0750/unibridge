@@ -67,11 +67,25 @@ const typeIdSchema = z
     message: 'typeId must be "Namespace.Type, AssemblyName" (exactly one comma, neither side empty)',
   });
 
+/**
+ * ★**知らないキーは捨てずに断る**（`.strict()`）。
+ *
+ * 既定のzodは知らないキーを**黙って落とす**。必須キーの打ち間違いは
+ * 「この項目がありません」になるので気づけるが、**存在しないキーを
+ * 足した場合は何も起きない**——`"optional": true` や `"continueOnError": true`
+ * のような、書いた人が「効いている」と思っている指定が、
+ * 一行の警告も無く無視される。レシピは他人のプロジェクトを書き換えるものなので、
+ * **「書いたのに効かない」を静かに通す方が危ない**。
+ *
+ * 2026-08-25時点で存在するレシピは1本だけで、未知のキーは持っていない
+ * （`tool-data/adapters/ma-merge-animator-common.json`）。
+ * 「今あるレシピが無効になる」という積み残しの前提は、数えたら外れていた。
+ */
 const stepSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("add-component"),
     typeId: typeIdSchema,
-  }),
+  }).strict(),
   z.object({
     op: z.literal("set-property"),
     // ★**同じレシピの中の `add-component` ステップしか指せない。**
@@ -83,7 +97,7 @@ const stepSchema = z.discriminatedUnion("op", [
     path: z.string().min(1),
     type: z.string().min(1),
     value: z.string(),
-  }),
+  }).strict(),
   z.object({
     op: z.literal("run-menu-item"),
     menuPath: z.string().min(1),
@@ -91,7 +105,7 @@ const stepSchema = z.discriminatedUnion("op", [
     // 許すと「パスさえ合っていれば何でも叩く」経路ができ、
     // パッケージ更新で同じ名前の別の処理を走らせる
     expectedMethod: z.string().min(1),
-  }),
+  }).strict(),
 ]);
 
 const adapterSchema = z.object({
@@ -102,7 +116,7 @@ const adapterSchema = z.object({
   // **必須**。`none` 以外は実行のたびに観測と突き合わせる（D26）
   writes: z.enum(["none", "scene", "assets"]),
   steps: z.array(stepSchema).min(1).max(64),
-});
+}).strict();
 
 // ---------------------------------------------------------------------------
 // 申告（`writes`）の下限
@@ -187,6 +201,14 @@ function issueFromZod(issue: z.ZodIssue): ToolAdapterIssue {
         ...base,
         code: "tool_adapter_issue_too_big",
         params: { maximum: String(issue.maximum) },
+      };
+    case "unrecognized_keys":
+      // ★`default` に落とすと zod の英文がそのまま画面に出る（F38-5と同じ穴）。
+      //   **どのキーが余計なのか**まで出さないと、直す場所が分からない
+      return {
+        ...base,
+        code: "tool_adapter_issue_unknown_key",
+        params: { keys: issue.keys.join(" / ") },
       };
     case "custom":
       // このスキーマの `custom` は `typeId` の `refine` だけ（"Ns.Type, Asm" の形）
