@@ -46,6 +46,16 @@ menusRouter.get("/items", (c) => {
   return c.json({ ...(r.body as object), currentMode: config.unityDaemon.mode });
 });
 
+/**
+ * 直近のメニュー実行の結果。
+ *
+ * ★**読む側は `jobId` を自分のジョブと突き合わせること**（F44-2b）。
+ *   結果ファイルは1本しか無く、消しているのはワーカーの中だけなので、
+ *   **ワーカーに届く前に断られた実行**の後は前回のものがそのまま残る。
+ *   身元を見ずに出すと「断られたのに前回の成功が出る」になる。
+ *   レシピ（L4）の中のメニュー実行が書いたものは `jobId` が空——
+ *   これも「自分のものだと確かめられない」側に倒れる。
+ */
 menusRouter.get("/run-result", (c) => {
   const r = readJsonFile("menu-run.json", "menu_run_no_result");
   return c.json(r.body, r.status);

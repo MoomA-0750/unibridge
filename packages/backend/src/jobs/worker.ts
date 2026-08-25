@@ -208,6 +208,28 @@ async function runUnityJobMappingStaleView(
 }
 
 /**
+ * メニュー実行の結果ファイルに、**それを作ったジョブのidを焼き込む**（F44-2b）。
+ *
+ * ★**なぜUnityに書かせないのか。** このファイルを書くのはUnity側で、
+ *   backendのジョブidを知らない。渡すには引数を1つ増やしてUnity側の
+ *   コードも足すことになる——L4以降「Unityにコードを足さない」で通してきたので、
+ *   **読んだ直後にbackendが足す**形にした。
+ *
+ * **失敗させない。** 身元が付かなければ読む側が使わないだけで、
+ * 実行そのものは終わっている。ここで投げると成功を失敗として報告することになる。
+ */
+function stampJobIdOnMenuRun(jobId: string, onLog: OnLog): void {
+  const resultPath = path.join(config.screenshotDir, "menu-run.json");
+  try {
+    const result = JSON.parse(fs.readFileSync(resultPath, "utf-8")) as MenuRunResult;
+    result.jobId = jobId;
+    fs.writeFileSync(resultPath, JSON.stringify(result, null, 2), "utf-8");
+  } catch (e) {
+    onLog(`[Menus] 実行結果にジョブidを焼き込めませんでした: ${String(e)}`);
+  }
+}
+
+/**
  * メニュー実行の結果ファイルを読んで、振る舞いの記録に畳み込む（D10''）。
  *
  * **失敗させない。** これは観測の蓄積であって、実行の一部ではない。
@@ -501,6 +523,11 @@ export function startWorker() {
               },
               onLog
             );
+
+            // ★**身元を先に焼き込む**（F44-2b）。画面はこのファイルを
+            //   `/api/menus/run-result` から読むので、**どのジョブのものか**を
+            //   確かめられないと、断られた実行の後に前回の結果を今回として出す
+            stampJobIdOnMenuRun(String(job.id), onLog);
 
             // 「この項目をこのモードで実行したら何が起きたか」を溜める（D10''）。
             // **履歴には載せない**（menus/outcomes.ts の頭に理由）

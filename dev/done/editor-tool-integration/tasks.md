@@ -553,8 +553,12 @@
 
 ### 積み残し（次の版で）
 
-- [ ] `tool-adapter-run.json` / `menu-run.json` に **`jobId` を入れる**。
-      いまはジョブの身元を持たないので、**拒否・失敗のあとに前回の結果を読む**（F44-2b）
+- [x] `menu-run.json` に **`jobId` を入れる**（2026-08-25、F45）。
+      ★**`tool-adapter-run.json` は最初から持っていた**——F44-2bの「両方に無い」は
+      間違いで、身元を見ずに読んでいたのは**ハーネスだけ**だった。
+      本当に無かったのは `menu-run.json` の側（Unityが書くのでジョブidを知らない）。
+      **読んだ直後にbackendが焼き込む**形にして、Unity側のコードは増やしていない。
+      画面（`MenusPanel`）も突き合わせてから出すようにした
 - [ ] `exceededDeclaration` が見ているのは **`Assets/` の直下だけ**。
       `ProjectSettings/` も `Packages/` も範囲外（F44-5）
 - [ ] レシピのスキーマを `.strict()` にする（いま通っているレシピが無効になるので、次の版で）

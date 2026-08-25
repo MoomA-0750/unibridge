@@ -318,6 +318,15 @@ export function MenusPanel() {
       );
       await awaitJobDone(job.id, "menus.job_failed");
       const runResult = await fetchMenuRunResult();
+      // ★**自分のジョブの結果か確かめてから出す**（F44-2b）。
+      //   結果ファイルは1本しか無く、消しているのはワーカーの中だけなので、
+      //   ワーカーに届かなかった実行の後には前回のものが残っている。
+      //   いまの経路（ジョブの完了を待ってから読む）では起きないが、
+      //   **失敗時にも読むようにした瞬間に黙って壊れる**ので、ここで止める
+      if (runResult.jobId !== job.id) {
+        setRunError(new UiError("menus.result_not_mine"));
+        return;
+      }
       setResult(runResult);
 
       // 記録を取り直す（次に押す時の警告に効く）

@@ -1064,6 +1064,8 @@ export const en: Record<keyof typeof ja, string> = {
   "menus.blocked_unsaved":
     "There are unsaved edits. Save or discard them before running this",
   "menus.job_failed": "Could not run the menu item",
+  "menus.result_not_mine":
+    "Could not confirm this result belongs to the run you just started (a result from another run is still on disk)",
   "menus.items_job_failed": "Could not build the menu catalog",
   "menus.no_records_in_mode":
     "Nothing has been run in {mode} mode yet ({other} record(s) exist for the other mode, but they do not carry over — the same item behaves differently). Missing warning badges mean \u201cno record\u201d, not \u201csafe\u201d",
