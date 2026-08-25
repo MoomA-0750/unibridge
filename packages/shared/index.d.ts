@@ -282,9 +282,32 @@ export type MenuRunResult = {
    */
   addedSceneRoots: SceneRootRef[];
   removedSceneRoots: SceneRootRef[];
-  /** `Assets` 直下に増えたもの。参照が切れると孤児として溜まる（F3） */
+  /**
+   * `Assets` **配下**に増えたもの。参照が切れると孤児として溜まる（F3）。
+   *
+   * ★**2026-08-25に直下から再帰に広げた**（F48）。以前は直下だけだったので、
+   * **既にあるフォルダの中に**書かれたものが見えていなかった。
+   * 多いときは200件で切る——実数は `createdAssetsTotal`
+   */
   createdAssets: string[];
   deletedAssets: string[];
+  /** 切り詰める前の実数。配列の長さと違えば「まだある」 */
+  createdAssetsTotal: number;
+  deletedAssetsTotal: number;
+
+  /**
+   * ★**`Assets` の外**（`ProjectSettings` / `Packages`）で増減したもの（F48）。
+   *
+   * **申告（`writes`）の判定には混ぜない。** 語彙が `none`/`scene`/`assets` で
+   * `assets` が天井なので、混ぜても「申告超え」になりようがない（F47-1）。
+   * かといって語彙を増やすと「`ProjectSettings` を書き換えると約束するレシピ」
+   * という、意味があるとは思えないものを作ることになる。
+   * **判定はしないが、起きたことは隠さない**という置き方
+   */
+  createdOutside: string[];
+  deletedOutside: string[];
+  createdOutsideTotal: number;
+  deletedOutsideTotal: number;
 
   errors: MenuRunLogEntry[];
   warnings: MenuRunLogEntry[];
@@ -817,6 +840,16 @@ export type ToolAdapterRunResult = {
    * ここで言わないと**どこにも残らない**。
    */
   deletedAssets: string[];
+  /**
+   * ★**`Assets` の外**（`ProjectSettings` / `Packages`）で増減したもの（F48）。
+   *
+   * レシピの中の `run-menu-item` が拾ったものを足し合わせたもの。
+   * **`exceededDeclaration` の判定には入らない**（F47-1）。
+   * L4の実測の後に `ProjectSettings/` に差分が残っていたのに
+   * unibridgeは何も言っていなかった（F44-5）——それを言うための欄
+   */
+  createdOutside: string[];
+  deletedOutside: string[];
   /** 実行で増えたシーンのルート */
   addedSceneRoots: SceneRootRef[];
   /** メニュー実行で**消えた**シーンのルート。増えた方だけ見ない（同上） */

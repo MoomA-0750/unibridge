@@ -51,9 +51,11 @@ npx tsx dev/<名前>.mts
 | `l4-observations.mts` | **消えたAssets・消えたシーンルート**を拾うか（F44-1） | Unity+Redis+プローブ |
 | `l4-playmode.mts` | **Play Modeに入ったら止まるか**（F44-3）。`UNITY_DAEMON_MODE=gui` でも測れる | Unity+Redis+プローブ |
 | `l5-strict-schema.mts` | **知らないキーを断るか**（`.strict()`。F46）。在るレシピが壊れていないことも見る | — |
+| `l4-observe-wide.mts` | **観測窓を広げた件**（F48）。入れ子の生成物と `Assets` の外を拾うか | Unity+Redis+プローブ |
 
-> 末尾2本は `dev/done/editor-tool-integration/probe/UnibridgeProbeL4.cs` を
-> 検証プロジェクトの `Assets/Editor/` に置いてから走らせる（メニュー項目を6つ足す）。
+> プローブが要る3本は `dev/done/editor-tool-integration/probe/UnibridgeProbeL4.cs` を
+> 検証プロジェクトの `Assets/Editor/` に置いてから走らせる（メニュー項目を10個足す）。
+> `l4-observe-wide.mts` は**F48を入れた `UnibridgeMenus.cs`** も要る（`unity-editor/` からコピー）。
 > **測り終わったら消して `.cs.meta` 4件の状態に戻すこと。**
 > `l4-playmode.mts` は Play Modeに入るので**常駐が応答しなくなる**が、
 > 凍結監視が自分で立て直すので放っておいてよい（F44-4）。

@@ -468,9 +468,26 @@ public static partial class UnibridgeTools
         /// <summary>実行で**増えた**シーンのルート（F3）。保存はしていない</summary>
         public SceneRootRef[] addedSceneRoots;
         public SceneRootRef[] removedSceneRoots;
-        /// <summary>`Assets` 直下に増えたもの（F3。孤児になりうる生成物）</summary>
+        /// <summary>
+        /// `Assets` 配下に増えたもの（F3。孤児になりうる生成物）。
+        /// ★**2026-08-25に直下から再帰に広げた**（F48）。多いときは
+        /// `ObservationLimit` 件で切り、実数は `createdAssetsTotal` に入る
+        /// </summary>
         public string[] createdAssets;
         public string[] deletedAssets;
+        /// <summary>切り詰める前の実数。配列の長さと違えば「まだある」</summary>
+        public int createdAssetsTotal;
+        public int deletedAssetsTotal;
+
+        /// <summary>
+        /// ★**`Assets` の外**（`ProjectSettings` / `Packages`）で増減したもの（F48）。
+        /// **申告の判定には混ぜない**（`writes` の語彙に天井が無いため。F47-1）。
+        /// 判定はしないが、起きたことは隠さない
+        /// </summary>
+        public string[] createdOutside;
+        public string[] deletedOutside;
+        public int createdOutsideTotal;
+        public int deletedOutsideTotal;
 
         public MenuRunLogEntry[] errors;
         public MenuRunLogEntry[] warnings;
@@ -520,6 +537,8 @@ public static partial class UnibridgeTools
         result.removedSceneRoots = result.removedSceneRoots ?? new SceneRootRef[0];
         result.createdAssets = result.createdAssets ?? new string[0];
         result.deletedAssets = result.deletedAssets ?? new string[0];
+        result.createdOutside = result.createdOutside ?? new string[0];
+        result.deletedOutside = result.deletedOutside ?? new string[0];
         result.errors = result.errors ?? new MenuRunLogEntry[0];
         result.warnings = result.warnings ?? new MenuRunLogEntry[0];
         WriteResultJson("menu-run.json", JsonUtility.ToJson(result, true));
@@ -561,17 +580,71 @@ public static partial class UnibridgeTools
         return roots;
     }
 
-    /// <summary>`Assets` 直下の顔ぶれ。`.meta` は数えない（本体と1対1で増えるだけ）</summary>
-    private static HashSet<string> SnapshotAssetsTopLevel()
+    /// <summary>
+    /// 観測した顔ぶれを結果に載せるときの上限。
+    ///
+    /// ★**全部載せない。** bakeのような処理は `Assets/` の下に数百件作ることがあり、
+    ///   そのまま並べると結果のJSONも画面のリストも読めなくなる。
+    ///   **件数（`*Total`）は別に持つ**ので、切り詰めたことは隠れない
+    /// </summary>
+    private const int ObservationLimit = 200;
+
+    private static string[] Capped(IEnumerable<string> all)
+    {
+        return all.OrderBy(s => s, StringComparer.Ordinal).Take(ObservationLimit).ToArray();
+    }
+
+    /// <summary>
+    /// あるフォルダ配下の顔ぶれを**再帰で**拾う。`.meta` は数えない
+    /// （本体と1対1で増えるだけなので、数えると件数が倍になるだけ）。
+    ///
+    /// フォルダ自体も入れる（`GetFiles` ではなく `GetFileSystemEntries`）。
+    /// 空のフォルダが増えた場合、中身が無いので `GetFiles` では見えない。
+    /// </summary>
+    private static void CollectInto(HashSet<string> set, string root)
+    {
+        if (!Directory.Exists(root)) return;
+        foreach (string entry in Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories))
+        {
+            if (entry.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
+            // Windowsの `\` を混ぜない。backendとfrontendはこの文字列をそのまま出す
+            set.Add(entry.Replace('\\', '/'));
+        }
+    }
+
+    /// <summary>
+    /// `Assets` 配下の顔ぶれ。★**2026-08-25に直下から再帰に広げた**（F44-5 / F48）。
+    ///
+    /// 直下しか見ていなかったので、**既にあるフォルダの中に**書かれたものが
+    /// まったく見えなかった。新しいフォルダを作る処理は直下に現れるので拾えていたが、
+    /// `Assets/ZZZ_GeneratedAssets/` が既に在る状態での2回目以降は素通りしていた。
+    /// </summary>
+    private static HashSet<string> SnapshotAssets()
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
-        if (!Directory.Exists("Assets")) return set;
-        foreach (string entry in Directory.GetFileSystemEntries("Assets"))
-        {
-            string name = Path.GetFileName(entry);
-            if (name.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
-            set.Add("Assets/" + name);
-        }
+        CollectInto(set, "Assets");
+        return set;
+    }
+
+    /// <summary>
+    /// ★**`Assets` の外**（`ProjectSettings` と `Packages`）の顔ぶれ。
+    ///
+    /// **申告（`writes`）の判定には混ぜない。** `writes` の語彙は
+    /// `none` / `scene` / `assets` の3つで `assets` が天井なので、ここの変化を
+    /// 判定に混ぜても「申告超え」にはなりようがない（F47-1）。
+    /// かといって語彙を増やすと「`ProjectSettings` を書き換えると約束するレシピ」
+    /// という、意味があるとは思えないものを作ることになる。
+    /// **だから観測としてだけ出す**——判定はしないが、起きたことは隠さない。
+    ///
+    /// 実際、L4の実測の後に `ProjectSettings/` に差分が残っていた（F44-5）。
+    /// 中身はUnityが既定値を書き直しただけだったが、**それが分かったのは
+    /// `git status` を見たからで、unibridgeは何も言っていなかった**。
+    /// </summary>
+    private static HashSet<string> SnapshotOutsideAssets()
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        CollectInto(set, "ProjectSettings");
+        CollectInto(set, "Packages");
         return set;
     }
 
@@ -637,7 +710,8 @@ public static partial class UnibridgeTools
             bool playModeBefore = EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;
 
             Dictionary<int, string> rootsBefore = SnapshotSceneRoots();
-            HashSet<string> assetsBefore = SnapshotAssetsTopLevel();
+            HashSet<string> assetsBefore = SnapshotAssets();
+            HashSet<string> outsideBefore = SnapshotOutsideAssets();
 
             bool returnValue = false;
             bool checkedBefore = false;
@@ -747,7 +821,8 @@ public static partial class UnibridgeTools
             sw.Stop();
 
             Dictionary<int, string> rootsAfter = SnapshotSceneRoots();
-            HashSet<string> assetsAfter = SnapshotAssetsTopLevel();
+            HashSet<string> assetsAfter = SnapshotAssets();
+            HashSet<string> outsideAfter = SnapshotOutsideAssets();
 
             var scene = EditorSceneManager.GetActiveScene();
             var added = new List<SceneRootRef>();
@@ -786,8 +861,14 @@ public static partial class UnibridgeTools
                 mode = CurrentEditorMode(),
                 addedSceneRoots = added.ToArray(),
                 removedSceneRoots = removed,
-                createdAssets = assetsAfter.Except(assetsBefore).OrderBy(s => s, StringComparer.Ordinal).ToArray(),
-                deletedAssets = assetsBefore.Except(assetsAfter).OrderBy(s => s, StringComparer.Ordinal).ToArray(),
+                createdAssets = Capped(assetsAfter.Except(assetsBefore)),
+                deletedAssets = Capped(assetsBefore.Except(assetsAfter)),
+                createdAssetsTotal = assetsAfter.Except(assetsBefore).Count(),
+                deletedAssetsTotal = assetsBefore.Except(assetsAfter).Count(),
+                createdOutside = Capped(outsideAfter.Except(outsideBefore)),
+                deletedOutside = Capped(outsideBefore.Except(outsideAfter)),
+                createdOutsideTotal = outsideAfter.Except(outsideBefore).Count(),
+                deletedOutsideTotal = outsideBefore.Except(outsideAfter).Count(),
                 errors = errors,
                 warnings = warnings,
                 hadErrors = errors.Length > 0,
@@ -822,8 +903,18 @@ public static partial class UnibridgeTools
             Debug.Log($"[UnibridgeTools] {menuPath} を実行しました"
                       + $"（{result.invocation} / 戻り値={returnValue} / {sw.ElapsedMilliseconds}ms）"
                       + $" 増えたルート={result.addedSceneRoots.Length}"
-                      + $" 増えたAssets={result.createdAssets.Length}"
+                      + $" 増えたAssets={result.createdAssetsTotal}"
+                      + $" Assets外の増減={result.createdOutsideTotal + result.deletedOutsideTotal}"
                       + $" エラー={errors.Length} 警告={warnings.Length}");
+
+            // ★**`Assets` の外に手が入ったら言う**（F48）。申告の判定には混ぜないが、
+            //   黙っていると `git status` を見るまで誰も気づかない（F44-5で実際にそうなった）
+            if (result.createdOutsideTotal + result.deletedOutsideTotal > 0)
+                Debug.LogWarning("[UnibridgeTools] Assets の外にも変化がありました（"
+                                 + string.Join(", ", result.createdOutside.Concat(result.deletedOutside).Take(5))
+                                 + (result.createdOutsideTotal + result.deletedOutsideTotal > 5 ? " ほか" : "")
+                                 + "）。**申告の判定には含めていません**が、"
+                                 + "元に戻すかは git で確かめてください");
 
             if (result.playModeEntered)
                 Debug.LogWarning("[UnibridgeTools] このメニューはPlay Modeに入りました。"

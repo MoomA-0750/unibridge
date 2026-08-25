@@ -116,6 +116,9 @@ function reachedUnity(message: string): boolean {
 function absorbObservations(result: ToolAdapterRunResult, run: MenuRunResult): void {
   result.createdAssets.push(...(run.createdAssets ?? []));
   result.deletedAssets.push(...(run.deletedAssets ?? []));
+  // ★**`Assets` の外は別の欄へ**（F48）。判定には混ぜないが捨てもしない
+  result.createdOutside.push(...(run.createdOutside ?? []));
+  result.deletedOutside.push(...(run.deletedOutside ?? []));
   result.addedSceneRoots.push(...((run.addedSceneRoots ?? []) as SceneRootRef[]));
   result.removedSceneRoots.push(...((run.removedSceneRoots ?? []) as SceneRootRef[]));
   result.playModeEntered = result.playModeEntered || run.playModeEntered === true;
@@ -182,6 +185,8 @@ export async function runToolAdapter(
     failedStep: -1,
     createdAssets: [],
     deletedAssets: [],
+    createdOutside: [],
+    deletedOutside: [],
     addedSceneRoots: [],
     removedSceneRoots: [],
     playModeEntered: false,
@@ -288,12 +293,21 @@ export async function runToolAdapter(
  * 「申告と違うことが起きた」を**言う**ことだけ
  */
 function computeExceeded(result: ToolAdapterRunResult): boolean {
-  const observed: ToolAdapterWrites =
-    result.createdAssets.length > 0
-      ? "assets"
-      : result.addedSceneRoots.length > 0 || result.completedSteps > 0
-        ? "scene"
-        : "none";
+  // ★**消えた方も数える**（F48）。以前は増えた方しか見ていなかったので、
+  //   `writes: "scene"` と申告したレシピが `Assets/` のファイルを**消しても**
+  //   申告超えにならなかった。F44-1で「消えたものを拾えた」と確かめたのに、
+  //   拾った値が判定に使われていなかった。**消すのは作るより戻しにくい**
+  //
+  // ★**`createdOutside` / `deletedOutside` は入れない**（F47-1）。
+  //   `assets` が語彙の天井なので、入れても判定は何も変わらない。
+  //   あちらは「判定はしないが隠さない」欄として結果に載せるだけ
+  const touchedAssets = result.createdAssets.length > 0 || result.deletedAssets.length > 0;
+  const touchedScene = result.addedSceneRoots.length > 0 || result.removedSceneRoots.length > 0;
+  const observed: ToolAdapterWrites = touchedAssets
+    ? "assets"
+    : touchedScene || result.completedSteps > 0
+      ? "scene"
+      : "none";
   return WRITES_RANK[observed] > WRITES_RANK[result.declaredWrites];
 }
 

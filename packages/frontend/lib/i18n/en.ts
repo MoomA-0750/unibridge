@@ -1045,6 +1045,10 @@ export const en: Record<keyof typeof ja, string> = {
   "menus.result_added_roots": "Added to the scene: {names}",
   "menus.result_created_assets": "Added under Assets: {paths}",
   "menus.result_deleted_assets": "Removed from Assets: {paths}",
+  "menus.result_truncated": "Showing {shown} of {total} (the rest are not listed)",
+  "menus.result_outside": "Something outside Assets changed too: {paths}",
+  "menus.result_outside_note":
+    "This is not counted against the declared writes. Check git before deciding whether to revert",
   "menus.result_not_saved":
     "The scene was not saved. Opening another scene discards this, but editing anything else from here saves it into the scene (the generated assets stay either way)",
   "menus.result_play_mode":
@@ -1156,6 +1160,9 @@ export const en: Record<keyof typeof ja, string> = {
     "This recipe declared \"{declared}\", but it actually wrote more than that",
   "adapters.result_created_assets": "Created under Assets: {paths}",
   "adapters.result_added_roots": "New scene roots: {names}",
+  "adapters.result_outside": "Something outside Assets changed too: {paths}",
+  "adapters.result_outside_note":
+    "This is not counted against the declared writes. Check git before deciding whether to revert",
   "adapters.result_deleted_assets": "Deleted from Assets: {paths}",
   "adapters.result_removed_roots": "Removed from the scene: {names}",
   "adapters.result_assets_not_revertable":

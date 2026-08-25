@@ -1099,6 +1099,10 @@ export const ja = {
   "menus.result_added_roots": "シーンに増えたもの: {names}",
   "menus.result_created_assets": "Assetsに増えたもの: {paths}",
   "menus.result_deleted_assets": "Assetsから消えたもの: {paths}",
+  "menus.result_truncated": "多いので {shown} 件だけ出しています（全 {total} 件）",
+  "menus.result_outside": "Assets の外にも変化がありました: {paths}",
+  "menus.result_outside_note":
+    "申告（writes）の判定には含めていません。元に戻すかは git で確かめてください",
   "menus.result_not_saved":
     "シーンは保存していません。別のシーンを開くとこの結果は消えますが、このまま何か編集して保存するとシーンに残ります（Assets側の生成物はどちらの場合も残ります）",
   "menus.result_play_mode":
@@ -1233,6 +1237,9 @@ export const ja = {
     "このレシピの申告は「{declared}」でしたが、実際にはそれより広く書き換えました",
   "adapters.result_created_assets": "Assetsに増えたもの: {paths}",
   "adapters.result_added_roots": "シーンに増えたルート: {names}",
+  "adapters.result_outside": "Assets の外にも変化がありました: {paths}",
+  "adapters.result_outside_note":
+    "申告（writes）の判定には含めていません。元に戻すかは git で確かめてください",
   "adapters.result_deleted_assets": "Assetsから消えたもの: {paths}",
   "adapters.result_removed_roots": "シーンから消えたルート: {names}",
   "adapters.result_assets_not_revertable":

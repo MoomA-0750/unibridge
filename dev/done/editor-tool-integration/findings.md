@@ -3878,3 +3878,81 @@ F44-1で「消えたものを拾えた」と確かめたのに、
 > ★**これは `find` をmacOSのページキャッシュが温まった状態で回した値**であって、
 > Unityの `Directory.GetFileSystemEntries` を再帰させた値ではない。
 > 桁の見当を付けるためのもので、**採用するなら実際のC#側で測り直すこと**。
+
+---
+
+## F48. 観測窓を広げた。ただし「判定」は元から動いていなかった（2026-08-25）
+
+F47で(a)/(b)の判断を仰ぎ、**(b)「判定に混ぜず、観測として別に出す」**で進めた。
+
+### F48-1. ★直下しか見ていなかったので、**既にあるフォルダの中は完全に盲点**だった
+
+`SnapshotAssetsTopLevel()` は `Directory.GetFileSystemEntries("Assets")` の
+1段だけ。新しいフォルダを作る処理は直下に現れるので拾えていたが、
+**`Assets/Scene/` のような既存フォルダに書かれたもの**は何も観測されない。
+bakeが2回目以降に同じ生成先へ書くケースが、まさにこれに当たる。
+
+再帰（`SearchOption.AllDirectories`）に変えた。`.meta` は引き続き数えない。
+`GetFiles` ではなく `GetFileSystemEntries` のままにしてある——
+**空のフォルダが増えた場合、中身が無いので `GetFiles` では見えない**。
+
+### F48-2. `Assets` の外は別の欄にした
+
+`ProjectSettings/` と `Packages/` を `createdOutside` / `deletedOutside` へ。
+**申告の判定には入れない**（理由はF47-1）。Unity側でも警告を1行出す——
+F44-5では `ProjectSettings/` に差分が残っていたのに、
+**それが分かったのは `git status` を見たからで、unibridgeは何も言っていなかった**。
+
+多いときは200件で切る（`ObservationLimit`）。bakeは数百件作ることがあり、
+そのまま並べると結果のJSONも画面のリストも読めなくなる。
+**切ったことは `*Total` で分かる**ので隠れない。
+
+### F48-3. ★★判定（`exceededDeclaration`）は**構造上いつも false**
+
+F47-2で「判定が消えた方を見ていない」と書いたので直した
+（`deletedAssets` / `removedSceneRoots` も数える）。
+直してから気づいたが、**この判定はそもそも true になりようがない**:
+
+| レシピの中身 | 申告の下限 | 観測されうる最大 | 超えるか |
+|---|---|---|---|
+| `run-menu-item` を含む | `assets` | `assets`（語彙の天井） | **ない** |
+| 含まない（`add-component` 等） | `scene` | `scene` | **ない** |
+
+申告が下限を**下回るとローダが `invalid` にして実行させない**ので、
+実行に到達したレシピは必ず「申告 ≧ 下限 ≧ 観測」になる。
+実測でも、入れ子の生成と削除を両方観測した上で `申告超え=false` だった。
+
+つまり `exceededDeclaration` は**D26の意図（申告と実測の突き合わせ）を
+果たしていない**。意味を持たせるなら、比べる相手を
+「申告 vs 観測」から「**下限 vs 観測**」に変える必要がある——
+`writes: "assets"` と広めに申告したレシピが実際にはシーンしか触らなかった、
+のような**過大申告**を言う方向。これは別の設計判断なので、ここでは触っていない。
+
+> **今回入れた「消えた方も数える」は無害だが、効果も無い。**
+> 残してあるのは、上の設計判断をした時にそこだけ直し忘れないため。
+
+### F48-4. 実測（`dev/l4-observe-wide.mts`）
+
+プローブに4項目を足した（`Create/Delete Nested Asset`、`Create/Delete Outside File`）。
+入れ子は `Assets/Scene/`（**元から在るフォルダ**）、外は `ProjectSettings/`。
+
+```
+  観測:
+    Assets増      = ["Assets/Scene/zz-probe-l4-nested.anim"]
+    Assets減      = ["Assets/Scene/zz-probe-l4-nested.anim"]
+    Assets外・増  = ["ProjectSettings/zz-probe-l4-outside.txt"]
+    Assets外・減  = ["ProjectSettings/zz-probe-l4-outside.txt"]
+    申告=assets / 申告超え=false
+
+  結果1: 増=★拾えた / 減=★拾えた      （既にあるフォルダの中）
+  結果2: 増=★拾えた / 減=★拾えた      （Assets の外）
+  結果3: ★false のまま                  （判定には混ぜていない）
+```
+
+Unity側の警告も出た:
+`[UnibridgeTools] Assets の外にも変化がありました（ProjectSettings/zz-probe-l4-outside.txt）。**申告の判定には含めていません**が、元に戻すかは git で確かめてください`
+
+**今回は `ProjectSettings/` に差分が残らなかった。** F44-5で残ったのは
+Play Modeに入った回で、通常のメニュー実行では起きないらしい——
+F44-5に「どのステップかは切り分けていない（Play Mode入りが最有力）」と
+書いた見立てを補強する材料になった。

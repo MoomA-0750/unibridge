@@ -35,6 +35,11 @@ public static class UnibridgeProbeL4
     // 測り終わった後に「増えていないこと」をこの接頭辞で確かめられるようにするため
     private const string Prefix = "zz-probe-l4";
     private const string AssetPath = "Assets/" + Prefix + "-throwaway.anim";
+    // ★**既にあるフォルダの中**に作る（F48）。`Assets/Scene` は元から在るので、
+    //   直下しか見ていなかった頃の観測窓では**まったく見えない**場所になる
+    private const string NestedAssetPath = "Assets/Scene/" + Prefix + "-nested.anim";
+    // ★**`Assets` の外**（F48）。判定には混ぜないが観測はする、を確かめるため
+    private const string OutsidePath = "ProjectSettings/" + Prefix + "-outside.txt";
     private const string RootName = Prefix + "-root";
 
     // Play Modeに入ったら即座に抜けるための旗。
@@ -90,12 +95,58 @@ public static class UnibridgeProbeL4
     [MenuItem("Unibridge Probe L4/Create Throwaway Asset")]
     public static void CreateThrowawayAsset()
     {
-        // `SnapshotAssetsTopLevel()` は `Assets/` の**直下だけ**を数える。
-        // だからサブフォルダに作ってはいけない
+        // これは**直下**に作る側（元からある項目）。
+        // 入れ子は `Create Nested Asset` の方で作る（F48）
         AssetDatabase.CreateAsset(new AnimationClip(), AssetPath);
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
         Debug.Log("[probe-l4] " + AssetPath + " を作りました");
+    }
+
+    // ---- F48（観測窓を広げた件）を測るための4つ -------------------------------
+
+    [MenuItem("Unibridge Probe L4/Create Nested Asset")]
+    public static void CreateNestedAsset()
+    {
+        // **`Assets/Scene` は元から在るフォルダ**。だから直下の顔ぶれは変わらない。
+        // 再帰で見ていなければ、この生成物は観測に一切現れない
+        AssetDatabase.CreateAsset(new AnimationClip(), NestedAssetPath);
+        AssetDatabase.SaveAssets();
+        AssetDatabase.Refresh();
+        Debug.Log("[probe-l4] " + NestedAssetPath + " を作りました（入れ子）");
+    }
+
+    [MenuItem("Unibridge Probe L4/Delete Nested Asset")]
+    public static void DeleteNestedAsset()
+    {
+        if (!File.Exists(NestedAssetPath))
+        {
+            Debug.LogWarning("[probe-l4] " + NestedAssetPath + " が無いので何もしません");
+            return;
+        }
+        AssetDatabase.DeleteAsset(NestedAssetPath);
+        AssetDatabase.Refresh();
+        Debug.Log("[probe-l4] " + NestedAssetPath + " を消しました（入れ子）");
+    }
+
+    [MenuItem("Unibridge Probe L4/Create Outside File")]
+    public static void CreateOutsideFile()
+    {
+        // `Assets` の外に手を出す。**プローブ自身の名前が付いた使い捨て**だけ
+        File.WriteAllText(OutsidePath, "unibridge probe l4 – 消してよいファイル\n");
+        Debug.Log("[probe-l4] " + OutsidePath + " を作りました（Assetsの外）");
+    }
+
+    [MenuItem("Unibridge Probe L4/Delete Outside File")]
+    public static void DeleteOutsideFile()
+    {
+        if (!File.Exists(OutsidePath))
+        {
+            Debug.LogWarning("[probe-l4] " + OutsidePath + " が無いので何もしません");
+            return;
+        }
+        File.Delete(OutsidePath);
+        Debug.Log("[probe-l4] " + OutsidePath + " を消しました（Assetsの外）");
     }
 
     [MenuItem("Unibridge Probe L4/Delete Throwaway Asset")]

@@ -234,6 +234,30 @@ function RunResultBox({ result }: { result: MenuRunResult }) {
           {t("menus.result_deleted_assets", { paths: result.deletedAssets.join(", ") })}
         </p>
       )}
+      {/* ★**切り詰めたことを隠さない**（F48）。bakeは数百件作ることがあるので
+          200件で切っているが、黙って切ると「これで全部」に見える */}
+      {(result.createdAssetsTotal > result.createdAssets.length ||
+        result.deletedAssetsTotal > result.deletedAssets.length) && (
+        <p className={styles.menuResultFootnote}>
+          {t("menus.result_truncated", {
+            shown: result.createdAssets.length + result.deletedAssets.length,
+            total: result.createdAssetsTotal + result.deletedAssetsTotal,
+          })}
+        </p>
+      )}
+
+      {/* ★**`Assets` の外**（F48）。申告の判定には入れていないが、黙っていると
+          `git status` を見るまで誰も気づかない（F44-5で実際にそうなった） */}
+      {result.createdOutside.length + result.deletedOutside.length > 0 && (
+        <>
+          <p className={styles.menuResultBad}>
+            {t("menus.result_outside", {
+              paths: [...result.createdOutside, ...result.deletedOutside].join(", "),
+            })}
+          </p>
+          <p className={styles.menuResultFootnote}>{t("menus.result_outside_note")}</p>
+        </>
+      )}
 
       {result.errors.length > 0 && (
         <ul className={styles.menuLogList}>

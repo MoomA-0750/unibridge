@@ -198,10 +198,14 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
   //   `completedSteps` は増えないまま `Assets` が増えていることがあり、
   //   件数だけで隠すと「何も適用していません」と「Assetsに増えました」が
   //   同じ枠の中に並ぶ
+  //   ★**消した方も「残っている」に数える**（F48）。消えたファイルは
+  //   巻き戻していない変更そのもので、しかも履歴では戻せない
   const leftBehind =
     result.completedSteps > 0 ||
     result.createdAssets.length > 0 ||
-    result.addedSceneRoots.length > 0;
+    result.deletedAssets.length > 0 ||
+    result.addedSceneRoots.length > 0 ||
+    result.removedSceneRoots.length > 0;
 
   return (
     <div className={styles.menuResult}>
@@ -283,6 +287,21 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
             {t("adapters.result_deleted_assets", { paths: result.deletedAssets.join(", ") })}
           </p>
           <p className={styles.menuResultFootnote}>{t("adapters.result_assets_not_revertable")}</p>
+        </>
+      )}
+
+      {/* ★**`Assets` の外**（F48）。`exceededDeclaration` の判定には入れていない
+          （`writes` の語彙に `assets` より上が無いため）が、起きたことは隠さない。
+          L4の実測の後に `ProjectSettings/` に差分が残っていたのに、
+          unibridgeは何も言っていなかった（F44-5） */}
+      {result.createdOutside.length + result.deletedOutside.length > 0 && (
+        <>
+          <p className={styles.menuResultBad}>
+            {t("adapters.result_outside", {
+              paths: [...result.createdOutside, ...result.deletedOutside].join(", "),
+            })}
+          </p>
+          <p className={styles.menuResultFootnote}>{t("adapters.result_outside_note")}</p>
         </>
       )}
 
