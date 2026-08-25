@@ -104,8 +104,8 @@
       → L1で `UnibridgeCatalog.cs` / `UnibridgeComponents.cs` を新設した。
       既存コードの移動はしていない（新しいコードを本体に足さない、という形で達成）。
       `UnibridgeMenus.cs` はL2で作る
-- [ ] CIに `pnpm check` を載せる → **このリポジトリにはまだCIが無い**。
-      CIを作る時に一緒に入れる（今は `pnpm check` として手元で回せる）
+- [x] CIに `pnpm check` を載せる → **6章で決着**（2026-08-25）。
+      `.github/workflows/check.yml` と `.githooks/pre-commit` の両方に載せた
 
 ## 3. L1: コンポーネントと、値を入れるための2つの汎用機能
 
@@ -528,9 +528,12 @@
 - [x] Vault `Human/Projects/Unibridge.md` に節を足す
 - [x] `dev/active` → `dev/done` へ移し、参照を張り替える
 - [x] `pnpm check` を**フックとCIの両方**に載せた（2026-08-25）
-      - `.githooks/pre-commit` … **いま効くのはこちら**。GitHubに上げていないので
-        CIは一度も走らない。有効化は `git config core.hooksPath .githooks`（クローンごとに1回）
-      - `.github/workflows/check.yml` … push後の保険。Unityは要らない（`check` はNodeだけ）
+      - `.githooks/pre-commit` … コミット時点で止める。有効化は
+        `git config core.hooksPath .githooks`（クローンごとに1回）
+      - `.github/workflows/check.yml` … フックを有効にしていないクローンと、
+        `--no-verify` で飛ばしたぶんを拾う。Unityは要らない（`check` はNodeだけ）
+      - ★**CIは 2026-08-25 の push で実際に走って通った**（46秒）。
+        書いた時点では「上げるまで走らない」保険だったが、いまは両方効いている
       - 所要3.8秒。フックに載せて痛くない速さだと測ってから決めた
 
 ### F43-4に残していた3つ（2026-08-25に決着）
