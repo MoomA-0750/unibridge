@@ -36,6 +36,9 @@ const nextConfig: NextConfig = {
    * （本番ビルドには影響しない設定）
    */
   allowedDevOrigins: [
+    // MacBook（macOS。現在の開発ホスト）
+    "198.51.100.104",
+    "192.0.2.15",
     // to-fu（Windows）
     "to-fu.tailnet.example",
     "198.51.100.11",
