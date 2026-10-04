@@ -17,7 +17,8 @@
 //         エディタごと落ちる。だから「`HostView` だと確認できた場合だけ撮る」と
 //         **肯定形で**書く。否定形（`DockArea` なら断る）だと、反射が失敗して
 //         判定できない時に素通りして撮りにいってしまう
-//   F22   `GrabPixels` の出力は上下反転（RenderTextureの原点が左下）
+//   F22   `GrabPixels` の出力は上下反転（RenderTextureの原点が左下）。
+//         ただし反転して届くのはUVの原点が上のAPIだけ（OpenGLでは正しい向き）
 //   F29-6 **開いた直後の1枚目は真っ白**（色数1）。描かせてから撮る
 //   F29-6 `position` はリクエストを跨いで動く。**毎回のキャプチャに載せる**
 //   F29-6 タイトルは窓が自分で書き換える。**同一性の判定に使えない**
@@ -496,13 +497,20 @@ public static partial class UnibridgeTools
             tex.Apply();
             RenderTexture.active = previous;
 
-            // 上下反転を戻す（F22。RenderTextureの原点は左下）
+            // 上下反転を戻す（F22）。**反転して届くかはグラフィックスAPI次第。**
+            // macOS（Metal）では反転して届いたが、Linux のGUI常駐（-force-glcore）では
+            // 正しい向きで届き、ここで反転させて**逆さまの絵**にしていた（押す座標の上下も
+            // 逆になる。2026-10-05に実測）。UVの原点が上のAPI（Metal/D3D/Vulkan）だけ戻す
             Color32[] px = tex.GetPixels32();
-            var flipped = new Color32[px.Length];
-            for (int y = 0; y < heightPx; y++)
-                Array.Copy(px, y * widthPx, flipped, (heightPx - 1 - y) * widthPx, widthPx);
-            tex.SetPixels32(flipped);
-            tex.Apply();
+            Color32[] flipped = px;
+            if (SystemInfo.graphicsUVStartsAtTop)
+            {
+                flipped = new Color32[px.Length];
+                for (int y = 0; y < heightPx; y++)
+                    Array.Copy(px, y * widthPx, flipped, (heightPx - 1 - y) * widthPx, widthPx);
+                tex.SetPixels32(flipped);
+                tex.Apply();
+            }
 
             colors = WindowColorSample(flipped);
             return tex.EncodeToPNG();

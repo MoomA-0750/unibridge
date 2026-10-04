@@ -24,6 +24,7 @@ import {
   submitEditorWindowInputJob,
   fetchUnityStatus,
   setUnityMode,
+  ApiError,
 } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
@@ -167,6 +168,25 @@ function DaemonModeBar({ onSwitched }: { onSwitched: () => void }) {
   );
 }
 
+/**
+ * 送れるキー。**`UnityEngine.KeyCode` の名前**でUnityへ渡す。
+ * 選択窓（`ObjectSelector`）の確定は Enter でしかできない（F32-3）
+ */
+const KEYS: { key: string; label: string }[] = [
+  { key: "Return", label: "Enter" },
+  { key: "Escape", label: "Esc" },
+  { key: "Tab", label: "Tab" },
+  { key: "Backspace", label: "⌫" },
+  { key: "Delete", label: "Del" },
+  { key: "LeftArrow", label: "←" },
+  { key: "RightArrow", label: "→" },
+  { key: "UpArrow", label: "↑" },
+  { key: "DownArrow", label: "↓" },
+];
+
+/** 1ジョブで送れるイベントの上限（Unity側 `MaxInputEvents` と揃える） */
+const MAX_EVENTS_PER_JOB = 64;
+
 export function EditorWindowsPanel() {
   const t = useT();
 
@@ -186,6 +206,21 @@ export function EditorWindowsPanel() {
    * **自動では取りに行かない**（`git status` を毎回回すため）
    */
   const [writes, setWrites] = useState<GuiWriteReport | null>(null);
+  /**
+   * キーと文字を送る先の点。**最後にクリックした所**（テキスト欄をクリックしてから打つ）。
+   * まだどこも押していなければ窓の真ん中
+   */
+  const [lastPoint, setLastPoint] = useState<{ id: number; x: number; y: number } | null>(
+    null,
+  );
+  const [typing, setTyping] = useState("");
+  /** GUIでないので一覧を取れなかった（「読み込み中」と言い続けない） */
+  const [notGui, setNotGui] = useState(false);
+  /** 別の窓で押した位置は使わない */
+  const keyPoint = (meta: { id: number; width: number; height: number }) =>
+    lastPoint && lastPoint.id === meta.id
+      ? { x: lastPoint.x, y: lastPoint.y }
+      : { x: meta.width / 2, y: meta.height / 2 };
 
   // 差す対象はHierarchyで選んでいるもの。**このパネルは対象を自分で持たない**
   const { selectedNode } = useHierarchy();
@@ -227,7 +262,19 @@ export function EditorWindowsPanel() {
   const loadWindows = useCallback(
     () =>
       run("windows", async () => {
-        setWindows(await fetchEditorWindows());
+        try {
+          setNotGui(false);
+          setWindows(await fetchEditorWindows());
+        } catch (e) {
+          // GUIでないことは上のモードの欄が言っている。**同じことを赤い事故として
+          // 重ねて出さない**（開いた瞬間に「API error 400」が出ていた）
+          if (e instanceof ApiError && e.code === "editor_window_not_gui") {
+            setWindows(null);
+            setNotGui(true);
+            return;
+          }
+          throw e;
+        }
       }),
     [run],
   );
@@ -372,7 +419,9 @@ export function EditorWindowsPanel() {
         <span className={styles.muted}>
           {windows
             ? t("editor_windows.count", { count: windows.items.length })
-            : t("common.loading")}
+            : notGui
+              ? ""
+              : t("common.loading")}
         </span>
         <button
           type="button"
@@ -518,6 +567,7 @@ export function EditorWindowsPanel() {
               const meta = shot.meta;
               if (!meta || busy !== null) return;
               const at = pointFromClick(e, meta);
+              setLastPoint({ id: meta.id, ...at });
               // 押し下げと離しは**同じジョブに**（間に他のジョブが挟まると
               // 押しっぱなしになる）
               void press([
@@ -544,6 +594,55 @@ export function EditorWindowsPanel() {
                 onClick={() => void press([scrollBy(shot.meta!, 1)])}
               >
                 {t("editor_windows.scroll_down")}
+              </button>
+            </div>
+          )}
+          {shot.meta && (
+            <div className={styles.menuItemBadges}>
+              {KEYS.map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={styles.inspectorMinorButton}
+                  disabled={busy !== null}
+                  onClick={() => {
+                    const at = keyPoint(shot.meta!);
+                    void press([
+                      { type: "KeyDown", ...at, key },
+                      { type: "KeyUp", ...at, key },
+                    ]);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {shot.meta && (
+            <div className={styles.structuralAddRow}>
+              {/* IMGUIのテキスト欄が見るのは `character`（F34-4）。
+                  **クリックすると中身が全選択される**ので、打つと置き換わる */}
+              <input
+                type="text"
+                className={styles.inspectorEditInput}
+                placeholder={t("editor_windows.type_placeholder")}
+                value={typing}
+                disabled={busy !== null}
+                onChange={(e) => setTyping(e.target.value)}
+                onKeyDown={stopEnterPropagation}
+              />
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={busy !== null || typing === ""}
+                onClick={() => {
+                  const at = keyPoint(shot.meta!);
+                  const chars = [...typing].slice(0, MAX_EVENTS_PER_JOB);
+                  void press(chars.map((c) => ({ type: "KeyDown" as const, ...at, character: c })));
+                  setTyping("");
+                }}
+              >
+                {t("editor_windows.type_send")}
               </button>
             </div>
           )}
