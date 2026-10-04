@@ -373,6 +373,12 @@ export function startWorker() {
                 // 理由は fbx-import と同じ（AssetDatabase.Refresh() による
                 // ドメインリロードで常駐の待ち受けが飛ぶ）
                 requiresFreshDomain: true,
+                // 取り込みは次のエディタ更新で走る。`-quit` を付けると
+                // 取り込む前に終わるので、Unity側が取り込み済みを確かめてから自分で終わる
+                selfExits: true,
+                streamUnityLog: true,
+                // 揃わないまま居座ったときの保険（大きいアバターでも数分）
+                timeoutMs: 30 * 60 * 1000,
               },
               onLog
             );

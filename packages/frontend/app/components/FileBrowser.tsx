@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { fetchFileList, fileDownloadUrl } from "@/lib/api";
+import { ApiError, fetchFileList, fileDownloadUrl, submitPackageImportJob } from "@/lib/api";
+import { UiError } from "@/lib/i18n";
+import { awaitJobDone } from "@/lib/jobs";
 import { uploadFile } from "@/lib/upload";
 import type { FileEntry } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { PanelActivity } from "./PanelActivity";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
@@ -54,6 +57,10 @@ export function FileBrowser({
   const [error, setError] = useState<unknown>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  // 取り込み中のファイル名。ジョブは直列なので同時に1つだけ
+  const [importing, setImporting] = useState<string | null>(null);
+  const [importFailure, setImportFailure] = useState<string | null>(null);
+  const [importDone, setImportDone] = useState<string | null>(null);
 
   const load = useCallback(async (path: string) => {
     setError(null);
@@ -107,6 +114,37 @@ export function FileBrowser({
     }
   };
 
+  /**
+   * .unitypackage を取り込む。改変はアバター本体と衣装の取り込みから始まるので、
+   * アップロードしたものをその場で取り込めるようにする
+   */
+  const importPackage = async (entry: FileEntry) => {
+    if (importing) return;
+    setImporting(entry.name);
+    setImportFailure(null);
+    setImportDone(null);
+    try {
+      const { id } = await submitPackageImportJob(entry.path);
+      await awaitJobDone(id, "files.import_failed");
+      setImportDone(t("files.imported", { name: entry.name }));
+      await load(currentPath);
+    } catch (e) {
+      // 入口で断られた（コード付き）・こちらで書いた文面は、訳して出す側へ。
+      // Unityの中で落ちたものは理由の英語をそのまま添え、ログへの導線を付ける
+      if (e instanceof ApiError || e instanceof UiError) {
+        setError(e);
+      } else {
+        setImportFailure(
+          e instanceof Error && e.message
+            ? `${t("files.import_failed", { name: entry.name })}: ${e.message}`
+            : t("files.import_failed", { name: entry.name }),
+        );
+      }
+    } finally {
+      setImporting(null);
+    }
+  };
+
   return (
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
@@ -145,6 +183,13 @@ export function FileBrowser({
         </div>
       )}
 
+      <PanelActivity
+        running={importing !== null}
+        runningLabel={importing ? t("files.importing", { name: importing }) : undefined}
+        failure={importFailure}
+      />
+      {importDone && <p className={styles.structuralAddNotice}>{importDone}</p>}
+
       {error ? (
         <ErrorNotice error={error} onRetry={() => void load(currentPath)} />
       ) : null}
@@ -174,6 +219,16 @@ export function FileBrowser({
                 {entry.type === "file" && (
                   <>
                     <span>{formatSize(entry.size)}</span>
+                    {entry.name.toLowerCase().endsWith(".unitypackage") && (
+                      <button
+                        type="button"
+                        className={styles.fileDownloadLink}
+                        disabled={importing !== null}
+                        onClick={() => void importPackage(entry)}
+                      >
+                        {t("files.import")}
+                      </button>
+                    )}
                     <a
                       className={styles.fileDownloadLink}
                       href={fileDownloadUrl(entry.path)}

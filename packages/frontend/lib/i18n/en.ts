@@ -267,6 +267,10 @@ export const en: Record<keyof typeof ja, string> = {
   "files.project_root": "Project root",
   "files.upload": "Upload",
   "files.download": "Download",
+  "files.import": "Import",
+  "files.importing": "Importing {name}…",
+  "files.imported": "Imported {name}",
+  "files.import_failed": "Could not import {name}",
   "activity.open_logs": "Open logs",
   "activity.running": "Running\u2026",
   "activity.watch_logs": "Watch progress in the logs",
@@ -911,6 +915,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.bad_scene_path":
     "{path} is not a usable scene path (must be under Assets/ and end with .unity)",
   "error.scene_exists": "{path} already exists",
+  "error.bad_package_path": "{path} is not a .unitypackage inside the project",
+  "error.package_not_found": "{path} does not exist",
   "error.unity_project_locked":
     "Another Unity (pid {pid}) already has this project open. Close it and try again",
   "error.stale_view":

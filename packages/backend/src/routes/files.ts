@@ -5,6 +5,8 @@ import crypto from "crypto";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { config } from "../config.js";
 import { stopUnityDaemon } from "../unity/process.js";
+import { apiError } from "../api-errors.js";
+import { unityQueue } from "../jobs/queue.js";
 
 // ---------------------------------------------------------------------------
 // /api/files  — 現在のプロジェクトのファイルブラウザ API
@@ -284,4 +286,45 @@ filesRouter.delete("/upload/:uploadId", (c) => {
   uploads.delete(uploadId);
 
   return c.json({ aborted: true });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/files/import-package
+// プロジェクト内に置いた .unitypackage を取り込む。
+//
+// 改変は「アバター本体と衣装の unitypackage を取り込む」から始まる。
+// ジョブ（`package-import`）は前からあったが、**画面から投げる口が無かった**ので、
+// アップロードしたファイルがプロジェクト直下に置かれたまま先へ進めなかった
+// （`dev/active/avatar-kaihen-e2e/findings.md`）。
+//
+// `/api/jobs` に直接投げさせないのはシーン作成と同じ理由で、
+// Unityを起動してから「そんなファイルは無い」と分かるのでは20秒待たせるため。
+// ---------------------------------------------------------------------------
+filesRouter.post("/import-package", async (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+
+  const body = (await c.req.json().catch(() => ({}))) as { path?: unknown };
+  const rel = typeof body.path === "string" ? body.path : "";
+
+  let target: string;
+  try {
+    target = resolveSafe(projectRoot, rel);
+  } catch {
+    return c.json(apiError("bad_package_path", { path: rel }), 400);
+  }
+  if (!target.toLowerCase().endsWith(".unitypackage")) {
+    return c.json(apiError("bad_package_path", { path: rel }), 400);
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    return c.json(apiError("package_not_found", { path: rel }), 404);
+  }
+
+  // **絶対パスで渡す。** Unityのカレントディレクトリに頼らない
+  const job = await unityQueue.add("package-import", {
+    name: "package-import" as never,
+    packagePath: target,
+  } as never);
+
+  return c.json({ id: job.id, status: "queued", path: rel }, 202);
 });

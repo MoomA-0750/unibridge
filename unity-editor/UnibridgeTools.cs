@@ -3634,29 +3634,155 @@ public static partial class UnibridgeTools
     // -------------------------------------------------------------------------
     // unitypackage インポート
     // 呼び出し: -executeMethod UnibridgeTools.ImportPackage -packagePath /path/to/foo.unitypackage
+    //
+    // ★**`AssetDatabase.ImportPackage` はその場では取り込まない。** batchmode でも
+    //   次のエディタ更新に予約するだけで戻ってくる。以前はここで `Done(0)` を呼び、
+    //   `-quit` も付いていたので、**1件も取り込まないまま「成功」で終わっていた**
+    //   （ログに "Package imported" が出て、Assets は空のまま。2026-10-05に実測）。
+    //
+    // ★★しかも**完了の通知（`importPackageCompleted` 等）は batchmode では1つも来ない。**
+    //   取り込みは終わっている（Refresh 62秒・ファイルも揃った）のに、通知を待った
+    //   Unityは居座り続けた（同日に実測）。
+    //
+    //   なので完了は**自分で確かめる。** unitypackage は tar.gz で、
+    //   1件ごとのディレクトリ名がそのアセットの GUID になっている。
+    //   その GUID がすべて AssetDatabase に載り、取り込み中でもなくなったら完了。
+    //   パスではなく GUID で見るのは、同じ GUID のアセットが既に別の場所にあると
+    //   Unityはそちらへ取り込むため（パスで見ると永遠に揃わない）。
+    //
+    //   backend は `-quit` を付けずに起動する（`selfExits`）。ドメインリロードを
+    //   挟んでも続けられるよう、待っている状態は SessionState に置く。
     // -------------------------------------------------------------------------
+    private const string ImportPendingKey = "Unibridge.ImportPackage.Pending";
+    private const string ImportGuidsKey = "Unibridge.ImportPackage.Guids";
+
     public static void ImportPackage()
     {
         string packagePath = GetArg("-packagePath");
         if (string.IsNullOrEmpty(packagePath))
         {
             Debug.LogError("[UnibridgeTools] -packagePath not specified");
-            Done(1);
+            EditorApplication.Exit(1);
             return;
         }
+
+        List<string> guids;
         try
         {
-            AssetDatabase.ImportPackage(packagePath, interactive: false);
-            AssetDatabase.Refresh();
-            Debug.Log($"[UnibridgeTools] Package imported: {packagePath}");
+            guids = ReadUnityPackageGuids(packagePath);
         }
         catch (Exception e)
         {
-            Debug.LogError($"[UnibridgeTools] ImportPackage failed: {e}");
-            Done(1);
+            Debug.LogError($"[UnibridgeTools] ImportPackage: cannot read package: {e.Message}");
+            EditorApplication.Exit(1);
             return;
         }
-        Done(0);
+        if (guids.Count == 0)
+        {
+            Debug.LogError($"[UnibridgeTools] ImportPackage: the package contains no assets: {packagePath}");
+            EditorApplication.Exit(1);
+            return;
+        }
+
+        SessionState.SetString(ImportPendingKey, packagePath);
+        SessionState.SetString(ImportGuidsKey, string.Join(",", guids));
+
+        try
+        {
+            AssetDatabase.ImportPackage(packagePath, interactive: false);
+            Debug.Log($"[UnibridgeTools] Importing {guids.Count} items: {packagePath}");
+        }
+        catch (Exception e)
+        {
+            SessionState.EraseString(ImportPendingKey);
+            Debug.LogError($"[UnibridgeTools] ImportPackage failed: {e}");
+            EditorApplication.Exit(1);
+            return;
+        }
+        EditorApplication.update += WaitForImportedGuids;
+    }
+
+    /// <summary>ドメインリロードを挟んだら待ち直す</summary>
+    [InitializeOnLoadMethod]
+    private static void ResumeWaitingForImport()
+    {
+        if (string.IsNullOrEmpty(SessionState.GetString(ImportPendingKey, ""))) return;
+        EditorApplication.update += WaitForImportedGuids;
+    }
+
+    private static int importIdleFrames;
+
+    private static void WaitForImportedGuids()
+    {
+        if (EditorApplication.isUpdating || EditorApplication.isCompiling)
+        {
+            importIdleFrames = 0;
+            return;
+        }
+        // 1フレームだけ空いた瞬間を完了と取り違えない
+        if (++importIdleFrames < 30) return;
+        importIdleFrames = 0;
+
+        string packagePath = SessionState.GetString(ImportPendingKey, "");
+        string[] guids = SessionState.GetString(ImportGuidsKey, "")
+            .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+        int present = guids.Count(g => !string.IsNullOrEmpty(AssetDatabase.GUIDToAssetPath(g)));
+        if (present < guids.Length) return;
+
+        EditorApplication.update -= WaitForImportedGuids;
+        SessionState.EraseString(ImportPendingKey);
+        Debug.Log($"[UnibridgeTools] Package imported ({present} items): {packagePath}");
+        EditorApplication.Exit(0);
+    }
+
+    /// <summary>
+    /// unitypackage（tar.gz）に入っているアセットの GUID を並べる。
+    /// 1件は `&lt;guid&gt;/asset`・`&lt;guid&gt;/asset.meta`・`&lt;guid&gt;/pathname` の組で、
+    /// `pathname` を持つディレクトリ名を GUID として拾う
+    /// </summary>
+    private static List<string> ReadUnityPackageGuids(string packagePath)
+    {
+        var guids = new HashSet<string>();
+        using (var file = File.OpenRead(packagePath))
+        using (var gz = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress))
+        {
+            var header = new byte[512];
+            while (true)
+            {
+                if (ReadFully(gz, header) < 512) break;
+                if (header.All(b => b == 0)) break;
+                string name = Encoding.ASCII.GetString(header, 0, 100).TrimEnd('\0');
+                string sizeText = Encoding.ASCII.GetString(header, 124, 12).Trim('\0', ' ');
+                long size = string.IsNullOrEmpty(sizeText) ? 0 : Convert.ToInt64(sizeText, 8);
+                // "./<guid>/pathname" と "<guid>/pathname" の両方がある
+                string trimmed = name.StartsWith("./") ? name.Substring(2) : name;
+                int slash = trimmed.IndexOf('/');
+                if (slash == 32 && trimmed.Substring(slash + 1) == "pathname")
+                    guids.Add(trimmed.Substring(0, slash));
+                // 中身を読み飛ばす（512バイト単位）
+                long skip = (size + 511) / 512 * 512;
+                var buf = new byte[81920];
+                while (skip > 0)
+                {
+                    int n = gz.Read(buf, 0, (int)Math.Min(buf.Length, skip));
+                    if (n <= 0) break;
+                    skip -= n;
+                }
+            }
+        }
+        return guids.ToList();
+    }
+
+    private static int ReadFully(Stream s, byte[] buf)
+    {
+        int total = 0;
+        while (total < buf.Length)
+        {
+            int n = s.Read(buf, total, buf.Length - total);
+            if (n <= 0) break;
+            total += n;
+        }
+        return total;
     }
 
     // =========================================================================

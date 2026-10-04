@@ -524,6 +524,19 @@ export function submitCreateSceneJob(scenePath: string): Promise<SubmitJobRespon
   });
 }
 
+/**
+ * プロジェクト内に置いた .unitypackage を取り込む。
+ *
+ * `submitCreateSceneJob` と同じく専用の口に投げる。プロジェクトの外・
+ * 拡張子違い・無いファイルを、Unityを起動する前に断るため
+ */
+export function submitPackageImportJob(path: string): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/files/import-package", {
+    method: "POST",
+    body: JSON.stringify({ path }),
+  });
+}
+
 export function submitHierarchyDumpJob(
   scenePath?: string,
   prefabPath?: string,

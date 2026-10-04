@@ -66,6 +66,8 @@ export type ApiErrorCode =
   | "project_create_no_scene"
   | "bad_scene_path"
   | "scene_exists"
+  | "bad_package_path"
+  | "package_not_found"
   | "vrcget_repo_list_failed"
   | "registry_fetch_failed"
   | "unity_start_failed"
@@ -252,6 +254,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   bad_scene_path:
     "{path} is not a usable scene path (must be under Assets/ and end with .unity)",
   scene_exists: "{path} already exists",
+  bad_package_path: "{path} is not a .unitypackage inside the project",
+  package_not_found: "{path} does not exist",
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
   unity_start_failed: "Failed to start Unity (no pid)",

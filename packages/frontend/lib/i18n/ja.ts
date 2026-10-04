@@ -299,6 +299,10 @@ export const ja = {
   "files.project_root": "プロジェクトルート",
   "files.upload": "アップロード",
   "files.download": "ダウンロード",
+  "files.import": "取り込む",
+  "files.importing": "{name} を取り込んでいます…",
+  "files.imported": "{name} を取り込みました",
+  "files.import_failed": "{name} を取り込めませんでした",
   "activity.open_logs": "ログを見る",
   "activity.running": "実行中…",
   "activity.watch_logs": "進捗をログで見る",
@@ -964,6 +968,8 @@ export const ja = {
   "error.bad_scene_path":
     "{path} はシーンのパスとして使えません（Assets/ の下で、.unity で終わる必要があります）",
   "error.scene_exists": "{path} はすでにあります",
+  "error.bad_package_path": "{path} はプロジェクト内の .unitypackage ではありません",
+  "error.package_not_found": "{path} がありません",
   "error.unity_project_locked":
     "別のUnity（pid {pid}）がこのプロジェクトを開いています。閉じてからやり直してください",
   // **Inspector専用の文にしないこと**（L2でメニューの実行も同じコードを使う）
