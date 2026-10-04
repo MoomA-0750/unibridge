@@ -1055,7 +1055,7 @@ export const en: Record<keyof typeof ja, string> = {
   "menus.warn_adds_roots": "added objects to the scene last time",
   "menus.warn_play_mode": "entered Play Mode last time",
   "menus.result_unsaved_dirty":
-    "This result is not saved to the scene yet. It is lost if you open another scene or leave it idle for a while",
+    "This result is not saved to the scene yet. It is lost if you open another scene or leave it idle for a while. Saving any other edit also keeps it (generated assets stay either way)",
   "menus.save_scene": "Save to scene",
   "menus.saving_scene": "Saving…",
   "menus.scene_saved": "Saved to {path}",

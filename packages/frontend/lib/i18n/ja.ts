@@ -1109,7 +1109,7 @@ export const ja = {
   "menus.warn_adds_roots": "前回はシーンにオブジェクトを増やしました",
   "menus.warn_play_mode": "前回はPlay Modeに入りました",
   "menus.result_unsaved_dirty":
-    "この結果はまだシーンに保存していません。別のシーンを開いたり、しばらく操作しなかったりすると消えます",
+    "この結果はまだシーンに保存していません。別のシーンを開いたり、しばらく操作しなかったりすると消えます。ほかの編集を保存したときも一緒に残ります（Assets側の生成物はどちらでも残ります）",
   "menus.save_scene": "シーンに保存",
   "menus.saving_scene": "保存中…",
   "menus.scene_saved": "{path} に保存しました",

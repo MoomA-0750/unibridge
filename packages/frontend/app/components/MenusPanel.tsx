@@ -220,6 +220,15 @@ function SaveSceneButton({ result }: { result: MenuRunResult }) {
   );
 }
 
+/** 失敗した実行の後には出さない（何が書かれたか分からないものを焼き付けない） */
+function canSave(result: MenuRunResult): boolean {
+  return (
+    !!result.scenePath &&
+    !result.failureCode &&
+    (result.sceneDirty || result.addedSceneRoots.length > 0)
+  );
+}
+
 function RunResultBox({ result }: { result: MenuRunResult }) {
   const t = useT();
 
@@ -274,14 +283,17 @@ function RunResultBox({ result }: { result: MenuRunResult }) {
             ))}
           </ul>
           {/* Unity側は保存しない。**これを言わないと消えたときに事故に見える**。
+              保存ボタンを出すときは、そちらが同じことを言う（2つ並べると、
+              保存した後も「保存していません」が残って矛盾する。実際になった）。
               `addComponentGroup` は短いラベル用で `white-space: nowrap` が効いており、
               文章を入れるとパネルが横スクロールして末尾が読めなくなる（実際になった） */}
-          <p className={styles.menuResultFootnote}>{t("menus.result_not_saved")}</p>
+          {!canSave(result) && (
+            <p className={styles.menuResultFootnote}>{t("menus.result_not_saved")}</p>
+          )}
         </>
       )}
 
-      {/* 失敗した実行の後には出さない（何が書かれたか分からないものを焼き付けない） */}
-      {result.scenePath && !result.failureCode && (result.sceneDirty || result.addedSceneRoots.length > 0) && (
+      {canSave(result) && (
         <SaveSceneButton key={result.jobId || result.menuPath} result={result} />
       )}
 
