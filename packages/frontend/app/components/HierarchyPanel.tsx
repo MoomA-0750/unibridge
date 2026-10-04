@@ -214,6 +214,7 @@ export function HierarchyPanel() {
     sceneCreateError,
     sceneCreateNotice,
     roots,
+    scenesLoaded,
     dumpedScenePath,
     dumpedPrefabPath,
     selectedNode,
@@ -267,7 +268,7 @@ export function HierarchyPanel() {
    */
   const [newSceneOpen, setNewSceneOpen] = useState(false);
   const [newScenePath, setNewScenePath] = useState("Assets/Scenes/Main.unity");
-  const noScenes = scenes.length === 0;
+  const noScenes = scenesLoaded && scenes.length === 0;
 
   // ---------------------------------------------------------------------
   // キーボードでのツリー操作（p.11）
@@ -598,21 +599,23 @@ export function HierarchyPanel() {
             **何も選んでいなければ一番上に置く**（空のシーンへアバターを置く最初の1手）
           */}
           <div className={styles.structuralAddBar}>
-            <label className={styles.structuralAddLabel}>
-              {selectedNode
-                ? t("hierarchy.add.label", { name: selectedNode.name })
-                : t("hierarchy.add.label_root")}
-            </label>
-            {selectedNode && (
-              <button
-                type="button"
-                className={styles.fileDownloadLink}
-                onClick={deselectForRootAdd}
-                disabled={adding}
-              >
-                {t("hierarchy.add.deselect")}
-              </button>
-            )}
+            <div className={styles.structuralAddRow}>
+              <label className={styles.structuralAddLabel}>
+                {selectedNode
+                  ? t("hierarchy.add.label", { name: selectedNode.name })
+                  : t("hierarchy.add.label_root")}
+              </label>
+              {selectedNode && (
+                <button
+                  type="button"
+                  className={`${styles.fileDownloadLink} ${styles.structuralAddLabelLink}`}
+                  onClick={deselectForRootAdd}
+                  disabled={adding}
+                >
+                  {t("hierarchy.add.deselect")}
+                </button>
+              )}
+            </div>
             <div className={styles.structuralAddRow}>
               <input
                 type="text"

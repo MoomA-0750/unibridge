@@ -1685,6 +1685,11 @@
   word-break: break-all;
 }
 
+/* 見出しの行に並べる小さなリンク（「選択を外して一番上に追加」）。見出しと同じ大きさ */
+.structuralAddLabelLink {
+  font-size: 12px;
+}
+
 .structuralAddRow {
   display: flex;
   align-items: center;

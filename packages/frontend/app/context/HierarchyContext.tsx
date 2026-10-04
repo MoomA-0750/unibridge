@@ -87,6 +87,11 @@ function useHierarchyState() {
   const t = useT();
   const [assetType, setAssetType] = useState<"scene" | "prefab">("scene");
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
+  /**
+   * シーンの一覧を一度でも読めたか。**読む前の空配列を「シーンが無い」と言わない**
+   * （読み込みが遅いと「このプロジェクトにはシーンがありません」が出ていた。実際は2つある）
+   */
+  const [scenesLoaded, setScenesLoaded] = useState(false);
   const [selectedScene, setSelectedScene] = useState("");
   const [prefabs, setPrefabs] = useState<PrefabEntry[]>([]);
   const [selectedPrefab, setSelectedPrefab] = useState("");
@@ -210,6 +215,7 @@ function useHierarchyState() {
     try {
       const res = await fetchScenes();
       setScenes(res.scenes);
+      setScenesLoaded(true);
       setSelectedScene((prev) => prev || res.scenes[0]?.assetPath || "");
     } catch (e) {
       setError(e);
@@ -1188,6 +1194,7 @@ function useHierarchyState() {
     sceneCreateNotice,
     // ツリーそのもの
     roots,
+    scenesLoaded,
     dumpedScenePath,
     dumpedPrefabPath,
     selectedNode,
