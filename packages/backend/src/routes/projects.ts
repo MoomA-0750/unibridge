@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { apiError, CodedError } from "../api-errors";
-import { streamSSE } from "hono/streaming";
+import { streamSSEUnbuffered } from "./sse.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import fs from "fs";
@@ -173,7 +173,7 @@ projectsRouter.post(
   async (c) => {
     const { url, name } = c.req.valid("json");
 
-    return streamSSE(c, async (stream) => {
+    return streamSSEUnbuffered(c, async (stream) => {
       // SSEにだけ書くと接続が切れた瞬間に消える。集約バスにも同じ行を流す
       pushLog("project", `[Project] git clone ${url}`);
       try {
@@ -218,7 +218,7 @@ projectsRouter.post(
   async (c) => {
     const { name, kind } = c.req.valid("json");
 
-    return streamSSE(c, async (stream) => {
+    return streamSSEUnbuffered(c, async (stream) => {
       pushLog("project", `[Project] 新規作成 ${name}（${kind}）`);
       try {
         const created = await createProject({ name, kind }, async (line) => {
@@ -260,7 +260,7 @@ projectsRouter.get("/current/watch", async (c) => {
   const project = getCurrentProject();
   if (!project) return c.json(apiError("project_not_open"), 409);
 
-  return streamSSE(c, async (stream) => {
+  return streamSSEUnbuffered(c, async (stream) => {
     // 接続時点の監視中プロジェクトを通知
     await stream.writeSSE({
       event: "ready",

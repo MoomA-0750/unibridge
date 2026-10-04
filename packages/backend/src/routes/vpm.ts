@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { apiError } from "../api-errors.js";
-import { streamSSE, type SSEStreamingApi } from "hono/streaming";
+import type { SSEStreamingApi } from "hono/streaming";
+import { streamSSEUnbuffered } from "./sse.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { pushLog, reportLog } from "../logs/bus.js";
@@ -167,7 +168,7 @@ vpmRouter.post(
   })),
   async (c) => {
     const { name, url } = c.req.valid("json");
-    return streamSSE(c, async (stream) => {
+    return streamSSEUnbuffered(c, async (stream) => {
       try {
         await addRegistry(url, name?.trim() || undefined, (line) => sseLog(stream, line));
         await sseDone(stream, { success: true, registries: registryEntries() });
@@ -212,7 +213,7 @@ vpmRouter.delete(
 let updateInFlight: Promise<void> | null = null;
 
 vpmRouter.post("/registries/update-cache", async (c) => {
-  return streamSSE(c, async (stream) => {
+  return streamSSEUnbuffered(c, async (stream) => {
     // 画面は done の success を見て成否を出す。ここに success を載せ忘れると
     // **成功しても「[失敗] unknown error」と出る**（実機で発生した）ので、
     // どの経路でも必ず success を入れる
@@ -430,7 +431,7 @@ vpmRouter.post(
     const projectPath = requireCurrentProjectPath();
     const hasVrcget = await isVrcgetAvailable();
 
-    return streamSSE(c, async (stream) => {
+    return streamSSEUnbuffered(c, async (stream) => {
       await stream.writeSSE({
         event: "start",
         data: JSON.stringify({ packageId, version, engine: "vrc-get" }),
@@ -478,7 +479,7 @@ vpmRouter.post(
     const { packageIds } = c.req.valid("json");
     const projectPath = requireCurrentProjectPath();
 
-    return streamSSE(c, async (stream) => {
+    return streamSSEUnbuffered(c, async (stream) => {
       pushLog("vpm", `[VPM] まとめてインストール: ${packageIds.join(", ")}`);
 
       const installed: string[] = [];
@@ -556,7 +557,7 @@ vpmRouter.delete("/packages/:id", async (c) => {
   const packageId = c.req.param("id");
   const projectPath = requireCurrentProjectPath();
 
-  return streamSSE(c, async (stream) => {
+  return streamSSEUnbuffered(c, async (stream) => {
     pushLog("vpm", `[VPM] 削除: ${packageId}`);
     try {
       await withWatcherPaused(projectPath, () =>
@@ -579,7 +580,7 @@ vpmRouter.delete("/packages/:id", async (c) => {
 vpmRouter.post("/update-all", async (c) => {
   const projectPath = requireCurrentProjectPath();
 
-  return streamSSE(c, async (stream) => {
+  return streamSSEUnbuffered(c, async (stream) => {
     pushLog("vpm", "[VPM] すべて更新");
     try {
       const result = await withWatcherPaused(projectPath, () =>
