@@ -14,6 +14,7 @@ import {
   fetchMenuRunResult,
   submitMenuItemsJob,
   submitMenuRunJob,
+  submitSceneSaveJob,
 } from "@/lib/api";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useAutoPreview } from "../context/AutoPreviewContext";
@@ -164,6 +165,61 @@ function FocusButton({ target }: { target: SceneRootRef }) {
   );
 }
 
+/**
+ * メニューの結果をシーンに保存するボタン。
+ *
+ * ★**Unityは保存しない**（F3）。結果は常駐のメモリにしか無く、
+ *   別のシーンを開く・常駐が無操作で終わる、のどちらでも**黙って消える**。
+ *   Setup Outfit のように既存のオブジェクトを書き換えるだけのメニューでは
+ *   ルートに何も増えないので、以前は「保存していない」とすら出ていなかった。
+ *   **勝手には保存しない**（bakeの生成物まで焼き付く。F21-7）ので、押して残す
+ */
+function SaveSceneButton({ result }: { result: MenuRunResult }) {
+  const t = useT();
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [error, setError] = useState<unknown>(null);
+
+  const save = async () => {
+    setState("saving");
+    setError(null);
+    try {
+      const job = await submitSceneSaveJob(
+        result.scenePath,
+        t("menus.save_scene_label", { menu: result.menuPath.split("/").pop() ?? result.menuPath }),
+      );
+      await awaitJobDone(job.id, "menus.save_scene_failed");
+      setState("saved");
+    } catch (e) {
+      setError(e);
+      setState("idle");
+    }
+  };
+
+  if (state === "saved") {
+    return (
+      <p className={styles.inspectorNotice}>
+        {t("menus.scene_saved", { path: result.scenePath })}
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className={styles.menuResultFootnote}>{t("menus.result_unsaved_dirty")}</p>
+      <div>
+        <button
+          type="button"
+          className={styles.uploadButton}
+          disabled={state === "saving"}
+          onClick={() => void save()}
+        >
+          {state === "saving" ? t("menus.saving_scene") : t("menus.save_scene")}
+        </button>
+      </div>
+      {error ? <ErrorNotice error={error} /> : null}
+    </>
+  );
+}
+
 function RunResultBox({ result }: { result: MenuRunResult }) {
   const t = useT();
 
@@ -222,6 +278,11 @@ function RunResultBox({ result }: { result: MenuRunResult }) {
               文章を入れるとパネルが横スクロールして末尾が読めなくなる（実際になった） */}
           <p className={styles.menuResultFootnote}>{t("menus.result_not_saved")}</p>
         </>
+      )}
+
+      {/* 失敗した実行の後には出さない（何が書かれたか分からないものを焼き付けない） */}
+      {result.scenePath && !result.failureCode && (result.sceneDirty || result.addedSceneRoots.length > 0) && (
+        <SaveSceneButton key={result.jobId || result.menuPath} result={result} />
       )}
 
       {result.createdAssets.length > 0 && (

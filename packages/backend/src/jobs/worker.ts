@@ -392,6 +392,16 @@ export function startWorker() {
             );
             break;
 
+          case "scene-save":
+            await runUnityJob(
+              {
+                executeMethod: "UnibridgeTools.SaveOpenScene",
+                extraArgs: ["-scenePath", job.data.scenePath],
+              },
+              onLog
+            );
+            break;
+
           case "scene-create":
             await runUnityJob(
               {

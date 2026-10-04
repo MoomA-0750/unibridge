@@ -453,6 +453,7 @@ export const en: Record<keyof typeof ja, string> = {
   "history.detail.delete-gameobject": "Deleted a GameObject",
   "history.detail.revert-removed-gameobject": "Restored one hidden GameObject",
   "history.detail.revert-removed-component": "Restored one hidden component",
+  "history.detail.scene-save": "Saved the scene (menu result)",
   "history.detail.upload-execute": "Uploaded to VRChat ({targets})",
   "history.detail.history-revert":
     "Reverted to just before {at} (changes discarded: {count})",
@@ -1046,6 +1047,13 @@ export const en: Record<keyof typeof ja, string> = {
   "menus.warn_creates_assets": "created files under Assets last time",
   "menus.warn_adds_roots": "added objects to the scene last time",
   "menus.warn_play_mode": "entered Play Mode last time",
+  "menus.result_unsaved_dirty":
+    "This result is not saved to the scene yet. It is lost if you open another scene or leave it idle for a while",
+  "menus.save_scene": "Save to scene",
+  "menus.saving_scene": "Saving…",
+  "menus.scene_saved": "Saved to {path}",
+  "menus.save_scene_failed": "Could not save the scene",
+  "menus.save_scene_label": "Save the result of {menu}",
   "menus.result_ran": "Ran it",
   "menus.result_elapsed": "{ms}ms",
   "menus.result_errors": "{count} errors during the run",

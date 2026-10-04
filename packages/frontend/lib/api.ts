@@ -537,6 +537,20 @@ export function submitPackageImportJob(path: string): Promise<SubmitJobResponse>
   });
 }
 
+/**
+ * 開いているシーンを、開き直さずにそのまま保存する。
+ * メニュー実行の結果は常駐のメモリにしか無いので、残したいときに使う
+ */
+export function submitSceneSaveJob(
+  scenePath: string,
+  label?: string,
+): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "scene-save", scenePath, label }),
+  });
+}
+
 export function submitHierarchyDumpJob(
   scenePath?: string,
   prefabPath?: string,

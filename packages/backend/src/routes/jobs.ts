@@ -114,6 +114,11 @@ const otherJobsSchema = z.discriminatedUnion("name", [
   z.object({ name: z.literal("fbx-import"), fbxPath: z.string().min(1) }),
   z.object({ name: z.literal("scene-build"), scenePath: z.string().min(1) }),
   z.object({
+    name: z.literal("scene-save"),
+    scenePath: z.string().min(1),
+    label: z.string().max(200).optional(),
+  }),
+  z.object({
     name: z.literal("package-import"),
     packagePath: z.string().min(1),
   }),

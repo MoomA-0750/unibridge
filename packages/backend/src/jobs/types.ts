@@ -9,6 +9,7 @@ export type JobName =
   | "package-import"  // unitypackage インポート
   | "list-scenes"    // シーン一覧を scenes.json に出力
   | "scene-create"   // 空のシーンを作って保存する
+  | "scene-save"     // 開いているシーンを、開き直さずにそのまま保存する
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
   | "inspector-dump" // 指定GameObjectのコンポーネント・プロパティをJSONにダンプ（Phase 2）
@@ -59,6 +60,21 @@ export type SceneCreateJobData = {
   name: "scene-create";
   /** 作るシーンのパス（プロジェクト相対） e.g. "Assets/Scenes/Main.unity" */
   scenePath: string;
+};
+
+/**
+ * 開いているシーンを**開き直さずに**保存する。
+ *
+ * メニュー実行（Setup Outfit など）の結果は常駐のメモリにしか無く、
+ * Unityは保存しない（`dev/done/editor-tool-integration/findings.md` F3）。
+ * 常駐は無操作10分で終わるので、保存の口が無いと**黙って消える**。
+ * `scene-build` はシーンを開き直すので、この用途には使えない
+ */
+export type SceneSaveJobData = {
+  name: "scene-save";
+  scenePath: string;
+  /** 操作履歴に出す表示名（任意） */
+  label?: string;
 };
 
 export type HierarchyDumpJobData = {
@@ -527,6 +543,7 @@ export type AnyJobData =
   | ListScenesJobData
   | GitPullJobData
   | SceneCreateJobData
+  | SceneSaveJobData
   | HierarchyDumpJobData
   | InspectorDumpJobData
   | ComponentTypesJobData

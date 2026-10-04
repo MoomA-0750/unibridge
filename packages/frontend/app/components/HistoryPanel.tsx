@@ -69,6 +69,8 @@ function describeDetail(detail: HistoryDetail, t: T, locale: Locale): string {
       return t("history.detail.upload-execute", {
         targets: detail.buildTargets.join(" / "),
       });
+    case "scene-save":
+      return t("history.detail.scene-save");
     case "history-revert":
       return t("history.detail.history-revert", {
         at: detail.targetAt

@@ -3572,6 +3572,41 @@ public static partial class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // 開いているシーンを、開き直さずにそのまま保存する
+    // 呼び出し: -executeMethod UnibridgeTools.SaveOpenScene -scenePath Assets/Scenes/foo.unity
+    //
+    // メニュー実行（Setup Outfit など）の結果は常駐のメモリにしか無い（F3）。
+    // `BuildScene` は OpenScene から始まるので、**保存したい結果を捨ててから保存する**。
+    // ここは TryLoadScene（同じパスなら開き直さない）で受け、別のシーンを
+    // 指定されたときは保存せずに断る——開き直した空の結果を保存しても意味が無い
+    // -------------------------------------------------------------------------
+    public static void SaveOpenScene()
+    {
+        try
+        {
+            string scenePath = GetArg("-scenePath");
+            var before = EditorSceneManager.GetActiveScene();
+            if (string.IsNullOrEmpty(scenePath) || before.path != scenePath)
+            {
+                Debug.LogError($"[UnibridgeTools] SaveOpenScene: {scenePath} is not the scene currently open ({before.path}). Nothing was saved");
+                Done(1);
+                return;
+            }
+            bool wasDirty = before.isDirty;
+            EditorSceneManager.SaveScene(before);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[UnibridgeTools] Scene saved: {scenePath} (had unsaved changes: {wasDirty})");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] SaveOpenScene failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // -------------------------------------------------------------------------
     // シーンの新規作成
     // 呼び出し: -executeMethod UnibridgeTools.CreateScene -scenePath Assets/Scenes/Main.unity
     //
@@ -4679,6 +4714,7 @@ public static partial class UnibridgeTools
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             case "CreateScene":                  return CreateScene;
+            case "SaveOpenScene":                return SaveOpenScene;
             default:                             return null;
         }
     }

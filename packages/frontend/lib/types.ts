@@ -930,6 +930,7 @@ export type HistoryDetail =
       assetId: string;
     }
   | { kind: "upload-execute"; buildTargets: string[] }
+  | { kind: "scene-save" }
   | {
       kind: "history-revert";
       targetEntryId: string;

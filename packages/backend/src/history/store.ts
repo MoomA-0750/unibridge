@@ -53,7 +53,12 @@ export type HistoryJobName =
    */
   | "tool-adapter-run"
   /** 巻き戻し自体も記録する（戻したのを戻せるように） */
-  | "history-revert";
+  | "history-revert"
+  /**
+   * メニュー実行の結果をシーンに保存する。**保存する直前のシーンを控える**ので、
+   * 「Setup Outfit の前」に戻せる（メニュー実行そのものは控えを取らない）
+   */
+  | "scene-save";
 
 export type HistoryDetail =
   | {
@@ -104,6 +109,7 @@ export type HistoryDetail =
       writes: string;
     }
   | { kind: "upload-execute"; buildTargets: string[] }
+  | { kind: "scene-save" }
   | {
       /** EditorWindowを押した（L3-c） */
       kind: "editor-window-input";
@@ -251,6 +257,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
     case "upload-execute":
       // 成功時に blueprintId をシーンへ書き込む（見落としやすい副作用）
       return data.scenePath ?? null;
+    case "scene-save":
+      return data.scenePath;
     case "tool-adapter-run":
       // ★シーンを書き換えないレシピでは**控えを取らない**（null を返す）。
       //   理由は HistoryJobName の側に書いた
@@ -320,6 +328,8 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
         writes: adapter?.writes ?? "",
       };
     }
+    case "scene-save":
+      return { kind: "scene-save" };
     case "editor-window-input":
       return {
         kind: "editor-window-input",
@@ -377,7 +387,8 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "upload-execute" ||
     name === "editor-window-input" ||
     name === "tool-adapter-run" ||
-    name === "history-revert"
+    name === "history-revert" ||
+    name === "scene-save"
   );
 }
 
