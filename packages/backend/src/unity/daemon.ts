@@ -85,7 +85,25 @@ export type DaemonMode = "batch" | "gui";
  * たびに再起動が挟まる
  */
 function wantedMode(): DaemonMode {
-  return config.unityDaemon.mode === "gui" ? "gui" : "batch";
+  return modeOverride ?? (config.unityDaemon.mode === "gui" ? "gui" : "batch");
+}
+
+/**
+ * 画面から一時的に切り替えたモード（`POST /api/unity/mode`）。
+ *
+ * **保存しない。** backend が起動し直せば `.env` の `UNITY_DAEMON_MODE` に戻る。
+ * 設定の出どころを `.env` 1つに保つため（設定パネルを読み取り専用にした
+ * 2026-08-12 Q5-a と同じ理由）
+ */
+let modeOverride: DaemonMode | null = null;
+
+/** 次に起動するときのモード。`config.unityDaemon.mode` を直接読まずにこれを使う */
+export function getWantedMode(): DaemonMode {
+  return wantedMode();
+}
+
+export function setModeOverride(mode: DaemonMode): void {
+  modeOverride = mode === (config.unityDaemon.mode === "gui" ? "gui" : "batch") ? null : mode;
 }
 
 /** 引き継ぎ用の状態ファイルの中身 */

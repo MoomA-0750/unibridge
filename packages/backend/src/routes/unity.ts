@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import path from "path";
 import { config } from "../config.js";
-import { getDaemonStatus } from "../unity/daemon.js";
+import { getDaemonStatus, getWantedMode, setModeOverride } from "../unity/daemon.js";
 import { guiWriteReport } from "../unity/gui-writes.js";
 import { getCurrentProject } from "../projects/manager.js";
-import { isUnityRunning } from "../unity/process.js";
+import { isUnityRunning, stopUnityDaemon } from "../unity/process.js";
+import { unityQueue } from "../jobs/queue.js";
+import { apiError } from "../api-errors.js";
 
 export const unityRouter = new Hono();
 
@@ -26,7 +28,38 @@ unityRouter.get("/status", (c) => {
     // どちらのモードで常駐しているか（L3）。
     // batch では EditorWindow を撮る・押すができないので、画面側がその旨を出せるようにする
     mode: status.mode,
+    // 次に起動するときのモード。画面から一時的に切り替えるとここが変わる
+    wantedMode: getWantedMode(),
+    configuredMode: config.unityDaemon.mode,
   });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/unity/mode   { mode: "gui" | "batch" }
+//
+// 常駐のモードを**一時的に**切り替える。FaceEmo のように窓を操作して使うツールは
+// GUI常駐でしか扱えないが、これまで `.env` の `UNITY_DAEMON_MODE` でしか選べず、
+// 画面しか触れない人には切り替える手段が無かった。
+//
+// **保存しない。** backend が起動し直せば `.env` の値に戻る。設定の出どころを
+// `.env` 1つに保つため（設定パネルを読み取り専用にした 2026-08-12 Q5-a と同じ理由）。
+// 切り替えたら常駐を止める。次の操作がそのモードで起動する（温起動で20秒ほど）。
+// ジョブの実行中は止めると壊すので断る
+// ---------------------------------------------------------------------------
+unityRouter.post("/mode", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { mode?: unknown };
+  if (body.mode !== "gui" && body.mode !== "batch") {
+    return c.json(apiError("bad_unity_mode"), 400);
+  }
+  const counts = await unityQueue.getJobCounts("active");
+  if ((counts.active ?? 0) > 0) {
+    return c.json(apiError("unity_mode_busy"), 409);
+  }
+  if (getWantedMode() !== body.mode) {
+    setModeOverride(body.mode);
+    await stopUnityDaemon(`常駐のモードを ${body.mode} に切り替えるため`);
+  }
+  return c.json({ wantedMode: getWantedMode(), configuredMode: config.unityDaemon.mode });
 });
 
 // ---------------------------------------------------------------------------
@@ -50,7 +83,7 @@ unityRouter.get("/gui-writes", async (c) => {
   // ★`getDaemonStatus().mode` は**動いている時しか入らない**。落ちた後こそ
   //   「何が書き換わったのか」を見たいので、設定側のモードで判定する。
   //   書き換えはディスクに残っていて、常駐が終わっても消えない
-  const gui = config.unityDaemon.mode === "gui";
+  const gui = getWantedMode() === "gui";
   const project = getCurrentProject();
   return c.json(await guiWriteReport(gui, project?.path ?? null));
 });

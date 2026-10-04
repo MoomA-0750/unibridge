@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import { getWantedMode } from "../unity/daemon.js";
 import { CodedError } from "../api-errors.js";
 import { runUnityJob } from "../unity/process.js";
 import type { OnLog } from "../logs/bus.js";
@@ -165,7 +166,7 @@ export async function runToolAdapter(
     });
   }
 
-  const mode: EditorMode = config.unityDaemon.mode;
+  const mode: EditorMode = getWantedMode();
   const startedAt = Date.now();
 
   const result: ToolAdapterRunResult = {

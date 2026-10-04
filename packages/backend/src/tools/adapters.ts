@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { z } from "zod";
 import { config } from "../config.js";
+import { getWantedMode } from "../unity/daemon.js";
 import { ensureToolData, toolDataDir } from "./tool-data.js";
 import type {
   ComponentTypeCatalog,
@@ -595,7 +596,7 @@ export function listToolAdapters(): ToolAdapterCatalog {
     dir,
     adapters: [],
     supportedSchemaVersion: SUPPORTED_SCHEMA_VERSION,
-    mode: config.unityDaemon.mode,
+    mode: getWantedMode(),
   };
 
   let files: string[];

@@ -1014,6 +1014,13 @@ export const en: Record<keyof typeof ja, string> = {
     "There is no snapshot to compare against (the project is not under git, or the pre-launch state could not be recorded). Nothing here can tell you if a file was rewritten.",
   "editor_windows.gui_writes_other_project":
     "A different project is open than the one the snapshot was taken for. No comparison is possible.",
+  "editor_windows.mode_batch": "Windows cannot be handled in this mode. To capture or click windows, reopen Unity in GUI mode",
+  "editor_windows.mode_gui": "GUI mode. You can capture and click windows",
+  "editor_windows.mode_to_gui": "Reopen in GUI mode",
+  "editor_windows.mode_to_batch": "Back to the normal mode",
+  "editor_windows.mode_switching": "Switching…",
+  "error.bad_unity_mode": "The mode is not valid",
+  "error.unity_mode_busy": "Unity is in the middle of a job. Switch after it finishes",
   "editor_windows.gui_writes_not_gui":
     "The editor is in batch mode, so nothing runs on its own.",
   "editor_windows.gui_writes_error": "Could not read git status",

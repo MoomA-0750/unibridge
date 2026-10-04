@@ -1,7 +1,7 @@
 import { config } from "../config.js";
 import { CodedError } from "../api-errors.js";
 import { isSpawnedUnityRunning } from "./process.js";
-import { getDaemonStatus } from "./daemon.js";
+import { getDaemonStatus, getWantedMode } from "./daemon.js";
 
 // ---------------------------------------------------------------------------
 // `EditorWindow` を扱える状態かどうかの門（L3）
@@ -17,9 +17,9 @@ import { getDaemonStatus } from "./daemon.js";
 export function requireWindowsUsable(): void {
   // モードは常駐単位（daemon.ts の wantedMode）。設定がbatchなら、今の常駐が
   // たまたまGUIでも次のリクエストで batch に戻される。設定を見るのが正しい
-  if (config.unityDaemon.mode !== "gui") {
+  if (getWantedMode() !== "gui") {
     throw new CodedError("editor_window_not_gui", {
-      mode: getDaemonStatus().mode ?? config.unityDaemon.mode,
+      mode: getDaemonStatus().mode ?? getWantedMode(),
     });
   }
 

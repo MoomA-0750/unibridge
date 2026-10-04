@@ -220,6 +220,16 @@ export function closeProjectInUnity(): Promise<{ ok: boolean }> {
 }
 
 /** 常駐Unityの状態（画面上部のバーの表示用） */
+/**
+ * 常駐のモードを一時的に切り替える。常駐は止まり、次の操作がそのモードで起動する。
+ * **保存されない**（backendが起動し直せば `.env` の値に戻る）
+ */
+export function setUnityMode(
+  mode: "batch" | "gui",
+): Promise<{ wantedMode: "batch" | "gui"; configuredMode: "batch" | "gui" }> {
+  return request("/api/unity/mode", { method: "POST", body: JSON.stringify({ mode }) });
+}
+
 export function fetchUnityStatus(signal?: AbortSignal): Promise<UnityStatusResponse> {
   return request<UnityStatusResponse>("/api/unity/status", {
     cache: "no-store",

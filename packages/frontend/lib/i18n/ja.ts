@@ -1068,6 +1068,13 @@ export const ja = {
     "比較する控えがありません（プロジェクトがgit管理外か、GUIで起動する前の状態を控えられませんでした）。書き換わっても気づく手段がない状態です",
   "editor_windows.gui_writes_other_project":
     "控えを取った時とは別のプロジェクトを開いています。比較できません",
+  "editor_windows.mode_batch": "いまは窓を扱えないモードです。窓を撮ったり押したりするには、GUIモードで開き直します",
+  "editor_windows.mode_gui": "GUIモードです。窓を撮ったり押したりできます",
+  "editor_windows.mode_to_gui": "GUIモードで開き直す",
+  "editor_windows.mode_to_batch": "通常のモードに戻す",
+  "editor_windows.mode_switching": "切り替え中…",
+  "error.bad_unity_mode": "モードの指定が正しくありません",
+  "error.unity_mode_busy": "Unityが処理の途中です。終わってから切り替えてください",
   "editor_windows.gui_writes_not_gui":
     "今は batch モードなので、ツールが勝手に動くことはありません",
   "editor_windows.gui_writes_error": "git status を読めませんでした",

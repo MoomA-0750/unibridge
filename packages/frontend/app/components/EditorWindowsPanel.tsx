@@ -22,6 +22,8 @@ import {
   openEditorWindow,
   setEditorWindowTarget,
   submitEditorWindowInputJob,
+  fetchUnityStatus,
+  setUnityMode,
 } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
@@ -100,6 +102,69 @@ function scrollBy(meta: EditorWindowCaptureMeta, dir: 1 | -1) {
     y: meta.height / 2,
     deltaY: step * dir,
   };
+}
+
+/**
+ * 常駐のモードの切り替え口。
+ *
+ * 窓（FaceEmo など）はGUI常駐でしか撮れも押せもしないのに、これまでモードは
+ * `.env` の `UNITY_DAEMON_MODE` でしか選べなかった。**画面しか触れない人には
+ * 切り替える手段が無かった**ので、ここに置く。切り替えは一時的で保存しない
+ */
+function DaemonModeBar({ onSwitched }: { onSwitched: () => void }) {
+  const t = useT();
+  const [mode, setMode] = useState<"batch" | "gui" | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchUnityStatus()
+      .then((s) => {
+        if (alive) setMode(s.wantedMode ?? s.mode ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (mode === null) return null;
+
+  const switchTo = async (next: "batch" | "gui") => {
+    setSwitching(true);
+    setError(null);
+    try {
+      const res = await setUnityMode(next);
+      setMode(res.wantedMode);
+      onSwitched();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  return (
+    <>
+      <p className={mode === "gui" ? styles.inspectorNotice : styles.inspectorNoticeWarn}>
+        {mode === "gui" ? t("editor_windows.mode_gui") : t("editor_windows.mode_batch")}{" "}
+        <button
+          type="button"
+          className={styles.inspectorMinorButton}
+          disabled={switching}
+          onClick={() => void switchTo(mode === "gui" ? "batch" : "gui")}
+        >
+          {switching
+            ? t("editor_windows.mode_switching")
+            : mode === "gui"
+              ? t("editor_windows.mode_to_batch")
+              : t("editor_windows.mode_to_gui")}
+        </button>
+      </p>
+      {error !== null && <ErrorNotice error={error} />}
+    </>
+  );
 }
 
 export function EditorWindowsPanel() {
@@ -318,6 +383,8 @@ export function EditorWindowsPanel() {
           {t("editor_windows.refresh")}
         </button>
       </div>
+
+      <DaemonModeBar onSwitched={() => void loadWindows()} />
 
       {error !== null && <ErrorNotice error={error} onRetry={loadWindows} />}
 

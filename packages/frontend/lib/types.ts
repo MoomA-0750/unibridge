@@ -387,6 +387,10 @@ export type UnityStatusResponse = {
    * **GUIは「ツールが勝手に動く環境」**なので、隠さず出す（F28-8）
    */
   mode?: "batch" | "gui";
+  /** 次に起動するときのモード（画面から一時的に切り替えるとここが変わる） */
+  wantedMode?: "batch" | "gui";
+  /** `.env` で決まっているモード（切り替えの戻り先） */
+  configuredMode?: "batch" | "gui";
 };
 
 /**

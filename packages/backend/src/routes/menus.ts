@@ -3,6 +3,7 @@ import { apiError } from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import { getWantedMode } from "../unity/daemon.js";
 import { listMenuOutcomes } from "../menus/outcomes.js";
 
 // ---------------------------------------------------------------------------
@@ -43,7 +44,7 @@ menusRouter.get("/items", (c) => {
   // 一覧の `enabled` / `checkedNow` は測った時のモードの値なので、
   // 食い違ったまま見せると「押せると書いてあるのに固まる」になる。
   // **判定はfrontendにさせる**（画面に出す文章はfrontendの側にしかない）
-  return c.json({ ...(r.body as object), currentMode: config.unityDaemon.mode });
+  return c.json({ ...(r.body as object), currentMode: getWantedMode() });
 });
 
 /**
