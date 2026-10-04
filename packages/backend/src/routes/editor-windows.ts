@@ -5,6 +5,11 @@ import { config } from "../config.js";
 import { apiError, CodedError } from "../api-errors.js";
 import { runUnityJob } from "../unity/process.js";
 import { requireWindowsUsable } from "../unity/window-gate.js";
+import { isDaemonInModal } from "../unity/daemon.js";
+import { runEditorWindowInput } from "../unity/editor-window-input.js";
+import { beginHistoryEntry, finishHistoryEntry } from "../history/store.js";
+import { editorWindowInputSchema as modalInputSchema } from "./jobs.js";
+import type { EditorWindowInputJobData } from "../jobs/types.js";
 
 // ---------------------------------------------------------------------------
 // /api/editor-windows
@@ -101,7 +106,13 @@ editorWindowsRouter.get("/", async (c) => {
   try {
     requireWindowsUsable();
     await runUnityJob(
-      { executeMethod: "UnibridgeTools.ListEditorWindows", idempotent: true, extraArgs: [] },
+      {
+        executeMethod: "UnibridgeTools.ListEditorWindows",
+        idempotent: true,
+        extraArgs: [],
+        // ツールの確認ダイアログが開いている間も、その窓を探せるように
+        modalPassthrough: true,
+      },
       (l) => lines.push(l)
     );
     const r = readWindowJson("editor-windows.json");
@@ -257,6 +268,8 @@ editorWindowsRouter.post("/:id/capture", async (c) => {
       {
         executeMethod: "UnibridgeTools.CaptureEditorWindow",
         idempotent: true,
+        // ツールの確認ダイアログが開いている間も撮れるように
+        modalPassthrough: true,
         extraArgs: ["-windowId", id, "-out", outPath],
       },
       (l) => {
@@ -281,5 +294,56 @@ editorWindowsRouter.post("/:id/capture", async (c) => {
     } catch {
       // 撮れなかった場合は存在しない
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/editor-windows/:id/modal-input   { generation, events }
+//
+// **ツールの確認ダイアログ（モーダル）が開いている間だけ**、キューを通さずに押す。
+//
+// 押す操作は普段キューを通す（plan.md 7.4）。だがモーダルを開いたのはキューの先頭で
+// 走っているその入力ジョブ自身で、Unity の中で止まっている。キューに積むと
+// 永遠に順番が来ず、ダイアログの「OK」を押せない（出口がキャンセルだけになる）。
+// ここで押すのはそのジョブを終わらせるための入力なので、追い越しにはならない。
+//
+// モーダル中でなければ断る（普段の入力をキューの外に逃がす口にしない）。
+// 操作履歴には普段の入力と同じ形で残す
+// ---------------------------------------------------------------------------
+editorWindowsRouter.post("/:id/modal-input", async (c) => {
+  const lines: string[] = [];
+  try {
+    requireWindowsUsable();
+    if (!(await isDaemonInModal())) {
+      return c.json(apiError("editor_window_not_modal"), 409);
+    }
+    const body = (await c.req.json().catch(() => null)) as {
+      generation?: unknown;
+      events?: unknown;
+    } | null;
+    const parsed = modalInputSchema.safeParse({
+      name: "editor-window-input",
+      windowId: Number(c.req.param("id")),
+      generation: body?.generation,
+      events: body?.events,
+    });
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.message }, 400);
+    }
+    const data = parsed.data as EditorWindowInputJobData;
+    const history = beginHistoryEntry(data, `modal-${Date.now()}`);
+    try {
+      const outcome = await runEditorWindowInput(data, (l) => lines.push(l), {
+        modalPassthrough: true,
+      });
+      finishHistoryEntry(history, { state: "completed" });
+      return c.json({ result: outcome.result });
+    } catch (e) {
+      finishHistoryEntry(history, { state: "failed", error: String(e) });
+      throw e;
+    }
+  } catch (e) {
+    const f = failure(e, lines);
+    return c.json(f.body, f.status);
   }
 });

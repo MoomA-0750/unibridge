@@ -391,6 +391,11 @@ export type UnityStatusResponse = {
   wantedMode?: "batch" | "gui";
   /** `.env` で決まっているモード（切り替えの戻り先） */
   configuredMode?: "batch" | "gui";
+  /**
+   * ツールの確認ダイアログ（モーダル）が開いていて、Unityがその中で止まっているか。
+   * この間は窓の一覧・撮影・押すことだけができる
+   */
+  inModal?: boolean;
 };
 
 /**

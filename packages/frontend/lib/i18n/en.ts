@@ -1020,9 +1020,9 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.mode_to_batch": "Back to the normal mode",
   "editor_windows.mode_switching": "Switching…",
   "error.bad_unity_mode": "The mode is not valid",
-  "error.unity_mode_busy": "Unity is in the middle of a job. Switch after it finishes",
   "editor_windows.type_placeholder": "Text to type (sent where you last clicked)",
   "editor_windows.type_send": "Type",
+  "editor_windows.modal_open": "The tool is waiting for an answer. Answer in the window shown below (other operations wait until you do)",
   "editor_windows.gui_writes_not_gui":
     "The editor is in batch mode, so nothing runs on its own.",
   "editor_windows.gui_writes_error": "Could not read git status",

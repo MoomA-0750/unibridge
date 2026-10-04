@@ -248,6 +248,11 @@ function forceKill(state: Pick<DaemonState, "unityPid" | "launcherPid">): void {
   };
 
   kill(state.unityPid, false);
+  // ★Unity本体のグループも落とす。Unityは setsid() するので pgid == 本体の pid で、
+  //   シェーダーコンパイラや（GUI常駐では）unityhub-bin はそのグループに居る。
+  //   本体だけ落とすと子が孤児として残り、**子がロックファイルを持ち続けるので
+  //   次からそのプロジェクトを開けなくなる**（2026-10-05、GUI常駐を止めた後に実測）
+  kill(state.unityPid, true);
   kill(state.launcherPid, false);
   kill(state.launcherPid, true);
 }
@@ -358,6 +363,7 @@ async function daemonStatus(
   method: string | null;
   elapsedMs: number;
   dirtyScenes: string | null;
+  inModal: boolean;
 } | null> {
   try {
     const r = await requestDaemon<{
@@ -367,6 +373,7 @@ async function daemonStatus(
       method?: string | null;
       elapsedMs?: number;
       dirtyScenes?: string | null;
+      inModal?: boolean;
     }>(port, "/status", {}, timeoutMs);
     if (r.ok !== true || typeof r.lastTickAgoMs !== "number") return null;
     return {
@@ -375,6 +382,7 @@ async function daemonStatus(
       method: r.method ?? null,
       elapsedMs: r.elapsedMs ?? 0,
       dirtyScenes: r.dirtyScenes ?? null,
+      inModal: r.inModal === true,
     };
   } catch {
     return null;
@@ -620,7 +628,7 @@ async function adoptPersisted(
  */
 function findLockHolder(
   projectPath: string
-): { pid: number; ours: boolean } | null {
+): { pid: number; ours: boolean; orphanGroup?: number } | null {
   if (os.platform() === "win32") return null;
   const lockfile = path.join(projectPath, "Temp", "UnityLockfile");
   let pid = 0;
@@ -639,15 +647,31 @@ function findLockHolder(
   // **人が開いたUnityを勝手に落とさない。** 落としていいのは
   // うちが `-executeMethod UnibridgeTools.StartDaemon` で起動したものだけ
   let args = "";
+  let pgid = 0;
   try {
-    args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], {
+    const out = execFileSync("ps", ["-o", "pgid=,args=", "-p", String(pid)], {
       encoding: "utf-8",
       timeout: 5000,
-    });
+    }).trim();
+    const m = /^(\d+)\s+(.*)$/s.exec(out);
+    if (m) {
+      pgid = Number(m[1]);
+      args = m[2];
+    }
   } catch {
     // 読めなければ「うちのではない」側に倒す（消さない方に倒す）
   }
-  return { pid, ours: args.includes("UnibridgeTools.StartDaemon") };
+  if (args.includes("UnibridgeTools.StartDaemon")) return { pid, ours: true };
+
+  // ★**親を失った子**（シェーダーコンパイラ・unityhub-bin）もロックを持つ。
+  //   起動引数に StartDaemon が無いので上では「人のUnity」に見え、
+  //   開き直しを断り続けていた。グループの長（＝Unity本体）がもう居ない子は、
+  //   人が使っているUnityの一部ではありえないので片付けてよい。
+  //   人が開いているUnityの子なら長が生きているので、ここには来ない
+  if (pgid > 0 && pgid !== pid && !isProcessAlive(pgid)) {
+    return { pid, ours: true, orphanGroup: pgid };
+  }
+  return { pid, ours: false };
 }
 
 /**
@@ -683,10 +707,13 @@ async function launch(
     // 落として構わない
     reportLog(
       "unity",
-      `[UnityDaemon] 記録に無い常駐が残っていたので落とします (pid=${holder.pid})`,
+      holder.orphanGroup
+        ? `[UnityDaemon] 終了したUnityの子がロックを持ったまま残っていたので落とします (pid=${holder.pid}, group=${holder.orphanGroup})`
+        : `[UnityDaemon] 記録に無い常駐が残っていたので落とします (pid=${holder.pid})`,
       "warn"
     );
-    forceKill({ unityPid: holder.pid, launcherPid: 0 });
+    forceKill({ unityPid: holder.orphanGroup ?? holder.pid, launcherPid: 0 });
+    if (holder.orphanGroup) forceKill({ unityPid: holder.pid, launcherPid: 0 });
     // ロックが外れるのを少しだけ待つ（外れないまま起動するとabortする）
     for (let i = 0; i < 50 && isProcessAlive(holder.pid); i++) {
       await new Promise((r) => setTimeout(r, 100));
@@ -1126,6 +1153,15 @@ export type DaemonJob = {
    * 再試行すると2回実行されうる
    */
   idempotent?: boolean;
+  /**
+   * モーダル（ツールの確認ダイアログ）が開いている間も通す処理か。
+   *
+   * 窓の一覧・撮影・入力だけに付ける。モーダルを開いた要求は Unity の中で止まって
+   * いて、`chain` もそれを待っている。**ここを待つと、ダイアログを撮ることも
+   * 押すこともできない**（出口がキャンセルだけになる）。Unity側も同じ3つだけを
+   * 入れ子で実行する（`PumpModalPassthrough`）
+   */
+  modalPassthrough?: boolean;
 };
 
 /**
@@ -1169,11 +1205,44 @@ async function runOnce(
  * 接続に失敗した場合（常駐が死んでいた・応答しなくなった）だけ、
  * 1回だけ起動し直して再試行する。
  */
+/** 常駐の応答をログに流し、失敗なら投げる */
+function reportDaemonResult(job: DaemonJob, res: DaemonRunResponse, onLog?: OnLog): void {
+  const logs = res.logs ?? [];
+  for (const line of logs) onLog?.(line);
+  onLog?.(`[UnityDaemon] ${job.method} 完了 (${res.elapsedMs}ms)`);
+
+  if (!res.ok) {
+    // 失敗の原因はレスポンスに載っている（ログファイルを漁る必要がない）
+    const summary = logs.find((l) => l.includes("failed") || l.startsWith("[Error]"));
+    throw new Error(
+      summary
+        ? `Unity failed to run the operation: ${summary}`
+        : `Unity failed to run the operation (exitCode=${res.exitCode})`
+    );
+  }
+}
+
+/** 常駐がモーダルの入れ子ループの中に居るか（居なければ・分からなければ false） */
+export async function isDaemonInModal(): Promise<boolean> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return false;
+  const st = await daemonStatus(daemon.port);
+  return st?.inModal === true;
+}
+
 export async function runViaDaemon(
   job: DaemonJob,
   projectPath: string,
   onLog?: OnLog
 ): Promise<void> {
+  // ★モーダル中の窓操作だけは**直列化を飛ばす**（`DaemonJob.modalPassthrough`）。
+  //   `chain` の先頭にはモーダルを開いた要求が居座っており、待つと永遠に来ない。
+  //   Unity側でも通すのは同じ3つだけなので、他の処理を追い越すことはない
+  if (job.modalPassthrough && (await isDaemonInModal())) {
+    const res = await runOnce(job, projectPath, onLog);
+    reportDaemonResult(job, res, onLog);
+    return;
+  }
+
   // リクエストを直列化する（Unity側もメインスレッドで1件ずつ処理する）
   const run = chain.then(async () => {
     let res: DaemonRunResponse;
@@ -1202,19 +1271,7 @@ export async function runViaDaemon(
       res = await runOnce(job, projectPath, onLog);
     }
 
-    const logs = res.logs ?? [];
-    for (const line of logs) onLog?.(line);
-    onLog?.(`[UnityDaemon] ${job.method} 完了 (${res.elapsedMs}ms)`);
-
-    if (!res.ok) {
-      // 失敗の原因はレスポンスに載っている（ログファイルを漁る必要がない）
-      const summary = logs.find((l) => l.includes("failed") || l.startsWith("[Error]"));
-      throw new Error(
-        summary
-          ? `Unity failed to run the operation: ${summary}`
-          : `Unity failed to run the operation (exitCode=${res.exitCode})`
-      );
-    }
+    reportDaemonResult(job, res, onLog);
   });
 
   // 失敗しても後続のリクエストが道連れにならないようにする

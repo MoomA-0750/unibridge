@@ -86,6 +86,8 @@ export type UnityJobOptions = {
    * EditorApplication.Exit を呼んで終わる。
    */
   selfExits?: boolean;
+  /** @see DaemonJob.modalPassthrough（常駐の時だけ効く） */
+  modalPassthrough?: boolean;
   /**
    * Unityの -buildTarget（"Win64" / "Android"）。
    * プラットフォームのループはbackendが持ち、Unityは1プロセス1プラットフォーム
@@ -180,6 +182,7 @@ export async function runUnityJob(
         method: options.executeMethod,
         args: options.extraArgs ?? [],
         idempotent: options.idempotent === true,
+        modalPassthrough: options.modalPassthrough === true,
       },
       projectPath,
       onLog

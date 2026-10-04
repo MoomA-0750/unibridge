@@ -104,6 +104,53 @@ const structuralEditSchema = z.discriminatedUnion("op", [
   }),
 ]);
 
+/**
+ * 浮いた窓への入力。ジョブ（キュー内）と、モーダル中の直接の口
+ * （`POST /api/editor-windows/:id/modal-input`）の**両方で同じ検査**を使う
+ */
+export const editorWindowInputSchema = z.object({
+  name: z.literal("editor-window-input"),
+  // **型名ではなくid**（同じ型の窓が何枚も開きうる。F22-2）
+  windowId: z.number().int(),
+  // 撮った時の世代ID。**省略を許さない**——省略できると
+  // 「古いスクリーンショットの座標のまま押す」経路ができる（7.2.2）
+  generation: z.string().min(1),
+  events: z
+    .array(
+      z.object({
+        // Unity側にも白名簿がある。こちらは**入口で断る**ため
+        type: z.enum([
+          "MouseDown",
+          "MouseUp",
+          "MouseMove",
+          "MouseDrag",
+          "ScrollWheel",
+          "KeyDown",
+          "KeyUp",
+        ]),
+        // 窓ローカルの**点**（画像ピクセルではない）
+        x: z.number(),
+        y: z.number(),
+        button: z.number().int().min(0).max(2).optional(),
+        clickCount: z.number().int().min(1).max(3).optional(),
+        deltaX: z.number().optional(),
+        deltaY: z.number().optional(),
+        key: z.string().optional(),
+        // 1文字だけ。IMGUIのテキスト欄が見るのはこちら
+        character: z.string().length(1).optional(),
+        shift: z.boolean().optional(),
+        ctrl: z.boolean().optional(),
+        alt: z.boolean().optional(),
+        command: z.boolean().optional(),
+      })
+    )
+    // 押し下げと離しを別ジョブに割らせないので複数受ける。
+    // 上限はUnity側と揃える（押し続けを1往復に詰め込ませない）
+    .min(1)
+    .max(64),
+  label: historyLabel,
+});
+
 const otherJobsSchema = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("screenshot"),
@@ -154,48 +201,7 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     targetId: z.string().optional(),
     scenePath: z.string().optional(),
   }),
-  z.object({
-    name: z.literal("editor-window-input"),
-    // **型名ではなくid**（同じ型の窓が何枚も開きうる。F22-2）
-    windowId: z.number().int(),
-    // 撮った時の世代ID。**省略を許さない**——省略できると
-    // 「古いスクリーンショットの座標のまま押す」経路ができる（7.2.2）
-    generation: z.string().min(1),
-    events: z
-      .array(
-        z.object({
-          // Unity側にも白名簿がある。こちらは**入口で断る**ため
-          type: z.enum([
-            "MouseDown",
-            "MouseUp",
-            "MouseMove",
-            "MouseDrag",
-            "ScrollWheel",
-            "KeyDown",
-            "KeyUp",
-          ]),
-          // 窓ローカルの**点**（画像ピクセルではない）
-          x: z.number(),
-          y: z.number(),
-          button: z.number().int().min(0).max(2).optional(),
-          clickCount: z.number().int().min(1).max(3).optional(),
-          deltaX: z.number().optional(),
-          deltaY: z.number().optional(),
-          key: z.string().optional(),
-          // 1文字だけ。IMGUIのテキスト欄が見るのはこちら
-          character: z.string().length(1).optional(),
-          shift: z.boolean().optional(),
-          ctrl: z.boolean().optional(),
-          alt: z.boolean().optional(),
-          command: z.boolean().optional(),
-        })
-      )
-      // 押し下げと離しを別ジョブに割らせないので複数受ける。
-      // 上限はUnity側と揃える（押し続けを1往復に詰め込ませない）
-      .min(1)
-      .max(64),
-    label: historyLabel,
-  }),
+  editorWindowInputSchema,
   z.object({
     name: z.literal("tool-adapter-run"),
     // ファイル名（拡張子なし）。**パスを受け取らない**——受け取ると

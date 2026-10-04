@@ -40,6 +40,7 @@ import type {
   EditorWindowCatalog,
   EditorWindowEntry,
   EditorWindowInputEvent,
+  EditorWindowInputResult,
   EditorWindowShot,
   EditorWindowTargetResult,
   EditorWindowTypeCatalog,
@@ -1174,6 +1175,24 @@ export function submitEditorWindowInputJob(
       events,
       label,
     }),
+  });
+}
+
+/**
+ * **ツールの確認ダイアログが開いている間だけ**、キューを通さずに押す。
+ *
+ * ダイアログを開いたのはキューの先頭で走っている入力ジョブ自身で、Unityの中で
+ * 止まっている。普段の口（ジョブ）に積むと永遠に順番が来ない。
+ * ダイアログが開いていなければ backend が断る（409 `editor_window_not_modal`）
+ */
+export function submitEditorWindowModalInput(
+  windowId: number,
+  generation: string,
+  events: EditorWindowInputEvent[],
+): Promise<{ result: EditorWindowInputResult | null }> {
+  return request(`/api/editor-windows/${windowId}/modal-input`, {
+    method: "POST",
+    body: JSON.stringify({ generation, events }),
   });
 }
 

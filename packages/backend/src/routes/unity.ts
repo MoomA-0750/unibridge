@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import path from "path";
 import { config } from "../config.js";
-import { getDaemonStatus, getWantedMode, setModeOverride } from "../unity/daemon.js";
+import { getDaemonStatus, getWantedMode, isDaemonInModal, setModeOverride } from "../unity/daemon.js";
 import { guiWriteReport } from "../unity/gui-writes.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { isUnityRunning, stopUnityDaemon } from "../unity/process.js";
@@ -14,7 +14,7 @@ export const unityRouter = new Hono();
 // GET /api/unity/status
 // 常駐Unityの状態。画面上部のバーに出して「今なぜ遅いのか」を分かるようにする
 // ---------------------------------------------------------------------------
-unityRouter.get("/status", (c) => {
+unityRouter.get("/status", async (c) => {
   const status = getDaemonStatus();
 
   // 常駐を使わない使い捨ての起動（FBX・unitypackageのインポート）も
@@ -31,6 +31,9 @@ unityRouter.get("/status", (c) => {
     // 次に起動するときのモード。画面から一時的に切り替えるとここが変わる
     wantedMode: getWantedMode(),
     configuredMode: config.unityDaemon.mode,
+    // ツールの確認ダイアログが開いていて、Unityがその中で止まっているか。
+    // 開いていれば窓の一覧・撮影・押すことだけはできる（それ以外は待たされる）
+    inModal: status.state === "running" && status.mode === "gui" ? await isDaemonInModal() : false,
   });
 });
 
@@ -44,20 +47,23 @@ unityRouter.get("/status", (c) => {
 // **保存しない。** backend が起動し直せば `.env` の値に戻る。設定の出どころを
 // `.env` 1つに保つため（設定パネルを読み取り専用にした 2026-08-12 Q5-a と同じ理由）。
 // 切り替えたら常駐を止める。次の操作がそのモードで起動する（温起動で20秒ほど）。
-// ジョブの実行中は止めると壊すので断る
+// ジョブの実行中は止めると壊すので、止めずに次の要求での入れ替わりに任せる
 // ---------------------------------------------------------------------------
 unityRouter.post("/mode", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { mode?: unknown };
   if (body.mode !== "gui" && body.mode !== "batch") {
     return c.json(apiError("bad_unity_mode"), 400);
   }
-  const counts = await unityQueue.getJobCounts("active");
-  if ((counts.active ?? 0) > 0) {
-    return c.json(apiError("unity_mode_busy"), 409);
-  }
+  // ★**ジョブの実行中でも断らない。** 画面を開いただけで自動の撮影が常駐を
+  //   起こしていることがあり、断ると「何も走らせていないのに押せない」になる
+  //   （実際になった）。上書きは先に入れ、走っているものは止めない——
+  //   次の要求で `ensureDaemon` がモードの食い違いを見て起動し直す
   if (getWantedMode() !== body.mode) {
     setModeOverride(body.mode);
-    await stopUnityDaemon(`常駐のモードを ${body.mode} に切り替えるため`);
+    const counts = await unityQueue.getJobCounts("active");
+    if ((counts.active ?? 0) === 0) {
+      await stopUnityDaemon(`常駐のモードを ${body.mode} に切り替えるため`);
+    }
   }
   return c.json({ wantedMode: getWantedMode(), configuredMode: config.unityDaemon.mode });
 });

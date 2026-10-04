@@ -24,6 +24,7 @@ import {
   submitEditorWindowInputJob,
   fetchUnityStatus,
   setUnityMode,
+  submitEditorWindowModalInput,
   ApiError,
 } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
@@ -112,7 +113,18 @@ function scrollBy(meta: EditorWindowCaptureMeta, dir: 1 | -1) {
  * `.env` の `UNITY_DAEMON_MODE` でしか選べなかった。**画面しか触れない人には
  * 切り替える手段が無かった**ので、ここに置く。切り替えは一時的で保存しない
  */
-function DaemonModeBar({ onSwitched }: { onSwitched: () => void }) {
+function DaemonModeBar({
+  onSwitched,
+  version,
+}: {
+  onSwitched: () => void;
+  /**
+   * 窓の一覧を取り直すたびに増える。**そのたびにモードも取り直す**——
+   * backend が起動し直すと一時的な切り替えは `.env` の値に戻るので、
+   * 開いたままの画面が「GUIです」と言い続けることになる（実際になった）
+   */
+  version: number;
+}) {
   const t = useT();
   const [mode, setMode] = useState<"batch" | "gui" | null>(null);
   const [switching, setSwitching] = useState(false);
@@ -128,7 +140,7 @@ function DaemonModeBar({ onSwitched }: { onSwitched: () => void }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [version]);
 
   if (mode === null) return null;
 
@@ -216,6 +228,17 @@ export function EditorWindowsPanel() {
   const [typing, setTyping] = useState("");
   /** GUIでないので一覧を取れなかった（「読み込み中」と言い続けない） */
   const [notGui, setNotGui] = useState(false);
+  const [windowsVersion, setWindowsVersion] = useState(0);
+  /**
+   * ツールの確認ダイアログが開いていて、押した入力がその中で止まっている。
+   * この間だけ、表示中の窓（＝ダイアログ）への入力はキューを通さずに送る
+   */
+  const [modal, setModal] = useState(false);
+  const modalRef = useRef(false);
+  const windowsRef = useRef<EditorWindowCatalog | null>(null);
+  useEffect(() => {
+    windowsRef.current = windows;
+  }, [windows]);
   /** 別の窓で押した位置は使わない */
   const keyPoint = (meta: { id: number; width: number; height: number }) =>
     lastPoint && lastPoint.id === meta.id
@@ -262,6 +285,7 @@ export function EditorWindowsPanel() {
   const loadWindows = useCallback(
     () =>
       run("windows", async () => {
+        setWindowsVersion((v) => v + 1);
         try {
           setNotGui(false);
           setWindows(await fetchEditorWindows());
@@ -330,17 +354,94 @@ export function EditorWindowsPanel() {
    * ★`generation` は「今撮れている絵」のものを使う。常駐が入れ替わっていれば
    * Unityが拒否するので、**古い座標のまま押すことにはならない**
    */
+  /**
+   * ダイアログが開いている間の押し方。**キューを通さない**（ダイアログを開いた
+   * ジョブがキューの先頭で止まっているので、積むと順番が来ない）。
+   * 押した結果ダイアログが閉じれば、止まっていた元のジョブが続きから終わる
+   */
+  const pressModal = useCallback(
+    async (events: EditorWindowInputEvent[]) => {
+      const meta = shotRef.current?.meta;
+      if (!meta) return;
+      setError(null);
+      try {
+        const { result } = await submitEditorWindowModalInput(meta.id, meta.generation, events);
+        setInput(result);
+        if (result?.windowClosed) {
+          replaceShot(null);
+          return;
+        }
+        replaceShot(await captureEditorWindow(meta.id));
+      } catch (e) {
+        setError(e);
+      }
+    },
+    [replaceShot],
+  );
+
+  /**
+   * 入力ジョブを待っている間、Unityがダイアログの中で止まっていないかを見る。
+   * 止まっていたら、**押す前には無かった浮いた窓**（＝ダイアログ）を撮って出す
+   */
+  const watchForModal = useCallback(
+    (before: Set<number>) => {
+      let stopped = false;
+      void (async () => {
+        while (!stopped) {
+          await new Promise((r) => setTimeout(r, 1000));
+          if (stopped || modalRef.current) continue;
+          try {
+            const st = await fetchUnityStatus();
+            if (stopped || !st.inModal) continue;
+            modalRef.current = true;
+            setModal(true);
+            const list = await fetchEditorWindows();
+            setWindows(list);
+            const dialog = list.items.find(
+              (w) => !before.has(w.id) && w.parentKind === "HostView" && w.capturable,
+            );
+            if (dialog) {
+              setSelected({ id: dialog.id, generation: dialog.generation });
+              replaceShot(await captureEditorWindow(dialog.id));
+            }
+          } catch {
+            // 見に行けなかっただけ。ジョブの決着は待っている側でつく
+          }
+        }
+      })();
+      return () => {
+        stopped = true;
+        modalRef.current = false;
+        setModal(false);
+      };
+    },
+    [replaceShot],
+  );
+
+  /** 押せるか。ダイアログ待ちの間は、元の入力ジョブが走っていても押せる */
+  const canPress = busy === null || modal;
+
   const press = useCallback(
-    (events: EditorWindowInputEvent[]) =>
-      run("input", async () => {
+    (events: EditorWindowInputEvent[]) => {
+      if (modalRef.current) return pressModal(events);
+      return run("input", async () => {
         const meta = shotRef.current?.meta;
         if (!meta) return;
+        const before = new Set((windowsRef.current?.items ?? []).map((w) => w.id));
         const job = await submitEditorWindowInputJob(meta.id, meta.generation, events);
-        const result = await awaitJobResult<EditorWindowInputResult>(
-          job.id,
-          "editor_windows.input_failed",
-        );
+        const stopWatching = watchForModal(before);
+        let result: EditorWindowInputResult | null;
+        try {
+          result = await awaitJobResult<EditorWindowInputResult>(
+            job.id,
+            "editor_windows.input_failed",
+          );
+        } finally {
+          stopWatching();
+        }
         setInput(result);
+        // ダイアログを撮っていたなら、押した窓に戻す
+        setSelected({ id: meta.id, generation: meta.generation });
 
         // 押した結果その窓が閉じることがある。閉じた窓を撮りにいかない
         if (result?.windowClosed) {
@@ -357,8 +458,9 @@ export function EditorWindowsPanel() {
         if (result && (result.opened.length > 0 || result.closedIds.length > 0)) {
           setWindows(await fetchEditorWindows());
         }
-      }),
-    [run, replaceShot],
+      });
+    },
+    [run, replaceShot, pressModal, watchForModal],
   );
 
   /**
@@ -433,7 +535,7 @@ export function EditorWindowsPanel() {
         </button>
       </div>
 
-      <DaemonModeBar onSwitched={() => void loadWindows()} />
+      <DaemonModeBar onSwitched={() => void loadWindows()} version={windowsVersion} />
 
       {error !== null && <ErrorNotice error={error} onRetry={loadWindows} />}
 
@@ -548,6 +650,9 @@ export function EditorWindowsPanel() {
       {/* ------------------------------------------------------------------
           撮れた絵
       ------------------------------------------------------------------- */}
+      {modal && (
+        <p className={styles.inspectorNoticeWarn}>{t("editor_windows.modal_open")}</p>
+      )}
       {shot && (
         <div className={styles.editorWindowShot}>
           {/* backendが返すPNGをそのまま出すだけなのでnext/imageの最適化は不要 */}
@@ -561,11 +666,11 @@ export function EditorWindowsPanel() {
               width: shot.meta ? `${shot.meta.widthPx / shot.meta.pixelsPerPoint}px` : undefined,
               maxWidth: "100%",
               // メタが無い＝世代も縮尺も分からない。**押させない**
-              cursor: shot.meta && busy === null ? "crosshair" : "default",
+              cursor: shot.meta && canPress ? "crosshair" : "default",
             }}
             onClick={(e) => {
               const meta = shot.meta;
-              if (!meta || busy !== null) return;
+              if (!meta || !canPress) return;
               const at = pointFromClick(e, meta);
               setLastPoint({ id: meta.id, ...at });
               // 押し下げと離しは**同じジョブに**（間に他のジョブが挟まると
@@ -582,7 +687,7 @@ export function EditorWindowsPanel() {
               <button
                 type="button"
                 className={styles.inspectorMinorButton}
-                disabled={busy !== null}
+                disabled={!canPress}
                 onClick={() => void press([scrollBy(shot.meta!, -1)])}
               >
                 {t("editor_windows.scroll_up")}
@@ -590,7 +695,7 @@ export function EditorWindowsPanel() {
               <button
                 type="button"
                 className={styles.inspectorMinorButton}
-                disabled={busy !== null}
+                disabled={!canPress}
                 onClick={() => void press([scrollBy(shot.meta!, 1)])}
               >
                 {t("editor_windows.scroll_down")}
@@ -604,7 +709,7 @@ export function EditorWindowsPanel() {
                   key={key}
                   type="button"
                   className={styles.inspectorMinorButton}
-                  disabled={busy !== null}
+                  disabled={!canPress}
                   onClick={() => {
                     const at = keyPoint(shot.meta!);
                     void press([
@@ -627,14 +732,14 @@ export function EditorWindowsPanel() {
                 className={styles.inspectorEditInput}
                 placeholder={t("editor_windows.type_placeholder")}
                 value={typing}
-                disabled={busy !== null}
+                disabled={!canPress}
                 onChange={(e) => setTyping(e.target.value)}
                 onKeyDown={stopEnterPropagation}
               />
               <button
                 type="button"
                 className={styles.inspectorMinorButton}
-                disabled={busy !== null || typing === ""}
+                disabled={!canPress || typing === ""}
                 onClick={() => {
                   const at = keyPoint(shot.meta!);
                   const chars = [...typing].slice(0, MAX_EVENTS_PER_JOB);

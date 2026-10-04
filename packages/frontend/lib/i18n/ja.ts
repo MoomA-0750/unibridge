@@ -1074,9 +1074,9 @@ export const ja = {
   "editor_windows.mode_to_batch": "通常のモードに戻す",
   "editor_windows.mode_switching": "切り替え中…",
   "error.bad_unity_mode": "モードの指定が正しくありません",
-  "error.unity_mode_busy": "Unityが処理の途中です。終わってから切り替えてください",
   "editor_windows.type_placeholder": "打つ文字（最後にクリックした所へ送ります）",
   "editor_windows.type_send": "打つ",
+  "editor_windows.modal_open": "ツールが確認を求めて止まっています。下に出した窓で答えてください（答えるまでほかの操作は待たされます）",
   "editor_windows.gui_writes_not_gui":
     "今は batch モードなので、ツールが勝手に動くことはありません",
   "editor_windows.gui_writes_error": "git status を読めませんでした",

@@ -36,7 +36,9 @@ export type EditorWindowInputOutcome = {
 
 export async function runEditorWindowInput(
   data: EditorWindowInputJobData,
-  onLog?: OnLog
+  onLog?: OnLog,
+  /** モーダル中に、キューを通さずに押す（`POST /api/editor-windows/:id/modal-input`） */
+  opts: { modalPassthrough?: boolean } = {},
 ): Promise<EditorWindowInputOutcome> {
   requireWindowsUsable();
 
@@ -79,6 +81,7 @@ export async function runEditorWindowInput(
           "-generation", data.generation,
           "-inputPath", inputPath,
         ],
+        modalPassthrough: opts.modalPassthrough === true,
       },
       (line, level) => {
         lines.push(line);

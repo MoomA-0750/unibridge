@@ -68,7 +68,7 @@ export type ApiErrorCode =
   | "scene_exists"
   | "bad_package_path"
   | "bad_unity_mode"
-  | "unity_mode_busy"
+  | "editor_window_not_modal"
   | "package_not_found"
   | "vrcget_repo_list_failed"
   | "registry_fetch_failed"
@@ -258,7 +258,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   scene_exists: "{path} already exists",
   bad_package_path: "{path} is not a .unitypackage inside the project",
   bad_unity_mode: "mode must be gui or batch",
-  unity_mode_busy: "Unity is running a job. Switch the mode after it finishes",
+  editor_window_not_modal: "No dialog is open right now",
   package_not_found: "{path} does not exist",
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",

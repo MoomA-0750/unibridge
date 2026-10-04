@@ -4320,6 +4320,9 @@ public static partial class UnibridgeTools
                         // 「実行はできるが保存されない」形で無意味になる（D22）。
                         // 外から見えないと原因不明の不具合になるので必ず出す
                         + ",\"playMode\":" + (daemonPlayModeFlag ? "true" : "false")
+                        // モーダルの入れ子ループの中に居るか。居れば窓の一覧・撮影・入力だけは
+                        // 通る（`PumpModalPassthrough`）。backend はこれを見て直列化を飛ばす
+                        + ",\"inModal\":" + (DaemonInModal() ? "true" : "false")
                         // **死活判定はこれで行う（pingでもbusyでもなく）。**
                         // メインスレッドが最後に回ってから何ミリ秒経ったか。
                         // 0 はまだ1度も回っていない（起動直後）を表す
@@ -4511,6 +4514,17 @@ public static partial class UnibridgeTools
             return;
         }
 
+        // ★ここに来た時にポンプが処理の途中なら、**入れ子のイベントループの中**に居る。
+        //   ポンプは update の中から処理本体を同期で呼ぶので、普段その間は
+        //   スケジューラも回らない。回っているのは `ShowModal` の入れ子ループ（F28-1）。
+        //   その間だけ、窓を見て押すための要求を通す（`PumpModalPassthrough`）
+        if (daemonPumpBusy && CurrentRequestElapsedMs() >= ModalPassthroughMinElapsedMs)
+        {
+            Interlocked.Exchange(ref daemonModalSeenTicks, DateTime.UtcNow.Ticks);
+            PumpModalPassthrough();
+            return;
+        }
+
         // 手が空いている間だけ基準を取り直す。
         // **詰まっている最中に取り直してはいけない**（モーダルを基準に入れてしまう）
         if (daemonCurrentMethod != null) return;
@@ -4583,6 +4597,102 @@ public static partial class UnibridgeTools
         }
         sb.Append("]}");
         return sb.ToString();
+    }
+
+    // -------------------------------------------------------------------------
+    // モーダル中の通り道
+    //
+    // ツールの確認ダイアログ（`ShowModal` 系）が開くと、それを開いた要求は
+    // Unityの中で止まり、後続は全部その後ろに積まれる（再入ガード。F28-3）。
+    // このままでは**ダイアログを撮ることも押すこともできず**、出口は脱出
+    // （＝閉じる＝キャンセル）だけだった。確認ダイアログで「OK」を押さないと
+    // 進めないツール（FaceEmo の Apply 等）は、画面からは最後まで行けなかった。
+    //
+    // そこで、モーダルの入れ子ループの間だけ、**窓の一覧・撮影・入力**に限って
+    // 入れ子で実行する。他の要求（編集・保存・メニュー実行）は今までどおり待たせる。
+    // ダイアログのボタンを押すと窓が閉じ、入れ子ループが抜けて、止まっていた
+    // 元の要求が続きから走る。
+    // -------------------------------------------------------------------------
+
+    /// <summary>モーダルの入れ子ループの間だけ通すメソッド（窓を見て押すためのもの）</summary>
+    private static readonly HashSet<string> ModalPassthroughMethods = new HashSet<string>
+    {
+        "ListEditorWindows",
+        "CaptureEditorWindow",
+        "SendEditorWindowInput",
+    };
+
+    /// <summary>`UnibridgeTools.` の有無を問わずに照合する（`ResolveDaemonMethod` と同じ規則）</summary>
+    private static bool IsModalPassthrough(string method)
+    {
+        const string prefix = "UnibridgeTools.";
+        string key = method != null && method.StartsWith(prefix) ? method.Substring(prefix.Length) : method;
+        return key != null && ModalPassthroughMethods.Contains(key);
+    }
+
+    /// <summary>
+    /// 処理を始めてすぐの tick は数えない。描き直しの中からスケジューラが
+    /// 1回だけ回ることがあっても、それをモーダルと取り違えないため
+    /// </summary>
+    private const int ModalPassthroughMinElapsedMs = 300;
+
+    /// <summary>入れ子ループを最後に見た時刻。`/status` の `inModal` になる</summary>
+    private static long daemonModalSeenTicks;
+
+    private static int CurrentRequestElapsedMs()
+    {
+        long started = Interlocked.Read(ref daemonCurrentStartedAtTicks);
+        return started == 0 ? 0 : (int)((DateTime.UtcNow.Ticks - started) / TimeSpan.TicksPerMillisecond);
+    }
+
+    /// <summary>入れ子ループの中に居るか（受信スレッドから読む）</summary>
+    private static bool DaemonInModal()
+    {
+        if (daemonCurrentMethod == null) return false;
+        long seen = Interlocked.Read(ref daemonModalSeenTicks);
+        return seen != 0 && (DateTime.UtcNow.Ticks - seen) / TimeSpan.TicksPerMillisecond < 1500;
+    }
+
+    private static void PumpModalPassthrough()
+    {
+        DaemonWorkItem item = null;
+        lock (daemonQueue)
+        {
+            if (daemonQueue.Count == 0) return;
+            DaemonWorkItem[] all = daemonQueue.ToArray();
+            int pick = Array.FindIndex(all, w => IsModalPassthrough(w.request.method));
+            if (pick < 0) return;
+            item = all[pick];
+            // 取り出したもの以外は**順番を保って**積み直す
+            daemonQueue.Clear();
+            for (int i = 0; i < all.Length; i++)
+                if (i != pick) daemonQueue.Enqueue(all[i]);
+        }
+
+        // 止まっている元の要求の状態を控え、終わったら戻す。
+        // ExecuteDaemonRequest は requestArgs / daemonExitCode / daemonCurrentMethod /
+        // ログの収集を自分のものに差し替え、finally で空にするため
+        string[] savedArgs = requestArgs;
+        int savedExit = daemonExitCode;
+        string savedMethod = daemonCurrentMethod;
+        long savedStarted = Interlocked.Read(ref daemonCurrentStartedAtTicks);
+        var savedLogs = new List<string>(daemonCapturedLogs);
+        try
+        {
+            item.response = ExecuteDaemonRequest(item.request);
+        }
+        finally
+        {
+            requestArgs = savedArgs;
+            daemonExitCode = savedExit;
+            daemonCurrentMethod = savedMethod;
+            Interlocked.Exchange(ref daemonCurrentStartedAtTicks, savedStarted);
+            daemonCapturedLogs.Clear();
+            daemonCapturedLogs.AddRange(savedLogs);
+            Application.logMessageReceived -= CaptureDaemonLog;
+            Application.logMessageReceived += CaptureDaemonLog;
+        }
+        item.done.Set();
     }
 
     /// <summary>メインスレッド側のポンプ。EditorApplication.update から呼ばれる</summary>
