@@ -1,0 +1,138 @@
+# Findings — 通常のアバター改変をWebUIだけで最後まで通す
+
+検証用プロジェクト: `~/Documents/git-cloned/kaihen-e2e`（画面の「新規プロジェクト」で作成。Avatar）。
+ブラウザは Playwright（1280x860）。手順の一覧は `context.md` 1章。
+
+## 通しの記録（手順ごと）
+
+| # | 手順 | 結果 | 備考 |
+|---|---|---|---|
+| 1 | プロジェクト作成 | △ 作れたが**画面が「作成中…」のまま戻らない** | E1 |
+| 2 | パッケージ追加（MA・lilToon・FaceEmo） | ○ 検索をまたいで選んだまま「3件インストール」できた | NDMFは依存で入った |
+| 3a | unitypackage のアップロード | ○ | 1つずつしか選べない（`<input type=file>` に multiple が無い）。見た目の指摘としてまとめ待ち |
+| 3b | unitypackage のインポート | ✕→○ 口が無かった（E2）。作ったら**1件も入らないのに成功と言った**（E3）。直して Plum 195件・衣装3件 | `e6755ab` |
+| 4 | シーン作成 | ○ `Assets/Scenes/Kaihen.unity` を画面から作れた | |
+| 5 | アバターをシーンに置く | ✕→○ 一番上に置けなかった（E4）。選択するとツリーが7pxに潰れた（E5） | `5c416b6` |
+| 6 | 衣装をアバターの子に置く | ○ | |
+| 7 | Setup Outfit | △→○ 実行できるが**保存されず、常駐の起動し直しで黙って消えた**（E6）。実行後もInspectorが古いまま（E7） | `21775f0` `b046c35` |
+| 8 | 元の服を隠す | ✕→○ GameObjectの有効/無効を書けなかった（E8） | `b046c35` |
+| 9 | 素体のBlendShape | （既存機能。未実施） | |
+| 10 | MA Create Toggle for Selection | ○ `E2E_Outfit OFF`（Object Toggle / Menu Item / Menu Installer）ができ、保存できた | |
+| 11 | FaceEmo/New Menu | ○ 保存後に「保存していません」が残る矛盾（E9）を直した | `20a96f8` |
+| 11' | GUIモードへ切り替え | ✕→○ `.env` でしか選べなかった（E10） | `ae9c908` |
+| 12 | FaceEmo の窓（対象アバター → Launch → 表情） | 進行中。Enter を送れない（E11） | |
+| 13 | Apply to Avatar | ✕ 見込み: 確認ダイアログ（`ShowModalUtility`）の中は押せない（E12） | |
+
+## E1. プロジェクト作成のSSEがgzipされ、画面に1バイトも届かない
+
+- 症状: 作成は7分で完了（ログパネルには「完了」）。画面は「作成中…」のまま、進捗も1行も出ない
+- 確認: `curl -sN -H 'Accept-Encoding: gzip' -D - localhost:3000/api/projects/create` の応答ヘッダが
+  **`Content-Encoding: gzip`**。ジョブ・ログのSSEには `Content-Encoding: identity` が付いていたが、
+  `routes/projects.ts`（作成・clone・watch）と `routes/vpm.ts`（6本）には付いていなかった
+- 2026-08-02 にジョブ側で直した原因と同じ（記憶 `sse-not-arriving-check-encoding-first`）
+- 直し方: `routes/sse.ts` の `streamSSEUnbuffered` に3行をまとめ、projects/vpm の全SSEをこれにした
+- VPMのインストールは数秒で終わるので終了時のフラッシュで届いていた（症状が出ていなかっただけ）
+
+## E2. unitypackage を取り込む口が無かった
+
+- ジョブ `package-import` と Unity 側 `ImportPackage` は在った。route も画面も無かった
+- 足したもの: `POST /api/files/import-package`（プロジェクト内・拡張子・存在を入口で確かめる）と、
+  Files パネルの `.unitypackage` の行の「取り込む」
+
+## E3. ★`ImportPackage` は**1件も取り込まないまま成功を返していた**（作った当初から）
+
+```
+[UnibridgeTools] Package imported: …/Plum_v.1.0.1.unitypackage   ← 出る
+Asset Pipeline Refresh … Imports: total=0                        ← 何も入っていない
+ls Assets → Editor Scenes                                         ← 空のまま
+```
+
+- `AssetDatabase.ImportPackage(path, interactive:false)` は batchmode でも**次のエディタ更新に予約して戻るだけ**
+- 直後の `Done(0)` と、起動側が付ける `-quit` で、取り込む前に Unity が終わる
+- 画面には「取り込みました」が出る＝**画面が嘘をつく**
+- 直し方: `-quit` を付けない既存の仕組み（`selfExits`。アップロード用に在った）を使い、
+  `importPackageCompleted / Failed / Cancelled` を受けてから `EditorApplication.Exit`。
+  `onImportPackageItemsCompleted` の件数が0なら失敗にする。保険として30分のタイムアウト
+
+## 踏んだ罠（運用）
+
+- **ジョブ実行中に backend のコードを保存した。** `tsx watch` が再起動し、BullMQが
+  実行中のジョブを stalled として再実行 → 生き残っていた1つ目のUnityとロックで衝突し、
+  2つ目は `exit 134`（"Multiple Unity instances cannot open the same project"）。
+  README「止めるときの注意」に書いてある通りのことが起きた。製品の不具合ではない
+- **ブラウザのリストを読み込む前にクリックして空振りした。** 一覧の表示を待ってから押す
+- セッションが切れたとき、セッションの子として起動していた `pnpm dev` も一緒に落ち、
+  起動途中のUnityも道連れになった。夜間の長い実測では `setsid nohup` で切り離して起動する
+
+## E4〜E12（手順5以降）
+
+- **E4** 追加の欄が「選択中の配下」しか無く、空のシーンへアバターを置けなかった。parentId 空＝ルート
+- **E5** `overflow-y:auto` のツリーが flex で高さ0まで縮み、選択すると7pxになった（26行あるのに見えない）
+- **E6** メニュー実行の結果は常駐のメモリにしか無い（F3）。常駐が起動し直しただけで Setup Outfit の結果が消えた
+  （衣装のコンポーネント 3→1、`Armature.1`→`Armature`）。「保存していない」の注記はルートが増えた時しか出なかった。
+  → 「シーンに保存」ボタン（`scene-save` / `SaveOpenScene`。開き直さない。保存前を履歴に控える）
+- **E7** メニュー後に取り直すのは「ルートが増減した時」だけで、Inspector は取り直さなかった
+- **E8** GameObject 自身の欄（`m_IsActive` / `m_Name`）を書く口が無かった。componentIndex -1 で既存経路に乗せた
+- **E9** ルートが増えるメニューでは注記が2つ出て、保存後も「保存していません」が残った
+- **E10** GUI常駐は `UNITY_DAEMON_MODE` でしか選べなかった。一時切替（保存しない）にした。**朝の確認一覧に積んだ**
+- **E11** EditorWindows パネルの入力はクリックとスクロールだけ。`ObjectSelector` の確定に Enter が要る（F32-3）
+- **E12** FaceEmo の Apply は確認・完了の窓を `ShowModalUtility` で出す（`OptoutableDialog`）。
+  モーダル中はそれを出した入力ジョブが Unity の中で止まっており、撮る・押すは再入ガード（F28-3）と
+  ジョブキュー（同時実行1）の後ろに回る。使えるのは `/escape-modal`（＝キャンセル）だけ
+
+## E13〜（FaceEmo の窓まわり。2026-10-05 04:30〜）
+
+- **E13** Linux の GUI 常駐（`-force-glcore`）で撮った絵が上下逆さま。`GrabPixels` が反転して届くのは
+  UV原点が上の API（Metal 等）だけ。`SystemInfo.graphicsUVStartsAtTop` のときだけ戻す（`09c3be5`）
+- **E14** 常駐を止めるとき Unity 本体の pid だけ SIGKILL していたので、子（UnityShaderCompiler・
+  unityhub-bin。pgid = 本体の pid）が孤児で残り、**ロックファイルを持ち続けて二度と開けなくなった**。
+  `StartDaemon` を含まないので「人のUnity」扱いで断られる。→ グループごと落とす／長の居ない子は片付ける
+- **E15** ページを開いた瞬間の自動撮影が常駐を起こしている最中だと、モード切替が 409 で断られた。
+  断らずに上書きを入れ、次の要求で入れ替わる形にした
+- **E16** ★モーダル中の通り道（`PumpModalPassthrough`）。脱出フックと同じ UIElements スケジューラの tick で、
+  窓の一覧・撮影・入力だけを入れ子で実行する。backend は `inModal` を見て `chain` を飛ばす。
+  実測: FaceEmo の「プリセットを追加しますか？」(OptoutableDialog) を**撮って「Add」を押せた**。
+  閉じた瞬間に止まっていた入力ジョブが完了し、7表情（LeftHand Fist/Open/Point/Victory…）が入った
+- **E17** ただしツールの `GetWindow<T>()` で出たダイアログは **DockArea** に載り、撮れない（F22-8 の門）。
+  **先に同じ型を浮かせて開いておく**（F23-3）と、ツールはその窓を使い HostView のまま撮れた
+- **E18** 画面側の取りこぼし: (a) モーダル中は一覧の Capture が押せない (b) 自動で選ぶのは「押す前に無かった窓」
+  なので先に浮かせた窓を拾えない (c) 脱出（`/escape-modal`）は「手が空いていたときに無かった窓」しか閉じないので、
+  先に浮かせたダイアログは閉じられない（closed:0） (d) 画面にダイアログを閉じる出口が無い
+- **E19** 前面（`EditorWindow.focusedWindow`）は Xvfb の下では動かず、ダイアログが出ても押した窓のままだった。
+  ダイアログは「押した窓以外で、押す前に無かった窓か、題名が変わった窓」で選ぶ（先に浮かせた窓は、
+  ツールが使うと題名が型名からツール名に変わる）。続けて出るダイアログは、閉じた直後に同じ規則で拾い直す
+- **E20** FaceEmo の Apply は 3枚（接頭辞の確認 → 適用の確認 → 完了）。先に浮かせる窓は**出る枚数だけ**要る
+  （ツールはダイアログのたびに `GetWindow` し、閉じた窓は消える）。画面に「浮かせて3枚用意する」を置いた
+- **E21** ツールの窓で押した結果（FaceEmoPrefab 等）には保存の口が無かった → Hierarchy に未保存の表示と保存を常設
+- **E22** 表情エディタ（FaceEmo の PropertyEditorWindow / PreviewWindow）も `GetWindow` で開くので、先に浮かせれば撮れる。
+  シェイプキーの数値欄は文字を受け付けず（受け取り0件）、**つまみのドラッグで値が入った**（25 → 93.8）。
+  画面に「なぞるとドラッグ」を足した（スマホでは絵の上の一本指スクロールを止める。朝の確認に積んだ）
+- **E23** 押したのは数値欄ではなく右隣の「x」（シェイプキーを Clip から外す）だった。テスト用の `F_angry_1.anim` から
+  `eye_jito_2` が消えている（kaihen-e2e の中だけ。Plum の配布物は無傷）
+- **E24** ★**新規 Clip（`SaveFilePanelInProject`）は試していない。** ネイティブのファイル保存ダイアログは
+  `DisplayDialog` と同じく GUI 常駐ごと止めると見込まれ（UIElements のスケジューラも回らない）、
+  凍結監視が 12分後に強制終了するまで戻らない。表情は「既存 Clip の割り当て ＋ 表情エディタで編集」で作れた
+- **E25** 選択中のプロジェクトのスクリプトが古いだけで「自動配置に失敗」と出て「Unityで開く」が消えていた
+  （配布元を更新すると次のUnity操作まで抜けられない）。一覧でも選択時と同じ配置をかける
+- **E26** シーンの一覧を読む前の空配列を「シーンがありません」と表示していた（読み込みが遅いと見える）
+
+## 通しの記録（手順9以降の追記）
+
+| # | 手順 | 結果 |
+|---|---|---|
+| 12 | 表情（パターン追加 → プリセット7表情 → Clip 割り当て → 表情エディタでシェイプキー） | ○ 画面から。Clip の新規作成だけは不可（E24） |
+| 13 | Apply to Avatar（3枚のダイアログ） | ○ 画面から。先に浮かせる必要あり（E17・E20） |
+| 13' | 結果をシーンに保存 | ○ 未保存の表示から（E21） |
+| 9 | 素体の BlendShape | 未実施（既存機能。今回は触っていない） |
+| 14 | 確認（Play）・アップロード | 未実施（VRChat へのログインが要る。既存機能） |
+
+最終的なシーン（`Assets/Scenes/Kaihen.unity`）: Plum の下に E2E_Outfit（MA Outfit Root / Mesh Settings、
+Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / Menu Installer）・FaceEmoPrefab、
+ルートに FaceEmo（ランチャー）。元の服 `Costume_Dress` は無効。
+
+## 衣装について
+
+別売りの衣装が手元に無かったので、`Plum.fbx` から服のレンダラ（`Costume_*`）と Armature だけを残した
+プレハブを別GUID・別パスで書き出した（`E2E_Outfit.unitypackage`。作ったスクリプトは scratchpad の
+`outfitproj/Assets/Editor/MakeOutfit.cs`）。構造は本物の衣装と同じだが、マテリアルはシェーダーが
+解決できずマゼンタになる（製品の問題ではない）。**本物の衣装（別のボーン名・別FBX）では試していない。**
