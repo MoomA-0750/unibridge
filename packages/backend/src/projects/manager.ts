@@ -135,6 +135,17 @@ export async function scanProjects(): Promise<Project[]> {
     const stat = fs.statSync(assetsDir);
     const remoteUrl = hasGit ? await getRemoteUrl(projectPath) : undefined;
 
+    // ★**選択中のプロジェクトは、ここでも揃える**（選んだ時と同じ処理）。
+    //   画面は「選択済みなのに揃っていない＝自動配置に失敗した」と読んで
+    //   「Unityで開く」を隠す。ところが配布元のスクリプトが更新されると
+    //   （unibridge を更新して起動し直した時も）、次のUnity操作までは単に古いだけで、
+    //   その間ずっと「失敗」と言い、開く導線も無かった（2026-10-05に踏んだ）。
+    //   中身が同じなら書かないので、毎回の一覧で重くはならない
+    if (entry.name === loadState().currentProjectId && !readSetupState(projectPath).toolsReady) {
+      const summary = describeSyncResult(syncEditorScripts(projectPath));
+      if (summary) reportLog("project", `[Projects] Unity側スクリプト: ${summary}`);
+    }
+
     projects.push({
       id: entry.name,
       name: entry.name,
