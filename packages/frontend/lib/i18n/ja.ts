@@ -631,6 +631,9 @@ export const ja = {
   "hierarchy.removed.restore": "戻す",
 
   "hierarchy.add.label": "{name} の配下にPrefabを追加",
+  "hierarchy.add.label_root": "一番上にPrefabを追加",
+  "hierarchy.add.job_label_root": "一番上に {prefab} を追加",
+  "hierarchy.add.deselect": "選択を外して一番上に追加",
   "hierarchy.add.select_prefab": "Prefabを選択",
   "hierarchy.add.adding": "追加中…",
   "hierarchy.add.add": "追加",

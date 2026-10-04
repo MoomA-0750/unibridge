@@ -2735,8 +2735,9 @@ public static partial class UnibridgeTools
     // -------------------------------------------------------------------------
     // シーン上の指定GameObjectの配下にPrefabを追加する
     // 呼び出し: -executeMethod UnibridgeTools.AddPrefabInstance
-    //           [-scenePath Assets/Scene/foo.unity] -parentId <GlobalObjectId>
+    //           [-scenePath Assets/Scene/foo.unity] [-parentId <GlobalObjectId>]
     //           -addPrefabPath Assets/Foo.prefab
+    //           （-parentId を省くとシーンのルート）
     // -------------------------------------------------------------------------
     public static void AddPrefabInstance()
     {
@@ -2744,27 +2745,35 @@ public static partial class UnibridgeTools
         {
             TryLoadScene(out string loadedScene);
 
-            string parentId = GetArg("-parentId");
+            // **-parentId が無ければシーンのルートに置く。** 改変は空のシーンへ
+            // アバターのPrefabを置くところから始まるので、「何かの配下」しか
+            // 無いと最初の1体が置けない（Prefabモードの "" = ルートと揃えた）
+            string parentId = GetArg("-parentId") ?? "";
             string addPrefabPath = GetArg("-addPrefabPath");
-            if (string.IsNullOrEmpty(parentId))
-            {
-                Debug.LogError("[UnibridgeTools] -parentId not specified");
-                Done(1);
-                return;
-            }
 
             GameObject prefabAsset = LoadPrefabAssetToAdd(addPrefabPath);
-
-            if (!GlobalObjectId.TryParse(parentId, out GlobalObjectId gid))
-                throw new Exception($"GlobalObjectIdのパースに失敗: {parentId}");
-
-            var parent = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
-            if (parent == null)
-                throw new Exception($"追加先のGameObjectが見つかりません: {parentId}");
-
-            GameObject instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
-
             var scene = EditorSceneManager.GetActiveScene();
+
+            GameObject instance;
+            if (string.IsNullOrEmpty(parentId))
+            {
+                instance = PrefabUtility.InstantiatePrefab(prefabAsset, scene) as GameObject;
+                if (instance == null)
+                    throw new Exception("Prefabのインスタンス化に失敗しました");
+                GameObjectUtility.EnsureUniqueNameForSibling(instance);
+            }
+            else
+            {
+                if (!GlobalObjectId.TryParse(parentId, out GlobalObjectId gid))
+                    throw new Exception($"GlobalObjectIdのパースに失敗: {parentId}");
+
+                var parent = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+                if (parent == null)
+                    throw new Exception($"追加先のGameObjectが見つかりません: {parentId}");
+
+                instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
+            }
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
 
@@ -2784,7 +2793,7 @@ public static partial class UnibridgeTools
                 prefabPath = "",
             });
 
-            Debug.Log($"[UnibridgeTools] {addPrefabPath} を {parent.name} の配下に追加しました: {instance.name}");
+            Debug.Log($"[UnibridgeTools] {addPrefabPath} を {(instance.transform.parent != null ? instance.transform.parent.name + " の配下" : "シーンのルート")}に追加しました: {instance.name}");
             Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
         }
         catch (Exception e)

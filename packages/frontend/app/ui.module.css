@@ -940,6 +940,14 @@
   list-style: none;
   overflow-y: auto;
   font-size: 13px;
+  /*
+    パネルは縦のflexで、下に「追加」「削除」の欄が並ぶ。overflow付きのflex項目は
+    高さ0まで縮むので、選択した途端にツリーが7pxに潰れて見えなくなっていた
+    （26行あるのに1行も見えない）。最低限の高さを持たせ、あふれた分は
+    パネル全体のスクロールに任せる
+  */
+  flex: 1 1 auto;
+  min-height: 10rem;
 }
 
 .hierarchyRow {

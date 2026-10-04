@@ -141,6 +141,7 @@ export function HierarchyPanel() {
     dumpedPrefabPath,
     selectedNode,
     selectNode,
+    deselectForRootAdd,
     isExpanded,
     setExpanded,
     addPrefabPath,
@@ -510,17 +511,30 @@ export function HierarchyPanel() {
         </div>
       )}
 
-      {selectedNode && (
+      {roots !== null && (
         <div className={styles.selectionSection}>
           {/*
             構造的な変更の入り口。**右クリックメニューにしていない**のは、
             主要な利用端末がスマホ・タブレットで右クリックが無いため。
-            選択中のGameObjectの直下に置いて、どこに追加されるのかを明示する
+            選択中のGameObjectの直下に置いて、どこに追加されるのかを明示する。
+            **何も選んでいなければ一番上に置く**（空のシーンへアバターを置く最初の1手）
           */}
           <div className={styles.structuralAddBar}>
             <label className={styles.structuralAddLabel}>
-              {t("hierarchy.add.label", { name: selectedNode.name })}
+              {selectedNode
+                ? t("hierarchy.add.label", { name: selectedNode.name })
+                : t("hierarchy.add.label_root")}
             </label>
+            {selectedNode && (
+              <button
+                type="button"
+                className={styles.fileDownloadLink}
+                onClick={deselectForRootAdd}
+                disabled={adding}
+              >
+                {t("hierarchy.add.deselect")}
+              </button>
+            )}
             <div className={styles.structuralAddRow}>
               <input
                 type="text"
@@ -577,6 +591,11 @@ export function HierarchyPanel() {
             {addError ? <ErrorNotice error={addError} /> : null}
           </div>
 
+        </div>
+      )}
+
+      {selectedNode && (
+        <div className={styles.selectionSection}>
           {/*
             削除。**Undoが無い**（戻す手段はGitパネルだけ）ので2段階にしてある。
             構えた状態で対象名と「子ごと消える」ことを出してから実行する

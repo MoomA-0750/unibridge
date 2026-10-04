@@ -59,7 +59,8 @@ const STRUCTURAL_EDIT_OPS: Record<StructuralEditJobData["op"], StructuralEditEnt
       return {
         executeMethod: "UnibridgeTools.AddPrefabInstance",
         extraArgs: [
-          "-parentId", a.parentId,
+          // 空はシーンのルート。**空文字の引数は渡さない**（省くとUnity側がルートに置く）
+          ...(a.parentId ? ["-parentId", a.parentId] : []),
           "-addPrefabPath", a.addPrefabPath,
           ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
         ],

@@ -581,6 +581,9 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.removed.restore": "Restore",
 
   "hierarchy.add.label": "Add a prefab under {name}",
+  "hierarchy.add.label_root": "Add a prefab at the top level",
+  "hierarchy.add.job_label_root": "Add {prefab} at the top level",
+  "hierarchy.add.deselect": "Deselect to add at the top level",
   "hierarchy.add.select_prefab": "Select a prefab",
   "hierarchy.add.adding": "Adding\u2026",
   "hierarchy.add.add": "Add",

@@ -639,7 +639,11 @@ function useHierarchyState() {
    * そのidでノードを探して選択する（楽観的更新はしない）。
    */
   const addPrefabUnderSelected = async () => {
-    if (!selectedNode || !addPrefabPath || adding) return;
+    // **何も選んでいなければ一番上（シーンのルート／Prefabのルート）に置く。**
+    // 改変はアバターのPrefabを空のシーンへ置くところから始まるので、
+    // 「選んだものの配下」しか無いと最初の1体が置けない
+    if (!addPrefabPath || adding) return;
+    if (!selectedNode && !dumpedScenePath && !dumpedPrefabPath) return;
 
     // 未保存の編集を黙って捨てない。追加すると選択が移りInspectorを取り直すため、
     // ここで残っている変更は失われる
@@ -657,15 +661,16 @@ function useHierarchyState() {
     setAddNotice(null);
     setAddBlockReason(null);
     try {
+      const prefabName = addPrefabPath.split("/").pop() ?? addPrefabPath;
       const job = await submitAddPrefabJob(
-        selectedNode.id,
+        // "" はルート（シーンでもPrefabでも同じ意味にしてある）
+        selectedNode?.id ?? "",
         addPrefabPath,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
-        t("hierarchy.add.job_label", {
-          parent: selectedNode.name,
-          prefab: addPrefabPath.split("/").pop() ?? addPrefabPath,
-        }),
+        selectedNode
+          ? t("hierarchy.add.job_label", { parent: selectedNode.name, prefab: prefabName })
+          : t("hierarchy.add.job_label_root", { prefab: prefabName }),
       );
       await awaitJobDone(job.id, "hierarchy.job.add_prefab_failed");
 
@@ -957,6 +962,20 @@ function useHierarchyState() {
    * Hierarchyの取得元がシーン⇄Prefabで変わったときは、前の選択はもう
    * 表示中のツリーに存在しない
    */
+  /**
+   * 「一番上に追加」のために選択を外す。
+   *
+   * `clearSelection` は未保存の編集を捨てるので、**画面のボタンから直接呼ばせない。**
+   * 残っていれば外さずに理由を出す（追加そのものと同じ扱い）
+   */
+  const deselectForRootAdd = () => {
+    if (pendingEdits.size > 0) {
+      setAddBlockReason(t("hierarchy.unsaved.add", { count: pendingEdits.size }));
+      return;
+    }
+    clearSelection();
+  };
+
   const clearSelection = () => {
     setSelectedNode(null);
     setInspectorDetail(null);
@@ -1143,6 +1162,7 @@ function useHierarchyState() {
     dumpedPrefabPath,
     selectedNode,
     selectNode,
+    deselectForRootAdd,
     isExpanded,
     setExpanded,
     // Inspector

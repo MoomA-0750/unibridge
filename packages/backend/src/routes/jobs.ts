@@ -225,13 +225,8 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
 
   // Unityを起動してから失敗させると数十秒待たせることになるので入口で止める
   if (data.name === "structural-edit") {
-    // シーンには「ルート直下に追加」がまだ無いので、追加先の指定は必須
-    if (data.op === "add-prefab" && !data.prefabPath && !data.parentId) {
-      return c.json(
-        apiError("no_target_gameobject"),
-        400,
-      );
-    }
+    // add-prefab の parentId が空なのはルートに置く意味（シーンでもPrefabでも）。
+    // 空のシーンへアバターを置く最初の1手のために、断らない
     // 削除では空のidが「Prefabのルート自身」を意味してしまう。
     // ルートを消すとPrefabが空になるので、シーン・Prefabのどちらでも断る
     if (data.op === "delete-gameobject" && !data.targetId) {
