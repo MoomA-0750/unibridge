@@ -753,6 +753,25 @@ function InspectorView({
       }}
     >
       <p className={styles.inspectorTitle}>{detail.name}</p>
+      {/* GameObject自身の欄（有効/無効・名前）。元の服を隠すのに使う。
+          コンポーネントではないので見出しも削除ボタンも付けない */}
+      {detail.gameObject && detail.gameObject.properties.length > 0 && (
+        <div className={styles.inspectorComponent}>
+          <table className={styles.inspectorTable}>
+            <tbody>
+              {detail.gameObject.properties.map((prop) => (
+                <tr
+                  key={prop.path}
+                  className={isEdited(prop, -1) ? styles.inspectorEditedRow : ""}
+                >
+                  <td className={styles.inspectorPropName}>{prop.name}</td>
+                  <td className={styles.inspectorPropValue}>{renderValue(prop, -1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {detail.components.map((comp: ComponentDetail, componentIndex) => (
         <div
           key={componentIndex}

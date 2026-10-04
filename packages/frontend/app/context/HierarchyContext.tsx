@@ -352,6 +352,29 @@ function useHierarchyState() {
     }
   };
 
+  /**
+   * Unityの中身がこちらの知らないところで変わった後に、ツリーと**選択中の
+   * Inspectorの両方**を取り直す（メニュー実行の後に使う）。
+   *
+   * ツリーだけ取り直すと、Setup Outfit のように選択中のオブジェクト自体を
+   * 書き換えるメニューの後で、Inspectorが実行前の中身を出し続ける
+   * （コンポーネントが3つあるのに Transform だけ、と画面が嘘をつく）。
+   * 未保存の編集があるときは選び直さない（選び直すと編集が消える）
+   */
+  const refreshKeepingSelection = async (afterSave = false) => {
+    const keepId = selectedNode?.id ?? null;
+    await refresh();
+    // 保存した直後は編集を捨て終えているが、このクロージャの pendingEdits は古い
+    if (!keepId || (!afterSave && pendingEdits.size > 0)) return;
+    try {
+      const tree = await fetchHierarchy();
+      const node = findNodeById(tree.roots, keepId);
+      if (node) await selectNode(node);
+    } catch {
+      // ツリーが読めなければ refresh 側がエラーを出している
+    }
+  };
+
   /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
   const runInspectorDump = async (targetId: string) => {
     const job = await submitInspectorDumpJob(
@@ -999,7 +1022,10 @@ function useHierarchyState() {
     // 型が取れないのは、backendより古いダンプJSONを読んでいる場合だけ。
     // そのときは空のまま送り、**backendの入口で400になる**
     // （黙って古い危ない挙動に戻すよりよい）
-    const expectedTypeId = inspectorDetail?.components[componentIndex]?.typeId ?? "";
+    const expectedTypeId =
+      (componentIndex === -1
+        ? inspectorDetail?.gameObject?.typeId
+        : inspectorDetail?.components[componentIndex]?.typeId) ?? "";
 
     setPendingEdits((prev) => {
       const next = new Map(prev);
@@ -1043,6 +1069,10 @@ function useHierarchyState() {
       await runInspectorDump(selectedNode.id);
       setPendingEdits(new Map());
       clearUnsavedEditBlocks();
+      // 有効/無効・名前はツリーにも出ているので、ツリーも取り直す
+      if (edits.some((e) => e.componentIndex === -1)) {
+        await refreshKeepingSelection(true);
+      }
       // 自動再撮影。トグルの判定・デバウンス・重複排除はprovider側に任せる。
       // 撮影が失敗しても編集は成功しているので、ここでは待たないしthrowもさせない
       requestRecapture(dumpedScenePath ?? undefined);
@@ -1163,6 +1193,7 @@ function useHierarchyState() {
     selectedNode,
     selectNode,
     deselectForRootAdd,
+    refreshKeepingSelection,
     isExpanded,
     setExpanded,
     // Inspector

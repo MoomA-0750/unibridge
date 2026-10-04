@@ -333,7 +333,8 @@ function RunResultBox({ result }: { result: MenuRunResult }) {
 
 export function MenusPanel() {
   const t = useT();
-  const { selectedNode, dumpedScenePath, assetType, pendingEdits, refresh } = useHierarchy();
+  const { selectedNode, dumpedScenePath, assetType, pendingEdits, refreshKeepingSelection } =
+    useHierarchy();
 
   const [catalog, setCatalog] = useState<MenuItemCatalog | null>(null);
   const [outcomes, setOutcomes] = useState<Map<string, MenuOutcomeRecord>>(new Map());
@@ -422,10 +423,16 @@ export function MenusPanel() {
         // 記録が読めなくても実行は終わっている
       }
 
-      // シーンに何か増えたなら、ツリーを取り直さないと見えない。
+      // シーンが変わったなら、ツリーと選択中のInspectorを取り直さないと見えない。
+      // ルートが増減しなくても、選択中のオブジェクトだけが書き換わることがある
+      // （Setup Outfit。これを見ていなかったので、実行後も前の中身を出していた）。
       // **保存されていないので、取り直しは今のUnityの中身を読むだけ**
-      if (runResult.addedSceneRoots.length > 0 || runResult.removedSceneRoots.length > 0) {
-        await refresh();
+      if (
+        runResult.sceneDirty ||
+        runResult.addedSceneRoots.length > 0 ||
+        runResult.removedSceneRoots.length > 0
+      ) {
+        await refreshKeepingSelection();
       }
     } catch (e) {
       setRunError(e);

@@ -616,6 +616,12 @@ export type AssetCandidateGroup = {
 export type InspectorResponse = {
   id: string;
   name: string;
+  /**
+   * GameObject自身の欄（有効/無効・名前）。編集は componentIndex = -1 で送る。
+   * `components` に混ぜていないのは、混ぜると既存の添字が全部ずれるため。
+   * 古いダンプJSONには無い
+   */
+  gameObject?: ComponentDetail;
   components: ComponentDetail[];
   /**
    * このGameObjectに出てきた参照型についての差し替え候補。

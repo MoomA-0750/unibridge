@@ -1137,6 +1137,12 @@ public static partial class UnibridgeTools
     {
         public string id;
         public string name;
+        /// <summary>
+        /// GameObject自身の欄（有効/無効・名前）。`components` には**混ぜない**——
+        /// 混ぜると既存の componentIndex が全部1つずれる（履歴・レシピの添字が狂う）。
+        /// 編集するときは componentIndex = -1 で送ってもらう
+        /// </summary>
+        public ComponentDetail gameObject;
         public ComponentDetail[] components;
         // このGameObjectに実際に出てきた参照型についてだけ集めた差し替え候補。
         // ドロップダウンを開いた瞬間に選択肢が揃うよう、ダンプに同梱している
@@ -1735,6 +1741,66 @@ public static partial class UnibridgeTools
     /// 1コンポーネント分のダンプ。シーン版とPrefab版の両方から使う
     /// （どちらか片方だけ直して食い違う、という事故を避けるためここに集約する）。
     /// </summary>
+    /// <summary>
+    /// GameObject自身のうち、画面から書いてよい欄。
+    ///
+    /// 改変では元の服を隠す（チェックを外す）のが定番の手順なのに、
+    /// これまでコンポーネントの値しか書けず、服を消すには削除しかなかった。
+    /// **タグは入れていない**——SerializedProperty 経由だと未定義のタグ名も書けてしまう
+    /// </summary>
+    private static readonly string[] GameObjectHeaderPaths = { "m_IsActive", "m_Name" };
+
+    private static ComponentDetail BuildGameObjectHeader(GameObject go)
+    {
+        var so = new SerializedObject(go);
+        var list = new List<PropertyEntry>();
+        foreach (string path in GameObjectHeaderPaths)
+        {
+            SerializedProperty p = so.FindProperty(path);
+            if (p == null) continue;
+            list.Add(new PropertyEntry
+            {
+                name = p.displayName,
+                value = PropertyToDisplayString(p),
+                path = p.propertyPath,
+                type = p.propertyType.ToString(),
+                editable = IsEditableProperty(p),
+                editValue = PropertyToEditString(p),
+                options = EnumOptions(p),
+                objectType = "",
+                refKind = RefKindOf(p),
+                isArray = false,
+                depth = 0,
+                arrayOwnerPath = "",
+                changed = p.prefabOverride,
+            });
+        }
+        return new ComponentDetail
+        {
+            type = "GameObject",
+            typeId = MakeTypeId(typeof(GameObject)),
+            removable = false,
+            properties = list.ToArray(),
+            isPrefabInstance = so.GetIterator().isInstantiatedPrefab,
+        };
+    }
+
+    /// <summary>
+    /// 編集の宛先。componentIndex = -1 は GameObject 自身（`BuildGameObjectHeader` の欄だけ）。
+    /// それ以外は従来どおり添字と型を照合する
+    /// </summary>
+    private static UnityEngine.Object ResolveEditTarget(
+        GameObject go, Component[] components, int index, string expectedTypeId, string path)
+    {
+        if (index != -1)
+            return ResolveComponentAt(components, index, expectedTypeId, go.name);
+        if (expectedTypeId != MakeTypeId(typeof(GameObject)))
+            throw new Exception($"stale_view: componentIndex -1 は GameObject のはずでしたが、{expectedTypeId} が指定されました");
+        if (Array.IndexOf(GameObjectHeaderPaths, path) < 0)
+            throw new Exception($"GameObject の {path} は画面から書き換えられません");
+        return go;
+    }
+
     private static ComponentDetail BuildComponentDetail(Component comp)
     {
         bool isPrefabInstance;
@@ -1952,6 +2018,7 @@ public static partial class UnibridgeTools
             {
                 id = targetId,
                 name = go.name,
+                gameObject = BuildGameObjectHeader(go),
                 components = go.GetComponents<Component>()
                     .Where(c => c != null)
                     .Select(BuildComponentDetail)
@@ -2011,6 +2078,7 @@ public static partial class UnibridgeTools
             {
                 id = targetPath,
                 name = go.name,
+                gameObject = BuildGameObjectHeader(go),
                 components = go.GetComponents<Component>()
                     .Where(c => c != null)
                     .Select(BuildComponentDetail)
@@ -2448,8 +2516,8 @@ public static partial class UnibridgeTools
             foreach (PropertyEdit edit in request.edits)
             {
                 // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
-                Component comp = ResolveComponentAt(
-                    components, edit.componentIndex, edit.expectedTypeId, go.name);
+                UnityEngine.Object comp = ResolveEditTarget(
+                    go, components, edit.componentIndex, edit.expectedTypeId, edit.path);
 
                 var so = new SerializedObject(comp);
                 SerializedProperty prop = so.FindProperty(edit.path);
@@ -2543,8 +2611,8 @@ public static partial class UnibridgeTools
             foreach (PropertyEdit edit in request.edits)
             {
                 // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
-                Component comp = ResolveComponentAt(
-                    components, edit.componentIndex, edit.expectedTypeId, go.name);
+                UnityEngine.Object comp = ResolveEditTarget(
+                    go, components, edit.componentIndex, edit.expectedTypeId, edit.path);
 
                 var so = new SerializedObject(comp);
                 SerializedProperty prop = so.FindProperty(edit.path);

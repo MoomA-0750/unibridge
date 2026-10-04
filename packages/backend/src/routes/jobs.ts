@@ -211,7 +211,8 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     scenePath: z.string().optional(),
     prefabPath: z.string().optional(),
     edits: z.array(z.object({
-      componentIndex: z.number().int().min(0),
+      // -1 は GameObject 自身（有効/無効・名前）。Unity側が書いてよい欄を絞っている
+      componentIndex: z.number().int().min(-1),
       // @see PropertyEdit.expectedTypeId（D24）。必須
       expectedTypeId: z.string().min(1),
       path: z.string().min(1),
