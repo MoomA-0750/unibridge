@@ -1049,7 +1049,7 @@ export const ja = {
   "editor_windows.target_result": "{name} を固定しました（施錠 {locked}）",
   "editor_windows.target_empty": "固定はしましたが、窓は何も見ていません",
   "editor_windows.press_hint":
-    "絵をクリックするとその場所を押します。反応が無くても失敗ではありません（押せるものが無かっただけのことがあります）",
+    "絵をクリックするとその場所を押し、なぞるとドラッグします（スライダーを動かす等）。反応が無くても失敗ではありません（押せるものが無かっただけのことがあります）",
   "editor_windows.input_result": "{sent}件送って{used}件受け取られました（{ms}ms）",
   "editor_windows.input_none": "どれも受け取られませんでした。その座標に押せるものが無かった可能性があります",
   "editor_windows.input_opened": "押した結果、窓が{count}件開きました",

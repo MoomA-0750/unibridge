@@ -197,6 +197,9 @@ const KEYS: { key: string; label: string }[] = [
   { key: "DownArrow", label: "↓" },
 ];
 
+/** これより動いたらクリックではなくドラッグとして送る（CSSピクセル） */
+const DRAG_THRESHOLD_PX = 4;
+
 /** 1ジョブで送れるイベントの上限（Unity側 `MaxInputEvents` と揃える） */
 const MAX_EVENTS_PER_JOB = 64;
 
@@ -227,6 +230,12 @@ export function EditorWindowsPanel() {
     null,
   );
   const [typing, setTyping] = useState("");
+  /** 絵の上で押し下げた位置（ドラッグかクリックかは離した時に決める） */
+  const dragStartRef = useRef<{
+    at: { x: number; y: number };
+    clientX: number;
+    clientY: number;
+  } | null>(null);
   /** GUIでないので一覧を取れなかった（「読み込み中」と言い続けない） */
   const [notGui, setNotGui] = useState(false);
   const [windowsVersion, setWindowsVersion] = useState(0);
@@ -788,18 +797,62 @@ export function EditorWindowsPanel() {
               maxWidth: "100%",
               // メタが無い＝世代も縮尺も分からない。**押させない**
               cursor: shot.meta && canPress ? "crosshair" : "default",
+              // スマホでなぞった時にページのスクロールに取られると、ドラッグが届かない。
+              // 絵の上だけ一本指のスクロールを止める（拡大縮小は残す）
+              touchAction: "pinch-zoom",
             }}
-            onClick={(e) => {
+            // ブラウザ自身の画像ドラッグ（ゴースト画像）を止める。止めないと
+            // pointerup が来ず、ドラッグとして送れない
+            draggable={false}
+            onDragStart={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
               const meta = shot.meta;
               if (!meta || !canPress) return;
-              const at = pointFromClick(e, meta);
-              setLastPoint({ id: meta.id, ...at });
+              try {
+                // 絵の外で離しても pointerup をここで受ける
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // 取れなくても、絵の上で離せば同じに動く
+              }
+              dragStartRef.current = {
+                at: pointFromClick(e, meta),
+                clientX: e.clientX,
+                clientY: e.clientY,
+              };
+            }}
+            onPointerUp={(e) => {
+              const meta = shot.meta;
+              const start = dragStartRef.current;
+              dragStartRef.current = null;
+              if (!meta || !canPress || !start) return;
+              const end = pointFromClick(e, meta);
+              setLastPoint({ id: meta.id, ...end });
+              const moved = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY);
               // 押し下げと離しは**同じジョブに**（間に他のジョブが挟まると
               // 押しっぱなしになる）
+              if (moved <= DRAG_THRESHOLD_PX) {
+                void press([
+                  { type: "MouseDown", ...start.at, clickCount: 1 },
+                  { type: "MouseUp", ...start.at, clickCount: 1 },
+                ]);
+                return;
+              }
+              // ★ドラッグ。スライダーを動かすのに要る（FaceEmo の表情エディタの
+              //   数値欄は文字を受け付けず、つまみを引けば値が入った。F34-3 と同じ）。
+              //   途中の点をいくつか挟む（1回で飛ばすと、つまみを掴み損ねる作りがある）
+              const steps = [0.33, 0.66, 1].map((r) => ({
+                type: "MouseDrag" as const,
+                x: start.at.x + (end.x - start.at.x) * r,
+                y: start.at.y + (end.y - start.at.y) * r,
+              }));
               void press([
-                { type: "MouseDown", ...at, clickCount: 1 },
-                { type: "MouseUp", ...at, clickCount: 1 },
+                { type: "MouseDown", ...start.at, clickCount: 1 },
+                ...steps,
+                { type: "MouseUp", ...end, clickCount: 1 },
               ]);
+            }}
+            onPointerCancel={() => {
+              dragStartRef.current = null;
             }}
           />
           {shot.meta && (

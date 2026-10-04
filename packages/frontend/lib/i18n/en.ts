@@ -994,7 +994,7 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.target_result": "Pinned {name} (locked {locked})",
   "editor_windows.target_empty": "It was locked, but the window is not showing anything",
   "editor_windows.press_hint":
-    "Click the image to press that spot. Nothing happening is not a failure - there may simply be nothing to press there",
+    "Click the image to press that spot, or drag across it to drag (to move a slider, etc.). Nothing happening is not a failure - there may simply be nothing to press there",
   "editor_windows.input_result": "Sent {sent}, {used} were taken ({ms}ms)",
   "editor_windows.input_none":
     "None were taken. There may be nothing to press at that spot",
