@@ -1,7 +1,14 @@
 import { Hono } from "hono";
 import path from "path";
 import { config } from "../config.js";
-import { getDaemonStatus, getWantedMode, isDaemonInModal, setModeOverride } from "../unity/daemon.js";
+import {
+  escapeDaemonModal,
+  getDaemonDirtyScenes,
+  getDaemonStatus,
+  getWantedMode,
+  isDaemonInModal,
+  setModeOverride,
+} from "../unity/daemon.js";
 import { guiWriteReport } from "../unity/gui-writes.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { isUnityRunning, stopUnityDaemon } from "../unity/process.js";
@@ -34,7 +41,21 @@ unityRouter.get("/status", async (c) => {
     // ツールの確認ダイアログが開いていて、Unityがその中で止まっているか。
     // 開いていれば窓の一覧・撮影・押すことだけはできる（それ以外は待たされる）
     inModal: status.state === "running" && status.mode === "gui" ? await isDaemonInModal() : false,
+    // 未保存の変更を抱えているシーン（カンマ区切りの名前）。常駐が終わると捨てられる
+    dirtyScenes: status.state === "running" ? await getDaemonDirtyScenes() : null,
   });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/unity/escape-modal
+//
+// ツールの確認ダイアログを**閉じる**（＝キャンセル）。撮れないダイアログに当たった
+// ときの画面からの出口。これが無いと、凍結監視が働くまで（実行中は12分）
+// ほかの操作が全部待たされる
+// ---------------------------------------------------------------------------
+unityRouter.post("/escape-modal", async (c) => {
+  const r = await escapeDaemonModal();
+  return c.json(r ?? { closed: 0, windows: [] });
 });
 
 // ---------------------------------------------------------------------------

@@ -396,6 +396,8 @@ export type UnityStatusResponse = {
    * この間は窓の一覧・撮影・押すことだけができる
    */
   inModal?: boolean;
+  /** 未保存の変更を抱えているシーンの名前（カンマ区切り）。常駐が終わると捨てられる */
+  dirtyScenes?: string | null;
 };
 
 /**

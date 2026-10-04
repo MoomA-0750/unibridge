@@ -417,6 +417,25 @@ async function escapeModal(
   }
 }
 
+/**
+ * 画面から「ダイアログを閉じる（キャンセル）」を頼む（`POST /api/unity/escape-modal`）。
+ * 常駐が居なければ null
+ */
+export async function escapeDaemonModal(): Promise<{ closed: number; windows: string[] } | null> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
+  return escapeModal(daemon.port);
+}
+
+/**
+ * 未保存の変更を抱えているシーンの名前（無い・分からないときは null）。
+ * **null を「安全」の根拠にしない**（isDirty が立たない変更もある。F3）
+ */
+export async function getDaemonDirtyScenes(): Promise<string | null> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
+  const st = await daemonStatus(daemon.port);
+  return st?.dirtyScenes ?? null;
+}
+
 function clearFreezeTimer(): void {
   if (daemon?.freezeTimer) {
     clearInterval(daemon.freezeTimer);

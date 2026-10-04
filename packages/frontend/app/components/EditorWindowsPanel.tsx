@@ -25,6 +25,7 @@ import {
   fetchUnityStatus,
   setUnityMode,
   submitEditorWindowModalInput,
+  escapeUnityModal,
   ApiError,
 } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
@@ -234,7 +235,36 @@ export function EditorWindowsPanel() {
    * この間だけ、表示中の窓（＝ダイアログ）への入力はキューを通さずに送る
    */
   const [modal, setModal] = useState(false);
+  /**
+   * ダイアログは出たが**撮れない**（ドックに載った）。その型を覚えておき、
+   * 閉じたあと「先に浮かせておく」を出す（F23-3。ツールは既存の窓を拾う）
+   */
+  const [stuckDialogType, setStuckDialogType] = useState<string | null>(null);
+  /** 閉じたあと、次のために浮かせておく型 */
+  const [prefloatType, setPrefloatType] = useState<string | null>(null);
   const modalRef = useRef(false);
+  /** 押す前に開いていた窓（id → 題名）と、押した窓。ダイアログを見分ける材料 */
+  const modalBeforeRef = useRef<{ origin: number; titles: Map<number, string> } | null>(null);
+
+  /**
+   * どれがダイアログか。**押した窓以外で、押す前に無かった窓か、題名が変わった窓**。
+   *
+   * 前面（focused）では決めない——Xvfb の下ではフォーカスが動かず、
+   * ダイアログが出ても前面は押した窓のままだった（実測）。
+   * 先に浮かせておいた窓をツールが使うと、題名が型名からツールの名前に変わる
+   */
+  const pickDialog = (list: EditorWindowCatalog) => {
+    const before = modalBeforeRef.current;
+    const changed = list.items.filter(
+      (w) =>
+        w.id !== before?.origin &&
+        (!before?.titles.has(w.id) || before.titles.get(w.id) !== w.title),
+    );
+    return {
+      dialog: changed.find((w) => w.capturable) ?? null,
+      stuck: changed.find((w) => !w.capturable) ?? null,
+    };
+  };
   const windowsRef = useRef<EditorWindowCatalog | null>(null);
   useEffect(() => {
     windowsRef.current = windows;
@@ -323,13 +353,55 @@ export function EditorWindowsPanel() {
   );
 
   const capture = useCallback(
-    (w: EditorWindowEntry) =>
-      run("capture", async () => {
+    (w: EditorWindowEntry) => {
+      // ダイアログ待ちの間は元の入力ジョブが走っている。`run` を使うと
+      // 終わった時点で「処理中」を解いてしまうので、ここでは使わない
+      if (modalRef.current) {
+        void (async () => {
+          try {
+            const next = await captureEditorWindow(w.id);
+            setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
+            replaceShot(next);
+          } catch (e) {
+            setError(e);
+          }
+        })();
+        return;
+      }
+      void run("capture", async () => {
         const next = await captureEditorWindow(w.id);
         setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
         replaceShot(next);
-      }),
+      });
+    },
     [run, replaceShot],
+  );
+
+  /** ダイアログを閉じる（＝キャンセル）。撮れないダイアログに当たったときの出口 */
+  const escapeDialog = useCallback(async () => {
+    const type = stuckDialogType;
+    try {
+      await escapeUnityModal();
+      if (type) setPrefloatType(type);
+    } catch (e) {
+      setError(e);
+    }
+  }, [stuckDialogType]);
+
+  /**
+   * ダイアログの型を**先に浮かせて**何枚か用意しておく（F23-3）。
+   * ツールはダイアログのたびに既存の窓を拾うので、出る枚数だけ要る
+   */
+  const prefloat = useCallback(
+    (type: string) =>
+      run("open", async () => {
+        for (let i = 0; i < 3; i++) {
+          await openEditorWindow({ type, width: 560, height: 260 });
+        }
+        setPrefloatType(null);
+        setWindows(await fetchEditorWindows());
+      }),
+    [run],
   );
 
   /**
@@ -369,6 +441,24 @@ export function EditorWindowsPanel() {
         setInput(result);
         if (result?.windowClosed) {
           replaceShot(null);
+          // ★ダイアログは続けて出ることがある（確認 → 完了のお知らせ、など）。
+          //   まだ止まっていれば、次に前面に来た窓を撮って出す
+          await new Promise((r) => setTimeout(r, 800));
+          const st = await fetchUnityStatus();
+          if (!st.inModal) return;
+          const list = await fetchEditorWindows();
+          setWindows(list);
+          // 閉じた窓は候補から外す（題名の控えも消す）
+          modalBeforeRef.current?.titles.delete(meta.id);
+          const { dialog, stuck } = pickDialog(list);
+          if (dialog) {
+            // 次に同じ窓が使われたら題名が変わらないので、今の題名を控え直す
+            modalBeforeRef.current?.titles.set(dialog.id, "");
+            setSelected({ id: dialog.id, generation: dialog.generation });
+            replaceShot(await captureEditorWindow(dialog.id));
+          } else {
+            setStuckDialogType(stuck ? stuck.type : "");
+          }
           return;
         }
         replaceShot(await captureEditorWindow(meta.id));
@@ -384,7 +474,7 @@ export function EditorWindowsPanel() {
    * 止まっていたら、**押す前には無かった浮いた窓**（＝ダイアログ）を撮って出す
    */
   const watchForModal = useCallback(
-    (before: Set<number>) => {
+    () => {
       let stopped = false;
       void (async () => {
         while (!stopped) {
@@ -397,12 +487,14 @@ export function EditorWindowsPanel() {
             setModal(true);
             const list = await fetchEditorWindows();
             setWindows(list);
-            const dialog = list.items.find(
-              (w) => !before.has(w.id) && w.parentKind === "HostView" && w.capturable,
-            );
+            // ★どれがダイアログかは型名で決めない（`pickDialog`）
+            const { dialog, stuck } = pickDialog(list);
             if (dialog) {
+              modalBeforeRef.current?.titles.set(dialog.id, "");
               setSelected({ id: dialog.id, generation: dialog.generation });
               replaceShot(await captureEditorWindow(dialog.id));
+            } else {
+              setStuckDialogType(stuck ? stuck.type : "");
             }
           } catch {
             // 見に行けなかっただけ。ジョブの決着は待っている側でつく
@@ -413,6 +505,7 @@ export function EditorWindowsPanel() {
         stopped = true;
         modalRef.current = false;
         setModal(false);
+        setStuckDialogType(null);
       };
     },
     [replaceShot],
@@ -427,9 +520,12 @@ export function EditorWindowsPanel() {
       return run("input", async () => {
         const meta = shotRef.current?.meta;
         if (!meta) return;
-        const before = new Set((windowsRef.current?.items ?? []).map((w) => w.id));
+        modalBeforeRef.current = {
+          origin: meta.id,
+          titles: new Map((windowsRef.current?.items ?? []).map((w) => [w.id, w.title])),
+        };
         const job = await submitEditorWindowInputJob(meta.id, meta.generation, events);
-        const stopWatching = watchForModal(before);
+        const stopWatching = watchForModal();
         let result: EditorWindowInputResult | null;
         try {
           result = await awaitJobResult<EditorWindowInputResult>(
@@ -617,8 +713,9 @@ export function EditorWindowsPanel() {
                 type="button"
                 className={styles.inspectorMinorButton}
                 onClick={() => capture(w)}
-                // ドックに載った窓は撮らせない（撮るとエディタごと落ちる）
-                disabled={busy !== null || !w.capturable}
+                // ドックに載った窓は撮らせない（撮るとエディタごと落ちる）。
+                // ダイアログ待ちの間は撮れる（窓を見るための要求は通る）
+                disabled={(busy !== null && !modal) || !w.capturable}
                 title={w.capturable ? undefined : t("editor_windows.not_capturable")}
               >
                 {t("editor_windows.capture")}
@@ -651,7 +748,31 @@ export function EditorWindowsPanel() {
           撮れた絵
       ------------------------------------------------------------------- */}
       {modal && (
-        <p className={styles.inspectorNoticeWarn}>{t("editor_windows.modal_open")}</p>
+        <p className={styles.inspectorNoticeWarn}>
+          {stuckDialogType !== null
+            ? t("editor_windows.modal_stuck")
+            : t("editor_windows.modal_open")}{" "}
+          <button
+            type="button"
+            className={styles.inspectorMinorButton}
+            onClick={() => void escapeDialog()}
+          >
+            {t("editor_windows.modal_escape")}
+          </button>
+        </p>
+      )}
+      {!modal && prefloatType && (
+        <p className={styles.inspectorNotice}>
+          {t("editor_windows.prefloat_hint", { type: prefloatType.split(".").pop() ?? prefloatType })}{" "}
+          <button
+            type="button"
+            className={styles.inspectorMinorButton}
+            disabled={busy !== null}
+            onClick={() => void prefloat(prefloatType)}
+          >
+            {t("editor_windows.prefloat")}
+          </button>
+        </p>
       )}
       {shot && (
         <div className={styles.editorWindowShot}>

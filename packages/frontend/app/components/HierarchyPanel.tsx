@@ -8,7 +8,84 @@ import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
+import { fetchUnityStatus, submitSceneSaveJob } from "@/lib/api";
+import { awaitJobDone } from "@/lib/jobs";
 import styles from "../ui.module.css";
+
+/** 未保存の変更を見に行く間隔。`/status` はメインスレッドを通らないので軽い */
+const DIRTY_POLL_MS = 5000;
+
+/**
+ * 表示中のシーンに**未保存の変更がある**ことを常設で出し、保存できるようにする。
+ *
+ * メニュー実行の結果には保存ボタンを付けたが、ツールの窓で押した結果
+ * （FaceEmo の Apply でアバターに足されたもの等）にはどこにも保存の口が無かった。
+ * 常駐は無操作で終わり、そのとき未保存の変更は捨てられる。
+ * **勝手には保存しない**（bakeの生成物まで焼き付く。F21-7）
+ */
+function UnsavedSceneBar({ scenePath }: { scenePath: string }) {
+  const t = useT();
+  const [dirty, setDirty] = useState(false);
+  const [inModal, setInModal] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const sceneName = scenePath.split("/").pop()?.replace(/\.unity$/, "") ?? "";
+
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      try {
+        const st = await fetchUnityStatus();
+        if (!alive) return;
+        const names = (st.dirtyScenes ?? "").split(",").map((n) => n.trim());
+        setDirty(names.includes(sceneName));
+        setInModal(st.inModal === true);
+      } catch {
+        // 見に行けなかっただけ。表示は前のまま
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), DIRTY_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [sceneName]);
+
+  if (!dirty) return null;
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const job = await submitSceneSaveJob(scenePath, t("hierarchy.unsaved_scene.job_label", { name: sceneName }));
+      await awaitJobDone(job.id, "menus.save_scene_failed");
+      setDirty(false);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <p className={styles.inspectorNoticeWarn}>
+        {t("hierarchy.unsaved_scene", { name: sceneName })}{" "}
+        <button
+          type="button"
+          className={styles.inspectorMinorButton}
+          // ダイアログ待ちの間に積むと、答えるまで待たされるだけなので押させない
+          disabled={saving || inModal}
+          onClick={() => void save()}
+        >
+          {saving ? t("menus.saving_scene") : t("menus.save_scene")}
+        </button>
+      </p>
+      {error ? <ErrorNotice error={error} /> : null}
+    </>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // ツリーと、選択中のGameObjectに対する**構造の**変更（追加・削除）。
@@ -397,6 +474,7 @@ export function HierarchyPanel() {
       {revertNotice && <p className={styles.structuralAddNotice}>{revertNotice}</p>}
       {revertError ? <ErrorNotice error={revertError} /> : null}
 
+      {dumpedScenePath && <UnsavedSceneBar scenePath={dumpedScenePath} />}
       {dumpedScenePath && (
         <p className={styles.muted}>
           {t("hierarchy.scene_label", { path: dumpedScenePath })}

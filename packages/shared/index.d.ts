@@ -441,6 +441,8 @@ export type EditorWindowEntry = {
   parentKind: EditorWindowParentKind;
   /** `parentKind` が `HostView` の時だけ true */
   capturable: boolean;
+  /** いま前面か。ツールの確認ダイアログが開いている間はそれが前面になる（古い常駐には無い） */
+  focused?: boolean;
   /** **リクエストを跨いで動く**（F29-6）。frontendにキャッシュさせない */
   x: number;
   y: number;

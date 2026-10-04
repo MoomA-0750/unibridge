@@ -4578,6 +4578,29 @@ public static partial class UnibridgeTools
             }
         }
 
+        // 増えた窓が無いのにモーダルで止まっている＝**先に浮かせておいた窓**がダイアログに
+        // 使われた（F23-3 の手。ツールは GetWindow で既存の窓を拾う）。その窓は手が空いて
+        // いた時から在るので、上の差分では閉じられない。前面の窓が**こちらが作ったもの**
+        // （instanceID が負＝CreateInstance 由来。F32-9）なら、それを閉じる。
+        // 人のレイアウトに元から在る窓（正のid）には触らない
+        if (closed.Count == 0 && daemonPumpBusy)
+        {
+            EditorWindow focused = EditorWindow.focusedWindow;
+            if (focused != null && focused.GetInstanceID() < 0)
+            {
+                string name = focused.GetType().Name;
+                try
+                {
+                    focused.Close();
+                    closed.Add(name);
+                }
+                catch (Exception e)
+                {
+                    failed.Add(name + ": " + e.Message);
+                }
+            }
+        }
+
         Debug.Log("[UnibridgeDaemon] モーダル脱出: " + closed.Count + "件閉じた"
                   + (closed.Count > 0 ? "（" + string.Join(", ", closed.ToArray()) + "）" : "")
                   + (failed.Count > 0 ? " / 閉じられなかったもの: " + string.Join(", ", failed.ToArray()) : ""));

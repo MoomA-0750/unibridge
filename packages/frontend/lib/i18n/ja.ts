@@ -632,6 +632,8 @@ export const ja = {
   "hierarchy.removed.restore": "戻す",
 
   "hierarchy.add.label": "{name} の配下にPrefabを追加",
+  "hierarchy.unsaved_scene": "{name} に未保存の変更があります（Unityを閉じると消えます）",
+  "hierarchy.unsaved_scene.job_label": "{name} を保存",
   "hierarchy.add.label_root": "一番上にPrefabを追加",
   "hierarchy.add.job_label_root": "一番上に {prefab} を追加",
   "hierarchy.add.deselect": "選択を外して一番上に追加",
@@ -1077,6 +1079,10 @@ export const ja = {
   "editor_windows.type_placeholder": "打つ文字（最後にクリックした所へ送ります）",
   "editor_windows.type_send": "打つ",
   "editor_windows.modal_open": "ツールが確認を求めて止まっています。下に出した窓で答えてください（答えるまでほかの操作は待たされます）",
+  "editor_windows.modal_stuck": "ツールが確認を求めて止まっていますが、そのダイアログはドックに載っていて撮れません。閉じると操作は取り消されます",
+  "editor_windows.modal_escape": "ダイアログを閉じる（取り消し）",
+  "editor_windows.prefloat_hint": "{type} を先に浮かせて用意しておくと、次からはツールがその窓を使うので撮って答えられます",
+  "editor_windows.prefloat": "浮かせて3枚用意する",
   "editor_windows.gui_writes_not_gui":
     "今は batch モードなので、ツールが勝手に動くことはありません",
   "editor_windows.gui_writes_error": "git status を読めませんでした",

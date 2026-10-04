@@ -231,6 +231,11 @@ export function setUnityMode(
   return request("/api/unity/mode", { method: "POST", body: JSON.stringify({ mode }) });
 }
 
+/** ツールの確認ダイアログを閉じる（＝キャンセル）。撮れないダイアログに当たったときの出口 */
+export function escapeUnityModal(): Promise<{ closed: number; windows: string[] }> {
+  return request("/api/unity/escape-modal", { method: "POST", body: "{}" });
+}
+
 export function fetchUnityStatus(signal?: AbortSignal): Promise<UnityStatusResponse> {
   return request<UnityStatusResponse>("/api/unity/status", {
     cache: "no-store",

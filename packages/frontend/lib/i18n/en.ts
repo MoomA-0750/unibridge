@@ -582,6 +582,8 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.removed.restore": "Restore",
 
   "hierarchy.add.label": "Add a prefab under {name}",
+  "hierarchy.unsaved_scene": "{name} has unsaved changes (they are lost when Unity closes)",
+  "hierarchy.unsaved_scene.job_label": "Save {name}",
   "hierarchy.add.label_root": "Add a prefab at the top level",
   "hierarchy.add.job_label_root": "Add {prefab} at the top level",
   "hierarchy.add.deselect": "Deselect to add at the top level",
@@ -1023,6 +1025,10 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.type_placeholder": "Text to type (sent where you last clicked)",
   "editor_windows.type_send": "Type",
   "editor_windows.modal_open": "The tool is waiting for an answer. Answer in the window shown below (other operations wait until you do)",
+  "editor_windows.modal_stuck": "The tool is waiting for an answer, but its dialog is docked and cannot be captured. Closing it cancels the operation",
+  "editor_windows.modal_escape": "Close the dialog (cancel)",
+  "editor_windows.prefloat_hint": "If you float {type} in advance, the tool uses that window next time, so you can capture and answer it",
+  "editor_windows.prefloat": "Float 3 in advance",
   "editor_windows.gui_writes_not_gui":
     "The editor is in batch mode, so nothing runs on its own.",
   "editor_windows.gui_writes_error": "Could not read git status",

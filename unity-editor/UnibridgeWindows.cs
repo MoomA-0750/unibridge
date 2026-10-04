@@ -161,6 +161,7 @@ public static partial class UnibridgeTools
             title = w.titleContent != null ? w.titleContent.text : "",
             parentKind = kind,
             capturable = WindowCapturable(kind),
+            focused = EditorWindow.focusedWindow == w,
             x = r.x,
             y = r.y,
             width = r.width,
@@ -1026,6 +1027,11 @@ public static partial class UnibridgeTools
         public string parentKind;
         /// <summary>`parentKind` が `HostView` の時だけ true（F22-8）</summary>
         public bool capturable;
+        /// <summary>
+        /// いま前面（`EditorWindow.focusedWindow`）か。ツールの確認ダイアログが
+        /// 開いている間は、それが前面になる。**どれがダイアログかを型名で決めない**ための材料
+        /// </summary>
+        public bool focused;
         public float x;
         public float y;
         public float width;
