@@ -136,3 +136,22 @@ Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / 
 プレハブを別GUID・別パスで書き出した（`E2E_Outfit.unitypackage`。作ったスクリプトは scratchpad の
 `outfitproj/Assets/Editor/MakeOutfit.cs`）。構造は本物の衣装と同じだが、マテリアルはシェーダーが
 解決できずマゼンタになる（製品の問題ではない）。**本物の衣装（別のボーン名・別FBX）では試していない。**
+
+## 本物の衣装・髪で（2026-10-05 昼。B16 Violet Chain Preppy / Milk Tea Twintails）
+
+- **E27** BOOTH の zip を上げても「ダウンロード」しか出ず、手元で展開しないと進めなかった → zip の中の
+  .unitypackage を取り出して順に取り込む（yauzl。取り出し先はプロジェクトの外、取り込み後に消す）。
+  マテリアル 192件 → Plum 用 13件 → 髪 97件を画面から取り込めた（`6d9e794`）
+- **E28** 衣装（Plum_Purple）は 配置 → Setup Outfit → 保存 がそのまま通った。プレビューで体に沿っていた
+- **E29** 元の服を隠すのが1点3手だった → Hierarchy の行にチェック（1点 約1.2秒・1手）（`260f90c`）
+- **E30** メニュー結果のカードは、Hierarchy 側で保存されても「まだ保存していません」と言い続けた（`3e00169`）
+- **E31** 削除確認が「取り消せません（Gitで戻す）」と言っていたが、履歴パネルから戻せる（`3e00169`）
+- **E32** ★髪は Hips の無い Armature（Armature/Head）で、**MA の Setup Outfit の対象外**（batch では NRE、
+  GUI なら MA のエラー窓）。MA Bone Proxy（Bone Reference = Head / As Child At Root）を
+  Add Component と Inspector だけで付けられた。NDMF の手動ベイク後も位置は同じ（二重にならない）
+- **E33** プレビューの視点はストリーム中だけ動かせ、拡大の中心は体の中央なので頭を見るのに迷った →
+  「選択中のものに寄せる」（`e3d1ac6`）
+- **E34** Chocolat 版の髪は Plum の頭では前髪が見えない（帽子を外しても額が出ている）。
+  髪のルートの位置・大きさの合わせ込みは未了。**本人に続けるか確認中**
+- **E35** メニュー失敗文に日本語が混ざっていた（`a35842e`）
+- 未解明: 行のチェックで7点外した直後、常駐が「Kaihen に未保存の変更あり」と言った（保存後は再現せず）
