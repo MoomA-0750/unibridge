@@ -661,6 +661,21 @@ export function fetchUploadResult(
 // 成功するとUnityのVRChat SDKが、Control Panelで入れたときと同じ場所に資格情報を保存する。
 // ---------------------------------------------------------------------------
 
+/**
+ * SDKの検査で見つかった問題を Auto Fix で直すジョブを投入する
+ * （Control Panel の Validations 欄の「Auto Fix」と同じ処理）。結果はジョブの戻り値
+ */
+export function submitUploadFix(body: {
+  scenePath?: string;
+  targetId?: string;
+  issues: string[];
+}): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/upload/fix", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 export type VrchatLoginProgress = {
   jobId: string | null;
   jobState: string | null;

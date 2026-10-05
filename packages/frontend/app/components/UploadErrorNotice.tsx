@@ -5,6 +5,7 @@ import type { UploadFailure } from "../context/UploadContext";
 import { useT } from "../context/LocaleContext";
 import { hasKey } from "@/lib/i18n";
 import { VrchatLoginForm } from "./VrchatLoginForm";
+import { ValidationIssueList } from "./ValidationIssueList";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -29,6 +30,7 @@ const REPREPARABLE = new Set<string>([
   "ambiguous_target",
   "blueprint_mismatch",
   "build_failed",
+  "validation_failed",
   "builder_unavailable",
   "missing_name",
   "missing_thumbnail",
@@ -83,7 +85,9 @@ export function UploadErrorNotice({
         拾ったもので、`error` より具体的なのでエラー本文の直後に出す。
         ログ欄にも同じ行が流れるが、そこは数十行あるので見落とす
       */}
-      {result?.logIssues && result.logIssues.length > 0 && (
+      {result?.validationIssues && result.validationIssues.length > 0 ? (
+        <ValidationIssueList result={result} onFixed={onReprepare} />
+      ) : result?.logIssues && result.logIssues.length > 0 && (
         <ul className={styles.errorList}>
           {result.logIssues.map((issue, i) => (
             <li key={i}>{issue}</li>

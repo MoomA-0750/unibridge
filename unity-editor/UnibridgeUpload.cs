@@ -74,6 +74,14 @@ public static class UnibridgeUpload
     }
 
     [Serializable]
+    private class ValidationIssue
+    {
+        public string text = "";
+        /// <summary>SDKの Auto Fix（Control Panel のボタン）で直せるか</summary>
+        public bool fixable;
+    }
+
+    [Serializable]
     private class UploadResult
     {
         /// <summary>"prepare" / "execute" / "delete-record"</summary>
@@ -113,6 +121,11 @@ public static class UnibridgeUpload
         /// <summary>採番したレコードを巻き戻せずに残した場合、その id。backendが後始末に使う</summary>
         public string orphanRecordId = "";
 
+        /// <summary>SDKの検査で見つかった、ビルドを止める問題（validation_failed / build_failed / fix）</summary>
+        public ValidationIssue[] validationIssues = new ValidationIssue[0];
+        /// <summary>fix で実際に直した問題の文面</summary>
+        public string[] fixedIssues = new string[0];
+
         public long recordMs;
         public long agreeMs;
         public long buildMs;
@@ -140,6 +153,7 @@ public static class UnibridgeUpload
     //   missing_thumbnail        … サムネイル画像が無い／見つからない
     //   builder_unavailable      … SDKのビルダーを取得できない
     //   agreement_failed         … Agree() が失敗した
+    //   validation_failed        … SDKの検査で問題が見つかった（validationIssues。採番の前に止める）
     //   build_failed             … ビルド失敗（バリデーション含む。理由はUnityログ）
     //   upload_failed            … アップロード失敗
     //   timeout                  … 自前のタイムアウト
@@ -722,6 +736,18 @@ public static class UnibridgeUpload
         builder.OnSdkBuildProgress += (_, status) => Debug.Log($"{Tag} progress build - {status}");
         builder.OnSdkBuildError += (_, err) => Debug.LogError($"{Tag} build error: {err}");
 
+        // --- SDKの検査を採番の前に走らせる ------------------------------------
+        // ビルドも同じ検査をするが、そこで落ちると「VRChatに記録を作ってから
+        // 巻き戻す」ことになる。問題の一覧と、それぞれ Auto Fix で直せるかを返す
+        List<VRCSdkControlPanel.Issue> preIssues = RunAvatarCheck(builder, targetGo);
+        if (preIssues != null && preIssues.Count > 0)
+        {
+            result.validationIssues = ToValidationIssues(preIssues);
+            SetFail("validation_failed",
+                    $"The VRChat SDK found {preIssues.Count} problem(s) that stop the build");
+            return;
+        }
+
         var avatar = new VRCAvatar
         {
             Name = string.IsNullOrWhiteSpace(info.name) ? (remote.Name ?? "") : info.name,
@@ -793,7 +819,9 @@ public static class UnibridgeUpload
                     // バリデーション失敗の理由は例外に乗らない（SDKが e.Message しか
                     // errorTask に入れないため）。Unityログの
                     // "Encountered the following validation issues during build:" の
-                    // 直後に出ているので、backend側で拾う（タスク4）
+                    // 直後に出ているので、backend側で拾う（タスク4）。
+                    // 検査で落ちた場合は、パネルに残った一覧も返す
+                    result.validationIssues = ToValidationIssues(CollectIssues(targetGo));
                     SetFail("build_failed", e.Message);
                     return;
                 }
@@ -1121,6 +1149,144 @@ public static class UnibridgeUpload
         return true;
     }
 
+    // =========================================================================
+    // SDKの検査（Control Panel の Validations 欄と同じもの）
+    // =========================================================================
+
+    /// <summary>
+    /// 対象のアバターを検査し、ビルドを止める問題を返す。SDKの
+    /// CheckAvatarForValidationIssues と同じ手順（ResetIssues → プロジェクト設定の確認 →
+    /// OnGUIAvatarCheck）。非公開のメソッドに触るので、取れなければ null（呼び出し側は
+    /// 検査を諦めてビルド任せにする）
+    /// </summary>
+    private static List<VRCSdkControlPanel.Issue> RunAvatarCheck(IVRCSdkAvatarBuilderApi builder, GameObject targetGo)
+    {
+        var panel = VRCSdkControlPanel.window;
+        var descriptor = targetGo.GetComponent<VRC_AvatarDescriptor>();
+        MethodInfo check = builder.GetType().GetMethod(
+            "OnGUIAvatarCheck", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        if (panel == null || descriptor == null || check == null)
+        {
+            Debug.LogWarning($"{Tag} SDKの検査を呼べません（panel={panel != null} descriptor={descriptor != null} check={check != null}）");
+            return null;
+        }
+
+        try
+        {
+            panel.CheckedForIssues = false;
+            panel.ResetIssues();
+            var getSetup = typeof(VRC_EditorTools).GetMethod(
+                "GetCheckProjectSetupMethod", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            (getSetup?.Invoke(null, null) as MethodInfo)?.Invoke(panel, new object[] { });
+            check.Invoke(builder, new object[] { descriptor });
+            panel.CheckedForIssues = true;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} SDKの検査が失敗しました: {(e.InnerException ?? e).Message}");
+            return null;
+        }
+        return CollectIssues(targetGo);
+    }
+
+    /// <summary>パネルに今残っている、対象とプロジェクト全体の問題</summary>
+    private static List<VRCSdkControlPanel.Issue> CollectIssues(GameObject targetGo)
+    {
+        var list = new List<VRCSdkControlPanel.Issue>();
+        var panel = VRCSdkControlPanel.window;
+        var descriptor = targetGo != null ? targetGo.GetComponent<VRC_AvatarDescriptor>() : null;
+        if (panel == null) return list;
+        if (descriptor != null) list.AddRange(panel.GetGuiErrorsOrIssuesForItem(descriptor));
+        list.AddRange(panel.GetGuiErrorsOrIssuesForItem(panel));
+        return list;
+    }
+
+    private static ValidationIssue[] ToValidationIssues(List<VRCSdkControlPanel.Issue> issues)
+    {
+        return (issues ?? new List<VRCSdkControlPanel.Issue>())
+            .Select(i => new ValidationIssue { text = i.issueText ?? "", fixable = i.fixThisIssue != null })
+            .ToArray();
+    }
+
+    /// <summary>-fixIssuesPath で渡す、直す問題の文面（検査が返した text のまま）</summary>
+    [Serializable]
+    private class FixRequest
+    {
+        public string[] issues = new string[0];
+    }
+
+    // =========================================================================
+    // 入口: SDKの Auto Fix を走らせる
+    //
+    //   xvfb-run Unity -force-glcore -projectPath <proj>     //     -executeMethod UnibridgeUpload.FixAvatarIssues     //     -scenePath <scene> [-targetId <id>] -fixIssuesPath <json> -uploadResultPath <結果>
+    //
+    // Control Panel の Validations 欄の「Auto Fix」と同じ処理を、文面で選んだ問題だけ呼ぶ。
+    // 直したあともう一度検査し、残った問題を validationIssues に返す。
+    // 検査が OnGUI 前提なので GUIモードで動かす（execute と同じ）。
+    // =========================================================================
+    public static void FixAvatarIssues()
+    {
+        Begin(600);
+        result.phase = "fix";
+        Run(FixAvatarIssuesAsync);
+    }
+
+    private static async Task FixAvatarIssuesAsync()
+    {
+        string requestPath = GetArg("-fixIssuesPath");
+        FixRequest request;
+        try
+        {
+            request = JsonUtility.FromJson<FixRequest>(File.ReadAllText(requestPath));
+        }
+        catch (Exception e)
+        {
+            SetFail("internal_error", $"Could not read the list of problems to fix: {e.Message}");
+            return;
+        }
+        var wanted = new HashSet<string>(request?.issues ?? new string[0]);
+
+        if (!TryOpenScene(out Scene scene)) return;
+        if (!TryResolveTarget(scene, out GameObject targetGo)) return;
+
+        IVRCSdkAvatarBuilderApi builder = await AcquireBuilder();
+        if (builder == null)
+        {
+            SetFail("builder_unavailable", "Could not obtain the VRChat SDK builder");
+            return;
+        }
+
+        List<VRCSdkControlPanel.Issue> issues = RunAvatarCheck(builder, targetGo);
+        if (issues == null)
+        {
+            SetFail("internal_error", "Could not run the VRChat SDK checks");
+            return;
+        }
+
+        var fixedTexts = new List<string>();
+        foreach (var issue in issues)
+        {
+            if (issue.fixThisIssue == null || !wanted.Contains(issue.issueText ?? "")) continue;
+            try
+            {
+                issue.fixThisIssue();
+                fixedTexts.Add(issue.issueText);
+                Debug.Log($"{Tag} fixed: {issue.issueText}");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"{Tag} Auto Fix failed: {issue.issueText}: {e}");
+            }
+        }
+
+        AssetDatabase.SaveAssets();
+        if (scene.isDirty) EditorSceneManager.SaveScene(scene);
+
+        result.fixedIssues = fixedTexts.ToArray();
+        result.validationIssues = ToValidationIssues(RunAvatarCheck(builder, targetGo));
+        result.ok = true;
+    }
+
     /// <summary>
     /// SDKのビルダーを取る。ShowControlPanel() を正規手順で呼び、OnGUIを回してから
     /// TryGetBuilder すること。CreateInstance で static window を埋めるだけでも
@@ -1345,6 +1511,12 @@ public static class UnibridgeUpload
     }
 
     public static void Login()
+    {
+        Debug.LogError(Message);
+        EditorApplication.Exit(1);
+    }
+
+    public static void FixAvatarIssues()
     {
         Debug.LogError(Message);
         EditorApplication.Exit(1);

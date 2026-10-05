@@ -857,6 +857,11 @@ export type UploadResult = {
    * Unityのログにしか出ないので、失敗時だけbackendが拾って添える
    */
   logIssues?: string[];
+
+  /** SDKの検査で見つかった、ビルドを止める問題（fixable は Auto Fix で直せるか） */
+  validationIssues?: { text: string; fixable: boolean }[];
+  /** 自動で直した結果のときだけ。実際に直した問題の文面 */
+  fixedIssues?: string[];
 };
 
 /** `POST /api/upload/execute` の info（アバターの表示情報） */

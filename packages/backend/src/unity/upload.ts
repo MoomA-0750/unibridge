@@ -96,6 +96,11 @@ export type UploadResult = {
   blueprintIdSaved: boolean;
   orphanRecordId: string;
 
+  /** SDKの検査で見つかった、ビルドを止める問題（fixable は Auto Fix で直せるか） */
+  validationIssues?: { text: string; fixable: boolean }[];
+  /** fix で実際に直した問題の文面 */
+  fixedIssues?: string[];
+
   recordMs: number;
   agreeMs: number;
   buildMs: number;
@@ -285,6 +290,48 @@ export async function runUploadPrepare(
   );
 
   return finishOutcome(run, "prepare", undefined, onLog);
+}
+
+// ---------------------------------------------------------------------------
+// fix — SDKの検査で見つかった問題を Auto Fix で直す（Control Panel のボタンと同じ）。
+// 検査が OnGUI 前提なのでGUIモード
+// ---------------------------------------------------------------------------
+
+export type FixOptions = {
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  /** 直す問題の文面（検査が返した text のまま） */
+  issues: string[];
+};
+
+export async function runUploadFix(options: FixOptions, onLog: OnLog): Promise<UploadRunOutcome> {
+  const timeoutMs = config.upload.prepareTimeoutMs;
+  clearResult("fix");
+  const requestPath = path.join(uploadDir(), "fix-request.json");
+  fs.writeFileSync(requestPath, JSON.stringify({ issues: options.issues }), "utf-8");
+
+  const run = await runUnityJob(
+    {
+      executeMethod: "UnibridgeUpload.FixAvatarIssues",
+      requiresGui: true,
+      selfExits: true,
+      logPath: logPathFor("fix"),
+      streamUnityLog: true,
+      timeoutMs,
+      tolerateNonZeroExit: true,
+      extraArgs: [
+        ...(options.scenePath ? ["-scenePath", options.scenePath] : []),
+        ...(options.targetId ? ["-targetId", options.targetId] : []),
+        ...(options.targetPath ? ["-targetPath", options.targetPath] : []),
+        "-fixIssuesPath", requestPath,
+        "-uploadResultPath", resultPathFor("fix"),
+        "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+      ],
+    },
+    onLog
+  );
+  return finishOutcome(run, "fix", undefined, onLog);
 }
 
 // ---------------------------------------------------------------------------

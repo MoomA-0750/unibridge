@@ -23,6 +23,7 @@ export type JobName =
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
   | "upload-execute"// VRChatアバターのビルドとアップロード（Phase 3）
   | "vrchat-login"   // VRChatへのログイン（資格情報をこのプロジェクトに保存する）
+  | "upload-fix"     // SDKの検査で見つかった問題を Auto Fix で直す
   | "history-revert";// 操作履歴の控えからファイルを書き戻す（T2）
 
 /**
@@ -511,6 +512,15 @@ export type UploadExecuteJobData = {
   };
 };
 
+/** SDKの検査で見つかった問題を Auto Fix で直す（Control Panel のボタンと同じ） */
+export type UploadFixJobData = {
+  name: "upload-fix";
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  issues: string[];
+};
+
 /**
  * VRChatへのログイン。
  *
@@ -568,4 +578,5 @@ export type AnyJobData =
   | UploadPrepareJobData
   | UploadExecuteJobData
   | VrchatLoginJobData
+  | UploadFixJobData
   | HistoryRevertJobData;

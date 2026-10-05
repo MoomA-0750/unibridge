@@ -8,7 +8,7 @@ import { config } from "../config.js";
 import { removeExtractedPackage } from "../files/zip-packages.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
-import { runUploadExecute, runUploadPrepare } from "../unity/upload.js";
+import { runUploadExecute, runUploadFix, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
 import { getCurrentProject } from "../projects/manager.js";
 import {
@@ -269,6 +269,7 @@ function logSourceForJob(name: JobName): LogSource {
     case "upload-prepare":
     case "upload-execute":
     case "vrchat-login":
+    case "upload-fix":
       return "upload";
     case "history-revert":
       return "history";
@@ -668,6 +669,28 @@ export function startWorker() {
                 outcome.logExcerpt
                   ? `The upload pre-check failed: ${outcome.logExcerpt}`
                   : "The upload pre-check failed (Unity returned no result)"
+              );
+            }
+            returnValue = outcome.result;
+            break;
+          }
+
+          case "upload-fix": {
+            // 結果（直した問題と残った問題）は GET /api/upload/result/fix で読む
+            const outcome = await runUploadFix(
+              {
+                scenePath: job.data.scenePath,
+                targetId: job.data.targetId,
+                targetPath: job.data.targetPath,
+                issues: job.data.issues,
+              },
+              onLog
+            );
+            if (!outcome.result) {
+              throw new Error(
+                outcome.logExcerpt
+                  ? `The automatic fix failed: ${outcome.logExcerpt}`
+                  : "The automatic fix failed (Unity returned no result)"
               );
             }
             returnValue = outcome.result;

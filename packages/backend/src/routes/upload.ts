@@ -104,6 +104,23 @@ uploadRouter.post("/execute", zValidator("json", executeSchema), async (c) => {
   return c.json({ id: job.id, name: "upload-execute", status: "queued" }, 201);
 });
 
+const fixSchema = z.object({
+  scenePath: z.string().min(1).optional(),
+  targetId: z.string().min(1).optional(),
+  targetPath: z.string().min(1).optional(),
+  issues: z.array(z.string().min(1)).min(1),
+});
+
+/**
+ * SDKの検査で見つかった問題を Auto Fix で直す（Control Panel の Validations 欄の
+ * ボタンと同じ処理）。テクスチャのインポート設定などアセットが書き換わる
+ */
+uploadRouter.post("/fix", zValidator("json", fixSchema), async (c) => {
+  const data = c.req.valid("json");
+  const job = await unityQueue.add("upload-fix", { name: "upload-fix", ...data });
+  return c.json({ id: job.id, name: "upload-fix", status: "queued" }, 201);
+});
+
 /**
  * 直前の結果JSON。
  *
@@ -116,7 +133,8 @@ uploadRouter.get("/result/:phase", (c) => {
     phase !== "prepare" &&
     phase !== "execute" &&
     phase !== "delete-record" &&
-    phase !== "login"
+    phase !== "login" &&
+    phase !== "fix"
   ) {
     return c.json(apiError("unknown_phase", { phase }), 400);
   }

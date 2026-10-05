@@ -800,6 +800,15 @@ export const en: Record<keyof typeof ja, string> = {
   "login.done": "Logged in as {name}. Running the pre-flight check again.",
   "login.failed": "Could not log in: {detail}",
   "login.retry": "Try again",
+  "upload.fix.title": "Problems found by the VRChat SDK checks",
+  "upload.fix.fixable": "(can be fixed automatically)",
+  "upload.fix.button": "Fix automatically ({count})",
+  "upload.fix.running": "Fixing… (about 2 minutes)",
+  "upload.fix.note": "This is the same as “Auto Fix” in the VRChat SDK Control Panel. It changes things such as texture import settings.",
+  "upload.fix.done": "Fixed {count}.",
+  "upload.fix.none_left": "No problems left. Running the pre-flight check again.",
+  "upload.fix.job_failed": "The automatic fix failed",
+  "upload.err.validation_failed": "The VRChat SDK will not build the avatar as it is. Problems that can be fixed automatically can be fixed with the button below; fix the others in the avatar and try again.",
   "upload.err.not_logged_in":
     "This project is not logged in to VRChat (the login is kept per Unity project). Log in below; the pre-flight check runs again afterwards.",
   "upload.err.cannot_publish":
