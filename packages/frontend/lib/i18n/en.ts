@@ -849,6 +849,8 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.err.fallback": "Check the log below.",
   "upload.err.no_result":
     "Unity exited before returning a result. The job log may say why. If a reserved avatar record was left behind, the backend deletes it automatically.",
+  "upload.login_help":
+    "Uploading needs a VRChat login. It is kept per Unity project, so each project asks once. After logging in, the check continues.",
   "upload.err.title_prepare": "The pre-flight check failed",
   "upload.err.title_execute": "The upload failed",
   "upload.err.code_suffix": " ({code})",
@@ -878,7 +880,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.scanning": "Scanning\u2026",
   "upload.scan": "Find in scene",
   "upload.target_help":
-    "Pick which avatar to upload when the scene has more than one (with exactly one it is chosen automatically). \u201cFind in scene\u201d asks Unity for the hierarchy and collects GameObjects with a VRCAvatarDescriptor (about a second if Unity is already running).",
+    "Pick which avatar to upload when the scene has more than one (with exactly one it is chosen automatically). \u201cFind in scene\u201d lists the avatars in the scene.",
   "upload.scanning_hierarchy": "Fetching the hierarchy\u2026",
   "upload.scanned_count": "Avatars found in this scene: {count}",
   "upload.name": "Avatar name",

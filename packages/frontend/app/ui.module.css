@@ -2806,3 +2806,14 @@
   font-size: 13px;
   color: var(--muted);
 }
+
+/* アップロード前のログイン。失敗ではなく最初に1回通る手順なので、赤にしない */
+.uploadLogin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.uploadLogin > span {
+  font-size: 13px;
+}

@@ -70,6 +70,16 @@ export function UploadErrorNotice({
       ? t("upload.err.title_prepare")
       : t("upload.err.title_execute");
 
+  // ★ログインしていないのは失敗ではなく、最初に1回通る手順。赤い「失敗しました」で出さない
+  if (result?.errorCode === "not_logged_in") {
+    return (
+      <div ref={boxRef} className={styles.uploadLogin}>
+        <span>{t("upload.login_help")}</span>
+        <VrchatLoginForm onLoggedIn={onReprepare} />
+      </div>
+    );
+  }
+
   return (
     <div ref={boxRef} className={styles.error} role="alert">
       <span className={styles.errorTitle}>

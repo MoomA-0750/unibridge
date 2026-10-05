@@ -904,6 +904,8 @@ export const ja = {
   "upload.err.fallback": "下のログを確認してください。",
   "upload.err.no_result":
     "Unityが結果を返す前に終了しました。ジョブのログに理由が出ていることがあります。採番済みのアバターレコードが残っていた場合はbackendが自動で削除します。",
+  "upload.login_help":
+    "アップロードには VRChat へのログインが要ります。ログインは Unity のプロジェクトごとに残るので、プロジェクトごとに1回だけ聞きます。ログインすると確認を続けます。",
   "upload.err.title_prepare": "アップロードの下調べに失敗しました",
   "upload.err.title_execute": "アップロードに失敗しました",
   "upload.err.code_suffix": "（{code}）",
@@ -934,7 +936,7 @@ export const ja = {
   "upload.scanning": "検出中…",
   "upload.scan": "シーンから探す",
   "upload.target_help":
-    "シーンにアバターが複数ある場合はここで選びます（1体だけなら自動で選ばれます）。「シーンから探す」はUnityにHierarchyを出させてVRCAvatarDescriptorを持つGameObjectを拾います（常駐中なら1秒ほど）。",
+    "シーンにアバターが複数ある場合はここで選びます（1体だけなら自動で選ばれます）。「シーンから探す」でシーンの中のアバターを並べます。",
   "upload.scanning_hierarchy": "Hierarchyを取得しています…",
   "upload.scanned_count": "このシーンで見つかったアバター: {count}体",
   "upload.name": "アバター名",
