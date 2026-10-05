@@ -1,7 +1,5 @@
-import { config } from "../config.js";
 import { CodedError } from "../api-errors.js";
 import { isSpawnedUnityRunning } from "./process.js";
-import { getDaemonStatus, getWantedMode } from "./daemon.js";
 
 // ---------------------------------------------------------------------------
 // `EditorWindow` を扱える状態かどうかの門（L3）
@@ -15,13 +13,8 @@ import { getDaemonStatus, getWantedMode } from "./daemon.js";
 // ---------------------------------------------------------------------------
 
 export function requireWindowsUsable(): void {
-  // モードは常駐単位（daemon.ts の wantedMode）。設定がbatchなら、今の常駐が
-  // たまたまGUIでも次のリクエストで batch に戻される。設定を見るのが正しい
-  if (getWantedMode() !== "gui") {
-    throw new CodedError("editor_window_not_gui", {
-      mode: getDaemonStatus().mode ?? getWantedMode(),
-    });
-  }
+  // batch でも窓は扱える（本物の窓は作らず、Unity 側が画面なしの「仮の窓」で描く。
+  // UnibridgeVirtualWindows.cs）。扱えない場合（Harmony が無い等）は Unity 側が理由を返す
 
   // `requiresGui` のジョブ（アップロード）は常駐を落として自前のUnityを起動する。
   // その間は窓が存在しない。ここで断らないと、ロックファイルを掴まれた状態で

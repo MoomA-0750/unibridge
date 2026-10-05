@@ -62,6 +62,13 @@ public static partial class UnibridgeTools
         public string align = "";
         public string color = "";
         public bool wordWrap;
+        /// <summary>
+        /// 絵（アイコン・サムネイル）を画像にしたもの（data URL）。batch の仮の窓には撮った絵が
+        /// 無いので、テクスチャから直接作る。GUI の窓では空（ブラウザは撮った絵から切り抜く）
+        /// </summary>
+        public string imageData = "";
+        /// <summary>描くのに使ったテクスチャ（JSON には出さない）</summary>
+        [NonSerialized] public Texture texture;
     }
 
     [Serializable]
@@ -78,6 +85,36 @@ public static partial class UnibridgeTools
     private static string imguiPatchError;
     private static Func<Rect, Rect> imguiUnclip;
     private static Func<Rect> imguiVisibleRect;
+
+    // Harmony（リフレクションで使う）。仮の窓（UnibridgeVirtualWindows.cs）も同じものを使う
+    private static object imguiHarmony;
+    private static MethodInfo imguiHarmonyPatch;
+    private static Type imguiHarmonyMethodType;
+
+    /// <summary>
+    /// 画面なしで描いている深さ（batch の仮の窓）。0 でない間は、記録だけ取って
+    /// 実際の描画は飛ばす（描く先が無く、描くと Vulkan が落ちる）
+    /// </summary>
+    private static int imguiHeadlessDepth;
+
+    /// <summary>画面なしで描くときの、最上位の切り抜きの右端・下端と、入れ物の大きさ（UnibridgeVirtualWindows.cs）</summary>
+    private static float imguiHeadlessStaleRight, imguiHeadlessStaleBottom;
+    private static Vector2 imguiHeadlessAreaSize;
+
+    /// <summary>
+    /// prefix を1つ差す。prefix は UnibridgeTools の static メソッド名で渡す。
+    /// 引数名は元のメソッドと一致させること（Harmony は名前で渡す）
+    /// </summary>
+    private static void PatchPrefix(MethodBase original, string prefixName)
+    {
+        if (original == null) throw new Exception($"patch target for {prefixName} not found");
+        MethodInfo prefix = typeof(UnibridgeTools).GetMethod(prefixName, BindingFlags.Static | BindingFlags.NonPublic);
+        object hm = Activator.CreateInstance(imguiHarmonyMethodType, prefix);
+        object[] args = new object[imguiHarmonyPatch.GetParameters().Length];
+        args[0] = original;
+        args[1] = hm;
+        imguiHarmonyPatch.Invoke(imguiHarmony, args);
+    }
 
     /// <summary>
     /// 描画関数に記録用の prefix を差す（プロセスで1回）。失敗したら理由を返す。
@@ -108,7 +145,8 @@ public static partial class UnibridgeTools
             if (harmonyType == null || harmonyMethodType == null)
                 return imguiPatchError = "Harmony (0Harmony) is not loaded in this project";
 
-            object harmony = Activator.CreateInstance(harmonyType, "unibridge.imgui-record");
+            imguiHarmony = Activator.CreateInstance(harmonyType, "unibridge.imgui-record");
+            imguiHarmonyMethodType = harmonyMethodType;
             MethodInfo patch = null;
             foreach (MethodInfo m in harmonyType.GetMethods())
             {
@@ -120,6 +158,7 @@ public static partial class UnibridgeTools
                 }
             }
             if (patch == null) return imguiPatchError = "Harmony.Patch not found";
+            imguiHarmonyPatch = patch;
 
             const BindingFlags inst = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
             MethodInfo drawSink = null, textSink = null, prefixSink = null;
@@ -147,12 +186,7 @@ public static partial class UnibridgeTools
             foreach (var (original, prefixName) in targets)
             {
                 if (original == null) return imguiPatchError = $"GUIStyle method for {prefixName} not found";
-                MethodInfo prefix = typeof(UnibridgeTools).GetMethod(prefixName, BindingFlags.Static | BindingFlags.NonPublic);
-                object hm = Activator.CreateInstance(harmonyMethodType, prefix);
-                object[] args = new object[patch.GetParameters().Length];
-                args[0] = original;
-                args[1] = hm;
-                patch.Invoke(harmony, args);
+                PatchPrefix(original, prefixName);
             }
             imguiPatched = true;
             return null;
@@ -184,37 +218,42 @@ public static partial class UnibridgeTools
 
     // --- prefix（引数名は元のメソッドと一致させること。Harmony は名前で渡す）---
 
-    private static void ImguiDrawPrefix(GUIStyle __instance, Rect position, GUIContent content, int controlId,
+    // prefix は bool を返す。false で元の描画を飛ばす（画面なしで描いている間だけ）
+
+    private static bool ImguiDrawPrefix(GUIStyle __instance, Rect position, GUIContent content, int controlId,
                                         bool isHover, bool isActive, bool on, bool hasKeyboardFocus)
     {
-        if (!imguiRecording) return;
-        Record(__instance, position, content, "draw", controlId, on, isHover, isActive, hasKeyboardFocus);
+        if (imguiRecording) Record(__instance, position, content, "draw", controlId, on, isHover, isActive, hasKeyboardFocus);
+        return imguiHeadlessDepth == 0;
     }
 
     /// <summary>
     /// GUI.DrawTexture。位置だけ残し、ブラウザは撮った絵から同じ範囲を切り抜いて埋める。
     /// 白いテクスチャ（EditorGUI.DrawRect の単色の矩形・枠線）は背景なので拾わない
     /// </summary>
-    private static void ImguiTexturePrefix(Rect position, Texture image, Vector4 borderWidths)
+    private static bool ImguiTexturePrefix(Rect position, Texture image, Vector4 borderWidths)
     {
-        if (!imguiRecording || image == null) return;
-        if (image == Texture2D.whiteTexture || image == EditorGUIUtility.whiteTexture) return;
-        if (borderWidths != Vector4.zero) return;
-        Record(GUIStyle.none, position, new GUIContent(image), "texture", 0, false, false, false, false);
+        if (imguiRecording && image != null
+            && image != Texture2D.whiteTexture && image != EditorGUIUtility.whiteTexture
+            && borderWidths == Vector4.zero)
+        {
+            Record(GUIStyle.none, position, new GUIContent(image), "texture", 0, false, false, false, false);
+        }
+        return imguiHeadlessDepth == 0;
     }
 
     /// <summary>EditorGUI.PrefixLabel（欄の左のラベル）はこちらを通る</summary>
-    private static void ImguiPrefixLabelPrefix(GUIStyle __instance, Rect position, GUIContent content, int controlID)
+    private static bool ImguiPrefixLabelPrefix(GUIStyle __instance, Rect position, GUIContent content, int controlID)
     {
-        if (!imguiRecording) return;
-        Record(__instance, position, content, "prefix", controlID, false, false, false, false);
+        if (imguiRecording) Record(__instance, position, content, "prefix", controlID, false, false, false, false);
+        return imguiHeadlessDepth == 0;
     }
 
-    private static void ImguiTextPrefix(GUIStyle __instance, Rect position, GUIContent content,
+    private static bool ImguiTextPrefix(GUIStyle __instance, Rect position, GUIContent content,
                                         bool isActive, bool hasKeyboardFocus)
     {
-        if (!imguiRecording) return;
-        Record(__instance, position, content, "text", 0, false, false, isActive, hasKeyboardFocus);
+        if (imguiRecording) Record(__instance, position, content, "text", 0, false, false, isActive, hasKeyboardFocus);
+        return imguiHeadlessDepth == 0;
     }
 
     /// <summary>
@@ -243,6 +282,7 @@ public static partial class UnibridgeTools
 
             string kind = null, text = null;
             bool on = false;
+            Texture tex = null;
             switch (ve)
             {
                 case Foldout f: kind = "uie-foldout"; text = f.text; on = f.value; break;
@@ -252,9 +292,20 @@ public static partial class UnibridgeTools
                 case Button bt:
                     // 文字の無いボタンは絵（アイコン）のボタン。絵は撮った画像から切り抜く
                     kind = "uie-button"; text = bt.text;
-                    if (string.IsNullOrEmpty(text)) { kind = "uie-iconbutton"; text = bt.tooltip ?? ""; }
+                    // 文字を子の Label に持つボタンもある（アイコン＋文字）
+                    if (string.IsNullOrEmpty(text)) text = bt.Q<Label>()?.text;
+                    if (string.IsNullOrEmpty(text))
+                    {
+                        kind = "uie-iconbutton"; text = bt.tooltip ?? "";
+                        tex = bt.resolvedStyle.backgroundImage.texture
+                              ?? bt.Q<Image>()?.image
+                              ?? (Texture)bt.Q<VisualElement>(null, "unity-image")?.resolvedStyle.backgroundImage.texture;
+                        if (tex == null)
+                            foreach (VisualElement child in bt.Children())
+                                if ((tex = child.resolvedStyle.backgroundImage.texture) != null) break;
+                    }
                     break;
-                case Image _: kind = "uie-image"; break;
+                case Image img: kind = "uie-image"; tex = img.image; break;
                 // スライダーは値の幅が分からないので、絵を切り抜いて置き、押した点・
                 // なぞった跡をそのまま送る（ブラウザ側の "region"）。ラベルは別に拾う
                 case BaseSlider<float> _:
@@ -277,6 +328,7 @@ public static partial class UnibridgeTools
                     align = ve.resolvedStyle.unityTextAlign.ToString(),
                     color = "#" + ColorUtility.ToHtmlStringRGBA(c),
                     wordWrap = ve.resolvedStyle.whiteSpace == WhiteSpace.Normal,
+                    texture = tex ?? ve.resolvedStyle.backgroundImage.texture,
                 });
                 if (kind != "uie-foldout") return; // 中の Label を二重に拾わない
             }
@@ -296,6 +348,14 @@ public static partial class UnibridgeTools
 
             Rect r = imguiUnclip(rect);
             Rect clip = imguiUnclip(imguiVisibleRect());
+            if (imguiHeadlessDepth > 0)
+            {
+                // 最上位の切り抜きの固定の端で切れているなら、入れ物の端まで広げる
+                if (clip.xMax >= imguiHeadlessStaleRight - 0.5f && imguiHeadlessStaleRight < imguiHeadlessAreaSize.x)
+                    clip.xMax = imguiHeadlessAreaSize.x;
+                if (clip.yMax >= imguiHeadlessStaleBottom - 0.5f && imguiHeadlessStaleBottom < imguiHeadlessAreaSize.y)
+                    clip.yMax = imguiHeadlessAreaSize.y;
+            }
             // 見えている範囲と重ならないもの（スクロールの外）は描かれないので拾わない
             if (r.xMax <= clip.xMin || r.xMin >= clip.xMax || r.yMax <= clip.yMin || r.yMin >= clip.yMax) return;
 
@@ -322,6 +382,7 @@ public static partial class UnibridgeTools
                 align = style.alignment.ToString(),
                 color = "#" + ColorUtility.ToHtmlStringRGBA(c),
                 wordWrap = style.wordWrap,
+                texture = content?.image,
             });
         }
         catch

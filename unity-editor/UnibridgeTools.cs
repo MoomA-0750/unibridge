@@ -4095,6 +4095,15 @@ public static partial class UnibridgeTools
     {
         if (daemonListener != null) return;
 
+        // batch では、ツールが窓を開こうとすると常駐ごと落ちる。先に仮の窓の仕組みを差し込む
+        // （ドメインリロードで差し込みは消えるので、待ち受けをやり直すここで毎回）
+        if (Application.isBatchMode)
+        {
+            string virtualErr = EnsureVirtualWindows();
+            if (virtualErr != null)
+                Debug.LogWarning($"[UnibridgeDaemon] 仮の窓を使えません（ツールの窓は GUI モードでだけ扱えます）: {virtualErr}");
+        }
+
         try
         {
             daemonListener = new TcpListener(IPAddress.Loopback, port);

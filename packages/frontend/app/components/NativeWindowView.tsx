@@ -109,9 +109,14 @@ function Region({
       className={styles.nativeEl}
       style={{
         ...box,
-        backgroundImage: `url(${shot.url})`,
-        backgroundPosition: `${-element.x}px ${-element.y}px`,
-        backgroundSize: `${meta.width}px ${meta.height}px`,
+        ...(meta.isVirtual
+          ? // 仮の窓には撮った絵が無い。スライダーの溝だけを描く（押した点はそのまま送る）
+            { borderTop: "2px solid var(--border-strong)", marginTop: 0, backgroundClip: "content-box" }
+          : {
+              backgroundImage: `url(${shot.url})`,
+              backgroundPosition: `${-element.x}px ${-element.y}px`,
+              backgroundSize: `${meta.width}px ${meta.height}px`,
+            }),
         cursor: canPress ? "pointer" : "default",
         touchAction: "none",
       }}
@@ -140,6 +145,29 @@ function Region({
       }}
     />
   );
+}
+
+/**
+ * 絵の置き方。Unity がテクスチャから作った画像があればそれを、無ければ撮った絵から
+ * 同じ場所を切り抜く。仮の窓（撮った絵が無い）で画像も無ければ何も置かない
+ */
+function pictureStyle(e: EditorWindowElement, shot: EditorWindowShot): React.CSSProperties {
+  if (e.imageData) {
+    return {
+      backgroundImage: `url(${e.imageData})`,
+      backgroundSize: "contain",
+      backgroundPosition: "center",
+      backgroundRepeat: "no-repeat",
+    };
+  }
+  const meta = shot.meta;
+  if (!meta || meta.isVirtual) return {};
+  return {
+    // 撮った絵から同じ場所を切り抜く（画素と点の比は pixelsPerPoint）
+    backgroundImage: `url(${shot.url})`,
+    backgroundPosition: `${-e.x}px ${-e.y}px`,
+    backgroundSize: `${meta.width}px ${meta.height}px`,
+  };
 }
 
 /** スクロールの外にはみ出した分を切る（見えている範囲は Unity が返す） */
@@ -326,13 +354,7 @@ export function NativeWindowView({
                   key={key}
                   aria-hidden
                   className={styles.nativeEl}
-                  style={{
-                    ...box,
-                    // 撮った絵から同じ場所を切り抜く（画素と点の比は pixelsPerPoint）
-                    backgroundImage: `url(${shot.url})`,
-                    backgroundPosition: `${-e.x}px ${-e.y}px`,
-                    backgroundSize: `${meta.width}px ${meta.height}px`,
-                  }}
+                  style={{ ...box, ...pictureStyle(e, shot) }}
                   onClick={() => canPress && onPress(click(e))}
                 />
               );

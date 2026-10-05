@@ -73,6 +73,9 @@ public static partial class UnibridgeTools
     /// </summary>
     private static object WindowParentOf(EditorWindow w, out string kind)
     {
+        // batch の仮の窓。本物の親は無いが、画面なしで描いて押せる
+        if (IsVirtualWindow(w)) { kind = "Virtual"; return w; }
+
         FieldInfo fi = typeof(EditorWindow).GetField(
             "m_Parent", BindingFlags.Instance | BindingFlags.NonPublic);
         if (fi == null)
@@ -98,7 +101,7 @@ public static partial class UnibridgeTools
     /// </summary>
     private static bool WindowCapturable(string parentKind)
     {
-        return parentKind == "HostView";
+        return parentKind == "HostView" || parentKind == "Virtual";
     }
 
     private static MethodInfo WindowGrabMethod(object parent)
@@ -128,7 +131,10 @@ public static partial class UnibridgeTools
     private static bool RequireWindowMode()
     {
         if (!Application.isBatchMode) return true;
-        Debug.LogError($"{WindowTag} batchmodeの常駐ではEditorWindowを扱えません"
+        // batch では本物の窓を作らず、仮の窓（UnibridgeVirtualWindows.cs）で扱う
+        string err = EnsureVirtualWindows();
+        if (err == null) return true;
+        Debug.LogError($"{WindowTag} batchmodeの常駐ではEditorWindowを扱えません（{err}）"
                        + "（GUIモードで起動し直してください）");
         return false;
     }
@@ -268,6 +274,15 @@ public static partial class UnibridgeTools
 
             w.ShowUtility();
 
+            if (IsVirtualWindow(w))
+            {
+                // 仮の窓には本物の窓が無い。大きさだけを仮の窓の大きさとして使う
+                Vector2 size = VirtualSize(w);
+                virtualSizes[w.GetInstanceID()] = new Vector2(FloatArg("-width", size.x), FloatArg("-height", size.y));
+                HostVirtualWindow(w);
+            }
+            else
+            {
             // 位置と大きさは呼ぶ側が決められる（省略時はUnityの既定のまま）。
             // ★これは「頼んだ値」であって確定値ではない。**確定値は毎回のキャプチャが返す**（F29-6）
             Rect r = w.position;
@@ -276,6 +291,7 @@ public static partial class UnibridgeTools
             float width = FloatArg("-width", r.width);
             float height = FloatArg("-height", r.height);
             w.position = new Rect(x, y, width, height);
+            }
 
             // 開いた直後の1枚目は真っ白になる（F29-6）。ここで一度描かせておく
             w.Repaint();
@@ -404,6 +420,13 @@ public static partial class UnibridgeTools
             if (parent == null)
                 throw new Exception("撮影できません（親を読めませんでした）");
 
+            if (kind == "Virtual")
+            {
+                CaptureVirtualWindow(w, id, outPath);
+                Done(0);
+                return;
+            }
+
             MethodInfo grab = WindowGrabMethod(parent);
             if (grab == null)
             {
@@ -498,6 +521,58 @@ public static partial class UnibridgeTools
             return;
         }
         Done(0);
+    }
+
+    /// <summary>
+    /// 仮の窓（batch）を「撮る」。絵は無いので、描いた要素の一覧だけを返す。
+    /// 画像のファイルは 1x1 の空の PNG を置く（受け取る側の形をそろえるため）
+    /// </summary>
+    private static void CaptureVirtualWindow(EditorWindow w, int id, string outPath)
+    {
+        string elementsOut = GetArg("-elementsOut");
+        ImguiElement[] elements = RecordVirtualWindow(w);
+        Vector2 size = VirtualSize(w);
+
+        var blank = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        blank.SetPixel(0, 0, new Color(0, 0, 0, 0));
+        blank.Apply();
+        byte[] png = blank.EncodeToPNG();
+        UnityEngine.Object.DestroyImmediate(blank);
+        Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+        File.WriteAllBytes(outPath, png);
+
+        if (!string.IsNullOrEmpty(elementsOut))
+        {
+            File.WriteAllText(elementsOut, JsonUtility.ToJson(new ImguiElementList
+            {
+                ok = true,
+                elements = elements,
+            }));
+        }
+
+        var meta = new WindowCaptureMeta
+        {
+            ok = true,
+            generation = WindowGeneration,
+            id = id,
+            type = w.GetType().FullName,
+            title = w.titleContent != null ? w.titleContent.text : "",
+            parentKind = "Virtual",
+            widthPx = Mathf.RoundToInt(size.x),
+            heightPx = Mathf.RoundToInt(size.y),
+            pixelsPerPoint = 1,
+            x = 0,
+            y = 0,
+            width = size.x,
+            height = size.y,
+            hash = WindowHash(System.Text.Encoding.UTF8.GetBytes(string.Join("|", elements.Select(e => $"{e.style}:{e.text}:{e.on}:{e.x}:{e.y}")))),
+            colors = 2,
+            blank = elements.Length == 0,
+            attempts = 1,
+            bytes = png.Length,
+            isVirtual = true,
+        };
+        Debug.Log($"{WindowTag} capture {JsonUtility.ToJson(meta)}");
     }
 
     /// <summary>
@@ -891,7 +966,7 @@ public static partial class UnibridgeTools
                 bool got;
                 try
                 {
-                    got = w.SendEvent(e);
+                    got = IsVirtualWindow(w) ? VirtualSendEvent(w, e) : w.SendEvent(e);
                 }
                 catch (Exception ex)
                 {
@@ -1126,6 +1201,8 @@ public static partial class UnibridgeTools
         public bool blank;
         public int attempts;
         public int bytes;
+        /// <summary>batch の仮の窓。絵は無く、要素の一覧だけで描く</summary>
+        public bool isVirtual;
     }
 
     /// <summary>

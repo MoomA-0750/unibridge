@@ -461,6 +461,11 @@ export type EditorWindowCatalog = {
 /** キャプチャに付いてくるメタ（HTTPヘッダ `X-Editor-Window`） */
 export type EditorWindowCaptureMeta = {
   ok: boolean;
+  /**
+   * batch の仮の窓（本物の窓は作らず、Unity が画面なしで描いたもの）。絵は無いので、
+   * 要素の一覧だけで描く（「画像で表示」は出さない）
+   */
+  isVirtual?: boolean;
   /** 入力（L3-c）はこれを必須で受け取り、一致しなければ拒否する */
   generation: string;
   id: number;
@@ -530,6 +535,11 @@ export type EditorWindowElement = {
   align: string;
   color: string;
   wordWrap: boolean;
+  /**
+   * 絵（アイコン・サムネイル）を画像にしたもの（data URL）。仮の窓では撮った絵が無いので
+   * Unity がテクスチャから作る。空ならブラウザは撮った絵から切り抜く
+   */
+  imageData?: string;
 };
 
 /**

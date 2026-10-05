@@ -788,7 +788,7 @@ export function EditorWindowsPanel() {
       )}
       {shot && (
         <div className={styles.editorWindowShot}>
-          {shot.elements && shot.meta && (
+          {shot.elements && shot.meta && !shot.meta.isVirtual && (
             <div className={styles.menuItemBadges}>
               <button
                 type="button"
@@ -808,7 +808,7 @@ export function EditorWindowsPanel() {
               </button>
             </div>
           )}
-          {shot.elements && shot.meta && view === "native" ? (
+          {shot.elements && shot.meta && (view === "native" || shot.meta.isVirtual) ? (
             <NativeWindowView
               shot={shot}
               elements={shot.elements}

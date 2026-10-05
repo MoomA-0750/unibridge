@@ -1107,7 +1107,7 @@ export const ja = {
     "比較する控えがありません（プロジェクトがgit管理外か、GUIで起動する前の状態を控えられませんでした）。書き換わっても気づく手段がない状態です",
   "editor_windows.gui_writes_other_project":
     "控えを取った時とは別のプロジェクトを開いています。比較できません",
-  "editor_windows.mode_batch": "いまは窓を扱えないモードです。窓を撮ったり押したりするには、GUIモードで開き直します",
+  "editor_windows.mode_batch": "通常のモードです。ツールの窓はこのまま開いて操作できます。うまく表示されない窓は、GUIモードで開き直すと扱えることがあります",
   "editor_windows.mode_gui": "GUIモードです。窓を撮ったり押したりできます",
   "editor_windows.mode_to_gui": "GUIモードで開き直す",
   "editor_windows.mode_to_batch": "通常のモードに戻す",
