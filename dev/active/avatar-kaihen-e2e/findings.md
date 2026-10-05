@@ -238,3 +238,33 @@ Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / 
 - 残る課題: UI Toolkit の部品への入力（panel にポインタのイベントを送る）、ツールのモーダル（`ShowModal` は呼び出し元を
   待たせる前提。batch では入れ子でこちらの要求を回しながら閉じるまで待つ必要がある）、`EditorUtility.DisplayDialog`
   （batch では即座に既定の答えを返す＝確認が勝手に通る危険）、窓の `OnGUI`（純粋な IMGUI の窓）
+
+## batch のまま FaceEmo を最後まで（2026-10-05 夜。仮の窓の仕上げ）
+
+FaceEmo の起動 → プリセットの追加（確認ダイアログ）→ 一覧のチェック → Apply（確認3つ）を、batch のまま
+WebUI から通せた（画面からは起動・プリセット追加・ダイアログの Add/Cancel を目で確認）。
+
+- **E58** ★窓が無いと、エンジン本体の「マウスの絶対位置」は (0,0) から動かない（入れる口も無い）。切り抜きは
+  その点を含むときだけ有効で、無効の中ではマウスのイベントが Ignore になる。さらに切り抜きの座標の付け替え
+  （`GUIClip.Clip`/`Unclip`）も素通しになる。結果、スクロール領域の中と後ろの部品が押せなかった。
+  **親の切り抜きに「押す点を (0,0) に移す」平行移動を描画と入力の両方に入れる**
+  （`Internal_PushParentClip(render, input, rect)`）と、エンジンが各切り抜きで正しく計算する。
+  マウスや Ignore をこちらで書き換える案は、Event.type がエンジン側で Ignore を返すので効かなかった
+- **E59** 仮の窓には入れ物（`m_Parent`）が無く、`EditorWindow.Close` が例外で窓が残る（ダイアログの OK が効かない）。
+  横取りして壊す。**描いている途中で壊すと** "the GUIStateObj is deleted" になるので描き終わってから
+- **E60** GUILayout の群は `Stack` の派生（`GenericStack`）。`Clone()` は素の Stack を返し、入れ子のモーダルの後に
+  戻せなかった。同じ型で複製する
+- **E61** ★`GUILayout.BeginArea` は Layout のとき**幅0の群**を作る。その中で `GUIClip.visibleRect` を読む部品
+  （TreeView の行の幅）が幅1で組まれ、FaceEmo のパターン一覧が行の中身を描かなかった（FaceEmo の「初期配置の回避策」が
+  未初期化のまま止まる）。IMGUIContainer と同じく**入れ物ごとの LayoutCache ＋ `LayoutFromContainer`** で組む
+- **E62** テキスト欄の「編集中か」（`RecycledTextEditor.IsEditingControl`）は `GUIView.current.hasFocus` を読む。
+  窓が無いと null で例外になり、欄を押したあと Inspector の見出しが消えた。画面なしの間は差し替える
+- **E63** ★ツールは描くたびに UI Toolkit 側の大きさを変えることがあり、撮った直後でも Unity の更新の合間に配置が動く
+  （FaceEmo を開いた直後の1枚目と2枚目で Add が 33 ずれ、画面から押すと空振りした）。**押すときに部品の目印
+  （種類・文字・位置）を送り、Unity 側で今の配置の同じ部品に合わせて点をずらす**。見当たらなければ押さない
+- **E64** Node の fetch（undici）は応答のヘッダを**5分**しか待たない。設定のタイムアウト（11分）より先に
+  "fetch failed" で切れ、常駐まで止めていた（窓から重い処理を走らせたとき）。常駐への要求は http で送る
+- **E65** ツールが窓の幅より広く組むことがある（FaceEmo は幅1000の窓に 1047 まで）。仮の窓は大きさを変えられない
+  ので、画面ではみ出した部品まで含めて縮める
+- 未対応: `EditorUtility.DisplayDialog` は横取りして仮の窓で出す（試験用メニューで Yes/No が正しく返るのを確認）が、
+  FaceEmo 以外のツールでは未確認。FaceEmo の「新規 Clip を作る」（ネイティブの保存ダイアログ）は batch でも未対応
