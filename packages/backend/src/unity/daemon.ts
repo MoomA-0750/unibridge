@@ -2,6 +2,7 @@ import { execFileSync, spawn } from "child_process";
 import crypto from "crypto";
 import { CodedError } from "../api-errors";
 import fs from "fs";
+import http from "http";
 import net from "net";
 import os from "os";
 import path from "path";
@@ -273,19 +274,46 @@ function findFreePort(): Promise<number> {
 // 常駐へのHTTPリクエスト
 // ---------------------------------------------------------------------------
 
+// ★fetch ではなく http で送る。fetch（Node 内蔵の undici）は応答のヘッダを**5分**しか
+//   待たず、こちらのタイムアウト（requestTimeoutMs は11分）より先に "fetch failed" で
+//   切れていた。ツールの窓のボタンから重い処理が走ると（FaceEmo の Apply）、Unity 側では
+//   まだ動いているのに失敗扱いになり、常駐まで止めていた
 async function requestDaemon<T>(
   port: number,
   endpoint: string,
   body: unknown,
   timeoutMs: number
 ): Promise<T> {
-  const res = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body ?? {}),
-    signal: AbortSignal.timeout(timeoutMs),
+  const payload = JSON.stringify(body ?? {});
+  return await new Promise<T>((resolve, reject) => {
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port,
+        path: endpoint,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(payload),
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as T);
+          } catch (e) {
+            reject(e);
+          }
+        });
+        res.on("error", reject);
+      }
+    );
+    req.on("error", reject);
+    req.end(payload);
   });
-  return (await res.json()) as T;
 }
 
 /**
