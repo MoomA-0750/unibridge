@@ -105,8 +105,6 @@ function useHierarchyState() {
   const [prefabs, setPrefabs] = useState<PrefabEntry[]>([]);
   const [selectedPrefab, setSelectedPrefab] = useState("");
   const [roots, setRoots] = useState<GameObjectNode[] | null>(null);
-  /** 控え（前に読んだ木）が無かった。開いたときに自動で読むかの判断に使う */
-  const [hierarchyMissing, setHierarchyMissing] = useState(false);
   // 実際にダンプされた対象（ドロップダウンの現在値と食い違うことがあるため
   // 別管理にしている。タスク2で発見したバグ: dumpedScenePathを使わず
   // ドロップダウンの値をそのまま使うと、ページ再読み込み直後などに
@@ -267,11 +265,9 @@ function useHierarchyState() {
     try {
       const res = await fetchHierarchy();
       applyHierarchy(res);
-      setHierarchyMissing(false);
       return { scenePath: res.scenePath || null, prefabPath: res.prefabPath || null };
     } catch {
       // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
-      setHierarchyMissing(true);
       setRoots(null);
       setRemovedGameObjects([]);
       setRemovedComponents([]);
@@ -1090,18 +1086,20 @@ function useHierarchyState() {
     setDeleteConfirming(false);
     clearUnsavedEditBlocks();
   };
-  // ★開いたときに控えが無ければ、そのまま読みに行く（以前は「Refresh を押して」と出るだけで、
-  //   新しいプロジェクトを開くと毎回押させていた）。1回だけ。ツリーが見えているときしか
-  //   ensureLoaded は呼ばれないので、Hierarchy を閉じているレイアウトでは Unity を起こさない
+  // ★開いたら1回だけ、Unity から読み直す。控え（前回読んだ木）はすぐ見せるが、
+  //   ほかのタブや Unity の窓で変えたあとだと古い（名前を戻したのに前の名前が出ていた）。
+  //   控えが無いときは「Refresh を押して」と出るだけで、新しいプロジェクトでは毎回押させていた。
+  //   ツリーが見えているときしか ensureLoaded は呼ばれないので、Hierarchy を閉じている
+  //   レイアウトでは Unity を起こさない
   const firstDumpTriedRef = useRef(false);
   useEffect(() => {
     if (!loadedRef.current || firstDumpTriedRef.current) return;
-    if (!hierarchyMissing || running || assetType !== "scene" || !scenesLoaded || !selectedScene) {
+    if (running || assetType !== "scene" || !scenesLoaded || !selectedScene) {
       return;
     }
+    // 予約は取り消さない（描き直しのたびに取り消すと、二度と読まれないことがある）
     firstDumpTriedRef.current = true;
-    const timer = window.setTimeout(() => void refresh(), 0);
-    return () => window.clearTimeout(timer);
+    window.setTimeout(() => void refresh(), 0);
   });
 
   // ★Unity の窓を直接操作したら、少し待ってツリーと選択中の Inspector を取り直す

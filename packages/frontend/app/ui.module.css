@@ -2775,6 +2775,9 @@
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
+  /* ★Unity は見出しの文字を枠の外まで描く（枠は矢印と少しの幅しか無いことがある）。
+     切ると「Applying Facial Expression I…」のように読めなかった */
+  overflow: visible;
 }
 
 .nativeButton {

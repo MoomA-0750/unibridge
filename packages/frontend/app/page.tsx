@@ -29,11 +29,14 @@ const DockviewShell = dynamic(
 export default function Home() {
   const t = useT();
   const [current, setCurrent] = useState<Project | null>(null);
+  // 一覧を読み終えたか。★読む前に「選ばれていません」と出していた（選んであるのに数秒そう見えた）
+  const [known, setKnown] = useState(false);
 
   // DockviewShell配下の各パネルはportal経由でマウントされるが、
   // Reactのcontextはportal境界を越えて伝播するのでここから配れる
   const setCurrentStable = useCallback((p: Project | null) => {
     setCurrent(p);
+    setKnown(true);
   }, []);
 
   return (
@@ -52,9 +55,9 @@ export default function Home() {
                 <>
                   {t("header.current")} <strong>{current.name}</strong>
                 </>
-              ) : (
+              ) : known ? (
                 t("header.no_project")
-              )}
+              ) : null}
             </span>
           </AppHeader>
 
