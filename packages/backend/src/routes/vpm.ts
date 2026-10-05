@@ -32,7 +32,7 @@ import {
 } from "../vpm/vrcget.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { stopWatcher, startWatcher } from "../projects/watcher.js";
-import { stopUnityDaemon } from "../unity/process.js";
+import { stopUnityDaemonSaving } from "../unity/daemon.js";
 
 export const vpmRouter = new Hono();
 
@@ -86,7 +86,8 @@ async function withWatcherPaused<T>(
   await stopWatcher();
   // vrc-getはPackages配下を丸ごと書き換える。常駐Unityが抱えている
   // AssetDatabaseは古くなるので落としておく（write系はすべてここを通る）
-  await stopUnityDaemon("VPMでパッケージ構成が変わるため");
+  // 書き換える前なので、未保存のシーンは保存してから止める（黙って消えていた）
+  await stopUnityDaemonSaving("VPMでパッケージ構成が変わるため");
   try {
     return await fn();
   } finally {

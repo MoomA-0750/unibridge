@@ -17,7 +17,8 @@ import { readProjectMeta } from "../projects/meta.js";
 import { watchEmitter, getWatchedProject, type WatchEvent } from "../projects/watcher.js";
 import { unityQueue } from "../jobs/queue.js";
 import { pushLog } from "../logs/bus.js";
-import { killUnity, stopUnityDaemon } from "../unity/process.js";
+import { killUnity } from "../unity/process.js";
+import { stopUnityDaemonSaving } from "../unity/daemon.js";
 
 export const projectsRouter = new Hono();
 
@@ -65,7 +66,8 @@ projectsRouter.put(
       // 「別のプロジェクトを選んだ」という明確な合図はここで拾う。
       const previous = getCurrentProject();
       if (previous && previous.id !== id) {
-        await stopUnityDaemon("別のプロジェクトが選ばれたため");
+        // 未保存のシーンは保存してから止める（黙って消えていた）
+        await stopUnityDaemonSaving("別のプロジェクトが選ばれたため");
       }
 
       const project = setCurrentProject(id);

@@ -5,7 +5,7 @@ import { spawn } from "child_process";
 import { CodedError } from "../api-errors.js";
 import { config } from "../config.js";
 import { graphicsApiArg } from "../unity/graphics.js";
-import { stopUnityDaemon } from "../unity/daemon.js";
+import { stopUnityDaemonSaving } from "../unity/daemon.js";
 import { vrcgetInstall } from "../vpm/vrcget.js";
 import { describeSyncResult, syncEditorScripts } from "./editor-scripts.js";
 
@@ -198,7 +198,8 @@ export async function createProject(
     throw new CodedError("project_dir_exists", { name });
   }
 
-  await stopUnityDaemon("プロジェクトを新規作成するため");
+  // 開いているプロジェクトの未保存のシーンは保存してから止める（黙って消えていた）
+  await stopUnityDaemonSaving("プロジェクトを新規作成するため");
 
   onLog?.(`[Create] ${dest} に空のUnityプロジェクトを作ります（初回は数分かかります）`);
   const startedAt = Date.now();

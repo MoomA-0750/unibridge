@@ -619,10 +619,7 @@ function scheduleIdleShutdown(): void {
   const idleMs =
     daemon.mode === "gui" ? config.unityDaemon.guiIdleMs : config.unityDaemon.idleMs;
   daemon.idleTimer = setTimeout(() => {
-    void (async () => {
-      if (daemon) await saveDirtyScenesBeforeStop(daemon);
-      await stopUnityDaemon(`${Math.round(idleMs / 60000)}分間使われなかったため`);
-    })();
+    void stopUnityDaemonSaving(`${Math.round(idleMs / 60000)}分間使われなかったため`);
   }, idleMs);
   // アイドル終了のタイマーだけでプロセスを生かし続けない
   daemon.idleTimer.unref?.();
@@ -1061,8 +1058,7 @@ async function ensureDaemon(
     } else if (daemon.toolsStamp !== toolsStamp) {
       // バッチモードのUnityはスクリプト変更を検知しないので、
       // 置き直したら再起動しないと古いコードのまま動き続ける
-      await saveDirtyScenesBeforeStop(daemon, onLog);
-      await stopUnityDaemon("Unity側スクリプトが更新されたため");
+      await stopUnityDaemonSaving("Unity側スクリプトが更新されたため", onLog);
     } else if (daemon.mode !== wantedMode()) {
       // **ここが抜けていた。** `adoptPersisted`（引き継ぎ）はモードを見ていたが、
       // メモリ上の常駐を再利用する分岐は見ていなかったので、設定を切り替えても
@@ -1109,6 +1105,19 @@ async function ensureDaemon(
  * プロジェクトを外から書き換える操作（git pull・ファイル操作・VPM操作）の後にも
  * 呼ぶ。常駐はAssetDatabaseを抱えたままなので、外部での変更を知らないため。
  */
+/**
+ * ★未保存のシーンを保存してから止める（保存の前に操作履歴へ控えを取るので戻せる）。
+ *
+ * 使うのは「このあとプロジェクトの中身を外から書き換えない」止め方だけ（使わずに置いた・
+ * スクリプトの入れ替え・プロジェクトの切り替え・新規作成・VPM の変更の前）。
+ * **git のチェックアウトや pull、ファイルの書き換えの後には使わない。** 書き換わった
+ * シーンを、メモリに残っている古い中身で上書きしてしまう
+ */
+export async function stopUnityDaemonSaving(reason: string, onLog?: OnLog): Promise<void> {
+  if (daemon && isProcessAlive(daemon.unityPid)) await saveDirtyScenesBeforeStop(daemon, onLog);
+  await stopUnityDaemon(reason);
+}
+
 export function stopUnityDaemon(reason?: string): Promise<void> {
   // すでに終了処理中なら相乗りする
   if (stopping) return stopping;
