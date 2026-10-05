@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
@@ -145,4 +146,270 @@ previewRouter.get("/meta", (c) => {
     lastModified: stat.mtime.toISOString(),
     unityRunning: isUnityRunning(),
   });
+});
+
+// ---------------------------------------------------------------------------
+// 押し出し型のストリーム
+//
+// `/frame` は「1枚頼む → 届くのを待つ → 次を頼む」なので、**1枚ごとに往復の時間が
+// まるごと乗る**。手元では1枚約60msで16fps出るが、往復100msの回線では6fps、
+// 200msでは4fpsまで落ちる（ローカル以外から使うと遅い、の主な原因）。
+//
+// ここでは接続を開いたままにして、描けた順に流す。視点・枠の大きさ・受け取った
+// 番号（ack）は `POST /stream/:sid` で別に送ってもらう。
+//
+//   - **描くのは1枚ずつ**（常駐へ直接・直列）。編集などが割り込めるのは `/frame` と同じ
+//   - **受け取りが追いついていない枚数が ACK_WINDOW を超えたら描かない。**
+//     回線が細いと古い絵が溜まり、視点を動かしてから絵が追いつくまでが延びる
+//   - **同じ絵が続くなら送らない**（視点が止まっていてシーンも変わらない間）。
+//     描くこと自体はやめない（シーンの変化に気づけなくなる）が、間隔を空ける
+//
+// 形式（application/octet-stream）: [4バイト長][JSONの見出し][4バイト長][JPEG] の繰り返し。
+// 最初の1件は {type:"hello", sid}（JPEGは0バイト）。
+// ---------------------------------------------------------------------------
+
+type StreamSession = {
+  pose: Record<string, number> | null;
+  width: number;
+  height: number;
+  quality: number;
+  scenePath?: string;
+  ack: number;
+  /**
+   * 受け取った更新の通し番号の最大。更新は重ねて送られてくる（往復を待たない）ので、
+   * 順番が入れ替わって**古い視点で上書きしない**ために使う
+   */
+  lastUpdate: number;
+  /** 視点などが変わったら進める。同じ絵の判定に使う */
+  version: number;
+  /** POST が来たら起こす */
+  wake: (() => void) | null;
+};
+
+const streamSessions = new Map<string, StreamSession>();
+
+/**
+ * 受け取りが追いついていない枚数の上限。
+ *
+ * 毎秒の枚数は「この値 ÷ 往復時間」で頭打ちになる（2 では往復100msで約10fps、
+ * 200msで約5fpsだった。遅延を足した中継で実測）。回線に乗っている途中の枚数は
+ * どのみち往復時間ぶんあるので、帯域に余裕があるうちは広げても遅れは増えない。
+ * 帯域が足りなければ ack が遅れるので、この値が溜まり過ぎの歯止めになる
+ */
+const ACK_WINDOW = 6;
+/** 送る間隔の下限（20fps）。Unity側の1枚は約26ms＋往復なので、これ以上は出ない */
+const MIN_INTERVAL_MS = 50;
+/** 同じ絵が続いた時の間隔の上限 */
+const IDLE_INTERVAL_MS = 400;
+
+const POSE_KEYS = ["targetX", "targetY", "targetZ", "yaw", "pitch", "distance"] as const;
+
+function readPose(raw: unknown): Record<string, number> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const out: Record<string, number> = {};
+  for (const k of POSE_KEYS) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
+    out[k] = v;
+  }
+  return out;
+}
+
+function clampSize(v: unknown, fallback: number, max: number): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.round(v) : fallback;
+  return Math.max(64, Math.min(max, n));
+}
+
+async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknown }> {
+  const outPath = path.join(config.screenshotDir, `preview-frame-${frameSeq++}.jpg`);
+  const args = [
+    "-out", outPath,
+    "-width", String(s.width),
+    "-height", String(s.height),
+    "-quality", String(s.quality),
+  ];
+  if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
+  if (s.scenePath) args.push("-scenePath", s.scenePath);
+
+  let poseJson: string | null = null;
+  try {
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.RenderPreviewFrame", idempotent: true, extraArgs: args },
+      (line) => {
+        const m = POSE_LINE.exec(line);
+        if (m) poseJson = m[1];
+      }
+    );
+    const buf = fs.readFileSync(outPath);
+    return { buf, pose: poseJson ? JSON.parse(poseJson) : null };
+  } finally {
+    try {
+      fs.unlinkSync(outPath);
+    } catch {
+      // 描けなかった場合は存在しない
+    }
+  }
+}
+
+function packMessage(header: object, body?: Buffer): Uint8Array {
+  const head = Buffer.from(JSON.stringify(header), "utf-8");
+  const data = body ?? Buffer.alloc(0);
+  const out = Buffer.alloc(8 + head.length + data.length);
+  out.writeUInt32BE(head.length, 0);
+  head.copy(out, 4);
+  out.writeUInt32BE(data.length, 4 + head.length);
+  data.copy(out, 8 + head.length);
+  return out;
+}
+
+previewRouter.get("/stream", (c) => {
+  const sid = crypto.randomUUID();
+  const session: StreamSession = {
+    pose: null,
+    width: clampSize(Number(c.req.query("width")), 960, 1920),
+    height: clampSize(Number(c.req.query("height")), 540, 1080),
+    quality: clampSize(Number(c.req.query("quality") ?? 75), 75, 95),
+    scenePath: c.req.query("scenePath") || undefined,
+    ack: 0,
+    lastUpdate: 0,
+    version: 0,
+    wake: null,
+  };
+  streamSessions.set(sid, session);
+
+  const signal = c.req.raw.signal;
+  let seq = 0;
+  let lastHash = "";
+  let lastVersion = -1;
+  let idle = MIN_INTERVAL_MS;
+
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const t = setTimeout(done, ms);
+      function done() {
+        clearTimeout(t);
+        session.wake = null;
+        signal.removeEventListener("abort", done);
+        resolve();
+      }
+      session.wake = done;
+      signal.addEventListener("abort", done);
+    });
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(packMessage({ type: "hello", sid }));
+    },
+    async pull(controller) {
+      while (!signal.aborted) {
+        // 受け取りが追いつくまで描かない（POST の ack で起こされる）
+        if (seq - session.ack >= ACK_WINDOW) {
+          await sleep(1000);
+          continue;
+        }
+        const started = Date.now();
+        const version = session.version;
+        const askedPose = session.pose;
+        let frame: { buf: Buffer; pose: unknown };
+        try {
+          frame = await renderOnce(session);
+        } catch (e) {
+          controller.enqueue(
+            packMessage({ type: "error", error: e instanceof Error ? e.message : String(e) })
+          );
+          controller.close();
+          return;
+        }
+        // 視点なしで頼んだ1枚は、Unityが決めた視点を以後の起点にする（/frame と同じ）
+        if (!askedPose && frame.pose && session.version === version) {
+          session.pose = readPose(frame.pose);
+        }
+        const hash = crypto.createHash("sha1").update(frame.buf).digest("hex");
+        const same = hash === lastHash && version === lastVersion;
+        lastVersion = version;
+        if (same) {
+          // 同じ絵。送らずに間隔を空ける（POST が来たらすぐ起きる）
+          idle = Math.min(IDLE_INTERVAL_MS, idle * 2);
+          await sleep(idle);
+          continue;
+        }
+        lastHash = hash;
+        idle = MIN_INTERVAL_MS;
+        seq += 1;
+        controller.enqueue(
+          packMessage(
+            {
+              type: "frame",
+              seq,
+              pose: askedPose ? null : frame.pose,
+              width: session.width,
+              height: session.height,
+              renderMs: Date.now() - started,
+            },
+            frame.buf
+          )
+        );
+        const wait = MIN_INTERVAL_MS - (Date.now() - started);
+        if (wait > 0) await sleep(wait);
+        return; // 1回の pull で1枚。次は受け手が読み進めたら呼ばれる（背圧）
+      }
+      controller.close();
+    },
+    cancel() {
+      streamSessions.delete(sid);
+      session.wake?.();
+    },
+  });
+  signal.addEventListener("abort", () => streamSessions.delete(sid));
+
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/octet-stream",
+      // 中継（Next.js）に圧縮・バッファさせない（routes/sse.ts と同じ理由）
+      "Content-Encoding": "identity",
+      "X-Accel-Buffering": "no",
+      "Cache-Control": "no-cache, no-transform",
+    },
+  });
+});
+
+/** 受け取った番号・視点・枠の大きさ。視点や大きさが変わったら次の1枚からそれで描く */
+previewRouter.post("/stream/:sid", async (c) => {
+  const session = streamSessions.get(c.req.param("sid"));
+  if (!session) return c.json({ error: "No such preview stream" }, 404);
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+
+  if (typeof body.ack === "number") session.ack = Math.max(session.ack, body.ack);
+  // 追い越された古い更新。ack は最大を取るので使えるが、視点と大きさは捨てる
+  if (typeof body.n === "number") {
+    if (body.n <= session.lastUpdate) {
+      session.wake?.();
+      return c.json({ ok: true, stale: true });
+    }
+    session.lastUpdate = body.n;
+  }
+  let changed = false;
+  if ("pose" in body) {
+    const next = body.pose === null ? null : readPose(body.pose);
+    if (JSON.stringify(next) !== JSON.stringify(session.pose)) {
+      session.pose = next;
+      changed = true;
+    }
+  }
+  if (body.width !== undefined || body.height !== undefined) {
+    const w = clampSize(body.width, session.width, 1920);
+    const h = clampSize(body.height, session.height, 1080);
+    if (w !== session.width || h !== session.height) {
+      session.width = w;
+      session.height = h;
+      changed = true;
+    }
+  }
+  if (typeof body.scenePath === "string" && body.scenePath !== (session.scenePath ?? "")) {
+    session.scenePath = body.scenePath || undefined;
+    changed = true;
+  }
+  if (changed) session.version += 1;
+  session.wake?.();
+  return c.json({ ok: true });
 });

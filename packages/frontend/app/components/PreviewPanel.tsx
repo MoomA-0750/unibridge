@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchPreviewFrame,
+  openPreviewStream,
+  updatePreviewStream,
   fetchPreviewMeta,
   fetchScenes,
   previewImageUrl,
@@ -49,6 +51,12 @@ function streamSize(clientWidth: number, clientHeight: number): { width: number;
 }
 
 const QUALITY = 75;
+
+/**
+ * 押し出し型ストリームで、視点の更新を同時に送ってよい件数。ブラウザの同一ホストへの
+ * 接続は6本まで（HTTP/1.1）で、うち1本はストリーム自身が使う。他の画面の要求の分を残す
+ */
+const MAX_UPDATES_IN_FLIGHT = 3;
 
 /**
  * 画面が表示されるまで待つ。
@@ -271,7 +279,164 @@ export function PreviewPanel() {
       }
     };
 
-    void run();
+    /**
+     * 押し出し型（backend が描けた順に流す）。1枚ごとの往復を待たないので、
+     * 往復の長い回線ほど効く（往復100msで 6→11fps、200msで 4→8fps。遅延を足した中継で実測）。
+     *
+     * 開けなかった（古い backend など）ときは false を返し、上の1枚ずつ頼む方式に戻る。
+     * 視点と枠の大きさは、変わったかを短い間隔で見て送る（commitPose の呼び出し元を
+     * 全部直さずに済む）。
+     *
+     * ★更新は**届くのを待たずに重ねて送る**（同時に MAX_UPDATES_IN_FLIGHT 件まで）。
+     *   1件ずつにすると、新しい視点が届くのが往復1回につき1回になり、その間に描いた絵は
+     *   視点が同じなので送られず、**結局 1÷往復時間 fps に戻っていた**（往復200msで 3.9fps）。
+     *   追い越しは通し番号で backend が捨てる
+     */
+    const runPush = async (): Promise<boolean> => {
+      let opened = false;
+      while (!stopped) {
+        if (document.hidden) {
+          setPaused(true);
+          await whenVisible(controller.signal);
+          if (stopped) return true;
+          setPaused(false);
+        }
+
+        // 隠れたら閉じる（見ていない間はUnityに描かせない）。見えたら開き直す
+        const inner = new AbortController();
+        const onAbort = () => inner.abort();
+        controller.signal.addEventListener("abort", onAbort);
+        const onHidden = () => {
+          if (document.hidden) inner.abort();
+        };
+        document.addEventListener("visibilitychange", onHidden);
+
+        const vp = viewportRef.current;
+        const size = streamSize(vp?.clientWidth ?? 960, vp?.clientHeight ?? 540);
+        let lastSeq = 0;
+        let sentPose: PreviewPose | null | undefined = undefined;
+        let sentSize = "";
+        let sentAck = 0;
+        let inFlight = 0;
+        let pending = false;
+        let updateNo = 0;
+        let sid = "";
+
+        const sendUpdate = () => {
+          if (!sid || inner.signal.aborted) return;
+          if (inFlight >= MAX_UPDATES_IN_FLIGHT) {
+            pending = true;
+            return;
+          }
+          const v = viewportRef.current;
+          const s = streamSize(v?.clientWidth ?? 960, v?.clientHeight ?? 540);
+          const pose = poseRef.current;
+          const body: Parameters<typeof updatePreviewStream>[1] = { n: ++updateNo, ack: lastSeq };
+          if (pose !== sentPose) body.pose = pose;
+          if (`${s.width}x${s.height}` !== sentSize) {
+            body.width = s.width;
+            body.height = s.height;
+          }
+          if (body.pose === undefined && body.width === undefined && lastSeq === sentAck) return;
+          // 送った時点で「送った」ことにする（届くのを待たない）
+          sentPose = pose;
+          sentSize = `${s.width}x${s.height}`;
+          sentAck = lastSeq;
+          inFlight += 1;
+          updatePreviewStream(sid, body)
+            .catch(() => {
+              // 届かなかった ack は次の1枚で送り直される
+            })
+            .finally(() => {
+              inFlight -= 1;
+              if (pending) {
+                pending = false;
+                sendUpdate();
+              }
+            });
+        };
+
+        const watch = window.setInterval(() => {
+          const v = viewportRef.current;
+          const s = streamSize(v?.clientWidth ?? 960, v?.clientHeight ?? 540);
+          if (poseRef.current !== sentPose || `${s.width}x${s.height}` !== sentSize) {
+            sendUpdate();
+          }
+        }, 30);
+
+        try {
+          const stream = await openPreviewStream(
+            {
+              width: size.width,
+              height: size.height,
+              quality: QUALITY,
+              scenePath: selectedScene || undefined,
+            },
+            inner.signal,
+          );
+          opened = true;
+          sid = stream.sid;
+          sentSize = `${size.width}x${size.height}`;
+          sendUpdate();
+
+          for (;;) {
+            const frame = await stream.next();
+            if (!frame) break;
+            if (stopped) {
+              URL.revokeObjectURL(frame.url);
+              return true;
+            }
+            lastSeq = frame.seq;
+            sendUpdate();
+
+            // 構図を任せた（視点なし）ときだけ、Unityが決めた視点が載ってくる
+            if (frame.pose && !poseRef.current) {
+              commitPose(frame.pose);
+              setAutoPose(frame.pose);
+              sentPose = frame.pose; // backend も同じ視点を起点にしている
+            }
+
+            const previous = shownUrl;
+            shownUrl = frame.url;
+            setFrameUrl(frame.url);
+            if (previous) URL.revokeObjectURL(previous);
+
+            frames += 1;
+            bytes += frame.bytes;
+            const elapsed = performance.now() - windowStart;
+            if (elapsed >= 1000) {
+              setStats({
+                fps: Math.round((frames * 1000) / elapsed),
+                kbps: Math.round(bytes / 1024 / (elapsed / 1000)),
+              });
+              frames = 0;
+              bytes = 0;
+              windowStart = performance.now();
+            }
+          }
+        } catch (e) {
+          if (stopped || controller.signal.aborted) return true;
+          if (!inner.signal.aborted) {
+            // 一度も開けなかった＝この backend では使えない。1枚ずつ方式に戻る
+            if (!opened) return false;
+            setStreamError(e);
+            setStreaming(false);
+            return true;
+          }
+          // 隠れたので閉じた。見えるまで待って開き直す
+        } finally {
+          window.clearInterval(watch);
+          document.removeEventListener("visibilitychange", onHidden);
+          controller.signal.removeEventListener("abort", onAbort);
+          inner.abort();
+        }
+      }
+      return true;
+    };
+
+    void (async () => {
+      if (!(await runPush()) && !stopped) await run();
+    })();
 
     return () => {
       stopped = true;

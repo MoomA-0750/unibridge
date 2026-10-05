@@ -557,7 +557,10 @@ public static partial class UnibridgeTools
             }
 
             colors = WindowColorSample(flipped);
-            return tex.EncodeToPNG();
+            // 要素の一覧と一緒に返す絵は、ブラウザでは切り抜き（アイコン・サムネイル・
+            // スライダー）にしか使わない。PNG だと FaceEmo の窓で数百KBになり、
+            // 遠くから使うと押すたびに待たされるので JPEG にする
+            return windowRecordElements ? tex.EncodeToJPG(80) : tex.EncodeToPNG();
         }
         catch (Exception e)
         {

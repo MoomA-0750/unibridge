@@ -308,7 +308,8 @@ editorWindowsRouter.post("/:id/capture", async (c) => {
 editorWindowsRouter.post("/:id/elements", async (c) => {
   const lines: string[] = [];
   const seq = captureSeq++;
-  const outPath = path.join(config.screenshotDir, `editor-window-${seq}.png`);
+  // 要素の一覧と一緒に返す絵は JPEG（Unity 側が -elementsOut のときだけそうする）
+  const outPath = path.join(config.screenshotDir, `editor-window-${seq}.jpg`);
   const elementsPath = path.join(config.screenshotDir, `editor-window-${seq}.json`);
   try {
     requireWindowsUsable();
@@ -341,7 +342,7 @@ editorWindowsRouter.post("/:id/elements", async (c) => {
       ok: list.ok,
       reason: list.reason,
       elements: list.elements,
-      image: `data:image/png;base64,${png.toString("base64")}`,
+      image: `data:image/jpeg;base64,${png.toString("base64")}`,
     });
   } catch (e) {
     const f = failure(e, lines);

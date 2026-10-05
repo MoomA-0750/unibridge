@@ -437,6 +437,108 @@ export function previewImageUrl(cacheBust: string | number): string {
  * `focusId` は**視点を渡さない時だけ**効く（寄せるとは構図を計算し直すこと
  * なので、構図そのものである視点が来ているなら寄せる余地が無い）。
  */
+/**
+ * 押し出し型のストリームを開く（`GET /api/preview/stream`）。
+ *
+ * backend が描けた順に流してくるので、1枚ごとの往復を待たない。視点・枠の大きさ・
+ * 受け取った番号は `updatePreviewStream` で別に送る。受け取りが追いついていない枚数が
+ * 一定を超えると backend は描くのを待つので、**受け取ったら必ず ack を返す**こと。
+ *
+ * 開けなかった（古い backend で 404 など）場合は例外。呼ぶ側は `fetchPreviewFrame` に戻る
+ */
+export async function openPreviewStream(
+  opts: { width: number; height: number; quality: number; scenePath?: string },
+  signal: AbortSignal,
+): Promise<{
+  sid: string;
+  next: () => Promise<{ seq: number; pose: PreviewPose | null; url: string; bytes: number } | null>;
+}> {
+  const params = new URLSearchParams({
+    width: String(opts.width),
+    height: String(opts.height),
+    quality: String(opts.quality),
+  });
+  if (opts.scenePath) params.set("scenePath", opts.scenePath);
+  const res = await fetch(`/api/preview/stream?${params}`, { signal, cache: "no-store" });
+  if (!res.ok || !res.body) {
+    throw new ApiError(res.status, `Could not open the preview stream (${res.status})`, null);
+  }
+  const reader = res.body.getReader();
+  let buf = new Uint8Array(0);
+
+  const fill = async (n: number): Promise<boolean> => {
+    while (buf.length < n) {
+      const { done, value } = await reader.read();
+      if (done) return false;
+      const merged = new Uint8Array(buf.length + value.length);
+      merged.set(buf);
+      merged.set(value, buf.length);
+      buf = merged;
+    }
+    return true;
+  };
+  const take = (n: number) => {
+    const out = buf.slice(0, n);
+    buf = buf.slice(n);
+    return out;
+  };
+  const u32 = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, 4).getUint32(0);
+
+  /** [4バイト長][JSONの見出し][4バイト長][JPEG] を1件読む */
+  const readMessage = async () => {
+    if (!(await fill(4))) return null;
+    const headLen = u32(take(4));
+    if (!(await fill(headLen + 4))) return null;
+    const header = JSON.parse(new TextDecoder().decode(take(headLen))) as Record<string, unknown>;
+    const bodyLen = u32(take(4));
+    if (!(await fill(bodyLen))) return null;
+    return { header, body: take(bodyLen) };
+  };
+
+  const hello = await readMessage();
+  if (!hello || hello.header.type !== "hello") {
+    throw new ApiError(0, "The preview stream did not start", null);
+  }
+
+  return {
+    sid: String(hello.header.sid),
+    next: async () => {
+      const m = await readMessage();
+      if (!m) return null;
+      if (m.header.type === "error") {
+        throw new ApiError(500, String(m.header.error ?? "Preview stream failed"), m.header);
+      }
+      const blob = new Blob([m.body], { type: "image/jpeg" });
+      return {
+        seq: Number(m.header.seq),
+        pose: (m.header.pose as PreviewPose | null) ?? null,
+        url: URL.createObjectURL(blob),
+        bytes: blob.size,
+      };
+    },
+  };
+}
+
+/** 受け取った番号・視点・枠の大きさを送る。`pose: null` は「構図を計算し直す」 */
+export async function updatePreviewStream(
+  sid: string,
+  body: {
+    /** 通し番号。重ねて送るので、backend はこれで古い更新を捨てる */
+    n: number;
+    ack?: number;
+    pose?: PreviewPose | null;
+    width?: number;
+    height?: number;
+  },
+): Promise<void> {
+  await fetch(`/api/preview/stream/${sid}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+}
+
 export async function fetchPreviewFrame(
   opts: {
     pose?: PreviewPose | null;
@@ -1198,7 +1300,8 @@ export async function captureEditorWindow(
   const bin = atob(base64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const blob = new Blob([bytes], { type: "image/png" });
+  const mime = body.image.slice(5, body.image.indexOf(";")) || "image/png";
+  const blob = new Blob([bytes], { type: mime });
   return {
     url: URL.createObjectURL(blob),
     bytes: blob.size,
