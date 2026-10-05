@@ -294,3 +294,36 @@ WebUI から通せた（画面からは起動・プリセット追加・ダイ�
 - 自動の切り替え: Unity が仮の窓を使えないと断ったとき（`needs-gui:` の目印）だけ、画面が1回 GUI へ切り替える。
   実測: 仮の窓をわざと失敗させて窓を開こうとすると、未保存のシーンを保存（履歴に「モードを切り替える前」）→
   GUI で開き直し → 窓の一覧まで、赤いエラー無しで通った。FaceEmo は batch のまま扱えるので、普段は切り替わらない
+
+## batch だけで新規プロジェクトから通した（2026-10-06 夜中。4段目）
+
+新規プロジェクト（batch-flow）→ パッケージ（MA・FaceEmo・lilToon）→ Plum と衣装（B16 の zip）の取り込み →
+Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu → Inspector の窓で Target Avatar を ◉ で
+選ぶ → Launch → パターン追加 → プリセット → Apply・確認3つ）→ 保存 → アップロード前の確認、まで batch だけで通った。
+確認は「このプロジェクトは VRChat にログインしていない」で止まった（ログインはプロジェクトごと。夜間は入れない）。
+
+人が画面から迷わず進めるかで見た点。★は嘘の表示・データを失うもの（すぐ直す）。
+
+- ★プロジェクトを切り替えても Files が前のプロジェクトの中身を出したまま
+- ★Upload のアバター名に前のプロジェクトの名前が入ったまま（別のアバターに同じ名前で上げかねない）
+- ★常駐が止まった・入れ替わったあとも、Unity windows に無い窓の一覧と古い絵が残る
+- ★取り込んだのに「No prefabs found」（一覧を開いたときに1回しか読んでいなかった）→ 直した
+- ★◉ が画面の部品になっておらず、画面から選択窓を開けなかった → 直した
+- ★Unity 側スクリプトの入れ替えで常駐が起動し直し、未保存が黙って消える
+- ★Unity を止めたとき（強制終了・落ちたとき）、プロジェクト直下に mono_crash.mem.*.blob（9.5MB）が溜まる
+- 独自の画面を持つ部品（FaceEmoLauncherComponent）は unibridge の Inspector では見出しだけで、「Launch」に
+  辿り着く入口が無い（Unity windows で Inspector を開き対象を合わせる手順は気づけない）
+- 窓を「Open」しても撮って見せない。開ける窓は既定で Unity 本体を隠すので Inspector を探しにくい。
+  同名の InspectorWindow が2つ並ぶ
+- Menus: 最初に「Build the list」が要る。選ぶ物を変えるたびに赤い枠で作り直しを求める。Setup Outfit でも
+  「Unity has not checked this / Really run」。「validate function」「308 excluded」と裏の事情を語る。
+  Debug 用の項目が先頭。「Look at this」は選ばずにプレビューを向ける（見た目の無い物だと赤い失敗）
+- 作業画面: 開いても Unity は起動せず、Hierarchy「Refresh を押して」・Menus「一覧が未作成」
+- 新規作成: 作り終えても選ばれない。説明文が裏の仕組みを語る。作成中も上部は「Unity: stopped」。
+  ラジオボタンと文字が離れる
+- パッケージ: Installed/Add の切り替えが取り消し線の見た目で使えないように見える。選んだ物が検索を変えると見えない
+- Files: .meta が全部並ぶ。進み具合の数字が帯に重なる。上げた unitypackage / zip がプロジェクト直下に残る
+- Hierarchy: プレハブの選択肢が名前だけ（本体と衣装が区別しにくい）。足した物が木の下の方で見つけにくい
+- Unity windows の絵: 広い窓を縮めすぎて文字が 7px 前後。見出しの文字が切れる。選択窓が小さい（200x390）。
+  窓の下に「200x390px / scale 1 / image … / generation …」
+- Upload: 初めてのログインが赤い失敗として出る。説明文が裏の仕組みを語る
