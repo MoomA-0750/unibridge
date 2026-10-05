@@ -268,3 +268,29 @@ WebUI から通せた（画面からは起動・プリセット追加・ダイ�
   ので、画面ではみ出した部品まで含めて縮める
 - 未対応: `EditorUtility.DisplayDialog` は横取りして仮の窓で出す（試験用メニューで Yes/No が正しく返るのを確認）が、
   FaceEmo 以外のツールでは未確認。FaceEmo の「新規 Clip を作る」（ネイティブの保存ダイアログ）は batch でも未対応
+
+## GUI/batch の切り替えを「batch で扱えないときだけ」に（2026-10-06 夜中）
+
+- **E66** ★batch では Undo が働かない（`Undo.GetCurrentGroup()` が 0 のまま）。Undo を通す変更
+  （`SerializedObject.ApplyModifiedProperties`・`Undo.RecordObject`）でもシーンの `isDirty` が立たず、
+  立つのは `EditorUtility.SetDirty` だけ。印が無いと常駐を止めたときに変更が**黙って消える**
+  （Inspector で変えた名前が、モードの切り替えで消えた）。その口はエンジン本体にあり Harmony で差せない
+  （"Methods without body cannot have prefixes"）。`EditorUtility.GetDirtyCount` は batch でも
+  値が変わったときだけ増えるので、シーンのオブジェクトとコンポーネントの変更回数の合計と数を2秒ごとに見て、
+  変わっていれば印を立てる。保存したら基準を取り直す（`sceneSaved`）。撮影・階層の読み込みでは立たない
+- **E67** 確定してから反映する文字欄（`DelayedTextField`。Inspector の名前）は、
+  `EditorGUIUtility.HasCurrentWindowKeyFocus`（GUIView.current。窓が無いと false）を見て確定しなかった。
+  打った文字は欄に見えるので「変えられた」と見誤った（実際の名前は変わっていなかった）。
+  さらに確定は**文字の '\n'** で起きる。本物の Enter は「キー Return」と「文字 '\n'」の2つを出すので、
+  両方送る
+- **E68** Harmony のこの版では `object[] __args` が使えない（"does not contain a valid index"）。位置で受けるなら `__0`
+- **E69** モードの切り替えは常駐を止める。未保存のシーンがあると変更が消えていた（既存の不具合）。
+  backend は未保存があると断り（`unity_mode_unsaved_scenes`）、画面は scene-save（履歴に控え）してから頼む
+- **E70** Next.js の中継（rewrites）は既定で**30秒**しか待たない。Unity の起動を挟む同期の要求（窓の一覧・撮影）は
+  GUI でも batch でも30秒を超えて "socket hang up" になった。`experimental.proxyTimeout` を15分に
+- **E71** 起動の直後には通るときでも一度 `[Licensing::Module] Error: Access token is unavailable` が出る。
+  これを拾って、コンパイルエラーで止まったのに「ライセンスが無効」と案内していた。あとで認証が通っていれば
+  ライセンスのせいにしない
+- 自動の切り替え: Unity が仮の窓を使えないと断ったとき（`needs-gui:` の目印）だけ、画面が1回 GUI へ切り替える。
+  実測: 仮の窓をわざと失敗させて窓を開こうとすると、未保存のシーンを保存（履歴に「モードを切り替える前」）→
+  GUI で開き直し → 窓の一覧まで、赤いエラー無しで通った。FaceEmo は batch のまま扱えるので、普段は切り替わらない
