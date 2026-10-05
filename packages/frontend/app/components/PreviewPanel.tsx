@@ -23,15 +23,29 @@ import { PanelActivity } from "./PanelActivity";
 import styles from "../ui.module.css";
 
 /**
- * ストリームの解像度。
+ * ストリームの解像度。**表示枠の形（縦横比）に合わせる。**
  *
- * 実測（`dev/done/preview-stream/findings.md`）で、Unity側の1枚の費用は
- * 640x360で約16ms・10KB、960x540で約26ms・19KB、1280x720で約82ms・31KB。
- * 720pは12fpsが上限になるうえ `ReadPixels` が63msと跳ねるので、
- * **広い画面でも540pまで**にしている（滑らかさを取る）。
+ * これまでは常に16:9（640x360 / 960x540）を頼み、枠の幅に縮めて出していた。
+ * パネルが縦長や横長だと上下・左右に余白が残り、絵が小さくなっていた。
+ *
+ * 画素数の上限は従来と同じにする。実測（`dev/done/preview-stream/findings.md`）で
+ * Unity側の1枚の費用は 640x360で約16ms・10KB、960x540で約26ms・19KB、
+ * 1280x720で約82ms・31KB。`ReadPixels` は画素数で跳ねるので、**枠が大きくても
+ * 960x540 相当の画素数まで**に抑える（滑らかさを取る）。
+ * 枠が小さければ、画面の画素密度（devicePixelRatio）込みの実寸で頼む。
  */
-function streamSize(width: number): { width: number; height: number } {
-  return width <= 480 ? { width: 640, height: 360 } : { width: 960, height: 540 };
+const STREAM_MAX_PIXELS = 960 * 540;
+
+function streamSize(clientWidth: number, clientHeight: number): { width: number; height: number } {
+  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  let w = Math.max(64, clientWidth * dpr);
+  let h = Math.max(64, clientHeight * dpr);
+  const s = Math.min(1, Math.sqrt(STREAM_MAX_PIXELS / (w * h)));
+  w *= s;
+  h *= s;
+  // Unity側の上限（幅1920・高さ1080）と、JPEGの符号化単位（8画素）に揃える
+  const round8 = (v: number, max: number) => Math.min(max, Math.max(64, Math.round(v / 8) * 8));
+  return { width: round8(w, 1920), height: round8(h, 1080) };
 }
 
 const QUALITY = 75;
@@ -195,7 +209,10 @@ export function PreviewPanel() {
           bytes = 0;
           continue;
         }
-        const size = streamSize(viewportRef.current?.clientWidth ?? 960);
+        const size = streamSize(
+          viewportRef.current?.clientWidth ?? 960,
+          viewportRef.current?.clientHeight ?? 540,
+        );
         // **この1枚を視点なしで頼んだかどうか**を覚えておく。
         // 「今視点を持っていないか」で判断すると、視点を捨てた直後に
         // 飛んでいた古い1枚の返事を採用してしまい、捨てた視点が復活する
