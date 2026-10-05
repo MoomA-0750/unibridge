@@ -61,6 +61,12 @@ public static partial class UnibridgeTools
     private const BindingFlags InstanceAny = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private static MethodInfo vBeginGui, vEndGui, vBeginOwner, vBeginContainer, vEndContainer, vEditorPanelFindOrCreate;
+    /// <summary>GUILayout の配置の控えを入れ物ごとに切り替える・入れ物の大きさで配置する</summary>
+    private static MethodInfo vLayoutBeginContainer, vLayoutFromContainer;
+    private static PropertyInfo vContainerLayoutCache;
+    private static FieldInfo vLayoutCurrent;
+    /// <summary>窓の OnGUI 用の配置の控え（IMGUIContainer は自分で持っている）</summary>
+    private static readonly Dictionary<int, object> virtualLayoutCaches = new Dictionary<int, object>();
     private static MethodInfo vPushParentClip, vPopParentClip, vClipCount, vClipPop, vClipPush, vClipTopRect;
     /// <summary>各回で BeginGUI の直後の切り抜きの数（入れ子のモーダルで外側の分だけ外すため）</summary>
     private static readonly Stack<int> virtualClipBaseline = new Stack<int>();
@@ -82,6 +88,12 @@ public static partial class UnibridgeTools
         {
             vBeginGui = typeof(GUIUtility).GetMethod("BeginGUI", StaticAny);
             vEndGui = typeof(GUIUtility).GetMethod("EndGUI", StaticAny);
+            Type layoutCacheType = typeof(GUILayoutUtility).GetNestedType("LayoutCache", BindingFlags.NonPublic | BindingFlags.Public);
+            vLayoutBeginContainer = layoutCacheType == null ? null
+                : typeof(GUILayoutUtility).GetMethod("BeginContainer", StaticAny, null, new[] { layoutCacheType }, null);
+            vLayoutFromContainer = typeof(GUILayoutUtility).GetMethod("LayoutFromContainer", StaticAny, null, new[] { typeof(float), typeof(float) }, null);
+            vContainerLayoutCache = typeof(IMGUIContainer).GetProperty("cache", InstanceAny);
+            vLayoutCurrent = typeof(GUILayoutUtility).GetField("current", StaticAny);
             vBeginOwner = typeof(GUIUtility).GetMethod("BeginContainerFromOwner", StaticAny);
             vBeginContainer = typeof(GUIUtility).GetMethods(StaticAny)
                 .FirstOrDefault(m => m.Name == "BeginContainer" && m.GetParameters().Length == 1
@@ -105,10 +117,16 @@ public static partial class UnibridgeTools
             if (vBeginGui == null || vEndGui == null || vBeginOwner == null || vBeginContainer == null
                 || vEndContainer == null || vGuiState == null || vEventCurrent == null || vEditorPanelFindOrCreate == null
                 || vPushParentClip == null || vPopParentClip == null
-                || vClipCount == null || vClipPop == null || vClipPush == null || vClipTopRect == null)
+                || vClipCount == null || vClipPop == null || vClipPush == null || vClipTopRect == null
+                || vLayoutBeginContainer == null || vLayoutFromContainer == null || vContainerLayoutCache == null
+                || vLayoutCurrent == null)
                 return virtualError = "Unity internals for virtual windows not found";
 
             PatchPrefix(typeof(GUIUtility).GetMethod("CheckOnGUI", StaticAny), nameof(VirtualCheckOnGUIPrefix));
+            Type recycled = typeof(EditorGUI).GetNestedType("RecycledTextEditor", BindingFlags.NonPublic);
+            vRecycledActuallyEditing = recycled?.GetField("s_ActuallyEditing", StaticAny);
+            if (vRecycledActuallyEditing != null)
+                PatchPrefix(recycled.GetMethod("IsEditingControl", InstanceAny), nameof(VirtualIsEditingControlPrefix));
             PatchPrefix(typeof(Event).GetProperty("current").GetGetMethod(), nameof(VirtualEventCurrentPrefix));
 
             foreach (MethodInfo m in typeof(EditorWindow).GetMethods(InstanceAny | BindingFlags.DeclaredOnly))
@@ -165,6 +183,21 @@ public static partial class UnibridgeTools
     // --- prefix ---------------------------------------------------------------
 
     private static bool VirtualCheckOnGUIPrefix() => imguiHeadlessDepth == 0;
+
+    private static FieldInfo vRecycledActuallyEditing;
+
+    /// <summary>
+    /// ★テキスト欄が「編集中か」の判定は、最後に今の窓（GUIView.current）にフォーカスがあるかを
+    ///   見る。窓が無いと null で例外になり、欄を押したあと Inspector の見出し（名前の欄）が
+    ///   描けなくなった。画面なしで描いている間は、窓にフォーカスがあるとみなす
+    /// </summary>
+    private static bool VirtualIsEditingControlPrefix(TextEditor __instance, int id, ref bool __result)
+    {
+        if (imguiHeadlessDepth == 0) return true;
+        __result = GUIUtility.keyboardControl == id && __instance.controlID == id
+                   && (bool)vRecycledActuallyEditing.GetValue(null);
+        return false;
+    }
 
     private static bool VirtualEventCurrentPrefix(ref Event __result)
     {
@@ -327,6 +360,20 @@ public static partial class UnibridgeTools
         return null;
     }
 
+    private static object LayoutCacheFor(EditorWindow w, IMGUIContainer container)
+    {
+        if (container != null) return vContainerLayoutCache.GetValue(container);
+        int id = w.GetInstanceID();
+        if (!virtualLayoutCaches.TryGetValue(id, out object cache))
+        {
+            Type t = vContainerLayoutCache.PropertyType;
+            ConstructorInfo ctor = t.GetConstructor(InstanceAny, null, Type.EmptyTypes, null);
+            cache = ctor != null ? ctor.Invoke(null) : Activator.CreateInstance(t, InstanceAny, null, new object[] { id }, null);
+            virtualLayoutCaches[id] = cache;
+        }
+        return cache;
+    }
+
     private static Rect RelativeBound(EditorWindow w, VisualElement ve)
     {
         Rect b = ve.worldBound;
@@ -400,7 +447,12 @@ public static partial class UnibridgeTools
                 Rect parentClip = new Rect(0, 0, area.width, area.height);
                 vPushParentClip.Invoke(null, new object[] { parentTransform, parentTransform, parentClip });
                 virtualParentClips.Push(new ParentClip { transform = parentTransform, rect = parentClip });
-                GUILayout.BeginArea(new Rect(0, 0, area.width, area.height));
+                // ★配置は IMGUIContainer と同じく、入れ物ごとの控えで組み、Layout のあとで入れ物の
+                //   大きさに合わせる。GUILayout.BeginArea で囲むと、Layout のときだけ範囲の群が
+                //   幅0で作られ、その中で「見えている幅」を読む部品が幅1で組んだ（TreeView の行。
+                //   FaceEmo の表情パターンの一覧が、行の中身を1つも描かなかった）
+                bool layoutEvent = e.type == EventType.Layout;
+                vLayoutBeginContainer.Invoke(null, new[] { LayoutCacheFor(w, container) });
                 // ★窓が無いと、最上位の切り抜きがエンジン本体の固定の大きさ（実測で幅447）に
                 //   なる（入れ物の大きさと無関係。外から変える口は見つからなかった）。実際には
                 //   描かないので、記録の「見えている範囲」がこの端で切れていたら入れ物の端まで
@@ -421,10 +473,15 @@ public static partial class UnibridgeTools
                     if (!(inner is ExitGUIException))
                         Debug.LogWarning($"{WindowTag} 画面なしの描画で例外: {inner.GetType().Name}: {inner.Message}");
                 }
-                try { GUILayout.EndArea(); } catch { /* ExitGUI で群が崩れていることがある */ }
+                if (layoutEvent)
+                {
+                    try { vLayoutFromContainer.Invoke(null, new object[] { area.width, area.height }); }
+                    catch { /* ExitGUI で群が崩れていることがある */ }
+                }
                 try { vPopParentClip.Invoke(null, null); virtualParentClips.Pop(); } catch { }
                 if (virtualClipBaseline.Count > 0) virtualClipBaseline.Pop();
-                try { vEndGui.Invoke(null, new object[] { 1 }); } catch { }
+                // 0 = 窓としての配置はしない（上で入れ物の大きさで済ませた）
+                try { vEndGui.Invoke(null, new object[] { 0 }); } catch { }
             }
             finally
             {
@@ -702,7 +759,7 @@ public static partial class UnibridgeTools
     {
         public int depth;
         public Event ev;
-        public object topLevel, layoutGroups, windows;
+        public object layoutCurrent, topLevel, layoutGroups, windows;
         public int skinMode, originalId;
         public ParentClip[] parentClips = new ParentClip[0];
         /// <summary>外した通常の切り抜き（上から順）</summary>
@@ -716,7 +773,8 @@ public static partial class UnibridgeTools
         try
         {
             s.ev = (Event)vEventCurrent.GetValue(null);
-            object cur = typeof(GUILayoutUtility).GetField("current", StaticAny).GetValue(null);
+            object cur = vLayoutCurrent.GetValue(null);
+            s.layoutCurrent = cur;
             Type ct = cur.GetType();
             s.topLevel = ct.GetField("topLevel", InstanceAny).GetValue(cur);
             object groups = ct.GetField("layoutGroups", InstanceAny).GetValue(cur);
@@ -773,7 +831,9 @@ public static partial class UnibridgeTools
             // スクロールの位置までは戻せない（外側は描かないので、閉じたあとの判定にだけ効く）
             for (int i = s.clips.Length - 1; i >= 0; i--)
                 vClipPush.Invoke(null, new object[] { s.clips[i], Vector2.zero, Vector2.zero, false });
-            object cur = typeof(GUILayoutUtility).GetField("current", StaticAny).GetValue(null);
+            // 配置の控えは入れ物ごとなので、外側が使っていた控えそのものに戻す
+            object cur = s.layoutCurrent ?? vLayoutCurrent.GetValue(null);
+            vLayoutCurrent.SetValue(null, cur);
             Type ct = cur.GetType();
             ct.GetField("topLevel", InstanceAny).SetValue(cur, s.topLevel);
             ct.GetField("layoutGroups", InstanceAny).SetValue(cur, s.layoutGroups);
