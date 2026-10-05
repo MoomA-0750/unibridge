@@ -1137,28 +1137,19 @@ export const ja = {
   "editor_windows.gui_writes_error": "git status を読めませんでした",
   "menus.empty": "メニュー項目の一覧がまだありません",
   "menus.build": "一覧を作る",
-  "menus.rebuild": "今の選択で作り直す",
+  "menus.updating_for": "{name} 向けに一覧を作り直しています…",
+  "menus.rebuild": "一覧を作り直す",
   "menus.building": "一覧を作っています…",
   "menus.target": "対象: {name}",
   "menus.target_none": "対象なし（Hierarchyで何も選んでいません）",
   "menus.target_none_short": "選択なし",
-  "menus.target_stale":
-    "この一覧は「{listed}」を選んだ状態で作ったものです。今の選択は「{current}」なので、" +
-    "押せるかどうかの判定が合っていません。作り直してください",
   "menus.filter_placeholder": "メニュー項目を絞り込む",
   "menus.count": "{shown} / {total}",
-  "menus.excluded": "除外 {count} 件",
   "menus.no_match": "一致する項目がありません",
   "menus.run": "実行",
   "menus.run_confirm": "本当に実行",
   "menus.running": "実行しています…",
   "menus.disabled": "今の選択では押せません",
-  "menus.no_validate": "Unityは確かめていません",
-  "menus.unvalidated_count":
-    "うち {count} 件は検証関数を持ちません（Unityは押せるかどうかを確かめていません）",
-  "menus.no_validate_hint":
-    "この項目には検証関数が付いていないので、Unityは常に押せるものとして扱います。" +
-    "押せることと、今の対象に対して安全であることは別です",
   "menus.checked": "オン",
   "menus.checked_unreliable":
     "この画面ではトグルの現在の状態を確かめられません（表示は当てにしないでください）",

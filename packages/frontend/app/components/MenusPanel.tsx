@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   MenuItemCatalog,
   MenuItemEntry,
@@ -43,6 +43,11 @@ import styles from "../ui.module.css";
 // ---------------------------------------------------------------------------
 
 /** 一覧を作った時の選択と、今の選択が食い違っているか */
+/** 開発者向けの項目か（パスのどこかに Debug / Test などが入っている） */
+function isDevItem(path: string): boolean {
+  return path.split("/").some((seg) => /^(debug|test|tests|develop|development|dev)\b/i.test(seg.trim()));
+}
+
 function isTargetStale(catalog: MenuItemCatalog, currentId: string | null): boolean {
   return (catalog.targetId || "") !== (currentId ?? "");
 }
@@ -59,46 +64,39 @@ function outcomeKey(path: string, mode: string): string {
  */
 function RunMenuButton({
   disabled,
-  validated,
+  confirm,
   onRun,
 }: {
   disabled: boolean;
-  /** validate の対があるか。無い場合、「押せる」はUnityが何も確かめていない */
-  validated: boolean;
+  /**
+   * 押す前に確かめるか。**前回 Play Mode に入った項目だけ**にする。
+   * 以前は全部の項目で2回押させていた（検証関数を持たない項目が8割近くあり、
+   * Setup Outfit のような普段使いの項目でも「本当に実行」を挟んでいた）
+   */
+  confirm: boolean;
   onRun: () => void;
 }) {
   const t = useT();
   const [armed, setArmed] = useState(false);
 
   return (
-    <>
-      {/* **注意書きは構えた時だけ出す。**
-          検証関数を持たない項目は全体の8割近くあり、常時バッジにすると
-          ほぼ全部の行に同じ印が並んで、警告としての意味が消える。
-          読んでほしいのは「まさに今これを走らせようとしている」瞬間だけ */}
-      {armed && !validated && (
-        <span className={styles.menuBadgeWarn} title={t("menus.no_validate_hint")}>
-          {t("menus.no_validate")}
-        </span>
-      )}
-      <button
-        type="button"
-        className={armed ? styles.inspectorMinorButtonArmed : styles.inspectorMinorButton}
-        disabled={disabled}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (armed) {
-            setArmed(false);
-            onRun();
-          } else {
-            setArmed(true);
-          }
-        }}
-        onBlur={() => setArmed(false)}
-      >
-        {armed ? t("menus.run_confirm") : t("menus.run")}
-      </button>
-    </>
+    <button
+      type="button"
+      className={armed ? styles.inspectorMinorButtonArmed : styles.inspectorMinorButton}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (armed || !confirm) {
+          setArmed(false);
+          onRun();
+        } else {
+          setArmed(true);
+        }
+      }}
+      onBlur={() => setArmed(false)}
+    >
+      {armed ? t("menus.run_confirm") : t("menus.run")}
+    </button>
   );
 }
 
@@ -480,8 +478,29 @@ export function MenusPanel() {
     }
   };
 
+  // ★開いたら一覧を出す（「Build the list」を押させていた）。作ってあれば読むだけ、
+  //   無ければ作る。選んだ物が変わったら、少し待って作り直す（以前は赤い枠で作り直しを求めた）。
+  //   パネルはタブを切り替えると外れるので、ここに来るのは見えているときだけ
+  const loadCatalogRef = useRef(loadCatalog);
+  useEffect(() => {
+    loadCatalogRef.current = loadCatalog;
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadCatalogRef.current(false), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const staleNow = catalog ? isTargetStale(catalog, selectedId) : false;
+  useEffect(() => {
+    if (!staleNow || running !== null) return;
+    const timer = window.setTimeout(() => void loadCatalogRef.current(true), 800);
+    return () => window.clearTimeout(timer);
+  }, [staleNow, selectedId, running]);
+
   const q = normalizeForSearch(filter.trim());
-  const all = catalog?.items ?? [];
+  // デバッグ・テスト用の項目は後ろへ（先頭に並んでいて、普段使う項目が埋もれていた）
+  const all = [...(catalog?.items ?? [])].sort(
+    (a, b) => Number(isDevItem(a.path)) - Number(isDevItem(b.path)),
+  );
   const filtered = q
     ? all.filter(
         (e) =>
@@ -547,11 +566,11 @@ export function MenusPanel() {
         <>
           {/* **一覧を作った時の選択と今の選択がずれていたら必ず言う。**
               ずれたまま押すと、押せると出ている項目が実際には拒否される */}
+          {/* ずれたら自動で作り直す（下の effect）。作り直すまでの間だけ、そう言う */}
           {stale && (
-            <p className={styles.menuResultBad}>
-              {t("menus.target_stale", {
-                listed: catalog.targetName || t("menus.target_none_short"),
-                current: selectedNode?.name ?? t("menus.target_none_short"),
+            <p className={styles.addComponentGroup}>
+              {t("menus.updating_for", {
+                name: selectedNode?.name ?? t("menus.target_none_short"),
               })}
             </p>
           )}
@@ -591,19 +610,8 @@ export function MenusPanel() {
               「2 / 10577 of them have…」のような読めない1行になる（実測で踏んだ） */}
           <div className={styles.menuMeta}>
             <span>{t("menus.count", { shown: filtered.length, total: all.length })}</span>
-            {/* 一覧全体としての注意。**個々の行ではなくここに1度だけ出す** */}
-            <span>
-              {t("menus.unvalidated_count", {
-                count: all.filter((e) => !e.hasValidate).length,
-                total: all.length,
-              })}
-            </span>
-            {catalog.excluded.length > 0 && (
-              // 落としたものの件数を出す（コンポーネントの一覧と同じ理由）。
-              // 「なぜあれが出ないのか」を後から調べられないと、
-              // パッケージ更新で静かに消えたときに気づけない
-              <span>{t("menus.excluded", { count: catalog.excluded.length })}</span>
-            )}
+            {/* 検証関数の有無・落とした件数は出さない（作業する人には意味の無い裏の事情）。
+                落とした件数はログパネルで追える */}
             {!catalog.checkedStateReliable && <span>{t("menus.checked_unreliable")}</span>}
           </div>
 
@@ -643,7 +651,7 @@ export function MenusPanel() {
                       {entry.enabled ? (
                         <RunMenuButton
                           disabled={running !== null}
-                          validated={entry.hasValidate}
+                          confirm={outcome?.everEnteredPlayMode === true}
                           onRun={() => void runItem(entry)}
                         />
                       ) : (

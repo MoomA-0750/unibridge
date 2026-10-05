@@ -1083,28 +1083,19 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.gui_writes_error": "Could not read git status",
   "menus.empty": "The menu catalog has not been built yet",
   "menus.build": "Build the list",
-  "menus.rebuild": "Rebuild for the current selection",
+  "menus.updating_for": "Updating the list for {name}…",
+  "menus.rebuild": "Rebuild the list",
   "menus.building": "Building the list...",
   "menus.target": "Target: {name}",
   "menus.target_none": "No target (nothing is selected in the hierarchy)",
   "menus.target_none_short": "nothing",
-  "menus.target_stale":
-    "This list was built with \"{listed}\" selected. The current selection is \"{current}\", " +
-    "so what it says about being clickable no longer applies. Rebuild it",
   "menus.filter_placeholder": "Filter menu items",
   "menus.count": "{shown} / {total}",
-  "menus.excluded": "{count} excluded",
   "menus.no_match": "No matching items",
   "menus.run": "Run",
   "menus.run_confirm": "Really run",
   "menus.running": "Running...",
   "menus.disabled": "Not available for this selection",
-  "menus.no_validate": "Unity has not checked this",
-  "menus.unvalidated_count":
-    "{count} of them have no validate function (Unity has not checked whether they can run)",
-  "menus.no_validate_hint":
-    "This item has no validate function, so Unity always treats it as clickable. " +
-    "Being clickable is not the same as being safe for the current target",
   "menus.checked": "on",
   "menus.checked_unreliable":
     "Toggle states cannot be confirmed here (do not trust what is shown)",
