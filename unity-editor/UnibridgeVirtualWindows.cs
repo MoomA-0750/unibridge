@@ -127,6 +127,12 @@ public static partial class UnibridgeTools
             vRecycledActuallyEditing = recycled?.GetField("s_ActuallyEditing", StaticAny);
             if (vRecycledActuallyEditing != null)
                 PatchPrefix(recycled.GetMethod("IsEditingControl", InstanceAny), nameof(VirtualIsEditingControlPrefix));
+            // ★「今の窓にキー入力のフォーカスがあるか」も GUIView.current を見て、窓が無いと false。
+            //   確定してから反映する文字欄（DelayedTextField。Inspector の名前など）は、これが false だと
+            //   打った文字を毎回元の値に戻し、Return でも確定しなかった。小さいので呼び出し元
+            //   （HasKeyboardFocus）に埋め込まれることがあり、両方に差す
+            PatchPrefix(typeof(EditorGUIUtility).GetMethod("HasCurrentWindowKeyFocus", StaticAny), nameof(VirtualHasWindowFocusPrefix));
+            PatchPrefix(typeof(EditorGUI).GetMethod("HasKeyboardFocus", StaticAny), nameof(VirtualHasKeyboardFocusPrefix));
             PatchPrefix(typeof(Event).GetProperty("current").GetGetMethod(), nameof(VirtualEventCurrentPrefix));
 
             foreach (MethodInfo m in typeof(EditorWindow).GetMethods(InstanceAny | BindingFlags.DeclaredOnly))
@@ -164,6 +170,7 @@ public static partial class UnibridgeTools
                     PatchPrefix(m, nameof(VirtualDisplayDialogComplexPrefix));
             }
 
+
             virtualInstalled = true;
             Debug.Log($"{WindowTag} 仮の窓を使えるようにしました（batch では本物の窓を作らず、画面なしで描きます）");
             return null;
@@ -185,6 +192,20 @@ public static partial class UnibridgeTools
     private static bool VirtualCheckOnGUIPrefix() => imguiHeadlessDepth == 0;
 
     private static FieldInfo vRecycledActuallyEditing;
+
+    private static bool VirtualHasWindowFocusPrefix(ref bool __result)
+    {
+        if (imguiHeadlessDepth == 0) return true;
+        __result = true;
+        return false;
+    }
+
+    private static bool VirtualHasKeyboardFocusPrefix(int controlID, ref bool __result)
+    {
+        if (imguiHeadlessDepth == 0) return true;
+        __result = GUIUtility.keyboardControl == controlID;
+        return false;
+    }
 
     /// <summary>
     /// ★テキスト欄が「編集中か」の判定は、最後に今の窓（GUIView.current）にフォーカスがあるかを

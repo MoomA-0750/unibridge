@@ -4055,6 +4055,8 @@ public static partial class UnibridgeTools
     /// このファイル冒頭のコメント参照）。だから名前が出ないことを「安全」の根拠にしない
     /// </summary>
     private static volatile string daemonDirtyScenesFlag;
+    /// <summary>未保存のシーンのパス（改行区切り）。ファイルに保存されていないシーンは入らない</summary>
+    private static volatile string daemonDirtyScenePathsFlag;
     private static long daemonDirtyScanTicks;
 
     /// <summary>未保存シーンの走査間隔。毎tick文字列を作らないための間引き</summary>
@@ -4102,6 +4104,9 @@ public static partial class UnibridgeTools
             string virtualErr = EnsureVirtualWindows();
             if (virtualErr != null)
                 Debug.LogWarning($"[UnibridgeDaemon] 仮の窓を使えません（ツールの窓は GUI モードでだけ扱えます）: {virtualErr}");
+            // 保存した時点を「変更なし」の基準にする（直後の見直しで印を立て直さない）
+            EditorSceneManager.sceneSaved -= ResetSceneChangeSignature;
+            EditorSceneManager.sceneSaved += ResetSceneChangeSignature;
         }
 
         try
@@ -4342,6 +4347,10 @@ public static partial class UnibridgeTools
                         + ",\"dirtyScenes\":" + (daemonDirtyScenesFlag == null
                             ? "null"
                             : "\"" + EscapeJson(daemonDirtyScenesFlag) + "\"")
+                        // 改行区切り。モードを切り替える前に画面から保存するため
+                        + ",\"dirtyScenePaths\":" + (daemonDirtyScenePathsFlag == null
+                            ? "null"
+                            : "\"" + EscapeJson(daemonDirtyScenePathsFlag) + "\"")
                         + "}");
                 }
                 return;
@@ -4491,6 +4500,82 @@ public static partial class UnibridgeTools
     /// 未保存の変更を抱えているシーンの名前をまとめる。無ければ null。
     /// メインスレッドからのみ呼ぶ
     /// </summary>
+    /// <summary>シーンごとの「変更の合計」の前回値（シーンの handle → 値）</summary>
+    private static readonly Dictionary<int, long> sceneChangeSignatures = new Dictionary<int, long>();
+
+    /// <summary>
+    /// ★batch では Undo が働かず、Undo を通した変更（Inspector の編集、ツールの
+    ///   `Undo.RecordObject` や `SerializedObject.ApplyModifiedProperties`）でもシーンに
+    ///   未保存の印が立たない（実測: isDirty は False のまま。立つのは SetDirty だけ）。
+    ///   印が無いと、常駐を止めたときに変更が黙って消える（Inspector で変えた名前が、モードの
+    ///   切り替えで消えた）。その口はエンジン本体にあって差し込めない。
+    ///   代わりにオブジェクトごとの変更回数（`EditorUtility.GetDirtyCount`。値が変わったときだけ
+    ///   増える）の合計と数を見て、前回から変わっていれば印を立てる
+    /// </summary>
+    private static void MarkChangedScenesDirty()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        var seen = new HashSet<int>();
+        int count = UnityEngine.SceneManagement.SceneManager.sceneCount;
+        for (int i = 0; i < count; i++)
+        {
+            var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+            if (!sc.IsValid() || !sc.isLoaded) continue;
+            seen.Add(sc.handle);
+            long sig = SceneChangeSignature(sc);
+            if (sceneChangeSignatures.TryGetValue(sc.handle, out long before) && before != sig && !sc.isDirty)
+            {
+                EditorSceneManager.MarkSceneDirty(sc);
+                Debug.Log($"[UnibridgeDaemon] {sc.name} が書き換わったので、未保存の印を立てました");
+            }
+            sceneChangeSignatures[sc.handle] = sig;
+        }
+        foreach (int h in sceneChangeSignatures.Keys.Where(h => !seen.Contains(h)).ToList())
+            sceneChangeSignatures.Remove(h);
+    }
+
+    private static void ResetSceneChangeSignature(UnityEngine.SceneManagement.Scene scene)
+    {
+        try { sceneChangeSignatures[scene.handle] = SceneChangeSignature(scene); }
+        catch { /* 保存そのものは止めない */ }
+    }
+
+    private static long SceneChangeSignature(UnityEngine.SceneManagement.Scene scene)
+    {
+        long sig = 0;
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            {
+                GameObject go = t.gameObject;
+                // 保存されない一時のもの（プレビュー用など）は数えない
+                if ((go.hideFlags & HideFlags.DontSaveInEditor) != 0) continue;
+                // 数も足す（消した・増やしたを拾う。変更回数は消すと一緒に消える）
+                sig += 1_000_003L + EditorUtility.GetDirtyCount(go);
+                foreach (Component c in go.GetComponents<Component>())
+                    if (c != null) sig += 1009L + EditorUtility.GetDirtyCount(c);
+            }
+        }
+        return sig;
+    }
+
+    /// <summary>
+    /// 未保存のシーンのパス。モードを切り替える前に画面から保存するため（常駐を止めると
+    /// メモリ上の変更は消える）。パスの無い（一度も保存していない）シーンは入らない
+    /// </summary>
+    private static string CollectDirtyScenePaths()
+    {
+        var paths = new List<string>();
+        int count = UnityEngine.SceneManagement.SceneManager.sceneCount;
+        for (int i = 0; i < count; i++)
+        {
+            var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+            if (!sc.IsValid() || !sc.isDirty || string.IsNullOrEmpty(sc.path)) continue;
+            paths.Add(sc.path);
+        }
+        return paths.Count == 0 ? null : string.Join("\n", paths.ToArray());
+    }
+
     private static string CollectDirtyScenes()
     {
         var names = new List<string>();
@@ -4750,7 +4835,9 @@ public static partial class UnibridgeTools
         if ((nowTicks - daemonDirtyScanTicks) / TimeSpan.TicksPerMillisecond >= DaemonDirtyScanIntervalMs)
         {
             daemonDirtyScanTicks = nowTicks;
+            if (Application.isBatchMode) MarkChangedScenesDirty();
             daemonDirtyScenesFlag = CollectDirtyScenes();
+            daemonDirtyScenePathsFlag = CollectDirtyScenePaths();
         }
 
         // **入れ子で2本目を走らせない。**

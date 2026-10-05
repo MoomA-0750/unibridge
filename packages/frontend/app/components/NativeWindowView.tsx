@@ -82,6 +82,10 @@ function typeInto(e: EditorWindowElement, value: string): EditorWindowInputEvent
     { type: "SelectAll", ...at },
     ...[...value].map((c) => ({ type: "KeyDown" as const, ...at, character: c })),
     { type: "KeyDown", ...at, key: "Return" },
+    // ★本物の Enter は「キー Return」と「文字 '\n'」の2つのイベントになる。確定してから反映する
+    //   文字欄（DelayedTextField。Inspector の名前など）は文字の方で確定するので、両方送る
+    //   （キーだけだと、打った文字が見えるだけで確定しなかった）
+    { type: "KeyDown", ...at, character: "\n" },
     { type: "KeyUp", ...at, key: "Return" },
   ];
 }
