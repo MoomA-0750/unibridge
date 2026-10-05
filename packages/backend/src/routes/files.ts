@@ -301,6 +301,39 @@ filesRouter.delete("/upload/:uploadId", (c) => {
 // `/api/jobs` に直接投げさせないのはシーン作成と同じ理由で、
 // Unityを起動してから「そんなファイルは無い」と分かるのでは20秒待たせるため。
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// POST /api/files/duplicate   { path }
+//
+// アセットを同じ場所に複製する（Unity の AssetDatabase.CopyAsset。ファイルを写すだけだと
+// GUID が重なる）。ツールがファイル保存の画面で新しいアセットを作らせる場面（FaceEmo の
+// 「新規 Clip」など）の代わりに、既存を複製してから割り当てる。新しいファイルを作るだけで
+// 既存のものは書き換えないので、操作履歴には載せない
+// ---------------------------------------------------------------------------
+filesRouter.post("/duplicate", async (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+  const body = (await c.req.json().catch(() => ({}))) as { path?: unknown };
+  const rel = typeof body.path === "string" ? body.path.replace(/\\/g, "/") : "";
+  const normalized = path.posix.normalize(rel);
+  if (!normalized.startsWith("Assets/") || normalized.includes("..") || normalized.endsWith(".meta")) {
+    return c.json(apiError("bad_asset_path", { path: rel }), 400);
+  }
+  let abs: string;
+  try {
+    abs = resolveSafe(projectRoot, normalized);
+  } catch {
+    return c.json(apiError("bad_asset_path", { path: rel }), 400);
+  }
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    return c.json(apiError("asset_not_found", { path: normalized }), 404);
+  }
+  const job = await unityQueue.add("asset-duplicate", {
+    name: "asset-duplicate" as never,
+    assetPath: normalized,
+  } as never);
+  return c.json({ id: job.id, status: "queued" }, 202);
+});
+
 filesRouter.post("/import-package", async (c) => {
   const projectRoot = currentProjectRootOrError(c);
   if (projectRoot instanceof Response) return projectRoot;

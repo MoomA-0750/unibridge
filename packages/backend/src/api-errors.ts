@@ -69,6 +69,8 @@ export type ApiErrorCode =
   | "bad_scene_path"
   | "scene_exists"
   | "bad_package_path"
+  | "bad_asset_path"
+  | "asset_not_found"
   | "bad_unity_mode"
   | "unity_mode_unsaved_scenes"
   | "editor_window_not_modal"
@@ -264,6 +266,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
     "{path} is not a usable scene path (must be under Assets/ and end with .unity)",
   scene_exists: "{path} already exists",
   bad_package_path: "{path} is not a .unitypackage inside the project",
+  bad_asset_path: "Only files under Assets/ can be duplicated ({path})",
+  asset_not_found: "No such file: {path}",
   bad_unity_mode: "mode must be gui or batch",
   unity_mode_unsaved_scenes:
     "Save the scenes with unsaved changes before switching ({scenes}). Switching closes Unity and the changes would be lost.",

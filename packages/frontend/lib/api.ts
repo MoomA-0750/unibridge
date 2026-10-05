@@ -661,6 +661,14 @@ export function submitPackageImportJob(
 }
 
 /**
+ * アセットを同じ場所に複製する（Unity が重ならない名前を付ける）。
+ * 終わると、ジョブの結果に複製先のパスが載る（`{ source, path }`）
+ */
+export function submitAssetDuplicateJob(path: string): Promise<SubmitJobResponse> {
+  return request("/api/files/duplicate", { method: "POST", body: JSON.stringify({ path }) });
+}
+
+/**
  * 開いているシーンを、開き直さずにそのまま保存する。
  * メニュー実行の結果は常駐のメモリにしか無いので、残したいときに使う
  */

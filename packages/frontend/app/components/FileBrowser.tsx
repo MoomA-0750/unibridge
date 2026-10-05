@@ -1,9 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, fetchFileList, fileDownloadUrl, submitPackageImportJob } from "@/lib/api";
+import {
+  ApiError,
+  fetchFileList,
+  fileDownloadUrl,
+  submitAssetDuplicateJob,
+  submitPackageImportJob,
+} from "@/lib/api";
 import { UiError } from "@/lib/i18n";
-import { awaitJobDone } from "@/lib/jobs";
+import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
 import { uploadFile } from "@/lib/upload";
 import type { FileEntry } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
@@ -121,6 +127,7 @@ export function FileBrowser({
   const importPackage = async (entry: FileEntry) => {
     if (importing) return;
     setImporting(t("files.importing", { name: entry.name }));
+    setError(null);
     setImportFailure(null);
     setImportDone(null);
     try {
@@ -151,6 +158,30 @@ export function FileBrowser({
             : t("files.import_failed", { name: entry.name }),
         );
       }
+    } finally {
+      setImporting(null);
+    }
+  };
+
+  /**
+   * アセットを同じ場所に複製する。ツールがファイル保存の画面で新しいアセットを作らせる場面
+   * （表情の新しい Clip など）では、既存を複製してから割り当てる
+   */
+  const duplicate = async (entry: FileEntry) => {
+    if (importing) return;
+    setImporting(t("files.duplicating", { name: entry.name }));
+    // 前の操作の失敗を残したまま進めない（今の状態と食い違う）
+    setError(null);
+    setImportFailure(null);
+    setImportDone(null);
+    try {
+      const job = await submitAssetDuplicateJob(entry.path);
+      const res = await awaitJobResult<{ source: string; path: string }>(job.id, "files.duplicate_failed");
+      const newName = res?.path.split("/").pop() ?? "";
+      setImportDone(t("files.duplicated", { name: entry.name, newName }));
+      await load(currentPath);
+    } catch (e) {
+      setError(e);
     } finally {
       setImporting(null);
     }
@@ -239,6 +270,17 @@ export function FileBrowser({
                         onClick={() => void importPackage(entry)}
                       >
                         {t("files.import")}
+                      </button>
+                    )}
+                    {/* Unity のアセットだけ（Assets/ の下・.meta 以外）。写すだけだと GUID が重なるので Unity で複製する */}
+                    {entry.path.startsWith("Assets/") && !entry.name.endsWith(".meta") && (
+                      <button
+                        type="button"
+                        className={styles.fileDownloadLink}
+                        disabled={importing !== null}
+                        onClick={() => void duplicate(entry)}
+                      >
+                        {t("files.duplicate")}
                       </button>
                     )}
                     <a

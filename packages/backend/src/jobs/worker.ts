@@ -412,6 +412,24 @@ export function startWorker() {
             );
             break;
 
+          case "asset-duplicate": {
+            let duplicated: { source: string; path: string } | null = null;
+            await runUnityJob(
+              {
+                executeMethod: "UnibridgeTools.DuplicateAsset",
+                extraArgs: ["-assetPath", job.data.assetPath],
+              },
+              async (line, level) => {
+                const m = /\[UnibridgeTools\] duplicated (\{.*\})/.exec(line);
+                if (m) duplicated = JSON.parse(m[1]);
+                await onLog(line, level);
+              }
+            );
+            if (!duplicated) throw new Error("Unity reported success but returned no duplicated path");
+            returnValue = duplicated;
+            break;
+          }
+
           case "scene-create":
             await runUnityJob(
               {

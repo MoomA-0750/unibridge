@@ -3675,6 +3675,48 @@ public static partial class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // 呼び出し: -executeMethod UnibridgeTools.DuplicateAsset -assetPath Assets/foo/bar.anim
+    //
+    // アセットを同じ場所に複製する（名前は Unity が重ならないように付ける。"bar 1.anim"）。
+    // ファイルをそのまま写すと中の GUID が重なって壊れるので、AssetDatabase.CopyAsset で写す。
+    // ツールがファイル保存の画面（ネイティブ）で新しいアセットを作らせる場面の代わりに、
+    // 既存のものを複製して割り当てられるようにする
+    // -------------------------------------------------------------------------
+    public static void DuplicateAsset()
+    {
+        try
+        {
+            string src = (GetArg("-assetPath") ?? "").Replace('\\', '/');
+            if (!src.StartsWith("Assets/") || src.Contains("..") || src.EndsWith(".meta"))
+            {
+                Debug.LogError($"[UnibridgeTools] DuplicateAsset: not an asset under Assets/: {src}");
+                Done(1);
+                return;
+            }
+            if (AssetDatabase.IsValidFolder(src) || string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(src)))
+            {
+                Debug.LogError($"[UnibridgeTools] DuplicateAsset: no such asset (folders are not duplicated): {src}");
+                Done(1);
+                return;
+            }
+            string dst = AssetDatabase.GenerateUniqueAssetPath(src);
+            if (!AssetDatabase.CopyAsset(src, dst))
+            {
+                Debug.LogError($"[UnibridgeTools] DuplicateAsset: Unity could not copy {src} to {dst}");
+                Done(1);
+                return;
+            }
+            Debug.Log("[UnibridgeTools] duplicated {\"source\":\"" + EscapeJson(src) + "\",\"path\":\"" + EscapeJson(dst) + "\"}");
+            Done(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] DuplicateAsset failed: {e}");
+            Done(1);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // シーンの新規作成
     // 呼び出し: -executeMethod UnibridgeTools.CreateScene -scenePath Assets/Scenes/Main.unity
     //
@@ -5011,6 +5053,7 @@ public static partial class UnibridgeTools
             case "ListScenes":                   return ListScenes;
             case "BuildScene":                   return BuildScene;
             case "CreateScene":                  return CreateScene;
+            case "DuplicateAsset":               return DuplicateAsset;
             case "SaveOpenScene":                return SaveOpenScene;
             default:                             return null;
         }

@@ -9,6 +9,7 @@ export type JobName =
   | "package-import"  // unitypackage インポート
   | "list-scenes"    // シーン一覧を scenes.json に出力
   | "scene-create"   // 空のシーンを作って保存する
+  | "asset-duplicate" // アセットを同じ場所に複製する（AssetDatabase.CopyAsset）
   | "scene-save"     // 開いているシーンを、開き直さずにそのまま保存する
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
@@ -56,6 +57,16 @@ export type ScreenshotJobData = {
    * そのまま撮れるようにするため。2026-08-13のQ28）
    */
   pose?: PreviewPose;
+};
+
+/**
+ * アセットを同じ場所に複製する。名前は Unity が重ならないように付ける。
+ * ツールがファイル保存の画面で新しいアセットを作らせる場面の代わり（既存を複製して割り当てる）
+ */
+export type AssetDuplicateJobData = {
+  name: "asset-duplicate";
+  /** 複製するアセット（プロジェクト相対。Assets/ の下のファイル） */
+  assetPath: string;
 };
 
 export type SceneCreateJobData = {
@@ -581,6 +592,7 @@ export type AnyJobData =
   | ListScenesJobData
   | GitPullJobData
   | SceneCreateJobData
+  | AssetDuplicateJobData
   | SceneSaveJobData
   | HierarchyDumpJobData
   | InspectorDumpJobData
