@@ -91,6 +91,8 @@ export type UploadResult = {
 
   uploaded: boolean;
   avatarUrl: string;
+  /** VRChat上の名前（targetName はシーン上の GameObject 名） */
+  avatarName?: string;
   version: number;
   bundleBytes: number;
   blueprintIdSaved: boolean;

@@ -863,7 +863,7 @@ export const ja = {
   "upload.fix.done": "{count}件直しました。",
   "upload.fix.none_left": "残っている問題はありません。下調べをやり直します。",
   "upload.fix.job_failed": "自動で直す処理が失敗しました",
-  "upload.err.validation_failed": "このままではVRChat SDKがビルドしません。自動で直せる問題は下のボタンで直せます。直せない問題は、内容に沿ってアバターを直してからやり直してください。",
+  "upload.err.validation_failed": "このままではVRChat SDKがビルドしません。自動で直せる問題は上のボタンで直せます。直せない問題は、内容に沿ってアバターを直してからやり直してください。",
   "upload.err.not_logged_in":
     "このプロジェクトはVRChatにログインしていません（ログインはUnityのプロジェクトごとに保存されます）。下の欄からログインすると、下調べをやり直します。",
   "upload.err.cannot_publish":

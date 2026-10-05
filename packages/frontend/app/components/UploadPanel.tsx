@@ -824,7 +824,9 @@ function UploadTargetCard({
         <dt>{t("upload.result.avatar")}</dt>
         <dd>
           {t("upload.result.avatar_value", {
-            name: result.targetName,
+            // VRChat上の名前。シーン上の GameObject 名（targetName）を出すと、
+            // URLの隣で「VRChatでの名前」に読める（実際とは違う名前だった）
+            name: result.avatarName || result.targetName,
             version: result.version,
           })}
         </dd>

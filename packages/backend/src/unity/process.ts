@@ -196,6 +196,52 @@ export async function runUnityJob(
   return await runUnitySpawn(options, projectPath, onLog);
 }
 
+/**
+ * GUIモードのUnityが裏で起こした Unity Hub を止める。
+ *
+ * Hub は Unity と同じプロセスグループ（pgid == Unity本体の pid）で、Unity の
+ * 起動引数（`-projectPath <このプロジェクト>`）をそのまま持っている。Unity が
+ * 終わっても残り、Wayland 上で動くので**本人のデスクトップに出うる**。
+ * 引数にこのプロジェクトを持ち、かつグループの親（Unity本体）がもう居ないものだけを落とす。
+ * 本人が自分で開いた Hub はこの引数を持たないので巻き込まない
+ */
+function stopStrayHub(projectPath: string, onLog?: OnLog): void {
+  if (os.platform() !== "linux") return;
+  let out: string;
+  try {
+    out = execFileSync("ps", ["-eo", "pid=,pgid=,args="], { encoding: "utf-8" });
+  } catch {
+    return;
+  }
+  const groups = new Set<number>();
+  for (const line of out.split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+    if (!m) continue;
+    const pgid = Number(m[2]);
+    const args = m[3];
+    if (!args.includes("unityhub-bin") || !args.includes(`-projectPath ${projectPath}`)) continue;
+    if (isAlive(pgid)) continue; // Unity本体がまだ居る
+    groups.add(pgid);
+  }
+  for (const pgid of groups) {
+    try {
+      process.kill(-pgid, "SIGTERM");
+      onLog?.(`[Unity] 裏で起動した Unity Hub を止めました (pgid=${pgid})`);
+    } catch {
+      // もう居ない
+    }
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 実行中のUnityログを追いかける
 // ---------------------------------------------------------------------------
@@ -470,6 +516,7 @@ async function runUnitySpawn(
     //   （2026-10-05、ログインのジョブで実測。Hubを止めるまで10分以上 active のまま）。
     //   本体が終わったら少しだけ待ち、閉じなければこちらから出力を閉じて先へ進む
     proc.on("exit", () => {
+      if (gui) stopStrayHub(projectPath, onLog);
       setTimeout(() => {
         if (proc.stdout?.destroyed && proc.stderr?.destroyed) return;
         onLog?.("[Unity] 終了しましたが、出力を握ったままの子プロセスがあるので待たずに進めます");

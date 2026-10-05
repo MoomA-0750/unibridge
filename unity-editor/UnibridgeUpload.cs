@@ -114,6 +114,8 @@ public static class UnibridgeUpload
 
         public bool uploaded;
         public string avatarUrl = "";
+        /// <summary>VRChat上の名前（シーン上の GameObject 名 targetName とは別）</summary>
+        public string avatarName = "";
         public int version;
         public long bundleBytes;
         /// <summary>新規作成でidをシーンに保存したか（次回から上書きになる）</summary>
@@ -874,6 +876,7 @@ public static class UnibridgeUpload
                 result.uploaded = true;
                 result.version = uploaded.Version;
                 result.avatarUrl = $"https://vrchat.com/home/avatar/{avatar.ID}";
+                result.avatarName = uploaded.Name ?? avatar.Name ?? "";
                 Debug.Log($"{Tag} step uploaded {avatar.ID} version={uploaded.Version}");
             }
 
