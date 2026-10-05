@@ -2702,7 +2702,9 @@
 .nativeWindowOuter {
   position: relative;
   width: 100%;
-  overflow: hidden;
+  /* 縮めきれない広い窓は横に送る（縦はパネルのスクロールに任せる） */
+  overflow-x: auto;
+  overflow-y: hidden;
   /* 親が縦並びの flex なので、縮められて下が切れていた（FaceEmo の下の帯が消えた） */
   flex-shrink: 0;
 }

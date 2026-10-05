@@ -240,6 +240,9 @@ function TextInput({
   );
 }
 
+/** 窓を縮める下限（12px の文字が 9.6px まで。これより小さいと読めない） */
+const MIN_SCALE = 0.8;
+
 export function NativeWindowView({
   shot,
   elements,
@@ -262,11 +265,13 @@ export function NativeWindowView({
   const width = Math.max(meta?.width ?? 0, ...elements.map((e) => Math.min(e.x + e.w, e.cx + e.cw)));
   const height = Math.max(meta?.height ?? 0, ...elements.map((e) => Math.min(e.y + e.h, e.cy + e.ch)));
 
-  // 窓の大きさのまま並べ、パネルより広ければ縮める（絵の max-width:100% と同じ）
+  // 窓の大きさのまま並べ、パネルより広ければ縮める（絵の max-width:100% と同じ）。
+  // ★縮めるのは MIN_SCALE まで。広い窓（幅1000超）を半分のパネルに収めると文字が 7px 前後に
+  //   なって読めなかった。それより広い分は横に送って見る
   useEffect(() => {
     const el = outerRef.current;
     if (!el || !width) return;
-    const update = () => setScale(Math.min(1, el.clientWidth / width));
+    const update = () => setScale(Math.min(1, Math.max(MIN_SCALE, el.clientWidth / width)));
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
@@ -277,6 +282,8 @@ export function NativeWindowView({
 
   return (
     <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: height * scale }}>
+      {/* 縮めた後の広さを持たせる（中身は absolute なので、これが無いと横に送れない） */}
+      <div style={{ width: width * scale, height: 1 }} />
       <div
         className={styles.nativeWindow}
         style={{

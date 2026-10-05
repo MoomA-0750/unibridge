@@ -1108,17 +1108,6 @@ export function EditorWindowsPanel() {
             </div>
           )}
           {shot.meta && <p className={styles.previewHint}>{t("editor_windows.press_hint")}</p>}
-          {shot.meta && (
-            <p className={styles.previewHint}>
-              {t("editor_windows.shot_meta", {
-                w: Math.round(shot.meta.widthPx),
-                h: Math.round(shot.meta.heightPx),
-                ppp: shot.meta.pixelsPerPoint,
-                hash: shot.meta.hash,
-                generation: shot.meta.generation,
-              })}
-            </p>
-          )}
           {/* 窓は在るが中身が描かれていない。黙って真っ白を見せない */}
           {shot.meta?.blank && (
             <p className={styles.previewHint}>{t("editor_windows.blank")}</p>

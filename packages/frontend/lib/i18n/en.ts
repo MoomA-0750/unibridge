@@ -1025,7 +1025,6 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.not_capturable":
     "This window is docked, so it cannot be captured (only floating windows can)",
   "editor_windows.shot_alt": "Unity window",
-  "editor_windows.shot_meta": "{w}x{h}px / scale {ppp} / image {hash} / generation {generation}",
   "editor_windows.blank": "The window is open but nothing has been drawn in it yet",
   "editor_windows.no_meta":
     "The image came through but its metadata did not. Capture it again",

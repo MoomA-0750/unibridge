@@ -1080,7 +1080,6 @@ export const ja = {
   "editor_windows.not_capturable":
     "この窓はドックに載っているため撮れません（浮いている窓だけ撮れます）",
   "editor_windows.shot_alt": "Unityの窓",
-  "editor_windows.shot_meta": "{w}×{h}px / 倍率 {ppp} / 絵 {hash} / 世代 {generation}",
   "editor_windows.blank": "窓は開いていますが、まだ中身が描かれていません",
   "editor_windows.no_meta":
     "絵は撮れましたが、付随する情報を読めませんでした。撮り直してください",
