@@ -106,11 +106,22 @@ export function ProjectPanel({
             params?: Record<string, string | number>;
           };
           if (result.success) {
-            setCreateDone(t("project.create.done", { name }));
             setNewName("");
             setCreating(false);
             // 一覧が増えた。他のパネルにも知らせる（Gitパネル等が見ている）
             notifyProjectsChanged();
+            // ★作ったものをそのまま選ぶ（以前は「一覧から選べます」と言うだけで、選び直させていた）
+            try {
+              const list = await fetchProjects();
+              const made = list.projects.find((p) => p.name === name || p.id === name);
+              if (made) {
+                const res = await setCurrentProject(made.id);
+                onCurrentChange(res.current);
+              }
+              setCreateDone(t("project.create.done", { name }));
+            } catch (e) {
+              setError(e);
+            }
           } else {
             // backendはコードで返す。訳せないものだけ英語の文章にする
             setCreateFailure(

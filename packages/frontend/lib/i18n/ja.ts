@@ -262,8 +262,8 @@ export const ja = {
   "project.create.submit": "作る",
   "project.create.creating": "作っています…",
   "project.create.note":
-    "Unityに空のプロジェクトを作らせ、VRChat SDKをvrc-getで入れ、シーンを1枚作ります。Unityを2回起動するので、実測で30秒〜6分半と大きく振れます（取り込むパッケージとマシンの状況で変わります）。作っている間、常駐Unityは落ちます。",
-  "project.create.done": "{name} を作りました。一覧から選べます。",
+    "作るのに数分かかります（マシンにより30秒〜6分ほど）。作っている間 Unity は閉じます（未保存のシーンは先に保存します）。",
+  "project.create.done": "{name} を作って選びました。",
   "project.create.failed": "プロジェクトを作れませんでした",
   "project.none":
     "PROJECTS_ROOT配下にUnityプロジェクトが見つかりませんでした。backendの PROJECTS_ROOT 設定を確認してください（Assets/ を持つディレクトリのみ対象です）。",

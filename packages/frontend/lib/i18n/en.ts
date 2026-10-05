@@ -234,8 +234,8 @@ export const en: Record<keyof typeof ja, string> = {
   "project.create.submit": "Create",
   "project.create.creating": "Creating\u2026",
   "project.create.note":
-    "Unity creates an empty project, vrc-get installs the VRChat SDK, then one scene is created. Unity starts twice, so this took anywhere from 30 seconds to 6.5 minutes when measured (it depends on the packages being imported and on the machine). The resident Unity is stopped while this runs.",
-  "project.create.done": "Created {name}. You can pick it from the list.",
+    "Creating a project takes a few minutes (30 seconds to about 6 minutes, depending on the machine). Unity closes while it runs; unsaved scenes are saved first.",
+  "project.create.done": "Created {name} and selected it.",
   "project.create.failed": "Could not create the project",
   "project.none":
     "No Unity projects were found under PROJECTS_ROOT. Check the backend\u2019s PROJECTS_ROOT setting (only directories containing Assets/ are listed).",

@@ -2089,7 +2089,8 @@
   gap: 8px;
 }
 
-.settingsAddForm input {
+/* 文字の欄だけ広げる（ラジオにも効いて、丸と文字が離れていた） */
+.settingsAddForm input:not([type="radio"]):not([type="checkbox"]) {
   flex: 1;
   min-width: 160px;
   background: var(--raised);
