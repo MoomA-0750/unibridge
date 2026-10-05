@@ -273,6 +273,9 @@ function readLogLines(logPath: string): string[] | null {
 // ---------------------------------------------------------------------------
 
 /** エディタ本体のログに出るライセンス失敗の行 */
+/** ライセンスが通ったことを示す行（これが失敗の行より後なら、ライセンスの失敗ではない） */
+const LICENSE_OK = /\[Licensing::Client\] Successfully resolved entitlement/;
+
 const LICENSE_PATTERNS = [
   /No valid Unity Editor license found/i,
   /License is not active|Licensing::Module\].*(Error|failed)/i,
@@ -310,7 +313,17 @@ export type UnityLicenseFailure = {
 export function detectUnityLicenseFailure(logPath: string): UnityLicenseFailure | null {
   const all = readLogLines(logPath);
   if (!all) return null;
-  if (!all.some((l) => LICENSE_PATTERNS.some((re) => re.test(l)))) return null;
+  let lastFailure = -1;
+  let lastSuccess = -1;
+  all.forEach((l, i) => {
+    if (LICENSE_PATTERNS.some((re) => re.test(l))) lastFailure = i;
+    if (LICENSE_OK.test(l)) lastSuccess = i;
+  });
+  if (lastFailure < 0) return null;
+  // ★起動の直後には、通るときでも一度 "Access token is unavailable" が出る。そのあとで
+  //   認証が通っていれば、止まった理由はライセンスではない（スクリプトのコンパイルエラーで
+  //   止まったのに「ライセンスが無効」と出ていた）
+  if (lastSuccess > lastFailure) return null;
 
   // 内訳はライセンスクライアントのログ側にある。無くても判定は覆さない
   for (const clientLog of licensingClientLogPaths()) {
