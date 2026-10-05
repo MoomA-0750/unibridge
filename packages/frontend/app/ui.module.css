@@ -950,6 +950,12 @@
   min-height: 10rem;
 }
 
+/* 行の有効/無効。Unity の Hierarchy の左端のチェックと同じ役 */
+.hierarchyActiveCheck {
+  margin: 0;
+  flex-shrink: 0;
+}
+
 .hierarchyRow {
   display: flex;
   align-items: center;

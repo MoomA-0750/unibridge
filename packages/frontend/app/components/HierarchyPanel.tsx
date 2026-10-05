@@ -137,6 +137,8 @@ function TreeRow({
   onSelect,
   onToggle,
   onFocus,
+  onToggleActive,
+  togglingActive,
 }: {
   row: FlatRow;
   selected: boolean;
@@ -146,6 +148,10 @@ function TreeRow({
   onSelect: (node: GameObjectNode) => void;
   onToggle: (id: string, next: boolean) => void;
   onFocus: (id: string) => void;
+  /** 有効/無効の切り替え。Prefabモードでもシーンでも同じ */
+  onToggleActive: (node: GameObjectNode) => void;
+  /** 何かの行を切り替え中（その間は全部の行で押せない） */
+  togglingActive: boolean;
 }) {
   const { node, depth } = row;
   const hasChildren = node.children.length > 0;
@@ -170,6 +176,16 @@ function TreeRow({
         ) : (
           <span className={styles.hierarchyToggle} />
         )}
+        {/* Unity の Hierarchy と同じ、行での有効/無効（元の服を隠すのが1手になる） */}
+        <input
+          type="checkbox"
+          className={styles.hierarchyActiveCheck}
+          checked={node.active}
+          disabled={togglingActive}
+          tabIndex={-1}
+          aria-label={node.name}
+          onChange={() => onToggleActive(node)}
+        />
         {/* 名前だけでなく行の右端まで押せるようにする（スマホで名前の短い
             GameObjectが極端に選びにくかった）。コンポーネント数もボタンの中に
             入れて、行の中に押せない場所を残さない */}
@@ -218,6 +234,9 @@ export function HierarchyPanel() {
     dumpedScenePath,
     dumpedPrefabPath,
     selectedNode,
+    toggleActive,
+    togglingActiveId,
+    toggleActiveError,
     selectNode,
     deselectForRootAdd,
     isExpanded,
@@ -491,6 +510,7 @@ export function HierarchyPanel() {
         <p className={styles.muted}>{t("hierarchy.not_dumped")}</p>
       )}
 
+      {toggleActiveError ? <ErrorNotice error={toggleActiveError} /> : null}
       {roots !== null && roots.length > 0 && (
         <ul
           className={styles.hierarchyRoot}
@@ -507,6 +527,8 @@ export function HierarchyPanel() {
               onSelect={(n) => void selectNode(n)}
               onToggle={setExpanded}
               onFocus={setFocusedId}
+              onToggleActive={(n) => void toggleActive(n)}
+              togglingActive={togglingActiveId !== null}
             />
           ))}
         </ul>

@@ -63,6 +63,13 @@ import { awaitJobDone } from "@/lib/jobs";
 // ---------------------------------------------------------------------------
 
 /** idの一致するノードを木から探す。構造変更で追加されたGameObjectを選ぶのに使う */
+/**
+ * GameObject 自身の型ID（Unity 側 `MakeTypeId(typeof(GameObject))` と同じ形）。
+ * 行のチェックは Inspector を開かずに書くので、ダンプから型IDを借りられない。
+ * 食い違えば Unity 側が stale_view で断る（黙って別の物には書かない）
+ */
+const GAMEOBJECT_TYPE_ID = "UnityEngine.GameObject, UnityEngine.CoreModule";
+
 function findNodeById(nodes: GameObjectNode[], id: string): GameObjectNode | null {
   for (const node of nodes) {
     if (node.id === id) return node;
@@ -378,6 +385,54 @@ function useHierarchyState() {
       if (node) await selectNode(node);
     } catch {
       // ツリーが読めなければ refresh 側がエラーを出している
+    }
+  };
+
+  // --- ツリーの行で有効/無効を切り替える ------------------------------------
+  /** 切り替え中の行（同時に1つ。ジョブは直列なので並べても速くならない） */
+  const [togglingActiveId, setTogglingActiveId] = useState<string | null>(null);
+  const [toggleActiveError, setToggleActiveError] = useState<unknown>(null);
+
+  /**
+   * 行のチェックで GameObject の有効/無効を切り替えて保存する。
+   *
+   * 改変では元の服を何点も隠す（Plum なら8点）。Inspector で「選ぶ → 外す → 保存」を
+   * 1点ずつやると3手ずつかかっていた。Unity の Hierarchy と同じく行で1手にする。
+   * 書く経路は Inspector と同じ（componentIndex -1 の m_IsActive）。
+   * **未保存の編集があれば切り替えない**（取り直しで編集が消える）
+   */
+  const toggleActive = async (node: GameObjectNode) => {
+    if (togglingActiveId) return;
+    if (pendingEdits.size > 0) {
+      setToggleActiveError(new UiError("hierarchy.unsaved.add", { count: pendingEdits.size }));
+      return;
+    }
+    setTogglingActiveId(node.id);
+    setToggleActiveError(null);
+    try {
+      const job = await submitApplyEditJob(
+        node.id,
+        [
+          {
+            componentIndex: -1,
+            expectedTypeId: GAMEOBJECT_TYPE_ID,
+            path: "m_IsActive",
+            type: "Boolean",
+            value: String(!node.active),
+          },
+        ],
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        t(node.active ? "hierarchy.active.job_off" : "hierarchy.active.job_on", { name: node.name }),
+      );
+      await awaitJobDone(job.id, "hierarchy.job.save_failed");
+      await refreshKeepingSelection(true);
+      requestRecapture(dumpedScenePath || undefined);
+    } catch (e) {
+      setToggleActiveError(e);
+    } finally {
+      setTogglingActiveId(null);
+      bumpHistory();
     }
   };
 
@@ -1198,6 +1253,9 @@ function useHierarchyState() {
     dumpedScenePath,
     dumpedPrefabPath,
     selectedNode,
+    toggleActive,
+    togglingActiveId,
+    toggleActiveError,
     selectNode,
     deselectForRootAdd,
     refreshKeepingSelection,

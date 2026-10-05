@@ -588,6 +588,8 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.add.label": "Add a prefab under {name}",
   "hierarchy.unsaved_scene": "{name} has unsaved changes (they are lost when Unity closes)",
   "hierarchy.unsaved_scene.job_label": "Save {name}",
+  "hierarchy.active.job_off": "Disable {name}",
+  "hierarchy.active.job_on": "Enable {name}",
   "hierarchy.add.label_root": "Add a prefab at the top level",
   "hierarchy.add.job_label_root": "Add {prefab} at the top level",
   "hierarchy.add.deselect": "Deselect to add at the top level",

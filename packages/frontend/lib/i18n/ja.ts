@@ -638,6 +638,8 @@ export const ja = {
   "hierarchy.add.label": "{name} の配下にPrefabを追加",
   "hierarchy.unsaved_scene": "{name} に未保存の変更があります（Unityを閉じると消えます）",
   "hierarchy.unsaved_scene.job_label": "{name} を保存",
+  "hierarchy.active.job_off": "{name} を無効にする",
+  "hierarchy.active.job_on": "{name} を有効にする",
   "hierarchy.add.label_root": "一番上にPrefabを追加",
   "hierarchy.add.job_label_root": "一番上に {prefab} を追加",
   "hierarchy.add.deselect": "選択を外して一番上に追加",
