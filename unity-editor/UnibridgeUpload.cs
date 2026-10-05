@@ -343,6 +343,13 @@ public static class UnibridgeUpload
         WriteLoginStatus("logging_in");
         if (!await InitRemoteConfig()) return;
 
+        // ★Login の前に必ず読み込む（Control Panel も InitAccount で呼んでいる）。
+        //   SDKはID・パスワードを付けるリクエストに `GetTwoFactorAuthTokenCookie()` を
+        //   無条件で足すが、その Cookie は Load() が作るまで null のままで、
+        //   ヘッダーを書き出す所（BestHTTP）でNREになり「Response was null」で落ちる。
+        //   保存済みの値が空でも Load() は空の Cookie を作るので、戻り値は見ない
+        ApiCredentials.Load();
+
         // 2FAを通ったあとは Login をもう一度呼ぶ（Control Panel と同じ）。
         // 何度も2FAを要求されるなら何かがおかしいので、回数に上限を置く
         for (int round = 0; round < 3; round++)

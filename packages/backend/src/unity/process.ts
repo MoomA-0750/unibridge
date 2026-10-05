@@ -464,6 +464,21 @@ async function runUnitySpawn(
       runningProcess = null;
     };
 
+    // ★GUIモードのUnityは Unity Hub（unityhub-bin）を裏で起こすことがあり、
+    //   Hubとその子が**標準出力のパイプを引き継いだまま**残る。そのままだと
+    //   Unity本体が終わっても `close` が来ず、ジョブが永久に終わらない
+    //   （2026-10-05、ログインのジョブで実測。Hubを止めるまで10分以上 active のまま）。
+    //   本体が終わったら少しだけ待ち、閉じなければこちらから出力を閉じて先へ進む
+    proc.on("exit", () => {
+      setTimeout(() => {
+        if (proc.stdout?.destroyed && proc.stderr?.destroyed) return;
+        onLog?.("[Unity] 終了しましたが、出力を握ったままの子プロセスがあるので待たずに進めます");
+        proc.stdout?.destroy();
+        proc.stderr?.destroy();
+        proc.stdin?.destroy();
+      }, 10_000).unref();
+    });
+
     proc.on("close", (code) => {
       cleanup();
 
