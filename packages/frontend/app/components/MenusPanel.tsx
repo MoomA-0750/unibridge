@@ -8,6 +8,7 @@ import type {
   MenuRunResult,
   SceneRootRef,
 } from "@unibridge/shared";
+import type { GameObjectNode } from "@/lib/types";
 import {
   fetchMenuItems,
   fetchMenuOutcomes,
@@ -132,9 +133,19 @@ function RunLogRow({ type, message, stackTrace }: MenuRunResult["errors"][number
  * `GlobalObjectId` だけで、寄せる仕組み自体（{@link useAutoPreview.focusOn}）も
  * 特定のツールに紐づいていない。
  */
+function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    const hit = findNode(n.children, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function FocusButton({ target }: { target: SceneRootRef }) {
   const t = useT();
   const { focusOn, focusing, focusResult } = useAutoPreview();
+  const { roots, selectNode } = useHierarchy();
 
   // idが空＝Unityが引ける形のidを作れなかった。押しても寄れないので出さない
   if (!target.id) {
@@ -143,7 +154,10 @@ function FocusButton({ target }: { target: SceneRootRef }) {
 
   // **自分に対する結果だけ見る。** 別の行を押した結果をここに出すと嘘になる
   const mine = focusResult && focusResult.target.id === target.id ? focusResult : null;
-  const failed = mine && mine.result?.state !== "ok" ? (mine.result?.state ?? "unresolved") : null;
+  // 描かれる物が無い（空の入れ物）のは失敗ではない。選べていれば十分なので言わない
+  const state = mine?.result?.state;
+  const failed =
+    mine && state !== "ok" && state !== "no-renderers" ? (state ?? "unresolved") : null;
 
   return (
     <>
@@ -151,7 +165,13 @@ function FocusButton({ target }: { target: SceneRootRef }) {
         type="button"
         className={styles.inspectorMinorButton}
         disabled={focusing}
-        onClick={() => focusOn({ id: target.id, name: target.name })}
+        onClick={() => {
+          // ★まず Hierarchy で選ぶ（Inspector に出る）。以前はプレビューの向きを変えるだけで、
+          //   足された物を木の中から探させていた
+          const node = roots ? findNode(roots, target.id) : null;
+          if (node) void selectNode(node);
+          focusOn({ id: target.id, name: target.name });
+        }}
       >
         {focusing ? t("menus.focusing") : t("menus.focus")}
       </button>

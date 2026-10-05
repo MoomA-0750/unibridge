@@ -1183,7 +1183,7 @@ export const ja = {
   "menus.fail.menu_not_executed": "実行されませんでした（Unityがメニューを叩けませんでした）",
   "menus.fail.menu_threw": "呼び出せましたが、処理の途中で失敗しました",
   "menus.fail.domain_reload": "スクリプトの再読み込みが起きて中断されました",
-  "menus.focus": "これを見る",
+  "menus.focus": "選ぶ",
   "menus.focusing": "寄せています…",
   "menus.focus_no_id": "このオブジェクトは指定できません（Unityが引ける形のIDがありません）",
   "menus.focus_failed.unresolved":

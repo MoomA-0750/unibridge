@@ -1129,7 +1129,7 @@ export const en: Record<keyof typeof ja, string> = {
   "menus.fail.menu_not_executed": "It did not run (Unity could not invoke the menu item)",
   "menus.fail.menu_threw": "It was invoked but failed partway through",
   "menus.fail.domain_reload": "A script reload interrupted it",
-  "menus.focus": "Look at this",
+  "menus.focus": "Select",
   "menus.focusing": "Framing it...",
   "menus.focus_no_id": "This object cannot be targeted (Unity has no usable ID for it)",
   "menus.focus_failed.unresolved":

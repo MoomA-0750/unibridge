@@ -155,10 +155,16 @@ function TreeRow({
 }) {
   const { node, depth } = row;
   const hasChildren = node.children.length > 0;
+  // ★選ばれたら見える所まで送る（ほかのパネルから選んだとき、木の下の方で見えなかった）
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
 
   return (
     <li>
       <div
+        ref={rowRef}
         className={`${styles.hierarchyRow} ${selected ? styles.hierarchyRowSelected : ""}`}
         style={{ paddingLeft: depth * 16 }}
       >
