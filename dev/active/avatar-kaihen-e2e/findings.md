@@ -181,3 +181,20 @@ Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / 
   52.5MB、ビルド148秒・送信70秒）。結果欄がシーン上の名前（Plum）を VRChat の名前のように出していた（`0dd8188`）
 - 未解明: 本番の前に常駐Unityが「起動した直後に通信失敗 → 起動し直し」を1回挟み、その間 backend の
   API が 408 を返した（後ろのジョブが8分詰まった）
+
+## ツールの窓を本物の部品で描き直す（2026-10-05 夕。案A: 描画の横取り）
+
+- **E44** FaceEmo の窓は外枠だけ UI Toolkit（uxml 6）、中身は IMGUI（TreeView 13・ReorderableList 3）。
+  UI Toolkit の木を写すだけでは主要部分が取れない → IMGUI の描画を Harmony で横取りする方式にした（`51daa8c`）
+- **E45** ★`GUIStyle.Internal_Draw` に差すと**何も拾えない**（17バイト。呼び出し元に埋め込まれ、差す前に JIT 済み）。
+  行き着く先の大きい方に差す: private `Draw`（7引数・142バイト）/ `DrawWithTextSelection` / `DrawPrefixLabel` /
+  `GUI.DrawTexture`（internal・12引数）。IL は Unity 同梱 Mono の `ikdasm` で読んだ
+- **E46** UI Toolkit の Toggle の右側の文字は `label` ではなく `text`。文字の無い Button はアイコン。
+  Slider は値の幅が分からないので絵を切り抜いて置き、押した点・なぞった跡を送る
+- **E47** 実測（FaceEmo 1.7.0）: Inspector を描き直して「Launch FaceEmo」を押して起動 → メイン窓（1068x784、141件）を
+  描き直し。チェックボックス・名前の欄（連続編集も）・Thumb Width のスライダーが Unity 側に反映された
+- **E48** テキスト欄: 押すと全選択されるのは**フォーカスが無いときだけ**。直前に同じ欄を編集していると後ろに足された →
+  `SelectAll`（エディタのコマンド。OSに依らない）を挟む。Enter と blur の両方で確定を送ると2回打っていた
+- **E49** 描き直した領域が親の flex に縮められて下の帯が消えていた（`flex-shrink: 0`）
+- 未対応: ポップアップ（押すと別窓の GenericMenu が出る）、並べ替えのドラッグ（RL DragHandle）、
+  ToggleLeft の文字を押しても切り替わらない（箱と文字が別の要素）。Unity 側のスクリプトを変えると浮かせた窓が消える
