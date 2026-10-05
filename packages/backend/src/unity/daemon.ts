@@ -1240,6 +1240,17 @@ export function getDaemonStatus(): DaemonStatus {
   if (daemon && isProcessAlive(daemon.unityPid)) {
     return { state: "running", projectPath: daemon.projectPath, mode: daemon.mode, pid: daemon.unityPid };
   }
+  // ★backend を起動し直した直後は、生きている常駐をまだ引き継いでいない（次の仕事で引き継ぐ）。
+  //   その間「止まっている」と言うと嘘になる（実際に動いているのに「Unity: stopped」と出た）
+  const persisted = readPersistedDaemon();
+  if (persisted) {
+    return {
+      state: "running",
+      projectPath: persisted.projectPath,
+      mode: persisted.mode,
+      pid: persisted.unityPid,
+    };
+  }
   return { state: "stopped" };
 }
 

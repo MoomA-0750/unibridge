@@ -6,7 +6,8 @@
  * 完全に同一で、これがこのワークフローで実際に使われているものだった。
  * それをそのまま雛形にしている。
  *
- * 足したのは末尾の `mono_crash.*` だけ。実機の `plum-avatar-testproj` の
+ * 足したのは末尾の `mono_crash.*` と `/*.zip`。`/*.zip` は Files から上げて取り込んだ
+ * 衣装などの配布物（unitypackage は元から除外されている）。実機の `plum-avatar-testproj` の
  * 直下に `mono_crash.mem.302881.1.blob` が落ちていて、雛形では拾えていなかった。
  */
 export const UNITY_GITIGNORE = `._*
@@ -87,4 +88,7 @@ Assets/StreamingAssets/crashlytics-build.properties
 
 # Unity/mono のクラッシュダンプ（プロジェクト直下に落ちる）
 mono_crash.*
+
+# 取り込むために直下へ上げた配布物（中身は Assets に取り込まれる）
+/*.zip
 `;

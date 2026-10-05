@@ -192,6 +192,9 @@ export function FileBrowser({
     }
   };
 
+  // .meta は出さない（Unity が1ファイルごとに作る管理用のファイルで、全部並ぶと一覧が倍になる）
+  const shown = entries?.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))) ?? null;
+
   return (
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
@@ -243,13 +246,13 @@ export function FileBrowser({
 
       {!entries && !error && <p className={styles.muted}>{t("common.loading")}</p>}
 
-      {entries && entries.length === 0 && (
+      {shown && shown.length === 0 && (
         <p className={styles.muted}>{t("files.empty")}</p>
       )}
 
-      {entries && entries.length > 0 && (
+      {shown && shown.length > 0 && (
         <ul className={styles.fileList}>
-          {entries.map((entry) => (
+          {shown.map((entry) => (
             <li key={entry.path} className={styles.fileRow}>
               {entry.type === "directory" ? (
                 <button
