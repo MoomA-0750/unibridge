@@ -88,6 +88,8 @@ export const ja = {
   "error.unknown_phase": "未知のphaseです: {phase}",
   "error.unknown_build_target": "未知のbuildTargetです: {target}",
   "error.phase_result_missing": "{phase} の結果がまだありません",
+  "error.login_in_progress": "VRChatへのログインがすでに進んでいます",
+  "error.login_not_waiting_for_code": "ログインはコードを待っていません",
   "error.no_target_gameobject":
     "追加先のGameObjectが指定されていません（Hierarchyで選択してください）",
   "error.prefab_root_not_deletable": "Prefabのルート自身は削除できません",
@@ -837,8 +839,24 @@ export const ja = {
     "選んだGameObjectはアバターではありません（VRCAvatarDescriptorがありません）。",
   "upload.err.no_pipeline_manager":
     "選んだGameObjectにPipelineManagerがありません。VRChatのアバターではない可能性があります。",
+  "login.title": "VRChatにログイン",
+  "login.username": "ユーザー名またはメールアドレス",
+  "login.password": "パスワード",
+  "login.note": "VRChat SDKのControl Panelでのログインと同じです。ログイン状態はこのプロジェクトのUnityに保存され、unibridgeはパスワードを保存しません。",
+  "login.submit": "ログイン",
+  "login.logging_in": "ログインしています…（30秒ほどかかります）",
+  "login.code_totp": "認証アプリに表示されている6桁のコード",
+  "login.code_email": "メールで届いたコード",
+  "login.code_invalid": "コードが違います。もう一度入れてください。",
+  "login.code_submit": "確認",
+  "login.checking_code": "コードを確かめています…",
+  "login.cancel": "やめる",
+  "login.cancelled": "ログインをやめました。",
+  "login.done": "{name} としてログインしました。下調べをやり直します。",
+  "login.failed": "ログインできませんでした: {detail}",
+  "login.retry": "入れ直す",
   "upload.err.not_logged_in":
-    "unibridgeはVRChatのパスワードも2FAコードも保持しません。アップロードにはホストのUnityに保存された資格情報を使うため、ホストマシンでUnityを通常どおり（GUIで）起動し、VRChat SDK Control Panel（メニューの VRChat SDK → Show Control Panel）でログインし直してください。ログインし直したあと、この画面でやり直せます。",
+    "このプロジェクトはVRChatにログインしていません（ログインはUnityのプロジェクトごとに保存されます）。下の欄からログインすると、下調べをやり直します。",
   "upload.err.cannot_publish":
     "このアカウントはアバターを公開できません。VRChat側のトラストランクやアカウントの状態を確認してください。",
   "upload.err.remote_not_found":

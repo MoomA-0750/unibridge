@@ -3,6 +3,7 @@
 import type { UploadFailure } from "../context/UploadContext";
 import { useT } from "../context/LocaleContext";
 import { hasKey } from "@/lib/i18n";
+import { VrchatLoginForm } from "./VrchatLoginForm";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -12,8 +13,8 @@ import styles from "../ui.module.css";
 // Unity側が返す `error` は日本語でそのまま出せるので、ここでは
 // **「それでユーザーは何をすればいいのか」**だけを足す。
 //
-// 特に `not_logged_in` は導線が要る（unibridgeは認証情報を持たない設計なので、
-// ホストのUnityをGUIで開いてログインし直してもらうしかない）。
+// 特に `not_logged_in` は導線が要る。SDKの資格情報はプロジェクトごとなので、
+// 新しいプロジェクトでは必ずここで止まる。その場でログインできる欄を出す。
 // ---------------------------------------------------------------------------
 
 /**
@@ -100,6 +101,10 @@ export function UploadErrorNotice({
         <span className={styles.errorDetail}>
           {t("upload.err.author", { name: result.remote.authorName })}
         </span>
+      )}
+
+      {result?.errorCode === "not_logged_in" && (
+        <VrchatLoginForm onLoggedIn={onReprepare} />
       )}
 
       {onReprepare && (!result || REPREPARABLE.has(result.errorCode)) && (

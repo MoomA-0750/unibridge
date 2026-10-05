@@ -128,7 +128,8 @@ public static class UnibridgeUpload
     //   ambiguous_target         … 候補が複数。candidates を見て選び直す
     //   no_descriptor            … 指定されたGameObjectがアバターではない
     //   no_pipeline_manager      … PipelineManagerが付いていない
-    //   not_logged_in            … 資格情報を復元できない。GUIのUnityで入れ直してもらう
+    //   not_logged_in            … 資格情報を復元できない。Login でログインし直してもらう
+    //   login_failed / login_cancelled … Login の失敗・取り消し
     //   cannot_publish           … アバターの公開権限が無いアカウント
     //   remote_not_found         … blueprintIdのアバターがVRChat側に存在しない
     //   not_owner                … blueprintIdが他人のアバター
@@ -236,6 +237,241 @@ public static class UnibridgeUpload
         Begin(180);
         result.phase = "delete-record";
         Run(DeleteAvatarRecordAsync);
+    }
+
+    // =========================================================================
+    // 入口: VRChatへのログイン
+    //
+    //   Unity -batchmode -projectPath <proj> -executeMethod UnibridgeUpload.Login \
+    //     -loginRequestPath <依頼> -loginStatusPath <状態> -loginCodePath <コード> \
+    //     -loginCancelPath <取り消し> -uploadResultPath <結果> -uploadTimeout 600
+    //
+    // SDK Control Panel のログイン（VRCSdkControlPanelAccount.AttemptLogin）と同じ手順:
+    //   Login → 2FAを要求されたらコードを待って VerifyTwoFactorAuthCode → もう一度 Login。
+    // 成功すると ApiCredentials が資格情報を保存する（Control Panel で入れたのと同じ場所）。
+    //
+    // **パスワードはコマンドライン引数にもログにも載せない。** 依頼ファイル（backendが
+    // 0600で書く）を読んだ直後に消し、以後はこのプロセスのメモリにだけ持つ。
+    // 2FAのコードも同じ（届いたら読んで消す）。
+    //
+    // 状態ファイルは画面の出し分け用で、秘密は含まない:
+    //   logging_in / needs_code（codeType: totp | email, invalidCode）/ checking_code
+    // =========================================================================
+    public static void Login()
+    {
+        Begin(600);
+        result.phase = "login";
+        Run(LoginAsync);
+    }
+
+    [Serializable]
+    private class LoginRequest
+    {
+        public string username = "";
+        public string password = "";
+    }
+
+    [Serializable]
+    private class LoginStatus
+    {
+        public string state = "";
+        public string codeType = "";
+        public bool invalidCode;
+    }
+
+    private static string loginStatusPath;
+
+    private static void WriteLoginStatus(string state, string codeType = "", bool invalidCode = false)
+    {
+        if (string.IsNullOrEmpty(loginStatusPath)) return;
+        try
+        {
+            var s = new LoginStatus { state = state, codeType = codeType, invalidCode = invalidCode };
+            File.WriteAllText(loginStatusPath, JsonUtility.ToJson(s));
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} ログイン状態を書けませんでした: {e.Message}");
+        }
+    }
+
+    /// <summary>ファイルを読んで即座に消す。秘密を渡すファイル用</summary>
+    private static string TakeFile(string path)
+    {
+        string text = File.ReadAllText(path);
+        try { File.Delete(path); } catch { }
+        return text;
+    }
+
+    private class LoginAttempt
+    {
+        public APIUser user;
+        public string error;
+        /// <summary>2FAを要求された場合のコードの種類（API2FA の定数）</summary>
+        public string twoFactorType;
+    }
+
+    private static async Task LoginAsync()
+    {
+        loginStatusPath = GetArg("-loginStatusPath");
+        string requestPath = GetArg("-loginRequestPath");
+        string codePath = GetArg("-loginCodePath");
+        string cancelPath = GetArg("-loginCancelPath");
+
+        if (string.IsNullOrEmpty(requestPath) || !File.Exists(requestPath))
+        {
+            SetFail("login_failed", "No login request was passed");
+            return;
+        }
+
+        LoginRequest request;
+        try
+        {
+            request = JsonUtility.FromJson<LoginRequest>(TakeFile(requestPath));
+        }
+        catch (Exception e)
+        {
+            SetFail("login_failed", $"Could not read the login request: {e.Message}");
+            return;
+        }
+        if (string.IsNullOrEmpty(request?.username) || string.IsNullOrEmpty(request.password))
+        {
+            SetFail("login_failed", "The username or password is empty");
+            return;
+        }
+
+        WriteLoginStatus("logging_in");
+        if (!await InitRemoteConfig()) return;
+
+        // 2FAを通ったあとは Login をもう一度呼ぶ（Control Panel と同じ）。
+        // 何度も2FAを要求されるなら何かがおかしいので、回数に上限を置く
+        for (int round = 0; round < 3; round++)
+        {
+            WriteLoginStatus("logging_in");
+            LoginAttempt attempt = await LoginOnce(request.username, request.password);
+
+            if (attempt.user != null)
+            {
+                result.ok = true;
+                result.loggedIn = APIUser.IsLoggedIn;
+                result.userDisplayName = APIUser.CurrentUser?.displayName ?? attempt.user.displayName ?? "";
+                result.canPublishAvatars = APIUser.CurrentUser?.canPublishAvatars ?? false;
+                PlayerPrefs.Save();
+                Debug.Log($"{Tag} logged in as {result.userDisplayName} (canPublishAvatars={result.canPublishAvatars})");
+                return;
+            }
+            if (attempt.error != null)
+            {
+                SetFail("login_failed", attempt.error);
+                return;
+            }
+
+            // --- 2FA。コードが届くまで待つ（何度でも打ち直せる） ---------------
+            string codeType = attempt.twoFactorType == API2FA.EMAIL_BASED_ONE_TIME_PASSWORD_AUTHENTICATION
+                ? "email"
+                : "totp";
+            bool invalid = false;
+            while (true)
+            {
+                WriteLoginStatus("needs_code", codeType, invalid);
+                double nextCheck = 0;
+                bool arrived = await WaitUntil(() =>
+                {
+                    // ファイルの有無を毎フレーム見に行かない
+                    if (EditorApplication.timeSinceStartup < nextCheck) return false;
+                    nextCheck = EditorApplication.timeSinceStartup + 0.3;
+                    return File.Exists(codePath) || File.Exists(cancelPath);
+                }, timeoutSeconds);
+                if (!arrived) return; // タイムアウトは TimeoutTick が記録する
+
+                if (File.Exists(cancelPath))
+                {
+                    try { File.Delete(cancelPath); } catch { }
+                    APIUser.Logout();
+                    SetFail("login_cancelled", "The login was cancelled");
+                    return;
+                }
+
+                string code = TakeFile(codePath).Trim();
+                WriteLoginStatus("checking_code", codeType);
+                string verifyError = await VerifyCode(code, attempt.twoFactorType, request.username, request.password);
+                if (verifyError == null) break;
+                Debug.LogWarning($"{Tag} 2FA code rejected: {verifyError}");
+                invalid = true;
+            }
+        }
+
+        SetFail("login_failed", "VRChat kept asking for a two-factor code");
+    }
+
+    private static async Task<LoginAttempt> LoginOnce(string username, string password)
+    {
+        var done = new TaskCompletionSource<LoginAttempt>();
+
+        // 3つのコールバックの扱いは Control Panel（AttemptLogin）に合わせる。
+        // どれが来ても必ず done を立てる（RestoreLogin のコメントと同じ理由）
+        APIUser.Login(username, password,
+            c =>
+            {
+                try
+                {
+                    var user = c?.Model as APIUser;
+                    if (user == null)
+                    {
+                        done.TrySetResult(new LoginAttempt { error = "the API returned no user" });
+                        return;
+                    }
+                    if (c.Cookies.ContainsKey("twoFactorAuth"))
+                        ApiCredentials.Set(user.username, username, "vrchat", c.Cookies["auth"], c.Cookies["twoFactorAuth"]);
+                    else if (c.Cookies.ContainsKey("auth"))
+                        ApiCredentials.Set(user.username, username, "vrchat", c.Cookies["auth"]);
+                    else
+                        ApiCredentials.SetHumanName(user.username);
+                    done.TrySetResult(new LoginAttempt { user = user });
+                }
+                catch (Exception e)
+                {
+                    done.TrySetResult(new LoginAttempt { error = e.Message });
+                }
+            },
+            c => done.TrySetResult(new LoginAttempt
+            {
+                error = string.IsNullOrEmpty(c?.Error) ? "VRChat rejected the login" : c.Error,
+            }),
+            c =>
+            {
+                try
+                {
+                    if (c != null && c.Cookies.ContainsKey("auth"))
+                        ApiCredentials.Set(username, username, "vrchat", c.Cookies["auth"]);
+                    var model = c?.Model as API2FA;
+                    string type = model != null &&
+                                  model.requiresTwoFactorAuth.Contains(API2FA.EMAIL_BASED_ONE_TIME_PASSWORD_AUTHENTICATION) &&
+                                  !model.requiresTwoFactorAuth.Contains(API2FA.TIME_BASED_ONE_TIME_PASSWORD_AUTHENTICATION)
+                        ? API2FA.EMAIL_BASED_ONE_TIME_PASSWORD_AUTHENTICATION
+                        : API2FA.TIME_BASED_ONE_TIME_PASSWORD_AUTHENTICATION;
+                    done.TrySetResult(new LoginAttempt { twoFactorType = type });
+                }
+                catch (Exception e)
+                {
+                    done.TrySetResult(new LoginAttempt { error = e.Message });
+                }
+            });
+
+        if (!await WaitUntil(() => done.Task.IsCompleted, 60))
+            return new LoginAttempt { error = "Timed out while logging in to VRChat" };
+        return done.Task.Result;
+    }
+
+    private static async Task<string> VerifyCode(string code, string type, string username, string password)
+    {
+        var done = new TaskCompletionSource<string>();
+        APIUser.VerifyTwoFactorAuthCode(code, type, username, password,
+            _ => done.TrySetResult(null),
+            c => done.TrySetResult(string.IsNullOrEmpty(c?.Error) ? "the code was not accepted" : c.Error));
+        if (!await WaitUntil(() => done.Task.IsCompleted, 60))
+            return "Timed out while checking the code";
+        return done.Task.Result;
     }
 
     private static void Begin(double defaultTimeout)
@@ -806,7 +1042,8 @@ public static class UnibridgeUpload
     }
 
     /// <summary>
-    /// GUIのUnityで入れた資格情報を復元する。unibridgeは認証情報を一切保持しない。
+    /// 保存済みの資格情報を復元する（Control Panel か Login で入れたもの）。
+    /// unibridge自身は認証情報を保持しない。
     /// 保存先は PlayerPrefs（~/.config/unity3d/&lt;Company&gt;/&lt;Product&gt;/prefs）と
     /// 同ディレクトリのCookieJar。2FAはこの経路では再要求されない。
     /// </summary>
@@ -817,7 +1054,7 @@ public static class UnibridgeUpload
             if (!ApiCredentials.Load())
             {
                 SetFail("not_logged_in",
-                        "No VRChat credentials. Open Unity's GUI and log in from the VRChat SDK Control Panel");
+                        "Not logged in to VRChat in this project");
                 return false;
             }
 
@@ -850,7 +1087,7 @@ public static class UnibridgeUpload
             string error = done.Task.Result;
             if (error != null)
             {
-                SetFail("not_logged_in", $"Could not restore the VRChat login: {error}. Log in again from Unity's GUI");
+                SetFail("not_logged_in", $"Could not restore the VRChat login: {error}");
                 return false;
             }
         }
@@ -1086,6 +1323,12 @@ public static class UnibridgeUpload
     }
 
     public static void DeleteAvatarRecord()
+    {
+        Debug.LogError(Message);
+        EditorApplication.Exit(1);
+    }
+
+    public static void Login()
     {
         Debug.LogError(Message);
         EditorApplication.Exit(1);

@@ -654,6 +654,48 @@ export function fetchUploadResult(
   });
 }
 
+// ---------------------------------------------------------------------------
+// VRChatへのログイン
+//
+// パスワードとコードはbackendのメモリとUnityにだけ渡り、ジョブ・ログ・履歴には残らない。
+// 成功するとUnityのVRChat SDKが、Control Panelで入れたときと同じ場所に資格情報を保存する。
+// ---------------------------------------------------------------------------
+
+export type VrchatLoginProgress = {
+  jobId: string | null;
+  jobState: string | null;
+  /** Unityが走っている間だけ入る */
+  status: {
+    state: "logging_in" | "needs_code" | "checking_code";
+    codeType: "totp" | "email" | "";
+    invalidCode: boolean;
+  } | null;
+  /** 終わっていれば入る */
+  result: UploadResult | null;
+};
+
+export function startVrchatLogin(username: string, password: string): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/upload/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function fetchVrchatLogin(): Promise<VrchatLoginProgress> {
+  return request<VrchatLoginProgress>("/api/upload/login", { cache: "no-store" });
+}
+
+export function sendVrchatLoginCode(code: string): Promise<{ ok: true }> {
+  return request<{ ok: true }>("/api/upload/login/code", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+}
+
+export function cancelVrchatLogin(): Promise<{ ok: true }> {
+  return request<{ ok: true }>("/api/upload/login/cancel", { method: "POST" });
+}
+
 /** プロパティ編集を適用してシーン/Prefabに保存するジョブを投入する（Unity起動を伴う） */
 export function submitApplyEditJob(
   targetId: string,

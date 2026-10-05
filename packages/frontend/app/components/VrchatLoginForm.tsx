@@ -1,0 +1,214 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  cancelVrchatLogin,
+  fetchVrchatLogin,
+  sendVrchatLoginCode,
+  startVrchatLogin,
+  type VrchatLoginProgress,
+} from "@/lib/api";
+import { useT } from "../context/LocaleContext";
+import { ErrorNotice } from "./ErrorNotice";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// VRChatへのログイン（アップロードの下調べが not_logged_in で止まったときに出す）
+//
+// SDK Control Panel のログインと同じ手順（パスワード → 必要なら2FAのコード）を
+// この画面で行う。成功したら下調べをやり直す（onLoggedIn）。
+//
+// パスワードは送ったらすぐ入力欄から消す。画面の状態にも残さない。
+// ---------------------------------------------------------------------------
+
+type Phase = "form" | "running" | "done";
+
+export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
+  const t = useT();
+  const [phase, setPhase] = useState<Phase>("form");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [progress, setProgress] = useState<VrchatLoginProgress | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [sendingCode, setSendingCode] = useState(false);
+  const onLoggedInRef = useRef(onLoggedIn);
+  onLoggedInRef.current = onLoggedIn;
+
+  // 走っている間だけ、進み具合を1秒ごとに見に行く
+  useEffect(() => {
+    if (phase !== "running") return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const p = await fetchVrchatLogin();
+        if (stopped) return;
+        setProgress(p);
+        if (p.jobState === "completed" || p.jobState === "failed" || p.jobState === null) {
+          setPhase("done");
+          if (p.result?.ok) onLoggedInRef.current?.();
+        }
+      } catch (e) {
+        if (!stopped) setError(e);
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 1000);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+    };
+  }, [phase]);
+
+  const submit = useCallback(async () => {
+    setError(null);
+    setProgress(null);
+    try {
+      await startVrchatLogin(username.trim(), password);
+      setPassword("");
+      setPhase("running");
+    } catch (e) {
+      setError(e);
+    }
+  }, [username, password]);
+
+  const submitCode = useCallback(async () => {
+    setError(null);
+    setSendingCode(true);
+    try {
+      await sendVrchatLoginCode(code.trim());
+      setCode("");
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSendingCode(false);
+    }
+  }, [code]);
+
+  const cancel = useCallback(async () => {
+    try {
+      await cancelVrchatLogin();
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  const status = progress?.status ?? null;
+  const result = progress?.result ?? null;
+
+  return (
+    <div className={styles.loginBox}>
+      <span className={styles.uploadResultTitle}>{t("login.title")}</span>
+
+      {phase === "form" && (
+        <form
+          className={styles.loginForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <label className={styles.uploadField}>
+            {t("login.username")}
+            <input
+              type="text"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </label>
+          <label className={styles.uploadField}>
+            {t("login.password")}
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <span className={styles.muted}>{t("login.note")}</span>
+          <div>
+            <button
+              type="submit"
+              className={styles.retry}
+              disabled={!username.trim() || !password}
+            >
+              {t("login.submit")}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {phase === "running" && status?.state === "needs_code" && (
+        <form
+          className={styles.loginForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitCode();
+          }}
+        >
+          <label className={styles.uploadField}>
+            {status.codeType === "email" ? t("login.code_email") : t("login.code_totp")}
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+          {status.invalidCode && (
+            <span className={styles.errorDetail}>{t("login.code_invalid")}</span>
+          )}
+          <div className={styles.loginActions}>
+            <button
+              type="submit"
+              className={styles.retry}
+              disabled={sendingCode || code.trim().length < 4}
+            >
+              {t("login.code_submit")}
+            </button>
+            <button type="button" className={styles.retry} onClick={() => void cancel()}>
+              {t("login.cancel")}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {phase === "running" && status?.state !== "needs_code" && (
+        <div className={styles.loginActions}>
+          <span className={styles.muted}>
+            {status?.state === "checking_code" ? t("login.checking_code") : t("login.logging_in")}
+          </span>
+          <button type="button" className={styles.retry} onClick={() => void cancel()}>
+            {t("login.cancel")}
+          </button>
+        </div>
+      )}
+
+      {phase === "done" && result?.ok && (
+        <span className={styles.muted}>
+          {t("login.done", { name: result.userDisplayName })}
+        </span>
+      )}
+
+      {phase === "done" && !result?.ok && (
+        <>
+          <span className={styles.errorDetail}>
+            {result?.errorCode === "login_cancelled"
+              ? t("login.cancelled")
+              : t("login.failed", { detail: result?.error ?? "" })}
+          </span>
+          <div>
+            <button type="button" className={styles.retry} onClick={() => setPhase("form")}>
+              {t("login.retry")}
+            </button>
+          </div>
+        </>
+      )}
+
+      {error !== null && <ErrorNotice error={error} />}
+    </div>
+  );
+}

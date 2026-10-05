@@ -71,6 +71,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.unknown_phase": "Unknown phase: {phase}",
   "error.unknown_build_target": "Unknown buildTarget: {target}",
   "error.phase_result_missing": "No result for {phase} yet",
+  "error.login_in_progress": "A VRChat login is already in progress",
+  "error.login_not_waiting_for_code": "The login is not waiting for a code",
   "error.no_target_gameobject":
     "No target GameObject was given (select one in the hierarchy)",
   "error.prefab_root_not_deletable": "The prefab root itself cannot be deleted",
@@ -782,8 +784,24 @@ export const en: Record<keyof typeof ja, string> = {
     "The GameObject you picked is not an avatar (it has no VRCAvatarDescriptor).",
   "upload.err.no_pipeline_manager":
     "The GameObject you picked has no PipelineManager. It may not be a VRChat avatar.",
+  "login.title": "Log in to VRChat",
+  "login.username": "Username or email",
+  "login.password": "Password",
+  "login.note": "This is the same as logging in from the VRChat SDK Control Panel. The login is saved in this project's Unity; unibridge does not store your password.",
+  "login.submit": "Log in",
+  "login.logging_in": "Logging in… (about 30 seconds)",
+  "login.code_totp": "6-digit code from your authenticator app",
+  "login.code_email": "Code sent to your email",
+  "login.code_invalid": "That code was not accepted. Enter it again.",
+  "login.code_submit": "Verify",
+  "login.checking_code": "Checking the code…",
+  "login.cancel": "Cancel",
+  "login.cancelled": "The login was cancelled.",
+  "login.done": "Logged in as {name}. Running the pre-flight check again.",
+  "login.failed": "Could not log in: {detail}",
+  "login.retry": "Try again",
   "upload.err.not_logged_in":
-    "unibridge never stores your VRChat password or 2FA code. Uploading uses the credentials saved in Unity on the host, so start Unity normally (with its GUI) on the host machine and log in again from the VRChat SDK Control Panel (menu: VRChat SDK → Show Control Panel). After logging in, you can retry from this screen.",
+    "This project is not logged in to VRChat (the login is kept per Unity project). Log in below; the pre-flight check runs again afterwards.",
   "upload.err.cannot_publish":
     "This account cannot publish avatars. Check your VRChat trust rank and account status.",
   "upload.err.remote_not_found":

@@ -22,6 +22,7 @@ export type JobName =
   | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
   | "upload-execute"// VRChatアバターのビルドとアップロード（Phase 3）
+  | "vrchat-login"   // VRChatへのログイン（資格情報をこのプロジェクトに保存する）
   | "history-revert";// 操作履歴の控えからファイルを書き戻す（T2）
 
 /**
@@ -510,6 +511,17 @@ export type UploadExecuteJobData = {
   };
 };
 
+/**
+ * VRChatへのログイン。
+ *
+ * **パスワードはここに載せない**（ジョブデータはRedisに残る）。`token` は
+ * unity/vrchat-login.ts がメモリに預かった値を引き出すための使い捨ての合言葉
+ */
+export type VrchatLoginJobData = {
+  name: "vrchat-login";
+  token: string;
+};
+
 // ---------------------------------------------------------------------------
 // 操作履歴からの巻き戻し（T2）
 //
@@ -555,4 +567,5 @@ export type AnyJobData =
   | StructuralEditJobData
   | UploadPrepareJobData
   | UploadExecuteJobData
+  | VrchatLoginJobData
   | HistoryRevertJobData;

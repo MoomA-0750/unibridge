@@ -4,6 +4,13 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
 import { readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity/upload.js";
+import {
+  depositLoginSecret,
+  discardLoginSecret,
+  readLoginStatus,
+  requestLoginCancel,
+  submitLoginCode,
+} from "../unity/vrchat-login.js";
 
 // ---------------------------------------------------------------------------
 // /api/upload — VRChatアバターのアップロード
@@ -105,7 +112,12 @@ uploadRouter.post("/execute", zValidator("json", executeSchema), async (c) => {
  */
 uploadRouter.get("/result/:phase", (c) => {
   const phase = c.req.param("phase");
-  if (phase !== "prepare" && phase !== "execute" && phase !== "delete-record") {
+  if (
+    phase !== "prepare" &&
+    phase !== "execute" &&
+    phase !== "delete-record" &&
+    phase !== "login"
+  ) {
     return c.json(apiError("unknown_phase", { phase }), 400);
   }
 
@@ -121,4 +133,80 @@ uploadRouter.get("/result/:phase", (c) => {
     return c.json(apiError("phase_result_missing", { phase }), 404);
   }
   return c.json(result);
+});
+
+// ---------------------------------------------------------------------------
+// VRChatへのログイン
+//
+// SDKの資格情報はプロジェクト（製品名）ごとに保存されるので、新しいプロジェクトでは
+// 下調べが not_logged_in で止まる。ここから入れ直せるようにする。
+//
+//   POST /login        … ユーザー名とパスワードを預けてログインのジョブを投入する
+//   GET  /login        … 進み具合（コード待ちか等）と、終わっていれば結果
+//   POST /login/code   … 2FAのコードを渡す（間違えたら何度でも）
+//   POST /login/cancel … やめる
+//
+// パスワードとコードはジョブデータ・ログ・履歴に載せない（unity/vrchat-login.ts）。
+// ---------------------------------------------------------------------------
+
+/** 直近のログインのジョブ。状態を問い合わせるのに使う */
+let loginJob: { id: string; token: string } | null = null;
+
+async function loginJobState(): Promise<string | null> {
+  if (!loginJob) return null;
+  const job = await unityQueue.getJob(loginJob.id);
+  return job ? await job.getState() : null;
+}
+
+const loginSchema = z.object({
+  username: z.string().min(1).max(256),
+  password: z.string().min(1).max(1024),
+});
+
+uploadRouter.post("/login", zValidator("json", loginSchema), async (c) => {
+  const state = await loginJobState();
+  if (state === "active" || state === "waiting" || state === "delayed") {
+    return c.json(apiError("login_in_progress"), 409);
+  }
+  const { username, password } = c.req.valid("json");
+  const token = depositLoginSecret(username, password);
+  const job = await unityQueue.add("vrchat-login", { name: "vrchat-login", token });
+  loginJob = { id: String(job.id), token };
+  return c.json({ id: job.id, name: "vrchat-login", status: "queued" }, 201);
+});
+
+uploadRouter.get("/login", async (c) => {
+  const state = await loginJobState();
+  const finished = state === "completed" || state === "failed";
+  return c.json({
+    jobId: loginJob?.id ?? null,
+    jobState: state,
+    status: state === "active" ? readLoginStatus() : null,
+    result: finished ? readUploadResult("login") : null,
+  });
+});
+
+const codeSchema = z.object({
+  code: z.string().trim().regex(/^[0-9A-Za-z-]{4,32}$/),
+});
+
+uploadRouter.post("/login/code", zValidator("json", codeSchema), async (c) => {
+  const status = (await loginJobState()) === "active" ? readLoginStatus() : null;
+  if (status?.state !== "needs_code") {
+    return c.json(apiError("login_not_waiting_for_code"), 409);
+  }
+  submitLoginCode(c.req.valid("json").code);
+  return c.json({ ok: true });
+});
+
+uploadRouter.post("/login/cancel", async (c) => {
+  const state = await loginJobState();
+  if (loginJob && (state === "waiting" || state === "delayed")) {
+    const job = await unityQueue.getJob(loginJob.id);
+    await job?.remove();
+    discardLoginSecret(loginJob.token);
+  } else if (state === "active") {
+    requestLoginCancel();
+  }
+  return c.json({ ok: true });
 });

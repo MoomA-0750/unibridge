@@ -131,7 +131,7 @@ export type UploadRunOutcome = {
 // 出力先
 // ---------------------------------------------------------------------------
 
-function uploadDir(): string {
+export function uploadDir(): string {
   const dir = path.join(config.screenshotDir, "upload");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
@@ -146,7 +146,7 @@ export function resultPathFor(phase: string, buildTarget?: string): string {
   return path.join(uploadDir(), `${name}.json`);
 }
 
-function logPathFor(phase: string, buildTarget?: string): string {
+export function logPathFor(phase: string, buildTarget?: string): string {
   const name = buildTarget ? `${phase}-${buildTarget}` : phase;
   return path.join(uploadDir(), `${name}.log`);
 }
@@ -183,7 +183,7 @@ export function readUploadResult(phase: string, buildTarget?: string): UploadRes
  * 「ファイルが無い＝結果を書く前に死んだ」という判定を成立させるため、
  * 起動する側でも消す。
  */
-function clearResult(phase: string, buildTarget?: string): void {
+export function clearResult(phase: string, buildTarget?: string): void {
   try {
     fs.unlinkSync(resultPathFor(phase, buildTarget));
   } catch {
@@ -563,7 +563,7 @@ function writeUploadInfo(
  * 結果JSONは成功・失敗にかかわらず必ず1つ書かれ、起動時に古いものは消される。
  * **無い＝結果を書く前にプロセスが死んだ**（backendのkillを含む）。
  */
-function finishOutcome(
+export function finishOutcome(
   run: { exitCode: number; timedOut: boolean },
   phase: string,
   buildTarget: UploadBuildTarget | undefined,

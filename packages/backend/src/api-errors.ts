@@ -38,6 +38,8 @@ export type ApiErrorCode =
   | "unknown_phase"
   | "unknown_build_target"
   | "phase_result_missing"
+  | "login_in_progress"
+  | "login_not_waiting_for_code"
   | "no_target_gameobject"
   | "no_target_prefab"
   | "prefab_root_not_deletable"
@@ -222,6 +224,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   unknown_phase: "Unknown phase: {phase}",
   unknown_build_target: "Unknown buildTarget: {target}",
   phase_result_missing: "No result for {phase} yet",
+  login_in_progress: "A VRChat login is already in progress",
+  login_not_waiting_for_code: "The login is not waiting for a code",
   no_target_gameobject: "No target GameObject was given (select one in the hierarchy)",
   no_target_prefab: "No target prefab instance was given",
   prefab_root_not_deletable: "The prefab root itself cannot be deleted",

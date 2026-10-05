@@ -9,6 +9,7 @@ import { removeExtractedPackage } from "../files/zip-packages.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { runUploadExecute, runUploadPrepare } from "../unity/upload.js";
+import { runVrchatLogin } from "../unity/vrchat-login.js";
 import { getCurrentProject } from "../projects/manager.js";
 import {
   beginHistoryEntry,
@@ -267,6 +268,7 @@ function logSourceForJob(name: JobName): LogSource {
       return "git";
     case "upload-prepare":
     case "upload-execute":
+    case "vrchat-login":
       return "upload";
     case "history-revert":
       return "history";
@@ -666,6 +668,22 @@ export function startWorker() {
                 outcome.logExcerpt
                   ? `The upload pre-check failed: ${outcome.logExcerpt}`
                   : "The upload pre-check failed (Unity returned no result)"
+              );
+            }
+            returnValue = outcome.result;
+            break;
+          }
+
+          case "vrchat-login": {
+            // 2FAのコードを待つ間もジョブは走り続ける（最長11分）。
+            // 状態は GET /api/upload/login、結果は GET /api/upload/result/login で読む。
+            // 「ログインできなかった」はUnity側の正常な失敗なので、ジョブは失敗させない
+            const outcome = await runVrchatLogin(job.data.token, onLog);
+            if (!outcome.result) {
+              throw new Error(
+                outcome.logExcerpt
+                  ? `The VRChat login failed: ${outcome.logExcerpt}`
+                  : "The VRChat login failed (Unity returned no result)"
               );
             }
             returnValue = outcome.result;
