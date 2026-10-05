@@ -540,6 +540,8 @@ export type EditorWindowElement = {
    * Unity がテクスチャから作る。空ならブラウザは撮った絵から切り抜く
    */
   imageData?: string;
+  /** 絵を部品いっぱいに引き伸ばす（数ピクセルの色塗り用の絵。縦横比を保つと小さな四角になる） */
+  stretch?: boolean;
 };
 
 /**

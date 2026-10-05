@@ -134,6 +134,17 @@ public static partial class UnibridgeTools
             PatchPrefix(typeof(EditorGUIUtility).GetMethod("HasCurrentWindowKeyFocus", StaticAny), nameof(VirtualHasWindowFocusPrefix));
             PatchPrefix(typeof(EditorGUI).GetMethod("HasKeyboardFocus", StaticAny), nameof(VirtualHasKeyboardFocusPrefix));
             PatchPrefix(typeof(Event).GetProperty("current").GetGetMethod(), nameof(VirtualEventCurrentPrefix));
+            // ★UI Toolkit が IMGUI の入れ物の大きさを測るとき（自分で DoOnGUI を呼ぶ）、Unity 本体が
+            //   シーンの描画の準備（HandleUtility.BeginHandles）を挟む。窓が無いと中で null を踏み、
+            //   大きさが測れずに中身が出なかった（NDMF Console など、高さが中身で決まる入れ物）。
+            //   batch では描かないので、準備と片付けを飛ばす
+            PatchPrefix(typeof(HandleUtility).GetMethod("BeginHandles", StaticAny, null, Type.EmptyTypes, null), nameof(VirtualSkipInBatchPrefix));
+            // ★GUI を通らずに Graphics から直接描くものもある（プレハブで上書きした値の横の線。
+            //   EditorGUI.DrawMarginLineForRect → Graphics.DrawTexture）。窓が無いと描き先が無く、
+            //   Vulkan が壊れて Unity ごと落ちた（衣装の Inspector を撮ったとき）。画面なしの間は飛ばす
+            foreach (MethodInfo m in typeof(Graphics).GetMethods(StaticAny))
+                if (m.Name == "DrawTextureImpl" && m.GetMethodBody() != null) PatchPrefix(m, nameof(VirtualSkipWhileHeadlessPrefix));
+            PatchPrefix(typeof(HandleUtility).GetMethod("EndHandles", StaticAny, null, Type.EmptyTypes, null), nameof(VirtualSkipInBatchPrefix));
 
             foreach (MethodInfo m in typeof(EditorWindow).GetMethods(InstanceAny | BindingFlags.DeclaredOnly))
             {
@@ -169,7 +180,18 @@ public static partial class UnibridgeTools
                 if (m.Name == "DisplayDialogComplex" && ps.Length == 5 && ps.All(p => p.ParameterType == typeof(string)))
                     PatchPrefix(m, nameof(VirtualDisplayDialogComplexPrefix));
             }
-
+            // ★選択式の欄（EditorGUI.Popup・EnumPopup）とツールのメニュー（GenericMenu）は、最後に
+            //   OS のメニューへ渡す口（DisplayCustomMenuWithSeparators の2つの版）を通る。batch では
+            //   OS のメニューが出ず、押しても何も起きなかった（値を変えられない）。仮の窓で出す
+            foreach (MethodInfo m in typeof(EditorUtility).GetMethods(StaticAny))
+            {
+                if (m.Name != "DisplayCustomMenuWithSeparators" || m.GetMethodBody() == null) continue;
+                string[] names = m.GetParameters().Select(p => p.Name).ToArray();
+                if (names.Length == 7 && names[2] == "separator" && names[6] == "showHotkey")
+                    PatchPrefix(m, nameof(VirtualMenuShortPrefix));
+                else if (names.Length == 10 && names[2] == "enabled")
+                    PatchPrefix(m, nameof(VirtualMenuLongPrefix));
+            }
 
             virtualInstalled = true;
             Debug.Log($"{WindowTag} 仮の窓を使えるようにしました（batch では本物の窓を作らず、画面なしで描きます）");
@@ -182,6 +204,75 @@ public static partial class UnibridgeTools
         }
     }
 
+    // --- 仮の窓のメニュー --------------------------------------------------------
+
+    /// <summary>今描いている入れ物（virtualDrawing と同じ順。窓の OnGUI は null）</summary>
+    private static readonly List<IMGUIContainer> virtualDrawingContainers = new List<IMGUIContainer>();
+
+    /// <summary>描き終わってから回す処理（メニューで選ばれたものを元の欄へ返す）</summary>
+    private static readonly List<Action> virtualPending = new List<Action>();
+
+    private static bool VirtualMenuShortPrefix(string[] options, bool[] separator, int[] selected,
+        EditorUtility.SelectMenuItemFunction callback, object userData)
+        => !ShowVirtualMenu(options, null, separator, selected, callback, userData);
+
+    private static bool VirtualMenuLongPrefix(string[] options, bool[] enabled, bool[] separator, int[] selected,
+        EditorUtility.SelectMenuItemFunction callback, object userData)
+        => !ShowVirtualMenu(options, enabled, separator, selected, callback, userData);
+
+    /// <summary>メニューを仮の窓として出す。出したら true（元の処理は飛ばす）</summary>
+    private static bool ShowVirtualMenu(string[] options, bool[] enabled, bool[] separator, int[] selected,
+        EditorUtility.SelectMenuItemFunction callback, object userData)
+    {
+        if (!ShouldVirtualizeDialog() || options == null) return false;
+        EditorWindow src = virtualDrawing.Count > 0 ? virtualDrawing[virtualDrawing.Count - 1] : virtualKeyWindow;
+        IMGUIContainer srcContainer = virtualDrawingContainers.Count > 0
+            ? virtualDrawingContainers[virtualDrawingContainers.Count - 1] : virtualKeyContainer;
+
+        var menu = ScriptableObject.CreateInstance<UnibridgeMenuWindow>();
+        menu.titleContent = new GUIContent("Menu");
+        menu.options = options;
+        menu.enabledItems = enabled ?? new bool[0];
+        menu.separators = separator ?? new bool[0];
+        menu.selectedItems = selected ?? new int[0];
+        menu.onSelect = i => virtualPending.Add(() =>
+        {
+            // ツールの受け口を呼び、選択式の欄には「選んだ」の合図を送る（本物の窓では
+            // 受け口が GUIView.current へ送るが、窓が無いので届かない）
+            try { callback?.Invoke(userData, options, i); }
+            catch (Exception ex)
+            {
+                Exception inner = ex.InnerException ?? ex;
+                Debug.LogWarning($"{WindowTag} メニューの受け口で例外: {inner.GetType().Name}: {inner.Message}");
+            }
+            if (src != null && (srcContainer != null || FindWindowMethod(src.GetType(), "OnGUI") != null))
+            {
+                Event cmd = EditorGUIUtility.CommandEvent("PopupMenuChanged");
+                HeadlessImguiEvent(src, srcContainer, cmd, null);
+                UpdateVirtualPanel(HostVirtualWindow(src));
+            }
+        });
+        int longest = options.Length == 0 ? 0 : options.Max(o => o?.Length ?? 0);
+        virtualSizes[menu.GetInstanceID()] = new Vector2(
+            Mathf.Clamp(longest * 7 + 48, 200, 520),
+            Mathf.Clamp(options.Length * 24 + 16, 60, 640));
+        RegisterVirtualWindow(menu);
+        Debug.Log($"{WindowTag} メニューを仮の窓で出しました（{options.Length}件）");
+        return true;
+    }
+
+    /// <summary>描き終わってから回す処理を回す（いちばん外側の入力のあと）</summary>
+    private static void FlushVirtualPending()
+    {
+        if (imguiHeadlessDepth != 0) return;
+        while (virtualPending.Count > 0)
+        {
+            Action a = virtualPending[0];
+            virtualPending.RemoveAt(0);
+            a();
+        }
+    }
+
     private static bool IsVirtualWindow(EditorWindow w)
     {
         return Application.isBatchMode && w != null && virtualWindows.Contains(w);
@@ -190,6 +281,10 @@ public static partial class UnibridgeTools
     // --- prefix ---------------------------------------------------------------
 
     private static bool VirtualCheckOnGUIPrefix() => imguiHeadlessDepth == 0;
+
+    private static bool VirtualSkipInBatchPrefix() => !Application.isBatchMode;
+
+    private static bool VirtualSkipWhileHeadlessPrefix() => imguiHeadlessDepth == 0;
 
     private static FieldInfo vRecycledActuallyEditing;
 
@@ -366,8 +461,20 @@ public static partial class UnibridgeTools
 
     private static void UpdateVirtualPanel(IPanel panel)
     {
-        panel.GetType().GetMethod("UpdateWithoutRepaint", InstanceAny)?.Invoke(panel, null);
-        panel.GetType().GetMethod("ValidateLayout", InstanceAny)?.Invoke(panel, null);
+        // ★配置の計算の中で、UI Toolkit は高さが中身で決まる IMGUI の入れ物を自分で描いて測る
+        //   （IMGUIContainer.DoMeasure）。窓が無いと Event.current が null・CheckOnGUI が例外になり、
+        //   測れずに例外が出ていた（VRC Avatar Descriptor の Inspector）。こちらの描画と同じく
+        //   「画面なしで描いている間」として扱う
+        imguiHeadlessDepth++;
+        try
+        {
+            panel.GetType().GetMethod("UpdateWithoutRepaint", InstanceAny)?.Invoke(panel, null);
+            panel.GetType().GetMethod("ValidateLayout", InstanceAny)?.Invoke(panel, null);
+        }
+        finally
+        {
+            imguiHeadlessDepth--;
+        }
     }
 
     /// <summary>窓の型（EditorWindow より下）に宣言されたメソッド</summary>
@@ -425,6 +532,7 @@ public static partial class UnibridgeTools
 
         imguiHeadlessDepth++;
         virtualDrawing.Add(w);
+        virtualDrawingContainers.Add(container);
         // 窓の幅を知るコード（EditorGUIUtility.currentViewWidth）に、入れ物の幅を返す。
         // 窓が無いと画面の幅（batch では 640）が返り、右側が切れていた
         object savedViewWidth = vOverriddenViewWidth?.GetValue(null);
@@ -513,6 +621,7 @@ public static partial class UnibridgeTools
         {
             imguiHeadlessDepth--;
             virtualDrawing.RemoveAt(virtualDrawing.Count - 1);
+            virtualDrawingContainers.RemoveAt(virtualDrawingContainers.Count - 1);
             if (vOverriddenViewWidth != null) vOverriddenViewWidth.SetValue(null, savedViewWidth);
             FlushVirtualCloses();
         }
@@ -548,7 +657,7 @@ public static partial class UnibridgeTools
     ///   撮った配置と押すときの配置が食い違うと、押した点が別の場所になる。配置が落ち着くまで
     ///   描き直す（最大3回）
     /// </summary>
-    private static ImguiElement[] RecordVirtualWindow(EditorWindow w)
+    private static ImguiElement[] RecordVirtualWindow(EditorWindow w, bool withImages = true)
     {
         // UI Toolkit 側の配置ではなく、記録した要素の位置で比べる（IMGUI の中の計算が
         // 2回目から変わる型もあった）
@@ -560,6 +669,7 @@ public static partial class UnibridgeTools
             result = again;
             if (same) break;
         }
+        if (withImages) AttachImages(result);
         return result;
     }
 
@@ -598,13 +708,26 @@ public static partial class UnibridgeTools
         if (FindWindowMethod(w.GetType(), "OnGUI") != null) RecordImgui(null);
         foreach (IMGUIContainer c in VisibleContainers(w)) RecordImgui(c);
         all.AddRange(CollectUieElements(w));
-
-        foreach (ImguiElement el in all)
-        {
-            if (el.texture != null && string.IsNullOrEmpty(el.imageData))
-                el.imageData = TextureDataUrl(el.texture, el.w, el.h);
-        }
         return all.ToArray();
+    }
+
+    /// <summary>1回の撮影で画像にする絵の上限（これより多いものは絵を付けない）</summary>
+    private const int MaxImagesPerCapture = 160;
+
+    /// <summary>
+    /// 絵を画像にする。撮影の最後の1回だけ（配置が落ち着くまでの描き直しのたびにはしない）
+    /// </summary>
+    private static void AttachImages(ImguiElement[] elements)
+    {
+        int converted = 0;
+        foreach (ImguiElement el in elements)
+        {
+            if (el.texture == null || !string.IsNullOrEmpty(el.imageData)) continue;
+            if (converted >= MaxImagesPerCapture) break;
+            el.imageData = TextureDataUrl(el.texture, el.w, el.h);
+            el.stretch = el.texture.width * el.texture.height <= 64;
+            converted++;
+        }
     }
 
     private static readonly Dictionary<string, string> textureDataCache = new Dictionary<string, string>();
@@ -613,6 +736,24 @@ public static partial class UnibridgeTools
     /// テクスチャを、要素の大きさに収まる PNG（data URL）にする。batch でも GPU は使えるので
     /// Blit して読み出す。縦横比は保つ（ブラウザ側は contain で置く）
     /// </summary>
+    /// <summary>
+    /// ★画像を読み出す作業用の絵は、大きさごとに1枚を使い回す。batch では1回の要求が終わるまで
+    ///   描画の区切りが来ず、作っては壊した絵の GPU 側の領域が溜まり、Vulkan が中断して Unity ごと
+    ///   落ちた（Modular Avatar の部品が並ぶ衣装の Inspector を撮ったとき）
+    /// </summary>
+    private static readonly Dictionary<long, Texture2D> scratchTextures = new Dictionary<long, Texture2D>();
+
+    private static Texture2D ScratchTexture(int w, int h)
+    {
+        long key = ((long)w << 32) | (uint)h;
+        if (!scratchTextures.TryGetValue(key, out Texture2D t) || t == null)
+        {
+            t = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            scratchTextures[key] = t;
+        }
+        return t;
+    }
+
     private static string TextureDataUrl(Texture tex, float w, float h)
     {
         try
@@ -621,23 +762,31 @@ public static partial class UnibridgeTools
             scale *= 2f; // 高精細の画面向けに倍で作る
             int pw = Mathf.Clamp(Mathf.RoundToInt(tex.width * scale), 1, 256);
             int ph = Mathf.Clamp(Mathf.RoundToInt(tex.height * scale), 1, 256);
+            // 数ピクセルの色塗り用の絵（選んだ行の強調など）は元の大きさのまま送る。画面が引き伸ばす
+            if (tex.width * tex.height <= 64) { pw = tex.width; ph = tex.height; }
             string key = $"{tex.GetInstanceID()}/{pw}x{ph}/{tex.imageContentsHash}";
             if (!(tex is RenderTexture) && textureDataCache.TryGetValue(key, out string cached)) return cached;
 
             RenderTexture rt = RenderTexture.GetTemporary(pw, ph, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             RenderTexture prev = RenderTexture.active;
-            Texture2D t2 = null;
             try
             {
                 Graphics.Blit(tex, rt);
                 RenderTexture.active = rt;
-                t2 = new Texture2D(pw, ph, TextureFormat.RGBA32, false);
+                Texture2D t2 = ScratchTexture(pw, ph);
                 t2.ReadPixels(new Rect(0, 0, pw, ph), 0, 0);
                 t2.Apply();
-                // 小さなアイコンは透明を保つため PNG、大きな絵（サムネイル）は JPEG。
-                // PNG のままだとサムネイル1枚で約120KBになった
+                // 小さなアイコンと透明のある絵は PNG、大きくて透明の無い絵（サムネイル）は JPEG。
+                // PNG のままだとサムネイル1枚で約120KBになった。★透明のある絵を JPEG にすると
+                // 塗りつぶしになり、半透明の強調（選んだ行の色）が文字を隠した
                 bool large = pw * ph > 64 * 64;
-                string url = large
+                bool transparent = false;
+                if (large)
+                {
+                    foreach (Color32 c in t2.GetPixels32())
+                        if (c.a < 250) { transparent = true; break; }
+                }
+                string url = large && !transparent
                     ? "data:image/jpeg;base64," + Convert.ToBase64String(t2.EncodeToJPG(85))
                     : "data:image/png;base64," + Convert.ToBase64String(t2.EncodeToPNG());
                 if (!(tex is RenderTexture)) textureDataCache[key] = url;
@@ -647,7 +796,6 @@ public static partial class UnibridgeTools
             {
                 RenderTexture.active = prev;
                 RenderTexture.ReleaseTemporary(rt);
-                if (t2 != null) UnityEngine.Object.DestroyImmediate(t2);
             }
         }
         catch (Exception e)
@@ -659,6 +807,13 @@ public static partial class UnibridgeTools
 
     /// <summary>仮の窓に入力を1つ送る。受け取られたら true</summary>
     private static bool VirtualSendEvent(EditorWindow w, Event original)
+    {
+        bool used = VirtualSendEventCore(w, original);
+        FlushVirtualPending();
+        return used;
+    }
+
+    private static bool VirtualSendEventCore(EditorWindow w, Event original)
     {
         // ★写しで扱う。panel の更新や先に回す Layout の回の途中で、渡されたイベントの種類が
         //   Ignore に書き換えられていた（押しても何も起きなかった）
@@ -879,7 +1034,7 @@ public static partial class UnibridgeTools
     {
         ImguiElement best = null;
         float bestScore = float.MaxValue;
-        foreach (ImguiElement e in RecordVirtualWindow(w))
+        foreach (ImguiElement e in RecordVirtualWindow(w, withImages: false))
         {
             if (e.style != a.style || e.text != (a.text ?? "")) continue;
             float score = Vector2.Distance(new Vector2(e.x, e.y), new Vector2(a.x, a.y));

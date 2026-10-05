@@ -50,6 +50,8 @@ public static partial class UnibridgeTools
         public string text = "";
         public string tooltip = "";
         public bool image;
+        /// <summary>絵を部品いっぱいに引き伸ばすか（数ピクセルの色塗り用の絵。選んだ行の強調など）</summary>
+        public bool stretch;
         public bool on;
         public bool hover;
         public bool active;

@@ -790,6 +790,13 @@ async function launch(
   const port = await findFreePort();
   const logPath = daemonLogPath();
   fs.mkdirSync(config.screenshotDir, { recursive: true });
+  // ★前回の記録を残す。Unity は -logFile を起動のたびに上書きするので、落ちて起動し直すと
+  //   落ちた理由が消えていた（ツールの Inspector を撮る途中で落ちたときに追えなかった）
+  try {
+    if (fs.existsSync(logPath)) fs.renameSync(logPath, logPath.replace(/\.log$/, ".prev.log"));
+  } catch {
+    // 残せなくても起動は止めない
+  }
 
   const gui = wantedMode() === "gui";
 

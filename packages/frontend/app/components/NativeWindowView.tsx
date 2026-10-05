@@ -53,6 +53,9 @@ function kindOf(e: EditorWindowElement): Kind | null {
 
 /** 要素の中心（押す位置） */
 function centerOf(e: EditorWindowElement) {
+  // ★見出し（Foldout）は、Unity の既定では**左端の矢印**を押したときだけ開く（文字を押しても
+  //   開かない）。真ん中を押していたので、VRC Avatar Descriptor の見出しが開かなかった
+  if (/foldout/i.test(e.style) && e.w > 20) return { x: e.x + 7, y: e.y + e.h / 2 };
   return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
 }
 
@@ -165,7 +168,7 @@ function pictureStyle(e: EditorWindowElement, shot: EditorWindowShot): React.CSS
   if (e.imageData) {
     return {
       backgroundImage: `url(${e.imageData})`,
-      backgroundSize: "contain",
+      backgroundSize: e.stretch ? "100% 100%" : "contain",
       backgroundPosition: "center",
       backgroundRepeat: "no-repeat",
     };

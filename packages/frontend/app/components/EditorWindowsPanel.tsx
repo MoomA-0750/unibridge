@@ -222,6 +222,11 @@ export function EditorWindowsPanel() {
   const modalRef = useRef(false);
   /** 押す前に開いていた窓（id → 題名）と、押した窓。ダイアログを見分ける材料 */
   const modalBeforeRef = useRef<{ origin: number; titles: Map<number, string> } | null>(null);
+  /**
+   * 押した結果開いた窓（選択式の欄のメニュー・◉ の選択窓など）を出している間、閉じたら
+   * 戻る先の窓
+   */
+  const returnToRef = useRef<number | null>(null);
 
   /**
    * どれがダイアログか。**押した窓以外で、押す前に無かった窓か、題名が変わった窓**。
@@ -581,11 +586,32 @@ export function EditorWindowsPanel() {
         // ダイアログを撮っていたなら、押した窓に戻す
         setSelected({ id: meta.id, generation: meta.generation });
 
-        // 押した結果その窓が閉じることがある。閉じた窓を撮りにいかない
+        // 押した結果その窓が閉じることがある。閉じた窓を撮りにいかない。
+        // メニューや選択窓のように、別の窓から開いたものなら、開いた元の窓に戻る
         if (result?.windowClosed) {
+          const back = returnToRef.current;
+          returnToRef.current = null;
+          const list = await fetchEditorWindows();
+          setWindows(list);
+          const backEntry = list.items.find((w) => w.id === back && w.capturable);
+          if (backEntry) {
+            setSelected({ id: backEntry.id, generation: backEntry.generation });
+            replaceShot(await captureEditorWindow(backEntry.id));
+            return;
+          }
           setSelected(null);
           replaceShot(null);
+          return;
+        }
+
+        // ★押した結果**1つだけ窓が開いた**ら（選択式の欄のメニュー・◉ の選択窓）、そのまま
+        //   撮って出す。一覧から探して撮り直さないと、何が起きたのか分からなかった
+        const opened = (result?.opened ?? []).filter((w) => w.capturable);
+        if (opened.length === 1) {
+          returnToRef.current = meta.id;
           setWindows(await fetchEditorWindows());
+          setSelected({ id: opened[0].id, generation: opened[0].generation });
+          replaceShot(await captureEditorWindow(opened[0].id));
           return;
         }
 
