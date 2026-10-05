@@ -105,6 +105,8 @@ function useHierarchyState() {
   const [prefabs, setPrefabs] = useState<PrefabEntry[]>([]);
   const [selectedPrefab, setSelectedPrefab] = useState("");
   const [roots, setRoots] = useState<GameObjectNode[] | null>(null);
+  /** 控え（前に読んだ木）が無かった。開いたときに自動で読むかの判断に使う */
+  const [hierarchyMissing, setHierarchyMissing] = useState(false);
   // 実際にダンプされた対象（ドロップダウンの現在値と食い違うことがあるため
   // 別管理にしている。タスク2で発見したバグ: dumpedScenePathを使わず
   // ドロップダウンの値をそのまま使うと、ページ再読み込み直後などに
@@ -265,9 +267,11 @@ function useHierarchyState() {
     try {
       const res = await fetchHierarchy();
       applyHierarchy(res);
+      setHierarchyMissing(false);
       return { scenePath: res.scenePath || null, prefabPath: res.prefabPath || null };
     } catch {
       // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
+      setHierarchyMissing(true);
       setRoots(null);
       setRemovedGameObjects([]);
       setRemovedComponents([]);
@@ -1086,6 +1090,20 @@ function useHierarchyState() {
     setDeleteConfirming(false);
     clearUnsavedEditBlocks();
   };
+  // ★開いたときに控えが無ければ、そのまま読みに行く（以前は「Refresh を押して」と出るだけで、
+  //   新しいプロジェクトを開くと毎回押させていた）。1回だけ。ツリーが見えているときしか
+  //   ensureLoaded は呼ばれないので、Hierarchy を閉じているレイアウトでは Unity を起こさない
+  const firstDumpTriedRef = useRef(false);
+  useEffect(() => {
+    if (!loadedRef.current || firstDumpTriedRef.current) return;
+    if (!hierarchyMissing || running || assetType !== "scene" || !scenesLoaded || !selectedScene) {
+      return;
+    }
+    firstDumpTriedRef.current = true;
+    const timer = window.setTimeout(() => void refresh(), 0);
+    return () => window.clearTimeout(timer);
+  });
+
   // ★Unity の窓を直接操作したら、少し待ってツリーと選択中の Inspector を取り直す
   //   （窓で名前を変えても前の名前のままだった）。続けて押している間は待つ。
   //   まだツリーを出していない・未保存の編集がある間は取り直さない

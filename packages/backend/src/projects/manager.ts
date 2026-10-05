@@ -208,7 +208,20 @@ export function getCurrentProject(): Project | null {
  * 「更新」を押せば正しいものが入る。
  */
 function clearProjectScopedCaches(): void {
-  for (const name of ["hierarchy.json", "inspector.json", "edits.json", "scenes.json"]) {
+  // ★メニューの一覧・コンポーネントの型・窓の型も、入っているパッケージで変わる。
+  //   残していたので、切り替えた先の Menus に前のプロジェクトの一覧が出ていた（2026-10-06）
+  for (const name of [
+    "hierarchy.json",
+    "inspector.json",
+    "edits.json",
+    "scenes.json",
+    "menu-items.json",
+    "menu-run.json",
+    "component-types.json",
+    "editor-windows.json",
+    "editor-window-types.json",
+    "structural-edit.json",
+  ]) {
     try {
       fs.rmSync(path.join(config.screenshotDir, name), { force: true });
     } catch {
