@@ -56,6 +56,9 @@ function centerOf(e: EditorWindowElement) {
   // ★見出し（Foldout）は、Unity の既定では**左端の矢印**を押したときだけ開く（文字を押しても
   //   開かない）。真ん中を押していたので、VRC Avatar Descriptor の見出しが開かなかった
   if (/foldout/i.test(e.style) && e.w > 20) return { x: e.x + 7, y: e.y + e.h / 2 };
+  // ★物を入れる欄（ObjectField）は、右端の ◉ を押したときだけ選択窓が開く（真ん中を押すと
+  //   その物を指し示すだけ）。◉ は画面に別の部品として出していないので、欄を押したら ◉ を押す
+  if (/objectfield$/i.test(e.style) && e.w > 30) return { x: e.x + e.w - 9, y: e.y + e.h / 2 };
   return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
 }
 

@@ -27,6 +27,7 @@ import {
   submitAddComponentJob,
   submitRemoveComponentJob,
 } from "@/lib/api";
+import { ASSETS_CHANGED_EVENT } from "@/lib/assets-changed";
 import type {
   GameObjectNode,
   HierarchyResponse,
@@ -283,6 +284,17 @@ function useHierarchyState() {
    * アンマウントされるので、呼ぶたびに取り直すと**タブを行き来しただけで
    * Unityが何度も走る**（分離する前は実際にそうなっていた）。
    */
+  // ★ファイルの取り込み・複製が終わったら、シーンとプレハブの一覧を取り直す
+  //   （FileBrowser が知らせる。アバターを取り込んだのに「No prefabs found」のままだった）
+  useEffect(() => {
+    const onChanged = () => {
+      void loadScenes();
+      void loadPrefabs();
+    };
+    window.addEventListener(ASSETS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(ASSETS_CHANGED_EVENT, onChanged);
+  }, [loadScenes, loadPrefabs]);
+
   const loadedRef = useRef(false);
   const ensureLoaded = useCallback(() => {
     if (loadedRef.current) return;
@@ -331,6 +343,10 @@ function useHierarchyState() {
     // 取得元が変わったかを見るために、取り直す前の値を控えておく
     const prevScene = dumpedScenePath;
     const prevPrefab = dumpedPrefabPath;
+    // シーンとプレハブの一覧も取り直す（開いたときに1回読むだけだと、取り込んだ衣装の
+    // プレハブが「見つからない」のままだった）
+    void loadScenes();
+    void loadPrefabs();
 
     setRunning(true);
     setError(null);

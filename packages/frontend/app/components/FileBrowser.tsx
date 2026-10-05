@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { UiError } from "@/lib/i18n";
 import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
+import { notifyAssetsChanged } from "@/lib/assets-changed";
 import { uploadFile } from "@/lib/upload";
 import type { FileEntry } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
@@ -145,6 +146,7 @@ export function FileBrowser({
           ? t("files.imported_many", { name: entry.name, count: jobs.length })
           : t("files.imported", { name: entry.name }),
       );
+      notifyAssetsChanged();
       await load(currentPath);
     } catch (e) {
       // 入口で断られた（コード付き）・こちらで書いた文面は、訳して出す側へ。
@@ -179,6 +181,7 @@ export function FileBrowser({
       const res = await awaitJobResult<{ source: string; path: string }>(job.id, "files.duplicate_failed");
       const newName = res?.path.split("/").pop() ?? "";
       setImportDone(t("files.duplicated", { name: entry.name, newName }));
+      notifyAssetsChanged();
       await load(currentPath);
     } catch (e) {
       setError(e);
