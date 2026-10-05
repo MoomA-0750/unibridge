@@ -382,12 +382,18 @@ public static class UnibridgeUpload
             {
                 WriteLoginStatus("needs_code", codeType, invalid);
                 double nextCheck = 0;
+                bool seen = false;
                 bool arrived = await WaitUntil(() =>
                 {
-                    // ファイルの有無を毎フレーム見に行かない
+                    // ファイルの有無を毎フレーム見に行かない。
+                    // ★一度見つけたら覚えておく。WaitUntil は抜けたあと条件をもう一度
+                    //   呼ぶので、間引きの間隔に当たると「まだ」と答えてしまい、
+                    //   コードが届いたのに時間切れ扱いで黙って終わっていた（2026-10-05）
+                    if (seen) return true;
                     if (EditorApplication.timeSinceStartup < nextCheck) return false;
                     nextCheck = EditorApplication.timeSinceStartup + 0.3;
-                    return File.Exists(codePath) || File.Exists(cancelPath);
+                    seen = File.Exists(codePath) || File.Exists(cancelPath);
+                    return seen;
                 }, timeoutSeconds);
                 if (!arrived) return; // タイムアウトは TimeoutTick が記録する
 
@@ -527,6 +533,9 @@ public static class UnibridgeUpload
             Debug.LogError($"{Tag} unexpected failure: {e}");
             SetFail("internal_error", e.Message);
         }
+        // 成功も失敗も記録しないまま抜けた場合。理由の無い失敗を返さない
+        if (!result.ok && string.IsNullOrEmpty(result.errorCode))
+            SetFail("internal_error", $"The {result.phase} step ended without recording a result");
         Finish();
     }
 
