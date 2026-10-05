@@ -17,6 +17,7 @@ import type {
   UploadTargetOutcome,
 } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
+import { useProjectContext } from "../context/ProjectContext";
 import {
   sortBuildTargets,
   UPLOAD_BUILD_TARGET_LABEL,
@@ -111,7 +112,11 @@ type UploadForm = {
   thumbnailInput: string;
 };
 
-const STORAGE_KEY = "unibridge.upload.form";
+/**
+ * ★プロジェクトごとに持つ。1つだと、別のプロジェクトでも前のアバター名が入ったままになり、
+ *   別のアバターを同じ名前で上げかねなかった
+ */
+const storageKey = (projectId: string) => `unibridge.upload.form.${projectId}`;
 
 const EMPTY_FORM: UploadForm = {
   scenePath: "",
@@ -137,6 +142,8 @@ function megabytes(bytes: number): string {
 
 export function UploadPanel() {
   const t = useT();
+  const { current } = useProjectContext();
+  const projectId = current?.id ?? "";
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
   /** ホスト上の絶対パス。サムネイルの相対パスを絶対パスに直すのに要る */
   const [projectPath, setProjectPath] = useState("");
@@ -226,7 +233,10 @@ export function UploadPanel() {
   }, []);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
+    const stored = projectId ? window.localStorage.getItem(storageKey(projectId)) : null;
+    dirtyRef.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setForm(EMPTY_FORM);
     if (stored) {
       try {
         // localStorageからの復元。eslint-config-nextの`set-state-in-effect`は
@@ -239,12 +249,12 @@ export function UploadPanel() {
     }
     // マウント時のデータ取得（非同期なのでこちらは検知されない）
     void loadScenes();
-  }, [loadScenes]);
+  }, [loadScenes, projectId]);
 
   useEffect(() => {
-    if (!dirtyRef.current) return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
-  }, [form]);
+    if (!dirtyRef.current || !projectId) return;
+    window.localStorage.setItem(storageKey(projectId), JSON.stringify(form));
+  }, [form, projectId]);
 
   /**
    * シーンからアバターを探す（Hierarchyダンプ）。

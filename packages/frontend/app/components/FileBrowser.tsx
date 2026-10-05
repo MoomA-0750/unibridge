@@ -86,7 +86,9 @@ export function FileBrowser({
     // 一律で検知するため無効化する
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(currentPath);
-  }, [load, currentPath]);
+    // ★プロジェクトが変わったら、場所が同じ（ルートのまま）でも読み直す。読み直さず、
+    //   切り替えた先で前のプロジェクトの中身を出したままだった
+  }, [load, currentPath, projectId]);
 
   useEffect(() => {
     onPathChange?.(currentPath);

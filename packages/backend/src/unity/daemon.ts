@@ -578,6 +578,40 @@ async function checkFreezeOnce(port: number): Promise<void> {
   );
 }
 
+/**
+ * ★常駐を止める前に、未保存のシーンを保存する（操作履歴に控えを取る）。
+ *   常駐を止めるとメモリ上の変更は消える。使わずに置いた・Unity 側のスクリプトを入れ替えた
+ *   だけで、Setup Outfit などの結果が黙って消えていた。履歴から戻せるので、消すより保存する
+ */
+async function saveDirtyScenesBeforeStop(state: DaemonState, onLog?: OnLog): Promise<void> {
+  try {
+    const st = await daemonStatus(state.port);
+    const paths = st?.dirtyScenePaths ?? [];
+    if (paths.length === 0) return;
+    // 履歴は常駐の仕組みと循環するので、使うときだけ読む
+    const { beginHistoryEntry, finishHistoryEntry } = await import("../history/store.js");
+    for (const scenePath of paths) {
+      const entry = beginHistoryEntry({ name: "scene-save", scenePath }, `stop-${Date.now()}`);
+      try {
+        const res = await requestDaemon<DaemonRunResponse>(
+          state.port,
+          "/run",
+          { method: "UnibridgeTools.SaveOpenScene", args: ["-scenePath", scenePath] },
+          120_000
+        );
+        finishHistoryEntry(entry, res.ok ? { state: "completed" } : { state: "failed", error: "save failed" });
+        (onLog ?? ((l: string) => reportLog("unity", l)))(
+          `[UnityDaemon] 止める前に未保存のシーンを保存しました: ${scenePath}`
+        );
+      } catch (e) {
+        finishHistoryEntry(entry, { state: "failed", error: String(e) });
+      }
+    }
+  } catch (e) {
+    reportLog("unity", `[UnityDaemon] 止める前の保存に失敗: ${e}`, "error");
+  }
+}
+
 function scheduleIdleShutdown(): void {
   if (!daemon) return;
   clearIdleTimer();
@@ -585,7 +619,10 @@ function scheduleIdleShutdown(): void {
   const idleMs =
     daemon.mode === "gui" ? config.unityDaemon.guiIdleMs : config.unityDaemon.idleMs;
   daemon.idleTimer = setTimeout(() => {
-    void stopUnityDaemon(`${Math.round(idleMs / 60000)}分間使われなかったため`);
+    void (async () => {
+      if (daemon) await saveDirtyScenesBeforeStop(daemon);
+      await stopUnityDaemon(`${Math.round(idleMs / 60000)}分間使われなかったため`);
+    })();
   }, idleMs);
   // アイドル終了のタイマーだけでプロセスを生かし続けない
   daemon.idleTimer.unref?.();
@@ -1024,6 +1061,7 @@ async function ensureDaemon(
     } else if (daemon.toolsStamp !== toolsStamp) {
       // バッチモードのUnityはスクリプト変更を検知しないので、
       // 置き直したら再起動しないと古いコードのまま動き続ける
+      await saveDirtyScenesBeforeStop(daemon, onLog);
       await stopUnityDaemon("Unity側スクリプトが更新されたため");
     } else if (daemon.mode !== wantedMode()) {
       // **ここが抜けていた。** `adoptPersisted`（引き継ぎ）はモードを見ていたが、
@@ -1176,6 +1214,8 @@ export function isDaemonRunning(): boolean {
 
 export type DaemonStatus = {
   state: "stopped" | "starting" | "stopping" | "running";
+  /** running のときだけ。常駐の Unity のプロセス番号（入れ替わったことを画面が見分けるため） */
+  pid?: number;
   /** running のときだけ。どのプロジェクトの常駐が生きているか */
   projectPath?: string;
   /**
@@ -1198,7 +1238,7 @@ export function getDaemonStatus(): DaemonStatus {
   if (stopping) return { state: "stopping" };
   if (starting) return { state: "starting" };
   if (daemon && isProcessAlive(daemon.unityPid)) {
-    return { state: "running", projectPath: daemon.projectPath, mode: daemon.mode };
+    return { state: "running", projectPath: daemon.projectPath, mode: daemon.mode, pid: daemon.unityPid };
   }
   return { state: "stopped" };
 }

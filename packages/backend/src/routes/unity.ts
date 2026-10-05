@@ -36,6 +36,8 @@ unityRouter.get("/status", async (c) => {
     // どちらのモードで常駐しているか（L3）。
     // batch でも窓は扱える（Unity 側の仮の窓）。GUI はツールが勝手に動く・プレビューが遅い等の違いがある
     mode: status.mode,
+    // 常駐が入れ替わったか（窓の一覧など、常駐の中にしか無いものを画面が捨てるため）
+    daemonPid: status.pid,
     // 次に起動するときのモード。画面から一時的に切り替えるとここが変わる
     wantedMode: getWantedMode(),
     configuredMode: config.unityDaemon.mode,

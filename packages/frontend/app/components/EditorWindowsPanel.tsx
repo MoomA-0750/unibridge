@@ -326,6 +326,40 @@ export function EditorWindowsPanel() {
     [t, replaceShot],
   );
 
+  /**
+   * ★窓は常駐の中にしか無い。常駐が止まった・入れ替わったら（モードの切り替え・スクリプトの
+   *   入れ替え・アップロード前の確認など）、前の窓の一覧と絵は**もう無いもの**になる。残すと
+   *   無い窓を見せることになる（実際に残っていた）。数秒ごとに常駐を見て、変わったら捨てる
+   */
+  const daemonKeyRef = useRef<number | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      try {
+        const st = await fetchUnityStatus();
+        if (!alive) return;
+        const key = st.state === "running" ? (st.daemonPid ?? null) : null;
+        const prev = daemonKeyRef.current;
+        daemonKeyRef.current = key;
+        if (prev === undefined || prev === key) return;
+        if (prev !== null) {
+          setSelected(null);
+          replaceShot(null);
+          // 空にする（null だと「読み込み中」のまま止まって見える）。開き直したら Reload で取り直す
+          setWindows((w) => (w ? { ...w, items: [] } : w));
+        }
+      } catch {
+        // 見に行けなかっただけ。次の回にまた見る
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 3000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [replaceShot]);
+
   /** どの操作もUnityを起こすので、走っている間は他を押させない */
   const run = useCallback(
     async (what: string, fn: () => Promise<void>) => {

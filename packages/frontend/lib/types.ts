@@ -389,6 +389,8 @@ export type UnityStatusResponse = {
   mode?: "batch" | "gui";
   /** 次に起動するときのモード（画面から一時的に切り替えるとここが変わる） */
   wantedMode?: "batch" | "gui";
+  /** 常駐の Unity のプロセス番号（running のときだけ）。変わったら常駐が入れ替わった */
+  daemonPid?: number;
   /** `.env` で決まっているモード（切り替えの戻り先） */
   configuredMode?: "batch" | "gui";
   /**
