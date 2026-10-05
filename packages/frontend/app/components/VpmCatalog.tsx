@@ -261,6 +261,15 @@ export function VpmCatalog({
       */}
       {selected.size > 0 && (
         <div className={styles.vpmCatalogActions}>
+          {/* ★選んだものを名前で出す。検索を変えると一覧から消えて、何を選んだか見えなかった */}
+          <span className={styles.muted}>
+            {t("vpm.catalog.selected_names", {
+              names: packages
+                .filter((p) => selected.has(p.id))
+                .map((p) => p.displayName || p.id)
+                .join(", "),
+            })}
+          </span>
           <button
             type="button"
             className={styles.uploadButton}

@@ -432,6 +432,7 @@ export const en: Record<keyof typeof ja, string> = {
   "vpm.catalog.no_match_uninstalled": "No uninstalled packages match.",
   "vpm.catalog.already_installed": "Already installed",
   "vpm.catalog.install_selected": "Install {count} selected",
+  "vpm.catalog.selected_names": "Selected: {names}",
   "vpm.catalog.clear_selection": "Clear selection",
   "vpm.catalog.badge_installed": "Installed",
   "vpm.catalog.badge_prerelease": "Pre-release only",

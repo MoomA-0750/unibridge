@@ -209,7 +209,8 @@ export function VpmPanel() {
         「入っているもの」と「入れられるもの」は別の話なので、同じ一覧に混ぜない。
         行の意味（版が何を指すか・押せるボタン）が行ごとに変わってしまう
       */}
-      <div className={styles.logFilters}>
+      {/* ★ログの絞り込みの部品を使っていて、選んでいない側が取り消し線で「押せない」ように見えた */}
+      <div className={styles.segTabs} role="tablist">
         {(
           [
             ["installed", "vpm.view.installed"],
@@ -219,9 +220,10 @@ export function VpmPanel() {
           <button
             key={id}
             type="button"
-            className={`${styles.logFilterChip} ${view === id ? "" : styles.logFilterChipOff}`}
+            role="tab"
+            className={view === id ? styles.segTabOn : styles.segTab}
             onClick={() => setView(id)}
-            aria-pressed={view === id}
+            aria-selected={view === id}
           >
             {t(labelKey)}
           </button>

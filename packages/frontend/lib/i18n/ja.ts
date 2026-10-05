@@ -473,6 +473,7 @@ export const ja = {
   "vpm.catalog.no_match_uninstalled": "条件に合う未インストールのパッケージがありません。",
   "vpm.catalog.already_installed": "すでにインストールされています",
   "vpm.catalog.install_selected": "選択した{count}件をインストール",
+  "vpm.catalog.selected_names": "選んだもの: {names}",
   "vpm.catalog.clear_selection": "選択を解除",
   "vpm.catalog.badge_installed": "インストール済み",
   "vpm.catalog.badge_prerelease": "プレリリースのみ",

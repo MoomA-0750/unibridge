@@ -678,7 +678,9 @@
   gap: 8px;
 }
 
-.vpmCatalogToolbar select {
+/* 検索欄も選択欄と同じ高さにする（細く見えて、ほかと別物に見えた） */
+.vpmCatalogToolbar select,
+.vpmCatalogToolbar input[type="search"] {
   background: var(--raised);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2819,4 +2821,34 @@
 
 .uploadLogin > span {
   font-size: 13px;
+}
+
+/* 2〜3個の表示の切り替え（タブ）。選んでいない側も押せる見た目のままにする */
+.segTabs {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  align-self: flex-start;
+}
+
+.segTab,
+.segTabOn {
+  padding: 6px 14px;
+  font-size: 13px;
+  border: none;
+  cursor: pointer;
+  color: var(--foreground);
+  background: var(--panel);
+}
+
+.segTab + .segTab,
+.segTab + .segTabOn,
+.segTabOn + .segTab {
+  border-left: 1px solid var(--border);
+}
+
+.segTabOn {
+  background: var(--accent);
+  color: var(--accent-foreground, #fff);
 }
