@@ -216,6 +216,21 @@ function TreeRow({
   );
 }
 
+/**
+ * プレハブをフォルダごとにまとめる（選択肢の見出しにする）。
+ * 名前だけだと、アバター本体（Plum）と衣装の色違い（Plum_Purple…）が区別しにくかった
+ */
+function groupByFolder<T extends { assetPath: string }>(items: T[]): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const folder = item.assetPath.replace(/^Assets\//, "").replace(/\/[^/]*$/, "");
+    const list = groups.get(folder) ?? [];
+    list.push(item);
+    groups.set(folder, list);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
 export function HierarchyPanel() {
   const t = useT();
   const {
@@ -393,10 +408,14 @@ export function HierarchyPanel() {
             {prefabs.length === 0 && (
               <option value="">{t("hierarchy.no_prefabs")}</option>
             )}
-            {prefabs.map((p) => (
-              <option key={p.assetPath} value={p.assetPath}>
-                {p.name}
-              </option>
+            {groupByFolder(prefabs).map(([folder, items]) => (
+              <optgroup key={folder} label={folder}>
+                {items.map((p) => (
+                  <option key={p.assetPath} value={p.assetPath}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         )}
@@ -667,20 +686,24 @@ export function HierarchyPanel() {
                     ? t("hierarchy.no_prefabs")
                     : t("hierarchy.add.select_prefab")}
                 </option>
-                {prefabs
-                  .filter((p) => {
+                {groupByFolder(
+                  prefabs.filter((p) => {
                     const q = addPrefabFilter.trim().toLowerCase();
                     return (
                       !q ||
                       p.name.toLowerCase().includes(q) ||
                       p.assetPath.toLowerCase().includes(q)
                     );
-                  })
-                  .map((p) => (
-                    <option key={p.assetPath} value={p.assetPath} title={p.assetPath}>
-                      {p.name}
-                    </option>
-                  ))}
+                  }),
+                ).map(([folder, items]) => (
+                  <optgroup key={folder} label={folder}>
+                    {items.map((p) => (
+                      <option key={p.assetPath} value={p.assetPath} title={p.assetPath}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
               <button
                 type="button"
