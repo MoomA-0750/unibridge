@@ -32,6 +32,7 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
   const [progress, setProgress] = useState<VrchatLoginProgress | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [sendingCode, setSendingCode] = useState(false);
+  const codeFormRef = useRef<HTMLFormElement>(null);
   const onLoggedInRef = useRef(onLoggedIn);
   onLoggedInRef.current = onLoggedIn;
 
@@ -95,6 +96,11 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
 
   const status = progress?.status ?? null;
   const result = progress?.result ?? null;
+  const needsCode = phase === "running" && status?.state === "needs_code";
+
+  useEffect(() => {
+    if (needsCode) codeFormRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [needsCode]);
 
   return (
     <div className={styles.loginBox}>
@@ -139,8 +145,9 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
         </form>
       )}
 
-      {phase === "running" && status?.state === "needs_code" && (
+      {needsCode && status && (
         <form
+          ref={codeFormRef}
           className={styles.loginForm}
           onSubmit={(e) => {
             e.preventDefault();

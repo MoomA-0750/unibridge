@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { UploadFailure } from "../context/UploadContext";
 import { useT } from "../context/LocaleContext";
 import { hasKey } from "@/lib/i18n";
@@ -53,6 +54,13 @@ export function UploadErrorNotice({
 }) {
   const t = useT();
   const { phase, result, reason } = failure;
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  // 失敗はパネルの一番下に出るので、ボタンの所からは見えないことが多い。
+  // ボタンが元に戻っただけに見えて「何も起きなかった」と受け取られた（2026-10-05）
+  useEffect(() => {
+    boxRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [failure]);
   const hintKey = result ? `upload.err.${result.errorCode}` : null;
 
   const title =
@@ -61,7 +69,7 @@ export function UploadErrorNotice({
       : t("upload.err.title_execute");
 
   return (
-    <div className={styles.error} role="alert">
+    <div ref={boxRef} className={styles.error} role="alert">
       <span className={styles.errorTitle}>
         {title}
         {result?.errorCode
