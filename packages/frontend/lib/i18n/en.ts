@@ -601,7 +601,7 @@ export const en: Record<keyof typeof ja, string> = {
 
   "hierarchy.delete.label": "Delete {name}",
   "hierarchy.delete.confirm":
-    "This deletes {name} and everything under it. It cannot be undone (use the Git panel to get it back)",
+    "This deletes {name} and everything under it. To get it back, return to just before this operation from the History panel",
   "hierarchy.delete.deleting": "Deleting\u2026",
   "hierarchy.delete.confirm_button": "Yes, delete it",
   "hierarchy.delete.button": "Delete",

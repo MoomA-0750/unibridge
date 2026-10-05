@@ -15,6 +15,7 @@ import {
   submitMenuItemsJob,
   submitMenuRunJob,
   submitSceneSaveJob,
+  fetchUnityStatus,
 } from "@/lib/api";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useAutoPreview } from "../context/AutoPreviewContext";
@@ -178,6 +179,32 @@ function SaveSceneButton({ result }: { result: MenuRunResult }) {
   const t = useT();
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [error, setError] = useState<unknown>(null);
+
+  // ★**ほかの所で保存されても気づく。** Hierarchy の未保存表示や、ほかの編集の保存でも
+  //   シーンは保存される。ここだけを見ていると、保存済みなのに「まだ保存していません」と
+  //   言い続ける（実際になった）。常駐の未保存シーンにこのシーンが無ければ保存済み
+  //   ただし**実行時に未保存の印が立っていた結果だけ**。bake のように印が立たない
+  //   変更（F3）では、印が無いことは保存済みの証拠にならない
+  useEffect(() => {
+    if (state !== "idle" || !result.sceneDirty) return;
+    const sceneName = result.scenePath.split("/").pop()?.replace(/\.unity$/, "") ?? "";
+    let alive = true;
+    const check = async () => {
+      try {
+        const st = await fetchUnityStatus();
+        if (!alive || st.state !== "running") return;
+        const names = (st.dirtyScenes ?? "").split(",").map((n) => n.trim());
+        if (!names.includes(sceneName)) setState("saved");
+      } catch {
+        // 見に行けなかっただけ
+      }
+    };
+    const timer = window.setInterval(() => void check(), 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [state, result.scenePath, result.sceneDirty]);
 
   const save = async () => {
     setState("saving");

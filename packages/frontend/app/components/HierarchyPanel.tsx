@@ -678,7 +678,8 @@ export function HierarchyPanel() {
       {selectedNode && (
         <div className={styles.selectionSection}>
           {/*
-            削除。**Undoが無い**（戻す手段はGitパネルだけ）ので2段階にしてある。
+            削除。Undoは無い（戻すのは履歴パネルの巻き戻し＝ファイル単位）ので2段階にしてある。
+            以前は「取り消せません（Gitで戻す）」と出していたが、操作履歴ができてからは嘘だった
             構えた状態で対象名と「子ごと消える」ことを出してから実行する
           */}
           <div className={styles.structuralAddBar}>

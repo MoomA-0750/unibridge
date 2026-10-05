@@ -651,7 +651,7 @@ export const ja = {
 
   "hierarchy.delete.label": "{name} を削除",
   "hierarchy.delete.confirm":
-    "{name} とその配下をすべて削除します。取り消せません（戻すときはGitパネルを使ってください）",
+    "{name} とその配下をすべて削除します。戻すときは履歴パネルから、この操作の直前に戻せます",
   "hierarchy.delete.deleting": "削除中…",
   "hierarchy.delete.confirm_button": "本当に削除する",
   "hierarchy.delete.button": "削除",
