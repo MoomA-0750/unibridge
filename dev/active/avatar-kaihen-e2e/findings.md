@@ -208,8 +208,12 @@ Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / 
 - **E52** 押し出し型でも、視点の更新を1件ずつ送ると 1÷往復時間 fps に戻る（同じ視点の絵は送らないため）。
   重ねて送り、通し番号で追い越しを捨てる。受け取り待ちの上限が小さい（2）と 上限÷往復時間 で頭打ち → 6
 - **E53** ツールの窓の絵は、要素の一覧と一緒のときは JPEG（切り抜きにしか使わない）。回線上 97KB → 45KB
-- **E54** ★GUI モードの常駐ではプレビューが **1fps** まで落ちる（batch は16fps）。裏にいるエディタの更新が
-  間引かれるため。止めるには Interaction Mode（EditorPrefs＝このマシンのエディタ全体の設定）を変える必要があり、
-  本人の Unity にも効くので勝手には変えていない → **本人に判断を仰ぐ**
+- **E54** ★GUI モードの常駐ではプレビューが **1fps** まで落ちる（batch は16fps）。
+  当初は節電（Interaction Mode）を疑い、本人の了承を得て「常駐の間だけ No Throttling にして戻す」を入れたが
+  **変わらなかった**。GLib のループを受信スレッドから起こす（`g_main_context_wakeup`）、`QueuePlayerLoopUpdate`
+  も効果なし（ツールの窓の撮影は有り無しとも 0.5〜0.9秒）。どれも外した。
+  本当の原因は **Unity の中で1枚描く時間**: GUI 0.6〜1.1秒 / batch 30〜45ms。GUI の常駐は Xvfb 上の
+  `-force-glcore` で、ログに `Renderer: llvmpipe`（CPU のソフトウェア描画）。Xvfb が DRI3 非対応で Vulkan が上がらない
+  （`graphics.ts`）。→ プレビューは batch で見る。GUI はツールの窓を使う間だけにする
 - 未解明: この日2回、マシンごと再起動していた（GUI の Unity＋ブラウザ＋開発サーバーの負荷の時間帯）。原因は追えていない
 - `tsx watch` が変更に反応しなくなったことが1回あった（開発サーバーの起動し直しで戻った）
