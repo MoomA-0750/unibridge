@@ -17,6 +17,7 @@
 /** frontendの辞書の `error.<code>` と対応する */
 export type ApiErrorCode =
   | "project_not_selected"
+  | "assistant_busy"
   | "project_not_found"
   | "project_not_open"
   | "not_a_git_repo"
@@ -211,6 +212,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   tool_adapter_issue_component_from_step:
     'Step {step} must point at an earlier "add-component" step (it points at {got}).',
   project_not_selected: "No project is selected",
+  assistant_busy: "Claude is still answering. Wait for it to finish, or stop it",
   project_not_found: "Project not found",
   project_not_open: "The project is not open",
   not_a_git_repo: "Not a git repository",

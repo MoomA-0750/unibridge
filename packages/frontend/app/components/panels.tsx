@@ -16,6 +16,7 @@ import { UploadPanel } from "./UploadPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { LogPanel } from "./LogPanel";
+import { AssistantPanel } from "./AssistantPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -222,6 +223,15 @@ function ToolAdaptersDockPanel() {
   return <ToolAdaptersPanel key={current.id} />;
 }
 
+/**
+ * Claude（開いている Unity プロジェクトについて聞く・頼む）。会話はプロジェクトごと
+ */
+function AssistantDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <AssistantPanel key={current.id} />;
+}
+
 export const panelComponents = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -237,6 +247,7 @@ export const panelComponents = {
   history: HistoryDockPanel,
   settings: SettingsDockPanel,
   logs: LogsDockPanel,
+  assistant: AssistantDockPanel,
 };
 
 export type PanelId = keyof typeof panelComponents;
@@ -365,6 +376,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <path d="M4.5 6h7M4.5 8.5h7M4.5 11h4" />
     </>
   ),
+  // 吹き出し（Claude に聞く）
+  assistant: (
+    <>
+      <path d="M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v5.5A1.5 1.5 0 0 1 12 11H7l-3 2.5V11a1.5 1.5 0 0 1-1.5-1.5z" />
+      <path d="M5.5 6.5h5M5.5 8.5h3" />
+    </>
+  ),
   // スライダー（設定）。歯車は線が細かすぎて16pxで潰れる
   settings: (
     <>
@@ -445,6 +463,9 @@ export const EDITOR_PANELS: PanelSpec[] = [
   // メニュー項目（L2）。Hierarchyで選んだものが対象になるので、
   // 選択を持っている画面の側に置く
   { id: "menus" },
+  // Claude に聞く・頼む。プロジェクトを開いた画面にだけ置く（Unity の中身を扱うので）。
+  // 右の列はタブが多く、後ろに置くと「⌄」の中に隠れて見つからない
+  { id: "assistant" },
   { id: "preview" },
   // Unityの窓（L3）。GUIモードでないと使えないので、メニューからだけ開く
   { id: "editorWindows", initial: false },

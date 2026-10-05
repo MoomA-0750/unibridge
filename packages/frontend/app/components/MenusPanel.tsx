@@ -589,9 +589,9 @@ export function MenusPanel() {
           {/* ずれたら自動で作り直す（下の effect）。作り直すまでの間だけ、そう言う */}
           {stale && (
             <p className={styles.addComponentGroup}>
-              {t("menus.updating_for", {
-                name: selectedNode?.name ?? t("menus.target_none_short"),
-              })}
+              {selectedNode
+                ? t("menus.updating_for", { name: selectedNode.name })
+                : t("menus.building")}
             </p>
           )}
 

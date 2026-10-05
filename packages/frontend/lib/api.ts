@@ -1431,3 +1431,29 @@ export function submitToolAdapterRunJob(
     body: JSON.stringify({ name: "tool-adapter-run", adapterId, targetId, scenePath, label }),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Claude パネル（開いている Unity プロジェクトについて Claude Code に聞く・頼む）
+// 発言そのものは SSE なので `streamSSE("/api/assistant/messages")` で送る
+// ---------------------------------------------------------------------------
+
+export type AssistantToolCall = { id: string; name: string; summary: string; ok?: boolean };
+export type AssistantMessage = {
+  role: "user" | "assistant";
+  text: string;
+  tools?: AssistantToolCall[];
+  error?: string;
+  at: string;
+};
+
+export function fetchAssistant(): Promise<{ running: boolean; messages: AssistantMessage[] }> {
+  return request("/api/assistant", { cache: "no-store" });
+}
+
+export function cancelAssistant(): Promise<{ cancelled: boolean }> {
+  return request("/api/assistant/cancel", { method: "POST" });
+}
+
+export function resetAssistant(): Promise<{ ok: boolean }> {
+  return request("/api/assistant/reset", { method: "POST" });
+}
