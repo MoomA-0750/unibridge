@@ -217,3 +217,24 @@ Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / 
   （`graphics.ts`）。→ プレビューは batch で見る。GUI はツールの窓を使う間だけにする
 - 未解明: この日2回、マシンごと再起動していた（GUI の Unity＋ブラウザ＋開発サーバーの負荷の時間帯）。原因は追えていない
 - `tsx watch` が変更に反応しなくなったことが1回あった（開発サーバーの起動し直しで戻った）
+
+## batch のまま（画面なしで）ツールの窓を扱えるか（2026-10-05 夜。調査）
+
+調査用スクリプト（試験用プロジェクトにだけ置いて消した）で、batch・`-force-vulkan` の Unity から確かめた。
+
+- **E55** batch で `EditorWindow.GetWindow` / `Show` を呼ぶと**プロセスごと落ちる**（Vulkan: No DRI3 → 表示先を作れない）
+- **E56** ★ツール独自の Inspector（IMGUI の `OnInspectorGUI`）は、batch で**画面なしに描いて記録し、押せる**。要ったこと:
+  - `GUIUtility.CheckOnGUI` を素通り（`guiDepth` はエンジン本体の値で 0 のまま。差し替え不可）
+  - `Event.get_current` を差し替え（`guiDepth==0` だと null を返す）
+  - 描画の行き着く先（GUIStyle の Draw 3つ・GUI.DrawTexture）を飛ばす（描くと Vulkan が落ちる。記録は取れる）
+  - `GUIUtility.BeginContainerFromOwner(持ち主)` / `EndContainer()` で挟む（無いと回ごとに ID がずれ、クリックが成立しない。
+    IMGUIContainer と同じやり方）
+  - `BeginGUI` / `BeginArea` のあとにマウス位置を入れ直す（(0,0) に戻る）
+  - 実測: FaceEmo のランチャーの Inspector を39件で記録（GUI と同じ中身）、「Launch FaceEmo」を押してランチャーが動いた
+- **E57** ★ツールが窓を開く場合は、`EditorWindow.Show` 系（13個）を横取りして本物の窓を作らせず、`rootVisualElement` を
+  `EditorPanel.FindOrCreate(窓)` の panel に載せて `ValidateLayout()` すると、**GUI と同じ配置**になる。
+  FaceEmo のメイン窓（UI Toolkit 22件・IMGUIContainer 7つ、うち表情の一覧から36件）を batch で記録できた。
+  取れなかった: パターンのツリーの行の文字・プリセット・WD 設定（未調査）
+- 残る課題: UI Toolkit の部品への入力（panel にポインタのイベントを送る）、ツールのモーダル（`ShowModal` は呼び出し元を
+  待たせる前提。batch では入れ子でこちらの要求を回しながら閉じるまで待つ必要がある）、`EditorUtility.DisplayDialog`
+  （batch では即座に既定の答えを返す＝確認が勝手に通る危険）、窓の `OnGUI`（純粋な IMGUI の窓）
