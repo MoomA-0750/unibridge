@@ -15,6 +15,7 @@ import {
 } from "@/lib/previewControls";
 import type { PreviewPose, SceneEntry } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
+import { useHierarchy } from "../context/HierarchyContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -84,7 +85,13 @@ export function PreviewPanel() {
     pose,
     setPose,
     focusResult,
+    focusOn,
+    focusing,
   } = useAutoPreview();
+  // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
+  // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
+  // idはシーンの外のもので、寄せる先がプレビューに居ない）
+  const { selectedNode, dumpedScenePath } = useHierarchy();
 
   // ストリーム（Q26で「押している間だけ」に決めた。既定は写真のまま）
   const [streaming, setStreaming] = useState(false);
@@ -433,6 +440,17 @@ export function PreviewPanel() {
             }}
           >
             {t("preview.frame_content")}
+          </button>
+        )}
+        {selectedNode && dumpedScenePath && (
+          <button
+            type="button"
+            disabled={focusing}
+            onClick={() => focusOn({ id: selectedNode.id, name: selectedNode.name })}
+          >
+            {focusing
+              ? t("preview.focusing_selected")
+              : t("preview.focus_selected", { name: selectedNode.name })}
           </button>
         )}
       </div>

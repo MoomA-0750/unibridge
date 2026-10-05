@@ -217,6 +217,8 @@ export const ja = {
   "preview.stream_stop": "ストリーム停止",
   "preview.stream_start": "ストリーム",
   "preview.frame_content": "フレームに合わせる",
+  "preview.focus_selected": "{name} に寄せる",
+  "preview.focusing_selected": "寄せています…",
   "preview.focused_on": "「{name}」に寄せています（「フレームに合わせる」で全体に戻ります）",
   "preview.capturing_activity": "撮影しています…",
   "preview.alt": "プレビュー",

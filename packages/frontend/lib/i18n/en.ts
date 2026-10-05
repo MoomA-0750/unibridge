@@ -192,6 +192,8 @@ export const en: Record<keyof typeof ja, string> = {
   "preview.stream_stop": "Stop stream",
   "preview.stream_start": "Stream",
   "preview.frame_content": "Frame content",
+  "preview.focus_selected": "Zoom to {name}",
+  "preview.focusing_selected": "Zooming…",
   "preview.focused_on": "Framed on \"{name}\" — use \"Frame content\" to see everything again",
   "preview.capturing_activity": "Capturing\u2026",
   "preview.alt": "Preview",
