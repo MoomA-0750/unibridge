@@ -120,13 +120,24 @@ export function FileBrowser({
    */
   const importPackage = async (entry: FileEntry) => {
     if (importing) return;
-    setImporting(entry.name);
+    setImporting(t("files.importing", { name: entry.name }));
     setImportFailure(null);
     setImportDone(null);
     try {
-      const { id } = await submitPackageImportJob(entry.path);
-      await awaitJobDone(id, "files.import_failed");
-      setImportDone(t("files.imported", { name: entry.name }));
+      const res = await submitPackageImportJob(entry.path);
+      // zip は中の .unitypackage ごとにジョブが積まれる。**積んだ順に**終わりを待つ
+      const jobs = res.jobs ?? [{ id: res.id, name: entry.name }];
+      for (let i = 0; i < jobs.length; i++) {
+        if (jobs.length > 1) {
+          setImporting(t("files.importing_many", { name: jobs[i].name, n: i + 1, total: jobs.length }));
+        }
+        await awaitJobDone(jobs[i].id, "files.import_failed");
+      }
+      setImportDone(
+        jobs.length > 1
+          ? t("files.imported_many", { name: entry.name, count: jobs.length })
+          : t("files.imported", { name: entry.name }),
+      );
       await load(currentPath);
     } catch (e) {
       // 入口で断られた（コード付き）・こちらで書いた文面は、訳して出す側へ。
@@ -185,7 +196,7 @@ export function FileBrowser({
 
       <PanelActivity
         running={importing !== null}
-        runningLabel={importing ? t("files.importing", { name: importing }) : undefined}
+        runningLabel={importing ?? undefined}
         failure={importFailure}
       />
       {importDone && <p className={styles.structuralAddNotice}>{importDone}</p>}
@@ -219,7 +230,8 @@ export function FileBrowser({
                 {entry.type === "file" && (
                   <>
                     <span>{formatSize(entry.size)}</span>
-                    {entry.name.toLowerCase().endsWith(".unitypackage") && (
+                    {/* zip は中の .unitypackage を取り込む（BOOTH の配布物はそのまま zip） */}
+                    {/\.(unitypackage|zip)$/i.test(entry.name) && (
                       <button
                         type="button"
                         className={styles.fileDownloadLink}

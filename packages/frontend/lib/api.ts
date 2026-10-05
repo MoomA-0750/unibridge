@@ -546,8 +546,11 @@ export function submitCreateSceneJob(scenePath: string): Promise<SubmitJobRespon
  * `submitCreateSceneJob` と同じく専用の口に投げる。プロジェクトの外・
  * 拡張子違い・無いファイルを、Unityを起動する前に断るため
  */
-export function submitPackageImportJob(path: string): Promise<SubmitJobResponse> {
-  return request<SubmitJobResponse>("/api/files/import-package", {
+export function submitPackageImportJob(
+  path: string,
+): Promise<SubmitJobResponse & { jobs?: { id: string; name: string }[] }> {
+  // zip を渡すと、中の .unitypackage ごとにジョブが積まれて `jobs` に並ぶ（zip の中の順）
+  return request("/api/files/import-package", {
     method: "POST",
     body: JSON.stringify({ path }),
   });

@@ -5,6 +5,7 @@ import fs from "fs";
 import path from "path";
 import { redis } from "../redis.js";
 import { config } from "../config.js";
+import { removeExtractedPackage } from "../files/zip-packages.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { runUploadExecute, runUploadPrepare } from "../unity/upload.js";
@@ -367,22 +368,28 @@ export function startWorker() {
             break;
 
           case "package-import":
-            await runUnityJob(
-              {
-                executeMethod: "UnibridgeTools.ImportPackage",
-                extraArgs: ["-packagePath", job.data.packagePath],
-                // 理由は fbx-import と同じ（AssetDatabase.Refresh() による
-                // ドメインリロードで常駐の待ち受けが飛ぶ）
-                requiresFreshDomain: true,
-                // 取り込みは次のエディタ更新で走る。`-quit` を付けると
-                // 取り込む前に終わるので、Unity側が取り込み済みを確かめてから自分で終わる
-                selfExits: true,
-                streamUnityLog: true,
-                // 揃わないまま居座ったときの保険（大きいアバターでも数分）
-                timeoutMs: 30 * 60 * 1000,
-              },
-              onLog
-            );
+            // zip から取り出したものは、成否にかかわらず終わったら消す
+            // （プロジェクトの外の一時置き場。残すと数百MBずつ溜まる）
+            try {
+              await runUnityJob(
+                {
+                  executeMethod: "UnibridgeTools.ImportPackage",
+                  extraArgs: ["-packagePath", job.data.packagePath],
+                  // 理由は fbx-import と同じ（AssetDatabase.Refresh() による
+                  // ドメインリロードで常駐の待ち受けが飛ぶ）
+                  requiresFreshDomain: true,
+                  // 取り込みは次のエディタ更新で走る。`-quit` を付けると
+                  // 取り込む前に終わるので、Unity側が取り込み済みを確かめてから自分で終わる
+                  selfExits: true,
+                  streamUnityLog: true,
+                  // 揃わないまま居座ったときの保険（大きいアバターでも数分）
+                  timeoutMs: 30 * 60 * 1000,
+                },
+                onLog
+              );
+            } finally {
+              removeExtractedPackage(job.data.packagePath);
+            }
             break;
 
           case "list-scenes":

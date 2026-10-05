@@ -7,6 +7,7 @@ import { config } from "../config.js";
 import { stopUnityDaemon } from "../unity/process.js";
 import { apiError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
+import { extractUnityPackagesFromZip } from "../files/zip-packages.js";
 
 // ---------------------------------------------------------------------------
 // /api/files  — 現在のプロジェクトのファイルブラウザ API
@@ -313,18 +314,43 @@ filesRouter.post("/import-package", async (c) => {
   } catch {
     return c.json(apiError("bad_package_path", { path: rel }), 400);
   }
-  if (!target.toLowerCase().endsWith(".unitypackage")) {
+  const lower = target.toLowerCase();
+  const isZip = lower.endsWith(".zip");
+  if (!lower.endsWith(".unitypackage") && !isZip) {
     return c.json(apiError("bad_package_path", { path: rel }), 400);
   }
   if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
     return c.json(apiError("package_not_found", { path: rel }), 404);
   }
 
-  // **絶対パスで渡す。** Unityのカレントディレクトリに頼らない
-  const job = await unityQueue.add("package-import", {
-    name: "package-import" as never,
-    packagePath: target,
-  } as never);
+  // zip は中の .unitypackage を取り出し、**zip の中の順に**1つずつ積む
+  // （ジョブは直列なので、積んだ順に取り込まれる）
+  let packages: { name: string; path: string }[];
+  if (isZip) {
+    let extracted;
+    try {
+      extracted = await extractUnityPackagesFromZip(target);
+    } catch (e) {
+      return c.json(apiError("zip_unreadable", { path: rel, reason: String(e) }), 400);
+    }
+    if (extracted.length === 0) {
+      return c.json(apiError("zip_has_no_unitypackage", { path: rel }), 400);
+    }
+    packages = extracted.map((p) => ({ name: p.entryName, path: p.path }));
+  } else {
+    packages = [{ name: path.basename(target), path: target }];
+  }
 
-  return c.json({ id: job.id, status: "queued", path: rel }, 202);
+  const jobs: { id: string; name: string }[] = [];
+  for (const p of packages) {
+    // **絶対パスで渡す。** Unityのカレントディレクトリに頼らない
+    const job = await unityQueue.add("package-import", {
+      name: "package-import" as never,
+      packagePath: p.path,
+    } as never);
+    jobs.push({ id: String(job.id), name: p.name });
+  }
+
+  // `id` は1つ目（.unitypackage を直接取り込む従来の呼び方の互換）
+  return c.json({ id: jobs[0].id, jobs, status: "queued", path: rel }, 202);
 });

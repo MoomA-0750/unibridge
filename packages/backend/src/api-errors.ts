@@ -70,6 +70,8 @@ export type ApiErrorCode =
   | "bad_unity_mode"
   | "editor_window_not_modal"
   | "package_not_found"
+  | "zip_unreadable"
+  | "zip_has_no_unitypackage"
   | "vrcget_repo_list_failed"
   | "registry_fetch_failed"
   | "unity_start_failed"
@@ -260,6 +262,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   bad_unity_mode: "mode must be gui or batch",
   editor_window_not_modal: "No dialog is open right now",
   package_not_found: "{path} does not exist",
+  zip_unreadable: "Could not read {path} as a zip: {reason}",
+  zip_has_no_unitypackage: "{path} contains no .unitypackage",
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
   unity_start_failed: "Failed to start Unity (no pid)",
