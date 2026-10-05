@@ -157,6 +157,10 @@ public static partial class UnibridgeTools
                     case "ShowAuxWindow":
                     case "ShowAsDropDown":
                     case "ShowTab":
+                    // ★内部の口。Unity の選択窓（◉ で開く ObjectSelector）はここから開き、横取りして
+                    //   いなかったので本物の窓を作ろうとして Unity ごと落ちた（DRI3 が無い）
+                    case "ShowWithMode":
+                    case "ShowPopupWithMode":
                         PatchPrefix(m, nameof(VirtualShowPrefix));
                         break;
                     case "ShowModal":
@@ -183,6 +187,10 @@ public static partial class UnibridgeTools
             // ★選択式の欄（EditorGUI.Popup・EnumPopup）とツールのメニュー（GenericMenu）は、最後に
             //   OS のメニューへ渡す口（DisplayCustomMenuWithSeparators の2つの版）を通る。batch では
             //   OS のメニューが出ず、押しても何も起きなかった（値を変えられない）。仮の窓で出す
+            MethodInfo selectorSend = typeof(EditorWindow).Assembly.GetType("UnityEditor.ObjectSelector")
+                ?.GetMethod("SendEvent", InstanceAny, null, new[] { typeof(string), typeof(bool) }, null);
+            if (selectorSend != null) PatchPrefix(selectorSend, nameof(VirtualSelectorSendEventPrefix));
+
             foreach (MethodInfo m in typeof(EditorUtility).GetMethods(StaticAny))
             {
                 if (m.Name != "DisplayCustomMenuWithSeparators" || m.GetMethodBody() == null) continue;
@@ -245,12 +253,7 @@ public static partial class UnibridgeTools
                 Exception inner = ex.InnerException ?? ex;
                 Debug.LogWarning($"{WindowTag} メニューの受け口で例外: {inner.GetType().Name}: {inner.Message}");
             }
-            if (src != null && (srcContainer != null || FindWindowMethod(src.GetType(), "OnGUI") != null))
-            {
-                Event cmd = EditorGUIUtility.CommandEvent("PopupMenuChanged");
-                HeadlessImguiEvent(src, srcContainer, cmd, null);
-                UpdateVirtualPanel(HostVirtualWindow(src));
-            }
+            DeliverCommand(src, srcContainer, "PopupMenuChanged");
         });
         int longest = options.Length == 0 ? 0 : options.Max(o => o?.Length ?? 0);
         virtualSizes[menu.GetInstanceID()] = new Vector2(
@@ -326,8 +329,39 @@ public static partial class UnibridgeTools
     private static bool VirtualShowPrefix(EditorWindow __instance)
     {
         if (!Application.isBatchMode) return true;
+        // 開いた元（今描いている窓と入れ物）を控える。選択窓などが結果の合図を返す先
+        // 選択窓は1つを使い回すので、開くたびに上書きする
+        if (virtualDrawing.Count > 0)
+            virtualOpeners[__instance.GetInstanceID()] = (virtualDrawing[virtualDrawing.Count - 1],
+                virtualDrawingContainers[virtualDrawingContainers.Count - 1]);
         RegisterVirtualWindow(__instance);
         return false;
+    }
+
+    /// <summary>仮の窓を開いた元（窓と入れ物。窓の OnGUI なら入れ物は null）</summary>
+    /// <summary>入れ物（窓の OnGUI なら窓）ごとのキー入力のフォーカス</summary>
+    private static readonly Dictionary<object, int> virtualKeyboardControls = new Dictionary<object, int>();
+
+    private static readonly Dictionary<int, (EditorWindow window, IMGUIContainer container)> virtualOpeners
+        = new Dictionary<int, (EditorWindow, IMGUIContainer)>();
+
+    /// <summary>
+    /// ★選択窓は、選び直した・閉じたを開いた元の画面（GUIView）へ合図で送る。窓が無いと送り先が
+    ///   null で、選んでも元の欄に届かなかった。開いた元へ描き終わってから届ける
+    /// </summary>
+    private static void VirtualSelectorSendEventPrefix(EditorWindow __instance, string eventName)
+    {
+        if (!Application.isBatchMode || !virtualOpeners.TryGetValue(__instance.GetInstanceID(), out var opener)) return;
+        virtualPending.Add(() => DeliverCommand(opener.window, opener.container, eventName));
+    }
+
+    private static void DeliverCommand(EditorWindow w, IMGUIContainer container, string commandName)
+    {
+        if (w == null) return;
+        if (container == null && FindWindowMethod(w.GetType(), "OnGUI") == null) return;
+        Event cmd = EditorGUIUtility.CommandEvent(commandName);
+        HeadlessImguiEvent(w, container, cmd, null);
+        UpdateVirtualPanel(HostVirtualWindow(w));
     }
 
     private static bool VirtualFocusPrefix(EditorWindow __instance) => !Application.isBatchMode;
@@ -581,6 +615,12 @@ public static partial class UnibridgeTools
                 //   幅0で作られ、その中で「見えている幅」を読む部品が幅1で組んだ（TreeView の行。
                 //   FaceEmo の表情パターンの一覧が、行の中身を1つも描かなかった）
                 bool layoutEvent = e.type == EventType.Layout;
+                // ★キー入力のフォーカスは入れ物ごと（本物の Unity では窓ごとに持つ）。Unity 全体で
+                //   1つのままだと、選択窓を押した時点でフォーカスが移り、元の欄が選択の合図を
+                //   受け取らなかった（◉ で選んだ Clip が FaceEmo の欄に入らなかった）
+                object kbKey = (object)container ?? w;
+                int outerKeyboard = GUIUtility.keyboardControl;
+                GUIUtility.keyboardControl = virtualKeyboardControls.TryGetValue(kbKey, out int savedKb) ? savedKb : 0;
                 vLayoutBeginContainer.Invoke(null, new[] { LayoutCacheFor(w, container) });
                 // ★窓が無いと、最上位の切り抜きがエンジン本体の固定の大きさ（実測で幅447）に
                 //   なる（入れ物の大きさと無関係。外から変える口は見つからなかった）。実際には
@@ -607,6 +647,8 @@ public static partial class UnibridgeTools
                     try { vLayoutFromContainer.Invoke(null, new object[] { area.width, area.height }); }
                     catch { /* ExitGUI で群が崩れていることがある */ }
                 }
+                virtualKeyboardControls[kbKey] = GUIUtility.keyboardControl;
+                GUIUtility.keyboardControl = outerKeyboard;
                 try { vPopParentClip.Invoke(null, null); virtualParentClips.Pop(); } catch { }
                 if (virtualClipBaseline.Count > 0) virtualClipBaseline.Pop();
                 // 0 = 窓としての配置はしない（上で入れ物の大きさで済ませた）
@@ -662,8 +704,12 @@ public static partial class UnibridgeTools
         // UI Toolkit 側の配置ではなく、記録した要素の位置で比べる（IMGUI の中の計算が
         // 2回目から変わる型もあった）
         ImguiElement[] result = RecordVirtualWindowOnce(w);
-        for (int round = 0; round < 2; round++)
+        for (int round = 0; round < 3; round++)
         {
+            // ★ツールが窓の幅より広く組むことがある（FaceEmo は幅1000の窓に 1047 まで並べた）。
+            //   はみ出した部品は panel の外で、押しても何にも当たらなかった（表情の Clip の ◉）。
+            //   本物の窓なら広げれば済むので、仮の窓を中身の幅まで広げて撮り直す
+            if (GrowToContent(w, result)) { result = RecordVirtualWindowOnce(w); continue; }
             ImguiElement[] again = RecordVirtualWindowOnce(w);
             bool same = ElementSignature(again) == ElementSignature(result);
             result = again;
@@ -671,6 +717,18 @@ public static partial class UnibridgeTools
         }
         if (withImages) AttachImages(result);
         return result;
+    }
+
+    /// <summary>中身が仮の窓の幅を超えていたら、その幅まで広げる（広げたら true）</summary>
+    private static bool GrowToContent(EditorWindow w, ImguiElement[] elements)
+    {
+        Vector2 size = VirtualSize(w);
+        float right = 0;
+        foreach (ImguiElement e in elements) right = Mathf.Max(right, Mathf.Min(e.x + e.w, e.cx + e.cw));
+        if (right <= size.x + 1 || right > 2400) return false;
+        virtualSizes[w.GetInstanceID()] = new Vector2(Mathf.Ceil(right) + 8, size.y);
+        Debug.Log($"{WindowTag} 中身が窓の幅を超えていたので、仮の窓を {size.x} から {Mathf.Ceil(right) + 8} に広げました: {w.GetType().Name}");
+        return true;
     }
 
     private static string ElementSignature(ImguiElement[] elements)

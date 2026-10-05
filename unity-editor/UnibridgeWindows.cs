@@ -356,6 +356,9 @@ public static partial class UnibridgeTools
             foreach (EditorWindow w in Resources.FindObjectsOfTypeAll<EditorWindow>())
             {
                 if (w == null) continue;
+                // batch では、表示していない窓（Unity が使い回し用に裏で作っておく選択窓など）は
+                // 出さない。撮れも押せもせず、閉じた選択窓が一覧に残って見えた
+                if (Application.isBatchMode && !IsVirtualWindow(w)) continue;
                 items.Add(DescribeWindow(w));
             }
 
@@ -1012,6 +1015,7 @@ public static partial class UnibridgeTools
                 if (other == null) continue;
                 int otherId = other.GetInstanceID();
                 stillOpen.Add(otherId);
+                if (Application.isBatchMode && !IsVirtualWindow(other)) continue;
                 if (!before.Contains(otherId)) opened.Add(DescribeWindow(other));
             }
             var closedIds = new List<int>();
