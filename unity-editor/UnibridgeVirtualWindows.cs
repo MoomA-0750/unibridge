@@ -49,6 +49,10 @@ public static partial class UnibridgeTools
     private static bool virtualInstalled;
     private static string virtualError;
 
+    /// <summary>こちらで入れた親の切り抜き（入れ子のモーダルの間は外して、閉じたら戻す）</summary>
+    private struct ParentClip { public Matrix4x4 transform; public Rect rect; }
+    private static readonly Stack<ParentClip> virtualParentClips = new Stack<ParentClip>();
+
     /// <summary>キー入力の送り先（最後に押した IMGUI の場所）</summary>
     private static EditorWindow virtualKeyWindow;
     private static IMGUIContainer virtualKeyContainer;
@@ -57,7 +61,9 @@ public static partial class UnibridgeTools
     private const BindingFlags InstanceAny = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private static MethodInfo vBeginGui, vEndGui, vBeginOwner, vBeginContainer, vEndContainer, vEditorPanelFindOrCreate;
-    private static MethodInfo vPushParentClip, vPopParentClip;
+    private static MethodInfo vPushParentClip, vPopParentClip, vClipCount, vClipPop, vClipPush, vClipTopRect;
+    /// <summary>各回で BeginGUI の直後の切り抜きの数（入れ子のモーダルで外側の分だけ外すため）</summary>
+    private static readonly Stack<int> virtualClipBaseline = new Stack<int>();
     private static PropertyInfo vGuiState;
     private static FieldInfo vEventCurrent;
     /// <summary>EditorGUIUtility.currentViewWidth の上書き。窓が無いと画面の幅（640）が返る</summary>
@@ -85,15 +91,21 @@ public static partial class UnibridgeTools
             vEventCurrent = typeof(Event).GetField("s_Current", StaticAny);
             vOverriddenViewWidth = typeof(EditorGUIUtility).GetField("s_OverriddenViewWidth", StaticAny);
             Type clipType = typeof(GUI).Assembly.GetType("UnityEngine.GUIClip");
-            vPushParentClip = clipType?.GetMethods(StaticAny).FirstOrDefault(m => m.Name == "Internal_PushParentClip" && m.GetParameters().Length == 2);
+            // 描く変換・入力の変換・切り抜きの3つを取る方
+            vPushParentClip = clipType?.GetMethods(StaticAny).FirstOrDefault(m => m.Name == "Internal_PushParentClip" && m.GetParameters().Length == 3);
             vPopParentClip = clipType?.GetMethod("Internal_PopParentClip", StaticAny);
+            vClipCount = clipType?.GetMethod("Internal_GetCount", StaticAny);
+            vClipPop = clipType?.GetMethod("Internal_Pop", StaticAny);
+            vClipPush = clipType?.GetMethod("Internal_Push", StaticAny);
+            vClipTopRect = clipType?.GetMethod("GetTopRect", StaticAny);
             Type editorPanel = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetType("UnityEditor.UIElements.EditorPanel")).FirstOrDefault(t => t != null);
             vEditorPanelFindOrCreate = editorPanel?.GetMethod("FindOrCreate", StaticAny);
 
             if (vBeginGui == null || vEndGui == null || vBeginOwner == null || vBeginContainer == null
                 || vEndContainer == null || vGuiState == null || vEventCurrent == null || vEditorPanelFindOrCreate == null
-                || vPushParentClip == null || vPopParentClip == null)
+                || vPushParentClip == null || vPopParentClip == null
+                || vClipCount == null || vClipPop == null || vClipPush == null || vClipTopRect == null)
                 return virtualError = "Unity internals for virtual windows not found";
 
             PatchPrefix(typeof(GUIUtility).GetMethod("CheckOnGUI", StaticAny), nameof(VirtualCheckOnGUIPrefix));
@@ -118,6 +130,9 @@ public static partial class UnibridgeTools
                         break;
                     case "Focus":
                         PatchPrefix(m, nameof(VirtualFocusPrefix));
+                        break;
+                    case "Close":
+                        if (m.GetParameters().Length == 0) PatchPrefix(m, nameof(VirtualClosePrefix));
                         break;
                 }
             }
@@ -167,6 +182,38 @@ public static partial class UnibridgeTools
     }
 
     private static bool VirtualFocusPrefix(EditorWindow __instance) => !Application.isBatchMode;
+
+    /// <summary>
+    /// ★仮の窓には入れ物の窓（m_Parent）が無いので、本来の Close はそこで例外になって窓が
+    ///   残った（FaceEmo の確認ダイアログが OK を押しても閉じず、モーダルの待ちが終わらない）。
+    ///   仮の窓は一覧から外して壊す
+    /// </summary>
+    private static bool VirtualClosePrefix(EditorWindow __instance)
+    {
+        if (!IsVirtualWindow(__instance)) return true;
+        virtualWindows.Remove(__instance);
+        if (virtualKeyWindow == __instance) { virtualKeyWindow = null; virtualKeyContainer = null; }
+        // 自分を描いている途中（ボタンの処理の中）で壊すと、描き終わりの片付けが壊れた状態を
+        // 触る（"the GUIStateObj is deleted, but is accessed"）。描き終わってから壊す
+        virtualPendingClose.Add(__instance);
+        FlushVirtualCloses();
+        return false;
+    }
+
+    private static readonly List<EditorWindow> virtualPendingClose = new List<EditorWindow>();
+    /// <summary>今描いている仮の窓（入れ子になる。モーダルの待ちの間の外側の窓も含む）</summary>
+    private static readonly List<EditorWindow> virtualDrawing = new List<EditorWindow>();
+
+    private static void FlushVirtualCloses()
+    {
+        for (int i = virtualPendingClose.Count - 1; i >= 0; i--)
+        {
+            EditorWindow w = virtualPendingClose[i];
+            if (w != null && virtualDrawing.Contains(w)) continue;
+            virtualPendingClose.RemoveAt(i);
+            if (w != null) UnityEngine.Object.DestroyImmediate(w, true);
+        }
+    }
 
     /// <summary>モーダルは、閉じるまで入れ子でこちらの要求を回して待つ</summary>
     private static bool VirtualShowModalPrefix(EditorWindow __instance)
@@ -309,6 +356,7 @@ public static partial class UnibridgeTools
         }
 
         imguiHeadlessDepth++;
+        virtualDrawing.Add(w);
         // 窓の幅を知るコード（EditorGUIUtility.currentViewWidth）に、入れ物の幅を返す。
         // 窓が無いと画面の幅（batch では 640）が返り、右側が切れていた
         object savedViewWidth = vOverriddenViewWidth?.GetValue(null);
@@ -323,17 +371,35 @@ public static partial class UnibridgeTools
             try
             {
                 vBeginGui.Invoke(null, new object[] { 1, w.GetInstanceID(), 1 });
-                // ★入れ物は**必ず (0,0) に置く**。切り抜き（BeginArea）は作られた時点のマウスで
-                //   「有効か」が決まり、無効の中ではマウスのイベントが Ignore になる。マウスは
-                //   BeginGUI で (0,0) に戻るので、入れ物が (0,0) に無いと押しても何も起きなかった
-                //   （Inspector の中身は y=174 から）。位置のずれは記録したあとで足して戻す
-                //   （RecordVirtualWindow）。マウスは入れ物の内側の座標で渡す
+                // ★窓が無いと、BeginGUI は切り抜きの積み重ねを空にしない。前の回の分が下に
+                //   溜まり、その大きさで切られていた（固定の幅447 に見えていたもの・モーダルの
+                //   ダイアログが外側の入れ物の大きさで切られたもの）。描く途中で抜ける（ExitGUI）
+                //   ときに外し損ねて溜まる。いちばん外側の回では、毎回空にする（本来の始まりは0）
+                int clipCount = (int)vClipCount.Invoke(null, null);
+                if (imguiHeadlessDepth == 1)
+                    for (; clipCount > 0; clipCount--) vClipPop.Invoke(null, null);
+                virtualClipBaseline.Push(clipCount);
+                // 入れ物は (0,0) に置いて描き、位置のずれは記録したあとで足して戻す
+                // （RecordVirtualWindow）。マウスは入れ物の内側の座標で渡す
                 Vector2? local = mouse.HasValue ? mouse.Value - area.position : (Vector2?)null;
-                if (local.HasValue) Event.current.mousePosition = local.Value;
-                // 親の切り抜きを入れ物の大きさにする（IMGUIContainer が描く前にしていること）。
-                // 入れないと、前に描いた入れ物の切り抜きが残り、別の入れ物の幅で切られた
-                // （FaceEmo の表情の一覧が Inspector の幅 447 で切れ、サムネイルが落ちた）
-                vPushParentClip.Invoke(null, new object[] { Matrix4x4.identity, new Rect(0, 0, area.width, area.height) });
+
+                // ★押すときは、親の切り抜きに「押す点を (0,0) に移す」変換を入れる。窓が無いと
+                //   エンジン本体のマウスの絶対位置は (0,0) から動かず（入れる口も無い）、切り抜きは
+                //   その点を含むときだけ有効になる（無効の中ではマウスのイベントが Ignore）。また
+                //   変換が無いと切り抜きの座標の付け替えも素通しになり、スクロール領域の中と後ろの
+                //   部品が押せなかった（FaceEmo の確認ダイアログのボタン・表情の一覧のチェック）。
+                //   変換を入れると、エンジンが各切り抜きで正しい位置と有効・無効を計算する
+                Matrix4x4 parentTransform = Matrix4x4.identity;
+                if (local.HasValue)
+                {
+                    parentTransform = Matrix4x4.Translate(-(Vector3)local.Value);
+                    e.mousePosition = local.Value;
+                    Event.current = e;
+                }
+                // 親の切り抜きを入れ物の大きさにする（IMGUIContainer が描く前にしていること）
+                Rect parentClip = new Rect(0, 0, area.width, area.height);
+                vPushParentClip.Invoke(null, new object[] { parentTransform, parentTransform, parentClip });
+                virtualParentClips.Push(new ParentClip { transform = parentTransform, rect = parentClip });
                 GUILayout.BeginArea(new Rect(0, 0, area.width, area.height));
                 // ★窓が無いと、最上位の切り抜きがエンジン本体の固定の大きさ（実測で幅447）に
                 //   なる（入れ物の大きさと無関係。外から変える口は見つからなかった）。実際には
@@ -356,7 +422,8 @@ public static partial class UnibridgeTools
                         Debug.LogWarning($"{WindowTag} 画面なしの描画で例外: {inner.GetType().Name}: {inner.Message}");
                 }
                 try { GUILayout.EndArea(); } catch { /* ExitGUI で群が崩れていることがある */ }
-                try { vPopParentClip.Invoke(null, null); } catch { }
+                try { vPopParentClip.Invoke(null, null); virtualParentClips.Pop(); } catch { }
+                if (virtualClipBaseline.Count > 0) virtualClipBaseline.Pop();
                 try { vEndGui.Invoke(null, new object[] { 1 }); } catch { }
             }
             finally
@@ -367,7 +434,9 @@ public static partial class UnibridgeTools
         finally
         {
             imguiHeadlessDepth--;
+            virtualDrawing.RemoveAt(virtualDrawing.Count - 1);
             if (vOverriddenViewWidth != null) vOverriddenViewWidth.SetValue(null, savedViewWidth);
+            FlushVirtualCloses();
         }
     }
 
@@ -393,8 +462,38 @@ public static partial class UnibridgeTools
         return list;
     }
 
-    /// <summary>仮の窓を画面なしで描いて、要素を記録する</summary>
+    /// <summary>
+    /// 仮の窓を画面なしで描いて、要素を記録する。
+    ///
+    /// ★ツールは IMGUI で描くときに UI Toolkit 側の大きさを書き換えることがあり、1回描くと
+    ///   次の配置が変わる（FaceEmo では撮るたびに表情の一覧が x=619 と 750 を行き来した）。
+    ///   撮った配置と押すときの配置が食い違うと、押した点が別の場所になる。配置が落ち着くまで
+    ///   描き直す（最大3回）
+    /// </summary>
     private static ImguiElement[] RecordVirtualWindow(EditorWindow w)
+    {
+        // UI Toolkit 側の配置ではなく、記録した要素の位置で比べる（IMGUI の中の計算が
+        // 2回目から変わる型もあった）
+        ImguiElement[] result = RecordVirtualWindowOnce(w);
+        for (int round = 0; round < 2; round++)
+        {
+            ImguiElement[] again = RecordVirtualWindowOnce(w);
+            bool same = ElementSignature(again) == ElementSignature(result);
+            result = again;
+            if (same) break;
+        }
+        return result;
+    }
+
+    private static string ElementSignature(ImguiElement[] elements)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (ImguiElement e in elements)
+            sb.Append(e.style).Append(Mathf.RoundToInt(e.x)).Append(',').Append(Mathf.RoundToInt(e.y)).Append(';');
+        return sb.ToString();
+    }
+
+    private static ImguiElement[] RecordVirtualWindowOnce(EditorWindow w)
     {
         IPanel panel = HostVirtualWindow(w);
         var all = new List<ImguiElement>();
@@ -561,18 +660,131 @@ public static partial class UnibridgeTools
             return;
         }
         Debug.Log($"{WindowTag} モーダルの仮の窓を開きました。閉じるまで待ちます: {w.GetType().FullName}");
-        DateTime deadline = DateTime.UtcNow.AddMinutes(30);
-        while (w != null && !daemonShutdownRequested && DateTime.UtcNow < deadline)
+        OuterImguiState outer = SuspendOuterImgui();
+        try
         {
-            Interlocked.Exchange(ref daemonModalSeenTicks, DateTime.UtcNow.Ticks);
-            PumpModalPassthrough();
-            Thread.Sleep(10);
+            DateTime deadline = DateTime.UtcNow.AddMinutes(30);
+            while (w != null && !daemonShutdownRequested && DateTime.UtcNow < deadline)
+            {
+                Interlocked.Exchange(ref daemonModalSeenTicks, DateTime.UtcNow.Ticks);
+                // 画面からの「閉じる」（/escape-modal）。普段は EditorApplication.update で
+                // 受けるが、この待ちの間は update が回らない
+                if (daemonEscapeRequested)
+                {
+                    daemonEscapeRequested = false;
+                    daemonEscapeResult = CloseWindowsOpenedSinceIdle();
+                    daemonEscapeDone.Set();
+                }
+                PumpModalPassthrough();
+                Thread.Sleep(10);
+            }
+        }
+        finally
+        {
+            ResumeOuterImgui(outer);
         }
         virtualWindows.RemoveAll(x => x == null);
         if (w != null)
         {
             Debug.LogWarning($"{WindowTag} モーダルの仮の窓を待ちきれずに閉じます: {w.GetType().FullName}");
             try { w.Close(); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// ★モーダルは、外側の IMGUI を描いている途中（ボタンの処理の中）で開かれる。入れ子で
+    ///   ダイアログを描く間、外側の状態（今のイベント・GUILayout の配置の記録・こちらで入れた
+    ///   親の切り抜き）が残っていると、ダイアログが外側の入れ物の大きさで切られて押せなかった
+    ///   （FaceEmo のプリセットの Add → 確認ダイアログが 186x22 に切られた）。
+    ///   待つ間はしまって外し、閉じたら戻す
+    /// </summary>
+    private sealed class OuterImguiState
+    {
+        public int depth;
+        public Event ev;
+        public object topLevel, layoutGroups, windows;
+        public int skinMode, originalId;
+        public ParentClip[] parentClips = new ParentClip[0];
+        /// <summary>外した通常の切り抜き（上から順）</summary>
+        public Rect[] clips = new Rect[0];
+    }
+
+    private static OuterImguiState SuspendOuterImgui()
+    {
+        var s = new OuterImguiState { depth = imguiHeadlessDepth };
+        if (s.depth == 0) return s;
+        try
+        {
+            s.ev = (Event)vEventCurrent.GetValue(null);
+            object cur = typeof(GUILayoutUtility).GetField("current", StaticAny).GetValue(null);
+            Type ct = cur.GetType();
+            s.topLevel = ct.GetField("topLevel", InstanceAny).GetValue(cur);
+            object groups = ct.GetField("layoutGroups", InstanceAny).GetValue(cur);
+            s.layoutGroups = CopyStack(groups);
+            s.windows = ct.GetField("windows", InstanceAny).GetValue(cur);
+            s.skinMode = (int)typeof(GUIUtility).GetField("s_SkinMode", StaticAny).GetValue(null);
+            s.originalId = (int)typeof(GUIUtility).GetField("s_OriginalID", StaticAny).GetValue(null);
+            // 外側の入れ物やグループの切り抜き（BeginGUI のあとに積まれた分）を外す
+            int baseline = virtualClipBaseline.Count > 0 ? virtualClipBaseline.Peek() : 0;
+            int count = (int)vClipCount.Invoke(null, null);
+            var clips = new List<Rect>();
+            for (int i = count; i > baseline; i--)
+            {
+                clips.Add((Rect)vClipTopRect.Invoke(null, null));
+                vClipPop.Invoke(null, null);
+            }
+            s.clips = clips.ToArray();
+            s.parentClips = virtualParentClips.ToArray(); // 上から順
+            foreach (ParentClip _ in s.parentClips) vPopParentClip.Invoke(null, null);
+            virtualParentClips.Clear();
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{WindowTag} 外側の IMGUI の状態をしまえませんでした: {(e.InnerException ?? e).Message}");
+        }
+        imguiHeadlessDepth = 0;
+        return s;
+    }
+
+    /// <summary>
+    /// 積み重ねを同じ型で複製する。GUILayout の群は Stack の派生（GenericStack）で、
+    /// Clone は素の Stack を返すため、戻すときに型が合わずに失敗していた
+    /// </summary>
+    private static object CopyStack(object groups)
+    {
+        if (!(groups is System.Collections.Stack st)) return groups;
+        var copy = (System.Collections.Stack)Activator.CreateInstance(groups.GetType(), true);
+        object[] items = st.ToArray(); // 上から順
+        for (int i = items.Length - 1; i >= 0; i--) copy.Push(items[i]);
+        return copy;
+    }
+
+    private static void ResumeOuterImgui(OuterImguiState s)
+    {
+        if (s.depth == 0) return;
+        imguiHeadlessDepth = s.depth;
+        try
+        {
+            for (int i = s.parentClips.Length - 1; i >= 0; i--)
+            {
+                vPushParentClip.Invoke(null, new object[] { s.parentClips[i].transform, s.parentClips[i].transform, s.parentClips[i].rect });
+                virtualParentClips.Push(s.parentClips[i]);
+            }
+            // スクロールの位置までは戻せない（外側は描かないので、閉じたあとの判定にだけ効く）
+            for (int i = s.clips.Length - 1; i >= 0; i--)
+                vClipPush.Invoke(null, new object[] { s.clips[i], Vector2.zero, Vector2.zero, false });
+            object cur = typeof(GUILayoutUtility).GetField("current", StaticAny).GetValue(null);
+            Type ct = cur.GetType();
+            ct.GetField("topLevel", InstanceAny).SetValue(cur, s.topLevel);
+            ct.GetField("layoutGroups", InstanceAny).SetValue(cur, s.layoutGroups);
+            ct.GetField("windows", InstanceAny).SetValue(cur, s.windows);
+            typeof(GUIUtility).GetField("s_SkinMode", StaticAny).SetValue(null, s.skinMode);
+            typeof(GUIUtility).GetField("s_OriginalID", StaticAny).SetValue(null, s.originalId);
+            if (s.ev != null) Event.current = s.ev;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{WindowTag} 外側の IMGUI の状態を戻せませんでした: {(e.InnerException ?? e).Message}");
         }
     }
 

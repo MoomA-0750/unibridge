@@ -33,14 +33,15 @@ unityRouter.get("/status", async (c) => {
     state,
     projectName: status.projectPath ? path.basename(status.projectPath) : undefined,
     // どちらのモードで常駐しているか（L3）。
-    // batch では EditorWindow を撮る・押すができないので、画面側がその旨を出せるようにする
+    // batch でも窓は扱える（Unity 側の仮の窓）。GUI はツールが勝手に動く・プレビューが遅い等の違いがある
     mode: status.mode,
     // 次に起動するときのモード。画面から一時的に切り替えるとここが変わる
     wantedMode: getWantedMode(),
     configuredMode: config.unityDaemon.mode,
     // ツールの確認ダイアログが開いていて、Unityがその中で止まっているか。
-    // 開いていれば窓の一覧・撮影・押すことだけはできる（それ以外は待たされる）
-    inModal: status.state === "running" && status.mode === "gui" ? await isDaemonInModal() : false,
+    // 開いていれば窓の一覧・撮影・押すことだけはできる（それ以外は待たされる）。
+    // batch でも起きる（仮の窓のモーダル・横取りした DisplayDialog）
+    inModal: status.state === "running" ? await isDaemonInModal() : false,
     // 未保存の変更を抱えているシーン（カンマ区切りの名前）。常駐が終わると捨てられる
     dirtyScenes: status.state === "running" ? await getDaemonDirtyScenes() : null,
   });
