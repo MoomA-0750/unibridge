@@ -160,3 +160,24 @@ Armature.1 に Merge Armature）・E2E_Outfit OFF（Object Toggle / Menu Item / 
   （共通なのは首から下で、顔のメッシュはアバターごとに違う）。髪の Head ボーンを 1.06 → 1.10 にすると前髪が
   額から出てくる。最終的な合わせ込み（前へずらす等）は見た目の好みなので本人に委ねた。
   画面での「Inspector で数値 → 保存 → 選んで寄せる」は1回約30秒
+
+## アップロードまで（2026-10-05 午後）
+
+- **E37** ★新しいプロジェクトは必ず `not_logged_in` で止まる（SDKの資格情報は製品名ごと。
+  `~/.config/unity3d/DefaultCompany/<製品名>/prefs`）。これまでの道は「ホストでUnityをGUIで開いて
+  Control Panel から」だけ → アップロードの画面にログイン欄（ID・パスワード → 2FAコード）を足した（`f0b5dec`）。
+  パスワードはRedis・ログ・履歴・引数に載せず、0600のファイルでUnityに渡して読んだら消す
+- **E38** ログインが「Response was null」で落ちた。SDKは ID/パスワード付きのリクエストに
+  `ApiCredentials.GetTwoFactorAuthTokenCookie()` を無条件で足すが、`Load()` 前は null（Control Panel は
+  `InitAccount` で必ず `Load()` を呼ぶ）。IL は Unity 同梱 Mono の `ikdasm` で読めた（`255a97d`）
+- **E39** GUIモードのUnityが Unity Hub を裏で起こし、Hub が標準出力のパイプを握ったまま残って
+  **ジョブが永久に終わらない**。本体の終了後10秒で出力を閉じる（`255a97d`）＋ Hub を止める（`0dd8188`）
+- **E40** 失敗表示とログイン欄がパネルの一番下に出て見えず、「何も起きない」に見えた → 自動スクロール（`99c03d9`）
+- **E41** 2FAコードを送っても黙って失敗（自分の待ち処理の間引きの誤り）（`13cc0e1`）
+- **E42** ★本物の衣装・髪で SDK の検査に1件（Streaming Mip Maps の無いテクスチャ）。Control Panel の
+  「Auto Fix」相当が無かった → 記録を作る前に検査し、問題と「自動で直す」を出す（SDKの
+  `Issue.fixThisIssue` をそのまま呼ぶ）（`c65fe31`）。直して下調べから自動でやり直せた
+- **E43** アップロード成功: `avtr_29f836ab-e54c-4df5-a17c-e6f74fbedd78`（Private、「unibridge e2e test」、
+  52.5MB、ビルド148秒・送信70秒）。結果欄がシーン上の名前（Plum）を VRChat の名前のように出していた（`0dd8188`）
+- 未解明: 本番の前に常駐Unityが「起動した直後に通信失敗 → 起動し直し」を1回挟み、その間 backend の
+  API が 408 を返した（後ろのジョブが8分詰まった）
