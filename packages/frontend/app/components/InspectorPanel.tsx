@@ -1,5 +1,7 @@
 "use client";
 
+import { usePanelHost } from "../context/PanelHostContext";
+import { requestUnityInspector } from "@/lib/events";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AssetCandidateGroup,
@@ -662,6 +664,11 @@ function InspectorView({
   openComponentIndex: number | null;
 }) {
   const t = useT();
+  const panelHost = usePanelHost();
+  const openInUnity = () => {
+    requestUnityInspector({ targetId: detail.id, name: detail.name });
+    panelHost?.showPanel("editorWindows");
+  };
   // 開いている配列のキー（`${componentIndex}:${path}`）。
   // 既定は閉じた状態。BlendShapeWeightは数百件あるため開きっぱなしだと実用にならない
   const [openArrays, setOpenArrays] = useState<Set<string>>(new Set());
@@ -752,7 +759,15 @@ function InspectorView({
         onSubmit();
       }}
     >
-      <p className={styles.inspectorTitle}>{detail.name}</p>
+      <div className={styles.inspectorComponentHead}>
+        <p className={styles.inspectorTitle}>{detail.name}</p>
+        {/* ツールが独自に描く画面（ボタンなど）は、ここでは出せない。Unity の Inspector へ案内する */}
+        {panelHost?.ready && (
+          <button type="button" className={styles.inspectorMinorButton} onClick={openInUnity}>
+            {t("inspector.open_in_unity")}
+          </button>
+        )}
+      </div>
       {/* GameObject自身の欄（有効/無効・名前）。元の服を隠すのに使う。
           コンポーネントではないので見出しも削除ボタンも付けない */}
       {detail.gameObject && detail.gameObject.properties.length > 0 && (
@@ -793,6 +808,14 @@ function InspectorView({
               />
             )}
           </div>
+          {comp.properties.length === 0 && panelHost?.ready && (
+            <p className={styles.inspectorOwnScreen}>
+              {t("inspector.own_screen")}{" "}
+              <button type="button" className={styles.inspectorMinorButton} onClick={openInUnity}>
+                {t("inspector.open_in_unity")}
+              </button>
+            </p>
+          )}
           <table className={styles.inspectorTable}>
             <tbody>
               {groupProperties(comp.properties).map((group) => {

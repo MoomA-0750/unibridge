@@ -235,18 +235,19 @@ export function UploadPanel() {
   useEffect(() => {
     const stored = projectId ? window.localStorage.getItem(storageKey(projectId)) : null;
     dirtyRef.current = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setForm(EMPTY_FORM);
+    // プロジェクトが変わったら、そのプロジェクトの下書き（無ければ空）に入れ替える
+    let next = EMPTY_FORM;
     if (stored) {
       try {
-        // localStorageからの復元。eslint-config-nextの`set-state-in-effect`は
-        // クライアント専用APIの読み出しも一律で検知するため無効化する
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setForm({ ...EMPTY_FORM, ...(JSON.parse(stored) as Partial<UploadForm>) });
+        next = { ...EMPTY_FORM, ...(JSON.parse(stored) as Partial<UploadForm>) };
       } catch {
         // 壊れていたら黙って初期値のまま進む（入力欄の下書きなので実害がない）
       }
     }
+    // localStorageからの復元。eslint-config-nextの`set-state-in-effect`は
+    // クライアント専用APIの読み出しも一律で検知するため無効化する
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setForm(next);
     // マウント時のデータ取得（非同期なのでこちらは検知されない）
     void loadScenes();
   }, [loadScenes, projectId]);

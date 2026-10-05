@@ -28,6 +28,7 @@ import {
   submitRemoveComponentJob,
 } from "@/lib/api";
 import { ASSETS_CHANGED_EVENT } from "@/lib/assets-changed";
+import { onUnityContentChanged } from "@/lib/events";
 import type {
   GameObjectNode,
   HierarchyResponse,
@@ -1085,6 +1086,33 @@ function useHierarchyState() {
     setDeleteConfirming(false);
     clearUnsavedEditBlocks();
   };
+  // ★Unity の窓を直接操作したら、少し待ってツリーと選択中の Inspector を取り直す
+  //   （窓で名前を変えても前の名前のままだった）。続けて押している間は待つ。
+  //   まだツリーを出していない・未保存の編集がある間は取り直さない
+  const refreshAfterWindowRef = useRef(refreshKeepingSelection);
+  useEffect(() => {
+    refreshAfterWindowRef.current = refreshKeepingSelection;
+  });
+  const busyForWindowRef = useRef(false);
+  useEffect(() => {
+    busyForWindowRef.current = running || pendingEdits.size > 0;
+  }, [running, pendingEdits]);
+  useEffect(() => {
+    let timer: number | undefined;
+    const off = onUnityContentChanged(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!loadedRef.current || busyForWindowRef.current) return;
+        void refreshAfterWindowRef.current();
+      }, 2000);
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+
 
   const handlePropertyChange = (
     componentIndex: number,

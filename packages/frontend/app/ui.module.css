@@ -2799,3 +2799,10 @@
   cursor: default;
   opacity: 0.7;
 }
+
+/* 独自の画面を持つ部品の案内（unibridge では見出ししか出せないもの） */
+.inspectorOwnScreen {
+  margin: 4px 0 2px;
+  font-size: 13px;
+  color: var(--muted);
+}

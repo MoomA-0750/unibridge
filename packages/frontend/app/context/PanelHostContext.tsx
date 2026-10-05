@@ -17,6 +17,8 @@ import type { LayoutScope } from "@/lib/types";
 export type PanelActions = {
   /** 1枚足す。**既に開いていても増やす**（同じ種類を何枚でも出せる） */
   addPanel: (type: PanelId) => void;
+  /** その種類が開いていれば前に出す。無ければ1枚足す（パネルから別のパネルへ案内するとき） */
+  showPanel: (type: PanelId) => void;
   /** 今の並びを取り出す（dockviewの `toJSON()`）。取れなければ null */
   getLayout: () => unknown | null;
   /** 保存した並びを当てる。**当てられないものは例外**（理由を画面に出す） */
@@ -71,6 +73,10 @@ export function PanelHostProvider({
     actionsRef.current?.addPanel(type);
   }, []);
 
+  const showPanel = useCallback((type: PanelId) => {
+    actionsRef.current?.showPanel(type);
+  }, []);
+
   const getLayout = useCallback(() => actionsRef.current?.getLayout() ?? null, []);
 
   const applyLayout = useCallback((grid: unknown) => {
@@ -86,8 +92,8 @@ export function PanelHostProvider({
   }, []);
 
   const value = useMemo<PanelHost>(
-    () => ({ panels, scope, addPanel, getLayout, applyLayout, resetLayout, ready }),
-    [panels, scope, addPanel, getLayout, applyLayout, resetLayout, ready]
+    () => ({ panels, scope, addPanel, showPanel, getLayout, applyLayout, resetLayout, ready }),
+    [panels, scope, addPanel, showPanel, getLayout, applyLayout, resetLayout, ready]
   );
 
   return (

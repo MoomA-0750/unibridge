@@ -685,6 +685,9 @@ export const en: Record<keyof typeof ja, string> = {
   "inspector.add_component_requires": "{list} will be added as well",
   "inspector.add_component_multiple": "Only one per GameObject",
   "inspector.remove_component": "Remove",
+  "inspector.open_in_unity": "Open in Unity's Inspector",
+  "inspector.own_screen":
+    "This component has its own screen in Unity (buttons and settings). Open it in Unity's Inspector to use them",
   "inspector.remove_component_confirm": "Really remove",
   "inspector.array_insert": "+ Add element",
   "inspector.array_delete": "\u2212 Delete this element",

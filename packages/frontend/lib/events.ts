@@ -75,3 +75,51 @@ export function onPreviewControlsChanged(handler: () => void): () => void {
   window.addEventListener(PREVIEW_CONTROLS_CHANGED, handler);
   return () => window.removeEventListener(PREVIEW_CONTROLS_CHANGED, handler);
 }
+
+/**
+ * 選んだ物を Unity の Inspector で開いてほしい（Inspector パネル → Unity windows パネル）。
+ *
+ * ツールが独自に描く部品（「起動」ボタンだけの部品など）は、unibridge の Inspector では
+ * 見出ししか出せない。そこから Unity の Inspector へ案内する。
+ * **Unity windows パネルがまだ開いていないこともある**ので、合図だけでなく頼みを預けておき、
+ * 開いたパネルが受け取る
+ */
+export const UNITY_INSPECTOR_REQUESTED = "unibridge:unity-inspector-requested";
+
+export type UnityInspectorRequest = { targetId: string; name: string };
+
+let pendingUnityInspector: UnityInspectorRequest | null = null;
+
+export function requestUnityInspector(req: UnityInspectorRequest): void {
+  pendingUnityInspector = req;
+  window.dispatchEvent(new CustomEvent(UNITY_INSPECTOR_REQUESTED));
+}
+
+/** 預かっている頼みを受け取る（受け取ったら消える） */
+export function takeUnityInspectorRequest(): UnityInspectorRequest | null {
+  const req = pendingUnityInspector;
+  pendingUnityInspector = null;
+  return req;
+}
+
+export function onUnityInspectorRequested(handler: () => void): () => void {
+  window.addEventListener(UNITY_INSPECTOR_REQUESTED, handler);
+  return () => window.removeEventListener(UNITY_INSPECTOR_REQUESTED, handler);
+}
+
+/**
+ * Unity の窓を直接操作した（Unity windows パネル）。シーンの中身が変わったかもしれない。
+ *
+ * ★窓で名前を変えても、Hierarchy と Inspector は前の名前を出したままだった
+ *   （「FaceEmo」と「FaceEmoR」が同時に出た）。受け取った側が少し待ってから取り直す
+ */
+export const UNITY_CONTENT_CHANGED = "unibridge:unity-content-changed";
+
+export function notifyUnityContentChanged(): void {
+  window.dispatchEvent(new CustomEvent(UNITY_CONTENT_CHANGED));
+}
+
+export function onUnityContentChanged(handler: () => void): () => void {
+  window.addEventListener(UNITY_CONTENT_CHANGED, handler);
+  return () => window.removeEventListener(UNITY_CONTENT_CHANGED, handler);
+}

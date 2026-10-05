@@ -285,6 +285,11 @@ export function DockviewShell({
           const panel = addPanelOfType(api, type);
           panel.api.setActive();
         },
+        showPanel: (type: PanelId) => {
+          if (apiRef.current !== api) return;
+          const open = api.panels.find((p) => (p.params as { type?: string } | undefined)?.type === type);
+          (open ?? addPanelOfType(api, type)).api.setActive();
+        },
         getLayout: () => (apiRef.current === api ? api.toJSON() : null),
         applyLayout: (grid: unknown) => applySavedLayout(api, grid),
         resetLayout: () => applyLayoutForWidth(true),

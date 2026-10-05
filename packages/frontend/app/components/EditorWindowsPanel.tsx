@@ -31,6 +31,12 @@ import {
 import { NativeWindowView } from "./NativeWindowView";
 import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
+import {
+  notifyUnityContentChanged,
+  onUnityInspectorRequested,
+  takeUnityInspectorRequest,
+  type UnityInspectorRequest,
+} from "@/lib/events";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
@@ -428,6 +434,10 @@ export function EditorWindowsPanel() {
         setSelected({ id: entry.id, generation: entry.generation });
         replaceShot(null);
         setWindows(await fetchEditorWindows());
+        // 開いたらすぐ見せる（開いたあと、もう1回「撮る」を押させていた）
+        const next = await captureEditorWindow(entry.id);
+        setSelected({ id: entry.id, generation: next.meta?.generation ?? entry.generation });
+        replaceShot(next);
       }),
     [run, replaceShot],
   );
@@ -499,6 +509,43 @@ export function EditorWindowsPanel() {
       }),
     [run, replaceShot],
   );
+
+  /**
+   * Inspector パネルから頼まれた物を、Unity の Inspector で開いて見せる。
+   * 開いている Inspector があれば使い回す（頼まれるたびに窓を増やさない）
+   */
+  const openInspectorFor = useCallback(
+    (req: UnityInspectorRequest) =>
+      run("target", async () => {
+        const list = await fetchEditorWindows();
+        let w = list.items.find(
+          (i) => i.type === "UnityEditor.InspectorWindow" && i.capturable,
+        );
+        if (!w) {
+          w = await openEditorWindow({
+            type: "UnityEditor.InspectorWindow",
+            width: 460,
+            height: 780,
+          });
+        }
+        const result = await setEditorWindowTarget(w.id, req.targetId);
+        setTarget(result);
+        setWindows(await fetchEditorWindows());
+        const next = await captureEditorWindow(w.id);
+        setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
+        replaceShot(next);
+      }),
+    [run, replaceShot],
+  );
+
+  useEffect(() => {
+    const take = () => {
+      const req = takeUnityInspectorRequest();
+      if (req) void openInspectorFor(req);
+    };
+    take();
+    return onUnityInspectorRequested(take);
+  }, [openInspectorFor]);
 
   /**
    * 押す。**押したら撮り直す**（押した結果を見るまでが1操作）。
@@ -617,6 +664,8 @@ export function EditorWindowsPanel() {
           stopWatching();
         }
         setInput(result);
+        // 窓が受け取った入力があれば、シーンが変わったかもしれない（Hierarchy などが取り直す）
+        if (result && result.used > 0) notifyUnityContentChanged();
         // ダイアログを撮っていたなら、押した窓に戻す
         setSelected({ id: meta.id, generation: meta.generation });
 

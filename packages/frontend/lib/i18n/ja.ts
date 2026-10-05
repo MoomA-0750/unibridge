@@ -737,6 +737,9 @@ export const ja = {
   "inspector.add_component_requires": "一緒に {list} も付きます",
   "inspector.add_component_multiple": "1つのGameObjectに1つまで",
   "inspector.remove_component": "取り外す",
+  "inspector.open_in_unity": "Unity の Inspector で開く",
+  "inspector.own_screen":
+    "この部品は Unity 側に専用の画面（ボタンや設定）があります。使うには Unity の Inspector で開いてください",
   "inspector.remove_component_confirm": "本当に取り外す",
   "inspector.array_insert": "＋ 要素を追加",
   "inspector.array_delete": "− この要素を削除",
