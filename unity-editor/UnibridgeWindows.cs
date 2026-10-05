@@ -38,6 +38,12 @@ public static partial class UnibridgeTools
 {
     private const string WindowTag = "[UnibridgeWindows]";
 
+    // 撮影のついでに描いた要素を記録するか（-elementsOut）。記録は UnibridgeImgui.cs
+    private static bool windowRecordElements;
+    private static ImguiElement[] windowLastElements;
+    private static string windowElementsError;
+    private static EditorWindow windowRecordTarget;
+
     // =========================================================================
     // 世代ID（7.2.2）
     //
@@ -424,6 +430,13 @@ public static partial class UnibridgeTools
             byte[] png = null;
             int colors = 0;
             int attempts = 0;
+            // 描いた要素の一覧も欲しい場合（ブラウザで描き直す）。撮る描き直しと
+            // 同じ1回を記録するので、画像と一覧は同じ瞬間のものになる
+            string elementsOut = GetArg("-elementsOut");
+            windowRecordElements = !string.IsNullOrEmpty(elementsOut);
+            windowRecordTarget = w;
+            windowLastElements = null;
+            windowElementsError = null;
 
             // 開いた直後の1枚目は真っ白（F29-6）。**真っ白を返さない**ために、
             // 単色だったら描かせ直して撮る。2回で足りることは実測済み
@@ -437,6 +450,18 @@ public static partial class UnibridgeTools
 
             Directory.CreateDirectory(Path.GetDirectoryName(outPath));
             File.WriteAllBytes(outPath, png);
+
+            if (windowRecordElements)
+            {
+                var list = new ImguiElementList
+                {
+                    ok = windowElementsError == null && windowLastElements != null,
+                    reason = windowElementsError ?? "",
+                    elements = windowLastElements ?? new ImguiElement[0],
+                };
+                File.WriteAllText(elementsOut, JsonUtility.ToJson(list));
+                windowRecordElements = false;
+            }
 
             var meta = new WindowCaptureMeta
             {
@@ -489,7 +514,25 @@ public static partial class UnibridgeTools
         RenderTexture previous = RenderTexture.active;
         try
         {
-            repaintNow.Invoke(parent, null);
+            if (windowRecordElements)
+            {
+                windowElementsError = BeginImguiRecording();
+                try { repaintNow.Invoke(parent, null); }
+                finally
+                {
+                    if (windowElementsError == null)
+                    {
+                        var all = new List<ImguiElement>(EndImguiRecording());
+                        try { all.AddRange(CollectUieElements(windowRecordTarget)); }
+                        catch (Exception e) { Debug.LogWarning($"{WindowTag} UI Toolkit の部品を拾えませんでした: {e.Message}"); }
+                        windowLastElements = all.ToArray();
+                    }
+                }
+            }
+            else
+            {
+                repaintNow.Invoke(parent, null);
+            }
             grab.Invoke(parent, new object[] { rt, new Rect(0, 0, rect.width, rect.height) });
 
             RenderTexture.active = rt;
@@ -942,6 +985,15 @@ public static partial class UnibridgeTools
             case "ScrollWheel": type = EventType.ScrollWheel; break;
             case "KeyDown":     type = EventType.KeyDown;     break;
             case "KeyUp":       type = EventType.KeyUp;       break;
+            // フォーカス中のテキスト欄の中身を全選択する。キー（Ctrl+A / Cmd+A）は
+            // OSで違うので、エディタのコマンドで送る。欄をクリックしても、すでに
+            // フォーカスを持っている欄は全選択にならず、打った文字が後ろに足された
+            case "SelectAll":
+            {
+                var cmd = EditorGUIUtility.CommandEvent("SelectAll");
+                cmd.mousePosition = new Vector2(spec.x, spec.y);
+                return cmd;
+            }
             default:
                 throw new Exception($"扱えない入力の種類です: {spec.type ?? "(なし)"}"
                     + "（MouseDown / MouseUp / MouseMove / MouseDrag / ScrollWheel"

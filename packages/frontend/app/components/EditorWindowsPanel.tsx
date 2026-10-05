@@ -28,6 +28,7 @@ import {
   escapeUnityModal,
   ApiError,
 } from "@/lib/api";
+import { NativeWindowView } from "./NativeWindowView";
 import { awaitJobResult } from "@/lib/jobs";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useHierarchy } from "../context/HierarchyContext";
@@ -230,6 +231,8 @@ export function EditorWindowsPanel() {
     null,
   );
   const [typing, setTyping] = useState("");
+  /** 窓を本物の部品で描き直して出すか、撮った絵で出すか（部品が取れたときだけ選べる） */
+  const [view, setView] = useState<"native" | "image">("native");
   /** 絵の上で押し下げた位置（ドラッグかクリックかは離した時に決める） */
   const dragStartRef = useRef<{
     at: { x: number; y: number };
@@ -785,6 +788,35 @@ export function EditorWindowsPanel() {
       )}
       {shot && (
         <div className={styles.editorWindowShot}>
+          {shot.elements && shot.meta && (
+            <div className={styles.menuItemBadges}>
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                aria-pressed={view === "native"}
+                onClick={() => setView("native")}
+              >
+                {t("editor_windows.view_native")}
+              </button>
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                aria-pressed={view === "image"}
+                onClick={() => setView("image")}
+              >
+                {t("editor_windows.view_image")}
+              </button>
+            </div>
+          )}
+          {shot.elements && shot.meta && view === "native" ? (
+            <NativeWindowView
+              shot={shot}
+              elements={shot.elements}
+              canPress={canPress}
+              onPress={(events) => void press(events)}
+            />
+          ) : (
+          <>
           {/* backendが返すPNGをそのまま出すだけなのでnext/imageの最適化は不要 */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -855,6 +887,8 @@ export function EditorWindowsPanel() {
               dragStartRef.current = null;
             }}
           />
+          </>
+          )}
           {shot.meta && (
             <div className={styles.menuItemBadges}>
               {/* 縦に長いインスペクタは、**転がさないと下半分に触れない** */}

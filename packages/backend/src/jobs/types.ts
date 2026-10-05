@@ -396,7 +396,9 @@ export type EditorWindowInputEvent = {
     | "MouseDrag"
     | "ScrollWheel"
     | "KeyDown"
-    | "KeyUp";
+    | "KeyUp"
+    // フォーカス中のテキスト欄を全選択（エディタのコマンド。OSに依らない）
+    | "SelectAll";
   x: number;
   y: number;
   button?: number;

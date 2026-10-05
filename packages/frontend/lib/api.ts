@@ -42,6 +42,7 @@ import type {
   EditorWindowInputEvent,
   EditorWindowInputResult,
   EditorWindowShot,
+  EditorWindowElement,
   EditorWindowTargetResult,
   EditorWindowTypeCatalog,
   MenuItemCatalog,
@@ -1156,7 +1157,8 @@ export async function captureEditorWindow(
   signal?: AbortSignal,
 ): Promise<EditorWindowShot> {
   let res: Response;
-  const path = `/api/editor-windows/${id}/capture`;
+  // 画像と、窓が描いた要素の一覧を1回で受け取る（同じ描き直しのもの）
+  const path = `/api/editor-windows/${id}/elements`;
   try {
     res = await fetch(path, { method: "POST", signal, cache: "no-store" });
   } catch (e) {
@@ -1164,9 +1166,9 @@ export async function captureEditorWindow(
     throw new ApiError(0, `Could not reach the backend (${path})`, e, "unreachable", { path });
   }
 
+  const raw = await res.text();
   if (!res.ok) {
     // 断られた理由（GUIでない・ドックに載っている等）は本文のJSONに入っている
-    const raw = await res.text();
     let explained = raw;
     let code: string | undefined;
     let params: Record<string, string | number> | undefined;
@@ -1185,17 +1187,26 @@ export async function captureEditorWindow(
     throw new ApiError(res.status, explained || res.statusText, raw, code, params);
   }
 
-  const blob = await res.blob();
-  const header = res.headers.get("X-Editor-Window");
-  let meta: EditorWindowCaptureMeta | null = null;
-  if (header) {
-    try {
-      meta = JSON.parse(header) as EditorWindowCaptureMeta;
-    } catch {
-      // 絵は出せるが、世代も座標も分からない＝**押せない**
-    }
-  }
-  return { url: URL.createObjectURL(blob), bytes: blob.size, meta };
+  const body = JSON.parse(raw) as {
+    meta: EditorWindowCaptureMeta | null;
+    ok: boolean;
+    reason: string;
+    elements: EditorWindowElement[];
+    image: string;
+  };
+  const base64 = body.image.slice(body.image.indexOf(",") + 1);
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes], { type: "image/png" });
+  return {
+    url: URL.createObjectURL(blob),
+    bytes: blob.size,
+    // メタが無い＝世代も座標も分からない＝**押せない**
+    meta: body.meta,
+    elements: body.ok ? body.elements : null,
+    elementsReason: body.ok ? undefined : body.reason,
+  };
 }
 
 /**

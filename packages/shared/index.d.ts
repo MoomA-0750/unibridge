@@ -492,6 +492,44 @@ export type EditorWindowShot = {
   bytes: number;
   /** ヘッダを読めなかった場合は null（絵は出せるが、押すことはできない） */
   meta: EditorWindowCaptureMeta | null;
+  /**
+   * 撮った描き直しの間に窓が描いた要素。ブラウザで本物の部品として描き直すのに使う。
+   * 記録できなかった場合（Harmony が無い等）は null で、理由は elementsReason
+   */
+  elements: EditorWindowElement[] | null;
+  elementsReason?: string;
+};
+
+/**
+ * 窓が描いた要素1つ（IMGUI の GUIStyle の描画、または UI Toolkit の部品）。
+ * 位置は窓ローカルの点。cx..ch は見えている範囲（スクロールの外は切る）
+ */
+export type EditorWindowElement = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  cw: number;
+  ch: number;
+  /** GUIStyle の名前（button / textfield / Foldout …）か、UI Toolkit なら "uie-button" 等 */
+  style: string;
+  text: string;
+  tooltip: string;
+  image: boolean;
+  on: boolean;
+  hover: boolean;
+  active: boolean;
+  focus: boolean;
+  controlId: number;
+  /** "draw" / "text"（入力中のテキスト欄）/ "prefix"（欄の左のラベル）/ "uie" */
+  via: string;
+  fontSize: number;
+  fontStyle: string;
+  align: string;
+  color: string;
+  wordWrap: boolean;
 };
 
 /**
@@ -523,7 +561,9 @@ export type EditorWindowInputEvent = {
     | "MouseDrag"
     | "ScrollWheel"
     | "KeyDown"
-    | "KeyUp";
+    | "KeyUp"
+    /** フォーカス中のテキスト欄を全選択（エディタのコマンド。OSに依らない） */
+    | "SelectAll";
   x: number;
   y: number;
   button?: number;

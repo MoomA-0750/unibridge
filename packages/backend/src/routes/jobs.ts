@@ -127,6 +127,8 @@ export const editorWindowInputSchema = z.object({
           "ScrollWheel",
           "KeyDown",
           "KeyUp",
+          // フォーカス中のテキスト欄を全選択（エディタのコマンド。OSに依らない）
+          "SelectAll",
         ]),
         // 窓ローカルの**点**（画像ピクセルではない）
         x: z.number(),

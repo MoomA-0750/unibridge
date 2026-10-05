@@ -1,0 +1,332 @@
+// =============================================================================
+// UnibridgeImgui.cs
+// IMGUI の窓が「何を描いたか」を記録する（キャプチャの代わりに、ブラウザで
+// 本物の部品として描き直すため）。
+//
+// IMGUI は描くたびに作り直す方式で、残る木構造が無い。ただしボタン・ラベル・
+// テキスト欄・トグル・折りたたみ・ポップアップ・ツリーの行は、どれも最後は
+// GUIStyle の2つの描画関数を通る:
+//   private Draw(position, content, controlId, isHover, isActive, on, hasKeyboardFocus)
+//     … public な Draw の全オーバーロードの行き着く先
+//   DrawWithTextSelection(position, content, isActive, hasKeyboardFocus, ...)
+//     … 入力中のテキスト欄
+//   DrawPrefixLabel(position, content, controlID)
+//     … EditorGUI.PrefixLabel（欄の左のラベル）
+// ★その先の Internal_Draw / Internal_Draw2 に差すと**何も拾えない**。小さい（17バイト）ので
+//   呼び出し元に埋め込まれていて、差し込む前に JIT 済みの呼び出し元には効かない
+//   （2026-10-05 実測。Inspector で18件・文字0件）。大きい方に差す。
+//
+// UI Toolkit の部品（Label / Button / TextField …）は GUIStyle を通らないので、
+// 窓の rootVisualElement の木も別にたどる（CollectUieElements）。
+// 撮影のための描き直し（RepaintImmediately）の間だけ、ここに Harmony の prefix を
+// 差して、位置・文字・状態・スタイル名を拾う。
+//
+// Harmony は VRChat SDK / NDMF が同梱している 0Harmony を**リフレクションで**使う。
+// 無いプロジェクトでもコンパイルが通り、記録できないと返すだけ（呼ぶ側は画像に戻る）。
+//
+// ★UnibridgeWindows.cs と同じ決めごと: 反射が解決できなければ黙って続けない。
+//
+// 配置先: Assets/Editor/UnibridgeImgui.cs
+// =============================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+public static partial class UnibridgeTools
+{
+    [Serializable]
+    private class ImguiElement
+    {
+        /// <summary>窓ローカルの位置（ポイント）</summary>
+        public float x, y, w, h;
+        /// <summary>見えている範囲（スクロールの外は切る）。窓ローカル</summary>
+        public float cx, cy, cw, ch;
+        /// <summary>GUIStyle の名前（button / TextField / Foldout …）。種類の手がかり</summary>
+        public string style = "";
+        public string text = "";
+        public string tooltip = "";
+        public bool image;
+        public bool on;
+        public bool hover;
+        public bool active;
+        public bool focus;
+        public int controlId;
+        /// <summary>"draw" / "draw2" / "text"（入力中のテキスト欄）</summary>
+        public string via = "";
+        public int fontSize;
+        public string fontStyle = "";
+        public string align = "";
+        public string color = "";
+        public bool wordWrap;
+    }
+
+    [Serializable]
+    private class ImguiElementList
+    {
+        public bool ok;
+        public string reason = "";
+        public ImguiElement[] elements = new ImguiElement[0];
+    }
+
+    private static bool imguiRecording;
+    private static readonly List<ImguiElement> imguiRecorded = new List<ImguiElement>();
+    private static bool imguiPatched;
+    private static string imguiPatchError;
+    private static Func<Rect, Rect> imguiUnclip;
+    private static Func<Rect> imguiVisibleRect;
+
+    /// <summary>
+    /// 描画関数に記録用の prefix を差す（プロセスで1回）。失敗したら理由を返す。
+    /// 記録していない間は prefix は何もしない（フラグを見て戻るだけ）
+    /// </summary>
+    private static string EnsureImguiPatched()
+    {
+        if (imguiPatched) return null;
+        if (imguiPatchError != null) return imguiPatchError;
+
+        try
+        {
+            Type clip = typeof(GUI).Assembly.GetType("UnityEngine.GUIClip");
+            MethodInfo unclip = clip?.GetMethod("UnclipToWindow", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                                               null, new[] { typeof(Rect) }, null);
+            PropertyInfo visible = clip?.GetProperty("visibleRect", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            if (unclip == null || visible == null)
+                return imguiPatchError = "GUIClip.UnclipToWindow / visibleRect not found";
+            imguiUnclip = (Func<Rect, Rect>)Delegate.CreateDelegate(typeof(Func<Rect, Rect>), unclip);
+            imguiVisibleRect = (Func<Rect>)Delegate.CreateDelegate(typeof(Func<Rect>), visible.GetGetMethod(true));
+
+            Type harmonyType = null, harmonyMethodType = null;
+            foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                harmonyType = harmonyType ?? a.GetType("HarmonyLib.Harmony");
+                harmonyMethodType = harmonyMethodType ?? a.GetType("HarmonyLib.HarmonyMethod");
+            }
+            if (harmonyType == null || harmonyMethodType == null)
+                return imguiPatchError = "Harmony (0Harmony) is not loaded in this project";
+
+            object harmony = Activator.CreateInstance(harmonyType, "unibridge.imgui-record");
+            MethodInfo patch = null;
+            foreach (MethodInfo m in harmonyType.GetMethods())
+            {
+                ParameterInfo[] ps = m.GetParameters();
+                if (m.Name == "Patch" && ps.Length >= 2 && ps[0].ParameterType == typeof(MethodBase))
+                {
+                    patch = m;
+                    break;
+                }
+            }
+            if (patch == null) return imguiPatchError = "Harmony.Patch not found";
+
+            const BindingFlags inst = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            MethodInfo drawSink = null, textSink = null, prefixSink = null;
+            foreach (MethodInfo m in typeof(GUIStyle).GetMethods(inst))
+            {
+                ParameterInfo[] ps = m.GetParameters();
+                if (m.Name == "Draw" && ps.Length == 7 && ps[2].Name == "controlId") drawSink = m;
+                if (m.Name == "DrawWithTextSelection" && ps.Length > 6 && ps[2].Name == "isActive") textSink = m;
+                if (m.Name == "DrawPrefixLabel" && ps.Length == 3) prefixSink = m;
+            }
+            // GUI.DrawTexture の行き着く先（internal・12引数。サムネイル等の画像はここを通る）
+            MethodInfo textureSink = null;
+            foreach (MethodInfo m in typeof(GUI).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+            {
+                ParameterInfo[] ps = m.GetParameters();
+                if (m.Name == "DrawTexture" && ps.Length == 12 && ps[11].Name == "drawSmoothCorners") textureSink = m;
+            }
+            var targets = new[]
+            {
+                (textureSink, nameof(ImguiTexturePrefix)),
+                (drawSink, nameof(ImguiDrawPrefix)),
+                (textSink, nameof(ImguiTextPrefix)),
+                (prefixSink, nameof(ImguiPrefixLabelPrefix)),
+            };
+            foreach (var (original, prefixName) in targets)
+            {
+                if (original == null) return imguiPatchError = $"GUIStyle method for {prefixName} not found";
+                MethodInfo prefix = typeof(UnibridgeTools).GetMethod(prefixName, BindingFlags.Static | BindingFlags.NonPublic);
+                object hm = Activator.CreateInstance(harmonyMethodType, prefix);
+                object[] args = new object[patch.GetParameters().Length];
+                args[0] = original;
+                args[1] = hm;
+                patch.Invoke(harmony, args);
+            }
+            imguiPatched = true;
+            return null;
+        }
+        catch (Exception e)
+        {
+            Exception inner = e.InnerException ?? e;
+            return imguiPatchError = $"{inner.GetType().Name}: {inner.Message}";
+        }
+    }
+
+    /// <summary>描き直し1回分の記録を始める</summary>
+    private static string BeginImguiRecording()
+    {
+        string error = EnsureImguiPatched();
+        if (error != null) return error;
+        imguiRecorded.Clear();
+        imguiRecording = true;
+        return null;
+    }
+
+    private static ImguiElement[] EndImguiRecording()
+    {
+        imguiRecording = false;
+        var result = imguiRecorded.ToArray();
+        imguiRecorded.Clear();
+        return result;
+    }
+
+    // --- prefix（引数名は元のメソッドと一致させること。Harmony は名前で渡す）---
+
+    private static void ImguiDrawPrefix(GUIStyle __instance, Rect position, GUIContent content, int controlId,
+                                        bool isHover, bool isActive, bool on, bool hasKeyboardFocus)
+    {
+        if (!imguiRecording) return;
+        Record(__instance, position, content, "draw", controlId, on, isHover, isActive, hasKeyboardFocus);
+    }
+
+    /// <summary>
+    /// GUI.DrawTexture。位置だけ残し、ブラウザは撮った絵から同じ範囲を切り抜いて埋める。
+    /// 白いテクスチャ（EditorGUI.DrawRect の単色の矩形・枠線）は背景なので拾わない
+    /// </summary>
+    private static void ImguiTexturePrefix(Rect position, Texture image, Vector4 borderWidths)
+    {
+        if (!imguiRecording || image == null) return;
+        if (image == Texture2D.whiteTexture || image == EditorGUIUtility.whiteTexture) return;
+        if (borderWidths != Vector4.zero) return;
+        Record(GUIStyle.none, position, new GUIContent(image), "texture", 0, false, false, false, false);
+    }
+
+    /// <summary>EditorGUI.PrefixLabel（欄の左のラベル）はこちらを通る</summary>
+    private static void ImguiPrefixLabelPrefix(GUIStyle __instance, Rect position, GUIContent content, int controlID)
+    {
+        if (!imguiRecording) return;
+        Record(__instance, position, content, "prefix", controlID, false, false, false, false);
+    }
+
+    private static void ImguiTextPrefix(GUIStyle __instance, Rect position, GUIContent content,
+                                        bool isActive, bool hasKeyboardFocus)
+    {
+        if (!imguiRecording) return;
+        Record(__instance, position, content, "text", 0, false, false, isActive, hasKeyboardFocus);
+    }
+
+    /// <summary>
+    /// UI Toolkit の部品を拾う。IMGUIContainer の中身は IMGUI 側の記録が拾うので入らない。
+    /// 位置は worldBound（パネル＝窓の中身の左上が原点）
+    /// </summary>
+    private static List<ImguiElement> CollectUieElements(EditorWindow w)
+    {
+        var list = new List<ImguiElement>();
+        VisualElement root = w.rootVisualElement;
+        if (root == null) return list;
+        Rect view = root.worldBound;
+        void Walk(VisualElement ve, Rect clip)
+        {
+            if (ve.resolvedStyle.display == DisplayStyle.None || ve.resolvedStyle.visibility == Visibility.Hidden) return;
+            Rect b = ve.worldBound;
+            Rect next = clip;
+            if (ve is ScrollView sv)
+            {
+                Rect vp = sv.contentViewport.worldBound;
+                next = Rect.MinMaxRect(Mathf.Max(clip.xMin, vp.xMin), Mathf.Max(clip.yMin, vp.yMin),
+                                       Mathf.Min(clip.xMax, vp.xMax), Mathf.Min(clip.yMax, vp.yMax));
+            }
+            if (b.xMax <= clip.xMin || b.xMin >= clip.xMax || b.yMax <= clip.yMin || b.yMin >= clip.yMax) return;
+            if (ve is IMGUIContainer) return;
+
+            string kind = null, text = null;
+            bool on = false;
+            switch (ve)
+            {
+                case Foldout f: kind = "uie-foldout"; text = f.text; on = f.value; break;
+                // Toggle の右側の文字は label ではなく text に入る
+                case Toggle t: kind = "uie-toggle"; text = string.IsNullOrEmpty(t.text) ? t.label : t.text; on = t.value; break;
+                case TextField tf: kind = "uie-textfield"; text = tf.value; break;
+                case Button bt:
+                    // 文字の無いボタンは絵（アイコン）のボタン。絵は撮った画像から切り抜く
+                    kind = "uie-button"; text = bt.text;
+                    if (string.IsNullOrEmpty(text)) { kind = "uie-iconbutton"; text = bt.tooltip ?? ""; }
+                    break;
+                case Image _: kind = "uie-image"; break;
+                // スライダーは値の幅が分からないので、絵を切り抜いて置き、押した点・
+                // なぞった跡をそのまま送る（ブラウザ側の "region"）。ラベルは別に拾う
+                case BaseSlider<float> _:
+                case BaseSlider<int> _:
+                    kind = "uie-slider"; break;
+                case Label lb when !(ve.parent is BaseField<string>) && !(ve.parent is Button): kind = "uie-label"; text = lb.text; break;
+            }
+            bool pictorial = kind == "uie-iconbutton" || kind == "uie-image" || kind == "uie-slider";
+            if (kind != null && !string.IsNullOrEmpty(text) || kind == "uie-toggle" || kind == "uie-textfield" || pictorial)
+            {
+                Color c = ve.resolvedStyle.color;
+                list.Add(new ImguiElement
+                {
+                    x = b.x - view.x, y = b.y - view.y, w = b.width, h = b.height,
+                    cx = clip.x - view.x, cy = clip.y - view.y, cw = clip.width, ch = clip.height,
+                    style = kind, text = pictorial ? "" : text ?? "", via = "uie", on = on, image = pictorial,
+                    tooltip = pictorial ? (text ?? "") : ve.tooltip ?? "",
+                    fontSize = Mathf.RoundToInt(ve.resolvedStyle.fontSize),
+                    fontStyle = ve.resolvedStyle.unityFontStyleAndWeight.ToString(),
+                    align = ve.resolvedStyle.unityTextAlign.ToString(),
+                    color = "#" + ColorUtility.ToHtmlStringRGBA(c),
+                    wordWrap = ve.resolvedStyle.whiteSpace == WhiteSpace.Normal,
+                });
+                if (kind != "uie-foldout") return; // 中の Label を二重に拾わない
+            }
+            foreach (VisualElement child in ve.Children()) Walk(child, next);
+        }
+        Walk(root, view);
+        return list;
+    }
+
+    private static void Record(GUIStyle style, Rect rect, GUIContent content, string via, int controlId,
+                               bool on, bool hover, bool active, bool focus)
+    {
+        try
+        {
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
+            if (rect.width <= 0 || rect.height <= 0) return;
+
+            Rect r = imguiUnclip(rect);
+            Rect clip = imguiUnclip(imguiVisibleRect());
+            // 見えている範囲と重ならないもの（スクロールの外）は描かれないので拾わない
+            if (r.xMax <= clip.xMin || r.xMin >= clip.xMax || r.yMax <= clip.yMin || r.yMin >= clip.yMax) return;
+
+            string text = content?.text ?? "";
+            bool hasImage = content?.image != null;
+            // 文字も画像も無い「名前の無い飾り」は数が多い。背景（box 等）として位置だけ残す
+            Color c = (on ? style.onNormal : style.normal).textColor;
+            imguiRecorded.Add(new ImguiElement
+            {
+                x = r.x, y = r.y, w = r.width, h = r.height,
+                cx = clip.x, cy = clip.y, cw = clip.width, ch = clip.height,
+                style = style?.name ?? "",
+                text = text,
+                tooltip = content?.tooltip ?? "",
+                image = hasImage,
+                on = on,
+                hover = hover,
+                active = active,
+                focus = focus,
+                controlId = controlId,
+                via = via,
+                fontSize = style.fontSize,
+                fontStyle = style.fontStyle.ToString(),
+                align = style.alignment.ToString(),
+                color = "#" + ColorUtility.ToHtmlStringRGBA(c),
+                wordWrap = style.wordWrap,
+            });
+        }
+        catch
+        {
+            // 記録の失敗で窓の描画を壊さない
+        }
+    }
+}

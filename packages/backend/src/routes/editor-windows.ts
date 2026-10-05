@@ -298,6 +298,66 @@ editorWindowsRouter.post("/:id/capture", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /api/editor-windows/:id/elements
+//
+// 撮影と同じ描き直しの間に、窓が描いた要素（位置・文字・状態・スタイル名）を
+// 記録して返す。ブラウザはこれを本物の部品として描き直す（画像は、横取りできない
+// 部分を埋めるのと、位置合わせの確認に使う）。
+// 記録できない（Harmony が無い等）場合は ok:false と理由を返す。呼ぶ側は画像に戻る
+// ---------------------------------------------------------------------------
+editorWindowsRouter.post("/:id/elements", async (c) => {
+  const lines: string[] = [];
+  const seq = captureSeq++;
+  const outPath = path.join(config.screenshotDir, `editor-window-${seq}.png`);
+  const elementsPath = path.join(config.screenshotDir, `editor-window-${seq}.json`);
+  try {
+    requireWindowsUsable();
+    const id = c.req.param("id");
+
+    let meta: string | null = null;
+    await runUnityJob(
+      {
+        executeMethod: "UnibridgeTools.CaptureEditorWindow",
+        idempotent: true,
+        modalPassthrough: true,
+        extraArgs: ["-windowId", id, "-out", outPath, "-elementsOut", elementsPath],
+      },
+      (l) => {
+        lines.push(l);
+        const m = CAPTURE_LINE.exec(l);
+        if (m) meta = m[1];
+      }
+    );
+
+    const list = JSON.parse(fs.readFileSync(elementsPath, "utf-8")) as {
+      ok: boolean;
+      reason: string;
+      elements: unknown[];
+    };
+    const png = fs.readFileSync(outPath);
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      meta: meta ? JSON.parse(meta) : null,
+      ok: list.ok,
+      reason: list.reason,
+      elements: list.elements,
+      image: `data:image/png;base64,${png.toString("base64")}`,
+    });
+  } catch (e) {
+    const f = failure(e, lines);
+    return c.json(f.body, f.status);
+  } finally {
+    for (const p of [outPath, elementsPath]) {
+      try {
+        fs.unlinkSync(p);
+      } catch {
+        // 撮れなかった場合は存在しない
+      }
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
 // POST /api/editor-windows/:id/modal-input   { generation, events }
 //
 // **ツールの確認ダイアログ（モーダル）が開いている間だけ**、キューを通さずに押す。

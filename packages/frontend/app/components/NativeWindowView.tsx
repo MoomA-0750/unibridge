@@ -1,0 +1,361 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type {
+  EditorWindowElement,
+  EditorWindowInputEvent,
+  EditorWindowShot,
+} from "@unibridge/shared";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// ツールの窓を、撮った絵ではなく**本物の部品**で描き直す
+//
+// Unity 側が撮影と同じ描き直しの間に拾った要素（GUIStyle の描画と UI Toolkit の
+// 部品）を、窓と同じ位置に並べる。文字はブラウザの文字で、テキスト欄はブラウザの
+// 入力欄で打てる（スマホのキーボードが出る）。押した結果は、絵をクリックしたときと
+// 同じ入力（その位置への MouseDown/MouseUp、文字）で返す。
+//
+// 種類はスタイル名から決める。名前はツールごとに増えるので、ここは「よくある名前」
+// で振り分け、当てはまらないものは文字だけ出す。
+// アイコン（文字の無い画像）は、撮った絵から切り抜いて埋める。
+// ---------------------------------------------------------------------------
+
+type Kind =
+  | "input"
+  | "toggle"
+  | "radio"
+  | "foldout"
+  | "button"
+  | "popup"
+  | "object"
+  | "label"
+  | "icon"
+  | "region";
+
+function kindOf(e: EditorWindowElement): Kind | null {
+  const s = e.style.toLowerCase();
+  if (e.via === "text" || /textfield|textarea|searchfield|numberfield/.test(s)) return "input";
+  if (s === "uie-toggle" || /^toggle|toggle$/.test(s)) return "toggle";
+  if (/^radio/.test(s)) return "radio";
+  // 文字も絵も無い操作部品（スライダー・スクロールバー）。絵を切り抜いて置き、
+  // 押した点そのものを送る（中心を押すと値が飛ぶ）
+  if (/slider|scrollbar/.test(s) && !/thumb|button/.test(s)) return "region";
+  if (/foldout/.test(s)) return "foldout";
+  if (/popup|dropdown/.test(s)) return "popup";
+  if (/objectfield$/.test(s)) return "object";
+  if (/button|^tab|^toolbar$/.test(s) && e.text) return "button";
+  if (e.text) return "label";
+  if (e.image) return "icon";
+  return null;
+}
+
+/** 要素の中心（押す位置） */
+function centerOf(e: EditorWindowElement) {
+  return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
+}
+
+function click(e: EditorWindowElement): EditorWindowInputEvent[] {
+  const at = centerOf(e);
+  return [
+    { type: "MouseDown", ...at, clickCount: 1 },
+    { type: "MouseUp", ...at, clickCount: 1 },
+  ];
+}
+
+/**
+ * テキスト欄に値を入れる。IMGUI のテキスト欄は**クリックすると中身が全選択される**ので、
+ * 押してから文字を打つと置き換わる（F34-4）。最後に Return で確定する
+ */
+function typeInto(e: EditorWindowElement, value: string): EditorWindowInputEvent[] {
+  const at = centerOf(e);
+  return [
+    ...click(e),
+    // クリックで全選択されるのは、欄がまだフォーカスを持っていないときだけ。
+    // 直前に同じ欄を編集していると後ろに足されるので、明示的に全選択する
+    { type: "SelectAll", ...at },
+    ...[...value].map((c) => ({ type: "KeyDown" as const, ...at, character: c })),
+    { type: "KeyDown", ...at, key: "Return" },
+    { type: "KeyUp", ...at, key: "Return" },
+  ];
+}
+
+/**
+ * 絵を切り抜いて置き、押した点・なぞった跡をそのまま送る。スライダー用。
+ * offsetX/Y は拡大縮小前の要素の座標なので、窓の点にそのまま足せる
+ */
+function Region({
+  element,
+  shot,
+  canPress,
+  onPress,
+  box,
+}: {
+  element: EditorWindowElement;
+  shot: EditorWindowShot;
+  canPress: boolean;
+  onPress: (events: EditorWindowInputEvent[]) => void;
+  box: React.CSSProperties;
+}) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const meta = shot.meta!;
+  const at = (ev: React.PointerEvent) => ({
+    x: element.x + ev.nativeEvent.offsetX,
+    y: element.y + ev.nativeEvent.offsetY,
+  });
+  return (
+    <span
+      aria-hidden
+      className={styles.nativeEl}
+      style={{
+        ...box,
+        backgroundImage: `url(${shot.url})`,
+        backgroundPosition: `${-element.x}px ${-element.y}px`,
+        backgroundSize: `${meta.width}px ${meta.height}px`,
+        cursor: canPress ? "pointer" : "default",
+        touchAction: "none",
+      }}
+      onPointerDown={(ev) => {
+        if (!canPress) return;
+        ev.currentTarget.setPointerCapture(ev.pointerId);
+        start.current = at(ev);
+      }}
+      onPointerUp={(ev) => {
+        const s = start.current;
+        start.current = null;
+        if (!s || !canPress) return;
+        const end = at(ev);
+        const moved = Math.hypot(end.x - s.x, end.y - s.y) > 2;
+        onPress([
+          { type: "MouseDown", ...s, clickCount: 1 },
+          ...(moved
+            ? [0.33, 0.66, 1].map((r) => ({
+                type: "MouseDrag" as const,
+                x: s.x + (end.x - s.x) * r,
+                y: s.y + (end.y - s.y) * r,
+              }))
+            : []),
+          { type: "MouseUp", ...end, clickCount: 1 },
+        ]);
+      }}
+    />
+  );
+}
+
+/** スクロールの外にはみ出した分を切る（見えている範囲は Unity が返す） */
+function clipStyle(e: EditorWindowElement): React.CSSProperties {
+  const top = Math.max(0, e.cy - e.y);
+  const left = Math.max(0, e.cx - e.x);
+  const bottom = Math.max(0, e.y + e.h - (e.cy + e.ch));
+  const right = Math.max(0, e.x + e.w - (e.cx + e.cw));
+  if (top + left + bottom + right === 0) return {};
+  return { clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px)` };
+}
+
+function TextInput({
+  element,
+  disabled,
+  onCommit,
+}: {
+  element: EditorWindowElement;
+  disabled: boolean;
+  onCommit: (value: string) => void;
+}) {
+  const [value, setValue] = useState(element.text);
+  /** 最後に送った値。撮り直しで element.text が変わるまで同じ値を送り直さない */
+  const committed = useRef<string | null>(null);
+  useEffect(() => {
+    setValue(element.text);
+    committed.current = null;
+  }, [element.text]);
+  return (
+    <input
+      type="text"
+      className={styles.nativeInput}
+      value={value}
+      disabled={disabled}
+      onChange={(ev) => setValue(ev.target.value)}
+      // ★確定を送るのは blur の1か所だけ。Enter でも送ると、送信中に欄が無効になって
+      //   blur が起き、**同じ値を2回打つ**（2回目は全選択されず後ろに足された。実測
+      //   「Pattern APattern A」）。Enter はフォーカスを外すだけ
+      onKeyDown={(ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") ev.currentTarget.blur();
+        if (ev.key === "Escape") {
+          setValue(element.text);
+          committed.current = element.text;
+          ev.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        if (value === element.text || value === committed.current) return;
+        committed.current = value;
+        onCommit(value);
+      }}
+    />
+  );
+}
+
+export function NativeWindowView({
+  shot,
+  elements,
+  canPress,
+  onPress,
+}: {
+  shot: EditorWindowShot;
+  elements: EditorWindowElement[];
+  canPress: boolean;
+  onPress: (events: EditorWindowInputEvent[]) => void;
+}) {
+  const meta = shot.meta;
+  const outerRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  // 窓の大きさのまま並べ、パネルより広ければ縮める（絵の max-width:100% と同じ）
+  useEffect(() => {
+    const el = outerRef.current;
+    if (!el || !meta) return;
+    const update = () => setScale(Math.min(1, el.clientWidth / meta.width));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [meta]);
+
+  if (!meta) return null;
+
+  return (
+    <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: meta.height * scale }}>
+      <div
+        className={styles.nativeWindow}
+        style={{
+          width: meta.width,
+          height: meta.height,
+          transform: `scale(${scale})`,
+        }}
+      >
+        {elements.map((e, i) => {
+          const kind = kindOf(e);
+          if (!kind) return null;
+          const box: React.CSSProperties = {
+            left: e.x,
+            top: e.y,
+            width: e.w,
+            height: e.h,
+            ...clipStyle(e),
+          };
+          const bold = /bold/i.test(e.fontStyle) || /bold|title/i.test(e.style);
+          const align = /center/i.test(e.align) ? "center" : /right/i.test(e.align) ? "flex-end" : "flex-start";
+          const key = `${i}-${e.style}`;
+
+          switch (kind) {
+            case "input":
+              return (
+                <div key={key} className={styles.nativeEl} style={box}>
+                  <TextInput
+                    element={e}
+                    disabled={!canPress}
+                    onCommit={(v) => onPress(typeInto(e, v))}
+                  />
+                </div>
+              );
+            case "toggle":
+              return (
+                <label key={key} className={`${styles.nativeEl} ${styles.nativeToggle}`} style={box}>
+                  <input
+                    type="checkbox"
+                    checked={e.on}
+                    disabled={!canPress}
+                    onChange={() => onPress(click(e))}
+                  />
+                  {e.text && <span>{e.text}</span>}
+                </label>
+              );
+            case "radio":
+              return (
+                <label key={key} className={`${styles.nativeEl} ${styles.nativeToggle}`} style={box}>
+                  <input
+                    type="radio"
+                    checked={e.on}
+                    disabled={!canPress}
+                    onChange={() => onPress(click(e))}
+                  />
+                  {e.text && <span>{e.text}</span>}
+                </label>
+              );
+            case "region":
+              return (
+                <Region key={key} element={e} shot={shot} canPress={canPress} onPress={onPress} box={box} />
+              );
+            case "foldout":
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`${styles.nativeEl} ${styles.nativeFoldout}`}
+                  style={box}
+                  disabled={!canPress}
+                  onClick={() => onPress(click(e))}
+                >
+                  <span aria-hidden>{e.on ? "▾" : "▸"}</span> {e.text}
+                </button>
+              );
+            case "button":
+            case "popup":
+            case "object":
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  title={e.tooltip || undefined}
+                  className={`${styles.nativeEl} ${
+                    kind === "button" ? styles.nativeButton : styles.nativeField
+                  } ${e.on ? styles.nativeOn : ""}`}
+                  style={{ ...box, justifyContent: kind === "button" ? "center" : "space-between" }}
+                  disabled={!canPress}
+                  onClick={() => onPress(click(e))}
+                >
+                  <span className={styles.nativeText}>{e.text}</span>
+                  {kind === "popup" && <span aria-hidden>▾</span>}
+                  {kind === "object" && <span aria-hidden>◉</span>}
+                </button>
+              );
+            case "icon":
+              return (
+                <span
+                  key={key}
+                  aria-hidden
+                  className={styles.nativeEl}
+                  style={{
+                    ...box,
+                    // 撮った絵から同じ場所を切り抜く（画素と点の比は pixelsPerPoint）
+                    backgroundImage: `url(${shot.url})`,
+                    backgroundPosition: `${-e.x}px ${-e.y}px`,
+                    backgroundSize: `${meta.width}px ${meta.height}px`,
+                  }}
+                  onClick={() => canPress && onPress(click(e))}
+                />
+              );
+            default:
+              return (
+                <span
+                  key={key}
+                  title={e.tooltip || undefined}
+                  className={`${styles.nativeEl} ${styles.nativeLabel}`}
+                  style={{
+                    ...box,
+                    justifyContent: align,
+                    fontWeight: bold ? 600 : undefined,
+                    whiteSpace: e.wordWrap ? "normal" : "nowrap",
+                  }}
+                  onClick={() => canPress && onPress(click(e))}
+                >
+                  {e.text}
+                </span>
+              );
+          }
+        })}
+      </div>
+    </div>
+  );
+}

@@ -2687,3 +2687,106 @@
   align-items: center;
   gap: 8px;
 }
+
+/* ツールの窓を本物の部品で描き直したもの（NativeWindowView）。
+   位置は窓ローカルの点のまま並べ、パネルより広ければ全体を縮める */
+.nativeWindowOuter {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  /* 親が縦並びの flex なので、縮められて下が切れていた（FaceEmo の下の帯が消えた） */
+  flex-shrink: 0;
+}
+
+.nativeWindow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: top left;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.nativeEl {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  margin: 0;
+  padding: 0 3px;
+  font: inherit;
+  line-height: 1.1;
+}
+
+.nativeLabel {
+  color: var(--foreground);
+  text-overflow: ellipsis;
+}
+
+.nativeText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nativeInput {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  padding: 0 4px;
+}
+
+.nativeToggle {
+  gap: 4px;
+  cursor: pointer;
+}
+
+.nativeToggle input {
+  margin: 0;
+}
+
+.nativeFoldout {
+  background: none;
+  border: none;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nativeButton {
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.nativeField {
+  gap: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.nativeOn {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 22%, var(--background));
+}
+
+.nativeButton:disabled,
+.nativeField:disabled,
+.nativeFoldout:disabled {
+  cursor: default;
+  opacity: 0.7;
+}

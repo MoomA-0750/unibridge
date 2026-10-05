@@ -1089,6 +1089,8 @@ export const ja = {
   "editor_windows.input_none": "どれも受け取られませんでした。その座標に押せるものが無かった可能性があります",
   "editor_windows.input_opened": "押した結果、窓が{count}件開きました",
   "editor_windows.input_failed": "入力を送れませんでした",
+  "editor_windows.view_native": "部品で表示",
+  "editor_windows.view_image": "画像で表示",
   "editor_windows.scroll_up": "上へ転がす",
   "editor_windows.scroll_down": "下へ転がす",
   "editor_windows.open_note":
