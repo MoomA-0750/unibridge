@@ -383,8 +383,22 @@ export type EditorWindowInputJobData = {
    * 座標は**窓ローカルの点**（画像ピクセル ÷ `pixelsPerPoint`）
    */
   events: EditorWindowInputEvent[];
+  /**
+   * 押そうとした部品（撮ったときの種類・文字・位置）。仮の窓だけが使う。
+   * 撮ったあとで配置が動いていたら、Unity 側が今の配置で同じ部品を探して点をずらす
+   */
+  anchor?: EditorWindowInputAnchor;
   /** 履歴の表示名（frontendが付ける。backendは解釈しない） */
   label?: string;
+};
+
+export type EditorWindowInputAnchor = {
+  style: string;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 };
 
 /** 送れる入力1件。種類はUnity側で白名簿と突き合わせる */

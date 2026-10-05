@@ -39,6 +39,7 @@ import type {
   EditorWindowCaptureMeta,
   EditorWindowCatalog,
   EditorWindowEntry,
+  EditorWindowInputAnchor,
   EditorWindowInputEvent,
   EditorWindowInputResult,
   EditorWindowShot,
@@ -1343,6 +1344,7 @@ export function submitEditorWindowInputJob(
   windowId: number,
   generation: string,
   events: EditorWindowInputEvent[],
+  anchor?: EditorWindowInputAnchor,
   label?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
@@ -1352,6 +1354,7 @@ export function submitEditorWindowInputJob(
       windowId,
       generation,
       events,
+      anchor,
       label,
     }),
   });
@@ -1368,10 +1371,11 @@ export function submitEditorWindowModalInput(
   windowId: number,
   generation: string,
   events: EditorWindowInputEvent[],
+  anchor?: EditorWindowInputAnchor,
 ): Promise<{ result: EditorWindowInputResult | null }> {
   return request(`/api/editor-windows/${windowId}/modal-input`, {
     method: "POST",
-    body: JSON.stringify({ generation, events }),
+    body: JSON.stringify({ generation, events, anchor }),
   });
 }
 

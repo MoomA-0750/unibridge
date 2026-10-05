@@ -5,6 +5,7 @@ import type {
   EditorWindowCaptureMeta,
   EditorWindowCatalog,
   EditorWindowEntry,
+  EditorWindowInputAnchor,
   EditorWindowInputEvent,
   EditorWindowInputResult,
   EditorWindowShot,
@@ -444,12 +445,12 @@ export function EditorWindowsPanel() {
    * 押した結果ダイアログが閉じれば、止まっていた元のジョブが続きから終わる
    */
   const pressModal = useCallback(
-    async (events: EditorWindowInputEvent[]) => {
+    async (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => {
       const meta = shotRef.current?.meta;
       if (!meta) return;
       setError(null);
       try {
-        const { result } = await submitEditorWindowModalInput(meta.id, meta.generation, events);
+        const { result } = await submitEditorWindowModalInput(meta.id, meta.generation, events, anchor);
         setInput(result);
         if (result?.windowClosed) {
           replaceShot(null);
@@ -457,9 +458,10 @@ export function EditorWindowsPanel() {
           //   まだ止まっていれば、次に前面に来た窓を撮って出す
           await new Promise((r) => setTimeout(r, 800));
           const st = await fetchUnityStatus();
-          if (!st.inModal) return;
+          // 閉じた窓を一覧に残さない（止まっていなくても取り直す）
           const list = await fetchEditorWindows();
           setWindows(list);
+          if (!st.inModal) return;
           // 閉じた窓は候補から外す（題名の控えも消す）
           modalBeforeRef.current?.titles.delete(meta.id);
           const { dialog, stuck } = pickDialog(list);
@@ -527,8 +529,8 @@ export function EditorWindowsPanel() {
   const canPress = busy === null || modal;
 
   const press = useCallback(
-    (events: EditorWindowInputEvent[]) => {
-      if (modalRef.current) return pressModal(events);
+    (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => {
+      if (modalRef.current) return pressModal(events, anchor);
       return run("input", async () => {
         const meta = shotRef.current?.meta;
         if (!meta) return;
@@ -536,7 +538,7 @@ export function EditorWindowsPanel() {
           origin: meta.id,
           titles: new Map((windowsRef.current?.items ?? []).map((w) => [w.id, w.title])),
         };
-        const job = await submitEditorWindowInputJob(meta.id, meta.generation, events);
+        const job = await submitEditorWindowInputJob(meta.id, meta.generation, events, anchor);
         const stopWatching = watchForModal();
         let result: EditorWindowInputResult | null;
         try {

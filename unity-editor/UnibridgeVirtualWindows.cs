@@ -788,6 +788,32 @@ public static partial class UnibridgeTools
         }
     }
 
+    /// <summary>
+    /// ★押そうとした部品を今の配置で探し、撮ったときからのずれを返す。ツールは描くたびに
+    ///   UI Toolkit 側の大きさを変えることがあり、撮った直後でも Unity の更新の合間に配置が
+    ///   変わった（FaceEmo の窓を開いた直後の1枚目と2枚目で、プリセットの Add が 33 ずれ、
+    ///   押しても空振りした）。種類と文字が同じ部品のうち、撮った位置にいちばん近いものを選ぶ
+    /// </summary>
+    private static Vector2 ResolveVirtualAnchor(EditorWindow w, WindowInputAnchor a)
+    {
+        ImguiElement best = null;
+        float bestScore = float.MaxValue;
+        foreach (ImguiElement e in RecordVirtualWindow(w))
+        {
+            if (e.style != a.style || e.text != (a.text ?? "")) continue;
+            float score = Vector2.Distance(new Vector2(e.x, e.y), new Vector2(a.x, a.y));
+            // 大きさまで同じものを優先する（同じ種類の空の部品が並んでいることがある）
+            if (Mathf.Abs(e.w - a.w) > 1 || Mathf.Abs(e.h - a.h) > 1) score += 10000;
+            if (score < bestScore) { bestScore = score; best = e; }
+        }
+        if (best == null)
+            throw new Exception("押そうとした部品が今の窓に見当たりません。撮り直してください");
+        Vector2 shift = new Vector2(best.x - a.x, best.y - a.y);
+        if (shift.sqrMagnitude > 0.25f)
+            Debug.Log($"{WindowTag} 撮ったあとで部品が動いていたので、押す点を ({shift.x},{shift.y}) ずらします: {a.style} '{a.text}'");
+        return shift;
+    }
+
     /// <summary>ダイアログを仮の窓として出し、押されたボタンの番号を返す（閉じられたら -1）</summary>
     private static int ShowVirtualDialog(string title, string message, string[] buttons)
     {

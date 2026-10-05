@@ -381,12 +381,14 @@ editorWindowsRouter.post("/:id/modal-input", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       generation?: unknown;
       events?: unknown;
+      anchor?: unknown;
     } | null;
     const parsed = modalInputSchema.safeParse({
       name: "editor-window-input",
       windowId: Number(c.req.param("id")),
       generation: body?.generation,
       events: body?.events,
+      anchor: body?.anchor,
     });
     if (!parsed.success) {
       return c.json({ error: parsed.error.message }, 400);

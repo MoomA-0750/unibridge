@@ -65,6 +65,8 @@ export async function runEditorWindowInput(
         alt: e.alt ?? false,
         command: e.command ?? false,
       })),
+      // JsonUtility は無いときに既定値（style が空）になる。空なら Unity 側は使わない
+      anchor: data.anchor ?? { style: "", text: "", x: 0, y: 0, w: 0, h: 0 },
     })
   );
 

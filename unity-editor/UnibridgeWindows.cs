@@ -952,6 +952,12 @@ public static partial class UnibridgeTools
             foreach (EditorWindow other in Resources.FindObjectsOfTypeAll<EditorWindow>())
                 if (other != null) before.Add(other.GetInstanceID());
 
+            // 仮の窓は、撮ったあとで配置が動くことがある。押そうとした部品を今の配置で探し、
+            // 動いていたら押す点も同じだけずらす（見当たらなければ押さない）
+            Vector2 anchorShift = Vector2.zero;
+            if (IsVirtualWindow(w) && req.anchor != null && !string.IsNullOrEmpty(req.anchor.style))
+                anchorShift = ResolveVirtualAnchor(w, req.anchor);
+
             var steps = new List<WindowInputStep>();
             int used = 0;
             bool closed = false;
@@ -959,6 +965,8 @@ public static partial class UnibridgeTools
 
             foreach (WindowInputEvent spec in req.events)
             {
+                spec.x += anchorShift.x;
+                spec.y += anchorShift.y;
                 // 種類が分からないイベントは**送らずに止める**。ここまでに送った分は
                 // 結果に残っているので、どこで止まったかは呼ぶ側から見える
                 Event e = BuildInputEvent(spec);
@@ -1235,6 +1243,16 @@ public static partial class UnibridgeTools
     private class WindowInputRequest
     {
         public WindowInputEvent[] events;
+        /// <summary>押そうとした部品（撮ったときの種類・文字・位置）。style が空なら無し</summary>
+        public WindowInputAnchor anchor;
+    }
+
+    [Serializable]
+    private class WindowInputAnchor
+    {
+        public string style;
+        public string text;
+        public float x, y, w, h;
     }
 
     [Serializable]

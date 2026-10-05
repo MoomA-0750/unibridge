@@ -150,6 +150,17 @@ export const editorWindowInputSchema = z.object({
     // 上限はUnity側と揃える（押し続けを1往復に詰め込ませない）
     .min(1)
     .max(64),
+  // 押そうとした部品。撮ったあとで配置が動いていたら、Unity 側が点をずらす
+  anchor: z
+    .object({
+      style: z.string().max(200),
+      text: z.string().max(2000),
+      x: z.number(),
+      y: z.number(),
+      w: z.number(),
+      h: z.number(),
+    })
+    .optional(),
   label: historyLabel,
 });
 

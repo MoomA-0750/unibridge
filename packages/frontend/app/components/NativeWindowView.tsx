@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   EditorWindowElement,
+  EditorWindowInputAnchor,
   EditorWindowInputEvent,
   EditorWindowShot,
 } from "@unibridge/shared";
@@ -55,6 +56,11 @@ function centerOf(e: EditorWindowElement) {
   return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
 }
 
+/** 押そうとした部品の目印。撮ったあとで配置が動いていたら Unity 側が点をずらす */
+function anchorOf(e: EditorWindowElement): EditorWindowInputAnchor {
+  return { style: e.style, text: e.text, x: e.x, y: e.y, w: e.w, h: e.h };
+}
+
 function click(e: EditorWindowElement): EditorWindowInputEvent[] {
   const at = centerOf(e);
   return [
@@ -94,7 +100,7 @@ function Region({
   element: EditorWindowElement;
   shot: EditorWindowShot;
   canPress: boolean;
-  onPress: (events: EditorWindowInputEvent[]) => void;
+  onPress: (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => void;
   box: React.CSSProperties;
 }) {
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -233,32 +239,39 @@ export function NativeWindowView({
   shot: EditorWindowShot;
   elements: EditorWindowElement[];
   canPress: boolean;
-  onPress: (events: EditorWindowInputEvent[]) => void;
+  onPress: (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => void;
 }) {
   const meta = shot.meta;
   const outerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
 
+  // ★ツールが窓の幅より広く組むことがある（FaceEmo は幅1000の窓に 1047 まで並べた）。
+  //   本物の窓なら広げれば見えるが、ここでは大きさを変えられないので、はみ出した部品まで
+  //   含めた広さで並べる。切ると右端の部品に届かなかった
+  //   見えている範囲（スクロールで切れた分を除く）で測る
+  const width = Math.max(meta?.width ?? 0, ...elements.map((e) => Math.min(e.x + e.w, e.cx + e.cw)));
+  const height = Math.max(meta?.height ?? 0, ...elements.map((e) => Math.min(e.y + e.h, e.cy + e.ch)));
+
   // 窓の大きさのまま並べ、パネルより広ければ縮める（絵の max-width:100% と同じ）
   useEffect(() => {
     const el = outerRef.current;
-    if (!el || !meta) return;
-    const update = () => setScale(Math.min(1, el.clientWidth / meta.width));
+    if (!el || !width) return;
+    const update = () => setScale(Math.min(1, el.clientWidth / width));
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [meta]);
+  }, [width]);
 
   if (!meta) return null;
 
   return (
-    <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: meta.height * scale }}>
+    <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: height * scale }}>
       <div
         className={styles.nativeWindow}
         style={{
-          width: meta.width,
-          height: meta.height,
+          width,
+          height,
           transform: `scale(${scale})`,
         }}
       >
@@ -283,7 +296,7 @@ export function NativeWindowView({
                   <TextInput
                     element={e}
                     disabled={!canPress}
-                    onCommit={(v) => onPress(typeInto(e, v))}
+                    onCommit={(v) => onPress(typeInto(e, v), anchorOf(e))}
                   />
                 </div>
               );
@@ -294,7 +307,7 @@ export function NativeWindowView({
                     type="checkbox"
                     checked={e.on}
                     disabled={!canPress}
-                    onChange={() => onPress(click(e))}
+                    onChange={() => onPress(click(e), anchorOf(e))}
                   />
                   {e.text && <span>{e.text}</span>}
                 </label>
@@ -306,14 +319,14 @@ export function NativeWindowView({
                     type="radio"
                     checked={e.on}
                     disabled={!canPress}
-                    onChange={() => onPress(click(e))}
+                    onChange={() => onPress(click(e), anchorOf(e))}
                   />
                   {e.text && <span>{e.text}</span>}
                 </label>
               );
             case "region":
               return (
-                <Region key={key} element={e} shot={shot} canPress={canPress} onPress={onPress} box={box} />
+                <Region key={key} element={e} shot={shot} canPress={canPress} onPress={(events) => onPress(events, anchorOf(e))} box={box} />
               );
             case "foldout":
               return (
@@ -323,7 +336,7 @@ export function NativeWindowView({
                   className={`${styles.nativeEl} ${styles.nativeFoldout}`}
                   style={box}
                   disabled={!canPress}
-                  onClick={() => onPress(click(e))}
+                  onClick={() => onPress(click(e), anchorOf(e))}
                 >
                   <span aria-hidden>{e.on ? "▾" : "▸"}</span> {e.text}
                 </button>
@@ -341,7 +354,7 @@ export function NativeWindowView({
                   } ${e.on ? styles.nativeOn : ""}`}
                   style={{ ...box, justifyContent: kind === "button" ? "center" : "space-between" }}
                   disabled={!canPress}
-                  onClick={() => onPress(click(e))}
+                  onClick={() => onPress(click(e), anchorOf(e))}
                 >
                   <span className={styles.nativeText}>{e.text}</span>
                   {kind === "popup" && <span aria-hidden>▾</span>}
@@ -355,7 +368,7 @@ export function NativeWindowView({
                   aria-hidden
                   className={styles.nativeEl}
                   style={{ ...box, ...pictureStyle(e, shot) }}
-                  onClick={() => canPress && onPress(click(e))}
+                  onClick={() => canPress && onPress(click(e), anchorOf(e))}
                 />
               );
             default:
@@ -370,7 +383,7 @@ export function NativeWindowView({
                     fontWeight: bold ? 600 : undefined,
                     whiteSpace: e.wordWrap ? "normal" : "nowrap",
                   }}
-                  onClick={() => canPress && onPress(click(e))}
+                  onClick={() => canPress && onPress(click(e), anchorOf(e))}
                 >
                   {e.text}
                 </span>

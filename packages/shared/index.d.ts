@@ -562,6 +562,12 @@ export type EditorWindowTargetResult = {
   selectionAfter: string;
 };
 
+/**
+ * 押そうとした部品（撮ったときの種類・文字・位置）。撮ったあとで配置が動いていたら、
+ * Unity 側が今の配置で同じ部品を探して押す点をずらす（仮の窓だけ）
+ */
+export type EditorWindowInputAnchor = Pick<EditorWindowElement, "style" | "text" | "x" | "y" | "w" | "h">;
+
 /** 送れる入力1件。座標は**窓ローカルの点**（画像ピクセル ÷ pixelsPerPoint） */
 export type EditorWindowInputEvent = {
   type:
