@@ -343,3 +343,23 @@ Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu
 
 残り（小さいもの）: 選択窓が小さい（200x390）／作ったばかりの窓が一瞬空に見える／開ける窓の型の一覧で
 同名の InspectorWindow が2つ並ぶ
+
+## Claude パネル（6段目、2026-10-06 夜中）
+
+開いている Unity プロジェクトについて、画面から Claude Code に聞く・頼む。claude -p（stream-json）を
+プロジェクトのフォルダで発言ごとに起動し、--resume で会話を続ける。Unity は unibridge の MCP サーバー
+（packages/backend/assistant/unibridge-mcp.mjs）越しにだけ触らせる（どれも操作履歴に載る）。
+
+確かめたこと（batch-flow）:
+- 「一番上の階層の GameObject を並べて」→ Hierarchy を読んで5つ答えた
+- 「Bra を表示して」→ Inspector を読んで m_IsActive を変え、保存。Hierarchy のチェックも自動で入った
+- 「3部品のマテリアル」→ Inspector を3回読んで答えた
+- 止める → 「止めました」、MCP のプロセスも残らない
+
+分かったこと:
+- ★Claude は道具を同時に何件も呼ぶ。Hierarchy・Inspector の控えは1つのファイルなので、並べると取り違える
+  （1件失敗した）。MCP の中で1つずつ動かすようにした。画面の Inspector と同時に読むと同じことが起きうるので、
+  読んだ Inspector の id が頼んだ物か確かめる
+- 止めると claude はシグナルを受けて自分で 143 で終わる（signal ではなく code で返る）
+- 利用者の Claude Code の設定（夜間の Stop hook など）は --setting-sources project で読ませない
+- Bra を有効にした直後に「未保存の変更あり」が出たが、MCP・API から直接では再現しなかった（原因未特定）
