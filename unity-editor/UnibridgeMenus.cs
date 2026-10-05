@@ -726,7 +726,7 @@ public static partial class UnibridgeTools
                 try { enabled = Menu.GetEnabled(menuPath); }
                 catch (Exception ex)
                 {
-                    throw new Exception($"{menuPath} の可否判定が失敗しました: {ex.Message}");
+                    throw new Exception($"Checking whether {menuPath} can run failed: {ex.Message}");
                 }
 
                 if (!enabled)
@@ -747,7 +747,7 @@ public static partial class UnibridgeTools
                         sceneDirty = EditorSceneManager.GetActiveScene().isDirty,
                         checkedStateReliable = MenuCheckedStateReliable(),
                         failureCode = "menu_disabled",
-                        failureMessage = $"{menuPath} は今の選択では実行できません",
+                        failureMessage = $"{menuPath} cannot run with the current selection",
                     });
                     Debug.LogWarning($"[UnibridgeTools] {menuPath} は今の選択では実行できません"
                                      + $"（対象: {(target != null ? target.name : "なし")}）");
@@ -887,7 +887,7 @@ public static partial class UnibridgeTools
                 result.ok = false;
                 result.returnValue = false;
                 result.failureCode = "menu_threw";
-                result.failureMessage = $"{menuPath} は実行の途中で失敗しました: {thrownMessage}";
+                result.failureMessage = $"{menuPath} failed partway: {thrownMessage}";
             }
             else if (!returnValue)
             {
@@ -895,7 +895,7 @@ public static partial class UnibridgeTools
                 // 中身が成功したかどうかは true でも分からないので、errors[] を見てもらう
                 result.ok = false;
                 result.failureCode = "menu_not_executed";
-                result.failureMessage = $"{menuPath} は実行されませんでした";
+                result.failureMessage = $"{menuPath} was not run";
             }
 
             WriteMenuRunResult(result);
@@ -967,7 +967,7 @@ public static partial class UnibridgeTools
                 mode = CurrentEditorMode(),
                 checkedStateReliable = MenuCheckedStateReliable(),
                 failureCode = "domain_reload",
-                failureMessage = $"{inFlight} の実行中にスクリプトの再読み込みが起きて中断されました",
+                failureMessage = $"A script reload interrupted {inFlight} while it was running",
             });
         }
         catch (Exception e)
