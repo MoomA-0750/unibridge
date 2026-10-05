@@ -391,6 +391,7 @@ async function daemonStatus(
   method: string | null;
   elapsedMs: number;
   dirtyScenes: string | null;
+  dirtyScenePaths: string[];
   inModal: boolean;
 } | null> {
   try {
@@ -401,6 +402,7 @@ async function daemonStatus(
       method?: string | null;
       elapsedMs?: number;
       dirtyScenes?: string | null;
+      dirtyScenePaths?: string | null;
       inModal?: boolean;
     }>(port, "/status", {}, timeoutMs);
     if (r.ok !== true || typeof r.lastTickAgoMs !== "number") return null;
@@ -410,6 +412,7 @@ async function daemonStatus(
       method: r.method ?? null,
       elapsedMs: r.elapsedMs ?? 0,
       dirtyScenes: r.dirtyScenes ?? null,
+      dirtyScenePaths: (r.dirtyScenePaths ?? "").split("\n").filter((p) => p !== ""),
       inModal: r.inModal === true,
     };
   } catch {
@@ -462,6 +465,19 @@ export async function getDaemonDirtyScenes(): Promise<string | null> {
   if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
   const st = await daemonStatus(daemon.port);
   return st?.dirtyScenes ?? null;
+}
+
+/**
+ * 未保存のシーンの名前とパス（常駐が動いていない・答えないときは null）。
+ * パスの無い（一度もファイルに保存していない）シーンは names にだけ入る
+ */
+export async function getDaemonDirtyScenesDetail(): Promise<{
+  names: string | null;
+  paths: string[];
+} | null> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
+  const st = await daemonStatus(daemon.port);
+  return st ? { names: st.dirtyScenes, paths: st.dirtyScenePaths } : null;
 }
 
 function clearFreezeTimer(): void {

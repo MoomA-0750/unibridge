@@ -3,7 +3,7 @@ import path from "path";
 import { config } from "../config.js";
 import { CodedError } from "../api-errors.js";
 import { runUnityJob } from "./process.js";
-import { requireWindowsUsable } from "./window-gate.js";
+import { requireWindowsUsable, throwIfNeedsGui } from "./window-gate.js";
 import type { OnLog } from "../logs/bus.js";
 import type { EditorWindowInputJobData } from "../jobs/types.js";
 
@@ -98,6 +98,7 @@ export async function runEditorWindowInput(
     if (e instanceof Error && e.message.includes("stale_generation:")) {
       throw new CodedError("editor_window_stale_generation", { windowId: data.windowId });
     }
+    throwIfNeedsGui(lines);
     throw e;
   } finally {
     try {

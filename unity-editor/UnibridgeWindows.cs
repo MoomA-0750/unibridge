@@ -134,8 +134,8 @@ public static partial class UnibridgeTools
         // batch では本物の窓を作らず、仮の窓（UnibridgeVirtualWindows.cs）で扱う
         string err = EnsureVirtualWindows();
         if (err == null) return true;
-        Debug.LogError($"{WindowTag} batchmodeの常駐ではEditorWindowを扱えません（{err}）"
-                       + "（GUIモードで起動し直してください）");
+        // 目印の "needs-gui" を backend が読み、画面が GUI モードへ切り替える（window-gate.ts）
+        Debug.LogError($"{WindowTag} needs-gui: batchmodeの常駐ではEditorWindowを扱えません（{err}）");
         return false;
     }
 

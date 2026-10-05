@@ -1107,12 +1107,15 @@ export const ja = {
     "比較する控えがありません（プロジェクトがgit管理外か、GUIで起動する前の状態を控えられませんでした）。書き換わっても気づく手段がない状態です",
   "editor_windows.gui_writes_other_project":
     "控えを取った時とは別のプロジェクトを開いています。比較できません",
-  "editor_windows.mode_batch": "通常のモードです。ツールの窓はこのまま開いて操作できます。うまく表示されない窓は、GUIモードで開き直すと扱えることがあります",
+  "editor_windows.mode_batch": "通常のモードです。ツールの窓はこのまま開いて操作できます。この方法で扱えない窓に当たったときは、自動でGUIモードに切り替えます",
   "editor_windows.mode_gui": "GUIモードです。窓を撮ったり押したりできます",
   "editor_windows.mode_to_gui": "GUIモードで開き直す",
   "editor_windows.mode_to_batch": "通常のモードに戻す",
-  "editor_windows.mode_switching": "切り替え中…",
+  "editor_windows.mode_switching_saving": "Unity をもう一方のモードで開き直しています（未保存のシーンは先に保存します）…",
+  "editor_windows.mode_save_label": "{name} を保存（モードを切り替える前）",
   "error.bad_unity_mode": "モードの指定が正しくありません",
+  "error.unity_mode_unsaved_scenes":
+    "未保存のシーンがあります（{scenes}）。切り替えると Unity を開き直すので、先に保存してください",
   "editor_windows.type_placeholder": "打つ文字（最後にクリックした所へ送ります）",
   "editor_windows.type_send": "打つ",
   "editor_windows.modal_open": "ツールが確認を求めて止まっています。下に出した窓で答えてください（答えるまでほかの操作は待たされます）",

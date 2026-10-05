@@ -23,3 +23,14 @@ export function requireWindowsUsable(): void {
     throw new CodedError("editor_window_unity_busy");
   }
 }
+
+/**
+ * batch の常駐が「仮の窓を使えない」と断ったか（Unity 側 `RequireWindowMode` の目印）。
+ * 断っていれば `editor_window_not_gui` にする。画面はこれを見て GUI モードへ切り替える
+ * （Unity は何もする前に断るので、切り替えてからやり直しても二重にはならない）
+ */
+export function throwIfNeedsGui(lines: string[]): void {
+  if (lines.some((l) => l.includes("[UnibridgeWindows] needs-gui:"))) {
+    throw new CodedError("editor_window_not_gui", { mode: "batch" });
+  }
+}

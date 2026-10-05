@@ -4,7 +4,7 @@ import path from "path";
 import { config } from "../config.js";
 import { apiError, CodedError } from "../api-errors.js";
 import { runUnityJob } from "../unity/process.js";
-import { requireWindowsUsable } from "../unity/window-gate.js";
+import { requireWindowsUsable, throwIfNeedsGui } from "../unity/window-gate.js";
 import { isDaemonInModal } from "../unity/daemon.js";
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { beginHistoryEntry, finishHistoryEntry } from "../history/store.js";
@@ -53,6 +53,11 @@ function readWindowJson(fileName: string) {
 
 /** 失敗の理由はUnityのログ行にしか無いことがある（menus と同じ扱い） */
 function failure(e: unknown, lines: string[]) {
+  try {
+    throwIfNeedsGui(lines);
+  } catch (gui) {
+    e = gui;
+  }
   if (e instanceof CodedError) return { status: 400 as const, body: e.body() };
   return {
     status: 500 as const,

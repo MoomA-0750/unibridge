@@ -24,13 +24,13 @@ import {
   setEditorWindowTarget,
   submitEditorWindowInputJob,
   fetchUnityStatus,
-  setUnityMode,
   submitEditorWindowModalInput,
   escapeUnityModal,
   ApiError,
 } from "@/lib/api";
 import { NativeWindowView } from "./NativeWindowView";
 import { awaitJobResult } from "@/lib/jobs";
+import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
@@ -112,74 +112,38 @@ function scrollBy(meta: EditorWindowCaptureMeta, dir: 1 | -1) {
 /**
  * 常駐のモードの切り替え口。
  *
- * 窓（FaceEmo など）はGUI常駐でしか撮れも押せもしないのに、これまでモードは
- * `.env` の `UNITY_DAEMON_MODE` でしか選べなかった。**画面しか触れない人には
- * 切り替える手段が無かった**ので、ここに置く。切り替えは一時的で保存しない
+ * 普段は batch のまま窓を扱える（仮の窓）。扱えない窓に当たったときは自動で GUI へ切り替える
+ * （下の `run`）。ここは手で切り替える口と、今どちらかの常設の表示。
+ * 切り替えは一時的で保存しない。**未保存のシーンは先に保存する**（lib/unity-mode.ts）
  */
 function DaemonModeBar({
-  onSwitched,
-  version,
+  mode,
+  switching,
+  onSwitch,
 }: {
-  onSwitched: () => void;
-  /**
-   * 窓の一覧を取り直すたびに増える。**そのたびにモードも取り直す**——
-   * backend が起動し直すと一時的な切り替えは `.env` の値に戻るので、
-   * 開いたままの画面が「GUIです」と言い続けることになる（実際になった）
-   */
-  version: number;
+  mode: "batch" | "gui" | null;
+  switching: boolean;
+  onSwitch: (next: "batch" | "gui") => void;
 }) {
   const t = useT();
-  const [mode, setMode] = useState<"batch" | "gui" | null>(null);
-  const [switching, setSwitching] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetchUnityStatus()
-      .then((s) => {
-        if (alive) setMode(s.wantedMode ?? s.mode ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [version]);
-
   if (mode === null) return null;
-
-  const switchTo = async (next: "batch" | "gui") => {
-    setSwitching(true);
-    setError(null);
-    try {
-      const res = await setUnityMode(next);
-      setMode(res.wantedMode);
-      onSwitched();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setSwitching(false);
-    }
-  };
-
   return (
-    <>
-      <p className={mode === "gui" ? styles.inspectorNotice : styles.inspectorNoticeWarn}>
-        {mode === "gui" ? t("editor_windows.mode_gui") : t("editor_windows.mode_batch")}{" "}
+    <p className={mode === "gui" ? styles.inspectorNoticeWarn : styles.inspectorNotice}>
+      {switching
+        ? t("editor_windows.mode_switching_saving")
+        : mode === "gui"
+          ? t("editor_windows.mode_gui")
+          : t("editor_windows.mode_batch")}{" "}
+      {!switching && (
         <button
           type="button"
           className={styles.inspectorMinorButton}
-          disabled={switching}
-          onClick={() => void switchTo(mode === "gui" ? "batch" : "gui")}
+          onClick={() => onSwitch(mode === "gui" ? "batch" : "gui")}
         >
-          {switching
-            ? t("editor_windows.mode_switching")
-            : mode === "gui"
-              ? t("editor_windows.mode_to_batch")
-              : t("editor_windows.mode_to_gui")}
+          {mode === "gui" ? t("editor_windows.mode_to_batch") : t("editor_windows.mode_to_gui")}
         </button>
-      </p>
-      {error !== null && <ErrorNotice error={error} />}
-    </>
+      )}
+    </p>
   );
 }
 
@@ -309,6 +273,54 @@ export function EditorWindowsPanel() {
     });
   }, []);
 
+  /** 次に起動するときのモード。窓の一覧を取り直すたびに取り直す（backend が起動し直すと戻る） */
+  const [mode, setMode] = useState<"batch" | "gui" | null>(null);
+  const [switching, setSwitching] = useState(false);
+  /** 自動で GUI へ切り替えるのは1回だけ（切り替えても扱えなければ、そのまま失敗を出す） */
+  const autoSwitchedRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetchUnityStatus()
+      .then((s) => {
+        if (alive) setMode(s.wantedMode ?? s.mode ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [windowsVersion]);
+
+  /**
+   * モードを切り替えて、窓の一覧を取り直す。切り替えると常駐が起動し直し、開いていた窓は
+   * 消えるので、撮っていた絵も捨てる
+   */
+  const switchMode = useCallback(
+    async (next: "batch" | "gui") => {
+      setSwitching(true);
+      setError(null);
+      try {
+        const res = await switchUnityModeSaving(next, (scenePath) =>
+          t("editor_windows.mode_save_label", {
+            name: scenePath.replace(/^.*\//, "").replace(/\.unity$/, ""),
+          }),
+        );
+        setMode(res.wantedMode);
+        // 常駐が入れ替わるので、前の窓はもう無い。取り直せるまで一覧を空にする
+        setSelected(null);
+        replaceShot(null);
+        setWindows(null);
+        setWindows(await fetchEditorWindows());
+        setWindowsVersion((v) => v + 1);
+      } catch (e) {
+        setError(e);
+      } finally {
+        setSwitching(false);
+      }
+    },
+    [t, replaceShot],
+  );
+
   /** どの操作もUnityを起こすので、走っている間は他を押させない */
   const run = useCallback(
     async (what: string, fn: () => Promise<void>) => {
@@ -317,12 +329,24 @@ export function EditorWindowsPanel() {
       try {
         await fn();
       } catch (e) {
+        // ★batch の常駐が「この窓は扱えない」と断ったら、GUI へ切り替える（未保存のシーンは
+        //   保存してから）。Unity は何もする前に断るので、切り替えてもう一度やっても二重にならない。
+        //   切り替えたあとは窓の一覧からやり直してもらう（窓の id は変わる）
+        if (
+          e instanceof ApiError &&
+          e.code === "editor_window_not_gui" &&
+          !autoSwitchedRef.current
+        ) {
+          autoSwitchedRef.current = true;
+          await switchMode("gui");
+          return;
+        }
         setError(e);
       } finally {
         setBusy(null);
       }
     },
-    [],
+    [switchMode],
   );
 
   const loadWindows = useCallback(
@@ -333,9 +357,13 @@ export function EditorWindowsPanel() {
           setNotGui(false);
           setWindows(await fetchEditorWindows());
         } catch (e) {
-          // GUIでないことは上のモードの欄が言っている。**同じことを赤い事故として
-          // 重ねて出さない**（開いた瞬間に「API error 400」が出ていた）
-          if (e instanceof ApiError && e.code === "editor_window_not_gui") {
+          // 自動の切り替えをもう使ったあとなら、GUIでないことは上のモードの欄が言っている。
+          // **同じことを赤い事故として重ねて出さない**（開いた瞬間に「API error 400」が出ていた）
+          if (
+            e instanceof ApiError &&
+            e.code === "editor_window_not_gui" &&
+            autoSwitchedRef.current
+          ) {
             setWindows(null);
             setNotGui(true);
             return;
@@ -645,7 +673,11 @@ export function EditorWindowsPanel() {
         </button>
       </div>
 
-      <DaemonModeBar onSwitched={() => void loadWindows()} version={windowsVersion} />
+      <DaemonModeBar
+        mode={mode}
+        switching={switching}
+        onSwitch={(next) => void run("mode", () => switchMode(next))}
+      />
 
       {error !== null && <ErrorNotice error={error} onRetry={loadWindows} />}
 
@@ -654,6 +686,7 @@ export function EditorWindowsPanel() {
           書き換わりうる（F28-8）。文章だけでは弱いので、
           「GUIで起こす直前のgit statusとの差」を出せるようにしてある
       ------------------------------------------------------------------- */}
+      {mode === "gui" && (
       <p className={styles.inspectorNotice}>
         {t("editor_windows.gui_writes_intro")}{" "}
         <button
@@ -665,6 +698,7 @@ export function EditorWindowsPanel() {
           {t("editor_windows.gui_writes_check")}
         </button>
       </p>
+      )}
 
       {writes !== null && (
         <p
@@ -716,9 +750,10 @@ export function EditorWindowsPanel() {
               </span>
               <span className={styles.menuItemBadges}>
                 {/* **撮れるかどうかは親で決まる。** 出さないと理由が分からない */}
-                <span className={w.capturable ? styles.menuBadge : styles.menuBadgeWarn}>
-                  {w.parentKind}
-                </span>
+                {/* 撮れない窓だけ。撮れる窓の親の種類（仮の窓など）は裏の事情なので出さない */}
+                {!w.capturable && (
+                  <span className={styles.menuBadgeWarn}>{w.parentKind}</span>
+                )}
                 <span className={styles.menuBadge}>id {w.id}</span>
               </span>
             </div>
@@ -924,6 +959,8 @@ export function EditorWindowsPanel() {
                     const at = keyPoint(shot.meta!);
                     void press([
                       { type: "KeyDown", ...at, key },
+                      // 本物の Enter と同じく文字の '\n' も送る（NativeWindowView の typeInto と同じ理由）
+                      ...(key === "Return" ? [{ type: "KeyDown" as const, ...at, character: "\n" }] : []),
                       { type: "KeyUp", ...at, key },
                     ]);
                   }}

@@ -21,6 +21,15 @@ const nextConfig: NextConfig = {
    * 「スマホ自身の3001番」を指してしまい繋がらない。リライトなら
    * localhost / LAN / Tailscale のどこから開いても同じ設定で動く。
    */
+  experimental: {
+    /**
+     * ★中継は既定で30秒しか待たず、Unity の起動を挟む同期の要求（窓の一覧・撮影）が
+     *   "socket hang up" で切れていた（GUI モードへ切り替えた直後の一覧で起きた）。
+     *   backend 側の常駐への要求の上限（11分）に起動の時間を足した長さまで待つ
+     */
+    proxyTimeout: 15 * 60 * 1000,
+  },
+
   async rewrites() {
     return [
       {

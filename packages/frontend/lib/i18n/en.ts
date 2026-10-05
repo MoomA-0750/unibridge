@@ -1053,12 +1053,15 @@ export const en: Record<keyof typeof ja, string> = {
     "There is no snapshot to compare against (the project is not under git, or the pre-launch state could not be recorded). Nothing here can tell you if a file was rewritten.",
   "editor_windows.gui_writes_other_project":
     "A different project is open than the one the snapshot was taken for. No comparison is possible.",
-  "editor_windows.mode_batch": "Normal mode. Tool windows can be opened and used as they are. If a window does not show up correctly, reopening Unity in GUI mode may help",
+  "editor_windows.mode_batch": "Normal mode. Tool windows can be opened and used as they are. If a window cannot be handled this way, Unity switches to GUI mode on its own",
   "editor_windows.mode_gui": "GUI mode. You can capture and click windows",
   "editor_windows.mode_to_gui": "Reopen in GUI mode",
   "editor_windows.mode_to_batch": "Back to the normal mode",
-  "editor_windows.mode_switching": "Switching…",
+  "editor_windows.mode_switching_saving": "Reopening Unity in the other mode (scenes with unsaved changes are saved first)…",
+  "editor_windows.mode_save_label": "Save {name} (before switching the mode)",
   "error.bad_unity_mode": "The mode is not valid",
+  "error.unity_mode_unsaved_scenes":
+    "Save the scenes with unsaved changes before switching ({scenes}). Switching reopens Unity and the changes would be lost",
   "editor_windows.type_placeholder": "Text to type (sent where you last clicked)",
   "editor_windows.type_send": "Type",
   "editor_windows.modal_open": "The tool is waiting for an answer. Answer in the window shown below (other operations wait until you do)",

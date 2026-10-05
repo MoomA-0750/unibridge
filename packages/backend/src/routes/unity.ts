@@ -3,7 +3,7 @@ import path from "path";
 import { config } from "../config.js";
 import {
   escapeDaemonModal,
-  getDaemonDirtyScenes,
+  getDaemonDirtyScenesDetail,
   getDaemonStatus,
   getWantedMode,
   isDaemonInModal,
@@ -23,6 +23,7 @@ export const unityRouter = new Hono();
 // ---------------------------------------------------------------------------
 unityRouter.get("/status", async (c) => {
   const status = getDaemonStatus();
+  const dirty = status.state === "running" ? await getDaemonDirtyScenesDetail() : null;
 
   // 常駐を使わない使い捨ての起動（FBX・unitypackageのインポート）も
   // ユーザーから見れば「Unityが動いている」なので拾う
@@ -43,7 +44,9 @@ unityRouter.get("/status", async (c) => {
     // batch でも起きる（仮の窓のモーダル・横取りした DisplayDialog）
     inModal: status.state === "running" ? await isDaemonInModal() : false,
     // 未保存の変更を抱えているシーン（カンマ区切りの名前）。常駐が終わると捨てられる
-    dirtyScenes: status.state === "running" ? await getDaemonDirtyScenes() : null,
+    dirtyScenes: dirty?.names ?? null,
+    // 同じくパス（モードを切り替える前に画面から保存するため）。保存したことの無いシーンは入らない
+    dirtyScenePaths: dirty?.paths ?? [],
   });
 });
 
@@ -81,6 +84,12 @@ unityRouter.post("/mode", async (c) => {
   //   （実際になった）。上書きは先に入れ、走っているものは止めない——
   //   次の要求で `ensureDaemon` がモードの食い違いを見て起動し直す
   if (getWantedMode() !== body.mode) {
+    // ★切り替えると常駐を止めるので、未保存のシーンがあれば**断る**（変更が黙って消えていた）。
+    //   画面は保存してから（履歴に控えを取って）呼び直す（lib/unity-mode.ts）
+    const dirty = await getDaemonDirtyScenesDetail();
+    if (dirty?.names) {
+      return c.json(apiError("unity_mode_unsaved_scenes", { scenes: dirty.names }), 409);
+    }
     setModeOverride(body.mode);
     const counts = await unityQueue.getJobCounts("active");
     if ((counts.active ?? 0) === 0) {
