@@ -33,12 +33,15 @@ import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import {
   notifyUnityContentChanged,
+  onUnityWindowChanged,
   onUnityInspectorRequested,
   takeUnityInspectorRequest,
   type UnityInspectorRequest,
 } from "@/lib/events";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useHierarchy } from "../context/HierarchyContext";
+import { usePanelHost } from "../context/PanelHostContext";
+import { unityWindowTitle } from "@/lib/unity-windows";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -190,8 +193,29 @@ async function captureSettled(id: number): Promise<EditorWindowShot> {
   return shot;
 }
 
-export function EditorWindowsPanel() {
+/**
+ * 押した結果ほかの窓が開いたとき、同じタブの中に出す（閉じたら元の窓に戻る）型。
+ * 選択式の欄のメニューと ◉ の選択窓。それ以外の窓は、窓の名前のタブで開く
+ */
+const INLINE_WINDOW_TYPES = new Set(["UnibridgeMenuWindow", "UnityEditor.ObjectSelector"]);
+
+export function EditorWindowsPanel({
+  fixedWindowId,
+  onWindowGone,
+  onTitle,
+}: {
+  /** 1つの窓だけを出す（窓の名前のタブ）。省くと窓の一覧と型の一覧も出す */
+  fixedWindowId?: number;
+  /** その窓が無くなった（閉じた・Unity が入れ替わった） */
+  onWindowGone?: () => void;
+  /** 窓の名前が分かった（タブの題にする） */
+  onTitle?: (title: string) => void;
+} = {}) {
   const t = useT();
+  const fixed = fixedWindowId !== undefined;
+  const panelHostForTabs = usePanelHost();
+  /** 1つの窓のタブで、その窓がもう無い */
+  const [gone, setGone] = useState(false);
 
   const [types, setTypes] = useState<EditorWindowTypeCatalog | null>(null);
   const [windows, setWindows] = useState<EditorWindowCatalog | null>(null);
@@ -364,6 +388,8 @@ export function EditorWindowsPanel() {
         daemonKeyRef.current = key;
         if (prev === undefined || prev === key) return;
         if (prev !== null) {
+          // 1つの窓のタブは、窓ごと無くなった（id は入れ替わった Unity では別物）
+          setGone(true);
           setSelected(null);
           replaceShot(null);
           // 空にする（null だと「読み込み中」のまま止まって見える）。開き直したら Reload で取り直す
@@ -446,15 +472,11 @@ export function EditorWindowsPanel() {
     (type: EditorWindowTypeEntry) =>
       run("open", async () => {
         const entry = await openEditorWindow({ type: type.type, width: 460, height: 780 });
-        setSelected({ id: entry.id, generation: entry.generation });
-        replaceShot(null);
         setWindows(await fetchEditorWindows());
-        // 開いたらすぐ見せる（開いたあと、もう1回「撮る」を押させていた）
-        const next = await captureSettled(entry.id);
-        setSelected({ id: entry.id, generation: next.meta?.generation ?? entry.generation });
-        replaceShot(next);
+        // 開いた窓は、窓の名前のタブで出す（Unity と同じく別の窓として並ぶ）
+        panelHostForTabs?.openUnityWindow(entry.id, unityWindowTitle(entry));
       }),
-    [run, replaceShot],
+    [run, panelHostForTabs],
   );
 
   const capture = useCallback(
@@ -554,13 +576,49 @@ export function EditorWindowsPanel() {
   );
 
   useEffect(() => {
+    // 1つの窓のタブは頼みを受け取らない（受け取るのは窓の一覧のパネルだけ）
+    if (fixed) return;
     const take = () => {
       const req = takeUnityInspectorRequest();
       if (req) void openInspectorFor(req);
     };
     take();
     return onUnityInspectorRequested(take);
-  }, [openInspectorFor]);
+  }, [openInspectorFor, fixed]);
+
+  // 1つの窓のタブ: 外から中身が変わった（Inspector の対象を合わせ直した等）ら撮り直す
+  useEffect(() => {
+    if (fixedWindowId === undefined) return;
+    return onUnityWindowChanged((id) => {
+      if (id !== fixedWindowId) return;
+      void run("capture", async () => {
+        const next = await captureSettled(id);
+        setSelected({ id, generation: next.meta?.generation ?? "" });
+        replaceShot(next);
+      });
+    });
+  }, [fixedWindowId, run, replaceShot]);
+
+  // 1つの窓のタブ: 開いたらその窓を撮る。もう無ければ、そう言う
+  useEffect(() => {
+    if (fixedWindowId === undefined) return;
+    const timer = window.setTimeout(() => void run("capture", async () => {
+      const list = await fetchEditorWindows();
+      setWindows(list);
+      const w = list.items.find((i) => i.id === fixedWindowId && i.capturable);
+      if (!w) {
+        setGone(true);
+        return;
+      }
+      onTitle?.(w.title || w.type.split(".").pop() || w.type);
+      const next = await captureSettled(w.id);
+      setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
+      replaceShot(next);
+    }), 0);
+    return () => window.clearTimeout(timer);
+    // 開いたときに1回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixedWindowId]);
 
   /**
    * 押す。**押したら撮り直す**（押した結果を見るまでが1操作）。
@@ -590,7 +648,15 @@ export function EditorWindowsPanel() {
           // 閉じた窓を一覧に残さない（止まっていなくても取り直す）
           const list = await fetchEditorWindows();
           setWindows(list);
-          if (!st.inModal) return;
+          if (!st.inModal) {
+            // ダイアログが全部閉じた。1つの窓のタブなら、元の窓を撮り直す
+            const own = fixed ? list.items.find((w) => w.id === fixedWindowId && w.capturable) : undefined;
+            if (own) {
+              setSelected({ id: own.id, generation: own.generation });
+              replaceShot(await captureEditorWindow(own.id));
+            }
+            return;
+          }
           // 閉じた窓は候補から外す（題名の控えも消す）
           modalBeforeRef.current?.titles.delete(meta.id);
           const { dialog, stuck } = pickDialog(list);
@@ -609,7 +675,7 @@ export function EditorWindowsPanel() {
         setError(e);
       }
     },
-    [replaceShot],
+    [replaceShot, fixed, fixedWindowId],
   );
 
   /**
@@ -699,12 +765,28 @@ export function EditorWindowsPanel() {
           }
           setSelected(null);
           replaceShot(null);
+          // 1つの窓のタブで、その窓自身が閉じた（ツールの「閉じる」ボタンなど）。タブも閉じる
+          if (fixed && meta.id === fixedWindowId) {
+            setGone(true);
+            onWindowGone?.();
+          }
           return;
         }
 
         // ★押した結果**1つだけ窓が開いた**ら（選択式の欄のメニュー・◉ の選択窓）、そのまま
         //   撮って出す。一覧から探して撮り直さないと、何が起きたのか分からなかった
         const opened = (result?.opened ?? []).filter((w) => w.capturable);
+        // ★1つの窓のタブでは、メニューや選択窓でない窓は、その窓の名前のタブで開く
+        //   （Unity と同じく、別の窓として並ぶ）
+        const asTabs = fixed ? opened.filter((w) => !INLINE_WINDOW_TYPES.has(w.type)) : [];
+        if (asTabs.length > 0) {
+          for (const w of asTabs) {
+            panelHostForTabs?.openUnityWindow(w.id, w.title || w.type.split(".").pop() || w.type);
+          }
+          setWindows(await fetchEditorWindows());
+          replaceShot(await captureEditorWindow(meta.id));
+          return;
+        }
         if (opened.length === 1) {
           returnToRef.current = meta.id;
           setWindows(await fetchEditorWindows());
@@ -722,7 +804,7 @@ export function EditorWindowsPanel() {
         }
       });
     },
-    [run, replaceShot, pressModal, watchForModal],
+    [run, replaceShot, pressModal, watchForModal, fixed, fixedWindowId, onWindowGone, panelHostForTabs],
   );
 
   /**
@@ -777,8 +859,63 @@ export function EditorWindowsPanel() {
     );
   });
 
+  // 1つの窓のタブで、その窓がもう無い（閉じた・Unity が入れ替わった）
+  if (fixed && gone) {
+    return (
+      <div className={styles.dockPanelBody}>
+        <p className={styles.muted}>{t("editor_windows.window_gone")}</p>
+        <button type="button" className={styles.inspectorMinorButton} onClick={() => onWindowGone?.()}>
+          {t("editor_windows.close_tab")}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.dockPanelBody}>
+      {fixed ? (
+        // 1つの窓のタブ: 撮り直す・（Inspector なら）選んでいる物に合わせる・窓を閉じる
+        <div className={styles.menuHead}>
+          {error !== null && <ErrorNotice error={error} />}
+          {(() => {
+            const w = windows?.items.find((i) => i.id === fixedWindowId);
+            if (!w) return null;
+            return (
+              <span className={styles.menuItemBadges}>
+                <button type="button" className={styles.inspectorMinorButton} onClick={() => capture(w)} disabled={busy !== null && !modal}>
+                  {t("editor_windows.refresh")}
+                </button>
+                {w.type === "UnityEditor.InspectorWindow" && (
+                  <button
+                    type="button"
+                    className={styles.inspectorMinorButton}
+                    onClick={() => pin(w, selectedNode?.id)}
+                    disabled={busy !== null || !selectedNode}
+                    title={selectedNode ? undefined : t("editor_windows.target_none")}
+                  >
+                    {t("editor_windows.target")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={styles.inspectorMinorButton}
+                  onClick={() =>
+                    void run("close", async () => {
+                      await closeEditorWindow(w.id);
+                      setGone(true);
+                      onWindowGone?.();
+                    })
+                  }
+                  disabled={busy !== null}
+                >
+                  {t("common.close")}
+                </button>
+              </span>
+            );
+          })()}
+        </div>
+      ) : (
+        <>
       <div className={styles.menuHead}>
         <span className={styles.muted}>
           {windows
@@ -916,6 +1053,9 @@ export function EditorWindowsPanel() {
           </li>
         ))}
       </ul>
+
+        </>
+      )}
 
       {/* ------------------------------------------------------------------
           撮れた絵
@@ -1169,6 +1309,8 @@ export function EditorWindowsPanel() {
         </div>
       )}
 
+      {!fixed && (
+        <>
       {/* ------------------------------------------------------------------
           開ける型
           **一覧は自動では取りに行かない**（Unityを起こすうえ、何百件もある）
@@ -1221,6 +1363,8 @@ export function EditorWindowsPanel() {
           </ul>
           {/* **同じ型を2回開けば窓が2枚できる**（重複排除が無い）ことを言っておく */}
           <p className={styles.previewHint}>{t("editor_windows.open_note")}</p>
+        </>
+      )}
         </>
       )}
     </div>

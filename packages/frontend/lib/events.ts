@@ -123,3 +123,19 @@ export function onUnityContentChanged(handler: () => void): () => void {
   window.addEventListener(UNITY_CONTENT_CHANGED, handler);
   return () => window.removeEventListener(UNITY_CONTENT_CHANGED, handler);
 }
+
+/**
+ * Unity の窓の中身が、そのタブの外から変わった（Inspector の対象を合わせ直した等）。
+ * その窓のタブが撮り直す
+ */
+export const UNITY_WINDOW_CHANGED = "unibridge:unity-window-changed";
+
+export function notifyUnityWindowChanged(windowId: number): void {
+  window.dispatchEvent(new CustomEvent(UNITY_WINDOW_CHANGED, { detail: windowId }));
+}
+
+export function onUnityWindowChanged(handler: (windowId: number) => void): () => void {
+  const listener = (e: Event) => handler((e as CustomEvent<number>).detail);
+  window.addEventListener(UNITY_WINDOW_CHANGED, listener);
+  return () => window.removeEventListener(UNITY_WINDOW_CHANGED, listener);
+}

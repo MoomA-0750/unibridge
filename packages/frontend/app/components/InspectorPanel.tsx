@@ -1,7 +1,7 @@
 "use client";
 
 import { usePanelHost } from "../context/PanelHostContext";
-import { requestUnityInspector } from "@/lib/events";
+import { openUnityInspectorFor } from "@/lib/unity-windows";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AssetCandidateGroup,
@@ -665,9 +665,22 @@ function InspectorView({
 }) {
   const t = useT();
   const panelHost = usePanelHost();
+  const [openingInUnity, setOpeningInUnity] = useState(false);
+  const [openInUnityError, setOpenInUnityError] = useState<unknown>(null);
+  /** Unity の Inspector を、窓の名前（Inspector）のタブで開く */
   const openInUnity = () => {
-    requestUnityInspector({ targetId: detail.id, name: detail.name });
-    panelHost?.showPanel("editorWindows");
+    setOpeningInUnity(true);
+    setOpenInUnityError(null);
+    void (async () => {
+      try {
+        const w = await openUnityInspectorFor(detail.id);
+        panelHost?.openUnityWindow(w.id, w.title);
+      } catch (e) {
+        setOpenInUnityError(e);
+      } finally {
+        setOpeningInUnity(false);
+      }
+    })();
   };
   // 開いている配列のキー（`${componentIndex}:${path}`）。
   // 既定は閉じた状態。BlendShapeWeightは数百件あるため開きっぱなしだと実用にならない
@@ -763,11 +776,12 @@ function InspectorView({
         <p className={styles.inspectorTitle}>{detail.name}</p>
         {/* ツールが独自に描く画面（ボタンなど）は、ここでは出せない。Unity の Inspector へ案内する */}
         {panelHost?.ready && (
-          <button type="button" className={styles.inspectorMinorButton} onClick={openInUnity}>
+          <button type="button" className={styles.inspectorMinorButton} onClick={openInUnity} disabled={openingInUnity}>
             {t("inspector.open_in_unity")}
           </button>
         )}
       </div>
+      {openInUnityError ? <ErrorNotice error={openInUnityError} /> : null}
       {/* GameObject自身の欄（有効/無効・名前）。元の服を隠すのに使う。
           コンポーネントではないので見出しも削除ボタンも付けない */}
       {detail.gameObject && detail.gameObject.properties.length > 0 && (
@@ -811,7 +825,7 @@ function InspectorView({
           {comp.properties.length === 0 && panelHost?.ready && (
             <p className={styles.inspectorOwnScreen}>
               {t("inspector.own_screen")}{" "}
-              <button type="button" className={styles.inspectorMinorButton} onClick={openInUnity}>
+              <button type="button" className={styles.inspectorMinorButton} onClick={openInUnity} disabled={openingInUnity}>
                 {t("inspector.open_in_unity")}
               </button>
             </p>

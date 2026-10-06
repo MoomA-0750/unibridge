@@ -232,6 +232,27 @@ function AssistantDockPanel() {
   return <AssistantPanel key={current.id} />;
 }
 
+/**
+ * Unity の窓1つ（タブの題は窓の名前）。どの窓かは params.windowId。
+ * 窓が閉じられたら、タブも閉じる
+ */
+function UnityWindowDockPanel(props: IDockviewPanelProps) {
+  const { current } = useProjectContext();
+  const { api, params } = props;
+  const windowId = typeof params.windowId === "number" ? params.windowId : null;
+  if (!current || windowId === null) return <PlaceholderBody />;
+  return (
+    <EditorWindowsPanel
+      key={`${current.id}:${windowId}`}
+      fixedWindowId={windowId}
+      onWindowGone={() => api.close()}
+      onTitle={(title) => {
+        if (title && api.title !== title) api.setTitle(title);
+      }}
+    />
+  );
+}
+
 export const panelComponents = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -248,6 +269,7 @@ export const panelComponents = {
   settings: SettingsDockPanel,
   logs: LogsDockPanel,
   assistant: AssistantDockPanel,
+  unityWindow: UnityWindowDockPanel,
 };
 
 export type PanelId = keyof typeof panelComponents;
@@ -352,6 +374,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
       <path d="M2 5.5h12" />
       <rect x="4.5" y="7.5" width="7" height="4" rx="0.8" />
+    </>
+  ),
+  // 窓（Unity の窓1つ）
+  unityWindow: (
+    <>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M2 5.5h12" />
     </>
   ),
   // 上向き矢印（アップロード）

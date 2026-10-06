@@ -47,6 +47,8 @@ export const en: Record<keyof typeof ja, string> = {
   "menubar.window.rebuild": "Reload Menus",
   "menubar.confirm_again": "\"{name}\" entered Play Mode last time. Choose it again to run it.",
   "menubar.close_result": "Close",
+  "editor_windows.window_gone": "This window has been closed in Unity.",
+  "editor_windows.close_tab": "Close this tab",
   "panel.assistant": "Claude",
   "assistant.empty": "Ask Claude about this Unity project, or ask it to do something. Changes it makes are recorded in History, so you can undo them there.",
   "assistant.example1": "What is on the avatar right now? List the outfit parts.",
@@ -1081,7 +1083,8 @@ export const en: Record<keyof typeof ja, string> = {
 
   // --- Menu items (L2) ---
   "panel.menus": "Menus",
-  "panel.editorWindows": "Unity windows",
+  "panel.editorWindows": "Window List",
+  "panel.unityWindow": "Window",
   "panel.toolAdapters": "Recipes",
   "editor_windows.count": "{count} window(s) open",
   "editor_windows.refresh": "Reload",

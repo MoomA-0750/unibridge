@@ -290,6 +290,25 @@ export function DockviewShell({
           const open = api.panels.find((p) => (p.params as { type?: string } | undefined)?.type === type);
           (open ?? addPanelOfType(api, type)).api.setActive();
         },
+        openUnityWindow: (windowId: number, title: string) => {
+          if (apiRef.current !== api) return;
+          const open = api.panels.find(
+            (p) => (p.params as { windowId?: number } | undefined)?.windowId === windowId,
+          );
+          if (open) {
+            open.api.setActive();
+            return;
+          }
+          api
+            .addPanel({
+              id: nextPanelId(api, "unityWindow"),
+              component: "unityWindow",
+              tabComponent: "panelTab",
+              title,
+              params: { type: "unityWindow", windowId },
+            })
+            .api.setActive();
+        },
         getLayout: () => (apiRef.current === api ? api.toJSON() : null),
         applyLayout: (grid: unknown) => applySavedLayout(api, grid),
         resetLayout: () => applyLayoutForWidth(true),

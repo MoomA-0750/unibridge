@@ -57,6 +57,8 @@ export const ja = {
   "menubar.window.rebuild": "メニューを読み直す",
   "menubar.confirm_again": "「{name}」は前回 Play Mode に入りました。実行するなら、もう一度選んでください。",
   "menubar.close_result": "閉じる",
+  "editor_windows.window_gone": "この窓は Unity で閉じられました。",
+  "editor_windows.close_tab": "このタブを閉じる",
   "panel.assistant": "Claude",
   "assistant.empty": "この Unity プロジェクトについて Claude に聞いたり、作業を頼んだりできます。Claude が変えたことは History に残るので、そこから戻せます。",
   "assistant.example1": "いまアバターに何が着ている？衣装の部品を並べて",
@@ -1136,7 +1138,8 @@ export const ja = {
 
   // --- メニュー項目（L2） ---
   "panel.menus": "メニュー",
-  "panel.editorWindows": "Unityの窓",
+  "panel.editorWindows": "窓の一覧",
+  "panel.unityWindow": "窓",
   "panel.toolAdapters": "レシピ",
   "editor_windows.count": "開いている窓 {count}件",
   "editor_windows.refresh": "取り直す",

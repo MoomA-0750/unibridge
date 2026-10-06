@@ -19,6 +19,11 @@ export type PanelActions = {
   addPanel: (type: PanelId) => void;
   /** その種類が開いていれば前に出す。無ければ1枚足す（パネルから別のパネルへ案内するとき） */
   showPanel: (type: PanelId) => void;
+  /**
+   * Unity の窓を、窓の名前のタブとして開く。同じ窓のタブがあれば前に出す。
+   * 保存したレイアウトに名前が残るが、窓の名前は Unity が付けたもので言語に依らない
+   */
+  openUnityWindow: (windowId: number, title: string) => void;
   /** 今の並びを取り出す（dockviewの `toJSON()`）。取れなければ null */
   getLayout: () => unknown | null;
   /** 保存した並びを当てる。**当てられないものは例外**（理由を画面に出す） */
@@ -77,6 +82,10 @@ export function PanelHostProvider({
     actionsRef.current?.showPanel(type);
   }, []);
 
+  const openUnityWindow = useCallback((windowId: number, title: string) => {
+    actionsRef.current?.openUnityWindow(windowId, title);
+  }, []);
+
   const getLayout = useCallback(() => actionsRef.current?.getLayout() ?? null, []);
 
   const applyLayout = useCallback((grid: unknown) => {
@@ -92,8 +101,8 @@ export function PanelHostProvider({
   }, []);
 
   const value = useMemo<PanelHost>(
-    () => ({ panels, scope, addPanel, showPanel, getLayout, applyLayout, resetLayout, ready }),
-    [panels, scope, addPanel, showPanel, getLayout, applyLayout, resetLayout, ready]
+    () => ({ panels, scope, addPanel, showPanel, openUnityWindow, getLayout, applyLayout, resetLayout, ready }),
+    [panels, scope, addPanel, showPanel, openUnityWindow, getLayout, applyLayout, resetLayout, ready]
   );
 
   return (

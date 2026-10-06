@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { MenuItemEntry } from "@unibridge/shared";
-import { submitSceneSaveJob } from "@/lib/api";
+import { fetchEditorWindows, submitSceneSaveJob } from "@/lib/api";
+import { unityWindowTitle } from "@/lib/unity-windows";
 import { awaitJobDone } from "@/lib/jobs";
 import type { MessageKey } from "@/lib/i18n";
 import { useHierarchy } from "../context/HierarchyContext";
@@ -284,7 +285,25 @@ export function MenuBar() {
     setArmed(null);
     setNotice(null);
     setOpenTop(null);
-    void runItem(entry);
+    void (async () => {
+      // ★実行して開いた窓は、窓の名前のタブで出す（Window の項目でツールの窓を開くなど）
+      let before = new Set<number>();
+      try {
+        before = new Set((await fetchEditorWindows()).items.map((w) => w.id));
+      } catch {
+        // 窓の一覧が取れなくても実行はする
+      }
+      await runItem(entry);
+      try {
+        const after = await fetchEditorWindows();
+        for (const w of after.items) {
+          if (before.has(w.id) || !w.capturable || w.type === "UnibridgeMenuWindow") continue;
+          panelHost?.openUnityWindow(w.id, unityWindowTitle(w));
+        }
+      } catch {
+        // 取れなければ、窓の一覧のパネルから開ける
+      }
+    })();
   };
 
   return (
