@@ -1457,3 +1457,15 @@ export function cancelAssistant(): Promise<{ cancelled: boolean }> {
 export function resetAssistant(): Promise<{ ok: boolean }> {
   return request("/api/assistant/reset", { method: "POST" });
 }
+
+/** Claude Code の許可モード（backend の ASSISTANT_MODES と同じ並び） */
+export const ASSISTANT_MODES = ["manual", "acceptEdits", "auto", "plan"] as const;
+export type AssistantMode = (typeof ASSISTANT_MODES)[number];
+
+/** 許可を聞かれた道具に答える */
+export function decideAssistantPermission(id: string, allow: boolean): Promise<{ ok: boolean }> {
+  return request(`/api/assistant/permission/${encodeURIComponent(id)}/decide`, {
+    method: "POST",
+    body: JSON.stringify({ allow }),
+  });
+}

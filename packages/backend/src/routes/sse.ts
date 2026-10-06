@@ -24,7 +24,12 @@ export function streamSSEUnbuffered(
   c.header("Content-Encoding", "identity");
   c.header("X-Accel-Buffering", "no");
   const res = streamSSE(c, cb, onError);
-  // hono の streamSSE が `no-cache` を無条件に代入するので、呼んだあとに上書きする
+  // hono の streamSSE が `no-cache` を無条件に代入するので、呼んだあとに上書きする。
+  // ★返事の Headers だけでなく、Context 側の控えも上書きする。ブラウザの POST は Origin を
+  //   付けるので CORS のミドルウェアが返事を組み直し、そのとき Context 側の `no-cache` で
+  //   戻される。`no-transform` が消えると Next.js の中継が gzip で溜め、終わるまで
+  //   1バイトも届かなかった（Claude パネル・プロジェクト作成。GET のジョブのログは無事だった）
+  c.header("Cache-Control", "no-cache, no-transform");
   res.headers.set("Cache-Control", "no-cache, no-transform");
   return res;
 }

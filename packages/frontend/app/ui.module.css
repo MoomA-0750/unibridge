@@ -2956,3 +2956,31 @@
   align-items: center;
   gap: 12px;
 }
+
+/* 許可のモード（入力欄の横。Claude の画面と同じ置き場） */
+.assistantMode {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+/* 許可を聞かれている道具。押されるまで Claude は待っている */
+.assistantPermission {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: 13px;
+}
+
+.assistantPermission code {
+  white-space: pre-wrap;
+  word-break: break-all;
+}

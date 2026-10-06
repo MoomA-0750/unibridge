@@ -118,6 +118,29 @@ const goPathProp = {
 
 const tools = [
   {
+    // Claude Code の --permission-prompt-tool。許可が要る場面で Claude Code が呼ぶ。
+    // 画面に「許可 / 拒否」を出し、押されるまで待つ
+    name: "approve",
+    description: "Internal: asks the unibridge user for permission. Do not call this yourself.",
+    inputSchema: {
+      type: "object",
+      properties: { tool_name: { type: "string" }, input: { type: "object" }, tool_use_id: { type: "string" } },
+      required: ["tool_name"],
+    },
+    run: async ({ tool_name, input }) => {
+      const { id } = await api("POST", "/api/assistant/permission", { tool_name, input: input ?? {} });
+      for (;;) {
+        const r = await api("GET", `/api/assistant/permission/${encodeURIComponent(id)}`);
+        if (r.decided) {
+          return r.allow
+            ? { behavior: "allow", updatedInput: input ?? {} }
+            : { behavior: "deny", message: "The user declined this in unibridge." };
+        }
+        await new Promise((res) => setTimeout(res, 700));
+      }
+    },
+  },
+  {
     name: "get_status",
     description: "Whether Unity is running for this project, its mode, and which scenes have unsaved changes.",
     inputSchema: { type: "object", properties: {} },
@@ -474,7 +497,8 @@ rl.on("line", (line) => {
   } catch {
     return;
   }
-  if (msg.method === "tools/call") {
+  // 許可を待つ approve は列に入れない（待っている間、ほかの道具を止めない）
+  if (msg.method === "tools/call" && msg.params?.name !== "approve") {
     chain = chain.then(() => handle(msg)).catch(() => {});
   } else {
     void handle(msg);

@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ASSISTANT_MODES,
   cancelAssistant,
+  decideAssistantPermission,
   fetchAssistant,
+  type AssistantMode,
   resetAssistant,
   type AssistantMessage as Message,
   type AssistantToolCall as ToolCall,
@@ -53,14 +56,69 @@ function toolKey(name: string): MessageKey | null {
     case "Read":
     case "Glob":
     case "Grep":
+    case "Bash":
+    case "Edit":
+    case "Write":
+    case "NotebookEdit":
+    case "WebFetch":
+    case "WebSearch":
+    case "ExitPlanMode":
       return `assistant.tool.${short}` as MessageKey;
     default:
       return null;
   }
 }
 
-/** 道具を探すための内部の呼び出し。利用者に見せる意味が無い */
-const HIDDEN_TOOLS = new Set(["ToolSearch"]);
+/** 道具を探す・自分用のメモなど、利用者に見せる意味が無い内部の呼び出し */
+const HIDDEN_TOOLS = new Set(["ToolSearch", "TodoWrite"]);
+
+/** モードは見ている人ごとの好み（端末に覚えておく） */
+const MODE_KEY = "unibridge.assistant.mode";
+function readMode(): AssistantMode {
+  try {
+    const v = window.localStorage.getItem(MODE_KEY);
+    if (v && (ASSISTANT_MODES as readonly string[]).includes(v)) return v as AssistantMode;
+  } catch {
+    // 読めなくても既定で動く
+  }
+  return "auto";
+}
+
+/** 許可を聞かれている道具。押されるまで Claude は待っている */
+function PermissionLine({ tool, live }: { tool: ToolCall; live: boolean }) {
+  const t = useT();
+  const [sending, setSending] = useState(false);
+  const decide = async (allow: boolean) => {
+    setSending(true);
+    try {
+      await decideAssistantPermission(tool.id, allow);
+    } finally {
+      setSending(false);
+    }
+  };
+  if (tool.ok !== undefined || !live) {
+    return (
+      <li className={tool.ok ? styles.assistantTool : styles.assistantToolBad}>
+        {tool.ok ? t("assistant.permission.allowed") : t("assistant.permission.denied")}{" "}
+        <span className={styles.muted}>{tool.summary}</span>
+      </li>
+    );
+  }
+  return (
+    <li className={styles.assistantPermission}>
+      <span>{t("assistant.permission.ask")}</span>
+      <code>{tool.summary}</code>
+      <span className={styles.assistantActions}>
+        <button type="button" className={styles.uploadButton} disabled={sending} onClick={() => void decide(true)}>
+          {t("assistant.permission.allow")}
+        </button>
+        <button type="button" className={styles.uploadButton} disabled={sending} onClick={() => void decide(false)}>
+          {t("assistant.permission.deny")}
+        </button>
+      </span>
+    </li>
+  );
+}
 
 function ToolLine({ tool, finished }: { tool: ToolCall; finished: boolean }) {
   const t = useT();
@@ -71,6 +129,8 @@ function ToolLine({ tool, finished }: { tool: ToolCall; finished: boolean }) {
       {/* 返答が終わっても結果の無い道具は、止めたので最後まで行かなかったもの */}
       <span aria-hidden>{tool.ok === undefined ? (finished ? "–" : "…") : tool.ok ? "✓" : "✕"}</span>{" "}
       {key ? t(key) : tool.name}
+      {/* 名前は「〜した」なので、失敗・拒否のときは行っていないと添える */}
+      {tool.ok === false && ` ${t("assistant.tool.not_done")}`}
       {detail && <span className={styles.muted}> {detail}</span>}
     </li>
   );
@@ -86,9 +146,13 @@ function MessageView({ message, finished }: { message: Message; finished: boolea
     <div className={styles.assistantReply}>
       {tools.length > 0 && (
         <ul className={styles.assistantTools}>
-          {tools.map((tool) => (
-            <ToolLine key={tool.id} tool={tool} finished={finished} />
-          ))}
+          {tools.map((tool) =>
+            tool.name === "permission" ? (
+              <PermissionLine key={tool.id} tool={tool} live={!finished} />
+            ) : (
+              <ToolLine key={tool.id} tool={tool} finished={finished} />
+            ),
+          )}
         </ul>
       )}
       {message.text && <div className={styles.assistantText}>{message.text}</div>}
@@ -107,6 +171,20 @@ export function AssistantPanel() {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [draft, setDraft] = useState("");
   const [running, setRunning] = useState(false);
+  const [mode, setModeState] = useState<AssistantMode>("auto");
+  useEffect(() => {
+    // 端末に覚えたモードを戻す（サーバーの描画では読めないので、描いたあとに読む）
+    const timer = window.setTimeout(() => setModeState(readMode()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const setMode = (m: AssistantMode) => {
+    setModeState(m);
+    try {
+      window.localStorage.setItem(MODE_KEY, m);
+    } catch {
+      // 覚えられなくても、この画面の間は効く
+    }
+  };
   const [error, setError] = useState<unknown>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -156,17 +234,27 @@ export function AssistantPanel() {
     try {
       for await (const evt of streamSSE("/api/assistant/messages", {
         method: "POST",
-        body: { message: text },
+        body: { message: text, mode },
       })) {
         const data = JSON.parse(evt.data) as
+          | { type: "permission"; permission: { id: string; summary: string; toolName: string } }
+          | { type: "permission_decided"; id: string; allow: boolean }
           | { type: "text"; text: string }
           | { type: "tool"; tool: ToolCall }
           | { type: "tool_result"; id: string; ok: boolean }
           | { type: "done"; ok: boolean; error?: string };
-        if (data.type === "text") {
+        if (data.type === "permission") {
+          const p = data.permission;
+          updateLast((m) => ({ ...m, tools: [...(m.tools ?? []), { id: p.id, name: "permission", summary: p.summary }] }));
+        } else if (data.type === "permission_decided") {
+          updateLast((m) => ({
+            ...m,
+            tools: (m.tools ?? []).map((x) => (x.id === data.id ? { ...x, ok: data.allow } : x)),
+          }));
+        } else if (data.type === "text") {
           updateLast((m) => ({ ...m, text: m.text + data.text }));
         } else if (data.type === "tool") {
-          if (CHANGING.has(data.tool.name.replace(/^mcp__unibridge__/, ""))) changed = true;
+          if (CHANGING.has(data.tool.name.replace(/^mcp__unibridge__/, "")) || /^(Bash|Edit|Write)$/.test(data.tool.name)) changed = true;
           updateLast((m) => ({ ...m, tools: [...(m.tools ?? []), data.tool] }));
         } else if (data.type === "tool_result") {
           updateLast((m) => ({
@@ -250,6 +338,19 @@ export function AssistantPanel() {
           }}
         />
         <div className={styles.assistantActions}>
+          {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
+          <select
+            className={styles.assistantMode}
+            value={mode}
+            aria-label={t("assistant.mode.label")}
+            onChange={(e) => setMode(e.target.value as AssistantMode)}
+          >
+            {ASSISTANT_MODES.map((m) => (
+              <option key={m} value={m}>
+                {t(`assistant.mode.${m}` as MessageKey)}
+              </option>
+            ))}
+          </select>
           {running ? (
             <button type="button" className={styles.uploadButton} onClick={() => void cancel()}>
               {t("assistant.stop")}
