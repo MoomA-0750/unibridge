@@ -54,6 +54,8 @@ const nextConfig: NextConfig = {
     "192.0.2.5",
     // gco（Fedora Linux 44）
     "general-console.tailnet.example",
+    // Tailscale の tailnet の名前が変わった（2026-10-06 時点）
+    "general-console.tailnet.example",
     "198.51.100.113",
     "192.0.2.98",
   ],
