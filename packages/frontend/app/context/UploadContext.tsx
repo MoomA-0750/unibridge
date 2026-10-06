@@ -3,6 +3,9 @@
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { UiError } from "@/lib/i18n";
 import { useT } from "./LocaleContext";
+import { useAutoPreview } from "./AutoPreviewContext";
+import { submitScreenshotJob } from "@/lib/api";
+import { awaitJobDone } from "@/lib/jobs";
 import {
   fetchUploadResult,
   submitUploadExecute,
@@ -295,6 +298,7 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
 
 export function UploadProvider({ children }: { children: React.ReactNode }) {
   const t = useT();
+  const { pose: previewPose } = useAutoPreview();
   const [stage, setStage] = useState<UploadStage>("idle");
   const [prepared, setPrepared] = useState<UploadResult | null>(null);
   const [info, setInfo] = useState<UploadInfo | null>(null);
@@ -446,6 +450,14 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       );
 
       try {
+        // ★サムネイルが「Scene の絵」なら、上げる直前に今の視点で撮り直す。最後に撮った絵を
+        //   そのまま使っていたので、撮り直さずにシーンを変えたあと（API や Claude での変更など）は
+        //   古い絵が上がった（ギズモの試しで傾けた Plum がサムネイルになった）
+        if (!info?.thumbnailPath && !info?.keepThumbnail) {
+          const shot = await submitScreenshotJob(target.scenePath || undefined, previewPose ?? undefined);
+          await awaitJobDone(shot.id, "upload.thumbnail_capture_failed");
+        }
+
         // 対象はprepareの結果をそのまま使う（自動選択でもtargetIdは必ず埋まっている）。
         // 確認したものと違うアバターを上げないための固定
         const job = await submitUploadExecute({
@@ -497,7 +509,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         busyRef.current = false;
       }
     })();
-  }, [stage, prepared, info, buildTargets, onJobLog, t]);
+  }, [stage, prepared, info, buildTargets, onJobLog, t, previewPose]);
 
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。

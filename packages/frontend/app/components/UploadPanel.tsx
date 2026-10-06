@@ -30,6 +30,8 @@ import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
 import { awaitJobDone } from "@/lib/jobs";
 import { PanelActivity } from "./PanelActivity";
 import { UploadErrorNotice } from "./UploadErrorNotice";
+import { UploadBlueprint } from "./UploadBlueprint";
+import { useHierarchy } from "../context/HierarchyContext";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -316,6 +318,23 @@ export function UploadPanel() {
     return choices;
   }, [form.scanned, form.picked, failure, t]);
 
+  // Blueprint ID を見る対象。選んであればそれ、自動なら「シーンにアバターが1体だけ」のときのそれ
+  const { roots: hierarchyRoots, dumpedScenePath } = useHierarchy();
+  const blueprintTarget = useMemo(() => {
+    const key = form.targetKey;
+    if (key.startsWith("id:")) {
+      const id = key.slice(3);
+      const scanned = form.scanned.find((a) => a.id === id);
+      return { id, name: scanned?.path.split("/").pop() ?? "" };
+    }
+    if (key !== "") return null;
+    const fromScan = form.scanned.length > 0 ? form.scanned : null;
+    const avatars =
+      fromScan ??
+      (hierarchyRoots && dumpedScenePath === form.scenePath ? collectAvatars(hierarchyRoots, "") : []);
+    return avatars.length === 1 ? { id: avatars[0].id, name: avatars[0].path.split("/").pop() ?? "" } : null;
+  }, [form.targetKey, form.scanned, form.scenePath, hierarchyRoots, dumpedScenePath]);
+
   // 選択が一覧から消えた場合（シーンを変えた等）は自動に落とす
   const effectiveTargetKey = targetChoices.some((c) => c.key === form.targetKey)
     ? form.targetKey
@@ -500,6 +519,14 @@ export function UploadPanel() {
             : t("upload.scanned_count", { count: form.scanned.length })}
         </p>
       )}
+
+      {/* --- Blueprint ID（SDK の Attach / Detach と Content Manager） ------------- */}
+      <UploadBlueprint
+        targetId={blueprintTarget?.id ?? null}
+        targetName={blueprintTarget?.name ?? ""}
+        scenePath={form.scenePath}
+        disabled={locked}
+      />
 
       {/* --- 送る内容 --------------------------------------------------------- */}
       <label className={styles.uploadField}>

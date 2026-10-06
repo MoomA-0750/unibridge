@@ -2468,6 +2468,77 @@ public static partial class UnibridgeTools
         }
     }
 
+    // -------------------------------------------------------------------------
+    // 部品の欄の値を読む（Inspector に出さない欄も。例: VRChat の PipelineManager の blueprintId）
+    // 呼び出し: -executeMethod UnibridgeTools.ReadComponentValues -scenePath <シーン>
+    //           -targetId <GlobalObjectId> -componentType <型の FullName> -paths a,b
+    // 返す: ログ行 "[UnibridgeTools] component-values {json}"
+    //       {"found":true,"componentIndex":3,"typeId":"<型, アセンブリ>","values":{"a":"…"}}
+    // componentIndex・typeId は apply-edit にそのまま渡せる（書き込みはそちらで履歴に残す）
+    // -------------------------------------------------------------------------
+    public static void ReadComponentValues()
+    {
+        try
+        {
+            TryLoadScene(out string _);
+            string targetId = GetArg("-targetId");
+            string typeName = GetArg("-componentType");
+            string[] paths = (GetArg("-paths") ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            if (!GlobalObjectId.TryParse(targetId ?? "", out GlobalObjectId gid) || string.IsNullOrEmpty(typeName))
+            {
+                Debug.LogError($"[UnibridgeTools] ReadComponentValues: bad arguments ({targetId} / {typeName})");
+                Done(1);
+                return;
+            }
+            var go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+            if (go == null)
+            {
+                Debug.LogError($"[UnibridgeTools] ReadComponentValues: GameObject not found: {targetId}");
+                Done(1);
+                return;
+            }
+            // apply-edit と同じ絞り込み（null を除く）に揃えないと componentIndex がずれる
+            Component[] components = go.GetComponents<Component>().Where(c => c != null).ToArray();
+            int index = Array.FindIndex(components, c => c.GetType().FullName == typeName);
+            var sb = new StringBuilder();
+            if (index < 0)
+            {
+                sb.Append("{\"found\":false}");
+            }
+            else
+            {
+                Component comp = components[index];
+                var so = new SerializedObject(comp);
+                sb.Append("{\"found\":true,\"componentIndex\":").Append(index)
+                  .Append(",\"typeId\":\"").Append(EscapeJson(MakeTypeId(comp.GetType())))
+                  .Append("\",\"values\":{");
+                bool first = true;
+                foreach (string path in paths)
+                {
+                    SerializedProperty prop = so.FindProperty(path);
+                    string value = prop == null ? null
+                        : prop.propertyType == SerializedPropertyType.String ? prop.stringValue
+                        : prop.propertyType == SerializedPropertyType.Integer ? prop.intValue.ToString()
+                        : prop.propertyType == SerializedPropertyType.Boolean ? (prop.boolValue ? "true" : "false")
+                        : prop.propertyType == SerializedPropertyType.Float ? prop.floatValue.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        : null;
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append('"').Append(EscapeJson(path)).Append("\":");
+                    sb.Append(value == null ? "null" : "\"" + EscapeJson(value) + "\"");
+                }
+                sb.Append("}}");
+            }
+            Debug.Log("[UnibridgeTools] component-values " + sb);
+            Done(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] ReadComponentValues failed: {e}");
+            Done(1);
+        }
+    }
+
     public static void ApplyGameObjectEdit()
     {
         try
@@ -5120,6 +5191,7 @@ public static partial class UnibridgeTools
             case "CaptureEditorWindow":          return CaptureEditorWindow;
             case "CloseEditorWindow":            return CloseEditorWindow;
             case "ResizeEditorWindow":           return ResizeEditorWindow;
+            case "ReadComponentValues":          return ReadComponentValues;
             case "SetEditorWindowTarget":        return SetEditorWindowTarget;
             case "SendEditorWindowInput":        return SendEditorWindowInput;
             case "ListScenes":                   return ListScenes;

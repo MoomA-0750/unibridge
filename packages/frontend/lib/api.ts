@@ -1477,3 +1477,52 @@ export function resizeEditorWindow(
 ): Promise<{ ok: boolean; id: number }> {
   return request(`/api/editor-windows/${id}/resize`, { method: "POST", body: JSON.stringify(size) });
 }
+
+// ---------------------------------------------------------------------------
+// Blueprint ID（VRChat SDK の Builder の Attach / Detach と Content Manager に当たるもの）
+// ---------------------------------------------------------------------------
+
+export type MyAvatar = {
+  id: string;
+  name: string;
+  description: string;
+  releaseStatus: string;
+  updatedAt: string;
+  version: number;
+  platforms: string[];
+  thumbnail: boolean;
+};
+
+export type MyAvatarList = {
+  ok: boolean;
+  errorCode: string;
+  error: string;
+  userDisplayName: string;
+  avatars: MyAvatar[];
+};
+
+/** 直前に取った一覧（まだ取っていなければ 404） */
+export function fetchMyAvatars(): Promise<MyAvatarList> {
+  return request("/api/upload/avatars", { cache: "no-store" });
+}
+
+/** VRChat から一覧を取り直すジョブを積む（数十秒） */
+export function submitMyAvatarsRefresh(): Promise<SubmitJobResponse> {
+  return request("/api/upload/avatars/refresh", { method: "POST" });
+}
+
+export function myAvatarThumbnailUrl(id: string, bust: string): string {
+  return `/api/upload/avatars/${encodeURIComponent(id)}/thumbnail?t=${encodeURIComponent(bust)}`;
+}
+
+export type BlueprintInfo = {
+  found: boolean;
+  componentIndex: number;
+  typeId: string;
+  blueprintId: string;
+};
+
+/** 対象のアバターの Blueprint ID（PipelineManager の blueprintId） */
+export function fetchBlueprint(targetId: string, scenePath?: string): Promise<BlueprintInfo> {
+  return request("/api/upload/blueprint", { method: "POST", body: JSON.stringify({ targetId, scenePath }) });
+}

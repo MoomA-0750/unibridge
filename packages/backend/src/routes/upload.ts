@@ -4,6 +4,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
 import { avatarThumbDir, readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity/upload.js";
+import { runUnityJob } from "../unity/process.js";
 import fs from "fs";
 import path from "path";
 import {
@@ -143,6 +144,38 @@ uploadRouter.get("/avatars", (c) => {
     avatars: result.myAvatars ?? [],
   });
 });
+
+/**
+ * 対象のアバターの Blueprint ID（PipelineManager の blueprintId。Inspector には出ない欄）。
+ * 書き換えは apply-edit（componentIndex・typeId をそのまま渡す。操作履歴に残る）
+ */
+uploadRouter.post(
+  "/blueprint",
+  zValidator("json", z.object({ targetId: z.string().min(1), scenePath: z.string().min(1).optional() })),
+  async (c) => {
+    const { targetId, scenePath } = c.req.valid("json");
+    const lines: string[] = [];
+    try {
+      const args = ["-targetId", targetId, "-componentType", "VRC.Core.PipelineManager", "-paths", "blueprintId"];
+      if (scenePath) args.push("-scenePath", scenePath);
+      await runUnityJob({ executeMethod: "UnibridgeTools.ReadComponentValues", extraArgs: args }, (l) => lines.push(l));
+      let found: { found: boolean; componentIndex?: number; typeId?: string; values?: Record<string, string | null> } | null = null;
+      for (const line of lines) {
+        const m = /\[UnibridgeTools\] component-values (\{.*\})/.exec(line);
+        if (m) found = JSON.parse(m[1]);
+      }
+      if (!found) return c.json(apiError("phase_result_missing", { phase: "blueprint" }), 500);
+      return c.json({
+        found: found.found,
+        componentIndex: found.componentIndex ?? -1,
+        typeId: found.typeId ?? "",
+        blueprintId: found.values?.blueprintId ?? "",
+      });
+    } catch (e) {
+      return c.json({ error: String(e), lines: lines.slice(-5) }, 500);
+    }
+  },
+);
 
 /** 一覧と一緒に取ったサムネイル */
 uploadRouter.get("/avatars/:id/thumbnail", (c) => {
