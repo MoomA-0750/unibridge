@@ -5149,6 +5149,8 @@ public static partial class UnibridgeTools
         "ListEditorWindows",
         "CaptureEditorWindow",
         "SendEditorWindowInput",
+        // ダイアログをパネルの幅に合わせるため（合わせないと右端の「OK」が切れた）
+        "ResizeEditorWindow",
     };
 
     /// <summary>`UnibridgeTools.` の有無を問わずに照合する（`ResolveDaemonMethod` と同じ規則）</summary>

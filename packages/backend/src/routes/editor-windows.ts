@@ -243,14 +243,18 @@ editorWindowsRouter.post("/:id/resize", async (c) => {
     requireWindowsUsable();
     // ★Unity がダイアログ（モーダル）の中で止まっている間は、差し替え・大きさの変更は後ろに積まれて
     //   時間切れになり、画面には「backend につながらない」と出ていた（Setup Outfit のエラーの窓で実測）。
-    //   すぐ断って、ダイアログに答えるよう伝える
-    if (await isDaemonInModal()) return c.json(apiError("unity_in_modal"), 409);
+    //   大きさの変更はキューを通さずに通す（ダイアログ自身をパネルの幅に合わせるため。合わせないと
+    //   右端の「OK」が切れた）
+    const modal = await isDaemonInModal();
     const id = c.req.param("id");
     const body = (await c.req.json().catch(() => ({}))) as { width?: number; height?: number };
     const args = ["-windowId", id];
     if (typeof body.width === "number" && body.width > 0) args.push("-width", String(Math.round(body.width)));
     if (typeof body.height === "number" && body.height > 0) args.push("-height", String(Math.round(body.height)));
-    await runUnityJob({ executeMethod: "UnibridgeTools.ResizeEditorWindow", extraArgs: args }, (l) => lines.push(l));
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.ResizeEditorWindow", extraArgs: args, modalPassthrough: modal },
+      (l) => lines.push(l)
+    );
     return c.json({ ok: true, id: Number(id) });
   } catch (e) {
     const f = failure(e, lines);
