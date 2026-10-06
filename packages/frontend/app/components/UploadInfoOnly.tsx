@@ -25,6 +25,7 @@ export function UploadInfoOnly({
   previewPose,
   previewSrc,
   disabled,
+  done,
   onUpdated,
 }: {
   /** 紐づいている Blueprint ID。無ければ出さない（新規はアップロードでしか作れない） */
@@ -38,12 +39,16 @@ export function UploadInfoOnly({
   /** 今の Scene の絵（送る直前に撮り直すので、これは目安） */
   previewSrc: string | null;
   disabled: boolean;
-  onUpdated: () => void;
+  /**
+   * 直前の更新の結果。持ち主は Upload パネル（送ったあと Unity が起動し直す間に対象が一瞬
+   * 決まらなくなり、この欄ごと消えて「更新しました」が消えていたため）
+   */
+  done: UploadResult | null;
+  onUpdated: (result: UploadResult | null) => void;
 }) {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
-  const [done, setDone] = useState<UploadResult | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const sendsThumbnail = thumbnailMode === "preview" || (thumbnailMode === "custom" && !!info.thumbnailPath);
@@ -53,7 +58,7 @@ export function UploadInfoOnly({
   const run = async () => {
     setRunning(true);
     setError(null);
-    setDone(null);
+    onUpdated(null);
     try {
       if (thumbnailMode === "preview") {
         const shot = await submitScreenshotJob(scenePath || undefined, previewPose ?? undefined);
@@ -72,9 +77,8 @@ export function UploadInfoOnly({
       });
       const r = await awaitJobResult<UploadResult>(job.id, "upload.info_only.failed");
       if (r && !r.ok) throw new Error(r.error || t("upload.info_only.failed"));
-      setDone(r);
       setConfirming(false);
-      onUpdated();
+      onUpdated(r);
     } catch (e) {
       setError(e);
     } finally {
@@ -93,7 +97,7 @@ export function UploadInfoOnly({
             className={styles.inspectorMinorButton}
             disabled={disabled || running || nothingToSend}
             onClick={() => {
-              setDone(null);
+              onUpdated(null);
               setConfirming(true);
             }}
           >

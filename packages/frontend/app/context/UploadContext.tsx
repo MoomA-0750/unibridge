@@ -110,6 +110,12 @@ export type UploadFailure = {
 };
 
 type UploadContextValue = {
+  /**
+   * 直前の「情報だけ更新」の結果（どのアバターに送ったか）。パネルの外に置く:
+   * 送ったあと Unity が起動し直す間にパネルが外され、「更新しました」が消えていたため
+   */
+  infoUpdate: { id: string; result: UploadResult } | null;
+  setInfoUpdate: (v: { id: string; result: UploadResult } | null) => void;
   stage: UploadStage;
   /** 確認ダイアログの材料（prepareの結果） */
   prepared: UploadResult | null;
@@ -302,6 +308,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const [stage, setStage] = useState<UploadStage>("idle");
   const [prepared, setPrepared] = useState<UploadResult | null>(null);
   const [info, setInfo] = useState<UploadInfo | null>(null);
+  const [infoUpdate, setInfoUpdate] = useState<{ id: string; result: UploadResult } | null>(null);
   const [buildTargets, setBuildTargets] = useState<UploadBuildTarget[]>(["Win64"]);
   const [executed, setExecuted] = useState<UploadTargetOutcome[]>([]);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
@@ -536,6 +543,8 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   return (
     <UploadContext.Provider
       value={{
+        infoUpdate,
+        setInfoUpdate,
         stage,
         prepared,
         info,

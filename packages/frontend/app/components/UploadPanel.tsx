@@ -185,6 +185,8 @@ export function UploadPanel() {
     failure,
     error,
     reset,
+    infoUpdate,
+    setInfoUpdate,
   } = useUpload();
   // 自動プレビューが撮り直すたびにサムネイルの見た目も追随させる
   // （既定のサムネイルは「直近のプレビュー撮影の画像」そのものなので）
@@ -193,6 +195,7 @@ export function UploadPanel() {
   const [linked, setLinked] = useState<{ id: string; remote: MyAvatar | null }>({ id: "", remote: null });
   const onBlueprint = useCallback((id: string, remote: MyAvatar | null) => setLinked({ id, remote }), []);
   const [listVersion, setListVersion] = useState(0);
+
 
   const busy = stage === "preparing" || stage === "executing";
   // 確認ダイアログが出ている間も入力を止める。開いてから内容を変えられると
@@ -759,7 +762,11 @@ export function UploadPanel() {
           previewPose={previewPose}
           previewSrc={previewBust == null ? null : previewImageUrl(`${previewBust}-${captureVersion}`)}
           disabled={locked || thumbnailUnresolved}
-          onUpdated={() => setListVersion((v) => v + 1)}
+          done={infoUpdate?.id === linked.id ? infoUpdate.result : null}
+          onUpdated={(result) => {
+            setInfoUpdate(result ? { id: linked.id, result } : null);
+            if (result) setListVersion((v) => v + 1);
+          }}
         />
       )}
 

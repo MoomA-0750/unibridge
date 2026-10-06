@@ -417,11 +417,13 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
 
       // 完了 or 失敗でストリーム終了
       if (state === "completed" || state === "failed") {
-        // failedReasonは上の`job`を取ってから書き込まれることがあるので取り直す。
+        // failedReason・returnvalue は上の`job`を取ってから書き込まれるので取り直す。
         // 古いスナップショットのまま返すと理由が空になり、UIに「unknown」としか
-        // 出せなくなる（自動再撮影で撮影失敗が目に付きやすくなったため修正）
-        const failed =
-          state === "failed" ? await unityQueue.getJob(id) : undefined;
+        // 出せなくなる（自動再撮影で撮影失敗が目に付きやすくなったため修正）。
+        // ★成功の戻り値も同じで、取り直さないと result が null になり、情報だけ更新の
+        //   「更新しました」や検査し直した結果が画面に出なかった
+        const fresh = await unityQueue.getJob(id);
+        const failed = state === "failed" ? fresh : undefined;
         await stream.writeSSE({
           event: "done",
           data: JSON.stringify({
@@ -432,7 +434,7 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
                 : undefined,
             // 成功したジョブの戻り値。ここで渡さないと、frontendは
             // 完了を知った直後にもう一度 GET する羽目になる
-            result: state === "completed" ? job.returnvalue : undefined,
+            result: state === "completed" ? (fresh?.returnvalue ?? job.returnvalue) : undefined,
           }),
         });
         break;
