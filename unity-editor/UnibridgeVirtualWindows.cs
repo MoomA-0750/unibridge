@@ -452,6 +452,10 @@ public static partial class UnibridgeTools
         Vector2 size = w.position.size;
         if (size.x < 50 || size.y < 50 || size == UnityNewWindowSize)
             size = Vector2.Max(VirtualDefaultSize, w.minSize);
+        // ◉ の選択窓は Unity が 200x390 で開く。本物は使う人が広げられるが、ここでは広げられず、
+        // 名前にアイコンが重なって読めなかった
+        if (w.GetType().FullName == "UnityEditor.ObjectSelector")
+            size = Vector2.Max(size, new Vector2(420, 560));
         return size;
     }
 

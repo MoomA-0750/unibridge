@@ -175,6 +175,21 @@ const DRAG_THRESHOLD_PX = 4;
 /** 1ジョブで送れるイベントの上限（Unity側 `MaxInputEvents` と揃える） */
 const MAX_EVENTS_PER_JOB = 64;
 
+/**
+ * 撮る。開いた直後の窓は、ツールが中身を次の描き直しで組むことがあり、1回目は空に見える。
+ * 描かれた部品がほとんど無ければ、少し待って撮り直す（2回まで）
+ */
+async function captureSettled(id: number): Promise<EditorWindowShot> {
+  let shot = await captureEditorWindow(id);
+  for (let i = 0; i < 2 && (shot.elements?.length ?? 0) < 4; i++) {
+    await new Promise((r) => setTimeout(r, 600));
+    const next = await captureEditorWindow(id);
+    URL.revokeObjectURL(shot.url);
+    shot = next;
+  }
+  return shot;
+}
+
 export function EditorWindowsPanel() {
   const t = useT();
 
@@ -435,7 +450,7 @@ export function EditorWindowsPanel() {
         replaceShot(null);
         setWindows(await fetchEditorWindows());
         // 開いたらすぐ見せる（開いたあと、もう1回「撮る」を押させていた）
-        const next = await captureEditorWindow(entry.id);
+        const next = await captureSettled(entry.id);
         setSelected({ id: entry.id, generation: next.meta?.generation ?? entry.generation });
         replaceShot(next);
       }),
@@ -531,7 +546,7 @@ export function EditorWindowsPanel() {
         const result = await setEditorWindowTarget(w.id, req.targetId);
         setTarget(result);
         setWindows(await fetchEditorWindows());
-        const next = await captureEditorWindow(w.id);
+        const next = await captureSettled(w.id);
         setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
         replaceShot(next);
       }),
@@ -694,7 +709,7 @@ export function EditorWindowsPanel() {
           returnToRef.current = meta.id;
           setWindows(await fetchEditorWindows());
           setSelected({ id: opened[0].id, generation: opened[0].generation });
-          replaceShot(await captureEditorWindow(opened[0].id));
+          replaceShot(await captureSettled(opened[0].id));
           return;
         }
 
