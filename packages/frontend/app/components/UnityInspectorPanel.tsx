@@ -58,7 +58,12 @@ export function UnityInspectorPanel() {
     void (async () => {
       try {
         await setEditorWindowTarget(windowId, targetId || undefined);
-        if (alive) notifyUnityWindowChanged(windowId);
+        if (!alive) return;
+        // ★前の失敗の表示を消す。Play を抜けた直後は、Hierarchy が新しい id を取り直す前に
+        //   Play 中の id で差して「見つかりません」になり、取り直したあと差し直して通っても
+        //   エラーが出たままだった
+        setError(null);
+        notifyUnityWindowChanged(windowId);
       } catch (e) {
         if (alive) setError(e);
       }

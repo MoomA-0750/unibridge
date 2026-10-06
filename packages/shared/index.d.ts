@@ -466,6 +466,11 @@ export type EditorWindowCaptureMeta = {
    * 要素の一覧だけで描く（「画像で表示」は出さない）
    */
   isVirtual?: boolean;
+  /**
+   * 仮の窓で、UI Toolkit の部分を Unity に描かせた絵を返したか。画面はその絵を下に敷き、
+   * 上に IMGUI の部品を並べる（UI Toolkit の文字・画像は絵に入っているので並べない）
+   */
+  uiLayer?: boolean;
   /** 入力（L3-c）はこれを必須で受け取り、一致しなければ拒否する */
   generation: string;
   id: number;

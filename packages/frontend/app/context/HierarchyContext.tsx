@@ -27,6 +27,7 @@ import {
   submitAddComponentJob,
   submitRemoveComponentJob,
 } from "@/lib/api";
+import { pathTo } from "@/lib/gizmo-math";
 import { ASSETS_CHANGED_EVENT } from "@/lib/assets-changed";
 import { onUnityContentChanged } from "@/lib/events";
 import type {
@@ -71,6 +72,18 @@ import { awaitJobDone } from "@/lib/jobs";
  * 食い違えば Unity 側が stale_view で断る（黙って別の物には書かない）
  */
 const GAMEOBJECT_TYPE_ID = "UnityEngine.GameObject, UnityEngine.CoreModule";
+
+/** 親からの名前の並びで探す（同じ名前が並ぶときは最初のもの） */
+function findNodeByNamePath(nodes: GameObjectNode[], names: string[]): GameObjectNode | null {
+  let level = nodes;
+  let found: GameObjectNode | null = null;
+  for (const name of names) {
+    found = level.find((n) => n.name === name) ?? null;
+    if (!found) return null;
+    level = found.children;
+  }
+  return found;
+}
 
 function findNodeById(nodes: GameObjectNode[], id: string): GameObjectNode | null {
   for (const node of nodes) {
@@ -393,13 +406,19 @@ function useHierarchyState() {
    */
   const refreshKeepingSelection = async (afterSave = false) => {
     const keepId = selectedNode?.id ?? null;
+    // ★Play に入る・抜けると id が変わる（Play 中は複製の id）。id で見つからなければ、
+    //   親からの名前の並びで探し直す。それでも無ければ選択を外す（古い id のまま残すと、
+    //   Inspector がそれを差して「見つかりません」になり続けた）
+    const keepPath = keepId && roots ? pathTo(roots, keepId)?.map((n) => n.name) ?? null : null;
     await refresh();
     // 保存した直後は編集を捨て終えているが、このクロージャの pendingEdits は古い
     if (!keepId || (!afterSave && pendingEdits.size > 0)) return;
     try {
       const tree = await fetchHierarchy();
-      const node = findNodeById(tree.roots, keepId);
+      const node =
+        findNodeById(tree.roots, keepId) ?? (keepPath ? findNodeByNamePath(tree.roots, keepPath) : null);
       if (node) await selectNode(node);
+      else clearSelection();
     } catch {
       // ツリーが読めなければ refresh 側がエラーを出している
     }

@@ -497,6 +497,53 @@ public static partial class UnibridgeTools
         return panel;
     }
 
+    /// <summary>
+    /// 仮の窓の UI Toolkit の部分を Unity 自身に描かせて PNG にする（背景は透明）。
+    ///
+    /// ★文字・ボタン・画像は部品として拾えるが、ツールが自分で頂点を組んで描く部品
+    ///   （Gesture Manager の円形メニューの GmgCircleElement など）や、角丸・回転した背景は
+    ///   部品の値からは描き直せない。panel の描き直し（Repaint）を RenderTexture に向けると、
+    ///   batch でも Unity がそのまま描く（実測: 足した赤い箱も円形メニューも描かれた）。
+    ///   IMGUI の入れ物は画面なしでは描かれない（記録だけ）ので、その部分は透明のまま残る。
+    ///   何も描かれなければ null（呼ぶ側は従来どおり 1x1 の空の PNG を置く）
+    /// </summary>
+    private static byte[] RenderVirtualUiLayer(EditorWindow w, Vector2 size)
+    {
+        var panel = w.rootVisualElement?.panel;
+        MethodInfo repaint = panel?.GetType().GetMethod("Repaint", InstanceAny, null, new[] { typeof(Event) }, null);
+        if (repaint == null) return null;
+        int pw = Mathf.Clamp(Mathf.RoundToInt(size.x), 1, 4096), ph = Mathf.Clamp(Mathf.RoundToInt(size.y), 1, 4096);
+        RenderTexture rt = RenderTexture.GetTemporary(pw, ph, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        RenderTexture prev = RenderTexture.active;
+        imguiHeadlessDepth++;
+        try
+        {
+            RenderTexture.active = rt;
+            GL.Clear(true, true, new Color(0, 0, 0, 0));
+            GL.Viewport(new Rect(0, 0, pw, ph));
+            repaint.Invoke(panel, new object[] { new Event { type = EventType.Repaint } });
+            RenderTexture.active = rt;
+            Texture2D t2 = ScratchTexture(pw, ph);
+            t2.ReadPixels(new Rect(0, 0, pw, ph), 0, 0);
+            t2.Apply();
+            bool any = false;
+            foreach (Color32 c in t2.GetPixels32())
+                if (c.a > 8) { any = true; break; }
+            return any ? t2.EncodeToPNG() : null;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeTools] 仮の窓の UI Toolkit を描けませんでした: {(e.InnerException ?? e).Message}");
+            return null;
+        }
+        finally
+        {
+            imguiHeadlessDepth--;
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+        }
+    }
+
     private static void UpdateVirtualPanel(IPanel panel)
     {
         // ★配置の計算の中で、UI Toolkit は高さが中身で決まる IMGUI の入れ物を自分で描いて測る

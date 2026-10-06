@@ -292,9 +292,31 @@ export function NativeWindowView({
           transform: `scale(${scale})`,
         }}
       >
+        {meta.isVirtual && meta.uiLayer && (
+          // UI Toolkit の部分（ツールが自分で描く円形メニューなど）は Unity が描いた絵を敷く。
+          // 部品の無い場所を押したら、その点をそのまま送る（円形メニューは IMGUI が押した点を見る）
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={shot.url}
+            alt=""
+            draggable={false}
+            className={styles.nativeLayer}
+            style={{ width: meta.width, height: meta.height, cursor: canPress ? "pointer" : "default" }}
+            onClick={(ev) => {
+              if (!canPress) return;
+              const at = { x: ev.nativeEvent.offsetX, y: ev.nativeEvent.offsetY };
+              onPress([
+                { type: "MouseDown", ...at, clickCount: 1 },
+                { type: "MouseUp", ...at, clickCount: 1 },
+              ]);
+            }}
+          />
+        )}
         {elements.map((e, i) => {
           const kind = kindOf(e);
           if (!kind) return null;
+          // 絵を敷いたときは、UI Toolkit の文字・画像は絵に入っている（並べると二重になる）
+          if (meta.isVirtual && meta.uiLayer && e.via === "uie" && (kind === "label" || kind === "icon")) return null;
           const box: React.CSSProperties = {
             left: e.x,
             top: e.y,

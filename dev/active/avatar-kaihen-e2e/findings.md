@@ -430,3 +430,11 @@ Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu
 - 円形メニューは切り替わりをアニメーションするので、押した直後の撮影は切り替わる前。0.7秒後にもう一度撮る
 - 未対応: Inspector の窓が縦に長いと、円形メニューの下の方が枠からはみ出す（ホイールで送れない）。
   GUI モードでも「Show as controls」が既定なので、円形メニューを使うには「Show as image」に切り替える必要がある
+- その後（本人の選択 A）: batch の仮の窓でも、panel の描き直し（Repaint(Event)）を RenderTexture に向けると
+  Unity が UI Toolkit の部分をそのまま描く（ツールが頂点を組む GmgCircleElement も）。IMGUI の部分は画面なしでは
+  描かれず透明のまま。これを撮った絵として下に敷き、上に IMGUI の部品を並べる。UI Toolkit の文字・画像は絵に
+  入るので並べない。絵の上の部品の無い場所を押すと、その点を送る（円形メニューは IMGUI が押した点を見る）
+- Panel に Render() は無い（2022.3）。Repaint(Event) だけ。描き先を透明で塗ってから描く
+- 対象を差す（SetEditorWindowTarget）は、前の対象に固定したまま選択を変えていたので窓が追従しなかった
+  （Plum のあと Costume_Dress を選んでも Plum のまま）。外してから選び、固定し直す
+- Play を抜けると id が変わるので、Hierarchy の選択は id で見つからなければ名前の並びで引き継ぐ

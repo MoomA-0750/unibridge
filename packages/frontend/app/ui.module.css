@@ -3524,3 +3524,12 @@
 .playBannerError {
   background: #c62828;
 }
+
+/* 仮の窓の UI Toolkit の部分（Unity が描いた絵）。部品はこの上に並ぶ */
+.nativeLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  user-select: none;
+  -webkit-user-drag: none;
+}

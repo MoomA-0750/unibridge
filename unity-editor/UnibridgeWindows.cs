@@ -536,11 +536,17 @@ public static partial class UnibridgeTools
         ImguiElement[] elements = RecordVirtualWindow(w);
         Vector2 size = VirtualSize(w);
 
-        var blank = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-        blank.SetPixel(0, 0, new Color(0, 0, 0, 0));
-        blank.Apply();
-        byte[] png = blank.EncodeToPNG();
-        UnityEngine.Object.DestroyImmediate(blank);
+        // UI Toolkit の部分は Unity に描かせた絵を敷く（描かれるものが無ければ 1x1 の空の PNG）
+        byte[] png = RenderVirtualUiLayer(w, size);
+        bool uiLayer = png != null;
+        if (png == null)
+        {
+            var blank = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            blank.SetPixel(0, 0, new Color(0, 0, 0, 0));
+            blank.Apply();
+            png = blank.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(blank);
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(outPath));
         File.WriteAllBytes(outPath, png);
 
@@ -568,12 +574,15 @@ public static partial class UnibridgeTools
             y = 0,
             width = size.x,
             height = size.y,
-            hash = WindowHash(System.Text.Encoding.UTF8.GetBytes(string.Join("|", elements.Select(e => $"{e.style}:{e.text}:{e.on}:{e.x}:{e.y}")))),
+            // 絵を敷いたときは絵も含める（円形メニューの切り替わりは部品の一覧に現れない）
+            hash = WindowHash(System.Text.Encoding.UTF8.GetBytes(string.Join("|", elements.Select(e => $"{e.style}:{e.text}:{e.on}:{e.x}:{e.y}"))
+                                                                  + (uiLayer ? WindowHash(png) : ""))),
             colors = 2,
             blank = elements.Length == 0,
             attempts = 1,
             bytes = png.Length,
             isVirtual = true,
+            uiLayer = uiLayer,
         };
         Debug.Log($"{WindowTag} capture {JsonUtility.ToJson(meta)}");
     }
@@ -875,6 +884,9 @@ public static partial class UnibridgeTools
             }
             else
             {
+                // ★前の対象に固定したままだと、選択を変えても窓は追従しない（Costume_Dress を選んでも
+                //   Plum のままだった）。いったん外してから選び、固定し直す
+                locker.SetValue(w, false);
                 // ★D22そのもの。立てて、戻す。戻すのは Dispose が引き受ける
                 using (new SelectionScope(target))
                 {
@@ -1254,6 +1266,8 @@ public static partial class UnibridgeTools
         public int bytes;
         /// <summary>batch の仮の窓。絵は無く、要素の一覧だけで描く</summary>
         public bool isVirtual;
+        /// <summary>仮の窓で、UI Toolkit の部分を Unity に描かせた絵を返したか（画面はそれを下に敷く）</summary>
+        public bool uiLayer;
     }
 
     /// <summary>
