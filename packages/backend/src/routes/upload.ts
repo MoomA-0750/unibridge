@@ -124,6 +124,33 @@ uploadRouter.post("/fix", zValidator("json", fixSchema), async (c) => {
   return c.json({ id: job.id, name: "upload-fix", status: "queued" }, 201);
 });
 
+/**
+ * 名前・説明・タグ・公開範囲・サムネイルだけを更新する（ビルドしない）。VRChat 側を書き換えるので、
+ * 画面で今の値と送る値を見せて押させること。空欄は今の値を引き継ぐ。サムネイルは指定したときだけ送る
+ */
+uploadRouter.post(
+  "/update-info",
+  zValidator(
+    "json",
+    z.object({
+      avatarId: z.string().regex(/^avtr_[0-9a-f-]+$/),
+      info: z.object({
+        name: z.string().optional(),
+        description: z.string().optional(),
+        tags: z.array(z.string()).optional(),
+        releaseStatus: z.enum(["private", "public"]).optional(),
+        thumbnailPath: z.string().min(1).optional(),
+      }),
+      usePreviewThumbnail: z.boolean().optional(),
+    }),
+  ),
+  async (c) => {
+    const data = c.req.valid("json");
+    const job = await unityQueue.add("upload-update-info", { name: "upload-update-info", ...data });
+    return c.json({ id: job.id, name: "upload-update-info", status: "queued" }, 201);
+  },
+);
+
 /** SDKの検査だけを走らせる（Validations 欄とパフォーマンスランク。何も変えない） */
 uploadRouter.post(
   "/check",
@@ -194,9 +221,11 @@ uploadRouter.get("/avatars/:id/thumbnail", (c) => {
   if (!/^avtr_[0-9a-f-]+$/.test(id)) return c.json(apiError("unknown_phase", { phase: id }), 400);
   const file = path.join(avatarThumbDir(), `${id}.jpg`);
   if (!fs.existsSync(file)) return c.body(null, 404);
-  c.header("Content-Type", "image/jpeg");
+  const body = fs.readFileSync(file);
+  // 情報だけ更新したときは送った絵（PNG のことがある）をそのまま置くので、中身で見分ける
+  c.header("Content-Type", body[0] === 0x89 && body[1] === 0x50 ? "image/png" : "image/jpeg");
   c.header("Cache-Control", "no-cache");
-  return c.body(fs.readFileSync(file));
+  return c.body(body);
 });
 
 /**
@@ -213,7 +242,8 @@ uploadRouter.get("/result/:phase", (c) => {
     phase !== "delete-record" &&
     phase !== "login" &&
     phase !== "fix" &&
-    phase !== "check"
+    phase !== "check" &&
+    phase !== "update-info"
   ) {
     return c.json(apiError("unknown_phase", { phase }), 400);
   }

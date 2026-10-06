@@ -102,6 +102,9 @@ export type UploadResult = {
   validationIssues?: { text: string; fixable: boolean }[];
   /** fix で実際に直した問題の文面 */
   fixedIssues?: string[];
+  /** update-info: 名前・説明・タグ・公開範囲を送ったか / サムネイルを送ったか */
+  infoUpdated?: boolean;
+  imageUpdated?: boolean;
   /** SDK の Validations 欄と同じ一覧と、パフォーマンスランクの内訳（check / fix） */
   report?: CheckReport;
 
@@ -589,6 +592,84 @@ export async function listMyAvatars(onLog: OnLog): Promise<UploadRunOutcome> {
     onLog
   );
   return finishOutcome(run, "list-avatars", undefined, onLog);
+}
+
+// ---------------------------------------------------------------------------
+// 名前・説明・タグ・公開範囲・サムネイルだけを更新する（ビルドしない。batchmodeでよい）。
+// SDK の Builder や Content Manager で情報だけ書き換えて保存するのと同じ
+// ---------------------------------------------------------------------------
+
+export async function updateAvatarInfoOnly(
+  avatarId: string,
+  info: UploadInfo,
+  /** サムネイルに Scene の最後に撮った絵を使う（thumbnailPath より弱い） */
+  usePreviewThumbnail: boolean,
+  onLog: OnLog
+): Promise<UploadRunOutcome> {
+  if (!info.thumbnailPath && usePreviewThumbnail) {
+    const latest = defaultThumbnailPath();
+    if (!latest) throw new Error("There is no Scene picture to use as the thumbnail");
+    info = { ...info, thumbnailPath: latest };
+  }
+  const resultPath = resultPathFor("update-info");
+  const timeoutMs = 5 * 60_000;
+  clearResult("update-info");
+  // ★サムネイルは明示したときだけ送る。writeUploadInfo の既定（最後に撮った絵）に任せると、
+  //   名前だけ変えたつもりでも絵が差し替わる
+  const infoPath = writeUploadInfo(
+    info.thumbnailPath ? info : { ...info, thumbnailPath: undefined, keepThumbnail: true },
+    onLog,
+    "update"
+  );
+  const run = await runUnityJob(
+    {
+      executeMethod: "UnibridgeUpload.UpdateAvatarInfoOnly",
+      requiresFreshDomain: true,
+      selfExits: true,
+      logPath: logPathFor("update-info"),
+      streamUnityLog: true,
+      timeoutMs,
+      tolerateNonZeroExit: true,
+      extraArgs: [
+        "-uploadAvatarId", avatarId,
+        "-uploadInfoPath", infoPath,
+        "-uploadResultPath", resultPath,
+        "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+      ],
+    },
+    onLog
+  );
+  const outcome = await finishOutcome(run, "update-info", undefined, onLog);
+  if (outcome.result?.ok) patchMyAvatarList(avatarId, outcome.result, info);
+  return outcome;
+}
+
+/**
+ * 情報だけ更新したあと、手元の「自分のアバター」一覧の控えも直す。直さないと、画面の一覧と
+ * Blueprint 欄が古い名前・絵を出し続ける（取り直すのは数十秒かかるので、送った値で直す）
+ */
+function patchMyAvatarList(avatarId: string, result: UploadResult, info: UploadInfo): void {
+  const file = resultPathFor("list-avatars");
+  try {
+    const list = JSON.parse(fs.readFileSync(file, "utf-8")) as {
+      myAvatars?: { id: string; name: string; description: string; releaseStatus: string; updatedAt: string; thumbnail: boolean }[];
+    };
+    const entry = list.myAvatars?.find((a) => a.id === avatarId);
+    if (!entry) return;
+    if (result.avatarName) entry.name = result.avatarName;
+    if (info.description) entry.description = info.description;
+    if (info.releaseStatus) entry.releaseStatus = info.releaseStatus;
+    entry.updatedAt = new Date().toISOString();
+    if (result.imageUpdated && info.thumbnailPath && fs.existsSync(info.thumbnailPath)) {
+      // 名前は一覧と同じ {id}.jpg のまま（中身が PNG でも配るときに見分ける）
+      fs.mkdirSync(avatarThumbDir(), { recursive: true });
+      fs.copyFileSync(info.thumbnailPath, path.join(avatarThumbDir(), `${avatarId}.jpg`));
+      entry.thumbnail = true;
+    }
+    fs.writeFileSync(file, JSON.stringify(list), "utf-8");
+  } catch {
+    // 一覧をまだ取っていない・読めないなら何もしない（次に取り直したときに正しくなる）
+  }
 }
 
 // ---------------------------------------------------------------------------

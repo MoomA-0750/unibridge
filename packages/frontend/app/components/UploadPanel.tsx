@@ -8,6 +8,7 @@ import {
   fileDownloadUrl,
   previewImageUrl,
   submitHierarchyDumpJob,
+  type MyAvatar,
 } from "@/lib/api";
 import type {
   GameObjectNode,
@@ -32,6 +33,7 @@ import { PanelActivity } from "./PanelActivity";
 import { UploadErrorNotice } from "./UploadErrorNotice";
 import { UploadBlueprint } from "./UploadBlueprint";
 import { UploadChecks } from "./UploadChecks";
+import { UploadInfoOnly } from "./UploadInfoOnly";
 import { useHierarchy } from "../context/HierarchyContext";
 import styles from "../ui.module.css";
 
@@ -186,7 +188,11 @@ export function UploadPanel() {
   } = useUpload();
   // 自動プレビューが撮り直すたびにサムネイルの見た目も追随させる
   // （既定のサムネイルは「直近のプレビュー撮影の画像」そのものなので）
-  const { captureVersion } = useAutoPreview();
+  const { captureVersion, pose: previewPose } = useAutoPreview();
+  // Blueprint 欄から受け取る、紐づいている ID と一覧の値（情報だけ更新に使う）
+  const [linked, setLinked] = useState<{ id: string; remote: MyAvatar | null }>({ id: "", remote: null });
+  const onBlueprint = useCallback((id: string, remote: MyAvatar | null) => setLinked({ id, remote }), []);
+  const [listVersion, setListVersion] = useState(0);
 
   const busy = stage === "preparing" || stage === "executing";
   // 確認ダイアログが出ている間も入力を止める。開いてから内容を変えられると
@@ -527,6 +533,8 @@ export function UploadPanel() {
         targetName={blueprintTarget?.name ?? ""}
         scenePath={form.scenePath}
         disabled={locked}
+        listVersion={listVersion}
+        onBlueprint={onBlueprint}
       />
 
       {/* --- 送る内容 --------------------------------------------------------- */}
@@ -738,6 +746,21 @@ export function UploadPanel() {
             {t("upload.import_note")}
           </p>
         </div>
+      )}
+
+      {/* --- 情報だけ更新（上げ済みのときだけ） ----------------------------------- */}
+      {linked.id && (
+        <UploadInfoOnly
+          blueprintId={linked.id}
+          remote={linked.remote}
+          info={buildInfo()}
+          thumbnailMode={form.thumbnailMode}
+          scenePath={form.scenePath}
+          previewPose={previewPose}
+          previewSrc={previewBust == null ? null : previewImageUrl(`${previewBust}-${captureVersion}`)}
+          disabled={locked || thumbnailUnresolved}
+          onUpdated={() => setListVersion((v) => v + 1)}
+        />
       )}
 
       {/* --- SDK の Validations 欄 ------------------------------------------- */}

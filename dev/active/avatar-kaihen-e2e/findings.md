@@ -375,3 +375,18 @@ Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu
   Assets の下のシーンだけを見るようにした
 - 印が付いたら、呼び出し元をログに残す（EditorSceneManager.sceneDirtied）。こちらの見直しが付けたときは、
   変更回数が増えた物を名指しする
+
+## SDK の検査・情報だけ更新（2026-10-06）
+
+- SDK の Validations 欄の中身は VRCSdkControlPanel の非公開の表（GUIErrors / GUIWarnings / GUIInfos / GUILinks）に
+  入る。OnGUIAvatarCheck を呼んだ直後に反射で読める。リンクは「文面\nURL」の1行で積まれている
+- パフォーマンスの内訳は、SDK の「詳細を出す」（EditorPrefs `VRC.SDKBase_showAvatarPerformanceDetails`）が
+  切れていると一部しか表に積まれない。設定は触らず、AvatarPerformance.CalculatePerformanceStats と
+  SDKPerformanceDisplay.GetSDKPerformanceInfoText を自分で呼んで全項目を出した
+- 検査は GUI モードで Unity を起動するので約84秒、情報だけ更新は batchmode で約35秒
+- ★ロック待ちを抜けて常駐を起動している途中の呼び出しがあると、起動し直す処理とすれ違って同じプロジェクトに
+  Unity が2つ立ち、検査が10分固まった。常駐を使っている呼び出しを数えて、終わってから止めるようにした
+- 未対応: 起動し直す方式の Unity でスクリプトがコンパイルエラーになると、-executeMethod が走らないまま
+  時間切れ（検査で10分）まで待つ。利用者のスクリプトが壊れていても同じになるはず。早めに打ち切る仕組みは無い
+- 試していないこと: 本物の項目での Auto Fix（Plum の Constraint を置き換えてしまうため）、VRChat 側を実際に
+  書き換える情報だけ更新（同じ値を送る「何も変わらない」更新でログイン・持ち主の確認・比較までを確かめた）

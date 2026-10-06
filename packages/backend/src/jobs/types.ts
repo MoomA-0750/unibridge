@@ -26,6 +26,7 @@ export type JobName =
   | "vrchat-login"   // VRChatへのログイン（資格情報をこのプロジェクトに保存する）
   | "upload-fix"     // SDKの検査で見つかった問題を Auto Fix で直す
   | "upload-check"   // SDKの検査だけ（Validations 欄とパフォーマンスランク）
+  | "upload-update-info" // 名前・説明・タグ・公開範囲・サムネイルだけを更新（ビルドしない）
   | "upload-list-avatars" // 自分が上げたアバターの一覧（SDK の Content Manager と同じ）
   | "history-revert";// 操作履歴の控えからファイルを書き戻す（T2）
 
@@ -546,6 +547,22 @@ export type UploadListAvatarsJobData = {
   name: "upload-list-avatars";
 };
 
+/** 名前・説明・タグ・公開範囲・サムネイルだけを更新する（ビルドしない） */
+export type UploadUpdateInfoJobData = {
+  name: "upload-update-info";
+  avatarId: string;
+  info: {
+    name?: string;
+    description?: string;
+    tags?: string[];
+    releaseStatus?: string;
+    /** 指定したときだけサムネイルを送る */
+    thumbnailPath?: string;
+  };
+  /** サムネイルに Scene の最後に撮った絵を使う */
+  usePreviewThumbnail?: boolean;
+};
+
 /** SDKの検査だけを走らせる（何も変えない） */
 export type UploadCheckJobData = {
   name: "upload-check";
@@ -623,5 +640,6 @@ export type AnyJobData =
   | VrchatLoginJobData
   | UploadFixJobData
   | UploadCheckJobData
+  | UploadUpdateInfoJobData
   | UploadListAvatarsJobData
   | HistoryRevertJobData;

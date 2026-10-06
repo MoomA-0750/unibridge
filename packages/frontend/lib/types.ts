@@ -868,6 +868,9 @@ export type UploadResult = {
   validationIssues?: { text: string; fixable: boolean }[];
   /** 自動で直した結果のときだけ。実際に直した問題の文面 */
   fixedIssues?: string[];
+  /** 情報だけ更新したとき: 名前などを送ったか / サムネイルを送ったか */
+  infoUpdated?: boolean;
+  imageUpdated?: boolean;
   /** SDK の Validations 欄と同じ一覧と、パフォーマンスランクの内訳（検査・自動で直した結果） */
   report?: UploadCheckReport;
 };

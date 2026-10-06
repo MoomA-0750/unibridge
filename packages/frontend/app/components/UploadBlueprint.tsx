@@ -8,6 +8,7 @@ import {
   submitApplyEditJob,
   submitMyAvatarsRefresh,
   type BlueprintInfo,
+  type MyAvatar,
   type MyAvatarList,
 } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
@@ -36,12 +37,18 @@ export function UploadBlueprint({
   targetName,
   scenePath,
   disabled,
+  listVersion,
+  onBlueprint,
 }: {
   /** 対象のアバター（GlobalObjectId）。決まっていなければ null */
   targetId: string | null;
   targetName: string;
   scenePath: string;
   disabled: boolean;
+  /** 変わったら一覧の控えを読み直す（情報だけ更新したあと） */
+  listVersion: number;
+  /** 今の Blueprint ID と、一覧から引いたその値（無ければ ""・null） */
+  onBlueprint: (id: string, remote: MyAvatar | null) => void;
 }) {
   const t = useT();
   const { bumpHistory } = useHistory();
@@ -80,13 +87,16 @@ export function UploadBlueprint({
     let alive = true;
     void fetchMyAvatars()
       .then((l) => {
-        if (alive) setList(l);
+        if (alive) {
+          setList(l);
+          setListBust(String(listVersion));
+        }
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, []);
+  }, [listVersion]);
 
   const refreshList = async () => {
     setFetching(true);
@@ -140,6 +150,10 @@ export function UploadBlueprint({
   const current = info?.blueprintId ?? "";
   const currentRemote = list?.avatars.find((a) => a.id === current);
   const busy = disabled || writing || fetching;
+
+  useEffect(() => {
+    onBlueprint(info?.found ? current : "", currentRemote ?? null);
+  }, [onBlueprint, info?.found, current, currentRemote]);
 
   return (
     <div className={styles.blueprintSection}>

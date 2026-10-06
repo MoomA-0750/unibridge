@@ -162,6 +162,10 @@ public static class UnibridgeUpload
         public ValidationIssue[] validationIssues = new ValidationIssue[0];
         /// <summary>fix で実際に直した問題の文面</summary>
         public string[] fixedIssues = new string[0];
+        /// <summary>update-info: 名前・説明・タグ・公開範囲を送ったか / サムネイルを送ったか</summary>
+        public bool infoUpdated;
+        public bool imageUpdated;
+
         /// <summary>SDK の Validations 欄と同じ一覧と、パフォーマンスランクの内訳（check / fix）</summary>
         public CheckReport report = new CheckReport();
 
@@ -318,6 +322,104 @@ public static class UnibridgeUpload
         Begin(180);
         result.phase = "list-avatars";
         Run(ListMyAvatarsAsync);
+    }
+
+    // =========================================================================
+    // 入口: 名前・説明・タグ・公開範囲・サムネイルだけを更新する（ビルドしない）
+    //
+    //   Unity -batchmode -projectPath <proj> -executeMethod UnibridgeUpload.UpdateAvatarInfoOnly \
+    //     -uploadAvatarId avtr_xxx -uploadInfoPath <info.json> -uploadResultPath <結果>
+    //
+    // SDK の Builder（上げ済みのアバター）や Content Manager で情報を書き換えて保存するのと同じ。
+    // 空欄はリモートの今の値を引き継ぐ（上書きのアップロードと同じ決まり）。サムネイルは
+    // thumbnailPath が空でなければ送る。自分のアバターでなければ何もしない
+    // =========================================================================
+    public static void UpdateAvatarInfoOnly()
+    {
+        Begin(300);
+        result.phase = "update-info";
+        Run(UpdateAvatarInfoOnlyAsync);
+    }
+
+    private static async Task UpdateAvatarInfoOnlyAsync()
+    {
+        string id = GetArg("-uploadAvatarId") ?? "";
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            SetFail("internal_error", "-uploadAvatarId is required");
+            return;
+        }
+        if (!await InitRemoteConfig()) return;
+        if (!await RestoreLogin()) return;
+
+        VRCAvatar remote;
+        try
+        {
+            remote = await VRCApi.GetAvatar(id, forceRefresh: true);
+        }
+        catch (Exception e)
+        {
+            SetFail("remote_not_found", $"No avatar on VRChat for blueprintId {id}: {e.Message}");
+            return;
+        }
+        bool owned = APIUser.CurrentUser != null && remote.AuthorId == APIUser.CurrentUser.id;
+        result.mode = "overwrite";
+        result.blueprintId = id;
+        result.remote = new RemoteAvatarInfo
+        {
+            id = remote.ID ?? id,
+            name = remote.Name ?? "",
+            description = remote.Description ?? "",
+            releaseStatus = remote.ReleaseStatus ?? "",
+            version = remote.Version,
+            updatedAt = FormatUtc(remote.UpdatedAt),
+            thumbnailImageUrl = remote.ThumbnailImageUrl ?? "",
+            authorId = remote.AuthorId ?? "",
+            authorName = remote.AuthorName ?? "",
+            ownedByCurrentUser = owned,
+        };
+        if (!owned)
+        {
+            SetFail("not_owner", $"blueprintId {id} belongs to another user");
+            return;
+        }
+
+        UploadInfo info = LoadUploadInfo();
+        var avatar = new VRCAvatar
+        {
+            ID = id,
+            Name = string.IsNullOrWhiteSpace(info.name) ? (remote.Name ?? "") : info.name,
+            Description = string.IsNullOrWhiteSpace(info.description) ? (remote.Description ?? "") : info.description,
+            Tags = info.tags != null && info.tags.Length > 0 ? info.tags.ToList() : (remote.Tags ?? new List<string>()),
+            ReleaseStatus = string.IsNullOrWhiteSpace(info.releaseStatus) ? (remote.ReleaseStatus ?? "private") : info.releaseStatus,
+        };
+
+        try
+        {
+            if (ContentInfoChanged(remote, avatar))
+            {
+                avatar = await VRCApi.UpdateAvatarInfo(id, avatar);
+                result.infoUpdated = true;
+                Debug.Log($"{Tag} step info-updated {id}");
+            }
+            if (!string.IsNullOrWhiteSpace(info.thumbnailPath))
+            {
+                Action<string, float> onProgress = (status, percentage) =>
+                    Debug.Log($"{Tag} progress upload {Mathf.RoundToInt(percentage * 100f)} {status}");
+                avatar = await VRCApi.UpdateAvatarImage(id, avatar, info.thumbnailPath, onProgress);
+                result.imageUpdated = true;
+                Debug.Log($"{Tag} step image-updated {id}");
+            }
+        }
+        catch (Exception e)
+        {
+            SetFail("upload_failed", e.Message);
+            return;
+        }
+        result.avatarName = avatar.Name ?? "";
+        result.version = avatar.Version;
+        result.avatarUrl = $"https://vrchat.com/home/avatar/{id}";
+        result.ok = true;
     }
 
     public static void DeleteAvatarRecord()
@@ -1795,6 +1897,12 @@ public static class UnibridgeUpload
     }
 
     public static void Login()
+    {
+        Debug.LogError(Message);
+        EditorApplication.Exit(1);
+    }
+
+    public static void UpdateAvatarInfoOnly()
     {
         Debug.LogError(Message);
         EditorApplication.Exit(1);

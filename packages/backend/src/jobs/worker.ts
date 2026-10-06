@@ -8,7 +8,7 @@ import { config } from "../config.js";
 import { removeExtractedPackage } from "../files/zip-packages.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
-import { runUploadExecute, runUploadFix, runUploadCheck,
+import { runUploadExecute, runUploadFix, runUploadCheck, updateAvatarInfoOnly,
   listMyAvatars, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
 import { getCurrentProject } from "../projects/manager.js";
@@ -272,6 +272,7 @@ function logSourceForJob(name: JobName): LogSource {
     case "vrchat-login":
     case "upload-fix":
     case "upload-check":
+    case "upload-update-info":
     case "upload-list-avatars":
       return "upload";
     case "history-revert":
@@ -705,6 +706,24 @@ export function startWorker() {
                   (outcome.logExcerpt
                     ? `Could not fetch your avatars: ${outcome.logExcerpt}`
                     : "Could not fetch your avatars (Unity returned no result)")
+              );
+            }
+            returnValue = outcome.result;
+            break;
+          }
+
+          case "upload-update-info": {
+            const outcome = await updateAvatarInfoOnly(
+              job.data.avatarId,
+              job.data.info,
+              job.data.usePreviewThumbnail === true,
+              onLog
+            );
+            if (!outcome.result) {
+              throw new Error(
+                outcome.logExcerpt
+                  ? `Could not update the avatar: ${outcome.logExcerpt}`
+                  : "Could not update the avatar (Unity returned no result)"
               );
             }
             returnValue = outcome.result;

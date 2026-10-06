@@ -777,6 +777,15 @@ export function fetchUploadResult(
  * SDKの検査で見つかった問題を Auto Fix で直すジョブを投入する
  * （Control Panel の Validations 欄の「Auto Fix」と同じ処理）。結果はジョブの戻り値
  */
+/** 名前・説明・タグ・公開範囲・サムネイルだけを更新する（ビルドしない）。VRChat 側が書き換わる */
+export function submitUploadUpdateInfo(body: {
+  avatarId: string;
+  info: { name?: string; description?: string; tags?: string[]; releaseStatus?: "private" | "public"; thumbnailPath?: string };
+  usePreviewThumbnail?: boolean;
+}): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/upload/update-info", { method: "POST", body: JSON.stringify(body) });
+}
+
 /** SDK の検査だけを走らせる（何も変えない。1分半ほど） */
 export function submitUploadCheck(body: { scenePath?: string; targetId?: string }): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/upload/check", { method: "POST", body: JSON.stringify(body) });
