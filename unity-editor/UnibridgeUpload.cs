@@ -35,6 +35,9 @@ using VRC.SDK3.Avatars.Components;
 using VRC.SDK3A.Editor;
 using VRC.SDKBase;
 using VRC.SDKBase.Editor.Api;
+using VRC.SDKBase.Validation.Performance;
+using VRC.SDKBase.Validation.Performance.Stats;
+using VRC.SDKBase.Editor.Validation;
 
 public static class UnibridgeUpload
 {
@@ -79,6 +82,38 @@ public static class UnibridgeUpload
         public string text = "";
         /// <summary>SDKの Auto Fix（Control Panel のボタン）で直せるか</summary>
         public bool fixable;
+    }
+
+    /// <summary>SDK の Validations 欄の1行（エラー・警告・情報・リンク）</summary>
+    [Serializable]
+    private class ReportItem
+    {
+        /// <summary>"error" / "warning" / "info" / "link"</summary>
+        public string level = "";
+        public string text = "";
+        /// <summary>level=="link" のときの URL</summary>
+        public string url = "";
+        public bool fixable;
+    }
+
+    /// <summary>パフォーマンスランクの1項目（SDK の表示と同じ文面）</summary>
+    [Serializable]
+    private class PerfStat
+    {
+        public string category = "";
+        /// <summary>"Excellent" / "Good" / "Medium" / "Poor" / "VeryPoor" / "None"</summary>
+        public string rating = "";
+        public string text = "";
+    }
+
+    [Serializable]
+    private class CheckReport
+    {
+        public bool ran;
+        public bool mobile;
+        public string overallRating = "";
+        public ReportItem[] items = new ReportItem[0];
+        public PerfStat[] stats = new PerfStat[0];
     }
 
     [Serializable]
@@ -127,6 +162,8 @@ public static class UnibridgeUpload
         public ValidationIssue[] validationIssues = new ValidationIssue[0];
         /// <summary>fix で実際に直した問題の文面</summary>
         public string[] fixedIssues = new string[0];
+        /// <summary>SDK の Validations 欄と同じ一覧と、パフォーマンスランクの内訳（check / fix）</summary>
+        public CheckReport report = new CheckReport();
 
         public long recordMs;
         public long agreeMs;
@@ -1317,6 +1354,136 @@ public static class UnibridgeUpload
             .ToArray();
     }
 
+    // =========================================================================
+    // 入口: SDKの検査だけを走らせる（Control Panel の Validations 欄を見るのと同じ）
+    //
+    //   xvfb-run Unity ... -executeMethod UnibridgeUpload.CheckAvatar
+    //     -scenePath <scene> [-targetId <id>] -uploadResultPath <結果>
+    //
+    // 何も変えない。エラー・警告・情報・リンクとパフォーマンスランクの内訳を report に返す。
+    // 検査が OnGUI 前提なので GUIモード（fix と同じ）
+    // =========================================================================
+    public static void CheckAvatar()
+    {
+        Begin(600);
+        result.phase = "check";
+        Run(CheckAvatarAsync);
+    }
+
+    private static async Task CheckAvatarAsync()
+    {
+        if (!TryOpenScene(out Scene scene)) return;
+        if (!TryResolveTarget(scene, out GameObject targetGo)) return;
+        if (targetGo.GetComponent<VRCAvatarDescriptor>() == null)
+        {
+            SetFail("no_descriptor", $"No VRCAvatarDescriptor on: {targetGo.name}");
+            return;
+        }
+
+        IVRCSdkAvatarBuilderApi builder = await AcquireBuilder();
+        if (builder == null)
+        {
+            SetFail("builder_unavailable", "Could not obtain the VRChat SDK builder");
+            return;
+        }
+        List<VRCSdkControlPanel.Issue> errors = RunAvatarCheck(builder, targetGo);
+        if (errors == null)
+        {
+            SetFail("internal_error", "Could not run the VRChat SDK checks");
+            return;
+        }
+        result.validationIssues = ToValidationIssues(errors);
+        result.report = BuildReport(targetGo);
+        result.ok = true;
+    }
+
+    /// <summary>
+    /// パネルに今残っている、対象とプロジェクト全体のエラー・警告・情報・リンク（この順）。
+    /// パネルの表は非公開なので反射で読む。読めない表は飛ばす
+    /// </summary>
+    private static List<(string level, VRCSdkControlPanel.Issue issue)> AllPanelIssues(GameObject targetGo)
+    {
+        var all = new List<(string, VRCSdkControlPanel.Issue)>();
+        var panel = VRCSdkControlPanel.window;
+        if (panel == null) return all;
+        var subjects = new List<UnityEngine.Object>();
+        var descriptor = targetGo != null ? targetGo.GetComponent<VRC_AvatarDescriptor>() : null;
+        if (descriptor != null) subjects.Add(descriptor);
+        subjects.Add(panel);
+        foreach (var (field, level) in new[] {
+            ("GUIErrors", "error"), ("GUIWarnings", "warning"), ("GUIInfos", "info"), ("GUILinks", "link") })
+        {
+            var dict = typeof(VRCSdkControlPanel)
+                .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+                ?.GetValue(panel) as Dictionary<UnityEngine.Object, List<VRCSdkControlPanel.Issue>>;
+            if (dict == null)
+            {
+                Debug.LogWarning($"{Tag} SDKの検査結果 {field} を読めません");
+                continue;
+            }
+            foreach (var subject in subjects)
+            {
+                if (!dict.TryGetValue(subject, out var list)) continue;
+                foreach (var issue in list) all.Add((level, issue));
+            }
+        }
+        return all;
+    }
+
+    /// <summary>
+    /// 検査を走らせた直後のパネルから、対象とプロジェクト全体のエラー・警告・情報・リンクを読み、
+    /// パフォーマンスランクの全項目を足す。パネルの表は非公開なので反射で読む（取れなければ空）。
+    /// ランクは SDK の「詳細を出す」設定に関係なく全項目を出す（設定は本人の Unity の持ち物なので触らない）
+    /// </summary>
+    private static CheckReport BuildReport(GameObject targetGo)
+    {
+        var report = new CheckReport { ran = true, mobile = ValidationEditorHelpers.IsMobilePlatform() };
+        var descriptor = targetGo.GetComponent<VRC_AvatarDescriptor>();
+        var items = new List<ReportItem>();
+        foreach (var (level, issue) in AllPanelIssues(targetGo))
+        {
+            string text = issue.issueText ?? "";
+            string url = "";
+            if (level == "link")
+            {
+                // OnGUILink は「文面\nURL」で積む
+                int nl = text.LastIndexOf('\n');
+                if (nl >= 0) { url = text.Substring(nl + 1); text = text.Substring(0, nl); }
+            }
+            items.Add(new ReportItem { level = level, text = text, url = url, fixable = issue.fixThisIssue != null });
+        }
+        report.items = items.ToArray();
+
+        if (descriptor != null)
+        {
+            try
+            {
+                var perf = new AvatarPerformanceStats(report.mobile);
+                AvatarPerformance.CalculatePerformanceStats(descriptor.Name, descriptor.gameObject, perf, report.mobile);
+                report.overallRating = perf.GetPerformanceRatingForCategory(AvatarPerformanceCategory.Overall).ToString();
+                var stats = new List<PerfStat>();
+                foreach (AvatarPerformanceCategory category in Enum.GetValues(typeof(AvatarPerformanceCategory)))
+                {
+                    if (category == AvatarPerformanceCategory.AvatarPerformanceCategoryCount) continue;
+                    SDKPerformanceDisplay.GetSDKPerformanceInfoText(perf, category, out string statText, out string _, out PerformanceInfoDisplayLevel _);
+                    if (string.IsNullOrEmpty(statText)) continue;
+                    stats.Add(new PerfStat
+                    {
+                        category = category.ToString(),
+                        rating = perf.GetPerformanceRatingForCategory(category).ToString(),
+                        text = statText,
+                    });
+                }
+                report.stats = stats.ToArray();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"{Tag} パフォーマンスランクを計算できません: {(e.InnerException ?? e).Message}");
+            }
+        }
+        return report;
+    }
+
     /// <summary>-fixIssuesPath で渡す、直す問題の文面（検査が返した text のまま）</summary>
     [Serializable]
     private class FixRequest
@@ -1372,8 +1539,9 @@ public static class UnibridgeUpload
             return;
         }
 
+        // 警告・情報にも Auto Fix が付くことがある（SDK のパネルではどれも押せる）
         var fixedTexts = new List<string>();
-        foreach (var issue in issues)
+        foreach (var issue in AllPanelIssues(targetGo).Select(p => p.issue))
         {
             if (issue.fixThisIssue == null || !wanted.Contains(issue.issueText ?? "")) continue;
             try
@@ -1393,6 +1561,7 @@ public static class UnibridgeUpload
 
         result.fixedIssues = fixedTexts.ToArray();
         result.validationIssues = ToValidationIssues(RunAvatarCheck(builder, targetGo));
+        result.report = BuildReport(targetGo);
         result.ok = true;
     }
 
@@ -1626,6 +1795,12 @@ public static class UnibridgeUpload
     }
 
     public static void Login()
+    {
+        Debug.LogError(Message);
+        EditorApplication.Exit(1);
+    }
+
+    public static void CheckAvatar()
     {
         Debug.LogError(Message);
         EditorApplication.Exit(1);

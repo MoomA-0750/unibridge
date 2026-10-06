@@ -102,6 +102,8 @@ export type UploadResult = {
   validationIssues?: { text: string; fixable: boolean }[];
   /** fix で実際に直した問題の文面 */
   fixedIssues?: string[];
+  /** SDK の Validations 欄と同じ一覧と、パフォーマンスランクの内訳（check / fix） */
+  report?: CheckReport;
 
   recordMs: number;
   agreeMs: number;
@@ -292,6 +294,46 @@ export async function runUploadPrepare(
   );
 
   return finishOutcome(run, "prepare", undefined, onLog);
+}
+
+// ---------------------------------------------------------------------------
+// check — SDKの検査だけを走らせる（Control Panel の Validations 欄を見るのと同じ。何も変えない）。
+// 検査が OnGUI 前提なのでGUIモード
+// ---------------------------------------------------------------------------
+
+export type CheckReport = {
+  ran: boolean;
+  mobile: boolean;
+  overallRating: string;
+  items: { level: "error" | "warning" | "info" | "link"; text: string; url: string; fixable: boolean }[];
+  stats: { category: string; rating: string; text: string }[];
+};
+
+export type CheckOptions = { scenePath?: string; targetId?: string; targetPath?: string };
+
+export async function runUploadCheck(options: CheckOptions, onLog: OnLog): Promise<UploadRunOutcome> {
+  const timeoutMs = config.upload.prepareTimeoutMs;
+  clearResult("check");
+  const run = await runUnityJob(
+    {
+      executeMethod: "UnibridgeUpload.CheckAvatar",
+      requiresGui: true,
+      selfExits: true,
+      logPath: logPathFor("check"),
+      streamUnityLog: true,
+      timeoutMs,
+      tolerateNonZeroExit: true,
+      extraArgs: [
+        ...(options.scenePath ? ["-scenePath", options.scenePath] : []),
+        ...(options.targetId ? ["-targetId", options.targetId] : []),
+        ...(options.targetPath ? ["-targetPath", options.targetPath] : []),
+        "-uploadResultPath", resultPathFor("check"),
+        "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+      ],
+    },
+    onLog
+  );
+  return finishOutcome(run, "check", undefined, onLog);
 }
 
 // ---------------------------------------------------------------------------

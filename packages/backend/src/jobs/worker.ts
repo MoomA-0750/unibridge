@@ -8,7 +8,7 @@ import { config } from "../config.js";
 import { removeExtractedPackage } from "../files/zip-packages.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
-import { runUploadExecute, runUploadFix,
+import { runUploadExecute, runUploadFix, runUploadCheck,
   listMyAvatars, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
 import { getCurrentProject } from "../projects/manager.js";
@@ -271,6 +271,7 @@ function logSourceForJob(name: JobName): LogSource {
     case "upload-execute":
     case "vrchat-login":
     case "upload-fix":
+    case "upload-check":
     case "upload-list-avatars":
       return "upload";
     case "history-revert":
@@ -704,6 +705,23 @@ export function startWorker() {
                   (outcome.logExcerpt
                     ? `Could not fetch your avatars: ${outcome.logExcerpt}`
                     : "Could not fetch your avatars (Unity returned no result)")
+              );
+            }
+            returnValue = outcome.result;
+            break;
+          }
+
+          case "upload-check": {
+            // 結果は GET /api/upload/result/check でも読める
+            const outcome = await runUploadCheck(
+              { scenePath: job.data.scenePath, targetId: job.data.targetId, targetPath: job.data.targetPath },
+              onLog
+            );
+            if (!outcome.result) {
+              throw new Error(
+                outcome.logExcerpt
+                  ? `The VRChat SDK checks failed: ${outcome.logExcerpt}`
+                  : "The VRChat SDK checks failed (Unity returned no result)"
               );
             }
             returnValue = outcome.result;

@@ -171,6 +171,16 @@ function requireEditorScript(projectPath: string, executeMethod: string): void {
 let freshRun: Promise<unknown> | null = null;
 
 /**
+ * 常駐を使っている最中の呼び出し（常駐の起動・起動し直しを含む）。
+ *
+ * ★起動し直す処理は、これが全部終わってから常駐を止める。待たないと、ロック待ちを抜けて
+ *   常駐を起動している途中の呼び出しが、起動し直す処理が Unity を立てた後で常駐を立ち上げ
+ *   （さらに「スクリプトが更新された」で立て直し）、同じプロジェクトに Unity が2つ立って
+ *   検査の Unity が固まった（2026-10-06 に実測。10分待って時間切れ）
+ */
+const daemonCalls = new Set<Promise<unknown>>();
+
+/**
  * Unity で処理を1つ実行する。
  * 常駐へ投げるか、毎回起動するかは options.requiresFreshDomain で決まる。
  */
@@ -188,7 +198,8 @@ export async function runUnityJob(
   if (config.unityDaemon.enabled && !freshDomain) {
     // 別の Unity で動いている間は、終わるのを待ってから常駐を使う
     while (freshRun) await freshRun.catch(() => undefined);
-    await runViaDaemon(
+    // ↑を抜けてから登録するまでの間に await を挟まないこと（挟むと起動し直す処理とすれ違う）
+    const call = runViaDaemon(
       {
         method: options.executeMethod,
         args: options.extraArgs ?? [],
@@ -198,6 +209,12 @@ export async function runUnityJob(
       projectPath,
       onLog
     );
+    daemonCalls.add(call);
+    try {
+      await call;
+    } finally {
+      daemonCalls.delete(call);
+    }
     return { exitCode: 0, timedOut: false };
   }
 
@@ -206,6 +223,8 @@ export async function runUnityJob(
   // 前の起動し直す仕事が残っていれば終わるのを待つ（キューは1列だが念のため）
   while (freshRun) await freshRun.catch(() => undefined);
   const run = (async () => {
+    // 常駐を使っている最中の呼び出しが終わるのを待つ（新しい呼び出しは freshRun で止まる）
+    while (daemonCalls.size > 0) await Promise.allSettled([...daemonCalls]);
     await stopUnityDaemon("Unityを起動し直す処理を実行するため");
     return await runUnitySpawn(options, projectPath, onLog);
   })();

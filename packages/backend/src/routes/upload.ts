@@ -124,6 +124,17 @@ uploadRouter.post("/fix", zValidator("json", fixSchema), async (c) => {
   return c.json({ id: job.id, name: "upload-fix", status: "queued" }, 201);
 });
 
+/** SDKの検査だけを走らせる（Validations 欄とパフォーマンスランク。何も変えない） */
+uploadRouter.post(
+  "/check",
+  zValidator("json", fixSchema.omit({ issues: true })),
+  async (c) => {
+    const data = c.req.valid("json");
+    const job = await unityQueue.add("upload-check", { name: "upload-check", ...data });
+    return c.json({ id: job.id, name: "upload-check", status: "queued" }, 201);
+  },
+);
+
 /** 自分が上げたアバターの一覧を VRChat から取り直す（数十秒。結果は GET /avatars） */
 uploadRouter.post("/avatars/refresh", async (c) => {
   const job = await unityQueue.add("upload-list-avatars", { name: "upload-list-avatars" });
@@ -201,7 +212,8 @@ uploadRouter.get("/result/:phase", (c) => {
     phase !== "execute" &&
     phase !== "delete-record" &&
     phase !== "login" &&
-    phase !== "fix"
+    phase !== "fix" &&
+    phase !== "check"
   ) {
     return c.json(apiError("unknown_phase", { phase }), 400);
   }
