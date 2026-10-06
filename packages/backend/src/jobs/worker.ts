@@ -8,7 +8,8 @@ import { config } from "../config.js";
 import { removeExtractedPackage } from "../files/zip-packages.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
-import { runUploadExecute, runUploadFix, runUploadPrepare } from "../unity/upload.js";
+import { runUploadExecute, runUploadFix,
+  listMyAvatars, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
 import { getCurrentProject } from "../projects/manager.js";
 import {
@@ -270,6 +271,7 @@ function logSourceForJob(name: JobName): LogSource {
     case "upload-execute":
     case "vrchat-login":
     case "upload-fix":
+    case "upload-list-avatars":
       return "upload";
     case "history-revert":
       return "history";
@@ -687,6 +689,21 @@ export function startWorker() {
                 outcome.logExcerpt
                   ? `The upload pre-check failed: ${outcome.logExcerpt}`
                   : "The upload pre-check failed (Unity returned no result)"
+              );
+            }
+            returnValue = outcome.result;
+            break;
+          }
+
+          case "upload-list-avatars": {
+            // 結果は GET /api/upload/avatars で読む
+            const outcome = await listMyAvatars(onLog);
+            if (!outcome.result?.ok) {
+              throw new Error(
+                outcome.result?.error ||
+                  (outcome.logExcerpt
+                    ? `Could not fetch your avatars: ${outcome.logExcerpt}`
+                    : "Could not fetch your avatars (Unity returned no result)")
               );
             }
             returnValue = outcome.result;

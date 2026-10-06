@@ -133,6 +133,25 @@ public static class UnibridgeUpload
         public long buildMs;
         public long uploadMs;
         public long totalMs;
+
+        /// <summary>list-avatars: このアカウントが上げたアバター（VRChat SDK の Content Manager と同じもの）</summary>
+        public MyAvatarEntry[] myAvatars = new MyAvatarEntry[0];
+    }
+
+    [Serializable]
+    private class MyAvatarEntry
+    {
+        public string id = "";
+        public string name = "";
+        public string description = "";
+        public string releaseStatus = "";
+        /// <summary>ISO 8601（UTC）</summary>
+        public string updatedAt = "";
+        public int version;
+        /// <summary>上がっているプラットフォーム（standalonewindows / android / ios）</summary>
+        public string[] platforms = new string[0];
+        /// <summary>サムネイルを保存したか（-uploadThumbDir/{id}.jpg）</summary>
+        public bool thumbnail;
     }
 
     // errorCode の一覧（backendはこの文字列で分岐する）:
@@ -248,6 +267,22 @@ public static class UnibridgeUpload
     // 空のレコード（version=1 / pendingUpload=true）がVRChat側に残る。
     // 結果JSONの orphanRecordId を見てこれを叩く。
     // =========================================================================
+    // =========================================================================
+    // 入口: 自分が上げたアバターの一覧（VRChat SDK の Content Manager と同じ）
+    //
+    //   Unity -batchmode -projectPath <proj> -executeMethod UnibridgeUpload.ListMyAvatars \
+    //     -uploadResultPath <結果> -uploadThumbDir <サムネイルの置き場> -uploadTimeout 180
+    //
+    // 一覧は `GET avatars?user=me&releaseStatus=all`（SDK の ApiAvatar.FetchList(Owner.Mine) と
+    // 同じ問い合わせ）。サムネイルはログインが要るので、ここで取って JPEG にして置く
+    // =========================================================================
+    public static void ListMyAvatars()
+    {
+        Begin(180);
+        result.phase = "list-avatars";
+        Run(ListMyAvatarsAsync);
+    }
+
     public static void DeleteAvatarRecord()
     {
         Begin(180);
@@ -922,6 +957,77 @@ public static class UnibridgeUpload
         }
     }
 
+    private static async Task ListMyAvatarsAsync()
+    {
+        if (!await InitRemoteConfig()) return;
+        if (!await RestoreLogin()) return;
+
+        var all = new List<VRCAvatar>();
+        try
+        {
+            for (int offset = 0; offset < 500; offset += 100)
+            {
+                var page = await VRCApi.Get<List<VRCAvatar>>("avatars", new Dictionary<string, string>
+                {
+                    { "user", "me" },
+                    { "releaseStatus", "all" },
+                    { "sort", "updated" },
+                    { "order", "descending" },
+                    { "n", "100" },
+                    { "offset", offset.ToString() },
+                }, forceRefresh: true);
+                if (page == null || page.Count == 0) break;
+                all.AddRange(page);
+                if (page.Count < 100) break;
+            }
+        }
+        catch (Exception e)
+        {
+            SetFail("internal_error", $"Could not fetch your avatars: {e.Message}");
+            return;
+        }
+
+        string thumbDir = GetArg("-uploadThumbDir");
+        if (!string.IsNullOrEmpty(thumbDir)) Directory.CreateDirectory(thumbDir);
+
+        var entries = new List<MyAvatarEntry>();
+        foreach (var a in all)
+        {
+            var e = new MyAvatarEntry
+            {
+                id = a.ID ?? "",
+                name = a.Name ?? "",
+                description = a.Description ?? "",
+                releaseStatus = a.ReleaseStatus ?? "",
+                updatedAt = a.UpdatedAt.ToUniversalTime().ToString("o"),
+                version = a.Version,
+                platforms = (a.UnityPackages ?? new List<VRCUnityPackage>())
+                    .Select(p => p.Platform ?? "").Where(p => p.Length > 0).Distinct().ToArray(),
+            };
+            // サムネイル（ログインが要る）。取れなくても一覧は返す
+            if (!string.IsNullOrEmpty(thumbDir) && !string.IsNullOrEmpty(a.ThumbnailImageUrl) && entries.Count < 100)
+            {
+                try
+                {
+                    Texture2D tex = await VRCApi.GetImage(a.ThumbnailImageUrl);
+                    if (tex != null)
+                    {
+                        File.WriteAllBytes(Path.Combine(thumbDir, e.id + ".jpg"), tex.EncodeToJPG(80));
+                        e.thumbnail = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"{Tag} thumbnail for {e.id} failed: {ex.Message}");
+                }
+            }
+            entries.Add(e);
+        }
+        result.myAvatars = entries.ToArray();
+        Debug.Log($"{Tag} step listed {entries.Count} avatars");
+        result.ok = true;
+    }
+
     private static async Task DeleteAvatarRecordAsync()
     {
         string id = GetArg("-uploadAvatarId");
@@ -1508,6 +1614,12 @@ public static class UnibridgeUpload
     }
 
     public static void DeleteAvatarRecord()
+    {
+        Debug.LogError(Message);
+        EditorApplication.Exit(1);
+    }
+
+    public static void ListMyAvatars()
     {
         Debug.LogError(Message);
         EditorApplication.Exit(1);

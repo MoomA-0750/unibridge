@@ -514,6 +514,42 @@ async function runExecuteOnce(
 }
 
 // ---------------------------------------------------------------------------
+// 自分が上げたアバターの一覧（VRChat SDK の Content Manager と同じ）
+// ---------------------------------------------------------------------------
+
+/** 一覧と一緒に取ったサムネイルの置き場（{id}.jpg） */
+export function avatarThumbDir(): string {
+  return path.join(uploadDir(), "avatar-thumbs");
+}
+
+export async function listMyAvatars(onLog: OnLog): Promise<UploadRunOutcome> {
+  const resultPath = resultPathFor("list-avatars");
+  const timeoutMs = 4 * 60_000;
+  clearResult("list-avatars");
+  // 前の一覧のサムネイルを残さない（消したアバターの絵が残る）
+  fs.rmSync(avatarThumbDir(), { recursive: true, force: true });
+
+  const run = await runUnityJob(
+    {
+      executeMethod: "UnibridgeUpload.ListMyAvatars",
+      requiresFreshDomain: true,
+      selfExits: true,
+      logPath: logPathFor("list-avatars"),
+      streamUnityLog: true,
+      timeoutMs,
+      tolerateNonZeroExit: true,
+      extraArgs: [
+        "-uploadResultPath", resultPath,
+        "-uploadThumbDir", avatarThumbDir(),
+        "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+      ],
+    },
+    onLog
+  );
+  return finishOutcome(run, "list-avatars", undefined, onLog);
+}
+
+// ---------------------------------------------------------------------------
 // 残骸レコードの削除（batchmodeでよい。実測2.2秒）
 // ---------------------------------------------------------------------------
 

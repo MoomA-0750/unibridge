@@ -3,7 +3,9 @@ import { apiError } from "../api-errors";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
-import { readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity/upload.js";
+import { avatarThumbDir, readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity/upload.js";
+import fs from "fs";
+import path from "path";
 import {
   depositLoginSecret,
   discardLoginSecret,
@@ -119,6 +121,38 @@ uploadRouter.post("/fix", zValidator("json", fixSchema), async (c) => {
   const data = c.req.valid("json");
   const job = await unityQueue.add("upload-fix", { name: "upload-fix", ...data });
   return c.json({ id: job.id, name: "upload-fix", status: "queued" }, 201);
+});
+
+/** 自分が上げたアバターの一覧を VRChat から取り直す（数十秒。結果は GET /avatars） */
+uploadRouter.post("/avatars/refresh", async (c) => {
+  const job = await unityQueue.add("upload-list-avatars", { name: "upload-list-avatars" });
+  return c.json({ id: job.id, name: "upload-list-avatars", status: "queued" }, 201);
+});
+
+/** 直前に取った一覧。まだ取っていなければ 404 */
+uploadRouter.get("/avatars", (c) => {
+  const result = readUploadResult("list-avatars") as
+    | { ok?: boolean; myAvatars?: unknown[]; userDisplayName?: string; error?: string; errorCode?: string }
+    | null;
+  if (!result) return c.json(apiError("phase_result_missing", { phase: "list-avatars" }), 404);
+  return c.json({
+    ok: result.ok === true,
+    errorCode: result.errorCode ?? "",
+    error: result.error ?? "",
+    userDisplayName: result.userDisplayName ?? "",
+    avatars: result.myAvatars ?? [],
+  });
+});
+
+/** 一覧と一緒に取ったサムネイル */
+uploadRouter.get("/avatars/:id/thumbnail", (c) => {
+  const id = c.req.param("id");
+  if (!/^avtr_[0-9a-f-]+$/.test(id)) return c.json(apiError("unknown_phase", { phase: id }), 400);
+  const file = path.join(avatarThumbDir(), `${id}.jpg`);
+  if (!fs.existsSync(file)) return c.body(null, 404);
+  c.header("Content-Type", "image/jpeg");
+  c.header("Cache-Control", "no-cache");
+  return c.body(fs.readFileSync(file));
 });
 
 /**

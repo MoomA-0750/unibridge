@@ -162,6 +162,15 @@ function requireEditorScript(projectPath: string, executeMethod: string): void {
 }
 
 /**
+ * 起動し直す方式で Unity を動かしている最中か（その間は常駐を起こさない）。
+ *
+ * ★常駐を止めてから別の Unity を起動するまでの間に、画面（Inspector の窓など）が
+ *   常駐を起こし直すと、起動する Unity が「同じプロジェクトを開いている Unity がある」で
+ *   落ちていた（アバターの一覧を取る仕事で実際に起きた。アップロードも同じ形）
+ */
+let freshRun: Promise<unknown> | null = null;
+
+/**
  * Unity で処理を1つ実行する。
  * 常駐へ投げるか、毎回起動するかは options.requiresFreshDomain で決まる。
  */
@@ -177,6 +186,8 @@ export async function runUnityJob(
   const freshDomain = options.requiresFreshDomain === true || options.requiresGui === true;
 
   if (config.unityDaemon.enabled && !freshDomain) {
+    // 別の Unity で動いている間は、終わるのを待ってから常駐を使う
+    while (freshRun) await freshRun.catch(() => undefined);
     await runViaDaemon(
       {
         method: options.executeMethod,
@@ -192,8 +203,18 @@ export async function runUnityJob(
 
   // 同一プロジェクトでUnityを2つ起動することはできない（ロックファイル）。
   // 起動し直す方式を使う前に常駐を落とす
-  await stopUnityDaemon("Unityを起動し直す処理を実行するため");
-  return await runUnitySpawn(options, projectPath, onLog);
+  // 前の起動し直す仕事が残っていれば終わるのを待つ（キューは1列だが念のため）
+  while (freshRun) await freshRun.catch(() => undefined);
+  const run = (async () => {
+    await stopUnityDaemon("Unityを起動し直す処理を実行するため");
+    return await runUnitySpawn(options, projectPath, onLog);
+  })();
+  freshRun = run;
+  try {
+    return await run;
+  } finally {
+    if (freshRun === run) freshRun = null;
+  }
 }
 
 /**
