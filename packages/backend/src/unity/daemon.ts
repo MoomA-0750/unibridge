@@ -238,7 +238,36 @@ function isProcessAlive(pid: number): boolean {
  * まずUnityのpidを直接落とす。そのうえで xvfb-run 側のグループも落として
  * Xvfbが残らないようにする（順序を逆にするとUnityが取り残される）。
  */
-function forceKill(state: Pick<DaemonState, "unityPid" | "launcherPid">): void {
+/**
+ * そのプロジェクトの AssetImportWorker（Unity の取り込み用の補助プロセス）を落とす。
+ * ★本体を強制終了しても補助は別のグループに居て取り残され、シェーダーのコンパイラごと
+ *   メモリを使い続けていた（2026-10-06 に2組、半日残っていた）。Linux / macOS だけ
+ */
+function killImportWorkers(projectPath: string): void {
+  if (os.platform() === "win32" || !projectPath) return;
+  let out = "";
+  try {
+    out = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf-8" });
+  } catch {
+    return;
+  }
+  for (const line of out.split("\n")) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (!m) continue;
+    const args = m[2];
+    if (!args.includes("AssetImportWorker") || !args.includes(`-projectPath ${projectPath}`)) continue;
+    const pid = Number(m[1]);
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, "SIGKILL");
+      } catch {
+        // すでに終了している・グループが無い
+      }
+    }
+  }
+}
+
+function forceKill(state: Pick<DaemonState, "unityPid" | "launcherPid"> & { projectPath?: string }): void {
   const kill = (pid: number, group: boolean) => {
     if (pid <= 0) return;
     try {
@@ -256,6 +285,7 @@ function forceKill(state: Pick<DaemonState, "unityPid" | "launcherPid">): void {
   kill(state.unityPid, true);
   kill(state.launcherPid, false);
   kill(state.launcherPid, true);
+  if (state.projectPath) killImportWorkers(state.projectPath);
 }
 
 function findFreePort(): Promise<number> {
@@ -516,7 +546,10 @@ function clearFreezeTimer(): void {
  * 殺す前に必ず一度 `/escape-modal` を試す。閉じられれば常駐も窓も `Selection` も残る
  */
 function scheduleFreezeWatch(): void {
-  if (!daemon || daemon.mode !== "gui") return;
+  // ★batch でも見張る。仮の窓のダイアログの入れ子のループの中で main thread が戻らなくなり、23分止まった
+  //   （Setup Outfit のエラーの窓）。ダイアログの入れ子のループも鼓動を打つので、答えを待っているだけでは
+  //   止めない
+  if (!daemon) return;
   clearFreezeTimer();
 
   const port = daemon.port;

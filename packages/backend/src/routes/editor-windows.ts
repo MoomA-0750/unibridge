@@ -197,6 +197,10 @@ editorWindowsRouter.post("/:id/target", async (c) => {
   const lines: string[] = [];
   try {
     requireWindowsUsable();
+    // ★Unity がダイアログ（モーダル）の中で止まっている間は、差し替え・大きさの変更は後ろに積まれて
+    //   時間切れになり、画面には「backend につながらない」と出ていた（Setup Outfit のエラーの窓で実測）。
+    //   すぐ断って、ダイアログに答えるよう伝える
+    if (await isDaemonInModal()) return c.json(apiError("unity_in_modal"), 409);
     const id = c.req.param("id");
     const body = await c.req.json().catch(() => null);
     const targetId =
@@ -237,6 +241,10 @@ editorWindowsRouter.post("/:id/resize", async (c) => {
   const lines: string[] = [];
   try {
     requireWindowsUsable();
+    // ★Unity がダイアログ（モーダル）の中で止まっている間は、差し替え・大きさの変更は後ろに積まれて
+    //   時間切れになり、画面には「backend につながらない」と出ていた（Setup Outfit のエラーの窓で実測）。
+    //   すぐ断って、ダイアログに答えるよう伝える
+    if (await isDaemonInModal()) return c.json(apiError("unity_in_modal"), 409);
     const id = c.req.param("id");
     const body = (await c.req.json().catch(() => ({}))) as { width?: number; height?: number };
     const args = ["-windowId", id];

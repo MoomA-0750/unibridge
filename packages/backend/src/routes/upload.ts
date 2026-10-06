@@ -5,6 +5,7 @@ import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
 import { avatarThumbDir, readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity/upload.js";
 import { runUnityJob } from "../unity/process.js";
+import { isDaemonInModal } from "../unity/daemon.js";
 import fs from "fs";
 import path from "path";
 import {
@@ -192,6 +193,8 @@ uploadRouter.post(
   zValidator("json", z.object({ targetId: z.string().min(1), scenePath: z.string().min(1).optional() })),
   async (c) => {
     const { targetId, scenePath } = c.req.valid("json");
+    // Unity がダイアログの中に居る間は後ろに積まれて返らない（ブラウザの接続を1本占有し続ける）。すぐ断る
+    if (await isDaemonInModal()) return c.json(apiError("unity_in_modal"), 409);
     const lines: string[] = [];
     try {
       const args = ["-targetId", targetId, "-componentType", "VRC.Core.PipelineManager", "-paths", "blueprintId"];

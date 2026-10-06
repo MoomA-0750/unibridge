@@ -5184,6 +5184,9 @@ public static partial class UnibridgeTools
 
     private static void PumpModalPassthrough()
     {
+        // ダイアログの入れ子のループが回っていることも鼓動として打つ。打たないと、答えを待っているだけで
+        // backend の見張りが「固まった」と判断する（ループごと止まったときだけ見張りが働くように）
+        Interlocked.Exchange(ref daemonLastTickTicks, DateTime.UtcNow.Ticks);
         DaemonWorkItem item = null;
         lock (daemonQueue)
         {

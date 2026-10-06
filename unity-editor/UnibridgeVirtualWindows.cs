@@ -507,15 +507,30 @@ public static partial class UnibridgeTools
     ///   IMGUI の入れ物は画面なしでは描かれない（記録だけ）ので、その部分は透明のまま残る。
     ///   何も描かれなければ null（呼ぶ側は従来どおり 1x1 の空の PNG を置く）
     /// </summary>
+    private static bool renderingUiLayer;
+
     private static byte[] RenderVirtualUiLayer(EditorWindow w, Vector2 size)
     {
+        // ★ダイアログ（モーダル）の入れ子のループの中では描かない。ループの中で Unity に panel を描かせたら
+        //   常駐の main thread が戻らなくなった（Modular Avatar の Setup Outfit のエラーの窓で実測。23分止まった）。
+        //   描いている途中に同じ処理が呼ばれた場合も描かない
+        if (renderingUiLayer || DaemonInModal()) return null;
         var panel = w.rootVisualElement?.panel;
         MethodInfo repaint = panel?.GetType().GetMethod("Repaint", InstanceAny, null, new[] { typeof(Event) }, null);
         if (repaint == null) return null;
         int pw = Mathf.Clamp(Mathf.RoundToInt(size.x), 1, 4096), ph = Mathf.Clamp(Mathf.RoundToInt(size.y), 1, 4096);
         RenderTexture rt = RenderTexture.GetTemporary(pw, ph, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
         RenderTexture prev = RenderTexture.active;
+        // ★IMGUI の入れ物は描かせない（部品として別に拾っている）。描かせると Inspector の OnGUI が
+        //   窓の外で走り「AddCursorRect called outside an editor OnGUI」がログに何十回も出た。
+        //   visible は配置を変えないので、隠して描いて戻す
+        var hidden = new List<IMGUIContainer>();
+        w.rootVisualElement.Query<IMGUIContainer>().ForEach(c =>
+        {
+            if (c.visible) { c.visible = false; hidden.Add(c); }
+        });
         imguiHeadlessDepth++;
+        renderingUiLayer = true;
         try
         {
             RenderTexture.active = rt;
@@ -538,6 +553,8 @@ public static partial class UnibridgeTools
         }
         finally
         {
+            foreach (IMGUIContainer c in hidden) c.visible = true;
+            renderingUiLayer = false;
             imguiHeadlessDepth--;
             RenderTexture.active = prev;
             RenderTexture.ReleaseTemporary(rt);
