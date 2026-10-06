@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import {
   escapeDaemonModal,
   getDaemonDirtyScenesDetail,
+  getDaemonPlayState,
   getDaemonStatus,
   getWantedMode,
   isDaemonInModal,
@@ -11,7 +12,9 @@ import {
 } from "../unity/daemon.js";
 import { guiWriteReport } from "../unity/gui-writes.js";
 import { getCurrentProject } from "../projects/manager.js";
-import { isUnityRunning, stopUnityDaemon } from "../unity/process.js";
+import { isUnityRunning, runUnityJob, stopUnityDaemon } from "../unity/process.js";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
 import { apiError } from "../api-errors.js";
 
@@ -24,6 +27,7 @@ export const unityRouter = new Hono();
 unityRouter.get("/status", async (c) => {
   const status = getDaemonStatus();
   const dirty = status.state === "running" ? await getDaemonDirtyScenesDetail() : null;
+  const play = status.state === "running" ? await getDaemonPlayState() : { playState: "edit", paused: false };
 
   // 常駐を使わない使い捨ての起動（FBX・unitypackageのインポート）も
   // ユーザーから見れば「Unityが動いている」なので拾う
@@ -49,8 +53,32 @@ unityRouter.get("/status", async (c) => {
     dirtyScenes: dirty?.names ?? null,
     // 同じくパス（モードを切り替える前に画面から保存するため）。保存したことの無いシーンは入らない
     dirtyScenePaths: dirty?.paths ?? [],
+    // Play の状態。応答が無い（Play に入る読み込み直しの最中など）ときは "unknown"（画面は前の表示のまま）
+    playState: play?.playState ?? "unknown",
+    paused: play?.paused ?? false,
   });
 });
+
+// ---------------------------------------------------------------------------
+// POST /api/unity/play  { action: "play" | "stop" | "pause" | "resume" | "step" }
+//
+// Unity の上部の Play・Pause・Step と同じ。キューは通さない（押した瞬間に効いてほしい。Unity の
+// ボタンも他の処理を待たない）が、常駐への呼び出しは runUnityJob を通す（起動し直す処理と
+// すれ違わないため）。Play 中の変更は抜けると消えるが、止めない（画面に注意を出す）
+// ---------------------------------------------------------------------------
+unityRouter.post(
+  "/play",
+  zValidator("json", z.object({ action: z.enum(["play", "stop", "pause", "resume", "step"]) })),
+  async (c) => {
+    const { action } = c.req.valid("json");
+    try {
+      await runUnityJob({ executeMethod: "UnibridgeTools.PlayControl", extraArgs: ["-playAction", action] });
+      return c.json({ ok: true, action });
+    } catch (e) {
+      return c.json({ ok: false, error: String(e instanceof Error ? e.message : e) }, 500);
+    }
+  },
+);
 
 // ---------------------------------------------------------------------------
 // POST /api/unity/escape-modal

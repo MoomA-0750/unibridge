@@ -153,6 +153,26 @@ public static partial class UnibridgeTools
         openPath = null;
 
         var active = EditorSceneManager.GetActiveScene();
+        // ★Play 中はアクティブなシーンが元のシーンでないことがある（エミュレータ系が作るシーンなど）。
+        //   開いているシーンの中から探し、見つかればそれをアクティブにする。Play 中は OpenScene が
+        //   使えない（InvalidOperationException）ので、見つからないときも開き直さずに今のものを使う
+        if (EditorApplication.isPlaying && !string.IsNullOrEmpty(wanted))
+        {
+            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (sc.isLoaded && string.Equals(NormalizeAssetPath(sc.path), NormalizeAssetPath(wanted),
+                                                 StringComparison.OrdinalIgnoreCase))
+                {
+                    if (sc != active) UnityEngine.SceneManagement.SceneManager.SetActiveScene(sc);
+                    openPath = sc.path;
+                    return true;
+                }
+            }
+            Debug.LogWarning($"[UnibridgeTools] Play 中なので {wanted} を開けません。今のシーンのまま進めます: {active.path}");
+            openPath = active.path;
+            return active.IsValid();
+        }
         if (!active.IsValid() || !active.isLoaded || string.IsNullOrEmpty(active.path))
             return false;
 
@@ -164,6 +184,22 @@ public static partial class UnibridgeTools
         openPath = active.path;
         Debug.Log($"[UnibridgeTools] シーンは既に開いています。開き直しません: {openPath}");
         return true;
+    }
+
+    /// <summary>
+    /// 編集したシーンを保存する。**Play 中は保存しない**（Unity が許さない。Play 中の変更は抜けると
+    /// 消える。画面が Play 中の注意を出す）。Unity の Editor でも Play 中の変更はそのまま効いて保存されない
+    /// </summary>
+    private static void SaveEditedScene(UnityEngine.SceneManagement.Scene scene)
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.Log($"[UnibridgeTools] Play 中なので保存しません（抜けると消えます）: {scene.path}");
+            return;
+        }
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
     }
 
     private static string NormalizeAssetPath(string path)
@@ -2601,9 +2637,7 @@ public static partial class UnibridgeTools
             }
 
             var scene = EditorSceneManager.GetActiveScene();
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
-            Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
+            SaveEditedScene(scene);
         }
         catch (Exception e)
         {
@@ -2913,8 +2947,7 @@ public static partial class UnibridgeTools
                 instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
             }
 
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
+            SaveEditedScene(scene);
 
             // **idを取るのは保存より後**。保存前のGameObjectはまだファイル上の
             // localFileIdを持たないため、先に取るとダンプ側のidと一致しない
@@ -3110,8 +3143,7 @@ public static partial class UnibridgeTools
             UnityEngine.Object.DestroyImmediate(target);
 
             var scene = EditorSceneManager.GetActiveScene();
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
+            SaveEditedScene(scene);
 
             // 親は削除の影響を受けないが、idは保存後のファイルを基準に取る（追加と同じ規則）
             string parentId = parent == null
@@ -3326,8 +3358,7 @@ public static partial class UnibridgeTools
             GameObject assetGo = RevertRemovedGameObjectOn(instanceRoot, assetId, out string restoredName);
 
             var scene = EditorSceneManager.GetActiveScene();
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
+            SaveEditedScene(scene);
 
             // idは保存の**後**に取る（保存前はファイル上のlocalFileIdを持たない。追加と同じ）
             GameObject restored = FindInstanceOfAsset(instanceRoot, assetGo);
@@ -3521,8 +3552,7 @@ public static partial class UnibridgeTools
             RevertRemovedComponentOn(instanceRoot, assetId, out string typeName, out GameObject owner);
 
             var scene = EditorSceneManager.GetActiveScene();
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
+            SaveEditedScene(scene);
 
             // 戻す先のGameObjectはもともと居るので必ず見つかる。idは保存の後に取る
             string ownerId = GlobalObjectId.GetGlobalObjectIdSlow(owner).ToString();
@@ -3721,6 +3751,13 @@ public static partial class UnibridgeTools
     // -------------------------------------------------------------------------
     public static void SaveOpenScene()
     {
+        // Unity も Play 中はシーンを保存できない（Play 中の変更は抜けると消える）
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogError("[UnibridgeTools] SaveOpenScene: Unity is in Play Mode. Scenes cannot be saved until you stop playing");
+            Done(1);
+            return;
+        }
         try
         {
             string scenePath = GetArg("-scenePath");
@@ -4091,6 +4128,13 @@ public static partial class UnibridgeTools
     private static volatile bool daemonPlayModeFlag;
 
     /// <summary>
+    /// Play の細かい状態（"edit" / "entering" / "playing" / "exiting"）と一時停止。画面の Play・Pause の
+    /// ボタンの見た目に使う。daemonPlayModeFlag と同じくポンプが写す
+    /// </summary>
+    private static volatile string daemonPlayState = "edit";
+    private static volatile bool daemonPausedFlag;
+
+    /// <summary>
     /// **メインスレッドが最後に動いた時刻**（`EditorApplication.update` の毎tick）。
     ///
     /// `/ping` と `/status` は受信スレッドが直接答えるので（D19）、
@@ -4450,6 +4494,8 @@ public static partial class UnibridgeTools
                         // 「実行はできるが保存されない」形で無意味になる（D22）。
                         // 外から見えないと原因不明の不具合になるので必ず出す
                         + ",\"playMode\":" + (daemonPlayModeFlag ? "true" : "false")
+                        + ",\"playState\":\"" + daemonPlayState + "\""
+                        + ",\"paused\":" + (daemonPausedFlag ? "true" : "false")
                         // モーダルの入れ子ループの中に居るか。居れば窓の一覧・撮影・入力だけは
                         // 通る（`PumpModalPassthrough`）。backend はこれを見て直列化を飛ばす
                         + ",\"inModal\":" + (DaemonInModal() ? "true" : "false")
@@ -5013,6 +5059,10 @@ public static partial class UnibridgeTools
 
         // Play Mode の状態を受信スレッドから見える場所へ写す（D22）
         daemonPlayModeFlag = EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;
+        daemonPlayState = EditorApplication.isPlaying
+            ? (EditorApplication.isPlayingOrWillChangePlaymode ? "playing" : "exiting")
+            : (EditorApplication.isPlayingOrWillChangePlaymode ? "entering" : "edit");
+        daemonPausedFlag = EditorApplication.isPaused;
 
         // 未保存のシーンも同じく写す（間引き付き）
         long nowTicks = DateTime.UtcNow.Ticks;
@@ -5139,6 +5189,45 @@ public static partial class UnibridgeTools
     /// **このメソッドは「要求を出した」までしか保証しない**。
     /// 抜けたかどうかは /status の playMode を見て確かめる。
     /// </summary>
+    /// <summary>
+    /// Unity の上部の Play・Pause・Step と同じ（-playAction play / stop / pause / resume / step）。
+    /// 切り替えは次のフレームで起きるので「要求を出した」までしか保証しない（ExitPlayMode と同じ）。
+    /// Play 中の変更は抜けると消えるが、止めない（試す・Play 中にしかできない確かめのため）
+    /// </summary>
+    private static void PlayControl()
+    {
+        string action = GetArg("-playAction") ?? "";
+        switch (action)
+        {
+            case "play":
+                EditorApplication.isPaused = false;
+                EditorApplication.isPlaying = true;
+                break;
+            case "stop":
+                EditorApplication.isPlaying = false;
+                EditorApplication.isPaused = false;
+                break;
+            case "pause":
+                EditorApplication.isPaused = true;
+                break;
+            case "resume":
+                EditorApplication.isPaused = false;
+                break;
+            case "step":
+                // 止まっていなければ止めてから1フレーム進める（Unity の Step ボタンと同じ）
+                if (!EditorApplication.isPlaying) break;
+                EditorApplication.isPaused = true;
+                EditorApplication.Step();
+                break;
+            default:
+                Debug.LogError($"[UnibridgeTools] PlayControl: unknown action {action}");
+                Done(1);
+                return;
+        }
+        Debug.Log($"[UnibridgeTools] play-control {action}");
+        Done(0);
+    }
+
     private static void ExitPlayMode()
     {
         if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
@@ -5162,6 +5251,7 @@ public static partial class UnibridgeTools
         switch (key)
         {
             case "ExitPlayMode":                 return ExitPlayMode;
+            case "PlayControl":                  return PlayControl;
             case "CaptureScreenshot":            return CaptureScreenshot;
             case "RenderPreviewFrame":           return RenderPreviewFrame;
             case "DumpHierarchy":                return DumpHierarchy;

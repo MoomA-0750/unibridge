@@ -17,6 +17,7 @@ import {
   finishHistoryEntry,
   revertToEntry,
 } from "../history/store.js";
+import { getDaemonPlayState } from "../unity/daemon.js";
 import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
 import { QUEUE_NAME } from "./queue.js";
@@ -314,7 +315,12 @@ export function startWorker() {
       // 入っている（scenePath / prefabPath）ので、ここ1箇所で全種類拾える。
       // 記録対象かどうかの判定は history/store.ts が持つ
       // -----------------------------------------------------------------
-      const history = beginHistoryEntry(job.data, String(job.id ?? ""));
+      // ★Play 中のシーンの編集は保存されず、抜けると消える。履歴（戻す棚）に載せると戻せる操作に
+      //   見えるので載せない（Prefab アセットの編集は Play 中でも残るので載せる）
+      const playing =
+        !("prefabPath" in job.data && job.data.prefabPath) &&
+        (await getDaemonPlayState())?.playState === "playing";
+      const history = playing ? null : beginHistoryEntry(job.data, String(job.id ?? ""));
       if (history?.entry.snapshot) {
         await onLog(`[History] 操作前の控えを作成: ${history.entry.assetPath}`);
       } else if (history?.entry.snapshotError) {

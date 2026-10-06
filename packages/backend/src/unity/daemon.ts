@@ -393,6 +393,8 @@ async function daemonStatus(
   dirtyScenes: string | null;
   dirtyScenePaths: string[];
   inModal: boolean;
+  playState: string;
+  paused: boolean;
 } | null> {
   try {
     const r = await requestDaemon<{
@@ -404,6 +406,8 @@ async function daemonStatus(
       dirtyScenes?: string | null;
       dirtyScenePaths?: string | null;
       inModal?: boolean;
+      playState?: string;
+      paused?: boolean;
     }>(port, "/status", {}, timeoutMs);
     if (r.ok !== true || typeof r.lastTickAgoMs !== "number") return null;
     return {
@@ -414,6 +418,8 @@ async function daemonStatus(
       dirtyScenes: r.dirtyScenes ?? null,
       dirtyScenePaths: (r.dirtyScenePaths ?? "").split("\n").filter((p) => p !== ""),
       inModal: r.inModal === true,
+      playState: r.playState ?? "edit",
+      paused: r.paused === true,
     };
   } catch {
     return null;
@@ -1068,9 +1074,9 @@ async function ensureDaemon(
         `常駐のモードを ${daemon.mode} から ${wantedMode()} へ切り替えるため`
       );
     } else if (
-      !(daemon.mode === "gui"
-        ? await pingWithReloadGrace(daemon.port, daemon.unityPid, onLog)
-        : await ping(daemon.port, 3000))
+      // ★batch でも Play に入るときはドメインリロードが起きて応答しなくなる（実測14秒）。
+      //   猶予を GUI だけにしていたので、Play に入った直後の要求で常駐を殺していた
+      !(await pingWithReloadGrace(daemon.port, daemon.unityPid, onLog))
     ) {
       // プロセスは生きているが応答しない。
       // ここで確かめておかないと、本処理のタイムアウトまで待つことになる。
@@ -1351,6 +1357,16 @@ function reportDaemonResult(job: DaemonJob, res: DaemonRunResponse, onLog?: OnLo
         : `Unity failed to run the operation (exitCode=${res.exitCode})`
     );
   }
+}
+
+/**
+ * 常駐の Play の状態（"edit" / "entering" / "playing" / "exiting"）と一時停止。
+ * 常駐が無ければ edit。応答が無い（Play に入る読み込み直しの最中など）なら null
+ */
+export async function getDaemonPlayState(): Promise<{ playState: string; paused: boolean } | null> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return { playState: "edit", paused: false };
+  const st = await daemonStatus(daemon.port);
+  return st ? { playState: st.playState, paused: st.paused } : null;
 }
 
 /** 常駐がモーダルの入れ子ループの中に居るか（居なければ・分からなければ false） */
