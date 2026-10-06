@@ -393,4 +393,23 @@ Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu
   "[Unibridge" の行が出なければ打ち切るようにした（壊れたスクリプトを置いて実測: 109秒で止まり場所が出た）
 - ログの追いかけ（tailUnityLog）は "[Unibridge" の行しか渡さないので、見張りには絞る前の全行を別に渡す
 - 試していないこと: 本物の項目での Auto Fix（Plum の Constraint を置き換えてしまうため）、VRChat 側を実際に
-  書き換える情報だけ更新（同じ値を送る「何も変わらない」更新でログイン・持ち主の確認・比較までを確かめた）
+  書き換える情報だけ更新（同じ値を送る「何も変わらない」更新でログイン・持ち主の確認・比較までを確かめた）。
+  その後、本人の了承を得て batch-flow test のサムネイルを情報だけ更新で差し替えた（画像だけ送られた）
+
+## Play Mode と Av3Emulator（試し、2026-10-06）
+
+- batch-flow に Av3Emulator 3.4.13（VRChat Curated の lyuma.av3emulator）を入れ、Tools/Avatars 3.0 Emulator/Enable で
+  「Avatars 3.0 Emulator Control」をシーンに置いた（保存済み。消していない）
+- 試し専用のメニュー（EditorApplication.isPlaying = true / false）を一時的に置いて、常駐の Unity（batchmode）で確かめた:
+  - Play に入れる。Enter Play Mode Options は切れている（読み込み直しが起きる）が、常駐との通信は切れなかった
+  - Play 中もフレームは毎秒45〜60で進む。Av3Emulator は Plum を見つけて ShadowClone / MirrorReflection を作り、
+    アニメーターを動かす（Scene の絵が T ポーズから立ちポーズになった）
+  - Play 中も Hierarchy の読み出し（1秒）や Inspector の窓の撮影・クリックが通る
+  - 右の Inspector（Unity の本物）に Av3Emulator の Expression メニュー（Gesture Manager Av3 Menu）が出て、
+    Costume → Dress を押すと衣装が切り替わり、Scene の撮影と Hierarchy に映った
+  - 抜けると編集モードに戻り、Play 中の変化は消える
+- 足りないもの: Play / Pause / Stop の入口（Unity 組み込みの Edit/Play はメニュー一覧に出ない）、/api/unity/status に
+  playMode が載っていない（常駐の /status には有る）、Play 中であることの常設の表示、Play 中の編集の扱い、
+  Expression メニューのボタンの「= 1」は押したときに入れる値で今の状態ではない（どれが入っているかが見えない）
+- 試し専用のスクリプト（Assets/Editor/UnibridgeSpikePlay.cs）は消した
+- 注意: `pkill -f` やプロセス名の grep で止めると、同じ文字列を含む自分のシェルまで止まる（2回踏んだ）。pid で止める
