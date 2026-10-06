@@ -5,7 +5,7 @@ import { UiError } from "@/lib/i18n";
 import { useT } from "./LocaleContext";
 import { useAutoPreview } from "./AutoPreviewContext";
 import { submitScreenshotJob } from "@/lib/api";
-import { awaitJobDone } from "@/lib/jobs";
+import { awaitJobDone, compileErrorOf } from "@/lib/jobs";
 import {
   fetchUploadResult,
   submitUploadExecute,
@@ -302,6 +302,13 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
   });
 }
 
+/** ジョブの失敗の理由。コンパイルエラーで始まらなかったときは、訳してエラーの場所を出す */
+function describeReason(reason: string | undefined, t: ReturnType<typeof useT>): string | undefined {
+  const compile = compileErrorOf(reason);
+  if (!compile) return reason;
+  return t(compile.more > 0 ? "job.compile_errors_more" : "job.compile_errors", compile);
+}
+
 export function UploadProvider({ children }: { children: React.ReactNode }) {
   const t = useT();
   const { pose: previewPose } = useAutoPreview();
@@ -399,7 +406,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
             setFailure({
               phase: "prepare",
               result: null,
-              reason: outcome.reason ?? t("upload.no_result"),
+              reason: describeReason(outcome.reason, t) ?? t("upload.no_result"),
             });
             setStage("failed");
             return;
@@ -500,7 +507,7 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
             result: failed.result,
             reason:
               failed.result?.error ??
-              outcome.reason ??
+              describeReason(outcome.reason, t) ??
               t("upload.failed"),
             buildTarget: failed.buildTarget,
           });

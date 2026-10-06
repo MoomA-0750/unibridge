@@ -86,6 +86,8 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.info_only.unchanged": "Nothing changed (the values were already the same).",
   "upload.info_only.open_vrchat": "Open on VRChat",
   "upload.info_only.failed": "Could not update the avatar on VRChat",
+  "job.compile_errors": "Unity could not start because the project's scripts have compile errors. Fix this first: {error}",
+  "job.compile_errors_more": "Unity could not start because the project's scripts have compile errors. Fix this first: {error} (and {more} more)",
   "upload.checks.title": "Validations",
   "upload.checks.run": "Run the VRChat SDK checks",
   "upload.checks.rerun": "Check again",

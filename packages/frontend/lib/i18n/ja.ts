@@ -96,6 +96,8 @@ export const ja = {
   "upload.info_only.unchanged": "変わったところはありませんでした（同じ値でした）。",
   "upload.info_only.open_vrchat": "VRChat で見る",
   "upload.info_only.failed": "VRChat のアバターを更新できませんでした",
+  "job.compile_errors": "プロジェクトのスクリプトにコンパイルエラーがあり、Unity が処理を始められませんでした。先にここを直してください: {error}",
+  "job.compile_errors_more": "プロジェクトのスクリプトにコンパイルエラーがあり、Unity が処理を始められませんでした。先にここを直してください: {error}（ほか{more}件）",
   "upload.checks.title": "検査（Validations）",
   "upload.checks.run": "VRChat SDK の検査を走らせる",
   "upload.checks.rerun": "検査し直す",

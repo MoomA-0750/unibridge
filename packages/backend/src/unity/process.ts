@@ -293,7 +293,12 @@ const UNIBRIDGE_LOG_LINE = /^\[Unibridge[A-Za-z]*\]/;
  * ログファイルの末尾を定期的に読み、新しく増えた行を onLine へ渡す。
  * 戻り値を呼ぶと監視を止め、最後に残っていた分を読み切る。
  */
-function tailUnityLog(logPath: string, onLine: (line: string) => void): () => void {
+function tailUnityLog(
+  logPath: string,
+  onLine: (line: string) => void,
+  /** 絞り込む前の全行（コンパイルエラーの見張り用） */
+  onAnyLine?: (line: string) => void
+): () => void {
   let offset = 0;
   let pending = "";
   // 日本語のログ行がread境界で分断されても壊れないようにする
@@ -330,6 +335,7 @@ function tailUnityLog(logPath: string, onLine: (line: string) => void): () => vo
     pending = lines.pop() ?? "";
     for (const line of lines) {
       const trimmed = line.trim();
+      if (trimmed) onAnyLine?.(trimmed);
       if (trimmed && UNIBRIDGE_LOG_LINE.test(trimmed)) onLine(trimmed);
     }
   };
@@ -432,6 +438,23 @@ async function forceStopUnity(
  * Unity Editor を起動し、指定のメソッドを実行して終了させる（従来方式）。
  * 既定はバッチモード。options.requiresGui でXvfb上のGUIモードに切り替わる。
  */
+/** 起動し直した Unity が、こちらの処理を始める前に待つ時間（コンパイルエラーのあと） */
+const COMPILE_ERROR_GRACE_MS = 90_000;
+
+/**
+ * スクリプトのコンパイルエラーで、Unity がこちらの処理を始められなかった。
+ * message の先頭にエラーの1行目（「ファイル(行,列): error CSxxxx: …」）を入れる
+ */
+export class UnityCompileError extends Error {
+  constructor(readonly errors: string[]) {
+    super(
+      `Unity could not run the job because scripts have compile errors: ${errors[0]}` +
+        (errors.length > 1 ? ` (and ${errors.length - 1} more)` : "")
+    );
+    this.name = "UnityCompileError";
+  }
+}
+
 async function runUnitySpawn(
   options: UnityJobOptions,
   projectPath: string,
@@ -506,16 +529,61 @@ async function runUnitySpawn(
   // ログを蓄積して「成功相当」の判定に使う
   const logLines: string[] = [];
 
+  // ★コンパイルエラーの見張り。GUIモードの Unity は起動時にコンパイルエラーがあると Safe Mode の
+  //   確認を出して止まり、-executeMethod が走らないまま時間切れ（検査で10分）まで待っていた
+  //   （batchmode は "Scripts have compiler errors." を出して自分で終わるので困らない）。
+  //   最後のコンパイルがエラーで終わり、そのあと COMPILE_ERROR_GRACE_MS たってもこちらの処理
+  //   （"[Unibridge" で始まる行）が始まらなければ打ち切る。エラーが別のアセンブリだけで、
+  //   こちらの処理が動き出したなら打ち切らない
+  let compileErrors: string[] = [];
+  let lastPassErrors: string[] = [];
+  let ourCodeStarted = false;
+  let compileAbort: ReturnType<typeof setTimeout> | null = null;
+  let abortedForCompileErrors: string[] | null = null;
+  const watchCompile = (line: string, stop: () => void) => {
+    if (line.includes("[Unibridge")) {
+      ourCodeStarted = true;
+      if (compileAbort) clearTimeout(compileAbort);
+      compileAbort = null;
+      return;
+    }
+    if (/bee_backend .*ScriptAssemblies/.test(line)) {
+      compileErrors = [];
+      return;
+    }
+    const m = /^(.+\.cs)\((\d+),(\d+)\): error (CS\d+): (.*)$/.exec(line);
+    if (m) {
+      if (!compileErrors.includes(line)) compileErrors.push(line);
+      return;
+    }
+    if (line.includes("script compilation time")) {
+      lastPassErrors = compileErrors;
+      if (compileAbort) clearTimeout(compileAbort);
+      compileAbort = null;
+      if (lastPassErrors.length > 0 && !ourCodeStarted) {
+        compileAbort = setTimeout(() => {
+          if (ourCodeStarted) return;
+          abortedForCompileErrors = lastPassErrors;
+          onLog?.("[Unity] スクリプトのコンパイルエラーで処理が始まらないので、打ち切ります", "error");
+          for (const e of lastPassErrors.slice(0, 10)) onLog?.(e, "error");
+          stop();
+        }, COMPILE_ERROR_GRACE_MS);
+      }
+    }
+  };
+
   return new Promise((resolve, reject) => {
     const proc = spawn(cmd, cmdArgs, { stdio: "pipe", env: childEnv });
     runningProcess = proc;
 
+    const stopForCompileErrors = () => void forceStopUnity(projectPath, proc, onLog);
     const handleLine = (chunk: Buffer) => {
       for (const line of chunk.toString().split(/\r?\n/)) {
         const trimmed = line.trim();
         if (trimmed) {
           logLines.push(trimmed);
           onLog?.(trimmed);
+          watchCompile(trimmed, stopForCompileErrors);
         }
       }
     };
@@ -526,10 +594,14 @@ async function runUnitySpawn(
     // -logFile を指定したUnityは標準出力に何も書かないので、進捗を拾うには
     // ログファイルを追いかける必要がある
     const stopTail = options.streamUnityLog
-      ? tailUnityLog(unityLogPath, (line) => {
-          logLines.push(line);
-          onLog?.(line);
-        })
+      ? tailUnityLog(
+          unityLogPath,
+          (line) => {
+            logLines.push(line);
+            onLog?.(line);
+          },
+          (line) => watchCompile(line, stopForCompileErrors)
+        )
       : null;
 
     let timedOut = false;
@@ -546,6 +618,7 @@ async function runUnitySpawn(
 
     const cleanup = () => {
       if (timer) clearTimeout(timer);
+      if (compileAbort) clearTimeout(compileAbort);
       stopTail?.();
       runningProcess = null;
     };
@@ -568,6 +641,13 @@ async function runUnitySpawn(
 
     proc.on("close", (code) => {
       cleanup();
+
+      // 呼び出し元が結果JSONを待つ処理（tolerateNonZeroExit）でも例外にする。結果JSONは書かれて
+      // いないので、「結果が無い」より「どのファイルの何行目が壊れているか」を返す方が役に立つ
+      if (abortedForCompileErrors) {
+        reject(new UnityCompileError(abortedForCompileErrors));
+        return;
+      }
 
       if (timedOut) {
         if (options.tolerateNonZeroExit) {

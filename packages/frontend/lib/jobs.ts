@@ -1,5 +1,23 @@
 import { UiError, type MessageKey } from "./i18n";
 
+/**
+ * 「スクリプトのコンパイルエラーで Unity が処理を始められなかった」という失敗の理由を読む
+ * （backend の UnityCompileError の文面）。当てはまらなければ null
+ */
+export function compileErrorOf(reason: string | undefined): { error: string; more: number } | null {
+  const m = /Unity could not run the job because scripts have compile errors: (.*?)(?: \(and (\d+) more\))?$/.exec(
+    reason ?? "",
+  );
+  return m ? { error: m[1], more: Number(m[2] ?? 0) } : null;
+}
+
+/** ジョブの失敗の理由を画面の言葉にする（コンパイルエラーだけは訳して、場所を出す） */
+export function jobFailureError(reason: string | undefined, failKey: MessageKey): Error {
+  const compile = compileErrorOf(reason);
+  if (compile) return new UiError(compile.more > 0 ? "job.compile_errors_more" : "job.compile_errors", compile);
+  return reason ? new Error(reason) : new UiError(failKey);
+}
+
 // ---------------------------------------------------------------------------
 // ジョブの終わりを待つ。
 //
@@ -95,7 +113,7 @@ function watchJob<T>(jobId: string, failKey: MessageKey): Promise<T | null> {
         if (outcome.state === "completed") {
           resolve((outcome.result as T | undefined) ?? null);
         } else {
-          reject(outcome.reason ? new Error(outcome.reason) : new UiError(failKey));
+          reject(jobFailureError(outcome.reason, failKey));
         }
       });
 
