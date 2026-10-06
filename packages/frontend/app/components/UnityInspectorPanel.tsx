@@ -101,6 +101,7 @@ export function UnityInspectorPanel() {
       key={windowId}
       fixedWindowId={windowId}
       windowActions={false}
+      reopenWhenGone
       onWindowGone={() => {
         setWindowId(null);
         setAttempt((a) => a + 1);

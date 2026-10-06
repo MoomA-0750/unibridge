@@ -194,6 +194,14 @@ async function captureSettled(id: number): Promise<EditorWindowShot> {
   return shot;
 }
 
+/** 窓が無くなったことを、描いたあとに開き直す側へ渡す（描いている最中には呼ばない） */
+function GoneReopen({ onGone }: { onGone?: () => void }) {
+  useEffect(() => {
+    onGone?.();
+  }, [onGone]);
+  return null;
+}
+
 /**
  * 押した結果ほかの窓が開いたとき、同じタブの中に出す（閉じたら元の窓に戻る）型。
  * 選択式の欄のメニューと ◉ の選択窓。それ以外の窓は、窓の名前のタブで開く
@@ -205,7 +213,10 @@ export function EditorWindowsPanel({
   onWindowGone,
   onTitle,
   windowActions = true,
+  reopenWhenGone = false,
 }: {
+  /** 窓が無くなったら、知らせを出さずにすぐ onWindowGone を呼ぶ（開き直す側に任せる） */
+  reopenWhenGone?: boolean;
   /** 1つの窓のタブで「対象を合わせる」「閉じる」を出すか（Inspector は選んだ物に自動で合わせるので出さない） */
   windowActions?: boolean;
   /** 1つの窓だけを出す（窓の名前のタブ）。省くと窓の一覧と型の一覧も出す */
@@ -908,6 +919,9 @@ export function EditorWindowsPanel({
   });
 
   // 1つの窓のタブで、その窓がもう無い（閉じた・Unity が入れ替わった）
+  if (fixed && gone && reopenWhenGone) {
+    return <GoneReopen onGone={onWindowGone} />;
+  }
   if (fixed && gone) {
     return (
       <div className={styles.dockPanelBody}>
