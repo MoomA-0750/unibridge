@@ -893,7 +893,8 @@ export function PreviewPanel() {
           )
         )}
         {streaming && !frameUrl && !paused && (
-          <p className={styles.muted}>{t("preview.starting_stream")}</p>
+          // 映像の横に並ぶと絵が縮み、文字もはみ出した。上に重ねる
+          <p className={styles.previewStartingNote}>{t("preview.starting_stream")}</p>
         )}
         {/* 選んでいる物のギズモ（絵の上に重ねる） */}
         {imgBox && (

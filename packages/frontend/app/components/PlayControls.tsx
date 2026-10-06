@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchUnityStatus, postPlayControl } from "@/lib/api";
+import { escapeUnityModal, fetchEditorWindows, fetchUnityStatus, postPlayControl } from "@/lib/api";
+import { unityWindowTitle } from "@/lib/unity-windows";
+import { usePanelHost } from "../context/PanelHostContext";
 import { notifyUnityContentChanged } from "@/lib/events";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHierarchy } from "../context/HierarchyContext";
@@ -34,11 +36,24 @@ export function PlayControls() {
   const [pending, setPending] = useState<"play" | "stop" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pendingSince = useRef(0);
+  /**
+   * Unity がダイアログ（モーダル）の中で止まっているか。★メニューから実行したツールがエラーの窓を
+   * ダイアログで開いても画面に出ず、ほかの操作が後ろで待たされて「動かない」ように見えていた
+   * （Setup Outfit で実測）。常に帯で知らせ、開く・閉じるを付ける
+   */
+  const [inModal, setInModal] = useState(false);
+  const wasModal = useRef(false);
+  const panelHost = usePanelHost();
   const lastSettled = useRef<"edit" | "playing">("edit");
 
   const poll = useCallback(async () => {
     try {
       const s = await fetchUnityStatus();
+      const modal = s.state === "running" && s.inModal === true;
+      setInModal(modal);
+      // ダイアログが閉じたら、待たされていたもの（Inspector など）を取り直させる
+      if (wasModal.current && !modal) notifyUnityContentChanged();
+      wasModal.current = modal;
       const next = (s.state === "running" ? (s.playState ?? "edit") : "edit") as PlayState;
       if (next === "unknown") return; // 読み込み直しの最中。前の表示のまま
       setState(next);
@@ -63,19 +78,40 @@ export function PlayControls() {
 
   const transitioning = pending !== null || state === "entering" || state === "exiting";
 
+  const openDialog = async () => {
+    try {
+      const list = await fetchEditorWindows();
+      const dialogs = list.items.filter(
+        (w) => w.capturable && w.type !== "UnityEditor.InspectorWindow" && w.type !== "UnibridgeMenuWindow",
+      );
+      const w = dialogs[dialogs.length - 1];
+      if (w) panelHost?.openUnityWindow(w.id, unityWindowTitle(w));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const closeDialog = async () => {
+    try {
+      await escapeUnityModal();
+      void poll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let alive = true;
     const loop = async () => {
       if (document.visibilityState === "visible") await poll();
-      if (alive) timer = setTimeout(() => void loop(), transitioning ? FAST_POLL_MS : POLL_MS);
+      if (alive) timer = setTimeout(() => void loop(), transitioning || inModal ? FAST_POLL_MS : POLL_MS);
     };
     void loop();
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [poll, transitioning]);
+  }, [poll, transitioning, inModal]);
 
   const playing = state === "playing";
 
@@ -141,6 +177,17 @@ export function PlayControls() {
           </span>
         )}
       </div>
+      {inModal && (
+        <div className={styles.playBannerError} role="alert">
+          {t("modal.banner")}{" "}
+          <button type="button" className={styles.bannerButton} onClick={() => void openDialog()}>
+            {t("modal.open")}
+          </button>{" "}
+          <button type="button" className={styles.bannerButton} onClick={() => void closeDialog()}>
+            {t("modal.close")}
+          </button>
+        </div>
+      )}
       {(playing || error) && (
         <div className={error ? styles.playBannerError : styles.playBanner} role="status">
           {error ? t("play.failed", { error }) : paused ? t("play.banner_paused") : t("play.banner")}

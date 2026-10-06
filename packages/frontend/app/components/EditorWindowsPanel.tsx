@@ -630,10 +630,15 @@ export function EditorWindowsPanel({
       const heightOff = wantH >= 200 && Math.abs(wantH - meta.height) >= 16;
       if (!widthOff && !heightOff) return;
       void run("capture", async () => {
-        await resizeEditorWindow(fixedWindowId, {
-          width: widthOff ? want : undefined,
-          height: heightOff ? wantH : undefined,
-        });
+        try {
+          await resizeEditorWindow(fixedWindowId, {
+            width: widthOff ? want : undefined,
+            height: heightOff ? wantH : undefined,
+          });
+        } catch (e) {
+          // Unity がダイアログの中に居る間は大きさを変えられない（すぐ断られる）。今の大きさのまま撮る
+          if (!(e instanceof ApiError && e.status === 409)) throw e;
+        }
         const next = await captureSettled(fixedWindowId);
         setSelected({ id: fixedWindowId, generation: next.meta?.generation ?? "" });
         replaceShot(next);
@@ -723,6 +728,12 @@ export function EditorWindowsPanel({
           if (!st.inModal) {
             // ダイアログが全部閉じた。1つの窓のタブなら、元の窓を撮り直す
             const own = fixed ? list.items.find((w) => w.id === fixedWindowId && w.capturable) : undefined;
+            // ★ダイアログそのもののタブ（帯の「ダイアログを出す」で開いたもの）は、閉じたらタブも閉じる。
+            //   残すと空の枠だけが残った
+            if (fixed && !own) {
+              onWindowGone?.();
+              return;
+            }
             if (own) {
               setSelected({ id: own.id, generation: own.generation });
               replaceShot(await captureEditorWindow(own.id));
@@ -747,7 +758,7 @@ export function EditorWindowsPanel({
         setError(e);
       }
     },
-    [replaceShot, fixed, fixedWindowId],
+    [replaceShot, fixed, fixedWindowId, onWindowGone],
   );
 
   /**
@@ -796,8 +807,12 @@ export function EditorWindowsPanel({
   const canPress = busy === null || modal;
 
   const press = useCallback(
-    (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => {
+    async (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => {
       if (modalRef.current) return pressModal(events, anchor);
+      // ★このパネル以外（メニューなど）から開いたダイアログもある。Unity がダイアログの中に居るなら
+      //   キューを通さずに押す。積むと前のジョブの後ろで順番が来ず、「OK」が届かなかった（Setup Outfit）
+      const st = await fetchUnityStatus().catch(() => null);
+      if (st?.inModal) return pressModal(events, anchor);
       return run("input", async () => {
         const meta = shotRef.current?.meta;
         if (!meta) return;

@@ -360,6 +360,9 @@ export function DockviewShell({
             open.api.setActive();
             return;
           }
+          // ★Unity の窓は中央（Scene と同じ並び）に開く。指定しないと今選ばれている並び（左の狭い
+          //   Hierarchy など）に足され、ダイアログの文面が細い列に詰め込まれた
+          const center = api.panels.find((p) => (p.params as { type?: string } | undefined)?.type === "preview");
           api
             .addPanel({
               id: nextPanelId(api, "unityWindow"),
@@ -367,6 +370,7 @@ export function DockviewShell({
               tabComponent: "panelTab",
               title,
               params: { type: "unityWindow", windowId },
+              ...(center ? { position: { referencePanel: center.id, direction: "within" as const } } : {}),
             })
             .api.setActive();
         },

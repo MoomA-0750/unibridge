@@ -40,7 +40,9 @@ export function jobFailureError(reason: string | undefined, failKey: MessageKey)
 // ---------------------------------------------------------------------------
 
 /** 状態を見に行く間隔。SSEが正常なら決着はそちらでつくので、短くしなくてよい */
-const POLL_INTERVAL_MS = 2000;
+const POLL_INTERVAL_MS = 700;
+/** 投入した直後は早めに見る（短いジョブは数百ミリ秒で終わる） */
+const FIRST_POLL_MS = 300;
 
 /**
  * 何回続けて状態を読めなければ諦めるか。
@@ -49,7 +51,8 @@ const POLL_INTERVAL_MS = 2000;
  * ネットワークが切れている、のどちらでも起きる）ので、
  * 諦めるときの文面も分けてある。
  */
-const MAX_UNREADABLE = 10;
+/** 状態が読めない時間がこれを超えたら諦める（以前の「2秒×10回」と同じ） */
+const MAX_UNREADABLE_MS = 20_000;
 
 type JobOutcome = {
   state: "completed" | "failed";
@@ -95,66 +98,40 @@ async function readJob(jobId: string): Promise<JobSnapshot> {
  * （見に行くのは、接続が切れたときと、SSEが無言で死んだとき）。
  */
 function watchJob<T>(jobId: string, failKey: MessageKey): Promise<T | null> {
+  // ★常時接続（EventSource）は使わない。ブラウザは同じサーバーへの接続を6本までしか張らないので、
+  //   待っているジョブが何件かあるだけで本数を使い切り、ほかの要求（状態・窓の取得など）が出せなく
+  //   なった（Unity がダイアログで止まってジョブが進まないとき、iPad で画面ごと止まった）。
+  //   短い問い合わせを繰り返す。最初は早めに見て、あとは間を空ける
   return new Promise<T | null>((resolve, reject) => {
-    const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
-    let settled = false;
     let unreadable = 0;
-
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      es.close();
-      window.clearInterval(poll);
-      fn();
-    };
-
-    const settleWith = (outcome: JobOutcome) =>
-      finish(() => {
-        if (outcome.state === "completed") {
-          resolve((outcome.result as T | undefined) ?? null);
-        } else {
-          reject(jobFailureError(outcome.reason, failKey));
-        }
-      });
-
-    const poll = window.setInterval(() => {
-      void (async () => {
-        const snapshot = await readJob(jobId);
-        if (snapshot.kind === "done") {
-          settleWith(snapshot.outcome);
+    let tries = 0;
+    const tick = async () => {
+      const snapshot = await readJob(jobId);
+      if (snapshot.kind === "done") {
+        const outcome = snapshot.outcome;
+        if (outcome.state === "completed") resolve((outcome.result as T | undefined) ?? null);
+        else reject(jobFailureError(outcome.reason, failKey));
+        return;
+      }
+      if (snapshot.kind === "gone") {
+        // 記録ごと消えている。**「失敗した」とは言えない**
+        reject(new UiError("job.record_gone"));
+        return;
+      }
+      if (snapshot.kind === "unreadable") {
+        unreadable += 1;
+        // ★諦めるときも**失敗とは言わない**（押し直すと二重に適用されるため）
+        if (unreadable * POLL_INTERVAL_MS >= MAX_UNREADABLE_MS) {
+          reject(new UiError("job.lost_track"));
           return;
         }
-        if (snapshot.kind === "gone") {
-          // 記録ごと消えている。**「失敗した」とは言えない**
-          finish(() => reject(new UiError("job.record_gone")));
-          return;
-        }
-        if (snapshot.kind === "unreadable") {
-          unreadable += 1;
-          // ★諦めるときも**失敗とは言わない**（押し直すと二重に適用されるため）
-          if (unreadable >= MAX_UNREADABLE) finish(() => reject(new UiError("job.lost_track")));
-          return;
-        }
-        // まだ走っている。読めたのだから数え直す
+      } else {
         unreadable = 0;
-      })();
-    }, POLL_INTERVAL_MS);
-
-    es.addEventListener("done", (ev) => {
-      const data = JSON.parse((ev as MessageEvent).data) as JobOutcome;
-      settleWith(data);
-    });
-
-    // ★**ここでrejectしない。** 接続の話であって、ジョブの話ではない。
-    //   EventSourceは自分で張り直そうとするし、張り直せなくても
-    //   上の `poll` が状態を見に行って決着させる。
-    //   ただし**終わっていたなら待たせない**ので、その場で1回だけ見に行く
-    es.addEventListener("error", () => {
-      void (async () => {
-        const snapshot = await readJob(jobId);
-        if (snapshot.kind === "done") settleWith(snapshot.outcome);
-      })();
-    });
+      }
+      tries += 1;
+      window.setTimeout(() => void tick(), tries < 5 ? FIRST_POLL_MS : POLL_INTERVAL_MS);
+    };
+    window.setTimeout(() => void tick(), FIRST_POLL_MS);
   });
 }
 
