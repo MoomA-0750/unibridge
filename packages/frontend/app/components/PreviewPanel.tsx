@@ -6,7 +6,6 @@ import {
   openPreviewStream,
   updatePreviewStream,
   fetchPreviewMeta,
-  fetchScenes,
   previewImageUrl,
 } from "@/lib/api";
 import { onPreviewControlsChanged } from "@/lib/events";
@@ -15,7 +14,7 @@ import {
   readControlScheme,
   type PreviewControlScheme,
 } from "@/lib/previewControls";
-import type { PreviewPose, SceneEntry } from "@/lib/types";
+import type { PreviewPose } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHierarchy } from "../context/HierarchyContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -38,6 +37,20 @@ import styles from "../ui.module.css";
  * 枠が小さければ、画面の画素密度（devicePixelRatio）込みの実寸で頼む。
  */
 const STREAM_MAX_PIXELS = 960 * 540;
+
+/** 撮影（Capture）の大きさ。画素数の上限はストリームより大きく取る（1枚なので滑らかさは要らない） */
+const CAPTURE_MAX_PIXELS = 1920 * 1080;
+
+function captureSize(clientWidth: number, clientHeight: number): { width: number; height: number } {
+  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  let w = Math.max(64, clientWidth * dpr);
+  let h = Math.max(64, clientHeight * dpr);
+  const s = Math.min(1, Math.sqrt(CAPTURE_MAX_PIXELS / (w * h)));
+  w *= s;
+  h *= s;
+  const round8 = (v: number) => Math.min(1920, Math.max(64, Math.round(v / 8) * 8));
+  return { width: round8(w), height: round8(h) };
+}
 
 function streamSize(clientWidth: number, clientHeight: number): { width: number; height: number } {
   const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
@@ -89,8 +102,6 @@ type Stats = { fps: number; kbps: number };
 
 export function PreviewPanel() {
   const t = useT();
-  const [scenes, setScenes] = useState<SceneEntry[]>([]);
-  const [selectedScene, setSelectedScene] = useState("");
   const [error, setError] = useState<unknown>(null);
   // 既に撮影済みの画像があるかどうか（マウント時のmetaで判定）。
   // 値はキャッシュバスターの基準時刻も兼ねる
@@ -110,11 +121,14 @@ export function PreviewPanel() {
     focusResult,
     focusOn,
     focusing,
+    setCaptureSize,
   } = useAutoPreview();
   // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
   // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
   // idはシーンの外のもので、寄せる先がプレビューに居ない）
   const { selectedNode, dumpedScenePath } = useHierarchy();
+  // 映すシーンは Hierarchy で開いているもの（Unity の Scene ビューと同じ。選ぶ欄は置かない）
+  const selectedScene = dumpedScenePath ?? "";
 
   // ストリーム（Q26で「押している間だけ」に決めた。既定は写真のまま）
   const [streaming, setStreaming] = useState(false);
@@ -202,12 +216,7 @@ export function PreviewPanel() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [scenesRes, meta] = await Promise.all([
-        fetchScenes(),
-        fetchPreviewMeta(),
-      ]);
-      setScenes(scenesRes.scenes);
-      setSelectedScene((prev) => prev || scenesRes.scenes[0]?.assetPath || "");
+      const meta = await fetchPreviewMeta();
       if (meta.available) setImageBase(Date.now());
     } catch (e) {
       setError(e);
@@ -629,6 +638,42 @@ export function PreviewPanel() {
   // 0より大きければ画像はある。キャッシュバスターにも混ぜて毎回取り直す
   const hasImage = imageBase !== null || captureVersion > 0;
 
+  // ★撮る絵の大きさと縦横比を枠に合わせる（1280x720 で撮って縮めていたので、縦長や狭い枠では
+  //   余白が大きく、細部も潰れた）。枠が1割以上変わったら撮り直す（ストリーム中は枠の大きさで流れる）
+  const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
+  const resizeTimerRef = useRef<number | undefined>(undefined);
+  const stateForResize = useRef({ streaming, hasImage, selectedScene });
+  useEffect(() => {
+    stateForResize.current = { streaming, hasImage, selectedScene };
+  });
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const update = () => {
+      const size = captureSize(el.clientWidth, el.clientHeight);
+      setCaptureSize(size);
+      const prev = lastSizeRef.current;
+      lastSizeRef.current = size;
+      if (!prev) return;
+      const changed =
+        Math.abs(size.width - prev.width) / prev.width > 0.1 || Math.abs(size.height - prev.height) / prev.height > 0.1;
+      if (!changed) return;
+      window.clearTimeout(resizeTimerRef.current);
+      resizeTimerRef.current = window.setTimeout(() => {
+        const s = stateForResize.current;
+        if (!s.streaming && s.hasImage) capture(s.selectedScene || undefined);
+      }, 800);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(resizeTimerRef.current);
+      setCaptureSize(null);
+    };
+  }, [setCaptureSize, capture]);
+
   // ★ギズモを描くにはカメラの向きが要る。止まっている絵は Unity が自動で構図を決めて撮るので、
   //   向きがこちらに届いていない。小さな1枚を同じ自動の構図で頼み、返ってくる向きを使う
   const needPose = tool !== "view" && pose === null && hasImage && !streaming && selectedNode !== null;
@@ -662,22 +707,14 @@ export function PreviewPanel() {
   return (
     <div className={styles.fileBrowser}>
       <div className={styles.fileBrowserToolbar}>
-        <select
-          value={selectedScene}
-          onChange={(e) => setSelectedScene(e.target.value)}
-          disabled={capturing || scenes.length === 0}
-        >
-          {scenes.length === 0 && (
-            <option value="">{t("preview.no_scenes")}</option>
-          )}
-          {scenes.map((s) => (
-            <option key={s.assetPath} value={s.assetPath}>
-              {s.name}
-            </option>
-          ))}
-        </select>
         {/* Unity の道具（Q W E R） */}
-        <span className={styles.gizmoTools} role="radiogroup" aria-label={t("gizmo.tools")}>
+        <span
+          className={styles.gizmoTools}
+          role="radiogroup"
+          aria-label={t("gizmo.tools")}
+          // 道具は左、撮影・配信のボタンは右にまとめる（シーンを選ぶ欄を外したので間が空いた）
+          style={{ marginRight: "auto" }}
+        >
           {(
             [
               ["view", "Q", "gizmo.tool.view"],

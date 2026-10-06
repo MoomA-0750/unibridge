@@ -418,10 +418,12 @@ export function fetchPreviewMeta(): Promise<PreviewMetaResponse> {
 export function submitScreenshotJob(
   scenePath?: string,
   pose?: PreviewPose,
+  /** 撮る大きさ（省略時は 1280x720。アップロードのサムネイルは省略する） */
+  size?: { width: number; height: number },
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "screenshot", scenePath, pose }),
+    body: JSON.stringify({ name: "screenshot", scenePath, pose, ...size }),
   });
 }
 

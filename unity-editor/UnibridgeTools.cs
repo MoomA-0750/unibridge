@@ -649,8 +649,9 @@ public static partial class UnibridgeTools
             // シーンをロード
             TryLoadScene(out string loadedScene);
 
-            int width  = 1280;
-            int height = 720;
+            // 既定は 1280x720（アップロードのサムネイルもこれ）。Scene パネルは枠の大きさを渡す
+            int width  = Mathf.Clamp(ParseIntArg("-width", 1280), 64, 1920);
+            int height = Mathf.Clamp(ParseIntArg("-height", 720), 64, 1920);
 
             // プレビューで視点を動かしていれば、その視点で撮る（Q28）。
             // **見えているものがそのまま撮れる**ようにするための分岐で、

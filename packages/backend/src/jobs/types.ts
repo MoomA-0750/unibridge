@@ -60,6 +60,9 @@ export type ScreenshotJobData = {
    * そのまま撮れるようにするため。2026-08-13のQ28）
    */
   pose?: PreviewPose;
+  /** 撮る大きさ（省略時は 1280x720。Scene パネルは枠の大きさを渡す） */
+  width?: number;
+  height?: number;
 };
 
 /**

@@ -338,6 +338,9 @@ export function startWorker() {
                   ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
                   // 視点が渡っていればその視点で撮る（Q28）。無ければ自動フレーミング
                   ...poseArgs(job.data.pose),
+                  ...(job.data.width && job.data.height
+                    ? ["-width", String(Math.round(job.data.width)), "-height", String(Math.round(job.data.height))]
+                    : []),
                 ],
               },
               onLog

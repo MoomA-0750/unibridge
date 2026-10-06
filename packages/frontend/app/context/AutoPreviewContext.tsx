@@ -29,6 +29,8 @@ type CaptureRequest = {
   jobId?: string;
   /** 撮影に使う視点。省略時は自動フレーミング */
   pose?: PreviewPose | null;
+  /** 撮る大きさ（Scene パネルの枠。無ければ 1280x720） */
+  size?: { width: number; height: number } | null;
 };
 
 type AutoPreviewContextValue = {
@@ -37,6 +39,8 @@ type AutoPreviewContextValue = {
   setEnabled: (v: boolean) => void;
   /** 手動撮影。デバウンスせずすぐ投入する */
   capture: (scenePath?: string) => void;
+  /** Scene パネルの枠の大きさを教える（撮影はこの大きさで頼む。null で既定に戻す） */
+  setCaptureSize: (size: { width: number; height: number } | null) => void;
   /**
    * 既に投入済みの撮影ジョブの完了を待つ（「Unityで開く」が積んだジョブ用）。
    * 撮影中の扱いも画像の更新も自前で撮った場合と同じになる。
@@ -112,7 +116,7 @@ export function useOptionalAutoPreview(): AutoPreviewContextValue | null {
  */
 async function captureOnce(req: CaptureRequest): Promise<void> {
   const jobId =
-    req.jobId ?? (await submitScreenshotJob(req.scenePath, req.pose ?? undefined)).id;
+    req.jobId ?? (await submitScreenshotJob(req.scenePath, req.pose ?? undefined, req.size ?? undefined)).id;
   // ログ行はbackendが集約バスへ流している（ログパネルで読める）。
   // **待ち方は共通のものに寄せた**（`lib/jobs.ts`）——写しを置いていた頃は、
   // 接続が一瞬切れただけで撮影が「失敗」として扱われていた
@@ -182,7 +186,7 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
       while (next) {
         // 視点は投入する瞬間のものを使う（畳んで持ち越した要求でも、
         // 撮るのは「今の視点」であってほしい）
-        const target: CaptureRequest = { ...next, pose: poseRef.current };
+        const target: CaptureRequest = { ...next, pose: poseRef.current, size: sizeRef.current };
         pendingRef.current = null;
         setError(null);
         try {
@@ -197,6 +201,15 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
       capturingRef.current = false;
       setCapturing(false);
     }
+  }, []);
+
+  /**
+   * Scene パネルの枠の大きさ（パネルが教える）。撮るときはこの大きさ・縦横比で頼む
+   * （1280x720 で撮って縮めると、縦長の枠では上下が大きく余った）
+   */
+  const sizeRef = useRef<{ width: number; height: number } | null>(null);
+  const setCaptureSize = useCallback((size: { width: number; height: number } | null) => {
+    sizeRef.current = size;
   }, []);
 
   const capture = useCallback(
@@ -302,6 +315,7 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
         enabled,
         setEnabled,
         capture,
+        setCaptureSize,
         followCapture,
         requestRecapture,
         captureVersion,
