@@ -3752,3 +3752,82 @@
 .fileIconLarge * {
   vector-effect: non-scaling-stroke;
 }
+
+/* ---------------------------------------------------------------------------
+   Scene: 映像を枠いっぱいに出し、道具やボタンを上に重ねる
+--------------------------------------------------------------------------- */
+.previewPanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.previewStage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 180px;
+  display: flex;
+}
+
+.previewStage > .previewViewport {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* 重ねた行は素通り（ボタンなどだけ押せる） */
+.previewOverlayTop,
+.previewOverlayNotes,
+.previewOverlayHint {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.previewOverlayTop > *,
+.previewOverlayNotes > * {
+  pointer-events: auto;
+}
+
+.previewOverlayTop {
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* 道具の並び（gizmoTools）の中のボタンは選ばれた色を持つので、背景を当てるのは直接の子だけ */
+.previewOverlayTop > button,
+.previewOverlayTop > .gizmoTools {
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.previewOverlayNotes {
+  top: 48px;
+  left: 8px;
+  max-width: min(70%, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.previewOverlayNotes > * {
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  border-radius: var(--radius);
+  padding: 2px 8px;
+  margin: 0;
+}
+
+.previewOverlayHint {
+  left: 8px;
+  bottom: 6px;
+  right: 8px;
+  margin: 0;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}

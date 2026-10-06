@@ -720,14 +720,17 @@ export function PreviewPanel() {
   const moved = pose !== null && !samePose(pose, autoPose);
 
   return (
-    <div className={styles.fileBrowser}>
-      <div className={styles.fileBrowserToolbar}>
+    // ★映像を枠いっぱいに出し、道具・ボタン・注意は映像の上に重ねる（Unity の Scene ビューと同じ）。
+    //   重ねた行はボタン以外を素通りにして、映像のドラッグ（視点の操作）を邪魔しない
+    <div className={styles.previewPanel}>
+      <div className={styles.previewStage}>
+      <div className={styles.previewOverlayTop}>
         {/* Unity の道具（Q W E R） */}
         <span
           className={styles.gizmoTools}
           role="radiogroup"
           aria-label={t("gizmo.tools")}
-          // 道具は左、撮影・配信のボタンは右にまとめる（シーンを選ぶ欄を外したので間が空いた）
+          // 道具は左、ほかのボタンは右にまとめる
           style={{ marginRight: "auto" }}
         >
           {(
@@ -787,6 +790,7 @@ export function PreviewPanel() {
         )}
       </div>
 
+      <div className={styles.previewOverlayNotes}>
       {/* 今どこに寄せているか。**視点を捨てた時点で消える**ようにしてある
           （providerの `setPose(null)` が結果ごと捨てる）ので、
           「寄せています」と出ている間は本当に寄っている */}
@@ -816,6 +820,7 @@ export function PreviewPanel() {
       ) : null}
 
       <PanelActivity running={capturing} runningLabel={t("preview.capturing_activity")} />
+      </div>
 
       <div
         ref={viewportRef}
@@ -875,7 +880,7 @@ export function PreviewPanel() {
         )}
       </div>
 
-      <p className={styles.previewHint}>
+      <p className={styles.previewOverlayHint}>
         {t(`controls.hint.${scheme}` as MessageKey)}
         {!streaming
           ? ""
@@ -885,6 +890,7 @@ export function PreviewPanel() {
               ? t("preview.stats", { fps: stats.fps, kbps: stats.kbps })
               : t("preview.measuring")}
       </p>
+      </div>
     </div>
   );
 }
