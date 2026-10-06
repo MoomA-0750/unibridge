@@ -402,6 +402,10 @@ export type UnityStatusResponse = {
   dirtyScenes?: string | null;
   /** 同じくパス。一度もファイルに保存していないシーンは入らない */
   dirtyScenePaths?: string[];
+  /** Play の状態。"unknown" は Play に入る読み込み直しの最中など、常駐が答えられないとき */
+  playState?: "edit" | "entering" | "playing" | "exiting" | "unknown";
+  /** 一時停止中か */
+  paused?: boolean;
 };
 
 /**

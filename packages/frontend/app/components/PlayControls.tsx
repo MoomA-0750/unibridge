@@ -1,0 +1,151 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchUnityStatus, postPlayControl } from "@/lib/api";
+import { notifyUnityContentChanged } from "@/lib/events";
+import { useAutoPreview } from "../context/AutoPreviewContext";
+import { useHierarchy } from "../context/HierarchyContext";
+import { useT } from "../context/LocaleContext";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// Unity の上部の Play・Pause・Step と同じボタン。Play 中は押されたままの見た目になり、
+// メニューバーの下に「抜けると消える」の注意を常に出す（Unity が画面の色を変えるのに当たる）。
+//
+// Play 中の編集は止めない（手早く試す・Play 中にしかできない確かめのため）。
+// 入る・抜けるで中の物が入れ替わるので、そのたびに Hierarchy と Scene を取り直す。
+// ---------------------------------------------------------------------------
+
+type PlayState = "edit" | "entering" | "playing" | "exiting" | "unknown";
+
+/** 普段の問い合わせ間隔と、押した直後・切り替わり中の間隔 */
+const POLL_MS = 3000;
+const FAST_POLL_MS = 700;
+/** 押してから切り替わりを待つ上限（Play に入る読み込み直しは十数秒、初回は1分近い） */
+const PENDING_LIMIT_MS = 90_000;
+
+export function PlayControls() {
+  const t = useT();
+  const { requestRecapture } = useAutoPreview();
+  const { dumpedScenePath } = useHierarchy();
+  const [state, setState] = useState<PlayState>("edit");
+  const [paused, setPaused] = useState(false);
+  /** 押した直後で、まだ Unity の状態がそれに追いついていない（入る・抜けるを押した） */
+  const [pending, setPending] = useState<"play" | "stop" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pendingSince = useRef(0);
+  const lastSettled = useRef<"edit" | "playing">("edit");
+
+  const poll = useCallback(async () => {
+    try {
+      const s = await fetchUnityStatus();
+      const next = (s.state === "running" ? (s.playState ?? "edit") : "edit") as PlayState;
+      if (next === "unknown") return; // 読み込み直しの最中。前の表示のまま
+      setState(next);
+      setPaused(s.paused === true);
+      // 押した結果に追いついたら pending を下ろす。追いつく前の "edit"（読み込み直しの直後）は待つ
+      setPending((p) => {
+        if (p === "play" && next === "playing") return null;
+        if (p === "stop" && next === "edit") return null;
+        if (p && Date.now() - pendingSince.current > PENDING_LIMIT_MS) return null;
+        return p;
+      });
+      // 入った・抜けたで中の物が入れ替わる。Hierarchy・Inspector・Scene を取り直す
+      if ((next === "playing" || next === "edit") && next !== lastSettled.current) {
+        lastSettled.current = next;
+        notifyUnityContentChanged();
+        requestRecapture(dumpedScenePath || undefined);
+      }
+    } catch {
+      // 状態が取れないだけなら黙る（右上の Unity の状態表示が受け持つ）
+    }
+  }, [requestRecapture, dumpedScenePath]);
+
+  const transitioning = pending !== null || state === "entering" || state === "exiting";
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let alive = true;
+    const loop = async () => {
+      if (document.visibilityState === "visible") await poll();
+      if (alive) timer = setTimeout(() => void loop(), transitioning ? FAST_POLL_MS : POLL_MS);
+    };
+    void loop();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [poll, transitioning]);
+
+  const playing = state === "playing";
+
+  const send = async (action: "play" | "stop" | "pause" | "resume" | "step") => {
+    setError(null);
+    if (action === "play" || action === "stop") {
+      pendingSince.current = Date.now();
+      setPending(action);
+    }
+    try {
+      await postPlayControl(action);
+      if (action === "pause" || action === "resume" || action === "step") void poll();
+    } catch (e) {
+      setPending(null);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // ▶ は Play と Stop を兼ねる（Unity と同じ）。入る途中は押されたまま、抜ける途中は戻した見た目
+  const playOn = pending === "play" || (pending !== "stop" && (playing || state === "entering"));
+
+  return (
+    <>
+      <div className={styles.playControls} role="group" aria-label={t("play.group")}>
+        <button
+          type="button"
+          className={playOn ? styles.playButtonOn : styles.playButton}
+          aria-pressed={playOn}
+          title={playOn ? t("play.stop") : t("play.play")}
+          disabled={transitioning}
+          onClick={() => void send(playOn ? "stop" : "play")}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <path d="M4 2.5v11l9-5.5z" fill="currentColor" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className={paused ? styles.playButtonOn : styles.playButton}
+          aria-pressed={paused}
+          title={t("play.pause")}
+          disabled={pending !== null}
+          onClick={() => void send(paused ? "resume" : "pause")}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <path d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className={styles.playButton}
+          title={t("play.step")}
+          disabled={!playing || pending !== null}
+          onClick={() => void send("step")}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden>
+            <path d="M3 3v10l7-5zM11 3h2v10h-2z" fill="currentColor" />
+          </svg>
+        </button>
+        {transitioning && (
+          <span className={styles.playStateText}>
+            {pending === "stop" || state === "exiting" ? t("play.exiting") : t("play.entering")}
+          </span>
+        )}
+      </div>
+      {(playing || error) && (
+        <div className={error ? styles.playBannerError : styles.playBanner} role="status">
+          {error ? t("play.failed", { error }) : paused ? t("play.banner_paused") : t("play.banner")}
+        </div>
+      )}
+    </>
+  );
+}

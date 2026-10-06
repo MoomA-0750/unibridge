@@ -238,6 +238,11 @@ export function escapeUnityModal(): Promise<{ closed: number; windows: string[] 
   return request("/api/unity/escape-modal", { method: "POST", body: "{}" });
 }
 
+/** Unity の上部の Play・Pause・Step と同じ（切り替えは次のフレーム。状態は fetchUnityStatus で見る） */
+export function postPlayControl(action: "play" | "stop" | "pause" | "resume" | "step"): Promise<{ ok: boolean }> {
+  return request("/api/unity/play", { method: "POST", body: JSON.stringify({ action }) });
+}
+
 export function fetchUnityStatus(signal?: AbortSignal): Promise<UnityStatusResponse> {
   return request<UnityStatusResponse>("/api/unity/status", {
     cache: "no-store",

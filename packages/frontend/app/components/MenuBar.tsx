@@ -14,6 +14,7 @@ import { useT } from "../context/LocaleContext";
 import { panelTitleKey, type PanelId } from "./panels";
 import { ErrorNotice } from "./ErrorNotice";
 import { RunResultBox } from "./MenusPanel";
+import { PlayControls } from "./PlayControls";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -308,6 +309,8 @@ export function MenuBar() {
 
   return (
     <div className={styles.menuBar} ref={rootRef}>
+      {/* メニューと、その右の中央寄せの Play・Pause・Step（Unity と同じ並び）。Play 中の注意は行の下に折り返す */}
+      <div className={styles.menuBarRow}>
       <nav className={styles.menuBarTops} aria-label={t("menubar.label")}>
         {tops.map((top) => (
           <div
@@ -333,6 +336,8 @@ export function MenuBar() {
         ))}
         {running && <span className={styles.muted}>{t("menus.running")}</span>}
       </nav>
+      <PlayControls />
+      </div>
 
       {/* 押した結果。メニューの下に出す（閉じられる） */}
       {(result || runError || error || notice) && (openTop === null || notice) && (

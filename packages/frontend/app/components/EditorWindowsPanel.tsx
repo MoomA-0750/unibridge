@@ -391,14 +391,18 @@ export function EditorWindowsPanel({
    *   入れ替え・アップロード前の確認など）、前の窓の一覧と絵は**もう無いもの**になる。残すと
    *   無い窓を見せることになる（実際に残っていた）。数秒ごとに常駐を見て、変わったら捨てる
    */
-  const daemonKeyRef = useRef<number | null | undefined>(undefined);
+  // ★Play に入る・抜けるときの読み込み直しでも窓は作り直される（同じ常駐のまま、前の窓は撮れなくなる）。
+  //   常駐の pid に Play の状態を足して見る。切り替わりの途中（entering / exiting / unknown）は見送る
+  const daemonKeyRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
     const check = async () => {
       try {
         const st = await fetchUnityStatus();
         if (!alive) return;
-        const key = st.state === "running" ? (st.daemonPid ?? null) : null;
+        const play = st.playState ?? "edit";
+        if (st.state === "running" && play !== "edit" && play !== "playing") return;
+        const key = st.state === "running" ? `${st.daemonPid ?? ""}:${play}` : null;
         const prev = daemonKeyRef.current;
         daemonKeyRef.current = key;
         if (prev === undefined || prev === key) return;
