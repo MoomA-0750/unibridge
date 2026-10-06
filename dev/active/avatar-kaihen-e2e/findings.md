@@ -445,3 +445,12 @@ Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu
   ぴったりの高さだと Unity が縦のスクロールバーを出すので 8px 足す。スクロールバーの有無で幅が変わらないよう
   パネルに scrollbar-gutter: stable
 - Play に入る読み込み直しの最中に窓を取りに行くと socket hang up。Inspector は「中身が変わった」でやり直す
+
+## Scene・Inspector・Project を Unity に寄せた（2026-10-06）
+
+- Scene の撮影は枠の大きさで頼む（撮影ジョブに width/height。省略時は 1280x720 でアップロードのサムネイルはこれ）
+- 選択は「シーンの物」か「アセット」の最後に選んだ方。Inspector の窓は SetEditorWindowTarget に -assetPath で
+  アセット（Prefab Asset など）を出せる。Hierarchy の選択は消さない（未保存の編集が黙って消えないように）
+- AssetPreview（batch）: プレハブ・マテリアルは数回頼み直すとできる。シーン・スクリプトは IsLoadingAssetPreview が
+  true のまま作り終わらないので、3回待ったら GetMiniThumbnail（種類のアイコン）。画像はテクスチャ自体を縮める。
+  プレビューのテクスチャは読めないことがあるので Blit して読み出す。置き場は screenshotDir/asset-previews/<プロジェクト>/<guid>.png

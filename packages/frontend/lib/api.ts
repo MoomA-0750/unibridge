@@ -1549,3 +1549,11 @@ export type BlueprintInfo = {
 export function fetchBlueprint(targetId: string, scenePath?: string): Promise<BlueprintInfo> {
   return request("/api/upload/blueprint", { method: "POST", body: JSON.stringify({ targetId, scenePath }) });
 }
+
+/**
+ * アセットのサムネイル（Project のアイコン表示。Unity の AssetPreview）。
+ * pending はまだ Unity が作っている途中のもの（少し待って頼み直す）
+ */
+export function fetchAssetPreviews(paths: string[]): Promise<{ previews: Record<string, string>; pending: string[] }> {
+  return request("/api/files/previews", { method: "POST", body: JSON.stringify({ paths }) });
+}

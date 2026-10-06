@@ -2576,6 +2576,116 @@ public static partial class UnibridgeTools
         }
     }
 
+    // -------------------------------------------------------------------------
+    // アセットのサムネイル（Project のアイコン表示。Unity の Project ウィンドウと同じ AssetPreview）
+    // 呼び出し: -executeMethod UnibridgeTools.MakeAssetPreviews -pathsFile <json の配列> -outDir <置き場>
+    // 返す: ログ行 "[UnibridgeTools] asset-previews {json}"
+    //       {"done":[{"path":"Assets/a.prefab","file":"<guid>.png"}],"pending":["Assets/b.mat"]}
+    // ★プレハブ・マテリアルのサムネイルは Unity が描き直しのたびに少しずつ作る。まだのものは pending で
+    //   返し、呼ぶ側が少し待って頼み直す。作れないもの（スクリプトなど）は種類のアイコンにする
+    // -------------------------------------------------------------------------
+    [Serializable]
+    private class AssetPreviewDone { public string path = ""; public string file = ""; }
+
+    [Serializable]
+    private class AssetPreviewResult
+    {
+        public AssetPreviewDone[] done = new AssetPreviewDone[0];
+        public string[] pending = new string[0];
+    }
+
+    [Serializable]
+    private class AssetPreviewRequest { public string[] paths = new string[0]; }
+
+    /// <summary>サムネイルを待った回数（作り終わらないものを種類のアイコンに落とすため）</summary>
+    private static readonly Dictionary<string, int> previewAttempts = new Dictionary<string, int>();
+
+    public static void MakeAssetPreviews()
+    {
+        try
+        {
+            var req = JsonUtility.FromJson<AssetPreviewRequest>("{\"paths\":" + File.ReadAllText(GetArg("-pathsFile")) + "}");
+            string outDir = GetArg("-outDir");
+            Directory.CreateDirectory(outDir);
+            AssetPreview.SetPreviewTextureCacheSize(512);
+            var done = new List<AssetPreviewDone>();
+            var pending = new List<string>();
+            foreach (string path in req.paths ?? new string[0])
+            {
+                string guid = AssetDatabase.AssetPathToGUID(path);
+                if (string.IsNullOrEmpty(guid)) continue;
+                string file = guid + ".png";
+                string outPath = Path.Combine(outDir, file);
+                // 前に作った絵が新しければ使い回す
+                if (File.Exists(outPath) && File.GetLastWriteTimeUtc(outPath) >= File.GetLastWriteTimeUtc(path))
+                {
+                    done.Add(new AssetPreviewDone { path = path, file = file });
+                    continue;
+                }
+                UnityEngine.Object obj = AssetDatabase.LoadMainAssetAtPath(path);
+                if (obj == null) continue;
+                // 画像はそれ自体を縮めて使う（すぐ作れて、Unity のサムネイルより細かい）
+                Texture tex = obj as Texture2D;
+                if (tex == null) tex = AssetPreview.GetAssetPreview(obj);
+                if (tex == null && AssetPreview.IsLoadingAssetPreview(obj.GetInstanceID()))
+                {
+                    // ★batch では作り終わらない種類がある（シーン・スクリプトなど。ずっと読み込み中のまま）。
+                    //   3回待ってもできなければ種類のアイコンにする
+                    previewAttempts.TryGetValue(path, out int tries);
+                    previewAttempts[path] = tries + 1;
+                    if (tries < 3)
+                    {
+                        pending.Add(path);
+                        continue;
+                    }
+                }
+                if (tex == null) tex = AssetPreview.GetMiniThumbnail(obj);
+                if (tex == null) continue;
+                byte[] png = ReadableTexturePng(tex);
+                if (png == null) continue;
+                File.WriteAllBytes(outPath, png);
+                done.Add(new AssetPreviewDone { path = path, file = file });
+            }
+            var result = new AssetPreviewResult { done = done.ToArray(), pending = pending.ToArray() };
+            Debug.Log("[UnibridgeTools] asset-previews " + JsonUtility.ToJson(result));
+            Done(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] MakeAssetPreviews failed: {e}");
+            Done(1);
+        }
+    }
+
+    /// <summary>読めない（GPU だけにある）テクスチャも PNG にする（Blit して読み出す）</summary>
+    private static byte[] ReadableTexturePng(Texture tex)
+    {
+        int w = Mathf.Clamp(tex.width, 1, 256), h = Mathf.Clamp(tex.height, 1, 256);
+        RenderTexture rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        RenderTexture prev = RenderTexture.active;
+        try
+        {
+            Graphics.Blit(tex, rt);
+            RenderTexture.active = rt;
+            var t2 = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            t2.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            t2.Apply();
+            byte[] png = t2.EncodeToPNG();
+            UnityEngine.Object.DestroyImmediate(t2);
+            return png;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeTools] サムネイルを読み出せませんでした: {e.Message}");
+            return null;
+        }
+        finally
+        {
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+        }
+    }
+
     public static void ApplyGameObjectEdit()
     {
         try
@@ -5283,6 +5393,7 @@ public static partial class UnibridgeTools
             case "CloseEditorWindow":            return CloseEditorWindow;
             case "ResizeEditorWindow":           return ResizeEditorWindow;
             case "ReadComponentValues":          return ReadComponentValues;
+            case "MakeAssetPreviews":            return MakeAssetPreviews;
             case "SetEditorWindowTarget":        return SetEditorWindowTarget;
             case "SendEditorWindowInput":        return SendEditorWindowInput;
             case "ListScenes":                   return ListScenes;

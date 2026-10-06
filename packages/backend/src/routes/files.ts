@@ -4,7 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { config } from "../config.js";
-import { stopUnityDaemon } from "../unity/process.js";
+import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { apiError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
 import { extractUnityPackagesFromZip } from "../files/zip-packages.js";
@@ -309,6 +309,72 @@ filesRouter.delete("/upload/:uploadId", (c) => {
 // 「新規 Clip」など）の代わりに、既存を複製してから割り当てる。新しいファイルを作るだけで
 // 既存のものは書き換えないので、操作履歴には載せない
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// アセットのサムネイル（Project のアイコン表示。Unity の AssetPreview）
+//
+// POST /api/files/previews { paths: string[] } → { previews: { [path]: url }, pending: string[] }
+// pending はまだ Unity が作っている途中のもの（呼ぶ側が少し待って頼み直す）。読むだけなのでキューは
+// 通さないが、常駐への呼び出しは runUnityJob を通す（起動し直す処理とすれ違わないため）
+// ---------------------------------------------------------------------------
+const PREVIEW_LINE = /\[UnibridgeTools\] asset-previews (\{.*\})/;
+
+function previewDir(): string {
+  // プロジェクトごとに分ける（GUID はプロジェクトの中でしか一意でない）
+  const project = path.basename(requireCurrentProjectPath());
+  return path.join(config.screenshotDir, "asset-previews", project);
+}
+
+filesRouter.post("/previews", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { paths?: unknown };
+  const paths = Array.isArray(body.paths)
+    ? body.paths
+        .filter((p): p is string => typeof p === "string")
+        .filter((p) => (p.startsWith("Assets/") || p.startsWith("Packages/")) && !p.includes("..") && !p.endsWith(".meta"))
+        .slice(0, 200)
+    : [];
+  if (paths.length === 0) return c.json({ previews: {}, pending: [] });
+  try {
+    const dir = previewDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const listFile = path.join(config.screenshotDir, "asset-previews-request.json");
+    fs.writeFileSync(listFile, JSON.stringify(paths), "utf-8");
+    let line: string | null = null;
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.MakeAssetPreviews", idempotent: true, extraArgs: ["-pathsFile", listFile, "-outDir", dir] },
+      (l) => {
+        const m = PREVIEW_LINE.exec(l);
+        if (m) line = m[1];
+      }
+    );
+    if (!line) return c.json({ previews: {}, pending: paths });
+    const result = JSON.parse(line) as { done: { path: string; file: string }[]; pending: string[] };
+    const previews: Record<string, string> = {};
+    for (const d of result.done) {
+      const stat = fs.statSync(path.join(dir, d.file), { throwIfNoEntry: false });
+      // 作り直したら URL も変える（ブラウザが前の絵を出し続けないように）
+      previews[d.path] = `/api/files/previews/${encodeURIComponent(d.file)}?v=${stat ? Math.round(stat.mtimeMs) : 0}`;
+    }
+    return c.json({ previews, pending: result.pending });
+  } catch (e) {
+    if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
+    return c.json({ error: String(e instanceof Error ? e.message : e) }, 500);
+  }
+});
+
+filesRouter.get("/previews/:file", (c) => {
+  const file = c.req.param("file");
+  if (!/^[0-9a-f]{32}\.png$/.test(file)) return c.body(null, 400);
+  try {
+    const full = path.join(previewDir(), file);
+    if (!fs.existsSync(full)) return c.body(null, 404);
+    c.header("Content-Type", "image/png");
+    c.header("Cache-Control", "private, max-age=86400");
+    return c.body(fs.readFileSync(full));
+  } catch {
+    return c.body(null, 404);
+  }
+});
+
 filesRouter.post("/duplicate", async (c) => {
   const projectRoot = currentProjectRootOrError(c);
   if (projectRoot instanceof Response) return projectRoot;

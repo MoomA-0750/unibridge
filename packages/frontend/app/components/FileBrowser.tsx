@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  fetchAssetPreviews,
   fetchFileList,
   fileDownloadUrl,
   submitAssetDuplicateJob,
@@ -324,6 +325,35 @@ export function FileBrowser({
     }
   };
 
+  // --- サムネイル（アイコン表示のときだけ頼む。作っている途中のものは少し待って頼み直す） ---------
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (view !== "icons" || !entries) return;
+    let alive = true;
+    let timer: number | undefined;
+    let want = entries
+      .filter((e) => e.type === "file" && isAssetPath(e.path) && !e.name.endsWith(".meta"))
+      .map((e) => e.path);
+    let tries = 0;
+    const ask = async () => {
+      if (!alive || want.length === 0) return;
+      try {
+        const res = await fetchAssetPreviews(want);
+        if (!alive) return;
+        setPreviews((old) => ({ ...old, ...res.previews }));
+        want = res.pending;
+      } catch {
+        return; // 絵が無いだけ（種類の目印のまま）
+      }
+      if (want.length > 0 && ++tries < 8) timer = window.setTimeout(() => void ask(), 1500);
+    };
+    void ask();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [view, entries]);
+
   // --- 操作のメニュー（アイコン表示の右クリック・長押し） -----------------------------------
   const [menu, setMenu] = useState<{ entry: FileEntry; x: number; y: number } | null>(null);
 
@@ -464,9 +494,15 @@ export function FileBrowser({
     return items;
   };
 
-  /** アイコン表示の絵。画像ファイルはそのまま出す（Unity のサムネイルはフェーズ4） */
-  const thumbnailOf = (entry: FileEntry): string | null =>
-    entry.type === "file" && IMAGE_EXT.test(entry.name) ? fileDownloadUrl(entry.path) : null;
+  /**
+   * アイコン表示の絵。Unity のアセットは Unity が作ったサムネイル（AssetPreview）、Unity の外の画像は
+   * そのまま出す。★画像ファイルをそのまま出すと1枚数 MB あり、フォルダを開くたびに重かった
+   */
+  const thumbnailOf = (entry: FileEntry): string | null => {
+    if (entry.type !== "file") return null;
+    if (isAssetPath(entry.path)) return previews[entry.path] ?? null;
+    return IMAGE_EXT.test(entry.name) ? fileDownloadUrl(entry.path) : null;
+  };
 
   const content = (
     <>
