@@ -1,5 +1,6 @@
 "use client";
 
+import { onUnityContentChanged } from "@/lib/events";
 import {
   createContext,
   useCallback,
@@ -227,6 +228,10 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
     },
     [enabled, runCapture],
   );
+
+  // Unity の中身が変わった（窓を押した・Play に入った等）ら Scene も撮り直す。requestRecapture は
+  // 間引くので、編集の側が自分で撮り直しを頼んでいても二重には撮らない
+  useEffect(() => onUnityContentChanged(() => requestRecapture()), [requestRecapture]);
 
   const setPose = useCallback((next: PreviewPose | null) => {
     poseRef.current = next;

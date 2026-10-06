@@ -231,6 +231,8 @@ export function EditorWindowsPanel({
   const panelHostForTabs = usePanelHost();
   /** 1つの窓のタブで、その窓がもう無い */
   const [gone, setGone] = useState(false);
+  /** 押した回数（押したあと少し遅れて撮り直すとき、その間に次を押したかを見る） */
+  const pressSeqRef = useRef(0);
 
   const [types, setTypes] = useState<EditorWindowTypeCatalog | null>(null);
   const [windows, setWindows] = useState<EditorWindowCatalog | null>(null);
@@ -808,8 +810,10 @@ export function EditorWindowsPanel({
           stopWatching();
         }
         setInput(result);
-        // 窓が受け取った入力があれば、シーンが変わったかもしれない（Hierarchy などが取り直す）
-        if (result && result.used > 0) notifyUnityContentChanged();
+        // 窓が受け取った入力があれば、シーンが変わったかもしれない（Hierarchy などが取り直す）。
+        // ★UI Toolkit の部品（Gesture Manager の円形メニューなど）が受け取った入力は used に
+        //   数えられない（IMGUI の SendEvent の戻りしか見ていない）ので、送れたら知らせる
+        if (result && (result.used > 0 || result.sent > 0)) notifyUnityContentChanged();
         // ダイアログを撮っていたなら、押した窓に戻す
         setSelected({ id: meta.id, generation: meta.generation });
 
@@ -859,6 +863,23 @@ export function EditorWindowsPanel({
         }
 
         replaceShot(await captureEditorWindow(meta.id));
+
+        // ★押した結果が少し遅れて描かれる部品がある（Gesture Manager の円形メニューは切り替わりを
+        //   アニメーションする）。押した直後の絵は切り替わる前で、Reload するまで変わらなかった。
+        //   少し待ってもう一度撮り、変わっていれば差し替える（待つ間も押せる。その間に押したら見送る）
+        const seq = ++pressSeqRef.current;
+        window.setTimeout(() => {
+          void (async () => {
+            if (pressSeqRef.current !== seq || shotRef.current?.meta?.id !== meta.id) return;
+            try {
+              const later = await captureEditorWindow(meta.id);
+              if (pressSeqRef.current === seq && later.meta?.hash !== shotRef.current?.meta?.hash) replaceShot(later);
+              else URL.revokeObjectURL(later.url);
+            } catch {
+              // 撮れなかっただけ。いまの絵のまま
+            }
+          })();
+        }, 700);
 
         // 押した結果**別の窓が開く**ことがある（◉ → 選択窓）。
         // 一覧を取り直さないと、その窓を撮ることも閉じることもできない

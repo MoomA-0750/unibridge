@@ -1401,6 +1401,21 @@ export async function runViaDaemon(
       // 他のUnityに開かれている等）なので、同じくもう一度やっても変わらない
       if (e instanceof DaemonStartupError || e instanceof CodedError) throw e;
 
+      // ★Play に入る・抜けるときのドメインリロードで、送ってあった要求の通信が切れる（常駐は生きている）。
+      //   これを「応答しなくなった」として常駐を殺していた（GUI でも batch でも、画面が窓を取りに行って
+      //   いる最中に Play を押すと起きた）。生きていて読み込み直しのあと戻ってくるなら殺さない
+      if (daemon && isProcessAlive(daemon.unityPid)) {
+        const back = await pingWithReloadGrace(daemon.port, daemon.unityPid, onLog);
+        if (back !== null) {
+          if (job.idempotent === true || neverReachedUnity(e)) {
+            res = await runOnce(job, projectPath, onLog);
+            reportDaemonResult(job, res, onLog);
+            return;
+          }
+          throw e;
+        }
+      }
+
       // **届いた可能性がある処理を、勝手にもう一度実行しない**（D20）。
       // 繋がらなかったことが確実な場合か、2回実行しても同じ処理だけ再試行する
       const safeToRetry = neverReachedUnity(e) || job.idempotent === true;

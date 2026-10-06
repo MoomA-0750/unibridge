@@ -413,3 +413,20 @@ Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu
   Expression メニューのボタンの「= 1」は押したときに入れる値で今の状態ではない（どれが入っているかが見えない）
 - 試し専用のスクリプト（Assets/Editor/UnibridgeSpikePlay.cs）は消した
 - 注意: `pkill -f` やプロセス名の grep で止めると、同じ文字列を含む自分のシェルまで止まる（2回踏んだ）。pid で止める
+
+## Play・Pause・Step と Gesture Manager（2026-10-06）
+
+- 常駐への要求の途中で Play に入ると、読み込み直しで通信が切れる。送る前の確認（ping）だけ猶予を付けても足りず、
+  送ってあった要求の失敗（画面が窓を取りに行っていた）で常駐を殺していた。失敗のあとも、生きていれば猶予を
+  置いて戻るのを待つ
+- Play に入る・抜けると Unity の窓は作り直される（pid は同じ）。窓の見張りの鍵を「pid と Play の状態」にした
+- Play 中の apply-edit は、シーンを開き直さず（OpenScene は Play 中に使えない）、保存もしない。
+  Av3Emulator のアニメーションが毎フレーム書く値（衣装の表示など）は手で変えても上書きされる（Unity でも同じ）
+- Gesture Manager 3.9.9 を入れると、Av3Emulator の Inspector の操作欄が Gesture Manager の円形メニューに替わる。
+  円形メニューは UI Toolkit の部品（角丸の背景・回転した扇形）で、batch の仮の窓では描けない（文字・ボタン・
+  画像しか組み立て直していない）。GUI モードで「Show as image」にすると Unity が描いた絵がそのまま出て、
+  クリックも効いた（Expressions → Costume → MaidApron で衣装が切り替わった）
+- UI Toolkit の部品が受け取ったクリックは used（IMGUI の SendEvent の戻り）に数えられない
+- 円形メニューは切り替わりをアニメーションするので、押した直後の撮影は切り替わる前。0.7秒後にもう一度撮る
+- 未対応: Inspector の窓が縦に長いと、円形メニューの下の方が枠からはみ出す（ホイールで送れない）。
+  GUI モードでも「Show as controls」が既定なので、円形メニューを使うには「Show as image」に切り替える必要がある
