@@ -73,6 +73,13 @@ export function UnityInspectorPanel() {
     };
   }, [windowId, targetId]);
 
+  // ★Play に入る・抜けるときの読み込み直しの最中に窓を取りに行くと、通信が切れて失敗する
+  //   （socket hang up）。入りきった・抜けきったときの「中身が変わった」でやり直す
+  useEffect(() => {
+    if (!error) return;
+    return onUnityContentChanged(() => setAttempt((a) => a + 1));
+  }, [error]);
+
   // シーンの中身が変わった（Scene のギズモ・Claude・窓での操作など）ら撮り直す
   useEffect(() => {
     if (windowId === null) return;

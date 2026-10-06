@@ -583,6 +583,7 @@ public static partial class UnibridgeTools
             bytes = png.Length,
             isVirtual = true,
             uiLayer = uiLayer,
+            contentHeight = VirtualContentHeight(w),
         };
         Debug.Log($"{WindowTag} capture {JsonUtility.ToJson(meta)}");
     }
@@ -1268,6 +1269,11 @@ public static partial class UnibridgeTools
         public bool isVirtual;
         /// <summary>仮の窓で、UI Toolkit の部分を Unity に描かせた絵を返したか（画面はそれを下に敷く）</summary>
         public bool uiLayer;
+        /// <summary>
+        /// 仮の窓で、中で送らずに全部見せるのに要る高さ（窓の中の一番大きなスクロール域の中身から測る。
+        /// 無ければ 0）。画面は窓をこの高さまで伸ばし、送るのはブラウザに任せる
+        /// </summary>
+        public float contentHeight;
     }
 
     /// <summary>

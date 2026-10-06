@@ -2674,6 +2674,15 @@
   overflow: auto;
 }
 
+/* 1つの窓のタブ（右の Inspector など）は高さで切らず、パネルごと送る（窓は中身の高さまで伸ばす。
+   スマホの一本指のスクロールもそのまま効く） */
+.editorWindowShotFixed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
 /* VRChatへのログイン（not_logged_in の案内の中に出る） */
 .loginBox {
   display: flex;

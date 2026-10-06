@@ -544,6 +544,35 @@ public static partial class UnibridgeTools
         }
     }
 
+    /// <summary>
+    /// 窓の中で送らずに全部見せるのに要る高さ。一番大きなスクロール域（Inspector なら中身の一覧）の
+    /// 「見えている高さ」を「中身の高さ」に置き換えた窓の高さ。スクロール域が無ければ 0。
+    /// ★窓の高さを枠に合わせて中で送らせていたが、仮の窓にはホイールが届かず、縦に長い Inspector の
+    ///   下の方（Gesture Manager の円形メニューの下半分など）が見られなかった
+    /// </summary>
+    private static float VirtualContentHeight(EditorWindow w)
+    {
+        VisualElement root = w.rootVisualElement;
+        if (root == null) return 0;
+        ScrollView best = null;
+        float bestArea = 0;
+        root.Query<ScrollView>().ForEach(sv =>
+        {
+            if (sv.resolvedStyle.display == DisplayStyle.None) return;
+            Rect r = sv.contentViewport.layout;
+            float area = r.width * r.height;
+            if (area > bestArea) { bestArea = area; best = sv; }
+        });
+        if (best == null) return 0;
+        float viewport = best.contentViewport.layout.height;
+        float content = best.contentContainer.layout.height;
+        if (float.IsNaN(viewport) || float.IsNaN(content) || content <= 0) return 0;
+        // ★中身が入りきっていても同じ式で返す（入りきったら 0 を返していたので、伸ばす → 0 → 戻す →
+        //   入りきらない → 伸ばす、を繰り返して窓の大きさの変更が数百回届いた）
+        // ぴったりだと Unity が縦のスクロールバーを出し、その分だけ中身が狭くなる。少し余裕を取る
+        return Mathf.Min(4000f, root.layout.height - viewport + content + 8);
+    }
+
     private static void UpdateVirtualPanel(IPanel panel)
     {
         // ★配置の計算の中で、UI Toolkit は高さが中身で決まる IMGUI の入れ物を自分で描いて測る

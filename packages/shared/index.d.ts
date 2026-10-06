@@ -471,6 +471,8 @@ export type EditorWindowCaptureMeta = {
    * 上に IMGUI の部品を並べる（UI Toolkit の文字・画像は絵に入っているので並べない）
    */
   uiLayer?: boolean;
+  /** 仮の窓で、中で送らずに全部見せるのに要る高さ（無ければ 0）。画面は窓をここまで伸ばす */
+  contentHeight?: number;
   /** 入力（L3-c）はこれを必須で受け取り、一致しなければ拒否する */
   generation: string;
   id: number;
