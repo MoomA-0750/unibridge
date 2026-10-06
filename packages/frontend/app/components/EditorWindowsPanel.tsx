@@ -213,12 +213,15 @@ export function EditorWindowsPanel({
   onWindowGone,
   onTitle,
   windowActions = true,
+  headerExtra,
   reopenWhenGone = false,
 }: {
   /** 窓が無くなったら、知らせを出さずにすぐ onWindowGone を呼ぶ（開き直す側に任せる） */
   reopenWhenGone?: boolean;
   /** 1つの窓のタブで「対象を合わせる」「閉じる」を出すか（Inspector は選んだ物に自動で合わせるので出さない） */
   windowActions?: boolean;
+  /** 1つの窓のタブの上の行に足すもの（Inspector の南京錠など）。右端に置く */
+  headerExtra?: React.ReactNode;
   /** 1つの窓だけを出す（窓の名前のタブ）。省くと窓の一覧と型の一覧も出す */
   fixedWindowId?: number;
   /** その窓が無くなった（閉じた・Unity が入れ替わった） */
@@ -982,6 +985,7 @@ export function EditorWindowsPanel({
                 <button type="button" className={styles.inspectorMinorButton} onClick={() => capture(w)} disabled={busy !== null && !modal}>
                   {t("editor_windows.refresh")}
                 </button>
+                {headerExtra}
                 {windowActions && w.type === "UnityEditor.InspectorWindow" && (
                   <button
                     type="button"

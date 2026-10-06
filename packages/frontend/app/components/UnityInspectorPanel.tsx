@@ -19,8 +19,18 @@ import styles from "../ui.module.css";
 
 export function UnityInspectorPanel() {
   const t = useT();
-  const { selectedNode } = useHierarchy();
-  const targetId = selectedNode?.id ?? "";
+  const { selectedNode, selectedAssetPath, selectionKind } = useHierarchy();
+  // ★Unity と同じく、南京錠を掛けていなければ最後に選んだもの（シーンの物かアセット）に追従する。
+  //   掛けていれば、掛けたときに見ていたものを出し続ける
+  const [locked, setLocked] = useState(false);
+  const following =
+    selectionKind === "asset" && selectedAssetPath
+      ? { id: "", asset: selectedAssetPath }
+      : { id: selectedNode?.id ?? "", asset: "" };
+  const [shown, setShown] = useState(following);
+  if (!locked && (shown.id !== following.id || shown.asset !== following.asset)) setShown(following);
+  const targetId = shown.id;
+  const targetAsset = shown.asset;
   const [windowId, setWindowId] = useState<number | null>(null);
   /** 窓を開き直した回数（窓が無くなったら増やして開き直す） */
   const [attempt, setAttempt] = useState(0);
@@ -57,7 +67,7 @@ export function UnityInspectorPanel() {
     let alive = true;
     void (async () => {
       try {
-        await setEditorWindowTarget(windowId, targetId || undefined);
+        await setEditorWindowTarget(windowId, targetId || undefined, targetAsset || undefined);
         if (!alive) return;
         // ★前の失敗の表示を消す。Play を抜けた直後は、Hierarchy が新しい id を取り直す前に
         //   Play 中の id で差して「見つかりません」になり、取り直したあと差し直して通っても
@@ -71,7 +81,7 @@ export function UnityInspectorPanel() {
     return () => {
       alive = false;
     };
-  }, [windowId, targetId]);
+  }, [windowId, targetId, targetAsset]);
 
   // ★Play に入る・抜けるときの読み込み直しの最中に窓を取りに行くと、通信が切れて失敗する
   //   （socket hang up）。入りきった・抜けきったときの「中身が変わった」でやり直す
@@ -113,11 +123,36 @@ export function UnityInspectorPanel() {
       key={windowId}
       fixedWindowId={windowId}
       windowActions={false}
+      headerExtra={<LockButton locked={locked} onToggle={() => setLocked((v) => !v)} />}
       reopenWhenGone
       onWindowGone={() => {
         setWindowId(null);
         setAttempt((a) => a + 1);
       }}
     />
+  );
+}
+
+/**
+ * Unity のパネル右上の南京錠と同じ。掛けると選択に追従しなくなる
+ */
+export function LockButton({ locked, onToggle }: { locked: boolean; onToggle: () => void }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      className={locked ? styles.lockButtonOn : styles.lockButton}
+      aria-pressed={locked}
+      title={locked ? t("lock.unlock") : t("lock.lock")}
+      onClick={onToggle}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden>
+        {locked ? (
+          <path d="M5 7V5a3 3 0 0 1 6 0v2h1v7H4V7h1zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2z" fill="currentColor" />
+        ) : (
+          <path d="M11 7H6.5V5a1.5 1.5 0 0 1 3 0h1.5a3 3 0 0 0-6 0v2H4v7h8V7h-1z" fill="currentColor" />
+        )}
+      </svg>
+    </button>
   );
 }

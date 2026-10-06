@@ -201,12 +201,19 @@ editorWindowsRouter.post("/:id/target", async (c) => {
     const body = await c.req.json().catch(() => null);
     const targetId =
       body && typeof body.targetId === "string" ? body.targetId.trim() : "";
+    // Project で選んだアセット（targetId より優先。Inspector にそのアセットを出す）
+    const assetPath =
+      body && typeof body.assetPath === "string" && !body.assetPath.includes("..") ? body.assetPath.trim() : "";
 
     let result: string | null = null;
     await runUnityJob(
       {
         executeMethod: "UnibridgeTools.SetEditorWindowTarget",
-        extraArgs: ["-windowId", id, ...(targetId ? ["-targetId", targetId] : [])],
+        extraArgs: [
+          "-windowId",
+          id,
+          ...(assetPath ? ["-assetPath", assetPath] : targetId ? ["-targetId", targetId] : []),
+        ],
       },
       (l) => {
         lines.push(l);

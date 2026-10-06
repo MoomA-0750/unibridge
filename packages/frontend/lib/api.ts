@@ -1352,10 +1352,12 @@ export async function captureEditorWindow(
 export function setEditorWindowTarget(
   id: number,
   targetId?: string,
+  /** Project で選んだアセット（targetId より優先） */
+  assetPath?: string,
 ): Promise<EditorWindowTargetResult> {
   return request<EditorWindowTargetResult>(`/api/editor-windows/${id}/target`, {
     method: "POST",
-    body: JSON.stringify({ targetId: targetId ?? "" }),
+    body: JSON.stringify({ targetId: targetId ?? "", assetPath: assetPath ?? "" }),
   });
 }
 

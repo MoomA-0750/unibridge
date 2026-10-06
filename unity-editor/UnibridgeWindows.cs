@@ -865,8 +865,16 @@ public static partial class UnibridgeTools
             if (locker == null)
                 throw new Exception($"この窓は対象を固定できません（{w.GetType().FullName} に isLocked がありません）");
 
-            GameObject target = null;
-            if (!string.IsNullOrEmpty(targetId))
+            UnityEngine.Object target = null;
+            // アセット（Project で選んだもの）。Unity と同じく Inspector にそのアセットを出す
+            string assetPath = GetArg("-assetPath");
+            if (!string.IsNullOrEmpty(assetPath))
+            {
+                target = AssetDatabase.LoadMainAssetAtPath(assetPath);
+                if (target == null)
+                    throw new Exception($"アセットが見つかりません: {assetPath}");
+            }
+            else if (!string.IsNullOrEmpty(targetId))
             {
                 GlobalObjectId gid;
                 if (!GlobalObjectId.TryParse(targetId, out gid))

@@ -152,6 +152,17 @@ function useHierarchyState() {
   }, []);
 
   const [selectedNode, setSelectedNode] = useState<GameObjectNode | null>(null);
+  /**
+   * Project で選んだアセット（プロジェクト相対のパス）。Unity と同じく、選択は「シーンの物」か
+   * 「アセット」のどちらか。最後に選んだ方（selectionKind）に Inspector などが追従する。
+   * ★Hierarchy の選択は消さない（未保存の編集を抱えていると、消すと編集が黙って消える）
+   */
+  const [selectedAssetPath, setSelectedAssetPath] = useState<string | null>(null);
+  const [selectionKind, setSelectionKind] = useState<"node" | "asset" | null>(null);
+  const selectAsset = useCallback((path: string | null) => {
+    setSelectedAssetPath(path);
+    setSelectionKind(path ? "asset" : null);
+  }, []);
   const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
   const [inspectorRunning, setInspectorRunning] = useState(false);
   const [inspectorError, setInspectorError] = useState<unknown>(null);
@@ -1049,6 +1060,7 @@ function useHierarchyState() {
 
   const selectNode = async (node: GameObjectNode) => {
     setSelectedNode(node);
+    setSelectionKind("node");
     setInspectorDetail(null);
     setInspectorError(null);
     setPendingEdits(new Map());
@@ -1108,6 +1120,7 @@ function useHierarchyState() {
 
   const clearSelection = () => {
     setSelectedNode(null);
+    setSelectionKind((k) => (k === "node" ? null : k));
     setInspectorDetail(null);
     setInspectorError(null);
     setPendingEdits(new Map());
@@ -1381,6 +1394,9 @@ function useHierarchyState() {
     dumpedScenePath,
     dumpedPrefabPath,
     selectedNode,
+    selectedAssetPath,
+    selectionKind,
+    selectAsset,
     toggleActive,
     togglingActiveId,
     toggleActiveError,

@@ -3542,3 +3542,197 @@
   user-select: none;
   -webkit-user-drag: none;
 }
+
+/* Unity のパネル右上の南京錠 */
+.lockButton,
+.lockButtonOn {
+  margin-left: auto;
+  width: 26px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.lockButton svg,
+.lockButtonOn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.lockButtonOn {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ---------------------------------------------------------------------------
+   Project（ファイルブラウザ）: 2 カラム・アイコン表示・選択
+--------------------------------------------------------------------------- */
+.fileViewControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fileViewControls input[type="range"] {
+  width: 96px;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segment,
+.segmentOn {
+  border: none;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--panel);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.segmentOn {
+  background: var(--accent);
+  color: #fff;
+}
+
+.fileRowOn {
+  composes: fileRow;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.fileColumns {
+  display: flex;
+  gap: 8px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.fileTreePane {
+  flex: 0 0 34%;
+  max-width: 280px;
+  min-width: 160px;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  padding-right: 4px;
+}
+
+.fileContentPane {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+
+.folderTree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.folderTreeRow,
+.folderTreeRowOn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.folderTreeRowOn {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.folderTreeArrow,
+.folderTreeName {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 2px;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folderTreeArrow {
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.iconGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: flex-start;
+}
+
+.iconTile,
+.iconTileOn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.iconTile:hover {
+  background: var(--raised);
+}
+
+.iconTileOn {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent);
+}
+
+.iconTileImage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.iconTileImage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+
+.iconTileName {
+  width: 100%;
+  font-size: 12px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

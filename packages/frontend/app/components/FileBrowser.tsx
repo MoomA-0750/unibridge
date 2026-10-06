@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   fetchFileList,
@@ -16,6 +16,9 @@ import type { FileEntry } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
 import { useT } from "../context/LocaleContext";
+import { useHierarchy } from "../context/HierarchyContext";
+import { LockButton } from "./UnityInspectorPanel";
+import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import styles from "../ui.module.css";
 
 function formatSize(bytes: number | null): string {
@@ -29,6 +32,162 @@ function formatSize(bytes: number | null): string {
     i++;
   }
   return `${value.toFixed(1)} ${units[i]}`;
+}
+
+
+type ViewMode = "list" | "icons";
+const VIEW_KEY = "unibridge.files.view";
+const SIZE_KEY = "unibridge.files.iconSize";
+const MIN_ICON = 48;
+const MAX_ICON = 160;
+/** これより広いパネルでは 2 カラム（左にフォルダの木）。狭いときは中身だけ（Unity の 1 カラム表示） */
+const TWO_COLUMN_MIN_WIDTH = 560;
+
+function readStored<T>(key: string, fallback: T, parse: (v: string) => T | null): T {
+  try {
+    const v = window.localStorage.getItem(key);
+    if (v === null) return fallback;
+    return parse(v) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // 覚えられないだけ
+  }
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+/** 種類の目印（サムネイルが無いとき） */
+function glyphOf(entry: FileEntry): string {
+  if (entry.type === "directory") return "📁";
+  const n = entry.name.toLowerCase();
+  if (n.endsWith(".prefab")) return "🧊";
+  if (n.endsWith(".unity")) return "🎬";
+  if (n.endsWith(".mat")) return "🎨";
+  if (n.endsWith(".anim") || n.endsWith(".controller") || n.endsWith(".overridecontroller")) return "🎞";
+  if (/\.(fbx|obj|blend)$/.test(n)) return "🧍";
+  if (IMAGE_EXT.test(n) || n.endsWith(".psd") || n.endsWith(".tga")) return "🖼";
+  if (n.endsWith(".cs")) return "📜";
+  if (n.endsWith(".shader")) return "✨";
+  if (/\.(unitypackage|zip)$/.test(n)) return "📦";
+  if (n.endsWith(".asset")) return "📋";
+  return "📄";
+}
+
+/** Unity のアセット（Inspector に出せる）か */
+function isAssetPath(path: string): boolean {
+  return path.startsWith("Assets/") || path.startsWith("Packages/");
+}
+
+function parentOf(path: string): string {
+  const i = path.lastIndexOf("/");
+  return i < 0 ? "" : path.slice(0, i);
+}
+
+/** 左のフォルダの木（開いたところだけ読む） */
+function FolderTree({
+  path,
+  depth,
+  current,
+  expanded,
+  childrenOf,
+  onToggle,
+  onOpen,
+}: {
+  path: string;
+  depth: number;
+  current: string;
+  expanded: Set<string>;
+  childrenOf: Map<string, FileEntry[]>;
+  onToggle: (path: string) => void;
+  onOpen: (path: string) => void;
+}) {
+  const dirs = childrenOf.get(path)?.filter((e) => e.type === "directory") ?? [];
+  return (
+    <ul className={styles.folderTree}>
+      {dirs.map((d) => {
+        const open = expanded.has(d.path);
+        return (
+          <li key={d.path}>
+            <div
+              className={d.path === current ? styles.folderTreeRowOn : styles.folderTreeRow}
+              style={{ paddingLeft: 4 + depth * 12 }}
+            >
+              <button type="button" className={styles.folderTreeArrow} onClick={() => onToggle(d.path)} aria-label={d.name}>
+                {open ? "▾" : "▸"}
+              </button>
+              <button type="button" className={styles.folderTreeName} onClick={() => onOpen(d.path)}>
+                📁 {d.name}
+              </button>
+            </div>
+            {open && (
+              <FolderTree
+                path={d.path}
+                depth={depth + 1}
+                current={current}
+                expanded={expanded}
+                childrenOf={childrenOf}
+                onToggle={onToggle}
+                onOpen={onOpen}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** アイコン表示の1つ（右クリック・長押しで操作のメニュー） */
+function IconTile({
+  entry,
+  size,
+  selected,
+  thumbnail,
+  onActivate,
+  onMenu,
+}: {
+  entry: FileEntry;
+  size: number;
+  selected: boolean;
+  thumbnail: string | null;
+  onActivate: () => void;
+  onMenu: (x: number, y: number) => void;
+}) {
+  const trigger = useContextMenuTrigger(onMenu);
+  return (
+    <button
+      type="button"
+      className={selected ? styles.iconTileOn : styles.iconTile}
+      style={{ width: size + 16 }}
+      title={entry.name}
+      onContextMenu={trigger.onContextMenu}
+      onPointerDown={trigger.onPointerDown}
+      onPointerMove={trigger.onPointerMove}
+      onPointerUp={trigger.onPointerUp}
+      onPointerCancel={trigger.onPointerCancel}
+      onClick={() => {
+        if (trigger.consumedLongPress()) return;
+        onActivate();
+      }}
+    >
+      <span className={styles.iconTileImage} style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }}>
+        {thumbnail ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={thumbnail} alt="" draggable={false} loading="lazy" />
+        ) : (
+          glyphOf(entry)
+        )}
+      </span>
+      <span className={styles.iconTileName}>{entry.name}</span>
+    </button>
+  );
 }
 
 /** プロジェクトの現在のディレクトリを一覧表示・アップロード・ダウンロードするパネル本体 */
@@ -68,6 +227,105 @@ export function FileBrowser({
   const [importing, setImporting] = useState<string | null>(null);
   const [importFailure, setImportFailure] = useState<string | null>(null);
   const [importDone, setImportDone] = useState<string | null>(null);
+
+  // --- 表示（リスト / アイコン）とアイコンの大きさ。ブラウザに覚えさせる -----------------
+  const [view, setViewState] = useState<ViewMode>("list");
+  const [iconSize, setIconSizeState] = useState(80);
+  useEffect(() => {
+    // 覚えた設定はマウント後に読む（サーバーの描画と食い違わないように）
+    const timer = window.setTimeout(() => {
+      setViewState(readStored<ViewMode>(VIEW_KEY, "list", (v) => (v === "icons" || v === "list" ? v : null)));
+      setIconSizeState(
+        readStored(SIZE_KEY, 80, (v) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.min(MAX_ICON, Math.max(MIN_ICON, n)) : null;
+        }),
+      );
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const setView = (v: ViewMode) => {
+    setViewState(v);
+    writeStored(VIEW_KEY, v);
+  };
+  const setIconSize = (n: number) => {
+    setIconSizeState(n);
+    writeStored(SIZE_KEY, String(n));
+  };
+
+  // --- 2 カラム（パネルが広いときだけ左にフォルダの木） -----------------------------------
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [twoColumn, setTwoColumn] = useState(false);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const update = () => setTwoColumn(el.clientWidth >= TWO_COLUMN_MIN_WIDTH);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const [treeChildren, setTreeChildren] = useState<Map<string, FileEntry[]>>(new Map());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const loadTree = useCallback(async (dir: string) => {
+    try {
+      const res = await fetchFileList(dir);
+      setTreeChildren((m) => new Map(m).set(dir, res.entries));
+    } catch {
+      // 木が読めないだけ（右の一覧は別に出る）
+    }
+  }, []);
+  useEffect(() => {
+    if (!twoColumn) return;
+    // プロジェクトのいちばん上と、今いる場所までの親を開いておく
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadTree("");
+    const parts = currentPath ? currentPath.split("/") : [];
+    const chain = parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+    for (const dir of chain) void loadTree(dir);
+    setExpanded((old) => {
+      const next = new Set(old);
+      for (const dir of chain) next.add(dir);
+      return next;
+    });
+  }, [twoColumn, currentPath, projectId, loadTree]);
+  const toggleTree = (dir: string) => {
+    setExpanded((old) => {
+      const next = new Set(old);
+      if (next.has(dir)) next.delete(dir);
+      else {
+        next.add(dir);
+        void loadTree(dir);
+      }
+      return next;
+    });
+  };
+
+  // --- 選択と、選択への追従（南京錠） -------------------------------------------------
+  // ★Unity と同じく、南京錠を掛けていなければ、ほかで選ばれたアセットの場所へ移って印を付ける。
+  //   Hierarchy で物を選んだときは動かない（Unity の Project も動かない）
+  const { selectedAssetPath, selectionKind, selectAsset } = useHierarchy();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [followed, setFollowed] = useState<string | null>(null);
+  if (!locked && selectionKind === "asset" && selectedAssetPath && selectedAssetPath !== followed) {
+    setFollowed(selectedAssetPath);
+    if (selectedAssetPath !== selected) {
+      setSelected(selectedAssetPath);
+      const dir = parentOf(selectedAssetPath);
+      if (dir !== currentPath) setCurrentPath(dir);
+    }
+  }
+  const choose = (entry: FileEntry) => {
+    setSelected(entry.path);
+    if (isAssetPath(entry.path)) {
+      setFollowed(entry.path);
+      selectAsset(entry.path);
+    }
+  };
+
+  // --- 操作のメニュー（アイコン表示の右クリック・長押し） -----------------------------------
+  const [menu, setMenu] = useState<{ entry: FileEntry; x: number; y: number } | null>(null);
 
   const load = useCallback(async (path: string) => {
     setError(null);
@@ -195,76 +453,57 @@ export function FileBrowser({
   // .meta は出さない（Unity が1ファイルごとに作る管理用のファイルで、全部並ぶと一覧が倍になる）
   const shown = entries?.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))) ?? null;
 
-  return (
-    <div className={styles.fileBrowser}>
-      <div className={styles.fileBrowserToolbar}>
-        <nav className={styles.breadcrumbs}>
-          <button type="button" onClick={() => setCurrentPath("")}>
-            {t("files.project_root")}
-          </button>
-          {breadcrumbs.map((seg, i) => (
-            <span key={i}>
-              {" / "}
-              <button type="button" onClick={() => goToBreadcrumb(i)}>
-                {seg}
-              </button>
-            </span>
+  const actionsOf = (entry: FileEntry): PopupItem[] => {
+    const items: PopupItem[] = [];
+    if (entry.type !== "file") return items;
+    if (/\.(unitypackage|zip)$/i.test(entry.name))
+      items.push({ key: "import", label: t("files.import"), disabled: importing !== null, onSelect: () => void importPackage(entry) });
+    if (entry.path.startsWith("Assets/"))
+      items.push({ key: "dup", label: t("files.duplicate"), disabled: importing !== null, onSelect: () => void duplicate(entry) });
+    items.push({ key: "dl", label: t("files.download"), onSelect: () => window.open(fileDownloadUrl(entry.path), "_blank") });
+    return items;
+  };
+
+  /** アイコン表示の絵。画像ファイルはそのまま出す（Unity のサムネイルはフェーズ4） */
+  const thumbnailOf = (entry: FileEntry): string | null =>
+    entry.type === "file" && IMAGE_EXT.test(entry.name) ? fileDownloadUrl(entry.path) : null;
+
+  const content = (
+    <>
+      {!entries && !error && <p className={styles.muted}>{t("common.loading")}</p>}
+
+      {shown && shown.length === 0 && <p className={styles.muted}>{t("files.empty")}</p>}
+
+      {shown && shown.length > 0 && view === "icons" && (
+        <div className={styles.iconGrid}>
+          {shown.map((entry) => (
+            <IconTile
+              key={entry.path}
+              entry={entry}
+              size={iconSize}
+              selected={entry.path === selected}
+              thumbnail={thumbnailOf(entry)}
+              onActivate={() => (entry.type === "directory" ? openDirectory(entry) : choose(entry))}
+              onMenu={(x, y) => {
+                choose(entry);
+                if (entry.type === "file") setMenu({ entry, x, y });
+              }}
+            />
           ))}
-        </nav>
-
-        <label className={styles.uploadButton}>
-          {t("files.upload")}
-          <input
-            type="file"
-            onChange={(e) => void handleUpload(e.target.files)}
-            disabled={uploading}
-            hidden
-          />
-        </label>
-      </div>
-
-      {uploading && (
-        <div className={styles.uploadProgress}>
-          <div
-            className={styles.uploadProgressBar}
-            style={{ width: `${Math.round(uploadProgress * 100)}%` }}
-          />
-          <span>{Math.round(uploadProgress * 100)}%</span>
         </div>
       )}
 
-      <PanelActivity
-        running={importing !== null}
-        runningLabel={importing ?? undefined}
-        failure={importFailure}
-      />
-      {importDone && <p className={styles.structuralAddNotice}>{importDone}</p>}
-
-      {error ? (
-        <ErrorNotice error={error} onRetry={() => void load(currentPath)} />
-      ) : null}
-
-      {!entries && !error && <p className={styles.muted}>{t("common.loading")}</p>}
-
-      {shown && shown.length === 0 && (
-        <p className={styles.muted}>{t("files.empty")}</p>
-      )}
-
-      {shown && shown.length > 0 && (
+      {shown && shown.length > 0 && view === "list" && (
         <ul className={styles.fileList}>
           {shown.map((entry) => (
-            <li key={entry.path} className={styles.fileRow}>
-              {entry.type === "directory" ? (
-                <button
-                  type="button"
-                  className={styles.fileRowButton}
-                  onClick={() => openDirectory(entry)}
-                >
-                  📁 {entry.name}
-                </button>
-              ) : (
-                <span className={styles.fileRowButton}>📄 {entry.name}</span>
-              )}
+            <li key={entry.path} className={entry.path === selected ? styles.fileRowOn : styles.fileRow}>
+              <button
+                type="button"
+                className={styles.fileRowButton}
+                onClick={() => (entry.type === "directory" ? openDirectory(entry) : choose(entry))}
+              >
+                {glyphOf(entry)} {entry.name}
+              </button>
               <span className={styles.fileRowMeta}>
                 {entry.type === "file" && (
                   <>
@@ -291,10 +530,7 @@ export function FileBrowser({
                         {t("files.duplicate")}
                       </button>
                     )}
-                    <a
-                      className={styles.fileDownloadLink}
-                      href={fileDownloadUrl(entry.path)}
-                    >
+                    <a className={styles.fileDownloadLink} href={fileDownloadUrl(entry.path)}>
                       {t("files.download")}
                     </a>
                   </>
@@ -304,6 +540,106 @@ export function FileBrowser({
           ))}
         </ul>
       )}
+    </>
+  );
+
+  return (
+    <div className={styles.fileBrowser} ref={rootRef}>
+      <div className={styles.fileBrowserToolbar}>
+        <nav className={styles.breadcrumbs}>
+          <button type="button" onClick={() => setCurrentPath("")}>
+            {t("files.project_root")}
+          </button>
+          {breadcrumbs.map((seg, i) => (
+            <span key={i}>
+              {" / "}
+              <button type="button" onClick={() => goToBreadcrumb(i)}>
+                {seg}
+              </button>
+            </span>
+          ))}
+        </nav>
+
+        <span className={styles.fileViewControls}>
+          {view === "icons" && (
+            <input
+              type="range"
+              min={MIN_ICON}
+              max={MAX_ICON}
+              step={4}
+              value={iconSize}
+              aria-label={t("files.icon_size")}
+              title={t("files.icon_size")}
+              onChange={(e) => setIconSize(Number(e.target.value))}
+            />
+          )}
+          <span className={styles.segmented} role="radiogroup" aria-label={t("files.view")}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view === "list"}
+              className={view === "list" ? styles.segmentOn : styles.segment}
+              onClick={() => setView("list")}
+            >
+              {t("files.view_list")}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view === "icons"}
+              className={view === "icons" ? styles.segmentOn : styles.segment}
+              onClick={() => setView("icons")}
+            >
+              {t("files.view_icons")}
+            </button>
+          </span>
+          <label className={styles.uploadButton}>
+            {t("files.upload")}
+            <input type="file" onChange={(e) => void handleUpload(e.target.files)} disabled={uploading} hidden />
+          </label>
+          <LockButton locked={locked} onToggle={() => setLocked((v) => !v)} />
+        </span>
+      </div>
+
+      {uploading && (
+        <div className={styles.uploadProgress}>
+          <div className={styles.uploadProgressBar} style={{ width: `${Math.round(uploadProgress * 100)}%` }} />
+          <span>{Math.round(uploadProgress * 100)}%</span>
+        </div>
+      )}
+
+      <PanelActivity running={importing !== null} runningLabel={importing ?? undefined} failure={importFailure} />
+      {importDone && <p className={styles.structuralAddNotice}>{importDone}</p>}
+
+      {error ? <ErrorNotice error={error} onRetry={() => void load(currentPath)} /> : null}
+
+      {twoColumn ? (
+        <div className={styles.fileColumns}>
+          <div className={styles.fileTreePane}>
+            <button
+              type="button"
+              className={currentPath === "" ? styles.folderTreeRowOn : styles.folderTreeRow}
+              onClick={() => setCurrentPath("")}
+            >
+              {t("files.project_root")}
+            </button>
+            <FolderTree
+              path=""
+              depth={0}
+              current={currentPath}
+              expanded={expanded}
+              childrenOf={treeChildren}
+              onToggle={toggleTree}
+              onOpen={(p) => setCurrentPath(p)}
+            />
+          </div>
+          <div className={styles.fileContentPane}>{content}</div>
+        </div>
+      ) : (
+        content
+      )}
+
+      {menu && <PopupMenu items={actionsOf(menu.entry)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
   );
 }
