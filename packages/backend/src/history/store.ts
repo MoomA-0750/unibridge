@@ -36,6 +36,11 @@ export type HistoryJobName =
   | "structural-edit"
   | "upload-execute"
   /**
+   * SDK の Auto Fix。**控えるのはシーンだけ**（Constraint の置き換えなどシーン上の変更は戻せるが、
+   * アニメーションやテクスチャのインポート設定などアセットの変更は戻せない）
+   */
+  | "upload-fix"
+  /**
    * 浮いたEditorWindowへの入力（L3-c）。
    * **控えは取れない**——押した先が何を書くかはUnityの中でしか分からないので、
    * `assetPath` は null になり `snapshotError` に理由が残る。
@@ -109,6 +114,7 @@ export type HistoryDetail =
       writes: string;
     }
   | { kind: "upload-execute"; buildTargets: string[] }
+  | { kind: "upload-fix"; issues: string[] }
   | { kind: "scene-save" }
   | {
       /** EditorWindowを押した（L3-c） */
@@ -257,6 +263,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
     case "upload-execute":
       // 成功時に blueprintId をシーンへ書き込む（見落としやすい副作用）
       return data.scenePath ?? null;
+    case "upload-fix":
+      return data.scenePath ?? null;
     case "scene-save":
       return data.scenePath;
     case "tool-adapter-run":
@@ -319,6 +327,8 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
       return null;
     case "upload-execute":
       return { kind: "upload-execute", buildTargets: data.buildTargets };
+    case "upload-fix":
+      return { kind: "upload-fix", issues: data.issues.slice(0, MAX_STORED_EDITS) };
     case "tool-adapter-run": {
       const adapter = getToolAdapter(data.adapterId);
       return {
@@ -385,6 +395,7 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "apply-edit" ||
     name === "structural-edit" ||
     name === "upload-execute" ||
+    name === "upload-fix" ||
     name === "editor-window-input" ||
     name === "tool-adapter-run" ||
     name === "history-revert" ||

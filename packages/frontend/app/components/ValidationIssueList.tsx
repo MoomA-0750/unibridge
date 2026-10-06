@@ -5,6 +5,7 @@ import { submitUploadFix } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
 import type { UploadResult } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
+import { useHistory } from "../context/HistoryContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -23,6 +24,7 @@ export function ValidationIssueList({
   onFixed?: () => void;
 }) {
   const t = useT();
+  const { bumpHistory } = useHistory();
   const [issues, setIssues] = useState(result.validationIssues ?? []);
   const [fixing, setFixing] = useState(false);
   const [fixedCount, setFixedCount] = useState<number | null>(null);
@@ -42,6 +44,7 @@ export function ValidationIssueList({
       const fixed = await awaitJobResult<UploadResult>(job.id, "upload.fix.job_failed");
       const remaining = fixed?.validationIssues ?? [];
       setFixedCount(fixed?.fixedIssues?.length ?? 0);
+      bumpHistory();
       setIssues(remaining);
       if (remaining.length === 0) onFixed?.();
     } catch (e) {

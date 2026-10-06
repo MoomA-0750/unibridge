@@ -31,6 +31,7 @@ import { awaitJobDone } from "@/lib/jobs";
 import { PanelActivity } from "./PanelActivity";
 import { UploadErrorNotice } from "./UploadErrorNotice";
 import { UploadBlueprint } from "./UploadBlueprint";
+import { UploadChecks } from "./UploadChecks";
 import { useHierarchy } from "../context/HierarchyContext";
 import styles from "../ui.module.css";
 
@@ -738,6 +739,9 @@ export function UploadPanel() {
           </p>
         </div>
       )}
+
+      {/* --- SDK の Validations 欄 ------------------------------------------- */}
+      <UploadChecks targetId={blueprintTarget?.id ?? null} scenePath={form.scenePath} disabled={locked} />
 
       <p className={styles.muted}>
         {t("upload.confirm_help")}

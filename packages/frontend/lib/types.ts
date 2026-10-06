@@ -770,7 +770,7 @@ export type StructuralEditResult = {
 // ---------------------------------------------------------------------------
 
 /** `GET /api/upload/result/:phase` の phase */
-export type UploadPhase = "prepare" | "execute" | "delete-record";
+export type UploadPhase = "prepare" | "execute" | "delete-record" | "check";
 
 /** Unityの -buildTarget。VRChatが受け付けるのはこの2つだけ */
 export type UploadBuildTarget = "Win64" | "Android";
@@ -868,6 +868,28 @@ export type UploadResult = {
   validationIssues?: { text: string; fixable: boolean }[];
   /** 自動で直した結果のときだけ。実際に直した問題の文面 */
   fixedIssues?: string[];
+  /** SDK の Validations 欄と同じ一覧と、パフォーマンスランクの内訳（検査・自動で直した結果） */
+  report?: UploadCheckReport;
+};
+
+export type UploadCheckItem = {
+  level: "error" | "warning" | "info" | "link";
+  text: string;
+  /** level が link のときの URL */
+  url: string;
+  fixable: boolean;
+};
+
+/** パフォーマンスランクの1項目。rating は Excellent / Good / Medium / Poor / VeryPoor / None */
+export type UploadPerfStat = { category: string; rating: string; text: string };
+
+export type UploadCheckReport = {
+  ran: boolean;
+  /** Quest などモバイル向けの基準で測ったか */
+  mobile: boolean;
+  overallRating: string;
+  items: UploadCheckItem[];
+  stats: UploadPerfStat[];
 };
 
 /** `POST /api/upload/execute` の info（アバターの表示情報） */
@@ -931,6 +953,8 @@ export type HistoryJobName =
   | "apply-edit"
   | "structural-edit"
   | "upload-execute"
+  /** SDK の Auto Fix（控えるのはシーンだけ） */
+  | "upload-fix"
   /** 巻き戻し自体も記録される（戻したのを戻せる） */
   | "history-revert";
 
@@ -958,6 +982,7 @@ export type HistoryDetail =
       assetId: string;
     }
   | { kind: "upload-execute"; buildTargets: string[] }
+  | { kind: "upload-fix"; issues: string[] }
   | { kind: "scene-save" }
   | {
       kind: "history-revert";

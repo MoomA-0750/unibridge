@@ -777,6 +777,11 @@ export function fetchUploadResult(
  * SDKの検査で見つかった問題を Auto Fix で直すジョブを投入する
  * （Control Panel の Validations 欄の「Auto Fix」と同じ処理）。結果はジョブの戻り値
  */
+/** SDK の検査だけを走らせる（何も変えない。1分半ほど） */
+export function submitUploadCheck(body: { scenePath?: string; targetId?: string }): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/upload/check", { method: "POST", body: JSON.stringify(body) });
+}
+
 export function submitUploadFix(body: {
   scenePath?: string;
   targetId?: string;
