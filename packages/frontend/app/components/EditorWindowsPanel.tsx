@@ -31,6 +31,7 @@ import {
 import { NativeWindowView } from "./NativeWindowView";
 import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
+import { resizeEditorWindow } from "@/lib/api";
 import {
   notifyUnityContentChanged,
   onUnityWindowChanged,
@@ -203,7 +204,10 @@ export function EditorWindowsPanel({
   fixedWindowId,
   onWindowGone,
   onTitle,
+  windowActions = true,
 }: {
+  /** 1つの窓のタブで「対象を合わせる」「閉じる」を出すか（Inspector は選んだ物に自動で合わせるので出さない） */
+  windowActions?: boolean;
   /** 1つの窓だけを出す（窓の名前のタブ）。省くと窓の一覧と型の一覧も出す */
   fixedWindowId?: number;
   /** その窓が無くなった（閉じた・Unity が入れ替わった） */
@@ -586,6 +590,50 @@ export function EditorWindowsPanel({
     return onUnityInspectorRequested(take);
   }, [openInspectorFor, fixed]);
 
+  // ★1つの窓のタブ: 窓の幅をタブの幅に合わせる（Unity の窓を広げ縮めしたときと同じく、
+  //   中身が幅に合わせて組み直される）。広い窓を縮めて見せると右が切れ、文字も小さくなった
+  const rootRef = useRef<HTMLDivElement>(null);
+  const fitTimerRef = useRef<number | undefined>(undefined);
+  const fitWidth = useCallback(() => {
+    if (fixedWindowId === undefined) return;
+    window.clearTimeout(fitTimerRef.current);
+    fitTimerRef.current = window.setTimeout(() => {
+      const el = rootRef.current;
+      const meta = shotRef.current?.meta;
+      if (!el || !meta || meta.id !== fixedWindowId || modalRef.current) return;
+      const want = Math.floor(el.clientWidth - 28);
+      // 高さも合わせる（窓の中で送る。操作欄の分を引く）
+      const wantH = Math.floor(el.clientHeight - 64);
+      const widthOff = want >= 200 && Math.abs(want - meta.width) >= 16;
+      const heightOff = wantH >= 200 && Math.abs(wantH - meta.height) >= 16;
+      if (!widthOff && !heightOff) return;
+      void run("capture", async () => {
+        await resizeEditorWindow(fixedWindowId, {
+          width: widthOff ? want : undefined,
+          height: heightOff ? wantH : undefined,
+        });
+        const next = await captureSettled(fixedWindowId);
+        setSelected({ id: fixedWindowId, generation: next.meta?.generation ?? "" });
+        replaceShot(next);
+      });
+    }, 500);
+  }, [fixedWindowId, run, replaceShot]);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (fixedWindowId === undefined || !el) return;
+    const ro = new ResizeObserver(() => fitWidth());
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(fitTimerRef.current);
+    };
+  }, [fixedWindowId, fitWidth]);
+  // 初めて撮れたときにも合わせる
+  const firstShotId = shot?.meta?.id;
+  useEffect(() => {
+    if (firstShotId !== undefined) fitWidth();
+  }, [firstShotId, fitWidth]);
+
   // 1つの窓のタブ: 外から中身が変わった（Inspector の対象を合わせ直した等）ら撮り直す
   useEffect(() => {
     if (fixedWindowId === undefined) return;
@@ -872,7 +920,7 @@ export function EditorWindowsPanel({
   }
 
   return (
-    <div className={styles.dockPanelBody}>
+    <div className={styles.dockPanelBody} ref={rootRef}>
       {fixed ? (
         // 1つの窓のタブ: 撮り直す・（Inspector なら）選んでいる物に合わせる・窓を閉じる
         <div className={styles.menuHead}>
@@ -885,7 +933,7 @@ export function EditorWindowsPanel({
                 <button type="button" className={styles.inspectorMinorButton} onClick={() => capture(w)} disabled={busy !== null && !modal}>
                   {t("editor_windows.refresh")}
                 </button>
-                {w.type === "UnityEditor.InspectorWindow" && (
+                {windowActions && w.type === "UnityEditor.InspectorWindow" && (
                   <button
                     type="button"
                     className={styles.inspectorMinorButton}
@@ -896,6 +944,7 @@ export function EditorWindowsPanel({
                     {t("editor_windows.target")}
                   </button>
                 )}
+                {windowActions && (
                 <button
                   type="button"
                   className={styles.inspectorMinorButton}
@@ -910,6 +959,7 @@ export function EditorWindowsPanel({
                 >
                   {t("common.close")}
                 </button>
+                )}
               </span>
             );
           })()}

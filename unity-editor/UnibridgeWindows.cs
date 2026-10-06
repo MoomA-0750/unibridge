@@ -689,6 +689,45 @@ public static partial class UnibridgeTools
     /// <summary>
     /// 閉じる。**無いと開いたものが溜まる一方**（`CreateInstance` に重複排除が無いため）
     /// </summary>
+    /// <summary>
+    /// 窓の大きさを変える（画面のタブの幅に合わせる）。仮の窓は中身を組み直す。
+    /// ツールが決めた最小の大きさより小さくはしない
+    /// </summary>
+    public static void ResizeEditorWindow()
+    {
+        try
+        {
+            if (!RequireWindowMode()) { Done(1); return; }
+
+            int id = WindowIdArg();
+            EditorWindow w = FindWindowById(id);
+            if (w == null) throw new Exception($"窓が見つかりません: id={id}");
+
+            if (IsVirtualWindow(w))
+            {
+                Vector2 now = VirtualSize(w);
+                var size = new Vector2(FloatArg("-width", now.x), FloatArg("-height", now.y));
+                size = Vector2.Max(size, w.minSize);
+                virtualSizes[w.GetInstanceID()] = size;
+                HostVirtualWindow(w);
+            }
+            else
+            {
+                Rect r = w.position;
+                w.position = new Rect(r.x, r.y, FloatArg("-width", r.width), FloatArg("-height", r.height));
+            }
+            w.Repaint();
+            Debug.Log($"{WindowTag} resized {{\"id\":{id}}}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"{WindowTag} ResizeEditorWindow failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
     public static void CloseEditorWindow()
     {
         try

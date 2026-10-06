@@ -17,6 +17,7 @@ import { HistoryPanel } from "./HistoryPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { LogPanel } from "./LogPanel";
 import { AssistantPanel } from "./AssistantPanel";
+import { UnityInspectorPanel } from "./UnityInspectorPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -253,6 +254,13 @@ function UnityWindowDockPanel(props: IDockviewPanelProps) {
   );
 }
 
+/** Inspector（Unity の本物。選んだ物に合わせ続ける） */
+function UnityInspectorDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <UnityInspectorPanel key={current.id} />;
+}
+
 export const panelComponents = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -270,6 +278,7 @@ export const panelComponents = {
   logs: LogsDockPanel,
   assistant: AssistantDockPanel,
   unityWindow: UnityWindowDockPanel,
+  unityInspector: UnityInspectorDockPanel,
 };
 
 export type PanelId = keyof typeof panelComponents;
@@ -294,6 +303,12 @@ export type PanelSpec = {
    * 1枚占領させないため。
    */
   initial?: boolean;
+  /**
+   * Unity と同じ並びのどこに置くか（Unity の初期配置: 左 Hierarchy、中央 Scene、
+   * 右に縦長の Inspector、下に Project と Console）。1つでも付いていれば、この並びで組む。
+   * スマホ幅では中央を上に、残りを下のタブにまとめる
+   */
+  area?: "left" | "center" | "right" | "bottom";
 };
 
 // ---------------------------------------------------------------------------
@@ -374,6 +389,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
       <path d="M2 5.5h12" />
       <rect x="4.5" y="7.5" width="7" height="4" rx="0.8" />
+    </>
+  ),
+  // Inspector（Unity の本物）: 縦に並ぶ欄
+  unityInspector: (
+    <>
+      <rect x="2.5" y="2" width="11" height="12" rx="1.5" />
+      <path d="M5 5h6M5 8h6M5 11h4" />
     </>
   ),
   // 窓（Unity の窓1つ）
@@ -458,7 +480,7 @@ export function PanelIcon({ type }: { type: PanelId }) {
 export const MANAGE_PRIMARY_PANELS: PanelId[] = ["project"];
 
 /** Hierarchyの下にInspectorを積む（Q32） */
-export const EDITOR_PRIMARY_PANELS: PanelId[] = ["hierarchy", "inspector"];
+export const EDITOR_PRIMARY_PANELS: PanelId[] = [];
 
 export const MANAGE_PANELS: PanelSpec[] = [
   { id: "project" },
@@ -485,26 +507,24 @@ export const MANAGE_PANELS: PanelSpec[] = [
  * （透過的な再起動は元からの挙動）。
  */
 export const EDITOR_PANELS: PanelSpec[] = [
-  { id: "hierarchy" },
-  // Hierarchyの真下に置く（Q32）。選んだものが**その場で**見えないと、
-  // タブを切り替えるまで「選べたのかどうか」すら分からない
-  { id: "inspector" },
-  // メニュー項目（L2）。上部のメニューバーが同じことをするので、初期の並びには置かない
-  // （Window > メニューの一覧 から開ける）
+  // ★Unity と同じ初期配置・同じ名前（2026-10-06 本人の判断。スマホも同じパネルを積む）
+  { id: "hierarchy", area: "left" },
+  // 中央: Scene（Unity の Scene ビューの代わりのプレビュー）。Claude とアップロードも並べる
+  { id: "preview", area: "center" },
+  { id: "assistant", area: "center" },
+  { id: "upload", area: "center" },
+  // 右: Unity の本物の Inspector（選んだ物に合わせる。ツール独自の画面も押せる）
+  { id: "unityInspector", area: "right" },
+  // 下: Project と Console。Git と操作履歴も
+  { id: "files", area: "bottom" },
+  { id: "logs", area: "bottom" },
+  { id: "history", area: "bottom" },
+  { id: "git", area: "bottom" },
+  // unibridge 独自の Inspector（文字が大きく、配列の絞り込み・まとめて保存がある）。Window から開く
+  { id: "inspector", initial: false },
+  // メニュー項目の一覧。上部のメニューバーが同じことをするので Window から開く
   { id: "menus", initial: false },
-  // Claude に聞く・頼む。プロジェクトを開いた画面にだけ置く（Unity の中身を扱うので）。
-  // 右の列はタブが多く、後ろに置くと「⌄」の中に隠れて見つからない
-  { id: "assistant" },
-  { id: "preview" },
-  // Unityの窓（L3）。GUIモードでないと使えないので、メニューからだけ開く
   { id: "editorWindows", initial: false },
-  // レシピ（L4）。**まだレシピを置いていない人には空の箱**なので、
-  // 初期レイアウトには並べずメニューから開く
   { id: "toolAdapters", initial: false },
-  { id: "upload" },
-  { id: "files" },
-  { id: "git" },
-  { id: "history" },
-  { id: "logs", initial: false },
   { id: "settings", initial: false },
 ];

@@ -5048,6 +5048,7 @@ public static partial class UnibridgeTools
             case "ListEditorWindows":            return ListEditorWindows;
             case "CaptureEditorWindow":          return CaptureEditorWindow;
             case "CloseEditorWindow":            return CloseEditorWindow;
+            case "ResizeEditorWindow":           return ResizeEditorWindow;
             case "SetEditorWindowTarget":        return SetEditorWindowTarget;
             case "SendEditorWindowInput":        return SendEditorWindowInput;
             case "ListScenes":                   return ListScenes;

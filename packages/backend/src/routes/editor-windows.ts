@@ -225,6 +225,24 @@ editorWindowsRouter.post("/:id/target", async (c) => {
   }
 });
 
+/** 大きさを変える（画面のタブの幅に合わせる） */
+editorWindowsRouter.post("/:id/resize", async (c) => {
+  const lines: string[] = [];
+  try {
+    requireWindowsUsable();
+    const id = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as { width?: number; height?: number };
+    const args = ["-windowId", id];
+    if (typeof body.width === "number" && body.width > 0) args.push("-width", String(Math.round(body.width)));
+    if (typeof body.height === "number" && body.height > 0) args.push("-height", String(Math.round(body.height)));
+    await runUnityJob({ executeMethod: "UnibridgeTools.ResizeEditorWindow", extraArgs: args }, (l) => lines.push(l));
+    return c.json({ ok: true, id: Number(id) });
+  } catch (e) {
+    const f = failure(e, lines);
+    return c.json(f.body, f.status);
+  }
+});
+
 /** 閉じる。**無いと開いたものが溜まる一方**（重複排除が無いため） */
 editorWindowsRouter.post("/:id/close", async (c) => {
   const lines: string[] = [];

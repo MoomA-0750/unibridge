@@ -1469,3 +1469,11 @@ export function decideAssistantPermission(id: string, allow: boolean): Promise<{
     body: JSON.stringify({ allow }),
   });
 }
+
+/** 窓の大きさを変える（タブの幅に合わせる）。ツールが決めた最小より小さくはならない */
+export function resizeEditorWindow(
+  id: number,
+  size: { width?: number; height?: number },
+): Promise<{ ok: boolean; id: number }> {
+  return request(`/api/editor-windows/${id}/resize`, { method: "POST", body: JSON.stringify(size) });
+}

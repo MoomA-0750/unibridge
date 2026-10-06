@@ -739,12 +739,22 @@ function useHierarchyState() {
    * 指しようがない**こと。idは結果として受け取り、Hierarchyを取り直してから
    * そのidでノードを探して選択する（楽観的更新はしない）。
    */
-  const addPrefabUnderSelected = async () => {
+  /**
+   * プレハブを置く。引数を省くと、選択欄のプレハブを選んでいる物の下に置く。
+   * メニュー（「＋」・行の右クリック）からは、置く物と置き先を直接渡す
+   * （選択欄の state は、呼んだ時点ではまだ変わっていない）
+   */
+  const addPrefabUnderSelected = async (
+    pathOverride?: string,
+    parentOverride?: GameObjectNode | null,
+  ) => {
+    const addPrefabPathNow = pathOverride ?? addPrefabPath;
+    const parentNode = parentOverride !== undefined ? parentOverride : selectedNode;
     // **何も選んでいなければ一番上（シーンのルート／Prefabのルート）に置く。**
     // 改変はアバターのPrefabを空のシーンへ置くところから始まるので、
     // 「選んだものの配下」しか無いと最初の1体が置けない
-    if (!addPrefabPath || adding) return;
-    if (!selectedNode && !dumpedScenePath && !dumpedPrefabPath) return;
+    if (!addPrefabPathNow || adding) return;
+    if (!parentNode && !dumpedScenePath && !dumpedPrefabPath) return;
 
     // 未保存の編集を黙って捨てない。追加すると選択が移りInspectorを取り直すため、
     // ここで残っている変更は失われる
@@ -762,15 +772,15 @@ function useHierarchyState() {
     setAddNotice(null);
     setAddBlockReason(null);
     try {
-      const prefabName = addPrefabPath.split("/").pop() ?? addPrefabPath;
+      const prefabName = addPrefabPathNow.split("/").pop() ?? addPrefabPathNow;
       const job = await submitAddPrefabJob(
         // "" はルート（シーンでもPrefabでも同じ意味にしてある）
-        selectedNode?.id ?? "",
-        addPrefabPath,
+        parentNode?.id ?? "",
+        addPrefabPathNow,
         dumpedScenePath ?? undefined,
         dumpedPrefabPath ?? undefined,
-        selectedNode
-          ? t("hierarchy.add.job_label", { parent: selectedNode.name, prefab: prefabName })
+        parentNode
+          ? t("hierarchy.add.job_label", { parent: parentNode.name, prefab: prefabName })
           : t("hierarchy.add.job_label_root", { prefab: prefabName }),
       );
       await awaitJobDone(job.id, "hierarchy.job.add_prefab_failed");
@@ -1123,6 +1133,24 @@ function useHierarchyState() {
     }
   };
 
+  /** プレハブを開いて中身を編集する（Hierarchy の「⋮」> プレハブを開く） */
+  const openPrefab = async (prefabPath: string) => {
+    setAssetType("prefab");
+    setSelectedPrefab(prefabPath);
+    setRunning(true);
+    setError(null);
+    try {
+      const job = await submitHierarchyDumpJob(undefined, prefabPath);
+      await awaitJobDone(job.id, "hierarchy.job.hierarchy_dump_failed");
+      await loadHierarchy();
+      clearSelection();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setRunning(false);
+    }
+  };
+
   // ★Unity の窓を直接操作したら、少し待ってツリーと選択中の Inspector を取り直す
   //   （窓で名前を変えても前の名前のままだった）。続けて押している間は待つ。
   //   まだツリーを出していない・未保存の編集がある間は取り直さない
@@ -1341,6 +1369,7 @@ function useHierarchyState() {
     deselectForRootAdd,
     refreshKeepingSelection,
     openScene,
+    openPrefab,
     isExpanded,
     setExpanded,
     // Inspector

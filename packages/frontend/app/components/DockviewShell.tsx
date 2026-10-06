@@ -73,7 +73,8 @@ function addPanelOfType(
   api: DockviewApi,
   type: PanelId,
   position?: Parameters<DockviewApi["addPanel"]>[0]["position"],
-  initialHeight?: number
+  initialHeight?: number,
+  initialWidth?: number,
 ) {
   return api.addPanel({
     id: nextPanelId(api, type),
@@ -83,6 +84,7 @@ function addPanelOfType(
     params: { type },
     position,
     initialHeight,
+    initialWidth,
   });
 }
 
@@ -98,6 +100,12 @@ function buildLayout(
   // 設定のように「必要な時に開くもの」を初期レイアウトに混ぜると、
   // 常時タブを1枚占領するうえに初期表示のタブまで変わる
   const opened = panels.filter((p) => p.initial !== false);
+
+  // Unity と同じ並び（場所の印が付いているとき）
+  if (opened.some((p) => p.area)) {
+    buildAreaLayout(api, isMobile, opened);
+    return;
+  }
 
   // スマホ幅、または左に固定するパネルの指定が無いときは
   // 全パネルを1グループのタブにまとめる（並べ替えドラッグ不要）。
@@ -152,6 +160,59 @@ function buildLayout(
     previousId = panel.id;
   }
   activateFirst(api, rest[0]?.id);
+}
+
+/**
+ * Unity と同じ初期配置で組む。
+ *
+ * PC 幅: 左 Hierarchy、中央 Scene、下に Project・Console（左と中央の下に渡る）、
+ * 右に縦長の Inspector（Unity の既定の Default レイアウトと同じ形）。
+ * スマホ幅: 中央を上に、残り（左・右・下）を下のタブにまとめる。名前と中身は同じ
+ */
+function buildAreaLayout(api: DockviewApi, isMobile: boolean, opened: PanelSpec[]) {
+  const by = (area: PanelSpec["area"]) => opened.filter((p) => p.area === area).map((p) => p.id);
+  const center = [...by("center"), ...opened.filter((p) => !p.area).map((p) => p.id)];
+  const left = by("left");
+  const right = by("right");
+  const bottom = by("bottom");
+  const W = api.width > 0 ? api.width : 1200;
+  const H = api.height > 0 ? api.height : 800;
+
+  /** 1グループ分を足す（先頭を指定の場所に、残りは同じグループのタブに） */
+  const addGroup = (
+    ids: PanelId[],
+    position?: Parameters<DockviewApi["addPanel"]>[0]["position"],
+    size?: { width?: number; height?: number },
+  ): string | null => {
+    let first: string | null = null;
+    for (const id of ids) {
+      const panel = addPanelOfType(
+        api,
+        id,
+        first ? { referencePanel: first, direction: "within" } : position,
+        first ? undefined : size?.height,
+        first ? undefined : size?.width,
+      );
+      first ??= panel.id;
+    }
+    return first;
+  };
+
+  const firsts: (string | null)[] = [];
+  if (isMobile) {
+    firsts.push(addGroup(center));
+    firsts.push(addGroup([...left, ...right, ...bottom], { direction: "below" }, { height: Math.round(H * 0.5) }));
+  } else {
+    const c = addGroup(center);
+    firsts.push(c);
+    if (c) firsts.push(addGroup(left, { referencePanel: c, direction: "left" }, { width: Math.round(W * 0.2) }));
+    // 下は左と中央の下に渡す（全体の下に置いてから、右を全体の右に足す）
+    firsts.push(addGroup(bottom, { direction: "below" }, { height: Math.round(H * 0.3) }));
+    firsts.push(addGroup(right, { direction: "right" }, { width: Math.round(W * 0.26) }));
+  }
+  // 各グループは先頭のタブを見せる。最後に中央（Scene）を選んでおく
+  for (const id of firsts) if (id) api.getPanel(id)?.api.setActive();
+  if (firsts[0]) api.getPanel(firsts[0])?.api.setActive();
 }
 
 /**

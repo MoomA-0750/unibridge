@@ -3140,3 +3140,79 @@
     overflow-y: auto;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Hierarchy（Unity と同じ: 「＋」と検索欄、シーン名の行、右クリック/長押しのメニュー）
+--------------------------------------------------------------------------- */
+.hierarchyToolbar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.hierarchyPlus {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--foreground);
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  min-height: 30px;
+  cursor: pointer;
+}
+
+.hierarchySearch {
+  flex: 1;
+  min-width: 0;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.hierarchySceneRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: var(--raised);
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hierarchySceneName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hierarchySceneMenu {
+  border: none;
+  background: none;
+  color: var(--foreground);
+  font-size: 16px;
+  min-width: 30px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+/* 長押しで出すメニュー。iOS の長押しの吹き出し・文字選択を出さない */
+.hierarchyRow {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.popupMenu {
+  position: fixed;
+  z-index: 70;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}

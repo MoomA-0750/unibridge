@@ -1,0 +1,159 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// 右クリック（タッチでは長押し）や「＋」「⋮」で出す小さなメニュー。
+//
+// ★タッチだけで使えるようにする。下の階層はその場で下に開く（横に出すと画面の外に出る）。
+//   外を押す・Esc で閉じる。
+// ---------------------------------------------------------------------------
+
+export type PopupItem = {
+  key: string;
+  label: string;
+  onSelect?: () => void;
+  children?: PopupItem[];
+  disabled?: boolean;
+  /** 前の項目との間に区切り線を引く */
+  separator?: boolean;
+  /** 選ばれている印 */
+  checked?: boolean;
+  /** 押してもメニューを閉じない（「本当に消す」の確認など） */
+  keepOpen?: boolean;
+};
+
+function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <ul className={styles.menuBarList} role="menu">
+      {items.map((it) => {
+        const hasChildren = (it.children?.length ?? 0) > 0;
+        return (
+          <li key={it.key} role="none" className={it.separator ? styles.menuBarSeparated : undefined}>
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuBarItem}
+              disabled={it.disabled}
+              onClick={() => {
+                if (hasChildren) {
+                  setOpen((o) => (o === it.key ? null : it.key));
+                  return;
+                }
+                it.onSelect?.();
+                if (!it.keepOpen) onDone();
+              }}
+            >
+              <span className={styles.menuBarCheck} aria-hidden>
+                {it.checked ? "✓" : ""}
+              </span>
+              <span className={styles.menuBarLabel}>{it.label}</span>
+              {hasChildren && <span aria-hidden>{open === it.key ? "▾" : "▸"}</span>}
+            </button>
+            {hasChildren && open === it.key && (
+              <div className={styles.menuBarSubInline}>
+                <Items items={it.children!} onDone={onDone} />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function PopupMenu({
+  items,
+  x,
+  y,
+  onClose,
+}: {
+  items: PopupItem[];
+  /** 出す位置（画面の座標）。画面からはみ出す分は内側へ寄せる */
+  x: number;
+  y: number;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8));
+    if (left !== pos.left || top !== pos.top) setPos({ left, top });
+    // 開いた位置が変わったときだけ寄せ直す（下の階層を開いて伸びた分は、中で送る）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [x, y]);
+
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    // 開いた押下そのもので閉じないよう、次の押下から見る
+    const timer = window.setTimeout(() => document.addEventListener("pointerdown", onDown), 0);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  return (
+    <div ref={ref} className={styles.popupMenu} style={{ left: pos.left, top: pos.top }}>
+      <Items items={items} onDone={onClose} />
+    </div>
+  );
+}
+
+/**
+ * 右クリックと長押しを「メニューを開く」にまとめる。
+ * 長押しは 500ms、指が 10px 以上動いたら（スクロール）取りやめる
+ */
+export function useContextMenuTrigger(open: (x: number, y: number) => void) {
+  const timer = useRef<number | undefined>(undefined);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const fired = useRef(false);
+
+  const cancel = () => {
+    window.clearTimeout(timer.current);
+    start.current = null;
+  };
+
+  return {
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      open(e.clientX, e.clientY);
+    },
+    onPointerDown: (e: React.PointerEvent) => {
+      fired.current = false;
+      if (e.pointerType !== "touch") return;
+      start.current = { x: e.clientX, y: e.clientY };
+      const { clientX, clientY } = e;
+      timer.current = window.setTimeout(() => {
+        fired.current = true;
+        open(clientX, clientY);
+      }, 500);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const s = start.current;
+      if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    /** 長押しでメニューを開いたあとの「指を離した押下」は、選択として扱わない */
+    consumedLongPress: () => {
+      const f = fired.current;
+      fired.current = false;
+      return f;
+    },
+  };
+}

@@ -8,6 +8,9 @@ import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
+import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
+import { useMenuCatalog } from "../context/MenuCatalogContext";
+import { usePanelHost } from "../context/PanelHostContext";
 import { fetchUnityStatus, submitSceneSaveJob } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import styles from "../ui.module.css";
@@ -16,22 +19,20 @@ import styles from "../ui.module.css";
 const DIRTY_POLL_MS = 5000;
 
 /**
- * 表示中のシーンに**未保存の変更がある**ことを常設で出し、保存できるようにする。
- *
- * メニュー実行の結果には保存ボタンを付けたが、ツールの窓で押した結果
- * （FaceEmo の Apply でアバターに足されたもの等）にはどこにも保存の口が無かった。
- * 常駐は無操作で終わり、そのとき未保存の変更は捨てられる。
- * **勝手には保存しない**（bakeの生成物まで焼き付く。F21-7）
+ * 表示中のシーンに**未保存の変更がある**か（Unity と同じく、シーン名の行に「*」を付ける）。
+ * ツールの窓で押した結果（FaceEmo の Apply など）にも保存の口が要る。
+ * **勝手には保存しない**（bakeの生成物まで焼き付く。F21-7）。保存はシーンの行の「⋮」から
  */
-function UnsavedSceneBar({ scenePath }: { scenePath: string }) {
+function useUnsavedScene(scenePath: string | null) {
   const t = useT();
   const [dirty, setDirty] = useState(false);
   const [inModal, setInModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const sceneName = scenePath.split("/").pop()?.replace(/\.unity$/, "") ?? "";
+  const sceneName = scenePath?.split("/").pop()?.replace(/\.unity$/, "") ?? "";
 
   useEffect(() => {
+    if (!sceneName) return;
     let alive = true;
     const check = async () => {
       try {
@@ -52,9 +53,8 @@ function UnsavedSceneBar({ scenePath }: { scenePath: string }) {
     };
   }, [sceneName]);
 
-  if (!dirty) return null;
-
   const save = async () => {
+    if (!scenePath) return;
     setSaving(true);
     setError(null);
     try {
@@ -68,23 +68,7 @@ function UnsavedSceneBar({ scenePath }: { scenePath: string }) {
     }
   };
 
-  return (
-    <>
-      <p className={styles.inspectorNoticeWarn}>
-        {t("hierarchy.unsaved_scene", { name: sceneName })}{" "}
-        <button
-          type="button"
-          className={styles.inspectorMinorButton}
-          // ダイアログ待ちの間に積むと、答えるまで待たされるだけなので押させない
-          disabled={saving || inModal}
-          onClick={() => void save()}
-        >
-          {saving ? t("menus.saving_scene") : t("menus.save_scene")}
-        </button>
-      </p>
-      {error ? <ErrorNotice error={error} /> : null}
-    </>
-  );
+  return { sceneName, dirty, inModal, saving, error, save };
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +123,10 @@ function TreeRow({
   onFocus,
   onToggleActive,
   togglingActive,
+  onMenu,
 }: {
+  /** 右クリック・長押しでメニューを出す（Unity と同じく、その行を選んでから） */
+  onMenu: (node: GameObjectNode, x: number, y: number) => void;
   row: FlatRow;
   selected: boolean;
   expanded: boolean;
@@ -155,6 +142,7 @@ function TreeRow({
 }) {
   const { node, depth } = row;
   const hasChildren = node.children.length > 0;
+  const trigger = useContextMenuTrigger((x, y) => onMenu(node, x, y));
   // ★選ばれたら見える所まで送る（ほかのパネルから選んだとき、木の下の方で見えなかった）
   const rowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -167,6 +155,11 @@ function TreeRow({
         ref={rowRef}
         className={`${styles.hierarchyRow} ${selected ? styles.hierarchyRowSelected : ""}`}
         style={{ paddingLeft: depth * 16 }}
+        onContextMenu={trigger.onContextMenu}
+        onPointerDown={trigger.onPointerDown}
+        onPointerMove={trigger.onPointerMove}
+        onPointerUp={trigger.onPointerUp}
+        onPointerCancel={trigger.onPointerCancel}
       >
         {hasChildren ? (
           <button
@@ -203,7 +196,11 @@ function TreeRow({
             node.active ? styles.hierarchyName : styles.hierarchyNameInactive
           }
           title={node.components.join(", ")}
-          onClick={() => onSelect(node)}
+          onClick={() => {
+            // 長押しでメニューを開いたあと、指を離したときの押下は選択として数えない
+            if (trigger.consumedLongPress()) return;
+            onSelect(node);
+          }}
           onFocus={() => onFocus(node.id)}
         >
           <span className={styles.hierarchyNameText}>{node.name}</span>
@@ -214,6 +211,25 @@ function TreeRow({
       </div>
     </li>
   );
+}
+
+/** 閉じているところも含めて全部を平らに並べる（検索用） */
+function flattenAll(nodes: GameObjectNode[], depth = 0, parentId: string | null = null): FlatRow[] {
+  const out: FlatRow[] = [];
+  for (const node of nodes) {
+    out.push({ node, depth, parentId });
+    out.push(...flattenAll(node.children, depth + 1, node.id));
+  }
+  return out;
+}
+
+function findInTree(nodes: GameObjectNode[], id: string): GameObjectNode | null {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    const hit = findInTree(n.children, id);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /**
@@ -233,15 +249,10 @@ function groupByFolder<T extends { assetPath: string }>(items: T[]): [string, T[
 
 export function HierarchyPanel() {
   const t = useT();
-  const {
-    assetType,
-    setAssetType,
+  const {  
     scenes,
-    selectedScene,
-    setSelectedScene,
-    prefabs,
-    selectedPrefab,
-    setSelectedPrefab,
+    selectedScene, 
+    prefabs,  
     running,
     error,
     refresh,
@@ -258,21 +269,14 @@ export function HierarchyPanel() {
     toggleActive,
     togglingActiveId,
     toggleActiveError,
-    selectNode,
-    deselectForRootAdd,
+    selectNode, 
     isExpanded,
-    setExpanded,
-    addPrefabPath,
-    setAddPrefabPath,
-    addPrefabFilter,
-    setAddPrefabFilter,
+    setExpanded,    
     adding,
     addPrefabUnderSelected,
     addBlockReason,
     addNotice,
-    addError,
-    deleteConfirming,
-    setDeleteConfirming,
+    addError,  
     deleting,
     deleteSelected,
     deleteBlockReason,
@@ -290,7 +294,21 @@ export function HierarchyPanel() {
     revertReloading,
     revertNotice,
     revertError,
+    openScene,
+    openPrefab,
   } = useHierarchy();
+  const { catalog, runItem } = useMenuCatalog();
+  const panelHost = usePanelHost();
+  const unsaved = useUnsavedScene(dumpedScenePath);
+
+  /** 名前で絞り込む（Unity の Hierarchy の検索欄） */
+  const [query, setQuery] = useState("");
+  /** 出しているメニュー（「＋」・シーンの「⋮」・行の右クリック/長押し） */
+  const [popup, setPopup] = useState<
+    { kind: "plus" | "scene" | "row"; x: number; y: number; nodeId?: string } | null
+  >(null);
+  /** 削除の確認を求めている（メニューの中で「本当に消す」をもう一度押す） */
+  const [deleteArmed, setDeleteArmed] = useState(false);
 
   // 取りに行くのは**ツリーが表示された時**。providerはページを開いた時点で
   // 立つので、そちらで取ると閉じているレイアウトでも常駐Unityを起こす。
@@ -302,12 +320,6 @@ export function HierarchyPanel() {
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
 
-  /**
-   * 「シーンを作る」を開いているか。
-   * **シーンが1枚も無いときは最初から開いておく**（そこ以外に進みようがない）
-   */
-  const [newSceneOpen, setNewSceneOpen] = useState(false);
-  const [newScenePath, setNewScenePath] = useState("Assets/Scenes/Main.unity");
   const noScenes = scenesLoaded && scenes.length === 0;
 
   // ---------------------------------------------------------------------
@@ -373,176 +385,271 @@ export function HierarchyPanel() {
     }
   };
 
+  // ---- メニューの中身 -------------------------------------------------------
+
+  /** プレハブの一覧（フォルダごと）。選ぶと parent の下に置く（null はいちばん上） */
+  const prefabItems = (parent: GameObjectNode | null, keyBase: string): PopupItem[] =>
+    groupByFolder(prefabs).map(([folder, items]) => ({
+      key: `${keyBase}/${folder}`,
+      label: folder,
+      children: items.map((p) => ({
+        key: `${keyBase}/${p.assetPath}`,
+        label: p.name,
+        onSelect: () => void addPrefabUnderSelected(p.assetPath, parent),
+      })),
+    }));
+
+  /** Unity の GameObject メニュー（ツールが足した作成の項目）をそのまま並べる */
+  const createItems = (): PopupItem[] => {
+    const root: PopupItem[] = [];
+    for (const e of catalog?.items ?? []) {
+      if (!e.path.startsWith("GameObject/")) continue;
+      const parts = e.path.split("/").slice(1);
+      let level = root;
+      parts.forEach((part, i) => {
+        const key = `create/${parts.slice(0, i + 1).join("/")}`;
+        let node = level.find((n) => n.key === key);
+        if (!node) {
+          node = { key, label: part, children: i < parts.length - 1 ? [] : undefined };
+          if (i === parts.length - 1) {
+            node.disabled = !e.enabled;
+            node.onSelect = () => void runItem(e);
+          }
+          level.push(node);
+        }
+        level = node.children ?? [];
+      });
+    }
+    return root;
+  };
+
+  const popupNode = popup?.nodeId ? findInTree(roots ?? [], popup.nodeId) : null;
+
+  const popupItems = (): PopupItem[] => {
+    if (!popup) return [];
+    if (popup.kind === "plus") {
+      return [
+        {
+          key: "plus/prefab",
+          label: selectedNode
+            ? t("hierarchy.menu.place_prefab_under", { name: selectedNode.name })
+            : t("hierarchy.menu.place_prefab"),
+          children: prefabItems(selectedNode, "plus"),
+          disabled: prefabs.length === 0,
+        },
+        ...createItems().map((it, i) => (i === 0 ? { ...it, separator: true } : it)),
+      ];
+    }
+    if (popup.kind === "scene") {
+      return [
+        {
+          key: "scene/save",
+          label: t("hierarchy.menu.save_scene"),
+          disabled: !dumpedScenePath || unsaved.saving || unsaved.inModal,
+          onSelect: () => void unsaved.save(),
+        },
+        {
+          key: "scene/open",
+          label: t("menubar.file.open_scene"),
+          children: scenes.map((sc) => ({
+            key: `scene/open/${sc.assetPath}`,
+            label: sc.assetPath.replace(/^Assets\//, ""),
+            checked: sc.assetPath === dumpedScenePath,
+            onSelect: () => void openScene(sc.assetPath),
+          })),
+        },
+        {
+          key: "scene/new",
+          label: t("menubar.file.new_scene"),
+          onSelect: () => {
+            const names = new Set(scenes.map((sc) => sc.assetPath));
+            let n = 1;
+            while (names.has(`Assets/Scenes/New Scene ${n}.unity`)) n++;
+            void createScene(`Assets/Scenes/New Scene ${n}.unity`);
+          },
+        },
+        {
+          key: "scene/prefab",
+          label: t("hierarchy.menu.open_prefab"),
+          separator: true,
+          disabled: prefabs.length === 0,
+          children: groupByFolder(prefabs).map(([folder, items]) => ({
+            key: `scene/prefab/${folder}`,
+            label: folder,
+            children: items.map((p) => ({
+              key: `scene/prefab/${p.assetPath}`,
+              label: p.name,
+              checked: p.assetPath === dumpedPrefabPath,
+              onSelect: () => void openPrefab(p.assetPath),
+            })),
+          })),
+        },
+        ...(dumpedPrefabPath && selectedScene
+          ? [
+              {
+                key: "scene/back",
+                label: t("hierarchy.menu.back_to_scene"),
+                onSelect: () => void openScene(selectedScene),
+              },
+            ]
+          : []),
+        {
+          key: "scene/refresh",
+          label: t("hierarchy.refresh"),
+          separator: true,
+          disabled: running,
+          onSelect: () => void refresh(),
+        },
+      ];
+    }
+    // 行の右クリック / 長押し
+    const node = popupNode;
+    if (!node) return [];
+    return [
+      {
+        key: "row/prefab",
+        label: t("hierarchy.menu.place_prefab_here"),
+        children: prefabItems(node, "row"),
+        disabled: prefabs.length === 0 || adding,
+      },
+      {
+        key: "row/active",
+        label: node.active ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
+        disabled: togglingActiveId !== null,
+        onSelect: () => void toggleActive(node),
+      },
+      {
+        key: "row/properties",
+        label: t("hierarchy.menu.properties"),
+        onSelect: () => panelHost?.showPanel("inspector"),
+      },
+      {
+        key: "row/delete",
+        label: deleteArmed
+          ? t("hierarchy.delete.confirm_button")
+          : t("hierarchy.menu.delete"),
+        separator: true,
+        disabled: deleting || selectedNode?.id !== node.id,
+        keepOpen: !deleteArmed,
+        onSelect: () => {
+          if (!deleteArmed) {
+            setDeleteNotice(null);
+            setDeleteError(null);
+            setDeleteBlockReason(null);
+            setDeleteArmed(true);
+            return;
+          }
+          setDeleteArmed(false);
+          void deleteSelected();
+        },
+      },
+    ];
+  };
+
+  const openPopup = (kind: "plus" | "scene", e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setDeleteArmed(false);
+    setPopup({ kind, x: r.left, y: r.bottom + 2 });
+  };
+
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? flattenAll(roots ?? []).filter((r) => r.node.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }))
+    : flat;
+  const headerName = dumpedPrefabPath
+    ? (dumpedPrefabPath.split("/").pop() ?? dumpedPrefabPath)
+    : unsaved.sceneName || (dumpedScenePath ?? "");
+
   return (
     <div className={styles.fileBrowser} ref={rootRef}>
-      <div className={styles.fileBrowserToolbar}>
-        <select
-          value={assetType}
-          onChange={(e) => setAssetType(e.target.value as "scene" | "prefab")}
-          disabled={running}
-        >
-          <option value="scene">{t("hierarchy.type.scene")}</option>
-          <option value="prefab">Prefab</option>
-        </select>
-        {assetType === "scene" ? (
-          <select
-            value={selectedScene}
-            onChange={(e) => setSelectedScene(e.target.value)}
-            disabled={running || scenes.length === 0}
-          >
-            {scenes.length === 0 && (
-              <option value="">{t("hierarchy.no_scenes")}</option>
-            )}
-            {scenes.map((s) => (
-              <option key={s.assetPath} value={s.assetPath}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <select
-            value={selectedPrefab}
-            onChange={(e) => setSelectedPrefab(e.target.value)}
-            disabled={running || prefabs.length === 0}
-          >
-            {prefabs.length === 0 && (
-              <option value="">{t("hierarchy.no_prefabs")}</option>
-            )}
-            {groupByFolder(prefabs).map(([folder, items]) => (
-              <optgroup key={folder} label={folder}>
-                {items.map((p) => (
-                  <option key={p.assetPath} value={p.assetPath}>
-                    {p.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        )}
+      {/* Unity の Hierarchy と同じ: 「＋」と検索欄だけ */}
+      <div className={styles.hierarchyToolbar}>
         <button
           type="button"
-          className={styles.uploadButton}
-          onClick={() => void refresh()}
-          disabled={running}
+          className={styles.hierarchyPlus}
+          aria-label={t("hierarchy.menu.create")}
+          onClick={(e) => openPopup("plus", e)}
+          disabled={roots === null || adding}
         >
-          {running ? t("hierarchy.loading") : t("hierarchy.refresh")}
+          ＋ ▾
         </button>
-        <button
-          type="button"
-          className={styles.uploadButton}
-          onClick={() => setNewSceneOpen((v) => !v)}
-          disabled={sceneCreating}
-        >
-          {t("hierarchy.scene.new")}
-        </button>
+        <input
+          type="search"
+          data-search
+          className={styles.hierarchySearch}
+          placeholder={t("hierarchy.search")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={stopEnterPropagation}
+        />
       </div>
 
-      {/* ------------------------------------------------------------------
-          シーンの新規作成。
-
-          **シーンが0枚のときは「無い」で終わらせない。** `-createProject` で
-          作ったプロジェクトはこの状態で始まり、シーンが無いと
-          Hierarchyもプレビューもアップロードも使えない
-      ------------------------------------------------------------------ */}
+      {/* シーンが1枚も無い（新しく作ったプロジェクト）。ここ以外に進みようがない */}
       {noScenes && !running && (
-        <p className={styles.muted}>{t("hierarchy.scene.none_hint")}</p>
-      )}
-
-      {(newSceneOpen || (noScenes && !running)) && (
-        <div className={styles.structuralAddRow}>
-          <input
-            type="text"
-            className={styles.inspectorEditInput}
-            placeholder={t("hierarchy.scene.placeholder")}
-            value={newScenePath}
-            disabled={sceneCreating}
-            onChange={(e) => setNewScenePath(e.target.value)}
-            // ここでのEnterは「作る」。押した先で20秒待つ操作なので、
-            // 外側（Inspectorの保存）に漏らさない
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") {
-                stopEnterPropagation(e);
-                return;
-              }
-              e.preventDefault();
-              e.stopPropagation();
-              if (!sceneCreating && newScenePath.trim()) {
-                void createScene(newScenePath.trim());
-              }
-            }}
-          />
+        <p className={styles.muted}>
+          {t("hierarchy.scene.none_hint")}{" "}
           <button
             type="button"
-            className={styles.uploadButton}
-            onClick={() => void createScene(newScenePath.trim())}
-            disabled={sceneCreating || newScenePath.trim() === ""}
+            className={styles.inspectorMinorButton}
+            disabled={sceneCreating}
+            onClick={() => void createScene("Assets/Scenes/Main.unity")}
           >
-            {sceneCreating
-              ? t("hierarchy.scene.creating")
-              : t("hierarchy.scene.new")}
+            {sceneCreating ? t("hierarchy.scene.creating") : t("hierarchy.scene.new")}
           </button>
-        </div>
+        </p>
       )}
-
-      {sceneCreateNotice && (
-        <p className={styles.structuralAddNotice}>{sceneCreateNotice}</p>
-      )}
+      {sceneCreateNotice && <p className={styles.structuralAddNotice}>{sceneCreateNotice}</p>}
       {sceneCreateError ? <ErrorNotice error={sceneCreateError} /> : null}
-
       {error ? <ErrorNotice error={error} onRetry={() => void refresh()} /> : null}
-
-      <PanelActivity
-        running={running}
-        runningLabel={t("hierarchy.fetching")}
-      />
-
-      {/*
-        削除の結果は**選択の外に出す**。ルート直下を消すと選択が無くなるので、
-        選択中のブロックの中に置くと「消えたことを伝える文言ごと消える」
-        （操作は成功しているのに画面が何も言わない状態になる）
-      */}
+      <PanelActivity running={running || adding || deleting} runningLabel={t("hierarchy.fetching")} />
       {deleteNotice && <p className={styles.structuralAddNotice}>{deleteNotice}</p>}
       {deleteError ? <ErrorNotice error={deleteError} /> : null}
-
-      {/*
-        戻した結果も**一覧の外**に出す。最後の1件を戻すとセクションごと消えるので、
-        中に置くと「戻したという文言ごと消える」（削除の通知で踏んだのと同じ形）
-      */}
+      {deleteBlockReason && (
+        <p className={styles.inspectorValidationError} role="alert">
+          {deleteBlockReason}
+        </p>
+      )}
+      {addNotice && <p className={styles.structuralAddNotice}>{addNotice}</p>}
+      {addError ? <ErrorNotice error={addError} /> : null}
+      {addBlockReason && (
+        <p className={styles.inspectorValidationError} role="alert">
+          {addBlockReason}
+        </p>
+      )}
       {restoreNotice && <p className={styles.structuralAddNotice}>{restoreNotice}</p>}
       {restoreError ? <ErrorNotice error={restoreError} /> : null}
-
-      {/* 巻き戻しは履歴パネルから実行されるが、**ツリーを取り直したのはこちら**なので
-          結果もここに出す（選択が解除されることがあるので選択の外に置く） */}
-      {revertReloading && (
-        <p className={styles.muted}>{t("hierarchy.revert_reloading")}</p>
-      )}
+      {revertReloading && <p className={styles.muted}>{t("hierarchy.revert_reloading")}</p>}
       {revertNotice && <p className={styles.structuralAddNotice}>{revertNotice}</p>}
       {revertError ? <ErrorNotice error={revertError} /> : null}
+      {unsaved.error ? <ErrorNotice error={unsaved.error} /> : null}
+      {toggleActiveError ? <ErrorNotice error={toggleActiveError} /> : null}
 
-      {dumpedScenePath && <UnsavedSceneBar scenePath={dumpedScenePath} />}
-      {dumpedScenePath && (
-        <p className={styles.muted}>
-          {t("hierarchy.scene_label", { path: dumpedScenePath })}
-        </p>
-      )}
-      {dumpedPrefabPath && (
-        <p className={styles.muted}>
-          {t("hierarchy.prefab_label", { path: dumpedPrefabPath })}
-        </p>
+      {/* シーン名の行（Unity と同じく、未保存なら「*」）。「⋮」で保存・シーンやプレハブを開く */}
+      {(dumpedScenePath || dumpedPrefabPath) && (
+        <div className={styles.hierarchySceneRow} title={dumpedPrefabPath ?? dumpedScenePath ?? ""}>
+          <span className={styles.hierarchySceneName}>
+            {dumpedPrefabPath ? `${t("hierarchy.prefab_prefix")} ` : ""}
+            {headerName}
+            {!dumpedPrefabPath && unsaved.dirty ? "*" : ""}
+          </span>
+          <button
+            type="button"
+            className={styles.hierarchySceneMenu}
+            aria-label={t("hierarchy.menu.scene")}
+            onClick={(e) => openPopup("scene", e)}
+          >
+            ⋮
+          </button>
+        </div>
       )}
 
       {roots === null && !running && !error && (
         <p className={styles.muted}>{t("hierarchy.not_dumped")}</p>
       )}
 
-      {toggleActiveError ? <ErrorNotice error={toggleActiveError} /> : null}
       {roots !== null && roots.length > 0 && (
-        <ul
-          className={styles.hierarchyRoot}
-          ref={treeRef}
-          onKeyDown={onTreeKeyDown}
-        >
-          {flat.map((row) => (
+        <ul className={styles.hierarchyRoot} ref={treeRef} onKeyDown={onTreeKeyDown}>
+          {shown.map((row) => (
             <TreeRow
               key={row.node.id}
               row={row}
@@ -554,21 +661,21 @@ export function HierarchyPanel() {
               onFocus={setFocusedId}
               onToggleActive={(n) => void toggleActive(n)}
               togglingActive={togglingActiveId !== null}
+              onMenu={(n, x, y) => {
+                // Unity と同じく、右クリックした行を選んでからメニューを出す
+                if (selectedNode?.id !== n.id) void selectNode(n);
+                setDeleteArmed(false);
+                setPopup({ kind: "row", x, y, nodeId: n.id });
+              }}
             />
           ))}
         </ul>
       )}
+      {roots !== null && roots.length > 0 && q && shown.length === 0 && (
+        <p className={styles.muted}>{t("hierarchy.search_none")}</p>
+      )}
 
-      {/*
-        隠しているもの（Prefabの削除オーバーライド）の一覧。GameObjectとコンポーネントを
-        同じ列に並べ、行に種別を出す。
-
-        **ツリーには原理的に出てこないものを扱う**ので、選択に関係なくここに常設する。
-        出るのは「Prefabに実体が残っていて、ここでは出さないと指定してあるもの」だけ。
-        実体ごと消したもの・追加を取り消したものは出ない（履歴からの巻き戻しの領分）
-        ——**「消したものは何でもここから戻せる」と読めてはいけない**ので、
-        対象の範囲と、履歴との違い（後の変更を巻き込むかどうか）を説明文に書いている
-      */}
+      {/* 隠しているもの（Prefab の削除オーバーライド）。ツリーには原理的に出てこないので常設 */}
       {removedRows.length > 0 && (
         <div className={styles.removedSection}>
           <p className={styles.removedTitle}>
@@ -583,10 +690,7 @@ export function HierarchyPanel() {
           </p>
           <ul className={styles.removedList}>
             {removedRows.map((row) => (
-              <li
-                key={`${row.entry.instanceId} ${row.entry.assetId}`}
-                className={styles.removedItem}
-              >
+              <li key={`${row.entry.instanceId} ${row.entry.assetId}`} className={styles.removedItem}>
                 <span className={styles.removedItemBody}>
                   <span className={styles.removedName}>
                     <span className={styles.removedKind}>
@@ -599,20 +703,15 @@ export function HierarchyPanel() {
                   <span className={styles.removedMeta}>
                     {row.kind === "component"
                       ? t("hierarchy.removed.attached_to", {
-                          path:
-                            row.entry.gameObjectPath ||
-                            t("hierarchy.removed.unknown"),
+                          path: row.entry.gameObjectPath || t("hierarchy.removed.unknown"),
                         })
                       : t("hierarchy.removed.parent_was", {
-                          path:
-                            row.entry.parentPath || t("hierarchy.removed.unknown"),
+                          path: row.entry.parentPath || t("hierarchy.removed.unknown"),
                         })}
                   </span>
                   <span className={styles.removedMeta}>
                     {t("hierarchy.removed.source", {
-                      path:
-                        row.entry.sourcePrefabPath ||
-                        t("hierarchy.removed.unknown"),
+                      path: row.entry.sourcePrefabPath || t("hierarchy.removed.unknown"),
                     })}
                   </span>
                 </span>
@@ -637,158 +736,16 @@ export function HierarchyPanel() {
         </div>
       )}
 
-      {roots !== null && (
-        <div className={styles.selectionSection}>
-          {/*
-            構造的な変更の入り口。**右クリックメニューにしていない**のは、
-            主要な利用端末がスマホ・タブレットで右クリックが無いため。
-            選択中のGameObjectの直下に置いて、どこに追加されるのかを明示する。
-            **何も選んでいなければ一番上に置く**（空のシーンへアバターを置く最初の1手）
-          */}
-          <div className={styles.structuralAddBar}>
-            <div className={styles.structuralAddRow}>
-              <label className={styles.structuralAddLabel}>
-                {selectedNode
-                  ? t("hierarchy.add.label", { name: selectedNode.name })
-                  : t("hierarchy.add.label_root")}
-              </label>
-              {selectedNode && (
-                <button
-                  type="button"
-                  className={`${styles.fileDownloadLink} ${styles.structuralAddLabelLink}`}
-                  onClick={deselectForRootAdd}
-                  disabled={adding}
-                >
-                  {t("hierarchy.add.deselect")}
-                </button>
-              )}
-            </div>
-            <div className={styles.structuralAddRow}>
-              <input
-                type="text"
-                data-search
-                className={styles.inspectorRefFilter}
-                placeholder={t("inspector.filter")}
-                value={addPrefabFilter}
-                disabled={adding}
-                onChange={(e) => setAddPrefabFilter(e.target.value)}
-                onKeyDown={stopEnterPropagation}
-              />
-              <select
-                className={styles.inspectorEditInput}
-                value={addPrefabPath}
-                disabled={adding || prefabs.length === 0}
-                onChange={(e) => setAddPrefabPath(e.target.value)}
-                onKeyDown={stopEnterPropagation}
-              >
-                <option value="" disabled>
-                  {prefabs.length === 0
-                    ? t("hierarchy.no_prefabs")
-                    : t("hierarchy.add.select_prefab")}
-                </option>
-                {groupByFolder(
-                  prefabs.filter((p) => {
-                    const q = addPrefabFilter.trim().toLowerCase();
-                    return (
-                      !q ||
-                      p.name.toLowerCase().includes(q) ||
-                      p.assetPath.toLowerCase().includes(q)
-                    );
-                  }),
-                ).map(([folder, items]) => (
-                  <optgroup key={folder} label={folder}>
-                    {items.map((p) => (
-                      <option key={p.assetPath} value={p.assetPath} title={p.assetPath}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <button
-                type="button"
-                className={styles.uploadButton}
-                onClick={() => void addPrefabUnderSelected()}
-                disabled={adding || !addPrefabPath}
-              >
-                {adding ? t("hierarchy.add.adding") : t("hierarchy.add.add")}
-              </button>
-            </div>
-            {addBlockReason && (
-              <p className={styles.inspectorValidationError} role="alert">
-                {addBlockReason}
-              </p>
-            )}
-            {addNotice && <p className={styles.structuralAddNotice}>{addNotice}</p>}
-            {addError ? <ErrorNotice error={addError} /> : null}
-          </div>
-
-        </div>
-      )}
-
-      {selectedNode && (
-        <div className={styles.selectionSection}>
-          {/*
-            削除。Undoは無い（戻すのは履歴パネルの巻き戻し＝ファイル単位）ので2段階にしてある。
-            以前は「取り消せません（Gitで戻す）」と出していたが、操作履歴ができてからは嘘だった
-            構えた状態で対象名と「子ごと消える」ことを出してから実行する
-          */}
-          <div className={styles.structuralAddBar}>
-            <label className={styles.structuralAddLabel}>
-              {t("hierarchy.delete.label", { name: selectedNode.name })}
-            </label>
-            {deleteConfirming ? (
-              <>
-                <p className={styles.inspectorValidationError} role="alert">
-                  {t("hierarchy.delete.confirm", { name: selectedNode.name })}
-                </p>
-                <div className={styles.structuralAddRow}>
-                  <button
-                    type="button"
-                    className={styles.uploadButton}
-                    onClick={() => void deleteSelected()}
-                    disabled={deleting}
-                  >
-                    {deleting
-                      ? t("hierarchy.delete.deleting")
-                      : t("hierarchy.delete.confirm_button")}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.uploadButton}
-                    onClick={() => setDeleteConfirming(false)}
-                    disabled={deleting}
-                  >
-                    {t("common.cancel")}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className={styles.structuralAddRow}>
-                <button
-                  type="button"
-                  className={styles.uploadButton}
-                  onClick={() => {
-                    setDeleteNotice(null);
-                    setDeleteError(null);
-                    setDeleteBlockReason(null);
-                    setDeleteConfirming(true);
-                  }}
-                  disabled={deleting}
-                >
-                  {t("hierarchy.delete.button")}
-                </button>
-              </div>
-            )}
-            {deleteBlockReason && (
-              <p className={styles.inspectorValidationError} role="alert">
-                {deleteBlockReason}
-              </p>
-            )}
-            {/* 削除の結果（deleteNotice / deleteError）はツリーの上に出している */}
-          </div>
-
-        </div>
+      {popup && (
+        <PopupMenu
+          items={popupItems()}
+          x={popup.x}
+          y={popup.y}
+          onClose={() => {
+            setPopup(null);
+            setDeleteArmed(false);
+          }}
+        />
       )}
     </div>
   );
