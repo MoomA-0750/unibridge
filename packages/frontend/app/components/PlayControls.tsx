@@ -43,8 +43,26 @@ export function PlayControls() {
    */
   const [inModal, setInModal] = useState(false);
   const wasModal = useRef(false);
+  /**
+   * ダイアログが出たら、言われなくてもタブで出す（Unity でも前に出てくるため）。
+   * 出た瞬間はまだ窓の一覧に載っていないことがあるので、見つかるまで次の問い合わせでも試す。
+   * 一度出したら、本人がタブを閉じても出し直さない（帯の「ダイアログを出す」で出せる）
+   */
+  const autoOpenPending = useRef(false);
   const panelHost = usePanelHost();
   const lastSettled = useRef<"edit" | "playing">("edit");
+
+  /** いちばん手前のダイアログをタブで出す。見つかったか返す */
+  const showDialogTab = useCallback(async (): Promise<boolean> => {
+    const list = await fetchEditorWindows();
+    const dialogs = list.items.filter(
+      (w) => w.capturable && w.type !== "UnityEditor.InspectorWindow" && w.type !== "UnibridgeMenuWindow",
+    );
+    const w = dialogs[dialogs.length - 1];
+    if (!w || !panelHost) return false;
+    panelHost.openUnityWindow(w.id, unityWindowTitle(w));
+    return true;
+  }, [panelHost]);
 
   const poll = useCallback(async () => {
     try {
@@ -53,7 +71,10 @@ export function PlayControls() {
       setInModal(modal);
       // ダイアログが閉じたら、待たされていたもの（Inspector など）を取り直させる
       if (wasModal.current && !modal) notifyUnityContentChanged();
+      if (!wasModal.current && modal) autoOpenPending.current = true;
+      if (!modal) autoOpenPending.current = false;
       wasModal.current = modal;
+      if (autoOpenPending.current && (await showDialogTab())) autoOpenPending.current = false;
       const next = (s.state === "running" ? (s.playState ?? "edit") : "edit") as PlayState;
       if (next === "unknown") return; // 読み込み直しの最中。前の表示のまま
       setState(next);
@@ -74,18 +95,13 @@ export function PlayControls() {
     } catch {
       // 状態が取れないだけなら黙る（右上の Unity の状態表示が受け持つ）
     }
-  }, [requestRecapture, dumpedScenePath]);
+  }, [requestRecapture, dumpedScenePath, showDialogTab]);
 
   const transitioning = pending !== null || state === "entering" || state === "exiting";
 
   const openDialog = async () => {
     try {
-      const list = await fetchEditorWindows();
-      const dialogs = list.items.filter(
-        (w) => w.capturable && w.type !== "UnityEditor.InspectorWindow" && w.type !== "UnibridgeMenuWindow",
-      );
-      const w = dialogs[dialogs.length - 1];
-      if (w) panelHost?.openUnityWindow(w.id, unityWindowTitle(w));
+      await showDialogTab();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
