@@ -42,3 +42,29 @@ export function writeControlScheme(scheme: PreviewControlScheme): void {
   }
 }
 
+
+/**
+ * Scene の映し方。"stream" は動き続ける映像（既定）、"snapshot" は編集のたびに1枚ずつ撮る。
+ * 端末ごと（localStorage）。回線の細いスマホでは 1 枚ずつの方が軽いので選べるようにする
+ */
+export type PreviewMode = "stream" | "snapshot";
+
+export const MODE_STORAGE_KEY = "unibridge.preview.mode";
+
+export function readPreviewMode(): PreviewMode {
+  try {
+    return localStorage.getItem(MODE_STORAGE_KEY) === "snapshot" ? "snapshot" : "stream";
+  } catch {
+    return "stream";
+  }
+}
+
+/** 既定（stream）は保存を消す（操作系と同じ考え方） */
+export function writePreviewMode(mode: PreviewMode): void {
+  try {
+    if (mode === "stream") localStorage.removeItem(MODE_STORAGE_KEY);
+    else localStorage.setItem(MODE_STORAGE_KEY, mode);
+  } catch {
+    // 保存できなくても今の画面は切り替わっている
+  }
+}

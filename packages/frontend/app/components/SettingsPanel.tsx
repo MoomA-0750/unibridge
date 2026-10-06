@@ -11,6 +11,9 @@ import {
 import {
   readControlScheme,
   writeControlScheme,
+  readPreviewMode,
+  writePreviewMode,
+  type PreviewMode,
   type PreviewControlScheme,
 } from "@/lib/previewControls";
 import { applyThemeChoice, readThemeChoice, type ThemeChoice } from "@/lib/theme";
@@ -56,6 +59,7 @@ export function SettingsPanel() {
   const [newName, setNewName] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>("system");
   const [controls, setControls] = useState<PreviewControlScheme>("simple");
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("stream");
   /** 追加・解除が失敗した理由。ログ行はログパネルに寄せたが、これは残す */
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -85,11 +89,18 @@ export function SettingsPanel() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTheme(readThemeChoice());
     setControls(readControlScheme());
+    setPreviewMode(readPreviewMode());
   }, []);
 
   const chooseTheme = (choice: ThemeChoice) => {
     setTheme(choice);
     applyThemeChoice(choice);
+  };
+
+  const choosePreviewMode = (mode: PreviewMode) => {
+    setPreviewMode(mode);
+    writePreviewMode(mode);
+    notifyPreviewControlsChanged();
   };
 
   const chooseControls = (choice: PreviewControlScheme) => {
@@ -276,6 +287,27 @@ export function SettingsPanel() {
           ))}
         </div>
         <p className={styles.settingsNote}>{t("settings.device_only")}</p>
+      </section>
+
+      {/* ------------------------------------------------------------------
+          Scene の映し方（ストリーム / 1枚ずつ）。端末ごと
+      ------------------------------------------------------------------ */}
+      <section className={styles.settingsSection}>
+        <h2 className={styles.settingsHeading}>{t("settings.preview_mode.heading")}</h2>
+        <div className={styles.settingsChoices}>
+          {(["stream", "snapshot"] as const).map((m) => (
+            <label key={m} className={styles.settingsChoice}>
+              <input
+                type="radio"
+                name="preview-mode"
+                checked={previewMode === m}
+                onChange={() => choosePreviewMode(m)}
+              />
+              {t(`settings.preview_mode.${m}`)}
+            </label>
+          ))}
+        </div>
+        <p className={styles.settingsNote}>{t(`settings.preview_mode.note_${previewMode}`)}</p>
       </section>
 
       {/* ------------------------------------------------------------------

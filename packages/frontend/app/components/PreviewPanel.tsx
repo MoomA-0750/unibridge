@@ -12,7 +12,9 @@ import { onPreviewControlsChanged } from "@/lib/events";
 import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
 import {
   readControlScheme,
+  readPreviewMode,
   type PreviewControlScheme,
+  type PreviewMode,
 } from "@/lib/previewControls";
 import type { PreviewPose } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
@@ -132,6 +134,8 @@ export function PreviewPanel() {
 
   // ストリーム（Q26で「押している間だけ」に決めた。既定は写真のまま）
   const [streaming, setStreaming] = useState(false);
+  /** 映し方（設定で選ぶ。既定はストリーム） */
+  const [mode, setMode] = useState<PreviewMode>("stream");
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [streamError, setStreamError] = useState<unknown>(null);
@@ -235,8 +239,19 @@ export function PreviewPanel() {
     // マウント後に読む（テーマと同じ）
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setScheme(readControlScheme());
-    return onPreviewControlsChanged(() => setScheme(readControlScheme()));
+    setMode(readPreviewMode());
+    return onPreviewControlsChanged(() => {
+      setScheme(readControlScheme());
+      setMode(readPreviewMode());
+    });
   }, []);
+
+  // 映し方が変わったら流し始める・止める（流れている途中で止まったときは、エラーの「やり直す」で戻す）
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStreaming(mode === "stream");
+    setStreamError(null);
+  }, [mode]);
 
   // ------------------------------------------------------------------
   // ストリーム本体。
@@ -736,24 +751,17 @@ export function PreviewPanel() {
             </button>
           ))}
         </span>
-        <button
-          type="button"
-          className={styles.uploadButton}
-          onClick={() => capture(selectedScene || undefined)}
-          disabled={capturing}
-        >
-          {capturing ? t("preview.capturing") : t("preview.capture")}
-        </button>
-        <button
-          type="button"
-          className={styles.uploadButton}
-          onClick={() => {
-            setStreamError(null);
-            setStreaming((v) => !v);
-          }}
-        >
-          {streaming ? t("preview.stream_stop") : t("preview.stream_start")}
-        </button>
+        {/* 映し方（ストリーム / 1枚ずつ）は設定で選ぶ。1枚ずつのときだけ手で撮るボタンを出す */}
+        {mode === "snapshot" && (
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => capture(selectedScene || undefined)}
+            disabled={capturing}
+          >
+            {capturing ? t("preview.capturing") : t("preview.capture")}
+          </button>
+        )}
         {moved && (
           <button
             type="button"
@@ -788,18 +796,24 @@ export function PreviewPanel() {
         </p>
       )}
 
-      <label className={styles.toggleLabel}>
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />
-        {t("preview.auto_recapture")}
-      </label>
+      {mode === "snapshot" && (
+        <label className={styles.toggleLabel}>
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          {t("preview.auto_recapture")}
+        </label>
+      )}
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {captureError ? <ErrorNotice error={captureError} /> : null}
-      {streamError ? <ErrorNotice error={streamError} /> : null}
+      {streamError ? (
+        <ErrorNotice
+          error={streamError}
+          onRetry={() => {
+            setStreamError(null);
+            setStreaming(true);
+          }}
+        />
+      ) : null}
 
       <PanelActivity running={capturing} runningLabel={t("preview.capturing_activity")} />
 
