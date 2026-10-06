@@ -20,6 +20,7 @@ import { useT } from "../context/LocaleContext";
 import { useHierarchy } from "../context/HierarchyContext";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
+import { FileIcon } from "./FileIcon";
 import styles from "../ui.module.css";
 
 function formatSize(bytes: number | null): string {
@@ -64,23 +65,6 @@ function writeStored(key: string, value: string) {
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
-/** 種類の目印（サムネイルが無いとき） */
-function glyphOf(entry: FileEntry): string {
-  if (entry.type === "directory") return "📁";
-  const n = entry.name.toLowerCase();
-  if (n.endsWith(".prefab")) return "🧊";
-  if (n.endsWith(".unity")) return "🎬";
-  if (n.endsWith(".mat")) return "🎨";
-  if (n.endsWith(".anim") || n.endsWith(".controller") || n.endsWith(".overridecontroller")) return "🎞";
-  if (/\.(fbx|obj|blend)$/.test(n)) return "🧍";
-  if (IMAGE_EXT.test(n) || n.endsWith(".psd") || n.endsWith(".tga")) return "🖼";
-  if (n.endsWith(".cs")) return "📜";
-  if (n.endsWith(".shader")) return "✨";
-  if (/\.(unitypackage|zip)$/.test(n)) return "📦";
-  if (n.endsWith(".asset")) return "📋";
-  return "📄";
-}
-
 /** Unity のアセット（Inspector に出せる）か */
 function isAssetPath(path: string): boolean {
   return path.startsWith("Assets/") || path.startsWith("Packages/");
@@ -124,7 +108,7 @@ function FolderTree({
                 {open ? "▾" : "▸"}
               </button>
               <button type="button" className={styles.folderTreeName} onClick={() => onOpen(d.path)}>
-                📁 {d.name}
+                <FileIcon entry={d} /> {d.name}
               </button>
             </div>
             {open && (
@@ -183,7 +167,7 @@ function IconTile({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={thumbnail} alt="" draggable={false} loading="lazy" />
         ) : (
-          glyphOf(entry)
+          <FileIcon entry={entry} size={Math.round(size * 0.6)} />
         )}
       </span>
       <span className={styles.iconTileName}>{entry.name}</span>
@@ -538,7 +522,7 @@ export function FileBrowser({
                 className={styles.fileRowButton}
                 onClick={() => (entry.type === "directory" ? openDirectory(entry) : choose(entry))}
               >
-                {glyphOf(entry)} {entry.name}
+                <FileIcon entry={entry} /> {entry.name}
               </button>
               <span className={styles.fileRowMeta}>
                 {entry.type === "file" && (

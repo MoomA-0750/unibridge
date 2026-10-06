@@ -3736,3 +3736,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Project の種類のアイコン（パネルのタブのアイコンと同じ線画） */
+.fileIcon,
+.fileIconFolder {
+  flex-shrink: 0;
+  vertical-align: -3px;
+  color: var(--muted);
+}
+
+.fileIconFolder {
+  color: var(--accent);
+}
+
+.fileIconLarge * {
+  vector-effect: non-scaling-stroke;
+}
