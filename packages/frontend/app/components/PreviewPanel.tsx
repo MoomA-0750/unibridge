@@ -22,6 +22,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { PanelActivity } from "./PanelActivity";
+import { SceneGizmo, type GizmoTool } from "./SceneGizmo";
 import styles from "../ui.module.css";
 
 /**
@@ -131,6 +132,49 @@ export function PreviewPanel() {
   const [autoPose, setAutoPose] = useState<PreviewPose | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  // ★Unity と同じ道具（Q 視点 / W 移動 / E 回転 / R 拡大）。見ている人ごとの好みとして端末に覚える
+  const [tool, setToolState] = useState<GizmoTool>("move");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const v = window.localStorage.getItem("unibridge.scene.tool");
+        if (v === "view" || v === "move" || v === "rotate" || v === "scale") setToolState(v);
+      } catch {
+        // 読めなくても既定で動く
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const setTool = (v: GizmoTool) => {
+    setToolState(v);
+    try {
+      window.localStorage.setItem("unibridge.scene.tool", v);
+    } catch {
+      // 覚えられなくても、この画面の間は効く
+    }
+  };
+  /** 絵が枠の中のどこにどの大きさで出ているか（ギズモを重ねる位置） */
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [imgBox, setImgBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const measureImg = useCallback(() => {
+    const img = imgRef.current;
+    const vp = viewportRef.current;
+    if (!img || !vp) {
+      setImgBox(null);
+      return;
+    }
+    const a = img.getBoundingClientRect();
+    const b = vp.getBoundingClientRect();
+    setImgBox({ left: a.left - b.left, top: a.top - b.top, width: a.width, height: a.height });
+  }, []);
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const ro = new ResizeObserver(() => measureImg());
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, [measureImg]);
 
   /**
    * 「今の視点」。
@@ -554,6 +598,17 @@ export function PreviewPanel() {
   }, [commitPose]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Unity と同じく、右ボタンで見回している間だけ WASDQE で飛ぶ。それ以外は Q/W/E/R で道具を選ぶ
+    const flying = scheme === "unity" && drag.current?.mode === "look";
+    if (!flying && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const tools: Record<string, GizmoTool> = { q: "view", w: "move", e: "rotate", r: "scale" };
+      const picked = tools[e.key.toLowerCase()];
+      if (picked) {
+        e.preventDefault();
+        setTool(picked);
+        return;
+      }
+    }
     if (scheme !== "unity") return;
     const key = e.key.toLowerCase();
     const move: Record<string, [number, number, number]> = {
@@ -573,6 +628,33 @@ export function PreviewPanel() {
   // タブを閉じている間に自動再撮影が走っていても、開き直した時点のcaptureVersionが
   // 0より大きければ画像はある。キャッシュバスターにも混ぜて毎回取り直す
   const hasImage = imageBase !== null || captureVersion > 0;
+
+  // ★ギズモを描くにはカメラの向きが要る。止まっている絵は Unity が自動で構図を決めて撮るので、
+  //   向きがこちらに届いていない。小さな1枚を同じ自動の構図で頼み、返ってくる向きを使う
+  const needPose = tool !== "view" && pose === null && hasImage && !streaming && selectedNode !== null;
+  useEffect(() => {
+    if (!needPose) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const frame = await fetchPreviewFrame(
+          { pose: null, width: 64, height: 36, quality: 30, scenePath: selectedScene || undefined },
+          controller.signal,
+        );
+        URL.revokeObjectURL(frame.url);
+        if (frame.pose && !poseRef.current) {
+          commitPose(frame.pose);
+          setAutoPose(frame.pose);
+          // 絵もこの向きで撮り直す（止まっている絵の自動の構図とは少し違うことがあり、
+          // ギズモが絵からずれた）
+          capture(selectedScene || undefined);
+        }
+      } catch {
+        // 取れなければギズモは出ないだけ（絵と操作はそのまま使える）
+      }
+    })();
+    return () => controller.abort();
+  }, [needPose, selectedScene, commitPose, capture]);
   const cacheBust = `${imageBase ?? 0}.${captureVersion}`;
   // 自動フレーミングのままなら「フレームに合わせる」を出す意味がない
   const moved = pose !== null && !samePose(pose, autoPose);
@@ -594,6 +676,29 @@ export function PreviewPanel() {
             </option>
           ))}
         </select>
+        {/* Unity の道具（Q W E R） */}
+        <span className={styles.gizmoTools} role="radiogroup" aria-label={t("gizmo.tools")}>
+          {(
+            [
+              ["view", "Q", "gizmo.tool.view"],
+              ["move", "W", "gizmo.tool.move"],
+              ["rotate", "E", "gizmo.tool.rotate"],
+              ["scale", "R", "gizmo.tool.scale"],
+            ] as const
+          ).map(([id, key, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={tool === id}
+              title={`${t(label)} (${key})`}
+              className={tool === id ? styles.gizmoToolOn : styles.gizmoTool}
+              onClick={() => setTool(id)}
+            >
+              {t(label)}
+            </button>
+          ))}
+        </span>
         <button
           type="button"
           className={styles.uploadButton}
@@ -683,6 +788,8 @@ export function PreviewPanel() {
           // backendが返すJPEGをそのまま出すだけなのでnext/imageの最適化は不要
           // eslint-disable-next-line @next/next/no-img-element
           <img
+            ref={imgRef}
+            onLoad={measureImg}
             className={styles.previewImage}
             src={frameUrl}
             alt={t("preview.alt")}
@@ -691,6 +798,8 @@ export function PreviewPanel() {
         ) : hasImage ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
+            ref={imgRef}
+            onLoad={measureImg}
             className={styles.previewImage}
             src={previewImageUrl(cacheBust)}
             alt={t("preview.alt")}
@@ -703,6 +812,15 @@ export function PreviewPanel() {
         )}
         {streaming && !frameUrl && !paused && (
           <p className={styles.muted}>{t("preview.starting_stream")}</p>
+        )}
+        {/* 選んでいる物のギズモ（絵の上に重ねる） */}
+        {imgBox && (
+          <div
+            className={styles.gizmoBox}
+            style={{ left: imgBox.left, top: imgBox.top, width: imgBox.width, height: imgBox.height }}
+          >
+            <SceneGizmo pose={pose} width={imgBox.width} height={imgBox.height} tool={tool} />
+          </div>
         )}
       </div>
 

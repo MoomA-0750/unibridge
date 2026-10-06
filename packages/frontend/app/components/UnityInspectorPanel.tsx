@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
-import { notifyUnityWindowChanged } from "@/lib/events";
+import { notifyUnityWindowChanged, onUnityContentChanged } from "@/lib/events";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
@@ -67,6 +67,20 @@ export function UnityInspectorPanel() {
       alive = false;
     };
   }, [windowId, targetId]);
+
+  // シーンの中身が変わった（Scene のギズモ・Claude・窓での操作など）ら撮り直す
+  useEffect(() => {
+    if (windowId === null) return;
+    let timer: number | undefined;
+    const off = onUnityContentChanged(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => notifyUnityWindowChanged(windowId), 300);
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, [windowId]);
 
   if (error) {
     return (

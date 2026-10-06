@@ -3216,3 +3216,69 @@
   max-height: calc(100vh - 16px);
   overflow-y: auto;
 }
+
+/* ---------------------------------------------------------------------------
+   Scene のギズモ（W 移動 / E 回転 / R 拡大）
+--------------------------------------------------------------------------- */
+.previewViewport {
+  position: relative;
+}
+
+.gizmoBox {
+  position: absolute;
+  /* 枠そのものは視点の操作を通す。取っ手だけが押せる */
+  pointer-events: none;
+}
+
+.gizmoLayer {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.gizmoHandle {
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.gizmoLabel {
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 3px;
+  paint-order: stroke;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gizmoError {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  pointer-events: auto;
+}
+
+.gizmoTools {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.gizmoTool,
+.gizmoToolOn {
+  border: none;
+  padding: 6px 10px;
+  min-height: 36px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--panel);
+  color: var(--foreground);
+}
+
+.gizmoToolOn {
+  background: var(--accent);
+  color: #fff;
+}
