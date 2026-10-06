@@ -455,7 +455,7 @@ export function previewImageUrl(cacheBust: string | number): string {
  * 開けなかった（古い backend で 404 など）場合は例外。呼ぶ側は `fetchPreviewFrame` に戻る
  */
 export async function openPreviewStream(
-  opts: { width: number; height: number; quality: number; scenePath?: string },
+  opts: { width: number; height: number; quality: number; scenePath?: string; game?: boolean },
   signal: AbortSignal,
 ): Promise<{
   sid: string;
@@ -467,6 +467,8 @@ export async function openPreviewStream(
     quality: String(opts.quality),
   });
   if (opts.scenePath) params.set("scenePath", opts.scenePath);
+  // Game ビュー（シーンのカメラから見た絵）
+  if (opts.game) params.set("game", "1");
   const res = await fetch(`/api/preview/stream?${params}`, { signal, cache: "no-store" });
   if (!res.ok || !res.body) {
     throw new ApiError(res.status, `Could not open the preview stream (${res.status})`, null);

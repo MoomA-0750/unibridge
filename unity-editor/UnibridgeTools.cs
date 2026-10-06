@@ -576,6 +576,52 @@ public static partial class UnibridgeTools
     /// 450msのうち320msを占めていた（`dev/done/preview-stream/findings.md`）。
     /// 毎フレーム払える額ではないうえ、開き直すと編集中のシーンの状態も巻き戻る。
     /// </summary>
+    /// <summary>
+    /// Game ビューに映すカメラ。Unity と同じく、有効なカメラのうち描く順（depth）が最後のもの
+    /// （画面に最後に描かれて見えるもの）。こちらのプレビュー用の隠しカメラと、描き先を持つカメラは除く
+    /// </summary>
+    private static Camera FindGameCamera()
+    {
+        Camera best = null;
+        foreach (Camera c in Camera.allCameras)
+        {
+            if (c == null || c == previewCamera || c.targetTexture != null) continue;
+            if ((c.gameObject.hideFlags & HideFlags.HideInHierarchy) != 0) continue;
+            if (best == null || c.depth >= best.depth) best = c;
+        }
+        return best;
+    }
+
+    /// <summary>シーンのカメラで描く。描き先と縦横比は一時的に変えて、終わったら戻す（位置には触らない）</summary>
+    private static Texture2D RenderGameCamera(Camera cam, int width, int height)
+    {
+        if (previewRt == null || previewRt.width != width || previewRt.height != height)
+        {
+            if (previewRt != null) previewRt.Release();
+            previewRt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+        }
+        if (previewTex == null || previewTex.width != width || previewTex.height != height)
+            previewTex = new Texture2D(width, height, TextureFormat.RGB24, false);
+        RenderTexture prevTarget = cam.targetTexture;
+        RenderTexture prevActive = RenderTexture.active;
+        try
+        {
+            cam.targetTexture = previewRt;
+            cam.aspect = (float)width / height;
+            cam.Render();
+            RenderTexture.active = previewRt;
+            previewTex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+            previewTex.Apply();
+        }
+        finally
+        {
+            cam.targetTexture = prevTarget;
+            cam.ResetAspect();
+            RenderTexture.active = prevActive;
+        }
+        return previewTex;
+    }
+
     public static void RenderPreviewFrame()
     {
         try
@@ -595,6 +641,26 @@ public static partial class UnibridgeTools
             // 開き直さない判定は TryLoadScene 側に移した（findings.md F3）。
             // ここにだけあった歯止めが、他の8箇所の呼び出しには無かったのが問題だった
             TryLoadScene(out string _);
+
+            // Game ビュー: シーンのカメラから見た絵（カメラは動かさない）
+            if (GetArg("-gameView") == "1")
+            {
+                Camera gameCam = FindGameCamera();
+                if (gameCam == null)
+                {
+                    Debug.LogError("[UnibridgePreview] no-game-camera There is no enabled camera in the scene to show the Game view");
+                    Done(1);
+                    return;
+                }
+                byte[] gameJpg = RenderGameCamera(gameCam, width, height).EncodeToJPG(quality);
+                string gameTmp = outPath + ".tmp";
+                Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+                File.WriteAllBytes(gameTmp, gameJpg);
+                if (File.Exists(outPath)) File.Delete(outPath);
+                File.Move(gameTmp, outPath);
+                Done(0);
+                return;
+            }
 
             PreviewPose pose;
             bool computed = !TryReadPose(out pose);

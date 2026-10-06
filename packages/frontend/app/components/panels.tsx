@@ -6,6 +6,7 @@ import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
 import { VpmPanel } from "./VpmPanel";
 import { GitPanel } from "./GitPanel";
+import { GamePanel } from "./GamePanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
 import { InspectorPanel } from "./InspectorPanel";
@@ -123,6 +124,16 @@ function PreviewDockPanel() {
   return (
     <div className={styles.dockPanelBody}>
       <PreviewPanel key={current.id} />
+    </div>
+  );
+}
+
+function GameDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return (
+    <div className={styles.dockPanelBody}>
+      <GamePanel key={current.id} />
     </div>
   );
 }
@@ -267,6 +278,7 @@ export const panelComponents = {
   vpm: VpmDockPanel,
   git: GitDockPanel,
   preview: PreviewDockPanel,
+  game: GameDockPanel,
   hierarchy: HierarchyDockPanel,
   inspector: InspectorDockPanel,
   menus: MenusDockPanel,
@@ -350,6 +362,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
     <>
       <rect x="2" y="3" width="12" height="10" rx="1.5" />
       <path d="M2 10.5l3.5-3 3 2.5 2.5-2 3 2.5" />
+    </>
+  ),
+  // ゲームパッド（Game ビュー）
+  game: (
+    <>
+      <path d="M5 5.5h6a3 3 0 0 1 3 3v.5a2.5 2.5 0 0 1-4.5 1.5L9 10H7l-.5.5A2.5 2.5 0 0 1 2 9v-.5a3 3 0 0 1 3-3z" />
+      <path d="M5 7.5v2M4 8.5h2M10.5 8h.01M11.5 9h.01" />
     </>
   ),
   // 表の1行目と左の見出し列（プロパティの一覧）
@@ -511,6 +530,8 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "hierarchy", area: "left" },
   // 中央: Scene（Unity の Scene ビューの代わりのプレビュー）。Claude とアップロードも並べる
   { id: "preview", area: "center" },
+  // Game ビュー（シーンのカメラから見た絵。Unity と同じく Scene の隣のタブ）
+  { id: "game", area: "center" },
   { id: "assistant", area: "center" },
   { id: "upload", area: "center" },
   // 右: Unity の本物の Inspector（選んだ物に合わせる。ツール独自の画面も押せる）

@@ -3858,3 +3858,23 @@
   color: var(--foreground);
   cursor: pointer;
 }
+
+/* Game ビュー（シーンのカメラから見た絵を枠いっぱいに） */
+.gameViewport {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+  border-radius: var(--radius);
+}
+
+.gameViewport img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}

@@ -171,6 +171,8 @@ previewRouter.get("/meta", (c) => {
 
 type StreamSession = {
   pose: Record<string, number> | null;
+  /** Game ビュー（シーンのカメラから見た絵。視点は使わない） */
+  game: boolean;
   width: number;
   height: number;
   quality: number;
@@ -231,8 +233,9 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
     "-height", String(s.height),
     "-quality", String(s.quality),
   ];
-  if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
-  if (s.pose?.ortho) args.push("-ortho", "1");
+  if (s.game) args.push("-gameView", "1");
+  else if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
+  if (!s.game && s.pose?.ortho) args.push("-ortho", "1");
   if (s.scenePath) args.push("-scenePath", s.scenePath);
 
   let poseJson: string | null = null;
@@ -270,6 +273,7 @@ previewRouter.get("/stream", (c) => {
   const sid = crypto.randomUUID();
   const session: StreamSession = {
     pose: null,
+    game: c.req.query("game") === "1",
     width: clampSize(Number(c.req.query("width")), 960, 1920),
     height: clampSize(Number(c.req.query("height")), 540, 1080),
     quality: clampSize(Number(c.req.query("quality") ?? 75), 75, 95),
