@@ -586,7 +586,8 @@ async function checkFreezeOnce(port: number): Promise<void> {
 async function saveDirtyScenesBeforeStop(state: DaemonState, onLog?: OnLog): Promise<void> {
   try {
     const st = await daemonStatus(state.port);
-    const paths = st?.dirtyScenePaths ?? [];
+    // Assets の下のシーンだけ（パッケージの中のプレビュー用シーンなどを書き換えない）
+    const paths = (st?.dirtyScenePaths ?? []).filter((p) => p.startsWith("Assets/"));
     if (paths.length === 0) return;
     // 履歴は常駐の仕組みと循環するので、使うときだけ読む
     const { beginHistoryEntry, finishHistoryEntry } = await import("../history/store.js");

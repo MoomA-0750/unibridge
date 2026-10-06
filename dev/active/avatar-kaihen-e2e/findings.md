@@ -363,3 +363,15 @@ Plum と衣装をシーンへ → Setup Outfit → 保存 → FaceEmo（New Menu
 - 止めると claude はシグナルを受けて自分で 143 で終わる（signal ではなく code で返る）
 - 利用者の Claude Code の設定（夜間の Stop hook など）は --setting-sources project で読ませない
 - Bra を有効にした直後に「未保存の変更あり」が出たが、MCP・API から直接では再現しなかった（原因未特定）
+
+## 未保存の印（「*」）が勝手に付く件（2026-10-06）
+
+- 主な原因は VRChat SDK。VRC Avatar Descriptor の Inspector は、初めて描いたときに「Humanoid に変わった」と
+  判断して `EditorUtility.SetDirty` を呼ぶ（VRCAvatarDescriptorEditor3.cs:92、`_wasHuman` の初期値が false）。
+  シーン上の物への SetDirty でシーンに印が付く。本物の Unity でも同じく「*」が付くので、そのままにした
+- こちらの見直し（変更回数の合計）は、パッケージの中のシーン（NDMF のプレビュー用
+  `Packages/nadena.dev.ndmf/Runtime/___NDMF Preview___.unity`）や名前の無いシーンにも印を付けていた。
+  止める前の保存がパッケージのファイルを書き換えかねなかった（書き換わってはいなかった）。
+  Assets の下のシーンだけを見るようにした
+- 印が付いたら、呼び出し元をログに残す（EditorSceneManager.sceneDirtied）。こちらの見直しが付けたときは、
+  変更回数が増えた物を名指しする

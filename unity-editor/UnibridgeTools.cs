@@ -4150,6 +4150,9 @@ public static partial class UnibridgeTools
             EditorSceneManager.sceneSaved -= ResetSceneChangeSignature;
             EditorSceneManager.sceneSaved += ResetSceneChangeSignature;
         }
+        // 誰がシーンに未保存の印を付けたかを残す（ツールが勝手に付けることがある）
+        EditorSceneManager.sceneDirtied -= LogSceneDirtied;
+        EditorSceneManager.sceneDirtied += LogSceneDirtied;
 
         try
         {
@@ -4562,22 +4565,87 @@ public static partial class UnibridgeTools
         for (int i = 0; i < count; i++)
         {
             var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
-            if (!sc.IsValid() || !sc.isLoaded) continue;
+            // Assets の下のシーンだけを見る。名前の無いシーンは保存できず、NDMF のプレビューの
+            // シーン（Packages/nadena.dev.ndmf/Runtime/___NDMF Preview___.unity）に印を付けると、
+            // 止める前の保存でパッケージのファイルを書き換えかねなかった
+            if (!sc.IsValid() || !sc.isLoaded || !IsProjectScene(sc)) continue;
             seen.Add(sc.handle);
             long sig = SceneChangeSignature(sc);
             if (sceneChangeSignatures.TryGetValue(sc.handle, out long before) && before != sig && !sc.isDirty)
             {
                 EditorSceneManager.MarkSceneDirty(sc);
-                Debug.Log($"[UnibridgeDaemon] {sc.name} が書き換わったので、未保存の印を立てました");
+                Debug.Log($"[UnibridgeDaemon] {sc.name} が書き換わったので、未保存の印を立てました: {DescribeSceneChanges(sc)}");
             }
             sceneChangeSignatures[sc.handle] = sig;
+            sceneChangeCounts[sc.handle] = SceneChangeCounts(sc);
         }
         foreach (int h in sceneChangeSignatures.Keys.Where(h => !seen.Contains(h)).ToList())
             sceneChangeSignatures.Remove(h);
     }
 
+    /// <summary>
+    /// ★実例: VRChat SDK の VRC Avatar Descriptor の Inspector は、初めて描いたときに
+    ///   「Humanoid に変わった」と判断して SetDirty する（VRCAvatarDescriptorEditor3.cs）。
+    ///   本物の Unity でも同じく「*」が付く。こちらの見直しの誤りと区別できるよう名指しで残す
+    /// </summary>
+    /// <summary>このプロジェクトのシーンか（Assets の下に保存されている）</summary>
+    private static bool IsProjectScene(UnityEngine.SceneManagement.Scene scene) =>
+        !string.IsNullOrEmpty(scene.path) && scene.path.StartsWith("Assets/");
+
+    private static void LogSceneDirtied(UnityEngine.SceneManagement.Scene scene)
+    {
+        if (!IsProjectScene(scene)) return;
+        // 呼び出し元の上の方だけ（Unity 自身の枠は飛ばす）
+        string[] frames = StackTraceUtility.ExtractStackTrace().Split('\n');
+        string caller = string.Join(" <- ", frames
+            .Where(f => f.Length > 0 && !f.StartsWith("UnityEditor.SceneManagement") && !f.StartsWith("UnityEngine.StackTraceUtility") && !f.Contains("LogSceneDirtied"))
+            .Take(3));
+        Debug.Log($"[UnibridgeDaemon] 未保存の印が付きました: {scene.name} <- {caller}");
+    }
+
+    /// <summary>シーンごとの、物ごとの変更回数（何が変わったかをログに名指しするため）</summary>
+    private static readonly Dictionary<int, Dictionary<int, int>> sceneChangeCounts = new Dictionary<int, Dictionary<int, int>>();
+
+    private static Dictionary<int, int> SceneChangeCounts(UnityEngine.SceneManagement.Scene scene)
+    {
+        var counts = new Dictionary<int, int>();
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            {
+                GameObject go = t.gameObject;
+                if ((go.hideFlags & HideFlags.DontSaveInEditor) != 0) continue;
+                counts[go.GetInstanceID()] = EditorUtility.GetDirtyCount(go);
+                foreach (Component c in go.GetComponents<Component>())
+                    if (c != null) counts[c.GetInstanceID()] = EditorUtility.GetDirtyCount(c);
+            }
+        }
+        return counts;
+    }
+
+    /// <summary>前回から変更回数が増えた物（最大10件）を「GameObject名/型」で並べる</summary>
+    private static string DescribeSceneChanges(UnityEngine.SceneManagement.Scene scene)
+    {
+        if (!sceneChangeCounts.TryGetValue(scene.handle, out var before)) return "(前回の控えなし)";
+        var now = SceneChangeCounts(scene);
+        var changed = new List<string>();
+        foreach (var kv in now)
+        {
+            if (before.TryGetValue(kv.Key, out int b) && b == kv.Value) continue;
+            var obj = EditorUtility.InstanceIDToObject(kv.Key);
+            string label = obj is Component comp ? $"{comp.gameObject.name}/{comp.GetType().Name}"
+                         : obj != null ? $"{obj.name}/GameObject" : kv.Key.ToString();
+            changed.Add(before.ContainsKey(kv.Key) ? label : label + "(増えた)");
+            if (changed.Count >= 10) break;
+        }
+        int removed = before.Keys.Count(k => !now.ContainsKey(k));
+        if (removed > 0) changed.Add($"消えた {removed} 件");
+        return changed.Count == 0 ? "(物ごとの差は無し)" : string.Join(", ", changed);
+    }
+
     private static void ResetSceneChangeSignature(UnityEngine.SceneManagement.Scene scene)
     {
+        try { sceneChangeCounts[scene.handle] = SceneChangeCounts(scene); } catch { }
         try { sceneChangeSignatures[scene.handle] = SceneChangeSignature(scene); }
         catch { /* 保存そのものは止めない */ }
     }
@@ -4612,7 +4680,8 @@ public static partial class UnibridgeTools
         for (int i = 0; i < count; i++)
         {
             var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
-            if (!sc.IsValid() || !sc.isDirty || string.IsNullOrEmpty(sc.path)) continue;
+            // パッケージの中のシーン（プレビュー用など）は保存の対象にしない
+            if (!sc.IsValid() || !sc.isDirty || !IsProjectScene(sc)) continue;
             paths.Add(sc.path);
         }
         return paths.Count == 0 ? null : string.Join("\n", paths.ToArray());
@@ -4625,8 +4694,10 @@ public static partial class UnibridgeTools
         for (int i = 0; i < count; i++)
         {
             var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
-            if (!sc.IsValid() || !sc.isDirty) continue;
-            names.Add(string.IsNullOrEmpty(sc.name) ? "(名前の無いシーン)" : sc.name);
+            // 起動直後の名前の無いシーンや、パッケージの中のプレビュー用シーンは数えない
+            // （保存できない・しないシーンを「未保存」と言っていた）
+            if (!sc.IsValid() || !sc.isDirty || !IsProjectScene(sc)) continue;
+            names.Add(sc.name);
         }
         return names.Count == 0 ? null : string.Join(", ", names.ToArray());
     }
