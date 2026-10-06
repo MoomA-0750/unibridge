@@ -77,6 +77,7 @@ previewRouter.get("/frame", async (c) => {
     .map((k) => [k, numberParam(c, k)] as const)
     .filter((kv): kv is readonly [string, string] => kv[1] !== null);
   if (pose.length === 6) for (const [k, v] of pose) args.push(`-${k}`, v);
+  if (pose.length === 6 && c.req.query("ortho") === "1") args.push("-ortho", "1");
 
   const scenePath = c.req.query("scenePath");
   if (scenePath) args.push("-scenePath", scenePath);
@@ -212,6 +213,8 @@ function readPose(raw: unknown): Record<string, number> | null {
     if (typeof v !== "number" || !Number.isFinite(v)) return null;
     out[k] = v;
   }
+  // 平行投影（1 / 0）。無ければ透視
+  out.ortho = (raw as Record<string, unknown>).ortho === true ? 1 : 0;
   return out;
 }
 
@@ -229,6 +232,7 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
     "-quality", String(s.quality),
   ];
   if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
+  if (s.pose?.ortho) args.push("-ortho", "1");
   if (s.scenePath) args.push("-scenePath", s.scenePath);
 
   let poseJson: string | null = null;

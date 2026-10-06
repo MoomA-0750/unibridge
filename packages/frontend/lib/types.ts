@@ -357,6 +357,8 @@ export type PreviewPose = {
   yaw: number;
   pitch: number;
   distance: number;
+  /** 平行投影（Unity の Scene ビューの Iso）。省略は透視 */
+  ortho?: boolean;
 };
 
 /** ストリームで受け取った1枚 */

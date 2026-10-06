@@ -67,7 +67,8 @@ export function samePose(a: PreviewPose | null, b: PreviewPose | null): boolean 
     near(a.targetZ, b.targetZ) &&
     near(a.yaw, b.yaw) &&
     near(a.pitch, b.pitch) &&
-    near(a.distance, b.distance)
+    near(a.distance, b.distance) &&
+    !!a.ortho === !!b.ortho
   );
 }
 

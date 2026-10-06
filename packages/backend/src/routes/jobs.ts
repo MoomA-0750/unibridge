@@ -32,6 +32,7 @@ const previewPoseSchema = z.object({
   yaw: z.number(),
   pitch: z.number(),
   distance: z.number().positive(),
+  ortho: z.boolean().optional(),
 });
 
 // 構造的な変更だけは name が同じまま op で分かれるので、内側でもう一段

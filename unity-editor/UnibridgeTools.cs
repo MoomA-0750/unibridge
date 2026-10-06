@@ -405,6 +405,8 @@ public static partial class UnibridgeTools
         public float yaw;
         public float pitch;
         public float distance;
+        /// <summary>平行投影（Unity の Scene ビューの Iso）。写る高さは透視で注視点の距離に写る高さと同じにする</summary>
+        public bool ortho;
     }
 
     /// <summary>
@@ -446,6 +448,8 @@ public static partial class UnibridgeTools
         Quaternion rot = Quaternion.Euler(pose.pitch, pose.yaw, 0f);
         cam.transform.rotation = rot;
         cam.transform.position = pose.target - (rot * Vector3.forward) * pose.distance;
+        cam.orthographic = pose.ortho;
+        if (pose.ortho) cam.orthographicSize = pose.distance * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
     }
 
     private static float ParseFloatArg(string name, float fallback)
@@ -480,6 +484,7 @@ public static partial class UnibridgeTools
         pose.yaw = ParseFloatArg("-yaw", 180f);
         pose.pitch = ParseFloatArg("-pitch", 0f);
         pose.distance = Mathf.Max(ParseFloatArg("-distance", 3f), 0.01f);
+        pose.ortho = GetArg("-ortho") == "1";
         return true;
     }
 

@@ -565,7 +565,11 @@ export async function fetchPreviewFrame(
   if (opts.scenePath) params.set("scenePath", opts.scenePath);
   if (opts.focusId) params.set("focusId", opts.focusId);
   if (opts.pose) {
-    for (const [k, v] of Object.entries(opts.pose)) params.set(k, String(v));
+    for (const [k, v] of Object.entries(opts.pose)) {
+      if (typeof v === "boolean") {
+        if (v) params.set(k, "1");
+      } else params.set(k, String(v));
+    }
   }
 
   let res: Response;

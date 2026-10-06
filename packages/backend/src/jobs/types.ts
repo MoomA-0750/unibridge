@@ -42,12 +42,16 @@ export type PreviewPose = {
   yaw: number;
   pitch: number;
   distance: number;
+  /** 平行投影（Unity の Scene ビューの Iso）。省略は透視 */
+  ortho?: boolean;
 };
 
 /** 視点をUnityのコマンドライン引数の形（`-yaw 12.3` …）に直す */
 export function poseArgs(pose: PreviewPose | undefined): string[] {
   if (!pose) return [];
-  return Object.entries(pose).flatMap(([k, v]) => [`-${k}`, String(v)]);
+  return Object.entries(pose).flatMap(([k, v]) =>
+    typeof v === "boolean" ? (v ? [`-${k}`, "1"] : []) : [`-${k}`, String(v)]
+  );
 }
 
 export type ScreenshotJobData = {

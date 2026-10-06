@@ -23,6 +23,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { PanelActivity } from "./PanelActivity";
+import { ViewGizmo } from "./ViewGizmo";
 import { SceneGizmo, type GizmoTool } from "./SceneGizmo";
 import styles from "../ui.module.css";
 
@@ -525,6 +526,19 @@ export function PreviewPanel() {
   const drag = useRef<{ mode: "orbit" | "pan" | "look" } | null>(null);
   const pinchDistance = useRef<number | null>(null);
 
+  /** 向きのギズモの軸で合わせた直後か（そこから回すと透視に戻す） */
+  const snappedRef = useRef(false);
+  const snapView = (yaw: number, pitch: number) => {
+    snappedRef.current = true;
+    applyPose((p) => ({ ...p, yaw, pitch, ortho: true }));
+    if (!streaming) capture(selectedScene || undefined);
+  };
+  const toggleOrtho = () => {
+    snappedRef.current = false;
+    applyPose((p) => ({ ...p, ortho: !p.ortho }));
+    if (!streaming) capture(selectedScene || undefined);
+  };
+
   const applyPose = useCallback(
     (update: (p: PreviewPose) => PreviewPose) => {
       const current = poseRef.current;
@@ -594,7 +608,16 @@ export function PreviewPanel() {
     if (!drag.current) return;
     const dx = e.clientX - previous.x;
     const dy = e.clientY - previous.y;
-    if (drag.current.mode === "orbit") applyPose((p) => orbit(p, dx, dy));
+    if (drag.current.mode === "orbit")
+      applyPose((p) => {
+        const next = orbit(p, dx, dy);
+        // Unity と同じく、軸に合わせた平行投影から回すと透視に戻る
+        if (snappedRef.current) {
+          snappedRef.current = false;
+          return { ...next, ortho: false };
+        }
+        return next;
+      });
     else if (drag.current.mode === "look") applyPose((p) => look(p, dx, dy));
     else applyPose((p) => pan(p, dx, dy, height));
   };
@@ -789,6 +812,9 @@ export function PreviewPanel() {
           </button>
         )}
       </div>
+
+      {/* 右上の向きのギズモ（Unity と同じ。軸でその向き、真ん中で Persp / Iso） */}
+      {pose && <ViewGizmo pose={pose} onSnap={snapView} onToggleOrtho={toggleOrtho} />}
 
       <div className={styles.previewOverlayNotes}>
       {/* 今どこに寄せているか。**視点を捨てた時点で消える**ようにしてある

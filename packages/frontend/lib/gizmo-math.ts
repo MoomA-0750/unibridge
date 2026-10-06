@@ -125,19 +125,39 @@ export function worldOf(roots: GameObjectNode[], id: string): { parent: WorldTra
   return { parent, self: compose(parent, path[path.length - 1]) };
 }
 
-export type Camera = { position: Vec3; rotation: Quat; width: number; height: number };
+export type Camera = {
+  position: Vec3;
+  rotation: Quat;
+  width: number;
+  height: number;
+  /** 平行投影のときの写る高さの半分（透視なら null）。Unity 側と同じく distance * tan(画角/2) */
+  orthoHalfHeight: number | null;
+};
 
 export function cameraOf(pose: PreviewPose, width: number, height: number): Camera {
   const rotation = quatFromEuler([pose.pitch, pose.yaw, 0]);
   const forward = rotate(rotation, [0, 0, 1]);
   const target: Vec3 = [pose.targetX, pose.targetY, pose.targetZ];
-  return { position: sub(target, scale(forward, pose.distance)), rotation, width, height };
+  return {
+    position: sub(target, scale(forward, pose.distance)),
+    rotation,
+    width,
+    height,
+    orthoHalfHeight: pose.ortho ? pose.distance * Math.tan((PREVIEW_FOV_DEG * DEG) / 2) : null,
+  };
 }
 
 /** 世界の点を画面の座標へ（カメラの後ろなら null）。z はカメラからの奥行き */
 export function project(cam: Camera, p: Vec3): { x: number; y: number; z: number } | null {
   const c = rotate(quatInv(cam.rotation), sub(p, cam.position));
   if (c[2] <= 0.001) return null;
+  if (cam.orthoHalfHeight !== null) {
+    // 平行投影: 奥行きで縮めない
+    const aspect = cam.width / cam.height;
+    const nx = c[0] / (cam.orthoHalfHeight * aspect);
+    const ny = c[1] / cam.orthoHalfHeight;
+    return { x: ((nx + 1) / 2) * cam.width, y: (1 - (ny + 1) / 2) * cam.height, z: c[2] };
+  }
   const f = 1 / Math.tan((PREVIEW_FOV_DEG * DEG) / 2);
   const aspect = cam.width / cam.height;
   const nx = (c[0] * f) / aspect / c[2];
@@ -147,6 +167,7 @@ export function project(cam: Camera, p: Vec3): { x: number; y: number; z: number
 
 /** 画面で px ピクセルになる、奥行き z での世界の長さ */
 export function worldLengthForPixels(cam: Camera, z: number, px: number): number {
+  if (cam.orthoHalfHeight !== null) return (px / cam.height) * 2 * cam.orthoHalfHeight;
   return (px / cam.height) * 2 * z * Math.tan((PREVIEW_FOV_DEG * DEG) / 2);
 }
 
