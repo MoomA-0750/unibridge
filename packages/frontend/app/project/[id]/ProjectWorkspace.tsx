@@ -18,10 +18,11 @@ import {
 import { UploadProvider } from "../../context/UploadContext";
 import { HistoryProvider } from "../../context/HistoryContext";
 import { HierarchyProvider } from "../../context/HierarchyContext";
+import { MenuCatalogProvider } from "../../context/MenuCatalogContext";
 import { AppHeader } from "../../components/AppHeader";
+import { MenuBar } from "../../components/MenuBar";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { UploadDialogHost } from "../../components/UploadDialogHost";
-import { PanelMenu } from "../../components/PanelMenu";
 import { LayoutMenu } from "../../components/LayoutMenu";
 import { PanelHostProvider } from "../../context/PanelHostContext";
 import { EDITOR_PANELS, EDITOR_PRIMARY_PANELS } from "../../components/panels";
@@ -123,11 +124,13 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                 dockviewがアンマウントする（中に置くと編集が黙って消える）。
                 `key` はここに振る（プロジェクトが変われば選択もツリーも作り直す） */}
             <HierarchyProvider key={projectId}>
+            {/* メニューの一覧と実行（上部のメニューバーと Menus パネルで共有） */}
+            <MenuCatalogProvider>
             {/* ヘッダの「パネル」「レイアウト」メニューから、この画面のdockviewを触れるようにする */}
             <PanelHostProvider panels={EDITOR_PANELS} scope="editor">
             <div className={styles.shell}>
               <AppHeader>
-                <PanelMenu />
+                {/* パネルを開くのはメニューバーの Window から（Unity と同じ） */}
                 <LayoutMenu />
                 {/* Unityを明示的に終了させるボタンは置かない。
                     常駐は放っておけば10分で自動終了し、パッケージ更新や
@@ -147,6 +150,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                   )}
                 </span>
               </AppHeader>
+              {/* Unity と同じ並びのメニューバー */}
+              {project && <MenuBar />}
 
               {error ? (
                 <div className={styles.dockPanelBody}>
@@ -175,6 +180,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               )}
             </div>
             </PanelHostProvider>
+            </MenuCatalogProvider>
             </HierarchyProvider>
           </HistoryProvider>
         </UploadProvider>

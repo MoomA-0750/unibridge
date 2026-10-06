@@ -1102,6 +1102,27 @@ function useHierarchyState() {
     window.setTimeout(() => void refresh(), 0);
   });
 
+  /**
+   * シーンを開く（メニューバーの File > Open Scene）。選んで読み直すまでを1回で行う。
+   * Hierarchy の選択欄は選ぶだけで、読み直しは Refresh を押していた
+   */
+  const openScene = async (scenePath: string) => {
+    setAssetType("scene");
+    setSelectedScene(scenePath);
+    setRunning(true);
+    setError(null);
+    try {
+      const job = await submitHierarchyDumpJob(scenePath);
+      await awaitJobDone(job.id, "hierarchy.job.hierarchy_dump_failed");
+      await loadHierarchy();
+      clearSelection();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setRunning(false);
+    }
+  };
+
   // ★Unity の窓を直接操作したら、少し待ってツリーと選択中の Inspector を取り直す
   //   （窓で名前を変えても前の名前のままだった）。続けて押している間は待つ。
   //   まだツリーを出していない・未保存の編集がある間は取り直さない
@@ -1319,6 +1340,7 @@ function useHierarchyState() {
     selectNode,
     deselectForRootAdd,
     refreshKeepingSelection,
+    openScene,
     isExpanded,
     setExpanded,
     // Inspector

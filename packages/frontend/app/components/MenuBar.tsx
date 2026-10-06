@@ -1,0 +1,342 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { MenuItemEntry } from "@unibridge/shared";
+import { submitSceneSaveJob } from "@/lib/api";
+import { awaitJobDone } from "@/lib/jobs";
+import type { MessageKey } from "@/lib/i18n";
+import { useHierarchy } from "../context/HierarchyContext";
+import { isDevItem, outcomeKey, useMenuCatalog } from "../context/MenuCatalogContext";
+import { usePanelHost } from "../context/PanelHostContext";
+import { useT } from "../context/LocaleContext";
+import { panelTitleKey, type PanelId } from "./panels";
+import { ErrorNotice } from "./ErrorNotice";
+import { RunResultBox } from "./MenusPanel";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// 上部のメニューバー（Unity と同じ File / Edit / Assets / GameObject / Component /
+// ツールのメニュー / Window / Help の並び）。
+//
+// ツールのメニュー（GameObject・Tools・Window などに足されたもの）は、Unity から取った一覧を
+// そのまま並べ、押すと Unity で実行する。Unity 本体のメニュー（File・Edit など）は一覧に
+// 入らないので、unibridge の同じ役目の操作を置く。
+//
+// ★タッチだけで使えるようにする。開くのはタップ（マウスなら乗せても開く）、
+//   下の階層もタップで開く。狭い画面では下の階層を横に出さず、その場で下に開く。
+// ---------------------------------------------------------------------------
+
+type MenuNode = {
+  key: string;
+  label: string;
+  children: MenuNode[];
+  /** 押したら Unity で実行するメニュー項目 */
+  entry?: MenuItemEntry;
+  /** 押したら unibridge の中で行う操作 */
+  action?: () => void;
+  disabled?: boolean;
+  /** 前の項目との間に区切り線を引く */
+  separator?: boolean;
+  /** 選ばれている印（チェック付きのメニュー） */
+  checked?: boolean;
+  /** Unity が確かめた結果、今の選択では押せない理由を出すか */
+  hint?: string;
+};
+
+/** Unity のメニューバーの並び。ツールが足した最上段の項目は Component と Window の間に入る */
+const HEAD = ["File", "Edit", "Assets", "GameObject", "Component"];
+const TAIL = ["Window", "Help"];
+
+/** パス（"GameObject/Modular Avatar/Setup Outfit"）から木を組む。priority が10以上離れたら区切る */
+function buildTree(items: MenuItemEntry[]): Map<string, MenuNode> {
+  const tops = new Map<string, MenuNode>();
+  const sorted = [...items].sort(
+    (a, b) =>
+      Number(isDevItem(a.path)) - Number(isDevItem(b.path)) ||
+      (a.priority ?? 1000) - (b.priority ?? 1000) ||
+      a.path.localeCompare(b.path),
+  );
+  const lastPriority = new Map<MenuNode, number>();
+  for (const entry of sorted) {
+    const parts = entry.path.split("/").filter(Boolean);
+    if (parts.length < 2) continue;
+    let top = tops.get(parts[0]);
+    if (!top) {
+      top = { key: parts[0], label: parts[0], children: [] };
+      tops.set(parts[0], top);
+    }
+    let node = top;
+    for (let i = 1; i < parts.length; i++) {
+      const last = i === parts.length - 1;
+      let child = last ? undefined : node.children.find((c) => c.label === parts[i] && !c.entry);
+      if (!child) {
+        const prev = lastPriority.get(node);
+        const pr = entry.priority ?? 1000;
+        child = {
+          key: `${node.key}/${parts[i]}`,
+          label: parts[i],
+          children: [],
+          separator: prev !== undefined && pr - prev >= 11,
+        };
+        lastPriority.set(node, pr);
+        node.children.push(child);
+      }
+      if (last) {
+        child.entry = entry;
+        child.disabled = !entry.enabled;
+        child.checked = entry.checkedNow;
+      }
+      node = child;
+    }
+  }
+  return tops;
+}
+
+function MenuList({
+  nodes,
+  onPick,
+  narrow,
+}: {
+  nodes: MenuNode[];
+  onPick: (n: MenuNode) => void;
+  narrow: boolean;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <ul className={styles.menuBarList} role="menu">
+      {nodes.map((n) => {
+        const hasChildren = n.children.length > 0;
+        return (
+          <li
+            key={n.key}
+            role="none"
+            className={n.separator ? styles.menuBarSeparated : undefined}
+            onMouseEnter={() => !narrow && hasChildren && setOpen(n.key)}
+            onMouseLeave={() => !narrow && hasChildren && setOpen((o) => (o === n.key ? null : o))}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuBarItem}
+              disabled={!hasChildren && n.disabled}
+              aria-haspopup={hasChildren || undefined}
+              aria-expanded={hasChildren ? open === n.key : undefined}
+              title={n.hint}
+              onClick={() => {
+                if (hasChildren) setOpen((o) => (o === n.key ? null : n.key));
+                else onPick(n);
+              }}
+            >
+              <span className={styles.menuBarCheck} aria-hidden>
+                {n.checked ? "✓" : ""}
+              </span>
+              <span className={styles.menuBarLabel}>{n.label}</span>
+              {hasChildren && <span aria-hidden>{narrow && open === n.key ? "▾" : "▸"}</span>}
+            </button>
+            {hasChildren && open === n.key && (
+              <div className={narrow ? styles.menuBarSubInline : styles.menuBarSub}>
+                <MenuList nodes={n.children} onPick={onPick} narrow={narrow} />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function MenuBar() {
+  const t = useT();
+  const router = useRouter();
+  const panelHost = usePanelHost();
+  const { scenes, dumpedScenePath, openScene, createScene, refresh } = useHierarchy();
+  const { catalog, outcomes, runItem, running, runError, result, clearResult, loadCatalog } =
+    useMenuCatalog();
+  const [openTop, setOpenTop] = useState<string | null>(null);
+  /** 2回押しを求めている項目（前回 Play Mode に入ったもの） */
+  const [armed, setArmed] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [narrow, setNarrow] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // 狭い画面では下の階層をその場で下に開く（横に出すと画面の外に出る）
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 700px)");
+    const update = () => setNarrow(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  // 外を押したら閉じる
+  useEffect(() => {
+    if (!openTop) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpenTop(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [openTop]);
+
+  const show = (id: PanelId) => panelHost?.showPanel(id);
+
+  const saveScene = async () => {
+    if (!dumpedScenePath) return;
+    setError(null);
+    try {
+      const job = await submitSceneSaveJob(dumpedScenePath, t("menubar.save_label"));
+      await awaitJobDone(job.id, "menus.save_scene_failed");
+      setNotice(t("menus.scene_saved", { path: dumpedScenePath }));
+    } catch (e) {
+      setError(e);
+    }
+  };
+
+  const newScene = () => {
+    const names = new Set(scenes.map((s) => s.assetPath));
+    let n = 1;
+    while (names.has(`Assets/Scenes/New Scene ${n}.unity`)) n++;
+    void createScene(`Assets/Scenes/New Scene ${n}.unity`);
+  };
+
+  const tops = useMemo(() => {
+    const fromUnity = buildTree(catalog?.items ?? []);
+    const item = (key: string, labelKey: MessageKey, action: () => void, extra?: Partial<MenuNode>): MenuNode => ({
+      key,
+      label: t(labelKey),
+      children: [],
+      action,
+      ...extra,
+    });
+
+    // Unity 本体のメニューの代わり（unibridge の同じ役目の操作）
+    const own: Record<string, MenuNode[]> = {
+      File: [
+        item("File/New Scene", "menubar.file.new_scene", newScene),
+        {
+          key: "File/Open Scene",
+          label: t("menubar.file.open_scene"),
+          children: scenes.map((s) => ({
+            key: `File/Open Scene/${s.assetPath}`,
+            label: s.assetPath.replace(/^Assets\//, ""),
+            children: [],
+            checked: s.assetPath === dumpedScenePath,
+            action: () => void openScene(s.assetPath),
+          })),
+        },
+        item("File/Save", "menubar.file.save", () => void saveScene(), { disabled: !dumpedScenePath }),
+        item("File/Upload", "menubar.file.upload", () => show("upload"), { separator: true }),
+        item("File/Projects", "menubar.file.projects", () => router.push("/"), { separator: true }),
+      ],
+      Edit: [
+        item("Edit/History", "menubar.edit.history", () => show("history")),
+        item("Edit/Settings", "menubar.edit.settings", () => show("settings"), { separator: true }),
+      ],
+      Assets: [
+        item("Assets/Import", "menubar.assets.import", () => show("files")),
+        item("Assets/Refresh", "menubar.assets.refresh", () => void refresh(), { separator: true }),
+      ],
+      GameObject: [],
+      Component: [item("Component/Add", "menubar.component.add", () => show("inspector"))],
+      Window: [
+        ...((panelHost?.panels ?? []).map((p) =>
+          item(`Window/panel/${p.id}`, panelTitleKey(p.id), () => show(p.id)),
+        ) as MenuNode[]),
+        item("Window/Menus", "menubar.window.menu_list", () => show("menus"), { separator: true }),
+        item("Window/Rebuild", "menubar.window.rebuild", () => void loadCatalog(true)),
+      ],
+      Help: [],
+    };
+
+    const names = [...new Set([...HEAD, ...fromUnity.keys(), ...TAIL])];
+    const middle = names.filter((n) => !HEAD.includes(n) && !TAIL.includes(n)).sort((a, b) => a.localeCompare(b));
+    return [...HEAD, ...middle, ...TAIL]
+      .map((name) => {
+        const unity = fromUnity.get(name)?.children ?? [];
+        const mine = own[name] ?? [];
+        // unibridge の操作を先に、ツールの項目はその後に区切って並べる
+        const children =
+          mine.length && unity.length ? [...mine, { ...unity[0], separator: true }, ...unity.slice(1)] : [...mine, ...unity];
+        return { key: name, label: name, children } as MenuNode;
+      })
+      .filter((n) => n.children.length > 0);
+    // newScene・saveScene は毎回作り直されるが、中身は scenes / dumpedScenePath で決まる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, scenes, dumpedScenePath, panelHost?.panels, t]);
+
+  const pick = (n: MenuNode) => {
+    if (n.action) {
+      setOpenTop(null);
+      n.action();
+      return;
+    }
+    const entry = n.entry;
+    if (!entry || !catalog) return;
+    // 前回 Play Mode に入った項目だけ、もう1回押させる（Menus パネルと同じ決まり）
+    const outcome = outcomes.get(outcomeKey(entry.path, catalog.mode));
+    if (outcome?.everEnteredPlayMode && armed !== entry.path) {
+      setArmed(entry.path);
+      setNotice(t("menubar.confirm_again", { name: entry.label }));
+      return;
+    }
+    setArmed(null);
+    setNotice(null);
+    setOpenTop(null);
+    void runItem(entry);
+  };
+
+  return (
+    <div className={styles.menuBar} ref={rootRef}>
+      <nav className={styles.menuBarTops} aria-label={t("menubar.label")}>
+        {tops.map((top) => (
+          <div
+            key={top.key}
+            className={styles.menuBarTopWrap}
+            onMouseEnter={() => openTop && !narrow && setOpenTop(top.key)}
+          >
+            <button
+              type="button"
+              className={openTop === top.key ? styles.menuBarTopOpen : styles.menuBarTop}
+              aria-haspopup
+              aria-expanded={openTop === top.key}
+              onClick={() => setOpenTop((o) => (o === top.key ? null : top.key))}
+            >
+              {top.label}
+            </button>
+            {openTop === top.key && (
+              <div className={styles.menuBarDropdown}>
+                <MenuList nodes={top.children} onPick={pick} narrow={narrow} />
+              </div>
+            )}
+          </div>
+        ))}
+        {running && <span className={styles.muted}>{t("menus.running")}</span>}
+      </nav>
+
+      {/* 押した結果。メニューの下に出す（閉じられる） */}
+      {(result || runError || error || notice) && (openTop === null || notice) && (
+        <div className={styles.menuBarResult}>
+          {notice && <p className={styles.muted}>{notice}</p>}
+          {runError ? <ErrorNotice error={runError} /> : null}
+          {error ? <ErrorNotice error={error} /> : null}
+          {result && <RunResultBox result={result} />}
+          {(result || notice) && (
+            <button
+              type="button"
+              className={styles.fileDownloadLink}
+              onClick={() => {
+                clearResult();
+                setNotice(null);
+                setArmed(null);
+              }}
+            >
+              {t("menubar.close_result")}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
