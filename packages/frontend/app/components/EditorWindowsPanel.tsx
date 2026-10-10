@@ -613,6 +613,8 @@ export function EditorWindowsPanel({
   // ★1つの窓のタブ: 窓の幅をタブの幅に合わせる（Unity の窓を広げ縮めしたときと同じく、
   //   中身が幅に合わせて組み直される）。広い窓を縮めて見せると右が切れ、文字も小さくなった
   const rootRef = useRef<HTMLDivElement>(null);
+  /** 窓の絵を入れる箱。上の操作欄の高さを測るのに使う */
+  const shotBoxRef = useRef<HTMLDivElement>(null);
   const fitTimerRef = useRef<number | undefined>(undefined);
   const fitWidth = useCallback(() => {
     if (fixedWindowId === undefined) return;
@@ -621,13 +623,19 @@ export function EditorWindowsPanel({
       const el = rootRef.current;
       const meta = shotRef.current?.meta;
       if (!el || !meta || meta.id !== fixedWindowId || modalRef.current) return;
-      const want = Math.floor(el.clientWidth - 28);
-      // 高さも合わせる（窓の中で送る。操作欄の分を引く）。
+      // 窓はタブの幅いっぱい（余白も枠も付けない。Unity の窓と同じ）
+      const want = Math.floor(el.clientWidth);
+      // 高さもタブに合わせる（上の操作欄の分を引く）。
       // ★batch の仮の窓にはホイールが届かず中で送れないので、中身の高さまで伸ばしてブラウザで送る
       //   （スマホの一本指のスクロールもそのまま効く）
-      const wantH = Math.max(Math.floor(el.clientHeight - 64), Math.ceil(meta.isVirtual ? (meta.contentHeight ?? 0) : 0));
-      const widthOff = want >= 200 && Math.abs(want - meta.width) >= 16;
-      const heightOff = wantH >= 200 && Math.abs(wantH - meta.height) >= 16;
+      const box = shotBoxRef.current;
+      const above = box ? box.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 40;
+      const wantH = Math.max(
+        Math.floor(el.clientHeight - above),
+        Math.ceil(meta.isVirtual ? (meta.contentHeight ?? 0) : 0),
+      );
+      const widthOff = want >= 200 && Math.abs(want - meta.width) >= 2;
+      const heightOff = wantH >= 120 && Math.abs(wantH - meta.height) >= 8;
       if (!widthOff && !heightOff) return;
       void run("capture", async () => {
         try {
@@ -982,7 +990,7 @@ export function EditorWindowsPanel({
 
   return (
     <div
-      className={styles.dockPanelBody}
+      className={fixed ? styles.dockPanelBodyFlush : styles.dockPanelBody}
       ref={rootRef}
       // 1つの窓のタブは中身の高さまで伸ばした窓をパネルごと送る。スクロールバーが出た・消えたで
       // 幅が変わると、窓の右端が切れた（幅は伸ばす前に測っている）。場所を最初から取っておく
@@ -990,7 +998,7 @@ export function EditorWindowsPanel({
     >
       {fixed ? (
         // 1つの窓のタブ: 撮り直す・（Inspector なら）選んでいる物に合わせる・窓を閉じる
-        <div className={styles.menuHead}>
+        <div className={styles.windowTabHead}>
           {error !== null && <ErrorNotice error={error} />}
           {(() => {
             const w = windows?.items.find((i) => i.id === fixedWindowId);
@@ -1206,7 +1214,7 @@ export function EditorWindowsPanel({
         </p>
       )}
       {shot && (
-        <div className={fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
+        <div ref={shotBoxRef} className={fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
           {shot.elements && shot.meta && !shot.meta.isVirtual && (
             <div className={styles.menuItemBadges}>
               <button
@@ -1308,6 +1316,10 @@ export function EditorWindowsPanel({
           />
           </>
           )}
+          {/* ★1つの窓のタブで部品として描けている間は、送り・キー・文字の欄を出さない（Unity の窓には
+              無い。文字は部品の欄に直接打てる）。絵でしか出せない窓のときだけ出す */}
+          {!(fixed && shot.elements && shot.meta && (view === "native" || shot.meta.isVirtual)) && (
+          <>
           {shot.meta && (
             <div className={styles.menuItemBadges}>
               {/* 縦に長いインスペクタは、**転がさないと下半分に触れない** */}
@@ -1381,6 +1393,8 @@ export function EditorWindowsPanel({
             </div>
           )}
           {shot.meta && <p className={styles.previewHint}>{t("editor_windows.press_hint")}</p>}
+          </>
+          )}
           {/* 窓は在るが中身が描かれていない。黙って真っ白を見せない */}
           {shot.meta?.blank && (
             <p className={styles.previewHint}>{t("editor_windows.blank")}</p>

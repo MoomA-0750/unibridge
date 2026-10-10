@@ -162,6 +162,13 @@
   padding: 12px;
 }
 
+/* 絵を出すパネル（Scene・Game・Unity の窓）。余白を付けず、パネルいっぱいに出す */
+.dockPanelBodyFlush {
+  height: 100%;
+  overflow: auto;
+  padding: 0;
+}
+
 /* ---------------------------------------------------------------------------
    タブ（自前）とパネルメニュー
 
@@ -2680,7 +2687,27 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 8px;
+}
+
+/* 1つの窓のタブでは、窓そのものに枠も角丸も付けない（Unity の窓と同じ見た目） */
+.editorWindowShotFixed .nativeWindow {
+  border: none;
+  border-radius: 0;
+}
+
+.editorWindowShotFixed > :not(.nativeWindowOuter) {
+  margin-left: 6px;
+  margin-right: 6px;
+}
+
+/* 1つの窓のタブの上の操作欄（撮り直す・南京錠など） */
+.windowTabHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
 }
 
 /* VRChatへのログイン（not_logged_in の案内の中に出る） */
@@ -3868,7 +3895,6 @@
   justify-content: center;
   overflow: hidden;
   background: #000;
-  border-radius: var(--radius);
 }
 
 .gameViewport img {
@@ -3903,4 +3929,10 @@
   color: #fff;
   font-size: 12px;
   pointer-events: none;
+}
+
+/* Scene の映像はパネルいっぱいに、枠も角丸も付けない */
+.previewViewport .previewImage {
+  border: none;
+  border-radius: 0;
 }

@@ -122,7 +122,7 @@ function PreviewDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
   return (
-    <div className={styles.dockPanelBody}>
+    <div className={styles.dockPanelBodyFlush}>
       <PreviewPanel key={current.id} />
     </div>
   );
@@ -132,7 +132,7 @@ function GameDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
   return (
-    <div className={styles.dockPanelBody}>
+    <div className={styles.dockPanelBodyFlush}>
       <GamePanel key={current.id} />
     </div>
   );
