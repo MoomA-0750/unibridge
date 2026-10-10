@@ -10,7 +10,7 @@ import {
 import "dockview-react/dist/styles/dockview.css";
 import { panelComponents, type PanelId, type PanelSpec } from "./panels";
 import { PanelTab } from "./PanelTab";
-import { useRegisterPanelHost } from "../context/PanelHostContext";
+import { useRegisterPanelHost, type UnityWindowOpenOptions } from "../context/PanelHostContext";
 import { fetchLayouts } from "@/lib/api";
 import {
   LayoutApplyError,
@@ -35,6 +35,9 @@ export type { PanelId, PanelSpec } from "./panels";
 const MOBILE_BREAKPOINT = 800;
 
 const tabComponents = { panelTab: PanelTab };
+
+/** 浮いた窓の、中身の上に付く分（タブの帯と、窓のタブの操作欄） */
+const FLOATING_CHROME_PX = 66;
 
 /**
  * 左列に積んだ2枚目以降のパネルの高さ（列全体に対する割合）。
@@ -351,7 +354,7 @@ export function DockviewShell({
           const open = api.panels.find((p) => (p.params as { type?: string } | undefined)?.type === type);
           (open ?? addPanelOfType(api, type)).api.setActive();
         },
-        openUnityWindow: (windowId: number, title: string) => {
+        openUnityWindow: (windowId: number, title: string, opts?: UnityWindowOpenOptions) => {
           if (apiRef.current !== api) return;
           const open = api.panels.find(
             (p) => (p.params as { windowId?: number } | undefined)?.windowId === windowId,
@@ -363,13 +366,37 @@ export function DockviewShell({
           // ★Unity の窓は中央（Scene と同じ並び）に開く。指定しないと今選ばれている並び（左の狭い
           //   Hierarchy など）に足され、ダイアログの文面が細い列に詰め込まれた
           const center = api.panels.find((p) => (p.params as { type?: string } | undefined)?.type === "preview");
+          const base = {
+            id: nextPanelId(api, "unityWindow"),
+            component: "unityWindow",
+            tabComponent: "panelTab",
+            title,
+            params: { type: "unityWindow", windowId },
+          };
+          // ダイアログは浮いた窓で出す（Unity と同じ）。タブの帯と上の操作欄の分だけ高くする
+          const f = opts?.floating;
+          if (f) {
+            const box = { width: api.width, height: api.height };
+            // ★Unity の仮の窓は既定で大きい（Setup Outfit のエラーで 983x693）。ダイアログらしい大きさに収める。
+            //   中身が収まらなければ、窓の中で送れる
+            const width = Math.min(Math.max(f.width, 320), 560, box.width - 16);
+            const height = Math.min(Math.max(f.height, 160), 360) + FLOATING_CHROME_PX;
+            api
+              .addPanel({
+                ...base,
+                floating: {
+                  width,
+                  height,
+                  x: Math.max(8, (box.width - width) / 2),
+                  y: Math.max(8, (box.height - height) / 3),
+                },
+              })
+              .api.setActive();
+            return;
+          }
           api
             .addPanel({
-              id: nextPanelId(api, "unityWindow"),
-              component: "unityWindow",
-              tabComponent: "panelTab",
-              title,
-              params: { type: "unityWindow", windowId },
+              ...base,
               ...(center ? { position: { referencePanel: center.id, direction: "within" as const } } : {}),
             })
             .api.setActive();
@@ -430,6 +457,8 @@ export function DockviewShell({
         tabComponents={tabComponents}
         onReady={onReady}
         className="dockview-theme-dark unibridge-dock"
+        // 浮いた窓はタブの帯を掴んで動かす（別の題名の帯を付けない）
+        floatingGroupDragHandle="tabbar"
       />
     </div>
   );

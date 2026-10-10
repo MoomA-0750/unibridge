@@ -217,6 +217,8 @@ export const en: Record<keyof typeof ja, string> = {
   "panel_menu.button": "Panels",
   "panel_tab.fallback": "Panel",
   "panel_tab.close": "Close {name}",
+  "panel_tab.float": "Float",
+  "panel_tab.dock": "Dock back",
 
   // エラー表示
   "error.title.api": "API error (HTTP {status})",

@@ -228,6 +228,8 @@ export const ja = {
   "panel_menu.button": "パネル",
   "panel_tab.fallback": "パネル",
   "panel_tab.close": "{name}を閉じる",
+  "panel_tab.float": "浮かせる",
+  "panel_tab.dock": "元の並びに戻す",
 
   // -------------------------------------------------------------------------
   // エラー表示（`ErrorNotice`）

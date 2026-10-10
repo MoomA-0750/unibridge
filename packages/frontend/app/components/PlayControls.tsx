@@ -59,8 +59,9 @@ export function PlayControls() {
       (w) => w.capturable && w.type !== "UnityEditor.InspectorWindow" && w.type !== "UnibridgeMenuWindow",
     );
     const w = dialogs[dialogs.length - 1];
-    if (!w || !panelHost) return false;
-    panelHost.openUnityWindow(w.id, unityWindowTitle(w));
+    // 並びの準備ができる前に開くと空振りする（読み込んだ時点でダイアログが開いていたとき）
+    if (!w || !panelHost?.ready) return false;
+    panelHost.openUnityWindow(w.id, unityWindowTitle(w), { floating: { width: w.width, height: w.height } });
     return true;
   }, [panelHost]);
 

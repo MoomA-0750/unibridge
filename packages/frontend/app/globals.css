@@ -104,7 +104,10 @@
 --------------------------------------------------------------------------- */
 
 :root,
-.unibridge-dock.unibridge-dock {
+/* ★浮いた窓は `.unibridge-dock` の外（dockview が作る外側の箱 `.dv-shell`）に置かれる。
+   そこにも当てないと、浮いた窓だけ dockview の暗い配色のままになった */
+.unibridge-dock.unibridge-dock,
+.dv-shell.dv-shell {
   --dv-group-view-background-color: var(--panel);
   --dv-tabs-and-actions-container-background-color: var(--background);
 
@@ -186,4 +189,10 @@ code {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* 浮いた窓（z-index: 999）を並びの中に閉じ込める。閉じ込めないと、右クリックのメニューや
+   メニューバーのメニューの上にかぶって押せなかった */
+.dv-shell {
+  isolation: isolate;
 }

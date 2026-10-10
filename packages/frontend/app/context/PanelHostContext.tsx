@@ -5,6 +5,12 @@ import { UiError } from "@/lib/i18n";
 import type { PanelId, PanelSpec } from "../components/panels";
 import type { LayoutScope } from "@/lib/types";
 
+/** Unity の窓をどう開くか */
+export type UnityWindowOpenOptions = {
+  /** 浮いた窓として開く（ダイアログ）。中身の大きさ（Unity の窓の大きさ）を渡す */
+  floating?: { width: number; height: number };
+};
+
 // ---------------------------------------------------------------------------
 // ヘッダの「パネル」「レイアウト」メニューから、画面の中のdockviewを触るための橋渡し。
 //
@@ -23,7 +29,7 @@ export type PanelActions = {
    * Unity の窓を、窓の名前のタブとして開く。同じ窓のタブがあれば前に出す。
    * 保存したレイアウトに名前が残るが、窓の名前は Unity が付けたもので言語に依らない
    */
-  openUnityWindow: (windowId: number, title: string) => void;
+  openUnityWindow: (windowId: number, title: string, opts?: UnityWindowOpenOptions) => void;
   /** 今の並びを取り出す（dockviewの `toJSON()`）。取れなければ null */
   getLayout: () => unknown | null;
   /** 保存した並びを当てる。**当てられないものは例外**（理由を画面に出す） */
@@ -82,8 +88,8 @@ export function PanelHostProvider({
     actionsRef.current?.showPanel(type);
   }, []);
 
-  const openUnityWindow = useCallback((windowId: number, title: string) => {
-    actionsRef.current?.openUnityWindow(windowId, title);
+  const openUnityWindow = useCallback((windowId: number, title: string, opts?: UnityWindowOpenOptions) => {
+    actionsRef.current?.openUnityWindow(windowId, title, opts);
   }, []);
 
   const getLayout = useCallback(() => actionsRef.current?.getLayout() ?? null, []);

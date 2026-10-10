@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { PanelIcon, panelTitleKey, type PanelId } from "./panels";
 import { useT } from "../context/LocaleContext";
@@ -17,7 +19,9 @@ import styles from "../ui.module.css";
  * どの種類のパネルかはアイコンで分かるようにしてある。
  */
 export function PanelTab(props: IDockviewPanelHeaderProps) {
-  const { api, params } = props;
+  const { api, params, containerApi } = props;
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const trigger = useContextMenuTrigger((x, y) => setMenu({ x, y }));
   const type = params?.type as PanelId | undefined;
 
   const t = useT();
@@ -45,14 +49,59 @@ export function PanelTab(props: IDockviewPanelHeaderProps) {
   const label =
     custom ?? (type ? t(panelTitleKey(type)) : t("panel_tab.fallback"));
 
+  // 右クリック（タッチでは長押し）のメニュー。浮かせる・元の並びに戻す・閉じる
+  const floating = api.group?.api.location.type === "floating";
+  const menuItems: PopupItem[] = [
+    floating
+      ? {
+          key: "dock",
+          label: t("panel_tab.dock"),
+          onSelect: () => {
+            // 並びの中で今選ばれている所（無ければ最初の所）へ戻す
+            const target =
+              containerApi.groups.find((g) => g.api.location.type === "grid" && g.api.isActive) ??
+              containerApi.groups.find((g) => g.api.location.type === "grid");
+            if (target) api.moveTo({ group: target, position: "center" });
+          },
+        }
+      : {
+          key: "float",
+          label: t("panel_tab.float"),
+          onSelect: () => {
+            const width = Math.min(520, containerApi.width - 16);
+            const height = Math.min(420, containerApi.height - 16);
+            const panel = containerApi.getPanel(api.id);
+            if (!panel) return;
+            containerApi.addFloatingGroup(panel, {
+              width,
+              height,
+              x: Math.max(8, (containerApi.width - width) / 2),
+              y: Math.max(8, (containerApi.height - height) / 3),
+            });
+          },
+        },
+    { key: "close", label: t("common.close"), separator: true, onSelect: () => api.close() },
+  ];
+
   return (
     <div
       className={styles.panelTab}
       // 中クリックで閉じる（標準タブが持っていた挙動をそのまま残す）
       onPointerUp={(e) => {
+        trigger.onPointerUp();
         if (e.button === 1) api.close();
       }}
+      onContextMenu={trigger.onContextMenu}
+      onPointerDown={trigger.onPointerDown}
+      onPointerMove={trigger.onPointerMove}
+      onPointerCancel={trigger.onPointerCancel}
     >
+      {menu &&
+        // タブの中に描くと、タブの枠で切れたり、押した操作がタブのドラッグに取られたりする
+        createPortal(
+          <PopupMenu items={menuItems} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />,
+          document.body,
+        )}
       {type && <PanelIcon type={type} />}
       <span className={styles.panelTabTitle}>{label}</span>
       <button
