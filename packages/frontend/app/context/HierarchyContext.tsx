@@ -1481,6 +1481,13 @@ export function useHierarchy(): HierarchyContextValue {
   return ctx;
 }
 
+/**
+ * Provider の外（プロジェクト管理のホーム画面など）でも置かれる部品用。外では null を返す
+ */
+export function useOptionalHierarchy(): HierarchyContextValue | null {
+  return useContext(HierarchyContext);
+}
+
 export function HierarchyProvider({ children }: { children: React.ReactNode }) {
   const value = useHierarchyState();
   return (

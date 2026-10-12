@@ -17,7 +17,7 @@ import type { FileEntry } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
 import { useT } from "../context/LocaleContext";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useOptionalHierarchy } from "../context/HierarchyContext";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { FileIcon } from "./FileIcon";
@@ -289,7 +289,10 @@ export function FileBrowser({
   // --- 選択と、選択への追従（南京錠） -------------------------------------------------
   // ★Unity と同じく、南京錠を掛けていなければ、ほかで選ばれたアセットの場所へ移って印を付ける。
   //   Hierarchy で物を選んだときは動かない（Unity の Project も動かない）
-  const { selectedAssetPath, selectionKind, selectAsset } = useHierarchy();
+  //   ホーム画面（プロジェクト管理）には Hierarchy が無いので、そこでは追従しない
+  const hierarchy = useOptionalHierarchy();
+  const selectedAssetPath = hierarchy?.selectedAssetPath ?? null;
+  const selectionKind = hierarchy?.selectionKind ?? null;
   const [selected, setSelected] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
   const [followed, setFollowed] = useState<string | null>(null);
@@ -305,7 +308,7 @@ export function FileBrowser({
     setSelected(entry.path);
     if (isAssetPath(entry.path)) {
       setFollowed(entry.path);
-      selectAsset(entry.path);
+      hierarchy?.selectAsset(entry.path);
     }
   };
 
