@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { packMessage } from "../stream-pack.js";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -256,17 +257,6 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
       // 描けなかった場合は存在しない
     }
   }
-}
-
-function packMessage(header: object, body?: Buffer): Uint8Array {
-  const head = Buffer.from(JSON.stringify(header), "utf-8");
-  const data = body ?? Buffer.alloc(0);
-  const out = Buffer.alloc(8 + head.length + data.length);
-  out.writeUInt32BE(head.length, 0);
-  head.copy(out, 4);
-  out.writeUInt32BE(data.length, 4 + head.length);
-  data.copy(out, 8 + head.length);
-  return out;
 }
 
 previewRouter.get("/stream", (c) => {

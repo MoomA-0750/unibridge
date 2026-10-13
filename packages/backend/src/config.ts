@@ -247,6 +247,17 @@ export const config = {
    */
   historyMaxEntries: Number(process.env.HISTORY_MAX_ENTRIES ?? 200),
 
+  /**
+   * 画面の中のブラウザ（browser/session.ts）。ログインしたままの状態（Cookie など）と、
+   * 落としたファイルを置く。ふつうのブラウザのプロファイルと同じで、パスワードは持たない
+   */
+  browserDir: resolveAbsolute(
+    process.env.BROWSER_DIR ?? path.join(_configDir, "browser")
+  ),
+
+  /** 画面の中のブラウザに使う Chromium */
+  browserExecutable: process.env.BROWSER_EXECUTABLE ?? "/usr/bin/chromium",
+
   /** スクリーンショットの出力先ディレクトリ */
   screenshotDir: resolveAbsolute(
     process.env.SCREENSHOT_DIR ??

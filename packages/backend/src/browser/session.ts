@@ -1,0 +1,484 @@
+// =============================================================================
+// 画面の中のブラウザ（サーバーで Chromium を動かし、絵を送って操作を受け取る）
+//
+// アセットは BOOTH などから落とすことが多い。手元の端末で落としてからサーバーへ
+// 上げ直すのは手間なので、サーバー側のブラウザでログインして、落としたものが
+// 最初からサーバーにある形にする。
+//
+// - Chromium は DevTools の口（CDP）で動かす。Node 22 の WebSocket をそのまま使う
+// - 絵は Page.startScreencast の JPEG。最新の1枚だけ持ち、画面は1枚ずつ取りに来る
+//   （EventSource で流すとブラウザの同時接続6本を食う。jobs.ts の watchJob と同じ理由）
+// - ログインしたままの状態はプロファイル（config.browserDir/profile）に残る。
+//   **パスワードはこちらで持たない**（入力は画面から Chromium に渡すだけ）
+// - アドレス欄から開けるのは http / https だけ（file: でサーバーのファイルを覗かせない）
+// =============================================================================
+
+import { spawn, type ChildProcess } from "child_process";
+import fs from "fs";
+import path from "path";
+import { config } from "../config.js";
+import { reportLog } from "../logs/bus.js";
+
+type Listener = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
+
+/** DevTools の口。1本の WebSocket に、ブラウザ全体と各ページの命令を相乗りさせる */
+class Cdp {
+  private nextId = 1;
+  private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  private listeners: Listener[] = [];
+
+  constructor(private ws: WebSocket) {
+    ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data)) as {
+        id?: number;
+        result?: unknown;
+        error?: { message: string };
+        method?: string;
+        params?: Record<string, unknown>;
+        sessionId?: string;
+      };
+      if (msg.id !== undefined) {
+        const p = this.pending.get(msg.id);
+        if (!p) return;
+        this.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.error.message));
+        else p.resolve(msg.result);
+        return;
+      }
+      if (msg.method) for (const l of this.listeners) l(msg.method, msg.params ?? {}, msg.sessionId);
+    });
+    ws.addEventListener("close", () => {
+      for (const p of this.pending.values()) p.reject(new Error("browser connection closed"));
+      this.pending.clear();
+    });
+  }
+
+  send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+
+  on(l: Listener) {
+    this.listeners.push(l);
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+export type BrowserDownload = {
+  name: string;
+  /** 落としている途中か、落とし終えたか */
+  state: "inProgress" | "completed" | "canceled";
+  receivedBytes: number;
+  totalBytes: number;
+  url?: string;
+};
+
+export type BrowserFrame = { seq: number; jpeg: Buffer; width: number; height: number };
+
+export type BrowserInputEvent =
+  | { type: "mouseDown" | "mouseUp" | "mouseMove"; x: number; y: number; button?: "left" | "right" | "middle"; clickCount?: number }
+  | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number }
+  | { type: "text"; text: string }
+  | { type: "key"; key: string; ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean };
+
+/** 文字にならないキー（文字は "text" で入れる。日本語の変換結果もそれで入る） */
+const KEYS: Record<string, { code: string; vk: number; text?: string }> = {
+  Enter: { code: "Enter", vk: 13, text: "\r" },
+  Backspace: { code: "Backspace", vk: 8 },
+  Tab: { code: "Tab", vk: 9 },
+  Escape: { code: "Escape", vk: 27 },
+  Delete: { code: "Delete", vk: 46 },
+  ArrowLeft: { code: "ArrowLeft", vk: 37 },
+  ArrowUp: { code: "ArrowUp", vk: 38 },
+  ArrowRight: { code: "ArrowRight", vk: 39 },
+  ArrowDown: { code: "ArrowDown", vk: 40 },
+  Home: { code: "Home", vk: 36 },
+  End: { code: "End", vk: 35 },
+  PageUp: { code: "PageUp", vk: 33 },
+  PageDown: { code: "PageDown", vk: 34 },
+};
+
+/** Ctrl / ⌘ と組み合わせたときに効かせる編集の命令（headless ではキーだけでは動かない） */
+const EDIT_COMMANDS: Record<string, string> = { a: "selectAll", c: "copy", x: "cut", z: "undo", y: "redo" };
+
+export function profileDir() {
+  return path.join(config.browserDir, "profile");
+}
+
+export function downloadsDir() {
+  return path.join(config.browserDir, "downloads");
+}
+
+class BrowserSession {
+  private proc: ChildProcess | null = null;
+  private cdp: Cdp | null = null;
+  private starting: Promise<void> | null = null;
+  /** 今操作しているページ（新しいタブ・ポップアップが開いたらそちらへ移る） */
+  private targetId: string | null = null;
+  private sessionId: string | null = null;
+  private frame: BrowserFrame | null = null;
+  private frameWaiters: (() => void)[] = [];
+  private viewport = { width: 1280, height: 800 };
+  url = "";
+  title = "";
+  private downloads = new Map<string, BrowserDownload>();
+  private pages: string[] = [];
+
+  get running() {
+    return this.cdp !== null;
+  }
+
+  start(): Promise<void> {
+    if (this.cdp) return Promise.resolve();
+    if (!this.starting) {
+      this.starting = this.launch().finally(() => {
+        this.starting = null;
+      });
+    }
+    return this.starting;
+  }
+
+  private async launch() {
+    fs.mkdirSync(profileDir(), { recursive: true });
+    fs.mkdirSync(downloadsDir(), { recursive: true });
+    // 前回落ちたときのロックが残っていると起動を断られる
+    for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+      fs.rmSync(path.join(profileDir(), f), { force: true });
+    }
+    const proc = spawn(
+      config.browserExecutable,
+      [
+        "--headless=new",
+        // ★新しいプロファイルは Cookie を暗号化する鍵を OS のキーリングに取りに行き、鍵が開くまで
+        //   通信を止める（画面の無いサーバーでは開かないので、どのページも読み込み終わらなかった）。
+        //   キーリングを使わず、プロファイルの中に保存する
+        "--password-store=basic",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${profileDir()}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-features=Translate",
+        "--lang=ja-JP",
+        `--window-size=${this.viewport.width},${this.viewport.height}`,
+        "about:blank",
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] },
+    );
+    this.proc = proc;
+    proc.on("exit", (code) => {
+      reportLog("system", `[Browser] Chromium exited (${code})`);
+      if (this.proc === proc) this.reset();
+    });
+    const wsUrl = await new Promise<string>((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(() => reject(new Error("Chromium did not start (no DevTools address)")), 20000);
+      proc.stderr!.on("data", (d: Buffer) => {
+        buf += d.toString();
+        const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]);
+        }
+      });
+      proc.on("error", (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+    });
+    const ws = new WebSocket(wsUrl);
+    await new Promise<void>((resolve, reject) => {
+      ws.addEventListener("open", () => resolve(), { once: true });
+      ws.addEventListener("error", () => reject(new Error("could not connect to Chromium")), { once: true });
+    });
+    const cdp = new Cdp(ws);
+    cdp.on((method, params, sessionId) => this.onEvent(method, params, sessionId));
+    this.cdp = cdp;
+
+    await cdp.send("Browser.setDownloadBehavior", {
+      behavior: "allow",
+      downloadPath: downloadsDir(),
+      eventsEnabled: true,
+    });
+    await cdp.send("Target.setDiscoverTargets", { discover: true });
+    const { targetInfos } = await cdp.send<{ targetInfos: { targetId: string; type: string }[] }>("Target.getTargets");
+    this.pages = targetInfos.filter((t) => t.type === "page").map((t) => t.targetId);
+    const first = this.pages[0] ?? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId;
+    await this.attach(first);
+    reportLog("system", "[Browser] started");
+  }
+
+  private reset() {
+    this.cdp = null;
+    this.proc = null;
+    this.targetId = null;
+    this.sessionId = null;
+    this.pages = [];
+  }
+
+  async stop() {
+    const proc = this.proc;
+    this.cdp?.close();
+    this.reset();
+    proc?.kill("SIGTERM");
+  }
+
+  /** そのページを操作の対象にし、絵を送らせる */
+  private async attach(targetId: string) {
+    const cdp = this.cdp!;
+    const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+    this.targetId = targetId;
+    this.sessionId = sessionId;
+    await cdp.send("Page.enable", {}, sessionId);
+    await this.applyViewport();
+    await cdp.send(
+      "Page.startScreencast",
+      { format: "jpeg", quality: 70, maxWidth: this.viewport.width, maxHeight: this.viewport.height, everyNthFrame: 1 },
+      sessionId,
+    );
+    await cdp.send("Target.activateTarget", { targetId }).catch(() => {});
+    const info = await cdp.send<{ targetInfo: { url: string; title: string } }>("Target.getTargetInfo", { targetId });
+    this.url = info.targetInfo.url;
+    this.title = info.targetInfo.title;
+  }
+
+  private async applyViewport() {
+    if (!this.cdp || !this.sessionId) return;
+    await this.cdp.send(
+      "Emulation.setDeviceMetricsOverride",
+      { width: this.viewport.width, height: this.viewport.height, deviceScaleFactor: 1, mobile: false },
+      this.sessionId,
+    );
+  }
+
+  private onEvent(method: string, params: Record<string, unknown>, sessionId?: string) {
+    switch (method) {
+      case "Page.screencastFrame": {
+        if (sessionId !== this.sessionId) return;
+        const meta = params.metadata as { deviceWidth: number; deviceHeight: number };
+        this.frame = {
+          seq: (this.frame?.seq ?? 0) + 1,
+          jpeg: Buffer.from(String(params.data), "base64"),
+          width: Math.round(meta.deviceWidth),
+          height: Math.round(meta.deviceHeight),
+        };
+        void this.cdp?.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => {});
+        const w = this.frameWaiters;
+        this.frameWaiters = [];
+        for (const f of w) f();
+        return;
+      }
+      case "Target.targetCreated": {
+        const info = params.targetInfo as { targetId: string; type: string };
+        if (info.type !== "page" || this.pages.includes(info.targetId)) return;
+        this.pages.push(info.targetId);
+        // 新しいタブ・ポップアップ（ログインの窓など）は、ふつうのブラウザと同じくそちらへ移る
+        if (this.cdp && this.targetId) void this.attach(info.targetId).catch(() => {});
+        return;
+      }
+      case "Target.targetDestroyed": {
+        const id = String(params.targetId);
+        this.pages = this.pages.filter((p) => p !== id);
+        if (id === this.targetId) {
+          this.targetId = null;
+          this.sessionId = null;
+          const back = this.pages[this.pages.length - 1];
+          if (back && this.cdp) void this.attach(back).catch(() => {});
+        }
+        return;
+      }
+      case "Page.loadEventFired": {
+        // 題は読み込み終わってから決まる（targetInfoChanged が来ないことがある）
+        if (sessionId !== this.sessionId || !this.cdp || !this.targetId) return;
+        const targetId = this.targetId;
+        void this.cdp
+          .send<{ targetInfo: { url: string; title: string } }>("Target.getTargetInfo", { targetId })
+          .then((r) => {
+            if (this.targetId !== targetId) return;
+            this.url = r.targetInfo.url;
+            this.title = r.targetInfo.title;
+          })
+          .catch(() => {});
+        return;
+      }
+      case "Target.targetInfoChanged": {
+        const info = params.targetInfo as { targetId: string; url: string; title: string };
+        if (info.targetId !== this.targetId) return;
+        this.url = info.url;
+        this.title = info.title;
+        return;
+      }
+      case "Browser.downloadWillBegin": {
+        const guid = String(params.guid);
+        this.downloads.set(guid, {
+          name: path.basename(String(params.suggestedFilename)),
+          state: "inProgress",
+          receivedBytes: 0,
+          totalBytes: 0,
+          url: String(params.url),
+        });
+        reportLog("system", `[Browser] download started: ${params.suggestedFilename}`);
+        return;
+      }
+      case "Browser.downloadProgress": {
+        const d = this.downloads.get(String(params.guid));
+        if (!d) return;
+        d.receivedBytes = Number(params.receivedBytes);
+        d.totalBytes = Number(params.totalBytes);
+        d.state = params.state as BrowserDownload["state"];
+        if (d.state !== "inProgress") reportLog("system", `[Browser] download ${d.state}: ${d.name}`);
+        return;
+      }
+    }
+  }
+
+  /** 次の絵を待つ（after より新しい絵が来るか、timeoutMs 経つまで） */
+  async nextFrame(after: number, timeoutMs: number): Promise<BrowserFrame | null> {
+    if (this.frame && this.frame.seq > after) return this.frame;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      this.frameWaiters.push(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    return this.frame;
+  }
+
+  async navigate(raw: string) {
+    let url = raw.trim();
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+      // 空白を含む・点が無いものは検索として扱う（アドレス欄の慣習）
+      url = /\s/.test(url) || !url.includes(".")
+        ? `https://www.google.com/search?q=${encodeURIComponent(url)}`
+        : `https://${url}`;
+    }
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      throw new BrowserUrlError(u.protocol);
+    }
+    await this.page("Page.navigate", { url: u.toString() });
+  }
+
+  async history(delta: -1 | 1) {
+    const h = await this.page<{ currentIndex: number; entries: { id: number }[] }>("Page.getNavigationHistory");
+    const entry = h.entries[h.currentIndex + delta];
+    if (entry) await this.page("Page.navigateToHistoryEntry", { entryId: entry.id });
+  }
+
+  async reload() {
+    await this.page("Page.reload");
+  }
+
+  async resize(width: number, height: number) {
+    const w = Math.max(320, Math.min(2560, Math.round(width)));
+    const h = Math.max(240, Math.min(1600, Math.round(height)));
+    if (w === this.viewport.width && h === this.viewport.height) return;
+    this.viewport = { width: w, height: h };
+    await this.applyViewport();
+    // 絵の大きさの上限も合わせ直す（そのままだと古い大きさで縮められる）
+    if (this.sessionId) {
+      await this.page("Page.stopScreencast");
+      await this.page("Page.startScreencast", { format: "jpeg", quality: 70, maxWidth: w, maxHeight: h, everyNthFrame: 1 });
+    }
+  }
+
+  async input(events: BrowserInputEvent[]) {
+    for (const e of events) {
+      switch (e.type) {
+        case "mouseDown":
+        case "mouseUp":
+        case "mouseMove": {
+          const button = e.type === "mouseMove" ? "none" : (e.button ?? "left");
+          await this.page("Input.dispatchMouseEvent", {
+            type: e.type === "mouseDown" ? "mousePressed" : e.type === "mouseUp" ? "mouseReleased" : "mouseMoved",
+            x: e.x,
+            y: e.y,
+            button,
+            buttons: e.type === "mouseDown" ? 1 : 0,
+            clickCount: e.type === "mouseMove" ? 0 : (e.clickCount ?? 1),
+          });
+          break;
+        }
+        case "wheel":
+          await this.page("Input.dispatchMouseEvent", {
+            type: "mouseWheel",
+            x: e.x,
+            y: e.y,
+            deltaX: e.deltaX,
+            deltaY: e.deltaY,
+          });
+          break;
+        case "text":
+          if (e.text) await this.page("Input.insertText", { text: e.text });
+          break;
+        case "key": {
+          const modifiers = (e.alt ? 1 : 0) | (e.ctrl ? 2 : 0) | (e.meta ? 4 : 0) | (e.shift ? 8 : 0);
+          const special = KEYS[e.key];
+          const lower = e.key.length === 1 ? e.key.toLowerCase() : "";
+          const command = (e.ctrl || e.meta) && lower ? EDIT_COMMANDS[lower] : undefined;
+          const base = special
+            ? { key: e.key, code: special.code, windowsVirtualKeyCode: special.vk }
+            : { key: e.key, code: lower ? `Key${lower.toUpperCase()}` : e.key, windowsVirtualKeyCode: lower ? lower.toUpperCase().charCodeAt(0) : 0 };
+          await this.page("Input.dispatchKeyEvent", {
+            type: special?.text ? "keyDown" : "rawKeyDown",
+            modifiers,
+            ...base,
+            ...(special?.text ? { text: special.text, unmodifiedText: special.text } : {}),
+            ...(command ? { commands: [command] } : {}),
+          });
+          await this.page("Input.dispatchKeyEvent", { type: "keyUp", modifiers, ...base });
+          break;
+        }
+      }
+    }
+  }
+
+  /** 落としたもの（途中のものを含む）。落とし終えたものはフォルダの中身から作る */
+  listDownloads(): BrowserDownload[] {
+    const inProgress = [...this.downloads.values()].filter((d) => d.state === "inProgress");
+    let files: BrowserDownload[] = [];
+    try {
+      files = fs
+        .readdirSync(downloadsDir(), { withFileTypes: true })
+        .filter((e) => e.isFile() && !e.name.endsWith(".crdownload"))
+        .map((e) => {
+          const st = fs.statSync(path.join(downloadsDir(), e.name));
+          return { name: e.name, state: "completed" as const, receivedBytes: st.size, totalBytes: st.size, mtime: st.mtimeMs };
+        })
+        .sort((a, b) => b.mtime - a.mtime)
+        .map(({ mtime: _mtime, ...d }) => d);
+    } catch {
+      // まだ一度も落としていない
+    }
+    return [...inProgress, ...files.filter((f) => !inProgress.some((d) => d.name === f.name))];
+  }
+
+  private page<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    if (!this.cdp || !this.sessionId) throw new BrowserNotRunningError();
+    return this.cdp.send<T>(method, params, this.sessionId);
+  }
+}
+
+export class BrowserNotRunningError extends Error {
+  constructor() {
+    super("The browser is not running");
+  }
+}
+
+export class BrowserUrlError extends Error {
+  constructor(public protocol: string) {
+    super(`Only http and https can be opened (${protocol})`);
+  }
+}
+
+export const browserSession = new BrowserSession();
+
+process.on("exit", () => {
+  void browserSession.stop();
+});
