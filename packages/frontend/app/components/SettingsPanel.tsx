@@ -17,6 +17,7 @@ import {
   type PreviewControlScheme,
 } from "@/lib/previewControls";
 import { applyThemeChoice, readThemeChoice, type ThemeChoice } from "@/lib/theme";
+import { PALETTES, PALETTE_SWATCHES, applyPalette, readPalette, type Palette } from "@/lib/palette";
 import type { LocaleChoice } from "@/lib/i18n/locale";
 import { hasKey, type MessageKey } from "@/lib/i18n";
 import { useLocale } from "../context/LocaleContext";
@@ -58,6 +59,7 @@ export function SettingsPanel() {
   const [newUrl, setNewUrl] = useState("");
   const [newName, setNewName] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>("system");
+  const [palette, setPalette] = useState<Palette>("linear");
   const [controls, setControls] = useState<PreviewControlScheme>("simple");
   const [previewMode, setPreviewMode] = useState<PreviewMode>("stream");
   /** 追加・解除が失敗した理由。ログ行はログパネルに寄せたが、これは残す */
@@ -88,9 +90,15 @@ export function SettingsPanel() {
     // 食い違うので、マウント後に読む
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTheme(readThemeChoice());
+    setPalette(readPalette());
     setControls(readControlScheme());
     setPreviewMode(readPreviewMode());
   }, []);
+
+  const choosePalette = (p: Palette) => {
+    setPalette(p);
+    applyPalette(p);
+  };
 
   const chooseTheme = (choice: ThemeChoice) => {
     setTheme(choice);
@@ -261,6 +269,20 @@ export function SettingsPanel() {
                 onChange={() => chooseTheme(c)}
               />
               {t(`theme.${c}` as MessageKey)}
+            </label>
+          ))}
+        </div>
+        <h3 className={styles.settingsSubheading}>{t("settings.palette.heading")}</h3>
+        <div className={styles.paletteChoices}>
+          {PALETTES.map((p) => (
+            <label key={p} className={styles.paletteChoice}>
+              <input type="radio" name="palette" checked={palette === p} onChange={() => choosePalette(p)} />
+              <span className={styles.paletteSwatches} aria-hidden>
+                {[...PALETTE_SWATCHES[p].dark, ...PALETTE_SWATCHES[p].light].map((c, i) => (
+                  <span key={i} style={{ background: c }} />
+                ))}
+              </span>
+              {t(`palette.${p}` as MessageKey)}
             </label>
           ))}
         </div>

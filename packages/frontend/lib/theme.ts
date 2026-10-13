@@ -6,6 +6,8 @@
  * （2026-08-12のQ5-b）。backendには持たせない。
  */
 
+import { PALETTE_INIT_SNIPPET } from "./palette";
+
 export type ThemeChoice = "system" | "light" | "dark";
 /** 実際に当たっている配色（"system" を解決したもの） */
 export type ResolvedTheme = "light" | "dark";
@@ -32,7 +34,7 @@ export function isThemeChoice(v: unknown): v is ThemeChoice {
  */
 export const THEME_INIT_SCRIPT = `(function(){try{var k=${JSON.stringify(
   THEME_STORAGE_KEY
-)};var t=localStorage.getItem(k);if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+)};var t=localStorage.getItem(k);if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"}document.documentElement.setAttribute("data-theme",t)}catch(e){}${PALETTE_INIT_SNIPPET}})()`;
 
 /** 端末の設定（"system" のときに当たる配色） */
 export function systemTheme(): ResolvedTheme {

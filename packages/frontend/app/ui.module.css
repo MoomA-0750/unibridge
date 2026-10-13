@@ -4057,3 +4057,38 @@
 .inspectorHead .inspectorMinorButton {
   min-height: 26px;
 }
+
+/* 設定: 配色の選択。見本はダーク4色・ライト4色 */
+.settingsSubheading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 8px 0 0;
+}
+
+.paletteChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 12px;
+}
+
+.paletteChoice {
+  composes: settingsChoice;
+}
+
+.paletteSwatches {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.paletteSwatches > span {
+  width: 10px;
+  height: 18px;
+}
+
+.paletteSwatches > span:nth-child(4) {
+  margin-right: 2px;
+}

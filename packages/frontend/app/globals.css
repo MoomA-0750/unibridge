@@ -88,6 +88,253 @@
   color-scheme: light;
 }
 
+
+/* ---------------------------------------------------------------------------
+   配色の選び直し（設定の「配色」。`<html data-palette>`、`lib/palette.ts`）
+
+   既定（属性なし・linear）は上の :root の組。ここは**上書きだけ**を置く。
+   ダークは `[data-palette]`、ライトは `[data-palette][data-theme="light"]` で、
+   ライト側の方が詳細度が高いので、ライトでダークの組が勝つことはない
+--------------------------------------------------------------------------- */
+
+:root[data-palette="unibridge"] {
+  --background: #14161a;
+  --panel: #1b1e24;
+  --raised: #232730;
+  --foreground: #e6e8ec;
+  --muted: #949cab;
+  --border: #333944;
+  --border-strong: #454d5a;
+  --accent: #4a9eff;
+  --accent-fg: #06121f;
+  --hover: rgb(255 255 255 / 0.06);
+  --danger: #ff6b6b;
+  --ok: #5fd68a;
+  --warn: #d4a017;
+  --radius: 8px;
+}
+
+:root[data-palette="unibridge"][data-theme="light"] {
+  --background: #eceef2;
+  --panel: #ffffff;
+  --raised: #f2f4f7;
+  --foreground: #1b1f27;
+  --muted: #59616f;
+  --border: #d6dae2;
+  --border-strong: #b4bcc9;
+  --accent: #0b6bcb;
+  --accent-fg: #ffffff;
+  --hover: rgb(0 0 0 / 0.05);
+  --danger: #b4232b;
+  --ok: #1a7a45;
+  --warn: #8a6100;
+  --radius: 8px;
+}
+
+:root[data-palette="geist"] {
+  --background: #000000;
+  --panel: #0a0a0a;
+  --raised: #1a1a1a;
+  --foreground: #ededed;
+  --muted: #a1a1a1;
+  --border: #1f1f1f;
+  --border-strong: #2e2e2e;
+  --accent: #0070f3;
+  --accent-fg: #ffffff;
+  --hover: rgb(255 255 255 / 0.06);
+  --danger: #ff6166;
+  --ok: #45c46b;
+  --warn: #f5a524;
+  --radius: 6px;
+}
+
+:root[data-palette="geist"][data-theme="light"] {
+  --background: #fafafa;
+  --panel: #ffffff;
+  --raised: #f2f2f2;
+  --foreground: #171717;
+  --muted: #666666;
+  --border: #ebebeb;
+  --border-strong: #d4d4d4;
+  --accent: #0070f3;
+  --accent-fg: #ffffff;
+  --hover: rgb(0 0 0 / 0.04);
+  --danger: #da2f35;
+  --ok: #297a3a;
+  --warn: #a35200;
+  --radius: 6px;
+}
+
+:root[data-palette="shadcn"] {
+  --background: #09090b;
+  --panel: #09090b;
+  --raised: #18181b;
+  --foreground: #fafafa;
+  --muted: #a1a1aa;
+  --border: #27272a;
+  --border-strong: #3f3f46;
+  --accent: #fafafa;
+  --accent-fg: #18181b;
+  --hover: rgb(255 255 255 / 0.05);
+  --danger: #ef4444;
+  --ok: #22c55e;
+  --warn: #eab308;
+  --radius: 8px;
+}
+
+:root[data-palette="shadcn"][data-theme="light"] {
+  --background: #f4f4f5;
+  --panel: #ffffff;
+  --raised: #f4f4f5;
+  --foreground: #09090b;
+  --muted: #71717a;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --accent: #18181b;
+  --accent-fg: #fafafa;
+  --hover: rgb(0 0 0 / 0.04);
+  --danger: #dc2626;
+  --ok: #16a34a;
+  --warn: #ca8a04;
+  --radius: 8px;
+}
+
+:root[data-palette="github"] {
+  --background: #010409;
+  --panel: #0d1117;
+  --raised: #161b22;
+  --foreground: #e6edf3;
+  --muted: #7d8590;
+  --border: #30363d;
+  --border-strong: #484f58;
+  --accent: #2f81f7;
+  --accent-fg: #ffffff;
+  --hover: rgb(177 186 196 / 0.12);
+  --danger: #f85149;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --radius: 6px;
+}
+
+:root[data-palette="github"][data-theme="light"] {
+  --background: #f6f8fa;
+  --panel: #ffffff;
+  --raised: #f6f8fa;
+  --foreground: #1f2328;
+  --muted: #656d76;
+  --border: #d0d7de;
+  --border-strong: #afb8c1;
+  --accent: #0969da;
+  --accent-fg: #ffffff;
+  --hover: rgb(208 215 222 / 0.32);
+  --danger: #cf222e;
+  --ok: #1a7f37;
+  --warn: #9a6700;
+  --radius: 6px;
+}
+
+:root[data-palette="catppuccin"] {
+  --background: #11111b;
+  --panel: #1e1e2e;
+  --raised: #313244;
+  --foreground: #cdd6f4;
+  --muted: #a6adc8;
+  --border: #313244;
+  --border-strong: #45475a;
+  --accent: #89b4fa;
+  --accent-fg: #11111b;
+  --hover: rgb(205 214 244 / 0.06);
+  --danger: #f38ba8;
+  --ok: #a6e3a1;
+  --warn: #f9e2af;
+  --radius: 10px;
+}
+
+:root[data-palette="catppuccin"][data-theme="light"] {
+  --background: #dce0e8;
+  --panel: #eff1f5;
+  --raised: #e6e9ef;
+  --foreground: #4c4f69;
+  --muted: #6c6f85;
+  --border: #ccd0da;
+  --border-strong: #bcc0cc;
+  --accent: #1e66f5;
+  --accent-fg: #ffffff;
+  --hover: rgb(76 79 105 / 0.06);
+  --danger: #d20f39;
+  --ok: #40a02b;
+  --warn: #df8e1d;
+  --radius: 10px;
+}
+
+:root[data-palette="nord"] {
+  --background: #242933;
+  --panel: #2e3440;
+  --raised: #3b4252;
+  --foreground: #eceff4;
+  --muted: #a3abb9;
+  --border: #3b4252;
+  --border-strong: #4c566a;
+  --accent: #88c0d0;
+  --accent-fg: #2e3440;
+  --hover: rgb(236 239 244 / 0.06);
+  --danger: #bf616a;
+  --ok: #a3be8c;
+  --warn: #ebcb8b;
+  --radius: 8px;
+}
+
+:root[data-palette="nord"][data-theme="light"] {
+  --background: #e5e9f0;
+  --panel: #eceff4;
+  --raised: #e5e9f0;
+  --foreground: #2e3440;
+  --muted: #4c566a;
+  --border: #d8dee9;
+  --border-strong: #c2c9d6;
+  --accent: #5e81ac;
+  --accent-fg: #ffffff;
+  --hover: rgb(46 52 64 / 0.05);
+  --danger: #bf616a;
+  --ok: #5f8a4a;
+  --warn: #a37b1f;
+  --radius: 8px;
+}
+
+:root[data-palette="rosepine"] {
+  --background: #191724;
+  --panel: #1f1d2e;
+  --raised: #26233a;
+  --foreground: #e0def4;
+  --muted: #908caa;
+  --border: #26233a;
+  --border-strong: #403d52;
+  --accent: #c4a7e7;
+  --accent-fg: #191724;
+  --hover: rgb(224 222 244 / 0.06);
+  --danger: #eb6f92;
+  --ok: #9ccfd8;
+  --warn: #f6c177;
+  --radius: 8px;
+}
+
+:root[data-palette="rosepine"][data-theme="light"] {
+  --background: #faf4ed;
+  --panel: #fffaf3;
+  --raised: #f2e9e1;
+  --foreground: #575279;
+  --muted: #797593;
+  --border: #dfdad9;
+  --border-strong: #cecacd;
+  --accent: #907aa9;
+  --accent-fg: #fffaf3;
+  --hover: rgb(87 82 121 / 0.05);
+  --danger: #b4637a;
+  --ok: #286983;
+  --warn: #ea9d34;
+  --radius: 8px;
+}
+
 /* ---------------------------------------------------------------------------
    dockviewの配色を上のトークンに載せ替える
 

@@ -322,6 +322,15 @@ export const ja = {
   "theme.system": "端末に合わせる",
   "theme.light": "ライト",
   "theme.dark": "ダーク",
+  "settings.palette.heading": "配色",
+  "palette.linear": "Linear",
+  "palette.geist": "Geist",
+  "palette.shadcn": "shadcn",
+  "palette.github": "GitHub",
+  "palette.catppuccin": "Catppuccin",
+  "palette.nord": "Nord",
+  "palette.rosepine": "Rosé Pine",
+  "palette.unibridge": "以前の配色",
   "settings.device_only":
     "この端末（このブラウザ）にだけ保存されます。スマホとPCで別々に選べます。",
 

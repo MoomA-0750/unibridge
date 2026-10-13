@@ -304,6 +304,15 @@ export const en: Record<keyof typeof ja, string> = {
   "theme.system": "Match device",
   "theme.light": "Light",
   "theme.dark": "Dark",
+  "settings.palette.heading": "Colors",
+  "palette.linear": "Linear",
+  "palette.geist": "Geist",
+  "palette.shadcn": "shadcn",
+  "palette.github": "GitHub",
+  "palette.catppuccin": "Catppuccin",
+  "palette.nord": "Nord",
+  "palette.rosepine": "Rosé Pine",
+  "palette.unibridge": "Previous colors",
   "settings.device_only":
     "Saved on this device (this browser) only. You can choose differently on your phone and your PC.",
 
