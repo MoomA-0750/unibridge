@@ -116,7 +116,7 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
         >
           <label className={styles.uploadField}>
             {t("login.username")}
-            <input
+            <input className={styles.field}
               type="text"
               autoComplete="username"
               value={username}
@@ -125,7 +125,7 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
           </label>
           <label className={styles.uploadField}>
             {t("login.password")}
-            <input
+            <input className={styles.field}
               type="password"
               autoComplete="current-password"
               value={password}
@@ -156,7 +156,7 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
         >
           <label className={styles.uploadField}>
             {status.codeType === "email" ? t("login.code_email") : t("login.code_totp")}
-            <input
+            <input className={styles.field}
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"

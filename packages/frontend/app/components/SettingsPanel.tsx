@@ -70,7 +70,7 @@ export function SettingsPanel() {
   const [newName, setNewName] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>("system");
   const [palette, setPalette] = useState<Palette>("linear");
-  const [shape, setShape] = useState<Shape>("flat");
+  const [shape, setShape] = useState<Shape>("islands");
   const [controls, setControls] = useState<PreviewControlScheme>("simple");
   const [previewMode, setPreviewMode] = useState<PreviewMode>("stream");
   /** 追加・解除が失敗した理由。ログ行はログパネルに寄せたが、これは残す */
@@ -239,14 +239,14 @@ export function SettingsPanel() {
 
         {registries?.vrcgetAvailable && (
           <div className={styles.settingsAddForm}>
-            <input
+            <input className={styles.field}
               type="url"
               placeholder={t("settings.vpm.url_placeholder")}
               value={newUrl}
               onChange={(e) => setNewUrl(e.target.value)}
               disabled={busy}
             />
-            <input
+            <input className={styles.field}
               type="text"
               placeholder={t("settings.vpm.name_placeholder")}
               value={newName}

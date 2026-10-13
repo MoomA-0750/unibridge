@@ -190,7 +190,7 @@ export function VpmCatalog({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <select value={registryUrl} onChange={(e) => setRegistryUrl(e.target.value)}>
+        <select className={styles.field} value={registryUrl} onChange={(e) => setRegistryUrl(e.target.value)}>
           <option value={ALL_REGISTRIES}>{t("vpm.catalog.all_registries")}</option>
           {registries.map((r) => (
             <option key={r.url} value={r.url}>

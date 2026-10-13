@@ -66,20 +66,22 @@ export function applyPalette(p: Palette): void {
 
 /**
  * 形（ボタン・タブ・パネルの形）。配色とは別に選ぶ。
- * flat が既定（属性なし）。islands はパネルを角丸の島にしてすき間で区切る（JetBrains の Islands）
+ * islands（既定）はパネルを角丸の島にしてすき間で区切る（JetBrains の Islands）。
+ * flat は線で区切る以前の形。ボタンや欄の形（shadcn / Radix）はどちらでも同じ
+ * どちらも `<html data-shape>` に必ず立てる（CSS が属性で分かれる）
  */
-export const SHAPES = ["flat", "islands"] as const;
+export const SHAPES = ["islands", "flat"] as const;
 export type Shape = (typeof SHAPES)[number];
-export const DEFAULT_SHAPE: Shape = "flat";
+export const DEFAULT_SHAPE: Shape = "islands";
 export const SHAPE_STORAGE_KEY = "unibridge-shape";
 
 export function isShape(v: unknown): v is Shape {
   return typeof v === "string" && (SHAPES as readonly string[]).includes(v);
 }
 
-export const SHAPE_INIT_SNIPPET = `try{var s=localStorage.getItem(${JSON.stringify(
+export const SHAPE_INIT_SNIPPET = `var s=${JSON.stringify(DEFAULT_SHAPE)};try{var v=localStorage.getItem(${JSON.stringify(
   SHAPE_STORAGE_KEY,
-)});if(s&&${JSON.stringify(SHAPES)}.indexOf(s)>0)document.documentElement.setAttribute("data-shape",s)}catch(e){}`;
+)});if(v&&${JSON.stringify(SHAPES)}.indexOf(v)>=0)s=v}catch(e){}document.documentElement.setAttribute("data-shape",s);`;
 
 export function readShape(): Shape {
   try {
@@ -91,9 +93,7 @@ export function readShape(): Shape {
 }
 
 export function applyShape(s: Shape): void {
-  const el = document.documentElement;
-  if (s === DEFAULT_SHAPE) el.removeAttribute("data-shape");
-  else el.setAttribute("data-shape", s);
+  document.documentElement.setAttribute("data-shape", s);
   try {
     if (s === DEFAULT_SHAPE) localStorage.removeItem(SHAPE_STORAGE_KEY);
     else localStorage.setItem(SHAPE_STORAGE_KEY, s);

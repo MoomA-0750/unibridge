@@ -791,6 +791,7 @@ export function PreviewPanel() {
         {moved && (
           <button
             type="button"
+            className={styles.button}
             onClick={() => {
               // 視点を捨てると、次の1枚でUnityが自動フレーミングし直す
               commitPose(null);
@@ -803,6 +804,7 @@ export function PreviewPanel() {
         {selectedNode && dumpedScenePath && (
           <button
             type="button"
+            className={styles.button}
             disabled={focusing}
             onClick={() => focusOn({ id: selectedNode.id, name: selectedNode.name })}
           >

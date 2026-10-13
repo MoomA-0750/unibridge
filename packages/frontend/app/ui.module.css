@@ -1,4 +1,157 @@
 /* ---------------------------------------------------------------------------
+   部品の形（ボタン・切り替え・入力欄）。**形の定義はここだけ。**
+
+   画面ごとのクラス（uploadButton / inspectorMinorButton / segTabs など）は、ここを
+   `composes` して並べ方（幅・余白）だけを足す。色・線・角丸・影を画面ごとに書くと、
+   同じ種類の部品が画面ごとに違う形になる（実際に6通りあった）。
+   形は shadcn / Radix に寄せている: 透明な面に細い線と控えめな影、主ボタンは差し色、
+   切り替えは溝の中で選んだものだけが浮くつまみ式、入力欄はフォーカスで外側に輪
+--------------------------------------------------------------------------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--foreground);
+  /* shadcn の outline と同じく面はパネルの色（Scene の絵の上に置いても沈まない） */
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow-xs);
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.button:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 入り切りのボタンの「入」（見た目で分からないと、今どちらなのか分からない） */
+.button[aria-pressed="true"],
+.button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.buttonSm {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.buttonPrimary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+.buttonPrimary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+}
+
+.buttonDanger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.seg {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  background: var(--seg-track);
+  border-radius: 8px;
+}
+
+.segItem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+}
+
+.segItem:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.segItem:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.segItemOn {
+  color: var(--foreground);
+  background: var(--seg-thumb);
+  box-shadow: var(--shadow-xs);
+}
+
+/* 入力欄。文字・数値・検索・選択式・複数行のどれもこれを付ける（親から当てない） */
+.field {
+  min-height: 32px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--foreground);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.field:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.field:disabled {
+  opacity: 0.6;
+}
+
+/* 選択式の欄は、OS の見た目（暗い面のまま白い一覧）を避けて面の色を合わせる */
+.field option {
+  background: var(--panel);
+  color: var(--foreground);
+}
+
+.fieldSm {
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------------------
    アプリ全体のシェル
    Phase 1では「パネルを並べられる」ことだけを満たす最小のグリッド。
    タイリングライブラリ導入時にこのレイアウトを差し替える。
@@ -371,25 +524,8 @@
 }
 
 .layoutMenuSmallButton {
+  composes: button buttonSm;
   flex: 0 0 auto;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  padding: 4px 8px;
-}
-
-.layoutMenuSmallButton:hover:not(:disabled) {
-  color: var(--foreground);
-  border-color: var(--border-strong);
-}
-
-.layoutMenuSmallButton:disabled {
-  cursor: default;
-  opacity: 0.5;
 }
 
 .layoutMenuForm {
@@ -401,15 +537,9 @@
 }
 
 .layoutMenuInput {
+  composes: field;
   flex: 1 1 auto;
   min-width: 0;
-  background: var(--raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
-  padding: 6px 8px;
 }
 
 .layoutMenuMessage {
@@ -545,22 +675,7 @@
 }
 
 .uploadButton {
-  background: var(--raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  padding: 6px 12px;
-  cursor: pointer;
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-/* ライトでは面がほぼ白一色になり、押せる場所が見た目で分からなくなるため
-   ホバーを付ける。--hoverは半透明なので、面の上に一枚重ねる形で敷く */
-.uploadButton:hover:not(:disabled) {
-  background:
-    linear-gradient(var(--hover), var(--hover)),
-    var(--raised);
-  border-color: var(--border-strong);
+  composes: button;
 }
 
 .uploadButton:has(input:disabled) {
@@ -688,17 +803,6 @@
 
 /* 検索欄も選択欄と同じ高さにする（細く見えて、ほかと別物に見えた） */
 .vpmCatalogToolbar select,
-.vpmCatalogToolbar input[type="search"] {
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  color: inherit;
-  font: inherit;
-  max-width: 100%;
-  min-width: 0;
-}
-
 /* 名前と説明を縦に積む。行の右側（版・リポジトリ名）とは分ける */
 .vpmCatalogText {
   display: flex;
@@ -779,12 +883,6 @@
 .vpmInstallForm input {
   flex: 1;
   min-width: 0;
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  color: inherit;
-  font: inherit;
 }
 
 /* ---------------------------------------------------------------------------
@@ -806,12 +904,6 @@
 }
 
 .gitCommitForm textarea {
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  color: inherit;
-  font: inherit;
   resize: vertical;
 }
 
@@ -859,12 +951,6 @@
 --------------------------------------------------------------------------- */
 
 .fileBrowserToolbar select {
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  color: inherit;
-  font: inherit;
   flex: 1;
   min-width: 0;
 }
@@ -1127,15 +1213,9 @@
 }
 
 .inspectorEditInput {
+  composes: field fieldSm;
   width: 100%;
   max-width: 160px;
-  background: var(--background);
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 2px 6px;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
 }
 
 /* 複合型（Vector3・Color等）の成分ごとの入力を横に並べる。
@@ -1159,7 +1239,7 @@
 }
 
 .inspectorAxisInput {
-  composes: inspectorEditInput;
+  composes: field fieldSm inspectorEditInput;
   /* 成分ごとの入力なので1つあたりは短くてよいが、フル精度の値
      （0.12345679 など）が途中で切れない程度の幅は要る */
   width: 6.5em;
@@ -1201,9 +1281,7 @@
 }
 
 .inspectorRefFilter {
-  composes: inspectorEditInput;
-  font-size: 11px;
-  padding: 1px 6px;
+  composes: field fieldSm inspectorEditInput;
 }
 
 /* 候補が無い・打ち切った、といった但し書き。静かに切り捨てないための表示 */
@@ -1226,7 +1304,7 @@
 }
 
 .arrayFilterInput {
-  composes: inspectorEditInput;
+  composes: field fieldSm inspectorEditInput;
   max-width: 200px;
 }
 
@@ -1281,19 +1359,8 @@
 }
 
 .inspectorDiscardButton {
-  background: transparent;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  color: var(--muted);
-  padding: 6px 12px;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+  composes: button;
   flex-shrink: 0;
-}
-
-.inspectorDiscardButton:hover:not(:disabled) {
-  color: inherit;
 }
 
 /* 保存前の入力チェックに引っかかった理由。APIエラー(ErrorNotice)とは別物 */
@@ -1332,13 +1399,6 @@
 .uploadField input[type="password"],
 .uploadField textarea,
 .uploadField select {
-  background: var(--raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  padding: 6px 8px;
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
   width: 100%;
   min-width: 0;
 }
@@ -1610,22 +1670,8 @@
 }
 
 .modalPrimary {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  padding: 6px 16px;
-  min-height: 32px;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-}
-
-.modalPrimary:disabled {
-  background: var(--raised);
-  color: var(--muted);
-  border-color: var(--border-strong);
-  cursor: default;
+  composes: button buttonPrimary;
+  padding: 0 16px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1671,14 +1717,8 @@
 }
 
 .retry {
+  composes: button buttonDanger;
   align-self: flex-start;
-  background: transparent;
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  border-radius: var(--radius);
-  padding: 4px 12px;
-  cursor: pointer;
-  min-height: 32px;
 }
 
 .prompt {
@@ -2103,12 +2143,6 @@
 .settingsAddForm input:not([type="radio"]):not([type="checkbox"]) {
   flex: 1;
   min-width: 160px;
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  color: inherit;
-  font: inherit;
 }
 
 .settingsChoices {
@@ -2160,6 +2194,7 @@
 }
 
 .logSearch {
+  composes: field;
   flex: 1 1 140px;
   min-width: 0;
 }
@@ -2323,39 +2358,14 @@
 /* 取り外す・要素の増減。**押し間違えると消えるもの**なので、
    保存や追加のような主動線のボタンとは見た目を分ける（枠だけ・小さく） */
 .inspectorMinorButton {
-  font-size: 11px;
-  padding: 1px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.inspectorMinorButton:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--foreground);
-}
-
-.inspectorMinorButton:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-/* 入り切りのボタンの「入」（見た目で分からないと、今どちらなのか分からない） */
-.inspectorMinorButton[aria-pressed="true"],
-.inspectorMinorButton[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  composes: button buttonSm;
 }
 
 /* 構えた状態（もう一度押すと実行）。削除の2段階と同じ扱い */
 .inspectorMinorButtonArmed {
-  composes: inspectorMinorButton;
-  border-color: var(--danger, #c0392b);
-  color: var(--danger, #c0392b);
+  composes: button buttonSm inspectorMinorButton;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 /* Add Component の入口。Inspectorの末尾に置く */
@@ -2873,32 +2883,15 @@
 
 /* 2〜3個の表示の切り替え（タブ）。選んでいない側も押せる見た目のままにする */
 .segTabs {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  align-self: flex-start;
+  composes: seg;
 }
 
-.segTab,
-.segTabOn {
-  padding: 6px 14px;
-  font-size: 13px;
-  border: none;
-  cursor: pointer;
-  color: var(--foreground);
-  background: var(--panel);
-}
-
-.segTab + .segTab,
-.segTab + .segTabOn,
-.segTabOn + .segTab {
-  border-left: 1px solid var(--border);
+.segTab {
+  composes: segItem;
 }
 
 .segTabOn {
-  background: var(--accent);
-  color: var(--accent-foreground, #fff);
+  composes: segItem segItemOn;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2985,14 +2978,7 @@
 
 .assistantInput textarea {
   width: 100%;
-  box-sizing: border-box;
   resize: vertical;
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  color: inherit;
-  font: inherit;
   font-size: 14px;
 }
 
@@ -3004,13 +2990,7 @@
 
 /* 許可のモード（入力欄の横。Claude の画面と同じ置き場） */
 .assistantMode {
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 10px;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
+  composes: field;
 }
 
 /* 許可を聞かれている道具。押されるまで Claude は待っている */
@@ -3209,15 +3189,9 @@
 }
 
 .hierarchySearch {
+  composes: field;
   flex: 1;
   min-width: 0;
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 10px;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
 }
 
 .hierarchySceneRow {
@@ -3305,27 +3279,18 @@
 }
 
 .gizmoTools {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
+  composes: seg;
 }
 
-.gizmoTool,
-.gizmoToolOn {
-  border: none;
-  padding: 6px 10px;
-  min-height: 36px;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  background: var(--panel);
-  color: var(--foreground);
+.gizmoTool {
+  composes: segItem;
+  /* 絵の上で指で押すので大きめ */
+  min-height: 32px;
 }
 
 .gizmoToolOn {
-  background: var(--accent);
-  color: #fff;
+  composes: segItem segItemOn;
+  min-height: 32px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -3621,26 +3586,15 @@
 }
 
 .segmented {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
+  composes: seg;
 }
 
-.segment,
-.segmentOn {
-  border: none;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 13px;
-  background: var(--panel);
-  color: var(--foreground);
-  cursor: pointer;
+.segment {
+  composes: segItem;
 }
 
 .segmentOn {
-  background: var(--accent);
-  color: #fff;
+  composes: segItem segItemOn;
 }
 
 .fileRowOn {
@@ -3915,15 +3869,13 @@
 }
 
 .bannerButton {
+  composes: button buttonSm;
   margin-left: 4px;
-  padding: 1px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: 4px;
+  /* 色の付いた帯の上に置くので、線と文字は白にする */
   background: transparent;
+  border-color: rgb(255 255 255 / 0.7);
   color: #fff;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+  box-shadow: none;
 }
 
 .previewStartingNote {

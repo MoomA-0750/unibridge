@@ -323,7 +323,7 @@ export function AssistantPanel() {
       {error ? <ErrorNotice error={error} /> : null}
 
       <div className={styles.assistantInput}>
-        <textarea
+        <textarea className={styles.field}
           value={draft}
           placeholder={t("assistant.placeholder")}
           rows={3}

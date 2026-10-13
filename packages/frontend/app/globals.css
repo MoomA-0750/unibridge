@@ -51,6 +51,12 @@
   --radius: 6px;
   --gap: 12px;
 
+  /* 部品（ui.module.css の .button / .seg / .field）の影・フォーカスの輪・切り替えの溝とつまみ */
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.3);
+  --ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --seg-track: var(--raised);
+  --seg-thumb: var(--border-strong);
+
   color-scheme: dark;
 }
 
@@ -82,6 +88,9 @@
   --overlay: rgb(0 0 0 / 0.45);
   --shadow: 0 8px 24px rgb(15 23 42 / 0.14);
   /* ライトで黒いログ領域だけが浮くのを避け、面としては明るいまま等幅で見せる */
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.06);
+  --seg-track: color-mix(in srgb, var(--foreground) 7%, var(--panel));
+  --seg-thumb: var(--panel);
   --code-bg: #f4f6f8;
   --code-fg: #2b313b;
 

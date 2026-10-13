@@ -428,7 +428,7 @@ export function UploadPanel() {
   return (
     <div className={styles.uploadPanel}>
       <div className={styles.fileBrowserToolbar}>
-        <select
+        <select className={styles.field}
           value={form.scenePath}
           onChange={(e) => onSceneChange(e.target.value)}
           disabled={locked || scenes.length === 0}
@@ -496,7 +496,7 @@ export function UploadPanel() {
       <label className={styles.uploadField}>
         {t("upload.target_avatar")}
         <div className={styles.uploadRow}>
-          <select
+          <select className={styles.field}
             value={effectiveTargetKey}
             onChange={(e) => onTargetChange(e.target.value)}
             disabled={locked}
@@ -543,7 +543,7 @@ export function UploadPanel() {
       {/* --- 送る内容 --------------------------------------------------------- */}
       <label className={styles.uploadField}>
         {t("upload.name")}
-        <input
+        <input className={styles.field}
           type="text"
           value={form.name}
           disabled={locked}
@@ -554,7 +554,7 @@ export function UploadPanel() {
 
       <label className={styles.uploadField}>
         {t("upload.description")}
-        <textarea
+        <textarea className={styles.field}
           value={form.description}
           disabled={locked}
           rows={2}
@@ -565,7 +565,7 @@ export function UploadPanel() {
 
       <label className={styles.uploadField}>
         {t("upload.release_status")}
-        <select
+        <select className={styles.field}
           value={form.releaseStatus}
           onChange={(e) =>
             update({ releaseStatus: e.target.value as "" | "private" | "public" })
@@ -582,7 +582,7 @@ export function UploadPanel() {
 
       <label className={styles.uploadField}>
         {t("upload.tags")}
-        <input
+        <input className={styles.field}
           type="text"
           value={form.tags}
           disabled={locked}
@@ -640,7 +640,7 @@ export function UploadPanel() {
         )}
         {form.thumbnailMode === "custom" && (
           <>
-            <input
+            <input className={styles.field}
               type="text"
               value={form.thumbnailInput}
               disabled={locked}

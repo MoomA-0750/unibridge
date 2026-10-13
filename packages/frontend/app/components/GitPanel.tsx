@@ -360,7 +360,7 @@ export function GitPanel() {
 
       {files.length > 0 && (
         <div className={styles.gitCommitForm}>
-          <textarea
+          <textarea className={styles.field}
             placeholder={t("git.commit_message")}
             value={message}
             onChange={(e) => setMessage(e.target.value)}

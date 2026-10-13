@@ -232,7 +232,7 @@ export function VpmPanel() {
 
       {view === "catalog" && (
         <div className={styles.vpmInstallForm}>
-          <input
+          <input className={styles.field}
             type="text"
             placeholder={t("vpm.package_id_placeholder")}
             value={newPackageId}

@@ -193,7 +193,7 @@ export function ProjectPanel({
       ------------------------------------------------------------------ */}
       {creating && (
         <div className={styles.settingsAddForm}>
-          <input
+          <input className={styles.field}
             type="text"
             placeholder={t("project.create.name_placeholder")}
             value={newName}
