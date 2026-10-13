@@ -16,22 +16,22 @@
 /* 既定はダーク。属性が立たなかった場合もここに落ちる */
 :root {
   /* 面。background（最背面）→ panel（パネルの面）→ raised（その上の部品）の順に手前 */
-  --background: #14161a;
-  --panel: #1b1e24;
-  --raised: #232730;
+  --background: #08090a;
+  --panel: #0f1011;
+  --raised: #1a1b1e;
 
-  --foreground: #e6e8ec;
-  --muted: #949cab;
+  --foreground: #f7f8f8;
+  --muted: #8a8f98;
 
-  --border: #333944;
-  --border-strong: #454d5a;
+  --border: #23252a;
+  --border-strong: #34363c;
 
-  --accent: #4a9eff;
-  --accent-fg: #06121f;
+  --accent: #5e6ad2;
+  --accent-fg: #ffffff;
 
-  --danger: #ff6b6b;
-  --danger-bg: #2c1a1c;
-  --ok: #5fd68a;
+  --danger: #eb5757;
+  --danger-bg: #2a1416;
+  --ok: #4cb782;
   /* 注意・取り消せない操作の確認に使う黄系 */
   --warn: #d4a017;
   --warn-border: #b58900;
@@ -39,7 +39,7 @@
   --busy: #d9a441;
 
   /* 行のホバーなど、面の上に薄く重ねる色 */
-  --hover: rgb(255 255 255 / 0.06);
+  --hover: rgb(255 255 255 / 0.05);
   /* モーダルの背後を覆う色 */
   --overlay: rgb(0 0 0 / 0.6);
   /* 浮いている要素（dockviewのフローティンググループ） */
@@ -48,7 +48,7 @@
   --code-bg: #000000;
   --code-fg: #d6d6d6;
 
-  --radius: 8px;
+  --radius: 6px;
   --gap: 12px;
 
   color-scheme: dark;
@@ -58,27 +58,27 @@
   /* ライトでは「手前ほど明るい」が成り立たない（panelが白で頭打ちになる）ため、
      panelを白、raisedをその上に載る部品用のわずかなグレーとして扱う。
      背面のbackgroundはパネルより暗くして、パネルの輪郭が出るようにする */
-  --background: #eceef2;
+  --background: #f4f5f8;
   --panel: #ffffff;
-  --raised: #f2f4f7;
+  --raised: #f7f8f9;
 
-  --foreground: #1b1f27;
-  --muted: #59616f;
+  --foreground: #282a30;
+  --muted: #6b6f76;
 
-  --border: #d6dae2;
-  --border-strong: #b4bcc9;
+  --border: #e6e6e9;
+  --border-strong: #d0d2d6;
 
-  --accent: #0b6bcb;
+  --accent: #5e6ad2;
   --accent-fg: #ffffff;
 
-  --danger: #b4232b;
+  --danger: #d93f3f;
   --danger-bg: #fdeced;
-  --ok: #1a7a45;
+  --ok: #2e8f5e;
   --warn: #8a6100;
   --warn-border: #b58900;
   --busy: #b8860b;
 
-  --hover: rgb(0 0 0 / 0.05);
+  --hover: rgb(0 0 0 / 0.04);
   --overlay: rgb(0 0 0 / 0.45);
   --shadow: 0 8px 24px rgb(15 23 42 / 0.14);
   /* ライトで黒いログ領域だけが浮くのを避け、面としては明るいまま等幅で見せる */
