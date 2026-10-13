@@ -485,7 +485,7 @@ export function HistoryPanel() {
                 </span>
                 <span className={styles.historySummary}>
                   <span className={styles.historyOp}>
-                    {t(`history.job.${entry.job}` as MessageKey)}:{" "}
+                    {jobLabel(entry.job, t)}
                     {entry.label ?? describeDetail(entry.detail, t, locale)}
                   </span>
                   <span className={styles.historyFile}>
@@ -536,4 +536,14 @@ export function HistoryPanel() {
       </div>
     </div>
   );
+}
+
+/**
+ * 操作の種類の前置き（「値の編集: 」など）。辞書に無い種類は前置きを出さない
+ * （キーがそのまま画面に出ていた。`history.job.scene-save: …`）
+ */
+function jobLabel(job: string, t: (key: MessageKey) => string): string {
+  const key = `history.job.${job}` as MessageKey;
+  const label = t(key);
+  return label === key ? "" : `${label}: `;
 }

@@ -717,6 +717,13 @@ export const ja = {
   //   （`history.job.tool-adapter-run: …` と出ていた＝F38-9）
   "history.job.tool-adapter-run": "レシピ",
   "history.job.editor-window-input": "Unityの窓の操作",
+  "history.job.scene-save": "シーンの保存",
+  "history.job.menu-run": "メニューの実行",
+  "history.job.asset-duplicate": "アセットの複製",
+  "history.job.package-import": "パッケージの取り込み",
+  "history.job.fbx-import": "FBXの取り込み",
+  "history.job.scene-create": "シーンの作成",
+  "history.job.upload-update-info": "アバター情報の更新",
   "history.detail.apply-edit": "プロパティを{count}件編集",
   "history.detail.add-prefab": "Prefabを追加: {path}",
   "history.detail.delete-gameobject": "GameObjectを削除",

@@ -151,6 +151,75 @@
   font-size: 12px;
 }
 
+.menu {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+/* メニューの1行（メニューバー・右クリック・パネル・レイアウト・コンポーネントの追加） */
+.menuRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--foreground);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.menuRow:hover:not(:disabled),
+.menuRow:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.menuRow:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* 小さな印（状態・種類）。色は badgeAccent / badgeWarn / badgeDanger で足す */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.badgeAccent {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.badgeWarn {
+  color: var(--warn);
+  border-color: var(--warn-border);
+}
+
+.badgeDanger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+}
+
 /* ---------------------------------------------------------------------------
    アプリ全体のシェル
    Phase 1では「パネルを並べられる」ことだけを満たす最小のグリッド。
@@ -173,6 +242,9 @@
   border-bottom: 1px solid var(--border);
   background: var(--panel);
   flex-wrap: wrap;
+  /* 「パネル」「レイアウト」のメニューが、下のメニューバー（z-index 50）の後ろに潜っていた */
+  position: relative;
+  z-index: 55;
 }
 
 .brand {
@@ -256,12 +328,7 @@
 /* GUI常駐であることの印。**batchでは出さない**。
    GUIは「ツールが勝手に動く環境」なので、隠したまま使わせない（F28-8） */
 .unityModeBadge {
-  font-size: 10px;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 3px;
-  border: 1px solid var(--warning, #b8860b);
-  color: var(--warning, #b8860b);
+  composes: badge badgeWarn;
 }
 
 /* 選択中のプロジェクトにだけ出る「Unityで開く」 */
@@ -379,26 +446,7 @@
 }
 
 .panelMenuButton {
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  /* スマホでのタップ領域を確保する */
-  padding: 6px 10px;
-  white-space: nowrap;
-}
-
-.panelMenuButton:hover:not(:disabled) {
-  color: var(--foreground);
-  border-color: var(--border-strong);
-}
-
-.panelMenuButton:disabled {
-  cursor: default;
-  opacity: 0.5;
+  composes: button;
 }
 
 .panelMenuCaret {
@@ -406,38 +454,16 @@
 }
 
 .panelMenuList {
+  composes: menu;
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
   z-index: 20;
   min-width: 180px;
-  display: flex;
-  flex-direction: column;
-  padding: 4px;
-  background: var(--raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
 }
 
 .panelMenuItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  background: none;
-  border: none;
-  border-radius: var(--radius);
-  color: var(--foreground);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  padding: 8px 10px;
-}
-
-.panelMenuItem:hover {
-  background: var(--hover);
+  composes: menuRow;
 }
 
 /* ---------------------------------------------------------------------------
@@ -490,25 +516,12 @@
 
 /* 行の本体（押すと呼び出す）。名前と保存時の幅を縦に積む */
 .layoutMenuApply {
+  composes: menuRow;
   flex: 1 1 auto;
   min-width: 0;
-  display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  background: none;
-  border: none;
-  border-radius: var(--radius);
-  color: var(--foreground);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  padding: 6px 8px;
-}
-
-.layoutMenuApply:hover:not(:disabled) {
-  background: var(--hover);
 }
 
 .layoutMenuName {
@@ -614,24 +627,13 @@
   color: var(--muted);
 }
 
-.badge {
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  padding: 0 8px;
-  font-size: 11px;
-  line-height: 18px;
-  white-space: nowrap;
-}
-
 .badgeCurrent {
-  border-color: var(--accent);
-  color: var(--accent);
+  composes: badge badgeAccent;
 }
 
 /* 「入っているように見えるが実体が無い」等、事実と食い違っている状態 */
 .badgeBroken {
-  border-color: var(--danger);
-  color: var(--danger);
+  composes: badge badgeDanger;
 }
 
 .remoteUrl {
@@ -1841,21 +1843,15 @@
 }
 
 .historyBadge {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--muted);
+  composes: badge;
 }
 
 .historyBadgeWarn {
-  border-color: var(--warn-border);
-  color: var(--warn);
+  composes: badge badgeWarn;
 }
 
 .historyBadgeError {
-  border-color: var(--danger);
-  color: var(--danger);
+  composes: badge badgeDanger;
 }
 
 .historyDetail {
@@ -2390,22 +2386,11 @@
 /* 一覧は**平坦**（D1）。グループ名は各行の右に薄く添えるだけで、
    ツリーにはしない（Unity本体のフォールバック規則の再実装を避けるため） */
 .addComponentItem {
-  display: flex;
+  composes: menuRow;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding: 3px 6px;
-  border: none;
-  background: transparent;
-  color: inherit;
+  min-height: 24px;
   font-size: 12px;
-  text-align: left;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.addComponentItem:hover:not(:disabled) {
-  background: var(--hover);
 }
 
 .addComponentGroup {
@@ -2486,20 +2471,13 @@
 }
 
 .menuBadge {
-  font-size: 10px;
-  padding: 0 5px;
-  border-radius: 3px;
-  border: 1px solid var(--border-strong);
-  color: var(--muted);
-  white-space: nowrap;
+  composes: badge;
 }
 
 /* 「押せるが検証されていない」「前回これが起きた」の類。
    エラーではないので赤にはしない。**気づけるが邪魔をしない**強さにする */
 .menuBadgeWarn {
-  composes: menuBadge;
-  border-color: var(--warning, #b8860b);
-  color: var(--warning, #b8860b);
+  composes: badge badgeWarn;
 }
 
 /* --- レシピのパネル（L4） ---
@@ -3060,16 +3038,11 @@
 }
 
 .menuBarList {
+  composes: menu;
   list-style: none;
   margin: 0;
-  padding: 4px 0;
   min-width: 220px;
   max-width: min(360px, calc(100vw - 16px));
-  /* スクロールは付けない（付けると右に出す下の階層まで切られる） */
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 
 .menuBarList li {
@@ -3083,29 +3056,9 @@
 }
 
 .menuBarItem {
-  display: flex;
-  align-items: center;
+  composes: menuRow;
   gap: 6px;
-  width: 100%;
-  border: none;
-  background: none;
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  padding: 6px 12px 6px 6px;
-  min-height: 30px;
-  cursor: pointer;
-}
-
-.menuBarItem:hover:not(:disabled) {
-  background: var(--accent);
-  color: #fff;
-}
-
-.menuBarItem:disabled {
-  color: var(--muted);
-  cursor: default;
+  padding: 4px 12px 4px 6px;
 }
 
 .menuBarCheck {
