@@ -208,11 +208,11 @@ class BrowserSession {
     cdp.on((method, params, sessionId) => this.onEvent(method, params, sessionId));
     this.cdp = cdp;
 
-    await cdp.send("Browser.setDownloadBehavior", {
-      behavior: "allow",
-      downloadPath: downloadsDir(),
-      eventsEnabled: true,
-    });
+    // ★Chromium には落とさせない。画面の無い Chromium は、大きいファイルを落とす途中で
+    //   ダウンロードの吹き出しの更新（DownloadBubbleUpdateService）で落ちる（SIGSEGV。375MB の
+    //   zip で2回。機能を切る指定も効かなかった）。断らせて、どの URL かだけ受け取り、
+    //   こちら（Node）がブラウザの Cookie を付けて落とす（fetchDownload）
+    await cdp.send("Browser.setDownloadBehavior", { behavior: "deny", eventsEnabled: true });
     await cdp.send("Target.setDiscoverTargets", { discover: true });
     const { targetInfos } = await cdp.send<{ targetInfos: { targetId: string; type: string }[] }>("Target.getTargets");
     this.pages = targetInfos.filter((t) => t.type === "page").map((t) => t.targetId);
@@ -323,23 +323,8 @@ class BrowserSession {
       }
       case "Browser.downloadWillBegin": {
         const guid = String(params.guid);
-        this.downloads.set(guid, {
-          name: path.basename(String(params.suggestedFilename)),
-          state: "inProgress",
-          receivedBytes: 0,
-          totalBytes: 0,
-          url: String(params.url),
-        });
-        reportLog("system", `[Browser] download started: ${params.suggestedFilename}`);
-        return;
-      }
-      case "Browser.downloadProgress": {
-        const d = this.downloads.get(String(params.guid));
-        if (!d) return;
-        d.receivedBytes = Number(params.receivedBytes);
-        d.totalBytes = Number(params.totalBytes);
-        d.state = params.state as BrowserDownload["state"];
-        if (d.state !== "inProgress") reportLog("system", `[Browser] download ${d.state}: ${d.name}`);
+        if (this.downloads.has(guid)) return;
+        void this.fetchDownload(guid, String(params.url), String(params.suggestedFilename));
         return;
       }
     }
@@ -441,14 +426,73 @@ class BrowserSession {
     }
   }
 
+  /**
+   * ブラウザが落とそうとしたものを、ブラウザの Cookie を付けてこちらで落とす。
+   * 途中は `<名前>.part` に書き、終わってから名前を付ける（途中のものを取り込ませない）
+   */
+  private async fetchDownload(guid: string, url: string, suggested: string) {
+    const name0 = path.basename(suggested) || "download";
+    const ext = path.extname(name0);
+    const stem = path.basename(name0, ext);
+    let name = name0;
+    for (let i = 1; fs.existsSync(path.join(downloadsDir(), name)) || [...this.downloads.values()].some((d) => d.name === name && d.state === "inProgress"); i++) {
+      name = `${stem} (${i})${ext}`;
+    }
+    const entry: BrowserDownload = { name, state: "inProgress", receivedBytes: 0, totalBytes: 0, url };
+    this.downloads.set(guid, entry);
+    reportLog("system", `[Browser] download started: ${name}`);
+    const part = path.join(downloadsDir(), `${name}.part`);
+    try {
+      const cdp = this.cdp;
+      if (!cdp) throw new BrowserNotRunningError();
+      const { cookies } = await cdp.send<{ cookies: { name: string; value: string; domain: string; path: string }[] }>("Storage.getCookies");
+      const u = new URL(url);
+      const cookie = cookies
+        .filter((c) => {
+          const d = c.domain.replace(/^\./, "");
+          return (u.hostname === d || u.hostname.endsWith("." + d)) && u.pathname.startsWith(c.path || "/");
+        })
+        .map((c) => `${c.name}=${c.value}`)
+        .join("; ");
+      const { userAgent } = await cdp.send<{ userAgent: string }>("Browser.getVersion");
+      const res = await fetch(url, {
+        headers: { ...(cookie ? { cookie } : {}), "user-agent": userAgent, ...(this.url.startsWith("http") ? { referer: this.url } : {}) },
+        redirect: "follow",
+      });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      entry.totalBytes = Number(res.headers.get("content-length") ?? 0);
+      fs.mkdirSync(downloadsDir(), { recursive: true });
+      const out = fs.createWriteStream(part);
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        entry.receivedBytes += value.length;
+        if (!out.write(value)) await new Promise<void>((r) => out.once("drain", () => r()));
+      }
+      await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())));
+      await fs.promises.rename(part, path.join(downloadsDir(), name));
+      entry.state = "completed";
+      reportLog("system", `[Browser] download completed: ${name} (${entry.receivedBytes} bytes)`);
+    } catch (e) {
+      entry.state = "canceled";
+      fs.rmSync(part, { force: true });
+      reportLog("system", `[Browser] download failed: ${name}: ${e instanceof Error ? e.message : String(e)}`, "error");
+    } finally {
+      // 終わったものはフォルダの中身から並べる（listDownloads）。失敗は少しの間だけ残す
+      setTimeout(() => this.downloads.delete(guid), entry.state === "completed" ? 0 : 60000);
+    }
+  }
+
   /** 落としたもの（途中のものを含む）。落とし終えたものはフォルダの中身から作る */
   listDownloads(): BrowserDownload[] {
-    const inProgress = [...this.downloads.values()].filter((d) => d.state === "inProgress");
+    // 落としている途中のものと、失敗したもの（少しの間だけ残る）
+    const inProgress = [...this.downloads.values()].filter((d) => d.state !== "completed");
     let files: BrowserDownload[] = [];
     try {
       files = fs
         .readdirSync(downloadsDir(), { withFileTypes: true })
-        .filter((e) => e.isFile() && !e.name.endsWith(".crdownload"))
+        .filter((e) => e.isFile() && !e.name.endsWith(".crdownload") && !e.name.endsWith(".part"))
         .map((e) => {
           const st = fs.statSync(path.join(downloadsDir(), e.name));
           return { name: e.name, state: "completed" as const, receivedBytes: st.size, totalBytes: st.size, mtime: st.mtimeMs };

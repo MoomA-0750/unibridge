@@ -43,7 +43,7 @@ export function listDownloadDir(rel: string): DownloadEntry[] {
   return fs
     .readdirSync(abs, { withFileTypes: true })
     // 落としている途中のもの・隠しファイルは出さない
-    .filter((e) => !e.name.endsWith(".crdownload") && !e.name.startsWith("."))
+    .filter((e) => !e.name.endsWith(".crdownload") && !e.name.endsWith(".part") && !e.name.startsWith("."))
     .map((e) => {
       const st = fs.statSync(path.join(abs, e.name));
       const dir = e.isDirectory();
