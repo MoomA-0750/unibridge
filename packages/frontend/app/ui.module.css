@@ -156,10 +156,11 @@
   min-height: 0;
 }
 
+/* Unity と同じく、パネルの中に余白を取らない（中の行や欄が自分の分だけ空ける） */
 .dockPanelBody {
   height: 100%;
   overflow: auto;
-  padding: 12px;
+  padding: 0;
 }
 
 /* 絵を出すパネル（Scene・Game・Unity の窓）。余白を付けず、パネルいっぱいに出す */
