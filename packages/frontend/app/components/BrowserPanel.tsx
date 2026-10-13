@@ -105,6 +105,26 @@ export function BrowserPanel() {
     };
   }, []);
 
+  const lastTouched = useRef(0);
+  const fitTimer = useRef<number | undefined>(undefined);
+  const fit = useCallback((delay = 200) => {
+    const el = viewRef.current;
+    if (!el) return;
+    window.clearTimeout(fitTimer.current);
+    fitTimer.current = window.setTimeout(() => {
+      void browserResize(el.clientWidth, el.clientHeight).catch(() => {});
+    }, delay);
+  }, []);
+  /** 絵の大きさがパネルと違うか */
+  const mismatched = useCallback(() => {
+    const el = viewRef.current;
+    if (!el) return false;
+    return Math.abs(frameSize.current.width - el.clientWidth) > 2 || Math.abs(frameSize.current.height - el.clientHeight) > 2;
+  }, []);
+  const touched = useCallback(() => {
+    lastTouched.current = Date.now();
+    if (mismatched()) fit(0);
+  }, [fit, mismatched]);
   // --- 絵を受け取る -------------------------------------------------------------
   useEffect(() => {
     if (!ready) return;
@@ -119,6 +139,8 @@ export function BrowserPanel() {
             if (!f) break;
             void ackBrowserStream(stream.sid, f.seq).catch(() => {});
             frameSize.current = { width: f.width, height: f.height };
+            // 触っている間に、ほかの画面に大きさを変えられたら取り返す
+            if (Date.now() - lastTouched.current < 15000 && mismatched()) fit(500);
             const url = URL.createObjectURL(f.image);
             setFrameUrl(url);
             if (last) URL.revokeObjectURL(last);
@@ -137,30 +159,33 @@ export function BrowserPanel() {
       ctrl.abort();
       if (last) URL.revokeObjectURL(last);
     };
-  }, [ready]);
+  }, [ready, fit, mismatched]);
 
   // アドレス欄は、打っている間は打っている文字、それ以外は今のページ
   const shownAddress = editingAddress ? address : page.url === "about:blank" ? "" : page.url;
 
   // --- 大きさをパネルに合わせる ---------------------------------------------------
+  // ★サーバーのブラウザは1つで、開いている画面ぜんぶで共有している。ほかの画面（スマホと PC の
+  //   両方で開いている等）が自分のパネルに合わせると、こちらの絵もその大きさになり、こちらの
+  //   パネルの大きさが変わらない限り合わせ直さなかった（ずれたまま操作しにくい）。
+  //   **触っている画面が大きさを取る**: 触った時と、触ってから少しの間に届いた絵の大きさが
+  //   パネルと違えば合わせ直す。触っていない画面からは取り返さない（取り合いにならない）
   useEffect(() => {
     const el = viewRef.current;
     if (!ready || !el) return;
-    let timer: number | undefined;
-    const fit = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        void browserResize(el.clientWidth, el.clientHeight).catch(() => {});
-      }, 200);
-    };
+    // 開いた時とパネルの大きさが変わった時は、この画面が取る
+    lastTouched.current = Date.now();
     fit();
-    const ro = new ResizeObserver(fit);
+    const ro = new ResizeObserver(() => {
+      lastTouched.current = Date.now();
+      fit();
+    });
     ro.observe(el);
     return () => {
       ro.disconnect();
-      window.clearTimeout(timer);
+      window.clearTimeout(fitTimer.current);
     };
-  }, [ready]);
+  }, [ready, fit]);
 
   // --- 落としたもの（数秒おきに見る） ---------------------------------------------
   const refreshDownloads = useCallback(async () => {
@@ -186,16 +211,30 @@ export function BrowserPanel() {
     void browserInput(events).catch((e) => setError(e));
   }, []);
 
+  /**
+   * 絵が実際に出ている倍率。絵はパネルに収まるよう縮めて左上に寄せている（object-fit: contain）ので、
+   * 大きさがパネルと違う間は余白が出る。押した位置はこの倍率で割り戻す
+   */
+  const frameScale = useCallback(() => {
+    const r = imgRef.current?.getBoundingClientRect();
+    if (!r || !frameSize.current.width || !frameSize.current.height) return 1;
+    return Math.min(r.width / frameSize.current.width, r.height / frameSize.current.height) || 1;
+  }, []);
+
   /** 画面上の点 → ブラウザの中の点 */
-  const toPage = (clientX: number, clientY: number) => {
-    const img = imgRef.current;
-    if (!img) return { x: 0, y: 0 };
-    const r = img.getBoundingClientRect();
-    return {
-      x: Math.round(((clientX - r.left) / r.width) * frameSize.current.width),
-      y: Math.round(((clientY - r.top) / r.height) * frameSize.current.height),
-    };
-  };
+  const toPage = useCallback(
+    (clientX: number, clientY: number) => {
+      const img = imgRef.current;
+      if (!img) return { x: 0, y: 0 };
+      const r = img.getBoundingClientRect();
+      const k = frameScale();
+      return {
+        x: Math.round(Math.min(frameSize.current.width, Math.max(0, (clientX - r.left) / k))),
+        y: Math.round(Math.min(frameSize.current.height, Math.max(0, (clientY - r.top) / k))),
+      };
+    },
+    [frameScale],
+  );
 
   // マウスの移動は1コマに1回だけ送る
   const moveQueued = useRef<{ x: number; y: number } | null>(null);
@@ -209,6 +248,7 @@ export function BrowserPanel() {
   const touch = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
 
   const onPointerDown = (e: React.PointerEvent) => {
+    touched();
     // ★指で触れたときは文字欄に移さない。移すとキーボードが出て、続くクリックで閉じ、
     //   タップのたびに一瞬出ては消えた。指で打つときは ⌨ で出す（出したら閉じるまで出たまま）
     if (e.pointerType !== "touch") keyRef.current?.focus({ preventScroll: true });
@@ -232,7 +272,7 @@ export function BrowserPanel() {
       tc.x = e.clientX;
       tc.y = e.clientY;
       const p = toPage(e.clientX, e.clientY);
-      const scale = frameSize.current.width / (imgRef.current?.getBoundingClientRect().width || 1);
+      const scale = 1 / frameScale();
       send([{ type: "wheel", ...p, deltaX: -dx * scale, deltaY: -dy * scale }]);
       return;
     }
@@ -266,13 +306,14 @@ export function BrowserPanel() {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      touched();
       const p = toPage(e.clientX, e.clientY);
       const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? el.clientHeight : 1;
       send([{ type: "wheel", ...p, deltaX: e.deltaX * unit, deltaY: e.deltaY * unit }]);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [send, ready]);
+  }, [send, ready, touched, toPage]);
 
   // --- 文字 ---------------------------------------------------------------------
   const sendTyped = (el: HTMLTextAreaElement) => {
@@ -282,6 +323,7 @@ export function BrowserPanel() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    touched();
     if (composing.current || e.nativeEvent.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
     if (SPECIAL_KEYS.has(e.key) || (mod && e.key.length === 1 && e.key.toLowerCase() !== "v")) {
