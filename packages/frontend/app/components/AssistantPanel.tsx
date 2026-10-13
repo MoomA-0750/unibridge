@@ -190,6 +190,16 @@ function MessageView({ message, finished }: { message: Message; finished: boolea
 
 const SESSION_KEY = "unibridge.assistant.session";
 
+/** 一覧に出す日時（今日なら時刻だけ） */
+function formatWhen(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return hm;
+  return `${d.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} ${hm}`;
+}
+
 function rememberSession(id: string | null) {
   try {
     if (id) window.localStorage.setItem(SESSION_KEY, id);
@@ -209,6 +219,8 @@ export function AssistantPanel() {
   const [sending, setSending] = useState(false);
   /** 消すを1回押した（もう一度押すと消す） */
   const [deleteArmed, setDeleteArmed] = useState(false);
+  /** 会話の一覧を出している（会話の代わりに出す） */
+  const [listOpen, setListOpen] = useState(false);
   const [mode, setModeState] = useState<AssistantMode>("auto");
   useEffect(() => {
     // 端末に覚えたモードを戻す（サーバーの描画では読めないので、描いたあとに読む）
@@ -311,6 +323,7 @@ export function AssistantPanel() {
     setCurrentId(id);
     setSession(null);
     setDeleteArmed(false);
+    setListOpen(false);
     rememberSession(id);
   };
 
@@ -375,25 +388,23 @@ export function AssistantPanel() {
   };
 
   const otherRunning = sessions?.find((x) => x.running && x.id !== currentId);
+  const currentSummary = sessions?.find((x) => x.id === currentId) ?? null;
 
   return (
     <div className={styles.assistantPanel}>
       <div className={styles.assistantSessions}>
-        <select
-          className={`${styles.field} ${styles.assistantSessionSelect}`}
-          value={currentId ?? ""}
-          aria-label={t("assistant.sessions")}
-          onChange={(e) => select(e.target.value || null)}
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonSm} ${styles.assistantSessionSelect}`}
+          aria-expanded={listOpen}
+          onClick={() => setListOpen((v) => !v)}
+          title={t("assistant.sessions")}
         >
-          {!currentId && <option value="">{t("assistant.session_new")}</option>}
-          {(sessions ?? []).map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.running ? "● " : ""}
-              {x.title || t("assistant.session_untitled")}
-              {x.projectId ? ` — ${x.projectId}` : ""}
-            </option>
-          ))}
-        </select>
+          <Icon name={listOpen ? "chevronDown" : "chevronRight"} />
+          <span className={styles.assistantSessionTitle}>
+            {currentSummary ? currentSummary.title || t("assistant.session_untitled") : t("assistant.session_new")}
+          </span>
+        </button>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => void newSession()}>
           <Icon name="plus" /> {t("assistant.new")}
         </button>
@@ -414,7 +425,32 @@ export function AssistantPanel() {
           </button>
         </p>
       )}
-      <div className={styles.assistantLog}>
+      {listOpen && (
+        <ul className={styles.assistantSessionList} aria-label={t("assistant.sessions")}>
+          {(sessions ?? []).length === 0 && <li className={styles.muted}>{t("assistant.sessions_empty")}</li>}
+          {(sessions ?? []).map((x) => (
+            <li key={x.id}>
+              <button
+                type="button"
+                className={styles.assistantSessionRow}
+                aria-current={x.id === currentId ? "true" : undefined}
+                onClick={() => select(x.id)}
+              >
+                <span className={styles.assistantSessionRowTitle}>
+                  {x.running && <span className={styles.assistantRunningDot} aria-label={t("assistant.running")} />}
+                  {x.title || t("assistant.session_untitled")}
+                </span>
+                <span className={styles.muted}>
+                  {[x.projectId, formatWhen(x.updatedAt), t("assistant.message_count", { count: x.messageCount })]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className={styles.assistantLog} hidden={listOpen}>
         {messages && messages.length === 0 && (
           <div className={styles.muted}>
             <p>{t("assistant.empty")}</p>
