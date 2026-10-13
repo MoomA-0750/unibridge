@@ -8,24 +8,28 @@
 // POST /api/browser/navigate { url }   back / forward / reload
 // POST /api/browser/resize { width, height }
 // POST /api/browser/input { events }
-// POST /api/browser/downloads/place { name }   落としたものをプロジェクトに置く（取り込みは
-//                                              /api/files/import-package に任せる）
-// POST /api/browser/downloads/delete { name }
+// GET  /api/browser/files?path=         落としたものを見て回る（zip の中も）
+// POST /api/browser/files/extract | place | delete { path }
 // =============================================================================
 
 import { Hono } from "hono";
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
 import {
   browserSession,
-  downloadsDir,
   BrowserNotRunningError,
   BrowserUrlError,
   type BrowserInputEvent,
 } from "../browser/session.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { packMessage } from "../stream-pack.js";
+import {
+  DownloadPathError,
+  extractZip,
+  listDownloadDir,
+  listZip,
+  placeInProject,
+  removeDownload,
+} from "../browser/downloads-fs.js";
 
 export const browserRouter = new Hono();
 
@@ -67,6 +71,9 @@ const ACK_WINDOW = 4;
 const streams = new Map<string, { ack: number; wake: (() => void) | null }>();
 
 browserRouter.get("/stream", (c) => {
+  // ★backend が読み直されるとブラウザも止まる。画面がつなぎ直してきたら起こし直す
+  //   （ログインしたままの状態はプロファイルに残っているので、開き直せば続きから使える）
+  void browserSession.start().catch(() => {});
   const sid = crypto.randomUUID();
   const s = { ack: 0, wake: null as (() => void) | null };
   streams.set(sid, s);
@@ -177,18 +184,49 @@ browserRouter.post("/input", async (c) => {
   }
 });
 
-/** 落としたもの1件の実体（名前はフォルダの外を指させない） */
-function downloadedFile(name: unknown): string | null {
-  if (typeof name !== "string" || name === "" || name !== path.basename(name)) return null;
-  const p = path.join(downloadsDir(), name);
-  return fs.existsSync(p) && fs.statSync(p).isFile() ? p : null;
+// ---------------------------------------------------------------------------
+// 落としたものを見て回る（ファイルブラウザ）。path は downloads からの相対パスで、
+// zip の中は `a.zip!/中/の/パス`
+// ---------------------------------------------------------------------------
+function splitZip(p: string): { zip: string; inner: string } | null {
+  const i = p.toLowerCase().indexOf(".zip!/");
+  return i < 0 ? null : { zip: p.slice(0, i + 4), inner: p.slice(i + 6) };
 }
 
-/** 落としたものをプロジェクト直下に写す（アップロードしたファイルと同じ置き場）。同名があれば番号を付ける */
-browserRouter.post("/downloads/place", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { name?: unknown };
-  const src = downloadedFile(body.name);
-  if (!src) return c.json({ error: "No such download", code: "browser_download_not_found" }, 404);
+function pathError(e: unknown) {
+  if (e instanceof DownloadPathError) return { error: "No such file in downloads", code: "browser_download_not_found" };
+  return { error: e instanceof Error ? e.message : String(e) };
+}
+
+browserRouter.get("/files", async (c) => {
+  const rel = c.req.query("path") ?? "";
+  try {
+    const z = splitZip(rel);
+    const entries = z ? await listZip(z.zip, z.inner) : listDownloadDir(rel);
+    return c.json({ path: rel, entries });
+  } catch (e) {
+    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+async function pathBody(c: { req: { json: () => Promise<unknown> } }): Promise<string> {
+  const body = (await c.req.json().catch(() => ({}))) as { path?: unknown };
+  return typeof body.path === "string" ? body.path : "";
+}
+
+browserRouter.post("/files/extract", async (c) => {
+  const rel = await pathBody(c);
+  if (!/\.zip$/i.test(rel)) return c.json({ error: "Not a zip", code: "browser_download_not_found" }, 400);
+  try {
+    return c.json({ ok: true, path: await extractZip(rel) });
+  } catch (e) {
+    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+/** プロジェクト直下に写す（アップロードしたファイルと同じ置き場）。取り込みは /api/files/import-package に任せる */
+browserRouter.post("/files/place", async (c) => {
+  const rel = await pathBody(c);
   let root: string;
   try {
     root = requireCurrentProjectPath();
@@ -196,18 +234,19 @@ browserRouter.post("/downloads/place", async (c) => {
     if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
     throw e;
   }
-  const ext = path.extname(src);
-  const stem = path.basename(src, ext);
-  let dest = path.join(root, path.basename(src));
-  for (let i = 1; fs.existsSync(dest); i++) dest = path.join(root, `${stem} (${i})${ext}`);
-  await fs.promises.copyFile(src, dest);
-  return c.json({ ok: true, path: path.relative(root, dest).replace(/\\/g, "/") });
+  try {
+    return c.json({ ok: true, path: await placeInProject(rel, root) });
+  } catch (e) {
+    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
 });
 
-browserRouter.post("/downloads/delete", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { name?: unknown };
-  const src = downloadedFile(body.name);
-  if (!src) return c.json({ error: "No such download", code: "browser_download_not_found" }, 404);
-  await fs.promises.unlink(src);
-  return c.json({ ok: true });
+browserRouter.post("/files/delete", async (c) => {
+  const rel = await pathBody(c);
+  try {
+    await removeDownload(rel);
+    return c.json({ ok: true });
+  } catch (e) {
+    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
 });

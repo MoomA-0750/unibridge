@@ -1,5 +1,6 @@
 import type {
   CurrentProjectResponse,
+  FileEntry,
   FileListResponse,
   GitBranchesResponse,
   GitInitResponse,
@@ -1616,13 +1617,23 @@ export function browserInput(events: BrowserInputEvent[]): Promise<{ ok: boolean
   return request("/api/browser/input", { method: "POST", body: JSON.stringify({ events }) });
 }
 
-/** 落としたものをプロジェクト直下に写す。返るのはプロジェクトの中のパス（取り込みに渡せる） */
-export function placeBrowserDownload(name: string): Promise<{ ok: boolean; path: string }> {
-  return request("/api/browser/downloads/place", { method: "POST", body: JSON.stringify({ name }) });
+/** 落としたものを見て回る。path は downloads からの相対パス、zip の中は `a.zip!/中/の/パス` */
+export function fetchDownloadFiles(path: string): Promise<{ path: string; entries: FileEntry[] }> {
+  return request(`/api/browser/files?path=${encodeURIComponent(path)}`, { cache: "no-store" });
 }
 
-export function deleteBrowserDownload(name: string): Promise<{ ok: boolean }> {
-  return request("/api/browser/downloads/delete", { method: "POST", body: JSON.stringify({ name }) });
+/** zip を同じ場所のフォルダへ展開する。返るのは展開先のパス */
+export function extractDownload(path: string): Promise<{ ok: boolean; path: string }> {
+  return request("/api/browser/files/extract", { method: "POST", body: JSON.stringify({ path }) });
+}
+
+/** ファイルかフォルダをプロジェクト直下に写す。返るのはプロジェクトの中のパス（取り込みに渡せる） */
+export function placeDownload(path: string): Promise<{ ok: boolean; path: string }> {
+  return request("/api/browser/files/place", { method: "POST", body: JSON.stringify({ path }) });
+}
+
+export function deleteDownload(path: string): Promise<{ ok: boolean }> {
+  return request("/api/browser/files/delete", { method: "POST", body: JSON.stringify({ path }) });
 }
 
 /**

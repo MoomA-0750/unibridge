@@ -6,10 +6,10 @@ import {
   browserInput,
   browserNavigate,
   browserResize,
-  deleteBrowserDownload,
+  deleteDownload,
   fetchBrowserState,
   openBrowserStream,
-  placeBrowserDownload,
+  placeDownload,
   startBrowser,
   submitPackageImportJob,
   type BrowserDownload,
@@ -295,7 +295,7 @@ export function BrowserPanel() {
     setError(null);
     setNotice(null);
     try {
-      const placed = await placeBrowserDownload(d.name);
+      const placed = await placeDownload(d.name);
       if (thenImport) {
         setNotice(t("browser.importing", { name: d.name }));
         const res = await submitPackageImportJob(placed.path);
@@ -317,7 +317,7 @@ export function BrowserPanel() {
   const remove = async (d: BrowserDownload) => {
     setBusyName(d.name);
     try {
-      await deleteBrowserDownload(d.name);
+      await deleteDownload(d.name);
       await refreshDownloads();
     } catch (e) {
       setError(e);

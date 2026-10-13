@@ -4085,3 +4085,68 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------------------------------------------------------------------------
+   ダウンロード（DownloadsPanel）
+--------------------------------------------------------------------------- */
+.downloadsPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.downloadsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.downloadsList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.downloadsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  border-radius: 4px;
+}
+
+.downloadsRow:hover {
+  background: var(--hover);
+}
+
+.downloadsName {
+  composes: menuRow;
+  flex: 1;
+  min-width: 0;
+}
+
+.downloadsName span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.downloadsName:disabled {
+  color: var(--foreground);
+  cursor: default;
+}
+
+.downloadsSize {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.downloadsActions {
+  display: inline-flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { DownloadsPanel } from "./DownloadsPanel";
 import { BrowserPanel } from "./BrowserPanel";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ProjectPanel } from "./ProjectPanel";
@@ -239,6 +240,14 @@ function ToolAdaptersDockPanel() {
 /**
  * Claude（開いている Unity プロジェクトについて聞く・頼む）。会話はプロジェクトごと
  */
+function DownloadsDockPanel() {
+  return (
+    <div className={styles.dockPanelBody}>
+      <DownloadsPanel />
+    </div>
+  );
+}
+
 function BrowserDockPanel() {
   return <BrowserPanel />;
 }
@@ -295,6 +304,7 @@ export const panelComponents = {
   logs: LogsDockPanel,
   assistant: AssistantDockPanel,
   browser: BrowserDockPanel,
+  downloads: DownloadsDockPanel,
   unityWindow: UnityWindowDockPanel,
   unityInspector: UnityInspectorDockPanel,
 };
@@ -459,6 +469,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <path d="M5.5 6.5h5M5.5 8.5h3" />
     </>
   ),
+  // 下向きの矢印と受け皿（ダウンロード）
+  downloads: (
+    <>
+      <path d="M8 2.5v7M5 6.5l3 3 3-3" />
+      <path d="M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" />
+    </>
+  ),
   // 地球（ブラウザ）
   browser: (
     <>
@@ -553,6 +570,8 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "unityInspector", area: "right" },
   // 下: Project と Console。Git と操作履歴も
   { id: "files", area: "bottom" },
+  // 落としたもの（サーバーにあるファイル）。Project の隣に置く
+  { id: "downloads", area: "bottom" },
   { id: "logs", area: "bottom" },
   { id: "history", area: "bottom" },
   { id: "git", area: "bottom" },
