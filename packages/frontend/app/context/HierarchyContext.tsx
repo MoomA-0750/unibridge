@@ -393,8 +393,11 @@ function useHierarchyState() {
       // シーンで選んだままPrefabに切り替えると、Inspectorには表示中のツリーに
       // 存在しないGameObjectが残り、その存在しない対象に対して追加・削除の
       // ボタンが出てしまう（識別子の形式が違うので実行すれば必ず失敗する）
+      // ★開いた直後（まだ何も出していない）は比べない。取り直しの途中で選んだ物が、
+      //   「取得元が変わった」と見なされて外れ、Inspector が出なかった
       if (
         loaded &&
+        (prevScene || prevPrefab) &&
         (loaded.scenePath !== prevScene || loaded.prefabPath !== prevPrefab)
       ) {
         clearSelection();
