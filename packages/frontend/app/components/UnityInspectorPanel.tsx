@@ -172,7 +172,11 @@ export function UnityInspectorPanel() {
           <LockButton locked={locked} onToggle={() => setLocked((v) => !v)} />
         </>
       }
-      aboveWindow={ownHeader && inspectorDetail ? <InspectorHeader detail={inspectorDetail} /> : undefined}
+      aboveWindow={
+        ownHeader && inspectorDetail
+          ? (unity) => <InspectorHeader detail={inspectorDetail} unity={unity} />
+          : undefined
+      }
       clipHeader={ownHeader}
       reopenWhenGone
       onWindowGone={() => {

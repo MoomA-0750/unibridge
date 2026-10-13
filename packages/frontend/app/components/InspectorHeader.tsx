@@ -11,6 +11,8 @@ import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
+import type { ClippedUnityParts } from "./EditorWindowsPanel";
+import type { EditorWindowElement } from "@unibridge/shared";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -20,7 +22,41 @@ import styles from "../ui.module.css";
 // その下のコンポーネントは、ツールごとに組み立て方がばらばらなので Unity の描画を出す
 // （UnityInspectorPanel が組み合わせる）。
 // 書いたらその場で保存する（Unity の Inspector と同じ。下の Unity の描画もその場で書く）
+//
+// Static と Prefab の行（Open・Select・Overrides）は、Unity の描いた同じ部品を押す。
+// 出てくるメニューや Overrides の窓は Unity のものがそのまま出る（作り直すと Unity と食い違う）
 // ---------------------------------------------------------------------------
+
+/** 同じ行にあるか（IMGUI の行は 18〜20 点。少しずれても同じ行とみなす） */
+function sameRow(a: EditorWindowElement, b: EditorWindowElement): boolean {
+  return Math.abs(a.y - b.y) < 6;
+}
+
+/**
+ * 切った部分から、Static と Prefab の行の部品を拾う。文字ではなく GUIStyle で拾う
+ * （文字は Unity の表示言語で変わる）
+ */
+function findUnityParts(elements: EditorWindowElement[]) {
+  const staticDrop = elements.find((e) => e.style === "StaticDropdown");
+  const staticToggle = staticDrop
+    ? elements.filter((e) => e.style === "toggle" && sameRow(e, staticDrop) && e.x < staticDrop.x).pop()
+    : undefined;
+  const staticLabel = staticToggle
+    ? elements.find((e) => e.style === "ControlLabel" && sameRow(e, staticToggle) && e.x > staticToggle.x)
+    : undefined;
+  const overrides = elements.find((e) => e.style === "MiniPullDown");
+  const prefabButtons = overrides
+    ? elements.filter((e) => e.style === "minibutton" && sameRow(e, overrides) && e.text)
+    : [];
+  // Prefab の元のアセット（Overrides の行のすぐ上の欄）
+  const prefabField = overrides
+    ? elements.filter((e) => e.style === "ObjectField" && e.y < overrides.y).pop()
+    : undefined;
+  const prefabLabel = prefabField
+    ? elements.find((e) => e.style === "ControlLabel" && sameRow(e, prefabField) && e.x < prefabField.x)
+    : undefined;
+  return { staticDrop, staticToggle, staticLabel, overrides, prefabButtons, prefabField, prefabLabel };
+}
 
 const GAMEOBJECT_TYPE_ID = "UnityEngine.GameObject, UnityEngine.CoreModule";
 export const TRANSFORM_TYPE_ID = "UnityEngine.Transform, UnityEngine.CoreModule";
@@ -36,7 +72,14 @@ function prop(list: PropertyEntry[] | undefined, path: string): PropertyEntry | 
   return list?.find((p) => p.path === path);
 }
 
-export function InspectorHeader({ detail }: { detail: InspectorResponse }) {
+export function InspectorHeader({
+  detail,
+  unity,
+}: {
+  detail: InspectorResponse;
+  /** 切った部分の Unity の部品（Static・Prefab の行はこれを押す） */
+  unity?: ClippedUnityParts;
+}) {
   const t = useT();
   const { dumpedScenePath, dumpedPrefabPath, pendingEdits } = useHierarchy();
   const { requestRecapture } = useAutoPreview();
@@ -50,6 +93,12 @@ export function InspectorHeader({ detail }: { detail: InspectorResponse }) {
     setShownFor(detail);
     setDrafts(new Map());
   }
+
+  const parts = findUnityParts(unity?.elements ?? []);
+  const canPressUnity = !!unity?.canPress && !busy;
+  const pressUnity = (e: EditorWindowElement | undefined, title?: string) => {
+    if (e && unity && canPressUnity) unity.press(e, title);
+  };
 
   const go = detail.gameObject?.properties;
   const tf = detail.components[0]?.properties;
@@ -203,11 +252,64 @@ export function InspectorHeader({ detail }: { detail: InspectorResponse }) {
             if (e.key === "Enter") e.currentTarget.blur();
           }}
         />
+        {parts.staticToggle && (
+          <span className={styles.inspectorHeadStatic}>
+            <label className={styles.inspectorHeadPair}>
+              <input
+                type="checkbox"
+                className={styles.inspectorHeadCheck}
+                checked={parts.staticToggle.on}
+                disabled={!canPressUnity}
+                onChange={() => pressUnity(parts.staticToggle)}
+              />
+              <span>{parts.staticLabel?.text || "Static"}</span>
+            </label>
+            {parts.staticDrop && (
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={!canPressUnity}
+                aria-label={parts.staticLabel?.tooltip || "Static"}
+                onClick={() => pressUnity(parts.staticDrop, parts.staticLabel?.text || "Static")}
+              >
+                ▾
+              </button>
+            )}
+          </span>
+        )}
       </div>
       <div className={styles.inspectorHeadRow}>
         {enumSelect(tag, t("inspector_head.tag"))}
         {enumSelect(layer, t("inspector_head.layer"))}
       </div>
+      {parts.overrides && (
+        <div className={styles.inspectorHeadRow}>
+          <span className={styles.inspectorHeadLabel}>{parts.prefabLabel?.text || "Prefab"}</span>
+          <span className={styles.inspectorHeadPrefab}>
+            {parts.prefabField && <span className={styles.inspectorHeadPrefabName}>{parts.prefabField.text}</span>}
+            <button
+              type="button"
+              className={styles.inspectorMinorButton}
+              disabled={!canPressUnity}
+              onClick={() => pressUnity(parts.overrides)}
+            >
+              {parts.overrides.text} ▾
+            </button>
+            {parts.prefabButtons.map((b, i) => (
+              <button
+                key={i}
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={!canPressUnity}
+                title={b.tooltip || undefined}
+                onClick={() => pressUnity(b)}
+              >
+                {b.text}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
       <div className={styles.inspectorHeadSection}>{t("inspector_head.transform")}</div>
       {vectorRow("m_LocalPosition", t("inspector_head.position"))}
       {vectorRow("m_LocalRotation", t("inspector_head.rotation"))}

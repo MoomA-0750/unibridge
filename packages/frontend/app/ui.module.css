@@ -4029,3 +4029,31 @@
 .inspectorHead select {
   min-height: 26px;
 }
+
+.inspectorHeadStatic {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.inspectorHeadPrefab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.inspectorHeadPrefabName {
+  flex: 1;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspectorHead .inspectorMinorButton {
+  min-height: 26px;
+}

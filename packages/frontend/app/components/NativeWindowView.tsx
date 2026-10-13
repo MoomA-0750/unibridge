@@ -63,11 +63,11 @@ function centerOf(e: EditorWindowElement) {
 }
 
 /** 押そうとした部品の目印。撮ったあとで配置が動いていたら Unity 側が点をずらす */
-function anchorOf(e: EditorWindowElement): EditorWindowInputAnchor {
+export function anchorOf(e: EditorWindowElement): EditorWindowInputAnchor {
   return { style: e.style, text: e.text, x: e.x, y: e.y, w: e.w, h: e.h };
 }
 
-function click(e: EditorWindowElement): EditorWindowInputEvent[] {
+export function click(e: EditorWindowElement): EditorWindowInputEvent[] {
   const at = centerOf(e);
   return [
     { type: "MouseDown", ...at, clickCount: 1 },

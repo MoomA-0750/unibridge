@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   EditorWindowCaptureMeta,
   EditorWindowCatalog,
+  EditorWindowElement,
   EditorWindowEntry,
   EditorWindowInputAnchor,
   EditorWindowInputEvent,
@@ -28,7 +29,7 @@ import {
   escapeUnityModal,
   ApiError,
 } from "@/lib/api";
-import { NativeWindowView } from "./NativeWindowView";
+import { NativeWindowView, anchorOf, click } from "./NativeWindowView";
 import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { resizeEditorWindow } from "@/lib/api";
@@ -208,6 +209,14 @@ function GoneReopen({ onGone }: { onGone?: () => void }) {
  */
 const INLINE_WINDOW_TYPES = new Set(["UnibridgeMenuWindow", "UnityEditor.ObjectSelector"]);
 
+/** 切って出さなかった部分の Unity の部品と、それを押す手段 */
+export type ClippedUnityParts = {
+  elements: EditorWindowElement[];
+  /** 押す。`title` は、押した結果に小窓が開いたときの題（文字の無いボタン用） */
+  press: (e: EditorWindowElement, title?: string) => void;
+  canPress: boolean;
+};
+
 export function EditorWindowsPanel({
   fixedWindowId,
   onWindowGone,
@@ -218,8 +227,11 @@ export function EditorWindowsPanel({
   aboveWindow,
   clipHeader = false,
 }: {
-  /** 1つの窓のタブで、窓の絵の上に置くもの（Inspector の自前の見出しと Transform） */
-  aboveWindow?: React.ReactNode;
+  /**
+   * 1つの窓のタブで、窓の絵の上に置くもの（Inspector の自前の見出しと Transform）。
+   * 関数なら、切った部分の部品と、それを押す手段を受け取る（自前に無いものは Unity の部品を押す）
+   */
+  aboveWindow?: React.ReactNode | ((unity: ClippedUnityParts) => React.ReactNode);
   /**
    * Inspector の見出しと Transform（Unity が返す componentsTop より上）を出さない。
    * aboveWindow で同じものを自前で描くときに使う
@@ -243,6 +255,8 @@ export function EditorWindowsPanel({
   const panelHostForTabs = usePanelHost();
   /** 1つの窓のタブで、その窓がもう無い */
   const [gone, setGone] = useState(false);
+  /** 次に開く小窓の題（自前の見出しから、文字の無いボタンを押したとき） */
+  const popupTitleRef = useRef<string | null>(null);
   /** 押した回数（押したあと少し遅れて撮り直すとき、その間に次を押したかを見る） */
   const pressSeqRef = useRef(0);
 
@@ -704,7 +718,8 @@ export function EditorWindowsPanel({
         setGone(true);
         return;
       }
-      onTitle?.(w.title || w.type.split(".").pop() || w.type);
+      // 小窓（PopupWindow）の名前は型の名前しか無い。開いたときに付けた題（押したボタンの文字）を残す
+      if (w.type !== "UnityEditor.PopupWindow") onTitle?.(w.title || w.type.split(".").pop() || w.type);
       const next = await captureSettled(w.id);
       setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
       replaceShot(next);
@@ -887,6 +902,14 @@ export function EditorWindowsPanel({
         const asTabs = fixed ? opened.filter((w) => !INLINE_WINDOW_TYPES.has(w.type)) : [];
         if (asTabs.length > 0) {
           for (const w of asTabs) {
+            // ★ボタンから下に開く小窓（Prefab の Overrides など。Unity の PopupWindow）は、Unity と同じく
+            //   浮いた窓で出す。題は型の名前（UnityEditor.PopupWindow）しか無いので、押したボタンの文字にする
+            if (w.type === "UnityEditor.PopupWindow") {
+              panelHostForTabs?.openUnityWindow(w.id, popupTitleRef.current || anchor?.text || t("editor_windows.popup"), {
+                floating: { width: w.width, height: w.height },
+              });
+              continue;
+            }
             panelHostForTabs?.openUnityWindow(w.id, w.title || w.type.split(".").pop() || w.type);
           }
           setWindows(await fetchEditorWindows());
@@ -1222,7 +1245,22 @@ export function EditorWindowsPanel({
           </button>
         </p>
       )}
-      {fixed && aboveWindow}
+      {fixed &&
+        (typeof aboveWindow === "function"
+          ? aboveWindow({
+              elements:
+                clipHeader && shot?.meta?.isVirtual && shot.elements
+                  ? shot.elements.filter((e) => e.y + e.h <= (shot.meta?.componentsTop ?? 0))
+                  : [],
+              press: (e, title) => {
+                popupTitleRef.current = title ?? null;
+                void press(click(e), anchorOf(e)).finally(() => {
+                  popupTitleRef.current = null;
+                });
+              },
+              canPress,
+            })
+          : aboveWindow)}
       {shot && (
         <div ref={shotBoxRef} className={fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
           {shot.elements && shot.meta && !shot.meta.isVirtual && (

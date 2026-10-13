@@ -98,6 +98,7 @@ export const en: Record<keyof typeof ja, string> = {
   "play.banner": "Playing. Changes made now disappear when you stop playing, and scenes cannot be saved.",
   "play.banner_paused": "Paused in Play Mode. Changes made now disappear when you stop playing, and scenes cannot be saved.",
   "play.failed": "Could not change Play Mode: {error}",
+  "editor_windows.popup": "Popup",
   "lock.lock": "Lock: stop following the selection",
   "lock.unlock": "Unlock: follow the selection again",
   "inspector_head.active": "Active",
