@@ -432,7 +432,144 @@ const tools = [
       return (h.entries ?? h.items ?? h).slice?.(0, limit) ?? h;
     },
   },
+
+  // ---------------------------------------------------------------------------
+  // ブラウザ（画面の「ブラウザ」パネルと同じもの。利用者がログインしたサイトをそのまま使える）
+  // ページは本文と番号付きの部品で読み、番号で押す・打つ。番号はページが変わると振り直す
+  // ---------------------------------------------------------------------------
+  {
+    name: "browser_open",
+    description: "Open a URL (or search words) in the unibridge browser and wait for it to load. The user sees the same browser and may already be logged in to sites such as BOOTH.",
+    inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+    run: async ({ url }) => {
+      await api("POST", "/api/browser/navigate", { url, wait: true });
+      return readPageSummary();
+    },
+  },
+  {
+    name: "browser_read",
+    description: "Read the current page: its text and a numbered list of links, buttons and inputs. Use the numbers with browser_click / browser_type.",
+    inputSchema: { type: "object", properties: {} },
+    run: async () => readPageSummary(),
+  },
+  {
+    name: "browser_click",
+    description: "Click the numbered element from the last browser_read (links, buttons, download buttons).",
+    inputSchema: { type: "object", properties: { ref: { type: "number" } }, required: ["ref"] },
+    run: async ({ ref }) => {
+      const r = await api("POST", "/api/browser/act", { action: "click", ref });
+      return { clicked: ref, url: r.url, title: r.title, note: "Read the page again to see the result (numbers change)." };
+    },
+  },
+  {
+    name: "browser_type",
+    description: "Type text into the numbered input (replaces its content). submit: press Enter afterwards. Never type passwords; ask the user to log in themselves in the Browser panel.",
+    inputSchema: {
+      type: "object",
+      properties: { ref: { type: "number" }, text: { type: "string" }, submit: { type: "boolean" } },
+      required: ["ref", "text"],
+    },
+    run: async ({ ref, text, submit = false }) => {
+      const r = await api("POST", "/api/browser/act", { action: "type", ref, text, submit });
+      return { typed: ref, url: r.url, title: r.title };
+    },
+  },
+  {
+    name: "browser_key",
+    description: "Press a key in the browser (Enter, Escape, Tab, ArrowDown, PageDown, ...).",
+    inputSchema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
+    run: async ({ key }) => api("POST", "/api/browser/act", { action: "key", key }),
+  },
+  {
+    name: "browser_scroll",
+    description: "Scroll the page (positive = down). Pages like BOOTH's library load more items as you scroll.",
+    inputSchema: { type: "object", properties: { deltaY: { type: "number" } } },
+    run: async ({ deltaY = 800 }) => api("POST", "/api/browser/act", { action: "scroll", deltaY }),
+  },
+  {
+    name: "browser_back",
+    description: "Go back to the previous page.",
+    inputSchema: { type: "object", properties: {} },
+    run: async () => {
+      await api("POST", "/api/browser/navigate", { action: "back" });
+      return readPageSummary();
+    },
+  },
+  {
+    name: "browser_screenshot",
+    description: "Take a picture of the current browser screen (use when the text is not enough, e.g. image-based buttons).",
+    inputSchema: { type: "object", properties: {} },
+    run: async () => {
+      const res = await fetch(BASE + "/api/browser/screenshot");
+      if (!res.ok) throw new Error(`screenshot -> ${res.status}`);
+      const data = Buffer.from(await res.arrayBuffer()).toString("base64");
+      return { __content: [{ type: "image", data, mimeType: "image/jpeg" }] };
+    },
+  },
+
+  // ---------------------------------------------------------------------------
+  // 落としたもの（ブラウザで落としたファイル。サーバーの downloads に置かれる）
+  // ---------------------------------------------------------------------------
+  {
+    name: "list_downloads",
+    description: "List downloaded files (and downloads still in progress). path: a folder inside downloads, or 'name.zip!/' to look inside a zip without extracting.",
+    inputSchema: { type: "object", properties: { path: { type: "string" } } },
+    run: async ({ path = "" }) => {
+      const [files, state] = await Promise.all([
+        api("GET", `/api/browser/files?path=${encodeURIComponent(path)}`),
+        path ? null : api("GET", "/api/browser/state"),
+      ]);
+      const inProgress = (state?.downloads ?? []).filter((d) => d.state !== "completed");
+      return { path, inProgress, entries: files.entries.map((e) => ({ name: e.name, type: e.type, path: e.path, size: e.size })) };
+    },
+  },
+  {
+    name: "extract_download",
+    description: "Extract a downloaded zip into a folder next to it (to pick individual files such as textures).",
+    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    run: async ({ path }) => api("POST", "/api/browser/files/extract", { path }),
+  },
+  {
+    name: "place_download",
+    description: "Copy a downloaded file or folder into the root of the open Unity project (does not import it).",
+    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    run: async ({ path }) => api("POST", "/api/browser/files/place", { path }),
+  },
+  {
+    name: "import_download",
+    description: "Import a downloaded .unitypackage, or every .unitypackage inside a downloaded zip, into the open Unity project. Waits until Unity finishes (can take minutes for avatars).",
+    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    run: async ({ path }) => {
+      const placed = await api("POST", "/api/browser/files/place", { path });
+      const res = await api("POST", "/api/files/import-package", { path: placed.path });
+      const jobs = res.jobs ?? [{ id: res.id, name: path }];
+      const done = [];
+      for (const j of jobs) {
+        const deadline = Date.now() + 30 * 60_000;
+        for (;;) {
+          const job = await api("GET", `/api/jobs/${j.id}`);
+          if (job.state === "completed") break;
+          if (job.state === "failed") throw new Error(`${j.name}: ${job.failedReason || "import failed"}`);
+          if (Date.now() > deadline) throw new Error(`${j.name}: timed out`);
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        done.push(j.name);
+      }
+      return { imported: done, placedInProject: placed.path };
+    },
+  },
 ];
+
+/** ページを読んで、長すぎない形で返す */
+async function readPageSummary() {
+  const p = await api("GET", "/api/browser/page");
+  return {
+    url: p.url,
+    title: p.title,
+    text: p.text.length > 12000 ? p.text.slice(0, 12000) + "\n…(truncated; scroll and read again for more)" : p.text,
+    elements: p.elements.map((e) => `${e.ref}: ${e.tag}${e.type ? `[${e.type}]` : ""} ${e.text}${e.href ? ` -> ${e.href}` : ""}`),
+  };
+}
 
 // -----------------------------------------------------------------------------
 // MCP（JSON-RPC 2.0 over stdio、1行1メッセージ）
@@ -470,6 +607,10 @@ async function handle(msg) {
     }
     try {
       const out = await tool.run(params?.arguments ?? {});
+      // 絵などを返す道具は、中身をそのまま渡す
+      if (out && typeof out === "object" && Array.isArray(out.__content)) {
+        return send({ jsonrpc: "2.0", id, result: { content: out.__content } });
+      }
       const text = typeof out === "string" ? out : JSON.stringify(out, null, 2);
       return send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } });
     } catch (e) {

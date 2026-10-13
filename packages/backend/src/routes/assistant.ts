@@ -6,32 +6,46 @@ import { getCurrentProject } from "../projects/manager.js";
 import {
   ASSISTANT_MODES,
   askAssistant,
+  createSession,
   decidePermission,
+  deleteSession,
+  listSessions,
   pollPermission,
   requestPermission,
   cancelAssistant,
-  isAssistantRunning,
-  loadTranscript,
-  resetTranscript,
+  runningSessionId,
+  sessionView,
 } from "../assistant/claude.js";
-import { streamSSEUnbuffered } from "./sse.js";
 
 /**
- * 「Claude」パネル。開いている Unity プロジェクトについて Claude Code に聞く・頼む
- * （中身は `assistant/claude.ts`）。会話はプロジェクトごと
+ * 「Claude」パネル（中身は `assistant/claude.ts`）。会話はセッションとして複数持ち、
+ * 返答は backend の中で進む。画面はセッションを読みに来る（パネルを閉じても返答は止まらない）
  */
 export const assistantRouter = new Hono();
 
-assistantRouter.get("/", (c) => {
+// 一覧（新しい順）。返答中のものが分かる
+assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), running: runningSessionId() }));
+
+// 新しく始める。いま開いているプロジェクトがあれば結び付ける
+assistantRouter.post("/sessions", (c) => {
   const project = getCurrentProject();
-  if (!project) return c.json(apiError("project_not_selected"), 400);
-  const t = loadTranscript(project.id);
-  return c.json({ running: isAssistantRunning(), messages: t.messages });
+  return c.json(createSession(project?.id ?? null), 201);
 });
 
-// 1回の発言。返答は SSE で流す（text / tool / tool_result / done）
+assistantRouter.get("/sessions/:id", (c) => {
+  const v = sessionView(c.req.param("id"));
+  if (!v) return c.json({ error: "No such session" }, 404);
+  return c.json(v);
+});
+
+assistantRouter.delete("/sessions/:id", (c) => {
+  if (runningSessionId() === c.req.param("id")) return c.json(apiError("assistant_busy"), 409);
+  return c.json({ ok: deleteSession(c.req.param("id")) });
+});
+
+// 1回の発言。**返答を待たずに返る**（返答は backend の中で進む）
 assistantRouter.post(
-  "/messages",
+  "/sessions/:id/messages",
   zValidator(
     "json",
     z.object({
@@ -41,30 +55,19 @@ assistantRouter.post(
     }),
   ),
   (c) => {
-    const project = getCurrentProject();
-    if (!project) return c.json(apiError("project_not_selected"), 400);
-    if (isAssistantRunning()) return c.json(apiError("assistant_busy"), 409);
+    if (runningSessionId()) return c.json(apiError("assistant_busy"), 409);
     const { message, mode } = c.req.valid("json");
-    return streamSSEUnbuffered(c, async (stream) => {
-      const queue: Promise<unknown>[] = [];
-      await askAssistant(project, message, mode, (e) => {
-        if (stream.closed) return;
-        queue.push(stream.writeSSE({ event: e.type, data: JSON.stringify(e) }));
-      });
-      await Promise.all(queue);
-    });
+    const project = getCurrentProject();
+    try {
+      askAssistant(c.req.param("id"), message, mode, project ? { id: project.id, name: project.name, path: project.path } : null);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
+    }
+    return c.json({ ok: true }, 202);
   },
 );
 
 assistantRouter.post("/cancel", (c) => c.json({ cancelled: cancelAssistant() }));
-
-assistantRouter.post("/reset", (c) => {
-  const project = getCurrentProject();
-  if (!project) return c.json(apiError("project_not_selected"), 400);
-  if (isAssistantRunning()) return c.json(apiError("assistant_busy"), 409);
-  resetTranscript(project.id);
-  return c.json({ ok: true });
-});
 
 // --- 許可（MCP の approve が聞きに来て、画面が答える） --------------------------
 

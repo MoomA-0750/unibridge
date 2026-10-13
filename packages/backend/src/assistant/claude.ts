@@ -4,6 +4,12 @@
  * Claude Code をヘッドレス（`claude -p`、stream-json）で、プロジェクトのフォルダを作業場所にして
  * 1回の発言ごとに起動する。続きの会話は `--resume` で同じセッションに繋ぐ。
  *
+ * ★会話は「セッション」として複数持つ（一覧から選ぶ・新しく始める）。プロジェクトに結び付けても、
+ *   結び付けなくてもよい（プロジェクト一覧の画面から、ブラウザで探すところから頼める）。
+ * ★返答は backend が受け取って控えに書き続ける。画面はそれを読みに来るだけなので、パネルを
+ *   閉じても・別の画面に移っても、返答は最後まで進む（以前は返答を開いた接続に流していて、
+ *   パネルを閉じると流れが見えなくなった）。
+ *
  * 許可の扱いは Claude Code と同じモード（毎回聞く / 編集は自動で許可 / Auto / Plan）から画面で選ぶ。
  * 既定は Auto。Claude Code がふだん使う道具（Bash・編集など）に、unibridge の MCP サーバー
  * （`assistant/unibridge-mcp.mjs`）の Unity の道具を足して渡す。Unity の道具はどれも仕事の列を通って
@@ -68,13 +74,15 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 変更は unibridge の操作履歴に残り、利用者は History パネルから戻せます。それでも、頼まれていない変更はしないでください。
 - run_menu_item の結果は保存されません。残すなら save_scene を呼んでください（set_property・add_prefab・delete_gameobject・remove_component は保存まで行います）。
 - アップロード（VRChat への公開）は unibridge の Upload パネルで利用者が行います。代わりに行わないでください。
+- Web のページは mcp__unibridge__browser_* の道具で開く・読む・押す・打つことができます。画面の「ブラウザ」と同じもので、利用者がログインしたサイト（BOOTH など）はそのまま使えます。パスワードは打たず、ログインが要るときは利用者に「ブラウザ」パネルでログインしてもらってください。
+- 落としたファイルは list_downloads で見られます。.unitypackage や、それを入れた zip は import_download でいま開いているプロジェクトに取り込めます。購入・支払い・投稿など、お金が動く・外に書き込む操作はしないでください。
 - Unity が開いている間にプロジェクトのファイル（Packages・ProjectSettings・Assets のスクリプトなど）を書き換えると、unibridge が Unity を起動し直します。シーンの中身を変えるときは、ファイルを直接書き換えず mcp__unibridge の道具を使ってください。
 - 返答は利用者と同じ言語で、短く。内部の ID や道具の名前ではなく、画面で見える名前で話してください。
 - 道具を使う前後の独り言（「まず形式を確かめます」など）は書かず、終わったら結果だけを書いてください。
 - 画面は文字をそのまま出すので、表・見出し・太字などの Markdown は使わず、短い文と「- 」の箇条書きで書いてください。`;
 
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */
-let running: { projectId: string; child: ChildProcess; cancelled: boolean } | null = null;
+let running: { sessionId: string; child: ChildProcess; cancelled: boolean } | null = null;
 
 // --- 許可を聞く（MCP の approve → 画面 → 押された答え） --------------------------
 
@@ -122,27 +130,157 @@ function denyAllPermissions(): void {
   for (const p of permissions.values()) if (p.allow === undefined) p.allow = false;
 }
 
-function transcriptPath(projectId: string): string {
-  return path.join(config.configDir, "assistant", `${projectId}.json`);
+// --- 会話（セッション）の控え ------------------------------------------------------
+
+export type AssistantSession = {
+  id: string;
+  /** 一覧に出す名前（最初の発言から作る） */
+  title: string;
+  /** 結び付けたプロジェクト（無ければプロジェクトの外の作業フォルダで動く） */
+  projectId: string | null;
+  /** Claude Code 側のセッション（--resume で続きを繋ぐ） */
+  sessionId: string | null;
+  messages: AssistantMessage[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AssistantSessionSummary = Pick<AssistantSession, "id" | "title" | "projectId" | "createdAt" | "updatedAt"> & {
+  running: boolean;
+  messageCount: number;
+};
+
+function sessionsDir(): string {
+  return path.join(config.configDir, "assistant", "sessions");
 }
 
-export function loadTranscript(projectId: string): Transcript {
+/** プロジェクトに結び付けない会話の作業フォルダ */
+function workspaceDir(): string {
+  const d = path.join(config.configDir, "assistant", "workspace");
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+function sessionPath(id: string): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("bad session id");
+  return path.join(sessionsDir(), `${id}.json`);
+}
+
+/**
+ * 以前のプロジェクトごとの会話（assistant/<projectId>.json）をセッションに移す。
+ * 移したものは .migrated を付けて残す（消さない）
+ */
+function migrateLegacy(): void {
+  const dir = path.join(config.configDir, "assistant");
+  let names: string[] = [];
   try {
-    return JSON.parse(fs.readFileSync(transcriptPath(projectId), "utf-8")) as Transcript;
+    names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));
   } catch {
-    return { sessionId: null, messages: [] };
+    return;
+  }
+  for (const n of names) {
+    const projectId = n.replace(/\.json$/, "");
+    try {
+      const t = JSON.parse(fs.readFileSync(path.join(dir, n), "utf-8")) as { sessionId: string | null; messages: AssistantMessage[] };
+      if (t.messages?.length) {
+        const first = t.messages.find((m) => m.role === "user");
+        const at = t.messages[t.messages.length - 1]?.at ?? new Date().toISOString();
+        saveSession({
+          id: `p-${projectId.replace(/[^A-Za-z0-9_-]/g, "_")}`,
+          title: (first?.text ?? projectId).slice(0, 40),
+          projectId,
+          sessionId: t.sessionId,
+          messages: t.messages,
+          createdAt: t.messages[0]?.at ?? at,
+          updatedAt: at,
+        });
+      }
+      fs.renameSync(path.join(dir, n), path.join(dir, `${n}.migrated`));
+    } catch {
+      // 読めないものはそのまま残す
+    }
   }
 }
 
-function saveTranscript(projectId: string, t: Transcript): void {
-  const p = transcriptPath(projectId);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(t, null, 2), "utf-8");
+export function loadSession(id: string): AssistantSession | null {
+  try {
+    return JSON.parse(fs.readFileSync(sessionPath(id), "utf-8")) as AssistantSession;
+  } catch {
+    return null;
+  }
 }
 
-/** 会話を最初からにする（Claude Code 側のセッションは残るが、もう繋がない） */
-export function resetTranscript(projectId: string): void {
-  saveTranscript(projectId, { sessionId: null, messages: [] });
+function saveSession(s: AssistantSession): void {
+  fs.mkdirSync(sessionsDir(), { recursive: true });
+  fs.writeFileSync(sessionPath(s.id), JSON.stringify(s, null, 2), "utf-8");
+}
+
+export function listSessions(): AssistantSessionSummary[] {
+  migrateLegacy();
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(sessionsDir()).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: AssistantSessionSummary[] = [];
+  for (const n of names) {
+    const s = loadSession(n.replace(/\.json$/, ""));
+    if (!s) continue;
+    out.push({
+      id: s.id,
+      title: s.title,
+      projectId: s.projectId,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+      running: running?.sessionId === s.id,
+      messageCount: s.messages.length,
+    });
+  }
+  return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function createSession(projectId: string | null): AssistantSession {
+  const now = new Date().toISOString();
+  const s: AssistantSession = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    title: "",
+    projectId,
+    sessionId: null,
+    messages: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  saveSession(s);
+  return s;
+}
+
+export function deleteSession(id: string): boolean {
+  if (running?.sessionId === id) return false;
+  try {
+    fs.rmSync(sessionPath(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 画面が読みに来る形（返答中なら、待っている許可も） */
+export function sessionView(id: string) {
+  const s = loadSession(id);
+  if (!s) return null;
+  const isRunning = running?.sessionId === id;
+  return {
+    ...s,
+    running: isRunning,
+    permissions: isRunning
+      ? [...permissions.values()].filter((p) => p.allow === undefined).map(({ id: pid, summary, toolName }) => ({ id: pid, summary, toolName }))
+      : [],
+  };
+}
+
+export function runningSessionId(): string | null {
+  return running?.sessionId ?? null;
 }
 
 export function isAssistantRunning(): boolean {
@@ -177,22 +315,38 @@ function childEnv(): NodeJS.ProcessEnv {
 }
 
 /**
- * 1回の発言を Claude Code に渡し、返ってくる流れを onEvent で返す。
- * 会話の控え（画面を開き直したときに出すもの）もここで書く
+ * 1回の発言を Claude Code に渡す。**返答を待たずに返る**（返答は backend の中で最後まで進み、
+ * 控えに書き続ける。画面は sessionView を読みに来る）。
+ * openProject は、いま unibridge で開いているプロジェクト（Unity の道具と取り込みはこれに対して動く）
  */
-export async function askAssistant(
-  project: { id: string; path: string },
+export function askAssistant(
+  sessionId: string,
   message: string,
   mode: AssistantMode,
-  onEvent: (e: AssistantEvent) => void,
-): Promise<void> {
+  openProject: { id: string; name: string; path: string } | null,
+): void {
   if (running) throw new Error("assistant_busy");
+  const session = loadSession(sessionId);
+  if (!session) throw new Error("no such session");
 
-  const transcript = loadTranscript(project.id);
-  transcript.messages.push({ role: "user", text: message, at: new Date().toISOString() });
-  const reply: AssistantMessage = { role: "assistant", text: "", tools: [], at: new Date().toISOString() };
-  transcript.messages.push(reply);
-  saveTranscript(project.id, transcript);
+  const now = new Date().toISOString();
+  if (!session.title) session.title = message.replace(/\s+/g, " ").slice(0, 40);
+  session.messages.push({ role: "user", text: message, at: now });
+  const reply: AssistantMessage = { role: "assistant", text: "", tools: [], at: now };
+  session.messages.push(reply);
+  session.updatedAt = now;
+  saveSession(session);
+
+  // 書き込みはまとめる（文字は1文字ずつ届く）
+  let saveTimer: NodeJS.Timeout | null = null;
+  const touch = () => {
+    session.updatedAt = new Date().toISOString();
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      saveSession(session);
+    }, 300);
+  };
 
   const mcpConfig = {
     mcpServers: {
@@ -203,6 +357,11 @@ export async function askAssistant(
       },
     },
   };
+  const boundPath = session.projectId ? path.join(config.projectsRoot, session.projectId) : null;
+  const cwd = boundPath && fs.existsSync(boundPath) ? boundPath : workspaceDir();
+  const context = openProject
+    ? `いま unibridge で開いているプロジェクト: ${openProject.name}（Unity の道具と取り込みはこのプロジェクトに対して動きます）。`
+    : "いま unibridge で開いているプロジェクトはありません（Unity の道具と取り込みは使えません。プロジェクトを開いてもらってください）。";
   const args = [
     "-p",
     "--output-format", "stream-json",
@@ -220,13 +379,14 @@ export async function askAssistant(
     "mcp__unibridge__get_status", "mcp__unibridge__list_scenes", "mcp__unibridge__list_prefabs",
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
     "mcp__unibridge__list_history",
-    "--append-system-prompt", SYSTEM_PROMPT,
+    "mcp__unibridge__browser_read", "mcp__unibridge__browser_screenshot", "mcp__unibridge__list_downloads",
+    "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];
-  if (transcript.sessionId) args.push("--resume", transcript.sessionId);
+  if (session.sessionId) args.push("--resume", session.sessionId);
 
   const bin = process.env.CLAUDE_BIN || "claude";
-  const child = spawn(bin, args, { cwd: project.path, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
-  const state = { projectId: project.id, child, cancelled: false };
+  const child = spawn(bin, args, { cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+  const state = { sessionId, child, cancelled: false };
   running = state;
   emitPermission = (e) => {
     // 控えにも残す（開き直したときに、何を許した・断ったかが分かるように）
@@ -235,7 +395,7 @@ export async function askAssistant(
       const call = reply.tools!.find((x) => x.id === e.id);
       if (call) call.ok = e.allow;
     }
-    onEvent(e);
+    touch();
   };
   // 発言は標準入力で渡す（引数だと「-」で始まる文が引数として読まれる）
   child.stdin?.end(message);
@@ -259,14 +419,15 @@ export async function askAssistant(
       return;
     }
     if (ev.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
-      transcript.sessionId = ev.session_id;
+      session.sessionId = ev.session_id;
+      touch();
       return;
     }
     if (ev.type === "stream_event") {
       const inner = ev.event as { type?: string; delta?: { type?: string; text?: string } } | undefined;
       if (inner?.type === "content_block_delta" && inner.delta?.type === "text_delta" && inner.delta.text) {
         reply.text += inner.delta.text;
-        onEvent({ type: "text", text: inner.delta.text });
+        touch();
       }
       return;
     }
@@ -277,14 +438,11 @@ export async function askAssistant(
           const call: AssistantToolCall = { id: block.id, name: block.name, summary: summarize(block.name, block.input ?? {}) };
           toolsById.set(block.id, call);
           reply.tools!.push(call);
-          onEvent({ type: "tool", tool: call });
         }
       }
       // 段落の切れ目（道具を呼んだあとに続きを書く）を見やすくする
-      if (reply.text && !reply.text.endsWith("\n")) {
-        reply.text += "\n\n";
-        onEvent({ type: "text", text: "\n\n" });
-      }
+      if (reply.text && !reply.text.endsWith("\n")) reply.text += "\n\n";
+      touch();
       return;
     }
     if (ev.type === "user") {
@@ -293,14 +451,14 @@ export async function askAssistant(
         if (block.type === "tool_result" && block.tool_use_id) {
           const call = toolsById.get(block.tool_use_id);
           if (call) call.ok = !block.is_error;
-          onEvent({ type: "tool_result", id: block.tool_use_id, ok: !block.is_error });
         }
       }
+      touch();
       return;
     }
     if (ev.type === "result") {
       sawResult = true;
-      if (typeof ev.session_id === "string") transcript.sessionId = ev.session_id;
+      if (typeof ev.session_id === "string") session.sessionId = ev.session_id;
       if (ev.is_error) resultError = typeof ev.result === "string" ? ev.result : String(ev.subtype ?? "error");
     }
   };
@@ -315,28 +473,31 @@ export async function askAssistant(
     }
   });
 
-  const code: number | null = await new Promise((resolve) => {
-    child.on("error", (e) => {
-      stderr += String(e);
-      resolve(-1);
+  void (async () => {
+    const code: number | null = await new Promise((resolve) => {
+      child.on("error", (e) => {
+        stderr += String(e);
+        resolve(-1);
+      });
+      child.on("close", (c, signal) => resolve(signal ? -2 : c));
     });
-    child.on("close", (c, signal) => resolve(signal ? -2 : c));
-  });
-  if (buf.trim()) handleLine(buf.trim());
-  denyAllPermissions();
-  emitPermission = null;
-  running = null;
+    if (buf.trim()) handleLine(buf.trim());
+    denyAllPermissions();
+    emitPermission = null;
+    running = null;
 
-  let error: string | undefined;
-  // 止めたときは、claude がシグナルを受けて自分で終わる（143 で返る）こともある
-  if (code === -2 || state.cancelled) error = "cancelled";
-  else if (resultError) error = resultError;
-  else if (code !== 0 || !sawResult) error = stderr.trim().split("\n").slice(-3).join(" ") || `claude exited with ${code}`;
-  if (error) {
-    reply.error = error;
-    reportLog("system", `[Assistant] ${error}`, error === "cancelled" ? "info" : "error");
-  }
-  reply.text = reply.text.trim();
-  saveTranscript(project.id, transcript);
-  onEvent({ type: "done", ok: !error, error });
+    let error: string | undefined;
+    // 止めたときは、claude がシグナルを受けて自分で終わる（143 で返る）こともある
+    if (code === -2 || state.cancelled) error = "cancelled";
+    else if (resultError) error = resultError;
+    else if (code !== 0 || !sawResult) error = stderr.trim().split("\n").slice(-3).join(" ") || `claude exited with ${code}`;
+    if (error) {
+      reply.error = error;
+      reportLog("system", `[Assistant] ${error}`, error === "cancelled" ? "info" : "error");
+    }
+    reply.text = reply.text.trim();
+    if (saveTimer) clearTimeout(saveTimer);
+    session.updatedAt = new Date().toISOString();
+    saveSession(session);
+  })();
 }
