@@ -2342,6 +2342,14 @@
   cursor: default;
 }
 
+/* 入り切りのボタンの「入」（見た目で分からないと、今どちらなのか分からない） */
+.inspectorMinorButton[aria-pressed="true"],
+.inspectorMinorButton[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
 /* 構えた状態（もう一度押すと実行）。削除の2段階と同じ扱い */
 .inspectorMinorButtonArmed {
   composes: inspectorMinorButton;
@@ -3935,4 +3943,88 @@
 .previewViewport .previewImage {
   border: none;
   border-radius: 0;
+}
+
+/* Inspector の上の部分（自前）。下に Unity の描いたコンポーネントが続く */
+.inspectorHead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.inspectorHead[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+.inspectorHeadRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inspectorHeadPair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.inspectorHeadPair select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.inspectorHeadLabel {
+  flex: 0 0 auto;
+  min-width: 4.5em;
+  color: var(--muted);
+}
+
+.inspectorHeadPair .inspectorHeadLabel {
+  min-width: 0;
+}
+
+.inspectorHeadCheck {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.inspectorHeadName {
+  flex: 1;
+  max-width: none;
+  font-weight: 600;
+}
+
+.inspectorHeadSection {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.inspectorHead .inspectorAxisRow {
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.inspectorHead .inspectorAxis {
+  flex: 1;
+  min-width: 0;
+}
+
+.inspectorHead .inspectorAxisInput {
+  width: 100%;
+  min-width: 0;
+}
+
+.inspectorHead input,
+.inspectorHead select {
+  min-height: 26px;
 }

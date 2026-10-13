@@ -248,11 +248,17 @@ export function NativeWindowView({
   elements,
   canPress,
   onPress,
+  clipTop = 0,
 }: {
   shot: EditorWindowShot;
   elements: EditorWindowElement[];
   canPress: boolean;
   onPress: (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => void;
+  /**
+   * 窓の上からこの高さ（点）を出さない。Inspector の見出しと Transform を自前で描くとき、
+   * Unity の描いた同じ部分を切る。押す位置は窓の座標のままなので、ずらすのは見た目だけ
+   */
+  clipTop?: number;
 }) {
   const meta = shot.meta;
   const outerRef = useRef<HTMLDivElement>(null);
@@ -281,7 +287,7 @@ export function NativeWindowView({
   if (!meta) return null;
 
   return (
-    <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: height * scale }}>
+    <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: (height - clipTop) * scale }}>
       {/* 縮めた後の広さを持たせる（中身は absolute なので、これが無いと横に送れない） */}
       <div style={{ width: width * scale, height: 1 }} />
       <div
@@ -289,7 +295,7 @@ export function NativeWindowView({
         style={{
           width,
           height,
-          transform: `scale(${scale})`,
+          transform: `translateY(${-clipTop * scale}px) scale(${scale})`,
         }}
       >
         {meta.isVirtual && meta.uiLayer && (
@@ -315,6 +321,8 @@ export function NativeWindowView({
         {elements.map((e, i) => {
           const kind = kindOf(e);
           if (!kind) return null;
+          // 切った部分の部品は置かない（見えない欄にフォーカスが入ると、そこへ送られて表示がずれる）
+          if (e.y + e.h <= clipTop) return null;
           // 絵を敷いたときは、UI Toolkit の文字・画像は絵に入っている（並べると二重になる）
           if (meta.isVirtual && meta.uiLayer && e.via === "uie" && (kind === "label" || kind === "icon")) return null;
           const box: React.CSSProperties = {

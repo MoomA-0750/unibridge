@@ -215,7 +215,16 @@ export function EditorWindowsPanel({
   windowActions = true,
   headerExtra,
   reopenWhenGone = false,
+  aboveWindow,
+  clipHeader = false,
 }: {
+  /** 1つの窓のタブで、窓の絵の上に置くもの（Inspector の自前の見出しと Transform） */
+  aboveWindow?: React.ReactNode;
+  /**
+   * Inspector の見出しと Transform（Unity が返す componentsTop より上）を出さない。
+   * aboveWindow で同じものを自前で描くときに使う
+   */
+  clipHeader?: boolean;
   /** 窓が無くなったら、知らせを出さずにすぐ onWindowGone を呼ぶ（開き直す側に任せる） */
   reopenWhenGone?: boolean;
   /** 1つの窓のタブで「対象を合わせる」「閉じる」を出すか（Inspector は選んだ物に自動で合わせるので出さない） */
@@ -1213,6 +1222,7 @@ export function EditorWindowsPanel({
           </button>
         </p>
       )}
+      {fixed && aboveWindow}
       {shot && (
         <div ref={shotBoxRef} className={fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
           {shot.elements && shot.meta && !shot.meta.isVirtual && (
@@ -1241,6 +1251,7 @@ export function EditorWindowsPanel({
               elements={shot.elements}
               canPress={canPress}
               onPress={(events) => void press(events)}
+              clipTop={clipHeader && shot.meta.isVirtual ? (shot.meta.componentsTop ?? 0) : 0}
             />
           ) : (
           <>
