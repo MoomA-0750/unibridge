@@ -100,3 +100,32 @@ export function layoutRejectReason(
   }
   return null;
 }
+
+/**
+ * 今の並びを自動で覚えておく（Unity と同じく、読み直しても前の並びのまま）。
+ *
+ * **端末ごと・幅の区分ごと（PC の幅とスマホの幅）。** 区分をまたぐと別の並びを使う
+ * （スマホの縦並びを PC に持ち込まない）。保存したレイアウト（backend）とは別物で、
+ * 名前を付けて残したいときは今までどおり「レイアウト」から保存する
+ */
+function autoKey(scope: LayoutScope, narrow: boolean): string {
+  return `${APPLIED_KEY_PREFIX}${scope}-auto-${narrow ? "narrow" : "wide"}`;
+}
+
+export function readAutoLayout(scope: LayoutScope, narrow: boolean): unknown | null {
+  try {
+    const raw = localStorage.getItem(autoKey(scope, narrow));
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeAutoLayout(scope: LayoutScope, narrow: boolean, grid: unknown | null): void {
+  try {
+    if (grid === null) localStorage.removeItem(autoKey(scope, narrow));
+    else localStorage.setItem(autoKey(scope, narrow), JSON.stringify(grid));
+  } catch {
+    // 覚えられなくても今の表示は変わらない。次の読み直しで既定に戻るだけ
+  }
+}

@@ -16,7 +16,9 @@ import {
   LayoutApplyError,
   layoutRejectReason,
   readAppliedLayoutId,
+  readAutoLayout,
   writeAppliedLayoutId,
+  writeAutoLayout,
 } from "@/lib/layouts";
 import { panelIndexFromKey } from "@/lib/shortcuts";
 import type { LayoutScope } from "@/lib/types";
@@ -265,6 +267,31 @@ export function DockviewShell({
   // 「その幅は構築済みか」で判定すると、React Strict Modeの開発時二重実行で
   // onReadyが2回呼ばれた際、1回目（すぐ破棄される旧インスタンス）で構築済みと
   // 記録されてしまい、2回目（実際に使われるインスタンス）への構築がスキップされてしまう
+  /** 自動で覚えた並びを当てる。当てられなければ（壊れている・知らないパネル）捨てて false */
+  const tryAutoLayout = useCallback(
+    (api: DockviewApi, narrow: boolean): boolean => {
+      const grid = readAutoLayout(scope, narrow);
+      if (!grid) return false;
+      if (
+        layoutRejectReason(
+          grid,
+          panels.map((p) => p.id),
+        )
+      ) {
+        writeAutoLayout(scope, narrow, null);
+        return false;
+      }
+      try {
+        api.fromJSON(grid as SerializedDockview);
+        return true;
+      } catch {
+        writeAutoLayout(scope, narrow, null);
+        return false;
+      }
+    },
+    [panels, scope],
+  );
+
   const applyLayoutForWidth = useCallback(
     (force = false) => {
       const api = apiRef.current;
@@ -273,9 +300,11 @@ export function DockviewShell({
       if (!force && isMobileRef.current === isMobile) return;
       isMobileRef.current = isMobile;
       usingSavedRef.current = false;
+      // その幅で前に使っていた並びがあれば、それに戻す（「初期レイアウトに戻す」では使わない）
+      if (!force && tryAutoLayout(api, isMobile)) return;
       buildLayout(api, isMobile, panels, primaryIds);
     },
-    [panels, primaryIds],
+    [panels, primaryIds, tryAutoLayout],
   );
 
   /** 保存したレイアウトを当てる。**当てられないものは理由を投げる** */
@@ -337,9 +366,25 @@ export function DockviewShell({
       const api = event.api;
       apiRef.current = api;
 
-      const remembered = readAppliedLayoutId(scope);
-      if (remembered) void restoreSavedLayout(api, remembered);
-      else applyLayoutForWidth(true);
+      // ★読み直したら、最後の並び（浮かせた窓も含む）に戻す。無ければ、最後に当てた保存済みの
+      //   レイアウト、それも無ければ既定
+      const narrow = window.innerWidth <= MOBILE_BREAKPOINT;
+      if (tryAutoLayout(api, narrow)) isMobileRef.current = narrow;
+      else {
+        const remembered = readAppliedLayoutId(scope);
+        if (remembered) void restoreSavedLayout(api, remembered);
+        else applyLayoutForWidth(true);
+      }
+
+      // 並びが変わるたびに覚える（動かしている間は書かず、止まってから）
+      let saveTimer: number | undefined;
+      api.onDidLayoutChange(() => {
+        window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => {
+          if (apiRef.current !== api || isMobileRef.current === null) return;
+          writeAutoLayout(scope, isMobileRef.current, api.toJSON());
+        }, 500);
+      });
 
       // ヘッダのメニューから触れるようにする。
       // パネルの追加先は「今見ているグループ」（位置を指定しなければそこに入る）
@@ -406,7 +451,7 @@ export function DockviewShell({
         resetLayout: () => applyLayoutForWidth(true),
       });
     },
-    [applyLayoutForWidth, applySavedLayout, registerPanelHost, restoreSavedLayout, scope],
+    [applyLayoutForWidth, applySavedLayout, registerPanelHost, restoreSavedLayout, scope, tryAutoLayout],
   );
 
   useEffect(() => {
