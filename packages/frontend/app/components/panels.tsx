@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { usePanelHost } from "../context/PanelHostContext";
 import { DownloadsPanel } from "./DownloadsPanel";
 import { BrowserPanel } from "./BrowserPanel";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -241,9 +242,12 @@ function ToolAdaptersDockPanel() {
  * Claude（開いている Unity プロジェクトについて聞く・頼む）。会話はプロジェクトごと
  */
 function DownloadsDockPanel() {
+  const host = usePanelHost();
+  const { current } = useProjectContext();
   return (
     <div className={styles.dockPanelBody}>
-      <DownloadsPanel />
+      {/* 取り込みは Unity を使う。管理画面では Unity を起こさない（page.tsx の頭）ので置くだけにする */}
+      <DownloadsPanel canImport={host?.scope === "editor"} projectName={current?.name ?? null} />
     </div>
   );
 }
@@ -538,6 +542,9 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "git" },
   // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
   { id: "history" },
+  // ブラウザと落としたものも両方の画面に置く（どのプロジェクトにも使うので、Unity を開く前にも触れる）
+  { id: "browser" },
+  { id: "downloads" },
   // ログと設定はメニューからだけ開く。
   // **必要になるのは何かが失敗した時**なので、常時タブを1枚占領させない
   // （エラーの案内からこのパネルを開く導線が各パネルにある）

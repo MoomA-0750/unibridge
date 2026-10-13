@@ -80,6 +80,14 @@ export function BrowserPanel() {
   const imgRef = useRef<HTMLImageElement>(null);
   const keyRef = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  /** 文字欄にフォーカスがあるか（スマホではキーボードが出ている） */
+  const [typing, setTyping] = useState(false);
+  const toggleKeyboard = () => {
+    const el = keyRef.current;
+    if (!el) return;
+    if (document.activeElement === el) el.blur();
+    else el.focus({ preventScroll: true });
+  };
 
   // --- 起動 -------------------------------------------------------------------
   useEffect(() => {
@@ -201,7 +209,9 @@ export function BrowserPanel() {
   const touch = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
 
   const onPointerDown = (e: React.PointerEvent) => {
-    keyRef.current?.focus({ preventScroll: true });
+    // ★指で触れたときは文字欄に移さない。移すとキーボードが出て、続くクリックで閉じ、
+    //   タップのたびに一瞬出ては消えた。指で打つときは ⌨ で出す（出したら閉じるまで出たまま）
+    if (e.pointerType !== "touch") keyRef.current?.focus({ preventScroll: true });
     const p = toPage(e.clientX, e.clientY);
     if (e.pointerType === "touch") {
       touch.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
@@ -338,6 +348,23 @@ export function BrowserPanel() {
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.reload")} onClick={() => void browserNavigate({ action: "reload" })}>
           ↻
         </button>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonSm}`}
+          disabled={!ready}
+          aria-pressed={typing}
+          title={t("browser.keyboard_toggle")}
+          // 押してもフォーカスを移さない（移すと文字欄から外れてキーボードが閉じる）
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleKeyboard}
+          aria-label={t("browser.keyboard_toggle")}
+        >
+          {/* キーボードの絵（記号の ⌨ はスマホの字体に無く、四角になった） */}
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+            <rect x="1.5" y="4" width="13" height="8" rx="1.5" />
+            <path d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M5 9.5h6" strokeLinecap="round" />
+          </svg>
+        </button>
         <input
           className={`${styles.field} ${styles.browserAddress}`}
           value={shownAddress}
@@ -374,6 +401,8 @@ export function BrowserPanel() {
           touch.current = null;
         }}
         onContextMenu={(e) => e.preventDefault()}
+        // 画面を押しても文字欄からフォーカスを外さない（外れるとキーボードが閉じる）
+        onMouseDown={(e) => e.preventDefault()}
       >
         {frameUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -389,6 +418,8 @@ export function BrowserPanel() {
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
+          onFocus={() => setTyping(true)}
+          onBlur={() => setTyping(false)}
           onCompositionStart={() => {
             composing.current = true;
           }}

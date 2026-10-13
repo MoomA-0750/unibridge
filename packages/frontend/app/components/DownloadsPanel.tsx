@@ -54,7 +54,15 @@ function crumbsOf(path: string): { label: string; path: string }[] {
   return out;
 }
 
-export function DownloadsPanel() {
+export function DownloadsPanel({
+  canImport,
+  projectName,
+}: {
+  /** 取り込み（Unity を使う）を出すか。エディターの画面だけ */
+  canImport: boolean;
+  /** 置く先・取り込む先のプロジェクト（開いていなければ null。置くのも出さない） */
+  projectName: string | null;
+}) {
   const t = useT();
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
@@ -177,6 +185,9 @@ export function DownloadsPanel() {
           </button>
         )}
       </div>
+      <p className={styles.muted}>
+        {projectName ? t("downloads.target", { name: projectName }) : t("downloads.no_project")}
+      </p>
       {inZip && <p className={styles.muted}>{t("downloads.in_zip")}</p>}
       {error !== null && <ErrorNotice error={error} />}
       {notice && <p className={styles.muted}>{notice}</p>}
@@ -199,7 +210,7 @@ export function DownloadsPanel() {
             <span className={styles.downloadsSize}>{formatBytes(e.size)}</span>
             {!inZip && (
               <span className={styles.downloadsActions}>
-                {(isPackage(e) || isZip(e)) && (
+                {canImport && projectName && (isPackage(e) || isZip(e)) && (
                   <button type="button" className={`${btn} ${styles.buttonPrimary}`} disabled={busy !== null} onClick={() => void importEntry(e)}>
                     {t("browser.import")}
                   </button>
@@ -209,7 +220,7 @@ export function DownloadsPanel() {
                     {t("downloads.extract")}
                   </button>
                 )}
-                {!isZip(e) && !isPackage(e) && (
+                {projectName && (!canImport || (!isZip(e) && !isPackage(e))) && (
                   <button type="button" className={btn} disabled={busy !== null} onClick={() => void placeEntry(e)}>
                     {t("browser.place")}
                   </button>
