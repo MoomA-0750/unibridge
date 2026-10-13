@@ -22,6 +22,7 @@ import {
 } from "../browser/session.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { packMessage } from "../stream-pack.js";
+import { clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import {
   DownloadPathError,
   extractZip,
@@ -148,12 +149,13 @@ browserRouter.post("/stream/:sid", async (c) => {
 });
 
 browserRouter.post("/navigate", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { url?: unknown; action?: unknown };
+  const body = (await c.req.json().catch(() => ({}))) as { url?: unknown; action?: unknown; wait?: unknown };
   try {
+    await browserSession.start();
     if (body.action === "back") await browserSession.history(-1);
     else if (body.action === "forward") await browserSession.history(1);
     else if (body.action === "reload") await browserSession.reload();
-    else await browserSession.navigate(String(body.url ?? ""));
+    else await browserSession.navigate(String(body.url ?? ""), body.wait === true);
     return c.json({ ok: true });
   } catch (e) {
     const f = fail(e);
@@ -248,5 +250,65 @@ browserRouter.post("/files/delete", async (c) => {
     return c.json({ ok: true });
   } catch (e) {
     return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Claude（画面の「Claude」パネル）の道具が使う口。ページを本文と番号付きの部品で読み、
+// 番号で押す・打つ。画面の絵も撮れる（読みにくいページを見て確かめる）
+// ---------------------------------------------------------------------------
+browserRouter.get("/page", async (c) => {
+  try {
+    await browserSession.start();
+    return c.json(await readPage());
+  } catch (e) {
+    const f = fail(e);
+    return c.json(f.body, f.status);
+  }
+});
+
+browserRouter.post("/act", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    action?: unknown;
+    ref?: unknown;
+    text?: unknown;
+    submit?: unknown;
+    key?: unknown;
+    deltaY?: unknown;
+  };
+  try {
+    switch (body.action) {
+      case "click":
+        await clickRef(Number(body.ref));
+        break;
+      case "type":
+        await typeRef(Number(body.ref), String(body.text ?? ""), body.submit === true);
+        break;
+      case "key":
+        await browserSession.input([{ type: "key", key: String(body.key ?? "") }]);
+        break;
+      case "scroll":
+        await scrollPage(Number(body.deltaY ?? 600));
+        break;
+      default:
+        return c.json({ error: "action must be click, type, key or scroll" }, 400);
+    }
+    // 押した結果のページ移動・書き換えを少し待つ
+    await Promise.race([browserSession.waitForLoad(3000), new Promise((r) => setTimeout(r, 800))]);
+    return c.json({ ok: true, url: browserSession.url, title: browserSession.title });
+  } catch (e) {
+    const f = fail(e);
+    return c.json(f.body, f.status);
+  }
+});
+
+browserRouter.get("/screenshot", async (c) => {
+  try {
+    await browserSession.start();
+    const jpeg = await browserSession.screenshot();
+    return new Response(new Uint8Array(jpeg), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" } });
+  } catch (e) {
+    const f = fail(e);
+    return c.json(f.body, f.status);
   }
 });

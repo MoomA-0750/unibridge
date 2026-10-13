@@ -303,6 +303,9 @@ class BrowserSession {
       case "Page.loadEventFired": {
         // 題は読み込み終わってから決まる（targetInfoChanged が来ないことがある）
         if (sessionId !== this.sessionId || !this.cdp || !this.targetId) return;
+        const waiters = this.loadWaiters;
+        this.loadWaiters = [];
+        for (const w of waiters) w();
         const targetId = this.targetId;
         void this.cdp
           .send<{ targetInfo: { url: string; title: string } }>("Target.getTargetInfo", { targetId })
@@ -343,13 +346,51 @@ class BrowserSession {
     return this.frame;
   }
 
-  async navigate(raw: string) {
+  private loadWaiters: (() => void)[] = [];
+
+  /** 読み込み終わる（load）まで待つ。来なければ timeoutMs で諦める（待つだけで失敗にはしない） */
+  waitForLoad(timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const t = setTimeout(done, timeoutMs);
+      function done() {
+        clearTimeout(t);
+        resolve();
+      }
+      this.loadWaiters.push(done);
+    });
+  }
+
+  /**
+   * 開く。wait なら読み込み終わるまで待つ（Claude の道具は、開いてすぐ読むので待つ）。
+   * ダウンロードになる URL は読み込みが来ないので待たない
+   */
+  async navigate(raw: string, wait = false) {
     const url = toUrl(raw);
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") {
       throw new BrowserUrlError(u.protocol);
     }
-    await this.page("Page.navigate", { url: u.toString() });
+    const loaded = wait ? this.waitForLoad(15000) : null;
+    const r = await this.page<{ isDownload?: boolean; errorText?: string }>("Page.navigate", { url: u.toString() });
+    if (loaded && !r.isDownload && !r.errorText) await loaded;
+  }
+
+  /** いまのページで式を評価して値を返す（Claude の道具が読む・押す場所を探すのに使う） */
+  async evaluate<T>(expression: string): Promise<T> {
+    const r = await this.page<{ result: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } }>(
+      "Runtime.evaluate",
+      { expression, returnByValue: true, awaitPromise: true },
+    );
+    if (r.exceptionDetails) {
+      throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "evaluate failed");
+    }
+    return r.result.value as T;
+  }
+
+  /** いまの画面の絵（JPEG） */
+  async screenshot(): Promise<Buffer> {
+    const r = await this.page<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 70 });
+    return Buffer.from(r.data, "base64");
   }
 
   async history(delta: -1 | 1) {
