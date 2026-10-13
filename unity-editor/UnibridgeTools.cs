@@ -1854,9 +1854,67 @@ public static partial class UnibridgeTools
     ///
     /// 改変では元の服を隠す（チェックを外す）のが定番の手順なのに、
     /// これまでコンポーネントの値しか書けず、服を消すには削除しかなかった。
-    /// **タグは入れていない**——SerializedProperty 経由だと未定義のタグ名も書けてしまう
+    /// タグ・レイヤーは SerializedProperty 経由だと未定義の名前も書けてしまうので、
+    /// 選択肢から選ばせて `go.tag` / `go.layer` で書く（`TryApplyTagOrLayer`）
     /// </summary>
-    private static readonly string[] GameObjectHeaderPaths = { "m_IsActive", "m_Name" };
+    private static readonly string[] GameObjectHeaderPaths = { "m_IsActive", "m_Name", "m_TagString", "m_Layer" };
+
+    /// <summary>
+    /// タグとレイヤーは、定義済みの名前から選ぶ欄として出す（Unity の見出しと同じ）。
+    /// 書くときも SerializedProperty ではなく `go.tag` / `go.layer` を通す（未定義の名前は Unity が断る）。
+    /// 選択肢は Tag Manager の今の中身。レイヤーは名前のある番号だけ
+    /// </summary>
+    private static string[] TagOptions() => UnityEditorInternal.InternalEditorUtility.tags;
+
+    private static int[] NamedLayers() =>
+        Enumerable.Range(0, 32).Where(i => !string.IsNullOrEmpty(LayerMask.LayerToName(i))).ToArray();
+
+    private static PropertyEntry TagOrLayerEntry(GameObject go, string path, bool changed)
+    {
+        bool isTag = path == "m_TagString";
+        string[] options = isTag ? TagOptions() : NamedLayers().Select(LayerMask.LayerToName).ToArray();
+        int index = isTag ? Array.IndexOf(options, go.tag) : Array.IndexOf(NamedLayers(), go.layer);
+        return new PropertyEntry
+        {
+            name = isTag ? "Tag" : "Layer",
+            value = isTag ? go.tag : LayerMask.LayerToName(go.layer),
+            path = path,
+            type = "Enum",
+            editable = index >= 0,
+            editValue = index >= 0 ? index.ToString() : "",
+            options = options,
+            objectType = "",
+            refKind = "",
+            isArray = false,
+            depth = 0,
+            arrayOwnerPath = "",
+            changed = changed,
+        };
+    }
+
+    /// <summary>タグ・レイヤーを書く。書いたら true（それ以外の欄は false で、呼ぶ側が普通に書く）</summary>
+    private static bool TryApplyTagOrLayer(UnityEngine.Object target, string path, string value)
+    {
+        if (!(target is GameObject go) || (path != "m_TagString" && path != "m_Layer")) return false;
+        int index = ParseInt(value, "Enum");
+        Undo.RecordObject(go, path == "m_TagString" ? "Tag" : "Layer");
+        if (path == "m_TagString")
+        {
+            string[] tags = TagOptions();
+            if (index < 0 || index >= tags.Length)
+                throw new Exception($"タグの選択肢の範囲外です: {index}（選択肢は{tags.Length}件）");
+            go.tag = tags[index];
+        }
+        else
+        {
+            int[] layers = NamedLayers();
+            if (index < 0 || index >= layers.Length)
+                throw new Exception($"レイヤーの選択肢の範囲外です: {index}（選択肢は{layers.Length}件）");
+            go.layer = layers[index];
+        }
+        PrefabUtility.RecordPrefabInstancePropertyModifications(go);
+        return true;
+    }
 
     private static ComponentDetail BuildGameObjectHeader(GameObject go)
     {
@@ -1866,6 +1924,11 @@ public static partial class UnibridgeTools
         {
             SerializedProperty p = so.FindProperty(path);
             if (p == null) continue;
+            if (path == "m_TagString" || path == "m_Layer")
+            {
+                list.Add(TagOrLayerEntry(go, path, p.prefabOverride));
+                continue;
+            }
             list.Add(new PropertyEntry
             {
                 name = p.displayName,
@@ -2808,6 +2871,12 @@ public static partial class UnibridgeTools
                 UnityEngine.Object comp = ResolveEditTarget(
                     go, components, edit.componentIndex, edit.expectedTypeId, edit.path);
 
+                if (TryApplyTagOrLayer(comp, edit.path, edit.value))
+                {
+                    Debug.Log($"[UnibridgeTools] GameObject.{edit.path} を更新: {edit.value}");
+                    continue;
+                }
+
                 var so = new SerializedObject(comp);
                 SerializedProperty prop = so.FindProperty(edit.path);
                 if (prop == null)
@@ -2900,6 +2969,12 @@ public static partial class UnibridgeTools
                 // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
                 UnityEngine.Object comp = ResolveEditTarget(
                     go, components, edit.componentIndex, edit.expectedTypeId, edit.path);
+
+                if (TryApplyTagOrLayer(comp, edit.path, edit.value))
+                {
+                    Debug.Log($"[UnibridgeTools] GameObject.{edit.path} を更新: {edit.value}");
+                    continue;
+                }
 
                 var so = new SerializedObject(comp);
                 SerializedProperty prop = so.FindProperty(edit.path);

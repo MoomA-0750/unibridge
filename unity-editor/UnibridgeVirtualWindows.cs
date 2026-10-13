@@ -590,6 +590,35 @@ public static partial class UnibridgeTools
         return Mathf.Min(4000f, root.layout.height - viewport + content + 8);
     }
 
+    /// <summary>
+    /// Inspector で、GameObject の見出し（名前・有効・タグ・レイヤー）と Transform の下端
+    /// （＝コンポーネントが始まる位置）。窓ローカルの点で、分からなければ 0。
+    /// 画面はこれより上を自前で描き、下だけ Unity の描画を出す
+    /// </summary>
+    private static float VirtualComponentsTop(EditorWindow w)
+    {
+        if (w == null || w.GetType().FullName != "UnityEditor.InspectorWindow") return 0;
+        VisualElement root = w.rootVisualElement;
+        if (root == null) return 0;
+        Type editorElement = typeof(Editor).Assembly.GetType("UnityEditor.UIElements.EditorElement");
+        PropertyInfo editorProp = editorElement?.GetProperty("editor", InstanceAny);
+        if (editorProp == null) return 0;
+        float top = 0;
+        bool sawGameObject = false;
+        root.Query<VisualElement>().ForEach(e =>
+        {
+            if (!editorElement.IsInstanceOfType(e) || e.resolvedStyle.display == DisplayStyle.None) return;
+            UnityEngine.Object target = (editorProp.GetValue(e) as Editor)?.target;
+            if (target is GameObject) sawGameObject = true;
+            else if (!(target is Transform)) return;
+            Rect r = e.worldBound;
+            float bottom = r.yMax - root.worldBound.y;
+            if (!float.IsNaN(bottom) && bottom > top) top = bottom;
+        });
+        // GameObject 以外（アセット・マテリアル）は全部 Unity の描画で出す
+        return sawGameObject ? top : 0;
+    }
+
     private static void UpdateVirtualPanel(IPanel panel)
     {
         // ★配置の計算の中で、UI Toolkit は高さが中身で決まる IMGUI の入れ物を自分で描いて測る

@@ -473,6 +473,11 @@ export type EditorWindowCaptureMeta = {
   uiLayer?: boolean;
   /** 仮の窓で、中で送らずに全部見せるのに要る高さ（無ければ 0）。画面は窓をここまで伸ばす */
   contentHeight?: number;
+  /**
+   * Inspector で、GameObject の見出し（名前・有効・タグ・レイヤー）と Transform の下端。
+   * ここから下がコンポーネント。分からない・GameObject でないときは 0 か無し
+   */
+  componentsTop?: number;
   /** 入力（L3-c）はこれを必須で受け取り、一致しなければ拒否する */
   generation: string;
   id: number;

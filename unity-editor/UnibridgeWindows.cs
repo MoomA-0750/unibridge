@@ -584,6 +584,7 @@ public static partial class UnibridgeTools
             isVirtual = true,
             uiLayer = uiLayer,
             contentHeight = VirtualContentHeight(w),
+            componentsTop = VirtualComponentsTop(w),
         };
         Debug.Log($"{WindowTag} capture {JsonUtility.ToJson(meta)}");
     }
@@ -1282,6 +1283,11 @@ public static partial class UnibridgeTools
         /// 無ければ 0）。画面は窓をこの高さまで伸ばし、送るのはブラウザに任せる
         /// </summary>
         public float contentHeight;
+        /// <summary>
+        /// Inspector で、GameObject の見出しと Transform の下端（コンポーネントが始まる位置）。
+        /// 分からない・GameObject でないときは 0
+        /// </summary>
+        public float componentsTop;
     }
 
     /// <summary>
