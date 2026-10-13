@@ -4,14 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ASSISTANT_MODES,
   cancelAssistant,
+  createAssistantSession,
   decideAssistantPermission,
-  fetchAssistant,
+  deleteAssistantSession,
+  fetchAssistantSession,
+  fetchAssistantSessions,
+  sendAssistantMessage,
   type AssistantMode,
-  resetAssistant,
   type AssistantMessage as Message,
+  type AssistantSession,
+  type AssistantSessionSummary,
   type AssistantToolCall as ToolCall,
 } from "@/lib/api";
-import { streamSSE } from "@/lib/sse";
 import { notifyUnityContentChanged } from "@/lib/events";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
@@ -25,10 +29,16 @@ import { Icon } from "./Icon";
 //
 // 中身は backend の `assistant/claude.ts`。Claude が Unity を変える道具はどれも
 // unibridge の仕事の列を通るので、操作履歴に載る（History パネルから戻せる）。
+//
+// ★会話はセッションとして複数持ち、上の欄で選ぶ。返答は backend の中で進むので、パネルを
+//   閉じても・別の画面に移っても止まらない。画面は選んだセッションを読みに行くだけ
+//   （返答中は短い間隔で、それ以外は時々。ほかの画面・端末から始めた返答も見える）
 // ---------------------------------------------------------------------------
 
 /** シーンを変える道具。使われたら Hierarchy と履歴を取り直す */
 const CHANGING = new Set([
+  "import_download",
+  "place_download",
   "set_property",
   "add_prefab",
   "delete_gameobject",
@@ -64,6 +74,18 @@ function toolKey(name: string): MessageKey | null {
     case "WebFetch":
     case "WebSearch":
     case "ExitPlanMode":
+    case "browser_open":
+    case "browser_read":
+    case "browser_click":
+    case "browser_type":
+    case "browser_key":
+    case "browser_scroll":
+    case "browser_back":
+    case "browser_screenshot":
+    case "list_downloads":
+    case "extract_download":
+    case "place_download":
+    case "import_download":
       return `assistant.tool.${short}` as MessageKey;
     default:
       return null;
@@ -166,12 +188,27 @@ function MessageView({ message, finished }: { message: Message; finished: boolea
   );
 }
 
+const SESSION_KEY = "unibridge.assistant.session";
+
+function rememberSession(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(SESSION_KEY, id);
+    else window.localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // 覚えられなくても、この画面の間は効く
+  }
+}
+
 export function AssistantPanel() {
   const t = useT();
   const { bumpHistory } = useHistory();
-  const [messages, setMessages] = useState<Message[] | null>(null);
+  const [sessions, setSessions] = useState<AssistantSessionSummary[] | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [session, setSession] = useState<AssistantSession | null>(null);
   const [draft, setDraft] = useState("");
-  const [running, setRunning] = useState(false);
+  const [sending, setSending] = useState(false);
+  /** 消すを1回押した（もう一度押すと消す） */
+  const [deleteArmed, setDeleteArmed] = useState(false);
   const [mode, setModeState] = useState<AssistantMode>("auto");
   useEffect(() => {
     // 端末に覚えたモードを戻す（サーバーの描画では読めないので、描いたあとに読む）
@@ -188,95 +225,129 @@ export function AssistantPanel() {
   };
   const [error, setError] = useState<unknown>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const running = !!session?.running;
+  const messages = session?.messages ?? (currentId ? null : []);
 
-  const load = useCallback(async () => {
+  // --- 一覧（時々読み直す。ほかの画面で始めた会話も出る） ----------------------------
+  const loadSessions = useCallback(async () => {
     try {
-      const res = await fetchAssistant();
-      setMessages(res.messages);
-      setRunning(res.running);
+      const res = await fetchAssistantSessions();
+      setSessions(res.sessions);
+      return res.sessions;
     } catch (e) {
       setError(e);
-      setMessages([]);
+      return null;
     }
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
-  }, [load]);
+    let alive = true;
+    const first = window.setTimeout(async () => {
+      const list = await loadSessions();
+      if (!alive || !list) return;
+      // 前に開いていた会話（無ければ一番新しいもの）
+      let remembered: string | null = null;
+      try {
+        remembered = window.localStorage.getItem(SESSION_KEY);
+      } catch {
+        // 読めなくてもよい
+      }
+      const pick = list.find((x) => x.id === remembered) ?? list[0] ?? null;
+      setCurrentId(pick?.id ?? null);
+    }, 0);
+    const id = window.setInterval(() => void loadSessions(), 5000);
+    return () => {
+      alive = false;
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, [loadSessions]);
+
+  // --- 選んだ会話を読みに行く（返答中は短い間隔で） -----------------------------------
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (!currentId) return;
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const s = await fetchAssistantSession(currentId);
+        if (!alive) return;
+        setSession(s);
+        // 返答が終わった: Claude が Unity を変えたなら、ほかのパネルの中身はもう古い
+        if (wasRunning.current && !s.running) {
+          const last = s.messages[s.messages.length - 1];
+          const changed = (last?.tools ?? []).some(
+            (x) => CHANGING.has(x.name.replace(/^mcp__unibridge__/, "")) || /^(Bash|Edit|Write)$/.test(x.name),
+          );
+          if (changed) {
+            notifyUnityContentChanged();
+            bumpHistory();
+          }
+          void loadSessions();
+        }
+        wasRunning.current = s.running;
+        timer = window.setTimeout(() => void tick(), s.running ? 800 : 4000);
+      } catch (e) {
+        if (!alive) return;
+        setError(e);
+        timer = window.setTimeout(() => void tick(), 4000);
+      }
+    };
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [currentId, bumpHistory, loadSessions]);
 
   // 新しい行が来たら一番下を見せる
+  const lastText = messages?.[messages.length - 1]?.text ?? "";
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages?.length, lastText]);
 
-  /** 返答中の最後の吹き出しを書き換える */
-  const updateLast = (fn: (m: Message) => Message) =>
-    setMessages((prev) => {
-      if (!prev || prev.length === 0) return prev;
-      const next = [...prev];
-      next[next.length - 1] = fn(next[next.length - 1]);
-      return next;
-    });
+  const select = (id: string | null) => {
+    setCurrentId(id);
+    setSession(null);
+    setDeleteArmed(false);
+    rememberSession(id);
+  };
+
+  const newSession = async () => {
+    try {
+      const s = await createAssistantSession();
+      await loadSessions();
+      select(s.id);
+      setSession({ ...s, running: false, permissions: [] });
+    } catch (e) {
+      setError(e);
+    }
+  };
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || running) return;
-    setDraft("");
+    if (!text || running || sending) return;
+    setSending(true);
     setError(null);
-    setRunning(true);
-    const now = new Date().toISOString();
-    setMessages((prev) => [
-      ...(prev ?? []),
-      { role: "user", text, at: now },
-      { role: "assistant", text: "", tools: [], at: now },
-    ]);
-    let changed = false;
     try {
-      for await (const evt of streamSSE("/api/assistant/messages", {
-        method: "POST",
-        body: { message: text, mode },
-      })) {
-        const data = JSON.parse(evt.data) as
-          | { type: "permission"; permission: { id: string; summary: string; toolName: string } }
-          | { type: "permission_decided"; id: string; allow: boolean }
-          | { type: "text"; text: string }
-          | { type: "tool"; tool: ToolCall }
-          | { type: "tool_result"; id: string; ok: boolean }
-          | { type: "done"; ok: boolean; error?: string };
-        if (data.type === "permission") {
-          const p = data.permission;
-          updateLast((m) => ({ ...m, tools: [...(m.tools ?? []), { id: p.id, name: "permission", summary: p.summary }] }));
-        } else if (data.type === "permission_decided") {
-          updateLast((m) => ({
-            ...m,
-            tools: (m.tools ?? []).map((x) => (x.id === data.id ? { ...x, ok: data.allow } : x)),
-          }));
-        } else if (data.type === "text") {
-          updateLast((m) => ({ ...m, text: m.text + data.text }));
-        } else if (data.type === "tool") {
-          if (CHANGING.has(data.tool.name.replace(/^mcp__unibridge__/, "")) || /^(Bash|Edit|Write)$/.test(data.tool.name)) changed = true;
-          updateLast((m) => ({ ...m, tools: [...(m.tools ?? []), data.tool] }));
-        } else if (data.type === "tool_result") {
-          updateLast((m) => ({
-            ...m,
-            tools: (m.tools ?? []).map((x) => (x.id === data.id ? { ...x, ok: data.ok } : x)),
-          }));
-        } else if (data.type === "done") {
-          updateLast((m) => ({ ...m, text: m.text.trim(), error: data.error }));
-        }
+      let id = currentId;
+      if (!id) {
+        const s = await createAssistantSession();
+        id = s.id;
+        select(id);
       }
+      await sendAssistantMessage(id, text, mode);
+      setDraft("");
+      // すぐ読み直す（返答中の印を出す）
+      const s = await fetchAssistantSession(id);
+      wasRunning.current = s.running;
+      setSession(s);
+      void loadSessions();
     } catch (e) {
       setError(e);
-      // 送れなかった（または途中で切れた）。控えの方が正しいので取り直す
-      void load();
     } finally {
-      setRunning(false);
-      // Claude が Unity を変えたなら、ほかのパネルの中身はもう古い
-      if (changed) {
-        notifyUnityContentChanged();
-        bumpHistory();
-      }
+      setSending(false);
     }
   };
 
@@ -288,23 +359,67 @@ export function AssistantPanel() {
     }
   };
 
-  const reset = async () => {
+  const remove = async () => {
+    if (!currentId) return;
+    if (!deleteArmed) {
+      setDeleteArmed(true);
+      return;
+    }
     try {
-      await resetAssistant();
-      setMessages([]);
+      await deleteAssistantSession(currentId);
+      const list = await loadSessions();
+      select(list?.[0]?.id ?? null);
     } catch (e) {
       setError(e);
     }
   };
 
+  const otherRunning = sessions?.find((x) => x.running && x.id !== currentId);
+
   return (
     <div className={styles.assistantPanel}>
+      <div className={styles.assistantSessions}>
+        <select
+          className={`${styles.field} ${styles.assistantSessionSelect}`}
+          value={currentId ?? ""}
+          aria-label={t("assistant.sessions")}
+          onChange={(e) => select(e.target.value || null)}
+        >
+          {!currentId && <option value="">{t("assistant.session_new")}</option>}
+          {(sessions ?? []).map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.running ? "● " : ""}
+              {x.title || t("assistant.session_untitled")}
+              {x.projectId ? ` — ${x.projectId}` : ""}
+            </option>
+          ))}
+        </select>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => void newSession()}>
+          <Icon name="plus" /> {t("assistant.new")}
+        </button>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonSm} ${deleteArmed ? styles.buttonDanger : ""}`}
+          disabled={!currentId || running}
+          onClick={() => void remove()}
+        >
+          {deleteArmed ? t("downloads.delete_confirm") : t("browser.delete")}
+        </button>
+      </div>
+      {otherRunning && (
+        <p className={styles.muted}>
+          {t("assistant.other_running", { title: otherRunning.title || t("assistant.session_untitled") })}{" "}
+          <button type="button" className={styles.fileDownloadLink} onClick={() => select(otherRunning.id)}>
+            {t("assistant.show")}
+          </button>
+        </p>
+      )}
       <div className={styles.assistantLog}>
         {messages && messages.length === 0 && (
           <div className={styles.muted}>
             <p>{t("assistant.empty")}</p>
             <ul className={styles.assistantExamples}>
-              {(["assistant.example1", "assistant.example2", "assistant.example3"] as const).map((k) => (
+              {(["assistant.example1", "assistant.example2", "assistant.example3", "assistant.example4"] as const).map((k) => (
                 <li key={k}>
                   <button type="button" className={styles.fileDownloadLink} onClick={() => setDraft(t(k))}>
                     {t(k)}
@@ -360,20 +475,12 @@ export function AssistantPanel() {
             <button
               type="button"
               className={styles.uploadButton}
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || sending || !!otherRunning}
               onClick={() => void send()}
             >
               {t("assistant.send")}
             </button>
           )}
-          <button
-            type="button"
-            className={styles.fileDownloadLink}
-            disabled={running || !messages?.length}
-            onClick={() => void reset()}
-          >
-            {t("assistant.new")}
-          </button>
         </div>
         <p className={styles.previewHint}>{t("assistant.note")}</p>
       </div>

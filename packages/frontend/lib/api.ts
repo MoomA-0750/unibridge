@@ -1471,8 +1471,8 @@ export function submitToolAdapterRunJob(
 }
 
 // ---------------------------------------------------------------------------
-// Claude パネル（開いている Unity プロジェクトについて Claude Code に聞く・頼む）
-// 発言そのものは SSE なので `streamSSE("/api/assistant/messages")` で送る
+// Claude パネル。会話はセッションとして複数持ち、返答は backend の中で進む
+// （画面はセッションを読みに行くだけ。パネルを閉じても返答は止まらない）
 // ---------------------------------------------------------------------------
 
 export type AssistantToolCall = { id: string; name: string; summary: string; ok?: boolean };
@@ -1484,16 +1484,52 @@ export type AssistantMessage = {
   at: string;
 };
 
-export function fetchAssistant(): Promise<{ running: boolean; messages: AssistantMessage[] }> {
-  return request("/api/assistant", { cache: "no-store" });
+export type AssistantSessionSummary = {
+  id: string;
+  title: string;
+  projectId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  running: boolean;
+  messageCount: number;
+};
+
+export type AssistantSession = {
+  id: string;
+  title: string;
+  projectId: string | null;
+  messages: AssistantMessage[];
+  running: boolean;
+  permissions: { id: string; summary: string; toolName: string }[];
+  updatedAt: string;
+};
+
+export function fetchAssistantSessions(): Promise<{ sessions: AssistantSessionSummary[]; running: string | null }> {
+  return request("/api/assistant/sessions", { cache: "no-store" });
+}
+
+export function createAssistantSession(): Promise<AssistantSession> {
+  return request("/api/assistant/sessions", { method: "POST" });
+}
+
+export function fetchAssistantSession(id: string): Promise<AssistantSession> {
+  return request(`/api/assistant/sessions/${encodeURIComponent(id)}`, { cache: "no-store" });
+}
+
+export function deleteAssistantSession(id: string): Promise<{ ok: boolean }> {
+  return request(`/api/assistant/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** 発言する。返答を待たずに返る（返答はセッションを読みに行って見る） */
+export function sendAssistantMessage(id: string, message: string, mode: AssistantMode): Promise<{ ok: boolean }> {
+  return request(`/api/assistant/sessions/${encodeURIComponent(id)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ message, mode }),
+  });
 }
 
 export function cancelAssistant(): Promise<{ cancelled: boolean }> {
   return request("/api/assistant/cancel", { method: "POST" });
-}
-
-export function resetAssistant(): Promise<{ ok: boolean }> {
-  return request("/api/assistant/reset", { method: "POST" });
 }
 
 /** Claude Code の許可モード（backend の ASSISTANT_MODES と同じ並び） */

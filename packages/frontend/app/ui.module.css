@@ -4150,3 +4150,15 @@
   gap: 4px;
   flex: 0 0 auto;
 }
+
+/* Claude パネルの会話の選択 */
+.assistantSessions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.assistantSessionSelect {
+  flex: 1;
+  min-width: 0;
+}

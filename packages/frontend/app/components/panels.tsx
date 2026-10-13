@@ -256,10 +256,9 @@ function BrowserDockPanel() {
   return <BrowserPanel />;
 }
 
+/** Claude はプロジェクトを開いていなくても使える（ブラウザで探すところから頼める） */
 function AssistantDockPanel() {
-  const { current } = useProjectContext();
-  if (!current) return <PlaceholderBody />;
-  return <AssistantPanel key={current.id} />;
+  return <AssistantPanel />;
 }
 
 /**
@@ -542,9 +541,10 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "git" },
   // 履歴は両方の画面に置く（Unityを開かずに何をしたか振り返れるように）
   { id: "history" },
-  // ブラウザと落としたものも両方の画面に置く（どのプロジェクトにも使うので、Unity を開く前にも触れる）
+  // ブラウザ・落としたもの・Claude も両方の画面に置く（どのプロジェクトにも使うので、Unity を開く前にも触れる）
   { id: "browser" },
   { id: "downloads" },
+  { id: "assistant" },
   // ログと設定はメニューからだけ開く。
   // **必要になるのは何かが失敗した時**なので、常時タブを1枚占領させない
   // （エラーの案内からこのパネルを開く導線が各パネルにある）
