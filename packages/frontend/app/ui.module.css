@@ -3997,3 +3997,91 @@
 .paletteSwatches > span:nth-child(4) {
   margin-right: 2px;
 }
+
+/* ---------------------------------------------------------------------------
+   画面の中のブラウザ（BrowserPanel）
+--------------------------------------------------------------------------- */
+.browserPanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.browserToolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.browserAddress {
+  flex: 1;
+  min-width: 0;
+}
+
+.browserView {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--background);
+  /* 指でなぞるのはページ送りに使うので、ブラウザ自身には拡大・送りをさせない */
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+
+.browserFrame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: top left;
+}
+
+/* 文字を受ける見えない欄。画面の上に重ねると押した場所が取られるので、隅に小さく置く */
+.browserKeys {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: none;
+  padding: 0;
+  resize: none;
+  pointer-events: none;
+}
+
+.browserDownloads {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 35%;
+  overflow: auto;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.browserDownloadsHead {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.browserDownloadRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.browserDownloadName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -13,7 +13,7 @@
 // - アドレス欄から開けるのは http / https だけ（file: でサーバーのファイルを覗かせない）
 // =============================================================================
 
-import { spawn, type ChildProcess } from "child_process";
+import { execFileSync, spawn, type ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
@@ -147,6 +147,14 @@ class BrowserSession {
   private async launch() {
     fs.mkdirSync(profileDir(), { recursive: true });
     fs.mkdirSync(downloadsDir(), { recursive: true });
+    // ★backend が読み直される（開発中のファイル保存・落ちた）と、前の Chromium が取り残されて
+    //   同じプロファイルを2つで掴む。前のものを止めてから起動する
+    try {
+      execFileSync("pkill", ["-f", `--user-data-dir=${profileDir()}`]);
+      await new Promise((r) => setTimeout(r, 500));
+    } catch {
+      // 残っていない（pkill は何も止めなかったとき失敗を返す）
+    }
     // 前回落ちたときのロックが残っていると起動を断られる
     for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
       fs.rmSync(path.join(profileDir(), f), { force: true });
@@ -351,13 +359,7 @@ class BrowserSession {
   }
 
   async navigate(raw: string) {
-    let url = raw.trim();
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) {
-      // 空白を含む・点が無いものは検索として扱う（アドレス欄の慣習）
-      url = /\s/.test(url) || !url.includes(".")
-        ? `https://www.google.com/search?q=${encodeURIComponent(url)}`
-        : `https://${url}`;
-    }
+    const url = toUrl(raw);
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") {
       throw new BrowserUrlError(u.protocol);
@@ -465,6 +467,25 @@ class BrowserSession {
   }
 }
 
+/**
+ * アドレス欄の文字を URL にする（アドレス欄の慣習どおり）。
+ * - `://` を含む・`about:` などの印があるものはそのまま（http / https 以外は後で断る）
+ * - ホスト名の形（点を含む・localhost・IP、`:ポート` 付きも）は頭に付ける。手元は http、ほかは https
+ * - それ以外は検索
+ * ★`localhost:8765` を「localhost: という種類」と読んで断っていた
+ */
+export function toUrl(raw: string): string {
+  const text = raw.trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text;
+  if (/^(about|data|file|javascript|chrome|view-source|blob):/i.test(text)) return text;
+  const host = /^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:]+\]|[^\s/:?#]+\.[^\s/:?#]+)(:\d+)?([/?#]\S*)?$/i.exec(text);
+  if (host) {
+    const local = /^(localhost|127\.|10\.|192\.168\.|\[)/i.test(text);
+    return `${local ? "http" : "https"}://${text}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+}
+
 export class BrowserNotRunningError extends Error {
   constructor() {
     super("The browser is not running");
@@ -479,6 +500,13 @@ export class BrowserUrlError extends Error {
 
 export const browserSession = new BrowserSession();
 
+// backend が止まるときは Chromium も止める（SIGTERM・SIGINT では "exit" だけでは呼ばれない）
 process.on("exit", () => {
   void browserSession.stop();
 });
+for (const sig of ["SIGTERM", "SIGINT"] as const) {
+  process.once(sig, () => {
+    void browserSession.stop();
+    process.kill(process.pid, sig);
+  });
+}

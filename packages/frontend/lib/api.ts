@@ -446,6 +446,45 @@ export function previewImageUrl(cacheBust: string | number): string {
  * なので、構図そのものである視点が来ているなら寄せる余地が無い）。
  */
 /**
+ * 押し出し型のストリーム（`[4バイト長][JSONの見出し][4バイト長][本体]` の繰り返し）を1件ずつ読む。
+ * Scene のプレビューと画面の中のブラウザで使う（backend の stream-pack.ts と対）
+ */
+export function readFramedStream(
+  stream: ReadableStream<Uint8Array>,
+): () => Promise<{ header: Record<string, unknown>; body: Uint8Array<ArrayBuffer> } | null> {
+  const reader = stream.getReader();
+  let buf: Uint8Array<ArrayBuffer> = new Uint8Array(0);
+
+  const fill = async (n: number): Promise<boolean> => {
+    while (buf.length < n) {
+      const { done, value } = await reader.read();
+      if (done) return false;
+      const merged = new Uint8Array(buf.length + value.length);
+      merged.set(buf);
+      merged.set(value, buf.length);
+      buf = merged;
+    }
+    return true;
+  };
+  const take = (n: number) => {
+    const out = buf.slice(0, n);
+    buf = buf.slice(n);
+    return out;
+  };
+  const u32 = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, 4).getUint32(0);
+
+  return async () => {
+    if (!(await fill(4))) return null;
+    const headLen = u32(take(4));
+    if (!(await fill(headLen + 4))) return null;
+    const header = JSON.parse(new TextDecoder().decode(take(headLen))) as Record<string, unknown>;
+    const bodyLen = u32(take(4));
+    if (!(await fill(bodyLen))) return null;
+    return { header, body: take(bodyLen) };
+  };
+}
+
+/**
  * 押し出し型のストリームを開く（`GET /api/preview/stream`）。
  *
  * backend が描けた順に流してくるので、1枚ごとの往復を待たない。視点・枠の大きさ・
@@ -473,38 +512,7 @@ export async function openPreviewStream(
   if (!res.ok || !res.body) {
     throw new ApiError(res.status, `Could not open the preview stream (${res.status})`, null);
   }
-  const reader = res.body.getReader();
-  let buf = new Uint8Array(0);
-
-  const fill = async (n: number): Promise<boolean> => {
-    while (buf.length < n) {
-      const { done, value } = await reader.read();
-      if (done) return false;
-      const merged = new Uint8Array(buf.length + value.length);
-      merged.set(buf);
-      merged.set(value, buf.length);
-      buf = merged;
-    }
-    return true;
-  };
-  const take = (n: number) => {
-    const out = buf.slice(0, n);
-    buf = buf.slice(n);
-    return out;
-  };
-  const u32 = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, 4).getUint32(0);
-
-  /** [4バイト長][JSONの見出し][4バイト長][JPEG] を1件読む */
-  const readMessage = async () => {
-    if (!(await fill(4))) return null;
-    const headLen = u32(take(4));
-    if (!(await fill(headLen + 4))) return null;
-    const header = JSON.parse(new TextDecoder().decode(take(headLen))) as Record<string, unknown>;
-    const bodyLen = u32(take(4));
-    if (!(await fill(bodyLen))) return null;
-    return { header, body: take(bodyLen) };
-  };
-
+  const readMessage = readFramedStream(res.body);
   const hello = await readMessage();
   if (!hello || hello.header.type !== "hello") {
     throw new ApiError(0, "The preview stream did not start", null);
@@ -1562,4 +1570,96 @@ export function fetchBlueprint(targetId: string, scenePath?: string): Promise<Bl
  */
 export function fetchAssetPreviews(paths: string[]): Promise<{ previews: Record<string, string>; pending: string[] }> {
   return request("/api/files/previews", { method: "POST", body: JSON.stringify({ paths }) });
+}
+
+// ---------------------------------------------------------------------------
+// 画面の中のブラウザ（backend の routes/browser.ts）
+// ---------------------------------------------------------------------------
+
+export type BrowserDownload = {
+  name: string;
+  state: "inProgress" | "completed" | "canceled";
+  receivedBytes: number;
+  totalBytes: number;
+};
+
+export type BrowserState = {
+  running: boolean;
+  url: string;
+  title: string;
+  downloads: BrowserDownload[];
+};
+
+export type BrowserInputEvent =
+  | { type: "mouseDown" | "mouseUp" | "mouseMove"; x: number; y: number; button?: "left" | "right" | "middle"; clickCount?: number }
+  | { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number }
+  | { type: "text"; text: string }
+  | { type: "key"; key: string; ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean };
+
+export function fetchBrowserState(): Promise<BrowserState> {
+  return request<BrowserState>("/api/browser/state", { cache: "no-store" });
+}
+
+export function startBrowser(): Promise<{ ok: boolean }> {
+  return request("/api/browser/start", { method: "POST" });
+}
+
+export function browserNavigate(body: { url: string } | { action: "back" | "forward" | "reload" }): Promise<{ ok: boolean }> {
+  return request("/api/browser/navigate", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function browserResize(width: number, height: number): Promise<{ ok: boolean }> {
+  return request("/api/browser/resize", { method: "POST", body: JSON.stringify({ width, height }) });
+}
+
+export function browserInput(events: BrowserInputEvent[]): Promise<{ ok: boolean }> {
+  return request("/api/browser/input", { method: "POST", body: JSON.stringify({ events }) });
+}
+
+/** 落としたものをプロジェクト直下に写す。返るのはプロジェクトの中のパス（取り込みに渡せる） */
+export function placeBrowserDownload(name: string): Promise<{ ok: boolean; path: string }> {
+  return request("/api/browser/downloads/place", { method: "POST", body: JSON.stringify({ name }) });
+}
+
+export function deleteBrowserDownload(name: string): Promise<{ ok: boolean }> {
+  return request("/api/browser/downloads/delete", { method: "POST", body: JSON.stringify({ name }) });
+}
+
+/**
+ * ブラウザの絵を押し出しで受け取る（`GET /api/browser/stream`）。受け取ったら ack を返すこと
+ * （backend は受け取りが追いついていない枚数が溜まると送るのを待つ）
+ */
+export async function openBrowserStream(signal: AbortSignal): Promise<{
+  sid: string;
+  next: () => Promise<{ seq: number; width: number; height: number; url: string; title: string; image: Blob } | null>;
+}> {
+  const res = await fetch("/api/browser/stream", { signal, cache: "no-store" });
+  if (!res.ok || !res.body) throw new ApiError(res.status, `Could not open the browser stream (${res.status})`, null);
+  const readMessage = readFramedStream(res.body);
+  const hello = await readMessage();
+  if (!hello || hello.header.type !== "hello") throw new ApiError(0, "The browser stream did not start", null);
+  return {
+    sid: String(hello.header.sid),
+    next: async () => {
+      const m = await readMessage();
+      if (!m) return null;
+      return {
+        seq: Number(m.header.seq),
+        width: Number(m.header.width),
+        height: Number(m.header.height),
+        url: String(m.header.url ?? ""),
+        title: String(m.header.title ?? ""),
+        image: new Blob([m.body], { type: "image/jpeg" }),
+      };
+    },
+  };
+}
+
+export async function ackBrowserStream(sid: string, ack: number): Promise<void> {
+  await fetch(`/api/browser/stream/${sid}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ack }),
+    cache: "no-store",
+  });
 }

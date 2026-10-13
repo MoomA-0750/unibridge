@@ -1,0 +1,447 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ackBrowserStream,
+  browserInput,
+  browserNavigate,
+  browserResize,
+  deleteBrowserDownload,
+  fetchBrowserState,
+  openBrowserStream,
+  placeBrowserDownload,
+  startBrowser,
+  submitPackageImportJob,
+  type BrowserDownload,
+  type BrowserInputEvent,
+} from "@/lib/api";
+import { awaitJobDone } from "@/lib/jobs";
+import { notifyAssetsChanged } from "@/lib/assets-changed";
+import { useT } from "../context/LocaleContext";
+import { ErrorNotice } from "./ErrorNotice";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// 画面の中のブラウザ（サーバーで動く Chromium を映して操作する）
+//
+// アセットは BOOTH などから落とすことが多い。ここでログインして落とすと、ファイルは
+// 最初からサーバーにあるので、そのままプロジェクトに置く・取り込むができる。
+//
+// - 絵は押し出しで流れてくる（Chromium は絵が変わったときだけ出す）。受け取ったら ack を返す
+// - 押した位置は、絵の大きさとブラウザの大きさの比で直してから送る
+// - 文字は見えない入力欄で受ける。日本語の変換は端末の IME で確定し、確定した文字を送る
+//   （スマホ・iPad でもその欄にフォーカスするとキーボードが出る）
+// - 指は、1本でなぞるとページを送る（Unity の窓と同じ）。軽く触れたらクリック
+// ---------------------------------------------------------------------------
+
+/** 文字にならないキー（backend の KEYS と同じ並び） */
+const SPECIAL_KEYS = new Set([
+  "Enter",
+  "Backspace",
+  "Tab",
+  "Escape",
+  "Delete",
+  "ArrowLeft",
+  "ArrowUp",
+  "ArrowRight",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+/** 取り込める（Unity のパッケージか、それを入れた zip） */
+function importable(name: string): boolean {
+  return /\.(unitypackage|zip)$/i.test(name);
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+export function BrowserPanel() {
+  const t = useT();
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [address, setAddress] = useState("");
+  const [editingAddress, setEditingAddress] = useState(false);
+  const [page, setPage] = useState({ url: "", title: "" });
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  const frameSize = useRef({ width: 1280, height: 800 });
+  const [downloads, setDownloads] = useState<BrowserDownload[]>([]);
+  const [busyName, setBusyName] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const viewRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const keyRef = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+
+  // --- 起動 -------------------------------------------------------------------
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        await startBrowser();
+        if (alive) setReady(true);
+      } catch (e) {
+        if (alive) setError(e);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // --- 絵を受け取る -------------------------------------------------------------
+  useEffect(() => {
+    if (!ready) return;
+    const ctrl = new AbortController();
+    let last: string | null = null;
+    void (async () => {
+      while (!ctrl.signal.aborted) {
+        try {
+          const stream = await openBrowserStream(ctrl.signal);
+          for (;;) {
+            const f = await stream.next();
+            if (!f) break;
+            void ackBrowserStream(stream.sid, f.seq).catch(() => {});
+            frameSize.current = { width: f.width, height: f.height };
+            const url = URL.createObjectURL(f.image);
+            setFrameUrl(url);
+            if (last) URL.revokeObjectURL(last);
+            last = url;
+            setPage({ url: f.url, title: f.title });
+          }
+        } catch (e) {
+          if (ctrl.signal.aborted) break;
+          setError(e);
+        }
+        // 切れたらつなぎ直す（backend の読み直しなど）
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    })();
+    return () => {
+      ctrl.abort();
+      if (last) URL.revokeObjectURL(last);
+    };
+  }, [ready]);
+
+  // アドレス欄は、打っている間は打っている文字、それ以外は今のページ
+  const shownAddress = editingAddress ? address : page.url === "about:blank" ? "" : page.url;
+
+  // --- 大きさをパネルに合わせる ---------------------------------------------------
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!ready || !el) return;
+    let timer: number | undefined;
+    const fit = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void browserResize(el.clientWidth, el.clientHeight).catch(() => {});
+      }, 200);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [ready]);
+
+  // --- 落としたもの（数秒おきに見る） ---------------------------------------------
+  const refreshDownloads = useCallback(async () => {
+    try {
+      const s = await fetchBrowserState();
+      setDownloads(s.downloads);
+    } catch {
+      // 一時的に読めないだけなら次で戻る
+    }
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    const first = window.setTimeout(() => void refreshDownloads(), 0);
+    const id = window.setInterval(() => void refreshDownloads(), 2000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
+  }, [ready, refreshDownloads]);
+
+  // --- 操作を送る -----------------------------------------------------------------
+  const send = useCallback((events: BrowserInputEvent[]) => {
+    void browserInput(events).catch((e) => setError(e));
+  }, []);
+
+  /** 画面上の点 → ブラウザの中の点 */
+  const toPage = (clientX: number, clientY: number) => {
+    const img = imgRef.current;
+    if (!img) return { x: 0, y: 0 };
+    const r = img.getBoundingClientRect();
+    return {
+      x: Math.round(((clientX - r.left) / r.width) * frameSize.current.width),
+      y: Math.round(((clientY - r.top) / r.height) * frameSize.current.height),
+    };
+  };
+
+  // マウスの移動は1コマに1回だけ送る
+  const moveQueued = useRef<{ x: number; y: number } | null>(null);
+  const flushMove = useCallback(() => {
+    const p = moveQueued.current;
+    moveQueued.current = null;
+    if (p) send([{ type: "mouseMove", ...p }]);
+  }, [send]);
+
+  // 指でなぞった量（ページ送りに変える）
+  const touch = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    keyRef.current?.focus({ preventScroll: true });
+    const p = toPage(e.clientX, e.clientY);
+    if (e.pointerType === "touch") {
+      touch.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const button = e.button === 2 ? "right" : e.button === 1 ? "middle" : "left";
+    send([{ type: "mouseDown", ...p, button, clickCount: Math.max(1, e.detail) }]);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const tc = touch.current;
+    if (e.pointerType === "touch" && tc && tc.id === e.pointerId) {
+      const dx = e.clientX - tc.x;
+      const dy = e.clientY - tc.y;
+      if (!tc.moved && Math.hypot(dx, dy) < 6) return;
+      tc.moved = true;
+      tc.x = e.clientX;
+      tc.y = e.clientY;
+      const p = toPage(e.clientX, e.clientY);
+      const scale = frameSize.current.width / (imgRef.current?.getBoundingClientRect().width || 1);
+      send([{ type: "wheel", ...p, deltaX: -dx * scale, deltaY: -dy * scale }]);
+      return;
+    }
+    if (e.pointerType === "touch") return;
+    const first = moveQueued.current === null;
+    moveQueued.current = toPage(e.clientX, e.clientY);
+    if (first) requestAnimationFrame(flushMove);
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const p = toPage(e.clientX, e.clientY);
+    if (e.pointerType === "touch") {
+      const tc = touch.current;
+      touch.current = null;
+      // 軽く触れただけならクリック
+      if (tc && !tc.moved) {
+        send([
+          { type: "mouseDown", ...p, clickCount: 1 },
+          { type: "mouseUp", ...p, clickCount: 1 },
+        ]);
+      }
+      return;
+    }
+    const button = e.button === 2 ? "right" : e.button === 1 ? "middle" : "left";
+    send([{ type: "mouseUp", ...p, button, clickCount: Math.max(1, e.detail) }]);
+  };
+
+  // ホイールはパネルを送らず、ページに渡す（passive では止められないので自分で付ける）
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const p = toPage(e.clientX, e.clientY);
+      const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? el.clientHeight : 1;
+      send([{ type: "wheel", ...p, deltaX: e.deltaX * unit, deltaY: e.deltaY * unit }]);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [send, ready]);
+
+  // --- 文字 ---------------------------------------------------------------------
+  const sendTyped = (el: HTMLTextAreaElement) => {
+    const text = el.value;
+    el.value = "";
+    if (text) send([{ type: "text", text }]);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (composing.current || e.nativeEvent.isComposing) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (SPECIAL_KEYS.has(e.key) || (mod && e.key.length === 1 && e.key.toLowerCase() !== "v")) {
+      e.preventDefault();
+      // 打ちかけの文字があれば先に送る（順番が入れ替わらないように）
+      sendTyped(e.currentTarget);
+      send([{ type: "key", key: e.key, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, meta: e.metaKey }]);
+    }
+  };
+
+  // --- アドレス欄 -----------------------------------------------------------------
+  const go = () => {
+    setEditingAddress(false);
+    if (!address.trim()) return;
+    void browserNavigate({ url: address }).catch((e) => setError(e));
+  };
+
+  // --- 落としたもの -----------------------------------------------------------------
+  const place = async (d: BrowserDownload, thenImport: boolean) => {
+    setBusyName(d.name);
+    setError(null);
+    setNotice(null);
+    try {
+      const placed = await placeBrowserDownload(d.name);
+      if (thenImport) {
+        setNotice(t("browser.importing", { name: d.name }));
+        const res = await submitPackageImportJob(placed.path);
+        const jobs = res.jobs ?? [{ id: res.id, name: d.name }];
+        for (const j of jobs) await awaitJobDone(j.id, "files.import_failed");
+        setNotice(t("browser.imported", { name: d.name }));
+      } else {
+        setNotice(t("browser.placed", { name: d.name, path: placed.path }));
+      }
+      notifyAssetsChanged();
+    } catch (e) {
+      setNotice(null);
+      setError(e);
+    } finally {
+      setBusyName(null);
+    }
+  };
+
+  const remove = async (d: BrowserDownload) => {
+    setBusyName(d.name);
+    try {
+      await deleteBrowserDownload(d.name);
+      await refreshDownloads();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusyName(null);
+    }
+  };
+
+  return (
+    <div className={styles.browserPanel}>
+      <div className={styles.browserToolbar}>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.back")} onClick={() => void browserNavigate({ action: "back" })}>
+          ←
+        </button>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.forward")} onClick={() => void browserNavigate({ action: "forward" })}>
+          →
+        </button>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.reload")} onClick={() => void browserNavigate({ action: "reload" })}>
+          ↻
+        </button>
+        <input
+          className={`${styles.field} ${styles.browserAddress}`}
+          value={shownAddress}
+          placeholder={t("browser.address_placeholder")}
+          disabled={!ready}
+          inputMode="url"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onFocus={(e) => {
+            setAddress(shownAddress);
+            setEditingAddress(true);
+            e.currentTarget.select();
+          }}
+          onBlur={() => setEditingAddress(false)}
+          onChange={(e) => setAddress(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              go();
+              e.currentTarget.blur();
+            }
+          }}
+        />
+      </div>
+      {error !== null && <ErrorNotice error={error} />}
+      <div
+        ref={viewRef}
+        className={styles.browserView}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => {
+          touch.current = null;
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {frameUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img ref={imgRef} src={frameUrl} alt={page.title} draggable={false} className={styles.browserFrame} />
+        ) : (
+          <p className={styles.previewStartingNote}>{t("browser.starting")}</p>
+        )}
+        {/* 文字を受ける見えない欄（IME の変換もここで確定させる） */}
+        <textarea
+          ref={keyRef}
+          className={styles.browserKeys}
+          aria-label={t("browser.keyboard")}
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={(e) => {
+            composing.current = false;
+            sendTyped(e.currentTarget);
+          }}
+          onInput={(e) => {
+            if (!composing.current) sendTyped(e.currentTarget);
+          }}
+          onKeyDown={onKeyDown}
+          onPaste={(e) => {
+            e.preventDefault();
+            const text = e.clipboardData.getData("text");
+            if (text) send([{ type: "text", text }]);
+          }}
+        />
+      </div>
+      {(downloads.length > 0 || notice) && (
+        <div className={styles.browserDownloads}>
+          <div className={styles.browserDownloadsHead}>{t("browser.downloads")}</div>
+          {notice && <p className={styles.muted}>{notice}</p>}
+          {downloads.map((d) => (
+            <div key={d.name} className={styles.browserDownloadRow}>
+              <span className={styles.browserDownloadName} title={d.name}>
+                {d.name}
+              </span>
+              <span className={styles.badge}>
+                {d.state === "inProgress"
+                  ? d.totalBytes > 0
+                    ? `${Math.floor((d.receivedBytes / d.totalBytes) * 100)}%`
+                    : formatBytes(d.receivedBytes)
+                  : formatBytes(d.totalBytes)}
+              </span>
+              {d.state === "completed" && (
+                <>
+                  {importable(d.name) && (
+                    <button type="button" className={`${styles.button} ${styles.buttonSm} ${styles.buttonPrimary}`} disabled={busyName !== null} onClick={() => void place(d, true)}>
+                      {t("browser.import")}
+                    </button>
+                  )}
+                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busyName !== null} onClick={() => void place(d, false)}>
+                    {t("browser.place")}
+                  </button>
+                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busyName !== null} onClick={() => void remove(d)}>
+                    {t("browser.delete")}
+                  </button>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

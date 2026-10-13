@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { BrowserPanel } from "./BrowserPanel";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
@@ -238,6 +239,10 @@ function ToolAdaptersDockPanel() {
 /**
  * Claude（開いている Unity プロジェクトについて聞く・頼む）。会話はプロジェクトごと
  */
+function BrowserDockPanel() {
+  return <BrowserPanel />;
+}
+
 function AssistantDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
@@ -289,6 +294,7 @@ export const panelComponents = {
   settings: SettingsDockPanel,
   logs: LogsDockPanel,
   assistant: AssistantDockPanel,
+  browser: BrowserDockPanel,
   unityWindow: UnityWindowDockPanel,
   unityInspector: UnityInspectorDockPanel,
 };
@@ -453,6 +459,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <path d="M5.5 6.5h5M5.5 8.5h3" />
     </>
   ),
+  // 地球（ブラウザ）
+  browser: (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M2.5 8h11M8 2.5c1.8 1.6 2.6 3.4 2.6 5.5S9.8 11.9 8 13.5M8 2.5C6.2 4.1 5.4 5.9 5.4 8s.8 3.9 2.6 5.5" />
+    </>
+  ),
   // スライダー（設定）。歯車は線が細かすぎて16pxで潰れる
   settings: (
     <>
@@ -533,6 +546,8 @@ export const EDITOR_PANELS: PanelSpec[] = [
   // Game ビュー（シーンのカメラから見た絵。Unity と同じく Scene の隣のタブ）
   { id: "game", area: "center" },
   { id: "assistant", area: "center" },
+  // 画面の中のブラウザ（BOOTH などでログインして、落としたものをそのまま取り込む）
+  { id: "browser", area: "center" },
   { id: "upload", area: "center" },
   // 右: Unity の本物の Inspector（選んだ物に合わせる。ツール独自の画面も押せる）
   { id: "unityInspector", area: "right" },
