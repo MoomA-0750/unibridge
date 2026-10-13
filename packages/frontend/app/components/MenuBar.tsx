@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { MenuItemEntry } from "@unibridge/shared";
 import { fetchEditorWindows, submitSceneSaveJob } from "@/lib/api";
@@ -329,9 +329,9 @@ export function MenuBar() {
               {top.label}
             </button>
             {openTop === top.key && (
-              <div className={styles.menuBarDropdown}>
+              <MenuDropdown>
                 <MenuList nodes={top.children} onPick={pick} narrow={narrow} />
-              </div>
+              </MenuDropdown>
             )}
           </div>
         ))}
@@ -362,6 +362,35 @@ export function MenuBar() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * 最上段の項目の下に出す一覧。**位置はボタンを測って決める。**
+ * ★position: fixed のまま位置を与えていなかったので、横に送れるメニューバー（スマホ）では
+ *   送る前の位置（画面の外）に出て、Window などの右の方のメニューが何も見えなかった。
+ *   画面の右にはみ出すときは左へ寄せる
+ */
+function MenuDropdown({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const button = el?.parentElement?.querySelector("button");
+    if (!el || !button) return;
+    const r = button.getBoundingClientRect();
+    const width = el.offsetWidth;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    setPos({ left, top: r.bottom });
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className={styles.menuBarDropdown}
+      style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden", left: 0, top: 0 }}
+    >
+      {children}
     </div>
   );
 }

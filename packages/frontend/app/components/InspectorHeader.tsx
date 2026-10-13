@@ -89,11 +89,20 @@ export function InspectorHeader({
   const [error, setError] = useState<unknown>(null);
   /** 打ちかけの値（キーは `path` か `path:軸`）。書き終えたら、または対象が変わったら消す */
   const [drafts, setDrafts] = useState<Map<string, string>>(new Map());
+  /**
+   * 書き終えた値（キーは path）。取り直した中身が届くまでは、これを今の値として扱う。
+   * ★届く前に元の値を打ち直すと、古い中身と同じなので書かずに済ませていた
+   *   （1 → 1.25 → 1 と打つと、1 に戻らなかった。スマホで取り直しが遅いと起きた）
+   */
+  const [written, setWritten] = useState<Map<string, string>>(new Map());
   const [shownFor, setShownFor] = useState(detail);
   if (shownFor !== detail) {
     setShownFor(detail);
     setDrafts(new Map());
+    setWritten(new Map());
   }
+  /** 今の値（書き終えて取り直し待ちのものを含む） */
+  const valueOf = (p: PropertyEntry | undefined) => (p ? (written.get(p.path) ?? p.editValue ?? "") : "");
 
   const parts = findUnityParts(unity?.elements ?? []);
   const canPressUnity = !!unity?.canPress && !busy;
@@ -127,6 +136,7 @@ export function InspectorHeader({
           t("gizmo.job_label", { name: detail.name, what }),
         );
         await awaitJobDone(job.id, "hierarchy.job.save_failed");
+        setWritten((prev) => new Map(prev).set(edit.path, edit.value));
         bumpHistory();
         // Hierarchy・Inspector（自前と Unity の描画の両方）を取り直し、プレビューを撮り直す
         notifyUnityContentChanged();
@@ -144,7 +154,7 @@ export function InspectorHeader({
 
   /** 位置・回転・拡大の1軸。打ち終えたら（Enter・外す）3軸まとめて書く */
   const axisInput = (p: PropertyEntry, axis: number, label: string) => {
-    const parts = (p.editValue ?? "").split(",");
+    const parts = valueOf(p).split(",");
     const key = `${p.path}:${axis}`;
     const shown = drafts.get(key) ?? parts[axis] ?? "";
     const commit = () => {
@@ -199,12 +209,12 @@ export function InspectorHeader({
         <span className={styles.inspectorHeadLabel}>{label}</span>
         <select
           className={styles.inspectorEditInput}
-          value={p.editValue}
+          value={valueOf(p)}
           disabled={busy || !p.editable}
           onChange={(e) => apply({ componentIndex: -1, path: p.path, type: "Enum", value: e.target.value }, label)}
         >
           {/* 未定義の値（消されたタグ等）は選べないが、今の値として見せる */}
-          {p.editValue === "" && <option value="">{p.value}</option>}
+          {valueOf(p) === "" && <option value="">{p.value}</option>}
           {(p.options ?? []).map((o, i) => (
             <option key={i} value={String(i)}>
               {o}
@@ -216,10 +226,10 @@ export function InspectorHeader({
   };
 
   const nameKey = "m_Name";
-  const nameShown = drafts.get(nameKey) ?? name?.editValue ?? detail.name;
+  const nameShown = drafts.get(nameKey) ?? (name ? valueOf(name) : detail.name);
   const commitName = () => {
     const raw = drafts.get(nameKey);
-    if (!name || raw === undefined || raw === name.editValue) return;
+    if (!name || raw === undefined || raw === valueOf(name)) return;
     apply({ componentIndex: -1, path: "m_Name", type: name.type, value: raw }, t("inspector_head.name"));
   };
 
@@ -230,7 +240,7 @@ export function InspectorHeader({
           <input
             type="checkbox"
             className={styles.inspectorHeadCheck}
-            checked={active.editValue === "True"}
+            checked={valueOf(active) === "True"}
             disabled={busy || !active.editable}
             aria-label={t("inspector_head.active")}
             onChange={(e) =>
