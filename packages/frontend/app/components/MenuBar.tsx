@@ -16,6 +16,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { RunResultBox } from "./MenusPanel";
 import { PlayControls } from "./PlayControls";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // 上部のメニューバー（Unity と同じ File / Edit / Assets / GameObject / Component /
@@ -131,10 +132,10 @@ function MenuList({
               }}
             >
               <span className={styles.menuBarCheck} aria-hidden>
-                {n.checked ? "✓" : ""}
+                {n.checked && <Icon name="check" size={12} />}
               </span>
               <span className={styles.menuBarLabel}>{n.label}</span>
-              {hasChildren && <span aria-hidden>{narrow && open === n.key ? "▾" : "▸"}</span>}
+              {hasChildren && <Icon name={narrow && open === n.key ? "chevronDown" : "chevronRight"} size={12} />}
             </button>
             {hasChildren && open === n.key && (
               <div className={narrow ? styles.menuBarSubInline : styles.menuBarSub}>

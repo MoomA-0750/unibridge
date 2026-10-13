@@ -18,6 +18,7 @@ import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // 「Claude」パネル。開いている Unity プロジェクトについて Claude Code に聞く・頼む。
@@ -127,7 +128,7 @@ function ToolLine({ tool, finished }: { tool: ToolCall; finished: boolean }) {
   return (
     <li className={tool.ok === false ? styles.assistantToolBad : styles.assistantTool}>
       {/* 返答が終わっても結果の無い道具は、止めたので最後まで行かなかったもの */}
-      <span aria-hidden>{tool.ok === undefined ? (finished ? "–" : "…") : tool.ok ? "✓" : "✕"}</span>{" "}
+      <Icon name={tool.ok === undefined ? (finished ? "dash" : "dots") : tool.ok ? "check" : "close"} />{" "}
       {key ? t(key) : tool.name}
       {/* 名前は「〜した」なので、失敗・拒否のときは行っていないと添える */}
       {tool.ok === false && ` ${t("assistant.tool.not_done")}`}

@@ -17,6 +17,7 @@ import { useT } from "../context/LocaleContext";
 import type { SavedLayout } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 /**
  * ヘッダの「レイアウト」メニュー。
@@ -216,7 +217,7 @@ export function LayoutMenu() {
             : t("layout.menu.title")
         }
       >
-        {t("layout.menu.button")} <span className={styles.panelMenuCaret}>▾</span>
+        {t("layout.menu.button")} <Icon name="chevronDown" size={12} className={styles.panelMenuCaret} />
       </button>
 
       {open && (
@@ -299,7 +300,7 @@ export function LayoutMenu() {
                         aria-label={t("layout.delete_aria", { name: l.name })}
                         title={t("layout.delete_title")}
                       >
-                        ×
+                        <Icon name="close" size={12} />
                       </button>
                     </>
                   )}

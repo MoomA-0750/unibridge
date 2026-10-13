@@ -30,6 +30,7 @@ import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // 選択中のGameObjectのプロパティ（値の編集）。
@@ -858,7 +859,7 @@ function InspectorView({
                       <td className={styles.inspectorPropName}>
                         {hasChildren && (
                           <span className={styles.inspectorArrayToggle}>
-                            {open ? "▼" : "▶"}
+                            <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
                           </span>
                         )}
                         {group.parent.name}

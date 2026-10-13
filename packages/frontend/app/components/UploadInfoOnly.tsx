@@ -7,6 +7,7 @@ import type { PreviewPose, UploadInfo, UploadResult } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // 名前・説明・タグ・公開範囲・サムネイルだけを更新する（ビルドしない）。
@@ -116,7 +117,7 @@ export function UploadInfoOnly({
             <dd>
               {info.name
                 ? remote && remote.name !== info.name
-                  ? `${remote.name} → ${info.name}`
+                  ? <>{remote.name} <Icon name="arrowRight" size={12} /> {info.name}</>
                   : info.name
                 : keep}
             </dd>
@@ -128,7 +129,7 @@ export function UploadInfoOnly({
             <dd>
               {info.releaseStatus
                 ? remote && remote.releaseStatus !== info.releaseStatus
-                  ? `${remote.releaseStatus} → ${info.releaseStatus}`
+                  ? <>{remote.releaseStatus} <Icon name="arrowRight" size={12} /> {info.releaseStatus}</>
                   : info.releaseStatus
                 : keep}
             </dd>

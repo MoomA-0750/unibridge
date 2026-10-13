@@ -9,6 +9,7 @@ import { useT } from "../context/LocaleContext";
 import { useHistory } from "../context/HistoryContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
+import { Icon, type IconName } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // VRChat SDK の Builder の Validations 欄と同じもの。
@@ -19,11 +20,11 @@ import styles from "../ui.module.css";
 // まだ検査していない」と出す（古い結果を今の状態のように見せない）。
 // ---------------------------------------------------------------------------
 
-const LEVEL_MARK: Record<UploadCheckItem["level"], string> = {
-  error: "✕",
-  warning: "!",
-  info: "i",
-  link: "↗",
+const LEVEL_MARK: Record<UploadCheckItem["level"], IconName> = {
+  error: "close",
+  warning: "alert",
+  info: "info",
+  link: "external",
 };
 
 const RATING_CLASS: Record<string, string> = {
@@ -163,7 +164,7 @@ export function UploadChecks({
               {report.items.map((item) => (
                 <li key={`${item.level}:${item.text}`} className={styles.checkItem} data-level={item.level}>
                   <span className={styles.checkMark} aria-label={t(`upload.checks.level.${item.level}`)}>
-                    {LEVEL_MARK[item.level]}
+                    <Icon name={LEVEL_MARK[item.level]} size={12} />
                   </span>
                   <span className={styles.checkText}>
                     {item.level === "link" ? (

@@ -20,6 +20,7 @@ import { notifyAssetsChanged } from "@/lib/assets-changed";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // 画面の中のブラウザ（サーバーで動く Chromium を映して操作する）
@@ -382,13 +383,13 @@ export function BrowserPanel() {
     <div className={styles.browserPanel}>
       <div className={styles.browserToolbar}>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.back")} onClick={() => void browserNavigate({ action: "back" })}>
-          ←
+          <Icon name="arrowLeft" />
         </button>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.forward")} onClick={() => void browserNavigate({ action: "forward" })}>
-          →
+          <Icon name="arrowRight" />
         </button>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.reload")} onClick={() => void browserNavigate({ action: "reload" })}>
-          ↻
+          <Icon name="reload" />
         </button>
         <button
           type="button"
@@ -401,11 +402,7 @@ export function BrowserPanel() {
           onClick={toggleKeyboard}
           aria-label={t("browser.keyboard_toggle")}
         >
-          {/* キーボードの絵（記号の ⌨ はスマホの字体に無く、四角になった） */}
-          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
-            <rect x="1.5" y="4" width="13" height="8" rx="1.5" />
-            <path d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M5 9.5h6" strokeLinecap="round" />
-          </svg>
+          <Icon name="keyboard" />
         </button>
         <input
           className={`${styles.field} ${styles.browserAddress}`}

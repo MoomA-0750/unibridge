@@ -20,6 +20,7 @@ import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
 import { awaitJobDone } from "@/lib/jobs";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // 操作履歴パネル（T1: 記録と表示 / T2: 巻き戻し）
@@ -273,7 +274,9 @@ function EntryDetail({
                 <td className={styles.historyMono}>
                   [{e.componentIndex}] {e.path}
                 </td>
-                <td className={styles.historyMono}>→ {e.value}</td>
+                <td className={styles.historyMono}>
+                  <Icon name="arrowRight" size={12} /> {e.value}
+                </td>
               </tr>
             ))}
             {detail.truncated && (
@@ -479,7 +482,9 @@ export function HistoryPanel() {
                 onClick={() => toggle(entry.id)}
                 aria-expanded={isOpen}
               >
-                <span className={styles.historyToggle}>{isOpen ? "▾" : "▸"}</span>
+                <span className={styles.historyToggle}>
+                  <Icon name={isOpen ? "chevronDown" : "chevronRight"} size={12} />
+                </span>
                 <span className={styles.historyTime}>
                   {formatTime(entry.at, locale)}
                 </span>

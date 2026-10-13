@@ -28,6 +28,7 @@ import { PanelHostProvider } from "../../context/PanelHostContext";
 import { EDITOR_PANELS, EDITOR_PRIMARY_PANELS } from "../../components/panels";
 import { useT } from "../../context/LocaleContext";
 import styles from "../../ui.module.css";
+import { Icon } from "../../components/Icon";
 
 // dockviewは実ピクセルサイズを前提にレイアウト計算するため、SSRさせずクライアント専用でマウントする
 const DockviewShell = dynamic(
@@ -137,7 +138,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                     プロジェクトの切り替えのように落とすべき場面はbackendが落とす。
                     使う側から見て「戻る」以外の選択肢を作らない */}
                 <Link href="/" className={styles.backLink}>
-                  {t("header.back_to_projects")}
+                  <Icon name="arrowLeft" size={12} /> {t("header.back_to_projects")}
                 </Link>
                 <span className={styles.headerCurrent}>
                   {project ? (

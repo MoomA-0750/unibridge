@@ -36,6 +36,7 @@ import { UploadChecks } from "./UploadChecks";
 import { UploadInfoOnly } from "./UploadInfoOnly";
 import { useHierarchy } from "../context/HierarchyContext";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // VRChatアバターのアップロード（Phase 3 タスク5）
@@ -479,7 +480,12 @@ export function UploadPanel() {
         )}
         {selectedTargets.length > 1 && (
           <span className={styles.uploadPathHint}>
-            {selectedTargets.map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt]).join(" → ")}
+            {selectedTargets.map((bt, i) => (
+              <span key={bt}>
+                {i > 0 && <> <Icon name="arrowRight" size={12} /> </>}
+                {UPLOAD_BUILD_TARGET_LABEL[bt]}
+              </span>
+            ))}
             {t("upload.order_note")}
             <strong>{t("upload.order_note_strong")}</strong>
           </span>

@@ -5,6 +5,7 @@ import { usePanelHost } from "../context/PanelHostContext";
 import { PanelIcon, panelTitleKey } from "./panels";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 /**
  * ヘッダの「パネル」メニュー。
@@ -47,7 +48,7 @@ export function PanelMenu() {
         aria-expanded={open}
         aria-haspopup="menu"
       >
-        {t("panel_menu.button")} <span className={styles.panelMenuCaret}>▾</span>
+        {t("panel_menu.button")} <Icon name="chevronDown" size={12} className={styles.panelMenuCaret} />
       </button>
 
       {open && (

@@ -47,6 +47,7 @@ import { unityWindowTitle } from "@/lib/unity-windows";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
+import { Icon, type IconName } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // Unityの窓をブラウザに出すパネル（L3-b）
@@ -162,16 +163,16 @@ function DaemonModeBar({
  * 送れるキー。**`UnityEngine.KeyCode` の名前**でUnityへ渡す。
  * 選択窓（`ObjectSelector`）の確定は Enter でしかできない（F32-3）
  */
-const KEYS: { key: string; label: string }[] = [
+const KEYS: { key: string; label: string; icon?: IconName }[] = [
   { key: "Return", label: "Enter" },
   { key: "Escape", label: "Esc" },
   { key: "Tab", label: "Tab" },
-  { key: "Backspace", label: "⌫" },
+  { key: "Backspace", label: "Backspace", icon: "backspace" },
   { key: "Delete", label: "Del" },
-  { key: "LeftArrow", label: "←" },
-  { key: "RightArrow", label: "→" },
-  { key: "UpArrow", label: "↑" },
-  { key: "DownArrow", label: "↓" },
+  { key: "LeftArrow", label: "Left arrow", icon: "arrowLeft" },
+  { key: "RightArrow", label: "Right arrow", icon: "arrowRight" },
+  { key: "UpArrow", label: "Up arrow", icon: "arrowUp" },
+  { key: "DownArrow", label: "Down arrow", icon: "arrowDown" },
 ];
 
 /** これより動いたらクリックではなくドラッグとして送る（CSSピクセル） */
@@ -1392,7 +1393,7 @@ export function EditorWindowsPanel({
           )}
           {shot.meta && (
             <div className={styles.menuItemBadges}>
-              {KEYS.map(({ key, label }) => (
+              {KEYS.map(({ key, label, icon }) => (
                 <button
                   key={key}
                   type="button"
@@ -1408,7 +1409,7 @@ export function EditorWindowsPanel({
                     ]);
                   }}
                 >
-                  {label}
+                  {icon ? <Icon name={icon} label={label} /> : label}
                 </button>
               ))}
             </div>

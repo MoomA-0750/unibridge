@@ -8,6 +8,7 @@ import type {
   EditorWindowShot,
 } from "@unibridge/shared";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // ツールの窓を、撮った絵ではなく**本物の部品**で描き直す
@@ -385,7 +386,7 @@ export function NativeWindowView({
                   disabled={!canPress}
                   onClick={() => onPress(click(e), anchorOf(e))}
                 >
-                  <span aria-hidden>{e.on ? "▾" : "▸"}</span> {e.text}
+                  <Icon name={e.on ? "chevronDown" : "chevronRight"} size={10} /> {e.text}
                 </button>
               );
             case "button":
@@ -404,8 +405,8 @@ export function NativeWindowView({
                   onClick={() => onPress(click(e), anchorOf(e))}
                 >
                   <span className={styles.nativeText}>{e.text}</span>
-                  {kind === "popup" && <span aria-hidden>▾</span>}
-                  {kind === "object" && <span aria-hidden>◉</span>}
+                  {kind === "popup" && <Icon name="chevronDown" size={10} />}
+                  {kind === "object" && <Icon name="target" size={10} />}
                 </button>
               );
             case "icon":

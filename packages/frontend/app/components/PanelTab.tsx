@@ -7,6 +7,7 @@ import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { PanelIcon, panelTitleKey, type PanelId } from "./panels";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 /**
  * タブの中身。
@@ -115,7 +116,7 @@ export function PanelTab(props: IDockviewPanelHeaderProps) {
           api.close();
         }}
       >
-        ×
+        <Icon name="close" size={10} />
       </button>
     </div>
   );

@@ -22,6 +22,7 @@ import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { FileIcon } from "./FileIcon";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 function formatSize(bytes: number | null): string {
   if (bytes === null) return "";
@@ -105,7 +106,7 @@ function FolderTree({
               style={{ paddingLeft: 4 + depth * 12 }}
             >
               <button type="button" className={styles.folderTreeArrow} onClick={() => onToggle(d.path)} aria-label={d.name}>
-                {open ? "▾" : "▸"}
+                <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
               </button>
               <button type="button" className={styles.folderTreeName} onClick={() => onOpen(d.path)}>
                 <FileIcon entry={d} /> {d.name}

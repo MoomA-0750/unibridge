@@ -18,7 +18,7 @@ export const en: Record<keyof typeof ja, string> = {
   // ヘッダ
   "header.current": "Current:",
   "header.no_project": "No project selected",
-  "header.back_to_projects": "← Projects",
+  "header.back_to_projects": "Projects",
 
   // パネルの名前
   "panel.project": "Projects",

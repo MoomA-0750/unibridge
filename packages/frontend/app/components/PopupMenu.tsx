@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // 右クリック（タッチでは長押し）や「＋」「⋮」で出す小さなメニュー。
@@ -47,10 +48,10 @@ function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
               }}
             >
               <span className={styles.menuBarCheck} aria-hidden>
-                {it.checked ? "✓" : ""}
+                {it.checked && <Icon name="check" size={12} />}
               </span>
               <span className={styles.menuBarLabel}>{it.label}</span>
-              {hasChildren && <span aria-hidden>{open === it.key ? "▾" : "▸"}</span>}
+              {hasChildren && <Icon name={open === it.key ? "chevronDown" : "chevronRight"} size={12} />}
             </button>
             {hasChildren && open === it.key && (
               <div className={styles.menuBarSubInline}>

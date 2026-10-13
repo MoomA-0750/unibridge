@@ -14,6 +14,7 @@ import { usePanelHost } from "../context/PanelHostContext";
 import { fetchUnityStatus, submitSceneSaveJob } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 /** 未保存の変更を見に行く間隔。`/status` はメインスレッドを通らないので軽い */
 const DIRTY_POLL_MS = 5000;
@@ -170,7 +171,7 @@ function TreeRow({
             tabIndex={-1}
             onClick={() => onToggle(node.id, !expanded)}
           >
-            {expanded ? "▾" : "▸"}
+            <Icon name={expanded ? "chevronDown" : "chevronRight"} size={12} />
           </button>
         ) : (
           <span className={styles.hierarchyToggle} />
@@ -571,7 +572,8 @@ export function HierarchyPanel() {
           onClick={(e) => openPopup("plus", e)}
           disabled={roots === null || adding}
         >
-          ＋ ▾
+          <Icon name="plus" />
+          <Icon name="chevronDown" size={10} />
         </button>
         <input
           type="search"
@@ -638,7 +640,7 @@ export function HierarchyPanel() {
             aria-label={t("hierarchy.menu.scene")}
             onClick={(e) => openPopup("scene", e)}
           >
-            ⋮
+            <Icon name="more" />
           </button>
         </div>
       )}

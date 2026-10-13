@@ -13,6 +13,7 @@ import { VpmCatalog } from "./VpmCatalog";
 import { VrcgetRequired } from "./VrcgetRequired";
 import { usePanelHost } from "../context/PanelHostContext";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 type Busy = {
   kind: "install" | "remove" | "update-all" | "refresh";
@@ -336,7 +337,12 @@ export function VpmPanel() {
               <span className={styles.fileRowMeta}>
                 <span>
                   {pkg.installedVersion}
-                  {pkg.updateAvailable && ` → ${pkg.latestVersion}`}
+                  {pkg.updateAvailable && (
+                    <>
+                      {" "}
+                      <Icon name="arrowRight" size={12} /> {pkg.latestVersion}
+                    </>
+                  )}
                 </span>
                 {/*
                   バージョンだけ見ると入っているようにしか見えないので、

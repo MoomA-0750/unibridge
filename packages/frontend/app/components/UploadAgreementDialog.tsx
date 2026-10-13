@@ -135,7 +135,7 @@ export function UploadAgreementDialog({
                 {t("upload.dialog.order", {
                   order: buildTargets
                     .map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt])
-                    .join(" → "),
+                    .join(t("upload.platform_join")),
                 })}
               </span>
             )}

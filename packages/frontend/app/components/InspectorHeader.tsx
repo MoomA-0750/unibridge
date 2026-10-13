@@ -14,6 +14,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import type { ClippedUnityParts } from "./EditorWindowsPanel";
 import type { EditorWindowElement } from "@unibridge/shared";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
 // Inspector の上の部分（有効・名前・タグ・レイヤー・Transform）を自前で描く。
@@ -272,7 +273,7 @@ export function InspectorHeader({
                 aria-label={parts.staticLabel?.tooltip || "Static"}
                 onClick={() => pressUnity(parts.staticDrop, parts.staticLabel?.text || "Static")}
               >
-                ▾
+                <Icon name="chevronDown" size={12} />
               </button>
             )}
           </span>
@@ -293,7 +294,7 @@ export function InspectorHeader({
               disabled={!canPressUnity}
               onClick={() => pressUnity(parts.overrides)}
             >
-              {parts.overrides.text} ▾
+              {parts.overrides.text} <Icon name="chevronDown" size={12} />
             </button>
             {parts.prefabButtons.map((b, i) => (
               <button
