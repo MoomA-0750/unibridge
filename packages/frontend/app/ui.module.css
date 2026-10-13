@@ -4112,8 +4112,10 @@
 
 .downloadsRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
+  row-gap: 2px;
   min-height: 32px;
   border-radius: 4px;
 }
@@ -4122,9 +4124,10 @@
   background: var(--hover);
 }
 
+/* 狭いと名前が潰れるので、名前が 12em を切るならボタンを次の行へ送る */
 .downloadsName {
   composes: menuRow;
-  flex: 1;
+  flex: 1 1 12em;
   min-width: 0;
 }
 
@@ -4147,8 +4150,12 @@
 
 .downloadsActions {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  margin-left: auto;
+  padding-bottom: 2px;
 }
 
 /* Claude パネルの会話の選択 */
@@ -4228,4 +4235,31 @@
 /* 会話の一覧を出している間は会話を隠す（display: flex が hidden に勝つので） */
 .assistantLog[hidden] {
   display: none;
+}
+
+/* ファイル: 見る場所（ダウンロード・各プロジェクト） */
+.downloadsRoot {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+}
+
+/* 「追加」「取り込む」の行き先を選んでいる間の帯 */
+.downloadsPick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.downloadsPick p {
+  margin: 0;
+}
+
+.downloadsPickActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }

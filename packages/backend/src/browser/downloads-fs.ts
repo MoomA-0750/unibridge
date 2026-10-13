@@ -163,16 +163,52 @@ export async function extractZip(zipRel: string): Promise<string> {
   return path.relative(path.resolve(downloadsDir()), root).replace(/\\/g, "/");
 }
 
-/** ファイルかフォルダをプロジェクト直下に写す（同名があれば番号を付ける）。返すのはプロジェクトの中のパス */
-export async function placeInProject(rel: string, projectRoot: string): Promise<string> {
+/** プロジェクトの中を指しているか確かめて絶対パスにする（外は断る） */
+export function resolveInProject(projectRoot: string, rel: string): string {
+  const root = path.resolve(projectRoot);
+  const abs = path.resolve(root, rel.replace(/^\/+/, ""));
+  if (abs !== root && !abs.startsWith(root + path.sep)) throw new DownloadPathError(rel);
+  return abs;
+}
+
+/** プロジェクトの中のフォルダを並べる（追加先を選ぶ・中を見る） */
+export function listProjectDir(projectRoot: string, rel: string): DownloadEntry[] {
+  const abs = resolveInProject(projectRoot, rel);
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new DownloadPathError(rel);
+  return fs
+    .readdirSync(abs, { withFileTypes: true })
+    // .meta は Unity の付録。隠しファイルと一緒に出さない
+    .filter((e) => !e.name.startsWith(".") && !e.name.endsWith(".meta"))
+    .map((e) => {
+      const st = fs.statSync(path.join(abs, e.name));
+      const dir = e.isDirectory();
+      return {
+        name: e.name,
+        type: dir ? ("directory" as const) : ("file" as const),
+        path: path.relative(path.resolve(projectRoot), path.join(abs, e.name)).replace(/\\/g, "/"),
+        ext: dir ? null : extOf(e.name),
+        size: dir ? null : st.size,
+        lastModified: st.mtime.toISOString(),
+      };
+    })
+    .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "directory" ? -1 : 1));
+}
+
+/**
+ * ファイルかフォルダをプロジェクトの中のフォルダ（dest、既定は直下）に写す（同名があれば番号を付ける）。
+ * 返すのはプロジェクトの中のパス
+ */
+export async function placeInProject(rel: string, projectRoot: string, dest = ""): Promise<string> {
   const src = resolveDownload(rel);
   if (!fs.existsSync(src) || src === path.resolve(downloadsDir())) throw new DownloadPathError(rel);
+  const dir = resolveInProject(projectRoot, dest);
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new DownloadPathError(dest);
   const ext = fs.statSync(src).isDirectory() ? "" : path.extname(src);
   const stem = path.basename(src, ext);
-  let dest = path.join(projectRoot, path.basename(src));
-  for (let i = 1; fs.existsSync(dest); i++) dest = path.join(projectRoot, `${stem} (${i})${ext}`);
-  await fs.promises.cp(src, dest, { recursive: true });
-  return path.relative(projectRoot, dest).replace(/\\/g, "/");
+  let out = path.join(dir, path.basename(src));
+  for (let i = 1; fs.existsSync(out); i++) out = path.join(dir, `${stem} (${i})${ext}`);
+  await fs.promises.cp(src, out, { recursive: true });
+  return path.relative(projectRoot, out).replace(/\\/g, "/");
 }
 
 export async function removeDownload(rel: string): Promise<void> {

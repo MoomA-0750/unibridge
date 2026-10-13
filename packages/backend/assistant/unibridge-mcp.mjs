@@ -540,8 +540,7 @@ const tools = [
     description: "Import a downloaded .unitypackage, or every .unitypackage inside a downloaded zip, into the open Unity project. Waits until Unity finishes (can take minutes for avatars).",
     inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
     run: async ({ path }) => {
-      const placed = await api("POST", "/api/browser/files/place", { path });
-      const res = await api("POST", "/api/files/import-package", { path: placed.path });
+      const res = await api("POST", "/api/browser/files/import", { path });
       const jobs = res.jobs ?? [{ id: res.id, name: path }];
       const done = [];
       for (const j of jobs) {
@@ -555,7 +554,7 @@ const tools = [
         }
         done.push(j.name);
       }
-      return { imported: done, placedInProject: placed.path };
+      return { imported: done };
     },
   },
 ];

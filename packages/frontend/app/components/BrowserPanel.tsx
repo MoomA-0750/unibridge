@@ -11,7 +11,7 @@ import {
   openBrowserStream,
   placeDownload,
   startBrowser,
-  submitPackageImportJob,
+  importDownload,
   type BrowserDownload,
   type BrowserInputEvent,
 } from "@/lib/api";
@@ -348,14 +348,14 @@ export function BrowserPanel() {
     setError(null);
     setNotice(null);
     try {
-      const placed = await placeDownload(d.name);
       if (thenImport) {
+        // 取り込みはプロジェクトに写さずに行う（zip のコピーがプロジェクトに残らない）
         setNotice(t("browser.importing", { name: d.name }));
-        const res = await submitPackageImportJob(placed.path);
-        const jobs = res.jobs ?? [{ id: res.id, name: d.name }];
-        for (const j of jobs) await awaitJobDone(j.id, "files.import_failed");
+        const res = await importDownload(d.name);
+        for (const j of res.jobs) await awaitJobDone(j.id, "files.import_failed");
         setNotice(t("browser.imported", { name: d.name }));
       } else {
+        const placed = await placeDownload(d.name);
         setNotice(t("browser.placed", { name: d.name, path: placed.path }));
       }
       notifyAssetsChanged();

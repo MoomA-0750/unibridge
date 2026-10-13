@@ -1664,8 +1664,24 @@ export function extractDownload(path: string): Promise<{ ok: boolean; path: stri
 }
 
 /** ファイルかフォルダをプロジェクト直下に写す。返るのはプロジェクトの中のパス（取り込みに渡せる） */
-export function placeDownload(path: string): Promise<{ ok: boolean; path: string }> {
-  return request("/api/browser/files/place", { method: "POST", body: JSON.stringify({ path }) });
+export function placeDownload(
+  path: string,
+  to?: { project: string; dest: string },
+): Promise<{ ok: boolean; path: string }> {
+  // to を省くと、開いているプロジェクトの直下に置く
+  return request("/api/browser/files/place", { method: "POST", body: JSON.stringify({ path, ...to }) });
+}
+
+/** 落としたものを、プロジェクトに写さずに開いているプロジェクトへ取り込む（zip なら中の .unitypackage をすべて） */
+export function importDownload(path: string): Promise<{ id: string; jobs: { id: string; name: string }[] }> {
+  return request("/api/browser/files/import", { method: "POST", body: JSON.stringify({ path }) });
+}
+
+/** プロジェクトの中を見る（開いていないプロジェクトも） */
+export function fetchProjectFiles(project: string, path: string): Promise<{ path: string; entries: FileEntry[] }> {
+  return request(`/api/browser/project-files?project=${encodeURIComponent(project)}&path=${encodeURIComponent(path)}`, {
+    cache: "no-store",
+  });
 }
 
 export function deleteDownload(path: string): Promise<{ ok: boolean }> {

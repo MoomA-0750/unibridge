@@ -5,23 +5,28 @@ import {
   deleteDownload,
   extractDownload,
   fetchDownloadFiles,
+  fetchProjectFiles,
+  fetchProjects,
+  importDownload,
   placeDownload,
-  submitPackageImportJob,
+  setCurrentProject,
 } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
-import type { FileEntry } from "@/lib/types";
+import type { FileEntry, Project } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
-// 落としたもの（画面の中のブラウザで落とした、サーバーにあるファイル）を見て回る
+// ファイル: 落としたもの（画面の中のブラウザで落とした、サーバーにあるファイル）と、
+// すべてのプロジェクトの中を見て回る
 //
 // BOOTH の配布物は zip で、中に .unitypackage と説明書・テクスチャが入っている。
 // zip は展開せずに中を見られる（どれが本体か分かる）。必要なら展開して、
-// .unitypackage は「取り込む」、それ以外（テクスチャなど）は「プロジェクトに置く」
+// .unitypackage は「取り込む」、それ以外（テクスチャなど）は「プロジェクトに追加」で
+// 好きなプロジェクトの好きなフォルダへ写す
 // ---------------------------------------------------------------------------
 
 function formatBytes(n: number | null): string {
@@ -54,29 +59,47 @@ function crumbsOf(path: string): { label: string; path: string }[] {
   return out;
 }
 
+/** 見ている場所。空文字は落としたもの、それ以外はプロジェクトの id */
+type Root = string;
+const DOWNLOADS: Root = "";
+
+/** 「追加」「取り込む」を押したあと、行き先のプロジェクト（とフォルダ）を選んでいる */
+type Pick = { kind: "place" | "import"; entry: FileEntry };
+
 export function DownloadsPanel({
-  canImport,
-  projectName,
+  scope,
+  current,
+  onCurrentChange,
 }: {
-  /** 取り込み（Unity を使う）を出すか。エディターの画面だけ */
-  canImport: boolean;
-  /** 置く先・取り込む先のプロジェクト（開いていなければ null。置くのも出さない） */
-  projectName: string | null;
+  /** editor: 開いているプロジェクトにだけ取り込む。manage: 取り込む先のプロジェクトを選ぶ（選んだものが「選択中」になる） */
+  scope: "editor" | "manage";
+  /** 開いている（選択中の）プロジェクト */
+  current: Project | null;
+  onCurrentChange?: (p: Project) => void;
 }) {
   const t = useT();
+  const [root, setRoot] = useState<Root>(DOWNLOADS);
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** 消すを1回押したもの（もう一度押すと消す） */
   const [armed, setArmed] = useState<string | null>(null);
-  const inZip = path.includes("!/");
+  const [pick, setPick] = useState<Pick | null>(null);
+  const inZip = root === DOWNLOADS && path.includes("!/");
   const zipPath = inZip ? path.split("!/")[0] : null;
 
-  const load = useCallback(async (p: string) => {
+  useEffect(() => {
+    fetchProjects()
+      .then((r) => setProjects(r.projects))
+      .catch(setError);
+  }, []);
+
+  const load = useCallback(async (r: Root, p: string) => {
     try {
-      const res = await fetchDownloadFiles(p);
+      const res = r === DOWNLOADS ? await fetchDownloadFiles(p) : await fetchProjectFiles(r, p);
       setEntries(res.entries);
       setError(null);
     } catch (e) {
@@ -86,18 +109,27 @@ export function DownloadsPanel({
 
   // 落としている間に増えるので、見ている場所を数秒おきに読み直す（zip の中は変わらない）
   useEffect(() => {
-    const first = window.setTimeout(() => void load(path), 0);
-    const id = inZip ? undefined : window.setInterval(() => void load(path), 3000);
+    const first = window.setTimeout(() => void load(root, path), 0);
+    const id = inZip ? undefined : window.setInterval(() => void load(root, path), 3000);
     return () => {
       window.clearTimeout(first);
       if (id) window.clearInterval(id);
     };
-  }, [path, inZip, load]);
+  }, [root, path, inZip, load]);
+
+  const go = (r: Root, p: string) => {
+    setArmed(null);
+    if (r !== root) {
+      setEntries(null);
+      setNotice(null);
+    }
+    setRoot(r);
+    setPath(p);
+  };
 
   const open = (e: FileEntry) => {
-    setArmed(null);
-    if (e.type === "directory") setPath(e.path);
-    else if (isZip(e) && !inZip) setPath(`${e.path}!/`);
+    if (e.type === "directory") go(root, e.path);
+    else if (isZip(e) && root === DOWNLOADS && !inZip) go(root, `${e.path}!/`);
   };
 
   const run = async (key: string, work: () => Promise<string | null>) => {
@@ -111,16 +143,16 @@ export function DownloadsPanel({
       setError(e);
     } finally {
       setBusy(null);
-      void load(path);
+      void load(root, path);
     }
   };
 
-  const importEntry = (e: FileEntry) =>
+  /** 開いているプロジェクトへ取り込む（写さずに、落としたものから直接） */
+  const importInto = (e: FileEntry) =>
     run(e.path, async () => {
-      const placed = await placeDownload(e.path);
       setNotice(t("browser.importing", { name: e.name }));
-      const res = await submitPackageImportJob(placed.path);
-      const jobs = res.jobs ?? [{ id: res.id, name: e.name }];
+      const res = await importDownload(e.path);
+      const jobs = res.jobs;
       for (let i = 0; i < jobs.length; i++) {
         if (jobs.length > 1) setNotice(t("files.importing_many", { name: jobs[i].name, n: i + 1, total: jobs.length }));
         await awaitJobDone(jobs[i].id, "files.import_failed");
@@ -131,12 +163,47 @@ export function DownloadsPanel({
         : t("browser.imported", { name: e.name });
     });
 
-  const placeEntry = (e: FileEntry) =>
-    run(e.path, async () => {
-      const placed = await placeDownload(e.path);
-      notifyAssetsChanged();
-      return t("browser.placed", { name: e.name, path: placed.path });
-    });
+  const startPick = (kind: Pick["kind"], e: FileEntry) => {
+    setNotice(null);
+    setPick({ kind, entry: e });
+    const target = current?.id ?? projects[0]?.id;
+    if (target) go(target, kind === "place" ? "Assets" : "");
+  };
+
+  const cancelPick = () => {
+    setPick(null);
+    go(DOWNLOADS, "");
+  };
+
+  const confirmPick = async () => {
+    if (!pick || root === DOWNLOADS) return;
+    const { kind, entry } = pick;
+    const project = projects.find((p) => p.id === root);
+    if (!project) return;
+    const dest = path;
+    setPick(null);
+    if (kind === "place") {
+      await run(entry.path, async () => {
+        const placed = await placeDownload(entry.path, { project: project.id, dest });
+        if (project.id === current?.id) notifyAssetsChanged();
+        return t("downloads.added", { name: entry.name, project: project.name, path: placed.path });
+      });
+      void load(root, dest);
+      return;
+    }
+    // 取り込みは選択中のプロジェクトの Unity で行うので、選んだプロジェクトを選択中にする
+    if (project.id !== current?.id) {
+      try {
+        const res = await setCurrentProject(project.id);
+        onCurrentChange?.(res.current ?? project);
+      } catch (e) {
+        setError(e);
+        return;
+      }
+    }
+    go(DOWNLOADS, "");
+    await importInto(entry);
+  };
 
   const extract = (zip: string, name: string) =>
     run(zip, async () => {
@@ -157,18 +224,61 @@ export function DownloadsPanel({
   };
 
   const btn = `${styles.button} ${styles.buttonSm}`;
+  const rootName = root === DOWNLOADS ? t("downloads.root") : (projects.find((p) => p.id === root)?.name ?? root);
+  const pickProject = pick && root !== DOWNLOADS ? projects.find((p) => p.id === root) : null;
 
   return (
     <div className={styles.downloadsPanel}>
+      {pick && (
+        <div className={styles.downloadsPick}>
+          <p>
+            {pick.kind === "place"
+              ? t("downloads.pick_place", { name: pick.entry.name })
+              : t("downloads.pick_import", { name: pick.entry.name })}
+          </p>
+          <div className={styles.downloadsPickActions}>
+            <button
+              type="button"
+              className={`${btn} ${styles.buttonPrimary}`}
+              disabled={!pickProject || busy !== null}
+              onClick={() => void confirmPick()}
+            >
+              {pick.kind === "place"
+                ? t("downloads.add_here", { place: path ? `${pickProject?.name ?? ""}/${path}` : (pickProject?.name ?? "") })
+                : t("downloads.import_here", { name: pickProject?.name ?? "" })}
+            </button>
+            <button type="button" className={btn} onClick={cancelPick}>
+              {t("downloads.cancel")}
+            </button>
+          </div>
+          {pick.kind === "import" && pickProject && pickProject.id !== current?.id && (
+            <p className={styles.muted}>{t("downloads.import_selects")}</p>
+          )}
+        </div>
+      )}
       <div className={styles.downloadsBar}>
+        <select
+          className={`${styles.field} ${styles.downloadsRoot}`}
+          value={root}
+          aria-label={t("downloads.place_label")}
+          onChange={(e) => go(e.target.value, pick?.kind === "place" && e.target.value ? "Assets" : "")}
+        >
+          {!pick && <option value={DOWNLOADS}>{t("downloads.root")}</option>}
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+              {p.id === current?.id ? ` ${t("downloads.current_mark")}` : ""}
+            </option>
+          ))}
+        </select>
         <nav className={styles.breadcrumbs}>
-          <button type="button" onClick={() => setPath("")}>
-            {t("panel.downloads")}
+          <button type="button" onClick={() => go(root, "")}>
+            {rootName}
           </button>
           {crumbsOf(path).map((c) => (
             <span key={c.path}>
               {" / "}
-              <button type="button" onClick={() => setPath(c.path)}>
+              <button type="button" onClick={() => go(root, c.path)}>
                 {c.label}
               </button>
             </span>
@@ -185,58 +295,80 @@ export function DownloadsPanel({
           </button>
         )}
       </div>
-      <p className={styles.muted}>
-        {projectName ? t("downloads.target", { name: projectName }) : t("downloads.no_project")}
-      </p>
       {inZip && <p className={styles.muted}>{t("downloads.in_zip")}</p>}
       {error !== null && <ErrorNotice error={error} />}
       {notice && <p className={styles.muted}>{notice}</p>}
       {entries !== null && entries.length === 0 && !error && (
-        <p className={styles.muted}>{path ? t("downloads.empty_folder") : t("downloads.empty")}</p>
+        <p className={styles.muted}>
+          {path || root !== DOWNLOADS ? t("downloads.empty_folder") : t("downloads.empty")}
+        </p>
       )}
       <ul className={styles.downloadsList}>
-        {(entries ?? []).map((e) => (
-          <li key={e.path} className={styles.downloadsRow}>
-            <button
-              type="button"
-              className={styles.downloadsName}
-              onClick={() => open(e)}
-              disabled={e.type === "file" && !(isZip(e) && !inZip)}
-              title={e.name}
-            >
-              <FileIcon entry={e} />
-              <span>{e.name}</span>
-            </button>
-            <span className={styles.downloadsSize}>{formatBytes(e.size)}</span>
-            {!inZip && (
-              <span className={styles.downloadsActions}>
-                {canImport && projectName && (isPackage(e) || isZip(e)) && (
-                  <button type="button" className={`${btn} ${styles.buttonPrimary}`} disabled={busy !== null} onClick={() => void importEntry(e)}>
-                    {t("browser.import")}
+        {(entries ?? [])
+          // 行き先を選んでいる間はフォルダだけ
+          .filter((e) => !pick || e.type === "directory")
+          .map((e) => (
+            <li key={e.path} className={styles.downloadsRow}>
+              <button
+                type="button"
+                className={styles.downloadsName}
+                onClick={() => open(e)}
+                disabled={e.type === "file" && !(isZip(e) && root === DOWNLOADS && !inZip)}
+                title={e.name}
+              >
+                <FileIcon entry={e} />
+                <span>{e.name}</span>
+              </button>
+              <span className={styles.downloadsSize}>{formatBytes(e.size)}</span>
+              {root === DOWNLOADS && !inZip && !pick && (
+                <span className={styles.downloadsActions}>
+                  {(isPackage(e) || isZip(e)) &&
+                    (scope === "editor" ? (
+                      current && (
+                        <button
+                          type="button"
+                          className={`${btn} ${styles.buttonPrimary}`}
+                          disabled={busy !== null}
+                          onClick={() => void importInto(e)}
+                        >
+                          {t("browser.import")}
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        className={`${btn} ${styles.buttonPrimary}`}
+                        disabled={busy !== null || projects.length === 0}
+                        onClick={() => startPick("import", e)}
+                      >
+                        {t("downloads.import_to")}
+                      </button>
+                    ))}
+                  {isZip(e) && (
+                    <button type="button" className={btn} disabled={busy !== null} onClick={() => void extract(e.path, e.name)}>
+                      {t("downloads.extract")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={btn}
+                    disabled={busy !== null || projects.length === 0}
+                    onClick={() => startPick("place", e)}
+                  >
+                    {t("downloads.add_to")}
                   </button>
-                )}
-                {isZip(e) && (
-                  <button type="button" className={btn} disabled={busy !== null} onClick={() => void extract(e.path, e.name)}>
-                    {t("downloads.extract")}
+                  <button
+                    type="button"
+                    className={armed === e.path ? `${btn} ${styles.buttonDanger}` : btn}
+                    disabled={busy !== null}
+                    onClick={() => remove(e)}
+                  >
+                    {armed === e.path ? t("downloads.delete_confirm") : t("browser.delete")}
                   </button>
-                )}
-                {projectName && (!canImport || (!isZip(e) && !isPackage(e))) && (
-                  <button type="button" className={btn} disabled={busy !== null} onClick={() => void placeEntry(e)}>
-                    {t("browser.place")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={armed === e.path ? `${btn} ${styles.buttonDanger}` : btn}
-                  disabled={busy !== null}
-                  onClick={() => remove(e)}
-                >
-                  {armed === e.path ? t("downloads.delete_confirm") : t("browser.delete")}
-                </button>
-              </span>
-            )}
-          </li>
-        ))}
+                </span>
+              )}
+            </li>
+          ))}
       </ul>
     </div>
   );

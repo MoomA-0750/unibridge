@@ -9,7 +9,10 @@
 // POST /api/browser/resize { width, height }
 // POST /api/browser/input { events }
 // GET  /api/browser/files?path=         落としたものを見て回る（zip の中も）
-// POST /api/browser/files/extract | place | delete { path }
+// POST /api/browser/files/extract | delete { path }
+// POST /api/browser/files/place { path, project?, dest? }  プロジェクトの中のフォルダへ写す
+// POST /api/browser/files/import { path }   開いているプロジェクトに取り込む（写さない）
+// GET  /api/browser/project-files?project=&path=   プロジェクトの中を見る（追加先を選ぶ）
 // =============================================================================
 
 import { Hono } from "hono";
@@ -20,15 +23,18 @@ import {
   BrowserUrlError,
   type BrowserInputEvent,
 } from "../browser/session.js";
-import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
+import { requireCurrentProjectPath, ProjectNotOpenError, scanProjects } from "../projects/manager.js";
+import { queuePackageImport } from "../files/package-import.js";
 import { packMessage } from "../stream-pack.js";
 import { clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import {
   DownloadPathError,
   extractZip,
   listDownloadDir,
+  listProjectDir,
   listZip,
   placeInProject,
+  resolveDownload,
   removeDownload,
 } from "../browser/downloads-fs.js";
 
@@ -226,21 +232,68 @@ browserRouter.post("/files/extract", async (c) => {
   }
 });
 
-/** プロジェクト直下に写す（アップロードしたファイルと同じ置き場）。取り込みは /api/files/import-package に任せる */
-browserRouter.post("/files/place", async (c) => {
-  const rel = await pathBody(c);
-  let root: string;
+/** 名前（id）からプロジェクトの場所。無ければ null */
+async function projectRoot(id: string): Promise<string | null> {
+  const p = (await scanProjects()).find((x) => x.id === id);
+  return p?.path ?? null;
+}
+
+browserRouter.get("/project-files", async (c) => {
+  const root = await projectRoot(c.req.query("project") ?? "");
+  if (!root) return c.json({ error: "No such project", code: "project_not_found" }, 404);
+  const rel = c.req.query("path") ?? "";
   try {
-    root = requireCurrentProjectPath();
+    return c.json({ path: rel, entries: listProjectDir(root, rel) });
+  } catch (e) {
+    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+/**
+ * プロジェクトの中のフォルダへ写す。project を省くと開いているプロジェクト、dest を省くと直下
+ * （アップロードしたファイルと同じ置き場）。取り込みは /files/import
+ */
+browserRouter.post("/files/place", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { path?: unknown; project?: unknown; dest?: unknown };
+  const rel = typeof body.path === "string" ? body.path : "";
+  const dest = typeof body.dest === "string" ? body.dest : "";
+  let root: string | null;
+  if (typeof body.project === "string" && body.project) {
+    root = await projectRoot(body.project);
+    if (!root) return c.json({ error: "No such project", code: "project_not_found" }, 404);
+  } else {
+    try {
+      root = requireCurrentProjectPath();
+    } catch (e) {
+      if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
+      throw e;
+    }
+  }
+  try {
+    return c.json({ ok: true, path: await placeInProject(rel, root, dest) });
+  } catch (e) {
+    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+/** 落としたものを、プロジェクトに写さずに開いているプロジェクトへ取り込む（zip なら中の .unitypackage をすべて） */
+browserRouter.post("/files/import", async (c) => {
+  const rel = await pathBody(c);
+  try {
+    requireCurrentProjectPath();
   } catch (e) {
     if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
     throw e;
   }
+  let abs: string;
   try {
-    return c.json({ ok: true, path: await placeInProject(rel, root) });
+    abs = resolveDownload(rel);
   } catch (e) {
-    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+    return c.json(pathError(e), 404);
   }
+  const queued = await queuePackageImport(abs, rel);
+  if ("status" in queued) return c.json(queued.body, queued.status);
+  return c.json({ ...queued, status: "queued", path: rel }, 202);
 });
 
 browserRouter.post("/files/delete", async (c) => {

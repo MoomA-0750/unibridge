@@ -243,11 +243,15 @@ function ToolAdaptersDockPanel() {
  */
 function DownloadsDockPanel() {
   const host = usePanelHost();
-  const { current } = useProjectContext();
+  const { current, setCurrent } = useProjectContext();
   return (
     <div className={styles.dockPanelBody}>
-      {/* 取り込みは Unity を使う。管理画面では Unity を起こさない（page.tsx の頭）ので置くだけにする */}
-      <DownloadsPanel canImport={host?.scope === "editor"} projectName={current?.name ?? null} />
+      {/* 編集画面では開いているプロジェクトにだけ取り込む。管理画面では取り込む先を選ぶ（選んだものが選択中になる） */}
+      <DownloadsPanel
+        scope={host?.scope === "editor" ? "editor" : "manage"}
+        current={current}
+        onCurrentChange={setCurrent}
+      />
     </div>
   );
 }
