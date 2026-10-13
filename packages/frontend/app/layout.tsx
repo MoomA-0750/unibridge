@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Murecho } from "next/font/google";
 import { ThemeWatcher } from "./components/ThemeWatcher";
 import { LocaleProvider } from "./context/LocaleContext";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
@@ -12,8 +12,11 @@ import {
 import { translate } from "@/lib/i18n";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// 画面の文字。日本語も同じ書体で揃う可変フォント（Google Fonts の Murecho）。
+// 日本語の字形は Google が文字の範囲ごとに分けて配っているので、使う文字の分だけ読み込まれる
+const sans = Murecho({
+  variable: "--font-sans",
+  weight: "variable",
   subsets: ["latin"],
 });
 
@@ -63,7 +66,7 @@ export default async function RootLayout({
     // サーバーが返したHTMLとクライアントの`<html>`の属性は必ず食い違う
     <html
       lang={locale}
-      className={`${geistSans.variable} ${geistMono.variable}`}
+      className={`${sans.variable} ${geistMono.variable}`}
       suppressHydrationWarning
     >
       <body>
