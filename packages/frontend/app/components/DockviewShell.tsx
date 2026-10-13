@@ -454,6 +454,77 @@ export function DockviewShell({
     [applyLayoutForWidth, applySavedLayout, registerPanelHost, restoreSavedLayout, scope, tryAutoLayout],
   );
 
+  // ---------------------------------------------------------------------------
+  // スマホでタブの帯を指でなぞる
+  //
+  // ★dockview はタブに触れて 8px 動いたらドラッグを始め、帯のスクロールも止めている
+  //   （touch-action: none）。帯をなぞるとすぐタブのドラッグになり、隠れたタブへ行けなかった。
+  //   dockview より先（window の capture）で指の動きを見て、
+  //   - 横に動いたら帯を送る（dockview には動きを渡さないのでドラッグにならない）
+  //   - 縦に動いた・長押しした（400ms）ら、今までどおり dockview に任せる（パネルの移動）
+  //   - 動かさずに離したらそのタブに切り替える（触れた瞬間には切り替えない。なぞるだけで
+  //     切り替わらないように）
+  // 帯の送りは dockview の独自スクロールバーが持つ量で決まるので、ホイールとして渡す
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    type Track = { id: number; x: number; lastX: number; y: number; at: number; mode: "?" | "scroll" | "pass"; tab: Element | null; strip: Element };
+    let track: Track | null = null;
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      const target = e.target as Element | null;
+      const strip = target?.closest(".dv-tabs-and-actions-container")?.querySelector(".dv-scrollable");
+      if (!strip || !target?.closest(".dv-tabs-and-actions-container")) return;
+      const tab = target.closest(".dv-tab");
+      track = { id: e.pointerId, x: e.clientX, lastX: e.clientX, y: e.clientY, at: e.timeStamp, mode: "?", tab, strip };
+      // 触れた瞬間の切り替えを止める（dockview は defaultPrevented を見て何もしない）
+      if (tab) e.preventDefault();
+    };
+    const onMove = (e: PointerEvent) => {
+      const t = track;
+      if (!t || e.pointerId !== t.id || t.mode === "pass") return;
+      const dx = e.clientX - t.x;
+      const dy = e.clientY - t.y;
+      if (t.mode === "?") {
+        if (e.timeStamp - t.at > 400) t.mode = "pass";
+        else if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) t.mode = "scroll";
+        else if (Math.hypot(dx, dy) > 6) t.mode = "pass";
+        if (t.mode === "pass") return;
+      }
+      // 迷っている間・送っている間は dockview に動きを渡さない
+      e.stopPropagation();
+      if (t.mode === "scroll") {
+        e.preventDefault();
+        const step = t.lastX - e.clientX;
+        t.lastX = e.clientX;
+        t.strip.dispatchEvent(new WheelEvent("wheel", { deltaY: step, bubbles: true }));
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      const t = track;
+      if (!t || e.pointerId !== t.id) return;
+      track = null;
+      // 動かさずに離した: そのタブに切り替える
+      if (t.mode === "?" && t.tab && e.type === "pointerup") {
+        const api = apiRef.current;
+        const panel = api?.panels.find((p) => {
+          const el = (p.view as { tab?: { element?: Element } }).tab?.element;
+          return !!el && t.tab!.contains(el);
+        });
+        panel?.api.setActive();
+      }
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onUp, true);
+    };
+  }, []);
+
   useEffect(() => {
     const onResize = () => {
       // 呼び出したレイアウトを使っている間は、幅をまたいでも組み直さない
