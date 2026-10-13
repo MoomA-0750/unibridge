@@ -442,7 +442,7 @@ export function AssistantPanel() {
         <textarea className={styles.field}
           value={draft}
           placeholder={t("assistant.placeholder")}
-          rows={3}
+          rows={2}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             // Enter で送る（Shift+Enter は改行）。日本語の変換を確定する Enter では送らない
@@ -482,7 +482,8 @@ export function AssistantPanel() {
             </button>
           )}
         </div>
-        <p className={styles.previewHint}>{t("assistant.note")}</p>
+        {/* 初めての人向けの説明。会話が始まったら出さない（スマホでは会話の場所が狭くなる） */}
+        {messages?.length === 0 && <p className={styles.previewHint}>{t("assistant.note")}</p>}
       </div>
     </div>
   );
