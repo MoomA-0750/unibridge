@@ -443,3 +443,56 @@ code {
 .dv-shell {
   isolation: isolate;
 }
+
+/* ---------------------------------------------------------------------------
+   形: Islands（設定の「形」。`<html data-shape="islands">`、`lib/palette.ts`）
+
+   パネルを角丸の島にして、線ではなくすき間で区切る（JetBrains の IDE が 2025.3 で
+   既定にした形）。すき間は dockview の各パネルの入れ物（.dv-view）の内側の余白で作る
+   （入れ物の大きさは dockview が決めるので、外に余白を足すと計算がずれる）
+--------------------------------------------------------------------------- */
+:root[data-shape="islands"] {
+  --radius: 8px;
+  /* 島のすき間に見える地。島（panel）よりはっきり暗く／明るくする */
+  --island-gap: color-mix(in srgb, var(--background) 70%, #000);
+}
+
+:root[data-shape="islands"][data-theme="light"] {
+  --island-gap: color-mix(in srgb, var(--background) 92%, #000);
+}
+
+:root[data-shape="islands"] .unibridge-dock.unibridge-dock,
+:root[data-shape="islands"] .dv-shell.dv-shell {
+  --dv-separator-border: transparent;
+  --dv-tab-divider-color: transparent;
+  --dv-tabs-and-actions-container-background-color: var(--panel);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--raised);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--raised);
+}
+
+:root[data-shape="islands"] .unibridge-dock,
+:root[data-shape="islands"] .unibridge-dock .dv-split-view-container {
+  background: var(--island-gap);
+}
+
+:root[data-shape="islands"] .unibridge-dock .dv-view:has(> .dv-groupview) {
+  padding: 3px;
+}
+
+:root[data-shape="islands"] .dv-groupview {
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+:root[data-shape="islands"] .dv-tabs-and-actions-container {
+  padding: 0 4px;
+}
+
+:root[data-shape="islands"] .dv-tab {
+  border-radius: 8px;
+  margin: 5px 1px;
+  height: calc(100% - 10px);
+}

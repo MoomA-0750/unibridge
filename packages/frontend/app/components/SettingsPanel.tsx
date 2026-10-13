@@ -17,7 +17,17 @@ import {
   type PreviewControlScheme,
 } from "@/lib/previewControls";
 import { applyThemeChoice, readThemeChoice, type ThemeChoice } from "@/lib/theme";
-import { PALETTES, PALETTE_SWATCHES, applyPalette, readPalette, type Palette } from "@/lib/palette";
+import {
+  PALETTES,
+  PALETTE_SWATCHES,
+  SHAPES,
+  applyPalette,
+  applyShape,
+  readPalette,
+  readShape,
+  type Palette,
+  type Shape,
+} from "@/lib/palette";
 import type { LocaleChoice } from "@/lib/i18n/locale";
 import { hasKey, type MessageKey } from "@/lib/i18n";
 import { useLocale } from "../context/LocaleContext";
@@ -60,6 +70,7 @@ export function SettingsPanel() {
   const [newName, setNewName] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>("system");
   const [palette, setPalette] = useState<Palette>("linear");
+  const [shape, setShape] = useState<Shape>("flat");
   const [controls, setControls] = useState<PreviewControlScheme>("simple");
   const [previewMode, setPreviewMode] = useState<PreviewMode>("stream");
   /** 追加・解除が失敗した理由。ログ行はログパネルに寄せたが、これは残す */
@@ -91,9 +102,15 @@ export function SettingsPanel() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTheme(readThemeChoice());
     setPalette(readPalette());
+    setShape(readShape());
     setControls(readControlScheme());
     setPreviewMode(readPreviewMode());
   }, []);
+
+  const chooseShape = (s: Shape) => {
+    setShape(s);
+    applyShape(s);
+  };
 
   const choosePalette = (p: Palette) => {
     setPalette(p);
@@ -283,6 +300,15 @@ export function SettingsPanel() {
                 ))}
               </span>
               {t(`palette.${p}` as MessageKey)}
+            </label>
+          ))}
+        </div>
+        <h3 className={styles.settingsSubheading}>{t("settings.shape.heading")}</h3>
+        <div className={styles.settingsChoices}>
+          {SHAPES.map((s) => (
+            <label key={s} className={styles.settingsChoice}>
+              <input type="radio" name="shape" checked={shape === s} onChange={() => chooseShape(s)} />
+              {t(`shape.${s}` as MessageKey)}
             </label>
           ))}
         </div>

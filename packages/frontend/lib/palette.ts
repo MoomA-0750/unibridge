@@ -63,3 +63,41 @@ export function applyPalette(p: Palette): void {
     // 保存できなくても、今の表示は切り替わっている
   }
 }
+
+/**
+ * 形（ボタン・タブ・パネルの形）。配色とは別に選ぶ。
+ * flat が既定（属性なし）。islands はパネルを角丸の島にしてすき間で区切る（JetBrains の Islands）
+ */
+export const SHAPES = ["flat", "islands"] as const;
+export type Shape = (typeof SHAPES)[number];
+export const DEFAULT_SHAPE: Shape = "flat";
+export const SHAPE_STORAGE_KEY = "unibridge-shape";
+
+export function isShape(v: unknown): v is Shape {
+  return typeof v === "string" && (SHAPES as readonly string[]).includes(v);
+}
+
+export const SHAPE_INIT_SNIPPET = `try{var s=localStorage.getItem(${JSON.stringify(
+  SHAPE_STORAGE_KEY,
+)});if(s&&${JSON.stringify(SHAPES)}.indexOf(s)>0)document.documentElement.setAttribute("data-shape",s)}catch(e){}`;
+
+export function readShape(): Shape {
+  try {
+    const v = localStorage.getItem(SHAPE_STORAGE_KEY);
+    return isShape(v) ? v : DEFAULT_SHAPE;
+  } catch {
+    return DEFAULT_SHAPE;
+  }
+}
+
+export function applyShape(s: Shape): void {
+  const el = document.documentElement;
+  if (s === DEFAULT_SHAPE) el.removeAttribute("data-shape");
+  else el.setAttribute("data-shape", s);
+  try {
+    if (s === DEFAULT_SHAPE) localStorage.removeItem(SHAPE_STORAGE_KEY);
+    else localStorage.setItem(SHAPE_STORAGE_KEY, s);
+  } catch {
+    // 保存できなくても、今の表示は切り替わっている
+  }
+}
