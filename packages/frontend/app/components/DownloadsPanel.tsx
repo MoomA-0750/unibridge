@@ -24,6 +24,8 @@ import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
 import { PackageImportDialog } from "./PackageImportDialog";
 import { startAssetDrag, type DraggedAsset } from "@/lib/asset-drag";
+import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
+import { SelectionBar } from "./SelectionBar";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -67,7 +69,7 @@ function crumbsOf(path: string): { label: string; path: string }[] {
 }
 
 /** ファイルパネルのコピー・切り取り（場所をまたいで貼り付けられる） */
-type FileClip = { op: "copy" | "cut"; root: string; path: string; name: string };
+type FileClip = { op: "copy" | "cut"; root: string; items: { path: string; name: string }[] };
 let fileClipboard: FileClip | null = null;
 function setFileClipboard(v: FileClip | null) {
   fileClipboard = v;
@@ -88,7 +90,7 @@ function DownloadRow({
   entry: FileEntry;
   selected: boolean;
   renaming: boolean;
-  onActivate: () => void;
+  onActivate: (mods: ClickMods) => void;
   onMenu: (x: number, y: number) => void;
   onRename: (name: string) => void;
   onRenameCancel: () => void;
@@ -141,9 +143,9 @@ function DownloadRow({
             trigger.onPointerDown(e);
             onPointerDown(e);
           }}
-          onClick={() => {
+          onClick={(e) => {
             if (trigger.consumedLongPress()) return;
-            onActivate();
+            onActivate(modsOf(e));
           }}
           title={entry.name}
         >
@@ -185,10 +187,22 @@ export function DownloadsPanel({
   const [pick, setPick] = useState<Pick | null>(null);
   /** 取り込む画面を出しているもの */
   const [importTarget, setImportTarget] = useState<FileEntry | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  // ★複数選べる（Project パネルと同じ）
+  const ms = useMultiSelect((entries ?? []).map((e) => e.path));
+  const selected = ms.primary;
+  const setSelected = ms.only;
+  const [selectedAt, setSelectedAt] = useState(`${root}\n${path}`);
+  if (selectedAt !== `${root}\n${path}`) {
+    setSelectedAt(`${root}\n${path}`);
+    if (ms.selected.length > 0 || ms.picking) ms.clear();
+  }
+  const twoFingerRef = useTwoFingerSelect("data-entry-path", ms.range);
+  /** 右クリック・長押しした物が選択に入っていればまとめて、でなければその物だけ */
+  const targetsOf = (e: FileEntry): FileEntry[] =>
+    ms.has(e.path) && ms.selected.length > 1 ? (entries ?? []).filter((x) => ms.has(x.path)) : [e];
   const [menu, setMenu] = useState<{ entry: FileEntry | null; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<FileEntry | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<FileEntry[] | null>(null);
   const inZip = root === DOWNLOADS && path.includes("!/");
   const zipPath = inZip ? path.split("!/")[0] : null;
 
@@ -347,40 +361,49 @@ export function DownloadsPanel({
     });
   };
 
-  const deleteEntry = (e: FileEntry) => {
+  const deleteEntries = (list: FileEntry[]) => {
     setConfirmDelete(null);
-    void run(e.path, async () => {
-      if (openAssets(root, e.path)) await assetOp({ op: "delete", path: e.path });
-      else await fsOp({ op: "delete", loc: locOf(root), path: e.path });
-      toast(t("files.deleted", { name: e.name }));
+    void run(list[0]?.path ?? "/", async () => {
+      for (const e of list) {
+        if (openAssets(root, e.path)) await assetOp({ op: "delete", path: e.path });
+        else await fsOp({ op: "delete", loc: locOf(root), path: e.path });
+      }
+      ms.clear();
+      toast(t("files.deleted", { name: list.length === 1 ? list[0].name : t("select.items", { count: list.length }) }));
       return null;
     });
   };
+
+  const clipOf = (op: "copy" | "cut", list: FileEntry[]) =>
+    setFileClipboard({ op, root, items: list.map((x) => ({ path: x.path, name: x.name })) });
 
   const paste = (dir: string) => {
     const clip = fileClipboard;
     if (!clip) return;
     void run(dir || "/", async () => {
-      let made: string | null;
-      if (openAssets(clip.root, clip.path) && openAssets(root, dir)) {
-        made = await assetOp({ op: clip.op === "cut" ? "move" : "copy", path: clip.path, dest: dir });
-      } else {
-        const res = await fsOp({
-          op: clip.op === "cut" ? "move" : "copy",
-          loc: locOf(clip.root),
-          path: clip.path,
-          to: { loc: locOf(root), dir },
-        });
-        if (res.refreshJob) {
-          setNotice(t("files.refreshing", { name: clip.name }));
-          await awaitJobDone(res.refreshJob, "files.refresh_failed");
-          notifyAssetsChanged();
+      let made: string | null = null;
+      for (const item of clip.items) {
+        if (openAssets(clip.root, item.path) && openAssets(root, dir)) {
+          made = await assetOp({ op: clip.op === "cut" ? "move" : "copy", path: item.path, dest: dir });
+        } else {
+          const res = await fsOp({
+            op: clip.op === "cut" ? "move" : "copy",
+            loc: locOf(clip.root),
+            path: item.path,
+            to: { loc: locOf(root), dir },
+          });
+          if (res.refreshJob) {
+            setNotice(t("files.refreshing", { name: item.name }));
+            await awaitJobDone(res.refreshJob, "files.refresh_failed");
+            notifyAssetsChanged();
+          }
+          made = res.path;
         }
-        made = res.path;
       }
       if (clip.op === "cut") setFileClipboard(null);
-      if (made) setSelected(made);
-      toast(t(clip.op === "cut" ? "files.moved" : "files.copied", { name: clip.name, path: made ?? "" }));
+      if (made && clip.items.length === 1) setSelected(made);
+      const name = clip.items.length === 1 ? clip.items[0].name : t("select.items", { count: clip.items.length });
+      toast(t(clip.op === "cut" ? "files.moved" : "files.copied", { name, path: made && clip.items.length === 1 ? made : dir || "/" }));
       return null;
     });
   };
@@ -397,14 +420,18 @@ export function DownloadsPanel({
     const dir = e?.type === "directory" ? e.path : path;
     const items: PopupItem[] = [];
     const isBusy = busy !== null;
-    if (e) items.push({ key: "open", label: t("files.menu.open"), onSelect: () => open(e) });
+    const targets = e ? targetsOf(e).filter((x) => !(openAssets(root, x.path) && x.path === "Assets")) : [];
+    const many = targets.length > 1;
+    if (e) items.push({ key: "open", label: t("files.menu.open"), disabled: many, onSelect: () => open(e) });
+    if (e && !ms.picking)
+      items.push({ key: "select", label: t("select.start"), onSelect: () => { ms.click(e.path, { ctrl: !ms.has(e.path) }); ms.setPicking(true); } });
     if (canEdit) {
       items.push({ key: "mkdir", label: t("files.create.folder_new"), separator: !!e, disabled: isBusy, onSelect: () => void newFolder(dir) });
-      if (e && !(openAssets(root, e.path) && e.path === "Assets")) {
+      if (e && targets.length > 0) {
         items.push(
-          { key: "rename", label: t("files.menu.rename"), disabled: isBusy, onSelect: () => setRenaming(e.path) },
-          { key: "copy", label: t("files.menu.copy"), separator: true, onSelect: () => setFileClipboard({ op: "copy", root, path: e.path, name: e.name }) },
-          { key: "cut", label: t("files.menu.cut"), onSelect: () => setFileClipboard({ op: "cut", root, path: e.path, name: e.name }) },
+          { key: "rename", label: t("files.menu.rename"), disabled: isBusy || many, onSelect: () => setRenaming(e.path) },
+          { key: "copy", label: t("files.menu.copy"), separator: true, onSelect: () => clipOf("copy", targets) },
+          { key: "cut", label: t("files.menu.cut"), onSelect: () => clipOf("cut", targets) },
         );
       }
       items.push({ key: "paste", label: t("files.menu.paste"), separator: !e, disabled: isBusy || !fileClipboard, onSelect: () => paste(dir) });
@@ -422,8 +449,8 @@ export function DownloadsPanel({
         items.push({ key: "extract", label: t("downloads.extract"), disabled: isBusy, onSelect: () => void extract(e.path, e.name) });
       if (root === DOWNLOADS && canEdit)
         items.push({ key: "add", label: t("downloads.add_to"), disabled: isBusy || projects.length === 0, onSelect: () => startPick("place", e) });
-      if (canEdit && !(openAssets(root, e.path) && e.path === "Assets"))
-        items.push({ key: "delete", label: t("files.menu.delete"), separator: true, disabled: isBusy, onSelect: () => setConfirmDelete(e) });
+      if (canEdit && targets.length > 0)
+        items.push({ key: "delete", label: t("files.menu.delete"), separator: true, disabled: isBusy, onSelect: () => setConfirmDelete(targets) });
     }
     return items;
   };
@@ -435,10 +462,13 @@ export function DownloadsPanel({
     const e = (entries ?? []).find((x) => x.path === selected) ?? null;
     const mod = ev.ctrlKey || ev.metaKey;
     const k = ev.key.toLowerCase();
-    if (ev.key === "F2" && e) setRenaming(e.path);
-    else if (ev.key === "Delete" && e) setConfirmDelete(e);
-    else if (mod && k === "c" && e) setFileClipboard({ op: "copy", root, path: e.path, name: e.name });
-    else if (mod && k === "x" && e) setFileClipboard({ op: "cut", root, path: e.path, name: e.name });
+    const targets = e ? targetsOf(e) : [];
+    if (mod && k === "a") ms.selectAll();
+    else if (ev.key === "Escape" && !menu && (ms.selected.length > 1 || ms.picking)) ms.clear();
+    else if (ev.key === "F2" && e && targets.length === 1) setRenaming(e.path);
+    else if (ev.key === "Delete" && e) setConfirmDelete(targets);
+    else if (mod && k === "c" && e) clipOf("copy", targets);
+    else if (mod && k === "x" && e) clipOf("cut", targets);
     else if (mod && k === "v") paste(path);
     else if (ev.key === "Enter" && e) open(e);
     else return;
@@ -458,6 +488,15 @@ export function DownloadsPanel({
    * プロジェクトのものは Project パネルのフォルダへ（追加・取り込み）。zip の中はまだ運べない
    */
   const dragOf = (e: FileEntry): DraggedAsset | null => {
+    const first = dragOne(e);
+    if (!first || !ms.has(e.path) || ms.selected.length < 2) return first;
+    const more = (entries ?? [])
+      .filter((x) => x.path !== e.path && ms.has(x.path))
+      .map(dragOne)
+      .filter((a): a is DraggedAsset => a !== null);
+    return { ...first, more };
+  };
+  const dragOne = (e: FileEntry): DraggedAsset | null => {
     if (inZip || pick) return null;
     if (root === DOWNLOADS) return { path: e.path, name: e.name, from: "download" };
     if (root === current?.id)
@@ -483,13 +522,17 @@ export function DownloadsPanel({
       {confirmDelete && (
         <div className={styles.modalOverlay} onClick={() => setConfirmDelete(null)}>
           <div className={styles.modal} role="alertdialog" aria-modal="true" onClick={(ev) => ev.stopPropagation()}>
-            <h2 className={styles.modalTitle}>{t("files.delete_title", { name: confirmDelete.name })}</h2>
+            <h2 className={styles.modalTitle}>
+              {t("files.delete_title", {
+                name: confirmDelete.length === 1 ? confirmDelete[0].name : t("select.items", { count: confirmDelete.length }),
+              })}
+            </h2>
             <p>{t("downloads.delete_note")}</p>
             <div className={styles.modalActions}>
               <button type="button" className={styles.button} autoFocus onClick={() => setConfirmDelete(null)}>
                 {t("downloads.cancel")}
               </button>
-              <button type="button" className={`${styles.button} ${styles.buttonDanger}`} onClick={() => deleteEntry(confirmDelete)}>
+              <button type="button" className={`${styles.button} ${styles.buttonDanger}`} onClick={() => deleteEntries(confirmDelete)}>
                 {t("files.menu.delete")}
               </button>
             </div>
@@ -578,7 +621,7 @@ export function DownloadsPanel({
           {path || root !== DOWNLOADS ? t("downloads.empty_folder") : t("downloads.empty")}
         </p>
       )}
-      <ul className={styles.downloadsList}>
+      <ul className={styles.downloadsList} ref={twoFingerRef}>
         {(entries ?? [])
           // 行き先を選んでいる間はフォルダだけ
           .filter((e) => !pick || e.type === "directory")
@@ -586,11 +629,13 @@ export function DownloadsPanel({
             <DownloadRow
               key={e.path}
               entry={e}
-              selected={e.path === selected}
+              selected={ms.has(e.path)}
               renaming={renaming === e.path}
-              onActivate={() => open(e)}
+              onActivate={(mods) => {
+                if (!ms.click(e.path, mods)) open(e);
+              }}
               onMenu={(x, y) => {
-                setSelected(e.path);
+                if (!ms.has(e.path)) setSelected(e.path);
                 setMenu({ entry: e, x, y });
               }}
               onRename={(name) => renameEntry(e, name)}
@@ -635,7 +680,7 @@ export function DownloadsPanel({
                   >
                     {t("downloads.add_to")}
                   </button>
-                  <button type="button" className={btn} disabled={busy !== null} onClick={() => setConfirmDelete(e)}>
+                  <button type="button" className={btn} disabled={busy !== null} onClick={() => setConfirmDelete([e])}>
                     {t("browser.delete")}
                   </button>
                 </span>
@@ -643,6 +688,7 @@ export function DownloadsPanel({
             </DownloadRow>
           ))}
       </ul>
+      <SelectionBar ms={ms} total={(entries ?? []).length} />
     </div>
   );
 }

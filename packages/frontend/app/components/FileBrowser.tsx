@@ -26,6 +26,8 @@ import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { FileIcon } from "./FileIcon";
 import { startAssetDrag, useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
+import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
+import { SelectionBar } from "./SelectionBar";
 import { PackageImportDialog } from "./PackageImportDialog";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
@@ -139,7 +141,7 @@ function FolderTree({
 }
 
 /** コピー・切り取りしたアセット（Project パネルどうしで共有。貼り付けで写す・動かす） */
-let assetClipboard: { op: "copy" | "cut"; path: string } | null = null;
+let assetClipboard: { op: "copy" | "cut"; paths: string[] } | null = null;
 function setAssetClipboard(v: typeof assetClipboard) {
   assetClipboard = v;
 }
@@ -191,6 +193,7 @@ function FileRow({
   entry,
   selected,
   renaming,
+  drag,
   onActivate,
   onMenu,
   onRename,
@@ -200,7 +203,9 @@ function FileRow({
   entry: FileEntry;
   selected: boolean;
   renaming: boolean;
-  onActivate: () => void;
+  /** 運ぶもの（選んでいる物をまとめて運ぶ） */
+  drag: DraggedAsset | null;
+  onActivate: (mods: ClickMods) => void;
   onMenu: (x: number, y: number) => void;
   onRename: (name: string) => void;
   onRenameCancel: () => void;
@@ -227,11 +232,11 @@ function FileRow({
           className={styles.fileRowButton}
           onPointerDown={(e) => {
             trigger.onPointerDown(e);
-            startAssetDrag(e, draggableAsset(entry));
+            startAssetDrag(e, drag);
           }}
-          onClick={() => {
+          onClick={(e) => {
             if (trigger.consumedLongPress()) return;
-            onActivate();
+            onActivate(modsOf(e));
           }}
         >
           <FileIcon entry={entry} /> {entry.name}
@@ -248,6 +253,7 @@ function IconTile({
   size,
   selected,
   thumbnail,
+  drag,
   onActivate,
   onMenu,
   renaming = false,
@@ -258,7 +264,8 @@ function IconTile({
   size: number;
   selected: boolean;
   thumbnail: string | null;
-  onActivate: () => void;
+  drag: DraggedAsset | null;
+  onActivate: (mods: ClickMods) => void;
   onMenu: (x: number, y: number) => void;
   renaming?: boolean;
   onRename?: (name: string) => void;
@@ -276,14 +283,14 @@ function IconTile({
       onContextMenu={trigger.onContextMenu}
       onPointerDown={(e) => {
         trigger.onPointerDown(e);
-        startAssetDrag(e, draggableAsset(entry));
+        startAssetDrag(e, drag);
       }}
       onPointerMove={trigger.onPointerMove}
       onPointerUp={trigger.onPointerUp}
       onPointerCancel={trigger.onPointerCancel}
-      onClick={() => {
+      onClick={(e) => {
         if (trigger.consumedLongPress()) return;
-        onActivate();
+        onActivate(modsOf(e));
       }}
     >
       <span className={styles.iconTileImage} style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }}>
@@ -425,7 +432,23 @@ export function FileBrowser({
   const hierarchy = useOptionalHierarchy();
   const selectedAssetPath = hierarchy?.selectedAssetPath ?? null;
   const selectionKind = hierarchy?.selectionKind ?? null;
-  const [selected, setSelected] = useState<string | null>(null);
+  // ★複数選べる（Shift・Ctrl・スマホは2本指でなぞる）。1つだけのもの（名前を変える・Inspector）は最後に押したもの
+  const order = (entries ?? []).filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))).map((e) => e.path);
+  const ms = useMultiSelect(order);
+  const selected = ms.primary;
+  const setSelected = ms.only;
+  // フォルダを移ったら選択を外す（見えない物を選んだまま操作しない）
+  const [selectedIn, setSelectedIn] = useState(currentPath);
+  if (selectedIn !== currentPath) {
+    setSelectedIn(currentPath);
+    // 移った先にある物だけ残す（入ったフォルダ自身が選ばれたまま残り、件数に入っていた）
+    const keep = ms.primary && parentOf(ms.primary) === currentPath ? ms.primary : null;
+    if (ms.selected.length > 0 || ms.picking) {
+      ms.clear();
+      if (keep) ms.only(keep);
+    }
+  }
+  const twoFingerRef = useTwoFingerSelect("data-entry-path", ms.range);
   const [locked, setLocked] = useState(false);
   const [followed, setFollowed] = useState<string | null>(null);
   if (!locked && selectionKind === "asset" && selectedAssetPath && selectedAssetPath !== followed) {
@@ -453,6 +476,27 @@ export function FileBrowser({
       setCurrentPath(parentOf(ping.assetPath));
     });
   }, [following]);
+  /** 押した。Shift・Ctrl・「選ぶ」状態なら選択だけ変え、そうでなければ開く・選ぶ */
+  const activate = (entry: FileEntry, mods: ClickMods) => {
+    if (ms.click(entry.path, mods)) return;
+    if (entry.type === "directory") openDirectory(entry);
+    else choose(entry);
+  };
+  /** 選んでいるもの（右クリック・長押しした物が選択に入っていればまとめて、でなければその物だけ） */
+  const targetsOf = (entry: FileEntry): FileEntry[] => {
+    if (!ms.has(entry.path) || ms.selected.length < 2) return [entry];
+    return (shown ?? []).filter((e) => ms.has(e.path));
+  };
+  /** 運ぶもの。選んでいる物の1つから運び始めたら、選んでいる物をまとめて運ぶ */
+  const dragOf = (entry: FileEntry): DraggedAsset | null => {
+    const first = draggableAsset(entry);
+    if (!first || !ms.has(entry.path) || ms.selected.length < 2) return first;
+    const more = (shown ?? [])
+      .filter((e) => e.path !== entry.path && ms.has(e.path))
+      .map(draggableAsset)
+      .filter((a): a is DraggedAsset => a !== null);
+    return { ...first, more };
+  };
   const choose = (entry: FileEntry) => {
     setSelected(entry.path);
     if (isAssetPath(entry.path)) {
@@ -495,7 +539,7 @@ export function FileBrowser({
   /** 名前を変えているもの（パス） */
   const [renaming, setRenaming] = useState<string | null>(null);
   /** 消す前の確認を出しているもの */
-  const [confirmDelete, setConfirmDelete] = useState<FileEntry | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<FileEntry[] | null>(null);
 
   const load = useCallback(async (path: string) => {
     setError(null);
@@ -668,16 +712,27 @@ export function FileBrowser({
   const paste = async (dest: string) => {
     const clip = assetClipboard;
     if (!clip) return;
-    await moveOrCopy(clip.op === "cut" ? "move" : "copy", clip.path, dest);
+    for (const path of clip.paths) await moveOrCopy(clip.op === "cut" ? "move" : "copy", path, dest);
     if (clip.op === "cut") setAssetClipboard(null);
   };
 
-  const remove = async (entry: FileEntry) => {
+  /** 選んでいる物をまとめて写す・切り取る（Assets の中の物だけ） */
+  const clipOf = (op: "copy" | "cut", entries: FileEntry[]) => {
+    const paths = entries.filter((e) => e.path.startsWith("Assets/")).map((e) => e.path);
+    if (paths.length) setAssetClipboard({ op, paths });
+  };
+
+  const remove = async (list: FileEntry[]) => {
     setConfirmDelete(null);
-    const done = await runOp(t("files.deleting", { name: entry.name }), { op: "delete", path: entry.path }, "files.op_failed");
-    if (done) {
-      if (selected === entry.path) setSelected(null);
-      toast(t("files.deleted", { name: entry.name }));
+    let n = 0;
+    for (const entry of list) {
+      const done = await runOp(t("files.deleting", { name: entry.name }), { op: "delete", path: entry.path }, "files.op_failed");
+      if (!done) break;
+      n++;
+    }
+    if (n > 0) {
+      ms.clear();
+      toast(list.length === 1 ? t("files.deleted", { name: list[0].name }) : t("files.deleted", { name: t("select.items", { count: n }) }));
     }
   };
 
@@ -697,6 +752,7 @@ export function FileBrowser({
       items.push({
         key: "open",
         label: t("files.menu.open"),
+        disabled: targetsOf(entry).length > 1,
         onSelect: () => (entry.type === "directory" ? openDirectory(entry) : choose(entry)),
       });
     }
@@ -717,14 +773,20 @@ export function FileBrowser({
       });
     }
     const asset = entry && entry.path.startsWith("Assets/");
+    const targets = entry ? targetsOf(entry) : [];
+    const many = targets.length > 1;
+    if (entry && !ms.picking) {
+      // スマホで複数選ぶ入り口（2本指でなぞっても入れる）
+      items.push({ key: "select", label: t("select.start"), onSelect: () => { ms.click(entry.path, { ctrl: !ms.has(entry.path) }); ms.setPicking(true); } });
+    }
     if (asset) {
       items.push(
-        { key: "rename", label: t("files.menu.rename"), separator: true, disabled: busy, onSelect: () => setRenaming(entry.path) },
-        ...(entry.type === "file"
+        { key: "rename", label: t("files.menu.rename"), separator: true, disabled: busy || many, onSelect: () => setRenaming(entry.path) },
+        ...(entry.type === "file" && !many
           ? [{ key: "dup", label: t("files.menu.duplicate"), disabled: busy, onSelect: () => void duplicate(entry) }]
           : []),
-        { key: "copy", label: t("files.menu.copy"), separator: true, onSelect: () => setAssetClipboard({ op: "copy", path: entry.path }) },
-        { key: "cut", label: t("files.menu.cut"), onSelect: () => setAssetClipboard({ op: "cut", path: entry.path }) },
+        { key: "copy", label: t("files.menu.copy"), separator: true, onSelect: () => clipOf("copy", targets) },
+        { key: "cut", label: t("files.menu.cut"), onSelect: () => clipOf("cut", targets) },
       );
     }
     if (inAssets(dir)) {
@@ -743,7 +805,13 @@ export function FileBrowser({
       if (entry.type === "file")
         items.push({ key: "dl", label: t("files.download"), onSelect: () => window.open(fileDownloadUrl(entry.path), "_blank") });
       if (asset)
-        items.push({ key: "delete", label: t("files.menu.delete"), separator: true, disabled: busy, onSelect: () => setConfirmDelete(entry) });
+        items.push({
+          key: "delete",
+          label: t("files.menu.delete"),
+          separator: true,
+          disabled: busy,
+          onSelect: () => setConfirmDelete(targets.filter((e) => e.path.startsWith("Assets/"))),
+        });
     }
     return items;
   };
@@ -757,7 +825,10 @@ export function FileBrowser({
     const { asset } = d;
     // Project の中で運んだもの: そのフォルダへ動かす（Unity の中で動かすので参照は切れない）
     if (asset.from === "asset") {
-      if (inAssets(dest)) void moveOrCopy("move", asset.path, dest);
+      if (inAssets(dest))
+        void (async () => {
+          for (const a of [asset, ...(asset.more ?? [])]) await moveOrCopy("move", a.path, dest);
+        })();
       return;
     }
     if (asset.from === "download" && /\.(unitypackage|zip)$/i.test(asset.name)) {
@@ -812,11 +883,15 @@ export function FileBrowser({
     const entry = shown?.find((x) => x.path === selected) ?? null;
     const mod = e.ctrlKey || e.metaKey;
     const asset = entry && entry.path.startsWith("Assets/");
-    if (e.key === "F2" && asset) setRenaming(entry.path);
-    else if ((e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) && asset) setConfirmDelete(entry);
-    else if (mod && e.key.toLowerCase() === "d" && asset && entry.type === "file") void duplicate(entry);
-    else if (mod && e.key.toLowerCase() === "c" && asset) setAssetClipboard({ op: "copy", path: entry.path });
-    else if (mod && e.key.toLowerCase() === "x" && asset) setAssetClipboard({ op: "cut", path: entry.path });
+    const targets = entry ? targetsOf(entry) : [];
+    if (mod && e.key.toLowerCase() === "a") ms.selectAll();
+    else if (e.key === "Escape" && !menu && (ms.selected.length > 1 || ms.picking)) ms.clear();
+    else if (e.key === "F2" && asset && targets.length === 1) setRenaming(entry.path);
+    else if ((e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) && asset)
+      setConfirmDelete(targets.filter((x) => x.path.startsWith("Assets/")));
+    else if (mod && e.key.toLowerCase() === "d" && asset && entry.type === "file" && targets.length === 1) void duplicate(entry);
+    else if (mod && e.key.toLowerCase() === "c" && asset) clipOf("copy", targets);
+    else if (mod && e.key.toLowerCase() === "x" && asset) clipOf("cut", targets);
     else if (mod && e.key.toLowerCase() === "v" && inAssets(currentPath)) void paste(currentPath);
     else if (e.key === "Enter" && entry?.type === "directory") openDirectory(entry);
     else return;
@@ -834,7 +909,7 @@ export function FileBrowser({
   };
 
   const content = (
-    <>
+    <div ref={twoFingerRef} className={styles.fileContentInner}>
       {!entries && !error && <p className={styles.muted}>{t("common.loading")}</p>}
 
       {shown && shown.length === 0 && <p className={styles.muted}>{t("files.empty")}</p>}
@@ -846,11 +921,13 @@ export function FileBrowser({
               key={entry.path}
               entry={entry}
               size={iconSize}
-              selected={entry.path === selected}
+              selected={ms.has(entry.path)}
               thumbnail={thumbnailOf(entry)}
-              onActivate={() => (entry.type === "directory" ? openDirectory(entry) : choose(entry))}
+              drag={dragOf(entry)}
+              onActivate={(mods) => activate(entry, mods)}
               onMenu={(x, y) => {
-                choose(entry);
+                // 選んでいる物の上ならそのまま（まとめて操作する）。でなければその物を選ぶ
+                if (!ms.has(entry.path)) choose(entry);
                 setMenu({ entry, x, y });
               }}
               renaming={renaming === entry.path}
@@ -867,11 +944,12 @@ export function FileBrowser({
             <FileRow
               key={entry.path}
               entry={entry}
-              selected={entry.path === selected}
+              selected={ms.has(entry.path)}
               renaming={renaming === entry.path}
-              onActivate={() => (entry.type === "directory" ? openDirectory(entry) : choose(entry))}
+              drag={dragOf(entry)}
+              onActivate={(mods) => activate(entry, mods)}
               onMenu={(x, y) => {
-                choose(entry);
+                if (!ms.has(entry.path)) choose(entry);
                 setMenu({ entry, x, y });
               }}
               onRename={(name) => void rename(entry, name)}
@@ -913,7 +991,8 @@ export function FileBrowser({
           ))}
         </ul>
       )}
-    </>
+      <SelectionBar ms={ms} total={order.length} />
+    </div>
   );
 
   return (
@@ -1047,7 +1126,11 @@ export function FileBrowser({
       {confirmDelete && (
         <div className={styles.modalOverlay} onClick={() => setConfirmDelete(null)}>
           <div className={styles.modal} role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h2 className={styles.modalTitle}>{t("files.delete_title", { name: confirmDelete.name })}</h2>
+            <h2 className={styles.modalTitle}>
+              {t("files.delete_title", {
+                name: confirmDelete.length === 1 ? confirmDelete[0].name : t("select.items", { count: confirmDelete.length }),
+              })}
+            </h2>
             <p>{t("files.delete_note")}</p>
             <div className={styles.modalActions}>
               <button type="button" className={styles.button} autoFocus onClick={() => setConfirmDelete(null)}>

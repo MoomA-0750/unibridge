@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { onMultiTouch } from "./multi-select";
 
 // ---------------------------------------------------------------------------
 // アセットを Project から Hierarchy・Inspector へドラッグする（Unity と同じ）。
@@ -22,6 +23,8 @@ export type DraggedAsset = {
   from: "asset" | "download" | "project";
   /** from が project のとき、どのプロジェクトか */
   project?: string;
+  /** 選んでいた物をまとめて運ぶとき、ほかの物（受け手は asset と合わせて順に扱う） */
+  more?: DraggedAsset[];
 };
 
 export const ASSET_DROP_EVENT = "unibridge:asset-drop";
@@ -59,7 +62,7 @@ function targetAt(x: number, y: number, asset: DraggedAsset): Element | null {
 
 function makeGhost(asset: DraggedAsset): HTMLDivElement {
   const g = document.createElement("div");
-  g.textContent = asset.name;
+  g.textContent = asset.more?.length ? `${asset.name} +${asset.more.length}` : asset.name;
   Object.assign(g.style, {
     position: "fixed",
     left: "0",
@@ -84,6 +87,8 @@ function makeGhost(asset: DraggedAsset): HTMLDivElement {
 
 /** 運んでいる途中のもの（新しく押したら前のものは片付ける） */
 let current: (() => void) | null = null;
+// 2本目の指が触れたら（2本指でなぞって選ぶ）、1本目で始めかけたドラッグはやめる
+if (typeof document !== "undefined") onMultiTouch(() => current?.());
 
 /**
  * ドラッグの元になる要素の onPointerDown から呼ぶ。asset が null なら何もしない

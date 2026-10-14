@@ -1001,6 +1001,57 @@ function useHierarchyState() {
   };
 
   /**
+   * 選んでいる複数の GameObject をまとめて消す（Hierarchy で複数選んで Delete）。
+   * 親と子を両方選んでいたら親だけ消す（子は一緒に消える）。1件ずつ消して、最後に1回読み直す。
+   * 途中で失敗したら、そこで止めて理由を出す（消えた分は読み直したツリーに出る）
+   */
+  const deleteMany = async (nodes: GameObjectNode[]) => {
+    if (deleting || nodes.length === 0) return;
+    if (pendingEdits.size > 0) {
+      setDeleteNotice(null);
+      setDeleteError(null);
+      setDeleteBlockReason(t("hierarchy.unsaved.delete", { count: pendingEdits.size }));
+      return;
+    }
+    const ids = new Set(nodes.map((n) => n.id));
+    const top = nodes.filter((n) => !(pathTo(roots ?? [], n.id) ?? []).slice(0, -1).some((a) => ids.has(a.id)));
+    setDeleting(true);
+    setDeleteConfirming(false);
+    setDeleteError(null);
+    setDeleteNotice(null);
+    setDeleteBlockReason(null);
+    let done = 0;
+    try {
+      for (const n of top) {
+        const job = await submitDeleteGameObjectJob(
+          n.id,
+          dumpedScenePath ?? undefined,
+          dumpedPrefabPath ?? undefined,
+          t("hierarchy.delete.job_label", { name: n.name }),
+        );
+        await awaitJobDone(job.id, "hierarchy.job.delete_failed");
+        done++;
+      }
+    } catch (e) {
+      setDeleteError(e);
+    } finally {
+      try {
+        const dumpJob = await submitHierarchyDumpJob(dumpedScenePath ?? undefined, dumpedPrefabPath ?? undefined);
+        await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
+        const tree = await fetchHierarchy();
+        applyHierarchy(tree);
+        requestRecapture(tree.scenePath || undefined);
+      } catch (e) {
+        setDeleteError(e);
+      }
+      clearSelection();
+      if (done > 0) setDeleteNotice(t("hierarchy.delete.done_many", { count: done }));
+      setDeleting(false);
+      bumpHistory();
+    }
+  };
+
+  /**
    * 隠していたもの（GameObject／コンポーネント）を**1件だけ**戻す。
    *
    * 履歴からの巻き戻しと違って、**後の変更を巻き込まない**（あちらはファイル1本の
@@ -1500,6 +1551,7 @@ function useHierarchyState() {
     setDeleteConfirming,
     deleting,
     deleteSelected,
+    deleteMany,
     deleteBlockReason,
     setDeleteBlockReason,
     deleteNotice,

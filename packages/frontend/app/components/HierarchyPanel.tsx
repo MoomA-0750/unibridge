@@ -17,6 +17,8 @@ import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 import { useAssetDropTarget } from "@/lib/asset-drag";
 import { onUnityPing } from "@/lib/events";
+import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
+import { SelectionBar } from "./SelectionBar";
 import { pathTo } from "@/lib/gizmo-math";
 
 /** 未保存の変更を見に行く間隔。`/status` はメインスレッドを通らないので軽い */
@@ -148,7 +150,7 @@ function TreeRow({
   expanded: boolean;
   /** キーボードでツリーに入ってきた時に降りる行かどうか（roving tabindex） */
   tabbable: boolean;
-  onSelect: (node: GameObjectNode) => void;
+  onSelect: (node: GameObjectNode, mods: ClickMods) => void;
   onToggle: (id: string, next: boolean) => void;
   onFocus: (id: string) => void;
   /** 有効/無効の切り替え。Prefabモードでもシーンでも同じ */
@@ -213,10 +215,10 @@ function TreeRow({
           tabIndex={tabbable ? 0 : -1}
           className={active ? styles.hierarchyName : styles.hierarchyNameInactive}
           title={node.components.join(", ")}
-          onClick={() => {
+          onClick={(e) => {
             // 長押しでメニューを開いたあと、指を離したときの押下は選択として数えない
             if (trigger.consumedLongPress()) return;
-            onSelect(node);
+            onSelect(node, modsOf(e));
           }}
           onFocus={() => onFocus(node.id)}
         >
@@ -296,6 +298,7 @@ export function HierarchyPanel() {
     addError,  
     deleting,
     deleteSelected,
+    deleteMany,
     deleteBlockReason,
     deleteNotice,
     setDeleteNotice,
@@ -340,7 +343,11 @@ export function HierarchyPanel() {
   const dropRef = useAssetDropTarget<HTMLDivElement>((d, target) => {
     const id = target.closest("[data-drop-node-id]")?.getAttribute("data-drop-node-id");
     const parent = id ? findNode(roots ?? [], id) : null;
-    void addPrefabUnderSelected(d.asset.path, parent);
+    void (async () => {
+      for (const a of [d.asset, ...(d.asset.more ?? [])]) {
+        if (/\.(prefab|fbx|obj|blend|dae|3ds|dxf)$/i.test(a.name)) await addPrefabUnderSelected(a.path, parent);
+      }
+    })();
   });
 
   const noScenes = scenesLoaded && scenes.length === 0;
@@ -407,6 +414,17 @@ export function HierarchyPanel() {
   }, []);
 
   const onTreeKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      ms.selectAll();
+      return;
+    }
+    // メニューを開いている間の Esc はメニューを閉じるだけ
+    if (e.key === "Escape" && !popup && (ms.selected.length > 1 || ms.picking)) {
+      e.preventDefault();
+      ms.clear();
+      return;
+    }
     if (
       e.key !== "ArrowDown" &&
       e.key !== "ArrowUp" &&
@@ -559,7 +577,12 @@ export function HierarchyPanel() {
     // 行の右クリック / 長押し
     const node = popupNode;
     if (!node) return [];
+    const targets = targetsOf(node);
+    const many = targets.length > 1;
     return [
+      ...(!ms.picking
+        ? [{ key: "row/select", label: t("select.start"), onSelect: () => { ms.click(node.id, { ctrl: !ms.has(node.id) }); ms.setPicking(true); } }]
+        : []),
       {
         key: "row/prefab",
         label: t("hierarchy.menu.place_prefab_here"),
@@ -569,7 +592,7 @@ export function HierarchyPanel() {
       {
         key: "row/active",
         label: isActiveShown(node) ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
-        onSelect: () => void toggleActive(node),
+        onSelect: () => (many ? setActiveAll(targets, !isActiveShown(node)) : void toggleActive(node)),
       },
       {
         key: "row/properties",
@@ -582,7 +605,7 @@ export function HierarchyPanel() {
           ? t("hierarchy.delete.confirm_button")
           : t("hierarchy.menu.delete"),
         separator: true,
-        disabled: deleting || selectedNode?.id !== node.id,
+        disabled: deleting || (!many && selectedNode?.id !== node.id),
         keepOpen: !deleteArmed,
         onSelect: () => {
           if (!deleteArmed) {
@@ -593,7 +616,8 @@ export function HierarchyPanel() {
             return;
           }
           setDeleteArmed(false);
-          void deleteSelected();
+          if (many) void deleteMany(targets);
+          else void deleteSelected();
         },
       },
     ];
@@ -609,6 +633,27 @@ export function HierarchyPanel() {
   const shown = q
     ? flattenAll(roots ?? []).filter((r) => r.node.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }))
     : flat;
+  // ★複数選べる（Shift・Ctrl・スマホは2本指でなぞる）。Inspector は最後に押した物を出す
+  const ms = useMultiSelect(shown.map((r) => r.node.id));
+  // ほかのパネルから選ばれた（Scene のクリックなど）ら、その物だけを選んだことにする
+  const [syncedId, setSyncedId] = useState<string | null>(null);
+  if ((selectedNode?.id ?? null) !== syncedId) {
+    setSyncedId(selectedNode?.id ?? null);
+    if (selectedNode && !ms.has(selectedNode.id)) ms.only(selectedNode.id);
+    if (!selectedNode && ms.selected.length <= 1 && !ms.picking) ms.only(null);
+  }
+  const twoFingerRef = useTwoFingerSelect("data-drop-node-id", ms.range);
+  const nodeOf = (id: string) => findInTree(roots ?? [], id);
+  /** 右クリック・長押しした物が選択に入っていればまとめて、でなければその物だけ */
+  const targetsOf = (n: GameObjectNode): GameObjectNode[] =>
+    ms.has(n.id) && ms.selected.length > 1
+      ? ms.selected.map(nodeOf).filter((x): x is GameObjectNode => x !== null)
+      : [n];
+  /** まとめて有効・無効にする（Unity と同じく、押した物の逆の値に揃える） */
+  const setActiveAll = (list: GameObjectNode[], value: boolean) => {
+    for (const n of list) if (isActiveShown(n) !== value) void toggleActive(n);
+  };
+
   const headerName = dumpedPrefabPath
     ? (dumpedPrefabPath.split("/").pop() ?? dumpedPrefabPath)
     : unsaved.sceneName || (dumpedScenePath ?? "");
@@ -710,22 +755,32 @@ export function HierarchyPanel() {
       )}
 
       {roots !== null && roots.length > 0 && (
-        <ul className={styles.hierarchyRoot} ref={treeRef} onKeyDown={onTreeKeyDown}>
+        <ul
+          className={styles.hierarchyRoot}
+          ref={(el) => {
+            treeRef.current = el;
+            twoFingerRef(el);
+          }}
+          onKeyDown={onTreeKeyDown}
+        >
           {shown.map((row) => (
             <TreeRow
               key={row.node.id}
               row={row}
-              selected={row.node.id === selectedNode?.id}
+              selected={ms.has(row.node.id)}
               expanded={isExpanded(row.node.id, row.depth)}
               tabbable={row.node.id === tabbableId}
-              onSelect={(n) => void selectNode(n)}
+              onSelect={(n, mods) => {
+                const was = ms.has(n.id);
+                if (!ms.click(n.id, mods) || mods.shift || !was) void selectNode(n);
+              }}
               onToggle={setExpanded}
               onFocus={setFocusedId}
               onToggleActive={(n) => void toggleActive(n)}
               active={isActiveShown(row.node)}
               onMenu={(n, x, y) => {
-                // Unity と同じく、右クリックした行を選んでからメニューを出す
-                if (selectedNode?.id !== n.id) void selectNode(n);
+                // Unity と同じく、右クリックした行を選んでからメニューを出す（選んでいる物の上ならそのまま）
+                if (!ms.has(n.id)) void selectNode(n);
                 setDeleteArmed(false);
                 setPopup({ kind: "row", x, y, nodeId: n.id });
               }}
@@ -733,6 +788,7 @@ export function HierarchyPanel() {
           ))}
         </ul>
       )}
+      <SelectionBar ms={ms} total={shown.length} />
       {roots !== null && roots.length > 0 && q && shown.length === 0 && (
         <p className={styles.muted}>{t("hierarchy.search_none")}</p>
       )}

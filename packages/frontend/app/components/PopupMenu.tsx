@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { inMultiTouch } from "@/lib/multi-select";
 
 // ---------------------------------------------------------------------------
 // 右クリック（タッチでは長押し）や「＋」「⋮」で出す小さなメニュー。
@@ -140,6 +141,8 @@ export function useContextMenuTrigger(open: (x: number, y: number) => void) {
       start.current = { x: e.clientX, y: e.clientY };
       const { clientX, clientY } = e;
       timer.current = window.setTimeout(() => {
+        // 2本指でなぞって選んでいる最中は開かない
+        if (inMultiTouch()) return;
         fired.current = true;
         open(clientX, clientY);
       }, 500);

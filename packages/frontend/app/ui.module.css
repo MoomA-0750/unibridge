@@ -4825,3 +4825,33 @@
   display: flex;
   gap: 8px;
 }
+
+/* 複数選んでいる間の帯（件数・すべて選択・やめる）。一覧の下に貼り付ける
+   （上に出すと、出た瞬間に行が下へずれて、2本指でなぞっている途中の行がずれた） */
+.selectionBar {
+  position: sticky;
+  bottom: 8px;
+  box-shadow: var(--shadow-xs);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.selectionCount {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Project の一覧の中身（2本指でなぞって選ぶ範囲） */
+.fileContentInner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+}
