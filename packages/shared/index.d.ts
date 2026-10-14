@@ -637,6 +637,10 @@ export type EditorWindowInputResult = {
   /** 押した結果あらたに開いた窓（◉ → 選択窓、のような連鎖） */
   opened: EditorWindowEntry[];
   closedIds: number[];
+  /** 押した結果 Unity が指し示した（PingObject）アセットのパス。無ければ空 */
+  pingedAsset?: string;
+  /** 同じく、指し示したシーンの物（GlobalObjectId）。無ければ空 */
+  pingedSceneId?: string;
   elapsedMs: number;
 };
 

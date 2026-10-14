@@ -10,6 +10,7 @@ import type {
 import styles from "../ui.module.css";
 import { useAssetDropTarget } from "@/lib/asset-drag";
 import { Icon } from "./Icon";
+import { useT } from "../context/LocaleContext";
 
 // ---------------------------------------------------------------------------
 // ツールの窓を、撮った絵ではなく**本物の部品**で描き直す
@@ -53,14 +54,25 @@ function kindOf(e: EditorWindowElement): Kind | null {
   return null;
 }
 
+/** 物を入れる欄の右端の ◉（選択窓を開く）の幅 */
+const OBJECT_PICKER_W = 19;
+
+/** 物を入れる欄の ◉ を押す（選択窓が開く） */
+function clickPicker(e: EditorWindowElement): EditorWindowInputEvent[] {
+  const at = { x: e.x + e.w - 9, y: e.y + e.h / 2 };
+  return [
+    { type: "MouseDown", ...at, clickCount: 1 },
+    { type: "MouseUp", ...at, clickCount: 1 },
+  ];
+}
+
 /** 要素の中心（押す位置） */
 function centerOf(e: EditorWindowElement) {
   // ★見出し（Foldout）は、Unity の既定では**左端の矢印**を押したときだけ開く（文字を押しても
   //   開かない）。真ん中を押していたので、VRC Avatar Descriptor の見出しが開かなかった
   if (/foldout/i.test(e.style) && e.w > 20) return { x: e.x + 7, y: e.y + e.h / 2 };
-  // ★物を入れる欄（ObjectField）は、右端の ◉ を押したときだけ選択窓が開く（真ん中を押すと
-  //   その物を指し示すだけ）。◉ は画面に別の部品として出していないので、欄を押したら ◉ を押す
-  if (/objectfield$/i.test(e.style) && e.w > 30) return { x: e.x + e.w - 9, y: e.y + e.h / 2 };
+  // ★物を入れる欄（ObjectField）は、右端の ◉ を除いた所の真ん中（押すとその物を指し示す。Unity と同じ）
+  if (/objectfield$/i.test(e.style) && e.w > 30) return { x: e.x + (e.w - OBJECT_PICKER_W) / 2, y: e.y + e.h / 2 };
   return { x: e.x + e.w / 2, y: e.y + e.h / 2 };
 }
 
@@ -262,6 +274,7 @@ export function NativeWindowView({
    */
   clipTop?: number;
 }) {
+  const t = useT();
   const meta = shot.meta;
   const outerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -405,9 +418,39 @@ export function NativeWindowView({
                   <Icon name={e.on ? "chevronDown" : "chevronRight"} size={10} /> {e.text}
                 </button>
               );
+            case "object":
+              // 真ん中を押すとその物を指し示し（Project・Hierarchy で光る）、右端の ◉ で選ぶ窓が開く（Unity と同じ）
+              return (
+                <span
+                  key={key}
+                  className={`${styles.nativeEl} ${styles.nativeObjectField}`}
+                  style={box}
+                  // 運んでいる間、指の下の欄を光らせる（落とした点は窓が受けて Unity へ送る）
+                  {...(canPress ? { "data-asset-drop": "" } : {})}
+                >
+                  <button
+                    type="button"
+                    title={e.tooltip || undefined}
+                    className={`${styles.nativeField} ${styles.nativeObjectFieldMain}`}
+                    disabled={!canPress}
+                    onClick={() => onPress(click(e), anchorOf(e))}
+                  >
+                    <span className={styles.nativeText}>{e.text}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.nativeObjectPicker}
+                    aria-label={t("native.object_picker")}
+                    title={t("native.object_picker")}
+                    disabled={!canPress}
+                    onClick={() => onPress(clickPicker(e), anchorOf(e))}
+                  >
+                    <Icon name="target" size={10} />
+                  </button>
+                </span>
+              );
             case "button":
             case "popup":
-            case "object":
               return (
                 <button
                   key={key}
@@ -422,7 +465,6 @@ export function NativeWindowView({
                 >
                   <span className={styles.nativeText}>{e.text}</span>
                   {kind === "popup" && <Icon name="chevronDown" size={10} />}
-                  {kind === "object" && <Icon name="target" size={10} />}
                 </button>
               );
             case "icon":

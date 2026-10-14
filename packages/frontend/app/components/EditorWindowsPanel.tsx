@@ -35,6 +35,7 @@ import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { resizeEditorWindow } from "@/lib/api";
 import {
   notifyUnityContentChanged,
+  notifyUnityPing,
   onUnityWindowChanged,
   onUnityInspectorRequested,
   takeUnityInspectorRequest,
@@ -700,7 +701,13 @@ export function EditorWindowsPanel({
     if (fixedWindowId === undefined) return;
     return onUnityWindowChanged((id) => {
       if (id !== fixedWindowId) return;
+      // ★選択窓・メニューをこのタブの中に出している間は撮り直さない。押した直後の「中身が変わった」で
+      //   元の窓の絵に戻り、◉ を押しても選択窓が一瞬で消えていた
+      //   （開いた窓を撮り終える前に合図が来ることがあるので、戻り先が控えてあるかでも見る）
+      const inline = () => returnToRef.current === id || (!!shotRef.current?.meta && shotRef.current.meta.id !== id);
+      if (inline()) return;
       void run("capture", async () => {
+        if (inline()) return;
         const next = await captureSettled(id);
         setSelected({ id, generation: next.meta?.generation ?? "" });
         replaceShot(next);
@@ -865,6 +872,10 @@ export function EditorWindowsPanel({
           stopWatching();
         }
         setInput(result);
+        // 欄の真ん中を押した: Unity と同じく、Project（アセット）か Hierarchy（シーンの物）で光らせる
+        if (result?.pingedAsset || result?.pingedSceneId) {
+          notifyUnityPing({ assetPath: result.pingedAsset || undefined, sceneId: result.pingedSceneId || undefined });
+        }
         // 窓が受け取った入力があれば、シーンが変わったかもしれない（Hierarchy などが取り直す）。
         // ★UI Toolkit の部品（Gesture Manager の円形メニューなど）が受け取った入力は used に
         //   数えられない（IMGUI の SendEvent の戻りしか見ていない）ので、送れたら知らせる
@@ -1072,6 +1083,33 @@ export function EditorWindowsPanel({
               </span>
             );
           })()}
+          {/* ◉ の選択窓・選択式の欄のメニューを、このタブの中に出している間。閉じたら元の窓に戻る */}
+          {shot?.meta && shot.meta.id !== fixedWindowId && (
+            <div className={styles.inlineWindowBar}>
+              <span className={styles.inlineWindowTitle}>
+                {windows?.items.find((i) => i.id === shot.meta!.id)?.title ?? ""}
+              </span>
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={busy !== null}
+                onClick={() =>
+                  void run("close", async () => {
+                    const inline = shot.meta!.id;
+                    returnToRef.current = null;
+                    await closeEditorWindow(inline).catch(() => {});
+                    setWindows(await fetchEditorWindows());
+                    if (fixedWindowId === undefined) return;
+                    const back = await captureEditorWindow(fixedWindowId);
+                    setSelected({ id: fixedWindowId, generation: back.meta?.generation ?? "" });
+                    replaceShot(back);
+                  })
+                }
+              >
+                {t("common.close")}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -1455,7 +1493,7 @@ export function EditorWindowsPanel({
           {/* ---------------------------------------------------------------
               差した結果。**頼んだものではなく窓が実際に見ているもの**を出す
           ---------------------------------------------------------------- */}
-          {target && (
+          {!fixed && target && (
             <p className={styles.previewHint}>
               {target.inspectedName
                 ? t("editor_windows.target_result", {
@@ -1469,7 +1507,8 @@ export function EditorWindowsPanel({
           {/* ---------------------------------------------------------------
               押した結果。**0件でも失敗ではない**（F26-2）ので普通の文字で出す
           ---------------------------------------------------------------- */}
-          {input && (
+          {/* 1つの窓のタブ（Inspector など）では出さない（裏の動きを語らない。結果は窓の絵で分かる） */}
+          {!fixed && input && (
             <>
               <p className={styles.previewHint}>
                 {t("editor_windows.input_result", {

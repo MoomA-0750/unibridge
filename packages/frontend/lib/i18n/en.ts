@@ -1379,6 +1379,7 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.input_opened": "{count} window(s) opened as a result",
   "editor_windows.input_failed": "Could not send the input",
   "editor_windows.view_native": "Show as controls",
+  "native.object_picker": "Select an object",
   "editor_windows.view_image": "Show as image",
   "editor_windows.scroll_up": "Scroll up",
   "editor_windows.scroll_down": "Scroll down",

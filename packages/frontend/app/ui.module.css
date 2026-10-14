@@ -2865,6 +2865,55 @@
   cursor: pointer;
 }
 
+/* 物を入れる欄: 真ん中（指し示す）と右端の ◉（選ぶ窓）を別々に押す */
+.nativeObjectField {
+  padding: 0;
+  gap: 0;
+}
+
+/* 運んでいる間、指の下の欄（落とすとここへ入る） */
+.nativeObjectField[data-asset-over] {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent);
+  z-index: 1;
+}
+
+.nativeObjectField[data-asset-over] .nativeObjectFieldMain {
+  background: color-mix(in srgb, var(--accent) 28%, var(--background));
+}
+
+.nativeObjectFieldMain {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 3px;
+  font: inherit;
+  border-right: none;
+  border-radius: 3px 0 0 3px;
+}
+
+.nativeObjectPicker {
+  flex: none;
+  width: 19px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 0 3px 3px 0;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.nativeObjectPicker:hover:not(:disabled) {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
+
 .nativeOn {
   background: color-mix(in srgb, var(--accent, #3b82f6) 22%, var(--background));
 }
@@ -4643,4 +4692,41 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* Unity の PingObject と同じ: 指し示されたものを一瞬光らせる（Project・Hierarchy） */
+.fileBrowser [data-pinged],
+.hierarchyRoot [data-pinged] {
+  animation: unity-ping 1.5s ease-out;
+}
+
+@keyframes unity-ping {
+  0%,
+  30% {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+/* 1つの窓のタブの中に出した選択窓・メニューの見出し（題と「閉じる」） */
+.inlineWindowBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.inlineWindowTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
 }

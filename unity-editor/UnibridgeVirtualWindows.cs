@@ -187,6 +187,12 @@ public static partial class UnibridgeTools
             // ★選択式の欄（EditorGUI.Popup・EnumPopup）とツールのメニュー（GenericMenu）は、最後に
             //   OS のメニューへ渡す口（DisplayCustomMenuWithSeparators の2つの版）を通る。batch では
             //   OS のメニューが出ず、押しても何も起きなかった（値を変えられない）。仮の窓で出す
+            // ★物を入れる欄の真ん中を押すと、Unity はその物を Project・Hierarchy で光らせる（PingObject）。
+            //   batch では光らせる窓が無いので、何を指したかを控えて画面に返す（画面の Project が光らせる）
+            foreach (MethodInfo m in typeof(EditorGUIUtility).GetMethods(BindingFlags.Static | BindingFlags.Public))
+                if (m.Name == "PingObject" && m.GetParameters().Length == 1 && m.GetMethodBody() != null)
+                    PatchPrefix(m, m.GetParameters()[0].ParameterType == typeof(int)
+                        ? nameof(VirtualPingIdPrefix) : nameof(VirtualPingObjectPrefix));
             MethodInfo selectorSend = typeof(EditorWindow).Assembly.GetType("UnityEditor.ObjectSelector")
                 ?.GetMethod("SendEvent", InstanceAny, null, new[] { typeof(string), typeof(bool) }, null);
             if (selectorSend != null) PatchPrefix(selectorSend, nameof(VirtualSelectorSendEventPrefix));
@@ -335,7 +341,28 @@ public static partial class UnibridgeTools
             virtualOpeners[__instance.GetInstanceID()] = (virtualDrawing[virtualDrawing.Count - 1],
                 virtualDrawingContainers[virtualDrawingContainers.Count - 1]);
         RegisterVirtualWindow(__instance);
+        virtualShownDuringInput.Add(__instance.GetInstanceID());
         return false;
+    }
+
+    /// <summary>
+    /// 入力を送っている間に開かれた（開き直された）窓。★選択窓（◉）は Unity が1つを使い回すので、
+    /// 前に開いたものが残っていると「新しく開いた窓」に数えられず、◉ を押しても何も出なかった
+    /// </summary>
+    internal static readonly HashSet<int> virtualShownDuringInput = new HashSet<int>();
+
+    /// <summary>入力を送っている間に指し示された（PingObject）物の instanceID。無ければ 0</summary>
+    internal static int virtualPingedDuringInput;
+
+    // 引数は位置（__0）で受ける（Unity の版で引数名が違ってもよいように。__args はこの Harmony では使えない）
+    private static void VirtualPingIdPrefix(int __0)
+    {
+        if (Application.isBatchMode && __0 != 0) virtualPingedDuringInput = __0;
+    }
+
+    private static void VirtualPingObjectPrefix(UnityEngine.Object __0)
+    {
+        if (Application.isBatchMode && __0 != null) virtualPingedDuringInput = __0.GetInstanceID();
     }
 
     /// <summary>仮の窓を開いた元（窓と入れ物。窓の OnGUI なら入れ物は null）</summary>

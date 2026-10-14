@@ -16,6 +16,8 @@ import { awaitJobDone } from "@/lib/jobs";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 import { useAssetDropTarget } from "@/lib/asset-drag";
+import { onUnityPing } from "@/lib/events";
+import { pathTo } from "@/lib/gizmo-math";
 
 /** 未保存の変更を見に行く間隔。`/status` はメインスレッドを通らないので軽い */
 const DIRTY_POLL_MS = 5000;
@@ -358,6 +360,37 @@ export function HierarchyPanel() {
     () => flattenVisible(roots ?? [], isExpanded),
     [roots, isExpanded],
   );
+
+  // ★Unity と同じく、Inspector で物を入れる欄の真ん中を押したら、その物の行まで開いて一瞬光らせる（選びはしない）
+  const [pingedId, setPingedId] = useState<{ id: string; seq: number } | null>(null);
+  const rootsRef = useRef(roots);
+  useEffect(() => {
+    rootsRef.current = roots;
+  }, [roots]);
+  useEffect(() => {
+    let seq = 0;
+    return onUnityPing((ping) => {
+      if (!ping.sceneId) return;
+      const chain = pathTo(rootsRef.current ?? [], ping.sceneId);
+      if (!chain) return;
+      for (const n of chain.slice(0, -1)) setExpanded(n.id, true);
+      setPingedId({ id: ping.sceneId, seq: ++seq });
+    });
+  }, [setExpanded]);
+  useEffect(() => {
+    if (!pingedId || !flat.some((r) => r.node.id === pingedId.id)) return;
+    const row = Array.from(treeRef.current?.querySelectorAll<HTMLElement>("[data-drop-node-id]") ?? []).find(
+      (e) => e.dataset.dropNodeId === pingedId.id,
+    );
+    if (!row) return;
+    row.scrollIntoView({ block: "nearest" });
+    row.removeAttribute("data-pinged");
+    void row.offsetWidth;
+    row.setAttribute("data-pinged", "");
+    const timer = window.setTimeout(() => row.removeAttribute("data-pinged"), 1600);
+    setPingedId(null);
+    return () => window.clearTimeout(timer);
+  }, [pingedId, flat]);
 
   /** キーボードで入ってきた時に降りる行。まだどこにも居なければ先頭 */
   const tabbableId = focusedId ?? flat[0]?.node.id ?? null;

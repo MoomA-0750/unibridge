@@ -1012,6 +1012,8 @@ public static partial class UnibridgeTools
                                     + "入力できるのは浮いている窓（HostView）だけです");
 
             string windowType = w.GetType().FullName;
+            virtualShownDuringInput.Clear();
+            virtualPingedDuringInput = 0;
             var before = new HashSet<int>();
             foreach (EditorWindow other in Resources.FindObjectsOfTypeAll<EditorWindow>())
                 if (other != null) before.Add(other.GetInstanceID());
@@ -1087,13 +1089,30 @@ public static partial class UnibridgeTools
                 int otherId = other.GetInstanceID();
                 stillOpen.Add(otherId);
                 if (Application.isBatchMode && !IsVirtualWindow(other)) continue;
-                if (!before.Contains(otherId)) opened.Add(DescribeWindow(other));
+                if (!before.Contains(otherId) || (virtualShownDuringInput.Contains(otherId) && otherId != id))
+                    opened.Add(DescribeWindow(other));
             }
             var closedIds = new List<int>();
             foreach (int b in before)
                 if (!stillOpen.Contains(b)) closedIds.Add(b);
 
             if (!closed) w.Repaint();
+
+            // 指し示された物（欄の真ん中を押した）。アセットならパス、シーンの物なら GlobalObjectId
+            string pingedAsset = "", pingedSceneId = "";
+            if (virtualPingedDuringInput != 0)
+            {
+                UnityEngine.Object pinged = EditorUtility.InstanceIDToObject(virtualPingedDuringInput);
+                if (pinged != null)
+                {
+                    if (EditorUtility.IsPersistent(pinged)) pingedAsset = AssetDatabase.GetAssetPath(pinged);
+                    else
+                    {
+                        GameObject go = pinged as GameObject ?? (pinged as Component)?.gameObject;
+                        if (go != null) pingedSceneId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
+                    }
+                }
+            }
 
             var result = new WindowInputResult
             {
@@ -1107,6 +1126,8 @@ public static partial class UnibridgeTools
                 steps = steps.ToArray(),
                 opened = opened.ToArray(),
                 closedIds = closedIds.ToArray(),
+                pingedAsset = pingedAsset,
+                pingedSceneId = pingedSceneId,
                 elapsedMs = (int)sw.ElapsedMilliseconds,
             };
             Debug.Log($"{WindowTag} input {JsonUtility.ToJson(result)}");
@@ -1409,6 +1430,10 @@ public static partial class UnibridgeTools
         /// <summary>押した結果あらたに開いた窓（◉ → 選択窓、のような連鎖）</summary>
         public OpenWindowEntry[] opened;
         public int[] closedIds;
+        /// <summary>押した結果 Unity が指し示した（PingObject）アセットのパス。無ければ空</summary>
+        public string pingedAsset;
+        /// <summary>同じく、指し示したシーンの物（GlobalObjectId）。無ければ空</summary>
+        public string pingedSceneId;
         public int elapsedMs;
     }
 

@@ -139,3 +139,21 @@ export function onUnityWindowChanged(handler: (windowId: number) => void): () =>
   window.addEventListener(UNITY_WINDOW_CHANGED, listener);
   return () => window.removeEventListener(UNITY_WINDOW_CHANGED, listener);
 }
+
+/**
+ * Unity が物を指し示した（物を入れる欄の真ん中を押した。Unity の PingObject）。
+ * アセットなら Project が、シーンの物なら Hierarchy が、その場所へ移って光らせる
+ */
+export const UNITY_PING = "unibridge:unity-ping";
+
+export type UnityPing = { assetPath?: string; sceneId?: string };
+
+export function notifyUnityPing(ping: UnityPing): void {
+  window.dispatchEvent(new CustomEvent<UnityPing>(UNITY_PING, { detail: ping }));
+}
+
+export function onUnityPing(handler: (ping: UnityPing) => void): () => void {
+  const fn = (e: Event) => handler((e as CustomEvent<UnityPing>).detail);
+  window.addEventListener(UNITY_PING, fn);
+  return () => window.removeEventListener(UNITY_PING, fn);
+}

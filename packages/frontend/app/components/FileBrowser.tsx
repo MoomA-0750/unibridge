@@ -21,6 +21,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
 import { useT } from "../context/LocaleContext";
 import { useOptionalHierarchy } from "../context/HierarchyContext";
+import { onUnityPing } from "@/lib/events";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { FileIcon } from "./FileIcon";
@@ -435,6 +436,23 @@ export function FileBrowser({
       if (dir !== currentPath) setCurrentPath(dir);
     }
   }
+  // ★Unity の Inspector で物を入れる欄の真ん中を押すと、その物を指し示す（PingObject）。Unity と同じく、
+  //   南京錠を掛けていなければ、その場所へ移って一瞬光らせる（選びはしない）
+  const [pinged, setPinged] = useState<{ path: string; seq: number } | null>(null);
+  const lockedRef = useRef(locked);
+  useEffect(() => {
+    lockedRef.current = locked;
+  }, [locked]);
+  const following = !!hierarchy;
+  useEffect(() => {
+    if (!following) return;
+    let seq = 0;
+    return onUnityPing((ping) => {
+      if (!ping.assetPath || lockedRef.current) return;
+      setPinged({ path: ping.assetPath, seq: ++seq });
+      setCurrentPath(parentOf(ping.assetPath));
+    });
+  }, [following]);
   const choose = (entry: FileEntry) => {
     setSelected(entry.path);
     if (isAssetPath(entry.path)) {
@@ -571,6 +589,21 @@ export function FileBrowser({
 
   // .meta は出さない（Unity が1ファイルごとに作る管理用のファイルで、全部並ぶと一覧が倍になる）
   const shown = entries?.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))) ?? null;
+  // 指し示されたものが一覧に出たら、見える所まで送って光らせる（光りは CSS のアニメーションで消える）
+  useEffect(() => {
+    if (!pinged || !shown?.some((e) => e.path === pinged.path)) return;
+    const el = [...(rootRef.current?.querySelectorAll<HTMLElement>("[data-entry-path]") ?? [])].find(
+      (x) => x.dataset.entryPath === pinged.path,
+    );
+    if (!el) return;
+    el.scrollIntoView({ block: "nearest" });
+    el.removeAttribute("data-pinged");
+    void el.offsetWidth; // アニメーションをやり直す
+    el.setAttribute("data-pinged", "");
+    const timer = window.setTimeout(() => el.removeAttribute("data-pinged"), 1600);
+    setPinged(null);
+    return () => window.clearTimeout(timer);
+  }, [pinged, shown]);
 
   // --- アセットの操作（Unity の Project 窓の右クリックと同じ） -----------------------------
   const inAssets = (p: string) => p === "Assets" || p.startsWith("Assets/");
