@@ -15,6 +15,7 @@ import { fetchUnityStatus, submitSceneSaveJob } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { useAssetDropTarget } from "@/lib/asset-drag";
 
 /** 未保存の変更を見に行く間隔。`/status` はメインスレッドを通らないので軽い */
 const DIRTY_POLL_MS = 5000;
@@ -114,6 +115,18 @@ function flattenVisible(
   return out;
 }
 
+/** Hierarchy に落とせるもの（Prefab と、Prefab として置けるモデル） */
+const HIERARCHY_DROP_ACCEPT = "prefab,fbx,obj,blend,dae,3ds,dxf";
+
+function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    const hit = findNode(n.children, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function TreeRow({
   row,
   selected,
@@ -156,6 +169,10 @@ function TreeRow({
         ref={rowRef}
         className={`${styles.hierarchyRow} ${selected ? styles.hierarchyRowSelected : ""}`}
         style={{ paddingLeft: depth * 16 }}
+        // Project からアセットを落とすと、この行の子として置く
+        data-asset-drop=""
+        data-asset-accept={HIERARCHY_DROP_ACCEPT}
+        data-drop-node-id={node.id}
         onContextMenu={trigger.onContextMenu}
         onPointerDown={trigger.onPointerDown}
         onPointerMove={trigger.onPointerMove}
@@ -320,6 +337,12 @@ export function HierarchyPanel() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
+  // Project からアセットを落とす: 行なら子として、空いた所ならいちばん上に置く（Unity と同じ）
+  const dropRef = useAssetDropTarget<HTMLDivElement>((d, target) => {
+    const id = target.closest("[data-drop-node-id]")?.getAttribute("data-drop-node-id");
+    const parent = id ? findNode(roots ?? [], id) : null;
+    void addPrefabUnderSelected(d.asset.path, parent);
+  });
 
   const noScenes = scenesLoaded && scenes.length === 0;
 
@@ -562,7 +585,15 @@ export function HierarchyPanel() {
     : unsaved.sceneName || (dumpedScenePath ?? "");
 
   return (
-    <div className={styles.fileBrowser} ref={rootRef}>
+    <div
+      className={styles.fileBrowser}
+      ref={(el) => {
+        rootRef.current = el;
+        dropRef(el);
+      }}
+      data-asset-drop=""
+      data-asset-accept={HIERARCHY_DROP_ACCEPT}
+    >
       {/* Unity の Hierarchy と同じ: 「＋」と検索欄だけ */}
       <div className={styles.hierarchyToolbar}>
         <button

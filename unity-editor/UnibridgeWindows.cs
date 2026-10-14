@@ -1031,6 +1031,16 @@ public static partial class UnibridgeTools
             {
                 spec.x += anchorShift.x;
                 spec.y += anchorShift.y;
+                // アセットを落とす（Project から窓へドラッグしたのと同じ）。1件で
+                // DragUpdated → DragPerform を送るので、ほかのイベントとは別に扱う
+                if (spec.type == "DropAsset")
+                {
+                    bool accepted = DropAssetInto(w, spec);
+                    if (accepted) used++;
+                    steps.Add(new WindowInputStep { type = spec.type, x = spec.x, y = spec.y, used = accepted });
+                    continue;
+                }
+
                 // 種類が分からないイベントは**送らずに止める**。ここまでに送った分は
                 // 結果に残っているので、どこで止まったかは呼ぶ側から見える
                 Event e = BuildInputEvent(spec);
@@ -1114,6 +1124,45 @@ public static partial class UnibridgeTools
             return;
         }
         Done(0);
+    }
+
+    /// <summary>
+    /// アセットを窓の点に落とす。Project からドラッグしてきたときと同じく、
+    /// `DragAndDrop` に持たせてから DragUpdated を送り、窓が受けると言ったら（visualMode）
+    /// DragPerform を送る。物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトなら
+    /// コンポーネントとして付く。受けなければ何もしない（false）
+    /// </summary>
+    private static bool DropAssetInto(EditorWindow w, WindowInputEvent spec)
+    {
+        if (string.IsNullOrEmpty(spec.assetPath))
+            throw new Exception("DropAsset には assetPath が必要です");
+        UnityEngine.Object obj = AssetDatabase.LoadMainAssetAtPath(spec.assetPath);
+        if (obj == null)
+            throw new Exception($"アセットが見つかりません: {spec.assetPath}");
+
+        var pos = new Vector2(spec.x, spec.y);
+        Func<Event, bool> send = ev => IsVirtualWindow(w) ? VirtualSendEvent(w, ev) : w.SendEvent(ev);
+        DragAndDrop.PrepareStartDrag();
+        DragAndDrop.objectReferences = new[] { obj };
+        DragAndDrop.paths = new[] { spec.assetPath };
+        DragAndDrop.visualMode = DragAndDropVisualMode.None;
+        try
+        {
+            // 受ける部品は DragUpdated を使う（Use）か、visualMode を立てる。
+            // ★画面の無い Unity では本物のドラッグが無いので visualMode が残らないことがある。両方見る
+            bool updated = send(new Event { type = EventType.DragUpdated, mousePosition = pos });
+            bool accepted = updated
+                            || (DragAndDrop.visualMode != DragAndDropVisualMode.None
+                                && DragAndDrop.visualMode != DragAndDropVisualMode.Rejected);
+            if (!accepted) return false;
+            send(new Event { type = EventType.DragPerform, mousePosition = pos });
+            return true;
+        }
+        finally
+        {
+            send(new Event { type = EventType.DragExited, mousePosition = pos });
+            DragAndDrop.PrepareStartDrag();
+        }
     }
 
     /// <summary>
@@ -1297,7 +1346,7 @@ public static partial class UnibridgeTools
     [Serializable]
     private class WindowInputEvent
     {
-        /// <summary>MouseDown / MouseUp / MouseMove / MouseDrag / ScrollWheel / KeyDown / KeyUp</summary>
+        /// <summary>MouseDown / MouseUp / MouseMove / MouseDrag / ScrollWheel / KeyDown / KeyUp / SelectAll / DropAsset</summary>
         public string type;
         public float x;
         public float y;
@@ -1310,6 +1359,8 @@ public static partial class UnibridgeTools
         public string key;
         /// <summary>打ちたい文字。**IMGUIのテキスト欄はこちらしか見ない**</summary>
         public string character;
+        /// <summary>落とすアセットのパス（DropAsset のみ。`Assets/...`）</summary>
+        public string assetPath;
         public bool shift;
         public bool ctrl;
         public bool alt;

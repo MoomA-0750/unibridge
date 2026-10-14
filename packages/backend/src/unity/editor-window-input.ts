@@ -60,6 +60,7 @@ export async function runEditorWindowInput(
         deltaY: e.deltaY ?? 0,
         key: e.key ?? "",
         character: e.character ?? "",
+        assetPath: e.assetPath ?? "",
         shift: e.shift ?? false,
         ctrl: e.ctrl ?? false,
         alt: e.alt ?? false,

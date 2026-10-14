@@ -8,6 +8,7 @@ import type {
   EditorWindowShot,
 } from "@unibridge/shared";
 import styles from "../ui.module.css";
+import { useAssetDropTarget } from "@/lib/asset-drag";
 import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
@@ -264,6 +265,16 @@ export function NativeWindowView({
   const meta = shot.meta;
   const outerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
+  // Project からアセットを落とす: 落とした点（窓の座標）へ Unity の中でドラッグ＆ドロップする。
+  // 物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトならコンポーネントとして付く
+  const windowRef = useRef<HTMLDivElement | null>(null);
+  const dropRef = useAssetDropTarget<HTMLDivElement>((d) => {
+    const el = windowRef.current;
+    if (!el || !canPress) return;
+    const r = el.getBoundingClientRect();
+    const k = r.width / (el.offsetWidth || 1);
+    onPress([{ type: "DropAsset", x: (d.clientX - r.left) / k, y: (d.clientY - r.top) / k, assetPath: d.asset.path }]);
+  });
 
   // ★ツールが窓の幅より広く組むことがある（FaceEmo は幅1000の窓に 1047 まで並べた）。
   //   本物の窓なら広げれば見えるが、ここでは大きさを変えられないので、はみ出した部品まで
@@ -293,6 +304,11 @@ export function NativeWindowView({
       <div style={{ width: width * scale, height: 1 }} />
       <div
         className={styles.nativeWindow}
+        ref={(el) => {
+          windowRef.current = el;
+          dropRef(el);
+        }}
+        {...(canPress ? { "data-asset-drop": "" } : {})}
         style={{
           width,
           height,

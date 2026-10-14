@@ -18,6 +18,7 @@ import { useOptionalHierarchy } from "../context/HierarchyContext";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { FileIcon } from "./FileIcon";
+import { startAssetDrag, type DraggedAsset } from "@/lib/asset-drag";
 import { PackageImportDialog } from "./PackageImportDialog";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
@@ -128,6 +129,13 @@ function FolderTree({
   );
 }
 
+/** Hierarchy・Inspector へ運べるもの（Assets の下のファイル）。それ以外は null */
+function draggableAsset(entry: FileEntry): DraggedAsset | null {
+  return entry.type === "file" && entry.path.startsWith("Assets/") && !entry.name.endsWith(".meta")
+    ? { path: entry.path, name: entry.name }
+    : null;
+}
+
 /** アイコン表示の1つ（右クリック・長押しで操作のメニュー） */
 function IconTile({
   entry,
@@ -152,7 +160,10 @@ function IconTile({
       style={{ width: size + 16 }}
       title={entry.name}
       onContextMenu={trigger.onContextMenu}
-      onPointerDown={trigger.onPointerDown}
+      onPointerDown={(e) => {
+        trigger.onPointerDown(e);
+        startAssetDrag(e, draggableAsset(entry));
+      }}
       onPointerMove={trigger.onPointerMove}
       onPointerUp={trigger.onPointerUp}
       onPointerCancel={trigger.onPointerCancel}
@@ -491,6 +502,7 @@ export function FileBrowser({
               <button
                 type="button"
                 className={styles.fileRowButton}
+                onPointerDown={(e) => startAssetDrag(e, draggableAsset(entry))}
                 onClick={() => (entry.type === "directory" ? openDirectory(entry) : choose(entry))}
               >
                 <FileIcon entry={entry} /> {entry.name}

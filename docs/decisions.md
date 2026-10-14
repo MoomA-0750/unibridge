@@ -210,3 +210,11 @@
 - Unity の非対話の取り込み（`AssetDatabase.ImportPackage(..., false)`）は全部を取り込むことしかできない。なので backend で、選んだ GUID のディレクトリだけを入れた .unitypackage を作り直して渡す（tar.gz を流しながら読み書きする。依存は足していない）。
 - 選んだものの親フォルダは自動で入れる。フォルダの .meta が無いと Unity が新しい GUID でフォルダを作り、元の包みと食い違うため（Unity の画面も同じ動き）。
 - 進み具合は、Unity からは件数ごとの通知が来ない（batchmode では取り込みの通知が来ない、10-05 の記録）。ジョブの状態とログの「Importing N items」から段階を出す。ログそのもの（起動コマンドなど）は画面に出さない（裏の動きを語らない）。
+
+## 2026-10-14 Project から Hierarchy・Inspector へのドラッグ
+
+- HTML5 のドラッグはスマホの指では始まらないので、指とマウスを同じ形で扱う自前の仕組みにした（lib/asset-drag.ts）。指は「押し続けてから動かす」で始める。すぐ動かしたら一覧のスクロールに任せる（タブの帯の長押しからのドラッグと同じ考え方）。
+- Hierarchy へは、前からある「ここに Prefab を置く」と同じジョブを使う。fbx などのモデルも Unity 側はそのまま置ける。
+- Inspector へは、Unity の窓に DropAsset という入力を足し、Unity の中で DragAndDrop に持たせて DragUpdated → DragPerform を送る。差し込み先の判断は Unity の部品自身に任せる（型の合わないものは受けない）。
+- 仮の窓へ送る処理は、ドラッグのイベントを押す系として扱っていなかった（キーの扱いに回って届かなかった）。指した点の IMGUI へ届けるようにした。画面の無い Unity では visualMode が残らないことがあるので、DragUpdated が使われたかも見る。
+- スマホの既定の並びでは Project と Hierarchy が同じ帯のタブなので、両方を同時に出せない。片方を浮かせれば運べる。

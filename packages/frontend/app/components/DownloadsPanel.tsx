@@ -16,6 +16,7 @@ import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
 import { PackageImportDialog } from "./PackageImportDialog";
+import { startAssetDrag } from "@/lib/asset-drag";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -311,6 +312,15 @@ export function DownloadsPanel({
               <button
                 type="button"
                 className={styles.downloadsName}
+                // 開いているプロジェクトの Assets の下のものは、Hierarchy・Inspector へ運べる
+                onPointerDown={(ev) =>
+                  startAssetDrag(
+                    ev,
+                    root === current?.id && e.type === "file" && e.path.startsWith("Assets/")
+                      ? { path: e.path, name: e.name }
+                      : null,
+                  )
+                }
                 onClick={() => open(e)}
                 disabled={e.type === "file" && !(isZip(e) && root === DOWNLOADS && !inZip)}
                 title={e.name}

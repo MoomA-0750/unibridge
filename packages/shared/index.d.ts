@@ -593,7 +593,9 @@ export type EditorWindowInputEvent = {
     | "KeyDown"
     | "KeyUp"
     /** フォーカス中のテキスト欄を全選択（エディタのコマンド。OSに依らない） */
-    | "SelectAll";
+    | "SelectAll"
+    /** アセット（assetPath）をこの点に落とす。Project からのドラッグと同じ */
+    | "DropAsset";
   x: number;
   y: number;
   button?: number;
@@ -604,6 +606,8 @@ export type EditorWindowInputEvent = {
   key?: string;
   /** 打ちたい文字。**IMGUIのテキスト欄はこちらしか見ない** */
   character?: string;
+  /** DropAsset で落とすアセット（`Assets/...`） */
+  assetPath?: string;
   shift?: boolean;
   ctrl?: boolean;
   alt?: boolean;

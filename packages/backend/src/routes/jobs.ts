@@ -130,6 +130,8 @@ export const editorWindowInputSchema = z.object({
           "KeyUp",
           // フォーカス中のテキスト欄を全選択（エディタのコマンド。OSに依らない）
           "SelectAll",
+          // アセットを窓の点に落とす（Project からのドラッグと同じ）
+          "DropAsset",
         ]),
         // 窓ローカルの**点**（画像ピクセルではない）
         x: z.number(),
@@ -141,6 +143,13 @@ export const editorWindowInputSchema = z.object({
         key: z.string().optional(),
         // 1文字だけ。IMGUIのテキスト欄が見るのはこちら
         character: z.string().length(1).optional(),
+        // DropAsset で落とすアセット。プロジェクトの中のアセットだけ
+        assetPath: z
+          .string()
+          .max(1000)
+          .regex(/^(Assets|Packages)\//)
+          .refine((p) => !p.split("/").includes(".."))
+          .optional(),
         shift: z.boolean().optional(),
         ctrl: z.boolean().optional(),
         alt: z.boolean().optional(),

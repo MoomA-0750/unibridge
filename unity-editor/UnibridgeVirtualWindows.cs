@@ -1003,7 +1003,9 @@ public static partial class UnibridgeTools
         //   Ignore に書き換えられていた（押しても何も起きなかった）
         var e = new Event(original);
         IPanel panel = HostVirtualWindow(w);
-        bool pointer = e.isMouse || e.type == EventType.ScrollWheel;
+        // ドラッグ＆ドロップ（Project からアセットを落とす）も、指した点の部品へ届ける
+        bool drag = e.type == EventType.DragUpdated || e.type == EventType.DragPerform || e.type == EventType.DragExited;
+        bool pointer = e.isMouse || e.type == EventType.ScrollWheel || drag;
         bool hasOnGui = FindWindowMethod(w.GetType(), "OnGUI") != null;
 
         if (pointer)
@@ -1053,6 +1055,9 @@ public static partial class UnibridgeTools
             case EventType.KeyDown: evt = KeyDownEvent.GetPooled(e); break;
             case EventType.KeyUp: evt = KeyUpEvent.GetPooled(e); break;
             case EventType.ExecuteCommand: evt = ExecuteCommandEvent.GetPooled(e); break;
+            case EventType.DragUpdated: evt = DragUpdatedEvent.GetPooled(e); break;
+            case EventType.DragPerform: evt = DragPerformEvent.GetPooled(e); break;
+            case EventType.DragExited: evt = DragExitedEvent.GetPooled(e); break;
             default: return false;
         }
         bool stopped;
