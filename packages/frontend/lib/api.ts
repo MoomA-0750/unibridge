@@ -1687,8 +1687,12 @@ export type PackageContentsItem = {
   path: string;
   folder: boolean;
   size: number | null;
-  /** 開いているプロジェクトに同じパスがもうある */
+  /** 開いているプロジェクトにもうある（status !== "new"） */
   exists: boolean;
+  /** new: プロジェクトに無い / same: もうあって中身も同じ / changed: もうあるが中身が違う */
+  status: "new" | "same" | "changed";
+  /** プロジェクトの中で同じ GUID のものがある場所（包みのパスと違えば、Unity はそちらへ取り込む） */
+  existingPath: string | null;
 };
 
 export type PackageContents = {

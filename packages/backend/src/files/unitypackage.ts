@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
@@ -21,9 +22,11 @@ export type PackageItem = {
   folder: boolean;
   /** 中身の大きさ（フォルダは null） */
   size: number | null;
+  /** 中身の MD5（フォルダは null）。プロジェクトにあるものと同じかを見る */
+  md5: string | null;
 };
 
-type TarEntry = { name: string; size: number; header: Buffer };
+type TarEntry = { name: string; size: number; header: Buffer; /** want が "hash" と言ったときの中身の MD5 */ md5?: string };
 
 /** tar のヘッダーから名前（ustar の prefix を含む）と大きさを読む */
 function parseHeader(h: Buffer): { name: string; size: number; type: string } | null {
@@ -54,12 +57,22 @@ function parseHeader(h: Buffer): { name: string; size: number; type: string } | 
  */
 async function walkTar(
   source: Readable,
-  want: (name: string) => boolean,
+  /** true: 中身を Buffer で渡す / "hash": 中身は持たず MD5 だけ求める / false: 読み飛ばす */
+  want: (name: string) => boolean | "hash",
   onEntry: (e: TarEntry, body: Buffer | null, raw: Buffer[]) => void | Promise<void>,
 ): Promise<void> {
   let buf: Buffer = Buffer.alloc(0);
   let longName: string | null = null;
-  let cur: { entry: TarEntry; remaining: number; padded: number; keep: boolean; chunks: Buffer[]; raw: Buffer[] } | null = null;
+  let cur: {
+    entry: TarEntry;
+    remaining: number;
+    padded: number;
+    keep: boolean;
+    chunks: Buffer[];
+    raw: Buffer[];
+    hash?: crypto.Hash;
+    hashLeft: number;
+  } | null = null;
   let done = false;
 
   for await (const chunk of source as AsyncIterable<Buffer>) {
@@ -78,14 +91,25 @@ async function walkTar(
         const padded = Math.ceil(parsed.size / 512) * 512;
         if (parsed.type === "L") {
           // 次の件の長い名前。中身を名前として読む
-          cur = { entry: { name: "\0longname", size: parsed.size, header: Buffer.from(h) }, remaining: padded, padded, keep: true, chunks: [], raw: [] };
+          cur = { entry: { name: "\0longname", size: parsed.size, header: Buffer.from(h) }, remaining: padded, padded, keep: true, chunks: [], raw: [], hashLeft: 0 };
           continue;
         }
         const name: string = longName ?? parsed.name;
         longName = null;
-        const keep = want(name);
-        cur = { entry: { name, size: parsed.size, header: Buffer.from(h) }, remaining: padded, padded, keep, chunks: [], raw: [] };
+        const w = want(name);
+        const keep = w === true;
+        cur = {
+          entry: { name, size: parsed.size, header: Buffer.from(h) },
+          remaining: padded,
+          padded,
+          keep,
+          chunks: [],
+          raw: [],
+          hash: w === "hash" ? crypto.createHash("md5") : undefined,
+          hashLeft: parsed.size,
+        };
         if (padded === 0) {
+          if (cur.hash) cur.entry.md5 = cur.hash.digest("hex");
           await onEntry(cur.entry, keep ? Buffer.alloc(0) : null, []);
           cur = null;
         }
@@ -94,12 +118,18 @@ async function walkTar(
       if (buf.length === 0) break;
       const take = Math.min(cur.remaining, buf.length);
       if (cur.keep) cur.chunks.push(buf.subarray(0, take));
+      if (cur.hash && cur.hashLeft > 0) {
+        const n = Math.min(cur.hashLeft, take);
+        cur.hash.update(buf.subarray(0, n));
+        cur.hashLeft -= n;
+      }
       buf = buf.subarray(take);
       cur.remaining -= take;
       if (cur.remaining === 0) {
         if (cur.entry.name === "\0longname") {
           longName = Buffer.concat(cur.chunks).subarray(0, cur.entry.size).toString("utf8").replace(/\0+$/, "");
         } else {
+          if (cur.hash) cur.entry.md5 = cur.hash.digest("hex");
           const body = cur.keep ? Buffer.concat(cur.chunks) : null;
           await onEntry(cur.entry, body ? body.subarray(0, cur.entry.size) : null, body ? [body] : []);
         }
@@ -119,15 +149,18 @@ function splitName(name: string): { guid: string; part: string } | null {
 
 /** .unitypackage の中身（gzip の流れ）を読む */
 async function readItems(gz: Readable): Promise<PackageItem[]> {
-  const items = new Map<string, { path?: string; size: number | null; hasAsset: boolean }>();
+  const items = new Map<string, { path?: string; size: number | null; hasAsset: boolean; md5: string | null }>();
   const of = (guid: string) => {
     let it = items.get(guid);
-    if (!it) items.set(guid, (it = { size: null, hasAsset: false }));
+    if (!it) items.set(guid, (it = { size: null, hasAsset: false, md5: null }));
     return it;
   };
   await walkTar(
     gz.pipe(zlib.createGunzip()),
-    (name) => splitName(name)?.part === "pathname",
+    (name) => {
+      const part = splitName(name)?.part;
+      return part === "pathname" ? true : part === "asset" ? "hash" : false;
+    },
     (e, body) => {
       const s = splitName(e.name);
       if (!s || !s.guid) return;
@@ -136,12 +169,13 @@ async function readItems(gz: Readable): Promise<PackageItem[]> {
         const it = of(s.guid);
         it.hasAsset = true;
         it.size = e.size;
+        it.md5 = e.md5 ?? null;
       }
     },
   );
   return [...items.entries()]
     .filter(([, v]) => !!v.path)
-    .map(([guid, v]) => ({ guid, path: v.path!, folder: !v.hasAsset, size: v.hasAsset ? v.size : null }))
+    .map(([guid, v]) => ({ guid, path: v.path!, folder: !v.hasAsset, size: v.hasAsset ? v.size : null, md5: v.hasAsset ? v.md5 : null }))
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 

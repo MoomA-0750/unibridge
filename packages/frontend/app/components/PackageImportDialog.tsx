@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
+import { toast } from "@/lib/toast";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
@@ -118,8 +119,10 @@ export function PackageImportDialog({
       .then((c) => {
         if (!alive) return;
         setContents(c);
-        // 既定は全部（Unity と同じ）
-        setPicked(new Set(c.packages.flatMap((p, i) => p.items.map((it) => `${i}:${it.guid}`))));
+        // 既定は、まだ無いものと中身が変わったもの（Unity と同じく、同じものは外しておく）
+        setPicked(
+          new Set(c.packages.flatMap((p, i) => p.items.filter((it) => it.status !== "same").map((it) => `${i}:${it.guid}`))),
+        );
       })
       .catch((e) => alive && setError(e));
     return () => {
@@ -129,7 +132,11 @@ export function PackageImportDialog({
 
   const trees = useMemo(() => contents?.packages.map((p) => buildTree(p.items)) ?? [], [contents]);
   const total = contents?.packages.reduce((n, p) => n + p.items.length, 0) ?? 0;
-  const newCount = contents?.packages.reduce((n, p) => n + p.items.filter((i) => !i.exists).length, 0) ?? 0;
+  const count = (st: PackageContentsItem["status"]) =>
+    contents?.packages.reduce((n, p) => n + p.items.filter((i) => i.status === st).length, 0) ?? 0;
+  const newCount = count("new");
+  const changedCount = count("changed");
+  const sameCount = count("same");
 
   // 取り込み中: ジョブの様子を見に行く（終わりの判定は awaitJobDone に任せる）
   const jobsRef = useRef<JobView[]>([]);
@@ -140,7 +147,7 @@ export function PackageImportDialog({
     if (!running) return;
     const id = window.setInterval(async () => {
       setNow(Date.now());
-      const next = await Promise.all(
+      const polled = await Promise.all(
         jobsRef.current.map(async (j) => {
           if (j.state === "completed" || j.state === "failed") return j;
           try {
@@ -157,7 +164,13 @@ export function PackageImportDialog({
           }
         }),
       );
-      setJobs(next);
+      // ★待っている間に終わった（awaitJobDone が completed にした）ものを、古い様子で上書きしない
+      setJobs((prev) =>
+        prev.map((j) => {
+          if (j.state === "completed" || j.state === "failed") return j;
+          return polled.find((x) => x.id === j.id) ?? j;
+        }),
+      );
     }, 1000);
     return () => window.clearInterval(id);
   }, [running]);
@@ -204,7 +217,9 @@ export function PackageImportDialog({
       }
       notifyAssetsChanged();
       onImported?.();
-      setPhase("done");
+      // 終わったら閉じて、画面の下で知らせる（開いたままだと終わったのか分かりにくかった）
+      toast(t("import.done", { name }));
+      onClose();
     } catch (e) {
       setError(e);
       notifyAssetsChanged();
@@ -218,7 +233,7 @@ export function PackageImportDialog({
     const isFolder = n.children.length > 0 || !!n.item?.folder;
     const key = `${pkg}:${n.path}`;
     const open = !closed.has(key);
-    const isNew = !!n.item && !n.item.exists;
+    const status = n.item?.status ?? null;
     return (
       <li key={key}>
         <div className={styles.importRow} style={{ paddingLeft: depth * 16 }}>
@@ -253,8 +268,18 @@ export function PackageImportDialog({
               onChange={(e) => toggle(pkg, guids, e.target.checked)}
             />
             <FileIcon entry={{ name: n.name, type: isFolder ? "directory" : "file", ext: null, path: n.path, size: null, lastModified: "" }} />
-            <span className={styles.importName}>{n.name}</span>
-            {isNew && <span className={styles.importNew}>NEW</span>}
+            <span className={status === "same" ? styles.importNameSame : styles.importName}>{n.name}</span>
+            {status === "new" && <span className={styles.importNew}>NEW</span>}
+            {status === "changed" && (
+              <span className={styles.importChanged} title={t("import.changed_title")}>
+                {t("import.changed")}
+              </span>
+            )}
+            {n.item?.existingPath && n.item.existingPath !== n.item.path && (
+              <span className={styles.importMoved} title={n.item.existingPath}>
+                {t("import.moved")}
+              </span>
+            )}
           </label>
           {!isFolder && <span className={styles.importSize}>{formatBytes(n.item?.size ?? null)}</span>}
         </div>
@@ -280,9 +305,10 @@ export function PackageImportDialog({
             {contents && (
               <>
                 <p className={styles.muted}>
-                  {t("import.summary", { total, picked: picked.size, fresh: newCount })}
+                  {t("import.summary", { total, picked: picked.size, fresh: newCount, changed: changedCount, same: sameCount })}
                   {contents.project ? ` ${t("import.into", { project: contents.project })}` : ""}
                 </p>
+                {newCount + changedCount === 0 && <p>{t("import.nothing_new")}</p>}
                 <div className={styles.importTreeBox}>
                   {contents.packages.map((p, i) => (
                     <div key={i}>

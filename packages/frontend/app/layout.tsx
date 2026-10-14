@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { Geist_Mono, Murecho } from "next/font/google";
 import { ThemeWatcher } from "./components/ThemeWatcher";
+import { Toaster } from "./components/Toaster";
 import { LocaleProvider } from "./context/LocaleContext";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import {
@@ -78,6 +79,7 @@ export default async function RootLayout({
         */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <ThemeWatcher />
+        <Toaster />
         <LocaleProvider initialLocale={locale} initialChoice={choice}>
           {children}
         </LocaleProvider>
