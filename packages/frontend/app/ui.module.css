@@ -159,6 +159,11 @@
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   box-shadow: var(--shadow);
+  /* ★長押しで開いたメニューは指の真下に出る。スマホの「長押しで文字を選ぶ」がメニューの文字を
+     つかみ、そのまま動かしてもタブのドラッグにならなかった */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* メニューの1行（メニューバー・右クリック・パネル・レイアウト・コンポーネントの追加） */
@@ -399,6 +404,9 @@
 --------------------------------------------------------------------------- */
 
 .panelTab {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -3186,6 +3194,9 @@
 }
 
 .popupMenu {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   position: fixed;
   z-index: 70;
   max-height: calc(100vh - 16px);
