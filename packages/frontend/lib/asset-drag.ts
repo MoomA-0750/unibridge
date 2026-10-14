@@ -15,9 +15,13 @@ import { useCallback, useEffect, useRef } from "react";
 // ---------------------------------------------------------------------------
 
 export type DraggedAsset = {
-  /** プロジェクトの中のパス（`Assets/...`） */
+  /** from が asset なら開いているプロジェクトの中のパス（`Assets/...`）、download なら落としたものの中のパス、project ならそのプロジェクトの中のパス */
   path: string;
   name: string;
+  /** どこから運んでいるか。受け手は `data-asset-from` で受けるものを決める */
+  from: "asset" | "download" | "project";
+  /** from が project のとき、どのプロジェクトか */
+  project?: string;
 };
 
 export const ASSET_DROP_EVENT = "unibridge:asset-drop";
@@ -31,8 +35,12 @@ export type AssetDropDetail = {
 const MOUSE_START_PX = 6;
 const TOUCH_HOLD_MS = 450;
 const TOUCH_SLOP_PX = 10;
+const TAB_HOVER_MS = 500;
 
 function accepts(el: Element, asset: DraggedAsset): boolean {
+  // 受けるところ（既定は開いているプロジェクトのアセットだけ）
+  const from = (el.getAttribute("data-asset-from") ?? "asset").split(",");
+  if (!from.includes(asset.from)) return false;
   const list = el.getAttribute("data-asset-accept");
   if (!list) return true;
   const ext = asset.name.includes(".")
@@ -43,9 +51,10 @@ function accepts(el: Element, asset: DraggedAsset): boolean {
 
 /** 指の下で受けられる要素（受けないものの上では null） */
 function targetAt(x: number, y: number, asset: DraggedAsset): Element | null {
-  const hit = document.elementFromPoint(x, y);
-  const el = hit?.closest("[data-asset-drop]") ?? null;
-  return el && accepts(el, asset) ? el : null;
+  // 受けないものの上なら、外側の受けるところを探す（フォルダの行 → 一覧全体）
+  let el = document.elementFromPoint(x, y)?.closest("[data-asset-drop]") ?? null;
+  while (el && !accepts(el, asset)) el = el.parentElement?.closest("[data-asset-drop]") ?? null;
+  return el;
 }
 
 function makeGhost(asset: DraggedAsset): HTMLDivElement {
@@ -113,9 +122,27 @@ export function startAssetDrag(
     ghost = makeGhost(asset);
     document.body.style.userSelect = "none";
   };
+  // 運んでいる途中でタブの上にとどまったら、そのタブに切り替える（同じ帯の後ろのパネルへ運べるように。
+  // VS Code・Unity と同じ）
+  let hoverTab: Element | null = null;
+  let tabTimer: number | undefined;
   const place = (x: number, y: number) => {
     if (ghost) ghost.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
     setOver(targetAt(x, y, asset));
+    const tab = document.elementFromPoint(x, y)?.closest(".dv-tab") ?? null;
+    if (tab !== hoverTab) {
+      hoverTab = tab;
+      window.clearTimeout(tabTimer);
+      if (tab && !tab.classList.contains("dv-active-tab")) {
+        // dockview はタブの押し下げで切り替える（click では切り替わらない）。マウスとして送るので、
+        // タブのドラッグ（指だけ）や長押しメニュー（指だけ）は始まらない
+        tabTimer = window.setTimeout(() => {
+          const init = { bubbles: true, cancelable: true, pointerType: "mouse", isPrimary: true, button: 0, buttons: 1 };
+          tab.dispatchEvent(new PointerEvent("pointerdown", init));
+          tab.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
+        }, TAB_HOVER_MS);
+      }
+    }
   };
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return;
@@ -163,6 +190,7 @@ export function startAssetDrag(
   };
   const finish = () => {
     window.clearTimeout(holdTimer);
+    window.clearTimeout(tabTimer);
     window.removeEventListener("pointermove", onMove, true);
     window.removeEventListener("pointerup", onUp, true);
     window.removeEventListener("pointercancel", onUp, true);

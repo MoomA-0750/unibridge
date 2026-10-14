@@ -11,12 +11,13 @@ import {
   setCurrentProject,
 } from "@/lib/api";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
+import { awaitJobDone } from "@/lib/jobs";
 import type { FileEntry, Project } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
 import { PackageImportDialog } from "./PackageImportDialog";
-import { startAssetDrag } from "@/lib/asset-drag";
+import { startAssetDrag, type DraggedAsset } from "@/lib/asset-drag";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -177,6 +178,11 @@ export function DownloadsPanel({
     if (kind === "place") {
       await run(entry.path, async () => {
         const placed = await placeDownload(entry.path, { project: project.id, dest });
+        // 開いているプロジェクトなら、Unity が読み込み終わるのを待つ（写しただけでは Unity は気づかない）
+        if (placed.refreshJob) {
+          setNotice(t("files.refreshing", { name: entry.name }));
+          await awaitJobDone(placed.refreshJob, "files.refresh_failed");
+        }
         if (project.id === current?.id) notifyAssetsChanged();
         return t("downloads.added", { name: entry.name, project: project.name, path: placed.path });
       });
@@ -213,6 +219,18 @@ export function DownloadsPanel({
       await deleteDownload(e.path);
       return null;
     });
+  };
+
+  /**
+   * 運べるもの。開いているプロジェクトのアセットは Hierarchy・Inspector へ、落としたもの・ほかの
+   * プロジェクトのものは Project パネルのフォルダへ（追加・取り込み）。zip の中はまだ運べない
+   */
+  const dragOf = (e: FileEntry): DraggedAsset | null => {
+    if (inZip || pick) return null;
+    if (root === DOWNLOADS) return { path: e.path, name: e.name, from: "download" };
+    if (root === current?.id)
+      return e.type === "file" && e.path.startsWith("Assets/") ? { path: e.path, name: e.name, from: "asset" } : null;
+    return { path: e.path, name: e.name, from: "project", project: root };
   };
 
   const btn = `${styles.button} ${styles.buttonSm}`;
@@ -313,14 +331,7 @@ export function DownloadsPanel({
                 type="button"
                 className={styles.downloadsName}
                 // 開いているプロジェクトの Assets の下のものは、Hierarchy・Inspector へ運べる
-                onPointerDown={(ev) =>
-                  startAssetDrag(
-                    ev,
-                    root === current?.id && e.type === "file" && e.path.startsWith("Assets/")
-                      ? { path: e.path, name: e.name }
-                      : null,
-                  )
-                }
+                onPointerDown={(ev) => startAssetDrag(ev, dragOf(e))}
                 onClick={() => open(e)}
                 disabled={e.type === "file" && !(isZip(e) && root === DOWNLOADS && !inZip)}
                 title={e.name}

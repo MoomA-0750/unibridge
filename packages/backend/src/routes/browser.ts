@@ -17,6 +17,8 @@
 
 import { Hono } from "hono";
 import crypto from "crypto";
+import path from "path";
+import { unityQueue } from "../jobs/queue.js";
 import {
   browserSession,
   BrowserNotRunningError,
@@ -37,6 +39,8 @@ import {
   placeInProject,
   resolveDownload,
   removeDownload,
+  copyBetweenProjects,
+  containsScripts,
 } from "../browser/downloads-fs.js";
 
 export const browserRouter = new Hono();
@@ -261,24 +265,65 @@ browserRouter.post("/files/place", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { path?: unknown; project?: unknown; dest?: unknown };
   const rel = typeof body.path === "string" ? body.path : "";
   const dest = typeof body.dest === "string" ? body.dest : "";
-  let root: string | null;
-  if (typeof body.project === "string" && body.project) {
-    root = await projectRoot(body.project);
-    if (!root) return c.json({ error: "No such project", code: "project_not_found" }, 404);
-  } else {
-    try {
-      root = requireCurrentProjectPath();
-    } catch (e) {
-      if (e instanceof ProjectNotOpenError) return c.json({ error: e.message }, 409);
-      throw e;
-    }
-  }
+  const target = await targetRoot(body.project);
+  if ("error" in target) return c.json(target.error.body, target.error.status);
   try {
-    return c.json({ ok: true, path: await placeInProject(rel, root, dest) });
+    const placed = await placeInProject(rel, target.root, dest);
+    return c.json({ ok: true, path: placed, refreshJob: await refreshIfCurrent(target.root, placed) });
   } catch (e) {
     return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
   }
 });
+
+/** ほかのプロジェクトのファイル・フォルダを、プロジェクトの中のフォルダへ写す（.meta も一緒に） */
+browserRouter.post("/project-files/copy", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { from?: unknown; path?: unknown; project?: unknown; dest?: unknown };
+  const fromRoot = typeof body.from === "string" ? await projectRoot(body.from) : null;
+  if (!fromRoot) return c.json({ error: "No such project", code: "project_not_found" }, 404);
+  const rel = typeof body.path === "string" ? body.path : "";
+  const dest = typeof body.dest === "string" ? body.dest : "";
+  const target = await targetRoot(body.project);
+  if ("error" in target) return c.json(target.error.body, target.error.status);
+  try {
+    const placed = await copyBetweenProjects(fromRoot, rel, target.root, dest);
+    return c.json({ ok: true, path: placed, refreshJob: await refreshIfCurrent(target.root, placed) });
+  } catch (e) {
+    return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+/** 写し先のプロジェクト。project を省くと開いているプロジェクト */
+async function targetRoot(project: unknown): Promise<{ root: string } | { error: { status: 404 | 409; body: object } }> {
+  if (typeof project === "string" && project) {
+    const root = await projectRoot(project);
+    return root ? { root } : { error: { status: 404, body: { error: "No such project", code: "project_not_found" } } };
+  }
+  try {
+    return { root: requireCurrentProjectPath() };
+  } catch (e) {
+    if (e instanceof ProjectNotOpenError) return { error: { status: 409, body: { error: e.message } } };
+    throw e;
+  }
+}
+
+/**
+ * 写した先が開いているプロジェクトなら、Unity に読み込ませる（写しただけでは Unity は気づかない）。
+ * 積んだジョブの id（開いていないプロジェクトなら null。次に Unity で開いたときに読み込まれる）
+ */
+async function refreshIfCurrent(root: string, placedRel: string): Promise<string | null> {
+  let current: string;
+  try {
+    current = requireCurrentProjectPath();
+  } catch {
+    return null;
+  }
+  if (path.resolve(current) !== path.resolve(root)) return null;
+  const job = await unityQueue.add("asset-refresh", {
+    name: "asset-refresh" as never,
+    scripts: containsScripts(path.join(root, placedRel)),
+  } as never);
+  return String(job.id);
+}
 
 /** 落としたものを、プロジェクトに写さずに開いているプロジェクトへ取り込む（zip なら中の .unitypackage をすべて） */
 browserRouter.post("/files/import", async (c) => {

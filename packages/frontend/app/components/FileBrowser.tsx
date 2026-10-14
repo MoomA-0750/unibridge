@@ -6,8 +6,11 @@ import {
   fetchFileList,
   fileDownloadUrl,
   submitAssetDuplicateJob,
+  placeDownload,
+  copyProjectFile,
 } from "@/lib/api";
-import { awaitJobResult } from "@/lib/jobs";
+import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
+import { toast } from "@/lib/toast";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
 import { uploadFile } from "@/lib/upload";
 import type { FileEntry } from "@/lib/types";
@@ -18,7 +21,7 @@ import { useOptionalHierarchy } from "../context/HierarchyContext";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { FileIcon } from "./FileIcon";
-import { startAssetDrag, type DraggedAsset } from "@/lib/asset-drag";
+import { startAssetDrag, useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
 import { PackageImportDialog } from "./PackageImportDialog";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
@@ -103,6 +106,8 @@ function FolderTree({
             <div
               className={d.path === current ? styles.folderTreeRowOn : styles.folderTreeRow}
               style={{ paddingLeft: 4 + depth * 12 }}
+              {...FOLDER_DROP}
+              data-drop-dir={d.path}
             >
               <button type="button" className={styles.folderTreeArrow} onClick={() => onToggle(d.path)} aria-label={d.name}>
                 <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
@@ -129,10 +134,13 @@ function FolderTree({
   );
 }
 
+/** フォルダに付ける受け口の印（落としたもの・ほかのプロジェクトのものを、そのフォルダへ追加する） */
+const FOLDER_DROP = { "data-asset-drop": "", "data-asset-from": "download,project" } as const;
+
 /** Hierarchy・Inspector へ運べるもの（Assets の下のファイル）。それ以外は null */
 function draggableAsset(entry: FileEntry): DraggedAsset | null {
   return entry.type === "file" && entry.path.startsWith("Assets/") && !entry.name.endsWith(".meta")
-    ? { path: entry.path, name: entry.name }
+    ? { path: entry.path, name: entry.name, from: "asset" }
     : null;
 }
 
@@ -159,6 +167,7 @@ function IconTile({
       className={selected ? styles.iconTileOn : styles.iconTile}
       style={{ width: size + 16 }}
       title={entry.name}
+      {...(entry.type === "directory" ? { ...FOLDER_DROP, "data-drop-dir": entry.path } : {})}
       onContextMenu={trigger.onContextMenu}
       onPointerDown={(e) => {
         trigger.onPointerDown(e);
@@ -224,6 +233,8 @@ export function FileBrowser({
   const [importDone, setImportDone] = useState<string | null>(null);
   /** 取り込む画面を出しているもの */
   const [importTarget, setImportTarget] = useState<FileEntry | null>(null);
+  /** ファイルパネルから落とされた .unitypackage・zip（落としたもの） */
+  const [importDownloadTarget, setImportDownloadTarget] = useState<{ path: string; name: string } | null>(null);
 
   // --- 表示（リスト / アイコン）とアイコンの大きさ。ブラウザに覚えさせる -----------------
   const [view, setViewState] = useState<ViewMode>("list");
@@ -446,6 +457,42 @@ export function FileBrowser({
     }
   };
 
+  /**
+   * ファイルパネルから落とされた（落としたもの・ほかのプロジェクトのもの）。落としたフォルダへ写し、
+   * Unity に読み込ませる。.unitypackage・zip（落としたもの）は取り込む画面を出す（Unity と同じ）
+   */
+  const dropRef = useAssetDropTarget<HTMLDivElement>((d, target) => {
+    const dest = target.closest("[data-drop-dir]")?.getAttribute("data-drop-dir") ?? currentPath;
+    const { asset } = d;
+    if (asset.from === "download" && /\.(unitypackage|zip)$/i.test(asset.name)) {
+      setImportDownloadTarget({ path: asset.path, name: asset.name });
+      return;
+    }
+    void (async () => {
+      setImporting(t("files.adding", { name: asset.name }));
+      setError(null);
+      setImportFailure(null);
+      setImportDone(null);
+      try {
+        const res =
+          asset.from === "download"
+            ? await placeDownload(asset.path, { project: projectId, dest })
+            : await copyProjectFile(asset.project ?? "", asset.path, { project: projectId, dest });
+        await load(currentPath);
+        if (res.refreshJob) {
+          setImporting(t("files.refreshing", { name: asset.name }));
+          await awaitJobDone(res.refreshJob, "files.refresh_failed");
+        }
+        notifyAssetsChanged();
+        toast(t("files.added", { name: asset.name, path: res.path }));
+      } catch (e) {
+        setError(e);
+      } finally {
+        setImporting(null);
+      }
+    })();
+  });
+
   // .meta は出さない（Unity が1ファイルごとに作る管理用のファイルで、全部並ぶと一覧が倍になる）
   const shown = entries?.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))) ?? null;
 
@@ -498,7 +545,11 @@ export function FileBrowser({
       {shown && shown.length > 0 && view === "list" && (
         <ul className={styles.fileList}>
           {shown.map((entry) => (
-            <li key={entry.path} className={entry.path === selected ? styles.fileRowOn : styles.fileRow}>
+            <li
+              key={entry.path}
+              className={entry.path === selected ? styles.fileRowOn : styles.fileRow}
+              {...(entry.type === "directory" ? { ...FOLDER_DROP, "data-drop-dir": entry.path } : {})}
+            >
               <button
                 type="button"
                 className={styles.fileRowButton}
@@ -547,7 +598,24 @@ export function FileBrowser({
   );
 
   return (
-    <div className={styles.fileBrowser} ref={rootRef}>
+    <div
+      className={styles.fileBrowser}
+      ref={(el) => {
+        rootRef.current = el;
+        dropRef(el);
+      }}
+      {...FOLDER_DROP}
+      data-drop-dir={currentPath}
+    >
+      {importDownloadTarget && (
+        <PackageImportDialog
+          source="download"
+          path={importDownloadTarget.path}
+          name={importDownloadTarget.name}
+          onClose={() => setImportDownloadTarget(null)}
+          onImported={() => void load(currentPath)}
+        />
+      )}
       {importTarget && (
         <PackageImportDialog
           source="project"

@@ -211,6 +211,39 @@ export async function placeInProject(rel: string, projectRoot: string, dest = ""
   return path.relative(projectRoot, out).replace(/\\/g, "/");
 }
 
+/** 写したものにスクリプト（コンパイルが要るもの）が入っているか */
+export function containsScripts(abs: string): boolean {
+  const SCRIPT = /\.(cs|dll|asmdef|asmref)$/i;
+  try {
+    const st = fs.statSync(abs);
+    if (!st.isDirectory()) return SCRIPT.test(abs);
+    for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+      if (containsScripts(path.join(abs, e.name))) return true;
+    }
+  } catch {
+    // 読めないものは無いものとする
+  }
+  return false;
+}
+
+/**
+ * ほかのプロジェクトのファイルかフォルダを、プロジェクトの中のフォルダ（dest）へ写す（同名があれば番号を付ける）。
+ * Unity のアセットは .meta も一緒に写す（GUID と設定を保つ。Unity の書き出しと同じ）
+ */
+export async function copyBetweenProjects(fromRoot: string, rel: string, toRoot: string, dest: string): Promise<string> {
+  const src = resolveInProject(fromRoot, rel);
+  if (!fs.existsSync(src) || src === path.resolve(fromRoot)) throw new DownloadPathError(rel);
+  const dir = resolveInProject(toRoot, dest);
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new DownloadPathError(dest);
+  const ext = fs.statSync(src).isDirectory() ? "" : path.extname(src);
+  const stem = path.basename(src, ext);
+  let out = path.join(dir, path.basename(src));
+  for (let i = 1; fs.existsSync(out); i++) out = path.join(dir, `${stem} (${i})${ext}`);
+  await fs.promises.cp(src, out, { recursive: true });
+  if (fs.existsSync(src + ".meta")) await fs.promises.copyFile(src + ".meta", out + ".meta");
+  return path.relative(toRoot, out).replace(/\\/g, "/");
+}
+
 export async function removeDownload(rel: string): Promise<void> {
   const abs = resolveDownload(rel);
   if (abs === path.resolve(downloadsDir())) throw new DownloadPathError(rel);

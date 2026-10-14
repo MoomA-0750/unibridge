@@ -1673,9 +1673,21 @@ export function extractDownload(path: string): Promise<{ ok: boolean; path: stri
 export function placeDownload(
   path: string,
   to?: { project: string; dest: string },
-): Promise<{ ok: boolean; path: string }> {
+): Promise<{ ok: boolean; path: string; refreshJob?: string | null }> {
   // to を省くと、開いているプロジェクトの直下に置く
   return request("/api/browser/files/place", { method: "POST", body: JSON.stringify({ path, ...to }) });
+}
+
+/**
+ * ほかのプロジェクトのファイル・フォルダを、プロジェクトの中のフォルダへ写す（.meta も一緒に）。
+ * 写した先が開いているプロジェクトなら、Unity に読み込ませるジョブ（refreshJob）が積まれる
+ */
+export function copyProjectFile(
+  from: string,
+  path: string,
+  to: { project?: string; dest: string },
+): Promise<{ ok: boolean; path: string; refreshJob?: string | null }> {
+  return request("/api/browser/project-files/copy", { method: "POST", body: JSON.stringify({ from, path, ...to }) });
 }
 
 /** 落としたものを、プロジェクトに写さずに開いているプロジェクトへ取り込む（zip なら中の .unitypackage をすべて） */

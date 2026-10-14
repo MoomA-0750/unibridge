@@ -15,6 +15,7 @@ import {
   type BrowserInputEvent,
 } from "@/lib/api";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
+import { awaitJobDone } from "@/lib/jobs";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -421,6 +422,10 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
     setNotice(null);
     try {
       const placed = await placeDownload(d.name);
+      if (placed.refreshJob) {
+        setNotice(t("files.refreshing", { name: d.name }));
+        await awaitJobDone(placed.refreshJob, "files.refresh_failed");
+      }
       setNotice(t("browser.placed", { name: d.name, path: placed.path }));
       notifyAssetsChanged();
     } catch (e) {

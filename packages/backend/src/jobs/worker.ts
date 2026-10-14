@@ -368,6 +368,7 @@ export function startWorker() {
                 // AssetDatabase.Refresh() がドメインリロードを起こし、常駐の
                 // 待ち受けが飛ぶため、この処理だけは毎回起動し直す
                 requiresFreshDomain: true,
+                saveDirtyScenesFirst: true,
               },
               onLog
             );
@@ -391,6 +392,8 @@ export function startWorker() {
                 {
                   executeMethod: "UnibridgeTools.ImportPackage",
                   extraArgs: ["-packagePath", job.data.packagePath],
+                  // 常駐を止めて起動し直すので、未保存のシーンは先に保存する（黙って捨てていた）
+                  saveDirtyScenesFirst: true,
                   // 理由は fbx-import と同じ（AssetDatabase.Refresh() による
                   // ドメインリロードで常駐の待ち受けが飛ぶ）
                   requiresFreshDomain: true,
@@ -420,6 +423,18 @@ export function startWorker() {
               {
                 executeMethod: "UnibridgeTools.SaveOpenScene",
                 extraArgs: ["-scenePath", job.data.scenePath],
+              },
+              onLog
+            );
+            break;
+
+          case "asset-refresh":
+            await runUnityJob(
+              {
+                executeMethod: "UnibridgeTools.RefreshAssets",
+                // スクリプトを含むとコンパイルとドメインリロードが起き、常駐の待ち受けが飛ぶ。そのときだけ起動し直す
+                requiresFreshDomain: job.data.scripts === true,
+                saveDirtyScenesFirst: true,
               },
               onLog
             );

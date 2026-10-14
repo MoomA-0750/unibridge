@@ -3969,6 +3969,27 @@ public static partial class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // 外から写したファイル（ファイルパネルからの追加など）を Unity に読み込ませる。
+    // 呼び出し: -executeMethod UnibridgeTools.RefreshAssets
+    // スクリプトを含まなければ、常駐のまま呼んでもドメインリロードは起きない
+    // -------------------------------------------------------------------------
+    public static void RefreshAssets()
+    {
+        try
+        {
+            AssetDatabase.Refresh();
+            Debug.Log("[UnibridgeTools] Assets refreshed");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] RefreshAssets failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // -------------------------------------------------------------------------
     // Scene ビルド & 保存
     // 呼び出し: -executeMethod UnibridgeTools.BuildScene -scenePath Assets/Scenes/Main.unity
     // -------------------------------------------------------------------------
@@ -5550,6 +5571,8 @@ public static partial class UnibridgeTools
             case "AddComponentToGameObject":     return AddComponentToGameObject;
             case "RemoveComponentFromGameObject": return RemoveComponentFromGameObject;
             case "ListMenuItems":                return ListMenuItems;
+            // 外から写したファイルを読み込ませる。スクリプトを含むときは backend が起動し直す方で呼ぶ
+            case "RefreshAssets":                return RefreshAssets;
             case "RunMenuItem":                  return RunMenuItem;
             // L3: EditorWindow を開く・撮る・押す（GUIモードの常駐でのみ意味がある。
             // batchmodeでは各メソッドが自分で断る）

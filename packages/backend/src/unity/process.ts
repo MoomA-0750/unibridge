@@ -14,6 +14,7 @@ import {
   isDaemonRunning,
   runViaDaemon,
   stopUnityDaemon,
+  stopUnityDaemonSaving,
 } from "./daemon.js";
 
 // 従来ここに定義していたが、常駐の起動失敗時にも使うため log.ts へ移した。
@@ -64,6 +65,12 @@ export type UnityJobOptions = {
    * 常駐が知らないままになるため、素直に起動し直す方が確実。
    */
   requiresFreshDomain?: boolean;
+  /**
+   * requiresFreshDomain で常駐を止める前に、未保存のシーンを保存する（保存の前に操作履歴へ控えを取る）。
+   * ★取り込み（unitypackage・fbx）は常駐を止めて起動し直すので、付けないと未保存のシーンの変更を
+   *   黙って捨てていた。プロジェクトのシーンを外から書き換える処理（git など）には付けない
+   */
+  saveDirtyScenesFirst?: boolean;
   /**
    * true の場合、batchmodeではなくGUIモード（Xvfb上の本物のエディタ）で起動する。
    *
@@ -225,7 +232,8 @@ export async function runUnityJob(
   const run = (async () => {
     // 常駐を使っている最中の呼び出しが終わるのを待つ（新しい呼び出しは freshRun で止まる）
     while (daemonCalls.size > 0) await Promise.allSettled([...daemonCalls]);
-    await stopUnityDaemon("Unityを起動し直す処理を実行するため");
+    if (options.saveDirtyScenesFirst) await stopUnityDaemonSaving("Unityを起動し直す処理を実行するため", onLog);
+    else await stopUnityDaemon("Unityを起動し直す処理を実行するため");
     return await runUnitySpawn(options, projectPath, onLog);
   })();
   freshRun = run;
