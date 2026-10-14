@@ -39,10 +39,17 @@ export function jobFailureError(reason: string | undefined, failKey: MessageKey)
 //   取りこぼしも埋める必要があるので実装は別のまま、考え方だけ揃えてある。
 // ---------------------------------------------------------------------------
 
-/** 状態を見に行く間隔。SSEが正常なら決着はそちらでつくので、短くしなくてよい */
+/** 状態を見に行く間隔（長く走っているジョブ） */
 const POLL_INTERVAL_MS = 700;
-/** 投入した直後は早めに見る（短いジョブは数百ミリ秒で終わる） */
-const FIRST_POLL_MS = 300;
+/**
+ * 投入した直後は細かく見る。★常駐の Unity なら取り出し・書き込みは 50ms 前後で終わるのに、
+ * 300ms 待ってから見に行っていたので、1回の操作が「書く → 木 → Inspector」で 1 秒近くかかっていた
+ */
+const FAST_POLL_MS = 30;
+/** 細かく見るのはここまで（そのあとは間を広げる） */
+const FAST_POLL_FOR_MS = 1500;
+const MID_POLL_MS = 150;
+const MID_POLL_FOR_MS = 5000;
 
 /**
  * 何回続けて状態を読めなければ諦めるか。
@@ -103,8 +110,13 @@ function watchJob<T>(jobId: string, failKey: MessageKey): Promise<T | null> {
   //   なった（Unity がダイアログで止まってジョブが進まないとき、iPad で画面ごと止まった）。
   //   短い問い合わせを繰り返す。最初は早めに見て、あとは間を空ける
   return new Promise<T | null>((resolve, reject) => {
-    let unreadable = 0;
-    let tries = 0;
+    /** 続けて読めなくなった時刻（読めたら null に戻す） */
+    let unreadableSince: number | null = null;
+    const started = Date.now();
+    const nextDelay = () => {
+      const elapsed = Date.now() - started;
+      return elapsed < FAST_POLL_FOR_MS ? FAST_POLL_MS : elapsed < MID_POLL_FOR_MS ? MID_POLL_MS : POLL_INTERVAL_MS;
+    };
     const tick = async () => {
       const snapshot = await readJob(jobId);
       if (snapshot.kind === "done") {
@@ -119,19 +131,18 @@ function watchJob<T>(jobId: string, failKey: MessageKey): Promise<T | null> {
         return;
       }
       if (snapshot.kind === "unreadable") {
-        unreadable += 1;
+        unreadableSince ??= Date.now();
         // ★諦めるときも**失敗とは言わない**（押し直すと二重に適用されるため）
-        if (unreadable * POLL_INTERVAL_MS >= MAX_UNREADABLE_MS) {
+        if (Date.now() - unreadableSince >= MAX_UNREADABLE_MS) {
           reject(new UiError("job.lost_track"));
           return;
         }
       } else {
-        unreadable = 0;
+        unreadableSince = null;
       }
-      tries += 1;
-      window.setTimeout(() => void tick(), tries < 5 ? FIRST_POLL_MS : POLL_INTERVAL_MS);
+      window.setTimeout(() => void tick(), nextDelay());
     };
-    window.setTimeout(() => void tick(), FIRST_POLL_MS);
+    window.setTimeout(() => void tick(), FAST_POLL_MS);
   });
 }
 

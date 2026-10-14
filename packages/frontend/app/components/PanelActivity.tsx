@@ -37,7 +37,13 @@ export function PanelActivity({
   running,
   runningLabel,
   failure,
+  overlay = false,
 }: {
+  /**
+   * 動いている間の表示を、場所を取らずに下のものへ重ねる（一覧の上に乗せる）。
+   * ★場所を取ると、出るたびに一覧が一瞬下がり、続けて押すときに煩わしかった
+   */
+  overlay?: boolean;
   running: boolean;
   /** 何をしているのか。「実行中…」だけだと何を待てばいいのか分からない */
   runningLabel?: string;
@@ -45,6 +51,18 @@ export function PanelActivity({
   failure?: string | null;
 }) {
   const t = useT();
+  if (overlay && !failure) {
+    // 動いていなくても枠は置いておく（出たり消えたりで並びの隙間が変わらないように）
+    return (
+      <div className={styles.panelActivityOverlay}>
+        {running && (
+          <p className={styles.panelActivityOverlayText} role="status">
+            {runningLabel ?? t("activity.running")}
+          </p>
+        )}
+      </div>
+    );
+  }
   if (!running && !failure) return null;
 
   return (

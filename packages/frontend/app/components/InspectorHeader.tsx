@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { InspectorResponse, PropertyEdit, PropertyEntry } from "@/lib/types";
+import type { GameObjectNode, InspectorResponse, PropertyEdit, PropertyEntry } from "@/lib/types";
 import { submitApplyEditJob } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import { notifyUnityContentChanged } from "@/lib/events";
@@ -67,6 +67,51 @@ const AXES = ["X", "Y", "Z"] as const;
 /** 自前で描けるか（GameObject の見出しがあり、先頭が素の Transform のとき。RectTransform は Unity に任せる） */
 export function canDrawInspectorHeader(detail: InspectorResponse | null): boolean {
   return !!detail?.gameObject && detail.components[0]?.typeId === TRANSFORM_TYPE_ID;
+}
+
+/**
+ * 選び直した直後、Unity から中身が届くまでの仮の中身（ツリーが持っている名前・有効・Transform から作る）。
+ * 書けないものとして出す（タグ・レイヤーは空）。★これが無いと、届くまでの間は見出しを
+ * Unity の描画に戻すしかなく、選び直すたびに Inspector がちらついた。
+ * RectTransform などツリーだけでは形が決まらないものは null（Unity の描画のまま）
+ */
+export function placeholderInspectorDetail(node: GameObjectNode): InspectorResponse | null {
+  if (node.components[0] !== "Transform") return null;
+  const entry = (path: string, type: string, value: string): PropertyEntry => ({
+    name: path,
+    value,
+    editValue: value,
+    path,
+    type,
+    editable: false,
+    options: [],
+  });
+  const vec = (v: [number, number, number]) => v.join(",");
+  return {
+    id: node.id,
+    name: node.name,
+    gameObject: {
+      type: "GameObject",
+      typeId: GAMEOBJECT_TYPE_ID,
+      properties: [
+        entry("m_IsActive", "Boolean", node.active ? "True" : "False"),
+        entry("m_Name", "String", node.name),
+        entry("m_TagString", "Enum", ""),
+        entry("m_Layer", "Enum", ""),
+      ],
+    },
+    components: [
+      {
+        type: "Transform",
+        typeId: TRANSFORM_TYPE_ID,
+        properties: [
+          entry("m_LocalPosition", "Vector3", vec(node.position)),
+          entry("m_LocalRotation", "Quaternion", vec(node.rotation)),
+          entry("m_LocalScale", "Vector3", vec(node.scale)),
+        ],
+      },
+    ],
+  };
 }
 
 function prop(list: PropertyEntry[] | undefined, path: string): PropertyEntry | undefined {

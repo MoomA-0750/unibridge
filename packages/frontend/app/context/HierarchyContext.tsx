@@ -29,7 +29,7 @@ import {
 } from "@/lib/api";
 import { pathTo } from "@/lib/gizmo-math";
 import { ASSETS_CHANGED_EVENT } from "@/lib/assets-changed";
-import { onUnityContentChanged } from "@/lib/events";
+import { notifyUnityContentChanged, onUnityContentChanged } from "@/lib/events";
 import type {
   GameObjectNode,
   HierarchyResponse,
@@ -364,7 +364,11 @@ function useHierarchyState() {
     }
   };
 
-  const refresh = async () => {
+  /**
+   * ツリーを Unity から取り直す。`quiet` なら「取得中」を出さない（書いたあとの読み直しなど、
+   * 押した人が待つものではない取り直し。★出すと一覧が一瞬下がり、続けて押すときに邪魔だった）
+   */
+  const refresh = async (quiet = false) => {
     // 取得元が変わったかを見るために、取り直す前の値を控えておく
     const prevScene = dumpedScenePath;
     const prevPrefab = dumpedPrefabPath;
@@ -373,7 +377,7 @@ function useHierarchyState() {
     void loadScenes();
     void loadPrefabs();
 
-    setRunning(true);
+    if (!quiet) setRunning(true);
     setError(null);
 
     try {
@@ -405,10 +409,20 @@ function useHierarchyState() {
     } catch (e) {
       setError(e);
     } finally {
-      setRunning(false);
+      if (!quiet) setRunning(false);
     }
   };
 
+  /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
+  const runInspectorDump = async (targetId: string) => {
+    const job = await submitInspectorDumpJob(
+      targetId,
+      dumpedScenePath ?? undefined,
+      dumpedPrefabPath ?? undefined,
+    );
+    await awaitJobDone(job.id, "hierarchy.job.inspector_failed");
+    setInspectorDetail(await fetchInspector());
+  };
   /**
    * Unityの中身がこちらの知らないところで変わった後に、ツリーと**選択中の
    * Inspectorの両方**を取り直す（メニュー実行の後に使う）。
@@ -424,14 +438,21 @@ function useHierarchyState() {
     //   親からの名前の並びで探し直す。それでも無ければ選択を外す（古い id のまま残すと、
     //   Inspector がそれを差して「見つかりません」になり続けた）
     const keepPath = keepId && roots ? pathTo(roots, keepId)?.map((n) => n.name) ?? null : null;
-    await refresh();
+    await refresh(true);
     // 保存した直後は編集を捨て終えているが、このクロージャの pendingEdits は古い
     if (!keepId || (!afterSave && pendingEdits.size > 0)) return;
     try {
       const tree = await fetchHierarchy();
-      const node =
-        findNodeById(tree.roots, keepId) ?? (keepPath ? findNodeByNamePath(tree.roots, keepPath) : null);
-      if (node) await selectNode(node);
+      const sameId = findNodeById(tree.roots, keepId);
+      const node = sameId ?? (keepPath ? findNodeByNamePath(tree.roots, keepPath) : null);
+      if (sameId) {
+        // ★同じ物なら選び直さない。選び直すと Inspector がいったん空になり、Unity の描画に
+        //   戻ってから自前の見出しが出直すので、取り直すたびに画面がちらついた。
+        //   今の中身を出したまま、届いたら差し替える
+        setSelectedNode(sameId);
+        if (afterSave) setPendingEdits(new Map());
+        await runInspectorDump(sameId.id);
+      } else if (node) await selectNode(node);
       else clearSelection();
     } catch {
       // ツリーが読めなければ refresh 側がエラーを出している
@@ -439,63 +460,84 @@ function useHierarchyState() {
   };
 
   // --- ツリーの行で有効/無効を切り替える ------------------------------------
-  /** 切り替え中の行（同時に1つ。ジョブは直列なので並べても速くならない） */
-  const [togglingActiveId, setTogglingActiveId] = useState<string | null>(null);
+  /** 書き込み待ちの切り替え（行の id → 押した後の値）。ツリーの表示はこちらを優先する */
+  const [activeOverrides, setActiveOverrides] = useState<Map<string, boolean>>(new Map());
   const [toggleActiveError, setToggleActiveError] = useState<unknown>(null);
+  /** 書き込みは1件ずつ順に（ジョブは直列なので並べても速くならない）。押すのは待たせない */
+  const toggleChainRef = useRef<Promise<void>>(Promise.resolve());
+  const togglePendingRef = useRef(0);
+  /** 最新の取り直しを呼ぶ（チェーンの中では古いクロージャになるため） */
+  const afterToggleRef = useRef<() => Promise<void>>(async () => {});
+  /** 選んでいる物を切り替えたら、Unity の Inspector の絵も撮り直させる */
+  const selectedIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedIdRef.current = selectedNode?.id ?? null;
+  });
+
+  /** ツリーに、書き込み待ちの切り替えを重ねた値（行のチェックはこちらを見る） */
+  const isActiveShown = (node: GameObjectNode) => activeOverrides.get(node.id) ?? node.active;
 
   /**
    * 行のチェックで GameObject の有効/無効を切り替えて保存する。
    *
-   * 改変では元の服を何点も隠す（Plum なら8点）。Inspector で「選ぶ → 外す → 保存」を
-   * 1点ずつやると3手ずつかかっていた。Unity の Hierarchy と同じく行で1手にする。
+   * 改変では元の服を何点も隠す（Plum なら8点）。Unity の Hierarchy と同じく行で1手にする。
    * 書く経路は Inspector と同じ（componentIndex -1 の m_IsActive）。
+   * ★押したらその場でチェックを変え、書き込みと読み直しは裏で順に行う。続けて押しても待たせない
+   *   （1件ごとに約 0.5 秒待たされ、そのたびに「取得中」で一覧が下がっていた）。
+   *   失敗したら Unity から読み直した値に戻る
    * **未保存の編集があれば切り替えない**（取り直しで編集が消える）
    */
   const toggleActive = async (node: GameObjectNode) => {
-    if (togglingActiveId) return;
     if (pendingEdits.size > 0) {
       setToggleActiveError(new UiError("hierarchy.unsaved.add", { count: pendingEdits.size }));
       return;
     }
-    setTogglingActiveId(node.id);
+    const next = !(activeOverrides.get(node.id) ?? node.active);
+    setActiveOverrides((prev) => new Map(prev).set(node.id, next));
     setToggleActiveError(null);
-    try {
-      const job = await submitApplyEditJob(
-        node.id,
-        [
-          {
-            componentIndex: -1,
-            expectedTypeId: GAMEOBJECT_TYPE_ID,
-            path: "m_IsActive",
-            type: "Boolean",
-            value: String(!node.active),
-          },
-        ],
-        dumpedScenePath ?? undefined,
-        dumpedPrefabPath ?? undefined,
-        t(node.active ? "hierarchy.active.job_off" : "hierarchy.active.job_on", { name: node.name }),
-      );
-      await awaitJobDone(job.id, "hierarchy.job.save_failed");
-      await refreshKeepingSelection(true);
-      requestRecapture(dumpedScenePath || undefined);
-    } catch (e) {
-      setToggleActiveError(e);
-    } finally {
-      setTogglingActiveId(null);
-      bumpHistory();
-    }
+    togglePendingRef.current += 1;
+    const scenePath = dumpedScenePath ?? undefined;
+    const prefabPath = dumpedPrefabPath ?? undefined;
+    const label = t(next ? "hierarchy.active.job_on" : "hierarchy.active.job_off", { name: node.name });
+    toggleChainRef.current = toggleChainRef.current.then(async () => {
+      try {
+        const job = await submitApplyEditJob(
+          node.id,
+          [
+            {
+              componentIndex: -1,
+              expectedTypeId: GAMEOBJECT_TYPE_ID,
+              path: "m_IsActive",
+              type: "Boolean",
+              value: next ? "True" : "False",
+            },
+          ],
+          scenePath,
+          prefabPath,
+          label,
+        );
+        await awaitJobDone(job.id, "hierarchy.job.save_failed");
+        if (selectedIdRef.current === node.id) notifyUnityContentChanged();
+      } catch (e) {
+        setToggleActiveError(e);
+      } finally {
+        bumpHistory();
+        togglePendingRef.current -= 1;
+        // 続けて押している間は読み直さない（最後の1件のあとにまとめて）
+        if (togglePendingRef.current === 0) {
+          try {
+            await afterToggleRef.current();
+          } finally {
+            // 読み直した木が正しい値を持っている（失敗したものは元に戻る）
+            if (togglePendingRef.current === 0) setActiveOverrides(new Map());
+          }
+        }
+      }
+    });
+    await toggleChainRef.current;
   };
 
-  /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
-  const runInspectorDump = async (targetId: string) => {
-    const job = await submitInspectorDumpJob(
-      targetId,
-      dumpedScenePath ?? undefined,
-      dumpedPrefabPath ?? undefined,
-    );
-    await awaitJobDone(job.id, "hierarchy.job.inspector_failed");
-    setInspectorDetail(await fetchInspector());
-  };
+
 
   // ---------------------------------------------------------------------
   // コンポーネント（L1）
@@ -1193,6 +1235,12 @@ function useHierarchyState() {
   useEffect(() => {
     refreshAfterWindowRef.current = refreshKeepingSelection;
   });
+  useEffect(() => {
+    afterToggleRef.current = async () => {
+      await refreshKeepingSelection(true);
+      requestRecapture(dumpedScenePath || undefined);
+    };
+  });
   const busyForWindowRef = useRef(false);
   useEffect(() => {
     busyForWindowRef.current = running || pendingEdits.size > 0;
@@ -1401,7 +1449,7 @@ function useHierarchyState() {
     selectionKind,
     selectAsset,
     toggleActive,
-    togglingActiveId,
+    isActiveShown,
     toggleActiveError,
     selectNode,
     deselectForRootAdd,

@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
 import { notifyUnityWindowChanged, onUnityContentChanged } from "@/lib/events";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
-import { InspectorHeader, canDrawInspectorHeader } from "./InspectorHeader";
+import { InspectorHeader, canDrawInspectorHeader, placeholderInspectorDetail } from "./InspectorHeader";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -58,6 +58,11 @@ export function UnityInspectorPanel() {
   if (!locked && (shown.id !== following.id || shown.asset !== following.asset)) setShown(following);
   const targetId = shown.id;
   const targetAsset = shown.asset;
+  // 毎回作り直すと、見出しが「別の中身になった」とみなして打ちかけを捨て続ける
+  const placeholder = useMemo(
+    () => (selectedNode ? placeholderInspectorDetail(selectedNode) : null),
+    [selectedNode],
+  );
   const [windowId, setWindowId] = useState<number | null>(null);
   /** 窓を開き直した回数（窓が無くなったら増やして開き直す） */
   const [attempt, setAttempt] = useState(0);
@@ -147,12 +152,12 @@ export function UnityInspectorPanel() {
   }
   // 自前の見出しは、Unity の窓と同じ物の取り出しが届いているときだけ（南京錠で別の物を
   // 見ている間・アセット・RectTransform は全部 Unity の描画）
+  // ★選び直した直後（中身がまだ届いていない）は、ツリーから作った仮の中身で同じ形に出しておく。
+  //   Unity の描画に戻すと、届いたときに見出しが入れ替わって画面がちらついた
+  const headerDetail =
+    inspectorDetail?.id === targetId ? inspectorDetail : selectedNode?.id === targetId ? placeholder : null;
   const ownHeader =
-    !unityView &&
-    !targetAsset &&
-    !!targetId &&
-    inspectorDetail?.id === targetId &&
-    canDrawInspectorHeader(inspectorDetail);
+    !unityView && !targetAsset && !!targetId && !!headerDetail && canDrawInspectorHeader(headerDetail);
   return (
     <EditorWindowsPanel
       key={windowId}
@@ -173,8 +178,8 @@ export function UnityInspectorPanel() {
         </>
       }
       aboveWindow={
-        ownHeader && inspectorDetail
-          ? (unity) => <InspectorHeader detail={inspectorDetail} unity={unity} />
+        ownHeader && headerDetail
+          ? (unity) => <InspectorHeader detail={headerDetail} unity={unity} />
           : undefined
       }
       clipHeader={ownHeader}

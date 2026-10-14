@@ -136,7 +136,7 @@ function TreeRow({
   onToggle,
   onFocus,
   onToggleActive,
-  togglingActive,
+  active,
   onMenu,
 }: {
   /** 右クリック・長押しでメニューを出す（Unity と同じく、その行を選んでから） */
@@ -151,8 +151,8 @@ function TreeRow({
   onFocus: (id: string) => void;
   /** 有効/無効の切り替え。Prefabモードでもシーンでも同じ */
   onToggleActive: (node: GameObjectNode) => void;
-  /** 何かの行を切り替え中（その間は全部の行で押せない） */
-  togglingActive: boolean;
+  /** 有効か（書き込み待ちの切り替えを含む） */
+  active: boolean;
 }) {
   const { node, depth } = row;
   const hasChildren = node.children.length > 0;
@@ -197,8 +197,7 @@ function TreeRow({
         <input
           type="checkbox"
           className={styles.hierarchyActiveCheck}
-          checked={node.active}
-          disabled={togglingActive}
+          checked={active}
           tabIndex={-1}
           aria-label={node.name}
           onChange={() => onToggleActive(node)}
@@ -210,9 +209,7 @@ function TreeRow({
           type="button"
           data-node-id={node.id}
           tabIndex={tabbable ? 0 : -1}
-          className={
-            node.active ? styles.hierarchyName : styles.hierarchyNameInactive
-          }
+          className={active ? styles.hierarchyName : styles.hierarchyNameInactive}
           title={node.components.join(", ")}
           onClick={() => {
             // 長押しでメニューを開いたあと、指を離したときの押下は選択として数えない
@@ -285,7 +282,7 @@ export function HierarchyPanel() {
     dumpedPrefabPath,
     selectedNode,
     toggleActive,
-    togglingActiveId,
+    isActiveShown,
     toggleActiveError,
     selectNode, 
     isExpanded,
@@ -538,8 +535,7 @@ export function HierarchyPanel() {
       },
       {
         key: "row/active",
-        label: node.active ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
-        disabled: togglingActiveId !== null,
+        label: isActiveShown(node) ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
         onSelect: () => void toggleActive(node),
       },
       {
@@ -634,7 +630,7 @@ export function HierarchyPanel() {
       {sceneCreateNotice && <p className={styles.structuralAddNotice}>{sceneCreateNotice}</p>}
       {sceneCreateError ? <ErrorNotice error={sceneCreateError} /> : null}
       {error ? <ErrorNotice error={error} onRetry={() => void refresh()} /> : null}
-      <PanelActivity running={running || adding || deleting} runningLabel={t("hierarchy.fetching")} />
+      <PanelActivity overlay running={running || adding || deleting} runningLabel={t("hierarchy.fetching")} />
       {deleteNotice && <p className={styles.structuralAddNotice}>{deleteNotice}</p>}
       {deleteError ? <ErrorNotice error={deleteError} /> : null}
       {deleteBlockReason && (
@@ -693,7 +689,7 @@ export function HierarchyPanel() {
               onToggle={setExpanded}
               onFocus={setFocusedId}
               onToggleActive={(n) => void toggleActive(n)}
-              togglingActive={togglingActiveId !== null}
+              active={isActiveShown(row.node)}
               onMenu={(n, x, y) => {
                 // Unity と同じく、右クリックした行を選んでからメニューを出す
                 if (selectedNode?.id !== n.id) void selectNode(n);

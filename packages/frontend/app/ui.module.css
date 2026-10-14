@@ -1696,6 +1696,30 @@
   font-size: 13px;
 }
 
+/* 場所を取らずに一覧の上へ重ねる「取得中」（PanelActivity の overlay） */
+.panelActivityOverlay {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 5;
+  overflow: visible;
+}
+
+.panelActivityOverlayText {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .error {
   background: var(--danger-bg);
   border: 1px solid var(--danger);
