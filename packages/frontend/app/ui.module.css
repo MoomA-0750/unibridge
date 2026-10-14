@@ -736,6 +736,30 @@
   border-radius: var(--radius);
 }
 
+/* リスト表示の小さなサムネイル（Unity の Project と同じ） */
+.fileRowThumb {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  object-fit: contain;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+
+/* Project の行: 絵と名前を横に並べ、名前だけを … で切る */
+.fileRowInner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fileRowName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fileRow:hover {
   background: var(--raised);
 }

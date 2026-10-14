@@ -188,12 +188,20 @@ function RenameInput({ name, onCommit, onCancel }: { name: string; onCommit: (v:
   );
 }
 
+/** リスト表示の行の頭の絵（サムネイルがあれば小さく、無ければ種類の目印） */
+function RowIcon({ entry, thumbnail }: { entry: FileEntry; thumbnail: string | null }) {
+  if (!thumbnail) return <FileIcon entry={entry} />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={styles.fileRowThumb} src={thumbnail} alt="" draggable={false} loading="lazy" />;
+}
+
 /** 一覧表示の1行（右クリック・長押しで操作のメニュー） */
 function FileRow({
   entry,
   selected,
   renaming,
   drag,
+  thumbnail,
   onActivate,
   onMenu,
   onRename,
@@ -203,6 +211,8 @@ function FileRow({
   entry: FileEntry;
   selected: boolean;
   renaming: boolean;
+  /** 小さなサムネイル（Unity の Project のリスト表示と同じ）。無ければ種類の目印 */
+  thumbnail: string | null;
   /** 運ぶもの（選んでいる物をまとめて運ぶ） */
   drag: DraggedAsset | null;
   onActivate: (mods: ClickMods) => void;
@@ -223,13 +233,14 @@ function FileRow({
       onPointerCancel={trigger.onPointerCancel}
     >
       {renaming ? (
-        <span className={styles.fileRowButton}>
-          <FileIcon entry={entry} /> <RenameInput name={entry.name} onCommit={onRename} onCancel={onRenameCancel} />
+        <span className={`${styles.fileRowButton} ${styles.fileRowInner}`}>
+          <RowIcon entry={entry} thumbnail={thumbnail} />{" "}
+          <RenameInput name={entry.name} onCommit={onRename} onCancel={onRenameCancel} />
         </span>
       ) : (
         <button
           type="button"
-          className={styles.fileRowButton}
+          className={`${styles.fileRowButton} ${styles.fileRowInner}`}
           onPointerDown={(e) => {
             trigger.onPointerDown(e);
             startAssetDrag(e, drag);
@@ -239,7 +250,11 @@ function FileRow({
             onActivate(modsOf(e));
           }}
         >
-          <FileIcon entry={entry} /> {entry.name}
+          <RowIcon entry={entry} thumbnail={thumbnail} />
+          {/* 長くて切れた名前は、ホバーで全文が出る（アイコン表示と同じ） */}
+          <span className={styles.fileRowName} title={entry.name}>
+            {entry.name}
+          </span>
         </button>
       )}
       {children}
@@ -505,10 +520,10 @@ export function FileBrowser({
     }
   };
 
-  // --- サムネイル（アイコン表示のときだけ頼む。作っている途中のものは少し待って頼み直す） ---------
+  // --- サムネイル（リスト表示でも小さく出す。作っている途中のものは少し待って頼み直す） ---------
   const [previews, setPreviews] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (view !== "icons" || !entries) return;
+    if (!entries) return;
     let alive = true;
     let timer: number | undefined;
     let want = entries
@@ -532,7 +547,7 @@ export function FileBrowser({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [view, entries]);
+  }, [entries]);
 
   // --- 操作のメニュー（アイコン表示の右クリック・長押し） -----------------------------------
   const [menu, setMenu] = useState<{ entry: FileEntry | null; x: number; y: number } | null>(null);
@@ -947,6 +962,7 @@ export function FileBrowser({
               selected={ms.has(entry.path)}
               renaming={renaming === entry.path}
               drag={dragOf(entry)}
+              thumbnail={thumbnailOf(entry)}
               onActivate={(mods) => activate(entry, mods)}
               onMenu={(x, y) => {
                 if (!ms.has(entry.path)) choose(entry);
@@ -970,20 +986,7 @@ export function FileBrowser({
                         {t("files.import")}
                       </button>
                     )}
-                    {/* Unity のアセットだけ（Assets/ の下・.meta 以外）。写すだけだと GUID が重なるので Unity で複製する */}
-                    {entry.path.startsWith("Assets/") && !entry.name.endsWith(".meta") && (
-                      <button
-                        type="button"
-                        className={styles.fileDownloadLink}
-                        disabled={importing !== null}
-                        onClick={() => void duplicate(entry)}
-                      >
-                        {t("files.duplicate")}
-                      </button>
-                    )}
-                    <a className={styles.fileDownloadLink} href={fileDownloadUrl(entry.path)}>
-                      {t("files.download")}
-                    </a>
+                    {/* 複製・ダウンロードは右クリック・長押しのメニューにある（行に常に出すと名前の幅が狭くなる） */}
                   </>
                 )}
               </span>
