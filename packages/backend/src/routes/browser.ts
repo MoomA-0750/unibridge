@@ -29,6 +29,14 @@ import { requireCurrentProjectPath, ProjectNotOpenError, scanProjects } from "..
 import { queuePackageImport } from "../files/package-import.js";
 import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
 import { packMessage } from "../stream-pack.js";
+import {
+  FsOpError,
+  mkdir as fsMkdir,
+  remove as fsRemove,
+  rename as fsRename,
+  transfer as fsTransfer,
+  type FsLoc,
+} from "../browser/fs-ops.js";
 import { clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import {
   DownloadPathError,
@@ -289,6 +297,80 @@ browserRouter.post("/project-files/copy", async (c) => {
     return c.json({ ok: true, path: placed, refreshJob: await refreshIfCurrent(target.root, placed) });
   } catch (e) {
     return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/browser/fs-op  ファイルパネルの操作（新規フォルダ・名前を変更・削除・コピー・移動）
+// { op, loc, path, newName?, to?: { loc, dir } }。loc は { kind: "download" } か { kind: "project", project }。
+// 開いているプロジェクトの Assets の中は Unity の中で操作する（/api/files/asset-op）ので断る
+// ---------------------------------------------------------------------------
+type LocBody = { kind?: unknown; project?: unknown };
+
+async function locOf(b: LocBody | undefined): Promise<FsLoc | null> {
+  if (b?.kind === "download") return { kind: "download" };
+  if (b?.kind === "project" && typeof b.project === "string") {
+    const root = await projectRoot(b.project);
+    return root ? { kind: "project", project: b.project, root } : null;
+  }
+  return null;
+}
+
+/** 開いているプロジェクトの Assets の中か（Unity の中で操作するもの） */
+function inOpenAssets(loc: FsLoc, rel: string): boolean {
+  if (loc.kind !== "project") return false;
+  let current: string;
+  try {
+    current = requireCurrentProjectPath();
+  } catch {
+    return false;
+  }
+  if (path.resolve(current) !== path.resolve(loc.root)) return false;
+  const n = rel.replace(/\\/g, "/").replace(/^\/+/, "");
+  return n === "Assets" || n.startsWith("Assets/");
+}
+
+browserRouter.post("/fs-op", async (c) => {
+  const b = (await c.req.json().catch(() => ({}))) as {
+    op?: unknown;
+    loc?: LocBody;
+    path?: unknown;
+    newName?: unknown;
+    to?: { loc?: LocBody; dir?: unknown };
+  };
+  const loc = await locOf(b.loc);
+  if (!loc) return c.json({ error: "No such location", code: "project_not_found" }, 404);
+  const rel = typeof b.path === "string" ? b.path : "";
+  const name = typeof b.newName === "string" ? b.newName : "";
+  try {
+    switch (b.op) {
+      case "mkdir":
+        if (inOpenAssets(loc, rel)) return c.json({ error: "Use the Project panel", code: "use_asset_op" }, 409);
+        return c.json({ ok: true, path: await fsMkdir(loc, rel, name) });
+      case "rename":
+        if (inOpenAssets(loc, rel)) return c.json({ error: "Use the Project panel", code: "use_asset_op" }, 409);
+        return c.json({ ok: true, path: await fsRename(loc, rel, name) });
+      case "delete":
+        if (inOpenAssets(loc, rel)) return c.json({ error: "Use the Project panel", code: "use_asset_op" }, 409);
+        await fsRemove(loc, rel);
+        return c.json({ ok: true, path: rel });
+      case "copy":
+      case "move": {
+        const to = await locOf(b.to?.loc);
+        const dir = typeof b.to?.dir === "string" ? b.to.dir : "";
+        if (!to) return c.json({ error: "No such location", code: "project_not_found" }, 404);
+        if (b.op === "move" && inOpenAssets(loc, rel)) return c.json({ error: "Use the Project panel", code: "use_asset_op" }, 409);
+        const out = await fsTransfer(b.op, loc, rel, to, dir);
+        // 開いているプロジェクトへ入れたら、Unity に読み込ませる
+        const refreshJob = to.kind === "project" ? await refreshIfCurrent(to.root, out) : null;
+        return c.json({ ok: true, path: out, refreshJob });
+      }
+      default:
+        return c.json({ error: "Unknown op" }, 400);
+    }
+  } catch (e) {
+    if (e instanceof FsOpError) return c.json({ error: e.message, code: `fs_${e.code}` }, e.code === "not_found" ? 404 : 400);
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 500);
   }
 });
 

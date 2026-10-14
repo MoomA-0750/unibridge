@@ -1678,6 +1678,23 @@ export function placeDownload(
   return request("/api/browser/files/place", { method: "POST", body: JSON.stringify({ path, ...to }) });
 }
 
+/** ファイルパネルの場所。落としたもの、またはプロジェクト */
+export type FsLoc = { kind: "download" } | { kind: "project"; project: string };
+
+/**
+ * ファイルパネルの操作（Unity の外のファイル）。削除は OS のゴミ箱へ。プロジェクトのアセットは .meta も一緒に動く。
+ * 開いているプロジェクトの Assets の中は submitAssetOp を使う（ここでは断られる）
+ */
+export function fsOp(body: {
+  op: "mkdir" | "rename" | "delete" | "copy" | "move";
+  loc: FsLoc;
+  path: string;
+  newName?: string;
+  to?: { loc: FsLoc; dir: string };
+}): Promise<{ ok: boolean; path: string; refreshJob?: string | null }> {
+  return request("/api/browser/fs-op", { method: "POST", body: JSON.stringify(body) });
+}
+
 /** Project パネルのアセット操作（Unity の中で行う。削除は OS のゴミ箱へ） */
 export type AssetOp = {
   op: "create-folder" | "create" | "rename" | "move" | "copy" | "delete";

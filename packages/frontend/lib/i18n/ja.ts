@@ -623,6 +623,8 @@ export const ja = {
   "files.op_failed": "操作できませんでした",
   "files.delete_title": "{name} を削除しますか？",
   "files.delete_note": "OS のゴミ箱へ移します（そこから戻せます）。このアセットを使っているものからは外れます。",
+  "files.create.folder_new": "新規フォルダ",
+  "downloads.delete_note": "OS のゴミ箱へ移します（そこから戻せます）。プロジェクトのアセットなら .meta も一緒に移します。",
   "files.import": "取り込む",
   "files.duplicate": "複製",
   "files.duplicating": "{name} を複製しています…",

@@ -591,6 +591,8 @@ export const en: Record<keyof typeof ja, string> = {
   "files.op_failed": "The operation failed",
   "files.delete_title": "Delete {name}?",
   "files.delete_note": "It goes to the system trash (you can restore it from there). Anything using this asset loses the reference.",
+  "files.create.folder_new": "New folder",
+  "downloads.delete_note": "It goes to the system trash (you can restore it from there). For project assets, the .meta goes with it.",
   "files.import": "Import",
   "files.duplicate": "Duplicate",
   "files.duplicating": "Duplicating {name}…",

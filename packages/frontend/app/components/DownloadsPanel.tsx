@@ -1,15 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  deleteDownload,
   extractDownload,
   fetchDownloadFiles,
   fetchProjectFiles,
   fetchProjects,
   placeDownload,
   setCurrentProject,
+  submitAssetOp,
+  fsOp,
+  type AssetOp,
+  type FsLoc,
 } from "@/lib/api";
+import { awaitJobResult } from "@/lib/jobs";
+import { toast } from "@/lib/toast";
+import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
 import { awaitJobDone } from "@/lib/jobs";
 import type { FileEntry, Project } from "@/lib/types";
@@ -60,6 +66,96 @@ function crumbsOf(path: string): { label: string; path: string }[] {
   return out;
 }
 
+/** ファイルパネルのコピー・切り取り（場所をまたいで貼り付けられる） */
+type FileClip = { op: "copy" | "cut"; root: string; path: string; name: string };
+let fileClipboard: FileClip | null = null;
+function setFileClipboard(v: FileClip | null) {
+  fileClipboard = v;
+}
+
+/** 1行（右クリック・長押しで操作のメニュー。名前を変えている間は欄を出す） */
+function DownloadRow({
+  entry,
+  selected,
+  renaming,
+  onActivate,
+  onMenu,
+  onRename,
+  onRenameCancel,
+  onPointerDown,
+  children,
+}: {
+  entry: FileEntry;
+  selected: boolean;
+  renaming: boolean;
+  onActivate: () => void;
+  onMenu: (x: number, y: number) => void;
+  onRename: (name: string) => void;
+  onRenameCancel: () => void;
+  onPointerDown: (e: React.PointerEvent) => void;
+  children?: React.ReactNode;
+}) {
+  const trigger = useContextMenuTrigger(onMenu);
+  const done = useRef(false);
+  return (
+    <li
+      className={selected ? styles.downloadsRowOn : styles.downloadsRow}
+      data-entry-path={entry.path}
+      onContextMenu={trigger.onContextMenu}
+      onPointerMove={trigger.onPointerMove}
+      onPointerUp={trigger.onPointerUp}
+      onPointerCancel={trigger.onPointerCancel}
+    >
+      {renaming ? (
+        <span className={styles.downloadsName}>
+          <FileIcon entry={entry} />
+          <input
+            className={`${styles.field} ${styles.fileRenameInput}`}
+            defaultValue={entry.name}
+            autoFocus
+            onFocus={(e) => {
+              const dot = entry.name.lastIndexOf(".");
+              e.currentTarget.setSelectionRange(0, dot > 0 && entry.type === "file" ? dot : entry.name.length);
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                done.current = true;
+                onRename(e.currentTarget.value.trim());
+              } else if (e.key === "Escape") {
+                done.current = true;
+                onRenameCancel();
+              }
+            }}
+            onBlur={(e) => {
+              if (!done.current) onRename(e.currentTarget.value.trim());
+            }}
+          />
+        </span>
+      ) : (
+        <button
+          type="button"
+          className={styles.downloadsName}
+          // ★disabled にしない。押せない部品には指・マウスの合図が届かず、運べず長押しのメニューも出なかった
+          onPointerDown={(e) => {
+            trigger.onPointerDown(e);
+            onPointerDown(e);
+          }}
+          onClick={() => {
+            if (trigger.consumedLongPress()) return;
+            onActivate();
+          }}
+          title={entry.name}
+        >
+          <FileIcon entry={entry} />
+          <span>{entry.name}</span>
+        </button>
+      )}
+      {children}
+    </li>
+  );
+}
+
 /** 見ている場所。空文字は落としたもの、それ以外はプロジェクトの id */
 type Root = string;
 const DOWNLOADS: Root = "";
@@ -86,11 +182,13 @@ export function DownloadsPanel({
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** 消すを1回押したもの（もう一度押すと消す） */
-  const [armed, setArmed] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   /** 取り込む画面を出しているもの */
   const [importTarget, setImportTarget] = useState<FileEntry | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ entry: FileEntry | null; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<FileEntry | null>(null);
   const inZip = root === DOWNLOADS && path.includes("!/");
   const zipPath = inZip ? path.split("!/")[0] : null;
 
@@ -121,7 +219,6 @@ export function DownloadsPanel({
   }, [root, path, inZip, load]);
 
   const go = (r: Root, p: string) => {
-    setArmed(null);
     if (r !== root) {
       setEntries(null);
       setNotice(null);
@@ -131,6 +228,7 @@ export function DownloadsPanel({
   };
 
   const open = (e: FileEntry) => {
+    setSelected(e.path);
     if (e.type === "directory") go(root, e.path);
     else if (isZip(e) && root === DOWNLOADS && !inZip) go(root, `${e.path}!/`);
   };
@@ -139,7 +237,6 @@ export function DownloadsPanel({
     setBusy(key);
     setError(null);
     setNotice(null);
-    setArmed(null);
     try {
       setNotice(await work());
     } catch (e) {
@@ -210,16 +307,151 @@ export function DownloadsPanel({
       return t("downloads.extracted", { name });
     });
 
-  const remove = (e: FileEntry) => {
-    if (armed !== e.path) {
-      setArmed(e.path);
-      return;
-    }
+
+
+  // --- 操作（新規フォルダ・名前を変更・削除・コピー／切り取り／貼り付け） -------------------------
+  // 開いているプロジェクトの Assets の中は Unity の中で操作する（参照を保つ）。それ以外はファイルとして
+  const locOf = (r: string): FsLoc => (r === DOWNLOADS ? { kind: "download" } : { kind: "project", project: r });
+  const openAssets = (r: string, p: string) => r === current?.id && (p === "Assets" || p.startsWith("Assets/"));
+  const canEdit = !inZip && !pick;
+
+  /** Unity の操作を待って、できたもののパスを返す */
+  const assetOp = async (body: AssetOp) => {
+    const job = await submitAssetOp(body);
+    const res = await awaitJobResult<{ path: string }>(job.id, "files.op_failed");
+    notifyAssetsChanged();
+    return res?.path ?? null;
+  };
+
+  const newFolder = (dir: string) =>
+    run(dir || "/", async () => {
+      const made = openAssets(root, dir)
+        ? await assetOp({ op: "create-folder", path: dir, newName: t("files.new_folder_name") })
+        : (await fsOp({ op: "mkdir", loc: locOf(root), path: dir, newName: t("files.new_folder_name") })).path;
+      if (made) {
+        setSelected(made);
+        setRenaming(made);
+      }
+      return null;
+    });
+
+  const renameEntry = (e: FileEntry, name: string) => {
+    setRenaming(null);
+    if (!name || name === e.name) return;
     void run(e.path, async () => {
-      await deleteDownload(e.path);
+      const made = openAssets(root, e.path)
+        ? await assetOp({ op: "rename", path: e.path, newName: name })
+        : (await fsOp({ op: "rename", loc: locOf(root), path: e.path, newName: name })).path;
+      if (made) setSelected(made);
       return null;
     });
   };
+
+  const deleteEntry = (e: FileEntry) => {
+    setConfirmDelete(null);
+    void run(e.path, async () => {
+      if (openAssets(root, e.path)) await assetOp({ op: "delete", path: e.path });
+      else await fsOp({ op: "delete", loc: locOf(root), path: e.path });
+      toast(t("files.deleted", { name: e.name }));
+      return null;
+    });
+  };
+
+  const paste = (dir: string) => {
+    const clip = fileClipboard;
+    if (!clip) return;
+    void run(dir || "/", async () => {
+      let made: string | null;
+      if (openAssets(clip.root, clip.path) && openAssets(root, dir)) {
+        made = await assetOp({ op: clip.op === "cut" ? "move" : "copy", path: clip.path, dest: dir });
+      } else {
+        const res = await fsOp({
+          op: clip.op === "cut" ? "move" : "copy",
+          loc: locOf(clip.root),
+          path: clip.path,
+          to: { loc: locOf(root), dir },
+        });
+        if (res.refreshJob) {
+          setNotice(t("files.refreshing", { name: clip.name }));
+          await awaitJobDone(res.refreshJob, "files.refresh_failed");
+          notifyAssetsChanged();
+        }
+        made = res.path;
+      }
+      if (clip.op === "cut") setFileClipboard(null);
+      if (made) setSelected(made);
+      toast(t(clip.op === "cut" ? "files.moved" : "files.copied", { name: clip.name, path: made ?? "" }));
+      return null;
+    });
+  };
+
+  const copyPathOf = (e: FileEntry) => {
+    void navigator.clipboard?.writeText(e.path).then(
+      () => toast(t("files.path_copied", { path: e.path })),
+      () => toast(e.path, "info"),
+    );
+  };
+
+  /** 右クリック・長押しのメニュー。entry が null なら空いた所（今のフォルダ） */
+  const menuOf = (e: FileEntry | null): PopupItem[] => {
+    const dir = e?.type === "directory" ? e.path : path;
+    const items: PopupItem[] = [];
+    const isBusy = busy !== null;
+    if (e) items.push({ key: "open", label: t("files.menu.open"), onSelect: () => open(e) });
+    if (canEdit) {
+      items.push({ key: "mkdir", label: t("files.create.folder_new"), separator: !!e, disabled: isBusy, onSelect: () => void newFolder(dir) });
+      if (e && !(openAssets(root, e.path) && e.path === "Assets")) {
+        items.push(
+          { key: "rename", label: t("files.menu.rename"), disabled: isBusy, onSelect: () => setRenaming(e.path) },
+          { key: "copy", label: t("files.menu.copy"), separator: true, onSelect: () => setFileClipboard({ op: "copy", root, path: e.path, name: e.name }) },
+          { key: "cut", label: t("files.menu.cut"), onSelect: () => setFileClipboard({ op: "cut", root, path: e.path, name: e.name }) },
+        );
+      }
+      items.push({ key: "paste", label: t("files.menu.paste"), separator: !e, disabled: isBusy || !fileClipboard, onSelect: () => paste(dir) });
+    }
+    if (e) {
+      items.push({ key: "path", label: t("files.menu.copy_path"), separator: true, onSelect: () => copyPathOf(e) });
+      if (root === DOWNLOADS && canEdit && (isPackage(e) || isZip(e)))
+        items.push({
+          key: "import",
+          label: scope === "editor" ? t("browser.import") : t("downloads.import_to"),
+          disabled: isBusy || (scope === "editor" && !current),
+          onSelect: () => (scope === "editor" ? importInto(e) : startPick("import", e)),
+        });
+      if (root === DOWNLOADS && canEdit && isZip(e))
+        items.push({ key: "extract", label: t("downloads.extract"), disabled: isBusy, onSelect: () => void extract(e.path, e.name) });
+      if (root === DOWNLOADS && canEdit)
+        items.push({ key: "add", label: t("downloads.add_to"), disabled: isBusy || projects.length === 0, onSelect: () => startPick("place", e) });
+      if (canEdit && !(openAssets(root, e.path) && e.path === "Assets"))
+        items.push({ key: "delete", label: t("files.menu.delete"), separator: true, disabled: isBusy, onSelect: () => setConfirmDelete(e) });
+    }
+    return items;
+  };
+
+  /** キー操作（Project パネルと同じ）。名前を変えている間・文字を打つ欄では使わない */
+  const onKeyDown = (ev: React.KeyboardEvent) => {
+    const tag = (ev.target as HTMLElement).tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || renaming || !canEdit) return;
+    const e = (entries ?? []).find((x) => x.path === selected) ?? null;
+    const mod = ev.ctrlKey || ev.metaKey;
+    const k = ev.key.toLowerCase();
+    if (ev.key === "F2" && e) setRenaming(e.path);
+    else if (ev.key === "Delete" && e) setConfirmDelete(e);
+    else if (mod && k === "c" && e) setFileClipboard({ op: "copy", root, path: e.path, name: e.name });
+    else if (mod && k === "x" && e) setFileClipboard({ op: "cut", root, path: e.path, name: e.name });
+    else if (mod && k === "v") paste(path);
+    else if (ev.key === "Enter" && e) open(e);
+    else return;
+    ev.preventDefault();
+  };
+
+  const bgTrigger = useContextMenuTrigger((x, y) => setMenu({ entry: null, x, y }));
+  const onBackground =
+    <E extends React.SyntheticEvent>(h: (e: E) => void) =>
+    (e: E) => {
+      if ((e.target as Element).closest("[data-entry-path], select, input, button")) return;
+      h(e);
+    };
 
   /**
    * 運べるもの。開いているプロジェクトのアセットは Hierarchy・Inspector へ、落としたもの・ほかの
@@ -238,7 +470,32 @@ export function DownloadsPanel({
   const pickProject = pick && root !== DOWNLOADS ? projects.find((p) => p.id === root) : null;
 
   return (
-    <div className={styles.downloadsPanel}>
+    <div
+      className={styles.downloadsPanel}
+      onKeyDown={onKeyDown}
+      onContextMenu={onBackground(bgTrigger.onContextMenu)}
+      onPointerDown={onBackground(bgTrigger.onPointerDown)}
+      onPointerMove={bgTrigger.onPointerMove}
+      onPointerUp={bgTrigger.onPointerUp}
+      onPointerCancel={bgTrigger.onPointerCancel}
+    >
+      {menu && <PopupMenu items={menuOf(menu.entry)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {confirmDelete && (
+        <div className={styles.modalOverlay} onClick={() => setConfirmDelete(null)}>
+          <div className={styles.modal} role="alertdialog" aria-modal="true" onClick={(ev) => ev.stopPropagation()}>
+            <h2 className={styles.modalTitle}>{t("files.delete_title", { name: confirmDelete.name })}</h2>
+            <p>{t("downloads.delete_note")}</p>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.button} autoFocus onClick={() => setConfirmDelete(null)}>
+                {t("downloads.cancel")}
+              </button>
+              <button type="button" className={`${styles.button} ${styles.buttonDanger}`} onClick={() => deleteEntry(confirmDelete)}>
+                {t("files.menu.delete")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {importTarget && (
         <PackageImportDialog
           source="download"
@@ -326,19 +583,20 @@ export function DownloadsPanel({
           // 行き先を選んでいる間はフォルダだけ
           .filter((e) => !pick || e.type === "directory")
           .map((e) => (
-            <li key={e.path} className={styles.downloadsRow}>
-              <button
-                type="button"
-                className={styles.downloadsName}
-                // 開いているプロジェクトの Assets の下のものは、Hierarchy・Inspector へ運べる
-                onPointerDown={(ev) => startAssetDrag(ev, dragOf(e))}
-                onClick={() => open(e)}
-                disabled={e.type === "file" && !(isZip(e) && root === DOWNLOADS && !inZip)}
-                title={e.name}
-              >
-                <FileIcon entry={e} />
-                <span>{e.name}</span>
-              </button>
+            <DownloadRow
+              key={e.path}
+              entry={e}
+              selected={e.path === selected}
+              renaming={renaming === e.path}
+              onActivate={() => open(e)}
+              onMenu={(x, y) => {
+                setSelected(e.path);
+                setMenu({ entry: e, x, y });
+              }}
+              onRename={(name) => renameEntry(e, name)}
+              onRenameCancel={() => setRenaming(null)}
+              onPointerDown={(ev) => startAssetDrag(ev, dragOf(e))}
+            >
               <span className={styles.downloadsSize}>{formatBytes(e.size)}</span>
               {root === DOWNLOADS && !inZip && !pick && (
                 <span className={styles.downloadsActions}>
@@ -377,17 +635,12 @@ export function DownloadsPanel({
                   >
                     {t("downloads.add_to")}
                   </button>
-                  <button
-                    type="button"
-                    className={armed === e.path ? `${btn} ${styles.buttonDanger}` : btn}
-                    disabled={busy !== null}
-                    onClick={() => remove(e)}
-                  >
-                    {armed === e.path ? t("downloads.delete_confirm") : t("browser.delete")}
+                  <button type="button" className={btn} disabled={busy !== null} onClick={() => setConfirmDelete(e)}>
+                    {t("browser.delete")}
                   </button>
                 </span>
               )}
-            </li>
+            </DownloadRow>
           ))}
       </ul>
     </div>

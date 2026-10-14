@@ -10,6 +10,7 @@
 import fs from "fs";
 import path from "path";
 import yauzl from "yauzl";
+import { execFile } from "child_process";
 import { downloadsDir } from "./session.js";
 
 export type DownloadEntry = {
@@ -247,5 +248,12 @@ export async function copyBetweenProjects(fromRoot: string, rel: string, toRoot:
 export async function removeDownload(rel: string): Promise<void> {
   const abs = resolveDownload(rel);
   if (abs === path.resolve(downloadsDir())) throw new DownloadPathError(rel);
-  await fs.promises.rm(abs, { recursive: true, force: true });
+  // OS のゴミ箱へ（戻せる）。使えない環境では消す
+  try {
+    await new Promise<void>((resolve, reject) =>
+      execFile("gio", ["trash", abs], (err) => (err ? reject(err) : resolve())),
+    );
+  } catch {
+    await fs.promises.rm(abs, { recursive: true, force: true });
+  }
 }
