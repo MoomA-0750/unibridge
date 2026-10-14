@@ -7,16 +7,15 @@ import {
   fetchDownloadFiles,
   fetchProjectFiles,
   fetchProjects,
-  importDownload,
   placeDownload,
   setCurrentProject,
 } from "@/lib/api";
-import { awaitJobDone } from "@/lib/jobs";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
 import type { FileEntry, Project } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
+import { PackageImportDialog } from "./PackageImportDialog";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -88,6 +87,8 @@ export function DownloadsPanel({
   /** 消すを1回押したもの（もう一度押すと消す） */
   const [armed, setArmed] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
+  /** 取り込む画面を出しているもの */
+  const [importTarget, setImportTarget] = useState<FileEntry | null>(null);
   const inZip = root === DOWNLOADS && path.includes("!/");
   const zipPath = inZip ? path.split("!/")[0] : null;
 
@@ -147,21 +148,11 @@ export function DownloadsPanel({
     }
   };
 
-  /** 開いているプロジェクトへ取り込む（写さずに、落としたものから直接） */
-  const importInto = (e: FileEntry) =>
-    run(e.path, async () => {
-      setNotice(t("browser.importing", { name: e.name }));
-      const res = await importDownload(e.path);
-      const jobs = res.jobs;
-      for (let i = 0; i < jobs.length; i++) {
-        if (jobs.length > 1) setNotice(t("files.importing_many", { name: jobs[i].name, n: i + 1, total: jobs.length }));
-        await awaitJobDone(jobs[i].id, "files.import_failed");
-      }
-      notifyAssetsChanged();
-      return jobs.length > 1
-        ? t("files.imported_many", { name: e.name, count: jobs.length })
-        : t("browser.imported", { name: e.name });
-    });
+  /** 開いているプロジェクトへ取り込む（写さずに、落としたものから直接）。先に中身を選ぶ画面を出す */
+  const importInto = (e: FileEntry) => {
+    setNotice(null);
+    setImportTarget(e);
+  };
 
   const startPick = (kind: Pick["kind"], e: FileEntry) => {
     setNotice(null);
@@ -202,7 +193,7 @@ export function DownloadsPanel({
       }
     }
     go(DOWNLOADS, "");
-    await importInto(entry);
+    importInto(entry);
   };
 
   const extract = (zip: string, name: string) =>
@@ -229,6 +220,14 @@ export function DownloadsPanel({
 
   return (
     <div className={styles.downloadsPanel}>
+      {importTarget && (
+        <PackageImportDialog
+          source="download"
+          path={importTarget.path}
+          name={importTarget.name}
+          onClose={() => setImportTarget(null)}
+        />
+      )}
       {pick && (
         <div className={styles.downloadsPick}>
           <p>

@@ -2,7 +2,9 @@ import fs from "fs";
 import path from "path";
 import { apiError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
-import { extractUnityPackagesFromZip } from "./zip-packages.js";
+import crypto from "crypto";
+import { extractUnityPackagesFromZip, removeExtractedPackage, zipExtractRoot } from "./zip-packages.js";
+import { filterUnityPackage, listUnityPackage } from "./unitypackage.js";
 
 // ---------------------------------------------------------------------------
 // .unitypackage（か、それを入れた zip）の取り込みを積む。
@@ -12,10 +14,43 @@ import { extractUnityPackagesFromZip } from "./zip-packages.js";
 
 export type QueuedImport = { id: string; jobs: { id: string; name: string }[] };
 
+/**
+ * 取り込むものの選び方。キーは包みの番号（.unitypackage は "0"、zip は中の .unitypackage の順）、
+ * 値は取り込む GUID。省くと全部。キーが無い・空の包みは取り込まない
+ */
+export type PackageSelection = Record<string, string[]>;
+
+/** 選んだものの親フォルダも入れる（Unity の取り込みの画面と同じ。フォルダの .meta が無いと GUID が変わる） */
+async function withParents(abs: string, guids: string[]): Promise<Set<string>> {
+  const items = await listUnityPackage(abs);
+  const byPath = new Map(items.map((i) => [i.path, i.guid]));
+  const out = new Set(guids);
+  for (const it of items) {
+    if (!out.has(it.guid)) continue;
+    let p = path.posix.dirname(it.path);
+    while (p && p !== "." && p !== "/") {
+      const g = byPath.get(p);
+      if (g) out.add(g);
+      p = path.posix.dirname(p);
+    }
+  }
+  return out;
+}
+
+/** 選んだものだけの .unitypackage を一時置き場に作る（取り込みが終わったら worker が消す） */
+async function narrowed(abs: string, guids: string[]): Promise<string> {
+  const dir = path.join(zipExtractRoot(), crypto.randomUUID());
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, "selected.unitypackage");
+  await filterUnityPackage(abs, await withParents(abs, guids), dest);
+  return dest;
+}
+
 /** 取り込めないときは apiError の形で返す（呼ぶ側がそのまま 400/404 で返す） */
 export async function queuePackageImport(
   abs: string,
   shownPath: string,
+  select?: PackageSelection,
 ): Promise<QueuedImport | { status: 400 | 404; body: ReturnType<typeof apiError> }> {
   const lower = abs.toLowerCase();
   const isZip = lower.endsWith(".zip");
@@ -42,6 +77,18 @@ export async function queuePackageImport(
     packages = extracted.map((p) => ({ name: p.entryName, path: p.path }));
   } else {
     packages = [{ name: path.basename(abs), path: abs }];
+  }
+
+  if (select) {
+    const picked: { name: string; path: string }[] = [];
+    for (let i = 0; i < packages.length; i++) {
+      const guids = select[String(i)];
+      if (guids && guids.length > 0) picked.push({ name: packages[i].name, path: await narrowed(packages[i].path, guids) });
+      // zip から取り出した元は使わないので消す（プロジェクトの外の一時置き場のものだけ消える）
+      removeExtractedPackage(packages[i].path);
+    }
+    if (picked.length === 0) return { status: 400, body: apiError("nothing_selected", { path: shownPath }) };
+    packages = picked;
   }
 
   const jobs: { id: string; name: string }[] = [];

@@ -25,6 +25,7 @@ import {
 } from "../browser/session.js";
 import { requireCurrentProjectPath, ProjectNotOpenError, scanProjects } from "../projects/manager.js";
 import { queuePackageImport } from "../files/package-import.js";
+import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
 import { packMessage } from "../stream-pack.js";
 import { clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import {
@@ -278,7 +279,9 @@ browserRouter.post("/files/place", async (c) => {
 
 /** 落としたものを、プロジェクトに写さずに開いているプロジェクトへ取り込む（zip なら中の .unitypackage をすべて） */
 browserRouter.post("/files/import", async (c) => {
-  const rel = await pathBody(c);
+  const body = (await c.req.json().catch(() => ({}))) as { path?: unknown; select?: unknown };
+  const rel = typeof body.path === "string" ? body.path : "";
+  const select = parseSelection(body.select);
   try {
     requireCurrentProjectPath();
   } catch (e) {
@@ -291,9 +294,21 @@ browserRouter.post("/files/import", async (c) => {
   } catch (e) {
     return c.json(pathError(e), 404);
   }
-  const queued = await queuePackageImport(abs, rel);
+  const queued = await queuePackageImport(abs, rel, select);
   if ("status" in queued) return c.json(queued.body, queued.status);
   return c.json({ ...queued, status: "queued", path: rel }, 202);
+});
+
+/** 落としたもの（.unitypackage か zip）の中身。取り込む前に選ぶため */
+browserRouter.get("/files/package-contents", async (c) => {
+  const rel = c.req.query("path") ?? "";
+  let abs: string;
+  try {
+    abs = resolveDownload(rel);
+  } catch (e) {
+    return c.json(pathError(e), 404);
+  }
+  return packageContentsResponse(c, abs, rel);
 });
 
 browserRouter.post("/files/delete", async (c) => {

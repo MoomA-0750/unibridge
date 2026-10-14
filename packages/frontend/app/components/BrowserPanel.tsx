@@ -11,16 +11,15 @@ import {
   openBrowserStream,
   placeDownload,
   startBrowser,
-  importDownload,
   type BrowserDownload,
   type BrowserInputEvent,
 } from "@/lib/api";
-import { awaitJobDone } from "@/lib/jobs";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { PackageImportDialog } from "./PackageImportDialog";
 
 // ---------------------------------------------------------------------------
 // 画面の中のブラウザ（サーバーで動く Chromium を映して操作する）
@@ -78,6 +77,8 @@ export function BrowserPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   /** ダウンロードの一覧（ボタンの下に浮かせて出す。Chrome と同じ形） */
   const [downloadsOpen, setDownloadsOpen] = useState(false);
+  /** 取り込む画面を出している、落としたものの名前 */
+  const [importName, setImportName] = useState<string | null>(null);
   /** 一覧を開いてから増えた（終わった）もの。ボタンに印を付ける */
   const [unseen, setUnseen] = useState(false);
   const knownDownloads = useRef<Set<string> | null>(null);
@@ -375,20 +376,19 @@ export function BrowserPanel() {
 
   // --- 落としたもの -----------------------------------------------------------------
   const place = async (d: BrowserDownload, thenImport: boolean) => {
+    if (thenImport) {
+      // 取り込みは、先に中身を選ぶ画面から（Unity と同じ）
+      setNotice(null);
+      setImportName(d.name);
+      setDownloadsOpen(false);
+      return;
+    }
     setBusyName(d.name);
     setError(null);
     setNotice(null);
     try {
-      if (thenImport) {
-        // 取り込みはプロジェクトに写さずに行う（zip のコピーがプロジェクトに残らない）
-        setNotice(t("browser.importing", { name: d.name }));
-        const res = await importDownload(d.name);
-        for (const j of res.jobs) await awaitJobDone(j.id, "files.import_failed");
-        setNotice(t("browser.imported", { name: d.name }));
-      } else {
-        const placed = await placeDownload(d.name);
-        setNotice(t("browser.placed", { name: d.name, path: placed.path }));
-      }
+      const placed = await placeDownload(d.name);
+      setNotice(t("browser.placed", { name: d.name, path: placed.path }));
       notifyAssetsChanged();
     } catch (e) {
       setNotice(null);
@@ -417,6 +417,9 @@ export function BrowserPanel() {
 
   return (
     <div className={styles.browserPanel}>
+      {importName && (
+        <PackageImportDialog source="download" path={importName} name={importName} onClose={() => setImportName(null)} />
+      )}
       <div className={styles.browserToolbar}>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.back")} onClick={() => void browserNavigate({ action: "back" })}>
           <Icon name="arrowLeft" />

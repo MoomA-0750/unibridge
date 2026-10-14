@@ -78,6 +78,7 @@ export type ApiErrorCode =
   | "package_not_found"
   | "zip_unreadable"
   | "zip_has_no_unitypackage"
+  | "nothing_selected"
   | "vrcget_repo_list_failed"
   | "registry_fetch_failed"
   | "unity_start_failed"
@@ -279,6 +280,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   package_not_found: "{path} does not exist",
   zip_unreadable: "Could not read {path} as a zip: {reason}",
   zip_has_no_unitypackage: "{path} contains no .unitypackage",
+  nothing_selected: "Nothing in {path} was selected to import",
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
   unity_start_failed: "Failed to start Unity (no pid)",

@@ -8,6 +8,7 @@ import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { apiError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
 import { queuePackageImport } from "../files/package-import.js";
+import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
 
 // ---------------------------------------------------------------------------
 // /api/files  — 現在のプロジェクトのファイルブラウザ API
@@ -400,11 +401,25 @@ filesRouter.post("/duplicate", async (c) => {
   return c.json({ id: job.id, status: "queued" }, 202);
 });
 
+/** プロジェクトの中の .unitypackage・zip の中身。取り込む前に選ぶため */
+filesRouter.get("/package-contents", async (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+  const rel = c.req.query("path") ?? "";
+  let target: string;
+  try {
+    target = resolveSafe(projectRoot, rel);
+  } catch {
+    return c.json(apiError("bad_package_path", { path: rel }), 400);
+  }
+  return packageContentsResponse(c, target, rel);
+});
+
 filesRouter.post("/import-package", async (c) => {
   const projectRoot = currentProjectRootOrError(c);
   if (projectRoot instanceof Response) return projectRoot;
 
-  const body = (await c.req.json().catch(() => ({}))) as { path?: unknown };
+  const body = (await c.req.json().catch(() => ({}))) as { path?: unknown; select?: unknown };
   const rel = typeof body.path === "string" ? body.path : "";
 
   let target: string;
@@ -413,7 +428,7 @@ filesRouter.post("/import-package", async (c) => {
   } catch {
     return c.json(apiError("bad_package_path", { path: rel }), 400);
   }
-  const queued = await queuePackageImport(target, rel);
+  const queued = await queuePackageImport(target, rel, parseSelection(body.select));
   if ("status" in queued) return c.json(queued.body, queued.status);
   const { jobs } = queued;
 

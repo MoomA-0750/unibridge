@@ -2,15 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError,
   fetchAssetPreviews,
   fetchFileList,
   fileDownloadUrl,
   submitAssetDuplicateJob,
-  submitPackageImportJob,
 } from "@/lib/api";
-import { UiError } from "@/lib/i18n";
-import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
+import { awaitJobResult } from "@/lib/jobs";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
 import { uploadFile } from "@/lib/upload";
 import type { FileEntry } from "@/lib/types";
@@ -21,6 +18,7 @@ import { useOptionalHierarchy } from "../context/HierarchyContext";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { FileIcon } from "./FileIcon";
+import { PackageImportDialog } from "./PackageImportDialog";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 
@@ -213,6 +211,8 @@ export function FileBrowser({
   const [importing, setImporting] = useState<string | null>(null);
   const [importFailure, setImportFailure] = useState<string | null>(null);
   const [importDone, setImportDone] = useState<string | null>(null);
+  /** 取り込む画面を出しているもの */
+  const [importTarget, setImportTarget] = useState<FileEntry | null>(null);
 
   // --- 表示（リスト / アイコン）とアイコンの大きさ。ブラウザに覚えさせる -----------------
   const [view, setViewState] = useState<ViewMode>("list");
@@ -403,44 +403,11 @@ export function FileBrowser({
    * .unitypackage を取り込む。改変はアバター本体と衣装の取り込みから始まるので、
    * アップロードしたものをその場で取り込めるようにする
    */
-  const importPackage = async (entry: FileEntry) => {
-    if (importing) return;
-    setImporting(t("files.importing", { name: entry.name }));
-    setError(null);
-    setImportFailure(null);
+  /** 取り込みは、先に中身を選ぶ画面から（Unity の「Import Unity Package」と同じ） */
+  const importPackage = (entry: FileEntry) => {
     setImportDone(null);
-    try {
-      const res = await submitPackageImportJob(entry.path);
-      // zip は中の .unitypackage ごとにジョブが積まれる。**積んだ順に**終わりを待つ
-      const jobs = res.jobs ?? [{ id: res.id, name: entry.name }];
-      for (let i = 0; i < jobs.length; i++) {
-        if (jobs.length > 1) {
-          setImporting(t("files.importing_many", { name: jobs[i].name, n: i + 1, total: jobs.length }));
-        }
-        await awaitJobDone(jobs[i].id, "files.import_failed");
-      }
-      setImportDone(
-        jobs.length > 1
-          ? t("files.imported_many", { name: entry.name, count: jobs.length })
-          : t("files.imported", { name: entry.name }),
-      );
-      notifyAssetsChanged();
-      await load(currentPath);
-    } catch (e) {
-      // 入口で断られた（コード付き）・こちらで書いた文面は、訳して出す側へ。
-      // Unityの中で落ちたものは理由の英語をそのまま添え、ログへの導線を付ける
-      if (e instanceof ApiError || e instanceof UiError) {
-        setError(e);
-      } else {
-        setImportFailure(
-          e instanceof Error && e.message
-            ? `${t("files.import_failed", { name: entry.name })}: ${e.message}`
-            : t("files.import_failed", { name: entry.name }),
-        );
-      }
-    } finally {
-      setImporting(null);
-    }
+    setImportFailure(null);
+    setImportTarget(entry);
   };
 
   /**
@@ -569,6 +536,15 @@ export function FileBrowser({
 
   return (
     <div className={styles.fileBrowser} ref={rootRef}>
+      {importTarget && (
+        <PackageImportDialog
+          source="project"
+          path={importTarget.path}
+          name={importTarget.name}
+          onClose={() => setImportTarget(null)}
+          onImported={() => void load(currentPath)}
+        />
+      )}
       <div className={styles.fileBrowserToolbar}>
         <nav className={styles.breadcrumbs}>
           <button type="button" onClick={() => setCurrentPath("")}>

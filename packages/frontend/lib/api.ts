@@ -674,11 +674,12 @@ export function submitCreateSceneJob(scenePath: string): Promise<SubmitJobRespon
  */
 export function submitPackageImportJob(
   path: string,
+  select?: PackageSelection,
 ): Promise<SubmitJobResponse & { jobs?: { id: string; name: string }[] }> {
   // zip を渡すと、中の .unitypackage ごとにジョブが積まれて `jobs` に並ぶ（zip の中の順）
   return request("/api/files/import-package", {
     method: "POST",
-    body: JSON.stringify({ path }),
+    body: JSON.stringify({ path, select }),
   });
 }
 
@@ -1673,8 +1674,40 @@ export function placeDownload(
 }
 
 /** 落としたものを、プロジェクトに写さずに開いているプロジェクトへ取り込む（zip なら中の .unitypackage をすべて） */
-export function importDownload(path: string): Promise<{ id: string; jobs: { id: string; name: string }[] }> {
-  return request("/api/browser/files/import", { method: "POST", body: JSON.stringify({ path }) });
+export function importDownload(
+  path: string,
+  select?: PackageSelection,
+): Promise<{ id: string; jobs: { id: string; name: string }[] }> {
+  return request("/api/browser/files/import", { method: "POST", body: JSON.stringify({ path, select }) });
+}
+
+/** 取り込む前に見せる中身の1件 */
+export type PackageContentsItem = {
+  guid: string;
+  path: string;
+  folder: boolean;
+  size: number | null;
+  /** 開いているプロジェクトに同じパスがもうある */
+  exists: boolean;
+};
+
+export type PackageContents = {
+  project: string | null;
+  packages: { name: string; items: PackageContentsItem[] }[];
+};
+
+/** 取り込むもの。キーは包みの番号（zip なら中の .unitypackage の順）、値は GUID */
+export type PackageSelection = Record<string, string[]>;
+
+/** .unitypackage・zip の中身。source は落としたもの（download）か、開いているプロジェクトの中（project） */
+export function fetchPackageContents(source: "download" | "project", path: string): Promise<PackageContents> {
+  const base = source === "download" ? "/api/browser/files/package-contents" : "/api/files/package-contents";
+  return request(`${base}?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+}
+
+/** ジョブの今の様子（待っている・動いている、最後のログ） */
+export function fetchJobState(id: string): Promise<{ state: string; processedOn?: number; logs: string[] }> {
+  return request(`/api/jobs/${encodeURIComponent(id)}`, { cache: "no-store" });
 }
 
 /** プロジェクトの中を見る（開いていないプロジェクトも） */
