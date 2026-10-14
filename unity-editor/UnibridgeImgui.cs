@@ -32,6 +32,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -63,6 +64,8 @@ public static partial class UnibridgeTools
         public string fontStyle = "";
         public string align = "";
         public string color = "";
+        /// <summary>色見本（ColorField の中身）の色。"#RRGGBBAA"。色見本でなければ空</summary>
+        public string swatch = "";
         public bool wordWrap;
         /// <summary>
         /// 絵（アイコン・サムネイル）を画像にしたもの（data URL）。batch の仮の窓には撮った絵が
@@ -178,6 +181,18 @@ public static partial class UnibridgeTools
                 ParameterInfo[] ps = m.GetParameters();
                 if (m.Name == "DrawTexture" && ps.Length == 12 && ps[11].Name == "drawSmoothCorners") textureSink = m;
             }
+            // ★色見本（ColorField の中身）は白いテクスチャに色を掛けて描くので、テクスチャの記録では
+            //   拾えない（白は背景として捨てる）。色そのものを記録する。重ねて呼ばれる版の、いちばん
+            //   引数の多いもの（ほかはこれを呼ぶ）にだけ差す
+            MethodInfo swatchSink = typeof(EditorGUIUtility)
+                .GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+                .Where(m => m.Name == "DrawColorSwatch" && m.GetMethodBody() != null
+                            && m.GetParameters().Length >= 2
+                            && m.GetParameters()[0].ParameterType == typeof(Rect)
+                            && m.GetParameters()[1].ParameterType == typeof(Color))
+                .OrderByDescending(m => m.GetParameters().Length)
+                .FirstOrDefault();
+            if (swatchSink != null) PatchPrefix(swatchSink, nameof(ImguiColorSwatchPrefix));
             var targets = new[]
             {
                 (textureSink, nameof(ImguiTexturePrefix)),
@@ -242,6 +257,20 @@ public static partial class UnibridgeTools
             Record(GUIStyle.none, position, new GUIContent(image), "texture", 0, false, false, false, false);
         }
         return imguiHeadlessDepth == 0;
+    }
+
+    /// <summary>色見本。引数は位置（__0, __1）で受ける（版で名前が違ってもよいように）</summary>
+    private static void ImguiColorSwatchPrefix(Rect __0, Color __1)
+    {
+        if (!imguiRecording) return;
+        int before = imguiRecorded.Count;
+        Record(GUIStyle.none, __0, GUIContent.none, "swatch", 0, false, false, false, false);
+        if (imguiRecorded.Count > before)
+        {
+            ImguiElement e = imguiRecorded[imguiRecorded.Count - 1];
+            e.style = "ColorSwatch";
+            e.swatch = "#" + ColorUtility.ToHtmlStringRGBA(__1);
+        }
     }
 
     /// <summary>EditorGUI.PrefixLabel（欄の左のラベル）はこちらを通る</summary>

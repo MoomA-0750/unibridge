@@ -29,7 +29,8 @@ import {
   escapeUnityModal,
   ApiError,
 } from "@/lib/api";
-import { NativeWindowView, anchorOf, click } from "./NativeWindowView";
+import { NativeWindowView, anchorOf, click, takeLastPressedColor } from "./NativeWindowView";
+import { ColorPickerForm } from "./ColorPickerForm";
 import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { resizeEditorWindow } from "@/lib/api";
@@ -209,7 +210,7 @@ function GoneReopen({ onGone }: { onGone?: () => void }) {
  * 押した結果ほかの窓が開いたとき、同じタブの中に出す（閉じたら元の窓に戻る）型。
  * 選択式の欄のメニューと ◉ の選択窓。それ以外の窓は、窓の名前のタブで開く
  */
-const INLINE_WINDOW_TYPES = new Set(["UnibridgeMenuWindow", "UnityEditor.ObjectSelector"]);
+const INLINE_WINDOW_TYPES = new Set(["UnibridgeMenuWindow", "UnityEditor.ObjectSelector", "UnityEditor.ColorPicker"]);
 
 /** 切って出さなかった部分の Unity の部品と、それを押す手段 */
 export type ClippedUnityParts = {
@@ -965,6 +966,28 @@ export function EditorWindowsPanel({
     [run, replaceShot, pressModal, watchForModal, fixed, fixedWindowId, onWindowGone, panelHostForTabs],
   );
 
+  /** タブの中に出している選択窓・色の窓を閉じて、元の窓に戻る */
+  const closeInline = (before?: (inlineId: number, generation: string) => Promise<void>) =>
+    void run("close", async () => {
+      const meta = shotRef.current?.meta;
+      if (!meta || fixedWindowId === undefined || meta.id === fixedWindowId) return;
+      await before?.(meta.id, meta.generation);
+      returnToRef.current = null;
+      await closeEditorWindow(meta.id).catch(() => {});
+      setWindows(await fetchEditorWindows());
+      const back = await captureEditorWindow(fixedWindowId);
+      setSelected({ id: fixedWindowId, generation: back.meta?.generation ?? "" });
+      replaceShot(back);
+    });
+
+  /** 色を選ぶ窓に、画面で選んだ色を入れて閉じる（Unity が元の色の欄へ届ける） */
+  const applyPickerColor = (rgba: string) =>
+    closeInline(async (id, generation) => {
+      const job = await submitEditorWindowInputJob(id, generation, [{ type: "SetColor", x: 0, y: 0, color: rgba }]);
+      await awaitJobResult<EditorWindowInputResult>(job.id, "editor_windows.input_failed");
+      notifyUnityContentChanged();
+    });
+
   /**
    * ★**GUIは「ツールが勝手に動く環境」**（F28-8）。
    *
@@ -1093,18 +1116,7 @@ export function EditorWindowsPanel({
                 type="button"
                 className={styles.inspectorMinorButton}
                 disabled={busy !== null}
-                onClick={() =>
-                  void run("close", async () => {
-                    const inline = shot.meta!.id;
-                    returnToRef.current = null;
-                    await closeEditorWindow(inline).catch(() => {});
-                    setWindows(await fetchEditorWindows());
-                    if (fixedWindowId === undefined) return;
-                    const back = await captureEditorWindow(fixedWindowId);
-                    setSelected({ id: fixedWindowId, generation: back.meta?.generation ?? "" });
-                    replaceShot(back);
-                  })
-                }
+                onClick={() => closeInline()}
               >
                 {t("common.close")}
               </button>
@@ -1300,7 +1312,17 @@ export function EditorWindowsPanel({
               canPress,
             })
           : aboveWindow)}
-      {shot && (
+      {fixed && shot?.meta && shot.meta.id !== fixedWindowId &&
+      windows?.items.find((i) => i.id === shot.meta!.id)?.type === "UnityEditor.ColorPicker" ? (
+        // Unity の色の窓は部品として拾えないので、画面の色選びを出す
+        <ColorPickerForm
+          key={shot.meta.id}
+          initial={takeLastPressedColor()}
+          disabled={busy !== null}
+          onApply={applyPickerColor}
+          onCancel={() => closeInline()}
+        />
+      ) : shot && (
         <div ref={shotBoxRef} className={fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
           {shot.elements && shot.meta && !shot.meta.isVirtual && (
             <div className={styles.menuItemBadges}>

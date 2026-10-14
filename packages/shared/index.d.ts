@@ -554,6 +554,8 @@ export type EditorWindowElement = {
   imageData?: string;
   /** 絵を部品いっぱいに引き伸ばす（数ピクセルの色塗り用の絵。縦横比を保つと小さな四角になる） */
   stretch?: boolean;
+  /** 色見本（ColorField の中身。style は "ColorSwatch"）の色。"#RRGGBBAA" */
+  swatch?: string;
 };
 
 /**
@@ -595,7 +597,9 @@ export type EditorWindowInputEvent = {
     /** フォーカス中のテキスト欄を全選択（エディタのコマンド。OSに依らない） */
     | "SelectAll"
     /** アセット（assetPath）をこの点に落とす。Project からのドラッグと同じ */
-    | "DropAsset";
+    | "DropAsset"
+    /** 色を選ぶ窓に色（color）を入れ、開いた元の色の欄へ届ける */
+    | "SetColor";
   x: number;
   y: number;
   button?: number;
@@ -608,6 +612,8 @@ export type EditorWindowInputEvent = {
   character?: string;
   /** DropAsset で落とすアセット（`Assets/...`） */
   assetPath?: string;
+  /** SetColor で入れる色（"RRGGBBAA"） */
+  color?: string;
   shift?: boolean;
   ctrl?: boolean;
   alt?: boolean;

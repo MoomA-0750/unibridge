@@ -29,6 +29,8 @@ type Kind =
   | "input"
   | "toggle"
   | "radio"
+  | "color"
+  | "swatch"
   | "foldout"
   | "button"
   | "popup"
@@ -48,10 +50,22 @@ function kindOf(e: EditorWindowElement): Kind | null {
   if (/foldout/.test(s)) return "foldout";
   if (/popup|dropdown/.test(s)) return "popup";
   if (/objectfield$/.test(s)) return "object";
+  // 色の欄（押すと色を選ぶ窓が開く）と、その中の色見本（Unity が色を返す）
+  if (s === "colorfield") return "color";
+  if (s === "colorswatch") return "swatch";
   if (/button|^tab|^toolbar$/.test(s) && e.text) return "button";
   if (e.text) return "label";
   if (e.image) return "icon";
   return null;
+}
+
+/**
+ * 最後に押した色の欄の色（"#RRGGBBAA"）。押すと色を選ぶ窓が開き、画面の色選びはこれを初めの色にする
+ * （Unity の色の窓からは色を読めない）
+ */
+let lastPressedColor: string | null = null;
+export function takeLastPressedColor(): string | null {
+  return lastPressedColor;
 }
 
 /** 物を入れる欄の右端の ◉（選択窓を開く）の幅 */
@@ -116,32 +130,54 @@ function typeInto(e: EditorWindowElement, value: string): EditorWindowInputEvent
  */
 function Region({
   element,
+  thumb,
   shot,
   canPress,
   onPress,
   box,
 }: {
   element: EditorWindowElement;
+  /** スライダーのつまみ（Unity が描いた位置）。仮の窓ではこれを丸で描く */
+  thumb?: EditorWindowElement;
   shot: EditorWindowShot;
   canPress: boolean;
   onPress: (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => void;
   box: React.CSSProperties;
 }) {
   const start = useRef<{ x: number; y: number } | null>(null);
+  /** なぞっている間のつまみの位置（窓の座標の x）。離して Unity が描き直すまで指に付いてくる */
+  const [dragX, setDragX] = useState<number | null>(null);
   const meta = shot.meta!;
   const at = (ev: React.PointerEvent) => ({
     x: element.x + ev.nativeEvent.offsetX,
     y: element.y + ev.nativeEvent.offsetY,
   });
+  const vertical = /vertical/i.test(element.style);
+  const slider = meta.isVirtual && /slider/i.test(element.style) && !vertical;
+  const thumbW = thumb?.w ?? 10;
+  // 撮り直してつまみが動いたら、指に付けていた位置は捨てる
+  const [shownThumbX, setShownThumbX] = useState(thumb?.x);
+  if (shownThumbX !== thumb?.x) {
+    setShownThumbX(thumb?.x);
+    setDragX(null);
+  }
+  const thumbLeft =
+    dragX !== null
+      ? Math.min(Math.max(dragX - thumbW / 2, element.x), element.x + element.w - thumbW) - element.x
+      : thumb
+        ? thumb.x - element.x
+        : null;
   return (
     <span
       aria-hidden
-      className={styles.nativeEl}
+      className={`${styles.nativeEl} ${slider ? styles.nativeSlider : ""}`}
       style={{
         ...box,
         ...(meta.isVirtual
-          ? // 仮の窓には撮った絵が無い。スライダーの溝だけを描く（押した点はそのまま送る）
-            { borderTop: "2px solid var(--border-strong)", marginTop: 0, backgroundClip: "content-box" }
+          ? slider
+            ? {}
+            : // 仮の窓には撮った絵が無い。スクロールバーなどは溝だけを描く（押した点はそのまま送る）
+              { borderTop: "2px solid var(--border-strong)", marginTop: 0, backgroundClip: "content-box" }
           : {
               backgroundImage: `url(${shot.url})`,
               backgroundPosition: `${-element.x}px ${-element.y}px`,
@@ -154,6 +190,10 @@ function Region({
         if (!canPress) return;
         ev.currentTarget.setPointerCapture(ev.pointerId);
         start.current = at(ev);
+        if (slider) setDragX(at(ev).x);
+      }}
+      onPointerMove={(ev) => {
+        if (start.current && slider) setDragX(at(ev).x);
       }}
       onPointerUp={(ev) => {
         const s = start.current;
@@ -173,7 +213,20 @@ function Region({
           { type: "MouseUp", ...end, clickCount: 1 },
         ]);
       }}
-    />
+      onPointerCancel={() => {
+        start.current = null;
+        setDragX(null);
+      }}
+    >
+      {slider && (
+        <>
+          <span className={styles.nativeSliderTrack} />
+          {thumbLeft !== null && (
+            <span className={styles.nativeSliderThumb} style={{ left: thumbLeft, width: thumbW, height: thumbW }} />
+          )}
+        </>
+      )}
+    </span>
   );
 }
 
@@ -311,6 +364,17 @@ export function NativeWindowView({
 
   if (!meta) return null;
 
+  /** スライダーの溝の中にある、Unity が描いたつまみ */
+  const thumbOf = (track: EditorWindowElement) =>
+    elements.find(
+      (t) =>
+        /sliderthumb$/i.test(t.style) &&
+        t.x >= track.x - 1 &&
+        t.x + t.w <= track.x + track.w + 1 &&
+        t.y >= track.y - 1 &&
+        t.y + t.h <= track.y + track.h + 1,
+    );
+
   return (
     <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: (height - clipTop) * scale }}>
       {/* 縮めた後の広さを持たせる（中身は absolute なので、これが無いと横に送れない） */}
@@ -403,7 +467,15 @@ export function NativeWindowView({
               );
             case "region":
               return (
-                <Region key={key} element={e} shot={shot} canPress={canPress} onPress={(events) => onPress(events, anchorOf(e))} box={box} />
+                <Region
+                  key={key}
+                  element={e}
+                  thumb={thumbOf(e)}
+                  shot={shot}
+                  canPress={canPress}
+                  onPress={(events) => onPress(events, anchorOf(e))}
+                  box={box}
+                />
               );
             case "foldout":
               return (
@@ -417,6 +489,34 @@ export function NativeWindowView({
                 >
                   <Icon name={e.on ? "chevronDown" : "chevronRight"} size={10} /> {e.text}
                 </button>
+              );
+            case "color":
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  title={e.tooltip || undefined}
+                  className={`${styles.nativeEl} ${styles.nativeField}`}
+                  style={box}
+                  disabled={!canPress}
+                  onClick={() => {
+                    const sw = elements.find(
+                      (x) => x.style === "ColorSwatch" && x.x >= e.x && x.y >= e.y && x.x < e.x + e.w && x.y < e.y + e.h,
+                    );
+                    lastPressedColor = sw?.swatch ?? null;
+                    onPress(click(e), anchorOf(e));
+                  }}
+                />
+              );
+            case "swatch":
+              // 色見本は押した点を欄（下の button）へ通す。透けて見えるよう市松の上に色を重ねる
+              return (
+                <span
+                  key={key}
+                  aria-hidden
+                  className={`${styles.nativeEl} ${styles.nativeSwatch}`}
+                  style={{ ...box, ["--swatch" as string]: e.swatch || "transparent" }}
+                />
               );
             case "object":
               // 真ん中を押すとその物を指し示し（Project・Hierarchy で光る）、右端の ◉ で選ぶ窓が開く（Unity と同じ）

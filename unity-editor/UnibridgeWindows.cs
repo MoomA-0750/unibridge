@@ -1035,6 +1035,15 @@ public static partial class UnibridgeTools
                 spec.y += anchorShift.y;
                 // アセットを落とす（Project から窓へドラッグしたのと同じ）。1件で
                 // DragUpdated → DragPerform を送るので、ほかのイベントとは別に扱う
+                // 色を選ぶ窓（ColorPicker）に色を入れ、開いた元の色の欄へ「色が変わった」を届ける。
+                // ★Unity の色の窓は色の輪や R/G/B を独自に描くので部品として拾えない。色は画面で選んで渡す
+                if (spec.type == "SetColor")
+                {
+                    bool set = SetPickerColor(w, spec.color);
+                    if (set) used++;
+                    steps.Add(new WindowInputStep { type = spec.type, x = spec.x, y = spec.y, used = set });
+                    continue;
+                }
                 if (spec.type == "DropAsset")
                 {
                     bool accepted = DropAssetInto(w, spec);
@@ -1153,6 +1162,22 @@ public static partial class UnibridgeTools
     /// DragPerform を送る。物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトなら
     /// コンポーネントとして付く。受けなければ何もしない（false）
     /// </summary>
+    private static bool SetPickerColor(EditorWindow w, string hex)
+    {
+        if (w.GetType().FullName != "UnityEditor.ColorPicker")
+            throw new Exception("SetColor は色を選ぶ窓（ColorPicker）にだけ送れます");
+        if (string.IsNullOrEmpty(hex) || !ColorUtility.TryParseHtmlString("#" + hex.TrimStart('#'), out Color c))
+            throw new Exception($"SetColor の色が読めません: {hex}");
+        PropertyInfo prop = w.GetType().GetProperty("color", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        if (prop == null || !prop.CanWrite) throw new Exception("ColorPicker.color が見つかりません");
+        try { prop.SetValue(null, c); }
+        catch (TargetInvocationException e) when (e.InnerException is ExitGUIException) { }
+        // 色の欄は、開いた元の窓に届く "ColorPickerChanged" で ColorPicker.color を読みに行く
+        if (!virtualOpeners.TryGetValue(w.GetInstanceID(), out var opener)) return false;
+        DeliverCommand(opener.window, opener.container, "ColorPickerChanged");
+        return true;
+    }
+
     private static bool DropAssetInto(EditorWindow w, WindowInputEvent spec)
     {
         if (string.IsNullOrEmpty(spec.assetPath))
@@ -1382,6 +1407,8 @@ public static partial class UnibridgeTools
         public string character;
         /// <summary>落とすアセットのパス（DropAsset のみ。`Assets/...`）</summary>
         public string assetPath;
+        /// <summary>入れる色（SetColor のみ。"RRGGBBAA"）</summary>
+        public string color;
         public bool shift;
         public bool ctrl;
         public bool alt;

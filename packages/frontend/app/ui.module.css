@@ -2865,6 +2865,42 @@
   cursor: pointer;
 }
 
+/* 仮の窓のスライダー（撮った絵が無いので溝とつまみを描く。つまみの位置は Unity が描いた位置） */
+.nativeSlider {
+  overflow: visible;
+}
+
+.nativeSliderTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  margin-top: -1.5px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+
+.nativeSliderThumb {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--foreground);
+  box-shadow: 0 0 0 1px var(--background);
+  pointer-events: none;
+}
+
+/* 色見本（色の欄の中身）。市松の上に色を重ねて、透明度も見えるようにする */
+.nativeSwatch {
+  padding: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--swatch), var(--swatch)),
+    repeating-conic-gradient(#bbb 0% 25%, #fff 0% 50%) 0 0 / 8px 8px;
+}
+
 /* 物を入れる欄: 真ん中（指し示す）と右端の ◉（選ぶ窓）を別々に押す */
 .nativeObjectField {
   padding: 0;
@@ -4729,4 +4765,63 @@
   white-space: nowrap;
   font-weight: 600;
   font-size: 13px;
+}
+
+/* 色を選ぶ（Unity の色の欄を押したとき） */
+.colorPickerForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.colorPickerPreview {
+  display: flex;
+}
+
+.colorPickerSwatch {
+  width: 100%;
+  height: 40px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background:
+    linear-gradient(var(--swatch), var(--swatch)),
+    repeating-conic-gradient(#bbb 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
+}
+
+.colorPickerRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.colorPickerRow > span:first-child {
+  width: 72px;
+  flex: none;
+  color: var(--muted);
+}
+
+.colorPickerRow input[type="color"] {
+  width: 64px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: none;
+}
+
+.colorPickerRow input[type="range"] {
+  flex: 1;
+}
+
+.colorPickerNumber {
+  width: 32px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.colorPickerButtons {
+  display: flex;
+  gap: 8px;
 }

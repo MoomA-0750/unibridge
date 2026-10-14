@@ -132,6 +132,8 @@ export const editorWindowInputSchema = z.object({
           "SelectAll",
           // アセットを窓の点に落とす（Project からのドラッグと同じ）
           "DropAsset",
+          // 色を選ぶ窓に色を入れる（Unity の色の窓は部品として拾えないので、色は画面で選ぶ）
+          "SetColor",
         ]),
         // 窓ローカルの**点**（画像ピクセルではない）
         x: z.number(),
@@ -150,6 +152,8 @@ export const editorWindowInputSchema = z.object({
           .regex(/^(Assets|Packages)\//)
           .refine((p) => !p.split("/").includes(".."))
           .optional(),
+        // SetColor で入れる色（RRGGBB か RRGGBBAA）
+        color: z.string().regex(/^#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/).optional(),
         shift: z.boolean().optional(),
         ctrl: z.boolean().optional(),
         alt: z.boolean().optional(),

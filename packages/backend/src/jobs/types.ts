@@ -455,7 +455,9 @@ export type EditorWindowInputEvent = {
     // フォーカス中のテキスト欄を全選択（エディタのコマンド。OSに依らない）
     | "SelectAll"
     // アセット（assetPath）をこの点に落とす。Project からのドラッグと同じ
-    | "DropAsset";
+    | "DropAsset"
+    /** 色を選ぶ窓に色（color）を入れ、開いた元の色の欄へ届ける */
+    | "SetColor";
   x: number;
   y: number;
   button?: number;
@@ -468,6 +470,8 @@ export type EditorWindowInputEvent = {
   character?: string;
   /** DropAsset で落とすアセット（`Assets/...`） */
   assetPath?: string;
+  /** SetColor で入れる色（"RRGGBBAA"） */
+  color?: string;
   shift?: boolean;
   ctrl?: boolean;
   alt?: boolean;
