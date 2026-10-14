@@ -60,6 +60,8 @@ function describeDetail(detail: HistoryDetail, t: T, locale: Locale): string {
       return t("history.detail.add-prefab", { path: detail.addPrefabPath ?? "" });
     case "delete-gameobject":
       return t("history.detail.delete-gameobject");
+    case "gameobject-op":
+      return t("history.detail.gameobject-op", { action: detail.action, count: detail.count });
     case "revert-removed-gameobject":
       // **ファイル単位の巻き戻し（この下の history-revert）とは別物**なので、
       // 「戻した」で終わらせず何を戻したのかまで書く

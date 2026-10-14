@@ -20,7 +20,7 @@ import {
   writeAppliedLayoutId,
   writeAutoLayout,
 } from "@/lib/layouts";
-import { panelIndexFromKey } from "@/lib/shortcuts";
+import { onShortcut, panelIndexFromKey } from "@/lib/shortcuts";
 import type { LayoutScope } from "@/lib/types";
 import styles from "../ui.module.css";
 
@@ -599,6 +599,8 @@ export function DockviewShell({
    * 文字を打っている最中でも効かせる。Ctrl+数字を打ちたい入力欄が無いため。
    */
   useEffect(() => {
+    // 編集画面は Unity と同じ割り当て（Ctrl+1 Scene・2 Game・3 Inspector・4 Hierarchy・5 Project）。EditorShortcuts が受ける
+    if (scope === "editor") return;
     const onKeyDown = (e: KeyboardEvent) => {
       const index = panelIndexFromKey(e);
       if (index === null) return;
@@ -609,7 +611,22 @@ export function DockviewShell({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [scope]);
+
+  // Shift+Space: 今のパネルを大きくする・戻す（Unity と同じ）
+  useEffect(
+    () =>
+      onShortcut((id) => {
+        if (id !== "maximize") return;
+        const api = apiRef.current;
+        const panel = api?.activePanel;
+        if (!api || !panel) return;
+        if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+        else api.maximizeGroup(panel);
+        return true;
+      }),
+    [],
+  );
 
   // アンマウント時に預けた関数を外す（古いapiを掴んだままにしない）
   useEffect(() => {

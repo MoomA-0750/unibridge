@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { MenuItemEntry } from "@unibridge/shared";
 import { fetchEditorWindows, submitSceneSaveJob } from "@/lib/api";
+import { emitShortcut, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
+import { ShortcutList } from "./ShortcutList";
 import { unityWindowTitle } from "@/lib/unity-windows";
 import { awaitJobDone } from "@/lib/jobs";
 import type { MessageKey } from "@/lib/i18n";
@@ -45,6 +47,8 @@ type MenuNode = {
   checked?: boolean;
   /** Unity が確かめた結果、今の選択では押せない理由を出すか */
   hint?: string;
+  /** 右に出すキー（Unity と同じショートカット） */
+  shortcut?: string;
 };
 
 /** Unity のメニューバーの並び。ツールが足した最上段の項目は Component と Window の間に入る */
@@ -135,6 +139,7 @@ function MenuList({
                 {n.checked && <Icon name="check" size={12} />}
               </span>
               <span className={styles.menuBarLabel}>{n.label}</span>
+              {n.shortcut && <kbd className={styles.menuBarShortcut}>{n.shortcut}</kbd>}
               {hasChildren && <Icon name={narrow && open === n.key ? "chevronDown" : "chevronRight"} size={12} />}
             </button>
             {hasChildren && open === n.key && (
@@ -157,6 +162,7 @@ export function MenuBar() {
   const { catalog, outcomes, runItem, running, runError, result, clearResult, loadCatalog } =
     useMenuCatalog();
   const [openTop, setOpenTop] = useState<string | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
   /** 2回押しを求めている項目（前回 Play Mode に入ったもの） */
   const [armed, setArmed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -213,6 +219,15 @@ export function MenuBar() {
       action,
       ...extra,
     });
+    /** ショートカットと同じことをする項目（キーを右に出す） */
+    const keyItem = (id: ShortcutId, extra?: Partial<MenuNode>): MenuNode => ({
+      key: `shortcut/${id}`,
+      label: t(`shortcut.name.${id}` as MessageKey),
+      children: [],
+      shortcut: SHORTCUTS.find((s) => s.id === id)?.keys,
+      action: () => void emitShortcut(id),
+      ...extra,
+    });
 
     // Unity 本体のメニューの代わり（unibridge の同じ役目の操作）
     const own: Record<string, MenuNode[]> = {
@@ -229,19 +244,30 @@ export function MenuBar() {
             action: () => void openScene(s.assetPath),
           })),
         },
-        item("File/Save", "menubar.file.save", () => void saveScene(), { disabled: !dumpedScenePath }),
+        item("File/Save", "menubar.file.save", () => void saveScene(), { disabled: !dumpedScenePath, shortcut: "Ctrl+S" }),
         item("File/Upload", "menubar.file.upload", () => show("upload"), { separator: true }),
         item("File/Projects", "menubar.file.projects", () => router.push("/"), { separator: true }),
       ],
       Edit: [
-        item("Edit/History", "menubar.edit.history", () => show("history")),
+        keyItem("copy"),
+        keyItem("cut"),
+        keyItem("paste"),
+        keyItem("paste-child"),
+        keyItem("duplicate", { separator: true }),
+        keyItem("rename"),
+        keyItem("delete"),
+        keyItem("select-all", { separator: true }),
+        keyItem("play", { separator: true }),
+        keyItem("pause"),
+        keyItem("step"),
+        item("Edit/History", "menubar.edit.history", () => show("history"), { separator: true }),
         item("Edit/Settings", "menubar.edit.settings", () => show("settings"), { separator: true }),
       ],
       Assets: [
         item("Assets/Import", "menubar.assets.import", () => show("files")),
         item("Assets/Refresh", "menubar.assets.refresh", () => void refresh(), { separator: true }),
       ],
-      GameObject: [],
+      GameObject: [keyItem("create-empty"), keyItem("create-empty-child"), keyItem("toggle-active", { separator: true })],
       Component: [item("Component/Add", "menubar.component.add", () => show("inspector"))],
       Window: [
         ...((panelHost?.panels ?? []).map((p) =>
@@ -250,7 +276,7 @@ export function MenuBar() {
         item("Window/Menus", "menubar.window.menu_list", () => show("menus"), { separator: true }),
         item("Window/Rebuild", "menubar.window.rebuild", () => void loadCatalog(true)),
       ],
-      Help: [],
+      Help: [item("Help/Shortcuts", "menubar.help.shortcuts", () => setShowKeys(true))],
     };
 
     const names = [...new Set([...HEAD, ...fromUnity.keys(), ...TAIL])];
@@ -339,6 +365,7 @@ export function MenuBar() {
       </nav>
       <PlayControls />
       </div>
+      {showKeys && <ShortcutList onClose={() => setShowKeys(false)} />}
 
       {/* 押した結果。メニューの下に出す（閉じられる） */}
       {(result || runError || error || notice) && (openTop === null || notice) && (

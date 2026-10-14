@@ -1,5 +1,6 @@
 "use client";
 
+import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escapeUnityModal, fetchEditorWindows, fetchUnityStatus, postPlayControl } from "@/lib/api";
 import { UnityConfirmDialog, UnityWindowDialog } from "./UnityDialog";
@@ -170,6 +171,23 @@ export function PlayControls() {
 
   // ▶ は Play と Stop を兼ねる（Unity と同じ）。入る途中は押されたまま、抜ける途中は戻した見た目
   const playOn = pending === "play" || (pending !== "stop" && (playing || state === "entering"));
+
+  // Ctrl+P・Ctrl+Shift+P・Ctrl+Alt+P（Unity と同じ）。ボタンを押すのと同じ
+  const shortcutRef = useRef<(id: ShortcutId) => boolean>(() => false);
+  useEffect(() => {
+    shortcutRef.current = (id) => {
+      // ボタンが押せない間は何もしない（ボタンと同じ条件）
+      if (id === "play") {
+        if (!transitioning) void send(playOn ? "stop" : "play");
+      } else if (id === "pause") {
+        if (pending === null) void send(paused ? "resume" : "pause");
+      } else if (id === "step") {
+        if (playing && pending === null) void send("step");
+      } else return false;
+      return true;
+    };
+  });
+  useEffect(() => onShortcut((id) => shortcutRef.current(id)), []);
 
   return (
     <>

@@ -275,3 +275,15 @@
 - メニューを Esc で閉じると、同じ Esc で選択まで外れていた。メニューを開いている間の Esc は選択に効かせない。
 - Hierarchy でまとめて消すときは、親と子を両方選んでいたら親だけ消す（子は一緒に消える。子を先に消そうとすると消えた物を指して失敗する）。1件ずつ消して、最後に1回だけ読み直す。
 - Inspector の複数の物の同時編集（Unity の Multi-object editing）は作っていない。Inspector には最後に押した物を出す。
+
+## 2026-10-14 Unity のキーボードショートカット
+
+- 本人の希望: Unity にあるショートカットをガッツリ持ち込みたい。ファイル操作だけでなく、空の作成や Hierarchy の有効無効なども。
+- Unity 本体の操作（Create Empty・Duplicate など）は、Unity のメニューの一覧に出てこない（拾えるのはツールが [MenuItem] で足したものだけ）。Unity 側に GameObjectOp（create-empty・duplicate・paste・move）を足した。複製と貼り付けは Unity のエディタ自身の口（Unsupported.DuplicateGameObjectsUsingPasteboard）を使い、Prefab のつながりや "名前 (1)" の付け方を Unity と揃えた。構造の変更（structural-edit）の op の1つにしたので、操作履歴の控えも同じ仕組みで取れる。
+- キーの効く場所は「最後に押した・フォーカスしたパネル」で決める。Project を触っているときの Delete で Hierarchy の物が消えてはいけないので、GameObject の操作は Hierarchy・Scene を触っているときだけにした。
+- 文字を打っている欄では、Ctrl+C などを文字の編集に残す（横取りしない）。保存・Play・パネルの切り替えだけは効かせる。
+- Ctrl+1〜9 は「置いた順の n 番目のパネル」だったのを、編集画面では Unity と同じ割り当て（1 Scene・2 Game・3 Inspector・4 Hierarchy・5 Project）に変えた。管理画面は前のまま。
+- 空の作成は、選んでいる物の隣（同じ親）に作る。Unity の版によって置き場所が違うので仮。貼り付けも選んでいる物の隣、Ctrl+Shift+V で子。切り取ってから貼ると、複製ではなく動かす（参照が切れない）。
+- Delete は確認を出す。Unity はその場で消して Ctrl+Z で戻せるが、ここには Unity の Undo を通した「元に戻す」が無い（操作履歴の巻き戻しはある）。
+- Ctrl+Z／Ctrl+Y（Unity の Undo）は入れていない。操作ごとにシーンを保存していて、Unity の Undo の積み方と合わないため。Unity の Undo に載せ直すか、操作履歴の巻き戻しに割り当てるかは本人に確かめる。
+- ブラウザが先に使うキー（Chrome の Ctrl+Shift+N は新しいシークレットウィンドウ、Ctrl+Shift+C は開発者ツール）は、ページに届かないことがある。そのときのために、同じ操作を GameObject・Edit のメニューにも並べた。

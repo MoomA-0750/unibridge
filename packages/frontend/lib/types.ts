@@ -693,12 +693,15 @@ export type RemovalKind =
 export type StructuralEditResult = {
   ok: boolean;
   op:
+    | "gameobject-op"
     | "add-prefab"
     | "delete-gameobject"
     | "revert-removed-gameobject"
     | "revert-removed-component";
   /** 追加のみ。シーンモードはGlobalObjectId、Prefabモードはヒエラルキーパス */
   newId: string;
+  /** GameObject の操作（gameobject-op）で、作った・複製した・動かした物 */
+  newIds?: string[];
   /** 追加のみ。同名の兄弟がいた場合は一意化されているので、指定した名前と違うことがある */
   newName: string;
   /** 追加では追加先。削除では**削除後に選択する先** */
@@ -971,6 +974,7 @@ export type HistoryJobName =
 
 /** ジョブのデータ由来の事実（画面用の `label` とは別。こちらが正） */
 export type HistoryDetail =
+  | { kind: "gameobject-op"; action: string; count: number }
   | {
       kind: "apply-edit";
       editCount: number;

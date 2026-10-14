@@ -343,7 +343,28 @@ export type RemoveComponentJobData = {
 };
 
 /** 構造的な変更。**1リクエスト1操作**（値の編集と違いバッチにしない） */
+/**
+ * GameObject の操作（Unity のショートカットと同じ）。シーンのみ。
+ * 作った・複製した・動かした物の id は結果の newIds で返す
+ */
+export type GameObjectOpJobData = {
+  name: "structural-edit";
+  op: "gameobject-op";
+  action: "create-empty" | "duplicate" | "paste" | "move";
+  /** 複製・貼り付け・動かす物（GlobalObjectId） */
+  targetIds?: string[];
+  /** 作る・置く・動かす先の親（GlobalObjectId）。空はシーンのいちばん上 */
+  parentId?: string;
+  /** paste の置き場所: same（元と同じ親）/ under（parentId の子）/ root */
+  parentMode?: "same" | "under" | "root";
+  /** create-empty の名前 */
+  newName?: string;
+  scenePath?: string;
+  label?: string;
+};
+
 export type StructuralEditJobData =
+  | GameObjectOpJobData
   | AddPrefabJobData
   | DeleteGameObjectJobData
   | RevertRemovedGameObjectJobData

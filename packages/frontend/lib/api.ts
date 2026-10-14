@@ -1025,6 +1025,24 @@ export function submitDeleteGameObjectJob(
   });
 }
 
+/** GameObject の操作（Unity のショートカットと同じ。シーンのみ）。できた物の id は結果の newIds */
+export type GameObjectOpAction = "create-empty" | "duplicate" | "paste" | "move";
+
+export function submitGameObjectOpJob(body: {
+  action: GameObjectOpAction;
+  targetIds?: string[];
+  parentId?: string;
+  parentMode?: "same" | "under" | "root";
+  newName?: string;
+  scenePath?: string;
+  label?: string;
+}): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "structural-edit", op: "gameobject-op", ...body }),
+  });
+}
+
 /**
  * 隠しているGameObject（Prefabの削除オーバーライド）を1件だけ戻すジョブを投入する。
  *

@@ -998,6 +998,7 @@ export function FileBrowser({
   return (
     <div
       className={styles.fileBrowser}
+      data-shortcut-scope="project"
       ref={(el) => {
         rootRef.current = el;
         dropRef(el);

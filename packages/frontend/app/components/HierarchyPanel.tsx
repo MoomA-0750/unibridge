@@ -18,6 +18,8 @@ import { Icon } from "./Icon";
 import { useAssetDropTarget } from "@/lib/asset-drag";
 import { onUnityPing } from "@/lib/events";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
+import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
+import { toast } from "@/lib/toast";
 import { SelectionBar } from "./SelectionBar";
 import { pathTo } from "@/lib/gizmo-math";
 
@@ -142,7 +144,13 @@ function TreeRow({
   onToggleActive,
   active,
   onMenu,
+  renaming,
+  onRename,
 }: {
+  /** 名前を変えている（F2・空の作成のあと） */
+  renaming: boolean;
+  /** 名前を決めた（null はやめた） */
+  onRename: (name: string | null) => void;
   /** 右クリック・長押しでメニューを出す（Unity と同じく、その行を選んでから） */
   onMenu: (node: GameObjectNode, x: number, y: number) => void;
   row: FlatRow;
@@ -222,7 +230,11 @@ function TreeRow({
           }}
           onFocus={() => onFocus(node.id)}
         >
-          <span className={styles.hierarchyNameText}>{node.name}</span>
+          {renaming ? (
+            <HierarchyRenameInput name={node.name} onDone={onRename} />
+          ) : (
+            <span className={styles.hierarchyNameText}>{node.name}</span>
+          )}
           <span className={styles.hierarchyComponentCount}>
             {node.components.length}
           </span>
@@ -230,6 +242,38 @@ function TreeRow({
       </div>
     </li>
   );
+}
+
+/** 行の名前の欄（Enter・欄の外で決める、Esc でやめる。Unity と同じ） */
+function HierarchyRenameInput({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+  const done = useRef(false);
+  const finish = (v: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(v);
+  };
+  return (
+    <input
+      className={`${styles.field} ${styles.fileRenameInput}`}
+      defaultValue={name}
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) finish(e.currentTarget.value.trim());
+        else if (e.key === "Escape") finish(null);
+      }}
+      onBlur={(e) => finish(e.currentTarget.value.trim())}
+    />
+  );
+}
+
+/** GameObject のコピー・切り取り（パネルをまたいで残る） */
+let goClipboard: { op: "copy" | "cut"; ids: string[] } | null = null;
+function setGoClipboard(v: typeof goClipboard) {
+  goClipboard = v;
 }
 
 /** 閉じているところも含めて全部を平らに並べる（検索用） */
@@ -299,6 +343,8 @@ export function HierarchyPanel() {
     deleting,
     deleteSelected,
     deleteMany,
+    gameObjectOp,
+    renameNode,
     deleteBlockReason,
     deleteNotice,
     setDeleteNotice,
@@ -616,8 +662,10 @@ export function HierarchyPanel() {
             return;
           }
           setDeleteArmed(false);
-          if (many) void deleteMany(targets);
-          else void deleteSelected();
+          if (many) {
+            ms.clear();
+            void deleteMany(targets);
+          } else void deleteSelected();
         },
       },
     ];
@@ -654,6 +702,93 @@ export function HierarchyPanel() {
     for (const n of list) if (isActiveShown(n) !== value) void toggleActive(n);
   };
 
+  // --- キーボードショートカット（Unity と同じ。EditorShortcuts が知らせてくる） ---------------
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<GameObjectNode[] | null>(null);
+  /** 今の対象（選んでいる物。複数選んでいればすべて） */
+  const currentTargets = (): GameObjectNode[] => {
+    if (!selectedNode) return [];
+    return ms.has(selectedNode.id) ? targetsOf(selectedNode) : [selectedNode];
+  };
+  const parentIdOf = (id: string) => {
+    const chain = pathTo(roots ?? [], id);
+    return chain && chain.length > 1 ? chain[chain.length - 2].id : "";
+  };
+  const labelFor = (key: "duplicate" | "paste" | "move", list: { name: string }[]) =>
+    list.length === 1
+      ? t(`hierarchy.gameobject_op.${key}`, { name: list[0].name })
+      : t(`hierarchy.gameobject_op.${key}`, { name: t("hierarchy.gameobject_op.many", { count: list.length }) });
+  const pasteInto = (parentId: string, under: boolean) => {
+    const clip = goClipboard;
+    if (!clip) return;
+    const nodes = clip.ids.map(nodeOf).filter((x): x is GameObjectNode => x !== null);
+    if (nodes.length === 0) return;
+    if (clip.op === "cut") {
+      void gameObjectOp("move", { targetIds: clip.ids, parentId }, labelFor("move", nodes));
+      setGoClipboard(null);
+    } else {
+      void gameObjectOp(
+        "paste",
+        { targetIds: clip.ids, parentId, parentMode: under || parentId ? "under" : "root" },
+        labelFor("paste", nodes),
+      );
+    }
+  };
+  const handleShortcut = (id: ShortcutId): boolean => {
+    const targets = currentTargets();
+    const sel = selectedNode;
+    switch (id) {
+      case "create-empty":
+      case "create-empty-child": {
+        const parentId = id === "create-empty-child" ? (sel?.id ?? "") : sel ? parentIdOf(sel.id) : "";
+        void gameObjectOp("create-empty", { parentId }, t("hierarchy.gameobject_op.create_empty")).then((ids) => {
+          if (ids?.[0]) setRenamingId(ids[0]);
+        });
+        return true;
+      }
+      case "toggle-active":
+        if (!sel) return false;
+        setActiveAll(targets, !isActiveShown(sel));
+        return true;
+      case "duplicate":
+        if (targets.length === 0) return false;
+        void gameObjectOp("duplicate", { targetIds: targets.map((n) => n.id) }, labelFor("duplicate", targets));
+        return true;
+      case "delete":
+        if (targets.length === 0) return false;
+        setConfirmDelete(targets);
+        return true;
+      case "rename":
+        if (!sel || targets.length !== 1) return false;
+        setRenamingId(sel.id);
+        return true;
+      case "copy":
+      case "cut":
+        if (targets.length === 0) return false;
+        setGoClipboard({ op: id, ids: targets.map((n) => n.id) });
+        toast(t(id === "copy" ? "hierarchy.clip.copied" : "hierarchy.clip.cut", { count: targets.length }), "info");
+        return true;
+      case "paste":
+        if (!goClipboard) return false;
+        pasteInto(sel ? parentIdOf(sel.id) : "", false);
+        return true;
+      case "paste-child":
+        if (!goClipboard || !sel) return false;
+        pasteInto(sel.id, true);
+        return true;
+      case "select-all":
+        ms.selectAll();
+        return true;
+      default:
+        return false;
+    }
+  };
+  const shortcutRef = useRef(handleShortcut);
+  useEffect(() => {
+    shortcutRef.current = handleShortcut;
+  });
+  useEffect(() => onShortcut((id) => shortcutRef.current(id)), []);
+
   const headerName = dumpedPrefabPath
     ? (dumpedPrefabPath.split("/").pop() ?? dumpedPrefabPath)
     : unsaved.sceneName || (dumpedScenePath ?? "");
@@ -661,6 +796,7 @@ export function HierarchyPanel() {
   return (
     <div
       className={styles.fileBrowser}
+      data-shortcut-scope="hierarchy"
       ref={(el) => {
         rootRef.current = el;
         dropRef(el);
@@ -778,6 +914,11 @@ export function HierarchyPanel() {
               onFocus={setFocusedId}
               onToggleActive={(n) => void toggleActive(n)}
               active={isActiveShown(row.node)}
+              renaming={renamingId === row.node.id}
+              onRename={(name) => {
+                setRenamingId(null);
+                if (name) void renameNode(row.node, name);
+              }}
               onMenu={(n, x, y) => {
                 // Unity と同じく、右クリックした行を選んでからメニューを出す（選んでいる物の上ならそのまま）
                 if (!ms.has(n.id)) void selectNode(n);
@@ -851,6 +992,39 @@ export function HierarchyPanel() {
               {restoreBlockReason}
             </p>
           )}
+        </div>
+      )}
+
+      {confirmDelete && (
+        <div className={styles.modalOverlay} onClick={() => setConfirmDelete(null)}>
+          <div className={styles.modal} role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h2 className={styles.modalTitle}>
+              {confirmDelete.length === 1
+                ? t("hierarchy.delete.confirm_one", { name: confirmDelete[0].name })
+                : t("hierarchy.delete.confirm_many", { count: confirmDelete.length })}
+            </h2>
+            <p>{t("hierarchy.delete.confirm_note")}</p>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.button} autoFocus onClick={() => setConfirmDelete(null)}>
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                className={`${styles.button} ${styles.buttonDanger}`}
+                onClick={() => {
+                  const list = confirmDelete;
+                  setConfirmDelete(null);
+                  // 消した物を選んだまま残さない（件数の帯が残っていた）
+                  if (list.length > 1) ms.clear();
+                  if (list.length > 1) void deleteMany(list);
+                  else if (list[0]?.id === selectedNode?.id) void deleteSelected();
+                  else void deleteMany(list);
+                }}
+              >
+                {t("hierarchy.menu.delete")}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

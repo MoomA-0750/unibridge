@@ -66,6 +66,7 @@ export type HistoryJobName =
   | "scene-save";
 
 export type HistoryDetail =
+  | { kind: "gameobject-op"; action: string; count: number }
   | {
       kind: "apply-edit";
       editCount: number;
@@ -298,6 +299,8 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
           };
         case "delete-gameobject":
           return { kind: "delete-gameobject", targetId: data.targetId };
+        case "gameobject-op":
+          return { kind: "gameobject-op", action: data.action, count: data.targetIds?.length ?? 1 };
         case "revert-removed-gameobject":
           return {
             kind: "revert-removed-gameobject",

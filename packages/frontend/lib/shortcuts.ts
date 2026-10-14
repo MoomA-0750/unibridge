@@ -61,3 +61,164 @@ export function panelIndexFromKey(e: KeyboardEvent): number | null {
   const m = /^Digit([1-9])$/.exec(e.code);
   return m ? Number(m[1]) - 1 : null;
 }
+
+// ---------------------------------------------------------------------------
+// Unity と同じショートカット（編集画面）。
+//
+// 何が起きるかは受け手（パネル）が決める。ここは「どのキーが何か」と「今どこを触っているか」だけ。
+// 触っている場所（スコープ）は、最後に押した・フォーカスしたパネルの `data-shortcut-scope`。
+// ★GameObject の操作（Delete・Ctrl+D など）は Hierarchy・Scene を触っているときだけ効かせる。
+//   Project を触っているときの Delete で、Hierarchy の物が消えてはいけない
+// ---------------------------------------------------------------------------
+
+export type ShortcutScope = "hierarchy" | "scene" | "inspector" | "project" | "files" | "other";
+
+export type ShortcutId =
+  | "save-scene"
+  | "play"
+  | "pause"
+  | "step"
+  | "create-empty"
+  | "create-empty-child"
+  | "toggle-active"
+  | "duplicate"
+  | "delete"
+  | "rename"
+  | "copy"
+  | "cut"
+  | "paste"
+  | "paste-child"
+  | "select-all"
+  | "frame"
+  | "tool-view"
+  | "tool-move"
+  | "tool-rotate"
+  | "tool-scale"
+  | "maximize"
+  | "panel-scene"
+  | "panel-game"
+  | "panel-inspector"
+  | "panel-hierarchy"
+  | "panel-project"
+  | "panel-console";
+
+type Where = "anywhere" | "objects" | "scene";
+
+/** 一覧（ヘルプに出す順）。keys は表示用。where: anywhere どこでも / objects Hierarchy・Scene / scene Scene・Hierarchy の道具 */
+export const SHORTCUTS: { id: ShortcutId; keys: string; where: Where }[] = [
+  { id: "save-scene", keys: "Ctrl+S", where: "anywhere" },
+  { id: "play", keys: "Ctrl+P", where: "anywhere" },
+  { id: "pause", keys: "Ctrl+Shift+P", where: "anywhere" },
+  { id: "step", keys: "Ctrl+Alt+P", where: "anywhere" },
+  { id: "panel-scene", keys: "Ctrl+1", where: "anywhere" },
+  { id: "panel-game", keys: "Ctrl+2", where: "anywhere" },
+  { id: "panel-inspector", keys: "Ctrl+3", where: "anywhere" },
+  { id: "panel-hierarchy", keys: "Ctrl+4", where: "anywhere" },
+  { id: "panel-project", keys: "Ctrl+5", where: "anywhere" },
+  { id: "panel-console", keys: "Ctrl+Shift+C", where: "anywhere" },
+  { id: "maximize", keys: "Shift+Space", where: "anywhere" },
+  { id: "create-empty", keys: "Ctrl+Shift+N", where: "objects" },
+  { id: "create-empty-child", keys: "Alt+Shift+N", where: "objects" },
+  { id: "toggle-active", keys: "Alt+Shift+A", where: "objects" },
+  { id: "duplicate", keys: "Ctrl+D", where: "objects" },
+  { id: "delete", keys: "Delete", where: "objects" },
+  { id: "rename", keys: "F2", where: "objects" },
+  { id: "copy", keys: "Ctrl+C", where: "objects" },
+  { id: "cut", keys: "Ctrl+X", where: "objects" },
+  { id: "paste", keys: "Ctrl+V", where: "objects" },
+  { id: "paste-child", keys: "Ctrl+Shift+V", where: "objects" },
+  { id: "select-all", keys: "Ctrl+A", where: "objects" },
+  { id: "frame", keys: "F", where: "objects" },
+  { id: "tool-view", keys: "Q", where: "scene" },
+  { id: "tool-move", keys: "W", where: "scene" },
+  { id: "tool-rotate", keys: "E", where: "scene" },
+  { id: "tool-scale", keys: "R", where: "scene" },
+];
+
+/** 押されたキーがどのショートカットか（Mac では ⌘ も Ctrl として扱う） */
+export function matchShortcut(e: KeyboardEvent): ShortcutId | null {
+  const ctrl = e.ctrlKey || e.metaKey;
+  const { shiftKey: shift, altKey: alt } = e;
+  const code = e.code;
+  const letter = /^Key([A-Z])$/.exec(code)?.[1] ?? "";
+  const digit = /^Digit([0-9])$/.exec(code)?.[1] ?? "";
+  if (ctrl && !alt) {
+    if (!shift) {
+      if (letter === "S") return "save-scene";
+      if (letter === "P") return "play";
+      if (letter === "D") return "duplicate";
+      if (letter === "C") return "copy";
+      if (letter === "X") return "cut";
+      if (letter === "V") return "paste";
+      if (letter === "A") return "select-all";
+      // ★Cmd+数字は Mac のブラウザが使うので Ctrl だけ（Unity も Mac は Cmd だが、ここでは取れない）
+      if (e.ctrlKey && !e.metaKey) {
+        if (digit === "1") return "panel-scene";
+        if (digit === "2") return "panel-game";
+        if (digit === "3") return "panel-inspector";
+        if (digit === "4") return "panel-hierarchy";
+        if (digit === "5") return "panel-project";
+      }
+    } else {
+      if (letter === "P") return "pause";
+      if (letter === "N") return "create-empty";
+      if (letter === "V") return "paste-child";
+      if (letter === "C") return "panel-console";
+    }
+    return null;
+  }
+  if (ctrl && alt && !shift && letter === "P") return "step";
+  if (alt && shift && !ctrl) {
+    if (letter === "N") return "create-empty-child";
+    if (letter === "A") return "toggle-active";
+    return null;
+  }
+  if (ctrl || alt) return null;
+  if (shift) return code === "Space" ? "maximize" : null;
+  if (code === "Delete" || (code === "Backspace" && e.metaKey)) return "delete";
+  if (code === "F2") return "rename";
+  if (letter === "F") return "frame";
+  if (letter === "Q") return "tool-view";
+  if (letter === "W") return "tool-move";
+  if (letter === "E") return "tool-rotate";
+  if (letter === "R") return "tool-scale";
+  return null;
+}
+
+export function whereOf(id: ShortcutId): Where {
+  return SHORTCUTS.find((s) => s.id === id)?.where ?? "anywhere";
+}
+
+let lastScope: ShortcutScope = "other";
+if (typeof document !== "undefined") {
+  const track = (e: Event) => {
+    const el = (e.target as Element | null)?.closest?.("[data-shortcut-scope]");
+    lastScope = (el?.getAttribute("data-shortcut-scope") as ShortcutScope | null) ?? "other";
+  };
+  document.addEventListener("pointerdown", track, { capture: true });
+  document.addEventListener("focusin", track, { capture: true });
+}
+
+/** 最後に触ったパネル */
+export function currentShortcutScope(): ShortcutScope {
+  return lastScope;
+}
+
+export const SHORTCUT_EVENT = "unibridge:shortcut";
+
+/** 受け手（パネル）へ知らせる。受け手が処理したら true を返すように detail.handled を立てる */
+export function emitShortcut(id: ShortcutId): boolean {
+  const detail = { id, handled: false };
+  window.dispatchEvent(new CustomEvent(SHORTCUT_EVENT, { detail }));
+  return detail.handled;
+}
+
+/** ショートカットを受ける。handler が true を返したら処理済み（ブラウザの既定の動きを止める） */
+export function onShortcut(handler: (id: ShortcutId) => boolean | void): () => void {
+  const fn = (e: Event) => {
+    const d = (e as CustomEvent<{ id: ShortcutId; handled: boolean }>).detail;
+    if (handler(d.id)) d.handled = true;
+  };
+  window.addEventListener(SHORTCUT_EVENT, fn);
+  return () => window.removeEventListener(SHORTCUT_EVENT, fn);
+}

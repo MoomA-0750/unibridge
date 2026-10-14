@@ -4831,6 +4831,7 @@
 .selectionBar {
   position: sticky;
   bottom: 8px;
+  flex-wrap: wrap;
   box-shadow: var(--shadow-xs);
   z-index: 4;
   display: flex;
@@ -4843,9 +4844,18 @@
 }
 
 .selectionCount {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selectionBar button {
+  flex: none;
+  white-space: nowrap;
 }
 
 /* Project の一覧の中身（2本指でなぞって選ぶ範囲） */
@@ -4854,4 +4864,57 @@
   flex-direction: column;
   gap: 10px;
   min-height: 100%;
+}
+
+/* メニューの項目の右のキー（Unity と同じショートカット） */
+.menuBarShortcut {
+  margin-left: auto;
+  padding-left: 16px;
+  font: 11px var(--font-mono, ui-monospace, monospace);
+  color: var(--muted);
+  background: none;
+  border: none;
+}
+
+/* キーボードショートカットの一覧 */
+.shortcutList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.shortcutGroup {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.shortcutList section,
+.shortcutTable {
+  width: 100%;
+  margin: 0;
+}
+
+.shortcutRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.shortcutRow dt,
+.shortcutRow dd {
+  margin: 0;
+}
+
+.shortcutRow kbd {
+  font: 12px var(--font-mono, ui-monospace, monospace);
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--panel);
 }

@@ -25,6 +25,7 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { UploadDialogHost } from "../../components/UploadDialogHost";
 import { LayoutMenu } from "../../components/LayoutMenu";
 import { PanelHostProvider } from "../../context/PanelHostContext";
+import { EditorShortcuts } from "../../components/EditorShortcuts";
 import { EDITOR_PANELS, EDITOR_PRIMARY_PANELS } from "../../components/panels";
 import { useT } from "../../context/LocaleContext";
 import styles from "../../ui.module.css";
@@ -153,6 +154,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               </AppHeader>
               {/* Unity と同じ並びのメニューバー */}
               {project && <MenuBar />}
+              {project && <EditorShortcuts />}
 
               {error ? (
                 <div className={styles.dockPanelBody}>

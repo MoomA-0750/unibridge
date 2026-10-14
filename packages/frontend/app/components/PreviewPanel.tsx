@@ -1,5 +1,6 @@
 "use client";
 
+import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchPreviewFrame,
@@ -173,6 +174,28 @@ export function PreviewPanel() {
       // 覚えられなくても、この画面の間は効く
     }
   };
+  // Q/W/E/R（Hierarchy を触っているときも。Unity と同じ）
+  useEffect(
+    () =>
+      onShortcut((id) => {
+        const tools: Partial<Record<ShortcutId, GizmoTool>> = {
+          "tool-view": "view",
+          "tool-move": "move",
+          "tool-rotate": "rotate",
+          "tool-scale": "scale",
+        };
+        const v = tools[id];
+        if (!v) return false;
+        setToolState(v);
+        try {
+          window.localStorage.setItem("unibridge.scene.tool", v);
+        } catch {
+          // 覚えられなくても、この画面の間は効く
+        }
+        return true;
+      }),
+    [],
+  );
   /** 絵が枠の中のどこにどの大きさで出ているか（ギズモを重ねる位置） */
   const imgRef = useRef<HTMLImageElement>(null);
   const [imgBox, setImgBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -745,7 +768,7 @@ export function PreviewPanel() {
   return (
     // ★映像を枠いっぱいに出し、道具・ボタン・注意は映像の上に重ねる（Unity の Scene ビューと同じ）。
     //   重ねた行はボタン以外を素通りにして、映像のドラッグ（視点の操作）を邪魔しない
-    <div className={styles.previewPanel}>
+    <div className={styles.previewPanel} data-shortcut-scope="scene">
       <div className={styles.previewStage}>
       <div className={styles.previewOverlayTop}>
         {/* Unity の道具（Q W E R） */}

@@ -1,0 +1,113 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import {
+  currentShortcutScope,
+  emitShortcut,
+  isTypingTarget,
+  matchShortcut,
+  whereOf,
+  type ShortcutId,
+} from "@/lib/shortcuts";
+import { submitSceneSaveJob } from "@/lib/api";
+import { awaitJobDone } from "@/lib/jobs";
+import { toast } from "@/lib/toast";
+import { UiError } from "@/lib/i18n";
+import { useHierarchy } from "../context/HierarchyContext";
+import { useAutoPreview } from "../context/AutoPreviewContext";
+import { usePanelHost } from "../context/PanelHostContext";
+import { useT } from "../context/LocaleContext";
+import type { PanelId } from "./panels";
+
+// ---------------------------------------------------------------------------
+// 編集画面のキーボードショートカット（Unity と同じキー）。キーを判定して、受け手のパネルへ知らせる。
+// パネルを切り替える・保存・寄せるはここで行い、GameObject の操作・Play・道具はそれぞれのパネルが受ける
+// ---------------------------------------------------------------------------
+
+/** 文字を打っている欄でも効かせるもの（文字の編集に使わないキー） */
+const WHILE_TYPING = new Set<ShortcutId>([
+  "save-scene",
+  "play",
+  "pause",
+  "step",
+  "panel-scene",
+  "panel-game",
+  "panel-inspector",
+  "panel-hierarchy",
+  "panel-project",
+  "panel-console",
+]);
+
+const PANEL_OF: Partial<Record<ShortcutId, PanelId>> = {
+  "panel-scene": "preview",
+  "panel-game": "game",
+  "panel-inspector": "unityInspector",
+  "panel-hierarchy": "hierarchy",
+  "panel-project": "files",
+  "panel-console": "logs",
+};
+
+export function EditorShortcuts() {
+  const t = useT();
+  const { dumpedScenePath, dumpedPrefabPath, selectedNode } = useHierarchy();
+  const { focusOn } = useAutoPreview();
+  const panelHost = usePanelHost();
+  const latest = useRef({ t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost });
+  useEffect(() => {
+    latest.current = { t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost };
+  });
+
+  useEffect(() => {
+    let saving = false;
+    const onKeyDown = (e: KeyboardEvent) => {
+      // パネル自身が受けたもの（Inspector の保存・Project の Delete など）は触らない
+      if (e.defaultPrevented || e.isComposing) return;
+      const id = matchShortcut(e);
+      if (!id) return;
+      if (isTypingTarget(e.target) && !WHILE_TYPING.has(id)) return;
+      const where = whereOf(id);
+      const scope = currentShortcutScope();
+      if (where !== "anywhere" && scope !== "hierarchy" && scope !== "scene") return;
+      const l = latest.current;
+
+      const panel = PANEL_OF[id];
+      if (panel) {
+        e.preventDefault();
+        l.panelHost?.showPanel(panel);
+        return;
+      }
+      if (id === "save-scene") {
+        e.preventDefault();
+        if (saving || !l.dumpedScenePath || l.dumpedPrefabPath) return;
+        saving = true;
+        const path = l.dumpedScenePath;
+        void (async () => {
+          try {
+            const job = await submitSceneSaveJob(path, l.t("hierarchy.unsaved_scene.job_label", { name: path.split("/").pop() ?? path }));
+            await awaitJobDone(job.id, "menus.save_scene_failed");
+            toast(l.t("shortcut.saved_scene", { name: path.split("/").pop() ?? path }));
+          } catch (err) {
+            toast(
+              err instanceof UiError ? l.t(err.key, err.params) : err instanceof Error ? err.message : String(err),
+              "error",
+            );
+          } finally {
+            saving = false;
+          }
+        })();
+        return;
+      }
+      if (id === "frame") {
+        if (!l.selectedNode || !l.dumpedScenePath) return;
+        e.preventDefault();
+        l.focusOn({ id: l.selectedNode.id, name: l.selectedNode.name });
+        return;
+      }
+      if (emitShortcut(id)) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return null;
+}

@@ -40,6 +40,17 @@ const previewPoseSchema = z.object({
 const structuralEditSchema = z.discriminatedUnion("op", [
   z.object({
     name: z.literal("structural-edit"),
+    op: z.literal("gameobject-op"),
+    action: z.enum(["create-empty", "duplicate", "paste", "move"]),
+    targetIds: z.array(z.string().min(1).regex(/^[^|]+$/)).max(500).optional(),
+    parentId: z.string().optional(),
+    parentMode: z.enum(["same", "under", "root"]).optional(),
+    newName: z.string().max(200).optional(),
+    scenePath: z.string().optional(),
+    label: historyLabel,
+  }),
+  z.object({
+    name: z.literal("structural-edit"),
     op: z.literal("add-prefab"),
     // Prefabモードではルート自身を""で表すため空文字も許容する
     // （シーンモードで空の場合はハンドラ側で400にする）

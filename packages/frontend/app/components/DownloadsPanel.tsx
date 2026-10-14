@@ -511,6 +511,7 @@ export function DownloadsPanel({
   return (
     <div
       className={styles.downloadsPanel}
+      data-shortcut-scope="files"
       onKeyDown={onKeyDown}
       onContextMenu={onBackground(bgTrigger.onContextMenu)}
       onPointerDown={onBackground(bgTrigger.onPointerDown)}

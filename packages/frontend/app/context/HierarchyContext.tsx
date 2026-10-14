@@ -17,6 +17,8 @@ import {
   submitAddPrefabJob,
   submitApplyEditJob,
   submitDeleteGameObjectJob,
+  submitGameObjectOpJob,
+  type GameObjectOpAction,
   submitHierarchyDumpJob,
   submitCreateSceneJob,
   submitInspectorDumpJob,
@@ -410,6 +412,32 @@ function useHierarchyState() {
       setError(e);
     } finally {
       if (!quiet) setRunning(false);
+    }
+  };
+
+  /** GameObject の名前を変える（Hierarchy の F2。Inspector の名前の欄と同じ書き方） */
+  const renameNode = async (node: GameObjectNode, name: string) => {
+    if (!name || name === node.name) return;
+    if (pendingEdits.size > 0) {
+      setToggleActiveError(new UiError("hierarchy.unsaved.add", { count: pendingEdits.size }));
+      return;
+    }
+    setToggleActiveError(null);
+    try {
+      const job = await submitApplyEditJob(
+        node.id,
+        [{ componentIndex: -1, expectedTypeId: GAMEOBJECT_TYPE_ID, path: "m_Name", type: "String", value: name }],
+        dumpedScenePath ?? undefined,
+        dumpedPrefabPath ?? undefined,
+        t("hierarchy.rename.job", { name: node.name }),
+      );
+      await awaitJobDone(job.id, "hierarchy.job.save_failed");
+      await refreshKeepingSelection(true);
+      notifyUnityContentChanged();
+    } catch (e) {
+      setToggleActiveError(e);
+    } finally {
+      bumpHistory();
     }
   };
 
@@ -1001,6 +1029,66 @@ function useHierarchyState() {
   };
 
   /**
+   * GameObject の操作（空の作成・複製・貼り付け・動かす。Unity のショートカット）。
+   * 終わったらツリーを読み直し、できた物（複数なら最初の物）を選ぶ。できた物の id を返す（失敗は null）。
+   * Prefab モードはまだ（断る）。未保存の編集があればやらない（読み直しで消える）
+   */
+  const gameObjectOpChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  /** ★続けて押したもの（Ctrl+D のあとすぐ Ctrl+Shift+N など）は、前のものが終わってから順に行う（捨てない） */
+  const gameObjectOp = (
+    action: GameObjectOpAction,
+    opts: { targetIds?: string[]; parentId?: string; parentMode?: "same" | "under" | "root"; newName?: string },
+    label: string,
+  ): Promise<string[] | null> => {
+    const next = gameObjectOpChainRef.current.then(() => gameObjectOpRef.current(action, opts, label));
+    gameObjectOpChainRef.current = next.catch(() => null);
+    return next;
+  };
+  const gameObjectOpNow = async (
+    action: GameObjectOpAction,
+    opts: { targetIds?: string[]; parentId?: string; parentMode?: "same" | "under" | "root"; newName?: string },
+    label: string,
+  ): Promise<string[] | null> => {
+    setAddNotice(null);
+    setAddError(null);
+    setAddBlockReason(null);
+    if (pendingEdits.size > 0) {
+      setAddBlockReason(t("hierarchy.unsaved.add", { count: pendingEdits.size }));
+      return null;
+    }
+    if (dumpedPrefabPath) {
+      setAddBlockReason(t("hierarchy.gameobject_op.prefab_mode"));
+      return null;
+    }
+    setAdding(true);
+    try {
+      const job = await submitGameObjectOpJob({ action, ...opts, scenePath: dumpedScenePath ?? undefined, label });
+      await awaitJobDone(job.id, "hierarchy.job.gameobject_op_failed");
+      const result = await fetchStructuralEditResult();
+      const dumpJob = await submitHierarchyDumpJob(dumpedScenePath ?? undefined);
+      await awaitJobDone(dumpJob.id, "hierarchy.job.hierarchy_dump_failed");
+      const tree = await fetchHierarchy();
+      applyHierarchy(tree);
+      const ids = result.newIds ?? (result.newId ? [result.newId] : []);
+      // できた物が見えるよう、親を開いてから選ぶ
+      for (const id of ids) for (const a of (pathTo(tree.roots, id) ?? []).slice(0, -1)) setExpanded(a.id, true);
+      const first = ids[0] ? findNodeById(tree.roots, ids[0]) : null;
+      if (first) await selectNode(first);
+      requestRecapture(tree.scenePath || undefined);
+      return ids;
+    } catch (e) {
+      setAddError(e);
+      return null;
+    } finally {
+      setAdding(false);
+      bumpHistory();
+    }
+  };
+
+  /** 順番が来たときの最新の状態で行う（チェーンの中では古いクロージャになるため） */
+  const gameObjectOpRef = useRef(gameObjectOpNow);
+
+  /**
    * 選んでいる複数の GameObject をまとめて消す（Hierarchy で複数選んで Delete）。
    * 親と子を両方選んでいたら親だけ消す（子は一緒に消える）。1件ずつ消して、最後に1回読み直す。
    * 途中で失敗したら、そこで止めて理由を出す（消えた分は読み直したツリーに出る）
@@ -1287,6 +1375,9 @@ function useHierarchyState() {
     refreshAfterWindowRef.current = refreshKeepingSelection;
   });
   useEffect(() => {
+    gameObjectOpRef.current = gameObjectOpNow;
+  });
+  useEffect(() => {
     afterToggleRef.current = async () => {
       await refreshKeepingSelection(true);
       requestRecapture(dumpedScenePath || undefined);
@@ -1552,6 +1643,8 @@ function useHierarchyState() {
     deleting,
     deleteSelected,
     deleteMany,
+    gameObjectOp,
+    renameNode,
     deleteBlockReason,
     setDeleteBlockReason,
     deleteNotice,

@@ -58,6 +58,24 @@ type StructuralEditEntry = {
 };
 
 const STRUCTURAL_EDIT_OPS: Record<StructuralEditJobData["op"], StructuralEditEntry> = {
+  // Prefab モードはまだ（Prefab の中は名前の並びで指すので、作り方が違う）
+  "gameobject-op": {
+    scene: (d) => {
+      const a = d as Extract<StructuralEditJobData, { op: "gameobject-op" }>;
+      return {
+        executeMethod: "UnibridgeTools.GameObjectOp",
+        extraArgs: [
+          "-action", a.action,
+          ...(a.targetIds?.length ? ["-targetIds", a.targetIds.join("|")] : []),
+          ...(a.parentId ? ["-parentId", a.parentId] : []),
+          ...(a.parentMode ? ["-parentMode", a.parentMode] : []),
+          ...(a.newName ? ["-name", a.newName] : []),
+          ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
+        ],
+      };
+    },
+    prefab: null,
+  },
   "add-prefab": {
     scene: (d) => {
       const a = d as Extract<StructuralEditJobData, { op: "add-prefab" }>;

@@ -3058,6 +3058,10 @@ public static partial class UnibridgeTools
         public string assetId;
         /// <summary>戻した先のPrefabインスタンスのルート（画面から送られてきたもの）</summary>
         public string instanceId;
+
+        // --- GameObject の操作（op = "gameobject-op"）のみ ---
+        /// <summary>作った・複製した・動かした GameObject の id（並びは元の順）</summary>
+        public string[] newIds;
         /// <summary>戻すのみ（コンポーネント）。戻した先のGameObjectの名前</summary>
         public string restoredOnName;
         // --- コンポーネントの追加・削除（op = "add-component" / "remove-component"）のみ ---
@@ -3429,6 +3433,122 @@ public static partial class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] DeleteGameObject failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // GameObject の操作（Unity のショートカット・Hierarchy の右クリックと同じ）。シーンのみ
+    // 呼び出し: -executeMethod UnibridgeTools.GameObjectOp -action <action>
+    //           [-targetIds id|id|...] [-parentId id] [-parentMode same|under|root] [-name 名前] [-scenePath ...]
+    //   create-empty: 空の GameObject を作る（-parentId の子。無ければシーンのいちばん上）
+    //   duplicate:    targetIds を複製する（Unity の Ctrl+D と同じ。元のすぐ後ろに "名前 (1)"）
+    //   paste:        targetIds を複製して置く。parentMode=same は元と同じ親、under は -parentId の子、
+    //                 root はシーンのいちばん上（Unity の Ctrl+V・Ctrl+Shift+V）
+    //   move:         targetIds を -parentId の子へ動かす（無ければいちばん上）。見た目の位置は変えない
+    // 結果は structural-edit.json の newIds（保存してから取る。保存前の id はダンプと合わない）
+    // -------------------------------------------------------------------------
+    public static void GameObjectOp()
+    {
+        try
+        {
+            TryLoadScene(out string loadedScene);
+            var scene = EditorSceneManager.GetActiveScene();
+            string action = GetArg("-action") ?? "";
+            string parentId = GetArg("-parentId") ?? "";
+            string parentMode = GetArg("-parentMode") ?? "same";
+            string name = GetArg("-name") ?? "";
+            GameObject Resolve(string id)
+            {
+                if (!GlobalObjectId.TryParse(id, out GlobalObjectId gid))
+                    throw new Exception($"GlobalObjectIdのパースに失敗: {id}");
+                var go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
+                if (go == null) throw new Exception($"GameObjectが見つかりません: {id}");
+                return go;
+            }
+            GameObject[] targets = (GetArg("-targetIds") ?? "")
+                .Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(Resolve).ToArray();
+            Transform parent = parentId == "" ? null : Resolve(parentId).transform;
+
+            var made = new List<GameObject>();
+            switch (action)
+            {
+                case "create-empty":
+                {
+                    var go = new GameObject(name == "" ? "GameObject" : name);
+                    if (parent != null) go.transform.SetParent(parent, false);
+                    else UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, scene);
+                    GameObjectUtility.EnsureUniqueNameForSibling(go);
+                    made.Add(go);
+                    break;
+                }
+                case "duplicate":
+                case "paste":
+                {
+                    if (targets.Length == 0) throw new Exception("複製するものがありません");
+                    // Unity のエディタの複製と同じ口（Prefab のつながり・名前の付け方も Unity と同じになる）
+                    Selection.objects = targets;
+                    Unsupported.DuplicateGameObjectsUsingPasteboard();
+                    GameObject[] copies = Selection.gameObjects;
+                    if (copies.Length == 0) throw new Exception("複製できませんでした");
+                    if (action == "paste" && parentMode != "same")
+                    {
+                        Transform to = parentMode == "under" ? parent : null;
+                        foreach (GameObject c in copies)
+                        {
+                            // 元の場所で複製したので "名前 (1)" になっている。別の親へ置くときは元の名前に戻す
+                            // （Unity の貼り付けと同じ。置いた先で重なれば下で番号が付く）
+                            c.name = System.Text.RegularExpressions.Regex.Replace(c.name, @" \(\d+\)$", "");
+                            c.transform.SetParent(to, false);
+                            if (to == null) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(c, scene);
+                            GameObjectUtility.EnsureUniqueNameForSibling(c);
+                        }
+                    }
+                    made.AddRange(copies);
+                    break;
+                }
+                case "move":
+                {
+                    if (targets.Length == 0) throw new Exception("動かすものがありません");
+                    foreach (GameObject t in targets)
+                    {
+                        if (parent != null && (parent == t.transform || parent.IsChildOf(t.transform)))
+                            throw new Exception($"{t.name} をそれ自身の中へは動かせません");
+                        // Prefab インスタンスの中の物は親を変えられない（Unity が断る）。理由はそのまま返す
+                        t.transform.SetParent(parent, true);
+                        if (parent == null) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(t, scene);
+                        made.Add(t);
+                    }
+                    break;
+                }
+                default:
+                    throw new Exception($"知らない操作です: {action}");
+            }
+
+            // 選択は持ち越さない（Inspector の窓などがほかの物を見に行かないように。D22）
+            Selection.objects = new UnityEngine.Object[0];
+            SaveEditedScene(scene);
+            string[] ids = made.Select(g => GlobalObjectId.GetGlobalObjectIdSlow(g).ToString()).ToArray();
+            WriteStructuralEditResult(new StructuralEditResult
+            {
+                ok = true,
+                op = "gameobject-op",
+                newId = ids.FirstOrDefault() ?? "",
+                newIds = ids,
+                newName = made.FirstOrDefault()?.name ?? "",
+                parentId = parentId,
+                addedPrefabPath = "",
+                scenePath = loadedScene ?? scene.path,
+                prefabPath = "",
+            });
+            Debug.Log($"[UnibridgeTools] gameobject-op {action}: {string.Join(", ", made.Select(g => g.name))}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] GameObjectOp failed: {e.Message}");
             Done(1);
             return;
         }
@@ -5695,6 +5815,7 @@ public static partial class UnibridgeTools
             case "AddPrefabInstance":            return AddPrefabInstance;
             case "AddPrefabInstanceToPrefab":    return AddPrefabInstanceToPrefab;
             case "DeleteGameObject":            return DeleteGameObject;
+            case "GameObjectOp":                return GameObjectOp;
             case "DeleteGameObjectInPrefab":    return DeleteGameObjectInPrefab;
             case "RevertRemovedGameObjectInScene":  return RevertRemovedGameObjectInScene;
             case "RevertRemovedGameObjectInPrefab": return RevertRemovedGameObjectInPrefab;
