@@ -460,40 +460,85 @@ export function DockviewShell({
   // ★dockview はタブに触れて 8px 動いたらドラッグを始め、帯のスクロールも止めている
   //   （touch-action: none）。帯をなぞるとすぐタブのドラッグになり、隠れたタブへ行けなかった。
   //   dockview より先（window の capture）で指の動きを見て、
-  //   - 横に動いたら帯を送る（dockview には動きを渡さないのでドラッグにならない）
-  //   - 縦に動いた・長押しした（400ms）ら、今までどおり dockview に任せる（パネルの移動）
+  //   - 横に動いたら帯を送る（dockview には動きを渡さないのでドラッグにならない）。
+  //     タブの長押しメニューは取り消す（★送っている間にメニューが必ず出ていた。動きを
+  //     dockview に渡さないので、タブの側からは「動かずに押し続けている」ように見えていた）
+  //   - 縦に動いたら、すぐ dockview に任せる（パネルの移動）
+  //   - 動かさずに押し続けたら長押し（タブのメニューが出る）。そのあと動かしたら、
+  //     メニューを閉じて dockview に任せる（長押しからのドラッグ）
   //   - 動かさずに離したらそのタブに切り替える（触れた瞬間には切り替えない。なぞるだけで
   //     切り替わらないように）
   // 帯の送りは dockview の独自スクロールバーが持つ量で決まるので、ホイールとして渡す
   // ---------------------------------------------------------------------------
   useEffect(() => {
-    type Track = { id: number; x: number; lastX: number; y: number; at: number; mode: "?" | "scroll" | "pass"; tab: Element | null; strip: Element };
+    const HOLD_MS = 500;
+    type Track = {
+      id: number;
+      x: number;
+      lastX: number;
+      y: number;
+      at: number;
+      mode: "?" | "scroll" | "held" | "pass";
+      tab: Element | null;
+      /** 触れた要素（タブの中身。React の長押しはここで見ている） */
+      target: Element;
+      strip: Element;
+    };
     let track: Track | null = null;
+    /** 送り終えた直後に来る、端末の長押しメニュー（contextmenu）を捨てる */
+    let scrolledAt = -Infinity;
     const onDown = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") return;
+      if (e.pointerType !== "touch" || !e.isTrusted) return;
       const target = e.target as Element | null;
+      if (!target) return;
       const strip = target?.closest(".dv-tabs-and-actions-container")?.querySelector(".dv-scrollable");
-      if (!strip || !target?.closest(".dv-tabs-and-actions-container")) return;
+      if (!strip || !target.closest(".dv-tabs-and-actions-container")) return;
       const tab = target.closest(".dv-tab");
-      track = { id: e.pointerId, x: e.clientX, lastX: e.clientX, y: e.clientY, at: e.timeStamp, mode: "?", tab, strip };
+      track = { id: e.pointerId, x: e.clientX, lastX: e.clientX, y: e.clientY, at: e.timeStamp, mode: "?", tab, target, strip };
       // 触れた瞬間の切り替えを止める（dockview は defaultPrevented を見て何もしない）
       if (tab) e.preventDefault();
     };
     const onMove = (e: PointerEvent) => {
       const t = track;
-      if (!t || e.pointerId !== t.id || t.mode === "pass") return;
+      if (!t || e.pointerId !== t.id || t.mode === "pass" || !e.isTrusted) return;
       const dx = e.clientX - t.x;
       const dy = e.clientY - t.y;
+      const moved = Math.hypot(dx, dy);
       if (t.mode === "?") {
-        if (e.timeStamp - t.at > 400) t.mode = "pass";
-        else if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) t.mode = "scroll";
-        else if (Math.hypot(dx, dy) > 6) t.mode = "pass";
-        if (t.mode === "pass") return;
+        if (e.timeStamp - t.at >= HOLD_MS) t.mode = "held";
+        else if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+          t.mode = "scroll";
+          // タブの長押しを取り消す（触れた要素から出すと React の onPointerCancel に届く。
+          // dockview の長押しと、待っているドラッグも window で受けて取り消す）
+          t.target.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: t.id, pointerType: "touch" }));
+        } else if (Math.abs(dy) > 10) t.mode = "pass";
       }
+      if (t.mode === "held" && moved > 10) {
+        // 長押しのあとに動かした: 出ているメニューを閉じて、パネルの移動に任せる。
+        // ★dockview は 500ms の長押しで待っているドラッグを捨てるので、今の位置で押し直したことにする
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        t.mode = "pass";
+        t.target.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: t.id,
+            pointerType: "touch",
+            isPrimary: true,
+            button: 0,
+            buttons: 1,
+            clientX: e.clientX,
+            clientY: e.clientY,
+          }),
+        );
+        return;
+      }
+      if (t.mode === "pass") return;
       // 迷っている間・送っている間は dockview に動きを渡さない
       e.stopPropagation();
       if (t.mode === "scroll") {
         e.preventDefault();
+        scrolledAt = e.timeStamp;
         const step = t.lastX - e.clientX;
         t.lastX = e.clientX;
         t.strip.dispatchEvent(new WheelEvent("wheel", { deltaY: step, bubbles: true }));
@@ -501,7 +546,7 @@ export function DockviewShell({
     };
     const onUp = (e: PointerEvent) => {
       const t = track;
-      if (!t || e.pointerId !== t.id) return;
+      if (!t || e.pointerId !== t.id || !e.isTrusted) return;
       track = null;
       // 動かさずに離した: そのタブに切り替える
       if (t.mode === "?" && t.tab && e.type === "pointerup") {
@@ -513,15 +558,23 @@ export function DockviewShell({
         panel?.api.setActive();
       }
     };
+    const onContextMenu = (e: MouseEvent) => {
+      if (track?.mode === "scroll" || e.timeStamp - scrolledAt < 600) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onUp, true);
+    window.addEventListener("contextmenu", onContextMenu, true);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
+      window.removeEventListener("contextmenu", onContextMenu, true);
     };
   }, []);
 
