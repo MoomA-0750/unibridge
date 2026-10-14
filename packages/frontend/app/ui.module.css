@@ -724,7 +724,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 0 8px 0 0;
   border-radius: var(--radius);
 }
 
@@ -732,14 +732,17 @@
   background: var(--raised);
 }
 
+/* 行の空いているところ（名前の右の余白）まで押せるように、名前のボタンを広げる */
 .fileRowButton {
+  flex: 1 1 auto;
+  align-self: stretch;
   background: none;
   border: none;
   color: inherit;
   cursor: pointer;
   font: inherit;
   text-align: left;
-  padding: 0;
+  padding: 6px 8px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3616,6 +3619,13 @@
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 名前の右の余白まで押せるように広げる */
+.folderTreeName {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .folderTreeArrow {
