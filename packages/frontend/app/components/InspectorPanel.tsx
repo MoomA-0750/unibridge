@@ -1003,7 +1003,16 @@ export function InspectorPanel() {
     componentError,
     componentBlockReason,
     openComponentIndex,
+    registerFullInspector,
+    reloadFullInspector,
   } = useHierarchy();
+  // ★このパネルは全部の中身を使う。開いている間は全部を取らせ、上の部分だけのものなら取り直す
+  useEffect(() => registerFullInspector(), [registerFullInspector]);
+  const needFull = !!inspectorDetail?.headerOnly && !inspectorRunning;
+  useEffect(() => {
+    if (needFull) void reloadFullInspector();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needFull]);
 
   /**
    * シーン内参照の候補。**Hierarchyのツリーを平坦にしたもの**で、
@@ -1097,7 +1106,7 @@ export function InspectorPanel() {
             <p className={styles.inspectorNotice}>{componentNotice}</p>
           )}
           {componentError ? <ErrorNotice error={componentError} /> : null}
-          {inspectorDetail && !inspectorRunning && (
+          {inspectorDetail && !inspectorRunning && !inspectorDetail.headerOnly && (
             <>
               <InspectorView
                 detail={inspectorDetail}

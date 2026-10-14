@@ -734,10 +734,12 @@ export function submitInspectorDumpJob(
   targetId: string,
   scenePath?: string,
   prefabPath?: string,
+  /** 上の部分（GameObject の欄と Transform）だけ。候補も作らない（速い） */
+  headerOnly?: boolean,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "inspector-dump", targetId, scenePath, prefabPath }),
+    body: JSON.stringify({ name: "inspector-dump", targetId, scenePath, prefabPath, headerOnly }),
   });
 }
 

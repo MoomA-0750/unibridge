@@ -1255,6 +1255,11 @@ public static partial class UnibridgeTools
         // このGameObjectに実際に出てきた参照型についてだけ集めた差し替え候補。
         // ドロップダウンを開いた瞬間に選択肢が揃うよう、ダンプに同梱している
         public AssetCandidateGroup[] assetCandidates;
+        /// <summary>
+        /// 上の部分だけ（GameObject の欄と先頭のコンポーネント＝Transform。候補なし）。-headerOnly のとき。
+        /// ★衣装のメッシュは全部取ると 1〜3 秒・420KB かかり、その間 Unity がほかの要求を待たせていた
+        /// </summary>
+        public bool headerOnly;
     }
 
     /// <summary>
@@ -2192,10 +2197,14 @@ public static partial class UnibridgeTools
                 gameObject = BuildGameObjectHeader(go),
                 components = go.GetComponents<Component>()
                     .Where(c => c != null)
+                    .Take(GetArg("-headerOnly") == "1" ? 1 : int.MaxValue)
                     .Select(BuildComponentDetail)
                     .ToArray(),
+                headerOnly = GetArg("-headerOnly") == "1",
             };
-            detail.assetCandidates = CollectAssetCandidates(detail.components);
+            detail.assetCandidates = detail.headerOnly
+                ? new AssetCandidateGroup[0]
+                : CollectAssetCandidates(detail.components);
 
             string json = JsonUtility.ToJson(detail, true);
             string outPath = Path.Combine(dir, "inspector.json");
@@ -2252,10 +2261,14 @@ public static partial class UnibridgeTools
                 gameObject = BuildGameObjectHeader(go),
                 components = go.GetComponents<Component>()
                     .Where(c => c != null)
+                    .Take(GetArg("-headerOnly") == "1" ? 1 : int.MaxValue)
                     .Select(BuildComponentDetail)
                     .ToArray(),
+                headerOnly = GetArg("-headerOnly") == "1",
             };
-            detail.assetCandidates = CollectAssetCandidates(detail.components);
+            detail.assetCandidates = detail.headerOnly
+                ? new AssetCandidateGroup[0]
+                : CollectAssetCandidates(detail.components);
 
             string json = JsonUtility.ToJson(detail, true);
             string outPath = Path.Combine(dir, "inspector.json");

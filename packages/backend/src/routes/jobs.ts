@@ -221,6 +221,8 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     targetId: z.string(),
     scenePath: z.string().optional(),
     prefabPath: z.string().optional(),
+    // 上の部分（GameObject の欄と Transform）だけ。候補の一覧も作らない（速い）
+    headerOnly: z.boolean().optional(),
   }),
   z.object({
     // 入力は無い。中身が変わるのはパッケージの追加・更新のときだけ
@@ -484,13 +486,29 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
 });
 
 /** 個別ジョブの状態とログ（スナップショット） */
+/** ?wait= で待つ長さの上限。ブラウザの同時接続（6本）を長く握らない */
+const MAX_JOB_WAIT_MS = 3000;
+
 jobsRouter.get("/:id", async (c) => {
   const id = c.req.param("id");
-  const job = await unityQueue.getJob(id);
+  let job = await unityQueue.getJob(id);
   if (!job) return c.json({ error: "Job not found" }, 404);
 
-  const state = await job.getState();
-  const logs = await unityQueue.getJobLogs(id);
+  let state = await job.getState();
+  // ★?wait=ミリ秒: 終わるまで（最大その長さ）待ってから返す。画面は細かく聞き直さずに済み、
+  //   スマホのように1往復が重い回線で、ジョブ1件あたりの往復が1回になる
+  const waitMs = Math.min(Math.max(Number(c.req.query("wait") ?? 0) || 0, 0), MAX_JOB_WAIT_MS);
+  if (waitMs > 0 && state !== "completed" && state !== "failed") {
+    const until = Date.now() + waitMs;
+    while (Date.now() < until && state !== "completed" && state !== "failed") {
+      await new Promise((r) => setTimeout(r, 10));
+      state = await job.getState();
+    }
+    // 戻り値・失敗の理由は、終わったあとの記録から読む
+    job = (await unityQueue.getJob(id)) ?? job;
+  }
+  // ?logs=0 ならログを付けない（終わりを待つだけの問い合わせで、毎回ログ全文を返していた）
+  const logs = c.req.query("logs") === "0" ? { logs: undefined } : await unityQueue.getJobLogs(id);
 
   return c.json({
     id: job.id,

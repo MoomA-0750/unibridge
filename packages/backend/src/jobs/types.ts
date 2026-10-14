@@ -136,6 +136,8 @@ export type InspectorDumpJobData = {
   scenePath?: string;
   /** 指定時はシーンではなくPrefabアセットを対象にする（Phase 2タスク4） */
   prefabPath?: string;
+  /** 上の部分（GameObject の欄と Transform）だけ取る。候補の一覧も作らない */
+  headerOnly?: boolean;
 };
 
 export type PropertyEdit = {

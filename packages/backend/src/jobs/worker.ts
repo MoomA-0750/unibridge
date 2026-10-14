@@ -562,6 +562,7 @@ export function startWorker() {
                     extraArgs: [
                       "-prefabPath", job.data.prefabPath,
                       ...(job.data.targetId ? ["-targetPath", job.data.targetId] : []),
+                      ...(job.data.headerOnly ? ["-headerOnly", "1"] : []),
                     ],
                   }
                 : {
@@ -569,6 +570,7 @@ export function startWorker() {
                     extraArgs: [
                       "-targetId", job.data.targetId,
                       ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                      ...(job.data.headerOnly ? ["-headerOnly", "1"] : []),
                     ],
                   },
               onLog

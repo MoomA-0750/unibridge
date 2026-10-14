@@ -652,6 +652,8 @@ export type InspectorResponse = {
    * 古いダンプJSONには存在しないため省略可能にしてある
    */
   assetCandidates?: AssetCandidateGroup[];
+  /** 上の部分（GameObject の欄と Transform）だけを取ったもの。Properties パネルは全部を取り直す */
+  headerOnly?: boolean;
 };
 
 /** `POST /api/jobs` の apply-edit ジョブの edits[] */

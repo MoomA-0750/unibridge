@@ -166,6 +166,8 @@ function useHierarchyState() {
     setSelectionKind(path ? "asset" : null);
   }, []);
   const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
+  /** 全部の中身を使うパネル（Properties）がいくつ開いているか */
+  const fullInspectorUsersRef = useRef(0);
   const [inspectorRunning, setInspectorRunning] = useState(false);
   const [inspectorError, setInspectorError] = useState<unknown>(null);
   const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
@@ -415,6 +417,28 @@ function useHierarchyState() {
     }
   };
 
+  /**
+   * Properties パネルが開いている間、全部の中身を取るようにする（戻り値で解除）。
+   * 開いた時点の中身が上の部分だけなら、全部を取り直す
+   */
+  const registerFullInspector = () => {
+    fullInspectorUsersRef.current += 1;
+    return () => {
+      fullInspectorUsersRef.current -= 1;
+    };
+  };
+  const reloadFullInspector = async () => {
+    if (!selectedNode) return;
+    setInspectorRunning(true);
+    try {
+      await runInspectorDump(selectedNode.id);
+    } catch (e) {
+      setInspectorError(e);
+    } finally {
+      setInspectorRunning(false);
+    }
+  };
+
   /** GameObject の名前を変える（Hierarchy の F2。Inspector の名前の欄と同じ書き方） */
   const renameNode = async (node: GameObjectNode, name: string) => {
     if (!name || name === node.name) return;
@@ -443,10 +467,13 @@ function useHierarchyState() {
 
   /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
   const runInspectorDump = async (targetId: string) => {
+    // ★全部（785 個のプロパティと候補の一覧）が要るのは Properties パネルを開いているときだけ。
+    //   ほかは上の部分だけを取る（衣装のメッシュで 1〜3 秒 → 数十ms。その間 Unity がほかを待たせていた）
     const job = await submitInspectorDumpJob(
       targetId,
       dumpedScenePath ?? undefined,
       dumpedPrefabPath ?? undefined,
+      fullInspectorUsersRef.current === 0,
     );
     await awaitJobDone(job.id, "hierarchy.job.inspector_failed");
     setInspectorDetail(await fetchInspector());
@@ -1645,6 +1672,8 @@ function useHierarchyState() {
     deleteMany,
     gameObjectOp,
     renameNode,
+    registerFullInspector,
+    reloadFullInspector,
     deleteBlockReason,
     setDeleteBlockReason,
     deleteNotice,

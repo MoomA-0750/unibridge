@@ -75,9 +75,14 @@ type JobSnapshot =
   /** 状態を読めなかった。**まだ走っているかもしれない** */
   | { kind: "unreadable" };
 
-async function readJob(jobId: string): Promise<JobSnapshot> {
+/** backend に終わるまで待ってもらう長さ（backend の上限は 3 秒）。★長く握ると、ブラウザの同時接続（6本）を
+ *  待ちだけで使い切る（前に常時接続で詰まった）。短いジョブはこの間に終わる */
+const SERVER_WAIT_MS = 1500;
+
+async function readJob(jobId: string, wait = false): Promise<JobSnapshot> {
   try {
-    const res = await fetch(`/api/jobs/${jobId}`);
+    // ★待ってもらう聞き方（終わったらすぐ返る）。ログは要らないので付けさせない
+    const res = await fetch(`/api/jobs/${jobId}${wait ? `?wait=${SERVER_WAIT_MS}&logs=0` : "?logs=0"}`);
     if (res.status === 404) return { kind: "gone" };
     if (!res.ok) return { kind: "unreadable" };
     const job = (await res.json()) as {
@@ -118,7 +123,11 @@ function watchJob<T>(jobId: string, failKey: MessageKey): Promise<T | null> {
       return elapsed < FAST_POLL_FOR_MS ? FAST_POLL_MS : elapsed < MID_POLL_FOR_MS ? MID_POLL_MS : POLL_INTERVAL_MS;
     };
     const tick = async () => {
-      const snapshot = await readJob(jobId);
+      const asked = Date.now();
+      const snapshot = await readJob(jobId, true);
+      // backend が待ってから返した（まだ走っている）なら、すぐ聞き直す。待たずに返った（古い backend・
+      // 読めなかった）なら、今までどおり間を空ける
+      const waited = Date.now() - asked >= SERVER_WAIT_MS - 200;
       if (snapshot.kind === "done") {
         const outcome = snapshot.outcome;
         if (outcome.state === "completed") resolve((outcome.result as T | undefined) ?? null);
@@ -140,9 +149,9 @@ function watchJob<T>(jobId: string, failKey: MessageKey): Promise<T | null> {
       } else {
         unreadableSince = null;
       }
-      window.setTimeout(() => void tick(), nextDelay());
+      window.setTimeout(() => void tick(), waited ? 0 : nextDelay());
     };
-    window.setTimeout(() => void tick(), FAST_POLL_MS);
+    void tick();
   });
 }
 
