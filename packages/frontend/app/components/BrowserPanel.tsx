@@ -223,9 +223,41 @@ export function BrowserPanel() {
   }, [ready, refreshDownloads]);
 
   // --- 操作を送る -----------------------------------------------------------------
-  const send = useCallback((events: BrowserInputEvent[]) => {
-    void browserInput(events).catch((e) => setError(e));
+  // ★入力は1件ずつ別々に送らない。指でなぞると 16ms ごとに送り、前の分が返る前に次が積まれて
+  //   （手元で測って同時に27件）、最後になぞってから絵が追いつくまで 0.6 秒かかっていた。
+  //   送るのは同時に1回だけにし、返るまでの間に来た入力は待たせて、続くなぞり（wheel）と
+  //   マウスの移動は1件にまとめる（押す・離す・文字は順番どおり全部送る）
+  const inputQueue = useRef<BrowserInputEvent[]>([]);
+  const inputBusy = useRef(false);
+  const pump = useCallback(() => {
+    if (inputBusy.current || inputQueue.current.length === 0) return;
+    const batch = inputQueue.current;
+    inputQueue.current = [];
+    inputBusy.current = true;
+    void browserInput(batch)
+      .catch((e) => setError(e))
+      .finally(() => {
+        inputBusy.current = false;
+        pump();
+      });
   }, []);
+  const send = useCallback(
+    (events: BrowserInputEvent[]) => {
+      const q = inputQueue.current;
+      for (const ev of events) {
+        const last = q[q.length - 1];
+        if (ev.type === "wheel" && last?.type === "wheel") {
+          q[q.length - 1] = { ...ev, deltaX: last.deltaX + ev.deltaX, deltaY: last.deltaY + ev.deltaY };
+        } else if (ev.type === "mouseMove" && last?.type === "mouseMove") {
+          q[q.length - 1] = ev;
+        } else {
+          q.push(ev);
+        }
+      }
+      pump();
+    },
+    [pump],
+  );
 
   /**
    * 絵が実際に出ている倍率。絵はパネルに収まるよう縮めて左上に寄せている（object-fit: contain）ので、
