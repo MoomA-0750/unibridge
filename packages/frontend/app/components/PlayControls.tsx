@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escapeUnityModal, fetchEditorWindows, fetchUnityStatus, postPlayControl } from "@/lib/api";
+import { UnityConfirmDialog, UnityWindowDialog } from "./UnityDialog";
 import { unityWindowTitle } from "@/lib/unity-windows";
-import { usePanelHost } from "../context/PanelHostContext";
 import { notifyUnityContentChanged } from "@/lib/events";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHierarchy } from "../context/HierarchyContext";
@@ -49,33 +49,53 @@ export function PlayControls() {
    * 一度出したら、本人がタブを閉じても出し直さない（帯の「ダイアログを出す」で出せる）
    */
   const autoOpenPending = useRef(false);
-  const panelHost = usePanelHost();
   const lastSettled = useRef<"edit" | "playing">("edit");
 
-  /** いちばん手前のダイアログをタブで出す。見つかったか返す */
-  const showDialogTab = useCallback(async (): Promise<boolean> => {
+  /**
+   * Unity が開いたダイアログ。確認（DisplayDialog）は題・文・ボタン、ツールの窓のダイアログは窓の id。
+   * 画面のダイアログで出す（前は浮いたタブで出していた）
+   */
+  const [dialog, setDialog] = useState<{ title: string; message: string; buttons: string[] } | null>(null);
+  const [modalWindow, setModalWindow] = useState<{ id: number; title: string } | null>(null);
+  /** 「あとで答える」で隠した（帯の「ダイアログを出す」で出し直す） */
+  const [hidden, setHidden] = useState(false);
+
+  /** いちばん手前のツールの窓のダイアログを探す。見つかったか返す */
+  const findDialogWindow = useCallback(async (): Promise<boolean> => {
     const list = await fetchEditorWindows();
     const dialogs = list.items.filter(
-      (w) => w.capturable && w.type !== "UnityEditor.InspectorWindow" && w.type !== "UnibridgeMenuWindow",
+      (w) =>
+        w.capturable &&
+        w.type !== "UnityEditor.InspectorWindow" &&
+        w.type !== "UnibridgeMenuWindow" &&
+        w.type !== "UnibridgeDialogWindow",
     );
     const w = dialogs[dialogs.length - 1];
-    // 並びの準備ができる前に開くと空振りする（読み込んだ時点でダイアログが開いていたとき）
-    if (!w || !panelHost?.ready) return false;
-    panelHost.openUnityWindow(w.id, unityWindowTitle(w), { floating: { width: w.width, height: w.height } });
+    if (!w) return false;
+    setModalWindow((prev) => (prev?.id === w.id ? prev : { id: w.id, title: unityWindowTitle(w) }));
     return true;
-  }, [panelHost]);
+  }, []);
 
   const poll = useCallback(async () => {
     try {
       const s = await fetchUnityStatus();
       const modal = s.state === "running" && s.inModal === true;
       setInModal(modal);
+      const confirm = modal ? (s.dialog ?? null) : null;
+      setDialog((prev) => (JSON.stringify(prev) === JSON.stringify(confirm) ? prev : confirm));
       // ダイアログが閉じたら、待たされていたもの（Inspector など）を取り直させる
       if (wasModal.current && !modal) notifyUnityContentChanged();
-      if (!wasModal.current && modal) autoOpenPending.current = true;
-      if (!modal) autoOpenPending.current = false;
+      if (!wasModal.current && modal) {
+        autoOpenPending.current = true;
+        setHidden(false);
+      }
+      if (!modal) {
+        autoOpenPending.current = false;
+        setModalWindow(null);
+      }
       wasModal.current = modal;
-      if (autoOpenPending.current && (await showDialogTab())) autoOpenPending.current = false;
+      // 確認のダイアログでなければ、ツールの窓のダイアログを探して出す
+      if (modal && !confirm && autoOpenPending.current && (await findDialogWindow())) autoOpenPending.current = false;
       const next = (s.state === "running" ? (s.playState ?? "edit") : "edit") as PlayState;
       if (next === "unknown") return; // 読み込み直しの最中。前の表示のまま
       setState(next);
@@ -96,13 +116,14 @@ export function PlayControls() {
     } catch {
       // 状態が取れないだけなら黙る（右上の Unity の状態表示が受け持つ）
     }
-  }, [requestRecapture, dumpedScenePath, showDialogTab]);
+  }, [requestRecapture, dumpedScenePath, findDialogWindow]);
 
   const transitioning = pending !== null || state === "entering" || state === "exiting";
 
   const openDialog = async () => {
+    setHidden(false);
     try {
-      await showDialogTab();
+      if (!dialog) await findDialogWindow();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -194,6 +215,15 @@ export function PlayControls() {
           </span>
         )}
       </div>
+      {inModal && !hidden && dialog && <UnityConfirmDialog dialog={dialog} onAnswered={() => void poll()} />}
+      {inModal && !hidden && !dialog && modalWindow && (
+        <UnityWindowDialog
+          windowId={modalWindow.id}
+          title={modalWindow.title}
+          onCancel={() => void closeDialog()}
+          onHide={() => setHidden(true)}
+        />
+      )}
       {inModal && (
         <div className={styles.playBannerError} role="alert">
           {t("modal.banner")}{" "}

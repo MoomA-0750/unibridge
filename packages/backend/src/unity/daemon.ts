@@ -408,6 +408,9 @@ function clearIdleTimer(): void {
   }
 }
 
+/** 横取りした DisplayDialog（題・文・ボタン）。画面のダイアログでそのまま出して答える */
+export type UnityDialog = { title: string; message: string; buttons: string[] };
+
 /**
  * `/status` を読む。**`ping` と違い、メインスレッドが回っているかまで分かる。**
  * 応答が無ければ null（＝ドメインリロード中かもしれないので、異常とは決めない）
@@ -423,6 +426,7 @@ async function daemonStatus(
   dirtyScenes: string | null;
   dirtyScenePaths: string[];
   inModal: boolean;
+  dialog: UnityDialog | null;
   playState: string;
   paused: boolean;
 } | null> {
@@ -436,6 +440,7 @@ async function daemonStatus(
       dirtyScenes?: string | null;
       dirtyScenePaths?: string | null;
       inModal?: boolean;
+      dialog?: UnityDialog | null;
       playState?: string;
       paused?: boolean;
     }>(port, "/status", {}, timeoutMs);
@@ -448,6 +453,7 @@ async function daemonStatus(
       dirtyScenes: r.dirtyScenes ?? null,
       dirtyScenePaths: (r.dirtyScenePaths ?? "").split("\n").filter((p) => p !== ""),
       inModal: r.inModal === true,
+      dialog: r.dialog && Array.isArray(r.dialog.buttons) ? r.dialog : null,
       playState: r.playState ?? "edit",
       paused: r.paused === true,
     };
@@ -1400,6 +1406,24 @@ export async function getDaemonPlayState(): Promise<{ playState: string; paused:
   if (!daemon || !isProcessAlive(daemon.unityPid)) return { playState: "edit", paused: false };
   const st = await daemonStatus(daemon.port);
   return st ? { playState: st.playState, paused: st.paused } : null;
+}
+
+/** 開いているダイアログ（無ければ・分からなければ null） */
+export async function getDaemonDialog(): Promise<UnityDialog | null> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
+  const st = await daemonStatus(daemon.port);
+  return st?.dialog ?? null;
+}
+
+/** 画面のダイアログで押されたボタンを Unity に渡す。開いていなければ false */
+export async function answerDaemonDialog(index: number): Promise<boolean> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return false;
+  try {
+    const r = await requestDaemon<{ ok: boolean }>(daemon.port, "/answer-dialog", { index }, 4000);
+    return r.ok === true;
+  } catch {
+    return false;
+  }
 }
 
 /** 常駐がモーダルの入れ子ループの中に居るか（居なければ・分からなければ false） */

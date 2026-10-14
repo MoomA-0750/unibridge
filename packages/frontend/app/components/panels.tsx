@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePanelHost } from "../context/PanelHostContext";
 import { DownloadsPanel } from "./DownloadsPanel";
 import { BrowserPanel } from "./BrowserPanel";
@@ -131,12 +131,28 @@ function PreviewDockPanel() {
   );
 }
 
-function GameDockPanel() {
+/**
+ * タブが見えているか（同じ帯の後ろに隠れていれば false）。
+ * ★隠れたタブも絵を流し続けていて、画面とサーバーの間の接続（同じ相手へは6本まで）を
+ *   常に塞いでいた。ダイアログを見張る問い合わせが出せず、Unity のダイアログが画面に出なかった
+ */
+function usePanelVisible(api: IDockviewPanelProps["api"] | undefined): boolean {
+  const [visible, setVisible] = useState(api?.isVisible ?? true);
+  useEffect(() => {
+    if (!api) return;
+    const d = api.onDidVisibilityChange((e) => setVisible(e.isVisible));
+    return () => d.dispose();
+  }, [api]);
+  return visible;
+}
+
+function GameDockPanel(props: IDockviewPanelProps) {
   const { current } = useProjectContext();
+  const visible = usePanelVisible(props.api);
   if (!current) return <PlaceholderBody />;
   return (
     <div className={styles.dockPanelBodyFlush}>
-      <GamePanel key={current.id} />
+      <GamePanel key={current.id} active={visible} />
     </div>
   );
 }
@@ -256,8 +272,9 @@ function DownloadsDockPanel() {
   );
 }
 
-function BrowserDockPanel() {
-  return <BrowserPanel />;
+function BrowserDockPanel(props: IDockviewPanelProps) {
+  const visible = usePanelVisible(props.api);
+  return <BrowserPanel active={visible} />;
 }
 
 /** Claude はプロジェクトを開いていなくても使える（ブラウザで探すところから頼める） */

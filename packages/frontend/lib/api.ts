@@ -235,6 +235,11 @@ export function setUnityMode(
 }
 
 /** ツールの確認ダイアログを閉じる（＝キャンセル）。撮れないダイアログに当たったときの出口 */
+/** Unity のダイアログ（DisplayDialog）で押すボタン。番号は status.dialog.buttons の並び */
+export function answerUnityDialog(index: number): Promise<{ ok: boolean }> {
+  return request("/api/unity/answer-dialog", { method: "POST", body: JSON.stringify({ index }) });
+}
+
 export function escapeUnityModal(): Promise<{ closed: number; windows: string[] }> {
   return request("/api/unity/escape-modal", { method: "POST", body: "{}" });
 }

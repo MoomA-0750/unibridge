@@ -400,6 +400,8 @@ export type UnityStatusResponse = {
    * この間は窓の一覧・撮影・押すことだけができる
    */
   inModal?: boolean;
+  /** 横取りした DisplayDialog が開いていれば、その題・文・ボタン（無ければ null） */
+  dialog?: { title: string; message: string; buttons: string[] } | null;
   /** 未保存の変更を抱えているシーンの名前（カンマ区切り）。常駐が終わると捨てられる */
   dirtyScenes?: string | null;
   /** 同じくパス。一度もファイルに保存していないシーンは入らない */

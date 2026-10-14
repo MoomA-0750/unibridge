@@ -9,6 +9,7 @@
 // 配置先: Assets/Editor/UnibridgeDialogWindow.cs
 // =============================================================================
 
+using System.Threading;
 using UnityEditor;
 using UnityEngine;
 
@@ -21,6 +22,35 @@ public class UnibridgeDialogWindow : EditorWindow
 
     /// <summary>窓は閉じると消えるので、答えはここにも残す</summary>
     public static int lastResult = -1;
+
+    /// <summary>
+    /// 開いているダイアログ（題・文・ボタン）の JSON。開いていなければ null。
+    /// 常駐の `/status` がメインスレッドを通さずに読むので、組み立て済みの文字列で持つ
+    /// </summary>
+    public static volatile string currentJson;
+
+    /// <summary>画面から押されたボタンの番号（メインスレッドが拾って閉じる）。無ければ -1</summary>
+    private static int pendingAnswer = -1;
+
+    /// <summary>常駐の HTTP の糸から呼ぶ。実際に閉じるのは ApplyPendingAnswer（メインスレッド）</summary>
+    public static void RequestAnswer(int index)
+    {
+        Interlocked.Exchange(ref pendingAnswer, index);
+    }
+
+    /// <summary>頼まれた答えがあれば、開いているダイアログに入れて閉じる（入れ子ループの中で回る）</summary>
+    public static void ApplyPendingAnswer()
+    {
+        int i = Interlocked.Exchange(ref pendingAnswer, -1);
+        if (i < 0) return;
+        foreach (var d in Resources.FindObjectsOfTypeAll<UnibridgeDialogWindow>())
+        {
+            if (d == null || i >= d.buttons.Length) continue;
+            d.result = i;
+            lastResult = i;
+            d.Close();
+        }
+    }
 
     private void OnEnable()
     {

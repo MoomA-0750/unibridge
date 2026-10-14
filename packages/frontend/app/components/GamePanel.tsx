@@ -28,7 +28,8 @@ function sizeOf(el: HTMLElement): { width: number; height: number } {
   return { width: r(w, 1920), height: r(h, 1080) };
 }
 
-export function GamePanel() {
+/** active: タブが見えているか。隠れている間は絵を流さない（接続を塞がない） */
+export function GamePanel({ active = true }: { active?: boolean }) {
   const t = useT();
   const { dumpedScenePath } = useHierarchy();
   const viewRef = useRef<HTMLDivElement>(null);
@@ -45,7 +46,7 @@ export function GamePanel() {
 
   useEffect(() => {
     const el = viewRef.current;
-    if (!el || !visible) return;
+    if (!el || !visible || !active) return;
     const controller = new AbortController();
     let n = 0;
     let shown: string | null = null;
@@ -82,7 +83,7 @@ export function GamePanel() {
       controller.abort();
       ro?.disconnect();
     };
-  }, [visible, dumpedScenePath, attempt]);
+  }, [visible, active, dumpedScenePath, attempt]);
 
   const noCamera = error instanceof Error && /no-game-camera|no enabled camera/i.test(error.message);
 

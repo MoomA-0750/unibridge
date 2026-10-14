@@ -1097,6 +1097,8 @@ public static partial class UnibridgeTools
                     daemonEscapeResult = CloseWindowsOpenedSinceIdle();
                     daemonEscapeDone.Set();
                 }
+                // 画面のダイアログで押されたボタン（/answer-dialog）。同じく update が回らないのでここで拾う
+                UnibridgeDialogWindow.ApplyPendingAnswer();
                 PumpModalPassthrough();
                 Thread.Sleep(10);
             }
@@ -1247,7 +1249,20 @@ public static partial class UnibridgeTools
         dialog.message = message ?? "";
         dialog.buttons = buttons.Where(b => !string.IsNullOrEmpty(b)).ToArray();
         virtualSizes[dialog.GetInstanceID()] = new Vector2(440, 180);
-        dialog.ShowModalUtility(); // 横取りされて、閉じるまでここで待つ
+        // 画面が題・文・ボタンをそのまま出せるように渡す（絵ではなく、画面のダイアログで答えられる）
+        string previous = UnibridgeDialogWindow.currentJson;
+        UnibridgeDialogWindow.currentJson =
+            "{\"title\":\"" + EscapeJson(title ?? "") + "\""
+            + ",\"message\":\"" + EscapeJson(message ?? "") + "\""
+            + ",\"buttons\":[" + string.Join(",", dialog.buttons.Select(b => "\"" + EscapeJson(b) + "\"")) + "]}";
+        try
+        {
+            dialog.ShowModalUtility(); // 横取りされて、閉じるまでここで待つ
+        }
+        finally
+        {
+            UnibridgeDialogWindow.currentJson = previous;
+        }
         int result = dialog != null ? dialog.result : UnibridgeDialogWindow.lastResult;
         Debug.Log($"{WindowTag} ダイアログ「{title}」の答え: {(result >= 0 && result < buttons.Length ? buttons[result] : "(閉じた)")}");
         return result;

@@ -4756,6 +4756,8 @@ public static partial class UnibridgeTools
                         // モーダルの入れ子ループの中に居るか。居れば窓の一覧・撮影・入力だけは
                         // 通る（`PumpModalPassthrough`）。backend はこれを見て直列化を飛ばす
                         + ",\"inModal\":" + (DaemonInModal() ? "true" : "false")
+                        // 横取りした DisplayDialog が開いていれば、その題・文・ボタン（無ければ null）
+                        + ",\"dialog\":" + (UnibridgeDialogWindow.currentJson ?? "null")
                         // **死活判定はこれで行う（pingでもbusyでもなく）。**
                         // メインスレッドが最後に回ってから何ミリ秒経ったか。
                         // 0 はまだ1度も回っていない（起動直後）を表す
@@ -4771,6 +4773,17 @@ public static partial class UnibridgeTools
                             ? "null"
                             : "\"" + EscapeJson(daemonDirtyScenePathsFlag) + "\"")
                         + "}");
+                }
+                return;
+
+            case "/answer-dialog":
+                // 画面のダイアログで押されたボタン。**メインスレッドを待たない**（/escape-modal と同じ理由）。
+                // 番号を置くだけで、入れ子ループの中の常設フック（PumpModalEscape）が拾って閉じる
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(body ?? "", "\"index\"\\s*:\\s*(\\d+)");
+                    bool open = UnibridgeDialogWindow.currentJson != null;
+                    if (m.Success && open) UnibridgeDialogWindow.RequestAnswer(int.Parse(m.Groups[1].Value));
+                    WriteHttpJson(stream, "{\"ok\":" + (m.Success && open ? "true" : "false") + "}");
                 }
                 return;
 
@@ -5087,6 +5100,9 @@ public static partial class UnibridgeTools
     /// </summary>
     private static void PumpModalEscape()
     {
+        // 画面のダイアログで押されたボタンを、開いている仮のダイアログに入れる
+        UnibridgeDialogWindow.ApplyPendingAnswer();
+
         if (daemonEscapeRequested)
         {
             daemonEscapeRequested = false;

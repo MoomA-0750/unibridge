@@ -63,7 +63,8 @@ function formatBytes(n: number): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-export function BrowserPanel() {
+/** active: タブが見えているか。隠れている間は絵を受け取らない（接続を塞がない） */
+export function BrowserPanel({ active = true }: { active?: boolean }) {
   const t = useT();
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -135,7 +136,7 @@ export function BrowserPanel() {
   }, [fit, mismatched]);
   // --- 絵を受け取る -------------------------------------------------------------
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !active) return;
     const ctrl = new AbortController();
     let last: string | null = null;
     void (async () => {
@@ -167,7 +168,7 @@ export function BrowserPanel() {
       ctrl.abort();
       if (last) URL.revokeObjectURL(last);
     };
-  }, [ready, fit, mismatched]);
+  }, [ready, active, fit, mismatched]);
 
   // アドレス欄は、打っている間は打っている文字、それ以外は今のページ
   const shownAddress = editingAddress ? address : page.url === "about:blank" ? "" : page.url;
@@ -442,10 +443,10 @@ export function BrowserPanel() {
     }
   };
 
-  const active = downloads.filter((d) => d.state === "inProgress");
-  const downloadingNow = active.length > 0;
-  const total = active.reduce((n, d) => n + d.totalBytes, 0);
-  const downloadingPercent = total > 0 ? Math.floor((active.reduce((n, d) => n + d.receivedBytes, 0) / total) * 100) : 25;
+  const inProgress = downloads.filter((d) => d.state === "inProgress");
+  const downloadingNow = inProgress.length > 0;
+  const total = inProgress.reduce((n, d) => n + d.totalBytes, 0);
+  const downloadingPercent = total > 0 ? Math.floor((inProgress.reduce((n, d) => n + d.receivedBytes, 0) / total) * 100) : 25;
 
   return (
     <div className={styles.browserPanel}>

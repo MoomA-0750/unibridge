@@ -8,6 +8,8 @@ import {
   getDaemonStatus,
   getWantedMode,
   isDaemonInModal,
+  getDaemonDialog,
+  answerDaemonDialog,
   setModeOverride,
 } from "../unity/daemon.js";
 import { guiWriteReport } from "../unity/gui-writes.js";
@@ -49,6 +51,8 @@ unityRouter.get("/status", async (c) => {
     // 開いていれば窓の一覧・撮影・押すことだけはできる（それ以外は待たされる）。
     // batch でも起きる（仮の窓のモーダル・横取りした DisplayDialog）
     inModal: status.state === "running" ? await isDaemonInModal() : false,
+    // 横取りした DisplayDialog が開いていれば、その題・文・ボタン。画面のダイアログでそのまま出して答える
+    dialog: status.state === "running" ? await getDaemonDialog() : null,
     // 未保存の変更を抱えているシーン（カンマ区切りの名前）。常駐が終わると捨てられる
     dirtyScenes: dirty?.names ?? null,
     // 同じくパス（モードを切り替える前に画面から保存するため）。保存したことの無いシーンは入らない
@@ -87,6 +91,20 @@ unityRouter.post(
 // ときの画面からの出口。これが無いと、凍結監視が働くまで（実行中は12分）
 // ほかの操作が全部待たされる
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// POST /api/unity/answer-dialog { index }
+// 画面のダイアログで押されたボタン（Unity の DisplayDialog の答え）。キューは通さない
+// （ダイアログを出した処理がキューの先頭で待っている）
+// ---------------------------------------------------------------------------
+unityRouter.post(
+  "/answer-dialog",
+  zValidator("json", z.object({ index: z.number().int().min(0).max(2) })),
+  async (c) => {
+    const ok = await answerDaemonDialog(c.req.valid("json").index);
+    return c.json({ ok }, ok ? 200 : 409);
+  },
+);
+
 unityRouter.post("/escape-modal", async (c) => {
   const r = await escapeDaemonModal();
   return c.json(r ?? { closed: 0, windows: [] });
