@@ -12,6 +12,7 @@ export type JobName =
   | "asset-duplicate" // アセットを同じ場所に複製する（AssetDatabase.CopyAsset）
   | "asset-refresh"  // 外から写したファイルを Unity に読み込ませる（AssetDatabase.Refresh）
   | "asset-op"       // Project パネルのアセット操作（新規・名前変更・移動・コピー・削除）
+  | "undo-op"        // Unity の Undo／Redo（Edit メニュー・Ctrl+Z／Ctrl+Y）
   | "scene-save"     // 開いているシーンを、開き直さずにそのまま保存する
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
@@ -75,6 +76,15 @@ export type ScreenshotJobData = {
  * アセットを同じ場所に複製する。名前は Unity が重ならないように付ける。
  * ツールがファイル保存の画面で新しいアセットを作らせる場面の代わり（既存を複製して割り当てる）
  */
+/** Unity の Undo／Redo。undo・redo は戻したあとシーンを保存する。state は名前を返すだけ */
+export type UndoOpJobData = {
+  name: "undo-op";
+  action: "undo" | "redo" | "state";
+  /** 書き換わるシーン（操作履歴の控えに使う） */
+  scenePath?: string;
+  label?: string;
+};
+
 /** 外から写したファイルを読み込ませる。scripts（.cs・.dll など）を含むときは Unity を起動し直す */
 export type AssetRefreshJobData = {
   name: "asset-refresh";
@@ -685,6 +695,7 @@ export type AnyJobData =
   | AssetDuplicateJobData
   | AssetRefreshJobData
   | AssetOpJobData
+  | UndoOpJobData
   | SceneSaveJobData
   | HierarchyDumpJobData
   | InspectorDumpJobData

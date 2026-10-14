@@ -59,6 +59,8 @@ export type HistoryJobName =
   | "tool-adapter-run"
   /** 巻き戻し自体も記録する（戻したのを戻せるように） */
   | "history-revert"
+  /** Unity の Undo／Redo（戻したあとシーンを保存するので、その前を控える） */
+  | "undo-op"
   /**
    * メニュー実行の結果をシーンに保存する。**保存する直前のシーンを控える**ので、
    * 「Setup Outfit の前」に戻せる（メニュー実行そのものは控えを取らない）
@@ -66,6 +68,7 @@ export type HistoryJobName =
   | "scene-save";
 
 export type HistoryDetail =
+  | { kind: "undo-op"; action: string }
   | { kind: "gameobject-op"; action: string; count: number }
   | {
       kind: "apply-edit";
@@ -272,6 +275,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
       // ★シーンを書き換えないレシピでは**控えを取らない**（null を返す）。
       //   理由は HistoryJobName の側に書いた
       return adapterWritesScene(data.adapterId) ? (data.scenePath ?? null) : null;
+    case "undo-op":
+      return data.action === "state" ? null : (data.scenePath ?? null);
     case "history-revert":
       // 巻き戻しが書き換えるのは、戻す先のエントリと同じファイル
       return entries.find((e) => e.id === data.entryId)?.assetPath ?? null;
@@ -343,6 +348,8 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
     }
     case "scene-save":
       return { kind: "scene-save" };
+    case "undo-op":
+      return { kind: "undo-op", action: data.action };
     case "editor-window-input":
       return {
         kind: "editor-window-input",
@@ -402,7 +409,8 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "editor-window-input" ||
     name === "tool-adapter-run" ||
     name === "history-revert" ||
-    name === "scene-save"
+    name === "scene-save" ||
+    name === "undo-op"
   );
 }
 
@@ -433,6 +441,8 @@ export function beginHistoryEntry(
   jobId: string,
 ): PendingHistoryEntry | null {
   if (!isRecorded(data.name)) return null;
+  // Undo の名前を聞くだけの問い合わせは何も書かない（記録すると Edit メニューを開くたびに履歴が増える）
+  if (data.name === "undo-op" && data.action === "state") return null;
 
   const project = getCurrentProject();
   if (!project) return null;

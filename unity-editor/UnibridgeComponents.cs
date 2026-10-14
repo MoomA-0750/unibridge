@@ -339,7 +339,8 @@ public static partial class UnibridgeTools
             // 鍵に使うのがこのassetIdなので、ここで控える（D25）
             DescribeComponentRemoval(target, out string kind, out string sourcePrefabPath, out string assetId);
 
-            List<string> errors = CaptureErrors(() => UnityEngine.Object.DestroyImmediate(target));
+            // Undo に載せて外す（Ctrl+Z で戻せる。Unity の Remove Component と同じ）
+            List<string> errors = CaptureErrors(() => Undo.DestroyObjectImmediate(target));
 
             // **消えたことを確認する**（D5'）。DestroyImmediateは失敗しても
             // 何も返さないので、確認しないと嘘の成功を返すことになる。

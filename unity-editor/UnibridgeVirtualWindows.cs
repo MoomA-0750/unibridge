@@ -369,6 +369,14 @@ public static partial class UnibridgeTools
     /// <summary>入れ物（窓の OnGUI なら窓）ごとのキー入力のフォーカス</summary>
     private static readonly Dictionary<object, int> virtualKeyboardControls = new Dictionary<object, int>();
 
+    /// <summary>仮の窓のキー入力のフォーカスを外し、描き直させる（Undo のあと。打ちかけの文字を残さない）</summary>
+    internal static void ClearVirtualKeyboardFocus()
+    {
+        virtualKeyboardControls.Clear();
+        foreach (EditorWindow w in virtualWindows.ToArray())
+            if (w != null) w.Repaint();
+    }
+
     private static readonly Dictionary<int, (EditorWindow window, IMGUIContainer container)> virtualOpeners
         = new Dictionary<int, (EditorWindow, IMGUIContainer)>();
 

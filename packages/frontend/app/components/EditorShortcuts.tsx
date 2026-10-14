@@ -47,14 +47,25 @@ const PANEL_OF: Partial<Record<ShortcutId, PanelId>> = {
   "panel-console": "logs",
 };
 
+/** Unity の Undo／Redo を行い、何を戻したかを知らせる（メニューからも使う） */
+export async function runUndo(
+  l: { t: ReturnType<typeof useT>; undoRedo: (a: "undo" | "redo") => Promise<string | null> },
+  action: "undo" | "redo",
+) {
+  const did = await l.undoRedo(action);
+  if (did === null) return;
+  if (did) toast(l.t(action === "undo" ? "undo.done" : "undo.redone", { name: did }), "info");
+  else toast(l.t(action === "undo" ? "undo.nothing" : "undo.nothing_redo"), "info");
+}
+
 export function EditorShortcuts() {
   const t = useT();
-  const { dumpedScenePath, dumpedPrefabPath, selectedNode } = useHierarchy();
+  const { dumpedScenePath, dumpedPrefabPath, selectedNode, undoRedo } = useHierarchy();
   const { focusOn } = useAutoPreview();
   const panelHost = usePanelHost();
-  const latest = useRef({ t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost });
+  const latest = useRef({ t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo });
   useEffect(() => {
-    latest.current = { t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost };
+    latest.current = { t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo };
   });
 
   useEffect(() => {
@@ -95,6 +106,11 @@ export function EditorShortcuts() {
             saving = false;
           }
         })();
+        return;
+      }
+      if (id === "undo" || id === "redo") {
+        e.preventDefault();
+        void runUndo(l, id);
         return;
       }
       if (id === "frame") {

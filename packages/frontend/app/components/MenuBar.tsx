@@ -6,6 +6,7 @@ import type { MenuItemEntry } from "@unibridge/shared";
 import { fetchEditorWindows, submitSceneSaveJob } from "@/lib/api";
 import { emitShortcut, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
 import { ShortcutList } from "./ShortcutList";
+import { runUndo } from "./EditorShortcuts";
 import { unityWindowTitle } from "@/lib/unity-windows";
 import { awaitJobDone } from "@/lib/jobs";
 import type { MessageKey } from "@/lib/i18n";
@@ -158,11 +159,25 @@ export function MenuBar() {
   const t = useT();
   const router = useRouter();
   const panelHost = usePanelHost();
-  const { scenes, dumpedScenePath, openScene, createScene, refresh } = useHierarchy();
+  const { scenes, dumpedScenePath, openScene, createScene, refresh, undoRedo, fetchUndoState } = useHierarchy();
   const { catalog, outcomes, runItem, running, runError, result, clearResult, loadCatalog } =
     useMenuCatalog();
   const [openTop, setOpenTop] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
+  /** Edit を開いたときに聞いた、次に戻す・やり直す操作の名前（null はまだ聞いていない） */
+  const [undoState, setUndoState] = useState<{ undo: string; redo: string } | null>(null);
+  useEffect(() => {
+    if (openTop !== "Edit") return;
+    let alive = true;
+    void fetchUndoState().then((st) => {
+      if (alive) setUndoState(st ? { undo: st.undo, redo: st.redo } : { undo: "", redo: "" });
+    });
+    return () => {
+      alive = false;
+    };
+    // fetchUndoState は毎回作り直されるので入れない（開いたときに1回だけ聞く）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTop]);
   /** 2回押しを求めている項目（前回 Play Mode に入ったもの） */
   const [armed, setArmed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -249,7 +264,24 @@ export function MenuBar() {
         item("File/Projects", "menubar.file.projects", () => router.push("/"), { separator: true }),
       ],
       Edit: [
-        keyItem("copy"),
+        {
+          key: "Edit/Undo",
+          label: undoState?.undo ? t("undo.menu_undo", { name: undoState.undo }) : t("shortcut.name.undo"),
+          children: [],
+          shortcut: "Ctrl+Z",
+          disabled: undoState !== null && !undoState.undo,
+          action: () => void runUndo({ t, undoRedo }, "undo"),
+        },
+        {
+          key: "Edit/Redo",
+          label: undoState?.redo ? t("undo.menu_redo", { name: undoState.redo }) : t("shortcut.name.redo"),
+          children: [],
+          shortcut: "Ctrl+Y",
+          disabled: undoState !== null && !undoState.redo,
+          action: () => void runUndo({ t, undoRedo }, "redo"),
+        },
+        item("Edit/UndoHistory", "menubar.edit.undo_history", () => show("history")),
+        keyItem("copy", { separator: true }),
         keyItem("cut"),
         keyItem("paste"),
         keyItem("paste-child"),
@@ -257,10 +289,13 @@ export function MenuBar() {
         keyItem("rename"),
         keyItem("delete"),
         keyItem("select-all", { separator: true }),
+        keyItem("deselect-all"),
+        keyItem("select-children"),
+        keyItem("invert-selection"),
         keyItem("play", { separator: true }),
         keyItem("pause"),
         keyItem("step"),
-        item("Edit/History", "menubar.edit.history", () => show("history"), { separator: true }),
+        // 操作履歴は上の「操作履歴（ファイルごとに巻き戻す）」に移した
         item("Edit/Settings", "menubar.edit.settings", () => show("settings"), { separator: true }),
       ],
       Assets: [
@@ -293,7 +328,7 @@ export function MenuBar() {
       .filter((n) => n.children.length > 0);
     // newScene・saveScene は毎回作り直されるが、中身は scenes / dumpedScenePath で決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog, scenes, dumpedScenePath, panelHost?.panels, t]);
+  }, [catalog, scenes, dumpedScenePath, panelHost?.panels, t, undoState, undoRedo]);
 
   const pick = (n: MenuNode) => {
     if (n.action) {

@@ -3220,6 +3220,7 @@ public static partial class UnibridgeTools
 
                 instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
             }
+            Undo.RegisterCreatedObjectUndo(instance, "Add Prefab");
 
             SaveEditedScene(scene);
 
@@ -3414,7 +3415,8 @@ public static partial class UnibridgeTools
             string deletedName = target.name;
             DescribeRemoval(target, out string kind, out string sourcePrefabPath);
 
-            UnityEngine.Object.DestroyImmediate(target);
+            // Undo に載せて消す（Ctrl+Z で戻せる。Unity の Delete と同じ）
+            Undo.DestroyObjectImmediate(target);
 
             var scene = EditorSceneManager.GetActiveScene();
             SaveEditedScene(scene);
@@ -3495,6 +3497,7 @@ public static partial class UnibridgeTools
                     if (parent != null) go.transform.SetParent(parent, false);
                     else UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, scene);
                     GameObjectUtility.EnsureUniqueNameForSibling(go);
+                    Undo.RegisterCreatedObjectUndo(go, "Create Empty");
                     made.Add(go);
                     break;
                 }
@@ -3515,8 +3518,8 @@ public static partial class UnibridgeTools
                             // 元の場所で複製したので "名前 (1)" になっている。別の親へ置くときは元の名前に戻す
                             // （Unity の貼り付けと同じ。置いた先で重なれば下で番号が付く）
                             c.name = System.Text.RegularExpressions.Regex.Replace(c.name, @" \(\d+\)$", "");
-                            c.transform.SetParent(to, false);
-                            if (to == null) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(c, scene);
+                            // 複製は Unity が Undo に載せている。親の付け替えも同じ1手に載せる
+                            Undo.SetTransformParent(c.transform, to, "Paste");
                             GameObjectUtility.EnsureUniqueNameForSibling(c);
                         }
                     }
@@ -3531,8 +3534,7 @@ public static partial class UnibridgeTools
                         if (parent != null && (parent == t.transform || parent.IsChildOf(t.transform)))
                             throw new Exception($"{t.name} をそれ自身の中へは動かせません");
                         // Prefab インスタンスの中の物は親を変えられない（Unity が断る）。理由はそのまま返す
-                        t.transform.SetParent(parent, true);
-                        if (parent == null) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(t, scene);
+                        Undo.SetTransformParent(t.transform, parent, "Move");
                         made.Add(t);
                     }
                     break;
@@ -3566,6 +3568,158 @@ public static partial class UnibridgeTools
             return;
         }
         Done(0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Unity の Undo／Redo（Edit メニュー・Ctrl+Z／Ctrl+Y と同じ）。
+    // 呼び出し: -executeMethod UnibridgeTools.UndoOp -action undo|redo|state|probe [-resultPath ...]
+    //   undo / redo: 1手戻す・やり直して、開いているシーンを保存する（unibridge は1手ごとに保存している）
+    //   state:       今の Undo・Redo の先頭の名前を返すだけ（Edit メニューに「Undo ○○」と出す）
+    // 結果は "[UnibridgeTools] undo-op {"undo":"...","redo":"...","did":"..."}"
+    // -------------------------------------------------------------------------
+    public static void UndoOp()
+    {
+        try
+        {
+            TryLoadScene(out _);
+            string action = GetArg("-action") ?? "state";
+            string did = "";
+            if (action == "undo")
+            {
+                int count = UndoRecords().undo.Count;
+                UndoStep step = undoSteps.LastOrDefault(st => st.after <= count);
+                int target;
+                if (step != null)
+                {
+                    // その依頼を始める前の数まで戻す（上に積まれた選択の記録も一緒に片付く）
+                    target = step.before;
+                    did = step.name;
+                    undoSteps.Remove(step);
+                }
+                else
+                {
+                    // 控えの無いもの（Unity の窓での操作など）: 選択の記録を飛ばして、変更を1手戻す
+                    var u = UndoRecords().undo;
+                    int i = u.Count - 1;
+                    while (i >= 0 && IsSelectionRecord(u[i])) i--;
+                    target = i;
+                    did = i >= 0 ? u[i] : "";
+                    if (i < 0) target = count;
+                }
+                int fromCount = count;
+                for (int guard = 0; guard < 200 && UndoRecords().undo.Count > target; guard++) Undo.PerformUndo();
+                if (!string.IsNullOrEmpty(did))
+                    redoSteps.Add(new UndoStep { before = UndoRecords().undo.Count, after = fromCount, name = did });
+            }
+            else if (action == "redo")
+            {
+                UndoStep step = redoSteps.LastOrDefault();
+                int startCount = UndoRecords().undo.Count;
+                if (step != null && UndoRecords().redo.Count > 0)
+                {
+                    redoSteps.Remove(step);
+                    did = step.name;
+                    for (int guard = 0; guard < 200 && UndoRecords().undo.Count < step.after && UndoRecords().redo.Count > 0; guard++)
+                        Undo.PerformRedo();
+                    undoSteps.Add(new UndoStep { before = startCount, after = UndoRecords().undo.Count, name = did });
+                }
+                else if (UndoRecords().redo.Count > 0)
+                {
+                    // 控えの無いもの: 選択の記録を飛ばして、変更を1手やり直す
+                    for (int guard = 0; guard < 64; guard++)
+                    {
+                        var r = UndoRecords().redo;
+                        if (r.Count == 0) break;
+                        string top = r.Last();
+                        Undo.PerformRedo();
+                        if (!IsSelectionRecord(top)) { did = top; break; }
+                    }
+                }
+            }
+            if ((action == "undo" || action == "redo") && !string.IsNullOrEmpty(did))
+            {
+                // ★文字の欄が入力中のままだと、戻した値ではなく打った文字を出し続ける（Field of View を
+                //   50 にして戻しても 50 のまま見えた）。Unity と同じく、戻したら入力中の状態を外す
+                GUIUtility.keyboardControl = 0;
+                EditorGUIUtility.editingTextField = false;
+                ClearVirtualKeyboardFocus();
+                // batch では Undo を通した変更に未保存の印が立たない（MarkChangedScenesDirty の説明）。
+                // 戻したら必ず保存する（unibridge の操作は1手ごとに保存しているので、それと揃える）
+                var scene = EditorSceneManager.GetActiveScene();
+                if (scene.IsValid() && !string.IsNullOrEmpty(scene.path)) SaveEditedScene(scene);
+            }
+            else if (action == "probe")
+            {
+                var go = new GameObject("UnibridgeUndoProbe");
+                Undo.RegisterCreatedObjectUndo(go, "Undo Probe");
+                Undo.IncrementCurrentGroup();
+                var (u0, _) = UndoRecords();
+                Undo.PerformUndo();
+                did = $"records={u0.Count} top={u0.LastOrDefault()} destroyed={(go == null)}";
+                if (go != null) UnityEngine.Object.DestroyImmediate(go);
+            }
+            var (undo, redo) = UndoRecords();
+            if (action == "list")
+                Debug.Log("[UnibridgeTools] undo-records undo=[" + string.Join(" | ", undo) + "] redo=[" + string.Join(" | ", redo) + "]");
+            undo = undo.Where(n => !IsSelectionRecord(n)).ToList();
+            redo = redo.Where(n => !IsSelectionRecord(n)).ToList();
+            // 名前は控えた操作名を優先（無ければ Unity の記録の名前）
+            int nowCount = UndoRecords().undo.Count;
+            UndoStep topUndo = undoSteps.LastOrDefault(st => st.after <= nowCount);
+            if (topUndo != null) undo.Add(topUndo.name);
+            if (redoSteps.Count > 0 && redo.Count > 0) redo.Add(redoSteps.Last().name);
+            string json = "{\"undo\":\"" + EscapeJson(undo.LastOrDefault() ?? "") + "\",\"redo\":\"" + EscapeJson(redo.LastOrDefault() ?? "")
+                          + "\",\"did\":\"" + EscapeJson(did) + "\"}";
+            string resultPath = GetArg("-resultPath");
+            if (!string.IsNullOrEmpty(resultPath)) File.WriteAllText(resultPath, json);
+            Debug.Log("[UnibridgeTools] undo-op " + json);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] UndoOp failed: {e.Message}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    /// <summary>unibridge の依頼1つ分の Undo（記録の数がいくつからいくつになったか・名前）</summary>
+    private class UndoStep
+    {
+        public int before;
+        public int after;
+        public string name;
+    }
+    private static readonly List<UndoStep> undoSteps = new List<UndoStep>();
+    private static readonly List<UndoStep> redoSteps = new List<UndoStep>();
+
+    /// <summary>依頼の終わりに呼ぶ。選択の変更以外の記録が増えていれば、1手として控える</summary>
+    private static void MarkUndoStep(int countBefore, string name)
+    {
+        var undo = UndoRecords().undo;
+        if (undo.Count <= countBefore) return;
+        var added = undo.Skip(countBefore).Where(n => !IsSelectionRecord(n)).ToList();
+        if (added.Count == 0) return;
+        // 前の控えより下まで積み重ねが減っていたら（Unity の外で戻した等）、合わない控えは捨てる
+        undoSteps.RemoveAll(st => st.after > countBefore);
+        undoSteps.Add(new UndoStep { before = countBefore, after = undo.Count, name = string.IsNullOrEmpty(name) ? added.Last() : name });
+        redoSteps.Clear();
+    }
+
+    /// <summary>選択の変更だけの記録か（Unity の名前: "Select ..."・"Clear Selection"・"Selection Change" など）</summary>
+    private static bool IsSelectionRecord(string name) =>
+        name.StartsWith("Select", StringComparison.Ordinal) || name.Contains("Selection");
+
+    /// <summary>Undo と Redo の積み重ねの名前（古い順。最後が次に戻す・やり直すもの）。Unity の内部の口</summary>
+    private static (List<string> undo, List<string> redo) UndoRecords()
+    {
+        var undo = new List<string>();
+        var redo = new List<string>();
+        System.Reflection.MethodInfo m = typeof(Undo).GetMethod("GetRecords",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+            null, new[] { typeof(List<string>), typeof(List<string>) }, null);
+        m?.Invoke(null, new object[] { undo, redo });
+        return (undo, redo);
     }
 
     // -------------------------------------------------------------------------
@@ -5689,9 +5843,24 @@ public static partial class UnibridgeTools
                 Debug.LogError($"[UnibridgeDaemon] 常駐で実行できないメソッドです: {request.method}");
                 daemonExitCode = 1;
             }
+            else if (request.method.EndsWith("UndoOp"))
+            {
+                // Undo・Redo そのものは区切らない（区切ると Redo の積み重ねが壊れた）
+                method();
+            }
             else
             {
-                method();
+                // ★1つの依頼を Ctrl+Z の1手にする。Unity の区切りは、複製の中などで勝手に進み、名前も
+                //   付け直されるので頼れない。依頼の前後で Undo の記録の数を控え、戻すときはその数まで戻す
+                string undoName = GetArg("-undoName");
+                Undo.IncrementCurrentGroup();
+                int countBefore = UndoRecords().undo.Count;
+                try { method(); }
+                finally
+                {
+                    Undo.IncrementCurrentGroup();
+                    MarkUndoStep(countBefore, undoName);
+                }
             }
         }
         catch (Exception e)
@@ -5829,6 +5998,7 @@ public static partial class UnibridgeTools
             case "AddPrefabInstanceToPrefab":    return AddPrefabInstanceToPrefab;
             case "DeleteGameObject":            return DeleteGameObject;
             case "GameObjectOp":                return GameObjectOp;
+            case "UndoOp":                      return UndoOp;
             case "DeleteGameObjectInPrefab":    return DeleteGameObjectInPrefab;
             case "RevertRemovedGameObjectInScene":  return RevertRemovedGameObjectInScene;
             case "RevertRemovedGameObjectInPrefab": return RevertRemovedGameObjectInPrefab;

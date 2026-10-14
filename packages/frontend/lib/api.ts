@@ -1027,6 +1027,16 @@ export function submitDeleteGameObjectJob(
   });
 }
 
+/** Unity の Undo／Redo（state は次に戻す・やり直す操作の名前を聞くだけ）。結果は undo・redo・did（戻した操作の名前） */
+export type UndoState = { undo: string; redo: string; did: string };
+
+export function submitUndoJob(action: "undo" | "redo" | "state", scenePath?: string, label?: string): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", {
+    method: "POST",
+    body: JSON.stringify({ name: "undo-op", action, scenePath, label }),
+  });
+}
+
 /** GameObject の操作（Unity のショートカットと同じ。シーンのみ）。できた物の id は結果の newIds */
 export type GameObjectOpAction = "create-empty" | "duplicate" | "paste" | "move";
 

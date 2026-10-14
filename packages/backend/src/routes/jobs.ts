@@ -229,6 +229,12 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     name: z.literal("component-types"),
   }),
   z.object({
+    name: z.literal("undo-op"),
+    action: z.enum(["undo", "redo", "state"]),
+    scenePath: z.string().optional(),
+    label: historyLabel,
+  }),
+  z.object({
     name: z.literal("menu-items"),
     // 選択状態で `enabled` が変わる（D9'）。省略＝選択なしで測る
     targetId: z.string().optional(),

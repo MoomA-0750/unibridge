@@ -18,6 +18,8 @@ import {
   submitApplyEditJob,
   submitDeleteGameObjectJob,
   submitGameObjectOpJob,
+  submitUndoJob,
+  type UndoState,
   type GameObjectOpAction,
   submitHierarchyDumpJob,
   submitCreateSceneJob,
@@ -50,7 +52,7 @@ import { useAutoPreview } from "./AutoPreviewContext";
 import { useHistory } from "./HistoryContext";
 import { useT } from "./LocaleContext";
 import { UiError, type MessageKey } from "@/lib/i18n";
-import { awaitJobDone } from "@/lib/jobs";
+import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
 
 // ---------------------------------------------------------------------------
 // Hierarchy と Inspector が共有する状態。
@@ -436,6 +438,46 @@ function useHierarchyState() {
       setInspectorError(e);
     } finally {
       setInspectorRunning(false);
+    }
+  };
+
+  /**
+   * Unity の Undo／Redo（Ctrl+Z／Ctrl+Y・Edit メニュー）。戻したらシーンは保存され（Unity 側）、
+   * ここでツリー・Inspector・プレビューを読み直す。戻した操作の名前を返す（無ければ空）
+   */
+  const undoRedo = async (action: "undo" | "redo"): Promise<string | null> => {
+    if (pendingEdits.size > 0) {
+      setToggleActiveError(new UiError("hierarchy.unsaved.add", { count: pendingEdits.size }));
+      return null;
+    }
+    setToggleActiveError(null);
+    try {
+      const job = await submitUndoJob(
+        action,
+        dumpedPrefabPath ? undefined : (dumpedScenePath ?? undefined),
+        t(action === "undo" ? "undo.job_undo" : "undo.job_redo"),
+      );
+      const res = await awaitJobResult<UndoState>(job.id, "undo.failed");
+      if (res?.did) {
+        await refreshKeepingSelection(true);
+        notifyUnityContentChanged();
+        requestRecapture(dumpedScenePath || undefined);
+      }
+      return res?.did ?? "";
+    } catch (e) {
+      setToggleActiveError(e);
+      return null;
+    } finally {
+      bumpHistory();
+    }
+  };
+  /** 次に戻す・やり直す操作の名前（Edit メニューに出す） */
+  const fetchUndoState = async (): Promise<UndoState | null> => {
+    try {
+      const job = await submitUndoJob("state", dumpedPrefabPath ? undefined : (dumpedScenePath ?? undefined));
+      return await awaitJobResult<UndoState>(job.id, "undo.failed");
+    } catch {
+      return null;
     }
   };
 
@@ -1673,6 +1715,8 @@ function useHierarchyState() {
     gameObjectOp,
     renameNode,
     registerFullInspector,
+    undoRedo,
+    fetchUndoState,
     reloadFullInspector,
     deleteBlockReason,
     setDeleteBlockReason,

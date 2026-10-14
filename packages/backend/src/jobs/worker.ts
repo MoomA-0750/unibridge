@@ -6,7 +6,20 @@ import path from "path";
 import { redis } from "../redis.js";
 import { config } from "../config.js";
 import { removeExtractedPackage } from "../files/zip-packages.js";
-import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
+import { runUnityJob as runUnityJobRaw, stopUnityDaemon } from "../unity/process.js";
+
+/**
+ * 今のジョブの操作名（画面の label）。Unity の Undo の名前にする（Edit メニューの「元に戻す: ○○」）。
+ * ジョブは1件ずつ流れるので、ジョブの初めに置いてそのまま使う
+ */
+let currentUndoName: string | null = null;
+
+/** Unity を動かす。操作名があれば Unity の Undo の名前として渡す */
+function runUnityJob(...args: Parameters<typeof runUnityJobRaw>): ReturnType<typeof runUnityJobRaw> {
+  const [options, onLog] = args;
+  if (!currentUndoName) return runUnityJobRaw(options, onLog);
+  return runUnityJobRaw({ ...options, extraArgs: [...(options.extraArgs ?? []), "-undoName", currentUndoName] }, onLog);
+}
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { runUploadExecute, runUploadFix, runUploadCheck, updateAvatarInfoOnly,
   listMyAvatars, runUploadPrepare } from "../unity/upload.js";
@@ -307,6 +320,8 @@ export function startWorker() {
     QUEUE_NAME,
     async (job: Job<AnyJobData>) => {
       const { name } = job.data;
+      const label = (job.data as { label?: unknown }).label;
+      currentUndoName = typeof label === "string" && label.trim() ? label.trim().slice(0, 120) : null;
       await job.log(`[Worker] start job: ${name} (id=${job.id})`);
 
       const source = logSourceForJob(name);
@@ -446,6 +461,33 @@ export function startWorker() {
               onLog
             );
             break;
+
+          case "undo-op": {
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            const resultPath = path.join(config.screenshotDir, `undo-op-${job.id}.json`);
+            fs.rmSync(resultPath, { force: true });
+            let done: unknown = null;
+            await runUnityJob(
+              {
+                executeMethod: "UnibridgeTools.UndoOp",
+                idempotent: job.data.action === "state",
+                extraArgs: [
+                  "-action", job.data.action,
+                  ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                  "-resultPath", resultPath,
+                ],
+              },
+              async (line, level) => {
+                const m = /\[UnibridgeTools\] undo-op (\{.*\})/.exec(line);
+                if (m) done = JSON.parse(m[1]);
+                await onLog(line, level);
+              },
+            );
+            if (!done && fs.existsSync(resultPath)) done = JSON.parse(fs.readFileSync(resultPath, "utf-8"));
+            fs.rmSync(resultPath, { force: true });
+            returnValue = done;
+            break;
+          }
 
           case "asset-refresh":
             await runUnityJob(

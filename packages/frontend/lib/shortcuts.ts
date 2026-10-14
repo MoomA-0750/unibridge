@@ -13,12 +13,12 @@
  */
 export function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
-  return (
-    el.tagName === "INPUT" ||
-    el.tagName === "TEXTAREA" ||
-    el.tagName === "SELECT" ||
-    el.isContentEditable
-  );
+  // ★チェックボックス・ボタン・スライダーは文字を打たない（Hierarchy の有効無効を押した直後に
+  //   Ctrl+Z が効かなかった）
+  if (el instanceof HTMLInputElement) {
+    return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"].includes(el.type);
+  }
+  return el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable;
 }
 
 /** 保存（Cmd+S / Ctrl+S） */
@@ -74,6 +74,11 @@ export function panelIndexFromKey(e: KeyboardEvent): number | null {
 export type ShortcutScope = "hierarchy" | "scene" | "inspector" | "project" | "files" | "other";
 
 export type ShortcutId =
+  | "undo"
+  | "redo"
+  | "deselect-all"
+  | "select-children"
+  | "invert-selection"
   | "save-scene"
   | "play"
   | "pause"
@@ -106,6 +111,8 @@ type Where = "anywhere" | "objects" | "scene";
 
 /** 一覧（ヘルプに出す順）。keys は表示用。where: anywhere どこでも / objects Hierarchy・Scene / scene Scene・Hierarchy の道具 */
 export const SHORTCUTS: { id: ShortcutId; keys: string; where: Where }[] = [
+  { id: "undo", keys: "Ctrl+Z", where: "anywhere" },
+  { id: "redo", keys: "Ctrl+Y", where: "anywhere" },
   { id: "save-scene", keys: "Ctrl+S", where: "anywhere" },
   { id: "play", keys: "Ctrl+P", where: "anywhere" },
   { id: "pause", keys: "Ctrl+Shift+P", where: "anywhere" },
@@ -128,6 +135,9 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; where: Where }[] = [
   { id: "paste", keys: "Ctrl+V", where: "objects" },
   { id: "paste-child", keys: "Ctrl+Shift+V", where: "objects" },
   { id: "select-all", keys: "Ctrl+A", where: "objects" },
+  { id: "deselect-all", keys: "Shift+D", where: "objects" },
+  { id: "select-children", keys: "Shift+C", where: "objects" },
+  { id: "invert-selection", keys: "Ctrl+I", where: "objects" },
   { id: "frame", keys: "F", where: "objects" },
   { id: "tool-view", keys: "Q", where: "scene" },
   { id: "tool-move", keys: "W", where: "scene" },
@@ -144,6 +154,9 @@ export function matchShortcut(e: KeyboardEvent): ShortcutId | null {
   const digit = /^Digit([0-9])$/.exec(code)?.[1] ?? "";
   if (ctrl && !alt) {
     if (!shift) {
+      if (letter === "Z") return "undo";
+      if (letter === "Y") return "redo";
+      if (letter === "I") return "invert-selection";
       if (letter === "S") return "save-scene";
       if (letter === "P") return "play";
       if (letter === "D") return "duplicate";
@@ -160,6 +173,7 @@ export function matchShortcut(e: KeyboardEvent): ShortcutId | null {
         if (digit === "5") return "panel-project";
       }
     } else {
+      if (letter === "Z") return "redo";
       if (letter === "P") return "pause";
       if (letter === "N") return "create-empty";
       if (letter === "V") return "paste-child";
@@ -174,7 +188,12 @@ export function matchShortcut(e: KeyboardEvent): ShortcutId | null {
     return null;
   }
   if (ctrl || alt) return null;
-  if (shift) return code === "Space" ? "maximize" : null;
+  if (shift) {
+    if (code === "Space") return "maximize";
+    if (letter === "D") return "deselect-all";
+    if (letter === "C") return "select-children";
+    return null;
+  }
   if (code === "Delete" || (code === "Backspace" && e.metaKey)) return "delete";
   if (code === "F2") return "rename";
   if (letter === "F") return "frame";

@@ -61,6 +61,8 @@ export type MultiSelect = {
   setPicking: (v: boolean) => void;
   /** start から end までを選ぶ（2本指でなぞったとき） */
   range: (start: string, end: string) => void;
+  /** これらを選ぶ（子をすべて選ぶ・選択を反転） */
+  setMany: (ids: string[]) => void;
 };
 
 /**
@@ -139,6 +141,11 @@ export function useMultiSelect(order: string[]): MultiSelect {
     picking,
     setPicking,
     range,
+    setMany: (ids) => {
+      setSelected(ids);
+      setPrimary(ids[ids.length - 1] ?? null);
+      anchorRef.current = ids.length ? { id: ids[ids.length - 1], base: ids.slice(0, -1) } : null;
+    },
   };
 }
 

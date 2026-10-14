@@ -345,6 +345,7 @@ export function HierarchyPanel() {
     deleteMany,
     gameObjectOp,
     renameNode,
+    deselectForRootAdd,
     deleteBlockReason,
     deleteNotice,
     setDeleteNotice,
@@ -779,6 +780,28 @@ export function HierarchyPanel() {
       case "select-all":
         ms.selectAll();
         return true;
+      case "deselect-all":
+        ms.clear();
+        deselectForRootAdd();
+        return true;
+      case "select-children": {
+        // Unity と同じ: 選んでいる物とその下をすべて選ぶ（閉じていれば開く）
+        const all: GameObjectNode[] = [];
+        const walk = (n: GameObjectNode) => {
+          all.push(n);
+          if (n.children.length) setExpanded(n.id, true);
+          n.children.forEach(walk);
+        };
+        targets.forEach(walk);
+        if (all.length === 0) return false;
+        ms.setMany(all.map((n) => n.id));
+        return true;
+      }
+      case "invert-selection": {
+        const visible = shown.map((r) => r.node.id);
+        ms.setMany(visible.filter((id) => !ms.has(id)));
+        return true;
+      }
       default:
         return false;
     }
