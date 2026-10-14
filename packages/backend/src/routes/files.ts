@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -8,6 +9,7 @@ import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
 import { apiError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
 import { queuePackageImport } from "../files/package-import.js";
+import { containsScripts } from "../browser/downloads-fs.js";
 import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
 
 // ---------------------------------------------------------------------------
@@ -374,6 +376,39 @@ filesRouter.get("/previews/:file", (c) => {
   } catch {
     return c.body(null, 404);
   }
+});
+
+/**
+ * Project パネルのアセット操作（新規フォルダ・新規作成・名前変更・移動・コピー・削除）。
+ * Unity の中で行うので GUID と参照が保たれる。削除は OS のゴミ箱へ（戻せる）
+ */
+const assetOpSchema = z.object({
+  op: z.enum(["create-folder", "create", "rename", "move", "copy", "delete"]),
+  path: z.string().min(1).max(1000),
+  dest: z.string().max(1000).optional(),
+  newName: z.string().min(1).max(200).optional(),
+  kind: z.enum(["material", "animation-clip", "animator-controller", "avatar-mask", "script"]).optional(),
+});
+
+filesRouter.post("/asset-op", async (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+  const parsed = assetOpSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+  const d = parsed.data;
+  const inAssets = (p: string) => {
+    const n = path.posix.normalize(p.replace(/\\/g, "/")).replace(/\/+$/, "");
+    return (n === "Assets" || n.startsWith("Assets/")) && !n.split("/").includes("..") && !n.endsWith(".meta") ? n : null;
+  };
+  const p = inAssets(d.path);
+  const dest = d.dest !== undefined ? inAssets(d.dest) : undefined;
+  if (!p || dest === null) return c.json(apiError("bad_asset_path", { path: d.path }), 400);
+  if (d.newName && /[\\/]/.test(d.newName)) return c.json(apiError("bad_asset_path", { path: d.newName }), 400);
+  if (!fs.existsSync(path.join(projectRoot, p))) return c.json(apiError("asset_not_found", { path: p }), 404);
+  // スクリプトを含むもの（.cs・.dll など）を動かす・消すとコンパイルが走り、常駐の待ち受けが飛ぶ。そのときは起動し直す方で行う
+  const scripts = d.op !== "create" && d.op !== "create-folder" && containsScripts(path.join(projectRoot, p));
+  const job = await unityQueue.add("asset-op", { name: "asset-op" as never, ...d, path: p, dest, scripts } as never);
+  return c.json({ id: String(job.id), status: "queued" }, 202);
 });
 
 filesRouter.post("/duplicate", async (c) => {

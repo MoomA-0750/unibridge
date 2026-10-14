@@ -4600,3 +4600,18 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+
+/* Project パネル: 名前を変える欄・空いた所（右クリック・長押しで新規作成・貼り付け） */
+.fileRenameInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 2px 6px;
+}
+
+.fileContentFill {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}

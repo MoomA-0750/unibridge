@@ -11,6 +11,7 @@ export type JobName =
   | "scene-create"   // 空のシーンを作って保存する
   | "asset-duplicate" // アセットを同じ場所に複製する（AssetDatabase.CopyAsset）
   | "asset-refresh"  // 外から写したファイルを Unity に読み込ませる（AssetDatabase.Refresh）
+  | "asset-op"       // Project パネルのアセット操作（新規・名前変更・移動・コピー・削除）
   | "scene-save"     // 開いているシーンを、開き直さずにそのまま保存する
   | "git-pull"       // プロジェクトの git pull
   | "hierarchy-dump" // GameObject階層をJSONにダンプ（Phase 2）
@@ -78,6 +79,18 @@ export type ScreenshotJobData = {
 export type AssetRefreshJobData = {
   name: "asset-refresh";
   scripts: boolean;
+};
+
+/** Project パネルのアセット操作。kind が script のときは backend がファイルを書いて読み込ませる */
+export type AssetOpJobData = {
+  name: "asset-op";
+  op: "create-folder" | "create" | "rename" | "move" | "copy" | "delete";
+  path: string;
+  dest?: string;
+  newName?: string;
+  kind?: "material" | "animation-clip" | "animator-controller" | "avatar-mask" | "script";
+  /** スクリプトを含むものを動かす・消す（Unity を起動し直して行う） */
+  scripts?: boolean;
 };
 
 export type AssetDuplicateJobData = {
@@ -644,6 +657,7 @@ export type AnyJobData =
   | SceneCreateJobData
   | AssetDuplicateJobData
   | AssetRefreshJobData
+  | AssetOpJobData
   | SceneSaveJobData
   | HierarchyDumpJobData
   | InspectorDumpJobData

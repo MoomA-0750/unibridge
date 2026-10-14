@@ -11,7 +11,8 @@ import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { runUploadExecute, runUploadFix, runUploadCheck, updateAvatarInfoOnly,
   listMyAvatars, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
-import { getCurrentProject } from "../projects/manager.js";
+import { getCurrentProject, requireCurrentProjectPath } from "../projects/manager.js";
+import { writeNewScript } from "../files/new-script.js";
 import {
   beginHistoryEntry,
   finishHistoryEntry,
@@ -439,6 +440,49 @@ export function startWorker() {
               onLog
             );
             break;
+
+          case "asset-op": {
+            const d = job.data;
+            if (d.op === "create" && d.kind === "script") {
+              // スクリプトはコンパイルが要る。ファイルを書いて、Unity を起動し直して読み込ませる
+              returnValue = { path: writeNewScript(requireCurrentProjectPath(), d.path, d.newName ?? "NewScript") };
+              await runUnityJob(
+                { executeMethod: "UnibridgeTools.RefreshAssets", requiresFreshDomain: true, saveDirtyScenesFirst: true },
+                onLog,
+              );
+              break;
+            }
+            let done: { path: string } | null = null;
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            const resultPath = path.join(config.screenshotDir, `asset-op-${job.id}.json`);
+            fs.rmSync(resultPath, { force: true });
+            await runUnityJob(
+              {
+                executeMethod: "UnibridgeTools.AssetOp",
+                // スクリプトを動かす・消すとコンパイルとドメインリロードが起きる。そのときだけ起動し直す
+                requiresFreshDomain: d.scripts === true,
+                saveDirtyScenesFirst: d.scripts === true,
+                extraArgs: [
+                  "-op", d.op,
+                  "-path", d.path,
+                  ...(d.dest ? ["-dest", d.dest] : []),
+                  ...(d.newName ? ["-name", d.newName] : []),
+                  ...(d.kind ? ["-kind", d.kind] : []),
+                  "-resultPath", resultPath,
+                ],
+              },
+              async (line, level) => {
+                const m = /\[UnibridgeTools\] asset-op (\{.*\})/.exec(line);
+                if (m) done = JSON.parse(m[1]);
+                await onLog(line, level);
+              },
+            );
+            if (!done && fs.existsSync(resultPath)) done = JSON.parse(fs.readFileSync(resultPath, "utf-8"));
+            fs.rmSync(resultPath, { force: true });
+            if (!done) throw new Error("Unity reported success but returned no path");
+            returnValue = done;
+            break;
+          }
 
           case "asset-duplicate": {
             let duplicated: { source: string; path: string } | null = null;

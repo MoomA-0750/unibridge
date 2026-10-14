@@ -1678,6 +1678,21 @@ export function placeDownload(
   return request("/api/browser/files/place", { method: "POST", body: JSON.stringify({ path, ...to }) });
 }
 
+/** Project パネルのアセット操作（Unity の中で行う。削除は OS のゴミ箱へ） */
+export type AssetOp = {
+  op: "create-folder" | "create" | "rename" | "move" | "copy" | "delete";
+  /** 対象（create・create-folder は作る先のフォルダ） */
+  path: string;
+  /** move・copy の行き先のフォルダ */
+  dest?: string;
+  newName?: string;
+  kind?: "material" | "animation-clip" | "animator-controller" | "avatar-mask" | "script";
+};
+
+export function submitAssetOp(body: AssetOp): Promise<{ id: string }> {
+  return request("/api/files/asset-op", { method: "POST", body: JSON.stringify(body) });
+}
+
 /**
  * ほかのプロジェクトのファイル・フォルダを、プロジェクトの中のフォルダへ写す（.meta も一緒に）。
  * 写した先が開いているプロジェクトなら、Unity に読み込ませるジョブ（refreshJob）が積まれる

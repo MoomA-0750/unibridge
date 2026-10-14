@@ -4103,6 +4103,139 @@ public static partial class UnibridgeTools
     }
 
     // -------------------------------------------------------------------------
+    // Project パネルのアセット操作（Unity の Project 窓の右クリックと同じ）。
+    // 呼び出し: -executeMethod UnibridgeTools.AssetOp -op <op> -path <Assets/...> [-dest <Assets/...>] [-name <名前>] [-kind <種類>]
+    //   create-folder: path のフォルダの中に name のフォルダを作る
+    //   create:        path のフォルダの中に kind（material / animation-clip / animator-controller / avatar-mask）を name で作る
+    //   rename:        path を name に変える（拡張子は変えない）
+    //   move:          path を dest のフォルダへ動かす（GUID は変わらないので参照は切れない）
+    //   copy:          path を dest のフォルダへ写す（新しい GUID）
+    //   delete:        path を OS のゴミ箱へ移す（戻せる）
+    // 結果は "[UnibridgeTools] asset-op {"path":"..."}"（できたもの・動かした先。delete は消したもの）
+    // -------------------------------------------------------------------------
+    public static void AssetOp()
+    {
+        try
+        {
+            string op = GetArg("-op") ?? "";
+            string path = NormalizeAssetPathArg(GetArg("-path"));
+            string dest = NormalizeAssetPathArg(GetArg("-dest"));
+            string name = GetArg("-name") ?? "";
+            string kind = GetArg("-kind") ?? "";
+            if (path == null) throw new Exception("-path は Assets/ の下を指してください");
+            if (name.IndexOfAny(new[] { '/', '\\' }) >= 0 || name == "." || name == "..")
+                throw new Exception($"名前に / は使えません: {name}");
+            string result;
+            switch (op)
+            {
+                case "create-folder":
+                {
+                    if (!AssetDatabase.IsValidFolder(path)) throw new Exception($"フォルダではありません: {path}");
+                    string want = AssetDatabase.GenerateUniqueAssetPath(path + "/" + (name == "" ? "New Folder" : name));
+                    string guid = AssetDatabase.CreateFolder(path, System.IO.Path.GetFileName(want));
+                    if (string.IsNullOrEmpty(guid)) throw new Exception($"フォルダを作れませんでした: {want}");
+                    result = AssetDatabase.GUIDToAssetPath(guid);
+                    break;
+                }
+                case "create":
+                {
+                    if (!AssetDatabase.IsValidFolder(path)) throw new Exception($"フォルダではありません: {path}");
+                    UnityEngine.Object asset;
+                    string ext;
+                    switch (kind)
+                    {
+                        case "material":
+                            asset = new Material(Shader.Find("Standard") ?? Shader.Find("Hidden/InternalErrorShader"));
+                            ext = ".mat";
+                            break;
+                        case "animation-clip":
+                            asset = new AnimationClip();
+                            ext = ".anim";
+                            break;
+                        case "avatar-mask":
+                            asset = new AvatarMask();
+                            ext = ".mask";
+                            break;
+                        case "animator-controller":
+                            asset = null;
+                            ext = ".controller";
+                            break;
+                        default:
+                            throw new Exception($"作れない種類です: {kind}");
+                    }
+                    string target = AssetDatabase.GenerateUniqueAssetPath(path + "/" + (name == "" ? "New Asset" : name) + ext);
+                    if (kind == "animator-controller")
+                        UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(target);
+                    else
+                        AssetDatabase.CreateAsset(asset, target);
+                    result = target;
+                    break;
+                }
+                case "rename":
+                {
+                    if (name == "") throw new Exception("新しい名前がありません");
+                    string stem = AssetDatabase.IsValidFolder(path) ? name : System.IO.Path.GetFileNameWithoutExtension(name);
+                    string err = AssetDatabase.RenameAsset(path, stem);
+                    if (!string.IsNullOrEmpty(err)) throw new Exception(err);
+                    string dir = System.IO.Path.GetDirectoryName(path).Replace('\\', '/');
+                    result = dir + "/" + stem + (AssetDatabase.IsValidFolder(dir + "/" + stem) ? "" : System.IO.Path.GetExtension(path));
+                    break;
+                }
+                case "move":
+                case "copy":
+                {
+                    if (dest == null || !AssetDatabase.IsValidFolder(dest)) throw new Exception("-dest は Assets/ の下のフォルダを指してください");
+                    if (op == "move" && (dest == path || dest.StartsWith(path + "/")))
+                        throw new Exception("フォルダをそれ自身の中へは動かせません");
+                    string target = AssetDatabase.GenerateUniqueAssetPath(dest + "/" + System.IO.Path.GetFileName(path));
+                    if (op == "move")
+                    {
+                        string err = AssetDatabase.MoveAsset(path, target);
+                        if (!string.IsNullOrEmpty(err)) throw new Exception(err);
+                    }
+                    else if (!AssetDatabase.CopyAsset(path, target))
+                    {
+                        throw new Exception($"写せませんでした: {path} → {target}");
+                    }
+                    result = target;
+                    break;
+                }
+                case "delete":
+                {
+                    if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path))) throw new Exception($"ありません: {path}");
+                    if (!AssetDatabase.MoveAssetToTrash(path)) throw new Exception($"ゴミ箱へ移せませんでした: {path}");
+                    result = path;
+                    break;
+                }
+                default:
+                    throw new Exception($"知らない操作です: {op}");
+            }
+            // ★SaveAssets は呼ばない。ほかの未保存のアセット（本人が触っている途中のもの）まで書き出してしまう。
+            //   作る・名前を変える・動かす・写す・消すは、どれもその場でファイルに反映される
+            string json = "{\"path\":\"" + EscapeJson(result) + "\"}";
+            // 結果はファイルにも書く（起動し直す方で動かすと、終わり際のログを取りこぼすことがある）
+            string resultPath = GetArg("-resultPath");
+            if (!string.IsNullOrEmpty(resultPath)) File.WriteAllText(resultPath, json);
+            Debug.Log("[UnibridgeTools] asset-op " + json);
+            Done(0);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] AssetOp failed: {e.Message}");
+            Done(1);
+        }
+    }
+
+    /// <summary>Assets/ の下を指すパスだけ通す（無い・外・".." は null）</summary>
+    private static string NormalizeAssetPathArg(string p)
+    {
+        if (string.IsNullOrEmpty(p)) return null;
+        p = p.Replace('\\', '/').TrimEnd('/');
+        if (!(p == "Assets" || p.StartsWith("Assets/")) || p.Split('/').Contains("..")) return null;
+        return p;
+    }
+
+    // -------------------------------------------------------------------------
     // シーンの新規作成
     // 呼び出し: -executeMethod UnibridgeTools.CreateScene -scenePath Assets/Scenes/Main.unity
     //
@@ -5573,6 +5706,7 @@ public static partial class UnibridgeTools
             case "ListMenuItems":                return ListMenuItems;
             // 外から写したファイルを読み込ませる。スクリプトを含むときは backend が起動し直す方で呼ぶ
             case "RefreshAssets":                return RefreshAssets;
+            case "AssetOp":                      return AssetOp;
             case "RunMenuItem":                  return RunMenuItem;
             // L3: EditorWindow を開く・撮る・押す（GUIモードの常駐でのみ意味がある。
             // batchmodeでは各メソッドが自分で断る）
