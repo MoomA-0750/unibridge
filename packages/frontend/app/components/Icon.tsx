@@ -54,6 +54,7 @@ const PATHS = {
       <path d="M8 7.3v3.7M8 5h.01" />
     </>
   ),
+  download: <path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10" />,
   external: <path d="M6 3.5H3.5v9h9V10M9 3h4v4M13 3L7.5 8.5" />,
   backspace: (
     <>

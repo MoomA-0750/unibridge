@@ -76,6 +76,12 @@ export function BrowserPanel() {
   const [downloads, setDownloads] = useState<BrowserDownload[]>([]);
   const [busyName, setBusyName] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** ダウンロードの一覧（ボタンの下に浮かせて出す。Chrome と同じ形） */
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  /** 一覧を開いてから増えた（終わった）もの。ボタンに印を付ける */
+  const [unseen, setUnseen] = useState(false);
+  const knownDownloads = useRef<Set<string> | null>(null);
+  const downloadsRef = useRef<HTMLDivElement>(null);
 
   const viewRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -193,6 +199,14 @@ export function BrowserPanel() {
     try {
       const s = await fetchBrowserState();
       setDownloads(s.downloads);
+      // 新しく落とし始めたものがあれば一覧を開く（Chrome が落とし始めに一覧を出すのと同じ）
+      const names = new Set(s.downloads.map((d) => d.name));
+      const known = knownDownloads.current;
+      if (known && s.downloads.some((d) => !known.has(d.name))) {
+        setDownloadsOpen(true);
+        setUnseen(true);
+      }
+      knownDownloads.current = names;
     } catch {
       // 一時的に読めないだけなら次で戻る
     }
@@ -335,6 +349,23 @@ export function BrowserPanel() {
     }
   };
 
+  // 一覧の外を押す・Escape で閉じる
+  useEffect(() => {
+    if (!downloadsOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!downloadsRef.current?.contains(e.target as Node)) setDownloadsOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDownloadsOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [downloadsOpen]);
+
   // --- アドレス欄 -----------------------------------------------------------------
   const go = () => {
     setEditingAddress(false);
@@ -378,6 +409,11 @@ export function BrowserPanel() {
       setBusyName(null);
     }
   };
+
+  const active = downloads.filter((d) => d.state === "inProgress");
+  const downloadingNow = active.length > 0;
+  const total = active.reduce((n, d) => n + d.totalBytes, 0);
+  const downloadingPercent = total > 0 ? Math.floor((active.reduce((n, d) => n + d.receivedBytes, 0) / total) * 100) : 25;
 
   return (
     <div className={styles.browserPanel}>
@@ -428,6 +464,75 @@ export function BrowserPanel() {
             }
           }}
         />
+        <div className={styles.browserDownloadsAnchor} ref={downloadsRef}>
+          <button
+            type="button"
+            className={`${styles.button} ${styles.buttonSm} ${styles.browserDownloadsButton}`}
+            aria-expanded={downloadsOpen}
+            aria-label={t("browser.downloads_button")}
+            title={t("browser.downloads_button")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setDownloadsOpen((v) => !v);
+              setUnseen(false);
+            }}
+          >
+            <Icon name="download" />
+            {downloadingNow ? (
+              <span className={styles.browserDownloadsRing} style={{ ["--p" as string]: `${downloadingPercent}%` }} />
+            ) : (
+              unseen && !downloadsOpen && <span className={styles.browserDownloadsDot} />
+            )}
+          </button>
+          {downloadsOpen && (
+            <div className={styles.browserDownloadsPopover} role="dialog" aria-label={t("browser.downloads")}>
+              <div className={styles.browserDownloadsHead}>{t("browser.downloads")}</div>
+              {notice && <p className={styles.muted}>{notice}</p>}
+              {downloads.length === 0 && <p className={styles.muted}>{t("browser.downloads_empty")}</p>}
+              {downloads.map((d) => (
+                <div key={d.name} className={styles.browserDownloadRow}>
+                  <div className={styles.browserDownloadMain}>
+                    <span className={styles.browserDownloadName} title={d.name}>
+                      {d.name}
+                    </span>
+                    {d.state === "inProgress" ? (
+                      <span className={styles.browserDownloadProgress}>
+                        <span
+                          style={{ width: d.totalBytes > 0 ? `${Math.floor((d.receivedBytes / d.totalBytes) * 100)}%` : "100%" }}
+                          className={d.totalBytes > 0 ? undefined : styles.browserDownloadProgressUnknown}
+                        />
+                      </span>
+                    ) : null}
+                    <span className={styles.browserDownloadMeta}>
+                      {d.state === "inProgress"
+                        ? d.totalBytes > 0
+                          ? `${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}`
+                          : formatBytes(d.receivedBytes)
+                        : d.state === "canceled"
+                          ? t("browser.download_failed")
+                          : formatBytes(d.totalBytes)}
+                    </span>
+                  </div>
+                  {d.state === "completed" && (
+                    <div className={styles.browserDownloadActions}>
+                      {importable(d.name) && (
+                        <button type="button" className={`${styles.button} ${styles.buttonSm} ${styles.buttonPrimary}`} disabled={busyName !== null} onClick={() => void place(d, true)}>
+                          {t("browser.import")}
+                        </button>
+                      )}
+                      <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busyName !== null} onClick={() => void place(d, false)}>
+                        {t("browser.place")}
+                      </button>
+                      <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busyName !== null} onClick={() => void remove(d)}>
+                        {t("browser.delete")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       {error !== null && <ErrorNotice error={error} />}
       <div
@@ -477,41 +582,6 @@ export function BrowserPanel() {
           }}
         />
       </div>
-      {(downloads.length > 0 || notice) && (
-        <div className={styles.browserDownloads}>
-          <div className={styles.browserDownloadsHead}>{t("browser.downloads")}</div>
-          {notice && <p className={styles.muted}>{notice}</p>}
-          {downloads.map((d) => (
-            <div key={d.name} className={styles.browserDownloadRow}>
-              <span className={styles.browserDownloadName} title={d.name}>
-                {d.name}
-              </span>
-              <span className={styles.badge}>
-                {d.state === "inProgress"
-                  ? d.totalBytes > 0
-                    ? `${Math.floor((d.receivedBytes / d.totalBytes) * 100)}%`
-                    : formatBytes(d.receivedBytes)
-                  : formatBytes(d.totalBytes)}
-              </span>
-              {d.state === "completed" && (
-                <>
-                  {importable(d.name) && (
-                    <button type="button" className={`${styles.button} ${styles.buttonSm} ${styles.buttonPrimary}`} disabled={busyName !== null} onClick={() => void place(d, true)}>
-                      {t("browser.import")}
-                    </button>
-                  )}
-                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busyName !== null} onClick={() => void place(d, false)}>
-                    {t("browser.place")}
-                  </button>
-                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busyName !== null} onClick={() => void remove(d)}>
-                    {t("browser.delete")}
-                  </button>
-                </>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

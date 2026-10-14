@@ -4065,35 +4065,126 @@
   pointer-events: none;
 }
 
-.browserDownloads {
+/* ダウンロードのボタンと、その下に浮く一覧（Chrome と同じ形） */
+.browserDownloadsAnchor {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.browserDownloadsButton {
+  position: relative;
+}
+
+/* 落としている間の進み具合（ボタンの周りの輪） */
+.browserDownloadsRing {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(var(--accent) var(--p), transparent 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  padding: 2px;
+}
+
+/* 一覧を開いてから増えたものがある */
+.browserDownloadsDot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.browserDownloadsPopover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+  overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 35%;
-  overflow: auto;
-  padding: 6px 8px;
-  border-top: 1px solid var(--border);
+  gap: 2px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 .browserDownloadsHead {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+  padding: 2px 4px 6px;
 }
 
 .browserDownloadRow {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 4px;
   font-size: 13px;
 }
 
+.browserDownloadRow:hover {
+  background: var(--hover);
+}
+
+.browserDownloadMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .browserDownloadName {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.browserDownloadMeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.browserDownloadProgress {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.browserDownloadProgress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+/* 大きさが分からないときは、流れる帯で落としている最中なのを出す */
+.browserDownloadProgressUnknown {
+  width: 30% !important;
+  animation: browserDownloadSlide 1.2s linear infinite;
+}
+
+@keyframes browserDownloadSlide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+
+.browserDownloadActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 /* ---------------------------------------------------------------------------
