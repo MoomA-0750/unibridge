@@ -333,3 +333,10 @@
 - ブラウザ: 既定値が `/usr/bin/chromium` 決め打ちで、Windows と macOS では指定しないと動かなかった。OS ごとの決まった場所から Chromium・Chrome・Edge を探すようにした。使っている場所は起動ログに出す。
 - tool-data: `UNIBRIDGE_CONFIG_DIR` で置き場を変えても、tool-data だけ `~/.unibridge` に書かれていた。設定の置き場に合わせた（既定の置き場なら今までと同じ場所）。
 - GUI の Unity: Windows には Xvfb の代わりが無く、起動のたびに Unity の主窓が本人の画面の一番手前に出てフォーカスを取っていた。起動時に `windowsHide`（最初の表示を隠す）を付けると、主窓が出なくなった。主窓を隠しても、窓の撮影・Scene の描画は動くことを確かめた。ツールが起動時に自分で開く窓（NDMF Console）と、浮かせて開いた窓はまだ出る。画面の外に置くことも考えたが、まずは主窓だけにした。
+
+## 2026-10-15 GUI モードでも Unity の確認ダイアログを画面で答える
+
+- Windows 機の GUI モードで、子を持つ物の Static を切り替えると、Unity の本物の「Change Static Flags」が本人の机の上に出て、画面には何も出なかった。Unity は返事を待って止まり、12 分後に固まったとみなされて起動し直し、未保存の変更が消えた。Linux の GUI モードでも、見えない画面の中で同じことが起きる。
+- 本人の判断: GUI モードでも画面側に出す（2026-10-15）。
+- 確認ダイアログ（DisplayDialog / DisplayDialogComplex）の横取りは、仮の窓の仕組みの一部で batch のときだけ差していた。GUI では仮の窓は使わず、横取りだけを差す。窓は作らず、題・文・ボタンを `/status` の `dialog` に載せて、`/answer-dialog` の答えを入れ子のループで待つ（待つ間も一覧・撮影・入力の要求は回す）。
+- Linux と Windows の GUI モードで、Static を押す → 画面にダイアログが出る（Linux 10 秒・Windows 2 秒）→ Cancel で答える → Unity が止まらずに戻る、を確かめた。

@@ -446,21 +446,26 @@ public static partial class UnibridgeTools
     {
         // 要求の処理中だけ（ユーザーが答えられる経路がある時だけ）。起動中の読み込みなどで
         // 出たものまで待つと、誰も答えられずに常駐が止まる
-        return Application.isBatchMode && virtualInstalled && daemonCurrentMethod != null;
+        bool installed = Application.isBatchMode ? virtualInstalled : guiDialogPatched;
+        return installed && daemonCurrentMethod != null;
     }
+
+    /// <summary>batch は仮の窓のダイアログ、GUI は窓を作らずに画面の答えを待つ</summary>
+    private static int AskDialog(string title, string message, string[] buttons)
+        => Application.isBatchMode ? ShowVirtualDialog(title, message, buttons) : WaitGuiDialogAnswer(title, message, buttons);
 
     private static bool VirtualDisplayDialogPrefix(string title, string message, string ok, string cancel, ref bool __result)
     {
         if (!ShouldVirtualizeDialog()) return true;
         var buttons = string.IsNullOrEmpty(cancel) ? new[] { ok } : new[] { ok, cancel };
-        __result = ShowVirtualDialog(title, message, buttons) == 0;
+        __result = AskDialog(title, message, buttons) == 0;
         return false;
     }
 
     private static bool VirtualDisplayDialogComplexPrefix(string title, string message, string ok, string cancel, string alt, ref int __result)
     {
         if (!ShouldVirtualizeDialog()) return true;
-        int r = ShowVirtualDialog(title, message, new[] { ok, cancel, alt });
+        int r = AskDialog(title, message, new[] { ok, cancel, alt });
         // 0=ok / 1=cancel / 2=alt。答えずに閉じたら cancel
         __result = r < 0 ? 1 : r;
         return false;
@@ -1274,6 +1279,88 @@ public static partial class UnibridgeTools
         if (shift.sqrMagnitude > 0.25f)
             Debug.Log($"{WindowTag} 撮ったあとで部品が動いていたので、押す点を ({shift.x},{shift.y}) ずらします: {a.style} '{a.text}'");
         return shift;
+    }
+
+    // --- GUI の常駐の確認ダイアログ --------------------------------------------------
+
+    private static bool guiDialogPatched;
+    private static string guiDialogError;
+
+    /// <summary>
+    /// GUI の常駐で、確認ダイアログ（DisplayDialog）だけを横取りする。失敗したら理由を返す。
+    /// ★GUI では本物のダイアログが出て、その返事を待つ間 Unity が止まる。Linux は見えない画面の中、
+    ///   Windows は本人の机の上に出て、画面からは答えられなかった（2026-10-15 に Windows で実測。
+    ///   12分後に固まったとみなされて起動し直し、未保存の変更が消えた）。batch と同じく画面のダイアログで答える
+    /// </summary>
+    private static string EnsureGuiDialogPatched()
+    {
+        if (Application.isBatchMode || guiDialogPatched) return null;
+        if (guiDialogError != null) return guiDialogError;
+        string err = EnsureImguiPatched();
+        if (err != null) return guiDialogError = err;
+        try
+        {
+            foreach (MethodInfo m in typeof(EditorUtility).GetMethods(BindingFlags.Static | BindingFlags.Public))
+            {
+                ParameterInfo[] ps = m.GetParameters();
+                if (m.Name == "DisplayDialog" && ps.Length == 4 && ps.All(p => p.ParameterType == typeof(string)))
+                    PatchPrefix(m, nameof(VirtualDisplayDialogPrefix));
+                if (m.Name == "DisplayDialogComplex" && ps.Length == 5 && ps.All(p => p.ParameterType == typeof(string)))
+                    PatchPrefix(m, nameof(VirtualDisplayDialogComplexPrefix));
+            }
+            guiDialogPatched = true;
+            return null;
+        }
+        catch (Exception e)
+        {
+            Exception inner = e.InnerException ?? e;
+            return guiDialogError = $"{inner.GetType().Name}: {inner.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 題・文・ボタンを画面に渡し、押されたボタンの番号を返す（閉じられたら -1）。窓は作らない。
+    /// 待つ間は仮のモーダルと同じく、入れ子でこちらの要求を回す（RunVirtualModal）
+    /// </summary>
+    private static int WaitGuiDialogAnswer(string title, string message, string[] buttons)
+    {
+        string[] shown = buttons.Where(b => !string.IsNullOrEmpty(b)).ToArray();
+        string previous = UnibridgeDialogWindow.currentJson;
+        UnibridgeDialogWindow.currentJson =
+            "{\"title\":\"" + EscapeJson(title ?? "") + "\""
+            + ",\"message\":\"" + EscapeJson(message ?? "") + "\""
+            + ",\"buttons\":[" + string.Join(",", shown.Select(b => "\"" + EscapeJson(b) + "\"")) + "]}";
+        UnibridgeDialogWindow.TakePendingAnswer(); // 前の答えの残りを捨てる
+        Debug.Log($"{WindowTag} ダイアログ「{title}」を画面に出しました。答えを待ちます");
+        int result = -1;
+        try
+        {
+            DateTime deadline = DateTime.UtcNow.AddMinutes(30);
+            while (!daemonShutdownRequested && DateTime.UtcNow < deadline)
+            {
+                Interlocked.Exchange(ref daemonModalSeenTicks, DateTime.UtcNow.Ticks);
+                // 画面からの「閉じる」（/escape-modal）は、答えずに閉じた（キャンセル）にする
+                if (daemonEscapeRequested)
+                {
+                    daemonEscapeRequested = false;
+                    daemonEscapeResult = "{\"ok\":true,\"closed\":1,\"windows\":[\"" + EscapeJson(title ?? "") + "\"],\"failed\":[]}";
+                    daemonEscapeDone.Set();
+                    break;
+                }
+                int a = UnibridgeDialogWindow.TakePendingAnswer();
+                if (a >= 0 && a < shown.Length) { result = a; break; }
+                PumpModalPassthrough();
+                Thread.Sleep(10);
+            }
+        }
+        finally
+        {
+            UnibridgeDialogWindow.currentJson = previous;
+        }
+        Debug.Log($"{WindowTag} ダイアログ「{title}」の答え: {(result >= 0 ? shown[result] : "(閉じた)")}");
+        // 元のボタンの並び（空を抜く前）の番号に戻す
+        if (result < 0) return -1;
+        return Array.IndexOf(buttons, shown[result]);
     }
 
     /// <summary>ダイアログを仮の窓として出し、押されたボタンの番号を返す（閉じられたら -1）</summary>

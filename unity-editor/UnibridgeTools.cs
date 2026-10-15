@@ -4963,6 +4963,13 @@ public static partial class UnibridgeTools
             EditorSceneManager.sceneSaved -= ResetSceneChangeSignature;
             EditorSceneManager.sceneSaved += ResetSceneChangeSignature;
         }
+        else
+        {
+            // GUI では確認ダイアログだけを横取りして画面で答える（本物のダイアログは画面から答えられない）
+            string dialogErr = EnsureGuiDialogPatched();
+            if (dialogErr != null)
+                Debug.LogWarning($"[UnibridgeDaemon] 確認ダイアログを画面に出せません（Unity 側に出ます）: {dialogErr}");
+        }
         // 誰がシーンに未保存の印を付けたかを残す（ツールが勝手に付けることがある）
         EditorSceneManager.sceneDirtied -= LogSceneDirtied;
         EditorSceneManager.sceneDirtied += LogSceneDirtied;

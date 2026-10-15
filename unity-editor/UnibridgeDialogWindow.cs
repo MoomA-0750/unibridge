@@ -1,6 +1,7 @@
 // =============================================================================
 // UnibridgeDialogWindow.cs
 // batch の常駐で EditorUtility.DisplayDialog を横取りしたときに出す、仮の窓のダイアログ。
+// （GUI の常駐では窓は作らず、答えの受け渡し（RequestAnswer / TakePendingAnswer）だけを使う）
 // 普通の IMGUI の窓として書いてあるので、仮の窓の仕組み（UnibridgeVirtualWindows.cs）で
 // ほかの窓と同じように描いて押せる。
 //
@@ -36,6 +37,12 @@ public class UnibridgeDialogWindow : EditorWindow
     public static void RequestAnswer(int index)
     {
         Interlocked.Exchange(ref pendingAnswer, index);
+    }
+
+    /// <summary>頼まれた答えを受け取る（GUI の常駐。窓を作らずに待っているとき）。無ければ -1</summary>
+    public static int TakePendingAnswer()
+    {
+        return Interlocked.Exchange(ref pendingAnswer, -1);
     }
 
     /// <summary>頼まれた答えがあれば、開いているダイアログに入れて閉じる（入れ子ループの中で回る）</summary>
