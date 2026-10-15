@@ -227,6 +227,7 @@ export function EditorWindowsPanel({
   windowActions = true,
   headerExtra,
   reopenWhenGone = false,
+  blankHint,
   aboveWindow,
   clipHeader = false,
 }: {
@@ -252,6 +253,11 @@ export function EditorWindowsPanel({
   onWindowGone?: () => void;
   /** 窓の名前が分かった（タブの題にする） */
   onTitle?: (title: string) => void;
+  /**
+   * 窓が何も描いていないときの案内を差し替える（"" で出さない）。Inspector は何も選んでいなければ空なのが
+   * 正しく、「まだ何も描かれていない」と出すと壊れているように読めた
+   */
+  blankHint?: string;
 } = {}) {
   const t = useT();
   const fixed = fixedWindowId !== undefined;
@@ -1506,8 +1512,8 @@ export function EditorWindowsPanel({
           </>
           )}
           {/* 窓は在るが中身が描かれていない。黙って真っ白を見せない */}
-          {shot.meta?.blank && (
-            <p className={styles.previewHint}>{t("editor_windows.blank")}</p>
+          {shot.meta?.blank && blankHint !== "" && (
+            <p className={styles.previewHint}>{blankHint ?? t("editor_windows.blank")}</p>
           )}
           {/* ヘッダを読めなかった＝世代も座標も分からない。押せない */}
           {!shot.meta && <p className={styles.previewHint}>{t("editor_windows.no_meta")}</p>}

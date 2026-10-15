@@ -344,11 +344,20 @@ function writeSession(projectId: string, session: UploadSession | null): void {
   }
 }
 
-/** ジョブがまだあるか（backend の Redis から消えていれば、追い直せない） */
-async function jobExists(jobId: string): Promise<boolean> {
+/** 終わった下調べ・アップロードの結果を、開き直したときに出し直す期間 */
+const FINISHED_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * 控えのジョブを追い直すか。backend の Redis から消えていれば追えない。
+ * 終わってから時間が経ったものは出し直さない（古い結果が、開くたびに出続けないように）
+ */
+async function shouldResume(jobId: string, startedAt: number): Promise<boolean> {
   try {
     const res = await fetch(`/api/jobs/${jobId}`);
-    return res.ok;
+    if (!res.ok) return false;
+    const job = (await res.json()) as { state?: string };
+    const finished = job.state === "completed" || job.state === "failed";
+    return !(finished && Date.now() - startedAt > FINISHED_TTL_MS);
   } catch {
     // 繋がらないだけかもしれない。追い直してみる（読めなければ followJob が諦める）
     return true;
@@ -399,8 +408,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
       const outcome = await followJob(jobId, onJobLog);
       const result = await fetchUploadResult("prepare").catch(() => null);
 
+      // ★失敗しても控えは残す。開き直したときも、どこで止まったか・なぜかを出し直す
       if (!result) {
-        writeSession(projectId, null);
         setFailure({
           phase: "prepare",
           result: null,
@@ -410,7 +419,6 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         return;
       }
       if (!result.ok) {
-        writeSession(projectId, null);
         setFailure({ phase: "prepare", result, reason: result.error });
         setStage("failed");
         return;
@@ -495,7 +503,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         results.push({ buildTarget, result });
       }
       setExecuted(results);
-      writeSession(projectId, null);
+      // ★終わっても控えは残す（「最初に戻る」か次の下調べで消える）。終わった直後にページを更新すると、
+      //   結果が消えて何も出ない画面に戻っていた（本人の報告。アップロードは済んでいた）
 
       // 最初に失敗したものを失敗として出す（それ以降は実行されていない）
       const failed = results.find((r) => !r.result?.ok);
@@ -663,7 +672,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           return;
         }
         const jobId = session.jobId;
-        if (jobId === null || !(await jobExists(jobId))) {
+        if (jobId === null || !(await shouldResume(jobId, session.startedAt))) {
           writeSession(projectId, null);
           return;
         }

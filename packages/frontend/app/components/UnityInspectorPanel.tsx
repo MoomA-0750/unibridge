@@ -161,6 +161,8 @@ export function UnityInspectorPanel() {
     inspectorDetail?.id === targetId ? inspectorDetail : selectedNode?.id === targetId ? placeholder : null;
   const ownHeader =
     !unityView && !targetAsset && !!targetId && !!headerDetail && canDrawInspectorHeader(headerDetail);
+  // 何も選んでいなければ Unity の Inspector は空なのが正しい。案内は上に出す（下に出すと空の絵の下に隠れた）
+  const nothingSelected = !targetId && !targetAsset;
   return (
     <EditorWindowsPanel
       key={windowId}
@@ -183,10 +185,13 @@ export function UnityInspectorPanel() {
       aboveWindow={
         ownHeader && headerDetail
           ? (unity) => <InspectorHeader detail={headerDetail} unity={unity} />
-          : undefined
+          : nothingSelected
+            ? () => <p className={styles.busyNotice}>{t("inspector.no_selection")}</p>
+            : undefined
       }
       clipHeader={ownHeader}
       reopenWhenGone
+      blankHint={nothingSelected ? "" : undefined}
       onWindowGone={() => {
         setWindowId(null);
         setAttempt((a) => a + 1);
