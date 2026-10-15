@@ -38,6 +38,9 @@ const BUILT = /^\[UnibridgeUpload\] step built .* \((\d+) bytes\)$/;
 const UPLOADED = /^\[UnibridgeUpload\] step uploaded \S+ version=(\d+)$/;
 /** backend の `[Upload] 〈ターゲット〉 向けのアップロードを開始します`（UploadContext の TARGET_START_LINE と同じ文面） */
 const TARGET_START = /^\[Upload\] (\S+) 向けのアップロードを開始します$/;
+/** backend がアップロードのジョブの中でサムネイルを撮るときの行（jobs/worker.ts と同じ文面） */
+const THUMBNAIL_START = /^\[Upload\] サムネイルを今の視点で撮ります$/;
+const THUMBNAIL_DONE = /^\[Upload\] サムネイルを撮りました$/;
 /** SDK の検査の段階（それ以外の build の行はビルド） */
 const VALIDATING = /^Validat/i;
 
@@ -90,23 +93,26 @@ export function prepareSteps(lines: readonly string[], finished: boolean): Uploa
 
 /**
  * アップロードの段階。プラットフォームごとに Unity を1回起動するので、組で返す。
- * `thumbnail` は execute のジョブを投げる前に画面が撮り直すときだけ（ジョブのログには出ない）
+ * `thumbnail` は、ジョブの中でサムネイルを撮り直すときだけ（最初のプラットフォームの前に撮る）
  */
 export function executeSteps(
   lines: readonly string[],
   buildTargets: readonly UploadBuildTarget[],
-  opts: { capturingThumbnail: boolean; thumbnailCaptured: boolean; finished: boolean },
+  opts: { thumbnail: boolean; finished: boolean },
 ): UploadStepGroup[] {
   const groups: UploadStepGroup[] = buildTargets.map((bt) => ({
     buildTarget: bt,
     steps: make(["launch", "login", "validate", "build", "upload"]),
   }));
-  if (opts.capturingThumbnail || opts.thumbnailCaptured) {
-    groups[0]?.steps.unshift({ key: "thumbnail", state: opts.thumbnailCaptured ? "done" : "active" });
-  }
+  if (opts.thumbnail) groups[0]?.steps.unshift({ key: "thumbnail", state: "pending" });
 
   let current: UploadStepGroup | undefined;
   for (const line of lines) {
+    if (THUMBNAIL_START.test(line) || THUMBNAIL_DONE.test(line)) {
+      const s = groups[0]?.steps.find((x) => x.key === "thumbnail");
+      if (s) s.state = THUMBNAIL_DONE.test(line) ? "done" : "active";
+      continue;
+    }
     const started = TARGET_START.exec(line);
     if (started) {
       current = groups.find((g) => g.buildTarget === started[1]);
@@ -153,7 +159,7 @@ export function executeSteps(
   if (!opts.finished) {
     // 進めているのは、最後に始まったプラットフォーム（まだ始まっていなければ最初）
     const live = current ?? groups[0];
-    if (live && !(opts.capturingThumbnail && !opts.thumbnailCaptured)) activateNext(live.steps);
+    if (live) activateNext(live.steps);
   }
   return groups;
 }

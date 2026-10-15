@@ -35,7 +35,7 @@ import { getDaemonPlayState } from "../unity/daemon.js";
 import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
 import { QUEUE_NAME } from "./queue.js";
-import { poseArgs } from "./types.js";
+import { poseArgs, type PreviewPose } from "./types.js";
 import type { AnyJobData, JobName, StructuralEditJobData } from "./types.js";
 import { recordMenuOutcome } from "../menus/outcomes.js";
 import { runToolAdapter } from "../tools/adapter-run.js";
@@ -315,6 +315,44 @@ function logSourceForJob(name: JobName): LogSource {
   }
 }
 
+/**
+ * 撮影の段階の目印（画面の段階の一覧が照合する。`frontend/lib/upload-steps.ts` と1文字ずつ揃えること）
+ */
+const UPLOAD_THUMBNAIL_START_LINE = "[Upload] サムネイルを今の視点で撮ります";
+const UPLOAD_THUMBNAIL_DONE_LINE = "[Upload] サムネイルを撮りました";
+
+/** シーンを撮って latest.png に置き、今のプロジェクトのサムネイルにもする（撮影のジョブとアップロードで使う） */
+async function captureScreenshot(
+  data: { scenePath?: string; pose?: PreviewPose; width?: number; height?: number },
+  onLog: (line: string) => Promise<void> | void
+): Promise<void> {
+  await runUnityJob(
+    {
+      executeMethod: "UnibridgeTools.CaptureScreenshot", idempotent: true,
+      extraArgs: [
+        ...(data.scenePath ? ["-scenePath", data.scenePath] : []),
+        // 視点が渡っていればその視点で撮る（Q28）。無ければ自動フレーミング
+        ...poseArgs(data.pose),
+        ...(data.width && data.height
+          ? ["-width", String(Math.round(data.width)), "-height", String(Math.round(data.height))]
+          : []),
+      ],
+    },
+    onLog
+  );
+  // スクリーンショットを現在のプロジェクトのサムネイルとして保存
+  const current = getCurrentProject();
+  if (current) {
+    const srcPath = path.join(config.screenshotDir, "latest.png");
+    if (fs.existsSync(srcPath)) {
+      fs.mkdirSync(config.thumbnailsDir, { recursive: true });
+      const destPath = path.join(config.thumbnailsDir, `${current.id}.png`);
+      fs.copyFileSync(srcPath, destPath);
+      await onLog(`[Worker] Thumbnail saved: ${destPath}`);
+    }
+  }
+}
+
 export function startWorker() {
   const worker = new Worker<AnyJobData>(
     QUEUE_NAME,
@@ -365,33 +403,7 @@ export function startWorker() {
       try {
         switch (name) {
           case "screenshot":
-            await runUnityJob(
-              {
-                executeMethod: "UnibridgeTools.CaptureScreenshot", idempotent: true,
-                extraArgs: [
-                  ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
-                  // 視点が渡っていればその視点で撮る（Q28）。無ければ自動フレーミング
-                  ...poseArgs(job.data.pose),
-                  ...(job.data.width && job.data.height
-                    ? ["-width", String(Math.round(job.data.width)), "-height", String(Math.round(job.data.height))]
-                    : []),
-                ],
-              },
-              onLog
-            );
-            // スクリーンショットを現在のプロジェクトのサムネイルとして保存
-            {
-              const current = getCurrentProject();
-              if (current) {
-                const srcPath = path.join(config.screenshotDir, "latest.png");
-                if (fs.existsSync(srcPath)) {
-                  fs.mkdirSync(config.thumbnailsDir, { recursive: true });
-                  const destPath = path.join(config.thumbnailsDir, `${current.id}.png`);
-                  fs.copyFileSync(srcPath, destPath);
-                  await onLog(`[Worker] Thumbnail saved: ${destPath}`);
-                }
-              }
-            }
+            await captureScreenshot(job.data, onLog);
             break;
 
           case "fbx-import":
@@ -916,6 +928,13 @@ export function startWorker() {
           }
 
           case "upload-execute": {
+            // ★サムネイルを今の視点で撮り直すなら、まずここで撮る（同意してすぐジョブができるように、
+            //   画面で別のジョブとして撮るのをやめた）。上げるのは撮った latest.png（info.thumbnailPath が空のとき）
+            if (job.data.captureThumbnail && !job.data.info?.thumbnailPath && !job.data.info?.keepThumbnail) {
+              await onLog(UPLOAD_THUMBNAIL_START_LINE);
+              await captureScreenshot({ scenePath: job.data.scenePath, pose: job.data.thumbnailPose }, onLog);
+              await onLog(UPLOAD_THUMBNAIL_DONE_LINE);
+            }
             // ビルドとアップロード。GUIモード必須・プロセス全体で実測197.7秒。
             // プラットフォームのループはここが持つ（Unityは1プロセス1プラットフォーム）
             const outcomes = await runUploadExecute(

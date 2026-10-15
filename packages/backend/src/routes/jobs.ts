@@ -25,7 +25,7 @@ const historyLabel = z.string().max(200).optional();
  * 個別に省略可能にはしない（1つ欠けたまま渡ると、Unity側が既定値で
  * 埋めてまったく別の構図を撮ってしまう）。
  */
-const previewPoseSchema = z.object({
+export const previewPoseSchema = z.object({
   targetX: z.number(),
   targetY: z.number(),
   targetZ: z.number(),

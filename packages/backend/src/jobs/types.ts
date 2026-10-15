@@ -595,6 +595,9 @@ export type UploadExecuteJobData = {
   /** 上書きの許可。expectedBlueprintId とセットでなければ受け付けない */
   allowOverwrite?: boolean;
   expectedBlueprintId?: string;
+  /** 上げる直前にこのジョブの中でサムネイルを撮り直す（thumbnailPose の視点。省略は自動フレーミング） */
+  captureThumbnail?: boolean;
+  thumbnailPose?: PreviewPose;
   info?: {
     name?: string;
     description?: string;

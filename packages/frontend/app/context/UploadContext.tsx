@@ -4,8 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { UiError } from "@/lib/i18n";
 import { useT } from "./LocaleContext";
 import { useAutoPreview } from "./AutoPreviewContext";
-import { submitScreenshotJob } from "@/lib/api";
-import { awaitJobDone, compileErrorOf } from "@/lib/jobs";
+import { compileErrorOf } from "@/lib/jobs";
 import { executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-steps";
 import {
   fetchUploadResult,
@@ -310,8 +309,7 @@ type UploadSession =
   | { phase: "confirming"; prepared: UploadResult; info: UploadInfo; buildTargets: UploadBuildTarget[]; savedAt: number }
   | {
       phase: "execute";
-      /** null = サムネイルを撮っている最中（まだジョブを投げていない） */
-      jobId: string | null;
+      jobId: string;
       prepared: UploadResult;
       info: UploadInfo;
       buildTargets: UploadBuildTarget[];
@@ -380,10 +378,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
   const [jobLines, setJobLines] = useState<string[]>([]);
   /** 段階を出しているのは下調べかアップロードか */
   const [phase, setPhase] = useState<"prepare" | "execute" | null>(null);
-  const [thumbnail, setThumbnail] = useState<{ capturing: boolean; captured: boolean }>({
-    capturing: false,
-    captured: false,
-  });
+  /** アップロードのジョブの中でサムネイルを撮り直すか（段階の一覧に出す） */
+  const [thumbnail, setThumbnail] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
 
   // stageのsetStateの反映を待たずに二重投入を弾く（連打対策）。
@@ -531,7 +527,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     } finally {
       busyRef.current = false;
     }
-  }, [onJobLog, t, projectId]);
+  }, [onJobLog, t]);
 
   const agreeAndExecute = useCallback(() => {
     // 「confirming である」＝確認ダイアログが出ていて、ユーザーがそこで
@@ -559,7 +555,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
       setPhase("execute");
       setJobLines([]);
       setStartedAt(now);
-      setThumbnail({ capturing: capture, captured: false });
+      setThumbnail(capture);
       const session = {
         phase: "execute" as const,
         prepared: target,
@@ -568,7 +564,6 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         thumbnail: capture,
         startedAt: now,
       };
-      writeSession(projectId, { ...session, jobId: null });
       setNotice(
         overwrite
           ? t("upload.notice.overwrite", {
@@ -580,15 +575,6 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
       );
 
       try {
-        // ★サムネイルが「Scene の絵」なら、上げる直前に今の視点で撮り直す。最後に撮った絵を
-        //   そのまま使っていたので、撮り直さずにシーンを変えたあと（API や Claude での変更など）は
-        //   古い絵が上がった（ギズモの試しで傾けた Plum がサムネイルになった）
-        if (capture) {
-          const shot = await submitScreenshotJob(target.scenePath || undefined, previewPose ?? undefined);
-          await awaitJobDone(shot.id, "upload.thumbnail_capture_failed");
-          setThumbnail({ capturing: false, captured: true });
-        }
-
         // 対象はprepareの結果をそのまま使う（自動選択でもtargetIdは必ず埋まっている）。
         // 確認したものと違うアバターを上げないための固定
         const job = await submitUploadExecute({
@@ -596,6 +582,12 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           targetId: target.targetId || undefined,
           buildTargets: targets,
           agreed: true,
+          // ★サムネイルが「Scene の絵」なら、上げる直前に今の視点で撮り直す。最後に撮った絵を
+          //   そのまま使っていたので、撮り直さずにシーンを変えたあと（API や Claude での変更など）は
+          //   古い絵が上がった（ギズモの試しで傾けた Plum がサムネイルになった）。
+          // ★撮るのはアップロードのジョブの中。画面で別のジョブとして撮ってから送っていたら、
+          //   その間（常駐の起動で数十秒）にページを更新するとジョブがまだ無く、追い直せなかった
+          ...(capture ? { captureThumbnail: true, thumbnailPose: previewPose ?? undefined } : {}),
           ...(overwrite
             ? { allowOverwrite: true, expectedBlueprintId: target.blueprintId }
             : {}),
@@ -661,18 +653,9 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           setStage("confirming");
           return;
         }
-        if (session.phase === "execute" && session.jobId === null) {
-          // サムネイルを撮っている途中で離れた。アップロードはまだ始まっていないので、確認ダイアログに戻す
-          // （同意はもう一度本人に押してもらう）
-          setInfo(session.info);
-          setBuildTargets(session.buildTargets);
-          setPrepared(session.prepared);
-          setStage("confirming");
-          writeSession(projectId, { phase: "confirming", prepared: session.prepared, info: session.info, buildTargets: session.buildTargets, savedAt: Date.now() });
-          return;
-        }
         const jobId = session.jobId;
-        if (jobId === null || !(await shouldResume(jobId, session.startedAt))) {
+        // ★jobId が無い控え（前の版が撮影の間に書いていたもの）は追えないので捨てる
+        if (!jobId || !(await shouldResume(jobId, session.startedAt))) {
           writeSession(projectId, null);
           return;
         }
@@ -688,7 +671,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         } else {
           setPhase("execute");
           setPrepared(session.prepared);
-          setThumbnail({ capturing: false, captured: session.thumbnail });
+          setThumbnail(session.thumbnail);
           setStage("executing");
           await followExecute(jobId, session.buildTargets);
         }
@@ -702,8 +685,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     if (phase === "prepare") return prepareSteps(jobLines, stage !== "preparing");
     if (phase === "execute")
       return executeSteps(jobLines, buildTargets, {
-        capturingThumbnail: thumbnail.capturing,
-        thumbnailCaptured: thumbnail.captured,
+        thumbnail,
         finished: stage !== "executing",
       });
     return [];

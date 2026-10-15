@@ -959,6 +959,9 @@ export type UploadExecuteRequest = {
   agreed: true;
   allowOverwrite?: boolean;
   expectedBlueprintId?: string;
+  /** 上げる直前に、このジョブの中でサムネイルを今の視点から撮り直す */
+  captureThumbnail?: boolean;
+  thumbnailPose?: PreviewPose;
   info?: UploadInfo;
 };
 

@@ -3,6 +3,7 @@ import { apiError } from "../api-errors";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
+import { previewPoseSchema } from "./jobs.js";
 import { avatarThumbDir, readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity/upload.js";
 import { runUnityJob } from "../unity/process.js";
 import { isDaemonInModal } from "../unity/daemon.js";
@@ -58,6 +59,13 @@ const executeSchema = z
     /** 上書きの許可。対象idの明示（expectedBlueprintId）とセットでなければ受け付けない */
     allowOverwrite: z.boolean().optional(),
     expectedBlueprintId: z.string().min(1).optional(),
+    /**
+     * サムネイルを、上げる直前にこのジョブの中で今の視点から撮り直す（thumbnailPose はその視点）。
+     * 画面が別のジョブで撮ってから送っていたが、その間（常駐の起動で数十秒）にページを更新すると
+     * アップロードのジョブがまだ無く、追い直せなかった
+     */
+    captureThumbnail: z.boolean().optional(),
+    thumbnailPose: previewPoseSchema.optional(),
 
     info: z
       .object({
