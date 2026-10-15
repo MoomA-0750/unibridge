@@ -173,6 +173,17 @@ function useHierarchyState() {
   const [inspectorRunning, setInspectorRunning] = useState(false);
   const [inspectorError, setInspectorError] = useState<unknown>(null);
   const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
+  // ★未保存の編集があるまま閉じる・更新すると、黙って全部消えていた。ブラウザの「このページを離れますか」を出す
+  //   （文面はブラウザが決める。保存はこちらの「保存」で）
+  useEffect(() => {
+    if (pendingEdits.size === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [pendingEdits]);
 
   // --- コンポーネント（L1） ---
   /** 付けられるコンポーネントの一覧。**一度取れたら使い回す**（作るのにUnityを1往復する） */
