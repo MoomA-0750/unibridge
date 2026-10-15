@@ -581,7 +581,8 @@ async function runUnitySpawn(
   };
 
   return new Promise((resolve, reject) => {
-    const proc = spawn(cmd, cmdArgs, { stdio: "pipe", env: childEnv });
+    // windowsHide: 窓ありで起動するアップロードの Unity を、Windows で本人の画面に出さない（常駐と同じ）
+    const proc = spawn(cmd, cmdArgs, { stdio: "pipe", env: childEnv, windowsHide: true });
     runningProcess = proc;
 
     const stopForCompileErrors = () => void forceStopUnity(projectPath, proc, onLog);
