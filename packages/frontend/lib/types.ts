@@ -938,6 +938,8 @@ export type UploadInfo = {
 
 /** `POST /api/upload/prepare` のリクエスト */
 export type UploadPrepareRequest = {
+  /** 画面が決めたジョブの番号（`ub-…`）。送る前に控えておき、更新しても追い直せるようにする */
+  requestId?: string;
   scenePath?: string;
   targetId?: string;
   targetPath?: string;
@@ -952,6 +954,8 @@ export type UploadPrepareRequest = {
  * `allowOverwrite` と `expectedBlueprintId` は片方だけだとAPIが400を返す。
  */
 export type UploadExecuteRequest = {
+  /** 画面が決めたジョブの番号（`ub-…`）。送る前に控えておく */
+  requestId?: string;
   scenePath?: string;
   targetId?: string;
   targetPath?: string;

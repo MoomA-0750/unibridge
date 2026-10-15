@@ -12,6 +12,7 @@ import {
   submitUploadPrepare,
 } from "@/lib/api";
 import type {
+  UploadPrepareRequest,
   UploadBuildTarget,
   UploadInfo,
   UploadResult,
@@ -305,7 +306,15 @@ function describeReason(reason: string | undefined, t: ReturnType<typeof useT>):
  *   押すのは必ず本人（agreeAndExecute は confirming でしか動かない）
  */
 type UploadSession =
-  | { phase: "prepare"; jobId: string; info: UploadInfo; buildTargets: UploadBuildTarget[]; startedAt: number }
+  | {
+      phase: "prepare";
+      jobId: string;
+      /** 送った中身。送信が届く前に更新で取り消されていたら、同じ番号で送り直す（読み取りだけなので安全） */
+      request: UploadPrepareRequest;
+      info: UploadInfo;
+      buildTargets: UploadBuildTarget[];
+      startedAt: number;
+    }
   | { phase: "confirming"; prepared: UploadResult; info: UploadInfo; buildTargets: UploadBuildTarget[]; savedAt: number }
   | {
       phase: "execute";
@@ -342,23 +351,37 @@ function writeSession(projectId: string, session: UploadSession | null): void {
   }
 }
 
+/**
+ * 画面が決めるジョブの番号。送る前に控えに書くので、送信が届く前に更新しても番号で追える。
+ * ★crypto.randomUUID は http（localhost 以外）では使えないので自前で作る
+ */
+function newRequestId(): string {
+  return `ub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** 控えのジョブが backend に見当たらないとき、送り直してよい期間（下調べだけ。古いものは捨てる） */
+const RESEND_TTL_MS = 10 * 60 * 1000;
+
 /** 終わった下調べ・アップロードの結果を、開き直したときに出し直す期間 */
 const FINISHED_TTL_MS = 60 * 60 * 1000;
 
 /**
- * 控えのジョブを追い直すか。backend の Redis から消えていれば追えない。
- * 終わってから時間が経ったものは出し直さない（古い結果が、開くたびに出続けないように）
+ * 控えのジョブの様子。
+ *   - "follow": 追い直す（走っている・待っている・終わってまだ新しい）
+ *   - "missing": backend に無い（送信が届く前に更新で取り消された／終わって消された）
+ *   - "stale": 終わってから時間が経った（出し直さない）
  */
-async function shouldResume(jobId: string, startedAt: number): Promise<boolean> {
+async function sessionJobStatus(jobId: string, startedAt: number): Promise<"follow" | "missing" | "stale"> {
   try {
     const res = await fetch(`/api/jobs/${jobId}`);
-    if (!res.ok) return false;
+    if (res.status === 404) return "missing";
+    if (!res.ok) return "follow";
     const job = (await res.json()) as { state?: string };
     const finished = job.state === "completed" || job.state === "failed";
-    return !(finished && Date.now() - startedAt > FINISHED_TTL_MS);
+    return finished && Date.now() - startedAt > FINISHED_TTL_MS ? "stale" : "follow";
   } catch {
     // 繋がらないだけかもしれない。追い直してみる（読めなければ followJob が諦める）
-    return true;
+    return "follow";
   }
 }
 
@@ -464,12 +487,23 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         setJobLines([]);
         setStartedAt(now);
         try {
-          const job = await submitUploadPrepare({
+          // ★番号を決めて控えてから送る。Unity の起動中は、ブラウザが送信を待たせる（同じ相手への接続は
+          //   6本まで）ことがあり、その間に更新すると送信ごと消えて、画面は何も無い状態に戻っていた
+          const request: UploadPrepareRequest = {
+            requestId: newRequestId(),
             scenePath: req.scenePath,
             targetId: req.targetId,
             targetPath: req.targetPath,
+          };
+          writeSession(projectId, {
+            phase: "prepare",
+            jobId: request.requestId!,
+            request,
+            info: req.info,
+            buildTargets: targets,
+            startedAt: now,
           });
-          writeSession(projectId, { phase: "prepare", jobId: job.id, info: req.info, buildTargets: targets, startedAt: now });
+          const job = await submitUploadPrepare(request);
           await followPrepare(job.id, req.info, targets);
         } catch (e) {
           writeSession(projectId, null);
@@ -577,7 +611,12 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
       try {
         // 対象はprepareの結果をそのまま使う（自動選択でもtargetIdは必ず埋まっている）。
         // 確認したものと違うアバターを上げないための固定
+        // ★番号を決めて控えてから送る（下調べと同じ）。ただし届いていなかったときに送り直すことはしない
+        //   （終わったジョブが消された後かもしれず、二重に上がりうる）
+        const requestId = newRequestId();
+        writeSession(projectId, { ...session, jobId: requestId });
         const job = await submitUploadExecute({
+          requestId,
           scenePath: target.scenePath || undefined,
           targetId: target.targetId || undefined,
           buildTargets: targets,
@@ -594,7 +633,6 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           info: info ?? undefined,
         });
 
-        writeSession(projectId, { ...session, jobId: job.id });
         await followExecute(job.id, targets);
       } catch (e) {
         writeSession(projectId, null);
@@ -655,26 +693,63 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         }
         const jobId = session.jobId;
         // ★jobId が無い控え（前の版が撮影の間に書いていたもの）は追えないので捨てる
-        if (!jobId || !(await shouldResume(jobId, session.startedAt))) {
+        if (!jobId) {
           writeSession(projectId, null);
           return;
         }
-        setInfo(session.info);
-        setBuildTargets(session.buildTargets);
-        setStartedAt(session.startedAt);
-        setJobLines([]);
-        if (session.phase === "prepare") {
-          setPhase("prepare");
-          setStage("preparing");
-          setNotice(t("upload.notice.preparing"));
-          await followPrepare(jobId, session.info, session.buildTargets);
-        } else {
-          setPhase("execute");
-          setPrepared(session.prepared);
-          setThumbnail(session.thumbnail);
-          setStage("executing");
-          await followExecute(jobId, session.buildTargets);
+        // 先に「追っている」状態を出す（送り直しも、ブラウザに待たされることがあるので）
+        const showFollowing = () => {
+          setInfo(session.info);
+          setBuildTargets(session.buildTargets);
+          setStartedAt(session.startedAt);
+          setJobLines([]);
+          if (session.phase === "prepare") {
+            setPhase("prepare");
+            setStage("preparing");
+            setNotice(t("upload.notice.preparing"));
+          } else {
+            setPhase("execute");
+            setPrepared(session.prepared);
+            setThumbnail(session.thumbnail);
+            setStage("executing");
+          }
+        };
+        const status = await sessionJobStatus(jobId, session.startedAt);
+        if (status === "stale") {
+          writeSession(projectId, null);
+          return;
         }
+        if (status === "missing") {
+          const young = Date.now() - session.startedAt < RESEND_TTL_MS;
+          if (session.phase === "prepare" && young && session.request) {
+            // 送信が届く前に更新で取り消された。下調べは読み取りだけなので、同じ番号で送り直す
+            // （届いていたなら同じジョブが返るだけで、2つにはならない）
+            showFollowing();
+            try {
+              await submitUploadPrepare(session.request);
+            } catch (e) {
+              writeSession(projectId, null);
+              setError(e);
+              setStage("failed");
+              return;
+            }
+          } else if (session.phase === "execute" && young) {
+            // アップロードは送り直さない。届かなかったなら、まだ何も始まっていないので確認ダイアログに戻す
+            setInfo(session.info);
+            setBuildTargets(session.buildTargets);
+            setPrepared(session.prepared);
+            setStage("confirming");
+            writeSession(projectId, { phase: "confirming", prepared: session.prepared, info: session.info, buildTargets: session.buildTargets, savedAt: Date.now() });
+            return;
+          } else {
+            writeSession(projectId, null);
+            return;
+          }
+        } else {
+          showFollowing();
+        }
+        if (session.phase === "prepare") await followPrepare(jobId, session.info, session.buildTargets);
+        else await followExecute(jobId, session.buildTargets);
       } finally {
         busyRef.current = false;
       }

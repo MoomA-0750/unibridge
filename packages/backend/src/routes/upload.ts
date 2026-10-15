@@ -38,7 +38,15 @@ export const uploadRouter = new Hono();
 
 const buildTargetSchema = z.enum(UPLOAD_BUILD_TARGETS);
 
+/**
+ * 画面が決めたジョブの番号。画面は送る前にこれを控えておき、送っている途中でページを更新しても追い直せる
+ * （ブラウザの同時接続の上限で送信が待たされ、更新で取り消されると、ジョブが無いまま画面だけ戻っていた）。
+ * 同じ番号で2回送っても、ジョブは1つ（BullMQ が同じ番号のジョブを足さない）
+ */
+const requestIdSchema = z.string().regex(/^ub-[A-Za-z0-9-]{8,64}$/).optional();
+
 const prepareSchema = z.object({
+  requestId: requestIdSchema,
   scenePath: z.string().min(1).optional(),
   targetId: z.string().min(1).optional(),
   targetPath: z.string().min(1).optional(),
@@ -47,6 +55,7 @@ const prepareSchema = z.object({
 
 const executeSchema = z
   .object({
+    requestId: requestIdSchema,
     scenePath: z.string().min(1).optional(),
     targetId: z.string().min(1).optional(),
     targetPath: z.string().min(1).optional(),
@@ -100,19 +109,23 @@ const executeSchema = z
 
 /** 下調べ（読み取りだけ。何も採番しないしアップロードもしない） */
 uploadRouter.post("/prepare", zValidator("json", prepareSchema), async (c) => {
-  const data = c.req.valid("json");
-  const job = await unityQueue.add("upload-prepare", { name: "upload-prepare", ...data });
+  const { requestId, ...data } = c.req.valid("json");
+  const job = await unityQueue.add("upload-prepare", { name: "upload-prepare", ...data }, { jobId: requestId });
   return c.json({ id: job.id, name: "upload-prepare", status: "queued" }, 201);
 });
 
 /** 本番。ここから先はVRChatに実際にアバターが作られる／上書きされる */
 uploadRouter.post("/execute", zValidator("json", executeSchema), async (c) => {
-  const data = c.req.valid("json");
-  const job = await unityQueue.add("upload-execute", {
-    name: "upload-execute",
-    ...data,
-    buildTargets: data.buildTargets ?? ["Win64"],
-  });
+  const { requestId, ...data } = c.req.valid("json");
+  const job = await unityQueue.add(
+    "upload-execute",
+    {
+      name: "upload-execute",
+      ...data,
+      buildTargets: data.buildTargets ?? ["Win64"],
+    },
+    { jobId: requestId }
+  );
   return c.json({ id: job.id, name: "upload-execute", status: "queued" }, 201);
 });
 
