@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
   ackBrowserStream,
   browserInput,
@@ -76,6 +77,8 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
   const frameSize = useRef({ width: 1280, height: 800 });
   const [downloads, setDownloads] = useState<BrowserDownload[]>([]);
   const [busyName, setBusyName] = useState<string | null>(null);
+  // 展開・配置の途中で更新すると、終わったかが分からなくなり押し直してしまう。離れる前に確かめる
+  useLeaveWarning(busyName !== null);
   const [notice, setNotice] = useState<string | null>(null);
   /** ダウンロードの一覧（ボタンの下に浮かせて出す。Chrome と同じ形） */
   const [downloadsOpen, setDownloadsOpen] = useState(false);

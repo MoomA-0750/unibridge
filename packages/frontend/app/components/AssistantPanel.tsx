@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSessionState } from "@/lib/use-session-state";
 import {
   ASSISTANT_MODES,
   cancelAssistant,
@@ -215,7 +216,8 @@ export function AssistantPanel() {
   const [sessions, setSessions] = useState<AssistantSessionSummary[] | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [session, setSession] = useState<AssistantSession | null>(null);
-  const [draft, setDraft] = useState("");
+  // 送る前の文は、ページを更新しても残す
+  const [draft, setDraft] = useSessionState("unibridge.assistant.draft");
   const [sending, setSending] = useState(false);
   /** 消すを1回押した（もう一度押すと消す） */
   const [deleteArmed, setDeleteArmed] = useState(false);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSessionState } from "@/lib/use-session-state";
 import {
   commitFiles,
   fetchGitBranches,
@@ -44,7 +45,8 @@ export function GitPanel() {
   const [files, setFiles] = useState<GitChangedFile[]>([]);
   const [branches, setBranches] = useState<GitBranch[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [message, setMessage] = useState("");
+  // コミットメッセージは、ページを更新しても残す
+  const [message, setMessage] = useSessionState("unibridge.git.message");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<"commit" | "push" | "pull" | "init" | null>(null);
   const [lastOutput, setLastOutput] = useState<string | null>(null);

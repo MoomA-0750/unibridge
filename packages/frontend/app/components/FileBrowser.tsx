@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
   fetchAssetPreviews,
   fetchFileList,
@@ -357,6 +358,8 @@ export function FileBrowser({
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [uploading, setUploading] = useState(false);
+  // 送っている途中で更新すると、選んだファイルが消えて続きを送れない。離れる前に確かめる
+  useLeaveWarning(uploading);
   const [uploadProgress, setUploadProgress] = useState(0);
   // 取り込み中のファイル名。ジョブは直列なので同時に1つだけ
   const [importing, setImporting] = useState<string | null>(null);

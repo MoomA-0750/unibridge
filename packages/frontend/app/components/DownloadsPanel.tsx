@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
   extractDownload,
   fetchDownloadFiles,
@@ -183,6 +184,8 @@ export function DownloadsPanel({
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // 展開・配置の途中で更新すると、終わったかが分からなくなり押し直してしまう。離れる前に確かめる
+  useLeaveWarning(busy !== null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
   /** 取り込む画面を出しているもの */

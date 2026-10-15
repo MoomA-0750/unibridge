@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
   fetchHierarchy,
   fetchInspector,
@@ -89,6 +90,34 @@ function findNodeByNamePath(nodes: GameObjectNode[], names: string[]): GameObjec
   return found;
 }
 
+const SELECTED_KEY = "unibridge.hierarchy.selected";
+const EXPANDED_KEY = "unibridge.hierarchy.expanded";
+
+function readSessionValue(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionValue(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // 覚えられなくても、この画面の中では保てる
+  }
+}
+
+function readExpanded(): Map<string, boolean> {
+  try {
+    const raw = readSessionValue(EXPANDED_KEY);
+    return new Map(raw ? (JSON.parse(raw) as [string, boolean][]) : []);
+  } catch {
+    return new Map();
+  }
+}
+
 function findNodeById(nodes: GameObjectNode[], id: string): GameObjectNode | null {
   for (const node of nodes) {
     if (node.id === id) return node;
@@ -142,9 +171,11 @@ function useHierarchyState() {
    * ここ（provider）に置いてあるので、タブを切り替えて戻ってきても
    * 開いたところは開いたまま。
    */
-  const [expandedOverrides, setExpandedOverrides] = useState<Map<string, boolean>>(
-    new Map(),
-  );
+  // ★ページを更新しても開いたところを保つ（タブの中だけ。sessionStorage）。以前は更新すると畳まれた
+  const [expandedOverrides, setExpandedOverrides] = useState<Map<string, boolean>>(readExpanded);
+  useEffect(() => {
+    writeSessionValue(EXPANDED_KEY, JSON.stringify([...expandedOverrides].slice(-500)));
+  }, [expandedOverrides]);
 
   const isExpanded = useCallback(
     (id: string, depth: number) => expandedOverrides.get(id) ?? depth < 2,
@@ -156,6 +187,10 @@ function useHierarchyState() {
   }, []);
 
   const [selectedNode, setSelectedNode] = useState<GameObjectNode | null>(null);
+  // ★選んだ物も、ページを更新したら選び直す（以前は選択が消えて Inspector が空になった）
+  useEffect(() => {
+    if (selectedNode) writeSessionValue(SELECTED_KEY, selectedNode.id);
+  }, [selectedNode]);
   /**
    * Project で選んだアセット（プロジェクト相対のパス）。Unity と同じく、選択は「シーンの物」か
    * 「アセット」のどちらか。最後に選んだ方（selectionKind）に Inspector などが追従する。
@@ -175,15 +210,7 @@ function useHierarchyState() {
   const [pendingEdits, setPendingEdits] = useState<Map<string, PropertyEdit>>(new Map());
   // ★未保存の編集があるまま閉じる・更新すると、黙って全部消えていた。ブラウザの「このページを離れますか」を出す
   //   （文面はブラウザが決める。保存はこちらの「保存」で）
-  useEffect(() => {
-    if (pendingEdits.size === 0) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [pendingEdits]);
+  useLeaveWarning(pendingEdits.size > 0);
 
   // --- コンポーネント（L1） ---
   /** 付けられるコンポーネントの一覧。**一度取れたら使い回す**（作るのにUnityを1往復する） */
@@ -1347,6 +1374,20 @@ function useHierarchyState() {
       setInspectorRunning(false);
     }
   };
+
+  // ページを更新したあと、ツリーが届いたら前に選んでいた物を選び直す（1回だけ）
+  const restoredSelectionRef = useRef(false);
+  const selectNodeRef = useRef(selectNode);
+  useEffect(() => {
+    selectNodeRef.current = selectNode;
+  });
+  useEffect(() => {
+    if (restoredSelectionRef.current || !roots) return;
+    restoredSelectionRef.current = true;
+    const id = readSessionValue(SELECTED_KEY);
+    const node = id ? findNodeById(roots, id) : null;
+    if (node && !selectedNode) void selectNodeRef.current(node);
+  }, [roots, selectedNode]);
 
   /**
    * 「未保存の変更があるので実行しなかった」という表示を消す。
