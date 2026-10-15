@@ -111,14 +111,14 @@ public static partial class UnibridgeTools
                 Debug.LogWarning("[UnibridgeTools] シーンが見つかりませんでした。空のシーンでキャプチャします。");
                 return false;
             }
-            // Assets/scene/ 直下のものを優先（大文字小文字を区別しない。
-            // 実プロジェクトでは "Assets/Scene/" のように大文字始まりのことが多く、
-            // Containsの大文字小文字区別により優先ソートが機能しないバグがあった）
-            var sorted = guids
+            // 最後に更新されたものを選ぶ。画面のシーン一覧（GET /api/scenes）も同じ順で先頭を選ぶ。
+            // ★前は名前順（Scene フォルダ優先）で、起動直後の1枚目（「Unity で開く」の撮影）だけ
+            //   画面と違うシーン（New Scene 1）を開き、Scene に何も映らなかった（2026-10-15）
+            scenePath = guids
                 .Select(g => AssetDatabase.GUIDToAssetPath(g))
-                .OrderBy(p => p.IndexOf("/scene/", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1)
-                .ThenBy(p => p);
-            scenePath = sorted.First();
+                .OrderByDescending(p => File.GetLastWriteTimeUtc(p))
+                .ThenBy(p => p)
+                .First();
         }
 
         // 自動検出の結果が既に開いているものと同じなら、やはり開き直さない
