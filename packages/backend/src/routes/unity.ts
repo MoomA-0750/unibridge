@@ -14,7 +14,7 @@ import {
 } from "../unity/daemon.js";
 import { guiWriteReport } from "../unity/gui-writes.js";
 import { getCurrentProject } from "../projects/manager.js";
-import { isUnityRunning, runUnityJob, stopUnityDaemon } from "../unity/process.js";
+import { isUnityRunning, runUnityJob, spawnedUnityActivity, stopUnityDaemon } from "../unity/process.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
@@ -60,6 +60,9 @@ unityRouter.get("/status", async (c) => {
     // Play の状態。応答が無い（Play に入る読み込み直しの最中など）ときは "unknown"（画面は前の表示のまま）
     playState: play?.playState ?? "unknown",
     paused: play?.paused ?? false,
+    // 常駐とは別に起動した Unity が何をしているか（アップロード・取り込みなど）。動いていなければ null。
+    // 画面はこれで「Unity: アップロード中」と出し、窓が使えないことをエラーではなく状態として見せる
+    activity: spawnedUnityActivity(),
   });
 });
 

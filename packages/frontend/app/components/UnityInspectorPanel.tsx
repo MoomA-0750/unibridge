@@ -72,6 +72,9 @@ export function UnityInspectorPanel() {
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
+      // ★やり直すときは前の表示を消して「読み込み中」にする。アップロードが終わったあと、
+      //   常駐が起き直すまでの20秒ほど「アップロードの処理をしています」が残っていた
+      if (attempt > 0) setError(null);
       void (async () => {
         try {
           const list = await fetchEditorWindows();

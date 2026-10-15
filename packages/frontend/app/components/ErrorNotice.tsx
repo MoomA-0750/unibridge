@@ -1,7 +1,10 @@
 "use client";
 
-import { ApiError } from "@/lib/api";
+import { useEffect } from "react";
+import { ApiError, fetchUnityStatus } from "@/lib/api";
 import { UiError } from "@/lib/i18n";
+import type { MessageKey } from "@/lib/i18n";
+import type { UnityActivity } from "@/lib/types";
 import { useLocale } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
@@ -27,6 +30,48 @@ export function ErrorNotice({
   error: unknown;
   onRetry?: () => void;
 }) {
+  if (error instanceof ApiError && error.code === "editor_window_unity_busy") {
+    return <UnityBusyNotice activity={String(error.params?.activity ?? "other") as UnityActivity} onRetry={onRetry} />;
+  }
+  return <ErrorBox error={error} onRetry={onRetry} />;
+}
+
+/** 別の Unity が動いている間の待ちあわせの間隔 */
+const BUSY_POLL_MS = 3000;
+
+/**
+ * Unity がアップロード・取り込みなどで手が離せない間の表示。
+ *
+ * ★エラーにしない。アップロードを押せばこうなるのは仕様どおりで、赤い「API error (HTTP 400)」は
+ *   普通の作業の途中に出る表示として違和感があった（本人の指摘）。何で忙しいかを書き、
+ *   終わったら（状態から用事が消えたら）自分でやり直す
+ */
+function UnityBusyNotice({ activity, onRetry }: { activity: UnityActivity; onRetry?: () => void }) {
+  const { t } = useLocale();
+  useEffect(() => {
+    if (!onRetry) return;
+    let alive = true;
+    const timer = window.setInterval(() => {
+      void fetchUnityStatus()
+        .then((st) => {
+          if (alive && !st.activity) onRetry();
+        })
+        .catch(() => {});
+    }, BUSY_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [onRetry]);
+  const key = `unity.busy_notice.${activity}` as MessageKey;
+  return (
+    <p className={styles.busyNotice} role="status">
+      {t(key)}
+    </p>
+  );
+}
+
+function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const { t, tCode } = useLocale();
   const isApi = error instanceof ApiError;
   // ★`UiError` は**アプリが自分で書いた文面**（「先に保存してください」等）なので、

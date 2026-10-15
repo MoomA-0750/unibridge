@@ -79,9 +79,15 @@ export function UnityStatus() {
   }, [poll]);
 
   const state = status?.state ?? "stopped";
+  // ★常駐とは別の Unity がアップロードなどをしている間は、その用事を出す（「常駐中」ではない）
+  const activity = !unreachable ? status?.activity : null;
   const label =
-    unreachable || !status ? t("unity.unknown") : t(`unity.${state}` as MessageKey);
-  const dot = unreachable || !status ? styles.unityDotStopped : DOT_CLASS[state];
+    unreachable || !status
+      ? t("unity.unknown")
+      : activity
+        ? t(`unity.activity.${activity}` as MessageKey)
+        : t(`unity.${state}` as MessageKey);
+  const dot = unreachable || !status ? styles.unityDotStopped : activity ? styles.unityDotBusy : DOT_CLASS[state];
 
   return (
     <span

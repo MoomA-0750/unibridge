@@ -1,5 +1,5 @@
 import { CodedError } from "../api-errors.js";
-import { isSpawnedUnityRunning } from "./process.js";
+import { spawnedUnityActivity } from "./process.js";
 
 // ---------------------------------------------------------------------------
 // `EditorWindow` を扱える状態かどうかの門（L3）
@@ -19,8 +19,10 @@ export function requireWindowsUsable(): void {
   // `requiresGui` のジョブ（アップロード）は常駐を落として自前のUnityを起動する。
   // その間は窓が存在しない。ここで断らないと、ロックファイルを掴まれた状態で
   // 常駐を起こそうとして分かりにくい失敗になる
-  if (isSpawnedUnityRunning()) {
-    throw new CodedError("editor_window_unity_busy");
+  // 画面は「何で忙しいか」を見て、エラーではなく「Unity は○○中」と出し、終われば自分でやり直す
+  const activity = spawnedUnityActivity();
+  if (activity) {
+    throw new CodedError("editor_window_unity_busy", { activity });
   }
 }
 

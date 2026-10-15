@@ -410,7 +410,12 @@ export type UnityStatusResponse = {
   playState?: "edit" | "entering" | "playing" | "exiting" | "unknown";
   /** 一時停止中か */
   paused?: boolean;
+  /** 常駐とは別に起動した Unity が何をしているか（アップロード・取り込みなど）。動いていなければ null */
+  activity?: UnityActivity | null;
 };
+
+/** 常駐とは別に起動した Unity の用事。この間は窓が使えないが、エラーではなく状態として見せる */
+export type UnityActivity = "upload" | "vrchat" | "import" | "other";
 
 /**
  * `GET /api/unity/gui-writes`

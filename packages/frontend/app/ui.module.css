@@ -1720,6 +1720,14 @@
   font-size: 13px;
 }
 
+/* Unity が別の用事で手が離せない間の一文（ErrorNotice）。エラーの枠と同じ余白で、色は落ち着かせる */
+.busyNotice {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* 場所を取らずに一覧の上へ重ねる「取得中」（PanelActivity の overlay） */
 .panelActivityOverlay {
   position: sticky;

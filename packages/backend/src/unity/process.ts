@@ -45,6 +45,8 @@ const TOLERATED_EXIT_CODES = new Set([
 // ---------------------------------------------------------------------------
 
 let runningProcess: ChildProcess | null = null;
+/** 使い捨ての Unity が呼んでいるメソッド（何で忙しいかを画面に出すため） */
+let runningMethod: string | null = null;
 
 export type UnityJobOptions = {
   /** 実行するメソッド名（例: "UnibridgeTools.DumpHierarchy"） */
@@ -176,6 +178,8 @@ function requireEditorScript(projectPath: string, executeMethod: string): void {
  *   落ちていた（アバターの一覧を取る仕事で実際に起きた。アップロードも同じ形）
  */
 let freshRun: Promise<unknown> | null = null;
+/** freshRun が呼んでいるメソッド（`spawnedUnityActivity`） */
+let freshMethod: string | null = null;
 
 /**
  * 常駐を使っている最中の呼び出し（常駐の起動・起動し直しを含む）。
@@ -237,10 +241,14 @@ export async function runUnityJob(
     return await runUnitySpawn(options, projectPath, onLog);
   })();
   freshRun = run;
+  freshMethod = options.executeMethod;
   try {
     return await run;
   } finally {
-    if (freshRun === run) freshRun = null;
+    if (freshRun === run) {
+      freshRun = null;
+      freshMethod = null;
+    }
   }
 }
 
@@ -584,6 +592,7 @@ async function runUnitySpawn(
     // windowsHide: 窓ありで起動するアップロードの Unity を、Windows で本人の画面に出さない（常駐と同じ）
     const proc = spawn(cmd, cmdArgs, { stdio: "pipe", env: childEnv, windowsHide: true });
     runningProcess = proc;
+    runningMethod = options.executeMethod;
 
     const stopForCompileErrors = () => void forceStopUnity(projectPath, proc, onLog);
     const handleLine = (chunk: Buffer) => {
@@ -630,6 +639,7 @@ async function runUnitySpawn(
       if (compileAbort) clearTimeout(compileAbort);
       stopTail?.();
       runningProcess = null;
+      runningMethod = null;
     };
 
     // ★GUIモードのUnityは Unity Hub（unityhub-bin）を裏で起こすことがあり、
@@ -719,14 +729,18 @@ async function runUnitySpawn(
   });
 }
 
-/**
- * 使い捨てのUnity（`requiresFreshDomain` / `requiresGui`）が動いているか。
- *
- * **常駐は含まない。** 使い捨てが動いている間は常駐が落とされているので、
- * `EditorWindow` はどれも存在しない。L3のキャプチャ／入力はこれを見て断る（7.4）
- */
-export function isSpawnedUnityRunning(): boolean {
-  return runningProcess !== null;
+/** 使い捨ての Unity が何をしているか。画面はこれで「Unity は○○中」と出す（エラーにはしない） */
+export type UnityActivity = "upload" | "vrchat" | "import" | "other";
+
+/** 使い捨ての Unity が動いていれば、その用事。動いていなければ null */
+export function spawnedUnityActivity(): UnityActivity | null {
+  // 常駐を落としている最中（使い捨てを起こす前）も、もう忙しい
+  const m = freshRun ? freshMethod : runningProcess ? runningMethod : null;
+  if (m === null) return null;
+  if (/^UnibridgeUpload\.(UploadAvatar|CheckAvatar|FixAvatarIssues)$/.test(m)) return "upload";
+  if (m.startsWith("UnibridgeUpload.")) return "vrchat";
+  if (/^UnibridgeTools\.(ImportFbx|ImportPackage|RefreshAssets)$/.test(m)) return "import";
+  return "other";
 }
 
 /** 現在 Unity プロセスが動いているか（常駐・使い捨てのどちらも含む） */
@@ -739,6 +753,7 @@ export async function killUnity(): Promise<void> {
   if (runningProcess) {
     runningProcess.kill("SIGTERM");
     runningProcess = null;
+    runningMethod = null;
   }
   await stopUnityDaemon("停止を要求されたため");
 }
