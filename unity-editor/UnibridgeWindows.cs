@@ -622,7 +622,13 @@ public static partial class UnibridgeTools
             {
                 repaintNow.Invoke(parent, null);
             }
-            grab.Invoke(parent, new object[] { rt, new Rect(0, 0, rect.width, rect.height) });
+            // 撮る範囲の単位は OS で違う。macOS（Metal・Retina）はポイントで渡して正しく撮れた（F22-7）。
+            // Windows（表示倍率150%・OpenGL）ではピクセルとして扱われ、窓の 1/1.5 しか撮れず残りが白かった
+            // （2026-10-15 実測）。倍率が1の Linux ではどちらでも同じ
+            Rect grabRect = Application.platform == RuntimePlatform.OSXEditor
+                ? new Rect(0, 0, rect.width, rect.height)
+                : new Rect(0, 0, widthPx, heightPx);
+            grab.Invoke(parent, new object[] { rt, grabRect });
 
             RenderTexture.active = rt;
             tex = new Texture2D(widthPx, heightPx, TextureFormat.RGBA32, false);
