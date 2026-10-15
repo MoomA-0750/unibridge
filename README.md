@@ -139,6 +139,25 @@ redis-cli ping        # PONG が返れば起動している
 unibridgeはRedisをジョブキューにしか使わないので、その4行をコメントアウトすれば動きます。
 </details>
 
+<details>
+<summary>Windowsで立てる場合（2026-10-15 に Windows 11 で確認）</summary>
+
+- **Redis**: Docker Desktop を起動して `pnpm docker:up`。Docker Desktop を使わない場合は、WSL の中で
+  `podman run -d --name unibridge-redis -p 6379:6379 docker.io/library/redis:7-alpine` でも動きます。
+  ただし WSL の既定のネットワークでは **Windows の `127.0.0.1:6379` からは届かない**ので、
+  `.env` の `REDIS_HOST` に WSL の IP（WSL の中で `ip -4 addr show eth0`）を入れます。
+  この IP は Windows を再起動すると変わります
+- **`pnpm dev` はログインしている画面で走らせる。** SSH から起動すると、接続を切った時点で止まり、
+  Unity の GUI モードも動きません
+- **ブラウザ**: Chrome か Edge を自動で探します（`BROWSER_EXECUTABLE` で指定も可）
+- **Unity**: 既定の場所は `C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Unity.exe`。
+  違う場合は `UNITY_EDITOR_PATH` を指定します
+- **GUI モードの Unity**: 主窓は画面に出しません。ただし、ツールが自分で開く窓（NDMF Console など）と、
+  浮かせて開いた窓は画面に出ます。GUI モードで Unity が確認のダイアログを出すと、それも画面に出て、
+  答えるまで Unity が止まります
+- 表示倍率（150% など）はそのままで動きます
+</details>
+
 ## 停止
 
 **止めたいものによって手順が違います。** とくにUnity（約2GB）はアプリを止めなくても単体で落とせます。
