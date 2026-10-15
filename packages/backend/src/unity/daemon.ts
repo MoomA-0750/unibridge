@@ -981,12 +981,31 @@ async function launch(
   });
 
   // 待ち受けが立つまでポーリングする。
-  // 冷起動は271秒かかった実績があるので既定の上限は長め
-  const deadline = Date.now() + config.unityDaemon.startupTimeoutMs;
+  // 冷起動は271秒かかった実績があるので既定の上限は長め。
+  // 上限を過ぎても、Unityのログが伸びている（読み込みが進んでいる）間は待つ
   const startedAt = Date.now();
+  const deadline = startedAt + config.unityDaemon.startupTimeoutMs;
+  const hardDeadline = startedAt + config.unityDaemon.startupHardLimitMs;
   let lastBeat = startedAt;
+  let lastLogSize = -1;
+  let lastProgress = startedAt;
+  const stillWaiting = (): boolean => {
+    const now = Date.now();
+    if (now >= hardDeadline) return false;
+    let size = -1;
+    try {
+      size = fs.statSync(logPath).size;
+    } catch {
+      // まだ作られていない
+    }
+    if (size !== lastLogSize) {
+      lastLogSize = size;
+      lastProgress = now;
+    }
+    return now < deadline || now - lastProgress < config.unityDaemon.startupStallMs;
+  };
 
-  while (Date.now() < deadline) {
+  while (stillWaiting()) {
     // 起動できたかの確認と同時に、Unity本体のpidを本人から受け取る
     const unityPid = await ping(port, 1000);
     if (unityPid !== null) {
@@ -1064,9 +1083,12 @@ async function launch(
     throw new CodedError("unity_license_unbound");
   }
 
+  const waitedSecs = Math.round((Date.now() - startedAt) / 1000);
   const reason = exited
     ? "it exited during startup"
-    : `the listener did not come up within ${Math.round(config.unityDaemon.startupTimeoutMs / 1000)}s`;
+    : Date.now() >= hardDeadline
+      ? `the listener did not come up within ${waitedSecs}s`
+      : `the listener did not come up within ${waitedSecs}s and the Unity log stopped growing`;
 
   throw new DaemonStartupError(
     excerpt.summary

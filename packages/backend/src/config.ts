@@ -199,11 +199,19 @@ export const config = {
     reloadGraceMs: Number(process.env.UNITY_DAEMON_RELOAD_GRACE_MS ?? 60 * 1000),
 
     /**
-     * 待ち受けが立つまで待つ上限。
+     * 待ち受けが立つまで待つ時間。
      * 温起動は約20秒だが、冷起動（Libraryの再生成を伴う場合）は271秒かかった
-     * 実績があるため長めに取る
+     * 実績があるため長めに取る。
+     * **これを過ぎても、Unityのログが伸び続けている間は待つ**（`startupStallMs`）。
+     * Libraryの無いプロジェクトの初回は5分を超える（Windowsで実測。読み込みの途中で打ち切っていた）
      */
     startupTimeoutMs: Number(process.env.UNITY_DAEMON_STARTUP_TIMEOUT_MS ?? 5 * 60 * 1000),
+
+    /** `startupTimeoutMs` を過ぎた後、ログが伸びないまま何ミリ秒たったら諦めるか */
+    startupStallMs: Number(process.env.UNITY_DAEMON_STARTUP_STALL_MS ?? 2 * 60 * 1000),
+
+    /** ログが伸び続けていても、起動を待つのはここまで */
+    startupHardLimitMs: Number(process.env.UNITY_DAEMON_STARTUP_HARD_LIMIT_MS ?? 60 * 60 * 1000),
 
     /**
      * 1リクエストの上限。
