@@ -4950,3 +4950,145 @@
   border-radius: 4px;
   background: var(--panel);
 }
+
+/* ---------------------------------------------------------------------------
+   下調べ・アップロードの段階（UploadSteps）。Unity の進捗ダイアログと同じく、いまどこかを見せる
+--------------------------------------------------------------------------- */
+
+.uploadSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+
+.uploadStepsHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.uploadStepsHead .muted {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.uploadStepsGroup {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.uploadStepList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.uploadStep {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  column-gap: 8px;
+  align-items: center;
+  color: var(--muted);
+}
+
+.uploadStep_active {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.uploadStep_done {
+  color: var(--foreground);
+}
+
+.uploadStep_failed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.uploadStepMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.uploadStep_done .uploadStepMark {
+  color: var(--accent);
+}
+
+.uploadStepDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border);
+}
+
+.uploadStepSpinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  animation: uploadStepSpin 0.9s linear infinite;
+}
+
+@keyframes uploadStepSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uploadStepSpinner {
+    animation: none;
+    border-color: var(--accent);
+  }
+}
+
+.uploadStepLabel {
+  min-width: 0;
+}
+
+.uploadStepDetail {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.uploadStepBar {
+  grid-column: 2;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.uploadStepBar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

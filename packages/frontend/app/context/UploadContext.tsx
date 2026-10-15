@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { UiError } from "@/lib/i18n";
 import { useT } from "./LocaleContext";
 import { useAutoPreview } from "./AutoPreviewContext";
 import { submitScreenshotJob } from "@/lib/api";
 import { awaitJobDone, compileErrorOf } from "@/lib/jobs";
+import { executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-steps";
 import {
   fetchUploadResult,
   submitUploadExecute,
@@ -38,21 +39,6 @@ import type {
 //     アンマウントされるので、パネル内に状態を置くと進捗が失われる
 //   - 確認ダイアログはパネルの中ではなく画面全体のモーダルとして出したい
 // ---------------------------------------------------------------------------
-
-/** 進捗行 `[UnibridgeUpload] progress <build|upload> <0-100|-> <status>` */
-const PROGRESS_LINE = /^\[UnibridgeUpload\] progress (build|upload) (\d+|-) (.*)$/;
-
-/**
- * backendがプラットフォームのループに入るときに出す行。
- * これで「いまどのプラットフォームを処理しているか」が分かる
- * （進捗行そのものにはターゲットが乗らない）。
- *
- * **文面は `packages/backend/src/unity/upload.ts` の `onLog` と1文字ずつ揃っている。**
- * ログ行はS9の翻訳の対象外と決めたので日本語のまま照合しているが、
- * 向こうを書き換えると**エラーも出ないままプラットフォーム別の進捗だけが消える**。
- * 変えるときは両方を一緒に変えること。
- */
-const TARGET_START_LINE = /^\[Upload\] (\S+) 向けのアップロードを開始します$/;
 
 /**
  * 送る順。**ユーザーがチェックした順ではなくこの順に正規化する。**
@@ -88,15 +74,6 @@ export type UploadStage =
   | "executing"
   | "succeeded"
   | "failed";
-
-export type UploadProgress = {
-  kind: "build" | "upload";
-  /** ビルドは百分率を持たない（Unity側が `-` を送る） */
-  percent: number | null;
-  status: string;
-  /** いま処理しているプラットフォーム（進捗行には乗らないのでログから拾う） */
-  buildTarget: UploadBuildTarget | null;
-};
 
 /** 失敗の記録。errorCodeごとの出し分けは UploadErrorNotice が行う */
 export type UploadFailure = {
@@ -135,7 +112,6 @@ type UploadContextValue = {
    */
   executed: UploadTargetOutcome[];
   failure: UploadFailure | null;
-  progress: UploadProgress | null;
   /**
    * いま何をしているか（1行）。
    *
@@ -146,6 +122,15 @@ type UploadContextValue = {
   notice: string | null;
   /** API・SSEレベルの失敗（結果JSON以前の問題） */
   error: unknown;
+  /**
+   * いまの（直前の）下調べ・アップロードの段階。Unity のダイアログと同じく「何をしているか」を見せる。
+   * 何も始めていなければ空
+   */
+  steps: UploadStepGroup[];
+  /** steps が下調べのものかアップロードのものか */
+  stepsPhase: "prepare" | "execute" | null;
+  /** 下調べ・アップロードを始めた時刻（経過時間を出すため。ページを更新しても引き継ぐ） */
+  startedAt: number | null;
 
   /**
    * 下調べを始める。**この時点ではVRChat側は何も変わらない**。
@@ -309,7 +294,68 @@ function describeReason(reason: string | undefined, t: ReturnType<typeof useT>):
   return t(compile.more > 0 ? "job.compile_errors_more" : "job.compile_errors", compile);
 }
 
-export function UploadProvider({ children }: { children: React.ReactNode }) {
+/**
+ * ページを更新しても下調べ・アップロードを追い直すための控え（プロジェクトごと）。
+ *
+ * ★本人の要望「Review the upload 中にページ更新などをしても、その状態を追えるようにしてほしい」。
+ *   状態はこの provider の中にしか無く、更新すると最初の画面に戻り、裏では Unity が動き続けていた
+ *   （もう一度押せてしまい、キューの後ろに積まれた）。ジョブの番号と、同意した中身を控えておき、
+ *   開き直したらジョブを追い直す（ログは最初から届くので段階も組み立て直せる）。
+ *
+ * ★同意そのものは控えから作らない。控えから戻すのは「確認ダイアログを出している」状態までで、
+ *   押すのは必ず本人（agreeAndExecute は confirming でしか動かない）
+ */
+type UploadSession =
+  | { phase: "prepare"; jobId: string; info: UploadInfo; buildTargets: UploadBuildTarget[]; startedAt: number }
+  | { phase: "confirming"; prepared: UploadResult; info: UploadInfo; buildTargets: UploadBuildTarget[]; savedAt: number }
+  | {
+      phase: "execute";
+      /** null = サムネイルを撮っている最中（まだジョブを投げていない） */
+      jobId: string | null;
+      prepared: UploadResult;
+      info: UploadInfo;
+      buildTargets: UploadBuildTarget[];
+      thumbnail: boolean;
+      startedAt: number;
+    };
+
+/** 確認ダイアログを出したまま離れて、これより経ってから開き直したら戻さない（下調べの結果が古い） */
+const CONFIRMING_TTL_MS = 30 * 60 * 1000;
+
+function sessionKey(projectId: string): string {
+  return `unibridge.upload.session.${projectId}`;
+}
+
+function readSession(projectId: string): UploadSession | null {
+  try {
+    const raw = localStorage.getItem(sessionKey(projectId));
+    return raw ? (JSON.parse(raw) as UploadSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(projectId: string, session: UploadSession | null): void {
+  try {
+    if (session) localStorage.setItem(sessionKey(projectId), JSON.stringify(session));
+    else localStorage.removeItem(sessionKey(projectId));
+  } catch {
+    // 控えられなくても、この画面の中では追える
+  }
+}
+
+/** ジョブがまだあるか（backend の Redis から消えていれば、追い直せない） */
+async function jobExists(jobId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/jobs/${jobId}`);
+    return res.ok;
+  } catch {
+    // 繋がらないだけかもしれない。追い直してみる（読めなければ followJob が諦める）
+    return true;
+  }
+}
+
+export function UploadProvider({ projectId, children }: { projectId: string; children: React.ReactNode }) {
   const t = useT();
   const { pose: previewPose } = useAutoPreview();
   const [stage, setStage] = useState<UploadStage>("idle");
@@ -319,9 +365,17 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const [buildTargets, setBuildTargets] = useState<UploadBuildTarget[]>(["Win64"]);
   const [executed, setExecuted] = useState<UploadTargetOutcome[]>([]);
   const [failure, setFailure] = useState<UploadFailure | null>(null);
-  const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  /** いま追っているジョブのログ行（段階を組み立てるため。ページを更新したら最初から届き直す） */
+  const [jobLines, setJobLines] = useState<string[]>([]);
+  /** 段階を出しているのは下調べかアップロードか */
+  const [phase, setPhase] = useState<"prepare" | "execute" | null>(null);
+  const [thumbnail, setThumbnail] = useState<{ capturing: boolean; captured: boolean }>({
+    capturing: false,
+    captured: false,
+  });
+  const [startedAt, setStartedAt] = useState<number | null>(null);
 
   // stageのsetStateの反映を待たずに二重投入を弾く（連打対策）。
   // executeは押し間違いがそのままVRChatへの書き込みになるので、
@@ -329,41 +383,50 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const busyRef = useRef(false);
 
   /**
-   * いま処理中のプラットフォーム。進捗行には乗らないので、backendが出す
-   * 「〈ターゲット〉 向けのアップロードを開始します」から拾って持ち回る。
-   * setStateではなくrefなのは、同じ `onJobLog` の中で直後の進捗行に
-   * 使いたいため（stateだと1行遅れる）
-   */
-  const currentTargetRef = useRef<UploadBuildTarget | null>(null);
-
-  /**
    * ジョブのログ行1件。
    *
-   * **画面に出すためではなく、進捗を読み取るために見ている**
-   * （行そのものはbackendが集約バスへ流していて、ログパネルで読める）。
-   * 進捗はUnity側が `[UnibridgeUpload]` の行として出すので、
-   * ここを外すと進捗バーが動かなくなる
+   * **画面に出すためではなく、段階を組み立てるために溜めている**（`lib/upload-steps.ts`）。
+   * 行そのものはbackendが集約バスへ流していて、ログパネルで読める。
+   * 段階はUnity側が `[UnibridgeUpload]` の行として出すので、ここを外すと段階が進まなくなる
    */
   const onJobLog = useCallback((line: string) => {
-    const started = TARGET_START_LINE.exec(line);
-    if (started) {
-      currentTargetRef.current = started[1] as UploadBuildTarget;
-      // プラットフォームが切り替わった時点で前のターゲットの進捗は無効。
-      // 残しておくと「Androidのビルド中」なのにPCの100%が出たままになる
-      setProgress(null);
-      return;
-    }
-
-    const m = PROGRESS_LINE.exec(line);
-    if (m) {
-      setProgress({
-        kind: m[1] as "build" | "upload",
-        percent: m[2] === "-" ? null : Number(m[2]),
-        status: m[3],
-        buildTarget: currentTargetRef.current,
-      });
-    }
+    setJobLines((prev) => [...prev, line]);
   }, []);
+
+  /** 下調べのジョブを最後まで追って、確認ダイアログか失敗へ進める（ページを更新したあとも使う） */
+  const followPrepare = useCallback(async (jobId: string, reqInfo: UploadInfo, targets: UploadBuildTarget[]): Promise<void> => {
+    try {
+      const outcome = await followJob(jobId, onJobLog);
+      const result = await fetchUploadResult("prepare").catch(() => null);
+
+      if (!result) {
+        writeSession(projectId, null);
+        setFailure({
+          phase: "prepare",
+          result: null,
+          reason: describeReason(outcome.reason, t) ?? t("upload.no_result"),
+        });
+        setStage("failed");
+        return;
+      }
+      if (!result.ok) {
+        writeSession(projectId, null);
+        setFailure({ phase: "prepare", result, reason: result.error });
+        setStage("failed");
+        return;
+      }
+
+      writeSession(projectId, { phase: "confirming", prepared: result, info: reqInfo, buildTargets: targets, savedAt: Date.now() });
+      setPrepared(result);
+      setStage("confirming");
+    } catch (e) {
+      writeSession(projectId, null);
+      setError(e);
+      setStage("failed");
+    } finally {
+      busyRef.current = false;
+    }
+  }, [onJobLog, t, projectId]);
 
   const prepare = useCallback(
     (req: {
@@ -385,7 +448,6 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         setPrepared(null);
         setExecuted([]);
         setFailure(null);
-        setProgress(null);
         setError(null);
         // 同意ダイアログに出す内容はここで確定させる。ダイアログを開いてから
         // 入力欄をいじられると「確認した内容」と「送る内容」がずれるため
@@ -393,42 +455,74 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         setBuildTargets(targets);
         setNotice(t("upload.notice.preparing"));
 
+        const now = Date.now();
+        setPhase("prepare");
+        setJobLines([]);
+        setStartedAt(now);
         try {
           const job = await submitUploadPrepare({
             scenePath: req.scenePath,
             targetId: req.targetId,
             targetPath: req.targetPath,
           });
-          const outcome = await followJob(job.id, onJobLog);
-          const result = await fetchUploadResult("prepare").catch(() => null);
-
-          if (!result) {
-            setFailure({
-              phase: "prepare",
-              result: null,
-              reason: describeReason(outcome.reason, t) ?? t("upload.no_result"),
-            });
-            setStage("failed");
-            return;
-          }
-          if (!result.ok) {
-            setFailure({ phase: "prepare", result, reason: result.error });
-            setStage("failed");
-            return;
-          }
-
-          setPrepared(result);
-          setStage("confirming");
+          writeSession(projectId, { phase: "prepare", jobId: job.id, info: req.info, buildTargets: targets, startedAt: now });
+          await followPrepare(job.id, req.info, targets);
         } catch (e) {
+          writeSession(projectId, null);
           setError(e);
           setStage("failed");
-        } finally {
           busyRef.current = false;
         }
       })();
     },
-    [onJobLog, t],
+    [followPrepare, projectId, t],
   );
+
+
+  /** アップロードのジョブを最後まで追って、結果を読む（ページを更新したあとも使う） */
+  const followExecute = useCallback(async (jobId: string, targets: UploadBuildTarget[]): Promise<void> => {
+    try {
+      const outcome = await followJob(jobId, onJobLog);
+
+      // **選んだ全プラットフォーム分を読む。** 結果はターゲットごとに
+      // 別ファイルで、backendが実行前に全部消しているので、
+      // 404 = 「このターゲットは結果を書かなかった」が今回の実行について言える
+      const results: UploadTargetOutcome[] = [];
+      for (const buildTarget of targets) {
+        const result = await fetchUploadResult("execute", buildTarget).catch(
+          () => null,
+        );
+        results.push({ buildTarget, result });
+      }
+      setExecuted(results);
+      writeSession(projectId, null);
+
+      // 最初に失敗したものを失敗として出す（それ以降は実行されていない）
+      const failed = results.find((r) => !r.result?.ok);
+      if (failed) {
+        setFailure({
+          phase: "execute",
+          result: failed.result,
+          reason:
+            failed.result?.error ??
+            describeReason(outcome.reason, t) ??
+            t("upload.failed"),
+          buildTarget: failed.buildTarget,
+        });
+        setStage("failed");
+        return;
+      }
+
+      setStage("succeeded");
+    } catch (e) {
+      // ★控えは消さない。追えなくなっただけで、VRChat 側には上がっているかもしれない
+      //   （開き直せばまた追える）
+      setError(e);
+      setStage("failed");
+    } finally {
+      busyRef.current = false;
+    }
+  }, [onJobLog, t, projectId]);
 
   const agreeAndExecute = useCallback(() => {
     // 「confirming である」＝確認ダイアログが出ていて、ユーザーがそこで
@@ -449,10 +543,23 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
 
     void (async () => {
       setStage("executing");
-      setProgress(null);
       setFailure(null);
       setError(null);
-      currentTargetRef.current = null;
+      const now = Date.now();
+      const capture = !info?.thumbnailPath && !info?.keepThumbnail;
+      setPhase("execute");
+      setJobLines([]);
+      setStartedAt(now);
+      setThumbnail({ capturing: capture, captured: false });
+      const session = {
+        phase: "execute" as const,
+        prepared: target,
+        info: info ?? {},
+        buildTargets: targets,
+        thumbnail: capture,
+        startedAt: now,
+      };
+      writeSession(projectId, { ...session, jobId: null });
       setNotice(
         overwrite
           ? t("upload.notice.overwrite", {
@@ -467,9 +574,10 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         // ★サムネイルが「Scene の絵」なら、上げる直前に今の視点で撮り直す。最後に撮った絵を
         //   そのまま使っていたので、撮り直さずにシーンを変えたあと（API や Claude での変更など）は
         //   古い絵が上がった（ギズモの試しで傾けた Plum がサムネイルになった）
-        if (!info?.thumbnailPath && !info?.keepThumbnail) {
+        if (capture) {
           const shot = await submitScreenshotJob(target.scenePath || undefined, previewPose ?? undefined);
           await awaitJobDone(shot.id, "upload.thumbnail_capture_failed");
+          setThumbnail({ capturing: false, captured: true });
         }
 
         // 対象はprepareの結果をそのまま使う（自動選択でもtargetIdは必ず埋まっている）。
@@ -485,45 +593,16 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
           info: info ?? undefined,
         });
 
-        const outcome = await followJob(job.id, onJobLog);
-
-        // **選んだ全プラットフォーム分を読む。** 結果はターゲットごとに
-        // 別ファイルで、backendが実行前に全部消しているので、
-        // 404 = 「このターゲットは結果を書かなかった」が今回の実行について言える
-        const results: UploadTargetOutcome[] = [];
-        for (const buildTarget of targets) {
-          const result = await fetchUploadResult("execute", buildTarget).catch(
-            () => null,
-          );
-          results.push({ buildTarget, result });
-        }
-        setExecuted(results);
-
-        // 最初に失敗したものを失敗として出す（それ以降は実行されていない）
-        const failed = results.find((r) => !r.result?.ok);
-        if (failed) {
-          setFailure({
-            phase: "execute",
-            result: failed.result,
-            reason:
-              failed.result?.error ??
-              describeReason(outcome.reason, t) ??
-              t("upload.failed"),
-            buildTarget: failed.buildTarget,
-          });
-          setStage("failed");
-          return;
-        }
-
-        setStage("succeeded");
+        writeSession(projectId, { ...session, jobId: job.id });
+        await followExecute(job.id, targets);
       } catch (e) {
+        writeSession(projectId, null);
         setError(e);
         setStage("failed");
-      } finally {
         busyRef.current = false;
       }
     })();
-  }, [stage, prepared, info, buildTargets, onJobLog, t, previewPose]);
+  }, [stage, prepared, info, buildTargets, t, previewPose, projectId, followExecute]);
 
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。
@@ -534,7 +613,8 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     // 残っている prepared が勝手にアップロードに使われることはない
     setStage("idle");
     setNotice(t("upload.notice.cancelled"));
-  }, [t]);
+    writeSession(projectId, null);
+  }, [t, projectId]);
 
   const reset = useCallback(() => {
     if (busyRef.current) return;
@@ -542,10 +622,83 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     setPrepared(null);
     setExecuted([]);
     setFailure(null);
-    setProgress(null);
     setError(null);
     setNotice(null);
-  }, []);
+    setPhase(null);
+    setJobLines([]);
+    setStartedAt(null);
+    writeSession(projectId, null);
+  }, [projectId]);
+
+  // ★開き直したら、控えてあった下調べ・アップロードを追い直す（ページの更新・別のタブで開いた直後）
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (resumedRef.current) return;
+    resumedRef.current = true;
+    const session = readSession(projectId);
+    if (!session) return;
+    busyRef.current = true;
+    void (async () => {
+      try {
+        if (session.phase === "confirming") {
+          // 下調べは済んでいて、同意を待っていた。古すぎる結果では出さない（送り先が変わっているかもしれない）
+          if (Date.now() - session.savedAt > CONFIRMING_TTL_MS) {
+            writeSession(projectId, null);
+            return;
+          }
+          setInfo(session.info);
+          setBuildTargets(session.buildTargets);
+          setPrepared(session.prepared);
+          setStage("confirming");
+          return;
+        }
+        if (session.phase === "execute" && session.jobId === null) {
+          // サムネイルを撮っている途中で離れた。アップロードはまだ始まっていないので、確認ダイアログに戻す
+          // （同意はもう一度本人に押してもらう）
+          setInfo(session.info);
+          setBuildTargets(session.buildTargets);
+          setPrepared(session.prepared);
+          setStage("confirming");
+          writeSession(projectId, { phase: "confirming", prepared: session.prepared, info: session.info, buildTargets: session.buildTargets, savedAt: Date.now() });
+          return;
+        }
+        const jobId = session.jobId;
+        if (jobId === null || !(await jobExists(jobId))) {
+          writeSession(projectId, null);
+          return;
+        }
+        setInfo(session.info);
+        setBuildTargets(session.buildTargets);
+        setStartedAt(session.startedAt);
+        setJobLines([]);
+        if (session.phase === "prepare") {
+          setPhase("prepare");
+          setStage("preparing");
+          setNotice(t("upload.notice.preparing"));
+          await followPrepare(jobId, session.info, session.buildTargets);
+        } else {
+          setPhase("execute");
+          setPrepared(session.prepared);
+          setThumbnail({ capturing: false, captured: session.thumbnail });
+          setStage("executing");
+          await followExecute(jobId, session.buildTargets);
+        }
+      } finally {
+        busyRef.current = false;
+      }
+    })();
+  }, [projectId, t, followPrepare, followExecute]);
+
+  const steps = useMemo<UploadStepGroup[]>(() => {
+    if (phase === "prepare") return prepareSteps(jobLines, stage !== "preparing");
+    if (phase === "execute")
+      return executeSteps(jobLines, buildTargets, {
+        capturingThumbnail: thumbnail.capturing,
+        thumbnailCaptured: thumbnail.captured,
+        finished: stage !== "executing",
+      });
+    return [];
+  }, [phase, jobLines, buildTargets, thumbnail, stage]);
 
   return (
     <UploadContext.Provider
@@ -558,9 +711,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
         buildTargets,
         executed,
         failure,
-        progress,
         notice,
         error,
+        steps,
+        stepsPhase: phase,
+        startedAt,
         prepare,
         agreeAndExecute,
         cancel,

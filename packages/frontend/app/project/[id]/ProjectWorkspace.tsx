@@ -117,7 +117,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       <AutoPreviewProvider>
         {/* アップロードの状態はパネルの外に置く。executeは3分近くかかり、
             dockviewのタブを切り替えるとパネルはアンマウントされるため */}
-        <UploadProvider>
+        <UploadProvider projectId={projectId}>
           {/* 履歴の「取り直しの合図」もパネルの外に置く（履歴タブを開いていない
               間に操作しても、開いたときには最新が出るように） */}
           <HistoryProvider>

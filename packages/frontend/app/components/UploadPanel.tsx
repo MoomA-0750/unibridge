@@ -34,6 +34,7 @@ import { UploadErrorNotice } from "./UploadErrorNotice";
 import { UploadBlueprint } from "./UploadBlueprint";
 import { UploadChecks } from "./UploadChecks";
 import { UploadInfoOnly } from "./UploadInfoOnly";
+import { UploadSteps } from "./UploadSteps";
 import { useHierarchy } from "../context/HierarchyContext";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
@@ -181,8 +182,10 @@ export function UploadPanel() {
     prepared,
     prepare,
     notice,
-    progress,
     executed,
+    steps,
+    stepsPhase,
+    startedAt,
     failure,
     error,
     reset,
@@ -793,33 +796,16 @@ export function UploadPanel() {
         <UploadErrorNotice failure={failure} onReprepare={startPrepare} />
       ) : null}
 
-      {stage === "executing" && (
-        <div className={styles.uploadProgress}>
-          <div
-            className={
-              progress?.percent == null
-                ? `${styles.uploadProgressBar} ${styles.uploadProgressIndeterminate}`
-                : styles.uploadProgressBar
-            }
-            style={{ width: progress?.percent == null ? "100%" : `${progress.percent}%` }}
-          />
-          <span>
-            {/* 2つ選んでいるときは、どちらを処理しているのかが分からないと
-                「同じ画面のまま止まっている」ように見える */}
-            {progress?.buildTarget && selectedTargets.length > 1
-              ? `[${UPLOAD_BUILD_TARGET_LABEL[progress.buildTarget]}] `
-              : ""}
-            {progress == null
-              ? t("upload.starting_unity")
-              : progress.kind === "build"
-                ? t("upload.building", { status: progress.status })
-                : t("upload.uploading", {
-                    percent: progress.percent ?? 0,
-                    status: progress.status,
-                  })}
-          </span>
-        </div>
-      )}
+      {/* 下調べ・アップロードの段階。失敗したときも、どこで止まったかが分かるように残す */}
+      {steps.length > 0 && stepsPhase && (stage === "preparing" || stage === "executing" || stage === "failed") ? (
+        <UploadSteps
+          groups={steps}
+          phase={stepsPhase}
+          running={stage === "preparing" || stage === "executing"}
+          failed={stage === "failed"}
+          startedAt={startedAt}
+        />
+      ) : null}
 
       {/*
         ログ行はログパネルへ寄せた。ここに残すのは
