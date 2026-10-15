@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { StringDecoder } from "string_decoder";
 import { config } from "../config.js";
+import { wrapForHiddenDesktop } from "./windows-hidden.js";
 import { reportLog, type OnLog } from "../logs/bus.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
 import { describeSyncResult, syncEditorScripts } from "../projects/editor-scripts.js";
@@ -516,7 +517,7 @@ async function runUnitySpawn(
     ...(options.selfExits ? [] : ["-quit"]),
   ];
 
-  // Linux のみ Xvfb でラップ（Windows は不要）。
+  // Linux は Xvfb でラップする。Windows の窓ありは見えないデスクトップで起動する（`windows-hidden.ts`）。
   // -a (--auto-servernum) 無しだとディスプレイ番号99固定になり、前回起動が
   // 異常終了してロックが残っていた場合などに「Server is already active for
   // display 99」で起動自体が失敗する。空いている番号を自動選択させる。
@@ -531,7 +532,7 @@ async function runUnitySpawn(
             ? ["-a", "-s", "-screen 0 1920x1080x24", config.unityEditorPath, ...args]
             : ["-a", config.unityEditorPath, ...args],
         ]
-      : [config.unityEditorPath, args];
+      : (gui ? wrapForHiddenDesktop(config.unityEditorPath, args) : null) ?? [config.unityEditorPath, args];
 
   onLog?.(`[Unity] spawn: ${cmd} ${cmdArgs.join(" ")}`);
 

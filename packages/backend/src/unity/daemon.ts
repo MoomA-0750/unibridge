@@ -7,6 +7,7 @@ import net from "net";
 import os from "os";
 import path from "path";
 import { config } from "../config.js";
+import { wrapForHiddenDesktop } from "./windows-hidden.js";
 import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
 import { snapshotBeforeGuiLaunch } from "./gui-writes.js";
 import { EDITOR_SCRIPTS, destPath } from "../projects/editor-scripts.js";
@@ -952,7 +953,9 @@ async function launch(
           ? ["-a", "-s", "-screen 0 1920x1080x24", config.unityEditorPath, ...args]
           : ["-a", config.unityEditorPath, ...args],
       ]
-    : [config.unityEditorPath, args];
+    : // Windows の窓ありは見えないデスクトップで起動する（`windows-hidden.ts`。主窓を隠すだけでは
+      // ツールの窓・浮かせた窓・進捗の窓が本人の画面に出ていた）
+      (gui ? wrapForHiddenDesktop(config.unityEditorPath, args) : null) ?? [config.unityEditorPath, args];
 
   onLog?.(`[UnityDaemon] 起動します: ${cmd} ${cmdArgs.join(" ")}`);
   reportLog("unity", `[UnityDaemon] 起動します (port=${port}, project=${projectPath})`);

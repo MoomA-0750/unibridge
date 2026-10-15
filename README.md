@@ -152,9 +152,10 @@ unibridgeはRedisをジョブキューにしか使わないので、その4行�
 - **ブラウザ**: Chrome か Edge を自動で探します（`BROWSER_EXECUTABLE` で指定も可）
 - **Unity**: 既定の場所は `C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Unity.exe`。
   違う場合は `UNITY_EDITOR_PATH` を指定します
-- **GUI モードの Unity**: 主窓は画面に出しません。ただし、ツールが自分で開く窓（NDMF Console など）と、
-  浮かせて開いた窓は画面に出ます。GUI モードで Unity が確認のダイアログを出すと、それも画面に出て、
-  答えるまで Unity が止まります
+- **GUI モードの Unity とアップロードの Unity**: 見えない別のデスクトップで起動するので、起動画面・進捗の窓・
+  ツールの窓（NDMF Console など）も画面に出ません。確認のダイアログは unibridge の画面に出ます。
+  起動に PowerShell（Windows に最初から入っているもの）を使います。前の動き（主窓だけ隠す）に戻すには
+  `UNITY_WINDOWS_HIDDEN_DESKTOP=0` を指定します
 - 表示倍率（150% など）はそのままで動きます
 </details>
 

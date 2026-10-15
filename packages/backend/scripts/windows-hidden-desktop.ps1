@@ -1,0 +1,123 @@
+﻿# Unity を Windows の見えないデスクトップで起動する（Linux の xvfb-run の代わり）。
+# ★BOM 付きの UTF-8 で保存する。Windows PowerShell 5.1 は BOM の無いファイルを ANSI として読み、
+#   日本語の注釈が化けて中の C# が壊れた
+#
+# 使い方: powershell -NoProfile -ExecutionPolicy Bypass -File windows-hidden-desktop.ps1 <exe> [引数...]
+#
+# ★窓ありの Unity（アップロードなど）は、主窓を隠しても起動画面・進捗の窓・ツールの窓
+#   （NDMF Console など）が本人の画面に出ていた。別のデスクトップに作った窓は、そのデスクトップに
+#   切り替えない限りどこにも映らない。子のプロセス（シェーダーのコンパイラ等）も同じデスクトップに入る。
+# - 標準入出力はこのスクリプトのものをそのまま渡す（backend は今までどおり読める）
+# - このスクリプトが止められたら Unity も止まる（ジョブオブジェクトの KILL_ON_JOB_CLOSE）
+# - 終了コードは Unity のものを返す
+
+# ★param() で受けない。受けると "-batchmode" のような Unity の引数を PowerShell が自分の引数として読もうとする
+if ($args.Count -lt 1) { Write-Error "usage: windows-hidden-desktop.ps1 <exe> [args...]"; exit 2 }
+$Exe = [string]$args[0]
+$ArgList = @($args | Select-Object -Skip 1 | ForEach-Object { [string]$_ })
+
+$ErrorActionPreference = "Stop"
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class UnibridgeHiddenDesktop {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct STARTUPINFO {
+    public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+    public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+    public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct JOBOBJECT_BASIC_LIMIT_INFORMATION {
+    public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public int LimitFlags;
+    public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize; public int ActiveProcessLimit;
+    public UIntPtr Affinity; public int PriorityClass, SchedulingClass;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct IO_COUNTERS { public ulong a, b, c, d, e, f; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+    public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation; public IO_COUNTERS IoInfo;
+    public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+  }
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr devmode, int flags, uint access, IntPtr sa);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CreateProcess(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags,
+    IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr GetStdHandle(int n);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr a, string n);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool SetInformationJobObject(IntPtr job, int cls, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, int len);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
+
+  const uint GENERIC_ALL = 0x10000000;
+  const uint CREATE_SUSPENDED = 0x4;
+  const uint CREATE_UNICODE_ENVIRONMENT = 0x400;
+  const int STARTF_USESTDHANDLES = 0x100;
+  const int JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+
+  // 引数をコマンドラインの1語にする（Windows の CommandLineToArgvW と同じ規則で囲む）
+  static string Quote(string a) {
+    if (a.Length > 0 && a.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return a;
+    var sb = new StringBuilder("\"");
+    int bs = 0;
+    foreach (char ch in a) {
+      if (ch == '\\') { bs++; continue; }
+      if (ch == '"') { sb.Append('\\', bs * 2 + 1); sb.Append('"'); bs = 0; continue; }
+      sb.Append('\\', bs); bs = 0; sb.Append(ch);
+    }
+    sb.Append('\\', bs * 2); sb.Append('"');
+    return sb.ToString();
+  }
+
+  public static int Run(string desktop, string exe, string[] args) {
+    // 同じ名前のデスクトップがあれば開き直す（CreateDesktop は既存なら開く）
+    IntPtr hDesk = CreateDesktop(desktop, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
+    if (hDesk == IntPtr.Zero) throw new Exception("CreateDesktop failed: " + Marshal.GetLastWin32Error());
+
+    var cmd = new StringBuilder(Quote(exe));
+    foreach (var a in args) { cmd.Append(' '); cmd.Append(Quote(a)); }
+
+    var si = new STARTUPINFO();
+    si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+    si.lpDesktop = desktop;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(-10);
+    si.hStdOutput = GetStdHandle(-11);
+    si.hStdError = GetStdHandle(-12);
+
+    PROCESS_INFORMATION pi;
+    if (!CreateProcess(null, cmd, IntPtr.Zero, IntPtr.Zero, true, CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+        IntPtr.Zero, null, ref si, out pi))
+      throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
+
+    // このスクリプトが止められたら、Unity とその子も一緒に止める
+    IntPtr job = CreateJobObject(IntPtr.Zero, null);
+    var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)));
+    AssignProcessToJobObject(job, pi.hProcess);
+    ResumeThread(pi.hThread);
+
+    WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+    uint code;
+    GetExitCodeProcess(pi.hProcess, out code);
+    GC.KeepAlive(hDesk);
+    GC.KeepAlive(job);
+    return (int)code;
+  }
+}
+"@
+
+$code = [UnibridgeHiddenDesktop]::Run("unibridge-hidden", $Exe, $ArgList)
+exit $code
