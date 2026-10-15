@@ -22,7 +22,7 @@ function runUnityJob(...args: Parameters<typeof runUnityJobRaw>): ReturnType<typ
 }
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { runUploadExecute, runUploadFix, runUploadCheck, updateAvatarInfoOnly,
-  listMyAvatars, runUploadPrepare } from "../unity/upload.js";
+  listMyAvatars, resultPathFor, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
 import { getCurrentProject, requireCurrentProjectPath } from "../projects/manager.js";
 import { writeNewScript } from "../files/new-script.js";
@@ -855,6 +855,12 @@ export function startWorker() {
           }
 
           case "upload-update-info": {
+            // サムネイルを今の視点で撮り直すなら、まずここで撮る（アップロードと同じ。同意してすぐジョブができる）
+            if (job.data.usePreviewThumbnail && job.data.captureThumbnail && !job.data.info.thumbnailPath) {
+              await onLog(UPLOAD_THUMBNAIL_START_LINE);
+              await captureScreenshot({ scenePath: job.data.scenePath, pose: job.data.thumbnailPose }, onLog);
+              await onLog(UPLOAD_THUMBNAIL_DONE_LINE);
+            }
             const outcome = await updateAvatarInfoOnly(
               job.data.avatarId,
               job.data.info,
@@ -906,6 +912,15 @@ export function startWorker() {
                   ? `The automatic fix failed: ${outcome.logExcerpt}`
                   : "The automatic fix failed (Unity returned no result)"
               );
+            }
+            // ★直したあとの結果は検査し直したもの。「前回の検査」としても控える。画面は開いたときに
+            //   前回の検査を読むので、直したあとに更新すると、直す前の結果と直した問題が出たままだった
+            if (outcome.result.report?.ran) {
+              try {
+                fs.copyFileSync(resultPathFor("fix"), resultPathFor("check"));
+              } catch {
+                // 控えられなくても直したことは変わらない
+              }
             }
             returnValue = outcome.result;
             break;

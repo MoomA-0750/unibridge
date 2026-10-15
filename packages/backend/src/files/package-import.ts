@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { apiError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
+import { listRunningJobs } from "../jobs/running.js";
 import crypto from "crypto";
 import { extractUnityPackagesFromZip, removeExtractedPackage, zipExtractRoot } from "./zip-packages.js";
 import { filterUnityPackage, listUnityPackage } from "./unitypackage.js";
@@ -12,7 +13,12 @@ import { filterUnityPackage, listUnityPackage } from "./unitypackage.js";
 // 取り込みは開いているプロジェクトの Unity に対して行う
 // ---------------------------------------------------------------------------
 
-export type QueuedImport = { id: string; jobs: { id: string; name: string }[] };
+export type QueuedImport = {
+  id: string;
+  jobs: { id: string; name: string }[];
+  /** 同じ包みの取り込みが既に走っていて、それを返した */
+  existing?: boolean;
+};
 
 /**
  * 取り込むものの選び方。キーは包みの番号（.unitypackage は "0"、zip は中の .unitypackage の順）、
@@ -61,6 +67,17 @@ export async function queuePackageImport(
     return { status: 404, body: apiError("package_not_found", { path: shownPath }) };
   }
 
+  // ★同じ包み（zip）の取り込みが走っていれば、新しく積まずにそれを返す。ページを更新すると画面は
+  //   取り込み中を忘れて押せてしまい、同じ包みが重ねて取り込まれた
+  const running = (await listRunningJobs(["package-import"])).filter((j) => j.runKey === abs);
+  if (running.length > 0) {
+    return {
+      id: running[0].id,
+      jobs: running.map((j) => ({ id: j.id, name: String(j.data.packageName ?? path.basename(abs)) })),
+      existing: true,
+    };
+  }
+
   // zip は中の .unitypackage を取り出し、**zip の中の順に**1つずつ積む
   // （ジョブは直列なので、積んだ順に取り込まれる）
   let packages: { name: string; path: string }[];
@@ -97,6 +114,10 @@ export async function queuePackageImport(
     const job = await unityQueue.add("package-import", {
       name: "package-import" as never,
       packagePath: p.path,
+      // 画面が追い直すときの目印と表示名（`jobs/running.ts`）
+      runKey: abs,
+      packageName: p.name,
+      sourcePath: shownPath,
     } as never);
     jobs.push({ id: String(job.id), name: p.name });
   }

@@ -15,6 +15,7 @@ import {
   AutoPreviewProvider,
   useAutoPreview,
 } from "../../context/AutoPreviewContext";
+import { ResumeRunningImports } from "../../components/ResumeRunningImports";
 import { UploadProvider } from "../../context/UploadContext";
 import { HistoryProvider } from "../../context/HistoryContext";
 import { HierarchyProvider } from "../../context/HierarchyContext";
@@ -118,6 +119,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         {/* アップロードの状態はパネルの外に置く。executeは3分近くかかり、
             dockviewのタブを切り替えるとパネルはアンマウントされるため */}
         <UploadProvider projectId={projectId}>
+          {/* ページを更新する前に始めた取り込みが走っていれば、終わるまで追って知らせる */}
+          <ResumeRunningImports />
           {/* 履歴の「取り直しの合図」もパネルの外に置く（履歴タブを開いていない
               間に操作しても、開いたときには最新が出るように） */}
           <HistoryProvider>

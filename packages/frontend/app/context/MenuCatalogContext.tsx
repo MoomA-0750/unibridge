@@ -13,6 +13,7 @@ import {
   fetchMenuRunResult,
   submitMenuItemsJob,
   submitMenuRunJob,
+  findRunningJob,
 } from "@/lib/api";
 import { UiError } from "@/lib/i18n";
 import { awaitJobDone } from "@/lib/jobs";
@@ -113,33 +114,18 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
     }
   };
 
-  const runItem = async (entry: MenuItemEntry) => {
-    if (running) return;
-
-    // 未保存の編集を黙って捨てない。メニューはシーンを作り替えることがある
-    if (pendingEdits.size > 0) {
-      setRunError(new UiError("menus.blocked_unsaved"));
-      return;
-    }
-
-    setRunning(entry.path);
-    setRunError(null);
-    setResult(null);
+  /** メニューの実行のジョブを最後まで追って、結果を出す（ページを更新したあとの追い直しにも使う） */
+  const followRun = async (jobId: string, path: string) => {
+    setRunning(path);
     try {
-      const job = await submitMenuRunJob(
-        entry.path,
-        entry.method,
-        selectedId ?? undefined,
-        scenePath
-      );
-      await awaitJobDone(job.id, "menus.job_failed");
+      await awaitJobDone(jobId, "menus.job_failed");
       const runResult = await fetchMenuRunResult();
       // ★**自分のジョブの結果か確かめてから出す**（F44-2b）。
       //   結果ファイルは1本しか無く、消しているのはワーカーの中だけなので、
       //   ワーカーに届かなかった実行の後には前回のものが残っている。
       //   いまの経路（ジョブの完了を待ってから読む）では起きないが、
       //   **失敗時にも読むようにした瞬間に黙って壊れる**ので、ここで止める
-      if (runResult.jobId !== job.id) {
+      if (runResult.jobId !== jobId) {
         setRunError(new UiError("menus.result_not_mine"));
         return;
       }
@@ -170,6 +156,52 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
       setRunning(null);
     }
   };
+
+  const runItem = async (entry: MenuItemEntry) => {
+    if (running) return;
+
+    // 未保存の編集を黙って捨てない。メニューはシーンを作り替えることがある
+    if (pendingEdits.size > 0) {
+      setRunError(new UiError("menus.blocked_unsaved"));
+      return;
+    }
+
+    setRunning(entry.path);
+    setRunError(null);
+    setResult(null);
+    let jobId: string;
+    try {
+      const job = await submitMenuRunJob(
+        entry.path,
+        entry.method,
+        selectedId ?? undefined,
+        scenePath
+      );
+      jobId = job.id;
+    } catch (e) {
+      setRunError(e);
+      setRunning(null);
+      return;
+    }
+    await followRun(jobId, entry.path);
+  };
+
+  // ★開いたとき、ページを更新する前に始めたメニューの実行が走っていれば、その続きを出す
+  //   （「実行中」を忘れてまた押せ、同じメニューが二重に走っていた。backend も同じものは積まない）
+  const followRunRef = useRef(followRun);
+  useEffect(() => {
+    followRunRef.current = followRun;
+  });
+  useEffect(() => {
+    let alive = true;
+    void findRunningJob("menu-run").then((job) => {
+      if (!alive || !job) return;
+      void followRunRef.current(job.id, String(job.data.menuPath ?? job.runKey));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // ★開いたら一覧を出す（「Build the list」を押させていた）。作ってあれば読むだけ、
   //   無ければ作る。選んだ物が変わったら、少し待って作り直す（以前は赤い枠で作り直しを求めた）。

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { submitScreenshotJob, submitUploadUpdateInfo, type MyAvatar } from "@/lib/api";
-import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
+import { useEffect, useRef, useState } from "react";
+import { findRunningJob, submitUploadUpdateInfo, type MyAvatar } from "@/lib/api";
+import { awaitJobResult } from "@/lib/jobs";
 import type { PreviewPose, UploadInfo, UploadResult } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -60,11 +60,9 @@ export function UploadInfoOnly({
     setRunning(true);
     setError(null);
     onUpdated(null);
+    let jobId: string;
     try {
-      if (thumbnailMode === "preview") {
-        const shot = await submitScreenshotJob(scenePath || undefined, previewPose ?? undefined);
-        await awaitJobDone(shot.id, "upload.thumbnail_capture_failed");
-      }
+      // ★撮り直しは更新のジョブの中で行う（別のジョブで先に撮ると、その間に更新したとき追うものが無かった）
       const job = await submitUploadUpdateInfo({
         avatarId: blueprintId,
         info: {
@@ -75,8 +73,24 @@ export function UploadInfoOnly({
           thumbnailPath: thumbnailMode === "custom" ? info.thumbnailPath : undefined,
         },
         usePreviewThumbnail: thumbnailMode === "preview",
+        ...(thumbnailMode === "preview"
+          ? { captureThumbnail: true, thumbnailPose: previewPose ?? undefined, scenePath: scenePath || undefined }
+          : {}),
       });
-      const r = await awaitJobResult<UploadResult>(job.id, "upload.info_only.failed");
+      jobId = job.id;
+    } catch (e) {
+      setError(e);
+      setRunning(false);
+      return;
+    }
+    await follow(jobId);
+  };
+
+  /** 更新のジョブを最後まで追う（ページを更新したあとの追い直しにも使う） */
+  const follow = async (jobId: string) => {
+    setRunning(true);
+    try {
+      const r = await awaitJobResult<UploadResult>(jobId, "upload.info_only.failed");
       if (r && !r.ok) throw new Error(r.error || t("upload.info_only.failed"));
       setConfirming(false);
       onUpdated(r);
@@ -86,6 +100,22 @@ export function UploadInfoOnly({
       setRunning(false);
     }
   };
+
+  // ★開いたとき、このアバターの更新が走っていれば、その続きを出す（ページを更新すると「実行中」を忘れて
+  //   また押せた。backend も同じアバターへの更新は二重に積まない）
+  const followRef = useRef(follow);
+  useEffect(() => {
+    followRef.current = follow;
+  });
+  useEffect(() => {
+    let alive = true;
+    void findRunningJob("upload-update-info", blueprintId).then((job) => {
+      if (alive && job) void followRef.current(job.id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [blueprintId]);
 
   const keep = t("upload.info_only.keep");
   return (

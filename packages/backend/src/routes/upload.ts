@@ -4,6 +4,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
 import { previewPoseSchema } from "./jobs.js";
+import { addUnlessRunning } from "../jobs/running.js";
 import { avatarThumbDir, readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity/upload.js";
 import { runUnityJob } from "../unity/process.js";
 import { isDaemonInModal } from "../unity/daemon.js";
@@ -142,8 +143,9 @@ const fixSchema = z.object({
  */
 uploadRouter.post("/fix", zValidator("json", fixSchema), async (c) => {
   const data = c.req.valid("json");
-  const job = await unityQueue.add("upload-fix", { name: "upload-fix", ...data });
-  return c.json({ id: job.id, name: "upload-fix", status: "queued" }, 201);
+  // 直している最中にもう一度押しても（ページを更新して押し直しても）、2回は走らせない
+  const job = await addUnlessRunning({ name: "upload-fix", ...data }, "fix");
+  return c.json({ id: job.id, name: "upload-fix", status: job.existing ? "running" : "queued" }, 201);
 });
 
 /**
@@ -164,12 +166,16 @@ uploadRouter.post(
         thumbnailPath: z.string().min(1).optional(),
       }),
       usePreviewThumbnail: z.boolean().optional(),
+      captureThumbnail: z.boolean().optional(),
+      thumbnailPose: previewPoseSchema.optional(),
+      scenePath: z.string().min(1).optional(),
     }),
   ),
   async (c) => {
     const data = c.req.valid("json");
-    const job = await unityQueue.add("upload-update-info", { name: "upload-update-info", ...data });
-    return c.json({ id: job.id, name: "upload-update-info", status: "queued" }, 201);
+    // 同じアバターへの更新が走っていれば、それを返す（VRChat 側へ二重に送らない）
+    const job = await addUnlessRunning({ name: "upload-update-info", ...data }, data.avatarId);
+    return c.json({ id: job.id, name: "upload-update-info", status: job.existing ? "running" : "queued" }, 201);
   },
 );
 
@@ -179,15 +185,15 @@ uploadRouter.post(
   zValidator("json", fixSchema.omit({ issues: true })),
   async (c) => {
     const data = c.req.valid("json");
-    const job = await unityQueue.add("upload-check", { name: "upload-check", ...data });
-    return c.json({ id: job.id, name: "upload-check", status: "queued" }, 201);
+    const job = await addUnlessRunning({ name: "upload-check", ...data }, "check");
+    return c.json({ id: job.id, name: "upload-check", status: job.existing ? "running" : "queued" }, 201);
   },
 );
 
 /** 自分が上げたアバターの一覧を VRChat から取り直す（数十秒。結果は GET /avatars） */
 uploadRouter.post("/avatars/refresh", async (c) => {
-  const job = await unityQueue.add("upload-list-avatars", { name: "upload-list-avatars" });
-  return c.json({ id: job.id, name: "upload-list-avatars", status: "queued" }, 201);
+  const job = await addUnlessRunning({ name: "upload-list-avatars" }, "list");
+  return c.json({ id: job.id, name: "upload-list-avatars", status: job.existing ? "running" : "queued" }, 201);
 });
 
 /** 直前に取った一覧。まだ取っていなければ 404 */

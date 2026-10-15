@@ -632,6 +632,10 @@ export type UploadUpdateInfoJobData = {
   };
   /** サムネイルに Scene の最後に撮った絵を使う */
   usePreviewThumbnail?: boolean;
+  /** usePreviewThumbnail のとき、送る直前にこのジョブの中で撮り直す（thumbnailPose の視点） */
+  captureThumbnail?: boolean;
+  thumbnailPose?: PreviewPose;
+  scenePath?: string;
 };
 
 /** SDKの検査だけを走らせる（何も変えない） */

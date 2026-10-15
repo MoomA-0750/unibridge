@@ -771,6 +771,31 @@ export function submitUploadPrepare(
  * **`agreed` はユーザーが同意文を読んで承諾した場合にのみ立てる。**
  * プログラムの判断で立ててはいけない（Phase 3の決定事項）。
  */
+/** 走っている（待っている）ジョブのうち、画面が追い直せるもの（`GET /api/jobs/running`） */
+export type RunningJob = {
+  id: string;
+  name: string;
+  state: "active" | "waiting";
+  runKey: string;
+  timestamp: number;
+  data: Record<string, unknown>;
+};
+
+export async function fetchRunningJobs(): Promise<RunningJob[]> {
+  const res = await request<{ items: RunningJob[] }>("/api/jobs/running", { cache: "no-store" });
+  return res.items;
+}
+
+/** 名前（と目印）で、走っているジョブを1つ探す。読めなければ null（いつもどおりの画面にする） */
+export async function findRunningJob(name: string, runKey?: string): Promise<RunningJob | null> {
+  try {
+    const items = await fetchRunningJobs();
+    return items.find((j) => j.name === name && (runKey === undefined || j.runKey === runKey)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function submitUploadExecute(
   body: UploadExecuteRequest,
 ): Promise<SubmitJobResponse> {
@@ -812,6 +837,10 @@ export function submitUploadUpdateInfo(body: {
   avatarId: string;
   info: { name?: string; description?: string; tags?: string[]; releaseStatus?: "private" | "public"; thumbnailPath?: string };
   usePreviewThumbnail?: boolean;
+  /** usePreviewThumbnail のとき、送る直前にジョブの中で今の視点から撮り直す */
+  captureThumbnail?: boolean;
+  thumbnailPose?: PreviewPose;
+  scenePath?: string;
 }): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/upload/update-info", { method: "POST", body: JSON.stringify(body) });
 }

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { fetchUploadResult, submitUploadCheck, submitUploadFix } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { fetchUploadResult, findRunningJob, submitUploadCheck, submitUploadFix } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
 import { notifyUnityContentChanged, onUnityContentChanged } from "@/lib/events";
 import type { UploadCheckItem, UploadResult } from "@/lib/types";
@@ -81,9 +81,22 @@ export function UploadChecks({
     setRunning("check");
     setError(null);
     setFixedCount(null);
+    let jobId: string;
     try {
-      const job = await submitUploadCheck({ targetId, scenePath: scenePath || undefined });
-      const r = await awaitJobResult<UploadResult>(job.id, "upload.checks.failed");
+      jobId = (await submitUploadCheck({ targetId, scenePath: scenePath || undefined })).id;
+    } catch (e) {
+      setError(e);
+      setRunning(null);
+      return;
+    }
+    await followCheck(jobId);
+  };
+
+  /** 検査のジョブを最後まで追う（ページを更新したあとの追い直しにも使う） */
+  const followCheck = async (jobId: string) => {
+    setRunning("check");
+    try {
+      const r = await awaitJobResult<UploadResult>(jobId, "upload.checks.failed");
       if (r) setResult(r);
       setStale(false);
     } catch (e) {
@@ -97,9 +110,22 @@ export function UploadChecks({
     if (!targetId) return;
     setRunning("fix");
     setError(null);
+    let jobId: string;
     try {
-      const job = await submitUploadFix({ targetId, scenePath: scenePath || undefined, issues: texts });
-      const r = await awaitJobResult<UploadResult>(job.id, "upload.fix.job_failed");
+      jobId = (await submitUploadFix({ targetId, scenePath: scenePath || undefined, issues: texts })).id;
+    } catch (e) {
+      setError(e);
+      setRunning(null);
+      return;
+    }
+    await followFix(jobId);
+  };
+
+  /** 自動修正のジョブを最後まで追う（ページを更新したあとの追い直しにも使う） */
+  const followFix = async (jobId: string) => {
+    setRunning("fix");
+    try {
+      const r = await awaitJobResult<UploadResult>(jobId, "upload.fix.job_failed");
       if (r) setResult(r);
       setFixedCount(r?.fixedIssues?.length ?? 0);
       // 他のパネルに変わったことを知らせる。返ってきた結果は直したあとに検査し直したものなので、
@@ -113,6 +139,29 @@ export function UploadChecks({
       setRunning(null);
     }
   };
+
+  // ★開いたとき、検査・自動修正が走っていれば、その続きを出す（ページを更新すると「実行中」を忘れて
+  //   また押せた。backend も同じものは二重に積まない）
+  const followRef = useRef({ followCheck, followFix });
+  useEffect(() => {
+    followRef.current = { followCheck, followFix };
+  });
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const fixing = await findRunningJob("upload-fix");
+      if (!alive) return;
+      if (fixing) {
+        void followRef.current.followFix(fixing.id);
+        return;
+      }
+      const checking = await findRunningJob("upload-check");
+      if (alive && checking) void followRef.current.followCheck(checking.id);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const busy = disabled || running !== null || !targetId;
   const errors = report?.items.filter((i) => i.level === "error") ?? [];

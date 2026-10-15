@@ -5,6 +5,7 @@ import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
+import { addUnlessRunning, listRunningJobs } from "../jobs/running.js";
 import { getToolAdapter } from "../tools/adapters.js";
 
 // ---------------------------------------------------------------------------
@@ -342,8 +343,24 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
     }
   }
 
+  // ★やり直すと結果が変わるもの（メニューの実行・レシピ）は、同じものが走っていれば新しく積まずにそれを返す。
+  //   ページを更新すると画面は「実行中」を忘れて押せてしまい、コンポーネントが2つ付く等になった
+  if (data.name === "menu-run" || data.name === "tool-adapter-run") {
+    const runKey = data.name === "menu-run" ? data.menuPath : `${data.adapterId}|${data.targetId}`;
+    const job = await addUnlessRunning(data, runKey);
+    return c.json({ id: job.id, name: data.name, status: job.existing ? "running" : "queued" }, 201);
+  }
+
   const job = await unityQueue.add(data.name, data);
   return c.json({ id: job.id, name: data.name, status: "queued" }, 201);
+});
+
+/**
+ * 走っている（待っている）ジョブのうち、画面が追い直せるもの（`jobs/running.ts`）。
+ * 画面は開いたときにこれを見て、ページを更新する前に始めた作業の続きを出す
+ */
+jobsRouter.get("/running", async (c) => {
+  return c.json({ items: await listRunningJobs() });
 });
 
 /** ジョブ一覧（アクティブ + 待機中 + 最近完了した件） */

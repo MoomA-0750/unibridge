@@ -12,6 +12,7 @@ import {
   fetchToolAdapterRunResult,
   fetchToolAdapters,
   submitToolAdapterRunJob,
+  findRunningJob,
 } from "@/lib/api";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useHierarchy } from "../context/HierarchyContext";
@@ -411,8 +412,7 @@ export function ToolAdaptersPanel() {
     }
 
     setRunning(entry.id);
-    // catch側からも見たいのでtryの外に出す（投入前に落ちたらnullのまま）
-    let jobId: string | null = null;
+    let jobId: string;
     try {
       const job = await submitToolAdapterRunJob(
         entry.id,
@@ -421,8 +421,20 @@ export function ToolAdaptersPanel() {
         `${entry.name} → ${selectedNode?.name ?? ""}`
       );
       jobId = job.id;
+    } catch (e) {
+      setRunError(e);
+      setRunning(null);
+      return;
+    }
+    await followRun(jobId, entry.id);
+  };
+
+  /** レシピの実行のジョブを最後まで追って結果を出す（ページを更新したあとの追い直しにも使う） */
+  const followRun = async (jobId: string, adapterId: string) => {
+    setRunning(adapterId);
+    try {
       // **やり直しは自動でしない**（べき等ではない）
-      const done = await awaitJobResult<ToolAdapterRunResult>(job.id, "adapters.job_failed");
+      const done = await awaitJobResult<ToolAdapterRunResult>(jobId, "adapters.job_failed");
       if (done) setResult(done);
       await refresh();
     } catch (e) {
@@ -434,7 +446,7 @@ export function ToolAdaptersPanel() {
         // ★**自分のジョブの結果か確かめてから出す。** 確かめないと、
         //   ワーカーに届く前に落ちた実行で**前回の成功**が今回の結果として出る。
         //   「失敗したのに成功が出る」は、黙って何も出さないより悪い
-        if (jobId !== null && fallback.jobId === jobId) {
+        if (fallback.jobId === jobId) {
           setResult(fallback);
           // ★**同じ失敗を2回出さない**（F38-3）。この結果の枠は
           //   「どこまで進んだか」「巻き戻していないこと」「止まった理由」を
@@ -458,6 +470,23 @@ export function ToolAdaptersPanel() {
       }
     }
   };
+
+  // ★開いたとき、ページを更新する前に始めたレシピが走っていれば、その続きを出す
+  //   （「実行中」を忘れてまた押せ、同じレシピが二重に走っていた。backend も同じものは積まない）
+  const followRunRef = useRef(followRun);
+  useEffect(() => {
+    followRunRef.current = followRun;
+  });
+  useEffect(() => {
+    let alive = true;
+    void findRunningJob("tool-adapter-run").then((job) => {
+      if (!alive || !job) return;
+      void followRunRef.current(job.id, String(job.data.adapterId ?? ""));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const q = normalizeForSearch(filter.trim());
   const all = catalog?.adapters ?? [];

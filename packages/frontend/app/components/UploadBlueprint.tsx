@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  findRunningJob,
   fetchBlueprint,
   fetchMyAvatars,
   myAvatarThumbnailUrl,
@@ -101,9 +102,22 @@ export function UploadBlueprint({
   const refreshList = async () => {
     setFetching(true);
     setError(null);
+    let jobId: string;
     try {
-      const job = await submitMyAvatarsRefresh();
-      await awaitJobDone(job.id, "upload.blueprint.list_failed");
+      jobId = (await submitMyAvatarsRefresh()).id;
+    } catch (e) {
+      setError(e);
+      setFetching(false);
+      return;
+    }
+    await followRefresh(jobId);
+  };
+
+  /** 一覧の取り直しを最後まで追う（ページを更新したあとの追い直しにも使う） */
+  const followRefresh = async (jobId: string) => {
+    setFetching(true);
+    try {
+      await awaitJobDone(jobId, "upload.blueprint.list_failed");
       setList(await fetchMyAvatars());
       setListBust(String(Date.now()));
       setOpen(true);
@@ -113,6 +127,21 @@ export function UploadBlueprint({
       setFetching(false);
     }
   };
+
+  // 開いたとき、一覧の取り直しが走っていれば、その続きを出す（ページを更新すると「取得中」を忘れていた）
+  const followRefreshRef = useRef(followRefresh);
+  useEffect(() => {
+    followRefreshRef.current = followRefresh;
+  });
+  useEffect(() => {
+    let alive = true;
+    void findRunningJob("upload-list-avatars").then((job) => {
+      if (alive && job) void followRefreshRef.current(job.id);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   /** blueprintId を書き換える（"" で外す）。操作履歴に残る */
   const writeId = async (id: string) => {
