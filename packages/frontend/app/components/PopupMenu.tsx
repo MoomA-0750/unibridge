@@ -92,6 +92,22 @@ export function PopupMenu({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y]);
 
+  // ★下の階層を開いて横に広がったら、右へはみ出さないよう左へ寄せ直す（縦は中で送るので動かさない）。
+  //   開いたときに1回測るだけだったので、スマホでは広がった分が画面の外へ出た
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const width = el.offsetWidth;
+      setPos((prev) => {
+        const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+        return left === prev.left ? prev : { ...prev, left };
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [x]);
+
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();

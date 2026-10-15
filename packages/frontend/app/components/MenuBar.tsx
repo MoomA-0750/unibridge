@@ -441,10 +441,22 @@ function MenuDropdown({ children }: { children: React.ReactNode }) {
     const el = ref.current;
     const button = el?.parentElement?.querySelector("button");
     if (!el || !button) return;
-    const r = button.getBoundingClientRect();
-    const width = el.offsetWidth;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    setPos({ left, top: r.bottom });
+    const place = () => {
+      const r = button.getBoundingClientRect();
+      const width = el.offsetWidth;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+      setPos((prev) => (prev && prev.left === left && prev.top === r.bottom ? prev : { left, top: r.bottom }));
+    };
+    place();
+    // ★中で下の階層を開くと幅が広がる。開いたときに1回測るだけだったので、スマホでは広がった分が
+    //   画面の右へはみ出した（本人の指摘）。大きさが変わるたび・画面の幅が変わるたびに測り直す
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    window.addEventListener("resize", place);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, []);
   return (
     <div
