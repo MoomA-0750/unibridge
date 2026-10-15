@@ -11,7 +11,8 @@ export type SseEvent = { event: string; data: string };
 
 export async function* streamSSE(
   path: string,
-  init: { method: "POST" | "DELETE"; body?: unknown },
+  /** GET は、ページを更新したあとに操作の記録を流し直すとき（`lib/operations.ts`） */
+  init: { method: "POST" | "DELETE" | "GET"; body?: unknown },
 ): AsyncGenerator<SseEvent> {
   let res: Response;
   try {
@@ -28,6 +29,16 @@ export async function* streamSSE(
 
   if (!res.ok || !res.body) {
     const text = await res.text().catch(() => "");
+    // backend の `{ error, code, params }` なら、コードで訳せるように渡す（同じ操作が走っている等）
+    let parsed: { error?: string; code?: string; params?: Record<string, string | number> } | null = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+    if (parsed?.code) {
+      throw new ApiError(res.status, parsed.error ?? res.statusText, parsed, parsed.code, parsed.params);
+    }
     throw new ApiError(res.status, text || res.statusText, text);
   }
 

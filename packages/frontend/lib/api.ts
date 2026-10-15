@@ -771,6 +771,12 @@ export function submitUploadPrepare(
  * **`agreed` はユーザーが同意文を読んで承諾した場合にのみ立てる。**
  * プログラムの判断で立ててはいけない（Phase 3の決定事項）。
  */
+/** ジョブにしていない長い操作の記録（型と使い方は `lib/operations.ts`） */
+export async function fetchOperationsRaw(kind: string): Promise<unknown[]> {
+  const res = await request<{ items: unknown[] }>(`/api/operations?kind=${encodeURIComponent(kind)}`, { cache: "no-store" });
+  return res.items;
+}
+
 /** 走っている（待っている）ジョブのうち、画面が追い直せるもの（`GET /api/jobs/running`） */
 export type RunningJob = {
   id: string;

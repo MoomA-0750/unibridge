@@ -7,6 +7,7 @@ import { reportLog } from "./logs/bus.js";
 import { browserRouter } from "./routes/browser.js";
 import { migrateLegacyConfigLocations } from "./config-migration.js";
 import { jobsRouter } from "./routes/jobs.js";
+import { operationsRouter } from "./routes/operations.js";
 import { previewRouter } from "./routes/preview.js";
 import { filesRouter } from "./routes/files.js";
 import { gitRouter } from "./routes/git.js";
@@ -81,6 +82,7 @@ app.get("/health", (c) =>
 app.route("/api/projects", projectsRouter);
 app.route("/api/vpm", vpmRouter);
 app.route("/api/jobs", jobsRouter);
+app.route("/api/operations", operationsRouter);
 app.route("/api/preview", previewRouter);
 app.route("/api/files", filesRouter);
 app.route("/api/git", gitRouter);

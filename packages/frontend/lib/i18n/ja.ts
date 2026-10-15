@@ -1636,6 +1636,8 @@ export const ja = {
   "error.menu_run_no_result": "メニュー項目の実行結果がありません",
   "error.editor_window_not_gui":
     "Unityの窓を扱うには、常駐UnityがGUIモードで動いている必要があります（今は {mode} です）",
+  "error.operation_busy": "別の操作（{label}）がまだ動いています。終わってからもう一度押してください",
+  "error.operation_not_found": "その操作の記録はもう残っていません",
   "error.editor_window_unity_busy":
     "Unityが別の処理で塞がっています。終わるまで窓は扱えません",
   "error.editor_windows_not_listed": "窓の一覧がまだ作られていません",

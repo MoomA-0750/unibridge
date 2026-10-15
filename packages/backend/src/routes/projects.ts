@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { apiError, CodedError } from "../api-errors";
 import { streamSSEUnbuffered } from "./sse.js";
+import { operationSSE } from "../operations.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import fs from "fs";
@@ -175,7 +176,8 @@ projectsRouter.post(
   async (c) => {
     const { url, name } = c.req.valid("json");
 
-    return streamSSEUnbuffered(c, async (stream) => {
+    // ★記録つき・1つずつ（`operations.ts`）。ページを更新しても続きが読める
+    return operationSSE(c, "project-create", `clone ${url}`, async (stream) => {
       // SSEにだけ書くと接続が切れた瞬間に消える。集約バスにも同じ行を流す
       pushLog("project", `[Project] git clone ${url}`);
       try {
@@ -220,7 +222,8 @@ projectsRouter.post(
   async (c) => {
     const { name, kind } = c.req.valid("json");
 
-    return streamSSEUnbuffered(c, async (stream) => {
+    // ★記録つき・1つずつ（`operations.ts`）。数分かかり、更新すると進み具合も結果も消えていた
+    return operationSSE(c, "project-create", `create ${name}`, async (stream) => {
       pushLog("project", `[Project] 新規作成 ${name}（${kind}）`);
       try {
         const created = await createProject({ name, kind }, async (line) => {

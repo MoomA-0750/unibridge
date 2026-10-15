@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchVpmStatus } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
+import { findRunningOperation, operationStreamPath } from "@/lib/operations";
 import { notifyPackagesChanged, onPackagesChanged, onRegistriesChanged } from "@/lib/events";
 import type { VpmPackage, VpmProblem, VpmStatusResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
@@ -77,7 +78,7 @@ export function VpmPanel() {
     kind: Exclude<NonNullable<Busy>["kind"], never>,
     packageId: string | undefined,
     path: string,
-    init: { method: "POST" | "DELETE"; body?: unknown },
+    init: { method: "POST" | "DELETE" | "GET"; body?: unknown },
   ) => {
     setBusy({ kind, packageId });
     setFailure(null);
@@ -121,7 +122,20 @@ export function VpmPanel() {
     // vrc-getが無い時は走らせない（前提が無いだけなのに失敗の記録が残る）
     if (autoRefreshed.current || !status || status.vrcgetMissing) return;
     autoRefreshed.current = true;
-    void updateCache(true);
+    void (async () => {
+      // ★ページを更新する前に始めたインストール・削除・更新が走っていれば、その続きを出す
+      //   （作業中を忘れてまた押せ、vrc-get が並んで走っていた。backend も同じ種類は1つずつしか受けない）
+      const op = await findRunningOperation("vpm");
+      if (op) {
+        const [verb, ...rest] = op.label.split(" ");
+        const kind = verb === "remove" ? "remove" : verb === "install" ? "install" : "update-all";
+        // まとめて入れている（"install a, b"）ときは、行を1つに決めない
+        const packageId = op.label.includes(",") ? undefined : rest[0] || undefined;
+        await runOperation(kind, packageId, operationStreamPath(op.id), { method: "GET" });
+        return;
+      }
+      await updateCache(true);
+    })();
     // updateCacheは毎レンダー作り直されるが、ここはrefで1回に絞っているので
     // 依存に入れない（入れると開くたびではなく描画のたびに走る）
     // eslint-disable-next-line react-hooks/exhaustive-deps

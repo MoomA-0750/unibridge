@@ -16,6 +16,8 @@ import type { GitBranch, GitChangedFile } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
+import { streamSSE } from "@/lib/sse";
+import { findRunningOperation, operationStreamPath } from "@/lib/operations";
 import styles from "../ui.module.css";
 
 function statusLabel(
@@ -186,6 +188,41 @@ export function GitPanel() {
       setBusy(null);
     }
   };
+
+  // ★開いたとき、ページを更新する前に始めた Git の操作が走っていれば、終わるまで待って結果を出す
+  //   （作業中を忘れて押し直せ、index.lock で落ちた。backend も Git の操作は1つずつしか受けない）
+  const loadRef = useRef(load);
+  useEffect(() => {
+    loadRef.current = load;
+  });
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const op = await findRunningOperation("git");
+      if (!alive || !op) return;
+      const verb = op.label.split(" ")[0];
+      setBusy(verb === "push" || verb === "pull" || verb === "commit" ? verb : "pull");
+      try {
+        for await (const evt of streamSSE(operationStreamPath(op.id), { method: "GET" })) {
+          if (evt.event !== "done" || !alive) continue;
+          const done = JSON.parse(evt.data) as { success: boolean; error?: string; output?: string; hash?: string };
+          if (!done.success) setError(new Error(done.error ?? ""));
+          else if (done.hash) setLastOutput(t("git.committed", { hash: done.hash }));
+          else if (done.output !== undefined) setLastOutput(done.output);
+        }
+        if (alive) await loadRef.current();
+      } catch (e) {
+        if (alive) setError(e);
+      } finally {
+        if (alive) setBusy(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // 開いたときに1回だけ（t は言語が変わっても追い直さない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className={`${styles.fileBrowser} ${styles.gitPanel}`}>

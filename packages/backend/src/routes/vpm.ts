@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { apiError } from "../api-errors.js";
-import type { SSEStreamingApi } from "hono/streaming";
 import { streamSSEUnbuffered } from "./sse.js";
+import { operationSSE, type OperationStream } from "../operations.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { pushLog, reportLog } from "../logs/bus.js";
@@ -46,7 +46,7 @@ export const vpmRouter = new Hono();
 // ---------------------------------------------------------------------------
 
 /** SSEの1行を集約ログにも流す */
-function sseLog(stream: SSEStreamingApi, line: string): Promise<void> {
+function sseLog(stream: OperationStream, line: string): Promise<void> {
   pushLog("vpm", line);
   if (stream.closed) return Promise.resolve();
   return stream.writeSSE({ event: "log", data: line });
@@ -60,7 +60,7 @@ function sseLog(stream: SSEStreamingApi, line: string): Promise<void> {
  * 失敗の理由は集約ログにも残す
  */
 function sseDone(
-  stream: SSEStreamingApi,
+  stream: OperationStream,
   payload: { success: boolean; error?: string } & Record<string, unknown>
 ): Promise<void> {
   if (!payload.success) {
@@ -432,7 +432,8 @@ vpmRouter.post(
     const projectPath = requireCurrentProjectPath();
     const hasVrcget = await isVrcgetAvailable();
 
-    return streamSSEUnbuffered(c, async (stream) => {
+    // ★操作の記録つき・1つずつ（`operations.ts`）。ページを更新しても続きが読め、二重には走らない
+    return operationSSE(c, "vpm", `install ${packageId}${version ? ` ${version}` : ""}`, async (stream) => {
       await stream.writeSSE({
         event: "start",
         data: JSON.stringify({ packageId, version, engine: "vrc-get" }),
@@ -480,7 +481,7 @@ vpmRouter.post(
     const { packageIds } = c.req.valid("json");
     const projectPath = requireCurrentProjectPath();
 
-    return streamSSEUnbuffered(c, async (stream) => {
+    return operationSSE(c, "vpm", `install ${packageIds.join(", ")}`, async (stream) => {
       pushLog("vpm", `[VPM] まとめてインストール: ${packageIds.join(", ")}`);
 
       const installed: string[] = [];
@@ -558,7 +559,7 @@ vpmRouter.delete("/packages/:id", async (c) => {
   const packageId = c.req.param("id");
   const projectPath = requireCurrentProjectPath();
 
-  return streamSSEUnbuffered(c, async (stream) => {
+  return operationSSE(c, "vpm", `remove ${packageId}`, async (stream) => {
     pushLog("vpm", `[VPM] 削除: ${packageId}`);
     try {
       await withWatcherPaused(projectPath, () =>
@@ -581,7 +582,7 @@ vpmRouter.delete("/packages/:id", async (c) => {
 vpmRouter.post("/update-all", async (c) => {
   const projectPath = requireCurrentProjectPath();
 
-  return streamSSEUnbuffered(c, async (stream) => {
+  return operationSSE(c, "vpm", "update all", async (stream) => {
     pushLog("vpm", "[VPM] すべて更新");
     try {
       const result = await withWatcherPaused(projectPath, () =>

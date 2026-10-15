@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { fetchProjects, setCurrentProject } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
+import { findRunningOperation, operationStreamPath } from "@/lib/operations";
 import { notifyProjectsChanged, onProjectsChanged } from "@/lib/events";
 import type { Project } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
@@ -87,15 +88,24 @@ export function ProjectPanel({
   const create = async () => {
     const name = newName.trim();
     if (!name || busy) return;
+    await followCreate(name, "/api/projects/create", { method: "POST", body: { name, kind: newKind } });
+  };
+
+  /**
+   * 作成の進み具合と結果を受け取る。押したとき（POST）と、ページを更新したあとに記録を
+   * 流し直すとき（GET `/api/operations/:id/stream`）で同じ受け取り方をする
+   */
+  const followCreate = async (
+    name: string,
+    path: string,
+    init: { method: "POST" | "GET"; body?: unknown },
+  ) => {
     setBusy(true);
     setProgress(null);
     setCreateFailure(null);
     setCreateDone(null);
     try {
-      for await (const evt of streamSSE("/api/projects/create", {
-        method: "POST",
-        body: { name, kind: newKind },
-      })) {
+      for await (const evt of streamSSE(path, init)) {
         if (evt.event === "progress") {
           setProgress(evt.data);
         } else if (evt.event === "done") {
@@ -140,6 +150,24 @@ export function ProjectPanel({
       setProgress(null);
     }
   };
+
+  // ★開いたとき、ページを更新する前に始めたプロジェクトの作成が走っていれば、その続きを出す
+  //   （数分かかり、更新すると進み具合も結果も消え、作ったものも選ばれなかった）
+  const followCreateRef = useRef(followCreate);
+  useEffect(() => {
+    followCreateRef.current = followCreate;
+  });
+  useEffect(() => {
+    let alive = true;
+    void findRunningOperation("project-create").then((op) => {
+      if (!alive || !op || !op.label.startsWith("create ")) return;
+      setCreating(true);
+      void followCreateRef.current(op.label.slice("create ".length), operationStreamPath(op.id), { method: "GET" });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const select = async (project: Project) => {
     if (project.id === currentId || switching) return;

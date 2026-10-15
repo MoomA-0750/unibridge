@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { runOperation } from "../operations.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { CodedError } from "../api-errors.js";
@@ -195,10 +196,13 @@ gitRouter.post(
   })),
   async (c) => {
     const { branch, create = false } = c.req.valid("json");
-    pushLog("git", `[git] checkout ${create ? "-b " : ""}${branch}`);
-    await local.localCheckout(branch, create);
-    void stopUnityDaemon("チェックアウトでプロジェクトの内容が変わったため");
-    return c.json({ branch, created: create });
+    // ★Git の操作は記録つき・1つずつ（`operations.ts`）。更新すると作業中を忘れて押し直せ、index.lock で落ちた
+    return runOperation(c, "git", `checkout ${branch}`, async () => {
+      pushLog("git", `[git] checkout ${create ? "-b " : ""}${branch}`);
+      await local.localCheckout(branch, create);
+      void stopUnityDaemon("チェックアウトでプロジェクトの内容が変わったため");
+      return { branch, created: create };
+    });
   }
 );
 
@@ -232,12 +236,14 @@ gitRouter.post(
   })),
   async (c) => {
     const { message, files } = c.req.valid("json");
-    if (files && files.length > 0) {
-      await local.localAdd(files);
-    }
-    const { hash } = await local.localCommit(message);
-    pushLog("git", `[git] commit ${hash}: ${message}`);
-    return c.json({ hash, message });
+    return runOperation(c, "git", "commit", async () => {
+      if (files && files.length > 0) {
+        await local.localAdd(files);
+      }
+      const { hash } = await local.localCommit(message);
+      pushLog("git", `[git] commit ${hash}: ${message}`);
+      return { hash, message };
+    });
   }
 );
 
@@ -253,10 +259,12 @@ gitRouter.post(
   })),
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
-    pushLog("git", `[git] push ${remote}${branch ? ` ${branch}` : ""}`);
-    const output = await local.localPush(remote, branch);
-    pushLog("git", output);
-    return c.json({ output });
+    return runOperation(c, "git", "push", async () => {
+      pushLog("git", `[git] push ${remote}${branch ? ` ${branch}` : ""}`);
+      const output = await local.localPush(remote, branch);
+      pushLog("git", output);
+      return { output };
+    });
   }
 );
 
@@ -272,11 +280,13 @@ gitRouter.post(
   })),
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
-    pushLog("git", `[git] pull ${remote}${branch ? ` ${branch}` : ""}`);
-    const output = await local.localPull(remote, branch);
-    pushLog("git", output);
-    void stopUnityDaemon("git pull でプロジェクトが更新されたため");
-    return c.json({ output });
+    return runOperation(c, "git", "pull", async () => {
+      pushLog("git", `[git] pull ${remote}${branch ? ` ${branch}` : ""}`);
+      const output = await local.localPull(remote, branch);
+      pushLog("git", output);
+      void stopUnityDaemon("git pull でプロジェクトが更新されたため");
+      return { output };
+    });
   }
 );
 

@@ -1582,6 +1582,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.menu_run_no_result": "No menu run result is available",
   "error.editor_window_not_gui":
     "Editor windows need the resident Unity Editor running in GUI mode (it is {mode} now)",
+  "error.operation_busy": "Another operation ({label}) is still running. Try again when it finishes",
+  "error.operation_not_found": "That operation is no longer recorded",
   "error.editor_window_unity_busy":
     "Unity is busy with another operation. Editor windows are unavailable until it finishes",
   "error.editor_windows_not_listed": "The editor window list has not been built yet",

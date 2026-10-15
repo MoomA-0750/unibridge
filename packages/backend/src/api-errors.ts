@@ -100,6 +100,8 @@ export type ApiErrorCode =
   | "vpm_no_registry"
   | "editor_window_not_gui"
   | "editor_window_unity_busy"
+  | "operation_busy"
+  | "operation_not_found"
   | "editor_windows_not_listed"
   | "editor_window_type_required"
   | "editor_window_no_result"
@@ -151,6 +153,9 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // L3。窓はGUIモードの常駐にしか存在しない。params.mode に今のモード
   editor_window_not_gui:
     "Editor windows need the resident Unity Editor to be running in GUI mode (it is {mode} now).",
+  // 同じ種類の操作（VPM・プロジェクトの作成・Git）が走っている。params.label に今の操作
+  operation_busy: "Another operation is still running ({label}). Try again when it finishes.",
+  operation_not_found: "That operation is no longer recorded.",
   editor_window_unity_busy:
     "Unity is busy with an operation that runs in its own editor. Editor windows are unavailable until it finishes.",
   editor_windows_not_listed: "The editor window list has not been built yet.",
