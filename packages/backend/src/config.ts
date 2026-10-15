@@ -1,3 +1,4 @@
+import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -39,6 +40,28 @@ function defaultUnityEditorPath(): string {
     default:
       return "/usr/bin/unity-editor";
   }
+}
+
+/** Chromium 系のブラウザを OS の決まった場所から探す。見つからなければ先頭の候補を返す（起動時に失敗が出る） */
+function defaultBrowserExecutable(): string {
+  const env = process.env;
+  const candidates =
+    os.platform() === "win32"
+      ? [
+          path.join(env.ProgramFiles ?? "C:\\Program Files", "Google\\Chrome\\Application\\chrome.exe"),
+          path.join(env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Google\\Chrome\\Application\\chrome.exe"),
+          path.join(env.LOCALAPPDATA ?? "", "Google\\Chrome\\Application\\chrome.exe"),
+          path.join(env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Microsoft\\Edge\\Application\\msedge.exe"),
+          path.join(env.ProgramFiles ?? "C:\\Program Files", "Microsoft\\Edge\\Application\\msedge.exe"),
+        ]
+      : os.platform() === "darwin"
+        ? [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+          ]
+        : ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
 }
 
 // projectsRoot を先に確定させてサムネイルディレクトリのデフォルト値に使う
@@ -263,8 +286,8 @@ export const config = {
     process.env.BROWSER_DIR ?? path.join(_configDir, "browser")
   ),
 
-  /** 画面の中のブラウザに使う Chromium */
-  browserExecutable: process.env.BROWSER_EXECUTABLE ?? "/usr/bin/chromium",
+  /** 画面の中のブラウザに使う Chromium（Chrome・Edge も可）。指定が無ければ OS の決まった場所から探す */
+  browserExecutable: process.env.BROWSER_EXECUTABLE ?? defaultBrowserExecutable(),
 
   /** スクリーンショットの出力先ディレクトリ */
   screenshotDir: resolveAbsolute(
@@ -318,6 +341,7 @@ export const config = {
 console.log("[Config] UNITY_EDITOR_PATH:", config.unityEditorPath);
 console.log("[Config] PROJECTS_ROOT    :", config.projectsRoot);
 console.log("[Config] CONFIG_DIR       :", config.configDir);
+console.log("[Config] BROWSER          :", config.browserExecutable);
 console.log("[Config] THUMBNAIL_DIR    :", config.thumbnailsDir);
 console.log("[Config] SCREENSHOT_DIR   :", config.screenshotDir);
 console.log("[Config] HISTORY_DIR      :", config.historyDir);

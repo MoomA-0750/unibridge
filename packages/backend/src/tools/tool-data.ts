@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
+import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";
 
 // ---------------------------------------------------------------------------
@@ -34,7 +35,9 @@ function seedDir(): string {
 export function toolDataDir(): string {
   const override = process.env.UNIBRIDGE_TOOL_DATA_DIR;
   if (override) return path.resolve(override);
-  return path.join(os.homedir(), ".unibridge", "tool-data");
+  // 設定の置き場（`UNIBRIDGE_CONFIG_DIR`）に合わせる。前はここだけ `~/.unibridge` 決め打ちで、
+  // 置き場を変えても tool-data だけ元の場所に書かれていた
+  return path.join(config.configDir, "tool-data");
 }
 
 let seeded = false;

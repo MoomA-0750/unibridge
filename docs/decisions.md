@@ -326,3 +326,10 @@
 
 - Windows 機（表示倍率 150%、窓ありモードは OpenGL）で浮いた Inspector を撮ると、630×900 の絵のうち 420×600 だけに中身があり、残りが白かった。
 - `GrabPixels` に渡す範囲は、macOS（Metal・Retina）ではポイントで正しく撮れていた（findings F22-7）。Windows ではピクセルとして扱われていた。macOS 以外はピクセル（ポイント×倍率）で渡すようにし、Windows で Plum の Inspector が全部、正しい向きで撮れることを確かめた。倍率 1 の Linux では値が変わらない。
+
+## 2026-10-15 Windows で立てるための直し（ブラウザの場所・tool-data の置き場・GUI の Unity を隠す）
+
+- Windows 機（tofu）で一通り試して見つかったもの。
+- ブラウザ: 既定値が `/usr/bin/chromium` 決め打ちで、Windows と macOS では指定しないと動かなかった。OS ごとの決まった場所から Chromium・Chrome・Edge を探すようにした。使っている場所は起動ログに出す。
+- tool-data: `UNIBRIDGE_CONFIG_DIR` で置き場を変えても、tool-data だけ `~/.unibridge` に書かれていた。設定の置き場に合わせた（既定の置き場なら今までと同じ場所）。
+- GUI の Unity: Windows には Xvfb の代わりが無く、起動のたびに Unity の主窓が本人の画面の一番手前に出てフォーカスを取っていた。起動時に `windowsHide`（最初の表示を隠す）を付けると、主窓が出なくなった。主窓を隠しても、窓の撮影・Scene の描画は動くことを確かめた。ツールが起動時に自分で開く窓（NDMF Console）と、浮かせて開いた窓はまだ出る。画面の外に置くことも考えたが、まずは主窓だけにした。

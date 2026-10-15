@@ -966,6 +966,9 @@ async function launch(
     // まとめて落とせるようにする。またbackendの終了時に道連れにしない
     // （次回起動時に引き継ぐ）
     detached: isLinux,
+    // Windows の窓ありモードで、Unity の窓を本人の画面に出さない（Linux の Xvfb の代わり）。
+    // 出すと起動のたびに一番手前に来てフォーカスを取っていた
+    windowsHide: true,
   });
 
   if (!proc.pid) throw new CodedError("unity_start_failed");
