@@ -36,6 +36,27 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
   const onLoggedInRef = useRef(onLoggedIn);
   onLoggedInRef.current = onLoggedIn;
 
+  // ★開いた時点でログインが走っていれば、その続きから出す（2段階認証のコードを待っているならコードの欄）。
+  //   常に最初の入力欄から始めていたので、コードを待つ間に更新すると欄が消え、ログインは裏で最大11分
+  //   コードを待ってキューを塞いだまま、もう一度ログインしようとしても断られた
+  useEffect(() => {
+    let alive = true;
+    void fetchVrchatLogin()
+      .then((p) => {
+        if (!alive) return;
+        if (p.jobState === "active" || p.jobState === "waiting" || p.jobState === "delayed") {
+          setProgress(p);
+          setPhase("running");
+        }
+      })
+      .catch(() => {
+        // 読めなければ、いつもどおり入力欄から
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   // 走っている間だけ、進み具合を1秒ごとに見に行く
   useEffect(() => {
     if (phase !== "running") return;
