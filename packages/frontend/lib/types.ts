@@ -415,7 +415,7 @@ export type UnityStatusResponse = {
 };
 
 /** 常駐とは別に起動した Unity の用事。この間は窓が使えないが、エラーではなく状態として見せる */
-export type UnityActivity = "upload" | "vrchat" | "import" | "other";
+export type UnityActivity = "upload" | "check" | "fix" | "vrchat" | "import" | "other";
 
 /**
  * `GET /api/unity/gui-writes`

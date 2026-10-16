@@ -731,14 +731,17 @@ async function runUnitySpawn(
 }
 
 /** 使い捨ての Unity が何をしているか。画面はこれで「Unity は○○中」と出す（エラーにはしない） */
-export type UnityActivity = "upload" | "vrchat" | "import" | "other";
+export type UnityActivity = "upload" | "check" | "fix" | "vrchat" | "import" | "other";
 
 /** 使い捨ての Unity が動いていれば、その用事。動いていなければ null */
 export function spawnedUnityActivity(): UnityActivity | null {
   // 常駐を落としている最中（使い捨てを起こす前）も、もう忙しい
   const m = freshRun ? freshMethod : runningProcess ? runningMethod : null;
   if (m === null) return null;
-  if (/^UnibridgeUpload\.(UploadAvatar|CheckAvatar|FixAvatarIssues)$/.test(m)) return "upload";
+  // ★検査と Auto Fix を「アップロード中」と出していた（アップロードしていないのに）
+  if (m === "UnibridgeUpload.UploadAvatar") return "upload";
+  if (m === "UnibridgeUpload.CheckAvatar") return "check";
+  if (m === "UnibridgeUpload.FixAvatarIssues") return "fix";
   if (m.startsWith("UnibridgeUpload.")) return "vrchat";
   if (/^UnibridgeTools\.(ImportFbx|ImportPackage|RefreshAssets)$/.test(m)) return "import";
   return "other";
