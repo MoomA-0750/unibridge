@@ -118,6 +118,8 @@ class MseSink implements VideoSink {
   private codec = "";
   private seq = 0;
   private dts = 0;
+  /** キーフレームの時刻（秒）。捨てるときの切れ目に使う */
+  private keyTimes: number[] = [];
   private url: string;
 
   constructor(MS: MediaSourceCtor) {
@@ -163,6 +165,7 @@ class MseSink implements VideoSink {
 
   push(data: Uint8Array, key: boolean): void {
     const seg = mediaSegment(++this.seq, this.dts, data, key);
+    if (key) this.keyTimes.push(this.dts / TIMESCALE);
     this.dts += FRAME_DURATION;
     void this.opened.then(() => this.enqueue(seg));
   }
@@ -213,16 +216,26 @@ class MseSink implements VideoSink {
     if (v.paused) void v.play().catch(() => undefined);
   }
 
-  /** 見終わった分を捨てる（溜め続けると上限で追加できなくなる） */
+  /**
+   * 見終わった分を捨てる（溜め続けると上限で追加できなくなる）。
+   *
+   * **キーフレームの手前までしか捨てない。** 途中で切ると、ブラウザはそこから次の
+   * キーフレームまでを（前の絵が無いと解けないので）まとめて捨てる。キーフレームは
+   * 600枚に1枚なので、映している分まで消えて絵が十数秒止まった
+   */
   private trim(sb: SourceBuffer): void {
     const v = this.element;
     const b = sb.buffered;
-    if (b.length && v.currentTime - b.start(0) > 10) {
-      try {
-        sb.remove(0, v.currentTime - 5);
-      } catch {
-        // 次の機会に捨てる
-      }
+    if (!b.length) return;
+    let cut: number | undefined;
+    for (const t of this.keyTimes) if (t <= v.currentTime - 1) cut = t;
+    if (cut === undefined || cut - b.start(0) <= 10) return;
+    try {
+      sb.remove(0, cut);
+      const keep = cut;
+      this.keyTimes = this.keyTimes.filter((t) => t >= keep);
+    } catch {
+      // 次の機会に捨てる
     }
   }
 }
