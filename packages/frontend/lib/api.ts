@@ -1,3 +1,4 @@
+import { markVideoBroken, type VideoSink } from "./video-sink";
 import type {
   CurrentProjectResponse,
   FileEntry,
@@ -498,13 +499,26 @@ export function readFramedStream(
  * 一定を超えると backend は描くのを待つので、**受け取ったら必ず ack を返す**こと。
  *
  * 開けなかった（古い backend で 404 など）場合は例外。呼ぶ側は `fetchPreviewFrame` に戻る
+ *
+ * `sink` を渡すと動画（H.264）で頼む。backend が動画にできれば、絵は sink に流れ、
+ * 返る1枚の `url` は null になる（JPEG のときだけ URL が入る）。途中で JPEG に
+ * 切り替わることもある（backend で符号化に失敗したとき）
  */
 export async function openPreviewStream(
-  opts: { width: number; height: number; quality: number; scenePath?: string; game?: boolean },
+  opts: {
+    width: number;
+    height: number;
+    quality: number;
+    scenePath?: string;
+    game?: boolean;
+    sink?: VideoSink | null;
+  },
   signal: AbortSignal,
 ): Promise<{
   sid: string;
-  next: () => Promise<{ seq: number; pose: PreviewPose | null; url: string; bytes: number } | null>;
+  /** 動画で流れてくるか（hello の時点の形式） */
+  video: boolean;
+  next: () => Promise<{ seq: number; pose: PreviewPose | null; url: string | null; bytes: number } | null>;
 }> {
   const params = new URLSearchParams({
     width: String(opts.width),
@@ -514,6 +528,7 @@ export async function openPreviewStream(
   if (opts.scenePath) params.set("scenePath", opts.scenePath);
   // Game ビュー（シーンのカメラから見た絵）
   if (opts.game) params.set("game", "1");
+  if (opts.sink) params.set("codec", "h264");
   const res = await fetch(`/api/preview/stream?${params}`, { signal, cache: "no-store" });
   if (!res.ok || !res.body) {
     throw new ApiError(res.status, `Could not open the preview stream (${res.status})`, null);
@@ -524,13 +539,34 @@ export async function openPreviewStream(
     throw new ApiError(0, "The preview stream did not start", null);
   }
 
+  const sink = opts.sink ?? null;
   return {
     sid: String(hello.header.sid),
+    video: hello.header.codec === "h264" && sink !== null,
     next: async () => {
-      const m = await readMessage();
-      if (!m) return null;
-      if (m.header.type === "error") {
-        throw new ApiError(500, String(m.header.error ?? "Preview stream failed"), m.header);
+      let m = await readMessage();
+      for (;;) {
+        if (!m) return null;
+        if (m.header.type === "error") {
+          throw new ApiError(500, String(m.header.error ?? "Preview stream failed"), m.header);
+        }
+        if (sink?.error) {
+          // 映せなかった。このページでは以後 JPEG で頼む（呼ぶ側が開き直す）
+          markVideoBroken();
+          throw new ApiError(0, sink.error.message, sink.error);
+        }
+        if (m.header.type !== "config") break;
+        sink?.configure(m.body, Number(m.header.width), Number(m.header.height));
+        m = await readMessage();
+      }
+      if (m.header.codec === "h264" && sink) {
+        sink.push(m.body, m.header.key === true);
+        return {
+          seq: Number(m.header.seq),
+          pose: (m.header.pose as PreviewPose | null) ?? null,
+          url: null,
+          bytes: m.body.length,
+        };
       }
       const blob = new Blob([m.body], { type: "image/jpeg" });
       return {

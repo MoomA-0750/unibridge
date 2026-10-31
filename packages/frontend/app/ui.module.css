@@ -1048,7 +1048,14 @@
   -webkit-touch-callout: none;
 }
 
-.previewViewport img {
+/* 動画の受け取り口（canvas か video）の置き場。箱としては消して、中身を img と同じに並べる */
+.previewVideoHost {
+  display: contents;
+}
+
+.previewViewport img,
+.previewViewport canvas,
+.previewViewport video {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -3975,7 +3982,9 @@
   background: #000;
 }
 
-.gameViewport img {
+.gameViewport img,
+.gameViewport canvas,
+.gameViewport video {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { openPreviewStream, updatePreviewStream } from "@/lib/api";
+import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import { useHierarchy } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -34,6 +35,8 @@ export function GamePanel({ active = true }: { active?: boolean }) {
   const { dumpedScenePath } = useHierarchy();
   const viewRef = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState<string | null>(null);
+  /** 動画（H.264）で映している受け取り口。絵は canvas か video に直接描かれる */
+  const [video, setVideo] = useState<VideoSink | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [visible, setVisible] = useState(true);
@@ -51,11 +54,13 @@ export function GamePanel({ active = true }: { active?: boolean }) {
     let n = 0;
     let shown: string | null = null;
     let ro: ResizeObserver | null = null;
+    // 動画で映せるなら動画で頼む（backend が動画にできなければ JPEG が来る）
+    const sink = createVideoSink();
     void (async () => {
       try {
         const size = sizeOf(el);
         const stream = await openPreviewStream(
-          { ...size, quality: 75, scenePath: dumpedScenePath ?? undefined, game: true },
+          { ...size, quality: 75, scenePath: dumpedScenePath ?? undefined, game: true, sink },
           controller.signal,
         );
         let sent = `${size.width}x${size.height}`;
@@ -73,6 +78,7 @@ export function GamePanel({ active = true }: { active?: boolean }) {
           if (shown) URL.revokeObjectURL(shown);
           shown = frame.url;
           setUrl(frame.url);
+          setVideo(frame.url === null ? sink : null);
           void updatePreviewStream(stream.sid, { n: ++n, ack: frame.seq });
         }
       } catch (e) {
@@ -82,6 +88,8 @@ export function GamePanel({ active = true }: { active?: boolean }) {
     return () => {
       controller.abort();
       ro?.disconnect();
+      sink?.dispose();
+      setVideo(null);
     };
   }, [visible, active, dumpedScenePath, attempt]);
 
@@ -91,11 +99,19 @@ export function GamePanel({ active = true }: { active?: boolean }) {
     <div className={styles.previewPanel}>
       <div className={styles.previewStage}>
         <div ref={viewRef} className={styles.gameViewport}>
-          {url ? (
+          {video ? (
+            // 動画は受け取り口にそのまま描かれる。ここはその置き場
+            <div
+              className={styles.previewVideoHost}
+              ref={(host) => {
+                if (host && video.element.parentElement !== host) host.replaceChildren(video.element);
+              }}
+            />
+          ) : url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={url} alt={t("game.alt")} draggable={false} />
           ) : (
-            !error && <p className={styles.muted}>{t("preview.starting_stream")}</p>
+            !error && !video && <p className={styles.muted}>{t("preview.starting_stream")}</p>
           )}
         </div>
         {error ? (

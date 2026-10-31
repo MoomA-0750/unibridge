@@ -649,6 +649,22 @@ public static partial class UnibridgeTools
         return previewTex;
     }
 
+    /// <summary>
+    /// 描いた1枚を書き出す。既定は JPEG。`-format raw` なら**符号化せず画素をそのまま**
+    /// （RGB24、下の行から順）書く。backend が動画（H.264）にまとめて符号化するときに使う。
+    /// JPEG にしてから解き直すと、その分の時間と画質を失う
+    /// </summary>
+    private static void WritePreviewImage(Texture2D tex, string outPath, int quality)
+    {
+        byte[] bytes = GetArg("-format") == "raw" ? tex.GetRawTextureData() : tex.EncodeToJPG(quality);
+        // 書いている途中の絵を掴まれないよう、別名で書いてから置き換える
+        string tmp = outPath + ".tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+        File.WriteAllBytes(tmp, bytes);
+        if (File.Exists(outPath)) File.Delete(outPath);
+        File.Move(tmp, outPath);
+    }
+
     public static void RenderPreviewFrame()
     {
         try
@@ -679,12 +695,7 @@ public static partial class UnibridgeTools
                     Done(1);
                     return;
                 }
-                byte[] gameJpg = RenderGameCamera(gameCam, width, height).EncodeToJPG(quality);
-                string gameTmp = outPath + ".tmp";
-                Directory.CreateDirectory(Path.GetDirectoryName(outPath));
-                File.WriteAllBytes(gameTmp, gameJpg);
-                if (File.Exists(outPath)) File.Delete(outPath);
-                File.Move(gameTmp, outPath);
+                WritePreviewImage(RenderGameCamera(gameCam, width, height), outPath, quality);
                 Done(0);
                 return;
             }
@@ -703,14 +714,7 @@ public static partial class UnibridgeTools
                 pose = AutoPose(EnsurePreviewCamera(), focus);
             }
 
-            byte[] jpg = RenderPreviewTexture(pose, width, height).EncodeToJPG(quality);
-
-            // 書いている途中の絵を掴まれないよう、別名で書いてから置き換える
-            string tmp = outPath + ".tmp";
-            Directory.CreateDirectory(Path.GetDirectoryName(outPath));
-            File.WriteAllBytes(tmp, jpg);
-            if (File.Exists(outPath)) File.Delete(outPath);
-            File.Move(tmp, outPath);
+            WritePreviewImage(RenderPreviewTexture(pose, width, height), outPath, quality);
 
             // **自分で計算した時だけ**返す。渡された視点をそのまま返してはいけない。
             // frontendは「視点を持っていない時に返ってきたもの」を採用するので、

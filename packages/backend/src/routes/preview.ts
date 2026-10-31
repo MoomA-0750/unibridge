@@ -5,6 +5,8 @@ import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
 import { isUnityRunning, runUnityJob } from "../unity/process.js";
+import { H264Encoder, probeVideoEncoder, type VideoEncoderInfo } from "../unity/video-encoder.js";
+import { reportLog } from "../logs/bus.js";
 
 // ---------------------------------------------------------------------------
 // /api/preview
@@ -166,8 +168,13 @@ previewRouter.get("/meta", (c) => {
 //   - **同じ絵が続くなら送らない**（視点が止まっていてシーンも変わらない間）。
 //     描くこと自体はやめない（シーンの変化に気づけなくなる）が、間隔を空ける
 //
-// 形式（application/octet-stream）: [4バイト長][JSONの見出し][4バイト長][JPEG] の繰り返し。
-// 最初の1件は {type:"hello", sid}（JPEGは0バイト）。
+// 形式（application/octet-stream）: [4バイト長][JSONの見出し][4バイト長][本体] の繰り返し。
+// 最初の1件は {type:"hello", sid, codec}（本体は0バイト）。
+//
+// **`codec=h264` を頼まれ、ffmpeg で符号化できるなら動画で流す**（video-encoder.ts）。
+// 本体は AVCC の1枚分で、デコーダの設定（avcC）が変わったときだけ、その前に
+// {type:"config"}（本体が avcC）が来る。符号化に失敗したら、その配信は以後 JPEG に
+// 切り替える（見出しの codec で分かる）。
 // ---------------------------------------------------------------------------
 
 type StreamSession = {
@@ -178,6 +185,10 @@ type StreamSession = {
   height: number;
   quality: number;
   scenePath?: string;
+  /** 送る形式。動画にできなければ jpeg */
+  codec: "jpeg" | "h264";
+  encoderInfo: VideoEncoderInfo | null;
+  encoder: H264Encoder | null;
   ack: number;
   /**
    * 受け取った更新の通し番号の最大。更新は重ねて送られてくる（往復を待たない）ので、
@@ -205,6 +216,14 @@ const ACK_WINDOW = 6;
 const MIN_INTERVAL_MS = 50;
 /** 同じ絵が続いた時の間隔の上限 */
 const IDLE_INTERVAL_MS = 400;
+/**
+ * 動画で、絵が止まった後にも同じ絵を符号化して送る枚数。
+ *
+ * 動かしている間は1枚あたりの量が少なくて粗い。止まった後に同じ絵を重ねて送ると、
+ * 差分として細部が足されて綺麗になる。デコーダが最後の1枚を抱えたまま出さない
+ * 環境（MSE）でも、これで最後の絵が出る
+ */
+const REFINE_FRAMES = 3;
 
 const POSE_KEYS = ["targetX", "targetY", "targetZ", "yaw", "pitch", "distance"] as const;
 
@@ -234,6 +253,8 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
     "-height", String(s.height),
     "-quality", String(s.quality),
   ];
+  // 動画にするときは符号化せずに画素で受け取る（JPEG を解き直すと時間と画質を失う）
+  if (s.codec === "h264") args.push("-format", "raw");
   if (s.game) args.push("-gameView", "1");
   else if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
   if (!s.game && s.pose?.ortho) args.push("-ortho", "1");
@@ -259,8 +280,9 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
   }
 }
 
-previewRouter.get("/stream", (c) => {
+previewRouter.get("/stream", async (c) => {
   const sid = crypto.randomUUID();
+  const encoderInfo = c.req.query("codec") === "h264" ? await probeVideoEncoder() : null;
   const session: StreamSession = {
     pose: null,
     game: c.req.query("game") === "1",
@@ -268,6 +290,9 @@ previewRouter.get("/stream", (c) => {
     height: clampSize(Number(c.req.query("height")), 540, 1080),
     quality: clampSize(Number(c.req.query("quality") ?? 75), 75, 95),
     scenePath: c.req.query("scenePath") || undefined,
+    codec: encoderInfo ? "h264" : "jpeg",
+    encoderInfo,
+    encoder: null,
     ack: 0,
     lastUpdate: 0,
     version: 0,
@@ -280,7 +305,31 @@ previewRouter.get("/stream", (c) => {
   let lastHash = "";
   let lastVersion = -1;
   let idle = MIN_INTERVAL_MS;
+  let refine = 0;
 
+  /** 動画にする。失敗したらこの配信は以後 JPEG に切り替える（null を返す） */
+  const encode = async (raw: Buffer) => {
+    const info = session.encoderInfo;
+    if (!info) return null;
+    try {
+      if (!session.encoder || session.encoder.width !== session.width || session.encoder.height !== session.height) {
+        session.encoder?.close();
+        session.encoder = new H264Encoder(info, session.width, session.height);
+      }
+      return await session.encoder.encode(raw);
+    } catch (e) {
+      reportLog(
+        "unity",
+        `[Preview] 動画にできなかったので、この配信は JPEG に切り替えます: ${e instanceof Error ? e.message : String(e)}`,
+        "warn"
+      );
+      session.encoder?.close();
+      session.encoder = null;
+      session.encoderInfo = null;
+      session.codec = "jpeg";
+      return null;
+    }
+  };
   const sleep = (ms: number) =>
     new Promise<void>((resolve) => {
       const t = setTimeout(done, ms);
@@ -296,7 +345,7 @@ previewRouter.get("/stream", (c) => {
 
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(packMessage({ type: "hello", sid }));
+      controller.enqueue(packMessage({ type: "hello", sid, codec: session.codec }));
     },
     async pull(controller) {
       while (!signal.aborted) {
@@ -308,6 +357,7 @@ previewRouter.get("/stream", (c) => {
         const started = Date.now();
         const version = session.version;
         const askedPose = session.pose;
+        const codec = session.codec;
         let frame: { buf: Buffer; pose: unknown };
         try {
           frame = await renderOnce(session);
@@ -325,26 +375,50 @@ previewRouter.get("/stream", (c) => {
         const hash = crypto.createHash("sha1").update(frame.buf).digest("hex");
         const same = hash === lastHash && version === lastVersion;
         lastVersion = version;
-        if (same) {
+        if (!same) refine = REFINE_FRAMES;
+        // 動画は、止まった後も数枚は同じ絵を送って細部を足す
+        if (same && !(codec === "h264" && refine > 0)) {
           // 同じ絵。送らずに間隔を空ける（POST が来たらすぐ起きる）
           idle = Math.min(IDLE_INTERVAL_MS, idle * 2);
           await sleep(idle);
           continue;
         }
+        if (same) refine -= 1;
         lastHash = hash;
         idle = MIN_INTERVAL_MS;
+
+        let body = frame.buf;
+        let video: { key: boolean } | null = null;
+        if (codec === "h264") {
+          const encoded = await encode(frame.buf);
+          // 符号化に失敗した。次の1枚から JPEG で描き直す
+          if (!encoded) {
+            lastHash = "";
+            continue;
+          }
+          // MSE は箱（fMP4）に絵の大きさを書くので、設定と一緒に渡す
+          if (encoded.config) {
+            controller.enqueue(
+              packMessage({ type: "config", width: session.width, height: session.height }, encoded.config)
+            );
+          }
+          body = encoded.data;
+          video = { key: encoded.key };
+        }
         seq += 1;
         controller.enqueue(
           packMessage(
             {
               type: "frame",
               seq,
+              codec,
+              ...(video ?? {}),
               pose: askedPose ? null : frame.pose,
               width: session.width,
               height: session.height,
               renderMs: Date.now() - started,
             },
-            frame.buf
+            body
           )
         );
         const wait = MIN_INTERVAL_MS - (Date.now() - started);
@@ -355,10 +429,14 @@ previewRouter.get("/stream", (c) => {
     },
     cancel() {
       streamSessions.delete(sid);
+      session.encoder?.close();
       session.wake?.();
     },
   });
-  signal.addEventListener("abort", () => streamSessions.delete(sid));
+  signal.addEventListener("abort", () => {
+    streamSessions.delete(sid);
+    session.encoder?.close();
+  });
 
   return new Response(body, {
     headers: {

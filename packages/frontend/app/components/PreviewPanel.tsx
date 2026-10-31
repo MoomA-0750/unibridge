@@ -10,6 +10,7 @@ import {
   previewImageUrl,
 } from "@/lib/api";
 import { onPreviewControlsChanged } from "@/lib/events";
+import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
 import {
   readControlScheme,
@@ -139,6 +140,12 @@ export function PreviewPanel() {
   /** 映し方（設定で選ぶ。既定はストリーム） */
   const [mode, setMode] = useState<PreviewMode>("stream");
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  /**
+   * 動画（H.264）で映している受け取り口。絵は canvas か video に直接描かれるので、
+   * 1枚ごとに state を通さない。置き場は `attachVideo` が用意する
+   */
+  const videoRef = useRef<VideoSink | null>(null);
+  const [video, setVideo] = useState<VideoSink | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [streamError, setStreamError] = useState<unknown>(null);
   /** 表示されていないので描くのを待っている状態（止めたわけではない） */
@@ -197,7 +204,7 @@ export function PreviewPanel() {
     [],
   );
   /** 絵が枠の中のどこにどの大きさで出ているか（ギズモを重ねる位置） */
-  const imgRef = useRef<HTMLImageElement>(null);
+  const imgRef = useRef<HTMLElement | null>(null);
   const [imgBox, setImgBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const measureImg = useCallback(() => {
     const img = imgRef.current;
@@ -217,6 +224,20 @@ export function PreviewPanel() {
     ro.observe(vp);
     return () => ro.disconnect();
   }, [measureImg]);
+
+  /** 動画の受け取り口（canvas か video）を絵の位置に置く */
+  const attachVideo = useCallback(
+    (host: HTMLDivElement | null) => {
+      const sink = videoRef.current;
+      if (!host || !sink) return;
+      if (sink.element.parentElement !== host) host.replaceChildren(sink.element);
+      sink.element.className = styles.previewImage;
+      imgRef.current = sink.element;
+      sink.onResize = measureImg;
+      measureImg();
+    },
+    [measureImg],
+  );
 
   /**
    * 「今の視点」。
@@ -405,6 +426,8 @@ export function PreviewPanel() {
 
         const vp = viewportRef.current;
         const size = streamSize(vp?.clientWidth ?? 960, vp?.clientHeight ?? 540);
+        // 動画で映せるなら動画で頼む（backend が動画にできなければ JPEG が来る）
+        const sink = createVideoSink();
         let lastSeq = 0;
         let sentPose: PreviewPose | null | undefined = undefined;
         let sentSize = "";
@@ -463,6 +486,7 @@ export function PreviewPanel() {
               height: size.height,
               quality: QUALITY,
               scenePath: selectedScene || undefined,
+              sink,
             },
             inner.signal,
           );
@@ -475,7 +499,7 @@ export function PreviewPanel() {
             const frame = await stream.next();
             if (!frame) break;
             if (stopped) {
-              URL.revokeObjectURL(frame.url);
+              if (frame.url) URL.revokeObjectURL(frame.url);
               return true;
             }
             lastSeq = frame.seq;
@@ -488,10 +512,27 @@ export function PreviewPanel() {
               sentPose = frame.pose; // backend も同じ視点を起点にしている
             }
 
-            const previous = shownUrl;
-            shownUrl = frame.url;
-            setFrameUrl(frame.url);
-            if (previous) URL.revokeObjectURL(previous);
+            if (frame.url === null) {
+              // 動画。絵は sink に描かれている。置き場がまだ無ければ用意させる
+              if (videoRef.current !== sink) {
+                videoRef.current = sink;
+                setVideo(sink);
+              }
+              if (shownUrl) {
+                URL.revokeObjectURL(shownUrl);
+                shownUrl = null;
+                setFrameUrl(null);
+              }
+            } else {
+              if (videoRef.current) {
+                videoRef.current = null;
+                setVideo(null);
+              }
+              const previous = shownUrl;
+              shownUrl = frame.url;
+              setFrameUrl(frame.url);
+              if (previous) URL.revokeObjectURL(previous);
+            }
 
             frames += 1;
             bytes += frame.bytes;
@@ -509,6 +550,8 @@ export function PreviewPanel() {
         } catch (e) {
           if (stopped || controller.signal.aborted) return true;
           if (!inner.signal.aborted) {
+            // 動画を映せなかった（デコーダの失敗など）。このページでは以後 JPEG で開き直す
+            if (sink?.error) continue;
             // 一度も開けなかった＝この backend では使えない。1枚ずつ方式に戻る
             if (!opened) return false;
             setStreamError(e);
@@ -521,6 +564,11 @@ export function PreviewPanel() {
           document.removeEventListener("visibilitychange", onHidden);
           controller.signal.removeEventListener("abort", onAbort);
           inner.abort();
+          sink?.dispose();
+          if (videoRef.current === sink) {
+            videoRef.current = null;
+            setVideo(null);
+          }
         }
       }
       return true;
@@ -535,6 +583,8 @@ export function PreviewPanel() {
       controller.abort();
       if (shownUrl) URL.revokeObjectURL(shownUrl);
       setFrameUrl(null);
+      videoRef.current = null;
+      setVideo(null);
       setStats(null);
       setPaused(false);
     };
@@ -891,11 +941,16 @@ export function PreviewPanel() {
         onDragStart={(e) => e.preventDefault()}
         tabIndex={0}
       >
-        {streaming && frameUrl ? (
+        {streaming && video ? (
+          // 動画は受け取り口（canvas か video）にそのまま描かれる。ここはその置き場
+          <div ref={attachVideo} className={styles.previewVideoHost} />
+        ) : streaming && frameUrl ? (
           // backendが返すJPEGをそのまま出すだけなのでnext/imageの最適化は不要
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            ref={imgRef}
+            ref={(el) => {
+              imgRef.current = el;
+            }}
             onLoad={measureImg}
             className={styles.previewImage}
             src={frameUrl}
@@ -905,7 +960,9 @@ export function PreviewPanel() {
         ) : hasImage ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            ref={imgRef}
+            ref={(el) => {
+              imgRef.current = el;
+            }}
             onLoad={measureImg}
             className={styles.previewImage}
             src={previewImageUrl(cacheBust)}
@@ -917,7 +974,7 @@ export function PreviewPanel() {
             <p className={styles.muted}>{t("preview.not_captured")}</p>
           )
         )}
-        {streaming && !frameUrl && !paused && (
+        {streaming && !frameUrl && !video && !paused && (
           // 映像の横に並ぶと絵が縮み、文字もはみ出した。上に重ねる
           <p className={styles.previewStartingNote}>{t("preview.starting_stream")}</p>
         )}
