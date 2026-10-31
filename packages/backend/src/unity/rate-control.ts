@@ -34,11 +34,11 @@ const UNDERUSE_MS = 40;
 const BACKOFF = 0.85;
 /** 1回で下げる下限（測り損ねて極端に下げない） */
 const MAX_DECREASE = 0.5;
-const INCREASE = 1.15;
+const INCREASE = 1.3;
 /** 変えた後、次に下げるまで */
 const DECREASE_HOLD_MS = 1000;
 /** 上げた後、次に上げるまで */
-const INCREASE_HOLD_MS = 4000;
+const INCREASE_HOLD_MS = 3000;
 /** 下げた後、次に上げるまで（すぐ戻して溜まりを作り直さない） */
 const RECOVER_HOLD_MS = 8000;
 /** 変えた直後に判断に使わない枚数（キーフレームの分） */
