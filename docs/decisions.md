@@ -424,3 +424,8 @@
 
 - tofu で Auto Fix を試したら、直している約50秒の間、上部の状態が「Unity: アップロード中」だった。Unity を動かすメソッドの種類分けで、検査（CheckAvatar）と Auto Fix（FixAvatarIssues）もアップロードに入れていた。アップロードしていないのに「アップロード中」は嘘なので、「SDK の検査中」「Auto Fix で修正中」に分けた。窓のパネルのお知らせも同じ言葉にそろえた。
 - 同じときに tofu で、途中でページを更新しても続きが追えることを確かめた: VPM のインストール（更新の0.9秒後に続きを探し、「…を反映しています」が出た。同時の2回目は 409）、unitypackage の取り込み（「取り込みを続けています」→「取り込みが終わりました」。2回目は同じジョブ）、Auto Fix（「直しています」が出て、2回目は同じジョブ、ボタンは押せない。終わると「1件直しました」）。
+
+## 2026-10-31 寄せる範囲を SkinnedMeshRenderer の Bounds で決めない
+
+- tofu で chocolat-avatar の Scene にアバターが写らなかった。Chocolat の prefab は、すべての SkinnedMeshRenderer の Bounds（m_AABB）が ±162.9m になっている（画面外で消えないよう作者が広げたもの）。`renderer.bounds` で寄せていたので、カメラが 325m 先に置かれ、アバターが点になっていた。
+- Bounds はカリングのための値で、中身の大きさとは限らない。SkinnedMeshRenderer はメッシュ自体の範囲（`sharedMesh.bounds`）を Renderer の位置へ写して使うことにした。ポーズで動いた分は入らないが、寄せる目安としては足りる。

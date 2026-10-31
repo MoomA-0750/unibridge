@@ -283,9 +283,9 @@ public static partial class UnibridgeTools
     /// </summary>
     private static bool ComputeFrameFromRenderers(Camera cam, Renderer[] renderers, out Vector3 center, out float distance)
     {
-        Bounds bounds = renderers[0].bounds;
+        Bounds bounds = ContentBounds(renderers[0]);
         for (int i = 1; i < renderers.Length; i++)
-            bounds.Encapsulate(renderers[i].bounds);
+            bounds.Encapsulate(ContentBounds(renderers[i]));
 
         // bounds.extents.magnitude（3次元対角線の半分）を単純に球の半径として使うと、
         // T字ポーズで腕を広げた分まで含めた対角線基準になり、実際に必要な距離より
@@ -307,6 +307,33 @@ public static partial class UnibridgeTools
 
         Debug.Log($"[UnibridgeTools] カメラを自動フレーミングしました（center={bounds.center}, halfHeight={halfHeight:F2}, halfWidth={halfWidth:F2}, distance={distance:F2}）");
         return true;
+    }
+
+    /// <summary>
+    /// 寄せるときに使う、そのRendererの中身の範囲（ワールド座標）。
+    ///
+    /// **SkinnedMeshRenderer の `bounds` は中身の大きさではない。** カリング用に
+    /// 作者が自由に設定できる値で、画面外で消えないよう巨大にしてあるアバターがある
+    /// （Chocolat は全メッシュが ±162.9m。これで寄せると325m先から撮ることになり、
+    /// アバターが点になって写らなかった）。メッシュ自体の範囲を、
+    /// Rendererのある位置へ写して使う
+    /// </summary>
+    private static Bounds ContentBounds(Renderer r)
+    {
+        if (!(r is SkinnedMeshRenderer smr) || smr.sharedMesh == null) return r.bounds;
+
+        Bounds local = smr.sharedMesh.bounds;
+        Matrix4x4 m = smr.transform.localToWorldMatrix;
+        Bounds world = new Bounds(m.MultiplyPoint3x4(local.center), Vector3.zero);
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 corner = local.center + Vector3.Scale(local.extents, new Vector3(
+                (i & 1) == 0 ? -1 : 1,
+                (i & 2) == 0 ? -1 : 1,
+                (i & 4) == 0 ? -1 : 1));
+            world.Encapsulate(m.MultiplyPoint3x4(corner));
+        }
+        return world;
     }
 
     // -------------------------------------------------------------------------
