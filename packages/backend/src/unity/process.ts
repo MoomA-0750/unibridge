@@ -7,7 +7,7 @@ import { config } from "../config.js";
 import { wrapForHiddenDesktop } from "./windows-hidden.js";
 import { reportLog, type OnLog } from "../logs/bus.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
-import { describeSyncResult, syncEditorScripts } from "../projects/editor-scripts.js";
+import { describeSyncResult, readScriptStates, syncEditorScripts } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
 import { extractUnityLogExcerpt } from "./log.js";
 import {
@@ -151,6 +151,12 @@ export type UnityRunResult = {
 function requireEditorScript(projectPath: string, executeMethod: string): void {
   const className = executeMethod.split(".")[0];
   const scriptPath = editorScriptPath(projectPath, className);
+
+  // **揃っていれば配置し直さない。** 配置は git の追跡の確認でスクリプトごとに
+  // git を起動する（10本×2回）。Windows では1回約60msで、Unity を呼ぶたびに
+  // 約1.2秒 backend ごと止まり、Scene の配信が1秒に1枚弱しか出ていなかった
+  // （Unity 側の1枚は約50ms）。中身の突き合わせだけなら数ms
+  if (Object.values(readScriptStates(projectPath)).every((s) => s === "up-to-date")) return;
 
   const result = syncEditorScripts(projectPath);
   const summary = describeSyncResult(result);
