@@ -40,12 +40,27 @@ function encoderArgs(name: EncoderName): string[] {
 }
 
 /**
- * ffmpeg の実体。
+ * 実行ファイルの実体。
  *
- * **リンクは解決してから使う。** WinGet が置く `Links\ffmpeg.exe` はシンボリックリンクで、
- * 起動のしかたによっては「信頼されないマウントポイント」として起動を断られた
- * （tofu で ssh から起動して確認）
+ * **リンクは自分で読んで、行き先を使う。** WinGet が置く `Links\ffmpeg.exe` は
+ * シンボリックリンクで、Windows はこれをたどること自体を断る（「信頼されない
+ * マウントポイント」。`stat` も起動も失敗する。tofu で確認）。リンクの中身は読めるので、
+ * 行き先の実体を直接使う
  */
+function resolveExecutable(p: string): string | null {
+  try {
+    const st = fs.lstatSync(p);
+    if (st.isSymbolicLink()) {
+      const target = path.resolve(path.dirname(p), fs.readlinkSync(p));
+      return fs.statSync(target).isFile() ? target : null;
+    }
+    return st.isFile() ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ffmpeg の置き場（`FFMPEG_PATH` → PATH → よくある置き場の順） */
 function findFfmpeg(): string | null {
   const fromEnv = process.env.FFMPEG_PATH;
   if (fromEnv) return fs.existsSync(fromEnv) ? fromEnv : null;
@@ -60,12 +75,8 @@ function findFfmpeg(): string | null {
   for (const dir of dirs) {
     if (!dir) continue;
     for (const name of names) {
-      const p = path.join(dir, name);
-      try {
-        if (fs.statSync(p).isFile()) return fs.realpathSync(p);
-      } catch {
-        // この場所には無い
-      }
+      const found = resolveExecutable(path.join(dir, name));
+      if (found) return found;
     }
   }
   return null;
