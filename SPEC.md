@@ -194,7 +194,8 @@
 - 画面から Claude Code に質問・依頼できる。Claude パネルは編集画面にもプロジェクト一覧の画面にも置ける。止める・新しい会話を始める・消すことができる。（仮）
 - 会話は複数持てる。パネル上の題を押すと会話の一覧（題・プロジェクト・最後の日時・件数、返答中の印）が出て、選ぶとその会話のやり取りを読み返せ、続きを頼むと前の会話に繋がる。会話は `~/.unibridge/assistant/sessions` に残る。（仮）
 - 返答は backend の中で進むので、パネルを閉じたり画面を離れたりしても止まらない。同時に返答を進められる会話は1つ。（仮）
-- Claude が Unity を触れるのは unibridge が用意した道具（Hierarchy・Inspector を読む、値を変える、Prefab を置く、消す、メニュー実行、保存、操作履歴）だけで、どれも操作履歴に載る。シェル・ファイル書き換え・Web・アップロード・git・パッケージ操作は渡さない。（仮）
+- Claude が Unity を触れるのは unibridge が用意した道具（Hierarchy・Inspector を読む、値を変える、Prefab を置く、消す、メニュー実行、保存、操作履歴）だけで、どれも操作履歴に載る。シェル・ファイル書き換え・アップロード・git は渡さない。（仮）
+- パッケージ（VPM）は画面の「パッケージ」と同じく vrc-get を通して、Claude も調べる（入っているもの・更新できるもの・登録済みリポジトリの検索）・入れる・外す・すべて更新ができる。入れ外しは操作履歴に載らず戻せないので、Claude パネルでは調べるときだけ許可を聞かず、入れ外しは許可モードに従って聞く。ほかの操作が走っている間は断る。（仮）
 - 許可モードと「許可／拒否」を Claude Code と同じように選べる。（仮）
 - Claude は Scene を1枚撮って変えた結果を目で確かめられる（`scene_screenshot`。画面の Scene と同じ描き方。シーン全体か GameObject に寄せて、角度と寄りを指定できる。描く物の無い骨などに寄せられないときは、全体を撮ってそう返す）。読むだけなので許可は聞かない。（仮）
 - 同じ道具（`packages/backend/assistant/unibridge-mcp.mjs`、stdio の MCP）は、外の Claude Code などにも `UNIBRIDGE_URL` を unibridge に向けて登録すれば使える。外では「許可／拒否」を unibridge の画面に出す道具（`approve`）は出さず、許可は使う側の Claude Code が聞く。確かめ方: 手元の Claude Code で `claude mcp list` に unibridge が「Connected」と出て、`scene_screenshot` で今のシーンの絵が返る。（仮）

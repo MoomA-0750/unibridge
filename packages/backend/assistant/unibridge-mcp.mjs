@@ -55,6 +55,37 @@ async function runJob(data) {
   }
 }
 
+/**
+ * 画面と同じ「操作」（パッケージなど、SSE で経過を流すもの）を最後まで読み、結果を返す。
+ * ほかの操作が走っている間は backend が断る（api と同じくエラーにする）
+ */
+async function runOperation(method, path, body) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text.slice(0, 500)}`);
+  const logs = [];
+  let done = null;
+  for (const block of text.split(/\r?\n\r?\n/)) {
+    let event = "message";
+    const data = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    }
+    if (!data.length) continue;
+    if (event === "done") done = JSON.parse(data.join("\n"));
+    else if (event === "log") logs.push(data.join("\n"));
+  }
+  if (!done) throw new Error(`${method} ${path}: ended without a result. Last log:\n${logs.slice(-10).join("\n")}`);
+  const { success, error, ...rest } = done;
+  if (!success) throw new Error(`${error ?? "failed"}\n${logs.slice(-15).join("\n")}`);
+  return { ...rest, log: logs.slice(-15) };
+}
+
 async function currentScenePath(scenePath) {
   if (scenePath) return scenePath;
   const h = await api("GET", "/api/hierarchy").catch(() => null);
@@ -519,6 +550,95 @@ const tools = [
         ],
       };
     },
+  },
+
+  // ---------------------------------------------------------------------------
+  // パッケージ（VPM。画面の「パッケージ」と同じく vrc-get を通す。リポジトリは VCC・ALCOM と共有）
+  // ★入れる・外す・更新は操作履歴に載らず戻せない。Unity も起動し直す。読む道具だけ聞かずに使わせる
+  // ---------------------------------------------------------------------------
+  {
+    name: "list_packages",
+    description: "VPM packages installed in the open project, with the latest version and whether an update is available (same as VCC's Manage Project).",
+    inputSchema: { type: "object", properties: {} },
+    run: async () => {
+      const s = await api("GET", "/api/vpm/status");
+      if (s.vrcgetMissing) throw new Error(`vrc-get is not installed on the unibridge server: ${s.hint ?? ""}`);
+      return {
+        installed: s.installed,
+        updatable: s.updatable,
+        unresolved: s.unresolved,
+        packages: s.packages.map((p) => ({
+          id: p.id,
+          name: p.displayName,
+          installed: p.installedVersion,
+          latest: p.latestVersion,
+          ...(p.updateAvailable ? { updateAvailable: true } : {}),
+          ...(p.health && p.health !== "ok" ? { problem: p.health } : {}),
+        })),
+      };
+    },
+  },
+  {
+    name: "search_packages",
+    description: "Search packages in the registered VPM repositories (the ones added in VCC/ALCOM/unibridge). Matches id, name and description.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string", description: "Words to look for. Omit to list everything (long)." } },
+    },
+    run: async ({ query }) => {
+      const cat = await api("GET", "/api/vpm/catalog");
+      if (cat.vrcgetMissing) throw new Error(`vrc-get is not installed on the unibridge server: ${cat.hint ?? ""}`);
+      const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = cat.packages.filter((p) => {
+        const text = `${p.id} ${p.displayName} ${p.description ?? ""}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      });
+      return {
+        count: hits.length,
+        packages: hits.slice(0, 50).map((p) => ({
+          id: p.id,
+          name: p.displayName,
+          description: p.description,
+          version: p.version,
+          repository: p.registryName,
+          ...(p.installed ? { installedVersion: p.installedVersion } : {}),
+          ...(p.installable === false ? { installable: false } : {}),
+        })),
+        ...(hits.length > 50 ? { truncated: "narrow the query to see the rest" } : {}),
+      };
+    },
+  },
+  {
+    name: "install_packages",
+    description:
+      "Install VPM packages (with their dependencies) into the open project via vrc-get. NOT undoable from History, and Unity restarts. " +
+      "Only when the user asked for it. Give `version` only when installing a single package at a specific version.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        packageIds: { type: "array", items: { type: "string" }, description: "Package ids, e.g. com.anatawa12.avatar-optimizer" },
+        version: { type: "string" },
+      },
+      required: ["packageIds"],
+    },
+    run: async ({ packageIds, version }) => {
+      if (version && packageIds.length !== 1) throw new Error("version can be given only with a single package");
+      return version
+        ? runOperation("POST", "/api/vpm/install", { packageId: packageIds[0], version })
+        : runOperation("POST", "/api/vpm/install-many", { packageIds });
+    },
+  },
+  {
+    name: "remove_package",
+    description: "Remove a VPM package from the open project via vrc-get. NOT undoable from History, and Unity restarts. Only when the user asked for it.",
+    inputSchema: { type: "object", properties: { packageId: { type: "string" } }, required: ["packageId"] },
+    run: async ({ packageId }) => runOperation("DELETE", `/api/vpm/packages/${encodeURIComponent(packageId)}`),
+  },
+  {
+    name: "update_all_packages",
+    description: "Update every package that has an update (VCC's 'Update All'). NOT undoable from History, and Unity restarts. Only when the user asked for it.",
+    inputSchema: { type: "object", properties: {} },
+    run: async () => runOperation("POST", "/api/vpm/update-all"),
   },
 
   // ---------------------------------------------------------------------------
