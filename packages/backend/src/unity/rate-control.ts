@@ -2,20 +2,25 @@
 // 動画のビットレートを回線に合わせる
 //
 // 固定のビットレートでは、回線が細いと送り切れない分だけ ack が遅れ、受け取り待ちの
-// 枚数（ACK_WINDOW）で描くのが止まって枚数が落ちる。WebRTC（GCC）と同じく、
+// 枚数（ACK_WINDOW）で描くのが止まって枚数が落ちる（400kbps に絞った中継で、
+// 20fps が 15fps になり、約300ms の遅れが溜まった）。WebRTC（GCC）と同じく、
 // **届くまでの時間が延び始めたら1枚あたりの量を減らし、枚数を保つ。**
 //
 //   - 送った時刻と、その番号の ack が来た時刻の差（届くまでの時間）を測る
 //   - 直近の最小値を「回線そのものの遅れ」とみなし、それを超えた分を
 //     「途中で溜まっている時間」とする
-//   - 溜まりが OVERUSE_MS を超えたら下げる（掛け算で大きく）。溜まりが無い状態が
-//     続けば上げる（少しずつ）。下げるのは速く、上げるのはゆっくり
+//   - 溜まりが OVERUSE_MS を超えたら、**描ける上限の枚数で送っても届いた量の85%に
+//     収まる**ところまで下げる（GCC と同じく届いた量に合わせる。掛け算で決め打ちに
+//     下げるより、1回で回線に合う）。エンコーダは 30fps 前提で1枚の量を決めるので、
+//     実際に送る量は「ビットレート × 枚数 ÷ 30」になる
+//   - 溜まりが無い状態が続けば、少しずつ上げる。下げるのは速く、上げるのはゆっくり
 //
 // ビットレートは「枠の大きさで決まる上限」に対する割合で持つ。枠の大きさを
 // 変えても、回線に合わせた度合いはそのまま引き継ぐ。
 //
 // **変えるとエンコーダを作り直す**（ffmpeg を起動したままビットレートを変える手段が
-// 無い）。最初の1枚はキーフレームで大きいので、変える間隔に下限を置く
+// 無い）。最初の1枚はキーフレームで大きく、それ自体が一時的に溜まりを作るので、
+// 変えた直後の数枚は判断に使わず、変える間隔にも下限を置く
 // ---------------------------------------------------------------------------
 
 /** これ以上は下げない（960×540 で動きが分かる程度） */
@@ -25,54 +30,75 @@ export const MIN_BITRATE = 100_000;
 const OVERUSE_MS = 150;
 /** 溜まりがこれ未満なら、上げてよい */
 const UNDERUSE_MS = 40;
-const DECREASE = 0.7;
-const INCREASE = 1.25;
-/** 下げた後、次に下げるまで（下げた後に送った分で判断する） */
+/** 下げるとき、届いた量のこの割合に合わせる */
+const BACKOFF = 0.85;
+/** 1回で下げる下限（測り損ねて極端に下げない） */
+const MAX_DECREASE = 0.5;
+const INCREASE = 1.15;
+/** 変えた後、次に下げるまで */
 const DECREASE_HOLD_MS = 1000;
-/** 変えた後、次に上げるまで */
-const INCREASE_HOLD_MS = 3000;
+/** 上げた後、次に上げるまで */
+const INCREASE_HOLD_MS = 4000;
+/** 下げた後、次に上げるまで（すぐ戻して溜まりを作り直さない） */
+const RECOVER_HOLD_MS = 8000;
+/** 変えた直後に判断に使わない枚数（キーフレームの分） */
+const SETTLE_FRAMES = 4;
+/** 量を測る期間 */
+const RATE_WINDOW_MS = 1000;
 /** 上げるには、この間にこれだけの枚数が届いていること（止まっている間は上げない） */
 const ACTIVE_WINDOW_MS = 2000;
 const ACTIVE_MIN_ACKS = 10;
 /** 回線そのものの遅れを取る期間 */
 const BASE_WINDOW_MS = 30_000;
 
-type Sent = { seq: number; at: number };
+type Sent = { seq: number; at: number; bytes: number };
 
 export class RateController {
-  /** 上限に対する割合（MIN_BITRATE〜上限） */
+  /** 描ける枚数の上限（毎秒） */
+  private readonly maxFps: number;
+  /** 上限に対する割合 */
   private ratio = 1;
-  private sent: Sent[] = [];
+  /** 送ってまだ ack が来ていない分 */
+  private inflight: Sent[] = [];
+  /** 直近に届いた分 [時刻, バイト, 届くまでの ms] */
+  private ackLog: Array<[number, number, number]> = [];
   private acked = 0;
-  /** 直近の届くまでの時間 [時刻, ms] */
-  private delays: Array<[number, number]> = [];
   /** 溜まり（指数平滑） */
   private queueMs = 0;
   private lastChange = 0;
-  /** 最後に変えた後に送った最初の番号。これより前の分は判断に使わない */
-  private changeSeq = 0;
+  private lastDecrease = -Infinity;
+  /** この番号より前の分は判断に使わない（変えた直後の分） */
+  private judgeFrom = 0;
+
+  constructor(maxFps: number) {
+    this.maxFps = maxFps;
+  }
 
   /** 今のビットレート。`max` は枠の大きさで決まる上限 */
   bitrate(max: number): number {
     return Math.round(Math.max(Math.min(MIN_BITRATE, max), max * this.ratio));
   }
 
-  onSent(seq: number, now: number): void {
-    this.sent.push({ seq, at: now });
+  onSent(seq: number, bytes: number, now: number): void {
+    this.inflight.push({ seq, at: now, bytes });
     // ack が来ないまま溜まり続けないように
-    if (this.sent.length > 120) this.sent.splice(0, this.sent.length - 120);
+    if (this.inflight.length > 120) this.inflight.splice(0, this.inflight.length - 120);
   }
 
   onAck(ack: number, now: number): void {
     if (ack <= this.acked) return;
     this.acked = ack;
     let latest: Sent | null = null;
-    while (this.sent.length && this.sent[0].seq <= ack) latest = this.sent.shift()!;
+    let bytes = 0;
+    while (this.inflight.length && this.inflight[0].seq <= ack) {
+      latest = this.inflight.shift()!;
+      bytes += latest.bytes;
+    }
     if (!latest) return;
     const d = now - latest.at;
-    this.delays.push([now, d]);
-    while (this.delays.length && now - this.delays[0][0] > BASE_WINDOW_MS) this.delays.shift();
-    if (latest.seq >= this.changeSeq) this.queueMs = this.queueMs * 0.7 + (d - this.baseMs()) * 0.3;
+    this.ackLog.push([now, bytes, d]);
+    while (this.ackLog.length && now - this.ackLog[0][0] > BASE_WINDOW_MS) this.ackLog.shift();
+    if (latest.seq >= this.judgeFrom) this.queueMs = this.queueMs * 0.7 + (d - this.baseMs()) * 0.3;
   }
 
   /**
@@ -80,22 +106,26 @@ export class RateController {
    * ack が来ないので onAck では測れないが、送った分が溜まっている証拠になる
    */
   onStall(now: number): void {
-    const oldest = this.sent.find((s) => s.seq >= this.changeSeq);
+    const oldest = this.inflight.find((s) => s.seq >= this.judgeFrom);
     if (oldest) this.queueMs = Math.max(this.queueMs, now - oldest.at - this.baseMs());
   }
 
   /**
-   * 割合を見直す。変えたら true（呼ぶ側がエンコーダを作り直す）。
-   * `nextSeq` は次に送る番号
+   * 割合を見直す。`nextSeq` は次に送る番号。
+   * 変えたら true（呼ぶ側は、次の1枚から新しいビットレートで符号化する）
    */
   update(now: number, max: number, nextSeq: number): boolean {
     const before = this.bitrate(max);
     const minRatio = Math.min(1, MIN_BITRATE / max);
     if (this.queueMs > OVERUSE_MS && now - this.lastChange >= DECREASE_HOLD_MS && this.ratio > minRatio) {
-      this.ratio = Math.max(minRatio, this.ratio * DECREASE);
+      const deliveredBps = this.sum(this.ackLog, now) * 8 * (1000 / RATE_WINDOW_MS);
+      const fit = (BACKOFF * deliveredBps * 30) / this.maxFps / max;
+      this.ratio = Math.max(minRatio, Math.min(this.ratio * BACKOFF, Math.max(this.ratio * MAX_DECREASE, fit)));
+      this.lastDecrease = now;
     } else if (
       this.queueMs < UNDERUSE_MS &&
       now - this.lastChange >= INCREASE_HOLD_MS &&
+      now - this.lastDecrease >= RECOVER_HOLD_MS &&
       this.ratio < 1 &&
       this.recentAcks(now) >= ACTIVE_MIN_ACKS
     ) {
@@ -105,20 +135,26 @@ export class RateController {
     }
     if (this.bitrate(max) === before) return false;
     this.lastChange = now;
-    this.changeSeq = nextSeq;
+    this.judgeFrom = nextSeq + SETTLE_FRAMES;
     this.queueMs = 0;
     return true;
   }
 
   private baseMs(): number {
     let base = Infinity;
-    for (const [, v] of this.delays) base = Math.min(base, v);
+    for (const [, , d] of this.ackLog) base = Math.min(base, d);
     return Number.isFinite(base) ? base : 0;
+  }
+
+  private sum(log: Array<[number, number, number]>, now: number): number {
+    let n = 0;
+    for (const [t, b] of log) if (now - t <= RATE_WINDOW_MS) n += b;
+    return n;
   }
 
   private recentAcks(now: number): number {
     let n = 0;
-    for (const [t] of this.delays) if (now - t <= ACTIVE_WINDOW_MS) n += 1;
+    for (const [t] of this.ackLog) if (now - t <= ACTIVE_WINDOW_MS) n += 1;
     return n;
   }
 }
