@@ -50,7 +50,14 @@ function findFfmpeg(): string | null {
   const fromEnv = process.env.FFMPEG_PATH;
   if (fromEnv) return fs.existsSync(fromEnv) ? fromEnv : null;
   const names = process.platform === "win32" ? ["ffmpeg.exe"] : ["ffmpeg"];
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+  const dirs = (process.env.PATH ?? "").split(path.delimiter);
+  // **backend の PATH は起動した時点のもの。** WinGet で入れた ffmpeg の置き場は、
+  // 入れる前から動いている（タスクから起動した）backend の PATH には入っていなかった（tofu）
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    dirs.push(path.join(process.env.LOCALAPPDATA, "Microsoft", "WinGet", "Links"));
+  }
+  if (process.platform === "darwin") dirs.push("/opt/homebrew/bin", "/usr/local/bin");
+  for (const dir of dirs) {
     if (!dir) continue;
     for (const name of names) {
       const p = path.join(dir, name);
@@ -67,6 +74,8 @@ function findFfmpeg(): string | null {
 export type VideoEncoderInfo = { ffmpeg: string; encoder: EncoderName };
 
 let probed: Promise<VideoEncoderInfo | null> | null = null;
+/** 使えなかった結果を覚えておく時間。入れた後に backend を起動し直さなくても拾えるように */
+const RETRY_AFTER_MS = 60_000;
 
 /**
  * 使えるエンコーダを1回だけ調べる（数百ms〜数秒）。
@@ -98,6 +107,12 @@ export function probeVideoEncoder(): Promise<VideoEncoderInfo | null> {
     reportLog("unity", "[Preview] ffmpeg で H.264 にできないので、Scene は JPEG で流します", "warn");
     return null;
   })();
+  const current = probed;
+  void current.then((info) => {
+    if (!info) setTimeout(() => {
+      if (probed === current) probed = null;
+    }, RETRY_AFTER_MS);
+  });
   return probed;
 }
 
