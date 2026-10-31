@@ -429,3 +429,11 @@
 
 - tofu で chocolat-avatar の Scene にアバターが写らなかった。Chocolat の prefab は、すべての SkinnedMeshRenderer の Bounds（m_AABB）が ±162.9m になっている（画面外で消えないよう作者が広げたもの）。`renderer.bounds` で寄せていたので、カメラが 325m 先に置かれ、アバターが点になっていた。
 - Bounds はカリングのための値で、中身の大きさとは限らない。SkinnedMeshRenderer はメッシュ自体の範囲（`sharedMesh.bounds`）を Renderer の位置へ写して使うことにした。ポーズで動いた分は入らないが、寄せる目安としては足りる。
+
+## 2026-10-31 Scene の配信が遅い原因と、速くする方法の検討
+
+- 低速回線で Scene が遅いという話から測ったら、tofu の中で頼んでも1枚約1.3秒かかっていた。Unity の描画は約50msで、残りは Unity を呼ぶたびの Unity 側スクリプトの配置（git の追跡の確認で git を20回起動、Windows で約1.2秒、しかも同期なので backend ごと止まる）。揃っているときは中身の突き合わせだけにし、960×540 で1枚約75ms になった。回線より先にこちらが詰まっていた。
+- 次の段として事例を見た。Moonlight（Sunshine）は GPU のエンコーダで H.264/HEVC にし、B フレーム無し・低遅延の設定で UDP と FEC で送る。ws-scrcpy は H.264 を WebSocket で送り、ブラウザの WebCodecs でデコードする。WebRTC（Unity Render Streaming・Selkies）は回線に合わせてビットレートを自動で変える。
+- tofu で、アバターの周りを回る60枚を比べた（960×540、20fps 換算）。JPEG q75 は1枚23.1KB・約3.8Mbps・PSNR 44.3dB。H.264（h264_nvenc、p1・ull・B フレーム無し）は 600kbps で1枚3.6KB・PSNR 47.0dB、300kbps で1.8KB・42.6dB。差分だけを送れる分、同じ画質で約6分の1になる。
+- Moonlight そのものは使わない。デスクトップの画面を専用アプリで見るもので、ブラウザの中の Scene パネルとして組み込めず、Unity も見えない別のデスクトップで動いている。取り入れるのは手法（ハードウェアエンコード・B フレーム無し・必要なときだけキーフレーム）。
+- Unity Render Streaming も使わない。アバターのプロジェクトにパッケージを入れることになる。WebRTC は Node 側で組めるが、Tailscale の上の TCP で詰まるまでは今の送り方（受け取り待ちの枚数で止める）に H.264 を載せるほうが小さく済む。
