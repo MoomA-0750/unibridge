@@ -137,23 +137,24 @@ export type EncodedFrame = {
 };
 
 /**
- * 画素の大きさから決めるビットレート。
+ * 画素の大きさから決めるビットレートの上限。
  *
- * 30fps を前提に1枚あたりの量が決まる。回線が細くて枚数が落ちれば、
- * 1秒あたりの量もそれに比例して落ちる（受け取り待ちの枚数で描くのを止めるため）。
- * 960×540 で約0.8Mbps（tofu の実測で、600kbps が JPEG q75 より高い画質だった）
+ * 30fps を前提に1枚あたりの量が決まる。960×540 で約0.8Mbps（tofu の実測で、
+ * 600kbps が JPEG q75 より高い画質だった）。回線が細ければ rate-control.ts が
+ * ここから下げる
  */
-function bitrateFor(width: number, height: number): number {
+export function maxBitrateFor(width: number, height: number): number {
   return Math.round(Math.min(4_000_000, Math.max(300_000, width * height * 30 * 0.05)));
 }
 
 /**
- * H.264 の常駐エンコーダ（配信1本につき1つ。大きさが変わったら作り直す）。
+ * H.264 の常駐エンコーダ（配信1本につき1つ。大きさかビットレートが変わったら作り直す）。
  * `encode` は**前の結果を待ってから**呼ぶこと（1枚入れて1枚出る前提）
  */
 export class H264Encoder {
   readonly width: number;
   readonly height: number;
+  readonly bitrate: number;
   private proc: ChildProcessWithoutNullStreams;
   private buf: Buffer = Buffer.alloc(0);
   private headerSkipped = false;
@@ -162,10 +163,10 @@ export class H264Encoder {
   private failed: Error | null = null;
   private stderr = "";
 
-  constructor(info: VideoEncoderInfo, width: number, height: number) {
+  constructor(info: VideoEncoderInfo, width: number, height: number, bitrate: number) {
     this.width = width;
     this.height = height;
-    const bitrate = bitrateFor(width, height);
+    this.bitrate = bitrate;
     this.proc = spawn(
       info.ffmpeg,
       [

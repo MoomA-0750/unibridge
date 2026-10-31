@@ -5,7 +5,8 @@ import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
 import { isUnityRunning, runUnityJob } from "../unity/process.js";
-import { H264Encoder, probeVideoEncoder, type VideoEncoderInfo } from "../unity/video-encoder.js";
+import { H264Encoder, maxBitrateFor, probeVideoEncoder, type VideoEncoderInfo } from "../unity/video-encoder.js";
+import { RateController } from "../unity/rate-control.js";
 import { reportLog } from "../logs/bus.js";
 
 // ---------------------------------------------------------------------------
@@ -175,6 +176,9 @@ previewRouter.get("/meta", (c) => {
 // 本体は AVCC の1枚分で、デコーダの設定（avcC）が変わったときだけ、その前に
 // {type:"config"}（本体が avcC）が来る。符号化に失敗したら、その配信は以後 JPEG に
 // 切り替える（見出しの codec で分かる）。
+//
+// **動画のビットレートは回線に合わせて変える**（rate-control.ts）。ack が遅れ始めたら
+// 1枚あたりの量を減らし、枚数を保つ。今の値は見出しの bitrate に載る。
 // ---------------------------------------------------------------------------
 
 type StreamSession = {
@@ -189,6 +193,7 @@ type StreamSession = {
   codec: "jpeg" | "h264";
   encoderInfo: VideoEncoderInfo | null;
   encoder: H264Encoder | null;
+  rate: RateController;
   ack: number;
   /**
    * 受け取った更新の通し番号の最大。更新は重ねて送られてくる（往復を待たない）ので、
@@ -293,6 +298,7 @@ previewRouter.get("/stream", async (c) => {
     codec: encoderInfo ? "h264" : "jpeg",
     encoderInfo,
     encoder: null,
+    rate: new RateController(),
     ack: 0,
     lastUpdate: 0,
     version: 0,
@@ -312,11 +318,13 @@ previewRouter.get("/stream", async (c) => {
     const info = session.encoderInfo;
     if (!info) return null;
     try {
-      if (!session.encoder || session.encoder.width !== session.width || session.encoder.height !== session.height) {
-        session.encoder?.close();
-        session.encoder = new H264Encoder(info, session.width, session.height);
+      const bitrate = session.rate.bitrate(maxBitrateFor(session.width, session.height));
+      let enc = session.encoder;
+      if (!enc || enc.width !== session.width || enc.height !== session.height || enc.bitrate !== bitrate) {
+        enc?.close();
+        enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate);
       }
-      return await session.encoder.encode(raw);
+      return await enc.encode(raw);
     } catch (e) {
       reportLog(
         "unity",
@@ -351,6 +359,7 @@ previewRouter.get("/stream", async (c) => {
       while (!signal.aborted) {
         // 受け取りが追いつくまで描かない（POST の ack で起こされる）
         if (seq - session.ack >= ACK_WINDOW) {
+          session.rate.onStall(Date.now());
           await sleep(1000);
           continue;
         }
@@ -388,8 +397,9 @@ previewRouter.get("/stream", async (c) => {
         idle = MIN_INTERVAL_MS;
 
         let body = frame.buf;
-        let video: { key: boolean } | null = null;
+        let video: { key: boolean; bitrate?: number } | null = null;
         if (codec === "h264") {
+          session.rate.update(Date.now(), maxBitrateFor(session.width, session.height), seq + 1);
           const encoded = await encode(frame.buf);
           // 符号化に失敗した。次の1枚から JPEG で描き直す
           if (!encoded) {
@@ -403,9 +413,10 @@ previewRouter.get("/stream", async (c) => {
             );
           }
           body = encoded.data;
-          video = { key: encoded.key };
+          video = { key: encoded.key, bitrate: session.encoder?.bitrate };
         }
         seq += 1;
+        if (codec === "h264") session.rate.onSent(seq, Date.now());
         controller.enqueue(
           packMessage(
             {
@@ -455,7 +466,10 @@ previewRouter.post("/stream/:sid", async (c) => {
   if (!session) return c.json({ error: "No such preview stream" }, 404);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 
-  if (typeof body.ack === "number") session.ack = Math.max(session.ack, body.ack);
+  if (typeof body.ack === "number") {
+    session.ack = Math.max(session.ack, body.ack);
+    session.rate.onAck(body.ack, Date.now());
+  }
   // 追い越された古い更新。ack は最大を取るので使えるが、視点と大きさは捨てる
   if (typeof body.n === "number") {
     if (body.n <= session.lastUpdate) {
