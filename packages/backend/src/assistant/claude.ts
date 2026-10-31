@@ -353,7 +353,7 @@ export function askAssistant(
       unibridge: {
         command: process.execPath,
         args: [MCP_SCRIPT],
-        env: { UNIBRIDGE_URL: `http://localhost:${config.port}` },
+        env: { UNIBRIDGE_URL: `http://localhost:${config.port}`, UNIBRIDGE_PERMISSION_UI: "1" },
       },
     },
   };
@@ -378,7 +378,7 @@ export function askAssistant(
     "Read", "Glob", "Grep",
     "mcp__unibridge__get_status", "mcp__unibridge__list_scenes", "mcp__unibridge__list_prefabs",
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
-    "mcp__unibridge__list_history",
+    "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot",
     "mcp__unibridge__browser_read", "mcp__unibridge__browser_screenshot", "mcp__unibridge__list_downloads",
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];

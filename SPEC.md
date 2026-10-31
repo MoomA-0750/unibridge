@@ -196,6 +196,8 @@
 - 返答は backend の中で進むので、パネルを閉じたり画面を離れたりしても止まらない。同時に返答を進められる会話は1つ。（仮）
 - Claude が Unity を触れるのは unibridge が用意した道具（Hierarchy・Inspector を読む、値を変える、Prefab を置く、消す、メニュー実行、保存、操作履歴）だけで、どれも操作履歴に載る。シェル・ファイル書き換え・Web・アップロード・git・パッケージ操作は渡さない。（仮）
 - 許可モードと「許可／拒否」を Claude Code と同じように選べる。（仮）
+- Claude は Scene を1枚撮って変えた結果を目で確かめられる（`scene_screenshot`。画面の Scene と同じ描き方。シーン全体か GameObject に寄せて、角度と寄りを指定できる。描く物の無い骨などに寄せられないときは、全体を撮ってそう返す）。読むだけなので許可は聞かない。（仮）
+- 同じ道具（`packages/backend/assistant/unibridge-mcp.mjs`、stdio の MCP）は、外の Claude Code などにも `UNIBRIDGE_URL` を unibridge に向けて登録すれば使える。外では「許可／拒否」を unibridge の画面に出す道具（`approve`）は出さず、許可は使う側の Claude Code が聞く。確かめ方: 手元の Claude Code で `claude mcp list` に unibridge が「Connected」と出て、`scene_screenshot` で今のシーンの絵が返る。（仮）
 - 送る前の文は、ページを更新しても残す（同じタブの中だけ）。（仮）
 
 ## 19. 設定と表示

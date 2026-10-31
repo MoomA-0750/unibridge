@@ -4,6 +4,7 @@
 //
 // 画面の「Claude」パネルから起動する Claude Code に渡す MCP サーバー（stdio）。
 // 開いている Unity プロジェクトを、unibridge の API 越しに読み書きする道具だけを出す。
+// 手元の Claude Code などにも、UNIBRIDGE_URL を向けてそのまま登録できる（approve だけ出さない）。
 //
 // ★渡すのは unibridge の仕事の列を通る操作だけ。どれも操作履歴に載るので戻せる。
 //   アップロード・git・ファイルの書き換え・パッケージの増減は出さない（外へ出る・戻せない）。
@@ -118,8 +119,11 @@ const goPathProp = {
 
 const tools = [
   {
-    // Claude Code の --permission-prompt-tool。許可が要る場面で Claude Code が呼ぶ。
-    // 画面に「許可 / 拒否」を出し、押されるまで待つ
+    // Claude Code の --permission-prompt-tool。**画面の Claude パネルから起動したときだけ出す**
+    // （UNIBRIDGE_PERMISSION_UI=1）。外の Claude Code から使うと許可の表示が unibridge の画面に出て、
+    // 手元では答えられない。外では Claude Code が自分で聞く。
+    // 許可が要る場面で Claude Code が呼び、画面に「許可 / 拒否」を出し、押されるまで待つ
+    chatOnly: true,
     name: "approve",
     description: "Internal: asks the unibridge user for permission. Do not call this yourself.",
     inputSchema: {
@@ -432,6 +436,90 @@ const tools = [
       return (h.entries ?? h.items ?? h).slice?.(0, limit) ?? h;
     },
   },
+  {
+    // 画面の Scene と同じ描き方で1枚描く（/api/preview/frame）。変えた結果を目で確かめるため。
+    // 角度だけ頼まれたら、先に自動で合わせた視点を取り、角度を差し替えて描き直す
+    name: "scene_screenshot",
+    description:
+      "Take a picture of the scene (same renderer as the unibridge Scene view) to check the result of a change. " +
+      "Frames the whole scene, or the GameObject at `focus`. yaw/pitch (degrees) turn the camera around it; " +
+      "zoom > 1 moves closer. Returns the image and the camera pose used (pass `pose` back to reuse it exactly).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        focus: { ...goPathProp.path, description: "GameObject path to frame (as listed by get_hierarchy). Omit for the whole scene." },
+        yaw: { type: "number", description: "Horizontal angle in degrees around the target (same as dragging the Scene view sideways)." },
+        pitch: { type: "number", description: "Vertical angle in degrees (positive = looking down)." },
+        zoom: { type: "number", description: "Distance multiplier: 2 = twice as close, 0.5 = twice as far." },
+        pose: {
+          type: "object",
+          description: "Exact camera pose returned by a previous call (targetX, targetY, targetZ, yaw, pitch, distance). Overrides focus/yaw/pitch/zoom.",
+        },
+        width: { type: "number", description: "Image width in pixels (default 960, max 1920)." },
+        height: { type: "number", description: "Image height in pixels (default 540, max 1080)." },
+      },
+    },
+    run: async ({ scenePath, focus, yaw, pitch, zoom, pose, width = 960, height = 540 }) => {
+      const sp = await currentScenePath(scenePath);
+      const size = {
+        width: String(Math.round(Math.min(1920, Math.max(64, width)))),
+        height: String(Math.round(Math.min(1080, Math.max(64, height)))),
+      };
+      let focused = null;
+      if (focus && !pose) {
+        const { node, ambiguous } = await resolve(focus, sp);
+        focused = { id: node.id, ambiguous };
+      }
+      const frame = async (params) => {
+        const q = new URLSearchParams({ ...size, quality: "85", scenePath: sp, ...params });
+        const res = await fetch(`${BASE}/api/preview/frame?${q}`);
+        if (!res.ok) throw new Error(`scene_screenshot -> ${res.status}: ${(await res.text()).slice(0, 500)}`);
+        return {
+          data: Buffer.from(await res.arrayBuffer()).toString("base64"),
+          pose: res.headers.get("X-Preview-Pose"),
+          focus: res.headers.get("X-Preview-Focus"),
+        };
+      };
+      const poseParams = (p) => Object.fromEntries(
+        ["targetX", "targetY", "targetZ", "yaw", "pitch", "distance"].map((k) => [k, String(p[k])])
+      );
+
+      let shot;
+      let used;
+      let focusResult = null;
+      if (pose) {
+        used = pose;
+        shot = await frame(poseParams(pose));
+      } else {
+        shot = await frame(focused ? { focusId: focused.id } : {});
+        focusResult = shot.focus;
+        used = shot.pose ? JSON.parse(shot.pose) : null;
+        if (used && (yaw !== undefined || pitch !== undefined || zoom !== undefined)) {
+          used = {
+            ...used,
+            yaw: yaw ?? used.yaw,
+            pitch: pitch ?? used.pitch,
+            distance: zoom ? used.distance / zoom : used.distance,
+          };
+          shot = await frame(poseParams(used));
+        }
+      }
+      const notes = { scenePath: sp, pose: used };
+      if (focused?.ambiguous) notes.warning = `several GameObjects at "${focus}"; framed the first one`;
+      // 寄せられなかった（描く物が無い骨など）ときは Unity がシーン全体に落とすので、そのことを伝える
+      if (focusResult) {
+        const f = JSON.parse(focusResult);
+        if (f.state !== "ok") notes.warning = `could not frame "${focus}" (${f.state}); showing the whole scene. Pick a GameObject that has a renderer, e.g. its parent mesh.`;
+      }
+      return {
+        __content: [
+          { type: "image", data: shot.data, mimeType: "image/jpeg" },
+          { type: "text", text: JSON.stringify(notes) },
+        ],
+      };
+    },
+  },
 
   // ---------------------------------------------------------------------------
   // ブラウザ（画面の「ブラウザ」パネルと同じもの。利用者がログインしたサイトをそのまま使える）
@@ -578,6 +666,8 @@ function send(msg) {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 
+const listed = process.env.UNIBRIDGE_PERMISSION_UI === "1" ? tools : tools.filter((t) => !t.chatOnly);
+
 async function handle(msg) {
   const { id, method, params } = msg;
   if (method === "initialize") {
@@ -596,11 +686,11 @@ async function handle(msg) {
     return send({
       jsonrpc: "2.0",
       id,
-      result: { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
+      result: { tools: listed.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
     });
   }
   if (method === "tools/call") {
-    const tool = tools.find((t) => t.name === params?.name);
+    const tool = listed.find((t) => t.name === params?.name);
     if (!tool) {
       return send({ jsonrpc: "2.0", id, error: { code: -32602, message: `unknown tool ${params?.name}` } });
     }

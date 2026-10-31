@@ -459,3 +459,11 @@
 - Chrome の開発者ツール（CDP）の通信の制限は、ページに掛けても配信を読む Worker の fetch には効かなかった。確かめるときは中継で絞る。
 - ついでに見つけた不具合: MSE で見終わった分を捨てるとき途中で切っていたので、ブラウザがそこから次のキーフレーム（600枚に1枚）までをまとめて捨て、Scene の絵が十数秒止まっていた。キーフレームの手前までだけ捨てるようにした。
 
+## 2026-11-01 Claude パネルの Unity の道具を外からも使えるようにし、Scene の静止画を返す道具を足した
+
+- Claude パネルの道具はもともと MCP サーバー（stdio）で、backend の API を呼ぶだけだった。新しく作らず、同じものを手元の Claude Code に登録する（`claude mcp add --scope user unibridge -e UNIBRIDGE_URL=http://<tofu の Tailscale の IP>:3000 -- node <リポジトリ>/packages/backend/assistant/unibridge-mcp.mjs`）。3000 番の frontend が `/api` を backend へ中継するので、そこへ向ける。
+- `approve`（許可を unibridge の画面で聞く）は、パネルから起動したときだけ出す（`UNIBRIDGE_PERMISSION_UI=1`）。外から呼ぶと手元では答えられない許可待ちになるため。外では Claude Code が自分で聞く。
+- claude.ai やスマホの Claude のコネクタにはしていない。Anthropic のサーバーから届く https・HTTP 形式の MCP・認証が要り、Unity を外から触れる入口を開けることになるため。使ってみて要るとなってから決める。
+- `scene_screenshot` は `/api/preview/frame` をそのまま使う（画面の Scene と同じ絵）。角度だけ頼まれたら、まず自動で合わせた視点を取り、角度と距離を差し替えて描き直す（2枚描く。1枚あたり約1.5秒、Unity が起動していなければ約25秒）。視点そのものも返し、次の呼び出しで同じ視点を使えるようにした。
+- 骨（Head など）は描く物が無く、Unity は寄せられずにシーン全体を撮る。黙って全体を返すと「寄ったつもりで別の物を見る」ので、そのことを返事に書く。
+
