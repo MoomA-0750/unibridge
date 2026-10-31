@@ -175,6 +175,16 @@ export function ProjectPanel({
     setError(null);
     try {
       const res = await setCurrentProject(project.id);
+      // 選んだ時点でbackendがスクリプトを配置するので、一覧に持っている
+      // 選ぶ前の toolsReady は古い。そのままだと配置に成功していても
+      // 「自動で配置できなかった」と出てしまう
+      setProjects((list) =>
+        list?.map((p) =>
+          p.id === res.current.id
+            ? { ...p, toolsReady: res.current.toolsReady, uploadToolsReady: res.current.uploadToolsReady }
+            : p
+        ) ?? list
+      );
       onCurrentChange(res.current);
     } catch (e) {
       setError(e);
