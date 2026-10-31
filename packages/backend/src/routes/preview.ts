@@ -298,7 +298,7 @@ previewRouter.get("/stream", async (c) => {
     codec: encoderInfo ? "h264" : "jpeg",
     encoderInfo,
     encoder: null,
-    rate: new RateController(1000 / MIN_INTERVAL_MS),
+    rate: new RateController(),
     ack: 0,
     lastUpdate: 0,
     version: 0,
@@ -415,7 +415,7 @@ previewRouter.get("/stream", async (c) => {
           video = { key: encoded.key, bitrate: session.encoder?.bitrate };
         }
         seq += 1;
-        if (codec === "h264") session.rate.onSent(seq, body.length, Date.now());
+        if (codec === "h264") session.rate.onSent(seq, Date.now());
         controller.enqueue(
           packMessage(
             {
