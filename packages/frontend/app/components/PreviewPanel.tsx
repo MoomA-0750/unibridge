@@ -429,6 +429,7 @@ export function PreviewPanel() {
         // 動画で映せるなら動画で頼む（backend が動画にできなければ JPEG が来る）
         const sink = createVideoSink();
         let lastSeq = 0;
+        let lastDelay: number | null = null;
         let sentPose: PreviewPose | null | undefined = undefined;
         let sentSize = "";
         let sentAck = 0;
@@ -447,6 +448,7 @@ export function PreviewPanel() {
           const s = streamSize(v?.clientWidth ?? 960, v?.clientHeight ?? 540);
           const pose = poseRef.current;
           const body: Parameters<typeof updatePreviewStream>[1] = { n: ++updateNo, ack: lastSeq };
+          if (lastDelay !== null) body.delay = lastDelay;
           if (pose !== sentPose) body.pose = pose;
           if (`${s.width}x${s.height}` !== sentSize) {
             body.width = s.width;
@@ -503,6 +505,7 @@ export function PreviewPanel() {
               return true;
             }
             lastSeq = frame.seq;
+            lastDelay = frame.delay;
             sendUpdate();
 
             // 構図を任せた（視点なし）ときだけ、Unityが決めた視点が載ってくる

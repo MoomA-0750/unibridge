@@ -359,7 +359,6 @@ previewRouter.get("/stream", async (c) => {
       while (!signal.aborted) {
         // 受け取りが追いつくまで描かない（POST の ack で起こされる）
         if (seq - session.ack >= ACK_WINDOW) {
-          session.rate.onStall(Date.now());
           await sleep(1000);
           continue;
         }
@@ -428,6 +427,8 @@ previewRouter.get("/stream", async (c) => {
               width: session.width,
               height: session.height,
               renderMs: Date.now() - started,
+              // 届くまでの時間を受け手に測らせる（ack と一緒に返ってくる。rate-control.ts）
+              sentAt: Date.now(),
             },
             body
           )
@@ -468,7 +469,7 @@ previewRouter.post("/stream/:sid", async (c) => {
 
   if (typeof body.ack === "number") {
     session.ack = Math.max(session.ack, body.ack);
-    session.rate.onAck(body.ack, Date.now());
+    session.rate.onAck(body.ack, Date.now(), typeof body.delay === "number" ? body.delay : null);
   }
   // 追い越された古い更新。ack は最大を取るので使えるが、視点と大きさは捨てる
   if (typeof body.n === "number") {

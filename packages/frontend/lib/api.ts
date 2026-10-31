@@ -518,7 +518,14 @@ export async function openPreviewStream(
   sid: string;
   /** 動画で流れてくるか（hello の時点の形式） */
   video: boolean;
-  next: () => Promise<{ seq: number; pose: PreviewPose | null; url: string | null; bytes: number } | null>;
+  next: () => Promise<{
+    seq: number;
+    pose: PreviewPose | null;
+    url: string | null;
+    bytes: number;
+    /** backend が送ってから届くまで（時計のずれを含む。ack と一緒に返す） */
+    delay: number | null;
+  } | null>;
 }> {
   const params = new URLSearchParams({
     width: String(opts.width),
@@ -559,6 +566,7 @@ export async function openPreviewStream(
         sink?.configure(m.body, Number(m.header.width), Number(m.header.height));
         m = await readMessage();
       }
+      const delay = typeof m.header.sentAt === "number" ? Date.now() - m.header.sentAt : null;
       if (m.header.codec === "h264" && sink) {
         sink.push(m.body, m.header.key === true);
         return {
@@ -566,6 +574,7 @@ export async function openPreviewStream(
           pose: (m.header.pose as PreviewPose | null) ?? null,
           url: null,
           bytes: m.body.length,
+          delay,
         };
       }
       const blob = new Blob([m.body], { type: "image/jpeg" });
@@ -574,6 +583,7 @@ export async function openPreviewStream(
         pose: (m.header.pose as PreviewPose | null) ?? null,
         url: URL.createObjectURL(blob),
         bytes: blob.size,
+        delay,
       };
     },
   };
@@ -586,6 +596,12 @@ export async function updatePreviewStream(
     /** 通し番号。重ねて送るので、backend はこれで古い更新を捨てる */
     n: number;
     ack?: number;
+    /**
+     * ack した1枚が、backend が送ってから届くまでの ms（見出しの sentAt との差）。
+     * backend はこれでビットレートを決める。ack が届くまでの時間は、視点の更新と
+     * 同じ POST に乗るので回線の混み具合を表さない
+     */
+    delay?: number;
     pose?: PreviewPose | null;
     width?: number;
     height?: number;

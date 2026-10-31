@@ -79,7 +79,7 @@ export function GamePanel({ active = true }: { active?: boolean }) {
           shown = frame.url;
           setUrl(frame.url);
           setVideo(frame.url === null ? sink : null);
-          void updatePreviewStream(stream.sid, { n: ++n, ack: frame.seq });
+          void updatePreviewStream(stream.sid, { n: ++n, ack: frame.seq, ...(frame.delay !== null ? { delay: frame.delay } : {}) });
         }
       } catch (e) {
         if (!controller.signal.aborted) setError(e);

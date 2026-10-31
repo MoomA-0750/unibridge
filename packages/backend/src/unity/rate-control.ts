@@ -6,9 +6,14 @@
 // 20fps が 15fps になり、約300ms の遅れが溜まった）。WebRTC（GCC）と同じく、
 // **届くまでの時間が延び始めたら1枚あたりの量を減らし、枚数を保つ。**
 //
-//   - 送った時刻と、その番号の ack が来た時刻の差（届くまでの時間）を測る
-//   - 直近の最小値を「回線そのものの遅れ」とみなし、それを超えた分を
-//     「途中で溜まっている時間」とする
+//   - 1枚ごとの「送ってから届くまでの時間」を受け手に測ってもらう（見出しの sentAt と
+//     受け取った時刻の差。ack と一緒に返ってくる）。**ack が backend に届くまでの時間は
+//     使わない。** ブラウザは ack を視点の更新と同じ POST に乗せ、同時に送る数を
+//     絞っているので、回線が空いていても ack は 0.4〜0.9秒遅れて届いた（tofu。
+//     これで測ると、空いている回線でも最低まで下げてしまった）
+//   - 受け手の時計は backend とずれているが、ずれは一定なので、直近の最小値を
+//     「回線そのものの遅れ（＋時計のずれ）」とみなし、それを超えた分を
+//     「途中で溜まっている時間」とする（WebRTC の GCC と同じく、差の伸びだけを見る）
 //   - 溜まりが OVERUSE_MS を超えたら、**描ける上限の枚数で送っても届いた量の85%に
 //     収まる**ところまで下げる（GCC と同じく届いた量に合わせる。掛け算で決め打ちに
 //     下げるより、1回で回線に合う）。エンコーダは 30fps 前提で1枚の量を決めるので、
@@ -85,7 +90,8 @@ export class RateController {
     if (this.inflight.length > 120) this.inflight.splice(0, this.inflight.length - 120);
   }
 
-  onAck(ack: number, now: number): void {
+  /** `delay` は受け手が測った届くまでの ms。無ければ（古い受け手）ack が届いた時刻で測る */
+  onAck(ack: number, now: number, delay: number | null): void {
     if (ack <= this.acked) return;
     this.acked = ack;
     let latest: Sent | null = null;
@@ -95,19 +101,10 @@ export class RateController {
       bytes += latest.bytes;
     }
     if (!latest) return;
-    const d = now - latest.at;
+    const d = delay ?? now - latest.at;
     this.ackLog.push([now, bytes, d]);
     while (this.ackLog.length && now - this.ackLog[0][0] > BASE_WINDOW_MS) this.ackLog.shift();
     if (latest.seq >= this.judgeFrom) this.queueMs = this.queueMs * 0.7 + (d - this.baseMs()) * 0.3;
-  }
-
-  /**
-   * 受け取りが止まっている（受け取り待ちの枚数が上限に達した）ときに呼ぶ。
-   * ack が来ないので onAck では測れないが、送った分が溜まっている証拠になる
-   */
-  onStall(now: number): void {
-    const oldest = this.inflight.find((s) => s.seq >= this.judgeFrom);
-    if (oldest) this.queueMs = Math.max(this.queueMs, now - oldest.at - this.baseMs());
   }
 
   /**
