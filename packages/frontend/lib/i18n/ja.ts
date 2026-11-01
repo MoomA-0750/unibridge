@@ -35,7 +35,7 @@ export const ja = {
   "explorer.location": "見る場所",
   "explorer.this_project": "{name}（開いているプロジェクト）",
   "panel.project": "プロジェクト",
-  "panel.files": "Project",
+  "panel.files": "ファイル",
   "panel.vpm": "パッケージ (VPM)",
   "panel.git": "Git",
   "panel.preview": "Scene",

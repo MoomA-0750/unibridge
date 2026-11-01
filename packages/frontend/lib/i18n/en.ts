@@ -25,7 +25,7 @@ export const en: Record<keyof typeof ja, string> = {
   "explorer.location": "Location",
   "explorer.this_project": "{name} (open project)",
   "panel.project": "Projects",
-  "panel.files": "Project",
+  "panel.files": "Files",
   "panel.vpm": "Packages (VPM)",
   "panel.git": "Git",
   "panel.preview": "Scene",

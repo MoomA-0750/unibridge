@@ -139,6 +139,19 @@ function addPanelOfType(
   });
 }
 
+/**
+ * 前の並びに残っている「ファイル」パネル（種類 `downloads`）を閉じる。
+ *
+ * ★Project パネルと「ファイル」パネルは、1つの「ファイル」パネル（種類 `files`）にまとめた。
+ *   前の並びを当てると両方が出て、同じものが2枚並んでいた（本人の指摘）。まとめた方が並びに
+ *   あれば古い方は閉じる。古い方しか無い並びでは、それがまとめたパネルとして働くので残す
+ */
+function closeLegacyDownloads(api: DockviewApi) {
+  const typeOf = (p: { params?: unknown }) => (p.params as { type?: string } | undefined)?.type;
+  if (!api.panels.some((p) => typeOf(p) === "files")) return;
+  for (const p of api.panels.filter((x) => typeOf(x) === "downloads")) p.api.close();
+}
+
 function buildLayout(
   api: DockviewApi,
   isMobile: boolean,
@@ -340,6 +353,7 @@ export function DockviewShell({
       }
       try {
         api.fromJSON(grid as SerializedDockview);
+        closeLegacyDownloads(api);
         return true;
       } catch {
         writeAutoLayout(scope, narrow, null);
@@ -375,6 +389,7 @@ export function DockviewShell({
 
       try {
         api.fromJSON(grid as SerializedDockview);
+        closeLegacyDownloads(api);
       } catch (e) {
         // 途中まで当たった半端な状態で放置しない。既定に戻してから理由を渡す
         applyLayoutForWidth(true);
