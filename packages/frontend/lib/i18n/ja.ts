@@ -1559,6 +1559,7 @@ export const ja = {
   "error.bad_unity_mode": "モードの指定が正しくありません",
   "error.bad_asset_path": "複製できるのは Assets の中のファイルだけです（{path}）",
   "error.asset_not_found": "ファイルが見つかりません: {path}",
+  "error.unity_busy": "Unity が作業の途中です。終わってから終了してください。",
   "error.unity_mode_unsaved_scenes":
     "未保存のシーンがあります（{scenes}）。切り替えると Unity を開き直すので、先に保存してください",
   "editor_windows.type_placeholder": "打つ文字（最後にクリックした所へ送ります）",

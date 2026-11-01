@@ -109,6 +109,7 @@ export type ApiErrorCode =
   | "editor_window_input_required"
   | "editor_window_failed"
   | "unity_in_modal"
+  | "unity_busy"
   | "tool_adapter_not_found"
   | "tool_adapter_not_runnable"
   | "tool_adapter_step_no_result"
@@ -170,6 +171,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // Unity側にしか無く、こちらで型に落とすと文面を二重管理することになる
   editor_window_failed: "The editor window operation failed: {detail}",
   unity_in_modal: "Unity is showing a dialog. Answer or close it first.",
+  unity_busy: "Unity is in the middle of a task. Stop it after the task finishes.",
   // L4。レシピは**ユーザーが手で置くファイル**なので、無い・読めないは
   // 壊れたのではなく普通に起きる。params.id にファイル名（拡張子なし）
   tool_adapter_not_found: "No recipe named {id} was found.",

@@ -15,6 +15,7 @@
 // GET  /api/browser/project-files?project=&path=   プロジェクトの中を見る（追加先を選ぶ）
 // =============================================================================
 
+import { readBrowserSettings, writeBrowserSettings, type BrowserSettings } from "../browser/settings.js";
 import { Hono } from "hono";
 import crypto from "crypto";
 import path from "path";
@@ -58,6 +59,20 @@ function fail(e: unknown) {
   if (e instanceof BrowserUrlError) return { status: 400 as const, body: { error: e.message, code: "browser_bad_url", protocol: e.protocol } };
   return { status: 500 as const, body: { error: e instanceof Error ? e.message : String(e) } };
 }
+
+// 設定（落とした zip を自動で展開する、など）。サーバーに1つ（`browser/settings.ts`）
+browserRouter.get("/settings", (c) => c.json(readBrowserSettings()));
+browserRouter.put("/settings", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { autoExtractZip?: unknown };
+  const patch: Partial<BrowserSettings> = {};
+  if (typeof body.autoExtractZip === "boolean") patch.autoExtractZip = body.autoExtractZip;
+  return c.json(writeBrowserSettings(patch));
+});
+
+// 落としている途中のものを止める
+browserRouter.post("/downloads/:id/cancel", (c) =>
+  c.json({ cancelled: browserSession.cancelDownload(c.req.param("id")) }),
+);
 
 browserRouter.get("/state", (c) =>
   c.json({

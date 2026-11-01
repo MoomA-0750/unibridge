@@ -7,6 +7,7 @@
 // そのまま読むと文字化けするので、印が無ければ Shift_JIS として読む
 // =============================================================================
 
+import { finishTask, startTask, type LocalTask } from "../tasks/registry.js";
 import fs from "fs";
 import path from "path";
 import yauzl from "yauzl";
@@ -125,6 +126,19 @@ export async function listZip(zipRel: string, inner: string): Promise<DownloadEn
  */
 export async function extractZip(zipRel: string): Promise<string> {
   const abs = resolveDownload(zipRel);
+  // ★進み具合を「裏の仕事」に出す（大きな zip は数十秒かかるのに、終わるまで何も見えなかった）
+  const task = startTask("extract", path.basename(abs));
+  try {
+    const out = await extractZipInto(abs, task);
+    finishTask(task, { result: out });
+    return out;
+  } catch (e) {
+    finishTask(task, { error: e });
+    throw e;
+  }
+}
+
+async function extractZipInto(abs: string, task: LocalTask): Promise<string> {
   const dir0 = abs.replace(/\.zip$/i, "");
   let dir = dir0;
   for (let i = 1; fs.existsSync(dir); i++) dir = `${dir0} (${i})`;
@@ -134,17 +148,26 @@ export async function extractZip(zipRel: string): Promise<string> {
   await new Promise<void>((resolve, reject) => {
     yauzl.open(abs, { lazyEntries: true, autoClose: true, decodeStrings: false }, (err, zip) => {
       if (err || !zip) return reject(err ?? new Error("cannot open zip"));
+      // 進み具合は件数で数える（全体の大きさは、中の一覧を読み終えるまで分からない）
+      task.total = zip.entryCount;
+      task.done = 0;
+      const step = () => {
+        task.done = (task.done ?? 0) + 1;
+        task.progress = task.done / Math.max(1, zip.entryCount);
+      };
       zip.on("error", reject);
       zip.on("end", () => resolve());
       zip.on("entry", (entry: yauzl.Entry) => {
         const name = decodeName(entry);
         const dest = path.resolve(root, name);
         if (name.split("/").includes("__MACOSX") || (dest !== root && !dest.startsWith(root + path.sep))) {
+          step();
           zip.readEntry();
           return;
         }
         if (name.endsWith("/")) {
           fs.mkdirSync(dest, { recursive: true });
+          step();
           zip.readEntry();
           return;
         }
@@ -154,7 +177,10 @@ export async function extractZip(zipRel: string): Promise<string> {
           const file = fs.createWriteStream(dest);
           stream.on("error", reject);
           file.on("error", reject);
-          file.on("finish", () => zip.readEntry());
+          file.on("finish", () => {
+            step();
+            zip.readEntry();
+          });
           stream.pipe(file);
         });
       });

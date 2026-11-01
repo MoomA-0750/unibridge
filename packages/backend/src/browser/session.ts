@@ -18,6 +18,9 @@ import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";
+import { readBrowserSettings } from "./settings.js";
+// 循環するが、使うのは落とし終えた後（読み込み時には触らない）
+import { extractZip } from "./downloads-fs.js";
 
 type Listener = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
 
@@ -77,6 +80,10 @@ export type BrowserDownload = {
   receivedBytes: number;
   totalBytes: number;
   url?: string;
+  /** 落としている途中・失敗したものだけ持つ（取り消しに使う） */
+  id?: string;
+  /** 落とし始めた時刻（ms） */
+  startedAt?: number;
 };
 
 export type BrowserFrame = { seq: number; jpeg: Buffer; width: number; height: number };
@@ -128,6 +135,8 @@ class BrowserSession {
   url = "";
   title = "";
   private downloads = new Map<string, BrowserDownload>();
+  /** 落としている途中のものを止める口（id → AbortController） */
+  private downloadAborts = new Map<string, AbortController>();
   private pages: string[] = [];
 
   get running() {
@@ -479,8 +488,10 @@ class BrowserSession {
     for (let i = 1; fs.existsSync(path.join(downloadsDir(), name)) || [...this.downloads.values()].some((d) => d.name === name && d.state === "inProgress"); i++) {
       name = `${stem} (${i})${ext}`;
     }
-    const entry: BrowserDownload = { name, state: "inProgress", receivedBytes: 0, totalBytes: 0, url };
+    const entry: BrowserDownload = { name, state: "inProgress", receivedBytes: 0, totalBytes: 0, url, id: guid, startedAt: Date.now() };
     this.downloads.set(guid, entry);
+    const abort = new AbortController();
+    this.downloadAborts.set(guid, abort);
     reportLog("system", `[Browser] download started: ${name}`);
     const part = path.join(downloadsDir(), `${name}.part`);
     try {
@@ -499,6 +510,7 @@ class BrowserSession {
       const res = await fetch(url, {
         headers: { ...(cookie ? { cookie } : {}), "user-agent": userAgent, ...(this.url.startsWith("http") ? { referer: this.url } : {}) },
         redirect: "follow",
+        signal: abort.signal,
       });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       entry.totalBytes = Number(res.headers.get("content-length") ?? 0);
@@ -515,14 +527,35 @@ class BrowserSession {
       await fs.promises.rename(part, path.join(downloadsDir(), name));
       entry.state = "completed";
       reportLog("system", `[Browser] download completed: ${name} (${entry.receivedBytes} bytes)`);
+      // 設定で選んでいれば、zip はそのまま展開する（zip は残す。消すと取り込み直しができない）。
+      // 進み具合は「裏の仕事」に出る。失敗しても落としたことは成功のまま
+      if (/\.zip$/i.test(name) && readBrowserSettings().autoExtractZip) {
+        void extractZip(name)
+          .then((dir) => reportLog("system", `[Browser] extracted: ${name} -> ${dir}`))
+          .catch((e) => reportLog("system", `[Browser] extract failed: ${name}: ${e instanceof Error ? e.message : String(e)}`, "error"));
+      }
     } catch (e) {
       entry.state = "canceled";
       fs.rmSync(part, { force: true });
       reportLog("system", `[Browser] download failed: ${name}: ${e instanceof Error ? e.message : String(e)}`, "error");
     } finally {
+      this.downloadAborts.delete(guid);
       // 終わったものはフォルダの中身から並べる（listDownloads）。失敗は少しの間だけ残す
       setTimeout(() => this.downloads.delete(guid), entry.state === "completed" ? 0 : 60000);
     }
+  }
+
+  /** 落としている途中のものと、失敗したもの（少しの間だけ）。フォルダは読まない（裏の仕事の一覧用） */
+  activeDownloads(): BrowserDownload[] {
+    return [...this.downloads.values()].filter((d) => d.state !== "completed");
+  }
+
+  /** 落としている途中のものを止める。無ければ false */
+  cancelDownload(id: string): boolean {
+    const abort = this.downloadAborts.get(id);
+    if (!abort) return false;
+    abort.abort();
+    return true;
   }
 
   /** 落としたもの（途中のものを含む）。落とし終えたものはフォルダの中身から作る */

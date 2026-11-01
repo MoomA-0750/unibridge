@@ -14,6 +14,8 @@ import {
 } from "../unity/daemon.js";
 import { guiWriteReport } from "../unity/gui-writes.js";
 import { getCurrentProject } from "../projects/manager.js";
+import { countBackground } from "./tasks.js";
+import { stopUnityDaemonSaving } from "../unity/daemon.js";
 import { isUnityRunning, runUnityJob, spawnedUnityActivity, stopUnityDaemon } from "../unity/process.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -63,6 +65,8 @@ unityRouter.get("/status", async (c) => {
     // 常駐とは別に起動した Unity が何をしているか（アップロード・取り込みなど）。動いていなければ null。
     // 画面はこれで「Unity: アップロード中」と出し、窓が使えないことをエラーではなく状態として見せる
     activity: spawnedUnityActivity(),
+    // 人が頼んだ裏の仕事（取り込み・ダウンロード・展開など）の数。右上のボタンに添える
+    background: await countBackground().catch(() => 0),
   });
 });
 
@@ -125,6 +129,19 @@ unityRouter.post("/escape-modal", async (c) => {
 // 切り替えたら常駐を止める。次の操作がそのモードで起動する（温起動で20秒ほど）。
 // ジョブの実行中は止めると壊すので、止めずに次の要求での入れ替わりに任せる
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// POST /api/unity/stop — 常駐の Unity を終了させる（右上の Unity の状態から）
+//
+// 未保存のシーンは保存してから終える（操作履歴に控えを取る。黙って捨てない）。
+// 仕事が走っている間は断る（途中で止めると壊す）。次の操作でまた起動する
+// ---------------------------------------------------------------------------
+unityRouter.post("/stop", async (c) => {
+  const counts = await unityQueue.getJobCounts("active");
+  if ((counts.active ?? 0) > 0) return c.json(apiError("unity_busy"), 409);
+  await stopUnityDaemonSaving("画面から終了を頼まれたため");
+  return c.json({ ok: true });
+});
+
 unityRouter.post("/mode", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { mode?: unknown };
   if (body.mode !== "gui" && body.mode !== "batch") {
