@@ -1,7 +1,14 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { fetchSettings, fetchVpmRegistries, removeVpmRegistry } from "@/lib/api";
+import {
+  fetchBrowserSettings,
+  fetchSettings,
+  fetchVpmRegistries,
+  removeVpmRegistry,
+  saveBrowserSettings,
+  type BrowserSettings,
+} from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
 import {
   notifyPreviewControlsChanged,
@@ -384,6 +391,12 @@ export function SettingsPanel() {
       </section>
 
       {/* ------------------------------------------------------------------
+          画面の中のブラウザ。落としたあとの扱いは backend が行うので、端末ごと
+          ではなくサーバーに1つ（`/api/browser/settings`）
+      ------------------------------------------------------------------ */}
+      <BrowserSettingsSection />
+
+      {/* ------------------------------------------------------------------
           キーボードショートカットの一覧（p.11）。
 
           **押せることを画面のどこにも書かないと、無いのと同じ。**
@@ -528,5 +541,39 @@ function ReadOnlyItems({ items }: { items: SettingsItem[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** 画面の中のブラウザの設定（落とした zip を自動で展開する） */
+function BrowserSettingsSection() {
+  const { t } = useLocale();
+  const [settings, setSettings] = useState<BrowserSettings | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    fetchBrowserSettings().then(setSettings, setError);
+  }, []);
+  const change = async (patch: Partial<BrowserSettings>) => {
+    setError(null);
+    try {
+      setSettings(await saveBrowserSettings(patch));
+    } catch (e) {
+      setError(e);
+    }
+  };
+  return (
+    <section className={styles.settingsSection}>
+      <h2 className={styles.settingsHeading}>{t("settings.browser.heading")}</h2>
+      <label className={styles.settingsChoice}>
+        <input
+          type="checkbox"
+          checked={settings?.autoExtractZip ?? false}
+          disabled={settings === null}
+          onChange={(e) => void change({ autoExtractZip: e.target.checked })}
+        />
+        {t("settings.browser.auto_extract")}
+      </label>
+      <p className={styles.settingsNote}>{t("settings.browser.auto_extract_note")}</p>
+      <ErrorNotice error={error} />
+    </section>
   );
 }
