@@ -13,10 +13,10 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: var(--control-h);
   padding: 0 12px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-font);
   font-weight: 500;
   white-space: nowrap;
   color: var(--foreground);
@@ -87,10 +87,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 26px;
+  /* 外側の .seg が上下に 3px ずつ持つので、切り替え全体でボタンと同じ高さ */
+  min-height: calc(var(--control-h) - 6px);
   padding: 0 10px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-font);
   font-weight: 500;
   color: var(--muted);
   background: transparent;
@@ -117,10 +118,10 @@
 
 /* 入力欄。文字・数値・検索・選択式・複数行のどれもこれを付ける（親から当てない） */
 .field {
-  min-height: 32px;
-  padding: 5px 10px;
+  min-height: var(--control-h);
+  padding: 3px 10px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-font);
   color: var(--foreground);
   background: transparent;
   border: 1px solid var(--border-strong);
@@ -172,10 +173,10 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 30px;
-  padding: 4px 8px;
+  min-height: var(--control-h);
+  padding: 2px 8px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-font);
   text-align: left;
   color: var(--foreground);
   background: none;
@@ -557,6 +558,7 @@
   height: 100%;
   overflow: auto;
   padding: 0;
+  font-size: var(--ui-font);
   /* 下の .dockPanelBodyFlush と同じ（長い Hierarchy・ファイルの一覧でスクロールのたびに描き直さない） */
   will-change: scroll-position;
 }
@@ -566,6 +568,7 @@
   height: 100%;
   overflow: auto;
   padding: 0;
+  font-size: var(--ui-font);
   /* スクロールを合成の層で受け持たせる。無いと Chrome は（背景が透明・等倍の画面で）スクロールの
      たびに中身を描き直し、縦に長い Inspector（Body で部品3千・高さ1万px）で描くのが間に合わず、
      まだ描いていない所が黒く見えていた（スクロール1.2秒の描き直しが 945ms → 92ms） */
@@ -900,7 +903,8 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
+  font-size: var(--ui-font);
   overflow-y: auto;
 }
 
@@ -951,7 +955,8 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
-  padding: 6px 8px;
+  min-height: var(--row-h);
+  padding: 0 8px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1286,7 +1291,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 4px;
+  min-height: var(--row-h);
+  padding: 0 4px;
   border-radius: var(--radius);
 }
 
@@ -2605,12 +2611,12 @@
 /* 取り外す・要素の増減。**押し間違えると消えるもの**なので、
    保存や追加のような主動線のボタンとは見た目を分ける（枠だけ・小さく） */
 .inspectorMinorButton {
-  composes: button buttonSm;
+  composes: button;
 }
 
 /* 構えた状態（もう一度押すと実行）。削除の2段階と同じ扱い */
 .inspectorMinorButtonArmed {
-  composes: button buttonSm inspectorMinorButton;
+  composes: button inspectorMinorButton;
   border-color: var(--danger);
   color: var(--danger);
 }
@@ -3395,9 +3401,9 @@
   background: none;
   color: var(--foreground);
   font: inherit;
-  font-size: 13px;
-  padding: 6px 10px;
-  min-height: 32px;
+  font-size: var(--ui-font);
+  padding: 0 10px;
+  min-height: var(--control-h);
   white-space: nowrap;
   cursor: pointer;
   border-radius: 4px;
@@ -3634,15 +3640,13 @@
   composes: seg;
 }
 
+/* 指で押す端末で大きくするのは、ほかの部品と同じ決まり（globals.css の --control-h）に任せる */
 .gizmoTool {
   composes: segItem;
-  /* 絵の上で指で押すので大きめ */
-  min-height: 32px;
 }
 
 .gizmoToolOn {
   composes: segItem segItemOn;
-  min-height: 32px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -3985,9 +3989,10 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-font);
   text-align: left;
-  padding: 2px 4px;
+  min-height: var(--row-h);
+  padding: 0 4px;
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
@@ -4608,7 +4613,7 @@
   align-items: center;
   column-gap: 8px;
   row-gap: 2px;
-  min-height: 32px;
+  min-height: var(--row-h);
   border-radius: 4px;
 }
 

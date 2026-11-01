@@ -29,7 +29,7 @@ import {
   escapeUnityModal,
   ApiError,
 } from "@/lib/api";
-import { NativeWindowView, anchorOf, click, takeLastPressedColor } from "./NativeWindowView";
+import { NativeWindowView, UNITY_ZOOM, anchorOf, click, takeLastPressedColor } from "./NativeWindowView";
 import { ColorPickerForm } from "./ColorPickerForm";
 import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
@@ -644,14 +644,15 @@ export function EditorWindowsPanel({
       const meta = shotRef.current?.meta;
       if (!el || !meta || meta.id !== fixedWindowId || modalRef.current) return;
       // 窓はタブの幅いっぱい（余白も枠も付けない。Unity の窓と同じ）
-      const want = Math.floor(el.clientWidth);
+      // ★窓は UNITY_ZOOM 倍で出すので、Unity の窓の大きさ（点）はタブの幅をその倍率で割ったもの
+      const want = Math.floor(el.clientWidth / UNITY_ZOOM);
       // 高さもタブに合わせる（上の操作欄の分を引く）。
       // ★batch の仮の窓にはホイールが届かず中で送れないので、中身の高さまで伸ばしてブラウザで送る
       //   （スマホの一本指のスクロールもそのまま効く）
       const box = shotBoxRef.current;
       const above = box ? box.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 40;
       const wantH = Math.max(
-        Math.floor(el.clientHeight - above),
+        Math.floor((el.clientHeight - above) / UNITY_ZOOM),
         Math.ceil(meta.isVirtual ? (meta.contentHeight ?? 0) : 0),
       );
       const widthOff = want >= 200 && Math.abs(want - meta.width) >= 2;
@@ -1384,9 +1385,9 @@ export function EditorWindowsPanel({
             className={styles.previewImage}
             src={shot.url}
             alt={t("editor_windows.shot_alt")}
-            // 実寸で出す。`pixelsPerPoint` は毎回返ってくるので焼き込まない
+            // 1点を UNITY_ZOOM px で出す。`pixelsPerPoint` は毎回返ってくるので焼き込まない
             style={{
-              width: shot.meta ? `${shot.meta.widthPx / shot.meta.pixelsPerPoint}px` : undefined,
+              width: shot.meta ? `${(shot.meta.widthPx / shot.meta.pixelsPerPoint) * UNITY_ZOOM}px` : undefined,
               maxWidth: "100%",
               // メタが無い＝世代も縮尺も分からない。**押させない**
               cursor: shot.meta && canPress ? "crosshair" : "default",

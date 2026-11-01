@@ -374,6 +374,15 @@ export type LiveDragHandler = (events: EditorWindowInputEvent[], undoMergeKey: s
 /** 窓を縮める下限（12px の文字が 9.6px まで。これより小さいと読めない） */
 const MIN_SCALE = 0.8;
 
+/**
+ * Unity の1点を画面の何 px で出すか。
+ * ★1点＝1px で出すと、Unity が描いた窓（Inspector の欄・ツールの窓）の文字と行が、unibridge が
+ *   自分で描く画面（Hierarchy・ファイル）の約 0.8 倍になり、並べると小さく見えた（本人の指摘。
+ *   文字の高さを測ると、こちらの 13px の文字は Unity の文字の 1.25〜1.3 倍）。Unity の
+ *   「UI の拡大 125%」と同じ倍率で出し、行の高さ（Unity 20 点）も 25px でこちらの行（26px）にそろえる
+ */
+export const UNITY_ZOOM = 1.25;
+
 export function NativeWindowView({
   shot,
   elements,
@@ -416,13 +425,13 @@ export function NativeWindowView({
   const width = Math.max(meta?.width ?? 0, ...elements.map((e) => Math.min(e.x + e.w, e.cx + e.cw)));
   const height = Math.max(meta?.height ?? 0, ...elements.map((e) => Math.min(e.y + e.h, e.cy + e.ch)));
 
-  // 窓の大きさのまま並べ、パネルより広ければ縮める（絵の max-width:100% と同じ）。
+  // 窓の大きさの UNITY_ZOOM 倍で並べ、パネルより広ければ縮める（絵の max-width:100% と同じ）。
   // ★縮めるのは MIN_SCALE まで。広い窓（幅1000超）を半分のパネルに収めると文字が 7px 前後に
   //   なって読めなかった。それより広い分は横に送って見る
   useEffect(() => {
     const el = outerRef.current;
     if (!el || !width) return;
-    const update = () => setScale(Math.min(1, Math.max(MIN_SCALE, el.clientWidth / width)));
+    const update = () => setScale(Math.min(UNITY_ZOOM, Math.max(MIN_SCALE, el.clientWidth / width)));
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
