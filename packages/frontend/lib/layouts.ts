@@ -42,6 +42,17 @@ export function writeAppliedLayoutId(scope: LayoutScope, id: string | null): voi
  * （dockview自身のコメントにも "may fail due to corrupted external state" とある）。
  * 当ててから壊れるより、当てる前に断る。
  */
+/** 並びの木に、パネルが1枚も無い枠（leaf）があるか */
+function hasEmptyGroup(node: unknown): boolean {
+  if (typeof node !== "object" || node === null) return false;
+  const n = node as { type?: unknown; data?: unknown };
+  if (n.type === "leaf") {
+    const views = (n.data as { views?: unknown } | undefined)?.views;
+    return Array.isArray(views) && views.length === 0;
+  }
+  return Array.isArray(n.data) && n.data.some(hasEmptyGroup);
+}
+
 export function layoutPanelTypes(grid: unknown): string[] | null {
   if (typeof grid !== "object" || grid === null) return null;
   const panels = (grid as { panels?: unknown }).panels;
@@ -90,6 +101,8 @@ export function layoutRejectReason(
   const types = layoutPanelTypes(grid);
   if (types === null) return { key: "layout.reject.unreadable" };
   if (types.length === 0) return { key: "layout.reject.empty" };
+  // 中身の無い枠が残っている並び（片付けの途中で覚えたもの）は当てない。当てると枠だけが出る
+  if (hasEmptyGroup((grid as { grid?: { root?: unknown } }).grid?.root)) return { key: "layout.reject.empty" };
 
   const unknownTypes = types.filter((t) => !known.includes(t));
   if (unknownTypes.length > 0) {

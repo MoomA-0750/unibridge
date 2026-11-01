@@ -251,6 +251,15 @@ export function DockviewShell({
   primaryIds?: PanelId[];
 }) {
   const apiRef = useRef<DockviewApi | null>(null);
+  // ★画面を離れるとき、dockview はパネルを1枚ずつ片付ける。その途中の「パネルの無い並び」を
+  //   覚えてしまい、一覧の画面に戻ると枠だけの真っ白な画面になっていた。離れたら覚えるのをやめる
+  const leftRef = useRef(false);
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+    };
+  }, []);
   const isMobileRef = useRef<boolean | null>(null);
   /**
    * 保存したレイアウトを当てている最中か。
@@ -381,7 +390,7 @@ export function DockviewShell({
       api.onDidLayoutChange(() => {
         window.clearTimeout(saveTimer);
         saveTimer = window.setTimeout(() => {
-          if (apiRef.current !== api || isMobileRef.current === null) return;
+          if (leftRef.current || apiRef.current !== api || isMobileRef.current === null) return;
           writeAutoLayout(scope, isMobileRef.current, api.toJSON());
         }, 500);
       });
@@ -632,6 +641,7 @@ export function DockviewShell({
   useEffect(() => {
     return () => registerPanelHost?.(null);
   }, [registerPanelHost]);
+
 
   // dockviewのテーマクラスはOSのライト/ダークに追従しない。高さ・角丸といった
   // 構造的な変数だけをテーマクラスから借り、色は `unibridge-dock` 側で
