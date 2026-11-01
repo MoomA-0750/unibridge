@@ -5353,6 +5353,11 @@
   .unityStrip {
     display: inline-flex;
   }
+
+  /* 細かい表示が出ている間は、一言の状態を出さない（同じことを2回言わない） */
+  .unityStatusLabelReplaced {
+    display: none;
+  }
 }
 
 .unityStripLabel {

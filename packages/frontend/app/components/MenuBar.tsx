@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import type { MenuItemEntry } from "@unibridge/shared";
 import { fetchEditorWindows, submitSceneSaveJob } from "@/lib/api";
 import { emitShortcut, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
@@ -154,12 +153,21 @@ function MenuList({
   );
 }
 
+/**
+ * プロジェクト一覧へ戻る。**画面ごと読み直して移る**（`router.push` にしない）。
+ * 編集画面は Scene・Game の配信やログなど長くつながったままの通信を何本も持ち、ブラウザが
+ * 同じ相手へ同時につなぐ6本の枠を埋めている。画面の中で移ると、一覧の画面を取りに行く通信が
+ * 順番待ちのまま返らず、押しても移らなかった（tofu で確かめた）。読み直せば全部閉じる
+ */
+function leaveToProjects() {
+  window.location.href = "/";
+}
+
 /** 一覧を開いている印（最上段の項目は一覧の中の1段目になった） */
 const ROOT = "__root";
 
 export function MenuBar() {
   const t = useT();
-  const router = useRouter();
   const panelHost = usePanelHost();
   const { scenes, dumpedScenePath, openScene, createScene, refresh, undoRedo, fetchUndoState } = useHierarchyPick("scenes", "dumpedScenePath", "openScene", "createScene", "refresh", "undoRedo", "fetchUndoState");
   const { catalog, outcomes, runItem, running, runError, result, clearResult, loadCatalog } =
@@ -266,7 +274,7 @@ export function MenuBar() {
         },
         item("File/Save", "menubar.file.save", () => void saveScene(), { disabled: !dumpedScenePath, shortcut: "Ctrl+S" }),
         item("File/Upload", "menubar.file.upload", () => show("upload"), { separator: true }),
-        item("File/Projects", "menubar.file.projects", () => router.push("/"), { separator: true }),
+        item("File/Projects", "menubar.file.projects", leaveToProjects, { separator: true }),
       ],
       Edit: [
         {
@@ -395,7 +403,7 @@ export function MenuBar() {
           {/* 一番上に「プロジェクト一覧に戻る」（バーに置いていた戻るボタンをここへ移した） */}
           <MenuList
             nodes={[
-              { key: "__back", label: t("header.back_to_projects"), children: [], action: () => router.push("/") },
+              { key: "__back", label: t("header.back_to_projects"), children: [], action: leaveToProjects },
               ...tops.map((n, i) => (i === 0 ? { ...n, separator: true } : n)),
             ]}
             onPick={pick}

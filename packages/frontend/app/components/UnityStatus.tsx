@@ -106,7 +106,9 @@ export function UnityStatus() {
         </span>
       )}
       <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />
-      Unity: {label}
+      {/* ★細かい表示（先頭の1件と進み具合）を出せる幅では、一言の状態はそれに置き換える
+          （「Unity: 取り込み中」と「パッケージの取り込み 497 件…」が並んで同じことを言っていた） */}
+      <span className={strip ? styles.unityStatusLabelReplaced : undefined}>Unity: {label}</span>
       {status?.state === "running" && status.projectName && (
         <span className={styles.unityStatusProject}>{status.projectName}</span>
       )}
