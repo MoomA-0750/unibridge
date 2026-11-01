@@ -100,7 +100,20 @@ function saveState(state: State): void {
 // PROJECTS_ROOT 直下のディレクトリで Assets/ を持つものを Unity プロジェクトと判定
 // ---------------------------------------------------------------------------
 
+/**
+ * origin の URL。**ふだんは `.git/config` を直接読む**（一覧のたびにプロジェクトの数だけ
+ * git を順番に起動していた。tofu で一覧に 0.6 秒）。読めない形（worktree などで `.git` が
+ * ファイル）のときだけ git に聞く
+ */
 async function getRemoteUrl(projectPath: string): Promise<string | undefined> {
+  try {
+    const conf = await fs.promises.readFile(path.join(projectPath, ".git", "config"), "utf-8");
+    const section = /^\[remote "origin"\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(conf)?.[1];
+    if (section !== undefined) return /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1] || undefined;
+    return undefined;
+  } catch {
+    // `.git` がファイル（worktree・submodule）など。git に任せる
+  }
   try {
     const { stdout } = await execFileAsync(
       "git",
