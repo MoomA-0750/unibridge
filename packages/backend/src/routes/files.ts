@@ -327,6 +327,26 @@ function previewDir(): string {
   return path.join(config.screenshotDir, "asset-previews", project);
 }
 
+/**
+ * 作ってある絵の URL（無い・アセットの方が新しければ null）。
+ * 絵の名前は GUID（`.meta` の `guid:` 行）。Packages の中はフォルダの場所が決まらないので見ない
+ */
+function cachedPreview(root: string, dir: string, assetPath: string): string | null {
+  if (!assetPath.startsWith("Assets/")) return null;
+  try {
+    const full = path.join(root, assetPath);
+    const guid = /^guid: ([0-9a-f]{32})$/m.exec(fs.readFileSync(full + ".meta", "utf-8"))?.[1];
+    if (!guid) return null;
+    const png = fs.statSync(path.join(dir, guid + ".png"), { throwIfNoEntry: false });
+    if (!png) return null;
+    const asset = fs.statSync(full);
+    if (png.mtimeMs < asset.mtimeMs) return null;
+    return `/api/files/previews/${guid}.png?v=${Math.round(png.mtimeMs)}`;
+  } catch {
+    return null;
+  }
+}
+
 filesRouter.post("/previews", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { paths?: unknown };
   const paths = Array.isArray(body.paths)
@@ -339,6 +359,18 @@ filesRouter.post("/previews", async (c) => {
   try {
     const dir = previewDir();
     fs.mkdirSync(dir, { recursive: true });
+    // ★作ってある絵は Unity に頼まずに返す（Unity 側と同じく、絵がアセットより新しければ使える）。
+    //   フォルダを開くたび・アセットが増えるたびに全部を常駐へ頼み直し、編集とぶつかっていた
+    const previews: Record<string, string> = {};
+    const ask: string[] = [];
+    const root = requireCurrentProjectPath();
+    for (const p of paths) {
+      const ready = cachedPreview(root, dir, p);
+      if (ready) previews[p] = ready;
+      else ask.push(p);
+    }
+    if (ask.length === 0) return c.json({ previews, pending: [] });
+    paths.splice(0, paths.length, ...ask);
     const listFile = path.join(config.screenshotDir, "asset-previews-request.json");
     fs.writeFileSync(listFile, JSON.stringify(paths), "utf-8");
     let line: string | null = null;
@@ -349,9 +381,8 @@ filesRouter.post("/previews", async (c) => {
         if (m) line = m[1];
       }
     );
-    if (!line) return c.json({ previews: {}, pending: paths });
+    if (!line) return c.json({ previews, pending: paths });
     const result = JSON.parse(line) as { done: { path: string; file: string }[]; pending: string[] };
-    const previews: Record<string, string> = {};
     for (const d of result.done) {
       const stat = fs.statSync(path.join(dir, d.file), { throwIfNoEntry: false });
       // 作り直したら URL も変える（ブラウザが前の絵を出し続けないように）
