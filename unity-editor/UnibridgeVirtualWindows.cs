@@ -555,6 +555,9 @@ public static partial class UnibridgeTools
         //   常駐の main thread が戻らなくなった（Modular Avatar の Setup Outfit のエラーの窓で実測。23分止まった）。
         //   描いている途中に同じ処理が呼ばれた場合も描かない
         if (renderingUiLayer || DaemonInModal()) return null;
+        // 一度に描けるのは 4096 まで。それより大きな窓（縦に長い Inspector）は絵を敷かない
+        // （画面は絵を窓の大きさに引き伸ばして敷くので、切った絵では位置がずれる。文字は部品として出る）
+        if (size.x > 4096 || size.y > 4096) return null;
         var panel = w.rootVisualElement?.panel;
         MethodInfo repaint = panel?.GetType().GetMethod("Repaint", InstanceAny, null, new[] { typeof(Event) }, null);
         if (repaint == null) return null;
@@ -627,7 +630,10 @@ public static partial class UnibridgeTools
         // ★中身が入りきっていても同じ式で返す（入りきったら 0 を返していたので、伸ばす → 0 → 戻す →
         //   入りきらない → 伸ばす、を繰り返して窓の大きさの変更が数百回届いた）
         // ぴったりだと Unity が縦のスクロールバーを出し、その分だけ中身が狭くなる。少し余裕を取る
-        return Mathf.Min(4000f, root.layout.height - viewport + content + 8);
+        // ★上限は 4000 だった。ブレンドシェイプの多い物（体のメッシュ）は Inspector が 1万px を超え、
+        //   4000 より下の欄（マテリアルの ◉ など）を押しても窓の外で、Unity に届かなかった。
+        //   上限は描き込むテクスチャの限界（16384）より内側に置く
+        return Mathf.Min(16000f, root.layout.height - viewport + content + 8);
     }
 
     /// <summary>
