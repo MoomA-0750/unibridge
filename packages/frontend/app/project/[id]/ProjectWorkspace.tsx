@@ -139,10 +139,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                 {/* プロジェクト一覧へ戻るのは、左端のメニューの一番上から */}
                 <span className={styles.headerCurrent}>
                   {project ? (
-                    <>
-                      {t("project.editing_in_unity")}{" "}
-                      <strong>{project.name}</strong>
-                    </>
+                    <strong>{project.name}</strong>
                   ) : (
                     t("common.loading")
                   )}
