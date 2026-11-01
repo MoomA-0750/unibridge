@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { forgetAssetScan } from "./files/asset-scan.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
@@ -42,6 +43,12 @@ const app = new Hono();
 
 // ミドルウェア
 app.use("*", logger());
+// 書き換える要求（GET 以外）のあとは、シーンとプレハブの一覧を必ずたどり直させる
+// （ファイルの追加・複製・新しいシーン。続けて一覧を頼まれて古い結果を返さないように）
+app.use("*", async (c, next) => {
+  await next();
+  if (c.req.method !== "GET") forgetAssetScan();
+});
 
 // CORS。
 // 通常frontend（Next.js）は next.config.ts の rewrites で `/api/*` を

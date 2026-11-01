@@ -7,6 +7,7 @@ import { apiError } from "../api-errors.js";
 import { config } from "../config.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { unityQueue } from "../jobs/queue.js";
+import { scanAssets } from "../files/asset-scan.js";
 
 // ---------------------------------------------------------------------------
 // /api/scenes
@@ -15,67 +16,14 @@ import { unityQueue } from "../jobs/queue.js";
 export const scenesRouter = new Hono();
 
 // ---------------------------------------------------------------------------
-// ファイルシステムを直接スキャンして .unity ファイルを列挙する
-// Unity の起動が不要で高速（数十ms 程度）
+// シーンの一覧はファイルを直接たどって作る（`files/asset-scan.ts`。Unity の起動が要らない）
 // ---------------------------------------------------------------------------
-
-type SceneEntry = {
-  /** Assets/ 以降の相対パス（Unity に渡す形式） e.g. "Assets/scene/ama.unity" */
-  assetPath: string;
-  /** ファイル名 */
-  name: string;
-  /** 最終更新日時（ISO 8601） */
-  lastModified: string;
-  /** バイト数 */
-  size: number;
-};
-
-function scanScenes(dir: string, projectRoot: string, depth = 0): SceneEntry[] {
-  if (depth > 8) return []; // 深すぎる場合は打ち切り
-
-  let results: SceneEntry[] = [];
-  let entries: fs.Dirent[];
-
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
-  for (const entry of entries) {
-    // Library・Temp・Logs などはスキップ
-    if (
-      entry.isDirectory() &&
-      ["Library", "Temp", "Logs", "obj", ".git", "node_modules"].includes(entry.name)
-    ) {
-      continue;
-    }
-
-    const fullPath = path.join(dir, entry.name);
-
-    if (entry.isDirectory()) {
-      results = results.concat(scanScenes(fullPath, projectRoot, depth + 1));
-    } else if (entry.isFile() && entry.name.endsWith(".unity")) {
-      const stat = fs.statSync(fullPath);
-      // プロジェクトルートからの相対パスを Unix スラッシュで表現
-      const relative = path.relative(projectRoot, fullPath).replace(/\\/g, "/");
-      results.push({
-        assetPath: relative,
-        name: entry.name.replace(/\.unity$/, ""),
-        lastModified: stat.mtime.toISOString(),
-        size: stat.size,
-      });
-    }
-  }
-
-  return results;
-}
 
 // ---------------------------------------------------------------------------
 // GET /api/scenes
 // ファイルシステムスキャンによるシーン一覧（高速）
 // ---------------------------------------------------------------------------
-scenesRouter.get("/", (c) => {
+scenesRouter.get("/", async (c) => {
   let projectRoot: string;
   try {
     projectRoot = requireCurrentProjectPath();
@@ -89,12 +37,8 @@ scenesRouter.get("/", (c) => {
     return c.json({ error: "Assets directory not found" }, 404);
   }
 
-  const scenes = scanScenes(assetsDir, projectRoot);
-
-  // 最終更新日時の新しい順にソート
-  scenes.sort((a, b) =>
-    new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime()
-  );
+  // 最終更新日時の新しい順
+  const { scenes } = await scanAssets(projectRoot);
 
   return c.json({
     projectPath: projectRoot,

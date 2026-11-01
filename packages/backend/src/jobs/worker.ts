@@ -1,4 +1,5 @@
 import { Worker, type Job } from "bullmq";
+import { forgetAssetScan } from "../files/asset-scan.js";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import fs from "fs";
@@ -1058,6 +1059,8 @@ export function startWorker() {
 
   worker.on("completed", (job) => {
     console.log(`[Worker] job completed: ${job.id} (${job.data.name})`);
+    // 取り込み・メニュー・新しいシーンなどでファイルが増えたかもしれない
+    forgetAssetScan();
   });
 
   // **失敗の理由をバスに載せるのはここ1か所にする。**

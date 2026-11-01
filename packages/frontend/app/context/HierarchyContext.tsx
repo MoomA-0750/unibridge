@@ -331,11 +331,12 @@ function useHierarchyState() {
   const loadHierarchy = useCallback(async (): Promise<{
     scenePath: string | null;
     prefabPath: string | null;
+    tree: HierarchyResponse;
   } | null> => {
     try {
       const res = await fetchHierarchy();
       applyHierarchy(res);
-      return { scenePath: res.scenePath || null, prefabPath: res.prefabPath || null };
+      return { scenePath: res.scenePath || null, prefabPath: res.prefabPath || null, tree: res };
     } catch {
       // まだダンプされていない場合は404。エラー扱いにはしない（初回は当然未生成）
       setRoots(null);
@@ -419,9 +420,13 @@ function useHierarchyState() {
     const prevScene = dumpedScenePath;
     const prevPrefab = dumpedPrefabPath;
     // シーンとプレハブの一覧も取り直す（開いたときに1回読むだけだと、取り込んだ衣装の
-    // プレハブが「見つからない」のままだった）
-    void loadScenes();
-    void loadPrefabs();
+    // プレハブが「見つからない」のままだった）。
+    // ★書いたあとの読み直し（quiet）では取り直さない。編集のたびに Assets 全体を2回たどっていた。
+    //   ファイルが増えたときは ASSETS_CHANGED_EVENT で取り直す
+    if (!quiet) {
+      void loadScenes();
+      void loadPrefabs();
+    }
 
     if (!quiet) setRunning(true);
     setError(null);
@@ -452,8 +457,10 @@ function useHierarchyState() {
       ) {
         clearSelection();
       }
+      return loaded?.tree ?? null;
     } catch (e) {
       setError(e);
+      return null;
     } finally {
       if (!quiet) setRunning(false);
     }
@@ -575,11 +582,11 @@ function useHierarchyState() {
     //   親からの名前の並びで探し直す。それでも無ければ選択を外す（古い id のまま残すと、
     //   Inspector がそれを差して「見つかりません」になり続けた）
     const keepPath = keepId && roots ? pathTo(roots, keepId)?.map((n) => n.name) ?? null : null;
-    await refresh(true);
+    // 読み直した木をそのまま使う（以前は同じ 1MB 超の木をもう一度取りに行っていた）
+    const tree = await refresh(true);
     // 保存した直後は編集を捨て終えているが、このクロージャの pendingEdits は古い
-    if (!keepId || (!afterSave && pendingEdits.size > 0)) return;
+    if (!keepId || (!afterSave && pendingEdits.size > 0) || !tree) return;
     try {
-      const tree = await fetchHierarchy();
       const sameId = findNodeById(tree.roots, keepId);
       const node = sameId ?? (keepPath ? findNodeByNamePath(tree.roots, keepPath) : null);
       if (sameId) {
