@@ -23,7 +23,6 @@ export function AppHeader({
   return (
     <header className={styles.header}>
       {leading}
-      <span className={styles.brand}>unibridge</span>
       {children}
       <span className={styles.headerSpacer} />
       {center && <div className={styles.headerCenter}>{center}</div>}

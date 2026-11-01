@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
   fetchProjects,
@@ -31,7 +30,6 @@ import { EditorShortcuts } from "../../components/EditorShortcuts";
 import { EDITOR_PANELS, EDITOR_PRIMARY_PANELS } from "../../components/panels";
 import { useT } from "../../context/LocaleContext";
 import styles from "../../ui.module.css";
-import { Icon } from "../../components/Icon";
 
 // dockviewは実ピクセルサイズを前提にレイアウト計算するため、SSRさせずクライアント専用でマウントする
 const DockviewShell = dynamic(
@@ -138,13 +136,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               <AppHeader leading={project && <MenuBar />} center={project && <PlayControls />}>
                 {/* パネルを開くのはメニューバーの Window から（Unity と同じ） */}
                 <LayoutMenu />
-                {/* Unityを明示的に終了させるボタンは置かない。
-                    常駐は放っておけば10分で自動終了し、パッケージ更新や
-                    プロジェクトの切り替えのように落とすべき場面はbackendが落とす。
-                    使う側から見て「戻る」以外の選択肢を作らない */}
-                <Link href="/" className={styles.backLink}>
-                  <Icon name="arrowLeft" size={12} /> {t("header.back_to_projects")}
-                </Link>
+                {/* プロジェクト一覧へ戻るのは、左端のメニューの一番上から */}
                 <span className={styles.headerCurrent}>
                   {project ? (
                     <>

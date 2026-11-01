@@ -392,7 +392,15 @@ export function MenuBar() {
       </button>
       {openTop === ROOT && (
         <MenuDropdown>
-          <MenuList nodes={tops} onPick={pick} narrow={narrow} />
+          {/* 一番上に「プロジェクト一覧に戻る」（バーに置いていた戻るボタンをここへ移した） */}
+          <MenuList
+            nodes={[
+              { key: "__back", label: t("header.back_to_projects"), children: [], action: () => router.push("/") },
+              ...tops.map((n, i) => (i === 0 ? { ...n, separator: true } : n)),
+            ]}
+            onPick={pick}
+            narrow={narrow}
+          />
         </MenuDropdown>
       )}
       {running && <span className={styles.menuBarRunning}>{t("menus.running")}</span>}
