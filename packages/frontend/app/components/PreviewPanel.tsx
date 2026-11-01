@@ -19,7 +19,7 @@ import {
   type PreviewMode,
 } from "@/lib/previewControls";
 import type { PreviewPose } from "@/lib/types";
-import { useAutoPreview } from "../context/AutoPreviewContext";
+import { useAutoPreview, useAutoPreviewPose } from "../context/AutoPreviewContext";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
@@ -121,13 +121,13 @@ export function PreviewPanel() {
     capturing,
     captureVersion,
     error: captureError,
-    pose,
     setPose,
     focusResult,
     focusOn,
     focusing,
     setCaptureSize,
   } = useAutoPreview();
+  const pose = useAutoPreviewPose();
   // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
   // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
   // idはシーンの外のもので、寄せる先がプレビューに居ない）

@@ -17,7 +17,7 @@ import type {
   UploadInfo,
   UploadTargetOutcome,
 } from "@/lib/types";
-import { useAutoPreview } from "../context/AutoPreviewContext";
+import { useAutoPreview, useAutoPreviewPose } from "../context/AutoPreviewContext";
 import { useProjectContext } from "../context/ProjectContext";
 import {
   sortBuildTargets,
@@ -194,7 +194,8 @@ export function UploadPanel() {
   } = useUpload();
   // 自動プレビューが撮り直すたびにサムネイルの見た目も追随させる
   // （既定のサムネイルは「直近のプレビュー撮影の画像」そのものなので）
-  const { captureVersion, pose: previewPose } = useAutoPreview();
+  const { captureVersion } = useAutoPreview();
+  const previewPose = useAutoPreviewPose();
   // Blueprint 欄から受け取る、紐づいている ID と一覧の値（情報だけ更新に使う）
   const [linked, setLinked] = useState<{ id: string; remote: MyAvatar | null }>({ id: "", remote: null });
   const onBlueprint = useCallback((id: string, remote: MyAvatar | null) => setLinked({ id, remote }), []);

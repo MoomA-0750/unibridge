@@ -391,7 +391,7 @@ async function sessionJobStatus(jobId: string, startedAt: number): Promise<"foll
 
 export function UploadProvider({ projectId, children }: { projectId: string; children: React.ReactNode }) {
   const t = useT();
-  const { pose: previewPose } = useAutoPreview();
+  const { getPose: getPreviewPose } = useAutoPreview();
   const [stage, setStage] = useState<UploadStage>("idle");
   const [prepared, setPrepared] = useState<UploadResult | null>(null);
   const [info, setInfo] = useState<UploadInfo | null>(null);
@@ -630,7 +630,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           //   古い絵が上がった（ギズモの試しで傾けた Plum がサムネイルになった）。
           // ★撮るのはアップロードのジョブの中。画面で別のジョブとして撮ってから送っていたら、
           //   その間（常駐の起動で数十秒）にページを更新するとジョブがまだ無く、追い直せなかった
-          ...(capture ? { captureThumbnail: true, thumbnailPose: previewPose ?? undefined } : {}),
+          ...(capture ? { captureThumbnail: true, thumbnailPose: getPreviewPose() ?? undefined } : {}),
           ...(overwrite
             ? { allowOverwrite: true, expectedBlueprintId: target.blueprintId }
             : {}),
@@ -645,7 +645,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         busyRef.current = false;
       }
     })();
-  }, [stage, prepared, info, buildTargets, t, previewPose, projectId, followExecute]);
+  }, [stage, prepared, info, buildTargets, t, getPreviewPose, projectId, followExecute]);
 
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。

@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -57,12 +58,13 @@ type AutoPreviewContextValue = {
   /** 撮影の失敗。編集の失敗とは別物として扱う */
   error: unknown;
   /**
-   * プレビューで動かした視点。**未操作なら null**（＝自動フレーミング）。
+   * プレビューで動かした視点の今の値（**未操作なら null**＝自動フレーミング）。描き直しを起こさずに読む。
+   * 描くのに使うなら `useAutoPreviewPose`。
    *
    * プレビューパネルではなくここに置く。パネルを閉じている間に走る自動再撮影も
    * この視点で撮らないと、編集するたびに構図が勝手に戻ってしまう。
    */
-  pose: PreviewPose | null;
+  getPose: () => PreviewPose | null;
   setPose: (pose: PreviewPose | null) => void;
 
   /**
@@ -84,6 +86,18 @@ type AutoPreviewContextValue = {
 };
 
 const AutoPreviewContext = createContext<AutoPreviewContextValue | null>(null);
+
+/**
+ * 視点だけを別の context にする。視点はドラッグ中に毎秒数十回変わり、同じ context に
+ * 入れていると、読んでいる全員（Hierarchy の provider・作業領域など）が毎回描き直し、
+ * 1回の動きに約 200ms かかって Scene の操作が付いてこなかった（2026-11-01）
+ */
+const AutoPreviewPoseContext = createContext<PreviewPose | null>(null);
+
+/** プレビューで動かした視点（未操作なら null）。変わるたびに描き直す */
+export function useAutoPreviewPose(): PreviewPose | null {
+  return useContext(AutoPreviewPoseContext);
+}
 
 /**
  * dockviewのパネルはReact Portal経由でマウントされるが、Reactのcontextは
@@ -302,6 +316,7 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
   );
 
   const clearFocusResult = useCallback(() => setFocusResult(null), []);
+  const getPose = useCallback(() => poseRef.current, []);
 
   useEffect(() => {
     return () => {
@@ -309,27 +324,46 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
+  const value = useMemo(
+    () => ({
+      enabled,
+      setEnabled,
+      capture,
+      setCaptureSize,
+      followCapture,
+      requestRecapture,
+      captureVersion,
+      capturing,
+      error,
+      getPose,
+      setPose,
+      focusOn,
+      focusing,
+      focusResult,
+      clearFocusResult,
+    }),
+    [
+      enabled,
+      setEnabled,
+      capture,
+      setCaptureSize,
+      followCapture,
+      requestRecapture,
+      captureVersion,
+      capturing,
+      error,
+      getPose,
+      setPose,
+      focusOn,
+      focusing,
+      focusResult,
+      clearFocusResult,
+    ],
+  );
+
   return (
-    <AutoPreviewContext.Provider
-      value={{
-        enabled,
-        setEnabled,
-        capture,
-        setCaptureSize,
-        followCapture,
-        requestRecapture,
-        captureVersion,
-        capturing,
-        error,
-        pose,
-        setPose,
-        focusOn,
-        focusing,
-        focusResult,
-        clearFocusResult,
-      }}
-    >
-      {children}
+    <AutoPreviewContext.Provider value={value}>
+      <AutoPreviewPoseContext.Provider value={pose}>{children}</AutoPreviewPoseContext.Provider>
     </AutoPreviewContext.Provider>
   );
 }
