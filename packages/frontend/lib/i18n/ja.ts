@@ -225,6 +225,8 @@ export const ja = {
   "import.start": "取り込む",
   "import.background": "閉じる（取り込みは続きます）",
   "downloads.extract": "展開",
+  "downloads.activity": "落としている・展開しているもの",
+  "downloads.extract_failed": "{name} を展開できませんでした",
   "downloads.extracted": "{name} を展開しました",
   "downloads.in_zip": "zip の中を見ています（展開すると、中のファイルを取り込んだりプロジェクトに置いたりできます）",
   "downloads.empty": "まだ何も落としていません。「ブラウザ」で落としたものがここに並びます",

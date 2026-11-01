@@ -5272,3 +5272,16 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* ファイルタブの上に出す、落としている・展開しているもの */
+.downloadsActivity {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}

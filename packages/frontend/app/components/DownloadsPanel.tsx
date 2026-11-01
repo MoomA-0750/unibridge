@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
+  cancelBrowserDownload,
   extractDownload,
+  fetchBackgroundTasks,
   fetchDownloadFiles,
   fetchProjectFiles,
   fetchProjects,
@@ -12,10 +14,13 @@ import {
   submitAssetOp,
   fsOp,
   type AssetOp,
+  type BackgroundTask,
+  type BrowserDownload,
   type FsLoc,
 } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
 import { toast } from "@/lib/toast";
+import { formatBytes } from "@/lib/format";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { ASSETS_CHANGED_EVENT, notifyAssetsChanged } from "@/lib/assets-changed";
 import { awaitJobDone } from "@/lib/jobs";
@@ -39,12 +44,8 @@ import styles from "../ui.module.css";
 // 好きなプロジェクトの好きなフォルダへ写す
 // ---------------------------------------------------------------------------
 
-function formatBytes(n: number | null): string {
-  if (n === null) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+function formatSize(n: number | null): string {
+  return n === null ? "" : formatBytes(n);
 }
 
 const isZip = (e: FileEntry) => e.type === "file" && /\.zip$/i.test(e.name);
@@ -215,6 +216,37 @@ export function DownloadsPanel({
       .catch(setError);
   }, []);
 
+  // --- 落としている・展開しているもの（ファイルタブの上に出す） ----------------------------
+  // 終わったものは、下の一覧の読み直し（落とし物の場所は3秒おき）と、展開を押したときの読み直しで増える
+  const [activity, setActivity] = useState<{ downloads: BrowserDownload[]; extracts: BackgroundTask[] } | null>(null);
+  const activeCount = (activity?.downloads.length ?? 0) + (activity?.extracts.length ?? 0);
+  const refreshActivity = useCallback(async () => {
+    try {
+      const all = await fetchBackgroundTasks();
+      setActivity({
+        downloads: all.downloads.filter((d) => d.state === "inProgress"),
+        extracts: all.tasks.filter((x) => x.kind === "extract" && x.state === "running"),
+      });
+    } catch {
+      // 見えないだけ（一覧はそのまま使える）
+    }
+  }, []);
+  // 動いているものがある間は細かく、無ければゆっくり
+  const activityBusy = activeCount > 0;
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
+      if (document.visibilityState === "visible") await refreshActivity();
+      if (alive) timer = window.setTimeout(() => void tick(), activityBusy ? 1500 : 5000);
+    };
+    timer = window.setTimeout(() => void tick(), 0);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [refreshActivity, activityBusy]);
+
   const load = useCallback(async (r: Root, p: string) => {
     try {
       const res = r === DOWNLOADS ? await fetchDownloadFiles(p) : await fetchProjectFiles(r, p);
@@ -334,12 +366,22 @@ export function DownloadsPanel({
     importInto(entry);
   };
 
-  const extract = (zip: string, name: string) =>
-    run(zip, async () => {
-      const res = await extractDownload(zip);
-      setPath(res.path);
-      return t("downloads.extracted", { name });
-    });
+  // ★展開は裏で進める（パネルを止めない・できたフォルダへ移らない。以前は終わるまで全部のボタンが
+  //   押せず、終わると展開したフォルダへ勝手に移っていた）。進み具合は上の一覧と、右上の Unity の
+  //   状態から開く「裏の仕事」に出る。終わったら知らせて、今見ている場所を読み直す
+  const extract = (zip: string, name: string) => {
+    setError(null);
+    setNotice(null);
+    void extractDownload(zip)
+      .then(() => toast(t("downloads.extracted", { name })))
+      .catch((e) => {
+        setError(e);
+        toast(t("downloads.extract_failed", { name }), "error");
+      })
+      .finally(() => void load(root, path));
+    // 展開が始まったことを、上の一覧にすぐ出す
+    window.setTimeout(() => void refreshActivity(), 300);
+  };
 
 
 
@@ -595,6 +637,51 @@ export function DownloadsPanel({
           )}
         </div>
       )}
+      {activeCount > 0 && activity && (
+        <ul className={styles.downloadsActivity} aria-label={t("downloads.activity")}>
+          {activity.downloads.map((d) => (
+            <li key={`dl-${d.id ?? d.name}`} className={styles.taskRow}>
+              <div className={styles.taskRowHead}>
+                <span className={styles.taskKind}>{t("tasks.download")}</span>
+                <span className={styles.taskName} title={d.name}>{d.name}</span>
+                <span className={styles.taskMeta}>
+                  {d.totalBytes > 0 ? `${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}` : formatBytes(d.receivedBytes)}
+                </span>
+                {d.id && (
+                  <button
+                    type="button"
+                    className={`${styles.button} ${styles.buttonSm}`}
+                    onClick={() => void cancelBrowserDownload(d.id!).then(() => refreshActivity(), setError)}
+                  >
+                    {t("tasks.cancel")}
+                  </button>
+                )}
+              </div>
+              <span className={styles.browserDownloadProgress}>
+                <span
+                  style={{ width: d.totalBytes > 0 ? `${Math.floor((d.receivedBytes / d.totalBytes) * 100)}%` : "100%" }}
+                  className={d.totalBytes > 0 ? undefined : styles.browserDownloadProgressUnknown}
+                />
+              </span>
+            </li>
+          ))}
+          {activity.extracts.map((x) => (
+            <li key={x.id} className={styles.taskRow}>
+              <div className={styles.taskRowHead}>
+                <span className={styles.taskKind}>{t("tasks.extract")}</span>
+                <span className={styles.taskName} title={x.label}>{x.label}</span>
+                <span className={styles.taskMeta}>{x.total ? t("tasks.items", { done: x.done ?? 0, total: x.total }) : ""}</span>
+              </div>
+              <span className={styles.browserDownloadProgress}>
+                <span
+                  style={{ width: x.progress !== null ? `${Math.floor(x.progress * 100)}%` : "100%" }}
+                  className={x.progress !== null ? undefined : styles.browserDownloadProgressUnknown}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className={styles.downloadsBar}>
         <select
           className={`${styles.field} ${styles.downloadsRoot}`}
@@ -663,7 +750,7 @@ export function DownloadsPanel({
               onRenameCancel={() => setRenaming(null)}
               onPointerDown={(ev) => startAssetDrag(ev, dragOf(e))}
             >
-              <span className={styles.downloadsSize}>{formatBytes(e.size)}</span>
+              <span className={styles.downloadsSize}>{formatSize(e.size)}</span>
               {root === DOWNLOADS && !inZip && !pick && (
                 <span className={styles.downloadsActions}>
                   {(isPackage(e) || isZip(e)) &&

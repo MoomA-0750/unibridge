@@ -215,6 +215,8 @@ export const en: Record<keyof typeof ja, string> = {
   "import.start": "Import",
   "import.background": "Close (import continues)",
   "downloads.extract": "Extract",
+  "downloads.activity": "Downloading and extracting",
+  "downloads.extract_failed": "Could not extract {name}",
   "downloads.extracted": "Extracted {name}",
   "downloads.in_zip": "Viewing inside the zip (extract it to import or put individual files in the project)",
   "downloads.empty": "Nothing downloaded yet. Files you download in the Browser appear here",
