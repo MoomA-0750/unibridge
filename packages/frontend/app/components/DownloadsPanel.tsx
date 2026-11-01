@@ -28,6 +28,7 @@ import type { FileEntry, Project } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
+import { FolderTree, IconTile, MAX_ICON, MIN_ICON, RowIcon, useExplorerView, useTwoColumn } from "./explorer-parts";
 import { PackageImportDialog } from "./PackageImportDialog";
 import { startAssetDrag, type DraggedAsset } from "@/lib/asset-drag";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
@@ -91,9 +92,12 @@ function DownloadRow({
   onRename,
   onRenameCancel,
   onPointerDown,
+  thumbnail = null,
   children,
 }: {
   entry: FileEntry;
+  /** 画像なら小さな絵（Project パネルと同じ） */
+  thumbnail?: string | null;
   selected: boolean;
   renaming: boolean;
   onActivate: (mods: ClickMods) => void;
@@ -155,7 +159,7 @@ function DownloadRow({
           }}
           title={entry.name}
         >
-          <FileIcon entry={entry} />
+          <RowIcon entry={entry} thumbnail={thumbnail} />
           <span>{entry.name}</span>
         </button>
       )}
@@ -175,7 +179,16 @@ export function DownloadsPanel({
   scope,
   current,
   onCurrentChange,
+  fixedRoot,
+  locationPicker,
 }: {
+  /**
+   * 見る場所（"" はダウンロード、ほかはプロジェクトの id）。Project パネルの「見る場所」から
+   * 渡される。行き先を選んでいる間だけは、ここでプロジェクトを選び直せる
+   */
+  fixedRoot?: string;
+  /** Project パネルの「見る場所」の選択（渡されたら、自前の選択の代わりに出す） */
+  locationPicker?: React.ReactNode;
   /** editor: 開いているプロジェクトにだけ取り込む。manage: 取り込む先のプロジェクトを選ぶ（選んだものが「選択中」になる） */
   scope: "editor" | "manage";
   /** 開いている（選択中の）プロジェクト */
@@ -183,8 +196,22 @@ export function DownloadsPanel({
   onCurrentChange?: (p: Project) => void;
 }) {
   const t = useT();
-  const [root, setRoot] = useState<Root>(DOWNLOADS);
+  const [root, setRoot] = useState<Root>(fixedRoot ?? DOWNLOADS);
   const [path, setPath] = useState("");
+  // 「見る場所」を選び直したら、その一番上へ（props が変わったら state を合わせる React の型）
+  const [prevFixedRoot, setPrevFixedRoot] = useState(fixedRoot);
+  if (fixedRoot !== prevFixedRoot) {
+    setPrevFixedRoot(fixedRoot);
+    if (fixedRoot !== undefined) {
+      setRoot(fixedRoot);
+      setPath("");
+    }
+  }
+  // --- 表示（リスト / アイコン・大きさ）と 2 カラム。Project パネルと同じもの -----------------
+  const { view, setView, iconSize, setIconSize } = useExplorerView();
+  const { ref: columnsRef, twoColumn } = useTwoColumn();
+  const [treeChildren, setTreeChildren] = useState<Map<string, FileEntry[]>>(new Map());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<unknown>(null);
@@ -290,6 +317,46 @@ export function DownloadsPanel({
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [root, path, inZip, load]);
+
+  /** 画像の小さな絵（書庫の中は読めないので出さない） */
+  const thumbOf = (e: FileEntry): string | null => {
+    if (e.type !== "file" || e.path.includes("!/") || !/\.(png|jpe?g|gif|webp)$/i.test(e.name)) return null;
+    const q = new URLSearchParams({ path: e.path });
+    if (root !== DOWNLOADS) q.set("project", root);
+    return `/api/browser/files/thumb?${q}`;
+  };
+  // 左のフォルダの木（開いたところだけ読む）。場所が変わったら読み直す
+  const loadTree = useCallback(
+    async (dir: string) => {
+      try {
+        const res = root === DOWNLOADS ? await fetchDownloadFiles(dir) : await fetchProjectFiles(root, dir);
+        setTreeChildren((m) => new Map(m).set(dir, res.entries));
+      } catch {
+        // 木が読めないだけ（右の一覧は別に出る）
+      }
+    },
+    [root],
+  );
+  useEffect(() => {
+    if (!twoColumn) return;
+    const timer = window.setTimeout(() => {
+      setTreeChildren(new Map());
+      setExpanded(new Set());
+      void loadTree("");
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [twoColumn, loadTree]);
+  const toggleTree = (dir: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(dir)) next.delete(dir);
+      else {
+        next.add(dir);
+        if (!treeChildren.has(dir)) void loadTree(dir);
+      }
+      return next;
+    });
+  };
 
   const go = (r: Root, p: string) => {
     if (r !== root) {
@@ -576,10 +643,108 @@ export function DownloadsPanel({
 
   const btn = `${styles.button} ${styles.buttonSm}`;
   const rootName = root === DOWNLOADS ? t("downloads.root") : (projects.find((p) => p.id === root)?.name ?? root);
+  // 行き先を選んでいる間はフォルダだけ
+  const shownEntries = (entries ?? []).filter((e) => !pick || e.type === "directory");
+  const fileList = view === "icons" && !pick ? (
+      <div className={styles.iconGrid} ref={twoFingerRef}>
+        {shownEntries.map((e) => (
+          <IconTile
+            key={e.path}
+            entry={e}
+            size={iconSize}
+            selected={ms.has(e.path)}
+            thumbnail={thumbOf(e)}
+            drag={dragOf(e)}
+            dropTarget={false}
+            renaming={renaming === e.path}
+            onRename={(name) => renameEntry(e, name)}
+            onRenameCancel={() => setRenaming(null)}
+            onActivate={(mods) => {
+              if (!ms.click(e.path, mods)) open(e);
+            }}
+            onMenu={(x, y) => {
+              if (!ms.has(e.path)) setSelected(e.path);
+              setMenu({ entry: e, x, y });
+            }}
+          />
+        ))}
+      </div>
+  ) : (
+      <ul className={styles.downloadsList} ref={twoFingerRef}>
+          {(entries ?? [])
+            // 行き先を選んでいる間はフォルダだけ
+            .filter((e) => !pick || e.type === "directory")
+            .map((e) => (
+              <DownloadRow
+                key={e.path}
+                entry={e}
+                selected={ms.has(e.path)}
+                renaming={renaming === e.path}
+                onActivate={(mods) => {
+                  if (!ms.click(e.path, mods)) open(e);
+                }}
+                onMenu={(x, y) => {
+                  if (!ms.has(e.path)) setSelected(e.path);
+                  setMenu({ entry: e, x, y });
+                }}
+                onRename={(name) => renameEntry(e, name)}
+                onRenameCancel={() => setRenaming(null)}
+                onPointerDown={(ev) => startAssetDrag(ev, dragOf(e))}
+                thumbnail={thumbOf(e)}
+              >
+                <span className={styles.downloadsSize}>{formatSize(e.size)}</span>
+                {root === DOWNLOADS && !inZip && !pick && (
+                  <span className={styles.downloadsActions}>
+                    {(isPackage(e) || isZip(e)) &&
+                      (scope === "editor" ? (
+                        current && (
+                          <button
+                            type="button"
+                            className={`${btn} ${styles.buttonPrimary}`}
+                            disabled={busy !== null}
+                            onClick={() => void importInto(e)}
+                          >
+                            {t("browser.import")}
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          className={`${btn} ${styles.buttonPrimary}`}
+                          disabled={busy !== null || projects.length === 0}
+                          onClick={() => startPick("import", e)}
+                        >
+                          {t("downloads.import_to")}
+                        </button>
+                      ))}
+                    {isZip(e) && (
+                      <button type="button" className={btn} disabled={busy !== null} onClick={() => void extract(e.path, e.name)}>
+                        {t("downloads.extract")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={btn}
+                      disabled={busy !== null || projects.length === 0}
+                      onClick={() => startPick("place", e)}
+                    >
+                      {t("downloads.add_to")}
+                    </button>
+                    <button type="button" className={btn} disabled={busy !== null} onClick={() => setConfirmDelete([e])}>
+                      {t("browser.delete")}
+                    </button>
+                  </span>
+                )}
+              </DownloadRow>
+            ))}
+        </ul>
+    );
+
   const pickProject = pick && root !== DOWNLOADS ? projects.find((p) => p.id === root) : null;
 
   return (
     <div
+      ref={columnsRef}
       className={styles.downloadsPanel}
       data-shortcut-scope="files"
       onKeyDown={onKeyDown}
@@ -691,6 +856,9 @@ export function DownloadsPanel({
         </ul>
       )}
       <div className={styles.downloadsBar}>
+        {locationPicker && !pick ? (
+          locationPicker
+        ) : (
         <select
           className={`${styles.field} ${styles.downloadsRoot}`}
           value={root}
@@ -705,6 +873,7 @@ export function DownloadsPanel({
             </option>
           ))}
         </select>
+        )}
         <nav className={styles.breadcrumbs}>
           <button type="button" onClick={() => go(root, "")}>
             {rootName}
@@ -728,6 +897,40 @@ export function DownloadsPanel({
             {t("downloads.extract")}
           </button>
         )}
+        <span className={styles.fileViewControls}>
+          {view === "icons" && (
+            <input
+              type="range"
+              min={MIN_ICON}
+              max={MAX_ICON}
+              step={4}
+              value={iconSize}
+              aria-label={t("files.icon_size")}
+              title={t("files.icon_size")}
+              onChange={(e) => setIconSize(Number(e.target.value))}
+            />
+          )}
+          <span className={styles.segmented} role="radiogroup" aria-label={t("files.view")}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view === "list"}
+              className={view === "list" ? styles.segmentOn : styles.segment}
+              onClick={() => setView("list")}
+            >
+              {t("files.view_list")}
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view === "icons"}
+              className={view === "icons" ? styles.segmentOn : styles.segment}
+              onClick={() => setView("icons")}
+            >
+              {t("files.view_icons")}
+            </button>
+          </span>
+        </span>
       </div>
       {inZip && <p className={styles.muted}>{t(inPackage ? "downloads.in_package" : "downloads.in_zip")}</p>}
       {error !== null && <ErrorNotice error={error} />}
@@ -737,73 +940,32 @@ export function DownloadsPanel({
           {path || root !== DOWNLOADS ? t("downloads.empty_folder") : t("downloads.empty")}
         </p>
       )}
-      <ul className={styles.downloadsList} ref={twoFingerRef}>
-        {(entries ?? [])
-          // 行き先を選んでいる間はフォルダだけ
-          .filter((e) => !pick || e.type === "directory")
-          .map((e) => (
-            <DownloadRow
-              key={e.path}
-              entry={e}
-              selected={ms.has(e.path)}
-              renaming={renaming === e.path}
-              onActivate={(mods) => {
-                if (!ms.click(e.path, mods)) open(e);
-              }}
-              onMenu={(x, y) => {
-                if (!ms.has(e.path)) setSelected(e.path);
-                setMenu({ entry: e, x, y });
-              }}
-              onRename={(name) => renameEntry(e, name)}
-              onRenameCancel={() => setRenaming(null)}
-              onPointerDown={(ev) => startAssetDrag(ev, dragOf(e))}
+      {twoColumn && !pick ? (
+        <div className={styles.fileColumns}>
+          <div className={styles.fileTreePane}>
+            <button
+              type="button"
+              className={path === "" ? styles.folderTreeRowOn : styles.folderTreeRow}
+              onClick={() => go(root, "")}
             >
-              <span className={styles.downloadsSize}>{formatSize(e.size)}</span>
-              {root === DOWNLOADS && !inZip && !pick && (
-                <span className={styles.downloadsActions}>
-                  {(isPackage(e) || isZip(e)) &&
-                    (scope === "editor" ? (
-                      current && (
-                        <button
-                          type="button"
-                          className={`${btn} ${styles.buttonPrimary}`}
-                          disabled={busy !== null}
-                          onClick={() => void importInto(e)}
-                        >
-                          {t("browser.import")}
-                        </button>
-                      )
-                    ) : (
-                      <button
-                        type="button"
-                        className={`${btn} ${styles.buttonPrimary}`}
-                        disabled={busy !== null || projects.length === 0}
-                        onClick={() => startPick("import", e)}
-                      >
-                        {t("downloads.import_to")}
-                      </button>
-                    ))}
-                  {isZip(e) && (
-                    <button type="button" className={btn} disabled={busy !== null} onClick={() => void extract(e.path, e.name)}>
-                      {t("downloads.extract")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={btn}
-                    disabled={busy !== null || projects.length === 0}
-                    onClick={() => startPick("place", e)}
-                  >
-                    {t("downloads.add_to")}
-                  </button>
-                  <button type="button" className={btn} disabled={busy !== null} onClick={() => setConfirmDelete([e])}>
-                    {t("browser.delete")}
-                  </button>
-                </span>
-              )}
-            </DownloadRow>
-          ))}
-      </ul>
+              {rootName}
+            </button>
+            <FolderTree
+              path=""
+              depth={0}
+              current={path}
+              expanded={expanded}
+              childrenOf={treeChildren}
+              onToggle={toggleTree}
+              onOpen={(p) => go(root, p)}
+              dropTargets={false}
+            />
+          </div>
+          <div className={styles.fileContentPane}>{fileList}</div>
+        </div>
+      ) : (
+        fileList
+      )}
       <SelectionBar ms={ms} total={(entries ?? []).length} />
     </div>
   );

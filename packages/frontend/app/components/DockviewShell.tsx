@@ -69,7 +69,7 @@ function makeAddTabButton(panels: PanelSpec[]) {
             x={at.x}
             y={at.y}
             onClose={() => setAt(null)}
-            items={panels.map((p) => ({
+            items={panels.filter((p) => !p.hidden).map((p) => ({
               key: p.id,
               label: t(panelTitleKey(p.id)),
               onSelect: () => {

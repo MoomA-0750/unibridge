@@ -25,13 +25,26 @@ import { useOptionalHierarchy } from "../context/HierarchyContext";
 import { onUnityPing } from "@/lib/events";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
-import { FileIcon } from "./FileIcon";
 import { startAssetDrag, useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
 import { SelectionBar } from "./SelectionBar";
 import { PackageImportDialog } from "./PackageImportDialog";
 import styles from "../ui.module.css";
-import { Icon } from "./Icon";
+import {
+  FOLDER_DROP,
+  FolderTree,
+  IconTile,
+  MAX_ICON,
+  MIN_ICON,
+  RenameInput,
+  RowIcon,
+  SIZE_KEY,
+  TWO_COLUMN_MIN_WIDTH,
+  VIEW_KEY,
+  readStored,
+  writeStored,
+  type ViewMode,
+} from "./explorer-parts";
 
 function formatSize(bytes: number | null): string {
   if (bytes === null) return "";
@@ -47,32 +60,6 @@ function formatSize(bytes: number | null): string {
 }
 
 
-type ViewMode = "list" | "icons";
-const VIEW_KEY = "unibridge.files.view";
-const SIZE_KEY = "unibridge.files.iconSize";
-const MIN_ICON = 48;
-const MAX_ICON = 160;
-/** これより広いパネルでは 2 カラム（左にフォルダの木）。狭いときは中身だけ（Unity の 1 カラム表示） */
-const TWO_COLUMN_MIN_WIDTH = 560;
-
-function readStored<T>(key: string, fallback: T, parse: (v: string) => T | null): T {
-  try {
-    const v = window.localStorage.getItem(key);
-    if (v === null) return fallback;
-    return parse(v) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeStored(key: string, value: string) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // 覚えられないだけ
-  }
-}
-
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
 /** Unity のアセット（Inspector に出せる）か */
@@ -85,70 +72,11 @@ function parentOf(path: string): string {
   return i < 0 ? "" : path.slice(0, i);
 }
 
-/** 左のフォルダの木（開いたところだけ読む） */
-function FolderTree({
-  path,
-  depth,
-  current,
-  expanded,
-  childrenOf,
-  onToggle,
-  onOpen,
-}: {
-  path: string;
-  depth: number;
-  current: string;
-  expanded: Set<string>;
-  childrenOf: Map<string, FileEntry[]>;
-  onToggle: (path: string) => void;
-  onOpen: (path: string) => void;
-}) {
-  const dirs = childrenOf.get(path)?.filter((e) => e.type === "directory") ?? [];
-  return (
-    <ul className={styles.folderTree}>
-      {dirs.map((d) => {
-        const open = expanded.has(d.path);
-        return (
-          <li key={d.path}>
-            <div
-              className={d.path === current ? styles.folderTreeRowOn : styles.folderTreeRow}
-              style={{ paddingLeft: 4 + depth * 12 }}
-              {...FOLDER_DROP}
-              data-drop-dir={d.path}
-            >
-              <button type="button" className={styles.folderTreeArrow} onClick={() => onToggle(d.path)} aria-label={d.name}>
-                <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
-              </button>
-              <button type="button" className={styles.folderTreeName} onClick={() => onOpen(d.path)}>
-                <FileIcon entry={d} /> {d.name}
-              </button>
-            </div>
-            {open && (
-              <FolderTree
-                path={d.path}
-                depth={depth + 1}
-                current={current}
-                expanded={expanded}
-                childrenOf={childrenOf}
-                onToggle={onToggle}
-                onOpen={onOpen}
-              />
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 /** コピー・切り取りしたアセット（Project パネルどうしで共有。貼り付けで写す・動かす） */
 let assetClipboard: { op: "copy" | "cut"; paths: string[] } | null = null;
 function setAssetClipboard(v: typeof assetClipboard) {
   assetClipboard = v;
 }
-
-/** フォルダに付ける受け口の印（落としたもの・ほかのプロジェクトのものを、そのフォルダへ追加する） */
-const FOLDER_DROP = { "data-asset-drop": "", "data-asset-from": "download,project,asset" } as const;
 
 /** Hierarchy・Inspector へ運べるもの（Assets の下のファイル）。それ以外は null */
 function draggableAsset(entry: FileEntry): DraggedAsset | null {
@@ -156,44 +84,6 @@ function draggableAsset(entry: FileEntry): DraggedAsset | null {
   return entry.path.startsWith("Assets/") && !entry.name.endsWith(".meta")
     ? { path: entry.path, name: entry.name, from: "asset" }
     : null;
-}
-
-/** 名前を変える欄（Unity と同じく、拡張子の前までを選んだ状態で出す。Enter・欄の外で決める、Esc でやめる） */
-function RenameInput({ name, onCommit, onCancel }: { name: string; onCommit: (v: string) => void; onCancel: () => void }) {
-  const done = useRef(false);
-  return (
-    <input
-      className={`${styles.field} ${styles.fileRenameInput}`}
-      defaultValue={name}
-      autoFocus
-      onFocus={(e) => {
-        const dot = name.lastIndexOf(".");
-        e.currentTarget.setSelectionRange(0, dot > 0 ? dot : name.length);
-      }}
-      onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-          done.current = true;
-          onCommit(e.currentTarget.value.trim());
-        } else if (e.key === "Escape") {
-          done.current = true;
-          onCancel();
-        }
-      }}
-      onBlur={(e) => {
-        if (!done.current) onCommit(e.currentTarget.value.trim());
-      }}
-    />
-  );
-}
-
-/** リスト表示の行の頭の絵（サムネイルがあれば小さく、無ければ種類の目印） */
-function RowIcon({ entry, thumbnail }: { entry: FileEntry; thumbnail: string | null }) {
-  if (!thumbnail) return <FileIcon entry={entry} />;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img className={styles.fileRowThumb} src={thumbnail} alt="" draggable={false} loading="lazy" />;
 }
 
 /** 一覧表示の1行（右クリック・長押しで操作のメニュー） */
@@ -263,76 +153,16 @@ function FileRow({
   );
 }
 
-/** アイコン表示の1つ（右クリック・長押しで操作のメニュー） */
-function IconTile({
-  entry,
-  size,
-  selected,
-  thumbnail,
-  drag,
-  onActivate,
-  onMenu,
-  renaming = false,
-  onRename,
-  onRenameCancel,
-}: {
-  entry: FileEntry;
-  size: number;
-  selected: boolean;
-  thumbnail: string | null;
-  drag: DraggedAsset | null;
-  onActivate: (mods: ClickMods) => void;
-  onMenu: (x: number, y: number) => void;
-  renaming?: boolean;
-  onRename?: (name: string) => void;
-  onRenameCancel?: () => void;
-}) {
-  const trigger = useContextMenuTrigger(onMenu);
-  return (
-    <button
-      type="button"
-      className={selected ? styles.iconTileOn : styles.iconTile}
-      style={{ width: size + 16 }}
-      title={entry.name}
-      data-entry-path={entry.path}
-      {...(entry.type === "directory" ? { ...FOLDER_DROP, "data-drop-dir": entry.path } : {})}
-      onContextMenu={trigger.onContextMenu}
-      onPointerDown={(e) => {
-        trigger.onPointerDown(e);
-        startAssetDrag(e, drag);
-      }}
-      onPointerMove={trigger.onPointerMove}
-      onPointerUp={trigger.onPointerUp}
-      onPointerCancel={trigger.onPointerCancel}
-      onClick={(e) => {
-        if (trigger.consumedLongPress()) return;
-        onActivate(modsOf(e));
-      }}
-    >
-      <span className={styles.iconTileImage} style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }}>
-        {thumbnail ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={thumbnail} alt="" draggable={false} loading="lazy" />
-        ) : (
-          <FileIcon entry={entry} size={Math.round(size * 0.6)} />
-        )}
-      </span>
-      {renaming && onRename && onRenameCancel ? (
-        <RenameInput name={entry.name} onCommit={onRename} onCancel={onRenameCancel} />
-      ) : (
-        <span className={styles.iconTileName}>{entry.name}</span>
-      )}
-    </button>
-  );
-}
-
 /** プロジェクトの現在のディレクトリを一覧表示・アップロード・ダウンロードするパネル本体 */
 export function FileBrowser({
   projectId,
   initialPath = "",
   onPathChange,
+  locationPicker,
 }: {
   projectId: string;
+  /** Project パネルの「見る場所」の選択（今のプロジェクト・ダウンロード・ほかのプロジェクト） */
+  locationPicker?: React.ReactNode;
   /**
    * 最初に開く場所（プロジェクトルートからの相対パス）。
    * 保存したレイアウトを呼び出した時に、**そのパネルが見ていた場所**まで戻すために使う
@@ -1032,6 +862,7 @@ export function FileBrowser({
         />
       )}
       <div className={styles.fileBrowserToolbar}>
+        {locationPicker}
         <nav className={styles.breadcrumbs}>
           <button type="button" onClick={() => setCurrentPath("")}>
             {t("files.project_root")}

@@ -310,7 +310,7 @@ export function MenuBar() {
       GameObject: [keyItem("create-empty"), keyItem("create-empty-child"), keyItem("toggle-active", { separator: true })],
       Component: [item("Component/Add", "menubar.component.add", () => show("inspector"))],
       Window: [
-        ...((panelHost?.panels ?? []).map((p) =>
+        ...((panelHost?.panels ?? []).filter((p) => !p.hidden).map((p) =>
           item(`Window/panel/${p.id}`, panelTitleKey(p.id), () => show(p.id)),
         ) as MenuNode[]),
         item("Window/Menus", "menubar.window.menu_list", () => show("menus"), { separator: true }),

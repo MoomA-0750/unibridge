@@ -1,3 +1,4 @@
+import fs from "fs";
 // =============================================================================
 // 画面の中のブラウザ（browser/session.ts）の口
 //
@@ -42,6 +43,7 @@ import { clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.j
 import {
   DownloadPathError,
   extractZip,
+  resolveInProject,
   listUnityPackageDir,
   listDownloadDir,
   listProjectDir,
@@ -284,6 +286,44 @@ browserRouter.get("/project-files", async (c) => {
     return c.json({ path: rel, entries: listProjectDir(root, rel) });
   } catch (e) {
     return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/browser/files/thumb?path=[&project=] — 画像のファイルをそのまま返す（Project パネルの
+// サムネイル。ダウンロードとほかのプロジェクトの中は Unity を通らないので、画像だけ絵を出す）
+// ---------------------------------------------------------------------------
+const THUMB_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+/** 大きすぎる画像は絵にしない（一覧が重くなる） */
+const THUMB_MAX_BYTES = 20 * 1024 * 1024;
+
+browserRouter.get("/files/thumb", async (c) => {
+  const rel = c.req.query("path") ?? "";
+  const type = THUMB_TYPES[path.extname(rel).toLowerCase()];
+  if (!type || rel.includes("!/")) return c.body(null, 404);
+  try {
+    const project = c.req.query("project");
+    let abs: string;
+    if (project) {
+      const root = await projectRoot(project);
+      if (!root) return c.body(null, 404);
+      abs = resolveInProject(root, rel);
+    } else {
+      abs = resolveDownload(rel);
+    }
+    const st = await fs.promises.stat(abs);
+    if (!st.isFile() || st.size > THUMB_MAX_BYTES) return c.body(null, 404);
+    c.header("Content-Type", type);
+    c.header("Cache-Control", "private, max-age=300");
+    return c.body(await fs.promises.readFile(abs));
+  } catch {
+    return c.body(null, 404);
   }
 });
 

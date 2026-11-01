@@ -22,6 +22,8 @@ export const en: Record<keyof typeof ja, string> = {
 
   // パネルの名前
   "dock.add_tab": "Add a panel to this group",
+  "explorer.location": "Location",
+  "explorer.this_project": "{name} (open project)",
   "panel.project": "Projects",
   "panel.files": "Project",
   "panel.vpm": "Packages (VPM)",

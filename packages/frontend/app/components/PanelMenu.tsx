@@ -53,7 +53,7 @@ export function PanelMenu() {
 
       {open && (
         <div className={styles.panelMenuList} role="menu">
-          {host.panels.map((p) => (
+          {host.panels.filter((p) => !p.hidden).map((p) => (
             <button
               key={p.id}
               type="button"

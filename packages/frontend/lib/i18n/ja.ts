@@ -32,6 +32,8 @@ export const ja = {
   // パネルの名前（タブとメニューの両方で使う）
   // -------------------------------------------------------------------------
   "dock.add_tab": "この帯にパネルを足す",
+  "explorer.location": "見る場所",
+  "explorer.this_project": "{name}（開いているプロジェクト）",
   "panel.project": "プロジェクト",
   "panel.files": "Project",
   "panel.vpm": "パッケージ (VPM)",

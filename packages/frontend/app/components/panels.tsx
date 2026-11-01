@@ -6,6 +6,8 @@ import { usePanelHost } from "../context/PanelHostContext";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
+import { fetchProjects } from "@/lib/api";
+import type { Project } from "@/lib/types";
 import { GamePanel } from "./GamePanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
@@ -61,42 +63,100 @@ function ProjectDockPanel() {
  * ファイルパネルだけはタブに見ている場所を出す。
  * 複数枚開けるようにした以上、どれがどこを見ているのかがタブから分からないと選べない。
  */
-function FilesDockPanel(props: IDockviewPanelProps) {
-  const { current } = useProjectContext();
-  const { api, params } = props;
+// ---------------------------------------------------------------------------
+// Project パネル（エクスプローラー）。
+//
+// ★以前は「Project」（開いているプロジェクトの中。Unity と連携）と「ファイル」（落としたもの・
+//   ほかのプロジェクト）が別のパネルで、用途が重なっていた（本人の指摘）。1つにまとめ、上の
+//   「見る場所」で切り替える。表示（リスト / アイコン・大きさ・2 カラムの木・サムネイル）は
+//   `explorer-parts.tsx` の同じ部品を使う。何枚でも出せ、パネルごとに見る場所を持つ
+//   （`params.loc` に残すので、保存したレイアウトにも残る）。
+//   古いレイアウトの「ファイル」パネル（`downloads`）も、ここに「ダウンロード」を見る形で開く
+// ---------------------------------------------------------------------------
+
+/** 見る場所: 開いているプロジェクト / ダウンロード / ほかのプロジェクト（`p:<id>`） */
+type ExplorerLoc = "project" | "downloads" | `p:${string}`;
+
+function ExplorerDockPanel(props: IDockviewPanelProps & { defaultLoc: ExplorerLoc }) {
+  const t = useT();
+  const host = usePanelHost();
+  const { current, setCurrent } = useProjectContext();
+  const { api, params, defaultLoc } = props;
+  const [loc, setLocState] = useState<ExplorerLoc>(() =>
+    typeof params.loc === "string" ? (params.loc as ExplorerLoc) : defaultLoc,
+  );
+  const [projects, setProjects] = useState<Project[]>([]);
+  useEffect(() => {
+    fetchProjects().then((r) => setProjects(r.projects), () => undefined);
+  }, []);
+  const setLoc = (next: ExplorerLoc) => {
+    setLocState(next);
+    // ★名前は「ダウンロード」とほかのプロジェクトのときだけ付ける（今のプロジェクトの一番上は
+    //   空にしてタブ側が言語に合わせて引く。保存したレイアウトに言語を焼き付けない）
+    api.updateParameters({ loc: next, path: "" });
+    api.setTitle(next === "downloads" ? t("downloads.root") : next.startsWith("p:") ? next.slice(2) : "");
+  };
 
   /**
-   * 見ている場所をパネルの `params` にも書き戻す。
-   *
-   * `params` はdockviewの `toJSON()` に入るので、**レイアウトを保存すると
-   * どのパネルがどこを見ていたかも一緒に残る**（Q18）。
-   * `updateParameters` は既にある値と混ぜるので、`type`（タブのアイコン）は消えない。
+   * 見ている場所をパネルの `params` にも書き戻す（レイアウトを保存すると、どのパネルが
+   * どこを見ていたかも一緒に残る。Q18）。**一番上では名前を空にする**（上と同じ理由）
    */
-  // 毎レンダー新しい関数を渡すと、受け側のeffectが毎回走る
-  //
-  // **ルート（`path === ""`）では名前を空にする。** そこにパネル名を入れると
-  // 保存したレイアウトに言語が焼き付く。タブ側が空を見て `panel.files` を引く
   const handlePathChange = useCallback(
     (path: string) => {
       api.setTitle(path === "" ? "" : basename(path));
       api.updateParameters({ path });
     },
-    [api]
+    [api],
   );
-
   // 最初に開く場所。読むのはマウント時の1回だけ（`FileBrowser` 側のstateの初期値）
   const initialPath = typeof params.path === "string" ? params.path : "";
 
-  if (!current) return <PlaceholderBody />;
+  const picker = (
+    <select
+      className={`${styles.field} ${styles.downloadsRoot}`}
+      value={loc}
+      aria-label={t("explorer.location")}
+      onChange={(e) => setLoc(e.target.value as ExplorerLoc)}
+    >
+      {current && <option value="project">{t("explorer.this_project", { name: current.name })}</option>}
+      <option value="downloads">{t("downloads.root")}</option>
+      {projects
+        .filter((p) => p.id !== current?.id)
+        .map((p) => (
+          <option key={p.id} value={`p:${p.id}`}>
+            {p.name}
+          </option>
+        ))}
+    </select>
+  );
+
+  // 開いているプロジェクトが無い（管理画面で未選択）なら、ダウンロードを見る
+  const effective: ExplorerLoc = loc === "project" && !current ? "downloads" : loc;
   return (
     <div className={styles.dockPanelBody}>
-      <FileBrowser
-        projectId={current.id}
-        initialPath={initialPath}
-        onPathChange={handlePathChange}
-      />
+      {effective === "project" && current ? (
+        <FileBrowser
+          key={current.id}
+          projectId={current.id}
+          initialPath={initialPath}
+          onPathChange={handlePathChange}
+          locationPicker={picker}
+        />
+      ) : (
+        <DownloadsPanel
+          scope={host?.scope === "editor" ? "editor" : "manage"}
+          current={current}
+          onCurrentChange={setCurrent}
+          fixedRoot={effective === "downloads" ? "" : effective.slice(2)}
+          locationPicker={picker}
+        />
+      )}
     </div>
   );
+}
+
+function FilesDockPanel(props: IDockviewPanelProps) {
+  return <ExplorerDockPanel {...props} defaultLoc="project" />;
 }
 
 /** `Assets/Amatousagi/Plum` → `Plum`（タブに出す短い名前） */
@@ -261,19 +321,9 @@ function ToolAdaptersDockPanel() {
 /**
  * Claude（開いている Unity プロジェクトについて聞く・頼む）。会話はプロジェクトごと
  */
-function DownloadsDockPanel() {
-  const host = usePanelHost();
-  const { current, setCurrent } = useProjectContext();
-  return (
-    <div className={styles.dockPanelBody}>
-      {/* 編集画面では開いているプロジェクトにだけ取り込む。管理画面では取り込む先を選ぶ（選んだものが選択中になる） */}
-      <DownloadsPanel
-        scope={host?.scope === "editor" ? "editor" : "manage"}
-        current={current}
-        onCurrentChange={setCurrent}
-      />
-    </div>
-  );
+/** 古いレイアウトの「ファイル」パネル。Project パネルに「ダウンロード」を見る形で開く */
+function DownloadsDockPanel(props: IDockviewPanelProps) {
+  return <ExplorerDockPanel {...props} defaultLoc="downloads" />;
 }
 
 function BrowserDockPanel(props: IDockviewPanelProps) {
@@ -365,6 +415,8 @@ export type PanelSpec = {
    * スマホ幅では中央を上に、残りを下のタブにまとめる
    */
   area?: "left" | "center" | "right" | "bottom";
+  /** メニュー・「＋」に出さない（古いレイアウトを開くためだけに残す種類） */
+  hidden?: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -568,7 +620,8 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "history" },
   // ブラウザ・落としたもの・Claude も両方の画面に置く（どのプロジェクトにも使うので、Unity を開く前にも触れる）
   { id: "browser" },
-  { id: "downloads" },
+  // 「ファイル」は Project パネルにまとめた（古いレイアウトを開くために種類だけ残す）
+  { id: "downloads", initial: false, hidden: true },
   { id: "assistant" },
   // ログと設定はメニューからだけ開く。
   // **必要になるのは何かが失敗した時**なので、常時タブを1枚占領させない
@@ -602,8 +655,8 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "unityInspector", area: "right" },
   // 下: Project と Console。Git と操作履歴も
   { id: "files", area: "bottom" },
-  // 落としたもの（サーバーにあるファイル）。Project の隣に置く
-  { id: "downloads", area: "bottom" },
+  // 「ファイル」（落としたもの）は Project パネルにまとめた。古いレイアウトを開くために種類だけ残す
+  { id: "downloads", initial: false, hidden: true },
   { id: "logs", area: "bottom" },
   { id: "history", area: "bottom" },
   { id: "git", area: "bottom" },
