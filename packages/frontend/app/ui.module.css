@@ -3321,11 +3321,53 @@
 /* ---------------------------------------------------------------------------
    メニューバー（Unity と同じ並び）
 --------------------------------------------------------------------------- */
+/* 一番上のバーの左端に置くメニュー（ハンバーガー）。一覧はそこから下に出す */
 .menuBar {
   position: relative;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.menuBarHamburger,
+.menuBarHamburgerOpen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.menuBarHamburger:hover,
+.menuBarHamburgerOpen {
+  background: var(--raised);
+  border-color: var(--border);
+}
+
+.menuBarRunning {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 真ん中（Play・Pause・Step）。広い画面ではバーの真ん中に固定し、狭い画面では流れに並べる */
+.headerCenter {
+  display: flex;
+  align-items: center;
+}
+
+@media (min-width: 900px) {
+  .headerCenter {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
 }
 
 .menuBarTops {
@@ -3426,8 +3468,8 @@
 
 .menuBarResult {
   position: absolute;
-  right: 8px;
-  top: 100%;
+  left: 0;
+  top: calc(100% + 8px);
   width: min(520px, calc(100vw - 16px));
   max-height: 60vh;
   overflow-y: auto;
@@ -5284,4 +5326,16 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 12px;
+}
+
+/* 一番上のバーの真ん中に置いた Play の注意（Play 中・ダイアログ）は、バーの下に浮かせて出す */
+.headerCenter .playBanner,
+.headerCenter .playBannerError {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  z-index: 40;
 }

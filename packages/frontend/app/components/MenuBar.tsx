@@ -17,7 +17,6 @@ import { useT } from "../context/LocaleContext";
 import { panelTitleKey, type PanelId } from "./panels";
 import { ErrorNotice } from "./ErrorNotice";
 import { RunResultBox } from "./MenusPanel";
-import { PlayControls } from "./PlayControls";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 
@@ -155,6 +154,9 @@ function MenuList({
   );
 }
 
+/** 一覧を開いている印（最上段の項目は一覧の中の1段目になった） */
+const ROOT = "__root";
+
 export function MenuBar() {
   const t = useT();
   const router = useRouter();
@@ -169,7 +171,8 @@ export function MenuBar() {
   /** Edit を開いたときに聞いた、次に戻す・やり直す操作の名前（null はまだ聞いていない） */
   const [undoState, setUndoState] = useState<{ undo: string; redo: string } | null>(null);
   useEffect(() => {
-    if (openTop !== "Edit") return;
+    // Edit は一覧の中の1つなので、一覧を開いたときに聞いておく
+    if (openTop !== ROOT) return;
     let alive = true;
     void fetchUndoState().then((st) => {
       if (alive) setUndoState(st ? { undo: st.undo, redo: st.redo } : { undo: "", redo: "" });
@@ -373,35 +376,26 @@ export function MenuBar() {
 
   return (
     <div className={styles.menuBar} ref={rootRef}>
-      {/* メニューと、その右の中央寄せの Play・Pause・Step（Unity と同じ並び）。Play 中の注意は行の下に折り返す */}
-      <div className={styles.menuBarRow}>
-      <nav className={styles.menuBarTops} aria-label={t("menubar.label")}>
-        {tops.map((top) => (
-          <div
-            key={top.key}
-            className={styles.menuBarTopWrap}
-            onMouseEnter={() => openTop && !narrow && setOpenTop(top.key)}
-          >
-            <button
-              type="button"
-              className={openTop === top.key ? styles.menuBarTopOpen : styles.menuBarTop}
-              aria-haspopup
-              aria-expanded={openTop === top.key}
-              onClick={() => setOpenTop((o) => (o === top.key ? null : top.key))}
-            >
-              {top.label}
-            </button>
-            {openTop === top.key && (
-              <MenuDropdown>
-                <MenuList nodes={top.children} onPick={pick} narrow={narrow} />
-              </MenuDropdown>
-            )}
-          </div>
-        ))}
-        {running && <span className={styles.muted}>{t("menus.running")}</span>}
-      </nav>
-      <PlayControls />
-      </div>
+      {/* ★メニューは一番上のバーの左端のボタン（ハンバーガー）から、1つの一覧として出す。
+          以前はヘッダの下に1行使ってメニューバーを置いていた（本人の依頼で、Play・Pause・Step と
+          一緒に一番上のバーへまとめた） */}
+      <button
+        type="button"
+        className={openTop ? styles.menuBarHamburgerOpen : styles.menuBarHamburger}
+        aria-haspopup="menu"
+        aria-expanded={openTop !== null}
+        aria-label={t("menubar.label")}
+        title={t("menubar.label")}
+        onClick={() => setOpenTop((o) => (o ? null : ROOT))}
+      >
+        <Icon name="menu" size={16} />
+      </button>
+      {openTop === ROOT && (
+        <MenuDropdown>
+          <MenuList nodes={tops} onPick={pick} narrow={narrow} />
+        </MenuDropdown>
+      )}
+      {running && <span className={styles.menuBarRunning}>{t("menus.running")}</span>}
       {showKeys && <ShortcutList onClose={() => setShowKeys(false)} />}
 
       {/* 押した結果。メニューの下に出す（閉じられる） */}

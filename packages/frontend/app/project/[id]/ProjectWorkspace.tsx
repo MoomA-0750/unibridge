@@ -21,6 +21,7 @@ import { HistoryProvider } from "../../context/HistoryContext";
 import { HierarchyProvider } from "../../context/HierarchyContext";
 import { MenuCatalogProvider } from "../../context/MenuCatalogContext";
 import { AppHeader } from "../../components/AppHeader";
+import { PlayControls } from "../../components/PlayControls";
 import { MenuBar } from "../../components/MenuBar";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { UploadDialogHost } from "../../components/UploadDialogHost";
@@ -134,7 +135,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             {/* ヘッダの「パネル」「レイアウト」メニューから、この画面のdockviewを触れるようにする */}
             <PanelHostProvider panels={EDITOR_PANELS} scope="editor">
             <div className={styles.shell}>
-              <AppHeader>
+              <AppHeader leading={project && <MenuBar />} center={project && <PlayControls />}>
                 {/* パネルを開くのはメニューバーの Window から（Unity と同じ） */}
                 <LayoutMenu />
                 {/* Unityを明示的に終了させるボタンは置かない。
@@ -155,8 +156,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                   )}
                 </span>
               </AppHeader>
-              {/* Unity と同じ並びのメニューバー */}
-              {project && <MenuBar />}
               {project && <EditorShortcuts />}
 
               {error ? (

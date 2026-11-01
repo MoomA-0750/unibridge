@@ -9,12 +9,24 @@ import styles from "../ui.module.css";
  * `children` に画面ごとの中身（選択中のプロジェクト名、一覧へ戻るリンク等）を入れる。
  * 常駐Unityの状態は右端に固定で出す。
  */
-export function AppHeader({ children }: { children?: React.ReactNode }) {
+export function AppHeader({
+  children,
+  leading,
+  center,
+}: {
+  children?: React.ReactNode;
+  /** 左端（編集画面のメニューのボタン） */
+  leading?: React.ReactNode;
+  /** 真ん中（編集画面の Play・Pause・Step。Unity と同じ位置） */
+  center?: React.ReactNode;
+}) {
   return (
     <header className={styles.header}>
+      {leading}
       <span className={styles.brand}>unibridge</span>
       {children}
       <span className={styles.headerSpacer} />
+      {center && <div className={styles.headerCenter}>{center}</div>}
       <UnityStatus />
     </header>
   );

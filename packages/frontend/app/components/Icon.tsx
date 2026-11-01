@@ -28,6 +28,7 @@ const PATHS = {
     </>
   ),
   plus: <path d="M8 3v10M3 8h10" />,
+  menu: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
   dash: <path d="M4 8h8" />,
   dots: (
     <>
