@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
-import { ApiError, fetchUnityStatus } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { useUnityStatusFeed } from "@/lib/unity-status-feed";
+
 import { UiError } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n";
 import type { UnityActivity } from "@/lib/types";
@@ -36,9 +37,6 @@ export function ErrorNotice({
   return <ErrorBox error={error} onRetry={onRetry} />;
 }
 
-/** 別の Unity が動いている間の待ちあわせの間隔 */
-const BUSY_POLL_MS = 3000;
-
 /**
  * Unity がアップロード・取り込みなどで手が離せない間の表示。
  *
@@ -48,21 +46,9 @@ const BUSY_POLL_MS = 3000;
  */
 function UnityBusyNotice({ activity, onRetry }: { activity: UnityActivity; onRetry?: () => void }) {
   const { t } = useLocale();
-  useEffect(() => {
-    if (!onRetry) return;
-    let alive = true;
-    const timer = window.setInterval(() => {
-      void fetchUnityStatus()
-        .then((st) => {
-          if (alive && !st.activity) onRetry();
-        })
-        .catch(() => {});
-    }, BUSY_POLL_MS);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [onRetry]);
+  useUnityStatusFeed((st) => {
+    if (st && !st.activity) onRetry?.();
+  }, { enabled: !!onRetry });
   const key = `unity.busy_notice.${activity}` as MessageKey;
   return (
     <p className={styles.busyNotice} role="status">

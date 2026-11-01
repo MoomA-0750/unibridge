@@ -1,14 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchUnityStatus } from "@/lib/api";
+import { useState } from "react";
+import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
-
-/** ポーリング間隔。常駐の起動は20秒ほどかかるので、この粒度で十分追える */
-const POLL_MS = 5000;
 
 
 const DOT_CLASS: Record<UnityStatusResponse["state"], string> = {
@@ -33,50 +30,15 @@ export function UnityStatus() {
   const [status, setStatus] = useState<UnityStatusResponse | null>(null);
   /** backendに繋がらない場合。エラー表示までは出さず、状態を「不明」に落とす */
   const [unreachable, setUnreachable] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
-
-  const poll = useCallback(async () => {
-    abortRef.current?.abort();
-    const ac = new AbortController();
-    abortRef.current = ac;
-    try {
-      const res = await fetchUnityStatus(ac.signal);
+  // 問い合わせは画面全体で1本（`unity-status-feed.ts`）。タブが見えている間だけ取りに行く
+  useUnityStatusFeed((res) => {
+    if (res) {
       setStatus(res);
       setUnreachable(false);
-    } catch {
-      if (!ac.signal.aborted) setUnreachable(true);
+    } else {
+      setUnreachable(true);
     }
-  }, []);
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | null = null;
-
-    const start = () => {
-      if (timer !== null) return;
-      // モバイルの通信量とバッテリーのため、タブが見えている間だけ問い合わせる。
-      // 表示に戻った瞬間は古い状態を見せたくないので即座に1回取りに行く
-      void poll();
-      timer = setInterval(() => void poll(), POLL_MS);
-    };
-    const stop = () => {
-      if (timer === null) return;
-      clearInterval(timer);
-      timer = null;
-      abortRef.current?.abort();
-    };
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") start();
-      else stop();
-    };
-
-    if (document.visibilityState === "visible") start();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      stop();
-    };
-  }, [poll]);
+  });
 
   const state = status?.state ?? "stopped";
   // ★常駐とは別の Unity がアップロードなどをしている間は、その用事を出す（「常駐中」ではない）

@@ -11,7 +11,9 @@ import { PanelActivity } from "./PanelActivity";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { useMenuCatalog } from "../context/MenuCatalogContext";
 import { usePanelHost } from "../context/PanelHostContext";
-import { fetchUnityStatus, submitSceneSaveJob } from "@/lib/api";
+import { submitSceneSaveJob } from "@/lib/api";
+import { useUnityStatusFeed } from "@/lib/unity-status-feed";
+
 import { awaitJobDone } from "@/lib/jobs";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
@@ -23,8 +25,6 @@ import { toast } from "@/lib/toast";
 import { SelectionBar } from "./SelectionBar";
 import { pathTo } from "@/lib/gizmo-math";
 
-/** 未保存の変更を見に行く間隔。`/status` はメインスレッドを通らないので軽い */
-const DIRTY_POLL_MS = 5000;
 
 /**
  * 表示中のシーンに**未保存の変更がある**か（Unity と同じく、シーン名の行に「*」を付ける）。
@@ -39,27 +39,13 @@ function useUnsavedScene(scenePath: string | null) {
   const [error, setError] = useState<unknown>(null);
   const sceneName = scenePath?.split("/").pop()?.replace(/\.unity$/, "") ?? "";
 
-  useEffect(() => {
-    if (!sceneName) return;
-    let alive = true;
-    const check = async () => {
-      try {
-        const st = await fetchUnityStatus();
-        if (!alive) return;
-        const names = (st.dirtyScenes ?? "").split(",").map((n) => n.trim());
-        setDirty(names.includes(sceneName));
-        setInModal(st.inModal === true);
-      } catch {
-        // 見に行けなかっただけ。表示は前のまま
-      }
-    };
-    void check();
-    const timer = window.setInterval(() => void check(), DIRTY_POLL_MS);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [sceneName]);
+  useUnityStatusFeed((st) => {
+    // 見に行けなかっただけなら表示は前のまま
+    if (!st) return;
+    const names = (st.dirtyScenes ?? "").split(",").map((n) => n.trim());
+    setDirty(names.includes(sceneName));
+    setInModal(st.inModal === true);
+  }, { enabled: !!sceneName });
 
   const save = async () => {
     if (!scenePath) return;

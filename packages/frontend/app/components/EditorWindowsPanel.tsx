@@ -24,7 +24,6 @@ import {
   openEditorWindow,
   setEditorWindowTarget,
   submitEditorWindowInputJob,
-  fetchUnityStatus,
   submitEditorWindowModalInput,
   escapeUnityModal,
   ApiError,
@@ -34,6 +33,7 @@ import { ColorPickerForm } from "./ColorPickerForm";
 import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { resizeEditorWindow } from "@/lib/api";
+import { refreshUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed";
 import {
   notifyUnityContentChanged,
   notifyUnityPing,
@@ -383,7 +383,7 @@ export function EditorWindowsPanel({
 
   useEffect(() => {
     let alive = true;
-    fetchUnityStatus()
+    refreshUnityStatus()
       .then((s) => {
         if (alive) setMode(s.wantedMode ?? s.mode ?? null);
       })
@@ -431,37 +431,24 @@ export function EditorWindowsPanel({
   // ★Play に入る・抜けるときの読み込み直しでも窓は作り直される（同じ常駐のまま、前の窓は撮れなくなる）。
   //   常駐の pid に Play の状態を足して見る。切り替わりの途中（entering / exiting / unknown）は見送る
   const daemonKeyRef = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
-    let alive = true;
-    const check = async () => {
-      try {
-        const st = await fetchUnityStatus();
-        if (!alive) return;
-        const play = st.playState ?? "edit";
-        if (st.state === "running" && play !== "edit" && play !== "playing") return;
-        const key = st.state === "running" ? `${st.daemonPid ?? ""}:${play}` : null;
-        const prev = daemonKeyRef.current;
-        daemonKeyRef.current = key;
-        if (prev === undefined || prev === key) return;
-        if (prev !== null) {
-          // 1つの窓のタブは、窓ごと無くなった（id は入れ替わった Unity では別物）
-          setGone(true);
-          setSelected(null);
-          replaceShot(null);
-          // 空にする（null だと「読み込み中」のまま止まって見える）。開き直したら Reload で取り直す
-          setWindows((w) => (w ? { ...w, items: [] } : w));
-        }
-      } catch {
-        // 見に行けなかっただけ。次の回にまた見る
-      }
-    };
-    void check();
-    const timer = window.setInterval(() => void check(), 3000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [replaceShot]);
+  useUnityStatusFeed((st) => {
+    // 見に行けなかっただけ。次の回にまた見る
+    if (!st) return;
+    const play = st.playState ?? "edit";
+    if (st.state === "running" && play !== "edit" && play !== "playing") return;
+    const key = st.state === "running" ? `${st.daemonPid ?? ""}:${play}` : null;
+    const prev = daemonKeyRef.current;
+    daemonKeyRef.current = key;
+    if (prev === undefined || prev === key) return;
+    if (prev !== null) {
+      // 1つの窓のタブは、窓ごと無くなった（id は入れ替わった Unity では別物）
+      setGone(true);
+      setSelected(null);
+      replaceShot(null);
+      // 空にする（null だと「読み込み中」のまま止まって見える）。開き直したら Reload で取り直す
+      setWindows((w) => (w ? { ...w, items: [] } : w));
+    }
+  });
 
   /** どの操作もUnityを起こすので、走っている間は他を押させない */
   const run = useCallback(
@@ -768,7 +755,7 @@ export function EditorWindowsPanel({
           // ★ダイアログは続けて出ることがある（確認 → 完了のお知らせ、など）。
           //   まだ止まっていれば、次に前面に来た窓を撮って出す
           await new Promise((r) => setTimeout(r, 800));
-          const st = await fetchUnityStatus();
+          const st = await refreshUnityStatus();
           // 閉じた窓を一覧に残さない（止まっていなくても取り直す）
           const list = await fetchEditorWindows();
           setWindows(list);
@@ -820,7 +807,7 @@ export function EditorWindowsPanel({
           await new Promise((r) => setTimeout(r, 1000));
           if (stopped || modalRef.current) continue;
           try {
-            const st = await fetchUnityStatus();
+            const st = await refreshUnityStatus();
             if (stopped || !st.inModal) continue;
             modalRef.current = true;
             setModal(true);
@@ -858,7 +845,7 @@ export function EditorWindowsPanel({
       if (modalRef.current) return pressModal(events, anchor);
       // ★このパネル以外（メニューなど）から開いたダイアログもある。Unity がダイアログの中に居るなら
       //   キューを通さずに押す。積むと前のジョブの後ろで順番が来ず、「OK」が届かなかった（Setup Outfit）
-      const st = await fetchUnityStatus().catch(() => null);
+      const st = await refreshUnityStatus().catch(() => null);
       if (st?.inModal) return pressModal(events, anchor);
       return run("input", async () => {
         const meta = shotRef.current?.meta;

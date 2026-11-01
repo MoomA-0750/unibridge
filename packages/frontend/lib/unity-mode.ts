@@ -1,4 +1,5 @@
-import { fetchUnityStatus, setUnityMode, submitSceneSaveJob } from "./api";
+import { setUnityMode, submitSceneSaveJob } from "./api";
+import { refreshUnityStatus } from "./unity-status-feed";
 import { awaitJobDone } from "./jobs";
 
 /**
@@ -12,7 +13,7 @@ export async function switchUnityModeSaving(
   next: "batch" | "gui",
   saveLabel: (scenePath: string) => string,
 ): Promise<{ wantedMode: "batch" | "gui" }> {
-  const st = await fetchUnityStatus();
+  const st = await refreshUnityStatus();
   const paths = st.dirtyScenePaths ?? [];
   for (const scenePath of paths) {
     const job = await submitSceneSaveJob(scenePath, saveLabel(scenePath));
@@ -20,7 +21,7 @@ export async function switchUnityModeSaving(
   }
   // 保存したことが常駐の状態に写るまで待つ（Unity 側は2秒ごとに見直す）
   for (let i = 0; paths.length > 0 && i < 10; i++) {
-    const again = await fetchUnityStatus();
+    const again = await refreshUnityStatus();
     if (!again.dirtyScenes) break;
     await new Promise((r) => setTimeout(r, 1000));
   }

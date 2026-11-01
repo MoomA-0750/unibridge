@@ -463,6 +463,36 @@ async function daemonStatus(
   }
 }
 
+type DaemonLiveStatus = NonNullable<Awaited<ReturnType<typeof daemonStatus>>>;
+
+/** 画面向けの状態を使い回す時間。画面の部品が同じ時刻に問い合わせても、Unity へは1回だけ聞く */
+const SHARED_STATUS_MS = 300;
+let sharedStatus: { port: number; at: number; settled: boolean; value: Promise<DaemonLiveStatus | null> } | null = null;
+
+/**
+ * 画面に出すための `/status`（未保存・Play・モーダル・ダイアログ）。
+ *
+ * **1回の `GET /api/unity/status` で4項目を別々に聞いていた**（同じ `/status` を順に4回。
+ * Unity が読み込み中で答えないと、2秒×4 で8秒かかった）。画面の部品も5〜6か所が
+ * それぞれ問い合わせるので、直近の結果と、飛んでいる問い合わせを使い回す。
+ * 固まりの判定・終了の確認は鮮度が要るので、これを使わず `daemonStatus` を直接呼ぶ
+ */
+function sharedDaemonStatus(port: number): Promise<DaemonLiveStatus | null> {
+  const now = Date.now();
+  // 答えが返るまでは使い回し、返ってから SHARED_STATUS_MS だけ持つ
+  if (sharedStatus && sharedStatus.port === port && (!sharedStatus.settled || now - sharedStatus.at < SHARED_STATUS_MS)) {
+    return sharedStatus.value;
+  }
+  const value = daemonStatus(port);
+  const entry = { port, at: now, settled: false, value };
+  sharedStatus = entry;
+  void value.then(() => {
+    entry.settled = true;
+    entry.at = Date.now();
+  });
+  return value;
+}
+
 /**
  * 常駐に**モーダルからの脱出**を頼む（L3 / F22-9）。
  *
@@ -506,7 +536,7 @@ export async function escapeDaemonModal(): Promise<{ closed: number; windows: st
  */
 export async function getDaemonDirtyScenes(): Promise<string | null> {
   if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
-  const st = await daemonStatus(daemon.port);
+  const st = await sharedDaemonStatus(daemon.port);
   return st?.dirtyScenes ?? null;
 }
 
@@ -519,7 +549,7 @@ export async function getDaemonDirtyScenesDetail(): Promise<{
   paths: string[];
 } | null> {
   if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
-  const st = await daemonStatus(daemon.port);
+  const st = await sharedDaemonStatus(daemon.port);
   return st ? { names: st.dirtyScenes, paths: st.dirtyScenePaths } : null;
 }
 
@@ -1432,14 +1462,14 @@ function reportDaemonResult(job: DaemonJob, res: DaemonRunResponse, onLog?: OnLo
  */
 export async function getDaemonPlayState(): Promise<{ playState: string; paused: boolean } | null> {
   if (!daemon || !isProcessAlive(daemon.unityPid)) return { playState: "edit", paused: false };
-  const st = await daemonStatus(daemon.port);
+  const st = await sharedDaemonStatus(daemon.port);
   return st ? { playState: st.playState, paused: st.paused } : null;
 }
 
 /** 開いているダイアログ（無ければ・分からなければ null） */
 export async function getDaemonDialog(): Promise<UnityDialog | null> {
   if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
-  const st = await daemonStatus(daemon.port);
+  const st = await sharedDaemonStatus(daemon.port);
   return st?.dialog ?? null;
 }
 
@@ -1457,7 +1487,7 @@ export async function answerDaemonDialog(index: number): Promise<boolean> {
 /** 常駐がモーダルの入れ子ループの中に居るか（居なければ・分からなければ false） */
 export async function isDaemonInModal(): Promise<boolean> {
   if (!daemon || !isProcessAlive(daemon.unityPid)) return false;
-  const st = await daemonStatus(daemon.port);
+  const st = await sharedDaemonStatus(daemon.port);
   return st?.inModal === true;
 }
 

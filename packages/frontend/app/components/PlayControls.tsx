@@ -2,7 +2,9 @@
 
 import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { escapeUnityModal, fetchEditorWindows, fetchUnityStatus, postPlayControl } from "@/lib/api";
+import { escapeUnityModal, fetchEditorWindows, postPlayControl } from "@/lib/api";
+import { refreshUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed";
+import type { UnityStatusResponse } from "@/lib/types";
 import { UnityConfirmDialog, UnityWindowDialog } from "./UnityDialog";
 import { unityWindowTitle } from "@/lib/unity-windows";
 import { notifyUnityContentChanged } from "@/lib/events";
@@ -21,9 +23,6 @@ import styles from "../ui.module.css";
 
 type PlayState = "edit" | "entering" | "playing" | "exiting" | "unknown";
 
-/** 普段の問い合わせ間隔と、押した直後・切り替わり中の間隔 */
-const POLL_MS = 3000;
-const FAST_POLL_MS = 700;
 /** 押してから切り替わりを待つ上限（Play に入る読み込み直しは十数秒、初回は1分近い） */
 const PENDING_LIMIT_MS = 90_000;
 
@@ -77,9 +76,8 @@ export function PlayControls() {
     return true;
   }, []);
 
-  const poll = useCallback(async () => {
+  const apply = useCallback(async (s: UnityStatusResponse) => {
     try {
-      const s = await fetchUnityStatus();
       const modal = s.state === "running" && s.inModal === true;
       setInModal(modal);
       const confirm = modal ? (s.dialog ?? null) : null;
@@ -118,6 +116,8 @@ export function PlayControls() {
       // 状態が取れないだけなら黙る（右上の Unity の状態表示が受け持つ）
     }
   }, [requestRecapture, dumpedScenePath, findDialogWindow]);
+  /** 押した直後などに今すぐ取り直す（結果は下の購読で apply に届く） */
+  const poll = useCallback(() => refreshUnityStatus().catch(() => {}), []);
 
   const transitioning = pending !== null || state === "entering" || state === "exiting";
 
@@ -138,19 +138,10 @@ export function PlayControls() {
     }
   };
 
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let alive = true;
-    const loop = async () => {
-      if (document.visibilityState === "visible") await poll();
-      if (alive) timer = setTimeout(() => void loop(), transitioning || inModal ? FAST_POLL_MS : POLL_MS);
-    };
-    void loop();
-    return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [poll, transitioning, inModal]);
+  // 問い合わせは画面全体で1本（`unity-status-feed.ts`）。切り替え中・ダイアログが開いている間は急がせる
+  useUnityStatusFeed((s) => {
+    if (s) void apply(s);
+  }, { fast: transitioning || inModal });
 
   const playing = state === "playing";
 
