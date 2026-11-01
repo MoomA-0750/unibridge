@@ -5339,3 +5339,42 @@
   max-width: calc(100vw - 16px);
   z-index: 40;
 }
+
+/* 右上のボタンの中、Unity の状態の左に出す裏の仕事の先頭の1件。余白のある幅だけ */
+.unityStrip {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .unityStrip {
+    display: inline-flex;
+  }
+}
+
+.unityStripLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+}
+
+.unityStripBar {
+  flex: none;
+  width: 72px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.unityStripBar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}

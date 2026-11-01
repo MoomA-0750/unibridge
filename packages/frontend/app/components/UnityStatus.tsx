@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TaskCenter } from "./TaskCenter";
+import { fetchBackgroundTasks } from "@/lib/api";
+import { hasKey } from "@/lib/i18n";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
@@ -72,6 +74,7 @@ export function UnityStatus() {
     };
   }, [open]);
   const background = !unreachable ? (status?.background ?? 0) : 0;
+  const strip = useBackgroundStrip(background > 0);
 
   return (
     <div className={styles.unityStatusRoot} ref={rootRef}>
@@ -87,6 +90,21 @@ export function UnityStatus() {
           : t("unity.title")
       }
     >
+      {/* 裏の仕事のうち先頭のもの（余白がある幅だけ。狭い画面では数だけ） */}
+      {strip && (
+        <span className={styles.unityStrip}>
+          <span className={styles.unityStripLabel} title={strip.name ? `${strip.kind}: ${strip.name}` : strip.kind}>
+            {strip.kind}
+            {strip.name ? ` ${strip.name}` : ""}
+          </span>
+          <span className={styles.unityStripBar}>
+            <span
+              style={{ width: strip.progress !== null ? `${Math.floor(strip.progress * 100)}%` : "100%" }}
+              className={strip.progress !== null ? undefined : styles.browserDownloadProgressUnknown}
+            />
+          </span>
+        </span>
+      )}
       <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />
       Unity: {label}
       {status?.state === "running" && status.projectName && (
@@ -116,4 +134,61 @@ export function UnityStatus() {
     )}
     </div>
   );
+}
+
+/** バーに出す、裏の仕事の先頭の1件（種類・名前・進み具合） */
+type Strip = { kind: string; name: string; progress: number | null };
+
+/**
+ * 裏の仕事が動いている間だけ一覧を読み、先頭の1件を返す（何も動いていなければ null）。
+ * 数は Unity の状態に相乗りしているので、0 の間は問い合わせない
+ */
+function useBackgroundStrip(active: boolean): Strip | null {
+  const t = useT();
+  const [strip, setStrip] = useState<Strip | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const d = await fetchBackgroundTasks();
+          if (!alive) return;
+          const dl = d.downloads.find((x) => x.state === "inProgress");
+          const ex = d.tasks.find((x) => x.state === "running");
+          const job = d.jobs.find((j) => !j.quiet && j.state === "active") ?? d.jobs.find((j) => !j.quiet);
+          const op = d.operations.find((o) => o.finishedAt === null);
+          const jobKind = (name: string) => (hasKey(`tasks.job.${name}`) ? t(`tasks.job.${name}` as MessageKey) : name);
+          setStrip(
+            dl
+              ? { kind: t("tasks.download"), name: dl.name, progress: dl.totalBytes > 0 ? dl.receivedBytes / dl.totalBytes : null }
+              : ex
+                ? { kind: t("tasks.extract"), name: ex.label, progress: ex.progress }
+                : job
+                  ? {
+                      kind: jobKind(job.name),
+                      name: job.importing !== null ? t("tasks.importing", { count: job.importing }) : (job.detail ?? ""),
+                      progress: null,
+                    }
+                  : op
+                    ? { kind: t(`tasks.op.${op.kind}` as MessageKey), name: op.label, progress: null }
+                    : d.assistant
+                      ? { kind: "Claude", name: t("tasks.assistant"), progress: null }
+                      : null,
+          );
+        } catch {
+          // 出せないだけ（数はそのまま出る）
+        }
+      }
+      if (alive) timer = window.setTimeout(() => void tick(), 2000);
+    };
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      setStrip(null);
+    };
+  }, [active, t]);
+  return active ? strip : null;
 }
