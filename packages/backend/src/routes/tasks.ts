@@ -32,7 +32,15 @@ export const QUIET_JOBS = new Set([
   "list-scenes",
   "asset-refresh",
   "upload-list-avatars",
+  // Scene の自動の撮影（開いたとき・変えたあと）
+  "screenshot",
 ]);
+
+/** 画面が自分で頼む仕事か（元に戻すの「次に戻す操作の名前」を聞くだけのものも含む） */
+export function isQuietJob(data: AnyJobData): boolean {
+  if (QUIET_JOBS.has(data.name)) return true;
+  return data.name === "undo-op" && (data as { action?: string }).action === "state";
+}
 
 /** 終わったものを残す時間 */
 const RECENT_MS = 30 * 60 * 1000;
@@ -87,7 +95,7 @@ export type BackgroundCounts = { running: number };
 /** 人が頼んだ仕事のうち、走っている（待っている）ものの数。右上の状態に添える */
 export async function countBackground(): Promise<number> {
   const [active, waiting] = await Promise.all([unityQueue.getActive(), unityQueue.getWaiting()]);
-  const jobs = [...active, ...waiting].filter((j) => j?.data && !QUIET_JOBS.has(j.data.name)).length;
+  const jobs = [...active, ...waiting].filter((j) => j?.data && !isQuietJob(j.data)).length;
   const ops = listOperations().filter((o) => o.finishedAt === null).length;
   const local = listTasks().filter((t) => t.state === "running").length;
   const downloads = browserSession.activeDownloads().filter((d) => d.state === "inProgress").length;
@@ -107,7 +115,7 @@ tasksRouter.get("/", async (c) => {
     id: String(j.id),
     name: j.data.name,
     state,
-    quiet: QUIET_JOBS.has(j.data.name),
+    quiet: isQuietJob(j.data),
     detail: jobDetail(j.data),
     queuedAt: j.timestamp,
     startedAt: j.processedOn ?? null,
@@ -118,7 +126,7 @@ tasksRouter.get("/", async (c) => {
     importing: state === "active" && j.data.name === "package-import" ? await importingCount(String(j.id)) : null,
   });
   const recent = [...completed, ...failed]
-    .filter((j) => j?.data && !QUIET_JOBS.has(j.data.name) && j.finishedOn && now - j.finishedOn < RECENT_MS)
+      .filter((j) => j?.data && !isQuietJob(j.data) && j.finishedOn && now - j.finishedOn < RECENT_MS)
     .sort((a, b) => (b.finishedOn ?? 0) - (a.finishedOn ?? 0))
     .slice(0, 15);
   const sid = runningSessionId();
