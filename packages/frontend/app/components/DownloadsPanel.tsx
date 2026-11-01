@@ -28,6 +28,7 @@ import type { FileEntry, Project } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
+import { Icon } from "./Icon";
 import { FolderTree, IconTile, MAX_ICON, MIN_ICON, RowIcon, useExplorerView, useTwoColumn } from "./explorer-parts";
 import { PackageImportDialog } from "./PackageImportDialog";
 import { startAssetDrag, type DraggedAsset } from "@/lib/asset-drag";
@@ -93,9 +94,17 @@ function DownloadRow({
   onRenameCancel,
   onPointerDown,
   thumbnail = null,
+  depth = 0,
+  open = null,
+  onToggleOpen,
   children,
 }: {
   entry: FileEntry;
+  /** 木の深さ（開いたフォルダの中は1段ずつ下げる） */
+  depth?: number;
+  /** フォルダなら開いているか（ファイルは null） */
+  open?: boolean | null;
+  onToggleOpen?: () => void;
   /** 画像なら小さな絵（Project パネルと同じ） */
   thumbnail?: string | null;
   selected: boolean;
@@ -117,7 +126,15 @@ function DownloadRow({
       onPointerMove={trigger.onPointerMove}
       onPointerUp={trigger.onPointerUp}
       onPointerCancel={trigger.onPointerCancel}
+      style={depth > 0 ? { paddingLeft: depth * 16 } : undefined}
     >
+      {open !== null ? (
+        <button type="button" className={styles.folderTreeArrow} onClick={onToggleOpen} aria-label={entry.name} aria-expanded={open}>
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
+        </button>
+      ) : (
+        <span className={styles.fileRowArrowSpace} aria-hidden />
+      )}
       {renaming ? (
         <span className={styles.downloadsName}>
           <FileIcon entry={entry} />
@@ -349,6 +366,24 @@ export function DownloadsPanel({
   const toggleTree = (dir: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
+      if (next.has(dir)) next.delete(dir);
+      else {
+        next.add(dir);
+        if (!treeChildren.has(dir)) void loadTree(dir);
+      }
+      return next;
+    });
+  };
+
+  const [rowOpen, setRowOpen] = useState<Set<string>>(new Set());
+  const [rowOpenAt, setRowOpenAt] = useState(`${root}\n${path}`);
+  if (rowOpenAt !== `${root}\n${path}`) {
+    setRowOpenAt(`${root}\n${path}`);
+    setRowOpen(new Set());
+  }
+  const toggleRow = (dir: string) => {
+    setRowOpen((old) => {
+      const next = new Set(old);
       if (next.has(dir)) next.delete(dir);
       else {
         next.add(dir);
@@ -645,6 +680,15 @@ export function DownloadsPanel({
   const rootName = root === DOWNLOADS ? t("downloads.root") : (projects.find((p) => p.id === root)?.name ?? root);
   // 行き先を選んでいる間はフォルダだけ
   const shownEntries = (entries ?? []).filter((e) => !pick || e.type === "directory");
+  // ★リスト表示では、フォルダをその場で開いて中も並べられる（Project を見ているときと同じ木）
+  const listRows: { entry: FileEntry; depth: number }[] = [];
+  const pushRows = (list: FileEntry[], depth: number) => {
+    for (const e of list.filter((x) => !pick || x.type === "directory")) {
+      listRows.push({ entry: e, depth });
+      if (e.type === "directory" && rowOpen.has(e.path)) pushRows(treeChildren.get(e.path) ?? [], depth + 1);
+    }
+  };
+  pushRows(entries ?? [], 0);
   const fileList = view === "icons" && !pick ? (
       <div className={styles.iconGrid} ref={twoFingerRef}>
         {shownEntries.map((e) => (
@@ -671,13 +715,13 @@ export function DownloadsPanel({
       </div>
   ) : (
       <ul className={styles.downloadsList} ref={twoFingerRef}>
-          {(entries ?? [])
-            // 行き先を選んでいる間はフォルダだけ
-            .filter((e) => !pick || e.type === "directory")
-            .map((e) => (
+          {listRows.map(({ entry: e, depth }) => (
               <DownloadRow
                 key={e.path}
                 entry={e}
+                depth={depth}
+                open={e.type === "directory" ? rowOpen.has(e.path) : null}
+                onToggleOpen={() => toggleRow(e.path)}
                 selected={ms.has(e.path)}
                 renaming={renaming === e.path}
                 onActivate={(mods) => {

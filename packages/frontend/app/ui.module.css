@@ -5382,3 +5382,9 @@
   color: var(--foreground);
   background: var(--raised);
 }
+
+/* リスト表示の行の頭の、開閉の印の分の空き（ファイルの行も名前の位置を揃える） */
+.fileRowArrowSpace {
+  flex: none;
+  width: 16px;
+}

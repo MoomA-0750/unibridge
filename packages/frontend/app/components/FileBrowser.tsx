@@ -28,6 +28,7 @@ import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { startAssetDrag, useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
 import { SelectionBar } from "./SelectionBar";
+import { Icon } from "./Icon";
 import { PackageImportDialog } from "./PackageImportDialog";
 import styles from "../ui.module.css";
 import {
@@ -89,6 +90,9 @@ function draggableAsset(entry: FileEntry): DraggedAsset | null {
 /** 一覧表示の1行（右クリック・長押しで操作のメニュー） */
 function FileRow({
   entry,
+  depth = 0,
+  open = null,
+  onToggleOpen,
   selected,
   renaming,
   drag,
@@ -100,6 +104,11 @@ function FileRow({
   children,
 }: {
   entry: FileEntry;
+  /** 木の深さ（開いたフォルダの中は1段ずつ下げる） */
+  depth?: number;
+  /** フォルダなら開いているか（ファイルは null） */
+  open?: boolean | null;
+  onToggleOpen?: () => void;
   selected: boolean;
   renaming: boolean;
   /** 小さなサムネイル（Unity の Project のリスト表示と同じ）。無ければ種類の目印 */
@@ -122,7 +131,15 @@ function FileRow({
       onPointerMove={trigger.onPointerMove}
       onPointerUp={trigger.onPointerUp}
       onPointerCancel={trigger.onPointerCancel}
+      style={depth > 0 ? { paddingLeft: depth * 16 } : undefined}
     >
+      {open !== null ? (
+        <button type="button" className={styles.folderTreeArrow} onClick={onToggleOpen} aria-label={entry.name} aria-expanded={open}>
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
+        </button>
+      ) : (
+        <span className={styles.fileRowArrowSpace} aria-hidden />
+      )}
       {renaming ? (
         <span className={`${styles.fileRowButton} ${styles.fileRowInner}`}>
           <RowIcon entry={entry} thumbnail={thumbnail} />{" "}
@@ -281,7 +298,35 @@ export function FileBrowser({
   const selectedAssetPath = hierarchy?.selectedAssetPath ?? null;
   const selectionKind = hierarchy?.selectionKind ?? null;
   // ★複数選べる（Shift・Ctrl・スマホは2本指でなぞる）。1つだけのもの（名前を変える・Inspector）は最後に押したもの
-  const order = (entries ?? []).filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))).map((e) => e.path);
+  // ★リスト表示では、フォルダをその場で開いて中も並べられる（Unity の Project の1カラム表示と同じ木）。
+  //   開いたフォルダの中身は左の木と同じものを読む
+  const [rowOpen, setRowOpen] = useState<Set<string>>(new Set());
+  const [rowOpenAt, setRowOpenAt] = useState(currentPath);
+  if (rowOpenAt !== currentPath) {
+    setRowOpenAt(currentPath);
+    setRowOpen(new Set());
+  }
+  const notMeta = (e: FileEntry) => !(e.type === "file" && e.name.endsWith(".meta"));
+  const listRows: { entry: FileEntry; depth: number }[] = [];
+  const pushRows = (list: FileEntry[], depth: number) => {
+    for (const e of list.filter(notMeta)) {
+      listRows.push({ entry: e, depth });
+      if (e.type === "directory" && rowOpen.has(e.path)) pushRows(treeChildren.get(e.path) ?? [], depth + 1);
+    }
+  };
+  pushRows(entries ?? [], 0);
+  const toggleRow = (dir: string) => {
+    setRowOpen((old) => {
+      const next = new Set(old);
+      if (next.has(dir)) next.delete(dir);
+      else {
+        next.add(dir);
+        if (!treeChildren.has(dir)) void loadTree(dir);
+      }
+      return next;
+    });
+  };
+  const order = listRows.map((r) => r.entry.path);
   const ms = useMultiSelect(order);
   const selected = ms.primary;
   const setSelected = ms.only;
@@ -788,10 +833,13 @@ export function FileBrowser({
 
       {shown && shown.length > 0 && view === "list" && (
         <ul className={styles.fileList}>
-          {shown.map((entry) => (
+          {listRows.map(({ entry, depth }) => (
             <FileRow
               key={entry.path}
               entry={entry}
+              depth={depth}
+              open={entry.type === "directory" ? rowOpen.has(entry.path) : null}
+              onToggleOpen={() => toggleRow(entry.path)}
               selected={ms.has(entry.path)}
               renaming={renaming === entry.path}
               drag={dragOf(entry)}
