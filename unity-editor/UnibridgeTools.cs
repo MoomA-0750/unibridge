@@ -6022,8 +6022,13 @@ public static partial class UnibridgeTools
     private static void CaptureDaemonLog(string condition, string stackTrace, LogType type)
     {
         // 通常ログはUnibridge由来のものだけ。警告・エラーは出所を問わず拾う
-        if (type == LogType.Log && !condition.StartsWith("[Unibridge")) return;
-        if (daemonCapturedLogs.Count >= DaemonMaxLogLines) return;
+        bool ours = type == LogType.Log;
+        if (ours && !condition.StartsWith("[Unibridge")) return;
+        // ★上限はほかの物の警告・エラーにだけ掛ける。Unibridge の行（撮った窓の情報など、backend が
+        //   結果として読むもの）は必ず載せる。ツールの描画が警告を200行出すと、最後に出る結果の行が
+        //   切られ、Inspector が空のまま・◉ も押せなくなっていた
+        if (!ours && daemonCapturedLogs.Count >= DaemonMaxLogLines) return;
+        if (daemonCapturedLogs.Count >= DaemonMaxLogLines * 5) return;
 
         daemonCapturedLogs.Add(type == LogType.Log ? condition : $"[{type}] {condition}");
     }
