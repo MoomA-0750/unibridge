@@ -271,12 +271,15 @@ export function sessionView(id: string) {
   const s = loadSession(id);
   if (!s) return null;
   const isRunning = running?.sessionId === id;
+  const waiting = isRunning
+    ? [...permissions.values()].filter((p) => p.allow === undefined).map(({ id: pid, summary, toolName }) => ({ id: pid, summary, toolName }))
+    : [];
   return {
     ...s,
     running: isRunning,
-    permissions: isRunning
-      ? [...permissions.values()].filter((p) => p.allow === undefined).map(({ id: pid, summary, toolName }) => ({ id: pid, summary, toolName }))
-      : [],
+    permissions: waiting,
+    // 変わったかどうかの印。画面はこれを送り返し、同じなら中身を受け取らない
+    etag: `${s.updatedAt}|${isRunning ? 1 : 0}|${waiting.map((p) => p.id).join(",")}`,
   };
 }
 

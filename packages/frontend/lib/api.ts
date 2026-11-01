@@ -1591,6 +1591,8 @@ export type AssistantSessionSummary = {
 };
 
 export type AssistantSession = {
+  /** 変わったかどうかの印（送り返すと、同じなら中身を受け取らない） */
+  etag?: string;
   id: string;
   title: string;
   projectId: string | null;
@@ -1608,8 +1610,13 @@ export function createAssistantSession(): Promise<AssistantSession> {
   return request("/api/assistant/sessions", { method: "POST" });
 }
 
-export function fetchAssistantSession(id: string): Promise<AssistantSession> {
-  return request(`/api/assistant/sessions/${encodeURIComponent(id)}`, { cache: "no-store" });
+/** `etag` を渡すと、変わっていなければ `{ unchanged: true }` だけが返る */
+export function fetchAssistantSession(
+  id: string,
+  etag?: string,
+): Promise<AssistantSession | { unchanged: true; etag: string }> {
+  const q = etag ? `?etag=${encodeURIComponent(etag)}` : "";
+  return request(`/api/assistant/sessions/${encodeURIComponent(id)}${q}`, { cache: "no-store" });
 }
 
 export function deleteAssistantSession(id: string): Promise<{ ok: boolean }> {

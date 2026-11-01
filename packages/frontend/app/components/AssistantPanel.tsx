@@ -269,7 +269,10 @@ export function AssistantPanel() {
       const pick = list.find((x) => x.id === remembered) ?? list[0] ?? null;
       setCurrentId(pick?.id ?? null);
     }, 0);
-    const id = window.setInterval(() => void loadSessions(), 5000);
+    // 一覧は見えている間だけ、ゆっくり（ほかの画面で始めた会話を拾うため）
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadSessions();
+    }, 15000);
     return () => {
       alive = false;
       window.clearTimeout(first);
@@ -283,10 +286,25 @@ export function AssistantPanel() {
     if (!currentId) return;
     let alive = true;
     let timer: number | undefined;
+    let etag: string | undefined;
+    let isRunning = false;
     const tick = async () => {
+      // ★タブが見えていない間は取りに行かない（返答は backend で進むので、戻ったときに追いつく）
+      if (document.visibilityState !== "visible") {
+        timer = window.setTimeout(() => void tick(), 1000);
+        return;
+      }
       try {
-        const s = await fetchAssistantSession(currentId);
+        const got = await fetchAssistantSession(currentId, etag);
         if (!alive) return;
+        // 変わっていなければ中身は来ない（前のままでよい）
+        if ("unchanged" in got) {
+          timer = window.setTimeout(() => void tick(), isRunning ? 800 : 4000);
+          return;
+        }
+        const s = got;
+        etag = s.etag;
+        isRunning = s.running;
         setSession(s);
         // 返答が終わった: Claude が Unity を変えたなら、ほかのパネルの中身はもう古い
         if (wasRunning.current && !s.running) {
@@ -355,7 +373,7 @@ export function AssistantPanel() {
       await sendAssistantMessage(id, text, mode);
       setDraft("");
       // すぐ読み直す（返答中の印を出す）
-      const s = await fetchAssistantSession(id);
+      const s = (await fetchAssistantSession(id)) as AssistantSession;
       wasRunning.current = s.running;
       setSession(s);
       void loadSessions();

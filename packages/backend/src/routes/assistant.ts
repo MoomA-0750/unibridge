@@ -35,6 +35,8 @@ assistantRouter.post("/sessions", (c) => {
 assistantRouter.get("/sessions/:id", (c) => {
   const v = sessionView(c.req.param("id"));
   if (!v) return c.json({ error: "No such session" }, 404);
+  // ★前に受け取ったものと同じなら中身を返さない（画面は数秒おきに会話の全文を取り直していた）
+  if (c.req.query("etag") === v.etag) return c.json({ unchanged: true, etag: v.etag });
   return c.json(v);
 });
 
