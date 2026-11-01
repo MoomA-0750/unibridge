@@ -505,3 +505,136 @@ code {
   margin: 5px 1px;
   height: calc(100% - 10px);
 }
+
+/* ---------------------------------------------------------------------------
+   チェックボックス・ラジオ・つまみ（範囲）を、ほかの部品と同じ色・枠・角丸にそろえる。
+   ★ブラウザの既定のまま（OS の青や灰色）で、ボタンや入力欄と見た目が合っていなかった（本人の指摘）。
+   :where で優しさを0にしてあるので、個別の大きさの指定（.toggleLabel など）はそのまま効く
+--------------------------------------------------------------------------- */
+:where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  display: inline-grid;
+  place-content: center;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  box-shadow: var(--shadow-xs);
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+
+:where(input[type="radio"]) {
+  border-radius: 50%;
+}
+
+:where(input[type="checkbox"], input[type="radio"]):hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+:where(input[type="checkbox"]):checked,
+:where(input[type="checkbox"]):indeterminate,
+:where(input[type="radio"]):checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* 入の印（白いチェック・途中の横線・ラジオの点）。文字色に左右されないよう絵で描く */
+:where(input[type="checkbox"]):checked::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--accent-fg);
+  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 22%, 86% 8%, 38% 72%);
+}
+
+:where(input[type="checkbox"]):indeterminate::before {
+  content: "";
+  width: 8px;
+  height: 2px;
+  background: var(--accent-fg);
+}
+
+:where(input[type="radio"]):checked::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-fg);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* つまみ（範囲）: 細い溝と、強調色の丸いつまみ */
+:where(input[type="range"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 16px;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+:where(input[type="range"])::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+:where(input[type="range"])::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+:where(input[type="range"])::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+:where(input[type="range"])::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: var(--shadow-xs);
+}
+
+:where(input[type="range"])::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
+  box-shadow: var(--shadow-xs);
+}
+
+:where(input[type="range"]):focus-visible {
+  outline: none;
+}
+
+:where(input[type="range"]):focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+:where(input[type="range"]):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
