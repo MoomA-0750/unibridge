@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { jobEvents } from "../jobs/worker.js";
 import { apiError, CodedError } from "../api-errors";
 import { requireWindowsUsable } from "../unity/window-gate.js";
 import { streamSSE } from "hono/streaming";
@@ -522,9 +523,22 @@ jobsRouter.get("/:id", async (c) => {
   //   スマホのように1往復が重い回線で、ジョブ1件あたりの往復が1回になる
   const waitMs = Math.min(Math.max(Number(c.req.query("wait") ?? 0) || 0, 0), MAX_JOB_WAIT_MS);
   if (waitMs > 0 && state !== "completed" && state !== "failed") {
+    // ★終わった知らせ（worker は同じプロセス）を待つ。以前は 10ms ごとに Redis を読んでいた
+    //   （待っている要求1本につき毎秒100回）。知らせを取りこぼしても、250ms ごとに確かめ直す
     const until = Date.now() + waitMs;
     while (Date.now() < until && state !== "completed" && state !== "failed") {
-      await new Promise((r) => setTimeout(r, 10));
+      await new Promise<void>((resolve) => {
+        const onSettled = (settledId: string) => {
+          if (settledId === id) done();
+        };
+        const timer = setTimeout(() => done(), Math.min(250, Math.max(0, until - Date.now())));
+        function done() {
+          clearTimeout(timer);
+          jobEvents.off("settled", onSettled);
+          resolve();
+        }
+        jobEvents.on("settled", onSettled);
+      });
       state = await job.getState();
     }
     // 戻り値・失敗の理由は、終わったあとの記録から読む

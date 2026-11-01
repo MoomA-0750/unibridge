@@ -1,4 +1,5 @@
 import { Worker, type Job } from "bullmq";
+import { EventEmitter } from "node:events";
 import { forgetAssetScan } from "../files/asset-scan.js";
 import { execFile } from "child_process";
 import { promisify } from "util";
@@ -353,6 +354,13 @@ async function captureScreenshot(
     }
   }
 }
+
+/**
+ * 仕事が終わった（成功・失敗とも）ことを、同じプロセスの中に知らせる（`settled`、引数は仕事の id）。
+ * 終わるのを待つ要求が、Redis を細かく読みに行かずに済むように
+ */
+export const jobEvents = new EventEmitter();
+jobEvents.setMaxListeners(0);
 
 export function startWorker() {
   const worker = new Worker<AnyJobData>(
@@ -1061,6 +1069,7 @@ export function startWorker() {
     console.log(`[Worker] job completed: ${job.id} (${job.data.name})`);
     // 取り込み・メニュー・新しいシーンなどでファイルが増えたかもしれない
     forgetAssetScan();
+    jobEvents.emit("settled", job.id);
   });
 
   // **失敗の理由をバスに載せるのはここ1か所にする。**
@@ -1070,6 +1079,7 @@ export function startWorker() {
   // これが無いと、Unityログの抜粋は各行が載っているのに
   // 「何が失敗したのか」の1行だけがログパネルに出ない状態になる
   worker.on("failed", (job, err) => {
+    if (job?.id) jobEvents.emit("settled", job.id);
     const name = job?.data?.name;
     console.error(`[Worker] job failed: ${job?.id} (${name}): ${err.message}`);
     pushLog(
