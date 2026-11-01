@@ -1,14 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type IDockviewHeaderActionsProps,
   DockviewReact,
   type DockviewApi,
   type DockviewReadyEvent,
   type SerializedDockview,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { panelComponents, type PanelId, type PanelSpec } from "./panels";
+import { panelComponents, panelTitleKey, type PanelId, type PanelSpec } from "./panels";
+import { PopupMenu } from "./PopupMenu";
+import { Icon } from "./Icon";
+import { useT } from "../context/LocaleContext";
 import { PanelTab } from "./PanelTab";
 import { useRegisterPanelHost, type UnityWindowOpenOptions } from "../context/PanelHostContext";
 import { fetchLayouts } from "@/lib/api";
@@ -37,6 +41,48 @@ export type { PanelId, PanelSpec } from "./panels";
 const MOBILE_BREAKPOINT = 800;
 
 const tabComponents = { panelTab: PanelTab };
+
+/**
+ * タブの帯の右端の「＋」。押すとこの画面で出せるパネルの一覧を出し、選んだものを
+ * **その帯（グループ）に**1枚足す（ヘッダの「パネル」・Window メニューからは、今見ている帯に入る）
+ */
+function makeAddTabButton(panels: PanelSpec[]) {
+  return function AddTabButton({ containerApi, group }: IDockviewHeaderActionsProps) {
+    const t = useT();
+    const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+    return (
+      <>
+        <button
+          type="button"
+          className={styles.dockAddTab}
+          aria-label={t("dock.add_tab")}
+          title={t("dock.add_tab")}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setAt((v) => (v ? null : { x: r.left, y: r.bottom + 2 }));
+          }}
+        >
+          <Icon name="plus" size={14} />
+        </button>
+        {at && (
+          <PopupMenu
+            x={at.x}
+            y={at.y}
+            onClose={() => setAt(null)}
+            items={panels.map((p) => ({
+              key: p.id,
+              label: t(panelTitleKey(p.id)),
+              onSelect: () => {
+                const panel = addPanelOfType(containerApi, p.id, { referenceGroup: group });
+                panel.api.setActive();
+              },
+            }))}
+          />
+        )}
+      </>
+    );
+  };
+}
 
 /** 浮いた窓の、中身の上に付く分（タブの帯と、窓のタブの操作欄） */
 const FLOATING_CHROME_PX = 66;
@@ -251,6 +297,8 @@ export function DockviewShell({
   primaryIds?: PanelId[];
 }) {
   const apiRef = useRef<DockviewApi | null>(null);
+  // 帯の「＋」は、この画面で出せるパネルを知っている必要がある（作り直すと帯ごと描き直される）
+  const addTabButton = useMemo(() => makeAddTabButton(panels), [panels]);
   // ★画面を離れるとき、dockview はパネルを1枚ずつ片付ける。その途中の「パネルの無い並び」を
   //   覚えてしまい、一覧の画面に戻ると枠だけの真っ白な画面になっていた。離れたら覚えるのをやめる
   const leftRef = useRef(false);
@@ -651,6 +699,7 @@ export function DockviewShell({
       <DockviewReact
         components={panelComponents}
         tabComponents={tabComponents}
+        rightHeaderActionsComponent={addTabButton}
         onReady={onReady}
         className="dockview-theme-dark unibridge-dock"
         // 浮いた窓はタブの帯を掴んで動かす（別の題名の帯を付けない）

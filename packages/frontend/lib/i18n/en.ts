@@ -21,6 +21,7 @@ export const en: Record<keyof typeof ja, string> = {
   "header.back_to_projects": "Projects",
 
   // パネルの名前
+  "dock.add_tab": "Add a panel to this group",
   "panel.project": "Projects",
   "panel.files": "Project",
   "panel.vpm": "Packages (VPM)",
