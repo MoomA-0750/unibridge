@@ -498,7 +498,7 @@ function useHierarchyState() {
       const res = await awaitJobResult<UndoState>(job.id, "undo.failed");
       if (res?.did) {
         await refreshKeepingSelection(true);
-        notifyUnityContentChanged();
+        notifyUnityContentChanged("hierarchy");
         requestRecapture(dumpedScenePath || undefined);
       }
       return res?.did ?? "";
@@ -537,7 +537,7 @@ function useHierarchyState() {
       );
       await awaitJobDone(job.id, "hierarchy.job.save_failed");
       await refreshKeepingSelection(true);
-      notifyUnityContentChanged();
+      notifyUnityContentChanged("hierarchy");
     } catch (e) {
       setToggleActiveError(e);
     } finally {
@@ -652,7 +652,7 @@ function useHierarchyState() {
           label,
         );
         await awaitJobDone(job.id, "hierarchy.job.save_failed");
-        if (selectedIdRef.current === node.id) notifyUnityContentChanged();
+        if (selectedIdRef.current === node.id) notifyUnityContentChanged("hierarchy");
       } catch (e) {
         setToggleActiveError(e);
       } finally {
@@ -1510,7 +1510,9 @@ function useHierarchyState() {
   }, [running, pendingEdits]);
   useEffect(() => {
     let timer: number | undefined;
-    const off = onUnityContentChanged(() => {
+    const off = onUnityContentChanged((source) => {
+      // 自分で読み直したあとの合図（Inspector の窓・Scene 向け）。ここでもう一度読み直さない
+      if (source === "hierarchy") return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         if (!loadedRef.current || busyForWindowRef.current) return;

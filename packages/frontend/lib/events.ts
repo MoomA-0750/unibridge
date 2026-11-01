@@ -115,13 +115,19 @@ export function onUnityInspectorRequested(handler: () => void): () => void {
  */
 export const UNITY_CONTENT_CHANGED = "unibridge:unity-content-changed";
 
-export function notifyUnityContentChanged(): void {
-  window.dispatchEvent(new CustomEvent(UNITY_CONTENT_CHANGED));
+/**
+ * `source` は合図を出した側。**自分で読み直し済みの側は、自分の合図で読み直さない**
+ * （Hierarchy は名前の変更・有効/無効・元に戻すのあと自分で読み直してから合図していたので、
+ * 2秒後に同じ読み直しをもう一度、Unity の仕事の列に積んでいた）
+ */
+export function notifyUnityContentChanged(source?: "hierarchy"): void {
+  window.dispatchEvent(new CustomEvent(UNITY_CONTENT_CHANGED, { detail: { source } }));
 }
 
-export function onUnityContentChanged(handler: () => void): () => void {
-  window.addEventListener(UNITY_CONTENT_CHANGED, handler);
-  return () => window.removeEventListener(UNITY_CONTENT_CHANGED, handler);
+export function onUnityContentChanged(handler: (source?: "hierarchy") => void): () => void {
+  const listener = (e: Event) => handler((e as CustomEvent<{ source?: "hierarchy" }>).detail?.source);
+  window.addEventListener(UNITY_CONTENT_CHANGED, listener);
+  return () => window.removeEventListener(UNITY_CONTENT_CHANGED, listener);
 }
 
 /**
