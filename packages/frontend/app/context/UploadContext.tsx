@@ -229,17 +229,21 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
     const poll = window.setInterval(() => {
       void (async () => {
         try {
-          const res = await fetch(`/api/jobs/${jobId}`);
+          // ★状態だけを見る（5秒おきにログ全文を取っていた）。終わっていたら、SSE で
+          //   届いていない分のログだけをもう一度取りに行く
+          const res = await fetch(`/api/jobs/${jobId}?logs=0`);
           if (!res.ok) return;
           const job = (await res.json()) as {
             state?: string;
             failedReason?: string;
-            logs?: string[];
           };
           if (job.state === "completed" || job.state === "failed") {
+            const rest = await fetch(`/api/jobs/${jobId}?logsSince=${lastIndex + 1}`)
+              .then((r) => (r.ok ? (r.json() as Promise<{ logs?: string[] }>) : { logs: [] }))
+              .catch(() => ({ logs: [] as string[] }));
             finish(() => {
               // SSEが届いていた行の続きだけを足す（全部届いていれば何も足さない）
-              for (const line of (job.logs ?? []).slice(lastIndex + 1)) {
+              for (const line of rest.logs ?? []) {
                 onLog(line);
               }
               resolve({

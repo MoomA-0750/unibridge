@@ -1856,8 +1856,17 @@ export function fetchPackageContents(source: "download" | "project", path: strin
 }
 
 /** ジョブの今の様子（待っている・動いている、最後のログ） */
-export function fetchJobState(id: string): Promise<{ state: string; processedOn?: number; logs: string[] }> {
-  return request(`/api/jobs/${encodeURIComponent(id)}`, { cache: "no-store" });
+/**
+ * 仕事の状態。`opts.logs === false` ならログを付けない。`opts.logsSince` を渡すとその行から後だけ
+ * （`logCount` が全部の行数。次はそれを渡す）
+ */
+export function fetchJobState(
+  id: string,
+  opts: { logs?: boolean; logsSince?: number } = {},
+): Promise<{ state: string; processedOn?: number; logs?: string[]; logCount?: number }> {
+  const q =
+    opts.logs === false ? "?logs=0" : opts.logsSince ? `?logsSince=${opts.logsSince}` : "";
+  return request(`/api/jobs/${encodeURIComponent(id)}${q}`, { cache: "no-store" });
 }
 
 /** プロジェクトの中を見る（開いていないプロジェクトも） */

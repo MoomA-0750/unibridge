@@ -544,8 +544,15 @@ jobsRouter.get("/:id", async (c) => {
     // 戻り値・失敗の理由は、終わったあとの記録から読む
     job = (await unityQueue.getJob(id)) ?? job;
   }
-  // ?logs=0 ならログを付けない（終わりを待つだけの問い合わせで、毎回ログ全文を返していた）
-  const logs = c.req.query("logs") === "0" ? { logs: undefined } : await unityQueue.getJobLogs(id);
+  // ?logs=0 ならログを付けない（終わりを待つだけの問い合わせで、毎回ログ全文を返していた）。
+  // ?logsSince=N なら N 行目から後だけを返す（logCount は全部の行数。次はそこから頼む）
+  const since = Number(c.req.query("logsSince"));
+  const logs =
+    c.req.query("logs") === "0"
+      ? { logs: undefined, count: undefined }
+      : Number.isInteger(since) && since > 0
+        ? await unityQueue.getJobLogs(id, since, -1)
+        : await unityQueue.getJobLogs(id);
 
   return c.json({
     id: job.id,
@@ -557,6 +564,7 @@ jobsRouter.get("/:id", async (c) => {
     finishedOn: job.finishedOn,
     failedReason: job.failedReason,
     logs: logs.logs,
+    logCount: logs.count,
     // ジョブの戻り値。**ログに書けない構造**（押した結果どの窓が開いたか等）は
     // こちらに載る。持たないジョブでは undefined のまま落ちる
     result: job.returnvalue,

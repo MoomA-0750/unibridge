@@ -84,6 +84,8 @@ type JobView = {
   since?: number;
   /** Unity が取り込みを始めた件数（始める前は null。ログの「Importing N items」から読む） */
   importing?: number | null;
+  /** 読んだログの行数（次はここから後だけ取る） */
+  logsRead?: number;
 };
 
 export function PackageImportDialog({
@@ -151,13 +153,17 @@ export function PackageImportDialog({
         jobsRef.current.map(async (j) => {
           if (j.state === "completed" || j.state === "failed") return j;
           try {
-            const s = await fetchJobState(j.id);
+            // ★件数が分かったらログは要らない。それまでも、前に読んだ行より後だけを取る
+            //   （1秒おきにログ全文を取っていた）
+            const known = j.importing != null;
+            const s = await fetchJobState(j.id, known ? { logs: false } : { logsSince: j.logsRead ?? 0 });
             const m = (s.logs ?? []).map((l) => /Importing (\d+) items/.exec(l)).find(Boolean);
             return {
               ...j,
               state: s.state === "active" ? ("active" as const) : j.state,
               since: s.processedOn ?? j.since,
-              importing: m ? Number(m[1]) : null,
+              importing: m ? Number(m[1]) : j.importing,
+              logsRead: s.logCount ?? j.logsRead,
             };
           } catch {
             return j;
