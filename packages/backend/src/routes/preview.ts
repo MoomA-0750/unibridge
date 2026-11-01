@@ -8,6 +8,7 @@ import { isUnityRunning, runUnityJob } from "../unity/process.js";
 import { H264Encoder, maxBitrateFor, probeVideoEncoder, type VideoEncoderInfo } from "../unity/video-encoder.js";
 import { RateController } from "../unity/rate-control.js";
 import { reportLog } from "../logs/bus.js";
+import { CodedError } from "../api-errors.js";
 
 // ---------------------------------------------------------------------------
 // /api/preview
@@ -276,7 +277,7 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
   let poseJson: string | null = null;
   try {
     await runUnityJob(
-      { executeMethod: "UnibridgeTools.RenderPreviewFrame", idempotent: true, extraArgs: args },
+      { executeMethod: "UnibridgeTools.RenderPreviewFrame", idempotent: true, failIfBusy: true, extraArgs: args },
       (line) => {
         const m = POSE_LINE.exec(line);
         if (m) poseJson = m[1];
@@ -378,8 +379,14 @@ previewRouter.get("/stream", async (c) => {
         try {
           frame = await renderOnce(session);
         } catch (e) {
+          // 理由の分かる失敗は、画面が訳せるようにコードも載せる（Unity が別の作業中なら、
+          // 画面は「Unity は○○中」と出し、終わったら自分で開き直す）
           controller.enqueue(
-            packMessage({ type: "error", error: e instanceof Error ? e.message : String(e) })
+            packMessage({
+              type: "error",
+              error: e instanceof Error ? e.message : String(e),
+              ...(e instanceof CodedError ? { code: e.code, params: e.params } : {}),
+            })
           );
           controller.close();
           return;

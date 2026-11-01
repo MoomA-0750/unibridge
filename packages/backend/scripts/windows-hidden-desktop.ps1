@@ -63,6 +63,7 @@ public static class UnibridgeHiddenDesktop {
   const uint GENERIC_ALL = 0x10000000;
   const uint CREATE_SUSPENDED = 0x4;
   const uint CREATE_UNICODE_ENVIRONMENT = 0x400;
+  const uint BELOW_NORMAL_PRIORITY_CLASS = 0x4000;
   const int STARTF_USESTDHANDLES = 0x100;
   const int JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
 
@@ -97,7 +98,11 @@ public static class UnibridgeHiddenDesktop {
     si.hStdError = GetStdHandle(-12);
 
     PROCESS_INFORMATION pi;
-    if (!CreateProcess(null, cmd, IntPtr.Zero, IntPtr.Zero, true, CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+    // アップロード・取り込みの Unity は「通常より下」で起こす（backend が UNIBRIDGE_UNITY_BELOW_NORMAL=1 を渡す）。
+    // ビルドが全部のコアを使っても、同じ PC の backend・画面が CPU を取れるように。子（シェーダーのコンパイラなど）も受け継ぐ
+    uint flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
+    if (Environment.GetEnvironmentVariable("UNIBRIDGE_UNITY_BELOW_NORMAL") == "1") flags |= BELOW_NORMAL_PRIORITY_CLASS;
+    if (!CreateProcess(null, cmd, IntPtr.Zero, IntPtr.Zero, true, flags,
         IntPtr.Zero, null, ref si, out pi))
       throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
 

@@ -10,6 +10,7 @@ import { requireCurrentProjectPath } from "../projects/manager.js";
 import { describeSyncResult, readScriptStates, syncEditorScripts } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
 import { extractUnityLogExcerpt } from "./log.js";
+import { CodedError } from "../api-errors.js";
 import {
   editorScriptPath,
   isDaemonRunning,
@@ -98,6 +99,12 @@ export type UnityJobOptions = {
   selfExits?: boolean;
   /** @see DaemonJob.modalPassthrough（常駐の時だけ効く） */
   modalPassthrough?: boolean;
+  /**
+   * 別の Unity（アップロード・取り込み）が動いている間は、終わるのを待たずに
+   * `editor_window_unity_busy` で断る。Scene の配信の1コマ用（待つと数分〜十数分、
+   * 画面の接続を1本握ったまま止まっていた）
+   */
+  failIfBusy?: boolean;
   /**
    * Unityの -buildTarget（"Win64" / "Android"）。
    * プラットフォームのループはbackendが持ち、Unityは1プロセス1プラットフォーム
@@ -215,6 +222,9 @@ export async function runUnityJob(
 
   if (config.unityDaemon.enabled && !freshDomain) {
     // 別の Unity で動いている間は、終わるのを待ってから常駐を使う
+    if (freshRun && options.failIfBusy) {
+      throw new CodedError("editor_window_unity_busy", { activity: spawnedUnityActivity() ?? "other" });
+    }
     while (freshRun) await freshRun.catch(() => undefined);
     // ↑を抜けてから登録するまでの間に await を挟まないこと（挟むと起動し直す処理とすれ違う）
     const call = runViaDaemon(
@@ -547,6 +557,9 @@ async function runUnitySpawn(
   const childEnv = {
     ...process.env,
     UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir,
+    // 見えないデスクトップの包み（windows-hidden-desktop.ps1）に、Unity を「通常より下」の優先度で
+    // 起こさせる（包みを通さないときは下の setPriority）
+    UNIBRIDGE_UNITY_BELOW_NORMAL: "1",
   };
 
   // ログを蓄積して「成功相当」の判定に使う
@@ -598,6 +611,16 @@ async function runUnitySpawn(
   return new Promise((resolve, reject) => {
     // windowsHide: 窓ありで起動するアップロードの Unity を、Windows で本人の画面に出さない（常駐と同じ）
     const proc = spawn(cmd, cmdArgs, { stdio: "pipe", env: childEnv, windowsHide: true });
+    // ★アップロード・取り込みの Unity は CPU の優先度を「通常より下」にする。ビルドは全部のコアを使い、
+    //   同じ PC の backend・画面・Redis が CPU を取れずに、Unity を使わない画面まで遅くなっていた。
+    //   Unity が起こすシェーダーのコンパイラなども、この優先度を受け継ぐ（Windows・Linux とも）
+    if (proc.pid !== undefined && cmd === config.unityEditorPath) {
+      try {
+        os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {
+        // 下げられなくても動かす
+      }
+    }
     runningProcess = proc;
     runningMethod = options.executeMethod;
 

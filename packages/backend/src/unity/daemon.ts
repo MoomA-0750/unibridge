@@ -10,7 +10,7 @@ import { config } from "../config.js";
 import { wrapForHiddenDesktop } from "./windows-hidden.js";
 import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
 import { snapshotBeforeGuiLaunch } from "./gui-writes.js";
-import { EDITOR_SCRIPTS, destPath } from "../projects/editor-scripts.js";
+import { EDITOR_SCRIPTS, destPath, editorScriptWrites } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
 import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
 
@@ -132,6 +132,13 @@ let stopping: Promise<void> | null = null;
 /** リクエストの直列化。BullMQのconcurrencyは1だが、多重呼び出しにも耐えるようにする */
 let chain: Promise<unknown> = Promise.resolve();
 
+/**
+ * 常駐が最後に答えた時刻。直前に答えていれば、次の要求の前の `/ping` を省く
+ * （Scene の配信は1コマごとに `/ping` と `/run` の2往復をしていた）
+ */
+let lastAnsweredAt = 0;
+const SKIP_PING_MS = 1000;
+
 function stateFilePath(): string {
   return path.join(config.screenshotDir, "unity-daemon.json");
 }
@@ -168,7 +175,26 @@ export function editorScriptPath(projectPath: string, className: string): string
  * 対象は `EDITOR_SCRIPTS`。スクリプトを増やしたらそちらに足すだけで、
  * この判定は自動で追随する。
  */
+/**
+ * 版を読み直す間隔。Unity を呼ぶたび（Scene の配信なら毎秒20回）に 10本・約650KB を読んで
+ * sha256 を取り、そのたびに backend が止まっていた。unibridge が置き直したとき
+ * （`editorScriptWrites` が進む）はすぐ読み直す。外から書き換えたことに気づくのが最大これだけ遅れる
+ */
+const TOOLS_STAMP_TTL_MS = 1000;
+let toolsStampCache: { projectPath: string; writes: number; at: number; stamp: string } | null = null;
+
 function readToolsStamp(projectPath: string): string {
+  const now = Date.now();
+  const c = toolsStampCache;
+  if (c && c.projectPath === projectPath && c.writes === editorScriptWrites && now - c.at < TOOLS_STAMP_TTL_MS) {
+    return c.stamp;
+  }
+  const stamp = readToolsStampNow(projectPath);
+  toolsStampCache = { projectPath, writes: editorScriptWrites, at: now, stamp };
+  return stamp;
+}
+
+function readToolsStampNow(projectPath: string): string {
   const hash = crypto.createHash("sha256");
   for (const name of EDITOR_SCRIPTS) {
     hash.update(name);
@@ -1178,6 +1204,7 @@ async function ensureDaemon(
     } else if (
       // ★batch でも Play に入るときはドメインリロードが起きて応答しなくなる（実測14秒）。
       //   猶予を GUI だけにしていたので、Play に入った直後の要求で常駐を殺していた
+      Date.now() - lastAnsweredAt > SKIP_PING_MS &&
       !(await pingWithReloadGrace(daemon.port, daemon.unityPid, onLog))
     ) {
       // プロセスは生きているが応答しない。
@@ -1435,6 +1462,7 @@ async function runOnce(
     { method: job.method, args: job.args },
     config.unityDaemon.requestTimeoutMs
   );
+  lastAnsweredAt = Date.now();
   scheduleIdleShutdown();
   return res;
 }

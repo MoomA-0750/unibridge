@@ -114,8 +114,37 @@ export function scriptState(projectPath: string, name: EditorScriptName): Script
   return placed.equals(source) ? "up-to-date" : "stale";
 }
 
+/**
+ * 配置を書き換えた回数。読み直しの使い回し（`readScriptStates` と常駐の版）を捨てる合図
+ */
+export let editorScriptWrites = 0;
+
+/**
+ * 突き合わせを使い回す間隔。Unity を呼ぶたび（Scene の配信なら毎秒20回）に 10本・約650KB を
+ * 読み直し、そのたびに backend が止まっていた。unibridge が置き直したときはすぐ読み直す。
+ * 外から書き換えたことに気づくのが最大これだけ遅れる
+ */
+const STATES_TTL_MS = 1000;
+let statesCache: {
+  projectPath: string;
+  writes: number;
+  at: number;
+  states: Record<EditorScriptName, ScriptState>;
+} | null = null;
+
 /** そのプロジェクトでUnity操作・アップロードが使える状態か（書き込まずに調べる） */
 export function readScriptStates(projectPath: string): Record<EditorScriptName, ScriptState> {
+  const now = Date.now();
+  const c = statesCache;
+  if (c && c.projectPath === projectPath && c.writes === editorScriptWrites && now - c.at < STATES_TTL_MS) {
+    return { ...c.states };
+  }
+  const states = readScriptStatesNow(projectPath);
+  statesCache = { projectPath, writes: editorScriptWrites, at: now, states };
+  return { ...states };
+}
+
+function readScriptStatesNow(projectPath: string): Record<EditorScriptName, ScriptState> {
   // EDITOR_SCRIPTS から作る。列挙を手で書くと、スクリプトを1本足したときに
   // ここだけ古いまま残り「置いたのに古い判定が出ない」という壊れ方をする
   return Object.fromEntries(
@@ -182,6 +211,7 @@ export function syncEditorScripts(projectPath: string): SyncResult {
     try {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, source);
+      editorScriptWrites++;
       if (state === "stale") result.updated.push(name);
       else result.placed.push(name);
     } catch (e) {

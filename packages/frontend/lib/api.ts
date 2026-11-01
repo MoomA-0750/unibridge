@@ -553,7 +553,13 @@ export async function openPreviewStream(
       for (;;) {
         if (!m) return null;
         if (m.header.type === "error") {
-          throw new ApiError(500, String(m.header.error ?? "Preview stream failed"), m.header);
+          throw new ApiError(
+            500,
+            String(m.header.error ?? "Preview stream failed"),
+            m.header,
+            typeof m.header.code === "string" ? m.header.code : undefined,
+            (m.header.params as Record<string, string | number> | undefined) ?? undefined,
+          );
         }
         if (sink?.error) {
           // 映せなかった。このページでは以後 JPEG で頼む（呼ぶ側が開き直す）
