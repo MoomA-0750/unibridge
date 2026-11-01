@@ -3337,7 +3337,8 @@
 }
 
 .menuBarHamburgerOpen {
-  composes: menuBarHamburger;
+  /* ★引き継ぐ元を全部並べる（二段にすると今の開発サーバーが button を落とし、開くと見た目が崩れた） */
+  composes: button menuBarHamburger;
   background: var(--raised);
 }
 
@@ -3812,7 +3813,8 @@
 }
 
 .playButtonOn {
-  composes: playButton;
+  /* ★引き継ぐ元を全部並べる（二段にすると今の開発サーバーが button を落とし、押すと見た目が崩れた） */
+  composes: button playButton;
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-fg);

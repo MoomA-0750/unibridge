@@ -94,16 +94,17 @@ function ExplorerDockPanel(props: IDockviewPanelProps & { defaultLoc: ExplorerLo
     // ★名前は「ダウンロード」とほかのプロジェクトのときだけ付ける（今のプロジェクトの一番上は
     //   空にしてタブ側が言語に合わせて引く。保存したレイアウトに言語を焼き付けない）
     api.updateParameters({ loc: next, path: "" });
-    api.setTitle(next === "downloads" ? t("downloads.root") : next.startsWith("p:") ? next.slice(2) : "");
   };
 
   /**
    * 見ている場所をパネルの `params` にも書き戻す（レイアウトを保存すると、どのパネルが
-   * どこを見ていたかも一緒に残る。Q18）。**一番上では名前を空にする**（上と同じ理由）
+   * どこを見ていたかも一緒に残る。Q18）
    */
+  // ★タブの名前は常に「ファイル」（空にしてタブ側が言語に合わせて引く）。以前は見ているフォルダの
+  //   名前を出していて、Prefab フォルダを開くと「Prefab」というタブに見えた（本人の指摘）
   const handlePathChange = useCallback(
     (path: string) => {
-      api.setTitle(path === "" ? "" : basename(path));
+      api.setTitle("");
       api.updateParameters({ path });
     },
     [api],
@@ -159,11 +160,6 @@ function FilesDockPanel(props: IDockviewPanelProps) {
   return <ExplorerDockPanel {...props} defaultLoc="project" />;
 }
 
-/** `Assets/Amatousagi/Plum` → `Plum`（タブに出す短い名前） */
-function basename(path: string): string {
-  const parts = path.split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? path;
-}
 
 function VpmDockPanel() {
   const { current } = useProjectContext();
