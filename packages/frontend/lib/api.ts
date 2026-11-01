@@ -281,6 +281,31 @@ export function fetchFileList(relPath: string): Promise<FileListResponse> {
   return request<FileListResponse>(`/api/files${q}`, { cache: "no-store" });
 }
 
+/** 名前で探した結果（見つかりすぎたら truncated） */
+export type FileSearchResponse = { entries: FileEntry[]; truncated: boolean };
+
+/** 今のプロジェクトの relPath の下を名前で探す（空白で区切った語をすべて含むもの） */
+export function searchFiles(relPath: string, q: string, signal?: AbortSignal): Promise<FileSearchResponse> {
+  return request<FileSearchResponse>(
+    `/api/files/search?path=${encodeURIComponent(relPath)}&q=${encodeURIComponent(q)}`,
+    { cache: "no-store", signal },
+  );
+}
+
+/** 落としたもの（project を渡せばそのプロジェクト）の path の下を名前で探す。zip の中は見ない */
+export function searchBrowserFiles(
+  path: string,
+  q: string,
+  project?: string,
+  signal?: AbortSignal,
+): Promise<FileSearchResponse> {
+  const pj = project ? `&project=${encodeURIComponent(project)}` : "";
+  return request<FileSearchResponse>(
+    `/api/browser/files/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q)}${pj}`,
+    { cache: "no-store", signal },
+  );
+}
+
 /**
  * ダウンロードURL。生バイナリを`<a href>`のブラウザ標準ダウンロードに
  * 任せるため、fetch/Blob化はしない（数GB級のファイルをメモリに載せないため）。
@@ -1100,15 +1125,20 @@ export function submitUndoJob(action: "undo" | "redo" | "state", scenePath?: str
 /** GameObject の操作（Unity のショートカットと同じ。シーンのみ）。できた物の id は結果の newIds */
 export type GameObjectOpAction = "create-empty" | "duplicate" | "paste" | "move";
 
-export function submitGameObjectOpJob(body: {
-  action: GameObjectOpAction;
+/** GameObject の操作の指定（どれを・どこへ） */
+export type GameObjectOpOptions = {
   targetIds?: string[];
   parentId?: string;
   parentMode?: "same" | "under" | "root";
+  /** move で、この物の前・後ろへ並べる（親はこの物の親になる） */
+  siblingOf?: string;
+  place?: "before" | "after";
   newName?: string;
-  scenePath?: string;
-  label?: string;
-}): Promise<SubmitJobResponse> {
+};
+
+export function submitGameObjectOpJob(
+  body: GameObjectOpOptions & { action: GameObjectOpAction; scenePath?: string; label?: string },
+): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({ name: "structural-edit", op: "gameobject-op", ...body }),

@@ -8,19 +8,27 @@ import { onMultiTouch } from "./multi-select";
 //
 // HTML5 のドラッグはスマホで使えない（指では始まらない）ので、指とマウスを同じ形で扱う自前の仕組みにした。
 // - マウス: 押して 6px 動かしたら始まる
-// - 指: 動かさずに押し続け（450ms）、そのあと動かしたら始まる。それまでに動かしたら
-//   一覧のスクロールに任せる。押し続けると行の長押しメニューが出るが、動かしたら閉じる
-//   （タブの長押しからのドラッグと同じ）
+// - 指: 横に動かしたらすぐ始まる（縦は一覧のスクロールに任せる。行は touch-action: pan-y）。
+//   動かさずに押し続けた（450ms）あとなら、どの向きに動かしても始まる。押し続けると行の
+//   長押しメニューが出るが、動かしたら閉じる（タブの長押しからのドラッグと同じ）
+// - ★端末が途中で指を取り上げた（pointercancel。iPhone の長押しなど）あとも、構えていれば
+//   touch の合図で運び続ける。取り上げられると、長押しのメニューだけが出て運べなかった
 // 受け手は `data-asset-drop` を付けた要素で、落とすと `ASSET_DROP_EVENT` がその要素から出る。
-// `data-asset-accept`（拡張子をカンマで）があれば、合うものだけを受ける（合わなければ光らない）
+// `data-asset-accept`（拡張子をカンマで）があれば、合うものだけを受ける（合わなければ光らない）。
+// `data-asset-zones`（from をカンマで）があれば、その種類を運んできたときは要素の上・下の端を
+// 「前へ」「後ろへ」として分ける（Hierarchy の並べ替え。真ん中は「中へ」）。どこかは
+// `data-asset-zone` に出し、落としたときは detail の zone で渡す
 // ---------------------------------------------------------------------------
 
 export type DraggedAsset = {
-  /** from が asset なら開いているプロジェクトの中のパス（`Assets/...`）、download なら落としたものの中のパス、project ならそのプロジェクトの中のパス */
+  /**
+   * from が asset なら開いているプロジェクトの中のパス（`Assets/...`）、download なら落としたものの中のパス、
+   * project ならそのプロジェクトの中のパス、gameobject ならシーンの物の id（GlobalObjectId）
+   */
   path: string;
   name: string;
   /** どこから運んでいるか。受け手は `data-asset-from` で受けるものを決める */
-  from: "asset" | "download" | "project";
+  from: "asset" | "download" | "project" | "gameobject";
   /** from が project のとき、どのプロジェクトか */
   project?: string;
   /** 選んでいた物をまとめて運ぶとき、ほかの物（受け手は asset と合わせて順に扱う） */
@@ -29,10 +37,14 @@ export type DraggedAsset = {
 
 export const ASSET_DROP_EVENT = "unibridge:asset-drop";
 
+export type AssetDropZone = "before" | "in" | "after";
+
 export type AssetDropDetail = {
   asset: DraggedAsset;
   clientX: number;
   clientY: number;
+  /** 受け手が `data-asset-zones` で分けているとき、落とした所（無ければ "in"） */
+  zone: AssetDropZone;
 };
 
 const MOUSE_START_PX = 6;
@@ -44,6 +56,8 @@ function accepts(el: Element, asset: DraggedAsset): boolean {
   // 受けるところ（既定は開いているプロジェクトのアセットだけ）
   const from = (el.getAttribute("data-asset-from") ?? "asset").split(",");
   if (!from.includes(asset.from)) return false;
+  // 拡張子で選ぶのはファイルだけ（シーンの物には拡張子が無い）
+  if (asset.from === "gameobject") return true;
   const list = el.getAttribute("data-asset-accept");
   if (!list) return true;
   const ext = asset.name.includes(".")
@@ -85,6 +99,15 @@ function makeGhost(asset: DraggedAsset): HTMLDivElement {
   return g;
 }
 
+/** 受け手のどこに落とすか（上・下の端は前・後ろ。分けない受け手は "in"） */
+function zoneAt(el: Element, y: number, asset: DraggedAsset): AssetDropZone {
+  const zones = el.getAttribute("data-asset-zones");
+  if (!zones || !zones.split(",").includes(asset.from)) return "in";
+  const r = el.getBoundingClientRect();
+  const f = (y - r.top) / Math.max(1, r.height);
+  return f < 0.25 ? "before" : f > 0.75 ? "after" : "in";
+}
+
 /** 運んでいる途中のもの（新しく押したら前のものは片付ける） */
 let current: (() => void) | null = null;
 // 2本目の指が触れたら（2本指でなぞって選ぶ）、1本目で始めかけたドラッグはやめる
@@ -112,11 +135,14 @@ export function startAssetDrag(
     ? window.setTimeout(() => (armed = true), TOUCH_HOLD_MS)
     : undefined;
 
-  const setOver = (el: Element | null) => {
-    if (over === el) return;
-    over?.removeAttribute("data-asset-over");
-    over = el;
-    over?.setAttribute("data-asset-over", "");
+  const setOver = (el: Element | null, y = 0) => {
+    if (over !== el) {
+      over?.removeAttribute("data-asset-over");
+      over?.removeAttribute("data-asset-zone");
+      over = el;
+      over?.setAttribute("data-asset-over", "");
+    }
+    if (over) over.setAttribute("data-asset-zone", zoneAt(over, y, asset));
   };
   const begin = () => {
     dragging = true;
@@ -133,7 +159,7 @@ export function startAssetDrag(
   let tabTimer: number | undefined;
   const place = (x: number, y: number) => {
     if (ghost) ghost.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
-    setOver(targetAt(x, y, asset));
+    setOver(targetAt(x, y, asset), y);
     const tab = document.elementFromPoint(x, y)?.closest(".dv-tab") ?? null;
     if (tab !== hoverTab) {
       hoverTab = tab;
@@ -149,34 +175,67 @@ export function startAssetDrag(
       }
     }
   };
-  const onMove = (ev: PointerEvent) => {
-    if (ev.pointerId !== id) return;
-    const moved = Math.hypot(ev.clientX - sx, ev.clientY - sy);
+  /** 指・マウスが動いた（x, y は画面の座標）。運び始めたら true */
+  const moveTo = (x: number, y: number): boolean => {
+    const dx = x - sx;
+    const dy = y - sy;
+    const moved = Math.hypot(dx, dy);
     if (!dragging) {
       if (!armed) {
-        // 指: 押し続ける前に動いたら、スクロールに任せて降りる
-        if (moved > TOUCH_SLOP_PX) finish();
-        return;
-      }
-      if (moved <= (touch ? TOUCH_SLOP_PX : MOUSE_START_PX)) return;
+        if (moved <= TOUCH_SLOP_PX) return false;
+        // 指: 押し続ける前に横へ動いたらすぐ運ぶ。縦ならスクロールに任せて降りる
+        if (Math.abs(dx) > Math.abs(dy)) armed = true;
+        else {
+          finish();
+          return false;
+        }
+      } else if (moved <= (touch ? TOUCH_SLOP_PX : MOUSE_START_PX)) return false;
       begin();
     }
-    ev.preventDefault();
-    place(ev.clientX, ev.clientY);
+    place(x, y);
+    return true;
   };
-  // 指で運んでいる間（と、押し続けて構えた後）は画面を送らせない
-  const onTouchMove = (ev: TouchEvent) => {
-    if (armed || dragging) ev.preventDefault();
-  };
-  const onUp = (ev: PointerEvent) => {
+  const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return;
-    if (dragging && ev.type === "pointerup") {
-      const target = targetAt(ev.clientX, ev.clientY, asset);
+    if (moveTo(ev.clientX, ev.clientY)) ev.preventDefault();
+  };
+  /** 指が触れている点（端末に取り上げられたあとは touch の合図で追う） */
+  let touchId: number | null = null;
+  let lastTouch: { x: number; y: number } | null = null;
+  const pickTouch = (list: TouchList): Touch | null => {
+    for (const t of Array.from(list)) {
+      if (touchId === null || t.identifier === touchId) return t;
+    }
+    return null;
+  };
+  const onTouchStart = (ev: TouchEvent) => {
+    if (touchId === null && ev.touches.length === 1) touchId = ev.touches[0].identifier;
+  };
+  // 指で運んでいる間（と、構えた後）は画面を送らせない。取り上げられたあとはここで追う
+  const onTouchMove = (ev: TouchEvent) => {
+    if ((armed || dragging) && ev.cancelable) ev.preventDefault();
+    const t = pickTouch(ev.changedTouches);
+    if (!t) return;
+    lastTouch = { x: t.clientX, y: t.clientY };
+    if (cancelled) moveTo(t.clientX, t.clientY);
+  };
+  const onTouchEnd = (ev: TouchEvent) => {
+    if (!cancelled) return;
+    const t = pickTouch(ev.changedTouches);
+    if (!t) return;
+    drop(t.clientX, t.clientY, ev.type === "touchend");
+    finish();
+  };
+  /** 端末に指を取り上げられた（この後は pointer の合図が来ない） */
+  let cancelled = false;
+  const drop = (x: number, y: number, ok: boolean) => {
+    if (dragging && ok) {
+      const target = targetAt(x, y, asset);
       if (target) {
         target.dispatchEvent(
           new CustomEvent<AssetDropDetail>(ASSET_DROP_EVENT, {
             bubbles: true,
-            detail: { asset, clientX: ev.clientX, clientY: ev.clientY },
+            detail: { asset, clientX: x, clientY: y, zone: zoneAt(target, y, asset) },
           }),
         );
       }
@@ -191,6 +250,16 @@ export function startAssetDrag(
         0,
       );
     }
+  };
+  const onUp = (ev: PointerEvent) => {
+    if (ev.pointerId !== id) return;
+    if (ev.type === "pointercancel" && touch && (armed || dragging)) {
+      // 構えた後に端末が取り上げた: touch の合図で続ける（今の位置まで追いつく）
+      cancelled = true;
+      if (lastTouch) moveTo(lastTouch.x, lastTouch.y);
+      return;
+    }
+    drop(ev.clientX, ev.clientY, ev.type === "pointerup");
     finish();
   };
   const finish = () => {
@@ -199,7 +268,10 @@ export function startAssetDrag(
     window.removeEventListener("pointermove", onMove, true);
     window.removeEventListener("pointerup", onUp, true);
     window.removeEventListener("pointercancel", onUp, true);
+    window.removeEventListener("touchstart", onTouchStart, true);
     window.removeEventListener("touchmove", onTouchMove, true);
+    window.removeEventListener("touchend", onTouchEnd, true);
+    window.removeEventListener("touchcancel", onTouchEnd, true);
     setOver(null);
     ghost?.remove();
     ghost = null;
@@ -210,10 +282,13 @@ export function startAssetDrag(
   window.addEventListener("pointermove", onMove, true);
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onUp, true);
+  window.addEventListener("touchstart", onTouchStart, true);
   window.addEventListener("touchmove", onTouchMove, {
     capture: true,
     passive: false,
   });
+  window.addEventListener("touchend", onTouchEnd, true);
+  window.addEventListener("touchcancel", onTouchEnd, true);
   current = finish;
 }
 

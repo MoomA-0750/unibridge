@@ -369,6 +369,9 @@ export type GameObjectOpJobData = {
   parentId?: string;
   /** paste の置き場所: same（元と同じ親）/ under（parentId の子）/ root */
   parentMode?: "same" | "under" | "root";
+  /** move で、この物（GlobalObjectId）の前・後ろへ並べる（親はこの物の親になり、parentId は見ない） */
+  siblingOf?: string;
+  place?: "before" | "after";
   /** create-empty の名前 */
   newName?: string;
   scenePath?: string;

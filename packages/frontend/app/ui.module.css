@@ -2950,6 +2950,12 @@
   gap: 8px;
   padding: 4px 6px;
   border-bottom: 1px solid var(--border);
+  /* 窓を下へ送っても、選ぶ窓の「閉じる」が見えるように上に残す */
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--panel);
+  flex-wrap: wrap;
 }
 
 /* VRChatへのログイン（not_logged_in の案内の中に出る） */
@@ -3506,6 +3512,25 @@
   min-width: 0;
 }
 
+/* 「ファイル」パネルの検索欄。狭いときは段の幅いっぱいに折り返す */
+.fileSearch {
+  composes: field;
+  flex: 1 1 140px;
+  min-width: 100px;
+  max-width: 280px;
+}
+
+/* 探した結果の行に出す、どのフォルダにあるか */
+.fileFoundIn {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 45%;
+}
+
 .hierarchySceneRow {
   display: flex;
   align-items: center;
@@ -3535,10 +3560,16 @@
   cursor: pointer;
 }
 
-/* 長押しで出すメニュー。iOS の長押しの吹き出し・文字選択を出さない */
-.hierarchyRow {
+/* 長押しで出すメニュー。iOS の長押しの吹き出し・文字選択を出さない。
+   運べる行・タイルは、指を横に動かしたらすぐ運ぶので、ブラウザには縦の送りだけをさせる */
+.hierarchyRow,
+.fileRowButton,
+.iconTile,
+.iconTileOn {
   -webkit-touch-callout: none;
+  -webkit-user-select: none;
   user-select: none;
+  touch-action: pan-y;
 }
 
 .popupMenu {
@@ -4863,6 +4894,19 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* Hierarchy の行を運んでいる間、行の上・下の端では「前へ・後ろへ」を線で示す（真ん中は子へ＝枠） */
+:global([data-asset-over][data-asset-zone="before"]),
+:global([data-asset-over][data-asset-zone="after"]) {
+  outline: none;
+  background-color: transparent;
+}
+:global([data-asset-over][data-asset-zone="before"]) {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+:global([data-asset-over][data-asset-zone="after"]) {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 /* ---------------------------------------------------------------------------

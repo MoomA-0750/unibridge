@@ -48,6 +48,8 @@ const structuralEditSchema = z.discriminatedUnion("op", [
     targetIds: z.array(z.string().min(1).regex(/^[^|]+$/)).max(500).optional(),
     parentId: z.string().optional(),
     parentMode: z.enum(["same", "under", "root"]).optional(),
+    siblingOf: z.string().min(1).optional(),
+    place: z.enum(["before", "after"]).optional(),
     newName: z.string().max(200).optional(),
     scenePath: z.string().optional(),
     label: historyLabel,

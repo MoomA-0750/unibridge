@@ -251,3 +251,72 @@ export function useTwoColumn() {
   }, []);
   return { ref, twoColumn };
 }
+
+/**
+ * 名前で探す（検索欄に打った語で、見ているフォルダの下を全部探す。Unity の Project の検索と同じ）。
+ * 打ち終えて少し待ってから探す。空なら結果は null（いつもの一覧に戻る）
+ */
+export function useNameSearch(
+  query: string,
+  base: string,
+  search: (base: string, q: string, signal: AbortSignal) => Promise<{ entries: FileEntry[]; truncated: boolean }>,
+) {
+  const q = query.trim();
+  const [found, setFound] = useState<{ key: string; entries: FileEntry[]; truncated: boolean } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const key = `${base}\n${q}`;
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  });
+  useEffect(() => {
+    if (!q) return;
+    const ctl = new AbortController();
+    const timer = window.setTimeout(() => {
+      searchRef.current(base, q, ctl.signal).then(
+        (res) => {
+          setError(null);
+          setFound({ key, ...res });
+        },
+        (e) => {
+          if (!ctl.signal.aborted) setError(e);
+        },
+      );
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [q, base, key]);
+  if (!q) return { searching: false, results: null, truncated: false, error: null };
+  // 打ち直した直後は前の結果を出さない（探している途中は null）
+  const fresh = found?.key === key ? found : null;
+  return { searching: true, results: fresh?.entries ?? null, truncated: fresh?.truncated ?? false, error };
+}
+
+/** 検索欄（Ctrl+F・⌘F で入れる。Esc で消す） */
+export function SearchField({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <input
+      type="search"
+      data-search
+      className={styles.fileSearch}
+      placeholder={placeholder}
+      aria-label={placeholder}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        // 一覧のキー操作（Enter で開く・Ctrl+A など）へ流さない
+        e.stopPropagation();
+        if (e.key === "Escape") onChange("");
+      }}
+    />
+  );
+}
+
+/** 探した結果の行に出す、どのフォルダにあるか（base より下の部分） */
+export function foundIn(entry: FileEntry, base: string): string {
+  const dir = entry.path.includes("/") ? entry.path.slice(0, entry.path.lastIndexOf("/")) : "";
+  const rel = base && dir.startsWith(base) ? dir.slice(base.length).replace(/^\/+/, "") : dir;
+  return rel;
+}

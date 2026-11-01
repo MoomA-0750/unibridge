@@ -3493,9 +3493,14 @@ public static partial class UnibridgeTools
     //   duplicate:    targetIds を複製する（Unity の Ctrl+D と同じ。元のすぐ後ろに "名前 (1)"）
     //   paste:        targetIds を複製して置く。parentMode=same は元と同じ親、under は -parentId の子、
     //                 root はシーンのいちばん上（Unity の Ctrl+V・Ctrl+Shift+V）
-    //   move:         targetIds を -parentId の子へ動かす（無ければいちばん上）。見た目の位置は変えない
+    //   move:         targetIds を -parentId の子へ動かす（無ければいちばん上）。見た目の位置は変えない。
+    //                 -siblingOf id -place before|after があれば、その物の前・後ろへ並べる（親はその物の親）
     // 結果は structural-edit.json の newIds（保存してから取る。保存前の id はダンプと合わない）
     // -------------------------------------------------------------------------
+    /** いちばん上へ動かすときに置くシーン（目印があればその物のシーン） */
+    static UnityEngine.SceneManagement.Scene anchorScene(Transform anchor, UnityEngine.SceneManagement.Scene fallback)
+        => anchor != null ? anchor.gameObject.scene : fallback;
+
     public static void GameObjectOp()
     {
         try
@@ -3560,12 +3565,38 @@ public static partial class UnibridgeTools
                 case "move":
                 {
                     if (targets.Length == 0) throw new Exception("動かすものがありません");
+                    // 並べ替え（Hierarchy で行の上・下の端へ落とした）。親はその物の親にする
+                    string siblingOf = GetArg("-siblingOf") ?? "";
+                    Transform anchor = siblingOf == "" ? null : Resolve(siblingOf).transform;
+                    bool after = (GetArg("-place") ?? "after") == "after";
+                    if (anchor != null)
+                    {
+                        if (targets.Any(t => t.transform == anchor)) throw new Exception($"{anchor.name} の前後へそれ自身は動かせません");
+                        parent = anchor.parent;
+                        parentId = parent == null ? "" : GlobalObjectId.GetGlobalObjectIdSlow(parent.gameObject).ToString();
+                    }
                     foreach (GameObject t in targets)
                     {
                         if (parent != null && (parent == t.transform || parent.IsChildOf(t.transform)))
                             throw new Exception($"{t.name} をそれ自身の中へは動かせません");
                         // Prefab インスタンスの中の物は親を変えられない（Unity が断る）。理由はそのまま返す
-                        Undo.SetTransformParent(t.transform, parent, "Move");
+                        if (t.transform.parent != parent) Undo.SetTransformParent(t.transform, parent, "Move");
+                        if (parent == null && t.scene != anchorScene(anchor, scene))
+                            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(t, anchorScene(anchor, scene));
+                        if (anchor != null)
+                        {
+                            // 前へ: 目印の物の位置に入れる（目印は1つ後ろへずれる）。後ろへ: 目印のすぐ後ろ。
+                            // 続けて置く物は、直前に置いた物の後ろへ（選んでいた順のまま並ぶ）
+                            int at = anchor.GetSiblingIndex();
+                            int from = t.transform.GetSiblingIndex();
+                            int to = after ? (from < at ? at : at + 1) : (from < at ? at - 1 : at);
+                            // 並びは親が持つ（いちばん上の物は自分が持つ）。Unity の Undo で戻せるよう控える
+                            if (parent != null) Undo.RegisterChildrenOrderUndo(parent, "Move");
+                            else Undo.RegisterCompleteObjectUndo(t.transform, "Move");
+                            t.transform.SetSiblingIndex(to);
+                            anchor = t.transform;
+                            after = true;
+                        }
                         made.Add(t);
                     }
                     break;

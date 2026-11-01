@@ -576,6 +576,9 @@ export const en: Record<keyof typeof ja, string> = {
     "The resident editor is running in GUI mode. In this mode, editor extensions installed in the project can run on their own and modify files, independently of anything you do in unibridge.",
 
   // ファイル・実行中の表示
+  "files.search": "Search by name",
+  "files.search_none": "Nothing found.",
+  "files.search_truncated": "Too many matches; showing the first ones. Add words to narrow it down.",
   "files.empty": "This directory is empty.",
   "files.project_root": "Project root",
   "files.upload": "Upload",

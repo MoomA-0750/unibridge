@@ -5,6 +5,7 @@ import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
   fetchAssetPreviews,
   fetchFileList,
+  searchFiles,
   fileDownloadUrl,
   submitAssetDuplicateJob,
   placeDownload,
@@ -30,6 +31,7 @@ import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/li
 import { SelectionBar } from "./SelectionBar";
 import { Icon } from "./Icon";
 import { PackageImportDialog } from "./PackageImportDialog";
+import { useSearchShortcut } from "./useSearchShortcut";
 import styles from "../ui.module.css";
 import {
   FOLDER_DROP,
@@ -40,6 +42,9 @@ import {
   RenameInput,
   RowIcon,
   SIZE_KEY,
+  SearchField,
+  foundIn,
+  useNameSearch,
   TWO_COLUMN_MIN_WIDTH,
   VIEW_KEY,
   readStored,
@@ -202,7 +207,11 @@ export function FileBrowser({
     setPrevProjectId(projectId);
     setCurrentPath("");
   }
-  const [entries, setEntries] = useState<FileEntry[] | null>(null);
+  const [loadedEntries, setEntries] = useState<FileEntry[] | null>(null);
+  // ★検索欄に打っている間は、見ているフォルダの下を名前で探した結果を一覧の代わりに出す
+  const [query, setQuery] = useState("");
+  const found = useNameSearch(query, currentPath, (base, q, signal) => searchFiles(base, q, signal));
+  const entries = found.searching ? found.results : loadedEntries;
   const [error, setError] = useState<unknown>(null);
   const [uploading, setUploading] = useState(false);
   // 送っている途中で更新すると、選んだファイルが消えて続きを送れない。離れる前に確かめる
@@ -244,6 +253,7 @@ export function FileBrowser({
 
   // --- 2 カラム（パネルが広いときだけ左にフォルダの木） -----------------------------------
   const rootRef = useRef<HTMLDivElement>(null);
+  useSearchShortcut(rootRef);
   const [twoColumn, setTwoColumn] = useState(false);
   useEffect(() => {
     const el = rootRef.current;
@@ -311,7 +321,8 @@ export function FileBrowser({
   const pushRows = (list: FileEntry[], depth: number) => {
     for (const e of list.filter(notMeta)) {
       listRows.push({ entry: e, depth });
-      if (e.type === "directory" && rowOpen.has(e.path)) pushRows(treeChildren.get(e.path) ?? [], depth + 1);
+      if (e.type === "directory" && rowOpen.has(e.path) && !found.searching)
+        pushRows(treeChildren.get(e.path) ?? [], depth + 1);
     }
   };
   pushRows(entries ?? [], 0);
@@ -461,6 +472,8 @@ export function FileBrowser({
 
   const openDirectory = (entry: FileEntry) => {
     if (entry.type !== "directory") return;
+    // 探した結果からフォルダを開いたら、検索をやめてそのフォルダを出す
+    setQuery("");
     setCurrentPath(entry.path);
   };
 
@@ -805,7 +818,10 @@ export function FileBrowser({
     <div ref={twoFingerRef} className={styles.fileContentInner}>
       {!entries && !error && <p className={styles.muted}>{t("common.loading")}</p>}
 
-      {shown && shown.length === 0 && <p className={styles.muted}>{t("files.empty")}</p>}
+      {shown && shown.length === 0 && (
+        <p className={styles.muted}>{found.searching ? t("files.search_none") : t("files.empty")}</p>
+      )}
+      {found.error ? <ErrorNotice error={found.error} /> : null}
 
       {shown && shown.length > 0 && view === "icons" && (
         <div className={styles.iconGrid}>
@@ -852,6 +868,7 @@ export function FileBrowser({
               onRename={(name) => void rename(entry, name)}
               onRenameCancel={() => setRenaming(null)}
             >
+              {found.searching && <span className={styles.fileFoundIn}>{foundIn(entry, currentPath)}</span>}
               <span className={styles.fileRowMeta}>
                 {entry.type === "file" && (
                   <>
@@ -875,6 +892,7 @@ export function FileBrowser({
           ))}
         </ul>
       )}
+      {found.truncated && <p className={styles.muted}>{t("files.search_truncated")}</p>}
       <SelectionBar ms={ms} total={order.length} />
     </div>
   );
@@ -924,6 +942,7 @@ export function FileBrowser({
             </span>
           ))}
         </nav>
+        <SearchField value={query} onChange={setQuery} placeholder={t("files.search")} />
 
         <span className={styles.fileViewControls}>
           {view === "icons" && (

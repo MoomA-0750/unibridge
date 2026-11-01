@@ -8,6 +8,7 @@ import {
   fetchBackgroundTasks,
   fetchDownloadFiles,
   fetchProjectFiles,
+  searchBrowserFiles,
   fetchProjects,
   placeDownload,
   setCurrentProject,
@@ -29,7 +30,19 @@ import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
-import { FolderTree, IconTile, MAX_ICON, MIN_ICON, RowIcon, useExplorerView, useTwoColumn } from "./explorer-parts";
+import {
+  FolderTree,
+  IconTile,
+  MAX_ICON,
+  MIN_ICON,
+  RowIcon,
+  SearchField,
+  foundIn,
+  useExplorerView,
+  useNameSearch,
+  useTwoColumn,
+} from "./explorer-parts";
+import { useSearchShortcut } from "./useSearchShortcut";
 import { PackageImportDialog } from "./PackageImportDialog";
 import { startAssetDrag, type DraggedAsset } from "@/lib/asset-drag";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
@@ -227,9 +240,16 @@ export function DownloadsPanel({
   // --- 表示（リスト / アイコン・大きさ）と 2 カラム。Project パネルと同じもの -----------------
   const { view, setView, iconSize, setIconSize } = useExplorerView();
   const { ref: columnsRef, twoColumn } = useTwoColumn();
+  useSearchShortcut(columnsRef);
   const [treeChildren, setTreeChildren] = useState<Map<string, FileEntry[]>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [entries, setEntries] = useState<FileEntry[] | null>(null);
+  const [loadedEntries, setEntries] = useState<FileEntry[] | null>(null);
+  // ★検索欄に打っている間は、見ているフォルダの下を名前で探した結果を一覧の代わりに出す（zip の中は探さない）
+  const [query, setQuery] = useState("");
+  const found = useNameSearch(query, path, (base, q, signal) =>
+    searchBrowserFiles(base, q, root === DOWNLOADS ? undefined : root, signal),
+  );
+  const entries = found.searching ? found.results : loadedEntries;
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -397,6 +417,7 @@ export function DownloadsPanel({
     if (r !== root) {
       setEntries(null);
       setNotice(null);
+      setQuery("");
     }
     setRoot(r);
     setPath(p);
@@ -404,6 +425,8 @@ export function DownloadsPanel({
 
   const open = (e: FileEntry) => {
     setSelected(e.path);
+    // 探した結果からフォルダ・書庫を開いたら、検索をやめてそこを出す
+    if (e.type === "directory" || isArchive(e)) setQuery("");
     if (e.type === "directory") go(root, e.path);
     // zip の中の .unitypackage にも入れる（.unitypackage の中にはもう書庫は無い）
     else if (isArchive(e) && root === DOWNLOADS && !inPackage) go(root, `${e.path}!/`);
@@ -685,7 +708,8 @@ export function DownloadsPanel({
   const pushRows = (list: FileEntry[], depth: number) => {
     for (const e of list.filter((x) => !pick || x.type === "directory")) {
       listRows.push({ entry: e, depth });
-      if (e.type === "directory" && rowOpen.has(e.path)) pushRows(treeChildren.get(e.path) ?? [], depth + 1);
+      if (e.type === "directory" && rowOpen.has(e.path) && !found.searching)
+        pushRows(treeChildren.get(e.path) ?? [], depth + 1);
     }
   };
   pushRows(entries ?? [], 0);
@@ -736,6 +760,7 @@ export function DownloadsPanel({
                 onPointerDown={(ev) => startAssetDrag(ev, dragOf(e))}
                 thumbnail={thumbOf(e)}
               >
+                {found.searching && <span className={styles.fileFoundIn}>{foundIn(e, path)}</span>}
                 <span className={styles.downloadsSize}>{formatSize(e.size)}</span>
                 {root === DOWNLOADS && !inZip && !pick && (
                   <span className={styles.downloadsActions}>
@@ -941,6 +966,7 @@ export function DownloadsPanel({
             {t("downloads.extract")}
           </button>
         )}
+        {!inZip && <SearchField value={query} onChange={setQuery} placeholder={t("files.search")} />}
         <span className={styles.fileViewControls}>
           {view === "icons" && (
             <input
@@ -981,9 +1007,15 @@ export function DownloadsPanel({
       {notice && <p className={styles.muted}>{notice}</p>}
       {entries !== null && entries.length === 0 && !error && (
         <p className={styles.muted}>
-          {path || root !== DOWNLOADS ? t("downloads.empty_folder") : t("downloads.empty")}
+          {found.searching
+            ? t("files.search_none")
+            : path || root !== DOWNLOADS
+              ? t("downloads.empty_folder")
+              : t("downloads.empty")}
         </p>
       )}
+      {found.error ? <ErrorNotice error={found.error} /> : null}
+      {found.truncated && <p className={styles.muted}>{t("files.search_truncated")}</p>}
       {twoColumn && !pick ? (
         <div className={styles.fileColumns}>
           <div className={styles.fileTreePane}>

@@ -11,6 +11,7 @@ import { unityQueue } from "../jobs/queue.js";
 import { queuePackageImport } from "../files/package-import.js";
 import { containsScripts } from "../browser/downloads-fs.js";
 import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
+import { searchByName } from "../files/search.js";
 
 // ---------------------------------------------------------------------------
 // /api/files  — 現在のプロジェクトのファイルブラウザ API
@@ -95,6 +96,17 @@ filesRouter.get("/", (c) => {
     });
 
   return c.json({ path: rel || "/", entries });
+});
+
+/** 名前で探す（path の下を全部。「ファイル」パネルの検索欄） */
+filesRouter.get("/search", async (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+  try {
+    return c.json(await searchByName(projectRoot, c.req.query("path") ?? "", c.req.query("q") ?? ""));
+  } catch {
+    return c.json({ error: "Invalid path" }, 400);
+  }
 });
 
 /** ファイル内容取得（テキスト編集用。UTF-8前提） */

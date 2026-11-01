@@ -136,12 +136,23 @@ export function onUnityContentChanged(handler: (source?: "hierarchy") => void): 
  */
 export const UNITY_WINDOW_CHANGED = "unibridge:unity-window-changed";
 
-export function notifyUnityWindowChanged(windowId: number): void {
-  window.dispatchEvent(new CustomEvent(UNITY_WINDOW_CHANGED, { detail: windowId }));
+/**
+ * `retarget` は、窓の対象そのものを差し替えた（Inspector で別の物を選んだ）とき。
+ * 中身が変わっただけのときと分ける（選ぶ窓を出している間は、差し替えたときだけ閉じて戻る）
+ */
+export function notifyUnityWindowChanged(windowId: number, opts?: { retarget?: boolean }): void {
+  window.dispatchEvent(
+    new CustomEvent(UNITY_WINDOW_CHANGED, { detail: { windowId, retarget: !!opts?.retarget } }),
+  );
 }
 
-export function onUnityWindowChanged(handler: (windowId: number) => void): () => void {
-  const listener = (e: Event) => handler((e as CustomEvent<number>).detail);
+export function onUnityWindowChanged(
+  handler: (windowId: number, opts: { retarget: boolean }) => void,
+): () => void {
+  const listener = (e: Event) => {
+    const d = (e as CustomEvent<{ windowId: number; retarget: boolean }>).detail;
+    handler(d.windowId, { retarget: d.retarget });
+  };
   window.addEventListener(UNITY_WINDOW_CHANGED, listener);
   return () => window.removeEventListener(UNITY_WINDOW_CHANGED, listener);
 }

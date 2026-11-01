@@ -23,6 +23,7 @@ import path from "path";
 import { unityQueue } from "../jobs/queue.js";
 import {
   browserSession,
+  downloadsDir,
   BrowserNotRunningError,
   BrowserUrlError,
   type BrowserInputEvent,
@@ -30,6 +31,7 @@ import {
 import { requireCurrentProjectPath, ProjectNotOpenError, scanProjects } from "../projects/manager.js";
 import { queuePackageImport } from "../files/package-import.js";
 import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
+import { searchByName } from "../files/search.js";
 import { packMessage } from "../stream-pack.js";
 import {
   FsOpError,
@@ -286,6 +288,18 @@ browserRouter.get("/project-files", async (c) => {
     return c.json({ path: rel, entries: listProjectDir(root, rel) });
   } catch (e) {
     return c.json(pathError(e), e instanceof DownloadPathError ? 404 : 500);
+  }
+});
+
+/** 名前で探す（落としたもの、または project のプロジェクトの、path の下を全部。zip の中は見ない） */
+browserRouter.get("/files/search", async (c) => {
+  const project = c.req.query("project");
+  const root = project ? await projectRoot(project) : downloadsDir();
+  if (!root) return c.json({ error: "No such project", code: "project_not_found" }, 404);
+  try {
+    return c.json(await searchByName(root, c.req.query("path") ?? "", c.req.query("q") ?? ""));
+  } catch (e) {
+    return c.json(pathError(e), 400);
   }
 });
 

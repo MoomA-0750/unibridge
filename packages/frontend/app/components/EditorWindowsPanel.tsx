@@ -693,13 +693,18 @@ export function EditorWindowsPanel({
   // 1つの窓のタブ: 外から中身が変わった（Inspector の対象を合わせ直した等）ら撮り直す
   useEffect(() => {
     if (fixedWindowId === undefined) return;
-    return onUnityWindowChanged((id) => {
+    return onUnityWindowChanged((id, { retarget }) => {
       if (id !== fixedWindowId) return;
       // ★選択窓・メニューをこのタブの中に出している間は撮り直さない。押した直後の「中身が変わった」で
       //   元の窓の絵に戻り、◉ を押しても選択窓が一瞬で消えていた
       //   （開いた窓を撮り終える前に合図が来ることがあるので、戻り先が控えてあるかでも見る）
       const inline = () => returnToRef.current === id || (!!shotRef.current?.meta && shotRef.current.meta.id !== id);
-      if (inline()) return;
+      if (inline()) {
+        // ★ただし別の物を選んだ（対象を差し替えた）ら、選ぶ窓は閉じて戻る。前の物の欄を選ぶ窓が
+        //   出たままになり、ページを読み直すまで何をしても消えなかった
+        if (retarget) closeInlineRef.current();
+        return;
+      }
       void run("capture", async () => {
         if (inline()) return;
         const next = await captureSettled(id);
@@ -964,14 +969,25 @@ export function EditorWindowsPanel({
     void run("close", async () => {
       const meta = shotRef.current?.meta;
       if (!meta || fixedWindowId === undefined || meta.id === fixedWindowId) return;
-      await before?.(meta.id, meta.generation);
       returnToRef.current = null;
-      await closeEditorWindow(meta.id).catch(() => {});
+      try {
+        await before?.(meta.id, meta.generation);
+      } finally {
+        // ★先の処理（色を入れる）が失敗しても、選ぶ窓は閉じて戻る。戻れないと出たままになる
+        await closeEditorWindow(meta.id).catch(() => {});
+      }
       setWindows(await fetchEditorWindows());
       const back = await captureEditorWindow(fixedWindowId);
       setSelected({ id: fixedWindowId, generation: back.meta?.generation ?? "" });
       replaceShot(back);
     });
+
+  const closeInlineRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    // 上の「窓が変わった」の受け手から呼ぶので、そこより後で差し替える（受け手は呼ぶときに読むだけ）
+    // eslint-disable-next-line react-hooks/immutability
+    closeInlineRef.current = closeInline;
+  });
 
   /** 色を選ぶ窓に、画面で選んだ色を入れて閉じる（Unity が元の色の欄へ届ける） */
   const applyPickerColor = (rgba: string) =>
@@ -1108,7 +1124,8 @@ export function EditorWindowsPanel({
               <button
                 type="button"
                 className={styles.inspectorMinorButton}
-                disabled={busy !== null}
+                // ★押した結果を撮っている途中でも閉じられる（待たせると、閉じられないように見えた）
+                disabled={busy === "close"}
                 onClick={() => closeInline()}
               >
                 {t("common.close")}

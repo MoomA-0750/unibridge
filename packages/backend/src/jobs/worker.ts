@@ -85,6 +85,7 @@ const STRUCTURAL_EDIT_OPS: Record<StructuralEditJobData["op"], StructuralEditEnt
           ...(a.targetIds?.length ? ["-targetIds", a.targetIds.join("|")] : []),
           ...(a.parentId ? ["-parentId", a.parentId] : []),
           ...(a.parentMode ? ["-parentMode", a.parentMode] : []),
+          ...(a.siblingOf ? ["-siblingOf", a.siblingOf, "-place", a.place ?? "after"] : []),
           ...(a.newName ? ["-name", a.newName] : []),
           ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
         ],

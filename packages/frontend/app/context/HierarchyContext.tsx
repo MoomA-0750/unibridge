@@ -24,6 +24,7 @@ import {
   submitUndoJob,
   type UndoState,
   type GameObjectOpAction,
+  type GameObjectOpOptions,
   submitHierarchyDumpJob,
   submitCreateSceneJob,
   submitInspectorDumpJob,
@@ -1157,7 +1158,7 @@ function useHierarchyState() {
   /** ★続けて押したもの（Ctrl+D のあとすぐ Ctrl+Shift+N など）は、前のものが終わってから順に行う（捨てない） */
   const gameObjectOp = (
     action: GameObjectOpAction,
-    opts: { targetIds?: string[]; parentId?: string; parentMode?: "same" | "under" | "root"; newName?: string },
+    opts: GameObjectOpOptions,
     label: string,
   ): Promise<string[] | null> => {
     const next = gameObjectOpChainRef.current.then(() => gameObjectOpRef.current(action, opts, label));
@@ -1166,7 +1167,7 @@ function useHierarchyState() {
   };
   const gameObjectOpNow = async (
     action: GameObjectOpAction,
-    opts: { targetIds?: string[]; parentId?: string; parentMode?: "same" | "under" | "root"; newName?: string },
+    opts: GameObjectOpOptions,
     label: string,
   ): Promise<string[] | null> => {
     setAddNotice(null);

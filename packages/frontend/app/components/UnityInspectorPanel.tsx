@@ -108,7 +108,7 @@ export function UnityInspectorPanel() {
         //   Play 中の id で差して「見つかりません」になり、取り直したあと差し直して通っても
         //   エラーが出たままだった
         setError(null);
-        notifyUnityWindowChanged(windowId);
+        notifyUnityWindowChanged(windowId, { retarget: true });
       } catch (e) {
         if (alive) setError(e);
       }

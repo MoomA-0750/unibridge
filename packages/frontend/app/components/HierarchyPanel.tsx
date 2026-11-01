@@ -17,7 +17,7 @@ import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import { awaitJobDone } from "@/lib/jobs";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
-import { useAssetDropTarget } from "@/lib/asset-drag";
+import { startAssetDrag, useAssetDropTarget, type AssetDropZone, type DraggedAsset } from "@/lib/asset-drag";
 import { onUnityPing } from "@/lib/events";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
 import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
@@ -136,7 +136,10 @@ const TreeRow = memo(function TreeRow({
   onMenu,
   renaming,
   onRename,
+  onDragStart,
 }: {
+  /** 行をつかんだ（運び始めるかは動かしてから決まる。Unity と同じく親の付け替え・並べ替え） */
+  onDragStart: (e: React.PointerEvent, node: GameObjectNode) => void;
   /** 名前を変えている（F2・空の作成のあと） */
   renaming: boolean;
   /** 名前を決めた（null はやめた） */
@@ -171,9 +174,12 @@ const TreeRow = memo(function TreeRow({
         ref={rowRef}
         className={`${styles.hierarchyRow} ${selected ? styles.hierarchyRowSelected : ""}`}
         style={{ paddingLeft: depth * 16 }}
-        // Project からアセットを落とすと、この行の子として置く
+        // Project からアセットを落とすと、この行の子として置く。ほかの行を落とすと、
+        // 真ん中なら子へ、上・下の端ならこの行の前・後ろへ動かす（Unity と同じ）
         data-asset-drop=""
         data-asset-accept={HIERARCHY_DROP_ACCEPT}
+        data-asset-from="asset,gameobject"
+        data-asset-zones="gameobject"
         data-drop-node-id={node.id}
         onContextMenu={trigger.onContextMenu}
         onPointerDown={trigger.onPointerDown}
@@ -213,6 +219,9 @@ const TreeRow = memo(function TreeRow({
           tabIndex={tabbable ? 0 : -1}
           className={active ? styles.hierarchyName : styles.hierarchyNameInactive}
           title={node.components.join(", ")}
+          onPointerDown={(e) => {
+            if (!renaming) onDragStart(e, node);
+          }}
           onClick={(e) => {
             // 長押しでメニューを開いたあと、指を離したときの押下は選択として数えない
             if (trigger.consumedLongPress()) return;
@@ -259,6 +268,14 @@ function HierarchyRenameInput({ name, onDone }: { name: string; onDone: (name: s
     />
   );
 }
+
+/** 行から呼ぶ操作（行に渡す関数は変わらないものにし、中身だけを最新にする） */
+type RowActions = {
+  select: (n: GameObjectNode, mods: ClickMods) => void;
+  menu: (n: GameObjectNode, x: number, y: number) => void;
+  drag: (e: React.PointerEvent, n: GameObjectNode) => void;
+  move: (ids: string[], target: GameObjectNode | null, zone: AssetDropZone) => void;
+};
 
 /** GameObject のコピー・切り取り（パネルをまたいで残る） */
 let goClipboard: { op: "copy" | "cut"; ids: string[] } | null = null;
@@ -377,17 +394,6 @@ export function HierarchyPanel() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
-  // Project からアセットを落とす: 行なら子として、空いた所ならいちばん上に置く（Unity と同じ）
-  const dropRef = useAssetDropTarget<HTMLDivElement>((d, target) => {
-    const id = target.closest("[data-drop-node-id]")?.getAttribute("data-drop-node-id");
-    const parent = id ? findNode(roots ?? [], id) : null;
-    void (async () => {
-      for (const a of [d.asset, ...(d.asset.more ?? [])]) {
-        if (/\.(prefab|fbx|obj|blend|dae|3ds|dxf)$/i.test(a.name)) await addPrefabUnderSelected(a.path, parent);
-      }
-    })();
-  });
-
   const noScenes = scenesLoaded && scenes.length === 0;
 
   // ---------------------------------------------------------------------
@@ -689,33 +695,8 @@ export function HierarchyPanel() {
   }
   const twoFingerRef = useTwoFingerSelect("data-drop-node-id", ms.range);
   // 行に渡す関数は変わらないものにする（TreeRow の memo を効かせる）。中身は最新の値で動く
-  const rowActions = useRef({
-    select: (n: GameObjectNode, mods: ClickMods) => {
-      const was = ms.has(n.id);
-      if (!ms.click(n.id, mods) || mods.shift || !was) void selectNode(n);
-    },
-    menu: (n: GameObjectNode, x: number, y: number) => {
-      // Unity と同じく、右クリックした行を選んでからメニューを出す（選んでいる物の上ならそのまま）
-      if (!ms.has(n.id)) void selectNode(n);
-      setDeleteArmed(false);
-      setPopup({ kind: "row", x, y, nodeId: n.id });
-    },
-  });
-  useEffect(() => {
-    rowActions.current = {
-      select: (n, mods) => {
-        const was = ms.has(n.id);
-        if (!ms.click(n.id, mods) || mods.shift || !was) void selectNode(n);
-      },
-      menu: (n, x, y) => {
-        if (!ms.has(n.id)) void selectNode(n);
-        setDeleteArmed(false);
-        setPopup({ kind: "row", x, y, nodeId: n.id });
-      },
-    };
-  });
-  const onRowSelect = useCallback((n: GameObjectNode, mods: ClickMods) => rowActions.current.select(n, mods), []);
-  const onRowMenu = useCallback((n: GameObjectNode, x: number, y: number) => rowActions.current.menu(n, x, y), []);
+  // 中身は下（使う関数がそろってから）で毎回差し替える
+  const rowActions = useRef<RowActions>({ select: () => {}, menu: () => {}, drag: () => {}, move: () => {} });
   const onRowToggleActive = useCallback((n: GameObjectNode) => void toggleActive(n), [toggleActive]);
   const nodeOf = (id: string) => findInTree(roots ?? [], id);
   /** 右クリック・長押しした物が選択に入っていればまとめて、でなければその物だけ */
@@ -767,6 +748,67 @@ export function HierarchyPanel() {
       );
     }
   };
+  const makeRowActions = (): RowActions => ({
+    select: (n: GameObjectNode, mods: ClickMods) => {
+      const was = ms.has(n.id);
+      if (!ms.click(n.id, mods) || mods.shift || !was) void selectNode(n);
+    },
+    menu: (n: GameObjectNode, x: number, y: number) => {
+      // Unity と同じく、右クリックした行を選んでからメニューを出す（選んでいる物の上ならそのまま）
+      if (!ms.has(n.id)) void selectNode(n);
+      setDeleteArmed(false);
+      setPopup({ kind: "row", x, y, nodeId: n.id });
+    },
+    /** 行をつかんだ。選んでいる物の上ならまとめて運ぶ（Unity と同じ） */
+    drag: (e: React.PointerEvent, n: GameObjectNode) => {
+      const list = targetsOf(n);
+      const [first, ...rest] = list.map((x): DraggedAsset => ({ path: x.id, name: x.name, from: "gameobject" }));
+      startAssetDrag(e, first ? { ...first, more: rest } : null);
+    },
+    /**
+     * 運んできた行を動かす。target が null なら（空いた所）シーンのいちばん上へ。
+     * zone が in なら target の子へ、before・after なら target の前・後ろへ
+     */
+    move: (ids: string[], target: GameObjectNode | null, zone: AssetDropZone) => {
+      const nodes = ids.map(nodeOf).filter((x): x is GameObjectNode => x !== null);
+      if (nodes.length === 0) return;
+      if (target) {
+        // 自分自身の上・自分の子の中へは動かせない（Unity も断る）。何もしない
+        const chain = pathTo(roots ?? [], target.id) ?? [];
+        if (chain.some((a) => ids.includes(a.id))) return;
+      }
+      const label = labelFor("move", nodes);
+      if (!target) void gameObjectOp("move", { targetIds: ids, parentId: "" }, label);
+      else if (zone === "in") void gameObjectOp("move", { targetIds: ids, parentId: target.id }, label);
+      else void gameObjectOp("move", { targetIds: ids, siblingOf: target.id, place: zone }, label);
+    },
+  });
+  useEffect(() => {
+    rowActions.current = makeRowActions();
+  });
+  const onRowSelect = useCallback((n: GameObjectNode, mods: ClickMods) => rowActions.current.select(n, mods), []);
+  const onRowMenu = useCallback((n: GameObjectNode, x: number, y: number) => rowActions.current.menu(n, x, y), []);
+  const onRowDragStart = useCallback((e: React.PointerEvent, n: GameObjectNode) => rowActions.current.drag(e, n), []);
+  // Project からアセットを落とす: 行なら子として、空いた所ならいちばん上に置く（Unity と同じ）
+  const dropRef = useAssetDropTarget<HTMLDivElement>((d, target) => {
+    const id = target.closest("[data-drop-node-id]")?.getAttribute("data-drop-node-id");
+    const parent = id ? findNode(roots ?? [], id) : null;
+    // 行を運んできた: 親の付け替え・並べ替え（空いた所ならいちばん上へ）
+    if (d.asset.from === "gameobject") {
+      rowActions.current.move(
+        [d.asset, ...(d.asset.more ?? [])].map((a) => a.path),
+        parent,
+        d.zone,
+      );
+      return;
+    }
+    void (async () => {
+      for (const a of [d.asset, ...(d.asset.more ?? [])]) {
+        if (/\.(prefab|fbx|obj|blend|dae|3ds|dxf)$/i.test(a.name)) await addPrefabUnderSelected(a.path, parent);
+      }
+    })();
+  });
+
   const handleShortcut = (id: ShortcutId): boolean => {
     const targets = currentTargets();
     const sel = selectedNode;
@@ -858,6 +900,7 @@ export function HierarchyPanel() {
       }}
       data-asset-drop=""
       data-asset-accept={HIERARCHY_DROP_ACCEPT}
+      data-asset-from="asset,gameobject"
     >
       {/* Unity の Hierarchy と同じ: 「＋」と検索欄だけ */}
       <div className={styles.hierarchyToolbar}>
@@ -969,6 +1012,7 @@ export function HierarchyPanel() {
               renaming={renamingId === row.node.id}
               onRename={onRowRename}
               onMenu={onRowMenu}
+              onDragStart={onRowDragStart}
             />
           ))}
         </ul>
