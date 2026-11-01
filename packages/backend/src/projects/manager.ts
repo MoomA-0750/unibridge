@@ -286,6 +286,33 @@ export function setCurrentProject(id: string): Project {
  * 現在のプロジェクトパスを返す。
  * 未選択の場合は Error を throw する（各ルートで 409 を返す用途）。
  */
+/**
+ * プロジェクトを切り替えている途中（前の常駐を保存して止めている間）なら、終わるまで待つ。
+ *
+ * ★切り替えは「前の常駐を止める → 今のプロジェクトを替える」の順で、止めるのに数秒かかる。その間に
+ *   始まった仕事（前のページが頼んだ撮影など）は、まだ前のプロジェクトを今のものと読み、止めた直後に
+ *   前のプロジェクトの常駐を起こしていた（salt に移った直後に chiffon の常駐を 25 秒かけて起こし、
+ *   次の仕事で止めた）。Unity を使う仕事は、切り替えが済んでから今のプロジェクトを読む
+ */
+let switching: Promise<void> | null = null;
+
+export async function projectSwitchSettled(): Promise<void> {
+  while (switching) await switching;
+}
+
+/** 切り替えを始める。返した関数を呼ぶと終わる（失敗しても必ず呼ぶ） */
+export function beginProjectSwitch(): () => void {
+  let end!: () => void;
+  const done = new Promise<void>((resolve) => (end = resolve));
+  const previous = switching;
+  switching = (previous ?? Promise.resolve()).then(() => done);
+  const mine = switching;
+  return () => {
+    end();
+    if (switching === mine) switching = null;
+  };
+}
+
 export function requireCurrentProjectPath(): string {
   const p = getCurrentProject();
   if (!p) {

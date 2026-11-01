@@ -6,7 +6,7 @@ import { StringDecoder } from "string_decoder";
 import { config } from "../config.js";
 import { wrapForHiddenDesktop } from "./windows-hidden.js";
 import { reportLog, type OnLog } from "../logs/bus.js";
-import { requireCurrentProjectPath } from "../projects/manager.js";
+import { projectSwitchSettled, requireCurrentProjectPath } from "../projects/manager.js";
 import { describeSyncResult, readScriptStates, syncEditorScripts } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
 import { extractUnityLogExcerpt } from "./log.js";
@@ -213,6 +213,7 @@ export async function runUnityJob(
   options: UnityJobOptions,
   onLog?: OnLog
 ): Promise<UnityRunResult> {
+  await projectSwitchSettled();
   const projectPath = requireCurrentProjectPath();
 
   requireEditorScript(projectPath, options.executeMethod);

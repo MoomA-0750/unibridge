@@ -12,6 +12,7 @@ import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
 import { snapshotBeforeGuiLaunch } from "./gui-writes.js";
 import { EDITOR_SCRIPTS, destPath, editorScriptWrites } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
+import { getCurrentProject } from "../projects/manager.js";
 import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
 
 // ---------------------------------------------------------------------------
@@ -1228,6 +1229,10 @@ async function ensureDaemon(
       return daemon;
     }
   }
+
+  // ★今のプロジェクトでなければ起こさない。切り替える直前に始まった仕事が、止めたばかりの
+  //   前のプロジェクトの常駐を起こしていた（起動に 25 秒かけ、次の仕事ですぐ止めた）
+  if (getCurrentProject()?.path !== projectPath) throw new CodedError("project_switched");
 
   starting = (async () => {
     const adopted = await adoptPersisted(projectPath, toolsStamp, wantedMode());

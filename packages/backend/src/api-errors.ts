@@ -20,6 +20,7 @@ export type ApiErrorCode =
   | "assistant_busy"
   | "project_not_found"
   | "project_not_open"
+  | "project_switched"
   | "not_a_git_repo"
   | "already_git_repo"
   | "outer_repo_tracks_project"
@@ -226,6 +227,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   assistant_busy: "Claude is still answering. Wait for it to finish, or stop it",
   project_not_found: "Project not found",
   project_not_open: "The project is not open",
+  project_switched: "Another project was opened while this was waiting",
   not_a_git_repo: "Not a git repository",
   already_git_repo: "{path} is already under git",
   outer_repo_tracks_project:

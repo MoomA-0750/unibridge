@@ -11,6 +11,7 @@ import {
   getCurrentProject,
   setCurrentProject,
   cloneProject,
+  beginProjectSwitch,
 } from "../projects/manager.js";
 import { createProject } from "../projects/create.js";
 import { readProjectMeta } from "../projects/meta.js";
@@ -64,12 +65,18 @@ projectsRouter.put(
       // 画面から「Unityを閉じる」を無くした（＝常駐は自動終了に任せる）以上、
       // 「別のプロジェクトを選んだ」という明確な合図はここで拾う。
       const previous = getCurrentProject();
-      if (previous && previous.id !== id) {
-        // 未保存のシーンは保存してから止める（黙って消えていた）
-        await stopUnityDaemonSaving("別のプロジェクトが選ばれたため");
+      // 止めている間に始まった仕事が前のプロジェクトの常駐を起こさないよう、替え終わるまで待たせる
+      const endSwitch = beginProjectSwitch();
+      let project;
+      try {
+        if (previous && previous.id !== id) {
+          // 未保存のシーンは保存してから止める（黙って消えていた）
+          await stopUnityDaemonSaving("別のプロジェクトが選ばれたため");
+        }
+        project = setCurrentProject(id);
+      } finally {
+        endSwitch();
       }
-
-      const project = setCurrentProject(id);
 
       // ここではUnityを起動しない。管理画面（プロジェクト選択・ファイル・VPM・Git）の
       // 操作はどれも常駐Unityを落とすため（git pull・チェックアウト・ファイル書き換え・

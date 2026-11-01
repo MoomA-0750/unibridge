@@ -347,6 +347,7 @@ export const en: Record<keyof typeof ja, string> = {
   "error.assistant_busy": "Claude is still answering. Wait for it to finish, or stop it",
   "error.project_not_found": "Project not found",
   "error.project_not_open": "The project is not open",
+  "error.project_switched": "Another project was opened while this was waiting, so it was cancelled",
   "error.not_a_git_repo": "Not a git repository",
   "error.already_git_repo": "{path} is already under git",
   "error.outer_repo_tracks_project":

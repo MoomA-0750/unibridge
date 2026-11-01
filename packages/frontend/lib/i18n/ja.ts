@@ -364,6 +364,7 @@ export const ja = {
   "error.assistant_busy": "Claude がまだ返事をしています。終わるまで待つか、止めてください",
   "error.project_not_found": "プロジェクトが見つかりません",
   "error.project_not_open": "プロジェクトが開かれていません",
+  "error.project_switched": "待っている間に別のプロジェクトが開かれたため、取りやめました",
   "error.not_a_git_repo": "git リポジトリではありません",
   "error.already_git_repo": "{path} はすでにGit管理下です",
   "error.outer_repo_tracks_project":
