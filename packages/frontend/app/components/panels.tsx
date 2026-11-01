@@ -1,31 +1,35 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePanelHost } from "../context/PanelHostContext";
-import { DownloadsPanel } from "./DownloadsPanel";
-import { BrowserPanel } from "./BrowserPanel";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
-import { VpmPanel } from "./VpmPanel";
-import { GitPanel } from "./GitPanel";
 import { GamePanel } from "./GamePanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { HierarchyPanel } from "./HierarchyPanel";
 import { InspectorPanel } from "./InspectorPanel";
 import { MenusPanel } from "./MenusPanel";
-import { ToolAdaptersPanel } from "./ToolAdaptersPanel";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
-import { UploadPanel } from "./UploadPanel";
-import { HistoryPanel } from "./HistoryPanel";
-import { SettingsPanel } from "./SettingsPanel";
-import { LogPanel } from "./LogPanel";
-import { AssistantPanel } from "./AssistantPanel";
 import { UnityInspectorPanel } from "./UnityInspectorPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
+
+// ★開くまで要らないパネルは、開いたときに読む（最初のページに全部のパネルの中身が入っていた）。
+//   Hierarchy・Inspector・Scene・Game・Project・ファイルは開いた直後から要るので、そのまま
+const DownloadsPanel = dynamic(() => import("./DownloadsPanel").then((m) => m.DownloadsPanel), { ssr: false });
+const BrowserPanel = dynamic(() => import("./BrowserPanel").then((m) => m.BrowserPanel), { ssr: false });
+const VpmPanel = dynamic(() => import("./VpmPanel").then((m) => m.VpmPanel), { ssr: false });
+const GitPanel = dynamic(() => import("./GitPanel").then((m) => m.GitPanel), { ssr: false });
+const ToolAdaptersPanel = dynamic(() => import("./ToolAdaptersPanel").then((m) => m.ToolAdaptersPanel), { ssr: false });
+const UploadPanel = dynamic(() => import("./UploadPanel").then((m) => m.UploadPanel), { ssr: false });
+const HistoryPanel = dynamic(() => import("./HistoryPanel").then((m) => m.HistoryPanel), { ssr: false });
+const SettingsPanel = dynamic(() => import("./SettingsPanel").then((m) => m.SettingsPanel), { ssr: false });
+const LogPanel = dynamic(() => import("./LogPanel").then((m) => m.LogPanel), { ssr: false });
+const AssistantPanel = dynamic(() => import("./AssistantPanel").then((m) => m.AssistantPanel), { ssr: false });
 
 // ---------------------------------------------------------------------------
 // パネルの種類と、それぞれの中身。
