@@ -5536,16 +5536,30 @@ public static partial class UnibridgeTools
             if (!sc.IsValid() || !sc.isLoaded || !IsProjectScene(sc)) continue;
             seen.Add(sc.handle);
             long sig = SceneChangeSignature(sc);
-            if (sceneChangeSignatures.TryGetValue(sc.handle, out long before) && before != sig && !sc.isDirty)
+            bool known = sceneChangeSignatures.TryGetValue(sc.handle, out long before);
+            if (known && before != sig && !sc.isDirty)
             {
-                EditorSceneManager.MarkSceneDirty(sc);
-                Debug.Log($"[UnibridgeDaemon] {sc.name} が書き換わったので、未保存の印を立てました: {DescribeSceneChanges(sc)}");
+                string real = RealSceneChanges(sc, out string countOnly);
+                if (real != null)
+                {
+                    EditorSceneManager.MarkSceneDirty(sc);
+                    Debug.Log($"[UnibridgeDaemon] {sc.name} が書き換わったので、未保存の印を立てました: {real}");
+                }
+                else if (countOnly != null && sceneCountOnlyLogged.Add(sc.handle))
+                {
+                    Debug.Log($"[UnibridgeDaemon] {sc.name} は変更回数だけが増え、中身は保存した時と同じなので印を立てません: {countOnly}");
+                }
             }
+            // 初めて見たシーン（開いた直後）は、今の中身を「保存した時」とみなす
+            if (!known) RememberSceneContents(sc);
             sceneChangeSignatures[sc.handle] = sig;
             sceneChangeCounts[sc.handle] = SceneChangeCounts(sc);
         }
         foreach (int h in sceneChangeSignatures.Keys.Where(h => !seen.Contains(h)).ToList())
+        {
             sceneChangeSignatures.Remove(h);
+            sceneContentHashes.Remove(h);
+        }
     }
 
     /// <summary>
@@ -5608,11 +5622,89 @@ public static partial class UnibridgeTools
         return changed.Count == 0 ? "(物ごとの差は無し)" : string.Join(", ", changed);
     }
 
+    /// <summary>
+    /// シーンごとの「保存した時の中身」（物の instanceID → 直列化した中身の hash）。
+    ///
+    /// ★変更回数（GetDirtyCount）は、中身が変わらなくても増えることがある。ParentConstraint・
+    ///   RotationConstraint は保存の直後に増え、何も変えていないのに「*」が付いた（本人の指摘。
+    ///   loli-gleipnir のスカートと襟の Constraint）。回数が増えた物だけ中身を読み、保存した時と
+    ///   比べて違うときだけ印を立てる
+    /// </summary>
+    private static readonly Dictionary<int, Dictionary<int, int>> sceneContentHashes = new Dictionary<int, Dictionary<int, int>>();
+
+    /// <summary>「回数だけ増えた」を記録に出したシーン（保存するまで1回だけ出す）</summary>
+    private static readonly HashSet<int> sceneCountOnlyLogged = new HashSet<int>();
+
+    private static int ContentHash(UnityEngine.Object o)
+    {
+        try { return EditorJsonUtility.ToJson(o).GetHashCode(); }
+        catch { return 0; }
+    }
+
+    private static void RememberSceneContents(UnityEngine.SceneManagement.Scene scene)
+    {
+        var started = DateTime.UtcNow;
+        var hashes = new Dictionary<int, int>();
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            {
+                GameObject go = t.gameObject;
+                if ((go.hideFlags & HideFlags.DontSaveInEditor) != 0) continue;
+                hashes[go.GetInstanceID()] = ContentHash(go);
+                foreach (Component c in go.GetComponents<Component>())
+                    if (c != null) hashes[c.GetInstanceID()] = ContentHash(c);
+            }
+        }
+        sceneContentHashes[scene.handle] = hashes;
+        sceneCountOnlyLogged.Remove(scene.handle);
+        Debug.Log($"[UnibridgeDaemon] {scene.name} の中身を控えました（{hashes.Count} 件、{(int)(DateTime.UtcNow - started).TotalMilliseconds}ms）");
+    }
+
+    /// <summary>
+    /// 前回の見直しから変更回数が増えた物のうち、中身が保存した時と違うもの（最大10件）。無ければ null。
+    /// 回数だけ増えて中身が同じだった物は countOnly に並べる
+    /// </summary>
+    private static string RealSceneChanges(UnityEngine.SceneManagement.Scene scene, out string countOnly)
+    {
+        countOnly = null;
+        if (!sceneChangeCounts.TryGetValue(scene.handle, out var before)
+            || !sceneContentHashes.TryGetValue(scene.handle, out var saved))
+            return DescribeSceneChanges(scene);
+        var now = SceneChangeCounts(scene);
+        var real = new List<string>();
+        var same = new List<string>();
+        foreach (var kv in now)
+        {
+            if (before.TryGetValue(kv.Key, out int b) && b == kv.Value) continue;
+            var obj = EditorUtility.InstanceIDToObject(kv.Key);
+            string label = obj is Component comp ? $"{comp.gameObject.name}/{comp.GetType().Name}"
+                         : obj != null ? $"{obj.name}/GameObject" : kv.Key.ToString();
+            if (!saved.TryGetValue(kv.Key, out int h)) real.Add(label + "(増えた)");
+            else if (obj == null || ContentHash(obj) != h) real.Add(label);
+            else if (same.Count < 10) same.Add(label);
+            if (real.Count >= 10) break;
+        }
+        int removed = saved.Keys.Count(k => !now.ContainsKey(k));
+        if (removed > 0) real.Add($"消えた {removed} 件");
+        if (same.Count > 0) countOnly = string.Join(", ", same);
+        return real.Count == 0 ? null : string.Join(", ", real);
+    }
+
     private static void ResetSceneChangeSignature(UnityEngine.SceneManagement.Scene scene)
     {
+        try { RememberSceneContents(scene); } catch { }
         try { sceneChangeCounts[scene.handle] = SceneChangeCounts(scene); } catch { }
         try { sceneChangeSignatures[scene.handle] = SceneChangeSignature(scene); }
         catch { /* 保存そのものは止めない */ }
+        // ★外から見える未保存の一覧も、その場で直す。2秒おきの見直しを待つと、保存した直後の
+        //   問い合わせに古い「未保存」が返り、画面の「*」が一度消えてまた付いた
+        try
+        {
+            daemonDirtyScenesFlag = CollectDirtyScenes();
+            daemonDirtyScenePathsFlag = CollectDirtyScenePaths();
+        }
+        catch { }
     }
 
     private static long SceneChangeSignature(UnityEngine.SceneManagement.Scene scene)
