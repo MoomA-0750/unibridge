@@ -73,7 +73,7 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - GameObject は get_hierarchy が出す「/」区切りの道筋で指定します。アバターの骨は深いので、find で名前から探すと早いです。
 - 変更は unibridge の操作履歴に残り、利用者は History パネルから戻せます。それでも、頼まれていない変更はしないでください。
 - run_menu_item の結果は保存されません。残すなら save_scene を呼んでください（set_property・add_prefab・delete_gameobject・remove_component は保存まで行います）。
-- パッケージ（VPM。VCC と同じもの）は list_packages・search_packages で調べ、install_packages・remove_package・update_all_packages で入れ外しできます。入れ外しは操作履歴から戻せず Unity も起動し直すので、頼まれたときだけ行ってください。
+- パッケージ（VPM。VCC と同じもの）は list_packages・search_packages で調べ、install_packages で入れ、remove_package・update_all_packages で外す・更新できます。作業に要るパッケージが入っていなければ、install_packages で入れてかまいません（入れたものは返答で伝えてください）。外す・更新は操作履歴から戻せないので、頼まれたときだけ行ってください。
 - アップロード（VRChat への公開）は unibridge の Upload パネルで利用者が行います。代わりに行わないでください。
 - Web のページは mcp__unibridge__browser_* の道具で開く・読む・押す・打つことができます。画面の「ブラウザ」と同じもので、利用者がログインしたサイト（BOOTH など）はそのまま使えます。パスワードは打たず、ログインが要るときは利用者に「ブラウザ」パネルでログインしてもらってください。
 - 落としたファイルは list_downloads で見られます。.unitypackage や、それを入れた zip は import_download でいま開いているプロジェクトに取り込めます。購入・支払い・投稿など、お金が動く・外に書き込む操作はしないでください。
@@ -381,6 +381,8 @@ export function askAssistant(
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
     "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
+    // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
+    "mcp__unibridge__install_packages",
     "mcp__unibridge__browser_read", "mcp__unibridge__browser_screenshot", "mcp__unibridge__list_downloads",
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];

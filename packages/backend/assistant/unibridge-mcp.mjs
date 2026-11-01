@@ -554,7 +554,8 @@ const tools = [
 
   // ---------------------------------------------------------------------------
   // パッケージ（VPM。画面の「パッケージ」と同じく vrc-get を通す。リポジトリは VCC・ALCOM と共有）
-  // ★入れる・外す・更新は操作履歴に載らず戻せない。Unity も起動し直す。読む道具だけ聞かずに使わせる
+  // ★入れる・外す・更新は操作履歴に載らず戻せない。Unity も起動し直す。
+//   入れるのは新しいプロジェクトでまず要る作業なので、作業に要れば Claude の判断で入れてよい。外す・更新は頼まれたときだけ
   // ---------------------------------------------------------------------------
   {
     name: "list_packages",
@@ -611,8 +612,9 @@ const tools = [
   {
     name: "install_packages",
     description:
-      "Install VPM packages (with their dependencies) into the open project via vrc-get. NOT undoable from History, and Unity restarts. " +
-      "Only when the user asked for it. Give `version` only when installing a single package at a specific version.",
+      "Install VPM packages (with their dependencies) into the open project via vrc-get. Unity restarts, and it is not undoable from History. " +
+      "Use it when the task needs a package that is not installed (e.g. setting up a new project), and tell the user what was installed. " +
+      "Give `version` only when installing a single package at a specific version.",
     inputSchema: {
       type: "object",
       properties: {
