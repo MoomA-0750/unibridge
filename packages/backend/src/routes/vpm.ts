@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { Hono } from "hono";
 import { apiError } from "../api-errors.js";
 import { streamSSEUnbuffered } from "./sse.js";
@@ -317,6 +319,42 @@ vpmRouter.get("/installed", (c) => {
 // 単純なバージョン比較なので、同じ画面に別物の数字が出るだけだった。
 // vrc-getが無い時は数字を作らず、`vrcgetMissing` だけを返して導入を促す
 // ---------------------------------------------------------------------------
+/**
+ * `vrc-get outdated` の結果を、入っているもの（manifest）とレジストリのキャッシュが
+ * 変わるまで使い回す。**開くたびに vrc-get を起動していた**（tofu で約0.3秒）。
+ * 入れる・外す・更新・キャッシュの更新はどれもどちらかのファイルを書き換えるので、
+ * その後は必ず読み直す
+ */
+let outdatedCache: { key: string; value: Promise<Awaited<ReturnType<typeof vrcgetOutdated>>> } | null = null;
+
+async function outdatedKey(projectPath: string): Promise<string> {
+  const files = [
+    path.join(projectPath, "Packages", "vpm-manifest.json"),
+    path.join(projectPath, "Packages", "manifest.json"),
+    ...allRegistries().map((r) => r.localPath).filter((p): p is string => !!p),
+  ];
+  const parts = await Promise.all(
+    files.map(async (f) => {
+      const st = await fs.promises.stat(f).catch(() => null);
+      return `${f}:${st ? `${st.mtimeMs}:${st.size}` : "-"}`;
+    }),
+  );
+  return `${projectPath}|${parts.join("|")}`;
+}
+
+async function cachedOutdated(projectPath: string): Promise<Awaited<ReturnType<typeof vrcgetOutdated>>> {
+  const key = await outdatedKey(projectPath);
+  if (outdatedCache?.key === key) return outdatedCache.value;
+  const value = vrcgetOutdated(projectPath);
+  const entry = { key, value };
+  outdatedCache = entry;
+  // 失敗は持たない（次に頼まれたらもう一度走らせる）
+  value.catch(() => {
+    if (outdatedCache === entry) outdatedCache = null;
+  });
+  return value;
+}
+
 vpmRouter.get("/status", async (c) => {
   const projectPath = requireCurrentProjectPath();
 
@@ -330,7 +368,7 @@ vpmRouter.get("/status", async (c) => {
   // ここで握り潰すと「更新0件」という嘘を返す(Phase 0で実際に発生したバグ)ため、
   // 失敗したらそのままthrowしてonErrorハンドラでエラーとして返す
   const [{ entries: outdated, unresolved }, installed] = await Promise.all([
-    vrcgetOutdated(projectPath),
+    cachedOutdated(projectPath),
     installedPackages(projectPath),
   ]);
 

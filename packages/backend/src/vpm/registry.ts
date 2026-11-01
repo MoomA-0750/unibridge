@@ -241,6 +241,8 @@ export async function removeRegistry(
 type CacheEntry = { data: VpmRegistry; fetchedAt: number; from: "cache" | "network" };
 const cache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 分
+/** ALCOM・vrc-get のキャッシュファイルを読んだ結果（ファイルの更新時刻と大きさが同じ間は使う） */
+const fileCache = new Map<string, { mtimeMs: number; size: number; data: VpmRegistry }>();
 
 export async function fetchRegistry(
   url: string,
@@ -266,10 +268,18 @@ export async function fetchRegistryDetailed(
   // displayName等が一切引けなくなる（実機で発見したバグ）
   if (localPath && fs.existsSync(localPath)) {
     try {
-      const raw = JSON.parse(fs.readFileSync(localPath, "utf-8")) as
+      // ★ファイルが変わっていなければ、前に読んだものを使う（要求のたびに数MBになりうる
+      //   JSON を同期で読んで解析していた）。vrc-get が更新すれば更新時刻が変わる
+      const st = await fs.promises.stat(localPath);
+      const seen = fileCache.get(localPath);
+      if (seen && seen.mtimeMs === st.mtimeMs && seen.size === st.size) {
+        return { data: seen.data, from: "cache" };
+      }
+      const raw = JSON.parse(await fs.promises.readFile(localPath, "utf-8")) as
         | VpmRegistry
         | { repo: VpmRegistry };
       const data = "repo" in raw ? raw.repo : raw;
+      fileCache.set(localPath, { mtimeMs: st.mtimeMs, size: st.size, data });
       // インメモリキャッシュにも乗せておく
       cache.set(url, { data, fetchedAt: Date.now(), from: "cache" });
       return { data, from: "cache" };
