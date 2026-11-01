@@ -7,6 +7,7 @@
 // そのまま読むと文字化けするので、印が無ければ Shift_JIS として読む
 // =============================================================================
 
+import { listUnityPackage, listUnityPackagesInZip, type PackageItem } from "../files/unitypackage.js";
 import { finishTask, startTask, type LocalTask } from "../tasks/registry.js";
 import fs from "fs";
 import path from "path";
@@ -282,4 +283,64 @@ export async function removeDownload(rel: string): Promise<void> {
   } catch {
     await fs.promises.rm(abs, { recursive: true, force: true });
   }
+}
+
+// ---------------------------------------------------------------------------
+// .unitypackage の中を、取り出さずに見る（`a.unitypackage!/Assets/...`、zip の中の
+// `a.zip!/b.unitypackage!/Assets/...` も）。中身は取り込みの画面と同じ読み方（`files/unitypackage.ts`）。
+// 大きな包みは読むのに数秒かかるので、ファイルの更新時刻と大きさが同じ間は読んだ結果を使う
+// ---------------------------------------------------------------------------
+
+const packageCache = new Map<string, { key: string; items: PackageItem[] }>();
+
+async function packageItems(pkgRel: string): Promise<PackageItem[]> {
+  const zipAt = pkgRel.toLowerCase().indexOf(".zip!/");
+  const fileRel = zipAt < 0 ? pkgRel : pkgRel.slice(0, zipAt + 4);
+  const abs = resolveDownload(fileRel);
+  const st = await fs.promises.stat(abs);
+  const key = `${st.mtimeMs}:${st.size}`;
+  const seen = packageCache.get(pkgRel);
+  if (seen?.key === key) return seen.items;
+  let items: PackageItem[];
+  if (zipAt < 0) {
+    items = await listUnityPackage(abs);
+  } else {
+    // zip の中の包み。名前（zip の中の道筋の最後）で探す
+    const innerName = path.posix.basename(pkgRel.slice(zipAt + 6));
+    const found = (await listUnityPackagesInZip(abs)).find((p) => p.name === innerName);
+    if (!found) throw new DownloadPathError(pkgRel);
+    items = found.items;
+  }
+  packageCache.set(pkgRel, { key, items });
+  return items;
+}
+
+/** .unitypackage の中の、inner（`Assets/中/の` のような前置き）の直下を並べる */
+export async function listUnityPackageDir(pkgRel: string, inner: string): Promise<DownloadEntry[]> {
+  const items = await packageItems(pkgRel);
+  const prefix = inner.replace(/^\/+|\/+$/g, "");
+  const base = prefix ? prefix + "/" : "";
+  const seen = new Map<string, DownloadEntry>();
+  for (const it of items) {
+    if (!it.path.startsWith(base)) continue;
+    const rest = it.path.slice(base.length);
+    if (!rest) continue;
+    const [head, ...tail] = rest.split("/");
+    const isDir = tail.length > 0 || it.folder;
+    const prev = seen.get(head);
+    // フォルダの項目が後から来ることがある（中のファイルが先）。フォルダとして扱う
+    if (prev && (prev.type === "directory" || !isDir)) continue;
+    seen.set(head, {
+      name: head,
+      type: isDir ? "directory" : "file",
+      path: `${pkgRel}!/${base}${head}`,
+      ext: isDir ? null : extOf(head),
+      size: isDir ? null : it.size,
+      // 包みの中には日時が無い。包みのものを使う
+      lastModified: new Date(0).toISOString(),
+    });
+  }
+  return [...seen.values()].sort((a, b) =>
+    a.type === b.type ? a.name.localeCompare(b.name) : a.type === "directory" ? -1 : 1,
+  );
 }

@@ -42,6 +42,7 @@ import { clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.j
 import {
   DownloadPathError,
   extractZip,
+  listUnityPackageDir,
   listDownloadDir,
   listProjectDir,
   listZip,
@@ -240,6 +241,12 @@ function pathError(e: unknown) {
 browserRouter.get("/files", async (c) => {
   const rel = c.req.query("path") ?? "";
   try {
+    // .unitypackage の中（zip の中の包みも）は包みとして読む。zip の中だけなら zip として
+    const pkgAt = rel.toLowerCase().lastIndexOf(".unitypackage!/");
+    if (pkgAt >= 0) {
+      const entries = await listUnityPackageDir(rel.slice(0, pkgAt + 13), rel.slice(pkgAt + 15));
+      return c.json({ path: rel, entries });
+    }
     const z = splitZip(rel);
     const entries = z ? await listZip(z.zip, z.inner) : listDownloadDir(rel);
     return c.json({ path: rel, entries });

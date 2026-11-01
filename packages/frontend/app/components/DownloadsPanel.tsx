@@ -50,23 +50,27 @@ function formatSize(n: number | null): string {
 
 const isZip = (e: FileEntry) => e.type === "file" && /\.zip$/i.test(e.name);
 const isPackage = (e: FileEntry) => e.type === "file" && /\.unitypackage$/i.test(e.name);
+/** 中を見られる書庫（zip と .unitypackage。どちらも取り出さずに読む） */
+const isArchive = (e: FileEntry) => isZip(e) || isPackage(e);
 
-/** `a/b.zip!/c/d` → 区切りの一覧（パンくず） */
+/**
+ * `a/b.zip!/c/d` → 区切りの一覧（パンくず）。
+ * zip の中の .unitypackage にも入れるので、`a.zip!/b.unitypackage!/Assets/x` のように重なる
+ */
 function crumbsOf(path: string): { label: string; path: string }[] {
   const out: { label: string; path: string }[] = [];
-  const [outer, inner] = path.split("!/");
-  let acc = "";
-  for (const part of outer.split("/").filter(Boolean)) {
-    acc = acc ? `${acc}/${part}` : part;
-    out.push({ label: part, path: /\.zip$/i.test(part) && inner !== undefined ? `${acc}!/` : acc });
-  }
-  if (inner !== undefined) {
-    let accIn = "";
-    for (const part of inner.split("/").filter(Boolean)) {
-      accIn = accIn ? `${accIn}/${part}` : part;
-      out.push({ label: part, path: `${outer}!/${accIn}` });
+  const segments = path.split("!/");
+  let prefix = "";
+  segments.forEach((seg, i) => {
+    let acc = "";
+    for (const part of seg.split("/").filter(Boolean)) {
+      acc = acc ? `${acc}/${part}` : part;
+      // 中に入っている書庫（zip・.unitypackage）は、押すとその中の一番上へ
+      const entered = i < segments.length - 1 && acc === seg.replace(/\/+$/, "");
+      out.push({ label: part, path: `${prefix}${acc}${entered ? "!/" : ""}` });
     }
-  }
+    prefix += `${seg}!/`;
+  });
   return out;
 }
 
@@ -208,7 +212,10 @@ export function DownloadsPanel({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<FileEntry[] | null>(null);
   const inZip = root === DOWNLOADS && path.includes("!/");
-  const zipPath = inZip ? path.split("!/")[0] : null;
+  // 一番外が zip のときだけ展開できる（.unitypackage は取り込むもの）
+  const zipPath = inZip && /\.zip$/i.test(path.split("!/")[0]) ? path.split("!/")[0] : null;
+  /** .unitypackage の中を見ている */
+  const inPackage = inZip && /\.unitypackage!\//i.test(path);
 
   useEffect(() => {
     fetchProjects()
@@ -296,7 +303,8 @@ export function DownloadsPanel({
   const open = (e: FileEntry) => {
     setSelected(e.path);
     if (e.type === "directory") go(root, e.path);
-    else if (isZip(e) && root === DOWNLOADS && !inZip) go(root, `${e.path}!/`);
+    // zip の中の .unitypackage にも入れる（.unitypackage の中にはもう書庫は無い）
+    else if (isArchive(e) && root === DOWNLOADS && !inPackage) go(root, `${e.path}!/`);
   };
 
   const run = async (key: string, work: () => Promise<string | null>) => {
@@ -721,7 +729,7 @@ export function DownloadsPanel({
           </button>
         )}
       </div>
-      {inZip && <p className={styles.muted}>{t("downloads.in_zip")}</p>}
+      {inZip && <p className={styles.muted}>{t(inPackage ? "downloads.in_package" : "downloads.in_zip")}</p>}
       {error !== null && <ErrorNotice error={error} />}
       {notice && <p className={styles.muted}>{notice}</p>}
       {entries !== null && entries.length === 0 && !error && (

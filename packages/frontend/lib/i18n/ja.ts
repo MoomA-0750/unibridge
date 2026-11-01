@@ -231,6 +231,7 @@ export const ja = {
   "downloads.activity": "落としている・展開しているもの",
   "downloads.extract_failed": "{name} を展開できませんでした",
   "downloads.extracted": "{name} を展開しました",
+  "downloads.in_package": "Unitypackage の中を見ています（読むだけです。取り込むと、中のどれを入れるかを選べます）",
   "downloads.in_zip": "zip の中を見ています（展開すると、中のファイルを取り込んだりプロジェクトに置いたりできます）",
   "downloads.empty": "まだ何も落としていません。「ブラウザ」で落としたものがここに並びます",
   "downloads.empty_folder": "空のフォルダです",

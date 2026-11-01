@@ -221,6 +221,7 @@ export const en: Record<keyof typeof ja, string> = {
   "downloads.activity": "Downloading and extracting",
   "downloads.extract_failed": "Could not extract {name}",
   "downloads.extracted": "Extracted {name}",
+  "downloads.in_package": "Looking inside a .unitypackage (read-only). Import it to choose which items to bring in.",
   "downloads.in_zip": "Viewing inside the zip (extract it to import or put individual files in the project)",
   "downloads.empty": "Nothing downloaded yet. Files you download in the Browser appear here",
   "downloads.empty_folder": "This folder is empty",
