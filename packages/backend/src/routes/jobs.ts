@@ -462,17 +462,16 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
         break;
       }
 
-      // 新しいログ行だけ送る
-      const { logs } = await unityQueue.getJobLogs(id);
-      if (logs.length > lastLogCount) {
-        for (let i = lastLogCount; i < logs.length; i++) {
-          await stream.writeSSE({
-            event: "log",
-            data: JSON.stringify({ line: logs[i], index: i }),
-          });
-        }
-        lastLogCount = logs.length;
+      // 新しいログ行だけ送る。読むのも新しい行だけ（400ms ごとに全行を読み直していた。
+      // アップロードは数千行になり、最初から最後まで追われる）
+      const { logs } = await unityQueue.getJobLogs(id, lastLogCount, -1);
+      for (let i = 0; i < logs.length; i++) {
+        await stream.writeSSE({
+          event: "log",
+          data: JSON.stringify({ line: logs[i], index: lastLogCount + i }),
+        });
       }
+      lastLogCount += logs.length;
 
       // 状態変化を通知
       const state = await job.getState();
