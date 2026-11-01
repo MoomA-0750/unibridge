@@ -13,7 +13,8 @@ import styles from "../ui.module.css";
 const MAX_SIDE = 1024;
 /** 大きさは 32px 刻みで頼む（パネルを少し動かすたびに描き直させない） */
 const SIZE_STEP = 32;
-const INITIAL_ANGLE = { yaw: 30, pitch: 15 };
+/** 初めの角度。アバターは +Z を向いているので、正面から少し斜めに見る */
+const INITIAL_ANGLE = { yaw: 210, pitch: 10 };
 
 /**
  * 選んだ物のプレビュー（Unity の Inspector の下のプレビューを、別のタブにしたもの）。
