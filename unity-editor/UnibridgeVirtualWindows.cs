@@ -739,6 +739,19 @@ public static partial class UnibridgeTools
         imguiHeadlessDepth++;
         virtualDrawing.Add(w);
         virtualDrawingContainers.Add(container);
+        // ★Repaint の回は、捨てる描き先を当てておく。GUI.DrawTexture と GUIStyle.Draw は記録の
+        //   prefix が描かずに済ませるが、それ以外の描き方（色を選ぶ窓の色見本の
+        //   GUI.DrawTextureWithTexCoords など）は本当に GPU へ描く。窓が無いと描き先が無く、Vulkan が
+        //   「Missing Vulkan framebuffer attachment image?」を出したあと、次の読み出し（絵を画像にする
+        //   ReadPixels）でドライバーごと落ちていた（Directional Light の色を押すたびに常駐が落ちた）
+        RenderTexture sinkTarget = null;
+        RenderTexture sinkPrevious = null;
+        if (e.type == EventType.Repaint && imguiHeadlessDepth == 1)
+        {
+            sinkPrevious = RenderTexture.active;
+            sinkTarget = RenderTexture.GetTemporary(Mathf.Max(1, Mathf.CeilToInt(area.width)), Mathf.Max(1, Mathf.CeilToInt(area.height)), 0);
+            RenderTexture.active = sinkTarget;
+        }
         // 窓の幅を知るコード（EditorGUIUtility.currentViewWidth）に、入れ物の幅を返す。
         // 窓が無いと画面の幅（batch では 640）が返り、右側が切れていた
         object savedViewWidth = vOverriddenViewWidth?.GetValue(null);
@@ -833,6 +846,11 @@ public static partial class UnibridgeTools
         }
         finally
         {
+            if (sinkTarget != null)
+            {
+                RenderTexture.active = sinkPrevious;
+                RenderTexture.ReleaseTemporary(sinkTarget);
+            }
             imguiHeadlessDepth--;
             virtualDrawing.RemoveAt(virtualDrawing.Count - 1);
             virtualDrawingContainers.RemoveAt(virtualDrawingContainers.Count - 1);

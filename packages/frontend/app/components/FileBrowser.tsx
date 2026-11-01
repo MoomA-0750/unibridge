@@ -11,6 +11,7 @@ import {
   placeDownload,
   copyProjectFile,
   submitAssetOp,
+  ApiError,
   type AssetOp,
 } from "@/lib/api";
 import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
@@ -452,6 +453,13 @@ export function FileBrowser({
       const res = await fetchFileList(path);
       setEntries(res.entries);
     } catch (e) {
+      // ★無いフォルダなら、ある所まで遡る。見ていたフォルダはレイアウトに残り、別のプロジェクトでも
+      //   同じ場所から開こうとしていた（chiffon の Assets/scene を salt で開いて「API error」）。
+      //   外から消された・名前が変わったときも同じ
+      if (e instanceof ApiError && e.status === 404 && path) {
+        setCurrentPath(parentOf(path));
+        return;
+      }
       setError(e);
     }
   }, []);

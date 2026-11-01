@@ -929,10 +929,19 @@ async function launch(
   fs.mkdirSync(config.screenshotDir, { recursive: true });
   // ★前回の記録を残す。Unity は -logFile を起動のたびに上書きするので、落ちて起動し直すと
   //   落ちた理由が消えていた（ツールの Inspector を撮る途中で落ちたときに追えなかった）
-  try {
-    if (fs.existsSync(logPath)) fs.renameSync(logPath, logPath.replace(/\.log$/, ".prev.log"));
-  } catch {
-    // 残せなくても起動は止めない
+  // ★落ちた直後は、落ちた Unity（クラッシュの報告役）がまだファイルを掴んでいて名前を変えられず、
+  //   黙って諦めていた（カラーピッカーで落ちたとき、.prev.log が何回分も前のままだった）。写しは取れる
+  if (fs.existsSync(logPath)) {
+    const prevPath = logPath.replace(/\.log$/, ".prev.log");
+    try {
+      fs.renameSync(logPath, prevPath);
+    } catch {
+      try {
+        fs.copyFileSync(logPath, prevPath);
+      } catch {
+        // 残せなくても起動は止めない
+      }
+    }
   }
 
   const gui = wantedMode() === "gui";
