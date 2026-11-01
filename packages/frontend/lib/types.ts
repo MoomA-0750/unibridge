@@ -412,6 +412,8 @@ export type UnityStatusResponse = {
   paused?: boolean;
   /** 常駐とは別に起動した Unity が何をしているか（アップロード・取り込みなど）。動いていなければ null */
   activity?: UnityActivity | null;
+  /** 人が頼んだ裏の仕事（取り込み・ダウンロード・展開など）の、走っている・待っている数 */
+  background?: number;
 };
 
 /** 常駐とは別に起動した Unity の用事。この間は窓が使えないが、エラーではなく状態として見せる */

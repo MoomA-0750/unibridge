@@ -1721,6 +1721,9 @@ export type BrowserDownload = {
   state: "inProgress" | "completed" | "canceled";
   receivedBytes: number;
   totalBytes: number;
+  /** 落としている途中・失敗したものだけ（取り消しに使う） */
+  id?: string;
+  startedAt?: number;
 };
 
 export type BrowserState = {
@@ -1916,5 +1919,93 @@ export async function ackBrowserStream(sid: string, ack: number): Promise<void> 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ack }),
     cache: "no-store",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 裏の仕事（右上の Unity の状態から開く一覧）
+// ---------------------------------------------------------------------------
+
+export type BackgroundJob = {
+  id: string;
+  /** 仕事の種類（package-import・upload-execute など） */
+  name: string;
+  state: "active" | "waiting" | "completed" | "failed";
+  /** 画面が自分で読みに行く短い仕事（Hierarchy の読み込みなど） */
+  quiet: boolean;
+  /** 何についての仕事か（包みの名前・メニューのパスなど） */
+  detail: string | null;
+  queuedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  error: string | null;
+  /** 走っているものだけ。Unity のログの最後の行 */
+  lastLog: string | null;
+  /** 取り込みの件数（分かれば） */
+  importing: number | null;
+};
+
+export type BackgroundOperation = {
+  id: string;
+  kind: "vpm" | "project-create" | "git";
+  label: string;
+  startedAt: number;
+  finishedAt: number | null;
+  ok: boolean | null;
+  error: string | null;
+};
+
+export type BackgroundTask = {
+  id: string;
+  kind: "extract";
+  label: string;
+  state: "running" | "completed" | "failed";
+  progress: number | null;
+  done?: number;
+  total?: number;
+  startedAt: number;
+  finishedAt: number | null;
+  error?: string;
+  result?: string;
+};
+
+export type BackgroundTasks = {
+  jobs: BackgroundJob[];
+  recentJobs: BackgroundJob[];
+  operations: BackgroundOperation[];
+  tasks: BackgroundTask[];
+  downloads: BrowserDownload[];
+  assistant: { sessionId: string; title: string } | null;
+};
+
+export function fetchBackgroundTasks(): Promise<BackgroundTasks> {
+  return request("/api/tasks", { cache: "no-store" });
+}
+
+/** 待っている仕事を取り消す（走り始めたものは止められない） */
+export function cancelWaitingJob(id: string): Promise<{ id: string; removed: boolean }> {
+  return request(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function cancelBrowserDownload(id: string): Promise<{ cancelled: boolean }> {
+  return request(`/api/browser/downloads/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
+/** 常駐の Unity を終了させる（未保存のシーンは保存してから。仕事が走っている間は断られる） */
+export function stopUnity(): Promise<{ ok: boolean }> {
+  return request("/api/unity/stop", { method: "POST" });
+}
+
+export type BrowserSettings = { autoExtractZip: boolean };
+
+export function fetchBrowserSettings(): Promise<BrowserSettings> {
+  return request("/api/browser/settings", { cache: "no-store" });
+}
+
+export function saveBrowserSettings(patch: Partial<BrowserSettings>): Promise<BrowserSettings> {
+  return request("/api/browser/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
   });
 }

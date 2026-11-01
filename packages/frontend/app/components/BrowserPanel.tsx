@@ -1,5 +1,6 @@
 "use client";
 
+import { formatBytes } from "@/lib/format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
@@ -56,13 +57,6 @@ const SPECIAL_KEYS = new Set([
 /** 取り込める（Unity のパッケージか、それを入れた zip） */
 function importable(name: string): boolean {
   return /\.(unitypackage|zip)$/i.test(name);
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
 /** active: タブが見えているか。隠れている間は絵を受け取らない（接続を塞がない） */

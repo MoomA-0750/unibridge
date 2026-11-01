@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { TaskCenter } from "./TaskCenter";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
@@ -51,9 +52,35 @@ export function UnityStatus() {
         : t(`unity.${state}` as MessageKey);
   const dot = unreachable || !status ? styles.unityDotStopped : activity ? styles.unityDotBusy : DOT_CLASS[state];
 
+  // ★押すと Unity の様子と裏の仕事の一覧を開く（取り込み・展開・ダウンロードは、閉じても裏で
+  //   進むのに様子を見る場所が無かった）。ボタン自身は今までどおりの軽い状態だけを出す
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+  const background = !unreachable ? (status?.background ?? 0) : 0;
+
   return (
-    <span
+    <div className={styles.unityStatusRoot} ref={rootRef}>
+    <button
+      type="button"
       className={styles.unityStatus}
+      aria-expanded={open}
+      aria-haspopup="dialog"
+      onClick={() => setOpen((v) => !v)}
       title={
         status?.projectName
           ? t("unity.title_running", { name: status.projectName })
@@ -75,6 +102,18 @@ export function UnityStatus() {
           GUI
         </span>
       )}
-    </span>
+      {/* 人が頼んだ裏の仕事（取り込み・ダウンロード・展開など）が動いていれば、その数 */}
+      {background > 0 && (
+        <span className={styles.unityTaskBadge} title={t("tasks.badge_title", { count: background })}>
+          {background}
+        </span>
+      )}
+    </button>
+    {open && (
+      <div className={styles.unityStatusPopover} role="dialog" aria-label={t("tasks.title")}>
+        <TaskCenter status={unreachable ? null : status} />
+      </div>
+    )}
+    </div>
   );
 }

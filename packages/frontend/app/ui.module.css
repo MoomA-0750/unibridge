@@ -294,6 +294,11 @@
    常駐Unityの状態表示（画面上部のバー）
 --------------------------------------------------------------------------- */
 
+.unityStatusRoot {
+  position: relative;
+}
+
+/* 押すと Unity と裏の仕事の一覧を開く。見た目は今までの軽い状態表示のまま */
 .unityStatus {
   display: inline-flex;
   align-items: center;
@@ -301,6 +306,172 @@
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.unityStatus:hover,
+.unityStatus[aria-expanded="true"] {
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+/* 裏で動いている仕事の数 */
+.unityTaskBadge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.unityStatusPopover {
+  composes: menu;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  width: 380px;
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* スマホ幅では画面の左右に貼り付ける（右上から出すと左にはみ出す） */
+@media (max-width: 560px) {
+  .unityStatusPopover {
+    position: fixed;
+    top: 49px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+}
+
+.taskCenter {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px;
+  font-size: 12px;
+}
+
+.taskSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.taskSection + .taskSection {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.taskHeading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.taskFacts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  color: var(--foreground);
+}
+
+.taskFacts dt {
+  color: var(--muted);
+}
+
+.taskFacts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.taskWarn {
+  color: var(--busy);
+}
+
+.taskActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.taskList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.taskRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.taskRowHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.taskKind {
+  flex: none;
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.taskName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.taskMeta {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.taskLog {
+  color: var(--muted);
+  font-size: 11px;
+  font-family: var(--font-mono, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskQuiet {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.taskOk {
+  color: var(--ok);
+  flex: none;
+}
+
+.taskFailed {
+  color: var(--danger);
+  flex: none;
 }
 
 .unityDot {

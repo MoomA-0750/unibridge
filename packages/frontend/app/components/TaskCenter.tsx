@@ -1,0 +1,351 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  cancelAssistant,
+  cancelBrowserDownload,
+  cancelWaitingJob,
+  escapeUnityModal,
+  fetchBackgroundTasks,
+  openProjectInUnity,
+  stopUnity,
+  type BackgroundJob,
+  type BackgroundTasks,
+} from "@/lib/api";
+import { formatBytes } from "@/lib/format";
+import { switchUnityModeSaving } from "@/lib/unity-mode";
+import { refreshUnityStatus } from "@/lib/unity-status-feed";
+import type { UnityStatusResponse } from "@/lib/types";
+import { hasKey, type MessageKey } from "@/lib/i18n";
+import { useT } from "../context/LocaleContext";
+import { usePanelHost } from "../context/PanelHostContext";
+import { ErrorNotice } from "./ErrorNotice";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// Unity と裏の仕事（右上の Unity の状態を押すと開く）。
+//
+// ★取り込み・展開・ダウンロード・アップロードは、ダイアログやパネルを閉じても裏で進む。
+//   閉じると様子を見る場所が無くなっていたので、ここに集める。Unity 自身の様子
+//   （モード・Play・未保存のシーン）と、起動・終了・モードの切り替えもここでできる
+// ---------------------------------------------------------------------------
+
+/** 開いている間の読み直しの間隔 */
+const POLL_MS = 1500;
+
+function elapsed(from: number, now: number): string {
+  const s = Math.max(0, Math.round((now - from) / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`;
+}
+
+function Progress({ value }: { value: number | null }) {
+  return (
+    <span className={styles.browserDownloadProgress}>
+      <span
+        style={{ width: value !== null ? `${Math.floor(value * 100)}%` : "100%" }}
+        className={value !== null ? undefined : styles.browserDownloadProgressUnknown}
+      />
+    </span>
+  );
+}
+
+export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
+  const t = useT();
+  const panelHost = usePanelHost();
+  const [data, setData] = useState<BackgroundTasks | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const load = useCallback(async () => {
+    try {
+      setData(await fetchBackgroundTasks());
+      setNow(Date.now());
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
+      if (document.visibilityState === "visible") await load();
+      if (alive) timer = window.setTimeout(() => void tick(), POLL_MS);
+    };
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [load]);
+
+  /** 押した操作を1つずつ（押している間はほかのボタンを止める） */
+  const act = async (key: string, fn: () => Promise<unknown>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+      await Promise.all([load(), refreshUnityStatus().catch(() => null)]);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const jobLabel = (j: BackgroundJob) => {
+    const key = `tasks.job.${j.name}`;
+    return hasKey(key) ? t(key as MessageKey) : j.name;
+  };
+
+  // --- Unity -----------------------------------------------------------------
+  const state = status?.state ?? "stopped";
+  const running = state === "running";
+  const mode = status?.mode ?? status?.wantedMode ?? "batch";
+  const playKey = status?.playState && status.playState !== "edit" && status.playState !== "unknown" ? `tasks.play.${status.playState}` : null;
+
+  // --- 裏の仕事 ---------------------------------------------------------------
+  const visibleJobs = (data?.jobs ?? []).filter((j) => !j.quiet);
+  const quietJobs = (data?.jobs ?? []).filter((j) => j.quiet);
+  const downloads = (data?.downloads ?? []).filter((d) => d.state === "inProgress");
+  const runningTasks = (data?.tasks ?? []).filter((x) => x.state === "running");
+  const runningOps = (data?.operations ?? []).filter((o) => o.finishedAt === null);
+  const nothing =
+    data !== null &&
+    visibleJobs.length === 0 &&
+    quietJobs.length === 0 &&
+    downloads.length === 0 &&
+    runningTasks.length === 0 &&
+    runningOps.length === 0 &&
+    !data.assistant;
+
+  // 終わったもの（新しい順）
+  type Done = { key: string; label: string; detail: string | null; ok: boolean; at: number; error: string | null };
+  const done: Done[] = [
+    ...(data?.recentJobs ?? []).map((j) => ({
+      key: `job-${j.id}`,
+      label: jobLabel(j),
+      detail: j.detail,
+      ok: j.state === "completed",
+      at: j.finishedAt ?? 0,
+      error: j.error,
+    })),
+    ...(data?.operations ?? [])
+      .filter((o) => o.finishedAt !== null)
+      .map((o) => ({ key: o.id, label: t(`tasks.op.${o.kind}` as MessageKey), detail: o.label, ok: o.ok === true, at: o.finishedAt ?? 0, error: o.error })),
+    ...(data?.tasks ?? [])
+      .filter((x) => x.state !== "running")
+      .map((x) => ({ key: x.id, label: t("tasks.extract"), detail: x.label, ok: x.state === "completed", at: x.finishedAt ?? 0, error: x.error ?? null })),
+    ...(data?.downloads ?? [])
+      .filter((d) => d.state === "canceled")
+      .map((d) => ({ key: `dl-${d.id ?? d.name}`, label: t("tasks.download"), detail: d.name, ok: false, at: d.startedAt ?? 0, error: t("browser.download_failed") })),
+  ].sort((a, b) => b.at - a.at);
+
+  return (
+    <div className={styles.taskCenter}>
+      {/* --- Unity ------------------------------------------------------------ */}
+      <section className={styles.taskSection}>
+        <h3 className={styles.taskHeading}>Unity</h3>
+        <dl className={styles.taskFacts}>
+          <dt>{t("tasks.unity.state")}</dt>
+          <dd>
+            {t(`unity.${state}` as MessageKey)}
+            {status?.activity ? ` · ${t(`unity.activity.${status.activity}` as MessageKey)}` : ""}
+          </dd>
+          {status?.projectName && (
+            <>
+              <dt>{t("tasks.unity.project")}</dt>
+              <dd>{status.projectName}</dd>
+            </>
+          )}
+          <dt>{t("tasks.unity.mode")}</dt>
+          <dd>
+            {t(mode === "gui" ? "tasks.unity.mode_gui" : "tasks.unity.mode_batch")}
+            {status?.wantedMode && running && status.mode && status.wantedMode !== status.mode
+              ? ` → ${t(status.wantedMode === "gui" ? "tasks.unity.mode_gui" : "tasks.unity.mode_batch")}`
+              : ""}
+          </dd>
+          {playKey && (
+            <>
+              <dt>Play</dt>
+              <dd>
+                {t(playKey as MessageKey)}
+                {status?.paused ? ` · ${t("tasks.play.paused")}` : ""}
+              </dd>
+            </>
+          )}
+          {status?.dirtyScenes && (
+            <>
+              <dt>{t("tasks.unity.unsaved")}</dt>
+              <dd>{status.dirtyScenes}</dd>
+            </>
+          )}
+        </dl>
+        {status?.inModal && <p className={styles.taskWarn}>{t("tasks.unity.in_modal")}</p>}
+        <div className={styles.taskActions}>
+          {state === "stopped" && (
+            <button type="button" className={`${styles.button} ${styles.buttonSm} ${styles.buttonPrimary}`} disabled={busy !== null} onClick={() => void act("start", openProjectInUnity)}>
+              {t("tasks.unity.start")}
+            </button>
+          )}
+          {running && (
+            <button
+              type="button"
+              className={`${styles.button} ${styles.buttonSm}`}
+              disabled={busy !== null}
+              title={status?.dirtyScenes ? t("tasks.unity.stop_saves") : undefined}
+              onClick={() => void act("stop", stopUnity)}
+            >
+              {t("tasks.unity.stop")}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`${styles.button} ${styles.buttonSm}`}
+            disabled={busy !== null || state === "starting" || state === "stopping"}
+            onClick={() =>
+              void act("mode", () =>
+                switchUnityModeSaving((status?.wantedMode ?? mode) === "gui" ? "batch" : "gui", (scenePath) =>
+                  t("editor_windows.mode_save_label", { name: scenePath.replace(/^.*\//, "").replace(/\.unity$/, "") }),
+                ),
+              )
+            }
+          >
+            {t((status?.wantedMode ?? mode) === "gui" ? "tasks.unity.to_batch" : "tasks.unity.to_gui")}
+          </button>
+          {status?.inModal && (
+            <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act("escape", escapeUnityModal)}>
+              {t("tasks.unity.escape")}
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* --- 動いているもの -------------------------------------------------------- */}
+      <section className={styles.taskSection}>
+        <h3 className={styles.taskHeading}>{t("tasks.running")}</h3>
+        {data === null && !error && <p className={styles.muted}>{t("common.loading")}</p>}
+        {nothing && <p className={styles.muted}>{t("tasks.none")}</p>}
+        <ul className={styles.taskList}>
+          {downloads.map((d) => (
+            <li key={`dl-${d.id ?? d.name}`} className={styles.taskRow}>
+              <div className={styles.taskRowHead}>
+                <span className={styles.taskKind}>{t("tasks.download")}</span>
+                <span className={styles.taskName} title={d.name}>{d.name}</span>
+                {d.id && (
+                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act(`dl-${d.id}`, () => cancelBrowserDownload(d.id!))}>
+                    {t("tasks.cancel")}
+                  </button>
+                )}
+              </div>
+              <Progress value={d.totalBytes > 0 ? d.receivedBytes / d.totalBytes : null} />
+              <span className={styles.taskMeta}>
+                {d.totalBytes > 0 ? `${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}` : formatBytes(d.receivedBytes)}
+                {d.startedAt ? ` · ${elapsed(d.startedAt, now)}` : ""}
+              </span>
+            </li>
+          ))}
+          {runningTasks.map((x) => (
+            <li key={x.id} className={styles.taskRow}>
+              <div className={styles.taskRowHead}>
+                <span className={styles.taskKind}>{t("tasks.extract")}</span>
+                <span className={styles.taskName} title={x.label}>{x.label}</span>
+              </div>
+              <Progress value={x.progress} />
+              <span className={styles.taskMeta}>
+                {x.total ? t("tasks.items", { done: x.done ?? 0, total: x.total }) : ""} · {elapsed(x.startedAt, now)}
+              </span>
+            </li>
+          ))}
+          {visibleJobs.map((j) => (
+            <li key={j.id} className={styles.taskRow}>
+              <div className={styles.taskRowHead}>
+                <span className={styles.taskKind}>{jobLabel(j)}</span>
+                <span className={styles.taskName} title={j.detail ?? undefined}>{j.detail ?? ""}</span>
+                {j.state === "waiting" && (
+                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act(`job-${j.id}`, () => cancelWaitingJob(j.id))}>
+                    {t("tasks.cancel")}
+                  </button>
+                )}
+              </div>
+              {j.state === "active" && <Progress value={null} />}
+              <span className={styles.taskMeta}>
+                {j.state === "waiting"
+                  ? t("tasks.waiting")
+                  : `${t("tasks.active")} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`}
+                {j.importing !== null ? ` · ${t("tasks.importing", { count: j.importing })}` : ""}
+              </span>
+              {j.lastLog && <span className={styles.taskLog} title={j.lastLog}>{j.lastLog}</span>}
+            </li>
+          ))}
+          {runningOps.map((o) => (
+            <li key={o.id} className={styles.taskRow}>
+              <div className={styles.taskRowHead}>
+                <span className={styles.taskKind}>{t(`tasks.op.${o.kind}` as MessageKey)}</span>
+                <span className={styles.taskName} title={o.label}>{o.label}</span>
+              </div>
+              <Progress value={null} />
+              <span className={styles.taskMeta}>{elapsed(o.startedAt, now)}</span>
+            </li>
+          ))}
+          {data?.assistant && (
+            <li className={styles.taskRow}>
+              <div className={styles.taskRowHead}>
+                <span className={styles.taskKind}>Claude</span>
+                <span className={styles.taskName}>{data.assistant.title || t("tasks.assistant")}</span>
+                {panelHost && (
+                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => panelHost.showPanel("assistant")}>
+                    {t("tasks.open")}
+                  </button>
+                )}
+                <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act("assistant", cancelAssistant)}>
+                  {t("tasks.stop")}
+                </button>
+              </div>
+              <Progress value={null} />
+            </li>
+          )}
+          {quietJobs.length > 0 && (
+            <li className={styles.taskQuiet}>
+              {t("tasks.quiet", { count: quietJobs.length, names: [...new Set(quietJobs.map(jobLabel))].join(", ") })}
+            </li>
+          )}
+        </ul>
+      </section>
+
+      {/* --- 終わったもの（30分） ---------------------------------------------------- */}
+      {done.length > 0 && (
+        <section className={styles.taskSection}>
+          <h3 className={styles.taskHeading}>{t("tasks.recent")}</h3>
+          <ul className={styles.taskList}>
+            {done.slice(0, 12).map((d) => (
+              <li key={d.key} className={styles.taskRow}>
+                <div className={styles.taskRowHead}>
+                  <span className={d.ok ? styles.taskOk : styles.taskFailed} aria-label={d.ok ? t("tasks.ok") : t("tasks.failed")}>
+                    {d.ok ? "✓" : "✕"}
+                  </span>
+                  <span className={styles.taskKind}>{d.label}</span>
+                  <span className={styles.taskName} title={d.detail ?? undefined}>{d.detail ?? ""}</span>
+                  <span className={styles.taskMeta}>{t("tasks.ago", { time: elapsed(d.at, now) })}</span>
+                </div>
+                {!d.ok && d.error && <span className={styles.taskLog} title={d.error}>{d.error}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {panelHost && (
+        <div className={styles.taskActions}>
+          <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => panelHost.showPanel("logs")}>
+            {t("tasks.open_logs")}
+          </button>
+          <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => panelHost.showPanel("downloads")}>
+            {t("tasks.open_files")}
+          </button>
+        </div>
+      )}
+      <ErrorNotice error={error} />
+    </div>
+  );
+}
