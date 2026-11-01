@@ -6131,6 +6131,7 @@ public static partial class UnibridgeTools
             case "PlayControl":                  return PlayControl;
             case "CaptureScreenshot":            return CaptureScreenshot;
             case "RenderPreviewFrame":           return RenderPreviewFrame;
+            case "RenderObjectPreview":          return RenderObjectPreview;
             case "DumpHierarchy":                return DumpHierarchy;
             case "DumpPrefabHierarchy":          return DumpPrefabHierarchy;
             case "DumpGameObjectDetail":         return DumpGameObjectDetail;

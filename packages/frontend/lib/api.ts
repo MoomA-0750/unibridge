@@ -1431,6 +1431,51 @@ export function closeEditorWindow(id: number): Promise<{ ok: boolean; id: number
  * 返ってくる `meta` の `generation` / `id` / `position` は、次に押す時
  * （L3-c）に必須になる。**座標をここでキャッシュしない**（F29-6）
  */
+/** 選んだ物のプレビュー（`fetchObjectPreview`）。描けない物は null */
+export type ObjectPreview = { url: string; kind: string } | null;
+
+/**
+ * 選んだ物のプレビューを Unity に描かせる（画面の「Preview」パネル）。
+ * Material は球に塗り、Mesh・GameObject は形に合わせて寄せ、テクスチャは縦横比を保ってそのまま。
+ * 返す url は呼んだ側が `URL.revokeObjectURL` で捨てる
+ */
+export async function fetchObjectPreview(
+  target: { assetPath?: string; targetId?: string },
+  size: { width: number; height: number },
+  angle: { yaw: number; pitch: number },
+  signal?: AbortSignal,
+): Promise<ObjectPreview> {
+  const q = new URLSearchParams({
+    width: String(Math.round(size.width)),
+    height: String(Math.round(size.height)),
+    yaw: angle.yaw.toFixed(1),
+    pitch: angle.pitch.toFixed(1),
+  });
+  if (target.assetPath) q.set("assetPath", target.assetPath);
+  else if (target.targetId) q.set("targetId", target.targetId);
+  const path = `/api/preview/object?${q}`;
+  let res: Response;
+  try {
+    res = await fetch(path, { signal, cache: "no-store" });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new ApiError(0, `Could not reach the backend (${path})`, e, "unreachable", { path });
+  }
+  if (res.status === 204) return null;
+  if (!res.ok) {
+    const raw = await res.text();
+    let parsed: { error?: unknown; code?: string; params?: Record<string, string | number> } | null = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      // JSONでなければ本文をそのまま出す
+    }
+    throw new ApiError(res.status, parsed?.error !== undefined ? String(parsed.error) : raw || res.statusText, raw, parsed?.code, parsed?.params);
+  }
+  const blob = await res.blob();
+  return { url: URL.createObjectURL(blob), kind: res.headers.get("X-Preview-Kind") ?? "" };
+}
+
 export async function captureEditorWindow(
   id: number,
   signal?: AbortSignal,

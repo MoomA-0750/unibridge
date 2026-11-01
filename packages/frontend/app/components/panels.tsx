@@ -15,6 +15,7 @@ import { InspectorPanel } from "./InspectorPanel";
 import { MenusPanel } from "./MenusPanel";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { UnityInspectorPanel } from "./UnityInspectorPanel";
+import { ObjectPreviewPanel } from "./ObjectPreviewPanel";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -360,6 +361,13 @@ function UnityInspectorDockPanel() {
   return <UnityInspectorPanel key={current.id} />;
 }
 
+/** Preview（選んだ物のプレビュー。Inspector の下のプレビューを別のタブにしたもの） */
+function UnityPreviewDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <ObjectPreviewPanel key={current.id} />;
+}
+
 export const panelComponents = {
   project: ProjectDockPanel,
   files: FilesDockPanel,
@@ -381,6 +389,7 @@ export const panelComponents = {
   downloads: DownloadsDockPanel,
   unityWindow: UnityWindowDockPanel,
   unityInspector: UnityInspectorDockPanel,
+  unityPreview: UnityPreviewDockPanel,
 };
 
 export type PanelId = keyof typeof panelComponents;
@@ -507,6 +516,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
     <>
       <rect x="2.5" y="2" width="11" height="12" rx="1.5" />
       <path d="M5 5h6M5 8h6M5 11h4" />
+    </>
+  ),
+  // Preview: 枠の中の球
+  unityPreview: (
+    <>
+      <rect x="2" y="2" width="12" height="12" rx="1.5" />
+      <circle cx="8" cy="8" r="3.5" />
     </>
   ),
   // 窓（Unity の窓1つ）
@@ -649,6 +665,8 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "upload", area: "center" },
   // 右: Unity の本物の Inspector（選んだ物に合わせる。ツール独自の画面も押せる）
   { id: "unityInspector", area: "right" },
+  // 選んだ物のプレビュー。Inspector の「プレビュー」か Window から開く（Unity の切り離したプレビューと同じ）
+  { id: "unityPreview", initial: false },
   // 下: Project と Console。Git と操作履歴も
   { id: "files", area: "bottom" },
   // 「ファイル」（落としたもの）は Project パネルにまとめた。古いレイアウトを開くために種類だけ残す

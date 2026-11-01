@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
 import { notifyUnityWindowChanged, onUnityContentChanged } from "@/lib/events";
 import { useHierarchyPick } from "../context/HierarchyContext";
+import { usePanelHost } from "../context/PanelHostContext";
 import { useT } from "../context/LocaleContext";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { InspectorHeader, canDrawInspectorHeader, placeholderInspectorDetail } from "./InspectorHeader";
@@ -50,6 +51,7 @@ export function UnityInspectorPanel() {
   // ★Unity と同じく、南京錠を掛けていなければ最後に選んだもの（シーンの物かアセット）に追従する。
   //   掛けていれば、掛けたときに見ていたものを出し続ける
   const [locked, setLocked] = useState(false);
+  const panelHost = usePanelHost();
   const following =
     selectionKind === "asset" && selectedAssetPath
       ? { id: "", asset: selectedAssetPath }
@@ -178,6 +180,14 @@ export function UnityInspectorPanel() {
             onClick={toggleUnityView}
           >
             {t("inspector_head.unity_view")}
+          </button>
+          <button
+            type="button"
+            className={styles.inspectorMinorButton}
+            title={t("inspector_head.open_preview_hint")}
+            onClick={() => panelHost?.showPanel("unityPreview")}
+          >
+            {t("inspector_head.open_preview")}
           </button>
           <LockButton locked={locked} onToggle={() => setLocked((v) => !v)} />
         </>

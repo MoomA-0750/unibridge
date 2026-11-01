@@ -138,6 +138,60 @@ previewRouter.get("/frame", async (c) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// GET /api/preview/object?assetPath=...|targetId=...&width=&height=&yaw=&pitch=
+//
+// 選んだ物のプレビュー（画面の「Preview」パネル）。Unity が自分で描いて返す
+// （Inspector の下のプレビュー欄を撮るのではない。UnibridgePreview.cs）。
+// 描けない物は 204。読むだけなので仕事の列は通さず、常駐へ直接頼む。
+// アップロード・取り込みの最中は待たずに `editor_window_unity_busy` で断る
+// ---------------------------------------------------------------------------
+const OBJECT_LINE = /^\[UnibridgePreview\] object (\{.*\})$/;
+let objectSeq = 0;
+
+previewRouter.get("/object", async (c) => {
+  const assetPath = c.req.query("assetPath") ?? "";
+  const targetId = c.req.query("targetId") ?? "";
+  if (!assetPath && !targetId) return c.json({ error: "assetPath or targetId is required" }, 400);
+  const outPath = path.join(config.screenshotDir, `object-preview-${objectSeq++}.img`);
+  const args = ["-out", outPath];
+  for (const k of ["width", "height", "yaw", "pitch"]) {
+    const v = numberParam(c, k);
+    if (v !== null) args.push(`-${k}`, v);
+  }
+  if (assetPath) args.push("-assetPath", assetPath);
+  else args.push("-targetId", targetId);
+
+  let meta: { kind?: string; format?: string } | null = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.RenderObjectPreview", idempotent: true, failIfBusy: true, extraArgs: args },
+      (line) => {
+        lines.push(line);
+        const m = OBJECT_LINE.exec(line);
+        if (m) meta = JSON.parse(m[1]);
+      }
+    );
+    const got = meta as { kind?: string; format?: string } | null;
+    if (!got || got.kind === "none" || !fs.existsSync(outPath)) return c.body(null, 204);
+    const buf = fs.readFileSync(outPath);
+    c.header("Content-Type", got.format === "png" ? "image/png" : "image/jpeg");
+    c.header("Cache-Control", "no-store");
+    c.header("X-Preview-Kind", String(got.kind ?? ""));
+    return c.body(buf);
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  } finally {
+    try {
+      fs.unlinkSync(outPath);
+    } catch {
+      // 描けなかった場合は存在しない
+    }
+  }
+});
+
 /** スクリーンショットのメタ情報（タイムスタンプなど） */
 previewRouter.get("/meta", (c) => {
   const screenshotPath = path.join(config.screenshotDir, "latest.png");

@@ -5438,3 +5438,52 @@
   flex: none;
   width: 16px;
 }
+
+/* ---------------------------------------------------------------------------
+ * Preview パネル（選んだ物のプレビュー。Unity が描いた絵を縦横比のまま出す）
+ * ------------------------------------------------------------------------- */
+.objectPreviewPanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.objectPreviewBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.objectPreviewHint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.objectPreviewBox {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--raised);
+  user-select: none;
+}
+
+.objectPreviewBoxChecker {
+  composes: objectPreviewBox;
+  /* テクスチャの透明を市松で見せる（色の欄と同じ） */
+  background:
+    repeating-conic-gradient(#bbb 0% 25%, #fff 0% 50%) 0 0 / 12px 12px;
+}
+
+.objectPreviewImage {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
