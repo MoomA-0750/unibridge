@@ -33,7 +33,6 @@ import { toolAdaptersRouter } from "./routes/tool-adapters.js";
 import { assistantRouter } from "./routes/assistant.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
-import { startWatcher } from "./projects/watcher.js";
 import { ensureToolData } from "./tools/tool-data.js";
 
 // ---------------------------------------------------------------------------
@@ -128,14 +127,6 @@ ensureToolData();
 
 // BullMQ ワーカーを同プロセスで起動（開発時はシンプルにまとめる）
 startWorker();
-
-// 前回開いていたプロジェクトのファイル監視を再開
-const savedProject = getCurrentProject();
-if (savedProject) {
-  startWatcher(savedProject.path).catch((e) =>
-    reportLog("system", `[Startup] watcher 起動失敗: ${e}`, "error")
-  );
-}
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   reportLog("system", `[Server] listening on http://localhost:${config.port}`);

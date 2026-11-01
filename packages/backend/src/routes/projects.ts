@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { apiError, CodedError } from "../api-errors";
-import { streamSSEUnbuffered } from "./sse.js";
 import { operationSSE } from "../operations.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -15,7 +14,6 @@ import {
 } from "../projects/manager.js";
 import { createProject } from "../projects/create.js";
 import { readProjectMeta } from "../projects/meta.js";
-import { watchEmitter, getWatchedProject, type WatchEvent } from "../projects/watcher.js";
 import { unityQueue } from "../jobs/queue.js";
 import { pushLog } from "../logs/bus.js";
 import { killUnity } from "../unity/process.js";
@@ -251,68 +249,6 @@ projectsRouter.post(
     });
   }
 );
-
-// ---------------------------------------------------------------------------
-// GET /api/projects/current/watch
-// 現在のプロジェクトのファイル変更を SSE でリアルタイム通知
-//
-// イベント種別:
-//   change  — ファイル追加・変更・削除  { type, path, timestamp }
-//   ready   — 監視開始（接続直後に1回）
-//   heartbeat — 生存確認（30秒ごと）
-// ---------------------------------------------------------------------------
-projectsRouter.get("/current/watch", async (c) => {
-  const project = getCurrentProject();
-  if (!project) return c.json(apiError("project_not_open"), 409);
-
-  return streamSSEUnbuffered(c, async (stream) => {
-    // 接続時点の監視中プロジェクトを通知
-    await stream.writeSSE({
-      event: "ready",
-      data: JSON.stringify({ projectId: project.id, watchedPath: getWatchedProject() }),
-    });
-
-    let heartbeatCount = 0;
-    const HEARTBEAT_INTERVAL_MS = 30_000;
-
-    // ファイル変更イベントをそのまま SSE で流す
-    const onChange = async (event: WatchEvent) => {
-      if (stream.closed) return;
-      await stream.writeSSE({
-        event: "change",
-        data: JSON.stringify(event),
-      });
-    };
-
-    watchEmitter.on("change", onChange);
-
-    // ハートビート
-    const timer = setInterval(async () => {
-      if (stream.closed) {
-        clearInterval(timer);
-        return;
-      }
-      heartbeatCount++;
-      await stream.writeSSE({
-        event: "heartbeat",
-        data: String(Date.now()),
-      });
-    }, HEARTBEAT_INTERVAL_MS);
-
-    // クライアント切断まで待機
-    await new Promise<void>((resolve) => {
-      const checkClosed = setInterval(() => {
-        if (stream.closed) {
-          clearInterval(checkClosed);
-          resolve();
-        }
-      }, 1000);
-    });
-
-    watchEmitter.off("change", onChange);
-    clearInterval(timer);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // GET /api/projects/:id/thumbnail

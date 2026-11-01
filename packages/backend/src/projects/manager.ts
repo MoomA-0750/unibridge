@@ -5,7 +5,6 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";
-import { startWatcher, stopWatcher } from "./watcher.js";
 import {
   describeSyncResult,
   OPERATION_SCRIPTS,
@@ -247,7 +246,6 @@ export function setCurrentProject(id: string): Project {
   // 空文字 = 選択解除
   if (!id) {
     saveState({ currentProjectId: null });
-    stopWatcher().catch(() => {});
     return null as unknown as Project;
   }
 
@@ -264,16 +262,10 @@ export function setCurrentProject(id: string): Project {
 
   saveState({ currentProjectId: id });
 
-  // Unity側スクリプトはbackendの一部なので、選んだ時点でこちらが揃える。
-  // **監視を始める前に書く。** 後に回すと自分で書いた変更が変更通知として流れる
+  // Unity側スクリプトはbackendの一部なので、選んだ時点でこちらが揃える
   const sync = syncEditorScripts(projectPath);
   const summary = describeSyncResult(sync);
   if (summary) reportLog("project", `[Projects] Unity側スクリプト: ${summary}`);
-
-  // ファイル監視を新しいプロジェクトに切り替える（非同期・エラーは握り潰す）
-  startWatcher(projectPath).catch((e) =>
-    reportLog("project", `[Projects] watcher 起動失敗: ${e}`, "error")
-  );
 
   const hasGit = fs.existsSync(path.join(projectPath, ".git"));
   const stat = fs.statSync(assetsDir);

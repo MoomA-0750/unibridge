@@ -33,7 +33,6 @@ import {
   vrcgetRepoUpdate,
 } from "../vpm/vrcget.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
-import { stopWatcher, startWatcher } from "../projects/watcher.js";
 import { stopUnityDaemonSaving } from "../unity/daemon.js";
 
 export const vpmRouter = new Hono();
@@ -73,30 +72,14 @@ function sseDone(
 }
 
 /**
- * vrc-getの書き込み系操作（install/remove/upgrade）を実行している間だけ
- * ファイル監視(chokidar)を止める。
- *
- * 実機で発見した問題: プロジェクトが監視中だと、chokidarがWindows上でファイル
- * ハンドルを保持したままになり、vrc-getがPackages配下を書き換えようとした時に
- * 「Access is denied. (os error 5)」で失敗する。プロジェクトを切り替えて
- * 監視を止めた状態なら同じ操作が成功することを確認して原因を特定した。
+ * vrc-getの書き込み系操作（install/remove/upgrade）の前に常駐Unityを落とす。
+ * vrc-getはPackages配下を丸ごと書き換える。常駐Unityが抱えている
+ * AssetDatabaseは古くなるので落としておく（write系はすべてここを通る）。
+ * 書き換える前なので、未保存のシーンは保存してから止める（黙って消えていた）
  */
-async function withWatcherPaused<T>(
-  projectPath: string,
-  fn: () => Promise<T>
-): Promise<T> {
-  await stopWatcher();
-  // vrc-getはPackages配下を丸ごと書き換える。常駐Unityが抱えている
-  // AssetDatabaseは古くなるので落としておく（write系はすべてここを通る）
-  // 書き換える前なので、未保存のシーンは保存してから止める（黙って消えていた）
+async function withUnityStopped<T>(fn: () => Promise<T>): Promise<T> {
   await stopUnityDaemonSaving("VPMでパッケージ構成が変わるため");
-  try {
-    return await fn();
-  } finally {
-    await startWatcher(projectPath).catch((e) => {
-      reportLog("vpm", `[VPM] ウォッチャーの再開に失敗: ${e}`, "error");
-    });
-  }
+  return fn();
 }
 
 // ProjectNotOpenError / VrcgetMissingError を 409 に変換、その他は 500 でメッセージを返す
@@ -489,7 +472,7 @@ vpmRouter.post(
       }
 
       try {
-        await withWatcherPaused(projectPath, () =>
+        await withUnityStopped(() =>
           vrcgetInstall(projectPath, packageId, version, (line) => sseLog(stream, line))
         );
         await sseDone(stream, { success: true, engine: "vrc-get" });
@@ -530,7 +513,7 @@ vpmRouter.post(
       try {
         if (!(await isVrcgetAvailable())) throw new VrcgetMissingError();
 
-        await withWatcherPaused(projectPath, async () => {
+        await withUnityStopped(async () => {
           const remaining = [...packageIds];
           while (remaining.length > 0) {
             const packageId = remaining.shift()!;
@@ -600,7 +583,7 @@ vpmRouter.delete("/packages/:id", async (c) => {
   return operationSSE(c, "vpm", `remove ${packageId}`, async (stream) => {
     pushLog("vpm", `[VPM] 削除: ${packageId}`);
     try {
-      await withWatcherPaused(projectPath, () =>
+      await withUnityStopped(() =>
         vrcgetRemove(projectPath, packageId, (line) => sseLog(stream, line))
       );
       await sseDone(stream, { success: true, packageId });
@@ -623,7 +606,7 @@ vpmRouter.post("/update-all", async (c) => {
   return operationSSE(c, "vpm", "update all", async (stream) => {
     pushLog("vpm", "[VPM] すべて更新");
     try {
-      const result = await withWatcherPaused(projectPath, () =>
+      const result = await withUnityStopped(() =>
         vrcgetUpdate(projectPath, (line) => sseLog(stream, line))
       );
       await sseDone(stream, {
