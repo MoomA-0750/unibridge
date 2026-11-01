@@ -944,13 +944,17 @@ public static partial class UnibridgeTools
     /// <summary>1回の撮影で画像にする絵の上限（これより多いものは絵を付けない）</summary>
     private const int MaxImagesPerCapture = 160;
 
+    /// <summary>画像にする絵の長い辺の上限（px）。プレビューを高精細の画面でぼかさない大きさ</summary>
+    private const int MaxImageSide = 512;
+
     /// <summary>
     /// 絵を画像にする。撮影の最後の1回だけ（配置が落ち着くまでの描き直しのたびにはしない）
     /// </summary>
     private static void AttachImages(ImguiElement[] elements)
     {
         int converted = 0;
-        foreach (ImguiElement el in elements)
+        // ★大きい絵から画像にする。部品は上から順に並ぶので、上限に当たると一番下のプレビューに絵が付かなかった
+        foreach (ImguiElement el in elements.OrderByDescending(e => e.w * e.h))
         {
             if (el.texture == null || !string.IsNullOrEmpty(el.imageData)) continue;
             if (converted >= MaxImagesPerCapture) break;
@@ -990,8 +994,11 @@ public static partial class UnibridgeTools
         {
             float scale = Mathf.Min(Mathf.Max(1f, w) / Mathf.Max(1, tex.width), Mathf.Max(1f, h) / Mathf.Max(1, tex.height));
             scale *= 2f; // 高精細の画面向けに倍で作る
-            int pw = Mathf.Clamp(Mathf.RoundToInt(tex.width * scale), 1, 256);
-            int ph = Mathf.Clamp(Mathf.RoundToInt(tex.height * scale), 1, 256);
+            // ★大きすぎる絵は、縦横比を保ったまま長い辺を上限に収める。幅と高さを別々に切っていたので、
+            //   横長のプレビュー（Material の球を描く 460×200 など）が正方形に潰れ、縦長に見えていた
+            scale = Mathf.Min(scale, MaxImageSide / (float)Mathf.Max(1, Mathf.Max(tex.width, tex.height)));
+            int pw = Mathf.Max(1, Mathf.RoundToInt(tex.width * scale));
+            int ph = Mathf.Max(1, Mathf.RoundToInt(tex.height * scale));
             // 数ピクセルの色塗り用の絵（選んだ行の強調など）は元の大きさのまま送る。画面が引き伸ばす
             if (tex.width * tex.height <= 64) { pw = tex.width; ph = tex.height; }
             string key = $"{tex.GetInstanceID()}/{pw}x{ph}/{tex.imageContentsHash}";

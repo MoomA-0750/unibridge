@@ -467,6 +467,11 @@ export type EditorWindowInputJobData = {
   anchor?: EditorWindowInputAnchor;
   /** 履歴の表示名（frontendが付ける。backendは解釈しない） */
   label?: string;
+  /**
+   * 続けて来た入力を Ctrl+Z の1手にまとめる目印。スライダーを引いている間の送り
+   * （`POST /api/editor-windows/:id/live-input`）と、離したときのこのジョブに同じものを付ける
+   */
+  undoMergeKey?: string;
 };
 
 export type EditorWindowInputAnchor = {

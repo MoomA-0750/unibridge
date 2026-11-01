@@ -75,6 +75,7 @@ export type ApiErrorCode =
   | "bad_unity_mode"
   | "unity_mode_unsaved_scenes"
   | "editor_window_not_modal"
+  | "editor_window_live_busy"
   | "package_not_found"
   | "zip_unreadable"
   | "zip_has_no_unitypackage"
@@ -284,6 +285,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   unity_mode_unsaved_scenes:
     "Save the scenes with unsaved changes before switching ({scenes}). Switching closes Unity and the changes would be lost.",
   editor_window_not_modal: "No dialog is open right now",
+  editor_window_live_busy: "Another operation is running; the value is sent when you release",
   package_not_found: "{path} does not exist",
   zip_unreadable: "Could not read {path} as a zip: {reason}",
   zip_has_no_unitypackage: "{path} contains no .unitypackage",

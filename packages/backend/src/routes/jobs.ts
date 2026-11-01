@@ -192,6 +192,7 @@ export const editorWindowInputSchema = z.object({
     })
     .optional(),
   label: historyLabel,
+  undoMergeKey: z.string().regex(/^[\w-]{1,64}$/).optional(),
 });
 
 const otherJobsSchema = z.discriminatedUnion("name", [

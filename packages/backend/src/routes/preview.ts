@@ -209,6 +209,14 @@ type StreamSession = {
 const streamSessions = new Map<string, StreamSession>();
 
 /**
+ * 流している配信を全部起こす（次のコマをすぐ描く）。視点の POST 以外でシーンが変わったとき
+ * （スライダーを引いている間の値の送りなど）に呼ぶ。止まっている間は最大 0.4 秒眠っているため
+ */
+export function wakePreviewStreams(): void {
+  for (const session of streamSessions.values()) session.wake?.();
+}
+
+/**
  * 受け取りが追いついていない枚数の上限。
  *
  * 毎秒の枚数は「この値 ÷ 往復時間」で頭打ちになる（2 では往復100msで約10fps、

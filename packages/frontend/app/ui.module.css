@@ -557,6 +557,8 @@
   height: 100%;
   overflow: auto;
   padding: 0;
+  /* 下の .dockPanelBodyFlush と同じ（長い Hierarchy・ファイルの一覧でスクロールのたびに描き直さない） */
+  will-change: scroll-position;
 }
 
 /* 絵を出すパネル（Scene・Game・Unity の窓）。余白を付けず、パネルいっぱいに出す */
@@ -564,6 +566,10 @@
   height: 100%;
   overflow: auto;
   padding: 0;
+  /* スクロールを合成の層で受け持たせる。無いと Chrome は（背景が透明・等倍の画面で）スクロールの
+     たびに中身を描き直し、縦に長い Inspector（Body で部品3千・高さ1万px）で描くのが間に合わず、
+     まだ描いていない所が黒く見えていた（スクロール1.2秒の描き直しが 945ms → 92ms） */
+  will-change: scroll-position;
 }
 
 /* ---------------------------------------------------------------------------

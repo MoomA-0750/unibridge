@@ -84,6 +84,7 @@ export async function runEditorWindowInput(
           "-windowId", String(data.windowId),
           "-generation", data.generation,
           "-inputPath", inputPath,
+          ...(data.undoMergeKey ? ["-undoMergeKey", data.undoMergeKey] : []),
         ],
         modalPassthrough: opts.modalPassthrough === true,
       },

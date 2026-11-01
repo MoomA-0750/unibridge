@@ -1518,6 +1518,8 @@ export function submitEditorWindowInputJob(
   events: EditorWindowInputEvent[],
   anchor?: EditorWindowInputAnchor,
   label?: string,
+  /** 引いている間の送り（`submitEditorWindowLiveInput`）と同じ目印。Ctrl+Z を1回にまとめる */
+  undoMergeKey?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
@@ -1528,7 +1530,25 @@ export function submitEditorWindowInputJob(
       events,
       anchor,
       label,
+      undoMergeKey,
     }),
+  });
+}
+
+/**
+ * スライダーを引いている間の値の送り。**仕事の列も撮り直しも通さない**（離したときは
+ * 今までどおり `submitEditorWindowInputJob` で確定する。同じ `undoMergeKey` を付ける）。
+ * 書き込む仕事が走っていれば backend が断る（409 `editor_window_live_busy`）
+ */
+export function submitEditorWindowLiveInput(
+  windowId: number,
+  generation: string,
+  events: EditorWindowInputEvent[],
+  undoMergeKey: string,
+): Promise<{ result: EditorWindowInputResult | null }> {
+  return request(`/api/editor-windows/${windowId}/live-input`, {
+    method: "POST",
+    body: JSON.stringify({ generation, events, undoMergeKey }),
   });
 }
 

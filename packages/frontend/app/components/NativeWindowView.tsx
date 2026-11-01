@@ -134,6 +134,7 @@ function Region({
   shot,
   canPress,
   onPress,
+  onLiveDrag,
   box,
 }: {
   element: EditorWindowElement;
@@ -141,10 +142,35 @@ function Region({
   thumb?: EditorWindowElement;
   shot: EditorWindowShot;
   canPress: boolean;
-  onPress: (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => void;
+  onPress: PressHandler;
+  onLiveDrag?: LiveDragHandler;
   box: React.CSSProperties;
 }) {
   const start = useRef<{ x: number; y: number } | null>(null);
+  /**
+   * 引いている間の送り。Unity のつまみが今ある点（送り終えた点）・次に送る点・送っている途中か。
+   * 送るのは同時に1件で、途中に動いた分は最後の点だけ送る（往復の速さで間引かれる）
+   */
+  const live = useRef<{ key: string; at: { x: number; y: number } | null; next: { x: number; y: number } | null; flight: Promise<void> | null } | null>(null);
+  const pump = () => {
+    const l = live.current;
+    if (!l || l.flight || !l.next || !onLiveDrag || !start.current) return;
+    const from = l.at ?? start.current;
+    const to = l.next;
+    l.next = null;
+    l.flight = onLiveDrag(
+      [
+        { type: "MouseDown", ...from, clickCount: 1 },
+        { type: "MouseDrag", x: to.x, y: to.y },
+        { type: "MouseUp", ...to, clickCount: 1 },
+      ],
+      l.key,
+    ).then((ok) => {
+      if (ok) l.at = to;
+      l.flight = null;
+      pump();
+    });
+  };
   /** なぞっている間のつまみの位置（窓の座標の x）。離して Unity が描き直すまで指に付いてくる */
   const [dragX, setDragX] = useState<number | null>(null);
   const meta = shot.meta!;
@@ -190,31 +216,59 @@ function Region({
         if (!canPress) return;
         ev.currentTarget.setPointerCapture(ev.pointerId);
         start.current = at(ev);
+        live.current = slider && onLiveDrag
+          ? { key: `drag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, at: null, next: null, flight: null }
+          : null;
         if (slider) setDragX(at(ev).x);
       }}
       onPointerMove={(ev) => {
-        if (start.current && slider) setDragX(at(ev).x);
+        if (!start.current || !slider) return;
+        const p = at(ev);
+        setDragX(p.x);
+        // ★引いている間も Unity に値を送り、Scene の姿を付いてこさせる（離したときだけ送っていた）
+        const l = live.current;
+        if (l && Math.abs(p.x - (l.next ?? l.at ?? start.current).x) >= 1) {
+          l.next = p;
+          pump();
+        }
       }}
-      onPointerUp={(ev) => {
+      onPointerUp={async (ev) => {
         const s = start.current;
-        start.current = null;
-        if (!s || !canPress) return;
+        const l = live.current;
+        if (!s || !canPress) {
+          start.current = null;
+          live.current = null;
+          return;
+        }
         const end = at(ev);
-        const moved = Math.hypot(end.x - s.x, end.y - s.y) > 2;
-        onPress([
-          { type: "MouseDown", ...s, clickCount: 1 },
-          ...(moved
-            ? [0.33, 0.66, 1].map((r) => ({
-                type: "MouseDrag" as const,
-                x: s.x + (end.x - s.x) * r,
-                y: s.y + (end.y - s.y) * r,
-              }))
-            : []),
-          { type: "MouseUp", ...end, clickCount: 1 },
-        ]);
+        // 送っている途中の分が終わってから、つまみが今ある点から離した点まで引いて確定する
+        if (l) {
+          l.next = null;
+          await l.flight;
+        }
+        start.current = null;
+        live.current = null;
+        const from = l?.at ?? s;
+        const moved = Math.hypot(end.x - from.x, end.y - from.y) > 2;
+        onPress(
+          [
+            { type: "MouseDown", ...from, clickCount: 1 },
+            ...(moved
+              ? [0.33, 0.66, 1].map((r) => ({
+                  type: "MouseDrag" as const,
+                  x: from.x + (end.x - from.x) * r,
+                  y: from.y + (end.y - from.y) * r,
+                }))
+              : []),
+            { type: "MouseUp", ...end, clickCount: 1 },
+          ],
+          undefined,
+          l?.at ? { undoMergeKey: l.key } : undefined,
+        );
       }}
       onPointerCancel={() => {
         start.current = null;
+        live.current = null;
         setDragX(null);
       }}
     >
@@ -307,6 +361,16 @@ function TextInput({
   );
 }
 
+/** 押す。opts.undoMergeKey は、引いている間に送った分と Ctrl+Z の1回にまとめる目印 */
+export type PressHandler = (
+  events: EditorWindowInputEvent[],
+  anchor?: EditorWindowInputAnchor,
+  opts?: { undoMergeKey?: string },
+) => void;
+
+/** 引いている間の送り。Unity が受けたら true（断られた・失敗したら false。離したときに確定する） */
+export type LiveDragHandler = (events: EditorWindowInputEvent[], undoMergeKey: string) => Promise<boolean>;
+
 /** 窓を縮める下限（12px の文字が 9.6px まで。これより小さいと読めない） */
 const MIN_SCALE = 0.8;
 
@@ -315,12 +379,15 @@ export function NativeWindowView({
   elements,
   canPress,
   onPress,
+  onLiveDrag,
   clipTop = 0,
 }: {
   shot: EditorWindowShot;
   elements: EditorWindowElement[];
   canPress: boolean;
-  onPress: (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => void;
+  onPress: PressHandler;
+  /** スライダーを引いている間の値の送り（無ければ離したときだけ送る） */
+  onLiveDrag?: LiveDragHandler;
   /**
    * 窓の上からこの高さ（点）を出さない。Inspector の見出しと Transform を自前で描くとき、
    * Unity の描いた同じ部分を切る。押す位置は窓の座標のままなので、ずらすのは見た目だけ
@@ -473,7 +540,8 @@ export function NativeWindowView({
                   thumb={thumbOf(e)}
                   shot={shot}
                   canPress={canPress}
-                  onPress={(events) => onPress(events, anchorOf(e))}
+                  onPress={(events, _anchor, opts) => onPress(events, anchorOf(e), opts)}
+                  onLiveDrag={onLiveDrag}
                   box={box}
                 />
               );

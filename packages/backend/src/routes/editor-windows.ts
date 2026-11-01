@@ -10,6 +10,9 @@ import { runEditorWindowInput } from "../unity/editor-window-input.js";
 import { beginHistoryEntry, finishHistoryEntry } from "../history/store.js";
 import { editorWindowInputSchema as modalInputSchema } from "./jobs.js";
 import type { EditorWindowInputJobData } from "../jobs/types.js";
+import { unityQueue } from "../jobs/queue.js";
+import { isReadOnlyJob } from "../jobs/quiet.js";
+import { wakePreviewStreams } from "./preview.js";
 
 // ---------------------------------------------------------------------------
 // /api/editor-windows
@@ -397,6 +400,50 @@ editorWindowsRouter.post("/:id/elements", async (c) => {
         // 撮れなかった場合は存在しない
       }
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/editor-windows/:id/live-input   { generation, events, undoMergeKey }
+//
+// **スライダーを引いている間の値の送り。** 仕事の列も撮り直しも通さず、常駐へ直接送る。
+// 列（BullMQ）・状態の問い合わせ・Inspector の撮り直し（2〜3回）を1回ずつ挟むと、
+// 引いている間は姿が付いてこず、離してから数百ms〜1秒以上遅れて動いていた。
+//
+// 押す操作は普段列を通す（追い越させない）。ここは引いている途中の値だけで、離したときは
+// 今までどおり列を通して確定する（同じ undoMergeKey を付けるので、Ctrl+Z は1回で戻る）。
+// 書き込む仕事が走っている・待っているときは、追い越さないように断る（409。画面は離すまで送らない）。
+// 送ったら Scene・Game の配信を起こす（止まっている間は 0.4 秒おきにしか描かない）
+// ---------------------------------------------------------------------------
+editorWindowsRouter.post("/:id/live-input", async (c) => {
+  const lines: string[] = [];
+  try {
+    requireWindowsUsable();
+    const body = (await c.req.json().catch(() => null)) as {
+      generation?: unknown;
+      events?: unknown;
+      undoMergeKey?: unknown;
+    } | null;
+    const parsed = modalInputSchema.safeParse({
+      name: "editor-window-input",
+      windowId: Number(c.req.param("id")),
+      generation: body?.generation,
+      events: body?.events,
+      undoMergeKey: body?.undoMergeKey,
+    });
+    if (!parsed.success || !parsed.data.undoMergeKey) {
+      return c.json({ error: parsed.success ? "undoMergeKey is required" : parsed.error.message }, 400);
+    }
+    const queued = await unityQueue.getJobs(["active", "waiting", "prioritized", "delayed"], 0, 50);
+    if (queued.some((j) => j?.data && !isReadOnlyJob(j.data))) {
+      return c.json(apiError("editor_window_live_busy"), 409);
+    }
+    const outcome = await runEditorWindowInput(parsed.data as EditorWindowInputJobData, (l) => lines.push(l));
+    wakePreviewStreams();
+    return c.json({ result: outcome.result });
+  } catch (e) {
+    const f = failure(e, lines);
+    return c.json(f.body, f.status);
   }
 });
 

@@ -3751,12 +3751,14 @@ public static partial class UnibridgeTools
         public int before;
         public int after;
         public string name;
+        /// <summary>続けて来た依頼を1手にまとめる目印（スライダーを動かしている間の値の送り。-undoMergeKey）</summary>
+        public string mergeKey;
     }
     private static readonly List<UndoStep> undoSteps = new List<UndoStep>();
     private static readonly List<UndoStep> redoSteps = new List<UndoStep>();
 
     /// <summary>依頼の終わりに呼ぶ。選択の変更以外の記録が増えていれば、1手として控える</summary>
-    private static void MarkUndoStep(int countBefore, string name)
+    private static void MarkUndoStep(int countBefore, string name, string mergeKey = null)
     {
         var undo = UndoRecords().undo;
         if (undo.Count <= countBefore) return;
@@ -3764,7 +3766,16 @@ public static partial class UnibridgeTools
         if (added.Count == 0) return;
         // 前の控えより下まで積み重ねが減っていたら（Unity の外で戻した等）、合わない控えは捨てる
         undoSteps.RemoveAll(st => st.after > countBefore);
-        undoSteps.Add(new UndoStep { before = countBefore, after = undo.Count, name = string.IsNullOrEmpty(name) ? added.Last() : name });
+        // 同じ目印で続けて来た依頼は、直前の1手を伸ばす（スライダーを引いている間の何十回の送りを Ctrl+Z の1回にする）
+        UndoStep last = undoSteps.Count > 0 ? undoSteps[undoSteps.Count - 1] : null;
+        if (!string.IsNullOrEmpty(mergeKey) && last != null && last.mergeKey == mergeKey && last.after == countBefore)
+        {
+            last.after = undo.Count;
+            if (!string.IsNullOrEmpty(name)) last.name = name;
+            redoSteps.Clear();
+            return;
+        }
+        undoSteps.Add(new UndoStep { before = countBefore, after = undo.Count, name = string.IsNullOrEmpty(name) ? added.Last() : name, mergeKey = mergeKey });
         redoSteps.Clear();
     }
 
@@ -5979,13 +5990,14 @@ public static partial class UnibridgeTools
                 // ★1つの依頼を Ctrl+Z の1手にする。Unity の区切りは、複製の中などで勝手に進み、名前も
                 //   付け直されるので頼れない。依頼の前後で Undo の記録の数を控え、戻すときはその数まで戻す
                 string undoName = GetArg("-undoName");
+                string undoMergeKey = GetArg("-undoMergeKey");
                 Undo.IncrementCurrentGroup();
                 int countBefore = UndoRecords().undo.Count;
                 try { method(); }
                 finally
                 {
                     Undo.IncrementCurrentGroup();
-                    MarkUndoStep(countBefore, undoName);
+                    MarkUndoStep(countBefore, undoName, undoMergeKey);
                 }
             }
         }

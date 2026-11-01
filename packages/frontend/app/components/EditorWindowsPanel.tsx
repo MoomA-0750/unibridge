@@ -25,6 +25,7 @@ import {
   setEditorWindowTarget,
   submitEditorWindowInputJob,
   submitEditorWindowModalInput,
+  submitEditorWindowLiveInput,
   escapeUnityModal,
   ApiError,
 } from "@/lib/api";
@@ -845,8 +846,20 @@ export function EditorWindowsPanel({
   /** 押せるか。ダイアログ待ちの間は、元の入力ジョブが走っていても押せる */
   const canPress = busy === null || modal;
 
+  /** スライダーを引いている間の送り。撮り直しもほかのパネルへの知らせもしない（離したときの press がする） */
+  const liveDrag = useCallback(async (events: EditorWindowInputEvent[], undoMergeKey: string) => {
+    const meta = shotRef.current?.meta;
+    if (!meta || modalRef.current) return false;
+    try {
+      await submitEditorWindowLiveInput(meta.id, meta.generation, events, undoMergeKey);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const press = useCallback(
-    async (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor) => {
+    async (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor, opts?: { undoMergeKey?: string }) => {
       if (modalRef.current) return pressModal(events, anchor);
       // ★このパネル以外（メニューなど）から開いたダイアログもある。Unity がダイアログの中に居るなら
       //   キューを通さずに押す。積むと前のジョブの後ろで順番が来ず、「OK」が届かなかった（Setup Outfit）
@@ -859,7 +872,7 @@ export function EditorWindowsPanel({
           origin: meta.id,
           titles: new Map((windowsRef.current?.items ?? []).map((w) => [w.id, w.title])),
         };
-        const job = await submitEditorWindowInputJob(meta.id, meta.generation, events, anchor);
+        const job = await submitEditorWindowInputJob(meta.id, meta.generation, events, anchor, undefined, opts?.undoMergeKey);
         const stopWatching = watchForModal();
         let result: EditorWindowInputResult | null;
         try {
@@ -1359,7 +1372,8 @@ export function EditorWindowsPanel({
               shot={shot}
               elements={shot.elements}
               canPress={canPress}
-              onPress={(events) => void press(events)}
+              onPress={(events, anchor, opts) => void press(events, anchor, opts)}
+              onLiveDrag={liveDrag}
               clipTop={clipHeader && shot.meta.isVirtual ? (shot.meta.componentsTop ?? 0) : 0}
             />
           ) : (
