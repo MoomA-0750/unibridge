@@ -197,9 +197,23 @@ function indexPath(projectId: string): string {
   return path.join(projectDir(projectId), "entries.json");
 }
 
+/**
+ * ハッシュを、ファイルの更新時刻と大きさが同じ間だけ覚えておく。
+ *
+ * **編集1回ごとにシーンを丸ごと読んでハッシュを取っていた**（前と後で2回。History パネルを
+ * 開くたびにも、出てくるファイルを全部）。前の操作の「後」はたいてい次の操作の「前」と
+ * 同じファイルなので、変わっていなければ読まずに済む
+ */
+const hashCache = new Map<string, { mtimeMs: number; size: number; hash: string }>();
+
 export function sha256File(absPath: string): string | null {
   try {
-    return crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex");
+    const st = fs.statSync(absPath);
+    const seen = hashCache.get(absPath);
+    if (seen && seen.mtimeMs === st.mtimeMs && seen.size === st.size) return seen.hash;
+    const hash = crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex");
+    hashCache.set(absPath, { mtimeMs: st.mtimeMs, size: st.size, hash });
+    return hash;
   } catch {
     return null;
   }
