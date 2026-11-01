@@ -9,7 +9,7 @@ import {
   type SerializedDockview,
 } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { panelComponents, panelTitleKey, type PanelId, type PanelSpec } from "./panels";
+import { PanelIcon, panelComponents, panelTitleKey, type PanelId, type PanelSpec } from "./panels";
 import { PopupMenu } from "./PopupMenu";
 import { Icon } from "./Icon";
 import { useT } from "../context/LocaleContext";
@@ -69,9 +69,15 @@ function makeAddTabButton(panels: PanelSpec[]) {
             x={at.x}
             y={at.y}
             onClose={() => setAt(null)}
-            items={panels.filter((p) => !p.hidden).map((p) => ({
+            // 名前の順（言語に合わせて）。種類が分かるよう、タブと同じ絵を添える
+            items={panels
+              .filter((p) => !p.hidden)
+              .map((p) => ({ p, label: t(panelTitleKey(p.id)) }))
+              .sort((a, b) => a.label.localeCompare(b.label))
+              .map(({ p, label }) => ({
               key: p.id,
-              label: t(panelTitleKey(p.id)),
+              label,
+              icon: <PanelIcon type={p.id} />,
               onSelect: () => {
                 const panel = addPanelOfType(containerApi, p.id, { referenceGroup: group });
                 panel.api.setActive();

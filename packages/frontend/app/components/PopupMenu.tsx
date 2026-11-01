@@ -22,6 +22,8 @@ export type PopupItem = {
   separator?: boolean;
   /** 選ばれている印 */
   checked?: boolean;
+  /** 名前の前に出す絵（パネルの種類など） */
+  icon?: React.ReactNode;
   /** 押してもメニューを閉じない（「本当に消す」の確認など） */
   keepOpen?: boolean;
 };
@@ -48,9 +50,12 @@ function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
                 if (!it.keepOpen) onDone();
               }}
             >
-              <span className={styles.menuBarCheck} aria-hidden>
-                {it.checked && <Icon name="check" size={12} />}
-              </span>
+              {/* 絵のある項目は、印の欄の代わりに絵を出す（左の空きを二重にしない） */}
+              {it.icon ?? (
+                <span className={styles.menuBarCheck} aria-hidden>
+                  {it.checked && <Icon name="check" size={12} />}
+                </span>
+              )}
               <span className={styles.menuBarLabel}>{it.label}</span>
               {hasChildren && <Icon name={open === it.key ? "chevronDown" : "chevronRight"} size={12} />}
             </button>
