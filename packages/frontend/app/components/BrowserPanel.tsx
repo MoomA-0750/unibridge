@@ -217,13 +217,23 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
       // 一時的に読めないだけなら次で戻る
     }
   }, []);
+  // ★タブが見えている間だけ。落としている最中は2秒、それ以外は6秒おき（裏でも2秒おきに読んでいた）
+  const downloadingRef = useRef(false);
+  useEffect(() => {
+    downloadingRef.current = downloads.some((d) => d.state === "inProgress");
+  }, [downloads]);
   useEffect(() => {
     if (!ready) return;
-    const first = window.setTimeout(() => void refreshDownloads(), 0);
-    const id = window.setInterval(() => void refreshDownloads(), 2000);
+    let timer: number | undefined;
+    let alive = true;
+    const tick = async () => {
+      if (document.visibilityState === "visible") await refreshDownloads();
+      if (alive) timer = window.setTimeout(() => void tick(), downloadingRef.current ? 2000 : 6000);
+    };
+    timer = window.setTimeout(() => void tick(), 0);
     return () => {
-      window.clearTimeout(first);
-      window.clearInterval(id);
+      alive = false;
+      window.clearTimeout(timer);
     };
   }, [ready, refreshDownloads]);
 

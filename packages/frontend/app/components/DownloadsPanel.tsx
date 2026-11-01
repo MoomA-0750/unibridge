@@ -17,7 +17,7 @@ import {
 import { awaitJobResult } from "@/lib/jobs";
 import { toast } from "@/lib/toast";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
-import { notifyAssetsChanged } from "@/lib/assets-changed";
+import { ASSETS_CHANGED_EVENT, notifyAssetsChanged } from "@/lib/assets-changed";
 import { awaitJobDone } from "@/lib/jobs";
 import type { FileEntry, Project } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
@@ -225,13 +225,30 @@ export function DownloadsPanel({
     }
   }, []);
 
-  // 落としている間に増えるので、見ている場所を数秒おきに読み直す（zip の中は変わらない）
+  // 落としている間に増えるので、落とし物の場所は見えている間だけ数秒おきに読み直す（zip の中は
+  // 変わらない）。プロジェクトの中は、ファイルが変わった合図（ASSETS_CHANGED_EVENT）で読み直す
   useEffect(() => {
     const first = window.setTimeout(() => void load(root, path), 0);
-    const id = inZip ? undefined : window.setInterval(() => void load(root, path), 3000);
+    // プロジェクトの中も、合図の届かない変更（Claude の取り込みなど）のためにゆっくり読み直す
+    const id = inZip
+      ? undefined
+      : window.setInterval(
+          () => {
+            if (document.visibilityState === "visible") void load(root, path);
+          },
+          root === DOWNLOADS ? 3000 : 15000,
+        );
+    const onChanged = () => void load(root, path);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load(root, path);
+    };
+    window.addEventListener(ASSETS_CHANGED_EVENT, onChanged);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearTimeout(first);
       if (id) window.clearInterval(id);
+      window.removeEventListener(ASSETS_CHANGED_EVENT, onChanged);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [root, path, inZip, load]);
 
