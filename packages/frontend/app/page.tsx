@@ -52,9 +52,7 @@ export default function Home() {
             <LayoutMenu />
             <span className={styles.headerCurrent}>
               {current ? (
-                <>
-                  {t("header.current")} <strong>{current.name}</strong>
-                </>
+                <strong>{current.name}</strong>
               ) : known ? (
                 t("header.no_project")
               ) : null}

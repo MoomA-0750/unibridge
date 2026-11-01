@@ -3329,24 +3329,16 @@
   gap: 6px;
 }
 
-.menuBarHamburger,
-.menuBarHamburgerOpen {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.menuBarHamburger {
+  /* 隣の「レイアウト」と同じボタン（面と枠）。中身が絵だけなので正方形にする */
+  composes: button;
   width: 32px;
-  height: 32px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: none;
-  color: var(--foreground);
-  cursor: pointer;
+  padding: 0;
 }
 
-.menuBarHamburger:hover,
 .menuBarHamburgerOpen {
+  composes: menuBarHamburger;
   background: var(--raised);
-  border-color: var(--border);
 }
 
 .menuBarRunning {
@@ -3501,16 +3493,10 @@
 }
 
 .hierarchyPlus {
+  /* ほかのボタンと同じ面・枠・高さ（隣の検索欄とも高さが揃う） */
+  composes: button;
   flex-shrink: 0;
-  border: 1px solid var(--border);
-  background: var(--raised);
-  color: var(--foreground);
-  border-radius: var(--radius);
-  font: inherit;
-  font-size: 13px;
-  padding: 4px 8px;
-  min-height: 30px;
-  cursor: pointer;
+  padding: 0 8px;
 }
 
 .hierarchySearch {
@@ -3806,23 +3792,16 @@
 .playControls {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   margin: 2px auto;
   padding: 0 8px;
 }
 
-.playButton,
-.playButtonOn {
-  width: 34px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  background: var(--raised);
-  color: var(--foreground);
-  border-radius: 4px;
-  cursor: pointer;
+.playButton {
+  /* 一番上のバーのほかのボタン（メニュー・レイアウト）と同じ面・枠・高さ */
+  composes: button;
+  width: 36px;
+  padding: 0;
   touch-action: manipulation;
 }
 
@@ -3833,15 +3812,14 @@
 }
 
 .playButtonOn {
+  composes: playButton;
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-fg);
 }
 
-.playButton:disabled,
-.playButtonOn:disabled {
-  opacity: 0.5;
-  cursor: default;
+.playButtonOn:hover:not(:disabled) {
+  background: var(--accent);
 }
 
 .playStateText {
