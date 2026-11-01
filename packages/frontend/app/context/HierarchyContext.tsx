@@ -5,8 +5,10 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
@@ -610,7 +612,11 @@ function useHierarchyState() {
   });
 
   /** ツリーに、書き込み待ちの切り替えを重ねた値（行のチェックはこちらを見る） */
-  const isActiveShown = (node: GameObjectNode) => activeOverrides.get(node.id) ?? node.active;
+  // 描くときに呼ぶので、中身が変わったときだけ作り直す（useHierarchyPick はこれの入れ替わりで描き直す）
+  const isActiveShown = useCallback(
+    (node: GameObjectNode) => activeOverrides.get(node.id) ?? node.active,
+    [activeOverrides],
+  );
 
   /**
    * 行のチェックで GameObject の有効/無効を切り替えて保存する。
@@ -1811,9 +1817,84 @@ export function useOptionalHierarchy(): HierarchyContextValue | null {
   return useContext(HierarchyContext);
 }
 
+// ---------------------------------------------------------------------------
+// 項目ごとに受け取る（useHierarchyPick）
+//
+// **useHierarchy() は、どれか1つの値が変わるだけで使っている部品を全部描き直す。**
+// Inspector に1文字打つたびに編集中の値（pendingEdits）が変わり、Hierarchy の木・Scene・
+// Game・メニューバーまで描き直していた。項目を名指しして受け取れば、その項目が変わった
+// ときだけ描き直す。関数は毎回作り直されるので、最新を呼ぶ変わらない入れ物にして渡す
+// （名前が is で始まる、描くときに値を読む関数だけはそのまま渡す）
+// ---------------------------------------------------------------------------
+
+class HierarchyStore {
+  current: HierarchyContextValue;
+  listeners = new Set<() => void>();
+  /** 関数の項目の、変わらない入れ物 */
+  stable = new Map<string, (...args: unknown[]) => unknown>();
+  constructor(value: HierarchyContextValue) {
+    this.current = value;
+  }
+  /** 新しい値を置き、受け取っている部品に知らせる */
+  publish(value: HierarchyContextValue): void {
+    this.current = value;
+    for (const l of this.listeners) l();
+  }
+}
+
+const HierarchyStoreContext = createContext<HierarchyStore | null>(null);
+
+/** 名指しした項目だけを受け取る。それ以外の項目が変わっても描き直さない */
+export function useHierarchyPick<K extends keyof HierarchyContextValue>(
+  ...keys: K[]
+): Pick<HierarchyContextValue, K> {
+  const store = useContext(HierarchyStoreContext);
+  if (!store) throw new Error("useHierarchyPick must be used within HierarchyProvider");
+  const cache = useRef<Pick<HierarchyContextValue, K> | null>(null);
+  const keyList = keys.join(",");
+  const subscribe = useCallback(
+    (cb: () => void) => {
+      store.listeners.add(cb);
+      return () => {
+        store.listeners.delete(cb);
+      };
+    },
+    [store],
+  );
+  const read = () => {
+    const prev = cache.current;
+    const next = {} as Pick<HierarchyContextValue, K>;
+    let same = prev !== null;
+    for (const k of keyList.split(",") as K[]) {
+      let v = store.current[k];
+      // 描くときに呼んで値を読む関数（isExpanded・isActiveShown）は、中身が変わると作り直される
+      // ので、そのまま渡して入れ替わりで描き直させる。ほかの関数は押したときに呼ぶだけなので包む
+      if (typeof v === "function" && !(k as string).startsWith("is")) {
+        let w = store.stable.get(k as string);
+        if (!w) {
+          w = (...args: unknown[]) => (store.current[k] as (...a: unknown[]) => unknown)(...args);
+          store.stable.set(k as string, w);
+        }
+        v = w as HierarchyContextValue[K];
+      }
+      next[k] = v;
+      if (same && !Object.is(prev![k], v)) same = false;
+    }
+    if (same) return prev!;
+    cache.current = next;
+    return next;
+  };
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 export function HierarchyProvider({ children }: { children: React.ReactNode }) {
   const value = useHierarchyState();
+  const [store] = useState(() => new HierarchyStore(value));
+  // 描き終えてから知らせる（描いている途中にほかの部品の state を変えない）
+  useLayoutEffect(() => store.publish(value));
   return (
-    <HierarchyContext.Provider value={value}>{children}</HierarchyContext.Provider>
+    <HierarchyStoreContext.Provider value={store}>
+      <HierarchyContext.Provider value={value}>{children}</HierarchyContext.Provider>
+    </HierarchyStoreContext.Provider>
   );
 }

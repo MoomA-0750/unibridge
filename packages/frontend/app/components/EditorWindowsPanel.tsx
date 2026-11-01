@@ -43,7 +43,7 @@ import {
   type UnityInspectorRequest,
 } from "@/lib/events";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { usePanelHost } from "../context/PanelHostContext";
 import { unityWindowTitle } from "@/lib/unity-windows";
 import { useT } from "../context/LocaleContext";
@@ -355,7 +355,7 @@ export function EditorWindowsPanel({
       : { x: meta.width / 2, y: meta.height / 2 };
 
   // 差す対象はHierarchyで選んでいるもの。**このパネルは対象を自分で持たない**
-  const { selectedNode } = useHierarchy();
+  const { selectedNode } = useHierarchyPick("selectedNode");
 
   // objectURLは明示的に捨てないと、撮るたびにBlobが溜まる
   const shotRef = useRef<EditorWindowShot | null>(null);

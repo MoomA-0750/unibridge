@@ -10,7 +10,7 @@ import { runUndo } from "./EditorShortcuts";
 import { unityWindowTitle } from "@/lib/unity-windows";
 import { awaitJobDone } from "@/lib/jobs";
 import type { MessageKey } from "@/lib/i18n";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { isDevItem, outcomeKey, useMenuCatalog, useWatchMenuCatalog } from "../context/MenuCatalogContext";
 import { usePanelHost } from "../context/PanelHostContext";
 import { useT } from "../context/LocaleContext";
@@ -159,7 +159,7 @@ export function MenuBar() {
   const t = useT();
   const router = useRouter();
   const panelHost = usePanelHost();
-  const { scenes, dumpedScenePath, openScene, createScene, refresh, undoRedo, fetchUndoState } = useHierarchy();
+  const { scenes, dumpedScenePath, openScene, createScene, refresh, undoRedo, fetchUndoState } = useHierarchyPick("scenes", "dumpedScenePath", "openScene", "createScene", "refresh", "undoRedo", "fetchUndoState");
   const { catalog, outcomes, runItem, running, runError, result, clearResult, loadCatalog } =
     useMenuCatalog();
   const [openTop, setOpenTop] = useState<string | null>(null);

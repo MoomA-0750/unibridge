@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
 import { notifyUnityWindowChanged, onUnityContentChanged } from "@/lib/events";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { InspectorHeader, canDrawInspectorHeader, placeholderInspectorDetail } from "./InspectorHeader";
@@ -35,7 +35,7 @@ function readUnityView(): boolean {
 
 export function UnityInspectorPanel() {
   const t = useT();
-  const { selectedNode, selectedAssetPath, selectionKind, inspectorDetail } = useHierarchy();
+  const { selectedNode, selectedAssetPath, selectionKind, inspectorDetail } = useHierarchyPick("selectedNode", "selectedAssetPath", "selectionKind", "inspectorDetail");
   /** 上の部分も Unity の描画で出す */
   const [unityView, setUnityView] = useState(readUnityView);
   const toggleUnityView = () => {

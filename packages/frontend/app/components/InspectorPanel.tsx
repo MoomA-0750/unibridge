@@ -26,7 +26,7 @@ import {
 } from "@/lib/inspector";
 import { isSaveKey } from "@/lib/shortcuts";
 import { useSearchShortcut } from "./useSearchShortcut";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -224,8 +224,7 @@ function AddComponentBox({
   onAdd: (entry: ComponentTypeEntry) => void;
 }) {
   const t = useT();
-  const { componentCatalog, catalogLoading, catalogError, ensureComponentCatalog } =
-    useHierarchy();
+  const { componentCatalog, catalogLoading, catalogError, ensureComponentCatalog } = useHierarchyPick("componentCatalog", "catalogLoading", "catalogError", "ensureComponentCatalog");
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
 
@@ -1005,7 +1004,7 @@ export function InspectorPanel() {
     openComponentIndex,
     registerFullInspector,
     reloadFullInspector,
-  } = useHierarchy();
+  } = useHierarchyPick("selectedNode", "selectNode", "inspectorDetail", "inspectorRunning", "inspectorError", "pendingEdits", "setPendingEdits", "handlePropertyChange", "saveEdits", "saving", "validationError", "setValidationError", "clearUnsavedEditBlocks", "roots", "addComponent", "removeComponent", "applyArrayOp", "componentBusy", "componentNotice", "componentError", "componentBlockReason", "openComponentIndex", "registerFullInspector", "reloadFullInspector");
   // ★このパネルは全部の中身を使う。開いている間は全部を取らせ、上の部分だけのものなら取り直す
   useEffect(() => registerFullInspector(), [registerFullInspector]);
   const needFull = !!inspectorDetail?.headerOnly && !inspectorRunning;

@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameObjectNode } from "@/lib/types";
 import { stopEnterPropagation } from "@/lib/inspector";
 import { useSearchShortcut } from "./useSearchShortcut";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
@@ -119,7 +119,11 @@ function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
   return null;
 }
 
-function TreeRow({
+/**
+ * 木の1行。**memo で包み、渡す関数は変わらないものにする**（選び直し・入力のたびに、
+ * 骨まで含めて数百行を全部描き直していた）
+ */
+const TreeRow = memo(function TreeRow({
   row,
   selected,
   expanded,
@@ -136,7 +140,7 @@ function TreeRow({
   /** 名前を変えている（F2・空の作成のあと） */
   renaming: boolean;
   /** 名前を決めた（null はやめた） */
-  onRename: (name: string | null) => void;
+  onRename: (node: GameObjectNode, name: string | null) => void;
   /** 右クリック・長押しでメニューを出す（Unity と同じく、その行を選んでから） */
   onMenu: (node: GameObjectNode, x: number, y: number) => void;
   row: FlatRow;
@@ -217,7 +221,7 @@ function TreeRow({
           onFocus={() => onFocus(node.id)}
         >
           {renaming ? (
-            <HierarchyRenameInput name={node.name} onDone={onRename} />
+            <HierarchyRenameInput name={node.name} onDone={(name) => onRename(node, name)} />
           ) : (
             <span className={styles.hierarchyNameText}>{node.name}</span>
           )}
@@ -228,7 +232,7 @@ function TreeRow({
       </div>
     </li>
   );
-}
+});
 
 /** 行の名前の欄（Enter・欄の外で決める、Esc でやめる。Unity と同じ） */
 function HierarchyRenameInput({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
@@ -349,7 +353,7 @@ export function HierarchyPanel() {
     revertError,
     openScene,
     openPrefab,
-  } = useHierarchy();
+  } = useHierarchyPick("scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "removedRows", "restoreRemoved", "restoringAssetId", "restoreNotice", "restoreError", "restoreBlockReason", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab");
   const { catalog, runItem } = useMenuCatalog();
   const panelHost = usePanelHost();
   const unsaved = useUnsavedScene(dumpedScenePath);
@@ -666,9 +670,14 @@ export function HierarchyPanel() {
   };
 
   const q = query.trim().toLowerCase();
-  const shown = q
-    ? flattenAll(roots ?? []).filter((r) => r.node.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }))
-    : flat;
+  const searched = useMemo(
+    () =>
+      q
+        ? flattenAll(roots ?? []).filter((r) => r.node.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }))
+        : null,
+    [roots, q],
+  );
+  const shown = searched ?? flat;
   // ★複数選べる（Shift・Ctrl・スマホは2本指でなぞる）。Inspector は最後に押した物を出す
   const ms = useMultiSelect(shown.map((r) => r.node.id));
   // ほかのパネルから選ばれた（Scene のクリックなど）ら、その物だけを選んだことにする
@@ -679,6 +688,35 @@ export function HierarchyPanel() {
     if (!selectedNode && ms.selected.length <= 1 && !ms.picking) ms.only(null);
   }
   const twoFingerRef = useTwoFingerSelect("data-drop-node-id", ms.range);
+  // 行に渡す関数は変わらないものにする（TreeRow の memo を効かせる）。中身は最新の値で動く
+  const rowActions = useRef({
+    select: (n: GameObjectNode, mods: ClickMods) => {
+      const was = ms.has(n.id);
+      if (!ms.click(n.id, mods) || mods.shift || !was) void selectNode(n);
+    },
+    menu: (n: GameObjectNode, x: number, y: number) => {
+      // Unity と同じく、右クリックした行を選んでからメニューを出す（選んでいる物の上ならそのまま）
+      if (!ms.has(n.id)) void selectNode(n);
+      setDeleteArmed(false);
+      setPopup({ kind: "row", x, y, nodeId: n.id });
+    },
+  });
+  useEffect(() => {
+    rowActions.current = {
+      select: (n, mods) => {
+        const was = ms.has(n.id);
+        if (!ms.click(n.id, mods) || mods.shift || !was) void selectNode(n);
+      },
+      menu: (n, x, y) => {
+        if (!ms.has(n.id)) void selectNode(n);
+        setDeleteArmed(false);
+        setPopup({ kind: "row", x, y, nodeId: n.id });
+      },
+    };
+  });
+  const onRowSelect = useCallback((n: GameObjectNode, mods: ClickMods) => rowActions.current.select(n, mods), []);
+  const onRowMenu = useCallback((n: GameObjectNode, x: number, y: number) => rowActions.current.menu(n, x, y), []);
+  const onRowToggleActive = useCallback((n: GameObjectNode) => void toggleActive(n), [toggleActive]);
   const nodeOf = (id: string) => findInTree(roots ?? [], id);
   /** 右クリック・長押しした物が選択に入っていればまとめて、でなければその物だけ */
   const targetsOf = (n: GameObjectNode): GameObjectNode[] =>
@@ -692,6 +730,13 @@ export function HierarchyPanel() {
 
   // --- キーボードショートカット（Unity と同じ。EditorShortcuts が知らせてくる） ---------------
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const onRowRename = useCallback(
+    (n: GameObjectNode, name: string | null) => {
+      setRenamingId(null);
+      if (name) void renameNode(n, name);
+    },
+    [renameNode],
+  );
   const [confirmDelete, setConfirmDelete] = useState<GameObjectNode[] | null>(null);
   /** 今の対象（選んでいる物。複数選んでいればすべて） */
   const currentTargets = (): GameObjectNode[] => {
@@ -916,25 +961,14 @@ export function HierarchyPanel() {
               selected={ms.has(row.node.id)}
               expanded={isExpanded(row.node.id, row.depth)}
               tabbable={row.node.id === tabbableId}
-              onSelect={(n, mods) => {
-                const was = ms.has(n.id);
-                if (!ms.click(n.id, mods) || mods.shift || !was) void selectNode(n);
-              }}
+              onSelect={onRowSelect}
               onToggle={setExpanded}
               onFocus={setFocusedId}
-              onToggleActive={(n) => void toggleActive(n)}
+              onToggleActive={onRowToggleActive}
               active={isActiveShown(row.node)}
               renaming={renamingId === row.node.id}
-              onRename={(name) => {
-                setRenamingId(null);
-                if (name) void renameNode(row.node, name);
-              }}
-              onMenu={(n, x, y) => {
-                // Unity と同じく、右クリックした行を選んでからメニューを出す（選んでいる物の上ならそのまま）
-                if (!ms.has(n.id)) void selectNode(n);
-                setDeleteArmed(false);
-                setPopup({ kind: "row", x, y, nodeId: n.id });
-              }}
+              onRename={onRowRename}
+              onMenu={onRowMenu}
             />
           ))}
         </ul>

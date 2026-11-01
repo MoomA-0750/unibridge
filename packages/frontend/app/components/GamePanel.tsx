@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { openPreviewStream, updatePreviewStream } from "@/lib/api";
 import { createVideoSink, type VideoSink } from "@/lib/video-sink";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -32,7 +32,7 @@ function sizeOf(el: HTMLElement): { width: number; height: number } {
 /** active: タブが見えているか。隠れている間は絵を流さない（接続を塞がない） */
 export function GamePanel({ active = true }: { active?: boolean }) {
   const t = useT();
-  const { dumpedScenePath } = useHierarchy();
+  const { dumpedScenePath } = useHierarchyPick("dumpedScenePath");
   const viewRef = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   /** 動画（H.264）で映している受け取り口。絵は canvas か video に直接描かれる */

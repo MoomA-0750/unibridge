@@ -9,7 +9,7 @@ import { UnityConfirmDialog, UnityWindowDialog } from "./UnityDialog";
 import { unityWindowTitle } from "@/lib/unity-windows";
 import { notifyUnityContentChanged } from "@/lib/events";
 import { useAutoPreview } from "../context/AutoPreviewContext";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
@@ -29,7 +29,7 @@ const PENDING_LIMIT_MS = 90_000;
 export function PlayControls() {
   const t = useT();
   const { requestRecapture } = useAutoPreview();
-  const { dumpedScenePath } = useHierarchy();
+  const { dumpedScenePath } = useHierarchyPick("dumpedScenePath");
   const [state, setState] = useState<PlayState>("edit");
   const [paused, setPaused] = useState(false);
   /** 押した直後で、まだ Unity の状態がそれに追いついていない（入る・抜けるを押した） */

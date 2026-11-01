@@ -20,7 +20,7 @@ import {
 } from "@/lib/previewControls";
 import type { PreviewPose } from "@/lib/types";
 import { useAutoPreview } from "../context/AutoPreviewContext";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -131,7 +131,7 @@ export function PreviewPanel() {
   // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
   // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
   // idはシーンの外のもので、寄せる先がプレビューに居ない）
-  const { selectedNode, dumpedScenePath } = useHierarchy();
+  const { selectedNode, dumpedScenePath } = useHierarchyPick("selectedNode", "dumpedScenePath");
   // 映すシーンは Hierarchy で開いているもの（Unity の Scene ビューと同じ。選ぶ欄は置かない）
   const selectedScene = dumpedScenePath ?? "";
 

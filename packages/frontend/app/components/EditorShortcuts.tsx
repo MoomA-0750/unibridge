@@ -13,7 +13,7 @@ import { submitSceneSaveJob } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import { toast } from "@/lib/toast";
 import { UiError } from "@/lib/i18n";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { usePanelHost } from "../context/PanelHostContext";
 import { useT } from "../context/LocaleContext";
@@ -60,7 +60,7 @@ export async function runUndo(
 
 export function EditorShortcuts() {
   const t = useT();
-  const { dumpedScenePath, dumpedPrefabPath, selectedNode, undoRedo } = useHierarchy();
+  const { dumpedScenePath, dumpedPrefabPath, selectedNode, undoRedo } = useHierarchyPick("dumpedScenePath", "dumpedPrefabPath", "selectedNode", "undoRedo");
   const { focusOn } = useAutoPreview();
   const panelHost = usePanelHost();
   const latest = useRef({ t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo });

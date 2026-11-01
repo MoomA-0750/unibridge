@@ -35,7 +35,7 @@ import { UploadBlueprint } from "./UploadBlueprint";
 import { UploadChecks } from "./UploadChecks";
 import { UploadInfoOnly } from "./UploadInfoOnly";
 import { UploadSteps } from "./UploadSteps";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 
@@ -333,7 +333,7 @@ export function UploadPanel() {
   }, [form.scanned, form.picked, failure, t]);
 
   // Blueprint ID を見る対象。選んであればそれ、自動なら「シーンにアバターが1体だけ」のときのそれ
-  const { roots: hierarchyRoots, dumpedScenePath } = useHierarchy();
+  const { roots: hierarchyRoots, dumpedScenePath } = useHierarchyPick("roots", "dumpedScenePath");
   const blueprintTarget = useMemo(() => {
     const key = form.targetKey;
     if (key.startsWith("id:")) {

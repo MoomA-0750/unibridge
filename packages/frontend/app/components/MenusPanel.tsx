@@ -8,7 +8,7 @@ import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
 import { useAutoPreview } from "../context/AutoPreviewContext";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import {
   isDevItem,
   isTargetStale,
@@ -127,7 +127,7 @@ function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
 function FocusButton({ target }: { target: SceneRootRef }) {
   const t = useT();
   const { focusOn, focusing, focusResult } = useAutoPreview();
-  const { roots, selectNode } = useHierarchy();
+  const { roots, selectNode } = useHierarchyPick("roots", "selectNode");
 
   // idが空＝Unityが引ける形のidを作れなかった。押しても寄れないので出さない
   if (!target.id) {
@@ -359,7 +359,7 @@ export function RunResultBox({ result }: { result: MenuRunResult }) {
 
 export function MenusPanel() {
   const t = useT();
-  const { selectedNode } = useHierarchy();
+  const { selectedNode } = useHierarchyPick("selectedNode");
 
   const {
     catalog,
