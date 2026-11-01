@@ -573,7 +573,7 @@ function BrowserSettingsSection() {
         {t("settings.browser.auto_extract")}
       </label>
       <p className={styles.settingsNote}>{t("settings.browser.auto_extract_note")}</p>
-      <ErrorNotice error={error} />
+      {error !== null && <ErrorNotice error={error} />}
     </section>
   );
 }

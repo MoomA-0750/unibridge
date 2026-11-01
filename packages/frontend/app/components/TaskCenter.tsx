@@ -345,7 +345,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
           </button>
         </div>
       )}
-      <ErrorNotice error={error} />
+      {error !== null && <ErrorNotice error={error} />}
     </div>
   );
 }
