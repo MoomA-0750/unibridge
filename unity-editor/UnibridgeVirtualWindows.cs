@@ -496,6 +496,10 @@ public static partial class UnibridgeTools
         // 名前にアイコンが重なって読めなかった
         if (w.GetType().FullName == "UnityEditor.ObjectSelector")
             size = Vector2.Max(size, new Vector2(420, 560));
+        // 色を選ぶ窓は、画面なしでは大きさが付かず既定（1000x750）になり、本物（幅 233）の4倍の幅に
+        // 色の輪と横長の溝が間延びして並んだ。本物と同じ大きさにする（中身の高さは 475 で収まる）
+        else if (w.GetType().FullName == "UnityEditor.ColorPicker")
+            size = new Vector2(Mathf.Max(233, w.minSize.x), Mathf.Max(475, w.minSize.y));
         return size;
     }
 
