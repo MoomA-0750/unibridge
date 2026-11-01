@@ -364,10 +364,44 @@ async function captureScreenshot(
 export const jobEvents = new EventEmitter();
 jobEvents.setMaxListeners(0);
 
+/**
+ * 同じ仕事を、この起動の中で2度走らせない（2度目には1度目の結末を返す）。
+ *
+ * 重い処理の最中（アップロードのビルドで PC が埋まっている間など）は、仕事の列（Redis）への
+ * 「まだ走っています」の知らせ（鍵の延長）が間に合わないことがある。間に合わないと列は
+ * 止まった仕事とみなして積み直し、1度目が終わった後にもう一度渡してくる。それを下の (a) が
+ * 「起動し直した」と読んで失敗にしていた（2026-11-01、アップロードは済んでいたのに失敗と出た）
+ */
+const runsInThisProcess = new Map<string, Promise<unknown>>();
+/** 結末を覚えておく長さ。積み直しは1度目が終わってすぐ渡されるので、短くてよい */
+const RUN_MEMORY_MS = 60 * 60 * 1000;
+
+function onceInThisProcess(run: (job: Job<AnyJobData>) => Promise<unknown>) {
+  return (job: Job<AnyJobData>): Promise<unknown> => {
+    const id = job.id;
+    if (!id) return run(job);
+    const earlier = runsInThisProcess.get(id);
+    if (earlier) {
+      pushLog(
+        logSourceForJob(job.data.name),
+        `[Worker] ${job.data.name} (id=${id}) は走らせ済みなので、その結果を使います`,
+      );
+      return earlier;
+    }
+    const p = run(job);
+    runsInThisProcess.set(id, p);
+    const forget = () => {
+      setTimeout(() => runsInThisProcess.delete(id), RUN_MEMORY_MS).unref();
+    };
+    p.then(forget, forget);
+    return p;
+  };
+}
+
 export function startWorker() {
   const worker = new Worker<AnyJobData>(
     QUEUE_NAME,
-    async (job: Job<AnyJobData>) => {
+    onceInThisProcess(async (job: Job<AnyJobData>) => {
       const { name } = job.data;
       const label = (job.data as { label?: unknown }).label;
       currentUndoName = typeof label === "string" && label.trim() ? label.trim().slice(0, 120) : null;
@@ -1072,10 +1106,13 @@ export function startWorker() {
       await job.log(`[Worker] completed: ${name}`);
       pushLog(source, `[Worker] completed: ${name}`);
       return returnValue;
-    },
+    }),
     {
       connection: redis,
       concurrency: 1,
+      // 鍵の延長が遅れても積み直されないだけの余裕（既定は30秒）。PC が埋まると Redis も
+      // 遅れ、30秒では足りなかった。起動し直した後に止まった仕事が失敗になるのは、この分遅れる
+      lockDuration: 120_000,
     }
   );
 
