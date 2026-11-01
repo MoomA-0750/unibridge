@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { isReadOnlyJob } from "../jobs/quiet.js";
 import { jobEvents } from "../jobs/worker.js";
 import { apiError, CodedError } from "../api-errors";
 import { requireWindowsUsable } from "../unity/window-gate.js";
@@ -350,6 +351,17 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
     const runKey = data.name === "menu-run" ? data.menuPath : `${data.adapterId}|${data.targetId}`;
     const job = await addUnlessRunning(data, runKey);
     return c.json({ id: job.id, name: data.name, status: job.existing ? "running" : "queued" }, 201);
+  }
+
+  // ★(c) 読むだけの仕事は、同じ中身のものが**順番を待っていれば**それに相乗りする。
+  //   Unity が取り込みなどで手を離せない間、画面を開くたびに同じ読み込み・撮影が積まれ、
+  //   57件が溜まって、あとで押した操作がその後ろで待たされた（2026-11-01）。
+  //   走り始めたものには相乗りしない（その時点より前の状態を読んでいるかもしれない）
+  if (isReadOnlyJob(data)) {
+    const same = JSON.stringify(data);
+    const waiting = await unityQueue.getWaiting();
+    const twin = waiting.find((j) => j?.data && JSON.stringify(j.data) === same);
+    if (twin) return c.json({ id: twin.id, name: data.name, status: "queued", shared: true }, 201);
   }
 
   const job = await unityQueue.add(data.name, data);

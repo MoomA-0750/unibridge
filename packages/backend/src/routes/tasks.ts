@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { unityQueue } from "../jobs/queue.js";
 import type { AnyJobData } from "../jobs/types.js";
+import { isQuietJob } from "../jobs/quiet.js";
 import { listOperations } from "../operations.js";
 import { browserSession } from "../browser/session.js";
 import { listTasks } from "../tasks/registry.js";
@@ -18,29 +19,6 @@ import { loadSession, runningSessionId } from "../assistant/claude.js";
 // ---------------------------------------------------------------------------
 
 export const tasksRouter = new Hono();
-
-/**
- * 人が頼んだのではなく、画面が自分で読みに行く短い仕事。走っている間は出すが、
- * 数には入れず、終わったものの一覧にも出さない（並び替えのたびに何十件も並ぶ）
- */
-export const QUIET_JOBS = new Set([
-  "hierarchy-dump",
-  "inspector-dump",
-  "menu-items",
-  "component-types",
-  "editor-window-input",
-  "list-scenes",
-  "asset-refresh",
-  "upload-list-avatars",
-  // Scene の自動の撮影（開いたとき・変えたあと）
-  "screenshot",
-]);
-
-/** 画面が自分で頼む仕事か（元に戻すの「次に戻す操作の名前」を聞くだけのものも含む） */
-export function isQuietJob(data: AnyJobData): boolean {
-  if (QUIET_JOBS.has(data.name)) return true;
-  return data.name === "undo-op" && (data as { action?: string }).action === "state";
-}
 
 /** 終わったものを残す時間 */
 const RECENT_MS = 30 * 60 * 1000;

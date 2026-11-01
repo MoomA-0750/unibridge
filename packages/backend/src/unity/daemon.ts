@@ -995,10 +995,15 @@ async function launch(
     // backendの終了を妨げない
     stdio: "ignore",
     env: { ...process.env, UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir },
-    // Linuxでは xvfb-run 経由でUnityが孫になるため、プロセスグループを作って
-    // まとめて落とせるようにする。またbackendの終了時に道連れにしない
-    // （次回起動時に引き継ぐ）
-    detached: isLinux,
+    // backendの終了時に道連れにしない（次回起動時に引き継ぐ）。
+    // - Linuxでは xvfb-run 経由でUnityが孫になるため、プロセスグループを作ってまとめて落とせるようにする
+    // - ★Windows では Node（libuv）が子をジョブオブジェクトに入れ、親が終わると子も終わらせる。
+    //   切り離さないと、開発中に backend が起動し直すたびに常駐の Unity も止まり、20秒かけて
+    //   起動し直していた（2026-11-01、tofu の記録で約20回）。切り離した子はジョブに入らない。
+    //   Unity は窓のプログラムなので、切り離しても黒い窓は出ない（windowsHide も付けている）
+    // 取り込み・アップロードで別に起動する Unity（process.ts）は切り離さない。生き残ると
+    // プロジェクトの錠を握ったまま、次に起動する Unity とぶつかるため（止まった仕事は失敗として知らせる）
+    detached: true,
     // Windows の窓ありモードで、Unity の窓を本人の画面に出さない（Linux の Xvfb の代わり）。
     // 出すと起動のたびに一番手前に来てフォーカスを取っていた
     windowsHide: true,

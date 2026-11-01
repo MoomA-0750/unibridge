@@ -1,4 +1,5 @@
 import { Worker, type Job } from "bullmq";
+import { isReadOnlyJob } from "./quiet.js";
 import { EventEmitter } from "node:events";
 import { forgetAssetScan } from "../files/asset-scan.js";
 import { execFile } from "child_process";
@@ -384,6 +385,18 @@ export function startWorker() {
         await job.log(line);
         pushLog(source, line, level);
       };
+
+      // ★(a) backend が起動し直して途中で止まった仕事を、最初からやり直さない。
+      //   仕事の列は止まった仕事を自動で積み直すが、取り込み・アップロードのように Unity が
+      //   途中まで書き込んでいる仕事は、やり直すと「済んでいるのに終われない」などになる
+      //   （2026-11-01 に取り込みが30分の時間切れで失敗した）。何が起きたか分かる失敗にする。
+      //   画面が自分で頼む読むだけの仕事は、やり直しても害が無いのでそのまま走らせる
+      if (((job.attemptsStarted ?? 1) > 1 || (job.stalledCounter ?? 0) > 0) && !isReadOnlyJob(job.data)) {
+        throw new Error(
+          "unibridge のサーバーが起動し直したため、この作業は途中で止まりました（Unity も止まりました）。" +
+            "途中まで反映されている場合があります。結果を確かめてから、必要ならもう一度やり直してください",
+        );
+      }
 
       /** ジョブの戻り値（BullMQのreturnvalueに載る）。使うのはアップロードだけ */
       let returnValue: unknown = undefined;
