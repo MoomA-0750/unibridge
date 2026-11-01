@@ -122,6 +122,8 @@
   padding: 3px 10px;
   font: inherit;
   font-size: var(--ui-font);
+  /* 本文の行の高さ（1.6）のままだと、入力欄だけボタンより 1px 高くなった */
+  line-height: 20px;
   color: var(--foreground);
   background: transparent;
   border: 1px solid var(--border-strong);
