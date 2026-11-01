@@ -9,7 +9,7 @@ import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
-import { useMenuCatalog } from "../context/MenuCatalogContext";
+import { useMenuCatalog, useWatchMenuCatalog } from "../context/MenuCatalogContext";
 import { usePanelHost } from "../context/PanelHostContext";
 import { submitSceneSaveJob } from "@/lib/api";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
@@ -360,6 +360,7 @@ export function HierarchyPanel() {
   const [popup, setPopup] = useState<
     { kind: "plus" | "scene" | "row"; x: number; y: number; nodeId?: string } | null
   >(null);
+  useWatchMenuCatalog(popup !== null);
   /** 削除の確認を求めている（メニューの中で「本当に消す」をもう一度押す） */
   const [deleteArmed, setDeleteArmed] = useState(false);
 

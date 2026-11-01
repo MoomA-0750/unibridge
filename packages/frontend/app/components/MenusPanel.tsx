@@ -14,6 +14,7 @@ import {
   isTargetStale,
   outcomeKey,
   useMenuCatalog,
+  useWatchMenuCatalog,
 } from "../context/MenuCatalogContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -372,6 +373,7 @@ export function MenusPanel() {
     runItem,
     selectedId,
   } = useMenuCatalog();
+  useWatchMenuCatalog(true);
   const [filter, setFilter] = useState("");
 
   const q = normalizeForSearch(filter.trim());

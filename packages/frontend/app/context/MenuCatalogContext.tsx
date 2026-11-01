@@ -54,6 +54,8 @@ type MenuCatalogValue = {
   loadCatalog: (rebuild: boolean) => Promise<void>;
   runItem: (entry: MenuItemEntry) => Promise<void>;
   selectedId: string | null;
+  /** 一覧を見ている（Menus パネル・開いているメニュー）。見ている数を数え、戻す関数を返す */
+  watch: () => () => void;
 };
 
 const MenuCatalogContext = createContext<MenuCatalogValue | null>(null);
@@ -204,8 +206,8 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
   }, []);
 
   // ★開いたら一覧を出す（「Build the list」を押させていた）。作ってあれば読むだけ、
-  //   無ければ作る。選んだ物が変わったら、少し待って作り直す（以前は赤い枠で作り直しを求めた）。
-  //   パネルはタブを切り替えると外れるので、ここに来るのは見えているときだけ
+  //   無ければ作る。選んだ物が変わったら、見ている間だけ少し待って作り直す（以前は赤い枠で
+  //   作り直しを求めた）
   const loadCatalogRef = useRef(loadCatalog);
   useEffect(() => {
     loadCatalogRef.current = loadCatalog;
@@ -214,12 +216,20 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
     const timer = window.setTimeout(() => void loadCatalogRef.current(false), 0);
     return () => window.clearTimeout(timer);
   }, []);
+  // ★選んだ物が変わったときの作り直しは、**一覧を見ている間だけ**（Menus パネル・開いている
+  //   メニュー）。以前は Hierarchy で選ぶたびに裏で作り直しを Unity の仕事の列に積み、
+  //   選んだ物の Inspector の読み込みを待たせていた
+  const [watchers, setWatchers] = useState(0);
+  const watch = useCallback(() => {
+    setWatchers((n) => n + 1);
+    return () => setWatchers((n) => n - 1);
+  }, []);
   const staleNow = catalog ? isTargetStale(catalog, selectedId) : false;
   useEffect(() => {
-    if (!staleNow || running !== null) return;
+    if (!staleNow || running !== null || watchers === 0) return;
     const timer = window.setTimeout(() => void loadCatalogRef.current(true), 800);
     return () => window.clearTimeout(timer);
-  }, [staleNow, selectedId, running]);
+  }, [staleNow, selectedId, running, watchers]);
 
 
   const clearResult = useCallback(() => setResult(null), []);
@@ -238,9 +248,16 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
         loadCatalog,
         runItem,
         selectedId,
+        watch,
       }}
     >
       {children}
     </MenuCatalogContext.Provider>
   );
+}
+
+/** `active` の間、メニューの一覧を見ている（選んだ物が変わったら作り直させる） */
+export function useWatchMenuCatalog(active: boolean): void {
+  const { watch } = useMenuCatalog();
+  useEffect(() => (active ? watch() : undefined), [active, watch]);
 }

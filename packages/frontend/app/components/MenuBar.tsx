@@ -11,7 +11,7 @@ import { unityWindowTitle } from "@/lib/unity-windows";
 import { awaitJobDone } from "@/lib/jobs";
 import type { MessageKey } from "@/lib/i18n";
 import { useHierarchy } from "../context/HierarchyContext";
-import { isDevItem, outcomeKey, useMenuCatalog } from "../context/MenuCatalogContext";
+import { isDevItem, outcomeKey, useMenuCatalog, useWatchMenuCatalog } from "../context/MenuCatalogContext";
 import { usePanelHost } from "../context/PanelHostContext";
 import { useT } from "../context/LocaleContext";
 import { panelTitleKey, type PanelId } from "./panels";
@@ -163,6 +163,8 @@ export function MenuBar() {
   const { catalog, outcomes, runItem, running, runError, result, clearResult, loadCatalog } =
     useMenuCatalog();
   const [openTop, setOpenTop] = useState<string | null>(null);
+  // 開いている間だけ、選んだ物に合わせて一覧を作り直させる（項目の押せる・押せないが変わる）
+  useWatchMenuCatalog(openTop !== null);
   const [showKeys, setShowKeys] = useState(false);
   /** Edit を開いたときに聞いた、次に戻す・やり直す操作の名前（null はまだ聞いていない） */
   const [undoState, setUndoState] = useState<{ undo: string; redo: string } | null>(null);
