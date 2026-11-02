@@ -511,7 +511,11 @@ export function NativeWindowView({
             .map((o) => {
               const title = titles[o.index];
               const top = title.y + title.h;
-              const bottom = titles[o.index + 1]?.y ?? (addButton ? addButton.y - 8 : height);
+              // 下端は次の見出し。最後のコンポーネントは、マテリアルの見出し（IN BigTitle）か Add Component まで
+              const nextHead = elements
+                .filter((e) => /^IN (Big)?Title$/.test(e.style) && e.y > title.y)
+                .reduce((m, e) => Math.min(m, e.y), Infinity);
+              const bottom = Number.isFinite(nextHead) ? nextHead : addButton ? addButton.y - 8 : height;
               return { ...o, top, bottom };
             })
             // 畳んであれば中身が無い
