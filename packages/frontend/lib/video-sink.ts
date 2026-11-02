@@ -225,7 +225,14 @@ class MseSink implements VideoSink {
    */
   private trim(sb: SourceBuffer): void {
     const v = this.element;
-    const b = sb.buffered;
+    // ★配信を閉じた直後（プロジェクトの切り替えなど）は SourceBuffer が外されていて、
+    //   buffered を読むと例外になる（画面に「1 Issue」として出た）。そのときは何もしない
+    let b: TimeRanges;
+    try {
+      b = sb.buffered;
+    } catch {
+      return;
+    }
     if (!b.length) return;
     let cut: number | undefined;
     for (const t of this.keyTimes) if (t <= v.currentTime - 1) cut = t;
