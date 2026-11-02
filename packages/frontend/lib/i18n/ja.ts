@@ -345,6 +345,9 @@ export const ja = {
   "error.title.offline": "backendに接続できません",
   "error.title.unexpected": "予期しないエラー",
   "error.title.known": "エラー",
+  // パネルが落ちたときの表示（`PanelErrorBoundary`）。`error.*` は backend のコードと揃える決まりなので分ける
+  "panel_crash.chunk": "このパネルの読み込みに失敗しました。ページを読み込み直すと直ります。",
+  "panel_crash.reload": "ページを読み込み直す",
   "error.unreachable":
     "backendに接続できませんでした（{path}）。backendが起動しているか確認してください。",
 

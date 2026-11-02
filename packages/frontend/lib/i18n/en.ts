@@ -332,6 +332,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.title.offline": "Cannot reach the backend",
   "error.title.unexpected": "Unexpected error",
   "error.title.known": "Error",
+  "panel_crash.chunk": "This panel failed to load. Reload the page to fix it.",
+  "panel_crash.reload": "Reload page",
   "error.unreachable":
     "Could not reach the backend ({path}). Check that the backend is running.",
 

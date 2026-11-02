@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import dynamic from "next/dynamic";
 import { usePanelHost } from "../context/PanelHostContext";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -16,6 +16,7 @@ import { MenusPanel } from "./MenusPanel";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { UnityInspectorPanel } from "./UnityInspectorPanel";
 import { ObjectPreviewPanel } from "./ObjectPreviewPanel";
+import { withPanelBoundary } from "./PanelErrorBoundary";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -368,7 +369,8 @@ function UnityPreviewDockPanel() {
   return <ObjectPreviewPanel key={current.id} />;
 }
 
-export const panelComponents = {
+// ★1枚が落ちても（開いたときに読む chunk が取れない等）、ほかのパネルとエディターは使えるままにする
+export const panelComponents = guardPanels({
   project: ProjectDockPanel,
   files: FilesDockPanel,
   vpm: VpmDockPanel,
@@ -390,7 +392,11 @@ export const panelComponents = {
   unityWindow: UnityWindowDockPanel,
   unityInspector: UnityInspectorDockPanel,
   unityPreview: UnityPreviewDockPanel,
-};
+});
+
+function guardPanels<T extends Record<string, ComponentType<IDockviewPanelProps>>>(map: T): T {
+  return Object.fromEntries(Object.entries(map).map(([k, C]) => [k, withPanelBoundary(C)])) as T;
+}
 
 export type PanelId = keyof typeof panelComponents;
 

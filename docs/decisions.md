@@ -662,3 +662,10 @@
 - NDMF（Modular Avatar など）のプレビュー中は、元の Renderer の代わりに「Proxy renderer for 元の名前」という仮の Renderer（DontSave、Hierarchy に出ない）が描かれる。引くと仮の物に当たり、id の無い物が返った。仮の物は、名前が同じで位置がいちばん近い元の物に置き換える（NDMF は対応を外に出していない）。縁取りも仮の物の形で描く（元の物は描かれておらず形が古い）。
 - 1回のクリックは視点を回す操作と重なるので、選ぶのはダブルクリックにした。Unity と同じく、Prefab の中の物はまず根、根を選んでいれば押した物。
 - 本人の Unity（chiffon-avatar-a、nurse-parka が未保存）を止めないよう、いま開かれていない salt-avatar で、別の常駐を自分用のポートで起動して確かめた（ssh から起動すると抜けたときに一緒に止まるので、WMI で切り離して起動した）。
+
+## 2026-11-02 パネルの読み込みに失敗すると、エディター全体が使えなくなっていた件
+
+- 本人から「Next.js のエラーが出てエディターが使えない」。tofu の `C:\Users\MoomA\ub-test\dev.log` に、ブラウザから送られた `Uncaught ChunkLoadError: Failed to load chunk …BrowserPanel_tsx…`（2回）と `…UploadPanel_tsx…`（1回）が残っていた。どちらも、開いたときに読むパネル（`next/dynamic`）の中身。
+- 同じ chunk は後で取ると 200 で返った。取れなかったのは一時的なもの。その時刻はプロジェクトを切り替えて常駐を起動し直していた最中で、何が失敗させたのか（回線か、dev サーバーの組み直しの途中か）はログからは分からない。
+- 一時的な失敗なのに画面全体が落ちたのは、エラー境界がどこにも無かったため。パネルごとに境界を置き（`PanelErrorBoundary`、`panelComponents` を丸ごと包む）、外側には `app/error.tsx` を置いた。
+- 中身が取れなかったときに「再試行」を出さないのは、Turbopack のランタイムが失敗した chunk の Promise を URL ごとに覚えたままにし（`chunkResolvers` に `loadingStarted` のまま残る）、import し直しても同じ失敗が返るため。直すにはページを読み込み直すしかないので、そのボタンを出す。自動で読み込み直すのは、繰り返し失敗したときに止まらなくなるのでやめた。
