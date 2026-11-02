@@ -57,6 +57,7 @@ import { useHistory } from "./HistoryContext";
 import { useT } from "./LocaleContext";
 import { UiError, type MessageKey } from "@/lib/i18n";
 import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
+import { OWN_COMPONENT_TYPE_IDS } from "@/lib/own-components";
 
 // ---------------------------------------------------------------------------
 // Hierarchy と Inspector が共有する状態。
@@ -564,6 +565,7 @@ function useHierarchyState() {
       dumpedScenePath ?? undefined,
       dumpedPrefabPath ?? undefined,
       fullInspectorUsersRef.current === 0,
+      OWN_COMPONENT_TYPE_IDS,
     );
     await awaitJobDone(job.id, "hierarchy.job.inspector_failed");
     setInspectorDetail(await fetchInspector());

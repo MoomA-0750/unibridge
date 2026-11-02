@@ -229,6 +229,8 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     prefabPath: z.string().optional(),
     // 上の部分（GameObject の欄と Transform）だけ。候補の一覧も作らない（速い）
     headerOnly: z.boolean().optional(),
+    // 上の部分だけのときも中身を入れる型（frontend が自前で描く型。typeId を ; でつなぐ）
+    ownTypes: z.string().optional(),
   }),
   z.object({
     // 入力は無い。中身が変わるのはパッケージの追加・更新のときだけ

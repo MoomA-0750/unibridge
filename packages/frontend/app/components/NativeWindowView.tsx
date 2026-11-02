@@ -389,6 +389,7 @@ export function NativeWindowView({
   onLiveDrag,
   clipTop = 0,
   layoutWidth,
+  ownBodies,
 }: {
   shot: EditorWindowShot;
   elements: EditorWindowElement[];
@@ -406,6 +407,12 @@ export function NativeWindowView({
    * （`lib/native-reflow.ts`）。押す位置は撮ったときの部品のまま（Unity はまだその並び）
    */
   layoutWidth?: number;
+  /**
+   * コンポーネントの中身を自前の描画に差し替える（`lib/own-components.ts`）。`index` は何番目の
+   * コンポーネントか（見出しの「IN Title」の並び順。Transform が 0）。見出しの数が `count` と
+   * 違えば対応が取れないので差し替えない。畳んであるコンポーネントは中身が無いので出さない
+   */
+  ownBodies?: { count: number; items: { index: number; node: React.ReactNode }[] };
 }) {
   const t = useT();
   const meta = shot.meta;
@@ -417,13 +424,20 @@ export function NativeWindowView({
   const scale = UNITY_ZOOM;
   // Project からアセットを落とす: 落とした点（窓の座標）へ Unity の中でドラッグ＆ドロップする。
   // 物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトならコンポーネントとして付く
-  const windowRef = useRef<HTMLDivElement | null>(null);
+  // 窓は帯（Unity の描画の範囲）ごとに切って積むので、落とした点がどの帯かで窓の座標に戻す
+  const outerRef = useRef<HTMLDivElement | null>(null);
   const dropRef = useAssetDropTarget<HTMLDivElement>((d) => {
-    const el = windowRef.current;
+    const el = outerRef.current;
     if (!el || !canPress) return;
-    const r = el.getBoundingClientRect();
-    const k = r.width / (el.offsetWidth || 1);
-    onPress([{ type: "DropAsset", x: (d.clientX - r.left) / k, y: (d.clientY - r.top) / k, assetPath: d.asset.path }]);
+    for (const slice of el.querySelectorAll<HTMLElement>("[data-slice-top]")) {
+      const r = slice.getBoundingClientRect();
+      if (d.clientY < r.top || d.clientY >= r.bottom) continue;
+      const top = Number(slice.dataset.sliceTop);
+      onPress([
+        { type: "DropAsset", x: (d.clientX - r.left) / scale, y: top + (d.clientY - r.top) / scale, assetPath: d.asset.path },
+      ]);
+      return;
+    }
   });
 
   // ★ツールが窓の幅より広く組むことがある（FaceEmo は幅1000の窓に 1047 まで並べた）。
@@ -456,48 +470,40 @@ export function NativeWindowView({
         t.y + t.h <= track.y + track.h + 1,
     );
 
-  return (
-    <div className={styles.nativeWindowOuter} style={{ height: (height - clipTop) * scale }}>
-      {/* 縮めた後の広さを持たせる（中身は absolute なので、これが無いと横に送れない） */}
-      <div style={{ width: width * scale, height: 1 }} />
-      <div
-        className={styles.nativeWindow}
-        ref={(el) => {
-          windowRef.current = el;
-          dropRef(el);
-        }}
-        {...(canPress ? { "data-asset-drop": "" } : {})}
-        style={{
-          width,
-          height,
-          transform: `translateY(${-clipTop * scale}px) scale(${scale})`,
-        }}
-      >
-        {meta.isVirtual && meta.uiLayer && (
-          // UI Toolkit の部分（ツールが自分で描く円形メニューなど）は Unity が描いた絵を敷く。
-          // 部品の無い場所を押したら、その点をそのまま送る（円形メニューは IMGUI が押した点を見る）
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={shot.url}
-            alt=""
-            draggable={false}
-            className={styles.nativeLayer}
-            style={{ width: meta.width, height: meta.height, cursor: canPress ? "pointer" : "default" }}
-            onClick={(ev) => {
-              if (!canPress) return;
-              const at = { x: ev.nativeEvent.offsetX, y: ev.nativeEvent.offsetY };
-              onPress([
-                { type: "MouseDown", ...at, clickCount: 1 },
-                { type: "MouseUp", ...at, clickCount: 1 },
-              ]);
-            }}
-          />
-        )}
-        {elements.map((e, i) => {
+  // 窓を縦の帯に切る: Unity の描画 [a, b) と、自前で描いた中身を交互に積む
+  type Slice = { kind: "unity"; a: number; b: number } | { kind: "own"; index: number; node: React.ReactNode };
+  const slices: Slice[] = [];
+  {
+    const titles = elements.filter((e) => e.style === "IN Title").sort((p, q) => p.y - q.y);
+    const addButton = elements.find((e) => e.style === "AC Button");
+    const replace =
+      ownBodies && !meta.uiLayer && titles.length === ownBodies.count
+        ? ownBodies.items
+            .map((o) => {
+              const title = titles[o.index];
+              const top = title.y + title.h;
+              const bottom = titles[o.index + 1]?.y ?? (addButton ? addButton.y - 8 : height);
+              return { ...o, top, bottom };
+            })
+            // 畳んであれば中身が無い
+            .filter((o) => o.bottom - o.top >= 4 && o.top >= clipTop)
+            .sort((p, q) => p.top - q.top)
+        : [];
+    let at = clipTop;
+    for (const o of replace) {
+      if (o.top > at) slices.push({ kind: "unity", a: at, b: o.top });
+      slices.push({ kind: "own", index: o.index, node: o.node });
+      at = o.bottom;
+    }
+    if (height > at) slices.push({ kind: "unity", a: at, b: height });
+  }
+
+  const renderElements = (a: number, b: number) =>
+    elements.map((e, i) => {
           const kind = kindOf(e);
           if (!kind) return null;
-          // 切った部分の部品は置かない（見えない欄にフォーカスが入ると、そこへ送られて表示がずれる）
-          if (e.y + e.h <= clipTop) return null;
+          // 帯の外の部品は置かない（見えない欄にフォーカスが入ると、そこへ送られて表示がずれる）
+          if (e.y + e.h <= a || e.y >= b) return null;
           // 絵を敷いたときは、UI Toolkit の文字・画像は絵に入っている（並べると二重になる）
           if (meta.isVirtual && meta.uiLayer && e.via === "uie" && (kind === "label" || kind === "icon")) return null;
           const box: React.CSSProperties = {
@@ -677,7 +683,59 @@ export function NativeWindowView({
                 </span>
               );
           }
-        })}
+        });
+
+  return (
+    <div
+      className={styles.nativeWindowOuter}
+      ref={(el) => {
+        outerRef.current = el;
+        dropRef(el);
+      }}
+      {...(canPress ? { "data-asset-drop": "" } : {})}
+    >
+      <div style={{ width: width * scale }}>
+        {slices.map((s, n) =>
+          s.kind === "own" ? (
+            <div key={`own-${s.index}`} className={styles.nativeOwnSlice}>
+              {s.node}
+            </div>
+          ) : (
+            <div
+              key={`unity-${n}`}
+              className={styles.nativeSlice}
+              data-slice-top={s.a}
+              style={{ height: (s.b - s.a) * scale }}
+            >
+              <div
+                className={styles.nativeWindow}
+                style={{ width, height, transform: `translateY(${-s.a * scale}px) scale(${scale})` }}
+              >
+                {n === 0 && meta.isVirtual && meta.uiLayer && (
+                  // UI Toolkit の部分（ツールが自分で描く円形メニューなど）は Unity が描いた絵を敷く。
+                  // 部品の無い場所を押したら、その点をそのまま送る（円形メニューは IMGUI が押した点を見る）
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={shot.url}
+                    alt=""
+                    draggable={false}
+                    className={styles.nativeLayer}
+                    style={{ width: meta.width, height: meta.height, cursor: canPress ? "pointer" : "default" }}
+                    onClick={(ev) => {
+                      if (!canPress) return;
+                      const at = { x: ev.nativeEvent.offsetX, y: ev.nativeEvent.offsetY };
+                      onPress([
+                        { type: "MouseDown", ...at, clickCount: 1 },
+                        { type: "MouseUp", ...at, clickCount: 1 },
+                      ]);
+                    }}
+                  />
+                )}
+                {renderElements(s.a, s.b)}
+              </div>
+            </div>
+          ),
+        )}
       </div>
     </div>
   );

@@ -674,6 +674,7 @@ export function startWorker() {
                       "-prefabPath", job.data.prefabPath,
                       ...(job.data.targetId ? ["-targetPath", job.data.targetId] : []),
                       ...(job.data.headerOnly ? ["-headerOnly", "1"] : []),
+                      ...(job.data.headerOnly && job.data.ownTypes ? ["-ownTypes", job.data.ownTypes] : []),
                     ],
                   }
                 : {
@@ -682,6 +683,7 @@ export function startWorker() {
                       "-targetId", job.data.targetId,
                       ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
                       ...(job.data.headerOnly ? ["-headerOnly", "1"] : []),
+                      ...(job.data.headerOnly && job.data.ownTypes ? ["-ownTypes", job.data.ownTypes] : []),
                     ],
                   },
               onLog

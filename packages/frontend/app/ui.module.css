@@ -5513,3 +5513,80 @@
   object-fit: contain;
   pointer-events: none;
 }
+
+/* -------------------------------------------------------------------------
+   自前で描くコンポーネントの中身（OwnComponentBody）。Unity の見出しの下に差し込む。
+   並びは Unity の Inspector と同じ: 字下げ 18 点、ラベルの列は幅の 45% − 40 点（最低 120 点）。
+   1 点 = 1.25px（UNITY_ZOOM）で換算する
+   ------------------------------------------------------------------------- */
+.ownComponentBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 5px 6px 22px;
+  font-size: 12px;
+}
+
+.ownComponentBody[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+.ownFieldRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 25px;
+  min-width: 0;
+}
+
+.ownFieldLabel {
+  flex: 0 0 max(calc(45% - 28px), 150px);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+}
+
+.ownFieldValue {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.ownFieldValue > .inspectorEditInput,
+.ownFieldValue > select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.ownFieldValue .inspectorAxisRow {
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.ownFieldValue .inspectorAxis {
+  flex: 1;
+  min-width: 0;
+}
+
+.ownFieldValue .inspectorAxisInput {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Unity の窓を縦に切った帯1つ（中の窓は absolute で、上へずらしてこの帯の分だけ見せる） */
+.nativeSlice {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 帯の間に差し込む自前の中身。横に送っても見える幅はパネルに合わせる */
+.nativeOwnSlice {
+  position: sticky;
+  left: 0;
+}

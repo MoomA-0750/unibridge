@@ -605,6 +605,12 @@ export type ComponentDetail = {
    * 「変更ありのみ」の絞り込み自体を出さない（押しても必ず0件になるため）
    */
   isPrefabInstance?: boolean;
+  /** Unity の Inspector がこれを描くエディターの型（`UnityEditor.GenericInspector` なら既定の並び） */
+  editor?: string;
+  /** 既定の並びで、どの欄も自前で描ける（Unity が判定する。`OwnComponentBody`） */
+  ownable?: boolean;
+  /** 上の部分だけを取ったので中身（properties）を省いた */
+  propertiesOmitted?: boolean;
 };
 
 /** 参照の差し替え候補1件 */

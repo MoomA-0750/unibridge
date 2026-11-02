@@ -231,6 +231,7 @@ export function EditorWindowsPanel({
   blankHint,
   aboveWindow,
   clipHeader = false,
+  ownBodies,
 }: {
   /**
    * 1つの窓のタブで、窓の絵の上に置くもの（Inspector の自前の見出しと Transform）。
@@ -242,6 +243,8 @@ export function EditorWindowsPanel({
    * aboveWindow で同じものを自前で描くときに使う
    */
   clipHeader?: boolean;
+  /** コンポーネントの中身を自前の描画に差し替える（`NativeWindowView` の同名の値。1つの窓のタブだけ） */
+  ownBodies?: React.ComponentProps<typeof NativeWindowView>["ownBodies"];
   /** 窓が無くなったら、知らせを出さずにすぐ onWindowGone を呼ぶ（開き直す側に任せる） */
   reopenWhenGone?: boolean;
   /** 1つの窓のタブで「対象を合わせる」「閉じる」を出すか（Inspector は選んだ物に自動で合わせるので出さない） */
@@ -1432,6 +1435,7 @@ export function EditorWindowsPanel({
               onLiveDrag={liveDrag}
               clipTop={clipHeader && shot.meta.isVirtual ? (shot.meta.componentsTop ?? 0) : 0}
               layoutWidth={fixed && shot.meta.id === fixedWindowId ? (layoutWidth ?? undefined) : undefined}
+              ownBodies={fixed && shot.meta.id === fixedWindowId ? ownBodies : undefined}
             />
           ) : (
           <>

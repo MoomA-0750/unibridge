@@ -9,6 +9,8 @@ import { useT } from "../context/LocaleContext";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { InspectorHeader, canDrawInspectorHeader, placeholderInspectorDetail } from "./InspectorHeader";
 import { ErrorNotice } from "./ErrorNotice";
+import { OwnComponentBody } from "./OwnComponentBody";
+import { canDrawOwn } from "@/lib/own-components";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -163,6 +165,19 @@ export function UnityInspectorPanel() {
     inspectorDetail?.id === targetId ? inspectorDetail : selectedNode?.id === targetId ? placeholder : null;
   const ownHeader =
     !unityView && !targetAsset && !!targetId && !!headerDetail && canDrawInspectorHeader(headerDetail);
+  // コンポーネントの中身のうち自前で描けるものは、Unity の描画を待たずに描く（`lib/own-components.ts`）。
+  // 見出し（Transform まで）を自前で描いているときだけ（「Unity の表示のまま」なら全部 Unity）
+  const ownBodies =
+    ownHeader && headerDetail === inspectorDetail && inspectorDetail
+      ? {
+          count: inspectorDetail.components.length,
+          items: inspectorDetail.components.flatMap((c, index) =>
+            index > 0 && canDrawOwn(c)
+              ? [{ index, node: <OwnComponentBody detail={inspectorDetail} index={index} component={c} /> }]
+              : [],
+          ),
+        }
+      : undefined;
   // 何も選んでいなければ Unity の Inspector は空なのが正しい。案内は上に出す（下に出すと空の絵の下に隠れた）
   const nothingSelected = !targetId && !targetAsset;
   return (
@@ -200,6 +215,7 @@ export function UnityInspectorPanel() {
             : undefined
       }
       clipHeader={ownHeader}
+      ownBodies={ownBodies}
       reopenWhenGone
       blankHint={nothingSelected ? "" : undefined}
       onWindowGone={() => {

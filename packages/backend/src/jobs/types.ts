@@ -148,6 +148,8 @@ export type InspectorDumpJobData = {
   prefabPath?: string;
   /** 上の部分（GameObject の欄と Transform）だけ取る。候補の一覧も作らない */
   headerOnly?: boolean;
+  /** 上の部分だけのときも中身を入れるコンポーネントの型（typeId を `;` でつなぐ。frontend が自前で描く型） */
+  ownTypes?: string;
 };
 
 export type PropertyEdit = {

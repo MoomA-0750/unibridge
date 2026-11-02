@@ -814,10 +814,19 @@ export function submitInspectorDumpJob(
   prefabPath?: string,
   /** 上の部分（GameObject の欄と Transform）だけ。候補も作らない（速い） */
   headerOnly?: boolean,
+  /** 上の部分だけのときも中身を入れる型（自前で描く型。`lib/own-components.ts`） */
+  ownTypes?: string[],
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "inspector-dump", targetId, scenePath, prefabPath, headerOnly }),
+    body: JSON.stringify({
+      name: "inspector-dump",
+      targetId,
+      scenePath,
+      prefabPath,
+      headerOnly,
+      ownTypes: headerOnly && ownTypes?.length ? ownTypes.join(";") : undefined,
+    }),
   });
 }
 
