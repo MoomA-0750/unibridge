@@ -3680,6 +3680,13 @@
   composes: segItem segItemOn;
 }
 
+/* Scene の上の、アイコンだけのボタン（全体に引く・選んだ物に寄せる・撮影）。道具の並びと同じ高さの正方形 */
+.previewIconButton {
+  composes: button;
+  width: var(--control-h);
+  padding: 0;
+}
+
 /* ---------------------------------------------------------------------------
    Upload の Blueprint ID（SDK の Attach / Detach と Content Manager）
 --------------------------------------------------------------------------- */

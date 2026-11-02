@@ -70,6 +70,42 @@ const PATHS = {
       <circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none" />
     </>
   ),
+  /** Scene の道具: 視点（Unity の手） */
+  hand: (
+    <path d="M5.5 8.5V4.2a1 1 0 0 1 2 0V7.5M7.5 7V3a1 1 0 0 1 2 0v4M9.5 7V3.8a1 1 0 0 1 2 0v3.7M11.5 7a1 1 0 0 1 2 0v2.5a5 5 0 0 1-5 5h-.3a4.2 4.2 0 0 1-3.4-1.7L2.6 9.9a1 1 0 0 1 1.6-1.2l1.3 1.3" />
+  ),
+  /** Scene の道具: 移動（四方の矢印） */
+  move: <path d="M8 2v12M2 8h12M6.2 3.8L8 2l1.8 1.8M6.2 12.2L8 14l1.8-1.8M3.8 6.2L2 8l1.8 1.8M12.2 6.2L14 8l-1.8 1.8" />,
+  /** Scene の道具: 回転（回る矢印2つ） */
+  rotate: (
+    <>
+      <path d="M13 8a5 5 0 0 1-8.7 3.4M3 8a5 5 0 0 1 8.7-3.4" />
+      <path d="M11.9 2.2v2.6H9.3M4.1 13.8v-2.6h2.6" />
+    </>
+  ),
+  /** Scene の道具: 拡大（Unity の箱つきの線） */
+  scale: (
+    <>
+      <path d="M4.5 11.5l6-6" />
+      <rect x="10" y="2.5" width="3.5" height="3.5" />
+      <rect x="2.5" y="10" width="3.5" height="3.5" />
+    </>
+  ),
+  /** 全体が収まるように引く（四隅） */
+  frame: <path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" />,
+  /** 選んだ物に寄せる（四隅と真ん中） */
+  focus: (
+    <>
+      <path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" />
+      <circle cx="8" cy="8" r="2" />
+    </>
+  ),
+  camera: (
+    <>
+      <path d="M2 5.5h2.5L6 3.5h4l1.5 2H14v7H2z" />
+      <circle cx="8" cy="9" r="2.2" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

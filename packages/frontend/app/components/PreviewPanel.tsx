@@ -29,6 +29,7 @@ import { PanelActivity } from "./PanelActivity";
 import { ViewGizmo } from "./ViewGizmo";
 import { SceneGizmo, type GizmoTool } from "./SceneGizmo";
 import styles from "../ui.module.css";
+import { Icon } from "./Icon";
 
 /**
  * ストリームの解像度。**表示枠の形（縦横比）に合わせる。**
@@ -893,22 +894,23 @@ export function PreviewPanel() {
         >
           {(
             [
-              ["view", "Q", "gizmo.tool.view"],
-              ["move", "W", "gizmo.tool.move"],
-              ["rotate", "E", "gizmo.tool.rotate"],
-              ["scale", "R", "gizmo.tool.scale"],
+              ["view", "Q", "gizmo.tool.view", "hand"],
+              ["move", "W", "gizmo.tool.move", "move"],
+              ["rotate", "E", "gizmo.tool.rotate", "rotate"],
+              ["scale", "R", "gizmo.tool.scale", "scale"],
             ] as const
-          ).map(([id, key, label]) => (
+          ).map(([id, key, label, icon]) => (
             <button
               key={id}
               type="button"
               role="radio"
               aria-checked={tool === id}
               title={`${t(label)} (${key})`}
+              aria-label={t(label)}
               className={tool === id ? styles.gizmoToolOn : styles.gizmoTool}
               onClick={() => setTool(id)}
             >
-              {t(label)}
+              <Icon name={icon} size={16} />
             </button>
           ))}
         </span>
@@ -916,36 +918,44 @@ export function PreviewPanel() {
         {mode === "snapshot" && (
           <button
             type="button"
-            className={styles.uploadButton}
+            className={styles.previewIconButton}
+            title={capturing ? t("preview.capturing") : t("preview.capture")}
+            aria-label={capturing ? t("preview.capturing") : t("preview.capture")}
             onClick={() => capture(selectedScene || undefined)}
             disabled={capturing}
           >
-            {capturing ? t("preview.capturing") : t("preview.capture")}
+            <Icon name="camera" size={16} />
           </button>
         )}
         {moved && (
           <button
             type="button"
-            className={styles.button}
+            className={styles.previewIconButton}
+            title={t("preview.frame_content")}
+            aria-label={t("preview.frame_content")}
             onClick={() => {
               // 視点を捨てると、次の1枚でUnityが自動フレーミングし直す
               commitPose(null);
               if (!streaming) capture(selectedScene || undefined);
             }}
           >
-            {t("preview.frame_content")}
+            <Icon name="frame" size={16} />
           </button>
         )}
         {selectedNode && dumpedScenePath && (
           <button
             type="button"
-            className={styles.button}
+            className={styles.previewIconButton}
             disabled={focusing}
+            title={`${t("preview.focus_selected", { name: selectedNode.name })} (F)`}
+            aria-label={
+              focusing
+                ? t("preview.focusing_selected")
+                : t("preview.focus_selected", { name: selectedNode.name })
+            }
             onClick={() => focusOn({ id: selectedNode.id, name: selectedNode.name })}
           >
-            {focusing
-              ? t("preview.focusing_selected")
-              : t("preview.focus_selected", { name: selectedNode.name })}
+            <Icon name="focus" size={16} />
           </button>
         )}
       </div>
