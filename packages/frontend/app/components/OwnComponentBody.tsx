@@ -205,7 +205,7 @@ function DefaultDrawer(props: OwnDrawerProps) {
 /** 行を読むときに見ない部品（欄の飾り・つまみ・背景） */
 const DECORATION =
   /^(ObjectFieldButton|HorizontalSliderThumbExtent|horizontalsliderthumb|ColorSwatch|uie-image|RL Empty Header|RL Header|RL Background|RL Element|RL DragHandle|RL Footer)$/i;
-const isLabelLike = (e: EditorWindowElement) => e.via === "prefix" || /^(ControlLabel|uie-label|label)$/i.test(e.style);
+const isLabelLike = (e: EditorWindowElement) => e.via === "prefix" || /^(uie-)?\w*label$/i.test(e.style);
 const isObjectField = (e: EditorWindowElement) => /objectfield/i.test(e.style) && !/button/i.test(e.style);
 const isPopup = (e: EditorWindowElement) => /popup|pulldown|dropdown/i.test(e.style);
 const isSliderTrack = (e: EditorWindowElement) => /^horizontalslider$/i.test(e.style);
