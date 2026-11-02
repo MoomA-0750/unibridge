@@ -531,9 +531,42 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
           ))}
         </div>
       );
-    // 行のラベルは左端のラベル（Bounds の Center のように、後ろに X・Y・Z の小さなラベルが続く行がある）
-    const label = row.length > 1 && isLabelLike(row[0]) ? row[0] : row.find((e) => e.via === "prefix");
+    // 文字だけが2つ以上並ぶ行は、スライダーの両端の説明（AudioSource の High／Low、2D／3D）。値の欄の下に両端へ寄せる
+    if (row.length > 1 && row.every(isLabelLike))
+      return (
+        <div key={key} className={styles.ownFieldRow}>
+          <span className={styles.ownFieldLabel} />
+          <span className={styles.ownCaptions}>
+            {row.map((e, i) => (
+              <span key={i}>{e.text}</span>
+            ))}
+          </span>
+        </div>
+      );
+    // 行のラベルは左端のラベル（Bounds の Center のように、後ろに X・Y・Z の小さなラベルが続く行がある）。
+    // ★X・Y・Z だけで始まる行（狭いときに次の行へ回したベクトル）は、行のラベルではなく組の頭
+    const axisHead = /^[XYZW]$/.test(row[0].text) && isLabelLike(row[0]);
+    const label = axisHead ? undefined : row.length > 1 && isLabelLike(row[0]) ? row[0] : row.find((e) => e.via === "prefix");
     const controls = row.filter((e) => e !== label);
+    if (axisHead) {
+      return (
+        <Row key={key} label="">
+          <span className={styles.ownPairs}>
+            {row.map((e, i) =>
+              isLabelLike(e) ? (
+                <span key={i} className={styles.inspectorAxisLabel}>
+                  {e.text}
+                </span>
+              ) : (
+                <span key={i} className={/toggle/i.test(e.style) ? undefined : styles.ownPairValue}>
+                  {mirrorControl(e, row, row[i - 1]?.text ?? "")}
+                </span>
+              ),
+            )}
+          </span>
+        </Row>
+      );
+    }
     if (!label) {
       // ラベルだけの行は小見出し（Light の Realtime Shadows）
       if (controls.length === 1 && isLabelLike(controls[0]))

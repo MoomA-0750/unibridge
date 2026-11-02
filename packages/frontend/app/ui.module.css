@@ -5645,6 +5645,17 @@
   gap: 4px;
 }
 
+/* スライダーの両端の説明（High／Low など）。値の欄の幅で両端に寄せる */
+.ownCaptions {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  padding-right: 70px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 /* 折り畳みと、その右の欄（リストの数など）の行 */
 .ownFoldRow {
   display: flex;
