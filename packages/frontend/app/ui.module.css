@@ -5645,6 +5645,17 @@
   gap: 4px;
 }
 
+/* 折り畳みと、その右の欄（リストの数など）の行 */
+.ownFoldRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ownFoldRow > .ownSection {
+  flex: 0 0 max(calc(45% - 28px), 150px);
+}
+
 .ownPairValue {
   flex: 1;
   min-width: 0;

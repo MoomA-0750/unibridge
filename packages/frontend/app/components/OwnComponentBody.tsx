@@ -481,12 +481,13 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         </button>
       );
     }
-    // 1つだけの折り畳み（SkinnedMeshRenderer の BlendShapes など。見出しの帯ではない形）
-    if (row.length === 1 && /^foldout$/i.test(row[0].style)) {
+    // 行の頭の折り畳み（SkinnedMeshRenderer の BlendShapes、リストの Sources など。見出しの帯ではない形）。
+    // 後ろに数の欄などが続けば右に並べる
+    if (/^foldout$/i.test(row[0].style)) {
       const fold = row[0];
-      return (
+      const rest = row.slice(1);
+      const head = (
         <button
-          key={key}
           type="button"
           className={styles.ownSection}
           style={{ paddingLeft: Math.max(0, fold.x - 18) * 1.25 }}
@@ -497,6 +498,19 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
           <Icon name={fold.on ? "chevronDown" : "chevronRight"} size={12} />
           <span>{fold.text}</span>
         </button>
+      );
+      if (rest.length === 0) return <div key={key}>{head}</div>;
+      return (
+        <div key={key} className={styles.ownFoldRow}>
+          {head}
+          <span className={styles.ownPairs}>
+            {rest.map((e, i) => (
+              <span key={i} className={/toggle/i.test(e.style) ? undefined : styles.ownPairValue}>
+                {mirrorControl(e, row, fold.text)}
+              </span>
+            ))}
+          </span>
+        </div>
       );
     }
     const help = row.find((e) => e.style === "HelpBox");
@@ -557,7 +571,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
                   {e.text}
                 </span>
               ) : (
-                <span key={i} className={styles.ownPairValue}>
+                <span key={i} className={/toggle/i.test(e.style) ? undefined : styles.ownPairValue}>
                   {mirrorControl(e, row, `${label.text} ${controls[i - 1]?.text ?? ""}`.trim())}
                 </span>
               ),
