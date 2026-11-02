@@ -481,6 +481,24 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         </button>
       );
     }
+    // 1つだけの折り畳み（SkinnedMeshRenderer の BlendShapes など。見出しの帯ではない形）
+    if (row.length === 1 && /^foldout$/i.test(row[0].style)) {
+      const fold = row[0];
+      return (
+        <button
+          key={key}
+          type="button"
+          className={styles.ownSection}
+          style={{ paddingLeft: Math.max(0, fold.x - 18) * 1.25 }}
+          aria-expanded={fold.on}
+          disabled={!can}
+          onClick={() => band.press(fold)}
+        >
+          <Icon name={fold.on ? "chevronDown" : "chevronRight"} size={12} />
+          <span>{fold.text}</span>
+        </button>
+      );
+    }
     const help = row.find((e) => e.style === "HelpBox");
     if (help)
       return (
@@ -527,12 +545,14 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
       );
     // 小さなラベルと欄が組で並ぶ行（Clipping Planes の Near、Viewport Rect の X・Y、Center の X・Y・Z）。
     // 小さなラベルだけでは値の場所が決まらない（X はどこにもある）ので、どの欄も Unity の欄に打つ
-    if (controls.some(isLabelLike)) {
+    // ★UI Toolkit の物を入れる欄（MeshFilter）は値も uie-label なので、組とみなさない
+    const isSubLabel = (e: EditorWindowElement) => isLabelLike(e) && e.style !== "uie-label";
+    if (controls.some(isSubLabel) && controls.some((e) => !isSubLabel(e))) {
       return (
         <Row key={key} label={label.text} indent={indent}>
           <span className={styles.ownPairs}>
             {controls.map((e, i) =>
-              isLabelLike(e) ? (
+              isSubLabel(e) ? (
                 <span key={i} className={styles.inspectorAxisLabel}>
                   {e.text}
                 </span>
