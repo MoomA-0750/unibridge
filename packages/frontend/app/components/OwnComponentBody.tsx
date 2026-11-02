@@ -627,7 +627,10 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         </div>
       );
     }
-    const indent = Math.max(0, label.x - 18);
+    // ★値の側から始まるラベル（Clipping Planes の下の Far）は字下げではない。ラベルの欄に入れると
+    //   字下げが欄の幅を超えて文字が見えなくなったので、値の側に小さなラベルとして出す
+    const valueSide = label.x - 18 > 90;
+    const indent = valueSide ? 0 : Math.max(0, label.x - 18);
     if (controls.length === 0)
       return (
         <div key={key} className={styles.ownSubheading} style={{ paddingLeft: indent * 1.25 }}>
@@ -691,6 +694,15 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     } else {
       control = null;
     }
+    if (valueSide)
+      return (
+        <Row key={key} label="">
+          <span className={styles.ownPairs}>
+            <span className={styles.inspectorAxisLabel}>{label.text}</span>
+            <span className={styles.ownPairValue}>{control}</span>
+          </span>
+        </Row>
+      );
     return (
       <Row key={key} label={label.text} indent={indent}>
         {control}

@@ -27,7 +27,8 @@ export type OwnMirror = {
 /**
  * 型ごとに Unity の行を映して描くもの（typeId → 食い違いの表）。画面で並びを確かめた型だけを足す
  * （MA Parameters は表の形が崩れ、ConstantForce は UI Toolkit で描く数の欄が部品として届かないので入れていない。
- * ParticleSystem・TrailRenderer は中身（曲線）を入れ子まで取らせると Unity が固まったので入れていない）
+ * ParticleSystem・TrailRenderer は中身（曲線）を入れ子まで取らせると Unity が固まったので入れていない。
+ * LODGroup は LOD の帯が崩れ、Projector・Skybox は UI Toolkit の欄が届かないので入れていない）
  */
 export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.Animator, UnityEngine.AnimationModule": {},
@@ -75,6 +76,17 @@ export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.Animations.AimConstraint, UnityEngine.AnimationModule": {},
   "UnityEngine.Animations.LookAtConstraint, UnityEngine.AnimationModule": {},
   "UnityEngine.Animation, UnityEngine.AnimationModule": {},
+  "UnityEngine.ReflectionProbe, UnityEngine.CoreModule": {},
+  "UnityEngine.LightProbeGroup, UnityEngine.CoreModule": {},
+  "UnityEngine.FlareLayer, UnityEngine.CoreModule": {},
+  "UnityEngine.Rendering.SortingGroup, UnityEngine.CoreModule": {},
+  "UnityEngine.AudioReverbZone, UnityEngine.AudioModule": {},
+  "UnityEngine.AudioLowPassFilter, UnityEngine.AudioModule": {},
+  "UnityEngine.AudioHighPassFilter, UnityEngine.AudioModule": {},
+  "UnityEngine.AudioEchoFilter, UnityEngine.AudioModule": {},
+  "UnityEngine.AudioChorusFilter, UnityEngine.AudioModule": {},
+  "UnityEngine.AudioDistortionFilter, UnityEngine.AudioModule": {},
+  "UnityEngine.AudioReverbFilter, UnityEngine.AudioModule": {},
   "UnityEngine.Light, UnityEngine.CoreModule": {
     alias: {
       "Use color temperature mode": "m_UseColorTemperature",
