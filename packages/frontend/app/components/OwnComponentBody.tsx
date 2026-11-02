@@ -166,7 +166,7 @@ function useOwnInputs({ detail, index, component }: OwnDrawerProps) {
           type="range"
           min={range[0]}
           max={range[1]}
-          step={p.type === "Integer" ? 1 : (range[1] - range[0]) / 1000}
+          step={p.type === "Integer" ? 1 : "any"}
           value={Number(shown) || 0}
           disabled={busy || !p.editable}
           aria-label={label}
@@ -467,7 +467,33 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     );
   };
 
-  const nodes = rowsOf(band).map((row, n) => {
+  /**
+   * 値の型が Unity の部品と合うか。★合わないのに自前の欄で出すと、Unity ではプルダウン
+   * （Camera の Target Eye）なのに整数の欄（3）で出た。合わなければ Unity の部品を映す
+   */
+  const fits = (p: PropertyEntry, e: EditorWindowElement | undefined): boolean => {
+    if (!e) return true;
+    if (isPopup(e)) return p.type === "Enum";
+    if (/toggle/i.test(e.style)) return p.type === "Boolean";
+    if (isTextField(e)) return p.type !== "Enum" && p.type !== "Boolean";
+    return true;
+  };
+  /** 組の行の1つの欄。表（`alias` の「行のラベル 小さなラベル」）で値の場所が分かれば自前の欄で書く */
+  const pairControl = (e: EditorWindowElement, name: string, row: EditorWindowElement[]) => {
+    const path = mirror.alias?.[name];
+    const p = path ? component.properties.find((q) => q.path === path) : undefined;
+    if (p && OWN_TYPES.has(p.type) && fits(p, e)) return input(p, name);
+    return mirrorControl(e, row, name);
+  };
+  /** ベクトルの値（軸のラベルが X・Y・Z などと一致するもの）を名前で引く */
+  const vectorProp = (name: string, axes: string[]): PropertyEntry | undefined => {
+    if (!name) return undefined;
+    const p = propOf(name);
+    const want = p ? AXES[p.type] : undefined;
+    return want && want.length === axes.length && want.every((a, i) => a === axes[i]) && OWN_TYPES.has(p!.type) ? p : undefined;
+  };
+  const rows = rowsOf(band);
+  const nodes = rows.map((row, n) => {
     const key = `${n}-${row[0].y}`;
     const header = row.find((e) => e.style === "FoldoutHeader");
     if (header) {
@@ -555,7 +581,18 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     const axisHead = /^[XYZW]$/.test(row[0].text) && isLabelLike(row[0]);
     const label = axisHead ? undefined : row.length > 1 && isLabelLike(row[0]) ? row[0] : row.find((e) => e.via === "prefix");
     const controls = row.filter((e) => e !== label);
+    // 直前の行が小見出し（ラベルだけ）なら、その文字が次の行の X・Y・Z の値の名前
+    const prev = rows[n - 1];
+    const heading = prev && prev.length === 1 && isLabelLike(prev[0]) ? prev[0].text : "";
     if (axisHead) {
+      // 上の小見出し（Center・Size など）がベクトルの値の名前なら、自前の欄で書く
+      const p = vectorProp(heading, row.filter(isLabelLike).map((e) => e.text));
+      if (p)
+        return (
+          <Row key={key} label="">
+            {input(p, heading)}
+          </Row>
+        );
       return (
         <Row key={key} label="">
           <span className={styles.ownPairs}>
@@ -602,6 +639,15 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     // ★UI Toolkit の物を入れる欄（MeshFilter）は値も uie-label なので、組とみなさない
     const isSubLabel = (e: EditorWindowElement) => isLabelLike(e) && e.style !== "uie-label";
     if (controls.some(isSubLabel) && controls.some((e) => !isSubLabel(e))) {
+      // 行の名前がベクトルの値の名前で、小さなラベルがその軸（X・Y・Z）なら、自前の欄で書く。
+      // ★Unity の数の欄に1文字ずつ打つと、値が変わった直後の文字が落ちる（0.25 が 0 になった）
+      const vp = vectorProp(label.text, controls.filter(isSubLabel).map((e) => e.text));
+      if (vp)
+        return (
+          <Row key={key} label={label.text} indent={indent}>
+            {input(vp, label.text)}
+          </Row>
+        );
       return (
         <Row key={key} label={label.text} indent={indent}>
           <span className={styles.ownPairs}>
@@ -612,7 +658,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
                 </span>
               ) : (
                 <span key={i} className={/toggle/i.test(e.style) ? undefined : styles.ownPairValue}>
-                  {mirrorControl(e, row, `${label.text} ${controls[i - 1]?.text ?? ""}`.trim())}
+                  {pairControl(e, `${label.text} ${controls[i - 1]?.text ?? ""}`.trim(), row)}
                 </span>
               ),
             )}
@@ -631,12 +677,12 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
       control = (
         <span className={styles.ownSlider}>
           <MirrorSlider band={band} track={track} label={label.text} disabled={!can} />
-          {p && OWN_TYPES.has(p.type)
+          {p && OWN_TYPES.has(p.type) && (p.type === "Float" || p.type === "Integer")
             ? input(p, label.text)
             : field && <MirrorText band={band} e={field} label={label.text} disabled={!can} numeric />}
         </span>
       );
-    } else if (p && OWN_TYPES.has(p.type)) {
+    } else if (p && OWN_TYPES.has(p.type) && fits(p, main)) {
       control = input(p, label.text, range);
     } else if (main && (p?.type === "ObjectReference" || isObjectField(main) || /ObjectFieldMiniThumb/i.test(main.style))) {
       control = refField(main, main.text || p?.value || "");

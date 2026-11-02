@@ -15,7 +15,10 @@ import type { ComponentDetail } from "./types";
 // ---------------------------------------------------------------------------
 
 export type OwnMirror = {
-  /** 行のラベル → 値の場所（ラベルが値の表示名と違うもの。同じなら書かなくてよい） */
+  /**
+   * 行のラベル → 値の場所（ラベルが値の表示名と違うもの。同じなら書かなくてよい）。
+   * 小さなラベルと欄が組で並ぶ行の欄は「行のラベル 小さなラベル」（"Clipping Planes Near"）
+   */
   alias?: Record<string, string>;
   /** スライダーで出す値の範囲（値の場所 → [最小, 最大]）。Unity の行にスライダーがあるとき使う */
   ranges?: Record<string, [number, number]>;
@@ -23,7 +26,7 @@ export type OwnMirror = {
 
 /**
  * 型ごとに Unity の行を映して描くもの（typeId → 食い違いの表）。画面で並びを確かめた型だけを足す
- * （MA Parameters は表の形が崩れたので入れていない）
+ * （MA Parameters は表の形が崩れ、ConstantForce は UI Toolkit で描く数の欄が部品として届かないので入れていない）
  */
 export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.Animator, UnityEngine.AnimationModule": {},
@@ -32,7 +35,15 @@ export const OWN_MIRRORS: Record<string, OwnMirror> = {
     alias: { "Anchor Override": "m_ProbeAnchor", "Dynamic Occlusion": "m_DynamicOccludee" },
   },
   "UnityEngine.SkinnedMeshRenderer, UnityEngine.CoreModule": {},
-  "UnityEngine.Camera, UnityEngine.CoreModule": {},
+  "UnityEngine.Camera, UnityEngine.CoreModule": {
+    alias: {
+      "Field of View": "field of view",
+      "Clipping Planes Near": "near clip plane",
+      Far: "far clip plane",
+      Size: "orthographic size",
+    },
+    ranges: { "field of view": [1, 179] },
+  },
   "nadena.dev.modular_avatar.core.ModularAvatarMenuItem, nadena.dev.modular-avatar.core": {},
   "nadena.dev.modular_avatar.core.ModularAvatarMaterialSetter, nadena.dev.modular-avatar.core": {},
   "nadena.dev.modular_avatar.core.ModularAvatarBlendshapeSync, nadena.dev.modular-avatar.core": {},
@@ -59,7 +70,6 @@ export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.FixedJoint, UnityEngine.PhysicsModule": {},
   "UnityEngine.HingeJoint, UnityEngine.PhysicsModule": {},
   "UnityEngine.SpringJoint, UnityEngine.PhysicsModule": {},
-  "UnityEngine.ConstantForce, UnityEngine.PhysicsModule": {},
   "UnityEngine.Animations.ScaleConstraint, UnityEngine.AnimationModule": {},
   "UnityEngine.Animations.AimConstraint, UnityEngine.AnimationModule": {},
   "UnityEngine.Animations.LookAtConstraint, UnityEngine.AnimationModule": {},
