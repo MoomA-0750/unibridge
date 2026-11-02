@@ -371,6 +371,15 @@ export function EditorWindowsPanel({
 
   const replaceShot = useCallback((next: EditorWindowShot | null) => {
     setShot((prev) => {
+      // ★同じ窓の撮り直しが重なったとき、先に頼んで遅れて届いた方では上書きしない。
+      //   縮めた直後に古い幅の絵が後から届き、そのまま残っていた
+      if (
+        next && prev && next.meta && prev.meta && next.meta.id === prev.meta.id &&
+        (next.requestedAt ?? 0) < (prev.requestedAt ?? 0)
+      ) {
+        URL.revokeObjectURL(next.url);
+        return prev;
+      }
       if (prev) URL.revokeObjectURL(prev.url);
       return next;
     });
@@ -636,13 +645,28 @@ export function EditorWindowsPanel({
   /** 窓の絵を入れる箱。上の操作欄の高さを測るのに使う */
   const shotBoxRef = useRef<HTMLDivElement>(null);
   const fitTimerRef = useRef<number | undefined>(undefined);
-  const fitWidth = useCallback(() => {
-    if (fixedWindowId === undefined) return;
-    window.clearTimeout(fitTimerRef.current);
-    fitTimerRef.current = window.setTimeout(() => {
+  /** 大きさを合わせている最中か。最中に幅が変わったら、終わってすぐもう一度合わせる */
+  const fitBusyRef = useRef(false);
+  const fitAgainRef = useRef(false);
+  /**
+   * 最後に頼んだ大きさと、Unity が実際にした大きさ。窓の最小（Inspector は 275 点）より細く頼むと
+   * その大きさで止まるので、同じ頼みを繰り返さない
+   */
+  const askedRef = useRef<{ want: number; got: number; wantH: number; gotH: number } | null>(null);
+  /** Unity が窓をこれより細くしなかった幅（点）。手元で並べ直すときもこれより細くしない */
+  const minWidthRef = useRef(0);
+  /**
+   * 手元で並べ直す幅（点）。★タブの幅が変わった瞬間に変える。Unity の組み直しが届くまで
+   * （0.1〜0.4 秒）古い幅のまま出ていて、広げた側は空白、縮めた側は右が切れていた
+   */
+  const [layoutWidth, setLayoutWidth] = useState<number | null>(null);
+  const fitRef = useRef<() => void>(() => {});
+  const fitWidth = useCallback(() => fitRef.current(), []);
+  useEffect(() => {
+    const doFit = async () => {
       const el = rootRef.current;
       const meta = shotRef.current?.meta;
-      if (!el || !meta || meta.id !== fixedWindowId || modalRef.current) return;
+      if (fixedWindowId === undefined || !el || !meta || meta.id !== fixedWindowId || modalRef.current) return;
       // 窓はタブの幅いっぱい（余白も枠も付けない。Unity の窓と同じ）
       // ★窓は UNITY_ZOOM 倍で出すので、Unity の窓の大きさ（点）はタブの幅をその倍率で割ったもの
       const want = Math.floor(el.clientWidth / UNITY_ZOOM);
@@ -655,10 +679,16 @@ export function EditorWindowsPanel({
         Math.floor((el.clientHeight - above) / UNITY_ZOOM),
         Math.ceil(meta.isVirtual ? (meta.contentHeight ?? 0) : 0),
       );
-      const widthOff = want >= 200 && Math.abs(want - meta.width) >= 2;
-      const heightOff = wantH >= 120 && Math.abs(wantH - meta.height) >= 8;
+      const asked = askedRef.current;
+      // ★撮るたびに確かめる。窓は開いているタブ・端末の間で1枚を使い回すので、ほかが変えた幅の
+      //   絵が届くことがあり、別の物を選び直すまで直らなかった
+      const widthOff =
+        want >= 200 && Math.abs(want - meta.width) >= 2 && !(asked?.want === want && asked.got === meta.width);
+      const heightOff =
+        wantH >= 120 && Math.abs(wantH - meta.height) >= 8 && !(asked?.wantH === wantH && asked.gotH === meta.height);
       if (!widthOff && !heightOff) return;
-      void run("capture", async () => {
+      fitBusyRef.current = true;
+      try {
         try {
           await resizeEditorWindow(fixedWindowId, {
             width: widthOff ? want : undefined,
@@ -668,12 +698,39 @@ export function EditorWindowsPanel({
           // Unity がダイアログの中に居る間は大きさを変えられない（すぐ断られる）。今の大きさのまま撮る
           if (!(e instanceof ApiError && e.status === 409)) throw e;
         }
-        const next = await captureSettled(fixedWindowId);
+        const next = await captureEditorWindow(fixedWindowId);
+        const got = next.meta?.width ?? want;
+        askedRef.current = { want, got, wantH, gotH: next.meta?.height ?? wantH };
+        if (widthOff && got > want + 1) {
+          minWidthRef.current = got;
+          setLayoutWidth((w) => (w === null ? w : Math.max(w, got)));
+        }
         setSelected({ id: fixedWindowId, generation: next.meta?.generation ?? "" });
         replaceShot(next);
-      });
-    }, 250);
-  }, [fixedWindowId, run, replaceShot]);
+      } catch (e) {
+        setError(e);
+      } finally {
+        fitBusyRef.current = false;
+        if (fitAgainRef.current) {
+          fitAgainRef.current = false;
+          fitRef.current();
+        }
+      }
+    };
+    fitRef.current = () => {
+      if (fixedWindowId === undefined) return;
+      const el = rootRef.current;
+      if (el) setLayoutWidth(Math.max(Math.floor(el.clientWidth / UNITY_ZOOM), minWidthRef.current));
+      // ★待ってからまとめて頼むのをやめた（手を離して 250ms 待ってから頼んでいた）。引いている間も、
+      //   前の頼み（1往復 0.1 秒ほど）が終わりしだい次を頼む
+      if (fitBusyRef.current) {
+        fitAgainRef.current = true;
+        return;
+      }
+      window.clearTimeout(fitTimerRef.current);
+      fitTimerRef.current = window.setTimeout(() => void doFit(), 30);
+    };
+  }, [fixedWindowId, replaceShot]);
   useEffect(() => {
     const el = rootRef.current;
     if (fixedWindowId === undefined || !el) return;
@@ -684,13 +741,11 @@ export function EditorWindowsPanel({
       window.clearTimeout(fitTimerRef.current);
     };
   }, [fixedWindowId, fitWidth]);
-  // 初めて撮れたときにも合わせる。仮の窓は中身の高さが変わったとき（対象を差し替えた・折り畳みを
-  // 開いた等）も合わせ直す
-  const firstShotId = shot?.meta?.id;
-  const contentHeight = shot?.meta?.isVirtual ? Math.round((shot.meta.contentHeight ?? 0) / 16) : 0;
+  // 撮れるたびに大きさを確かめる（初めて撮れたとき・仮の窓の中身の高さが変わったとき・
+  // ほかのタブや端末が窓の幅を変えたあと）
   useEffect(() => {
-    if (firstShotId !== undefined) fitWidth();
-  }, [firstShotId, contentHeight, fitWidth]);
+    if (shot?.meta && shot.meta.id === fixedWindowId) fitWidth();
+  }, [shot, fixedWindowId, fitWidth]);
 
   // 1つの窓のタブ: 外から中身が変わった（Inspector の対象を合わせ直した等）ら撮り直す
   useEffect(() => {
@@ -1376,6 +1431,7 @@ export function EditorWindowsPanel({
               onPress={(events, anchor, opts) => void press(events, anchor, opts)}
               onLiveDrag={liveDrag}
               clipTop={clipHeader && shot.meta.isVirtual ? (shot.meta.componentsTop ?? 0) : 0}
+              layoutWidth={fixed && shot.meta.id === fixedWindowId ? (layoutWidth ?? undefined) : undefined}
             />
           ) : (
           <>

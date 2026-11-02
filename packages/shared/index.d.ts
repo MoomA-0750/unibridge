@@ -515,6 +515,11 @@ export type EditorWindowShot = {
    */
   elements: EditorWindowElement[] | null;
   elementsReason?: string;
+  /**
+   * 撮るのを頼んだ時刻（`performance.now()`）。後から頼んだ撮り直しがもう出ていれば、
+   * 先に頼んで遅れて届いた方では上書きしない（古い幅の絵に戻っていた）
+   */
+  requestedAt?: number;
 };
 
 /**

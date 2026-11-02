@@ -1505,6 +1505,7 @@ export async function captureEditorWindow(
   let res: Response;
   // 画像と、窓が描いた要素の一覧を1回で受け取る（同じ描き直しのもの）
   const path = `/api/editor-windows/${id}/elements`;
+  const requestedAt = performance.now();
   try {
     res = await fetch(path, { method: "POST", signal, cache: "no-store" });
   } catch (e) {
@@ -1553,6 +1554,7 @@ export async function captureEditorWindow(
     meta: body.meta,
     elements: body.ok ? body.elements : null,
     elementsReason: body.ok ? undefined : body.reason,
+    requestedAt,
   };
 }
 

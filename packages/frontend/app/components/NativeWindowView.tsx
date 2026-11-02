@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   EditorWindowElement,
   EditorWindowInputAnchor,
@@ -9,6 +9,7 @@ import type {
 } from "@unibridge/shared";
 import styles from "../ui.module.css";
 import { useAssetDropTarget } from "@/lib/asset-drag";
+import { reflowElements } from "@/lib/native-reflow";
 import { Icon } from "./Icon";
 import { useT } from "../context/LocaleContext";
 
@@ -387,6 +388,7 @@ export function NativeWindowView({
   onPress,
   onLiveDrag,
   clipTop = 0,
+  layoutWidth,
 }: {
   shot: EditorWindowShot;
   elements: EditorWindowElement[];
@@ -399,6 +401,11 @@ export function NativeWindowView({
    * Unity の描いた同じ部分を切る。押す位置は窓の座標のままなので、ずらすのは見た目だけ
    */
   clipTop?: number;
+  /**
+   * この幅（点）で並べ直して出す。タブの幅が変わってから Unity の組み直しが届くまでのつなぎ
+   * （`lib/native-reflow.ts`）。押す位置は撮ったときの部品のまま（Unity はまだその並び）
+   */
+  layoutWidth?: number;
 }) {
   const t = useT();
   const meta = shot.meta;
@@ -423,7 +430,16 @@ export function NativeWindowView({
   //   本物の窓なら広げれば見えるが、ここでは大きさを変えられないので、はみ出した部品まで
   //   含めた広さで並べる。切ると右端の部品に届かなかった
   //   見えている範囲（スクロールで切れた分を除く）で測る
-  const width = Math.max(meta?.width ?? 0, ...elements.map((e) => Math.min(e.x + e.w, e.cx + e.cw)));
+  // ★UI Toolkit の絵を敷いた窓は、絵と部品がずれるので並べ直さない
+  const reflow = !!meta && layoutWidth !== undefined && !meta.uiLayer && Math.abs(layoutWidth - meta.width) >= 1;
+  const boxes = useMemo(
+    () => (reflow && meta ? reflowElements(elements, meta.width, layoutWidth!, meta.type) : null),
+    [reflow, meta, elements, layoutWidth],
+  );
+  const width = Math.max(
+    boxes ? layoutWidth! : (meta?.width ?? 0),
+    ...elements.map((e, i) => Math.min(boxes ? boxes[i].x + boxes[i].w : e.x + e.w, e.cx + e.cw + (boxes ? boxes[i].x - e.x : 0))),
+  );
   const height = Math.max(meta?.height ?? 0, ...elements.map((e) => Math.min(e.y + e.h, e.cy + e.ch)));
 
 
@@ -485,9 +501,9 @@ export function NativeWindowView({
           // 絵を敷いたときは、UI Toolkit の文字・画像は絵に入っている（並べると二重になる）
           if (meta.isVirtual && meta.uiLayer && e.via === "uie" && (kind === "label" || kind === "icon")) return null;
           const box: React.CSSProperties = {
-            left: e.x,
+            left: boxes ? boxes[i].x : e.x,
             top: e.y,
-            width: e.w,
+            width: boxes ? boxes[i].w : e.w,
             height: e.h,
             ...clipStyle(e),
           };
