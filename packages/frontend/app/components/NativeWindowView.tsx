@@ -424,8 +424,8 @@ export function NativeWindowView({
   layoutWidth?: number;
   /**
    * コンポーネントの中身を自前の描画に差し替える（`lib/own-components.ts`）。`index` は何番目の
-   * コンポーネントか（見出しの「IN Title」の並び順。Transform が 0）。見出しの数が `count` と
-   * 違えば対応が取れないので差し替えない。畳んであるコンポーネントは中身が無いので出さない
+   * コンポーネントか（見出しの「IN Title」の並び順。Transform が 0）。見出しの数が `count` より
+   * 少なければ対応が取れないので差し替えない（多い分はマテリアルの見出し）。畳んであるコンポーネントは中身が無いので出さない
    */
   ownBodies?: { count: number; items: { index: number; render: (band: UnityBand) => React.ReactNode }[] };
 }) {
@@ -504,7 +504,9 @@ export function NativeWindowView({
     const titles = elements.filter((e) => e.style === "IN Title").sort((p, q) => p.y - q.y);
     const addButton = elements.find((e) => e.style === "AC Button");
     const replace =
-      ownBodies && !meta.uiLayer && titles.length === ownBodies.count
+      // ★マテリアルの見出し（MeshRenderer の下の GrabMat など）も同じ形で後ろに並ぶので、
+      //   先頭からコンポーネントの数だけを対応させる
+      ownBodies && !meta.uiLayer && titles.length >= ownBodies.count
         ? ownBodies.items
             .map((o) => {
               const title = titles[o.index];
