@@ -202,7 +202,8 @@ function DefaultDrawer(props: OwnDrawerProps) {
 // ---------------------------------------------------------------------------
 
 /** 行を読むときに見ない部品（欄の飾り・つまみ・背景） */
-const DECORATION = /^(ObjectFieldButton|HorizontalSliderThumbExtent|horizontalsliderthumb|ColorSwatch|uie-image)$/i;
+const DECORATION =
+  /^(ObjectFieldButton|HorizontalSliderThumbExtent|horizontalsliderthumb|ColorSwatch|uie-image|RL Empty Header|RL Header|RL Background|RL Element|RL DragHandle|RL Footer)$/i;
 const isLabelLike = (e: EditorWindowElement) => e.via === "prefix" || /^(ControlLabel|uie-label|label)$/i.test(e.style);
 const isObjectField = (e: EditorWindowElement) => /objectfield/i.test(e.style) && !/button/i.test(e.style);
 const isPopup = (e: EditorWindowElement) => /popup|pulldown|dropdown/i.test(e.style);
@@ -335,6 +336,17 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
           {help.text}
         </p>
       );
+    // 並べ替えのリストの下の帯（＋・−）。Unity と同じく右に寄せる
+    if (row.every((e) => e.style === "RL FooterButton"))
+      return (
+        <div key={key} className={styles.ownListFooter}>
+          {row.map((e, i) => (
+            <button key={i} type="button" className={styles.inspectorMinorButton} disabled={!can} onClick={() => band.press(e)}>
+              {i === 0 ? "＋" : "−"}
+            </button>
+          ))}
+        </div>
+      );
     const label = row.find((e) => e.via === "prefix") ?? (row.length > 1 && isLabelLike(row[0]) ? row[0] : undefined);
     const controls = row.filter((e) => e !== label);
     if (!label) {
@@ -355,7 +367,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     }
     const indent = Math.max(0, label.x - 18);
     const p = propOf(label.text);
-    const main = controls.find((e) => !/horizontalslider/i.test(e.style)) ?? controls[0];
+    const main = controls.find(isObjectField) ?? controls.find((e) => !/horizontalslider/i.test(e.style)) ?? controls[0];
     let control: React.ReactNode;
     if (p && OWN_TYPES.has(p.type)) {
       const slider = controls.some((e) => /horizontalslider/i.test(e.style));

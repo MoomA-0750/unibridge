@@ -5722,3 +5722,10 @@
   white-space: pre-wrap;
   font-size: 11px;
 }
+
+/* 並べ替えのリストの下の ＋・−（Unity と同じく右に寄せる） */
+.ownListFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
