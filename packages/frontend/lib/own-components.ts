@@ -30,6 +30,14 @@ export const OWN_MIRRORS: Record<string, OwnMirror> = {
   },
   "UnityEngine.SkinnedMeshRenderer, UnityEngine.CoreModule": {},
   "UnityEngine.Camera, UnityEngine.CoreModule": {},
+  "nadena.dev.modular_avatar.core.ModularAvatarMenuItem, nadena.dev.modular-avatar.core": {},
+  "nadena.dev.modular_avatar.core.ModularAvatarMaterialSetter, nadena.dev.modular-avatar.core": {},
+  "nadena.dev.modular_avatar.core.ModularAvatarBlendshapeSync, nadena.dev.modular-avatar.core": {},
+  "nadena.dev.modular_avatar.core.ModularAvatarShapeChanger, nadena.dev.modular-avatar.core": {},
+  "nadena.dev.modular_avatar.core.ModularAvatarObjectToggle, nadena.dev.modular-avatar.core": {},
+  "nadena.dev.modular_avatar.core.ModularAvatarMenuInstaller, nadena.dev.modular-avatar.core": {},
+  "VRC.SDK3.Dynamics.Constraint.Components.VRCParentConstraint, VRC.SDK3.Dynamics.Constraint": {},
+  "VRC.SDK3.Dynamics.Constraint.Components.VRCRotationConstraint, VRC.SDK3.Dynamics.Constraint": {},
   "UnityEngine.Light, UnityEngine.CoreModule": {
     alias: {
       "Use color temperature mode": "m_UseColorTemperature",
