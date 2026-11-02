@@ -26,7 +26,8 @@ export type OwnMirror = {
 
 /**
  * 型ごとに Unity の行を映して描くもの（typeId → 食い違いの表）。画面で並びを確かめた型だけを足す
- * （MA Parameters は表の形が崩れ、ConstantForce は UI Toolkit で描く数の欄が部品として届かないので入れていない）
+ * （MA Parameters は表の形が崩れ、ConstantForce は UI Toolkit で描く数の欄が部品として届かないので入れていない。
+ * ParticleSystem・TrailRenderer は中身（曲線）を入れ子まで取らせると Unity が固まったので入れていない）
  */
 export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.Animator, UnityEngine.AnimationModule": {},
