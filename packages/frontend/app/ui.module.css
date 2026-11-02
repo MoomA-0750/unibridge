@@ -3040,6 +3040,8 @@
 }
 
 .nativeText {
+  /* ★部品の行の高さ（1.1）のままだと、省略のために切る箱が p・y の下を切っていた（Cull Update Transforms） */
+  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3057,13 +3059,30 @@
   padding: 0 4px;
 }
 
+/* ★Unity のチェックボックスの枠は箱とほぼ同じ幅（17px 前後）しか無い。左右の余白と 16px の箱を
+   入れると右端が切れていた。余白を無くし、箱は Unity と同じ 14px にする（文字は別の部品で描かれる） */
 .nativeToggle {
   gap: 4px;
+  padding: 0;
+  overflow: visible;
   cursor: pointer;
 }
 
 .nativeToggle input {
+  width: 14px;
+  height: 14px;
   margin: 0;
+}
+
+.nativeToggle input:checked::before {
+  width: 9px;
+  height: 9px;
+}
+
+/* 文字の無い小さな選択欄（Static の右の ▼ など）。枠は 10px 前後なので、余白を取らずに矢印だけ置く */
+.nativePopupBare {
+  justify-content: center !important;
+  padding: 0;
 }
 
 .nativeFoldout {

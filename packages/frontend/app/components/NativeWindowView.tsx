@@ -635,13 +635,13 @@ export function NativeWindowView({
                   title={e.tooltip || undefined}
                   className={`${styles.nativeEl} ${
                     kind === "button" ? styles.nativeButton : styles.nativeField
-                  } ${e.on ? styles.nativeOn : ""}`}
+                  } ${e.on ? styles.nativeOn : ""} ${kind === "popup" && !e.text ? styles.nativePopupBare : ""}`}
                   style={{ ...box, justifyContent: kind === "button" ? "center" : "space-between" }}
                   disabled={!canPress}
                   onClick={() => onPress(click(e), anchorOf(e))}
                 >
-                  <span className={styles.nativeText}>{e.text}</span>
-                  {kind === "popup" && <Icon name="chevronDown" size={10} />}
+                  {e.text && <span className={styles.nativeText}>{e.text}</span>}
+                  {kind === "popup" && <Icon name="chevronDown" size={Math.max(6, Math.min(10, e.w - 2))} />}
                 </button>
               );
             case "icon":
