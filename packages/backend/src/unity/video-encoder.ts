@@ -139,12 +139,13 @@ export type EncodedFrame = {
 /**
  * 画素の大きさから決めるビットレートの上限。
  *
- * 30fps を前提に1枚あたりの量が決まる。960×540 で約0.8Mbps（tofu の実測で、
- * 600kbps が JPEG q75 より高い画質だった）。回線が細ければ rate-control.ts が
- * ここから下げる
+ * 30fps を前提に1枚あたりの量が決まる。960×544 で約1.9Mbps、1280×720 で約3.3Mbps。
+ * ★1画素あたり 0.05 bit（960×540 で約0.8Mbps）にしていて、手元の回線でも動かすと粗かった
+ *   （本人の指摘）。回線が細ければ rate-control.ts がここから下げるので、上限は回線の太い
+ *   ときの画質で決める
  */
 export function maxBitrateFor(width: number, height: number): number {
-  return Math.round(Math.min(4_000_000, Math.max(300_000, width * height * 30 * 0.05)));
+  return Math.round(Math.min(10_000_000, Math.max(300_000, width * height * 30 * 0.12)));
 }
 
 /**

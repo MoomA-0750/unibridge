@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchPreviewFrame,
   openPreviewStream,
+  pickPreviewObject,
   updatePreviewStream,
   fetchPreviewMeta,
   previewImageUrl,
@@ -37,11 +38,12 @@ import styles from "../ui.module.css";
  *
  * 画素数の上限は従来と同じにする。実測（`dev/done/preview-stream/findings.md`）で
  * Unity側の1枚の費用は 640x360で約16ms・10KB、960x540で約26ms・19KB、
- * 1280x720で約82ms・31KB。`ReadPixels` は画素数で跳ねるので、**枠が大きくても
- * 960x540 相当の画素数まで**に抑える（滑らかさを取る）。
+ * 1280x720で約82ms・31KB だった。2026-11-02 に tofu で測り直すと、常駐への往復込みで
+ * 960x544 が約17ms、1280x720 が約25ms、1920x1080 が約31ms。30fps に収まる
+ * **1280x720 相当の画素数まで**にする（それより大きいと Unity の手が配信で埋まる）。
  * 枠が小さければ、画面の画素密度（devicePixelRatio）込みの実寸で頼む。
  */
-const STREAM_MAX_PIXELS = 960 * 540;
+const STREAM_MAX_PIXELS = 1280 * 720;
 
 /** 撮影（Capture）の大きさ。画素数の上限はストリームより大きく取る（1枚なので滑らかさは要らない） */
 const CAPTURE_MAX_PIXELS = 1920 * 1080;
@@ -131,9 +133,25 @@ export function PreviewPanel() {
   // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
   // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
   // idはシーンの外のもので、寄せる先がプレビューに居ない）
-  const { selectedNode, dumpedScenePath } = useHierarchyPick("selectedNode", "dumpedScenePath");
+  const { selectedNode, dumpedScenePath, selectionKind, selectNodeById, clearSelection } = useHierarchyPick(
+    "selectedNode",
+    "dumpedScenePath",
+    "selectionKind",
+    "selectNodeById",
+    "clearSelection",
+  );
   // 映すシーンは Hierarchy で開いているもの（Unity の Scene ビューと同じ。選ぶ欄は置かない）
   const selectedScene = dumpedScenePath ?? "";
+  /**
+   * 縁取る物（Unity の Scene ビューと同じく、選んでいる物をオレンジで縁取る）。シーンの物を
+   * 選んでいる間だけ（Project でアセットを選んだら外す。Prefab モードの id はシーンの外のもの）
+   */
+  const outlineId = selectionKind === "node" && dumpedScenePath && selectedNode ? selectedNode.id : "";
+  const outlineRef = useRef(outlineId);
+  useEffect(() => {
+    outlineRef.current = outlineId;
+  }, [outlineId]);
+  const [pickError, setPickError] = useState<unknown>(null);
 
   // ストリーム（Q26で「押している間だけ」に決めた。既定は写真のまま）
   const [streaming, setStreaming] = useState(false);
@@ -432,6 +450,7 @@ export function PreviewPanel() {
         let lastDelay: number | null = null;
         let sentPose: PreviewPose | null | undefined = undefined;
         let sentSize = "";
+        let sentSelected: string | undefined = undefined;
         let sentAck = 0;
         let inFlight = 0;
         let pending = false;
@@ -454,9 +473,13 @@ export function PreviewPanel() {
             body.width = s.width;
             body.height = s.height;
           }
-          if (body.pose === undefined && body.width === undefined && lastSeq === sentAck) return;
+          const selected = outlineRef.current;
+          if (selected !== sentSelected) body.selected = selected;
+          if (body.pose === undefined && body.width === undefined && body.selected === undefined && lastSeq === sentAck)
+            return;
           // 送った時点で「送った」ことにする（届くのを待たない）
           sentPose = pose;
+          sentSelected = selected;
           sentSize = `${s.width}x${s.height}`;
           sentAck = lastSeq;
           inFlight += 1;
@@ -476,7 +499,11 @@ export function PreviewPanel() {
         const watch = window.setInterval(() => {
           const v = viewportRef.current;
           const s = streamSize(v?.clientWidth ?? 960, v?.clientHeight ?? 540);
-          if (poseRef.current !== sentPose || `${s.width}x${s.height}` !== sentSize) {
+          if (
+            poseRef.current !== sentPose ||
+            `${s.width}x${s.height}` !== sentSize ||
+            outlineRef.current !== sentSelected
+          ) {
             sendUpdate();
           }
         }, 30);
@@ -698,6 +725,38 @@ export function PreviewPanel() {
     else applyPose((p) => pan(p, dx, dy, height));
   };
 
+  /**
+   * ダブルクリックした物を選ぶ（Unity の Scene ビューで押した物が Hierarchy で選ばれるのと同じ）。
+   * 1回のクリックは視点を回す操作と重なるので、ダブルクリックにする。何も無い所なら選択を外す
+   */
+  const onDoubleClick = async (e: React.MouseEvent<HTMLDivElement>) => {
+    const vp = viewportRef.current;
+    const p = poseRef.current;
+    if (!vp || !imgBox || !p || !dumpedScenePath) return;
+    const r = vp.getBoundingClientRect();
+    const x = e.clientX - r.left - imgBox.left;
+    const y = e.clientY - r.top - imgBox.top;
+    if (x < 0 || y < 0 || x >= imgBox.width || y >= imgBox.height) return;
+    // Unity の上限（1920×1080）に収める。縦横比は絵と同じ
+    const k = Math.min(1, 1920 / imgBox.width, 1080 / imgBox.height);
+    setPickError(null);
+    try {
+      const got = await pickPreviewObject({
+        x: x * k,
+        y: y * k,
+        width: Math.round(imgBox.width * k),
+        height: Math.round(imgBox.height * k),
+        pose: p,
+        currentId: outlineRef.current || undefined,
+        scenePath: selectedScene || undefined,
+      });
+      if (got.id) await selectNodeById(got.id);
+      else clearSelection();
+    } catch (err) {
+      setPickError(err);
+    }
+  };
+
   const endPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinchDistance.current = null;
@@ -913,6 +972,7 @@ export function PreviewPanel() {
 
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
       {captureError ? <ErrorNotice error={captureError} /> : null}
+      {pickError ? <ErrorNotice error={pickError} /> : null}
       {streamError ? (
         <ErrorNotice
           error={streamError}
@@ -933,6 +993,7 @@ export function PreviewPanel() {
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
         onPointerCancel={endPointer}
+        onDoubleClick={(e) => void onDoubleClick(e)}
         onKeyDown={onKeyDown}
         // 本家Unity寄りの操作系では右ドラッグで見回すので、
         // ブラウザのメニューが出ると操作にならない

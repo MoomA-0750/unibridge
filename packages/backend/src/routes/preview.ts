@@ -244,6 +244,8 @@ type StreamSession = {
   height: number;
   quality: number;
   scenePath?: string;
+  /** 縁取る物（Hierarchy で選んでいる物の id）。Unity の Scene ビューと同じく選んだ物をオレンジで縁取る */
+  selectedId?: string;
   /** 送る形式。動画にできなければ jpeg */
   codec: "jpeg" | "h264";
   encoderInfo: VideoEncoderInfo | null;
@@ -280,8 +282,13 @@ export function wakePreviewStreams(): void {
  * 帯域が足りなければ ack が遅れるので、この値が溜まり過ぎの歯止めになる
  */
 const ACK_WINDOW = 6;
-/** 送る間隔の下限（20fps）。Unity側の1枚は約26ms＋往復なので、これ以上は出ない */
-const MIN_INTERVAL_MS = 50;
+/**
+ * 送る間隔の下限（30fps）。
+ * ★50ms（20fps）にしていて、手元の回線でも 20fps で頭打ちだった（本人の指摘）。tofu の実測で
+ *   Unity の1枚は 960×544 で約17ms、1280×720 で約25ms（常駐への往復込み）なので 30fps に収まる。
+ *   これより詰めると、Unity の手がほぼ配信だけで埋まり、Inspector などの頼みが待たされる
+ */
+const MIN_INTERVAL_MS = 33;
 /** 同じ絵が続いた時の間隔の上限 */
 const IDLE_INTERVAL_MS = 400;
 /**
@@ -313,7 +320,10 @@ function clampSize(v: unknown, fallback: number, max: number): number {
   return Math.max(64, Math.min(max, n));
 }
 
-async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknown }> {
+/** 常駐の応答の行（`[UnityDaemon] X 完了 (Nms)`）。Unity の中で掛かった時間 */
+const DONE_LINE = /^\[UnityDaemon\] \S+ 完了 \((\d+)ms\)$/;
+
+async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknown; unityMs: number; jobMs: number }> {
   const outPath = path.join(config.screenshotDir, `preview-frame-${frameSeq++}.jpg`);
   const args = [
     "-out", outPath,
@@ -327,18 +337,24 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
   else if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
   if (!s.game && s.pose?.ortho) args.push("-ortho", "1");
   if (s.scenePath) args.push("-scenePath", s.scenePath);
+  if (!s.game && s.selectedId) args.push("-selectedId", s.selectedId);
 
   let poseJson: string | null = null;
+  let unityMs = 0;
+  const t0 = Date.now();
   try {
     await runUnityJob(
       { executeMethod: "UnibridgeTools.RenderPreviewFrame", idempotent: true, failIfBusy: true, extraArgs: args },
       (line) => {
         const m = POSE_LINE.exec(line);
         if (m) poseJson = m[1];
+        const d = DONE_LINE.exec(line);
+        if (d) unityMs = Number(d[1]);
       }
     );
+    const jobMs = Date.now() - t0;
     const buf = fs.readFileSync(outPath);
-    return { buf, pose: poseJson ? JSON.parse(poseJson) : null };
+    return { buf, pose: poseJson ? JSON.parse(poseJson) : null, unityMs, jobMs };
   } finally {
     try {
       fs.unlinkSync(outPath);
@@ -371,10 +387,34 @@ previewRouter.get("/stream", async (c) => {
 
   const signal = c.req.raw.signal;
   let seq = 0;
-  let lastHash = "";
+  /** 前に送った絵（同じ絵かを比べる。hash を取ると 1280×720 の画素で数ms掛かった） */
+  let lastBuf: Buffer | null = null;
   let lastVersion = -1;
   let idle = MIN_INTERVAL_MS;
   let refine = 0;
+
+  type RenderJob = {
+    started: number;
+    version: number;
+    askedPose: Record<string, number> | null;
+    codec: StreamSession["codec"];
+    promise: ReturnType<typeof renderOnce>;
+  };
+  /** 先に頼んである次の1枚 */
+  let ahead: RenderJob | null = null;
+  const startRender = (): RenderJob => {
+    const job: RenderJob = {
+      started: Date.now(),
+      version: session.version,
+      askedPose: session.pose,
+      codec: session.codec,
+      // 頼む中身（視点・大きさ）はこの時点の session で決まる（renderOnce は await の前に引数を組む）
+      promise: renderOnce(session),
+    };
+    // 配信を閉じて受け取られなかった分の失敗を、拾われない reject にしない
+    job.promise.catch(() => undefined);
+    return job;
+  };
 
   /** 動画にする。失敗したらこの配信は以後 JPEG に切り替える（null を返す） */
   const encode = async (raw: Buffer) => {
@@ -425,13 +465,13 @@ previewRouter.get("/stream", async (c) => {
           await sleep(1000);
           continue;
         }
-        const started = Date.now();
-        const version = session.version;
-        const askedPose = session.pose;
-        const codec = session.codec;
-        let frame: { buf: Buffer; pose: unknown };
+        // 先に頼んであった1枚があればそれを使う（下の「次の1枚を先に頼む」）
+        const job = ahead ?? startRender();
+        ahead = null;
+        const { started, version, askedPose, codec } = job;
+        let frame: Awaited<ReturnType<typeof renderOnce>>;
         try {
-          frame = await renderOnce(session);
+          frame = await job.promise;
         } catch (e) {
           // 理由の分かる失敗は、画面が訳せるようにコードも載せる（Unity が別の作業中なら、
           // 画面は「Unity は○○中」と出し、終わったら自分で開き直す）
@@ -449,8 +489,7 @@ previewRouter.get("/stream", async (c) => {
         if (!askedPose && frame.pose && session.version === version) {
           session.pose = readPose(frame.pose);
         }
-        const hash = crypto.createHash("sha1").update(frame.buf).digest("hex");
-        const same = hash === lastHash && version === lastVersion;
+        const same = lastBuf !== null && version === lastVersion && lastBuf.equals(frame.buf);
         lastVersion = version;
         if (!same) refine = REFINE_FRAMES;
         // 動画は、止まった後も数枚は同じ絵を送って細部を足す
@@ -461,17 +500,26 @@ previewRouter.get("/stream", async (c) => {
           continue;
         }
         if (same) refine -= 1;
-        lastHash = hash;
+        lastBuf = frame.buf;
         idle = MIN_INTERVAL_MS;
+        // ★次の1枚を先に頼む。受け取った絵の比べ・符号化・送り（約10ms）を、次の1枚を Unity が
+        //   描いている間に済ませる。順に待っていた間は、30fps の間隔に対して 25fps 前後で止まった。
+        //   間隔の下限を過ぎていて、受け取りも追いついているときだけ（動いている間だけ効く）
+        if (codec === session.codec && Date.now() - started >= MIN_INTERVAL_MS && seq + 1 - session.ack < ACK_WINDOW) {
+          ahead = startRender();
+        }
 
         let body = frame.buf;
+        let encodeMs = 0;
         let video: { key: boolean; bitrate?: number } | null = null;
         if (codec === "h264") {
           session.rate.update(Date.now(), maxBitrateFor(session.width, session.height), seq + 1);
+          const encStarted = Date.now();
           const encoded = await encode(frame.buf);
+          encodeMs = Date.now() - encStarted;
           // 符号化に失敗した。次の1枚から JPEG で描き直す
           if (!encoded) {
-            lastHash = "";
+            lastBuf = null;
             continue;
           }
           // MSE は箱（fMP4）に絵の大きさを書くので、設定と一緒に渡す
@@ -496,6 +544,10 @@ previewRouter.get("/stream", async (c) => {
               width: session.width,
               height: session.height,
               renderMs: Date.now() - started,
+              // 内訳（Unity の中・頼んでから返るまで・符号化）。遅いときにどこで掛かっているかを見る
+              unityMs: frame.unityMs,
+              jobMs: frame.jobMs,
+              encodeMs,
               // 届くまでの時間を受け手に測らせる（ack と一緒に返ってくる。rate-control.ts）
               sentAt: Date.now(),
             },
@@ -569,7 +621,57 @@ previewRouter.post("/stream/:sid", async (c) => {
     session.scenePath = body.scenePath || undefined;
     changed = true;
   }
+  if ("selected" in body) {
+    const next = typeof body.selected === "string" && body.selected ? body.selected : undefined;
+    if (next !== session.selectedId) {
+      session.selectedId = next;
+      changed = true;
+    }
+  }
   if (changed) session.version += 1;
   session.wake?.();
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/preview/pick  { x, y, width, height, pose, currentId?, scenePath? }
+//
+// Scene で押した（ダブルクリックした）点に写っている物を返す。x・y は width×height の絵の中の点。
+// Unity の Scene ビューと同じく、Prefab の中の物ならまず Prefab の根、根を選んでいれば押した物
+// （UnibridgeTools.PickPreviewObject）。何も写っていなければ id は空
+// ---------------------------------------------------------------------------
+const PICK_LINE = /^\[UnibridgePreview\] pick (\{.*\})$/;
+
+previewRouter.post("/pick", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const pose = readPose(body.pose);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
+  const x = num(body.x);
+  const y = num(body.y);
+  if (!pose || x === null || y === null) return c.json({ error: "pose, x and y are required" }, 400);
+  const args = [
+    "-x", String(x),
+    "-y", String(y),
+    "-width", String(clampSize(body.width, 960, 1920)),
+    "-height", String(clampSize(body.height, 540, 1080)),
+  ];
+  for (const k of POSE_KEYS) args.push(`-${k}`, String(pose[k]));
+  if (pose.ortho) args.push("-ortho", "1");
+  if (typeof body.currentId === "string" && body.currentId) args.push("-currentId", body.currentId);
+  if (typeof body.scenePath === "string" && body.scenePath) args.push("-scenePath", body.scenePath);
+
+  let picked: { id?: string; name?: string } | null = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.PickPreviewObject", idempotent: true, extraArgs: args }, (line) => {
+      lines.push(line);
+      const m = PICK_LINE.exec(line);
+      if (m) picked = JSON.parse(m[1]);
+    });
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  const got = picked as { id?: string; name?: string } | null;
+  return c.json({ id: got?.id ?? "", name: got?.name ?? "" });
 });

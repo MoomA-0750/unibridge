@@ -371,9 +371,6 @@ export type PressHandler = (
 /** 引いている間の送り。Unity が受けたら true（断られた・失敗したら false。離したときに確定する） */
 export type LiveDragHandler = (events: EditorWindowInputEvent[], undoMergeKey: string) => Promise<boolean>;
 
-/** 窓を縮める下限（12px の文字が 9.6px まで。これより小さいと読めない） */
-const MIN_SCALE = 0.8;
-
 /**
  * Unity の1点を画面の何 px で出すか。
  * ★1点＝1px で出すと、Unity が描いた窓（Inspector の欄・ツールの窓）の文字と行が、unibridge が
@@ -405,8 +402,12 @@ export function NativeWindowView({
 }) {
   const t = useT();
   const meta = shot.meta;
-  const outerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  /**
+   * ★倍率は UNITY_ZOOM で固定する。パネルの幅に合わせて縮めると、Unity の部品だけ文字と行が
+   *   周りより小さくなった（本人の指摘）。幅はタブの幅に合わせて Unity に組み直させ
+   *   （EditorWindowsPanel の fitWidth）、それより広く組む窓は横に送って見る
+   */
+  const scale = UNITY_ZOOM;
   // Project からアセットを落とす: 落とした点（窓の座標）へ Unity の中でドラッグ＆ドロップする。
   // 物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトならコンポーネントとして付く
   const windowRef = useRef<HTMLDivElement | null>(null);
@@ -425,18 +426,6 @@ export function NativeWindowView({
   const width = Math.max(meta?.width ?? 0, ...elements.map((e) => Math.min(e.x + e.w, e.cx + e.cw)));
   const height = Math.max(meta?.height ?? 0, ...elements.map((e) => Math.min(e.y + e.h, e.cy + e.ch)));
 
-  // 窓の大きさの UNITY_ZOOM 倍で並べ、パネルより広ければ縮める（絵の max-width:100% と同じ）。
-  // ★縮めるのは MIN_SCALE まで。広い窓（幅1000超）を半分のパネルに収めると文字が 7px 前後に
-  //   なって読めなかった。それより広い分は横に送って見る
-  useEffect(() => {
-    const el = outerRef.current;
-    if (!el || !width) return;
-    const update = () => setScale(Math.min(UNITY_ZOOM, Math.max(MIN_SCALE, el.clientWidth / width)));
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [width]);
 
   if (!meta) return null;
 
@@ -452,7 +441,7 @@ export function NativeWindowView({
     );
 
   return (
-    <div ref={outerRef} className={styles.nativeWindowOuter} style={{ height: (height - clipTop) * scale }}>
+    <div className={styles.nativeWindowOuter} style={{ height: (height - clipTop) * scale }}>
       {/* 縮めた後の広さを持たせる（中身は absolute なので、これが無いと横に送れない） */}
       <div style={{ width: width * scale, height: 1 }} />
       <div

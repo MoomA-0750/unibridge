@@ -609,6 +609,8 @@ export async function updatePreviewStream(
     pose?: PreviewPose | null;
     width?: number;
     height?: number;
+    /** 縁取る物（Hierarchy で選んでいる物の id。空なら縁取らない） */
+    selected?: string;
   },
 ): Promise<void> {
   await fetch(`/api/preview/stream/${sid}`, {
@@ -616,6 +618,26 @@ export async function updatePreviewStream(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",
+  });
+}
+
+/**
+ * Scene の絵の中の点（width×height の絵の x・y）に写っている物を引く。何も無ければ id は空。
+ * Prefab の中の物は、まず Prefab の根（根かその中の親を選んでいれば押した物。Unity と同じ）
+ */
+export async function pickPreviewObject(body: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pose: PreviewPose;
+  currentId?: string;
+  scenePath?: string;
+}): Promise<{ id: string; name: string }> {
+  return await request<{ id: string; name: string }>("/api/preview/pick", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 

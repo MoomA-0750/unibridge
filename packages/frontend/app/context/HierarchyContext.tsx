@@ -1389,6 +1389,24 @@ function useHierarchyState() {
     }
   };
 
+  /**
+   * id で選ぶ（Scene で押した物を選ぶとき）。親を開いて行が見えるようにする（Unity と同じ）。
+   * ツリーに無ければ（Hierarchy を読んだ後に増えた物）読み直してから探す。見つからなければ false
+   */
+  const selectNodeById = async (id: string): Promise<boolean> => {
+    let tree = roots;
+    let path = tree ? pathTo(tree, id) : null;
+    if (!path) {
+      tree = (await refresh(true))?.roots ?? null;
+      path = tree ? pathTo(tree, id) : null;
+    }
+    if (!path) return false;
+    for (const a of path.slice(0, -1)) setExpanded(a.id, true);
+    const node = path[path.length - 1];
+    if (selectedNode?.id !== node.id || selectionKind !== "node") await selectNode(node);
+    return true;
+  };
+
   // ページを更新したあと、ツリーが届いたら前に選んでいた物を選び直す（1回だけ）
   const restoredSelectionRef = useRef(false);
   const selectNodeRef = useRef(selectNode);
@@ -1731,6 +1749,8 @@ function useHierarchyState() {
     isActiveShown,
     toggleActiveError,
     selectNode,
+    selectNodeById,
+    clearSelection,
     deselectForRootAdd,
     refreshKeepingSelection,
     openScene,

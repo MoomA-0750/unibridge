@@ -672,7 +672,7 @@ export function EditorWindowsPanel({
         setSelected({ id: fixedWindowId, generation: next.meta?.generation ?? "" });
         replaceShot(next);
       });
-    }, 500);
+    }, 250);
   }, [fixedWindowId, run, replaceShot]);
   useEffect(() => {
     const el = rootRef.current;
