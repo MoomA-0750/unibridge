@@ -245,9 +245,14 @@ export function PreviewPanel() {
             ? [img.naturalWidth, img.naturalHeight]
             : [0, 0];
     if (natural[0] > 0 && natural[1] > 0 && vp.clientWidth > 0 && vp.clientHeight > 0) {
-      const k = Math.min(vp.clientWidth / natural[0], vp.clientHeight / natural[1]);
-      img.style.width = `${Math.floor(natural[0] * k)}px`;
-      img.style.height = `${Math.floor(natural[1] * k)}px`;
+      const kw = vp.clientWidth / natural[0];
+      const kh = vp.clientHeight / natural[1];
+      // 撮る大きさは8画素刻みなので、縦横比が枠とわずかに違い、端に数 px の隙間が残る。
+      // 2% 以内の違いなら枠にぴったり合わせる（伸びは目に見えない）
+      const exact = Math.abs(kw / kh - 1) <= 0.02;
+      const k = Math.min(kw, kh);
+      img.style.width = `${exact ? vp.clientWidth : Math.floor(natural[0] * k)}px`;
+      img.style.height = `${exact ? vp.clientHeight : Math.floor(natural[1] * k)}px`;
     }
     const a = img.getBoundingClientRect();
     const b = vp.getBoundingClientRect();
