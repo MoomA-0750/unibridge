@@ -1571,6 +1571,18 @@ Shader ""Hidden/UnibridgeSelection"" {
         // falseなら prefabOverride は常にfalseなので、frontendは
         // 「変更ありのみ」の絞り込み自体を出さない
         public bool isPrefabInstance;
+        /// <summary>
+        /// Unity の Inspector がこのコンポーネントを描くエディターの型（`UnityEditor.GenericInspector` なら
+        /// 既定の並び）。frontend が自前で描けるかを決めるのに使う
+        /// </summary>
+        public string editor;
+        /// <summary>
+        /// 既定の並びで、どの欄も自前で描ける型（数・文字・チェック・選択・ベクトル・色）で、
+        /// 独自の描き方（PropertyDrawer・見出しなどの飾り）も付いていない。frontend はこれを自前で描く
+        /// </summary>
+        public bool ownable;
+        /// <summary>上の部分だけを取ったとき、中身（properties）を省いたか</summary>
+        public bool propertiesOmitted;
     }
 
     /// <summary>
@@ -2336,6 +2348,122 @@ Shader ""Hidden/UnibridgeSelection"" {
         return go;
     }
 
+    /// <summary>
+    /// コンポーネントの一覧。上の部分だけのとき（-headerOnly）は、先頭（Transform）と、frontend が
+    /// 自前で描くもの（既定の並びで描ける型か、`ownTypes`（`;` 区切りの typeId）に挙げた型）だけ中身を入れ、
+    /// ほかは型とエディターの名前だけにする（中身を全部取ると衣装のメッシュで 1〜3 秒かかる）。
+    /// ★添字は Unity の並びのまま（編集は添字と typeId で送られる）
+    /// </summary>
+    private static ComponentDetail[] BuildComponentDetails(GameObject go, bool headerOnly, string ownTypes)
+    {
+        var own = new HashSet<string>((ownTypes ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
+        var list = new List<ComponentDetail>();
+        foreach (Component c in go.GetComponents<Component>())
+        {
+            if (c == null) continue;
+            Type t = c.GetType();
+            string editor = EditorTypeNameOf(c);
+            bool ownable = editor == "UnityEditor.GenericInspector" && IsOwnableComponent(c);
+            if (!headerOnly || list.Count == 0 || ownable || own.Contains(MakeTypeId(t)))
+            {
+                ComponentDetail d = BuildComponentDetail(c);
+                d.editor = editor;
+                d.ownable = ownable;
+                list.Add(d);
+                continue;
+            }
+            list.Add(new ComponentDetail
+            {
+                type = t.Name,
+                typeId = MakeTypeId(t),
+                removable = IsRemovableComponentType(t),
+                properties = new PropertyEntry[0],
+                editor = editor,
+                ownable = false,
+                propertiesOmitted = true,
+            });
+        }
+        return list.ToArray();
+    }
+
+    /// <summary>Inspector がこのコンポーネントを描くエディターの型の名前。分からなければ空</summary>
+    private static string EditorTypeNameOf(Component c)
+    {
+        Editor ed = null;
+        try
+        {
+            ed = Editor.CreateEditor(c);
+            return ed != null ? ed.GetType().FullName : "";
+        }
+        catch
+        {
+            return "";
+        }
+        finally
+        {
+            if (ed != null) UnityEngine.Object.DestroyImmediate(ed);
+        }
+    }
+
+    /// <summary>自前で描ける欄の型（frontend の OwnComponentBody と揃える）</summary>
+    private static readonly HashSet<SerializedPropertyType> OwnablePropertyTypes = new HashSet<SerializedPropertyType>
+    {
+        SerializedPropertyType.Boolean, SerializedPropertyType.Integer, SerializedPropertyType.Float,
+        SerializedPropertyType.String, SerializedPropertyType.Enum, SerializedPropertyType.Vector2,
+        SerializedPropertyType.Vector3, SerializedPropertyType.Vector4, SerializedPropertyType.Color,
+    };
+
+    /// <summary>
+    /// 既定の並びのとき、どの欄も自前で描けるか。配列・入れ子・参照・独自の描き方（PropertyDrawer、
+    /// Header や Space などの飾り）が1つでもあれば描けない（Unity と違う見た目になる）
+    /// </summary>
+    private static bool IsOwnableComponent(Component c)
+    {
+        var so = new SerializedObject(c);
+        SerializedProperty it = so.GetIterator();
+        bool enter = true;
+        while (it.NextVisible(enter))
+        {
+            enter = false;
+            if (it.name == "m_Script" || it.name == "m_Enabled") continue;
+            if (!OwnablePropertyTypes.Contains(it.propertyType)) return false;
+            if (HasCustomDrawing(it)) return false;
+        }
+        return true;
+    }
+
+    private static System.Reflection.MethodInfo s_getHandler;
+
+    /// <summary>
+    /// PropertyDrawer や飾り（DecoratorDrawer）が付いているか。Unity の内部の
+    /// `ScriptAttributeUtility.GetHandler` で調べる。調べられなければ「付いている」とみなす（自前で描かない）
+    /// </summary>
+    private static bool HasCustomDrawing(SerializedProperty p)
+    {
+        try
+        {
+            if (s_getHandler == null)
+            {
+                Type su = typeof(Editor).Assembly.GetType("UnityEditor.ScriptAttributeUtility");
+                s_getHandler = su?.GetMethod("GetHandler",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    null, new[] { typeof(SerializedProperty) }, null);
+            }
+            if (s_getHandler == null) return true;
+            object h = s_getHandler.Invoke(null, new object[] { p });
+            if (h == null) return false;
+            const System.Reflection.BindingFlags inst = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var has = h.GetType().GetProperty("hasPropertyDrawer", inst);
+            if (has == null || (bool)has.GetValue(h)) return true;
+            var deco = h.GetType().GetField("m_DecoratorDrawers", inst)?.GetValue(h) as System.Collections.ICollection;
+            return deco != null && deco.Count > 0;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     private static ComponentDetail BuildComponentDetail(Component comp)
     {
         bool isPrefabInstance;
@@ -2554,11 +2682,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 id = targetId,
                 name = go.name,
                 gameObject = BuildGameObjectHeader(go),
-                components = go.GetComponents<Component>()
-                    .Where(c => c != null)
-                    .Take(GetArg("-headerOnly") == "1" ? 1 : int.MaxValue)
-                    .Select(BuildComponentDetail)
-                    .ToArray(),
+                components = BuildComponentDetails(go, GetArg("-headerOnly") == "1", GetArg("-ownTypes")),
                 headerOnly = GetArg("-headerOnly") == "1",
             };
             detail.assetCandidates = detail.headerOnly
@@ -2618,11 +2742,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 id = targetPath,
                 name = go.name,
                 gameObject = BuildGameObjectHeader(go),
-                components = go.GetComponents<Component>()
-                    .Where(c => c != null)
-                    .Take(GetArg("-headerOnly") == "1" ? 1 : int.MaxValue)
-                    .Select(BuildComponentDetail)
-                    .ToArray(),
+                components = BuildComponentDetails(go, GetArg("-headerOnly") == "1", GetArg("-ownTypes")),
                 headerOnly = GetArg("-headerOnly") == "1",
             };
             detail.assetCandidates = detail.headerOnly
