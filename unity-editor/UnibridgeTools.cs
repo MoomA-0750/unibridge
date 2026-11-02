@@ -2366,7 +2366,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             bool ownable = editor == "UnityEditor.GenericInspector" && IsOwnableComponent(c);
             if (!headerOnly || list.Count == 0 || ownable || own.Contains(MakeTypeId(t)))
             {
-                ComponentDetail d = BuildComponentDetail(c);
+                ComponentDetail d = BuildComponentDetail(c, own.Contains(MakeTypeId(t)));
                 d.editor = editor;
                 d.ownable = ownable;
                 list.Add(d);
@@ -2464,10 +2464,12 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
     }
 
-    private static ComponentDetail BuildComponentDetail(Component comp)
+    private static ComponentDetail BuildComponentDetail(Component comp) => BuildComponentDetail(comp, false);
+
+    private static ComponentDetail BuildComponentDetail(Component comp, bool deep)
     {
         bool isPrefabInstance;
-        PropertyEntry[] properties = DumpComponentProperties(comp, out isPrefabInstance);
+        PropertyEntry[] properties = DumpComponentProperties(comp, out isPrefabInstance, deep);
         Type t = comp.GetType();
         return new ComponentDetail
         {
@@ -2487,6 +2489,13 @@ Shader ""Hidden/UnibridgeSelection"" {
     /// `changed` の出どころと同じAPIに揃える）
     /// </param>
     private static PropertyEntry[] DumpComponentProperties(Component comp, out bool isPrefabInstance)
+        => DumpComponentProperties(comp, out isPrefabInstance, false);
+
+    /// <param name="deep">
+    /// 入れ子の値（Light の Shadows のような、配列でない Generic）の中も出す（depth を 1 つずつ深くする）。
+    /// frontend が型ごとに自前で描くもの（-ownTypes）だけ。ほかは従来どおり上の階層と配列の中身だけ
+    /// </param>
+    private static PropertyEntry[] DumpComponentProperties(Component comp, out bool isPrefabInstance, bool deep)
     {
         var so = new SerializedObject(comp);
         var list = new List<PropertyEntry>();
@@ -2527,8 +2536,44 @@ Shader ""Hidden/UnibridgeSelection"" {
                 // entry は展開処理の中で件数表示に差し替えられる
                 ExpandArrayElements(it.Copy(), list, TryGetArrayElementLabels(comp, it), entry);
             }
+            else if (deep && it.propertyType == SerializedPropertyType.Generic && it.hasVisibleChildren)
+            {
+                AddNestedChildren(it.Copy(), list, 1);
+            }
         }
         return list.ToArray();
+    }
+
+    /// <summary>入れ子の値の中身を、深さを付けて足す（配列の中は辿らない）</summary>
+    private static void AddNestedChildren(SerializedProperty parent, List<PropertyEntry> list, int depth)
+    {
+        if (depth > 3) return;
+        SerializedProperty end = parent.GetEndProperty();
+        SerializedProperty c = parent.Copy();
+        if (!c.NextVisible(true)) return;
+        while (!SerializedProperty.EqualContents(c, end))
+        {
+            bool editable = IsEditableProperty(c);
+            list.Add(new PropertyEntry
+            {
+                name = c.displayName,
+                value = PropertyToDisplayString(c),
+                path = c.propertyPath,
+                type = c.propertyType.ToString(),
+                editable = editable,
+                editValue = PropertyToEditString(c),
+                options = EnumOptions(c),
+                objectType = editable ? ObjectTypeName(c) : "",
+                refKind = RefKindOf(c),
+                isArray = false,
+                depth = depth,
+                arrayOwnerPath = "",
+                changed = c.prefabOverride,
+            });
+            if (c.propertyType == SerializedPropertyType.Generic && !c.isArray && c.hasVisibleChildren)
+                AddNestedChildren(c.Copy(), list, depth + 1);
+            if (!c.NextVisible(false)) break;
+        }
     }
 
     // 1つの型あたりの候補件数の上限。暴走防止の保険で、
