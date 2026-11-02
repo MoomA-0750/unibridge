@@ -10,6 +10,7 @@ import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { InspectorHeader, canDrawInspectorHeader, placeholderInspectorDetail } from "./InspectorHeader";
 import { ErrorNotice } from "./ErrorNotice";
 import { OwnComponentBody } from "./OwnComponentBody";
+import type { UnityBand } from "./NativeWindowView";
 import { canDrawOwn } from "@/lib/own-components";
 import styles from "../ui.module.css";
 
@@ -173,7 +174,14 @@ export function UnityInspectorPanel() {
           count: inspectorDetail.components.length,
           items: inspectorDetail.components.flatMap((c, index) =>
             index > 0 && canDrawOwn(c)
-              ? [{ index, node: <OwnComponentBody detail={inspectorDetail} index={index} component={c} /> }]
+              ? [
+                  {
+                    index,
+                    render: (band: UnityBand) => (
+                      <OwnComponentBody detail={inspectorDetail} index={index} component={c} band={band} />
+                    ),
+                  },
+                ]
               : [],
           ),
         }

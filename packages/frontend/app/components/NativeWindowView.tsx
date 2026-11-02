@@ -68,6 +68,21 @@ let lastPressedColor: string | null = null;
 export function takeLastPressedColor(): string | null {
   return lastPressedColor;
 }
+/** 自前で描いた色の欄から Unity の色の欄を押すとき、初めの色を渡す */
+export function setLastPressedColor(color: string | null) {
+  lastPressedColor = color;
+}
+
+/**
+ * 自前の描画に差し替えたコンポーネントの中身の範囲にある、Unity の部品（見えないが Unity にはある）。
+ * 自前で値の分からない行は、これの状態を映し、押すと Unity の同じ部品を押す（`OwnComponentBody`）
+ */
+export type UnityBand = {
+  elements: EditorWindowElement[];
+  canPress: boolean;
+  /** 押す。"picker" は物を入れる欄の右端の ◉（選ぶ窓が開く） */
+  press: (e: EditorWindowElement, how?: "click" | "picker") => void;
+};
 
 /** 物を入れる欄の右端の ◉（選択窓を開く）の幅 */
 const OBJECT_PICKER_W = 19;
@@ -412,7 +427,7 @@ export function NativeWindowView({
    * コンポーネントか（見出しの「IN Title」の並び順。Transform が 0）。見出しの数が `count` と
    * 違えば対応が取れないので差し替えない。畳んであるコンポーネントは中身が無いので出さない
    */
-  ownBodies?: { count: number; items: { index: number; node: React.ReactNode }[] };
+  ownBodies?: { count: number; items: { index: number; render: (band: UnityBand) => React.ReactNode }[] };
 }) {
   const t = useT();
   const meta = shot.meta;
@@ -429,6 +444,13 @@ export function NativeWindowView({
   const dropRef = useAssetDropTarget<HTMLDivElement>((d) => {
     const el = outerRef.current;
     if (!el || !canPress) return;
+    // 自前で描いた物を入れる欄の上なら、隠した Unity の同じ欄へ落とす
+    const own = document.elementFromPoint(d.clientX, d.clientY)?.closest<HTMLElement>("[data-unity-drop]");
+    if (own && el.contains(own)) {
+      const [x, y] = (own.dataset.unityDrop ?? "").split(",").map(Number);
+      onPress([{ type: "DropAsset", x, y, assetPath: d.asset.path }]);
+      return;
+    }
     for (const slice of el.querySelectorAll<HTMLElement>("[data-slice-top]")) {
       const r = slice.getBoundingClientRect();
       if (d.clientY < r.top || d.clientY >= r.bottom) continue;
@@ -472,6 +494,11 @@ export function NativeWindowView({
 
   // 窓を縦の帯に切る: Unity の描画 [a, b) と、自前で描いた中身を交互に積む
   type Slice = { kind: "unity"; a: number; b: number } | { kind: "own"; index: number; node: React.ReactNode };
+  const bandOf = (a: number, b: number): UnityBand => ({
+    elements: elements.filter((e) => e.y >= a && e.y < b),
+    canPress,
+    press: (e, how = "click") => onPress(how === "picker" ? clickPicker(e) : click(e), anchorOf(e)),
+  });
   const slices: Slice[] = [];
   {
     const titles = elements.filter((e) => e.style === "IN Title").sort((p, q) => p.y - q.y);
@@ -492,7 +519,7 @@ export function NativeWindowView({
     let at = clipTop;
     for (const o of replace) {
       if (o.top > at) slices.push({ kind: "unity", a: at, b: o.top });
-      slices.push({ kind: "own", index: o.index, node: o.node });
+      slices.push({ kind: "own", index: o.index, node: o.render(bandOf(o.top, o.bottom)) });
       at = o.bottom;
     }
     if (height > at) slices.push({ kind: "unity", a: at, b: height });

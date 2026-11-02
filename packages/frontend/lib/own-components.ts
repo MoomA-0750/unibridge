@@ -7,16 +7,50 @@ import type { ComponentDetail } from "./types";
 //   Transform と同じく手に付いて動く。描けるのは2通り:
 //   1. 既定の並び（エディターが GenericInspector）で、どの欄も自前の部品で描ける型。
 //      Unity が判定して `ownable` を立てる（PropertyDrawer や Header などの飾りがあれば描かない）
-//   2. 型ごとに描き方を用意したもの（`OWN_COMPONENT_TYPE_IDS`）。独自のエディターを持つ型でも、
-//      Unity と同じ並びを自前で組めば描ける。ここに足していけば自前で描く範囲が広がる
+//   2. `OWN_MIRRORS` に挙げた型。Unity が描いた行（見えないが Unity にはある）を上から読み、
+//      値の分かる行は自前の欄で書き、分からない行は Unity の部品の状態を映して押すと Unity の
+//      部品を押す。並びと条件付きの行（Light の種類で変わる欄など）は Unity と同じになり、
+//      型ごとに書くのは「行のラベル → 値の場所」の食い違いだけで済む。ここに足すと範囲が広がる
 // 見出し（折り畳み・有効のチェック・⋮）は Unity の描画のまま押す
 // ---------------------------------------------------------------------------
 
-/**
- * 型ごとに描き方を用意したもの（typeId）。上の部分だけを取るときも中身を入れてもらう。
- * 描き方は `app/components/OwnComponentBody.tsx` の `TYPE_DRAWERS`
- */
-export const OWN_COMPONENT_TYPE_IDS: string[] = [];
+export type OwnMirror = {
+  /** 行のラベル → 値の場所（ラベルが値の表示名と違うもの。同じなら書かなくてよい） */
+  alias?: Record<string, string>;
+  /** スライダーで出す値の範囲（値の場所 → [最小, 最大]）。Unity の行にスライダーがあるとき使う */
+  ranges?: Record<string, [number, number]>;
+};
+
+/** 型ごとに Unity の行を映して描くもの（typeId → 食い違いの表） */
+export const OWN_MIRRORS: Record<string, OwnMirror> = {
+  "UnityEngine.Animator, UnityEngine.AnimationModule": {},
+  "UnityEngine.MeshFilter, UnityEngine.CoreModule": {},
+  "UnityEngine.MeshRenderer, UnityEngine.CoreModule": {
+    alias: { "Anchor Override": "m_ProbeAnchor", "Dynamic Occlusion": "m_DynamicOccludee" },
+  },
+  "UnityEngine.Light, UnityEngine.CoreModule": {
+    alias: {
+      "Use color temperature mode": "m_UseColorTemperature",
+      Mode: "m_Lightmapping",
+      "Indirect Multiplier": "m_BounceIntensity",
+      "Shadow Type": "m_Shadows.m_Type",
+      Strength: "m_Shadows.m_Strength",
+      Bias: "m_Shadows.m_Bias",
+      "Normal Bias": "m_Shadows.m_NormalBias",
+      "Near Plane": "m_Shadows.m_NearPlane",
+      Size: "m_CookieSize",
+    },
+    ranges: {
+      "m_Shadows.m_Strength": [0, 1],
+      "m_Shadows.m_Bias": [0, 2],
+      "m_Shadows.m_NormalBias": [0, 3],
+      "m_Shadows.m_NearPlane": [0.1, 10],
+    },
+  },
+};
+
+/** 上の部分だけを取るときも中身（入れ子の中まで）を入れてもらう型 */
+export const OWN_COMPONENT_TYPE_IDS: string[] = Object.keys(OWN_MIRRORS);
 
 /** 自前で描けるか */
 export function canDrawOwn(c: ComponentDetail): boolean {

@@ -688,3 +688,11 @@
 - 中身を全部取ると衣装のメッシュで 4〜8 秒かかったので（Main Camera は 0.2 秒）、上の部分だけを取るときは、描くコンポーネントだけ中身を入れ、ほかは型とエディターの名前だけにした。
 - salt-avatar でよく使うコンポーネントを調べると、既定の並びで描けたのは ApplyOnPlayGlobalActivator と AudioListener だけだった。Camera・Light・Animator・SkinnedMeshRenderer・MeshRenderer・VRC の各コンポーネント・Modular Avatar の各コンポーネントはどれも独自のエディターを持つ。MeshFilter は既定の並びだが物を入れる欄がある。値の並びをそのまま出すと Unity とかけ離れる（Camera の Projection Matrix Mode が数で出る等）ので、独自のエディターを持つ型は、型ごとに Unity と同じ並びを組んで足していく。物を入れる欄（参照）を自前で扱えるようにするのが先に要る。
 - 確かめ方: tofu の本人の Unity には未保存のシーンがあり、Unity 側のスクリプトを置くと保存して起動し直すので、判定は開かれていない salt-avatar で自分用の Unity（書き出し先を別のフォルダにした）を起動して確かめた。画面の差し替えは、見えないブラウザで本人の Inspector の窓を隠して自分用の窓を開かせ、Main Camera の中身に「Camera を描ける」印を差し込んで確かめた（Camera の見出しの下に自前の欄が入り、広げている途中も幅に付いてくる）。
+
+## 2026-11-02 Unity にある型は「Unity の行を映して」自前で描く
+
+- 本人から「基本的に Unity にあるようなものから進めて」。Animator・MeshFilter・MeshRenderer・Light の Inspector を Unity で撮って並びを見ると、型ごとに条件付きの行（Light の種類で出る欄、MeshRenderer の折り畳み）や、値として取れない行（Contribute Global Illumination は GameObject の Static の印、Culling Mask は LayerMask の選択）があった。型ごとに並びを一から組むと、Unity の版や条件で食い違う。
+- そこで、隠している Unity の描画の行（部品の位置・文字・状態は届いている）を上から読み、同じ並びで自前の部品を出すことにした。値の分かる行（ラベルが値の表示名と一致、または型ごとの対応表）は自前の欄で書き、分からない行は Unity の部品の状態を映して、押すと Unity の同じ部品を押す。型ごとに書くのは対応表（ラベルと値の名前の食い違い、スライダーの範囲）だけ。
+- Unity の部品を押したあとの値の取り直しは、前からある「Unity の窓を押したら 2 秒後に中身を取り直す」に任せる。
+- Light の影の設定は入れ子の値（m_Shadows の中）なので、自前で描く型だけ入れ子の中まで取るようにした。
+- MeshFilter は Unity が UI Toolkit で描いていて、◉ が部品として拾えない。行の右端を ◉ とみなして押す。
