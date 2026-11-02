@@ -66,17 +66,25 @@ export function PrefabOverridesPopup({
     "restoreBlockReason",
   );
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: anchor.left, top: anchor.bottom + 4 });
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight?: number }>({
+    left: anchor.left,
+    top: anchor.bottom + 4,
+  });
 
-  // 画面からはみ出す分は内側へ寄せる（スマホの幅では右端に寄る）
+  // ボタンを覆わないよう、下に出して入る高さで切る（中は送る）。下が狭すぎるときだけ上に出す。
+  // 横は画面からはみ出す分を内側へ寄せる（スマホの幅では右端に寄る）
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
     const left = Math.max(8, Math.min(anchor.left, window.innerWidth - r.width - 8));
-    const below = anchor.bottom + 4;
-    const top = below + r.height > window.innerHeight - 8 ? Math.max(8, window.innerHeight - r.height - 8) : below;
-    setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    const below = window.innerHeight - anchor.bottom - 12;
+    const above = anchor.top - 12;
+    const next =
+      below >= 200 || below >= above
+        ? { left, top: anchor.bottom + 4, maxHeight: below }
+        : { left, top: Math.max(8, anchor.top - 4 - Math.min(el.scrollHeight, above)), maxHeight: above };
+    setPos((p) => (p.left === next.left && p.top === next.top && p.maxHeight === next.maxHeight ? p : next));
   }, [anchor, rows.length]);
 
   useEffect(() => {
@@ -104,7 +112,7 @@ export function PrefabOverridesPopup({
     <div
       ref={ref}
       className={styles.overridesPopup}
-      style={{ left: pos.left, top: pos.top }}
+      style={{ left: pos.left, top: pos.top, maxHeight: pos.maxHeight }}
       role="dialog"
       aria-label={t("overrides.title", { name })}
     >
