@@ -28,6 +28,8 @@ export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.MeshRenderer, UnityEngine.CoreModule": {
     alias: { "Anchor Override": "m_ProbeAnchor", "Dynamic Occlusion": "m_DynamicOccludee" },
   },
+  "UnityEngine.SkinnedMeshRenderer, UnityEngine.CoreModule": {},
+  "UnityEngine.Camera, UnityEngine.CoreModule": {},
   "UnityEngine.Light, UnityEngine.CoreModule": {
     alias: {
       "Use color temperature mode": "m_UseColorTemperature",

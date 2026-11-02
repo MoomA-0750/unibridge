@@ -1,6 +1,7 @@
 "use client";
 
-import type { EditorWindowElement } from "@unibridge/shared";
+import { useRef, useState } from "react";
+import type { EditorWindowElement, EditorWindowInputEvent } from "@unibridge/shared";
 import type { ComponentDetail, InspectorResponse, PropertyEntry } from "@/lib/types";
 import { stopEnterPropagation } from "@/lib/inspector";
 import { OWN_MIRRORS, type OwnMirror } from "@/lib/own-components";
@@ -207,6 +208,155 @@ const DECORATION =
 const isLabelLike = (e: EditorWindowElement) => e.via === "prefix" || /^(ControlLabel|uie-label|label)$/i.test(e.style);
 const isObjectField = (e: EditorWindowElement) => /objectfield/i.test(e.style) && !/button/i.test(e.style);
 const isPopup = (e: EditorWindowElement) => /popup|pulldown|dropdown/i.test(e.style);
+const isSliderTrack = (e: EditorWindowElement) => /^horizontalslider$/i.test(e.style);
+/** 打ち込める欄（IMGUI の textfield、UI Toolkit の文字・数の欄） */
+const isTextField = (e: EditorWindowElement) => /textfield|numberfield|floatfield|integerfield/i.test(e.style);
+
+/**
+ * Unity のスライダーを映したもの（値の場所が分からない、または範囲が分からないスライダー。
+ * ブレンドシェイプなど）。なぞった位置を Unity の溝の上の点に置き換えて送る。
+ * なぞっている間も送り（Scene の姿が付いてくる）、離して確定する。Ctrl+Z の1回で戻る
+ */
+function MirrorSlider({ band, track, label, disabled }: { band: UnityBand; track: EditorWindowElement; label: string; disabled: boolean }) {
+  const thumb = band.elements.find(
+    (t) => /sliderthumb$/i.test(t.style) && t.x >= track.x - 1 && t.x + t.w <= track.x + track.w + 1 && Math.abs(t.y + t.h / 2 - (track.y + track.h / 2)) < 6,
+  );
+  const thumbW = thumb?.w ?? 10;
+  const span = Math.max(1, track.w - thumbW);
+  const y = track.y + track.h / 2;
+  /** 0〜1 → Unity の溝の上の点 */
+  const pointAt = (f: number) => ({ x: track.x + thumbW / 2 + Math.min(1, Math.max(0, f)) * span, y });
+  const thumbF = thumb ? (thumb.x - track.x) / span : null;
+  const [dragF, setDragF] = useState<number | null>(null);
+  // 撮り直してつまみが動いたら、指に付けていた位置は捨てる
+  const [shownThumb, setShownThumb] = useState(thumb?.x);
+  if (shownThumb !== thumb?.x) {
+    setShownThumb(thumb?.x);
+    setDragF(null);
+  }
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const live = useRef<{ key: string; at: { x: number; y: number } | null; next: { x: number; y: number } | null; flight: Promise<void> | null } | null>(null);
+  const pump = () => {
+    const l = live.current;
+    if (!l || l.flight || !l.next || !band.liveDrag || !start.current) return;
+    const from = l.at ?? start.current;
+    const to = l.next;
+    l.next = null;
+    l.flight = band
+      .liveDrag(
+        [
+          { type: "MouseDown", ...from, clickCount: 1 },
+          { type: "MouseDrag", ...to },
+          { type: "MouseUp", ...to, clickCount: 1 },
+        ],
+        l.key,
+      )
+      .then((ok) => {
+        if (ok) l.at = to;
+        l.flight = null;
+        pump();
+      });
+  };
+  const fOf = (ev: React.PointerEvent<HTMLElement>) => {
+    const r = ev.currentTarget.getBoundingClientRect();
+    return (ev.clientX - r.left) / Math.max(1, r.width);
+  };
+  const shownF = dragF ?? thumbF;
+  return (
+    <span
+      className={styles.ownMirrorSlider}
+      role="slider"
+      aria-label={label}
+      aria-disabled={disabled}
+      aria-valuenow={shownF === null ? undefined : Math.round(shownF * 100)}
+      onPointerDown={(ev) => {
+        if (disabled) return;
+        ev.currentTarget.setPointerCapture(ev.pointerId);
+        // つまみが今ある点からなぞり始める（溝を押した点へ飛ばすのは Unity と同じ）
+        start.current = thumb ? { x: thumb.x + thumbW / 2, y } : pointAt(fOf(ev));
+        live.current = band.liveDrag
+          ? { key: `drag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, at: null, next: null, flight: null }
+          : null;
+        const f = fOf(ev);
+        setDragF(f);
+        if (live.current) {
+          live.current.next = pointAt(f);
+          pump();
+        }
+      }}
+      onPointerMove={(ev) => {
+        if (!start.current) return;
+        const f = Math.min(1, Math.max(0, fOf(ev)));
+        setDragF(f);
+        const l = live.current;
+        const p = pointAt(f);
+        if (l && Math.abs(p.x - (l.next ?? l.at ?? start.current).x) >= 1) {
+          l.next = p;
+          pump();
+        }
+      }}
+      onPointerUp={async (ev) => {
+        const s = start.current;
+        const l = live.current;
+        if (!s) return;
+        const end = pointAt(fOf(ev));
+        if (l) {
+          l.next = null;
+          await l.flight;
+        }
+        start.current = null;
+        live.current = null;
+        const from = l?.at ?? s;
+        const events: EditorWindowInputEvent[] = [
+          { type: "MouseDown", ...from, clickCount: 1 },
+          ...[0.33, 0.66, 1].map((r) => ({ type: "MouseDrag" as const, x: from.x + (end.x - from.x) * r, y })),
+          { type: "MouseUp", ...end, clickCount: 1 },
+        ];
+        band.send(events, undefined, l?.at ? { undoMergeKey: l.key } : undefined);
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+        live.current = null;
+        setDragF(null);
+      }}
+    >
+      <span className={styles.nativeSliderTrack} />
+      {shownF !== null && (
+        <span className={styles.ownMirrorSliderThumb} style={{ left: `${Math.min(1, Math.max(0, shownF)) * 100}%` }} />
+      )}
+    </span>
+  );
+}
+
+/** Unity の文字・数の欄を映したもの。打って確定（Enter・外す）すると Unity の欄に打ち込む */
+function MirrorText({ band, e, label, disabled, numeric }: { band: UnityBand; e: EditorWindowElement; label: string; disabled: boolean; numeric: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [shownFor, setShownFor] = useState(e.text);
+  if (shownFor !== e.text) {
+    setShownFor(e.text);
+    setDraft(null);
+  }
+  const commit = () => {
+    if (draft === null || draft === e.text) return setDraft(null);
+    if (numeric && (draft.trim() === "" || !Number.isFinite(Number(draft)))) return setDraft(null);
+    band.type(e, draft);
+  };
+  return (
+    <input
+      className={styles.inspectorEditInput}
+      inputMode={numeric ? "decimal" : undefined}
+      value={draft ?? e.text}
+      disabled={disabled}
+      aria-label={label}
+      onChange={(ev) => setDraft(ev.target.value)}
+      onBlur={commit}
+      onKeyDown={(ev) => {
+        stopEnterPropagation(ev);
+        if (ev.key === "Enter") ev.currentTarget.blur();
+      }}
+    />
+  );
+}
 
 /** Unity の行（縦の位置が近い部品のまとまり）。背景の大きな枠は除く（情報の枠は残す） */
 function rowsOf(band: UnityBand): EditorWindowElement[][] {
@@ -260,7 +410,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
   };
 
   /** 値の分からない部品は、Unity の部品の状態を映して、押すと Unity の部品を押す */
-  const mirrorControl = (e: EditorWindowElement, row: EditorWindowElement[]) => {
+  const mirrorControl = (e: EditorWindowElement, row: EditorWindowElement[], label = "") => {
     if (/toggle/i.test(e.style))
       return (
         <input
@@ -300,7 +450,9 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
           {e.text}
         </button>
       );
-    // 文字の欄など: 今の値を見せるだけ（押すと Unity の欄に入る）
+    if (isTextField(e))
+      return <MirrorText band={band} e={e} label={label} disabled={!can} numeric={e.text !== "" && Number.isFinite(Number(e.text))} />;
+    // そのほか: 今の値を見せるだけ（押すと Unity の部品を押す）
     return (
       <button type="button" className={styles.ownMirrorText} disabled={!can} onClick={() => band.press(e)}>
         {row.length > 0 ? e.text : ""}
@@ -368,14 +520,26 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     const indent = Math.max(0, label.x - 18);
     const p = propOf(label.text);
     const main = controls.find(isObjectField) ?? controls.find((e) => !/horizontalslider/i.test(e.style)) ?? controls[0];
+    const track = controls.find(isSliderTrack);
+    const range = p && track ? mirror.ranges?.[p.path] : undefined;
     let control: React.ReactNode;
-    if (p && OWN_TYPES.has(p.type)) {
-      const slider = controls.some((e) => /horizontalslider/i.test(e.style));
-      control = input(p, label.text, slider ? mirror.ranges?.[p.path] : undefined);
+    if (track && !range) {
+      // 範囲の分からないスライダーは Unity の溝をなぞる。数の欄は分かれば自前、無ければ Unity の欄に打つ
+      const field = controls.find(isTextField);
+      control = (
+        <span className={styles.ownSlider}>
+          <MirrorSlider band={band} track={track} label={label.text} disabled={!can} />
+          {p && OWN_TYPES.has(p.type)
+            ? input(p, label.text)
+            : field && <MirrorText band={band} e={field} label={label.text} disabled={!can} numeric />}
+        </span>
+      );
+    } else if (p && OWN_TYPES.has(p.type)) {
+      control = input(p, label.text, range);
     } else if (main && (p?.type === "ObjectReference" || isObjectField(main) || /ObjectFieldMiniThumb/i.test(main.style))) {
       control = refField(main, main.text || p?.value || "");
     } else if (main) {
-      control = mirrorControl(main, row);
+      control = mirrorControl(main, row, label.text);
     } else {
       control = null;
     }

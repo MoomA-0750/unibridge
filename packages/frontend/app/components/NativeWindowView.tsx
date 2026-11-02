@@ -82,6 +82,12 @@ export type UnityBand = {
   canPress: boolean;
   /** 押す。"picker" は物を入れる欄の右端の ◉（選ぶ窓が開く） */
   press: (e: EditorWindowElement, how?: "click" | "picker") => void;
+  /** 文字・数の欄に打ち込んで確定する */
+  type: (e: EditorWindowElement, value: string) => void;
+  /** そのまま送る（スライダーをなぞって離したとき） */
+  send: PressHandler;
+  /** なぞっている間の送り（無ければ離したときだけ送る） */
+  liveDrag?: LiveDragHandler;
 };
 
 /** 物を入れる欄の右端の ◉（選択窓を開く）の幅 */
@@ -498,6 +504,9 @@ export function NativeWindowView({
     elements: elements.filter((e) => e.y >= a && e.y < b),
     canPress,
     press: (e, how = "click") => onPress(how === "picker" ? clickPicker(e) : click(e), anchorOf(e)),
+    type: (e, value) => onPress(typeInto(e, value), anchorOf(e)),
+    send: onPress,
+    liveDrag: onLiveDrag,
   });
   const slices: Slice[] = [];
   {
