@@ -359,18 +359,14 @@ export function HierarchyPanel() {
     deleteError,
     setDeleteError,
     setDeleteBlockReason,
-    removedRows,
-    restoreRemoved,
-    restoringAssetId,
     restoreNotice,
     restoreError,
-    restoreBlockReason,
     revertReloading,
     revertNotice,
     revertError,
     openScene,
     openPrefab,
-  } = useHierarchyPick("scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "removedRows", "restoreRemoved", "restoringAssetId", "restoreNotice", "restoreError", "restoreBlockReason", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab");
+  } = useHierarchyPick("scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab");
   const { catalog, runItem } = useMenuCatalog();
   const panelHost = usePanelHost();
   const unsaved = useUnsavedScene(dumpedScenePath);
@@ -1020,67 +1016,6 @@ export function HierarchyPanel() {
       <SelectionBar ms={ms} total={shown.length} />
       {roots !== null && roots.length > 0 && q && shown.length === 0 && (
         <p className={styles.muted}>{t("hierarchy.search_none")}</p>
-      )}
-
-      {/* 隠しているもの（Prefab の削除オーバーライド）。ツリーには原理的に出てこないので常設 */}
-      {removedRows.length > 0 && (
-        <div className={styles.removedSection}>
-          <p className={styles.removedTitle}>
-            {t("hierarchy.removed.title", { count: removedRows.length })}
-          </p>
-          <p className={styles.removedNote}>
-            {t("hierarchy.removed.note_before")}
-            <br />
-            {t("hierarchy.removed.note_after_before")}
-            <strong>{t("hierarchy.removed.note_strong")}</strong>
-            {t("hierarchy.removed.note_after")}
-          </p>
-          <ul className={styles.removedList}>
-            {removedRows.map((row) => (
-              <li key={`${row.entry.instanceId} ${row.entry.assetId}`} className={styles.removedItem}>
-                <span className={styles.removedItemBody}>
-                  <span className={styles.removedName}>
-                    <span className={styles.removedKind}>
-                      {row.kind === "component"
-                        ? t("hierarchy.removed.kind_component")
-                        : t("hierarchy.removed.kind_gameobject")}
-                    </span>
-                    {row.kind === "component" ? row.entry.typeName : row.entry.name}
-                  </span>
-                  <span className={styles.removedMeta}>
-                    {row.kind === "component"
-                      ? t("hierarchy.removed.attached_to", {
-                          path: row.entry.gameObjectPath || t("hierarchy.removed.unknown"),
-                        })
-                      : t("hierarchy.removed.parent_was", {
-                          path: row.entry.parentPath || t("hierarchy.removed.unknown"),
-                        })}
-                  </span>
-                  <span className={styles.removedMeta}>
-                    {t("hierarchy.removed.source", {
-                      path: row.entry.sourcePrefabPath || t("hierarchy.removed.unknown"),
-                    })}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  className={styles.uploadButton}
-                  onClick={() => void restoreRemoved(row)}
-                  disabled={restoringAssetId !== null}
-                >
-                  {restoringAssetId === row.entry.assetId
-                    ? t("hierarchy.removed.restoring")
-                    : t("hierarchy.removed.restore")}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {restoreBlockReason && (
-            <p className={styles.inspectorValidationError} role="alert">
-              {restoreBlockReason}
-            </p>
-          )}
-        </div>
       )}
 
       {confirmDelete && (

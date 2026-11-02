@@ -944,18 +944,15 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.scene.created": "Created {path}.",
   "hierarchy.scene.create_failed": "The scene creation job failed",
 
-  "hierarchy.removed.title": "Hidden by the prefab ({count})",
-  "hierarchy.removed.note_before":
-    "Only things that still exist in the prefab but are marked as not shown here are listed (things deleted outright, or whose addition was undone, do not appear \u2014 revert those from the history panel).",
-  "hierarchy.removed.note_after_before": "Restoring from here restores",
-  "hierarchy.removed.note_strong": " only that one item",
-  "hierarchy.removed.note_after":
-    ", and later changes are kept (reverting from history rewinds the whole file, losing later changes with it).",
+  "overrides.title": "Overrides on {name}",
+  "overrides.removed": "Removed from the prefab ({count})",
+  "overrides.removed_none": "Nothing removed",
+  "overrides.removed_note": "Restores one item at a time; later changes are kept.",
+  "overrides.open_unity": "Value changes / Apply (Unity's Overrides)",
   "hierarchy.removed.kind_component": "Component",
   "hierarchy.removed.kind_gameobject": "GameObject",
   "hierarchy.removed.attached_to": "Was attached to: {path}",
   "hierarchy.removed.parent_was": "Original parent: {path}",
-  "hierarchy.removed.source": "Source: {path}",
   "hierarchy.removed.unknown": "(unknown)",
   "hierarchy.removed.restoring": "Restoring\u2026",
   "hierarchy.removed.restore": "Restore",

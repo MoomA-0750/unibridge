@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { GameObjectNode, InspectorResponse, PropertyEdit, PropertyEntry } from "@/lib/types";
 import { stopEnterPropagation } from "@/lib/inspector";
 import { useT } from "../context/LocaleContext";
@@ -9,6 +10,7 @@ import type { ClippedUnityParts } from "./EditorWindowsPanel";
 import type { EditorWindowElement } from "@unibridge/shared";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { PrefabOverridesPopup, useRemovedRowsUnder } from "./PrefabOverridesPopup";
 
 // ---------------------------------------------------------------------------
 // Inspector の上の部分（有効・名前・タグ・レイヤー・Transform）を自前で描く。
@@ -18,8 +20,9 @@ import { Icon } from "./Icon";
 // （UnityInspectorPanel が組み合わせる）。
 // 書いたらその場で保存する（Unity の Inspector と同じ。下の Unity の描画もその場で書く）
 //
-// Static と Prefab の行（Open・Select・Overrides）は、Unity の描いた同じ部品を押す。
-// 出てくるメニューや Overrides の窓は Unity のものがそのまま出る（作り直すと Unity と食い違う）
+// Static と Prefab の行（Open・Select）は、Unity の描いた同じ部品を押す。
+// 出てくるメニューは Unity のものがそのまま出る（作り直すと Unity と食い違う）。
+// Overrides は自前の小窓を開く（Prefab から消した物を戻す。値の変更・Apply は小窓から Unity の窓を開く）
 // ---------------------------------------------------------------------------
 
 /** 同じ行にあるか（IMGUI の行は 18〜20 点。少しずれても同じ行とみなす） */
@@ -124,6 +127,9 @@ export function InspectorHeader({
   const { busy, error, drafts, valueOf, apply: applyTo, draft, dropDraft } = useImmediateEdit(detail);
 
   const parts = findUnityParts(unity?.elements ?? []);
+  const removedRows = useRemovedRowsUnder(detail.id);
+  /** Overrides の小窓（開いたボタンの位置と、開いた対象。選び直したら閉じる） */
+  const [overridesAt, setOverridesAt] = useState<{ rect: DOMRect; id: string } | null>(null);
   const canPressUnity = !!unity?.canPress && !busy;
   const pressUnity = (e: EditorWindowElement | undefined, title?: string) => {
     if (e && unity && canPressUnity) unity.press(e, title);
@@ -284,11 +290,27 @@ export function InspectorHeader({
             <button
               type="button"
               className={styles.inspectorMinorButton}
-              disabled={!canPressUnity}
-              onClick={() => pressUnity(parts.overrides)}
+              data-overrides-anchor
+              aria-expanded={overridesAt?.id === detail.id}
+              onClick={(e) =>
+                setOverridesAt(
+                  overridesAt?.id === detail.id
+                    ? null
+                    : { rect: e.currentTarget.getBoundingClientRect(), id: detail.id },
+                )
+              }
             >
               {parts.overrides.text} <Icon name="chevronDown" size={12} />
             </button>
+            {overridesAt?.id === detail.id && (
+              <PrefabOverridesPopup
+                name={detail.name}
+                rows={removedRows}
+                anchor={overridesAt.rect}
+                onOpenUnity={canPressUnity ? () => pressUnity(parts.overrides) : undefined}
+                onClose={() => setOverridesAt(null)}
+              />
+            )}
             {parts.prefabButtons.map((b, i) => (
               <button
                 key={i}

@@ -995,18 +995,15 @@ export const ja = {
   "hierarchy.scene.created": "{path} を作りました。",
   "hierarchy.scene.create_failed": "シーンの作成ジョブが失敗しました",
 
-  "hierarchy.removed.title": "Prefabで隠しているもの（{count}件）",
-  "hierarchy.removed.note_before":
-    "Prefabに実体が残っていて、ここでは出さないという指定になっているものだけが並びます（実体ごと消したものや、追加を取り消したものは出ません。それらは履歴パネルから巻き戻します）。",
-  "hierarchy.removed.note_after_before": "ここから戻せるのは",
-  "hierarchy.removed.note_strong": "1件だけ",
-  "hierarchy.removed.note_after":
-    "で、そのあとにした他の変更は失われません（履歴からの巻き戻しはファイルごと時間を戻すので、後の変更も一緒に失われます）。",
+  "overrides.title": "{name} の Overrides",
+  "overrides.removed": "Prefab から消したもの（{count}件）",
+  "overrides.removed_none": "消したものはありません",
+  "overrides.removed_note": "戻すのは1件ずつで、そのあとにした変更は残ります。",
+  "overrides.open_unity": "値の変更・Apply（Unity の Overrides）",
   "hierarchy.removed.kind_component": "コンポーネント",
   "hierarchy.removed.kind_gameobject": "GameObject",
   "hierarchy.removed.attached_to": "ついていたGameObject: {path}",
   "hierarchy.removed.parent_was": "元の親: {path}",
-  "hierarchy.removed.source": "実体: {path}",
   "hierarchy.removed.unknown": "（不明）",
   "hierarchy.removed.restoring": "戻しています…",
   "hierarchy.removed.restore": "戻す",

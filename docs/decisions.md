@@ -696,3 +696,11 @@
 - Unity の部品を押したあとの値の取り直しは、前からある「Unity の窓を押したら 2 秒後に中身を取り直す」に任せる。
 - Light の影の設定は入れ子の値（m_Shadows の中）なので、自前で描く型だけ入れ子の中まで取るようにした。
 - MeshFilter は Unity が UI Toolkit で描いていて、◉ が部品として拾えない。行の右端を ◉ とみなして押す。
+
+## 2026-11-02 Prefab から消したものの一覧を、Hierarchy から Overrides の小窓へ移す
+
+- 本人から「この表示がかなりのスペースを取っている」。Hierarchy の下に「Prefabで隠しているもの（34件）」を、説明文ごといつも広げて出していた。VRChat のアバターは改変で元の部品を消すことが多く、件数が多くなりやすい。
+- Unity の Hierarchy にこの一覧は無く、Prefab の Inspector の「Overrides」の窓に Removed として出る。本人の判断で、自前の Overrides の小窓を作り、そこへ移した。
+- 小窓に出すのは、開いた Prefab のインスタンス（入れ子の Prefab も含む）から消したものだけ。値の変更・追加の一覧と Apply・Revert は今の dump に無いので、Unity の Overrides の窓を下のボタンで開く。
+- 長い説明（履歴からの巻き戻しとの違い）は1行に縮めた。
+- 一覧に気づく手がかりは Prefab を選んで Overrides を開くことだけになる（Unity と同じ）。
