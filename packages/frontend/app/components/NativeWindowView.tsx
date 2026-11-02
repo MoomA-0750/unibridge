@@ -506,7 +506,7 @@ export function NativeWindowView({
     const replace =
       // ★マテリアルの見出し（MeshRenderer の下の GrabMat など）も同じ形で後ろに並ぶので、
       //   先頭からコンポーネントの数だけを対応させる
-      ownBodies && !meta.uiLayer && titles.length >= ownBodies.count
+      ownBodies && titles.length >= ownBodies.count
         ? ownBodies.items
             .map((o) => {
               const title = titles[o.index];
@@ -740,7 +740,9 @@ export function NativeWindowView({
                 className={styles.nativeWindow}
                 style={{ width, height, transform: `translateY(${-s.a * scale}px) scale(${scale})` }}
               >
-                {n === 0 && meta.isVirtual && meta.uiLayer && (
+                {/* 帯ごとに敷く（帯の分だけ見える）。★先頭の帯だけに敷くと、UI Toolkit で描く
+                    コンポーネント（MeshFilter）を自前に差し替えたとき、その下の帯で絵が抜けた */}
+                {meta.isVirtual && meta.uiLayer && (
                   // UI Toolkit の部分（ツールが自分で描く円形メニューなど）は Unity が描いた絵を敷く。
                   // 部品の無い場所を押したら、その点をそのまま送る（円形メニューは IMGUI が押した点を見る）
                   // eslint-disable-next-line @next/next/no-img-element
