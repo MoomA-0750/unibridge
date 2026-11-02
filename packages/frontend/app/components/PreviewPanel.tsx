@@ -53,7 +53,7 @@ function captureSize(clientWidth: number, clientHeight: number): { width: number
   const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
   let w = Math.max(64, clientWidth * dpr);
   let h = Math.max(64, clientHeight * dpr);
-  const s = Math.min(1, Math.sqrt(CAPTURE_MAX_PIXELS / (w * h)));
+  const s = Math.min(1, Math.sqrt(CAPTURE_MAX_PIXELS / (w * h)), 1920 / w);
   w *= s;
   h *= s;
   const round8 = (v: number) => Math.min(1920, Math.max(64, Math.round(v / 8) * 8));
@@ -64,10 +64,11 @@ function streamSize(clientWidth: number, clientHeight: number): { width: number;
   const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
   let w = Math.max(64, clientWidth * dpr);
   let h = Math.max(64, clientHeight * dpr);
-  const s = Math.min(1, Math.sqrt(STREAM_MAX_PIXELS / (w * h)));
+  // Unity側の上限（幅1920・高さ1080）は縦横比を保って縮める（高さだけ切ると、縦長の枠で絵が枠より細くなった）
+  const s = Math.min(1, Math.sqrt(STREAM_MAX_PIXELS / (w * h)), 1920 / w, 1080 / h);
   w *= s;
   h *= s;
-  // Unity側の上限（幅1920・高さ1080）と、JPEGの符号化単位（8画素）に揃える
+  // JPEGの符号化単位（8画素）に揃える
   const round8 = (v: number, max: number) => Math.min(max, Math.max(64, Math.round(v / 8) * 8));
   return { width: round8(w, 1920), height: round8(h, 1080) };
 }
@@ -231,6 +232,22 @@ export function PreviewPanel() {
     if (!img || !vp) {
       setImgBox(null);
       return;
+    }
+    // ★絵を枠いっぱいまで広げる（縦横比はそのまま）。CSS の max-width/max-height では
+    //   小さく撮った絵（回線に合わせた大きさ）を広げられず、枠より小さく出ていた。
+    //   要素の大きさ＝絵の大きさにしておく（ギズモ・ダブルクリックは要素の大きさで測る）
+    const natural =
+      img instanceof HTMLVideoElement
+        ? [img.videoWidth, img.videoHeight]
+        : img instanceof HTMLCanvasElement
+          ? [img.width, img.height]
+          : img instanceof HTMLImageElement
+            ? [img.naturalWidth, img.naturalHeight]
+            : [0, 0];
+    if (natural[0] > 0 && natural[1] > 0 && vp.clientWidth > 0 && vp.clientHeight > 0) {
+      const k = Math.min(vp.clientWidth / natural[0], vp.clientHeight / natural[1]);
+      img.style.width = `${Math.floor(natural[0] * k)}px`;
+      img.style.height = `${Math.floor(natural[1] * k)}px`;
     }
     const a = img.getBoundingClientRect();
     const b = vp.getBoundingClientRect();
