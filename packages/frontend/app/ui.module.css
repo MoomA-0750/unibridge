@@ -4184,11 +4184,17 @@
   gap: 6px;
 }
 
-/* 道具の並び（gizmoTools）の中のボタンは選ばれた色を持つので、背景を当てるのは直接の子だけ */
+/* 絵の上に重ねる部品は、下の絵が透けて見える半透明の面にする（ぼかして文字とアイコンは読める）。
+   道具の並び（gizmoTools）の中のボタンは選ばれた色を持つので、背景を当てるのは直接の子だけ */
 .previewOverlayTop > button,
 .previewOverlayTop > .gizmoTools {
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.previewOverlayTop .gizmoToolOn {
+  background: color-mix(in srgb, var(--seg-thumb) 70%, transparent);
 }
 
 .previewOverlayNotes {
@@ -4201,7 +4207,9 @@
 }
 
 .previewOverlayNotes > * {
-  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  background: color-mix(in srgb, var(--panel) 65%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-radius: var(--radius);
   padding: 2px 8px;
   margin: 0;
@@ -4239,7 +4247,9 @@
   font-size: 11px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--foreground);
   cursor: pointer;
 }
