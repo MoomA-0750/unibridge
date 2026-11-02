@@ -5636,6 +5636,26 @@
   flex: 0 0 64px;
 }
 
+/* 小さなラベルと欄の組を横に並べる行（Viewport Rect の X・Y、Bounds の Center の X・Y・Z） */
+.ownPairs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ownPairValue {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.ownPairValue > * {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Unity のスライダーを映したもの（溝をなぞると Unity の溝をなぞる） */
 .ownMirrorSlider {
   position: relative;

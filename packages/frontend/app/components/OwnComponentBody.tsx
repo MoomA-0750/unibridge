@@ -499,7 +499,8 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
           ))}
         </div>
       );
-    const label = row.find((e) => e.via === "prefix") ?? (row.length > 1 && isLabelLike(row[0]) ? row[0] : undefined);
+    // 行のラベルは左端のラベル（Bounds の Center のように、後ろに X・Y・Z の小さなラベルが続く行がある）
+    const label = row.length > 1 && isLabelLike(row[0]) ? row[0] : row.find((e) => e.via === "prefix");
     const controls = row.filter((e) => e !== label);
     if (!label) {
       // ラベルだけの行は小見出し（Light の Realtime Shadows）
@@ -518,6 +519,33 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
       );
     }
     const indent = Math.max(0, label.x - 18);
+    if (controls.length === 0)
+      return (
+        <div key={key} className={styles.ownSubheading} style={{ paddingLeft: indent * 1.25 }}>
+          {label.text}
+        </div>
+      );
+    // 小さなラベルと欄が組で並ぶ行（Clipping Planes の Near、Viewport Rect の X・Y、Center の X・Y・Z）。
+    // 小さなラベルだけでは値の場所が決まらない（X はどこにもある）ので、どの欄も Unity の欄に打つ
+    if (controls.some(isLabelLike)) {
+      return (
+        <Row key={key} label={label.text} indent={indent}>
+          <span className={styles.ownPairs}>
+            {controls.map((e, i) =>
+              isLabelLike(e) ? (
+                <span key={i} className={styles.inspectorAxisLabel}>
+                  {e.text}
+                </span>
+              ) : (
+                <span key={i} className={styles.ownPairValue}>
+                  {mirrorControl(e, row, `${label.text} ${controls[i - 1]?.text ?? ""}`.trim())}
+                </span>
+              ),
+            )}
+          </span>
+        </Row>
+      );
+    }
     const p = propOf(label.text);
     const main = controls.find(isObjectField) ?? controls.find((e) => !/horizontalslider/i.test(e.style)) ?? controls[0];
     const track = controls.find(isSliderTrack);
