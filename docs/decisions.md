@@ -719,5 +719,7 @@
   - 文字・数の欄は今の値を見せるだけで、押しても打てなかった。打って確定すると Unity の欄に打ち込むようにした。
   - 1行に「小さなラベルと欄」が何組も並ぶ行。X・Y・Z だけでは値の場所が決まらない（どこにでもある）ので、どの欄も Unity の欄に打つ。
   - 行の頭の折り畳み（FoldoutHeader ではない形）。
+- 追記（同日）: 本人の了承を得て chocolat-avatar に切り替えて確かめ、AudioSource・Sphere Collider・Unity の Parent／Position／Rotation Constraint・PhysBone・Contact Sender／Receiver・MA の Merge Animator／Merge Armature を足した。MA Parameters は表（UI Toolkit）の形が崩れたので入れない。Box／Capsule／Mesh Collider・Rigidbody・Scale／Aim／LookAt Constraint・PhysBone Collider・MA Bone Proxy・VRC の Position などの Constraint は、名前で探すと別の物に当たって確かめられなかったので、まだ入れていない。
+- 取り合いの元: デプロイすると Next.js が開いているページを読み込み直し、ページはそれぞれ自分のプロジェクトを選び直す。本人の salt-avatar のページと、どこかに開いたままの chocolat-avatar のページが、デプロイのたびに取り合っていた。
 - 画面で確かめた型だけを残した。tofu の見えないブラウザで確かめるとき、本人が別のプロジェクトのページを開いていると、自分のページと取り合って Unity を止め合った（22:38〜22:42 に salt-avatar と chocolat-avatar が交互に選ばれた）。そのため、AudioSource・Collider・Rigidbody・Unity の Constraint・PhysBone・Contact・MA の BoneProxy などは、画面で確かめないまま外した。chocolat-avatar には全部そろっているので、本人が使っていないときに確かめて足す。
 - 自前の欄・Unity の欄に打ち込む・溝をなぞる操作は、本人のシーンを変えるので、まだ試していない。

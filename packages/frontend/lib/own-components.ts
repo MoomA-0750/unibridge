@@ -21,7 +21,10 @@ export type OwnMirror = {
   ranges?: Record<string, [number, number]>;
 };
 
-/** 型ごとに Unity の行を映して描くもの（typeId → 食い違いの表） */
+/**
+ * 型ごとに Unity の行を映して描くもの（typeId → 食い違いの表）。画面で並びを確かめた型だけを足す
+ * （MA Parameters は表の形が崩れたので入れていない）
+ */
 export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.Animator, UnityEngine.AnimationModule": {},
   "UnityEngine.MeshFilter, UnityEngine.CoreModule": {},
@@ -39,29 +42,15 @@ export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "VRC.SDK3.Dynamics.Constraint.Components.VRCParentConstraint, VRC.SDK3.Dynamics.Constraint": {},
   "VRC.SDK3.Dynamics.Constraint.Components.VRCRotationConstraint, VRC.SDK3.Dynamics.Constraint": {},
   "UnityEngine.AudioSource, UnityEngine.AudioModule": {},
-  "UnityEngine.BoxCollider, UnityEngine.PhysicsModule": {},
   "UnityEngine.SphereCollider, UnityEngine.PhysicsModule": {},
-  "UnityEngine.CapsuleCollider, UnityEngine.PhysicsModule": {},
-  "UnityEngine.MeshCollider, UnityEngine.PhysicsModule": {},
-  "UnityEngine.Rigidbody, UnityEngine.PhysicsModule": {},
   "UnityEngine.Animations.ParentConstraint, UnityEngine.AnimationModule": {},
   "UnityEngine.Animations.PositionConstraint, UnityEngine.AnimationModule": {},
   "UnityEngine.Animations.RotationConstraint, UnityEngine.AnimationModule": {},
-  "UnityEngine.Animations.ScaleConstraint, UnityEngine.AnimationModule": {},
-  "UnityEngine.Animations.AimConstraint, UnityEngine.AnimationModule": {},
-  "UnityEngine.Animations.LookAtConstraint, UnityEngine.AnimationModule": {},
   "VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone, VRC.SDK3.Dynamics.PhysBone": {},
-  "VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBoneCollider, VRC.SDK3.Dynamics.PhysBone": {},
   "VRC.SDK3.Dynamics.Contact.Components.VRCContactReceiver, VRC.SDK3.Dynamics.Contact": {},
   "VRC.SDK3.Dynamics.Contact.Components.VRCContactSender, VRC.SDK3.Dynamics.Contact": {},
-  "VRC.SDK3.Dynamics.Constraint.Components.VRCPositionConstraint, VRC.SDK3.Dynamics.Constraint": {},
-  "VRC.SDK3.Dynamics.Constraint.Components.VRCScaleConstraint, VRC.SDK3.Dynamics.Constraint": {},
-  "VRC.SDK3.Dynamics.Constraint.Components.VRCAimConstraint, VRC.SDK3.Dynamics.Constraint": {},
-  "VRC.SDK3.Dynamics.Constraint.Components.VRCLookAtConstraint, VRC.SDK3.Dynamics.Constraint": {},
-  "nadena.dev.modular_avatar.core.ModularAvatarBoneProxy, nadena.dev.modular-avatar.core": {},
   "nadena.dev.modular_avatar.core.ModularAvatarMergeAnimator, nadena.dev.modular-avatar.core": {},
   "nadena.dev.modular_avatar.core.ModularAvatarMergeArmature, nadena.dev.modular-avatar.core": {},
-  "nadena.dev.modular_avatar.core.ModularAvatarParameters, nadena.dev.modular-avatar.core": {},
   "UnityEngine.Light, UnityEngine.CoreModule": {
     alias: {
       "Use color temperature mode": "m_UseColorTemperature",

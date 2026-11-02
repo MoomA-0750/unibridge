@@ -452,6 +452,13 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
       );
     if (isTextField(e))
       return <MirrorText band={band} e={e} label={label} disabled={!can} numeric={e.text !== "" && Number.isFinite(Number(e.text))} />;
+    // 文字の無い部品（Collider の Edit Collider のような絵だけのボタン）は、行のラベルを付けたボタンにする
+    if (!e.text)
+      return (
+        <button type="button" className={styles.inspectorMinorButton} disabled={!can} onClick={() => band.press(e)}>
+          {label || "…"}
+        </button>
+      );
     // そのほか: 今の値を見せるだけ（押すと Unity の部品を押す）
     return (
       <button type="button" className={styles.ownMirrorText} disabled={!can} onClick={() => band.press(e)}>
