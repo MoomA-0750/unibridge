@@ -29,6 +29,14 @@ export class UnityFrameStream {
   readonly port: number;
   private socket: net.Socket;
   private buf: Buffer = Buffer.alloc(0);
+  /**
+   * まだつないでいない断片。★届くたびに Buffer.concat していたら、1枚 3.7MB（1280×720 の RGBA）を
+   *   64KB ごとに全部コピーし直すことになり、1280×720 で 24fps まで落ちた。足りる分が揃ってからつなぐ
+   */
+  private pending: Buffer[] = [];
+  private pendingBytes = 0;
+  /** 次の1件を読み切るのに要るバイト数（分からなければ 0） */
+  private need = 0;
   private headerDone = false;
   private nextId = 1;
   private waiters: Waiter[] = [];
@@ -95,7 +103,13 @@ export class UnityFrameStream {
   }
 
   private onData(chunk: Buffer): void {
-    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
+    this.pending.push(chunk);
+    this.pendingBytes += chunk.length;
+    if (this.buf.length + this.pendingBytes < this.need) return;
+    this.buf = Buffer.concat([this.buf, ...this.pending]);
+    this.pending = [];
+    this.pendingBytes = 0;
+    this.need = 0;
     if (!this.headerDone) {
       const end = this.buf.indexOf("\r\n\r\n");
       if (end < 0) return;
@@ -111,9 +125,12 @@ export class UnityFrameStream {
       const headLen = this.buf.readUInt32BE(0);
       if (this.buf.length < 8 + headLen) return;
       const bodyLen = this.buf.readUInt32BE(4 + headLen);
-      if (this.buf.length < 8 + headLen + bodyLen) return;
+      if (this.buf.length < 8 + headLen + bodyLen) {
+        this.need = 8 + headLen + bodyLen;
+        return;
+      }
       const header = JSON.parse(this.buf.subarray(4, 4 + headLen).toString("utf-8")) as Record<string, unknown>;
-      const body = Buffer.from(this.buf.subarray(8 + headLen, 8 + headLen + bodyLen));
+      const body = this.buf.subarray(8 + headLen, 8 + headLen + bodyLen);
       this.buf = this.buf.subarray(8 + headLen + bodyLen);
       const w = this.waiters.shift();
       if (!w) continue;

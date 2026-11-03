@@ -346,6 +346,8 @@ type RenderedFrame = {
   format: "rgb24" | "rgba";
   /** つなぎっぱなしの線で描いたか */
   pushed: boolean;
+  /** 線のとき、Unity が描き始めてから GPU から読めるまで */
+  readbackMs?: number;
 };
 
 /** 線を使えるなら返す（張っていなければ張る）。使えなければ null */
@@ -394,6 +396,7 @@ async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
           jobMs: Date.now() - t0,
           format: f.format,
           pushed: true,
+          readbackMs: Math.round(f.readbackMs),
         };
       } catch {
         // 線が切れた・Unity が描けなかった（Game のカメラが無いなど）。この1枚は `/run` で頼み、
@@ -688,6 +691,7 @@ previewRouter.get("/stream", async (c) => {
               unityMs: frame.unityMs,
               jobMs: frame.jobMs,
               encodeMs,
+              readbackMs: frame.readbackMs,
               // 届くまでの時間を受け手に測らせる（ack と一緒に返ってくる。rate-control.ts）
               sentAt: Date.now(),
             },
