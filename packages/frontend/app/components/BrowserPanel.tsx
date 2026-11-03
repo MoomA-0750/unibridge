@@ -512,6 +512,18 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
             }
           }}
         />
+        {/* 今のページを、この端末のブラウザの新しいタブで開く（ログインが要るページや、大きく見たいとき） */}
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonSm}`}
+          disabled={!/^https?:\/\//i.test(page.url)}
+          title={t("browser.open_in_client")}
+          aria-label={t("browser.open_in_client")}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => window.open(page.url, "_blank", "noopener,noreferrer")}
+        >
+          <Icon name="external" />
+        </button>
         <div className={styles.browserDownloadsAnchor} ref={downloadsRef}>
           <button
             type="button"

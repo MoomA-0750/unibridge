@@ -192,6 +192,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.blueprint.detach_label": "{name}: detach Blueprint ID",
   "panel.assistant": "Claude",
   "browser.keyboard_toggle": "Show or hide the keyboard",
+  "browser.open_in_client": "Open this page in a new tab of this device's browser",
   "panel.downloads": "Files",
   "downloads.root": "Downloads",
   "downloads.place_label": "Location",

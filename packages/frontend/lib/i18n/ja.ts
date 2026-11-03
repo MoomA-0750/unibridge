@@ -202,6 +202,7 @@ export const ja = {
   "upload.blueprint.detach_label": "{name}: Blueprint ID を外す",
   "panel.assistant": "Claude",
   "browser.keyboard_toggle": "キーボードを出す・しまう",
+  "browser.open_in_client": "このページを、この端末のブラウザの新しいタブで開く",
   "panel.downloads": "ファイル",
   "downloads.root": "ダウンロード",
   "downloads.place_label": "見る場所",

@@ -92,6 +92,20 @@ export function PanelTab(props: IDockviewPanelHeaderProps) {
         trigger.onPointerUp();
         if (e.button === 1) api.close();
       }}
+      // ダブルクリック（タッチではダブルタップ）で、このパネルを大きくする・戻す（Unity のタブと同じ。
+      // Shift+Space と同じ動き）。閉じるボタンの上と、浮かせた窓のタブでは何もしない
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest("button")) return;
+        if (floating) return;
+        e.preventDefault();
+        if (containerApi.hasMaximizedGroup()) containerApi.exitMaximizedGroup();
+        else {
+          const panel = containerApi.getPanel(api.id);
+          if (!panel) return;
+          panel.api.setActive();
+          containerApi.maximizeGroup(panel);
+        }
+      }}
       onContextMenu={trigger.onContextMenu}
       onPointerDown={trigger.onPointerDown}
       onPointerMove={trigger.onPointerMove}
