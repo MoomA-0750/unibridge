@@ -565,6 +565,8 @@ previewRouter.get("/stream", async (c) => {
       }
       return await enc.encode(frame.buf);
     } catch (e) {
+      // 配信を閉じたのでエンコーダも閉じた。切り替える相手がいない
+      if (signal.aborted) return null;
       reportLog(
         "unity",
         `[Preview] 動画にできなかったので、この配信は JPEG に切り替えます: ${e instanceof Error ? e.message : String(e)}`,
