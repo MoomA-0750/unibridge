@@ -329,6 +329,7 @@ export const en: Record<keyof typeof ja, string> = {
 
   // エラー表示
   "error.title.api": "API error (HTTP {status})",
+  "error.reconnecting": "Waiting for the server to come back. This reloads by itself once it is reachable.",
   "error.title.offline": "Cannot reach the backend",
   "error.title.unexpected": "Unexpected error",
   "error.title.known": "Error",

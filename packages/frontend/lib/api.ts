@@ -1,4 +1,5 @@
 import { readFramedStream, readFramedStreamInWorker } from "./framed-stream";
+import { isTransientError, RETRY_DELAYS_MS, sleep, waitUntilVisible } from "./connection";
 import { markVideoBroken, type VideoSink } from "./video-sink";
 import type {
   CurrentProjectResponse,
@@ -112,7 +113,26 @@ function hintCodeFor(status: number): string | undefined {
   return undefined;
 }
 
+/**
+ * 頼みを送る。**読むだけの頼み（GET）は、一時的な失敗なら自分でやり直す**（lib/connection.ts）。
+ * ページが裏にある間は待ち、表に出てからやり直す。書く頼みは2回届くと困るので、やり直さない
+ */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method !== "GET") return requestOnce<T>(path, init);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestOnce<T>(path, init);
+    } catch (e) {
+      if (attempt >= RETRY_DELAYS_MS.length || !isTransientError(e) || init?.signal?.aborted) throw e;
+      await sleep(RETRY_DELAYS_MS[attempt]);
+      await waitUntilVisible();
+      if (init?.signal?.aborted) throw e;
+    }
+  }
+}
+
+async function requestOnce<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {

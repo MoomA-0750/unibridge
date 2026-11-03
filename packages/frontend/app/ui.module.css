@@ -6350,3 +6350,14 @@
 .timelineClipMuted {
   opacity: 0.45;
 }
+
+/* 文の中の小さなリンク風のボタン（つながるのを待っている間の「再試行」など） */
+.linkInline {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -342,6 +342,7 @@ export const ja = {
   // エラー表示（`ErrorNotice`）
   // -------------------------------------------------------------------------
   "error.title.api": "APIエラー (HTTP {status})",
+  "error.reconnecting": "サーバーとつながるのを待っています。つながったら自動で読み直します。",
   "error.title.offline": "backendに接続できません",
   "error.title.unexpected": "予期しないエラー",
   "error.title.known": "エラー",

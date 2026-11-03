@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { isTransientError, onReconnectSignal } from "@/lib/connection";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 
 import { UiError } from "@/lib/i18n";
@@ -34,7 +36,82 @@ export function ErrorNotice({
   if (error instanceof ApiError && error.code === "editor_window_unity_busy") {
     return <UnityBusyNotice activity={String(error.params?.activity ?? "other") as UnityActivity} onRetry={onRetry} />;
   }
+  if (isTransientError(error)) return <ReconnectNotice error={error} onRetry={onRetry} />;
   return <ErrorBox error={error} onRetry={onRetry} />;
+}
+
+/** つながらないまま、この時間を過ぎたら今までどおりのエラーとして出す（やり直しは続ける） */
+const ESCALATE_AFTER_MS = 45_000;
+/** 自分でやり直す間隔（だんだん空ける） */
+const RECONNECT_DELAYS_MS = [1500, 3000, 6000, 10000, 15000];
+
+/**
+ * 一時的につながらないときの表示。
+ *
+ * ★赤い「backend に接続できません」をやめた。スマホでアプリから離れて戻った直後や、読み込み直した直後、
+ *   backend・Unity の入れ替えの間に出て、つながり直しても残っていた（本人の指摘）。控えめに「つながるのを
+ *   待っています」と出し、表に戻った・回線が戻った・backend が応えた・一定の間隔、のどれかで自分で
+ *   読み直す。45秒つながらなければ、本当に止まっているとみてエラーとして出す
+ */
+function ReconnectNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const { t } = useLocale();
+  const [since] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  const attempt = useRef(0);
+  const lastRetry = useRef(0);
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+
+  const retry = () => {
+    // 合図が重なって何度も読み直さない
+    if (Date.now() - lastRetry.current < 1000) return;
+    lastRetry.current = Date.now();
+    retryRef.current?.();
+  };
+
+  useEffect(() => {
+    if (!onRetry) return;
+    const off = onReconnectSignal(retry);
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const delay = RECONNECT_DELAYS_MS[Math.min(attempt.current, RECONNECT_DELAYS_MS.length - 1)];
+      attempt.current += 1;
+      timer = setTimeout(() => {
+        if (document.visibilityState === "visible") retry();
+        setNow(Date.now());
+        tick();
+      }, delay);
+    };
+    tick();
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!onRetry]);
+
+  // backend が応え始めたら、すぐ読み直す
+  useUnityStatusFeed(
+    (st) => {
+      if (st) retry();
+    },
+    { enabled: !!onRetry },
+  );
+
+  if (now - since >= ESCALATE_AFTER_MS) return <ErrorBox error={error} onRetry={onRetry} />;
+  return (
+    <p className={styles.busyNotice} role="status">
+      {t("error.reconnecting")}
+      {onRetry && (
+        <>
+          {" "}
+          <button type="button" className={styles.linkInline} onClick={() => retryRef.current?.()}>
+            {t("common.retry")}
+          </button>
+        </>
+      )}
+    </p>
+  );
 }
 
 /**

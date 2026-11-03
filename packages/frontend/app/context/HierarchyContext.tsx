@@ -1,5 +1,7 @@
 "use client";
 
+import { useUnityStatusFeed } from "@/lib/unity-status-feed";
+import { isTransientError, onReconnectSignal } from "@/lib/connection";
 import {
   createContext,
   useCallback,
@@ -489,6 +491,33 @@ function useHierarchyState() {
       setInspectorRunning(false);
     }
   };
+
+  /**
+   * ★つながらない間に選んだ物の中身を取り損ねたら、つながり直したとき（backend が応えた・表に戻った）に
+   *   自分で取り直す。取り直さないと Inspector の見出しが仮の表示（Tag・Layer が空）のまま残った
+   */
+  const inspectorRetryAtRef = useRef(0);
+  const inspectorTransient = !!inspectorError && isTransientError(inspectorError) && !!selectedNode;
+  const retryInspectorAfterReconnect = () => {
+    if (!selectedNode || Date.now() - inspectorRetryAtRef.current < 1500) return;
+    inspectorRetryAtRef.current = Date.now();
+    const id = selectedNode.id;
+    setInspectorRunning(true);
+    runInspectorDump(id)
+      .then(() => setInspectorError(null), (e) => setInspectorError(e))
+      .finally(() => setInspectorRunning(false));
+  };
+  useUnityStatusFeed(
+    (st) => {
+      if (st) retryInspectorAfterReconnect();
+    },
+    { enabled: inspectorTransient },
+  );
+  useEffect(() => {
+    if (!inspectorTransient) return;
+    return onReconnectSignal(retryInspectorAfterReconnect);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspectorTransient, selectedNode?.id]);
 
   /**
    * Unity の Undo／Redo（Ctrl+Z／Ctrl+Y・Edit メニュー）。戻したらシーンは保存され（Unity 側）、

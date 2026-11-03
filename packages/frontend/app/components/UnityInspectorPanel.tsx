@@ -121,7 +121,9 @@ export function UnityInspectorPanel() {
     return () => {
       alive = false;
     };
-  }, [windowId, targetId, targetAsset]);
+    // ★attempt も見る: つながらない間に対象を合わせ損ねると、つながり直して窓を取り直しても（id が同じなら）
+    //   合わせ直さず、見出しは新しい物・中身は前の物のままだった（2026-11-03、backend を止めて確かめた）
+  }, [windowId, targetId, targetAsset, attempt]);
 
   // ★Play に入る・抜けるときの読み込み直しの最中に窓を取りに行くと、通信が切れて失敗する
   //   （socket hang up）。入りきった・抜けきったときの「中身が変わった」でやり直す
