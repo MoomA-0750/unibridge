@@ -303,15 +303,6 @@ export function ProjectPanel({
                         {t("project.switching")}
                       </span>
                     )}
-                    {/*
-                      Unity側スクリプトがまだ揃っていない（または古い）。
-                      選べばbackendが自動で揃えるので、警告ではなく予告として出す
-                    */}
-                    {!p.toolsReady && (
-                      <span className={styles.badge}>
-                        {t("project.will_prepare")}
-                      </span>
-                    )}
                     <span className={styles.badge}>
                       {p.hasGit ? t("project.has_git") : t("project.no_git")}
                     </span>

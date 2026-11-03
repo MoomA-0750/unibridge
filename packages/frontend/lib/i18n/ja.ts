@@ -577,7 +577,6 @@ export const ja = {
     "PROJECTS_ROOT配下にUnityプロジェクトが見つかりませんでした。backendの PROJECTS_ROOT 設定を確認してください（Assets/ を持つディレクトリのみ対象です）。",
   "project.current": "選択中",
   "project.switching": "切り替え中…",
-  "project.will_prepare": "選ぶと準備されます",
   "project.has_git": "git",
   "project.no_git": "git無し",
   "project.updated": "更新 {date}",

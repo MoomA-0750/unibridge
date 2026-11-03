@@ -789,3 +789,7 @@
 - Wind Zone の Main に 2.5 を打つと 2 になった。行のラベル（Main）と値の表示名（Wind Main）が違い、Unity の欄に打っていたため（Unity の数の欄は小数点のあとが落ちる。11-03 の確認一覧の件）。足した型の値の名前を一覧にして、食い違う行を表（alias）に書いた（Wind Zone・Light Probe Proxy Volume・NavMesh Agent・Sprite Renderer・Sprite Mask・Articulation Body・PhysBone Collider・Station）。2.5・0.35・0.75 がそのまま入ることを確かめた。
 - RectTransform の物（Canvas）では、Graphic Raycaster と Canvas Group の Unity の描画が二重に重なって見えた。今回の変更とは別の、前からある崩れ。朝の確認一覧に積んだ。
 - 表に書いていない型でも同じ食い違いで小数が落ちないよう、行のラベルで値が引けないときは、表示名の終わりが「 ラベル」と一致する値がちょうど1つならそれを使うようにした（2つ以上なら今までどおり Unity の欄）。
+
+## 2026-11-03 プロジェクト一覧の「選ぶと準備されます」の札を消した
+
+選んでいないプロジェクトの Unity 側スクリプトが配布元と違うと、この札を出していた。unibridge の Unity 側スクリプトは更新のたびに変わるので、今選んでいる物以外にはほぼいつも出ていて（tofu で6件中5件）、本人には「毎回出る謎の表示」に見えていた。選べば backend が自動で揃えるので、本人がすることは無く、出す意味が無い。選んだのに揃わない（配置に失敗した）ときの表示はそのまま残す。

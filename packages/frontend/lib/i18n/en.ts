@@ -548,7 +548,6 @@ export const en: Record<keyof typeof ja, string> = {
     "No Unity projects were found under PROJECTS_ROOT. Check the backend\u2019s PROJECTS_ROOT setting (only directories containing Assets/ are listed).",
   "project.current": "current",
   "project.switching": "switching\u2026",
-  "project.will_prepare": "prepared when selected",
   "project.has_git": "git",
   "project.no_git": "no git",
   "project.updated": "updated {date}",
