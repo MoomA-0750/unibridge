@@ -21,8 +21,8 @@ import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
 //   - プラットフォームのループはbackendが持つ（Unityは1プロセス1プラットフォーム）
 // ---------------------------------------------------------------------------
 
-/** Unityの -buildTarget に渡せる値。VRChatが受け付けるのはこの2つだけ */
-export const UPLOAD_BUILD_TARGETS = ["Win64", "Android"] as const;
+/** Unityの -buildTarget に渡せる値。VRChatが受け付けるのはこの3つだけ（PC・Quest・iOS） */
+export const UPLOAD_BUILD_TARGETS = ["Win64", "Android", "iOS"] as const;
 export type UploadBuildTarget = (typeof UPLOAD_BUILD_TARGETS)[number];
 
 /** -uploadInfoPath で渡すアバター情報（Unity側 UploadInfo と対応） */

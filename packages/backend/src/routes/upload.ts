@@ -60,7 +60,7 @@ const executeSchema = z
     scenePath: z.string().min(1).optional(),
     targetId: z.string().min(1).optional(),
     targetPath: z.string().min(1).optional(),
-    /** 省略時はPC（Windows）だけ。Questを足す時はここに "Android" を並べる */
+    /** 省略時はPC（Windows）だけ。Quest・iOS を足す時はここに "Android"・"iOS" を並べる */
     buildTargets: z.array(buildTargetSchema).min(1).optional(),
 
     // --- 確認を経ていないリクエストは通さない（Unity側でも弾くが、APIでも要求する）---

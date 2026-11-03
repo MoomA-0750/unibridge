@@ -106,7 +106,7 @@ export type UnityJobOptions = {
    */
   failIfBusy?: boolean;
   /**
-   * Unityの -buildTarget（"Win64" / "Android"）。
+   * Unityの -buildTarget（"Win64" / "Android" / "iOS"）。
    * プラットフォームのループはbackendが持ち、Unityは1プロセス1プラットフォーム
    * （プロセス内で切り替えるとドメインリロードでasyncの継続が消える）。
    */

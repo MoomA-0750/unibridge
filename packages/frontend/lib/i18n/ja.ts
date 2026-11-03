@@ -1136,11 +1136,11 @@ export const ja = {
   "upload.dialog.account": "アカウント",
   "upload.dialog.destination": "アップロード先",
   "upload.dialog.order": "（{order}の順に、1つずつ上げます）",
-  "upload.dialog.quest_before": "Quest向けはビルドターゲットの切り替えが要ります。",
-  "upload.dialog.quest_strong1": "このプロジェクトでAndroid向けのビルドが初めての場合だけ",
+  "upload.dialog.quest_before": "Quest・iOS向けはビルドターゲットの切り替えが要ります。",
+  "upload.dialog.quest_strong1": "このプロジェクトでそのプラットフォーム向けのビルドが初めての場合だけ",
   "upload.dialog.quest_middle":
     "、アセットの再インポートで余計に時間がかかります（2回目以降は往復しても追加コストはありません）。また",
-  "upload.dialog.quest_strong2": "Questはシェーダーの制約が厳しく",
+  "upload.dialog.quest_strong2": "Quest・iOSはシェーダーの制約が厳しく",
   // `<code>VRChat/Mobile/*</code>` の直前に挟む繋ぎ。**読点を直に書かないこと。**
   // 英語で全角の「、」が出るうえ、ここは前後の意味を繋ぐ語（"other than"）が要る
   "upload.dialog.quest_before_code": "、",
@@ -1294,9 +1294,10 @@ export const ja = {
   "upload.order_note":
     "の順に1つずつ上げます（Unityをプラットフォームごとに起動し直すため、所要時間もその分だけ増えます）。",
   "upload.order_note_strong": "先に失敗したら、そこで止めて残りは実行しません。",
-  "upload.quest_note_before": "Questはマテリアルのシェーダーが",
+  "upload.quest_note_before": "Quest・iOSはマテリアルのシェーダーが",
   "upload.quest_note_after":
-    "系でないとバリデーションで止まります（lilToon等は不可）。またAndroid向けのビルドがこのプロジェクトで初めての場合だけ、アセットの再インポートで余計に時間がかかります（実測: 検証用アバターで約66秒。2回目以降は追加コストなし）。",
+    "系でないとバリデーションで止まります（lilToon等は不可）。またAndroid・iOS向けのビルドがこのプロジェクトで初めての場合だけ、アセットの再インポートで余計に時間がかかります（実測: 検証用アバターで約66秒。2回目以降は追加コストなし）。",
+  "upload.active_target": "（このプロジェクトの今のビルド対象: {target}）",
   "upload.target_avatar": "対象のアバター",
   "upload.target_note": "（{note}）",
   "upload.scanning": "検出中…",

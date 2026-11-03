@@ -580,7 +580,7 @@ export type GitPullJobData = {
 // 上書きの確認を取るため。
 // ---------------------------------------------------------------------------
 
-export type UploadBuildTargetName = "Win64" | "Android";
+export type UploadBuildTargetName = "Win64" | "Android" | "iOS";
 
 export type UploadPrepareJobData = {
   name: "upload-prepare";

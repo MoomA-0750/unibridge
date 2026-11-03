@@ -49,12 +49,14 @@ import type {
 export const UPLOAD_BUILD_TARGET_ORDER: readonly UploadBuildTarget[] = [
   "Win64",
   "Android",
+  "iOS",
 ];
 
 /** 画面に出す名前。`Win64` のような内部名だけを見せない */
 export const UPLOAD_BUILD_TARGET_LABEL: Record<UploadBuildTarget, string> = {
   Win64: "PC (Windows)",
   Android: "Quest (Android)",
+  iOS: "iOS",
 };
 
 /** チェックされたものを送る順に並べ直す */

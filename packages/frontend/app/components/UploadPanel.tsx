@@ -38,6 +38,7 @@ import { UploadSteps } from "./UploadSteps";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 
 // ---------------------------------------------------------------------------
 // VRChatアバターのアップロード（Phase 3 タスク5）
@@ -125,6 +126,13 @@ type UploadForm = {
  */
 const storageKey = (projectId: string) => `unibridge.upload.form.${projectId}`;
 
+/** Unity の BuildTarget の名前を、送り先の選択肢と同じ呼び名で出す */
+const ACTIVE_TARGET_LABEL: Record<string, string> = {
+  StandaloneWindows64: UPLOAD_BUILD_TARGET_LABEL.Win64,
+  Android: UPLOAD_BUILD_TARGET_LABEL.Android,
+  iOS: UPLOAD_BUILD_TARGET_LABEL.iOS,
+};
+
 const EMPTY_FORM: UploadForm = {
   scenePath: "",
   targetKey: "",
@@ -211,6 +219,14 @@ export function UploadPanel() {
     dirtyRef.current = true;
     setForm((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  // プロジェクトの今のビルド対象（常駐の Unity が答えたもの。止まっている間は最後に分かったもの、
+  // 無ければ下調べの結果）。アップロードは送り先ごとに切り替えてビルドするので、選ぶ欄の横に添えるだけ
+  const [activeTarget, setActiveTarget] = useState<string | null>(null);
+  useUnityStatusFeed((s) => {
+    if (s?.activeBuildTarget) setActiveTarget(s.activeBuildTarget);
+  });
+  const shownActiveTarget = activeTarget ?? prepared?.buildTarget ?? null;
 
   // 復元した値が壊れていても知らないターゲットを送らないようにする
   const selectedTargets = sortBuildTargets(form.targets);
@@ -463,7 +479,15 @@ export function UploadPanel() {
           対象アバターより先に置いてある。ここが空だと何も始められないため
           （視界の一番上に来るようにしてある） */}
       <div className={styles.uploadField}>
-        {t("upload.destination")}
+        <span>
+          {t("upload.destination")}
+          {shownActiveTarget && (
+            <span className={styles.muted}>
+              {" "}
+              {t("upload.active_target", { target: ACTIVE_TARGET_LABEL[shownActiveTarget] ?? shownActiveTarget })}
+            </span>
+          )}
+        </span>
         <div className={styles.uploadRow}>
           {UPLOAD_BUILD_TARGET_ORDER.map((target) => (
             <label key={target} className={styles.uploadRadio}>
@@ -494,7 +518,7 @@ export function UploadPanel() {
             <strong>{t("upload.order_note_strong")}</strong>
           </span>
         )}
-        {selectedTargets.includes("Android") && (
+        {(selectedTargets.includes("Android") || selectedTargets.includes("iOS")) && (
           <span className={styles.uploadPathHint}>
             {t("upload.quest_note_before")} <code>VRChat/Mobile/*</code>
             {t("upload.quest_note_after")}

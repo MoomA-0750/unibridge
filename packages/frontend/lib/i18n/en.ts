@@ -1082,12 +1082,12 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.dialog.account": "Account",
   "upload.dialog.destination": "Uploading to",
   "upload.dialog.order": " (uploaded one at a time, in the order {order})",
-  "upload.dialog.quest_before": "Quest builds require switching build target.",
+  "upload.dialog.quest_before": "Quest and iOS builds require switching build target.",
   "upload.dialog.quest_strong1":
-    " Only the first Android build in this project",
+    " Only the first build for that platform in this project",
   "upload.dialog.quest_middle":
     " costs extra time for re-importing assets (later switches cost nothing extra). Also,",
-  "upload.dialog.quest_strong2": " Quest has strict shader limits",
+  "upload.dialog.quest_strong2": " Quest and iOS have strict shader limits",
   "upload.dialog.quest_before_code": ", and materials other than ",
   "upload.dialog.quest_after":
     " (lilToon and the like) will stop the build at validation.",
@@ -1237,9 +1237,10 @@ export const en: Record<keyof typeof ja, string> = {
     ", one at a time (Unity is restarted for each platform, so it takes correspondingly longer).",
   "upload.order_note_strong":
     " If an earlier one fails, it stops there and the rest are not run.",
-  "upload.quest_note_before": "On Quest, materials must use",
+  "upload.quest_note_before": "On Quest and iOS, materials must use",
   "upload.quest_note_after":
-    " shaders or the build stops at validation (lilToon and the like are rejected). Also, only the first Android build in this project costs extra time for re-importing assets (measured: about 66 seconds for the test avatar; later builds cost nothing extra).",
+    " shaders or the build stops at validation (lilToon and the like are rejected). Also, only the first Android or iOS build in this project costs extra time for re-importing assets (measured: about 66 seconds for the test avatar; later builds cost nothing extra).",
+  "upload.active_target": "(this project's current build target: {target})",
   "upload.target_avatar": "Target avatar",
   "upload.target_note": " ({note})",
   "upload.scanning": "Scanning\u2026",

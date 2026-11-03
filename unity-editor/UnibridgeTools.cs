@@ -5464,6 +5464,8 @@ Shader ""Hidden/UnibridgeSelection"" {
     /// ボタンの見た目に使う。daemonPlayModeFlag と同じくポンプが写す
     /// </summary>
     private static volatile string daemonPlayState = "edit";
+    // プロジェクトの今のビルド対象（EditorUserBuildSettings はメインスレッドで読む）。画面の Upload パネルに出す
+    private static volatile string daemonActiveBuildTarget = "";
     private static volatile bool daemonPausedFlag;
 
     /// <summary>
@@ -5835,6 +5837,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                         + ",\"playMode\":" + (daemonPlayModeFlag ? "true" : "false")
                         + ",\"playState\":\"" + daemonPlayState + "\""
                         + ",\"paused\":" + (daemonPausedFlag ? "true" : "false")
+                        + ",\"activeBuildTarget\":\"" + EscapeJson(daemonActiveBuildTarget) + "\""
                         // モーダルの入れ子ループの中に居るか。居れば窓の一覧・撮影・入力だけは
                         // 通る（`PumpModalPassthrough`）。backend はこれを見て直列化を飛ばす
                         + ",\"inModal\":" + (DaemonInModal() ? "true" : "false")
@@ -6520,6 +6523,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             ? (EditorApplication.isPlayingOrWillChangePlaymode ? "playing" : "exiting")
             : (EditorApplication.isPlayingOrWillChangePlaymode ? "entering" : "edit");
         daemonPausedFlag = EditorApplication.isPaused;
+        daemonActiveBuildTarget = EditorUserBuildSettings.activeBuildTarget.ToString();
 
         // 未保存のシーンも同じく写す（間引き付き）
         long nowTicks = DateTime.UtcNow.Ticks;

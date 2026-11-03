@@ -5,6 +5,7 @@ import {
   escapeDaemonModal,
   getDaemonDirtyScenesDetail,
   getDaemonPlayState,
+  getDaemonActiveBuildTarget,
   getDaemonStatus,
   getWantedMode,
   isDaemonInModal,
@@ -62,6 +63,9 @@ unityRouter.get("/status", async (c) => {
     // Play の状態。応答が無い（Play に入る読み込み直しの最中など）ときは "unknown"（画面は前の表示のまま）
     playState: play?.playState ?? "unknown",
     paused: play?.paused ?? false,
+    // プロジェクトの今のビルド対象（StandaloneWindows64・Android・iOS など。分からなければ null）。
+    // アップロードは送り先ごとに切り替えてビルドするので、これは「次に開いたとき・今の Unity」の対象
+    activeBuildTarget: status.state === "running" ? await getDaemonActiveBuildTarget() : null,
     // 常駐とは別に起動した Unity が何をしているか（アップロード・取り込みなど）。動いていなければ null。
     // 画面はこれで「Unity: アップロード中」と出し、窓が使えないことをエラーではなく状態として見せる
     activity: spawnedUnityActivity(),

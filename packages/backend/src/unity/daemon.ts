@@ -457,6 +457,7 @@ async function daemonStatus(
   dialog: UnityDialog | null;
   playState: string;
   paused: boolean;
+  activeBuildTarget: string;
 } | null> {
   try {
     const r = await requestDaemon<{
@@ -471,6 +472,7 @@ async function daemonStatus(
       dialog?: UnityDialog | null;
       playState?: string;
       paused?: boolean;
+      activeBuildTarget?: string;
     }>(port, "/status", {}, timeoutMs);
     if (r.ok !== true || typeof r.lastTickAgoMs !== "number") return null;
     return {
@@ -484,6 +486,7 @@ async function daemonStatus(
       dialog: r.dialog && Array.isArray(r.dialog.buttons) ? r.dialog : null,
       playState: r.playState ?? "edit",
       paused: r.paused === true,
+      activeBuildTarget: r.activeBuildTarget ?? "",
     };
   } catch {
     return null;
@@ -1521,6 +1524,16 @@ export async function getDaemonPlayState(): Promise<{ playState: string; paused:
   if (!daemon || !isProcessAlive(daemon.unityPid)) return { playState: "edit", paused: false };
   const st = await sharedDaemonStatus(daemon.port);
   return st ? { playState: st.playState, paused: st.paused } : null;
+}
+
+/**
+ * プロジェクトの今のビルド対象（Unity の BuildTarget の名前。StandaloneWindows64・Android・iOS など）。
+ * 常駐が居ない・古い Unity 側スクリプトで分からなければ null
+ */
+export async function getDaemonActiveBuildTarget(): Promise<string | null> {
+  if (!daemon || !isProcessAlive(daemon.unityPid)) return null;
+  const st = await sharedDaemonStatus(daemon.port);
+  return st?.activeBuildTarget || null;
 }
 
 /** 開いているダイアログ（無ければ・分からなければ null） */

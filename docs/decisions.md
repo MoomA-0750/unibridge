@@ -805,3 +805,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 
 - 本人の頼みで、タブのダブルクリックでパネルを大きくする・戻すようにした（Unity と同じ操作感）。Shift+Space と同じ dockview の maximizeGroup を使う。浮かせた窓は dockview が大きくできないので何もしない。
 - 本人の頼みで、ブラウザパネルの今のページを、この端末のブラウザの新しいタブで開くボタンを足した。ページは backend のブラウザで開いているので、ログインの状態などは引き継がない。URL を開くだけ。
+
+## 2026-11-03 アップロードの送り先に iOS を足し、今のビルド対象を出す
+
+- 本人の報告: Claude に頼むと「ビルド対象が iOS なので切り替えてから Upload パネルで」と断られた。画面には今のビルド対象が出ておらず、iOS を選ぶ欄も無かった。
+- salt-avatar は iOS 向けに切り替えたままで（Library の EditorUserBuildSettings が iPhone）、tofu の Unity 2022.3.22f1 には iOSSupport も入っていた。VRChat SDK も iOS を受け付けるので、送り先に足した（Unity 側の受け付ける対象にも BuildTarget.iOS を足した）。
+- 今のビルド対象は、常駐の Unity が毎回の見回りで EditorUserBuildSettings.activeBuildTarget を控え、`/status` で返す。Library のファイルは Unity の形式で読みにくいので読まない。
+- 切り替えの操作は作らなかった。アップロードは送り先ごとに `-buildTarget` で起動するので、事前の切り替えは要らない。表示は「今どれか」が分かるためだけに添える。

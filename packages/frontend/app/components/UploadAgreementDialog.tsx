@@ -85,7 +85,7 @@ export function UploadAgreementDialog({
   const missingThumbnail = !overwrite && keepThumbnail;
   const canUpload =
     agreed && (!overwrite || overwriteConfirmed) && !missingName && !missingThumbnail;
-  const includesQuest = buildTargets.includes("Android");
+  const includesQuest = buildTargets.includes("Android") || buildTargets.includes("iOS");
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

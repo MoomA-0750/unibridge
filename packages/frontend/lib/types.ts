@@ -410,6 +410,8 @@ export type UnityStatusResponse = {
   playState?: "edit" | "entering" | "playing" | "exiting" | "unknown";
   /** 一時停止中か */
   paused?: boolean;
+  /** プロジェクトの今のビルド対象（Unity の BuildTarget の名前。常駐が居なければ null） */
+  activeBuildTarget?: string | null;
   /** 常駐とは別に起動した Unity が何をしているか（アップロード・取り込みなど）。動いていなければ null */
   activity?: UnityActivity | null;
   /** 人が頼んだ裏の仕事（取り込み・ダウンロード・展開など）の、走っている・待っている数 */
@@ -798,8 +800,8 @@ export type StructuralEditResult = {
 /** `GET /api/upload/result/:phase` の phase */
 export type UploadPhase = "prepare" | "execute" | "delete-record" | "check";
 
-/** Unityの -buildTarget。VRChatが受け付けるのはこの2つだけ */
-export type UploadBuildTarget = "Win64" | "Android";
+/** Unityの -buildTarget。VRChatが受け付けるのはこの3つだけ（PC・Quest・iOS） */
+export type UploadBuildTarget = "Win64" | "Android" | "iOS";
 
 /**
  * `POST /api/upload/execute` の1プラットフォーム分の結果。

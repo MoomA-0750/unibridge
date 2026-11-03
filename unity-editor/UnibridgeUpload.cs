@@ -51,6 +51,7 @@ public static class UnibridgeUpload
     {
         BuildTarget.StandaloneWindows64,
         BuildTarget.Android,
+        BuildTarget.iOS,
     };
 
     // -------------------------------------------------------------------------
