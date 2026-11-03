@@ -7,7 +7,12 @@ import { useAutoPreview } from "./AutoPreviewContext";
 import { compileErrorOf } from "@/lib/jobs";
 import { executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-steps";
 import {
+  ApiError,
+  claimUploadRequest,
+  fetchActiveUploadRequest,
+  fetchUploadRequest,
   fetchUploadResult,
+  reportUploadRequest,
   submitUploadExecute,
   submitUploadPrepare,
 } from "@/lib/api";
@@ -363,6 +368,50 @@ function writeSession(projectId: string, session: UploadSession | null): void {
  */
 function newRequestId(): string {
   return `ub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/**
+ * Claude などから頼まれたアップロードを受け持っているとき、その番号と、受け持った画面の目印。
+ * ページを更新しても段階を知らせ続けられるよう控える（下調べ・アップロードの控えと同じく同じブラウザだけ）
+ */
+type HandledRequest = { id: string; client: string };
+
+function handledKey(projectId: string): string {
+  return `unibridge.upload.asked.${projectId}`;
+}
+
+function readHandled(projectId: string): HandledRequest | null {
+  try {
+    const raw = localStorage.getItem(handledKey(projectId));
+    return raw ? (JSON.parse(raw) as HandledRequest) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeHandled(projectId: string, v: HandledRequest | null): void {
+  try {
+    if (v) localStorage.setItem(handledKey(projectId), JSON.stringify(v));
+    else localStorage.removeItem(handledKey(projectId));
+  } catch {
+    // 控えられなくても、この画面の中では知らせられる
+  }
+}
+
+/** 依頼の主に返す結果（プラットフォームごと。長い原文やログは入れない） */
+function summarizeOutcomes(outcomes: UploadTargetOutcome[]): unknown[] {
+  return outcomes.map(({ buildTarget, result }) => ({
+    buildTarget,
+    ok: result?.ok === true,
+    errorCode: result?.errorCode || undefined,
+    error: result?.error || undefined,
+    mode: result?.mode,
+    avatarId: result?.blueprintId || undefined,
+    avatarName: result?.avatarName || result?.targetName || undefined,
+    version: result?.version,
+    bundleBytes: result?.bundleBytes,
+    issues: result?.validationIssues?.map((i) => i.text) ?? result?.logIssues,
+  }));
 }
 
 /** 控えのジョブが backend に見当たらないとき、送り直してよい期間（下調べだけ。古いものは捨てる） */
@@ -761,6 +810,122 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
       }
     })();
   }, [projectId, t, followPrepare, followExecute]);
+
+  // ---------------------------------------------------------------------------
+  // ★Claude などから頼まれたアップロード。見えている画面が受け持ち、いつもの下調べを始めて
+  //   確認ダイアログを出す。**同意は本人がダイアログで押す**（ここから agreeAndExecute は呼ばない）。
+  //   段階が変わるたびに backend へ知らせ、頼んだ側はそれを読んで結果を受け取る
+  // ---------------------------------------------------------------------------
+  const clientId = useMemo(() => newRequestId(), []);
+  const handledRef = useRef<HandledRequest | null>(null);
+  const reportedRef = useRef<string | null>(null);
+  const setHandled = useCallback(
+    (v: HandledRequest | null) => {
+      handledRef.current = v;
+      reportedRef.current = null;
+      writeHandled(projectId, v);
+    },
+    [projectId],
+  );
+  // 開き直したら、受け持っていた依頼を引き継ぐ（下調べ・アップロードの追い直しと同じく）。
+  // 知らせるのは段階が動いてから（開いた直後の「何もしていない」を取りやめと取り違えない）
+  useEffect(() => {
+    handledRef.current = readHandled(projectId);
+    reportedRef.current = null;
+  }, [projectId]);
+  const stageRef = useRef(stage);
+  const prepareRef = useRef(prepare);
+  const cancelRef = useRef(cancel);
+  useEffect(() => {
+    stageRef.current = stage;
+    prepareRef.current = prepare;
+    cancelRef.current = cancel;
+  });
+
+  useEffect(() => {
+    let running = false;
+    const tick = async () => {
+      if (running || document.visibilityState !== "visible") return;
+      running = true;
+      try {
+        const handled = handledRef.current;
+        if (handled) {
+          if (stageRef.current === "preparing" || stageRef.current === "executing") return;
+          const r = await fetchUploadRequest(handled.id).catch((e: unknown) =>
+            e instanceof ApiError && e.status === 404 ? ("missing" as const) : null,
+          );
+          if (r === null) return;
+          // 頼んだ側がやめた・backend が起動し直して依頼が消えた。確認を待っていたらダイアログを閉じる
+          if (r === "missing" || ["cancelled", "expired", "succeeded", "failed"].includes(r.status)) {
+            setHandled(null);
+            if (stageRef.current === "confirming") cancelRef.current();
+          }
+          return;
+        }
+        const st = stageRef.current;
+        if (busyRef.current || st === "preparing" || st === "confirming" || st === "executing") return;
+        const r = await fetchActiveUploadRequest().catch(() => null);
+        if (!r || r.status !== "pending" || r.projectId !== projectId) return;
+        const claimed = await claimUploadRequest(r.id, clientId).catch(() => null);
+        if (!claimed || busyRef.current) return;
+        setHandled({ id: r.id, client: clientId });
+        prepareRef.current({
+          scenePath: r.scenePath,
+          targetId: r.targetId,
+          targetPath: r.targetPath,
+          info: r.info ?? {},
+          buildTargets: r.buildTargets,
+        });
+      } finally {
+        running = false;
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 3000);
+    return () => window.clearInterval(id);
+  }, [projectId, clientId, setHandled]);
+
+  // 段階が変わったら、頼んだ側へ知らせる
+  useEffect(() => {
+    const handled = handledRef.current;
+    if (!handled) return;
+    let status: string;
+    let message: string | undefined;
+    let results: unknown[] | undefined;
+    if (stage === "preparing") status = "preparing";
+    else if (stage === "confirming") {
+      // 新規作成は名前が要る（ダイアログで押せない）。頼んだ側に名前を付けて頼み直してもらう
+      if (prepared && prepared.mode !== "overwrite" && !info?.name?.trim()) {
+        status = "failed";
+        message = "This avatar is new on VRChat, so it needs a name. Ask again with a name.";
+      } else status = "confirming";
+    } else if (stage === "executing") status = "executing";
+    else if (stage === "succeeded") {
+      status = "succeeded";
+      results = summarizeOutcomes(executed);
+    } else if (stage === "failed") {
+      status = "failed";
+      results = executed.length ? summarizeOutcomes(executed) : undefined;
+      const r = failure?.result;
+      message =
+        [failure?.phase, r?.errorCode, failure?.reason, ...(r?.validationIssues?.map((i) => i.text) ?? r?.logIssues ?? [])]
+          .filter(Boolean)
+          .join(" / ") || (error instanceof Error ? error.message : error ? String(error) : "failed");
+    } else {
+      // 確認ダイアログを閉じたときだけ（開き直した直後の「何もしていない」は知らせない）
+      if (reportedRef.current !== "confirming") return;
+      status = "cancelled";
+      message = "The user closed the upload confirmation without uploading.";
+    }
+    if (reportedRef.current === status) return;
+    reportedRef.current = status;
+    void reportUploadRequest(handled.id, { client: handled.client, status, message, results }).catch(() => {});
+    const final = status === "succeeded" || status === "failed" || status === "cancelled";
+    if (final) {
+      setHandled(null);
+      if (stage === "confirming") cancelRef.current();
+    }
+  }, [stage, prepared, info, executed, failure, error, setHandled]);
 
   const steps = useMemo<UploadStepGroup[]>(() => {
     if (phase === "prepare") return prepareSteps(jobLines, stage !== "preparing");

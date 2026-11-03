@@ -7,7 +7,9 @@
 // 手元の Claude Code などにも、UNIBRIDGE_URL を向けてそのまま登録できる（approve だけ出さない）。
 //
 // ★渡すのは unibridge の仕事の列を通る操作だけ。どれも操作履歴に載るので戻せる。
-//   アップロード・git・ファイルの書き換え・パッケージの増減は出さない（外へ出る・戻せない）。
+//   git・ファイルの書き換えは出さない（外へ出る・戻せない）。
+//   アップロード（upload_avatar）は頼むだけ: unibridge の画面にいつもの確認ダイアログが出て、
+//   本人が同意を押したときだけ進む（道具からは同意できない）。
 //
 // 依存を増やさないため、MCP（JSON-RPC 2.0、1行1メッセージ）を手で話す。
 // 起動: node unibridge-mcp.mjs（UNIBRIDGE_URL で backend の場所を変えられる）
@@ -456,6 +458,79 @@ const tools = [
       const sp = await currentScenePath(scenePath);
       await runJob({ name: "scene-save", scenePath: sp, label: `${LABEL_PREFIX}保存` });
       return `saved ${sp}`;
+    },
+  },
+  {
+    name: "upload_avatar",
+    description:
+      "Upload (publish) an avatar to VRChat. This does not upload by itself: it opens the usual upload confirmation " +
+      "(VRChat's copyright agreement, and the target avatar when overwriting) on the unibridge screen, and the upload " +
+      "runs only after the user presses Upload there. Waits until it finishes and returns the result per platform. " +
+      "The avatar's Blueprint ID decides new vs overwrite. Each platform is built in its own Unity run, so the project's " +
+      "current build target does not need to be switched first. Save the scene before calling. A new avatar needs a name. " +
+      "Takes a few minutes per platform, plus the time the user takes to confirm.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        path: {
+          type: "string",
+          description: 'Path of the avatar root (the GameObject with the VRC Avatar Descriptor), e.g. "Salt". Omit if the scene has only one avatar.',
+        },
+        platforms: {
+          type: "array",
+          items: { type: "string", enum: ["pc", "quest", "ios"] },
+          description: 'Where to upload. Default ["pc"]. Quest and iOS need mobile-compatible materials (VRChat/Mobile shaders).',
+        },
+        name: { type: "string", description: "Avatar name on VRChat. Required for a new avatar; omit to keep the current one when overwriting." },
+        description: { type: "string", description: "Avatar description. Omit to keep the current one." },
+        tags: { type: "array", items: { type: "string" }, description: "Content tags. Omit to keep the current ones." },
+        releaseStatus: { type: "string", enum: ["private", "public"], description: "Omit to keep the current one (new avatars are private)." },
+        keepThumbnail: {
+          type: "boolean",
+          description: "Overwrite only: keep the current thumbnail. Otherwise the thumbnail is taken from the Scene view right before uploading.",
+        },
+      },
+    },
+    run: async ({ scenePath, path, platforms, name, description, tags, releaseStatus, keepThumbnail }) => {
+      const map = { pc: "Win64", quest: "Android", ios: "iOS" };
+      const buildTargets = [...new Set((platforms?.length ? platforms : ["pc"]).map((p) => map[p]).filter(Boolean))];
+      if (buildTargets.length === 0) throw new Error('platforms must be some of "pc", "quest", "ios"');
+      const sp = await currentScenePath(scenePath);
+      let targetId;
+      if (path) targetId = (await resolve(path, sp)).node.id;
+      const info = {};
+      if (name) info.name = name;
+      if (description) info.description = description;
+      if (tags?.length) info.tags = tags;
+      if (releaseStatus) info.releaseStatus = releaseStatus;
+      if (keepThumbnail) info.keepThumbnail = true;
+      const req = await api("POST", "/api/upload/requests", { scenePath: sp, targetId, buildTargets, info });
+
+      // 終わるまで待つ（確認を押すまでの時間も含む）。待ちきれなければ、続きは画面で見てもらう
+      const deadline = Date.now() + 45 * 60_000;
+      let r = req;
+      for (;;) {
+        await new Promise((res) => setTimeout(res, 2000));
+        r = await api("GET", `/api/upload/requests/${encodeURIComponent(req.id)}`).catch(() => r);
+        if (["succeeded", "failed", "cancelled", "expired"].includes(r.status)) break;
+        if (Date.now() > deadline) {
+          if (r.status !== "executing") await api("POST", `/api/upload/requests/${encodeURIComponent(req.id)}/cancel`).catch(() => {});
+          return {
+            status: r.status === "executing" ? "still_uploading" : "timed_out",
+            message:
+              r.status === "executing"
+                ? "The upload is still running. The user can follow it in the Upload panel."
+                : "The user did not confirm the upload in time. The confirmation was closed.",
+          };
+        }
+      }
+      const label = { Win64: "pc", Android: "quest", iOS: "ios" };
+      return {
+        status: r.status,
+        message: r.message,
+        results: (r.results ?? []).map((x) => ({ ...x, platform: label[x.buildTarget] ?? x.buildTarget, buildTarget: undefined })),
+      };
     },
   },
   {

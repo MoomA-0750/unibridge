@@ -74,7 +74,7 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 変更は unibridge の操作履歴に残り、利用者は History パネルから戻せます。それでも、頼まれていない変更はしないでください。
 - run_menu_item の結果は保存されません。残すなら save_scene を呼んでください（set_property・add_prefab・delete_gameobject・remove_component は保存まで行います）。
 - パッケージ（VPM。VCC と同じもの）は list_packages・search_packages で調べ、install_packages で入れ、remove_package・update_all_packages で外す・更新できます。作業に要るパッケージが入っていなければ、install_packages で入れてかまいません（入れたものは返答で伝えてください）。外す・更新は操作履歴から戻せないので、頼まれたときだけ行ってください。
-- アップロード（VRChat への公開）は unibridge の Upload パネルで利用者が行います。代わりに行わないでください。
+- アップロード（VRChat への公開）を頼まれたら upload_avatar を使ってください。画面に確認（著作権の同意と、上書きなら相手のアバター）が出て、利用者が押したときだけ進みます。送り先（PC・Quest・iOS）ごとに切り替えてビルドするので、プロジェクトのビルド対象を先に切り替える必要はありません。呼ぶ前にシーンを保存し、新しいアバターなら名前を決めてください（分からなければ利用者に聞いてください）。頼まれていないのにアップロードはしないでください。
 - Web のページは mcp__unibridge__browser_* の道具で開く・読む・押す・打つことができます。画面の「ブラウザ」と同じもので、利用者がログインしたサイト（BOOTH など）はそのまま使えます。パスワードは打たず、ログインが要るときは利用者に「ブラウザ」パネルでログインしてもらってください。
 - 落としたファイルは list_downloads で見られます。.unitypackage や、それを入れた zip は import_download でいま開いているプロジェクトに取り込めます。購入・支払い・投稿など、お金が動く・外に書き込む操作はしないでください。
 - Unity が開いている間にプロジェクトのファイル（Packages・ProjectSettings・Assets のスクリプトなど）を書き換えると、unibridge が Unity を起動し直します。シーンの中身を変えるときは、ファイルを直接書き換えず mcp__unibridge の道具を使ってください。
@@ -387,6 +387,8 @@ export function askAssistant(
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",
     "mcp__unibridge__browser_read", "mcp__unibridge__browser_screenshot", "mcp__unibridge__list_downloads",
+    // アップロードは画面の確認ダイアログで本人が同意する。その前に「許可／拒否」を重ねて聞かない
+    "mcp__unibridge__upload_avatar",
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];
   if (session.sessionId) args.push("--resume", session.sessionId);

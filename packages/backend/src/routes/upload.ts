@@ -9,6 +9,15 @@ import { avatarThumbDir, readUploadResult, UPLOAD_BUILD_TARGETS } from "../unity
 import { runUnityJob } from "../unity/process.js";
 import { isDaemonInModal } from "../unity/daemon.js";
 import fs from "fs";
+import { getCurrentProject } from "../projects/manager.js";
+import {
+  activeUploadRequest,
+  cancelUploadRequest,
+  claimUploadRequest,
+  createUploadRequest,
+  getUploadRequest,
+  reportUploadRequest,
+} from "../upload-requests.js";
 import path from "path";
 import {
   depositLoginSecret,
@@ -366,4 +375,84 @@ uploadRouter.post("/login/cancel", async (c) => {
     requestLoginCancel();
   }
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// アップロードの依頼（Claude などから。`upload-requests.ts`）
+//
+//   POST /requests             … 依頼を置く（道具から）。ほかの依頼が終わっていなければ 409
+//   GET  /requests/active      … まだ終わっていない依頼（画面が見に来る）
+//   GET  /requests/:id         … 依頼の様子（道具が終わるまで見に来る）
+//   POST /requests/:id/claim   … 画面が受け持つ（先に来た1つだけ）
+//   POST /requests/:id/report  … 受け持った画面が段階を知らせる
+//   POST /requests/:id/cancel  … 道具の側がやめる（押したあとは止めない）
+//
+// ★ここに agreed は無い。アップロードの本体は、画面の確認ダイアログで人が押したときに
+//   いつもの POST /execute で始まる
+// ---------------------------------------------------------------------------
+
+const uploadRequestSchema = z.object({
+  scenePath: z.string().min(1).optional(),
+  targetId: z.string().min(1).optional(),
+  targetPath: z.string().min(1).optional(),
+  buildTargets: z.array(buildTargetSchema).min(1).default(["Win64"]),
+  info: z
+    .object({
+      name: z.string().optional(),
+      description: z.string().optional(),
+      tags: z.array(z.string()).optional(),
+      releaseStatus: z.enum(["private", "public"]).optional(),
+      keepThumbnail: z.boolean().optional(),
+    })
+    .default({}),
+});
+
+uploadRouter.post("/requests", zValidator("json", uploadRequestSchema), async (c) => {
+  const project = getCurrentProject();
+  if (!project) return c.json({ error: "No project is open in unibridge." }, 409);
+  const busy = activeUploadRequest();
+  if (busy) return c.json({ error: "Another upload request is in progress.", request: busy }, 409);
+  const data = c.req.valid("json");
+  const r = createUploadRequest({ ...data, buildTargets: [...new Set(data.buildTargets)], projectId: project.id });
+  return c.json(r, 201);
+});
+
+uploadRouter.get("/requests/active", (c) => c.json({ request: activeUploadRequest() }));
+
+uploadRouter.get("/requests/:id", (c) => {
+  const r = getUploadRequest(c.req.param("id"));
+  if (!r) return c.json({ error: "no such upload request" }, 404);
+  return c.json(r);
+});
+
+const clientSchema = z.object({ client: z.string().min(1).max(100) });
+
+uploadRouter.post("/requests/:id/claim", zValidator("json", clientSchema), (c) => {
+  const r = claimUploadRequest(c.req.param("id"), c.req.valid("json").client);
+  if (!r) return c.json({ error: "already taken or finished" }, 409);
+  return c.json(r);
+});
+
+uploadRouter.post(
+  "/requests/:id/report",
+  zValidator(
+    "json",
+    clientSchema.extend({
+      status: z.enum(["preparing", "confirming", "executing", "succeeded", "failed", "cancelled"]),
+      message: z.string().max(4000).optional(),
+      results: z.array(z.unknown()).max(10).optional(),
+    }),
+  ),
+  (c) => {
+    const { client, ...patch } = c.req.valid("json");
+    const r = reportUploadRequest(c.req.param("id"), client, patch);
+    if (!r) return c.json({ error: "not yours or already finished" }, 409);
+    return c.json(r);
+  },
+);
+
+uploadRouter.post("/requests/:id/cancel", (c) => {
+  const r = cancelUploadRequest(c.req.param("id"));
+  if (!r) return c.json({ error: "no such upload request" }, 404);
+  return c.json(r);
 });

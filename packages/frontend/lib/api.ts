@@ -922,6 +922,47 @@ export function submitUploadExecute(
 }
 
 /**
+ * Claude などから頼まれたアップロード（backend の `upload-requests.ts`）。
+ * 画面は受け持って、いつもの下調べと確認ダイアログを出す。**同意は確認ダイアログで人が押す**
+ */
+export type UploadRequestItem = {
+  id: string;
+  projectId: string;
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  buildTargets: UploadBuildTarget[];
+  info: { name?: string; description?: string; tags?: string[]; releaseStatus?: "private" | "public"; keepThumbnail?: boolean };
+  status: string;
+};
+
+export async function fetchActiveUploadRequest(): Promise<UploadRequestItem | null> {
+  const res = await request<{ request: UploadRequestItem | null }>("/api/upload/requests/active", { cache: "no-store" });
+  return res.request;
+}
+
+export function fetchUploadRequest(id: string): Promise<UploadRequestItem> {
+  return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}`, { cache: "no-store" });
+}
+
+export function claimUploadRequest(id: string, client: string): Promise<UploadRequestItem> {
+  return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}/claim`, {
+    method: "POST",
+    body: JSON.stringify({ client }),
+  });
+}
+
+export function reportUploadRequest(
+  id: string,
+  body: { client: string; status: string; message?: string; results?: unknown[] },
+): Promise<UploadRequestItem> {
+  return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}/report`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/**
  * 直前のアップロードジョブが書いた結果JSON。
  *
  * 404は「まだ実行していない」か「結果を書く前にUnityが死んだ」。
