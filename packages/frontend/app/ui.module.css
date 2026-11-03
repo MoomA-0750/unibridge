@@ -6361,3 +6361,81 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---------------------------------------------------------------------------
+   Unity の窓から開いた小窓（◉ の選択窓・色の窓・選択式の欄のメニュー）。
+   Unity と同じく元の窓の上に浮かせて出す。題と閉じる（右上の ×）は窓の枠に付ける
+--------------------------------------------------------------------------- */
+.unityPopupBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--overlay) 45%, transparent);
+}
+
+.unityPopup {
+  display: flex;
+  flex-direction: column;
+  min-width: min(280px, 100%);
+  max-width: 100%;
+  max-height: min(86vh, 100%);
+  background: var(--panel);
+  color: var(--foreground);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.unityPopupTitleBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--raised);
+  flex-shrink: 0;
+}
+
+.unityPopupTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.unityPopupClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.unityPopupClose:hover {
+  background: var(--hover);
+}
+
+.unityPopupBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.unityPopupShot {
+  display: flex;
+  flex-direction: column;
+}

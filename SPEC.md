@@ -143,6 +143,7 @@
 - 通常モード（画面なし）のままでも、多くのツールの窓は「仮の窓」として扱える。扱えないときは第3章のとおり GUI に切り替える。（仮）
 - 仮の窓を画面なしで描く回（Repaint）には、捨てる描き先を当てる。記録の仕組みが拾わない描き方（色を選ぶ窓の色見本など）が GPU に描いても、Unity が落ちない。確かめ方: Directional Light の Inspector で Color の欄を押して色を選ぶ窓を開き、その窓の中身を取る（`POST /api/editor-windows/:id/elements`）。常駐が落ちずに、R・G・B・A と16進の欄が返る。（仮）
 - 色を選ぶ窓は、本物と同じ大きさ（幅 233）で開く。（仮）
+- Unity の窓のタブから開いた小窓（物の欄の ◉ で開く選択窓・色を選ぶ窓・選択式の欄のメニュー）は、Unity と同じく元の窓の上に浮かせて出す。元の窓は下に見えたまま（押せない）。小窓の題と閉じる（右上の ×）は小窓の枠に付け、小窓の外を押しても閉じる。画面に収まらない小窓は、開いたときに Unity 側の窓を画面に収まる大きさに縮める（中身が並び直る）。確かめ方: Inspector の Unity's own view で Animator の Controller の ◉ を押すと、Inspector の上に選択窓が浮かび、選んで × で閉じると欄に入っている。幅 400px でも選択窓が画面に収まる。（仮）
 - Animator・Animation・Timeline は専用のパネル（「＋」から開く）。Unity の窓を映すと、ステートの図は画面なしの Unity では描かれず、VRChat のアバターは Avatar Descriptor のレイヤーにコントローラーを持つので、中身を Unity から読んで画面で描く。今は見るだけ。（仮）
   - Animator: 選んだ物の Animator と Avatar Descriptor のレイヤー（Base・Additive・Gesture・Action・FX など）から、上の切り替えでコントローラーを選ぶ。Project で .controller を選んでもよい。左に Layers と Parameters（型と既定値）、右にステートの図（Entry・Any State・Exit・既定のステートはオレンジ・子のステートマシンはダブルクリックで入り、上のパンくずで戻る）。ステートや線を押すと、モーション・Speed・Write Defaults・Behaviour・遷移の条件を下に出す。モーションのクリップを押すと Animation パネルで開く。図はドラッグで動かし、ホイールか2本指で拡大縮小する
   - Animation: Animator で押したクリップ、Project で選んだ .anim、選んだ物のコントローラーのクリップの一覧から選ぶ。行（オブジェクトのパス × プロパティ）ごとにキーを時間の上へ並べる。キーを押すと時刻と値、行を押すと値の曲線を出す（キーの間は直線）

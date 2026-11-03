@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type {
   EditorWindowCaptureMeta,
   EditorWindowCatalog,
@@ -372,7 +373,31 @@ export function EditorWindowsPanel({
     };
   }, []);
 
+  /**
+   * 選択窓などを上に浮かせている間、下に残す元の窓の絵。元の窓に戻ったら（撮り直した絵に替わるので）捨てる
+   */
+  const [baseShot, setBaseShot] = useState<EditorWindowShot | null>(null);
+  const baseShotRef = useRef<EditorWindowShot | null>(null);
+  const keepBase = useCallback((next: EditorWindowShot | null) => {
+    const prevBase = baseShotRef.current;
+    if (prevBase === next) return;
+    if (prevBase) URL.revokeObjectURL(prevBase.url);
+    baseShotRef.current = next;
+    setBaseShot(next);
+  }, []);
   const replaceShot = useCallback((next: EditorWindowShot | null) => {
+    const prev = shotRef.current;
+    // ★元の窓 → 元の窓から開いた窓（選択窓・色の窓・メニュー）に替わるときは、元の窓の絵を捨てずに
+    //   下に残す（上に浮かせて出すため）。元の窓に戻ったら残した絵は要らない
+    if (fixedWindowId !== undefined && next?.meta && next.meta.id !== fixedWindowId) {
+      if (prev?.meta?.id === fixedWindowId) {
+        keepBase(prev);
+        setShot(next);
+        return;
+      }
+    } else if (baseShotRef.current) {
+      keepBase(null);
+    }
     setShot((prev) => {
       // ★同じ窓の撮り直しが重なったとき、先に頼んで遅れて届いた方では上書きしない。
       //   縮めた直後に古い幅の絵が後から届き、そのまま残っていた
@@ -386,6 +411,9 @@ export function EditorWindowsPanel({
       if (prev) URL.revokeObjectURL(prev.url);
       return next;
     });
+  }, [fixedWindowId, keepBase]);
+  useEffect(() => () => {
+    if (baseShotRef.current) URL.revokeObjectURL(baseShotRef.current.url);
   }, []);
 
   /** 次に起動するときのモード。窓の一覧を取り直すたびに取り直す（backend が起動し直すと戻る） */
@@ -749,6 +777,36 @@ export function EditorWindowsPanel({
   useEffect(() => {
     if (shot?.meta && shot.meta.id === fixedWindowId) fitWidth();
   }, [shot, fixedWindowId, fitWidth]);
+
+  // ★浮かせた小窓（選択窓など）は、画面に収まる大きさに Unity 側で縮める（Unity で窓を縮めたときと同じく
+  //   中身が並び直る）。スマホでは選択窓（525 点）が画面より広く、右が切れていた。開くたびに1回だけ
+  const fittedPopupRef = useRef<number | null>(null);
+  useEffect(() => {
+    const meta = shot?.meta;
+    if (fixedWindowId === undefined || !meta || meta.id === fixedWindowId) {
+      fittedPopupRef.current = null;
+      return;
+    }
+    if (fittedPopupRef.current === meta.id) return;
+    fittedPopupRef.current = meta.id;
+    // 浮かせた窓の枠（左右の余白 16px・枠線）と題の帯の分を引く
+    const maxW = Math.floor((window.innerWidth - 34) / UNITY_ZOOM);
+    const maxH = Math.floor((window.innerHeight * 0.86 - 40) / UNITY_ZOOM);
+    const width = meta.width > maxW + 1 ? maxW : undefined;
+    const height = meta.height > maxH + 1 ? maxH : undefined;
+    if (width === undefined && height === undefined) return;
+    const id = meta.id;
+    void (async () => {
+      try {
+        await resizeEditorWindow(id, { width, height });
+        const next = await captureEditorWindow(id);
+        if (shotRef.current?.meta?.id === id) replaceShot(next);
+        else URL.revokeObjectURL(next.url);
+      } catch {
+        // 縮められなくても、そのままの大きさで出す（浮かせた窓の中で送れる）
+      }
+    })();
+  }, [shot, fixedWindowId, replaceShot]);
 
   // 1つの窓のタブ: 外から中身が変わった（Inspector の対象を合わせ直した等）ら撮り直す
   useEffect(() => {
@@ -1121,6 +1179,253 @@ export function EditorWindowsPanel({
     );
   });
 
+  /**
+   * ★選択窓・色の窓・選択式の欄のメニュー（元の窓から開いた窓）は、Unity と同じく**元の窓の上に浮かせて**出す。
+   *   元の窓の中身を差し替えて出していたときは、Inspector の幅に収まらずはみ出し、閉じるも窓の外の
+   *   上の帯にあって分かりにくかった。元の窓は下に残したまま（押せない）にする
+   */
+  const popupOpen = !!(fixed && shot?.meta && shot.meta.id !== fixedWindowId);
+  const mainShot = popupOpen ? baseShot : shot;
+  const popupEntry = popupOpen ? windows?.items.find((i) => i.id === shot!.meta!.id) : undefined;
+
+  const onNativePress = (...args: Parameters<typeof press>) => void press(...args);
+  // 絵の欄の中で ref を読むのは押した・引いたときの手当て（イベント）だけ。描画中には読まない。
+  // 同じ絵の欄を、元の窓（下）と浮かせた窓（上）の2か所で出すので関数にしてある
+  /* eslint-disable react-hooks/refs */
+  const renderShot = (s: EditorWindowShot, popup: boolean) => (
+        <div ref={popup ? undefined : shotBoxRef} className={popup ? styles.unityPopupShot : fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
+          {s.elements && s.meta && !s.meta.isVirtual && (
+            <div className={styles.menuItemBadges}>
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                aria-pressed={view === "native"}
+                onClick={() => setView("native")}
+              >
+                {t("editor_windows.view_native")}
+              </button>
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                aria-pressed={view === "image"}
+                onClick={() => setView("image")}
+              >
+                {t("editor_windows.view_image")}
+              </button>
+            </div>
+          )}
+          {s.elements && s.meta && (view === "native" || s.meta.isVirtual) ? (
+            <NativeWindowView
+              shot={s}
+              elements={s.elements}
+              canPress={canPress}
+              onPress={onNativePress}
+              onLiveDrag={liveDrag}
+              clipTop={clipHeader && s.meta.isVirtual ? (s.meta.componentsTop ?? 0) : 0}
+              layoutWidth={fixed && s.meta.id === fixedWindowId ? (layoutWidth ?? undefined) : undefined}
+              ownBodies={fixed && s.meta.id === fixedWindowId ? ownBodies : undefined}
+            />
+          ) : (
+          <>
+          {/* backendが返すPNGをそのまま出すだけなのでnext/imageの最適化は不要 */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className={styles.previewImage}
+            src={s.url}
+            alt={t("editor_windows.shot_alt")}
+            // 1点を UNITY_ZOOM px で出す。`pixelsPerPoint` は毎回返ってくるので焼き込まない
+            style={{
+              width: s.meta ? `${(s.meta.widthPx / s.meta.pixelsPerPoint) * UNITY_ZOOM}px` : undefined,
+              maxWidth: "100%",
+              // メタが無い＝世代も縮尺も分からない。**押させない**
+              cursor: s.meta && canPress ? "crosshair" : "default",
+              // スマホでなぞった時にページのスクロールに取られると、ドラッグが届かない。
+              // 絵の上だけ一本指のスクロールを止める（拡大縮小は残す）
+              touchAction: "pinch-zoom",
+            }}
+            // ブラウザ自身の画像ドラッグ（ゴースト画像）を止める。止めないと
+            // pointerup が来ず、ドラッグとして送れない
+            draggable={false}
+            onDragStart={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              const meta = s.meta;
+              if (!meta || !canPress) return;
+              try {
+                // 絵の外で離しても pointerup をここで受ける
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // 取れなくても、絵の上で離せば同じに動く
+              }
+              dragStartRef.current = {
+                at: pointFromClick(e, meta),
+                clientX: e.clientX,
+                clientY: e.clientY,
+              };
+            }}
+            onPointerUp={(e) => {
+              const meta = s.meta;
+              const start = dragStartRef.current;
+              dragStartRef.current = null;
+              if (!meta || !canPress || !start) return;
+              const end = pointFromClick(e, meta);
+              setLastPoint({ id: meta.id, ...end });
+              const moved = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY);
+              // 押し下げと離しは**同じジョブに**（間に他のジョブが挟まると
+              // 押しっぱなしになる）
+              if (moved <= DRAG_THRESHOLD_PX) {
+                void press([
+                  { type: "MouseDown", ...start.at, clickCount: 1 },
+                  { type: "MouseUp", ...start.at, clickCount: 1 },
+                ]);
+                return;
+              }
+              // ★ドラッグ。スライダーを動かすのに要る（FaceEmo の表情エディタの
+              //   数値欄は文字を受け付けず、つまみを引けば値が入った。F34-3 と同じ）。
+              //   途中の点をいくつか挟む（1回で飛ばすと、つまみを掴み損ねる作りがある）
+              const steps = [0.33, 0.66, 1].map((r) => ({
+                type: "MouseDrag" as const,
+                x: start.at.x + (end.x - start.at.x) * r,
+                y: start.at.y + (end.y - start.at.y) * r,
+              }));
+              void press([
+                { type: "MouseDown", ...start.at, clickCount: 1 },
+                ...steps,
+                { type: "MouseUp", ...end, clickCount: 1 },
+              ]);
+            }}
+            onPointerCancel={() => {
+              dragStartRef.current = null;
+            }}
+          />
+          </>
+          )}
+          {/* ★1つの窓のタブで部品として描けている間は、送り・キー・文字の欄を出さない（Unity の窓には
+              無い。文字は部品の欄に直接打てる）。絵でしか出せない窓のときだけ出す */}
+          {!(fixed && s.elements && s.meta && (view === "native" || s.meta.isVirtual)) && (
+          <>
+          {s.meta && (
+            <div className={styles.menuItemBadges}>
+              {/* 縦に長いインスペクタは、**転がさないと下半分に触れない** */}
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={!canPress}
+                onClick={() => void press([scrollBy(s.meta!, -1)])}
+              >
+                {t("editor_windows.scroll_up")}
+              </button>
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={!canPress}
+                onClick={() => void press([scrollBy(s.meta!, 1)])}
+              >
+                {t("editor_windows.scroll_down")}
+              </button>
+            </div>
+          )}
+          {s.meta && (
+            <div className={styles.menuItemBadges}>
+              {KEYS.map(({ key, label, icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={styles.inspectorMinorButton}
+                  disabled={!canPress}
+                  onClick={() => {
+                    const at = keyPoint(s.meta!);
+                    void press([
+                      { type: "KeyDown", ...at, key },
+                      // 本物の Enter と同じく文字の '\n' も送る（NativeWindowView の typeInto と同じ理由）
+                      ...(key === "Return" ? [{ type: "KeyDown" as const, ...at, character: "\n" }] : []),
+                      { type: "KeyUp", ...at, key },
+                    ]);
+                  }}
+                >
+                  {icon ? <Icon name={icon} label={label} /> : label}
+                </button>
+              ))}
+            </div>
+          )}
+          {s.meta && (
+            <div className={styles.structuralAddRow}>
+              {/* IMGUIのテキスト欄が見るのは `character`（F34-4）。
+                  **クリックすると中身が全選択される**ので、打つと置き換わる */}
+              <input
+                type="text"
+                className={styles.inspectorEditInput}
+                placeholder={t("editor_windows.type_placeholder")}
+                value={typing}
+                disabled={!canPress}
+                onChange={(e) => setTyping(e.target.value)}
+                onKeyDown={stopEnterPropagation}
+              />
+              <button
+                type="button"
+                className={styles.inspectorMinorButton}
+                disabled={!canPress || typing === ""}
+                onClick={() => {
+                  const at = keyPoint(s.meta!);
+                  const chars = [...typing].slice(0, MAX_EVENTS_PER_JOB);
+                  void press(chars.map((c) => ({ type: "KeyDown" as const, ...at, character: c })));
+                  setTyping("");
+                }}
+              >
+                {t("editor_windows.type_send")}
+              </button>
+            </div>
+          )}
+          {s.meta && <p className={styles.previewHint}>{t("editor_windows.press_hint")}</p>}
+          </>
+          )}
+          {/* 窓は在るが中身が描かれていない。黙って真っ白を見せない */}
+          {s.meta?.blank && blankHint !== "" && (
+            <p className={styles.previewHint}>{blankHint ?? t("editor_windows.blank")}</p>
+          )}
+          {/* ヘッダを読めなかった＝世代も座標も分からない。押せない */}
+          {!s.meta && <p className={styles.previewHint}>{t("editor_windows.no_meta")}</p>}
+
+          {/* ---------------------------------------------------------------
+              差した結果。**頼んだものではなく窓が実際に見ているもの**を出す
+          ---------------------------------------------------------------- */}
+          {!fixed && target && (
+            <p className={styles.previewHint}>
+              {target.inspectedName
+                ? t("editor_windows.target_result", {
+                    name: target.inspectedName,
+                    locked: String(target.locked),
+                  })
+                : t("editor_windows.target_empty")}
+            </p>
+          )}
+
+          {/* ---------------------------------------------------------------
+              押した結果。**0件でも失敗ではない**（F26-2）ので普通の文字で出す
+          ---------------------------------------------------------------- */}
+          {/* 1つの窓のタブ（Inspector など）では出さない（裏の動きを語らない。結果は窓の絵で分かる） */}
+          {!fixed && input && (
+            <>
+              <p className={styles.previewHint}>
+                {t("editor_windows.input_result", {
+                  sent: input.sent,
+                  used: input.used,
+                  ms: input.elapsedMs,
+                })}
+              </p>
+              {input.used === 0 && (
+                <p className={styles.previewHint}>{t("editor_windows.input_none")}</p>
+              )}
+              {input.opened.length > 0 && (
+                <p className={styles.previewHint}>
+                  {t("editor_windows.input_opened", { count: input.opened.length })}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+  );
+  /* eslint-enable react-hooks/refs */
+
   // 1つの窓のタブで、その窓がもう無い（閉じた・Unity が入れ替わった）
   if (fixed && gone && reopenWhenGone) {
     return <GoneReopen onGone={onWindowGone} />;
@@ -1187,23 +1492,6 @@ export function EditorWindowsPanel({
               </span>
             );
           })()}
-          {/* ◉ の選択窓・選択式の欄のメニューを、このタブの中に出している間。閉じたら元の窓に戻る */}
-          {shot?.meta && shot.meta.id !== fixedWindowId && (
-            <div className={styles.inlineWindowBar}>
-              <span className={styles.inlineWindowTitle}>
-                {windows?.items.find((i) => i.id === shot.meta!.id)?.title ?? ""}
-              </span>
-              <button
-                type="button"
-                className={styles.inspectorMinorButton}
-                // ★押した結果を撮っている途中でも閉じられる（待たせると、閉じられないように見えた）
-                disabled={busy === "close"}
-                onClick={() => closeInline()}
-              >
-                {t("common.close")}
-              </button>
-            </div>
-          )}
         </div>
       ) : (
         <>
@@ -1394,248 +1682,58 @@ export function EditorWindowsPanel({
               canPress,
             })
           : aboveWindow)}
-      {fixed && shot?.meta && shot.meta.id !== fixedWindowId &&
-      windows?.items.find((i) => i.id === shot.meta!.id)?.type === "UnityEditor.ColorPicker" ? (
-        // Unity の色の窓は部品として拾えないので、画面の色選びを出す
-        <ColorPickerForm
-          key={shot.meta.id}
-          initial={takeLastPressedColor()}
-          disabled={busy !== null}
-          onApply={applyPickerColor}
-          onCancel={() => closeInline()}
-        />
-      ) : shot && (
-        <div ref={shotBoxRef} className={fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
-          {shot.elements && shot.meta && !shot.meta.isVirtual && (
-            <div className={styles.menuItemBadges}>
-              <button
-                type="button"
-                className={styles.inspectorMinorButton}
-                aria-pressed={view === "native"}
-                onClick={() => setView("native")}
-              >
-                {t("editor_windows.view_native")}
-              </button>
-              <button
-                type="button"
-                className={styles.inspectorMinorButton}
-                aria-pressed={view === "image"}
-                onClick={() => setView("image")}
-              >
-                {t("editor_windows.view_image")}
-              </button>
-            </div>
-          )}
-          {shot.elements && shot.meta && (view === "native" || shot.meta.isVirtual) ? (
-            <NativeWindowView
-              shot={shot}
-              elements={shot.elements}
-              canPress={canPress}
-              onPress={(events, anchor, opts) => void press(events, anchor, opts)}
-              onLiveDrag={liveDrag}
-              clipTop={clipHeader && shot.meta.isVirtual ? (shot.meta.componentsTop ?? 0) : 0}
-              layoutWidth={fixed && shot.meta.id === fixedWindowId ? (layoutWidth ?? undefined) : undefined}
-              ownBodies={fixed && shot.meta.id === fixedWindowId ? ownBodies : undefined}
-            />
-          ) : (
-          <>
-          {/* backendが返すPNGをそのまま出すだけなのでnext/imageの最適化は不要 */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            className={styles.previewImage}
-            src={shot.url}
-            alt={t("editor_windows.shot_alt")}
-            // 1点を UNITY_ZOOM px で出す。`pixelsPerPoint` は毎回返ってくるので焼き込まない
-            style={{
-              width: shot.meta ? `${(shot.meta.widthPx / shot.meta.pixelsPerPoint) * UNITY_ZOOM}px` : undefined,
-              maxWidth: "100%",
-              // メタが無い＝世代も縮尺も分からない。**押させない**
-              cursor: shot.meta && canPress ? "crosshair" : "default",
-              // スマホでなぞった時にページのスクロールに取られると、ドラッグが届かない。
-              // 絵の上だけ一本指のスクロールを止める（拡大縮小は残す）
-              touchAction: "pinch-zoom",
-            }}
-            // ブラウザ自身の画像ドラッグ（ゴースト画像）を止める。止めないと
-            // pointerup が来ず、ドラッグとして送れない
-            draggable={false}
-            onDragStart={(e) => e.preventDefault()}
+      {mainShot && renderShot(mainShot, false)}
+      {popupOpen && shot && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className={styles.unityPopupBackdrop}
+            // 窓の外を押したら閉じる（Unity のメニューと同じ。選択窓・色の窓も、選ばずに閉じる）
             onPointerDown={(e) => {
-              const meta = shot.meta;
-              if (!meta || !canPress) return;
-              try {
-                // 絵の外で離しても pointerup をここで受ける
-                e.currentTarget.setPointerCapture(e.pointerId);
-              } catch {
-                // 取れなくても、絵の上で離せば同じに動く
-              }
-              dragStartRef.current = {
-                at: pointFromClick(e, meta),
-                clientX: e.clientX,
-                clientY: e.clientY,
-              };
+              if (e.target === e.currentTarget && busy !== "close") closeInline();
             }}
-            onPointerUp={(e) => {
-              const meta = shot.meta;
-              const start = dragStartRef.current;
-              dragStartRef.current = null;
-              if (!meta || !canPress || !start) return;
-              const end = pointFromClick(e, meta);
-              setLastPoint({ id: meta.id, ...end });
-              const moved = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY);
-              // 押し下げと離しは**同じジョブに**（間に他のジョブが挟まると
-              // 押しっぱなしになる）
-              if (moved <= DRAG_THRESHOLD_PX) {
-                void press([
-                  { type: "MouseDown", ...start.at, clickCount: 1 },
-                  { type: "MouseUp", ...start.at, clickCount: 1 },
-                ]);
-                return;
-              }
-              // ★ドラッグ。スライダーを動かすのに要る（FaceEmo の表情エディタの
-              //   数値欄は文字を受け付けず、つまみを引けば値が入った。F34-3 と同じ）。
-              //   途中の点をいくつか挟む（1回で飛ばすと、つまみを掴み損ねる作りがある）
-              const steps = [0.33, 0.66, 1].map((r) => ({
-                type: "MouseDrag" as const,
-                x: start.at.x + (end.x - start.at.x) * r,
-                y: start.at.y + (end.y - start.at.y) * r,
-              }));
-              void press([
-                { type: "MouseDown", ...start.at, clickCount: 1 },
-                ...steps,
-                { type: "MouseUp", ...end, clickCount: 1 },
-              ]);
-            }}
-            onPointerCancel={() => {
-              dragStartRef.current = null;
-            }}
-          />
-          </>
-          )}
-          {/* ★1つの窓のタブで部品として描けている間は、送り・キー・文字の欄を出さない（Unity の窓には
-              無い。文字は部品の欄に直接打てる）。絵でしか出せない窓のときだけ出す */}
-          {!(fixed && shot.elements && shot.meta && (view === "native" || shot.meta.isVirtual)) && (
-          <>
-          {shot.meta && (
-            <div className={styles.menuItemBadges}>
-              {/* 縦に長いインスペクタは、**転がさないと下半分に触れない** */}
-              <button
-                type="button"
-                className={styles.inspectorMinorButton}
-                disabled={!canPress}
-                onClick={() => void press([scrollBy(shot.meta!, -1)])}
-              >
-                {t("editor_windows.scroll_up")}
-              </button>
-              <button
-                type="button"
-                className={styles.inspectorMinorButton}
-                disabled={!canPress}
-                onClick={() => void press([scrollBy(shot.meta!, 1)])}
-              >
-                {t("editor_windows.scroll_down")}
-              </button>
-            </div>
-          )}
-          {shot.meta && (
-            <div className={styles.menuItemBadges}>
-              {KEYS.map(({ key, label, icon }) => (
+          >
+            <div
+              className={styles.unityPopup}
+              role="dialog"
+              aria-label={popupEntry?.title ?? ""}
+              style={{
+                width: shot.meta && popupEntry?.type !== "UnityEditor.ColorPicker"
+                  ? `${(shot.meta.widthPx / shot.meta.pixelsPerPoint) * UNITY_ZOOM}px`
+                  : undefined,
+              }}
+            >
+              <div className={styles.unityPopupTitleBar}>
+                <span className={styles.unityPopupTitle}>{popupEntry?.title ?? ""}</span>
                 <button
-                  key={key}
                   type="button"
-                  className={styles.inspectorMinorButton}
-                  disabled={!canPress}
-                  onClick={() => {
-                    const at = keyPoint(shot.meta!);
-                    void press([
-                      { type: "KeyDown", ...at, key },
-                      // 本物の Enter と同じく文字の '\n' も送る（NativeWindowView の typeInto と同じ理由）
-                      ...(key === "Return" ? [{ type: "KeyDown" as const, ...at, character: "\n" }] : []),
-                      { type: "KeyUp", ...at, key },
-                    ]);
-                  }}
+                  className={styles.unityPopupClose}
+                  aria-label={t("common.close")}
+                  title={t("common.close")}
+                  // ★押した結果を撮っている途中でも閉じられる（待たせると、閉じられないように見えた）
+                  disabled={busy === "close"}
+                  onClick={() => closeInline()}
                 >
-                  {icon ? <Icon name={icon} label={label} /> : label}
+                  <Icon name="close" size={14} />
                 </button>
-              ))}
+              </div>
+              <div className={styles.unityPopupBody}>
+                {popupEntry?.type === "UnityEditor.ColorPicker" ? (
+                  // Unity の色の窓は部品として拾えないので、画面の色選びを出す
+                  <ColorPickerForm
+                    key={shot.meta!.id}
+                    initial={takeLastPressedColor()}
+                    disabled={busy !== null}
+                    onApply={applyPickerColor}
+                    onCancel={() => closeInline()}
+                  />
+                ) : (
+                  renderShot(shot, true)
+                )}
+              </div>
             </div>
-          )}
-          {shot.meta && (
-            <div className={styles.structuralAddRow}>
-              {/* IMGUIのテキスト欄が見るのは `character`（F34-4）。
-                  **クリックすると中身が全選択される**ので、打つと置き換わる */}
-              <input
-                type="text"
-                className={styles.inspectorEditInput}
-                placeholder={t("editor_windows.type_placeholder")}
-                value={typing}
-                disabled={!canPress}
-                onChange={(e) => setTyping(e.target.value)}
-                onKeyDown={stopEnterPropagation}
-              />
-              <button
-                type="button"
-                className={styles.inspectorMinorButton}
-                disabled={!canPress || typing === ""}
-                onClick={() => {
-                  const at = keyPoint(shot.meta!);
-                  const chars = [...typing].slice(0, MAX_EVENTS_PER_JOB);
-                  void press(chars.map((c) => ({ type: "KeyDown" as const, ...at, character: c })));
-                  setTyping("");
-                }}
-              >
-                {t("editor_windows.type_send")}
-              </button>
-            </div>
-          )}
-          {shot.meta && <p className={styles.previewHint}>{t("editor_windows.press_hint")}</p>}
-          </>
-          )}
-          {/* 窓は在るが中身が描かれていない。黙って真っ白を見せない */}
-          {shot.meta?.blank && blankHint !== "" && (
-            <p className={styles.previewHint}>{blankHint ?? t("editor_windows.blank")}</p>
-          )}
-          {/* ヘッダを読めなかった＝世代も座標も分からない。押せない */}
-          {!shot.meta && <p className={styles.previewHint}>{t("editor_windows.no_meta")}</p>}
-
-          {/* ---------------------------------------------------------------
-              差した結果。**頼んだものではなく窓が実際に見ているもの**を出す
-          ---------------------------------------------------------------- */}
-          {!fixed && target && (
-            <p className={styles.previewHint}>
-              {target.inspectedName
-                ? t("editor_windows.target_result", {
-                    name: target.inspectedName,
-                    locked: String(target.locked),
-                  })
-                : t("editor_windows.target_empty")}
-            </p>
-          )}
-
-          {/* ---------------------------------------------------------------
-              押した結果。**0件でも失敗ではない**（F26-2）ので普通の文字で出す
-          ---------------------------------------------------------------- */}
-          {/* 1つの窓のタブ（Inspector など）では出さない（裏の動きを語らない。結果は窓の絵で分かる） */}
-          {!fixed && input && (
-            <>
-              <p className={styles.previewHint}>
-                {t("editor_windows.input_result", {
-                  sent: input.sent,
-                  used: input.used,
-                  ms: input.elapsedMs,
-                })}
-              </p>
-              {input.used === 0 && (
-                <p className={styles.previewHint}>{t("editor_windows.input_none")}</p>
-              )}
-              {input.opened.length > 0 && (
-                <p className={styles.previewHint}>
-                  {t("editor_windows.input_opened", { count: input.opened.length })}
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
       {!fixed && (
         <>
