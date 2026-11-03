@@ -7,6 +7,9 @@ import { config } from "../config.js";
 import { isUnityRunning, runUnityJob } from "../unity/process.js";
 import { H264Encoder, maxBitrateFor, probeVideoEncoder, type VideoEncoderInfo } from "../unity/video-encoder.js";
 import { RateController } from "../unity/rate-control.js";
+import { UnityFrameStream } from "../unity/frame-stream.js";
+import { liveDaemonPort } from "../unity/daemon.js";
+import { requireCurrentProjectPath } from "../projects/manager.js";
 import { reportLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
 
@@ -251,6 +254,10 @@ type StreamSession = {
   encoderInfo: VideoEncoderInfo | null;
   encoder: H264Encoder | null;
   rate: RateController;
+  /** 常駐へつなぎっぱなしにした線（frame-stream.ts）。張れなければ null で、1枚ずつ `/run` で頼む */
+  frames: UnityFrameStream | null;
+  /** 線が張れなかったとき、次に試す時刻（古い常駐は `/preview-stream` を持たない） */
+  framesRetryAt: number;
   ack: number;
   /**
    * 受け取った更新の通し番号の最大。更新は重ねて送られてくる（往復を待たない）ので、
@@ -289,6 +296,11 @@ const ACK_WINDOW = 6;
  *   これより詰めると、Unity の手がほぼ配信だけで埋まり、Inspector などの頼みが待たされる
  */
 const MIN_INTERVAL_MS = 33;
+/**
+ * つなぎっぱなしの線で描くときの間隔の下限（60fps）。
+ * 1枚ごとの往復とファイルが無くなり、Unity は GPU を待たずに読むので、30fps の天井を越えられる
+ */
+const PUSH_INTERVAL_MS = 16;
 /** 同じ絵が続いた時の間隔の上限 */
 const IDLE_INTERVAL_MS = 400;
 /**
@@ -323,7 +335,74 @@ function clampSize(v: unknown, fallback: number, max: number): number {
 /** 常駐の応答の行（`[UnityDaemon] X 完了 (Nms)`）。Unity の中で掛かった時間 */
 const DONE_LINE = /^\[UnityDaemon\] \S+ 完了 \((\d+)ms\)$/;
 
-async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknown; unityMs: number; jobMs: number }> {
+type RenderedFrame = {
+  buf: Buffer;
+  pose: unknown;
+  unityMs: number;
+  jobMs: number;
+  /** 画素の形（動画のときだけ意味がある） */
+  format: "rgb24" | "rgba";
+  /** つなぎっぱなしの線で描いたか */
+  pushed: boolean;
+};
+
+/** 線を使えるなら返す（張っていなければ張る）。使えなければ null */
+function frameStreamFor(s: StreamSession): UnityFrameStream | null {
+  if (!config.unityDaemon.enabled) return null;
+  if (s.frames && !s.frames.closed) return s.frames;
+  if (s.frames) {
+    // 切れた（常駐の起動し直し・古い常駐で断られた）。少し置いてから張り直す
+    s.frames = null;
+    s.framesRetryAt = Date.now() + 5000;
+  }
+  if (Date.now() < s.framesRetryAt) return null;
+  let projectPath: string;
+  try {
+    projectPath = requireCurrentProjectPath();
+  } catch {
+    return null;
+  }
+  const port = liveDaemonPort(projectPath);
+  if (port === null) return null;
+  s.frames = new UnityFrameStream(port);
+  return s.frames;
+}
+
+/**
+ * 1枚描く。動画で、視点が決まっている（か Game ビュー）なら、つなぎっぱなしの線で頼む。
+ * 視点の無い1枚（自動で寄せる）と、線が使えないときは今までどおり `/run` で頼む
+ */
+async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
+  if (s.codec === "h264" && (s.game || s.pose)) {
+    const stream = frameStreamFor(s);
+    if (stream) {
+      const args = ["-width", String(s.width), "-height", String(s.height)];
+      if (s.game) args.push("-gameView", "1");
+      else if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
+      if (!s.game && s.pose?.ortho) args.push("-ortho", "1");
+      if (s.scenePath) args.push("-scenePath", s.scenePath);
+      if (!s.game && s.selectedId) args.push("-selectedId", s.selectedId);
+      const t0 = Date.now();
+      try {
+        const f = await stream.request(args);
+        return {
+          buf: f.buf,
+          pose: null,
+          unityMs: Math.round(f.renderMs),
+          jobMs: Date.now() - t0,
+          format: f.format,
+          pushed: true,
+        };
+      } catch {
+        // 線が切れた・Unity が描けなかった（Game のカメラが無いなど）。この1枚は `/run` で頼み、
+        // 理由のある失敗はそちらで画面に返す
+      }
+    }
+  }
+  return renderOnce(s);
+}
+
+async function renderOnce(s: StreamSession): Promise<RenderedFrame> {
   const outPath = path.join(config.screenshotDir, `preview-frame-${frameSeq++}.jpg`);
   const args = [
     "-out", outPath,
@@ -354,7 +433,7 @@ async function renderOnce(s: StreamSession): Promise<{ buf: Buffer; pose: unknow
     );
     const jobMs = Date.now() - t0;
     const buf = fs.readFileSync(outPath);
-    return { buf, pose: poseJson ? JSON.parse(poseJson) : null, unityMs, jobMs };
+    return { buf, pose: poseJson ? JSON.parse(poseJson) : null, unityMs, jobMs, format: "rgb24", pushed: false };
   } finally {
     try {
       fs.unlinkSync(outPath);
@@ -378,6 +457,8 @@ previewRouter.get("/stream", async (c) => {
     encoderInfo,
     encoder: null,
     rate: new RateController(),
+    frames: null,
+    framesRetryAt: 0,
     ack: 0,
     lastUpdate: 0,
     version: 0,
@@ -403,7 +484,7 @@ previewRouter.get("/stream", async (c) => {
     version: number;
     askedPose: Record<string, number> | null;
     codec: StreamSession["codec"];
-    promise: ReturnType<typeof renderOnce>;
+    promise: Promise<RenderedFrame>;
   };
   /** 先に頼んである次の1枚 */
   let ahead: RenderJob | null = null;
@@ -414,7 +495,7 @@ previewRouter.get("/stream", async (c) => {
       askedPose: session.pose,
       codec: session.codec,
       // 頼む中身（視点・大きさ）はこの時点の session で決まる（renderOnce は await の前に引数を組む）
-      promise: renderOnce(session),
+      promise: renderFrame(session),
     };
     // 配信を閉じて受け取られなかった分の失敗を、拾われない reject にしない
     job.promise.catch(() => undefined);
@@ -422,17 +503,25 @@ previewRouter.get("/stream", async (c) => {
   };
 
   /** 動画にする。失敗したらこの配信は以後 JPEG に切り替える（null を返す） */
-  const encode = async (raw: Buffer) => {
+  const encode = async (frame: RenderedFrame) => {
     const info = session.encoderInfo;
     if (!info) return null;
     try {
-      const bitrate = session.rate.bitrate(maxBitrateFor(session.width, session.height));
+      const fps = frame.pushed ? 60 : 30;
+      const bitrate = session.rate.bitrate(maxBitrateFor(session.width, session.height, fps));
       let enc = session.encoder;
-      if (!enc || enc.width !== session.width || enc.height !== session.height || enc.bitrate !== bitrate) {
+      if (
+        !enc ||
+        enc.width !== session.width ||
+        enc.height !== session.height ||
+        enc.bitrate !== bitrate ||
+        enc.pixFmt !== frame.format ||
+        enc.fps !== fps
+      ) {
         enc?.close();
-        enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate);
+        enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate, frame.format, fps);
       }
-      return await enc.encode(raw);
+      return await enc.encode(frame.buf);
     } catch (e) {
       reportLog(
         "unity",
@@ -474,7 +563,7 @@ previewRouter.get("/stream", async (c) => {
         const job = ahead ?? startRender();
         ahead = null;
         const { started, version, askedPose, codec } = job;
-        let frame: Awaited<ReturnType<typeof renderOnce>>;
+        let frame: RenderedFrame;
         try {
           frame = await job.promise;
         } catch (e) {
@@ -506,11 +595,12 @@ previewRouter.get("/stream", async (c) => {
         }
         if (same) refine -= 1;
         lastBuf = frame.buf;
-        idle = MIN_INTERVAL_MS;
+        const interval = frame.pushed ? PUSH_INTERVAL_MS : MIN_INTERVAL_MS;
+        idle = interval;
         // ★次の1枚を先に頼む。受け取った絵の比べ・符号化・送り（約10ms）を、次の1枚を Unity が
         //   描いている間に済ませる。順に待っていた間は、30fps の間隔に対して 25fps 前後で止まった。
         //   間隔の下限を過ぎていて、受け取りも追いついているときだけ（動いている間だけ効く）
-        if (codec === session.codec && Date.now() - started >= MIN_INTERVAL_MS && seq + 1 - session.ack < ACK_WINDOW) {
+        if (codec === session.codec && Date.now() - started >= interval && seq + 1 - session.ack < ACK_WINDOW) {
           ahead = startRender();
         }
 
@@ -518,9 +608,9 @@ previewRouter.get("/stream", async (c) => {
         let encodeMs = 0;
         let video: { key: boolean; bitrate?: number } | null = null;
         if (codec === "h264") {
-          session.rate.update(Date.now(), maxBitrateFor(session.width, session.height), seq + 1);
+          session.rate.update(Date.now(), maxBitrateFor(session.width, session.height, frame.pushed ? 60 : 30), seq + 1);
           const encStarted = Date.now();
-          const encoded = await encode(frame.buf);
+          const encoded = await encode(frame);
           encodeMs = Date.now() - encStarted;
           // 符号化に失敗した。次の1枚から JPEG で描き直す
           if (!encoded) {
@@ -559,7 +649,7 @@ previewRouter.get("/stream", async (c) => {
             body
           )
         );
-        const wait = MIN_INTERVAL_MS - (Date.now() - started);
+        const wait = interval - (Date.now() - started);
         if (wait > 0) await sleep(wait);
         return; // 1回の pull で1枚。次は受け手が読み進めたら呼ばれる（背圧）
       }
@@ -568,12 +658,14 @@ previewRouter.get("/stream", async (c) => {
     cancel() {
       streamSessions.delete(sid);
       session.encoder?.close();
+      session.frames?.close();
       session.wake?.();
     },
   });
   signal.addEventListener("abort", () => {
     streamSessions.delete(sid);
     session.encoder?.close();
+    session.frames?.close();
   });
 
   return new Response(body, {

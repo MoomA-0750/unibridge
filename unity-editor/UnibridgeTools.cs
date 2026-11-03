@@ -886,8 +886,8 @@ Shader ""Hidden/UnibridgeSelection"" {
         Done(0);
     }
 
-    /// <summary>指定した視点で1枚描く。返すTexture2Dは使い回しなので保持しないこと。`outline` は縁取る物</summary>
-    private static Texture2D RenderPreviewTexture(PreviewPose pose, int width, int height, GameObject outline = null)
+    /// <summary>指定した視点で描き先（previewRt）に描く。`outline` は縁取る物</summary>
+    private static RenderTexture RenderPreviewToTarget(PreviewPose pose, int width, int height, GameObject outline = null)
     {
         Camera cam = EnsurePreviewCamera();
         cam.aspect = (float)width / height;
@@ -902,24 +902,35 @@ Shader ""Hidden/UnibridgeSelection"" {
             }
             previewRt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
         }
-        if (previewTex == null || previewTex.width != width || previewTex.height != height)
-        {
-            if (previewTex != null) UnityEngine.Object.DestroyImmediate(previewTex);
-            previewTex = new Texture2D(width, height, TextureFormat.RGB24, false);
-        }
 
         cam.targetTexture = previewRt;
         cam.Render();
         cam.targetTexture = null;
         if (outline != null) DrawSelectionOutline(cam, previewRt, outline);
+        return previewRt;
+    }
 
+    /// <summary>描き先（previewRt）を CPU へ読む（GPU を待つ）。返すTexture2Dは使い回し</summary>
+    private static Texture2D ReadPreviewTarget(int width, int height)
+    {
+        if (previewTex == null || previewTex.width != width || previewTex.height != height)
+        {
+            if (previewTex != null) UnityEngine.Object.DestroyImmediate(previewTex);
+            previewTex = new Texture2D(width, height, TextureFormat.RGB24, false);
+        }
         RenderTexture active = RenderTexture.active;
         RenderTexture.active = previewRt;
         previewTex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
         previewTex.Apply();
         RenderTexture.active = active;
-
         return previewTex;
+    }
+
+    /// <summary>指定した視点で1枚描いて読む。返すTexture2Dは使い回しなので保持しないこと。`outline` は縁取る物</summary>
+    private static Texture2D RenderPreviewTexture(PreviewPose pose, int width, int height, GameObject outline = null)
+    {
+        RenderPreviewToTarget(pose, width, height, outline);
+        return ReadPreviewTarget(width, height);
     }
 
     /// <summary>
@@ -5894,6 +5905,11 @@ Shader ""Hidden/UnibridgeSelection"" {
                 WriteHttpJson(stream, JsonUtility.ToJson(RunOnMainThread(body)));
                 return;
 
+            case "/preview-stream":
+                // Scene・Game の配信用につなぎっぱなしにする（UnibridgeFrameStream.cs）
+                HandleFrameStream(client, stream);
+                return;
+
             default:
                 WriteHttpJson(stream, "{\"ok\":false,\"error\":\"unknown path\"}", "404 Not Found");
                 return;
@@ -6522,6 +6538,21 @@ Shader ""Hidden/UnibridgeSelection"" {
         // 上書きし、直列（concurrency 1）という前提そのものが崩れる。
         // 詰まっている間、後続は積まれたまま待つ＝それが正しい
         if (daemonPumpBusy) return;
+
+        // 配信の1枚（つなぎっぱなしの線で頼まれた分）。列の1件とは別に、毎 tick 描く
+        daemonPumpBusy = true;
+        try
+        {
+            PumpFrameStreams();
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeDaemon] 配信の1枚を描けませんでした: {e}");
+        }
+        finally
+        {
+            daemonPumpBusy = false;
+        }
 
         DaemonWorkItem item = null;
         lock (daemonQueue)

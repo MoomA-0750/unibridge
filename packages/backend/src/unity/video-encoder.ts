@@ -144,8 +144,8 @@ export type EncodedFrame = {
  *   （本人の指摘）。回線が細ければ rate-control.ts がここから下げるので、上限は回線の太い
  *   ときの画質で決める
  */
-export function maxBitrateFor(width: number, height: number): number {
-  return Math.round(Math.min(10_000_000, Math.max(300_000, width * height * 30 * 0.12)));
+export function maxBitrateFor(width: number, height: number, fps = 30): number {
+  return Math.round(Math.min(10_000_000, Math.max(300_000, width * height * fps * 0.12)));
 }
 
 /**
@@ -156,6 +156,9 @@ export class H264Encoder {
   readonly width: number;
   readonly height: number;
   readonly bitrate: number;
+  /** 入ってくる画素の形（Unity の ReadPixels は rgb24、AsyncGPUReadback は rgba） */
+  readonly pixFmt: "rgb24" | "rgba";
+  readonly fps: number;
   private proc: ChildProcessWithoutNullStreams;
   private buf: Buffer = Buffer.alloc(0);
   private headerSkipped = false;
@@ -164,15 +167,24 @@ export class H264Encoder {
   private failed: Error | null = null;
   private stderr = "";
 
-  constructor(info: VideoEncoderInfo, width: number, height: number, bitrate: number) {
+  constructor(
+    info: VideoEncoderInfo,
+    width: number,
+    height: number,
+    bitrate: number,
+    pixFmt: "rgb24" | "rgba" = "rgb24",
+    fps = 30
+  ) {
     this.width = width;
     this.height = height;
     this.bitrate = bitrate;
+    this.pixFmt = pixFmt;
+    this.fps = fps;
     this.proc = spawn(
       info.ffmpeg,
       [
         "-hide_banner", "-loglevel", "error",
-        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${width}x${height}`, "-framerate", "30",
+        "-f", "rawvideo", "-pix_fmt", pixFmt, "-s", `${width}x${height}`, "-framerate", String(fps),
         "-i", "pipe:0",
         // Unity の ReadPixels は下の行から並ぶ
         "-vf", "vflip",
@@ -198,7 +210,7 @@ export class H264Encoder {
   /** 1枚符号化する。`raw` は RGB24（幅×高さ×3バイト） */
   encode(raw: Buffer, timeoutMs = 5000): Promise<EncodedFrame> {
     if (this.failed) return Promise.reject(this.failed);
-    if (raw.length !== this.width * this.height * 3) {
+    if (raw.length !== this.width * this.height * (this.pixFmt === "rgba" ? 4 : 3)) {
       return Promise.reject(new Error(`Raw frame size mismatch: ${raw.length} bytes for ${this.width}x${this.height}`));
     }
     return new Promise<EncodedFrame>((resolve, reject) => {

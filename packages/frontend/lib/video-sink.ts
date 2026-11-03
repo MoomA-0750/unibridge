@@ -134,9 +134,12 @@ function mediaSourceClass(): MediaSourceCtor | null {
   return w.ManagedMediaSource ?? w.MediaSource ?? null;
 }
 
-/** 90kHz で 30fps（backend の ffmpeg も 30fps として符号化している） */
+/**
+ * 90kHz で 60fps。backend は 30fps（1枚ずつ頼むとき）か 60fps（つなぎっぱなしの線のとき）で流す。
+ * 短く振っておけば、遅く届いても末尾で待つだけで遅れは溜まらない（速く振りすぎるより安全）
+ */
 const TIMESCALE = 90000;
-const FRAME_DURATION = 3000;
+const FRAME_DURATION = 1500;
 
 class MseSink implements VideoSink {
   readonly element = document.createElement("video");

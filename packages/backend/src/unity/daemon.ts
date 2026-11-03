@@ -1393,6 +1393,16 @@ export type DaemonStatus = {
  * workerは `index.ts` から同一プロセスで起動しているので、APIルートから
  * このモジュールの状態がそのまま見える（別プロセスなら状態ファイル経由が要る）。
  */
+/**
+ * 動いている常駐の待ち受けポート（このプロジェクトのもの）。起動中・終了中・別のプロジェクトなら null。
+ * Scene・Game の配信がつなぎっぱなしの線（`/preview-stream`、frame-stream.ts）を張るのに使う
+ */
+export function liveDaemonPort(projectPath: string): number | null {
+  if (!daemon || starting || stopping) return null;
+  if (daemon.projectPath !== projectPath || !isProcessAlive(daemon.unityPid)) return null;
+  return daemon.port;
+}
+
 export function getDaemonStatus(): DaemonStatus {
   if (stopping) return { state: "stopping" };
   if (starting) return { state: "starting" };
