@@ -28,7 +28,11 @@ export type OwnMirror = {
  * 型ごとに Unity の行を映して描くもの（typeId → 食い違いの表）。画面で並びを確かめた型だけを足す
  * （MA Parameters は表の形が崩れ、ConstantForce は UI Toolkit で描く数の欄が部品として届かないので入れていない。
  * ParticleSystem・TrailRenderer は中身（曲線）を入れ子まで取らせると Unity が固まったので入れていない。
- * LODGroup は LOD の帯が崩れ、Projector・Skybox は UI Toolkit の欄が届かないので入れていない）
+ * LODGroup は LOD の帯が崩れ、Projector・Skybox は UI Toolkit の欄が届かないので入れていない。
+ * 2026-11-03 夜に手元の Unity で確かめて、LineRenderer は Width の曲線が数字の羅列になり、TextMesh は Text の欄が出ず、
+ * PlayableDirector・LensFlare・Grid は中身が空、VRCHeadChop は欄が崩れたので入れていない。Cloth は頂点ごとの配列が
+ * 大きく ParticleSystem と同じく固まるおそれがあるので試していない。Canvas・Image など uGUI の型は RectTransform の物に
+ * 付き、そもそも見出しを自前で描かない（ownBodies が効かない）ので入れていない）
  */
 export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.Animator, UnityEngine.AnimationModule": {},
@@ -87,6 +91,46 @@ export const OWN_MIRRORS: Record<string, OwnMirror> = {
   "UnityEngine.AudioChorusFilter, UnityEngine.AudioModule": {},
   "UnityEngine.AudioDistortionFilter, UnityEngine.AudioModule": {},
   "UnityEngine.AudioReverbFilter, UnityEngine.AudioModule": {},
+  "UnityEngine.WindZone, UnityEngine.WindModule": {
+    alias: { Main: "m_WindMain", Turbulence: "m_WindTurbulence", "Pulse Magnitude": "m_WindPulseMagnitude", "Pulse Frequency": "m_WindPulseFrequency" },
+  },
+  "UnityEngine.OcclusionArea, UnityEngine.CoreModule": {},
+  "UnityEngine.OcclusionPortal, UnityEngine.CoreModule": {},
+  "UnityEngine.LightProbeProxyVolume, UnityEngine.CoreModule": {
+    alias: { Quality: "m_QualityMode", Density: "m_ResolutionProbesPerUnit" },
+  },
+  "UnityEngine.ConfigurableJoint, UnityEngine.PhysicsModule": {},
+  "UnityEngine.WheelCollider, UnityEngine.VehiclesModule": {},
+  "UnityEngine.AI.NavMeshAgent, UnityEngine.AIModule": {
+    alias: { "Agent Type": "m_AgentTypeID", Quality: "m_ObstacleAvoidanceType", Priority: "avoidancePriority", "Area Mask": "m_WalkableMask" },
+  },
+  "UnityEngine.SpriteRenderer, UnityEngine.CoreModule": {
+    alias: { "Flip X": "m_FlipX", "Flip Y": "m_FlipY", Material: "m_Materials.Array.data[0]" },
+  },
+  "UnityEngine.SpriteMask, UnityEngine.SpriteMaskModule": {
+    alias: { "Alpha Cutoff": "m_MaskAlphaCutoff", "Custom Range": "m_IsCustomRangeActive" },
+    ranges: { m_MaskAlphaCutoff: [0, 1] },
+  },
+  "UnityEngine.BillboardRenderer, UnityEngine.CoreModule": {},
+  "UnityEngine.ArticulationBody, UnityEngine.PhysicsModule": {
+    alias: {
+      "Automatic Center Of Mass": "m_ImplicitCom",
+      "Automatic Tensor": "m_ImplicitTensor",
+      "Collision Detection": "m_CollisionDetectionMode",
+    },
+  },
+  "VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBoneCollider, VRC.SDK3.Dynamics.PhysBone": {
+    alias: { "Global Collision": "globalCollisionFlags" },
+  },
+  "VRC.SDK3.Avatars.Components.VRCSpatialAudioSource, VRCSDK3A": {},
+  "VRC.SDK3.Avatars.Components.VRCRaycast, VRCSDK3A": {},
+  "VRC.SDK3.Avatars.Components.VRCStation, VRCSDK3A": {
+    alias: {
+      "Player Enter Location": "stationEnterPlayerLocation",
+      "Player Exit Location": "stationExitPlayerLocation",
+      "API Object": "controlsObject",
+    },
+  },
   "UnityEngine.Light, UnityEngine.CoreModule": {
     alias: {
       "Use color temperature mode": "m_UseColorTemperature",

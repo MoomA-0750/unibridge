@@ -780,3 +780,11 @@
 - ErrorNotice は一時的な失敗なら「サーバーとつながるのを待っています」と控えめに出し、表に戻った（visibilitychange）・回線が戻った（online）・戻るボタン（pageshow）・backend が応えた（Unity の状態の問い合わせが通った）・1.5〜15 秒おき、のどれかで onRetry を呼ぶ。45 秒つながらなければ今までのエラーとして出す。46 か所の ErrorNotice がそのまま恩恵を受ける。
 - 確かめている途中で見つけたずれ: 落ちている間に別の物を選ぶと、Inspector の見出しは新しい物・中身は前の物のままだった（対象を合わせる頼みが失敗し、窓を取り直しても id が同じで合わせ直さなかった）。取り直しの回数も見て合わせ直す。見出し用の中身（HierarchyContext の inspectorDetail）も、取り損ねたらつながり直したときに取り直す。
 - tofu（スマホから tailscale serve）では確かめていない。夜間なので tofu には入れていない。
+
+## 2026-11-03 Inspector の欄の拡充（夜間、手元の Unity）
+
+- 手元の plum-avatar に確かめ用の物（`_ub_fieldtest`・`_ubt_*`）を作り、候補の34型を付けた。Unity が既定の並びとみなす（そのまま自前で描ける）のは Audio Listener・Halo・Canvas Group の3つだけで、残りは独自のエディターを持つ。
+- OWN_MIRRORS に入れて1つずつ画面で見た。Unity どおりに描けた15型を足した: Wind Zone・Occlusion Area・Occlusion Portal・Light Probe Proxy Volume・Configurable Joint・Wheel Collider・NavMesh Agent・Sprite Renderer・Sprite Mask・Billboard Renderer・Articulation Body・VRC PhysBone Collider・VRC Spatial Audio Source・VRC Raycast・VRC Station。
+- 入れなかったもの: Line Renderer（Width の曲線の欄が数字の羅列になる）・Text Mesh（Text の欄が出ない）・Playable Director・Lens Flare・Grid（見出しだけで中身が空）・VRC Head Chop（欄が崩れる）・Cloth（実物では頂点ごとの配列が大きく、Particle System と同じく固まるおそれがあるので試していない）・uGUI（Canvas・Image など。RectTransform の物は見出しを自前で描かないので、入れても効かない）。
+- Wind Zone の Main に 2.5 を打つと 2 になった。行のラベル（Main）と値の表示名（Wind Main）が違い、Unity の欄に打っていたため（Unity の数の欄は小数点のあとが落ちる。11-03 の確認一覧の件）。足した型の値の名前を一覧にして、食い違う行を表（alias）に書いた（Wind Zone・Light Probe Proxy Volume・NavMesh Agent・Sprite Renderer・Sprite Mask・Articulation Body・PhysBone Collider・Station）。2.5・0.35・0.75 がそのまま入ることを確かめた。
+- RectTransform の物（Canvas）では、Graphic Raycaster と Canvas Group の Unity の描画が二重に重なって見えた。今回の変更とは別の、前からある崩れ。朝の確認一覧に積んだ。
