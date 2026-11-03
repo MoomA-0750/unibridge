@@ -15,6 +15,8 @@
 export interface VideoSink {
   /** 映す要素（canvas か video）。呼ぶ側が画面に置く */
   readonly element: HTMLCanvasElement | HTMLVideoElement;
+  /** 映し方（backend のログに残し、どの端末がどちらで映しているかを見る） */
+  readonly kind: "webcodecs" | "mse";
   configure(avcC: Uint8Array, width: number, height: number): void;
   push(data: Uint8Array, key: boolean): void;
   /** 映せなくなった理由（デコーダの失敗など）。あれば JPEG に戻す */
@@ -51,28 +53,53 @@ export function createVideoSink(): VideoSink | null {
 
 class WebCodecsSink implements VideoSink {
   readonly element = document.createElement("canvas");
+  readonly kind = "webcodecs" as const;
   error: Error | null = null;
   onResize: (() => void) | null = null;
   private decoder: VideoDecoder;
   private ctx = this.element.getContext("2d");
   private n = 0;
+  /** まだ描いていない最新の1枚（新しいのが来たら、描かずに捨てる） */
+  private latest: VideoFrame | null = null;
+  /** 最後に受け取った1枚の timestamp。これ以下の1枚は古いので映さない */
+  private lastTimestamp = -1;
+  private raf = 0;
 
   constructor() {
     this.decoder = new VideoDecoder({
+      // ★届いたたびに描いていたら、スマホ（tailscale serve の https）で前の絵と今の絵が行き来して
+      //   見えた。Sora の /rc（1920×1080 で約57fps）と同じく、手元には最新の1枚だけを持ち、描くのは
+      //   requestAnimationFrame の中で1回だけにする。デコーダが順番を入れ替えて古い1枚を後から
+      //   出しても（端末のデコーダ次第）、番号が戻ったものは映さない
       output: (frame) => {
-        const c = this.element;
-        if (c.width !== frame.displayWidth || c.height !== frame.displayHeight) {
-          c.width = frame.displayWidth;
-          c.height = frame.displayHeight;
-          this.onResize?.();
+        if (frame.timestamp <= this.lastTimestamp) {
+          frame.close();
+          return;
         }
-        this.ctx?.drawImage(frame, 0, 0);
-        frame.close();
+        this.lastTimestamp = frame.timestamp;
+        this.latest?.close();
+        this.latest = frame;
+        if (!this.raf) this.raf = requestAnimationFrame(() => this.draw());
       },
       error: (e) => {
         this.error = e instanceof Error ? e : new Error(String(e));
       },
     });
+  }
+
+  private draw(): void {
+    this.raf = 0;
+    const frame = this.latest;
+    this.latest = null;
+    if (!frame) return;
+    const c = this.element;
+    if (c.width !== frame.displayWidth || c.height !== frame.displayHeight) {
+      c.width = frame.displayWidth;
+      c.height = frame.displayHeight;
+      this.onResize?.();
+    }
+    this.ctx?.drawImage(frame, 0, 0);
+    frame.close();
   }
 
   configure(avcC: Uint8Array): void {
@@ -87,6 +114,10 @@ class WebCodecsSink implements VideoSink {
   }
 
   dispose(): void {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.latest?.close();
+    this.latest = null;
     if (this.decoder.state !== "closed") this.decoder.close();
   }
 }
@@ -109,6 +140,7 @@ const FRAME_DURATION = 3000;
 
 class MseSink implements VideoSink {
   readonly element = document.createElement("video");
+  readonly kind = "mse" as const;
   error: Error | null = null;
   onResize: (() => void) | null = null;
   private ms: MediaSource;
@@ -210,8 +242,16 @@ class MseSink implements VideoSink {
     const b = v.buffered;
     if (b.length === 0) return;
     const end = b.end(b.length - 1);
-    if (end - v.currentTime > 0.1 || v.currentTime < b.start(b.length - 1)) {
+    const lag = end - v.currentTime;
+    // ★遅れるたびに currentTime を末尾へ動かしていた。動かすとブラウザは前のキーフレーム
+    //   （600枚に1枚）から解き直し、その間に古い絵が出て、前の絵と今の絵が行き来して見える。
+    //   ふだんは再生を少し速めて追いつき、大きく遅れたとき（1秒超）だけ飛ぶ
+    if (lag > 1 || v.currentTime < b.start(b.length - 1)) {
       v.currentTime = Math.max(b.start(b.length - 1), end - 0.01);
+      v.playbackRate = 1;
+    } else {
+      const rate = lag > 0.1 ? Math.min(2, 1 + lag * 2) : 1;
+      if (v.playbackRate !== rate) v.playbackRate = rate;
     }
     if (v.paused) void v.play().catch(() => undefined);
   }

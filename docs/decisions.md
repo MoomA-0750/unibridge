@@ -738,3 +738,12 @@
 - Overrides の「戻す」は Unity のログで「戻しました」と出たが、一覧の件数が減らなかった。Chocolat-base の消したものの記録は 34 件で、どれも元は同じコンポーネント（入れ子の Prefab の段ごとに記録がある）。確かめる前のシーンには、すでに「足したコンポーネント」として MeshSettings が1つあった（前に誰かが戻した結果と見ている）。確かめで外したものは写しで元に戻した。
 - 入れなかった型: ConstantForce・Projector・Skybox（UI Toolkit で描く欄が部品として届かない）、LOD Group（LOD の帯が崩れる）、MA Parameters（表が崩れる）、Particle System・Trail Renderer（入れ子まで取らせたら Unity が「応答しない」として2回止められた。値の数が多すぎると見ている）。
 - tofu への反映は夜間はしない（朝の確認一覧）。画面は手元の Next.js を tofu の backend につないで確かめた。
+
+## 2026-11-03 スマホで Scene の絵が前後して見えた
+
+- 本人の指摘: どう頑張っても 20〜30fps がやっとで、tailscale serve の URL で開いたスマホでは、前のフレームと今のフレームが行き来してちらつく。
+- 事例を調べ、Sora の /rc（Mac の画面をブラウザで操作する自作の画面。1920×1080 で約57fps）の作りを、iMessage で John Ternus（Sora の AI）に聞いた。/rc は ScreenCaptureKit が 60fps で押し出し、VideoToolbox でフレームを溜めずに符号化し、WebCodecs で映す。デコーダの output では最新の1枚だけを持って前のを捨て、描くのは requestAnimationFrame の中で1回だけ。timestamp は通し番号で必ず増やす。ビットレートはエンコーダを作り直さずに変える。
+- うちの WebCodecs は、デコーダの output が来るたびに canvas に描いていた。届き方が揺れると数枚まとめて描かれ、端末のデコーダが順番を入れ替えると古い1枚が後から出る。/rc と同じく rAF で最新の1枚だけ描き、timestamp が戻った1枚は捨てるようにした。手元（Chromium、WebCodecs）で回し続けて、描いた 257 枚のうち番号が戻ったものは 0 枚、描く速さは 27fps（受け取りと同じ）。
+- MSE は、0.1 秒遅れるたびに currentTime を末尾へ動かしていた。動かすとブラウザは前のキーフレーム（600 枚に1枚）から解き直し、Chrome では差分のフレームから再開したり止まったりする既知の問題がある（https://lists.w3.org/Archives/Public/public-html-media/2017Apr/0000.html）。遅れに応じて再生を速め（最大2倍）、1秒を超えたときだけ飛ぶ。手元で回し続けて seeking は 0 回、速度は 1.2〜1.3 倍、遅れは 0.09 秒。
+- スマホが WebCodecs と MSE のどちらで映しているかが分からなかった（https なら WebCodecs のはずだが、古い iOS は VideoDecoder が無く MSE に落ちる）。配信を開くたびに backend のログへ映し方と User-Agent を残す。
+- 30fps を超えるのは別の話として残す。今は「Unity に1枚頼む → 描く → ファイル → ffmpeg」を順に待ち、間隔の下限も 33ms にしている。/rc のように描き続けて押し出す形（RenderTexture と AsyncGPUReadback）にすれば越えられる見込み。ビットレートを変えるたびに ffmpeg を作り直している点も /rc と違う。

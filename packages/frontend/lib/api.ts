@@ -522,7 +522,10 @@ export async function openPreviewStream(
   if (opts.scenePath) params.set("scenePath", opts.scenePath);
   // Game ビュー（シーンのカメラから見た絵）
   if (opts.game) params.set("game", "1");
-  if (opts.sink) params.set("codec", "h264");
+  if (opts.sink) {
+    params.set("codec", "h264");
+    params.set("sink", opts.sink.kind);
+  }
   const url = `/api/preview/stream?${params}`;
   // 届いた時刻を測るので Worker で読む（framed-stream.ts）。作れなければここで読む
   let readMessage: () => Promise<{ header: Record<string, unknown>; body: Uint8Array<ArrayBuffer>; receivedAt?: number } | null>;

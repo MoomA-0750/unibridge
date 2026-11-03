@@ -384,6 +384,11 @@ previewRouter.get("/stream", async (c) => {
     wake: null,
   };
   streamSessions.set(sid, session);
+  // どの端末がどの映し方で受けているか（WebCodecs・MSE）。スマホだけちらつく、などを追うため
+  if (encoderInfo) {
+    const sink = c.req.query("sink") === "mse" ? "MSE" : "WebCodecs";
+    reportLog("unity", `[Preview] 動画を ${sink} で映します（${c.req.header("user-agent") ?? "?"}）`);
+  }
 
   const signal = c.req.raw.signal;
   let seq = 0;
