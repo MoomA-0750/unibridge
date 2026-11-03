@@ -301,6 +301,8 @@ const MIN_INTERVAL_MS = 33;
  * 1枚ごとの往復とファイルが無くなり、Unity は GPU を待たずに読むので、30fps の天井を越えられる
  */
 const PUSH_INTERVAL_MS = 16;
+/** つなぎっぱなしの線で、重ねて頼んでおく枚数の上限 */
+const AHEAD_PUSH = 3;
 /** 同じ絵が続いた時の間隔の上限 */
 const IDLE_INTERVAL_MS = 400;
 /**
@@ -486,9 +488,13 @@ previewRouter.get("/stream", async (c) => {
     codec: StreamSession["codec"];
     promise: Promise<RenderedFrame>;
   };
-  /** 先に頼んである次の1枚 */
-  let ahead: RenderJob | null = null;
+  /** 先に頼んである次の1枚（つなぎっぱなしの線では数枚） */
+  const ahead: RenderJob[] = [];
+  let lastStartAt = 0;
+  /** 直前の1枚が前と違う絵だったか（動いている間だけ重ねて頼む） */
+  let moving = false;
   const startRender = (): RenderJob => {
+    lastStartAt = Date.now();
     const job: RenderJob = {
       started: Date.now(),
       version: session.version,
@@ -500,6 +506,39 @@ previewRouter.get("/stream", async (c) => {
     // 配信を閉じて受け取られなかった分の失敗を、拾われない reject にしない
     job.promise.catch(() => undefined);
     return job;
+  };
+
+  /**
+   * ★つなぎっぱなしの線で描いている間は、間隔（16ms）ごとに次の1枚を重ねて頼む。頼んでから
+   *   届くまで約25ms（Unity の次の update を待つ・GPU から読む）掛かるので、1枚ずつ待つと 33fps で
+   *   止まった（2026-11-03、tofu）。重ねても描くのは Unity のメインスレッドで1枚4ms程度
+   */
+  const topUp = () => {
+    const pushing =
+      session.frames !== null && !session.frames.closed && session.codec === "h264" && (session.game || session.pose !== null);
+    while (
+      pushing &&
+      moving &&
+      ahead.length < AHEAD_PUSH &&
+      Date.now() - lastStartAt >= PUSH_INTERVAL_MS &&
+      seq + 1 + ahead.length - session.ack < ACK_WINDOW
+    ) {
+      ahead.push(startRender());
+    }
+  };
+  /** 1枚を待つ間も、間隔ごとに次を頼む */
+  const awaitTopping = async (promise: Promise<RenderedFrame>): Promise<RenderedFrame> => {
+    let settled = false;
+    promise.then(
+      () => (settled = true),
+      () => (settled = true)
+    );
+    while (!settled && !signal.aborted) {
+      topUp();
+      const next = Math.max(1, lastStartAt + PUSH_INTERVAL_MS - Date.now());
+      await Promise.race([promise.catch(() => undefined), new Promise((r) => setTimeout(r, next))]);
+    }
+    return promise;
   };
 
   /** 動画にする。失敗したらこの配信は以後 JPEG に切り替える（null を返す） */
@@ -560,12 +599,11 @@ previewRouter.get("/stream", async (c) => {
           continue;
         }
         // 先に頼んであった1枚があればそれを使う（下の「次の1枚を先に頼む」）
-        const job = ahead ?? startRender();
-        ahead = null;
+        const job = ahead.shift() ?? startRender();
         const { started, version, askedPose, codec } = job;
         let frame: RenderedFrame;
         try {
-          frame = await job.promise;
+          frame = await awaitTopping(job.promise);
         } catch (e) {
           // 理由の分かる失敗は、画面が訳せるようにコードも載せる（Unity が別の作業中なら、
           // 画面は「Unity は○○中」と出し、終わったら自分で開き直す）
@@ -586,6 +624,7 @@ previewRouter.get("/stream", async (c) => {
         const same = lastBuf !== null && version === lastVersion && lastBuf.equals(frame.buf);
         lastVersion = version;
         if (!same) refine = REFINE_FRAMES;
+        moving = !same;
         // 動画は、止まった後も数枚は同じ絵を送って細部を足す
         if (same && !(codec === "h264" && refine > 0)) {
           // 同じ絵。送らずに間隔を空ける（POST が来たらすぐ起きる）
@@ -600,9 +639,15 @@ previewRouter.get("/stream", async (c) => {
         // ★次の1枚を先に頼む。受け取った絵の比べ・符号化・送り（約10ms）を、次の1枚を Unity が
         //   描いている間に済ませる。順に待っていた間は、30fps の間隔に対して 25fps 前後で止まった。
         //   間隔の下限を過ぎていて、受け取りも追いついているときだけ（動いている間だけ効く）
-        if (codec === session.codec && Date.now() - started >= interval && seq + 1 - session.ack < ACK_WINDOW) {
-          ahead = startRender();
+        if (
+          ahead.length === 0 &&
+          codec === session.codec &&
+          Date.now() - started >= interval &&
+          seq + 1 - session.ack < ACK_WINDOW
+        ) {
+          ahead.push(startRender());
         }
+        topUp();
 
         let body = frame.buf;
         let encodeMs = 0;
