@@ -128,14 +128,35 @@ public static partial class UnibridgeTools
     /// <summary>
     /// メインスレッド（常駐のポンプ）から毎 tick 呼ぶ。読み終わった1枚を返し、頼まれた分を描く
     /// </summary>
+    /// <summary>
+    /// 描いた後、読み終わるのをこの時間までは同じ tick の中で待つ。★次の tick（約10ms おき）まで
+    /// 待つと、GPU から読めるまでが 21〜32ms に揺れ、間が空いて見えた（2026-11-03、tofu）
+    /// </summary>
+    private const int ReadbackSpinMs = 4;
+
     private static void PumpFrameStreams()
     {
-        // 読み終わった順に返す（GPU は頼んだ順に終える）
+        CompleteReadbacks();
+        RequestFrames();
+        if (pendingReadbacks.Count == 0) return;
+        GL.Flush();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (pendingReadbacks.Count > 0 && sw.ElapsedMilliseconds < ReadbackSpinMs)
+        {
+            if (!CompleteReadbacks()) Thread.Sleep(0);
+        }
+    }
+
+    /// <summary>読み終わった順に返す（GPU は頼んだ順に終える）。1枚でも返したら true</summary>
+    private static bool CompleteReadbacks()
+    {
+        bool any = false;
         while (pendingReadbacks.Count > 0)
         {
             PendingReadback p = pendingReadbacks[0];
             if (!p.request.done) p.request.Update();
             if (!p.request.done) break;
+            any = true;
             pendingReadbacks.RemoveAt(0);
             if (p.conn.closed) continue;
             if (p.request.hasError)
@@ -147,7 +168,12 @@ public static partial class UnibridgeTools
             double readbackMs = (DateTime.UtcNow.Ticks - p.startedTicks) / (double)TimeSpan.TicksPerMillisecond;
             SendFrame(p.conn, p.id, p.width, p.height, "rgba", pixels, p.renderMs, readbackMs);
         }
+        return any;
+    }
 
+    /// <summary>頼まれた分を描く（読みかけが上限に達するまで）</summary>
+    private static void RequestFrames()
+    {
         FrameStreamConn[] conns;
         lock (frameStreams)
         {
