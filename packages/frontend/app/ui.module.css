@@ -5826,3 +5826,527 @@
   justify-content: flex-end;
   gap: 4px;
 }
+
+/* ---------------------------------------------------------------------------
+   Animator・Animation・Timeline のパネル（AnimatorPanel.tsx・AnimationPanel.tsx・TimelinePanel.tsx）
+   --------------------------------------------------------------------------- */
+.animPanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: var(--ui-font);
+  background: var(--background);
+}
+.animToolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  flex-wrap: wrap;
+  min-height: 32px;
+}
+.animToolbar select {
+  max-width: 260px;
+  height: 26px;
+}
+.animTarget {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+.animSpacer {
+  flex: 1;
+}
+.animMeta {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.animIconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.animIconButton:hover {
+  background: var(--hover);
+}
+.animEmpty {
+  color: var(--muted);
+  padding: 16px;
+  margin: 0;
+  line-height: 1.6;
+}
+.animEmptySmall {
+  color: var(--muted);
+  padding: 8px;
+  margin: 0;
+  font-size: 12px;
+  list-style: none;
+}
+.animBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.animSide {
+  width: 230px;
+  flex: none;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+}
+@media (max-width: 640px) {
+  .animBody {
+    flex-direction: column;
+  }
+  .animSide {
+    width: auto;
+    max-height: 34%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+.animTabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.animTab,
+.animTabActive {
+  flex: 1;
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  border-bottom: 2px solid transparent;
+}
+.animTabActive {
+  color: var(--foreground);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.animList {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  flex: 1;
+}
+.animListItem,
+.animListItemActive {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.animListItem:hover {
+  background: var(--hover);
+}
+.animListItemActive {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.animListName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+.animListMeta {
+  color: var(--muted);
+  font-size: 11px;
+}
+.animParam {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  min-height: 24px;
+}
+.animParamType {
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+  min-width: 42px;
+  text-align: center;
+}
+.animParamValue {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.animMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.animCrumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.animCrumb,
+.animCrumbActive {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.animCrumb::after {
+  content: " ›";
+  color: var(--muted);
+}
+.animCrumbActive {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.animCrumbPath {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  padding-left: 12px;
+}
+.animGraph {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  background: #2b2b2b;
+  user-select: none;
+}
+.animGraphSvg {
+  display: block;
+}
+.animGridLine {
+  fill: none;
+  stroke: #353535;
+  stroke-width: 1;
+}
+.animArrowHead {
+  fill: #dadada;
+}
+.animEdgeHit {
+  stroke: transparent;
+  stroke-width: 12;
+}
+.animEdge,
+.animEdgeSelected,
+.animEdgeDefault,
+.animEdgeMuted {
+  stroke: #dadada;
+  stroke-width: 1.6;
+}
+.animEdgeDefault {
+  stroke: #e0913f;
+}
+.animEdgeMuted {
+  stroke: #8a4a4a;
+}
+.animEdgeSelected {
+  stroke: #5ab0ff;
+  stroke-width: 2.4;
+}
+.animNode {
+  stroke: #1d1d1d;
+  stroke-width: 1;
+}
+.animNodeSelected {
+  stroke: #5ab0ff;
+  stroke-width: 3;
+}
+.animNodeText {
+  fill: #f2f2f2;
+  font-size: 13px;
+  pointer-events: none;
+}
+.animNodeMark {
+  fill: #e8e8e8;
+  font-size: 9px;
+  opacity: 0.8;
+  pointer-events: none;
+}
+.animFit {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(40, 40, 40, 0.7);
+  color: #eee;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.animDetail {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  max-height: 45%;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+}
+.animDetailTitle {
+  margin: 0 0 6px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.animDetailSub {
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.animBadge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #c77b2c;
+  color: #fff;
+}
+.animDl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+.animDl dt {
+  color: var(--muted);
+}
+.animDl dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.animLink {
+  border: none;
+  background: none;
+  color: var(--accent);
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.animTransList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.animTransList li {
+  padding: 2px 0;
+  border-top: 1px dashed var(--border);
+}
+.animTransMuted {
+  opacity: 0.55;
+}
+.animCond {
+  color: var(--muted);
+}
+.animClipBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.animSheet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.animSheetInner {
+  position: relative;
+  min-width: 100%;
+}
+.animRuler {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 22px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.animRulerInner {
+  position: relative;
+  height: 100%;
+}
+.animTick {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-left: 1px solid var(--border-strong);
+  padding-left: 3px;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+}
+.animPathRow {
+  position: sticky;
+  left: 0;
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+  background: var(--background);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.animRow,
+.animRowActive {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.animRowActive {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.animRowLabel {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.animRowType {
+  font-size: 10px;
+  color: var(--muted);
+}
+.animRowKeys {
+  position: relative;
+  flex: 1;
+}
+.animKey,
+.animKeySelected {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  transform: rotate(45deg);
+  border: 1px solid #222;
+  background: #c8c8c8;
+  padding: 0;
+  cursor: pointer;
+}
+.animKeySelected {
+  background: #5ab0ff;
+}
+.animEvent {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 3px;
+  margin-left: -1px;
+  background: #e0913f;
+}
+.animKeyInfo {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.animCurve {
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  padding: 4px 10px 8px;
+}
+.animCurveHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  padding-bottom: 4px;
+}
+.animCurveSvg {
+  width: 100%;
+  height: 120px;
+  display: block;
+  background: #2b2b2b;
+  border-radius: 4px;
+}
+.animCurveLine {
+  fill: none;
+  stroke: #6fd06f;
+  stroke-width: 1.6;
+}
+.animCurveKey {
+  fill: #fff;
+}
+.timelineClip,
+.timelineClipMuted {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 55%, #444);
+  color: #fff;
+  font-size: 11px;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 22px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+.timelineClipMuted {
+  opacity: 0.45;
+}

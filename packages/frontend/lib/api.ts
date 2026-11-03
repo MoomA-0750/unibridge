@@ -2146,3 +2146,32 @@ export function saveBrowserSettings(patch: Partial<BrowserSettings>): Promise<Br
     body: JSON.stringify(patch),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Animator・Animation・Timeline（読むだけ。lib/animation.ts）
+// ---------------------------------------------------------------------------
+
+function animationQuery(target: { targetId?: string; assetPath?: string }, extra?: Record<string, string>): string {
+  const q = new URLSearchParams();
+  if (target.assetPath) q.set("assetPath", target.assetPath);
+  else if (target.targetId) q.set("targetId", target.targetId);
+  for (const [k, v] of Object.entries(extra ?? {})) if (v) q.set(k, v);
+  return q.toString();
+}
+
+export function fetchAnimatorController(
+  target: { targetId?: string; assetPath?: string },
+  controller?: string,
+): Promise<import("./animation").AnimatorDump> {
+  return request(`/api/animation/controller?${animationQuery(target, { controller: controller ?? "" })}`, {
+    cache: "no-store",
+  });
+}
+
+export function fetchAnimationClip(assetPath: string): Promise<import("./animation").AnimClipDump> {
+  return request(`/api/animation/clip?${animationQuery({ assetPath })}`, { cache: "no-store" });
+}
+
+export function fetchTimeline(target: { targetId?: string; assetPath?: string }): Promise<import("./animation").TimelineDump> {
+  return request(`/api/animation/timeline?${animationQuery(target)}`, { cache: "no-store" });
+}

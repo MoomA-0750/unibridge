@@ -34,6 +34,13 @@ const HistoryPanel = dynamic(() => import("./HistoryPanel").then((m) => m.Histor
 const SettingsPanel = dynamic(() => import("./SettingsPanel").then((m) => m.SettingsPanel), { ssr: false });
 const LogPanel = dynamic(() => import("./LogPanel").then((m) => m.LogPanel), { ssr: false });
 const AssistantPanel = dynamic(() => import("./AssistantPanel").then((m) => m.AssistantPanel), { ssr: false });
+const AnimatorPanel = dynamic(() => import("./AnimatorPanel").then((m) => m.AnimatorPanel), { ssr: false });
+const AnimationPanel = dynamic(() => import("./AnimationPanel").then((m) => m.AnimationPanel), { ssr: false });
+const TimelinePanel = dynamic(() => import("./TimelinePanel").then((m) => m.TimelinePanel), { ssr: false });
+const UnityToolWindowPanel = dynamic(
+  () => import("./UnityToolWindowPanel").then((m) => m.UnityToolWindowPanel),
+  { ssr: false },
+);
 
 // ---------------------------------------------------------------------------
 // パネルの種類と、それぞれの中身。
@@ -369,6 +376,50 @@ function UnityPreviewDockPanel() {
   return <ObjectPreviewPanel key={current.id} />;
 }
 
+/** Animator・Animation・Timeline（中身を読んで自前で描く。Unity の窓では図が描かれないため） */
+function AnimatorDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <AnimatorPanel key={current.id} />;
+}
+function AnimationDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <AnimationPanel key={current.id} />;
+}
+function TimelineDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <TimelinePanel key={current.id} />;
+}
+
+/**
+ * Unity の決まった窓を、種類ごとのパネルとして開く（Unity の Window メニューと同じ並び）。
+ * 中身は Unity の窓を映す（UnityToolWindowPanel）
+ */
+export const UNITY_TOOL_WINDOWS = {
+  lighting: "UnityEditor.LightingWindow",
+  lightingExplorer: "UnityEditor.LightingExplorerWindow",
+  occlusion: "UnityEditor.OcclusionCullingWindow",
+  audioMixer: "UnityEditor.AudioMixerWindow",
+  profiler: "UnityEditor.ProfilerWindow",
+  frameDebugger: "UnityEditor.FrameDebuggerWindow",
+  physicsDebugger: "UnityEditor.PhysicsDebugWindow",
+  projectSettings: "UnityEditor.ProjectSettingsWindow",
+  packageManager: "UnityEditor.PackageManager.UI.PackageManagerWindow",
+} as const;
+type UnityToolId = keyof typeof UNITY_TOOL_WINDOWS;
+
+function toolPanel(id: UnityToolId) {
+  function ToolDockPanel() {
+    const { current } = useProjectContext();
+    if (!current) return <PlaceholderBody />;
+    return <UnityToolWindowPanel key={current.id} windowType={UNITY_TOOL_WINDOWS[id]} />;
+  }
+  ToolDockPanel.displayName = `ToolDockPanel(${id})`;
+  return ToolDockPanel;
+}
+
 // ★1枚が落ちても（開いたときに読む chunk が取れない等）、ほかのパネルとエディターは使えるままにする
 export const panelComponents = guardPanels({
   project: ProjectDockPanel,
@@ -392,6 +443,18 @@ export const panelComponents = guardPanels({
   unityWindow: UnityWindowDockPanel,
   unityInspector: UnityInspectorDockPanel,
   unityPreview: UnityPreviewDockPanel,
+  animator: AnimatorDockPanel,
+  animation: AnimationDockPanel,
+  timeline: TimelineDockPanel,
+  lighting: toolPanel("lighting"),
+  lightingExplorer: toolPanel("lightingExplorer"),
+  occlusion: toolPanel("occlusion"),
+  audioMixer: toolPanel("audioMixer"),
+  profiler: toolPanel("profiler"),
+  frameDebugger: toolPanel("frameDebugger"),
+  physicsDebugger: toolPanel("physicsDebugger"),
+  projectSettings: toolPanel("projectSettings"),
+  packageManager: toolPanel("packageManager"),
 });
 
 function guardPanels<T extends Record<string, ComponentType<IDockviewPanelProps>>>(map: T): T {
@@ -529,6 +592,88 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
     <>
       <rect x="2" y="2" width="12" height="12" rx="1.5" />
       <circle cx="8" cy="8" r="3.5" />
+    </>
+  ),
+  // Animator: 2つの箱と矢印（ステートと遷移）
+  animator: (
+    <>
+      <rect x="1.5" y="3" width="5.5" height="3.5" rx="1" />
+      <rect x="9" y="9.5" width="5.5" height="3.5" rx="1" />
+      <path d="M5 6.5l5.5 3M10.5 9.5l-.3-1.6M10.5 9.5l-1.6.2" />
+    </>
+  ),
+  // Animation: 時間の線の上のキー（菱形）
+  animation: (
+    <>
+      <path d="M2 11.5h12" />
+      <path d="M4.5 6.5l1.5 1.5-1.5 1.5L3 8z M11 4.5l1.5 1.5L11 7.5 9.5 6z" />
+    </>
+  ),
+  // Timeline: 段ごとの帯
+  timeline: (
+    <>
+      <path d="M2 3.5h12" />
+      <rect x="3" y="6" width="6" height="2.5" rx="0.8" />
+      <rect x="6.5" y="10.5" width="6.5" height="2.5" rx="0.8" />
+    </>
+  ),
+  // 電球（Lighting）
+  lighting: (
+    <>
+      <path d="M8 2a4 4 0 0 1 2.5 7.1V11h-5V9.1A4 4 0 0 1 8 2z" />
+      <path d="M6 13.5h4" />
+    </>
+  ),
+  lightingExplorer: (
+    <>
+      <path d="M6.5 2a3 3 0 0 1 1.9 5.3V8.5H4.6V7.3A3 3 0 0 1 6.5 2z" />
+      <path d="M10 10.5h4M10 13h4M5 10.5h2" />
+    </>
+  ),
+  // 目と遮る板（Occlusion Culling）
+  occlusion: (
+    <>
+      <path d="M1.5 8s2.5-4 6.5-4 6.5 4 6.5 4-2.5 4-6.5 4-6.5-4-6.5-4z" />
+      <path d="M8 4v8" />
+    </>
+  ),
+  // フェーダー（Audio Mixer）
+  audioMixer: (
+    <>
+      <path d="M4 2.5v11M8 2.5v11M12 2.5v11" />
+      <path d="M2.5 9h3M6.5 5h3M10.5 10.5h3" />
+    </>
+  ),
+  // 波形（Profiler）
+  profiler: <path d="M1.5 9h2.5l1.5-4 2.5 7 2-5 1 2h3.5" />,
+  // 段の重なり（Frame Debugger）
+  frameDebugger: (
+    <>
+      <rect x="2" y="2.5" width="9" height="7" rx="1" />
+      <path d="M5 12.5h8.5V6" />
+    </>
+  ),
+  // 球と矢印（Physics Debugger）
+  physicsDebugger: (
+    <>
+      <circle cx="6" cy="9" r="3.5" />
+      <path d="M9 6l4.5-3.5M13.5 2.5v2.5M13.5 2.5H11" />
+    </>
+  ),
+  // 歯車の代わりに調整のつまみ（Project Settings）
+  projectSettings: (
+    <>
+      <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+      <circle cx="6" cy="4.5" r="1.3" />
+      <circle cx="10.5" cy="8" r="1.3" />
+      <circle cx="5" cy="11.5" r="1.3" />
+    </>
+  ),
+  // 箱と下向きの矢印（Package Manager）
+  packageManager: (
+    <>
+      <path d="M2.5 5.5L8 3l5.5 2.5v6L8 14l-5.5-2.5z" />
+      <path d="M8 6v5M6 9l2 2 2-2" />
     </>
   ),
   // 窓（Unity の窓1つ）
@@ -687,4 +832,17 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "editorWindows", initial: false },
   { id: "toolAdapters", initial: false },
   { id: "settings", initial: false },
+  // Unity の Window メニューにあるもの。必要なときに「＋」から開く
+  { id: "animator", initial: false },
+  { id: "animation", initial: false },
+  { id: "timeline", initial: false },
+  { id: "lighting", initial: false },
+  { id: "lightingExplorer", initial: false },
+  { id: "occlusion", initial: false },
+  { id: "audioMixer", initial: false },
+  { id: "profiler", initial: false },
+  { id: "frameDebugger", initial: false },
+  { id: "physicsDebugger", initial: false },
+  { id: "projectSettings", initial: false },
+  { id: "packageManager", initial: false },
 ];

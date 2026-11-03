@@ -110,6 +110,7 @@ export type ApiErrorCode =
   | "editor_window_stale_generation"
   | "editor_window_input_required"
   | "editor_window_failed"
+  | "animation_failed"
   | "unity_in_modal"
   | "unity_busy"
   | "tool_adapter_not_found"
@@ -172,6 +173,7 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // 「ドックに載っているので撮らない」「内部の作りが読めなかった」の区別は
   // Unity側にしか無く、こちらで型に落とすと文面を二重管理することになる
   editor_window_failed: "The editor window operation failed: {detail}",
+  animation_failed: "Could not read the animation data: {detail}",
   unity_in_modal: "Unity is showing a dialog. Answer or close it first.",
   unity_busy: "Unity is in the middle of a task. Stop it after the task finishes.",
   // L4。レシピは**ユーザーが手で置くファイル**なので、無い・読めないは

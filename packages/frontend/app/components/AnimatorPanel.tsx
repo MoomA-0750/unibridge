@@ -1,0 +1,762 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { fetchAnimatorController } from "@/lib/api";
+import {
+  requestOpenClip,
+  type AnimLayer,
+  type AnimMachine,
+  type AnimState,
+  type AnimTransition,
+  type AnimatorDump,
+} from "@/lib/animation";
+import { onUnityContentChanged } from "@/lib/events";
+import { useHierarchyPick } from "../context/HierarchyContext";
+import { usePanelHost } from "../context/PanelHostContext";
+import { useT } from "../context/LocaleContext";
+import { ErrorNotice } from "./ErrorNotice";
+import { Icon } from "./Icon";
+import { LockButton } from "./UnityInspectorPanel";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// Animator パネル（Unity の Animator の窓の代わり）。
+//
+// Unity の窓を映すと、ステートの図は画面なしの Unity では描かれない。VRChat のアバターは
+// Avatar Descriptor の Base・Gesture・Action・FX などにコントローラーを持たせるので、
+// それも上の切り替えで選べるようにする。中身は /api/animation/controller で読み、図はここで描く。
+// 今は見るだけ（編集は Unity の窓で）
+// ---------------------------------------------------------------------------
+
+const STATE_W = 200;
+const STATE_H = 40;
+const SPECIAL_W = 150;
+
+type Target = { targetId?: string; assetPath?: string; label: string };
+
+type Node = {
+  key: string;
+  kind: "state" | "machine" | "entry" | "any" | "exit" | "parent";
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  isDefault?: boolean;
+  state?: AnimState;
+};
+
+type Edge = { from: string; to: string; transitions: AnimTransition[]; kind: "normal" | "entry" | "default" };
+
+/** 状態の id → それを持つステートマシンの id、ステートマシンの id → 親の id */
+function indexLayer(layer: AnimLayer) {
+  const stateMachine = new Map<string, string>();
+  const parentOf = new Map<string, string>();
+  for (const m of layer.machines) {
+    parentOf.set(m.id, m.parentId);
+    for (const s of m.states) stateMachine.set(s.id, m.id);
+  }
+  return { stateMachine, parentOf };
+}
+
+/** 今見ているステートマシンの中で、`machineId` の中にあるものを指す子ステートマシンの id（無ければ null） */
+function childTowards(current: string, machineId: string, parentOf: Map<string, string>): string | null {
+  let m = machineId;
+  while (m) {
+    const parent = parentOf.get(m) ?? "";
+    if (parent === current) return m;
+    m = parent;
+  }
+  return null;
+}
+
+function buildGraph(machine: AnimMachine, layer: AnimLayer, parentName: string | null) {
+  const { stateMachine, parentOf } = indexLayer(layer);
+  const nodes: Node[] = [
+    { key: "entry", kind: "entry", id: "", name: "Entry", x: machine.entryX, y: machine.entryY, w: SPECIAL_W },
+    { key: "any", kind: "any", id: "", name: "Any State", x: machine.anyX, y: machine.anyY, w: SPECIAL_W },
+    { key: "exit", kind: "exit", id: "", name: "Exit", x: machine.exitX, y: machine.exitY, w: SPECIAL_W },
+  ];
+  if (parentName !== null) {
+    nodes.push({
+      key: "parent",
+      kind: "parent",
+      id: machine.parentId,
+      name: `(Up) ${parentName}`,
+      x: machine.parentX,
+      y: machine.parentY,
+      w: STATE_W,
+    });
+  }
+  for (const s of machine.states) {
+    nodes.push({ key: `s:${s.id}`, kind: "state", id: s.id, name: s.name, x: s.x, y: s.y, w: STATE_W, isDefault: s.isDefault, state: s });
+  }
+  for (const c of machine.machines) {
+    nodes.push({ key: `m:${c.id}`, kind: "machine", id: c.id, name: c.name, x: c.x, y: c.y, w: STATE_W });
+  }
+  const keys = new Set(nodes.map((n) => n.key));
+
+  /** 遷移の行き先を、この図の中のノードに当てる */
+  const resolve = (t: AnimTransition): string | null => {
+    if (t.toKind === "exit") return "exit";
+    if (t.toKind === "state") {
+      if (keys.has(`s:${t.toId}`)) return `s:${t.toId}`;
+      const owner = stateMachine.get(t.toId);
+      const child = owner ? childTowards(machine.id, owner, parentOf) : null;
+      if (child && keys.has(`m:${child}`)) return `m:${child}`;
+      return keys.has("parent") ? "parent" : null;
+    }
+    if (t.toKind === "machine") {
+      if (keys.has(`m:${t.toId}`)) return `m:${t.toId}`;
+      const child = childTowards(machine.id, t.toId, parentOf);
+      if (child && keys.has(`m:${child}`)) return `m:${child}`;
+      return keys.has("parent") ? "parent" : null;
+    }
+    return null;
+  };
+
+  const edges = new Map<string, Edge>();
+  const add = (from: string, t: AnimTransition, kind: Edge["kind"] = "normal") => {
+    const to = resolve(t);
+    if (!to || to === from) return;
+    const k = `${from}>${to}`;
+    const e = edges.get(k) ?? { from, to, transitions: [], kind };
+    e.transitions.push(t);
+    edges.set(k, e);
+  };
+  for (const s of machine.states) for (const t of s.transitions) add(`s:${s.id}`, t);
+  for (const t of machine.anyTransitions) add("any", t);
+  for (const t of machine.entryTransitions) add("entry", t, "entry");
+  for (const mt of machine.machineTransitions) add(`m:${mt.fromId}`, mt.transition);
+  // Entry から既定のステートへ（Unity と同じくオレンジの線）
+  const def = machine.states.find((s) => s.isDefault);
+  if (def) {
+    const k = `entry>s:${def.id}`;
+    if (!edges.has(k)) edges.set(k, { from: "entry", to: `s:${def.id}`, transitions: [], kind: "default" });
+  }
+  return { nodes, edges: [...edges.values()] };
+}
+
+function conditionText(c: { parameter: string; mode: string; threshold: number }): string {
+  switch (c.mode) {
+    case "If":
+      return `${c.parameter} = true`;
+    case "IfNot":
+      return `${c.parameter} = false`;
+    case "Greater":
+      return `${c.parameter} > ${c.threshold}`;
+    case "Less":
+      return `${c.parameter} < ${c.threshold}`;
+    case "Equals":
+      return `${c.parameter} = ${c.threshold}`;
+    case "NotEqual":
+      return `${c.parameter} ≠ ${c.threshold}`;
+    default:
+      return `${c.parameter} ${c.mode} ${c.threshold}`;
+  }
+}
+
+export function AnimatorPanel() {
+  const t = useT();
+  const panelHost = usePanelHost();
+  const { selectedNode, selectedAssetPath, selectionKind } = useHierarchyPick(
+    "selectedNode",
+    "selectedAssetPath",
+    "selectionKind",
+  );
+  const [locked, setLocked] = useState(false);
+  // ★選び直しても、コントローラーを持たない物（ボーンなど）を選んだだけなら前の表示を残す…ではなく、
+  //   Unity と同じく選んだ物に合わせる。Project で .controller を選んだらそれを出す
+  const following: Target | null =
+    selectionKind === "asset" && selectedAssetPath
+      ? selectedAssetPath.toLowerCase().endsWith(".controller")
+        ? { assetPath: selectedAssetPath, label: selectedAssetPath.split("/").pop() ?? selectedAssetPath }
+        : null
+      : selectedNode
+        ? { targetId: selectedNode.id, label: selectedNode.name }
+        : null;
+  const [target, setTarget] = useState<Target | null>(following);
+  const followKey = following ? `${following.targetId ?? ""}|${following.assetPath ?? ""}` : "";
+  const targetKey = target ? `${target.targetId ?? ""}|${target.assetPath ?? ""}` : "";
+  if (!locked && following && followKey !== targetKey) setTarget(following);
+
+  const [pick, setPick] = useState<string | undefined>(undefined);
+  const [dump, setDump] = useState<AnimatorDump | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [layerIndex, setLayerIndex] = useState(0);
+  const [machineId, setMachineId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<"layers" | "parameters">("layers");
+
+  // 対象が変わったら、選んでいたコントローラーとレイヤーを戻す
+  useEffect(() => {
+    setPick(undefined);
+    setLayerIndex(0);
+    setMachineId(null);
+    setSelected(null);
+  }, [targetKey]);
+
+  useEffect(() => {
+    if (!target) return;
+    let alive = true;
+    setLoading(true);
+    fetchAnimatorController(target, pick).then(
+      (d) => {
+        if (!alive) return;
+        setDump(d);
+        setError(null);
+        setLoading(false);
+      },
+      (e) => {
+        if (!alive) return;
+        setError(e);
+        setLoading(false);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [targetKey, pick, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // シーンが変わった（編集・取り込み）ら読み直す。続けて来ても1回にまとめる
+  useEffect(() => {
+    let timer: number | undefined;
+    const off = onUnityContentChanged(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setReload((r) => r + 1), 800);
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const layer = dump?.layers?.[Math.min(layerIndex, (dump.layers?.length ?? 1) - 1)] ?? null;
+  const machine = layer
+    ? (layer.machines.find((m) => m.id === (machineId ?? layer.rootMachineId)) ?? layer.machines[0] ?? null)
+    : null;
+  const breadcrumb = useMemo(() => {
+    if (!layer || !machine) return [];
+    const chain: AnimMachine[] = [];
+    let m: AnimMachine | undefined = machine;
+    while (m) {
+      chain.unshift(m);
+      const parentId: string = m.parentId;
+      m = parentId ? layer.machines.find((x) => x.id === parentId) : undefined;
+    }
+    return chain;
+  }, [layer, machine]);
+  const parentName = breadcrumb.length > 1 ? breadcrumb[breadcrumb.length - 2].name : null;
+  const graph = useMemo(
+    () => (machine && layer ? buildGraph(machine, layer, parentName) : null),
+    [machine, layer, parentName],
+  );
+
+  const enter = useCallback((id: string) => {
+    setMachineId(id);
+    setSelected(null);
+  }, []);
+
+  if (!target) {
+    return (
+      <div className={styles.dockPanelBody}>
+        <p className={styles.animEmpty}>{t("animator.select_object")}</p>
+      </div>
+    );
+  }
+
+  const selectedNodeData = graph?.nodes.find((n) => n.key === selected) ?? null;
+  const selectedEdge = selected?.startsWith("e:") ? (graph?.edges.find((e) => `e:${e.from}>${e.to}` === selected) ?? null) : null;
+
+  return (
+    <div className={styles.animPanel}>
+      <div className={styles.animToolbar}>
+        <span className={styles.animTarget} title={target.label}>
+          {target.label}
+        </span>
+        {dump && dump.sources.length > 0 && (
+          <select
+            className={styles.field}
+            aria-label={t("animator.controller")}
+            value={dump.sources[dump.sourceIndex]?.assetPath ?? ""}
+            onChange={(e) => setPick(e.target.value)}
+          >
+            {dump.sources.map((s) => (
+              <option key={`${s.label}:${s.assetPath}`} value={s.assetPath}>
+                {s.label === "Animator" || s.label === "Controller" ? s.name : `${s.label} — ${s.name}`}
+              </option>
+            ))}
+          </select>
+        )}
+        <span className={styles.animSpacer} />
+        {loading && <span className={styles.muted}>{t("common.loading")}</span>}
+        <button
+          type="button"
+          className={styles.animIconButton}
+          title={t("animator.reload")}
+          aria-label={t("animator.reload")}
+          onClick={() => setReload((r) => r + 1)}
+        >
+          <Icon name="reload" size={14} />
+        </button>
+        <LockButton locked={locked} onToggle={() => setLocked((l) => !l)} />
+      </div>
+      {error ? (
+        <div className={styles.dockPanelBody}>
+          <ErrorNotice error={error} onRetry={() => setReload((r) => r + 1)} />
+        </div>
+      ) : !dump ? (
+        <p className={styles.animEmpty}>{t("common.loading")}</p>
+      ) : dump.sources.length === 0 || !dump.layers ? (
+        <p className={styles.animEmpty}>{t("animator.no_controller", { name: target.label })}</p>
+      ) : (
+        <div className={styles.animBody}>
+          <div className={styles.animSide}>
+            <div className={styles.animTabs} role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "layers"}
+                className={tab === "layers" ? styles.animTabActive : styles.animTab}
+                onClick={() => setTab("layers")}
+              >
+                {t("animator.layers")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "parameters"}
+                className={tab === "parameters" ? styles.animTabActive : styles.animTab}
+                onClick={() => setTab("parameters")}
+              >
+                {t("animator.parameters")}
+              </button>
+            </div>
+            {tab === "layers" ? (
+              <ul className={styles.animList}>
+                {dump.layers.map((l, i) => (
+                  <li key={`${i}:${l.name}`}>
+                    <button
+                      type="button"
+                      className={i === layerIndex ? styles.animListItemActive : styles.animListItem}
+                      onClick={() => {
+                        setLayerIndex(i);
+                        setMachineId(null);
+                        setSelected(null);
+                      }}
+                    >
+                      <span className={styles.animListName}>{l.name}</span>
+                      <span className={styles.animListMeta}>
+                        {i === 0 ? "" : `${t("animator.weight")} ${l.defaultWeight}`}
+                        {l.blendingMode === "Additive" ? ` · ${t("animator.additive")}` : ""}
+                        {l.avatarMask ? ` · ${l.avatarMask}` : ""}
+                        {l.syncedLayerIndex >= 0 ? ` · ${t("animator.synced")}` : ""}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className={styles.animList}>
+                {(dump.parameters ?? []).length === 0 && <li className={styles.animEmptySmall}>{t("animator.no_parameters")}</li>}
+                {(dump.parameters ?? []).map((p) => (
+                  <li key={p.name} className={styles.animParam}>
+                    <span className={styles.animParamType}>{p.type}</span>
+                    <span className={styles.animListName}>{p.name}</span>
+                    <span className={styles.animParamValue}>
+                      {p.type === "Bool" || p.type === "Trigger" ? (
+                        <input type="checkbox" checked={p.defaultBool} readOnly disabled aria-label={p.name} />
+                      ) : p.type === "Int" ? (
+                        p.defaultInt
+                      ) : (
+                        Number(p.defaultFloat.toFixed(3))
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className={styles.animMain}>
+            <div className={styles.animCrumbs}>
+              {breadcrumb.map((m, i) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={i === breadcrumb.length - 1 ? styles.animCrumbActive : styles.animCrumb}
+                  onClick={() => enter(m.id)}
+                >
+                  {i === 0 ? layer?.name : m.name}
+                </button>
+              ))}
+              {dump.controllerPath && <span className={styles.animCrumbPath}>{dump.controllerPath}</span>}
+            </div>
+            {graph && (
+              <AnimatorGraph
+                key={`${layerIndex}:${machine?.id}`}
+                nodes={graph.nodes}
+                edges={graph.edges}
+                selected={selected}
+                onSelect={setSelected}
+                onEnter={(n) => {
+                  if (n.kind === "machine") enter(n.id);
+                  else if (n.kind === "parent" && n.id) enter(n.id);
+                }}
+              />
+            )}
+            {(selectedNodeData?.state || selectedEdge) && (
+              <div className={styles.animDetail}>
+                {selectedNodeData?.state && (
+                  <StateDetail
+                    state={selectedNodeData.state}
+                    onOpenClip={(path) => {
+                      requestOpenClip(path);
+                      panelHost?.showPanel("animation");
+                    }}
+                  />
+                )}
+                {selectedEdge && <EdgeDetail edge={selectedEdge} nodes={graph?.nodes ?? []} />}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StateDetail({ state, onOpenClip }: { state: AnimState; onOpenClip: (path: string) => void }) {
+  const t = useT();
+  return (
+    <div>
+      <p className={styles.animDetailTitle}>
+        {state.name}
+        {state.isDefault && <span className={styles.animBadge}>{t("animator.default_state")}</span>}
+      </p>
+      <dl className={styles.animDl}>
+        <dt>{t("animator.motion")}</dt>
+        <dd>
+          {state.motion ? (
+            state.motionKind === "AnimationClip" && state.motionPath ? (
+              <button type="button" className={styles.animLink} onClick={() => onOpenClip(state.motionPath)}>
+                {state.motion}
+              </button>
+            ) : (
+              `${state.motion}${state.motionKind === "BlendTree" ? " (Blend Tree)" : ""}`
+            )
+          ) : (
+            <span className={styles.muted}>None</span>
+          )}
+        </dd>
+        <dt>{t("animator.speed")}</dt>
+        <dd>
+          {state.speed}
+          {state.speedParameter ? ` × ${state.speedParameter}` : ""}
+        </dd>
+        {state.tag && (
+          <>
+            <dt>Tag</dt>
+            <dd>{state.tag}</dd>
+          </>
+        )}
+        <dt>Write Defaults</dt>
+        <dd>{state.writeDefaults ? "On" : "Off"}</dd>
+        {state.behaviours.length > 0 && (
+          <>
+            <dt>{t("animator.behaviours")}</dt>
+            <dd>{state.behaviours.join(", ")}</dd>
+          </>
+        )}
+      </dl>
+      {state.transitions.length > 0 && (
+        <>
+          <p className={styles.animDetailSub}>{t("animator.transitions")}</p>
+          <ul className={styles.animTransList}>
+            {state.transitions.map((tr, i) => (
+              <li key={i}>
+                <TransitionLine tr={tr} from={state.name} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function TransitionLine({ tr, from }: { tr: AnimTransition; from: string }) {
+  const t = useT();
+  return (
+    <span className={tr.mute ? styles.animTransMuted : undefined}>
+      {from} → {tr.toName || "?"}
+      {tr.conditions.length > 0 && <span className={styles.animCond}> [{tr.conditions.map(conditionText).join(" && ")}]</span>}
+      {tr.hasExitTime && <span className={styles.animCond}> {t("animator.exit_time", { v: Number(tr.exitTime.toFixed(2)) })}</span>}
+      {tr.duration > 0 && (
+        <span className={styles.animCond}>
+          {" "}
+          {t("animator.duration", { v: Number(tr.duration.toFixed(3)), unit: tr.fixedDuration ? "s" : "%" })}
+        </span>
+      )}
+      {tr.mute && <span className={styles.animCond}> (Mute)</span>}
+      {tr.solo && <span className={styles.animCond}> (Solo)</span>}
+    </span>
+  );
+}
+
+function EdgeDetail({ edge, nodes }: { edge: Edge; nodes: Node[] }) {
+  const t = useT();
+  const from = nodes.find((n) => n.key === edge.from)?.name ?? "";
+  const to = nodes.find((n) => n.key === edge.to)?.name ?? "";
+  return (
+    <div>
+      <p className={styles.animDetailTitle}>
+        {from} → {to}
+      </p>
+      {edge.kind === "default" ? (
+        <p className={styles.muted}>{t("animator.default_transition")}</p>
+      ) : (
+        <ul className={styles.animTransList}>
+          {edge.transitions.map((tr, i) => (
+            <li key={i}>
+              <TransitionLine tr={tr} from={from} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 図（SVG）。ドラッグで動かし、ホイール・2本指で拡大縮小。ダブルクリックで子のステートマシンへ入る
+// ---------------------------------------------------------------------------
+
+const NODE_FILL: Record<Node["kind"], string> = {
+  state: "#5b5b5b",
+  machine: "#5b5b5b",
+  entry: "#3b7f3b",
+  any: "#4f9a9f",
+  exit: "#a63b3b",
+  parent: "#4a4a4a",
+};
+const DEFAULT_FILL = "#c77b2c";
+
+function AnimatorGraph({
+  nodes,
+  edges,
+  selected,
+  onSelect,
+  onEnter,
+}: {
+  nodes: Node[];
+  edges: Edge[];
+  selected: string | null;
+  onSelect: (key: string | null) => void;
+  onEnter: (n: Node) => void;
+}) {
+  const t = useT();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const pinch = useRef<{ d: number; k: number; cx: number; cy: number; vx: number; vy: number } | null>(null);
+
+  const fit = useCallback(() => {
+    const host = hostRef.current;
+    if (!host || nodes.length === 0) return;
+    const minX = Math.min(...nodes.map((n) => n.x));
+    const minY = Math.min(...nodes.map((n) => n.y));
+    const maxX = Math.max(...nodes.map((n) => n.x + n.w));
+    const maxY = Math.max(...nodes.map((n) => n.y + STATE_H));
+    const pad = 40;
+    const w = host.clientWidth || 600;
+    const h = host.clientHeight || 400;
+    const k = Math.min(1.5, Math.max(0.15, Math.min((w - pad * 2) / (maxX - minX || 1), (h - pad * 2) / (maxY - minY || 1))));
+    setView({ k, x: (w - (maxX - minX) * k) / 2 - minX * k, y: (h - (maxY - minY) * k) / 2 - minY * k });
+  }, [nodes]);
+  useLayoutEffect(() => {
+    fit();
+  }, [fit]);
+
+  const center = new Map(nodes.map((n) => [n.key, { x: n.x + n.w / 2, y: n.y + STATE_H / 2 }]));
+  const pairs = new Set(edges.map((e) => `${e.from}>${e.to}`));
+
+  const onWheel = (e: React.WheelEvent) => {
+    const host = hostRef.current;
+    if (!host) return;
+    const r = host.getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const py = e.clientY - r.top;
+    const k = Math.min(3, Math.max(0.1, view.k * Math.exp(-e.deltaY * 0.0015)));
+    setView({ k, x: px - ((px - view.x) * k) / view.k, y: py - ((py - view.y) * k) / view.k });
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) {
+      drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+    } else if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const r = hostRef.current!.getBoundingClientRect();
+      pinch.current = {
+        d: Math.hypot(a.x - b.x, a.y - b.y),
+        k: view.k,
+        cx: (a.x + b.x) / 2 - r.left,
+        cy: (a.y + b.y) / 2 - r.top,
+        vx: view.x,
+        vy: view.y,
+      };
+      drag.current = null;
+    }
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current && pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()];
+      const p = pinch.current;
+      const k = Math.min(3, Math.max(0.1, (p.k * Math.hypot(a.x - b.x, a.y - b.y)) / (p.d || 1)));
+      setView({ k, x: p.cx - ((p.cx - p.vx) * k) / p.k, y: p.cy - ((p.cy - p.vy) * k) / p.k });
+      return;
+    }
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+    if (d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    const d = drag.current;
+    if (pointers.current.size === 0) {
+      drag.current = null;
+      // 動かさずに離した＝何も無い所を押した（ノード・線の押下はそちらで止める）
+      if (d && !d.moved && (e.target as SVGElement).dataset?.bg === "1") onSelect(null);
+    }
+  };
+
+  return (
+    <div
+      ref={hostRef}
+      className={styles.animGraph}
+      onWheel={onWheel}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      <svg width="100%" height="100%" className={styles.animGraphSvg} role="img" aria-label={t("animator.graph")}>
+        <defs>
+          <pattern
+            id="anim-grid"
+            width={20 * view.k}
+            height={20 * view.k}
+            patternUnits="userSpaceOnUse"
+            x={view.x}
+            y={view.y}
+          >
+            <path d={`M ${20 * view.k} 0 L 0 0 0 ${20 * view.k}`} className={styles.animGridLine} />
+          </pattern>
+          <marker id="anim-arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" className={styles.animArrowHead} />
+          </marker>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#anim-grid)" data-bg="1" />
+        <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+          {edges.map((e) => {
+            const a = center.get(e.from);
+            const b = center.get(e.to);
+            if (!a || !b) return null;
+            // 行き来がある組は、互いに少しずらして2本に見せる
+            const both = pairs.has(`${e.to}>${e.from}`);
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const off = both ? 6 : 0;
+            const ox = (-dy / len) * off;
+            const oy = (dx / len) * off;
+            const x1 = a.x + ox;
+            const y1 = a.y + oy;
+            const x2 = b.x + ox;
+            const y2 = b.y + oy;
+            const mx = (x1 + x2) / 2;
+            const my = (y1 + y2) / 2;
+            const key = `e:${e.from}>${e.to}`;
+            const muted = e.transitions.length > 0 && e.transitions.every((tr) => tr.mute);
+            const cls =
+              selected === key
+                ? styles.animEdgeSelected
+                : e.kind === "default"
+                  ? styles.animEdgeDefault
+                  : muted
+                    ? styles.animEdgeMuted
+                    : styles.animEdge;
+            return (
+              <g
+                key={key}
+                onPointerDown={(ev) => ev.stopPropagation()}
+                onClick={() => onSelect(key)}
+                style={{ cursor: "pointer" }}
+              >
+                <line x1={x1} y1={y1} x2={x2} y2={y2} className={styles.animEdgeHit} />
+                <line x1={x1} y1={y1} x2={x2} y2={y2} className={cls} />
+                {/* 向きの印は線の真ん中（Unity と同じ）。遷移が複数あれば3つ */}
+                {(e.transitions.length > 1 ? [-10, 0, 10] : [0]).map((s) => (
+                  <line
+                    key={s}
+                    x1={mx + (dx / len) * (s - 1)}
+                    y1={my + (dy / len) * (s - 1)}
+                    x2={mx + (dx / len) * (s + 1)}
+                    y2={my + (dy / len) * (s + 1)}
+                    className={cls}
+                    markerEnd="url(#anim-arrow)"
+                  />
+                ))}
+              </g>
+            );
+          })}
+          {nodes.map((n) => {
+            const fill = n.isDefault ? DEFAULT_FILL : NODE_FILL[n.kind];
+            const isSel = selected === n.key;
+            return (
+              <g
+                key={n.key}
+                transform={`translate(${n.x},${n.y})`}
+                onPointerDown={(ev) => ev.stopPropagation()}
+                onClick={() => onSelect(n.key)}
+                onDoubleClick={() => onEnter(n)}
+                style={{ cursor: "pointer" }}
+              >
+                {n.kind === "machine" || n.kind === "parent" ? (
+                  <path
+                    d={`M 12 0 H ${n.w - 12} L ${n.w} ${STATE_H / 2} L ${n.w - 12} ${STATE_H} H 12 L 0 ${STATE_H / 2} Z`}
+                    fill={fill}
+                    className={isSel ? styles.animNodeSelected : styles.animNode}
+                  />
+                ) : (
+                  <rect width={n.w} height={STATE_H} rx={6} fill={fill} className={isSel ? styles.animNodeSelected : styles.animNode} />
+                )}
+                <text x={n.w / 2} y={STATE_H / 2} className={styles.animNodeText} dominantBaseline="central" textAnchor="middle">
+                  {n.name.length > 26 ? `${n.name.slice(0, 25)}…` : n.name}
+                </text>
+                {n.state?.motionKind === "BlendTree" && (
+                  <text x={n.w - 8} y={11} className={styles.animNodeMark} textAnchor="end">
+                    BT
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+      <button type="button" className={styles.animFit} onClick={fit} title={t("animator.fit")} aria-label={t("animator.fit")}>
+        <Icon name="frame" size={14} />
+      </button>
+    </div>
+  );
+}

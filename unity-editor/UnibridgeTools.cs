@@ -6750,6 +6750,9 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "PickPreviewObject":            return PickPreviewObject;
             case "RenderObjectPreview":          return RenderObjectPreview;
             case "DumpHierarchy":                return DumpHierarchy;
+            case "DumpAnimatorController":       return DumpAnimatorController;
+            case "DumpAnimationClip":            return DumpAnimationClip;
+            case "DumpTimeline":                 return DumpTimeline;
             case "DumpPrefabHierarchy":          return DumpPrefabHierarchy;
             case "DumpGameObjectDetail":         return DumpGameObjectDetail;
             case "DumpPrefabGameObjectDetail":   return DumpPrefabGameObjectDetail;

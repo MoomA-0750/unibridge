@@ -760,3 +760,13 @@
 - 60fps では1枚あたりの量が半分になるので、ビットレートの上限は fps に比例させた（1280×720 で約 6.6Mbps）。細い回線では rate-control.ts が下げる。
 - Unity 側のスクリプトを変えると、常駐は「Unity側スクリプトが更新されたため」で起動し直す（約25秒）。確かめの間に plum-avatar の常駐が2回起動し直した。
 - 残り: 1枚目（`/run`・RGB・30fps）から線（RGBA・60fps）へ移るときにエンコーダを作り直し、約 210ms 止まる。ビットレートを変えるたびの作り直しも /rc と違う。
+
+## 2026-11-03 Animator・Animation・Timeline と、Unity の窓のパネルを足した（夜間）
+
+- 本人の依頼「アニメーターやアニメーションやタイムラインなどはまだそもそもパネルがない。まだない Unity の機能やパネルも一気に拡充」。
+- 夜間は tofu に入れられないので、手元（gco）の Unity 2022.3.22f1 と plum-avatar で backend と画面を動かして確かめた。
+- まず Unity の窓を映す既存の仕組み（仮の窓）で Animator・Animation・Timeline を開いた。Animator は左の Layers・Parameters は部品として取れたが、ステートの図（GraphGUI が GL で描く）は取れず空。Animation・Timeline も「選んでください」の案内だけで、選択は1回の頼みをまたいで残らない。しかも VRChat のアバターは Animator コンポーネントではなく Avatar Descriptor の FX などにコントローラーを持つので、Unity の窓は選んでも空になる。
+- そこで中身を Unity から JSON で読み（UnibridgeAnimation.cs・/api/animation）、画面で描く専用のパネルにした。Avatar Descriptor は SDK に依存しないよう、型名（VRCAvatarDescriptor）と欄の名前（baseAnimationLayers・specialAnimationLayers）を反射で読む。Timeline も Timeline のパッケージに依存しないよう反射で読む。
+- 今は見るだけにした。編集（ステートの追加・遷移の条件の変更・キーの移動）は、元に戻す（Undo）と保存の扱いを決めてから足す。
+- ステートマシンの入れ子は、レイヤーごとに平らな一覧で返す（JsonUtility は同じ型の入れ子を苦手とするため）。今見ているステートマシンの外にあるステートへの遷移は、Unity と同じく子のステートマシンか「(Up) 親」に向ける。
+- ほかの窓（Lighting・Light Explorer・Occlusion Culling・Audio Mixer・Profiler・Frame Debugger・Physics Debugger・Project Settings・Package Manager）は、仮の窓で部品が取れることを確かめた（Lighting 81 個・Project Settings 49 個など）。種類ごとのパネルとして「＋」から開け、同じ型の窓は使い回す。Frame Debugger は手元の Linux（OpenGL）では「マルチスレッドの描画が要る」と出る。tofu（Windows）で動くかは未確認。

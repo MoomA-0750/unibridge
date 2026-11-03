@@ -142,6 +142,12 @@
 - 通常モード（画面なし）のままでも、多くのツールの窓は「仮の窓」として扱える。扱えないときは第3章のとおり GUI に切り替える。（仮）
 - 仮の窓を画面なしで描く回（Repaint）には、捨てる描き先を当てる。記録の仕組みが拾わない描き方（色を選ぶ窓の色見本など）が GPU に描いても、Unity が落ちない。確かめ方: Directional Light の Inspector で Color の欄を押して色を選ぶ窓を開き、その窓の中身を取る（`POST /api/editor-windows/:id/elements`）。常駐が落ちずに、R・G・B・A と16進の欄が返る。（仮）
 - 色を選ぶ窓は、本物と同じ大きさ（幅 233）で開く。（仮）
+- Animator・Animation・Timeline は専用のパネル（「＋」から開く）。Unity の窓を映すと、ステートの図は画面なしの Unity では描かれず、VRChat のアバターは Avatar Descriptor のレイヤーにコントローラーを持つので、中身を Unity から読んで画面で描く。今は見るだけ。（仮）
+  - Animator: 選んだ物の Animator と Avatar Descriptor のレイヤー（Base・Additive・Gesture・Action・FX など）から、上の切り替えでコントローラーを選ぶ。Project で .controller を選んでもよい。左に Layers と Parameters（型と既定値）、右にステートの図（Entry・Any State・Exit・既定のステートはオレンジ・子のステートマシンはダブルクリックで入り、上のパンくずで戻る）。ステートや線を押すと、モーション・Speed・Write Defaults・Behaviour・遷移の条件を下に出す。モーションのクリップを押すと Animation パネルで開く。図はドラッグで動かし、ホイールか2本指で拡大縮小する
+  - Animation: Animator で押したクリップ、Project で選んだ .anim、選んだ物のコントローラーのクリップの一覧から選ぶ。行（オブジェクトのパス × プロパティ）ごとにキーを時間の上へ並べる。キーを押すと時刻と値、行を押すと値の曲線を出す（キーの間は直線）
+  - Timeline: 選んだ物の Playable Director の Timeline か、Project で選んだ .playable。トラックごとにクリップを帯で並べる
+  - 確かめ方: plum-avatar の Plum を選んで Animator を開く。Base・Gesture・Action・FX が選べ、FX の Kemono_Ear レイヤーに Kemono_ear ON（既定）と OFF、ON→OFF の条件 `Kemono_Ear = true` が出る。Hair_Bangs_long のステートのモーションを押すと Animation が開き、Bangs_long_1 などの行が出る（2026-11-03、手元の Unity。Timeline は中身のある物が無く、未確認）
+- Lighting・Light Explorer・Occlusion Culling・Audio Mixer・Profiler・Frame Debugger・Physics Debugger・Project Settings・Package Manager は、種類ごとのパネルとして「＋」から開く。中身は Unity の窓を映す。同じ型の窓が開いていれば使い回す。（仮）
 - メニューの実行・レシピの実行は、途中でページを更新しても、開いたときに続き（実行中・結果）を出す。同じものが走っている間にもう一度押しても二重には走らない。unitypackage の取り込みも、更新したら終わるまで追って画面の下で知らせ、同じ包みを重ねて取り込まない。（仮）
 - 選んだ物に合わせたメニューの一覧（押せる・押せない）は、一覧を見ている間（Menus パネル・開いているメニューバー・Hierarchy の右クリック・長押しのメニュー）だけ作り直す。見ていない間に選び直しても Unity に頼まない。（仮）
 - メニューバーの一覧と右クリック・長押しのメニューは、中で下の階層を開いて幅が広がっても、画面の内側に収まるよう寄せ直す（スマホの幅で右へはみ出さない）。（仮）
