@@ -383,7 +383,15 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
   const propOf = (label: string): PropertyEntry | undefined => {
     const path = mirror.alias?.[label];
     if (path) return component.properties.find((p) => p.path === path);
-    return [...component.properties].sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0)).find((p) => p.name === label);
+    const sorted = [...component.properties].sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0));
+    const exact = sorted.find((p) => p.name === label);
+    if (exact) return exact;
+    // ★行のラベルが表示名の後ろ半分だけのもの（Wind Zone の「Main」は値の表示名が「Wind Main」）。表に書いて
+    //   いない型でも引けるよう、表示名の終わりが行のラベルと一致する値がちょうど1つなら、それとみなす。
+    //   引けないと Unity の数の欄に打つことになり、小数点のあとが落ちた（2026-11-03）
+    const tail = ` ${label.toLowerCase()}`;
+    const cands = sorted.filter((p) => p.name.toLowerCase().endsWith(tail));
+    return cands.length === 1 ? cands[0] : undefined;
   };
 
   /** 物を入れる欄。押す・◉・落とすは隠した Unity の欄へ */

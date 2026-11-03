@@ -788,3 +788,4 @@
 - 入れなかったもの: Line Renderer（Width の曲線の欄が数字の羅列になる）・Text Mesh（Text の欄が出ない）・Playable Director・Lens Flare・Grid（見出しだけで中身が空）・VRC Head Chop（欄が崩れる）・Cloth（実物では頂点ごとの配列が大きく、Particle System と同じく固まるおそれがあるので試していない）・uGUI（Canvas・Image など。RectTransform の物は見出しを自前で描かないので、入れても効かない）。
 - Wind Zone の Main に 2.5 を打つと 2 になった。行のラベル（Main）と値の表示名（Wind Main）が違い、Unity の欄に打っていたため（Unity の数の欄は小数点のあとが落ちる。11-03 の確認一覧の件）。足した型の値の名前を一覧にして、食い違う行を表（alias）に書いた（Wind Zone・Light Probe Proxy Volume・NavMesh Agent・Sprite Renderer・Sprite Mask・Articulation Body・PhysBone Collider・Station）。2.5・0.35・0.75 がそのまま入ることを確かめた。
 - RectTransform の物（Canvas）では、Graphic Raycaster と Canvas Group の Unity の描画が二重に重なって見えた。今回の変更とは別の、前からある崩れ。朝の確認一覧に積んだ。
+- 表に書いていない型でも同じ食い違いで小数が落ちないよう、行のラベルで値が引けないときは、表示名の終わりが「 ラベル」と一致する値がちょうど1つならそれを使うようにした（2つ以上なら今までどおり Unity の欄）。
