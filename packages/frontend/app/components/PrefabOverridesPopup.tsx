@@ -59,11 +59,12 @@ export function PrefabOverridesPopup({
   onClose: () => void;
 }) {
   const t = useT();
-  const { restoreRemoved, restoringAssetId, restoreError, restoreBlockReason } = useHierarchyPick(
+  const { restoreRemoved, restoringAssetId, restoreError, restoreBlockReason, openPrefab } = useHierarchyPick(
     "restoreRemoved",
     "restoringAssetId",
     "restoreError",
     "restoreBlockReason",
+    "openPrefab",
   );
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight?: number }>({
@@ -143,16 +144,37 @@ export function PrefabOverridesPopup({
                       })}
                 </span>
               </span>
-              <button
-                type="button"
-                className={styles.inspectorMinorButton}
-                onClick={() => void restoreRemoved(row)}
-                disabled={restoringAssetId !== null}
-              >
-                {restoringAssetId === row.entry.assetId
-                  ? t("hierarchy.removed.restoring")
-                  : t("hierarchy.removed.restore")}
-              </button>
+              {row.entry.revertable === false ? (
+                // ★入れ子の内側の記録は、外側の Prefab のファイルに書かれている。ここで戻そうとすると
+                //   記録は消えずに同じ型のものが足されたので、その Prefab を開いて戻す
+                <span className={styles.removedNested}>
+                  <span className={styles.removedMeta}>{t("overrides.nested_note")}</span>
+                  {row.entry.holderPrefabPath && (
+                    <button
+                      type="button"
+                      className={styles.inspectorMinorButton}
+                      title={row.entry.holderPrefabPath}
+                      onClick={() => {
+                        onClose();
+                        void openPrefab(row.entry.holderPrefabPath!);
+                      }}
+                    >
+                      {t("overrides.open_prefab", { name: row.entry.holderPrefabPath.split("/").pop() ?? "" })}
+                    </button>
+                  )}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.inspectorMinorButton}
+                  onClick={() => void restoreRemoved(row)}
+                  disabled={restoringAssetId !== null}
+                >
+                  {restoringAssetId === row.entry.assetId
+                    ? t("hierarchy.removed.restoring")
+                    : t("hierarchy.removed.restore")}
+                </button>
+              )}
             </li>
           ))}
         </ul>

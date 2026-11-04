@@ -472,6 +472,13 @@ export type RemovedGameObjectEntry = {
   parentPath: string;
   /** 実体が残っているPrefabアセットのパス */
   sourcePrefabPath: string;
+  /**
+   * ここ（シーン・開いている Prefab）から戻せるか。入れ子の内側の記録は外側の Prefab のファイルに
+   * 書かれていて、そこを開かないと戻せない。古い常駐には無い（戻せるとみなす）
+   */
+  revertable?: boolean;
+  /** 記録が書かれている Prefab のファイル（revertable が false のとき、開く先） */
+  holderPrefabPath?: string;
 };
 
 /**
@@ -493,6 +500,13 @@ export type RemovedComponentEntry = {
   /** 同・表示用のパス */
   gameObjectPath: string;
   sourcePrefabPath: string;
+  /**
+   * ここ（シーン・開いている Prefab）から戻せるか。入れ子の内側の記録は外側の Prefab のファイルに
+   * 書かれていて、そこを開かないと戻せない。古い常駐には無い（戻せるとみなす）
+   */
+  revertable?: boolean;
+  /** 記録が書かれている Prefab のファイル（revertable が false のとき、開く先） */
+  holderPrefabPath?: string;
 };
 
 /** `GET /api/hierarchy` */

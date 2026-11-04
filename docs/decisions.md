@@ -954,3 +954,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 直し方: 常駐の間だけ EditorSettings.inspectorUseIMGUIDefaultInspector（2022.3 では非公開なのでリフレクション）をオンにする。本物の Unity の Project Settings にもある設定で、中身の欄は同じ。仮の窓は IMGUI の描画を確実に拾える。
 - 設定を変えると EditorSettings に「変わった」の印が付き、Unity が終わるときに EditorSettings.asset を新しい版の形で全部書き直して、本人のリポジトリに大きな差分が出た。変えた直後と戻した直後に EditorUtility.ClearDirty で印を消す。
 - UI Toolkit の結び付けを常駐の中で回す方法（パネルの更新を回す）も考えたが、どの回で欄が作られるかが Unity の版で変わりうるので、設定で IMGUI に寄せる方を選んだ。
+
+## 2026-11-05 Overrides の「戻す」が入れ子の Prefab で戻らない件
+
+- 消したものの記録は、入れ子の段ごとに別々に持たれる。シーン（か開いている Prefab）から戻せるのは、いちばん外の Prefab の根の記録だけ。内側の根で GetRemovedComponents を引くと、外側と同じ記録が内側の根の id でもう一度出ることがあり、その行で RevertRemovedComponent を呼ぶと、記録は消えずに同じ型のコンポーネントが「足したもの」として付いた（Chocolat-base の ModularAvatarMeshSettings で、一覧 17 件・全体 34 件が減らなかった件）。
+- 直し方（本人と決めた形）: 一覧の各行に revertable（いちばん外の根の記録か）と holderPrefabPath（内側なら記録がある Prefab のファイル）を付ける。同じ実体（assetId）の行は戻せる方だけを残す。戻せない行には「その Prefab を開いて戻す」を出す。Unity 側でも、いちばん外の根でない行を戻そうとしたら断る。
+- 手元で入れ子の Prefab を仮に作って確かめた。外側の Prefab のファイルの中で消したものは、シーンのどの根の一覧にも出ない（Unity はシーンからは見せない）。その Prefab を開けば戻せる行として出る。
+- すでに Chocolat-base に足されてしまった MeshSettings は消していない（本人のシーンのため。必要なら Inspector から外す）。

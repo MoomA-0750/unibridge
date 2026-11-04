@@ -7326,3 +7326,14 @@
   stroke-width: 2;
   stroke-dasharray: 4 3;
 }
+
+/* Overrides の小窓で、入れ子の内側の記録（その Prefab を開いて戻す） */
+.removedNested {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+  max-width: 50%;
+  text-align: right;
+}

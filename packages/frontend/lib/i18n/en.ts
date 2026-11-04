@@ -139,6 +139,8 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.menu.show_in_scene": "Show in Scene",
   "hierarchy.menu.disable_picking": "Disable picking in Scene",
   "hierarchy.menu.enable_picking": "Enable picking in Scene",
+  "overrides.nested_note": "Removed inside a prefab (cannot be restored from here)",
+  "overrides.open_prefab": "Open {name} to restore",
   "hierarchy.search": "Search",
   "hierarchy.search_none": "Nothing matches",
   "hierarchy.prefab_prefix": "Prefab:",

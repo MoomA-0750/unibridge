@@ -149,6 +149,8 @@ export const ja = {
   "hierarchy.menu.show_in_scene": "Scene に出す",
   "hierarchy.menu.disable_picking": "Scene で押せなくする",
   "hierarchy.menu.enable_picking": "Scene で押せるようにする",
+  "overrides.nested_note": "Prefab の中で消されています（ここからは戻せません）",
+  "overrides.open_prefab": "{name} を開いて戻す",
   "hierarchy.search": "検索",
   "hierarchy.search_none": "見つかりません",
   "hierarchy.prefab_prefix": "プレハブ:",

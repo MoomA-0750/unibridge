@@ -1461,6 +1461,13 @@ Shader ""Hidden/UnibridgeSelection"" {
         public string parentPath;
         /// <summary>実体が残っているPrefabアセットのパス</summary>
         public string sourcePrefabPath;
+        /// <summary>
+        /// ここ（シーンか開いている Prefab）から戻せるか。いちばん外の Prefab の根の記録だけが戻せる。
+        /// 入れ子の内側の根の記録は、外側の Prefab のファイルに書かれていて、そこを開かないと戻せない
+        /// </summary>
+        public bool revertable;
+        /// <summary>記録が書かれている Prefab のファイル（revertable でないとき、開く先）</summary>
+        public string holderPrefabPath;
     }
 
     /// <summary>
@@ -1486,6 +1493,13 @@ Shader ""Hidden/UnibridgeSelection"" {
         public string gameObjectPath;
         /// <summary>実体が残っているPrefabアセットのパス</summary>
         public string sourcePrefabPath;
+        /// <summary>
+        /// ここ（シーンか開いている Prefab）から戻せるか。いちばん外の Prefab の根の記録だけが戻せる。
+        /// 入れ子の内側の根の記録は、外側の Prefab のファイルに書かれていて、そこを開かないと戻せない
+        /// </summary>
+        public bool revertable;
+        /// <summary>記録が書かれている Prefab のファイル（revertable でないとき、開く先）</summary>
+        public string holderPrefabPath;
     }
 
     [Serializable]
@@ -1593,6 +1607,16 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (PrefabUtility.IsAnyPrefabInstanceRoot(go))
         {
             string instanceId = TreeIdOf(go, dumpRoot);
+            // ★いちばん外の根の記録だけが、ここ（シーン・開いている Prefab）から戻せる。内側の根の記録は
+            //   外側の Prefab のファイルに書かれている。ここで「戻す」を押すと、記録は消えずに同じ型の
+            //   コンポーネントが足されていた（Chocolat-base の ModularAvatarMeshSettings）
+            bool outermost = PrefabUtility.IsOutermostPrefabInstanceRoot(go);
+            string holder = "";
+            if (!outermost)
+            {
+                UnityEngine.Object inAsset = PrefabUtility.GetCorrespondingObjectFromSource(go);
+                holder = inAsset != null ? AssetDatabase.GetAssetPath(inAsset) ?? "" : "";
+            }
 
             foreach (var removed in PrefabUtility.GetRemovedGameObjects(go))
             {
@@ -1619,6 +1643,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                             ? removed.parentOfRemovedGameObjectInInstance.transform
                             : null),
                     sourcePrefabPath = AssetDatabase.GetAssetPath(asset) ?? "",
+                    revertable = outermost,
+                    holderPrefabPath = holder,
                 });
             }
 
@@ -1647,6 +1673,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                     gameObjectId = TreeIdOf(owner, dumpRoot),
                     gameObjectPath = TransformDisplayPath(owner.transform),
                     sourcePrefabPath = AssetDatabase.GetAssetPath(asset) ?? "",
+                    revertable = outermost,
+                    holderPrefabPath = holder,
                 });
             }
         }
@@ -1657,6 +1685,25 @@ Shader ""Hidden/UnibridgeSelection"" {
             CollectPrefabRemovals(
                 t.GetChild(i).gameObject, dumpRoot, outGameObjects, outComponents, seen);
         }
+    }
+
+    /// <summary>
+    /// 同じ実体（assetId）の記録が、いちばん外の根と内側の根の両方に出ることがある（入れ子の段ごと）。
+    /// 戻せる方（いちばん外）があればそれだけを残し、無ければ1件にまとめる
+    /// </summary>
+    private static List<T> PreferRevertable<T>(List<T> list, Func<T, string> key, Func<T, bool> revertable)
+    {
+        var withRevertable = new HashSet<string>(list.Where(revertable).Select(key));
+        var seenKeys = new HashSet<string>();
+        var result = new List<T>();
+        foreach (T e in list)
+        {
+            string k = key(e);
+            if (!revertable(e) && withRevertable.Contains(k)) continue;
+            if (!revertable(e) && !seenKeys.Add(k)) continue;
+            result.Add(e);
+        }
+        return result;
     }
 
     public static void DumpHierarchy()
@@ -1685,8 +1732,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                 scenePath = loadedScene ?? scene.path,
                 prefabPath = "",
                 nodes = nodes.ToArray(),
-                removedGameObjects = removedGO.ToArray(),
-                removedComponents = removedComp.ToArray(),
+                removedGameObjects = PreferRevertable(removedGO, e => e.assetId, e => e.revertable).ToArray(),
+                removedComponents = PreferRevertable(removedComp, e => e.assetId, e => e.revertable).ToArray(),
             };
 
             string json = JsonUtility.ToJson(dump, true);
@@ -1738,8 +1785,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                 scenePath = "",
                 prefabPath = prefabPath,
                 nodes = nodes.ToArray(),
-                removedGameObjects = removedGO.ToArray(),
-                removedComponents = removedComp.ToArray(),
+                removedGameObjects = PreferRevertable(removedGO, e => e.assetId, e => e.revertable).ToArray(),
+                removedComponents = PreferRevertable(removedComp, e => e.assetId, e => e.revertable).ToArray(),
             };
 
             string json = JsonUtility.ToJson(dump, true);
@@ -4727,12 +4774,25 @@ Shader ""Hidden/UnibridgeSelection"" {
     /// 前回のダンプの内容なので、古い一覧から押されることがある。突き合わせに
     /// 失敗したら**何もせず失敗させる**（別のものが復活する事故を起こさない）。
     /// </summary>
+    /// <summary>
+    /// 入れ子の内側の根の記録は、外側の Prefab のファイルにあるので、ここからは戻さない（戻そうとすると
+    /// 記録は消えずに同じ型のものが足された）。その Prefab を開いて戻すよう伝える
+    /// </summary>
+    private static void RequireOutermostForRevert(GameObject instanceRoot)
+    {
+        if (PrefabUtility.IsOutermostPrefabInstanceRoot(instanceRoot)) return;
+        UnityEngine.Object inAsset = PrefabUtility.GetCorrespondingObjectFromSource(instanceRoot);
+        string holder = inAsset != null ? AssetDatabase.GetAssetPath(inAsset) : "";
+        throw new Exception($"これは Prefab の中で消されています。{holder} を開いて戻してください");
+    }
+
     private static GameObject RevertRemovedGameObjectOn(
         GameObject instanceRoot, string assetId, out string restoredName)
     {
         if (!PrefabUtility.IsAnyPrefabInstanceRoot(instanceRoot))
             throw new Exception(
                 $"{instanceRoot.name} はPrefabインスタンスのルートではありません（隠しているGameObjectを持てるのはPrefabインスタンスだけです）");
+        RequireOutermostForRevert(instanceRoot);
 
         GameObject assetGo = null;
         foreach (var removed in PrefabUtility.GetRemovedGameObjects(instanceRoot))
@@ -4940,6 +5000,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (!PrefabUtility.IsAnyPrefabInstanceRoot(instanceRoot))
             throw new Exception(
                 $"{instanceRoot.name} はPrefabインスタンスのルートではありません（隠しているコンポーネントを持てるのはPrefabインスタンスだけです）");
+        RequireOutermostForRevert(instanceRoot);
 
         Component assetComponent = null;
         owner = null;
