@@ -122,6 +122,32 @@ export function downloadsDir() {
   return path.join(config.browserDir, "downloads");
 }
 
+/** 前の backend が残した、同じプロファイルの Chromium を止める。止めたものがあれば true */
+function stopLeftoverBrowsers(profile: string): boolean {
+  try {
+    if (process.platform === "win32") {
+      // 探す文字は環境変数で渡す（パスの引用符・空白を PowerShell の式に埋め込まない）
+      const script =
+        "$ProgressPreference='SilentlyContinue'; $p=$env:UB_PROFILE; $n=0; Get-CimInstance Win32_Process | " +
+        "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($p) -and $_.CommandLine -notmatch '--type=' } | " +
+        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n";
+      const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+        env: { ...process.env, UB_PROFILE: profile },
+        encoding: "utf8",
+        timeout: 15000,
+      });
+      const n = Number(out.match(/(\d+)\s*$/)?.[1] ?? 0);
+      if (n > 0) reportLog("system", `[Browser] stopped ${n} leftover Chromium`);
+      return n > 0;
+    }
+    execFileSync("pkill", ["-f", `--user-data-dir=${profile}`]);
+    return true;
+  } catch {
+    // 残っていない（pkill は何も止めなかったとき失敗を返す）・PowerShell が使えない
+    return false;
+  }
+}
+
 class BrowserSession {
   private proc: ChildProcess | null = null;
   private cdp: Cdp | null = null;
@@ -158,12 +184,10 @@ class BrowserSession {
     fs.mkdirSync(downloadsDir(), { recursive: true });
     // ★backend が読み直される（開発中のファイル保存・落ちた）と、前の Chromium が取り残されて
     //   同じプロファイルを2つで掴む。前のものを止めてから起動する
-    try {
-      execFileSync("pkill", ["-f", `--user-data-dir=${profileDir()}`]);
-      await new Promise((r) => setTimeout(r, 500));
-    } catch {
-      // 残っていない（pkill は何も止めなかったとき失敗を返す）
-    }
+    //   Windows には pkill が無く、子のプロセスは親（backend）が終わっても残るので、PowerShell で
+    //   コマンドラインにこのプロファイルを含むものを探して止める（2026-11-03、残った Chromium が
+    //   プロファイルを掴み、新しい Chromium はそちらへ引き継いで黙って終わり、起動できなくなった）
+    if (stopLeftoverBrowsers(profileDir())) await new Promise((r) => setTimeout(r, 500));
     // 前回落ちたときのロックが残っていると起動を断られる
     for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
       fs.rmSync(path.join(profileDir(), f), { force: true });
@@ -195,6 +219,11 @@ class BrowserSession {
     const wsUrl = await new Promise<string>((resolve, reject) => {
       let buf = "";
       const timer = setTimeout(() => reject(new Error("Chromium did not start (no DevTools address)")), 20000);
+      // 起動してすぐ終わったとき（プロファイルを別の Chromium が掴んでいるなど）は 20 秒待たない
+      proc.on("exit", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Chromium exited before it started (code ${code}). ${buf.trim().split("\n").slice(-2).join(" ")}`.trim()));
+      });
       proc.stderr!.on("data", (d: Buffer) => {
         buf += d.toString();
         const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
