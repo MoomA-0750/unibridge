@@ -45,7 +45,7 @@ assistantRouter.delete("/sessions/:id", (c) => {
   return c.json({ ok: deleteSession(c.req.param("id")) });
 });
 
-// 1回の発言。**返答を待たずに返る**（返答は backend の中で進む）
+// 発言。**返答を待たずに返る**（返答は backend の中で進む）。返答中の同じ会話には流し込む
 assistantRouter.post(
   "/sessions/:id/messages",
   zValidator(
@@ -57,18 +57,22 @@ assistantRouter.post(
     }),
   ),
   (c) => {
-    if (runningSessionId()) return c.json(apiError("assistant_busy"), 409);
+    // ★同じ会話が返答中なら、その返答に流し込む（Claude Code のキューと同じ）。別の会話が返答中なら断る
+    const busy = runningSessionId();
+    if (busy && busy !== c.req.param("id")) return c.json(apiError("assistant_busy"), 409);
     const { message, mode } = c.req.valid("json");
     const project = getCurrentProject();
     try {
       askAssistant(c.req.param("id"), message, mode, project ? { id: project.id, name: project.name, path: project.path } : null);
     } catch (e) {
+      if (e instanceof Error && e.message === "assistant_busy") return c.json(apiError("assistant_busy"), 409);
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);
     }
     return c.json({ ok: true }, 202);
   },
 );
 
+// 止める（割り込み）。今の返答だけを止め、待っている発言があれば続けて取り込まれる
 assistantRouter.post("/cancel", (c) => c.json({ cancelled: cancelAssistant() }));
 
 // --- 許可（MCP の approve が聞きに来て、画面が答える） --------------------------

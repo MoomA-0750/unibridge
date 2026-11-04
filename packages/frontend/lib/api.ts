@@ -1795,6 +1795,8 @@ export type AssistantSession = {
   title: string;
   projectId: string | null;
   messages: AssistantMessage[];
+  /** 返答中に送って、まだ Claude が読んでいない発言 */
+  queued?: { text: string; at: string }[];
   running: boolean;
   permissions: { id: string; summary: string; toolName: string }[];
   updatedAt: string;

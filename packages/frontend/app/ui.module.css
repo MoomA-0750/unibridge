@@ -3285,6 +3285,19 @@
   font-size: 14px;
 }
 
+/* 返答中に送って、まだ Claude が読んでいない発言 */
+.assistantQueued {
+  opacity: 0.6;
+  border: 1px dashed currentColor;
+}
+
+.assistantQueuedNote {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.85em;
+  opacity: 0.9;
+}
+
 .assistantReply {
   align-self: flex-start;
   max-width: 95%;

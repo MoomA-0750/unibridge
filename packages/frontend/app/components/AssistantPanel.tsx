@@ -337,7 +337,7 @@ export function AssistantPanel() {
   const lastText = messages?.[messages.length - 1]?.text ?? "";
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages?.length, lastText]);
+  }, [messages?.length, lastText, session?.queued?.length]);
 
   const select = (id: string | null) => {
     setCurrentId(id);
@@ -358,9 +358,12 @@ export function AssistantPanel() {
     }
   };
 
+  const otherRunning = sessions?.find((x) => x.running && x.id !== currentId);
+
   const send = async () => {
     const text = draft.trim();
-    if (!text || running || sending) return;
+    // ★返答中も送れる（Claude Code のキューと同じ。backend が今の返答に流し込む）
+    if (!text || sending || otherRunning) return;
     setSending(true);
     setError(null);
     try {
@@ -407,7 +410,6 @@ export function AssistantPanel() {
     }
   };
 
-  const otherRunning = sessions?.find((x) => x.running && x.id !== currentId);
   const currentSummary = sessions?.find((x) => x.id === currentId) ?? null;
 
   return (
@@ -488,6 +490,12 @@ export function AssistantPanel() {
         {messages?.map((m, i) => (
           <MessageView key={i} message={m} finished={!running || i < messages.length - 1} />
         ))}
+        {session?.queued?.map((q, i) => (
+          <div key={`q-${i}`} className={`${styles.assistantUser} ${styles.assistantQueued}`}>
+            {q.text}
+            <span className={styles.assistantQueuedNote}>{t("assistant.queued")}</span>
+          </div>
+        ))}
         {running && <p className={styles.muted}>{t("assistant.thinking")}</p>}
         <div ref={endRef} />
       </div>
@@ -497,7 +505,7 @@ export function AssistantPanel() {
       <div className={styles.assistantInput}>
         <textarea className={styles.field}
           value={draft}
-          placeholder={t("assistant.placeholder")}
+          placeholder={t(running ? "assistant.placeholder_running" : "assistant.placeholder")}
           rows={2}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -506,6 +514,13 @@ export function AssistantPanel() {
               e.preventDefault();
               e.stopPropagation();
               void send();
+              return;
+            }
+            // 返答中の Esc は止める（Claude Code と同じ）
+            if (e.key === "Escape" && running && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.stopPropagation();
+              void cancel();
             }
           }}
         />
@@ -523,11 +538,13 @@ export function AssistantPanel() {
               </option>
             ))}
           </select>
-          {running ? (
+          {running && (
             <button type="button" className={styles.uploadButton} onClick={() => void cancel()}>
               {t("assistant.stop")}
             </button>
-          ) : (
+          )}
+          {/* 返答中も送れる（区切りで今の返答に取り込まれる） */}
+          {(!running || draft.trim()) && (
             <button
               type="button"
               className={styles.uploadButton}

@@ -1,8 +1,15 @@
 /**
  * 画面の「Claude」パネルから、開いている Unity プロジェクトについて Claude Code に聞く・頼む。
  *
- * Claude Code をヘッドレス（`claude -p`、stream-json）で、プロジェクトのフォルダを作業場所にして
- * 1回の発言ごとに起動する。続きの会話は `--resume` で同じセッションに繋ぐ。
+ * Claude Code をヘッドレス（`claude -p`、入出力とも stream-json）で、プロジェクトのフォルダを作業場所にして
+ * 起動する。続きの会話は `--resume` で同じセッションに繋ぐ。
+ * ★返答中にも発言できる（Claude Code 本家のキューと同じ）。起動したプロセスの標準入力を開けたままにし、
+ *   返答中の発言はそこへ流す。Claude Code は道具が終わった区切りで今の返答に取り込む（返答が終わって
+ *   いれば次の返答として始める）。取り込んだ時点で発言が返ってくる（--replay-user-messages）ので、
+ *   それまでは「待っている発言」として画面に出す。待っている発言が無いまま返答が終わったら入力を閉じ、
+ *   プロセスは終わる。
+ * ★止める（割り込み）は、プロセスを殺さず control_request の interrupt で今の返答だけを止める。
+ *   待っている発言があれば、そのまま続けて取り込まれる。
  *
  * ★会話は「セッション」として複数持つ（一覧から選ぶ・新しく始める）。プロジェクトに結び付けても、
  *   結び付けなくてもよい（プロジェクト一覧の画面から、ブラウザで探すところから頼める）。
@@ -83,7 +90,25 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 画面は文字をそのまま出すので、表・見出し・太字などの Markdown は使わず、短い文と「- 」の箇条書きで書いてください。`;
 
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */
-let running: { sessionId: string; child: ChildProcess; cancelled: boolean } | null = null;
+type Running = {
+  sessionId: string;
+  child: ChildProcess;
+  /** プロセスごと止めた（割り込みが効かなかった） */
+  killed: boolean;
+  /** 割り込みを頼んだ（今の返答の終わりを「止めた」として残す） */
+  interrupting: boolean;
+  /** 標準入力が開いている（閉じたあとの発言は、終わってから次のプロセスで送る） */
+  inputOpen: boolean;
+  /** 送った発言のうち、まだ Claude から返ってこない（取り込まれていない）もの。recorded は控えに書き済み */
+  inFlight: { text: string; recorded: boolean }[];
+  /** 入力を閉じたあとに来た発言 */
+  backlog: string[];
+  mode: AssistantMode;
+  openProject: OpenProject;
+  write: (obj: unknown) => void;
+};
+type OpenProject = { id: string; name: string; path: string } | null;
+let running: Running | null = null;
 
 // --- 許可を聞く（MCP の approve → 画面 → 押された答え） --------------------------
 
@@ -142,6 +167,8 @@ export type AssistantSession = {
   /** Claude Code 側のセッション（--resume で続きを繋ぐ） */
   sessionId: string | null;
   messages: AssistantMessage[];
+  /** 返答中に送って、まだ Claude が取り込んでいない発言 */
+  queued?: { text: string; at: string }[];
   createdAt: string;
   updatedAt: string;
 };
@@ -268,7 +295,8 @@ export function deleteSession(id: string): boolean {
 
 /** 画面が読みに来る形（返答中なら、待っている許可も） */
 export function sessionView(id: string) {
-  const s = loadSession(id);
+  // 返答中は書き途中の控え（ファイルへは少し遅れて書く）
+  const s = liveSessions.get(id) ?? loadSession(id);
   if (!s) return null;
   const isRunning = running?.sessionId === id;
   const waiting = isRunning
@@ -291,11 +319,27 @@ export function isAssistantRunning(): boolean {
   return running !== null;
 }
 
+/**
+ * 止める（Claude Code の Esc と同じ）。今の返答だけを止め、待っている発言があれば続けて取り込まれる。
+ * 割り込みが効かない（入力を閉じたあと・数秒で終わらない）ときはプロセスごと止める
+ */
 export function cancelAssistant(): boolean {
-  if (!running) return false;
-  running.cancelled = true;
+  const r = running;
+  if (!r) return false;
   denyAllPermissions();
-  running.child.kill("SIGTERM");
+  if (!r.inputOpen) {
+    r.killed = true;
+    r.child.kill("SIGTERM");
+    return true;
+  }
+  r.interrupting = true;
+  r.write({ type: "control_request", request_id: `int-${Date.now()}`, request: { subtype: "interrupt" } });
+  setTimeout(() => {
+    if (running === r && r.interrupting) {
+      r.killed = true;
+      r.child.kill("SIGTERM");
+    }
+  }, 8000);
   return true;
 }
 
@@ -319,27 +363,55 @@ function childEnv(): NodeJS.ProcessEnv {
 }
 
 /**
- * 1回の発言を Claude Code に渡す。**返答を待たずに返る**（返答は backend の中で最後まで進み、
+ * 発言を Claude Code に渡す。**返答を待たずに返る**（返答は backend の中で最後まで進み、
  * 控えに書き続ける。画面は sessionView を読みに来る）。
+ * 同じ会話が返答中なら、その返答に流し込む（Claude Code が区切りで取り込む）。別の会話が返答中なら断る。
  * openProject は、いま unibridge で開いているプロジェクト（Unity の道具と取り込みはこれに対して動く）
  */
-export function askAssistant(
-  sessionId: string,
-  message: string,
-  mode: AssistantMode,
-  openProject: { id: string; name: string; path: string } | null,
-): void {
-  if (running) throw new Error("assistant_busy");
+export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject): void {
+  if (running) {
+    if (running.sessionId !== sessionId) throw new Error("assistant_busy");
+    queueMessage(running, message, mode);
+    return;
+  }
   const session = loadSession(sessionId);
   if (!session) throw new Error("no such session");
+  startRun(session, message, mode, openProject);
+}
 
+/** 返答中の会話に発言を足す。Claude が取り込むまでは「待っている発言」として出す */
+function queueMessage(r: Running, message: string, mode: AssistantMode): void {
+  const now = new Date().toISOString();
+  // 控えはプロセスの側が持っている（書き途中）ので、そちらに足す
+  const live = liveSessions.get(r.sessionId) ?? loadSession(r.sessionId);
+  if (!live) throw new Error("no such session");
+  (live.queued ??= []).push({ text: message, at: now });
+  live.updatedAt = now;
+  saveSession(live);
+  if (!r.inputOpen) {
+    r.backlog.push(message);
+    return;
+  }
+  if (mode !== r.mode) {
+    r.mode = mode;
+    r.write({ type: "control_request", request_id: `mode-${Date.now()}`, request: { subtype: "set_permission_mode", mode } });
+  }
+  r.inFlight.push({ text: message, recorded: false });
+  r.write({ type: "user", message: { role: "user", content: message } });
+}
+
+/** 返答中の会話の控え（プロセスが書き続けているもの。読み直すと古い中身で上書きしてしまう） */
+const liveSessions = new Map<string, AssistantSession>();
+
+function startRun(session: AssistantSession, message: string, mode: AssistantMode, openProject: OpenProject): void {
   const now = new Date().toISOString();
   if (!session.title) session.title = message.replace(/\s+/g, " ").slice(0, 40);
   session.messages.push({ role: "user", text: message, at: now });
-  const reply: AssistantMessage = { role: "assistant", text: "", tools: [], at: now };
+  let reply: AssistantMessage = { role: "assistant", text: "", tools: [], at: now };
   session.messages.push(reply);
   session.updatedAt = now;
   saveSession(session);
+  liveSessions.set(session.id, session);
 
   // 書き込みはまとめる（文字は1文字ずつ届く）
   let saveTimer: NodeJS.Timeout | null = null;
@@ -368,7 +440,11 @@ export function askAssistant(
     : "いま unibridge で開いているプロジェクトはありません（Unity の道具と取り込みは使えません。プロジェクトを開いてもらってください）。";
   const args = [
     "-p",
+    // 発言は標準入力に1行ずつ流す（返答中の発言も同じ口から送る）
+    "--input-format", "stream-json",
     "--output-format", "stream-json",
+    // 取り込んだ発言を返してもらう（待っている発言が、いつ取り込まれたかを知るため）
+    "--replay-user-messages",
     "--verbose",
     "--include-partial-messages",
     "--setting-sources", "project",
@@ -395,8 +471,21 @@ export function askAssistant(
 
   const bin = process.env.CLAUDE_BIN || "claude";
   const child = spawn(bin, args, { cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
-  const state = { sessionId, child, cancelled: false };
-  running = state;
+  const r: Running = {
+    sessionId: session.id,
+    child,
+    killed: false,
+    interrupting: false,
+    inputOpen: true,
+    inFlight: [{ text: message, recorded: true }],
+    backlog: [],
+    mode,
+    openProject,
+    write: (obj) => {
+      if (r.inputOpen && child.stdin?.writable) child.stdin.write(`${JSON.stringify(obj)}\n`);
+    },
+  };
+  running = r;
   emitPermission = (e) => {
     // 控えにも残す（開き直したときに、何を許した・断ったかが分かるように）
     if (e.type === "permission") reply.tools!.push({ id: e.permission.id, name: "permission", summary: e.permission.summary });
@@ -406,8 +495,17 @@ export function askAssistant(
     }
     touch();
   };
-  // 発言は標準入力で渡す（引数だと「-」で始まる文が引数として読まれる）
-  child.stdin?.end(message);
+  child.stdin?.on("error", () => {
+    r.inputOpen = false;
+  });
+  // 発言は JSON の中に入れて渡す（引数だと「-」で始まる文が引数として読まれる）
+  r.write({ type: "user", message: { role: "user", content: message } });
+
+  const closeInput = () => {
+    if (!r.inputOpen) return;
+    r.inputOpen = false;
+    child.stdin?.end();
+  };
 
   let stderr = "";
   child.stderr?.on("data", (d: Buffer) => {
@@ -416,9 +514,49 @@ export function askAssistant(
   });
 
   let buf = "";
-  let resultError: string | undefined;
-  let sawResult = false;
+  /** 今の返答の結果（result）がまだ来ていない */
+  let turnOpen = true;
   const toolsById = new Map<string, AssistantToolCall>();
+
+  /** 返答を1つ終える（結果が来た・割り込んだ・プロセスが終わった） */
+  const finishReply = (error?: string) => {
+    if (error && !reply.error) {
+      reply.error = error;
+      reportLog("system", `[Assistant] ${error}`, error === "cancelled" ? "info" : "error");
+    }
+    reply.text = reply.text.trim();
+  };
+
+  const userText = (content: unknown): string | null => {
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      const blocks = content as { type?: string; text?: string }[];
+      if (blocks.some((b) => b.type === "tool_result")) return null;
+      const texts = blocks.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text!);
+      return texts.length ? texts.join("\n") : null;
+    }
+    return null;
+  };
+
+  /** Claude が発言を取り込んだ。控えていない（返答中に送った）ものなら、ここから新しい返答にする */
+  const onReplay = (text: string) => {
+    const idx = r.inFlight.findIndex((x) => x.text === text);
+    const entry = idx >= 0 ? r.inFlight.splice(idx, 1)[0] : r.inFlight.shift();
+    if (!entry || entry.recorded) return;
+    const q = session.queued ?? [];
+    const qi = q.findIndex((x) => x.text === entry.text);
+    if (qi >= 0) q.splice(qi, 1);
+    if (!q.length) delete session.queued;
+    finishReply();
+    // 何も書かないうちに取り込んだときは、空の返答を残さない
+    if (!reply.text && !reply.tools?.length && !reply.error) session.messages.pop();
+    const at = new Date().toISOString();
+    session.messages.push({ role: "user", text: entry.text, at });
+    reply = { role: "assistant", text: "", tools: [], at };
+    session.messages.push(reply);
+    turnOpen = true;
+    touch();
+  };
 
   const handleLine = (line: string) => {
     let ev: Record<string, unknown>;
@@ -429,6 +567,7 @@ export function askAssistant(
     }
     if (ev.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
       session.sessionId = ev.session_id;
+      turnOpen = true;
       touch();
       return;
     }
@@ -455,8 +594,13 @@ export function askAssistant(
       return;
     }
     if (ev.type === "user") {
-      const content = (ev.message as { content?: unknown[] } | undefined)?.content ?? [];
-      for (const block of content as { type: string; tool_use_id?: string; is_error?: boolean }[]) {
+      const content = (ev.message as { content?: unknown } | undefined)?.content;
+      if (ev.isReplay) {
+        const text = userText(content);
+        if (text !== null) onReplay(text);
+        return;
+      }
+      for (const block of (Array.isArray(content) ? content : []) as { type: string; tool_use_id?: string; is_error?: boolean }[]) {
         if (block.type === "tool_result" && block.tool_use_id) {
           const call = toolsById.get(block.tool_use_id);
           if (call) call.ok = !block.is_error;
@@ -466,9 +610,19 @@ export function askAssistant(
       return;
     }
     if (ev.type === "result") {
-      sawResult = true;
+      turnOpen = false;
       if (typeof ev.session_id === "string") session.sessionId = ev.session_id;
-      if (ev.is_error) resultError = typeof ev.result === "string" ? ev.result : String(ev.subtype ?? "error");
+      if (r.interrupting) {
+        r.interrupting = false;
+        finishReply("cancelled");
+      } else if (ev.is_error) {
+        finishReply(typeof ev.result === "string" ? ev.result : String(ev.subtype ?? "error"));
+      } else {
+        finishReply();
+      }
+      // 待っている発言が無ければ入力を閉じる（プロセスが終わる）。あれば Claude が続けて取り込む
+      if (!r.inFlight.length) closeInput();
+      touch();
     }
   };
 
@@ -491,21 +645,36 @@ export function askAssistant(
       child.on("close", (c, signal) => resolve(signal ? -2 : c));
     });
     if (buf.trim()) handleLine(buf.trim());
+    r.inputOpen = false;
     denyAllPermissions();
     emitPermission = null;
     running = null;
+    liveSessions.delete(session.id);
 
-    let error: string | undefined;
-    // 止めたときは、claude がシグナルを受けて自分で終わる（143 で返る）こともある
-    if (code === -2 || state.cancelled) error = "cancelled";
-    else if (resultError) error = resultError;
-    else if (code !== 0 || !sawResult) error = stderr.trim().split("\n").slice(-3).join(" ") || `claude exited with ${code}`;
-    if (error) {
-      reply.error = error;
-      reportLog("system", `[Assistant] ${error}`, error === "cancelled" ? "info" : "error");
+    // 結果が来ないまま終わった返答
+    if (turnOpen) {
+      // 止めたときは、claude がシグナルを受けて自分で終わる（143 で返る）こともある
+      if (code === -2 || r.killed || r.interrupting) finishReply("cancelled");
+      else finishReply(stderr.trim().split("\n").slice(-3).join(" ") || `claude exited with ${code}`);
+    } else if (code !== 0 && !r.killed && !reply.error) {
+      reportLog("system", `[Assistant] claude exited with ${code}`, "error");
     }
-    reply.text = reply.text.trim();
+    // 取り込まれないまま残った発言（入力を閉じたあとに来た・プロセスが先に終わった）は、次のプロセスで送る
+    const leftover = [...r.inFlight.filter((x) => !x.recorded).map((x) => x.text), ...r.backlog];
     if (saveTimer) clearTimeout(saveTimer);
+    if (leftover.length && !r.killed) {
+      delete session.queued;
+      session.updatedAt = new Date().toISOString();
+      saveSession(session);
+      startRun(session, leftover.join("\n\n"), r.mode, r.openProject);
+      return;
+    }
+    // ★止めたときは、待っていた発言を送らない（入れ直してもらう）
+    if (leftover.length) {
+      session.messages.push({ role: "user", text: leftover.join("\n\n"), at: new Date().toISOString() });
+      session.messages.push({ role: "assistant", text: "", error: "cancelled", at: new Date().toISOString() });
+    }
+    delete session.queued;
     session.updatedAt = new Date().toISOString();
     saveSession(session);
   })();
