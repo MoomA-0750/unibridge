@@ -119,7 +119,8 @@ export function anchorOf(e: EditorWindowElement): EditorWindowInputAnchor {
 
 /** 物を入れる欄が空（None）か。Unity は「None (型)」と出す */
 export function isNoneObject(text: string): boolean {
-  return /^none\b/i.test(text.trim()) || text.trim() === "";
+  // 「None (Transform)」「(None)」のどちらも空
+  return /^\(?none\b/i.test(text.trim()) || text.trim() === "";
 }
 
 /**

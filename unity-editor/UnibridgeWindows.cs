@@ -1052,6 +1052,42 @@ public static partial class UnibridgeTools
     /// 入力を1回ぶん送る。**押し下げと離しは同じリクエストにまとめて送る**
     /// （別リクエストに割ると、間に他のジョブが挟まって押しっぱなしになりうる）
     /// </summary>
+    /// <summary>打つ1文字（改行は確定なので除く）</summary>
+    private static bool IsTypedChar(WindowInputEvent e) =>
+        e.type == "KeyDown" && !string.IsNullOrEmpty(e.character) && e.character != "\n" && string.IsNullOrEmpty(e.key);
+
+    /// <summary>
+    /// 入力中の欄（Unity が使い回す文字の編集器）に、events[from..to-1] の文字をまとめて入れる。
+    /// 欄が入力中でなければ false（呼ぶ側は1文字ずつ送る）
+    /// </summary>
+    private static bool TryPrefillFocusedText(WindowInputEvent[] events, int from, int to)
+    {
+        try
+        {
+            var field = typeof(EditorGUI).GetField("s_RecycledEditor", BindingFlags.Static | BindingFlags.NonPublic);
+            var editor = field?.GetValue(null) as TextEditor;
+            // ★仮の窓は描く回ごとに GUI の状態を入れ替えるので、回の外では keyboardControl が 0 になる。
+            //   入力中かどうかは「文字の欄を編集中か」と、使い回しの編集器が欄に付いているかで見る
+            if (editor == null || editor.controlID == 0 || !EditorGUIUtility.editingTextField) return false;
+            var sb = new System.Text.StringBuilder();
+            for (int i = from; i < to; i++) sb.Append(events[i].character);
+            // 全選択されていれば置き換え、そうでなければカーソルの位置に足す（本物の打ち込みと同じ）
+            string text = editor.text ?? "";
+            int a = Math.Min(editor.cursorIndex, editor.selectIndex);
+            int b = Math.Max(editor.cursorIndex, editor.selectIndex);
+            a = Mathf.Clamp(a, 0, text.Length);
+            b = Mathf.Clamp(b, 0, text.Length);
+            string next = text.Substring(0, a) + sb + text.Substring(b);
+            editor.text = next;
+            editor.cursorIndex = editor.selectIndex = a + sb.Length;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static void SendEditorWindowInput()
     {
         try
@@ -1114,10 +1150,29 @@ public static partial class UnibridgeTools
             bool closed = false;
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
-            foreach (WindowInputEvent spec in req.events)
+            for (int ei = 0; ei < req.events.Length; ei++)
             {
+                WindowInputEvent spec = req.events[ei];
                 spec.x += anchorShift.x;
                 spec.y += anchorShift.y;
+                // ★続けて打つ文字（KeyDown の character）は、最後の1文字の手前までを欄の文字として直接入れ、
+                //   最後の1文字だけを送る。Unity の数の欄は1文字ごとに値を書き換え、「0.」で値が 0 に
+                //   変わった時点で欄の入力が切れて、あとの「25」が届かなかった（0.25 が 0、1.5 が 1 になった）。
+                //   値の書き換えを1回にする。欄が入力中でなければ、今までどおり1文字ずつ送る
+                if (IsTypedChar(spec))
+                {
+                    int end = ei;
+                    while (end + 1 < req.events.Length && IsTypedChar(req.events[end + 1])) end++;
+                    if (end > ei && TryPrefillFocusedText(req.events, ei, end))
+                    {
+                        for (int k = ei; k < end; k++)
+                            steps.Add(new WindowInputStep { type = "KeyDown", x = spec.x, y = spec.y, used = true });
+                        ei = end;
+                        spec = req.events[ei];
+                        spec.x += anchorShift.x;
+                        spec.y += anchorShift.y;
+                    }
+                }
                 // アセットを落とす（Project から窓へドラッグしたのと同じ）。1件で
                 // DragUpdated → DragPerform を送るので、ほかのイベントとは別に扱う
                 // 色を選ぶ窓（ColorPicker）に色を入れ、開いた元の色の欄へ「色が変わった」を届ける。
