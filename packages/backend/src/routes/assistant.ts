@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { Hono } from "hono";
+import { config } from "../config.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { apiError } from "../api-errors";
@@ -96,3 +99,55 @@ assistantRouter.post(
   zValidator("json", z.object({ allow: z.boolean() })),
   (c) => c.json({ ok: decidePermission(c.req.param("id"), c.req.valid("json").allow) }),
 );
+
+// --- 返答に埋め込む画像（Claude の道具が撮った絵を控え、返答の `unibridge-image:<id>` で出す） ----
+
+function imagesDir(): string {
+  return path.join(config.configDir, "assistant", "images");
+}
+
+/** 控えておく枚数。古いものから消す（会話を読み返すときに出ればよいので、多くは要らない） */
+const MAX_IMAGES = 1000;
+
+function pruneImages(): void {
+  try {
+    const files = fs
+      .readdirSync(imagesDir())
+      .map((n) => ({ n, t: fs.statSync(path.join(imagesDir(), n)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    for (const f of files.slice(MAX_IMAGES)) fs.rmSync(path.join(imagesDir(), f.n), { force: true });
+  } catch {
+    // 消せなくても困らない
+  }
+}
+
+// 道具から: 絵を控える（本文は JPEG / PNG のまま）
+assistantRouter.post("/images", async (c) => {
+  const type = c.req.header("Content-Type") ?? "";
+  const ext = type.includes("png") ? "png" : type.includes("jpeg") || type.includes("jpg") ? "jpg" : null;
+  if (!ext) return c.json({ error: "image/jpeg or image/png only" }, 415);
+  const buf = Buffer.from(await c.req.arrayBuffer());
+  if (!buf.length || buf.length > 10 * 1024 * 1024) return c.json({ error: "empty or too large" }, 413);
+  fs.mkdirSync(imagesDir(), { recursive: true });
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  fs.writeFileSync(path.join(imagesDir(), `${id}.${ext}`), buf);
+  pruneImages();
+  return c.json({ id }, 201);
+});
+
+// 画面から: 返答に埋め込まれた絵
+assistantRouter.get("/images/:id", (c) => {
+  const id = c.req.param("id");
+  if (!/^[a-z0-9]+$/.test(id)) return c.json({ error: "bad id" }, 400);
+  for (const ext of ["jpg", "png"] as const) {
+    const p = path.join(imagesDir(), `${id}.${ext}`);
+    if (fs.existsSync(p)) {
+      const buf = fs.readFileSync(p);
+      c.header("Content-Type", ext === "png" ? "image/png" : "image/jpeg");
+      // 中身は変わらない（同じ id に書き直さない）
+      c.header("Cache-Control", "private, max-age=31536000, immutable");
+      return c.body(buf);
+    }
+  }
+  return c.json({ error: "No such image" }, 404);
+});

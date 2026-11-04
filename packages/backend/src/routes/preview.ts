@@ -142,6 +142,79 @@ previewRouter.get("/frame", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /api/preview/clips  { clips: string[], scenePath?, avatarId?, framing?, yaw?, pitch?, zoom?, time?, width?, height? }
+//
+// アニメーション（表情など）を1つずつ当てて撮る（UnibridgeClipPreview.cs）。シーンは変えない。
+// Claude の preview_clips が使う。絵は base64 で返す（道具がそのまま Claude と画面に渡す）
+// ---------------------------------------------------------------------------
+
+const CLIPS_LINE = /^\[UnibridgeClips\] result (\{.*\})$/;
+const CLIPS_ERROR = /^\[UnibridgeClips\] error (.*)$/;
+
+previewRouter.post("/clips", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    clips?: unknown;
+    scenePath?: string;
+    avatarId?: string;
+    framing?: string;
+    yaw?: number;
+    pitch?: number;
+    zoom?: number;
+    time?: number;
+    width?: number;
+    height?: number;
+  } | null;
+  const clips = Array.isArray(body?.clips) ? body!.clips.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+  if (!clips.length || clips.length > 32) return c.json({ error: "clips: 1 to 32 clip paths or names" }, 400);
+
+  const id = `clips-${Date.now().toString(36)}-${frameSeq++}`;
+  const outPrefix = path.join(config.screenshotDir, id);
+  const clipsFile = `${outPrefix}.txt`;
+  fs.mkdirSync(config.screenshotDir, { recursive: true });
+  fs.writeFileSync(clipsFile, clips.map((x) => x.replace(/[\r\n]/g, " ")).join("\n"), "utf-8");
+  const args = ["-out", outPrefix, "-clipsFile", clipsFile, "-framing", body?.framing === "body" ? "body" : "face"];
+  const num = (k: "yaw" | "pitch" | "zoom" | "time" | "width" | "height") => {
+    const v = body?.[k];
+    if (typeof v === "number" && Number.isFinite(v)) args.push(`-${k}`, String(v));
+  };
+  (["yaw", "pitch", "zoom", "time", "width", "height"] as const).forEach(num);
+  if (body?.scenePath) args.push("-scenePath", body.scenePath);
+  if (body?.avatarId) args.push("-avatarId", body.avatarId);
+
+  type ClipsResult = { pose: unknown; avatar: string; items: { clip: string; asset?: string; path?: string; ok: boolean; error?: string; skippedCurves?: number }[] };
+  // コールバックの中で入るので、型を明示する（null のままと推論されないように）
+  let result = null as ClipsResult | null;
+  let error = null as string | null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.RenderClipPreviews", idempotent: true, extraArgs: args }, (line) => {
+      lines.push(line);
+      const m = CLIPS_LINE.exec(line);
+      if (m) result = JSON.parse(m[1]);
+      const e = CLIPS_ERROR.exec(line);
+      if (e) error = e[1];
+    });
+  } catch (e) {
+    return c.json({ error: error ?? (e instanceof Error ? e.message : String(e)), logs: lines.slice(-10) }, 500);
+  } finally {
+    fs.rmSync(clipsFile, { force: true });
+  }
+  if (!result) return c.json({ error: error ?? "Unity did not return the pictures", logs: lines.slice(-10) }, 500);
+  const r = result;
+  const items = r.items.map((it) => {
+    if (!it.ok || !it.path) return { clip: it.clip, ok: false, error: it.error ?? "failed" };
+    try {
+      const data = fs.readFileSync(it.path).toString("base64");
+      fs.rmSync(it.path, { force: true });
+      return { clip: it.clip, asset: it.asset, ok: true, skippedCurves: it.skippedCurves ?? 0, image: data };
+    } catch {
+      return { clip: it.clip, ok: false, error: "the picture was not written" };
+    }
+  });
+  return c.json({ avatar: r.avatar, pose: r.pose, items });
+});
+
+// ---------------------------------------------------------------------------
 // GET /api/preview/object?assetPath=...|targetId=...&width=&height=&yaw=&pitch=
 //
 // 選んだ物のプレビュー（画面の「Preview」パネル）。Unity が自分で描いて返す

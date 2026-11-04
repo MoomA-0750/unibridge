@@ -24,6 +24,26 @@ const LABEL_PREFIX = "Claude: ";
 // backend との通信
 // -----------------------------------------------------------------------------
 
+/**
+ * 撮った絵を unibridge に控え、返答に埋め込むための書き方を返す（Claude パネルの中だけ。
+ * 外の Claude Code では本人の画面に出せないので何もしない）
+ */
+async function keepImage(base64, mimeType = "image/jpeg") {
+  if (process.env.UNIBRIDGE_PERMISSION_UI !== "1") return null;
+  try {
+    const res = await fetch(`${BASE}/api/assistant/images`, {
+      method: "POST",
+      headers: { "Content-Type": mimeType },
+      body: Buffer.from(base64, "base64"),
+    });
+    if (!res.ok) return null;
+    const { id } = await res.json();
+    return `unibridge-image:${id}`;
+  } catch {
+    return null;
+  }
+}
+
 async function api(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
@@ -612,6 +632,8 @@ const tools = [
         }
       }
       const notes = { scenePath: sp, pose: used };
+      const embed = await keepImage(shot.data);
+      if (embed) notes.showToUser = `![short caption](${embed})`;
       if (focused?.ambiguous) notes.warning = `several GameObjects at "${focus}"; framed the first one`;
       // 寄せられなかった（描く物が無い骨など）ときは Unity がシーン全体に落とすので、そのことを伝える
       if (focusResult) {
@@ -624,6 +646,56 @@ const tools = [
           { type: "text", text: JSON.stringify(notes) },
         ],
       };
+    },
+  },
+
+  {
+    name: "preview_clips",
+    description:
+      "Apply animation clips (facial expressions, gestures, toggles) to the avatar one at a time and take a picture of each — " +
+      "in one call, without changing the scene (each clip's values are applied and reverted after the picture). " +
+      "Applies blend shapes, GameObject on/off, component enabled and local position/scale; humanoid muscle curves (hand poses) and material swaps are not applied (counted in skippedCurves). " +
+      "Use this instead of writing editor scripts or menu items to preview expressions. " +
+      "`clips` are .anim asset paths (Assets/...) or clip names; \"(none)\" takes the avatar as it is, for comparison. " +
+      "Frames the face (humanoid Head) from the front by default; framing \"body\" for the whole avatar. " +
+      "Returns one image per clip.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        clips: { type: "array", items: { type: "string" }, description: "Clip asset paths or names (1 to 32)." },
+        avatar: { type: "string", description: "Avatar GameObject path (as listed by get_hierarchy). Omit when the scene has one humanoid avatar." },
+        framing: { type: "string", enum: ["face", "body"], description: "face (default) or body." },
+        yaw: { type: "number", description: "Degrees to turn from the front (e.g. 30 for a three-quarter view)." },
+        pitch: { type: "number", description: "Degrees looking down (negative looks up)." },
+        zoom: { type: "number", description: "2 = twice as close, 0.5 = twice as far." },
+        time: { type: "number", description: "Seconds into each clip to sample (default 0)." },
+        size: { type: "number", description: "Image size in pixels, square (default 384, max 1024)." },
+      },
+      required: ["clips"],
+    },
+    run: async ({ scenePath, clips, avatar, framing, yaw, pitch, zoom, time, size = 384 }) => {
+      const sp = await currentScenePath(scenePath);
+      let avatarId;
+      if (avatar) avatarId = (await resolve(avatar, sp)).node.id;
+      const px = Math.round(Math.min(1024, Math.max(128, size)));
+      const res = await api("POST", "/api/preview/clips", {
+        scenePath: sp, clips, avatarId, framing, yaw, pitch, zoom, time, width: px, height: px,
+      });
+      const content = [];
+      const summary = [];
+      for (const it of res.items) {
+        if (!it.ok) {
+          summary.push({ clip: it.clip, ok: false, error: it.error });
+          continue;
+        }
+        const embed = await keepImage(it.image);
+        content.push({ type: "text", text: `${it.clip}${it.asset ? ` (${it.asset})` : ""}` });
+        content.push({ type: "image", data: it.image, mimeType: "image/jpeg" });
+        summary.push({ clip: it.clip, asset: it.asset, ok: true, skippedCurves: it.skippedCurves, ...(embed ? { showToUser: `![${it.clip}](${embed})` } : {}) });
+      }
+      content.push({ type: "text", text: JSON.stringify({ avatar: res.avatar, pose: res.pose, items: summary }) });
+      return { __content: content };
     },
   },
 

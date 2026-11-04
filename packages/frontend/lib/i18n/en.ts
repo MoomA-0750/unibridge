@@ -277,6 +277,8 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.tool.list_downloads": "Looked at the downloads",
   "assistant.tool.extract_download": "Extracted a zip",
   "assistant.tool.place_download": "Put a download in the project",
+  "assistant.tool.scene_screenshot": "Took a picture of the scene",
+  "assistant.tool.preview_clips": "Previewed animations",
   "assistant.tool.import_download": "Imported a download",
   "assistant.placeholder": "Ask or request something (Enter to send, Shift+Enter for a new line)",
   "assistant.send": "Send",

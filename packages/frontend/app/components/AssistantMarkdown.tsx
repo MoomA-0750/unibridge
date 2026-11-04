@@ -1,0 +1,243 @@
+"use client";
+
+import { Fragment, type ReactNode } from "react";
+import styles from "../ui.module.css";
+
+// ---------------------------------------------------------------------------
+// Claude の返答を描く。Claude のアプリと同じく簡単な Markdown を読む:
+// 段落・「- 」「1. 」の箇条書き（字下げで入れ子）・表（| 区切り）・```コード```・**太字**・`コード`・
+// [リンク](https://…)・画像 ![説明](unibridge-image:<id>)。
+//
+// ★HTML は描かない（文字として出す）。画像は unibridge が控えた絵（道具が撮ったもの）だけを出す。
+//   外の URL の画像は読み込ませない（返答から外へ通信が飛ばないように）。
+// ★返答は1文字ずつ伸びてくるので、書きかけ（閉じていない ``` や表の途中）でも崩れずに出す。
+// ---------------------------------------------------------------------------
+
+const IMAGE_SCHEME = "unibridge-image:";
+
+function imageSrc(src: string): string | null {
+  if (!src.startsWith(IMAGE_SCHEME)) return null;
+  const id = src.slice(IMAGE_SCHEME.length);
+  return /^[a-z0-9]+$/.test(id) ? `/api/assistant/images/${id}` : null;
+}
+
+/** 行の中の書式（太字・コード・リンク・画像） */
+function renderInline(text: string, keyBase: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  // 画像 / リンク / コード / 太字 のどれかに当たるところで切る
+  const re = /!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let i = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const key = `${keyBase}-${i++}`;
+    if (m[2] !== undefined) {
+      const src = imageSrc(m[2]);
+      out.push(src ? <InlineImage key={key} src={src} alt={m[1]} /> : <span key={key}>{m[1]}</span>);
+    } else if (m[4] !== undefined) {
+      out.push(
+        <a key={key} href={m[4]} target="_blank" rel="noreferrer noopener">
+          {m[3]}
+        </a>,
+      );
+    } else if (m[5] !== undefined) {
+      out.push(
+        <code key={key} className={styles.mdCode}>
+          {m[5]}
+        </code>,
+      );
+    } else if (m[6] !== undefined) {
+      out.push(<strong key={key}>{m[6]}</strong>);
+    }
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function InlineImage({ src, alt }: { src: string; alt: string }) {
+  return (
+    <figure className={styles.mdFigure}>
+      {/* 押すと元の大きさで開く */}
+      <a href={src} target="_blank" rel="noreferrer noopener">
+        {/* eslint-disable-next-line @next/next/no-img-element -- backend が控えた絵をそのまま出す */}
+        <img src={src} alt={alt} loading="lazy" className={styles.mdImage} />
+      </a>
+      {alt && <figcaption className={styles.mdCaption}>{alt}</figcaption>}
+    </figure>
+  );
+}
+
+/** 画像だけの行（何枚か並べたもの）か */
+function isImageLine(line: string): boolean {
+  const rest = line.replace(/!\[[^\]]*\]\([^)\s]+\)/g, "").trim();
+  return rest === "" && line.includes("![");
+}
+
+function splitRow(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.trim());
+}
+
+const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
+
+type Block =
+  | { kind: "p"; lines: string[] }
+  | { kind: "list"; items: { depth: number; marker: string | null; text: string }[] }
+  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "code"; text: string }
+  | { kind: "images"; line: string };
+
+function parse(src: string): Block[] {
+  const lines = src.replace(/\r\n/g, "\n").split("\n");
+  const blocks: Block[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    // コード（閉じていなければ最後まで）
+    if (line.trim().startsWith("```")) {
+      const body: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) body.push(lines[i++]);
+      i++;
+      blocks.push({ kind: "code", text: body.join("\n") });
+      continue;
+    }
+    // 表: 見出しの行の次が --- の行
+    if (line.includes("|") && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+      const head = splitRow(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(splitRow(lines[i++]));
+      blocks.push({ kind: "table", head, rows });
+      continue;
+    }
+    if (LIST_ITEM.test(line)) {
+      const items: { depth: number; marker: string | null; text: string }[] = [];
+      while (i < lines.length && lines[i].trim()) {
+        const m = LIST_ITEM.exec(lines[i]);
+        if (m) {
+          items.push({ depth: Math.floor(m[1].replace(/\t/g, "  ").length / 2), marker: /\d/.test(m[2]) ? m[2] : null, text: m[3] });
+        } else if (items.length) {
+          // 折り返して続く行
+          items[items.length - 1].text += `\n${lines[i].trim()}`;
+        }
+        i++;
+      }
+      blocks.push({ kind: "list", items });
+      continue;
+    }
+    if (isImageLine(line)) {
+      // 画像だけの行が続く（1行に1枚ずつ書いた）ときも、1つの並びにまとめる
+      const imgs: string[] = [];
+      while (i < lines.length && (isImageLine(lines[i]) || (!lines[i].trim() && i + 1 < lines.length && isImageLine(lines[i + 1])))) {
+        if (lines[i].trim()) imgs.push(lines[i].trim());
+        i++;
+      }
+      blocks.push({ kind: "images", line: imgs.join(" ") });
+      continue;
+    }
+    const para: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !LIST_ITEM.test(lines[i]) &&
+      !lines[i].trim().startsWith("```") &&
+      !isImageLine(lines[i]) &&
+      !(lines[i].includes("|") && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))
+    ) {
+      // 見出し（#）は太字の段落として出す
+      para.push(lines[i].replace(/^#{1,6}\s+(.*)$/, "**$1**"));
+      i++;
+    }
+    blocks.push({ kind: "p", lines: para });
+  }
+  return blocks;
+}
+
+export function AssistantMarkdown({ text }: { text: string }) {
+  const blocks = parse(text);
+  return (
+    <div className={styles.md}>
+      {blocks.map((b, bi) => {
+        const k = `b${bi}`;
+        switch (b.kind) {
+          case "code":
+            return (
+              <pre key={k} className={styles.mdPre}>
+                <code>{b.text}</code>
+              </pre>
+            );
+          case "images":
+            return (
+              <div key={k} className={styles.mdGallery}>
+                {renderInline(b.line.trim(), k)}
+              </div>
+            );
+          case "table":
+            return (
+              <div key={k} className={styles.mdTableWrap}>
+                <table className={styles.mdTable}>
+                  <thead>
+                    <tr>
+                      {b.head.map((h, i) => (
+                        <th key={i}>{renderInline(h, `${k}h${i}`)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {b.rows.map((r, ri) => (
+                      <tr key={ri}>
+                        {b.head.map((_, ci) => (
+                          <td key={ci}>{renderInline(r[ci] ?? "", `${k}r${ri}c${ci}`)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          case "list":
+            return (
+              <ul key={k} className={styles.mdList}>
+                {b.items.map((it, ii) => (
+                  <li
+                    key={ii}
+                    className={it.marker ? styles.mdItemOrdered : styles.mdItem}
+                    style={{ marginLeft: `${it.depth * 1.2}em` }}
+                  >
+                    {it.marker && <span className={styles.mdNum}>{it.marker}</span>}
+                    {it.text.split("\n").map((l, li) => (
+                      <Fragment key={li}>
+                        {li > 0 && <br />}
+                        {renderInline(l, `${k}i${ii}l${li}`)}
+                      </Fragment>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            );
+          default:
+            return (
+              <p key={k} className={styles.mdP}>
+                {b.lines.map((l, li) => (
+                  <Fragment key={li}>
+                    {li > 0 && <br />}
+                    {renderInline(l, `${k}l${li}`)}
+                  </Fragment>
+                ))}
+              </p>
+            );
+        }
+      })}
+    </div>
+  );
+}

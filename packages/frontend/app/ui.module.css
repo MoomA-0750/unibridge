@@ -3387,10 +3387,143 @@
 }
 
 .assistantText {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 1.6;
+  min-width: 0;
+}
+
+/* --- 返答の Markdown（AssistantMarkdown） --- */
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mdP {
+  margin: 0;
+}
+
+.mdList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mdItem,
+.mdItemOrdered {
+  position: relative;
+  padding-left: 1.2em;
+}
+
+.mdItem::before {
+  content: "•";
+  position: absolute;
+  left: 0.3em;
+  color: var(--muted);
+}
+
+.mdNum {
+  position: absolute;
+  left: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mdItemOrdered {
+  padding-left: 1.8em;
+}
+
+.mdCode {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.mdPre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 表は欄の中だけ横に送れる（会話の欄は横に送らない） */
+.mdTableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.mdTable {
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mdTable th,
+.mdTable td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.mdTable th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 画像だけの行は並べて出す（表情の一覧など） */
+.mdGallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mdFigure {
+  margin: 0;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.mdGallery .mdFigure {
+  width: min(180px, calc(50% - 4px));
+}
+
+.mdImage {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--raised);
+}
+
+.mdGallery .mdImage {
+  width: 100%;
+  height: auto;
+}
+
+.mdCaption {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
 }
 
 .assistantTools {

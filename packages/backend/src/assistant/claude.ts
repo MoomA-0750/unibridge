@@ -87,7 +87,9 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - Unity が開いている間にプロジェクトのファイル（Packages・ProjectSettings・Assets のスクリプトなど）を書き換えると、unibridge が Unity を起動し直します。シーンの中身を変えるときは、ファイルを直接書き換えず mcp__unibridge の道具を使ってください。
 - 返答は利用者と同じ言語で、短く。内部の ID や道具の名前ではなく、画面で見える名前で話してください。
 - 道具を使う前後の独り言（「まず形式を確かめます」など）は書かず、終わったら結果だけを書いてください。
-- 画面は文字をそのまま出すので、表・見出し・太字などの Markdown は使わず、短い文と「- 」の箇条書きで書いてください。`;
+- 画面は簡単な Markdown を描きます: 「- 」の箇条書き、表（| で区切る）、**太字**、バッククォートで囲んだコード、画像。見出しは使わず、短い文で書いてください。対応や数値（表情とアニメーションの対応、パラメーターの値など）を並べるときは表にしてください。
+- 表情・ジェスチャー・切り替えなどのアニメーションがどう見えるかは preview_clips で1回で撮れます（シーンは変わりません）。そのためのスクリプトを書いたり、Unity を止めたりしないでください。
+- scene_screenshot・preview_clips の答えにある showToUser（![説明](unibridge-image:…)）を返答に書くと、その絵が利用者の画面に出ます。利用者に見せたい絵だけを、説明を短く付けて書いてください（何枚か続けて書くと並んで出ます）。絵を見せてほしいと言われたら、文で説明する代わりにこれで見せてください。`;
 
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */
 type Running = {
@@ -498,7 +500,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "Read", "Glob", "Grep",
     "mcp__unibridge__get_status", "mcp__unibridge__list_scenes", "mcp__unibridge__list_prefabs",
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
-    "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot",
+    "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot", "mcp__unibridge__preview_clips",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",

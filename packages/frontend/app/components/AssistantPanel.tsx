@@ -22,6 +22,7 @@ import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { ErrorNotice } from "./ErrorNotice";
+import { AssistantMarkdown } from "./AssistantMarkdown";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 
@@ -83,6 +84,8 @@ function toolKey(name: string): MessageKey | null {
     case "browser_scroll":
     case "browser_back":
     case "browser_screenshot":
+    case "scene_screenshot":
+    case "preview_clips":
     case "list_downloads":
     case "extract_download":
     case "place_download":
@@ -225,7 +228,11 @@ function MessageView({ message, finished }: { message: Message; finished: boolea
           ))}
         </ul>
       )}
-      {message.text && <div className={styles.assistantText}>{message.text}</div>}
+      {message.text && (
+        <div className={styles.assistantText}>
+          <AssistantMarkdown text={message.text} />
+        </div>
+      )}
       {message.error && (
         <p className={message.error === "cancelled" ? styles.muted : styles.menuResultBad}>
           {message.error === "cancelled" ? t("assistant.cancelled") : t("assistant.failed", { detail: message.error })}

@@ -287,6 +287,8 @@ export const ja = {
   "assistant.tool.list_downloads": "落としたものを見た",
   "assistant.tool.extract_download": "zip を展開した",
   "assistant.tool.place_download": "落としたものをプロジェクトに置いた",
+  "assistant.tool.scene_screenshot": "シーンを撮った",
+  "assistant.tool.preview_clips": "アニメーションを当てて撮った",
   "assistant.tool.import_download": "落としたものを取り込んだ",
   "assistant.placeholder": "聞きたいこと・頼みたいこと（Enter で送る、Shift+Enter で改行）",
   "assistant.send": "送る",
