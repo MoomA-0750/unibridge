@@ -7040,3 +7040,54 @@
   color: var(--muted);
   cursor: pointer;
 }
+
+/* ファイルパネルのお気に入り（よく行くフォルダ）。1列のときは上に横並び、2列のときは左の木の上 */
+.fileFavoritesBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fileFavoritesTree {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fileFavoritesHead {
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.fileFavorite,
+.fileFavoriteOn {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--row-h);
+  max-width: 100%;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.fileFavorite:hover {
+  background: var(--raised);
+}
+
+.fileFavoriteOn {
+  background: var(--raised);
+  outline: 1px solid var(--accent);
+}

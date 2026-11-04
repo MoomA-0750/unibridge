@@ -259,6 +259,36 @@ export function FileBrowser({
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
   const [twoColumn, setTwoColumn] = useState(false);
+  /**
+   * お気に入りのフォルダ（Unity の Project の Favorites と同じく、よく行くフォルダへすぐ飛ぶ）。
+   * プロジェクトごと・端末ごとに覚える
+   */
+  const favKey = `unibridge.files.favorites.${projectId}`;
+  const [favorites, setFavorites] = useState<string[]>([]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(favKey);
+        const v = raw ? (JSON.parse(raw) as unknown) : [];
+        setFavorites(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+      } catch {
+        setFavorites([]);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [favKey]);
+  const [favMenu, setFavMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const toggleFavorite = (dir: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(dir) ? prev.filter((x) => x !== dir) : [...prev, dir];
+      try {
+        window.localStorage.setItem(favKey, JSON.stringify(next));
+      } catch {
+        // 覚えられなくても、この画面の間は使える
+      }
+      return next;
+    });
+  };
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
@@ -710,6 +740,13 @@ export function FileBrowser({
         ],
       });
     }
+    if (entry?.type === "directory" && targetsOf(entry).length <= 1) {
+      items.push({
+        key: "favorite",
+        label: favorites.includes(entry.path) ? t("files.menu.unfavorite") : t("files.menu.favorite"),
+        onSelect: () => toggleFavorite(entry.path),
+      });
+    }
     const asset = entry && entry.path.startsWith("Assets/");
     const targets = entry ? targetsOf(entry) : [];
     const many = targets.length > 1;
@@ -935,6 +972,29 @@ export function FileBrowser({
     </div>
   );
 
+  /** お気に入りのフォルダ（押すとそこを開く。長押し・右クリックで外す） */
+  const favoriteBar = favorites.length > 0 && (
+    <div className={twoColumn ? styles.fileFavoritesTree : styles.fileFavoritesBar} aria-label={t("files.favorites")}>
+      {twoColumn && <span className={styles.fileFavoritesHead}>{t("files.favorites")}</span>}
+      {favorites.map((f) => (
+        <button
+          key={f}
+          type="button"
+          className={currentPath === f ? styles.fileFavoriteOn : styles.fileFavorite}
+          title={f}
+          onClick={() => setCurrentPath(f)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu(null);
+            setFavMenu({ path: f, x: e.clientX, y: e.clientY });
+          }}
+        >
+          ★ {f.split("/").pop() || f}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div
       className={styles.fileBrowser}
@@ -1039,6 +1099,7 @@ export function FileBrowser({
       {twoColumn ? (
         <div className={styles.fileColumns}>
           <div className={styles.fileTreePane}>
+            {favoriteBar}
             <button
               type="button"
               className={currentPath === "" ? styles.folderTreeRowOn : styles.folderTreeRow}
@@ -1062,11 +1123,20 @@ export function FileBrowser({
         </div>
       ) : (
         <div className={styles.fileContentFill} {...backgroundMenu}>
+          {favoriteBar}
           {content}
         </div>
       )}
 
       {menu && <PopupMenu items={actionsOf(menu.entry)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {favMenu && (
+        <PopupMenu
+          items={[{ key: "unfav", label: t("files.menu.unfavorite"), onSelect: () => toggleFavorite(favMenu.path) }]}
+          x={favMenu.x}
+          y={favMenu.y}
+          onClose={() => setFavMenu(null)}
+        />
+      )}
       {prefabDrop && (
         <PopupMenu
           items={[

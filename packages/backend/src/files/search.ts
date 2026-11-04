@@ -31,16 +31,78 @@ function normalize(s: string): string {
 }
 
 /**
+ * Unity の Project の検索と同じ「t:型」で絞るときの、型ごとの拡張子（小文字・点なし）。
+ * Unity の型名とよく使う別名を受ける（大文字・小文字は区別しない）
+ */
+const TYPE_EXTS: Record<string, string[]> = {
+  material: ["mat"],
+  prefab: ["prefab"],
+  scene: ["unity"],
+  sceneasset: ["unity"],
+  texture: ["png", "jpg", "jpeg", "psd", "tga", "tif", "tiff", "exr", "hdr", "bmp", "gif"],
+  texture2d: ["png", "jpg", "jpeg", "psd", "tga", "tif", "tiff", "exr", "hdr", "bmp", "gif"],
+  animationclip: ["anim"],
+  anim: ["anim"],
+  animatorcontroller: ["controller"],
+  controller: ["controller"],
+  animatoroverridecontroller: ["overridecontroller"],
+  avatarmask: ["mask"],
+  shader: ["shader", "shadergraph"],
+  script: ["cs"],
+  monoscript: ["cs"],
+  model: ["fbx", "obj", "blend", "dae", "3ds", "dxf"],
+  mesh: ["fbx", "obj", "blend", "dae", "3ds", "dxf", "asset"],
+  gameobject: ["prefab", "fbx", "obj", "blend"],
+  audioclip: ["wav", "mp3", "ogg", "aif", "aiff", "flac"],
+  font: ["ttf", "otf"],
+  scriptableobject: ["asset"],
+  asset: ["asset"],
+  physicmaterial: ["physicmaterial"],
+  playableasset: ["playable"],
+  timelineasset: ["playable"],
+  textasset: ["txt", "json", "xml", "bytes", "csv", "md"],
+  unitypackage: ["unitypackage"],
+};
+
+/** 「t:型」で絞る拡張子。知らない型は null（何にも合わない） */
+export function extsOfType(type: string): string[] | null {
+  return TYPE_EXTS[normalize(type)] ?? null;
+}
+
+/** .meta に書かれたラベル（Unity の Asset Labels。`labels:` の下の `- 名前`） */
+async function labelsOf(abs: string): Promise<string[]> {
+  try {
+    const meta = await fs.promises.readFile(`${abs}.meta`, "utf-8");
+    const m = /^labels:\r?\n((?:\s*-\s*.+\r?\n?)+)/m.exec(meta);
+    if (!m) return [];
+    return m[1]
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*-\s*/, "").trim())
+      .filter(Boolean)
+      .map(normalize);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * root の下の base（root からの相対パス）より下を探す。path は root からの相対で返す。
  * base が root の外を指していたら例外（呼ぶ側で 400・404 にする）
  */
 export async function searchByName(root: string, base: string, query: string): Promise<SearchResult> {
-  const terms = normalize(query).split(/\s+/).filter(Boolean);
+  const all = normalize(query).split(/\s+/).filter(Boolean);
+  // Unity と同じ「t:型」「l:ラベル」。ほかの語は名前に含むもの
+  const typeTerms = all.filter((t) => t.startsWith("t:") && t.length > 2).map((t) => t.slice(2));
+  const labelTerms = all.filter((t) => t.startsWith("l:") && t.length > 2).map((t) => t.slice(2));
+  const terms = all.filter((t) => !(t.startsWith("t:") && t.length > 2) && !(t.startsWith("l:") && t.length > 2));
+  const typeExts = typeTerms.length
+    ? new Set(typeTerms.flatMap((t) => extsOfType(t) ?? []))
+    : null;
   const top = path.resolve(root);
   const start = path.resolve(top, base.replace(/^\/+/, ""));
   if (start !== top && !start.startsWith(top + path.sep)) throw new Error("Path traversal detected");
   const entries: SearchEntry[] = [];
-  if (terms.length === 0) return { entries, truncated: false };
+  if (terms.length === 0 && typeTerms.length === 0 && labelTerms.length === 0) return { entries, truncated: false };
   let visits = 0;
   let truncated = false;
   // 浅い所から順に（近くにある物が先に出る）
@@ -62,6 +124,17 @@ export async function searchByName(root: string, base: string, query: string): P
       if (isDir && !SKIP_DIRS.has(e.name)) queue.push(abs);
       const name = normalize(e.name);
       if (!terms.every((t) => name.includes(t))) continue;
+      // 型・ラベルで絞るときはファイルだけ（Unity と同じく、型の合う物・ラベルをすべて持つ物）
+      if (typeExts) {
+        if (isDir) continue;
+        const ext = path.extname(e.name).slice(1).toLowerCase();
+        if (!typeExts.has(ext)) continue;
+      }
+      if (labelTerms.length) {
+        if (isDir) continue;
+        const labels = await labelsOf(abs);
+        if (!labelTerms.every((l) => labels.includes(l))) continue;
+      }
       if (entries.length >= MAX_RESULTS) {
         truncated = true;
         continue;
