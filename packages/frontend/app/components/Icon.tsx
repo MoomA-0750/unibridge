@@ -106,6 +106,31 @@ const PATHS = {
       <circle cx="8" cy="9" r="2.2" />
     </>
   ),
+  /** Hierarchy の目（Scene に見えている） */
+  eye: (
+    <>
+      <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" />
+      <circle cx="8" cy="8" r="2" />
+    </>
+  ),
+  /** Hierarchy の目（Scene で隠している） */
+  eyeOff: (
+    <>
+      <path d="M2.5 10.5C4 12 6 12.5 8 12.5c4.1 0 6.5-4.5 6.5-4.5s-.7-1.3-2-2.5M10.6 4.2A6.6 6.6 0 0 0 8 3.5C3.9 3.5 1.5 8 1.5 8s.6 1.1 1.7 2.2" />
+      <path d="M2.5 13.5l11-11" />
+    </>
+  ),
+  /** Hierarchy の押す印（Scene で押せる） */
+  pointer: <path d="M4 2.5l8.5 5.2-3.7.9 2.2 4.1-1.6.8-2.1-4.1L4.5 12z" />,
+  /** Hierarchy の押す印（Scene で押せない） */
+  pointerOff: (
+    <>
+      <path d="M4 2.5l8.5 5.2-3.7.9 2.2 4.1-1.6.8-2.1-4.1L4.5 12z" />
+      <path d="M2.5 13.5l11-11" />
+    </>
+  ),
+  /** 囲んで選ぶ（点線の四角） */
+  rectSelect: <path d="M2.5 2.5h2M6.5 2.5h3M11.5 2.5h2v2M13.5 6.5v3M13.5 11.5v2h-2M9.5 13.5h-3M4.5 13.5h-2v-2M2.5 9.5v-3M2.5 4.5v-2" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;

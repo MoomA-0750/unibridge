@@ -664,6 +664,44 @@ export async function pickPreviewObject(body: {
   });
 }
 
+/** Scene で囲んだ枠に写っている物（隠した物・押せなくした物は除く） */
+export async function pickPreviewRect(body: {
+  x: number;
+  y: number;
+  rectWidth: number;
+  rectHeight: number;
+  width: number;
+  height: number;
+  pose: PreviewPose;
+  scenePath?: string;
+}): Promise<{ ids: string[] }> {
+  return await request<{ ids: string[] }>("/api/preview/pick", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export type SceneVisibility = { hidden: string[]; unpickable: string[] };
+
+/** Hierarchy の目（隠している物）と押せなくした物 */
+export async function fetchSceneVisibility(): Promise<SceneVisibility> {
+  return await request<SceneVisibility>("/api/hierarchy/visibility");
+}
+
+export async function setSceneVisibility(body: {
+  ids: string[];
+  what: "hidden" | "picking";
+  value: boolean;
+  children?: boolean;
+}): Promise<void> {
+  await request<{ ok: true }>("/api/hierarchy/visibility", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export async function fetchPreviewFrame(
   opts: {
     pose?: PreviewPose | null;

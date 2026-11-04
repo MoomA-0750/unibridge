@@ -907,13 +907,15 @@ previewRouter.post("/stream/:sid", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/preview/pick  { x, y, width, height, pose, currentId?, scenePath? }
+// POST /api/preview/pick  { x, y, width, height, pose, currentId?, scenePath?, rectWidth?, rectHeight? }
 //
-// Scene で押した（ダブルクリックした）点に写っている物を返す。x・y は width×height の絵の中の点。
+// Scene で押した点に写っている物を返す。rectWidth・rectHeight があれば (x, y) からの枠で囲んで選ぶ:
+// 枠に写っている物をすべて ids で返す（Prefab の根に寄せない）。隠した物・押せなくした物は引かない。x・y は width×height の絵の中の点。
 // Unity の Scene ビューと同じく、Prefab の中の物ならまず Prefab の根、根を選んでいれば押した物
 // （UnibridgeTools.PickPreviewObject）。何も写っていなければ id は空
 // ---------------------------------------------------------------------------
 const PICK_LINE = /^\[UnibridgePreview\] pick (\{.*\})$/;
+const PICK_RECT_LINE = /^\[UnibridgePreview\] pickrect (\{.*\})$/;
 
 previewRouter.post("/pick", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -932,19 +934,27 @@ previewRouter.post("/pick", async (c) => {
   if (pose.ortho) args.push("-ortho", "1");
   if (typeof body.currentId === "string" && body.currentId) args.push("-currentId", body.currentId);
   if (typeof body.scenePath === "string" && body.scenePath) args.push("-scenePath", body.scenePath);
+  const rw = num(body.rectWidth);
+  const rh = num(body.rectHeight);
+  const rect = rw !== null && rh !== null && rw > 0 && rh > 0;
+  if (rect) args.push("-rectWidth", String(rw), "-rectHeight", String(rh));
 
   let picked: { id?: string; name?: string } | null = null;
+  let rectIds: string[] | null = null;
   const lines: string[] = [];
   try {
     await runUnityJob({ executeMethod: "UnibridgeTools.PickPreviewObject", idempotent: true, extraArgs: args }, (line) => {
       lines.push(line);
       const m = PICK_LINE.exec(line);
       if (m) picked = JSON.parse(m[1]);
+      const r = PICK_RECT_LINE.exec(line);
+      if (r) rectIds = (JSON.parse(r[1]) as { ids?: string[] }).ids ?? [];
     });
   } catch (e) {
     if (e instanceof CodedError) return c.json(e.body(), 409);
     return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
   }
+  if (rect) return c.json({ ids: (rectIds as string[] | null) ?? [] });
   const got = picked as { id?: string; name?: string } | null;
   return c.json({ id: got?.id ?? "", name: got?.name ?? "" });
 });

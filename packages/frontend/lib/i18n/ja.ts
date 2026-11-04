@@ -62,6 +62,10 @@ export const ja = {
   "menubar.close_result": "閉じる",
   "editor_windows.window_gone": "この窓は Unity で閉じられました。",
   "editor_windows.close_tab": "このタブを閉じる",
+  "hierarchy.vis.hide": "Scene で隠す（Alt で子は残す）",
+  "hierarchy.vis.show": "Scene に出す（Alt で子は残す）",
+  "hierarchy.vis.pick_off": "Scene で押せなくする（Alt で子は残す）",
+  "hierarchy.vis.pick_on": "Scene で押せるようにする（Alt で子は残す）",
   "hierarchy.search": "検索",
   "hierarchy.search_none": "見つかりません",
   "hierarchy.prefab_prefix": "プレハブ:",
@@ -487,9 +491,9 @@ export const ja = {
   "settings.controls.heading": "プレビューの視点操作",
   "controls.simple": "単純",
   "controls.unity": "本家Unity寄り",
-  "controls.hint.simple": "ドラッグで回転／ホイール・ピンチで拡縮／Shift・2本指で平行移動",
+  "controls.hint.simple": "押して選ぶ／Ctrl+ドラッグ・長押しして動かすと囲んで選ぶ／ドラッグで回転／ホイール・ピンチで拡縮／Shift・2本指で平行移動",
   "controls.hint.unity":
-    "Alt+ドラッグで回転／右ドラッグで見回し／中ドラッグで平行移動／WASDで移動",
+    "押して選ぶ／ドラッグで囲んで選ぶ／Alt+ドラッグで回転／右ドラッグで見回し／中ドラッグで平行移動／WASDで移動",
   "settings.controls.touch_note":
     "タッチ操作では、どちらを選んでも指1本で回転・2本指で拡縮と平行移動になります（修飾キーとWASDが押せないため）。",
 

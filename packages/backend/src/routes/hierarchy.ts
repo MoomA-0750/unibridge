@@ -3,6 +3,8 @@ import { apiError } from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import { runUnityJob } from "../unity/process.js";
+import { CodedError } from "../api-errors.js";
 
 // ---------------------------------------------------------------------------
 // /api/hierarchy
@@ -116,4 +118,58 @@ hierarchyRouter.get("/", (c) => {
   } catch (e) {
     return c.json(apiError("parse_failed", { file: "hierarchy.json", detail: String(e) }), 500);
   }
+});
+
+// ---------------------------------------------------------------------------
+// GET  /api/hierarchy/visibility            → { hidden: id[], unpickable: id[] }
+// POST /api/hierarchy/visibility { ids, what: "hidden"|"picking", value, children? }
+//
+// Hierarchy の目（Scene で隠す）と、押せなくする印（Unity の SceneVisibilityManager）。
+// シーンのファイルは変えない（Unity が Library に覚える）ので、操作履歴には載せない
+// ---------------------------------------------------------------------------
+const VIS_LINE = /^\[UnibridgeVisibility\] (\{.*\})$/;
+
+hierarchyRouter.get("/visibility", async (c) => {
+  let got: { hidden?: string[]; unpickable?: string[] } | null = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.GetSceneVisibility", idempotent: true }, (line) => {
+      lines.push(line);
+      const m = VIS_LINE.exec(line);
+      if (m) got = JSON.parse(m[1]);
+    });
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  const g = got as { hidden?: string[]; unpickable?: string[] } | null;
+  return c.json({ hidden: g?.hidden ?? [], unpickable: g?.unpickable ?? [] });
+});
+
+hierarchyRouter.post("/visibility", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string" && x !== "") : [];
+  const what = body.what;
+  if (ids.length === 0 || (what !== "hidden" && what !== "picking") || typeof body.value !== "boolean") {
+    return c.json({ error: "ids, what (hidden|picking) and value (boolean) are required" }, 400);
+  }
+  const lines: string[] = [];
+  try {
+    await runUnityJob(
+      {
+        executeMethod: "UnibridgeTools.SetSceneVisibility",
+        extraArgs: [
+          "-ids", ids.join(","),
+          "-what", what,
+          "-value", body.value ? "1" : "0",
+          "-children", body.children === false ? "0" : "1",
+        ],
+      },
+      (line) => lines.push(line),
+    );
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  return c.json({ ok: true });
 });

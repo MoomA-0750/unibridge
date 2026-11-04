@@ -6905,3 +6905,66 @@
   display: flex;
   flex-direction: column;
 }
+
+/* Hierarchy の目（Scene で隠す）と押す印（Scene で押せなくする）。Unity と同じく行の左端に置き、
+   ふだんは行に指を乗せたときだけ薄く出す。変えている物は常に出す。指の端末では常に薄く出す */
+.hierarchyVisCol {
+  display: inline-flex;
+  flex: none;
+  gap: 0;
+  margin-left: -2px;
+}
+
+.hierarchyVis,
+.hierarchyVisOn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.hierarchyVis {
+  opacity: 0;
+}
+
+.hierarchyRow:hover .hierarchyVis {
+  opacity: 0.45;
+}
+
+.hierarchyVis:hover,
+.hierarchyVisOn:hover {
+  opacity: 1;
+  background: var(--raised);
+}
+
+.hierarchyVisOn {
+  color: var(--text);
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .hierarchyVis {
+    opacity: 0.3;
+  }
+  .hierarchyVis,
+  .hierarchyVisOn {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* Scene で囲んで選んでいる枠 */
+.previewRectSelect {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 2px;
+}

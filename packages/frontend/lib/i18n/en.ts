@@ -52,6 +52,10 @@ export const en: Record<keyof typeof ja, string> = {
   "menubar.close_result": "Close",
   "editor_windows.window_gone": "This window has been closed in Unity.",
   "editor_windows.close_tab": "Close this tab",
+  "hierarchy.vis.hide": "Hide in Scene (Alt: this object only)",
+  "hierarchy.vis.show": "Show in Scene (Alt: this object only)",
+  "hierarchy.vis.pick_off": "Disable picking in Scene (Alt: this object only)",
+  "hierarchy.vis.pick_on": "Enable picking in Scene (Alt: this object only)",
   "hierarchy.search": "Search",
   "hierarchy.search_none": "Nothing matches",
   "hierarchy.prefab_prefix": "Prefab:",
@@ -465,9 +469,9 @@ export const en: Record<keyof typeof ja, string> = {
   "controls.simple": "Simple",
   "controls.unity": "Unity-like",
   "controls.hint.simple":
-    "Drag to orbit / wheel or pinch to zoom / Shift or two fingers to pan",
+    "Click to select / Ctrl+drag or long-press and drag to box-select / drag to orbit / wheel or pinch to zoom / Shift or two fingers to pan",
   "controls.hint.unity":
-    "Alt+drag to orbit / right-drag to look around / middle-drag to pan / WASD to move",
+    "Click to select / drag to box-select / Alt+drag to orbit / right-drag to look around / middle-drag to pan / WASD to move",
   "settings.controls.touch_note":
     "With touch, either choice gives you one finger to orbit and two fingers to zoom and pan (modifier keys and WASD are not available).",
 

@@ -640,22 +640,66 @@ Shader ""Hidden/UnibridgeSelection"" {
         return selectionMaterial;
     }
 
-    /// <summary>縁取る物の id と、引いた結果（毎フレーム GlobalObjectId を引くと遅いので控える）</summary>
+    /// <summary>縁取る物の id（カンマ区切りで複数）と、引いた結果（毎フレーム GlobalObjectId を引くと遅いので控える）</summary>
     private static string outlineId;
-    private static GameObject outlineGo;
-    /// <summary>控えた id で物が引けたか。引けていた物が消えたら（シーンを開き直した等）引き直す</summary>
-    private static bool outlineFound;
+    private static List<GameObject> outlineGos = new List<GameObject>();
 
-    private static GameObject ResolveOutlineTarget(string id)
+    private static List<GameObject> ResolveOutlineTargets(string ids)
     {
-        if (string.IsNullOrEmpty(id)) return null;
-        if (id == outlineId && (outlineGo != null || !outlineFound)) return outlineGo;
-        outlineId = id;
-        outlineGo = GlobalObjectId.TryParse(id, out GlobalObjectId gid)
-            ? GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject
-            : null;
-        outlineFound = outlineGo != null;
-        return outlineGo;
+        if (string.IsNullOrEmpty(ids)) return null;
+        // 引けていた物が消えたら（シーンを開き直した等）引き直す
+        if (ids == outlineId && outlineGos.Count > 0 && outlineGos.TrueForAll(g => g != null)) return outlineGos;
+        outlineId = ids;
+        outlineGos = new List<GameObject>();
+        foreach (string id in ids.Split(','))
+        {
+            if (!GlobalObjectId.TryParse(id.Trim(), out GlobalObjectId gid)) continue;
+            if (GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) is GameObject go) outlineGos.Add(go);
+        }
+        return outlineGos;
+    }
+
+    // ------------------------------------------------------------------
+    // Scene の目（隠す）と、押せなくする印（Unity の SceneVisibilityManager）。
+    // 隠した物は Scene の絵に描かず、押せなくした物は押しても囲んでも引かない（Unity と同じ）。
+    // 毎フレーム全部の物を見ると遅いので、隠した Renderer は印か木が変わったときだけ数え直す
+    // ------------------------------------------------------------------
+    private static List<Renderer> hiddenRenderers;
+    private static bool visibilityHooked;
+
+    private static void HookVisibility()
+    {
+        if (visibilityHooked) return;
+        visibilityHooked = true;
+        SceneVisibilityManager.visibilityChanged += () => hiddenRenderers = null;
+        EditorApplication.hierarchyChanged += () => hiddenRenderers = null;
+        EditorSceneManager.sceneOpened += (_, __) => hiddenRenderers = null;
+    }
+
+    private static bool IsSceneHidden(GameObject go) => SceneVisibilityManager.instance.IsHidden(go, false);
+
+    private static bool IsScenePickable(GameObject go) =>
+        !SceneVisibilityManager.instance.IsPickingDisabled(go, false) && !IsSceneHidden(go);
+
+    private static List<Renderer> HiddenRenderers()
+    {
+        HookVisibility();
+        if (hiddenRenderers != null) return hiddenRenderers;
+        var list = new List<Renderer>();
+        List<Renderer> all = CollectSceneRenderers();
+        foreach (Renderer r in all)
+        {
+            GameObject owner = r.gameObject;
+            if (IsPreviewProxy(r))
+            {
+                Renderer original = PreviewProxyOriginal(r, all);
+                if (original == null) continue;
+                owner = original.gameObject;
+            }
+            if (IsSceneHidden(owner)) list.Add(r);
+        }
+        hiddenRenderers = list;
+        return list;
     }
 
     /// <summary>形を描ける Renderer（メッシュを持つものだけ。パーティクルなどは除く）と、その部分メッシュの数</summary>
@@ -724,26 +768,41 @@ Shader ""Hidden/UnibridgeSelection"" {
         return best;
     }
 
-    private static void DrawSelectionOutline(Camera cam, RenderTexture target, GameObject selected)
+    private static void DrawSelectionOutline(Camera cam, RenderTexture target, List<GameObject> selectedList)
     {
         Material mat = SelectionMaterial();
-        if (mat == null || selected == null || !selected.activeInHierarchy) return;
-        // ★NDMF のプレビュー中は元の Renderer が描かれず、形も古い。代わりに描かれている仮の物で縁取る
-        List<Renderer> all = CollectSceneRenderers();
+        if (mat == null || selectedList == null) return;
         var renderers = new List<Renderer>();
         var replaced = new HashSet<Renderer>();
+        List<Renderer> all = CollectSceneRenderers();
+        var hidden = new HashSet<Renderer>(HiddenRenderers());
+        foreach (GameObject selected in selectedList)
+        {
+            if (selected == null || !selected.activeInHierarchy) continue;
+            CollectOutlineRenderers(selected, all, renderers, replaced);
+        }
+        renderers.RemoveAll(r => hidden.Contains(r));
+        if (renderers.Count == 0) return;
+        DrawOutlineMask(cam, target, mat, renderers);
+    }
+
+    private static void CollectOutlineRenderers(GameObject selected, List<Renderer> all, List<Renderer> renderers, HashSet<Renderer> replaced)
+    {
+        // ★NDMF のプレビュー中は元の Renderer が描かれず、形も古い。代わりに描かれている仮の物で縁取る
         foreach (Renderer r in all)
         {
             if (!IsPreviewProxy(r)) continue;
             Renderer original = PreviewProxyOriginal(r, all);
             if (original == null || !original.transform.IsChildOf(selected.transform)) continue;
-            renderers.Add(r);
+            if (!renderers.Contains(r)) renderers.Add(r);
             replaced.Add(original);
         }
         foreach (Renderer r in selected.GetComponentsInChildren<Renderer>(false))
-            if (!replaced.Contains(r) && DrawableSubmeshes(r) > 0) renderers.Add(r);
-        if (renderers.Count == 0) return;
+            if (!replaced.Contains(r) && DrawableSubmeshes(r) > 0 && !renderers.Contains(r)) renderers.Add(r);
+    }
 
+    private static void DrawOutlineMask(Camera cam, RenderTexture target, Material mat, List<Renderer> renderers)
+    {
         RenderTextureFormat fmt = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.R8)
             ? RenderTextureFormat.R8
             : RenderTextureFormat.ARGB32;
@@ -771,7 +830,7 @@ Shader ""Hidden/UnibridgeSelection"" {
 
     /// <summary>
     /// 押した点の物を引く。Unity の Scene ビューと同じく、Prefab の中の物を押したら、まず Prefab の
-    /// いちばん外の根を選び、根（かその中の親）を選んでいる状態で押したら押した物そのものを選ぶ
+    /// いちばん外の根を選び、同じ Prefab の中を選んでいる状態で押したら押した物そのものを選ぶ
     /// 呼び出し: PickPreviewObject -x X -y Y -width W -height H（視点）[-currentId 今選んでいる物]
     /// </summary>
     public static void PickPreviewObject()
@@ -782,6 +841,15 @@ Shader ""Hidden/UnibridgeSelection"" {
             int height = Mathf.Clamp(ParseIntArg("-height", 540), 16, 1080);
             int x = Mathf.Clamp(ParseIntArg("-x", 0), 0, width - 1);
             int y = Mathf.Clamp(ParseIntArg("-y", 0), 0, height - 1);
+            // 囲んで選ぶときは、(x, y) から幅・高さの枠（Unity の Scene ビューの四角で選ぶのと同じ）
+            int rw = Mathf.Clamp(ParseIntArg("-rectWidth", 0), 0, width - x);
+            int rh = Mathf.Clamp(ParseIntArg("-rectHeight", 0), 0, height - y);
+            bool rect = rw > 0 && rh > 0;
+            if (!rect)
+            {
+                rw = 1;
+                rh = 1;
+            }
             TryLoadScene(out string _);
             if (!TryReadPose(out PreviewPose pose))
             {
@@ -800,13 +868,25 @@ Shader ""Hidden/UnibridgeSelection"" {
             cam.aspect = (float)width / height;
             ApplyPose(cam, pose);
 
-            List<Renderer> renderers = CollectSceneRenderers();
+            List<Renderer> all = CollectSceneRenderers();
+            // ★隠した物・押せなくした物は引かない（Unity と同じく、後ろの物が引ける）。仮の物は元の物の印で決める
+            var renderers = new List<Renderer>();
+            foreach (Renderer r in all)
+            {
+                GameObject owner = r.gameObject;
+                if (IsPreviewProxy(r))
+                {
+                    Renderer original = PreviewProxyOriginal(r, all);
+                    if (original != null) owner = original.gameObject;
+                }
+                if (IsScenePickable(owner)) renderers.Add(r);
+            }
 
             RenderTexture rt = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
             var cb = new UnityEngine.Rendering.CommandBuffer { name = "UnibridgePick" };
-            var px = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
+            var px = new Texture2D(rw, rh, TextureFormat.RGBA32, false, true);
             RenderTexture active = RenderTexture.active;
-            Color32 got;
+            var hits = new List<int>();
             try
             {
                 // ★先に一度カメラで描く。スキンのメッシュ（体・服）は描かれるときに形が作られるので、
@@ -831,10 +911,15 @@ Shader ""Hidden/UnibridgeSelection"" {
                 // ★コマンドで描いた絵は、cam.Render() の絵と上下の向きが違う。UV が上から始まる環境
                 //   （Vulkan・D3D・Metal）では読み出しの行と画面の行が同じ向きになる（tofu の Vulkan で、
                 //   下から数えると脚の間を押してパーカーが引けた）。そうでない環境（OpenGL）は下から数える
-                int row = SystemInfo.graphicsUVStartsAtTop ? y : height - 1 - y;
-                px.ReadPixels(new Rect(x, row, 1, 1), 0, 0);
+                int row = SystemInfo.graphicsUVStartsAtTop ? y : height - y - rh;
+                px.ReadPixels(new Rect(x, row, rw, rh), 0, 0);
                 px.Apply();
-                got = px.GetPixel(0, 0);
+                var seen = new HashSet<int>();
+                foreach (Color32 c in px.GetPixels32())
+                {
+                    int index = c.r | (c.g << 8) | (c.b << 16);
+                    if (index > 0 && index <= renderers.Count && seen.Add(index)) hits.Add(index);
+                }
             }
             finally
             {
@@ -844,23 +929,37 @@ Shader ""Hidden/UnibridgeSelection"" {
                 UnityEngine.Object.DestroyImmediate(px);
             }
 
-            int index = got.r | (got.g << 8) | (got.b << 16);
-            if (index <= 0 || index > renderers.Count)
-            {
-                Debug.Log("[UnibridgePreview] pick {\"id\":\"\",\"name\":\"\"}");
-                Done(0);
-                return;
-            }
-            Renderer hitRenderer = renderers[index - 1];
             // NDMF の仮の物に当たったら、元の物を選ぶ（仮の物は Hierarchy に出ない）
-            if (IsPreviewProxy(hitRenderer)) hitRenderer = PreviewProxyOriginal(hitRenderer, renderers);
-            if (hitRenderer == null)
+            var objects = new List<GameObject>();
+            foreach (int index in hits)
+            {
+                Renderer hitRenderer = renderers[index - 1];
+                if (IsPreviewProxy(hitRenderer)) hitRenderer = PreviewProxyOriginal(hitRenderer, all);
+                if (hitRenderer != null && !objects.Contains(hitRenderer.gameObject)) objects.Add(hitRenderer.gameObject);
+            }
+
+            if (rect)
+            {
+                // 囲んだときは、写っている物そのもの（Prefab の根に寄せない）
+                var sb = new StringBuilder("{\"ids\":[");
+                for (int i = 0; i < objects.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append('"').Append(EscapeJson(GlobalObjectId.GetGlobalObjectIdSlow(objects[i]).ToString())).Append('"');
+                }
+                sb.Append("]}");
+                Debug.Log("[UnibridgePreview] pickrect " + sb);
+                Done(0);
+                return;
+            }
+
+            if (objects.Count == 0)
             {
                 Debug.Log("[UnibridgePreview] pick {\"id\":\"\",\"name\":\"\"}");
                 Done(0);
                 return;
             }
-            GameObject hit = hitRenderer.gameObject;
+            GameObject hit = objects[0];
             GameObject pick = hit;
             GameObject prefabRoot = PrefabUtility.GetOutermostPrefabInstanceRoot(hit);
             if (prefabRoot != null && prefabRoot != hit)
@@ -869,9 +968,9 @@ Shader ""Hidden/UnibridgeSelection"" {
                 string currentId = GetArg("-currentId");
                 if (!string.IsNullOrEmpty(currentId) && GlobalObjectId.TryParse(currentId, out GlobalObjectId cgid))
                     current = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(cgid) as GameObject;
-                // 根かその中の親を選んでいれば、押した物そのもの。そうでなければ根
-                bool inside = current != null && hit.transform.IsChildOf(current.transform)
-                              && current.transform.IsChildOf(prefabRoot.transform);
+                // 同じ Prefab の中（根を含む）を選んでいれば、押した物そのもの。そうでなければ根（Unity と同じ。
+                // エプロンを選んでいるときに袖を押すと袖になる）
+                bool inside = current != null && current.transform.IsChildOf(prefabRoot.transform);
                 pick = inside ? hit : prefabRoot;
             }
             string pickId = GlobalObjectId.GetGlobalObjectIdSlow(pick).ToString();
@@ -887,7 +986,7 @@ Shader ""Hidden/UnibridgeSelection"" {
     }
 
     /// <summary>指定した視点で描き先（previewRt）に描く。`outline` は縁取る物</summary>
-    private static RenderTexture RenderPreviewToTarget(PreviewPose pose, int width, int height, GameObject outline = null)
+    private static RenderTexture RenderPreviewToTarget(PreviewPose pose, int width, int height, List<GameObject> outline = null)
     {
         Camera cam = EnsurePreviewCamera();
         cam.aspect = (float)width / height;
@@ -903,10 +1002,26 @@ Shader ""Hidden/UnibridgeSelection"" {
             previewRt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
         }
 
-        cam.targetTexture = previewRt;
-        cam.Render();
-        cam.targetTexture = null;
-        if (outline != null) DrawSelectionOutline(cam, previewRt, outline);
+        // 隠した物（Hierarchy の目）は描かない。描いたら元に戻す
+        List<Renderer> hidden = HiddenRenderers();
+        var turnedOff = new List<Renderer>();
+        foreach (Renderer r in hidden)
+            if (r != null && !r.forceRenderingOff)
+            {
+                r.forceRenderingOff = true;
+                turnedOff.Add(r);
+            }
+        try
+        {
+            cam.targetTexture = previewRt;
+            cam.Render();
+            cam.targetTexture = null;
+        }
+        finally
+        {
+            foreach (Renderer r in turnedOff) if (r != null) r.forceRenderingOff = false;
+        }
+        if (outline != null && outline.Count > 0) DrawSelectionOutline(cam, previewRt, outline);
         return previewRt;
     }
 
@@ -927,7 +1042,7 @@ Shader ""Hidden/UnibridgeSelection"" {
     }
 
     /// <summary>指定した視点で1枚描いて読む。返すTexture2Dは使い回しなので保持しないこと。`outline` は縁取る物</summary>
-    private static Texture2D RenderPreviewTexture(PreviewPose pose, int width, int height, GameObject outline = null)
+    private static Texture2D RenderPreviewTexture(PreviewPose pose, int width, int height, List<GameObject> outline = null)
     {
         RenderPreviewToTarget(pose, width, height, outline);
         return ReadPreviewTarget(width, height);
@@ -1052,7 +1167,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             }
 
             // 選んでいる物を縁取る（Unity の Scene ビューと同じ）
-            GameObject outline = ResolveOutlineTarget(GetArg("-selectedId"));
+            List<GameObject> outline = ResolveOutlineTargets(GetArg("-selectedId"));
             WritePreviewImage(RenderPreviewTexture(pose, width, height, outline), outPath, quality);
 
             // **自分で計算した時だけ**返す。渡された視点をそのまま返してはいけない。
@@ -6755,6 +6870,8 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "ReadBindingValues":            return ReadBindingValues;
             case "SetBindingValues":             return SetBindingValues;
             case "PickPreviewObject":            return PickPreviewObject;
+            case "GetSceneVisibility":           return GetSceneVisibility;
+            case "SetSceneVisibility":           return SetSceneVisibility;
             case "RenderObjectPreview":          return RenderObjectPreview;
             case "DumpHierarchy":                return DumpHierarchy;
             case "DumpAnimatorController":       return DumpAnimatorController;

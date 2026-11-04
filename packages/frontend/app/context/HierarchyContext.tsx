@@ -37,6 +37,7 @@ import {
   submitAddComponentJob,
   submitRemoveComponentJob,
 } from "@/lib/api";
+import { fetchSceneVisibility, setSceneVisibility } from "@/lib/api";
 import { pathTo } from "@/lib/gizmo-math";
 import { ASSETS_CHANGED_EVENT } from "@/lib/assets-changed";
 import { notifyUnityContentChanged, onUnityContentChanged } from "@/lib/events";
@@ -193,6 +194,34 @@ function useHierarchyState() {
   }, []);
 
   const [selectedNode, setSelectedNode] = useState<GameObjectNode | null>(null);
+  /**
+   * 選んでいる物すべて（Hierarchy の複数選択。並びは選んだ順で、最後が selectedNode）。
+   * Hierarchy パネルが持っていて、ここへ写す（Scene の縁取り・まとめて直す Inspector が読む）
+   */
+  const [selectedIds, setSelectedIdsState] = useState<string[]>([]);
+  const setSelectedIds = useCallback((ids: string[]) => {
+    setSelectedIdsState((prev) => (prev.length === ids.length && prev.every((x, i) => x === ids[i]) ? prev : ids));
+  }, []);
+  /**
+   * ほかのパネル（Scene の押して選ぶ・囲んで選ぶ）からの「これらを選ぶ」。Hierarchy パネルが
+   * 受けて複数選択に写す。seq は同じ物をもう一度頼んだときにも届くように
+   */
+  const [selectionRequest, setSelectionRequest] = useState<{ ids: string[]; seq: number } | null>(null);
+  // Hierarchy の目（Scene で隠す）と、押せなくする印。シーンのファイルではなく Unity が覚える
+  const [visibility, setVisibility] = useState<{ hidden: Set<string>; unpickable: Set<string> }>({
+    hidden: new Set(),
+    unpickable: new Set(),
+  });
+  const [visibilityError, setVisibilityError] = useState<unknown>(null);
+  const refreshVisibility = useCallback(async () => {
+    try {
+      const v = await fetchSceneVisibility();
+      setVisibility({ hidden: new Set(v.hidden), unpickable: new Set(v.unpickable) });
+      setVisibilityError(null);
+    } catch {
+      // 読めなくても木は使える（目は全部開いて見える）
+    }
+  }, []);
   // ★選んだ物も、ページを更新したら選び直す（以前は選択が消えて Inspector が空になった）
   useEffect(() => {
     if (selectedNode) writeSessionValue(SELECTED_KEY, selectedNode.id);
@@ -1438,6 +1467,70 @@ function useHierarchyState() {
     return true;
   };
 
+  /**
+   * いくつかを選ぶ（Scene で押した・囲んだ物）。replace はそれだけ、add は今の選択に足す、
+   * toggle は入っていれば外し無ければ足す（Unity の Shift・Ctrl と同じ）。最後の物を Inspector に出す
+   */
+  const selectNodesByIds = async (ids: string[], mode: "replace" | "add" | "toggle"): Promise<void> => {
+    let tree = roots;
+    if (tree && ids.some((id) => !pathTo(tree!, id))) tree = (await refresh(true))?.roots ?? tree;
+    const known = tree ? ids.filter((id) => pathTo(tree!, id)) : [];
+    const base = selectionKind === "node" ? selectedIds : [];
+    let next: string[];
+    if (mode === "replace") next = known;
+    else if (mode === "add") next = [...base.filter((x) => !known.includes(x)), ...known];
+    else {
+      next = [...base];
+      for (const id of known) next = next.includes(id) ? next.filter((x) => x !== id) : [...next, id];
+    }
+    for (const id of known) {
+      const chain = tree ? pathTo(tree, id) : null;
+      for (const a of chain?.slice(0, -1) ?? []) setExpanded(a.id, true);
+    }
+    setSelectionRequest((r) => ({ ids: next, seq: (r?.seq ?? 0) + 1 }));
+    setSelectedIds(next);
+    const primaryId = next[next.length - 1];
+    const node = primaryId && tree ? pathTo(tree, primaryId)?.slice(-1)[0] : null;
+    if (!node) clearSelection();
+    else if (selectedNode?.id !== node.id || selectionKind !== "node") await selectNode(node);
+  };
+
+  /** 目・押せなくする印を変える。先に画面へ出し、失敗したら読み直して戻す */
+  const setVisibilityFor = async (
+    nodes: GameObjectNode[],
+    what: "hidden" | "picking",
+    value: boolean,
+    children = true,
+  ): Promise<void> => {
+    if (nodes.length === 0 || !dumpedScenePath) return;
+    const key = what === "hidden" ? "hidden" : "unpickable";
+    setVisibility((v) => {
+      const set = new Set(v[key]);
+      const walk = (n: GameObjectNode) => {
+        if (value) set.add(n.id);
+        else set.delete(n.id);
+        if (children) for (const c of n.children) walk(c);
+      };
+      for (const n of nodes) walk(n);
+      return { ...v, [key]: set };
+    });
+    setVisibilityError(null);
+    try {
+      await setSceneVisibility({ ids: nodes.map((n) => n.id), what, value, children });
+      if (what === "hidden") requestRecapture(dumpedScenePath || undefined);
+    } catch (e) {
+      setVisibilityError(e);
+    }
+    await refreshVisibility();
+  };
+
+  // シーンを読み直したら、目・押せなくする印も読み直す（Prefab を開いている間は使わない）
+  useEffect(() => {
+    if (!dumpedScenePath || !roots) return;
+    const timer = window.setTimeout(() => void refreshVisibility(), 0);
+    return () => window.clearTimeout(timer);
+  }, [dumpedScenePath, roots, refreshVisibility]);
+
   // ページを更新したあと、ツリーが届いたら前に選んでいた物を選び直す（1回だけ）
   const restoredSelectionRef = useRef(false);
   const selectNodeRef = useRef(selectNode);
@@ -1781,6 +1874,14 @@ function useHierarchyState() {
     toggleActiveError,
     selectNode,
     selectNodeById,
+    selectNodesByIds,
+    selectedIds,
+    setSelectedIds,
+    selectionRequest,
+    visibility,
+    visibilityError,
+    setVisibilityFor,
+    refreshVisibility,
     clearSelection,
     deselectForRootAdd,
     refreshKeepingSelection,

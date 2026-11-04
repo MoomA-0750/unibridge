@@ -137,7 +137,16 @@ const TreeRow = memo(function TreeRow({
   renaming,
   onRename,
   onDragStart,
+  hidden,
+  unpickable,
+  onVisibility,
 }: {
+  /** Scene で隠している（Hierarchy の目）。null は印を出さない（Prefab を開いている間） */
+  hidden: boolean | null;
+  /** Scene で押せない */
+  unpickable: boolean | null;
+  /** 目・押す印を押した。alt は子を巻き込まない（Unity の Alt+クリックと同じ） */
+  onVisibility: (node: GameObjectNode, what: "hidden" | "picking", alt: boolean) => void;
   /** 行をつかんだ（運び始めるかは動かしてから決まる。Unity と同じく親の付け替え・並べ替え） */
   onDragStart: (e: React.PointerEvent, node: GameObjectNode) => void;
   /** 名前を変えている（F2・空の作成のあと） */
@@ -159,6 +168,7 @@ const TreeRow = memo(function TreeRow({
   /** 有効か（書き込み待ちの切り替えを含む） */
   active: boolean;
 }) {
+  const t = useT();
   const { node, depth } = row;
   const hasChildren = node.children.length > 0;
   const trigger = useContextMenuTrigger((x, y) => onMenu(node, x, y));
@@ -173,7 +183,6 @@ const TreeRow = memo(function TreeRow({
       <div
         ref={rowRef}
         className={`${styles.hierarchyRow} ${selected ? styles.hierarchyRowSelected : ""}`}
-        style={{ paddingLeft: depth * 16 }}
         // Project からアセットを落とすと、この行の子として置く。ほかの行を落とすと、
         // 真ん中なら子へ、上・下の端ならこの行の前・後ろへ動かす（Unity と同じ）
         data-asset-drop=""
@@ -187,6 +196,45 @@ const TreeRow = memo(function TreeRow({
         onPointerUp={trigger.onPointerUp}
         onPointerCancel={trigger.onPointerCancel}
       >
+        {/* Unity と同じく、行の左端に目（Scene で隠す）と押す印（Scene で押せなくする）。
+            ふだんは薄く、変えている物だけ濃く出す */}
+        {hidden !== null && (
+          <span className={styles.hierarchyVisCol}>
+            <button
+              type="button"
+              tabIndex={-1}
+              className={hidden ? styles.hierarchyVisOn : styles.hierarchyVis}
+              aria-pressed={hidden}
+              aria-label={t(hidden ? "hierarchy.vis.show" : "hierarchy.vis.hide")}
+              title={t(hidden ? "hierarchy.vis.show" : "hierarchy.vis.hide")}
+              data-vis="hidden"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onVisibility(node, "hidden", e.altKey);
+              }}
+            >
+              <Icon name={hidden ? "eyeOff" : "eye"} size={14} />
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              className={unpickable ? styles.hierarchyVisOn : styles.hierarchyVis}
+              aria-pressed={!!unpickable}
+              aria-label={t(unpickable ? "hierarchy.vis.pick_on" : "hierarchy.vis.pick_off")}
+              title={t(unpickable ? "hierarchy.vis.pick_on" : "hierarchy.vis.pick_off")}
+              data-vis="picking"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onVisibility(node, "picking", e.altKey);
+              }}
+            >
+              <Icon name={unpickable ? "pointerOff" : "pointer"} size={14} />
+            </button>
+          </span>
+        )}
+        <span style={{ width: depth * 16, flex: "none" }} aria-hidden />
         {hasChildren ? (
           <button
             type="button"
@@ -366,7 +414,12 @@ export function HierarchyPanel() {
     revertError,
     openScene,
     openPrefab,
-  } = useHierarchyPick("scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab");
+    selectionRequest,
+    setSelectedIds,
+    visibility,
+    visibilityError,
+    setVisibilityFor,
+  } = useHierarchyPick("scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab", "selectionRequest", "setSelectedIds", "visibility", "visibilityError", "setVisibilityFor");
   const { catalog, runItem } = useMenuCatalog();
   const panelHost = usePanelHost();
   const unsaved = useUnsavedScene(dumpedScenePath);
@@ -682,18 +735,36 @@ export function HierarchyPanel() {
   const shown = searched ?? flat;
   // ★複数選べる（Shift・Ctrl・スマホは2本指でなぞる）。Inspector は最後に押した物を出す
   const ms = useMultiSelect(shown.map((r) => r.node.id));
-  // ほかのパネルから選ばれた（Scene のクリックなど）ら、その物だけを選んだことにする
+  // ほかのパネル（Scene の押して選ぶ・囲んで選ぶ）から「これらを選ぶ」が来たら、そのとおりに選ぶ
+  const [appliedRequest, setAppliedRequest] = useState(0);
+  const requestedIds = selectionRequest && selectionRequest.seq !== appliedRequest ? selectionRequest.ids : null;
+  if (selectionRequest && requestedIds) {
+    setAppliedRequest(selectionRequest.seq);
+    ms.setMany(requestedIds);
+  }
+  // ほかのパネルから1つ選ばれた（Inspector の欄から指し示すなど）ら、その物だけを選んだことにする
   const [syncedId, setSyncedId] = useState<string | null>(null);
   if ((selectedNode?.id ?? null) !== syncedId) {
     setSyncedId(selectedNode?.id ?? null);
-    if (selectedNode && !ms.has(selectedNode.id)) ms.only(selectedNode.id);
-    if (!selectedNode && ms.selected.length <= 1 && !ms.picking) ms.only(null);
+    const inRequest = !!selectedNode && !!selectionRequest?.ids.includes(selectedNode.id);
+    if (selectedNode && !ms.has(selectedNode.id) && !inRequest) ms.only(selectedNode.id);
+    if (!selectedNode && ms.selected.length <= 1 && !ms.picking && !requestedIds) ms.only(null);
   }
+  // 選んでいる物すべてを文脈へ写す（Scene の縁取り・まとめて直す Inspector が読む）
+  useEffect(() => {
+    setSelectedIds(ms.selected);
+  }, [ms.selected, setSelectedIds]);
   const twoFingerRef = useTwoFingerSelect("data-drop-node-id", ms.range);
   // 行に渡す関数は変わらないものにする（TreeRow の memo を効かせる）。中身は最新の値で動く
   // 中身は下（使う関数がそろってから）で毎回差し替える
   const rowActions = useRef<RowActions>({ select: () => {}, menu: () => {}, drag: () => {}, move: () => {} });
   const onRowToggleActive = useCallback((n: GameObjectNode) => void toggleActive(n), [toggleActive]);
+  /** 目・押す印を押した。選んでいる物の上ならまとめて（Unity と同じ）。Alt は子を巻き込まない */
+  const visActions = useRef<(n: GameObjectNode, what: "hidden" | "picking", alt: boolean) => void>(() => {});
+  const onRowVisibility = useCallback(
+    (n: GameObjectNode, what: "hidden" | "picking", alt: boolean) => visActions.current(n, what, alt),
+    [],
+  );
   const nodeOf = (id: string) => findInTree(roots ?? [], id);
   /** 右クリック・長押しした物が選択に入っていればまとめて、でなければその物だけ */
   const targetsOf = (n: GameObjectNode): GameObjectNode[] =>
@@ -781,6 +852,12 @@ export function HierarchyPanel() {
   });
   useEffect(() => {
     rowActions.current = makeRowActions();
+    visActions.current = (n, what, alt) => {
+      const list = targetsOf(n);
+      const set = what === "hidden" ? visibility.hidden : visibility.unpickable;
+      // 押した物の逆に揃える（有効・無効と同じ）
+      void setVisibilityFor(list, what, !set.has(n.id), !alt);
+    };
   });
   const onRowSelect = useCallback((n: GameObjectNode, mods: ClickMods) => rowActions.current.select(n, mods), []);
   const onRowMenu = useCallback((n: GameObjectNode, x: number, y: number) => rowActions.current.menu(n, x, y), []);
@@ -960,6 +1037,7 @@ export function HierarchyPanel() {
       {revertError ? <ErrorNotice error={revertError} /> : null}
       {unsaved.error ? <ErrorNotice error={unsaved.error} /> : null}
       {toggleActiveError ? <ErrorNotice error={toggleActiveError} /> : null}
+      {visibilityError ? <ErrorNotice error={visibilityError} /> : null}
 
       {/* シーン名の行（Unity と同じく、未保存なら「*」）。「⋮」で保存・シーンやプレハブを開く */}
       {(dumpedScenePath || dumpedPrefabPath) && (
@@ -1009,6 +1087,9 @@ export function HierarchyPanel() {
               onRename={onRowRename}
               onMenu={onRowMenu}
               onDragStart={onRowDragStart}
+              hidden={dumpedScenePath ? visibility.hidden.has(row.node.id) : null}
+              unpickable={dumpedScenePath ? visibility.unpickable.has(row.node.id) : null}
+              onVisibility={onRowVisibility}
             />
           ))}
         </ul>

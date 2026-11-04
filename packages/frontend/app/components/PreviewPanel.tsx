@@ -6,6 +6,7 @@ import {
   fetchPreviewFrame,
   openPreviewStream,
   pickPreviewObject,
+  pickPreviewRect,
   updatePreviewStream,
   fetchPreviewMeta,
   previewImageUrl,
@@ -135,24 +136,34 @@ export function PreviewPanel() {
   // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
   // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
   // idはシーンの外のもので、寄せる先がプレビューに居ない）
-  const { selectedNode, dumpedScenePath, selectionKind, selectNodeById, clearSelection } = useHierarchyPick(
-    "selectedNode",
-    "dumpedScenePath",
-    "selectionKind",
-    "selectNodeById",
-    "clearSelection",
-  );
+  const { selectedNode, selectedIds, dumpedScenePath, selectionKind, selectNodeById, selectNodesByIds, clearSelection } =
+    useHierarchyPick(
+      "selectedNode",
+      "selectedIds",
+      "dumpedScenePath",
+      "selectionKind",
+      "selectNodeById",
+      "selectNodesByIds",
+      "clearSelection",
+    );
   // 映すシーンは Hierarchy で開いているもの（Unity の Scene ビューと同じ。選ぶ欄は置かない）
   const selectedScene = dumpedScenePath ?? "";
   /**
    * 縁取る物（Unity の Scene ビューと同じく、選んでいる物をオレンジで縁取る）。シーンの物を
    * 選んでいる間だけ（Project でアセットを選んだら外す。Prefab モードの id はシーンの外のもの）
    */
-  const outlineId = selectionKind === "node" && dumpedScenePath && selectedNode ? selectedNode.id : "";
+  // 複数選んでいればすべて（カンマ区切りで Unity に渡す）
+  const outlineId =
+    selectionKind === "node" && dumpedScenePath && selectedNode
+      ? (selectedIds.length > 0 ? selectedIds : [selectedNode.id]).join(",")
+      : "";
   const outlineRef = useRef(outlineId);
+  /** いま Inspector に出している物（押したとき、Prefab の中へ1段入るかの基準） */
+  const currentIdRef = useRef("");
   useEffect(() => {
     outlineRef.current = outlineId;
-  }, [outlineId]);
+    currentIdRef.current = selectionKind === "node" && dumpedScenePath && selectedNode ? selectedNode.id : "";
+  }, [outlineId, selectionKind, dumpedScenePath, selectedNode]);
   const [pickError, setPickError] = useState<unknown>(null);
 
   // ストリーム（Q26で「押している間だけ」に決めた。既定は写真のまま）
@@ -682,21 +693,75 @@ export function PreviewPanel() {
     if (e.button === 1) return "pan";
     if (scheme === "unity") {
       if (e.button === 2) return "look";
-      return e.altKey ? "orbit" : null;
+      if (e.altKey) return "orbit";
+      // 手の道具（Q）の左ドラッグは平行移動（Unity と同じ）。ほかの道具の左ドラッグは囲んで選ぶ
+      return tool === "view" && e.button === 0 ? "pan" : null;
     }
     if (e.button === 2) return null;
     return e.shiftKey ? "pan" : "orbit";
   };
 
+  /**
+   * 押し始め。動かさずに離したら「押した」（Unity と同じく、その物を選ぶ）。囲むときは枠を出す。
+   * 動かした距離が小さい間は視点を回さない（押しただけで絵が少し回るのを防ぐ）
+   */
+  const press = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    at: number;
+    moved: boolean;
+    shift: boolean;
+    ctrl: boolean;
+    button: number;
+    /** 囲んで選んでいる */
+    rect: boolean;
+    longPress?: number;
+  } | null>(null);
+  const [rectBox, setRectBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+
+  /** 囲み始めるか（マウス）。Unity 寄りの操作系は左ドラッグ、単純な操作系は Ctrl（⌘）を押して左ドラッグ */
+  const startsRect = (e: React.PointerEvent): boolean => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || tool === "view") return false;
+    if (scheme === "unity") return !e.altKey;
+    return e.ctrlKey || e.metaKey;
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (press.current?.longPress) window.clearTimeout(press.current.longPress);
     if (pointers.current.size === 2) {
       drag.current = null;
       pinchDistance.current = null;
+      press.current = null;
+      setRectBox(null);
       return;
     }
-    const mode = dragMode(e);
-    if (!mode) return;
+    const rect = startsRect(e);
+    press.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      at: performance.now(),
+      moved: false,
+      shift: e.shiftKey,
+      ctrl: e.ctrlKey || e.metaKey,
+      button: e.button,
+      rect,
+    };
+    // 指は、動かさずに押し続けて（0.45 秒）から動かすと囲む（スマホにはドラッグの修飾キーが無い）
+    if (e.pointerType !== "mouse" && tool !== "view") {
+      const pr = press.current;
+      pr.longPress = window.setTimeout(() => {
+        if (press.current !== pr || pr.moved || pointers.current.size !== 1) return;
+        pr.rect = true;
+        drag.current = null;
+        const r = viewportRef.current?.getBoundingClientRect();
+        if (r) setRectBox({ x0: pr.x - r.left, y0: pr.y - r.top, x1: pr.x - r.left, y1: pr.y - r.top });
+        navigator.vibrate?.(10);
+      }, 450);
+    }
+    const mode = rect ? null : dragMode(e);
     // 枠の外まで指・カーソルが出ても操作を続けられるようにする。
     // **失敗しても操作そのものは続けられる**（枠の中にいる限り届く）ので、
     // ここで例外を投げてドラッグごと死なせない
@@ -705,7 +770,7 @@ export function PreviewPanel() {
     } catch {
       // 捕まえられないポインタ（合成イベント等）
     }
-    drag.current = { mode };
+    drag.current = mode ? { mode } : null;
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -731,6 +796,20 @@ export function PreviewPanel() {
       return;
     }
 
+    const pr = press.current;
+    if (pr && pr.id === e.pointerId && !pr.moved) {
+      // 少し動いただけ（押したときの手ぶれ）は押したことにする。指は少し大きめに見る
+      const slop = e.pointerType === "mouse" ? 4 : 8;
+      if (Math.hypot(e.clientX - pr.x, e.clientY - pr.y) < slop) return;
+      pr.moved = true;
+      if (pr.longPress) window.clearTimeout(pr.longPress);
+    }
+    if (pr?.rect && pr.id === e.pointerId) {
+      const r = viewportRef.current?.getBoundingClientRect();
+      if (r) setRectBox({ x0: pr.x - r.left, y0: pr.y - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top });
+      return;
+    }
+
     if (!drag.current) return;
     const dx = e.clientX - previous.x;
     const dy = e.clientY - previous.y;
@@ -748,42 +827,106 @@ export function PreviewPanel() {
     else applyPose((p) => pan(p, dx, dy, height));
   };
 
-  /**
-   * ダブルクリックした物を選ぶ（Unity の Scene ビューで押した物が Hierarchy で選ばれるのと同じ）。
-   * 1回のクリックは視点を回す操作と重なるので、ダブルクリックにする。何も無い所なら選択を外す
-   */
-  const onDoubleClick = async (e: React.MouseEvent<HTMLDivElement>) => {
+  /** 画面の点（clientX・Y）を、Unity に頼む絵の中の点にする。絵の外なら null */
+  const toImagePoint = (clientX: number, clientY: number) => {
     const vp = viewportRef.current;
-    const p = poseRef.current;
-    if (!vp || !imgBox || !p || !dumpedScenePath) return;
+    if (!vp || !imgBox) return null;
     const r = vp.getBoundingClientRect();
-    const x = e.clientX - r.left - imgBox.left;
-    const y = e.clientY - r.top - imgBox.top;
-    if (x < 0 || y < 0 || x >= imgBox.width || y >= imgBox.height) return;
+    const x = clientX - r.left - imgBox.left;
+    const y = clientY - r.top - imgBox.top;
     // Unity の上限（1920×1080）に収める。縦横比は絵と同じ
     const k = Math.min(1, 1920 / imgBox.width, 1080 / imgBox.height);
+    return {
+      x: Math.min(Math.max(x, 0), imgBox.width - 1) * k,
+      y: Math.min(Math.max(y, 0), imgBox.height - 1) * k,
+      inside: x >= 0 && y >= 0 && x < imgBox.width && y < imgBox.height,
+      width: Math.round(imgBox.width * k),
+      height: Math.round(imgBox.height * k),
+    };
+  };
+
+  /**
+   * 押した物を選ぶ（Unity の Scene ビューと同じ）。Prefab の中の物はまず Prefab の根、根を選んで
+   * いればその中の物。Shift・Ctrl（⌘）で押すと足す・外す。何も無い所なら選択を外す
+   */
+  const clickPick = async (clientX: number, clientY: number, additive: boolean) => {
+    const p = poseRef.current;
+    const at = toImagePoint(clientX, clientY);
+    if (!at?.inside || !p || !dumpedScenePath) return;
     setPickError(null);
     try {
       const got = await pickPreviewObject({
-        x: x * k,
-        y: y * k,
-        width: Math.round(imgBox.width * k),
-        height: Math.round(imgBox.height * k),
+        x: at.x,
+        y: at.y,
+        width: at.width,
+        height: at.height,
         pose: p,
-        currentId: outlineRef.current || undefined,
+        currentId: currentIdRef.current || undefined,
         scenePath: selectedScene || undefined,
       });
-      if (got.id) await selectNodeById(got.id);
+      if (additive) {
+        if (got.id) await selectNodesByIds([got.id], "toggle");
+      } else if (got.id) await selectNodeById(got.id);
       else clearSelection();
     } catch (err) {
       setPickError(err);
     }
   };
 
+  /** 囲んだ枠に写っている物を選ぶ。Shift で今の選択に足す、Unity 寄りの操作系の Ctrl は足す・外す */
+  const rectPick = async (a: { x: number; y: number }, b: { x: number; y: number }, shift: boolean, ctrl: boolean) => {
+    const p = poseRef.current;
+    const pa = toImagePoint(a.x, a.y);
+    const pb = toImagePoint(b.x, b.y);
+    if (!pa || !pb || !p || !dumpedScenePath) return;
+    const x = Math.min(pa.x, pb.x);
+    const y = Math.min(pa.y, pb.y);
+    const w = Math.abs(pa.x - pb.x);
+    const h = Math.abs(pa.y - pb.y);
+    if (w < 1 || h < 1) return;
+    setPickError(null);
+    try {
+      const got = await pickPreviewRect({
+        x,
+        y,
+        rectWidth: Math.max(1, Math.round(w)),
+        rectHeight: Math.max(1, Math.round(h)),
+        width: pa.width,
+        height: pa.height,
+        pose: p,
+        scenePath: selectedScene || undefined,
+      });
+      const mode = shift ? "add" : ctrl && scheme === "unity" ? "toggle" : "replace";
+      if (got.ids.length === 0 && mode === "replace") clearSelection();
+      else await selectNodesByIds(got.ids, mode);
+    } catch (err) {
+      setPickError(err);
+    }
+  };
+
   const endPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pr = press.current;
+    const wasPinch = pointers.current.size >= 2;
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinchDistance.current = null;
     if (pointers.current.size === 0) drag.current = null;
+    if (!pr || pr.id !== e.pointerId) return;
+    if (pr.longPress) window.clearTimeout(pr.longPress);
+    press.current = null;
+    if (e.type === "pointercancel" || wasPinch) {
+      setRectBox(null);
+      return;
+    }
+    if (pr.rect) {
+      setRectBox(null);
+      if (pr.moved) void rectPick({ x: pr.x, y: pr.y }, { x: e.clientX, y: e.clientY }, pr.shift, pr.ctrl);
+      else if (e.pointerType === "mouse") void clickPick(e.clientX, e.clientY, pr.shift || (pr.ctrl && scheme === "unity"));
+      return;
+    }
+    // 動かさずに離した＝押した。左ボタン（指）だけ。長く押したままのものは押したことにしない
+    if (!pr.moved && pr.button === 0 && performance.now() - pr.at < 600) {
+      void clickPick(e.clientX, e.clientY, pr.shift || pr.ctrl);
+    }
   };
 
   // ホイールは**Reactのイベントでは止められない**。Reactはルートに
@@ -1025,7 +1168,6 @@ export function PreviewPanel() {
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
         onPointerCancel={endPointer}
-        onDoubleClick={(e) => void onDoubleClick(e)}
         onKeyDown={onKeyDown}
         // 本家Unity寄りの操作系では右ドラッグで見回すので、
         // ブラウザのメニューが出ると操作にならない
@@ -1082,6 +1224,18 @@ export function PreviewPanel() {
           >
             <SceneGizmo pose={pose} width={imgBox.width} height={imgBox.height} tool={tool} />
           </div>
+        )}
+        {/* 囲んで選んでいる枠（Unity の Scene ビューと同じ） */}
+        {rectBox && (
+          <div
+            className={styles.previewRectSelect}
+            style={{
+              left: Math.min(rectBox.x0, rectBox.x1),
+              top: Math.min(rectBox.y0, rectBox.y1),
+              width: Math.abs(rectBox.x1 - rectBox.x0),
+              height: Math.abs(rectBox.y1 - rectBox.y0),
+            }}
+          />
         )}
       </div>
 

@@ -226,7 +226,7 @@ public static partial class UnibridgeTools
                 SendFrameError(conn, want.id, "no-pose");
                 return;
             }
-            GameObject outline = ResolveOutlineTarget(GetArg("-selectedId"));
+            List<GameObject> outline = ResolveOutlineTargets(GetArg("-selectedId"));
             RenderTexture rt = RenderPreviewToTarget(pose, width, height, outline);
 
             if (!SystemInfo.supportsAsyncGPUReadback)
