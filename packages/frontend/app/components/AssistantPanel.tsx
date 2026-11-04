@@ -23,6 +23,7 @@ import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
+import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 
@@ -294,6 +295,7 @@ export function AssistantPanel() {
   /** 会話の欄。一番下にいる間は、中身が伸びたら下へ付いていく（Claude のアプリと同じ） */
   const logRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const toBottom = useCallback(() => {
@@ -301,7 +303,14 @@ export function AssistantPanel() {
     if (!el) return;
     stickRef.current = true;
     setShowJump(false);
+    // ★指で弾いた慣性が残っていると、下へ飛んだあとも上へ流れ続ける（iPhone）。
+    //   一瞬スクロールを止めて慣性を消してから下へ送る
+    el.style.overflowY = "hidden";
     el.scrollTop = el.scrollHeight;
+    window.requestAnimationFrame(() => {
+      el.style.overflowY = "";
+      el.scrollTop = el.scrollHeight;
+    });
   }, []);
   const running = !!session?.running;
   const messages = session?.messages ?? (currentId ? null : []);
@@ -445,8 +454,8 @@ export function AssistantPanel() {
 
   const otherRunning = sessions?.find((x) => x.running && x.id !== currentId);
 
-  const send = async () => {
-    const text = draft.trim();
+  const send = async (override?: string) => {
+    const text = (override ?? draft).trim();
     // ★返答中も送れる（Claude Code のキューと同じ。backend が今の返答に流し込む）
     if (!text || sending || otherRunning) return;
     setSending(true);
@@ -459,7 +468,7 @@ export function AssistantPanel() {
         select(id);
       }
       await sendAssistantMessage(id, text, mode);
-      setDraft("");
+      if (override === undefined) setDraft("");
       toBottom();
       // すぐ読み直す（返答中の印を出す）
       const s = (await fetchAssistantSession(id)) as AssistantSession;
@@ -497,6 +506,20 @@ export function AssistantPanel() {
   };
 
   const currentSummary = sessions?.find((x) => x.id === currentId) ?? null;
+
+  /** 選択肢が使う口。答えられるのは最後の返答だけ（返答中でもなく、待機中の発言も無いとき） */
+  const choicesHost = (i: number): ChoicesHost => {
+    const list = messages ?? [];
+    const next = list.slice(i + 1).find((m) => m.role === "user");
+    return {
+      send: (text) => void send(text),
+      focusInput: () => {
+        inputRef.current?.focus();
+      },
+      answerable: i === list.length - 1 && !running && !session?.queued?.length,
+      answer: next?.text ?? null,
+    };
+  };
 
   return (
     <div className={styles.assistantPanel}>
@@ -576,7 +599,9 @@ export function AssistantPanel() {
           </div>
         )}
         {messages?.map((m, i) => (
-          <MessageView key={i} message={m} finished={!running || i < messages.length - 1} />
+          <ChoicesHostContext.Provider key={i} value={choicesHost(i)}>
+            <MessageView message={m} finished={!running || i < messages.length - 1} />
+          </ChoicesHostContext.Provider>
         ))}
         {session?.queued?.map((q, i) => (
           <div key={`q-${i}`} className={`${styles.assistantUser} ${styles.assistantQueued}`}>
@@ -598,6 +623,7 @@ export function AssistantPanel() {
 
       <div className={styles.assistantInput}>
         <textarea className={styles.field}
+          ref={inputRef}
           value={draft}
           placeholder={t(running ? "assistant.placeholder_running" : "assistant.placeholder")}
           rows={2}

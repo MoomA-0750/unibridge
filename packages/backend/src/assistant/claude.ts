@@ -97,6 +97,11 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   {"target":"clip","clip":"Assets/…/F_joy_1.anim","values":[{"path":"Body","property":"blendShape.eye_smile_1"}]}
   \`\`\`
   target はふだんの顔なら "scene"（clip は書かない）、表情なら "clip"。values には調整に関係する値だけ（多くても 10〜15 個）を入れてください。
+- 利用者に選んでもらうとき（案がいくつかに決まっている、続け方が分かれるなど）は、文で尋ねる代わりに、返答の最後に選択肢の塊を書いてください。画面にボタンが出て、押すとその選択肢がそのまま利用者の発言として届きます:
+  \`\`\`unibridge-choices
+  {"question":"どの組み合わせで書き出し直しますか","options":[{"label":"混ぜた案","description":"喜び F_smile_2・楽しい F_wink…","recommended":true},{"label":"ライブラリ案"},{"label":"既定セット案"}]}
+  \`\`\`
+  選択肢は 2〜6 個、label は短く（押されたらそれが発言になるので、それだけで何を選んだか分かる言葉に）、補足は description に。おすすめが1つあれば recommended を付けます。いくつでも選べる問いは "multiple": true。「その他」は画面が自動で足すので書かないでください。尋ねる必要が無いとき（頼まれたことをそのまま進められるとき）は出さないでください。
 - scene_screenshot・preview_clips の答えにある showToUser（![説明](unibridge-image:…)）を返答に書くと、その絵が利用者の画面に出ます。利用者に見せたい絵だけを、説明を短く付けて書いてください（何枚か続けて書くと並んで出ます）。絵を見せてほしいと言われたら、文で説明する代わりにこれで見せてください。`;
 
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */

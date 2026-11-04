@@ -3,12 +3,14 @@
 import { Fragment, type ReactNode } from "react";
 import styles from "../ui.module.css";
 import { ValuesCard, parseValuesSpec } from "./ValuesCard";
+import { ChoicesCard, parseChoicesSpec } from "./ChoicesCard";
 
 // ---------------------------------------------------------------------------
 // Claude の返答を描く。Claude のアプリと同じく簡単な Markdown を読む:
 // 段落・「- 」「1. 」の箇条書き（字下げで入れ子）・表（| 区切り）・```コード```・**太字**・`コード`・
 // [リンク](https://…)・画像 ![説明](unibridge-image:<id>)。
 // ```unibridge-values の塊は、値をその場で直すカード（ValuesCard）として出す。
+// ```unibridge-choices の塊は、押すと答えを送る選択肢（ChoicesCard）として出す。
 //
 // ★HTML は描かない（文字として出す）。画像は unibridge が控えた絵（道具が撮ったもの）だけを出す。
 //   外の URL の画像は読み込ませない（返答から外へ通信が飛ばないように）。
@@ -179,6 +181,12 @@ export function AssistantMarkdown({ text }: { text: string }) {
             if (b.lang === "unibridge-values") {
               const spec = parseValuesSpec(b.text);
               if (spec) return <ValuesCard key={k} spec={spec} />;
+              if (!b.closed) return null;
+            }
+            // 選択肢（押すとその答えを送る）
+            if (b.lang === "unibridge-choices") {
+              const spec = parseChoicesSpec(b.text);
+              if (spec) return <ChoicesCard key={k} spec={spec} />;
               if (!b.closed) return null;
             }
             return (
