@@ -6,6 +6,7 @@ import type { LogEntry, LogSource, LogStreamHello } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { useT } from "../context/LocaleContext";
 import { useSearchShortcut } from "./useSearchShortcut";
+import { UnityConsoleView } from "./UnityConsoleView";
 import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
@@ -61,6 +62,8 @@ export function LogPanel() {
   const [hidden, setHidden] = useState<Set<LogSource>>(() => new Set());
   const [query, setQuery] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
+  /** 出すもの: unibridge のログ（各所の操作）か、Unity の Console（ツールのログ・エラー。スタックトレースつき） */
+  const [view, setView] = useState<"unibridge" | "unity">("unibridge");
 
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
@@ -161,8 +164,34 @@ export function LogPanel() {
     return map;
   }, [entries]);
 
+  const switcher = (
+    <div className={styles.logViewSwitch} role="tablist">
+      {(["unibridge", "unity"] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          aria-selected={view === v}
+          className={view === v ? styles.gizmoToolOn : styles.gizmoTool}
+          onClick={() => setView(v)}
+        >
+          {v === "unity" ? t("unity_console.tab") : t("unity_console.tab_unibridge")}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (view === "unity")
+    return (
+      <div className={styles.logPanel} ref={rootRef}>
+        {switcher}
+        <UnityConsoleView />
+      </div>
+    );
+
   return (
     <div className={styles.logPanel} ref={rootRef}>
+      {switcher}
       {error ? <ErrorNotice error={error} /> : null}
 
       <div className={styles.logToolbar}>

@@ -7091,3 +7091,90 @@
   background: var(--raised);
   outline: 1px solid var(--accent);
 }
+
+/* Console パネルの「unibridge・Unity」の切り替え */
+.logViewSwitch {
+  display: inline-flex;
+  gap: 2px;
+  align-self: flex-start;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  margin-bottom: 4px;
+}
+
+.logViewSwitch button {
+  width: auto;
+  padding: 0 10px;
+}
+
+/* Unity の Console の行（押すと全文とスタックトレース） */
+.unityConsoleRow {
+  border-bottom: 1px solid var(--border);
+}
+
+.unityConsoleHead {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.unityConsoleHead .logLine {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unityConsoleCount {
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--foreground);
+  font-size: 12px;
+  text-align: center;
+}
+
+.unityConsoleDetail {
+  padding: 4px 0 8px 64px;
+}
+
+.unityConsoleMessage {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.unityConsoleStack {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.unityConsoleLink {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .unityConsoleDetail {
+    padding-left: 8px;
+  }
+}

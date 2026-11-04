@@ -62,6 +62,11 @@ export type UnityJobOptions = {
    */
   idempotent?: boolean;
   /**
+   * 無操作の計時を始め直さない（画面が見ているだけの読み出し。Console の読み出しなど）。
+   * 付けないと、開いておくだけで常駐がいつまでも止まらない
+   */
+  passive?: boolean;
+  /**
    * true の場合、常駐を使わず毎回Unityを起動し直す。
    *
    * AssetDatabase.Refresh() を呼ぶ処理（FBX・unitypackageのインポート）向け。
@@ -234,6 +239,7 @@ export async function runUnityJob(
         args: options.extraArgs ?? [],
         idempotent: options.idempotent === true,
         modalPassthrough: options.modalPassthrough === true,
+        passive: options.passive === true,
       },
       projectPath,
       onLog

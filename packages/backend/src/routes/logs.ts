@@ -7,6 +7,8 @@ import {
   subscribeLogs,
   type LogEntry,
 } from "../logs/bus.js";
+import { isUnityRunning, runUnityJob } from "../unity/process.js";
+import { CodedError } from "../api-errors.js";
 
 // ---------------------------------------------------------------------------
 // /api/logs — 集約されたログを読む
@@ -15,6 +17,46 @@ import {
 // ---------------------------------------------------------------------------
 
 export const logsRouter = new Hono();
+
+// ---------------------------------------------------------------------------
+// GET    /api/logs/unity?since=<seq> → { running, cleared, last, skipped, items[] }
+// DELETE /api/logs/unity             → Unity の Console を消す
+//
+// Unity の Console と同じもの（UnibridgeConsole.cs が常駐の中に控えたログ。スタックトレースつき）。
+// ★常駐が動いていなければ起こさない（見ているだけで Unity が起きないように）。読み出しは
+//   無操作の計時を始め直さない（開いておくだけで常駐が止まらなくならないように）
+// ---------------------------------------------------------------------------
+const CONSOLE_LINE = /^\[UnibridgeConsole\] (\{.*\})$/;
+
+logsRouter.get("/unity", async (c) => {
+  if (!isUnityRunning()) return c.json({ running: false, cleared: 0, last: 0, skipped: false, items: [] });
+  const since = parseSince(c.req.query("since")) ?? 0;
+  let got: unknown = null;
+  try {
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.ReadUnityConsole", idempotent: true, passive: true, extraArgs: ["-since", String(since)] },
+      (line) => {
+        const m = CONSOLE_LINE.exec(line);
+        if (m) got = JSON.parse(m[1]);
+      },
+    );
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+  return c.json({ running: true, ...((got as object | null) ?? { cleared: 0, last: since, skipped: false, items: [] }) });
+});
+
+logsRouter.delete("/unity", async (c) => {
+  if (!isUnityRunning()) return c.json({ cleared: true });
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.ClearUnityConsole", passive: true }, () => {});
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+  return c.json({ cleared: true });
+});
 
 /** `?since=` を読む。数値でなければ「最初から」とみなす */
 function parseSince(raw: string | undefined): number | undefined {

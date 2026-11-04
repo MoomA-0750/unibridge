@@ -921,3 +921,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 物を入れる欄の None は、Unity の欄を押して選んでから Delete を送る（Unity の ObjectField が Delete・Backspace で null にする動きをそのまま使う）。値の場所（プロパティのパス）を引かずに済むので、ツール独自の Inspector の欄でも同じに効く。押すと Unity が指し示しをするが、外すときは画面に出さない。
 - コンポーネントの並べ替え（Move Up・Move Down）は、見出しの ⋮ が Unity の描画のままなので、Unity のメニューからすでにできる。新しくは作らなかった。
 - HDR の色は、Unity の色の窓（ColorPicker）の m_HDR で HDR かを見て、窓の一覧に載せる。明るさは Unity の Intensity と同じく 2 の何乗倍かで持ち、入れるときに色へ掛ける。HDR でない欄には掛けない（1 を超える値が入ってしまう）。
+
+## 2026-11-04 Unity の Console
+
+- 今までの Console は unibridge の操作のログを集めたもので、Unity がふだん出すログ（ツールの Debug.Log・例外）は、unibridge の仕事の最中に出た警告・エラーしか届いていなかった。Unity 側で Application.logMessageReceivedThreaded を常に受けて控え、画面が読みに来る形にした（Unity から押し出す線は張らない。見ているときだけ読めば足りる）。
+- 読み出しは常駐の無操作の計時を始め直さない（passive）。始め直すと、Console を開いておくだけで常駐が 10 分で止まらなくなる。常駐が止まっていれば読まず、起こさない。
+- 画面なしで窓を描く（仮の窓）たびに「EditorGUIUtility.AddCursorRect called outside an editor OnGUI」が Inspector 1 回で 100 件以上出ていた。本物の Unity では出ないので、unibridge の描画（HeadlessImguiPass）から出たこの種のエラーだけ控えない。

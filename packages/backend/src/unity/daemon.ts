@@ -1455,6 +1455,8 @@ export type DaemonJob = {
    * 入れ子で実行する（`PumpModalPassthrough`）
    */
   modalPassthrough?: boolean;
+  /** 無操作の計時を始め直さない（見ているだけの読み出し） */
+  passive?: boolean;
 };
 
 /**
@@ -1490,7 +1492,7 @@ async function runOnce(
     config.unityDaemon.requestTimeoutMs
   );
   lastAnsweredAt = Date.now();
-  scheduleIdleShutdown();
+  if (!job.passive) scheduleIdleShutdown();
   return res;
 }
 

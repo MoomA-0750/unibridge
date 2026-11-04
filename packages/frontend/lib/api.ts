@@ -1460,6 +1460,34 @@ export function submitHistoryRevertJob(
 // ---------------------------------------------------------------------------
 
 /** 溜まっているログを消す（backendのバッファごと。全員に効く） */
+export type UnityConsoleItem = {
+  seq: number;
+  time: number;
+  type: "Log" | "Warning" | "Error" | "Exception" | "Assert";
+  message: string;
+  stack: string;
+};
+
+export type UnityConsoleResponse = {
+  /** 常駐が動いているか（動いていなければ読まない。起こさない） */
+  running: boolean;
+  /** 消した時点の番号（これ以前は消す） */
+  cleared: number;
+  last: number;
+  /** 多すぎて古い分を飛ばした */
+  skipped: boolean;
+  items: UnityConsoleItem[];
+};
+
+/** Unity の Console（since より新しい分） */
+export function fetchUnityConsole(since: number, signal?: AbortSignal): Promise<UnityConsoleResponse> {
+  return request<UnityConsoleResponse>(`/api/logs/unity?since=${since}`, { cache: "no-store", signal });
+}
+
+export function clearUnityConsole(): Promise<{ cleared: boolean }> {
+  return request<{ cleared: boolean }>("/api/logs/unity", { method: "DELETE" });
+}
+
 export function clearLogs(): Promise<{ cleared: boolean }> {
   return request<{ cleared: boolean }>("/api/logs", { method: "DELETE" });
 }
