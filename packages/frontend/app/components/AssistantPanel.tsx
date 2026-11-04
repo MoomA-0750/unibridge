@@ -144,19 +144,65 @@ function PermissionLine({ tool, live }: { tool: ToolCall; live: boolean }) {
   );
 }
 
-function ToolLine({ tool, finished }: { tool: ToolCall; finished: boolean }) {
+function ToolLine({ tool, finished, oneLine }: { tool: ToolCall; finished: boolean; oneLine?: boolean }) {
   const t = useT();
   const key = toolKey(tool.name);
   const detail = tool.summary.includes(": ") ? tool.summary.slice(tool.summary.indexOf(": ") + 2) : "";
+  const Tag = oneLine ? "span" : "li";
   return (
-    <li className={tool.ok === false ? styles.assistantToolBad : styles.assistantTool}>
+    <Tag
+      className={`${tool.ok === false ? styles.assistantToolBad : styles.assistantTool} ${oneLine ? styles.assistantToolOneLine : ""}`}
+    >
       {/* 返答が終わっても結果の無い道具は、止めたので最後まで行かなかったもの */}
       <Icon name={tool.ok === undefined ? (finished ? "dash" : "dots") : tool.ok ? "check" : "close"} />{" "}
       {key ? t(key) : tool.name}
       {/* 名前は「〜した」なので、失敗・拒否のときは行っていないと添える */}
       {tool.ok === false && ` ${t("assistant.tool.not_done")}`}
       {detail && <span className={styles.muted}> {detail}</span>}
-    </li>
+    </Tag>
+  );
+}
+
+/**
+ * 1つの返答で使った道具。ふだんは1行に畳む（Claude のアプリと同じ）。返答中は最後の操作を1行で見せ、
+ * 押すと全部を開く（長い行は折り返す）
+ */
+function ToolGroup({ tools, finished }: { tools: ToolCall[]; finished: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const failed = tools.filter((x) => x.ok === false).length;
+  const last = tools[tools.length - 1];
+  return (
+    <div className={styles.assistantToolGroup}>
+      <button
+        type="button"
+        className={styles.assistantToolToggle}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon name={open ? "chevronDown" : "chevronRight"} />
+        {/* 畳んでいる間: 返答中は今の操作、終わったら件数（1つだけならその操作） */}
+        {!open && last && (!finished || tools.length === 1) && last.name !== "permission" ? (
+          <ToolLine tool={last} finished={finished} oneLine />
+        ) : (
+          <span className={styles.assistantToolSummary}>
+            {t("assistant.tools_summary", { count: tools.length })}
+            {failed > 0 && <span className={styles.assistantToolBad}> {t("assistant.tools_failed", { count: failed })}</span>}
+          </span>
+        )}
+      </button>
+      {open && (
+        <ul className={styles.assistantTools}>
+          {tools.map((tool) =>
+            tool.name === "permission" ? (
+              <PermissionLine key={tool.id} tool={tool} live={false} />
+            ) : (
+              <ToolLine key={tool.id} tool={tool} finished={finished} />
+            ),
+          )}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -165,18 +211,18 @@ function MessageView({ message, finished }: { message: Message; finished: boolea
   if (message.role === "user") {
     return <div className={styles.assistantUser}>{message.text}</div>;
   }
-  const tools = (message.tools ?? []).filter((x) => !HIDDEN_TOOLS.has(x.name));
+  const all = (message.tools ?? []).filter((x) => !HIDDEN_TOOLS.has(x.name));
+  // ★答えを待っている許可は畳まずに出す（押すまで Claude が止まっている）
+  const asking = finished ? [] : all.filter((x) => x.name === "permission" && x.ok === undefined);
+  const tools = all.filter((x) => !asking.includes(x));
   return (
     <div className={styles.assistantReply}>
-      {tools.length > 0 && (
+      {tools.length > 0 && <ToolGroup tools={tools} finished={finished} />}
+      {asking.length > 0 && (
         <ul className={styles.assistantTools}>
-          {tools.map((tool) =>
-            tool.name === "permission" ? (
-              <PermissionLine key={tool.id} tool={tool} live={!finished} />
-            ) : (
-              <ToolLine key={tool.id} tool={tool} finished={finished} />
-            ),
-          )}
+          {asking.map((tool) => (
+            <PermissionLine key={tool.id} tool={tool} live />
+          ))}
         </ul>
       )}
       {message.text && <div className={styles.assistantText}>{message.text}</div>}
@@ -238,7 +284,18 @@ export function AssistantPanel() {
     }
   };
   const [error, setError] = useState<unknown>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  /** 会話の欄。一番下にいる間は、中身が伸びたら下へ付いていく（Claude のアプリと同じ） */
+  const logRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const toBottom = useCallback(() => {
+    const el = logRef.current;
+    if (!el) return;
+    stickRef.current = true;
+    setShowJump(false);
+    el.scrollTop = el.scrollHeight;
+  }, []);
   const running = !!session?.running;
   const messages = session?.messages ?? (currentId ? null : []);
 
@@ -333,11 +390,32 @@ export function AssistantPanel() {
     };
   }, [currentId, bumpHistory, loadSessions]);
 
-  // 新しい行が来たら一番下を見せる
-  const lastText = messages?.[messages.length - 1]?.text ?? "";
+  // 中身・欄の大きさが変わったら、一番下にいたなら下へ（文字が1文字ずつ伸びる・道具を開く・パネルを縮める）
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages?.length, lastText, session?.queued?.length]);
+    const el = logRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    const follow = () => {
+      if (stickRef.current) el.scrollTop = el.scrollHeight;
+    };
+    const ro = new ResizeObserver(follow);
+    ro.observe(content);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // 会話を選び直したら一番下から
+  useEffect(() => {
+    const timer = window.setTimeout(toBottom, 0);
+    return () => window.clearTimeout(timer);
+  }, [currentId, toBottom]);
+  const onLogScroll = () => {
+    const el = logRef.current;
+    if (!el) return;
+    // 自分で上へ送ったら付いていくのをやめ、下へ戻したらまた付いていく
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    stickRef.current = atBottom;
+    setShowJump(!atBottom);
+  };
 
   const select = (id: string | null) => {
     setCurrentId(id);
@@ -375,6 +453,7 @@ export function AssistantPanel() {
       }
       await sendAssistantMessage(id, text, mode);
       setDraft("");
+      toBottom();
       // すぐ読み直す（返答中の印を出す）
       const s = (await fetchAssistantSession(id)) as AssistantSession;
       wasRunning.current = s.running;
@@ -472,7 +551,9 @@ export function AssistantPanel() {
           ))}
         </ul>
       )}
-      <div className={styles.assistantLog} hidden={listOpen}>
+      <div className={styles.assistantLogWrap} hidden={listOpen}>
+      <div className={styles.assistantLog} ref={logRef} onScroll={onLogScroll}>
+      <div className={styles.assistantLogContent} ref={contentRef}>
         {messages && messages.length === 0 && (
           <div className={styles.muted}>
             <p>{t("assistant.empty")}</p>
@@ -497,7 +578,13 @@ export function AssistantPanel() {
           </div>
         ))}
         {running && <p className={styles.muted}>{t("assistant.thinking")}</p>}
-        <div ref={endRef} />
+      </div>
+      </div>
+      {showJump && (
+        <button type="button" className={styles.assistantJump} onClick={toBottom} aria-label={t("assistant.jump_latest")}>
+          <Icon name="arrowDown" /> {t("assistant.jump_latest")}
+        </button>
+      )}
       </div>
 
       {error ? <ErrorNotice error={error} /> : null}
