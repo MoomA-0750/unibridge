@@ -12,6 +12,7 @@ import { liveDaemonPort } from "../unity/daemon.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
 import { reportLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
+import { sceneViewFlags } from "../unity/scene-view.js";
 
 // ---------------------------------------------------------------------------
 // /api/preview
@@ -89,6 +90,8 @@ previewRouter.get("/frame", async (c) => {
 
   const scenePath = c.req.query("scenePath");
   if (scenePath) args.push("-scenePath", scenePath);
+  const view = sceneViewFlags(c.req.query("view"));
+  if (view) args.push("-sceneView", view);
 
   // 寄せる対象。Unity側は視点を計算する時にだけ見るので、視点を渡している間は
   // 付いていても効かない（frontendも寄せ直す時だけ視点を捨てて渡してくる）
@@ -374,6 +377,8 @@ type StreamSession = {
   scenePath?: string;
   /** 縁取る物（Hierarchy で選んでいる物の id）。Unity の Scene ビューと同じく選んだ物をオレンジで縁取る */
   selectedId?: string;
+  /** Scene の表示（描き方・グリッド・空。`sceneViewFlags` の形）。Game ビューには効かない */
+  view?: string;
   /** 送る形式。動画にできなければ jpeg */
   codec: "jpeg" | "h264";
   encoderInfo: VideoEncoderInfo | null;
@@ -511,6 +516,7 @@ async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
       if (!s.game && s.pose?.ortho) args.push("-ortho", "1");
       if (s.scenePath) args.push("-scenePath", s.scenePath);
       if (!s.game && s.selectedId) args.push("-selectedId", s.selectedId);
+      if (!s.game && s.view) args.push("-sceneView", s.view);
       const t0 = Date.now();
       try {
         const f = await stream.request(args);
@@ -547,6 +553,7 @@ async function renderOnce(s: StreamSession): Promise<RenderedFrame> {
   if (!s.game && s.pose?.ortho) args.push("-ortho", "1");
   if (s.scenePath) args.push("-scenePath", s.scenePath);
   if (!s.game && s.selectedId) args.push("-selectedId", s.selectedId);
+  if (!s.game && s.view) args.push("-sceneView", s.view);
 
   let poseJson: string | null = null;
   let unityMs = 0;
@@ -583,6 +590,7 @@ previewRouter.get("/stream", async (c) => {
     height: clampSize(Number(c.req.query("height")), 540, 1080),
     quality: clampSize(Number(c.req.query("quality") ?? 75), 75, 95),
     scenePath: c.req.query("scenePath") || undefined,
+    view: sceneViewFlags(c.req.query("view")),
     codec: encoderInfo ? "h264" : "jpeg",
     encoderInfo,
     encoder: null,
@@ -893,6 +901,13 @@ previewRouter.post("/stream/:sid", async (c) => {
   if (typeof body.scenePath === "string" && body.scenePath !== (session.scenePath ?? "")) {
     session.scenePath = body.scenePath || undefined;
     changed = true;
+  }
+  if ("view" in body) {
+    const next = sceneViewFlags(body.view);
+    if (next !== session.view) {
+      session.view = next;
+      changed = true;
+    }
   }
   if ("selected" in body) {
     const next = typeof body.selected === "string" && body.selected ? body.selected : undefined;

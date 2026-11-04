@@ -473,10 +473,12 @@ export function submitScreenshotJob(
   pose?: PreviewPose,
   /** 撮る大きさ（省略時は 1280x720。アップロードのサムネイルは省略する） */
   size?: { width: number; height: number },
+  /** Scene の表示（lib/sceneView.ts の sceneViewFlags） */
+  view?: string,
 ): Promise<SubmitJobResponse> {
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
-    body: JSON.stringify({ name: "screenshot", scenePath, pose, ...size }),
+    body: JSON.stringify({ name: "screenshot", scenePath, pose, ...size, ...(view ? { view } : {}) }),
   });
 }
 
@@ -519,6 +521,8 @@ export async function openPreviewStream(
     scenePath?: string;
     game?: boolean;
     sink?: VideoSink | null;
+    /** Scene の表示（lib/sceneView.ts の sceneViewFlags） */
+    view?: string;
   },
   signal: AbortSignal,
 ): Promise<{
@@ -540,6 +544,7 @@ export async function openPreviewStream(
     quality: String(opts.quality),
   });
   if (opts.scenePath) params.set("scenePath", opts.scenePath);
+  if (opts.view) params.set("view", opts.view);
   // Game ビュー（シーンのカメラから見た絵）
   if (opts.game) params.set("game", "1");
   if (opts.sink) {
@@ -634,6 +639,8 @@ export async function updatePreviewStream(
     height?: number;
     /** 縁取る物（Hierarchy で選んでいる物の id。空なら縁取らない） */
     selected?: string;
+    /** Scene の表示（空ならふつう） */
+    view?: string;
   },
 ): Promise<void> {
   await fetch(`/api/preview/stream/${sid}`, {
@@ -710,10 +717,12 @@ export async function fetchPreviewFrame(
     quality?: number;
     scenePath?: string;
     focusId?: string | null;
+    view?: string;
   },
   signal?: AbortSignal,
 ): Promise<PreviewFrame> {
   const params = new URLSearchParams();
+  if (opts.view) params.set("view", opts.view);
   if (opts.width) params.set("width", String(Math.round(opts.width)));
   if (opts.height) params.set("height", String(Math.round(opts.height)));
   if (opts.quality) params.set("quality", String(opts.quality));

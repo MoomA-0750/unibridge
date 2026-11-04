@@ -1,3 +1,4 @@
+import { sceneViewFlags } from "../unity/scene-view.js";
 import { Worker, type Job } from "bullmq";
 import { isReadOnlyJob } from "./quiet.js";
 import { EventEmitter } from "node:events";
@@ -327,7 +328,7 @@ const UPLOAD_THUMBNAIL_DONE_LINE = "[Upload] サムネイルを撮りました";
 
 /** シーンを撮って latest.png に置き、今のプロジェクトのサムネイルにもする（撮影のジョブとアップロードで使う） */
 async function captureScreenshot(
-  data: { scenePath?: string; pose?: PreviewPose; width?: number; height?: number },
+  data: { scenePath?: string; pose?: PreviewPose; width?: number; height?: number; view?: string },
   onLog: (line: string) => Promise<void> | void
 ): Promise<void> {
   await runUnityJob(
@@ -340,6 +341,7 @@ async function captureScreenshot(
         ...(data.width && data.height
           ? ["-width", String(Math.round(data.width)), "-height", String(Math.round(data.height))]
           : []),
+        ...(sceneViewFlags(data.view) ? ["-sceneView", sceneViewFlags(data.view)!] : []),
       ],
     },
     onLog

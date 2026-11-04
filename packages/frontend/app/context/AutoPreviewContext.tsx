@@ -1,5 +1,6 @@
 "use client";
 
+import { currentSceneViewFlags } from "@/lib/sceneView";
 import { onUnityContentChanged } from "@/lib/events";
 import {
   createContext,
@@ -130,7 +131,9 @@ export function useOptionalAutoPreview(): AutoPreviewContextValue | null {
  */
 async function captureOnce(req: CaptureRequest): Promise<void> {
   const jobId =
-    req.jobId ?? (await submitScreenshotJob(req.scenePath, req.pose ?? undefined, req.size ?? undefined)).id;
+    req.jobId ??
+    (await submitScreenshotJob(req.scenePath, req.pose ?? undefined, req.size ?? undefined, currentSceneViewFlags() || undefined))
+      .id;
   // ログ行はbackendが集約バスへ流している（ログパネルで読める）。
   // **待ち方は共通のものに寄せた**（`lib/jobs.ts`）——写しを置いていた頃は、
   // 接続が一瞬切れただけで撮影が「失敗」として扱われていた

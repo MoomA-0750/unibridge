@@ -12,6 +12,7 @@ import {
   previewImageUrl,
 } from "@/lib/api";
 import { onPreviewControlsChanged } from "@/lib/events";
+import { sceneViewFlags, useSceneView, type SceneDrawMode } from "@/lib/sceneView";
 import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
 import {
@@ -190,6 +191,32 @@ export function PreviewPanel() {
   const [autoPose, setAutoPose] = useState<PreviewPose | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  // Scene の表示（描き方・グリッド・空・スナップ）。端末ごとに覚える
+  const [view, setView] = useSceneView();
+  const viewFlags = sceneViewFlags(view);
+  const viewRef = useRef(viewFlags);
+  useEffect(() => {
+    viewRef.current = viewFlags;
+  }, [viewFlags]);
+  const [viewMenu, setViewMenu] = useState(false);
+  const viewMenuRef = useRef<HTMLSpanElement>(null);
+  // メニューの外を押すか Esc で閉じる
+  useEffect(() => {
+    if (!viewMenu) return;
+    const down = (e: PointerEvent) => {
+      if (!viewMenuRef.current?.contains(e.target as Node)) setViewMenu(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewMenu(false);
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("keydown", key);
+    };
+  }, [viewMenu]);
 
   // ★Unity と同じ道具（Q 視点 / W 移動 / E 回転 / R 拡大）。見ている人ごとの好みとして端末に覚える
   const [tool, setToolState] = useState<GizmoTool>("move");
@@ -398,6 +425,7 @@ export function PreviewPanel() {
               height: size.height,
               quality: QUALITY,
               scenePath: selectedScene || undefined,
+              view: viewRef.current || undefined,
             },
             controller.signal,
           );
@@ -485,6 +513,7 @@ export function PreviewPanel() {
         let sentPose: PreviewPose | null | undefined = undefined;
         let sentSize = "";
         let sentSelected: string | undefined = undefined;
+        let sentView = viewRef.current;
         let sentAck = 0;
         let inFlight = 0;
         let pending = false;
@@ -509,11 +538,20 @@ export function PreviewPanel() {
           }
           const selected = outlineRef.current;
           if (selected !== sentSelected) body.selected = selected;
-          if (body.pose === undefined && body.width === undefined && body.selected === undefined && lastSeq === sentAck)
+          const viewNow = viewRef.current;
+          if (viewNow !== sentView) body.view = viewNow;
+          if (
+            body.pose === undefined &&
+            body.width === undefined &&
+            body.selected === undefined &&
+            body.view === undefined &&
+            lastSeq === sentAck
+          )
             return;
           // 送った時点で「送った」ことにする（届くのを待たない）
           sentPose = pose;
           sentSelected = selected;
+          sentView = viewNow;
           sentSize = `${s.width}x${s.height}`;
           sentAck = lastSeq;
           inFlight += 1;
@@ -536,7 +574,8 @@ export function PreviewPanel() {
           if (
             poseRef.current !== sentPose ||
             `${s.width}x${s.height}` !== sentSize ||
-            outlineRef.current !== sentSelected
+            outlineRef.current !== sentSelected ||
+            viewRef.current !== sentView
           ) {
             sendUpdate();
           }
@@ -550,12 +589,14 @@ export function PreviewPanel() {
               quality: QUALITY,
               scenePath: selectedScene || undefined,
               sink,
+              view: viewRef.current || undefined,
             },
             inner.signal,
           );
           opened = true;
           sid = stream.sid;
           sentSize = `${size.width}x${size.height}`;
+          sentView = viewRef.current;
           sendUpdate();
 
           for (;;) {
@@ -1039,6 +1080,13 @@ export function PreviewPanel() {
     })();
     return () => controller.abort();
   }, [needPose, selectedScene, commitPose, capture]);
+  // 1枚ずつのときは、表示を変えたら撮り直す（ストリームは次の1枚から変わる）
+  const lastViewRef = useRef(viewFlags);
+  useEffect(() => {
+    if (lastViewRef.current === viewFlags) return;
+    lastViewRef.current = viewFlags;
+    if (!streaming && hasImage) capture(selectedScene || undefined);
+  }, [viewFlags, streaming, hasImage, capture, selectedScene]);
   const cacheBust = `${imageBase ?? 0}.${captureVersion}`;
   // 自動フレーミングのままなら「フレームに合わせる」を出す意味がない
   const moved = pose !== null && !samePose(pose, autoPose);
@@ -1092,6 +1140,77 @@ export function PreviewPanel() {
             <Icon name="camera" size={16} />
           </button>
         )}
+        {/* 表示（Unity の Scene ビューの上の描き方・グリッド・空・スナップ） */}
+        <span className={styles.sceneViewMenuHost} ref={viewMenuRef}>
+          <button
+            type="button"
+            className={viewFlags || view.snap ? styles.gizmoToolOn : styles.previewIconButton}
+            title={t("sceneView.title")}
+            aria-label={t("sceneView.title")}
+            aria-expanded={viewMenu}
+            onClick={() => setViewMenu((v) => !v)}
+          >
+            <Icon name="layers" size={16} />
+          </button>
+          {viewMenu && (
+            <div className={styles.sceneViewMenu} role="dialog" aria-label={t("sceneView.title")}>
+              <div role="radiogroup" aria-label={t("sceneView.draw")} className={styles.sceneViewGroup}>
+                <span className={styles.muted}>{t("sceneView.draw")}</span>
+                {(["shaded", "wire", "shadedWire"] as SceneDrawMode[]).map((m) => (
+                  <label key={m} className={styles.toggleLabel}>
+                    <input
+                      type="radio"
+                      name="scene-draw-mode"
+                      checked={view.drawMode === m}
+                      onChange={() => setView({ ...view, drawMode: m })}
+                    />
+                    {t(`sceneView.draw.${m}` as MessageKey)}
+                  </label>
+                ))}
+              </div>
+              <div className={styles.sceneViewGroup}>
+                <label className={styles.toggleLabel}>
+                  <input type="checkbox" checked={view.grid} onChange={(e) => setView({ ...view, grid: e.target.checked })} />
+                  {t("sceneView.grid")}
+                </label>
+                <label className={styles.toggleLabel}>
+                  <input type="checkbox" checked={view.skybox} onChange={(e) => setView({ ...view, skybox: e.target.checked })} />
+                  {t("sceneView.skybox")}
+                </label>
+              </div>
+              <div className={styles.sceneViewGroup}>
+                <label className={styles.toggleLabel}>
+                  <input type="checkbox" checked={view.snap} onChange={(e) => setView({ ...view, snap: e.target.checked })} />
+                  {t("sceneView.snap")}
+                </label>
+                {(
+                  [
+                    ["snapMove", "sceneView.snap_move"],
+                    ["snapRotate", "sceneView.snap_rotate"],
+                    ["snapScale", "sceneView.snap_scale"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <label key={k} className={styles.sceneViewNumber}>
+                    <span>{t(label)}</span>
+                    <input
+                      type="number"
+                      className={styles.field}
+                      min={0}
+                      step="any"
+                      defaultValue={view[k]}
+                      onBlur={(e) => {
+                        const n = Number(e.target.value);
+                        if (Number.isFinite(n) && n > 0) setView({ ...view, [k]: n });
+                        else e.target.value = String(view[k]);
+                      }}
+                    />
+                  </label>
+                ))}
+                <span className={styles.muted}>{t("sceneView.snap_hint")}</span>
+              </div>
+            </div>
+          )}
+        </span>
         {moved && (
           <button
             type="button"
@@ -1222,7 +1341,7 @@ export function PreviewPanel() {
             className={styles.gizmoBox}
             style={{ left: imgBox.left, top: imgBox.top, width: imgBox.width, height: imgBox.height }}
           >
-            <SceneGizmo pose={pose} width={imgBox.width} height={imgBox.height} tool={tool} />
+            <SceneGizmo pose={pose} width={imgBox.width} height={imgBox.height} tool={tool} snap={view} />
           </div>
         )}
         {/* 囲んで選んでいる枠（Unity の Scene ビューと同じ） */}

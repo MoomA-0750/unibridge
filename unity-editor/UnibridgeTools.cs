@@ -985,6 +985,118 @@ Shader ""Hidden/UnibridgeSelection"" {
         Done(0);
     }
 
+    /// <summary>線を描く材質（Unity の Handles と同じ組み込みのシェーダー。頂点の色 × _Color）</summary>
+    private static Material lineMaterial;
+
+    private static Material LineMaterial()
+    {
+        if (lineMaterial != null) return lineMaterial;
+        Shader shader = Shader.Find("Hidden/Internal-Colored");
+        if (shader == null) return null;
+        lineMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        lineMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        lineMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        lineMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+        lineMaterial.SetInt("_ZWrite", 0);
+        return lineMaterial;
+    }
+
+    /// <summary>
+    /// 形を線で描く（Unity の Wireframe・Shaded Wireframe）。only のときは深さを見ない（裏の線も見える）。
+    /// 重ねるときは描いた絵の深さを見て、手前の面の線だけを少し手前に寄せて描く
+    /// </summary>
+    private static void DrawWireframe(Camera cam, RenderTexture target, List<Renderer> hidden, bool only)
+    {
+        Material mat = LineMaterial();
+        if (mat == null) return;
+        var skip = new HashSet<Renderer>(hidden);
+        var cb = new UnityEngine.Rendering.CommandBuffer { name = "UnibridgeWireframe" };
+        try
+        {
+            cb.SetRenderTarget(target);
+            cb.SetViewProjectionMatrices(cam.worldToCameraMatrix, cam.projectionMatrix);
+            mat.SetColor("_Color", only ? new Color(0.85f, 0.85f, 0.85f, 0.3f) : new Color(0f, 0f, 0f, 0.18f));
+            mat.SetInt("_ZTest", (int)(only ? UnityEngine.Rendering.CompareFunction.Always : UnityEngine.Rendering.CompareFunction.LessEqual));
+            mat.SetFloat("_ZBias", only ? 0f : -1f);
+            foreach (Renderer r in CollectSceneRenderers())
+            {
+                if (skip.Contains(r) || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                int n = DrawableSubmeshes(r);
+                for (int i = 0; i < n; i++) cb.DrawRenderer(r, mat, i, 0);
+            }
+            bool was = GL.wireframe;
+            GL.wireframe = true;
+            try { Graphics.ExecuteCommandBuffer(cb); }
+            finally { GL.wireframe = was; }
+        }
+        finally
+        {
+            cb.Release();
+        }
+    }
+
+    private static Mesh gridMesh;
+
+    /// <summary>
+    /// 床のグリッド（Unity の Scene ビューと同じ、高さ 0 の面）。目盛りは寄りに合わせて 10 倍ずつ変え、
+    /// 細かい目盛りは薄く出す。物の後ろに隠れる線は描かない
+    /// </summary>
+    private static void DrawGrid(Camera cam, RenderTexture target, PreviewPose pose)
+    {
+        Material mat = LineMaterial();
+        if (mat == null) return;
+        float dist = Mathf.Max(0.05f, pose.distance);
+        float major = Mathf.Pow(10f, Mathf.Floor(Mathf.Log10(dist)));
+        float minor = major / 10f;
+        if (gridMesh == null) gridMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+        var verts = new List<Vector3>();
+        var colors = new List<Color>();
+        var idx = new List<int>();
+        Vector3 c = pose.target;
+        void Lines(float step, int count, float alpha)
+        {
+            float cx = Mathf.Round(c.x / step) * step;
+            float cz = Mathf.Round(c.z / step) * step;
+            float half = step * count;
+            for (int i = -count; i <= count; i++)
+            {
+                float fade = alpha * (1f - Mathf.Abs(i) / (float)(count + 1));
+                var col = new Color(0.5f, 0.5f, 0.5f, fade);
+                float x = cx + i * step;
+                float z = cz + i * step;
+                idx.Add(verts.Count); verts.Add(new Vector3(x, 0f, cz - half)); colors.Add(new Color(col.r, col.g, col.b, 0f));
+                idx.Add(verts.Count); verts.Add(new Vector3(x, 0f, cz)); colors.Add(col);
+                idx.Add(verts.Count); verts.Add(new Vector3(x, 0f, cz)); colors.Add(col);
+                idx.Add(verts.Count); verts.Add(new Vector3(x, 0f, cz + half)); colors.Add(new Color(col.r, col.g, col.b, 0f));
+                idx.Add(verts.Count); verts.Add(new Vector3(cx - half, 0f, z)); colors.Add(new Color(col.r, col.g, col.b, 0f));
+                idx.Add(verts.Count); verts.Add(new Vector3(cx, 0f, z)); colors.Add(col);
+                idx.Add(verts.Count); verts.Add(new Vector3(cx, 0f, z)); colors.Add(col);
+                idx.Add(verts.Count); verts.Add(new Vector3(cx + half, 0f, z)); colors.Add(new Color(col.r, col.g, col.b, 0f));
+            }
+        }
+        Lines(major, 10, 0.55f);
+        Lines(minor, 20, 0.25f);
+        gridMesh.Clear();
+        gridMesh.SetVertices(verts);
+        gridMesh.SetColors(colors);
+        gridMesh.SetIndices(idx, MeshTopology.Lines, 0);
+        var cb = new UnityEngine.Rendering.CommandBuffer { name = "UnibridgeGrid" };
+        try
+        {
+            mat.SetColor("_Color", Color.white);
+            mat.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
+            mat.SetFloat("_ZBias", 0f);
+            cb.SetRenderTarget(target);
+            cb.SetViewProjectionMatrices(cam.worldToCameraMatrix, cam.projectionMatrix);
+            cb.DrawMesh(gridMesh, Matrix4x4.identity, mat, 0, 0);
+            Graphics.ExecuteCommandBuffer(cb);
+        }
+        finally
+        {
+            cb.Release();
+        }
+    }
+
     /// <summary>指定した視点で描き先（previewRt）に描く。`outline` は縁取る物</summary>
     private static RenderTexture RenderPreviewToTarget(PreviewPose pose, int width, int height, List<GameObject> outline = null)
     {
@@ -1011,16 +1123,53 @@ Shader ""Hidden/UnibridgeSelection"" {
                 r.forceRenderingOff = true;
                 turnedOff.Add(r);
             }
+        // Scene の表示（Scene の上の「表示」で選ぶ）。撮る仕事が -sceneView を渡したときだけ効く
+        string view = "," + (GetArg("-sceneView") ?? "") + ",";
+        bool wire = view.Contains(",wire,");
+        bool shadedWire = view.Contains(",shadedWire,");
+        bool grid = view.Contains(",grid,");
+        bool noSkybox = view.Contains(",noSkybox,");
+        CameraClearFlags clear = cam.clearFlags;
+        Color background = cam.backgroundColor;
+        bool msaa = cam.allowMSAA;
+        bool hdr = cam.allowHDR;
+        // ★重ねる線とグリッドは、描いた絵の深さで隠れる所を決める。MSAA・HDR のときカメラは別の
+        //   描き先に描いて色だけを写すので、深さが残らず、線が1本も出なかった。その間だけ切る
+        if (shadedWire || grid)
+        {
+            cam.allowMSAA = false;
+            cam.allowHDR = false;
+        }
+        if (noSkybox)
+        {
+            // Unity の Scene ビューで空を切ったときの色
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.192f, 0.192f, 0.192f, 1f);
+        }
         try
         {
             cam.targetTexture = previewRt;
-            cam.Render();
+            if (wire)
+            {
+                // ワイヤーフレーム: 空（か地の色）だけ描いて、形は線で描く
+                int mask = cam.cullingMask;
+                cam.cullingMask = 0;
+                cam.Render();
+                cam.cullingMask = mask;
+            }
+            else cam.Render();
             cam.targetTexture = null;
         }
         finally
         {
+            cam.clearFlags = clear;
+            cam.backgroundColor = background;
+            cam.allowMSAA = msaa;
+            cam.allowHDR = hdr;
             foreach (Renderer r in turnedOff) if (r != null) r.forceRenderingOff = false;
         }
+        if (wire || shadedWire) DrawWireframe(cam, previewRt, hidden, wire);
+        if (grid) DrawGrid(cam, previewRt, pose);
         if (outline != null && outline.Count > 0) DrawSelectionOutline(cam, previewRt, outline);
         return previewRt;
     }

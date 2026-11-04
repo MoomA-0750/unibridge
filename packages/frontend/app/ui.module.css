@@ -6968,3 +6968,39 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border-radius: 2px;
 }
+
+/* Scene の「表示」のメニュー（道具の右に浮かべる） */
+.sceneViewMenuHost {
+  position: relative;
+  pointer-events: auto;
+}
+
+.sceneViewMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  font-size: var(--ui-font);
+}
+
+.sceneViewGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sceneViewNumber {
+  display: grid;
+  grid-template-columns: 1fr 80px;
+  align-items: center;
+  gap: 8px;
+}

@@ -71,6 +71,8 @@ export type ScreenshotJobData = {
   /** 撮る大きさ（省略時は 1280x720。Scene パネルは枠の大きさを渡す） */
   width?: number;
   height?: number;
+  /** Scene の表示（描き方・グリッド・空。preview の sceneViewFlags と同じ形） */
+  view?: string;
 };
 
 /**

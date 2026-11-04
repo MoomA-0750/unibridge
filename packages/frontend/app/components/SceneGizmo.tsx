@@ -31,6 +31,7 @@ import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
+import { snapTo, type SceneViewOptions } from "@/lib/sceneView";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -58,6 +59,8 @@ type Drag = {
   startY: number;
   curX: number;
   curY: number;
+  /** Ctrl（⌘）を押している（スナップがオフでも刻みに合わせる。Unity と同じ） */
+  ctrl: boolean;
 };
 
 export function SceneGizmo({
@@ -65,7 +68,10 @@ export function SceneGizmo({
   width,
   height,
   tool,
+  snap,
 }: {
+  /** スナップ（Scene の「表示」）。無ければ丸めない */
+  snap?: SceneViewOptions;
   pose: PreviewPose | null;
   /** 重ねる絵の画面上の大きさ */
   width: number;
@@ -95,7 +101,7 @@ export function SceneGizmo({
       if (!r) return;
       const cur = dragRef.current;
       if (!cur) return;
-      const next = { ...cur, curX: e.clientX - r.left, curY: e.clientY - r.top };
+      const next = { ...cur, curX: e.clientX - r.left, curY: e.clientY - r.top, ctrl: e.ctrlKey || e.metaKey };
       dragRef.current = next;
       setDrag(next);
     };
@@ -151,9 +157,10 @@ export function SceneGizmo({
   const result = (d: Drag): Result => {
     const dx = d.curX - d.startX;
     const dy = d.curY - d.startY;
+    const snapping = !!snap && (snap.snap || d.ctrl);
     if (d.kind === "move") {
       const dir = AXES[d.axisIndex].axis;
-      const tw = alongAxis(dir, dx, dy);
+      const tw = snapping ? snapTo(alongAxis(dir, dx, dy), snap!.snapMove) : alongAxis(dir, dx, dy);
       const worldPos = add(world.self.position, scale(dir, tw));
       // 親から見た値に直す（親の回転を戻し、親の拡大率で割る）
       const deltaLocal = rotate(quatInv(world.parent.rotation), scale(dir, tw));
@@ -179,7 +186,7 @@ export function SceneGizmo({
       deg = ((deg + 540) % 360) - 180;
       // 軸がカメラの方を向いているかで回る向きが逆になる
       const sign = viewDepthOf(cam, localAxisWorld(d.axisIndex)) > 0 ? 1 : -1;
-      const angle = -deg * sign;
+      const angle = snapping ? snapTo(-deg * sign, snap!.snapRotate) : -deg * sign;
       const newLocal = quatMul(localRot, quatAxisAngle(AXES[d.axisIndex].axis, angle));
       return {
         position: world.self.position,
@@ -192,11 +199,13 @@ export function SceneGizmo({
     // 拡大: 軸に沿って（1軸）、または中心の箱で全体を
     let factor: Vec3 = [1, 1, 1];
     if (d.kind === "scaleAll") {
-      const f = Math.max(0.01, 1 + (dx - dy) / 150);
+      let f = Math.max(0.01, 1 + (dx - dy) / 150);
+      if (snapping) f = Math.max(snap!.snapScale, snapTo(f, snap!.snapScale));
       factor = [f, f, f];
     } else {
       const tw = alongAxis(localAxisWorld(d.axisIndex), dx, dy);
-      const f = Math.max(0.01, 1 + tw / L);
+      let f = Math.max(0.01, 1 + tw / L);
+      if (snapping) f = Math.max(snap!.snapScale, snapTo(f, snap!.snapScale));
       factor = [1, 1, 1];
       factor[d.axisIndex] = f;
     }
@@ -235,7 +244,7 @@ export function SceneGizmo({
     }
     setError(null);
     const p = svgPoint(e);
-    const first: Drag = { kind, axisIndex, startX: p.x, startY: p.y, curX: p.x, curY: p.y };
+    const first: Drag = { kind, axisIndex, startX: p.x, startY: p.y, curX: p.x, curY: p.y, ctrl: e.ctrlKey || e.metaKey };
     dragRef.current = first;
     finishRef.current = commit;
     setDrag(first);

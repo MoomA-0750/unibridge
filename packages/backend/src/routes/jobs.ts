@@ -207,6 +207,7 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     // 撮る大きさ（省略時は 1280x720。Scene パネルは枠の大きさを渡す）
     width: z.number().int().min(64).max(1920).optional(),
     height: z.number().int().min(64).max(1920).optional(),
+    view: z.string().max(100).optional(),
   }),
   z.object({ name: z.literal("fbx-import"), fbxPath: z.string().min(1) }),
   z.object({ name: z.literal("scene-build"), scenePath: z.string().min(1) }),
