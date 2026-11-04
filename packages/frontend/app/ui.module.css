@@ -5414,25 +5414,7 @@
 }
 
 
-/* アセットを運んでいる間、落とせる所を光らせる（lib/asset-drag.ts が付ける印） */
-:global([data-asset-over]) {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-/* Hierarchy の行を運んでいる間、行の上・下の端では「前へ・後ろへ」を線で示す（真ん中は子へ＝枠） */
-:global([data-asset-over][data-asset-zone="before"]),
-:global([data-asset-over][data-asset-zone="after"]) {
-  outline: none;
-  background-color: transparent;
-}
-:global([data-asset-over][data-asset-zone="before"]) {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-:global([data-asset-over][data-asset-zone="after"]) {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
+/* 運んでいる間に落とせる所を光らせる規則は globals.css にある（CSS Modules では :global だけの規則を書けない） */
 
 /* ---------------------------------------------------------------------------
    知らせ（Toaster）。画面の下の真ん中に重ねて出す

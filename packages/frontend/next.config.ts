@@ -10,6 +10,12 @@ const backendOrigin =
 
 const nextConfig: NextConfig = {
   /**
+   * 本番のビルドの置き場。tofu では2つの置き場を交互に使い、今動いている画面とは別の所に
+   * ビルドしてから入れ替える（scripts/prod/front.ps1）。ビルドの間も画面が止まらず、
+   * ビルドに失敗しても前の画面が動き続ける。指定が無ければ Next の既定（.next）
+   */
+  distDir: process.env.UNIBRIDGE_NEXT_DIST_DIR || ".next",
+  /**
    * `/api/*` をbackendへリライトして中継する。
    *
    * こうする理由:

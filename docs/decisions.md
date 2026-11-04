@@ -961,3 +961,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 直し方（本人と決めた形）: 一覧の各行に revertable（いちばん外の根の記録か）と holderPrefabPath（内側なら記録がある Prefab のファイル）を付ける。同じ実体（assetId）の行は戻せる方だけを残す。戻せない行には「その Prefab を開いて戻す」を出す。Unity 側でも、いちばん外の根でない行を戻そうとしたら断る。
 - 手元で入れ子の Prefab を仮に作って確かめた。外側の Prefab のファイルの中で消したものは、シーンのどの根の一覧にも出ない（Unity はシーンからは見せない）。その Prefab を開けば戻せる行として出る。
 - すでに Chocolat-base に足されてしまった MeshSettings は消していない（本人のシーンのため。必要なら Inspector から外す）。
+
+## 2026-11-05 tofu の画面を本番のビルドに替える準備
+
+- 起動は scripts/prod/start.ps1（backend は今までどおり tsx watch、画面は front.ps1）。front.ps1 は、今動いていない方の置き場（.next-prod-a / .next-prod-b。next.config の distDir を UNIBRIDGE_NEXT_DIST_DIR で変える）にビルドしてから、今の画面を止めて新しい方で next start する。ビルドの間も画面は止まらず、ビルドに失敗しても前の画面が動き続ける。反映の手順は「pull → backend の index.ts の時刻を更新 → front.ps1」になる。
+- 本番ビルドで、ui.module.css の `:global([data-asset-over])` だけの規則が誤りになった（CSS Modules はローカルなクラスを含まない規則を書けない。開発モードでは見逃されていた）。globals.css へ移した。
+- Turbopack の本番ビルドは、手元（gco）では CPU を使わずに待ち続けて終わらなかった（CSS を直したあとも）。webpack なら 30 秒ほどで通るので、本番ビルドは `next build --webpack` にした。開発モード（next dev）は Turbopack のまま。
+- tsconfig の include と eslint の除外に .next-prod-a・.next-prod-b を書いておいた。書いていないと、ビルドが tsconfig を書き換えて tofu の作業ツリーに差分が出る。

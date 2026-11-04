@@ -664,3 +664,23 @@ code {
   opacity: 0.5;
   cursor: default;
 }
+
+/* アセットを運んでいる間、落とせる所を光らせる（lib/asset-drag.ts が付ける印） */
+[data-asset-over] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* Hierarchy の行を運んでいる間、行の上・下の端では「前へ・後ろへ」を線で示す（真ん中は子へ＝枠） */
+[data-asset-over][data-asset-zone="before"],
+[data-asset-over][data-asset-zone="after"] {
+  outline: none;
+  background-color: transparent;
+}
+[data-asset-over][data-asset-zone="before"] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+[data-asset-over][data-asset-zone="after"] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}

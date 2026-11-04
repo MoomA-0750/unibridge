@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .next/
+.next-prod-a/
+.next-prod-b/
 .env
 .env.local
 *.log
