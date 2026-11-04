@@ -69,7 +69,9 @@ export type HistoryJobName =
   /** シーンの値（ふだんの顔）か .anim の値（表情）を変える。控えるのはシーンか .anim */
   | "values-edit"
   /** Animation パネルでキーを打つ・動かす・消す。控えるのは .anim */
-  | "anim-edit";
+  | "anim-edit"
+  /** Animator パネルでステート・遷移・パラメーターを変える。控えるのは .controller */
+  | "animator-edit";
 
 export type HistoryDetail =
   | { kind: "undo-op"; action: string }
@@ -92,6 +94,7 @@ export type HistoryDetail =
       truncated: boolean;
     }
   | { kind: "anim-edit"; clipPath: string; count: number; ops: string[] }
+  | { kind: "animator-edit"; controllerPath: string; count: number; ops: string[] }
   | { kind: "delete-gameobject"; targetId: string }
   | {
       /** 隠していたGameObjectを1件だけ戻した（削除の取り消しではない） */
@@ -162,7 +165,7 @@ export type HistoryEntry = {
   job: HistoryJobName;
   /** プロジェクト相対パス。null = 対象ファイルを特定できなかった */
   assetPath: string | null;
-  assetKind: "scene" | "prefab" | "clip" | null;
+  assetKind: "scene" | "prefab" | "clip" | "controller" | null;
   /** ジョブのデータ由来の事実（backendが知っていること） */
   detail: HistoryDetail;
   /**
@@ -312,6 +315,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
       return data.kind === "clip" ? (data.clipPath ?? null) : (data.scenePath ?? null);
     case "anim-edit":
       return data.clipPath;
+    case "animator-edit":
+      return data.controllerPath;
     default:
       return null;
   }
@@ -319,6 +324,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
 
 function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail | null {
   switch (data.name) {
+    case "animator-edit":
+      return { kind: "animator-edit", controllerPath: data.controllerPath, count: data.ops.length, ops: data.ops.slice(0, MAX_STORED_EDITS).map((o) => o.op) };
     case "anim-edit":
       return { kind: "anim-edit", clipPath: data.clipPath, count: data.ops.length, ops: data.ops.slice(0, MAX_STORED_EDITS).map((o) => o.op) };
     case "values-edit":
@@ -455,7 +462,8 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "scene-save" ||
     name === "undo-op" ||
     name === "values-edit" ||
-    name === "anim-edit"
+    name === "anim-edit" ||
+    name === "animator-edit"
   );
 }
 
@@ -508,7 +516,15 @@ export function beginHistoryEntry(
     at: at.toISOString(),
     job: data.name,
     assetPath,
-    assetKind: assetPath ? (assetPath.endsWith(".prefab") ? "prefab" : assetPath.endsWith(".anim") ? "clip" : "scene") : null,
+    assetKind: assetPath
+      ? assetPath.endsWith(".prefab")
+        ? "prefab"
+        : assetPath.endsWith(".anim")
+          ? "clip"
+          : assetPath.endsWith(".controller")
+            ? "controller"
+            : "scene"
+      : null,
     detail,
     label: resolveLabel(data),
     snapshot: null,

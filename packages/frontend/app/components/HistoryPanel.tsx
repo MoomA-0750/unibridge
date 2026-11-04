@@ -60,6 +60,8 @@ function describeDetail(detail: HistoryDetail, t: T, locale: Locale): string {
       return detail.target === "clip"
         ? t("history.detail.values-edit-clip", { count: detail.count, clip: (detail.clipPath ?? "").split("/").pop() ?? "" })
         : t("history.detail.values-edit-scene", { count: detail.count });
+    case "animator-edit":
+      return t("history.detail.animator-edit", { count: detail.count, controller: detail.controllerPath.split("/").pop() ?? "" });
     case "anim-edit":
       return t("history.detail.anim-edit", { count: detail.count, clip: detail.clipPath.split("/").pop() ?? "" });
     case "add-prefab":

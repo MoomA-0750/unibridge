@@ -291,6 +291,46 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     label: historyLabel,
   }),
   z.object({
+    name: z.literal("animator-edit"),
+    controllerPath: z.string().regex(/^Assets\/.+\.controller$/).refine((p) => !p.split("/").includes("..")),
+    ops: z
+      .array(
+        z.object({
+          op: z.enum([
+            "add-param", "remove-param", "set-param-default",
+            "add-state", "delete-state", "rename-state", "set-motion", "set-speed", "set-write-defaults",
+            "set-default-state", "move-state",
+            "add-transition", "delete-transition", "set-transition",
+          ]),
+          paramName: z.string().max(200).optional(),
+          paramType: z.enum(["Float", "Int", "Bool", "Trigger"]).optional(),
+          value: z.number().finite().optional(),
+          flag: z.boolean().optional(),
+          machineId: z.string().max(40).optional(),
+          stateId: z.string().max(40).optional(),
+          name: z.string().max(200).optional(),
+          x: z.number().finite().optional(),
+          y: z.number().finite().optional(),
+          motionPath: z.string().max(1000).refine((p) => p === "" || (/^Assets\//.test(p) && !p.split("/").includes(".."))).optional(),
+          fromKind: z.enum(["state", "any", "entry"]).optional(),
+          fromId: z.string().max(40).optional(),
+          index: z.number().int().min(0).optional(),
+          toKind: z.enum(["state", "exit"]).optional(),
+          toId: z.string().max(40).optional(),
+          hasExitTime: z.boolean().optional(),
+          exitTime: z.number().finite().optional(),
+          duration: z.number().finite().min(0).optional(),
+          conditions: z
+            .array(z.object({ parameter: z.string().max(200), mode: z.string().max(20), threshold: z.number().finite() }))
+            .max(50)
+            .optional(),
+        }),
+      )
+      .min(1)
+      .max(200),
+    label: historyLabel,
+  }),
+  z.object({
     name: z.literal("anim-edit"),
     clipPath: z.string().regex(/^Assets\/.+\.anim$/).refine((p) => !p.split("/").includes("..")),
     ops: z

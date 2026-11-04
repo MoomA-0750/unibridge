@@ -33,7 +33,8 @@ export type JobName =
   | "upload-list-avatars" // 自分が上げたアバターの一覧（SDK の Content Manager と同じ）
   | "history-revert"// 操作履歴の控えからファイルを書き戻す（T2）
   | "values-edit"    // シーンの値（ふだんの顔）か、アニメーション（.anim）の値（表情）を変える
-  | "anim-edit";     // Animation パネルでキーを打つ・動かす・消す（.anim を書き換える）
+  | "anim-edit"      // Animation パネルでキーを打つ・動かす・消す（.anim を書き換える）
+  | "animator-edit"; // Animator パネルでステート・遷移・パラメーターを変える（.controller を書き換える）
 
 /**
  * プレビューで動かした視点（軌道カメラ）。
@@ -226,6 +227,51 @@ export type AnimEditJobData = {
   name: "anim-edit";
   clipPath: string;
   ops: AnimEditOp[];
+  label?: string;
+};
+
+/** Animator パネルの1操作（UnibridgeAnimatorEdit.cs）。使わない欄は省く */
+export type AnimatorEditOp = {
+  op:
+    | "add-param"
+    | "remove-param"
+    | "set-param-default"
+    | "add-state"
+    | "delete-state"
+    | "rename-state"
+    | "set-motion"
+    | "set-speed"
+    | "set-write-defaults"
+    | "set-default-state"
+    | "move-state"
+    | "add-transition"
+    | "delete-transition"
+    | "set-transition";
+  paramName?: string;
+  paramType?: "Float" | "Int" | "Bool" | "Trigger";
+  value?: number;
+  flag?: boolean;
+  machineId?: string;
+  stateId?: string;
+  name?: string;
+  x?: number;
+  y?: number;
+  motionPath?: string;
+  fromKind?: "state" | "any" | "entry";
+  fromId?: string;
+  index?: number;
+  toKind?: "state" | "exit";
+  toId?: string;
+  hasExitTime?: boolean;
+  exitTime?: number;
+  duration?: number;
+  conditions?: { parameter: string; mode: string; threshold: number }[];
+};
+
+export type AnimatorEditJobData = {
+  name: "animator-edit";
+  controllerPath: string;
+  ops: AnimatorEditOp[];
   label?: string;
 };
 
@@ -782,4 +828,5 @@ export type AnyJobData =
   | UploadListAvatarsJobData
   | HistoryRevertJobData
   | ValuesEditJobData
-  | AnimEditJobData;
+  | AnimEditJobData
+  | AnimatorEditJobData;

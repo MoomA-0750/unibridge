@@ -1017,6 +1017,7 @@ export type HistoryDetail =
       truncated: boolean;
     }
   | { kind: "anim-edit"; clipPath: string; count: number; ops: string[] }
+  | { kind: "animator-edit"; controllerPath: string; count: number; ops: string[] }
   | { kind: "delete-gameobject"; targetId: string }
   | {
       /** 隠していたGameObjectを1件だけ戻した（ファイル単位の巻き戻しとは別物） */
@@ -1051,7 +1052,7 @@ export type HistoryEntry = {
   job: HistoryJobName;
   /** プロジェクト相対パス。null = 対象ファイルを特定できなかった */
   assetPath: string | null;
-  assetKind: "scene" | "prefab" | "clip" | null;
+  assetKind: "scene" | "prefab" | "clip" | "controller" | null;
   detail: HistoryDetail;
   /** 画面用の表示名（frontendが投入時に添えたもの）。無いこともある */
   label: string | null;

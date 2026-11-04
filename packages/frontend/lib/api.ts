@@ -1140,6 +1140,53 @@ export function submitAnimEdit(body: { clipPath: string; ops: AnimEditOp[]; labe
   return request<SubmitJobResponse>("/api/jobs", { method: "POST", body: JSON.stringify({ name: "anim-edit", ...body }) });
 }
 
+/** Animator パネルの1操作（backend の AnimatorEditOp と同じ） */
+export type AnimatorEditOp = {
+  op:
+    | "add-param"
+    | "remove-param"
+    | "set-param-default"
+    | "add-state"
+    | "delete-state"
+    | "rename-state"
+    | "set-motion"
+    | "set-speed"
+    | "set-write-defaults"
+    | "set-default-state"
+    | "move-state"
+    | "add-transition"
+    | "delete-transition"
+    | "set-transition";
+  paramName?: string;
+  paramType?: "Float" | "Int" | "Bool" | "Trigger";
+  value?: number;
+  flag?: boolean;
+  machineId?: string;
+  stateId?: string;
+  name?: string;
+  x?: number;
+  y?: number;
+  motionPath?: string;
+  fromKind?: "state" | "any" | "entry";
+  fromId?: string;
+  index?: number;
+  toKind?: "state" | "exit";
+  toId?: string;
+  hasExitTime?: boolean;
+  exitTime?: number;
+  duration?: number;
+  conditions?: { parameter: string; mode: string; threshold: number }[];
+};
+
+/** .controller を書き換える（仕事の列を通り、操作履歴に載る） */
+export function submitAnimatorEdit(body: {
+  controllerPath: string;
+  ops: AnimatorEditOp[];
+  label?: string;
+}): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", { method: "POST", body: JSON.stringify({ name: "animator-edit", ...body }) });
+}
+
 /** 値を変える（仕事の列を通り、操作履歴に載る） */
 export function submitValuesEdit(body: {
   kind: "scene" | "clip";

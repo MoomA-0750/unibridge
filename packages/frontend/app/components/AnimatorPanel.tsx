@@ -1,11 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { fetchAnimatorController } from "@/lib/api";
+import { fetchAnimatorController, submitAnimatorEdit, type AnimatorEditOp } from "@/lib/api";
+import { awaitJobDone } from "@/lib/jobs";
+import { useHistory } from "../context/HistoryContext";
+import { PopupMenu } from "./PopupMenu";
 import {
   requestOpenClip,
   type AnimLayer,
   type AnimMachine,
+  type AnimParam,
   type AnimState,
   type AnimTransition,
   type AnimatorDump,
@@ -25,7 +29,8 @@ import styles from "../ui.module.css";
 // Unity の窓を映すと、ステートの図は画面なしの Unity では描かれない。VRChat のアバターは
 // Avatar Descriptor の Base・Gesture・Action・FX などにコントローラーを持たせるので、
 // それも上の切り替えで選べるようにする。中身は /api/animation/controller で読み、図はここで描く。
-// 今は見るだけ（編集は Unity の窓で）
+// パラメーター・ステート・遷移を直せる（.controller を書き換え、操作履歴に載る）。ブレンドツリー・
+// レイヤー・ステートマシンの出入りの遷移は、まだ Unity の窓で直す
 // ---------------------------------------------------------------------------
 
 const STATE_W = 200;
@@ -189,6 +194,43 @@ export function AnimatorPanel() {
   const [machineId, setMachineId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<"layers" | "parameters">("layers");
+  const { bumpHistory } = useHistory();
+  const [busy, setBusy] = useState(false);
+  /** 遷移を作っている途中（元のステートか Any State。次に押した物が行き先） */
+  const [linkFrom, setLinkFrom] = useState<{ kind: "state" | "any"; id: string; name: string } | null>(null);
+  /** 図の空いた所の右クリック（ステートを足す）。gx・gy は図の座標 */
+  const [bgMenu, setBgMenu] = useState<{ x: number; y: number; gx: number; gy: number } | null>(null);
+  const [newParam, setNewParam] = useState<{ name: string; type: "Float" | "Int" | "Bool" | "Trigger" }>({ name: "", type: "Bool" });
+
+  /** .controller を書き換えて読み直す */
+  const edit = async (ops: AnimatorEditOp[], label: string): Promise<boolean> => {
+    const controllerPath = dump?.controllerPath;
+    if (!controllerPath || busy) return false;
+    setBusy(true);
+    setError(null);
+    try {
+      const job = await submitAnimatorEdit({ controllerPath, ops, label });
+      await awaitJobDone(job.id, "animator.edit_failed");
+      bumpHistory();
+      setReload((r) => r + 1);
+      return true;
+    } catch (e) {
+      setError(e);
+      setReload((r) => r + 1);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!linkFrom) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLinkFrom(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [linkFrom]);
 
   // 対象が変わったら、選んでいたコントローラーとレイヤーを戻す
   useEffect(() => {
@@ -360,6 +402,41 @@ export function AnimatorPanel() {
               </ul>
             ) : (
               <ul className={styles.animList}>
+                <li className={styles.animParamAdd}>
+                  <select
+                    className={styles.field}
+                    aria-label="type"
+                    value={newParam.type}
+                    onChange={(e) => setNewParam((p) => ({ ...p, type: e.target.value as typeof p.type }))}
+                  >
+                    {(["Float", "Int", "Bool", "Trigger"] as const).map((x) => (
+                      <option key={x} value={x}>
+                        {x}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className={styles.field}
+                    placeholder={t("animator.param_name")}
+                    value={newParam.name}
+                    onChange={(e) => setNewParam((p) => ({ ...p, name: e.target.value }))}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  />
+                  <button
+                    type="button"
+                    className={styles.animIconButton}
+                    disabled={busy || !newParam.name.trim() || !dump.controllerPath}
+                    title={t("animator.add_param")}
+                    aria-label={t("animator.add_param")}
+                    onClick={async () => {
+                      const name = newParam.name.trim();
+                      if (await edit([{ op: "add-param", paramName: name, paramType: newParam.type }], t("animator.label.add_param", { name })))
+                        setNewParam((p) => ({ ...p, name: "" }));
+                    }}
+                  >
+                    <Icon name="plus" size={14} />
+                  </button>
+                </li>
                 {(dump.parameters ?? []).length === 0 && <li className={styles.animEmptySmall}>{t("animator.no_parameters")}</li>}
                 {(dump.parameters ?? []).map((p) => (
                   <li key={p.name} className={styles.animParam}>
@@ -367,13 +444,55 @@ export function AnimatorPanel() {
                     <span className={styles.animListName}>{p.name}</span>
                     <span className={styles.animParamValue}>
                       {p.type === "Bool" || p.type === "Trigger" ? (
-                        <input type="checkbox" checked={p.defaultBool} readOnly disabled aria-label={p.name} />
-                      ) : p.type === "Int" ? (
-                        p.defaultInt
+                        <input
+                          type="checkbox"
+                          checked={p.defaultBool}
+                          disabled={busy || p.type === "Trigger"}
+                          aria-label={p.name}
+                          onChange={(e) =>
+                            void edit(
+                              [{ op: "set-param-default", paramName: p.name, value: e.target.checked ? 1 : 0 }],
+                              t("animator.label.param_default", { name: p.name }),
+                            )
+                          }
+                        />
                       ) : (
-                        Number(p.defaultFloat.toFixed(3))
+                        <input
+                          key={`${p.name}:${p.defaultInt}:${p.defaultFloat}`}
+                          type="number"
+                          className={`${styles.field} ${styles.animParamNumber}`}
+                          defaultValue={p.type === "Int" ? p.defaultInt : Number(p.defaultFloat.toFixed(3))}
+                          step={p.type === "Int" ? 1 : "any"}
+                          disabled={busy}
+                          aria-label={p.name}
+                          onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                          }}
+                          onBlur={(e) => {
+                            const n = Number(e.target.value);
+                            const now = p.type === "Int" ? p.defaultInt : Number(p.defaultFloat.toFixed(3));
+                            if (e.target.value.trim() === "" || !Number.isFinite(n) || n === now) return;
+                            void edit(
+                              [{ op: "set-param-default", paramName: p.name, value: p.type === "Int" ? Math.round(n) : n }],
+                              t("animator.label.param_default", { name: p.name }),
+                            );
+                          }}
+                        />
                       )}
                     </span>
+                    <button
+                      type="button"
+                      className={styles.animParamRemove}
+                      disabled={busy}
+                      title={t("animator.remove_param", { name: p.name })}
+                      aria-label={t("animator.remove_param", { name: p.name })}
+                      onClick={() =>
+                        void edit([{ op: "remove-param", paramName: p.name }], t("animator.label.remove_param", { name: p.name }))
+                      }
+                    >
+                      <Icon name="close" size={11} />
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -399,25 +518,118 @@ export function AnimatorPanel() {
                 nodes={graph.nodes}
                 edges={graph.edges}
                 selected={selected}
-                onSelect={setSelected}
+                linking={!!linkFrom}
+                onSelect={(k) => {
+                  // 遷移を作っている途中なら、押した物が行き先
+                  if (linkFrom && k && machine) {
+                    const n = graph.nodes.find((x) => x.key === k);
+                    if (n && (n.kind === "state" || n.kind === "exit")) {
+                      const from = linkFrom;
+                      setLinkFrom(null);
+                      void edit(
+                        [
+                          {
+                            op: "add-transition",
+                            fromKind: from.kind,
+                            fromId: from.id,
+                            toKind: n.kind === "exit" ? "exit" : "state",
+                            toId: n.kind === "exit" ? "" : n.id,
+                          },
+                        ],
+                        t("animator.label.add_transition", { from: from.name, to: n.name }),
+                      );
+                      return;
+                    }
+                  }
+                  setSelected(k);
+                }}
                 onEnter={(n) => {
                   if (n.kind === "machine") enter(n.id);
                   else if (n.kind === "parent" && n.id) enter(n.id);
                 }}
+                onMoveNode={(n, x, y) => {
+                  if (n.kind !== "state" || !machine) return;
+                  void edit(
+                    [{ op: "move-state", machineId: machine.id, stateId: n.id, x, y }],
+                    t("animator.label.move_state", { name: n.name }),
+                  );
+                }}
+                onBackgroundMenu={(x, y, gx, gy) => setBgMenu({ x, y, gx, gy })}
               />
+            )}
+            {linkFrom && <p className={styles.animLinkNote}>{t("animator.pick_destination")}</p>}
+            {!linkFrom && !selected && dump.controllerPath && <p className={styles.animEmptySmall}>{t("animator.edit_hint")}</p>}
+            {bgMenu && machine && (
+              <PopupMenu
+                x={bgMenu.x}
+                y={bgMenu.y}
+                onClose={() => setBgMenu(null)}
+                items={[
+                  {
+                    key: "add-state",
+                    label: t("animator.add_state"),
+                    onSelect: () =>
+                      void edit(
+                        [{ op: "add-state", machineId: machine.id, name: t("animator.new_state"), x: Math.round(bgMenu.gx), y: Math.round(bgMenu.gy) }],
+                        t("animator.label.add_state"),
+                      ),
+                  },
+                ]}
+              />
+            )}
+            {selectedNodeData?.kind === "any" && machine && !linkFrom && (
+              <div className={styles.animDetail}>
+                <button
+                  type="button"
+                  className={styles.inspectorMinorButton}
+                  disabled={busy}
+                  onClick={() => setLinkFrom({ kind: "any", id: machine.id, name: "Any State" })}
+                >
+                  {t("animator.make_transition")}
+                </button>
+              </div>
             )}
             {(selectedNodeData?.state || selectedEdge) && (
               <div className={styles.animDetail}>
-                {selectedNodeData?.state && (
+                {selectedNodeData?.state && machine && (
                   <StateDetail
+                    key={`${selectedNodeData.state.id}:${selectedNodeData.state.name}:${selectedNodeData.state.motionPath}:${selectedNodeData.state.speed}`}
                     state={selectedNodeData.state}
+                    clips={dump.clips ?? []}
+                    busy={busy}
                     onOpenClip={(path) => {
                       requestOpenClip(path);
                       panelHost?.showPanel("animation");
                     }}
+                    onEdit={(ops) => void edit(ops, t("animator.label.state", { name: selectedNodeData.state!.name }))}
+                    onDefault={() =>
+                      void edit(
+                        [{ op: "set-default-state", machineId: machine.id, stateId: selectedNodeData.state!.id }],
+                        t("animator.label.default_state", { name: selectedNodeData.state!.name }),
+                      )
+                    }
+                    onLink={() => setLinkFrom({ kind: "state", id: selectedNodeData.state!.id, name: selectedNodeData.state!.name })}
+                    onDelete={async () => {
+                      if (
+                        await edit(
+                          [{ op: "delete-state", machineId: machine.id, stateId: selectedNodeData.state!.id }],
+                          t("animator.label.delete_state", { name: selectedNodeData.state!.name }),
+                        )
+                      )
+                        setSelected(null);
+                    }}
                   />
                 )}
-                {selectedEdge && <EdgeDetail edge={selectedEdge} nodes={graph?.nodes ?? []} />}
+                {selectedEdge && machine && (
+                  <EdgeDetail
+                    edge={selectedEdge}
+                    nodes={graph?.nodes ?? []}
+                    machine={machine}
+                    parameters={dump.parameters ?? []}
+                    busy={busy}
+                    onEdit={(ops, label) => void edit(ops, label)}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -427,32 +639,99 @@ export function AnimatorPanel() {
   );
 }
 
-function StateDetail({ state, onOpenClip }: { state: AnimState; onOpenClip: (path: string) => void }) {
+function StateDetail({
+  state,
+  clips,
+  busy,
+  onOpenClip,
+  onEdit,
+  onDefault,
+  onLink,
+  onDelete,
+}: {
+  state: AnimState;
+  clips: { name: string; assetPath: string }[];
+  busy: boolean;
+  onOpenClip: (path: string) => void;
+  onEdit: (ops: AnimatorEditOp[]) => void;
+  onDefault: () => void;
+  onLink: () => void;
+  onDelete: () => void;
+}) {
   const t = useT();
+  const blend = state.motionKind === "BlendTree";
+  // モーションの候補: コントローラーの中のクリップ（今のものが無ければ足す）
+  const options = clips.some((c) => c.assetPath === state.motionPath) || !state.motionPath
+    ? clips
+    : [{ name: state.motion, assetPath: state.motionPath }, ...clips];
   return (
     <div>
       <p className={styles.animDetailTitle}>
-        {state.name}
+        <input
+          className={`${styles.field} ${styles.animNameInput}`}
+          defaultValue={state.name}
+          aria-label={t("animator.rename")}
+          disabled={busy}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v && v !== state.name) onEdit([{ op: "rename-state", stateId: state.id, name: v }]);
+            else e.target.value = state.name;
+          }}
+        />
         {state.isDefault && <span className={styles.animBadge}>{t("animator.default_state")}</span>}
       </p>
       <dl className={styles.animDl}>
         <dt>{t("animator.motion")}</dt>
         <dd>
-          {state.motion ? (
-            state.motionKind === "AnimationClip" && state.motionPath ? (
-              <button type="button" className={styles.animLink} onClick={() => onOpenClip(state.motionPath)}>
-                {state.motion}
-              </button>
-            ) : (
-              `${state.motion}${state.motionKind === "BlendTree" ? " (Blend Tree)" : ""}`
-            )
+          {blend ? (
+            `${state.motion} (Blend Tree)`
           ) : (
-            <span className={styles.muted}>None</span>
+            <span className={styles.animInline}>
+              <select
+                className={styles.field}
+                value={state.motionPath ?? ""}
+                disabled={busy}
+                aria-label={t("animator.motion")}
+                onChange={(e) => onEdit([{ op: "set-motion", stateId: state.id, motionPath: e.target.value }])}
+              >
+                <option value="">{t("animator.none_motion")}</option>
+                {options.map((c) => (
+                  <option key={c.assetPath + c.name} value={c.assetPath}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              {state.motionKind === "AnimationClip" && state.motionPath && (
+                <button type="button" className={styles.animLink} onClick={() => onOpenClip(state.motionPath)}>
+                  {t("animator.open_clip")}
+                </button>
+              )}
+            </span>
           )}
         </dd>
         <dt>{t("animator.speed")}</dt>
         <dd>
-          {state.speed}
+          <input
+            type="number"
+            className={`${styles.field} ${styles.animParamNumber}`}
+            defaultValue={state.speed}
+            step="any"
+            disabled={busy}
+            aria-label={t("animator.speed")}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+            onBlur={(e) => {
+              const n = Number(e.target.value);
+              if (e.target.value.trim() !== "" && Number.isFinite(n) && n !== state.speed)
+                onEdit([{ op: "set-speed", stateId: state.id, value: n }]);
+            }}
+          />
           {state.speedParameter ? ` × ${state.speedParameter}` : ""}
         </dd>
         {state.tag && (
@@ -462,7 +741,15 @@ function StateDetail({ state, onOpenClip }: { state: AnimState; onOpenClip: (pat
           </>
         )}
         <dt>Write Defaults</dt>
-        <dd>{state.writeDefaults ? "On" : "Off"}</dd>
+        <dd>
+          <input
+            type="checkbox"
+            checked={state.writeDefaults}
+            disabled={busy}
+            aria-label="Write Defaults"
+            onChange={(e) => onEdit([{ op: "set-write-defaults", stateId: state.id, flag: e.target.checked }])}
+          />
+        </dd>
         {state.behaviours.length > 0 && (
           <>
             <dt>{t("animator.behaviours")}</dt>
@@ -470,6 +757,19 @@ function StateDetail({ state, onOpenClip }: { state: AnimState; onOpenClip: (pat
           </>
         )}
       </dl>
+      <div className={styles.animDetailButtons}>
+        {!state.isDefault && (
+          <button type="button" className={styles.inspectorMinorButton} disabled={busy} onClick={onDefault}>
+            {t("animator.set_default")}
+          </button>
+        )}
+        <button type="button" className={styles.inspectorMinorButton} disabled={busy} onClick={onLink}>
+          {t("animator.make_transition")}
+        </button>
+        <button type="button" className={styles.inspectorMinorButton} disabled={busy} onClick={onDelete}>
+          {t("animator.delete_state")}
+        </button>
+      </div>
       {state.transitions.length > 0 && (
         <>
           <p className={styles.animDetailSub}>{t("animator.transitions")}</p>
@@ -505,10 +805,45 @@ function TransitionLine({ tr, from }: { tr: AnimTransition; from: string }) {
   );
 }
 
-function EdgeDetail({ edge, nodes }: { edge: Edge; nodes: Node[] }) {
+/** 条件の選び方（パラメーターの型で変わる。Unity と同じ） */
+function modesFor(type: string | undefined): string[] {
+  if (type === "Bool") return ["If", "IfNot"];
+  if (type === "Trigger") return ["If"];
+  if (type === "Int") return ["Greater", "Less", "Equals", "NotEqual"];
+  return ["Greater", "Less"];
+}
+
+function EdgeDetail({
+  edge,
+  nodes,
+  machine,
+  parameters,
+  busy,
+  onEdit,
+}: {
+  edge: Edge;
+  nodes: Node[];
+  machine: AnimMachine;
+  parameters: AnimParam[];
+  busy: boolean;
+  onEdit: (ops: AnimatorEditOp[], label: string) => void;
+}) {
   const t = useT();
-  const from = nodes.find((n) => n.key === edge.from)?.name ?? "";
+  const fromNode = nodes.find((n) => n.key === edge.from);
+  const from = fromNode?.name ?? "";
   const to = nodes.find((n) => n.key === edge.to)?.name ?? "";
+  /** 直せる遷移の、元の種類・id・番号（ステートと Any State から出るものだけ） */
+  const sourceOf = (tr: AnimTransition): { fromKind: "state" | "any"; fromId: string; index: number } | null => {
+    if (fromNode?.kind === "state" && fromNode.state) {
+      const index = fromNode.state.transitions.indexOf(tr);
+      return index >= 0 ? { fromKind: "state", fromId: fromNode.id, index } : null;
+    }
+    if (fromNode?.kind === "any") {
+      const index = machine.anyTransitions.indexOf(tr);
+      return index >= 0 ? { fromKind: "any", fromId: machine.id, index } : null;
+    }
+    return null;
+  };
   return (
     <div>
       <p className={styles.animDetailTitle}>
@@ -518,13 +853,185 @@ function EdgeDetail({ edge, nodes }: { edge: Edge; nodes: Node[] }) {
         <p className={styles.muted}>{t("animator.default_transition")}</p>
       ) : (
         <ul className={styles.animTransList}>
-          {edge.transitions.map((tr, i) => (
-            <li key={i}>
-              <TransitionLine tr={tr} from={from} />
-            </li>
-          ))}
+          {edge.transitions.map((tr, i) => {
+            const src = sourceOf(tr);
+            return (
+              <li key={i}>
+                {src ? (
+                  <TransitionEditor
+                    key={JSON.stringify(tr)}
+                    tr={tr}
+                    parameters={parameters}
+                    busy={busy}
+                    onApply={(v) =>
+                      onEdit([{ op: "set-transition", ...src, ...v }], t("animator.label.transition", { from, to }))
+                    }
+                    onDelete={() =>
+                      onEdit([{ op: "delete-transition", ...src }], t("animator.label.delete_transition", { from, to }))
+                    }
+                  />
+                ) : (
+                  <>
+                    <TransitionLine tr={tr} from={from} />
+                    <p className={styles.animEmptySmall}>{t("animator.not_editable")}</p>
+                  </>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** 遷移1本を直す（条件・Exit Time・Duration。「反映」でまとめて書く） */
+function TransitionEditor({
+  tr,
+  parameters,
+  busy,
+  onApply,
+  onDelete,
+}: {
+  tr: AnimTransition;
+  parameters: AnimParam[];
+  busy: boolean;
+  onApply: (v: {
+    hasExitTime: boolean;
+    exitTime: number;
+    duration: number;
+    conditions: { parameter: string; mode: string; threshold: number }[];
+  }) => void;
+  onDelete: () => void;
+}) {
+  const t = useT();
+  const [hasExitTime, setHasExitTime] = useState(tr.hasExitTime);
+  const [exitTime, setExitTime] = useState(String(Number(tr.exitTime.toFixed(3))));
+  const [duration, setDuration] = useState(String(Number(tr.duration.toFixed(3))));
+  const [conds, setConds] = useState(tr.conditions.map((c) => ({ ...c, threshold: String(c.threshold) })));
+  const typeOf = (name: string) => parameters.find((p) => p.name === name)?.type;
+  const num = (v: string, d: number) => (Number.isFinite(Number(v)) && v.trim() !== "" ? Number(v) : d);
+  return (
+    <div className={styles.animTransEdit}>
+      <label className={styles.animInline}>
+        <input type="checkbox" checked={hasExitTime} disabled={busy} onChange={(e) => setHasExitTime(e.target.checked)} />
+        {t("animator.has_exit_time")}
+      </label>
+      <label className={styles.animInline}>
+        {t("animator.exit_time_label")}
+        <input
+          type="number"
+          step="any"
+          className={`${styles.field} ${styles.animParamNumber}`}
+          value={exitTime}
+          disabled={busy || !hasExitTime}
+          onChange={(e) => setExitTime(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+        />
+      </label>
+      <label className={styles.animInline}>
+        {t("animator.duration_label")}
+        <input
+          type="number"
+          step="any"
+          min={0}
+          className={`${styles.field} ${styles.animParamNumber}`}
+          value={duration}
+          disabled={busy}
+          onChange={(e) => setDuration(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+        />
+      </label>
+      <p className={styles.animDetailSub}>{t("animator.conditions")}</p>
+      {conds.map((c, i) => {
+        const type = typeOf(c.parameter);
+        const modes = modesFor(type);
+        return (
+          <div key={i} className={styles.animInline}>
+            <select
+              className={styles.field}
+              value={c.parameter}
+              disabled={busy}
+              aria-label={t("animator.parameters")}
+              onChange={(e) => {
+                const m = modesFor(typeOf(e.target.value));
+                setConds((list) => list.map((x, j) => (j === i ? { ...x, parameter: e.target.value, mode: m.includes(x.mode) ? x.mode : m[0] } : x)));
+              }}
+            >
+              {!parameters.some((p) => p.name === c.parameter) && <option value={c.parameter}>{c.parameter}</option>}
+              {parameters.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <select
+              className={styles.field}
+              value={c.mode}
+              disabled={busy}
+              aria-label="mode"
+              onChange={(e) => setConds((list) => list.map((x, j) => (j === i ? { ...x, mode: e.target.value } : x)))}
+            >
+              {(modes.includes(c.mode) ? modes : [c.mode, ...modes]).map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            {type !== "Bool" && type !== "Trigger" && (
+              <input
+                type="number"
+                step="any"
+                className={`${styles.field} ${styles.animParamNumber}`}
+                value={c.threshold}
+                disabled={busy}
+                onChange={(e) => setConds((list) => list.map((x, j) => (j === i ? { ...x, threshold: e.target.value } : x)))}
+                onKeyDown={(e) => e.stopPropagation()}
+              />
+            )}
+            <button
+              type="button"
+              className={styles.animParamRemove}
+              disabled={busy}
+              aria-label="remove"
+              onClick={() => setConds((list) => list.filter((_, j) => j !== i))}
+            >
+              <Icon name="close" size={11} />
+            </button>
+          </div>
+        );
+      })}
+      <div className={styles.animDetailButtons}>
+        <button
+          type="button"
+          className={styles.inspectorMinorButton}
+          disabled={busy || parameters.length === 0}
+          onClick={() => {
+            const p = parameters[0];
+            setConds((list) => [...list, { parameter: p.name, mode: modesFor(p.type)[0], threshold: "0" }]);
+          }}
+        >
+          {t("animator.add_condition")}
+        </button>
+        <button
+          type="button"
+          className={styles.uploadButton}
+          disabled={busy}
+          onClick={() =>
+            onApply({
+              hasExitTime,
+              exitTime: num(exitTime, tr.exitTime),
+              duration: Math.max(0, num(duration, tr.duration)),
+              conditions: conds.map((c) => ({ parameter: c.parameter, mode: c.mode, threshold: num(c.threshold, 0) })),
+            })
+          }
+        >
+          {t("animator.apply")}
+        </button>
+        <button type="button" className={styles.inspectorMinorButton} disabled={busy} onClick={onDelete}>
+          {t("animator.delete_transition")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -547,14 +1054,23 @@ function AnimatorGraph({
   nodes,
   edges,
   selected,
+  linking,
   onSelect,
   onEnter,
+  onMoveNode,
+  onBackgroundMenu,
 }: {
   nodes: Node[];
   edges: Edge[];
   selected: string | null;
+  /** 遷移の行き先を選んでいる（押せる物を目立たせる） */
+  linking?: boolean;
   onSelect: (key: string | null) => void;
   onEnter: (n: Node) => void;
+  /** ステートを引いて離した（図の座標） */
+  onMoveNode?: (n: Node, x: number, y: number) => void;
+  /** 空いた所の右クリック・長押し（画面の座標と図の座標） */
+  onBackgroundMenu?: (x: number, y: number, gx: number, gy: number) => void;
 }) {
   const t = useT();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -562,6 +1078,19 @@ function AnimatorGraph({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const pinch = useRef<{ d: number; k: number; cx: number; cy: number; vx: number; vy: number } | null>(null);
+  /** 引いているステート（図の座標でずらした量） */
+  const [moving, setMoving] = useState<{ key: string; dx: number; dy: number } | null>(null);
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+  /** 空いた所の長押し（指。マウスは右クリック） */
+  const longPress = useRef<number | undefined>(undefined);
+  const toGraph = (clientX: number, clientY: number) => {
+    const r = hostRef.current!.getBoundingClientRect();
+    const v = viewRef.current;
+    return { gx: (clientX - r.left - v.x) / v.k, gy: (clientY - r.top - v.y) / v.k };
+  };
 
   const fit = useCallback(() => {
     const host = hostRef.current;
@@ -576,9 +1105,12 @@ function AnimatorGraph({
     const k = Math.min(1.5, Math.max(0.15, Math.min((w - pad * 2) / (maxX - minX || 1), (h - pad * 2) / (maxY - minY || 1))));
     setView({ k, x: (w - (maxX - minX) * k) / 2 - minX * k, y: (h - (maxY - minY) * k) / 2 - minY * k });
   }, [nodes]);
+  // ★図を開いたとき（レイヤー・ステートマシンを選び直すと作り直される）だけ合わせる。中身が変わるたびに
+  //   合わせると、ステートを動かす・足すたびに表示が飛んだ
   useLayoutEffect(() => {
     fit();
-  }, [fit]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const center = new Map(nodes.map((n) => [n.key, { x: n.x + n.w / 2, y: n.y + STATE_H / 2 }]));
   const pairs = new Set(edges.map((e) => `${e.from}>${e.to}`));
@@ -596,6 +1128,15 @@ function AnimatorGraph({
   const onPointerDown = (e: React.PointerEvent) => {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    window.clearTimeout(longPress.current);
+    if (e.pointerType !== "mouse" && onBackgroundMenu && (e.target as SVGElement).dataset?.bg === "1") {
+      const { clientX, clientY } = e;
+      longPress.current = window.setTimeout(() => {
+        if (drag.current?.moved || pointers.current.size !== 1) return;
+        const g = toGraph(clientX, clientY);
+        onBackgroundMenu(clientX, clientY, g.gx, g.gy);
+      }, 500);
+    }
     if (pointers.current.size === 1) {
       drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
     } else if (pointers.current.size === 2) {
@@ -626,10 +1167,14 @@ function AnimatorGraph({
     if (!d) return;
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+    if (Math.abs(dx) + Math.abs(dy) > 3) {
+      d.moved = true;
+      window.clearTimeout(longPress.current);
+    }
     if (d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
   };
   const onPointerUp = (e: React.PointerEvent) => {
+    window.clearTimeout(longPress.current);
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     const d = drag.current;
@@ -649,6 +1194,12 @@ function AnimatorGraph({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!onBackgroundMenu || (e.target as SVGElement).dataset?.bg !== "1") return;
+        const g = toGraph(e.clientX, e.clientY);
+        onBackgroundMenu(e.clientX, e.clientY, g.gx, g.gy);
+      }}
     >
       <svg width="100%" height="100%" className={styles.animGraphSvg} role="img" aria-label={t("animator.graph")}>
         <defs>
@@ -726,8 +1277,35 @@ function AnimatorGraph({
             return (
               <g
                 key={n.key}
-                transform={`translate(${n.x},${n.y})`}
-                onPointerDown={(ev) => ev.stopPropagation()}
+                transform={`translate(${n.x + (moving?.key === n.key ? moving.dx : 0)},${n.y + (moving?.key === n.key ? moving.dy : 0)})`}
+                onPointerDown={(ev) => {
+                  ev.stopPropagation();
+                  // ステートは引いて動かせる（離した所に置く。Unity と同じ）。図の拡大に合わせて量を割る
+                  if (n.kind !== "state" || !onMoveNode || ev.button !== 0) return;
+                  const sx = ev.clientX;
+                  const sy = ev.clientY;
+                  let moved = false;
+                  const move = (pe: PointerEvent) => {
+                    const k = viewRef.current.k;
+                    const dx = (pe.clientX - sx) / k;
+                    const dy = (pe.clientY - sy) / k;
+                    if (!moved && Math.abs(pe.clientX - sx) + Math.abs(pe.clientY - sy) < 4) return;
+                    moved = true;
+                    setMoving({ key: n.key, dx, dy });
+                  };
+                  const up = (pe: PointerEvent) => {
+                    window.removeEventListener("pointermove", move);
+                    window.removeEventListener("pointerup", up);
+                    window.removeEventListener("pointercancel", up);
+                    setMoving(null);
+                    if (!moved || pe.type === "pointercancel") return;
+                    const k = viewRef.current.k;
+                    onMoveNode(n, Math.round(n.x + (pe.clientX - sx) / k), Math.round(n.y + (pe.clientY - sy) / k));
+                  };
+                  window.addEventListener("pointermove", move);
+                  window.addEventListener("pointerup", up);
+                  window.addEventListener("pointercancel", up);
+                }}
                 onClick={() => onSelect(n.key)}
                 onDoubleClick={() => onEnter(n)}
                 style={{ cursor: "pointer" }}
@@ -739,7 +1317,15 @@ function AnimatorGraph({
                     className={isSel ? styles.animNodeSelected : styles.animNode}
                   />
                 ) : (
-                  <rect width={n.w} height={STATE_H} rx={6} fill={fill} className={isSel ? styles.animNodeSelected : styles.animNode} />
+                  <rect
+                    width={n.w}
+                    height={STATE_H}
+                    rx={6}
+                    fill={fill}
+                    className={
+                      isSel ? styles.animNodeSelected : linking && (n.kind === "state" || n.kind === "exit") ? styles.animNodeTarget : styles.animNode
+                    }
+                  />
                 )}
                 <text x={n.w / 2} y={STATE_H / 2} className={styles.animNodeText} dominantBaseline="central" textAnchor="middle">
                   {n.name.length > 26 ? `${n.name.slice(0, 25)}…` : n.name}

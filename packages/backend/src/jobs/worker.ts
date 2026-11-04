@@ -725,6 +725,24 @@ export function startWorker() {
             break;
           }
 
+          case "animator-edit": {
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            const opsPath = path.join(config.screenshotDir, "animator-edit.json");
+            // JsonUtility は省いた欄を既定値にするので、そのまま渡す（index だけは -1 を既定にする）
+            fs.writeFileSync(
+              opsPath,
+              JSON.stringify({ ops: job.data.ops.map((o) => ({ index: -1, conditions: [], ...o })) }),
+            );
+            await runUnityJobMappingStaleView(
+              {
+                executeMethod: "UnibridgeTools.EditAnimatorController",
+                extraArgs: ["-controllerPath", job.data.controllerPath, "-opsFile", opsPath],
+              },
+              onLog
+            );
+            break;
+          }
+
           case "anim-edit": {
             // 操作は一時JSONで渡す（values-edit と同じ）
             fs.mkdirSync(config.screenshotDir, { recursive: true });
