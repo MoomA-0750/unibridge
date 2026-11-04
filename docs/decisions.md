@@ -927,3 +927,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 今までの Console は unibridge の操作のログを集めたもので、Unity がふだん出すログ（ツールの Debug.Log・例外）は、unibridge の仕事の最中に出た警告・エラーしか届いていなかった。Unity 側で Application.logMessageReceivedThreaded を常に受けて控え、画面が読みに来る形にした（Unity から押し出す線は張らない。見ているときだけ読めば足りる）。
 - 読み出しは常駐の無操作の計時を始め直さない（passive）。始め直すと、Console を開いておくだけで常駐が 10 分で止まらなくなる。常駐が止まっていれば読まず、起こさない。
 - 画面なしで窓を描く（仮の窓）たびに「EditorGUIUtility.AddCursorRect called outside an editor OnGUI」が Inspector 1 回で 100 件以上出ていた。本物の Unity では出ないので、unibridge の描画（HeadlessImguiPass）から出たこの種のエラーだけ控えない。
+
+## 2026-11-04 Animation の編集・メニューの位置
+
+- Animation の編集は、操作（キーを足す・値・動かす・消す、行を消す、ループ）を並べて1回の仕事（anim-edit）で .anim を書き換える。値の変更（values-edit）と同じく、操作履歴が .anim を控える。新しい曲線を足す口は Claude の値のカード（values-edit）にあるので、パネルでは今ある行の中だけを扱う。
+- キーを引く動きを、キーの要素の pointer capture で受けると、引き始めてすぐ捕まえが外れて動かなかった（lostpointercapture が pointerup より先に来る）。Scene のギズモと同じく window で受けた。
+- パネルを足す「＋」のメニュー（PopupMenu）は、dockview の帯の中に置かれていたため、帯が基準になって位置がずれ、長い一覧の上の方が画面の見出しの下に隠れて押せなかった。PopupMenu は body の直下に出すようにした（ほかのメニューも同じ部品なので、まとめて直る）。

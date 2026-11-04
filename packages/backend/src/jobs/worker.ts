@@ -725,6 +725,35 @@ export function startWorker() {
             break;
           }
 
+          case "anim-edit": {
+            // 操作は一時JSONで渡す（values-edit と同じ）
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            const opsPath = path.join(config.screenshotDir, "anim-edit.json");
+            fs.writeFileSync(
+              opsPath,
+              JSON.stringify({
+                ops: job.data.ops.map((o) => ({
+                  op: o.op,
+                  path: o.path ?? "",
+                  type: o.type ?? "",
+                  property: o.property ?? "",
+                  time: o.time ?? 0,
+                  newTime: o.newTime ?? 0,
+                  value: o.value ?? 0,
+                  loop: !!o.loop,
+                })),
+              }),
+            );
+            await runUnityJobMappingStaleView(
+              {
+                executeMethod: "UnibridgeTools.EditAnimationClip",
+                extraArgs: ["-clipPath", job.data.clipPath, "-opsFile", opsPath],
+              },
+              onLog
+            );
+            break;
+          }
+
           case "values-edit": {
             // 値は一時JSONで渡す（apply-edit と同じ理由）
             fs.mkdirSync(config.screenshotDir, { recursive: true });

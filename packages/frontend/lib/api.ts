@@ -1123,6 +1123,23 @@ export function readBindingValues(body: {
   return request("/api/preview/values", { method: "POST", body: JSON.stringify(body) });
 }
 
+/** Animation パネルの1操作（backend の AnimEditOp と同じ） */
+export type AnimEditOp = {
+  op: "set-key" | "delete-key" | "move-key" | "delete-curve" | "set-loop";
+  path?: string;
+  type?: string;
+  property?: string;
+  time?: number;
+  newTime?: number;
+  value?: number;
+  loop?: boolean;
+};
+
+/** .anim を書き換える（キーを打つ・動かす・消す。仕事の列を通り、操作履歴に載る） */
+export function submitAnimEdit(body: { clipPath: string; ops: AnimEditOp[]; label?: string }): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", { method: "POST", body: JSON.stringify({ name: "anim-edit", ...body }) });
+}
+
 /** 値を変える（仕事の列を通り、操作履歴に載る） */
 export function submitValuesEdit(body: {
   kind: "scene" | "clip";

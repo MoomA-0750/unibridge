@@ -7079,6 +7079,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "PickPreviewObject":            return PickPreviewObject;
             case "GetSceneVisibility":           return GetSceneVisibility;
             case "ReadUnityConsole":             return ReadUnityConsole;
+            case "EditAnimationClip":            return EditAnimationClip;
             case "ClearUnityConsole":            return ClearUnityConsole;
             case "SetSceneVisibility":           return SetSceneVisibility;
             case "RenderObjectPreview":          return RenderObjectPreview;

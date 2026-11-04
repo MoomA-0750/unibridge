@@ -1016,6 +1016,7 @@ export type HistoryDetail =
       values: { path: string; property: string; value: number; remove?: boolean }[];
       truncated: boolean;
     }
+  | { kind: "anim-edit"; clipPath: string; count: number; ops: string[] }
   | { kind: "delete-gameobject"; targetId: string }
   | {
       /** 隠していたGameObjectを1件だけ戻した（ファイル単位の巻き戻しとは別物） */

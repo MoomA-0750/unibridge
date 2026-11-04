@@ -67,7 +67,9 @@ export type HistoryJobName =
    */
   | "scene-save"
   /** シーンの値（ふだんの顔）か .anim の値（表情）を変える。控えるのはシーンか .anim */
-  | "values-edit";
+  | "values-edit"
+  /** Animation パネルでキーを打つ・動かす・消す。控えるのは .anim */
+  | "anim-edit";
 
 export type HistoryDetail =
   | { kind: "undo-op"; action: string }
@@ -89,6 +91,7 @@ export type HistoryDetail =
       values: { path: string; property: string; value: number; remove?: boolean }[];
       truncated: boolean;
     }
+  | { kind: "anim-edit"; clipPath: string; count: number; ops: string[] }
   | { kind: "delete-gameobject"; targetId: string }
   | {
       /** 隠していたGameObjectを1件だけ戻した（削除の取り消しではない） */
@@ -307,6 +310,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
       return entries.find((e) => e.id === data.entryId)?.assetPath ?? null;
     case "values-edit":
       return data.kind === "clip" ? (data.clipPath ?? null) : (data.scenePath ?? null);
+    case "anim-edit":
+      return data.clipPath;
     default:
       return null;
   }
@@ -314,6 +319,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
 
 function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail | null {
   switch (data.name) {
+    case "anim-edit":
+      return { kind: "anim-edit", clipPath: data.clipPath, count: data.ops.length, ops: data.ops.slice(0, MAX_STORED_EDITS).map((o) => o.op) };
     case "values-edit":
       return {
         kind: "values-edit",
@@ -447,7 +454,8 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "history-revert" ||
     name === "scene-save" ||
     name === "undo-op" ||
-    name === "values-edit"
+    name === "values-edit" ||
+    name === "anim-edit"
   );
 }
 

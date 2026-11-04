@@ -7190,3 +7190,53 @@
 .gameToolbar select {
   width: auto;
 }
+
+/* Animation パネルの編集（選んだキーの値・フレーム、行を消すボタン） */
+.animKeyEdit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+}
+
+.animKeyEdit label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.animKeyEdit input {
+  width: 90px;
+}
+
+.animRowDelete {
+  /* 行の名前（左に貼り付いている）の右端に重ねる */
+  position: sticky;
+  left: 220px;
+  margin-left: -20px;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  z-index: 2;
+}
+
+.animRowDelete:hover {
+  color: var(--danger);
+}
+
+/* ダブルクリックでキーを足すとき、文字が選ばれないように */
+.animSheet {
+  user-select: none;
+  -webkit-user-select: none;
+}

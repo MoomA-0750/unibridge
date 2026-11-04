@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
@@ -130,10 +131,13 @@ export function PopupMenu({
     };
   }, [onClose]);
 
-  return (
+  // ★body の直下に出す。パネルの帯の中（dockview の見出し）に置くと、帯が基準になって位置がずれ、
+  //   長い一覧（パネルを足す「＋」）の上の方が画面の見出しの下に隠れて押せなかった
+  return createPortal(
     <div ref={ref} className={styles.popupMenu} style={{ left: pos.left, top: pos.top }}>
       <Items items={items} onDone={onClose} />
-    </div>
+    </div>,
+    document.body,
   );
 }
 

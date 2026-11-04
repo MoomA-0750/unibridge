@@ -32,7 +32,8 @@ export type JobName =
   | "upload-update-info" // 名前・説明・タグ・公開範囲・サムネイルだけを更新（ビルドしない）
   | "upload-list-avatars" // 自分が上げたアバターの一覧（SDK の Content Manager と同じ）
   | "history-revert"// 操作履歴の控えからファイルを書き戻す（T2）
-  | "values-edit";   // シーンの値（ふだんの顔）か、アニメーション（.anim）の値（表情）を変える
+  | "values-edit"    // シーンの値（ふだんの顔）か、アニメーション（.anim）の値（表情）を変える
+  | "anim-edit";     // Animation パネルでキーを打つ・動かす・消す（.anim を書き換える）
 
 /**
  * プレビューで動かした視点（軌道カメラ）。
@@ -206,6 +207,25 @@ export type ValuesEditJobData = {
   avatarId?: string;
   scenePath?: string;
   values: BindingValue[];
+  label?: string;
+};
+
+/** Animation パネルの1操作（UnibridgeAnimationEdit.cs） */
+export type AnimEditOp = {
+  op: "set-key" | "delete-key" | "move-key" | "delete-curve" | "set-loop";
+  path?: string;
+  type?: string;
+  property?: string;
+  time?: number;
+  newTime?: number;
+  value?: number;
+  loop?: boolean;
+};
+
+export type AnimEditJobData = {
+  name: "anim-edit";
+  clipPath: string;
+  ops: AnimEditOp[];
   label?: string;
 };
 
@@ -761,4 +781,5 @@ export type AnyJobData =
   | UploadUpdateInfoJobData
   | UploadListAvatarsJobData
   | HistoryRevertJobData
-  | ValuesEditJobData;
+  | ValuesEditJobData
+  | AnimEditJobData;

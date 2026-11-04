@@ -291,6 +291,26 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     label: historyLabel,
   }),
   z.object({
+    name: z.literal("anim-edit"),
+    clipPath: z.string().regex(/^Assets\/.+\.anim$/).refine((p) => !p.split("/").includes("..")),
+    ops: z
+      .array(
+        z.object({
+          op: z.enum(["set-key", "delete-key", "move-key", "delete-curve", "set-loop"]),
+          path: z.string().max(1000).optional(),
+          type: z.string().max(200).optional(),
+          property: z.string().max(500).optional(),
+          time: z.number().finite().min(0).optional(),
+          newTime: z.number().finite().min(0).optional(),
+          value: z.number().finite().optional(),
+          loop: z.boolean().optional(),
+        }),
+      )
+      .min(1)
+      .max(500),
+    label: historyLabel,
+  }),
+  z.object({
     name: z.literal("values-edit"),
     kind: z.enum(["scene", "clip"]),
     // .anim だけ。プロジェクトの Assets の中に限る（Unity 側でも確かめる）

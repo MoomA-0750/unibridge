@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchAnimationClip, fetchAnimatorController } from "@/lib/api";
+import { fetchAnimationClip, fetchAnimatorController, submitAnimEdit, type AnimEditOp } from "@/lib/api";
+import { awaitJobDone } from "@/lib/jobs";
+import { notifyUnityContentChanged } from "@/lib/events";
+import { useHistory } from "../context/HistoryContext";
 import { onOpenClip, type AnimClipDump, type AnimCurve, type AnimatorDump } from "@/lib/animation";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
@@ -11,7 +14,8 @@ import { LockButton } from "./UnityInspectorPanel";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
-// Animation パネル（Unity の Animation の窓の代わり。今は見るだけ）。
+// Animation パネル（Unity の Animation の窓の代わり）。キーを打つ・値を変える・動かす・消す、
+// 行を消す、ループを切り替える（.anim を書き換え、操作履歴に載る）。
 //
 // 見るクリップは、(1) Animator パネルでステートのモーションを押したもの、(2) Project で選んだ
 // .anim、(3) 選んだ物のコントローラーに入っているクリップから選んだもの。
@@ -31,6 +35,21 @@ function propertyLabel(c: AnimCurve): string {
   if (p.startsWith("m_")) p = p.slice(2);
   p = p.replace(/^material\./, "Material.");
   return p.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (ch) => ch.toUpperCase());
+}
+
+/** 時刻 t での値（キーの間は直線。編集でキーを足すときの初めの値） */
+function valueAt(c: AnimCurve, t: number): number {
+  if (c.times.length === 0) return 0;
+  if (t <= c.times[0]) return c.values[0];
+  for (let i = 1; i < c.times.length; i++) {
+    if (t <= c.times[i]) {
+      const a = c.times[i - 1];
+      const b = c.times[i];
+      const k = b - a > 0 ? (t - a) / (b - a) : 0;
+      return c.values[i - 1] + (c.values[i] - c.values[i - 1]) * k;
+    }
+  }
+  return c.values[c.values.length - 1];
 }
 
 function formatTime(sec: number, fps: number): string {
@@ -59,6 +78,35 @@ export function AnimationPanel() {
   const [key, setKey] = useState<{ row: number; index: number } | null>(null);
   /** 1秒あたりの幅（px） */
   const [scale, setScale] = useState(200);
+  const { bumpHistory } = useHistory();
+  const [busy, setBusy] = useState(false);
+  /** 引いているキー（横にずらした量 px） */
+  const [dragKey, setDragKey] = useState<{ row: number; index: number; dx: number } | null>(null);
+
+  /** .anim を書き換えて読み直す（選んでいたキーは、同じ行・時刻のものを選び直す） */
+  const edit = async (ops: AnimEditOp[], label: string, reselect?: { row: string; time: number }) => {
+    if (!clipPath || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const job = await submitAnimEdit({ clipPath, ops, label });
+      await awaitJobDone(job.id, "animation.save_failed");
+      bumpHistory();
+      notifyUnityContentChanged();
+      const fresh = await fetchAnimationClip(clipPath);
+      setClip(fresh);
+      if (reselect) {
+        const sorted = [...fresh.curves].sort((a, b) => a.path.localeCompare(b.path) || a.property.localeCompare(b.property));
+        const r = sorted.findIndex((c) => `${c.path}|${c.type}|${c.property}` === reselect.row);
+        const k = r >= 0 ? sorted[r].times.findIndex((x) => Math.abs(x - reselect.time) < 1e-4) : -1;
+        setKey(r >= 0 && k >= 0 ? { row: r, index: k } : null);
+      } else setKey(null);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Animator パネルから「このクリップを開く」
   useEffect(() => onOpenClip((path) => setClipPath(path)), []);
@@ -176,8 +224,18 @@ export function AnimationPanel() {
               fps: Number(clip.frameRate.toFixed(2)),
               curves: clip.curves.length,
             })}
-            {clip.loop ? ` · ${t("animation.loop")}` : ""}
           </span>
+        )}
+        {clip && (
+          <label className={styles.settingsChoice}>
+            <input
+              type="checkbox"
+              checked={clip.loop}
+              disabled={busy}
+              onChange={(e) => void edit([{ op: "set-loop", loop: e.target.checked }], t("animation.label.loop"))}
+            />
+            {t("animation.loop_toggle")}
+          </label>
         )}
         <button
           type="button"
@@ -218,7 +276,23 @@ export function AnimationPanel() {
         <p className={styles.animEmpty}>{t("common.loading")}</p>
       ) : (
         <div className={styles.animClipBody}>
-          <div className={styles.animSheet} ref={scrollRef} onWheel={onWheel}>
+          <div
+            className={styles.animSheet}
+            ref={scrollRef}
+            onWheel={onWheel}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if ((e.key === "Delete" || e.key === "Backspace") && key && !busy) {
+                const c = rows[key.row];
+                if (!c || c.isObject) return;
+                e.preventDefault();
+                void edit(
+                  [{ op: "delete-key", path: c.path, type: c.type, property: c.property, time: c.times[key.index] }],
+                  t("animation.label.delete_key", { name: propertyLabel(c) }),
+                );
+              }
+            }}
+          >
             <div className={styles.animSheetInner} style={{ width: LABEL_W + length * scale + 40 }}>
               <div className={styles.animRuler} style={{ paddingLeft: LABEL_W }}>
                 <Ruler length={length} scale={scale} fps={fps} />
@@ -255,20 +329,80 @@ export function AnimationPanel() {
                       >
                         <span className={styles.animRowType}>{c.type}</span> {propertyLabel(c)}
                       </button>
-                      <span className={styles.animRowKeys}>
-                        {c.times.map((time, k) => (
-                          <button
-                            type="button"
-                            key={k}
-                            className={
-                              key?.row === i && key.index === k ? styles.animKeySelected : styles.animKey
-                            }
-                            style={{ left: PAD + time * scale }}
-                            title={`${formatTime(time, fps)} = ${c.isObject ? c.objects[k] || "None" : Number(c.values[k].toFixed(4))}`}
-                            aria-label={`${propertyLabel(c)} ${formatTime(time, fps)}`}
-                            onClick={() => setKey({ row: i, index: k })}
-                          />
-                        ))}
+                      {row === i && (
+                        <button
+                          type="button"
+                          className={styles.animRowDelete}
+                          disabled={busy}
+                          title={t("animation.delete_curve")}
+                          aria-label={t("animation.delete_curve")}
+                          onClick={() =>
+                            void edit(
+                              [{ op: "delete-curve", path: c.path, type: c.type, property: c.property }],
+                              t("animation.label.delete_curve", { name: propertyLabel(c) }),
+                            )
+                          }
+                        >
+                          <Icon name="close" size={11} />
+                        </button>
+                      )}
+                      <span
+                        className={styles.animRowKeys}
+                        // 空いた所をダブルクリックすると、その時刻（フレーム）にキーを足す（Unity と同じ）
+                        onDoubleClick={(e) => {
+                          if (c.isObject || busy || e.target !== e.currentTarget) return;
+                          const r = e.currentTarget.getBoundingClientRect();
+                          const time = Math.max(0, Math.round(((e.clientX - r.left - PAD) / scale) * fps) / fps);
+                          void edit(
+                            [{ op: "set-key", path: c.path, type: c.type, property: c.property, time, value: valueAt(c, time) }],
+                            t("animation.label.add_key", { name: propertyLabel(c) }),
+                            { row: `${c.path}|${c.type}|${c.property}`, time },
+                          );
+                        }}
+                      >
+                        {c.times.map((time, k) => {
+                          const dragging = dragKey?.row === i && dragKey.index === k;
+                          return (
+                            <button
+                              type="button"
+                              key={k}
+                              className={
+                                key?.row === i && key.index === k ? styles.animKeySelected : styles.animKey
+                              }
+                              style={{ left: PAD + time * scale + (dragging ? dragKey.dx : 0) }}
+                              title={`${formatTime(time, fps)} = ${c.isObject ? c.objects[k] || "None" : Number(c.values[k].toFixed(4))}`}
+                              aria-label={`${propertyLabel(c)} ${formatTime(time, fps)}`}
+                              onClick={() => setKey({ row: i, index: k })}
+                              // 横に引くと動かす（離した所のフレームへ。Unity のドープシートと同じ）
+                              onPointerDown={(e) => {
+                                if (c.isObject || busy || e.button !== 0) return;
+                                const startX = e.clientX;
+                                // ★動き・離すは window で受ける（キーの要素で捕まえると、引き始めてすぐ捕まえが
+                                //   外れて動かなかった）
+                                e.preventDefault();
+                                setKey({ row: i, index: k });
+                                const move = (ev: PointerEvent) => setDragKey({ row: i, index: k, dx: ev.clientX - startX });
+                                const up = (ev: PointerEvent) => {
+                                  window.removeEventListener("pointermove", move);
+                                  window.removeEventListener("pointerup", up);
+                                  window.removeEventListener("pointercancel", up);
+                                  setDragKey(null);
+                                  if (ev.type === "pointercancel") return;
+                                  const to = Math.max(0, Math.round((time + (ev.clientX - startX) / scale) * fps) / fps);
+                                  if (Math.abs(to - time) < 0.5 / fps) return;
+                                  void edit(
+                                    [{ op: "move-key", path: c.path, type: c.type, property: c.property, time, newTime: to }],
+                                    t("animation.label.move_key", { name: propertyLabel(c) }),
+                                    { row: `${c.path}|${c.type}|${c.property}`, time: to },
+                                  );
+                                };
+                                window.addEventListener("pointermove", move);
+                                window.addEventListener("pointerup", up);
+                                window.addEventListener("pointercancel", up);
+                              }}
+                            />
+                          );
+                        })}
                       </span>
                     </div>
                   </div>
@@ -277,22 +411,117 @@ export function AnimationPanel() {
               {clip.truncated && <p className={styles.animEmptySmall}>{t("animation.truncated")}</p>}
             </div>
           </div>
-          {selectedKey && key && (
+          {selectedKey && key && selectedKey.times[key.index] !== undefined && (
             <div className={styles.animKeyInfo}>
               <strong>{propertyLabel(selectedKey)}</strong>{" "}
               <span className={styles.muted}>{selectedKey.path || t("animation.root")}</span> ·{" "}
-              {formatTime(selectedKey.times[key.index], fps)} ({Number(selectedKey.times[key.index].toFixed(4))}s) ={" "}
-              <strong>
-                {selectedKey.isObject
-                  ? selectedKey.objects[key.index] || "None"
-                  : Number(selectedKey.values[key.index].toFixed(5))}
-              </strong>
+              {selectedKey.isObject ? (
+                <>
+                  {formatTime(selectedKey.times[key.index], fps)} = <strong>{selectedKey.objects[key.index] || "None"}</strong>
+                </>
+              ) : (
+                <KeyEditor
+                  key={`${key.row}:${key.index}:${selectedKey.times[key.index]}:${selectedKey.values[key.index]}`}
+                  time={selectedKey.times[key.index]}
+                  value={selectedKey.values[key.index]}
+                  fps={fps}
+                  busy={busy}
+                  onValue={(v) =>
+                    void edit(
+                      [{ op: "set-key", path: selectedKey.path, type: selectedKey.type, property: selectedKey.property, time: selectedKey.times[key.index], value: v }],
+                      t("animation.label.set_key", { name: propertyLabel(selectedKey), value: Number(v.toFixed(4)) }),
+                      { row: `${selectedKey.path}|${selectedKey.type}|${selectedKey.property}`, time: selectedKey.times[key.index] },
+                    )
+                  }
+                  onFrame={(f) => {
+                    const time = selectedKey.times[key.index];
+                    const to = Math.max(0, f / fps);
+                    void edit(
+                      [{ op: "move-key", path: selectedKey.path, type: selectedKey.type, property: selectedKey.property, time, newTime: to }],
+                      t("animation.label.move_key", { name: propertyLabel(selectedKey) }),
+                      { row: `${selectedKey.path}|${selectedKey.type}|${selectedKey.property}`, time: to },
+                    );
+                  }}
+                  onDelete={() =>
+                    void edit(
+                      [{ op: "delete-key", path: selectedKey.path, type: selectedKey.type, property: selectedKey.property, time: selectedKey.times[key.index] }],
+                      t("animation.label.delete_key", { name: propertyLabel(selectedKey) }),
+                    )
+                  }
+                />
+              )}
             </div>
           )}
+          <p className={styles.animEmptySmall}>{t("animation.edit_hint")}</p>
           {selectedCurve && !selectedCurve.isObject && <CurveView curve={selectedCurve} length={length} fps={fps} />}
         </div>
       )}
     </div>
+  );
+}
+
+/** 選んだキーの値とフレームを直す（Enter か欄の外で決める） */
+function KeyEditor({
+  time,
+  value,
+  fps,
+  busy,
+  onValue,
+  onFrame,
+  onDelete,
+}: {
+  time: number;
+  value: number;
+  fps: number;
+  busy: boolean;
+  onValue: (v: number) => void;
+  onFrame: (f: number) => void;
+  onDelete: () => void;
+}) {
+  const t = useT();
+  const frame = Math.round(time * fps);
+  const commit = (raw: string, current: number, apply: (n: number) => void) => {
+    const n = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(n) || n === current) return;
+    apply(n);
+  };
+  return (
+    <span className={styles.animKeyEdit}>
+      <label>
+        {t("animation.frame")}
+        <input
+          type="number"
+          className={styles.field}
+          defaultValue={frame}
+          min={0}
+          step={1}
+          disabled={busy}
+          onBlur={(e) => commit(e.target.value, frame, (n) => onFrame(Math.round(n)))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            e.stopPropagation();
+          }}
+        />
+      </label>
+      <label>
+        {t("animation.value")}
+        <input
+          type="number"
+          className={styles.field}
+          defaultValue={Number(value.toFixed(5))}
+          step="any"
+          disabled={busy}
+          onBlur={(e) => commit(e.target.value, Number(value.toFixed(5)), onValue)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            e.stopPropagation();
+          }}
+        />
+      </label>
+      <button type="button" className={styles.inspectorMinorButton} disabled={busy} onClick={onDelete}>
+        {t("animation.delete_key")}
+      </button>
+    </span>
   );
 }
 
