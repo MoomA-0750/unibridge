@@ -543,6 +543,8 @@ export type EditorWindowInputEvent = {
   assetPath?: string;
   /** SetColor で入れる色（"RRGGBBAA"） */
   color?: string;
+  /** SetColor で、HDR の色の明るさ（2 の何乗倍か） */
+  intensity?: number;
   shift?: boolean;
   ctrl?: boolean;
   alt?: boolean;

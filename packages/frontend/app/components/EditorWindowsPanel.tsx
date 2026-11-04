@@ -31,7 +31,7 @@ import {
   ApiError,
 } from "@/lib/api";
 import { NativeWindowView, UNITY_ZOOM, anchorOf, click, takeLastPressedColor } from "./NativeWindowView";
-import { ColorPickerForm } from "./ColorPickerForm";
+import { ColorPickerForm, splitHdr } from "./ColorPickerForm";
 import { awaitJobResult } from "@/lib/jobs";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { resizeEditorWindow } from "@/lib/api";
@@ -1002,7 +1002,10 @@ export function EditorWindowsPanel({
         }
         setInput(result);
         // 欄の真ん中を押した: Unity と同じく、Project（アセット）か Hierarchy（シーンの物）で光らせる
-        if (result?.pingedAsset || result?.pingedSceneId) {
+        // ★欄を外した（押してから Delete）ときは、押した拍子の指し示しを出さない（外した物の場所へ
+        //   Hierarchy が開いてしまった）
+        const cleared = events.some((ev) => ev.type === "KeyDown" && ev.key === "Delete");
+        if (!cleared && (result?.pingedAsset || result?.pingedSceneId)) {
           notifyUnityPing({ assetPath: result.pingedAsset || undefined, sceneId: result.pingedSceneId || undefined });
         }
         // 窓が受け取った入力があれば、シーンが変わったかもしれない（Hierarchy などが取り直す）。
@@ -1120,9 +1123,11 @@ export function EditorWindowsPanel({
   });
 
   /** 色を選ぶ窓に、画面で選んだ色を入れて閉じる（Unity が元の色の欄へ届ける） */
-  const applyPickerColor = (rgba: string) =>
+  const applyPickerColor = (rgba: string, intensity: number) =>
     closeInline(async (id, generation) => {
-      const job = await submitEditorWindowInputJob(id, generation, [{ type: "SetColor", x: 0, y: 0, color: rgba }]);
+      const job = await submitEditorWindowInputJob(id, generation, [
+        { type: "SetColor", x: 0, y: 0, color: rgba, ...(intensity ? { intensity } : {}) },
+      ]);
       await awaitJobResult<EditorWindowInputResult>(job.id, "editor_windows.input_failed");
       notifyUnityContentChanged();
     });
@@ -1721,7 +1726,9 @@ export function EditorWindowsPanel({
                   // Unity の色の窓は部品として拾えないので、画面の色選びを出す
                   <ColorPickerForm
                     key={shot.meta!.id}
-                    initial={takeLastPressedColor()}
+                    hdr={!!popupEntry?.colorHdr}
+                    initial={(popupEntry?.colorHdr && splitHdr(popupEntry.colorValue)?.hex) || takeLastPressedColor()}
+                    initialIntensity={popupEntry?.colorHdr ? (splitHdr(popupEntry.colorValue)?.intensity ?? 0) : 0}
                     disabled={busy !== null}
                     onApply={applyPickerColor}
                     onCancel={() => closeInline()}

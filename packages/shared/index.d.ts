@@ -443,6 +443,10 @@ export type EditorWindowEntry = {
   capturable: boolean;
   /** いま前面か。ツールの確認ダイアログが開いている間はそれが前面になる（古い常駐には無い） */
   focused?: boolean;
+  /** 色を選ぶ窓（ColorPicker）のとき: HDR の色の欄から開いたか */
+  colorHdr?: boolean;
+  /** 色を選ぶ窓のとき: 今の色（"r,g,b,a"。HDR は 1 を超える） */
+  colorValue?: string;
   /** **リクエストを跨いで動く**（F29-6）。frontendにキャッシュさせない */
   x: number;
   y: number;
@@ -619,6 +623,8 @@ export type EditorWindowInputEvent = {
   assetPath?: string;
   /** SetColor で入れる色（"RRGGBBAA"） */
   color?: string;
+  /** SetColor で、HDR の色の明るさ（Unity の Intensity。2 の何乗倍か）。HDR の欄のときだけ効く */
+  intensity?: number;
   shift?: boolean;
   ctrl?: boolean;
   alt?: boolean;

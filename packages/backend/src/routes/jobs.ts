@@ -174,6 +174,7 @@ export const editorWindowInputSchema = z.object({
           .optional(),
         // SetColor で入れる色（RRGGBB か RRGGBBAA）
         color: z.string().regex(/^#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/).optional(),
+        intensity: z.number().min(-10).max(10).optional(),
         shift: z.boolean().optional(),
         ctrl: z.boolean().optional(),
         alt: z.boolean().optional(),

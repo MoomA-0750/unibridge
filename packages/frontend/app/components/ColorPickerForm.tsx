@@ -20,17 +20,36 @@ function parse(hex: string | null): { rgb: string; alpha: number } {
 
 const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, "0");
 
+/**
+ * Unity が返した今の色（"r,g,b,a"。HDR は 1 を超える）を、0〜1 の色と明るさ（2 の何乗倍か）に分ける
+ * （Unity の HDR の色の窓と同じ分け方。いちばん明るい成分が 1 になるように割る）
+ */
+export function splitHdr(value: string | undefined): { hex: string; intensity: number } | null {
+  const v = (value ?? "").split(",").map(Number);
+  if (v.length !== 4 || v.some((x) => !Number.isFinite(x))) return null;
+  const m = Math.max(v[0], v[1], v[2]);
+  const intensity = m > 1 ? Math.log2(m) : 0;
+  const k = m > 1 ? 1 / m : 1;
+  const ch = (x: number) => hex2(Math.min(255, Math.max(0, x * k * 255)));
+  return { hex: `#${ch(v[0])}${ch(v[1])}${ch(v[2])}${hex2(Math.min(255, Math.max(0, v[3] * 255)))}`, intensity };
+}
+
 export function ColorPickerForm({
   initial,
   disabled,
   onApply,
   onCancel,
+  hdr = false,
+  initialIntensity = 0,
 }: {
   /** 今の色（"#RRGGBBAA"）。分からなければ白 */
   initial: string | null;
   disabled: boolean;
-  /** 決めた色（"RRGGBBAA"） */
-  onApply: (rgba: string) => void;
+  /** HDR の色の欄（明るさを 1 より大きくできる。Unity の Intensity） */
+  hdr?: boolean;
+  initialIntensity?: number;
+  /** 決めた色（"RRGGBBAA"）と、HDR のときの明るさ（2 の何乗倍か） */
+  onApply: (rgba: string, intensity: number) => void;
   onCancel: () => void;
 }) {
   const t = useT();
@@ -38,6 +57,7 @@ export function ColorPickerForm({
   const [rgb, setRgb] = useState(start.rgb);
   const [alpha, setAlpha] = useState(start.alpha);
   const [hexDraft, setHexDraft] = useState<string | null>(null);
+  const [intensity, setIntensity] = useState(Math.round(initialIntensity * 100) / 100);
   const rgba = `${rgb.slice(1)}${hex2(alpha)}`.toUpperCase();
   const commitHex = (v: string) => {
     setHexDraft(null);
@@ -68,6 +88,21 @@ export function ColorPickerForm({
         />
         <span className={styles.colorPickerNumber}>{alpha}</span>
       </label>
+      {hdr && (
+        <label className={styles.colorPickerRow}>
+          <span>{t("color_picker.intensity")}</span>
+          <input
+            type="range"
+            min={-10}
+            max={10}
+            step={0.1}
+            value={intensity}
+            disabled={disabled}
+            onChange={(e) => setIntensity(Number(e.target.value))}
+          />
+          <span className={styles.colorPickerNumber}>{intensity.toFixed(1)}</span>
+        </label>
+      )}
       <label className={styles.colorPickerRow}>
         <span>{t("color_picker.hex")}</span>
         <input
@@ -84,7 +119,7 @@ export function ColorPickerForm({
         />
       </label>
       <div className={styles.colorPickerButtons}>
-        <button type="button" className={styles.uploadButton} disabled={disabled} onClick={() => onApply(rgba)}>
+        <button type="button" className={styles.uploadButton} disabled={disabled} onClick={() => onApply(rgba, hdr ? intensity : 0)}>
           {t("color_picker.apply")}
         </button>
         <button type="button" className={styles.inspectorMinorButton} disabled={disabled} onClick={onCancel}>

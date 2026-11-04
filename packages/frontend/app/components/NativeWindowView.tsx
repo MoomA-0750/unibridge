@@ -81,7 +81,7 @@ export type UnityBand = {
   elements: EditorWindowElement[];
   canPress: boolean;
   /** 押す。"picker" は物を入れる欄の右端の ◉（選ぶ窓が開く） */
-  press: (e: EditorWindowElement, how?: "click" | "picker") => void;
+  press: (e: EditorWindowElement, how?: "click" | "picker" | "clear") => void;
   /** 文字・数の欄に打ち込んで確定する */
   type: (e: EditorWindowElement, value: string) => void;
   /** そのまま送る（スライダーをなぞって離したとき） */
@@ -115,6 +115,20 @@ function centerOf(e: EditorWindowElement) {
 /** 押そうとした部品の目印。撮ったあとで配置が動いていたら Unity 側が点をずらす */
 export function anchorOf(e: EditorWindowElement): EditorWindowInputAnchor {
   return { style: e.style, text: e.text, x: e.x, y: e.y, w: e.w, h: e.h };
+}
+
+/** 物を入れる欄が空（None）か。Unity は「None (型)」と出す */
+export function isNoneObject(text: string): boolean {
+  return /^none\b/i.test(text.trim()) || text.trim() === "";
+}
+
+/**
+ * 物を入れる欄を空（None）にする。欄を押して選んでから Delete を送る（Unity で欄を選んで Delete を
+ * 押したのと同じ。1回の Undo で戻る）
+ */
+export function clearObjectField(e: EditorWindowElement): EditorWindowInputEvent[] {
+  const at = centerOf(e);
+  return [...click(e), { type: "KeyDown", ...at, key: "Delete" }];
 }
 
 export function click(e: EditorWindowElement): EditorWindowInputEvent[] {
@@ -503,7 +517,8 @@ export function NativeWindowView({
   const bandOf = (a: number, b: number): UnityBand => ({
     elements: elements.filter((e) => e.y >= a && e.y < b),
     canPress,
-    press: (e, how = "click") => onPress(how === "picker" ? clickPicker(e) : click(e), anchorOf(e)),
+    press: (e, how = "click") =>
+      onPress(how === "picker" ? clickPicker(e) : how === "clear" ? clearObjectField(e) : click(e), anchorOf(e)),
     type: (e, value) => onPress(typeInto(e, value), anchorOf(e)),
     send: onPress,
     liveDrag: onLiveDrag,
@@ -667,6 +682,18 @@ export function NativeWindowView({
                   >
                     <span className={styles.nativeText}>{e.text}</span>
                   </button>
+                  {!isNoneObject(e.text) && (
+                    <button
+                      type="button"
+                      className={styles.nativeObjectClear}
+                      aria-label={t("native.object_clear")}
+                      title={t("native.object_clear")}
+                      disabled={!canPress}
+                      onClick={() => onPress(clearObjectField(e), anchorOf(e))}
+                    >
+                      <Icon name="close" size={9} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={styles.nativeObjectPicker}

@@ -80,6 +80,8 @@ export const ja = {
   "sceneView.snap_hint": "オフでも、Ctrl（⌘）を押しながら動かすと刻みに合わせます",
   "files.prefab_drop.original": "元の Prefab にする",
   "files.prefab_drop.variant": "Prefab Variant にする（Prefab の根のとき）",
+  "native.object_clear": "外す（None にする）",
+  "color_picker.intensity": "明るさ（HDR）",
   "hierarchy.search": "検索",
   "hierarchy.search_none": "見つかりません",
   "hierarchy.prefab_prefix": "プレハブ:",

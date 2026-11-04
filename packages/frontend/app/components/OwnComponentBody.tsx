@@ -7,7 +7,7 @@ import { stopEnterPropagation } from "@/lib/inspector";
 import { OWN_MIRRORS, type OwnMirror } from "@/lib/own-components";
 import { ErrorNotice } from "./ErrorNotice";
 import { Icon } from "./Icon";
-import { setLastPressedColor, type UnityBand } from "./NativeWindowView";
+import { isNoneObject, setLastPressedColor, type UnityBand } from "./NativeWindowView";
 import { useImmediateEdit } from "./useImmediateEdit";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
@@ -403,6 +403,18 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         <button type="button" className={styles.ownRefMain} disabled={!can} title={text} onClick={() => band.press(e)}>
           {text}
         </button>
+        {!isNoneObject(text) && (
+          <button
+            type="button"
+            className={styles.ownRefClear}
+            disabled={!can}
+            aria-label={t("native.object_clear")}
+            title={t("native.object_clear")}
+            onClick={() => band.press(e, "clear")}
+          >
+            <Icon name="close" size={11} />
+          </button>
+        )}
         <button
           type="button"
           className={styles.ownRefPicker}

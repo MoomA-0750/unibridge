@@ -158,6 +158,28 @@ public static partial class UnibridgeTools
         return id;
     }
 
+    /// <summary>色を選ぶ窓が HDR の色の欄から開いたか（ColorPicker の m_HDR）</summary>
+    private static bool PickerIsHdr(EditorWindow w)
+    {
+        if (w == null || w.GetType().FullName != "UnityEditor.ColorPicker") return false;
+        FieldInfo f = w.GetType().GetField("m_HDR", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        return f != null && f.GetValue(w) is bool b && b;
+    }
+
+    /// <summary>色を選ぶ窓の今の色（"r,g,b,a"）。色の窓でなければ空</summary>
+    private static string PickerColorValue(EditorWindow w)
+    {
+        if (w == null || w.GetType().FullName != "UnityEditor.ColorPicker") return "";
+        try
+        {
+            PropertyInfo prop = w.GetType().GetProperty("color", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            if (prop?.GetValue(null) is Color c)
+                return string.Join(",", new[] { c.r, c.g, c.b, c.a }.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        catch { }
+        return "";
+    }
+
     private static OpenWindowEntry DescribeWindow(EditorWindow w)
     {
         string kind;
@@ -165,6 +187,8 @@ public static partial class UnibridgeTools
         Rect r = w.position;
         return new OpenWindowEntry
         {
+            colorHdr = PickerIsHdr(w),
+            colorValue = PickerColorValue(w),
             id = w.GetInstanceID(),
             generation = WindowGeneration,
             type = w.GetType().FullName,
@@ -1100,7 +1124,7 @@ public static partial class UnibridgeTools
                 // ★Unity の色の窓は色の輪や R/G/B を独自に描くので部品として拾えない。色は画面で選んで渡す
                 if (spec.type == "SetColor")
                 {
-                    bool set = SetPickerColor(w, spec.color);
+                    bool set = SetPickerColor(w, spec.color, spec.intensity);
                     if (set) used++;
                     steps.Add(new WindowInputStep { type = spec.type, x = spec.x, y = spec.y, used = set });
                     continue;
@@ -1223,7 +1247,7 @@ public static partial class UnibridgeTools
     /// DragPerform を送る。物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトなら
     /// コンポーネントとして付く。受けなければ何もしない（false）
     /// </summary>
-    private static bool SetPickerColor(EditorWindow w, string hex)
+    private static bool SetPickerColor(EditorWindow w, string hex, float intensity = 0f)
     {
         if (w.GetType().FullName != "UnityEditor.ColorPicker")
             throw new Exception("SetColor は色を選ぶ窓（ColorPicker）にだけ送れます");
@@ -1231,6 +1255,12 @@ public static partial class UnibridgeTools
             throw new Exception($"SetColor の色が読めません: {hex}");
         PropertyInfo prop = w.GetType().GetProperty("color", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
         if (prop == null || !prop.CanWrite) throw new Exception("ColorPicker.color が見つかりません");
+        // HDR の欄なら明るさを掛ける（Unity の色の窓の Intensity と同じ。2 の何乗倍か）
+        if (intensity != 0f && PickerIsHdr(w))
+        {
+            float k = Mathf.Pow(2f, intensity);
+            c = new Color(c.r * k, c.g * k, c.b * k, c.a);
+        }
         try { prop.SetValue(null, c); }
         catch (TargetInvocationException e) when (e.InnerException is ExitGUIException) { }
         // 色の欄は、開いた元の窓に届く "ColorPickerChanged" で ColorPicker.color を読みに行く
@@ -1396,6 +1426,10 @@ public static partial class UnibridgeTools
         public float width;
         public float height;
         public float pixelsPerPoint;
+        /// <summary>色を選ぶ窓のとき: HDR の色の欄から開いたか</summary>
+        public bool colorHdr;
+        /// <summary>色を選ぶ窓のとき: 今の色（"r,g,b,a"）</summary>
+        public string colorValue;
     }
 
     [Serializable]
@@ -1470,6 +1504,8 @@ public static partial class UnibridgeTools
         public string assetPath;
         /// <summary>入れる色（SetColor のみ。"RRGGBBAA"）</summary>
         public string color;
+        /// <summary>HDR の色の明るさ（SetColor のみ。2 の何乗倍か。HDR の欄のときだけ効く）</summary>
+        public float intensity;
         public bool shift;
         public bool ctrl;
         public bool alt;

@@ -6945,7 +6945,7 @@
 }
 
 .hierarchyVisOn {
-  color: var(--text);
+  color: var(--foreground);
   opacity: 1;
 }
 
@@ -7003,4 +7003,40 @@
   grid-template-columns: 1fr 80px;
   align-items: center;
   gap: 8px;
+}
+
+/* 物を入れる欄の「×」（None にする）。◉ の左に置く */
+.nativeObjectClear {
+  flex: none;
+  width: 16px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-right: none;
+  border-left: none;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.nativeObjectClear:hover,
+.ownRefClear:hover {
+  color: var(--foreground);
+}
+
+.ownRefClear {
+  composes: field fieldSm;
+  flex: none;
+  width: 26px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: none;
+  border-radius: 0;
+  color: var(--muted);
+  cursor: pointer;
 }

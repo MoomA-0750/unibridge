@@ -70,6 +70,8 @@ export const en: Record<keyof typeof ja, string> = {
   "sceneView.snap_hint": "Even when off, hold Ctrl (⌘) while dragging to snap",
   "files.prefab_drop.original": "Original Prefab",
   "files.prefab_drop.variant": "Prefab Variant (for a prefab root)",
+  "native.object_clear": "Clear (set to None)",
+  "color_picker.intensity": "Intensity (HDR)",
   "hierarchy.search": "Search",
   "hierarchy.search_none": "Nothing matches",
   "hierarchy.prefab_prefix": "Prefab:",
