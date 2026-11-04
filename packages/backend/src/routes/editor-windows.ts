@@ -211,6 +211,11 @@ editorWindowsRouter.post("/:id/target", async (c) => {
     // Project で選んだアセット（targetId より優先。Inspector にそのアセットを出す）
     const assetPath =
       body && typeof body.assetPath === "string" && !body.assetPath.includes("..") ? body.assetPath.trim() : "";
+    // 複数（Hierarchy で複数選んでいる）。Inspector はまとめて直す表示になる
+    const targetIds =
+      body && Array.isArray(body.targetIds)
+        ? (body.targetIds as unknown[]).filter((x): x is string => typeof x === "string" && x !== "" && !x.includes(","))
+        : [];
 
     let result: string | null = null;
     await runUnityJob(
@@ -219,7 +224,13 @@ editorWindowsRouter.post("/:id/target", async (c) => {
         extraArgs: [
           "-windowId",
           id,
-          ...(assetPath ? ["-assetPath", assetPath] : targetId ? ["-targetId", targetId] : []),
+          ...(assetPath
+            ? ["-assetPath", assetPath]
+            : targetIds.length > 1
+              ? ["-targetIds", targetIds.join(",")]
+              : targetId
+                ? ["-targetId", targetId]
+                : []),
         ],
       },
       (l) => {

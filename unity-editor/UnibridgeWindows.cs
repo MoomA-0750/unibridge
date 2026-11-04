@@ -841,6 +841,32 @@ public static partial class UnibridgeTools
         }
     }
 
+    private static MethodInfo FindMethodInHierarchy(Type t, string name)
+    {
+        for (Type cur = t; cur != null; cur = cur.BaseType)
+        {
+            MethodInfo m = cur.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+            if (m != null) return m;
+        }
+        return null;
+    }
+
+    /// <summary>Inspector が見ている物の数（最初のエディターの targets）。分からなければ 0</summary>
+    private static int InspectedCount(EditorWindow w)
+    {
+        try
+        {
+            var tracker = w.GetType().GetProperty("tracker", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?.GetValue(w) as ActiveEditorTracker;
+            Editor[] eds = tracker?.activeEditors;
+            return eds != null && eds.Length > 0 ? eds[0].targets.Length : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
     /// <summary>
     /// 窓に対象を差して固定する。`-targetId` を省くと**施錠を外す**（追従に戻す）。
     ///
@@ -891,6 +917,22 @@ public static partial class UnibridgeTools
                     throw new Exception($"対象のGameObjectが見つかりません: {targetId}");
             }
 
+            // 複数（Hierarchy で複数選んでいる）。Unity と同じく、Inspector はまとめて直す表示になる
+            UnityEngine.Object[] many = null;
+            string targetIds = GetArg("-targetIds");
+            if (string.IsNullOrEmpty(assetPath) && !string.IsNullOrEmpty(targetIds))
+            {
+                var list = new List<UnityEngine.Object>();
+                foreach (string one in targetIds.Split(','))
+                {
+                    if (!GlobalObjectId.TryParse(one.Trim(), out GlobalObjectId g)) continue;
+                    if (GlobalObjectId.GlobalObjectIdentifierToObjectSlow(g) is GameObject go) list.Add(go);
+                }
+                if (list.Count == 0) throw new Exception($"対象のGameObjectが見つかりません: {targetIds}");
+                many = list.ToArray();
+                target = many[many.Length - 1];
+            }
+
             bool locked;
             if (target == null)
             {
@@ -903,8 +945,20 @@ public static partial class UnibridgeTools
                 // ★前の対象に固定したままだと、選択を変えても窓は追従しない（Costume_Dress を選んでも
                 //   Plum のままだった）。いったん外してから選び、固定し直す
                 locker.SetValue(w, false);
+                // ★複数のときは、Inspector の「物をまとめて固定する」口（SetObjectsLocked。Unity の
+                //   Properties… と同じ）を使う。選択を立てて固定するやり方では、窓は最後の1つしか
+                //   見なかった（まとめて直す表示にならない）
+                MethodInfo lockMany = many != null ? FindMethodInHierarchy(w.GetType(), "SetObjectsLocked") : null;
+                if (lockMany != null)
+                {
+                    lockMany.Invoke(w, new object[] { new List<UnityEngine.Object>(many) });
+                    // 固定した物から中身を作り直させる（作り直すまでは空のまま）
+                    (w.GetType().GetProperty("tracker", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                        ?.GetValue(w) as ActiveEditorTracker)?.ForceRebuild();
+                    WindowRepaintNow(parent);
+                }
                 // ★D22そのもの。立てて、戻す。戻すのは Dispose が引き受ける
-                using (new SelectionScope(target))
+                else using (many != null ? new SelectionScope(many) : new SelectionScope(target))
                 {
                     // 施錠する前に**窓に拾わせる**。ここを飛ばすと空のまま固定される
                     WindowRepaintNow(parent);
@@ -930,6 +984,7 @@ public static partial class UnibridgeTools
                 inspectedName = inspected != null ? inspected.name : "",
                 inspectedType = inspected != null ? inspected.GetType().FullName : "",
                 selectionAfter = Selection.activeObject != null ? Selection.activeObject.name : "",
+                inspectedCount = InspectedCount(w),
             };
             Debug.Log($"{WindowTag} target {JsonUtility.ToJson(result)}");
 
@@ -1480,6 +1535,8 @@ public static partial class UnibridgeTools
         /// <summary>施錠できたか。false は追従に戻したということ</summary>
         public bool locked;
         public string targetId;
+        /// <summary>窓が見ている物の数（複数ならまとめて直す表示）</summary>
+        public int inspectedCount;
         public string targetName;
         /// <summary>★頼んだものではなく**窓が実際に見ているもの**（施錠の裏取り）</summary>
         public string inspectedName;

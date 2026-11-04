@@ -63,6 +63,15 @@ public static partial class UnibridgeTools
             }
         }
 
+        /// <summary>いくつかを選んだことにする（最後の物が activeObject。Inspector はまとめて直す表示になる）</summary>
+        public SelectionScope(UnityEngine.Object[] targets)
+        {
+            savedObjects = Selection.objects;
+            savedActive = Selection.activeObject;
+            Selection.objects = targets ?? new UnityEngine.Object[0];
+            Selection.activeObject = targets != null && targets.Length > 0 ? targets[targets.Length - 1] : null;
+        }
+
         public void Dispose()
         {
             Selection.objects = savedObjects ?? new UnityEngine.Object[0];

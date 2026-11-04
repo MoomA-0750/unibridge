@@ -39,7 +39,13 @@ function readUnityView(): boolean {
 
 export function UnityInspectorPanel() {
   const t = useT();
-  const { selectedNode, selectedAssetPath, selectionKind, inspectorDetail } = useHierarchyPick("selectedNode", "selectedAssetPath", "selectionKind", "inspectorDetail");
+  const { selectedNode, selectedIds, selectedAssetPath, selectionKind, inspectorDetail } = useHierarchyPick(
+    "selectedNode",
+    "selectedIds",
+    "selectedAssetPath",
+    "selectionKind",
+    "inspectorDetail",
+  );
   /** 上の部分も Unity の描画で出す */
   const [unityView, setUnityView] = useState(readUnityView);
   const toggleUnityView = () => {
@@ -55,14 +61,21 @@ export function UnityInspectorPanel() {
   //   掛けていれば、掛けたときに見ていたものを出し続ける
   const [locked, setLocked] = useState(false);
   const panelHost = usePanelHost();
+  // 複数選んでいれば、すべて（Unity と同じく、まとめて直す表示になる）
+  const manyKey =
+    selectionKind === "node" && selectedNode && selectedIds.length > 1 && selectedIds.includes(selectedNode.id)
+      ? selectedIds.join(",")
+      : "";
   const following =
     selectionKind === "asset" && selectedAssetPath
-      ? { id: "", asset: selectedAssetPath }
-      : { id: selectedNode?.id ?? "", asset: "" };
+      ? { id: "", asset: selectedAssetPath, many: "" }
+      : { id: selectedNode?.id ?? "", asset: "", many: manyKey };
   const [shown, setShown] = useState(following);
-  if (!locked && (shown.id !== following.id || shown.asset !== following.asset)) setShown(following);
+  if (!locked && (shown.id !== following.id || shown.asset !== following.asset || shown.many !== following.many))
+    setShown(following);
   const targetId = shown.id;
   const targetAsset = shown.asset;
+  const targetMany = shown.many;
   // 毎回作り直すと、見出しが「別の中身になった」とみなして打ちかけを捨て続ける
   const placeholder = useMemo(
     () => (selectedNode ? placeholderInspectorDetail(selectedNode) : null),
@@ -107,7 +120,12 @@ export function UnityInspectorPanel() {
     let alive = true;
     void (async () => {
       try {
-        await setEditorWindowTarget(windowId, targetId || undefined, targetAsset || undefined);
+        await setEditorWindowTarget(
+          windowId,
+          targetId || undefined,
+          targetAsset || undefined,
+          targetMany ? targetMany.split(",") : undefined,
+        );
         if (!alive) return;
         // ★前の失敗の表示を消す。Play を抜けた直後は、Hierarchy が新しい id を取り直す前に
         //   Play 中の id で差して「見つかりません」になり、取り直したあと差し直して通っても
@@ -123,7 +141,7 @@ export function UnityInspectorPanel() {
     };
     // ★attempt も見る: つながらない間に対象を合わせ損ねると、つながり直して窓を取り直しても（id が同じなら）
     //   合わせ直さず、見出しは新しい物・中身は前の物のままだった（2026-11-03、backend を止めて確かめた）
-  }, [windowId, targetId, targetAsset, attempt]);
+  }, [windowId, targetId, targetAsset, targetMany, attempt]);
 
   // ★Play に入る・抜けるときの読み込み直しの最中に窓を取りに行くと、通信が切れて失敗する
   //   （socket hang up）。入りきった・抜けきったときの「中身が変わった」でやり直す
@@ -166,8 +184,9 @@ export function UnityInspectorPanel() {
   //   Unity の描画に戻すと、届いたときに見出しが入れ替わって画面がちらついた
   const headerDetail =
     inspectorDetail?.id === targetId ? inspectorDetail : selectedNode?.id === targetId ? placeholder : null;
+  // 複数のときは全体を Unity の描画で出す（名前の欄・Transform の値が違うときの「—」まで Unity と同じ）
   const ownHeader =
-    !unityView && !targetAsset && !!targetId && !!headerDetail && canDrawInspectorHeader(headerDetail);
+    !unityView && !targetMany && !targetAsset && !!targetId && !!headerDetail && canDrawInspectorHeader(headerDetail);
   // コンポーネントの中身のうち自前で描けるものは、Unity の描画を待たずに描く（`lib/own-components.ts`）。
   // 見出し（Transform まで）を自前で描いているときだけ（「Unity の表示のまま」なら全部 Unity）
   const ownBodies =
