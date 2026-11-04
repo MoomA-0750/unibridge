@@ -106,9 +106,39 @@ type Running = {
   mode: AssistantMode;
   openProject: OpenProject;
   write: (obj: unknown) => void;
+  /** 返答している（結果がまだ来ていない） */
+  turnActive: boolean;
+  /** 返答が済んで残っていたプロセスを、次の発言のために止めた（控えはもう次のプロセスのもの） */
+  superseded: boolean;
 };
 type OpenProject = { id: string; name: string; path: string } | null;
 let running: Running | null = null;
+
+/**
+ * 返答している（画面に「返答中」と出す）。返答が済んでも、Claude が裏で動かした命令を待つ間や、
+ * Windows で孫のプロセスが出力の口を掴んでいる間はプロセスが残るが、それは返答中とは見なさない
+ */
+function isBusy(r: Running | null): r is Running {
+  return !!r && (r.turnActive || r.inFlight.length > 0);
+}
+
+/** 返答が済んで残っているだけのプロセスを止め、控えを書き切る（次の発言・別の会話のため） */
+function supersede(r: Running): void {
+  r.superseded = true;
+  r.inputOpen = false;
+  if (running === r) {
+    running = null;
+    emitPermission = null;
+  }
+  denyAllPermissions();
+  const live = liveSessions.get(r.sessionId);
+  if (live) saveSession(live);
+  try {
+    r.child.kill("SIGTERM");
+  } catch {
+    // もう終わっている
+  }
+}
 
 // --- 許可を聞く（MCP の approve → 画面 → 押された答え） --------------------------
 
@@ -261,7 +291,7 @@ export function listSessions(): AssistantSessionSummary[] {
       projectId: s.projectId,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
-      running: running?.sessionId === s.id,
+      running: isBusy(running) && running.sessionId === s.id,
       messageCount: s.messages.length,
     });
   }
@@ -284,7 +314,11 @@ export function createSession(projectId: string | null): AssistantSession {
 }
 
 export function deleteSession(id: string): boolean {
-  if (running?.sessionId === id) return false;
+  if (running?.sessionId === id) {
+    if (isBusy(running)) return false;
+    supersede(running);
+    liveSessions.delete(id);
+  }
   try {
     fs.rmSync(sessionPath(id));
     return true;
@@ -298,7 +332,7 @@ export function sessionView(id: string) {
   // 返答中は書き途中の控え（ファイルへは少し遅れて書く）
   const s = liveSessions.get(id) ?? loadSession(id);
   if (!s) return null;
-  const isRunning = running?.sessionId === id;
+  const isRunning = isBusy(running) && running.sessionId === id;
   const waiting = isRunning
     ? [...permissions.values()].filter((p) => p.allow === undefined).map(({ id: pid, summary, toolName }) => ({ id: pid, summary, toolName }))
     : [];
@@ -312,11 +346,11 @@ export function sessionView(id: string) {
 }
 
 export function runningSessionId(): string | null {
-  return running?.sessionId ?? null;
+  return isBusy(running) ? running.sessionId : null;
 }
 
 export function isAssistantRunning(): boolean {
-  return running !== null;
+  return isBusy(running);
 }
 
 /**
@@ -326,6 +360,10 @@ export function isAssistantRunning(): boolean {
 export function cancelAssistant(): boolean {
   const r = running;
   if (!r) return false;
+  if (!isBusy(r)) {
+    supersede(r);
+    return true;
+  }
   denyAllPermissions();
   if (!r.inputOpen) {
     r.killed = true;
@@ -369,12 +407,14 @@ function childEnv(): NodeJS.ProcessEnv {
  * openProject は、いま unibridge で開いているプロジェクト（Unity の道具と取り込みはこれに対して動く）
  */
 export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject): void {
+  if (running && !isBusy(running)) supersede(running);
   if (running) {
     if (running.sessionId !== sessionId) throw new Error("assistant_busy");
     queueMessage(running, message, mode);
     return;
   }
-  const session = loadSession(sessionId);
+  // 止めたばかりのプロセスの控えがあれば、それを引き継ぐ（ファイルより新しい）
+  const session = liveSessions.get(sessionId) ?? loadSession(sessionId);
   if (!session) throw new Error("no such session");
   startRun(session, message, mode, openProject);
 }
@@ -481,6 +521,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     backlog: [],
     mode,
     openProject,
+    turnActive: true,
+    superseded: false,
     write: (obj) => {
       if (r.inputOpen && child.stdin?.writable) child.stdin.write(`${JSON.stringify(obj)}\n`);
     },
@@ -555,10 +597,13 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     reply = { role: "assistant", text: "", tools: [], at };
     session.messages.push(reply);
     turnOpen = true;
+    r.turnActive = true;
     touch();
   };
 
   const handleLine = (line: string) => {
+    // 次のプロセスに譲ったあとに届いた行は、もう控えに書かない
+    if (r.superseded) return;
     let ev: Record<string, unknown>;
     try {
       ev = JSON.parse(line) as Record<string, unknown>;
@@ -568,6 +613,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     if (ev.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
       session.sessionId = ev.session_id;
       turnOpen = true;
+      r.turnActive = true;
       touch();
       return;
     }
@@ -611,6 +657,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     }
     if (ev.type === "result") {
       turnOpen = false;
+      r.turnActive = false;
       if (typeof ev.session_id === "string") session.sessionId = ev.session_id;
       if (r.interrupting) {
         r.interrupting = false;
@@ -643,12 +690,18 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
         resolve(-1);
       });
       child.on("close", (c, signal) => resolve(signal ? -2 : c));
+      // ★Windows では、Claude が動かした命令（孫）が出力の口を掴んでいると close が来ない。
+      //   終わったら、残りの出力を少し待ってから片付ける
+      child.on("exit", (c, signal) => setTimeout(() => resolve(signal ? -2 : c), 1000));
     });
+    if (r.superseded) return; // 片付けは止めた側で済んでいる
     if (buf.trim()) handleLine(buf.trim());
     r.inputOpen = false;
+    r.turnActive = false;
+    r.superseded = true; // 二度片付けない（close と exit の両方が来る）
     denyAllPermissions();
     emitPermission = null;
-    running = null;
+    if (running === r) running = null;
     liveSessions.delete(session.id);
 
     // 結果が来ないまま終わった返答
