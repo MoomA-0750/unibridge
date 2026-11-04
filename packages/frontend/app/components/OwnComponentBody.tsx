@@ -403,7 +403,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         <button type="button" className={styles.ownRefMain} disabled={!can} title={text} onClick={() => band.press(e)}>
           {text}
         </button>
-        {!isNoneObject(text) && (
+        {!isNoneObject(text) && !e.disabled && (
           <button
             type="button"
             className={styles.ownRefClear}

@@ -544,6 +544,8 @@ export type EditorWindowElement = {
   text: string;
   tooltip: string;
   image: boolean;
+  /** 押せない（Unity が無効の状態で描いた欄。Script の欄など）。古い常駐には無い */
+  disabled?: boolean;
   on: boolean;
   hover: boolean;
   active: boolean;

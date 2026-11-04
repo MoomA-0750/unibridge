@@ -67,6 +67,8 @@ public static partial class UnibridgeTools
         /// <summary>色見本（ColorField の中身）の色。"#RRGGBBAA"。色見本でなければ空</summary>
         public string swatch = "";
         public bool wordWrap;
+        /// <summary>押せない（GUI.enabled が切れている間に描かれた。Script の欄など）</summary>
+        public bool disabled;
         /// <summary>
         /// 絵（アイコン・サムネイル）を画像にしたもの（data URL）。batch の仮の窓には撮った絵が
         /// 無いので、テクスチャから直接作る。GUI の窓では空（ブラウザは撮った絵から切り抜く）
@@ -360,6 +362,7 @@ public static partial class UnibridgeTools
                     color = "#" + ColorUtility.ToHtmlStringRGBA(c),
                     wordWrap = ve.resolvedStyle.whiteSpace == WhiteSpace.Normal,
                     texture = tex ?? ve.resolvedStyle.backgroundImage.texture,
+                    disabled = !ve.enabledInHierarchy,
                 });
                 if (kind != "uie-foldout") return; // 中の Label を二重に拾わない
             }
@@ -414,6 +417,7 @@ public static partial class UnibridgeTools
                 color = "#" + ColorUtility.ToHtmlStringRGBA(c),
                 wordWrap = style.wordWrap,
                 texture = content?.image,
+                disabled = !GUI.enabled,
             });
         }
         catch

@@ -683,7 +683,7 @@ export function NativeWindowView({
                   >
                     <span className={styles.nativeText}>{e.text}</span>
                   </button>
-                  {!isNoneObject(e.text) && (
+                  {!isNoneObject(e.text) && !e.disabled && (
                     <button
                       type="button"
                       className={styles.nativeObjectClear}

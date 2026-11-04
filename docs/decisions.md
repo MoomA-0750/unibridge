@@ -947,3 +947,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 直し方: 続けて打つ文字を Unity 側でまとめ、最後の1文字の手前までを使い回しの文字の編集器（EditorGUI.s_RecycledEditor）に直接入れて、最後の1文字だけをキーとして送る。値の書き換えが1回になる。仮の窓では描く回の外で keyboardControl が 0 になるので、入力中かは EditorGUIUtility.editingTextField と編集器の controlID で見る。
 - 画面側で値の名前を引いて自前の欄で書く避け方（ベクトルの行・Camera の Near など）は残す。Unity の欄に打つより確実なため。
 - ついでに、物を入れる欄の「×」が「(None)」（Light の Cookie）にも出ていたのを直した。
+
+## 2026-11-04 Graphic Raycaster・Canvas Group の中身が出ない（二重に見える）件
+
+- 前に「二重に重なって見える」と記録した件は、今回見ると見出しだけで中身が空だった。どちらも独自の Inspector を持たないので、Unity 2022 では UI Toolkit の既定の Inspector で描かれる。その欄（PropertyField）は画面の更新の回で値に結び付けてから作られるので、画面の無い常駐では作られなかった。
+- 直し方: 常駐の間だけ EditorSettings.inspectorUseIMGUIDefaultInspector（2022.3 では非公開なのでリフレクション）をオンにする。本物の Unity の Project Settings にもある設定で、中身の欄は同じ。仮の窓は IMGUI の描画を確実に拾える。
+- 設定を変えると EditorSettings に「変わった」の印が付き、Unity が終わるときに EditorSettings.asset を新しい版の形で全部書き直して、本人のリポジトリに大きな差分が出た。変えた直後と戻した直後に EditorUtility.ClearDirty で印を消す。
+- UI Toolkit の結び付けを常駐の中で回す方法（パネルの更新を回す）も考えたが、どの回で欄が作られるかが Unity の版で変わりうるので、設定で IMGUI に寄せる方を選んだ。

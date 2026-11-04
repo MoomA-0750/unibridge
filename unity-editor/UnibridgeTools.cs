@@ -5890,6 +5890,65 @@ Shader ""Hidden/UnibridgeSelection"" {
         StartListening(port);
     }
 
+    /// <summary>常駐の間だけ「既定の Inspector を IMGUI で描く」にしたか（終わるときに戻す）</summary>
+    private const string ImguiDefaultInspectorKey = "Unibridge.ImguiDefaultInspector";
+
+    /// <summary>
+    /// ★独自の Inspector を持たないコンポーネント（Graphic Raycaster・Canvas Group など）は、Unity 2022 では
+    ///   UI Toolkit の既定の Inspector で描かれ、その欄（PropertyField）は画面の更新の回で値に結び付けてから
+    ///   作られる。画面の無い常駐では作られず、見出しだけで中身が空だった。常駐の間だけ、Unity の設定
+    ///   「既定の Inspector を IMGUI で描く」をオンにする（中身は同じ欄。本物の Unity でも選べる設定）。
+    ///   ProjectSettings に残さないよう、終わるとき（と次に起きたとき）に元に戻す
+    /// </summary>
+    /// <summary>EditorSettings.inspectorUseIMGUIDefaultInspector（2022.3 では公開されていないので引く）</summary>
+    private static System.Reflection.PropertyInfo ImguiDefaultInspectorProperty() =>
+        typeof(EditorSettings).GetProperty("inspectorUseIMGUIDefaultInspector",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+
+    private static void UseImguiDefaultInspector()
+    {
+        try
+        {
+            var prop = ImguiDefaultInspectorProperty();
+            if (prop == null || !prop.CanWrite) return;
+            if (prop.GetValue(null) is bool on && on) return;
+            prop.SetValue(null, true);
+            ClearEditorSettingsDirty();
+            SessionState.SetBool(ImguiDefaultInspectorKey, true);
+            EditorApplication.quitting -= RestoreDefaultInspectorSetting;
+            EditorApplication.quitting += RestoreDefaultInspectorSetting;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeDaemon] 既定の Inspector を IMGUI にできませんでした: {e.Message}");
+        }
+    }
+
+    private static void RestoreDefaultInspectorSetting()
+    {
+        if (!SessionState.GetBool(ImguiDefaultInspectorKey, false)) return;
+        try { ImguiDefaultInspectorProperty()?.SetValue(null, false); } catch { }
+        ClearEditorSettingsDirty();
+        SessionState.EraseBool(ImguiDefaultInspectorKey);
+    }
+
+    /// <summary>
+    /// ★EditorSettings に付いた「変わった」の印を消す。設定を変えると印が付き、Unity は終わるときに
+    ///   EditorSettings.asset を書き直した（値は戻しても、新しい版の形で全部書き直して大きな差分が出た）
+    /// </summary>
+    private static void ClearEditorSettingsDirty()
+    {
+        try
+        {
+            UnityEngine.Object o = Unsupported.GetSerializedAssetInterfaceSingleton("EditorSettings");
+            if (o != null) EditorUtility.ClearDirty(o);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeDaemon] EditorSettings の印を消せませんでした: {e.Message}");
+        }
+    }
+
     /// <summary>
     /// ドメインリロード（スクリプト再コンパイル等）で待ち受けとメインスレッドの
     /// ポンプは失われるが、プロセス自体は生き残る。放置すると2GBを抱えたまま
@@ -5908,6 +5967,7 @@ Shader ""Hidden/UnibridgeSelection"" {
 
     private static void StartListening(int port)
     {
+        UseImguiDefaultInspector();
         if (daemonListener != null) return;
 
         // batch では、ツールが窓を開こうとすると常駐ごと落ちる。先に仮の窓の仕組みを差し込む
