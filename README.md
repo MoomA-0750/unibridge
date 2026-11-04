@@ -105,6 +105,19 @@ pnpm dev:frontend                 # :3000
 Tailscale経由で `http://<ホスト名>:3000`（例: `http://general-console.tailnet.example:3000`）。
 **3001番は開かなくて構いません**（frontendが `/api/*` を中継するため、端末から見えるのは3000番だけです）。
 
+### 常用の PC で本番のビルドで動かす（Windows）
+
+`pnpm dev` は開発モードなので、画面が重く、ファイルを保存するたびに作り直されます。いつも使う PC では
+`scripts/prod/start.ps1` で起こします（backend は `tsx watch` のまま、画面は `next build --webpack` してから `next start`。
+ログは `%LOCALAPPDATA%\unibridge-logs`）。ログオン時に起こすなら、タスクスケジューラからこれを呼びます。
+
+更新するときは `git pull` → `packages/backend/src/index.ts` の時刻を更新（backend が読み直す）→ 画面が変わったら
+`scripts/prod/front.ps1`。front.ps1 は今動いていない方の置き場（`.next-prod-a` / `.next-prod-b`）にビルドしてから
+入れ替えるので、ビルドの間も画面は止まらず、ビルドに失敗しても前の画面が残ります。
+
+https で開くなら `tailscale serve --bg 3000`（tailnet の中だけ。`https://<ホスト名>.<tailnet>.ts.net/`）。
+https だと Scene・Game を WebCodecs で映せます（http では MSE）。やめるときは `tailscale serve --https=443 off`。
+
 **この時点ではUnityは起動しません。** Unityが起きるのはプロジェクト一覧の
 **「Unityで開く」**を押したときです（初回は起動に20〜25秒）。
 

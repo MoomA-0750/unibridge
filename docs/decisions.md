@@ -968,3 +968,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本番ビルドで、ui.module.css の `:global([data-asset-over])` だけの規則が誤りになった（CSS Modules はローカルなクラスを含まない規則を書けない。開発モードでは見逃されていた）。globals.css へ移した。
 - Turbopack の本番ビルドは、手元（gco）では CPU を使わずに待ち続けて終わらなかった（CSS を直したあとも）。webpack なら 30 秒ほどで通るので、本番ビルドは `next build --webpack` にした。開発モード（next dev）は Turbopack のまま。
 - tsconfig の include と eslint の除外に .next-prod-a・.next-prod-b を書いておいた。書いていないと、ビルドが tsconfig を書き換えて tofu の作業ツリーに差分が出る。
+
+## 2026-11-05 tofu を本番のビルドと https に切り替えた
+
+- 予定の仕事 ub-test-dev の起動先を `C:\Users\MoomA\ub-test\dev.ps1`（`pnpm dev`）から `scripts\prod\start.ps1` に替えた。開発モードを止めて起こし直し、tofu でも webpack の本番ビルドが通って（.next-prod-a）、3000 番の画面・画面経由の API が 200 で返った。
+- `tailscale serve --bg 3000` で https://to-fu.tailnet.example/ を開いた（tailnet の中だけ）。画面・API・ログの流れ（/api/logs/stream）が届く。最初の1回だけ証明書の用意で待たされた。
+- 戻し方: 予定の仕事の起動先を dev.ps1 に戻して起こし直す。https は `tailscale serve --https=443 off`。http://to-fu:3000 も今までどおり開ける。
