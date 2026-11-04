@@ -200,6 +200,18 @@ export function PreviewPanel() {
     viewRef.current = viewFlags;
   }, [viewFlags]);
   const [viewMenu, setViewMenu] = useState(false);
+  /** 指で操作する端末か（案内の文を替える） */
+  const [coarse, setCoarse] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(pointer: coarse)");
+    const update = () => setCoarse(mq.matches);
+    const timer = window.setTimeout(update, 0);
+    mq.addEventListener("change", update);
+    return () => {
+      window.clearTimeout(timer);
+      mq.removeEventListener("change", update);
+    };
+  }, []);
   const viewMenuRef = useRef<HTMLSpanElement>(null);
   // メニューの外を押すか Esc で閉じる
   useEffect(() => {
@@ -1359,7 +1371,8 @@ export function PreviewPanel() {
       </div>
 
       <p className={styles.previewOverlayHint}>
-        {t(`controls.hint.${scheme}` as MessageKey)}
+        {/* 指の端末では指の操作だけを短く出す（マウスの説明が2行になって絵に重なった） */}
+        {coarse ? t("controls.hint.touch") : t(`controls.hint.${scheme}` as MessageKey)}
         {!streaming
           ? ""
           : paused

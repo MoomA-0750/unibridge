@@ -6949,11 +6949,11 @@
   opacity: 1;
 }
 
+/* 指の端末では、変えている物だけに出す（狭い画面で横幅を取らない。変えるのは行の長押しメニューから） */
 @media (pointer: coarse) {
   .hierarchyVis {
-    opacity: 0.3;
+    display: none;
   }
-  .hierarchyVis,
   .hierarchyVisOn {
     width: 26px;
     height: 26px;

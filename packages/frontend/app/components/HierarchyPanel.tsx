@@ -701,6 +701,22 @@ export function HierarchyPanel() {
             void gameObjectOp(action, { targetIds: targets.map((x) => x.id) }, labelFor(key, targets)),
         })),
       },
+      // 目・押す印（指の端末では行の列を常には出さないので、ここからも変えられるようにする）
+      ...(dumpedScenePath
+        ? [
+            {
+              key: "row/hide",
+              label: visibility.hidden.has(node.id) ? t("hierarchy.menu.show_in_scene") : t("hierarchy.menu.hide_in_scene"),
+              separator: true,
+              onSelect: () => void setVisibilityFor(targets, "hidden", !visibility.hidden.has(node.id)),
+            },
+            {
+              key: "row/pick",
+              label: visibility.unpickable.has(node.id) ? t("hierarchy.menu.enable_picking") : t("hierarchy.menu.disable_picking"),
+              onSelect: () => void setVisibilityFor(targets, "picking", !visibility.unpickable.has(node.id)),
+            },
+          ]
+        : []),
       {
         key: "row/active",
         label: isActiveShown(node) ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
