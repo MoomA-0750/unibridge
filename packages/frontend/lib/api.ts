@@ -1313,7 +1313,15 @@ export function submitUndoJob(action: "undo" | "redo" | "state", scenePath?: str
 }
 
 /** GameObject の操作（Unity のショートカットと同じ。シーンのみ）。できた物の id は結果の newIds */
-export type GameObjectOpAction = "create-empty" | "duplicate" | "paste" | "move";
+export type GameObjectOpAction =
+  | "create-empty"
+  | "duplicate"
+  | "paste"
+  | "move"
+  | "unpack"
+  | "unpack-completely"
+  | "make-prefab"
+  | "make-variant";
 
 /** GameObject の操作の指定（どれを・どこへ） */
 export type GameObjectOpOptions = {
@@ -1324,6 +1332,8 @@ export type GameObjectOpOptions = {
   siblingOf?: string;
   place?: "before" | "after";
   newName?: string;
+  /** make-prefab・make-variant で書き出すフォルダ（Assets の中。省くと既定の場所） */
+  folder?: string;
 };
 
 export function submitGameObjectOpJob(

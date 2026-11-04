@@ -47,7 +47,8 @@ const structuralEditSchema = z.discriminatedUnion("op", [
   z.object({
     name: z.literal("structural-edit"),
     op: z.literal("gameobject-op"),
-    action: z.enum(["create-empty", "duplicate", "paste", "move"]),
+    action: z.enum(["create-empty", "duplicate", "paste", "move", "unpack", "unpack-completely", "make-prefab", "make-variant"]),
+    folder: z.string().regex(/^Assets(\/[^/]+)*$/).refine((v) => !v.includes(".."), "bad folder").optional(),
     targetIds: z.array(z.string().min(1).regex(/^[^|]+$/)).max(500).optional(),
     parentId: z.string().optional(),
     parentMode: z.enum(["same", "under", "root"]).optional(),

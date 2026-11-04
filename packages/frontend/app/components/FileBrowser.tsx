@@ -28,6 +28,9 @@ import { onUnityPing } from "@/lib/events";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { startAssetDrag, useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
+
+/** 開いているプロジェクトのフォルダは、Hierarchy の物も受ける（落とすと Prefab にする。Unity と同じ） */
+const PROJECT_FOLDER_FROM = { "data-asset-from": "download,project,asset,gameobject" } as const;
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
 import { SelectionBar } from "./SelectionBar";
 import { Icon } from "./Icon";
@@ -132,7 +135,7 @@ function FileRow({
     <li
       className={selected ? styles.fileRowOn : styles.fileRow}
       data-entry-path={entry.path}
-      {...(entry.type === "directory" ? { ...FOLDER_DROP, "data-drop-dir": entry.path } : {})}
+      {...(entry.type === "directory" ? { ...FOLDER_DROP, ...PROJECT_FOLDER_FROM, "data-drop-dir": entry.path } : {})}
       onContextMenu={trigger.onContextMenu}
       onPointerMove={trigger.onPointerMove}
       onPointerUp={trigger.onPointerUp}
@@ -306,6 +309,27 @@ export function FileBrowser({
   //   Hierarchy で物を選んだときは動かない（Unity の Project も動かない）
   //   ホーム画面（プロジェクト管理）には Hierarchy が無いので、そこでは追従しない
   const hierarchy = useOptionalHierarchy();
+  /** Hierarchy から落とされた物（Prefab にする前に、元の Prefab か Variant かを選ぶ） */
+  const [prefabDrop, setPrefabDrop] = useState<{ ids: string[]; names: string[]; dest: string; x: number; y: number } | null>(
+    null,
+  );
+  const makePrefabs = (action: "make-prefab" | "make-variant") => {
+    const drop = prefabDrop;
+    setPrefabDrop(null);
+    if (!drop || !hierarchy) return;
+    const name = drop.names.length === 1 ? drop.names[0] : t("hierarchy.gameobject_op.many", { count: drop.names.length });
+    void (async () => {
+      const done = await hierarchy.gameObjectOp(
+        action,
+        { targetIds: drop.ids, folder: drop.dest },
+        t(action === "make-prefab" ? "hierarchy.gameobject_op.make_prefab" : "hierarchy.gameobject_op.make_variant", { name }),
+      );
+      if (done) {
+        await load(currentPath);
+        notifyAssetsChanged();
+      }
+    })();
+  };
   const selectedAssetPath = hierarchy?.selectedAssetPath ?? null;
   const selectionKind = hierarchy?.selectionKind ?? null;
   // ★複数選べる（Shift・Ctrl・スマホは2本指でなぞる）。1つだけのもの（名前を変える・Inspector）は最後に押したもの
@@ -737,6 +761,12 @@ export function FileBrowser({
   const dropRef = useAssetDropTarget<HTMLDivElement>((d, target) => {
     const dest = target.closest("[data-drop-dir]")?.getAttribute("data-drop-dir") ?? currentPath;
     const { asset } = d;
+    // Hierarchy の物を落とした: そのフォルダに Prefab を作る（Unity と同じ。元の Prefab か Variant かを選ぶ）
+    if (asset.from === "gameobject") {
+      if (inAssets(dest) && hierarchy)
+        setPrefabDrop({ ids: [asset, ...(asset.more ?? [])].map((a) => a.path), names: [asset, ...(asset.more ?? [])].map((a) => a.name), dest, x: d.clientX, y: d.clientY });
+      return;
+    }
     // Project の中で運んだもの: そのフォルダへ動かす（Unity の中で動かすので参照は切れない）
     if (asset.from === "asset") {
       if (inAssets(dest))
@@ -914,6 +944,7 @@ export function FileBrowser({
         dropRef(el);
       }}
       {...FOLDER_DROP}
+      {...PROJECT_FOLDER_FROM}
       data-drop-dir={currentPath}
       onKeyDown={onKeyDown}
     >
@@ -1036,6 +1067,17 @@ export function FileBrowser({
       )}
 
       {menu && <PopupMenu items={actionsOf(menu.entry)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {prefabDrop && (
+        <PopupMenu
+          items={[
+            { key: "prefab", label: t("files.prefab_drop.original"), onSelect: () => makePrefabs("make-prefab") },
+            { key: "variant", label: t("files.prefab_drop.variant"), onSelect: () => makePrefabs("make-variant") },
+          ]}
+          x={prefabDrop.x}
+          y={prefabDrop.y}
+          onClose={() => setPrefabDrop(null)}
+        />
+      )}
       {confirmDelete && (
         <div className={styles.modalOverlay} onClick={() => setConfirmDelete(null)}>
           <div className={styles.modal} role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>

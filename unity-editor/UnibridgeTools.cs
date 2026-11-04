@@ -4263,6 +4263,9 @@ Shader ""Hidden/UnibridgeSelection"" {
     //                 root はシーンのいちばん上（Unity の Ctrl+V・Ctrl+Shift+V）
     //   move:         targetIds を -parentId の子へ動かす（無ければいちばん上）。見た目の位置は変えない。
     //                 -siblingOf id -place before|after があれば、その物の前・後ろへ並べる（親はその物の親）
+    //   unpack / unpack-completely: targetIds の Prefab のつながりを外す（いちばん外の根に寄せる）
+    //   make-prefab / make-variant:  targetIds を -folder（Assets の中）に Prefab として書き出し、シーンの物を
+    //                 そのインスタンスにする。make-variant は Prefab の根から Variant を作る
     // 結果は structural-edit.json の newIds（保存してから取る。保存前の id はダンプと合わない）
     // -------------------------------------------------------------------------
     /** いちばん上へ動かすときに置くシーン（目印があればその物のシーン） */
@@ -4367,6 +4370,61 @@ Shader ""Hidden/UnibridgeSelection"" {
                         }
                         made.Add(t);
                     }
+                    break;
+                }
+                case "unpack":
+                case "unpack-completely":
+                {
+                    // Prefab のつながりを外す（Unity の Prefab → Unpack／Unpack Completely）。
+                    // いちばん外の Prefab の根でないと Unity が断るので、根に寄せる
+                    if (targets.Length == 0) throw new Exception("外すものがありません");
+                    var mode = action == "unpack" ? PrefabUnpackMode.OutermostRoot : PrefabUnpackMode.Completely;
+                    foreach (GameObject t in targets)
+                    {
+                        GameObject root = PrefabUtility.GetOutermostPrefabInstanceRoot(t);
+                        if (root == null) throw new Exception($"{t.name} は Prefab ではありません");
+                        PrefabUtility.UnpackPrefabInstance(root, mode, InteractionMode.UserAction);
+                        if (!made.Contains(root)) made.Add(root);
+                    }
+                    break;
+                }
+                case "make-prefab":
+                case "make-variant":
+                {
+                    // Prefab にする（Unity で Hierarchy の物を Project へ落としたのと同じ）。シーンの物は
+                    // できた Prefab のインスタンスになる。make-variant は Prefab の根から Variant を作る。
+                    // make-prefab は Prefab の根なら一度つながりを外してから、新しい元の Prefab にする
+                    if (targets.Length == 0) throw new Exception("Prefab にするものがありません");
+                    string folderArg = (GetArg("-folder") ?? "").TrimEnd('/');
+                    var created = new List<string>();
+                    foreach (GameObject t in targets)
+                    {
+                        // 置き場所を指さなければ、Variant は元の Prefab と同じフォルダ（Unity の Create → Prefab Variant と
+                        // 同じ）、元の Prefab は Assets の直下
+                        string folder = folderArg;
+                        if (folder == "")
+                        {
+                            string src = action == "make-variant" ? PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(t) : "";
+                            folder = string.IsNullOrEmpty(src) ? "Assets" : System.IO.Path.GetDirectoryName(src).Replace('\\', '/');
+                        }
+                        if (folder != "Assets" && !folder.StartsWith("Assets/")) throw new Exception($"Assets の中のフォルダにしか作れません: {folder}");
+                        if (!AssetDatabase.IsValidFolder(folder)) throw new Exception($"フォルダがありません: {folder}");
+                        bool isRoot = PrefabUtility.IsOutermostPrefabInstanceRoot(t);
+                        if (action == "make-variant" && !isRoot)
+                            throw new Exception($"{t.name} は Prefab の根ではないので Variant を作れません");
+                        if (action == "make-prefab" && PrefabUtility.IsPartOfPrefabInstance(t))
+                        {
+                            if (!isRoot) throw new Exception($"{t.name} は Prefab の中の物です。先に Prefab の根を Unpack してください");
+                            PrefabUtility.UnpackPrefabInstance(t, PrefabUnpackMode.OutermostRoot, InteractionMode.UserAction);
+                        }
+                        string path = AssetDatabase.GenerateUniqueAssetPath(
+                            action == "make-variant" ? $"{folder}/{t.name} Variant.prefab" : $"{folder}/{t.name}.prefab");
+                        GameObject asset = PrefabUtility.SaveAsPrefabAssetAndConnect(t, path, InteractionMode.UserAction, out bool ok);
+                        if (!ok || asset == null) throw new Exception($"{t.name} を Prefab にできませんでした: {path}");
+                        created.Add(path);
+                        made.Add(t);
+                    }
+                    Debug.Log($"[UnibridgeTools] prefab-created {string.Join("|", created)}");
                     break;
                 }
                 default:

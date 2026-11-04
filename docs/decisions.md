@@ -908,3 +908,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 
 - Unity の Inspector の描画は、窓に対象を差して南京錠で固定して映している。複数のときに選択（Selection.objects）を立ててから固定しても、窓は最後の1つ（activeObject）しか見なかった。Inspector の内部の SetObjectsLocked（Unity の「Properties…」と同じ口）で物をまとめて固定し、ActiveEditorTracker.ForceRebuild で中身を作らせると、まとめて直す表示になった（作り直させないと空のまま）。
 - 自前の見出し（名前・Transform の欄）と自前のコンポーネントの欄は、1つの物の値しか持っていない。複数のときにこれを出すと、片方の値をもう片方に書いてしまうので、複数のときは全体を Unity の描画にした。
+
+## 2026-11-04 Prefab の操作
+
+- Unpack・Prefab にする・Variant を作るは、新しい仕事を作らずに GameObject の操作（gameobject-op）の action に足した。どれもシーンを書き換えて保存する1手で、操作履歴の控え・Hierarchy の読み直し・作った物を選ぶ流れがそのまま使える。
+- Unity は Prefab の根を Project へ落とすと「元の Prefab か Variant か」を聞く。画面ではフォルダへ落とした所に2つの選択肢を出す（何を落としたかは画面では分からないので、常に出す）。
+- 操作履歴で戻せるのはシーンだけで、書き出した Prefab のファイルは残る。新しくできたファイルを消すのは、本人の持ち物を消すことになるため。
+- 試している途中で、手元の backend の今のプロジェクトが2回 batch-flow に切り替わった。画面の開発サーバー（next dev）が作り直すたびに、開いているタブがすべて読み直される。batch-flow のページが残っているタブが読み直しでプロジェクトを切り替えていたと思われる（見えないブラウザのタブは plum-avatar だけだった）。

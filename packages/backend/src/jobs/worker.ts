@@ -88,6 +88,7 @@ const STRUCTURAL_EDIT_OPS: Record<StructuralEditJobData["op"], StructuralEditEnt
           ...(a.parentMode ? ["-parentMode", a.parentMode] : []),
           ...(a.siblingOf ? ["-siblingOf", a.siblingOf, "-place", a.place ?? "after"] : []),
           ...(a.newName ? ["-name", a.newName] : []),
+          ...(a.folder ? ["-folder", a.folder] : []),
           ...(a.scenePath ? ["-scenePath", a.scenePath] : []),
         ],
       };

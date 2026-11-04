@@ -683,6 +683,25 @@ export function HierarchyPanel() {
         disabled: prefabs.length === 0 || adding,
       },
       {
+        // Unity の Hierarchy の右クリック → Prefab と同じ。つながりを外す・Prefab にする
+        key: "row/prefabOps",
+        label: t("hierarchy.menu.prefab"),
+        disabled: !!dumpedPrefabPath,
+        children: (
+          [
+            ["unpack", "unpack", "hierarchy.menu.unpack"],
+            ["unpack-completely", "unpack_completely", "hierarchy.menu.unpack_completely"],
+            ["make-prefab", "make_prefab", "hierarchy.menu.make_prefab"],
+            ["make-variant", "make_variant", "hierarchy.menu.make_variant"],
+          ] as const
+        ).map(([action, key, label]) => ({
+          key: `row/prefabOps/${action}`,
+          label: t(label),
+          onSelect: () =>
+            void gameObjectOp(action, { targetIds: targets.map((x) => x.id) }, labelFor(key, targets)),
+        })),
+      },
+      {
         key: "row/active",
         label: isActiveShown(node) ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
         onSelect: () => (many ? setActiveAll(targets, !isActiveShown(node)) : void toggleActive(node)),
@@ -795,7 +814,10 @@ export function HierarchyPanel() {
     const chain = pathTo(roots ?? [], id);
     return chain && chain.length > 1 ? chain[chain.length - 2].id : "";
   };
-  const labelFor = (key: "duplicate" | "paste" | "move", list: { name: string }[]) =>
+  const labelFor = (
+    key: "duplicate" | "paste" | "move" | "unpack" | "unpack_completely" | "make_prefab" | "make_variant",
+    list: { name: string }[],
+  ) =>
     list.length === 1
       ? t(`hierarchy.gameobject_op.${key}`, { name: list[0].name })
       : t(`hierarchy.gameobject_op.${key}`, { name: t("hierarchy.gameobject_op.many", { count: list.length }) });

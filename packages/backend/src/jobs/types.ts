@@ -390,7 +390,9 @@ export type RemoveComponentJobData = {
 export type GameObjectOpJobData = {
   name: "structural-edit";
   op: "gameobject-op";
-  action: "create-empty" | "duplicate" | "paste" | "move";
+  action: "create-empty" | "duplicate" | "paste" | "move" | "unpack" | "unpack-completely" | "make-prefab" | "make-variant";
+  /** make-prefab・make-variant で書き出すフォルダ（Assets の中） */
+  folder?: string;
   /** 複製・貼り付け・動かす物（GlobalObjectId） */
   targetIds?: string[];
   /** 作る・置く・動かす先の親（GlobalObjectId）。空はシーンのいちばん上 */
