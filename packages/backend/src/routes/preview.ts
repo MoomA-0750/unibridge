@@ -215,6 +215,58 @@ previewRouter.post("/clips", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /api/preview/values  { kind: "scene"|"clip", clipPath?, avatarId?, scenePath?, bindings: [{path,type?,property}] }
+//
+// 値を読む（UnibridgeValues.cs）。Claude パネルの返答に埋めるカードが、開いたときの今の値を取る。
+// 読むだけなので仕事の列は通さない。変えるのは values-edit の仕事（操作履歴に載る）
+// ---------------------------------------------------------------------------
+
+const VALUES_LINE = /^\[UnibridgeValues\] result (\{.*\})$/;
+const VALUES_ERROR = /^\[UnibridgeValues\] error (.*)$/;
+
+previewRouter.post("/values", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    kind?: string;
+    clipPath?: string;
+    avatarId?: string;
+    scenePath?: string;
+    bindings?: { path?: unknown; type?: unknown; property?: unknown }[];
+  } | null;
+  const kind = body?.kind === "clip" ? "clip" : "scene";
+  const bindings = (Array.isArray(body?.bindings) ? body!.bindings : [])
+    .filter((b) => typeof b?.property === "string" && b.property !== "")
+    .slice(0, 200)
+    .map((b) => ({ path: typeof b.path === "string" ? b.path : "", type: typeof b.type === "string" ? b.type : "", property: b.property as string, value: 0, remove: false }));
+  if (!bindings.length) return c.json({ error: "bindings: at least one {path, property}" }, 400);
+  if (kind === "clip" && !/^Assets\/.+\.anim$/.test(body?.clipPath ?? "")) return c.json({ error: "clipPath must be Assets/....anim" }, 400);
+
+  fs.mkdirSync(config.screenshotDir, { recursive: true });
+  const file = path.join(config.screenshotDir, `values-read-${Date.now().toString(36)}-${frameSeq++}.json`);
+  fs.writeFileSync(file, JSON.stringify({ items: bindings }), "utf-8");
+  const args = ["-kind", kind, "-bindingsFile", file];
+  if (body?.clipPath) args.push("-clipPath", body.clipPath);
+  if (body?.avatarId) args.push("-avatarId", body.avatarId);
+  if (body?.scenePath) args.push("-scenePath", body.scenePath);
+
+  let result = null as { avatar: string; items: unknown[] } | null;
+  let error = null as string | null;
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.ReadBindingValues", idempotent: true, extraArgs: args }, (line) => {
+      const m = VALUES_LINE.exec(line);
+      if (m) result = JSON.parse(m[1]);
+      const e = VALUES_ERROR.exec(line);
+      if (e) error = e[1];
+    });
+  } catch (e) {
+    return c.json({ error: error ?? (e instanceof Error ? e.message : String(e)) }, 500);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+  if (!result) return c.json({ error: error ?? "Unity did not return the values" }, 500);
+  return c.json(result);
+});
+
+// ---------------------------------------------------------------------------
 // GET /api/preview/object?assetPath=...|targetId=...&width=&height=&yaw=&pitch=
 //
 // 選んだ物のプレビュー（画面の「Preview」パネル）。Unity が自分で描いて返す

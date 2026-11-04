@@ -65,7 +65,9 @@ export type HistoryJobName =
    * メニュー実行の結果をシーンに保存する。**保存する直前のシーンを控える**ので、
    * 「Setup Outfit の前」に戻せる（メニュー実行そのものは控えを取らない）
    */
-  | "scene-save";
+  | "scene-save"
+  /** シーンの値（ふだんの顔）か .anim の値（表情）を変える。控えるのはシーンか .anim */
+  | "values-edit";
 
 export type HistoryDetail =
   | { kind: "undo-op"; action: string }
@@ -78,6 +80,15 @@ export type HistoryDetail =
       truncated: boolean;
     }
   | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
+  | {
+      kind: "values-edit";
+      target: "scene" | "clip";
+      clipPath: string | null;
+      count: number;
+      /** 表示用（多すぎれば切り詰める） */
+      values: { path: string; property: string; value: number; remove?: boolean }[];
+      truncated: boolean;
+    }
   | { kind: "delete-gameobject"; targetId: string }
   | {
       /** 隠していたGameObjectを1件だけ戻した（削除の取り消しではない） */
@@ -148,7 +159,7 @@ export type HistoryEntry = {
   job: HistoryJobName;
   /** プロジェクト相対パス。null = 対象ファイルを特定できなかった */
   assetPath: string | null;
-  assetKind: "scene" | "prefab" | null;
+  assetKind: "scene" | "prefab" | "clip" | null;
   /** ジョブのデータ由来の事実（backendが知っていること） */
   detail: HistoryDetail;
   /**
@@ -294,6 +305,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
     case "history-revert":
       // 巻き戻しが書き換えるのは、戻す先のエントリと同じファイル
       return entries.find((e) => e.id === data.entryId)?.assetPath ?? null;
+    case "values-edit":
+      return data.kind === "clip" ? (data.clipPath ?? null) : (data.scenePath ?? null);
     default:
       return null;
   }
@@ -301,6 +314,15 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
 
 function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail | null {
   switch (data.name) {
+    case "values-edit":
+      return {
+        kind: "values-edit",
+        target: data.kind,
+        clipPath: data.clipPath ?? null,
+        count: data.values.length,
+        values: data.values.slice(0, MAX_STORED_EDITS).map((v) => ({ path: v.path, property: v.property, value: v.value, ...(v.remove ? { remove: true } : {}) })),
+        truncated: data.values.length > MAX_STORED_EDITS,
+      };
     case "apply-edit":
       return {
         kind: "apply-edit",
@@ -424,7 +446,8 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "tool-adapter-run" ||
     name === "history-revert" ||
     name === "scene-save" ||
-    name === "undo-op"
+    name === "undo-op" ||
+    name === "values-edit"
   );
 }
 
@@ -477,7 +500,7 @@ export function beginHistoryEntry(
     at: at.toISOString(),
     job: data.name,
     assetPath,
-    assetKind: assetPath ? (assetPath.endsWith(".prefab") ? "prefab" : "scene") : null,
+    assetKind: assetPath ? (assetPath.endsWith(".prefab") ? "prefab" : assetPath.endsWith(".anim") ? "clip" : "scene") : null,
     detail,
     label: resolveLabel(data),
     snapshot: null,

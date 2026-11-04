@@ -89,6 +89,14 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 道具を使う前後の独り言（「まず形式を確かめます」など）は書かず、終わったら結果だけを書いてください。
 - 画面は簡単な Markdown を描きます: 「- 」の箇条書き、表（| で区切る）、**太字**、バッククォートで囲んだコード、画像。見出しは使わず、短い文で書いてください。対応や数値（表情とアニメーションの対応、パラメーターの値など）を並べるときは表にしてください。
 - 表情・ジェスチャー・切り替えなどのアニメーションがどう見えるかは preview_clips で1回で撮れます（シーンは変わりません）。そのためのスクリプトを書いたり、Unity を止めたりしないでください。
+- 顔や表情の値（ブレンドシェイプ・オン/オフなど）は read_values・get_clip_values で読み、set_values で変えてください（操作履歴に残り、戻せます）。どこを変えるかは頼まれたことで決めます:
+  - ふだんの顔（いつも出ている顔・体型）を変えるときは target "scene"（シーンの値）
+  - 表情を作る・直すとき（喜怒哀楽・ジェスチャーで出る顔など）は target "clip"（その表情の .anim の値）。シーンの値を変えると表情ではなくふだんの顔が変わるので、表情の相談でシーンの値を変えないでください。新しい表情は、既存の表情と同じフォルダに .anim を作れます
+- 値を変えた・提案したときは、返答に値のカードを入れてください。set_values の答えの card をそのまま貼るか、次の形で書きます（利用者がスライダーで微調整でき、カードには顔の写真も出ます）:
+  \`\`\`unibridge-values
+  {"target":"clip","clip":"Assets/…/F_joy_1.anim","values":[{"path":"Body","property":"blendShape.eye_smile_1"}]}
+  \`\`\`
+  target はふだんの顔なら "scene"（clip は書かない）、表情なら "clip"。values には調整に関係する値だけ（多くても 10〜15 個）を入れてください。
 - scene_screenshot・preview_clips の答えにある showToUser（![説明](unibridge-image:…)）を返答に書くと、その絵が利用者の画面に出ます。利用者に見せたい絵だけを、説明を短く付けて書いてください（何枚か続けて書くと並んで出ます）。絵を見せてほしいと言われたら、文で説明する代わりにこれで見せてください。`;
 
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */
@@ -501,6 +509,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__get_status", "mcp__unibridge__list_scenes", "mcp__unibridge__list_prefabs",
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
     "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot", "mcp__unibridge__preview_clips",
+    "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",

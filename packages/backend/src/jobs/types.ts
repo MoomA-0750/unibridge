@@ -31,7 +31,8 @@ export type JobName =
   | "upload-check"   // SDKの検査だけ（Validations 欄とパフォーマンスランク）
   | "upload-update-info" // 名前・説明・タグ・公開範囲・サムネイルだけを更新（ビルドしない）
   | "upload-list-avatars" // 自分が上げたアバターの一覧（SDK の Content Manager と同じ）
-  | "history-revert";// 操作履歴の控えからファイルを書き戻す（T2）
+  | "history-revert"// 操作履歴の控えからファイルを書き戻す（T2）
+  | "values-edit";   // シーンの値（ふだんの顔）か、アニメーション（.anim）の値（表情）を変える
 
 /**
  * プレビューで動かした視点（軌道カメラ）。
@@ -181,6 +182,29 @@ export type PropertyEdit = {
    * 値は `GET /api/inspector` の `components[].typeId` をそのまま送り返す
    */
   expectedTypeId: string;
+};
+
+/** 値の指し方（アニメーションの曲線と同じ）。アバターからの道筋・型・プロパティ */
+export type BindingValue = {
+  path: string;
+  /** 省略はプロパティから決める（blendShape.* なら SkinnedMeshRenderer） */
+  type?: string;
+  property: string;
+  value: number;
+  /** clip だけ: その曲線を消す */
+  remove?: boolean;
+};
+
+export type ValuesEditJobData = {
+  name: "values-edit";
+  /** scene = シーンの今の値（ふだんの顔）、clip = .anim の値（表情。無ければ作る） */
+  kind: "scene" | "clip";
+  clipPath?: string;
+  /** 当てる先のアバター（GlobalObjectId）。省略はシーンの Humanoid が1つならそれ */
+  avatarId?: string;
+  scenePath?: string;
+  values: BindingValue[];
+  label?: string;
 };
 
 export type ApplyEditJobData = {
@@ -730,4 +754,5 @@ export type AnyJobData =
   | UploadCheckJobData
   | UploadUpdateInfoJobData
   | UploadListAvatarsJobData
-  | HistoryRevertJobData;
+  | HistoryRevertJobData
+  | ValuesEditJobData;

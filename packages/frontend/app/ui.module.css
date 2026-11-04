@@ -3486,6 +3486,148 @@
   white-space: nowrap;
 }
 
+/* 値のカード（ValuesCard）。返答の中で値をその場で直す */
+.valuesCard {
+  container-type: inline-size;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--raised);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.valuesCardHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.valuesCardTitle {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.valuesCardBody {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 12px;
+  align-items: flex-start;
+}
+
+.valuesCardImage {
+  width: 160px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  transition: opacity 0.2s;
+}
+
+.valuesCardImageBusy {
+  opacity: 0.55;
+}
+
+.valuesList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.valuesRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 1.4fr) 64px auto;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--row-h);
+  font-size: 13px;
+}
+
+/* まだ曲線の無い値（動かすと足される） */
+.valuesRowMissing .valuesName {
+  color: var(--muted);
+}
+
+.valuesName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.valuesSlider {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.valuesNumber {
+  width: 64px;
+  height: var(--control-sm-h);
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.valuesRemove {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.valuesRemove:hover {
+  color: var(--danger);
+}
+
+/* 狭いカード（スマホ）: 写真を小さくし、値の行は写真の下に全幅で並べる */
+@container (max-width: 480px) {
+  .valuesCardImage {
+    width: 96px;
+  }
+
+  .valuesList {
+    flex-basis: 100%;
+  }
+
+  .valuesRow {
+    grid-template-columns: minmax(0, 1fr) 56px auto;
+    grid-template-areas:
+      "name number remove"
+      "slider slider slider";
+    row-gap: 2px;
+    padding-bottom: 4px;
+  }
+
+  .valuesName {
+    grid-area: name;
+  }
+
+  .valuesSlider {
+    grid-area: slider;
+  }
+
+  .valuesNumber {
+    grid-area: number;
+    width: 56px;
+  }
+
+  .valuesRemove {
+    grid-area: remove;
+  }
+}
+
 /* 画像だけの行は並べて出す（表情の一覧など） */
 .mdGallery {
   display: flex;

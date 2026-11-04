@@ -56,6 +56,10 @@ function describeDetail(detail: HistoryDetail, t: T, locale: Locale): string {
   switch (detail.kind) {
     case "apply-edit":
       return t("history.detail.apply-edit", { count: detail.editCount });
+    case "values-edit":
+      return detail.target === "clip"
+        ? t("history.detail.values-edit-clip", { count: detail.count, clip: (detail.clipPath ?? "").split("/").pop() ?? "" })
+        : t("history.detail.values-edit-scene", { count: detail.count });
     case "add-prefab":
       return t("history.detail.add-prefab", { path: detail.addPrefabPath ?? "" });
     case "delete-gameobject":

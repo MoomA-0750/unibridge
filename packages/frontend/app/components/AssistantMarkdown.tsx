@@ -2,11 +2,13 @@
 
 import { Fragment, type ReactNode } from "react";
 import styles from "../ui.module.css";
+import { ValuesCard, parseValuesSpec } from "./ValuesCard";
 
 // ---------------------------------------------------------------------------
 // Claude の返答を描く。Claude のアプリと同じく簡単な Markdown を読む:
 // 段落・「- 」「1. 」の箇条書き（字下げで入れ子）・表（| 区切り）・```コード```・**太字**・`コード`・
 // [リンク](https://…)・画像 ![説明](unibridge-image:<id>)。
+// ```unibridge-values の塊は、値をその場で直すカード（ValuesCard）として出す。
 //
 // ★HTML は描かない（文字として出す）。画像は unibridge が控えた絵（道具が撮ったもの）だけを出す。
 //   外の URL の画像は読み込ませない（返答から外へ通信が飛ばないように）。
@@ -89,7 +91,7 @@ type Block =
   | { kind: "p"; lines: string[] }
   | { kind: "list"; items: { depth: number; marker: string | null; text: string }[] }
   | { kind: "table"; head: string[]; rows: string[][] }
-  | { kind: "code"; text: string }
+  | { kind: "code"; text: string; lang: string; closed: boolean }
   | { kind: "images"; line: string };
 
 function parse(src: string): Block[] {
@@ -104,11 +106,13 @@ function parse(src: string): Block[] {
     }
     // コード（閉じていなければ最後まで）
     if (line.trim().startsWith("```")) {
+      const lang = line.trim().slice(3).trim();
       const body: string[] = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith("```")) body.push(lines[i++]);
+      const closed = i < lines.length;
       i++;
-      blocks.push({ kind: "code", text: body.join("\n") });
+      blocks.push({ kind: "code", text: body.join("\n"), lang, closed });
       continue;
     }
     // 表: 見出しの行の次が --- の行
@@ -170,12 +174,19 @@ export function AssistantMarkdown({ text }: { text: string }) {
       {blocks.map((b, bi) => {
         const k = `b${bi}`;
         switch (b.kind) {
-          case "code":
+          case "code": {
+            // 値のカード（シーンの値・表情の値をその場で直す）。書きかけの間は何も出さない
+            if (b.lang === "unibridge-values") {
+              const spec = parseValuesSpec(b.text);
+              if (spec) return <ValuesCard key={k} spec={spec} />;
+              if (!b.closed) return null;
+            }
             return (
               <pre key={k} className={styles.mdPre}>
                 <code>{b.text}</code>
               </pre>
             );
+          }
           case "images":
             return (
               <div key={k} className={styles.mdGallery}>

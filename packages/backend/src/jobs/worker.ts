@@ -9,7 +9,7 @@ import path from "path";
 import { redis } from "../redis.js";
 import { config } from "../config.js";
 import { removeExtractedPackage } from "../files/zip-packages.js";
-import { runUnityJob as runUnityJobRaw, stopUnityDaemon } from "../unity/process.js";
+import { isUnityRunning, runUnityJob as runUnityJobRaw, stopUnityDaemon } from "../unity/process.js";
 
 /**
  * 今のジョブの操作名（画面の label）。Unity の Undo の名前にする（Edit メニューの「元に戻す: ○○」）。
@@ -722,6 +722,27 @@ export function startWorker() {
             break;
           }
 
+          case "values-edit": {
+            // 値は一時JSONで渡す（apply-edit と同じ理由）
+            fs.mkdirSync(config.screenshotDir, { recursive: true });
+            const bindingsPath = path.join(config.screenshotDir, "values-edit.json");
+            fs.writeFileSync(bindingsPath, JSON.stringify({ items: job.data.values.map((v) => ({ path: v.path, type: v.type ?? "", property: v.property, value: v.value, remove: !!v.remove })) }));
+            await runUnityJobMappingStaleView(
+              {
+                executeMethod: "UnibridgeTools.SetBindingValues",
+                extraArgs: [
+                  "-kind", job.data.kind,
+                  "-bindingsFile", bindingsPath,
+                  ...(job.data.clipPath ? ["-clipPath", job.data.clipPath] : []),
+                  ...(job.data.avatarId ? ["-avatarId", job.data.avatarId] : []),
+                  ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                ],
+              },
+              onLog
+            );
+            break;
+          }
+
           case "component-types": {
             // 前回の結果を消してから走る（structural-editと同じ理由。
             // 残っていると、今回が失敗しても前回の一覧を今回のものとして読む）
@@ -1061,6 +1082,11 @@ export function startWorker() {
               `[History] ${done.assetPath} を巻き戻しました` +
                 `（${done.discardedChanges}件の変更を破棄 / sha256 ${done.restoredSha256.slice(0, 12)}…）`,
             );
+            // ★シーン・Prefab は各ジョブが開き直すが、.anim などのアセットは Unity が読み直さないと
+            //   古い中身のまま使い続ける（表情を戻しても、撮ると戻す前の顔だった）。動いていれば読み直させる
+            if (done.assetPath && !/\.(unity|prefab)$/.test(done.assetPath) && isUnityRunning()) {
+              await runUnityJob({ executeMethod: "UnibridgeTools.RefreshAssets" }, onLog);
+            }
             break;
           }
 

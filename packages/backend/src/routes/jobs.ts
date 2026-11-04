@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { Hono } from "hono";
+import { config } from "../config.js";
 import { isReadOnlyJob } from "../jobs/quiet.js";
 import { jobEvents } from "../jobs/worker.js";
 import { apiError, CodedError } from "../api-errors";
@@ -284,6 +287,22 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     })).min(1),
     label: historyLabel,
   }),
+  z.object({
+    name: z.literal("values-edit"),
+    kind: z.enum(["scene", "clip"]),
+    // .anim だけ。プロジェクトの Assets の中に限る（Unity 側でも確かめる）
+    clipPath: z.string().regex(/^Assets\/.+\.anim$/).optional(),
+    avatarId: z.string().optional(),
+    scenePath: z.string().optional(),
+    values: z.array(z.object({
+      path: z.string(),
+      type: z.string().optional(),
+      property: z.string().min(1),
+      value: z.number().finite(),
+      remove: z.boolean().optional(),
+    })).min(1).max(200),
+    label: historyLabel,
+  }),
 ]);
 
 const submitSchema = z.union([otherJobsSchema, structuralEditSchema]);
@@ -293,6 +312,19 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
   const data = c.req.valid("json");
 
   // Unityを起動してから失敗させると数十秒待たせることになるので入口で止める
+  if (data.name === "values-edit" && data.kind === "clip" && !data.clipPath) {
+    return c.json({ error: "clipPath is required for clip" }, 400);
+  }
+  // ★シーンの値は、操作履歴がシーンのファイルを控えるのでパスが要る。渡されていなければ
+  //   今開いているシーン（最後に読んだ Hierarchy のもの）にする。無いと控えが取れず、履歴から戻せなかった
+  if (data.name === "values-edit" && data.kind === "scene" && !data.scenePath) {
+    try {
+      const dump = JSON.parse(fs.readFileSync(path.join(config.screenshotDir, "hierarchy.json"), "utf-8")) as { scenePath?: string };
+      if (dump.scenePath) data.scenePath = dump.scenePath;
+    } catch {
+      // Hierarchy をまだ読んでいない。控えは取れないが、Unity の Ctrl+Z では戻せる
+    }
+  }
   if (data.name === "structural-edit") {
     // add-prefab の parentId が空なのはルートに置く意味（シーンでもPrefabでも）。
     // 空のシーンへアバターを置く最初の1手のために、断らない

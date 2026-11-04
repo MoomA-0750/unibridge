@@ -700,6 +700,93 @@ const tools = [
   },
 
   // ---------------------------------------------------------------------------
+  // 値（ふだんの顔 = シーンの値、表情 = .anim の値）。指し方はアニメーションの曲線と同じ
+  // （アバターからの道筋・型・プロパティ。例: Body / blendShape.eye_smile_1）
+  // ---------------------------------------------------------------------------
+  {
+    name: "get_clip_values",
+    description:
+      "List the values an animation clip (.anim) sets — e.g. the blend shapes of a facial expression. " +
+      "Each item is {path, type, property, value} (value = the first key; expression clips hold one value). " +
+      "Use it before editing an expression with set_values.",
+    inputSchema: {
+      type: "object",
+      properties: { clip: { type: "string", description: "Clip asset path (Assets/....anim)." } },
+      required: ["clip"],
+    },
+    run: async ({ clip }) => {
+      const d = await api("GET", `/api/animation/clip?assetPath=${encodeURIComponent(clip)}`);
+      if (d && d.ok === false) throw new Error(d.error ?? "could not read the clip");
+      const curves = (d.curves ?? []).map((c) =>
+        c.isObject
+          ? { path: c.path, type: c.type, property: c.property, objectReference: true, keys: (c.times ?? []).length }
+          : { path: c.path, type: c.type, property: c.property, value: (c.values ?? [])[0], ...((c.values ?? []).some((v) => v !== c.values[0]) ? { animated: true, keys: c.values.length } : {}) },
+      );
+      return { clip: d.assetPath ?? clip, length: d.length, truncated: d.truncated, curves };
+    },
+  },
+  {
+    name: "read_values",
+    description:
+      "Read current values: target \"scene\" = the avatar's values in the scene now (its base face), " +
+      "target \"clip\" = the values in an animation clip (an expression; exists=false when the clip does not set it). " +
+      "values: [{path, property, type?}] relative to the avatar root, the same addressing as animation curves (e.g. {path:\"Body\", property:\"blendShape.eye_smile_1\"}).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", enum: ["scene", "clip"] },
+        clip: { type: "string", description: "Clip asset path, for target clip." },
+        values: { type: "array", items: { type: "object" } },
+      },
+      required: ["target", "values"],
+    },
+    run: async ({ target, clip, values }) => {
+      const bindings = values.map((v) => ({ path: v.path ?? "", type: v.type, property: v.property }));
+      const r = await api("POST", "/api/preview/values", { kind: target, clipPath: clip, bindings });
+      return { avatar: r.avatar, items: r.items.map((it, i) => ({ ...bindings[i], ...it })) };
+    },
+  },
+  {
+    name: "set_values",
+    description:
+      "Change values, recorded in unibridge History (undoable). " +
+      "target \"scene\": the avatar's values in the scene (its base face, always visible) — saves the scene. " +
+      "target \"clip\": the values inside an animation clip (an expression): changes existing curves, adds missing ones, " +
+      "`remove: true` deletes a curve; a clip path that does not exist is created (its folder must exist). " +
+      "values: [{path, property, value, type?, remove?}] (blend shapes are 0-100; m_IsActive / m_Enabled are 0 or 1). " +
+      "Returns a `card` you can paste into your reply so the user can fine-tune the same values with sliders.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", enum: ["scene", "clip"] },
+        clip: { type: "string", description: "Clip asset path (Assets/....anim), for target clip." },
+        values: { type: "array", items: { type: "object" } },
+        label: { type: "string", description: "Short description for History (e.g. \"smile: wider mouth\")." },
+      },
+      required: ["target", "values"],
+    },
+    run: async ({ target, clip, values, label }) => {
+      if (target === "clip" && !clip) throw new Error("clip is required for target clip");
+      const vals = values.map((v) => ({
+        path: v.path ?? "", ...(v.type ? { type: v.type } : {}), property: v.property,
+        value: Number(v.value ?? 0), ...(v.remove ? { remove: true } : {}),
+      }));
+      // シーンの値は操作履歴がシーンを控えるので、今のシーンを渡す
+      const scenePath = target === "scene" ? await currentScenePath().catch(() => undefined) : undefined;
+      await runJob({
+        name: "values-edit", kind: target, clipPath: clip, scenePath, values: vals,
+        label: LABEL_PREFIX + (label ?? (target === "clip" ? `${clip.split("/").pop()} の値` : "シーンの値")),
+      });
+      const card = { target, ...(clip ? { clip } : {}), values: vals.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
+      return {
+        ok: true,
+        changed: vals.length,
+        card: "```unibridge-values\n" + JSON.stringify(card) + "\n```",
+      };
+    },
+  },
+
+  // ---------------------------------------------------------------------------
   // パッケージ（VPM。画面の「パッケージ」と同じく vrc-get を通す。リポジトリは VCC・ALCOM と共有）
   // ★入れる・外す・更新は操作履歴に載らず戻せない。Unity も起動し直す。
 //   入れるのは新しいプロジェクトでまず要る作業なので、作業に要れば Claude の判断で入れてよい。外す・更新は頼まれたときだけ

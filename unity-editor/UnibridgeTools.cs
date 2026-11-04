@@ -6752,6 +6752,8 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "CaptureScreenshot":            return CaptureScreenshot;
             case "RenderPreviewFrame":           return RenderPreviewFrame;
             case "RenderClipPreviews":           return RenderClipPreviews;
+            case "ReadBindingValues":            return ReadBindingValues;
+            case "SetBindingValues":             return SetBindingValues;
             case "PickPreviewObject":            return PickPreviewObject;
             case "RenderObjectPreview":          return RenderObjectPreview;
             case "DumpHierarchy":                return DumpHierarchy;

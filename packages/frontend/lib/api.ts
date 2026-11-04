@@ -1054,6 +1054,48 @@ export function cancelVrchatLogin(): Promise<{ ok: true }> {
 }
 
 /** プロパティ編集を適用してシーン/Prefabに保存するジョブを投入する（Unity起動を伴う） */
+/** 値の指し方（アニメーションの曲線と同じ）。アバターからの道筋・型・プロパティ */
+export type ValueBinding = { path: string; type?: string; property: string };
+
+export type BindingValueState = {
+  /** clip: その曲線があるか。scene: 読めたか */
+  exists: boolean;
+  value: number;
+  kind: "float" | "bool";
+  min?: number;
+  max?: number;
+  error?: string;
+};
+
+/** 値を読む（シーンの今の値か、.anim の値）。仕事の列は通らない */
+export function readBindingValues(body: {
+  kind: "scene" | "clip";
+  clipPath?: string;
+  bindings: ValueBinding[];
+}): Promise<{ avatar: string; items: BindingValueState[] }> {
+  return request("/api/preview/values", { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 値を変える（仕事の列を通り、操作履歴に載る） */
+export function submitValuesEdit(body: {
+  kind: "scene" | "clip";
+  clipPath?: string;
+  values: (ValueBinding & { value: number; remove?: boolean })[];
+  label?: string;
+}): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", { method: "POST", body: JSON.stringify({ name: "values-edit", ...body }) });
+}
+
+/** アニメーションを当てて顔を撮る（"(none)" で当てない顔）。絵は base64 の JPEG */
+export function previewClips(body: {
+  clips: string[];
+  framing?: "face" | "body";
+  width?: number;
+  height?: number;
+}): Promise<{ avatar: string; items: { clip: string; ok: boolean; error?: string; image?: string }[] }> {
+  return request("/api/preview/clips", { method: "POST", body: JSON.stringify(body) });
+}
+
 export function submitApplyEditJob(
   targetId: string,
   edits: PropertyEdit[],

@@ -1007,6 +1007,15 @@ export type HistoryDetail =
       truncated: boolean;
     }
   | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
+  | {
+      /** シーンの値（ふだんの顔）か .anim の値（表情）を変えた（Claude パネルのカード・set_values） */
+      kind: "values-edit";
+      target: "scene" | "clip";
+      clipPath: string | null;
+      count: number;
+      values: { path: string; property: string; value: number; remove?: boolean }[];
+      truncated: boolean;
+    }
   | { kind: "delete-gameobject"; targetId: string }
   | {
       /** 隠していたGameObjectを1件だけ戻した（ファイル単位の巻き戻しとは別物） */
@@ -1041,7 +1050,7 @@ export type HistoryEntry = {
   job: HistoryJobName;
   /** プロジェクト相対パス。null = 対象ファイルを特定できなかった */
   assetPath: string | null;
-  assetKind: "scene" | "prefab" | null;
+  assetKind: "scene" | "prefab" | "clip" | null;
   detail: HistoryDetail;
   /** 画面用の表示名（frontendが投入時に添えたもの）。無いこともある */
   label: string | null;
