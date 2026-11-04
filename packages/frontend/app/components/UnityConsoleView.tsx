@@ -44,7 +44,8 @@ function StackLine({ line }: { line: string }) {
   );
 }
 
-export function UnityConsoleView() {
+/** switcher: Console パネルの「unibridge・Unity」の切り替え（検索欄と同じ行の左端に置く） */
+export function UnityConsoleView({ switcher }: { switcher?: React.ReactNode }) {
   const t = useT();
   const [items, setItems] = useState<UnityConsoleItem[]>([]);
   const [running, setRunning] = useState(true);
@@ -150,6 +151,7 @@ export function UnityConsoleView() {
     <>
       {error ? <ErrorNotice error={error} /> : null}
       <div className={styles.logToolbar}>
+        {switcher}
         <input
           type="search"
           data-search

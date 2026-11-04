@@ -184,17 +184,16 @@ export function LogPanel() {
   if (view === "unity")
     return (
       <div className={styles.logPanel} ref={rootRef}>
-        {switcher}
-        <UnityConsoleView />
+        <UnityConsoleView switcher={switcher} />
       </div>
     );
 
   return (
     <div className={styles.logPanel} ref={rootRef}>
-      {switcher}
       {error ? <ErrorNotice error={error} /> : null}
 
       <div className={styles.logToolbar}>
+        {switcher}
         <input
           type="search"
           data-search

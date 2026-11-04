@@ -7096,11 +7096,10 @@
 .logViewSwitch {
   display: inline-flex;
   gap: 2px;
-  align-self: flex-start;
+  flex: none;
   padding: 2px;
   border-radius: var(--radius);
   background: var(--raised);
-  margin-bottom: 4px;
 }
 
 .logViewSwitch button {
@@ -7177,4 +7176,17 @@
   .unityConsoleDetail {
     padding-left: 8px;
   }
+}
+
+/* Game ビューの上の帯（縦横比・解像度と fps） */
+.gameToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  flex: none;
+}
+
+.gameToolbar select {
+  width: auto;
 }

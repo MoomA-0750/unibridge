@@ -18,10 +18,30 @@ import styles from "../ui.module.css";
 /** 1枚の画素数の上限（Scene のストリームと同じ考え方。大きい枠でも滑らかさを取る） */
 const MAX_PIXELS = 960 * 540;
 
-function sizeOf(el: HTMLElement): { width: number; height: number } {
+/** 縦横比（Unity の Game ビューの上の選択と同じ。Free は枠に合わせる） */
+const ASPECTS = [
+  { id: "free", w: 0, h: 0 },
+  { id: "16:9", w: 16, h: 9 },
+  { id: "16:10", w: 16, h: 10 },
+  { id: "4:3", w: 4, h: 3 },
+  { id: "1:1", w: 1, h: 1 },
+  { id: "9:16", w: 9, h: 16 },
+] as const;
+type AspectId = (typeof ASPECTS)[number]["id"];
+
+/** 枠に収まる、その縦横比のいちばん大きい大きさ（Free は枠そのもの） */
+function fitAspect(cw: number, ch: number, aspect: AspectId): { w: number; h: number } {
+  const a = ASPECTS.find((x) => x.id === aspect);
+  if (!a || a.w === 0) return { w: cw, h: ch };
+  const r = a.w / a.h;
+  return cw / ch > r ? { w: ch * r, h: ch } : { w: cw, h: cw / r };
+}
+
+function sizeOf(el: HTMLElement, aspect: AspectId): { width: number; height: number } {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  let w = Math.max(64, el.clientWidth * dpr);
-  let h = Math.max(64, el.clientHeight * dpr);
+  const fit = fitAspect(el.clientWidth, el.clientHeight, aspect);
+  let w = Math.max(64, fit.w * dpr);
+  let h = Math.max(64, fit.h * dpr);
   const s = Math.min(1, Math.sqrt(MAX_PIXELS / (w * h)));
   w *= s;
   h *= s;
@@ -40,6 +60,29 @@ export function GamePanel({ active = true }: { active?: boolean }) {
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [visible, setVisible] = useState(true);
+  // 縦横比（端末ごとに覚える）
+  const [aspect, setAspectState] = useState<AspectId>("free");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const v = window.localStorage.getItem("unibridge.game.aspect");
+        if (ASPECTS.some((a) => a.id === v)) setAspectState(v as AspectId);
+      } catch {
+        // 読めなくても Free で動く
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const setAspect = (v: AspectId) => {
+    setAspectState(v);
+    try {
+      window.localStorage.setItem("unibridge.game.aspect", v);
+    } catch {
+      // 覚えられなくても、この画面の間は効く
+    }
+  };
+  /** 今の解像度と fps（Unity の Game ビューの Stats の代わり。下に出す） */
+  const [stats, setStats] = useState<{ width: number; height: number; fps: number } | null>(null);
 
   useEffect(() => {
     const onVis = () => setVisible(document.visibilityState === "visible");
@@ -58,23 +101,33 @@ export function GamePanel({ active = true }: { active?: boolean }) {
     const sink = createVideoSink();
     void (async () => {
       try {
-        const size = sizeOf(el);
+        const size = sizeOf(el, aspect);
         const stream = await openPreviewStream(
           { ...size, quality: 75, scenePath: dumpedScenePath ?? undefined, game: true, sink },
           controller.signal,
         );
         let sent = `${size.width}x${size.height}`;
         ro = new ResizeObserver(() => {
-          const s = sizeOf(el);
+          const s = sizeOf(el, aspect);
           if (`${s.width}x${s.height}` === sent) return;
           sent = `${s.width}x${s.height}`;
           void updatePreviewStream(stream.sid, { n: ++n, ...s });
         });
         ro.observe(el);
         setError(null);
+        let frames = 0;
+        let windowStart = performance.now();
         for (;;) {
           const frame = await stream.next();
           if (!frame) break;
+          frames += 1;
+          const elapsed = performance.now() - windowStart;
+          if (elapsed >= 1000) {
+            const [w, h] = sent.split("x").map(Number);
+            setStats({ width: w, height: h, fps: Math.round((frames * 1000) / elapsed) });
+            frames = 0;
+            windowStart = performance.now();
+          }
           if (shown) URL.revokeObjectURL(shown);
           shown = frame.url;
           setUrl(frame.url);
@@ -91,12 +144,32 @@ export function GamePanel({ active = true }: { active?: boolean }) {
       sink?.dispose();
       setVideo(null);
     };
-  }, [visible, active, dumpedScenePath, attempt]);
+  }, [visible, active, dumpedScenePath, attempt, aspect]);
 
   const noCamera = error instanceof Error && /no-game-camera|no enabled camera/i.test(error.message);
 
   return (
     <div className={styles.previewPanel}>
+      <div className={styles.gameToolbar}>
+        <select
+          className={styles.field}
+          aria-label={t("game.aspect")}
+          title={t("game.aspect")}
+          value={aspect}
+          onChange={(e) => setAspect(e.target.value as AspectId)}
+        >
+          {ASPECTS.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.id === "free" ? t("game.aspect_free") : a.id}
+            </option>
+          ))}
+        </select>
+        {stats && (
+          <span className={styles.muted}>
+            {t("game.stats", { width: stats.width, height: stats.height, fps: stats.fps })}
+          </span>
+        )}
+      </div>
       <div className={styles.previewStage}>
         <div ref={viewRef} className={styles.gameViewport}>
           {video ? (
