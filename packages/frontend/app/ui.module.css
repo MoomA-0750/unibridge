@@ -7436,3 +7436,34 @@
   white-space: nowrap;
   font-size: 12px;
 }
+
+/* Unity が描いた窓の、プレビューの帯（Unity と同じく暗い地に明るい字。テーマによらない） */
+.nativePreToolbar {
+  background: #353535;
+  pointer-events: none;
+}
+.nativePreBackground {
+  background: #474747;
+  pointer-events: none;
+}
+.nativePre {
+  color: #e4e4e4;
+}
+.nativePreButton {
+  background: transparent;
+  border-color: transparent;
+  color: #e4e4e4;
+}
+.nativePreButton:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+/* プレビューの絵の上の説明。Unity は暗い縁取りで読ませる */
+.nativePreOverlay {
+  color: #ffffff;
+  font-size: 11px;
+  text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 1px #000;
+  white-space: pre !important;
+  overflow: visible;
+  text-align: center;
+  align-items: flex-start;
+}

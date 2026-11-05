@@ -38,10 +38,13 @@ type Kind =
   | "object"
   | "label"
   | "icon"
-  | "region";
+  | "region"
+  | "backdrop";
 
 function kindOf(e: EditorWindowElement): Kind | null {
   const s = e.style.toLowerCase();
+  // プレビューの帯の地（Unity では暗い帯。描かないと、その上の明るい字・ボタンが白地で見えなかった）
+  if ((s === "pretoolbar" || s === "prebackground") && !e.text) return "backdrop";
   if (e.via === "text" || /textfield|textarea|searchfield|numberfield/.test(s)) return "input";
   if (s === "uie-toggle" || /^toggle|toggle$/.test(s)) return "toggle";
   if (/^radio/.test(s)) return "radio";
@@ -556,10 +559,17 @@ export function NativeWindowView({
     if (height > at) slices.push({ kind: "unity", a: at, b: height });
   }
 
+  // ★Unity はプレビューの説明（PreOverlayLabel）を、縁取りのために上下左右へずらして何度も描き、最後に
+  //   本体を描く。全部を同じ色で重ねると字が太く潰れた。同じ文字のものは最後の1つだけ置く
+  const lastOverlay = new Map<string, number>();
+  elements.forEach((e, i) => {
+    if (e.style === "PreOverlayLabel" && e.text) lastOverlay.set(e.text, i);
+  });
   const renderElements = (a: number, b: number) =>
     elements.map((e, i) => {
           const kind = kindOf(e);
           if (!kind) return null;
+          if (e.style === "PreOverlayLabel" && lastOverlay.get(e.text) !== i) return null;
           // 帯の外の部品は置かない（見えない欄にフォーカスが入ると、そこへ送られて表示がずれる）
           if (e.y + e.h <= a || e.y >= b) return null;
           // 絵を敷いたときは、UI Toolkit の文字・画像は絵に入っている（並べると二重になる）
@@ -572,10 +582,21 @@ export function NativeWindowView({
             ...clipStyle(e),
           };
           const bold = /bold/i.test(e.fontStyle) || /bold|title/i.test(e.style);
+          // プレビューの帯の中の部品（PreButton・PreLabel など）は、Unity と同じく暗い地に明るい字
+          const pre = /^Pre/.test(e.style) ? ` ${styles.nativePre}` : "";
           const align = /center/i.test(e.align) ? "center" : /right/i.test(e.align) ? "flex-end" : "flex-start";
           const key = `${i}-${e.style}`;
 
           switch (kind) {
+            case "backdrop":
+              return (
+                <span
+                  key={key}
+                  aria-hidden
+                  className={`${styles.nativeEl} ${e.style === "PreToolbar" ? styles.nativePreToolbar : styles.nativePreBackground}`}
+                  style={box}
+                />
+              );
             case "input":
               return (
                 <div key={key} className={styles.nativeEl} style={box}>
@@ -716,7 +737,7 @@ export function NativeWindowView({
                   title={e.tooltip || undefined}
                   className={`${styles.nativeEl} ${
                     kind === "button" ? styles.nativeButton : styles.nativeField
-                  } ${e.on ? styles.nativeOn : ""} ${kind === "popup" && !e.text ? styles.nativePopupBare : ""}`}
+                  } ${e.on ? styles.nativeOn : ""} ${kind === "popup" && !e.text ? styles.nativePopupBare : ""}${pre ? ` ${styles.nativePreButton}` : ""}`}
                   style={{ ...box, justifyContent: kind === "button" ? "center" : "space-between" }}
                   disabled={!canPress}
                   onClick={() => onPress(click(e), anchorOf(e))}
@@ -740,7 +761,7 @@ export function NativeWindowView({
                 <span
                   key={key}
                   title={e.tooltip || undefined}
-                  className={`${styles.nativeEl} ${styles.nativeLabel}`}
+                  className={`${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}`}
                   style={{
                     ...box,
                     justifyContent: align,

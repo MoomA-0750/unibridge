@@ -991,3 +991,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 取り込み設定（テクスチャ・モデルの Import Settings）は、Unity が描いた Inspector で1つずつなら最初から直せていた（Max Size を変えて Apply すると .meta が変わる）。足りなかったのは複数のアセットをまとめて直すことで、Hierarchy の複数選択と同じく Inspector の窓に SetObjectsLocked で複数のアセットを渡すことにした。パスに「,」が入り得るので「|」でつなぐ。
 - 拡張の Create の項目は、Unity のメニュー（Assets/Create）を実行するのではなく、CreateAssetMenu の付いた型を並べて ScriptableObject.CreateInstance で作る。メニューの実行は Project の窓の「今のフォルダ」と名前の入力に頼っていて、画面なしの Unity では作る先が決まらないため。
 - 物の「依存しているもの」は、EditorUtility.CollectDependencies をそのまま使うと骨（Transform）と元の Prefab をたどってアバター全体（靴で 168 件）を返した。Unity の Select Dependencies も同じだが、知りたいのは「この服が何を使っているか」なので、コンポーネントが直接指すアセット（Prefab のつながりは除く）から先だけにした。
+
+## 2026-11-06 Inspector の下のプレビューの帯が潰れていた
+
+- 本人の指摘。テクスチャの Inspector の下の帯で、説明の字が太く潰れ、RGB などのボタンが薄く、絵が出ていなかった。
+- 字: Unity は説明（PreOverlayLabel）を、縁取りのために上下左右へ1〜2点ずらして8回描き、最後に本体を描く（9回とも同じ文字・同じ style で届く）。こちらは全部を同じ色で重ねていた。同じ文字のものは最後の1つだけ置き、白い字に暗い影を付けた。
+- ボタンが薄い: 帯の地（PreToolbar・PreBackground。文字も絵も無い style の描画）を描いていなかったので、Unity の明るい字が白地に乗っていた。地を Unity と同じ暗い色で描き、帯の中の部品（style が Pre で始まるもの）は明るい字にした（テーマによらない）。
+- 絵: テクスチャのプレビューは EditorGUI.DrawPreviewTexture から Graphics へ直接描くので、GUI.DrawTexture の記録に乗らなかった。行き着く先（DrawPreviewTextureInternal など）にも記録を差した。

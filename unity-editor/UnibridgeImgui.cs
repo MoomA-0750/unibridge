@@ -195,6 +195,16 @@ public static partial class UnibridgeTools
                 .OrderByDescending(m => m.GetParameters().Length)
                 .FirstOrDefault();
             if (swatchSink != null) PatchPrefix(swatchSink, nameof(ImguiColorSwatchPrefix));
+            // ★テクスチャのプレビュー（Inspector の下の帯）は EditorGUI.DrawPreviewTexture から Graphics へ直接
+            //   描くので、GUI.DrawTexture の記録では拾えず、帯に絵が出なかった。行き着く先（internal）に差す
+            foreach (MethodInfo m in typeof(EditorGUI).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+            {
+                if (m.GetMethodBody() == null) continue;
+                if (m.Name != "DrawPreviewTextureInternal" && m.Name != "DrawTextureAlphaInternal" && m.Name != "DrawTextureTransparentInternal") continue;
+                ParameterInfo[] ps = m.GetParameters();
+                if (ps.Length >= 2 && ps[0].ParameterType == typeof(Rect) && ps[1].ParameterType == typeof(Texture))
+                    PatchPrefix(m, nameof(ImguiPreviewTexturePrefix));
+            }
             var targets = new[]
             {
                 (textureSink, nameof(ImguiTexturePrefix)),
@@ -259,6 +269,13 @@ public static partial class UnibridgeTools
             Record(GUIStyle.none, position, new GUIContent(image), "texture", 0, false, false, false, false);
         }
         return imguiHeadlessDepth == 0;
+    }
+
+    /// <summary>テクスチャのプレビュー（EditorGUI.DrawPreviewTexture など）。引数は位置で受ける</summary>
+    private static void ImguiPreviewTexturePrefix(Rect __0, Texture __1)
+    {
+        if (imguiRecording && __1 != null)
+            Record(GUIStyle.none, __0, new GUIContent(__1), "texture", 0, false, false, false, false);
     }
 
     /// <summary>色見本。引数は位置（__0, __1）で受ける（版で名前が違ってもよいように）</summary>
