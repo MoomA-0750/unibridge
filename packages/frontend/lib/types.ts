@@ -518,7 +518,12 @@ export type HierarchyResponse = {
   removedGameObjects: RemovedGameObjectEntry[];
   /** 「隠しているコンポーネント」（同上） */
   removedComponents: RemovedComponentEntry[];
+  /** 重ねて開いているシーン（Additive。アクティブなシーンのほか） */
+  extraScenes?: { path: string; name: string; dirty: boolean; roots: GameObjectNode[] }[];
 };
+
+/** 重ねて開いているシーン（Hierarchy の見出し）。firstRootId はそのシーンの先頭の物（無ければ空） */
+export type ExtraScene = { path: string; name: string; dirty: boolean; firstRootId: string };
 
 /** `GET /api/prefabs` の prefabs[] */
 export type PrefabEntry = {

@@ -3,7 +3,8 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import fs from "fs";
 import path from "path";
-import { apiError } from "../api-errors.js";
+import { apiError, CodedError } from "../api-errors.js";
+import { runUnityJob } from "../unity/process.js";
 import { config } from "../config.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { unityQueue } from "../jobs/queue.js";
@@ -134,4 +135,35 @@ scenesRouter.post("/refresh", async (c) => {
     { id: job.id, status: "queued", message: "Unity ListScenes job queued" },
     202
   );
+});
+
+
+// ---------------------------------------------------------------------------
+// POST /api/scenes/additive { op: "add" | "close" | "activate", scenePath, activeScenePath? }
+//
+// シーンを重ねて開く・閉じる・アクティブにする（Unity の Hierarchy の Open Scene Additive・Remove Scene・
+// Set Active Scene）。閉じるときは、変わっていれば保存してから閉じる
+// ---------------------------------------------------------------------------
+scenesRouter.post("/additive", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const op = body.op;
+  const scenePath = typeof body.scenePath === "string" ? body.scenePath : "";
+  if ((op !== "add" && op !== "close" && op !== "activate") || !/^Assets\/.+\.unity$/.test(scenePath) || scenePath.split("/").includes("..")) {
+    return c.json({ error: "op (add|close|activate) and scenePath (Assets/....unity) are required" }, 400);
+  }
+  const lines: string[] = [];
+  try {
+    const active = typeof body.activeScenePath === "string" && /^Assets\/.+\.unity$/.test(body.activeScenePath) ? body.activeScenePath : "";
+    await runUnityJob(
+      {
+        executeMethod: "UnibridgeTools.SceneOp",
+        extraArgs: ["-op", op, "-targetScene", scenePath, ...(active && op !== "activate" ? ["-scenePath", active] : [])],
+      },
+      (l) => lines.push(l),
+    );
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  return c.json({ ok: true });
 });

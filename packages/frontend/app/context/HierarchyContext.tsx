@@ -44,6 +44,7 @@ import { notifyUnityContentChanged, onUnityContentChanged } from "@/lib/events";
 import type {
   GameObjectNode,
   HierarchyResponse,
+  ExtraScene,
   InspectorResponse,
   PrefabEntry,
   PropertyEdit,
@@ -361,8 +362,12 @@ function useHierarchyState() {
    * すでに戻したものが並んでいる（＝画面が嘘をつく）ことになる。
    * 一覧はUnityのダンプに相乗りしているので、同じ瞬間の状態が必ず入っている
    */
+  /** 重ねて開いているシーン（その物は roots の後ろに並べる。選ぶ・動かすなどはアクティブなシーンと同じに扱う） */
+  const [extraScenes, setExtraScenes] = useState<ExtraScene[]>([]);
   const applyHierarchy = useCallback((tree: HierarchyResponse) => {
-    setRoots(tree.roots);
+    const extras = tree.extraScenes ?? [];
+    setRoots(extras.length ? [...tree.roots, ...extras.flatMap((x) => x.roots)] : tree.roots);
+    setExtraScenes(extras.map((x) => ({ path: x.path, name: x.name, dirty: x.dirty, firstRootId: x.roots[0]?.id ?? "" })));
     setDumpedScenePath(tree.scenePath || null);
     setDumpedPrefabPath(tree.prefabPath || null);
     setRemovedGameObjects(tree.removedGameObjects ?? []);
@@ -1877,6 +1882,7 @@ function useHierarchyState() {
     selectedNode,
     selectedAssetPath,
     selectedAssetPaths,
+    extraScenes,
     selectionKind,
     selectAsset,
     selectAssets,

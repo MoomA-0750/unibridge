@@ -2564,3 +2564,13 @@ export async function saveTextFile(path: string, content: string, baseHash: stri
     body: JSON.stringify({ path, content, baseHash }),
   });
 }
+
+
+/** シーンを重ねて開く・閉じる・アクティブにする（閉じるときは、変わっていれば保存してから） */
+export async function additiveSceneOp(op: "add" | "close" | "activate", scenePath: string, activeScenePath?: string): Promise<void> {
+  await request<{ ok: true }>("/api/scenes/additive", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ op, scenePath, activeScenePath }),
+  });
+}

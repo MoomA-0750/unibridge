@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { GameObjectNode } from "@/lib/types";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ExtraScene, GameObjectNode } from "@/lib/types";
 import { stopEnterPropagation } from "@/lib/inspector";
 import { useSearchShortcut } from "./useSearchShortcut";
 import { useHierarchyPick } from "../context/HierarchyContext";
@@ -11,11 +11,12 @@ import { PanelActivity } from "./PanelActivity";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { useMenuCatalog, useWatchMenuCatalog } from "../context/MenuCatalogContext";
 import { usePanelHost } from "../context/PanelHostContext";
-import { submitSceneSaveJob } from "@/lib/api";
+import { additiveSceneOp, submitSceneSaveJob } from "@/lib/api";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 
 import { awaitJobDone } from "@/lib/jobs";
 import { useReferenceTools } from "./ReferenceTools";
+import { notifyUnityContentChanged } from "@/lib/events";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 import { startAssetDrag, useAssetDropTarget, type AssetDropZone, type DraggedAsset } from "@/lib/asset-drag";
@@ -106,6 +107,42 @@ function flattenVisible(
     }
   }
   return out;
+}
+
+/** 重ねて開いたシーンの見出し（Unity の Hierarchy と同じく、シーンごとに区切る）。⋮ でアクティブにする・閉じる */
+function ExtraSceneHeader({ scene, onOp }: { scene: ExtraScene; onOp: (op: "close" | "activate", path: string) => void }) {
+  const t = useT();
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <li className={styles.hierarchySceneRow} title={scene.path} style={{ listStyle: "none" }}>
+      <span className={styles.hierarchySceneName}>
+        {scene.name}
+        {scene.dirty ? "*" : ""}
+      </span>
+      <button
+        type="button"
+        className={styles.hierarchySceneMenu}
+        aria-label={t("hierarchy.menu.scene")}
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setMenu({ x: r.left, y: r.bottom + 2 });
+        }}
+      >
+        <Icon name="more" />
+      </button>
+      {menu && (
+        <PopupMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            { key: "activate", label: t("hierarchy.menu.set_active_scene"), onSelect: () => onOp("activate", scene.path) },
+            { key: "close", label: t("hierarchy.menu.close_scene"), onSelect: () => onOp("close", scene.path) },
+          ]}
+        />
+      )}
+    </li>
+  );
 }
 
 /** Hierarchy に落とせるもの（Prefab と、Prefab として置けるモデル） */
@@ -421,9 +458,22 @@ export function HierarchyPanel() {
     visibilityError,
     setVisibilityFor,
     selectNodesByIds,
-  } = useHierarchyPick("selectNodesByIds", "scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab", "selectionRequest", "setSelectedIds", "visibility", "visibilityError", "setVisibilityFor");
+    extraScenes,
+  } = useHierarchyPick("selectNodesByIds", "extraScenes", "scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab", "selectionRequest", "setSelectedIds", "visibility", "visibilityError", "setVisibilityFor");
   // 参照をたどる（シーンで参照を探す・依存しているもの）
   const refs = useReferenceTools((ids) => void selectNodesByIds(ids, "replace"));
+  // 重ねて開いたシーンの開け閉め（終わったら Hierarchy を読み直す）
+  const [sceneOpError, setSceneOpError] = useState<unknown>(null);
+  const sceneOp = async (op: "add" | "close" | "activate", path: string) => {
+    setSceneOpError(null);
+    try {
+      await additiveSceneOp(op, path, dumpedScenePath ?? undefined);
+      await refresh(true);
+      notifyUnityContentChanged();
+    } catch (e) {
+      setSceneOpError(e);
+    }
+  };
   const { catalog, runItem } = useMenuCatalog();
   const panelHost = usePanelHost();
   const unsaved = useUnsavedScene(dumpedScenePath);
@@ -626,6 +676,20 @@ export function HierarchyPanel() {
             checked: sc.assetPath === dumpedScenePath,
             onSelect: () => void openScene(sc.assetPath),
           })),
+        },
+        {
+          // シーンを重ねて開く（Unity の Open Scene Additive）。開いているものには印
+          key: "scene/additive",
+          label: t("hierarchy.menu.open_additive"),
+          disabled: !dumpedScenePath,
+          children: scenes
+            .filter((sc) => sc.assetPath !== dumpedScenePath)
+            .map((sc) => ({
+              key: `scene/additive/${sc.assetPath}`,
+              label: sc.assetPath.replace(/^Assets\//, ""),
+              checked: extraScenes.some((x) => x.path === sc.assetPath),
+              onSelect: () => void sceneOp("add", sc.assetPath),
+            })),
         },
         {
           key: "scene/new",
@@ -1137,6 +1201,10 @@ export function HierarchyPanel() {
           onKeyDown={onTreeKeyDown}
         >
           {shown.map((row) => (
+            <Fragment key={row.node.id}>
+            {!searched && row.depth === 0 && extraScenes.some((x) => x.firstRootId === row.node.id) && (
+              <ExtraSceneHeader scene={extraScenes.find((x) => x.firstRootId === row.node.id)!} onOp={(op, p) => void sceneOp(op, p)} />
+            )}
             <TreeRow
               key={row.node.id}
               row={row}
@@ -1156,9 +1224,16 @@ export function HierarchyPanel() {
               unpickable={dumpedScenePath ? visibility.unpickable.has(row.node.id) : null}
               onVisibility={onRowVisibility}
             />
+            </Fragment>
           ))}
         </ul>
       )}
+      {/* 中身の無い、重ねて開いたシーン（先頭の物が無いので行の前に見出しを出せない） */}
+      {!q &&
+        extraScenes
+          .filter((x) => !x.firstRootId)
+          .map((x) => <ExtraSceneHeader key={x.path} scene={x} onOp={(op, p) => void sceneOp(op, p)} />)}
+      {sceneOpError ? <ErrorNotice error={sceneOpError} /> : null}
       <SelectionBar ms={ms} total={shown.length} />
       {roots !== null && roots.length > 0 && q && shown.length === 0 && (
         <p className={styles.muted}>{t("hierarchy.search_none")}</p>

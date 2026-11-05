@@ -112,6 +112,15 @@ hierarchyRouter.get("/", (c) => {
       removedComponents: Array.isArray(dump.removedComponents)
         ? dump.removedComponents
         : [],
+      // 重ねて開いているシーン（Additive。アクティブなシーンのほか）
+      extraScenes: Array.isArray(dump.extraScenes)
+        ? (dump.extraScenes as { path: string; name: string; dirty: boolean; nodes: FlatNode[] }[]).map((x) => ({
+            path: x.path,
+            name: x.name,
+            dirty: !!x.dirty,
+            roots: buildTree(Array.isArray(x.nodes) ? x.nodes : []),
+          }))
+        : [],
     };
     treeCache = { mtimeMs: stat.mtimeMs, size: stat.size, body };
     return c.json(body);

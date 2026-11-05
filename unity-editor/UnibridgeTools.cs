@@ -179,7 +179,21 @@ public static partial class UnibridgeTools
         if (!string.IsNullOrEmpty(wanted)
             && !string.Equals(NormalizeAssetPath(active.path), NormalizeAssetPath(wanted),
                               StringComparison.OrdinalIgnoreCase))
+        {
+            // ★重ねて開いているシーン（Additive）の1つなら、閉じずにそれをアクティブにする
+            //   （開き直すと、重ねたほかのシーンが閉じてしまう）
+            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (sc.isLoaded && string.Equals(NormalizeAssetPath(sc.path), NormalizeAssetPath(wanted), StringComparison.OrdinalIgnoreCase))
+                {
+                    UnityEngine.SceneManagement.SceneManager.SetActiveScene(sc);
+                    openPath = sc.path;
+                    return true;
+                }
+            }
             return false;
+        }
 
         openPath = active.path;
         Debug.Log($"[UnibridgeTools] シーンは既に開いています。開き直しません: {openPath}");
@@ -200,6 +214,14 @@ public static partial class UnibridgeTools
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
         Debug.Log($"[UnibridgeTools] シーンを保存しました: {scene.path}");
+        // 重ねて開いているほかのシーン（Additive）も、変わっていれば一緒に保存する
+        for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+        {
+            var other = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+            if (other == scene || !other.isLoaded || !other.isDirty || string.IsNullOrEmpty(other.path)) continue;
+            EditorSceneManager.SaveScene(other);
+            Debug.Log($"[UnibridgeTools] 重ねて開いているシーンも保存しました: {other.path}");
+        }
     }
 
     private static string NormalizeAssetPath(string path)
@@ -1526,6 +1548,17 @@ Shader ""Hidden/UnibridgeSelection"" {
         // ツリーに出てこない「削除オーバーライド」の一覧（相乗りさせている）
         public RemovedGameObjectEntry[] removedGameObjects;
         public RemovedComponentEntry[] removedComponents;
+        // 重ねて開いているシーン（Additive。アクティブなシーンのほか）
+        public ExtraSceneDump[] extraScenes = new ExtraSceneDump[0];
+    }
+
+    [Serializable]
+    private class ExtraSceneDump
+    {
+        public string path;
+        public string name;
+        public bool dirty;
+        public GameObjectNode[] nodes;
     }
 
     /// <summary>
@@ -1738,11 +1771,23 @@ Shader ""Hidden/UnibridgeSelection"" {
                 CollectPrefabRemovals(go, null, removedGO, removedComp, seen);
             }
 
+            var extras = new List<ExtraSceneDump>();
+            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var other = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                // ★ツールが内部で使うシーン（NDMF のプレビューの Packages/…/___NDMF Preview___.unity など）は出さない
+                if (other == scene || !other.isLoaded || !NormalizeAssetPath(other.path ?? "").StartsWith("Assets/")) continue;
+                var otherNodes = new List<GameObjectNode>();
+                foreach (GameObject go in other.GetRootGameObjects()) FlattenNode(go, -1, otherNodes);
+                extras.Add(new ExtraSceneDump { path = other.path, name = other.name, dirty = other.isDirty, nodes = otherNodes.ToArray() });
+            }
+
             var dump = new HierarchyDump
             {
                 scenePath = loadedScene ?? scene.path,
                 prefabPath = "",
                 nodes = nodes.ToArray(),
+                extraScenes = extras.ToArray(),
                 removedGameObjects = PreferRevertable(removedGO, e => e.assetId, e => e.revertable).ToArray(),
                 removedComponents = PreferRevertable(removedComp, e => e.assetId, e => e.revertable).ToArray(),
             };
@@ -3765,8 +3810,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                 Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
             }
 
-            var scene = EditorSceneManager.GetActiveScene();
-            SaveEditedScene(scene);
+            // 物のあるシーンを保存する（重ねて開いたシーンの物なら、そのシーン）
+            SaveEditedScene(go.scene.IsValid() ? go.scene : EditorSceneManager.GetActiveScene());
         }
         catch (Exception e)
         {
@@ -7237,6 +7282,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "ListCreatableAssets":          return ListCreatableAssets;
             case "FindSceneReferences":          return FindSceneReferences;
             case "ListDependencies":             return ListDependencies;
+            case "SceneOp":                      return SceneOp;
             case "ReadUnityConsole":             return ReadUnityConsole;
             case "EditAnimationClip":            return EditAnimationClip;
             case "EditAnimatorController":       return EditAnimatorController;

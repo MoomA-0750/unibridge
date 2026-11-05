@@ -470,6 +470,44 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
   );
 }
 
+/**
+ * シーンの物の id（GlobalObjectId_V1-2-<シーンの GUID>-…）から、その物のシーンのパスを引く。
+ * Assets の下の .unity.meta の guid を見る（見つからなければ null。結果は GUID ごとに覚える）
+ */
+const sceneByGuid = new Map<string, string | null>();
+function sceneOfGlobalId(projectPath: string, id: string): string | null {
+  const m = /^GlobalObjectId_V1-2-([0-9a-f]{32})-/.exec(id);
+  if (!m) return null;
+  const key = `${projectPath}|${m[1]}`;
+  if (sceneByGuid.has(key)) return sceneByGuid.get(key) ?? null;
+  let found: string | null = null;
+  const walk = (dir: string, depth: number) => {
+    if (found || depth > 12) return;
+    let list: fs.Dirent[];
+    try {
+      list = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of list) {
+      if (found) return;
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) walk(abs, depth + 1);
+      else if (e.name.endsWith(".unity.meta")) {
+        try {
+          if (fs.readFileSync(abs, "utf-8").includes(`guid: ${m[1]}`))
+            found = path.relative(projectPath, abs.slice(0, -".meta".length)).replace(/\\/g, "/");
+        } catch {
+          // 読めない .meta は飛ばす
+        }
+      }
+    }
+  };
+  walk(path.join(projectPath, "Assets"), 0);
+  sceneByGuid.set(key, found);
+  return found;
+}
+
 /** プロジェクトルート外を指す指定は記録しない（files.ts と同じ境界チェック） */
 function insideProject(projectPath: string, absPath: string): boolean {
   const rel = path.relative(projectPath, absPath);
@@ -511,7 +549,12 @@ export function beginHistoryEntry(
 
   const at = new Date();
   const id = timestampId(at, jobId);
-  const assetPath = resolveAssetPath(data, existing);
+  let assetPath = resolveAssetPath(data, existing);
+  // 重ねて開いたシーン（Additive）の物を直したときは、その物のシーンを控える（Unity もそのシーンを保存する）
+  if (data.name === "apply-edit" && !data.record && !data.prefabPath && data.targetId) {
+    const own = sceneOfGlobalId(project.path, data.targetId);
+    if (own) assetPath = own;
+  }
 
   const entry: HistoryEntry = {
     id,

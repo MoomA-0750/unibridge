@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using UnityEngine;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 
 // ---------------------------------------------------------------------------
 // Scene の絵にコンポーネントのギズモを線で描く（Unity の Scene ビューのギズモの代わり）。
@@ -772,6 +773,61 @@ public static partial class UnibridgeTools
         catch (Exception e)
         {
             Debug.LogError($"[UnibridgeTools] ListDependencies failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // ------------------------------------------------------------------
+    // シーンを重ねて開く（Unity の Hierarchy の Open Scene Additive・Remove Scene・Set Active Scene）。
+    //   SceneOp -op add|close|activate -targetScene <Assets/...unity> [-scenePath <アクティブにしておくシーン>]
+    //   （-scenePath はシーンを開く共通の引数なので、重ねるシーンは -targetScene で渡す）
+    //   close は、変わっていれば保存してから閉じる（黙って捨てない）。アクティブなシーンは閉じない
+    // ------------------------------------------------------------------
+    public static void SceneOp()
+    {
+        try
+        {
+            if (EditorApplication.isPlaying) throw new Exception("Play 中はシーンを開け閉めできません");
+            string op = GetArg("-op") ?? "";
+            // 起き直した直後はシーンが開いていない。先にアクティブなシーンを開いておく
+            TryLoadScene(out string _);
+            string path = NormalizeAssetPath(GetArg("-targetScene") ?? "");
+            if (!path.StartsWith("Assets/") || !path.EndsWith(".unity")) throw new Exception($"シーンのパスではありません: {path}");
+            UnityEngine.SceneManagement.Scene found = default;
+            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (string.Equals(NormalizeAssetPath(sc.path), path, StringComparison.OrdinalIgnoreCase)) found = sc;
+            }
+            switch (op)
+            {
+                case "add":
+                    if (found.IsValid() && found.isLoaded) break;
+                    if (AssetDatabase.LoadAssetAtPath<SceneAsset>(path) == null) throw new Exception($"シーンが見つかりません: {path}");
+                    EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                    break;
+                case "close":
+                {
+                    if (!found.IsValid()) break;
+                    if (found == EditorSceneManager.GetActiveScene()) throw new Exception("アクティブなシーンは閉じられません（先にほかのシーンをアクティブにしてください）");
+                    if (found.isDirty) EditorSceneManager.SaveScene(found);
+                    EditorSceneManager.CloseScene(found, true);
+                    break;
+                }
+                case "activate":
+                    if (!found.IsValid() || !found.isLoaded) throw new Exception($"開いていないシーンです: {path}");
+                    UnityEngine.SceneManagement.SceneManager.SetActiveScene(found);
+                    break;
+                default:
+                    throw new Exception($"知らない操作です: {op}");
+            }
+            Debug.Log($"[UnibridgeTools] scene-op {op} {path}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] SceneOp failed: {e.Message}");
             Done(1);
             return;
         }
