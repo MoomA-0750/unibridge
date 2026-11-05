@@ -985,3 +985,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 録画は、値の書き込み（apply-edit）に「録画先」を添え、Unity 側でキーに直してクリップに打つ。Unity の録画モード（Undo.postprocessModifications）に乗る形は、シーンへの変更を止める・戻す扱いが難しく、Unity が描いた欄（IMGUI を映した欄）からの操作も別の道を通るのでやめた。そのため録画できるのは unibridge の自前の欄・ギズモ・Properties パネルの書き込み。
 - Animator のブレンドツリー・レイヤー・Behaviour は、Unity の窓（図）が画面なしでは描かれないので、今まで「Unity の窓で直す」としていたものも実際には直せなかった。中身を読んで画面の欄で直す形にした。Behaviour の欄は Inspector と同じ書き方（SerializedProperty の道筋と型）で書き、配列は ArrayInsert／ArrayDelete を使う。
 - 手元（gco）の Unity のライセンスが切れていて（オフラインの期限）、本人が Unity Hub でサインインし直した。Unity を起こせない間は、Unity が最後に使ったコンパイルの指定（Library/Bee/…/Assembly-CSharp-Editor.rsp）で Unity 側のスクリプトをコンパイルだけして型を確かめた。
+
+## 2026-11-06 取り込み設定・拡張の Create・参照をたどる
+
+- 取り込み設定（テクスチャ・モデルの Import Settings）は、Unity が描いた Inspector で1つずつなら最初から直せていた（Max Size を変えて Apply すると .meta が変わる）。足りなかったのは複数のアセットをまとめて直すことで、Hierarchy の複数選択と同じく Inspector の窓に SetObjectsLocked で複数のアセットを渡すことにした。パスに「,」が入り得るので「|」でつなぐ。
+- 拡張の Create の項目は、Unity のメニュー（Assets/Create）を実行するのではなく、CreateAssetMenu の付いた型を並べて ScriptableObject.CreateInstance で作る。メニューの実行は Project の窓の「今のフォルダ」と名前の入力に頼っていて、画面なしの Unity では作る先が決まらないため。
+- 物の「依存しているもの」は、EditorUtility.CollectDependencies をそのまま使うと骨（Transform）と元の Prefab をたどってアバター全体（靴で 168 件）を返した。Unity の Select Dependencies も同じだが、知りたいのは「この服が何を使っているか」なので、コンポーネントが直接指すアセット（Prefab のつながりは除く）から先だけにした。

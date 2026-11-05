@@ -217,6 +217,14 @@ editorWindowsRouter.post("/:id/target", async (c) => {
         ? (body.targetIds as unknown[]).filter((x): x is string => typeof x === "string" && x !== "" && !x.includes(","))
         : [];
 
+    // 複数のアセット（Project で複数選んでいる）。テクスチャの取り込み設定をまとめて直すなど
+    const assetPaths =
+      body && Array.isArray(body.assetPaths)
+        ? (body.assetPaths as unknown[]).filter(
+            (x): x is string => typeof x === "string" && x !== "" && !x.includes("|") && !x.includes(".."),
+          )
+        : [];
+
     let result: string | null = null;
     await runUnityJob(
       {
@@ -224,7 +232,9 @@ editorWindowsRouter.post("/:id/target", async (c) => {
         extraArgs: [
           "-windowId",
           id,
-          ...(assetPath
+          ...(assetPaths.length > 1
+            ? ["-assetPaths", assetPaths.join("|")]
+            : assetPath
             ? ["-assetPath", assetPath]
             : targetIds.length > 1
               ? ["-targetIds", targetIds.join(",")]

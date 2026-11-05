@@ -7410,3 +7410,29 @@
   color: var(--muted, inherit);
   font-size: 12px;
 }
+
+/* 参照をたどる（依存しているものの一覧） */
+.refsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.refsItem {
+  composes: button;
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+}
+.refsItem > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}

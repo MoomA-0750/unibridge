@@ -1905,10 +1905,17 @@ export function setEditorWindowTarget(
   assetPath?: string,
   /** 複数（2つ以上なら targetId より優先。まとめて直す表示になる） */
   targetIds?: string[],
+  /** Project で複数選んだアセット（2つ以上なら assetPath より優先。まとめて直す表示になる） */
+  assetPaths?: string[],
 ): Promise<EditorWindowTargetResult> {
   return request<EditorWindowTargetResult>(`/api/editor-windows/${id}/target`, {
     method: "POST",
-    body: JSON.stringify({ targetId: targetId ?? "", assetPath: assetPath ?? "", ...(targetIds && targetIds.length > 1 ? { targetIds } : {}) }),
+    body: JSON.stringify({
+      targetId: targetId ?? "",
+      assetPath: assetPath ?? "",
+      ...(targetIds && targetIds.length > 1 ? { targetIds } : {}),
+      ...(assetPaths && assetPaths.length > 1 ? { assetPaths } : {}),
+    }),
   });
 }
 
@@ -2265,8 +2272,25 @@ export type AssetOp = {
   /** move・copy の行き先のフォルダ */
   dest?: string;
   newName?: string;
-  kind?: "material" | "animation-clip" | "animator-controller" | "avatar-mask" | "script";
+  kind?: "material" | "animation-clip" | "animator-controller" | "avatar-mask" | "script" | "scriptable";
+  /** kind が scriptable のとき、作る型（fetchCreatableAssets の type） */
+  typeName?: string;
 };
+
+/** 拡張が登録した作れるもの（Unity の Assets/Create の CreateAssetMenu） */
+export type CreatableAsset = { menu: string; fileName: string; type: string; order: number };
+
+let creatableCache: Promise<CreatableAsset[]> | null = null;
+/** 作れるものの一覧（プロジェクトを開いている間は使い回す。パッケージを入れたら forget で取り直す） */
+export function fetchCreatableAssets(forget = false): Promise<CreatableAsset[]> {
+  if (forget || !creatableCache) {
+    creatableCache = request<{ items: CreatableAsset[] }>("/api/files/creatable").then((r) => r.items ?? []);
+    creatableCache.catch(() => {
+      creatableCache = null;
+    });
+  }
+  return creatableCache;
+}
 
 export function submitAssetOp(body: AssetOp): Promise<{ id: string }> {
   return request("/api/files/asset-op", { method: "POST", body: JSON.stringify(body) });
@@ -2509,4 +2533,17 @@ export async function setAnimationScrub(v: { clipPath: string; rootId: string; t
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(v ?? { clear: true }),
   });
+}
+
+
+/** そのアセット・その物を参照しているシーンの物（Unity の Find References In Scene） */
+export async function findSceneReferences(by: { assetPath: string } | { targetId: string }): Promise<string[]> {
+  const q = "assetPath" in by ? `assetPath=${encodeURIComponent(by.assetPath)}` : `targetId=${encodeURIComponent(by.targetId)}`;
+  return (await request<{ ids?: string[] }>(`/api/hierarchy/references?${q}`)).ids ?? [];
+}
+
+/** そのアセット・その物が使っているアセット（Unity の Select Dependencies） */
+export async function listDependencies(by: { assetPath: string } | { targetId: string }): Promise<string[]> {
+  const q = "assetPath" in by ? `assetPath=${encodeURIComponent(by.assetPath)}` : `targetId=${encodeURIComponent(by.targetId)}`;
+  return (await request<{ paths?: string[] }>(`/api/hierarchy/dependencies?${q}`)).paths ?? [];
 }

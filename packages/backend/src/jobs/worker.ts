@@ -600,6 +600,7 @@ export function startWorker() {
                   ...(d.dest ? ["-dest", d.dest] : []),
                   ...(d.newName ? ["-name", d.newName] : []),
                   ...(d.kind ? ["-kind", d.kind] : []),
+                  ...(d.typeName ? ["-typeName", d.typeName] : []),
                   "-resultPath", resultPath,
                 ],
               },

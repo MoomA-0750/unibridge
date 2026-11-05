@@ -39,10 +39,11 @@ function readUnityView(): boolean {
 
 export function UnityInspectorPanel() {
   const t = useT();
-  const { selectedNode, selectedIds, selectedAssetPath, selectionKind, inspectorDetail } = useHierarchyPick(
+  const { selectedNode, selectedIds, selectedAssetPath, selectedAssetPaths, selectionKind, inspectorDetail } = useHierarchyPick(
     "selectedNode",
     "selectedIds",
     "selectedAssetPath",
+    "selectedAssetPaths",
     "selectionKind",
     "inspectorDetail",
   );
@@ -66,9 +67,14 @@ export function UnityInspectorPanel() {
     selectionKind === "node" && selectedNode && selectedIds.length > 1 && selectedIds.includes(selectedNode.id)
       ? selectedIds.join(",")
       : "";
+  // Project で複数のアセットを選んでいれば、すべて（「|」でつなぐ。パスに「,」が入ることがある）
+  const manyAssets =
+    selectionKind === "asset" && selectedAssetPath && selectedAssetPaths.length > 1 && selectedAssetPaths.includes(selectedAssetPath)
+      ? selectedAssetPaths.join("|")
+      : "";
   const following =
     selectionKind === "asset" && selectedAssetPath
-      ? { id: "", asset: selectedAssetPath, many: "" }
+      ? { id: "", asset: selectedAssetPath, many: manyAssets }
       : { id: selectedNode?.id ?? "", asset: "", many: manyKey };
   const [shown, setShown] = useState(following);
   if (!locked && (shown.id !== following.id || shown.asset !== following.asset || shown.many !== following.many))
@@ -124,7 +130,8 @@ export function UnityInspectorPanel() {
           windowId,
           targetId || undefined,
           targetAsset || undefined,
-          targetMany ? targetMany.split(",") : undefined,
+          targetMany && !targetAsset ? targetMany.split(",") : undefined,
+          targetMany && targetAsset ? targetMany.split("|") : undefined,
         );
         if (!alive) return;
         // ★前の失敗の表示を消す。Play を抜けた直後は、Hierarchy が新しい id を取り直す前に

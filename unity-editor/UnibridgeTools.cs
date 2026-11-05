@@ -5426,6 +5426,19 @@ Shader ""Hidden/UnibridgeSelection"" {
                             asset = null;
                             ext = ".controller";
                             break;
+                        case "scriptable":
+                        {
+                            // 拡張が CreateAssetMenu で登録したもの（VRChat の Expressions Menu など）
+                            Type type = Type.GetType(GetArg("-typeName") ?? "");
+                            if (type == null || !typeof(ScriptableObject).IsAssignableFrom(type) || type.IsAbstract)
+                                throw new Exception($"作れない型です: {GetArg("-typeName")}");
+                            asset = ScriptableObject.CreateInstance(type);
+                            ext = ".asset";
+                            var menu = (CreateAssetMenuAttribute)Attribute.GetCustomAttribute(type, typeof(CreateAssetMenuAttribute));
+                            if (name == "" && menu != null && !string.IsNullOrEmpty(menu.fileName)) name = menu.fileName;
+                            if (name == "") name = "New " + ObjectNames.NicifyVariableName(type.Name);
+                            break;
+                        }
                         default:
                             throw new Exception($"作れない種類です: {kind}");
                     }
@@ -7221,6 +7234,9 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "GetSceneHandles":              return GetSceneHandles;
             case "NearestVertex":                return NearestVertex;
             case "SetClipScrub":                 return SetClipScrub;
+            case "ListCreatableAssets":          return ListCreatableAssets;
+            case "FindSceneReferences":          return FindSceneReferences;
+            case "ListDependencies":             return ListDependencies;
             case "ReadUnityConsole":             return ReadUnityConsole;
             case "EditAnimationClip":            return EditAnimationClip;
             case "EditAnimatorController":       return EditAnimatorController;

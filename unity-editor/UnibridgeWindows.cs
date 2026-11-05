@@ -943,6 +943,20 @@ public static partial class UnibridgeTools
 
             // 複数（Hierarchy で複数選んでいる）。Unity と同じく、Inspector はまとめて直す表示になる
             UnityEngine.Object[] many = null;
+            // 複数のアセット（Project で複数選んでいる。「|」区切り）。テクスチャの取り込み設定をまとめて直すなど
+            string assetPaths = GetArg("-assetPaths");
+            if (!string.IsNullOrEmpty(assetPaths))
+            {
+                var list = new List<UnityEngine.Object>();
+                foreach (string one in assetPaths.Split('|'))
+                {
+                    UnityEngine.Object o = AssetDatabase.LoadMainAssetAtPath(one.Trim());
+                    if (o != null) list.Add(o);
+                }
+                if (list.Count == 0) throw new Exception($"アセットが見つかりません: {assetPaths}");
+                many = list.ToArray();
+                target = many[many.Length - 1];
+            }
             string targetIds = GetArg("-targetIds");
             if (string.IsNullOrEmpty(assetPath) && !string.IsNullOrEmpty(targetIds))
             {

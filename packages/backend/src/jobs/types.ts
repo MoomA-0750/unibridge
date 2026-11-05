@@ -103,7 +103,9 @@ export type AssetOpJobData = {
   path: string;
   dest?: string;
   newName?: string;
-  kind?: "material" | "animation-clip" | "animator-controller" | "avatar-mask" | "script";
+  kind?: "material" | "animation-clip" | "animator-controller" | "avatar-mask" | "script" | "scriptable";
+  /** kind が scriptable のとき、作る型（CreateAssetMenu の付いた ScriptableObject。AssemblyQualifiedName） */
+  typeName?: string;
   /** スクリプトを含むものを動かす・消す（Unity を起動し直して行う） */
   scripts?: boolean;
 };

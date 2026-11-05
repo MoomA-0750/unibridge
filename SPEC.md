@@ -78,7 +78,7 @@
 
 ## 5. Hierarchy
 
-- 開いているシーン、または Prefab の GameObject の階層を、Unity と同じ形の木で出す。検索できる。（仮）
+- 開いているシーン、または Prefab の GameObject の階層を、Unity と同じ形の木で出す。検索できる。検索欄では Unity と同じく「t:型」（コンポーネントの型の名前。大文字・小文字は区別しない）で、その型を持つ物に絞れ、名前の語と組み合わせられる。確かめ方: plum-avatar で「t:VRCAvatarDescriptor」と打つと Plum だけ、「t:skinnedmeshrenderer costume」で Costume_ の8件が出る（2026-11-06）。（仮）
 - 行のチェックで GameObject の有効/無効を切り替えられる。押したらその場でチェックが変わり、書き込みは裏で順に行う（続けて押しても待たない。失敗したら Unity の値に戻り、理由を出す）。（仮）
 - 取り直しの最中の「取得中」は、一覧を押し下げずに上へ重ねて出す。書いたあとの読み直しでは出さない。（仮）
 - 行の右クリック（タッチでは長押し）で、ここに Prefab を置く・Prefab の操作・有効/無効・プロパティ・削除ができる。（仮）
@@ -105,6 +105,8 @@
   - 入れ子の Prefab では、いちばん外の根の記録（シーン・開いている Prefab で消したもの）だけを「戻す」で戻す。内側の根の記録は外側の Prefab のファイルに書かれていてここからは戻せないので、「Prefab の中で消されています」と「（その Prefab）を開いて戻す」を出す。同じものが外側と内側の両方に出るときは外側の1件だけを出す。内側の記録を戻そうとすると Unity 側でも断る（前は記録が消えずに同じ型のコンポーネントが足されていた）。（仮）
   - 確かめ方: 内側の Prefab（BoxCollider・SphereCollider 付き）を入れた外側の Prefab を作り、外側の Prefab のファイルの中で BoxCollider を、シーンで SphereCollider を消す。シーンでは SphereCollider だけが出て、戻すと一覧から消え、シーンに足されたコンポーネントは無い。内側の根を指して戻そうとすると「Prefab の中で消されています」で断る。外側の Prefab を開くと BoxCollider が戻せる行として出る（2026-11-05、手元の plum-avatar に仮に作って確かめ、消した）
 - コンポーネントの中身のうち自前で描けるものは、Unity の描画を待たずに自前の欄で出す（見出しの折り畳み・有効のチェック・⋮ は Unity の描画のまま）。描けるのは、(1) Unity が既定の並び（GenericInspector）で描いていて、どの欄も数・文字・チェック・選択・ベクトル・色で、PropertyDrawer や Header などの飾りが付いていないもの、(2) `lib/own-components.ts` に挙げた型（今は Unity の Animator・MeshFilter・MeshRenderer・SkinnedMeshRenderer・Light・Camera・AudioSource・Audio Reverb Zone・音声のフィルター6種・Box／Sphere／Capsule／Mesh Collider・Rigidbody・Character／Fixed／Hinge／Spring Joint・Parent／Position／Rotation／Scale／Aim／LookAt Constraint・Animation・Reflection Probe・Light Probe Group・Flare Layer・Sorting Group・Wind Zone・Occlusion Area／Portal・Light Probe Proxy Volume・Configurable Joint・Wheel Collider・NavMesh Agent・Sprite Renderer・Sprite Mask・Billboard Renderer・Articulation Body、Modular Avatar の Menu Item・Menu Installer・Material Setter・Blendshape Sync・Shape Changer・Object Toggle・Merge Animator・Merge Armature、VRChat の PhysBone・PhysBone Collider・Contact Sender／Receiver・Parent／Rotation Constraint・Spatial Audio Source・Raycast・Station）。(2) は Unity が描いた行を上から読んで同じ並びで出す: 値の分かる行は自前の欄（スライダーのある行はスライダーと数の欄。行のラベルが値の表示名の後ろ半分だけのもの（Wind Zone の Main と Wind Main）は、当てはまる値がちょうど1つなら、それとみなす）、値の分からない行（Contribute GI・Culling Mask など）は Unity の部品の状態を映して押すと Unity の部品を押す。値の場所の分からない文字・数の欄は、打って確定すると Unity の欄に打ち込む。範囲の分からないスライダー（ブレンドシェイプなど）は Unity の溝をなぞる（なぞっている間も送り、Ctrl+Z の1回で戻る）。小さなラベルと欄が組で並ぶ行（Viewport Rect の X・Y、Bounds の Center の X・Y・Z、Is Default の Saved・Synced）は組ごとに並べ、どの欄も Unity の欄に打つ。行の頭の折り畳み（BlendShapes、リストの Sources）は見出しの形で出す。スライダーの両端の説明（AudioSource の High／Low・2D／3D）は文字で出す。文字の無いボタン（Edit Collider）は行のラベルを付けて出す。ベクトルの行（Center・Endpoint Position）は値の名前を引いて自前の欄で書く。部品の種類と値の型が合わない行（Unity ではプルダウンなのに値は整数）は Unity の部品を映す。値の側から始まるラベル（Clipping Planes の Far）は値の側に出す。物を入れる欄・色の欄・折り畳みの見出し（Materials・Lighting など）も押すと Unity の部品を押す（選ぶ窓・色選び・開け閉めは Unity の描画のときと同じ）。物を入れる欄にはファイルを落とせる。情報の枠と小見出しも出す。書いたらその場で保存する。中身を取るのは描くものだけ（ほかは型とエディターの名前だけ。(2) は入れ子の値の中まで）。（仮）
+- Project でアセット（テクスチャ・モデルなど）を選ぶと、Inspector に Unity の取り込み設定（Import Settings）がそのまま出て、直して Apply で書ける（テクスチャの Max Size・圧縮・Android などのプラットフォーム別の欄、モデルの Model・Rig・Animation・Materials のタブ）。Project で2つ以上選んでいれば、Unity と同じくまとめて直す表示になる（「2 Texture 2Ds Import Settings」。Quest 向けにテクスチャをまとめて軽くするなど）。（仮）
+  - 確かめ方: plum-avatar の Plum_Body_2.png を選び、Max Size を 1024 にして Apply を押すと .meta の maxTextureSize が 1024 になる。Plum_Body.png と Ctrl で2つ選ぶと見出しが「2 Texture 2Ds Import Settings」になる（2026-11-06）
 - 別に、unibridge 独自の「Properties」パネル（文字が大きく、まとめて保存できる）をメニューから開ける。数値・真偽・文字列・Vector/Quaternion/Color・Enum・LayerMask・参照（マテリアル等のアセット、シーン内の物）を編集でき、配列・リストの要素を増やす・減らすことができる。（仮）
 - Properties パネルに保存していない編集があるまま、ページを閉じる・更新しようとすると、ブラウザの「このページを離れますか」を出す（黙って消さない）。（仮）
 - 独自の Inspector を持たないコンポーネント（Graphic Raycaster・Canvas Group など）も、中身の欄まで出す。常駐の間だけ Unity の設定「既定の Inspector を IMGUI で描く」（EditorSettings の Use IMGUI Default Inspector）をオンにし、終わるときに戻す。ProjectSettings には書かない（設定を変えたときの「変わった」の印を消す）。プロジェクトで元からオンなら触らない。（仮）
@@ -243,6 +245,10 @@
 - 検索欄では Unity と同じく「t:型」（Material・Prefab・Texture・AnimationClip・AnimatorController・Scene・Shader・Script・Model・AudioClip・AvatarMask など。大文字・小文字は区別しない）と「l:ラベル」（.meta の Asset Labels）で絞れる。名前の語と組み合わせられ、どれも満たすファイルを出す（フォルダは出さない）。（仮）
   - 確かめ方: plum-avatar の Assets で「t:Material plum」と打つと、Plum の .mat が 13 件出る（2026-11-04）。l: はラベルを付けた .meta を置いた仮のフォルダで、ラベルを持つ物だけが出ることを見た
 - フォルダの右クリック・長押しの「お気に入りに足す」で、そのフォルダをお気に入りにする（Unity の Favorites と同じく、すぐ飛べる）。2カラムのときは左の木の上に、1列のときは一覧の上に「★ 名前」で並べ、押すとそこを開く。右クリックかフォルダのメニューで外す。プロジェクトごと・端末ごとに覚える。（仮）
+- Project の右クリックの「新規作成」には、決まった種類のあとに、拡張が登録した作れるもの（Unity の Assets/Create の CreateAssetMenu。VRChat の Expressions Menu・Expression Parameters、Avatar Optimizer の設定など）を、Unity と同じメニューの階層で並べる。作ると、拡張が決めた名前（無ければ型の名前）の .asset ができる。（仮）
+  - 確かめ方: plum-avatar の Assets を右クリック → 新規作成 → VRChat → Avatars → Expressions Menu で Assets/VRCExpressionsMenu.asset ができる（2026-11-06。作った物は消した）
+- アセットの右クリック（Project）と物の右クリック（Hierarchy）に「シーンで参照を探す」「依存しているもの」がある（Unity の Find References In Scene・Select Dependencies）。参照を探すと、そのアセット（中のサブアセットを含む）か、その物・そのコンポーネントを参照しているシーンの物を Hierarchy で選ぶ（無ければそう出す）。依存しているものは、使っているアセットを一覧で出し、押すと Project でその場所を光らせる。物の依存は、その物のコンポーネントが直接指すアセットとその先だけ（骨や元の Prefab をたどってアバター全体まで広げない）。（仮）
+  - 確かめ方: plum-avatar で Plum_Body.mat の「シーンで参照を探す」で Body_base が選ばれる。Costume_Shoes の「依存しているもの」で Plum.fbx・マテリアル・テクスチャなど 28 件が出る（2026-11-06）
 - `.unitypackage` を画面から取り込める。BOOTH の配布物の `.zip` も展開せずに取り込める。（仮）
 - `Assets` の中のファイルを複製できる。（仮）
 - ファイルを送っている途中・ダウンロードしたものを展開・配置している途中にページを閉じる・更新しようとすると、ブラウザの「このページを離れますか」を出す（送信は更新すると続きを送れない）。（仮）

@@ -6,7 +6,7 @@ import crypto from "crypto";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { config } from "../config.js";
 import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
-import { apiError } from "../api-errors.js";
+import { apiError, CodedError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
 import { queuePackageImport } from "../files/package-import.js";
 import { containsScripts } from "../browser/downloads-fs.js";
@@ -430,7 +430,9 @@ const assetOpSchema = z.object({
   path: z.string().min(1).max(1000),
   dest: z.string().max(1000).optional(),
   newName: z.string().min(1).max(200).optional(),
-  kind: z.enum(["material", "animation-clip", "animator-controller", "avatar-mask", "script"]).optional(),
+  kind: z.enum(["material", "animation-clip", "animator-controller", "avatar-mask", "script", "scriptable"]).optional(),
+  /** kind が scriptable のとき、作る型（GET /creatable が返した type） */
+  typeName: z.string().min(1).max(500).optional(),
 });
 
 filesRouter.post("/asset-op", async (c) => {
@@ -512,4 +514,29 @@ filesRouter.post("/import-package", async (c) => {
 
   // `id` は1つ目（.unitypackage を直接取り込む従来の呼び方の互換）
   return c.json({ id: jobs[0].id, jobs, status: "queued", path: rel }, 202);
+});
+
+
+// ---------------------------------------------------------------------------
+// GET /api/files/creatable → { items: [{ menu, fileName, type, order }] }
+//
+// Project の右クリックの「新規作成」に足す、拡張が登録した作れるもの（Unity の Assets/Create の
+// CreateAssetMenu。VRChat の Expressions Menu・Parameters など）。作るのは asset-op の kind: scriptable
+// ---------------------------------------------------------------------------
+const CREATABLE_LINE = /^\[UnibridgeCreatable\] (\{.*\})$/;
+
+filesRouter.get("/creatable", async (c) => {
+  let got: unknown = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.ListCreatableAssets", idempotent: true }, (line) => {
+      lines.push(line);
+      const m = CREATABLE_LINE.exec(line);
+      if (m) got = JSON.parse(m[1]);
+    });
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  return c.json(got ?? { items: [] });
 });

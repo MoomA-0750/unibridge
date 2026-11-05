@@ -11,6 +11,8 @@ import {
   placeDownload,
   copyProjectFile,
   submitAssetOp,
+  fetchCreatableAssets,
+  type CreatableAsset,
   ApiError,
   type AssetOp,
 } from "@/lib/api";
@@ -27,6 +29,7 @@ import { useOptionalHierarchy } from "../context/HierarchyContext";
 import { onUnityPing } from "@/lib/events";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
+import { useReferenceTools } from "./ReferenceTools";
 import { startAssetDrag, useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
 
 /** 開いているプロジェクトのフォルダは、Hierarchy の物も受ける（落とすと Prefab にする。Unity と同じ） */
@@ -456,6 +459,16 @@ export function FileBrowser({
       .filter((a): a is DraggedAsset => a !== null);
     return { ...first, more };
   };
+  // Project で2つ以上のアセットを選んでいれば、Inspector はまとめて直す表示にする（Unity と同じ）
+  const selectedKey = ms.selected.join("\n");
+  useEffect(() => {
+    if (!hierarchy) return;
+    const paths = ms.selected.filter((p) => isAssetPath(p));
+    if (paths.length < 2 || paths.length !== ms.selected.length) return;
+    const last = followed && paths.includes(followed) ? followed : paths[paths.length - 1];
+    hierarchy.selectAssets(paths, last);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKey]);
   const choose = (entry: FileEntry) => {
     setSelected(entry.path);
     if (isAssetPath(entry.path)) {
@@ -641,13 +654,35 @@ export function FileBrowser({
     }
   };
 
+  // 参照をたどる（シーンで参照を探す・依存しているもの）。見つかった物は Hierarchy で選ぶ
+  const refs = useReferenceTools((ids) => void hierarchy?.selectNodesByIds(ids, "replace"));
+  // 拡張が登録した作れるもの（VRChat の Expressions Menu など）。開いているプロジェクトを見ているときだけ読む
+  const [creatable, setCreatable] = useState<CreatableAsset[]>([]);
+  const wantsCreatable = !!hierarchy;
+  useEffect(() => {
+    if (!wantsCreatable) return;
+    let alive = true;
+    fetchCreatableAssets()
+      .then((items) => {
+        if (alive) setCreatable(items);
+      })
+      .catch(() => {
+        // 取れなくても決まった種類は作れる
+      });
+    return () => {
+      alive = false;
+    };
+  }, [wantsCreatable]);
+
   /** 新しく作って、すぐ名前を変えられるようにする（Unity と同じ） */
-  const create = async (dir: string, kind: AssetOp["kind"] | "folder") => {
+  const create = async (dir: string, kind: AssetOp["kind"] | "folder", typeName?: string) => {
     const label = t("files.creating");
     const made =
       kind === "folder"
         ? await runOp(label, { op: "create-folder", path: dir, newName: t("files.new_folder_name") }, "files.op_failed")
-        : await runOp(label, { op: "create", path: dir, kind, newName: kind === "script" ? "NewBehaviourScript" : t("files.new_asset_name") }, "files.op_failed");
+        : kind === "scriptable"
+          ? await runOp(label, { op: "create", path: dir, kind, typeName }, "files.op_failed")
+          : await runOp(label, { op: "create", path: dir, kind, newName: kind === "script" ? "NewBehaviourScript" : t("files.new_asset_name") }, "files.op_failed");
     if (made) {
       if (dir !== currentPath) setCurrentPath(dir);
       setSelected(made);
@@ -737,6 +772,7 @@ export function FileBrowser({
           { key: "anim", label: t("files.create.animation_clip"), onSelect: () => void create(dir, "animation-clip") },
           { key: "ctrl", label: t("files.create.animator_controller"), onSelect: () => void create(dir, "animator-controller") },
           { key: "mask", label: t("files.create.avatar_mask"), onSelect: () => void create(dir, "avatar-mask") },
+          ...creatableMenu(creatable, (type) => void create(dir, "scriptable", type)),
         ],
       });
     }
@@ -772,6 +808,12 @@ export function FileBrowser({
         disabled: busy || !assetClipboard,
         onSelect: () => void paste(dir),
       });
+    }
+    if (asset && !many && entry.type === "file" && hierarchy) {
+      items.push(
+        { key: "refs", label: t("refs.find"), separator: true, onSelect: () => void refs.findReferences({ assetPath: entry.path }, entry.name) },
+        { key: "deps", label: t("refs.deps"), onSelect: () => void refs.showDependencies({ assetPath: entry.path }, entry.name) },
+      );
     }
     if (entry) {
       items.push({ key: "path", label: t("files.menu.copy_path"), separator: true, onSelect: () => copyPath(entry) });
@@ -1008,6 +1050,7 @@ export function FileBrowser({
       data-drop-dir={currentPath}
       onKeyDown={onKeyDown}
     >
+      {refs.dialog}
       {importDownloadTarget && (
         <PackageImportDialog
           source="download"
@@ -1170,4 +1213,31 @@ export function FileBrowser({
       )}
     </div>
   );
+}
+
+
+/** 拡張が登録した作れるものを、メニューの名前（「VRChat/Avatars/Expressions Menu」）の階層で並べる */
+function creatableMenu(items: CreatableAsset[], onPick: (type: string) => void): PopupItem[] {
+  type Node = { label: string; children: Map<string, Node>; type?: string };
+  const root: Node = { label: "", children: new Map() };
+  for (const it of items) {
+    const parts = it.menu.split("/").filter(Boolean);
+    let n = root;
+    parts.forEach((part, i) => {
+      let next = n.children.get(part);
+      if (!next) {
+        next = { label: part, children: new Map() };
+        n.children.set(part, next);
+      }
+      if (i === parts.length - 1) next.type = it.type;
+      n = next;
+    });
+  }
+  const toItems = (n: Node, prefix: string): PopupItem[] =>
+    [...n.children.values()].map((c, i) =>
+      c.children.size > 0
+        ? { key: `${prefix}/${c.label}`, label: c.label, children: toItems(c, `${prefix}/${c.label}`), separator: prefix === "" && i === 0 }
+        : { key: `${prefix}/${c.label}`, label: c.label, onSelect: () => onPick(c.type!), separator: prefix === "" && i === 0 },
+    );
+  return toItems(root, "");
 }

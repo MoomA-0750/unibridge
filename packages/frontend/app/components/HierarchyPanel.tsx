@@ -15,6 +15,7 @@ import { submitSceneSaveJob } from "@/lib/api";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 
 import { awaitJobDone } from "@/lib/jobs";
+import { useReferenceTools } from "./ReferenceTools";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 import { startAssetDrag, useAssetDropTarget, type AssetDropZone, type DraggedAsset } from "@/lib/asset-drag";
@@ -419,7 +420,10 @@ export function HierarchyPanel() {
     visibility,
     visibilityError,
     setVisibilityFor,
-  } = useHierarchyPick("scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab", "selectionRequest", "setSelectedIds", "visibility", "visibilityError", "setVisibilityFor");
+    selectNodesByIds,
+  } = useHierarchyPick("selectNodesByIds", "scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab", "selectionRequest", "setSelectedIds", "visibility", "visibilityError", "setVisibilityFor");
+  // 参照をたどる（シーンで参照を探す・依存しているもの）
+  const refs = useReferenceTools((ids) => void selectNodesByIds(ids, "replace"));
   const { catalog, runItem } = useMenuCatalog();
   const panelHost = usePanelHost();
   const unsaved = useUnsavedScene(dumpedScenePath);
@@ -722,6 +726,21 @@ export function HierarchyPanel() {
         label: isActiveShown(node) ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
         onSelect: () => (many ? setActiveAll(targets, !isActiveShown(node)) : void toggleActive(node)),
       },
+      ...(!many && dumpedScenePath
+        ? [
+            {
+              key: "row/refs",
+              label: t("refs.find"),
+              separator: true,
+              onSelect: () => void refs.findReferences({ targetId: node.id }, node.name),
+            },
+            {
+              key: "row/deps",
+              label: t("refs.deps"),
+              onSelect: () => void refs.showDependencies({ targetId: node.id }, node.name),
+            },
+          ]
+        : []),
       {
         key: "row/properties",
         label: t("hierarchy.menu.properties"),
@@ -760,13 +779,20 @@ export function HierarchyPanel() {
   };
 
   const q = query.trim().toLowerCase();
-  const searched = useMemo(
-    () =>
-      q
-        ? flattenAll(roots ?? []).filter((r) => r.node.name.toLowerCase().includes(q)).map((r) => ({ ...r, depth: 0 }))
-        : null,
-    [roots, q],
-  );
+  // Unity の Hierarchy の検索と同じく「t:型」で、その型のコンポーネントを持つ物に絞る（名前の語と組み合わせられる）
+  const searched = useMemo(() => {
+    if (!q) return null;
+    const words = q.split(/\s+/).filter(Boolean);
+    const types = words.filter((w) => w.startsWith("t:") && w.length > 2).map((w) => w.slice(2));
+    const names = words.filter((w) => !(w.startsWith("t:") && w.length > 2));
+    return flattenAll(roots ?? [])
+      .filter((r) => {
+        const name = r.node.name.toLowerCase();
+        if (!names.every((w) => name.includes(w))) return false;
+        return types.every((ty) => r.node.components.some((c) => c.toLowerCase() === ty || c.toLowerCase().endsWith("." + ty)));
+      })
+      .map((r) => ({ ...r, depth: 0 }));
+  }, [roots, q]);
   const shown = searched ?? flat;
   // ★複数選べる（Shift・Ctrl・スマホは2本指でなぞる）。Inspector は最後に押した物を出す
   const ms = useMultiSelect(shown.map((r) => r.node.id));
@@ -1013,6 +1039,7 @@ export function HierarchyPanel() {
       data-asset-accept={HIERARCHY_DROP_ACCEPT}
       data-asset-from="asset,gameobject"
     >
+      {refs.dialog}
       {/* Unity の Hierarchy と同じ: 「＋」と検索欄だけ */}
       <div className={styles.hierarchyToolbar}>
         <button

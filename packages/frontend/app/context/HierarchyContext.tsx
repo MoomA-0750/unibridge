@@ -233,9 +233,18 @@ function useHierarchyState() {
    */
   const [selectedAssetPath, setSelectedAssetPath] = useState<string | null>(null);
   const [selectionKind, setSelectionKind] = useState<"node" | "asset" | null>(null);
+  /** Project で2つ以上選んでいるときの、選んでいるアセットすべて（Inspector はまとめて直す表示にする） */
+  const [selectedAssetPaths, setSelectedAssetPaths] = useState<string[]>([]);
   const selectAsset = useCallback((path: string | null) => {
     setSelectedAssetPath(path);
+    setSelectedAssetPaths([]);
     setSelectionKind(path ? "asset" : null);
+  }, []);
+  /** Project で複数選んだ（last は最後に押した物。Inspector の見出しになる） */
+  const selectAssets = useCallback((paths: string[], last: string) => {
+    setSelectedAssetPath(last);
+    setSelectedAssetPaths(paths.length > 1 ? paths : []);
+    setSelectionKind("asset");
   }, []);
   const [inspectorDetail, setInspectorDetail] = useState<InspectorResponse | null>(null);
   /** 全部の中身を使うパネル（Properties）がいくつ開いているか */
@@ -1867,8 +1876,10 @@ function useHierarchyState() {
     dumpedPrefabPath,
     selectedNode,
     selectedAssetPath,
+    selectedAssetPaths,
     selectionKind,
     selectAsset,
+    selectAssets,
     toggleActive,
     isActiveShown,
     toggleActiveError,

@@ -615,4 +615,166 @@ public static partial class UnibridgeTools
         }
         Done(0);
     }
+
+    // ------------------------------------------------------------------
+    // Project の「新規作成」に足す、拡張が登録した作れるもの（Unity の Assets/Create の CreateAssetMenu）。
+    //   ListCreatableAssets → [UnibridgeCreatable] {"items":[{"menu":"VRChat/Avatars/Expressions Menu","fileName":"..","type":"..","order":0}]}
+    // ------------------------------------------------------------------
+    [Serializable]
+    private class CreatableItem
+    {
+        public string menu;
+        public string fileName;
+        public string type;
+        public int order;
+    }
+
+    [Serializable]
+    private class CreatableList
+    {
+        public CreatableItem[] items;
+    }
+
+    public static void ListCreatableAssets()
+    {
+        try
+        {
+            var items = new List<CreatableItem>();
+            foreach (Type t in TypeCache.GetTypesWithAttribute<CreateAssetMenuAttribute>())
+            {
+                if (t.IsAbstract || t.IsGenericType || !typeof(ScriptableObject).IsAssignableFrom(t)) continue;
+                var a = (CreateAssetMenuAttribute)Attribute.GetCustomAttribute(t, typeof(CreateAssetMenuAttribute));
+                if (a == null) continue;
+                string menu = string.IsNullOrEmpty(a.menuName) ? ObjectNames.NicifyVariableName(t.Name) : a.menuName;
+                items.Add(new CreatableItem { menu = menu, fileName = a.fileName ?? "", type = t.AssemblyQualifiedName, order = a.order });
+            }
+            items.Sort((x, y) => string.Compare(x.menu, y.menu, StringComparison.OrdinalIgnoreCase));
+            Debug.Log("[UnibridgeCreatable] " + JsonUtility.ToJson(new CreatableList { items = items.ToArray() }));
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] ListCreatableAssets failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    // ------------------------------------------------------------------
+    // 参照をたどる（Unity の Project の右クリックの Find References In Scene・Select Dependencies）。
+    //   FindSceneReferences -assetPath <Assets/..> | -targetId <GameObject>
+    //     → [UnibridgeRefs] {"ids":[..]}  そのアセット（中のサブアセットを含む）か、その物・そのコンポーネントを
+    //       参照しているシーンの物。参照している物は除く自分自身
+    //   ListDependencies -assetPath <Assets/..> | -targetId <GameObject>
+    //     → [UnibridgeDeps] {"paths":[..]}  そのアセットが使っているアセット（入れ子も。自分とスクリプトは除く）
+    // ------------------------------------------------------------------
+    [Serializable] private class RefsResult { public string[] ids; }
+    [Serializable] private class DepsResult { public string[] paths; }
+
+    public static void FindSceneReferences()
+    {
+        try
+        {
+            TryLoadScene(out string _);
+            var targets = new HashSet<UnityEngine.Object>();
+            GameObject self = null;
+            string assetPath = GetArg("-assetPath");
+            if (!string.IsNullOrEmpty(assetPath))
+            {
+                foreach (UnityEngine.Object o in AssetDatabase.LoadAllAssetsAtPath(assetPath)) if (o != null) targets.Add(o);
+                if (targets.Count == 0) throw new Exception($"アセットが見つかりません: {assetPath}");
+            }
+            else
+            {
+                self = ObjectOfId(GetArg("-targetId"));
+                if (self == null) throw new Exception("対象の物が見つかりません");
+                targets.Add(self);
+                foreach (Component c in self.GetComponents<Component>()) if (c != null) targets.Add(c);
+            }
+            var ids = new List<string>();
+            for (int s = 0; s < UnityEngine.SceneManagement.SceneManager.sceneCount; s++)
+            {
+                var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(s);
+                if (!scene.isLoaded) continue;
+                foreach (GameObject root in scene.GetRootGameObjects())
+                    foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                    {
+                        GameObject go = t.gameObject;
+                        if (go == self || (go.hideFlags & HideFlags.HideInHierarchy) != 0) continue;
+                        bool hit = false;
+                        foreach (Component c in go.GetComponents<Component>())
+                        {
+                            if (c == null || hit) continue;
+                            var so = new SerializedObject(c);
+                            SerializedProperty it = so.GetIterator();
+                            while (it.Next(true))
+                            {
+                                if (it.propertyType != SerializedPropertyType.ObjectReference) continue;
+                                UnityEngine.Object v = it.objectReferenceValue;
+                                if (v != null && targets.Contains(v)) { hit = true; break; }
+                            }
+                        }
+                        if (hit) ids.Add(GlobalObjectId.GetGlobalObjectIdSlow(go).ToString());
+                    }
+            }
+            Debug.Log("[UnibridgeRefs] " + JsonUtility.ToJson(new RefsResult { ids = ids.ToArray() }));
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] FindSceneReferences failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
+    public static void ListDependencies()
+    {
+        try
+        {
+            var paths = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            string assetPath = GetArg("-assetPath");
+            if (!string.IsNullOrEmpty(assetPath))
+            {
+                foreach (string p in AssetDatabase.GetDependencies(assetPath, true))
+                    if (p != assetPath && !p.EndsWith(".cs") && !p.EndsWith(".dll")) paths.Add(p);
+            }
+            else
+            {
+                TryLoadScene(out string _);
+                GameObject go = ObjectOfId(GetArg("-targetId"));
+                if (go == null) throw new Exception("対象の物が見つかりません");
+                // ★EditorUtility.CollectDependencies は骨（Transform）をたどってアバター全体まで拾う（靴で 168 件）。
+                //   その物のコンポーネントが直接指すアセットと、そのアセットが使っているものだけにする
+                var direct = new HashSet<string>();
+                foreach (Component c in go.GetComponents<Component>())
+                {
+                    if (c == null) continue;
+                    var so = new SerializedObject(c);
+                    SerializedProperty it = so.GetIterator();
+                    while (it.Next(true))
+                    {
+                        // 型のスクリプトと、Prefab のつながり（元の Prefab を指すので、アバター全体まで広がる）は見ない
+                        if (it.propertyType != SerializedPropertyType.ObjectReference || it.name == "m_Script"
+                            || it.name == "m_CorrespondingSourceObject" || it.name == "m_PrefabInstance" || it.name == "m_PrefabAsset") continue;
+                        UnityEngine.Object v = it.objectReferenceValue;
+                        if (v == null) continue;
+                        string p = AssetDatabase.GetAssetPath(v);
+                        if (!string.IsNullOrEmpty(p) && (p.StartsWith("Assets/") || p.StartsWith("Packages/"))) direct.Add(p);
+                    }
+                }
+                foreach (string d in direct)
+                    foreach (string p in AssetDatabase.GetDependencies(d, true))
+                        if (!p.EndsWith(".cs") && !p.EndsWith(".dll") && !p.EndsWith(".unity")) paths.Add(p);
+            }
+            Debug.Log("[UnibridgeDeps] " + JsonUtility.ToJson(new DepsResult { paths = paths.ToArray() }));
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] ListDependencies failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
 }

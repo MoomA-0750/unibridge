@@ -202,3 +202,42 @@ hierarchyRouter.post("/visibility", async (c) => {
   }
   return c.json({ ok: true });
 });
+
+
+// ---------------------------------------------------------------------------
+// GET /api/hierarchy/references?assetPath=..|targetId=..  → { ids }   そのアセット・その物を参照しているシーンの物
+// GET /api/hierarchy/dependencies?assetPath=..|targetId=.. → { paths } そのアセット・その物が使っているアセット
+// （Unity の Find References In Scene・Select Dependencies。読むだけ）
+// ---------------------------------------------------------------------------
+async function referenceQuery(method: string, tag: string, c: { req: { query: (k: string) => string | undefined } }) {
+  const assetPath = (c.req.query("assetPath") ?? "").trim();
+  const targetId = (c.req.query("targetId") ?? "").trim();
+  if ((!assetPath && !targetId) || assetPath.includes("..")) return { status: 400 as const, body: { error: "assetPath or targetId is required" } };
+  const re = new RegExp(`^\\[${tag}\\] (\\{.*\\})$`);
+  let got: unknown = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob(
+      { executeMethod: `UnibridgeTools.${method}`, idempotent: true, extraArgs: assetPath ? ["-assetPath", assetPath] : ["-targetId", targetId] },
+      (line) => {
+        lines.push(line);
+        const m = re.exec(line);
+        if (m) got = JSON.parse(m[1]);
+      },
+    );
+  } catch (e) {
+    if (e instanceof CodedError) return { status: 409 as const, body: e.body() };
+    return { status: 500 as const, body: { error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) } };
+  }
+  return { status: 200 as const, body: got ?? {} };
+}
+
+hierarchyRouter.get("/references", async (c) => {
+  const r = await referenceQuery("FindSceneReferences", "UnibridgeRefs", c);
+  return c.json(r.body, r.status);
+});
+
+hierarchyRouter.get("/dependencies", async (c) => {
+  const r = await referenceQuery("ListDependencies", "UnibridgeDeps", c);
+  return c.json(r.body, r.status);
+});
