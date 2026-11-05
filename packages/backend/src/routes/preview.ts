@@ -97,6 +97,9 @@ previewRouter.get("/frame", async (c) => {
   // 付いていても効かない（frontendも寄せ直す時だけ視点を捨てて渡してくる）
   const focusId = c.req.query("focusId");
   if (focusId) args.push("-focusId", focusId);
+  // 縁取り・ギズモを描く物（カンマ区切り。ストリームと同じ）
+  const selectedId = c.req.query("selectedId");
+  if (selectedId) args.push("-selectedId", selectedId);
 
   // 1枚ごとのログは集約バスへ流さない（毎秒15行流れて、他のログが読めなくなる）。
   // 視点の行だけここで拾う
@@ -972,4 +975,47 @@ previewRouter.post("/pick", async (c) => {
   if (rect) return c.json({ ids: (rectIds as string[] | null) ?? [] });
   const got = picked as { id?: string; name?: string } | null;
   return c.json({ id: got?.id ?? "", name: got?.name ?? "" });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/preview/vertex  { x, y, width, height, pose, onlyId?, excludeId?, scenePath? }
+//   → { found, world: [x,y,z] }
+//
+// 頂点に吸着（Unity の V キー）。画面の点にいちばん近い頂点（40px 以内）の世界の位置。onlyId はその物の
+// 頂点だけ（つかむ側）、excludeId はその物を除く（吸い付く先）。読むだけ（UnibridgeTools.NearestVertex）
+// ---------------------------------------------------------------------------
+const VERTEX_LINE = /^\[UnibridgeVertex\] (\{.*\})$/;
+
+previewRouter.post("/vertex", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const pose = readPose(body.pose);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
+  const x = num(body.x);
+  const y = num(body.y);
+  if (!pose || x === null || y === null) return c.json({ error: "pose, x and y are required" }, 400);
+  const args = [
+    "-x", String(x),
+    "-y", String(y),
+    "-width", String(clampSize(body.width, 960, 4096)),
+    "-height", String(clampSize(body.height, 540, 4096)),
+  ];
+  for (const k of POSE_KEYS) args.push(`-${k}`, String(pose[k]));
+  if (pose.ortho) args.push("-ortho", "1");
+  if (typeof body.onlyId === "string" && body.onlyId) args.push("-onlyId", body.onlyId);
+  if (typeof body.excludeId === "string" && body.excludeId) args.push("-excludeId", body.excludeId);
+  if (typeof body.scenePath === "string" && body.scenePath) args.push("-scenePath", body.scenePath);
+  let got: { found?: boolean; world?: number[] } | null = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.NearestVertex", idempotent: true, extraArgs: args }, (line) => {
+      lines.push(line);
+      const m = VERTEX_LINE.exec(line);
+      if (m) got = JSON.parse(m[1]);
+    });
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  const g = got as { found?: boolean; world?: number[] } | null;
+  return c.json({ found: g?.found === true, world: g?.world ?? [0, 0, 0] });
 });

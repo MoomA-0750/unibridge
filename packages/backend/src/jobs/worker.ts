@@ -718,6 +718,14 @@ export function startWorker() {
                       "-targetId", job.data.targetId,
                       "-editsPath", editsPath,
                       ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
+                      // 録画モード: シーンに書かずにクリップへキーを打つ
+                      ...(job.data.record
+                        ? [
+                            "-recordClip", job.data.record.clipPath,
+                            "-recordRoot", job.data.record.rootId,
+                            "-recordTime", String(job.data.record.time),
+                          ]
+                        : []),
                     ],
                   },
               onLog

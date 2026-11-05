@@ -9,11 +9,18 @@ import { useEffect, useState } from "react";
 // ---------------------------------------------------------------------------
 
 export type SceneDrawMode = "shaded" | "wire" | "shadedWire";
+/** ギズモ（コライダー・ライトの範囲・PhysBone など）を描く物。Unity と同じく既定は選んでいる物 */
+export type SceneGizmoMode = "selected" | "all" | "off";
 
 export type SceneViewOptions = {
   drawMode: SceneDrawMode;
   grid: boolean;
   skybox: boolean;
+  gizmos: SceneGizmoMode;
+  /** ギズモの軸を世界の向きにする（Unity の Global。false は Local） */
+  globalSpace: boolean;
+  /** ギズモを Renderer の範囲の中心に置く（Unity の Center。false は Pivot） */
+  pivotCenter: boolean;
   snap: boolean;
   /** スナップの刻み（移動 m・回転 度・拡大の倍率） */
   snapMove: number;
@@ -25,6 +32,9 @@ export const DEFAULT_SCENE_VIEW: SceneViewOptions = {
   drawMode: "shaded",
   grid: false,
   skybox: true,
+  gizmos: "selected",
+  globalSpace: false,
+  pivotCenter: false,
   snap: false,
   snapMove: 0.25,
   snapRotate: 15,
@@ -44,6 +54,9 @@ export function readSceneView(): SceneViewOptions {
       drawMode: v.drawMode === "wire" || v.drawMode === "shadedWire" ? v.drawMode : "shaded",
       grid: v.grid === true,
       skybox: v.skybox !== false,
+      gizmos: v.gizmos === "all" || v.gizmos === "off" ? v.gizmos : "selected",
+      globalSpace: v.globalSpace === true,
+      pivotCenter: v.pivotCenter === true,
       snap: v.snap === true,
       snapMove: num(v.snapMove, DEFAULT_SCENE_VIEW.snapMove),
       snapRotate: num(v.snapRotate, DEFAULT_SCENE_VIEW.snapRotate),
@@ -70,6 +83,8 @@ export function sceneViewFlags(v: SceneViewOptions): string {
   if (v.drawMode === "shadedWire") flags.push("shadedWire");
   if (v.grid) flags.push("grid");
   if (!v.skybox) flags.push("noSkybox");
+  if (v.gizmos === "selected") flags.push("gizmos");
+  if (v.gizmos === "all") flags.push("gizmosAll");
   return flags.sort().join(",");
 }
 

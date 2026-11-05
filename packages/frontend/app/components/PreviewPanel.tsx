@@ -12,7 +12,7 @@ import {
   previewImageUrl,
 } from "@/lib/api";
 import { onPreviewControlsChanged } from "@/lib/events";
-import { sceneViewFlags, useSceneView, type SceneDrawMode } from "@/lib/sceneView";
+import { DEFAULT_SCENE_VIEW, readSceneView, sceneViewFlags, useSceneView, writeSceneView, type SceneDrawMode, type SceneGizmoMode } from "@/lib/sceneView";
 import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
 import {
@@ -236,7 +236,7 @@ export function PreviewPanel() {
     const timer = window.setTimeout(() => {
       try {
         const v = window.localStorage.getItem("unibridge.scene.tool");
-        if (v === "view" || v === "move" || v === "rotate" || v === "scale") setToolState(v);
+        if (v === "view" || v === "move" || v === "rotate" || v === "scale" || v === "rect") setToolState(v);
       } catch {
         // 読めなくても既定で動く
       }
@@ -260,7 +260,14 @@ export function PreviewPanel() {
           "tool-move": "move",
           "tool-rotate": "rotate",
           "tool-scale": "scale",
+          "tool-rect": "rect",
         };
+        // Z: Pivot と Center、X: Global と Local（Unity と同じ）
+        if (id === "toggle-pivot" || id === "toggle-space") {
+          const cur = readSceneView();
+          writeSceneView(id === "toggle-pivot" ? { ...cur, pivotCenter: !cur.pivotCenter } : { ...cur, globalSpace: !cur.globalSpace });
+          return true;
+        }
         const v = tools[id];
         if (!v) return false;
         setToolState(v);
@@ -1002,7 +1009,7 @@ export function PreviewPanel() {
     // Unity と同じく、右ボタンで見回している間だけ WASDQE で飛ぶ。それ以外は Q/W/E/R で道具を選ぶ
     const flying = scheme === "unity" && drag.current?.mode === "look";
     if (!flying && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const tools: Record<string, GizmoTool> = { q: "view", w: "move", e: "rotate", r: "scale" };
+      const tools: Record<string, GizmoTool> = { q: "view", w: "move", e: "rotate", r: "scale", t: "rect" };
       const picked = tools[e.key.toLowerCase()];
       if (picked) {
         e.preventDefault();
@@ -1123,6 +1130,7 @@ export function PreviewPanel() {
               ["move", "W", "gizmo.tool.move", "move"],
               ["rotate", "E", "gizmo.tool.rotate", "rotate"],
               ["scale", "R", "gizmo.tool.scale", "scale"],
+              ["rect", "T", "gizmo.tool.rect", "rect"],
             ] as const
           ).map(([id, key, label, icon]) => (
             <button
@@ -1138,6 +1146,25 @@ export function PreviewPanel() {
               <Icon name={icon} size={16} />
             </button>
           ))}
+          {/* Pivot/Center（Z）・Global/Local（X）。Unity の道具の右の2つのボタンと同じ */}
+          <button
+            type="button"
+            className={styles.gizmoTool}
+            title={`${t(view.pivotCenter ? "gizmo.center" : "gizmo.pivot")} (Z)`}
+            aria-label={t(view.pivotCenter ? "gizmo.center" : "gizmo.pivot")}
+            onClick={() => setView({ ...view, pivotCenter: !view.pivotCenter })}
+          >
+            <span className={styles.gizmoToolText}>{view.pivotCenter ? "Center" : "Pivot"}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.gizmoTool}
+            title={`${t(view.globalSpace ? "gizmo.global" : "gizmo.local")} (X)`}
+            aria-label={t(view.globalSpace ? "gizmo.global" : "gizmo.local")}
+            onClick={() => setView({ ...view, globalSpace: !view.globalSpace })}
+          >
+            <span className={styles.gizmoToolText}>{view.globalSpace ? "Global" : "Local"}</span>
+          </button>
         </span>
         {/* 映し方（ストリーム / 1枚ずつ）は設定で選ぶ。1枚ずつのときだけ手で撮るボタンを出す */}
         {mode === "snapshot" && (
@@ -1156,7 +1183,7 @@ export function PreviewPanel() {
         <span className={styles.sceneViewMenuHost} ref={viewMenuRef}>
           <button
             type="button"
-            className={viewFlags || view.snap ? styles.gizmoToolOn : styles.previewIconButton}
+            className={viewFlags !== sceneViewFlags(DEFAULT_SCENE_VIEW) || view.snap ? styles.gizmoToolOn : styles.previewIconButton}
             title={t("sceneView.title")}
             aria-label={t("sceneView.title")}
             aria-expanded={viewMenu}
@@ -1177,6 +1204,20 @@ export function PreviewPanel() {
                       onChange={() => setView({ ...view, drawMode: m })}
                     />
                     {t(`sceneView.draw.${m}` as MessageKey)}
+                  </label>
+                ))}
+              </div>
+              <div role="radiogroup" aria-label={t("sceneView.gizmos")} className={styles.sceneViewGroup}>
+                <span className={styles.muted}>{t("sceneView.gizmos")}</span>
+                {(["selected", "all", "off"] as SceneGizmoMode[]).map((m) => (
+                  <label key={m} className={styles.toggleLabel}>
+                    <input
+                      type="radio"
+                      name="scene-gizmo-mode"
+                      checked={view.gizmos === m}
+                      onChange={() => setView({ ...view, gizmos: m })}
+                    />
+                    {t(`sceneView.gizmos.${m}` as MessageKey)}
                   </label>
                 ))}
               </div>

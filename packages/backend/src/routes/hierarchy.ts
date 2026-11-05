@@ -146,6 +146,35 @@ hierarchyRouter.get("/visibility", async (c) => {
   return c.json({ hidden: g?.hidden ?? [], unpickable: g?.unpickable ?? [] });
 });
 
+// ---------------------------------------------------------------------------
+// GET /api/hierarchy/handles?ids=a,b → { hasCenter, center, handles: [...] }
+//
+// Scene の取っ手（Avatar Descriptor の Viewpoint など、値が位置になっているもの）と、選んでいる物の
+// Renderer の範囲の中心（ギズモの Pivot/Center の Center）。読むだけ
+// ---------------------------------------------------------------------------
+const HANDLES_LINE = /^\[UnibridgeHandles\] (\{.*\})$/;
+
+hierarchyRouter.get("/handles", async (c) => {
+  const ids = (c.req.query("ids") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (ids.length === 0) return c.json({ hasCenter: false, center: [0, 0, 0], handles: [] });
+  let got: unknown = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.GetSceneHandles", idempotent: true, extraArgs: ["-ids", ids.join(",")] },
+      (line) => {
+        lines.push(line);
+        const m = HANDLES_LINE.exec(line);
+        if (m) got = JSON.parse(m[1]);
+      },
+    );
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  return c.json(got ?? { hasCenter: false, center: [0, 0, 0], handles: [] });
+});
+
 hierarchyRouter.post("/visibility", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string" && x !== "") : [];

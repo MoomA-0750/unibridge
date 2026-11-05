@@ -99,6 +99,9 @@ export type ShortcutId =
   | "tool-move"
   | "tool-rotate"
   | "tool-scale"
+  | "tool-rect"
+  | "toggle-pivot"
+  | "toggle-space"
   | "maximize"
   | "panel-scene"
   | "panel-game"
@@ -143,6 +146,9 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; where: Where }[] = [
   { id: "tool-move", keys: "W", where: "scene" },
   { id: "tool-rotate", keys: "E", where: "scene" },
   { id: "tool-scale", keys: "R", where: "scene" },
+  { id: "tool-rect", keys: "T", where: "scene" },
+  { id: "toggle-pivot", keys: "Z", where: "scene" },
+  { id: "toggle-space", keys: "X", where: "scene" },
 ];
 
 /** 押されたキーがどのショートカットか（Mac では ⌘ も Ctrl として扱う） */
@@ -201,6 +207,9 @@ export function matchShortcut(e: KeyboardEvent): ShortcutId | null {
   if (letter === "W") return "tool-move";
   if (letter === "E") return "tool-rotate";
   if (letter === "R") return "tool-scale";
+  if (letter === "T") return "tool-rect";
+  if (letter === "Z") return "toggle-pivot";
+  if (letter === "X") return "toggle-space";
   return null;
 }
 

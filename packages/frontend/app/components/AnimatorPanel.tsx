@@ -21,6 +21,7 @@ import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { Icon } from "./Icon";
 import { LockButton } from "./UnityInspectorPanel";
+import { BehaviourEditor, BlendTreeEditor, LayerSettings } from "./AnimatorExtras";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
@@ -399,6 +400,46 @@ export function AnimatorPanel() {
                     </button>
                   </li>
                 ))}
+                {dump.controllerPath && (
+                  <li>
+                    <button
+                      type="button"
+                      className={styles.inspectorMinorButton}
+                      disabled={busy}
+                      onClick={() => void edit([{ op: "add-layer", name: t("animator.new_layer") }], t("animator.label.add_layer"))}
+                    >
+                      {t("animator.add_layer")}
+                    </button>
+                  </li>
+                )}
+                {dump.controllerPath && layer && (
+                  <li>
+                    <LayerSettings
+                      key={`${layerIndex}:${layer.name}:${layer.defaultWeight}:${layer.blendingMode}:${layer.avatarMaskPath ?? ""}:${layer.ikPass}`}
+                      layer={layer}
+                      index={Math.min(layerIndex, dump.layers.length - 1)}
+                      count={dump.layers.length}
+                      busy={busy}
+                      onEdit={(ops, label) => void edit(ops, label)}
+                      onRemoved={async () => {
+                        const i = Math.min(layerIndex, dump.layers!.length - 1);
+                        if (await edit([{ op: "remove-layer", index: i }], t("animator.label.delete_layer", { name: layer.name }))) {
+                          setLayerIndex(Math.max(0, i - 1));
+                          setMachineId(null);
+                          setSelected(null);
+                        }
+                      }}
+                      onMoved={async (to) => {
+                        const i = Math.min(layerIndex, dump.layers!.length - 1);
+                        if (await edit([{ op: "move-layer", index: i, toIndex: to }], t("animator.label.layer", { name: layer.name }))) {
+                          setLayerIndex(to);
+                          setMachineId(null);
+                          setSelected(null);
+                        }
+                      }}
+                    />
+                  </li>
+                )}
               </ul>
             ) : (
               <ul className={styles.animList}>
@@ -574,6 +615,25 @@ export function AnimatorPanel() {
                         t("animator.label.add_state"),
                       ),
                   },
+                  {
+                    key: "add-blendtree",
+                    label: t("animator.add_blendtree"),
+                    onSelect: () =>
+                      void edit(
+                        [
+                          {
+                            op: "add-blendtree-state",
+                            machineId: machine.id,
+                            name: "Blend Tree",
+                            x: Math.round(bgMenu.gx),
+                            y: Math.round(bgMenu.gy),
+                            paramType: "Simple1D",
+                            paramName: (dump.parameters ?? []).find((p) => p.type === "Float")?.name ?? "",
+                          },
+                        ],
+                        t("animator.label.add_state"),
+                      ),
+                  },
                 ]}
               />
             )}
@@ -618,6 +678,25 @@ export function AnimatorPanel() {
                       )
                         setSelected(null);
                     }}
+                  />
+                )}
+                {selectedNodeData?.state && selectedNodeData.state.blendTreeId && (
+                  <BlendTreeEditor
+                    treeId={selectedNodeData.state.blendTreeId}
+                    trees={dump.blendTrees ?? []}
+                    parameters={dump.parameters ?? []}
+                    clips={dump.clips ?? []}
+                    busy={busy}
+                    onEdit={(ops, label) => void edit(ops, label)}
+                  />
+                )}
+                {selectedNodeData?.state && dump.controllerPath && (
+                  <BehaviourEditor
+                    owner={{ stateId: selectedNodeData.state.id, name: selectedNodeData.state.name }}
+                    behaviours={selectedNodeData.state.behaviourDetails ?? []}
+                    types={dump.behaviourTypes ?? []}
+                    busy={busy}
+                    onEdit={(ops, label) => void edit(ops, label)}
                   />
                 )}
                 {selectedEdge && machine && (
@@ -750,7 +829,7 @@ function StateDetail({
             onChange={(e) => onEdit([{ op: "set-write-defaults", stateId: state.id, flag: e.target.checked }])}
           />
         </dd>
-        {state.behaviours.length > 0 && (
+        {state.behaviours.length > 0 && !state.behaviourDetails && (
           <>
             <dt>{t("animator.behaviours")}</dt>
             <dd>{state.behaviours.join(", ")}</dd>

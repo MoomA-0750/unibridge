@@ -1100,6 +1100,14 @@ Shader ""Hidden/UnibridgeSelection"" {
     /// <summary>指定した視点で描き先（previewRt）に描く。`outline` は縁取る物</summary>
     private static RenderTexture RenderPreviewToTarget(PreviewPose pose, int width, int height, List<GameObject> outline = null)
     {
+        // Animation パネルで時間をなぞっている間は、その時刻の値を描く間だけ当てる
+        List<Action> scrub = BeginScrubForRender();
+        try { return RenderPreviewToTargetInner(pose, width, height, outline); }
+        finally { EndScrubForRender(scrub); }
+    }
+
+    private static RenderTexture RenderPreviewToTargetInner(PreviewPose pose, int width, int height, List<GameObject> outline)
+    {
         Camera cam = EnsurePreviewCamera();
         cam.aspect = (float)width / height;
         ApplyPose(cam, pose);
@@ -1129,13 +1137,15 @@ Shader ""Hidden/UnibridgeSelection"" {
         bool shadedWire = view.Contains(",shadedWire,");
         bool grid = view.Contains(",grid,");
         bool noSkybox = view.Contains(",noSkybox,");
+        bool gizmosAll = view.Contains(",gizmosAll,");
+        bool gizmos = gizmosAll || view.Contains(",gizmos,");
         CameraClearFlags clear = cam.clearFlags;
         Color background = cam.backgroundColor;
         bool msaa = cam.allowMSAA;
         bool hdr = cam.allowHDR;
         // ★重ねる線とグリッドは、描いた絵の深さで隠れる所を決める。MSAA・HDR のときカメラは別の
         //   描き先に描いて色だけを写すので、深さが残らず、線が1本も出なかった。その間だけ切る
-        if (shadedWire || grid)
+        if (shadedWire || grid || gizmos)
         {
             cam.allowMSAA = false;
             cam.allowHDR = false;
@@ -1171,6 +1181,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (wire || shadedWire) DrawWireframe(cam, previewRt, hidden, wire);
         if (grid) DrawGrid(cam, previewRt, pose);
         if (outline != null && outline.Count > 0) DrawSelectionOutline(cam, previewRt, outline);
+        if (gizmos) DrawSceneGizmos(cam, previewRt, outline, gizmosAll);
         return previewRt;
     }
 
@@ -3721,6 +3732,14 @@ Shader ""Hidden/UnibridgeSelection"" {
             // nullコンポーネント（missing script等）を除いた配列。DumpGameObjectDetailと
             // 同じ絞り込みに揃えないとcomponentIndexがずれる
             Component[] components = go.GetComponents<Component>().Where(c => c != null).ToArray();
+
+            // 録画モード（Animation パネル）: シーンに書かず、クリップのキーにする
+            if (!string.IsNullOrEmpty(GetArg("-recordClip")))
+            {
+                RecordEditsToClip(go, components, request.edits);
+                Done(0);
+                return;
+            }
 
             // 1件でも失敗したら保存しない（部分的な破損状態を作らないため、
             // すべて適用し終えてから最後にまとめて保存する）
@@ -7199,6 +7218,9 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "SetBindingValues":             return SetBindingValues;
             case "PickPreviewObject":            return PickPreviewObject;
             case "GetSceneVisibility":           return GetSceneVisibility;
+            case "GetSceneHandles":              return GetSceneHandles;
+            case "NearestVertex":                return NearestVertex;
+            case "SetClipScrub":                 return SetClipScrub;
             case "ReadUnityConsole":             return ReadUnityConsole;
             case "EditAnimationClip":            return EditAnimationClip;
             case "EditAnimatorController":       return EditAnimatorController;

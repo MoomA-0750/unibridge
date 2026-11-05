@@ -974,3 +974,14 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 予定の仕事 ub-test-dev の起動先を `C:\Users\MoomA\ub-test\dev.ps1`（`pnpm dev`）から `scripts\prod\start.ps1` に替えた。開発モードを止めて起こし直し、tofu でも webpack の本番ビルドが通って（.next-prod-a）、3000 番の画面・画面経由の API が 200 で返った。
 - `tailscale serve --bg 3000` で https://to-fu.tailnet.example/ を開いた（tailnet の中だけ）。画面・API・ログの流れ（/api/logs/stream）が届く。最初の1回だけ証明書の用意で待たされた。
 - 戻し方: 予定の仕事の起動先を dev.ps1 に戻して起こし直す。https は `tailscale serve --https=443 off`。http://to-fu:3000 も今までどおり開ける。
+
+## 2026-11-05 Editor にあって足りなかったものを足す（ギズモ・道具・Animation の時間と録画・Animator）
+
+- Scene のギズモ: 画面なしの Unity には SceneView が無く、OnDrawGizmos・Handles が呼ばれない。Unity の描き方をそのまま使えないので、よく使う型（コライダー・ライト・カメラ・PhysBone・Contact・Viewpoint など）の形を線で描いて重ねることにした。VRChat の型は SDK に依存しないよう名前で引き、値はリフレクションで読む。拡張が独自に描くハンドル（OnSceneGUI）は、この形では描けない。
+- 既定は「選んでいる物」のギズモ（Unity でも PhysBone・コライダーは選んだときに描く）。撮影の仕事（Claude の写真・サムネイル）には効かない（Scene の表示を渡したときだけ描く）。
+- Pivot/Center の中心と矩形の枠は、作者が広げた描画範囲（SkinnedMeshRenderer の Bounds）ではなくメッシュそのものの範囲にした。Unity の Center は Renderer.bounds だが、アバターでは Bounds が 1m 四方などに広げてあり、枠が服と合わなかった。
+- 頂点に吸着は、画面の点の近くの頂点を Unity に聞く（カメラで写して距離を見る）。隠れた頂点も対象になるので、近さがほぼ同じなら手前を選ぶ。
+- Animation の時間のプレビューは、Unity の AnimationMode を使わず、表情の撮影（UnibridgeClipPreview）と同じく値を直接当てる。当てたままにすると未保存の印が立ち、保存でシーンに残るので、Scene の絵を描く間だけ当てて戻す。
+- 録画は、値の書き込み（apply-edit）に「録画先」を添え、Unity 側でキーに直してクリップに打つ。Unity の録画モード（Undo.postprocessModifications）に乗る形は、シーンへの変更を止める・戻す扱いが難しく、Unity が描いた欄（IMGUI を映した欄）からの操作も別の道を通るのでやめた。そのため録画できるのは unibridge の自前の欄・ギズモ・Properties パネルの書き込み。
+- Animator のブレンドツリー・レイヤー・Behaviour は、Unity の窓（図）が画面なしでは描かれないので、今まで「Unity の窓で直す」としていたものも実際には直せなかった。中身を読んで画面の欄で直す形にした。Behaviour の欄は Inspector と同じ書き方（SerializedProperty の道筋と型）で書き、配列は ArrayInsert／ArrayDelete を使う。
+- 手元（gco）の Unity のライセンスが切れていて（オフラインの期限）、本人が Unity Hub でサインインし直した。Unity を起こせない間は、Unity が最後に使ったコンパイルの指定（Library/Bee/…/Assembly-CSharp-Editor.rsp）で Unity 側のスクリプトをコンパイルだけして型を確かめた。

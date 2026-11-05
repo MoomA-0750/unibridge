@@ -288,6 +288,13 @@ const otherJobsSchema = z.discriminatedUnion("name", [
       type: z.string().min(1),
       value: z.string(),
     })).min(1),
+    record: z
+      .object({
+        clipPath: z.string().regex(/^Assets\/.+\.anim$/).refine((p) => !p.split("/").includes("..")),
+        rootId: z.string().min(1),
+        time: z.number().finite().min(0),
+      })
+      .optional(),
     label: historyLabel,
   }),
   z.object({
@@ -301,9 +308,27 @@ const otherJobsSchema = z.discriminatedUnion("name", [
             "add-state", "delete-state", "rename-state", "set-motion", "set-speed", "set-write-defaults",
             "set-default-state", "move-state",
             "add-transition", "delete-transition", "set-transition",
+            "add-layer", "remove-layer", "rename-layer", "set-layer", "move-layer",
+            "add-blendtree-state", "set-blendtree", "add-blend-child", "add-blend-child-tree", "remove-blend-child", "set-blend-child",
+            "add-behaviour", "remove-behaviour", "set-behaviour",
           ]),
           paramName: z.string().max(200).optional(),
-          paramType: z.enum(["Float", "Int", "Bool", "Trigger"]).optional(),
+          paramName2: z.string().max(200).optional(),
+          // パラメーターの型・レイヤーのブレンド（Override|Additive）・ブレンドツリーの種類（BlendTreeType）
+          paramType: z
+            .enum([
+              "Float", "Int", "Bool", "Trigger",
+              "Override", "Additive",
+              "Simple1D", "SimpleDirectional2D", "FreeformDirectional2D", "FreeformCartesian2D", "Direct",
+            ])
+            .optional(),
+          toIndex: z.number().int().min(0).optional(),
+          treeId: z.string().max(40).optional(),
+          timeScale: z.number().finite().optional(),
+          typeName: z.string().max(500).optional(),
+          path: z.string().max(1000).optional(),
+          propType: z.string().max(40).optional(),
+          editValue: z.string().max(10000).optional(),
           value: z.number().finite().optional(),
           flag: z.boolean().optional(),
           machineId: z.string().max(40).optional(),

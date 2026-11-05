@@ -246,9 +246,32 @@ export type AnimatorEditOp = {
     | "move-state"
     | "add-transition"
     | "delete-transition"
-    | "set-transition";
+    | "set-transition"
+    | "add-layer"
+    | "remove-layer"
+    | "rename-layer"
+    | "set-layer"
+    | "move-layer"
+    | "add-blendtree-state"
+    | "set-blendtree"
+    | "add-blend-child"
+    | "add-blend-child-tree"
+    | "remove-blend-child"
+    | "set-blend-child"
+    | "add-behaviour"
+    | "remove-behaviour"
+    | "set-behaviour";
   paramName?: string;
-  paramType?: "Float" | "Int" | "Bool" | "Trigger";
+  paramName2?: string;
+  /** パラメーターの型・レイヤーのブレンド・ブレンドツリーの種類 */
+  paramType?: string;
+  toIndex?: number;
+  treeId?: string;
+  timeScale?: number;
+  typeName?: string;
+  path?: string;
+  propType?: string;
+  editValue?: string;
   value?: number;
   flag?: boolean;
   machineId?: string;
@@ -282,6 +305,11 @@ export type ApplyEditJobData = {
   /** 指定時はシーンではなくPrefabアセットを対象にする（Phase 2タスク4） */
   prefabPath?: string;
   edits: PropertyEdit[];
+  /**
+   * 録画モード（Animation パネルの赤い丸）。あれば値をシーンに書かず、clipPath の time 秒にキーを打つ
+   * （rootId はクリップを当てる根の物。曲線の道筋はそこから数える）
+   */
+  record?: { clipPath: string; rootId: string; time: number };
   /** 操作履歴に出す表示名（任意）。@see HistoryLabel */
   label?: string;
 };

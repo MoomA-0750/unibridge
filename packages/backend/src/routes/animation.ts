@@ -85,3 +85,32 @@ animationRouter.get("/timeline", async (c) => {
   const r = await dump("DumpTimeline", targetArgs((k) => c.req.query(k)));
   return c.json(r.body as object, r.status);
 });
+
+// ---------------------------------------------------------------------------
+// POST /api/animation/scrub { clipPath, rootId, time } | { clear: true }
+//
+// Animation パネルで時間をなぞっている間、Scene の絵にその時刻の値を当てる（Unity の Preview と同じ）。
+// 値は描く間だけ当てて戻すので、シーンは変わらない（未保存にもならない）
+// ---------------------------------------------------------------------------
+animationRouter.post("/scrub", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const args: string[] = [];
+  if (body.clear === true) args.push("-clear", "1");
+  else {
+    const clipPath = typeof body.clipPath === "string" ? body.clipPath : "";
+    const rootId = typeof body.rootId === "string" ? body.rootId : "";
+    const time = typeof body.time === "number" && Number.isFinite(body.time) ? Math.max(0, body.time) : null;
+    if (!/^Assets\/.+\.anim$/.test(clipPath) || clipPath.split("/").includes("..") || !rootId || time === null) {
+      return c.json({ error: "clipPath (Assets/....anim), rootId and time are required" }, 400);
+    }
+    args.push("-clipPath", clipPath, "-rootId", rootId, "-time", String(time));
+  }
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.SetClipScrub", extraArgs: args }, (l) => lines.push(l));
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  return c.json({ ok: true });
+});

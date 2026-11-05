@@ -6566,7 +6566,7 @@
   left: 8px;
   right: 8px;
   bottom: 8px;
-  max-height: 45%;
+  max-height: 60%;
   overflow: auto;
   padding: 8px 10px;
   border-radius: var(--radius);
@@ -7318,4 +7318,95 @@
   flex: none;
   max-width: 50%;
   text-align: right;
+}
+
+/* Scene の道具の帯の、文字のボタン（Pivot/Center・Global/Local） */
+.gizmoToolText {
+  font-size: 11px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* Animation パネル: 時間の赤い線・プレビュー・録画 */
+.animRulerTrack {
+  cursor: ew-resize;
+}
+.animPlayhead,
+.animPlayheadRecording {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #e8433a;
+  pointer-events: none;
+  z-index: 2;
+}
+.animPlayheadRecording {
+  width: 2px;
+  box-shadow: 0 0 0 1px rgba(232, 67, 58, 0.35);
+}
+.animIconButtonOn {
+  composes: animIconButton;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+.animRecordOn {
+  composes: animIconButton;
+  background: color-mix(in srgb, #e8433a 22%, transparent);
+}
+.animRecordDot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e8433a;
+}
+
+/* Animator パネル: レイヤーの設定・ブレンドツリー・Behaviour */
+.animLayerSettings,
+.animBlendTree,
+.animBehaviours {
+  border-top: 1px solid var(--border);
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.animBlendChildren,
+.animPropList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.animBlendChild {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.animBehaviour {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+}
+.animBehaviourHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.animPropRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--row-h);
+}
+.animPropName {
+  min-width: 110px;
+  flex: 0 0 auto;
+  color: var(--muted, inherit);
+  font-size: 12px;
 }

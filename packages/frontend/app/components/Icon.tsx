@@ -93,6 +93,16 @@ const PATHS = {
   ),
   /** 全体が収まるように引く（四隅） */
   frame: <path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" />,
+  /** Scene の道具: 矩形（四角と四隅の点） */
+  rect: (
+    <>
+      <rect x="3" y="4" width="10" height="8" />
+      <circle cx="3" cy="4" r="1.2" />
+      <circle cx="13" cy="4" r="1.2" />
+      <circle cx="3" cy="12" r="1.2" />
+      <circle cx="13" cy="12" r="1.2" />
+    </>
+  ),
   /** 選んだ物に寄せる（四隅と真ん中） */
   focus: (
     <>

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchAnimationClip, fetchAnimatorController, submitAnimEdit, type AnimEditOp } from "@/lib/api";
+import { fetchAnimationClip, fetchAnimatorController, setAnimationScrub, submitAnimEdit, type AnimEditOp } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
-import { notifyUnityContentChanged } from "@/lib/events";
+import { notifyUnityContentChanged, onUnityContentChanged } from "@/lib/events";
+import { setAnimRecording } from "@/lib/animRecord";
 import { useHistory } from "../context/HistoryContext";
 import { onOpenClip, type AnimClipDump, type AnimCurve, type AnimatorDump } from "@/lib/animation";
 import { useHierarchyPick } from "../context/HierarchyContext";
@@ -21,6 +22,11 @@ import styles from "../ui.module.css";
 // .anim、(3) 選んだ物のコントローラーに入っているクリップから選んだもの。
 // キーは Unity のドープシートと同じく、行（オブジェクトのパス × プロパティ）ごとに時間の上へ並べる。
 // 行を押すと、その値の曲線を下に出す
+//
+// 時間（Unity の Animation の窓の赤い線）: 目盛りを押す・なぞると時刻が動き、「プレビュー」が
+// オンなら、選んだ物（Animator の付いたアバターの根）にその時刻の値を当てた姿を Scene に出す
+// （描く間だけ当てるので、シーンは変わらない）。▶ で再生する。
+// 録画（赤い丸）: オンの間は、Inspector・ギズモで変えた値をシーンに書かず、今の時刻のキーにする
 // ---------------------------------------------------------------------------
 
 const LABEL_W = 240;
@@ -82,6 +88,12 @@ export function AnimationPanel() {
   const [busy, setBusy] = useState(false);
   /** 引いているキー（横にずらした量 px） */
   const [dragKey, setDragKey] = useState<{ row: number; index: number; dx: number } | null>(null);
+  /** 時間の赤い線（秒） */
+  const [time, setTime] = useState(0);
+  /** Scene にその時刻の姿を出す（Unity の Preview） */
+  const [previewOn, setPreviewOn] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [recording, setRecording] = useState(false);
 
   /** .anim を書き換えて読み直す（選んでいたキーは、同じ行・時刻のものを選び直す） */
   const edit = async (ops: AnimEditOp[], label: string, reselect?: { row: string; time: number }) => {
@@ -180,6 +192,113 @@ export function AnimationPanel() {
     setScale((s) => Math.min(4000, Math.max(20, s * Math.exp(-e.deltaY * 0.002))));
   };
 
+  // ---- 時間のプレビュー・再生・録画 ---------------------------------------------
+
+  /** 値を当てる先（選んだ物。Animator の付いたアバターの根を選ぶ） */
+  const rootId = shownTarget;
+  const canPreview = !!clipPath && !!rootId && !!clip;
+  const previewActive = canPreview && (previewOn || recording);
+
+  // 時刻を Unity に送る（送っている間に動いた分は、終わってから最後の時刻だけ送る）
+  const scrubSending = useRef(false);
+  const scrubWanted = useRef<{ clipPath: string; rootId: string; time: number } | null>(null);
+  const sendScrub = (v: { clipPath: string; rootId: string; time: number } | null) => {
+    scrubWanted.current = v;
+    if (scrubSending.current) return;
+    scrubSending.current = true;
+    void (async () => {
+      try {
+        let sent: string | undefined;
+        while (JSON.stringify(scrubWanted.current) !== sent) {
+          const next = scrubWanted.current;
+          sent = JSON.stringify(next);
+          try {
+            await setAnimationScrub(next);
+          } catch (e) {
+            setError(e);
+            break;
+          }
+        }
+      } finally {
+        scrubSending.current = false;
+      }
+    })();
+  };
+  useEffect(() => {
+    if (!previewActive || !clipPath || !rootId) return;
+    sendScrub({ clipPath, rootId, time });
+  }, [previewActive, clipPath, rootId, time]);
+  // プレビューをやめた・パネルを閉じたら、当てるのをやめる
+  useEffect(() => {
+    if (!previewActive) return;
+    return () => sendScrub(null);
+  }, [previewActive, clipPath, rootId]);
+
+  // 録画の間は、値の書き込みをこのクリップの今の時刻のキーにする
+  useEffect(() => {
+    if (!recording || !clipPath || !rootId) {
+      setAnimRecording(null);
+      return;
+    }
+    setAnimRecording({ clipPath, rootId, time });
+    return () => setAnimRecording(null);
+  }, [recording, clipPath, rootId, time]);
+  // 録画で打ったキーを出す（書き込みのあとに読み直す）
+  useEffect(() => {
+    if (!recording) return;
+    return onUnityContentChanged(() => setReload((r) => r + 1));
+  }, [recording]);
+
+  // 再生（ループのクリップは繰り返し、そうでなければ終わりで止まる）
+  useEffect(() => {
+    if (!playing || !clip) return;
+    let raf = 0;
+    let last = performance.now();
+    const len = Math.max(clip.length, 1 / fps);
+    const step = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      let stop = false;
+      setTime((cur) => {
+        let next = cur + dt;
+        if (next > len) {
+          if (clip.loop) next = next % len;
+          else {
+            next = len;
+            stop = true;
+          }
+        }
+        return next;
+      });
+      if (stop) setPlaying(false);
+      else raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, clip, fps]);
+
+  /** 目盛りの上の x（px）から時刻（フレームに乗せる） */
+  const timeAtX = (clientX: number, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return Math.min(length, Math.max(0, Math.round(((clientX - r.left - PAD) / scale) * fps) / fps));
+  };
+  const onRulerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget;
+    e.preventDefault();
+    setPlaying(false);
+    setTime(timeAtX(e.clientX, el));
+    const move = (ev: PointerEvent) => setTime(timeAtX(ev.clientX, el));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
   const selectedCurve = row !== null ? rows[row] : null;
   const selectedKey = key ? rows[key.row] : null;
 
@@ -216,6 +335,46 @@ export function AnimationPanel() {
             </option>
           ))}
         </select>
+        {clip && (
+          <>
+            <button
+              type="button"
+              className={previewActive ? styles.animIconButtonOn : styles.animIconButton}
+              title={canPreview ? t("animation.preview") : t("animation.preview_needs_target")}
+              aria-label={t("animation.preview")}
+              aria-pressed={previewActive}
+              disabled={!canPreview}
+              onClick={() => setPreviewOn((v) => !v)}
+            >
+              <Icon name="eye" size={14} />
+            </button>
+            <button
+              type="button"
+              className={recording ? styles.animRecordOn : styles.animIconButton}
+              title={canPreview ? t("animation.record") : t("animation.preview_needs_target")}
+              aria-label={t("animation.record")}
+              aria-pressed={recording}
+              disabled={!canPreview}
+              onClick={() => setRecording((v) => !v)}
+            >
+              <span className={styles.animRecordDot} />
+            </button>
+            <button
+              type="button"
+              className={styles.animIconButton}
+              title={playing ? t("animation.pause") : t("animation.play")}
+              aria-label={playing ? t("animation.pause") : t("animation.play")}
+              onClick={() => {
+                if (!playing && time >= length - 1e-4) setTime(0);
+                if (!playing && canPreview) setPreviewOn(true);
+                setPlaying((p) => !p);
+              }}
+            >
+              {playing ? "❚❚" : "▶"}
+            </button>
+            <span className={styles.animMeta}>{formatTime(time, fps)}</span>
+          </>
+        )}
         <span className={styles.animSpacer} />
         {clip && (
           <span className={styles.animMeta}>
@@ -295,8 +454,16 @@ export function AnimationPanel() {
           >
             <div className={styles.animSheetInner} style={{ width: LABEL_W + length * scale + 40 }}>
               <div className={styles.animRuler} style={{ paddingLeft: LABEL_W }}>
-                <Ruler length={length} scale={scale} fps={fps} />
+                <div onPointerDown={onRulerDown} className={styles.animRulerTrack}>
+                  <Ruler length={length} scale={scale} fps={fps} />
+                </div>
               </div>
+              {/* 時間の赤い線（録画の間は赤く太く） */}
+              <div
+                className={recording ? styles.animPlayheadRecording : styles.animPlayhead}
+                style={{ left: LABEL_W + PAD + time * scale }}
+                aria-hidden
+              />
               {clip.events.length > 0 && (
                 <div className={styles.animRow} style={{ height: ROW_H }}>
                   <span className={styles.animRowLabel} style={{ width: LABEL_W }}>

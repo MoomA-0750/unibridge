@@ -1,4 +1,5 @@
 import { readFramedStream, readFramedStreamInWorker } from "./framed-stream";
+import { getAnimRecording } from "./animRecord";
 import { isTransientError, RETRY_DELAYS_MS, sleep, waitUntilVisible } from "./connection";
 import { markVideoBroken, type VideoSink } from "./video-sink";
 import type {
@@ -696,6 +697,48 @@ export async function fetchSceneVisibility(): Promise<SceneVisibility> {
   return await request<SceneVisibility>("/api/hierarchy/visibility");
 }
 
+export type SceneHandle = {
+  id: string;
+  componentIndex: number;
+  typeId: string;
+  property: string;
+  label: string;
+  world: [number, number, number];
+  originPosition: [number, number, number];
+  originRotation: [number, number, number, number];
+  originScale: [number, number, number];
+};
+export type SceneHandles = {
+  hasCenter: boolean;
+  center: [number, number, number];
+  /** Renderer の範囲の半分の大きさ（世界の軸の向き） */
+  extents?: [number, number, number];
+  handles: SceneHandle[];
+};
+
+/** 画面の点にいちばん近い頂点（頂点に吸着。Unity の V キー） */
+export async function findNearestVertex(body: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pose: PreviewPose;
+  onlyId?: string;
+  excludeId?: string;
+  scenePath?: string;
+}): Promise<{ found: boolean; world: [number, number, number] }> {
+  return await request<{ found: boolean; world: [number, number, number] }>("/api/preview/vertex", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** 選んでいる物の Scene の取っ手（Viewpoint など）と、Renderer の範囲の中心 */
+export async function fetchSceneHandles(ids: string[]): Promise<SceneHandles> {
+  return await request<SceneHandles>(`/api/hierarchy/handles?ids=${encodeURIComponent(ids.join(","))}`);
+}
+
 export async function setSceneVisibility(body: {
   ids: string[];
   what: "hidden" | "picking";
@@ -1156,9 +1199,32 @@ export type AnimatorEditOp = {
     | "move-state"
     | "add-transition"
     | "delete-transition"
-    | "set-transition";
+    | "set-transition"
+    | "add-layer"
+    | "remove-layer"
+    | "rename-layer"
+    | "set-layer"
+    | "move-layer"
+    | "add-blendtree-state"
+    | "set-blendtree"
+    | "add-blend-child"
+    | "add-blend-child-tree"
+    | "remove-blend-child"
+    | "set-blend-child"
+    | "add-behaviour"
+    | "remove-behaviour"
+    | "set-behaviour";
   paramName?: string;
-  paramType?: "Float" | "Int" | "Bool" | "Trigger";
+  paramName2?: string;
+  /** パラメーターの型（Float など）・レイヤーのブレンド（Override|Additive）・ブレンドツリーの種類 */
+  paramType?: string;
+  toIndex?: number;
+  treeId?: string;
+  timeScale?: number;
+  typeName?: string;
+  path?: string;
+  propType?: string;
+  editValue?: string;
   value?: number;
   flag?: boolean;
   machineId?: string;
@@ -1215,6 +1281,8 @@ export function submitApplyEditJob(
   /** 操作履歴に出す表示名。対象の名前を知っているのはfrontendだけなので添える */
   label?: string,
 ): Promise<SubmitJobResponse> {
+  // 録画モード（Animation パネル）の間は、シーンに書かずにクリップのキーにする（Prefab を開いている間は録画しない）
+  const record = prefabPath ? null : getAnimRecording();
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({
@@ -1224,6 +1292,7 @@ export function submitApplyEditJob(
       scenePath,
       prefabPath,
       label,
+      ...(record ? { record } : {}),
     }),
   });
 }
@@ -2430,4 +2499,14 @@ export function fetchAnimationClip(assetPath: string): Promise<import("./animati
 
 export function fetchTimeline(target: { targetId?: string; assetPath?: string }): Promise<import("./animation").TimelineDump> {
   return request(`/api/animation/timeline?${animationQuery(target)}`, { cache: "no-store" });
+}
+
+
+/** Animation パネルで時間をなぞっている間、Scene にその時刻の値を当てる（null でやめる） */
+export async function setAnimationScrub(v: { clipPath: string; rootId: string; time: number } | null): Promise<void> {
+  await request<{ ok: true }>("/api/animation/scrub", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(v ?? { clear: true }),
+  });
 }

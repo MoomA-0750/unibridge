@@ -289,6 +289,9 @@ function pruneEntries(projectId: string, entries: HistoryEntry[]): HistoryEntry[
 function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | null {
   switch (data.name) {
     case "apply-edit":
+      // 録画モード（Animation パネル）では、シーンではなくクリップにキーを打つ
+      if (data.record) return data.record.clipPath;
+      return data.prefabPath ?? data.scenePath ?? null;
     case "structural-edit":
       // 付け外し（add/remove-component）はシーンのみなので prefabPath を持たない。
       // 持っている op だけ見るために in で確かめる

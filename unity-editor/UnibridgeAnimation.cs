@@ -52,8 +52,29 @@ public static partial class UnibridgeTools
         public float speed; public string speedParameter; public string tag;
         public bool writeDefaults; public bool isDefault;
         public string[] behaviours;
+        /// <summary>Behaviour の中身（型と欄。画面で直す）</summary>
+        public AnimBehaviour[] behaviourDetails;
+        /// <summary>モーションがブレンドツリーなら、その id（blendTrees の中を引く）</summary>
+        public string blendTreeId;
         public AnimTransition[] transitions;
     }
+
+    [Serializable] private class AnimBehaviour { public string typeName; public string fullTypeName; public PropertyEntry[] properties; }
+
+    [Serializable] private class AnimBlendChild
+    {
+        public string motion; public string motionKind; public string motionPath; public string treeId;
+        public float threshold; public float x; public float y; public float timeScale; public string directParameter;
+    }
+
+    [Serializable] private class AnimBlendTree
+    {
+        public string id; public string name; public string blendType;
+        public string blendParameter; public string blendParameterY;
+        public AnimBlendChild[] children;
+    }
+
+    [Serializable] private class AnimBehaviourType { public string name; public string fullName; }
 
     [Serializable] private class AnimChildMachine { public string id; public string name; public float x; public float y; }
 
@@ -69,6 +90,7 @@ public static partial class UnibridgeTools
         /// <summary>この中の子ステートマシンから出る遷移（StateMachineTransition）。from は子の id</summary>
         public AnimMachineTransition[] machineTransitions;
         public string[] behaviours;
+        public AnimBehaviour[] behaviourDetails;
     }
 
     [Serializable] private class AnimMachineTransition { public string fromId; public AnimTransition transition; }
@@ -76,7 +98,7 @@ public static partial class UnibridgeTools
     [Serializable] private class AnimLayer
     {
         public string name; public float defaultWeight; public string blendingMode;
-        public int syncedLayerIndex; public bool ikPass; public string avatarMask;
+        public int syncedLayerIndex; public bool ikPass; public string avatarMask; public string avatarMaskPath;
         public string rootMachineId;
         public AnimMachine[] machines;
     }
@@ -93,6 +115,8 @@ public static partial class UnibridgeTools
         public AnimParam[] parameters;
         public AnimLayer[] layers;
         public AnimClipRef[] clips;
+        public AnimBlendTree[] blendTrees;
+        public AnimBehaviourType[] behaviourTypes;
     }
 
     // ---- Animator ---------------------------------------------------------
@@ -223,10 +247,48 @@ public static partial class UnibridgeTools
                 syncedLayerIndex = l.syncedLayerIndex,
                 ikPass = l.iKPass,
                 avatarMask = l.avatarMask != null ? l.avatarMask.name : "",
+                avatarMaskPath = l.avatarMask != null ? AssetDatabase.GetAssetPath(l.avatarMask) : "",
                 rootMachineId = AnimId(l.stateMachine),
                 machines = machines.ToArray(),
             };
         }).ToArray();
+        // ブレンドツリー（ステートのモーションと、その中に入れ子になったもの）
+        var trees = new List<AnimBlendTree>();
+        var seenTrees = new HashSet<int>();
+        void CollectTree(BlendTree bt)
+        {
+            if (bt == null || !seenTrees.Add(bt.GetInstanceID())) return;
+            trees.Add(new AnimBlendTree
+            {
+                id = AnimId(bt),
+                name = bt.name,
+                blendType = bt.blendType.ToString(),
+                blendParameter = bt.blendParameter,
+                blendParameterY = bt.blendParameterY,
+                children = bt.children.Select(c => new AnimBlendChild
+                {
+                    motion = c.motion != null ? c.motion.name : "",
+                    motionKind = c.motion == null ? "" : c.motion is BlendTree ? "BlendTree" : "AnimationClip",
+                    motionPath = c.motion != null && !(c.motion is BlendTree) ? AssetDatabase.GetAssetPath(c.motion) : "",
+                    treeId = c.motion is BlendTree ? AnimId(c.motion) : "",
+                    threshold = c.threshold,
+                    x = c.position.x,
+                    y = c.position.y,
+                    timeScale = c.timeScale,
+                    directParameter = c.directBlendParameter,
+                }).ToArray(),
+            });
+            foreach (ChildMotion c in bt.children) if (c.motion is BlendTree child) CollectTree(child);
+        }
+        foreach (AnimatorControllerLayer l in controller.layers)
+            if (l.stateMachine != null) foreach (AnimatorState st in AllStates(l.stateMachine)) if (st.motion is BlendTree bt) CollectTree(bt);
+        result.blendTrees = trees.ToArray();
+        // 足せる Behaviour（VRChat の Avatar Parameter Driver など、プロジェクトにある StateMachineBehaviour）
+        result.behaviourTypes = TypeCache.GetTypesDerivedFrom<StateMachineBehaviour>()
+            .Where(t => !t.IsAbstract && !t.IsGenericType && t.IsPublic)
+            .Select(t => new AnimBehaviourType { name = t.Name, fullName = t.AssemblyQualifiedName })
+            .OrderBy(t => t.name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         result.clips = controller.animationClips
             .Where(c => c != null)
             .GroupBy(c => c.GetInstanceID())
@@ -234,6 +296,59 @@ public static partial class UnibridgeTools
             .Select(c => new AnimClipRef { name = c.name, assetPath = AssetDatabase.GetAssetPath(c), length = c.length })
             .OrderBy(c => c.name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
+
+    /// <summary>ステートマシンの中のステートをすべて（子のステートマシンの中も）</summary>
+    private static IEnumerable<AnimatorState> AllStates(AnimatorStateMachine sm)
+    {
+        foreach (ChildAnimatorState cs in sm.states) if (cs.state != null) yield return cs.state;
+        foreach (ChildAnimatorStateMachine c in sm.stateMachines)
+            if (c.stateMachine != null) foreach (AnimatorState s in AllStates(c.stateMachine)) yield return s;
+    }
+
+    /// <summary>Behaviour の型と欄（Inspector の欄と同じ形。画面で直す）</summary>
+    private static AnimBehaviour[] DumpBehaviours(StateMachineBehaviour[] list)
+    {
+        return (list ?? new StateMachineBehaviour[0]).Where(b => b != null).Select(b => new AnimBehaviour
+        {
+            typeName = b.GetType().Name,
+            fullTypeName = b.GetType().FullName,
+            properties = DumpObjectProperties(b),
+        }).ToArray();
+    }
+
+    /// <summary>コンポーネントでない物（Behaviour など）の欄。配列の中身も出す</summary>
+    private static PropertyEntry[] DumpObjectProperties(UnityEngine.Object o)
+    {
+        var so = new SerializedObject(o);
+        var list = new List<PropertyEntry>();
+        SerializedProperty it = so.GetIterator();
+        bool enterChildren = true;
+        while (it.NextVisible(enterChildren))
+        {
+            enterChildren = false;
+            if (it.name == "m_Script") continue;
+            bool editable = IsEditableProperty(it);
+            var entry = new PropertyEntry
+            {
+                name = it.displayName,
+                value = PropertyToDisplayString(it),
+                path = it.propertyPath,
+                type = it.propertyType.ToString(),
+                editable = editable,
+                editValue = PropertyToEditString(it),
+                options = EnumOptions(it),
+                objectType = editable ? ObjectTypeName(it) : "",
+                refKind = RefKindOf(it),
+                isArray = it.propertyType == SerializedPropertyType.Generic && it.isArray,
+                depth = 0,
+                arrayOwnerPath = "",
+            };
+            list.Add(entry);
+            if (it.propertyType == SerializedPropertyType.Generic && it.isArray)
+                ExpandArrayElements(it.Copy(), list, null, entry);
+        }
+        return list.ToArray();
     }
 
     private static void CollectMachines(AnimatorStateMachine sm, AnimatorStateMachine parent, List<AnimMachine> into)
@@ -249,6 +364,7 @@ public static partial class UnibridgeTools
             parentX = sm.parentStateMachinePosition.x, parentY = sm.parentStateMachinePosition.y,
             defaultStateId = AnimId(sm.defaultState),
             behaviours = (sm.behaviours ?? new StateMachineBehaviour[0]).Where(b => b != null).Select(b => b.GetType().Name).ToArray(),
+            behaviourDetails = DumpBehaviours(sm.behaviours),
         };
         m.states = sm.states.Select(cs =>
         {
@@ -269,6 +385,8 @@ public static partial class UnibridgeTools
                 writeDefaults = s.writeDefaultValues,
                 isDefault = sm.defaultState == s,
                 behaviours = (s.behaviours ?? new StateMachineBehaviour[0]).Where(b => b != null).Select(b => b.GetType().Name).ToArray(),
+                behaviourDetails = DumpBehaviours(s.behaviours),
+                blendTreeId = motion is BlendTree ? AnimId(motion) : "",
                 transitions = s.transitions.Select(t => DumpTransition(t)).ToArray(),
             };
         }).ToArray();

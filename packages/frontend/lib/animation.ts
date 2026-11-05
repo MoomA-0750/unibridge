@@ -1,3 +1,4 @@
+import type { PropertyEntry } from "./types";
 // ---------------------------------------------------------------------------
 // Animator・Animation・Timeline のパネルが読む中身（backend の /api/animation、
 // Unity 側は UnibridgeAnimation.cs）。読むだけ
@@ -42,7 +43,34 @@ export type AnimState = {
   writeDefaults: boolean;
   isDefault: boolean;
   behaviours: string[];
+  /** Behaviour の中身（型と欄） */
+  behaviourDetails?: AnimBehaviour[];
+  /** モーションがブレンドツリーなら、その id（AnimatorDump.blendTrees を引く） */
+  blendTreeId?: string;
   transitions: AnimTransition[];
+};
+
+export type AnimBehaviour = { typeName: string; fullTypeName: string; properties: PropertyEntry[] };
+
+export type AnimBlendChild = {
+  motion: string;
+  motionKind: "" | "AnimationClip" | "BlendTree";
+  motionPath: string;
+  treeId: string;
+  threshold: number;
+  x: number;
+  y: number;
+  timeScale: number;
+  directParameter: string;
+};
+
+export type AnimBlendTree = {
+  id: string;
+  name: string;
+  blendType: string;
+  blendParameter: string;
+  blendParameterY: string;
+  children: AnimBlendChild[];
 };
 
 export type AnimMachine = {
@@ -64,6 +92,7 @@ export type AnimMachine = {
   entryTransitions: AnimTransition[];
   machineTransitions: { fromId: string; transition: AnimTransition }[];
   behaviours: string[];
+  behaviourDetails?: AnimBehaviour[];
 };
 
 export type AnimLayer = {
@@ -73,6 +102,7 @@ export type AnimLayer = {
   syncedLayerIndex: number;
   ikPass: boolean;
   avatarMask: string;
+  avatarMaskPath?: string;
   rootMachineId: string;
   machines: AnimMachine[];
 };
@@ -87,6 +117,9 @@ export type AnimatorDump = {
   parameters?: AnimParam[];
   layers?: AnimLayer[];
   clips?: { name: string; assetPath: string; length: number }[];
+  blendTrees?: AnimBlendTree[];
+  /** 足せる Behaviour の型 */
+  behaviourTypes?: { name: string; fullName: string }[];
 };
 
 export type AnimCurve = {
