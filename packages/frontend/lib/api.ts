@@ -2547,3 +2547,20 @@ export async function listDependencies(by: { assetPath: string } | { targetId: s
   const q = "assetPath" in by ? `assetPath=${encodeURIComponent(by.assetPath)}` : `targetId=${encodeURIComponent(by.targetId)}`;
   return (await request<{ paths?: string[] }>(`/api/hierarchy/dependencies?${q}`)).paths ?? [];
 }
+
+
+/** テキストのファイルを読む（hash は保存のときに渡す） */
+export async function fetchTextFile(path: string): Promise<{ path: string; content: string; hash: string }> {
+  return await request<{ path: string; content: string; hash: string }>(`/api/files/content?path=${encodeURIComponent(path)}`, {
+    cache: "no-store",
+  });
+}
+
+/** テキストのファイルを保存する（読んだあとでほかから書き換わっていたら 409 file_changed_on_disk） */
+export async function saveTextFile(path: string, content: string, baseHash: string): Promise<{ hash: string }> {
+  return await request<{ hash: string }>("/api/files/content", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path, content, baseHash }),
+  });
+}

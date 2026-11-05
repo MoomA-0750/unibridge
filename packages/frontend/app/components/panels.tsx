@@ -36,6 +36,7 @@ const LogPanel = dynamic(() => import("./LogPanel").then((m) => m.LogPanel), { s
 const AssistantPanel = dynamic(() => import("./AssistantPanel").then((m) => m.AssistantPanel), { ssr: false });
 const AnimatorPanel = dynamic(() => import("./AnimatorPanel").then((m) => m.AnimatorPanel), { ssr: false });
 const AnimationPanel = dynamic(() => import("./AnimationPanel").then((m) => m.AnimationPanel), { ssr: false });
+const TextEditorPanel = dynamic(() => import("./TextEditorPanel").then((m) => m.TextEditorPanel), { ssr: false });
 const TimelinePanel = dynamic(() => import("./TimelinePanel").then((m) => m.TimelinePanel), { ssr: false });
 const UnityToolWindowPanel = dynamic(
   () => import("./UnityToolWindowPanel").then((m) => m.UnityToolWindowPanel),
@@ -387,6 +388,11 @@ function AnimationDockPanel() {
   if (!current) return <PlaceholderBody />;
   return <AnimationPanel key={current.id} />;
 }
+function TextEditorDockPanel() {
+  const { current } = useProjectContext();
+  if (!current) return <PlaceholderBody />;
+  return <TextEditorPanel key={current.id} />;
+}
 function TimelineDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
@@ -446,6 +452,7 @@ export const panelComponents = guardPanels({
   animator: AnimatorDockPanel,
   animation: AnimationDockPanel,
   timeline: TimelineDockPanel,
+  textEditor: TextEditorDockPanel,
   lighting: toolPanel("lighting"),
   lightingExplorer: toolPanel("lightingExplorer"),
   occlusion: toolPanel("occlusion"),
@@ -607,6 +614,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
     <>
       <path d="M2 11.5h12" />
       <path d="M4.5 6.5l1.5 1.5-1.5 1.5L3 8z M11 4.5l1.5 1.5L11 7.5 9.5 6z" />
+    </>
+  ),
+  // テキスト: 行の並んだ紙
+  textEditor: (
+    <>
+      <rect x="3" y="2" width="10" height="12" rx="1.5" />
+      <path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
     </>
   ),
   // Timeline: 段ごとの帯
@@ -836,6 +850,7 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "animator", initial: false },
   { id: "animation", initial: false },
   { id: "timeline", initial: false },
+  { id: "textEditor", initial: false },
   { id: "lighting", initial: false },
   { id: "lightingExplorer", initial: false },
   { id: "occlusion", initial: false },

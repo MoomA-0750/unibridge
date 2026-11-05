@@ -128,8 +128,12 @@ filesRouter.get("/content", (c) => {
     return c.json({ error: "File not found" }, 404);
   }
 
-  const content = fs.readFileSync(target, "utf-8");
-  return c.json({ path: rel, content });
+  const raw = fs.readFileSync(target);
+  // 文字（UTF-8）でないものは開かない（画像などを壊して保存しないため）
+  if (raw.subarray(0, 8000).includes(0)) return c.json(apiError("not_text_file", { path: rel }), 415);
+  const content = raw.toString("utf-8");
+  // hash は保存のときに「読んだあとで書き換わっていないか」を確かめるのに使う
+  return c.json({ path: rel, content, hash: crypto.createHash("sha1").update(raw).digest("hex") });
 });
 
 /** ファイル書き込み（テキストの上書き保存） */
@@ -137,7 +141,7 @@ filesRouter.put("/content", async (c) => {
   const projectRoot = currentProjectRootOrError(c);
   if (projectRoot instanceof Response) return projectRoot;
 
-  const body = await c.req.json<{ path: string; content: string }>();
+  const body = await c.req.json<{ path: string; content: string; baseHash?: string }>();
   const { path: rel, content } = body;
 
   if (!rel || content === undefined) {
@@ -155,9 +159,22 @@ filesRouter.put("/content", async (c) => {
     return c.json({ error: "File not found" }, 404);
   }
 
+  // ★読んだあとでほかから書き換わっていたら（Unity・Git・ほかの端末）、黙って上書きしない
+  if (body.baseHash) {
+    const now = crypto.createHash("sha1").update(fs.readFileSync(target)).digest("hex");
+    if (now !== body.baseHash) return c.json(apiError("file_changed_on_disk", { path: rel }), 409);
+  }
   fs.writeFileSync(target, content, "utf-8");
-  void stopUnityDaemon("プロジェクト内のファイルが書き換えられたため");
-  return c.json({ path: rel, saved: true });
+  const hash = crypto.createHash("sha1").update(fs.readFileSync(target)).digest("hex");
+  // スクリプト（コンパイルが要るもの）は常駐を起こし直して読み込ませる。ほかは読み込み直しだけ
+  const rel2 = rel.replace(/\\/g, "/");
+  if (/\.(cs|asmdef|asmref|dll)$/i.test(rel2)) void stopUnityDaemon("スクリプトを書き換えたため");
+  else if (rel2.startsWith("Assets/") || rel2.startsWith("Packages/")) {
+    void runUnityJob({ executeMethod: "UnibridgeTools.RefreshAssets" }, () => {}).catch(() => {
+      // 読み込み直せなくても保存は済んでいる（次に Unity を起こしたときに読み込む）
+    });
+  }
+  return c.json({ path: rel, saved: true, hash });
 });
 
 /**

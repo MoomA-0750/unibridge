@@ -30,6 +30,8 @@ import { onUnityPing } from "@/lib/events";
 import { LockButton } from "./UnityInspectorPanel";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { useReferenceTools } from "./ReferenceTools";
+import { isTextFile, requestOpenText } from "@/lib/textEditor";
+import { usePanelHost } from "../context/PanelHostContext";
 import { startAssetDrag, useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
 
 /** 開いているプロジェクトのフォルダは、Hierarchy の物も受ける（落とすと Prefab にする。Unity と同じ） */
@@ -654,6 +656,12 @@ export function FileBrowser({
     }
   };
 
+  // テキストのパネルで開く（スクリプト・シェーダー・JSON など）
+  const panelHost = usePanelHost();
+  const openText = (path: string) => {
+    requestOpenText(path);
+    panelHost?.showPanel("textEditor");
+  };
   // 参照をたどる（シーンで参照を探す・依存しているもの）。見つかった物は Hierarchy で選ぶ
   const refs = useReferenceTools((ids) => void hierarchy?.selectNodesByIds(ids, "replace"));
   // 拡張が登録した作れるもの（VRChat の Expressions Menu など）。開いているプロジェクトを見ているときだけ読む
@@ -758,6 +766,8 @@ export function FileBrowser({
         disabled: targetsOf(entry).length > 1,
         onSelect: () => (entry.type === "directory" ? openDirectory(entry) : choose(entry)),
       });
+      if (entry.type === "file" && isTextFile(entry.path) && panelHost && targetsOf(entry).length <= 1)
+        items.push({ key: "open-text", label: t("text.open"), onSelect: () => openText(entry.path) });
     }
     if (inAssets(dir)) {
       items.push({
@@ -917,6 +927,7 @@ export function FileBrowser({
     else if (mod && e.key.toLowerCase() === "x" && asset) clipOf("cut", targets);
     else if (mod && e.key.toLowerCase() === "v" && inAssets(currentPath)) void paste(currentPath);
     else if (e.key === "Enter" && entry?.type === "directory") openDirectory(entry);
+    else if (e.key === "Enter" && entry?.type === "file" && isTextFile(entry.path) && panelHost) openText(entry.path);
     else return;
     e.preventDefault();
   };

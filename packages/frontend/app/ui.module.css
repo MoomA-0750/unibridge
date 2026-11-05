@@ -7467,3 +7467,74 @@
   text-align: center;
   align-items: flex-start;
 }
+
+/* テキストのパネル */
+.textPanel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.textTabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  flex: 0 0 auto;
+}
+.textTab,
+.textTabActive {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.textTab > button,
+.textTabActive > button {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.textTabActive {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.textTabClose {
+  color: var(--muted) !important;
+}
+.textBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  font-family: ui-monospace, "Geist Mono", monospace;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.textGutter {
+  flex: 0 0 auto;
+  min-width: 42px;
+  padding: 6px 6px 6px 0;
+  text-align: right;
+  color: var(--muted);
+  overflow: hidden;
+  user-select: none;
+  border-right: 1px solid var(--border);
+}
+.textArea {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 6px 8px;
+  font: inherit;
+  line-height: inherit;
+  background: var(--background);
+  color: var(--foreground);
+  tab-size: 4;
+  white-space: pre;
+}
