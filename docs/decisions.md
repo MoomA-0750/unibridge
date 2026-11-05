@@ -1032,3 +1032,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - ENABLE_INPUT_SYSTEM はパッケージが無くても立つことがある（plum-avatar は立っているが Unity.InputSystem の参照が無い）ので、#if では分けられない。型は名前で引いてリフレクションで使う。
 - 入れた入力は、画面なしの Unity ではコマの更新で処理されず、Keyboard が押されたことにならなかった。入れたあとに InputSystem.Update() をその場で呼ぶ。
 - 画面なしの Unity にはフォーカスが無いので、editorInputBehaviorInPlayMode（すべての入力を Game ビューへ）と backgroundBehavior（フォーカスを無視）を設定する。Input System の設定のアセットがあれば、その値が変わる（保存はしない）。
+
+## 2026-11-06 Unity の窓の字の「m」の前後の隙間
+
+- プレビューの帯の説明で「No m odel」「Fram e」のように隙間が出ていた。画面と同じ字体ファイル（Google Fonts の Murecho の英字の分）で、拡大（transform: scale(1.25)）の中の字を大きさごとに撮ると、11px・14px などで同じ隙間が出た。帯だけでなく、Unity の窓の字の全体で起こりうる。拡大しない字ではほぼ出ない。
+- 本人は字体を変えたくないので、字体は変えずに text-rendering: geometricPrecision を Unity の窓に付けた。字の位置を拡大前の画素に丸めなくなり、10〜14px のどの大きさでも隙間が消えた。余白（letter-spacing）で埋める案は、大きさごとに隙間の出る字が違うのでやめた。
