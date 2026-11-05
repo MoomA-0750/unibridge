@@ -9,11 +9,20 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/search": "^6.7.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@lezer/highlight": "^1.2.5",
+    "@unibridge/shared": "workspace:*",
+    "codemirror": "^6.0.2",
     "dockview-react": "^7.0.4",
     "next": "16.2.12",
     "react": "19.2.4",
-    "react-dom": "19.2.4",
-    "@unibridge/shared": "workspace:*"
+    "react-dom": "19.2.4"
   },
   "devDependencies": {
     "@types/node": "^20",

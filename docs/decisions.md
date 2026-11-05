@@ -1037,3 +1037,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 
 - プレビューの帯の説明で「No m odel」「Fram e」のように隙間が出ていた。画面と同じ字体ファイル（Google Fonts の Murecho の英字の分）で、拡大（transform: scale(1.25)）の中の字を大きさごとに撮ると、11px・14px などで同じ隙間が出た。帯だけでなく、Unity の窓の字の全体で起こりうる。拡大しない字ではほぼ出ない。
 - 本人は字体を変えたくないので、字体は変えずに text-rendering: geometricPrecision を Unity の窓に付けた。字の位置を拡大前の画素に丸めなくなり、10〜14px のどの大きさでも隙間が消えた。余白（letter-spacing）で埋める案は、大きさごとに隙間の出る字が違うのでやめた。
+
+## 2026-11-06 テキストのパネルに CodeMirror を入れた
+
+- 本人の判断で入れた（夜は textarea のまま置いていた）。CodeMirror 6 を選んだ。Monaco（VS Code の部品）は補完まで付くが重く（数 MB）、スマホでの入力の扱いが弱い。CodeMirror 6 はスマホの入力に対応していて軽い。
+- C# は legacy-modes の clike（csharp）、シェーダーは legacy-modes に無いので clike に ShaderLab・HLSL の語を足して作った。.asset・.prefab などの Unity の YAML も色分けする。
+- 色は CSS の変数（--syn-*）で持ち、ライト・ダークのテーマで替える。補完（言語のサーバー）は付けていない。

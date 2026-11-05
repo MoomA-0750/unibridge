@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { fetchTextFile, saveTextFile } from "@/lib/api";
 import { onOpenText } from "@/lib/textEditor";
-import { useT } from "../context/LocaleContext";
+import { useLocale, useT } from "../context/LocaleContext";
+import { CodeEditor } from "./CodeEditor";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
@@ -11,6 +12,7 @@ import styles from "../ui.module.css";
 // テキストのパネル（スクリプト・シェーダー・JSON などを書く）。Unity の「スクリプトを開く」の代わり。
 //
 // - Project の「テキストで開く」・ダブルクリックで開く。開いたものはタブのように並べて切り替える
+// - 編集は CodeMirror（色分け・括弧の対応・Ctrl+F の検索・折りたたみ）。CodeEditor.tsx
 // - Ctrl+S（⌘S）か「保存」で書く。スクリプトは Unity を起こし直してコンパイルし、ほかは読み込み直す
 //   （コンパイルのエラーは Console に出る）
 // - 開いたあとでほかから書き換わっていたら上書きせず、読み直すよう出す
@@ -30,13 +32,12 @@ const KEY = "unibridge.text.open";
 
 export function TextEditorPanel() {
   const t = useT();
+  const { locale } = useLocale();
   const [docs, setDocs] = useState<Doc[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  const areaRef = useRef<HTMLTextAreaElement>(null);
-  const gutterRef = useRef<HTMLDivElement>(null);
 
   const open = async (path: string) => {
     setError(null);
@@ -56,7 +57,10 @@ export function TextEditorPanel() {
   useEffect(() => {
     try {
       const saved = JSON.parse(window.sessionStorage.getItem(KEY) ?? "[]") as string[];
-      for (const p of saved) void open(p);
+      // 描いたあとで開く（effect の中で直に state を替えない）
+      queueMicrotask(() => {
+        for (const p of saved) void open(p);
+      });
     } catch {
       // 覚えていなくても使える
     }
@@ -83,7 +87,6 @@ export function TextEditorPanel() {
   }, [dirty]);
 
   const doc = docs.find((d) => d.path === active) ?? null;
-  const lines = useMemo(() => (doc ? doc.text.split("\n").length : 0), [doc]);
 
   const save = async () => {
     if (!doc || busy || doc.text === doc.original) return;
@@ -129,50 +132,6 @@ export function TextEditorPanel() {
     setDocs((ds) => ds.map((d) => (d.path === doc.path ? { ...d, text } : d)));
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // ほかのパネルのショートカット（Delete・Ctrl+D など）に渡さない
-    e.stopPropagation();
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      void save();
-      return;
-    }
-    if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // Tab で字下げ（フォーカスを移さない）。選んだ行があれば行ごと、Shift で戻す
-      e.preventDefault();
-      const el = e.currentTarget;
-      const { selectionStart: a, selectionEnd: b, value } = el;
-      const indent = doc?.text.includes("\n\t") ? "\t" : "    ";
-      const lineStart = value.lastIndexOf("\n", a - 1) + 1;
-      if (a === b && !e.shiftKey) {
-        const next = value.slice(0, a) + indent + value.slice(b);
-        setText(next);
-        requestAnimationFrame(() => el.setSelectionRange(a + indent.length, a + indent.length));
-        return;
-      }
-      const block = value.slice(lineStart, b);
-      const changed = e.shiftKey
-        ? block.replace(/^(\t| {1,4})/gm, "")
-        : block.replace(/^/gm, indent);
-      const next = value.slice(0, lineStart) + changed + value.slice(b);
-      setText(next);
-      requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart + changed.length));
-      return;
-    }
-    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-      // 改行したら前の行の字下げをそろえる
-      const el = e.currentTarget;
-      const { selectionStart: a, selectionEnd: b, value } = el;
-      const lineStart = value.lastIndexOf("\n", a - 1) + 1;
-      const lead = /^[\t ]*/.exec(value.slice(lineStart, a))?.[0] ?? "";
-      if (!lead) return;
-      e.preventDefault();
-      const next = value.slice(0, a) + "\n" + lead + value.slice(b);
-      setText(next);
-      requestAnimationFrame(() => el.setSelectionRange(a + 1 + lead.length, a + 1 + lead.length));
-    }
-  };
-
   return (
     <div className={styles.textPanel}>
       <div className={styles.textTabs} role="tablist">
@@ -210,26 +169,7 @@ export function TextEditorPanel() {
         <p className={styles.animEmpty}>{t("text.empty")}</p>
       ) : (
         <div className={styles.textBody}>
-          <div className={styles.textGutter} ref={gutterRef} aria-hidden>
-            {Array.from({ length: lines }, (_, i) => (
-              <div key={i}>{i + 1}</div>
-            ))}
-          </div>
-          <textarea
-            ref={areaRef}
-            className={styles.textArea}
-            value={doc.text}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            wrap="off"
-            aria-label={doc.path}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKeyDown}
-            onScroll={(e) => {
-              if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
-            }}
-          />
+          <CodeEditor key={doc.path} path={doc.path} value={doc.text} onChange={setText} onSave={() => void save()} locale={locale} />
         </div>
       )}
       {doc && <p className={styles.animEmptySmall}>{/\.(cs|asmdef|asmref)$/i.test(doc.path) ? t("text.hint_script") : t("text.hint")}</p>}

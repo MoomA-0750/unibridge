@@ -7515,33 +7515,25 @@
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  font-family: ui-monospace, "Geist Mono", monospace;
-  font-size: 12.5px;
-  line-height: 18px;
+  /* CodeMirror の字の色（CodeEditor.tsx）。ダークを既定にし、ライトで替える */
+  --syn-keyword: #c792ea;
+  --syn-type: #4ec9b0;
+  --syn-string: #ce9178;
+  --syn-number: #b5cea8;
+  --syn-comment: #6a9955;
+  --syn-meta: #9b9b9b;
+  --syn-property: #9cdcfe;
+  --syn-function: #dcdcaa;
 }
-.textGutter {
-  flex: 0 0 auto;
-  min-width: 42px;
-  padding: 6px 6px 6px 0;
-  text-align: right;
-  color: var(--muted);
-  overflow: hidden;
-  user-select: none;
-  border-right: 1px solid var(--border);
-}
-.textArea {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: none;
-  outline: none;
-  resize: none;
-  padding: 6px 8px;
-  font: inherit;
-  line-height: inherit;
-  background: var(--background);
-  color: var(--foreground);
-  tab-size: 4;
-  white-space: pre;
+:global(:root[data-theme="light"]) .textBody {
+  --syn-keyword: #a626a4;
+  --syn-type: #267f99;
+  --syn-string: #a31515;
+  --syn-number: #098658;
+  --syn-comment: #008000;
+  --syn-meta: #6f6f6f;
+  --syn-property: #0451a5;
+  --syn-function: #795e26;
 }
 
 /* ベイクのパネル */
