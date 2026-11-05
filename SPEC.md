@@ -197,6 +197,8 @@
   - 確かめ方: plum-avatar で Plum を根に F_joy_1 の時間のプレビューを当てると Scene の顔が笑顔になり、外すと戻る。当てている間も「*」は付かない。録画で靴の位置と回転を 0.5 秒に書くと、Apron_Ribbon_OFF.anim に m_LocalPosition.x/y/z と localEulerAnglesRaw.x/y/z の 0.5 秒のキーが打たれ、シーンは変わらない（2026-11-05）
   - Timeline: 選んだ物の Playable Director の Timeline か、Project で選んだ .playable。トラックごとにクリップを帯で並べる
   - 確かめ方: plum-avatar の Plum を選んで Animator を開く。Base・Gesture・Action・FX が選べ、FX の Kemono_Ear レイヤーに Kemono_ear ON（既定）と OFF、ON→OFF の条件 `Kemono_Ear = true` が出る。Hair_Bangs_long のステートのモーションを押すと Animation が開き、Bangs_long_1 などの行が出る（2026-11-03、手元の Unity。Timeline は中身のある物が無く、未確認）
+- 「ベイク」パネル（「＋」から）で、アクティブなシーンのライト（ライトマップ・ライトプローブ・反射）とオクルージョンカリングをベイクできる。ベイクは裏の仕事で、Unity の非同期のベイクを始めて2秒おきに様子を聞き、進み具合（%）と経過秒をパネルと裏の仕事の一覧に出す。聞くたびに無操作の計時が始め直されるので、長いベイクの途中で常駐は止まらない。「やめる」で止め、終わったらシーンを保存する（操作履歴にシーンの控えで載る）。「結果を消す」は Unity の Clear Baked Data と同じくシーンが指すベイクの結果を外して保存する（置き場のファイルは消さない）。設定は Lighting・Occlusion Culling のパネル（Unity の窓）で決める。ベイクできないときは Unity の理由（「static の Renderer がありません」など）を出す。（仮）
+  - 確かめ方: plum-avatar の base 1 でライトをベイクすると、約1分で終わって Assets/Scene/base 1/ に LightingData.asset と ReflectionProbe-0.exr ができ、シーンが保存される。「結果を消す」でシーンの m_LightingDataAsset が空になる。オクルージョンは static の物が無いので Unity の理由で失敗する（2026-11-06）
 - Lighting・Light Explorer・Occlusion Culling・Audio Mixer・Profiler・Frame Debugger・Physics Debugger・Project Settings・Package Manager は、種類ごとのパネルとして「＋」から開く。中身は Unity の窓を映す。同じ型の窓が開いていれば使い回す。（仮）
 - メニューの実行・レシピの実行は、途中でページを更新しても、開いたときに続き（実行中・結果）を出す。同じものが走っている間にもう一度押しても二重には走らない。unitypackage の取り込みも、更新したら終わるまで追って画面の下で知らせ、同じ包みを重ねて取り込まない。（仮）
 - 選んだ物に合わせたメニューの一覧（押せる・押せない）は、一覧を見ている間（Menus パネル・開いているメニューバー・Hierarchy の右クリック・長押しのメニュー）だけ作り直す。見ていない間に選び直しても Unity に頼まない。（仮）

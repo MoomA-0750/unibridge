@@ -833,4 +833,63 @@ public static partial class UnibridgeTools
         }
         Done(0);
     }
+
+    // ------------------------------------------------------------------
+    // ベイク（ライト・オクルージョン）。長くかかるので、始めて・様子を聞いて・やめる、に分ける。
+    //   BakeOp -op start|status|cancel|clear -kind lighting|occlusion [-scenePath ..]
+    //     → [UnibridgeBake] {"running":true,"progress":0.42,"kind":"lighting"}
+    //   start は Unity の非同期のベイク（Lightmapping.BakeAsync・StaticOcclusionCulling.GenerateInBackground）を
+    //   始めてすぐ返る。終わったかは status で聞く。clear はベイクした結果を消す
+    // ------------------------------------------------------------------
+    [Serializable] private class BakeStatus { public bool running; public float progress; public string kind; }
+
+    public static void BakeOp()
+    {
+        try
+        {
+            if (EditorApplication.isPlaying) throw new Exception("Play 中はベイクできません");
+            string op = GetArg("-op") ?? "status";
+            string kind = GetArg("-kind") ?? "lighting";
+            if (op == "start" || op == "clear") TryLoadScene(out string _);
+            switch (op)
+            {
+                case "start":
+                    if (Lightmapping.isRunning || StaticOcclusionCulling.isRunning) throw new Exception("ほかのベイクが動いています");
+                    if (kind == "occlusion")
+                    {
+                        if (!StaticOcclusionCulling.GenerateInBackground()) throw new Exception("オクルージョンのベイクを始められませんでした（Occluder Static の物がありますか）");
+                    }
+                    else if (!Lightmapping.BakeAsync()) throw new Exception("ライトのベイクを始められませんでした");
+                    break;
+                case "cancel":
+                    if (kind == "occlusion") StaticOcclusionCulling.Cancel();
+                    else Lightmapping.Cancel();
+                    break;
+                case "clear":
+                    if (kind == "occlusion") StaticOcclusionCulling.Clear();
+                    else
+                    {
+                        // Unity の Clear Baked Data と同じ（ライトマップと、シーンが指す LightingData の両方）
+                        Lightmapping.Clear();
+                        Lightmapping.ClearLightingDataAsset();
+                    }
+                    SaveEditedScene(EditorSceneManager.GetActiveScene());
+                    break;
+                case "status":
+                    break;
+                default:
+                    throw new Exception($"知らない操作です: {op}");
+            }
+            bool running = kind == "occlusion" ? StaticOcclusionCulling.isRunning : Lightmapping.isRunning;
+            float progress = kind == "occlusion" ? (running ? 0f : 1f) : (running ? Lightmapping.buildProgress : 1f);
+            Debug.Log("[UnibridgeBake] " + JsonUtility.ToJson(new BakeStatus { running = running, progress = progress, kind = kind }));
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeTools] BakeOp failed: {e.Message}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
 }

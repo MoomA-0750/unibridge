@@ -84,6 +84,8 @@ function describeDetail(detail: HistoryDetail, t: T, locale: Locale): string {
       return t("history.detail.upload-fix", { issues: detail.issues.join(" / ") });
     case "scene-save":
       return t("history.detail.scene-save");
+    case "bake":
+      return t(detail.what === "occlusion" ? "bake.label.occlusion" : "bake.label.lighting");
     case "history-revert":
       return t("history.detail.history-revert", {
         at: detail.targetAt

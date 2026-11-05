@@ -2574,3 +2574,17 @@ export async function additiveSceneOp(op: "add" | "close" | "activate", scenePat
     body: JSON.stringify({ op, scenePath, activeScenePath }),
   });
 }
+
+/** ライト・オクルージョンのベイクを始める（長い仕事。進み具合は裏の仕事の一覧の最後の行に出る） */
+export function submitBakeJob(kind: "lighting" | "occlusion", scenePath: string, label?: string): Promise<SubmitJobResponse> {
+  return request<SubmitJobResponse>("/api/jobs", { method: "POST", body: JSON.stringify({ name: "bake", kind, scenePath, label }) });
+}
+
+/** 動いているベイクをやめる・ベイクした結果を消す */
+export async function bakeControl(op: "cancel" | "clear", kind: "lighting" | "occlusion", scenePath?: string): Promise<void> {
+  await request<{ ok: true }>(`/api/scenes/bake/${op}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, scenePath }),
+  });
+}

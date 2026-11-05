@@ -7538,3 +7538,20 @@
   tab-size: 4;
   white-space: pre;
 }
+
+/* ベイクのパネル */
+.bakePanel {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bakeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bakeRow > strong {
+  min-width: 200px;
+}

@@ -1053,6 +1053,7 @@ export type HistoryDetail =
   | { kind: "upload-execute"; buildTargets: string[] }
   | { kind: "upload-fix"; issues: string[] }
   | { kind: "scene-save" }
+  | { kind: "bake"; what: "lighting" | "occlusion" }
   | {
       kind: "history-revert";
       targetEntryId: string;

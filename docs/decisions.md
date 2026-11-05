@@ -1012,3 +1012,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 重ねたシーンの物は、画面ではアクティブなシーンの物と同じ木（roots）の後ろに並べ、見出しだけ挟む。選ぶ・動かす・ギズモなど、物の id で動くものはそのまま効く。
 - 直したあとの保存は「物のあるシーン」にし、ほかに変わったシーンがあれば一緒に保存する。操作履歴の控えは、物の id（GlobalObjectId）に入っているシーンの GUID から .unity.meta を引いて決める（画面から渡るシーンのパスはアクティブなシーンなので）。値の書き込み以外の操作（追加・削除・複製など）の控えは、まだアクティブなシーンのまま。
 - シーンを重ねる操作の引数は -targetScene にした。-scenePath はシーンを開く共通の引数で、同じ名前にすると重ねたいシーンを Single で開いてしまう。
+
+## 2026-11-06 ベイクを長い仕事にする
+
+- Lighting の窓を映して Generate Lighting を押す形では、進み具合が見えず、常駐の無操作10分の自動終了がベイクの途中に来うる。Lightmapping.BakeAsync・StaticOcclusionCulling.GenerateInBackground で始めてすぐ返し、backend の仕事が2秒おきに様子（isRunning・buildProgress）を聞く形にした。聞く呼び出しが無操作の計時を始め直す。
+- 「結果を消す」は Lightmapping.Clear と ClearLightingDataAsset（シーンからの参照を外す）。置き場のファイル（LightingData.asset・ライトマップ）は、こちらからは消さない（戻せない削除を勝手にしない。Project から消せる）。

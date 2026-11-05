@@ -70,6 +70,8 @@ export type HistoryJobName =
   | "values-edit"
   /** Animation パネルでキーを打つ・動かす・消す。控えるのは .anim */
   | "anim-edit"
+  /** ライト・オクルージョンのベイク。控えるのはシーン（ベイクの結果の参照が書かれる） */
+  | "bake"
   /** Animator パネルでステート・遷移・パラメーターを変える。控えるのは .controller */
   | "animator-edit";
 
@@ -94,6 +96,7 @@ export type HistoryDetail =
       truncated: boolean;
     }
   | { kind: "anim-edit"; clipPath: string; count: number; ops: string[] }
+  | { kind: "bake"; what: "lighting" | "occlusion" }
   | { kind: "animator-edit"; controllerPath: string; count: number; ops: string[] }
   | { kind: "delete-gameobject"; targetId: string }
   | {
@@ -318,6 +321,8 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
       return data.kind === "clip" ? (data.clipPath ?? null) : (data.scenePath ?? null);
     case "anim-edit":
       return data.clipPath;
+    case "bake":
+      return data.scenePath;
     case "animator-edit":
       return data.controllerPath;
     default:
@@ -329,6 +334,8 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
   switch (data.name) {
     case "animator-edit":
       return { kind: "animator-edit", controllerPath: data.controllerPath, count: data.ops.length, ops: data.ops.slice(0, MAX_STORED_EDITS).map((o) => o.op) };
+    case "bake":
+      return { kind: "bake", what: data.kind };
     case "anim-edit":
       return { kind: "anim-edit", clipPath: data.clipPath, count: data.ops.length, ops: data.ops.slice(0, MAX_STORED_EDITS).map((o) => o.op) };
     case "values-edit":
@@ -466,6 +473,7 @@ function isRecorded(name: AnyJobData["name"]): name is HistoryJobName {
     name === "undo-op" ||
     name === "values-edit" ||
     name === "anim-edit" ||
+    name === "bake" ||
     name === "animator-edit"
   );
 }

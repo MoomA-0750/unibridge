@@ -752,6 +752,44 @@ export function startWorker() {
             break;
           }
 
+          case "bake": {
+            // 始めて（すぐ返る）、終わるまで2秒おきに様子を聞く。聞くたびに進み具合をログに出す
+            // （裏の仕事の一覧に最後の行として出る）。聞く呼び出しが無操作の計時を始め直すので、
+            // 長いベイクの途中で常駐が止まらない
+            const bake = job.data;
+            const BAKE_LINE = /^\[UnibridgeBake\] (\{.*\})$/;
+            const ask = async (op: string) => {
+              let st: { running?: boolean; progress?: number } | null = null;
+              await runUnityJob(
+                {
+                  executeMethod: "UnibridgeTools.BakeOp",
+                  extraArgs: ["-op", op, "-kind", bake.kind, ...(op === "start" ? ["-scenePath", bake.scenePath] : [])],
+                },
+                async (line, level) => {
+                  const m = BAKE_LINE.exec(line);
+                  if (m) st = JSON.parse(m[1]);
+                  else await onLog(line, level);
+                },
+              );
+              return (st ?? {}) as { running?: boolean; progress?: number };
+            };
+            let st = await ask("start");
+            let lastPct = -1;
+            const started = Date.now();
+            while (st.running) {
+              await new Promise((r) => setTimeout(r, 2000));
+              st = await ask("status");
+              const pct = Math.round((st.progress ?? 0) * 100);
+              if (pct !== lastPct) {
+                lastPct = pct;
+                await onLog(`[UnibridgeBake] ${bake.kind === "lighting" ? "ライト" : "オクルージョン"}のベイク ${pct}%（${Math.round((Date.now() - started) / 1000)} 秒）`, "info");
+              }
+            }
+            // 結果（LightingData・オクルージョンのデータ）の参照をシーンに保存する
+            await runUnityJob({ executeMethod: "UnibridgeTools.SaveOpenScene", extraArgs: ["-scenePath", bake.scenePath] }, onLog);
+            break;
+          }
+
           case "anim-edit": {
             // 操作は一時JSONで渡す（values-edit と同じ）
             fs.mkdirSync(config.screenshotDir, { recursive: true });

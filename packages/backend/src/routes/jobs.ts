@@ -356,6 +356,12 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     label: historyLabel,
   }),
   z.object({
+    name: z.literal("bake"),
+    kind: z.enum(["lighting", "occlusion"]),
+    scenePath: z.string().regex(/^Assets\/.+\.unity$/).refine((p) => !p.split("/").includes("..")),
+    label: historyLabel,
+  }),
+  z.object({
     name: z.literal("anim-edit"),
     clipPath: z.string().regex(/^Assets\/.+\.anim$/).refine((p) => !p.split("/").includes("..")),
     ops: z

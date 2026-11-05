@@ -7283,6 +7283,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "FindSceneReferences":          return FindSceneReferences;
             case "ListDependencies":             return ListDependencies;
             case "SceneOp":                      return SceneOp;
+            case "BakeOp":                       return BakeOp;
             case "ReadUnityConsole":             return ReadUnityConsole;
             case "EditAnimationClip":            return EditAnimationClip;
             case "EditAnimatorController":       return EditAnimatorController;

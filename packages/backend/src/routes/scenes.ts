@@ -167,3 +167,26 @@ scenesRouter.post("/additive", async (c) => {
   }
   return c.json({ ok: true });
 });
+
+// ---------------------------------------------------------------------------
+// POST /api/scenes/bake/cancel { kind } — 動いているベイクをやめる（仕事は、止まったのを見て終わる）
+// POST /api/scenes/bake/clear  { kind, scenePath } — ベイクした結果を消してシーンを保存する
+// ---------------------------------------------------------------------------
+scenesRouter.post("/bake/:op", async (c) => {
+  const op = c.req.param("op");
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const kind = body.kind === "occlusion" ? "occlusion" : "lighting";
+  if (op !== "cancel" && op !== "clear") return c.json({ error: "op must be cancel or clear" }, 400);
+  const scenePath = typeof body.scenePath === "string" && /^Assets\/.+\.unity$/.test(body.scenePath) ? body.scenePath : "";
+  const lines: string[] = [];
+  try {
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.BakeOp", extraArgs: ["-op", op, "-kind", kind, ...(scenePath ? ["-scenePath", scenePath] : [])] },
+      (l) => lines.push(l),
+    );
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  return c.json({ ok: true });
+});

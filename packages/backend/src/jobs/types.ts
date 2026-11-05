@@ -34,6 +34,7 @@ export type JobName =
   | "history-revert"// 操作履歴の控えからファイルを書き戻す（T2）
   | "values-edit"    // シーンの値（ふだんの顔）か、アニメーション（.anim）の値（表情）を変える
   | "anim-edit"      // Animation パネルでキーを打つ・動かす・消す（.anim を書き換える）
+  | "bake"           // ライト・オクルージョンのベイク（長くかかる。終わるまで様子を聞き続ける）
   | "animator-edit"; // Animator パネルでステート・遷移・パラメーターを変える（.controller を書き換える）
 
 /**
@@ -223,6 +224,14 @@ export type AnimEditOp = {
   newTime?: number;
   value?: number;
   loop?: boolean;
+};
+
+export type BakeJobData = {
+  name: "bake";
+  kind: "lighting" | "occlusion";
+  /** ベイクするシーン（アクティブなシーン）。ベイクの結果（LightingData）の参照がシーンに書かれる */
+  scenePath: string;
+  label?: string;
 };
 
 export type AnimEditJobData = {
@@ -859,4 +868,5 @@ export type AnyJobData =
   | HistoryRevertJobData
   | ValuesEditJobData
   | AnimEditJobData
-  | AnimatorEditJobData;
+  | AnimatorEditJobData
+  | BakeJobData;
