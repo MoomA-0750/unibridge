@@ -1207,6 +1207,9 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.revert.done": "Re-fetched the hierarchy after reverting {path}{dropped}",
 
   // アップロードの同意ダイアログ
+  "upload.dialog.title_new_world": "Uploading a new world",
+  "upload.dialog.title_overwrite_world": "Overwriting a world",
+  "upload.world_scene": "This scene is a world (it has a VRC Scene Descriptor and no avatar). Leave the target on Auto to upload it as a world",
   "upload.dialog.title_overwrite": "Overwriting an avatar",
   "upload.dialog.title_new": "Uploading a new avatar",
   "upload.dialog.target": "Target",

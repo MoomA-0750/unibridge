@@ -880,6 +880,8 @@ export type UploadResult = {
   canPublishAvatars: boolean;
 
   mode: "create" | "overwrite" | string;
+  /** "avatar" か "world"（シーンに VRCSceneDescriptor があり、アバターが無ければワールド。古い Unity 側では無い） */
+  contentKind?: "avatar" | "world" | string;
   /** createのprepareでは空。executeでは採番したid */
   blueprintId: string;
   /** VRChat SDKの著作権同意文（原文）。**全文をユーザーに見せる** */

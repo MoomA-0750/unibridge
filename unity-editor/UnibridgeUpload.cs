@@ -31,8 +31,11 @@ using System.Threading.Tasks;
 using UnityEditor.SceneManagement;
 using UnityEngine.SceneManagement;
 using VRC.Core;
+#if !UDON
+// アバターの SDK（ワールドのプロジェクトには無い。UDON はワールドの SDK が定義する）
 using VRC.SDK3.Avatars.Components;
 using VRC.SDK3A.Editor;
+#endif
 using VRC.SDKBase;
 using VRC.SDKBase.Editor.Api;
 using VRC.SDKBase.Validation.Performance;
@@ -142,6 +145,8 @@ public static class UnibridgeUpload
 
         /// <summary>"create"（新規作成）または "overwrite"（上書き）</summary>
         public string mode = "";
+        /// <summary>"avatar" か "world"（シーンに VRCSceneDescriptor があり、アバターが無ければワールド）</summary>
+        public string contentKind = "avatar";
         public string blueprintId = "";
         /// <summary>著作権所有の同意文。ブラウザで全文を出してユーザーに承諾させる</summary>
         public string agreementText = "";
@@ -769,6 +774,21 @@ public static class UnibridgeUpload
 
         // --- 対象の解決 -------------------------------------------------------
         if (!TryOpenScene(out Scene scene)) return;
+        // ワールドのシーン（VRCSceneDescriptor があり、アバターが無い）はワールドとして上げる
+        GameObject worldDescriptor = FindWorldDescriptor(scene);
+        if (worldDescriptor != null
+#if !UDON
+            && !scene.GetRootGameObjects().Any(r => r.GetComponentInChildren<VRCAvatarDescriptor>(true) != null)
+#endif
+            )
+        {
+            await RunWorldUploadAsync(scene, worldDescriptor, phase);
+            return;
+        }
+#if UDON
+        SetFail("no_target", $"No world (VRC Scene Descriptor) in the scene: {scene.path}");
+        await Task.CompletedTask;
+#else
         if (!TryResolveTarget(scene, out GameObject targetGo)) return;
 
         if (targetGo.GetComponent<VRCAvatarDescriptor>() == null)
@@ -851,11 +871,13 @@ public static class UnibridgeUpload
         }
 
         await ExecuteUpload(targetGo, pipelineManager, scene, overwrite, remote);
+#endif
     }
 
     // =========================================================================
     // execute 本体
     // =========================================================================
+#if !UDON
     private static async Task ExecuteUpload(
         GameObject targetGo, PipelineManager pipelineManager, Scene scene,
         bool overwrite, VRCAvatar remote)
@@ -1096,6 +1118,7 @@ public static class UnibridgeUpload
             }
         }
     }
+#endif
 
     private static async Task ListMyAvatarsAsync()
     {
@@ -1249,6 +1272,7 @@ public static class UnibridgeUpload
     /// 第一で、-targetPath（シーンルートからの相対パス）が代替。どちらも無ければ
     /// シーン内のVRCAvatarDescriptorが1つだけの場合に限り自動で選ぶ。
     /// </summary>
+#if !UDON
     private static bool TryResolveTarget(Scene scene, out GameObject go)
     {
         go = null;
@@ -1316,6 +1340,7 @@ public static class UnibridgeUpload
         result.targetId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
         return true;
     }
+#endif
 
     /// <summary>RemoteConfigの初期化を待つ。ビルダーの取得と認証の前提</summary>
     private static async Task<bool> InitRemoteConfig()
@@ -1408,6 +1433,7 @@ public static class UnibridgeUpload
     /// OnGUIAvatarCheck）。非公開のメソッドに触るので、取れなければ null（呼び出し側は
     /// 検査を諦めてビルド任せにする）
     /// </summary>
+#if !UDON
     private static List<VRCSdkControlPanel.Issue> RunAvatarCheck(IVRCSdkAvatarBuilderApi builder, GameObject targetGo)
     {
         var panel = VRCSdkControlPanel.window;
@@ -1437,6 +1463,7 @@ public static class UnibridgeUpload
         }
         return CollectIssues(targetGo);
     }
+#endif
 
     /// <summary>パネルに今残っている、対象とプロジェクト全体の問題</summary>
     private static List<VRCSdkControlPanel.Issue> CollectIssues(GameObject targetGo)
@@ -1473,6 +1500,7 @@ public static class UnibridgeUpload
         Run(CheckAvatarAsync);
     }
 
+#if !UDON
     private static async Task CheckAvatarAsync()
     {
         if (!TryOpenScene(out Scene scene)) return;
@@ -1499,6 +1527,14 @@ public static class UnibridgeUpload
         result.report = BuildReport(targetGo);
         result.ok = true;
     }
+#else
+    // ワールドのプロジェクトにはアバターの SDK が無いので、アバターの検査・自動修正はできない
+    private static Task CheckAvatarAsync()
+    {
+        SetFail("not_supported_for_worlds", "This is a world project; avatar checks are not available");
+        return Task.CompletedTask;
+    }
+#endif
 
     /// <summary>
     /// パネルに今残っている、対象とプロジェクト全体のエラー・警告・情報・リンク（この順）。
@@ -1610,6 +1646,7 @@ public static class UnibridgeUpload
         Run(FixAvatarIssuesAsync);
     }
 
+#if !UDON
     private static async Task FixAvatarIssuesAsync()
     {
         string requestPath = GetArg("-fixIssuesPath");
@@ -1667,6 +1704,14 @@ public static class UnibridgeUpload
         result.report = BuildReport(targetGo);
         result.ok = true;
     }
+#else
+    // ワールドのプロジェクトにはアバターの SDK が無いので、アバターの検査・自動修正はできない
+    private static Task FixAvatarIssuesAsync()
+    {
+        SetFail("not_supported_for_worlds", "This is a world project; avatar checks are not available");
+        return Task.CompletedTask;
+    }
+#endif
 
     /// <summary>
     /// SDKのビルダーを取る。ShowControlPanel() を正規手順で呼び、OnGUIを回してから
@@ -1674,6 +1719,251 @@ public static class UnibridgeUpload
     /// TryGetBuilder は通るが、バリデーション（OnGUIAvatarCheck）が
     /// 「アセットバンドルを作り終えてから」NREになる。
     /// </summary>
+    // =========================================================================
+    // ワールド（VRChat SDK Worlds）。アバターと同じく prepare（読むだけ）と execute（ビルドして送る）。
+    //
+    // ★Worlds の SDK の型（VRCSceneDescriptor・IVRCSdkWorldBuilderApi）はアバターのプロジェクトには無いので、
+    //   名前で引いてリフレクションで呼ぶ（このファイルはアバターのプロジェクトでもコンパイルが通る必要がある）。
+    //   VRCWorld・VRCApi・PipelineManager は共通の SDK（com.vrchat.base）にあるので直接使う。
+    // ★ビルドと送信は SDK の BuildAndUpload に任せる（新規の採番・署名・バンドル・サムネイル・id の保存まで
+    //   SDK がする。アバターのように手で並べると、ワールドの署名の扱いを写し損ねる）
+    // =========================================================================
+    private static Type FindTypeByName(string fullName)
+    {
+        foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type t = a.GetType(fullName, false);
+            if (t != null) return t;
+        }
+        return null;
+    }
+
+    private static GameObject FindWorldDescriptor(Scene scene)
+    {
+        Type t = FindTypeByName("VRC.SDK3.Components.VRCSceneDescriptor");
+        if (t == null) return null;
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            Component c = root.GetComponentInChildren(t, true);
+            if (c != null) return c.gameObject;
+        }
+        return null;
+    }
+
+    private static async Task RunWorldUploadAsync(Scene scene, GameObject descriptor, string phase)
+    {
+        result.contentKind = "world";
+        result.targetName = descriptor.name;
+        if (!descriptor.TryGetComponent<PipelineManager>(out var pipelineManager))
+        {
+            SetFail("no_pipeline_manager", $"No PipelineManager on: {descriptor.name}");
+            return;
+        }
+        if (scene.isDirty)
+        {
+            SetFail("scene_unsaved", $"The scene has unsaved changes: {scene.path}");
+            return;
+        }
+        if (!await InitRemoteConfig()) return;
+        if (!await RestoreLogin()) return;
+        result.agreementText = VRCCopyrightAgreement.AgreementText;
+
+        string blueprintId = pipelineManager.blueprintId ?? "";
+        bool overwrite = !string.IsNullOrWhiteSpace(blueprintId);
+        result.mode = overwrite ? "overwrite" : "create";
+        result.blueprintId = overwrite ? blueprintId : "";
+        VRCWorld remote = default;
+        if (overwrite)
+        {
+            try
+            {
+                remote = await VRCApi.GetWorld(blueprintId, forceRefresh: true);
+            }
+            catch (Exception e)
+            {
+                SetFail("remote_not_found", $"No world on VRChat for blueprintId {blueprintId}: {e.Message}");
+                return;
+            }
+            bool owned = APIUser.CurrentUser != null && remote.AuthorId == APIUser.CurrentUser.id;
+            result.remote = new RemoteAvatarInfo
+            {
+                id = remote.ID ?? blueprintId,
+                name = remote.Name ?? "",
+                description = remote.Description ?? "",
+                releaseStatus = remote.ReleaseStatus ?? "",
+                version = remote.Version,
+                updatedAt = FormatUtc(remote.UpdatedAt),
+                thumbnailImageUrl = remote.ThumbnailImageUrl ?? "",
+                authorId = remote.AuthorId ?? "",
+                authorName = remote.AuthorName ?? "",
+                ownedByCurrentUser = owned,
+            };
+            if (!owned)
+            {
+                SetFail("not_owner", $"blueprintId {blueprintId} belongs to another user");
+                return;
+            }
+        }
+        if (phase == "prepare")
+        {
+            Debug.Log($"{Tag} prepare ok (world): mode={result.mode} blueprintId={(overwrite ? blueprintId : "<EMPTY>")}");
+            result.ok = true;
+            return;
+        }
+
+        // ---- execute ----
+        if (!GetFlag("-uploadAgreed"))
+        {
+            SetFail("not_agreed", "The copyright agreement was not confirmed (-uploadAgreed 1 is required)");
+            return;
+        }
+        if (overwrite)
+        {
+            if (!GetFlag("-uploadAllowOverwrite"))
+            {
+                SetFail("overwrite_not_allowed", $"This would overwrite the existing world '{result.remote.name}'. Confirm and allow it first");
+                return;
+            }
+            string expected = GetArg("-uploadExpectedBlueprintId");
+            if (string.IsNullOrWhiteSpace(expected) || expected != pipelineManager.blueprintId)
+            {
+                SetFail("blueprint_mismatch", $"The overwrite target id does not match (given: {expected ?? "(none)"} / actual: {pipelineManager.blueprintId})");
+                return;
+            }
+        }
+        UploadInfo info = LoadUploadInfo();
+        if (!overwrite && string.IsNullOrWhiteSpace(info.name))
+        {
+            SetFail("missing_name", "Creating a new world requires a name");
+            return;
+        }
+        if (!overwrite && string.IsNullOrWhiteSpace(info.thumbnailPath))
+        {
+            SetFail("missing_thumbnail", "Creating a new world requires a thumbnail image");
+            return;
+        }
+
+        Type builderType = FindTypeByName("VRC.SDK3.Editor.IVRCSdkWorldBuilderApi");
+        if (builderType == null)
+        {
+            SetFail("builder_unavailable", "The VRChat Worlds SDK is not installed");
+            return;
+        }
+        object builder = await AcquireBuilderOf(builderType);
+        if (builder == null)
+        {
+            SetFail("builder_unavailable", "Could not obtain the VRChat SDK world builder");
+            return;
+        }
+        if (builder is VRC.SDKBase.Editor.IVRCSdkBuilderApi common)
+        {
+            common.OnSdkBuildProgress += (_, status) => Debug.Log($"{Tag} progress build - {status}");
+            common.OnSdkBuildError += (_, err) => Debug.LogError($"{Tag} build error: {err}");
+            common.OnSdkUploadProgress += (_, p) => Debug.Log($"{Tag} progress upload {Mathf.RoundToInt(p.percentage * 100f)} {p.status}");
+        }
+
+        // ★新しいワールドは、SDK が採番した id で著作権の同意を確かめ、無ければ人に聞く窓を出して待つ。
+        //   先に id を振り（SDK の PipelineManager.AssignId と同じ）、ユーザーがブラウザで承諾した同意を
+        //   その id で送っておく（同じプロセスの中で同意済みになり、窓は出ない）
+        if (!overwrite)
+        {
+            Undo.RecordObject(pipelineManager, "Assigning a new blueprint id");
+            MethodInfo assign = typeof(PipelineManager).GetMethod("AssignId", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+            if (assign != null) assign.Invoke(pipelineManager, null);
+            if (string.IsNullOrWhiteSpace(pipelineManager.blueprintId) || !pipelineManager.blueprintId.StartsWith("wrld_"))
+                pipelineManager.blueprintId = "wrld_" + Guid.NewGuid().ToString();
+            EditorUtility.SetDirty(pipelineManager);
+            Debug.Log($"{Tag} step world-id {pipelineManager.blueprintId}");
+        }
+        if (!await AgreeCopyright(pipelineManager.blueprintId))
+        {
+            if (!overwrite) { pipelineManager.blueprintId = ""; EditorUtility.SetDirty(pipelineManager); }
+            SetFail("agreement_failed", "Could not send the copyright agreement to VRChat");
+            return;
+        }
+
+        var world = new VRCWorld
+        {
+            Name = string.IsNullOrWhiteSpace(info.name) ? (remote.Name ?? "") : info.name,
+            Description = string.IsNullOrWhiteSpace(info.description) ? (overwrite ? (remote.Description ?? "") : "") : info.description,
+            Tags = info.tags != null && info.tags.Length > 0 ? info.tags.ToList() : (overwrite ? (remote.Tags ?? new List<string>()) : new List<string>()),
+            ReleaseStatus = string.IsNullOrWhiteSpace(info.releaseStatus) ? (overwrite ? (remote.ReleaseStatus ?? "private") : "private") : info.releaseStatus,
+            Capacity = overwrite && remote.Capacity > 0 ? remote.Capacity : 32,
+            RecommendedCapacity = overwrite && remote.RecommendedCapacity > 0 ? remote.RecommendedCapacity : 16,
+            ID = overwrite ? pipelineManager.blueprintId : null,
+        };
+
+        MethodInfo buildAndUpload = builderType.GetMethods()
+            .Where(m => m.Name == "BuildAndUpload" && m.GetParameters().Length >= 1 && m.GetParameters()[0].ParameterType == typeof(VRCWorld))
+            .OrderBy(m => m.GetParameters().Length)
+            .FirstOrDefault();
+        if (buildAndUpload == null)
+        {
+            SetFail("builder_unavailable", "The world builder has no BuildAndUpload(VRCWorld, ...)");
+            return;
+        }
+        var args = new object[buildAndUpload.GetParameters().Length];
+        args[0] = world;
+        for (int i = 1; i < args.Length; i++)
+        {
+            ParameterInfo pi = buildAndUpload.GetParameters()[i];
+            if (pi.ParameterType == typeof(string)) args[i] = string.IsNullOrWhiteSpace(info.thumbnailPath) ? null : info.thumbnailPath;
+            else args[i] = pi.HasDefaultValue ? pi.DefaultValue : (pi.ParameterType.IsValueType ? Activator.CreateInstance(pi.ParameterType) : null);
+        }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await (Task)buildAndUpload.Invoke(builder, args);
+        }
+        catch (Exception e)
+        {
+            Exception inner = e is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : e;
+            // 新規で送れなかったら、振った id を外す（次も新規として上げ直せるように。シーンは保存しない）
+            if (!overwrite && !result.uploaded) { pipelineManager.blueprintId = ""; EditorUtility.SetDirty(pipelineManager); }
+            SetFail("upload_failed", inner.Message);
+            return;
+        }
+        result.totalMs = sw.ElapsedMilliseconds;
+        result.uploaded = true;
+        result.blueprintId = pipelineManager.blueprintId ?? "";
+        result.avatarUrl = string.IsNullOrEmpty(result.blueprintId) ? "" : $"https://vrchat.com/home/world/{result.blueprintId}";
+        result.avatarName = world.Name ?? "";
+        try
+        {
+            VRCWorld after = await VRCApi.GetWorld(result.blueprintId, forceRefresh: true);
+            result.version = after.Version;
+        }
+        catch (Exception)
+        {
+            // 版が読めなくても、送れてはいる
+        }
+        if (!overwrite) result.blueprintIdSaved = SaveScene(scene);
+        Debug.Log($"{Tag} step uploaded world {result.blueprintId} version={result.version}");
+        result.ok = true;
+    }
+
+    /// <summary>SDK のビルダー（型を名前で引いたもの）を取る。アバターの AcquireBuilder と同じ手順</summary>
+    private static async Task<object> AcquireBuilderOf(Type builderType)
+    {
+        MethodInfo show = typeof(VRCSdkControlPanel)
+            .GetMethod("ShowControlPanel", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        if (show == null) return null;
+        show.Invoke(null, null);
+        for (int i = 0; i < 120; i++)
+        {
+            if (VRCSdkControlPanel.window != null) VRCSdkControlPanel.window.Repaint();
+            await WaitFrame();
+        }
+        MethodInfo tryGet = typeof(VRCSdkControlPanel).GetMethods(BindingFlags.Static | BindingFlags.Public)
+            .FirstOrDefault(m => m.Name == "TryGetBuilder" && m.IsGenericMethodDefinition);
+        if (tryGet == null) return null;
+        var args = new object[] { null };
+        bool ok = (bool)tryGet.MakeGenericMethod(builderType).Invoke(null, args);
+        Debug.Log($"{Tag} world builder={(ok && args[0] != null ? args[0].GetType().FullName : "(none)")}");
+        return ok ? args[0] : null;
+    }
+
+#if !UDON
     private static async Task<IVRCSdkAvatarBuilderApi> AcquireBuilder()
     {
         // ShowControlPanel は internal
@@ -1702,6 +1992,7 @@ public static class UnibridgeUpload
         Debug.Log($"{Tag} builder={builder.GetType().FullName}");
         return builder;
     }
+#endif
 
     /// <summary>
     /// 著作権所有の同意を送る。VRCCopyrightAgreement.Agree は internal なのでリフレクション。

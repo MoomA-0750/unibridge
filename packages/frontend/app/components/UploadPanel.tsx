@@ -83,6 +83,11 @@ function collectAvatars(nodes: GameObjectNode[], prefix: string): ScannedAvatar[
   return found;
 }
 
+/** ワールドのシーンか（VRChat のワールドの記述子がある）。あれば、アバターの代わりにワールドとして上げる */
+function hasWorldDescriptor(nodes: GameObjectNode[]): boolean {
+  return nodes.some((n) => n.components.includes("VRCSceneDescriptor") || hasWorldDescriptor(n.children));
+}
+
 /** カンマ・空白・改行区切りのどれでも受ける。空要素と重複は落とす */
 function parseTags(raw: string): string[] {
   const tags = raw
@@ -297,6 +302,8 @@ export function UploadPanel() {
    * `-targetPath`（シーンルートからのパス）では指せない。Hierarchyダンプなら
    * GlobalObjectIdが取れるので、そちらを `-targetId` に渡せば確実に指せる。
    */
+  /** 探したシーンがワールドのシーンだった（アバターが無く、ワールドの記述子がある） */
+  const [isWorld, setIsWorld] = useState(false);
   const scanAvatars = async () => {
     setScanning(true);
     setScanError(null);
@@ -308,6 +315,7 @@ export function UploadPanel() {
 
       const hierarchy = await fetchHierarchy();
       const avatars = collectAvatars(hierarchy.roots, "");
+      setIsWorld(avatars.length === 0 && hasWorldDescriptor(hierarchy.roots));
       update({
         scanned: avatars,
         // 1体しか無いなら選ぶ余地がないので入れておく
@@ -556,6 +564,7 @@ export function UploadPanel() {
         {t("upload.target_help")}
       </p>
       {scanError ? <ErrorNotice error={scanError} onRetry={() => void scanAvatars()} /> : null}
+      {isWorld && <p className={styles.structuralAddNotice}>{t("upload.world_scene")}</p>}
       {form.scanned.length === 0 && !scanning && !scanError ? null : (
         <p className={styles.muted}>
           {scanning

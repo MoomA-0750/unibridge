@@ -1017,3 +1017,11 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 
 - Lighting の窓を映して Generate Lighting を押す形では、進み具合が見えず、常駐の無操作10分の自動終了がベイクの途中に来うる。Lightmapping.BakeAsync・StaticOcclusionCulling.GenerateInBackground で始めてすぐ返し、backend の仕事が2秒おきに様子（isRunning・buildProgress）を聞く形にした。聞く呼び出しが無操作の計時を始め直す。
 - 「結果を消す」は Lightmapping.Clear と ClearLightingDataAsset（シーンからの参照を外す）。置き場のファイル（LightingData.asset・ライトマップ）は、こちらからは消さない（戻せない削除を勝手にしない。Project から消せる）。
+
+## 2026-11-06 ワールドのアップロード
+
+- アップロードのスクリプト（UnibridgeUpload.cs）は #if VRC_SDK_VRCSDK3 で囲っていたが、この定義はワールドの SDK も立てる。中でアバターの SDK（VRC.SDK3.Avatars・VRC.SDK3A）を使っているので、ワールドのプロジェクトではコンパイルできなかった（Unity の Editor のスクリプトは同じまとまりなので、unibridge の操作ごと動かなくなる）。ワールドの SDK だけが立てる UDON でアバター専用の部分を外した。手元では、アバターのプロジェクトのコンパイルの指定からアバターの SDK の参照を外し UDON を足した形でコンパイルを確かめている（実際のワールドのプロジェクトでも下調べまで通した）。
+- ワールドだけにある型（VRCSceneDescriptor・IVRCSdkWorldBuilderApi）は、アバターのプロジェクトでもこのファイルがコンパイルできるよう、名前で引いてリフレクションで呼ぶ。VRCWorld・VRCApi・PipelineManager は共通の SDK にあるので直接使う。
+- ビルドと送信は SDK の BuildAndUpload に任せた。アバターのように採番・ビルド・送信を自分で並べると、ワールドの署名（worldSignature）の扱いまで写す必要があり、写し損ねると送れない。
+- SDK は新しいワールドの id で著作権の同意を確かめ、無ければ人に聞く窓を出して待つ（画面なしでは止まる）。先に id を振って、画面で本人が承諾した同意をその id で送ってから渡す。
+- ワールドのアップロードの本番（VRChat への書き込み）は、夜間・未ログインのため試していない。

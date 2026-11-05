@@ -1261,6 +1261,9 @@ export const ja = {
   // -------------------------------------------------------------------------
   // アップロードの同意ダイアログ
   // -------------------------------------------------------------------------
+  "upload.dialog.title_new_world": "ワールドを新規アップロードします",
+  "upload.dialog.title_overwrite_world": "ワールドを上書きします",
+  "upload.world_scene": "このシーンはワールドです（VRC Scene Descriptor があり、アバターがありません）。対象を「自動」のままにすると、ワールドとしてアップロードします",
   "upload.dialog.title_overwrite": "アバターを上書きします",
   "upload.dialog.title_new": "アバターを新規アップロードします",
   "upload.dialog.target": "対象",

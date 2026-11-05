@@ -106,9 +106,13 @@ export function UploadAgreementDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className={styles.modalTitle} id="upload-dialog-title">
-          {overwrite
-            ? t("upload.dialog.title_overwrite")
-            : t("upload.dialog.title_new")}
+          {prepared.contentKind === "world"
+            ? overwrite
+              ? t("upload.dialog.title_overwrite_world")
+              : t("upload.dialog.title_new_world")
+            : overwrite
+              ? t("upload.dialog.title_overwrite")
+              : t("upload.dialog.title_new")}
         </h2>
 
         {/* --- 何を、どこへ ------------------------------------------------ */}
