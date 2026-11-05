@@ -2371,39 +2371,81 @@ export function deleteDownload(path: string): Promise<{ ok: boolean }> {
 
 /**
  * ブラウザの絵を押し出しで受け取る（`GET /api/browser/stream`）。受け取ったら ack を返すこと
- * （backend は受け取りが追いついていない枚数が溜まると送るのを待つ）
+ * （backend は受け取りが追いついていない枚数が溜まると送るのを待つ）。
+ *
+ * `sink` を渡すと動画（H.264）で頼む（Scene と同じ。スマホの回線で JPEG では詰まった）。動画のとき、
+ * 絵は sink に描かれ、返る1枚の `image` は null になる。backend が動画にできなければ JPEG が来る
  */
-export async function openBrowserStream(signal: AbortSignal): Promise<{
+export async function openBrowserStream(
+  signal: AbortSignal,
+  sink: VideoSink | null = null,
+): Promise<{
   sid: string;
-  next: () => Promise<{ seq: number; width: number; height: number; url: string; title: string; image: Blob } | null>;
+  next: () => Promise<{
+    seq: number;
+    width: number;
+    height: number;
+    url: string;
+    title: string;
+    image: Blob | null;
+    /** backend が送ってから届くまで（時計のずれを含む。ack と一緒に返す） */
+    delay: number | null;
+  } | null>;
 }> {
-  const res = await fetch("/api/browser/stream", { signal, cache: "no-store" });
-  if (!res.ok || !res.body) throw new ApiError(res.status, `Could not open the browser stream (${res.status})`, null);
-  const readMessage = readFramedStream(res.body);
+  const params = new URLSearchParams();
+  if (sink) {
+    params.set("codec", "h264");
+    params.set("sink", sink.kind);
+  }
+  const url = `/api/browser/stream${params.size ? `?${params}` : ""}`;
+  // 届いた時刻を測るので Worker で読む（framed-stream.ts）。作れなければここで読む
+  let readMessage: () => Promise<{ header: Record<string, unknown>; body: Uint8Array<ArrayBuffer>; receivedAt?: number } | null>;
+  const inWorker = await readFramedStreamInWorker(url, signal).catch(() => null);
+  if (inWorker) {
+    if (!inWorker.next) throw new ApiError(inWorker.status, `Could not open the browser stream (${inWorker.status})`, null);
+    readMessage = inWorker.next;
+  } else {
+    const res = await fetch(url, { signal, cache: "no-store" });
+    if (!res.ok || !res.body) throw new ApiError(res.status, `Could not open the browser stream (${res.status})`, null);
+    readMessage = readFramedStream(res.body);
+  }
   const hello = await readMessage();
   if (!hello || hello.header.type !== "hello") throw new ApiError(0, "The browser stream did not start", null);
   return {
     sid: String(hello.header.sid),
     next: async () => {
-      const m = await readMessage();
-      if (!m) return null;
+      let m = await readMessage();
+      for (;;) {
+        if (!m) return null;
+        if (sink?.error) {
+          // 映せなかった。このページでは以後 JPEG で頼む（呼ぶ側が開き直す）
+          markVideoBroken();
+          throw new ApiError(0, sink.error.message, sink.error);
+        }
+        if (m.header.type !== "config") break;
+        sink?.configure(m.body, Number(m.header.width), Number(m.header.height));
+        m = await readMessage();
+      }
+      const video = m.header.codec === "h264" && sink !== null;
+      if (video) sink.push(m.body, m.header.key === true);
       return {
         seq: Number(m.header.seq),
         width: Number(m.header.width),
         height: Number(m.header.height),
         url: String(m.header.url ?? ""),
         title: String(m.header.title ?? ""),
-        image: new Blob([m.body], { type: "image/jpeg" }),
+        image: video ? null : new Blob([m.body], { type: "image/jpeg" }),
+        delay: typeof m.header.sentAt === "number" ? (m.receivedAt ?? Date.now()) - m.header.sentAt : null,
       };
     },
   };
 }
 
-export async function ackBrowserStream(sid: string, ack: number): Promise<void> {
+export async function ackBrowserStream(sid: string, ack: number, delay: number | null = null): Promise<void> {
   await fetch(`/api/browser/stream/${sid}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ack }),
+    body: JSON.stringify(delay === null ? { ack } : { ack, delay }),
     cache: "no-store",
   });
 }

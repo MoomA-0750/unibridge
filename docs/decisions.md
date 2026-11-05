@@ -1043,3 +1043,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の判断で入れた（夜は textarea のまま置いていた）。CodeMirror 6 を選んだ。Monaco（VS Code の部品）は補完まで付くが重く（数 MB）、スマホでの入力の扱いが弱い。CodeMirror 6 はスマホの入力に対応していて軽い。
 - C# は legacy-modes の clike（csharp）、シェーダーは legacy-modes に無いので clike に ShaderLab・HLSL の語を足して作った。.asset・.prefab などの Unity の YAML も色分けする。
 - 色は CSS の変数（--syn-*）で持ち、ライト・ダークのテーマで替える。補完（言語のサーバー）は付けていない。
+
+## 2026-11-06 画面の中のブラウザも H.264 で流す
+
+- 本人がスマホ（Galaxy）で外から使うと遅かった。JPEG（1枚約64KB〜150KB）を毎秒20枚近く送っていて、スクロール中は毎秒 1〜3MB になる。Scene と同じ流し方にしてほしいと言われた。
+- Chromium の画面の配信（Page.startScreencast）は JPEG か PNG しか出さない。JPEG を ffmpeg に入れて H.264 にする。Node で JPEG を画素に戻す部品（sharp・jpeg-js）は入れず、ffmpeg に任せた。
+- ffmpeg の JPEG の入口（jpeg_pipe・image2pipe・mjpeg）は、次の JPEG の頭を見るまで1枚の終わりが分からず、さらに中で1枚溜めるので、1枚入れても2枚前の絵までしか出てこない（ffmpeg 8.1、-threads 1・nobuffer でも同じ）。止まったページの最後の絵が出なくなるので、出てくるまで同じ JPEG を足して入れる。足した分は同じ絵の P フレームで、数百バイト〜数 KB。足す数は入れた枚数と出てきた枚数の差で決めるので、ffmpeg の版で溜め方が変わっても合う。
+- 1回の絵の変化で2〜3件送るので、受け取り待ちの上限は JPEG（2件）より多い8件にした。

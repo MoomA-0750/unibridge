@@ -3,6 +3,7 @@
 import { formatBytes } from "@/lib/format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
+import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import {
   ackBrowserStream,
   browserInput,
@@ -68,6 +69,8 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
   const [editingAddress, setEditingAddress] = useState(false);
   const [page, setPage] = useState({ url: "", title: "" });
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  /** 動画で受けているときの映す部品（Scene と同じ。lib/video-sink.ts） */
+  const [videoSink, setVideoSink] = useState<VideoSink | null>(null);
   const frameSize = useRef({ width: 1280, height: 800 });
   const [downloads, setDownloads] = useState<BrowserDownload[]>([]);
   const [busyName, setBusyName] = useState<string | null>(null);
@@ -84,7 +87,8 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
   const downloadsRef = useRef<HTMLDivElement>(null);
 
   const viewRef = useRef<HTMLDivElement>(null);
-  const imgRef = useRef<HTMLImageElement>(null);
+  /** 絵を映している要素（JPEG なら img、動画なら canvas か video）。押した位置の割り戻しに使う */
+  const imgRef = useRef<HTMLElement | null>(null);
   const keyRef = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   /** 文字欄にフォーカスがあるか（スマホではキーボードが出ている） */
@@ -139,25 +143,37 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
     let last: string | null = null;
     void (async () => {
       while (!ctrl.signal.aborted) {
+        // 動画で映せるなら動画で頼む（backend が動画にできなければ JPEG が来る）
+        const sink = createVideoSink();
         try {
-          const stream = await openBrowserStream(ctrl.signal);
+          const stream = await openBrowserStream(ctrl.signal, sink);
           for (;;) {
             const f = await stream.next();
             if (!f) break;
-            void ackBrowserStream(stream.sid, f.seq).catch(() => {});
+            void ackBrowserStream(stream.sid, f.seq, f.delay).catch(() => {});
             frameSize.current = { width: f.width, height: f.height };
             // 触っている間に、ほかの画面に大きさを変えられたら取り返す
             if (Date.now() - lastTouched.current < 15000 && mismatched()) fit(500);
-            const url = URL.createObjectURL(f.image);
-            setFrameUrl(url);
-            if (last) URL.revokeObjectURL(last);
-            last = url;
+            if (f.image) {
+              const url = URL.createObjectURL(f.image);
+              setFrameUrl(url);
+              setVideoSink(null);
+              if (last) URL.revokeObjectURL(last);
+              last = url;
+            } else if (sink) {
+              setVideoSink((cur) => (cur === sink ? cur : sink));
+            }
             setPage({ url: f.url, title: f.title });
           }
         } catch (e) {
-          if (ctrl.signal.aborted) break;
-          setError(e);
+          if (ctrl.signal.aborted) {
+            sink?.dispose();
+            break;
+          }
+          // 動画を映せなかったときは、次は JPEG で開き直す（エラーは出さない）
+          if (!sink?.error) setError(e);
         }
+        sink?.dispose();
         // 切れたらつなぎ直す（backend の読み直しなど）
         await new Promise((r) => setTimeout(r, 1000));
       }
@@ -608,9 +624,21 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
         // 画面を押しても文字欄からフォーカスを外さない（外れるとキーボードが閉じる）
         onMouseDown={(e) => e.preventDefault()}
       >
-        {frameUrl ? (
+        {videoSink ? (
+          <div
+            className={styles.browserFrame}
+            ref={(host) => {
+              if (!host) return;
+              const el = videoSink.element;
+              el.className = styles.browserFrame;
+              el.setAttribute("aria-label", page.title);
+              if (el.parentElement !== host) host.replaceChildren(el);
+              imgRef.current = el;
+            }}
+          />
+        ) : frameUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img ref={imgRef} src={frameUrl} alt={page.title} draggable={false} className={styles.browserFrame} />
+          <img ref={(el) => void (imgRef.current = el)} src={frameUrl} alt={page.title} draggable={false} className={styles.browserFrame} />
         ) : (
           <p className={styles.previewStartingNote}>{t("browser.starting")}</p>
         )}

@@ -21,6 +21,9 @@ import { Hono } from "hono";
 import crypto from "crypto";
 import path from "path";
 import { unityQueue } from "../jobs/queue.js";
+import { JpegH264Encoder, jpegSize, maxBitrateFor, probeVideoEncoder, type EncodedFrame } from "../unity/video-encoder.js";
+import { RateController } from "../unity/rate-control.js";
+import { reportLog } from "../logs/bus.js";
 import {
   browserSession,
   downloadsDir,
@@ -111,18 +114,43 @@ browserRouter.post("/stop", async (c) => {
 //   空いたら最新の1枚を送る
 // ---------------------------------------------------------------------------
 const ACK_WINDOW = 2;
-const streams = new Map<string, { ack: number; wake: (() => void) | null }>();
+/**
+ * 動画のときの受け取り待ちの上限。1回の絵の変化で、足した同じ絵の分を含め2〜3件送るので、JPEG より多く持つ。
+ * 1件あたりは小さい（変化した1枚で数 KB〜数十 KB、同じ絵は数百バイト）
+ */
+const ACK_WINDOW_VIDEO = 8;
+/** 絵が止まってから、画質を詰めるために同じ絵を送り直す回数と間隔（Scene の REFINE と同じ考え） */
+const REFINE_FRAMES = 3;
+const REFINE_AFTER_MS = 250;
+const streams = new Map<string, { ack: number; wake: (() => void) | null; rate: RateController | null }>();
 
-browserRouter.get("/stream", (c) => {
+// ---------------------------------------------------------------------------
+// ★動画（H.264）で流す（?codec=h264）。JPEG は1枚約64KB で、動かしている間は毎秒約1.3MB になり、
+//   スマホの回線（外から Tailscale 越し）で詰まった。Scene と同じく ffmpeg で H.264 にし、変わった
+//   ところだけを送る（毎秒数十 KB）。回線が細ければ rate-control.ts がビットレートを下げる。
+//   ffmpeg が無い・符号化に失敗したときは、その配信は JPEG のまま流す
+// ---------------------------------------------------------------------------
+
+browserRouter.get("/stream", async (c) => {
   // ★backend が読み直されるとブラウザも止まる。画面がつなぎ直してきたら起こし直す
   //   （ログインしたままの状態はプロファイルに残っているので、開き直せば続きから使える）
   void browserSession.start().catch(() => {});
   const sid = crypto.randomUUID();
-  const s = { ack: 0, wake: null as (() => void) | null };
+  let encoderInfo = c.req.query("codec") === "h264" ? await probeVideoEncoder() : null;
+  const s = { ack: 0, wake: null as (() => void) | null, rate: encoderInfo ? new RateController() : null };
   streams.set(sid, s);
+  if (encoderInfo) {
+    const sink = c.req.query("sink") === "mse" ? "MSE" : "WebCodecs";
+    reportLog("system", `[Browser] 動画で流します（${encoderInfo.encoder}、${sink}）`);
+  }
   const signal = c.req.raw.signal;
   let sent = 0;
   let lastFrame = 0;
+  let encoder: JpegH264Encoder | null = null;
+  /** 送る順に並べた、まだ送っていない分（動画は1枚の JPEG から数件出る） */
+  const outbox: Uint8Array[] = [];
+  let lastJpeg: { jpeg: Buffer; width: number; height: number } | null = null;
+  let refine = 0;
 
   const waitAck = () =>
     new Promise<void>((resolve) => {
@@ -136,13 +164,78 @@ browserRouter.get("/stream", (c) => {
       signal.addEventListener("abort", done, { once: true });
     });
 
+  const closeEncoder = () => {
+    encoder?.close();
+    encoder = null;
+  };
+
+  /** JPEG を動画にして outbox に積む。失敗したら、この配信は以後 JPEG（false を返す） */
+  const encodeInto = async (jpeg: Buffer, width: number, height: number): Promise<boolean> => {
+    const info = encoderInfo;
+    const rate = s.rate;
+    if (!info || !rate) return false;
+    try {
+      const px = jpegSize(jpeg) ?? { width, height };
+      const max = maxBitrateFor(px.width, px.height, 30);
+      rate.update(Date.now(), max, sent + 1);
+      const bitrate = rate.bitrate(max);
+      if (!encoder || encoder.width !== px.width || encoder.height !== px.height || encoder.bitrate !== bitrate) {
+        closeEncoder();
+        encoder = new JpegH264Encoder(info, px.width, px.height, bitrate);
+      }
+      const frames: EncodedFrame[] = await encoder.encode(jpeg);
+      for (const f of frames) {
+        // MSE は箱（fMP4）に絵の大きさを書くので、設定と一緒に渡す（偶数にそろえた大きさ）
+        if (f.config) {
+          outbox.push(
+            packMessage({ type: "config", width: Math.ceil(px.width / 2) * 2, height: Math.ceil(px.height / 2) * 2 }, f.config),
+          );
+        }
+        sent += 1;
+        rate.onSent(sent, Date.now());
+        outbox.push(
+          packMessage(
+            {
+              type: "frame",
+              seq: sent,
+              codec: "h264",
+              key: f.key,
+              width,
+              height,
+              url: browserSession.url,
+              title: browserSession.title,
+              sentAt: Date.now(),
+            },
+            f.data,
+          ),
+        );
+      }
+      return true;
+    } catch (e) {
+      if (signal.aborted) return true;
+      reportLog(
+        "system",
+        `[Browser] 動画にできなかったので、この配信は JPEG に切り替えます: ${e instanceof Error ? e.message : String(e)}`,
+        "warn",
+      );
+      closeEncoder();
+      encoderInfo = null;
+      return false;
+    }
+  };
+
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(packMessage({ type: "hello", sid }));
+      controller.enqueue(packMessage({ type: "hello", sid, codec: encoderInfo ? "h264" : "jpeg" }));
     },
     async pull(controller) {
       while (!signal.aborted) {
-        if (sent - s.ack >= ACK_WINDOW) {
+        const next = outbox.shift();
+        if (next) {
+          controller.enqueue(next);
+          return;
+        }
+        if (sent - s.ack >= (encoderInfo ? ACK_WINDOW_VIDEO : ACK_WINDOW)) {
           await waitAck();
           continue;
         }
@@ -150,13 +243,26 @@ browserRouter.get("/stream", (c) => {
           await new Promise((r) => setTimeout(r, 500));
           continue;
         }
-        const frame = await browserSession.nextFrame(lastFrame, 2000);
-        if (!frame || frame.seq <= lastFrame) continue;
+        const refining = encoderInfo !== null && refine > 0 && lastJpeg !== null;
+        const frame = await browserSession.nextFrame(lastFrame, refining ? REFINE_AFTER_MS : 2000);
+        if (!frame || frame.seq <= lastFrame) {
+          // 止まった。動画なら同じ絵を送り直して細部を詰める
+          if (refining && lastJpeg) {
+            refine -= 1;
+            await encodeInto(lastJpeg.jpeg, lastJpeg.width, lastJpeg.height);
+          }
+          continue;
+        }
         lastFrame = frame.seq;
+        if (encoderInfo) {
+          lastJpeg = { jpeg: frame.jpeg, width: frame.width, height: frame.height };
+          refine = REFINE_FRAMES;
+          if (await encodeInto(frame.jpeg, frame.width, frame.height)) continue;
+        }
         sent += 1;
         controller.enqueue(
           packMessage(
-            { type: "frame", seq: sent, width: frame.width, height: frame.height, url: browserSession.url, title: browserSession.title },
+            { type: "frame", seq: sent, codec: "jpeg", width: frame.width, height: frame.height, url: browserSession.url, title: browserSession.title },
             frame.jpeg,
           ),
         );
@@ -166,9 +272,13 @@ browserRouter.get("/stream", (c) => {
     },
     cancel() {
       streams.delete(sid);
+      closeEncoder();
     },
   });
-  signal.addEventListener("abort", () => streams.delete(sid));
+  signal.addEventListener("abort", () => {
+    streams.delete(sid);
+    closeEncoder();
+  });
 
   return new Response(body, {
     headers: {
@@ -184,8 +294,11 @@ browserRouter.get("/stream", (c) => {
 browserRouter.post("/stream/:sid", async (c) => {
   const s = streams.get(c.req.param("sid"));
   if (!s) return c.json({ error: "No such browser stream" }, 404);
-  const body = (await c.req.json().catch(() => ({}))) as { ack?: unknown };
-  if (typeof body.ack === "number") s.ack = Math.max(s.ack, body.ack);
+  const body = (await c.req.json().catch(() => ({}))) as { ack?: unknown; delay?: unknown };
+  if (typeof body.ack === "number") {
+    s.ack = Math.max(s.ack, body.ack);
+    s.rate?.onAck(body.ack, Date.now(), typeof body.delay === "number" ? body.delay : null);
+  }
   s.wake?.();
   return c.json({ ok: true });
 });

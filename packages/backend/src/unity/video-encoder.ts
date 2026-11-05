@@ -149,6 +149,32 @@ export function maxBitrateFor(width: number, height: number, fps = 30): number {
 }
 
 /**
+ * ffmpeg の FLV の出力から映像のタグの本体を取り出す。
+ * FLV: [9バイトの見出し][4バイト] のあと [11バイトのタグ見出し][本体][4バイト] の繰り返し
+ */
+function flvVideoReader(onVideoTag: (body: Buffer) => void): (chunk: Buffer) => void {
+  let buf: Buffer = Buffer.alloc(0);
+  let headerSkipped = false;
+  return (chunk) => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    if (!headerSkipped) {
+      if (buf.length < 13) return;
+      buf = buf.subarray(13);
+      headerSkipped = true;
+    }
+    while (buf.length >= 11) {
+      const size = buf.readUIntBE(1, 3);
+      if (buf.length < 11 + size + 4) return;
+      const type = buf[0];
+      const body = buf.subarray(11, 11 + size);
+      buf = buf.subarray(11 + size + 4);
+      // 9 = 映像。ほかはメタデータ（使わない）
+      if (type === 9 && body.length >= 5) onVideoTag(Buffer.from(body));
+    }
+  };
+}
+
+/**
  * H.264 の常駐エンコーダ（配信1本につき1つ。大きさかビットレートが変わったら作り直す）。
  * `encode` は**前の結果を待ってから**呼ぶこと（1枚入れて1枚出る前提）
  */
@@ -160,8 +186,6 @@ export class H264Encoder {
   readonly pixFmt: "rgb24" | "rgba";
   readonly fps: number;
   private proc: ChildProcessWithoutNullStreams;
-  private buf: Buffer = Buffer.alloc(0);
-  private headerSkipped = false;
   private pendingConfig: Buffer | null = null;
   private waiting: { resolve: (f: EncodedFrame) => void; reject: (e: Error) => void } | null = null;
   private failed: Error | null = null;
@@ -197,7 +221,8 @@ export class H264Encoder {
       ],
       { windowsHide: true }
     );
-    this.proc.stdout.on("data", (chunk: Buffer) => this.onData(chunk));
+    const onData = flvVideoReader((body) => this.onVideoTag(body));
+    this.proc.stdout.on("data", onData);
     this.proc.stderr.on("data", (chunk: Buffer) => {
       this.stderr = (this.stderr + chunk.toString()).slice(-2000);
     });
@@ -249,25 +274,6 @@ export class H264Encoder {
     w?.reject(this.failed);
   }
 
-  // FLV: [9バイトの見出し][4バイト] のあと [11バイトのタグ見出し][本体][4バイト] の繰り返し
-  private onData(chunk: Buffer): void {
-    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
-    if (!this.headerSkipped) {
-      if (this.buf.length < 13) return;
-      this.buf = this.buf.subarray(13);
-      this.headerSkipped = true;
-    }
-    while (this.buf.length >= 11) {
-      const size = this.buf.readUIntBE(1, 3);
-      if (this.buf.length < 11 + size + 4) return;
-      const type = this.buf[0];
-      const body = this.buf.subarray(11, 11 + size);
-      this.buf = this.buf.subarray(11 + size + 4);
-      // 9 = 映像。ほかはメタデータ（使わない）
-      if (type === 9 && body.length >= 5) this.onVideoTag(Buffer.from(body));
-    }
-  }
-
   private onVideoTag(body: Buffer): void {
     const key = body[0] >> 4 === 1;
     const packetType = body[1];
@@ -282,5 +288,148 @@ export class H264Encoder {
     const config = this.pendingConfig;
     this.pendingConfig = null;
     w?.resolve({ data: payload, key, config });
+  }
+}
+
+/** JPEG の大きさ（SOF の見出しから）。読めなければ null */
+export function jpegSize(jpeg: Buffer): { width: number; height: number } | null {
+  let i = 2;
+  while (i + 9 < jpeg.length) {
+    if (jpeg[i] !== 0xff) return null;
+    const marker = jpeg[i + 1];
+    const len = jpeg.readUInt16BE(i + 2);
+    // SOF0〜SOF15（DHT・JPG・DAC を除く）
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { height: jpeg.readUInt16BE(i + 5), width: jpeg.readUInt16BE(i + 7) };
+    }
+    i += 2 + len;
+  }
+  return null;
+}
+
+/**
+ * JPEG を入れて H.264 にする常駐エンコーダ（画面の中のブラウザ。Chromium の画面の配信は JPEG しか出せない）。
+ *
+ * ★ffmpeg の JPEG の入口（jpeg_pipe）は、次の JPEG の頭を見るまで1枚の終わりが分からず、さらに中で1枚
+ *   溜めるので、1枚入れただけでは2枚前の絵までしか出てこない（ffmpeg 8.1 で実測）。止まったページの
+ *   最後の絵が出ないままになるので、**出てくるまで同じ JPEG を足して入れる。** 足した分は同じ絵の
+ *   P フレーム（数百バイト〜数 KB）で、画質を詰める役にもなる。足す数は「入れた枚数と出てきた枚数」の
+ *   差で決め、ffmpeg の溜め方が版で変わっても合わせる
+ */
+export class JpegH264Encoder {
+  readonly width: number;
+  readonly height: number;
+  readonly bitrate: number;
+  private proc: ChildProcessWithoutNullStreams;
+  private written = 0;
+  private emitted = 0;
+  private out: EncodedFrame[] = [];
+  private pendingConfig: Buffer | null = null;
+  private wake: (() => void) | null = null;
+  private failed: Error | null = null;
+  private stderr = "";
+  private busy = false;
+
+  constructor(info: VideoEncoderInfo, width: number, height: number, bitrate: number) {
+    this.width = width;
+    this.height = height;
+    this.bitrate = bitrate;
+    this.proc = spawn(
+      info.ffmpeg,
+      [
+        "-hide_banner", "-loglevel", "error",
+        // 入口で溜めない（調べるための先読みをしない）
+        "-probesize", "32", "-analyzeduration", "0", "-fpsprobesize", "0", "-fflags", "nobuffer",
+        "-f", "jpeg_pipe", "-framerate", "30", "-i", "pipe:0",
+        // H.264（4:2:0）は幅・高さが偶数でないと作れない。右・下に1画素足す（押す位置はずれない）
+        "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-pix_fmt", "yuv420p",
+        "-c:v", info.encoder, ...encoderArgs(info.encoder),
+        "-b:v", String(bitrate), "-maxrate", String(bitrate), "-bufsize", String(Math.round(bitrate / 2)),
+        "-bf", "0", "-g", "600",
+        "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1",
+        "pipe:1",
+      ],
+      { windowsHide: true }
+    );
+    this.proc.stdout.on(
+      "data",
+      flvVideoReader((body) => {
+        const packetType = body[1];
+        const payload = body.subarray(5);
+        if (packetType === 0) {
+          this.pendingConfig = payload;
+          return;
+        }
+        if (packetType !== 1) return;
+        this.emitted += 1;
+        this.out.push({ data: payload, key: body[0] >> 4 === 1, config: this.pendingConfig });
+        this.pendingConfig = null;
+        this.wake?.();
+      })
+    );
+    this.proc.stderr.on("data", (chunk: Buffer) => {
+      this.stderr = (this.stderr + chunk.toString()).slice(-2000);
+    });
+    this.proc.on("error", (e) => this.fail(e));
+    this.proc.on("exit", (code) => this.fail(new Error(`ffmpeg exited (${code}): ${this.stderr.trim()}`)));
+    this.proc.stdin.on("error", () => undefined);
+  }
+
+  /**
+   * 1枚入れ、その絵が出てくるまでに出たもの（前に足した同じ絵の分を含む）を順に返す。
+   * 前の呼び出しを待ってから呼ぶこと
+   */
+  async encode(jpeg: Buffer, timeoutMs = 3000): Promise<EncodedFrame[]> {
+    if (this.failed) throw this.failed;
+    if (this.busy) throw new Error("JpegH264Encoder.encode called while busy");
+    this.busy = true;
+    try {
+      this.proc.stdin.write(jpeg);
+      this.written += 1;
+      const target = this.written;
+      const deadline = Date.now() + timeoutMs;
+      let padded = 0;
+      while (this.emitted < target) {
+        if (this.failed) throw this.failed;
+        if (Date.now() > deadline) throw new Error("The video encoder did not return a frame in time");
+        const before = this.emitted;
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(done, 25);
+          function done() {
+            clearTimeout(t);
+            resolve();
+          }
+          this.wake = done;
+        });
+        this.wake = null;
+        // しばらく何も出てこない＝入口に溜まっている。同じ絵を足して押し出す
+        if (this.emitted === before && this.emitted < target && padded < 6) {
+          this.proc.stdin.write(jpeg);
+          this.written += 1;
+          padded += 1;
+        }
+      }
+      const frames = this.out;
+      this.out = [];
+      return frames;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  close(): void {
+    this.failed ??= new Error("closed");
+    try {
+      this.proc.stdin.end();
+    } catch {
+      // すでに閉じている
+    }
+    this.proc.kill();
+  }
+
+  private fail(e: Error): void {
+    this.failed ??= e;
+    this.wake?.();
   }
 }
