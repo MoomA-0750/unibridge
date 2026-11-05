@@ -561,6 +561,10 @@ export function NativeWindowView({
 
   // ★Unity はプレビューの説明（PreOverlayLabel）を、縁取りのために上下左右へずらして何度も描き、最後に
   //   本体を描く。全部を同じ色で重ねると字が太く潰れた。同じ文字のものは最後の1つだけ置く
+  // プレビューの帯の地（この上にある字は、帯の部品でなくても明るい字にする。AssetBundle の行など）
+  const backdrops = elements.filter((e) => kindOf(e) === "backdrop");
+  const onBackdrop = (e: EditorWindowElement) =>
+    backdrops.some((d) => e.x >= d.x - 1 && e.y >= d.y - 1 && e.x + e.w <= d.x + d.w + 1 && e.y + e.h <= d.y + d.h + 1);
   const lastOverlay = new Map<string, number>();
   elements.forEach((e, i) => {
     if (e.style === "PreOverlayLabel" && e.text) lastOverlay.set(e.text, i);
@@ -583,7 +587,7 @@ export function NativeWindowView({
           };
           const bold = /bold/i.test(e.fontStyle) || /bold|title/i.test(e.style);
           // プレビューの帯の中の部品（PreButton・PreLabel など）は、Unity と同じく暗い地に明るい字
-          const pre = /^Pre/.test(e.style) ? ` ${styles.nativePre}` : "";
+          const pre = /^Pre/.test(e.style) || (kind === "label" && onBackdrop(e)) ? ` ${styles.nativePre}` : "";
           const align = /center/i.test(e.align) ? "center" : /right/i.test(e.align) ? "flex-end" : "flex-start";
           const key = `${i}-${e.style}`;
 

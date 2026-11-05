@@ -7461,6 +7461,8 @@
 .nativePreOverlay {
   color: #ffffff;
   font-size: 11px;
+  /* ★太字を作らせると字の間隔が乱れた（「int o t his」）。影で読ませるので太字にしない */
+  font-weight: 400 !important;
   text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 1px #000;
   white-space: pre !important;
   overflow: visible;
