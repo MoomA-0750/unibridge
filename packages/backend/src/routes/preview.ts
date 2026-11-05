@@ -1019,3 +1019,47 @@ previewRouter.post("/vertex", async (c) => {
   const g = got as { found?: boolean; world?: number[] } | null;
   return c.json({ found: g?.found === true, world: g?.world ?? [0, 0, 0] });
 });
+
+
+// ---------------------------------------------------------------------------
+// POST /api/preview/game-input { keys: string[], dx, dy, x, y, left, right, middle, scroll }
+//   → { ok, reason?, pressed }
+//
+// Play 中のゲームへのキー・マウスの入力（Game パネルから）。Unity の Input System に入れる
+// （UnibridgeTools.GameInput）。keys は今押しているキーの全部（Input System の Key の名前）。
+// Input System を使っていないプロジェクト・Play 中でないときは ok: false と理由を返す
+// ---------------------------------------------------------------------------
+const GAME_INPUT_LINE = /^\[UnibridgeGameInput\] (\{.*\})$/;
+let gameInputSeq = 0;
+
+previewRouter.post("/game-input", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const state = {
+    keys: Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === "string" && /^[A-Za-z0-9]{1,24}$/.test(k)).slice(0, 32) : [],
+    dx: num(body.dx),
+    dy: num(body.dy),
+    x: num(body.x),
+    y: num(body.y),
+    left: body.left === true,
+    right: body.right === true,
+    middle: body.middle === true,
+    scroll: num(body.scroll),
+  };
+  fs.mkdirSync(config.screenshotDir, { recursive: true });
+  const file = path.join(config.screenshotDir, `game-input-${gameInputSeq++ % 4}.json`);
+  fs.writeFileSync(file, JSON.stringify(state));
+  let got: unknown = null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.GameInput", extraArgs: ["-stateFile", file] }, (line) => {
+      lines.push(line);
+      const m = GAME_INPUT_LINE.exec(line);
+      if (m) got = JSON.parse(m[1]);
+    });
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  return c.json(got ?? { ok: false, reason: "no_answer" });
+});

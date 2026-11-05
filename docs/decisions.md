@@ -1025,3 +1025,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - ビルドと送信は SDK の BuildAndUpload に任せた。アバターのように採番・ビルド・送信を自分で並べると、ワールドの署名（worldSignature）の扱いまで写す必要があり、写し損ねると送れない。
 - SDK は新しいワールドの id で著作権の同意を確かめ、無ければ人に聞く窓を出して待つ（画面なしでは止まる）。先に id を振って、画面で本人が承諾した同意をその id で送ってから渡す。
 - ワールドのアップロードの本番（VRChat への書き込み）は、夜間・未ログインのため試していない。
+
+## 2026-11-06 Play 中の入力（Input System に入れる）
+
+- 画面なしの Unity には Game ビューも OS の入力も無い。古い Input Manager（Input.GetKey）には外から入れる口が無いので、Input System（InputSystem.QueueStateEvent）に端末の状態を入れる形にした。ワールドの ClientSim は Input System で動く。アバターのプロジェクトの多くは Input System のパッケージが無く、送れない（そう出す）。
+- ENABLE_INPUT_SYSTEM はパッケージが無くても立つことがある（plum-avatar は立っているが Unity.InputSystem の参照が無い）ので、#if では分けられない。型は名前で引いてリフレクションで使う。
+- 入れた入力は、画面なしの Unity ではコマの更新で処理されず、Keyboard が押されたことにならなかった。入れたあとに InputSystem.Update() をその場で呼ぶ。
+- 画面なしの Unity にはフォーカスが無いので、editorInputBehaviorInPlayMode（すべての入力を Game ビューへ）と backgroundBehavior（フォーカスを無視）を設定する。Input System の設定のアセットがあれば、その値が変わる（保存はしない）。

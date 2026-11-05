@@ -7284,6 +7284,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "ListDependencies":             return ListDependencies;
             case "SceneOp":                      return SceneOp;
             case "BakeOp":                       return BakeOp;
+            case "GameInput":                    return GameInput;
             case "ReadUnityConsole":             return ReadUnityConsole;
             case "EditAnimationClip":            return EditAnimationClip;
             case "EditAnimatorController":       return EditAnimatorController;

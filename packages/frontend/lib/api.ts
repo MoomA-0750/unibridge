@@ -2588,3 +2588,23 @@ export async function bakeControl(op: "cancel" | "clear", kind: "lighting" | "oc
     body: JSON.stringify({ kind, scenePath }),
   });
 }
+
+
+/** Play 中のゲームへの入力（Input System に入れる）。keys は今押しているキーの全部 */
+export async function sendGameInput(body: {
+  keys: string[];
+  dx: number;
+  dy: number;
+  x: number;
+  y: number;
+  left: boolean;
+  right: boolean;
+  middle: boolean;
+  scroll: number;
+}): Promise<{ ok: boolean; reason?: string; pressed?: string[] }> {
+  return await request<{ ok: boolean; reason?: string; pressed?: string[] }>("/api/preview/game-input", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}

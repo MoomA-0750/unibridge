@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { openPreviewStream, updatePreviewStream } from "@/lib/api";
+import { openPreviewStream, sendGameInput, updatePreviewStream } from "@/lib/api";
+import { unityKeyOf } from "@/lib/gameInput";
 import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
@@ -13,6 +14,10 @@ import styles from "../ui.module.css";
 //
 // Scene と同じストリームを「シーンのカメラで描く」指定で開く。視点は動かせない（カメラを動かすのは
 // シーンの編集。Unity の Game ビューと同じ）。見えていない間は止める。
+//
+// Play 中は「入力を送る」で、この枠のキー・マウスを Unity の Input System に送る（ClientSim で歩く・
+// 見回すなど）。押すとマウスを捕まえ（動かした量を送る）、Esc で放す。Input System を使っていない
+// プロジェクトでは送れないので、そう出す。
 // ---------------------------------------------------------------------------
 
 /** 1枚の画素数の上限（Scene のストリームと同じ考え方。大きい枠でも滑らかさを取る） */
@@ -81,6 +86,107 @@ export function GamePanel({ active = true }: { active?: boolean }) {
       // 覚えられなくても、この画面の間は効く
     }
   };
+  // ---- Play 中の入力 -------------------------------------------------------------
+  const [inputOn, setInputOn] = useState(false);
+  const [inputNote, setInputNote] = useState<string | null>(null);
+  const input = useRef({ keys: new Set<string>(), dx: 0, dy: 0, x: 0, y: 0, left: false, right: false, middle: false, scroll: 0, dirty: false });
+  useEffect(() => {
+    if (!inputOn) return;
+    let alive = true;
+    let sending = false;
+    const timer = window.setInterval(() => {
+      const st = input.current;
+      if (sending || !st.dirty) return;
+      sending = true;
+      const body = { keys: [...st.keys], dx: st.dx, dy: st.dy, x: st.x, y: st.y, left: st.left, right: st.right, middle: st.middle, scroll: st.scroll };
+      st.dx = 0;
+      st.dy = 0;
+      st.scroll = 0;
+      // 動いた量は送ったら0に戻す。押しているキーは押している間、送り続ける（離したら1回送る）
+      st.dirty = st.keys.size > 0 || st.left || st.right || st.middle;
+      sendGameInput(body)
+        .then((r) => {
+          if (!alive) return;
+          setInputNote(r.ok ? null : r.reason === "not_playing" ? t("game.input_not_playing") : r.reason === "no_input_system" ? t("game.input_no_input_system") : (r.reason ?? null));
+        })
+        .catch((e) => {
+          if (alive) setInputNote(e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => {
+          sending = false;
+        });
+    }, 50);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      // やめたら、押していたキーとボタンを離したことにする
+      const st = input.current;
+      st.keys.clear();
+      st.left = st.right = st.middle = false;
+      void sendGameInput({ keys: [], dx: 0, dy: 0, x: st.x, y: st.y, left: false, right: false, middle: false, scroll: 0 }).catch(() => {});
+      if (document.pointerLockElement) document.exitPointerLock();
+    };
+  }, [inputOn, t]);
+  const inputHandlers = inputOn
+    ? {
+        tabIndex: 0,
+        onKeyDown: (e: React.KeyboardEvent) => {
+          const k = unityKeyOf(e.code);
+          // ほかのパネルのショートカット・ブラウザの動き（Space でのスクロールなど）に渡さない
+          e.preventDefault();
+          e.stopPropagation();
+          if (k && !input.current.keys.has(k)) {
+            input.current.keys.add(k);
+            input.current.dirty = true;
+          }
+        },
+        onKeyUp: (e: React.KeyboardEvent) => {
+          const k = unityKeyOf(e.code);
+          e.preventDefault();
+          e.stopPropagation();
+          if (k) {
+            input.current.keys.delete(k);
+            input.current.dirty = true;
+          }
+        },
+        onBlur: () => {
+          input.current.keys.clear();
+          input.current.dirty = true;
+        },
+        onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+          e.currentTarget.focus();
+          if (!document.pointerLockElement) void e.currentTarget.requestPointerLock?.();
+          const st = input.current;
+          if (e.button === 0) st.left = true;
+          if (e.button === 1) st.middle = true;
+          if (e.button === 2) st.right = true;
+          st.dirty = true;
+        },
+        onPointerUp: (e: React.PointerEvent) => {
+          const st = input.current;
+          if (e.button === 0) st.left = false;
+          if (e.button === 1) st.middle = false;
+          if (e.button === 2) st.right = false;
+          st.dirty = true;
+        },
+        onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+          const st = input.current;
+          const r = e.currentTarget.getBoundingClientRect();
+          st.dx += e.movementX;
+          // Unity の画面の座標は下が 0（上へ動かすと正）
+          st.dy -= e.movementY;
+          st.x = e.clientX - r.left;
+          st.y = r.height - (e.clientY - r.top);
+          st.dirty = true;
+        },
+        onWheel: (e: React.WheelEvent) => {
+          input.current.scroll += -e.deltaY;
+          input.current.dirty = true;
+        },
+        onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+      }
+    : {};
+
   /** 今の解像度と fps（Unity の Game ビューの Stats の代わり。下に出す） */
   const [stats, setStats] = useState<{ width: number; height: number; fps: number } | null>(null);
 
@@ -164,6 +270,11 @@ export function GamePanel({ active = true }: { active?: boolean }) {
             </option>
           ))}
         </select>
+        <label className={styles.toggleLabel} title={t("game.input_hint")}>
+          <input type="checkbox" checked={inputOn} onChange={(e) => setInputOn(e.target.checked)} />
+          {t("game.input")}
+        </label>
+        {inputOn && inputNote && <span className={styles.muted}>{inputNote}</span>}
         {stats && (
           <span className={styles.muted}>
             {t("game.stats", { width: stats.width, height: stats.height, fps: stats.fps })}
@@ -171,7 +282,7 @@ export function GamePanel({ active = true }: { active?: boolean }) {
         )}
       </div>
       <div className={styles.previewStage}>
-        <div ref={viewRef} className={styles.gameViewport}>
+        <div ref={viewRef} className={`${styles.gameViewport}${inputOn ? ` ${styles.gameInputOn}` : ""}`} {...inputHandlers}>
           {video ? (
             // 動画は受け取り口にそのまま描かれる。ここはその置き場
             <div
