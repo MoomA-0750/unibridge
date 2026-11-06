@@ -102,30 +102,6 @@ public static partial class UnibridgeTools
         return unfocused;
     }
 
-    /// <summary>
-    /// ★窓ありの Unity（GUI モード）では、ゲームの UI を押す光線は本物の Game ビューの大きさ（Screen）で引かれる。
-    ///   流している絵（パネルの大きさで描き直す）と縦横比が違うと、真ん中から離れた所ほど押す位置がずれた
-    ///   （ClientSim のメニューで「Close Menu」を押すと隣の「Respawn」が押された。2026-11-06、tofu）。
-    ///   Game ビューの縦横比をパネルに合わせる。画面なしの Unity には Game ビューが無いので何もしない
-    /// </summary>
-    private static void MatchGameViewAspect(float vw, float vh)
-    {
-        if (Application.isBatchMode || vw <= 0 || vh <= 0 || Screen.width <= 0 || Screen.height <= 0) return;
-        float want = vw / vh;
-        if (Mathf.Abs((float)Screen.width / Screen.height - want) < 0.01f * want) return;
-        Type gameViewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView");
-        if (gameViewType == null) return;
-        foreach (UnityEngine.Object o in Resources.FindObjectsOfTypeAll(gameViewType))
-        {
-            if (!(o is EditorWindow w)) continue;
-            Rect r = w.position;
-            // 窓の高さには上の帯が入るので、絵の部分（Screen の高さ）との差を足す
-            float bar = Mathf.Max(0f, r.height - Screen.height / EditorGUIUtility.pixelsPerPoint);
-            w.position = new Rect(r.x, r.y, r.width, r.width / want + bar);
-            w.Repaint();
-        }
-    }
-
     public static void GameInput()
     {
         var result = new GameInputResult();
@@ -142,7 +118,6 @@ public static partial class UnibridgeTools
             else if (inputSystem == null || keyboardType == null || kbState == null || keyEnum == null) result.reason = "no_input_system";
             else
             {
-                MatchGameViewAspect(st.vw, st.vh);
                 ApplyGameInputSettings(inputSystem);
                 result.eventSystemUnfocused = FocusEventSystems();
                 MethodInfo addDevice = inputSystem.GetMethods(BindingFlags.Static | BindingFlags.Public)
@@ -193,10 +168,17 @@ public static partial class UnibridgeTools
                     }
                     // ★Game の絵はカメラを絵の大きさで描き直しているが、UI のボタンの当たり判定は Unity の画面
                     //   （Screen）の大きさで決まる。パネルの画素のままだと、ClientSim の Accept などを押せなかった
+                    // ★流している絵と Unity の画面の縦横比が違うと、真ん中から離れた所ほど押す位置がずれた（窓ありの
+                    //   Unity で、ClientSim のメニューの「Close Menu」を押すと隣の「Respawn」が押された。2026-11-06、tofu）。
+                    //   カメラの縦の画角はどちらも同じなので、横は真ん中からの距離を縦横比の比で直すと、同じ方向を指す。
+                    //   VRChat のワールドの UI は空間に置く形（World Space）だけなので、これで当たる
                     float px = st.x, py = st.y;
-                    if (st.vw > 0 && st.vh > 0)
+                    if (st.vw > 0 && st.vh > 0 && Screen.width > 0 && Screen.height > 0)
                     {
-                        px = st.x / st.vw * Screen.width;
+                        float streamAspect = st.vw / st.vh;
+                        float screenAspect = (float)Screen.width / Screen.height;
+                        float u = 0.5f + (st.x / st.vw - 0.5f) * streamAspect / screenAspect;
+                        px = u * Screen.width;
                         py = st.y / st.vh * Screen.height;
                     }
                     SetField("position", new Vector2(px, py));
