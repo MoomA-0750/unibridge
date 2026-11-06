@@ -1073,6 +1073,11 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - tofu の ub-world-test でワールドの新規アップロードを試すと、窓ありの Unity が起動の途中で止まり、時間切れまで進まなかった。見えないデスクトップの窓を数えると、Input System の「native platform backends ... を有効にして再起動しますか」（Yes/No）が出ていた。プロジェクトに Input System のパッケージがあり、Player Settings の入力が古いままのときに Unity が出す。
 - 起動役（windows-hidden-desktop.ps1）が2秒ごとにそのデスクトップの確認の窓を見て、この窓だけに「No」と答える。Yes は ProjectSettings を書き換えて Unity を再起動するので、包みの外で Unity が起き直してしまう。アップロードとビルドには、ネイティブの入力の有無は関係しない。
 - ほかの確認の窓には答えない。何の窓か分からないまま押すと、本人の意図しない変更になりうる。
-- tofu で GUI モードの常駐が起動しなかった件も、同じプロジェクトなのでこの窓だった見込みが高い（まだ確かめていない）。
 - Linux（Xvfb）は答える仕組みが無い。手元の GUI モードの起動が止まったのも同じ窓の見込みがある。
 - 窓を外したあと、SDK の検査で "World validation failed" で落ちたが、結果に何の問題かが入っていなかった。SDK の ValidationException とパネルに残った問題から validationIssues を返す。ワールドの Auto Fix は無いので、直せる印は付けない。
+
+## 2026-11-06 Windows の GUI モードの常駐が起動しなかった
+
+- 起動役（PowerShell）を Node から切り離して（detached）起動していた。切り離した子にはコンソールが無く、PowerShell は1行目も動かずに 0 で終わる（tofu で、ファイルに1行書くだけの台本でも何も書かれなかった）。Unity が起動しないので、ログも残らず「起動の途中で終わった」になっていた。Input System の窓は別の原因（アップロードで見つけた）。
+- 常駐は、backend が起動し直しても止まらないように切り離していた。起動役を切り離さずに起動し、起動役が Unity を自分のジョブに入れないようにした（UNIBRIDGE_HIDDEN_RESIDENT=1）。Node のジョブは子の子を持たないので、backend と一緒に起動役が止まっても Unity は残る。tofu で backend を起動し直し、同じ pid の常駐を引き継いだことを確かめた。
+- 起動役が止まると、その Unity が出す Input System の窓にはもう答えない。窓が出るのは起動の途中だけなので、問題にならない。

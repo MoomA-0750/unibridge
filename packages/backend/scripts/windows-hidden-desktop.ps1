@@ -8,7 +8,9 @@
 #   （NDMF Console など）が本人の画面に出ていた。別のデスクトップに作った窓は、そのデスクトップに
 #   切り替えない限りどこにも映らない。子のプロセス（シェーダーのコンパイラ等）も同じデスクトップに入る。
 # - 標準入出力はこのスクリプトのものをそのまま渡す（backend は今までどおり読める）
-# - このスクリプトが止められたら Unity も止まる（ジョブオブジェクトの KILL_ON_JOB_CLOSE）
+# - このスクリプトが止められたら Unity も止まる（ジョブオブジェクトの KILL_ON_JOB_CLOSE）。常駐は除く（UNIBRIDGE_HIDDEN_RESIDENT=1）
+# - ★Node から切り離して（detached）起動すると、コンソールの無い PowerShell は1行目も動かずに 0 で終わる。
+#   常駐も切り離さずに起動する（GUI モードの常駐が「起動の途中で終わった」になっていた）
 # - 終了コードは Unity のものを返す
 
 # ★param() で受けない。受けると "-batchmode" のような Unity の引数を PowerShell が自分の引数として読もうとする
@@ -141,12 +143,17 @@ public static class UnibridgeHiddenDesktop {
         IntPtr.Zero, null, ref si, out pi))
       throw new Exception("CreateProcess failed: " + Marshal.GetLastWin32Error());
 
-    // このスクリプトが止められたら、Unity とその子も一緒に止める
-    IntPtr job = CreateJobObject(IntPtr.Zero, null);
-    var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)));
-    AssignProcessToJobObject(job, pi.hProcess);
+    // このスクリプトが止められたら、Unity とその子も一緒に止める。
+    // ★常駐（UNIBRIDGE_HIDDEN_RESIDENT=1）は止めない。backend が起動し直しても常駐の Unity は引き継ぐので、
+    //   このスクリプトが backend と一緒に止まっても Unity は残す（Node のジョブは子の子を持たない）
+    IntPtr job = IntPtr.Zero;
+    if (Environment.GetEnvironmentVariable("UNIBRIDGE_HIDDEN_RESIDENT") != "1") {
+      job = CreateJobObject(IntPtr.Zero, null);
+      var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+      info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+      SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)));
+      AssignProcessToJobObject(job, pi.hProcess);
+    }
     ResumeThread(pi.hThread);
 
     // 終わるまで待ちながら、見えないデスクトップに出た既知の確認の窓に答える

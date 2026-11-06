@@ -1025,6 +1025,11 @@ async function launch(
     : // Windows の窓ありは見えないデスクトップで起動する（`windows-hidden.ts`。主窓を隠すだけでは
       // ツールの窓・浮かせた窓・進捗の窓が本人の画面に出ていた）
       (gui ? wrapForHiddenDesktop(config.unityEditorPath, args) : null) ?? [config.unityEditorPath, args];
+  // ★見えないデスクトップの起動役（PowerShell）は、切り離すとコンソールが無く、1行目も動かずに 0 で終わる。
+  //   GUI モードの常駐が毎回「起動の途中で終わった」になり、Unity のログも残らなかった（2026-11-06、tofu）。
+  //   起動役は切り離さずに起動し、Unity を道連れにしないよう起動役に伝える（UNIBRIDGE_HIDDEN_RESIDENT）。
+  //   Node のジョブは子の子（Unity）を持たないので、backend が起動し直しても Unity は残る
+  const viaWrapper = !isLinux && cmd !== config.unityEditorPath;
 
   onLog?.(`[UnityDaemon] 起動します: ${cmd} ${cmdArgs.join(" ")}`);
   reportLog("unity", `[UnityDaemon] 起動します (port=${port}, project=${projectPath})`);
@@ -1033,7 +1038,11 @@ async function launch(
     // 標準出力はUnityが -logFile に書くのでほぼ空。パイプを持たない方が
     // backendの終了を妨げない
     stdio: "ignore",
-    env: { ...process.env, UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir },
+    env: {
+      ...process.env,
+      UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir,
+      ...(viaWrapper ? { UNIBRIDGE_HIDDEN_RESIDENT: "1" } : {}),
+    },
     // backendの終了時に道連れにしない（次回起動時に引き継ぐ）。
     // - Linuxでは xvfb-run 経由でUnityが孫になるため、プロセスグループを作ってまとめて落とせるようにする
     // - ★Windows では Node（libuv）が子をジョブオブジェクトに入れ、親が終わると子も終わらせる。
@@ -1042,7 +1051,7 @@ async function launch(
     //   Unity は窓のプログラムなので、切り離しても黒い窓は出ない（windowsHide も付けている）
     // 取り込み・アップロードで別に起動する Unity（process.ts）は切り離さない。生き残ると
     // プロジェクトの錠を握ったまま、次に起動する Unity とぶつかるため（止まった仕事は失敗として知らせる）
-    detached: true,
+    detached: !viaWrapper,
     // Windows の窓ありモードで、Unity の窓を本人の画面に出さない（Linux の Xvfb の代わり）。
     // 出すと起動のたびに一番手前に来てフォーカスを取っていた
     windowsHide: true,
