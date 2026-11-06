@@ -185,11 +185,16 @@ public static partial class UnibridgeTools
                     Queue(Current(keyboardType), kbState, kb);
                     if (ms != null) Queue(Current(mouseType), mouseState, ms);
                 }
-                // 入れた入力をその場で処理させる（画面なしの Unity では、Play 中のコマの更新で処理されない）
+                // 入れた入力をその場で処理させる（画面なしの Unity では、Play 中のコマの更新で処理されない）。
+                // ★窓ありの Unity（GUI モード）ではコマの更新が回っているので、その場では処理させない。処理させると
+                //   マウスの動いた量（delta）がここで使われ、次のコマの頭で 0 に戻って、ClientSim の見回しに届かなかった
                 QueueAll();
-                MethodInfo update = inputSystem.GetMethod("Update", BindingFlags.Static | BindingFlags.Public, null, Type.EmptyTypes, null);
-                try { update?.Invoke(null, null); }
-                catch (Exception e) { Debug.LogWarning($"[UnibridgeTools] InputSystem.Update: {e.InnerException?.Message ?? e.Message}"); }
+                if (Application.isBatchMode)
+                {
+                    MethodInfo update = inputSystem.GetMethod("Update", BindingFlags.Static | BindingFlags.Public, null, Type.EmptyTypes, null);
+                    try { update?.Invoke(null, null); }
+                    catch (Exception e) { Debug.LogWarning($"[UnibridgeTools] InputSystem.Update: {e.InnerException?.Message ?? e.Message}"); }
+                }
                 result.ok = true;
                 result.pressed = known.ToArray();
                 result.screenWidth = Screen.width;
