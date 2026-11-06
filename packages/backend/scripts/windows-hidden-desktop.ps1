@@ -109,7 +109,8 @@ public static class UnibridgeHiddenDesktop {
       }, IntPtr.Zero);
       if (inputBackends && no != IntPtr.Zero) {
         SendMessage(no, BM_CLICK, IntPtr.Zero, null);
-        Console.Error.WriteLine("[unibridge] Input System の確認（native backends を有効にして再起動するか）に No と答えました");
+        // 標準エラーは OEM のコードページで読まれ、日本語が化けたので英語で書く
+        Console.Error.WriteLine("[unibridge] Answered No to the Input System dialog (enable native backends and restart)");
       }
       return true;
     }, IntPtr.Zero);
