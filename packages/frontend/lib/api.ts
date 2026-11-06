@@ -2639,6 +2639,9 @@ export async function sendGameInput(body: {
   dy: number;
   x: number;
   y: number;
+  /** x・y を測ったパネルの大きさ（Unity 側で画面の大きさに直す） */
+  vw?: number;
+  vh?: number;
   left: boolean;
   right: boolean;
   middle: boolean;

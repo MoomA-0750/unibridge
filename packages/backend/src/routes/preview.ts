@@ -1041,6 +1041,9 @@ previewRouter.post("/game-input", async (c) => {
     dy: num(body.dy),
     x: num(body.x),
     y: num(body.y),
+    // 押した位置を測ったパネルの大きさ。Unity 側で画面（Screen）の大きさに直す
+    vw: num(body.vw),
+    vh: num(body.vh),
     left: body.left === true,
     right: body.right === true,
     middle: body.middle === true,

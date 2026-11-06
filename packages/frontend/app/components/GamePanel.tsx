@@ -89,7 +89,7 @@ export function GamePanel({ active = true }: { active?: boolean }) {
   // ---- Play 中の入力 -------------------------------------------------------------
   const [inputOn, setInputOn] = useState(false);
   const [inputNote, setInputNote] = useState<string | null>(null);
-  const input = useRef({ keys: new Set<string>(), dx: 0, dy: 0, x: 0, y: 0, left: false, right: false, middle: false, scroll: 0, dirty: false });
+  const input = useRef({ keys: new Set<string>(), dx: 0, dy: 0, x: 0, y: 0, vw: 0, vh: 0, left: false, right: false, middle: false, scroll: 0, dirty: false });
   useEffect(() => {
     if (!inputOn) return;
     let alive = true;
@@ -98,7 +98,7 @@ export function GamePanel({ active = true }: { active?: boolean }) {
       const st = input.current;
       if (sending || !st.dirty) return;
       sending = true;
-      const body = { keys: [...st.keys], dx: st.dx, dy: st.dy, x: st.x, y: st.y, left: st.left, right: st.right, middle: st.middle, scroll: st.scroll };
+      const body = { keys: [...st.keys], dx: st.dx, dy: st.dy, x: st.x, y: st.y, vw: st.vw, vh: st.vh, left: st.left, right: st.right, middle: st.middle, scroll: st.scroll };
       st.dx = 0;
       st.dy = 0;
       st.scroll = 0;
@@ -157,6 +157,14 @@ export function GamePanel({ active = true }: { active?: boolean }) {
           e.currentTarget.focus();
           if (!document.pointerLockElement) void e.currentTarget.requestPointerLock?.();
           const st = input.current;
+          // 押した場所（UI のボタンを押すため。動かさずに押したときも）
+          if (!document.pointerLockElement) {
+            const r = e.currentTarget.getBoundingClientRect();
+            st.x = e.clientX - r.left;
+            st.y = r.height - (e.clientY - r.top);
+            st.vw = r.width;
+            st.vh = r.height;
+          }
           if (e.button === 0) st.left = true;
           if (e.button === 1) st.middle = true;
           if (e.button === 2) st.right = true;
@@ -177,6 +185,8 @@ export function GamePanel({ active = true }: { active?: boolean }) {
           st.dy -= e.movementY;
           st.x = e.clientX - r.left;
           st.y = r.height - (e.clientY - r.top);
+          st.vw = r.width;
+          st.vh = r.height;
           st.dirty = true;
         },
         onWheel: (e: React.WheelEvent) => {

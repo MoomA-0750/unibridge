@@ -30,6 +30,9 @@ public static partial class UnibridgeTools
         public float dy;
         public float x;
         public float y;
+        /// <summary>x・y を測ったパネルの大きさ（0 なら直さない）</summary>
+        public float vw;
+        public float vh;
         public bool left;
         public bool right;
         public bool middle;
@@ -44,6 +47,15 @@ public static partial class UnibridgeTools
         public string[] pressed = new string[0];
         /// <summary>Input System が今押していると見ているキー（入れた入力は次のコマで読まれるので、前の回までの分）</summary>
         public string[] actual = new string[0];
+        /// <summary>Unity の画面（Screen）の大きさ。押す位置はこの大きさに直して入れる</summary>
+        public int screenWidth;
+        public int screenHeight;
+        /// <summary>確かめ用: 今のコマの番号（Play 中に進んでいるか）と、Input System が見ているマウス</summary>
+        public int frame;
+        public Vector2 mouse;
+        public bool mouseLeft;
+        /// <summary>確かめ用: 入れる前に EventSystem がフォーカス無しの扱いだったか</summary>
+        public bool eventSystemUnfocused;
     }
 
     private static Type InputType(string name) =>
@@ -71,6 +83,25 @@ public static partial class UnibridgeTools
         gameInputSettingsApplied = true;
     }
 
+    /// <summary>
+    /// ★uGUI の EventSystem は、アプリにフォーカスが無いと押したことを捨てる（StandaloneInputModule の
+    ///   ShouldIgnoreEventsOnNoFocus）。画面なしの Unity にはフォーカスが無いので、ClientSim の Accept などの
+    ///   UI を押せなかった。入力を入れるたびに、フォーカスありの扱いに戻す。戻り値は、戻す前に無しだったか
+    /// </summary>
+    private static bool FocusEventSystems()
+    {
+        Type es = Type.GetType("UnityEngine.EventSystems.EventSystem, UnityEngine.UI", false);
+        FieldInfo hasFocus = es?.GetField("m_HasFocus", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (hasFocus == null) return false;
+        bool unfocused = false;
+        foreach (UnityEngine.Object o in UnityEngine.Object.FindObjectsByType(es, FindObjectsSortMode.None))
+        {
+            if (hasFocus.GetValue(o) is bool f && !f) unfocused = true;
+            hasFocus.SetValue(o, true);
+        }
+        return unfocused;
+    }
+
     public static void GameInput()
     {
         var result = new GameInputResult();
@@ -88,6 +119,7 @@ public static partial class UnibridgeTools
             else
             {
                 ApplyGameInputSettings(inputSystem);
+                result.eventSystemUnfocused = FocusEventSystems();
                 MethodInfo addDevice = inputSystem.GetMethods(BindingFlags.Static | BindingFlags.Public)
                     .First(m => m.Name == "AddDevice" && m.IsGenericMethodDefinition && m.GetParameters().Length == 1);
                 object Current(Type device)
@@ -123,30 +155,54 @@ public static partial class UnibridgeTools
                 for (int i = 0; i < keys.Count; i++) keyArray.SetValue(keys[i], i);
                 ConstructorInfo kbCtor = kbState.GetConstructors().FirstOrDefault(c => c.GetParameters().Length == 1 && c.GetParameters()[0].ParameterType.IsArray);
                 object kb = kbCtor != null ? kbCtor.Invoke(new object[] { keyArray }) : Activator.CreateInstance(kbState);
-                Queue(Current(keyboardType), kbState, kb);
 
                 // マウス: 動いた量・位置・ボタン・ホイール
+                object ms = null;
                 if (mouseType != null && mouseState != null)
                 {
-                    object ms = Activator.CreateInstance(mouseState);
+                    ms = Activator.CreateInstance(mouseState);
                     void SetField(string name, object value)
                     {
                         FieldInfo f = mouseState.GetField(name);
                         if (f != null) f.SetValue(ms, value);
                     }
-                    SetField("position", new Vector2(st.x, st.y));
+                    // ★Game の絵はカメラを絵の大きさで描き直しているが、UI のボタンの当たり判定は Unity の画面
+                    //   （Screen）の大きさで決まる。パネルの画素のままだと、ClientSim の Accept などを押せなかった
+                    float px = st.x, py = st.y;
+                    if (st.vw > 0 && st.vh > 0)
+                    {
+                        px = st.x / st.vw * Screen.width;
+                        py = st.y / st.vh * Screen.height;
+                    }
+                    SetField("position", new Vector2(px, py));
                     SetField("delta", new Vector2(st.dx, st.dy));
                     SetField("scroll", new Vector2(0f, st.scroll));
                     ushort buttons = (ushort)((st.left ? 1 : 0) | (st.right ? 2 : 0) | (st.middle ? 4 : 0));
                     SetField("buttons", buttons);
-                    Queue(Current(mouseType), mouseState, ms);
                 }
-                // ★画面なしの Unity では、入れた入力がコマの更新で処理されないことがある。その場で処理させる
+                void QueueAll()
+                {
+                    Queue(Current(keyboardType), kbState, kb);
+                    if (ms != null) Queue(Current(mouseType), mouseState, ms);
+                }
+                // 入れた入力をその場で処理させる（画面なしの Unity では、Play 中のコマの更新で処理されない）
+                QueueAll();
                 MethodInfo update = inputSystem.GetMethod("Update", BindingFlags.Static | BindingFlags.Public, null, Type.EmptyTypes, null);
                 try { update?.Invoke(null, null); }
                 catch (Exception e) { Debug.LogWarning($"[UnibridgeTools] InputSystem.Update: {e.InnerException?.Message ?? e.Message}"); }
                 result.ok = true;
                 result.pressed = known.ToArray();
+                result.screenWidth = Screen.width;
+                result.screenHeight = Screen.height;
+                result.frame = Time.frameCount;
+                object mcur = mouseType?.GetProperty("current", BindingFlags.Static | BindingFlags.Public)?.GetValue(null);
+                if (mcur != null)
+                {
+                    object pos = mcur.GetType().GetProperty("position")?.GetValue(mcur);
+                    if (pos?.GetType().GetMethod("ReadValue", Type.EmptyTypes)?.Invoke(pos, null) is Vector2 v) result.mouse = v;
+                    object lb = mcur.GetType().GetProperty("leftButton")?.GetValue(mcur);
+                    result.mouseLeft = lb?.GetType().GetProperty("isPressed")?.GetValue(lb) is bool b2 && b2;
+                }
                 // 今押していると見ているキー（確かめ用）
                 object cur = keyboardType.GetProperty("current", BindingFlags.Static | BindingFlags.Public)?.GetValue(null);
                 if (cur != null && cur.GetType().GetProperty("allKeys")?.GetValue(cur) is System.Collections.IEnumerable all)

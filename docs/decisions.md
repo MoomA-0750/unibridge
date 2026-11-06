@@ -1050,3 +1050,13 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - Chromium の画面の配信（Page.startScreencast）は JPEG か PNG しか出さない。JPEG を ffmpeg に入れて H.264 にする。Node で JPEG を画素に戻す部品（sharp・jpeg-js）は入れず、ffmpeg に任せた。
 - ffmpeg の JPEG の入口（jpeg_pipe・image2pipe・mjpeg）は、次の JPEG の頭を見るまで1枚の終わりが分からず、さらに中で1枚溜めるので、1枚入れても2枚前の絵までしか出てこない（ffmpeg 8.1、-threads 1・nobuffer でも同じ）。止まったページの最後の絵が出なくなるので、出てくるまで同じ JPEG を足して入れる。足した分は同じ絵の P フレームで、数百バイト〜数 KB。足す数は入れた枚数と出てきた枚数の差で決めるので、ffmpeg の版で溜め方が変わっても合う。
 - 1回の絵の変化で2〜3件送るので、受け取り待ちの上限は JPEG（2件）より多い8件にした。
+
+## 2026-11-06 Play 中の入力を ClientSim で確かめた
+
+- 手元の画面なしの Unity で、VRChat のワールドの見本のシーン（UdonExampleScene）を Play し、Game パネルからの入力を試した。結果:
+  - 最初に ClientSim の同意の窓（Accept）が出る。押す位置は、パネルの画素のままでは Unity の画面（Screen、画面なしでは 640×480）とずれるので、比率で直すようにした。Accept の画面上の位置（320, 122）と入れた位置は合ったが、押せなかった。
+  - uGUI の EventSystem はフォーカスが無いと押したことを捨てる（StandaloneInputModule）。画面なしの Unity は常にフォーカスが無いので、入れるたびにフォーカスありの扱いにするようにした。それでも ClientSim は、自分の物理のレイが UI の当たり（VRC_UiShape のコライダー）に当たったときだけ押せる作りで、そのレイが当たっていなかった（uiShapeHit=False）。
+  - 同意済みの印（SessionState）を立てて窓を飛ばし、W を押したが、プレイヤーは動かなかった。Keyboard の W は押したことになるが、移動の InputAction の値は 0 のままだった。
+  - Input System はゲーム側（Dynamic）とエディタ側（Editor）で状態の置き場が別。アプリにフォーカスが無いと既定の更新はエディタ側になる。ゲーム側の更新を内部の InputManager.Update(Dynamic) で回す、両方に入れる、も試したが、移動の値は 0 のまま（両方に入れると Keyboard の押した状態も消えた）。画面なしの Unity では、Play 中のコマで Input System の更新そのものが回っていない。
+- 入れ方の工夫では越えられないと判断し、元の形（InputSystem.Update() で処理させる）に戻した。押す位置の直しと、EventSystem のフォーカスの直しは残した（ClientSim 以外の uGUI には効く見込み）。
+- 窓ありの常駐（GUI モード）なら Input System の更新が回る見込み。手元（Linux）では GUI モードは仮の画面（xvfb）の中で起動が止まって試せなかった。tofu（Windows）で試すには、本人の開いているプロジェクトを切り替える必要がある。
