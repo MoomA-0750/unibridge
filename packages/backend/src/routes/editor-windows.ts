@@ -185,6 +185,33 @@ editorWindowsRouter.post("/open", async (c) => {
 });
 
 /**
+ * Inspector のプレビュー（下の帯）を別の窓にする（本家の「Convert to Floating Window」）。
+ * 作った PreviewWindow を返す。もう出してあれば、それを返す（2枚にしない）
+ */
+editorWindowsRouter.post("/:id/detach-preview", async (c) => {
+  const lines: string[] = [];
+  try {
+    requireWindowsUsable();
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id)) return c.json(apiError("editor_window_type_required"), 400);
+    let opened: string | null = null;
+    await runUnityJob(
+      { executeMethod: "UnibridgeTools.DetachInspectorPreview", extraArgs: ["-windowId", String(id), "-width", "480", "-height", "420"] },
+      (l) => {
+        lines.push(l);
+        const m = WINDOW_LINE.exec(l);
+        if (m) opened = m[1];
+      }
+    );
+    if (!opened) return c.json({ ...apiError("editor_window_no_result"), logs: lines.slice(-10) }, 500);
+    return c.json(JSON.parse(opened));
+  } catch (e) {
+    const f = failure(e, lines);
+    return c.json(f.body, f.status);
+  }
+});
+
+/**
  * 窓に対象を差して固定する（L3-a2 の実装。F29）。
  *
  * **これが無いとインスペクタは空のまま**。インスペクタは `Selection` を見るが、

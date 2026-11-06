@@ -1810,6 +1810,8 @@ export const ja = {
   "editor_windows.view_image": "画像で表示",
   "editor_windows.scroll_up": "上へ転がす",
   "editor_windows.scroll_down": "下へ転がす",
+  "editor_windows.preview_detach": "別のタブに出す",
+  "editor_windows.preview_title": "プレビュー",
   "editor_windows.open_note":
     "同じ型を2回開くと窓が2枚できます（Unity側に重複をまとめる仕組みがありません）",
   // ★GUIは「ツールが勝手に動く環境」（F28-8）。**ツール名は出さない**（1つだけの話ではない）

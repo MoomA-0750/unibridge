@@ -9,6 +9,8 @@ import type { LayoutScope } from "@/lib/types";
 export type UnityWindowOpenOptions = {
   /** 浮いた窓として開く（ダイアログ）。中身の大きさ（Unity の窓の大きさ）を渡す */
   floating?: { width: number; height: number };
+  /** 開いても前に出さない（今見ているタブを替えない）。もう開いていれば何もしない */
+  background?: boolean;
 };
 
 // ---------------------------------------------------------------------------

@@ -1755,6 +1755,8 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.view_image": "Show as image",
   "editor_windows.scroll_up": "Scroll up",
   "editor_windows.scroll_down": "Scroll down",
+  "editor_windows.preview_detach": "Convert to Floating Window",
+  "editor_windows.preview_title": "Preview",
   "editor_windows.open_note":
     "Opening the same type twice gives you two windows (Unity does not de-duplicate them here)",
   // GUI is "an environment where the tools act on their own" (F28-8). No tool names here.

@@ -420,6 +420,56 @@ export type LiveDragHandler = (events: EditorWindowInputEvent[], undoMergeKey: s
  */
 export const UNITY_ZOOM = 1.25;
 
+/**
+ * プレビューの帯の見出し（地）。右クリック・指の長押しでメニューを出す（本家の「Convert to Floating Window」）。
+ * 上に重なるボタンはそれぞれが受けるので、空いた所だけがこれに当たる
+ */
+function PreviewToolbarBackdrop({
+  className,
+  style,
+  onMenu,
+}: {
+  className: string;
+  style: React.CSSProperties;
+  onMenu: (x: number, y: number) => void;
+}) {
+  const pressRef = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const cancel = () => {
+    if (pressRef.current) window.clearTimeout(pressRef.current.timer);
+    pressRef.current = null;
+  };
+  return (
+    <span
+      aria-hidden
+      className={className}
+      style={{ ...style, pointerEvents: "auto" }}
+      onContextMenu={(ev) => {
+        ev.preventDefault();
+        onMenu(ev.clientX, ev.clientY);
+      }}
+      onPointerDown={(ev) => {
+        if (ev.pointerType === "mouse") return;
+        cancel();
+        const { clientX: x, clientY: y } = ev;
+        pressRef.current = {
+          x,
+          y,
+          timer: window.setTimeout(() => {
+            pressRef.current = null;
+            onMenu(x, y);
+          }, 500),
+        };
+      }}
+      onPointerMove={(ev) => {
+        const p = pressRef.current;
+        if (p && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 8) cancel();
+      }}
+      onPointerUp={cancel}
+      onPointerCancel={cancel}
+    />
+  );
+}
+
 export function NativeWindowView({
   shot,
   elements,
@@ -429,6 +479,7 @@ export function NativeWindowView({
   clipTop = 0,
   layoutWidth,
   ownBodies,
+  onPreviewMenu,
 }: {
   shot: EditorWindowShot;
   elements: EditorWindowElement[];
@@ -452,6 +503,11 @@ export function NativeWindowView({
    * 少なければ対応が取れないので差し替えない（多い分はマテリアルの見出し）。畳んであるコンポーネントは中身が無いので出さない
    */
   ownBodies?: { count: number; items: { index: number; render: (band: UnityBand) => React.ReactNode }[] };
+  /**
+   * プレビューの帯の見出しを右クリック（指は長押し）したとき（画面の座標）。本家と同じく
+   * 「別のタブに出す」のメニューを出すのに使う。無ければ見出しは押せない
+   */
+  onPreviewMenu?: (x: number, y: number) => void;
 }) {
   const t = useT();
   const meta = shot.meta;
@@ -562,7 +618,11 @@ export function NativeWindowView({
   // ★Unity はプレビューの説明（PreOverlayLabel）を、縁取りのために上下左右へずらして何度も描き、最後に
   //   本体を描く。全部を同じ色で重ねると字が太く潰れた。同じ文字のものは最後の1つだけ置く
   // プレビューの帯の地（この上にある字は、帯の部品でなくても明るい字にする。AssetBundle の行など）
-  const backdrops = elements.filter((e) => kindOf(e) === "backdrop");
+  // ★プレビューを別の窓にしたもの（PreviewWindow）は、上の帯が明るい地の Toolbar で、その上の RGB などの絵は
+  //   暗い地向けの明るい絵なので読めなかった。プレビューの窓では、この帯も Inspector の帯と同じ暗い地で描く
+  const previewWindow = elements.some((e) => e.style === "PreBackground");
+  const isPreviewToolbar = (e: EditorWindowElement) => previewWindow && e.style === "Toolbar" && !e.text;
+  const backdrops = elements.filter((e) => kindOf(e) === "backdrop" || isPreviewToolbar(e));
   const onBackdrop = (e: EditorWindowElement) =>
     backdrops.some((d) => e.x >= d.x - 1 && e.y >= d.y - 1 && e.x + e.w <= d.x + d.w + 1 && e.y + e.h <= d.y + d.h + 1);
   const lastOverlay = new Map<string, number>();
@@ -571,7 +631,7 @@ export function NativeWindowView({
   });
   const renderElements = (a: number, b: number) =>
     elements.map((e, i) => {
-          const kind = kindOf(e);
+          const kind = isPreviewToolbar(e) ? "backdrop" : kindOf(e);
           if (!kind) return null;
           if (e.style === "PreOverlayLabel" && lastOverlay.get(e.text) !== i) return null;
           // 帯の外の部品は置かない（見えない欄にフォーカスが入ると、そこへ送られて表示がずれる）
@@ -587,19 +647,29 @@ export function NativeWindowView({
           };
           const bold = /bold/i.test(e.fontStyle) || /bold|title/i.test(e.style);
           // プレビューの帯の中の部品（PreButton・PreLabel など）は、Unity と同じく暗い地に明るい字
-          const pre = /^Pre/.test(e.style) || (kind === "label" && onBackdrop(e)) ? ` ${styles.nativePre}` : "";
+          const pre =
+            /^Pre/.test(e.style) || ((kind === "label" || kind === "button") && onBackdrop(e)) ? ` ${styles.nativePre}` : "";
           const align = /center/i.test(e.align) ? "center" : /right/i.test(e.align) ? "flex-end" : "flex-start";
           const key = `${i}-${e.style}`;
 
           switch (kind) {
             case "backdrop":
               return (
+                e.style === "PreToolbar" && onPreviewMenu ? (
+                  <PreviewToolbarBackdrop
+                    key={key}
+                    className={`${styles.nativeEl} ${styles.nativePreToolbar}`}
+                    style={box}
+                    onMenu={onPreviewMenu}
+                  />
+                ) : (
                 <span
                   key={key}
                   aria-hidden
-                  className={`${styles.nativeEl} ${e.style === "PreToolbar" ? styles.nativePreToolbar : styles.nativePreBackground}`}
+                  className={`${styles.nativeEl} ${e.style === "PreToolbar" || isPreviewToolbar(e) ? styles.nativePreToolbar : styles.nativePreBackground}`}
                   style={box}
                 />
+                )
               );
             case "input":
               return (

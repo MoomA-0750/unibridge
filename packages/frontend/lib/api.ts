@@ -1760,6 +1760,11 @@ export function fetchEditorWindows(): Promise<EditorWindowCatalog> {
  * **再送すると窓が2枚できる**（Unity側は `CreateInstance` を使うので
  * `GetWindow` にあった重複排除が無い）。押し直しをUIで防ぐこと
  */
+/** Inspector のプレビューを別の窓にする（本家の「Convert to Floating Window」）。作った窓を返す */
+export function detachInspectorPreview(inspectorWindowId: number): Promise<EditorWindowEntry> {
+  return request<EditorWindowEntry>(`/api/editor-windows/${inspectorWindowId}/detach-preview`, { method: "POST" });
+}
+
 export function openEditorWindow(opts: {
   type: string;
   x?: number;

@@ -1060,3 +1060,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
   - Input System はゲーム側（Dynamic）とエディタ側（Editor）で状態の置き場が別。アプリにフォーカスが無いと既定の更新はエディタ側になる。ゲーム側の更新を内部の InputManager.Update(Dynamic) で回す、両方に入れる、も試したが、移動の値は 0 のまま（両方に入れると Keyboard の押した状態も消えた）。画面なしの Unity では、Play 中のコマで Input System の更新そのものが回っていない。
 - 入れ方の工夫では越えられないと判断し、元の形（InputSystem.Update() で処理させる）に戻した。押す位置の直しと、EventSystem のフォーカスの直しは残した（ClientSim 以外の uGUI には効く見込み）。
 - 窓ありの常駐（GUI モード）なら Input System の更新が回る見込み。手元（Linux）では GUI モードは仮の画面（xvfb）の中で起動が止まって試せなかった。tofu（Windows）で試すには、本人の開いているプロジェクトを切り替える必要がある。
+
+## 2026-11-06 Inspector のプレビューを別のタブに出す（本家の Convert to Floating Window）
+
+- 本人の頼み: 本家と同じく、プレビューの見出しの右クリックで窓にして、どこへでも運べるようにしてほしい。
+- 前から「Preview」パネル（ObjectPreviewPanel。Inspector の「プレビュー」ボタンから開く、自前で頼んで描く絵）があったが、見出しからは開けず、RGB の切り替えや再生など本家のプレビューの操作は無い。今回は本家と同じ Unity の PreviewWindow を作って（SetParentInspector で親の Inspector を差し、Inspector の m_PreviewWindow にも入れる）、Unity の窓のタブ（unityWindow）で出す形にした。2つの「Preview」が並ぶ形になったので、どちらに寄せるかは本人に聞く。
+- PreviewWindow の上の帯は明るい地の Toolbar で、その上の RGB などの絵は暗い地向けの明るい絵なので読めなかった。プレビューの窓では、この帯を Inspector の帯と同じ暗い地で描く。
+- Unity の窓のタブはレイアウトに残らない。読み直すと Unity の PreviewWindow だけが残り、Inspector もプレビューを描かず、どこにも出なくなった。Inspector のタブが PreviewWindow を見つけたら、タブを前に出さずに開き直す。タブを閉じたら（dockview の onDidRemovePanel）Unity の窓も閉じ、Inspector を撮り直させる。

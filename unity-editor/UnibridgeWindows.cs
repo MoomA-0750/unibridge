@@ -296,17 +296,31 @@ public static partial class UnibridgeTools
             if (w == null)
                 throw new Exception($"EditorWindowとして生成できませんでした: {t.FullName}");
 
-            w.ShowUtility();
+            ShowOpenedWindow(w, t);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"{WindowTag} OpenEditorWindow failed: {e}");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
 
-            if (IsVirtualWindow(w))
-            {
-                // 仮の窓には本物の窓が無い。大きさだけを仮の窓の大きさとして使う
-                Vector2 size = VirtualSize(w);
-                virtualSizes[w.GetInstanceID()] = new Vector2(FloatArg("-width", size.x), FloatArg("-height", size.y));
-                HostVirtualWindow(w);
-            }
-            else
-            {
+    /// <summary>作った窓を浮かせて出し、id などを返す行を書く（OpenEditorWindow・DetachInspectorPreview）</summary>
+    private static void ShowOpenedWindow(EditorWindow w, Type t)
+    {
+        w.ShowUtility();
+
+        if (IsVirtualWindow(w))
+        {
+            // 仮の窓には本物の窓が無い。大きさだけを仮の窓の大きさとして使う
+            Vector2 size = VirtualSize(w);
+            virtualSizes[w.GetInstanceID()] = new Vector2(FloatArg("-width", size.x), FloatArg("-height", size.y));
+            HostVirtualWindow(w);
+        }
+        else
+        {
             // 位置と大きさは呼ぶ側が決められる（省略時はUnityの既定のまま）。
             // ★これは「頼んだ値」であって確定値ではない。**確定値は毎回のキャプチャが返す**（F29-6）
             Rect r = w.position;
@@ -315,27 +329,64 @@ public static partial class UnibridgeTools
             float width = FloatArg("-width", r.width);
             float height = FloatArg("-height", r.height);
             w.position = new Rect(x, y, width, height);
-            }
+        }
 
-            // 開いた直後の1枚目は真っ白になる（F29-6）。ここで一度描かせておく
-            w.Repaint();
+        // 開いた直後の1枚目は真っ白になる（F29-6）。ここで一度描かせておく
+        w.Repaint();
 
-            OpenWindowEntry entry = DescribeWindow(w);
-            Debug.Log($"{WindowTag} window {JsonUtility.ToJson(entry)}");
-            Debug.Log($"{WindowTag} {t.FullName} を浮かせて開きました"
-                      + $"（id={entry.id} 親={entry.parentKind} 撮影可={entry.capturable}）");
+        OpenWindowEntry entry = DescribeWindow(w);
+        Debug.Log($"{WindowTag} window {JsonUtility.ToJson(entry)}");
+        Debug.Log($"{WindowTag} {t.FullName} を浮かせて開きました"
+                  + $"（id={entry.id} 親={entry.parentKind} 撮影可={entry.capturable}）");
 
-            if (!entry.capturable)
+        if (!entry.capturable)
+        {
+            // 開けたのに撮れない形。黙って成功にすると、次のキャプチャで
+            // 理由の分からない失敗になる
+            Debug.LogWarning($"{WindowTag} この窓は撮影できない形で開きました"
+                             + $"（親={entry.parentKind}）");
+        }
+    }
+
+    /// <summary>
+    /// Inspector のプレビュー（下の帯）を別の窓にする（本家の、プレビューの見出しの右クリックの
+    /// 「Convert to Floating Window」と同じ）。Unity の内部の PreviewWindow を作り、親の Inspector を差す。
+    /// 親の Inspector はプレビューを自分では描かなくなり、PreviewWindow を閉じると戻る（Unity と同じ）。
+    ///   DetachInspectorPreview -windowId <Inspector の窓の id>
+    ///   → [UnibridgeWindows] window {...}（作った PreviewWindow）
+    /// </summary>
+    public static void DetachInspectorPreview()
+    {
+        try
+        {
+            if (!RequireWindowMode()) { Done(1); return; }
+            EditorWindow inspector = FindWindowById(WindowIdArg());
+            if (inspector == null || inspector.GetType().FullName != "UnityEditor.InspectorWindow")
+                throw new Exception("Inspector の窓が見つかりません");
+            const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            // すでに出してあれば、それを返す（2枚にしない）
+            FieldInfo previewField = inspector.GetType().GetField("m_PreviewWindow", Any);
+            EditorWindow existing = previewField?.GetValue(inspector) as EditorWindow;
+            if (existing != null)
             {
-                // 開けたのに撮れない形。黙って成功にすると、次のキャプチャで
-                // 理由の分からない失敗になる
-                Debug.LogWarning($"{WindowTag} この窓は撮影できない形で開きました"
-                                 + $"（親={entry.parentKind}）");
+                Debug.Log($"{WindowTag} window {JsonUtility.ToJson(DescribeWindow(existing))}");
+                Done(0);
+                return;
             }
+            Type previewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.PreviewWindow");
+            MethodInfo setParent = previewType?.GetMethod("SetParentInspector", Any);
+            if (previewType == null || setParent == null)
+                throw new Exception("この Unity にはプレビューを窓にする仕組み（PreviewWindow）がありません");
+            var w = (EditorWindow)ScriptableObject.CreateInstance(previewType);
+            setParent.Invoke(w, new object[] { inspector });
+            previewField?.SetValue(inspector, w);
+            ShowOpenedWindow(w, previewType);
+            inspector.Repaint();
         }
         catch (Exception e)
         {
-            Debug.LogError($"{WindowTag} OpenEditorWindow failed: {e}");
+            Exception inner = e is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : e;
+            Debug.LogError($"{WindowTag} DetachInspectorPreview failed: {inner}");
             Done(1);
             return;
         }

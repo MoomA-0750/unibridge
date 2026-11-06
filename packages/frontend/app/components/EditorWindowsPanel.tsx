@@ -19,6 +19,7 @@ import type { GuiWriteReport } from "@/lib/types";
 import {
   captureEditorWindow,
   closeEditorWindow,
+  detachInspectorPreview,
   fetchEditorWindows,
   fetchEditorWindowTypes,
   fetchGuiWrites,
@@ -39,6 +40,7 @@ import { refreshUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed"
 import {
   notifyUnityContentChanged,
   notifyUnityPing,
+  notifyUnityWindowChanged,
   onUnityWindowChanged,
   onUnityInspectorRequested,
   takeUnityInspectorRequest,
@@ -52,6 +54,7 @@ import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 import { Icon, type IconName } from "./Icon";
+import { PopupMenu } from "./PopupMenu";
 
 // ---------------------------------------------------------------------------
 // Unityの窓をブラウザに出すパネル（L3-b）
@@ -298,6 +301,26 @@ export function EditorWindowsPanel({
     null,
   );
   const [typing, setTyping] = useState("");
+  /** プレビューの帯の見出しのメニュー（Inspector の窓の id と、出す位置） */
+  const [previewMenu, setPreviewMenu] = useState<{ id: number; x: number; y: number } | null>(null);
+  /** この1つの窓のタブの窓の種類（プレビューの窓なら、Inspector が変わったら撮り直す） */
+  const fixedTypeRef = useRef("");
+  useEffect(() => {
+    fixedTypeRef.current = windows?.items.find((i) => i.id === fixedWindowId)?.type ?? "";
+  }, [windows, fixedWindowId]);
+  // ★Inspector から出したプレビューの窓は Unity に残るが、タブはページを読み直すと無くなる。そのままだと
+  //   Inspector はプレビューを描かず、どこにも出なくなった。Inspector のタブが窓を見つけたら、タブを開き直す
+  //   （前に出さない。本家も切り離したプレビューを覚えている）
+  const reopenedPreviews = useRef(new Set<number>());
+  useEffect(() => {
+    if (!fixed || !windows || !panelHostForTabs) return;
+    if (windows.items.find((i) => i.id === fixedWindowId)?.type !== "UnityEditor.InspectorWindow") return;
+    for (const w of windows.items) {
+      if (w.type !== "UnityEditor.PreviewWindow" || reopenedPreviews.current.has(w.id)) continue;
+      reopenedPreviews.current.add(w.id);
+      panelHostForTabs.openUnityWindow(w.id, t("editor_windows.preview_title"), { background: true });
+    }
+  }, [fixed, windows, fixedWindowId, panelHostForTabs, t]);
   /** 窓を本物の部品で描き直して出すか、撮った絵で出すか（部品が取れたときだけ選べる） */
   const [view, setView] = useState<"native" | "image">("native");
   /** 絵の上で押し下げた位置（ドラッグかクリックかは離した時に決める） */
@@ -812,7 +835,10 @@ export function EditorWindowsPanel({
   useEffect(() => {
     if (fixedWindowId === undefined) return;
     return onUnityWindowChanged((id, { retarget }) => {
-      if (id !== fixedWindowId) return;
+      // ★プレビューの窓は親の Inspector の対象を映すので、Inspector の中身が変わったら撮り直す
+      const followsInspector = fixedTypeRef.current === "UnityEditor.PreviewWindow";
+      if (id !== fixedWindowId && !followsInspector) return;
+      id = fixedWindowId;
       // ★選択窓・メニューをこのタブの中に出している間は撮り直さない。押した直後の「中身が変わった」で
       //   元の窓の絵に戻り、◉ を押しても選択窓が一瞬で消えていた
       //   （開いた窓を撮り終える前に合図が来ることがあるので、戻り先が控えてあるかでも見る）
@@ -1229,6 +1255,11 @@ export function EditorWindowsPanel({
               clipTop={clipHeader && s.meta.isVirtual ? (s.meta.componentsTop ?? 0) : 0}
               layoutWidth={fixed && s.meta.id === fixedWindowId ? (layoutWidth ?? undefined) : undefined}
               ownBodies={fixed && s.meta.id === fixedWindowId ? ownBodies : undefined}
+              onPreviewMenu={
+                windows?.items.find((i) => i.id === s.meta?.id)?.type === "UnityEditor.InspectorWindow" && panelHostForTabs
+                  ? (x, y) => setPreviewMenu({ id: s.meta!.id, x, y })
+                  : undefined
+              }
             />
           ) : (
           <>
@@ -1485,6 +1516,10 @@ export function EditorWindowsPanel({
                   onClick={() =>
                     void run("close", async () => {
                       await closeEditorWindow(w.id);
+                      // プレビューの窓を閉じたら、Inspector がプレビューを描くようになる。撮り直させる
+                      if (w.type === "UnityEditor.PreviewWindow") {
+                        for (const i of windows?.items ?? []) if (i.type === "UnityEditor.InspectorWindow") notifyUnityWindowChanged(i.id);
+                      }
                       setGone(true);
                       onWindowGone?.();
                     })
@@ -1799,6 +1834,28 @@ export function EditorWindowsPanel({
         </>
       )}
         </>
+      )}
+      {previewMenu && (
+        <PopupMenu
+          x={previewMenu.x}
+          y={previewMenu.y}
+          onClose={() => setPreviewMenu(null)}
+          items={[
+            {
+              key: "detach",
+              label: t("editor_windows.preview_detach"),
+              onSelect: () => {
+                const id = previewMenu.id;
+                void run("detach", async () => {
+                  const w = await detachInspectorPreview(id);
+                  panelHostForTabs?.openUnityWindow(w.id, t("editor_windows.preview_title"));
+                  // Inspector はプレビューを自分では描かなくなる（Unity と同じ）。撮り直して帯を消す
+                  notifyUnityWindowChanged(id);
+                });
+              },
+            },
+          ]}
+        />
       )}
     </div>
   );

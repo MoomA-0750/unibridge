@@ -15,7 +15,8 @@ import { Icon } from "./Icon";
 import { useT } from "../context/LocaleContext";
 import { PanelTab } from "./PanelTab";
 import { useRegisterPanelHost, type UnityWindowOpenOptions } from "../context/PanelHostContext";
-import { fetchLayouts } from "@/lib/api";
+import { closeEditorWindow, fetchEditorWindows, fetchLayouts } from "@/lib/api";
+import { notifyUnityWindowChanged } from "@/lib/events";
 import {
   LayoutApplyError,
   layoutRejectReason,
@@ -464,6 +465,23 @@ export function DockviewShell({
         }, 500);
       });
 
+      // ★Inspector から出したプレビューの窓（Unity の PreviewWindow）のタブを閉じたら、Unity の窓も閉じる。
+      //   閉じないと、Inspector はプレビューを自分では描かないまま、どこにもプレビューが出なくなった。
+      //   閉じると Inspector が描くようになるので、撮り直させる（Unity と同じく Inspector の下に戻る）
+      api.onDidRemovePanel((panel) => {
+        const p = panel.params as { type?: string; windowId?: number } | undefined;
+        if (p?.type !== "unityWindow" || typeof p.windowId !== "number" || leftRef.current) return;
+        const windowId = p.windowId;
+        void (async () => {
+          const list = await fetchEditorWindows();
+          if (list.items.find((w) => w.id === windowId)?.type !== "UnityEditor.PreviewWindow") return;
+          await closeEditorWindow(windowId);
+          for (const w of list.items) if (w.type === "UnityEditor.InspectorWindow") notifyUnityWindowChanged(w.id);
+        })().catch(() => {
+          // 閉じられなくても、次に Unity が入れ替わったときに消える
+        });
+      });
+
       // ヘッダのメニューから触れるようにする。
       // パネルの追加先は「今見ているグループ」（位置を指定しなければそこに入る）
       registerPanelHost?.({
@@ -483,7 +501,7 @@ export function DockviewShell({
             (p) => (p.params as { windowId?: number } | undefined)?.windowId === windowId,
           );
           if (open) {
-            open.api.setActive();
+            if (!opts?.background) open.api.setActive();
             return;
           }
           // ★Unity の窓は中央（Scene と同じ並び）に開く。指定しないと今選ばれている並び（左の狭い
@@ -517,12 +535,12 @@ export function DockviewShell({
               .api.setActive();
             return;
           }
-          api
-            .addPanel({
-              ...base,
-              ...(center ? { position: { referencePanel: center.id, direction: "within" as const } } : {}),
-            })
-            .api.setActive();
+          const added = api.addPanel({
+            ...base,
+            ...(center ? { position: { referencePanel: center.id, direction: "within" as const } } : {}),
+            ...(opts?.background ? { inactive: true } : {}),
+          });
+          if (!opts?.background) added.api.setActive();
         },
         getLayout: () => (apiRef.current === api ? api.toJSON() : null),
         applyLayout: (grid: unknown) => applySavedLayout(api, grid),

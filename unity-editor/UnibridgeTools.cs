@@ -7322,6 +7322,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             // batchmodeでは各メソッドが自分で断る）
             case "ListEditorWindowTypes":        return ListEditorWindowTypes;
             case "OpenEditorWindow":             return OpenEditorWindow;
+            case "DetachInspectorPreview":       return DetachInspectorPreview;
             case "ListEditorWindows":            return ListEditorWindows;
             case "CaptureEditorWindow":          return CaptureEditorWindow;
             case "CloseEditorWindow":            return CloseEditorWindow;
