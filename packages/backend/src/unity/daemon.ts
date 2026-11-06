@@ -1034,10 +1034,22 @@ async function launch(
   onLog?.(`[UnityDaemon] 起動します: ${cmd} ${cmdArgs.join(" ")}`);
   reportLog("unity", `[UnityDaemon] 起動します (port=${port}, project=${projectPath})`);
 
+  // ★起動役（PowerShell）の標準出力・エラーはファイルに残す。起動役が Unity を起こす前に終わると、
+  //   Unity のログも無く、理由がどこにも残らなかった（2026-11-06、tofu）。ファイルなら backend の終了を妨げない
+  const wrapperLogPath = viaWrapper ? path.join(config.screenshotDir, "unity-daemon-launcher.log") : null;
+  let wrapperLogFd: number | null = null;
+  if (wrapperLogPath) {
+    try {
+      fs.mkdirSync(path.dirname(wrapperLogPath), { recursive: true });
+      wrapperLogFd = fs.openSync(wrapperLogPath, "w");
+    } catch {
+      wrapperLogFd = null;
+    }
+  }
   const proc = spawn(cmd, cmdArgs, {
     // 標準出力はUnityが -logFile に書くのでほぼ空。パイプを持たない方が
     // backendの終了を妨げない
-    stdio: "ignore",
+    stdio: wrapperLogFd !== null ? ["ignore", wrapperLogFd, wrapperLogFd] : "ignore",
     env: {
       ...process.env,
       UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir,
@@ -1057,6 +1069,7 @@ async function launch(
     windowsHide: true,
   });
 
+  if (wrapperLogFd !== null) fs.closeSync(wrapperLogFd);
   if (!proc.pid) throw new CodedError("unity_start_failed");
   const launcherPid = proc.pid;
   proc.unref();
@@ -1157,6 +1170,20 @@ async function launch(
   for (const line of excerpt.lines) {
     if (onLog) onLog(line, "error");
     else pushLog("unity", line, "error");
+  }
+  // 起動役が書いたこと（Unity を起こす前に終わったときの理由など）
+  if (wrapperLogPath) {
+    let launcher = "";
+    try {
+      launcher = fs.readFileSync(wrapperLogPath, "utf8").trim();
+    } catch {
+      /* 無ければ出さない */
+    }
+    for (const line of launcher.split(/\r?\n/).filter(Boolean).slice(-20)) {
+      const l = `[UnityDaemon] 起動役: ${line}`;
+      if (onLog) onLog(l, "error");
+      else pushLog("unity", l, "error");
+    }
   }
 
   // **ライセンス切れは名指しで返す**（findings.md F0）。
