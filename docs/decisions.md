@@ -1067,3 +1067,12 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 前から「Preview」パネル（ObjectPreviewPanel。Inspector の「プレビュー」ボタンから開く、自前で頼んで描く絵）があったが、見出しからは開けず、RGB の切り替えや再生など本家のプレビューの操作は無い。今回は本家と同じ Unity の PreviewWindow を作って（SetParentInspector で親の Inspector を差し、Inspector の m_PreviewWindow にも入れる）、Unity の窓のタブ（unityWindow）で出す形にした。2つの「Preview」が並ぶ形になったので、どちらに寄せるかは本人に聞く。
 - PreviewWindow の上の帯は明るい地の Toolbar で、その上の RGB などの絵は暗い地向けの明るい絵なので読めなかった。プレビューの窓では、この帯を Inspector の帯と同じ暗い地で描く。
 - Unity の窓のタブはレイアウトに残らない。読み直すと Unity の PreviewWindow だけが残り、Inspector もプレビューを描かず、どこにも出なくなった。Inspector のタブが PreviewWindow を見つけたら、タブを前に出さずに開き直す。タブを閉じたら（dockview の onDidRemovePanel）Unity の窓も閉じ、Inspector を撮り直させる。
+
+## 2026-11-06 ワールドのアップロードが見えないデスクトップで止まっていた
+
+- tofu の ub-world-test でワールドの新規アップロードを試すと、窓ありの Unity が起動の途中で止まり、時間切れまで進まなかった。見えないデスクトップの窓を数えると、Input System の「native platform backends ... を有効にして再起動しますか」（Yes/No）が出ていた。プロジェクトに Input System のパッケージがあり、Player Settings の入力が古いままのときに Unity が出す。
+- 起動役（windows-hidden-desktop.ps1）が2秒ごとにそのデスクトップの確認の窓を見て、この窓だけに「No」と答える。Yes は ProjectSettings を書き換えて Unity を再起動するので、包みの外で Unity が起き直してしまう。アップロードとビルドには、ネイティブの入力の有無は関係しない。
+- ほかの確認の窓には答えない。何の窓か分からないまま押すと、本人の意図しない変更になりうる。
+- tofu で GUI モードの常駐が起動しなかった件も、同じプロジェクトなのでこの窓だった見込みが高い（まだ確かめていない）。
+- Linux（Xvfb）は答える仕組みが無い。手元の GUI モードの起動が止まったのも同じ窓の見込みがある。
+- 窓を外したあと、SDK の検査で "World validation failed" で落ちたが、結果に何の問題かが入っていなかった。SDK の ValidationException とパネルに残った問題から validationIssues を返す。ワールドの Auto Fix は無いので、直せる印は付けない。

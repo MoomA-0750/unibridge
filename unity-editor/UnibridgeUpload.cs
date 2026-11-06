@@ -1920,6 +1920,30 @@ public static class UnibridgeUpload
             Exception inner = e is TargetInvocationException tie && tie.InnerException != null ? tie.InnerException : e;
             // 新規で送れなかったら、振った id を外す（次も新規として上げ直せるように。シーンは保存しない）
             if (!overwrite && !result.uploaded) { pipelineManager.blueprintId = ""; EditorUtility.SetDirty(pipelineManager); }
+            // ★SDK の検査で止まったときは、問題の一覧を返す（"World validation failed" だけでは何を直すか分からなかった）。
+            //   パネルに残っている問題から取り（Auto Fix できるかも分かる）、取れなければ例外の Errors から
+            if (inner is VRC.SDKBase.Editor.ValidationException ve)
+            {
+                var issues = new List<VRCSdkControlPanel.Issue>();
+                var panel = VRCSdkControlPanel.window;
+                var sceneDescriptor = descriptor.GetComponent<VRC.SDKBase.VRC_SceneDescriptor>();
+                if (panel != null)
+                {
+                    if (sceneDescriptor != null) issues.AddRange(panel.GetGuiErrorsOrIssuesForItem(sceneDescriptor));
+                    issues.AddRange(panel.GetGuiErrorsOrIssuesForItem(panel));
+                }
+                result.validationIssues = issues.Count > 0
+                    ? ToValidationIssues(issues)
+                    : (ve.Errors ?? new List<string>()).Select(t => new ValidationIssue { text = t ?? "", fixable = false }).ToArray();
+                // Auto Fix はアバターのプロジェクトだけ（/api/upload/fix はアバターを直す）。直せる印は付けない
+                foreach (ValidationIssue vi in result.validationIssues)
+                {
+                    vi.fixable = false;
+                    Debug.LogWarning($"{Tag} validation issue: {vi.text}");
+                }
+                SetFail("validation_failed", "The VRChat SDK found problems in the world that stop the build");
+                return;
+            }
             SetFail("upload_failed", inner.Message);
             return;
         }

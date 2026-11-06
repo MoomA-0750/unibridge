@@ -59,6 +59,11 @@ public static class UnibridgeHiddenDesktop {
   [DllImport("kernel32.dll", SetLastError = true)]
   static extern bool SetInformationJobObject(IntPtr job, int cls, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, int len);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desk, EnumProc proc, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc proc, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, StringBuilder l);
 
   const uint GENERIC_ALL = 0x10000000;
   const uint CREATE_SUSPENDED = 0x4;
@@ -79,6 +84,35 @@ public static class UnibridgeHiddenDesktop {
     }
     sb.Append('\\', bs * 2); sb.Append('"');
     return sb.ToString();
+  }
+
+  const uint WM_GETTEXT = 0x000D;
+  const uint BM_CLICK = 0x00F5;
+  static string TextOf(IntPtr h) { var sb = new StringBuilder(4096); SendMessage(h, WM_GETTEXT, (IntPtr)4096, sb); return sb.ToString(); }
+
+  // ★Input System のパッケージが入っていて Player Settings の入力が古いままのプロジェクトでは、窓ありの Unity が
+  //   起動の途中で「native platform backends ... を有効にして再起動しますか」（Yes/No）を出して止まる。見えない
+  //   デスクトップでは誰も押せず、アップロードが時間切れまで進まなかった（GUI モードの常駐も起動しなかった）。
+  //   Yes は設定を書き換えて Unity を再起動するので、No（今のまま続ける）を押す。ほかの確認の窓には触らない
+  static void AnswerKnownDialogs(IntPtr desk) {
+    EnumDesktopWindows(desk, (h, l) => {
+      var cls = new StringBuilder(64);
+      GetClassName(h, cls, 64);
+      if (cls.ToString() != "#32770") return true;
+      bool inputBackends = false;
+      IntPtr no = IntPtr.Zero;
+      EnumChildWindows(h, (ch, l2) => {
+        string t = TextOf(ch);
+        if (t.Contains("native platform backends for the new input system")) inputBackends = true;
+        if (t == "&No") no = ch;
+        return true;
+      }, IntPtr.Zero);
+      if (inputBackends && no != IntPtr.Zero) {
+        SendMessage(no, BM_CLICK, IntPtr.Zero, null);
+        Console.Error.WriteLine("[unibridge] Input System の確認（native backends を有効にして再起動するか）に No と答えました");
+      }
+      return true;
+    }, IntPtr.Zero);
   }
 
   public static int Run(string desktop, string exe, string[] args) {
@@ -114,7 +148,10 @@ public static class UnibridgeHiddenDesktop {
     AssignProcessToJobObject(job, pi.hProcess);
     ResumeThread(pi.hThread);
 
-    WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+    // 終わるまで待ちながら、見えないデスクトップに出た既知の確認の窓に答える
+    while (WaitForSingleObject(pi.hProcess, 2000) != 0) {
+      try { AnswerKnownDialogs(hDesk); } catch (Exception) { /* 窓が消えた途中など */ }
+    }
     uint code;
     GetExitCodeProcess(pi.hProcess, out code);
     GC.KeepAlive(hDesk);
