@@ -5,6 +5,7 @@ import path from "path";
 import { StringDecoder } from "string_decoder";
 import { config } from "../config.js";
 import { wrapForHiddenDesktop } from "./windows-hidden.js";
+import { watchLinuxStartupDialogs } from "./linux-dialogs.js";
 import { reportLog, type OnLog } from "../logs/bus.js";
 import { projectSwitchSettled, requireCurrentProjectPath } from "../projects/manager.js";
 import { describeSyncResult, readScriptStates, syncEditorScripts } from "../projects/editor-scripts.js";
@@ -630,6 +631,11 @@ async function runUnitySpawn(
     }
     runningProcess = proc;
     runningMethod = options.executeMethod;
+    // Linux の窓ありは、Input System の確認の窓が Xvfb の中で押されずに止まるので、No と答える（`linux-dialogs.ts`）
+    const stopDialogs =
+      gui && os.platform() === "linux" && proc.pid !== undefined
+        ? watchLinuxStartupDialogs(proc.pid, projectPath, (l) => onLog?.(l))
+        : () => {};
 
     const stopForCompileErrors = () => void forceStopUnity(projectPath, proc, onLog);
     const handleLine = (chunk: Buffer) => {
@@ -696,6 +702,7 @@ async function runUnitySpawn(
     });
 
     proc.on("close", (code) => {
+      stopDialogs();
       cleanup();
 
       // 呼び出し元が結果JSONを待つ処理（tolerateNonZeroExit）でも例外にする。結果JSONは書かれて

@@ -1081,3 +1081,17 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 起動役（PowerShell）を Node から切り離して（detached）起動していた。切り離した子にはコンソールが無く、PowerShell は1行目も動かずに 0 で終わる（tofu で、ファイルに1行書くだけの台本でも何も書かれなかった）。Unity が起動しないので、ログも残らず「起動の途中で終わった」になっていた。Input System の窓は別の原因（アップロードで見つけた）。
 - 常駐は、backend が起動し直しても止まらないように切り離していた。起動役を切り離さずに起動し、起動役が Unity を自分のジョブに入れないようにした（UNIBRIDGE_HIDDEN_RESIDENT=1）。Node のジョブは子の子を持たないので、backend と一緒に起動役が止まっても Unity は残る。tofu で backend を起動し直し、同じ pid の常駐を引き継いだことを確かめた。
 - 起動役が止まると、その Unity が出す Input System の窓にはもう答えない。窓が出るのは起動の途中だけなので、問題にならない。
+
+## 2026-11-06 GUI モードで ClientSim を試した（tofu）
+
+- テスト用の ub-world-test は Player Settings の入力が古いまま（activeInputHandler: 0）で作っていた。ClientSim は入力の口（_input）が作れず、Play 中は毎コマ ClientSimPlayerController で NullReferenceException になり、何を押しても動かなかった。VRChat の SDK で作ったプロジェクト（vrc-mmd-world）は Both（2）なので、テスト用も Both にした（手元と tofu。git の外のテスト用プロジェクト）。起動役が Input System の窓に No と答えるのは変えない。窓が出るのは古い設定のプロジェクトだけで、そこで Yes にすると ProjectSettings を書き換えて Unity が再起動する。
+- Both にすると、Accept を押せ、W で歩けた。マウスの見回しは効かなかった。GameInput は状態を積んだあと InputSystem.Update() をその場で回していて、マウスの動いた量（delta）がそこで使われ、次のコマの頭で 0 に戻っていた。窓ありの Unity ではコマの更新が回っているので、その場の処理は画面なしの Unity（isBatchMode）だけにした。
+- メニューの「Close Menu」を押すと隣の「Respawn」が押された。ClientSim は本物の Game ビューの大きさ（Screen、497×504）でカメラから光線を引くが、流している絵は 960×540 で描き直していて、横の画角が違う。初めは Game ビューの大きさをパネルに合わせようとしたが、並んだ窓は高さが 441 より縮まず合わせきれなかった。カメラの縦の画角は同じなので、横の位置を縦横比の比で直して入れる形にした。画面いっぱいの UI（Screen Space Overlay）には合わないが、VRChat のワールドは空間に置く UI しか使えない。
+- 1回目の GUI モードの起動は、起動役が 0.5 秒で終わって失敗した（その後の4回は通った）。理由はどこにも残っていなかったので、起動役の標準出力・エラーを unity-daemon-launcher.log に残し、失敗したらログに出すようにした。次に起きたらそこを見る。
+
+## 2026-11-06 Linux の GUI モードで Input System の窓に答える
+
+- 手元で、入力の設定を古いままにした ub-world-test を xvfb-run で窓ありで起動すると、「Warning」の確認の窓（Yes/No）で止まった。Xvfb を ffmpeg で撮って Input System の窓だと確かめた。Unity のログには何も出ない。
+- Linux の Unity の窓は GTK が自分で文字を描くので、Windows のように窓の文を読めない。題（Warning）・種類（DIALOG）・WM_CLASS（Unity）と、プロジェクトの条件（Input System のパッケージあり・activeInputHandler: 0）がそろったときだけ、下の帯の右（No）を xdotool で押す。プロジェクトの条件を外すと、ほかの「Warning」の窓まで押しうる。
+- xdotool の search は閉じかけの窓も返し、同じ窓を2秒おきに何度も押していた。見えている窓だけを見て、押した窓は覚えて2回押さない。
+- 常駐は起動を待つ間だけ、アップロードの Unity は動いている間ずっと見張る。

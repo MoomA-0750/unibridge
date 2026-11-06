@@ -8,6 +8,7 @@ import os from "os";
 import path from "path";
 import { config } from "../config.js";
 import { wrapForHiddenDesktop } from "./windows-hidden.js";
+import { watchLinuxStartupDialogs } from "./linux-dialogs.js";
 import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
 import { snapshotBeforeGuiLaunch } from "./gui-writes.js";
 import { EDITOR_SCRIPTS, destPath, editorScriptWrites } from "../projects/editor-scripts.js";
@@ -1081,6 +1082,12 @@ async function launch(
   proc.on("error", () => {
     exited = true;
   });
+  // Linux の窓ありは、起動の途中で Input System の確認の窓が出ると、Xvfb の中で誰も押せずに止まる。
+  // 起動を待つ間だけ見張って No と答える（`linux-dialogs.ts`。Windows は起動役が答える）
+  const stopDialogs =
+    isLinux && gui
+      ? watchLinuxStartupDialogs(launcherPid, projectPath, (line) => (onLog ? onLog(line) : reportLog("unity", line)))
+      : () => {};
 
   // 待ち受けが立つまでポーリングする。
   // 冷起動は271秒かかった実績があるので既定の上限は長め。
@@ -1129,6 +1136,7 @@ async function launch(
         freezeTimer: null,
       };
       persist(state);
+      stopDialogs();
       return state;
     }
 
@@ -1150,6 +1158,7 @@ async function launch(
 
     await new Promise((r) => setTimeout(r, 500));
   }
+  stopDialogs();
 
   // 起動に失敗した。レスポンスが存在しないのでUnityのログを見るしかない
   // （dev/done/phase2-unity-error-surfacing/ の仕組みがここで効く）
