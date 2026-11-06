@@ -102,6 +102,30 @@ public static partial class UnibridgeTools
         return unfocused;
     }
 
+    /// <summary>
+    /// ★窓ありの Unity（GUI モード）では、ゲームの UI を押す光線は本物の Game ビューの大きさ（Screen）で引かれる。
+    ///   流している絵（パネルの大きさで描き直す）と縦横比が違うと、真ん中から離れた所ほど押す位置がずれた
+    ///   （ClientSim のメニューで「Close Menu」を押すと隣の「Respawn」が押された。2026-11-06、tofu）。
+    ///   Game ビューの縦横比をパネルに合わせる。画面なしの Unity には Game ビューが無いので何もしない
+    /// </summary>
+    private static void MatchGameViewAspect(float vw, float vh)
+    {
+        if (Application.isBatchMode || vw <= 0 || vh <= 0 || Screen.width <= 0 || Screen.height <= 0) return;
+        float want = vw / vh;
+        if (Mathf.Abs((float)Screen.width / Screen.height - want) < 0.01f * want) return;
+        Type gameViewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView");
+        if (gameViewType == null) return;
+        foreach (UnityEngine.Object o in Resources.FindObjectsOfTypeAll(gameViewType))
+        {
+            if (!(o is EditorWindow w)) continue;
+            Rect r = w.position;
+            // 窓の高さには上の帯が入るので、絵の部分（Screen の高さ）との差を足す
+            float bar = Mathf.Max(0f, r.height - Screen.height / EditorGUIUtility.pixelsPerPoint);
+            w.position = new Rect(r.x, r.y, r.width, r.width / want + bar);
+            w.Repaint();
+        }
+    }
+
     public static void GameInput()
     {
         var result = new GameInputResult();
@@ -118,6 +142,7 @@ public static partial class UnibridgeTools
             else if (inputSystem == null || keyboardType == null || kbState == null || keyEnum == null) result.reason = "no_input_system";
             else
             {
+                MatchGameViewAspect(st.vw, st.vh);
                 ApplyGameInputSettings(inputSystem);
                 result.eventSystemUnfocused = FocusEventSystems();
                 MethodInfo addDevice = inputSystem.GetMethods(BindingFlags.Static | BindingFlags.Public)
