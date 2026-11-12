@@ -61,6 +61,14 @@ export class StreamStats {
     }
   }
 
+  /** 直近 windowMs に受け取った枚数から出した fps */
+  receivedFps(windowMs = 1000): number {
+    const now = performance.now();
+    let n = 0;
+    for (const r of this.received.values()) if (now - r.t <= windowMs) n++;
+    return Math.round((n * 1000) / windowMs);
+  }
+
   /** 直近 windowMs に描いた枚数から出した fps */
   presentedFps(windowMs = 1000): number {
     const now = performance.now();

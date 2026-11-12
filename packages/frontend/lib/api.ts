@@ -655,6 +655,8 @@ export async function updatePreviewStream(
      * 同じ POST に乗るので回線の混み具合を表さない
      */
     delay?: number;
+    /** 画面が実際に描けている fps（backend はこれより速く送らない） */
+    fps?: number;
     pose?: PreviewPose | null;
     width?: number;
     height?: number;

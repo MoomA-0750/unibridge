@@ -413,11 +413,23 @@ type StreamSession = {
   lastUpdate: number;
   /** 最後に視点を変えた更新の通し番号（1枚ごとに返し、画面が操作から表示までを測る） */
   poseN: number;
+  /** 画面が実際に描けている fps（更新で知らせてくる。0 は分からない） */
+  clientFps: number;
   /** 視点などが変わったら進める。同じ絵の判定に使う */
   version: number;
   /** POST が来たら起こす */
   wake: (() => void) | null;
 };
+
+/**
+ * 画面が描ける速さに合わせた、送る間隔の下限（ms）。★画面が描けるより速く送ると、描けない分が溜まって
+ * 遅れていった（MSE で 60fps 送って 10fps しか描けず、受け取ってから描くまで 0.4 秒。2026-11-13、
+ * 手元の Chrome の実測）。描けている fps の 1.25 倍までにする（それより速く描けるようになれば、
+ * 画面の fps も上がって間隔は縮む）
+ */
+function clientInterval(session: { clientFps: number }): number {
+  return session.clientFps >= 1 ? 1000 / (session.clientFps * 1.25) : 0;
+}
 
 const streamSessions = new Map<string, StreamSession>();
 
@@ -619,6 +631,7 @@ previewRouter.get("/stream", async (c) => {
     ack: 0,
     lastUpdate: 0,
     poseN: 0,
+    clientFps: 0,
     version: 0,
     wake: null,
   };
@@ -679,7 +692,7 @@ previewRouter.get("/stream", async (c) => {
       pushing &&
       moving &&
       ahead.length < AHEAD_PUSH &&
-      Date.now() - lastStartAt >= PUSH_INTERVAL_MS &&
+      Date.now() - lastStartAt >= Math.max(PUSH_INTERVAL_MS, clientInterval(session)) &&
       seq + 1 + ahead.length - session.ack < ACK_WINDOW
     ) {
       ahead.push(startRender());
@@ -839,7 +852,7 @@ previewRouter.get("/stream", async (c) => {
         }
         if (same) refine -= 1;
         lastBuf = frame.buf;
-        const interval = frame.pushed ? PUSH_INTERVAL_MS : MIN_INTERVAL_MS;
+        const interval = Math.max(frame.pushed ? PUSH_INTERVAL_MS : MIN_INTERVAL_MS, clientInterval(session));
         idle = interval;
         // ★次の1枚を先に頼む。受け取った絵の比べ・符号化・送り（約10ms）を、次の1枚を Unity が
         //   描いている間に済ませる。順に待っていた間は、30fps の間隔に対して 25fps 前後で止まった。
@@ -934,6 +947,7 @@ previewRouter.post("/stream/:sid", async (c) => {
   if (!session) return c.json({ error: "No such preview stream" }, 404);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 
+  if (typeof body.fps === "number" && Number.isFinite(body.fps)) session.clientFps = Math.max(0, body.fps);
   if (typeof body.ack === "number") {
     session.ack = Math.max(session.ack, body.ack);
     session.rate.onAck(body.ack, Date.now(), typeof body.delay === "number" ? body.delay : null);

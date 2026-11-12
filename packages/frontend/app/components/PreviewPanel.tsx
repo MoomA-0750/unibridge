@@ -611,6 +611,7 @@ export function PreviewPanel() {
         let sentSelected: string | undefined = undefined;
         let sentView = viewRef.current;
         let sentAck = 0;
+        let sentFps = 0;
         let inFlight = 0;
         let pending = false;
         let updateNo = 0;
@@ -628,6 +629,14 @@ export function PreviewPanel() {
           const ack = ackSeq();
           const body: Parameters<typeof updatePreviewStream>[1] = { n: ++updateNo, ack };
           if (lastDelay !== null) body.delay = lastDelay;
+          // 描くのが追いついていない（受け取った枚数より描けた枚数が 3 枚以上少ない）ときだけ、描けている
+          // fps を知らせる（backend はこれより速く送らない）。追いついていれば 0（制限しない）
+          const drawn = meter.presentedFps(1000);
+          const fpsNow = meter.receivedFps(1000) - drawn >= 3 ? Math.max(1, drawn) : 0;
+          if (fpsNow !== sentFps && (fpsNow === 0 || Math.abs(fpsNow - sentFps) >= 3)) {
+            body.fps = fpsNow;
+            sentFps = fpsNow;
+          }
           if (pose !== sentPose) {
             body.pose = pose;
             meter.onPoseSent(body.n);
