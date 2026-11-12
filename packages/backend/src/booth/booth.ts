@@ -308,39 +308,51 @@ async function boothCookies(): Promise<string> {
   return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
 }
 
-/** 買った物の一覧の HTML から品を読む（品ごとの塊に、品のリンクと落とすリンクが並ぶ） */
+/**
+ * 買った物の一覧の HTML から品を読む。品ごとに、絵と名前のリンク（https://booth.pm/<言語>/items/<id>）、
+ * ショップのリンク、ファイルごとの「ファイル名の div」と「落とすボタン（data-href=…/downloadables/<id>）」が並ぶ
+ * （2026-11-12 の作り。品のリンクを区切りに読む）
+ */
 export function parseLibrary(html: string): BoothOwned[] {
   const out: BoothOwned[] = [];
-  // 品の塊は「品のページへのリンク」から次のリンクまで。BOOTH の作りが変わっても拾えるように、
-  // 品のリンク（/items/<id>）を区切りに、間にある落とすリンク（/downloadables/<id>）を集める
-  const itemRe = /href="(https:\/\/(?:[a-z0-9-]+\.)?booth\.pm\/(?:ja\/)?items\/(\d+))"/g;
-  const marks: { url: string; id: number; at: number }[] = [];
+  const itemRe = /href="(https:\/\/(?:[a-z0-9-]+\.)?booth\.pm\/(?:[a-z]{2}\/)?items\/(\d+))"/g;
+  const marks: { id: number; at: number }[] = [];
   for (let m; (m = itemRe.exec(html)); ) {
     const id = Number(m[2]);
     if (marks.length && marks[marks.length - 1].id === id) continue;
-    marks.push({ url: decode(m[1]), id, at: m.index });
+    marks.push({ id, at: m.index });
   }
   for (let i = 0; i < marks.length; i++) {
-    const { url, id, at } = marks[i];
-    const start = html.lastIndexOf("<", Math.max(0, at - 3000)) >= 0 ? Math.max(0, at - 3000) : 0;
-    const prevEnd = i > 0 ? marks[i - 1].at : 0;
-    const block = html.slice(Math.max(start, prevEnd), marks[i + 1]?.at ?? html.length);
-    if (out.some((o) => o.id === id)) continue;
-    const files: { name: string; url: string }[] = [];
-    const fileRe = /<a[^>]*href="(https:\/\/booth\.pm\/downloadables\/\d+)"[^>]*>([\s\S]*?)<\/a>/g;
-    for (let f; (f = fileRe.exec(block)); ) files.push({ url: decode(f[1]), name: textOf(f[2]) });
-    // ファイル名はリンクの手前の文字にあることが多い
-    for (const f of files) {
-      if (f.name && !/^(ダウンロード|Download)$/i.test(f.name)) continue;
-      const before = block.slice(0, block.indexOf(f.url));
-      const names = [...before.matchAll(/>([^<>]{2,200}\.(?:zip|unitypackage|7z|rar|fbx|png|psd|pdf|txt)[^<>]{0,20})</gi)];
-      if (names.length) f.name = textOf(names[names.length - 1][1]);
+    const { id, at } = marks[i];
+    const block = html.slice(at, marks[i + 1]?.at ?? html.length);
+    // 名前は品のリンクの中の文字（絵のリンクは文字が無い）
+    let name = "";
+    const linkRe = new RegExp(`items\\/${id}"[^>]*>([\\s\\S]*?)<\\/a>`, "g");
+    for (let m; (m = linkRe.exec(block)); ) {
+      const t = textOf(m[1]);
+      if (t) {
+        name = t;
+        break;
+      }
     }
-    const nameM = new RegExp(`href="${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>([\\s\\S]*?)<\\/a>`).exec(block);
-    const name = nameM ? textOf(nameM[1]) : "";
-    const img = /<img[^>]*src="(https:\/\/booth\.pximg\.net\/[^"]*)"/.exec(block);
-    const shopM = /<a[^>]*href="https:\/\/[a-z0-9-]+\.booth\.pm\/?"[^>]*>([\s\S]*?)<\/a>/.exec(block);
-    out.push({ id, name, shop: shopM ? textOf(shopM[1]) : "", url, thumbnail: img ? decode(img[1]) : "", files });
+    const shopM = /href="https:\/\/[a-z0-9-]+\.booth\.pm\/?"[^>]*>([\s\S]*?)<\/a>/.exec(block);
+    const img = /<img[^>]*src="(https:\/\/booth\.pximg\.net\/[^"]*\/i\/[^"]*)"/.exec(block);
+    const files: { name: string; url: string }[] = [];
+    const fileRe = /data-href="(https:\/\/booth\.pm\/downloadables\/\d+)"/g;
+    let last = 0;
+    for (let f; (f = fileRe.exec(block)); ) {
+      // ファイル名は落とすボタンの手前にある、最後の文字だけの div
+      const before = block.slice(last, f.index);
+      const texts = [...before.matchAll(/>([^<>]+)</g)].map((x) => decode(x[1]).trim()).filter(Boolean);
+      files.push({ url: decode(f[1]), name: texts[texts.length - 1] ?? "" });
+      last = f.index;
+    }
+    const prev = out.find((o) => o.id === id);
+    if (prev) {
+      prev.files.push(...files);
+      continue;
+    }
+    out.push({ id, name, shop: shopM ? textOf(shopM[1]) : "", url: `https://booth.pm/ja/items/${id}`, thumbnail: img ? decode(img[1]) : "", files });
   }
   return out.filter((o) => o.name || o.files.length);
 }
