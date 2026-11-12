@@ -635,8 +635,10 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           if (lastDelay !== null) body.delay = lastDelay;
           // 描くのが追いついていない（受け取った枚数より描けた枚数が 3 枚以上少ない）ときだけ、描けている
           // fps を知らせる（backend はこれより速く送らない）。追いついていれば 0（制限しない）
-          const drawn = meter.presentedFps(1000);
-          const fpsNow = meter.receivedFps(1000) - drawn >= 3 ? Math.max(1, drawn) : 0;
+          // 映し方が描く時刻まで手元に置く分（数枚）は数えない（2秒の窓で比べ、差が 2 割を超えたときだけ）
+          const drawn = meter.presentedFps(2000);
+          const got = meter.receivedFps(2000);
+          const fpsNow = got - drawn >= Math.max(3, got * 0.2) ? Math.max(1, drawn) : 0;
           if (fpsNow !== sentFps && (fpsNow === 0 || Math.abs(fpsNow - sentFps) >= 3)) {
             body.fps = fpsNow;
             sentFps = fpsNow;
@@ -653,7 +655,10 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           if (selected !== sentSelected) body.selected = selected;
           const viewNow = viewRef.current;
           if (viewNow !== sentView) body.view = viewNow;
+          // ★fps だけが変わった更新も送る（以前は送らずに「送った」ことにしていて、3fps と知らせた後の
+          //   「追いついた（0）」が届かず、backend は 3fps のまま送り続けた。2026-11-13、cramgent の実測）
           if (
+            body.fps === undefined &&
             body.pose === undefined &&
             body.width === undefined &&
             body.selected === undefined &&
