@@ -1741,7 +1741,7 @@ export function daemonLastUsed(key: string): number {
 export function peekDaemonRunning(key: string): boolean {
   const inst = instances.get(key);
   if (!inst) return false;
-  return runInProject(key, () => inst.isDaemonRunning());
+  return runInProject(key, () => inst.getDaemonStatus().state === "running");
 }
 
 /** 実体のあるプロジェクトの id（まだ一度も使っていないプロジェクトは入らない） */
