@@ -9,6 +9,7 @@ import {
   boothCards,
   boothImage,
   boothLibrary,
+  boothLibraryAll,
   getBoothItem,
   searchBooth,
 } from "../booth/booth.js";
@@ -18,7 +19,7 @@ import {
 //
 //   GET /api/booth/search?q=&category=&tags=a,b&minPrice=&maxPrice=&sort=&page=
 //   GET /api/booth/items/:id
-//   GET /api/booth/library?page=&gifts=1     買った物（画面のブラウザのログインを使う）
+//   GET /api/booth/library?page=&gifts=1&all=1   買った物（画面のブラウザのログインを使う。all=1 で全ページ）
 //   GET /api/booth/cards?ids=1,2,3            返答の商品カードの中身
 //   GET /api/booth/image?u=<booth.pximg.net の URL>   サムネイル（取って控えたもの）
 // ---------------------------------------------------------------------------
@@ -84,6 +85,11 @@ boothRouter.get("/library", async (c) => {
   const page = Math.max(1, Number(c.req.query("page") ?? 1) || 1);
   const gifts = c.req.query("gifts") === "1";
   try {
+    // all=1: 全ページ（10 分控える）。refresh=1 で読み直す
+    if (c.req.query("all") === "1") {
+      const items = await boothLibraryAll({ gifts, refresh: c.req.query("refresh") === "1" });
+      return c.json({ items, hasNext: false });
+    }
     return c.json(await boothLibrary({ page, gifts }));
   } catch (e) {
     if (e instanceof BoothLoginRequired) return c.json(apiError("booth_login_required"), 401);

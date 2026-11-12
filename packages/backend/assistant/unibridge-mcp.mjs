@@ -1017,31 +1017,32 @@ const tools = [
   {
     name: "booth_library",
     description:
-      "Items the user has bought on BOOTH (uses the login of the unibridge browser), with their download files. " +
-      "query: filter by words in the item or file name (searches up to `pages` pages, default 5). gifts: list received gifts instead. " +
+      "Items the user has bought on BOOTH (all pages at once, uses the login of the unibridge browser; cached for 10 minutes). " +
+      "query: words to find in the item, shop or file names. Space = all words must match; '|' = any of them " +
+      "(e.g. 'パンツ|ショート|shorts|denim'). Matching items come with their download files. " +
+      "Without query you get only the names of all items. gifts: received gifts instead. refresh: read BOOTH again. " +
       "If the user is not logged in, ask them to log in to BOOTH in the Browser panel.",
     inputSchema: {
       type: "object",
-      properties: { query: { type: "string" }, page: { type: "number" }, pages: { type: "number" }, gifts: { type: "boolean" } },
+      properties: { query: { type: "string" }, gifts: { type: "boolean" }, refresh: { type: "boolean" } },
     },
-    run: async ({ query, page = 1, pages, gifts = false }) => {
-      const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const maxPages = Math.min(20, Math.max(1, pages ?? (words.length ? 5 : 1)));
-      const found = [];
-      let p = page;
-      let hasNext = false;
-      for (let n = 0; n < maxPages; n++, p++) {
-        const r = await api("GET", `/api/booth/library?page=${p}${gifts ? "&gifts=1" : ""}`);
-        for (const it of r.items) {
-          const hay = [it.name, it.shop, ...it.files.map((f) => f.name)].join(" ").toLowerCase();
-          if (words.every((w) => hay.includes(w))) found.push(it);
-        }
-        hasNext = r.hasNext;
-        if (!hasNext) break;
+    run: async ({ query, gifts = false, refresh = false }) => {
+      const r = await api("GET", `/api/booth/library?all=1${gifts ? "&gifts=1" : ""}${refresh ? "&refresh=1" : ""}`);
+      const all = r.items;
+      const q = (query ?? "").trim().toLowerCase();
+      if (!q) {
+        return { total: all.length, items: all.map((i) => ({ id: i.id, name: i.name, shop: i.shop, files: i.files.length })) };
       }
+      // 「|」で区切ったどれか、の中を空白で区切った全部
+      const groups = q.split("|").map((g) => g.split(/\s+/).filter(Boolean)).filter((g) => g.length);
+      const found = all.filter((it) => {
+        const hay = [it.name, it.shop, ...it.files.map((f) => f.name)].join(" ").toLowerCase();
+        return groups.some((g) => g.every((w) => hay.includes(w)));
+      });
       return {
-        items: found.map(({ thumbnail, ...rest }) => rest),
-        nextPage: hasNext ? p + 1 : null,
+        total: all.length,
+        matched: found.length,
+        items: found.slice(0, 30).map(({ thumbnail, url, ...rest }) => rest),
         card: boothCard(found.filter((i) => i.id).slice(0, 12).map((i) => i.id)),
         note: "Download a file with booth_download (its url), then import it with import_download.",
       };

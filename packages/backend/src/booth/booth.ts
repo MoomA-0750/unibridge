@@ -401,6 +401,27 @@ export async function boothLibrary(o: { page?: number; gifts?: boolean }): Promi
   return { url, items, hasNext };
 }
 
+/**
+ * 買った物を全部（全ページ）。ページを順に読んで 10 分控える。Claude が言葉を変えて何度も探しても、
+ * BOOTH には1回しか取りに行かない（1ページずつ読ませると、答えが大きくなってファイルに逃がされ、
+ * Claude がそれを grep で読み直していた。2026-11-12）
+ */
+const allLibrary = new Map<string, { at: number; items: BoothOwned[] }>();
+
+export async function boothLibraryAll(o: { gifts?: boolean; refresh?: boolean }): Promise<BoothOwned[]> {
+  const key = o.gifts ? "gifts" : "library";
+  const hit = allLibrary.get(key);
+  if (!o.refresh && hit && Date.now() - hit.at < CACHE_MS) return hit.items;
+  const items: BoothOwned[] = [];
+  for (let page = 1; page <= 100; page++) {
+    const r = await boothLibrary({ page, gifts: o.gifts });
+    items.push(...r.items);
+    if (!r.hasNext || r.items.length === 0) break;
+  }
+  allLibrary.set(key, { at: Date.now(), items });
+  return items;
+}
+
 // ---------------------------------------------------------------------------
 // サムネイル（画面に出す。外の画像は直接読み込ませず、ここで取って控える）
 // ---------------------------------------------------------------------------
