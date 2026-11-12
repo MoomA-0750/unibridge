@@ -15,6 +15,12 @@ import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSav
 // ---------------------------------------------------------------------------
 
 const CHECK_MS = 15_000;
+/**
+ * backend が起動してからこの間は止めない。★起動し直した直後は、どの常駐も「使った時刻」が無く、
+ * 画面が様子を聞き直す前に見張ると、本人が使っている常駐を止めかねない
+ */
+const GRACE_MS = 60_000;
+const startedAt = Date.now();
 
 /** 常駐の引き継ぎの記録（unity-daemon.json）が置き場にあるプロジェクト */
 function persistedDaemonKeys(): string[] {
@@ -31,7 +37,7 @@ function persistedDaemonKeys(): string[] {
 let checking = false;
 
 async function enforce(): Promise<void> {
-  if (checking) return;
+  if (checking || Date.now() - startedAt < GRACE_MS) return;
   checking = true;
   try {
     // 触れていない常駐（backend の起動し直しの前から動いているもの）も、引き継ぐ記録から数える
