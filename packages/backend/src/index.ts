@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { config } from "./config.js";
+import { raiseTimerResolution } from "./platform/timer-resolution.js";
 import { reportLog } from "./logs/bus.js";
 import { browserRouter } from "./routes/browser.js";
 import { boothRouter } from "./routes/booth.js";
@@ -154,6 +155,8 @@ ensureToolData();
 startWorker();
 // 常駐を立てる数の上限（古い方から止める）
 startDaemonLimit();
+// Windows のタイマーを 1ms 刻みにする（配信の 60Hz の刻みのため。platform/timer-resolution.ts）
+void raiseTimerResolution();
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   reportLog("system", `[Server] listening on http://localhost:${config.port}`);

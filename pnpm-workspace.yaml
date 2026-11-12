@@ -6,8 +6,10 @@ packages:
 # pnpm-workspace.yaml に ignoredBuiltDependencies として生成していたものを
 # ここへ集約した（ネストした pnpm-workspace.yaml は別のワークスペースルートとして
 # 扱われてしまうため）。どちらもプリビルドバイナリが配布されるのでビルドは不要。
+# koffi（Windows のタイマーの細かさを上げる。platform/timer-resolution.ts）も同梱のバイナリで動く。
 allowBuilds:
   esbuild: true
+  koffi: false
   msgpackr-extract: true
   sharp: false
   unrs-resolver: false
