@@ -598,6 +598,13 @@ export function PreviewPanel() {
         const meter = streamStats(`scene-${meterId}`);
         if (sink) sink.stats = meter;
         let lastSeq = 0;
+        /**
+         * backend に返す「受け取った番号」。★動画は描いた1枚の番号を返す（受け取った番号を返していたので、
+         * 端末のデコードが追いつかないと描く前の列が伸び続け、操作から表示まで 7 秒遅れた。2026-11-13、
+         * 手元の Chrome の実測）。backend は返ってこない分が ACK_WINDOW 枚になると描くのを待つので、
+         * 遅れは数枚分で止まる。描いた1枚が分からない映し方では、受け取った番号を返す
+         */
+        const ackSeq = () => (sink?.presentsFrames ? meter.presentedSeq : lastSeq);
         let lastDelay: number | null = null;
         let sentPose: PreviewPose | null | undefined = undefined;
         let sentSize = "";
@@ -618,7 +625,8 @@ export function PreviewPanel() {
           const v = viewportRef.current;
           const s = streamSize(v?.clientWidth ?? 960, v?.clientHeight ?? 540);
           const pose = poseRef.current;
-          const body: Parameters<typeof updatePreviewStream>[1] = { n: ++updateNo, ack: lastSeq };
+          const ack = ackSeq();
+          const body: Parameters<typeof updatePreviewStream>[1] = { n: ++updateNo, ack };
           if (lastDelay !== null) body.delay = lastDelay;
           if (pose !== sentPose) {
             body.pose = pose;
@@ -637,7 +645,7 @@ export function PreviewPanel() {
             body.width === undefined &&
             body.selected === undefined &&
             body.view === undefined &&
-            lastSeq === sentAck
+            ack === sentAck
           )
             return;
           // 送った時点で「送った」ことにする（届くのを待たない）
@@ -645,7 +653,7 @@ export function PreviewPanel() {
           sentSelected = selected;
           sentView = viewNow;
           sentSize = `${s.width}x${s.height}`;
-          sentAck = lastSeq;
+          sentAck = ack;
           inFlight += 1;
           updatePreviewStream(sid, body)
             .catch(() => {
@@ -673,7 +681,8 @@ export function PreviewPanel() {
             poseRef.current !== sentPose ||
             `${s.width}x${s.height}` !== sentSize ||
             outlineRef.current !== sentSelected ||
-            viewRef.current !== sentView
+            viewRef.current !== sentView ||
+            ackSeq() !== sentAck
           ) {
             sendUpdate();
           }

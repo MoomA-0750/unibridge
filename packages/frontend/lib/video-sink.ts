@@ -22,6 +22,8 @@ export interface VideoSink {
   push(data: Uint8Array, key: boolean, meta?: FrameMeta): void;
   /** 描いた1枚を記録する先（lib/stream-stats.ts） */
   stats: StreamStats | null;
+  /** 描いた1枚が分かるか（分かれば、backend には描いた番号を返す） */
+  readonly presentsFrames: boolean;
   /** 映せなくなった理由（デコーダの失敗など）。あれば JPEG に戻す */
   readonly error: Error | null;
   /** 映す大きさが変わったとき（ギズモの位置合わせに使う） */
@@ -75,6 +77,7 @@ export function createVideoSink(): VideoSink | null {
 class WebCodecsSink implements VideoSink {
   readonly element = document.createElement("canvas");
   readonly kind = "webcodecs" as const;
+  readonly presentsFrames = true;
   error: Error | null = null;
   onResize: (() => void) | null = null;
   stats: StreamStats | null = null;
@@ -184,6 +187,7 @@ const MAX_TARGET_LAG = 0.25;
 class MseSink implements VideoSink {
   readonly element = document.createElement("video");
   readonly kind = "mse" as const;
+  readonly presentsFrames = typeof (HTMLVideoElement.prototype as { requestVideoFrameCallback?: unknown }).requestVideoFrameCallback === "function";
   error: Error | null = null;
   onResize: (() => void) | null = null;
   stats: StreamStats | null = null;

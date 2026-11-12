@@ -27,6 +27,11 @@ export class StreamStats {
 
   constructor(readonly name: string) {}
 
+  /** 最後に描いた1枚の番号 */
+  get presentedSeq(): number {
+    return this.lastPresentedSeq;
+  }
+
   onPoseSent(n: number): void {
     this.poseSent.set(n, performance.now());
     if (this.poseSent.size > KEEP) this.poseSent.delete(this.poseSent.keys().next().value!);
