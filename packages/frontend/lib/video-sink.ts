@@ -22,7 +22,7 @@ export interface VideoSink {
   push(data: Uint8Array, key: boolean, meta?: FrameMeta): void;
   /** 描いた1枚を記録する先（lib/stream-stats.ts） */
   stats: StreamStats | null;
-  /** 描いた1枚が分かるか（分かれば、backend には描いた番号を返す） */
+  /** backend に描いた1枚の番号を返すか（返せば、端末が描くのに追いつかないとき backend が待つ） */
   readonly presentsFrames: boolean;
   /** 映せなくなった理由（デコーダの失敗など）。あれば JPEG に戻す */
   readonly error: Error | null;
@@ -187,7 +187,9 @@ const MAX_TARGET_LAG = 0.25;
 class MseSink implements VideoSink {
   readonly element = document.createElement("video");
   readonly kind = "mse" as const;
-  readonly presentsFrames = typeof (HTMLVideoElement.prototype as { requestVideoFrameCallback?: unknown }).requestVideoFrameCallback === "function";
+  // ★MSE は再生を始める前に数枚溜めるので、描いた番号を返すと backend が描くのを待って互いに止まった。
+  //   受け取った番号を返し、遅れは再生の速さで詰める（seekToLive）
+  readonly presentsFrames = false;
   error: Error | null = null;
   onResize: (() => void) | null = null;
   stats: StreamStats | null = null;
