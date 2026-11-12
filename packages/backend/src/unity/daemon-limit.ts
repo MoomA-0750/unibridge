@@ -1,7 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { config } from "../config.js";
 import { queueFor } from "../jobs/queue.js";
 import { reportLog } from "../logs/bus.js";
-import { runInProject } from "../projects/scope.js";
+import { isValidProjectId, runInProject } from "../projects/scope.js";
 import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSaving } from "./daemon.js";
 
 // ---------------------------------------------------------------------------
@@ -13,13 +15,28 @@ import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSav
 // ---------------------------------------------------------------------------
 
 const CHECK_MS = 15_000;
+
+/** 常駐の引き継ぎの記録（unity-daemon.json）が置き場にあるプロジェクト */
+function persistedDaemonKeys(): string[] {
+  const root = path.join(config.screenshotBaseDir, "projects");
+  try {
+    return fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && isValidProjectId(d.name) && fs.existsSync(path.join(root, d.name, "unity-daemon.json")))
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
 let checking = false;
 
 async function enforce(): Promise<void> {
   if (checking) return;
   checking = true;
   try {
-    const running = createDaemonKeys().filter((k) => peekDaemonRunning(k));
+    // 触れていない常駐（backend の起動し直しの前から動いているもの）も、引き継ぐ記録から数える
+    const keys = new Set([...createDaemonKeys(), ...persistedDaemonKeys()]);
+    const running = [...keys].filter((k) => peekDaemonRunning(k));
     let over = running.length - config.unityDaemon.maxDaemons;
     if (over <= 0) return;
     const byOldest = [...running].sort((a, b) => daemonLastUsed(a) - daemonLastUsed(b));

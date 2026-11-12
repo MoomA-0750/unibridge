@@ -1739,9 +1739,14 @@ export function daemonLastUsed(key: string): number {
  *   一番長く使われていないものではなく、並びの先頭（本人が使っていたもの）を止めていた
  */
 export function peekDaemonRunning(key: string): boolean {
-  const inst = instances.get(key);
-  if (!inst) return false;
-  return runInProject(key, () => inst.getDaemonStatus().state === "running");
+  let inst = instances.get(key);
+  if (!inst) {
+    // backend を起動し直した後、まだ誰も触れていない（引き継ぐ記録だけがある）常駐
+    inst = runInProject(key, () => createDaemon());
+    instances.set(key, inst);
+  }
+  const target = inst;
+  return runInProject(key, () => target.getDaemonStatus().state === "running");
 }
 
 /** 実体のあるプロジェクトの id（まだ一度も使っていないプロジェクトは入らない） */
