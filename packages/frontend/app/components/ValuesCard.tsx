@@ -25,6 +25,8 @@ import styles from "../ui.module.css";
 // ★値は書いた時点のものではなく、開いたときの今の値を読む（返答のあとに変わっていることがある）。
 // ★スライダーを離したら書く（動かしている間は書かない。1回が操作履歴の1件になる）。
 //   書いたら顔を撮り直して、カードの上に出す（Scene パネルを開いていなくても結果が見える）
+// ★写真の大きさは右下の角を引いて変えられる（端末ごとに覚える）。撮る大きさは見せる大きさ×画面の密度に合わせる
+// ★書いている間も写真は暗くしない（暗くすると、離したあと元に戻るまでの間が「止まった」ように見えた）
 // ★動かしている間も、写真はその場で変える: 動かしている途中の値を書かずに当てて小さく撮る
 //   （preview/clips の overrides。シーンも .anim も変えない）。撮っている最中に動かした分は
 //   最後の値だけを覚えておき、撮り終えたら続けて撮る（頼みを溜めない）
@@ -55,6 +57,34 @@ export function parseValuesSpec(text: string): ValuesCardSpec | null {
   }
 }
 
+const MIN_IMAGE = 96;
+const MAX_IMAGE = 640;
+const IMAGE_SIZE_KEY = "unibridge.valuesCard.imageSize";
+
+function readImageSize(): number {
+  try {
+    const v = Number(window.localStorage.getItem(IMAGE_SIZE_KEY));
+    if (Number.isFinite(v) && v >= MIN_IMAGE && v <= MAX_IMAGE) return v;
+  } catch {
+    // 覚えておけなくても既定の大きさで出す
+  }
+  return 160;
+}
+
+function writeImageSize(v: number) {
+  try {
+    window.localStorage.setItem(IMAGE_SIZE_KEY, String(v));
+  } catch {
+    // 覚えておけなくてもよい
+  }
+}
+
+/** 見せる大きさ（CSS の px）を、画面の密度に合わせた撮る大きさにする（64 刻み・上限つき） */
+function shotPixels(cssSize: number, cap: number): number {
+  const dpr = typeof window === "undefined" ? 1 : Math.min(2, window.devicePixelRatio || 1);
+  return Math.max(128, Math.min(cap, Math.ceil((cssSize * dpr) / 64) * 64));
+}
+
 /** 行の名前（blendShape. を外す。Body 以外の物は道筋も添える） */
 function rowLabel(b: ValueBinding): { name: string; where: string } {
   const name = b.property.replace(/^blendShape\./, "");
@@ -78,6 +108,10 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   const draftsRef = useRef<Record<number, number>>({});
   /** その場の撮影: 撮っている最中か・撮り終えたらもう一度撮るか・古い絵を捨てる番号 */
   const live = useRef({ busy: false, again: false, gen: 0 });
+  /** 写真を見せる大きさ（CSS の px）。右下の角を引いて変える */
+  const [imageSize, setImageSize] = useState(readImageSize);
+  const imageSizeRef = useRef(imageSize);
+  imageSizeRef.current = imageSize;
 
   const load = useCallback(async () => {
     const s = JSON.parse(specKey) as ValuesCardSpec;
@@ -95,14 +129,15 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
       // 新しい表情（まだ無い .anim）は撮れないので、当てない顔を撮る
       const gen = ++live.current.gen;
       const first = s.target === "clip" && s.clip ? s.clip : "(none)";
-      const res = await previewClips({ clips: [first], width: 256, height: 256 });
+      const px = shotPixels(imageSizeRef.current, 768);
+      const res = await previewClips({ clips: [first], width: px, height: px });
       const it = res.items[0];
       if (it?.ok && it.image) {
         baseRef.current = first;
         if (gen === live.current.gen) setImage(`data:image/jpeg;base64,${it.image}`);
       } else if (s.target === "clip") {
         baseRef.current = "(none)";
-        const base = await previewClips({ clips: ["(none)"], width: 256, height: 256 });
+        const base = await previewClips({ clips: ["(none)"], width: px, height: px });
         if (gen === live.current.gen && base.items[0]?.ok && base.items[0].image) setImage(`data:image/jpeg;base64,${base.items[0].image}`);
       }
     } catch {
@@ -129,7 +164,9 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     l.again = false;
     const gen = ++l.gen;
     const overrides = Object.entries(draftsRef.current).map(([i, value]) => ({ ...spec.values[Number(i)], value }));
-    previewClips({ clips: [baseRef.current], width: 192, height: 192, quality: 70, overrides })
+    // 動かしている間は速さを優先して小さめに撮る（見せる大きさの 3/4、512 まで）
+    const px = shotPixels(imageSizeRef.current * 0.75, 512);
+    previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides })
       .then((res) => {
         const it = res.items[0];
         if (gen === live.current.gen && it?.ok && it.image) setImage(`data:image/jpeg;base64,${it.image}`);
@@ -208,8 +245,40 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
       </header>
       <div className={styles.valuesCardBody}>
         {image && (
-          // eslint-disable-next-line @next/next/no-img-element -- Unity が撮った絵をそのまま出す
-          <img src={image} alt={title} className={`${styles.valuesCardImage} ${busy ? styles.valuesCardImageBusy : ""}`} />
+          <div className={styles.valuesCardImageWrap} style={{ width: imageSize }}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- Unity が撮った絵をそのまま出す */}
+            <img src={image} alt={title} className={styles.valuesCardImage} draggable={false} />
+            <span
+              className={styles.valuesCardResize}
+              role="separator"
+              aria-label={t("values.resize_image")}
+              title={t("values.resize_image")}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                const el = e.currentTarget;
+                el.setPointerCapture(e.pointerId);
+                const start = { x: e.clientX, y: e.clientY, size: imageSizeRef.current };
+                // カードの幅より大きくしない
+                const max = Math.max(MIN_IMAGE, (el.closest("section")?.clientWidth ?? 640) - 26);
+                const move = (ev: PointerEvent) => {
+                  const d = Math.max(ev.clientX - start.x, ev.clientY - start.y);
+                  setImageSize(Math.round(Math.min(max, MAX_IMAGE, Math.max(MIN_IMAGE, start.size + d))));
+                };
+                const up = () => {
+                  el.removeEventListener("pointermove", move);
+                  el.removeEventListener("pointerup", up);
+                  el.removeEventListener("pointercancel", up);
+                  writeImageSize(imageSizeRef.current);
+                  // 大きくしたら、その大きさで撮り直す（動かしている途中の値があればそれで）
+                  if (Object.keys(draftsRef.current).length) shootLive();
+                  else void shoot();
+                };
+                el.addEventListener("pointermove", move);
+                el.addEventListener("pointerup", up);
+                el.addEventListener("pointercancel", up);
+              }}
+            />
+          </div>
         )}
         <ul className={styles.valuesList}>
           {spec.values.map((b, i) => {

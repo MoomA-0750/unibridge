@@ -693,10 +693,19 @@ previewRouter.get("/stream", async (c) => {
     return promise;
   };
 
-  /** 動画にする。失敗したらこの配信は以後 JPEG に切り替える（null を返す） */
+  /** 続けて動画にできなかった回数（3 回続いたら JPEG に切り替える） */
+  let encodeFailures = 0;
+  /**
+   * 動画にする。大きさの違う絵（パネルの大きさを変えた直後に、前の大きさで描かれた絵）は捨てて "skip" を返す。
+   * 失敗はエンコーダを作り直して次の絵でやり直し、3 回続いたらこの配信は以後 JPEG に切り替える（null を返す）。
+   * ★以前は1回の失敗で JPEG（画質 75）に切り替え、その配信の間ずっと荒いままだった（2026-11-12、tofu の
+   *   ログに「Raw frame size mismatch: 2764800 bytes for 1096x840」「did not return a frame in time」）
+   */
   const encode = async (frame: RenderedFrame) => {
     const info = session.encoderInfo;
     if (!info) return null;
+    const expected = session.width * session.height * (frame.format === "rgba" ? 4 : 3);
+    if (frame.buf.length !== expected) return "skip" as const;
     try {
       const fps = frame.pushed ? 60 : 30;
       const bitrate = session.rate.bitrate(maxBitrateFor(session.width, session.height, fps));
@@ -712,17 +721,23 @@ previewRouter.get("/stream", async (c) => {
         enc?.close();
         enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate, frame.format, fps);
       }
-      return await enc.encode(frame.buf);
+      const out = await enc.encode(frame.buf);
+      encodeFailures = 0;
+      return out;
     } catch (e) {
       // 配信を閉じたのでエンコーダも閉じた。切り替える相手がいない
       if (signal.aborted) return null;
+      session.encoder?.close();
+      session.encoder = null;
+      if (++encodeFailures < 3) {
+        reportLog("unity", `[Preview] 動画にできなかったので、エンコーダを作り直します: ${e instanceof Error ? e.message : String(e)}`, "warn");
+        return "skip" as const;
+      }
       reportLog(
         "unity",
         `[Preview] 動画にできなかったので、この配信は JPEG に切り替えます: ${e instanceof Error ? e.message : String(e)}`,
         "warn"
       );
-      session.encoder?.close();
-      session.encoder = null;
       session.encoderInfo = null;
       session.codec = "jpeg";
       return null;
@@ -811,8 +826,8 @@ previewRouter.get("/stream", async (c) => {
           const encStarted = Date.now();
           const encoded = await encode(frame);
           encodeMs = Date.now() - encStarted;
-          // 符号化に失敗した。次の1枚から JPEG で描き直す
-          if (!encoded) {
+          // 符号化に失敗した。次の1枚から JPEG で描き直す（"skip" は動画のまま次の1枚を待つ）
+          if (!encoded || encoded === "skip") {
             lastBuf = null;
             continue;
           }

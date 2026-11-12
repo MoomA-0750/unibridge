@@ -407,6 +407,7 @@ export const ja = {
   "assistant.tool.import_download": "落としたものを取り込んだ",
   "assistant.placeholder": "聞きたいこと・頼みたいこと（Enter で送る、Shift+Enter で改行）",
   "assistant.send": "送る",
+  "values.resize_image": "右下を引いて写真の大きさを変える",
   "values.title_scene": "ふだんの顔",
   "values.title_clip": "{clip}",
   "values.kind_scene": "シーンの値",

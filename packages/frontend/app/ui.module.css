@@ -3616,18 +3616,35 @@
   align-items: flex-start;
 }
 
-.valuesCardImage {
-  width: 160px;
+/* 写真の箱。幅は画面が決める（右下の角を引いて変える）。カードより広くはしない */
+.valuesCardImageWrap {
+  position: relative;
+  flex: none;
   max-width: 100%;
+}
+
+.valuesCardImage {
+  display: block;
+  width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
   border-radius: 8px;
   border: 1px solid var(--border);
-  transition: opacity 0.2s;
 }
 
-.valuesCardImageBusy {
-  opacity: 0.55;
+/* 右下の角。引くと写真の大きさが変わる */
+.valuesCardResize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  touch-action: none;
+  border-bottom-right-radius: 8px;
+  background:
+    linear-gradient(135deg, transparent 0 55%, rgb(255 255 255 / 0.9) 55% 62%, transparent 62% 72%, rgb(255 255 255 / 0.9) 72% 79%, transparent 79%);
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.6));
 }
 
 .valuesList {
@@ -3691,9 +3708,6 @@
 
 /* 狭いカード（スマホ）: 写真を小さくし、値の行は写真の下に全幅で並べる */
 @container (max-width: 480px) {
-  .valuesCardImage {
-    width: 96px;
-  }
 
   .valuesList {
     flex-basis: 100%;

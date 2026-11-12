@@ -397,6 +397,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.tool.import_download": "Imported a download",
   "assistant.placeholder": "Ask or request something (Enter to send, Shift+Enter for a new line)",
   "assistant.send": "Send",
+  "values.resize_image": "Drag to resize the picture",
   "values.title_scene": "Base face",
   "values.title_clip": "{clip}",
   "values.kind_scene": "Scene values",
