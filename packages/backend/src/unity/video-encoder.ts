@@ -214,7 +214,9 @@ export class H264Encoder {
         "-vf", "vflip",
         "-pix_fmt", "yuv420p",
         "-c:v", info.encoder, ...encoderArgs(info.encoder),
-        "-b:v", String(bitrate), "-maxrate", String(bitrate), "-bufsize", String(Math.round(bitrate / 2)),
+        // ★VBV は2枚分（以前は 0.5 秒分で、大きな1枚が来ると数枚分の遅れになった。低遅延の配信の定石は
+        //   1〜2枚分。2026-11-13 の調べ）
+        "-b:v", String(bitrate), "-maxrate", String(bitrate), "-bufsize", String(Math.round((bitrate / fps) * 2)),
         "-bf", "0", "-g", "600",
         "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1",
         "pipe:1",
