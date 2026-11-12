@@ -7631,12 +7631,13 @@
   flex: 1;
   height: 3px;
   border-radius: 2px;
-  background: rgb(255 255 255 / 0.55);
-  box-shadow: 0 0 1px rgb(0 0 0 / 0.5);
+  background: rgb(255 255 255 / 0.6);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18);
 }
 
+/* 今見ている絵。明るい絵の上でも分かるようにアクセントの色にする */
 .boothCardDotOn {
-  background: #fff;
+  background: var(--accent);
 }
 
 .boothCardName {
