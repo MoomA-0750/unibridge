@@ -1,4 +1,6 @@
-import type { BackgroundJob } from "@/lib/api";
+import type { BackgroundAssistant, BackgroundJob } from "@/lib/api";
+import type { MessageKey } from "@/lib/i18n";
+import { toolDetail, toolKey } from "@/lib/assistant-tools";
 import { executeSteps, prepareSteps } from "@/lib/upload-steps";
 import type { UploadBuildTarget } from "@/lib/types";
 import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
@@ -39,8 +41,19 @@ export function uploadView(j: BackgroundJob): UploadView | null {
     total: all.length,
     stepKey: active ? active.s.key : null,
     // ★今の段階の割合は文に足さない。バーは全体の割合なので、並べると食い違って見えた
-    detail: active?.s.detail?.kind === "status" ? active.s.detail.text : null,
+    //   SDK の文面に入っている割合（「Uploading File (30%)...」）も、同じ理由で外す
+    detail: active?.s.detail?.kind === "status" ? active.s.detail.text.replace(/\s*\(\d+%\)/g, "") : null,
     target: groups.length > 1 && active?.target ? UPLOAD_BUILD_TARGET_LABEL[active.target] : null,
   };
 }
 
+
+/** 返答中の Claude が今していること（読める言葉で）。t は useT() の関数 */
+export function assistantNow(a: BackgroundAssistant, t: (key: MessageKey, params?: Record<string, string | number>) => string): string {
+  if (a.waitingPermission) return t("tasks.assistant_permission");
+  if (!a.current) return t("tasks.assistant_thinking");
+  const key = a.currentTool ? toolKey(a.currentTool) : null;
+  const detail = toolDetail(a.current);
+  const label = key ? t(key) : a.current;
+  return t("tasks.assistant_now", { what: key && detail ? `${label} · ${detail}` : label });
+}

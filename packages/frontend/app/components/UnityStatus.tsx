@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TaskCenter } from "./TaskCenter";
 import { fetchBackgroundTasks } from "@/lib/api";
-import { uploadView } from "./taskProgress";
+import { assistantNow, uploadView } from "./taskProgress";
 import { hasKey } from "@/lib/i18n";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
@@ -189,9 +189,7 @@ function useBackgroundStrip(active: boolean): Strip | null {
                     : d.assistant
                       ? {
                           kind: "Claude",
-                          name: d.assistant.waitingPermission
-                            ? t("tasks.assistant_permission")
-                            : d.assistant.current ?? t("tasks.assistant_thinking"),
+                          name: assistantNow(d.assistant, t),
                           progress: null,
                         }
                       : null,

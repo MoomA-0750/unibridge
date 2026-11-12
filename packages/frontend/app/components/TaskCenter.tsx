@@ -15,7 +15,7 @@ import {
 import { formatBytes } from "@/lib/format";
 import type { UploadBuildTarget } from "@/lib/types";
 import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
-import { uploadView } from "./taskProgress";
+import { assistantNow, uploadView } from "./taskProgress";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { refreshUnityStatus } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
@@ -111,6 +111,9 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
 
   // --- 裏の仕事 ---------------------------------------------------------------
   const visibleJobs = (data?.jobs ?? []).filter((j) => !j.quiet);
+  // 順番待ちの仕事が、何の終わりを待っているか（Unity の仕事は1つずつ）
+  const activeJob = (data?.jobs ?? []).find((j) => j.state === "active");
+  const waitingFor = activeJob ? `${jobLabel(activeJob)}${activeJob.detail ? ` (${activeJob.detail})` : ""}` : null;
   const quietJobs = (data?.jobs ?? []).filter((j) => j.quiet);
   const downloads = (data?.downloads ?? []).filter((d) => d.state === "inProgress");
   const runningTasks = (data?.tasks ?? []).filter((x) => x.state === "running");
@@ -291,7 +294,9 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
               {up && <Progress value={up.value} />}
               <span className={styles.taskMeta}>
                 {j.state === "waiting"
-                  ? t("tasks.waiting")
+                  ? waitingFor
+                    ? t("tasks.waiting_for", { name: waitingFor })
+                    : t("tasks.waiting")
                   : up && up.stepKey
                     ? `${t("tasks.upload_steps", {
                         done: up.done,
@@ -341,11 +346,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
                   .join(" · ") || t("tasks.assistant")}
               </span>
               <span className={styles.taskLog} title={data.assistant.current ?? undefined}>
-                {data.assistant.waitingPermission
-                  ? t("tasks.assistant_permission")
-                  : data.assistant.current
-                    ? t("tasks.assistant_now", { what: data.assistant.current })
-                    : t("tasks.assistant_thinking")}
+                {assistantNow(data.assistant, t)}
               </span>
             </li>
           )}

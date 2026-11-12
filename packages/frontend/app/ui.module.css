@@ -1348,6 +1348,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* 斜体の最後の字は枠の右へはみ出して描かれ、overflow で欠けていた（Bottoms の s など） */
+  padding-right: 0.2em;
 }
 
 .hierarchyNameInactive {
@@ -4701,11 +4703,15 @@
 .previewOverlayHint {
   left: 8px;
   bottom: 6px;
-  right: 8px;
+  /* ★影だけでは、白い足や明るい床の上で読めなかった（2026-11-12）。文の幅だけの暗い下地を敷く */
+  max-width: calc(100% - 16px);
+  width: fit-content;
   margin: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: rgba(0, 0, 0, 0.5);
   font-size: 11px;
   color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 
 /* Scene ビュー右上の向きのギズモ */

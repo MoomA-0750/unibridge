@@ -2499,6 +2499,8 @@ export type BackgroundAssistant = {
   toolCount: number;
   /** いま動いている道具（無ければ考えている・書いている） */
   current: string | null;
+  /** 今動いている道具の名前 */
+  currentTool?: string | null;
   waitingPermission: boolean;
 };
 

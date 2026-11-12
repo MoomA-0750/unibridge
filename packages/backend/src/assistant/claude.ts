@@ -387,12 +387,14 @@ export function assistantActivity(): {
   startedAt: number | null;
   toolCount: number;
   current: string | null;
+  /** 今動いている道具の名前（画面が読める言葉に置き換える） */
+  currentTool: string | null;
   waitingPermission: boolean;
 } | null {
   if (!running || !isBusy(running)) return null;
   const sid = running.sessionId;
   const session = liveSessions.get(sid) ?? loadSession(sid);
-  if (!session) return { sessionId: sid, title: "", startedAt: null, toolCount: 0, current: null, waitingPermission: false };
+  if (!session) return { sessionId: sid, title: "", startedAt: null, toolCount: 0, current: null, currentTool: null, waitingPermission: false };
   const last = [...session.messages].reverse().find((m) => m.role === "assistant");
   const tools = (last?.tools ?? []).filter((x) => x.name !== "permission");
   const pendingPermission = (last?.tools ?? []).some((x) => x.name === "permission" && x.ok === undefined);
@@ -404,6 +406,7 @@ export function assistantActivity(): {
     toolCount: tools.length,
     // 結果の来ていない道具が今動いているもの。来ていれば考えている・書いている
     current: now && now.ok === undefined ? now.summary : null,
+    currentTool: now && now.ok === undefined ? now.name : null,
     waitingPermission: pendingPermission,
   };
 }

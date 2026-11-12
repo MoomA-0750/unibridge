@@ -21,6 +21,7 @@ import { notifyUnityContentChanged } from "@/lib/events";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
+import { toolKey, toolDetail } from "@/lib/assistant-tools";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
@@ -48,54 +49,9 @@ const CHANGING = new Set([
   "remove_component",
   "run_menu_item",
   "save_scene",
+  // 値（ふだんの顔・表情）を変えた。抜けていて、Claude が変えても Hierarchy と履歴を取り直していなかった
+  "set_values",
 ]);
-
-/** 道具の名前を、画面で読める言葉にする（知らないものは名前のまま） */
-function toolKey(name: string): MessageKey | null {
-  const short = name.replace(/^mcp__unibridge__/, "");
-  switch (short) {
-    case "get_status":
-    case "list_scenes":
-    case "list_prefabs":
-    case "get_hierarchy":
-    case "get_inspector":
-    case "set_property":
-    case "add_prefab":
-    case "delete_gameobject":
-    case "remove_component":
-    case "list_menu_items":
-    case "run_menu_item":
-    case "save_scene":
-    case "list_history":
-    case "Read":
-    case "Glob":
-    case "Grep":
-    case "Bash":
-    case "Edit":
-    case "Write":
-    case "NotebookEdit":
-    case "WebFetch":
-    case "WebSearch":
-    case "ExitPlanMode":
-    case "browser_open":
-    case "browser_read":
-    case "browser_click":
-    case "browser_type":
-    case "browser_key":
-    case "browser_scroll":
-    case "browser_back":
-    case "browser_screenshot":
-    case "scene_screenshot":
-    case "preview_clips":
-    case "list_downloads":
-    case "extract_download":
-    case "place_download":
-    case "import_download":
-      return `assistant.tool.${short}` as MessageKey;
-    default:
-      return null;
-  }
-}
 
 /** 道具を探す・自分用のメモなど、利用者に見せる意味が無い内部の呼び出し */
 const HIDDEN_TOOLS = new Set(["ToolSearch", "TodoWrite"]);
@@ -151,7 +107,7 @@ function PermissionLine({ tool, live }: { tool: ToolCall; live: boolean }) {
 function ToolLine({ tool, finished, oneLine }: { tool: ToolCall; finished: boolean; oneLine?: boolean }) {
   const t = useT();
   const key = toolKey(tool.name);
-  const detail = tool.summary.includes(": ") ? tool.summary.slice(tool.summary.indexOf(": ") + 2) : "";
+  const detail = toolDetail(tool.summary);
   const Tag = oneLine ? "span" : "li";
   return (
     <Tag
