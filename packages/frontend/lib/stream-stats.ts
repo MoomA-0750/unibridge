@@ -63,6 +63,15 @@ export class StreamStats {
     return Math.round((n * 1000) / windowMs);
   }
 
+  /** 生の記録（計測の道具が詳しく調べるとき） */
+  dump() {
+    return {
+      received: [...this.received.entries()].map(([seq, r]) => ({ seq, ...r })),
+      presented: this.presented,
+      poseSent: [...this.poseSent.entries()].map(([n, t]) => ({ n, t })),
+    };
+  }
+
   reset(): void {
     this.presented = [];
     this.motionToPhoton = [];
@@ -110,5 +119,6 @@ if (typeof window !== "undefined") {
     names: () => [...registry.keys()],
     summary: (name?: string) => (name ? registry.get(name)?.summary() : [...registry.values()].map((s) => s.summary())),
     reset: () => registry.forEach((s) => s.reset()),
+    dump: (name: string) => registry.get(name)?.dump(),
   };
 }

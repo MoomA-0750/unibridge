@@ -177,6 +177,8 @@ const TIMESCALE = 90000;
 const FRAME_DURATION = 1500;
 /** 目標の遅れの下限・上限（秒） */
 const MIN_TARGET_LAG = 0.03;
+/** 描き始めた時刻がこれより空いたら、止まっていたとみなして時刻を詰める（ms） */
+const GAP_MS = 200;
 const MAX_TARGET_LAG = 0.25;
 
 class MseSink implements VideoSink {
@@ -260,6 +262,12 @@ class MseSink implements VideoSink {
     const cap = meta?.capturedAt;
     if (typeof cap === "number") {
       if (this.baseCapturedAt === null) this.baseCapturedAt = cap;
+      // ★絵が変わらない間は backend が送らないので、動かし始めると描き始めた時刻が数秒飛ぶ。そのまま
+      //   時刻に使うと再生の時刻に隙間ができ、そこで再生が止まった。止まっていた分は1枚分だけ進める
+      if (this.lastCapturedAt !== null && cap - this.lastCapturedAt > GAP_MS) {
+        this.baseCapturedAt += cap - this.lastCapturedAt - FRAME_DURATION / (TIMESCALE / 1000);
+        this.lastReceivedAt = null;
+      }
       dts = Math.max(this.dts, Math.round((cap - this.baseCapturedAt) * (TIMESCALE / 1000)));
       if (this.lastCapturedAt !== null && this.lastReceivedAt !== null) {
         const d = Math.abs((now - this.lastReceivedAt) - (cap - this.lastCapturedAt)) / 1000;
