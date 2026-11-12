@@ -23,6 +23,7 @@ import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { streamStats } from "@/lib/stream-stats";
 import { PackageImportDialog } from "./PackageImportDialog";
 
 // ---------------------------------------------------------------------------
@@ -145,6 +146,8 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
       while (!ctrl.signal.aborted) {
         // 動画で映せるなら動画で頼む（backend が動画にできなければ JPEG が来る）
         const sink = createVideoSink();
+        // 実測（描いた枚数・間隔。lib/stream-stats.ts）
+        if (sink) sink.stats = streamStats(`browser-${tab}`);
         try {
           const stream = await openBrowserStream(ctrl.signal, sink, tab);
           for (;;) {
