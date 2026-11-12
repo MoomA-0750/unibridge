@@ -461,7 +461,7 @@ const MIN_INTERVAL_MS = 33;
  * つなぎっぱなしの線で描くときの間隔の下限（60fps）。
  * 1枚ごとの往復とファイルが無くなり、Unity は GPU を待たずに読むので、30fps の天井を越えられる
  */
-const PUSH_INTERVAL_MS = 16;
+const PUSH_INTERVAL_MS = 1000 / 60;
 /** つなぎっぱなしの線で、重ねて頼んでおく枚数の上限 */
 const AHEAD_PUSH = 3;
 /** 同じ絵が続いた時の間隔の上限 */
@@ -661,11 +661,9 @@ previewRouter.get("/stream", async (c) => {
   };
   /** 先に頼んである次の1枚（つなぎっぱなしの線では数枚） */
   const ahead: RenderJob[] = [];
-  let lastStartAt = 0;
   /** 直前の1枚が前と違う絵だったか（動いている間だけ重ねて頼む） */
   let moving = false;
   const startRender = (): RenderJob => {
-    lastStartAt = Date.now();
     const job: RenderJob = {
       started: Date.now(),
       version: session.version,
@@ -680,38 +678,58 @@ previewRouter.get("/stream", async (c) => {
     return job;
   };
 
+  /** つなぎっぱなしの線で動画を流せるか（重ねて頼み、決まった間隔で描かせられる） */
+  const pushing = () =>
+    session.frames !== null && !session.frames.closed && session.codec === "h264" && (session.game || session.pose !== null);
+
   /**
-   * ★つなぎっぱなしの線で描いている間は、間隔（16ms）ごとに次の1枚を重ねて頼む。頼んでから
-   *   届くまで約25ms（Unity の次の update を待つ・GPU から読む）掛かるので、1枚ずつ待つと 33fps で
-   *   止まった（2026-11-03、tofu）。重ねても描くのは Unity のメインスレッドで1枚4ms程度
+   * ★動いている間は、決まった間隔（60Hz の 16.67ms、画面が追いつかなければその fps）の刻みで1枚ずつ頼む。
+   *   以前は「1枚を待つ間に 16ms ごと」「送った後に間隔が過ぎていれば」と、送る流れの合間に頼んでいて、
+   *   描き始めの間隔が 16〜33ms にばらついた。画面は描き始めた時刻（capturedAt）に合わせて描くので
+   *   （lib/video-sink.ts）、刻みが揃っていれば描く間隔も揃う（2026-11-13、cramgent からの実測）。
+   *   重ねられる数（AHEAD_PUSH）や受け取りの遅れ（ACK_WINDOW）で頼めない刻みは飛ばす（刻みはずらさない）
    */
-  const topUp = () => {
-    const pushing =
-      session.frames !== null && !session.frames.closed && session.codec === "h264" && (session.game || session.pose !== null);
-    while (
-      pushing &&
-      moving &&
-      ahead.length < AHEAD_PUSH &&
-      Date.now() - lastStartAt >= Math.max(PUSH_INTERVAL_MS, clientInterval(session)) &&
-      seq + 1 + ahead.length - session.ack < ACK_WINDOW
-    ) {
+  let tickTimer: ReturnType<typeof setTimeout> | null = null;
+  let gridAt = 0;
+  /** 刻みで頼んだ1枚を待っている pull を起こす */
+  let onTicked: (() => void) | null = null;
+  const ticking = () => pushing() && moving && !signal.aborted;
+  const tick = () => {
+    tickTimer = null;
+    if (!ticking()) {
+      gridAt = 0;
+      return;
+    }
+    if (ahead.length < AHEAD_PUSH && seq + 1 + ahead.length - session.ack < ACK_WINDOW) {
       ahead.push(startRender());
+      onTicked?.();
     }
+    const T = Math.max(PUSH_INTERVAL_MS, clientInterval(session));
+    const now = performance.now();
+    // 刻みから1つ以上遅れた（イベントループが詰まった）ら、今から刻み直す
+    gridAt = gridAt && now - gridAt < T ? gridAt + T : now + T;
+    tickTimer = setTimeout(tick, Math.max(0, gridAt - performance.now()));
   };
-  /** 1枚を待つ間も、間隔ごとに次を頼む */
-  const awaitTopping = async (promise: Promise<RenderedFrame>): Promise<RenderedFrame> => {
-    let settled = false;
-    promise.then(
-      () => (settled = true),
-      () => (settled = true)
-    );
-    while (!settled && !signal.aborted) {
-      topUp();
-      const next = Math.max(1, lastStartAt + PUSH_INTERVAL_MS - Date.now());
-      await Promise.race([promise.catch(() => undefined), new Promise((r) => setTimeout(r, next))]);
-    }
-    return promise;
+  const startTicking = () => {
+    if (tickTimer || !ticking()) return;
+    gridAt = performance.now() + Math.max(PUSH_INTERVAL_MS, clientInterval(session));
+    tickTimer = setTimeout(tick, Math.max(0, gridAt - performance.now()));
   };
+  signal.addEventListener("abort", () => {
+    if (tickTimer) clearTimeout(tickTimer);
+    onTicked?.();
+  });
+  /** 刻みで次の1枚が頼まれるまで待つ（最大 interval の2倍） */
+  const waitTicked = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const t = setTimeout(done, ms);
+      function done() {
+        clearTimeout(t);
+        onTicked = null;
+        resolve();
+      }
+      onTicked = done;
+    });
 
   /** エンコーダの fps の設定（動かしている間の押し出しの速さ。止まっている間はこれより少なく流れる） */
   const ENCODER_FPS = 60;
@@ -816,12 +834,17 @@ previewRouter.get("/stream", async (c) => {
           await sleep(1000);
           continue;
         }
+        // 刻みで頼んでいる間は、次の刻みの1枚を待つ（ここで頼むと刻みから外れる）
+        if (ahead.length === 0 && ticking()) {
+          await waitTicked(Math.max(PUSH_INTERVAL_MS, clientInterval(session)) * 2);
+          if (ahead.length === 0 && ticking()) continue;
+        }
         // 先に頼んであった1枚があればそれを使う（下の「次の1枚を先に頼む」）
         const job = ahead.shift() ?? startRender();
         const { started, version, askedPose, codec, poseN } = job;
         let frame: RenderedFrame;
         try {
-          frame = await awaitTopping(job.promise);
+          frame = await job.promise;
         } catch (e) {
           // 理由の分かる失敗は、画面が訳せるようにコードも載せる（Unity が別の作業中なら、
           // 画面は「Unity は○○中」と出し、終わったら自分で開き直す）
@@ -857,7 +880,9 @@ previewRouter.get("/stream", async (c) => {
         // ★次の1枚を先に頼む。受け取った絵の比べ・符号化・送り（約10ms）を、次の1枚を Unity が
         //   描いている間に済ませる。順に待っていた間は、30fps の間隔に対して 25fps 前後で止まった。
         //   間隔の下限を過ぎていて、受け取りも追いついているときだけ（動いている間だけ効く）
-        if (
+        if (moving && pushing()) {
+          startTicking();
+        } else if (
           ahead.length === 0 &&
           codec === session.codec &&
           Date.now() - started >= interval &&
@@ -865,7 +890,6 @@ previewRouter.get("/stream", async (c) => {
         ) {
           ahead.push(startRender());
         }
-        topUp();
 
         let body = frame.buf;
         let encodeMs = 0;
@@ -917,7 +941,8 @@ previewRouter.get("/stream", async (c) => {
             body
           )
         );
-        const wait = interval - (Date.now() - started);
+        // 刻みで頼んでいる間は、間隔は刻みが決める（待たずに次の1枚を送る）
+        const wait = ticking() ? 0 : interval - (Date.now() - started);
         if (wait > 0) await sleep(wait);
         return; // 1回の pull で1枚。次は受け手が読み進めたら呼ばれる（背圧）
       }

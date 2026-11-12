@@ -22,8 +22,13 @@ export interface VideoSink {
   push(data: Uint8Array, key: boolean, meta?: FrameMeta): void;
   /** 描いた1枚を記録する先（lib/stream-stats.ts） */
   stats: StreamStats | null;
-  /** backend に描いた1枚の番号を返すか（返せば、端末が描くのに追いつかないとき backend が待つ） */
+  /**
+   * backend に返す番号をこの映し方が決めるか。決めるなら ackSeq を返す（デコードできた1枚の番号。
+   * 端末のデコードが追いつかないとき backend が待つ）。決めないなら、受け取った番号を返す
+   */
   readonly presentsFrames: boolean;
+  /** backend に返す番号（presentsFrames のとき） */
+  readonly ackSeq: number;
   /** 映せなくなった理由（デコーダの失敗など）。あれば JPEG に戻す */
   readonly error: Error | null;
   /** 映す大きさが変わったとき（ギズモの位置合わせに使う） */
@@ -117,6 +122,12 @@ class WebCodecsSink implements VideoSink {
   /** 今の一定の遅れ（ms、capturedAt に足すと描く時刻になる）。null はまだ決めていない */
   private delay: number | null = null;
   private lastDelayCalc = 0;
+  /**
+   * デコードできた最新の番号。★描いた番号を返していたら、描く時刻まで手元に置く分（数枚）だけ ack が
+   *   遅れ、backend が ACK_WINDOW で待って描き始めの間隔が乱れた。デコードの列が伸びるのを止めるには
+   *   デコードできた番号で足りる（手元に置くのは最大4枚）
+   */
+  ackSeq = 0;
 
   constructor() {
     this.decoder = new VideoDecoder({
@@ -128,6 +139,7 @@ class WebCodecsSink implements VideoSink {
         }
         this.lastTimestamp = frame.timestamp;
         const seq = Math.round(frame.timestamp / 1000);
+        this.ackSeq = seq;
         const cap = this.captured.get(seq);
         this.captured.delete(seq);
         const now = performance.now();
@@ -267,6 +279,7 @@ class MseSink implements VideoSink {
   // ★MSE は再生を始める前に数枚溜めるので、描いた番号を返すと backend が描くのを待って互いに止まった。
   //   受け取った番号を返し、遅れは再生の速さで詰める（seekToLive）
   readonly presentsFrames = false;
+  readonly ackSeq = 0;
   error: Error | null = null;
   onResize: (() => void) | null = null;
   stats: StreamStats | null = null;
