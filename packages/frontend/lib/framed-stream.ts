@@ -2,6 +2,8 @@
  * 押し出し型のストリーム（`[4バイト長][JSONの見出し][4バイト長][本体]` の繰り返し）を1件ずつ読む。
  * Scene のプレビューと画面の中のブラウザで使う（backend の stream-pack.ts と対）
  */
+import { withProject } from "./project-scope";
+
 export function readFramedStream(
   stream: ReadableStream<Uint8Array>,
 ): () => Promise<{ header: Record<string, unknown>; body: Uint8Array<ArrayBuffer> } | null> {
@@ -86,7 +88,9 @@ export async function readFramedStreamInWorker(
     wake?.();
   };
   signal.addEventListener("abort", close, { once: true });
-  worker.postMessage({ url: new URL(url, location.href).href });
+  // ★Worker の中の fetch は、このタブのプロジェクトを名乗る包み（project-scope.ts）を通らない。URL で名乗る
+  //   （名乗らないと、別のプロジェクトの Unity に Scene を描かせていた）
+  worker.postMessage({ url: new URL(withProject(url), location.href).href });
 
   const take = async (): Promise<WorkerReply> => {
     while (!queue.length) {
