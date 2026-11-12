@@ -2,7 +2,7 @@ import { config } from "../config.js";
 import { queueFor } from "../jobs/queue.js";
 import { reportLog } from "../logs/bus.js";
 import { runInProject } from "../projects/scope.js";
-import { createDaemonKeys, daemonLastUsed, isDaemonRunning, stopUnityDaemonSaving } from "./daemon.js";
+import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSaving } from "./daemon.js";
 
 // ---------------------------------------------------------------------------
 // 常駐を立てる数の上限（config.unityDaemon.maxDaemons）。
@@ -19,7 +19,7 @@ async function enforce(): Promise<void> {
   if (checking) return;
   checking = true;
   try {
-    const running = createDaemonKeys().filter((k) => runInProject(k, () => isDaemonRunning()));
+    const running = createDaemonKeys().filter((k) => peekDaemonRunning(k));
     let over = running.length - config.unityDaemon.maxDaemons;
     if (over <= 0) return;
     const byOldest = [...running].sort((a, b) => daemonLastUsed(a) - daemonLastUsed(b));

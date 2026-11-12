@@ -1733,6 +1733,17 @@ export function daemonLastUsed(key: string): number {
   return lastUsed.get(key) ?? 0;
 }
 
+/**
+ * そのプロジェクトの常駐が動いているかを、使った時刻を付けずに覗く（立てる数の上限の見張り用）。
+ * ★見張りが inProject を通して聞いていたので、15 秒ごとに全部の常駐を「使った」にしてしまい、
+ *   一番長く使われていないものではなく、並びの先頭（本人が使っていたもの）を止めていた
+ */
+export function peekDaemonRunning(key: string): boolean {
+  const inst = instances.get(key);
+  if (!inst) return false;
+  return runInProject(key, () => inst.isDaemonRunning());
+}
+
 /** 実体のあるプロジェクトの id（まだ一度も使っていないプロジェクトは入らない） */
 export function createDaemonKeys(): string[] {
   return [...instances.keys()].filter((k) => k !== "");
