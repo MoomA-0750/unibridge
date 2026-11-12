@@ -1,5 +1,6 @@
 "use client";
 
+import { withProject } from "@/lib/project-scope";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { UiError } from "@/lib/i18n";
 import { useT } from "./LocaleContext";
@@ -194,7 +195,7 @@ const MAX_UNREADABLE_POLLS = 10;
  * 呼び出し側に結果JSONを読ませる必要があるため。
  */
 function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOutcome> {
-  const es = new EventSource(`/api/jobs/${jobId}/logs/stream`);
+  const es = new EventSource(withProject(`/api/jobs/${jobId}/logs/stream`));
 
   return new Promise<JobOutcome>((resolve, reject) => {
     let settled = false;

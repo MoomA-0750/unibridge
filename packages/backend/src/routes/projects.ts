@@ -11,14 +11,14 @@ import {
   getCurrentProject,
   setCurrentProject,
   cloneProject,
-  beginProjectSwitch,
+  projectPathFor,
 } from "../projects/manager.js";
+import { isValidProjectId, runInProject } from "../projects/scope.js";
 import { createProject } from "../projects/create.js";
 import { readProjectMeta } from "../projects/meta.js";
 import { unityQueue } from "../jobs/queue.js";
 import { pushLog } from "../logs/bus.js";
 import { killUnity } from "../unity/process.js";
-import { stopUnityDaemonSaving } from "../unity/daemon.js";
 
 export const projectsRouter = new Hono();
 
@@ -58,25 +58,11 @@ projectsRouter.put(
   async (c) => {
     const { id } = c.req.valid("json");
     try {
-      // 別のプロジェクトに移るなら、その場で常駐を落とす。
-      //
-      // 落とさなくても次にUnityを使う操作が来た時点で落ちるが、それまで
-      // **もう見ていないプロジェクトのUnityが2GBを抱えたまま**になる。
-      // 画面から「Unityを閉じる」を無くした（＝常駐は自動終了に任せる）以上、
-      // 「別のプロジェクトを選んだ」という明確な合図はここで拾う。
-      const previous = getCurrentProject();
-      // 止めている間に始まった仕事が前のプロジェクトの常駐を起こさないよう、替え終わるまで待たせる
-      const endSwitch = beginProjectSwitch();
-      let project;
-      try {
-        if (previous && previous.id !== id) {
-          // 未保存のシーンは保存してから止める（黙って消えていた）
-          await stopUnityDaemonSaving("別のプロジェクトが選ばれたため");
-        }
-        project = setCurrentProject(id);
-      } finally {
-        endSwitch();
-      }
+      // ★前のプロジェクトの常駐は止めない。常駐はプロジェクトごとにあり、別のタブ・端末が前の
+      //   プロジェクトを開いたままかもしれない（以前はここで止めていて、別のタブで別のプロジェクトを
+      //   開くと、元のタブの Unity が止まった）。使われない常駐は無操作の自動終了と、
+      //   立てられる数の上限（UNITY_MAX_DAEMONS。古い方から止める）で片付く
+      const project = setCurrentProject(id);
 
       // ここではUnityを起動しない。管理画面（プロジェクト選択・ファイル・VPM・Git）の
       // 操作はどれも常駐Unityを落とすため（git pull・チェックアウト・ファイル書き換え・
@@ -280,15 +266,11 @@ projectsRouter.get("/:id/thumbnail", (c) => {
 // ---------------------------------------------------------------------------
 projectsRouter.post("/:id/thumbnail/capture", async (c) => {
   const id = c.req.param("id");
-  const current = getCurrentProject();
-  if (!current || current.id !== id) {
-    try {
-      setCurrentProject(id);
-    } catch (e) {
-      return c.json({ error: String(e) }, 404);
-    }
+  if (!isValidProjectId(id) || !fs.existsSync(path.join(projectPathFor(id), "Assets"))) {
+    return c.json(apiError("project_not_found"), 404);
   }
-  const job = await unityQueue.add("screenshot" as never, { name: "screenshot" } as never);
+  // そのプロジェクトの仕事として積む（今のプロジェクトは選び直さない。ほかのタブの選択を変えない）
+  const job = await runInProject(id, () => unityQueue.add("screenshot" as never, { name: "screenshot" } as never));
   return c.json({ jobId: job.id, status: "queued" }, 202);
 });
 

@@ -4,6 +4,7 @@ import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { config } from "../config.js";
+import { scopedProjectId, setFallbackProject } from "./scope.js";
 import { reportLog } from "../logs/bus.js";
 import {
   describeSyncResult,
@@ -75,16 +76,28 @@ function stateFilePath(): string {
   return config.stateFile;
 }
 
+/**
+ * 読んだ状態の控え。★Unity の結果の置き場（config.screenshotDir）を引くたびに、名乗らない要求の
+ * プロジェクトとして読むので、毎回ファイルを読まない。書くのはこのプロセスだけなので、書いたら差し替える
+ */
+let stateCache: State | null = null;
+
 function loadState(): State {
+  if (stateCache) return stateCache;
   try {
     const raw = fs.readFileSync(stateFilePath(), "utf-8");
-    return JSON.parse(raw) as State;
+    stateCache = JSON.parse(raw) as State;
   } catch {
-    return { currentProjectId: null };
+    stateCache = { currentProjectId: null };
   }
+  return stateCache;
 }
 
+// 名乗らない要求（プロジェクト一覧の画面など）は、最後に選ばれたプロジェクトのもの
+setFallbackProject(() => loadState().currentProjectId);
+
 function saveState(state: State): void {
+  stateCache = state;
   try {
     // 置き場が ~/.unibridge に移ったので、親が無いことがある
     fs.mkdirSync(path.dirname(stateFilePath()), { recursive: true });
@@ -179,16 +192,31 @@ export async function scanProjects(): Promise<Project[]> {
 // 現在のプロジェクト管理
 // ---------------------------------------------------------------------------
 
-export function getCurrentProject(): Project | null {
-  const state = loadState();
-  if (!state.currentProjectId) return null;
+/** プロジェクトの id からフォルダを引く（アップロード用の写しは写しの置き場。projects/mirror.ts） */
+let pathResolver: (id: string) => string | null = () => null;
+export function setProjectPathResolver(fn: (id: string) => string | null): void {
+  pathResolver = fn;
+}
+export function projectPathFor(id: string): string {
+  return pathResolver(id) ?? path.join(config.projectsRoot, id);
+}
 
-  const projectPath = path.join(config.projectsRoot, state.currentProjectId);
+/**
+ * この要求のプロジェクト。★画面がプロジェクトを名乗っていればそれ（タブ・端末ごとに別のプロジェクトを
+ * 開ける）、名乗っていなければ最後に選ばれたもの
+ */
+export function getCurrentProject(): Project | null {
+  const scoped = scopedProjectId();
+  const state = loadState();
+  const id = scoped ?? state.currentProjectId;
+  if (!id) return null;
+
+  const projectPath = projectPathFor(id);
   const assetsDir = path.join(projectPath, "Assets");
 
   // ディレクトリが消えていたら null に戻す
   if (!fs.existsSync(assetsDir)) {
-    saveState({ currentProjectId: null });
+    if (!scoped) saveState({ currentProjectId: null });
     return null;
   }
 
@@ -196,8 +224,8 @@ export function getCurrentProject(): Project | null {
   const stat = fs.statSync(assetsDir);
 
   return {
-    id: state.currentProjectId,
-    name: state.currentProjectId,
+    id,
+    name: id,
     path: projectPath,
     hasGit,
     lastModified: stat.mtime.toISOString(),
@@ -258,7 +286,8 @@ export function setCurrentProject(id: string): Project {
 
   // **切り替えるなら、前のプロジェクトのダンプは捨てる**（同じプロジェクトを
   // 選び直しただけなら残す。「更新」を押し直す手間を増やさない）
-  if (loadState().currentProjectId !== id) clearProjectScopedCaches();
+  // ★前は切り替えるたびに Unity の結果の控えを捨てていた（置き場を全プロジェクトで共有していたため）。
+  //   今は置き場がプロジェクトごとなので捨てない（捨てると、同じプロジェクトを開いている別のタブの控えが消える）
 
   saveState({ currentProjectId: id });
 

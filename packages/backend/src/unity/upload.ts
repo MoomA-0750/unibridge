@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
-import { config } from "../config.js";
+import { config, screenshotDirFor } from "../config.js";
+import { activeProjectId, baseProjectOf, isMirrorKey } from "../projects/scope.js";
 import type { OnLog } from "../logs/bus.js";
 import { extractUnityLogIssues } from "./log.js";
 import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
@@ -144,7 +145,9 @@ export type UploadRunOutcome = {
 // ---------------------------------------------------------------------------
 
 export function uploadDir(): string {
-  const dir = path.join(config.screenshotDir, "upload");
+  // ★写しで上げているときも、結果は元のプロジェクトの置き場に書く（画面は元のプロジェクトとして読みに来る）
+  const scope = activeProjectId();
+  const dir = isMirrorKey(scope) ? path.join(screenshotDirFor(baseProjectOf(scope!)), "upload") : path.join(config.screenshotDir, "upload");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

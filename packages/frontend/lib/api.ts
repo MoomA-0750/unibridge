@@ -1,4 +1,5 @@
 import { readFramedStream, readFramedStreamInWorker } from "./framed-stream";
+import { withProject } from "./project-scope";
 import { getAnimRecording } from "./animRecord";
 import { isTransientError, RETRY_DELAYS_MS, sleep, waitUntilVisible } from "./connection";
 import { markVideoBroken, type VideoSink } from "./video-sink";
@@ -332,7 +333,7 @@ export function searchBrowserFiles(
  * 任せるため、fetch/Blob化はしない（数GB級のファイルをメモリに載せないため）。
  */
 export function fileDownloadUrl(relPath: string): string {
-  return `/api/files/download?path=${encodeURIComponent(relPath)}`;
+  return withProject(`/api/files/download?path=${encodeURIComponent(relPath)}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -485,7 +486,7 @@ export function submitScreenshotJob(
 
 /** キャッシュを回避した最新スクリーンショットのURL */
 export function previewImageUrl(cacheBust: string | number): string {
-  return `/api/preview?t=${cacheBust}`;
+  return withProject(`/api/preview?t=${cacheBust}`);
 }
 
 /**
@@ -1562,7 +1563,7 @@ export function fetchHistory(limit = 100): Promise<HistoryResponse> {
  * 巻き戻す前に中身を確かめられるようにしてある。
  */
 export function historySnapshotUrl(entryId: string): string {
-  return `/api/history/${encodeURIComponent(entryId)}/snapshot`;
+  return withProject(`/api/history/${encodeURIComponent(entryId)}/snapshot`);
 }
 
 /**
@@ -2166,7 +2167,7 @@ export function submitMyAvatarsRefresh(): Promise<SubmitJobResponse> {
 }
 
 export function myAvatarThumbnailUrl(id: string, bust: string): string {
-  return `/api/upload/avatars/${encodeURIComponent(id)}/thumbnail?t=${encodeURIComponent(bust)}`;
+  return withProject(`/api/upload/avatars/${encodeURIComponent(id)}/thumbnail?t=${encodeURIComponent(bust)}`);
 }
 
 export type BlueprintInfo = {

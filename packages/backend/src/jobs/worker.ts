@@ -16,11 +16,13 @@ import { isUnityRunning, runUnityJob as runUnityJobRaw, stopUnityDaemon } from "
  * 今のジョブの操作名（画面の label）。Unity の Undo の名前にする（Edit メニューの「元に戻す: ○○」）。
  * ジョブは1件ずつ流れるので、ジョブの初めに置いてそのまま使う
  */
-let currentUndoName: string | null = null;
+/** 走っている仕事の操作名（プロジェクトごと。worker はプロジェクトごとに並んで走る） */
+const undoNames = new Map<string, string | null>();
 
 /** Unity を動かす。操作名があれば Unity の Undo の名前として渡す */
 function runUnityJob(...args: Parameters<typeof runUnityJobRaw>): ReturnType<typeof runUnityJobRaw> {
   const [options, onLog] = args;
+  const currentUndoName = undoNames.get(activeProjectId() ?? "") ?? null;
   if (!currentUndoName) return runUnityJobRaw(options, onLog);
   return runUnityJobRaw({ ...options, extraArgs: [...(options.extraArgs ?? []), "-undoName", currentUndoName] }, onLog);
 }
@@ -38,7 +40,11 @@ import {
 import { getDaemonPlayState } from "../unity/daemon.js";
 import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
-import { QUEUE_NAME } from "./queue.js";
+import { queueFor, queueNameFor, setOnQueueCreated } from "./queue.js";
+import { activeProjectId, baseProjectOf, isMirrorKey, isValidProjectId, runInProject } from "../projects/scope.js";
+import { mirrorPathFor, syncMirror } from "../projects/mirror.js";
+import { syncEditorScripts } from "../projects/editor-scripts.js";
+import { saveDirtyScenesNow } from "../unity/daemon.js";
 import { poseArgs, type PreviewPose } from "./types.js";
 import type { AnyJobData, JobName, StructuralEditJobData } from "./types.js";
 import { recordMenuOutcome } from "../menus/outcomes.js";
@@ -324,6 +330,8 @@ function logSourceForJob(name: JobName): LogSource {
 /**
  * 撮影の段階の目印（画面の段階の一覧が照合する。`frontend/lib/upload-steps.ts` と1文字ずつ揃えること）
  */
+/** 写しで走らせるときの目印（画面の段階の一覧は今は照合しない） */
+const MIRROR_START_LINE = "[Upload] 元のプロジェクトの Unity を止めずに、写しで走らせます";
 const UPLOAD_THUMBNAIL_START_LINE = "[Upload] サムネイルを今の視点で撮ります";
 const UPLOAD_THUMBNAIL_DONE_LINE = "[Upload] サムネイルを撮りました";
 
@@ -401,13 +409,56 @@ function onceInThisProcess(run: (job: Job<AnyJobData>) => Promise<unknown>) {
   };
 }
 
+/**
+ * 仕事の列ごとに worker を立てる（列はプロジェクトごと。jobs/queue.ts）。★1本ずつ（concurrency 1）は
+ * プロジェクトの中だけの決まりで、別のプロジェクトの仕事は並んで走る（Unity の常駐も別）
+ */
+const workers = new Map<string, Worker<AnyJobData>>();
+
 export function startWorker() {
+  setOnQueueCreated((key) => {
+    if (!workers.has(key)) workers.set(key, startWorkerFor(key));
+  });
+  // 名乗らない要求の列（従来の列）と、前に使ったプロジェクトの列。積んだまま backend が
+  // 起動し直した仕事を拾う
+  queueFor("");
+  for (const id of previouslyUsedProjects()) queueFor(id);
+}
+
+/** Unity の結果の置き場がある（前に Unity を使った）プロジェクト */
+function previouslyUsedProjects(): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(config.screenshotBaseDir, "projects"), { withFileTypes: true })
+      .filter((d) => d.isDirectory() && isValidProjectId(d.name))
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
+function startWorkerFor(projectKey: string) {
+  const inScope = <T,>(fn: () => T): T => (projectKey ? runInProject(projectKey, fn) : fn());
   const worker = new Worker<AnyJobData>(
-    QUEUE_NAME,
-    onceInThisProcess(async (job: Job<AnyJobData>) => {
+    queueNameFor(projectKey),
+    onceInThisProcess((job: Job<AnyJobData>) => inScope(() => processJob(job))),
+    {
+      connection: redis,
+      concurrency: 1,
+      // 鍵の延長が遅れても積み直されないだけの余裕（既定は30秒）。PC が埋まると Redis も
+      // 遅れ、30秒では足りなかった。起動し直した後に止まった仕事が失敗になるのは、この分遅れる
+      lockDuration: 120_000,
+    }
+  );
+  return attachWorkerHandlers(worker);
+}
+
+async function processJob(job: Job<AnyJobData>): Promise<unknown> {
+  {
+    {
       const { name } = job.data;
       const label = (job.data as { label?: unknown }).label;
-      currentUndoName = typeof label === "string" && label.trim() ? label.trim().slice(0, 120) : null;
+      undoNames.set(activeProjectId() ?? "", typeof label === "string" && label.trim() ? label.trim().slice(0, 120) : null);
       await job.log(`[Worker] start job: ${name} (id=${job.id})`);
 
       const source = logSourceForJob(name);
@@ -461,6 +512,19 @@ export function startWorker() {
       }
 
       try {
+        // ★写しの列で走っている（元のプロジェクトの Unity を止めずに上げる。projects/mirror.ts）なら、
+        //   シーンの中身を使う仕事（下調べ・アップロード）の前と、写しがまだ無いときに、元の未保存の
+        //   シーンを保存して写しを元に揃える
+        const scope = activeProjectId();
+        if (isMirrorKey(scope)) {
+          const base = baseProjectOf(scope!);
+          const needsScene = name === "upload-prepare" || name === "upload-execute";
+          if (needsScene || !fs.existsSync(path.join(mirrorPathFor(base), "Assets"))) {
+            await onLog(MIRROR_START_LINE);
+            await runInProject(base, () => saveDirtyScenesNow(onLog));
+            syncEditorScripts(await syncMirror(base, onLog));
+          }
+        }
         switch (name) {
           case "screenshot":
             await captureScreenshot(job.data, onLog);
@@ -1231,16 +1295,11 @@ export function startWorker() {
       await job.log(`[Worker] completed: ${name}`);
       pushLog(source, `[Worker] completed: ${name}`);
       return returnValue;
-    }),
-    {
-      connection: redis,
-      concurrency: 1,
-      // 鍵の延長が遅れても積み直されないだけの余裕（既定は30秒）。PC が埋まると Redis も
-      // 遅れ、30秒では足りなかった。起動し直した後に止まった仕事が失敗になるのは、この分遅れる
-      lockDuration: 120_000,
     }
-  );
+  }
+}
 
+function attachWorkerHandlers(worker: Worker<AnyJobData>) {
   worker.on("completed", (job) => {
     console.log(`[Worker] job completed: ${job.id} (${job.data.name})`);
     // 取り込み・メニュー・新しいシーンなどでファイルが増えたかもしれない

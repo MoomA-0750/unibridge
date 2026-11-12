@@ -35,6 +35,14 @@ import { assistantRouter } from "./routes/assistant.js";
 import { animationRouter } from "./routes/animation.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject } from "./projects/manager.js";
+import { apiError } from "./api-errors.js";
+import { PROJECT_HEADER, isValidProjectId, runInProject } from "./projects/scope.js";
+import { projectPathFor } from "./projects/manager.js";
+import fs from "fs";
+import path from "path";
+import { startDaemonLimit } from "./unity/daemon-limit.js";
+// アップロード用の写しの道筋を引けるようにする（読み込むだけで登録する）
+import "./projects/mirror.js";
 import { ensureToolData } from "./tools/tool-data.js";
 
 // ---------------------------------------------------------------------------
@@ -79,8 +87,21 @@ app.use(
       return null;
     },
     allowMethods: ["GET", "POST", "PUT", "DELETE"],
+    allowHeaders: ["Content-Type", PROJECT_HEADER],
   })
 );
+
+// この要求がどのプロジェクトのものか（projects/scope.ts）。画面はタブごとに開いたプロジェクトを
+// ヘッダで名乗る。ヘッダを付けられない要求（img の src・EventSource）は `?project=` で名乗る。
+// 名乗らない要求は、従来どおり最後に選ばれたプロジェクトのもの
+app.use("/api/*", async (c, next) => {
+  const id = c.req.header(PROJECT_HEADER) ?? c.req.query("project") ?? "";
+  if (!id) return next();
+  if (!isValidProjectId(id) || !fs.existsSync(path.join(projectPathFor(id), "Assets"))) {
+    return c.json(apiError("project_not_found"), 404);
+  }
+  return runInProject(id, () => next());
+});
 
 // ヘルスチェック
 app.get("/health", (c) =>
@@ -131,6 +152,8 @@ ensureToolData();
 
 // BullMQ ワーカーを同プロセスで起動（開発時はシンプルにまとめる）
 startWorker();
+// 常駐を立てる数の上限（古い方から止める）
+startDaemonLimit();
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   reportLog("system", `[Server] listening on http://localhost:${config.port}`);

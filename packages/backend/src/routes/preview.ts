@@ -12,6 +12,7 @@ import { liveDaemonPort } from "../unity/daemon.js";
 import { requireCurrentProjectPath } from "../projects/manager.js";
 import { reportLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
+import { activeProjectId, runInProject } from "../projects/scope.js";
 import { sceneViewFlags } from "../unity/scene-view.js";
 
 // ---------------------------------------------------------------------------
@@ -770,11 +771,26 @@ previewRouter.get("/stream", async (c) => {
       signal.addEventListener("abort", done);
     });
 
+  // ★pull は読む側（応答を書き出す所）から呼ばれ、この要求のプロジェクトが引き継がれない。
+  //   作った時のプロジェクトで動かす（でないと、名乗らない要求として別のプロジェクトの Unity に描かせる）
+  const scope = activeProjectId();
+  const inScope = <T,>(fn: () => T): T => (scope ? runInProject(scope, fn) : fn());
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(packMessage({ type: "hello", sid, codec: session.codec }));
     },
-    async pull(controller) {
+    pull(controller) {
+      return inScope(() => pullFrame(controller));
+    },
+    cancel() {
+      streamSessions.delete(sid);
+      session.encoder?.close();
+      session.frames?.close();
+      session.wake?.();
+    },
+  });
+  async function pullFrame(controller: ReadableStreamDefaultController<Uint8Array>) {
+    {
       while (!signal.aborted) {
         // 受け取りが追いつくまで描かない（POST の ack で起こされる）
         if (seq - session.ack >= ACK_WINDOW) {
@@ -883,14 +899,8 @@ previewRouter.get("/stream", async (c) => {
         return; // 1回の pull で1枚。次は受け手が読み進めたら呼ばれる（背圧）
       }
       controller.close();
-    },
-    cancel() {
-      streamSessions.delete(sid);
-      session.encoder?.close();
-      session.frames?.close();
-      session.wake?.();
-    },
-  });
+    }
+  }
   signal.addEventListener("abort", () => {
     streamSessions.delete(sid);
     session.encoder?.close();

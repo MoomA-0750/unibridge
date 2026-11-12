@@ -1,5 +1,6 @@
 "use client";
 
+import { setProjectScope } from "@/lib/project-scope";
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -78,6 +79,9 @@ function UnityOpener({ project }: { project: Project }) {
  * 管理画面と同じ `DockviewShell` を、パネルの集合だけ差し替えて使っている。
  */
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
+  // ★このタブの要求は、このプロジェクトを名乗る（lib/project-scope.ts）。子の取得より先に決めるので、
+  //   描く時点で決める（effect では子の effect が先に走る）
+  setProjectScope(projectId);
   const t = useT();
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<unknown>(null);

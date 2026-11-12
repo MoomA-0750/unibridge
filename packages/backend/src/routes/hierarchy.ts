@@ -70,7 +70,8 @@ function buildTree(nodes: FlatNode[]): TreeNode[] {
 
 /** 最後にダンプしたHierarchyのJSONを返す */
 /** 直近に組み立てた木（ダンプのファイルが変わっていなければ使い回す） */
-let treeCache: { mtimeMs: number; size: number; body: unknown } | null = null;
+// ★ダンプの置き場はプロジェクトごとなので、どのファイルの木かも覚える（違うプロジェクトの木を返さない）
+let treeCache: { path: string; mtimeMs: number; size: number; body: unknown } | null = null;
 
 hierarchyRouter.get("/", (c) => {
   const jsonPath = path.join(config.screenshotDir, "hierarchy.json");
@@ -86,7 +87,7 @@ hierarchyRouter.get("/", (c) => {
     // ★同じダンプなら組み立てた木を使い回す（画面は書いたあとの読み直しなどで続けて取りに来る。
     //   1MB を超える JSON を読んで組み立て直していた）
     const stat = fs.statSync(jsonPath);
-    if (treeCache && treeCache.mtimeMs === stat.mtimeMs && treeCache.size === stat.size) {
+    if (treeCache && treeCache.path === jsonPath && treeCache.mtimeMs === stat.mtimeMs && treeCache.size === stat.size) {
       return c.json(treeCache.body);
     }
     const raw = fs.readFileSync(jsonPath, "utf-8");
@@ -122,7 +123,7 @@ hierarchyRouter.get("/", (c) => {
           }))
         : [],
     };
-    treeCache = { mtimeMs: stat.mtimeMs, size: stat.size, body };
+    treeCache = { path: jsonPath, mtimeMs: stat.mtimeMs, size: stat.size, body };
     return c.json(body);
   } catch (e) {
     return c.json(apiError("parse_failed", { file: "hierarchy.json", detail: String(e) }), 500);

@@ -19,37 +19,12 @@ import {
   stopUnityDaemon,
   stopUnityDaemonSaving,
 } from "./daemon.js";
+import { activeProjectId, runInProject } from "../projects/scope.js";
 
 // 従来ここに定義していたが、常駐の起動失敗時にも使うため log.ts へ移した。
 // 既存の import 経路を壊さないよう再エクスポートする
 export { extractUnityLogExcerpt } from "./log.js";
 export { stopUnityDaemon } from "./daemon.js";
-
-// ---------------------------------------------------------------------------
-// Unity の終了コードのうち「実質成功」とみなすもの
-// 1073741845 (0x40000015) は Unity がスレッド強制終了時に返す OS 例外コードで、
-// スクリーンショットの保存など処理自体は完了している場合がある。
-// ログに "Screenshot saved" が残っていれば成功と扱う。
-// ---------------------------------------------------------------------------
-const TOLERATED_EXIT_CODES = new Set([
-  1073741845, // 0x40000015 — スレッド abort による擬似エラー
-]);
-
-// ---------------------------------------------------------------------------
-// Unity プロセス管理
-//
-// 通常の操作は常駐Unity（unity/daemon.ts）へHTTPで投げる。25秒の実処理は
-// 0.000秒で、残り全部が起動と終了のオーバーヘッドだったため
-// （dev/done/phase3-unity-latency-spike/）。
-//
-// 「毎回起動する」従来の方式も残してある。AssetDatabase.Refresh() を伴う
-// インポート処理はドメインリロードを起こし、常駐の待ち受けと処理中の
-// リクエストを飛ばしてしまうため。
-// ---------------------------------------------------------------------------
-
-let runningProcess: ChildProcess | null = null;
-/** 使い捨ての Unity が呼んでいるメソッド（何で忙しいかを画面に出すため） */
-let runningMethod: string | null = null;
 
 export type UnityJobOptions = {
   /** 実行するメソッド名（例: "UnibridgeTools.DumpHierarchy"） */
@@ -146,343 +121,6 @@ export type UnityRunResult = {
 };
 
 /**
- * `-executeMethod` で呼ぶクラスの .cs を、配布元と同じ中身に揃えてから先へ進む。
- *
- * プロジェクト選択時にも揃えているが、ここでも見る。**選択は一度きりでも
- * backendの再起動やスクリプトの更新はその後に起きる**ので、ここを最後の砦にする。
- * 中身が同じなら書かないので、揃っている限り数ミリ秒で通過する。
- *
- * 揃えられなかった場合はUnityを起こさずに止める。置き忘れていると、Unityは
- * **正常に起動しきったうえで**クラスが見つからずに終了し、常駐は待ち受けが
- * 立たないまま起動失敗と判定される。その頃には20〜30秒経っており、
- * Unityのログに残る原因は
- *
- *   executeMethod class 'UnibridgeTools' could not be found.
- *
- * の1行だけだった（実際にこれで詰まった）。
- */
-function requireEditorScript(projectPath: string, executeMethod: string): void {
-  const className = executeMethod.split(".")[0];
-  const scriptPath = editorScriptPath(projectPath, className);
-
-  // **揃っていれば配置し直さない。** 配置は git の追跡の確認でスクリプトごとに
-  // git を起動する（10本×2回）。Windows では1回約60msで、Unity を呼ぶたびに
-  // 約1.2秒 backend ごと止まり、Scene の配信が1秒に1枚弱しか出ていなかった
-  // （Unity 側の1枚は約50ms）。中身の突き合わせだけなら数ms
-  if (Object.values(readScriptStates(projectPath)).every((s) => s === "up-to-date")) return;
-
-  const result = syncEditorScripts(projectPath);
-  const summary = describeSyncResult(result);
-  if (summary) reportLog("unity", `[Unity] Unity側スクリプト: ${summary}`);
-
-  if (fs.existsSync(scriptPath)) return;
-
-  const failure = result.failed.find((f) => f.name === `${className}.cs`);
-  const extra =
-    className === "UnibridgeUpload"
-      ? " (it is required for uploading to VRChat)"
-      : " (it is required for every operation that uses Unity)";
-
-  throw new Error(
-    `Could not place ${className}.cs into the project${extra}: ` +
-      `${scriptPath}` +
-      (failure ? ` (reason: ${failure.reason})` : "")
-  );
-}
-
-/**
- * 起動し直す方式で Unity を動かしている最中か（その間は常駐を起こさない）。
- *
- * ★常駐を止めてから別の Unity を起動するまでの間に、画面（Inspector の窓など）が
- *   常駐を起こし直すと、起動する Unity が「同じプロジェクトを開いている Unity がある」で
- *   落ちていた（アバターの一覧を取る仕事で実際に起きた。アップロードも同じ形）
- */
-let freshRun: Promise<unknown> | null = null;
-/** freshRun が呼んでいるメソッド（`spawnedUnityActivity`） */
-let freshMethod: string | null = null;
-
-/**
- * 常駐を使っている最中の呼び出し（常駐の起動・起動し直しを含む）。
- *
- * ★起動し直す処理は、これが全部終わってから常駐を止める。待たないと、ロック待ちを抜けて
- *   常駐を起動している途中の呼び出しが、起動し直す処理が Unity を立てた後で常駐を立ち上げ
- *   （さらに「スクリプトが更新された」で立て直し）、同じプロジェクトに Unity が2つ立って
- *   検査の Unity が固まった（2026-10-06 に実測。10分待って時間切れ）
- */
-const daemonCalls = new Set<Promise<unknown>>();
-
-/**
- * Unity で処理を1つ実行する。
- * 常駐へ投げるか、毎回起動するかは options.requiresFreshDomain で決まる。
- */
-export async function runUnityJob(
-  options: UnityJobOptions,
-  onLog?: OnLog
-): Promise<UnityRunResult> {
-  await projectSwitchSettled();
-  const projectPath = requireCurrentProjectPath();
-
-  requireEditorScript(projectPath, options.executeMethod);
-
-  // GUIモードは常駐（batchmode）では代替できないので、必ず起動し直す
-  const freshDomain = options.requiresFreshDomain === true || options.requiresGui === true;
-
-  if (config.unityDaemon.enabled && !freshDomain) {
-    // 別の Unity で動いている間は、終わるのを待ってから常駐を使う
-    if (freshRun && options.failIfBusy) {
-      throw new CodedError("editor_window_unity_busy", { activity: spawnedUnityActivity() ?? "other" });
-    }
-    while (freshRun) await freshRun.catch(() => undefined);
-    // ↑を抜けてから登録するまでの間に await を挟まないこと（挟むと起動し直す処理とすれ違う）
-    const call = runViaDaemon(
-      {
-        method: options.executeMethod,
-        args: options.extraArgs ?? [],
-        idempotent: options.idempotent === true,
-        modalPassthrough: options.modalPassthrough === true,
-        passive: options.passive === true,
-      },
-      projectPath,
-      onLog
-    );
-    daemonCalls.add(call);
-    try {
-      await call;
-    } finally {
-      daemonCalls.delete(call);
-    }
-    return { exitCode: 0, timedOut: false };
-  }
-
-  // 同一プロジェクトでUnityを2つ起動することはできない（ロックファイル）。
-  // 起動し直す方式を使う前に常駐を落とす
-  // 前の起動し直す仕事が残っていれば終わるのを待つ（キューは1列だが念のため）
-  while (freshRun) await freshRun.catch(() => undefined);
-  const run = (async () => {
-    // 常駐を使っている最中の呼び出しが終わるのを待つ（新しい呼び出しは freshRun で止まる）
-    while (daemonCalls.size > 0) await Promise.allSettled([...daemonCalls]);
-    if (options.saveDirtyScenesFirst) await stopUnityDaemonSaving("Unityを起動し直す処理を実行するため", onLog);
-    else await stopUnityDaemon("Unityを起動し直す処理を実行するため");
-    return await runUnitySpawn(options, projectPath, onLog);
-  })();
-  freshRun = run;
-  freshMethod = options.executeMethod;
-  try {
-    return await run;
-  } finally {
-    if (freshRun === run) {
-      freshRun = null;
-      freshMethod = null;
-    }
-  }
-}
-
-/**
- * GUIモードのUnityが裏で起こした Unity Hub を止める。
- *
- * Hub は Unity と同じプロセスグループ（pgid == Unity本体の pid）で、Unity の
- * 起動引数（`-projectPath <このプロジェクト>`）をそのまま持っている。Unity が
- * 終わっても残り、Wayland 上で動くので**本人のデスクトップに出うる**。
- * 引数にこのプロジェクトを持ち、かつグループの親（Unity本体）がもう居ないものだけを落とす。
- * 本人が自分で開いた Hub はこの引数を持たないので巻き込まない
- */
-function stopStrayHub(projectPath: string, onLog?: OnLog): void {
-  if (os.platform() !== "linux") return;
-  let out: string;
-  try {
-    out = execFileSync("ps", ["-eo", "pid=,pgid=,args="], { encoding: "utf-8" });
-  } catch {
-    return;
-  }
-  const groups = new Set<number>();
-  for (const line of out.split("\n")) {
-    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
-    if (!m) continue;
-    const pgid = Number(m[2]);
-    const args = m[3];
-    if (!args.includes("unityhub-bin") || !args.includes(`-projectPath ${projectPath}`)) continue;
-    if (isAlive(pgid)) continue; // Unity本体がまだ居る
-    groups.add(pgid);
-  }
-  for (const pgid of groups) {
-    try {
-      process.kill(-pgid, "SIGTERM");
-      onLog?.(`[Unity] 裏で起動した Unity Hub を止めました (pgid=${pgid})`);
-    } catch {
-      // もう居ない
-    }
-  }
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 実行中のUnityログを追いかける
-// ---------------------------------------------------------------------------
-
-/** `[Unibridge...]` で始まる行だけを拾う（Unityのログ本体は数千行あるため） */
-const UNIBRIDGE_LOG_LINE = /^\[Unibridge[A-Za-z]*\]/;
-
-/**
- * ログファイルの末尾を定期的に読み、新しく増えた行を onLine へ渡す。
- * 戻り値を呼ぶと監視を止め、最後に残っていた分を読み切る。
- */
-function tailUnityLog(
-  logPath: string,
-  onLine: (line: string) => void,
-  /** 絞り込む前の全行（コンパイルエラーの見張り用） */
-  onAnyLine?: (line: string) => void
-): () => void {
-  let offset = 0;
-  let pending = "";
-  // 日本語のログ行がread境界で分断されても壊れないようにする
-  const decoder = new StringDecoder("utf8");
-
-  const pump = () => {
-    let size: number;
-    try {
-      size = fs.statSync(logPath).size;
-    } catch {
-      return; // まだ作られていない
-    }
-    // Unityが起動時にログを作り直した場合は先頭から読み直す
-    if (size < offset) {
-      offset = 0;
-      pending = "";
-    }
-    if (size === offset) return;
-
-    let fd: number | undefined;
-    try {
-      fd = fs.openSync(logPath, "r");
-      const buf = Buffer.alloc(size - offset);
-      const read = fs.readSync(fd, buf, 0, buf.length, offset);
-      offset += read;
-      pending += decoder.write(buf.subarray(0, read));
-    } catch {
-      return;
-    } finally {
-      if (fd !== undefined) fs.closeSync(fd);
-    }
-
-    const lines = pending.split(/\r?\n/);
-    pending = lines.pop() ?? "";
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (trimmed) onAnyLine?.(trimmed);
-      if (trimmed && UNIBRIDGE_LOG_LINE.test(trimmed)) onLine(trimmed);
-    }
-  };
-
-  const timer = setInterval(pump, 300);
-  timer.unref?.();
-
-  return () => {
-    clearInterval(timer);
-    pump();
-    const rest = pending.trim();
-    if (rest && UNIBRIDGE_LOG_LINE.test(rest)) onLine(rest);
-  };
-}
-
-// ---------------------------------------------------------------------------
-// タイムアウト時の強制終了
-// ---------------------------------------------------------------------------
-
-/**
- * Unity本体のpidを引く。
- *
- * Unityは自前で setsid() して独立したプロセスグループになるため、spawnで得られる
- * pid（Linuxでは xvfb-run のもの）のプロセスグループを落としてもUnity本体には
- * 届かない（daemon.ts と同じ事情）。プロジェクトの Temp/UnityLockfile を開いている
- * プロセスを lsof で引くのが確実。
- *
- * `pgrep -f` / `pkill -f` は使わない。自分自身のコマンドラインにマッチして
- * 無関係なプロセスを巻き込む事故が起きている。
- */
-function findUnityPidByLockfile(projectPath: string): number | null {
-  if (os.platform() === "win32") return null; // Windowsでは xvfb-run を挟まないので不要
-  const lockfile = path.join(projectPath, "Temp", "UnityLockfile");
-  try {
-    const out = execFileSync("lsof", ["-t", lockfile], {
-      encoding: "utf-8",
-      timeout: 5000,
-    });
-    for (const token of out.split(/\s+/)) {
-      const pid = Number(token);
-      if (Number.isInteger(pid) && pid > 0) return pid;
-    }
-  } catch {
-    // lsof が無い / ロックファイルを誰も開いていない
-  }
-  return null;
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Unityを強制終了する。まず本体へSIGTERM、駄目ならSIGKILL、最後に
- * xvfb-run 側も落としてXvfbを残さない（daemon.ts の forceKill と同じ順序）。
- */
-async function forceStopUnity(
-  projectPath: string,
-  proc: ChildProcess,
-  onLog?: OnLog
-): Promise<void> {
-  const unityPid = findUnityPidByLockfile(projectPath);
-
-  if (unityPid) {
-    onLog?.(`[Unity] 強制終了します (pid=${unityPid})`);
-    try {
-      process.kill(unityPid, "SIGTERM");
-    } catch {
-      // すでに終了している
-    }
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline && isProcessAlive(unityPid)) {
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    if (isProcessAlive(unityPid)) {
-      try {
-        process.kill(unityPid, "SIGKILL");
-      } catch {
-        // すでに終了している
-      }
-    }
-  } else {
-    onLog?.("[Unity] Unity本体のpidを特定できませんでした（ランチャーのみ終了させます）");
-  }
-
-  // xvfb-run（とその下のXvfb）を残さない
-  try {
-    proc.kill("SIGKILL");
-  } catch {
-    // すでに終了している
-  }
-}
-
-/**
- * Unity Editor を起動し、指定のメソッドを実行して終了させる（従来方式）。
- * 既定はバッチモード。options.requiresGui でXvfb上のGUIモードに切り替わる。
- */
-/** 起動し直した Unity が、こちらの処理を始める前に待つ時間（コンパイルエラーのあと） */
-const COMPILE_ERROR_GRACE_MS = 90_000;
-
-/**
  * スクリプトのコンパイルエラーで、Unity がこちらの処理を始められなかった。
  * message の先頭にエラーの1行目（「ファイル(行,列): error CSxxxx: …」）を入れる
  */
@@ -496,311 +134,727 @@ export class UnityCompileError extends Error {
   }
 }
 
-async function runUnitySpawn(
-  options: UnityJobOptions,
-  projectPath: string,
-  onLog?: OnLog
-): Promise<UnityRunResult> {
-  if (runningProcess) {
-    throw new Error("Unity process is already running");
-  }
-
-  // スクリーンショット出力先を確保
-  fs.mkdirSync(config.screenshotDir, { recursive: true });
-
-  const unityLogPath = options.logPath ?? path.join(config.screenshotDir, "unity.log");
-  fs.mkdirSync(path.dirname(unityLogPath), { recursive: true });
-
-  // 前回のログを消しておく。Unityが -logFile を開き直すまでには数秒あり、
-  // 残っていると監視（tailUnityLog）が前回の行を今回の進捗として流してしまう
-  // （実測: 前回の失敗ログがそのままジョブのログの先頭に出た）
-  if (options.streamUnityLog) {
-    try {
-      fs.rmSync(unityLogPath, { force: true });
-    } catch {
-      // 消せなくても致命的ではない（Unityが上書きする）
-    }
-  }
-
-  const gui = options.requiresGui === true;
-
-  const args = [
-    ...(gui ? [] : ["-batchmode"]),
-    // ウィンドウ復元のモーダルで止まらないようにする（`daemon.ts` の同じ指定を参照）
-    "-ApplePersistenceIgnoreState",
-    "YES",
-    graphicsApiArg(gui),
-    "-projectPath",
-    projectPath,
-    ...(options.buildTarget ? ["-buildTarget", options.buildTarget] : []),
-    "-executeMethod",
-    options.executeMethod,
-    "-logFile",
-    unityLogPath,
-    ...(options.extraArgs ?? []),
-    ...(options.selfExits ? [] : ["-quit"]),
-  ];
-
-  // Linux は Xvfb でラップする。Windows の窓ありは見えないデスクトップで起動する（`windows-hidden.ts`）。
-  // -a (--auto-servernum) 無しだとディスプレイ番号99固定になり、前回起動が
-  // 異常終了してロックが残っていた場合などに「Server is already active for
-  // display 99」で起動自体が失敗する。空いている番号を自動選択させる。
-  //
-  // GUIモードでは -s で画面の大きさを渡す。既定（1280x1024x8）だと色深度が
-  // 足りずエディタが立ち上がらない
-  const [cmd, cmdArgs] =
-    os.platform() === "linux"
-      ? [
-          "xvfb-run",
-          gui
-            ? ["-a", "-s", "-screen 0 1920x1080x24", config.unityEditorPath, ...args]
-            : ["-a", config.unityEditorPath, ...args],
-        ]
-      : (gui ? wrapForHiddenDesktop(config.unityEditorPath, args) : null) ?? [config.unityEditorPath, args];
-
-  onLog?.(`[Unity] spawn: ${cmd} ${cmdArgs.join(" ")}`);
-
-  // Unity 子プロセスに UNIBRIDGE_SCREENSHOT_DIR を渡す。
-  // C# 側は Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR") で参照する。
-  const childEnv = {
-    ...process.env,
-    UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir,
-    // 見えないデスクトップの包み（windows-hidden-desktop.ps1）に、Unity を「通常より下」の優先度で
-    // 起こさせる（包みを通さないときは下の setPriority）
-    UNIBRIDGE_UNITY_BELOW_NORMAL: "1",
-  };
-
-  // ログを蓄積して「成功相当」の判定に使う
-  const logLines: string[] = [];
-
-  // ★コンパイルエラーの見張り。GUIモードの Unity は起動時にコンパイルエラーがあると Safe Mode の
-  //   確認を出して止まり、-executeMethod が走らないまま時間切れ（検査で10分）まで待っていた
-  //   （batchmode は "Scripts have compiler errors." を出して自分で終わるので困らない）。
-  //   最後のコンパイルがエラーで終わり、そのあと COMPILE_ERROR_GRACE_MS たってもこちらの処理
-  //   （"[Unibridge" で始まる行）が始まらなければ打ち切る。エラーが別のアセンブリだけで、
-  //   こちらの処理が動き出したなら打ち切らない
-  let compileErrors: string[] = [];
-  let lastPassErrors: string[] = [];
-  let ourCodeStarted = false;
-  let compileAbort: ReturnType<typeof setTimeout> | null = null;
-  let abortedForCompileErrors: string[] | null = null;
-  const watchCompile = (line: string, stop: () => void) => {
-    if (line.includes("[Unibridge")) {
-      ourCodeStarted = true;
-      if (compileAbort) clearTimeout(compileAbort);
-      compileAbort = null;
-      return;
-    }
-    if (/bee_backend .*ScriptAssemblies/.test(line)) {
-      compileErrors = [];
-      return;
-    }
-    const m = /^(.+\.cs)\((\d+),(\d+)\): error (CS\d+): (.*)$/.exec(line);
-    if (m) {
-      if (!compileErrors.includes(line)) compileErrors.push(line);
-      return;
-    }
-    if (line.includes("script compilation time")) {
-      lastPassErrors = compileErrors;
-      if (compileAbort) clearTimeout(compileAbort);
-      compileAbort = null;
-      if (lastPassErrors.length > 0 && !ourCodeStarted) {
-        compileAbort = setTimeout(() => {
-          if (ourCodeStarted) return;
-          abortedForCompileErrors = lastPassErrors;
-          onLog?.("[Unity] スクリプトのコンパイルエラーで処理が始まらないので、打ち切ります", "error");
-          for (const e of lastPassErrors.slice(0, 10)) onLog?.(e, "error");
-          stop();
-        }, COMPILE_ERROR_GRACE_MS);
-      }
-    }
-  };
-
-  return new Promise((resolve, reject) => {
-    // windowsHide: 窓ありで起動するアップロードの Unity を、Windows で本人の画面に出さない（常駐と同じ）
-    const proc = spawn(cmd, cmdArgs, { stdio: "pipe", env: childEnv, windowsHide: true });
-    // ★アップロード・取り込みの Unity は CPU の優先度を「通常より下」にする。ビルドは全部のコアを使い、
-    //   同じ PC の backend・画面・Redis が CPU を取れずに、Unity を使わない画面まで遅くなっていた。
-    //   Unity が起こすシェーダーのコンパイラなども、この優先度を受け継ぐ（Windows・Linux とも）
-    if (proc.pid !== undefined && cmd === config.unityEditorPath) {
-      try {
-        os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-      } catch {
-        // 下げられなくても動かす
-      }
-    }
-    runningProcess = proc;
-    runningMethod = options.executeMethod;
-    // Linux の窓ありは、Input System の確認の窓が Xvfb の中で押されずに止まるので、No と答える（`linux-dialogs.ts`）
-    const stopDialogs =
-      gui && os.platform() === "linux" && proc.pid !== undefined
-        ? watchLinuxStartupDialogs(proc.pid, projectPath, (l) => onLog?.(l))
-        : () => {};
-
-    const stopForCompileErrors = () => void forceStopUnity(projectPath, proc, onLog);
-    const handleLine = (chunk: Buffer) => {
-      for (const line of chunk.toString().split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (trimmed) {
-          logLines.push(trimmed);
-          onLog?.(trimmed);
-          watchCompile(trimmed, stopForCompileErrors);
-        }
-      }
-    };
-
-    proc.stdout?.on("data", handleLine);
-    proc.stderr?.on("data", handleLine);
-
-    // -logFile を指定したUnityは標準出力に何も書かないので、進捗を拾うには
-    // ログファイルを追いかける必要がある
-    const stopTail = options.streamUnityLog
-      ? tailUnityLog(
-          unityLogPath,
-          (line) => {
-            logLines.push(line);
-            onLog?.(line);
-          },
-          (line) => watchCompile(line, stopForCompileErrors)
-        )
-      : null;
-
-    let timedOut = false;
-    const timer =
-      options.timeoutMs && options.timeoutMs > 0
-        ? setTimeout(() => {
-            timedOut = true;
-            onLog?.(
-              `[Unity] ${Math.round(options.timeoutMs! / 1000)}秒を超えたため強制終了します`
-            );
-            void forceStopUnity(projectPath, proc, onLog);
-          }, options.timeoutMs)
-        : null;
-
-    const cleanup = () => {
-      if (timer) clearTimeout(timer);
-      if (compileAbort) clearTimeout(compileAbort);
-      stopTail?.();
-      runningProcess = null;
-      runningMethod = null;
-    };
-
-    // ★GUIモードのUnityは Unity Hub（unityhub-bin）を裏で起こすことがあり、
-    //   Hubとその子が**標準出力のパイプを引き継いだまま**残る。そのままだと
-    //   Unity本体が終わっても `close` が来ず、ジョブが永久に終わらない
-    //   （2026-10-05、ログインのジョブで実測。Hubを止めるまで10分以上 active のまま）。
-    //   本体が終わったら少しだけ待ち、閉じなければこちらから出力を閉じて先へ進む
-    proc.on("exit", () => {
-      if (gui) stopStrayHub(projectPath, onLog);
-      setTimeout(() => {
-        if (proc.stdout?.destroyed && proc.stderr?.destroyed) return;
-        onLog?.("[Unity] 終了しましたが、出力を握ったままの子プロセスがあるので待たずに進めます");
-        proc.stdout?.destroy();
-        proc.stderr?.destroy();
-        proc.stdin?.destroy();
-      }, 10_000).unref();
-    });
-
-    proc.on("close", (code) => {
-      stopDialogs();
-      cleanup();
-
-      // 呼び出し元が結果JSONを待つ処理（tolerateNonZeroExit）でも例外にする。結果JSONは書かれて
-      // いないので、「結果が無い」より「どのファイルの何行目が壊れているか」を返す方が役に立つ
-      if (abortedForCompileErrors) {
-        reject(new UnityCompileError(abortedForCompileErrors));
-        return;
-      }
-
-      if (timedOut) {
-        if (options.tolerateNonZeroExit) {
-          resolve({ exitCode: code ?? -1, timedOut: true });
-          return;
-        }
-        reject(
-          new Error(
-            `Unity did not finish within ${Math.round((options.timeoutMs ?? 0) / 1000)}s and was force-stopped`
-          )
-        );
-        return;
-      }
-
-      if (code === 0) {
-        resolve({ exitCode: 0, timedOut: false });
-        return;
-      }
-
-      // 擬似エラーコード: ログに成功マーカーがあれば成功扱い
-      if (code !== null && TOLERATED_EXIT_CODES.has(code)) {
-        const hasSuccessMarker = logLines.some(
-          (l) => l.includes("Screenshot saved") ||
-                 l.includes("imported") ||
-                 l.includes("saved")
-        );
-        if (hasSuccessMarker) {
-          onLog?.(`[Unity] exit code ${code} (tolerated) — 処理は完了しています`);
-          resolve({ exitCode: code, timedOut: false });
-          return;
-        }
-      }
-
-      // 「同意フラグが無いので中止」のように、失敗の理由を呼び出し元が
-      // 別の形（結果JSON）で受け取る処理は、例外にせず終了コードを返す
-      if (options.tolerateNonZeroExit) {
-        resolve({ exitCode: code ?? -1, timedOut: false });
-        return;
-      }
-
-      // 失敗した場合は Unity のログから原因を抜き出してユーザーに見せる。
-      // onLog はジョブのログと集約バスの両方に流す（daemon.ts と同じ理由で、
-      // ここでバスへ直接書き足すと抜粋が2回出る）
-      const excerpt = extractUnityLogExcerpt(unityLogPath);
-      for (const line of excerpt.lines) onLog?.(line, "error");
-
-      reject(
-        new Error(
-          excerpt.summary
-            ? `Unity exited with code ${code}: ${excerpt.summary}`
-            : `Unity exited with code ${code} (see the Unity log excerpt in the log panel)`
-        )
-      );
-    });
-
-    proc.on("error", (err) => {
-      cleanup();
-      reject(err);
-    });
-  });
-}
-
 /** 使い捨ての Unity が何をしているか。画面はこれで「Unity は○○中」と出す（エラーにはしない） */
 export type UnityActivity = "upload" | "check" | "fix" | "vrchat" | "import" | "other";
 
-/** 使い捨ての Unity が動いていれば、その用事。動いていなければ null */
-export function spawnedUnityActivity(): UnityActivity | null {
-  // 常駐を落としている最中（使い捨てを起こす前）も、もう忙しい
-  const m = freshRun ? freshMethod : runningProcess ? runningMethod : null;
-  if (m === null) return null;
-  // ★検査と Auto Fix を「アップロード中」と出していた（アップロードしていないのに）
-  if (m === "UnibridgeUpload.UploadAvatar") return "upload";
-  if (m === "UnibridgeUpload.CheckAvatar") return "check";
-  if (m === "UnibridgeUpload.FixAvatarIssues") return "fix";
-  if (m.startsWith("UnibridgeUpload.")) return "vrchat";
-  if (/^UnibridgeTools\.(ImportFbx|ImportPackage|RefreshAssets)$/.test(m)) return "import";
-  return "other";
-}
+// ---------------------------------------------------------------------------
+// Unity を起こして仕事を頼む実体（プロジェクトごと）
+// ★このファイルの状態（下の let など）はプロジェクトごとに持つ。中身を createUnityRunner() で包み、
+//   書き出す関数は、今の要求のプロジェクト（projects/scope.ts）の実体へ回す。
+//   1つだけ持っていた頃は、別のプロジェクトを開くとこの状態を入れ替えていた（前の Unity を止めていた）
+// ---------------------------------------------------------------------------
+function createUnityRunner() {
 
-/** 現在 Unity プロセスが動いているか（常駐・使い捨てのどちらも含む） */
-export function isUnityRunning(): boolean {
-  return runningProcess !== null || isDaemonRunning();
-}
 
-/** 実行中の Unity を終了させる */
-export async function killUnity(): Promise<void> {
-  if (runningProcess) {
-    runningProcess.kill("SIGTERM");
-    runningProcess = null;
-    runningMethod = null;
+  // ---------------------------------------------------------------------------
+  // Unity の終了コードのうち「実質成功」とみなすもの
+  // 1073741845 (0x40000015) は Unity がスレッド強制終了時に返す OS 例外コードで、
+  // スクリーンショットの保存など処理自体は完了している場合がある。
+  // ログに "Screenshot saved" が残っていれば成功と扱う。
+  // ---------------------------------------------------------------------------
+  const TOLERATED_EXIT_CODES = new Set([
+    1073741845, // 0x40000015 — スレッド abort による擬似エラー
+  ]);
+
+  // ---------------------------------------------------------------------------
+  // Unity プロセス管理
+  //
+  // 通常の操作は常駐Unity（unity/daemon.ts）へHTTPで投げる。25秒の実処理は
+  // 0.000秒で、残り全部が起動と終了のオーバーヘッドだったため
+  // （dev/done/phase3-unity-latency-spike/）。
+  //
+  // 「毎回起動する」従来の方式も残してある。AssetDatabase.Refresh() を伴う
+  // インポート処理はドメインリロードを起こし、常駐の待ち受けと処理中の
+  // リクエストを飛ばしてしまうため。
+  // ---------------------------------------------------------------------------
+
+  let runningProcess: ChildProcess | null = null;
+  /** 使い捨ての Unity が呼んでいるメソッド（何で忙しいかを画面に出すため） */
+  let runningMethod: string | null = null;
+
+  /**
+   * `-executeMethod` で呼ぶクラスの .cs を、配布元と同じ中身に揃えてから先へ進む。
+   *
+   * プロジェクト選択時にも揃えているが、ここでも見る。**選択は一度きりでも
+   * backendの再起動やスクリプトの更新はその後に起きる**ので、ここを最後の砦にする。
+   * 中身が同じなら書かないので、揃っている限り数ミリ秒で通過する。
+   *
+   * 揃えられなかった場合はUnityを起こさずに止める。置き忘れていると、Unityは
+   * **正常に起動しきったうえで**クラスが見つからずに終了し、常駐は待ち受けが
+   * 立たないまま起動失敗と判定される。その頃には20〜30秒経っており、
+   * Unityのログに残る原因は
+   *
+   *   executeMethod class 'UnibridgeTools' could not be found.
+   *
+   * の1行だけだった（実際にこれで詰まった）。
+   */
+  function requireEditorScript(projectPath: string, executeMethod: string): void {
+    const className = executeMethod.split(".")[0];
+    const scriptPath = editorScriptPath(projectPath, className);
+
+    // **揃っていれば配置し直さない。** 配置は git の追跡の確認でスクリプトごとに
+    // git を起動する（10本×2回）。Windows では1回約60msで、Unity を呼ぶたびに
+    // 約1.2秒 backend ごと止まり、Scene の配信が1秒に1枚弱しか出ていなかった
+    // （Unity 側の1枚は約50ms）。中身の突き合わせだけなら数ms
+    if (Object.values(readScriptStates(projectPath)).every((s) => s === "up-to-date")) return;
+
+    const result = syncEditorScripts(projectPath);
+    const summary = describeSyncResult(result);
+    if (summary) reportLog("unity", `[Unity] Unity側スクリプト: ${summary}`);
+
+    if (fs.existsSync(scriptPath)) return;
+
+    const failure = result.failed.find((f) => f.name === `${className}.cs`);
+    const extra =
+      className === "UnibridgeUpload"
+        ? " (it is required for uploading to VRChat)"
+        : " (it is required for every operation that uses Unity)";
+
+    throw new Error(
+      `Could not place ${className}.cs into the project${extra}: ` +
+        `${scriptPath}` +
+        (failure ? ` (reason: ${failure.reason})` : "")
+    );
   }
-  await stopUnityDaemon("停止を要求されたため");
+
+  /**
+   * 起動し直す方式で Unity を動かしている最中か（その間は常駐を起こさない）。
+   *
+   * ★常駐を止めてから別の Unity を起動するまでの間に、画面（Inspector の窓など）が
+   *   常駐を起こし直すと、起動する Unity が「同じプロジェクトを開いている Unity がある」で
+   *   落ちていた（アバターの一覧を取る仕事で実際に起きた。アップロードも同じ形）
+   */
+  let freshRun: Promise<unknown> | null = null;
+  /** freshRun が呼んでいるメソッド（`spawnedUnityActivity`） */
+  let freshMethod: string | null = null;
+
+  /**
+   * 常駐を使っている最中の呼び出し（常駐の起動・起動し直しを含む）。
+   *
+   * ★起動し直す処理は、これが全部終わってから常駐を止める。待たないと、ロック待ちを抜けて
+   *   常駐を起動している途中の呼び出しが、起動し直す処理が Unity を立てた後で常駐を立ち上げ
+   *   （さらに「スクリプトが更新された」で立て直し）、同じプロジェクトに Unity が2つ立って
+   *   検査の Unity が固まった（2026-10-06 に実測。10分待って時間切れ）
+   */
+  const daemonCalls = new Set<Promise<unknown>>();
+
+  /**
+   * Unity で処理を1つ実行する。
+   * 常駐へ投げるか、毎回起動するかは options.requiresFreshDomain で決まる。
+   */
+  async function runUnityJob(
+    options: UnityJobOptions,
+    onLog?: OnLog
+  ): Promise<UnityRunResult> {
+    await projectSwitchSettled();
+    const projectPath = requireCurrentProjectPath();
+
+    requireEditorScript(projectPath, options.executeMethod);
+
+    // GUIモードは常駐（batchmode）では代替できないので、必ず起動し直す
+    const freshDomain = options.requiresFreshDomain === true || options.requiresGui === true;
+
+    if (config.unityDaemon.enabled && !freshDomain) {
+      // 別の Unity で動いている間は、終わるのを待ってから常駐を使う
+      if (freshRun && options.failIfBusy) {
+        throw new CodedError("editor_window_unity_busy", { activity: spawnedUnityActivity() ?? "other" });
+      }
+      while (freshRun) await freshRun.catch(() => undefined);
+      // ↑を抜けてから登録するまでの間に await を挟まないこと（挟むと起動し直す処理とすれ違う）
+      const call = runViaDaemon(
+        {
+          method: options.executeMethod,
+          args: options.extraArgs ?? [],
+          idempotent: options.idempotent === true,
+          modalPassthrough: options.modalPassthrough === true,
+          passive: options.passive === true,
+        },
+        projectPath,
+        onLog
+      );
+      daemonCalls.add(call);
+      try {
+        await call;
+      } finally {
+        daemonCalls.delete(call);
+      }
+      return { exitCode: 0, timedOut: false };
+    }
+
+    // 同一プロジェクトでUnityを2つ起動することはできない（ロックファイル）。
+    // 起動し直す方式を使う前に常駐を落とす
+    // 前の起動し直す仕事が残っていれば終わるのを待つ（キューは1列だが念のため）
+    while (freshRun) await freshRun.catch(() => undefined);
+    const run = (async () => {
+      // 常駐を使っている最中の呼び出しが終わるのを待つ（新しい呼び出しは freshRun で止まる）
+      while (daemonCalls.size > 0) await Promise.allSettled([...daemonCalls]);
+      if (options.saveDirtyScenesFirst) await stopUnityDaemonSaving("Unityを起動し直す処理を実行するため", onLog);
+      else await stopUnityDaemon("Unityを起動し直す処理を実行するため");
+      return await runUnitySpawn(options, projectPath, onLog);
+    })();
+    freshRun = run;
+    freshMethod = options.executeMethod;
+    try {
+      return await run;
+    } finally {
+      if (freshRun === run) {
+        freshRun = null;
+        freshMethod = null;
+      }
+    }
+  }
+
+  /**
+   * GUIモードのUnityが裏で起こした Unity Hub を止める。
+   *
+   * Hub は Unity と同じプロセスグループ（pgid == Unity本体の pid）で、Unity の
+   * 起動引数（`-projectPath <このプロジェクト>`）をそのまま持っている。Unity が
+   * 終わっても残り、Wayland 上で動くので**本人のデスクトップに出うる**。
+   * 引数にこのプロジェクトを持ち、かつグループの親（Unity本体）がもう居ないものだけを落とす。
+   * 本人が自分で開いた Hub はこの引数を持たないので巻き込まない
+   */
+  function stopStrayHub(projectPath: string, onLog?: OnLog): void {
+    if (os.platform() !== "linux") return;
+    let out: string;
+    try {
+      out = execFileSync("ps", ["-eo", "pid=,pgid=,args="], { encoding: "utf-8" });
+    } catch {
+      return;
+    }
+    const groups = new Set<number>();
+    for (const line of out.split("\n")) {
+      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const pgid = Number(m[2]);
+      const args = m[3];
+      if (!args.includes("unityhub-bin") || !args.includes(`-projectPath ${projectPath}`)) continue;
+      if (isAlive(pgid)) continue; // Unity本体がまだ居る
+      groups.add(pgid);
+    }
+    for (const pgid of groups) {
+      try {
+        process.kill(-pgid, "SIGTERM");
+        onLog?.(`[Unity] 裏で起動した Unity Hub を止めました (pgid=${pgid})`);
+      } catch {
+        // もう居ない
+      }
+    }
+  }
+
+  function isAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 実行中のUnityログを追いかける
+  // ---------------------------------------------------------------------------
+
+  /** `[Unibridge...]` で始まる行だけを拾う（Unityのログ本体は数千行あるため） */
+  const UNIBRIDGE_LOG_LINE = /^\[Unibridge[A-Za-z]*\]/;
+
+  /**
+   * ログファイルの末尾を定期的に読み、新しく増えた行を onLine へ渡す。
+   * 戻り値を呼ぶと監視を止め、最後に残っていた分を読み切る。
+   */
+  function tailUnityLog(
+    logPath: string,
+    onLine: (line: string) => void,
+    /** 絞り込む前の全行（コンパイルエラーの見張り用） */
+    onAnyLine?: (line: string) => void
+  ): () => void {
+    let offset = 0;
+    let pending = "";
+    // 日本語のログ行がread境界で分断されても壊れないようにする
+    const decoder = new StringDecoder("utf8");
+
+    const pump = () => {
+      let size: number;
+      try {
+        size = fs.statSync(logPath).size;
+      } catch {
+        return; // まだ作られていない
+      }
+      // Unityが起動時にログを作り直した場合は先頭から読み直す
+      if (size < offset) {
+        offset = 0;
+        pending = "";
+      }
+      if (size === offset) return;
+
+      let fd: number | undefined;
+      try {
+        fd = fs.openSync(logPath, "r");
+        const buf = Buffer.alloc(size - offset);
+        const read = fs.readSync(fd, buf, 0, buf.length, offset);
+        offset += read;
+        pending += decoder.write(buf.subarray(0, read));
+      } catch {
+        return;
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed) onAnyLine?.(trimmed);
+        if (trimmed && UNIBRIDGE_LOG_LINE.test(trimmed)) onLine(trimmed);
+      }
+    };
+
+    const timer = setInterval(pump, 300);
+    timer.unref?.();
+
+    return () => {
+      clearInterval(timer);
+      pump();
+      const rest = pending.trim();
+      if (rest && UNIBRIDGE_LOG_LINE.test(rest)) onLine(rest);
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // タイムアウト時の強制終了
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Unity本体のpidを引く。
+   *
+   * Unityは自前で setsid() して独立したプロセスグループになるため、spawnで得られる
+   * pid（Linuxでは xvfb-run のもの）のプロセスグループを落としてもUnity本体には
+   * 届かない（daemon.ts と同じ事情）。プロジェクトの Temp/UnityLockfile を開いている
+   * プロセスを lsof で引くのが確実。
+   *
+   * `pgrep -f` / `pkill -f` は使わない。自分自身のコマンドラインにマッチして
+   * 無関係なプロセスを巻き込む事故が起きている。
+   */
+  function findUnityPidByLockfile(projectPath: string): number | null {
+    if (os.platform() === "win32") return null; // Windowsでは xvfb-run を挟まないので不要
+    const lockfile = path.join(projectPath, "Temp", "UnityLockfile");
+    try {
+      const out = execFileSync("lsof", ["-t", lockfile], {
+        encoding: "utf-8",
+        timeout: 5000,
+      });
+      for (const token of out.split(/\s+/)) {
+        const pid = Number(token);
+        if (Number.isInteger(pid) && pid > 0) return pid;
+      }
+    } catch {
+      // lsof が無い / ロックファイルを誰も開いていない
+    }
+    return null;
+  }
+
+  function isProcessAlive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Unityを強制終了する。まず本体へSIGTERM、駄目ならSIGKILL、最後に
+   * xvfb-run 側も落としてXvfbを残さない（daemon.ts の forceKill と同じ順序）。
+   */
+  async function forceStopUnity(
+    projectPath: string,
+    proc: ChildProcess,
+    onLog?: OnLog
+  ): Promise<void> {
+    const unityPid = findUnityPidByLockfile(projectPath);
+
+    if (unityPid) {
+      onLog?.(`[Unity] 強制終了します (pid=${unityPid})`);
+      try {
+        process.kill(unityPid, "SIGTERM");
+      } catch {
+        // すでに終了している
+      }
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && isProcessAlive(unityPid)) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      if (isProcessAlive(unityPid)) {
+        try {
+          process.kill(unityPid, "SIGKILL");
+        } catch {
+          // すでに終了している
+        }
+      }
+    } else {
+      onLog?.("[Unity] Unity本体のpidを特定できませんでした（ランチャーのみ終了させます）");
+    }
+
+    // xvfb-run（とその下のXvfb）を残さない
+    try {
+      proc.kill("SIGKILL");
+    } catch {
+      // すでに終了している
+    }
+  }
+
+  /**
+   * Unity Editor を起動し、指定のメソッドを実行して終了させる（従来方式）。
+   * 既定はバッチモード。options.requiresGui でXvfb上のGUIモードに切り替わる。
+   */
+  /** 起動し直した Unity が、こちらの処理を始める前に待つ時間（コンパイルエラーのあと） */
+  const COMPILE_ERROR_GRACE_MS = 90_000;
+
+  async function runUnitySpawn(
+    options: UnityJobOptions,
+    projectPath: string,
+    onLog?: OnLog
+  ): Promise<UnityRunResult> {
+    if (runningProcess) {
+      throw new Error("Unity process is already running");
+    }
+
+    // スクリーンショット出力先を確保
+    fs.mkdirSync(config.screenshotDir, { recursive: true });
+
+    const unityLogPath = options.logPath ?? path.join(config.screenshotDir, "unity.log");
+    fs.mkdirSync(path.dirname(unityLogPath), { recursive: true });
+
+    // 前回のログを消しておく。Unityが -logFile を開き直すまでには数秒あり、
+    // 残っていると監視（tailUnityLog）が前回の行を今回の進捗として流してしまう
+    // （実測: 前回の失敗ログがそのままジョブのログの先頭に出た）
+    if (options.streamUnityLog) {
+      try {
+        fs.rmSync(unityLogPath, { force: true });
+      } catch {
+        // 消せなくても致命的ではない（Unityが上書きする）
+      }
+    }
+
+    const gui = options.requiresGui === true;
+
+    const args = [
+      ...(gui ? [] : ["-batchmode"]),
+      // ウィンドウ復元のモーダルで止まらないようにする（`daemon.ts` の同じ指定を参照）
+      "-ApplePersistenceIgnoreState",
+      "YES",
+      graphicsApiArg(gui),
+      "-projectPath",
+      projectPath,
+      ...(options.buildTarget ? ["-buildTarget", options.buildTarget] : []),
+      "-executeMethod",
+      options.executeMethod,
+      "-logFile",
+      unityLogPath,
+      ...(options.extraArgs ?? []),
+      ...(options.selfExits ? [] : ["-quit"]),
+    ];
+
+    // Linux は Xvfb でラップする。Windows の窓ありは見えないデスクトップで起動する（`windows-hidden.ts`）。
+    // -a (--auto-servernum) 無しだとディスプレイ番号99固定になり、前回起動が
+    // 異常終了してロックが残っていた場合などに「Server is already active for
+    // display 99」で起動自体が失敗する。空いている番号を自動選択させる。
+    //
+    // GUIモードでは -s で画面の大きさを渡す。既定（1280x1024x8）だと色深度が
+    // 足りずエディタが立ち上がらない
+    const [cmd, cmdArgs] =
+      os.platform() === "linux"
+        ? [
+            "xvfb-run",
+            gui
+              ? ["-a", "-s", "-screen 0 1920x1080x24", config.unityEditorPath, ...args]
+              : ["-a", config.unityEditorPath, ...args],
+          ]
+        : (gui ? wrapForHiddenDesktop(config.unityEditorPath, args) : null) ?? [config.unityEditorPath, args];
+
+    onLog?.(`[Unity] spawn: ${cmd} ${cmdArgs.join(" ")}`);
+
+    // Unity 子プロセスに UNIBRIDGE_SCREENSHOT_DIR を渡す。
+    // C# 側は Environment.GetEnvironmentVariable("UNIBRIDGE_SCREENSHOT_DIR") で参照する。
+    const childEnv = {
+      ...process.env,
+      UNIBRIDGE_SCREENSHOT_DIR: config.screenshotDir,
+      // 見えないデスクトップの包み（windows-hidden-desktop.ps1）に、Unity を「通常より下」の優先度で
+      // 起こさせる（包みを通さないときは下の setPriority）
+      UNIBRIDGE_UNITY_BELOW_NORMAL: "1",
+    };
+
+    // ログを蓄積して「成功相当」の判定に使う
+    const logLines: string[] = [];
+
+    // ★コンパイルエラーの見張り。GUIモードの Unity は起動時にコンパイルエラーがあると Safe Mode の
+    //   確認を出して止まり、-executeMethod が走らないまま時間切れ（検査で10分）まで待っていた
+    //   （batchmode は "Scripts have compiler errors." を出して自分で終わるので困らない）。
+    //   最後のコンパイルがエラーで終わり、そのあと COMPILE_ERROR_GRACE_MS たってもこちらの処理
+    //   （"[Unibridge" で始まる行）が始まらなければ打ち切る。エラーが別のアセンブリだけで、
+    //   こちらの処理が動き出したなら打ち切らない
+    let compileErrors: string[] = [];
+    let lastPassErrors: string[] = [];
+    let ourCodeStarted = false;
+    let compileAbort: ReturnType<typeof setTimeout> | null = null;
+    let abortedForCompileErrors: string[] | null = null;
+    const watchCompile = (line: string, stop: () => void) => {
+      if (line.includes("[Unibridge")) {
+        ourCodeStarted = true;
+        if (compileAbort) clearTimeout(compileAbort);
+        compileAbort = null;
+        return;
+      }
+      if (/bee_backend .*ScriptAssemblies/.test(line)) {
+        compileErrors = [];
+        return;
+      }
+      const m = /^(.+\.cs)\((\d+),(\d+)\): error (CS\d+): (.*)$/.exec(line);
+      if (m) {
+        if (!compileErrors.includes(line)) compileErrors.push(line);
+        return;
+      }
+      if (line.includes("script compilation time")) {
+        lastPassErrors = compileErrors;
+        if (compileAbort) clearTimeout(compileAbort);
+        compileAbort = null;
+        if (lastPassErrors.length > 0 && !ourCodeStarted) {
+          compileAbort = setTimeout(() => {
+            if (ourCodeStarted) return;
+            abortedForCompileErrors = lastPassErrors;
+            onLog?.("[Unity] スクリプトのコンパイルエラーで処理が始まらないので、打ち切ります", "error");
+            for (const e of lastPassErrors.slice(0, 10)) onLog?.(e, "error");
+            stop();
+          }, COMPILE_ERROR_GRACE_MS);
+        }
+      }
+    };
+
+    return new Promise((resolve, reject) => {
+      // windowsHide: 窓ありで起動するアップロードの Unity を、Windows で本人の画面に出さない（常駐と同じ）
+      const proc = spawn(cmd, cmdArgs, { stdio: "pipe", env: childEnv, windowsHide: true });
+      // ★アップロード・取り込みの Unity は CPU の優先度を「通常より下」にする。ビルドは全部のコアを使い、
+      //   同じ PC の backend・画面・Redis が CPU を取れずに、Unity を使わない画面まで遅くなっていた。
+      //   Unity が起こすシェーダーのコンパイラなども、この優先度を受け継ぐ（Windows・Linux とも）
+      if (proc.pid !== undefined && cmd === config.unityEditorPath) {
+        try {
+          os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+        } catch {
+          // 下げられなくても動かす
+        }
+      }
+      runningProcess = proc;
+      runningMethod = options.executeMethod;
+      // Linux の窓ありは、Input System の確認の窓が Xvfb の中で押されずに止まるので、No と答える（`linux-dialogs.ts`）
+      const stopDialogs =
+        gui && os.platform() === "linux" && proc.pid !== undefined
+          ? watchLinuxStartupDialogs(proc.pid, projectPath, (l) => onLog?.(l))
+          : () => {};
+
+      const stopForCompileErrors = () => void forceStopUnity(projectPath, proc, onLog);
+      const handleLine = (chunk: Buffer) => {
+        for (const line of chunk.toString().split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (trimmed) {
+            logLines.push(trimmed);
+            onLog?.(trimmed);
+            watchCompile(trimmed, stopForCompileErrors);
+          }
+        }
+      };
+
+      proc.stdout?.on("data", handleLine);
+      proc.stderr?.on("data", handleLine);
+
+      // -logFile を指定したUnityは標準出力に何も書かないので、進捗を拾うには
+      // ログファイルを追いかける必要がある
+      const stopTail = options.streamUnityLog
+        ? tailUnityLog(
+            unityLogPath,
+            (line) => {
+              logLines.push(line);
+              onLog?.(line);
+            },
+            (line) => watchCompile(line, stopForCompileErrors)
+          )
+        : null;
+
+      let timedOut = false;
+      const timer =
+        options.timeoutMs && options.timeoutMs > 0
+          ? setTimeout(() => {
+              timedOut = true;
+              onLog?.(
+                `[Unity] ${Math.round(options.timeoutMs! / 1000)}秒を超えたため強制終了します`
+              );
+              void forceStopUnity(projectPath, proc, onLog);
+            }, options.timeoutMs)
+          : null;
+
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        if (compileAbort) clearTimeout(compileAbort);
+        stopTail?.();
+        runningProcess = null;
+        runningMethod = null;
+      };
+
+      // ★GUIモードのUnityは Unity Hub（unityhub-bin）を裏で起こすことがあり、
+      //   Hubとその子が**標準出力のパイプを引き継いだまま**残る。そのままだと
+      //   Unity本体が終わっても `close` が来ず、ジョブが永久に終わらない
+      //   （2026-10-05、ログインのジョブで実測。Hubを止めるまで10分以上 active のまま）。
+      //   本体が終わったら少しだけ待ち、閉じなければこちらから出力を閉じて先へ進む
+      proc.on("exit", () => {
+        if (gui) stopStrayHub(projectPath, onLog);
+        setTimeout(() => {
+          if (proc.stdout?.destroyed && proc.stderr?.destroyed) return;
+          onLog?.("[Unity] 終了しましたが、出力を握ったままの子プロセスがあるので待たずに進めます");
+          proc.stdout?.destroy();
+          proc.stderr?.destroy();
+          proc.stdin?.destroy();
+        }, 10_000).unref();
+      });
+
+      proc.on("close", (code) => {
+        stopDialogs();
+        cleanup();
+
+        // 呼び出し元が結果JSONを待つ処理（tolerateNonZeroExit）でも例外にする。結果JSONは書かれて
+        // いないので、「結果が無い」より「どのファイルの何行目が壊れているか」を返す方が役に立つ
+        if (abortedForCompileErrors) {
+          reject(new UnityCompileError(abortedForCompileErrors));
+          return;
+        }
+
+        if (timedOut) {
+          if (options.tolerateNonZeroExit) {
+            resolve({ exitCode: code ?? -1, timedOut: true });
+            return;
+          }
+          reject(
+            new Error(
+              `Unity did not finish within ${Math.round((options.timeoutMs ?? 0) / 1000)}s and was force-stopped`
+            )
+          );
+          return;
+        }
+
+        if (code === 0) {
+          resolve({ exitCode: 0, timedOut: false });
+          return;
+        }
+
+        // 擬似エラーコード: ログに成功マーカーがあれば成功扱い
+        if (code !== null && TOLERATED_EXIT_CODES.has(code)) {
+          const hasSuccessMarker = logLines.some(
+            (l) => l.includes("Screenshot saved") ||
+                   l.includes("imported") ||
+                   l.includes("saved")
+          );
+          if (hasSuccessMarker) {
+            onLog?.(`[Unity] exit code ${code} (tolerated) — 処理は完了しています`);
+            resolve({ exitCode: code, timedOut: false });
+            return;
+          }
+        }
+
+        // 「同意フラグが無いので中止」のように、失敗の理由を呼び出し元が
+        // 別の形（結果JSON）で受け取る処理は、例外にせず終了コードを返す
+        if (options.tolerateNonZeroExit) {
+          resolve({ exitCode: code ?? -1, timedOut: false });
+          return;
+        }
+
+        // 失敗した場合は Unity のログから原因を抜き出してユーザーに見せる。
+        // onLog はジョブのログと集約バスの両方に流す（daemon.ts と同じ理由で、
+        // ここでバスへ直接書き足すと抜粋が2回出る）
+        const excerpt = extractUnityLogExcerpt(unityLogPath);
+        for (const line of excerpt.lines) onLog?.(line, "error");
+
+        reject(
+          new Error(
+            excerpt.summary
+              ? `Unity exited with code ${code}: ${excerpt.summary}`
+              : `Unity exited with code ${code} (see the Unity log excerpt in the log panel)`
+          )
+        );
+      });
+
+      proc.on("error", (err) => {
+        cleanup();
+        reject(err);
+      });
+    });
+  }
+
+  /** 使い捨ての Unity が動いていれば、その用事。動いていなければ null */
+  function spawnedUnityActivity(): UnityActivity | null {
+    // 常駐を落としている最中（使い捨てを起こす前）も、もう忙しい
+    const m = freshRun ? freshMethod : runningProcess ? runningMethod : null;
+    if (m === null) return null;
+    // ★検査と Auto Fix を「アップロード中」と出していた（アップロードしていないのに）
+    if (m === "UnibridgeUpload.UploadAvatar") return "upload";
+    if (m === "UnibridgeUpload.CheckAvatar") return "check";
+    if (m === "UnibridgeUpload.FixAvatarIssues") return "fix";
+    if (m.startsWith("UnibridgeUpload.")) return "vrchat";
+    if (/^UnibridgeTools\.(ImportFbx|ImportPackage|RefreshAssets)$/.test(m)) return "import";
+    return "other";
+  }
+
+  /** 現在 Unity プロセスが動いているか（常駐・使い捨てのどちらも含む） */
+  function isUnityRunning(): boolean {
+    return runningProcess !== null || isDaemonRunning();
+  }
+
+  /** 実行中の Unity を終了させる */
+  async function killUnity(): Promise<void> {
+    if (runningProcess) {
+      runningProcess.kill("SIGTERM");
+      runningProcess = null;
+      runningMethod = null;
+    }
+    await stopUnityDaemon("停止を要求されたため");
+  }
+
+  return {
+    runUnityJob,
+    spawnedUnityActivity,
+    isUnityRunning,
+    killUnity,
+  };
+}
+
+type CreateUnityRunnerInstance = ReturnType<typeof createUnityRunner>;
+const instances = new Map<string, CreateUnityRunnerInstance>();
+
+/** 今の要求のプロジェクトの実体（無ければ作る）で fn を動かす。中の非同期の続きもそのプロジェクトのものになる */
+function inProject<T>(fn: (i: CreateUnityRunnerInstance) => T): T {
+  const key = activeProjectId() ?? "";
+  let inst = instances.get(key);
+  if (!inst) {
+    inst = key ? runInProject(key, () => createUnityRunner()) : createUnityRunner();
+    instances.set(key, inst);
+  }
+  const target = inst;
+  return key ? runInProject(key, () => fn(target)) : fn(target);
+}
+
+/** 実体のあるプロジェクトの id（まだ一度も使っていないプロジェクトは入らない） */
+export function createUnityRunnerKeys(): string[] {
+  return [...instances.keys()].filter((k) => k !== "");
+}
+
+export function runUnityJob(...args: Parameters<CreateUnityRunnerInstance["runUnityJob"]>): ReturnType<CreateUnityRunnerInstance["runUnityJob"]> {
+  return inProject((i) => i.runUnityJob(...args));
+}
+
+export function spawnedUnityActivity(...args: Parameters<CreateUnityRunnerInstance["spawnedUnityActivity"]>): ReturnType<CreateUnityRunnerInstance["spawnedUnityActivity"]> {
+  return inProject((i) => i.spawnedUnityActivity(...args));
+}
+
+export function isUnityRunning(...args: Parameters<CreateUnityRunnerInstance["isUnityRunning"]>): ReturnType<CreateUnityRunnerInstance["isUnityRunning"]> {
+  return inProject((i) => i.isUnityRunning(...args));
+}
+
+export function killUnity(...args: Parameters<CreateUnityRunnerInstance["killUnity"]>): ReturnType<CreateUnityRunnerInstance["killUnity"]> {
+  return inProject((i) => i.killUnity(...args));
 }

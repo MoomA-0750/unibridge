@@ -18,6 +18,9 @@
 import readline from "node:readline";
 
 const BASE = process.env.UNIBRIDGE_URL || "http://localhost:3001";
+/** 名乗るプロジェクト（unibridge の Claude パネルが、会話を始めた画面のプロジェクトを渡す） */
+const PROJECT = process.env.UNIBRIDGE_PROJECT || "";
+const projectHeaders = PROJECT ? { "X-Unibridge-Project": PROJECT } : {};
 const LABEL_PREFIX = "Claude: ";
 
 // -----------------------------------------------------------------------------
@@ -33,7 +36,7 @@ async function keepImage(base64, mimeType = "image/jpeg") {
   try {
     const res = await fetch(`${BASE}/api/assistant/images`, {
       method: "POST",
-      headers: { "Content-Type": mimeType },
+      headers: { ...projectHeaders, "Content-Type": mimeType },
       body: Buffer.from(base64, "base64"),
     });
     if (!res.ok) return null;
@@ -53,7 +56,7 @@ function boothCard(ids) {
 async function api(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: { ...projectHeaders, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -94,7 +97,7 @@ async function runJob(data) {
 async function runOperation(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: { ...projectHeaders, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -672,7 +675,7 @@ const tools = [
       }
       const frame = async (params) => {
         const q = new URLSearchParams({ ...size, quality: "85", scenePath: sp, ...params });
-        const res = await fetch(`${BASE}/api/preview/frame?${q}`);
+        const res = await fetch(`${BASE}/api/preview/frame?${q}`, { headers: projectHeaders });
         if (!res.ok) throw new Error(`scene_screenshot -> ${res.status}: ${(await res.text()).slice(0, 500)}`);
         return {
           data: Buffer.from(await res.arrayBuffer()).toString("base64"),

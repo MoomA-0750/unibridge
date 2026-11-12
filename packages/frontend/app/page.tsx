@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { setProjectScope } from "@/lib/project-scope";
 import dynamic from "next/dynamic";
 import { ProjectContext } from "./context/ProjectContext";
 import { HistoryProvider } from "./context/HistoryContext";
@@ -31,6 +32,8 @@ export default function Home() {
   const [current, setCurrent] = useState<Project | null>(null);
   // 一覧を読み終えたか。★読む前に「選ばれていません」と出していた（選んであるのに数秒そう見えた）
   const [known, setKnown] = useState(false);
+  // この画面の要求は、ここで選んだプロジェクトを名乗る（選ぶ前は名乗らない。lib/project-scope.ts）
+  setProjectScope(current?.id ?? null);
 
   // DockviewShell配下の各パネルはportal経由でマウントされるが、
   // Reactのcontextはportal境界を越えて伝播するのでここから配れる

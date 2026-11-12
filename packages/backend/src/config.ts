@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
+import { activeProjectId } from "./projects/scope.js";
 import dotenv from "dotenv";
 
 // ---------------------------------------------------------------------------
@@ -88,6 +89,19 @@ const _configDir = resolveAbsolute(
   process.env.UNIBRIDGE_CONFIG_DIR ?? path.join(os.homedir(), ".unibridge")
 );
 
+const _screenshotBaseDir = resolveAbsolute(
+  process.env.SCREENSHOT_DIR ??
+  path.join(os.tmpdir(), "unibridge", "screenshots")
+);
+const madeScreenshotDirs = new Set<string>();
+
+/** そのプロジェクトの Unity の結果の置き場（config.screenshotDir の、要求に依らない版） */
+export function screenshotDirFor(projectId: string): string {
+  const dir = path.join(_screenshotBaseDir, "projects", projectId);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 export const config = {
   /**
    * 設定を読んでいる `.env` の場所。
@@ -144,6 +158,12 @@ export const config = {
   unityDaemon: {
     /** false にすると全操作が従来の「毎回起動」方式に戻る（退避経路） */
     enabled: (process.env.UNITY_DAEMON_ENABLED ?? "true") !== "false",
+
+    /**
+     * 同時に立てておける常駐の数（プロジェクトごとに1つ）。超えたら、一番長く使われていないもの
+     * （仕事の走っていないもの）を保存して止める。1つで 2〜4GB を使う
+     */
+    maxDaemons: Math.max(1, Number(process.env.UNITY_MAX_DAEMONS ?? 3)),
 
     /** 無操作でこの時間が過ぎたら常駐を終了させ、2GBを解放する */
     idleMs: Number(process.env.UNITY_DAEMON_IDLE_MS ?? 10 * 60 * 1000),
@@ -289,11 +309,34 @@ export const config = {
   /** 画面の中のブラウザに使う Chromium（Chrome・Edge も可）。指定が無ければ OS の決まった場所から探す */
   browserExecutable: process.env.BROWSER_EXECUTABLE ?? defaultBrowserExecutable(),
 
-  /** スクリーンショットの出力先ディレクトリ */
-  screenshotDir: resolveAbsolute(
-    process.env.SCREENSHOT_DIR ??
-    path.join(os.tmpdir(), "unibridge", "screenshots")
-  ),
+  /**
+   * アップロード用の写し（projects/mirror.ts）。アップロードはプロジェクトの写しで別の Unity を立てて
+   * 走らせ、その間も元のプロジェクトの Unity で編集を続けられるようにする。写しは 1 プロジェクトにつき
+   * Library を含めて数 GB
+   */
+  uploadMirror: {
+    enabled: (process.env.UNIBRIDGE_UPLOAD_MIRROR ?? "true") !== "false",
+    dir: resolveAbsolute(process.env.UNIBRIDGE_MIRRORS_DIR ?? path.join(_configDir, "mirrors")),
+  },
+
+  /** Unity の結果（スクリーンショット・ダンプ）の置き場の親。プロジェクトごとにこの下を分ける */
+  screenshotBaseDir: _screenshotBaseDir,
+
+  /**
+   * Unity の結果（スクリーンショット・Hierarchy などのダンプ・常駐の状態）の置き場。
+   * ★要求のプロジェクトごとに分ける（`<親>/projects/<id>`）。1つの置き場を共有していたので、
+   *   別のプロジェクトを同時に開くと、互いの Hierarchy を読んでしまう
+   */
+  get screenshotDir(): string {
+    const id = activeProjectId();
+    if (!id) return _screenshotBaseDir;
+    const dir = path.join(_screenshotBaseDir, "projects", id);
+    if (!madeScreenshotDirs.has(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+      madeScreenshotDirs.add(dir);
+    }
+    return dir;
+  },
 
   /** アップロード中のチャンクを溜める一時ディレクトリ（完了時に最終配置先へrenameする） */
   uploadsTempDir: resolveAbsolute(

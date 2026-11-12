@@ -542,7 +542,13 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       unibridge: {
         command: process.execPath,
         args: [MCP_SCRIPT],
-        env: { UNIBRIDGE_URL: `http://localhost:${config.port}`, UNIBRIDGE_PERMISSION_UI: "1" },
+        // 道具は、この会話を始めた画面のプロジェクトを名乗って backend を呼ぶ（別のタブで別の
+        // プロジェクトを開いていても、そちらの Unity を触らない）
+        env: {
+          UNIBRIDGE_URL: `http://localhost:${config.port}`,
+          UNIBRIDGE_PERMISSION_UI: "1",
+          ...(openProject ? { UNIBRIDGE_PROJECT: openProject.id } : {}),
+        },
       },
     },
   };
