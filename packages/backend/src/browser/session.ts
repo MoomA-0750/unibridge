@@ -244,7 +244,9 @@ class BrowserSession {
           this.tabs.delete(oldKey);
           if (old.targetId) await this.cdp?.send("Target.closeTarget", { targetId: old.targetId }).catch(() => {});
         }
-        const { targetId } = await this.cdp!.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", background: true });
+        // ★別の窓として作る。同じ窓のタブにすると、付けたタブが前面になって main が裏に回り、
+        //   main の絵が描かれなくなった（真っ黒の 1KB の絵しか来なかった）。窓ごとなら、どのタブも前面
+        const { targetId } = await this.cdp!.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
         if (!this.pages.includes(targetId)) this.pages.push(targetId);
         await this.attach(targetId);
       })().finally(() => this.creating.delete(key));
