@@ -1877,6 +1877,7 @@ export const ja = {
   "tasks.open": "開く",
   "tasks.assistant": "返答中",
   "tasks.upload_steps": "{done}/{total} {step}",
+  "tasks.overall": "全体 {percent}%",
   "tasks.upload_overwrite": "上書き",
   "tasks.upload_new": "新規",
   "tasks.assistant_tools": "道具 {count} 回",

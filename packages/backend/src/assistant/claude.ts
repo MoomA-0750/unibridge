@@ -449,7 +449,7 @@ function summarize(name: string, input: Record<string, unknown>): string {
   // まとめて頼んだ件数（paths・edits・values）
   for (const k of ["paths", "edits", "values"]) {
     const v = input[k];
-    if (Array.isArray(v) && v.length) parts.push(`${v.length}件`);
+    if (Array.isArray(v) && v.length) parts.push(`(${v.length})`);
   }
   return parts.length ? `${short}: ${parts.join(" / ")}` : short;
 }

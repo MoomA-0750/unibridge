@@ -297,7 +297,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
                         done: up.done,
                         total: up.total,
                         step: t(`upload.step.${up.stepKey}` as MessageKey),
-                      })}${up.target ? ` (${up.target})` : ""} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`
+                      })}${up.target ? ` (${up.target})` : ""} · ${t("tasks.overall", { percent: Math.floor(up.value * 100) })} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`
                     : `${t("tasks.active")} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`}
                 {j.importing !== null ? ` · ${t("tasks.importing", { count: j.importing })}` : ""}
               </span>

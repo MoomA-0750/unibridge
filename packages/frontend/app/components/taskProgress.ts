@@ -38,12 +38,8 @@ export function uploadView(j: BackgroundJob): UploadView | null {
     done: Math.min(all.length, done + (active ? 1 : 0)),
     total: all.length,
     stepKey: active ? active.s.key : null,
-    detail:
-      active?.s.detail?.kind === "status"
-        ? active.s.percent != null
-          ? `${active.s.percent}% · ${active.s.detail.text}`
-          : active.s.detail.text
-        : null,
+    // ★今の段階の割合は文に足さない。バーは全体の割合なので、並べると食い違って見えた
+    detail: active?.s.detail?.kind === "status" ? active.s.detail.text : null,
     target: groups.length > 1 && active?.target ? UPLOAD_BUILD_TARGET_LABEL[active.target] : null,
   };
 }

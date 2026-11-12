@@ -1822,6 +1822,7 @@ export const en: Record<keyof typeof ja, string> = {
   "tasks.open": "Open",
   "tasks.assistant": "Replying",
   "tasks.upload_steps": "{done}/{total} {step}",
+  "tasks.overall": "{percent}% overall",
   "tasks.upload_overwrite": "Overwrite",
   "tasks.upload_new": "New",
   "tasks.assistant_tools": "{count} tool calls",
