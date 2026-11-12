@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
+import { activeProjectId } from "../projects/scope.js";
 import { reportLog } from "../logs/bus.js";
 
 export type AssistantToolCall = {
@@ -140,7 +141,33 @@ type Running = {
   superseded: boolean;
 };
 type OpenProject = { id: string; name: string; path: string } | null;
-let running: Running | null = null;
+/**
+ * 返答中のもの。★プロジェクトごとに1つ（別のタブ・端末で別のプロジェクトを開いて、それぞれ Claude に
+ * 頼める）。以前は全体で1つで、別のプロジェクトのタブから頼むと「返答中」で断っていた。
+ * 今の要求のプロジェクト（projects/scope.ts）の返答を `currentRun()` で引く
+ */
+const runs = new Map<string, Running>();
+const permissionEmitters = new Map<string, (e: AssistantEvent) => void>();
+const runKey = (): string => activeProjectId() ?? "";
+function currentRun(): Running | null {
+  return runs.get(runKey()) ?? null;
+}
+function setCurrentRun(r: Running | null): void {
+  if (r) runs.set(runKey(), r);
+  else runs.delete(runKey());
+}
+/** 会話の id から返答を探す（どのプロジェクトの返答でも） */
+function runFor(sessionId: string): Running | null {
+  for (const r of runs.values()) if (r.sessionId === sessionId) return r;
+  return null;
+}
+function currentEmitter(): ((e: AssistantEvent) => void) | null {
+  return permissionEmitters.get(runKey()) ?? null;
+}
+function setCurrentEmitter(fn: ((e: AssistantEvent) => void) | null): void {
+  if (fn) permissionEmitters.set(runKey(), fn);
+  else permissionEmitters.delete(runKey());
+}
 
 /**
  * 返答している（画面に「返答中」と出す）。返答が済んでも、Claude が裏で動かした命令を待つ間や、
@@ -154,9 +181,12 @@ function isBusy(r: Running | null): r is Running {
 function supersede(r: Running): void {
   r.superseded = true;
   r.inputOpen = false;
-  if (running === r) {
-    running = null;
-    emitPermission = null;
+  // どのプロジェクトの返答でも、その返答の持ち場を空ける（別のプロジェクトのタブから消すこともある）
+  for (const [k, v] of runs) {
+    if (v === r) {
+      runs.delete(k);
+      permissionEmitters.delete(k);
+    }
   }
   denyAllPermissions();
   const live = liveSessions.get(r.sessionId);
@@ -172,7 +202,6 @@ function supersede(r: Running): void {
 
 type PendingPermission = AssistantPermission & { input: unknown; allow?: boolean };
 const permissions = new Map<string, PendingPermission>();
-let emitPermission: ((e: AssistantEvent) => void) | null = null;
 let permissionSeq = 0;
 
 /** MCP の approve から呼ばれる。画面に出し、id を返す（答えは pollPermission で見る） */
@@ -185,7 +214,8 @@ export function requestPermission(toolName: string, input: unknown): string {
     summary: summarize(toolName, (input ?? {}) as Record<string, unknown>),
   };
   permissions.set(id, p);
-  if (!running || !emitPermission) {
+  const emitPermission = currentEmitter();
+  if (!currentRun() || !emitPermission) {
     p.allow = false; // 返答中でなければ誰も押せない
   } else {
     emitPermission({ type: "permission", permission: { id, summary: p.summary, toolName } });
@@ -205,7 +235,7 @@ export function decidePermission(id: string, allow: boolean): boolean {
   const p = permissions.get(id);
   if (!p || p.allow !== undefined) return false;
   p.allow = allow;
-  emitPermission?.({ type: "permission_decided", id, allow });
+  currentEmitter()?.({ type: "permission_decided", id, allow });
   return true;
 }
 
@@ -319,7 +349,7 @@ export function listSessions(): AssistantSessionSummary[] {
       projectId: s.projectId,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
-      running: isBusy(running) && running.sessionId === s.id,
+      running: isBusy(runFor(s.id)),
       messageCount: s.messages.length,
     });
   }
@@ -342,7 +372,8 @@ export function createSession(projectId: string | null): AssistantSession {
 }
 
 export function deleteSession(id: string): boolean {
-  if (running?.sessionId === id) {
+  const running = runFor(id);
+  if (running) {
     if (isBusy(running)) return false;
     supersede(running);
     liveSessions.delete(id);
@@ -360,7 +391,7 @@ export function sessionView(id: string) {
   // 返答中は書き途中の控え（ファイルへは少し遅れて書く）
   const s = liveSessions.get(id) ?? loadSession(id);
   if (!s) return null;
-  const isRunning = isBusy(running) && running.sessionId === id;
+  const isRunning = isBusy(runFor(id));
   const waiting = isRunning
     ? [...permissions.values()].filter((p) => p.allow === undefined).map(({ id: pid, summary, toolName }) => ({ id: pid, summary, toolName }))
     : [];
@@ -374,6 +405,7 @@ export function sessionView(id: string) {
 }
 
 export function runningSessionId(): string | null {
+  const running = currentRun();
   return isBusy(running) ? running.sessionId : null;
 }
 
@@ -391,6 +423,7 @@ export function assistantActivity(): {
   currentTool: string | null;
   waitingPermission: boolean;
 } | null {
+  const running = currentRun();
   if (!running || !isBusy(running)) return null;
   const sid = running.sessionId;
   const session = liveSessions.get(sid) ?? loadSession(sid);
@@ -412,7 +445,7 @@ export function assistantActivity(): {
 }
 
 export function isAssistantRunning(): boolean {
-  return isBusy(running);
+  return isBusy(currentRun());
 }
 
 /**
@@ -420,7 +453,8 @@ export function isAssistantRunning(): boolean {
  * 割り込みが効かない（入力を閉じたあと・数秒で終わらない）ときはプロセスごと止める
  */
 export function cancelAssistant(): boolean {
-  const r = running;
+  const key = runKey();
+  const r = currentRun();
   if (!r) return false;
   if (!isBusy(r)) {
     supersede(r);
@@ -435,7 +469,7 @@ export function cancelAssistant(): boolean {
   r.interrupting = true;
   r.write({ type: "control_request", request_id: `int-${Date.now()}`, request: { subtype: "interrupt" } });
   setTimeout(() => {
-    if (running === r && r.interrupting) {
+    if (runs.get(key) === r && r.interrupting) {
       r.killed = true;
       r.child.kill("SIGTERM");
     }
@@ -480,7 +514,13 @@ function childEnv(): NodeJS.ProcessEnv {
  * openProject は、いま unibridge で開いているプロジェクト（Unity の道具と取り込みはこれに対して動く）
  */
 export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject): void {
-  if (running && !isBusy(running)) supersede(running);
+  let running = currentRun();
+  if (running && !isBusy(running)) {
+    supersede(running);
+    running = null;
+  }
+  // 同じ会話がほかのプロジェクトのタブで返答中なら、そちらに足す
+  running = running ?? runFor(sessionId);
   if (running) {
     if (running.sessionId !== sessionId) throw new Error("assistant_busy");
     queueMessage(running, message, mode);
@@ -517,6 +557,8 @@ function queueMessage(r: Running, message: string, mode: AssistantMode): void {
 const liveSessions = new Map<string, AssistantSession>();
 
 function startRun(session: AssistantSession, message: string, mode: AssistantMode, openProject: OpenProject): void {
+  // この返答のプロジェクト（終わったときに、どのプロジェクトの返答を消すか）
+  const key = runKey();
   const now = new Date().toISOString();
   if (!session.title) session.title = message.replace(/\s+/g, " ").slice(0, 40);
   session.messages.push({ role: "user", text: message, at: now });
@@ -610,8 +652,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       if (r.inputOpen && child.stdin?.writable) child.stdin.write(`${JSON.stringify(obj)}\n`);
     },
   };
-  running = r;
-  emitPermission = (e) => {
+  setCurrentRun(r);
+  const emitPermission = (e: AssistantEvent) => {
     // 控えにも残す（開き直したときに、何を許した・断ったかが分かるように）
     if (e.type === "permission") reply.tools!.push({ id: e.permission.id, name: "permission", summary: e.permission.summary });
     if (e.type === "permission_decided") {
@@ -620,6 +662,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     }
     touch();
   };
+  setCurrentEmitter(emitPermission);
   child.stdin?.on("error", () => {
     r.inputOpen = false;
   });
@@ -783,8 +826,10 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     r.turnActive = false;
     r.superseded = true; // 二度片付けない（close と exit の両方が来る）
     denyAllPermissions();
-    emitPermission = null;
-    if (running === r) running = null;
+    if (runs.get(key) === r) {
+      runs.delete(key);
+      permissionEmitters.delete(key);
+    }
     liveSessions.delete(session.id);
 
     // 結果が来ないまま終わった返答
