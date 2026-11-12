@@ -693,6 +693,12 @@ previewRouter.get("/stream", async (c) => {
     return promise;
   };
 
+  /** エンコーダの fps の設定（動かしている間の押し出しの速さ。止まっている間はこれより少なく流れる） */
+  const ENCODER_FPS = 60;
+  /**
+   * 1枚の符号化を待つ上限。ふだんは数 ms。以前は 5 秒で、詰まると作り直しまで 5 秒止まっていた
+   */
+  const ENCODE_TIMEOUT_MS = 1000;
   /** 続けて動画にできなかった回数（3 回続いたら JPEG に切り替える） */
   let encodeFailures = 0;
   /**
@@ -706,22 +712,30 @@ previewRouter.get("/stream", async (c) => {
     if (!info) return null;
     const expected = session.width * session.height * (frame.format === "rgba" ? 4 : 3);
     if (frame.buf.length !== expected) return "skip" as const;
+    // 閉じた配信のためにエンコーダを作らない（閉じる片付けはもう済んでいて、作ると ffmpeg が残る）
+    if (signal.aborted) return null;
     try {
-      const fps = frame.pushed ? 60 : 30;
-      const bitrate = session.rate.bitrate(maxBitrateFor(session.width, session.height, fps));
+      // ★エンコーダは 60fps の設定で作り、動かし始め・止めたときに作り直さない。ビットレートも、
+      //   今のエンコーダから 3 割以上離れたときだけ作り直す。作り直しのたびに ffmpeg の起動とキーフレームで
+      //   止まり、操作に付いてこなくなっていた（2026-11-12）
+      const bitrate = session.rate.bitrate(maxBitrateFor(session.width, session.height, ENCODER_FPS));
       let enc = session.encoder;
+      const far = enc ? Math.max(enc.bitrate, bitrate) / Math.max(1, Math.min(enc.bitrate, bitrate)) >= 1.3 : true;
       if (
         !enc ||
         enc.width !== session.width ||
         enc.height !== session.height ||
-        enc.bitrate !== bitrate ||
-        enc.pixFmt !== frame.format ||
-        enc.fps !== fps
+        far ||
+        enc.pixFmt !== frame.format
       ) {
         enc?.close();
-        enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate, frame.format, fps);
+        enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate, frame.format, ENCODER_FPS);
       }
-      const out = await enc.encode(frame.buf);
+      const out = await enc.encode(frame.buf, ENCODE_TIMEOUT_MS);
+      if (signal.aborted) {
+        enc.close();
+        return null;
+      }
       encodeFailures = 0;
       return out;
     } catch (e) {
@@ -822,7 +836,7 @@ previewRouter.get("/stream", async (c) => {
         let encodeMs = 0;
         let video: { key: boolean; bitrate?: number } | null = null;
         if (codec === "h264") {
-          session.rate.update(Date.now(), maxBitrateFor(session.width, session.height, frame.pushed ? 60 : 30), seq + 1);
+          session.rate.update(Date.now(), maxBitrateFor(session.width, session.height, ENCODER_FPS), seq + 1);
           const encStarted = Date.now();
           const encoded = await encode(frame);
           encodeMs = Date.now() - encStarted;

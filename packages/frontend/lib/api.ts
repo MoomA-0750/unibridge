@@ -2479,6 +2479,27 @@ export type BackgroundJob = {
   lastLog: string | null;
   /** 取り込みの件数（分かれば） */
   importing: number | null;
+  /** アップロード（下調べ）なら、段階を組み立てる行と概要 */
+  upload?: {
+    lines: string[];
+    buildTargets: string[];
+    thumbnail: boolean;
+    overwrite: boolean;
+    avatarName: string | null;
+    scene: string | null;
+  } | null;
+};
+
+/** 返答中の Claude の様子 */
+export type BackgroundAssistant = {
+  sessionId: string;
+  title: string;
+  startedAt: number | null;
+  /** この返答で使った道具の数 */
+  toolCount: number;
+  /** いま動いている道具（無ければ考えている・書いている） */
+  current: string | null;
+  waitingPermission: boolean;
 };
 
 export type BackgroundOperation = {
@@ -2511,7 +2532,7 @@ export type BackgroundTasks = {
   operations: BackgroundOperation[];
   tasks: BackgroundTask[];
   downloads: BrowserDownload[];
-  assistant: { sessionId: string; title: string } | null;
+  assistant: BackgroundAssistant | null;
 };
 
 export function fetchBackgroundTasks(): Promise<BackgroundTasks> {

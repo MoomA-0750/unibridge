@@ -70,8 +70,12 @@ async function api(method, path, body) {
   return data;
 }
 
+/** 読むだけの仕事（これ以外の仕事を積んだら、控えた Hierarchy を捨てる） */
+const READ_JOBS = new Set(["hierarchy-dump", "inspector-dump", "menu-items", "component-types"]);
+
 /** 仕事を積んで、終わるまで待つ（Unity の起動を含めると数十秒かかることがある） */
 async function runJob(data) {
+  if (!READ_JOBS.has(data.name)) treeCache = null;
   const { id } = await api("POST", "/api/jobs", data);
   const deadline = Date.now() + 15 * 60_000;
   for (;;) {
@@ -124,12 +128,32 @@ async function currentScenePath(scenePath) {
   return first;
 }
 
+/**
+ * 読んだ Hierarchy の控え。★道具を呼ぶたびに Unity に Hierarchy を読ませていた（値を1つ変えるだけで
+ * Unity の仕事が3つ）。変える仕事を積むまでの短い間は、控えを使う
+ */
+let treeCache = null;
+const TREE_CACHE_MS = 20_000;
+
 /** シーンを読み直し、木を返す */
-async function loadTree(scenePath) {
+async function loadTree(scenePath, { fresh = false } = {}) {
   const sp = await currentScenePath(scenePath);
+  if (!fresh && treeCache && treeCache.scenePath === sp && Date.now() - treeCache.at < TREE_CACHE_MS) {
+    return { scenePath: sp, roots: treeCache.roots };
+  }
   await runJob({ name: "hierarchy-dump", scenePath: sp });
   const h = await api("GET", "/api/hierarchy");
-  return { scenePath: sp, roots: h.roots ?? [] };
+  treeCache = { scenePath: sp, roots: h.roots ?? [], at: Date.now() };
+  return { scenePath: sp, roots: treeCache.roots };
+}
+
+/** 木から道筋で引く（resolve の、木を読み直さない版） */
+function findInTree(tree, path) {
+  const hits = [];
+  walk(tree.roots, (n, p) => {
+    if (p === path) hits.push(n);
+  });
+  return hits;
 }
 
 function walk(nodes, visit, prefix = "", depth = 0) {
@@ -143,11 +167,8 @@ function walk(nodes, visit, prefix = "", depth = 0) {
 /** "Plum/Armature/Hips" のような道筋から GameObject を引く */
 async function resolve(path, scenePath) {
   const tree = await loadTree(scenePath);
-  const hits = [];
-  walk(tree.roots, (n, p) => {
-    if (p === path) hits.push(n);
-  });
-  if (hits.length === 0) throw new Error(`no GameObject at "${path}" (use get_hierarchy to see the paths)`);
+  const hits = findInTree(tree, path);
+  if (hits.length === 0) throw new Error(`no GameObject at "${path}" in ${tree.scenePath} (use get_hierarchy with find to see the paths)`);
   return { node: hits[0], scenePath: tree.scenePath, ambiguous: hits.length > 1 };
 }
 
@@ -243,7 +264,7 @@ const tools = [
       },
     },
     run: async ({ scenePath, maxDepth = 2, under, find }) => {
-      const tree = await loadTree(scenePath);
+      const tree = await loadTree(scenePath, { fresh: true });
       const lines = [`scene: ${tree.scenePath}`];
       const q = (find || "").toLowerCase();
       walk(tree.roots, (n, p, depth) => {
@@ -299,8 +320,9 @@ const tools = [
   {
     name: "set_property",
     description:
-      "Change one serialized property and save the scene (recorded in unibridge's history, so it can be undone). " +
-      "Pass value in the same format get_inspector shows after \"edit:\".",
+      "Change serialized properties of one GameObject and save the scene, in one step (recorded in unibridge's history as one entry, so it can be undone). " +
+      "Pass value in the same format get_inspector shows after \"edit:\". To change several properties of the same GameObject, pass `edits` instead of componentIndex/propertyPath/value. " +
+      "For blend shapes and on/off toggles prefer set_values (by name, any number at once).",
     inputSchema: {
       type: "object",
       properties: {
@@ -309,33 +331,54 @@ const tools = [
         componentIndex: { type: "number", description: "Index in brackets from get_inspector. -1 for the GameObject itself (m_IsActive, m_Name)." },
         propertyPath: { type: "string", description: "The property's path from get_inspector (e.g. m_LocalPosition)." },
         value: { type: "string" },
+        edits: {
+          type: "array",
+          description: "Several changes on this GameObject at once: [{componentIndex, propertyPath, value}].",
+          items: {
+            type: "object",
+            properties: { componentIndex: { type: "number" }, propertyPath: { type: "string" }, value: { type: "string" } },
+            required: ["componentIndex", "propertyPath", "value"],
+          },
+        },
       },
-      required: ["path", "componentIndex", "propertyPath", "value"],
+      required: ["path"],
     },
-    run: async ({ path, scenePath, componentIndex, propertyPath, value }) => {
+    run: async ({ path, scenePath, componentIndex, propertyPath, value, edits }) => {
+      const wanted = Array.isArray(edits) && edits.length ? edits : [{ componentIndex, propertyPath, value }];
+      for (const e of wanted) {
+        if (typeof e.componentIndex !== "number" || !e.propertyPath || e.value === undefined) {
+          throw new Error("each edit needs componentIndex, propertyPath and value");
+        }
+      }
       const { node, scenePath: sp } = await resolve(path, scenePath);
       const insp = await loadInspector(node, sp);
-      const comp = componentIndex === -1 ? insp.gameObject : insp.components?.[componentIndex];
-      if (!comp) throw new Error(`no component at index ${componentIndex}`);
-      const prop = comp.properties?.find((p) => p.path === propertyPath);
-      if (!prop) throw new Error(`no property "${propertyPath}" on ${comp.type ?? "GameObject"}`);
-      if (!prop.editable) throw new Error(`"${propertyPath}" cannot be edited here`);
+      const out = [];
+      const names = [];
+      for (const e of wanted) {
+        const comp = e.componentIndex === -1 ? insp.gameObject : insp.components?.[e.componentIndex];
+        if (!comp) throw new Error(`no component at index ${e.componentIndex}`);
+        const prop = comp.properties?.find((p) => p.path === e.propertyPath);
+        if (!prop) throw new Error(`no property "${e.propertyPath}" on ${comp.type ?? "GameObject"}`);
+        if (!prop.editable) throw new Error(`"${e.propertyPath}" cannot be edited here`);
+        out.push({
+          componentIndex: e.componentIndex,
+          path: e.propertyPath,
+          type: prop.type,
+          value: String(e.value),
+          expectedTypeId: e.componentIndex === -1 ? "UnityEngine.GameObject, UnityEngine.CoreModule" : comp.typeId,
+        });
+        names.push(prop.name);
+      }
       await runJob({
         name: "apply-edit",
         targetId: node.id,
         scenePath: sp,
-        edits: [
-          {
-            componentIndex,
-            path: propertyPath,
-            type: prop.type,
-            value,
-            expectedTypeId: componentIndex === -1 ? "UnityEngine.GameObject, UnityEngine.CoreModule" : comp.typeId,
-          },
-        ],
-        label: `${LABEL_PREFIX}${insp.name} の ${prop.name}`,
+        edits: out,
+        label: `${LABEL_PREFIX}${insp.name} の ${names.length > 1 ? `${names[0]} ほか ${names.length - 1} 件` : names[0]}`,
       });
-      return `set ${insp.name} ${prop.name} = ${value} (saved)`;
+      return out.length > 1
+        ? `set ${out.length} properties on ${insp.name} (saved)`
+        : `set ${insp.name} ${names[0]} = ${out[0].value} (saved)`;
     },
   },
   {
@@ -372,18 +415,42 @@ const tools = [
   },
   {
     name: "delete_gameobject",
-    description: "Delete a GameObject (and its children) and save. Undoable from unibridge's history.",
-    inputSchema: { type: "object", properties: { ...goPathProp, ...scenePathProp }, required: ["path"] },
-    run: async ({ path, scenePath }) => {
-      const { node, scenePath: sp } = await resolve(path, scenePath);
-      await runJob({
-        name: "structural-edit",
-        op: "delete-gameobject",
-        targetId: node.id,
-        scenePath: sp,
-        label: `${LABEL_PREFIX}${node.name} を消す`,
-      });
-      return `deleted ${path} (saved)`;
+    description:
+      "Delete GameObjects (and their children) and save. Undoable from unibridge's history. " +
+      "Pass `paths` to delete several in one call (all are checked first; nothing is deleted if one is missing).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...goPathProp,
+        paths: { type: "array", items: { type: "string" }, description: "Several GameObject paths to delete." },
+        ...scenePathProp,
+      },
+    },
+    run: async ({ path, paths, scenePath }) => {
+      const wanted = [...new Set([...(Array.isArray(paths) ? paths : []), ...(path ? [path] : [])])];
+      if (!wanted.length) throw new Error("pass path or paths");
+      const tree = await loadTree(scenePath);
+      const missing = wanted.filter((p) => findInTree(tree, p).length === 0);
+      if (missing.length) throw new Error(`no GameObject at: ${missing.join(", ")} (nothing was deleted)`);
+      // 親を消すと子も消えるので、消す物の子は飛ばす
+      const roots = wanted.filter((p) => !wanted.some((q) => q !== p && p.startsWith(q + "/")));
+      const done = [];
+      for (const p of roots) {
+        const node = findInTree(tree, p)[0];
+        try {
+          await runJob({
+            name: "structural-edit",
+            op: "delete-gameobject",
+            targetId: node.id,
+            scenePath: tree.scenePath,
+            label: `${LABEL_PREFIX}${node.name} を消す`,
+          });
+        } catch (e) {
+          throw new Error(`deleted ${done.length} (${done.join(", ") || "none"}), then failed at ${p}: ${e?.message ?? e}`);
+        }
+        done.push(p);
+      }
+      return `deleted ${done.length}: ${done.join(", ")} (saved)`;
     },
   },
   {
@@ -734,22 +801,36 @@ const tools = [
   {
     name: "read_values",
     description:
-      "Read current values: target \"scene\" = the avatar's values in the scene now (its base face), " +
+      "Read the values Unity actually uses (including prefab defaults; do not parse .unity/.prefab YAML for this — it misses values that come from the prefab or FBX): " +
+      "target \"scene\" = the avatar's values in a scene (its base face), " +
       "target \"clip\" = the values in an animation clip (an expression; exists=false when the clip does not set it). " +
-      "values: [{path, property, type?}] relative to the avatar root, the same addressing as animation curves (e.g. {path:\"Body\", property:\"blendShape.eye_smile_1\"}).",
+      "values: [{path, property, type?}] relative to the avatar root, the same addressing as animation curves (e.g. {path:\"Body\", property:\"blendShape.eye_smile_1\"}). " +
+      "property \"blendShape.*\" reads every blend shape of that mesh (target scene). " +
+      "scenePath reads a scene that is not open; avatar picks one avatar when the scene has several. " +
+      "To compare two scenes, read both with blendShape.* and compare (nonZeroOnly keeps the answer short).",
     inputSchema: {
       type: "object",
       properties: {
         target: { type: "string", enum: ["scene", "clip"] },
         clip: { type: "string", description: "Clip asset path, for target clip." },
         values: { type: "array", items: { type: "object" } },
+        ...scenePathProp,
+        avatar: { type: "string", description: "Avatar GameObject path (as listed by get_hierarchy) when the scene has several avatars." },
+        nonZeroOnly: { type: "boolean", description: "Leave out values that are 0 (useful with blendShape.*)." },
       },
       required: ["target", "values"],
     },
-    run: async ({ target, clip, values }) => {
+    run: async ({ target, clip, values, scenePath, avatar, nonZeroOnly }) => {
       const bindings = values.map((v) => ({ path: v.path ?? "", type: v.type, property: v.property }));
-      const r = await api("POST", "/api/preview/values", { kind: target, clipPath: clip, bindings });
-      return { avatar: r.avatar, items: r.items.map((it, i) => ({ ...bindings[i], ...it })) };
+      const sp = target === "scene" ? await currentScenePath(scenePath) : undefined;
+      const avatarId = avatar && target === "scene" ? (await resolve(avatar, sp)).node.id : undefined;
+      const r = await api("POST", "/api/preview/values", { kind: target, clipPath: clip, bindings, scenePath: sp, avatarId });
+      // Unity は道筋と名前も返す（blendShape.* は広がって数が変わる）。古い Unity 側なら並びで合わせる
+      let items = r.items.map((it, i) => (it.property ? it : { ...bindings[i], ...it }));
+      if (nonZeroOnly) items = items.filter((it) => !it.exists || it.value !== 0);
+      const compact = items.map(({ path, property, value, exists, error }) =>
+        error ? { path, property, error } : exists === false ? { path, property, exists } : { path, property, value });
+      return { scenePath: sp, avatar: r.avatar, count: compact.length, items: compact };
     },
   },
   {
@@ -768,19 +849,22 @@ const tools = [
         clip: { type: "string", description: "Clip asset path (Assets/....anim), for target clip." },
         values: { type: "array", items: { type: "object" } },
         label: { type: "string", description: "Short description for History (e.g. \"smile: wider mouth\")." },
+        ...scenePathProp,
+        avatar: { type: "string", description: "Avatar GameObject path when the scene has several avatars (target scene)." },
       },
       required: ["target", "values"],
     },
-    run: async ({ target, clip, values, label }) => {
+    run: async ({ target, clip, values, label, scenePath: wantedScene, avatar }) => {
       if (target === "clip" && !clip) throw new Error("clip is required for target clip");
       const vals = values.map((v) => ({
         path: v.path ?? "", ...(v.type ? { type: v.type } : {}), property: v.property,
         value: Number(v.value ?? 0), ...(v.remove ? { remove: true } : {}),
       }));
-      // シーンの値は操作履歴がシーンを控えるので、今のシーンを渡す
-      const scenePath = target === "scene" ? await currentScenePath().catch(() => undefined) : undefined;
+      // シーンの値は操作履歴がシーンを控えるので、シーンを渡す
+      const scenePath = target === "scene" ? await currentScenePath(wantedScene).catch(() => undefined) : undefined;
+      const avatarId = avatar && target === "scene" ? (await resolve(avatar, scenePath)).node.id : undefined;
       await runJob({
-        name: "values-edit", kind: target, clipPath: clip, scenePath, values: vals,
+        name: "values-edit", kind: target, clipPath: clip, scenePath, avatarId, values: vals,
         label: LABEL_PREFIX + (label ?? (target === "clip" ? `${clip.split("/").pop()} の値` : "シーンの値")),
       });
       const card = { target, ...(clip ? { clip } : {}), values: vals.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };

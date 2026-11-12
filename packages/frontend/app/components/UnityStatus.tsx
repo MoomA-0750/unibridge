@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TaskCenter } from "./TaskCenter";
 import { fetchBackgroundTasks } from "@/lib/api";
+import { uploadView } from "./taskProgress";
 import { hasKey } from "@/lib/i18n";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
@@ -97,12 +98,12 @@ export function UnityStatus() {
             {strip.kind}
             {strip.name ? ` ${strip.name}` : ""}
           </span>
-          <span className={styles.unityStripBar}>
-            <span
-              style={{ width: strip.progress !== null ? `${Math.floor(strip.progress * 100)}%` : "100%" }}
-              className={strip.progress !== null ? undefined : styles.browserDownloadProgressUnknown}
-            />
-          </span>
+          {/* 割合の分からない仕事にはバーを出さない（動かないバーは進んでいるのか分からなかった） */}
+          {strip.progress !== null && (
+            <span className={styles.unityStripBar}>
+              <span style={{ width: `${Math.floor(strip.progress * 100)}%` }} />
+            </span>
+          )}
         </span>
       )}
       <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />
@@ -168,15 +169,31 @@ function useBackgroundStrip(active: boolean): Strip | null {
               : ex
                 ? { kind: t("tasks.extract"), name: ex.label, progress: ex.progress }
                 : job
-                  ? {
-                      kind: jobKind(job.name),
-                      name: job.importing !== null ? t("tasks.importing", { count: job.importing }) : (job.detail ?? ""),
-                      progress: null,
-                    }
+                  ? (() => {
+                      const up = job.state === "active" ? uploadView(job) : null;
+                      if (up && up.stepKey) {
+                        return {
+                          kind: jobKind(job.name),
+                          name: t("tasks.upload_steps", { done: up.done, total: up.total, step: t(`upload.step.${up.stepKey}` as MessageKey) }),
+                          progress: up.value,
+                        };
+                      }
+                      return {
+                        kind: jobKind(job.name),
+                        name: job.importing !== null ? t("tasks.importing", { count: job.importing }) : (job.detail ?? ""),
+                        progress: null,
+                      };
+                    })()
                   : op
                     ? { kind: t(`tasks.op.${op.kind}` as MessageKey), name: op.label, progress: null }
                     : d.assistant
-                      ? { kind: "Claude", name: t("tasks.assistant"), progress: null }
+                      ? {
+                          kind: "Claude",
+                          name: d.assistant.waitingPermission
+                            ? t("tasks.assistant_permission")
+                            : d.assistant.current ?? t("tasks.assistant_thinking"),
+                          progress: null,
+                        }
                       : null,
           );
         } catch {

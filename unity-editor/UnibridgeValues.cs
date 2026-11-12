@@ -132,10 +132,12 @@ public static partial class UnibridgeTools
                 GameObject root = ResolveClipAvatar(out string avatarError);
                 if (root == null) { Debug.LogError($"[UnibridgeValues] error {avatarError}"); Done(1); return; }
                 avatarName = root.name;
-                foreach (var it in list.items)
+                foreach (var it in ExpandAllBlendShapes(root, list.items))
                 {
                     bool ok = TryReadSceneValue(root, it, out float v, out string e);
-                    outItems.Add(ValueJson(ok, v, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e));
+                    string json = ValueJson(ok, v, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e);
+                    // 道筋と名前も返す（blendShape.* を広げると、頼んだ並びと数が変わる）
+                    outItems.Add($"{{\"path\":\"{EscapeJson(it.path)}\",\"property\":\"{EscapeJson(it.property)}\"," + json.Substring(1));
                 }
             }
             Debug.Log($"[UnibridgeValues] result {{\"avatar\":\"{EscapeJson(avatarName)}\",\"items\":[{string.Join(",", outItems)}]}}");
@@ -241,6 +243,25 @@ public static partial class UnibridgeTools
             return;
         }
         Done(0);
+    }
+
+    /// <summary>
+    /// property が "blendShape.*" の項目を、そのメッシュのブレンドシェイプ全部に広げる。
+    /// ★Claude がシーンのファイル（YAML）を読んで顔の値を比べていたが、ファイルにはプレハブの既定値や
+    ///   FBX の値が出てこず、違う値を「同じ」と答えていた（2026-11-12）。Unity が使っている値をまとめて返す
+    /// </summary>
+    private static IEnumerable<BindingItem> ExpandAllBlendShapes(GameObject root, BindingItem[] items)
+    {
+        foreach (var it in items)
+        {
+            if (it.property != "blendShape.*") { yield return it; continue; }
+            Transform t = string.IsNullOrEmpty(it.path) ? root.transform : root.transform.Find(it.path);
+            var smr = t != null ? t.GetComponent<SkinnedMeshRenderer>() : null;
+            Mesh mesh = smr != null ? smr.sharedMesh : null;
+            if (mesh == null) { yield return it; continue; }
+            for (int i = 0; i < mesh.blendShapeCount; i++)
+                yield return new BindingItem { path = it.path, type = "SkinnedMeshRenderer", property = "blendShape." + mesh.GetBlendShapeName(i) };
+        }
     }
 
     private static UnityEngine.Object ResolveBindingTarget(GameObject root, BindingItem it, out string error)

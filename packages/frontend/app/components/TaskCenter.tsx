@@ -13,6 +13,9 @@ import {
   type BackgroundTasks,
 } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
+import type { UploadBuildTarget } from "@/lib/types";
+import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
+import { uploadView } from "./taskProgress";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { refreshUnityStatus } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
@@ -38,13 +41,15 @@ function elapsed(from: number, now: number): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`;
 }
 
+/**
+ * 進み具合のバー。★割合が分からないときは出さない（以前は動かないバーを出していて、
+ * 進んでいるのか分からないと言われた。2026-11-12）。代わりに文で今の段階を出す
+ */
 function Progress({ value }: { value: number | null }) {
+  if (value === null) return null;
   return (
     <span className={styles.browserDownloadProgress}>
-      <span
-        style={{ width: value !== null ? `${Math.floor(value * 100)}%` : "100%" }}
-        className={value !== null ? undefined : styles.browserDownloadProgressUnknown}
-      />
+      <span style={{ width: `${Math.floor(Math.min(1, Math.max(0, value)) * 100)}%` }} />
     </span>
   );
 }
@@ -257,7 +262,21 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
               </span>
             </li>
           ))}
-          {visibleJobs.map((j) => (
+          {visibleJobs.map((j) => {
+            const up = j.state === "active" ? uploadView(j) : null;
+            // アップロードの概要: 何を・どこへ・新規か上書きか
+            const upSummary = j.upload
+              ? [
+                  j.upload.avatarName,
+                  j.upload.buildTargets
+                    .map((x) => UPLOAD_BUILD_TARGET_LABEL[x as UploadBuildTarget] ?? x)
+                    .join(" + ") || null,
+                  j.name === "upload-execute" ? t(j.upload.overwrite ? "tasks.upload_overwrite" : "tasks.upload_new") : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : null;
+            return (
             <li key={j.id} className={styles.taskRow}>
               <div className={styles.taskRowHead}>
                 <span className={styles.taskKind}>{jobLabel(j)}</span>
@@ -268,24 +287,35 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
                   </button>
                 )}
               </div>
-              {j.state === "active" && <Progress value={null} />}
+              {upSummary && <span className={styles.taskMeta}>{upSummary}</span>}
+              {up && <Progress value={up.value} />}
               <span className={styles.taskMeta}>
                 {j.state === "waiting"
                   ? t("tasks.waiting")
-                  : `${t("tasks.active")} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`}
+                  : up && up.stepKey
+                    ? `${t("tasks.upload_steps", {
+                        done: up.done,
+                        total: up.total,
+                        step: t(`upload.step.${up.stepKey}` as MessageKey),
+                      })}${up.target ? ` (${up.target})` : ""} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`
+                    : `${t("tasks.active")} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`}
                 {j.importing !== null ? ` · ${t("tasks.importing", { count: j.importing })}` : ""}
               </span>
-              {j.lastLog && <span className={styles.taskLog} title={j.lastLog}>{j.lastLog}</span>}
+              {up?.detail ? (
+                <span className={styles.taskLog} title={up.detail}>{up.detail}</span>
+              ) : (
+                j.lastLog && <span className={styles.taskLog} title={j.lastLog}>{j.lastLog}</span>
+              )}
             </li>
-          ))}
+            );
+          })}
           {runningOps.map((o) => (
             <li key={o.id} className={styles.taskRow}>
               <div className={styles.taskRowHead}>
                 <span className={styles.taskKind}>{t(`tasks.op.${o.kind}` as MessageKey)}</span>
                 <span className={styles.taskName} title={o.label}>{o.label}</span>
               </div>
-              <Progress value={null} />
-              <span className={styles.taskMeta}>{elapsed(o.startedAt, now)}</span>
+              <span className={styles.taskMeta}>{`${t("tasks.active")} · ${elapsed(o.startedAt, now)}`}</span>
             </li>
           ))}
           {data?.assistant && (
@@ -302,7 +332,21 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
                   {t("tasks.stop")}
                 </button>
               </div>
-              <Progress value={null} />
+              <span className={styles.taskMeta}>
+                {[
+                  data.assistant.toolCount ? t("tasks.assistant_tools", { count: data.assistant.toolCount }) : null,
+                  data.assistant.startedAt ? elapsed(data.assistant.startedAt, now) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || t("tasks.assistant")}
+              </span>
+              <span className={styles.taskLog} title={data.assistant.current ?? undefined}>
+                {data.assistant.waitingPermission
+                  ? t("tasks.assistant_permission")
+                  : data.assistant.current
+                    ? t("tasks.assistant_now", { what: data.assistant.current })
+                    : t("tasks.assistant_thinking")}
+              </span>
             </li>
           )}
           {quietJobs.length > 0 && (

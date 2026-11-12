@@ -5,7 +5,7 @@ import { isQuietJob } from "../jobs/quiet.js";
 import { listOperations } from "../operations.js";
 import { browserSession } from "../browser/session.js";
 import { listTasks } from "../tasks/registry.js";
-import { loadSession, runningSessionId } from "../assistant/claude.js";
+import { assistantActivity, runningSessionId } from "../assistant/claude.js";
 
 // ---------------------------------------------------------------------------
 // GET /api/tasks — 裏で動いている仕事をまとめて返す（右上の Unity の状態から開く一覧）
@@ -68,6 +68,40 @@ async function importingCount(id: string): Promise<number | null> {
   return null;
 }
 
+/**
+ * アップロードの段階を組み立てるための行（画面の lib/upload-steps.ts が照合する行だけ）と、
+ * 何をどこへ上げているかの概要。★右上の一覧では進まないバーしか出ず、何をしているか分からなかった
+ */
+const UPLOAD_LINE = /^\[(UnibridgeUpload|Upload)\] /;
+async function uploadProgress(j: Job): Promise<{
+  lines: string[];
+  buildTargets: string[];
+  thumbnail: boolean;
+  overwrite: boolean;
+  avatarName: string | null;
+  scene: string | null;
+} | null> {
+  const d = j.data as unknown as Record<string, unknown>;
+  if (j.data.name !== "upload-execute" && j.data.name !== "upload-prepare") return null;
+  let lines: string[] = [];
+  try {
+    const { logs } = await unityQueue.getJobLogs(String(j.id), 0, -1);
+    lines = logs.filter((l) => UPLOAD_LINE.test(l)).slice(-400);
+  } catch {
+    // 読めなければ段階は出さない
+  }
+  const info = (d.info ?? {}) as Record<string, unknown>;
+  const targets = Array.isArray(d.buildTargets) ? (d.buildTargets as string[]) : typeof d.buildTarget === "string" ? [d.buildTarget as string] : [];
+  return {
+    lines,
+    buildTargets: targets,
+    thumbnail: d.captureThumbnail === true,
+    overwrite: d.allowOverwrite === true,
+    avatarName: typeof info.name === "string" && info.name ? info.name : typeof d.targetPath === "string" ? (d.targetPath as string).split("/").pop() ?? null : null,
+    scene: typeof d.scenePath === "string" ? (d.scenePath as string).split("/").pop()?.replace(/\.unity$/, "") ?? null : null,
+  };
+}
+
 export type BackgroundCounts = { running: number };
 
 /** 人が頼んだ仕事のうち、走っている（待っている）ものの数。右上の状態に添える */
@@ -102,12 +136,12 @@ tasksRouter.get("/", async (c) => {
     // 走っているものだけ、いま何をしているか（Unity のログの最後の行）
     lastLog: state === "active" ? await lastLog(String(j.id)) : null,
     importing: state === "active" && j.data.name === "package-import" ? await importingCount(String(j.id)) : null,
+    upload: state === "active" ? await uploadProgress(j) : null,
   });
   const recent = [...completed, ...failed]
       .filter((j) => j?.data && !isQuietJob(j.data) && j.finishedOn && now - j.finishedOn < RECENT_MS)
     .sort((a, b) => (b.finishedOn ?? 0) - (a.finishedOn ?? 0))
     .slice(0, 15);
-  const sid = runningSessionId();
   return c.json({
     jobs: [
       ...(await Promise.all(active.filter((j) => j?.data).map((j) => view(j, "active")))),
@@ -127,6 +161,6 @@ tasksRouter.get("/", async (c) => {
       })),
     tasks: listTasks(),
     downloads: browserSession.activeDownloads(),
-    assistant: sid ? { sessionId: sid, title: loadSession(sid)?.title ?? "" } : null,
+    assistant: assistantActivity(),
   });
 });

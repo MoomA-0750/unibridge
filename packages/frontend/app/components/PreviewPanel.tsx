@@ -109,6 +109,51 @@ function whenVisible(signal: AbortSignal): Promise<void> {
   });
 }
 
+/** 枠が画面に出ている（大きさがある）か。display:none の中では 0 になる */
+function hasSize(el: HTMLElement | null): boolean {
+  return !!el && el.clientWidth > 0 && el.clientHeight > 0;
+}
+
+/**
+ * 枠に大きさが付くまで待つ。
+ * ★隠れた枠（display:none の中）は大きさ 0 で、最小の 64×64 で配信を開いては閉じるのを繰り返していた
+ *   （2026-11-12、tofu のログで約 5,700 回。Unity がそのぶん描き、見えている Scene がカクついた）
+ */
+function whenSized(el: () => HTMLElement | null, signal: AbortSignal): Promise<void> {
+  if (hasSize(el())) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = window.setInterval(() => {
+      if (!signal.aborted && !hasSize(el())) return;
+      window.clearInterval(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }, 250);
+    const done = () => {
+      window.clearInterval(timer);
+      resolve();
+    };
+    signal.addEventListener("abort", done);
+  });
+}
+
+/** 開いてすぐ（絵が来ないまま）閉じた配信を、間を空けて開き直す（待つ時間は倍々で 30 秒まで） */
+function retryDelay(quickEnds: number): number {
+  return quickEnds <= 0 ? 0 : Math.min(30_000, 500 * 2 ** (quickEnds - 1));
+}
+
+function sleepFor(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const t = window.setTimeout(done, ms);
+    function done() {
+      window.clearTimeout(t);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done);
+  });
+}
+
 /** 直近の実測値。「今どれだけ流れているか」を画面に出すために持つ */
 type Stats = { fps: number; kbps: number };
 
@@ -429,6 +474,13 @@ export function PreviewPanel() {
           bytes = 0;
           continue;
         }
+        if (!hasSize(viewportRef.current)) {
+          setPaused(true);
+          await whenSized(() => viewportRef.current, controller.signal);
+          if (stopped) return;
+          setPaused(false);
+          continue;
+        }
         const size = streamSize(
           viewportRef.current?.clientWidth ?? 960,
           viewportRef.current?.clientHeight ?? 540,
@@ -507,7 +559,18 @@ export function PreviewPanel() {
      */
     const runPush = async (): Promise<boolean> => {
       let opened = false;
+      /** 絵が来ないまま閉じた回数（続いている間だけ数える） */
+      let quickEnds = 0;
       while (!stopped) {
+        await sleepFor(retryDelay(quickEnds), controller.signal);
+        if (stopped) return true;
+        if (!hasSize(viewportRef.current)) {
+          setPaused(true);
+          await whenSized(() => viewportRef.current, controller.signal);
+          if (stopped) return true;
+          setPaused(false);
+          continue;
+        }
         if (document.hidden) {
           setPaused(true);
           await whenVisible(controller.signal);
@@ -588,8 +651,14 @@ export function PreviewPanel() {
             });
         };
 
+        let gotFrame = false;
         const watch = window.setInterval(() => {
           const v = viewportRef.current;
+          // 枠が隠れた（大きさ 0）。閉じて、見えるまで待つ
+          if (!hasSize(v)) {
+            inner.abort();
+            return;
+          }
           const s = streamSize(v?.clientWidth ?? 960, v?.clientHeight ?? 540);
           if (
             poseRef.current !== sentPose ||
@@ -622,6 +691,8 @@ export function PreviewPanel() {
           for (;;) {
             const frame = await stream.next();
             if (!frame) break;
+            gotFrame = true;
+            quickEnds = 0;
             if (stopped) {
               if (frame.url) URL.revokeObjectURL(frame.url);
               return true;
@@ -685,6 +756,7 @@ export function PreviewPanel() {
           }
           // 隠れたので閉じた。見えるまで待って開き直す
         } finally {
+          if (!gotFrame && !inner.signal.aborted) quickEnds += 1;
           window.clearInterval(watch);
           document.removeEventListener("visibilitychange", onHidden);
           controller.signal.removeEventListener("abort", onAbort);

@@ -78,6 +78,14 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 作業フォルダは、利用者がいま unibridge で開いている Unity プロジェクトです。
 - Unity の中身（シーンの GameObject・コンポーネント・プロパティ・メニュー）を読む・変えるには mcp__unibridge の道具を使ってください。Read / Glob / Grep はファイルを読むだけです。
 - GameObject は get_hierarchy が出す「/」区切りの道筋で指定します。アバターの骨は深いので、find で名前から探すと早いです。
+- Unity の道具は、開いていないシーンにも scenePath で使えます（Unity が裏でそのシーンを開きます）。シーンを比べる・別のシーンに合わせるときも、利用者にシーンを切り替えてもらう必要はありません。
+- 値は Unity に読ませてください。.unity・.prefab・.fbx のファイルを Bash や Python で読んで値を調べないでください。ファイルにはプレハブの既定値・FBX の値・Modular Avatar などの非破壊ツールの結果が出てこないので、違う値を同じと読み違えます。
+  - 顔・体型のブレンドシェイプは read_values の property "blendShape.*" で全部読めます（nonZeroOnly で 0 以外だけ）。2つのシーンを比べるときは、両方をこれで読んで比べます。
+  - シーンにアバターが複数あるときは avatar（get_hierarchy の道筋）で選んでください。
+- 同じ種類の変更はまとめて1回で頼んでください。1つずつ呼ぶと、そのたびに Unity が読み直して保存するので遅く、操作履歴も細切れになります。
+  - ブレンドシェイプ・オン/オフは set_values（名前で、いくつでも）。番号（m_BlendShapeWeights.Array.data[n]）を set_property で1つずつ変えないでください
+  - 同じ GameObject の複数のプロパティは set_property の edits
+  - 複数の GameObject を消すときは delete_gameobject の paths
 - 変更は unibridge の操作履歴に残り、利用者は History パネルから戻せます。それでも、頼まれていない変更はしないでください。
 - run_menu_item の結果は保存されません。残すなら save_scene を呼んでください（set_property・add_prefab・delete_gameobject・remove_component は保存まで行います）。
 - パッケージ（VPM。VCC と同じもの）は list_packages・search_packages で調べ、install_packages で入れ、remove_package・update_all_packages で外す・更新できます。作業に要るパッケージが入っていなければ、install_packages で入れてかまいません（入れたものは返答で伝えてください）。外す・更新は操作履歴から戻せないので、頼まれたときだけ行ってください。
@@ -369,6 +377,37 @@ export function runningSessionId(): string | null {
   return isBusy(running) ? running.sessionId : null;
 }
 
+/**
+ * 返答中の様子（右上の状態の一覧に出す）。返答の進み具合は分からないので、
+ * いつから・道具を何回使ったか・いま何をしているか・許可を待っているかを返す
+ */
+export function assistantActivity(): {
+  sessionId: string;
+  title: string;
+  startedAt: number | null;
+  toolCount: number;
+  current: string | null;
+  waitingPermission: boolean;
+} | null {
+  if (!running || !isBusy(running)) return null;
+  const sid = running.sessionId;
+  const session = liveSessions.get(sid) ?? loadSession(sid);
+  if (!session) return { sessionId: sid, title: "", startedAt: null, toolCount: 0, current: null, waitingPermission: false };
+  const last = [...session.messages].reverse().find((m) => m.role === "assistant");
+  const tools = (last?.tools ?? []).filter((x) => x.name !== "permission");
+  const pendingPermission = (last?.tools ?? []).some((x) => x.name === "permission" && x.ok === undefined);
+  const now = tools.length ? tools[tools.length - 1] : null;
+  return {
+    sessionId: sid,
+    title: session.title ?? "",
+    startedAt: last ? Date.parse(last.at) : null,
+    toolCount: tools.length,
+    // 結果の来ていない道具が今動いているもの。来ていれば考えている・書いている
+    current: now && now.ok === undefined ? now.summary : null,
+    waitingPermission: pendingPermission,
+  };
+}
+
 export function isAssistantRunning(): boolean {
   return isBusy(running);
 }
@@ -407,6 +446,11 @@ function summarize(name: string, input: Record<string, unknown>): string {
   const parts = ["path", "propertyPath", "value", "prefabPath", "parentPath", "menuPath", "find", "pattern", "file_path", "command", "url"]
     .filter((k) => input[k] !== undefined && input[k] !== "")
     .map((k) => String(input[k]));
+  // まとめて頼んだ件数（paths・edits・values）
+  for (const k of ["paths", "edits", "values"]) {
+    const v = input[k];
+    if (Array.isArray(v) && v.length) parts.push(`${v.length}件`);
+  }
   return parts.length ? `${short}: ${parts.join(" / ")}` : short;
 }
 
@@ -417,6 +461,12 @@ function childEnv(): NodeJS.ProcessEnv {
     if ((k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_") || k === "CLAUDE_PID" || k === "CLAUDE_EFFORT")) continue;
     env[k] = v;
   }
+  // ★unibridge の道具は 50 ほどで、毎回 ToolSearch で説明を取り寄せてから呼んでいた（1つの会話で3〜6回の
+  //   往復）。最初から全部渡す
+  env.ENABLE_TOOL_SEARCH = "false";
+  // Windows の Python は既定の文字コードが cp932 で、Claude が書いた UTF-8 のファイルを読めずに落ちていた
+  env.PYTHONUTF8 = "1";
+  env.PYTHONIOENCODING = "utf-8";
   return env;
 }
 
