@@ -606,7 +606,7 @@ export async function openPreviewStream(
       const delay = typeof m.header.sentAt === "number" ? (m.receivedAt ?? Date.now()) - m.header.sentAt : null;
       if (m.header.codec === "h264" && sink) {
         const seq = Number(m.header.seq);
-        sink.stats?.onReceived(seq, typeof m.header.poseN === "number" ? m.header.poseN : undefined);
+        sink.stats?.onReceived(seq, typeof m.header.poseN === "number" ? m.header.poseN : undefined, serverTimings(m.header));
         sink.push(m.body, m.header.key === true, {
           seq,
           capturedAt: typeof m.header.capturedAt === "number" ? m.header.capturedAt : undefined,
@@ -631,6 +631,15 @@ export async function openPreviewStream(
       };
     },
   };
+}
+
+/** 1枚の見出しにある backend の時刻と所要時間（実測の記録に残す） */
+function serverTimings(h: Record<string, unknown>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of ["sentAt", "capturedAt", "renderMs", "unityMs", "jobMs", "encodeMs", "readbackMs"]) {
+    if (typeof h[k] === "number") out[k] = h[k] as number;
+  }
+  return out;
 }
 
 /** 受け取った番号・視点・枠の大きさを送る。`pose: null` は「構図を計算し直す」 */

@@ -17,7 +17,7 @@ const KEEP = 4000;
 
 export class StreamStats {
   /** 受け取った1枚: 番号 → 受け取った時刻・視点の更新番号 */
-  private received = new Map<number, { t: number; poseN: number }>();
+  private received = new Map<number, { t: number; poseN: number; server?: Record<string, number> }>();
   private presented: Presented[] = [];
   private poseSent = new Map<number, number>();
   /** 視点の更新ごとの、操作から表示まで（ms） */
@@ -37,8 +37,9 @@ export class StreamStats {
     if (this.poseSent.size > KEEP) this.poseSent.delete(this.poseSent.keys().next().value!);
   }
 
-  onReceived(seq: number, poseN: number | undefined): void {
-    this.received.set(seq, { t: performance.now(), poseN: poseN ?? 0 });
+  /** server は backend が見出しに載せた所要時間など（sentAt・capturedAt・unityMs・encodeMs…） */
+  onReceived(seq: number, poseN: number | undefined, server?: Record<string, number>): void {
+    this.received.set(seq, { t: performance.now(), poseN: poseN ?? 0, server });
     if (this.received.size > KEEP) this.received.delete(this.received.keys().next().value!);
   }
 
