@@ -158,7 +158,7 @@ function sleepFor(ms: number, signal: AbortSignal): Promise<void> {
 /** 直近の実測値。「今どれだけ流れているか」を画面に出すために持つ */
 type Stats = { fps: number; kbps: number };
 
-export function PreviewPanel() {
+export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
   // この Scene の実測の名前（同じ画面に Scene を何枚出しても混ざらない）
   const [meterId] = useState(() => Math.random().toString(36).slice(2, 7));
   const t = useT();
@@ -176,13 +176,17 @@ export function PreviewPanel() {
     capturing,
     captureVersion,
     error: captureError,
-    setPose,
+    setPose: setSharedPose,
     focusResult,
     focusOn,
     focusing,
     setCaptureSize,
   } = useAutoPreview();
-  const pose = useAutoPreviewPose();
+  const sharedPose = useAutoPreviewPose();
+  // ★2つ目からの Scene は自分の視点を持つ（共有の視点を使っていて、何枚出しても同じ絵だった）
+  const [ownPoseState, setOwnPoseState] = useState<PreviewPose | null>(null);
+  const pose = ownPose ? ownPoseState : sharedPose;
+  const setPose = ownPose ? setOwnPoseState : setSharedPose;
   // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
   // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
   // idはシーンの外のもので、寄せる先がプレビューに居ない）

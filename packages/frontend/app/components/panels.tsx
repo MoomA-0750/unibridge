@@ -192,12 +192,14 @@ function GitDockPanel() {
   );
 }
 
-function PreviewDockPanel() {
+function PreviewDockPanel(props: IDockviewPanelProps) {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
+  // ★パネルごとに別の視点で映す。1つ目のパネルは共有の視点（Upload のサムネイルの「今の視点」などが使う）
+  const own = props.api.id !== "preview";
   return (
     <div className={styles.dockPanelBodyFlush}>
-      <PreviewPanel key={current.id} />
+      <PreviewPanel key={current.id} ownPose={own} />
     </div>
   );
 }
@@ -333,9 +335,15 @@ function DownloadsDockPanel(props: IDockviewPanelProps) {
   return <ExplorerDockPanel {...props} defaultLoc="downloads" />;
 }
 
+/** パネルの id から、そのパネルのタブ（ブラウザ）・視点（Scene）の名前を作る。1つ目のパネルは共有のもの */
+function instanceKey(id: string, type: string, shared: string): string {
+  return id === type ? shared : id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 40);
+}
+
 function BrowserDockPanel(props: IDockviewPanelProps) {
   const visible = usePanelVisible(props.api);
-  return <BrowserPanel active={visible} />;
+  // ★パネルごとに別のページ（タブ）を開く。1つ目のパネルは main（Claude や BOOTH のカードが開くもの）
+  return <BrowserPanel active={visible} tab={instanceKey(props.api.id, "browser", "main")} />;
 }
 
 /** Claude はプロジェクトを開いていなくても使える（ブラウザで探すところから頼める） */

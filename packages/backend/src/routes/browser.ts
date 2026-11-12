@@ -30,6 +30,8 @@ import {
   BrowserNotRunningError,
   BrowserUrlError,
   type BrowserInputEvent,
+  currentBrowserTab,
+  runInBrowserTab,
 } from "../browser/session.js";
 import { requireCurrentProjectPath, ProjectNotOpenError, scanProjects } from "../projects/manager.js";
 import { queuePackageImport } from "../files/package-import.js";
@@ -61,6 +63,13 @@ import {
 } from "../browser/downloads-fs.js";
 
 export const browserRouter = new Hono();
+
+// どのタブの要求か（ブラウザのパネルごとのタブ。browser/session.ts）。名乗らなければ main
+browserRouter.use("*", async (c, next) => {
+  const tab = c.req.query("tab") ?? c.req.header("X-Unibridge-Tab") ?? "";
+  if (!tab || !/^[A-Za-z0-9_-]{1,40}$/.test(tab)) return next();
+  return runInBrowserTab(tab, () => next());
+});
 
 function fail(e: unknown) {
   if (e instanceof BrowserNotRunningError) return { status: 409 as const, body: { error: e.message, code: "browser_not_running" } };
@@ -224,11 +233,22 @@ browserRouter.get("/stream", async (c) => {
     }
   };
 
+  // ★pull は応答を書き出す側から呼ばれ、要求のタブが引き継がれない。作った時のタブで動かす
+  const tabOfStream = currentBrowserTab();
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(packMessage({ type: "hello", sid, codec: encoderInfo ? "h264" : "jpeg" }));
     },
-    async pull(controller) {
+    pull(controller) {
+      return runInBrowserTab(tabOfStream, () => pullBrowserFrame(controller));
+    },
+    cancel() {
+      streams.delete(sid);
+      closeEncoder();
+    },
+  });
+  async function pullBrowserFrame(controller: ReadableStreamDefaultController<Uint8Array>) {
+    {
       while (!signal.aborted) {
         const next = outbox.shift();
         if (next) {
@@ -269,12 +289,8 @@ browserRouter.get("/stream", async (c) => {
         return;
       }
       controller.close();
-    },
-    cancel() {
-      streams.delete(sid);
-      closeEncoder();
-    },
-  });
+    }
+  }
   signal.addEventListener("abort", () => {
     streams.delete(sid);
     closeEncoder();

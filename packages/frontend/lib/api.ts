@@ -2238,24 +2238,32 @@ export type BrowserInputEvent =
   | { type: "text"; text: string }
   | { type: "key"; key: string; ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean };
 
-export function fetchBrowserState(): Promise<BrowserState> {
-  return request<BrowserState>("/api/browser/state", { cache: "no-store" });
+/**
+ * ブラウザのパネルのタブ。★パネルごとに別のページを持つ（1つ目のパネルは "main"。Claude の道具や
+ * BOOTH のカードが開くのも main）。省略は main
+ */
+function tabQuery(tab?: string): string {
+  return tab && tab !== "main" ? `?tab=${encodeURIComponent(tab)}` : "";
 }
 
-export function startBrowser(): Promise<{ ok: boolean }> {
-  return request("/api/browser/start", { method: "POST" });
+export function fetchBrowserState(tab?: string): Promise<BrowserState> {
+  return request<BrowserState>(`/api/browser/state${tabQuery(tab)}`, { cache: "no-store" });
 }
 
-export function browserNavigate(body: { url: string } | { action: "back" | "forward" | "reload" }): Promise<{ ok: boolean }> {
-  return request("/api/browser/navigate", { method: "POST", body: JSON.stringify(body) });
+export function startBrowser(tab?: string): Promise<{ ok: boolean }> {
+  return request(`/api/browser/start${tabQuery(tab)}`, { method: "POST" });
 }
 
-export function browserResize(width: number, height: number): Promise<{ ok: boolean }> {
-  return request("/api/browser/resize", { method: "POST", body: JSON.stringify({ width, height }) });
+export function browserNavigate(body: { url: string } | { action: "back" | "forward" | "reload" }, tab?: string): Promise<{ ok: boolean }> {
+  return request(`/api/browser/navigate${tabQuery(tab)}`, { method: "POST", body: JSON.stringify(body) });
 }
 
-export function browserInput(events: BrowserInputEvent[]): Promise<{ ok: boolean }> {
-  return request("/api/browser/input", { method: "POST", body: JSON.stringify({ events }) });
+export function browserResize(width: number, height: number, tab?: string): Promise<{ ok: boolean }> {
+  return request(`/api/browser/resize${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ width, height }) });
+}
+
+export function browserInput(events: BrowserInputEvent[], tab?: string): Promise<{ ok: boolean }> {
+  return request(`/api/browser/input${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ events }) });
 }
 
 /** 落としたものを見て回る。path は downloads からの相対パス、zip の中は `a.zip!/中/の/パス` */
@@ -2409,6 +2417,7 @@ export function deleteDownload(path: string): Promise<{ ok: boolean }> {
 export async function openBrowserStream(
   signal: AbortSignal,
   sink: VideoSink | null = null,
+  tab?: string,
 ): Promise<{
   sid: string;
   next: () => Promise<{
@@ -2427,6 +2436,7 @@ export async function openBrowserStream(
     params.set("codec", "h264");
     params.set("sink", sink.kind);
   }
+  if (tab && tab !== "main") params.set("tab", tab);
   const url = `/api/browser/stream${params.size ? `?${params}` : ""}`;
   // 届いた時刻を測るので Worker で読む（framed-stream.ts）。作れなければここで読む
   let readMessage: () => Promise<{ header: Record<string, unknown>; body: Uint8Array<ArrayBuffer>; receivedAt?: number } | null>;

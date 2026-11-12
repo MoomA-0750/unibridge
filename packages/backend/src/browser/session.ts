@@ -13,6 +13,7 @@
 // - アドレス欄から開けるのは http / https だけ（file: でサーバーのファイルを覗かせない）
 // =============================================================================
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync, spawn, type ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -148,18 +149,110 @@ function stopLeftoverBrowsers(profile: string): boolean {
   }
 }
 
+// ---------------------------------------------------------------------------
+// タブ。★ブラウザのパネルを何枚出しても、backend のページは1つで同じ絵を映していた。今はパネルごとに
+// タブ（Chromium のページ）を持つ。要求がどのタブのものかは AsyncLocalStorage で持ち回り
+// （routes/browser.ts が `?tab=` を読む）、名乗らない要求（Claude の道具など）は "main"。
+// 下の BrowserSession の targetId・frame などは、今のタブのものを返す
+// ---------------------------------------------------------------------------
+
+type TabState = {
+  /** 今操作しているページ（新しいタブ・ポップアップが開いたらそちらへ移る） */
+  targetId: string | null;
+  sessionId: string | null;
+  frame: BrowserFrame | null;
+  frameWaiters: (() => void)[];
+  viewport: { width: number; height: number };
+  url: string;
+  title: string;
+  loadWaiters: (() => void)[];
+  /** 最後に使った時刻（タブが多すぎるとき、使われていない順に閉じる） */
+  usedAt: number;
+};
+
+export const MAIN_TAB = "main";
+const tabScope = new AsyncLocalStorage<string>();
+
+/** fn をそのタブの要求として動かす */
+export function runInBrowserTab<T>(tab: string, fn: () => T): T {
+  return tabScope.run(tab, fn);
+}
+
+export function currentBrowserTab(): string {
+  return tabScope.getStore() ?? MAIN_TAB;
+}
+
+/** 開いておくタブの数の上限（main を含む）。超えたら使われていない順に閉じる */
+const MAX_TABS = 6;
+
 class BrowserSession {
   private proc: ChildProcess | null = null;
   private cdp: Cdp | null = null;
   private starting: Promise<void> | null = null;
-  /** 今操作しているページ（新しいタブ・ポップアップが開いたらそちらへ移る） */
-  private targetId: string | null = null;
-  private sessionId: string | null = null;
-  private frame: BrowserFrame | null = null;
-  private frameWaiters: (() => void)[] = [];
-  private viewport = { width: 1280, height: 800 };
-  url = "";
-  title = "";
+  private tabs = new Map<string, TabState>();
+  private creating = new Map<string, Promise<void>>();
+
+  private t(): TabState {
+    const key = currentBrowserTab();
+    let tab = this.tabs.get(key);
+    if (!tab) {
+      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now() };
+      this.tabs.set(key, tab);
+    }
+    tab.usedAt = Date.now();
+    return tab;
+  }
+  private get targetId() { return this.t().targetId; }
+  private set targetId(v: string | null) { this.t().targetId = v; }
+  private get sessionId() { return this.t().sessionId; }
+  private set sessionId(v: string | null) { this.t().sessionId = v; }
+  private get frame() { return this.t().frame; }
+  private set frame(v: BrowserFrame | null) { this.t().frame = v; }
+  private get frameWaiters() { return this.t().frameWaiters; }
+  private set frameWaiters(v: (() => void)[]) { this.t().frameWaiters = v; }
+  private get viewport() { return this.t().viewport; }
+  private set viewport(v: { width: number; height: number }) { this.t().viewport = v; }
+  get url() { return this.t().url; }
+  set url(v: string) { this.t().url = v; }
+  get title() { return this.t().title; }
+  set title(v: string) { this.t().title = v; }
+  private get loadWaiters() { return this.t().loadWaiters; }
+  private set loadWaiters(v: (() => void)[]) { this.t().loadWaiters = v; }
+
+  /** そのページ（CDP の sessionId か targetId）を持つタブ */
+  private tabOf(by: { sessionId?: string; targetId?: string }): string | null {
+    for (const [k, v] of this.tabs) {
+      if ((by.sessionId && v.sessionId === by.sessionId) || (by.targetId && v.targetId === by.targetId)) return k;
+    }
+    return null;
+  }
+
+  /**
+   * 今のタブにページが付いていなければ作って付ける（main は起動時に付く）。
+   * タブが多すぎれば、使われていない順に閉じる
+   */
+  async ensureTab(): Promise<void> {
+    await this.startBrowser();
+    const key = currentBrowserTab();
+    if (this.t().targetId) return;
+    let p = this.creating.get(key);
+    if (!p) {
+      p = (async () => {
+        const others = [...this.tabs.entries()].filter(([k, v]) => k !== key && k !== MAIN_TAB && v.targetId);
+        if (others.length + 2 > MAX_TABS) {
+          const [oldKey, old] = others.sort((a, b) => a[1].usedAt - b[1].usedAt)[0];
+          this.tabs.delete(oldKey);
+          if (old.targetId) await this.cdp?.send("Target.closeTarget", { targetId: old.targetId }).catch(() => {});
+        }
+        const { targetId } = await this.cdp!.send<{ targetId: string }>("Target.createTarget", { url: "about:blank", background: true });
+        if (!this.pages.includes(targetId)) this.pages.push(targetId);
+        await this.attach(targetId);
+      })().finally(() => this.creating.delete(key));
+      this.creating.set(key, p);
+    }
+    await p;
+  }
+
   private downloads = new Map<string, BrowserDownload>();
   /** 落としている途中のものを止める口（id → AbortController） */
   private downloadAborts = new Map<string, AbortController>();
@@ -169,7 +262,13 @@ class BrowserSession {
     return this.cdp !== null;
   }
 
-  start(): Promise<void> {
+  /** Chromium を起こし、今のタブにページを付ける（main 以外のタブは初めて使うときに作る） */
+  async start(): Promise<void> {
+    await this.startBrowser();
+    if (currentBrowserTab() !== MAIN_TAB) await this.ensureTab();
+  }
+
+  private startBrowser(): Promise<void> {
     if (this.cdp) return Promise.resolve();
     if (!this.starting) {
       this.starting = this.launch().finally(() => {
@@ -255,15 +354,14 @@ class BrowserSession {
     const { targetInfos } = await cdp.send<{ targetInfos: { targetId: string; type: string }[] }>("Target.getTargets");
     this.pages = targetInfos.filter((t) => t.type === "page").map((t) => t.targetId);
     const first = this.pages[0] ?? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId;
-    await this.attach(first);
+    await runInBrowserTab(MAIN_TAB, () => this.attach(first));
     reportLog("system", "[Browser] started");
   }
 
   private reset() {
     this.cdp = null;
     this.proc = null;
-    this.targetId = null;
-    this.sessionId = null;
+    this.tabs.clear();
     this.pages = [];
   }
 
@@ -303,6 +401,34 @@ class BrowserSession {
   }
 
   private onEvent(method: string, params: Record<string, unknown>, sessionId?: string) {
+    // 知らせは、そのページを持つタブとして処理する
+    let tab: string | null = null;
+    if (sessionId) {
+      tab = this.tabOf({ sessionId });
+    } else if (method === "Target.targetCreated") {
+      const opener = (params.targetInfo as { openerId?: string }).openerId;
+      // 開いた元の分からない新しいページ（こちらがタブを作ったときのもの）は、どのタブも移らない
+      if (!opener) return this.notePage(params);
+      tab = this.tabOf({ targetId: opener });
+    } else if (method === "Target.targetDestroyed") {
+      tab = this.tabOf({ targetId: String(params.targetId) });
+      if (!tab) {
+        this.pages = this.pages.filter((p) => p !== String(params.targetId));
+        return;
+      }
+    } else if (method === "Target.targetInfoChanged") {
+      tab = this.tabOf({ targetId: (params.targetInfo as { targetId: string }).targetId });
+      if (!tab) return;
+    }
+    return runInBrowserTab(tab ?? MAIN_TAB, () => this.onTabEvent(method, params, sessionId));
+  }
+
+  private notePage(params: Record<string, unknown>) {
+    const info = params.targetInfo as { targetId: string; type: string };
+    if (info.type === "page" && !this.pages.includes(info.targetId)) this.pages.push(info.targetId);
+  }
+
+  private onTabEvent(method: string, params: Record<string, unknown>, sessionId?: string) {
     switch (method) {
       case "Page.screencastFrame": {
         if (sessionId !== this.sessionId) return;
@@ -333,7 +459,8 @@ class BrowserSession {
         if (id === this.targetId) {
           this.targetId = null;
           this.sessionId = null;
-          const back = this.pages[this.pages.length - 1];
+          // ほかのタブが映しているページには移らない
+          const back = [...this.pages].reverse().find((p) => !this.tabOf({ targetId: p }));
           if (back && this.cdp) void this.attach(back).catch(() => {});
         }
         return;
@@ -383,8 +510,6 @@ class BrowserSession {
     });
     return this.frame;
   }
-
-  private loadWaiters: (() => void)[] = [];
 
   /** 読み込み終わる（load）まで待つ。来なければ timeoutMs で諦める（待つだけで失敗にはしない） */
   waitForLoad(timeoutMs: number): Promise<void> {

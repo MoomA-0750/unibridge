@@ -61,7 +61,7 @@ function importable(name: string): boolean {
 }
 
 /** active: タブが見えているか。隠れている間は絵を受け取らない（接続を塞がない） */
-export function BrowserPanel({ active = true }: { active?: boolean }) {
+export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean; tab?: string }) {
   const t = useT();
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -105,7 +105,7 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
     let alive = true;
     void (async () => {
       try {
-        await startBrowser();
+        await startBrowser(tab);
         if (alive) setReady(true);
       } catch (e) {
         if (alive) setError(e);
@@ -123,7 +123,7 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
     if (!el) return;
     window.clearTimeout(fitTimer.current);
     fitTimer.current = window.setTimeout(() => {
-      void browserResize(el.clientWidth, el.clientHeight).catch(() => {});
+      void browserResize(el.clientWidth, el.clientHeight, tab).catch(() => {});
     }, delay);
   }, []);
   /** 絵の大きさがパネルと違うか */
@@ -146,7 +146,7 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
         // 動画で映せるなら動画で頼む（backend が動画にできなければ JPEG が来る）
         const sink = createVideoSink();
         try {
-          const stream = await openBrowserStream(ctrl.signal, sink);
+          const stream = await openBrowserStream(ctrl.signal, sink, tab);
           for (;;) {
             const f = await stream.next();
             if (!f) break;
@@ -213,7 +213,7 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
   // --- 落としたもの（数秒おきに見る） ---------------------------------------------
   const refreshDownloads = useCallback(async () => {
     try {
-      const s = await fetchBrowserState();
+      const s = await fetchBrowserState(tab);
       setDownloads(s.downloads);
       // 新しく落とし始めたものがあれば一覧を開く（Chrome が落とし始めに一覧を出すのと同じ）
       const names = new Set(s.downloads.map((d) => d.name));
@@ -259,7 +259,7 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
     const batch = inputQueue.current;
     inputQueue.current = [];
     inputBusy.current = true;
-    void browserInput(batch)
+    void browserInput(batch, tab)
       .catch((e) => setError(e))
       .finally(() => {
         inputBusy.current = false;
@@ -428,7 +428,7 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
   const go = () => {
     setEditingAddress(false);
     if (!address.trim()) return;
-    void browserNavigate({ url: address }).catch((e) => setError(e));
+    void browserNavigate({ url: address }, tab).catch((e) => setError(e));
   };
 
   // --- 落としたもの -----------------------------------------------------------------
@@ -482,13 +482,13 @@ export function BrowserPanel({ active = true }: { active?: boolean }) {
         <PackageImportDialog source="download" path={importName} name={importName} onClose={() => setImportName(null)} />
       )}
       <div className={styles.browserToolbar}>
-        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.back")} onClick={() => void browserNavigate({ action: "back" })}>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.back")} onClick={() => void browserNavigate({ action: "back" }, tab)}>
           <Icon name="arrowLeft" />
         </button>
-        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.forward")} onClick={() => void browserNavigate({ action: "forward" })}>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.forward")} onClick={() => void browserNavigate({ action: "forward" }, tab)}>
           <Icon name="arrowRight" />
         </button>
-        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.reload")} onClick={() => void browserNavigate({ action: "reload" })}>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.reload")} onClick={() => void browserNavigate({ action: "reload" }, tab)}>
           <Icon name="reload" />
         </button>
         <button
