@@ -32,6 +32,11 @@ export class StreamStats {
     return this.lastPresentedSeq;
   }
 
+  /** 視点の更新 n を送った時刻（この端末の時計）。分からなければ undefined */
+  poseSentAt(n: number): number | undefined {
+    return this.poseSent.get(n);
+  }
+
   onPoseSent(n: number): void {
     this.poseSent.set(n, performance.now());
     if (this.poseSent.size > KEEP) this.poseSent.delete(this.poseSent.keys().next().value!);

@@ -417,6 +417,8 @@ type StreamSession = {
   clientFps: number;
   /** 視点などが変わったら進める。同じ絵の判定に使う */
   version: number;
+  /** 最後に version を進めた時刻（performance.now） */
+  changedAt: number;
   /** POST が来たら起こす */
   wake: (() => void) | null;
 };
@@ -462,6 +464,8 @@ const MIN_INTERVAL_MS = 33;
  * 1枚ごとの往復とファイルが無くなり、Unity は GPU を待たずに読むので、30fps の天井を越えられる
  */
 const PUSH_INTERVAL_MS = 1000 / 60;
+/** 視点が変わってから、60Hz の刻みで頼み続ける時間（ms） */
+const TICK_LINGER_MS = 250;
 /** つなぎっぱなしの線で、重ねて頼んでおく枚数の上限 */
 const AHEAD_PUSH = 3;
 /** 同じ絵が続いた時の間隔の上限 */
@@ -633,6 +637,7 @@ previewRouter.get("/stream", async (c) => {
     poseN: 0,
     clientFps: 0,
     version: 0,
+    changedAt: 0,
     wake: null,
   };
   streamSessions.set(sid, session);
@@ -663,7 +668,10 @@ previewRouter.get("/stream", async (c) => {
   const ahead: RenderJob[] = [];
   /** 直前の1枚が前と違う絵だったか（動いている間だけ重ねて頼む） */
   let moving = false;
+  /** 最後に頼んだ1枚の version */
+  let askedVersion = -1;
   const startRender = (): RenderJob => {
+    askedVersion = session.version;
     const job: RenderJob = {
       started: Date.now(),
       version: session.version,
@@ -693,14 +701,21 @@ previewRouter.get("/stream", async (c) => {
   let gridAt = 0;
   /** 刻みで頼んだ1枚を待っている pull を起こす */
   let onTicked: (() => void) | null = null;
-  const ticking = () => pushing() && moving && !signal.aborted;
+  /**
+   * ★「直前の1枚が前と同じ絵だった」だけで刻みを止めていたら、視点の更新が刻みの間に届かなかった
+   *   だけで止まり、刻みの外で頼み直していた。視点が変わってから 250ms は刻み続ける
+   */
+  const ticking = () =>
+    pushing() && !signal.aborted && (moving || performance.now() - session.changedAt < TICK_LINGER_MS);
   const tick = () => {
     tickTimer = null;
     if (!ticking()) {
       gridAt = 0;
       return;
     }
-    if (ahead.length < AHEAD_PUSH && seq + 1 + ahead.length - session.ack < ACK_WINDOW) {
+    // 視点などが変わっていない刻みは飛ばす（同じ絵を描かない）。値の送りなどで絵が動いている間は描く
+    const fresh = moving || session.version !== askedVersion;
+    if (fresh && ahead.length < AHEAD_PUSH && seq + 1 + ahead.length - session.ack < ACK_WINDOW) {
       ahead.push(startRender());
       onTicked?.();
     }
@@ -835,7 +850,7 @@ previewRouter.get("/stream", async (c) => {
           continue;
         }
         // 刻みで頼んでいる間は、次の刻みの1枚を待つ（ここで頼むと刻みから外れる）
-        if (ahead.length === 0 && ticking()) {
+        if (ahead.length === 0 && ticking() && tickTimer) {
           await waitTicked(Math.max(PUSH_INTERVAL_MS, clientInterval(session)) * 2);
           if (ahead.length === 0 && ticking()) continue;
         }
@@ -866,11 +881,14 @@ previewRouter.get("/stream", async (c) => {
         lastVersion = version;
         if (!same) refine = REFINE_FRAMES;
         moving = !same;
+        if (ticking()) startTicking();
         // 動画は、止まった後も数枚は同じ絵を送って細部を足す
         if (same && !(codec === "h264" && refine > 0)) {
-          // 同じ絵。送らずに間隔を空ける（POST が来たらすぐ起きる）
-          idle = Math.min(IDLE_INTERVAL_MS, idle * 2);
-          await sleep(idle);
+          // 同じ絵。送らずに間隔を空ける（POST が来たらすぐ起きる）。刻みで頼んでいる間は刻みが間隔を決める
+          if (!ticking()) {
+            idle = Math.min(IDLE_INTERVAL_MS, idle * 2);
+            await sleep(idle);
+          }
           continue;
         }
         if (same) refine -= 1;
@@ -880,7 +898,7 @@ previewRouter.get("/stream", async (c) => {
         // ★次の1枚を先に頼む。受け取った絵の比べ・符号化・送り（約10ms）を、次の1枚を Unity が
         //   描いている間に済ませる。順に待っていた間は、30fps の間隔に対して 25fps 前後で止まった。
         //   間隔の下限を過ぎていて、受け取りも追いついているときだけ（動いている間だけ効く）
-        if (moving && pushing()) {
+        if (ticking()) {
           startTicking();
         } else if (
           ahead.length === 0 &&
@@ -1021,7 +1039,10 @@ previewRouter.post("/stream/:sid", async (c) => {
       changed = true;
     }
   }
-  if (changed) session.version += 1;
+  if (changed) {
+    session.version += 1;
+    session.changedAt = performance.now();
+  }
   session.wake?.();
   return c.json({ ok: true });
 });

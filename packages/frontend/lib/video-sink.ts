@@ -38,7 +38,8 @@ export interface VideoSink {
 
 import type { StreamStats } from "./stream-stats";
 
-export type FrameMeta = { seq: number; capturedAt?: number };
+/** poseN はこの1枚を描いた視点の更新番号（Scene。画面が送った時刻を stats が持っている） */
+export type FrameMeta = { seq: number; capturedAt?: number; poseN?: number };
 
 /**
  * 描かれないまま止まった（届いているのに描かれない）。映し方が壊れたのではないので、
@@ -86,17 +87,54 @@ export function createVideoSink(): VideoSink | null {
  *   ばらつく）と、届くまでの揺れがそのまま画面に出た。cramgent（Apple Silicon の GPU）から https で
  *   測ると、描いた間隔は中央値 18ms・95% で 50ms、操作から表示までは 61〜89ms に揺れた（2026-11-13）。
  *
- * 今は1枚ずつ「backend が描き始めた時刻（capturedAt）＋ 一定の遅れ」に描く。
- *   - 一定の遅れ = この端末の時計との差（直近で一番早く届いた1枚）＋ 届く揺れ（直近の95%）＋ 少しの余裕
- *   - 揺れが増えたらすぐ遅れを足し、減ったらゆっくり縮める（縮めるたびに絵が先へ飛ばないように）
- *   - 間に合わなかった1枚はすぐ描く（そして遅れを足す）
- * こうすると、描く間隔は backend が描き始めた間隔に揃い、操作から表示までの時間も一定になる
+ * 今は1枚ずつ「その絵の時刻 ＋ 一定の遅れ」に描く。絵の時刻は:
+ *   - 視点を動かした1枚: 画面がその視点を送った時刻（この端末の時計）。絵の動きは視点を送った時刻で
+ *     決まるので、これに一定の遅れで揃えると、backend の刻みや届く揺れに関わらず動きが等速に見える
+ *   - それ以外（ブラウザ・値の送りなど）: backend が描き始めた時刻（capturedAt。backend の時計なので、
+ *     直近で一番早く届いた1枚との差で揃える）
+ * 一定の遅れは、届くまでの直近の95%＋少しの余裕。増えたらすぐ足し、減ったらゆっくり縮める
+ * （縮めるたびに絵が先へ飛ばないように）。間に合わなかった1枚はすぐ描く
  */
-const PLAYOUT_WINDOW_MS = 3000;
+const PLAYOUT_WINDOW_MS = 2000;
 /** 揺れに足す余裕（ms） */
-const PLAYOUT_MARGIN_MS = 4;
-/** 遅れの上限（ms）。これより揺れるなら、揃えるより速さを取る */
-const PLAYOUT_MAX_MS = 120;
+const PLAYOUT_MARGIN_MS = 3;
+/** 揃えるために足す遅れの上限（ms）。これより揺れるなら、揃えるより速さを取る */
+const PLAYOUT_MAX_MS = 80;
+
+class PlayoutClock {
+  private samples: { at: number; d: number }[] = [];
+  private delay: number | null = null;
+  private lastAt = 0;
+
+  /** 時刻 t の絵がデコードできた（now）。描く時刻を返す */
+  due(t: number, now: number): number {
+    const d = now - t;
+    this.samples.push({ at: now, d });
+    while (this.samples.length && now - this.samples[0].at > PLAYOUT_WINDOW_MS) this.samples.shift();
+    const ds = this.samples.map((x) => x.d).sort((a, b) => a - b);
+    const base = ds[0];
+    const p95 = ds[Math.min(ds.length - 1, Math.floor(ds.length * 0.95))];
+    const want = base + Math.min(PLAYOUT_MAX_MS, p95 - base) + PLAYOUT_MARGIN_MS;
+    if (this.delay === null || want > this.delay) {
+      this.delay = want;
+    } else {
+      // 余っている: 1秒あたり差の 1/4 ずつ縮める
+      const dt = Math.min(500, now - this.lastAt);
+      this.delay -= ((this.delay - want) * dt) / 4000;
+    }
+    this.lastAt = now;
+    return t + this.delay;
+  }
+
+  get value(): number | null {
+    return this.delay;
+  }
+
+  reset(): void {
+    this.samples = [];
+    this.delay = null;
+  }
+}
 
 class WebCodecsSink implements VideoSink {
   readonly element = document.createElement("canvas");
@@ -115,13 +153,13 @@ class WebCodecsSink implements VideoSink {
   /** 最後に受け取った1枚の timestamp。これ以下の1枚は古いので映さない */
   private lastTimestamp = -1;
   private raf = 0;
-  /** 通し番号 → backend が描き始めた時刻 */
-  private captured = new Map<number, number>();
-  /** デコードできた時刻 − capturedAt（この端末の時計 − backend の時計 ＋ 届くまで） */
-  private samples: { at: number; d: number }[] = [];
-  /** 今の一定の遅れ（ms、capturedAt に足すと描く時刻になる）。null はまだ決めていない */
-  private delay: number | null = null;
-  private lastDelayCalc = 0;
+  /** 通し番号 → その1枚の時刻（FrameMeta） */
+  private meta = new Map<number, FrameMeta>();
+  /** 視点を送った時刻で揃える時計と、backend が描き始めた時刻で揃える時計 */
+  private poseClock = new PlayoutClock();
+  private captureClock = new PlayoutClock();
+  private lastPoseN = 0;
+  private lastDue = 0;
   /**
    * デコードできた最新の番号。★描いた番号を返していたら、描く時刻まで手元に置く分（数枚）だけ ack が
    *   遅れ、backend が ACK_WINDOW で待って描き始めの間隔が乱れた。デコードの列が伸びるのを止めるには
@@ -140,42 +178,29 @@ class WebCodecsSink implements VideoSink {
         this.lastTimestamp = frame.timestamp;
         const seq = Math.round(frame.timestamp / 1000);
         this.ackSeq = seq;
-        const cap = this.captured.get(seq);
-        this.captured.delete(seq);
+        const m = this.meta.get(seq);
+        this.meta.delete(seq);
         const now = performance.now();
+        const poseAt = m?.poseN && m.poseN > this.lastPoseN ? this.stats?.poseSentAt(m.poseN) : undefined;
         let due = now;
-        if (cap !== undefined) {
-          this.sample(now, now - cap);
-          due = cap + (this.delay ?? now - cap);
+        if (poseAt !== undefined) {
+          this.lastPoseN = m!.poseN!;
+          due = this.poseClock.due(poseAt, now);
+        } else if (m?.capturedAt !== undefined && !m.poseN) {
+          due = this.captureClock.due(m.capturedAt, now);
         }
+        // 前の1枚より先には描かない（時計が切り替わったときに順番が入れ替わらないように）
+        due = Math.max(due, this.lastDue);
+        this.lastDue = due;
         this.waiting.push({ frame, due });
         // 端末のデコーダは手元に置ける1枚の数が限られる（使い切ると次をデコードしない）。古いものから捨てる
-        while (this.waiting.length > 4) this.waiting.shift()!.frame.close();
+        while (this.waiting.length > 6) this.waiting.shift()!.frame.close();
         this.schedule();
       },
       error: (e) => {
         this.error = e instanceof Error ? e : new Error(String(e));
       },
     });
-  }
-
-  /** 届いた1枚の遅れを記録し、一定の遅れを決め直す */
-  private sample(now: number, d: number): void {
-    this.samples.push({ at: now, d });
-    while (this.samples.length && now - this.samples[0].at > PLAYOUT_WINDOW_MS) this.samples.shift();
-    const ds = this.samples.map((x) => x.d).sort((a, b) => a - b);
-    const base = ds[0];
-    const p95 = ds[Math.min(ds.length - 1, Math.floor(ds.length * 0.95))];
-    const want = base + Math.min(PLAYOUT_MAX_MS, p95 - base + PLAYOUT_MARGIN_MS);
-    if (this.delay === null || d > this.delay || want > this.delay) {
-      // 足りない・間に合わなかった: すぐ足す（間に合わなかった1枚の分も含める）
-      this.delay = Math.max(want, Math.min(base + PLAYOUT_MAX_MS, d));
-    } else {
-      // 余っている: 1秒あたり 1/8 ずつ縮める（急に縮めると絵が先へ飛ぶ）
-      const dt = Math.min(1000, now - (this.lastDelayCalc || now));
-      this.delay -= ((this.delay - want) * dt) / 8000;
-    }
-    this.lastDelayCalc = now;
   }
 
   private schedule(): void {
@@ -219,23 +244,23 @@ class WebCodecsSink implements VideoSink {
     }
     // 間が空いた（止まっていた）後は、遅れを測り直す（止まる前の揺れを持ち越さない）
     if (this.lastPushAt && now - this.lastPushAt > 1000) {
-      this.samples = [];
-      this.delay = null;
+      this.poseClock.reset();
+      this.captureClock.reset();
     }
     this.lastPushAt = now;
     if (!this.lastDrawAt) this.lastDrawAt = now;
     // timestamp に通し番号を入れる（描いたときに、どの1枚かを記録するため）
     const seq = meta?.seq ?? ++this.n;
-    if (meta?.capturedAt !== undefined) {
-      this.captured.set(seq, meta.capturedAt);
-      if (this.captured.size > 64) this.captured.delete(this.captured.keys().next().value!);
+    if (meta) {
+      this.meta.set(seq, meta);
+      if (this.meta.size > 64) this.meta.delete(this.meta.keys().next().value!);
     }
     this.decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: seq * 1000, data }));
   }
 
   /** 今の一定の遅れ（計測用） */
-  get playoutDelay(): number | null {
-    return this.delay;
+  get playoutDelay(): { pose: number | null; capture: number | null } {
+    return { pose: this.poseClock.value, capture: this.captureClock.value };
   }
 
   dispose(): void {

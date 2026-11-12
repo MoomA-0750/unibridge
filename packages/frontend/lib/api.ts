@@ -610,6 +610,7 @@ export async function openPreviewStream(
         sink.push(m.body, m.header.key === true, {
           seq,
           capturedAt: typeof m.header.capturedAt === "number" ? m.header.capturedAt : undefined,
+          poseN: typeof m.header.poseN === "number" ? m.header.poseN : undefined,
         });
         return {
           poseN: typeof m.header.poseN === "number" ? m.header.poseN : undefined,

@@ -682,6 +682,14 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
         };
 
         let gotFrame = false;
+        // ★視点は画面の書き換えごとに送る（30ms おきと1枚届いたときだけに送っていて、送る間隔が 20〜35ms に
+        //   ばらついた。描かれる絵の動きは視点を送った時刻で決まるので、送る間隔の揺れがそのまま動きの揺れになる）
+        let poseRaf = 0;
+        const poseTick = () => {
+          if (poseRef.current !== sentPose) sendUpdate();
+          poseRaf = requestAnimationFrame(poseTick);
+        };
+        poseRaf = requestAnimationFrame(poseTick);
         const watch = window.setInterval(() => {
           const v = viewportRef.current;
           // 枠が隠れた（大きさ 0）。閉じて、見えるまで待つ
@@ -795,6 +803,7 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
         } finally {
           if (!gotFrame && !inner.signal.aborted) quickEnds += 1;
           window.clearInterval(watch);
+          cancelAnimationFrame(poseRaf);
           document.removeEventListener("visibilitychange", onHidden);
           controller.signal.removeEventListener("abort", onAbort);
           inner.abort();
