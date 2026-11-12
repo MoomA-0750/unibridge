@@ -75,12 +75,52 @@ async function mirrorDir(src: string, dst: string, skip: string[], onLog?: OnLog
   );
 }
 
+// ---------------------------------------------------------------------------
+// 揃えている間の鍵と、どの時点の内容を上げているかの控え。
+//
+// ★写しで上げている間に元を書き換えても、上げるものには入らない（揃えた時点の内容で上がる）。
+//   黙っていると「直したのに上がっていない」になるので、揃えた時刻を控え、画面はそれより後の変更が
+//   次のアップロードから入ることを出す。揃えている最中（数秒〜初回は1分ほど）に書き換わると写しが
+//   半端になるので、その間だけ元のプロジェクトを書き換える仕事を待たせる
+// ---------------------------------------------------------------------------
+
+const syncing = new Map<string, Promise<void>>();
+export type MirrorSnapshot = { jobId: string; jobName: string; at: number };
+const snapshots = new Map<string, MirrorSnapshot>();
+
+/** 写しを揃えている最中なら、終わるまで待つ（元のプロジェクトを書き換える仕事が呼ぶ） */
+export async function mirrorSyncSettled(projectId: string): Promise<boolean> {
+  const p = syncing.get(baseProjectOf(projectId));
+  if (!p) return false;
+  await p.catch(() => undefined);
+  return true;
+}
+
+/** そのプロジェクトの写しを最後に揃えた時点（どの仕事のためか） */
+export function mirrorSnapshot(projectId: string): MirrorSnapshot | null {
+  return snapshots.get(baseProjectOf(projectId)) ?? null;
+}
+
 /**
  * 写しを元のプロジェクトに揃える。初めてなら Library も写す。
  * 返すのは写しの道筋
  */
-export async function syncMirror(projectId: string, onLog?: OnLog): Promise<string> {
+export async function syncMirror(projectId: string, onLog?: OnLog, job?: { id: string; name: string }): Promise<string> {
   const base = baseProjectOf(projectId);
+  let release!: () => void;
+  const lock = new Promise<void>((r) => (release = r));
+  syncing.set(base, lock);
+  try {
+    const dst = await syncMirrorNow(base, onLog);
+    if (job) snapshots.set(base, { jobId: job.id, jobName: job.name, at: Date.now() });
+    return dst;
+  } finally {
+    if (syncing.get(base) === lock) syncing.delete(base);
+    release();
+  }
+}
+
+async function syncMirrorNow(base: string, onLog?: OnLog): Promise<string> {
   const src = projectPathFor(base);
   const dst = mirrorPathFor(base);
   const started = Date.now();

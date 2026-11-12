@@ -197,6 +197,7 @@ export function UploadPanel() {
     notice,
     executed,
     steps,
+    mirrored,
     stepsPhase,
     startedAt,
     failure,
@@ -838,6 +839,7 @@ export function UploadPanel() {
           running={stage === "preparing" || stage === "executing"}
           failed={stage === "failed"}
           startedAt={startedAt}
+          mirrored={mirrored}
         />
       ) : null}
 

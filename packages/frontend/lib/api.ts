@@ -2488,6 +2488,10 @@ export type BackgroundJob = {
     overwrite: boolean;
     avatarName: string | null;
     scene: string | null;
+    /** 写しを揃えた時刻（この時点の内容で上げている） */
+    snapshotAt?: number | null;
+    /** 揃えた後に元で変わった数（今回のアップロードには入らない） */
+    changedSince?: number;
   } | null;
 };
 

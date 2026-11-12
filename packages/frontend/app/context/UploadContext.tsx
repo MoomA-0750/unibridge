@@ -59,6 +59,9 @@ export const UPLOAD_BUILD_TARGET_ORDER: readonly UploadBuildTarget[] = [
 ];
 
 /** 画面に出す名前。`Win64` のような内部名だけを見せない */
+/** backend（projects/mirror.ts）が写しを揃え終えたときの行の頭。文面を変えるときは両方を変える */
+const MIRROR_SYNCED_LINE = "[Mirror] 写しを揃えました";
+
 export const UPLOAD_BUILD_TARGET_LABEL: Record<UploadBuildTarget, string> = {
   Win64: "PC (Windows)",
   Android: "Quest (Android)",
@@ -135,6 +138,8 @@ type UploadContextValue = {
    * 何も始めていなければ空
    */
   steps: UploadStepGroup[];
+  /** 写しで上げていて、写しを揃え終えた（それより後の変更は今回のアップロードに入らない） */
+  mirrored: boolean;
   /** steps が下調べのものかアップロードのものか */
   stepsPhase: "prepare" | "execute" | null;
   /** 下調べ・アップロードを始めた時刻（経過時間を出すため。ページを更新しても引き継ぐ） */
@@ -952,6 +957,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         notice,
         error,
         steps,
+        mirrored: jobLines.some((l) => l.startsWith(MIRROR_SYNCED_LINE)),
         stepsPhase: phase,
         startedAt,
         prepare,

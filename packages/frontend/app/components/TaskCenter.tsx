@@ -306,6 +306,14 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
                     : `${t("tasks.active")} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`}
                 {j.importing !== null ? ` · ${t("tasks.importing", { count: j.importing })}` : ""}
               </span>
+              {j.upload?.snapshotAt ? (
+                <span className={styles.taskMeta}>
+                  {t("tasks.upload_snapshot", {
+                    time: new Date(j.upload.snapshotAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                  })}
+                  {(j.upload.changedSince ?? 0) > 0 ? ` · ${t("tasks.upload_changed_since", { count: j.upload.changedSince ?? 0 })}` : ""}
+                </span>
+              ) : null}
               {up?.detail ? (
                 <span className={styles.taskLog} title={up.detail}>{up.detail}</span>
               ) : (

@@ -42,7 +42,7 @@ import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from ".
 import { CodedError } from "../api-errors.js";
 import { queueFor, queueNameFor, setOnQueueCreated } from "./queue.js";
 import { activeProjectId, baseProjectOf, isMirrorKey, isValidProjectId, runInProject } from "../projects/scope.js";
-import { mirrorPathFor, syncMirror } from "../projects/mirror.js";
+import { mirrorPathFor, mirrorSyncSettled, syncMirror } from "../projects/mirror.js";
 import { syncEditorScripts } from "../projects/editor-scripts.js";
 import { saveDirtyScenesNow } from "../unity/daemon.js";
 import { poseArgs, type PreviewPose } from "./types.js";
@@ -332,6 +332,7 @@ function logSourceForJob(name: JobName): LogSource {
  */
 /** 写しで走らせるときの目印（画面の段階の一覧は今は照合しない） */
 const MIRROR_START_LINE = "[Upload] 元のプロジェクトの Unity を止めずに、写しで走らせます";
+const MIRROR_WAITED_LINE = "[Upload] アップロード用の写しを揃え終えるまで待ちました";
 const UPLOAD_THUMBNAIL_START_LINE = "[Upload] サムネイルを今の視点で撮ります";
 const UPLOAD_THUMBNAIL_DONE_LINE = "[Upload] サムネイルを撮りました";
 
@@ -522,8 +523,11 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
           if (needsScene || !fs.existsSync(path.join(mirrorPathFor(base), "Assets"))) {
             await onLog(MIRROR_START_LINE);
             await runInProject(base, () => saveDirtyScenesNow(onLog));
-            syncEditorScripts(await syncMirror(base, onLog));
+            syncEditorScripts(await syncMirror(base, onLog, { id: String(job.id), name }));
           }
+        } else if (scope && !isReadOnlyJob(job.data) && (await mirrorSyncSettled(scope))) {
+          // 写しを揃えている間は待たせた（揃えている最中に書き換えると、写しが半端になる）
+          await onLog(MIRROR_WAITED_LINE);
         }
         switch (name) {
           case "screenshot":

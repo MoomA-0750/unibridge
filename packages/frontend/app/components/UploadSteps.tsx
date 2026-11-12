@@ -31,6 +31,7 @@ export function UploadSteps({
   running,
   failed,
   startedAt,
+  mirrored = false,
 }: {
   groups: UploadStepGroup[];
   phase: "prepare" | "execute";
@@ -39,6 +40,8 @@ export function UploadSteps({
   /** 失敗で終わったか（進行中だった段階に×を付ける） */
   failed: boolean;
   startedAt: number | null;
+  /** 写しで上げている（揃えた後の変更は今回に入らないことを出す） */
+  mirrored?: boolean;
 }) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
@@ -56,6 +59,7 @@ export function UploadSteps({
           <span className={styles.muted}>{t("upload.steps.elapsed", { time: formatElapsed(now - startedAt) })}</span>
         ) : null}
       </div>
+      {mirrored && running ? <p className={styles.uploadStepsNote}>{t("upload.steps.mirror_note")}</p> : null}
       {groups.map((g) => (
         <div key={g.buildTarget ?? "prepare"}>
           {groups.length > 1 && g.buildTarget ? (

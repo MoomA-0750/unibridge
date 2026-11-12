@@ -6,6 +6,10 @@ import { listOperations } from "../operations.js";
 import { browserSession } from "../browser/session.js";
 import { listTasks } from "../tasks/registry.js";
 import { assistantActivity, runningSessionId } from "../assistant/claude.js";
+import { mirrorSnapshot } from "../projects/mirror.js";
+import { activeProjectId } from "../projects/scope.js";
+import { getCurrentProject } from "../projects/manager.js";
+import { listHistory } from "../history/store.js";
 
 // ---------------------------------------------------------------------------
 // GET /api/tasks — 裏で動いている仕事をまとめて返す（右上の Unity の状態から開く一覧）
@@ -80,6 +84,10 @@ async function uploadProgress(j: Job): Promise<{
   overwrite: boolean;
   avatarName: string | null;
   scene: string | null;
+  /** 写しを揃えた時刻（この時点の内容で上げている）。写しを使わない・まだ揃えていなければ null */
+  snapshotAt: number | null;
+  /** 揃えた後に、元のプロジェクトで操作履歴に載った変更の数（上げるものには入らない） */
+  changedSince: number;
 } | null> {
   const d = j.data as unknown as Record<string, unknown>;
   if (j.data.name !== "upload-execute" && j.data.name !== "upload-prepare") return null;
@@ -92,7 +100,20 @@ async function uploadProgress(j: Job): Promise<{
   }
   const info = (d.info ?? {}) as Record<string, unknown>;
   const targets = Array.isArray(d.buildTargets) ? (d.buildTargets as string[]) : typeof d.buildTarget === "string" ? [d.buildTarget as string] : [];
+  const snap = mirrorSnapshot(activeProjectId() ?? "");
+  const snapshotAt = snap && snap.jobId === String(j.id) ? snap.at : null;
+  let changedSince = 0;
+  const project = getCurrentProject();
+  if (snapshotAt && project) {
+    try {
+      changedSince = listHistory(project.id, project.path, 100).entries.filter((e) => Date.parse(e.at) > snapshotAt).length;
+    } catch {
+      // 数えられなければ 0
+    }
+  }
   return {
+    snapshotAt,
+    changedSince,
     lines,
     buildTargets: targets,
     thumbnail: d.captureThumbnail === true,
