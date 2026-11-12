@@ -113,6 +113,8 @@ export type ApiErrorCode =
   | "editor_window_input_required"
   | "editor_window_failed"
   | "animation_failed"
+  | "booth_failed"
+  | "booth_login_required"
   | "unity_in_modal"
   | "unity_busy"
   | "tool_adapter_not_found"
@@ -176,6 +178,10 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // Unity側にしか無く、こちらで型に落とすと文面を二重管理することになる
   editor_window_failed: "The editor window operation failed: {detail}",
   animation_failed: "Could not read the animation data: {detail}",
+  // BOOTH が答えない・形が違う。params.detail に状態と URL
+  booth_failed: "Could not read BOOTH: {detail}",
+  // 買った物はログインが要る。画面のブラウザで BOOTH にログインしてもらう
+  booth_login_required: "Log in to BOOTH in the Browser panel first.",
   unity_in_modal: "Unity is showing a dialog. Answer or close it first.",
   unity_busy: "Unity is in the middle of a task. Stop it after the task finishes.",
   // L4。レシピは**ユーザーが手で置くファイル**なので、無い・読めないは

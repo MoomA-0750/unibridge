@@ -6,6 +6,7 @@ import { logger } from "hono/logger";
 import { config } from "./config.js";
 import { reportLog } from "./logs/bus.js";
 import { browserRouter } from "./routes/browser.js";
+import { boothRouter } from "./routes/booth.js";
 import { migrateLegacyConfigLocations } from "./config-migration.js";
 import { jobsRouter } from "./routes/jobs.js";
 import { operationsRouter } from "./routes/operations.js";
@@ -113,6 +114,7 @@ app.route("/api/editor-windows", editorWindowsRouter);
 app.route("/api/tool-adapters", toolAdaptersRouter);
 app.route("/api/assistant", assistantRouter);
 app.route("/api/browser", browserRouter);
+app.route("/api/booth", boothRouter);
 
 // ---------------------------------------------------------------------------
 // 起動

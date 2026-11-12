@@ -44,6 +44,12 @@ async function keepImage(base64, mimeType = "image/jpeg") {
   }
 }
 
+/** 返答に貼る商品カードの塊（画面が名前・値段・絵を引いて並べる） */
+function boothCard(ids) {
+  if (!ids.length) return undefined;
+  return "```unibridge-booth\n" + JSON.stringify({ ids }) + "\n```";
+}
+
 async function api(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
@@ -948,6 +954,129 @@ const tools = [
       if (!res.ok) throw new Error(`screenshot -> ${res.status}`);
       const data = Buffer.from(await res.arrayBuffer()).toString("base64");
       return { __content: [{ type: "image", data, mimeType: "image/jpeg" }] };
+    },
+  },
+
+  // ---------------------------------------------------------------------------
+  // BOOTH（ページを丸ごと読ませずに、品ごとに要るところだけを一覧で返す。読むだけ）
+  // ---------------------------------------------------------------------------
+  {
+    name: "booth_search",
+    description:
+      "Search BOOTH (booth.pm) and get a compact list of items (id, name, price in yen, shop, category, wishes = number of likes). " +
+      "Much cheaper than reading search pages in the browser. query: search words (Japanese works best, e.g. 'ホットパンツ'). " +
+      "tags: BOOTH tags that must all match; avatar names are tags (e.g. ['シフォン'] for items made for Chiffon). " +
+      "category: one of 3Dキャラクター, 3D衣装, 3D装飾品, 3D小道具, 3Dテクスチャ, 3Dツール・システム, 3Dモーション・アニメーション, 3D環境・ワールド, 3Dモデル（その他）. " +
+      "sort: popular (default, relevance) | new | wish_lists (most liked) | price_asc | price_desc. 60 items per page. " +
+      "Show items to the user by pasting the returned card block in your reply.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+        category: { type: "string" },
+        minPrice: { type: "number" },
+        maxPrice: { type: "number" },
+        sort: { type: "string", enum: ["popular", "new", "wish_lists", "price_asc", "price_desc"] },
+        page: { type: "number" },
+        limit: { type: "number", description: "How many items to return (default 20, max 60)." },
+      },
+    },
+    run: async ({ query, tags, category, minPrice, maxPrice, sort, page, limit = 20 }) => {
+      const qs = new URLSearchParams();
+      if (query) qs.set("q", query);
+      if (tags?.length) qs.set("tags", tags.join(","));
+      if (category) qs.set("category", category);
+      if (minPrice != null) qs.set("minPrice", String(Math.round(minPrice)));
+      if (maxPrice != null) qs.set("maxPrice", String(Math.round(maxPrice)));
+      if (sort) qs.set("sort", sort);
+      if (page) qs.set("page", String(page));
+      const r = await api("GET", `/api/booth/search?${qs}`);
+      const items = r.items.slice(0, Math.min(60, Math.max(1, limit)));
+      return {
+        total: r.total,
+        page: r.page,
+        searchUrl: r.url,
+        items: items.map((i) => ({ id: i.id, name: i.name, price: i.price, shop: i.shop, category: i.category, wishes: i.wishes })),
+        card: boothCard(items.slice(0, 12).map((i) => i.id)),
+      };
+    },
+  },
+  {
+    name: "booth_item",
+    description:
+      "Details of one BOOTH item: description (supported avatars, contents, terms are usually written here), tags, variations and prices, likes. " +
+      "Use it to check compatibility before recommending an item.",
+    inputSchema: { type: "object", properties: { id: { type: "number" } }, required: ["id"] },
+    run: async ({ id }) => {
+      const it = await api("GET", `/api/booth/items/${id}`);
+      const { images, ...rest } = it;
+      return { ...rest, card: boothCard([id]) };
+    },
+  },
+  {
+    name: "booth_library",
+    description:
+      "Items the user has bought on BOOTH (uses the login of the unibridge browser), with their download files. " +
+      "query: filter by words in the item or file name (searches up to `pages` pages, default 5). gifts: list received gifts instead. " +
+      "If the user is not logged in, ask them to log in to BOOTH in the Browser panel.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" }, page: { type: "number" }, pages: { type: "number" }, gifts: { type: "boolean" } },
+    },
+    run: async ({ query, page = 1, pages, gifts = false }) => {
+      const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      const maxPages = Math.min(20, Math.max(1, pages ?? (words.length ? 5 : 1)));
+      const found = [];
+      let p = page;
+      let hasNext = false;
+      for (let n = 0; n < maxPages; n++, p++) {
+        const r = await api("GET", `/api/booth/library?page=${p}${gifts ? "&gifts=1" : ""}`);
+        for (const it of r.items) {
+          const hay = [it.name, it.shop, ...it.files.map((f) => f.name)].join(" ").toLowerCase();
+          if (words.every((w) => hay.includes(w))) found.push(it);
+        }
+        hasNext = r.hasNext;
+        if (!hasNext) break;
+      }
+      return {
+        items: found.map(({ thumbnail, ...rest }) => rest),
+        nextPage: hasNext ? p + 1 : null,
+        card: boothCard(found.filter((i) => i.id).slice(0, 12).map((i) => i.id)),
+        note: "Download a file with booth_download (its url), then import it with import_download.",
+      };
+    },
+  },
+  {
+    name: "booth_download",
+    description:
+      "Download a file of an item the user bought (a https://booth.pm/downloadables/… url from booth_library) into downloads, and wait until it finishes. " +
+      "Then use import_download to import it into the project.",
+    inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+    run: async ({ url }) => {
+      if (!/^https:\/\/booth\.pm\/downloadables\/\d+/.test(url)) throw new Error("Give a https://booth.pm/downloadables/… url from booth_library.");
+      // 落とし終えたものは id を持たないので、名前と始めた時刻で見分ける
+      const key = (d) => `${d.name}|${d.startedAt ?? ""}`;
+      const before = new Set(((await api("GET", "/api/browser/state")).downloads ?? []).map(key));
+      await api("POST", "/api/browser/navigate", { url });
+      const startedBy = Date.now() + 60_000;
+      const deadline = Date.now() + 30 * 60_000;
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = await api("GET", "/api/browser/state");
+        const mine = (st.downloads ?? []).filter((d) => !before.has(key(d)));
+        if (mine.length && mine.every((d) => d.state !== "inProgress")) {
+          return { downloads: mine.map((d) => ({ name: d.name, state: d.state })), note: "Find it with list_downloads and import it with import_download." };
+        }
+        if (!mine.length && Date.now() > startedBy) {
+          return {
+            started: false,
+            pageUrl: st.url,
+            note: "No download started. The user may need to log in to BOOTH in the Browser panel, or the link expired; get a fresh one with booth_library.",
+          };
+        }
+        if (Date.now() > deadline) throw new Error("download timed out");
+      }
     },
   },
 

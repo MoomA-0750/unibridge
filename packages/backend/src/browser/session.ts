@@ -413,6 +413,15 @@ class BrowserSession {
     if (loaded && !r.isDownload && !r.errorText) await loaded;
   }
 
+  /**
+   * このブラウザが持っている、指定の URL に送られる Cookie（BOOTH の買った物を、利用者のページを
+   * 動かさずに読むため）。値は backend の中でだけ使い、画面や Claude には返さない
+   */
+  async cookiesFor(urls: string[]): Promise<{ name: string; value: string }[]> {
+    const r = await this.page<{ cookies: { name: string; value: string }[] }>("Network.getCookies", { urls });
+    return r.cookies.map((c) => ({ name: c.name, value: c.value }));
+  }
+
   /** いまのページで式を評価して値を返す（Claude の道具が読む・押す場所を探すのに使う） */
   async evaluate<T>(expression: string): Promise<T> {
     const r = await this.page<{ result: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } }>(

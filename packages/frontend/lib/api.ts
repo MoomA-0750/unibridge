@@ -1269,6 +1269,9 @@ export function previewClips(body: {
   framing?: "face" | "body";
   width?: number;
   height?: number;
+  quality?: number;
+  /** 書かずにクリップの上から当てる値（値のカードで動かしている途中） */
+  overrides?: (ValueBinding & { value: number })[];
 }): Promise<{ avatar: string; items: { clip: string; ok: boolean; error?: string; image?: string }[] }> {
   return request("/api/preview/clips", { method: "POST", body: JSON.stringify(body) });
 }
@@ -2657,4 +2660,30 @@ export async function sendGameInput(body: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+// ---------------------------------------------------------------------------
+// BOOTH（Claude の返答の商品カード）
+// ---------------------------------------------------------------------------
+
+export type BoothCardItem = {
+  id: number;
+  name: string;
+  price: number;
+  shop: string;
+  category: string;
+  url: string;
+  thumbnail: string;
+  wishes?: number;
+  /** 買った物の一覧で見た品 */
+  owned?: boolean;
+};
+
+export function fetchBoothCards(ids: number[]): Promise<{ items: BoothCardItem[] }> {
+  return request(`/api/booth/cards?ids=${ids.join(",")}`, { cache: "no-store" });
+}
+
+/** BOOTH の絵は backend が取って控えたものを出す（外の画像を直接読み込まない） */
+export function boothImageUrl(u: string): string {
+  return `/api/booth/image?u=${encodeURIComponent(u)}`;
 }

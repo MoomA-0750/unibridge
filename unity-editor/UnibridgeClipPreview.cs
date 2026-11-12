@@ -12,6 +12,7 @@ using UnityEditor;
 // 呼び出し: RenderClipPreviews -out <出力の頭> -clipsFile <1行に1つ、.anim のパスか名前>
 //           [-avatarId <GlobalObjectId>] [-framing face|body] [-yaw .. -pitch .. -zoom ..]
 //           [-time <秒>] [-width 384 -height 384 -quality 85] [-scenePath ..]
+//           [-overridesFile <{"items":[{"path","type","property","value"}]}>]  クリップの上から当てる値
 //
 // ★シーンは変えない。クリップの曲線を読んで値を直接当て、撮ったら当てる前の値に戻す
 //   （戻さないまま次を当てると、前の表情のブレンドシェイプが残って混ざる）。
@@ -53,6 +54,12 @@ public static partial class UnibridgeTools
                 return;
             }
 
+            // 上乗せする値（値のカードのスライダーを動かしている間。書かずに当てて撮る）
+            BindingList overrides = null;
+            string overridesFile = GetArg("-overridesFile");
+            if (!string.IsNullOrEmpty(overridesFile) && File.Exists(overridesFile))
+                overrides = JsonUtility.FromJson<BindingList>(File.ReadAllText(overridesFile));
+
             EnsurePreviewCamera().aspect = (float)width / height;
             PreviewPose pose = ClipPreviewPose(avatar, GetArg("-framing") ?? "face");
 
@@ -75,12 +82,15 @@ public static partial class UnibridgeTools
                 int skipped = 0;
                 try
                 {
-                    if (!none)
+                    var touched = new HashSet<SkinnedMeshRenderer>();
+                    if (!none) skipped = ApplyClipValues(avatar, clip, Mathf.Min(time, clip.length), restore, touched);
+                    // 値のカードで動かしている途中の値（まだ書いていない）を、クリップの上から当てる
+                    if (overrides != null)
                     {
-                        var touched = new HashSet<SkinnedMeshRenderer>();
-                        skipped = ApplyClipValues(avatar, clip, Mathf.Min(time, clip.length), restore, touched);
-                        foreach (var smr in touched) BakeForPreview(smr, restore);
+                        foreach (BindingItem o in overrides.items)
+                            ApplyOneValue(avatar, o.path, ResolveBindingType(o.type, o.property), o.property, o.value, restore, touched);
                     }
+                    foreach (var smr in touched) BakeForPreview(smr, restore);
                     WritePreviewImage(RenderPreviewTexture(pose, width, height), outPath, quality);
                 }
                 finally
@@ -122,60 +132,70 @@ public static partial class UnibridgeTools
         {
             AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, b);
             if (curve == null) continue;
-            float v = curve.Evaluate(time);
-            Transform t = string.IsNullOrEmpty(b.path) ? root.transform : root.transform.Find(b.path);
-            if (t == null) { skipped++; continue; }
-            string prop = b.propertyName;
-
-            if (b.type == typeof(SkinnedMeshRenderer) && prop.StartsWith("blendShape."))
-            {
-                var smr = t.GetComponent<SkinnedMeshRenderer>();
-                int index = smr != null && smr.sharedMesh != null ? smr.sharedMesh.GetBlendShapeIndex(prop.Substring("blendShape.".Length)) : -1;
-                if (index < 0) { skipped++; continue; }
-                float before = smr.GetBlendShapeWeight(index);
-                restore.Add(() => smr.SetBlendShapeWeight(index, before));
-                smr.SetBlendShapeWeight(index, v);
-                touched.Add(smr);
-            }
-            else if (b.type == typeof(GameObject) && prop == "m_IsActive")
-            {
-                GameObject go = t.gameObject;
-                bool before = go.activeSelf;
-                restore.Add(() => go.SetActive(before));
-                go.SetActive(v > 0.5f);
-            }
-            else if (prop == "m_Enabled" && typeof(Behaviour).IsAssignableFrom(b.type) && t.GetComponent(b.type) is Behaviour beh)
-            {
-                bool before = beh.enabled;
-                restore.Add(() => beh.enabled = before);
-                beh.enabled = v > 0.5f;
-            }
-            else if (prop == "m_Enabled" && typeof(Renderer).IsAssignableFrom(b.type) && t.GetComponent(b.type) is Renderer ren)
-            {
-                bool before = ren.enabled;
-                restore.Add(() => ren.enabled = before);
-                ren.enabled = v > 0.5f;
-            }
-            else if (b.type == typeof(Transform) && (prop.StartsWith("m_LocalPosition.") || prop.StartsWith("m_LocalScale.")))
-            {
-                Transform tr = t;
-                bool pos = prop.StartsWith("m_LocalPosition.");
-                int axis = "xyz".IndexOf(prop[prop.Length - 1]);
-                if (axis < 0) { skipped++; continue; }
-                Vector3 before = pos ? tr.localPosition : tr.localScale;
-                restore.Add(() => { if (pos) tr.localPosition = before; else tr.localScale = before; });
-                Vector3 now = before;
-                now[axis] = v;
-                if (pos) tr.localPosition = now; else tr.localScale = now;
-            }
-            else
-            {
-                skipped++;
-            }
+            if (!ApplyOneValue(root, b.path, b.type, b.propertyName, curve.Evaluate(time), restore, touched)) skipped++;
         }
         // マテリアルの差し替えなど（物を指す曲線）は当てない
         skipped += AnimationUtility.GetObjectReferenceCurveBindings(clip).Length;
         return skipped;
+    }
+
+    /// <summary>
+    /// 値を1つ当てる（戻す手順を restore に積む）。当てられない種類・見つからない物は false。
+    /// クリップの曲線と、値のカードで動かしている途中の値（-overridesFile）の両方がここを通る
+    /// </summary>
+    private static bool ApplyOneValue(GameObject root, string path, Type type, string prop, float v, List<Action> restore, HashSet<SkinnedMeshRenderer> touched)
+    {
+        if (type == null) return false;
+        Transform t = string.IsNullOrEmpty(path) ? root.transform : root.transform.Find(path);
+        if (t == null) return false;
+
+        if (type == typeof(SkinnedMeshRenderer) && prop.StartsWith("blendShape."))
+        {
+            var smr = t.GetComponent<SkinnedMeshRenderer>();
+            int index = smr != null && smr.sharedMesh != null ? smr.sharedMesh.GetBlendShapeIndex(prop.Substring("blendShape.".Length)) : -1;
+            if (index < 0) return false;
+            float before = smr.GetBlendShapeWeight(index);
+            restore.Add(() => smr.SetBlendShapeWeight(index, before));
+            smr.SetBlendShapeWeight(index, v);
+            touched.Add(smr);
+            return true;
+        }
+        if (type == typeof(GameObject) && prop == "m_IsActive")
+        {
+            GameObject go = t.gameObject;
+            bool before = go.activeSelf;
+            restore.Add(() => go.SetActive(before));
+            go.SetActive(v > 0.5f);
+            return true;
+        }
+        if (prop == "m_Enabled" && typeof(Behaviour).IsAssignableFrom(type) && t.GetComponent(type) is Behaviour beh)
+        {
+            bool before = beh.enabled;
+            restore.Add(() => beh.enabled = before);
+            beh.enabled = v > 0.5f;
+            return true;
+        }
+        if (prop == "m_Enabled" && typeof(Renderer).IsAssignableFrom(type) && t.GetComponent(type) is Renderer ren)
+        {
+            bool before = ren.enabled;
+            restore.Add(() => ren.enabled = before);
+            ren.enabled = v > 0.5f;
+            return true;
+        }
+        if (type == typeof(Transform) && (prop.StartsWith("m_LocalPosition.") || prop.StartsWith("m_LocalScale.")))
+        {
+            Transform tr = t;
+            bool pos = prop.StartsWith("m_LocalPosition.");
+            int axis = "xyz".IndexOf(prop[prop.Length - 1]);
+            if (axis < 0) return false;
+            Vector3 before = pos ? tr.localPosition : tr.localScale;
+            restore.Add(() => { if (pos) tr.localPosition = before; else tr.localScale = before; });
+            Vector3 now = before;
+            now[axis] = v;
+            if (pos) tr.localPosition = now; else tr.localScale = now;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

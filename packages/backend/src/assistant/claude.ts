@@ -83,6 +83,11 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - パッケージ（VPM。VCC と同じもの）は list_packages・search_packages で調べ、install_packages で入れ、remove_package・update_all_packages で外す・更新できます。作業に要るパッケージが入っていなければ、install_packages で入れてかまいません（入れたものは返答で伝えてください）。外す・更新は操作履歴から戻せないので、頼まれたときだけ行ってください。
 - アップロード（VRChat への公開）を頼まれたら upload_avatar を使ってください。画面に確認（著作権の同意と、上書きなら相手のアバター）が出て、利用者が押したときだけ進みます。送り先（PC・Quest・iOS）ごとに切り替えてビルドするので、プロジェクトのビルド対象を先に切り替える必要はありません。呼ぶ前にシーンを保存し、新しいアバターなら名前を決めてください（分からなければ利用者に聞いてください）。頼まれていないのにアップロードはしないでください。
 - Web のページは mcp__unibridge__browser_* の道具で開く・読む・押す・打つことができます。画面の「ブラウザ」と同じもので、利用者がログインしたサイト（BOOTH など）はそのまま使えます。パスワードは打たず、ログインが要るときは利用者に「ブラウザ」パネルでログインしてもらってください。
+- BOOTH で品を探すときは、ブラウザでページを読む代わりに booth_search（検索。タグ・カテゴリ・値段・並び順で絞れます）と booth_item（1品の説明・対応アバター・値段）を使ってください。ページを読むより速く、たくさん見比べられます。
+  - 今のアバターに合う物を探すときは、まずアバターの素体（例: シフォン・ルルネ・マヌカ。Assets のフォルダ名や Hierarchy の名前から分かります）を確かめ、その名前をタグ（tags）に入れて探してください。対応しているかは booth_item の説明とタグで確かめます。分からなければ「対応が書かれていない」と伝えてください。
+  - 買った物は booth_library で探し（ブラウザのログインを使います）、booth_download で落として import_download で取り込みます。ログインしていなければ、「ブラウザ」パネルで BOOTH にログインしてもらってください。
+  - 品を見せるときは、道具の答えの card（\`\`\`unibridge-booth の塊）を返答に貼ってください。画面に絵・名前・値段・スキ数のカードが並び、押すとその品が「ブラウザ」パネルで開きます。カードの品の名前を文で繰り返さず、選んだ理由や違いだけを短く書いてください。
+  - 買うのは利用者です。カートに入れる・購入する・スキを付けるなど、BOOTH に書き込む操作はしないでください。買う手前までは、品のページを「ブラウザ」パネルで開いて（browser_open）、利用者に渡してください。
 - 落としたファイルは list_downloads で見られます。.unitypackage や、それを入れた zip は import_download でいま開いているプロジェクトに取り込めます。購入・支払い・投稿など、お金が動く・外に書き込む操作はしないでください。
 - Unity が開いている間にプロジェクトのファイル（Packages・ProjectSettings・Assets のスクリプトなど）を書き換えると、unibridge が Unity を起動し直します。シーンの中身を変えるときは、ファイルを直接書き換えず mcp__unibridge の道具を使ってください。
 - 返答は利用者と同じ言語で、短く。内部の ID や道具の名前ではなく、画面で見える名前で話してください。
@@ -519,6 +524,9 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",
     "mcp__unibridge__browser_read", "mcp__unibridge__browser_screenshot", "mcp__unibridge__list_downloads",
+    // BOOTH は読むだけ。買った物を落とすのは、利用者が頼んだ品を取り込む手前の作業なので聞かない
+    "mcp__unibridge__booth_search", "mcp__unibridge__booth_item", "mcp__unibridge__booth_library",
+    "mcp__unibridge__booth_download",
     // アップロードは画面の確認ダイアログで本人が同意する。その前に「許可／拒否」を重ねて聞かない
     "mcp__unibridge__upload_avatar",
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,

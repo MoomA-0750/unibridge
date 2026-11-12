@@ -169,6 +169,9 @@ previewRouter.post("/clips", async (c) => {
     time?: number;
     width?: number;
     height?: number;
+    quality?: number;
+    /** 値のカードで動かしている途中の値（書かずに、クリップの上から当てて撮る） */
+    overrides?: { path?: unknown; type?: unknown; property?: unknown; value?: unknown }[];
   } | null;
   const clips = Array.isArray(body?.clips) ? body!.clips.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
   if (!clips.length || clips.length > 32) return c.json({ error: "clips: 1 to 32 clip paths or names" }, 400);
@@ -179,11 +182,20 @@ previewRouter.post("/clips", async (c) => {
   fs.mkdirSync(config.screenshotDir, { recursive: true });
   fs.writeFileSync(clipsFile, clips.map((x) => x.replace(/[\r\n]/g, " ")).join("\n"), "utf-8");
   const args = ["-out", outPrefix, "-clipsFile", clipsFile, "-framing", body?.framing === "body" ? "body" : "face"];
-  const num = (k: "yaw" | "pitch" | "zoom" | "time" | "width" | "height") => {
+  const num = (k: "yaw" | "pitch" | "zoom" | "time" | "width" | "height" | "quality") => {
     const v = body?.[k];
     if (typeof v === "number" && Number.isFinite(v)) args.push(`-${k}`, String(v));
   };
-  (["yaw", "pitch", "zoom", "time", "width", "height"] as const).forEach(num);
+  (["yaw", "pitch", "zoom", "time", "width", "height", "quality"] as const).forEach(num);
+  const overrides = (Array.isArray(body?.overrides) ? body!.overrides : [])
+    .filter((o) => typeof o?.property === "string" && o.property !== "" && typeof o.value === "number" && Number.isFinite(o.value))
+    .slice(0, 200)
+    .map((o) => ({ path: typeof o.path === "string" ? o.path : "", type: typeof o.type === "string" ? o.type : "", property: o.property as string, value: o.value as number, remove: false }));
+  const overridesFile = overrides.length ? `${outPrefix}-overrides.json` : null;
+  if (overridesFile) {
+    fs.writeFileSync(overridesFile, JSON.stringify({ items: overrides }), "utf-8");
+    args.push("-overridesFile", overridesFile);
+  }
   if (body?.scenePath) args.push("-scenePath", body.scenePath);
   if (body?.avatarId) args.push("-avatarId", body.avatarId);
 
@@ -204,6 +216,7 @@ previewRouter.post("/clips", async (c) => {
     return c.json({ error: error ?? (e instanceof Error ? e.message : String(e)), logs: lines.slice(-10) }, 500);
   } finally {
     fs.rmSync(clipsFile, { force: true });
+    if (overridesFile) fs.rmSync(overridesFile, { force: true });
   }
   if (!result) return c.json({ error: error ?? "Unity did not return the pictures", logs: lines.slice(-10) }, 500);
   const r = result;

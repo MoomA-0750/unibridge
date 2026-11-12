@@ -25,6 +25,9 @@ import styles from "../ui.module.css";
 // ★値は書いた時点のものではなく、開いたときの今の値を読む（返答のあとに変わっていることがある）。
 // ★スライダーを離したら書く（動かしている間は書かない。1回が操作履歴の1件になる）。
 //   書いたら顔を撮り直して、カードの上に出す（Scene パネルを開いていなくても結果が見える）
+// ★動かしている間も、写真はその場で変える: 動かしている途中の値を書かずに当てて小さく撮る
+//   （preview/clips の overrides。シーンも .anim も変えない）。撮っている最中に動かした分は
+//   最後の値だけを覚えておき、撮り終えたら続けて撮る（頼みを溜めない）
 // ---------------------------------------------------------------------------
 
 export type ValuesCardSpec = {
@@ -69,6 +72,12 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   const [error, setError] = useState<unknown>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const specKey = JSON.stringify(spec);
+  /** 撮る元（表情の .anim が撮れなければ当てない顔）。shoot が決める */
+  const baseRef = useRef<string>("(none)");
+  /** 動かしている途中の値（その場の撮影が読む。state は描くため、こちらは最新を読むため） */
+  const draftsRef = useRef<Record<number, number>>({});
+  /** その場の撮影: 撮っている最中か・撮り終えたらもう一度撮るか・古い絵を捨てる番号 */
+  const live = useRef({ busy: false, again: false, gen: 0 });
 
   const load = useCallback(async () => {
     const s = JSON.parse(specKey) as ValuesCardSpec;
@@ -84,12 +93,17 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     const s = JSON.parse(specKey) as ValuesCardSpec;
     try {
       // 新しい表情（まだ無い .anim）は撮れないので、当てない顔を撮る
-      const res = await previewClips({ clips: [s.target === "clip" && s.clip ? s.clip : "(none)"], width: 256, height: 256 });
+      const gen = ++live.current.gen;
+      const first = s.target === "clip" && s.clip ? s.clip : "(none)";
+      const res = await previewClips({ clips: [first], width: 256, height: 256 });
       const it = res.items[0];
-      if (it?.ok && it.image) setImage(`data:image/jpeg;base64,${it.image}`);
-      else if (s.target === "clip") {
+      if (it?.ok && it.image) {
+        baseRef.current = first;
+        if (gen === live.current.gen) setImage(`data:image/jpeg;base64,${it.image}`);
+      } else if (s.target === "clip") {
+        baseRef.current = "(none)";
         const base = await previewClips({ clips: ["(none)"], width: 256, height: 256 });
-        if (base.items[0]?.ok && base.items[0].image) setImage(`data:image/jpeg;base64,${base.items[0].image}`);
+        if (gen === live.current.gen && base.items[0]?.ok && base.items[0].image) setImage(`data:image/jpeg;base64,${base.items[0].image}`);
       }
     } catch {
       // 撮れなくても値は直せる
@@ -104,16 +118,52 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     return () => window.clearTimeout(timer);
   }, [load, shoot]);
 
+  /** 動かしている途中の値で、書かずに撮る（撮っている最中なら、終わってから最新の値でもう一度） */
+  const shootLive = () => {
+    const l = live.current;
+    if (l.busy) {
+      l.again = true;
+      return;
+    }
+    l.busy = true;
+    l.again = false;
+    const gen = ++l.gen;
+    const overrides = Object.entries(draftsRef.current).map(([i, value]) => ({ ...spec.values[Number(i)], value }));
+    previewClips({ clips: [baseRef.current], width: 192, height: 192, quality: 70, overrides })
+      .then((res) => {
+        const it = res.items[0];
+        if (gen === live.current.gen && it?.ok && it.image) setImage(`data:image/jpeg;base64,${it.image}`);
+      })
+      .catch(() => {
+        // 撮れなくても値は直せる
+      })
+      .finally(() => {
+        live.current.busy = false;
+        if (live.current.again) shootLive();
+      });
+  };
+
+  /** 動かしている途中の値を置く（描く・その場で撮る） */
+  const setDraft = (index: number, value: number) => {
+    draftsRef.current = { ...draftsRef.current, [index]: value };
+    setDrafts(draftsRef.current);
+    shootLive();
+  };
+
+  /** 書き終えた・やめた値を、途中の値から外す */
+  const clearDraft = (index: number) => {
+    const next = { ...draftsRef.current };
+    delete next[index];
+    draftsRef.current = next;
+    setDrafts(next);
+  };
+
   /** 1つ書く。続けて動かしたときは順番に書く。値が変わっていなければ書かない（押して離しただけ） */
   const commit = (index: number, value: number, remove = false) => {
     const b = spec.values[index];
     const st = states?.[index];
     if (!remove && st?.exists && st.value === value) {
-      setDrafts((d) => {
-        const next = { ...d };
-        delete next[index];
-        return next;
-      });
+      clearDraft(index);
       return;
     }
     queue.current = queue.current.then(async () => {
@@ -133,11 +183,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
         notifyUnityContentChanged();
         bumpHistory();
         await load();
-        setDrafts((d) => {
-          const next = { ...d };
-          delete next[index];
-          return next;
-        });
+        clearDraft(index);
         await shoot();
       } catch (e) {
         setError(e);
@@ -200,7 +246,8 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
                         value={value}
                         disabled={!states}
                         aria-label={name}
-                        onChange={(e) => setDrafts((d) => ({ ...d, [i]: Number(e.target.value) }))}
+                        // 動かしている間は書かずに写真だけ変える
+                        onChange={(e) => setDraft(i, Number(e.target.value))}
                         // 離したら書く（指・マウス・キー操作のどれでも）
                         onPointerUp={(e) => commit(i, Number((e.target as HTMLInputElement).value))}
                         onKeyUp={(e) => commit(i, Number((e.target as HTMLInputElement).value))}
@@ -212,7 +259,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
                       value={missing && drafts[i] === undefined ? "" : Math.round(value * 100) / 100}
                       placeholder={missing ? t("values.unset") : undefined}
                       disabled={!states}
-                      onChange={(e) => setDrafts((d) => ({ ...d, [i]: Number(e.target.value) }))}
+                      onChange={(e) => setDraft(i, Number(e.target.value))}
                       onBlur={(e) => {
                         if (drafts[i] !== undefined && e.target.value !== "") commit(i, Number(e.target.value));
                       }}
