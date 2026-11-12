@@ -2674,6 +2674,8 @@ export type BoothCardItem = {
   category: string;
   url: string;
   thumbnail: string;
+  /** 品の絵（最大 8 枚）。マウスの位置で切り替えて見せる */
+  images: string[];
   wishes?: number;
   /** 買った物の一覧で見た品 */
   owned?: boolean;

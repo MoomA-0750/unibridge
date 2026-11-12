@@ -7595,13 +7595,48 @@
   outline-offset: 1px;
 }
 
-.boothCardImage {
+/* 絵を重ねて置き、見せる1枚だけを出す。指で横になぞって替えられるよう、横の動きはページに渡さない */
+.boothCardImageBox {
+  position: relative;
   display: block;
   width: 100%;
   aspect-ratio: 1;
-  object-fit: cover;
-  background: var(--background);
   margin-bottom: 4px;
+  background: var(--background);
+  touch-action: pan-y;
+}
+
+.boothCardImage {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 何枚目か（BOOTH の一覧と同じく下の細い帯） */
+.boothCardDots {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.boothCardDot,
+.boothCardDotOn {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.55);
+  box-shadow: 0 0 1px rgb(0 0 0 / 0.5);
+}
+
+.boothCardDotOn {
+  background: #fff;
 }
 
 .boothCardName {

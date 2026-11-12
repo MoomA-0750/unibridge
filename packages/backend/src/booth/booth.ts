@@ -47,6 +47,8 @@ export type BoothCard = {
   category: string;
   url: string;
   thumbnail: string;
+  /** 品の絵（一覧のカードにある分、最大 8 枚）。thumbnail は先頭と同じ */
+  images: string[];
   wishes?: number;
 };
 
@@ -75,6 +77,16 @@ function decode(s: string): string {
 
 function textOf(html: string): string {
   return decode(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * BOOTH の絵を 620px 四方の版にする。一覧の絵は 300px（/c/300x300_a2_g5/）、品の JSON の resized は
+ * 72px（/c/72x72_a2_g5/）で、カードに出すと荒かった（2026-11-12）。BOOTH が出している大きさは決まっていて、
+ * 620x620 は出る（620x620_a2_g5・480x480_a2_g5 は 403）。元の大きさの URL（/c/ が無い）にも付けられる
+ */
+export function bigImage(u: string): string {
+  const m = /^(https:\/\/booth\.pximg\.net\/)(?:c\/[^/]+\/)?(.*)$/.exec(u);
+  return m ? `${m[1]}c/620x620/${m[2]}` : u;
 }
 
 function attr(html: string, name: string): string | undefined {
@@ -160,7 +172,8 @@ export function parseSearch(html: string): { total: number | null; items: BoothC
       shopUrl: shopUrl ? decode(shopUrl[1]) : "",
       category: cat ? textOf(cat[1]) : "",
       url: `https://booth.pm/ja/items/${id}`,
-      thumbnail: attr(block, "data-original") ?? "",
+      thumbnail: "",
+      images: [...block.matchAll(/data-original="([^"]*)"/g)].map((x) => bigImage(decode(x[1]))).slice(0, 8),
     });
   }
   const total = /([\d,]+)\s*件/.exec(html);
@@ -184,7 +197,10 @@ export async function searchBooth(o: Parameters<typeof searchUrl>[0]): Promise<B
   const url = searchUrl(o);
   const { total, items } = parseSearch(await get(url));
   await addWishes(items);
-  for (const it of items) remember(it);
+  for (const it of items) {
+    it.thumbnail = it.images[0] ?? "";
+    remember(it);
+  }
   return { url, total, page: o.page ?? 1, items };
 }
 
@@ -196,7 +212,9 @@ const cards = new Map<number, BoothCard & { owned?: boolean }>();
 
 function remember(c: BoothCard & { owned?: boolean }) {
   const prev = cards.get(c.id);
-  cards.set(c.id, { ...prev, ...c, wishes: c.wishes ?? prev?.wishes, owned: c.owned ?? prev?.owned });
+  // 絵は多い方を残す（一覧のカードは 4 枚まで、品の JSON は全部ある）
+  const images = prev && prev.images.length > c.images.length ? prev.images : c.images;
+  cards.set(c.id, { ...prev, ...c, images, thumbnail: images[0] ?? c.thumbnail, wishes: c.wishes ?? prev?.wishes, owned: c.owned ?? prev?.owned });
   if (cards.size > 3000) cards.delete(cards.keys().next().value!);
 }
 
@@ -253,7 +271,8 @@ export async function getBoothItem(id: number): Promise<BoothItem> {
     shopUrl: d.shop?.url ?? "",
     category: d.category?.name ?? "",
     url: `https://booth.pm/ja/items/${d.id}`,
-    thumbnail: d.images?.[0]?.resized ?? d.images?.[0]?.original ?? "",
+    thumbnail: bigImage(d.images?.[0]?.original ?? ""),
+    images: (d.images ?? []).slice(0, 8).map((im: { original?: string }) => bigImage(im.original ?? "")).filter(Boolean),
     wishes: d.wish_lists_count ?? undefined,
   });
   return {
@@ -270,7 +289,7 @@ export async function getBoothItem(id: number): Promise<BoothItem> {
     publishedAt: d.published_at ?? "",
     // 説明は長いことがある（対応アバターの一覧・規約）。頭の方に要るものが多い
     description: String(d.description ?? "").slice(0, 4000),
-    images: (d.images ?? []).map((im: { resized?: string; original?: string }) => im.resized ?? im.original ?? "").filter(Boolean).slice(0, 6),
+    images: (d.images ?? []).map((im: { original?: string }) => bigImage(im.original ?? "")).filter(Boolean).slice(0, 6),
     variations: (d.variations ?? []).map((v: { name?: string; price?: number; type?: string; status?: string }) => ({
       name: v.name ?? "",
       price: v.price ?? 0,
@@ -384,7 +403,8 @@ export async function boothLibrary(o: { page?: number; gifts?: boolean }): Promi
         shopUrl: prev?.shopUrl ?? "",
         category: prev?.category ?? "",
         url: `https://booth.pm/ja/items/${it.id}`,
-        thumbnail: it.thumbnail || prev?.thumbnail || "",
+        thumbnail: prev?.thumbnail || bigImage(it.thumbnail),
+        images: prev?.images?.length ? prev.images : it.thumbnail ? [bigImage(it.thumbnail)] : [],
         owned: true,
       });
     }
