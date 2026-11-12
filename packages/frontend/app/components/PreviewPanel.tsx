@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { onPreviewControlsChanged } from "@/lib/events";
 import { DEFAULT_SCENE_VIEW, readSceneView, sceneViewFlags, useSceneView, writeSceneView, type SceneDrawMode, type SceneGizmoMode } from "@/lib/sceneView";
+import { streamStats } from "@/lib/stream-stats";
 import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
 import {
@@ -158,6 +159,8 @@ function sleepFor(ms: number, signal: AbortSignal): Promise<void> {
 type Stats = { fps: number; kbps: number };
 
 export function PreviewPanel() {
+  // この Scene の実測の名前（同じ画面に Scene を何枚出しても混ざらない）
+  const [meterId] = useState(() => Math.random().toString(36).slice(2, 7));
   const t = useT();
   const [error, setError] = useState<unknown>(null);
   // 既に撮影済みの画像があるかどうか（マウント時のmetaで判定）。
@@ -591,6 +594,9 @@ export function PreviewPanel() {
         const size = streamSize(vp?.clientWidth ?? 960, vp?.clientHeight ?? 540);
         // 動画で映せるなら動画で頼む（backend が動画にできなければ JPEG が来る）
         const sink = createVideoSink();
+        // 実測（描いた枚数・間隔・操作から表示まで。lib/stream-stats.ts）
+        const meter = streamStats(`scene-${meterId}`);
+        if (sink) sink.stats = meter;
         let lastSeq = 0;
         let lastDelay: number | null = null;
         let sentPose: PreviewPose | null | undefined = undefined;
@@ -614,7 +620,10 @@ export function PreviewPanel() {
           const pose = poseRef.current;
           const body: Parameters<typeof updatePreviewStream>[1] = { n: ++updateNo, ack: lastSeq };
           if (lastDelay !== null) body.delay = lastDelay;
-          if (pose !== sentPose) body.pose = pose;
+          if (pose !== sentPose) {
+            body.pose = pose;
+            meter.onPoseSent(body.n);
+          }
           if (`${s.width}x${s.height}` !== sentSize) {
             body.width = s.width;
             body.height = s.height;
@@ -699,6 +708,11 @@ export function PreviewPanel() {
             }
             lastSeq = frame.seq;
             lastDelay = frame.delay;
+            if (frame.url !== null) {
+              // JPEG は受け取ったら差し替えて描く
+              meter.onReceived(frame.seq, frame.poseN);
+              meter.onPresented(frame.seq);
+            }
             sendUpdate();
 
             // 構図を任せた（視点なし）ときだけ、Unityが決めた視点が載ってくる
@@ -735,7 +749,8 @@ export function PreviewPanel() {
             const elapsed = performance.now() - windowStart;
             if (elapsed >= 1000) {
               setStats({
-                fps: Math.round((frames * 1000) / elapsed),
+                // ★受け取った枚数ではなく、描いた枚数（受け取った数で出していて、見え方と合わなかった）
+                fps: meter.presentedFps(),
                 kbps: Math.round(bytes / 1024 / (elapsed / 1000)),
               });
               frames = 0;

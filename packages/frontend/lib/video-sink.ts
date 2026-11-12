@@ -18,13 +18,34 @@ export interface VideoSink {
   /** 映し方（backend のログに残し、どの端末がどちらで映しているかを見る） */
   readonly kind: "webcodecs" | "mse";
   configure(avcC: Uint8Array, width: number, height: number): void;
-  push(data: Uint8Array, key: boolean): void;
+  /** meta.seq は配信の通し番号、meta.capturedAt は backend が描き始めた時刻（ms、backend の時計） */
+  push(data: Uint8Array, key: boolean, meta?: FrameMeta): void;
+  /** 描いた1枚を記録する先（lib/stream-stats.ts） */
+  stats: StreamStats | null;
   /** 映せなくなった理由（デコーダの失敗など）。あれば JPEG に戻す */
   readonly error: Error | null;
   /** 映す大きさが変わったとき（ギズモの位置合わせに使う） */
   onResize: (() => void) | null;
   dispose(): void;
 }
+
+import type { StreamStats } from "./stream-stats";
+
+export type FrameMeta = { seq: number; capturedAt?: number };
+
+/**
+ * 描かれないまま止まった（届いているのに描かれない）。映し方が壊れたのではないので、
+ * JPEG に落とさずに繋ぎ直す（以前は止まったままで、ページを読み込み直すまで動かなかった）
+ */
+export class VideoStallError extends Error {
+  constructor() {
+    super("The video stopped updating");
+    this.name = "VideoStallError";
+  }
+}
+
+/** 届いているのに、この間描かれなければ止まったとみなす */
+const STALL_MS = 3000;
 
 /** 一度映せなかったら、そのページでは以後 JPEG で頼む（何度も失敗させない） */
 let broken = false;
@@ -56,7 +77,10 @@ class WebCodecsSink implements VideoSink {
   readonly kind = "webcodecs" as const;
   error: Error | null = null;
   onResize: (() => void) | null = null;
+  stats: StreamStats | null = null;
   private decoder: VideoDecoder;
+  private lastPushAt = 0;
+  private lastDrawAt = 0;
   private ctx = this.element.getContext("2d");
   private n = 0;
   /** まだ描いていない最新の1枚（新しいのが来たら、描かずに捨てる） */
@@ -99,6 +123,9 @@ class WebCodecsSink implements VideoSink {
       this.onResize?.();
     }
     this.ctx?.drawImage(frame, 0, 0);
+    // timestamp は通し番号から振っている（push）
+    this.stats?.onPresented(Math.round(frame.timestamp / 1000));
+    this.lastDrawAt = performance.now();
     frame.close();
   }
 
@@ -106,11 +133,17 @@ class WebCodecsSink implements VideoSink {
     this.decoder.configure({ codec: codecString(avcC), description: avcC, optimizeForLatency: true });
   }
 
-  push(data: Uint8Array, key: boolean): void {
+  push(data: Uint8Array, key: boolean, meta?: FrameMeta): void {
     if (this.decoder.state !== "configured") return;
-    this.decoder.decode(
-      new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: (this.n++ * 1e6) / 30, data }),
-    );
+    const now = performance.now();
+    if (this.lastDrawAt && this.lastPushAt && now - this.lastDrawAt > STALL_MS && now - this.lastPushAt < 500) {
+      this.error = new VideoStallError();
+    }
+    this.lastPushAt = now;
+    if (!this.lastDrawAt) this.lastDrawAt = now;
+    // timestamp に通し番号を入れる（描いたときに、どの1枚かを記録するため）
+    const seq = meta?.seq ?? ++this.n;
+    this.decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: seq * 1000, data }));
   }
 
   dispose(): void {
@@ -135,17 +168,33 @@ function mediaSourceClass(): MediaSourceCtor | null {
 }
 
 /**
- * 90kHz で 60fps。backend は 30fps（1枚ずつ頼むとき）か 60fps（つなぎっぱなしの線のとき）で流す。
- * 短く振っておけば、遅く届いても末尾で待つだけで遅れは溜まらない（速く振りすぎるより安全）
+ * 時刻は 90kHz。★以前は 1/60 秒ずつ固定で振っていた。届くのは描けた順（30fps 前後）なので、再生位置が
+ * すぐ末尾に追いつき、1枚ごとに「待つ → 再生」を繰り返していた（Firefox で止まり・カクつき・動かなく
+ * なる原因と見た）。今は backend が描き始めた時刻（capturedAt）の間隔で振り、届く揺れの分だけ遅れて
+ * 再生する（目標の遅れを保つように再生の速さを少しだけ変える）
  */
 const TIMESCALE = 90000;
 const FRAME_DURATION = 1500;
+/** 目標の遅れの下限・上限（秒） */
+const MIN_TARGET_LAG = 0.03;
+const MAX_TARGET_LAG = 0.25;
 
 class MseSink implements VideoSink {
   readonly element = document.createElement("video");
   readonly kind = "mse" as const;
   error: Error | null = null;
   onResize: (() => void) | null = null;
+  stats: StreamStats | null = null;
+  /** 1枚ごとの時刻（90kHz）と通し番号。描いた1枚を requestVideoFrameCallback の mediaTime から引く */
+  private times: { dts: number; seq: number }[] = [];
+  /** 最初の1枚の capturedAt（ここを時刻 0 にする） */
+  private baseCapturedAt: number | null = null;
+  private lastCapturedAt: number | null = null;
+  private lastReceivedAt: number | null = null;
+  /** 届く間隔と描いた間隔の差の揺れ（秒、指数平均） */
+  private jitter = 0.02;
+  private lastPushAt = 0;
+  private lastPresentAt = 0;
   private ms: MediaSource;
   private sb: SourceBuffer | null = null;
   private queue: Uint8Array[] = [];
@@ -166,6 +215,7 @@ class MseSink implements VideoSink {
     // ManagedMediaSource は、これが無いと再生させてもらえない
     (v as unknown as { disableRemotePlayback: boolean }).disableRemotePlayback = true;
     v.addEventListener("resize", () => this.onResize?.());
+    this.watchPresented();
     this.ms = new MS();
     this.url = URL.createObjectURL(this.ms);
     v.src = this.url;
@@ -198,11 +248,59 @@ class MseSink implements VideoSink {
     });
   }
 
-  push(data: Uint8Array, key: boolean): void {
-    const seg = mediaSegment(++this.seq, this.dts, data, key);
-    if (key) this.keyTimes.push(this.dts / TIMESCALE);
-    this.dts += FRAME_DURATION;
+  push(data: Uint8Array, key: boolean, meta?: FrameMeta): void {
+    const now = performance.now();
+    if (this.lastPresentAt && now - this.lastPresentAt > STALL_MS && now - this.lastPushAt < 500) {
+      this.error = new VideoStallError();
+    }
+    this.lastPushAt = now;
+    if (!this.lastPresentAt) this.lastPresentAt = now;
+    // 時刻: 描き始めた時刻の間隔で振る（無ければ 1/60 秒ずつ）。必ず前より進める
+    let dts = this.dts;
+    const cap = meta?.capturedAt;
+    if (typeof cap === "number") {
+      if (this.baseCapturedAt === null) this.baseCapturedAt = cap;
+      dts = Math.max(this.dts, Math.round((cap - this.baseCapturedAt) * (TIMESCALE / 1000)));
+      if (this.lastCapturedAt !== null && this.lastReceivedAt !== null) {
+        const d = Math.abs((now - this.lastReceivedAt) - (cap - this.lastCapturedAt)) / 1000;
+        this.jitter = this.jitter * 0.9 + d * 0.1;
+      }
+      this.lastCapturedAt = cap;
+      this.lastReceivedAt = now;
+    }
+    const duration = Math.max(1, dts - (this.times.at(-1)?.dts ?? dts - FRAME_DURATION));
+    const seg = mediaSegment(++this.seq, dts, data, key, duration);
+    if (key) this.keyTimes.push(dts / TIMESCALE);
+    this.times.push({ dts, seq: meta?.seq ?? this.seq });
+    if (this.times.length > 600) this.times.splice(0, this.times.length - 600);
+    this.dts = dts + 1;
     void this.opened.then(() => this.enqueue(seg));
+  }
+
+  /** 描いた1枚を記録する（requestVideoFrameCallback。無いブラウザでは記録しない） */
+  private watchPresented(): void {
+    const v = this.element as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number; expectedDisplayTime: number }) => void) => number;
+    };
+    if (typeof v.requestVideoFrameCallback !== "function") return;
+    const onFrame = (_now: number, meta: { mediaTime: number; expectedDisplayTime: number }) => {
+      this.lastPresentAt = performance.now();
+      const t = Math.round(meta.mediaTime * TIMESCALE);
+      // mediaTime 以下で一番近い1枚
+      let lo = 0;
+      let hi = this.times.length - 1;
+      let found = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (this.times[mid].dts <= t + 2) {
+          found = mid;
+          lo = mid + 1;
+        } else hi = mid - 1;
+      }
+      if (found >= 0) this.stats?.onPresented(this.times[found].seq, meta.expectedDisplayTime);
+      if (this.element.isConnected || this.sb) v.requestVideoFrameCallback!(onFrame);
+    };
+    v.requestVideoFrameCallback(onFrame);
   }
 
   dispose(): void {
@@ -246,15 +344,18 @@ class MseSink implements VideoSink {
     if (b.length === 0) return;
     const end = b.end(b.length - 1);
     const lag = end - v.currentTime;
+    // 目標の遅れ: 届く揺れの2倍＋20ms（30〜250ms）。これより遅れたら少し速く、進みすぎたら少し遅く
+    // 再生して、末尾で止まって待つことも、遅れが溜まることも避ける
+    const target = Math.min(MAX_TARGET_LAG, Math.max(MIN_TARGET_LAG, this.jitter * 2 + 0.02));
     // ★遅れるたびに currentTime を末尾へ動かしていた。動かすとブラウザは前のキーフレーム
     //   （600枚に1枚）から解き直し、その間に古い絵が出て、前の絵と今の絵が行き来して見える。
-    //   ふだんは再生を少し速めて追いつき、大きく遅れたとき（1秒超）だけ飛ぶ
+    //   ふだんは再生の速さで寄せ、大きく遅れたとき（1秒超）だけ飛ぶ
     if (lag > 1 || v.currentTime < b.start(b.length - 1)) {
-      v.currentTime = Math.max(b.start(b.length - 1), end - 0.01);
+      v.currentTime = Math.max(b.start(b.length - 1), end - target);
       v.playbackRate = 1;
     } else {
-      const rate = lag > 0.1 ? Math.min(2, 1 + lag * 2) : 1;
-      if (v.playbackRate !== rate) v.playbackRate = rate;
+      const rate = lag > target + 0.03 ? Math.min(1.5, 1 + (lag - target) * 3) : lag < target * 0.5 ? 0.9 : 1;
+      if (Math.abs(v.playbackRate - rate) > 0.02) v.playbackRate = rate;
     }
     if (v.paused) void v.play().catch(() => undefined);
   }
@@ -377,7 +478,7 @@ function initSegment(avcC: Uint8Array, width: number, height: number): Uint8Arra
   return out;
 }
 
-function mediaSegment(seq: number, dts: number, data: Uint8Array, key: boolean): Uint8Array {
+function mediaSegment(seq: number, dts: number, data: Uint8Array, key: boolean, duration = FRAME_DURATION): Uint8Array {
   const mfhd = box("mfhd", bytes([0, 4], [seq, 4]));
   // default-base-is-moof
   const tfhd = box("tfhd", bytes([0x020000, 4], [1, 4]));
@@ -386,7 +487,7 @@ function mediaSegment(seq: number, dts: number, data: Uint8Array, key: boolean):
   const flags = key ? 0x02000000 : 0x01010000;
   const trunSize = 8 + 4 + 4 + 4 + 4 + 4 + 4;
   const moofSize = 8 + mfhd.length + 8 + tfhd.length + tfdt.length + trunSize;
-  const trun = box("trun", bytes([0x000701, 4], [1, 4], [moofSize + 8, 4], [FRAME_DURATION, 4], [data.length, 4], [flags, 4]));
+  const trun = box("trun", bytes([0x000701, 4], [1, 4], [moofSize + 8, 4], [duration, 4], [data.length, 4], [flags, 4]));
   const moof = box("moof", mfhd, box("traf", tfhd, tfdt, trun));
   const mdat = box("mdat", data);
   const out = new Uint8Array(moof.length + mdat.length);

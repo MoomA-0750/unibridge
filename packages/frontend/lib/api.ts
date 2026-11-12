@@ -2,7 +2,7 @@ import { readFramedStream, readFramedStreamInWorker } from "./framed-stream";
 import { withProject } from "./project-scope";
 import { getAnimRecording } from "./animRecord";
 import { isTransientError, RETRY_DELAYS_MS, sleep, waitUntilVisible } from "./connection";
-import { markVideoBroken, type VideoSink } from "./video-sink";
+import { markVideoBroken, VideoStallError, type VideoSink } from "./video-sink";
 import type {
   CurrentProjectResponse,
   FileEntry,
@@ -533,6 +533,8 @@ export async function openPreviewStream(
   video: boolean;
   next: () => Promise<{
     seq: number;
+    /** どの視点の更新で描いた1枚か（操作から表示までを測る） */
+    poseN?: number;
     pose: PreviewPose | null;
     url: string | null;
     bytes: number;
@@ -592,8 +594,9 @@ export async function openPreviewStream(
           );
         }
         if (sink?.error) {
-          // 映せなかった。このページでは以後 JPEG で頼む（呼ぶ側が開き直す）
-          markVideoBroken();
+          // 映せなかった。このページでは以後 JPEG で頼む（呼ぶ側が開き直す）。描かれずに止まっただけなら
+          // 映し方は壊れていないので、動画のまま開き直す
+          if (!(sink.error instanceof VideoStallError)) markVideoBroken();
           throw new ApiError(0, sink.error.message, sink.error);
         }
         if (m.header.type !== "config") break;
@@ -602,8 +605,14 @@ export async function openPreviewStream(
       }
       const delay = typeof m.header.sentAt === "number" ? (m.receivedAt ?? Date.now()) - m.header.sentAt : null;
       if (m.header.codec === "h264" && sink) {
-        sink.push(m.body, m.header.key === true);
+        const seq = Number(m.header.seq);
+        sink.stats?.onReceived(seq, typeof m.header.poseN === "number" ? m.header.poseN : undefined);
+        sink.push(m.body, m.header.key === true, {
+          seq,
+          capturedAt: typeof m.header.capturedAt === "number" ? m.header.capturedAt : undefined,
+        });
         return {
+          poseN: typeof m.header.poseN === "number" ? m.header.poseN : undefined,
           seq: Number(m.header.seq),
           pose: (m.header.pose as PreviewPose | null) ?? null,
           url: null,
@@ -613,6 +622,7 @@ export async function openPreviewStream(
       }
       const blob = new Blob([m.body], { type: "image/jpeg" });
       return {
+        poseN: typeof m.header.poseN === "number" ? m.header.poseN : undefined,
         seq: Number(m.header.seq),
         pose: (m.header.pose as PreviewPose | null) ?? null,
         url: URL.createObjectURL(blob),
@@ -2427,8 +2437,9 @@ export async function openBrowserStream(
       for (;;) {
         if (!m) return null;
         if (sink?.error) {
-          // 映せなかった。このページでは以後 JPEG で頼む（呼ぶ側が開き直す）
-          markVideoBroken();
+          // 映せなかった。このページでは以後 JPEG で頼む（呼ぶ側が開き直す）。描かれずに止まっただけなら
+          // 映し方は壊れていないので、動画のまま開き直す
+          if (!(sink.error instanceof VideoStallError)) markVideoBroken();
           throw new ApiError(0, sink.error.message, sink.error);
         }
         if (m.header.type !== "config") break;
@@ -2436,7 +2447,14 @@ export async function openBrowserStream(
         m = await readMessage();
       }
       const video = m.header.codec === "h264" && sink !== null;
-      if (video) sink.push(m.body, m.header.key === true);
+      if (video) {
+        const seq = Number(m.header.seq);
+        sink.stats?.onReceived(seq, undefined);
+        sink.push(m.body, m.header.key === true, {
+          seq,
+          capturedAt: typeof m.header.capturedAt === "number" ? m.header.capturedAt : undefined,
+        });
+      }
       return {
         seq: Number(m.header.seq),
         width: Number(m.header.width),

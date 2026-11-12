@@ -411,6 +411,8 @@ type StreamSession = {
    * 順番が入れ替わって**古い視点で上書きしない**ために使う
    */
   lastUpdate: number;
+  /** 最後に視点を変えた更新の通し番号（1枚ごとに返し、画面が操作から表示までを測る） */
+  poseN: number;
   /** 視点などが変わったら進める。同じ絵の判定に使う */
   version: number;
   /** POST が来たら起こす */
@@ -616,6 +618,7 @@ previewRouter.get("/stream", async (c) => {
     framesRetryAt: 0,
     ack: 0,
     lastUpdate: 0,
+    poseN: 0,
     version: 0,
     wake: null,
   };
@@ -637,6 +640,8 @@ previewRouter.get("/stream", async (c) => {
   type RenderJob = {
     started: number;
     version: number;
+    /** 頼んだ時点の視点の更新番号 */
+    poseN: number;
     askedPose: Record<string, number> | null;
     codec: StreamSession["codec"];
     promise: Promise<RenderedFrame>;
@@ -651,6 +656,7 @@ previewRouter.get("/stream", async (c) => {
     const job: RenderJob = {
       started: Date.now(),
       version: session.version,
+      poseN: session.poseN,
       askedPose: session.pose,
       codec: session.codec,
       // 頼む中身（視点・大きさ）はこの時点の session で決まる（renderOnce は await の前に引数を組む）
@@ -799,7 +805,7 @@ previewRouter.get("/stream", async (c) => {
         }
         // 先に頼んであった1枚があればそれを使う（下の「次の1枚を先に頼む」）
         const job = ahead.shift() ?? startRender();
-        const { started, version, askedPose, codec } = job;
+        const { started, version, askedPose, codec, poseN } = job;
         let frame: RenderedFrame;
         try {
           frame = await awaitTopping(job.promise);
@@ -890,6 +896,10 @@ previewRouter.get("/stream", async (c) => {
               readbackMs: frame.readbackMs,
               // 届くまでの時間を受け手に測らせる（ack と一緒に返ってくる。rate-control.ts）
               sentAt: Date.now(),
+              // 描き始めた時刻（MSE はこの間隔で時刻を振る）と、どの視点の更新で描いたか（画面が操作から
+              // 表示までを測る）
+              capturedAt: started,
+              poseN,
             },
             body
           )
@@ -941,6 +951,7 @@ previewRouter.post("/stream/:sid", async (c) => {
     const next = body.pose === null ? null : readPose(body.pose);
     if (JSON.stringify(next) !== JSON.stringify(session.pose)) {
       session.pose = next;
+      if (typeof body.n === "number") session.poseN = body.n;
       changed = true;
     }
   }
