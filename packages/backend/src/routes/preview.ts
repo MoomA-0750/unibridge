@@ -955,6 +955,10 @@ previewRouter.get("/stream", async (c) => {
               // 表示までを測る）
               capturedAt: started,
               poseN,
+              // 送る速さを決めている状態（遅いときにどれで抑えられているかを見る）
+              ticking: ticking() ? 1 : 0,
+              clientFps: session.clientFps,
+              unacked: seq - session.ack,
             },
             body
           )

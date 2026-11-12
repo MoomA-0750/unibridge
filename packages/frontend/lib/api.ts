@@ -637,7 +637,7 @@ export async function openPreviewStream(
 /** 1枚の見出しにある backend の時刻と所要時間（実測の記録に残す） */
 function serverTimings(h: Record<string, unknown>): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const k of ["sentAt", "capturedAt", "renderMs", "unityMs", "jobMs", "encodeMs", "readbackMs"]) {
+  for (const k of ["sentAt", "capturedAt", "renderMs", "unityMs", "jobMs", "encodeMs", "readbackMs", "ticking", "clientFps", "unacked"]) {
     if (typeof h[k] === "number") out[k] = h[k] as number;
   }
   return out;
