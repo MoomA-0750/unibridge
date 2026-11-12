@@ -195,8 +195,8 @@ class MseSink implements VideoSink {
   stats: StreamStats | null = null;
   /** 1枚ごとの時刻（90kHz）と通し番号。描いた1枚を requestVideoFrameCallback の mediaTime から引く */
   private times: { dts: number; seq: number }[] = [];
-  /** 最初の1枚の capturedAt（ここを時刻 0 にする） */
-  private baseCapturedAt: number | null = null;
+  /** 描き始めた時刻の間隔の平均（ms）。1枚の長さにする */
+  private interval = 33;
   private lastCapturedAt: number | null = null;
   private lastReceivedAt: number | null = null;
   /** 届く間隔と描いた間隔の差の揺れ（秒、指数平均） */
@@ -263,31 +263,31 @@ class MseSink implements VideoSink {
     }
     this.lastPushAt = now;
     if (!this.lastPresentAt) this.lastPresentAt = now;
-    // 時刻: 描き始めた時刻の間隔で振る（無ければ 1/60 秒ずつ）。必ず前より進める
-    let dts = this.dts;
+    // 時刻: 前の1枚の終わりに続けて振り、1枚の長さは描き始めた時刻の間隔の平均にする。
+    // ★描き始めた時刻をそのまま使うと、止まっていた分の隙間で再生が止まり、前の1枚との間隔を長さに
+    //   すると次の1枚と時刻が重なって、ブラウザが重なった1枚とそれに頼る後ろの絵を捨てた（溜まる分が
+    //   0.1 秒から増えず、描かれなかった。2026-11-13 の実測）。続けて振れば重ならず、隙間もできない
     const cap = meta?.capturedAt;
     if (typeof cap === "number") {
-      if (this.baseCapturedAt === null) this.baseCapturedAt = cap;
-      // ★絵が変わらない間は backend が送らないので、動かし始めると描き始めた時刻が数秒飛ぶ。そのまま
-      //   時刻に使うと再生の時刻に隙間ができ、そこで再生が止まった。止まっていた分は1枚分だけ進める
-      if (this.lastCapturedAt !== null && cap - this.lastCapturedAt > GAP_MS) {
-        this.baseCapturedAt += cap - this.lastCapturedAt - FRAME_DURATION / (TIMESCALE / 1000);
-        this.lastReceivedAt = null;
-      }
-      dts = Math.max(this.dts, Math.round((cap - this.baseCapturedAt) * (TIMESCALE / 1000)));
-      if (this.lastCapturedAt !== null && this.lastReceivedAt !== null) {
-        const d = Math.abs((now - this.lastReceivedAt) - (cap - this.lastCapturedAt)) / 1000;
-        this.jitter = this.jitter * 0.9 + d * 0.1;
+      if (this.lastCapturedAt !== null) {
+        const gap = cap - this.lastCapturedAt;
+        // 止まっていた間（絵が変わらず送られなかった）の間隔は平均に入れない
+        if (gap > 0 && gap < GAP_MS) this.interval = this.interval * 0.8 + gap * 0.2;
+        if (this.lastReceivedAt !== null && gap < GAP_MS) {
+          const d = Math.abs((now - this.lastReceivedAt) - gap) / 1000;
+          this.jitter = this.jitter * 0.9 + d * 0.1;
+        }
       }
       this.lastCapturedAt = cap;
       this.lastReceivedAt = now;
     }
-    const duration = Math.max(1, dts - (this.times.at(-1)?.dts ?? dts - FRAME_DURATION));
+    const duration = Math.round(Math.min(100, Math.max(8, this.interval)) * (TIMESCALE / 1000));
+    const dts = this.dts;
     const seg = mediaSegment(++this.seq, dts, data, key, duration);
     if (key) this.keyTimes.push(dts / TIMESCALE);
     this.times.push({ dts, seq: meta?.seq ?? this.seq });
     if (this.times.length > 600) this.times.splice(0, this.times.length - 600);
-    this.dts = dts + 1;
+    this.dts = dts + duration;
     void this.opened.then(() => this.enqueue(seg));
   }
 
