@@ -21,6 +21,8 @@ export type StreamedFrame = {
   renderMs: number;
   /** 頼んでから画素が読めるまで（GPU の遅れを含む） */
   readbackMs: number;
+  /** Unity が頼みを受け取ってから描き始めるまで（メインスレッドの tick 待ち） */
+  queueMs: number;
 };
 
 type Waiter = { id: number; resolve: (f: StreamedFrame) => void; reject: (e: Error) => void };
@@ -149,6 +151,7 @@ export class UnityFrameStream {
         format: header.format === "rgb24" ? "rgb24" : "rgba",
         renderMs: Number(header.renderMs) || 0,
         readbackMs: Number(header.readbackMs) || 0,
+        queueMs: Number(header.queueMs) || 0,
       });
     }
   }

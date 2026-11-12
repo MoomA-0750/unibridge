@@ -440,7 +440,12 @@ const streamSessions = new Map<string, StreamSession>();
  * （スライダーを引いている間の値の送りなど）に呼ぶ。止まっている間は最大 0.4 秒眠っているため
  */
 export function wakePreviewStreams(): void {
-  for (const session of streamSessions.values()) session.wake?.();
+  for (const session of streamSessions.values()) {
+    // 絵が変わる（刻みで頼む対象にする。preview の stream の ticking）
+    session.version += 1;
+    session.changedAt = performance.now();
+    session.wake?.();
+  }
 }
 
 /**
@@ -513,6 +518,8 @@ type RenderedFrame = {
   pushed: boolean;
   /** 線のとき、Unity が描き始めてから GPU から読めるまで */
   readbackMs?: number;
+  /** 線のとき、Unity が頼みを受け取ってから描き始めるまで */
+  queueMs?: number;
 };
 
 /** 線を使えるなら返す（張っていなければ張る）。使えなければ null */
@@ -563,6 +570,7 @@ async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
           format: f.format,
           pushed: true,
           readbackMs: Math.round(f.readbackMs),
+          queueMs: Math.round(f.queueMs),
         };
       } catch {
         // 線が切れた・Unity が描けなかった（Game のカメラが無いなど）。この1枚は `/run` で頼み、
@@ -713,8 +721,10 @@ previewRouter.get("/stream", async (c) => {
       gridAt = 0;
       return;
     }
-    // 視点などが変わっていない刻みは飛ばす（同じ絵を描かない）。値の送りなどで絵が動いている間は描く
-    const fresh = moving || session.version !== askedVersion;
+    // 視点などが変わっていない刻みは飛ばす（同じ絵を描かない。同じ視点の1枚を重ねると、画面はそれを
+    // 捨てるので「描けていない」と数えて送る速さを下げていた）。値の送りは version を進める
+    // （wakePreviewStreams）。Game は視点と関わりなく動くので、動いている間は毎回描く
+    const fresh = session.version !== askedVersion || (session.game && moving);
     if (fresh && ahead.length < AHEAD_PUSH && seq + 1 + ahead.length - session.ack < ACK_WINDOW) {
       ahead.push(startRender());
       onTicked?.();
@@ -949,6 +959,7 @@ previewRouter.get("/stream", async (c) => {
               jobMs: frame.jobMs,
               encodeMs,
               readbackMs: frame.readbackMs,
+              queueMs: frame.queueMs,
               // 届くまでの時間を受け手に測らせる（ack と一緒に返ってくる。rate-control.ts）
               sentAt: Date.now(),
               // 描き始めた時刻（MSE はこの間隔で時刻を振る）と、どの視点の更新で描いたか（画面が操作から

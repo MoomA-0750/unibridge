@@ -31,6 +31,8 @@ public static partial class UnibridgeTools
     {
         public int id;
         public string[] args;
+        /// <summary>受け取った時刻（描き始めまでの待ちを測る）</summary>
+        [NonSerialized] public long receivedTicks;
     }
 
     private class FrameStreamConn
@@ -48,6 +50,7 @@ public static partial class UnibridgeTools
         public int height;
         public AsyncGPUReadbackRequest request;
         public double renderMs;
+        public double queueMs;
         public long startedTicks;
     }
 
@@ -109,6 +112,7 @@ public static partial class UnibridgeTools
                     continue;
                 }
                 if (want == null) continue;
+                want.receivedTicks = DateTime.UtcNow.Ticks;
                 lock (conn.wants) conn.wants.Enqueue(want);
             }
         }
@@ -133,6 +137,9 @@ public static partial class UnibridgeTools
     /// 待つと、GPU から読めるまでが 21〜32ms に揺れ、間が空いて見えた（2026-11-03、tofu）
     /// </summary>
     private const int ReadbackSpinMs = 4;
+
+    /// <summary>描いたらその場で読み終わるまで待つ（RenderFrameForStream）</summary>
+    private const bool WaitReadbackInline = true;
 
     private static void PumpFrameStreams()
     {
@@ -166,7 +173,7 @@ public static partial class UnibridgeTools
             }
             byte[] pixels = p.request.GetData<byte>().ToArray();
             double readbackMs = (DateTime.UtcNow.Ticks - p.startedTicks) / (double)TimeSpan.TicksPerMillisecond;
-            SendFrame(p.conn, p.id, p.width, p.height, "rgba", pixels, p.renderMs, readbackMs);
+            SendFrame(p.conn, p.id, p.width, p.height, "rgba", pixels, p.renderMs, readbackMs, p.queueMs);
         }
         return any;
     }
@@ -198,6 +205,7 @@ public static partial class UnibridgeTools
     private static void RenderFrameForStream(FrameStreamConn conn, FrameWant want)
     {
         long started = DateTime.UtcNow.Ticks;
+        double queueMs = want.receivedTicks > 0 ? (started - want.receivedTicks) / (double)TimeSpan.TicksPerMillisecond : 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         // GetArg・TryLoadScene などは常駐の引数（requestArgs）を読む
         string[] saved = requestArgs;
@@ -237,6 +245,10 @@ public static partial class UnibridgeTools
             }
             // 頼んだ時点の中身を読む（この後で描き先を使い回しても、前の1枚は壊れない）
             AsyncGPUReadbackRequest request = AsyncGPUReadback.Request(rt, 0, TextureFormat.RGBA32);
+            // ★読み終わるのを次の tick まで持ち越すと、読めるまでが 12〜40ms に揺れた（tick の間隔と、
+            //   Unity が読み出しを片付ける時機次第）。描くのは小さい1枚で GPU は数 ms で終わるので、
+            //   ここで待ち切る（2026-11-13、cramgent からの実測で揺れの元がここだった）
+            if (WaitReadbackInline) request.WaitForCompletion();
             pendingReadbacks.Add(new PendingReadback
             {
                 conn = conn,
@@ -245,6 +257,7 @@ public static partial class UnibridgeTools
                 height = height,
                 request = request,
                 renderMs = sw.Elapsed.TotalMilliseconds,
+                queueMs = queueMs,
                 startedTicks = started,
             });
         }
@@ -259,12 +272,13 @@ public static partial class UnibridgeTools
     }
 
     private static void SendFrame(FrameStreamConn conn, int id, int width, int height, string format, byte[] pixels,
-                                  double renderMs, double readbackMs)
+                                  double renderMs, double readbackMs, double queueMs = 0)
     {
         string json =
             $"{{\"id\":{id},\"ok\":true,\"width\":{width},\"height\":{height},\"format\":\"{format}\"," +
             $"\"renderMs\":{renderMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}," +
-            $"\"readbackMs\":{readbackMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}}}";
+            $"\"readbackMs\":{readbackMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}," +
+            $"\"queueMs\":{queueMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}}}";
         Enqueue(conn, json, pixels);
     }
 
