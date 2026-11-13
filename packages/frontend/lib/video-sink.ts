@@ -92,14 +92,20 @@ export function createVideoSink(): VideoSink | null {
  *     決まるので、これに一定の遅れで揃えると、backend の刻みや届く揺れに関わらず動きが等速に見える
  *   - それ以外（ブラウザ・値の送りなど）: backend が描き始めた時刻（capturedAt。backend の時計なので、
  *     直近で一番早く届いた1枚との差で揃える）
- * 一定の遅れは、届くまでの直近4秒の97%＋少しの余裕。少しずつしか変えない（下の PLAYOUT_UP…）。
+ * 一定の遅れは、届くまでの直近4秒の90%（PLAYOUT_QUANTILE）＋少しの余裕。少しずつしか変えない（下の PLAYOUT_UP…）。
  * 間に合わなかった1枚はすぐ描く
  */
 const PLAYOUT_WINDOW_MS = 4000;
 /** 揺れに足す余裕（ms） */
 const PLAYOUT_MARGIN_MS = 3;
 /** 揃えるために足す遅れの上限（ms）。これより揺れるなら、揃えるより速さを取る */
-const PLAYOUT_MAX_MS = 80;
+const PLAYOUT_MAX_MS = 60;
+/**
+ * 何割の絵が間に合うように遅れを決めるか。★97% にすると、Unity の1枚がたまに 100ms を超える
+ *   （GPU・メインスレッドの混み）のに合わせて遅れが伸び、操作から表示まで 130〜150ms になった。
+ *   間に合わない1割はすぐ描く（その1枚だけ動きが揺れる）
+ */
+const PLAYOUT_QUANTILE = 0.9;
 /**
  * 遅れを変える速さ。★足りないときにすぐ足し・余ったら 1/4 ずつ縮めていたら、遅れがのこぎりの歯のように
  *   上下し、上がるたびに絵が止まり、下がるたびに先へ飛んだ（揺れの中央値 16ms）。1枚ごとに足すのは
@@ -127,8 +133,8 @@ class PlayoutClock {
     while (this.samples.length && now - this.samples[0].at > PLAYOUT_WINDOW_MS) this.samples.shift();
     const ds = this.samples.map((x) => x.d).sort((a, b) => a - b);
     const base = ds[0];
-    const p97 = ds[Math.min(ds.length - 1, Math.floor(ds.length * 0.97))];
-    const want = base + Math.min(PLAYOUT_MAX_MS, p97 - base) + PLAYOUT_MARGIN_MS;
+    const pq = ds[Math.min(ds.length - 1, Math.floor(ds.length * PLAYOUT_QUANTILE))];
+    const want = base + Math.min(PLAYOUT_MAX_MS, pq - base) + PLAYOUT_MARGIN_MS;
     if (this.delay === null) {
       this.delay = want;
     } else if (want > this.delay) {
@@ -212,7 +218,7 @@ class WebCodecsSink implements VideoSink {
         this.lastDue = due;
         this.waiting.push({ frame, due });
         // 端末のデコーダは手元に置ける1枚の数が限られる（使い切ると次をデコードしない）。古いものから捨てる
-        while (this.waiting.length > 6) this.waiting.shift()!.frame.close();
+        while (this.waiting.length > 8) this.waiting.shift()!.frame.close();
         this.schedule();
       },
       error: (e) => {
