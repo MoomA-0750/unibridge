@@ -78,8 +78,8 @@ export function XCards({ spec }: { spec: XCardsSpec }) {
           />
           <span className={styles.xCardText}>{it.text.replace(/https?:\/\/\S+/g, "").trim()}</span>
           <span className={styles.boothCardMeta}>
-            <span className={styles.boothCardShop}>@{it.author}</span>
-            <span className={styles.muted}>♥ {it.likes.toLocaleString()}</span>
+            <span className={styles.xCardAuthor}>@{it.author}</span>
+            <span className={styles.xCardLikes}>♥ {it.likes.toLocaleString()}</span>
           </span>
         </a>
       ))}
