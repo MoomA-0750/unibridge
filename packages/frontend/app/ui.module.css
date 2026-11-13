@@ -3383,6 +3383,27 @@
   opacity: 0.9;
 }
 
+/* 返答中に動いている仕事（アップロード・取り込みなどの進み具合）。「Unity と裏の仕事」と同じ行 */
+.assistantTasks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.assistantTasks .taskList {
+  margin: 0;
+  padding: 0;
+}
+
+.assistantTasksHeading {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .assistantReply {
   align-self: stretch;
   min-width: 0;

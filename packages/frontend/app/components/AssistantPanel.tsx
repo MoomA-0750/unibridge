@@ -9,6 +9,8 @@ import {
   decideAssistantPermission,
   deleteAssistantSession,
   fetchAssistantSession,
+  fetchBackgroundTasks,
+  type BackgroundTasks,
   fetchAssistantSessions,
   sendAssistantMessage,
   type AssistantMode,
@@ -25,6 +27,7 @@ import { toolKey, toolDetail } from "@/lib/assistant-tools";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
+import { RunningTaskItems, hasRunningTaskItems } from "./TaskCenter";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 
@@ -569,6 +572,7 @@ export function AssistantPanel() {
             <span className={styles.assistantQueuedNote}>{t("assistant.queued")}</span>
           </div>
         ))}
+        {running && <ChatTaskProgress />}
         {running && <p className={styles.muted}>{t("assistant.thinking")}</p>}
       </div>
       </div>
@@ -638,6 +642,51 @@ export function AssistantPanel() {
         {/* 初めての人向けの説明。会話が始まったら出さない（スマホでは会話の場所が狭くなる） */}
         {messages?.length === 0 && <p className={styles.previewHint}>{t("assistant.note")}</p>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 返答中に動いている仕事（アップロードの段階と全体の割合・取り込みの件数・ダウンロード・展開・パッケージなど）。
+ * ★アップロードや取り込みの間、チャットには「アップロード中」の道具の行しか出ず、どこまで進んだかは
+ *   右上の「Unity と裏の仕事」を開かないと見えなかった（2026-11-13、本人の頼み）。同じ行をここにも出す
+ */
+function ChatTaskProgress() {
+  const t = useT();
+  const [data, setData] = useState<BackgroundTasks | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const d = await fetchBackgroundTasks();
+          if (alive) {
+            const at = Date.now();
+            // すぐ終わる仕事（値の書き換え 0.2 秒など）は出さない（出たり消えたりする）
+            setData({ ...d, jobs: d.jobs.filter((j) => at - (j.startedAt ?? j.queuedAt) >= 1500) });
+            setNow(at);
+          }
+        } catch {
+          // 読めなくても返答は続く
+        }
+      }
+      if (alive) timer = window.setTimeout(() => void tick(), 1500);
+    };
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!hasRunningTaskItems(data)) return null;
+  return (
+    <div className={styles.assistantTasks} aria-live="polite">
+      <span className={styles.assistantTasksHeading}>{t("assistant.tasks_running")}</span>
+      <ul className={styles.taskList}>
+        <RunningTaskItems data={data} now={now} />
+      </ul>
     </div>
   );
 }

@@ -444,6 +444,7 @@ export const ja = {
   "assistant.new": "新しい会話",
   "assistant.thinking": "Claude が作業しています…",
   "assistant.cancelled": "止めました。",
+  "assistant.tasks_running": "Unity などで進めている作業",
   "assistant.interrupted": "unibridge の再起動で途中で止まりました。続きを頼みます。",
   "assistant.failed": "Claude が最後までできませんでした: {detail}",
   "assistant.note": "Claude は Claude Code と同じように、このプロジェクトを読んだり変えたりします。シーンの変更は History に残ります。アップロードを頼むと確認の窓が出て、押したときだけ上がります。返答中も続けて送れます。",

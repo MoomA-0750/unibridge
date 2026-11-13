@@ -111,9 +111,6 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
 
   // --- 裏の仕事 ---------------------------------------------------------------
   const visibleJobs = (data?.jobs ?? []).filter((j) => !j.quiet);
-  // 順番待ちの仕事が、何の終わりを待っているか（Unity の仕事は1つずつ）
-  const activeJob = (data?.jobs ?? []).find((j) => j.state === "active");
-  const waitingFor = activeJob ? `${jobLabel(activeJob)}${activeJob.detail ? ` (${activeJob.detail})` : ""}` : null;
   const quietJobs = (data?.jobs ?? []).filter((j) => j.quiet);
   const downloads = (data?.downloads ?? []).filter((d) => d.state === "inProgress");
   const runningTasks = (data?.tasks ?? []).filter((x) => x.state === "running");
@@ -235,102 +232,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
         {data === null && !error && <p className={styles.muted}>{t("common.loading")}</p>}
         {nothing && <p className={styles.muted}>{t("tasks.none")}</p>}
         <ul className={styles.taskList}>
-          {downloads.map((d) => (
-            <li key={`dl-${d.id ?? d.name}`} className={styles.taskRow}>
-              <div className={styles.taskRowHead}>
-                <span className={styles.taskKind}>{t("tasks.download")}</span>
-                <span className={styles.taskName} title={d.name}>{d.name}</span>
-                {d.id && (
-                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act(`dl-${d.id}`, () => cancelBrowserDownload(d.id!))}>
-                    {t("tasks.cancel")}
-                  </button>
-                )}
-              </div>
-              <Progress value={d.totalBytes > 0 ? d.receivedBytes / d.totalBytes : null} />
-              <span className={styles.taskMeta}>
-                {d.totalBytes > 0 ? `${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}` : formatBytes(d.receivedBytes)}
-                {d.startedAt ? ` · ${elapsed(d.startedAt, now)}` : ""}
-              </span>
-            </li>
-          ))}
-          {runningTasks.map((x) => (
-            <li key={x.id} className={styles.taskRow}>
-              <div className={styles.taskRowHead}>
-                <span className={styles.taskKind}>{t("tasks.extract")}</span>
-                <span className={styles.taskName} title={x.label}>{x.label}</span>
-              </div>
-              <Progress value={x.progress} />
-              <span className={styles.taskMeta}>
-                {x.total ? t("tasks.items", { done: x.done ?? 0, total: x.total }) : ""} · {elapsed(x.startedAt, now)}
-              </span>
-            </li>
-          ))}
-          {visibleJobs.map((j) => {
-            const up = j.state === "active" ? uploadView(j) : null;
-            // アップロードの概要: 何を・どこへ・新規か上書きか
-            const upSummary = j.upload
-              ? [
-                  j.upload.avatarName,
-                  j.upload.buildTargets
-                    .map((x) => UPLOAD_BUILD_TARGET_LABEL[x as UploadBuildTarget] ?? x)
-                    .join(" + ") || null,
-                  j.name === "upload-execute" ? t(j.upload.overwrite ? "tasks.upload_overwrite" : "tasks.upload_new") : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : null;
-            return (
-            <li key={j.id} className={styles.taskRow}>
-              <div className={styles.taskRowHead}>
-                <span className={styles.taskKind}>{jobLabel(j)}</span>
-                <span className={styles.taskName} title={j.detail ?? undefined}>{j.detail ?? ""}</span>
-                {j.state === "waiting" && (
-                  <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act(`job-${j.id}`, () => cancelWaitingJob(j.id))}>
-                    {t("tasks.cancel")}
-                  </button>
-                )}
-              </div>
-              {upSummary && <span className={styles.taskMeta}>{upSummary}</span>}
-              {up && <Progress value={up.value} />}
-              <span className={styles.taskMeta}>
-                {j.state === "waiting"
-                  ? waitingFor
-                    ? t("tasks.waiting_for", { name: waitingFor })
-                    : t("tasks.waiting")
-                  : up && up.stepKey
-                    ? `${t("tasks.upload_steps", {
-                        done: up.done,
-                        total: up.total,
-                        step: t(`upload.step.${up.stepKey}` as MessageKey),
-                      })}${up.target ? ` (${up.target})` : ""} · ${t("tasks.overall", { percent: Math.floor(up.value * 100) })} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`
-                    : `${t("tasks.active")} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`}
-                {j.importing !== null ? ` · ${t("tasks.importing", { count: j.importing })}` : ""}
-              </span>
-              {j.upload?.snapshotAt ? (
-                <span className={styles.taskMeta}>
-                  {t("tasks.upload_snapshot", {
-                    time: new Date(j.upload.snapshotAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                  })}
-                  {(j.upload.changedSince ?? 0) > 0 ? ` · ${t("tasks.upload_changed_since", { count: j.upload.changedSince ?? 0 })}` : ""}
-                </span>
-              ) : null}
-              {up?.detail ? (
-                <span className={styles.taskLog} title={up.detail}>{up.detail}</span>
-              ) : (
-                j.lastLog && <span className={styles.taskLog} title={j.lastLog}>{j.lastLog}</span>
-              )}
-            </li>
-            );
-          })}
-          {runningOps.map((o) => (
-            <li key={o.id} className={styles.taskRow}>
-              <div className={styles.taskRowHead}>
-                <span className={styles.taskKind}>{t(`tasks.op.${o.kind}` as MessageKey)}</span>
-                <span className={styles.taskName} title={o.label}>{o.label}</span>
-              </div>
-              <span className={styles.taskMeta}>{`${t("tasks.active")} · ${elapsed(o.startedAt, now)}`}</span>
-            </li>
-          ))}
+          <RunningTaskItems data={data} now={now} busy={busy} act={act} />
           {data?.assistant && (
             <li className={styles.taskRow}>
               <div className={styles.taskRowHead}>
@@ -400,5 +302,146 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
       )}
       {error !== null && <ErrorNotice error={error} />}
     </div>
+  );
+}
+
+/**
+ * 動いている仕事の行（ダウンロード・展開・Unity の仕事・パッケージなどの操作）。
+ * 「Unity と裏の仕事」と、Claude パネルの返答中の下（アップロード・取り込みなどの進み具合）で使う
+ */
+export function RunningTaskItems({
+  data,
+  now,
+  busy = null,
+  act,
+}: {
+  data: BackgroundTasks | null;
+  now: number;
+  busy?: string | null;
+  /** 取り消しのボタンを出すとき（無ければ出さない） */
+  act?: (key: string, fn: () => Promise<unknown>) => void | Promise<void>;
+}) {
+  const t = useT();
+  const jobLabel = (j: BackgroundJob) => {
+    const key = `tasks.job.${j.name}`;
+    return hasKey(key) ? t(key as MessageKey) : j.name;
+  };
+  const visibleJobs = (data?.jobs ?? []).filter((j) => !j.quiet);
+  // 順番待ちの仕事が、何の終わりを待っているか（Unity の仕事は1つずつ）
+  const activeJob = (data?.jobs ?? []).find((j) => j.state === "active");
+  const waitingFor = activeJob ? `${jobLabel(activeJob)}${activeJob.detail ? ` (${activeJob.detail})` : ""}` : null;
+  const downloads = (data?.downloads ?? []).filter((d) => d.state === "inProgress");
+  const runningTasks = (data?.tasks ?? []).filter((x) => x.state === "running");
+  const runningOps = (data?.operations ?? []).filter((o) => o.finishedAt === null);
+  return (
+    <>
+    {downloads.map((d) => (
+      <li key={`dl-${d.id ?? d.name}`} className={styles.taskRow}>
+        <div className={styles.taskRowHead}>
+          <span className={styles.taskKind}>{t("tasks.download")}</span>
+          <span className={styles.taskName} title={d.name}>{d.name}</span>
+          {d.id && act && (
+            <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act!(`dl-${d.id}`, () => cancelBrowserDownload(d.id!))}>
+              {t("tasks.cancel")}
+            </button>
+          )}
+        </div>
+        <Progress value={d.totalBytes > 0 ? d.receivedBytes / d.totalBytes : null} />
+        <span className={styles.taskMeta}>
+          {d.totalBytes > 0 ? `${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}` : formatBytes(d.receivedBytes)}
+          {d.startedAt ? ` · ${elapsed(d.startedAt, now)}` : ""}
+        </span>
+      </li>
+    ))}
+    {runningTasks.map((x) => (
+      <li key={x.id} className={styles.taskRow}>
+        <div className={styles.taskRowHead}>
+          <span className={styles.taskKind}>{t("tasks.extract")}</span>
+          <span className={styles.taskName} title={x.label}>{x.label}</span>
+        </div>
+        <Progress value={x.progress} />
+        <span className={styles.taskMeta}>
+          {x.total ? t("tasks.items", { done: x.done ?? 0, total: x.total }) : ""} · {elapsed(x.startedAt, now)}
+        </span>
+      </li>
+    ))}
+    {visibleJobs.map((j) => {
+      const up = j.state === "active" ? uploadView(j) : null;
+      // アップロードの概要: 何を・どこへ・新規か上書きか
+      const upSummary = j.upload
+        ? [
+            j.upload.avatarName,
+            j.upload.buildTargets
+              .map((x) => UPLOAD_BUILD_TARGET_LABEL[x as UploadBuildTarget] ?? x)
+              .join(" + ") || null,
+            j.name === "upload-execute" ? t(j.upload.overwrite ? "tasks.upload_overwrite" : "tasks.upload_new") : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : null;
+      return (
+      <li key={j.id} className={styles.taskRow}>
+        <div className={styles.taskRowHead}>
+          <span className={styles.taskKind}>{jobLabel(j)}</span>
+          <span className={styles.taskName} title={j.detail ?? undefined}>{j.detail ?? ""}</span>
+          {j.state === "waiting" && act && (
+            <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act!(`job-${j.id}`, () => cancelWaitingJob(j.id))}>
+              {t("tasks.cancel")}
+            </button>
+          )}
+        </div>
+        {upSummary && <span className={styles.taskMeta}>{upSummary}</span>}
+        {up && <Progress value={up.value} />}
+        <span className={styles.taskMeta}>
+          {j.state === "waiting"
+            ? waitingFor
+              ? t("tasks.waiting_for", { name: waitingFor })
+              : t("tasks.waiting")
+            : up && up.stepKey
+              ? `${t("tasks.upload_steps", {
+                  done: up.done,
+                  total: up.total,
+                  step: t(`upload.step.${up.stepKey}` as MessageKey),
+                })}${up.target ? ` (${up.target})` : ""} · ${t("tasks.overall", { percent: Math.floor(up.value * 100) })} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`
+              : `${t("tasks.active")} · ${elapsed(j.startedAt ?? j.queuedAt, now)}`}
+          {j.importing !== null ? ` · ${t("tasks.importing", { count: j.importing })}` : ""}
+        </span>
+        {j.upload?.snapshotAt ? (
+          <span className={styles.taskMeta}>
+            {t("tasks.upload_snapshot", {
+              time: new Date(j.upload.snapshotAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            })}
+            {(j.upload.changedSince ?? 0) > 0 ? ` · ${t("tasks.upload_changed_since", { count: j.upload.changedSince ?? 0 })}` : ""}
+          </span>
+        ) : null}
+        {up?.detail ? (
+          <span className={styles.taskLog} title={up.detail}>{up.detail}</span>
+        ) : (
+          j.lastLog && <span className={styles.taskLog} title={j.lastLog}>{j.lastLog}</span>
+        )}
+      </li>
+      );
+    })}
+    {runningOps.map((o) => (
+      <li key={o.id} className={styles.taskRow}>
+        <div className={styles.taskRowHead}>
+          <span className={styles.taskKind}>{t(`tasks.op.${o.kind}` as MessageKey)}</span>
+          <span className={styles.taskName} title={o.label}>{o.label}</span>
+        </div>
+        <span className={styles.taskMeta}>{`${t("tasks.active")} · ${elapsed(o.startedAt, now)}`}</span>
+      </li>
+    ))}
+    </>
+  );
+}
+
+/** 動いている仕事（静かな読み込みを除く）があるか */
+export function hasRunningTaskItems(data: BackgroundTasks | null): boolean {
+  if (!data) return false;
+  return (
+    data.jobs.some((j) => !j.quiet) ||
+    data.downloads.some((d) => d.state === "inProgress") ||
+    data.tasks.some((x) => x.state === "running") ||
+    data.operations.some((o) => o.finishedAt === null)
   );
 }
