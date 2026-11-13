@@ -202,36 +202,55 @@ public static partial class UnibridgeTools
                     }
                 }
 
-                // 隠したところ: 隠す・縮めるシェイプキーで動いた頂点の、元の位置の近くに衣装があるか
+                // 隠したところが見えていないか:
+                //   - 縮めた（*OFF*・shrink のシェイプキーで動いた）頂点は、縮んだ今の位置で衣装に覆われているか
+                //     （覆われていなければ、細った脚などが見えている）
+                //   - Shape Changer の Delete で消える頂点は、消えたあとに残る切り口（消える頂点と面を共にする頂点）が
+                //     覆われているか。★消える物そのもの（靴からはみ出すつま先）は見えないので数えない
                 if (hidingShapes.Count > 0)
                 {
-                    var weights = hidingShapes.Select(h => (h.index, body.GetBlendShapeWeight(h.index))).ToList();
-                    foreach (var (i, _) in weights) body.SetBlendShapeWeight(i, 0f);
-                    BakedWorld unshrunk;
-                    try { unshrunk = BakedWorld.Of(body); }
-                    finally { foreach (var (i, w) in weights) body.SetBlendShapeWeight(i, w); }
-                    using (unshrunk)
+                    using (var now = BakedWorld.Of(body))
                     {
-                        var moved = new HashSet<int>();
+                        int n = body.sharedMesh.vertexCount;
+                        var deleted = new bool[n];
+                        var shrunk = new bool[n];
                         foreach (var h in hidingShapes)
                         {
                             if (h.applied <= 0f) continue;
-                            for (int v = 0; v < h.deltas.Length; v++)
-                                if (h.deltas[v].sqrMagnitude * h.applied * h.applied > 1e-6f) moved.Add(v);
+                            for (int v = 0; v < h.deltas.Length && v < n; v++)
+                            {
+                                if (h.delete) { if (h.deltas[v].sqrMagnitude > 1e-8f) deleted[v] = true; }
+                                else if (h.deltas[v].sqrMagnitude * h.applied * h.applied > 1e-6f) shrunk[v] = true;
+                            }
                         }
-                        foreach (int v in moved)
+                        var check = new HashSet<int>();
+                        for (int v = 0; v < n; v++) if (shrunk[v] && !deleted[v]) check.Add(v);
+                        if (deleted.Any(x => x))
                         {
-                            if (v >= unshrunk.verts.Length || v >= unshrunk.normals.Length) continue;
-                            Vector3 p = unshrunk.verts[v];
-                            // 元の位置から外へ向けて、15cm 以内に衣装があれば覆われている（ゆったりした服も）
+                            int[] tris = body.sharedMesh.triangles;
+                            for (int t = 0; t + 2 < tris.Length; t += 3)
+                            {
+                                int a = tris[t], b2 = tris[t + 1], c2 = tris[t + 2];
+                                bool da = deleted[a], db = deleted[b2], dc = deleted[c2];
+                                if (!(da || db || dc) || (da && db && dc)) continue;
+                                if (!da) check.Add(a);
+                                if (!db) check.Add(b2);
+                                if (!dc) check.Add(c2);
+                            }
+                        }
+                        foreach (int v in check)
+                        {
+                            if (v >= now.verts.Length || v >= now.normals.Length) continue;
+                            Vector3 p = now.verts[v];
                             checkedHidden++;
                             if (index.Nearest(p, 0.01f, out _, out _)) { coveredNear++; continue; }
-                            if (colliders.Hit(p + unshrunk.normals[v] * 0.001f, unshrunk.normals[v], 0.15f, true)) { coveredRay++; continue; }
-                            string region = RegionOf(body, unshrunk.mesh, v, boneToHuman);
+                            // 外へ向けて 15cm 以内に衣装があれば覆われている（ゆったりした服も）
+                            if (colliders.Hit(p + now.normals[v] * 0.001f, now.normals[v], 0.15f, true)) { coveredRay++; continue; }
+                            string region = RegionOf(body, now.mesh, v, boneToHuman);
                             exposed.TryGetValue(region, out var cur);
-                            var b = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
-                            b.Encapsulate(p);
-                            exposed[region] = (cur.count + 1, b);
+                            var bb = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
+                            bb.Encapsulate(p);
+                            exposed[region] = (cur.count + 1, bb);
                         }
                     }
                 }
