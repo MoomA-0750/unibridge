@@ -107,6 +107,7 @@ previewRouter.get("/frame", async (c) => {
   // 視点の行だけここで拾う
   let poseJson: string | null = null;
   let focusJson: string | null = null;
+  let lighting: string | null = null;
   const lines: string[] = [];
   const onLog = (line: string) => {
     lines.push(line);
@@ -114,6 +115,8 @@ previewRouter.get("/frame", async (c) => {
     if (m) poseJson = m[1];
     const f = FOCUS_LINE.exec(line);
     if (f) focusJson = f[1];
+    const l = /^\[UnibridgePreview\] lighting ([0-9a-f]+)$/.exec(line);
+    if (l) lighting = l[1];
   };
 
   try {
@@ -130,6 +133,8 @@ previewRouter.get("/frame", async (c) => {
     if (poseJson) c.header("X-Preview-Pose", poseJson);
     // 寄せるよう頼まれた時だけ出る。frontendは寄れたかどうかをここで知る
     if (focusJson) c.header("X-Preview-Focus", focusJson);
+    // 光の印（比べる絵の光が同じか、Claude が確かめる）
+    if (lighting) c.header("X-Preview-Lighting", lighting);
     return c.body(buf);
   } catch (e) {
     return c.json(

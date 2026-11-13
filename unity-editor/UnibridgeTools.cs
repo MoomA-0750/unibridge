@@ -1128,8 +1128,48 @@ Shader ""Hidden/UnibridgeSelection"" {
         finally { EndScrubForRender(scrub); }
     }
 
+    // -------------------------------------------------------------------------
+    // 光をそろえる。★常駐（窓の無い Unity）は、Unity を起こし直した直後など、環境光（空から来る光の
+    //   球面調和）をすぐ作り直さないことがあり、同じ向きで撮った比べる絵の色味が途中で変わった
+    //   （髪の色の2段階の比較で、後の1枚だけ全体が黄色っぽかった。2026-11-13、本人の指摘）。
+    //   シーンが変わったら・外のファイルを読み込んだら、描く前に環境光を作り直す。
+    //   撮った絵には光の印（向きの光の色・強さ・向きと環境光の設定）を添え、比べる絵の光が同じか分かるようにする
+    // -------------------------------------------------------------------------
+
+    private static int lightingSceneHandle = -1;
+    private static bool lightingStale = true;
+
+    private static void EnsureEnvironmentLighting()
+    {
+        int handle = UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle;
+        if (!lightingStale && handle == lightingSceneHandle) return;
+        lightingSceneHandle = handle;
+        lightingStale = false;
+        try { DynamicGI.UpdateEnvironment(); } catch (Exception) { /* 描けないことはない */ }
+    }
+
+    /// <summary>今の光の印（同じなら同じ光で撮った）。向きの光と環境光の設定から作る</summary>
+    private static string LightingSignature()
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+        foreach (Light l in UnityEngine.Object.FindObjectsOfType<Light>())
+        {
+            if (l == null || !l.enabled || !l.gameObject.activeInHierarchy || l.type != LightType.Directional) continue;
+            Vector3 e = l.transform.rotation.eulerAngles;
+            parts.Add($"{l.color.r:0.00}/{l.color.g:0.00}/{l.color.b:0.00}x{l.intensity.ToString("0.00", c)}@{e.x:0}/{e.y:0}");
+        }
+        parts.Sort(StringComparer.Ordinal);
+        Color sky = RenderSettings.ambientSkyColor;
+        parts.Add($"amb:{RenderSettings.ambientMode}:{RenderSettings.ambientIntensity.ToString("0.00", c)}:{sky.r:0.00}/{sky.g:0.00}/{sky.b:0.00}");
+        string text = string.Join(";", parts);
+        using (var md5 = System.Security.Cryptography.MD5.Create())
+            return BitConverter.ToString(md5.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "").Substring(0, 8).ToLowerInvariant();
+    }
+
     private static RenderTexture RenderPreviewToTargetInner(PreviewPose pose, int width, int height, List<GameObject> outline)
     {
+        EnsureEnvironmentLighting();
         Camera cam = EnsurePreviewCamera();
         cam.aspect = (float)width / height;
         ApplyPose(cam, pose);
@@ -1357,6 +1397,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             // 渡したものを返すと、視点を捨てた直後に**捨てたはずの視点が
             // そのまま復活する**（実機で確認: 「フレームに合わせる」が効かなかった）
             if (computed) Debug.Log($"[UnibridgePreview] pose {PoseJson(pose)}");
+            Debug.Log($"[UnibridgePreview] lighting {LightingSignature()}");
         }
         catch (Exception e)
         {
@@ -6197,10 +6238,14 @@ Shader ""Hidden/UnibridgeSelection"" {
     private static long lastRequestEndedTicks;
     private static int outsideRefreshes;
 
-    private static readonly HashSet<string> WatchedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// 見張らない物。.meta は Unity が書く。スクリプトはコンパイルとドメインの読み直しが要るので
+    /// backend が常駐を起こし直す。★マテリアル（.mat）も見る。Claude が外で書いたマテリアルを
+    /// 読み込まず、本人が Unity を起こし直すまで当てられなかった（2026-11-13）
+    /// </summary>
+    private static readonly HashSet<string> UnwatchedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        ".png", ".jpg", ".jpeg", ".psd", ".tga", ".tif", ".tiff", ".exr", ".hdr", ".bmp", ".gif",
-        ".fbx", ".obj", ".blend", ".dae", ".wav", ".mp3", ".ogg", ".txt", ".json",
+        ".meta", ".cs", ".asmdef", ".asmref", ".dll", ".rsp", ".tmp",
     };
 
     private static void StartAssetWatcher()
@@ -6232,7 +6277,9 @@ Shader ""Hidden/UnibridgeSelection"" {
     /// <summary>見張りの知らせ（Unity の外の糸で来る）。数える物だけ時刻を残す</summary>
     private static void NoteAssetChange(string fullPath)
     {
-        if (!WatchedExtensions.Contains(Path.GetExtension(fullPath))) return;
+        string ext = Path.GetExtension(fullPath);
+        if (string.IsNullOrEmpty(ext) || UnwatchedExtensions.Contains(ext)) return;
+        if (fullPath.Contains("__NDMF") || fullPath.Contains("ZZZ_GeneratedAssets")) return;
         // 仕事の最中と直後に変わった物は Unity 自身が書いた物とみなす
         if (daemonCurrentMethod != null) return;
         if (DateTime.UtcNow.Ticks - Interlocked.Read(ref lastRequestEndedTicks) < TimeSpan.FromSeconds(2).Ticks) return;
@@ -6249,6 +6296,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         {
             AssetDatabase.Refresh();
             Debug.Log("[UnibridgeDaemon] refreshed assets changed outside Unity");
+            lightingStale = true;
             Interlocked.Increment(ref outsideRefreshes);
             // 絵が変わると NDMF のプレビュー（仮の物）が古いままのことがあるので作り直す
             ScheduleNdmfPreviewReset();

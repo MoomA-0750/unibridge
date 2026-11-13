@@ -766,6 +766,7 @@ const tools = [
         return {
           data: Buffer.from(await res.arrayBuffer()).toString("base64"),
           pose: res.headers.get("X-Preview-Pose"),
+          lighting: res.headers.get("X-Preview-Lighting"),
           focus: res.headers.get("X-Preview-Focus"),
         };
       };
@@ -793,7 +794,7 @@ const tools = [
           shot = await frame(poseParams(used));
         }
       }
-      const notes = { scenePath: sp, pose: used };
+      const notes = { scenePath: sp, pose: used, ...(shot.lighting ? { lighting: shot.lighting } : {}) };
       const embed = await keepImage(shot.data);
       if (embed) notes.showToUser = `![short caption](${embed})`;
       if (focused?.ambiguous) notes.warning = `several GameObjects at "${focus}"; framed the first one`;
