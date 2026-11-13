@@ -368,7 +368,7 @@
 - **コマンドパレット**: 次に作る。
 - **ブランチの切り替えを画面に出す**: Git パネルからチェックアウトできるようにする（裏の機能 `POST /api/git/local/checkout` はある）。
 - **Gitea 連携を画面に載せる**: 裏にある連携（`/api/git/remote/*`、`GITEA_*`）は残し、画面から使えるようにする。
-- **勝手に付く「未保存」の印を直す**: Claude パネルで有効にした直後などに、変更していないのに「未保存の変更あり」が出ることがある。Constraint の変更回数で付いていた分は直した（2026-11-02）。Claude パネルの件が同じ原因かは、まだ確かめていない。VRChat SDK の Avatar Descriptor の Inspector を初めて描くと SetDirty が呼ばれて付くことが分かった（2026-11-04、docs/decisions.md）。
+- **勝手に付く「未保存」の印を直す**: Claude パネルで有効にした直後などに、変更していないのに「未保存の変更あり」が出ることがある。Constraint の変更回数で付いていた分は直した（2026-11-02）。Claude パネルの件が同じ原因かは、まだ確かめていない。VRChat SDK の Avatar Descriptor の Inspector を初めて描くと SetDirty が呼ばれて付くことが分かった（2026-11-04、docs/decisions.md）。Claude の道具（値・Prefab の書き換え）では、シーンを保存したあとの Undo の区切り（ExecuteDaemonRequest の `Undo.IncrementCurrentGroup()`）で印が付き、保存済みなのに「Salt*」と出る（2026-11-13、tofu の salt-avatar で、フードを出して戻すだけで再現。NDMF のプレビューの作り直しを足す前の記録にも同じ印がある）。
 - **使われていない照合の仕組みを消す**: レシピの書き込みの申告と観測の照合（`exceededDeclaration`）は構造上いつも false なので消す。観測した増減を出すことは続ける。
 - **自動テストの仕組みを作る**: 裏の機能（API）を呼んで外から動きを確かめるテストなど。できたら、手順で確定にした項目を順にテストへ置き換える。
 
