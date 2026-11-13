@@ -371,9 +371,12 @@ function createUnityRunner() {
     /** 絞り込む前の全行（コンパイルエラーの見張り用） */
     onAnyLine?: (line: string) => void,
     /** ログが LOG_LIMIT_BYTES を超えたとき（同じエラーを毎コマ書き続けている） */
-    onTooLarge?: (bytes: number) => void
+    onTooLarge?: (bytes: number) => void,
+    /** ここから読む（消せなかった前回のログの分） */
+    startAt = 0
   ): () => void {
-    let offset = 0;
+    let offset = startAt;
+    let base = startAt;
     let pending = "";
     // 日本語のログ行がread境界で分断されても壊れないようにする
     const decoder = new StringDecoder("utf8");
@@ -389,12 +392,13 @@ function createUnityRunner() {
       // Unityが起動時にログを作り直した場合は先頭から読み直す
       if (size < offset) {
         offset = 0;
+        base = 0;
         pending = "";
       }
       if (size === offset) return;
-      if (size > LOG_LIMIT_BYTES && !tooLarge) {
+      if (size - base > LOG_LIMIT_BYTES && !tooLarge) {
         tooLarge = true;
-        onTooLarge?.(size);
+        onTooLarge?.(size - base);
       }
 
       let fd: number | undefined;
@@ -539,11 +543,20 @@ function createUnityRunner() {
     // 前回のログを消しておく。Unityが -logFile を開き直すまでには数秒あり、
     // 残っていると監視（tailUnityLog）が前回の行を今回の進捗として流してしまう
     // （実測: 前回の失敗ログがそのままジョブのログの先頭に出た）
+    /** 消せなかった前回のログの大きさ。監視はここから読む（前回の分を今回の行・大きさに数えない） */
+    let staleLogBytes = 0;
     if (options.streamUnityLog) {
       try {
         fs.rmSync(unityLogPath, { force: true });
       } catch {
-        // 消せなくても致命的ではない（Unityが上書きする）
+        // 消せなくても致命的ではない（Unityが上書きする）。★ただし前回の分は飛ばす（10GB の前回のログを
+        //   今回の分と数えて、すぐに「ログが大きすぎる」で止めた）
+        try {
+          staleLogBytes = fs.statSync(unityLogPath).size;
+        } catch {
+          staleLogBytes = 0;
+        }
+        onLog?.(`[Unity] 前回のログを消せませんでした（ほかのプロセスが開いています）。前回の分は読み飛ばします: ${unityLogPath}`);
       }
     }
 
@@ -693,7 +706,8 @@ function createUnityRunner() {
                 `[Unity] ログが ${Math.round(bytes / 1e9 * 10) / 10}GB を超えました。同じエラーを書き続けて進んでいないので止めます`
               );
               void forceStopUnity(projectPath, proc, onLog);
-            }
+            },
+            staleLogBytes
           )
         : null;
 
