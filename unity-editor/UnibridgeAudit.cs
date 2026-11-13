@@ -250,11 +250,16 @@ public static partial class UnibridgeTools
             {
                 if (clip == null) continue;
                 clips++;
+                // VRChat の既定のアニメーション（proxy_*）は別の骨の名前で作られていて、どのアバターでも
+                // 「動かす先が無い」と出る。点検しない
+                if (clip.name.StartsWith("proxy_", StringComparison.Ordinal)) continue;
                 var paths = AnimationUtility.GetCurveBindings(clip).Concat(AnimationUtility.GetObjectReferenceCurveBindings(clip))
                     .Where(b => !string.IsNullOrEmpty(b.path)).Select(b => b.path).Distinct();
                 foreach (string p in paths)
                 {
                     if (av.transform.Find(p) != null) continue;
+                    // VRChat・Modular Avatar が中で使う物（焼いた後に作られる・消える）
+                    if (p.StartsWith("__vrc_internal", StringComparison.Ordinal) || p.StartsWith("__MA/", StringComparison.Ordinal)) continue;
                     missing++;
                     string k = $"{type}: {clip.name}";
                     if (!missingByClip.TryGetValue(k, out var l)) missingByClip[k] = l = new List<string>();
