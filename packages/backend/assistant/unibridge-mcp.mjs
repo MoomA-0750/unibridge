@@ -122,6 +122,21 @@ async function settleAfterWrite() {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 }
 
+/** values-edit の仕事のログから、Unity が書いたあとに読み直した値を取る */
+function readValuesResult(job) {
+  for (const line of job?.logs ?? []) {
+    const m = /\[UnibridgeValues\] result (\{.*\})\s*$/.exec(String(line));
+    if (m) {
+      try {
+        return JSON.parse(m[1]);
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 /** 仕事を積んで、終わるまで待つ（Unity の起動を含めると数十秒かかることがある） */
 async function runJob(data) {
   if (!READ_JOBS.has(data.name)) treeCache = null;
@@ -428,9 +443,19 @@ const tools = [
         edits: out,
         label: `${LABEL_PREFIX}${insp.name} の ${names.length > 1 ? `${names[0]} ほか ${names.length - 1} 件` : names[0]}`,
       });
-      return out.length > 1
-        ? `set ${out.length} properties on ${insp.name} (saved)`
-        : `set ${insp.name} ${names[0]} = ${out[0].value} (saved)`;
+      // ★書いたあとに読み直して、今の値を返す（Unity が値を丸めた・受け付けなかった・参照が外れた、を気づけるように）
+      const after = await loadInspector(node, sp).catch(() => null);
+      const now = out.map((e, i) => {
+        const comp = after ? (e.componentIndex === -1 ? after.gameObject : after.components?.[e.componentIndex]) : null;
+        const p = comp?.properties?.find((x) => x.path === e.path);
+        return { property: names[i], path: e.path, asked: e.value, now: p ? (p.editValue ?? p.value ?? p.display) : undefined };
+      });
+      return {
+        saved: true,
+        gameObject: insp.name,
+        values: now,
+        note: "now is the value Unity reports after saving. If it differs from what you asked, the change did not take as intended.",
+      };
     },
   },
   {
@@ -888,8 +913,9 @@ const tools = [
       // Unity は道筋と名前も返す（blendShape.* は広がって数が変わる）。古い Unity 側なら並びで合わせる
       let items = r.items.map((it, i) => (it.property ? it : { ...bindings[i], ...it }));
       if (nonZeroOnly) items = items.filter((it) => !it.exists || it.value !== 0);
-      const compact = items.map(({ path, property, value, exists, error }) =>
-        error ? { path, property, error } : exists === false ? { path, property, exists } : { path, property, value });
+      // controlledBy: Modular Avatar がこの値を上書きしている（シーンの値を変えても見た目に出ない）
+      const compact = items.map(({ path, property, value, exists, error, controlledBy }) =>
+        error ? { path, property, error } : exists === false ? { path, property, exists } : { path, property, value, ...(controlledBy ? { controlledBy } : {}) });
       return { scenePath: sp, avatar: r.avatar, count: compact.length, items: compact };
     },
   },
@@ -923,14 +949,30 @@ const tools = [
       // シーンの値は操作履歴がシーンを控えるので、シーンを渡す
       const scenePath = target === "scene" ? await currentScenePath(wantedScene).catch(() => undefined) : undefined;
       const avatarId = avatar && target === "scene" ? (await resolve(avatar, scenePath)).node.id : undefined;
-      await runJob({
+      const job = await runJob({
         name: "values-edit", kind: target, clipPath: clip, scenePath, avatarId, values: vals,
         label: LABEL_PREFIX + (label ?? (target === "clip" ? `${clip.split("/").pop()} の値` : "シーンの値")),
       });
       const card = { target, ...(clip ? { clip } : {}), values: vals.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
+      // ★書いたあとに Unity が読み直した値を返す。「完了と言ったのに変わっていない」を Claude が自分で気づけるように。
+      //   Modular Avatar が上書きしている値は controlledBy で知らせる（シーンの値を変えても見た目に出ない）
+      const after = readValuesResult(job);
+      const items = after?.items?.map((it, i) => {
+        const v = vals[i];
+        const o = { path: v.path, property: v.property, now: it.value };
+        if (it.error) o.error = it.error;
+        else if (Math.abs((it.value ?? 0) - v.value) > 1e-3) o.warning = `asked ${v.value} but it is ${it.value} after writing`;
+        if (it.controlledBy) o.controlledBy = it.controlledBy;
+        return o;
+      });
+      const controlled = items?.filter((x) => x.controlledBy).length ?? 0;
       return {
         ok: true,
         changed: vals.length,
+        ...(items ? { values: items } : {}),
+        ...(controlled
+          ? { note: "Some values are overridden by Modular Avatar (controlledBy); changing them in the scene does not change how the avatar looks. Change the Modular Avatar component instead, or ask the user." }
+          : {}),
         card: "```unibridge-values\n" + JSON.stringify(card) + "\n```",
       };
     },

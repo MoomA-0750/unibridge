@@ -84,6 +84,62 @@ public static partial class UnibridgeTools
         return null;
     }
 
+    /// <summary>
+    /// 値を Modular Avatar が上書きしているものの一覧（ビルドと NDMF のプレビューで、シーンの値の代わりに使われる）。
+    /// 鍵は「アバターからの道筋|プロパティ」（blendShape.名前 か m_IsActive）。
+    /// ★素体のシェイプキーを書いても、衣装の Shape Changer が同じシェイプキーを決めていれば見た目は変わらない。
+    ///   Claude は「書いたのに変わらない」を古い絵のせいと取り違えていた（2026-11-13、tofu の salt-avatar）。
+    ///   読むのは Shape Changer（シェイプキー）と Object Toggle（表示）。型は名前で探す
+    ///   （MA を参照しない。入っていないプロジェクトでもコンパイルが通る）
+    /// </summary>
+    private static Dictionary<string, string> ModularAvatarControls(GameObject root)
+    {
+        var map = new Dictionary<string, List<string>>();
+        void Add(string key, string what)
+        {
+            if (!map.TryGetValue(key, out var l)) map[key] = l = new List<string>();
+            if (!l.Contains(what)) l.Add(what);
+        }
+        foreach (var mb in root.GetComponentsInChildren<MonoBehaviour>(true))
+        {
+            if (mb == null) continue;
+            string tn = mb.GetType().Name;
+            bool changer = tn == "ModularAvatarShapeChanger";
+            bool toggle = tn == "ModularAvatarObjectToggle";
+            if (!changer && !toggle) continue;
+            var so = new SerializedObject(mb);
+            SerializedProperty list = so.FindProperty(changer ? "m_shapes" : "m_objects");
+            if (list == null || !list.isArray) continue;
+            string where = AnimationUtility.CalculateTransformPath(mb.transform, root.transform);
+            string on = mb.gameObject.activeInHierarchy && mb.enabled ? "active" : "inactive; applies when it is turned on";
+            for (int i = 0; i < list.arraySize; i++)
+            {
+                SerializedProperty el = list.GetArrayElementAtIndex(i);
+                string refPath = el.FindPropertyRelative("Object.referencePath")?.stringValue ?? "";
+                if (changer)
+                {
+                    string name = el.FindPropertyRelative("ShapeName")?.stringValue ?? "";
+                    int type = el.FindPropertyRelative("ChangeType")?.intValue ?? 0;
+                    float value = el.FindPropertyRelative("Value")?.floatValue ?? 0f;
+                    Add($"{refPath}|blendShape.{name}", $"Modular Avatar Shape Changer on {where} ({(type == 0 ? "Delete" : $"Set {value}")}, {on})");
+                }
+                else
+                {
+                    bool active = el.FindPropertyRelative("Active")?.boolValue ?? false;
+                    Add($"{refPath}|m_IsActive", $"Modular Avatar Object Toggle on {where} (turns it {(active ? "on" : "off")}, {on})");
+                }
+            }
+        }
+        return map.ToDictionary(kv => kv.Key, kv => string.Join("; ", kv.Value));
+    }
+
+    /// <summary>値の JSON に、MA が上書きしていることを添える</summary>
+    private static string WithControl(string json, Dictionary<string, string> controls, BindingItem it)
+    {
+        if (!controls.TryGetValue($"{it.path ?? ""}|{it.property}", out string by)) return json;
+        return json.Substring(0, json.Length - 1) + $",\"controlledBy\":\"{EscapeJson(by)}\"}}";
+    }
+
     private static string ValueJson(bool exists, float value, string kind, float? min, float? max, string error = null)
     {
         var c = System.Globalization.CultureInfo.InvariantCulture;
@@ -132,10 +188,11 @@ public static partial class UnibridgeTools
                 GameObject root = ResolveClipAvatar(out string avatarError);
                 if (root == null) { Debug.LogError($"[UnibridgeValues] error {avatarError}"); Done(1); return; }
                 avatarName = root.name;
+                var controls = ModularAvatarControls(root);
                 foreach (var it in ExpandAllBlendShapes(root, list.items))
                 {
                     bool ok = TryReadSceneValue(root, it, out float v, out string e);
-                    string json = ValueJson(ok, v, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e);
+                    string json = WithControl(ValueJson(ok, v, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e), controls, it);
                     // 道筋と名前も返す（blendShape.* を広げると、頼んだ並びと数が変わる）
                     outItems.Add($"{{\"path\":\"{EscapeJson(it.path)}\",\"property\":\"{EscapeJson(it.property)}\"," + json.Substring(1));
                 }
@@ -222,13 +279,15 @@ public static partial class UnibridgeTools
                 GameObject root = ResolveClipAvatar(out string avatarError);
                 if (root == null) { Debug.LogError($"[UnibridgeValues] error {avatarError}"); Done(1); return; }
                 var outItems = new List<string>();
+                var controls = ModularAvatarControls(root);
                 bool anyFailed = false;
                 foreach (var it in list.items)
                 {
                     bool ok = TryWriteSceneValue(root, it, out string e);
                     anyFailed |= !ok;
                     TryReadSceneValue(root, it, out float now, out string _);
-                    outItems.Add(ValueJson(ok, now, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e));
+                    // 書いた値を Modular Avatar が上書きしているなら、そのことを添える（見た目に出ない理由）
+                    outItems.Add(WithControl(ValueJson(ok, now, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e), controls, it));
                 }
                 if (!anyFailed) SaveEditedScene(root.scene);
                 Debug.Log($"[UnibridgeValues] result {{\"avatar\":\"{EscapeJson(root.name)}\",\"items\":[{string.Join(",", outItems)}]}}");
