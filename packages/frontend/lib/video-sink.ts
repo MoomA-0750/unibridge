@@ -352,7 +352,7 @@ class MseSink implements VideoSink {
   private lastPushAt = 0;
   private lastPresentAt = 0;
   /** 調べるための数（?ubdebug=1 のとき backend へ送る。iPhone で fps が 0 のままの件） */
-  readonly diag = { rvfc: false, callbacks: 0, matched: 0, lastMediaTime: 0, firstDts: -1, lastDts: -1 };
+  readonly diag = { rvfc: false, callbacks: 0, matched: 0, lastMediaTime: 0, firstDts: -1, lastDts: -1, displayVsNow: 0 };
   private ms: MediaSource;
   private sb: SourceBuffer | null = null;
   private queue: Uint8Array[] = [];
@@ -453,6 +453,7 @@ class MseSink implements VideoSink {
       const t = Math.round(meta.mediaTime * TIMESCALE);
       this.diag.callbacks++;
       this.diag.lastMediaTime = meta.mediaTime;
+      this.diag.displayVsNow = Math.round(meta.expectedDisplayTime - performance.now());
       this.diag.firstDts = this.times[0]?.dts ?? -1;
       this.diag.lastDts = this.times[this.times.length - 1]?.dts ?? -1;
       // mediaTime 以下で一番近い1枚
