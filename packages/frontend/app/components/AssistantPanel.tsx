@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSessionState } from "@/lib/use-session-state";
 import {
   ASSISTANT_MODES,
@@ -11,6 +11,8 @@ import {
   fetchAssistantSession,
   fetchBackgroundTasks,
   revertAssistantReply,
+  uploadAssistantImage,
+  assistantImageUrl,
   type BackgroundTasks,
   fetchAssistantSessions,
   sendAssistantMessage,
@@ -218,10 +220,33 @@ function ReplyUndo({ replyId }: { replyId: string }) {
   );
 }
 
+/** 発言に付けた画像の印（backend が Claude に画像として渡す） */
+const IMAGE_MARK = /\[\[unibridge-image:([a-z0-9]+)\]\]/g;
+
+/** 利用者の発言。添付した画像は印から絵にして出す */
+function UserBubble({ text, queued }: { text: string; queued?: ReactNode }) {
+  const ids = [...text.matchAll(IMAGE_MARK)].map((m) => m[1]);
+  const body = text.replace(IMAGE_MARK, "").trim();
+  return (
+    <div className={`${styles.assistantUser}${queued ? ` ${styles.assistantQueued}` : ""}`}>
+      {body}
+      {ids.length > 0 && (
+        <span className={styles.assistantAttachments}>
+          {ids.map((id) => (
+            // eslint-disable-next-line @next/next/no-img-element -- 控えた添付の絵
+            <img key={id} src={assistantImageUrl(id)} alt="" className={styles.assistantAttachmentImage} />
+          ))}
+        </span>
+      )}
+      {queued}
+    </div>
+  );
+}
+
 function MessageView({ message, finished }: { message: Message; finished: boolean }) {
   const t = useT();
   if (message.role === "user") {
-    return <div className={styles.assistantUser}>{message.text}</div>;
+    return <UserBubble text={message.text} />;
   }
   const all = (message.tools ?? []).filter((x) => !HIDDEN_TOOLS.has(x.name));
   // ★答えを待っている許可は畳まずに出す（押すまで Claude が止まっている）
@@ -469,8 +494,9 @@ export function AssistantPanel() {
 
   const send = async (override?: string) => {
     const text = (override ?? draft).trim();
+    const images = override === undefined ? attachments.map((a) => a.id) : [];
     // ★返答中も送れる（Claude Code のキューと同じ。backend が今の返答に流し込む）
-    if (!text || sending || otherRunning) return;
+    if ((!text && images.length === 0) || sending || otherRunning || attaching) return;
     setSending(true);
     setError(null);
     try {
@@ -480,8 +506,11 @@ export function AssistantPanel() {
         id = s.id;
         select(id);
       }
-      await sendAssistantMessage(id, text, mode);
-      if (override === undefined) setDraft("");
+      await sendAssistantMessage(id, text, mode, images);
+      if (override === undefined) {
+        setDraft("");
+        setAttachments([]);
+      }
       toBottom();
       // すぐ読み直す（返答中の印を出す）
       const s = (await fetchAssistantSession(id)) as AssistantSession;
@@ -492,6 +521,27 @@ export function AssistantPanel() {
       setError(e);
     } finally {
       setSending(false);
+    }
+  };
+
+  // --- 添付する画像（添付のボタン・貼り付け）。送るまでは入力欄の下に小さく並べる -------------------
+  const [attachments, setAttachments] = useState<{ id: string; url: string }[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const attach = async (files: Iterable<File>) => {
+    const list = [...files].filter((f) => f.type.startsWith("image/")).slice(0, 8 - attachments.length);
+    if (!list.length) return;
+    setAttaching(true);
+    setError(null);
+    try {
+      for (const f of list) {
+        const a = await uploadAssistantImage(f);
+        setAttachments((old) => [...old, a].slice(0, 8));
+      }
+    } catch (e) {
+      setError(e);
+    } finally {
+      setAttaching(false);
     }
   };
 
@@ -617,10 +667,7 @@ export function AssistantPanel() {
           </ChoicesHostContext.Provider>
         ))}
         {session?.queued?.map((q, i) => (
-          <div key={`q-${i}`} className={`${styles.assistantUser} ${styles.assistantQueued}`}>
-            {q.text}
-            <span className={styles.assistantQueuedNote}>{t("assistant.queued")}</span>
-          </div>
+          <UserBubble key={`q-${i}`} text={q.text} queued={<span className={styles.assistantQueuedNote}>{t("assistant.queued")}</span>} />
         ))}
         {running && <ChatTaskProgress />}
         {running && <p className={styles.muted}>{t("assistant.thinking")}</p>}
@@ -642,9 +689,18 @@ export function AssistantPanel() {
           placeholder={t(running ? "assistant.placeholder_running" : "assistant.placeholder")}
           rows={2}
           onChange={(e) => setDraft(e.target.value)}
+          onPaste={(e) => {
+            // 画像を貼り付けたら添付にする（文字の貼り付けはそのまま）
+            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+            if (files.length) {
+              e.preventDefault();
+              void attach(files);
+            }
+          }}
           onKeyDown={(e) => {
-            // Enter で送る（Shift+Enter は改行）。日本語の変換を確定する Enter では送らない
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            // ★Enter は改行、Ctrl+Enter（Mac は ⌘+Enter）で送る（2026-11-13、本人の頼み。長い頼みを書いている
+            //   途中で Enter を押して送ってしまっていた）。日本語の変換を確定する Enter では何もしない
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
               e.preventDefault();
               e.stopPropagation();
               void send();
@@ -658,7 +714,45 @@ export function AssistantPanel() {
             }
           }}
         />
+        {attachments.length > 0 && (
+          <div className={styles.assistantAttachments}>
+            {attachments.map((a) => (
+              <span key={a.id} className={styles.assistantAttachment}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- 控えた添付の絵 */}
+                <img src={a.url} alt="" className={styles.assistantAttachmentImage} />
+                <button
+                  type="button"
+                  className={styles.assistantAttachmentRemove}
+                  aria-label={t("assistant.attach_remove")}
+                  onClick={() => setAttachments((old) => old.filter((x) => x.id !== a.id))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className={styles.assistantActions}>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files) void attach(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            className={styles.uploadButton}
+            disabled={attaching || attachments.length >= 8}
+            onClick={() => fileRef.current?.click()}
+            title={t("assistant.attach")}
+          >
+            {t(attaching ? "assistant.attaching" : "assistant.attach")}
+          </button>
           {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
           <select
             className={styles.assistantMode}
@@ -678,11 +772,11 @@ export function AssistantPanel() {
             </button>
           )}
           {/* 返答中も送れる（区切りで今の返答に取り込まれる） */}
-          {(!running || draft.trim()) && (
+          {(!running || draft.trim() || attachments.length > 0) && (
             <button
               type="button"
               className={styles.uploadButton}
-              disabled={!draft.trim() || sending || !!otherRunning}
+              disabled={(!draft.trim() && attachments.length === 0) || sending || attaching || !!otherRunning}
               onClick={() => void send()}
             >
               {t("assistant.send")}

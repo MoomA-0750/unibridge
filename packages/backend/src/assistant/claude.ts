@@ -624,7 +624,31 @@ function queueMessage(r: Running, message: string, mode: AssistantMode): void {
     r.write({ type: "control_request", request_id: `mode-${Date.now()}`, request: { subtype: "set_permission_mode", mode } });
   }
   r.inFlight.push({ text: message, recorded: false });
-  r.write({ type: "user", message: { role: "user", content: message } });
+  r.write({ type: "user", message: { role: "user", content: userContent(message) } });
+}
+
+/** 発言に付けた画像の印（画面が添付した絵。`[[unibridge-image:<id>]]`） */
+const IMAGE_MARK = /\[\[unibridge-image:([a-z0-9]+)\]\]/g;
+
+/**
+ * Claude Code に渡す発言の中身。画像の印があれば、文と画像の部品に分ける（印は文から外す）。
+ * ★返答中の発言の順番待ち・繋ぎ直しは文字列のまま扱うので、画像は印で文に付けて運ぶ
+ */
+function userContent(message: string): string | Record<string, unknown>[] {
+  const ids = [...message.matchAll(IMAGE_MARK)].map((m) => m[1]);
+  if (!ids.length) return message;
+  const text = message.replace(IMAGE_MARK, "").trim();
+  const blocks: Record<string, unknown>[] = [];
+  for (const id of ids.slice(0, 8)) {
+    for (const [ext, mime] of [["jpg", "image/jpeg"], ["png", "image/png"]] as const) {
+      const file = path.join(config.configDir, "assistant", "images", `${id}.${ext}`);
+      if (!fs.existsSync(file)) continue;
+      blocks.push({ type: "image", source: { type: "base64", media_type: mime, data: fs.readFileSync(file).toString("base64") } });
+      break;
+    }
+  }
+  blocks.push({ type: "text", text: text || "（画像を添付しました）" });
+  return blocks;
 }
 
 function newReplyId(): string {
@@ -647,7 +671,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   // この返答のプロジェクト（終わったときに、どのプロジェクトの返答を消すか）
   const key = runKey();
   const now = new Date().toISOString();
-  if (!session.title) session.title = message.replace(/\s+/g, " ").slice(0, 40);
+  if (!session.title) session.title = message.replace(IMAGE_MARK, "").replace(/\s+/g, " ").trim().slice(0, 40) || "（画像）";
   session.messages.push({ role: "user", text: message, at: now });
   let reply: AssistantMessage = { id: newReplyId(), role: "assistant", text: "", tools: [], at: now };
   session.messages.push(reply);
@@ -762,7 +786,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     r.inputOpen = false;
   });
   // 発言は JSON の中に入れて渡す（引数だと「-」で始まる文が引数として読まれる）
-  r.write({ type: "user", message: { role: "user", content: message } });
+  r.write({ type: "user", message: { role: "user", content: userContent(message) } });
 
   const closeInput = () => {
     if (!r.inputOpen) return;

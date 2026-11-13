@@ -2133,11 +2133,40 @@ export function deleteAssistantSession(id: string): Promise<{ ok: boolean }> {
 }
 
 /** 発言する。返答を待たずに返る（返答はセッションを読みに行って見る） */
-export function sendAssistantMessage(id: string, message: string, mode: AssistantMode): Promise<{ ok: boolean }> {
+export function sendAssistantMessage(id: string, message: string, mode: AssistantMode, images?: string[]): Promise<{ ok: boolean }> {
   return request(`/api/assistant/sessions/${encodeURIComponent(id)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ message, mode }),
+    body: JSON.stringify({ message, mode, ...(images?.length ? { images } : {}) }),
   });
+}
+
+/**
+ * 発言に添える画像を控える（返る id を sendAssistantMessage の images に渡す）。
+ * 端末の側で長い辺を 1568px までに縮めて JPEG にしてから送る（Claude が読む大きさ。iPhone の写真も軽くなる）
+ */
+export async function uploadAssistantImage(file: Blob): Promise<{ id: string; url: string }> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1568 / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
+  const blob: Blob = await new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("could not encode the image"))), "image/jpeg", 0.88),
+  );
+  const res = await request<{ id: string }>("/api/assistant/images", {
+    method: "POST",
+    headers: { "Content-Type": "image/jpeg" },
+    body: blob,
+  });
+  return { id: res.id, url: assistantImageUrl(res.id) };
+}
+
+export function assistantImageUrl(id: string): string {
+  return `/api/assistant/images/${encodeURIComponent(id)}`;
 }
 
 export function cancelAssistant(): Promise<{ cancelled: boolean }> {

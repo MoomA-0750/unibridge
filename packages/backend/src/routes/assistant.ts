@@ -54,7 +54,9 @@ assistantRouter.post(
   zValidator(
     "json",
     z.object({
-      message: z.string().min(1).max(20000),
+      message: z.string().max(20000),
+      /** 添付した画像（POST /images で控えた id）。文の末尾に印で付けて Claude に渡す */
+      images: z.array(z.string().regex(/^[a-z0-9]+$/)).max(8).optional(),
       // 既定は Claude Code の Auto と同じ
       mode: z.enum(ASSISTANT_MODES).default("auto"),
     }),
@@ -63,7 +65,9 @@ assistantRouter.post(
     // ★同じ会話が返答中なら、その返答に流し込む（Claude Code のキューと同じ）。別の会話が返答中なら断る
     const busy = runningSessionId();
     if (busy && busy !== c.req.param("id")) return c.json(apiError("assistant_busy"), 409);
-    const { message, mode } = c.req.valid("json");
+    const { message: text, mode, images } = c.req.valid("json");
+    const message = [text.trim(), ...(images ?? []).map((id) => `[[unibridge-image:${id}]]`)].filter(Boolean).join("\n\n");
+    if (!message) return c.json({ error: "empty message" }, 400);
     const project = getCurrentProject();
     try {
       askAssistant(c.req.param("id"), message, mode, project ? { id: project.id, name: project.name, path: project.path } : null);

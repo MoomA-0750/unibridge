@@ -3383,6 +3383,45 @@
   opacity: 0.9;
 }
 
+/* 発言に添える画像（入力欄の下と、送った発言の中） */
+.assistantAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.assistantAttachment {
+  position: relative;
+  display: inline-block;
+}
+
+.assistantAttachmentImage {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--background);
+}
+
+.assistantAttachmentRemove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 /* 返答の下の「この返答の変更を戻す」 */
 .assistantUndo {
   display: flex;
