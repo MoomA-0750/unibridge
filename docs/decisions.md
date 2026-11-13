@@ -1303,3 +1303,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 測った（headless の Chromium、390×844・DPR3、何も操作しない 6 秒）: 1 秒に約 57 回の requestAnimationFrame と、30ms ごとの setInterval が回り続けていた。JS 自体は軽いが、毎コマの Commit・IntersectionObserver の計算で画面の処理が止まらない。ほかの定期の問い合わせは 10 秒に 17 件ほどで、大きくない。
 - 毎コマの確認は視点を送る間隔の揺れを無くすために入れたもの（動かしている間は要る）。そこで、視点・選択・表示を変えたとき・絵が届いたときから 1 秒だけ毎コマと 30ms で回し、あとは 250ms の見回りにした。大きさの変化は 250ms 以内に拾う。
 
+## 2026-11-13 アップロードの Unity で Scene ビューを閉じ、膨らむログを止める
+
+- PC と Android を並べたビルドの試しで、Android の写しの Unity（窓あり・-force-glcore）が 30 分の上限まで進まなかった。ログは 10GB で、Scene ビューの描画の「State comes from an incompatible keyword space」が毎コマ書かれていた。backend はそのログを一度に読もうとして、しばらく応答しなかった。
+- アップロードに Scene ビューは要らないので、UploadAvatar の初めに閉じる。backend はログを1回 8MB ずつ読み、1GB を超えたら止める（ふつうのアップロードのログは 100MB に届かない）。
+

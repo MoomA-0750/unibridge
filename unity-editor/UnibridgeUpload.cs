@@ -301,7 +301,26 @@ public static class UnibridgeUpload
     public static void UploadAvatar()
     {
         Begin(900);
+        CloseSceneViews();
         Run(RunUploadAsync);
+    }
+
+    // ★アップロードの Unity は窓ありで起きるので、前の配置の Scene ビューが毎コマ描かれる。Android の写しでは、
+    //   その描画が「State comes from an incompatible keyword space」を毎コマ書き続け、ログが 30 分で 10GB になり
+    //   ビルドが進まなかった（2026-11-13）。アップロードに Scene ビューは要らないので、初めに閉じる
+    static void CloseSceneViews()
+    {
+        try
+        {
+            foreach (var view in SceneView.sceneViews.ToArray())
+            {
+                if (view is SceneView sv) sv.Close();
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[UnibridgeUpload] could not close Scene views: " + e.Message);
+        }
     }
 
     // =========================================================================

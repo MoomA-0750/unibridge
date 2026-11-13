@@ -362,16 +362,22 @@ function createUnityRunner() {
    * ログファイルの末尾を定期的に読み、新しく増えた行を onLine へ渡す。
    * 戻り値を呼ぶと監視を止め、最後に残っていた分を読み切る。
    */
+  /** これを超えたログは、同じエラーを書き続けて先へ進んでいないとみなす（ふつうのアップロードは 100MB に届かない） */
+  const LOG_LIMIT_BYTES = 1024 * 1024 * 1024;
+
   function tailUnityLog(
     logPath: string,
     onLine: (line: string) => void,
     /** 絞り込む前の全行（コンパイルエラーの見張り用） */
-    onAnyLine?: (line: string) => void
+    onAnyLine?: (line: string) => void,
+    /** ログが LOG_LIMIT_BYTES を超えたとき（同じエラーを毎コマ書き続けている） */
+    onTooLarge?: (bytes: number) => void
   ): () => void {
     let offset = 0;
     let pending = "";
     // 日本語のログ行がread境界で分断されても壊れないようにする
     const decoder = new StringDecoder("utf8");
+    let tooLarge = false;
 
     const pump = () => {
       let size: number;
@@ -386,11 +392,16 @@ function createUnityRunner() {
         pending = "";
       }
       if (size === offset) return;
+      if (size > LOG_LIMIT_BYTES && !tooLarge) {
+        tooLarge = true;
+        onTooLarge?.(size);
+      }
 
       let fd: number | undefined;
       try {
         fd = fs.openSync(logPath, "r");
-        const buf = Buffer.alloc(size - offset);
+        // ★1回に読むのは 8MB まで（ログが毎秒数十 MB 増えたとき、全部を一度に読んで backend が固まった）
+        const buf = Buffer.alloc(Math.min(size - offset, 8 * 1024 * 1024));
         const read = fs.readSync(fd, buf, 0, buf.length, offset);
         offset += read;
         pending += decoder.write(buf.subarray(0, read));
@@ -676,7 +687,13 @@ function createUnityRunner() {
               logLines.push(line);
               onLog?.(line);
             },
-            (line) => watchCompile(line, stopForCompileErrors)
+            (line) => watchCompile(line, stopForCompileErrors),
+            (bytes) => {
+              onLog?.(
+                `[Unity] ログが ${Math.round(bytes / 1e9 * 10) / 10}GB を超えました。同じエラーを書き続けて進んでいないので止めます`
+              );
+              void forceStopUnity(projectPath, proc, onLog);
+            }
           )
         : null;
 
