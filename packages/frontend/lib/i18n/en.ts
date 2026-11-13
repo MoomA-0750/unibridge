@@ -1484,6 +1484,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.step.state_done": " (done)",
   "upload.step.state_failed": " (stopped here)",
   "upload.result_done": "{label}: uploaded",
+  "upload.audit_title": "The check of the built avatar found {count} item(s) (it was still uploaded)",
   "upload.result.avatar": "Avatar",
   "upload.result.avatar_value": "{name} (ver {version})",
   "upload.result.size": "Size",

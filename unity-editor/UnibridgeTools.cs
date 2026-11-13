@@ -7328,6 +7328,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "RenderPreviewFrame":           return RenderPreviewFrame;
             case "RenderClipPreviews":           return RenderClipPreviews;
             case "MeasureClipping":              return MeasureClipping;
+            case "AuditAvatar":                  return AuditAvatar;
             case "ReadBindingValues":            return ReadBindingValues;
             case "SetBindingValues":             return SetBindingValues;
             case "PickPreviewObject":            return PickPreviewObject;

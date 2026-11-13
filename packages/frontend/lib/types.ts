@@ -912,6 +912,8 @@ export type UploadResult = {
    * Unityのログにしか出ないので、失敗時だけbackendが拾って添える
    */
   logIssues?: string[];
+  /** ビルドで焼いたアバターの点検（backend がアップロードのログから拾う） */
+  audit?: { issues: { kind: string; severity: string; message: string }[]; parameterBits?: number; menuItems?: number; missingBindings?: number };
 
   /** SDKの検査で見つかった、ビルドを止める問題（fixable は Auto Fix で直せるか） */
   validationIssues?: { text: string; fixable: boolean }[];

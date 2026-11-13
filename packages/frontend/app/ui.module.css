@@ -7756,3 +7756,11 @@ a.boothCard {
   color: var(--muted);
   white-space: nowrap;
 }
+
+/* アップロードの結果の下の、ビルドしたアバターの点検 */
+.uploadAuditList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+}

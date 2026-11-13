@@ -417,6 +417,8 @@ function summarizeOutcomes(outcomes: UploadTargetOutcome[]): unknown[] {
     version: result?.version,
     bundleBytes: result?.bundleBytes,
     issues: result?.validationIssues?.map((i) => i.text) ?? result?.logIssues,
+    // ビルドで焼いたアバターの点検（効かないメニュー・bit 数・動かす先の無いアニメーション）
+    ...(result?.audit?.issues?.length ? { audit: result.audit.issues.map((i) => `${i.severity}: ${i.message}`) } : {}),
   }));
 }
 

@@ -123,6 +123,11 @@ export type UploadResult = {
    * 失敗した結果を読むときにログから拾って添える。
    */
   logIssues?: string[];
+  /**
+   * ビルドで焼いたアバターの点検（UnibridgeAuditBuildHook がログに出したもの。backend が拾って足す）。
+   * メニューの効かない項目・パラメータの bit 数・動かす先の無いアニメーションなど
+   */
+  audit?: { issues: { kind: string; severity: string; message: string }[]; parameterBits?: number; menuItems?: number; missingBindings?: number };
 };
 
 /** 1プラットフォーム分の実行結果。結果JSONが書かれなかった場合は result が null */
@@ -187,7 +192,27 @@ export function readUploadResult(phase: string, buildTarget?: string): UploadRes
     const issues = extractUnityLogIssues(logPathFor(phase, buildTarget));
     if (issues.length > 0) result.logIssues = issues;
   }
+  const audit = readBuildAudit(logPathFor(phase, buildTarget));
+  if (audit) result.audit = audit;
   return result;
+}
+
+/** アップロードのログから、ビルドで焼いたアバターの点検（最後のもの）を拾う */
+function readBuildAudit(logPath: string): UploadResult["audit"] | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(logPath, "utf-8");
+  } catch {
+    return null;
+  }
+  const lines = text.split(/\r?\n/).filter((l) => l.startsWith("[UnibridgeAudit] build result "));
+  const last = lines[lines.length - 1];
+  if (!last) return null;
+  try {
+    return JSON.parse(last.slice("[UnibridgeAudit] build result ".length)) as UploadResult["audit"];
+  } catch {
+    return null;
+  }
 }
 
 /**

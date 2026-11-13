@@ -39,6 +39,7 @@ export const EDITOR_SCRIPTS = [
   "UnibridgeAnimation.cs",
   "UnibridgeClipPreview.cs",
   "UnibridgeClipping.cs",
+  "UnibridgeAudit.cs",
   "UnibridgeValues.cs",
   "UnibridgeSceneVisibility.cs",
   "UnibridgeConsole.cs",

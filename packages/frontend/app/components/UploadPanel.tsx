@@ -952,6 +952,18 @@ function UploadTargetCard({
           {t("upload.blueprint_saved", { id: result.blueprintId })}
         </p>
       )}
+      {result.audit && result.audit.issues.length > 0 && (
+        <div>
+          <p className={styles.uploadResultTitle}>{t("upload.audit_title", { count: result.audit.issues.length })}</p>
+          <ul className={styles.uploadAuditList}>
+            {result.audit.issues.slice(0, 20).map((i, k) => (
+              <li key={k} className={i.severity === "error" ? styles.menuResultBad : undefined}>
+                {i.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

@@ -1536,6 +1536,7 @@ export const ja = {
   "upload.step.state_done": "（済み）",
   "upload.step.state_failed": "（ここで止まりました）",
   "upload.result_done": "{label}: アップロードしました",
+  "upload.audit_title": "ビルドしたアバターの点検で {count} 件見つかりました（上がってはいます）",
   "upload.result.avatar": "アバター",
   "upload.result.avatar_value": "{name}（ver {version}）",
   "upload.result.size": "サイズ",
