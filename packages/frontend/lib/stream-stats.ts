@@ -96,6 +96,18 @@ export class StreamStats {
     this.motionToPhoton = [];
   }
 
+  /**
+   * 配信をつなぎ直した。★1枚の通し番号と視点の更新番号はつなぐごとに 1 から振り直すので、前の番号を
+   *   持ち越すと「前に描いた番号以下」として描いた1枚を数えなかった。描けている fps が 0 に見え、
+   *   backend に 1fps と知らせて送る速さを落とした（2026-11-13、cramgent の実測）
+   */
+  newConnection(): void {
+    this.received.clear();
+    this.poseSent.clear();
+    this.lastPresentedSeq = 0;
+    this.lastPresentedPoseN = 0;
+  }
+
   summary() {
     const p = this.presented;
     const gaps: number[] = [];
@@ -124,12 +136,14 @@ function dist(xs: number[]) {
 /** 開いている配信の実測（名前ごと）。計測の道具が読む */
 const registry = new Map<string, StreamStats>();
 
+/** 名前の実測を返す。つなぐたびに呼ぶ（番号を振り直したことにする） */
 export function streamStats(name: string): StreamStats {
   let s = registry.get(name);
   if (!s) {
     s = new StreamStats(name);
     registry.set(name, s);
   }
+  s.newConnection();
   return s;
 }
 
