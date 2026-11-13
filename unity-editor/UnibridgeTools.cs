@@ -6238,94 +6238,10 @@ Shader ""Hidden/UnibridgeSelection"" {
         Debug.Log($"[UnibridgeDaemon] READY port={port}");
     }
 
-    // -------------------------------------------------------------------------
-    // 外で書き換えたファイルを読み込む（Unity の窓を前に戻したときの読み込みの代わり）。
-    //
-    // ★ふつうの Unity は、窓を一度外して戻すと（フォーカス）変わったファイルを読み込む。常駐は窓を持たず
-    //   読み込まないので、テクスチャを描き直しても・色を変えた画像を置いても、Unity を起こし直すまで
-    //   古いままだった（2026-11-13、本人の指摘）。Assets の下を見張り、外で変わった絵・モデルなどがあれば、
-    //   書き換えが落ち着いて（0.8 秒）手が空いたときに AssetDatabase.Refresh を呼ぶ。
-    //   Unity が自分で書く物（シーン・Prefab・マテリアル・.meta など）と、仕事の最中と直後（2 秒）の変化は
-    //   数えない（自分の保存で読み込みを繰り返さない）。スクリプトはコンパイルとドメインの読み直しが要るので、
-    //   ここでは読まない（backend が常駐を起こし直す）
-    // -------------------------------------------------------------------------
-
-    private static System.IO.FileSystemWatcher assetWatcher;
-    private static long assetChangedAtTicks;
+    // 外で書き換えたファイルの読み込みの印（backend の見張り → RefreshAssets で何か取り込んだら増やす。
+    // /status の outsideRefreshes。増えたら backend が Scene の配信を描き直す）
     private static long lastRequestEndedTicks;
     private static int outsideRefreshes;
-
-    /// <summary>
-    /// 見張らない物。.meta は Unity が書く。スクリプトはコンパイルとドメインの読み直しが要るので
-    /// backend が常駐を起こし直す。★マテリアル（.mat）も見る。Claude が外で書いたマテリアルを
-    /// 読み込まず、本人が Unity を起こし直すまで当てられなかった（2026-11-13）
-    /// </summary>
-    private static readonly HashSet<string> UnwatchedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ".meta", ".cs", ".asmdef", ".asmref", ".dll", ".rsp", ".tmp",
-    };
-
-    private static void StartAssetWatcher()
-    {
-        if (assetWatcher != null) return;
-        try
-        {
-            string assets = Path.GetFullPath("Assets");
-            assetWatcher = new System.IO.FileSystemWatcher(assets)
-            {
-                IncludeSubdirectories = true,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            };
-            FileSystemEventHandler on = (_, e) => NoteAssetChange(e.FullPath);
-            assetWatcher.Changed += on;
-            assetWatcher.Created += on;
-            assetWatcher.Deleted += on;
-            assetWatcher.Renamed += (_, e) => NoteAssetChange(e.FullPath);
-            assetWatcher.EnableRaisingEvents = true;
-            EditorApplication.update -= AssetWatchTick;
-            EditorApplication.update += AssetWatchTick;
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[UnibridgeDaemon] could not watch Assets for outside changes: {e.Message}");
-        }
-    }
-
-    /// <summary>見張りの知らせ（Unity の外の糸で来る）。数える物だけ時刻を残す</summary>
-    private static void NoteAssetChange(string fullPath)
-    {
-        string ext = Path.GetExtension(fullPath);
-        if (string.IsNullOrEmpty(ext) || UnwatchedExtensions.Contains(ext)) return;
-        if (fullPath.Contains("__NDMF") || fullPath.Contains("ZZZ_GeneratedAssets")) return;
-        // ★仕事の直後の変化を捨てていたら、画面が絶えず読みに来るので外の変化もほとんど捨てられ、
-        //   読み込みまで 25 秒かかった（2026-11-13、tofu）。捨てずに、落ち着いたら読み込む。
-        //   Unity 自身の保存で読み込んでも何も取り込まれないので、そのときは画面を描き直さない（下）
-        Interlocked.Exchange(ref assetChangedAtTicks, DateTime.UtcNow.Ticks);
-    }
-
-    private static void AssetWatchTick()
-    {
-        long at = Interlocked.Read(ref assetChangedAtTicks);
-        if (at == 0 || daemonCurrentMethod != null || daemonPumpBusy) return;
-        if (DateTime.UtcNow.Ticks - at < TimeSpan.FromMilliseconds(800).Ticks) return;
-        Interlocked.Exchange(ref assetChangedAtTicks, 0);
-        try
-        {
-            int before = auditAssetStamp;
-            AssetDatabase.Refresh();
-            // 何も取り込まれなかった（Unity 自身の保存など）なら、ここまで
-            if (auditAssetStamp == before) return;
-            Debug.Log("[UnibridgeDaemon] refreshed assets changed outside Unity");
-            lightingStale = true;
-            Interlocked.Increment(ref outsideRefreshes);
-            // 絵が変わると NDMF のプレビュー（仮の物）が古いままのことがあるので作り直す
-            ScheduleNdmfPreviewReset();
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"[UnibridgeDaemon] refresh after outside changes failed: {e.Message}");
-        }
-    }
 
     private static void StopListening()
     {

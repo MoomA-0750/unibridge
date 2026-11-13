@@ -1279,3 +1279,4 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の会話では、Claude が色を変えるたびに .mat を Bash で書き（GUID も自分で作り）、Unity が読み込まず本人が 2 回 Unity を起こし直していた。明度・色相の微調整も「書いた → 起こし直す → 撮る」を繰り返していた。
 - 値のカードはもうシーンの値と表情の値を、書かずに当てて撮る仕組みを持っている。そこに 3 つ目の対象としてマテリアルを足した（新しいパネルを作らない）。値の名前は Unity の Inspector に近い呼び名（Hue・Saturation・Value・Gamma、Color R/G/B）で出す。lilToon の _MainTexHSVG は、テクスチャを描き直さずに色相・彩度・明度を変えられるので、カードの既定の並びにした。
 - 複製は Unity の AssetDatabase.CopyAsset（asset-op の copy）で行い、GUID は Unity が振る。
+- 見張りは初め Unity の中（Mono の FileSystemWatcher）に置いた。tofu で測ると、png を置いてから読み込むまで 25 秒かかった。まず「仕事の直後の変化は Unity 自身の保存として捨てる」決まりのせいだった。画面が絶えず読む仕事を頼むので、ほとんどの変化を捨てていた。捨てるのをやめても 17 秒かかり、Mono の見張りの知らせ自体が遅かった。backend（Node の fs.watch、Windows の ReadDirectoryChangesW）に移すと 1.04 秒になった。Unity が自分で書く種類は、仕事が終わった直後の変化だけ数えない（backend は仕事の終わりを正確に知っている）。
