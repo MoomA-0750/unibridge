@@ -1160,6 +1160,12 @@ Shader ""Hidden/UnibridgeSelection"" {
             parts.Add($"{l.color.r:0.00}/{l.color.g:0.00}/{l.color.b:0.00}x{l.intensity.ToString("0.00", c)}@{e.x:0}/{e.y:0}");
         }
         parts.Sort(StringComparer.Ordinal);
+        // ★実際に当たっている環境光（球面調和）も入れる。設定が同じでも、Unity を起こした直後は
+        //   まだ作られておらず、最初の1枚だけ色味が違った（2026-11-13、tofu で確かめた）
+        var sh = RenderSettings.ambientProbe;
+        float shSum = 0f;
+        for (int ch = 0; ch < 3; ch++) for (int k = 0; k < 9; k++) shSum += sh[ch, k] * (ch * 9 + k + 1);
+        parts.Add($"sh:{shSum.ToString("0.000", c)}");
         Color sky = RenderSettings.ambientSkyColor;
         parts.Add($"amb:{RenderSettings.ambientMode}:{RenderSettings.ambientIntensity.ToString("0.00", c)}:{sky.r:0.00}/{sky.g:0.00}/{sky.b:0.00}");
         string text = string.Join(";", parts);
@@ -6210,6 +6216,8 @@ Shader ""Hidden/UnibridgeSelection"" {
         EditorApplication.update += PumpDaemonQueue;
 
         StartAssetWatcher();
+        // 環境光を起動の時点で作り始める（最初の1枚の色味が違わないように）
+        try { DynamicGI.UpdateEnvironment(); } catch (Exception) { }
 
         daemonAcceptThread = new Thread(DaemonAcceptLoop)
         {
