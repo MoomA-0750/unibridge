@@ -92,14 +92,21 @@ export function createVideoSink(): VideoSink | null {
  *     決まるので、これに一定の遅れで揃えると、backend の刻みや届く揺れに関わらず動きが等速に見える
  *   - それ以外（ブラウザ・値の送りなど）: backend が描き始めた時刻（capturedAt。backend の時計なので、
  *     直近で一番早く届いた1枚との差で揃える）
- * 一定の遅れは、届くまでの直近の95%＋少しの余裕。増えたらすぐ足し、減ったらゆっくり縮める
- * （縮めるたびに絵が先へ飛ばないように）。間に合わなかった1枚はすぐ描く
+ * 一定の遅れは、届くまでの直近4秒の97%＋少しの余裕。少しずつしか変えない（下の PLAYOUT_UP…）。
+ * 間に合わなかった1枚はすぐ描く
  */
-const PLAYOUT_WINDOW_MS = 2000;
+const PLAYOUT_WINDOW_MS = 4000;
 /** 揺れに足す余裕（ms） */
 const PLAYOUT_MARGIN_MS = 3;
 /** 揃えるために足す遅れの上限（ms）。これより揺れるなら、揃えるより速さを取る */
 const PLAYOUT_MAX_MS = 80;
+/**
+ * 遅れを変える速さ。★足りないときにすぐ足し・余ったら 1/4 ずつ縮めていたら、遅れがのこぎりの歯のように
+ *   上下し、上がるたびに絵が止まり、下がるたびに先へ飛んだ（揺れの中央値 16ms）。1枚ごとに足すのは
+ *   4ms まで（0.5 フレームより小さい）、縮めるのは 1 秒に 2ms まで
+ */
+const PLAYOUT_UP_PER_FRAME_MS = 4;
+const PLAYOUT_DOWN_PER_SEC_MS = 2;
 
 class PlayoutClock {
   private samples: { at: number; d: number }[] = [];
@@ -113,14 +120,15 @@ class PlayoutClock {
     while (this.samples.length && now - this.samples[0].at > PLAYOUT_WINDOW_MS) this.samples.shift();
     const ds = this.samples.map((x) => x.d).sort((a, b) => a - b);
     const base = ds[0];
-    const p95 = ds[Math.min(ds.length - 1, Math.floor(ds.length * 0.95))];
-    const want = base + Math.min(PLAYOUT_MAX_MS, p95 - base) + PLAYOUT_MARGIN_MS;
-    if (this.delay === null || want > this.delay) {
+    const p97 = ds[Math.min(ds.length - 1, Math.floor(ds.length * 0.97))];
+    const want = base + Math.min(PLAYOUT_MAX_MS, p97 - base) + PLAYOUT_MARGIN_MS;
+    if (this.delay === null) {
       this.delay = want;
+    } else if (want > this.delay) {
+      this.delay = Math.min(want, this.delay + PLAYOUT_UP_PER_FRAME_MS);
     } else {
-      // 余っている: 1秒あたり差の 1/4 ずつ縮める
       const dt = Math.min(500, now - this.lastAt);
-      this.delay -= ((this.delay - want) * dt) / 4000;
+      this.delay = Math.max(want, this.delay - (PLAYOUT_DOWN_PER_SEC_MS * dt) / 1000);
     }
     this.lastAt = now;
     return t + this.delay;
