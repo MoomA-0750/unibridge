@@ -6288,9 +6288,9 @@ Shader ""Hidden/UnibridgeSelection"" {
         string ext = Path.GetExtension(fullPath);
         if (string.IsNullOrEmpty(ext) || UnwatchedExtensions.Contains(ext)) return;
         if (fullPath.Contains("__NDMF") || fullPath.Contains("ZZZ_GeneratedAssets")) return;
-        // 仕事の最中と直後に変わった物は Unity 自身が書いた物とみなす
-        if (daemonCurrentMethod != null) return;
-        if (DateTime.UtcNow.Ticks - Interlocked.Read(ref lastRequestEndedTicks) < TimeSpan.FromSeconds(2).Ticks) return;
+        // ★仕事の直後の変化を捨てていたら、画面が絶えず読みに来るので外の変化もほとんど捨てられ、
+        //   読み込みまで 25 秒かかった（2026-11-13、tofu）。捨てずに、落ち着いたら読み込む。
+        //   Unity 自身の保存で読み込んでも何も取り込まれないので、そのときは画面を描き直さない（下）
         Interlocked.Exchange(ref assetChangedAtTicks, DateTime.UtcNow.Ticks);
     }
 
@@ -6302,7 +6302,10 @@ Shader ""Hidden/UnibridgeSelection"" {
         Interlocked.Exchange(ref assetChangedAtTicks, 0);
         try
         {
+            int before = auditAssetStamp;
             AssetDatabase.Refresh();
+            // 何も取り込まれなかった（Unity 自身の保存など）なら、ここまで
+            if (auditAssetStamp == before) return;
             Debug.Log("[UnibridgeDaemon] refreshed assets changed outside Unity");
             lightingStale = true;
             Interlocked.Increment(ref outsideRefreshes);
