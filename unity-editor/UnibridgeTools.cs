@@ -5335,8 +5335,16 @@ Shader ""Hidden/UnibridgeSelection"" {
     {
         try
         {
+            int before = auditAssetStamp;
             AssetDatabase.Refresh();
             Debug.Log("[UnibridgeTools] Assets refreshed");
+            // 何か取り込んだら: Scene の配信を描き直させ（/status の outsideRefreshes）、環境光と NDMF のプレビューを作り直す
+            if (auditAssetStamp != before)
+            {
+                Interlocked.Increment(ref outsideRefreshes);
+                lightingStale = true;
+                ScheduleNdmfPreviewReset();
+            }
         }
         catch (Exception e)
         {
@@ -6215,7 +6223,8 @@ Shader ""Hidden/UnibridgeSelection"" {
         EditorApplication.update -= PumpDaemonQueue;
         EditorApplication.update += PumpDaemonQueue;
 
-        StartAssetWatcher();
+        // 外のファイルの見張りは backend（Node の fs.watch）が持つ（Unity の中の見張りは知らせが 17〜25 秒遅れた）。
+        // 読み込みは RefreshAssets で、何か取り込めば画面を描き直させる
         // 環境光を起動の時点で作り始める（最初の1枚の色味が違わないように）
         try { DynamicGI.UpdateEnvironment(); } catch (Exception) { }
 

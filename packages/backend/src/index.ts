@@ -9,6 +9,7 @@ import { reportLog } from "./logs/bus.js";
 import { browserRouter } from "./routes/browser.js";
 import { boothRouter } from "./routes/booth.js";
 import { resumeInterruptedRuns } from "./assistant/claude.js";
+import { startAssetWatch } from "./unity/asset-watch.js";
 import { xRouter } from "./routes/x.js";
 import { migrateLegacyConfigLocations } from "./config-migration.js";
 import { jobsRouter } from "./routes/jobs.js";
@@ -156,6 +157,7 @@ ensureToolData();
 
 // BullMQ ワーカーを同プロセスで起動（開発時はシンプルにまとめる）
 startWorker();
+startAssetWatch();
 // 常駐を立てる数の上限（古い方から止める）
 startDaemonLimit();
 // Windows のタイマーを 1ms 刻みにする（配信の 60Hz の刻みのため。platform/timer-resolution.ts）
