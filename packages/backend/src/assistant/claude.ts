@@ -97,6 +97,10 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   - 買った物は booth_library で探し（ブラウザのログインを使います）、booth_download で落として import_download で取り込みます。ログインしていなければ、「ブラウザ」パネルで BOOTH にログインしてもらってください。
   - 品を見せるときは、道具の答えの card（\`\`\`unibridge-booth の塊）を返答に貼ってください。画面に絵・名前・値段・スキ数のカードが並び、押すとその品が「ブラウザ」パネルで開きます。カードの品の名前を文で繰り返さず、選んだ理由や違いだけを短く書いてください。
   - 買うのは利用者です。カートに入れる・購入する・スキを付けるなど、BOOTH に書き込む操作はしないでください。買う手前までは、品のページを「ブラウザ」パネルで開いて（browser_open）、利用者に渡してください。
+- X（旧 Twitter）の投稿は x_search（検索）と x_post（1件と、その人の続き・返信）で、ログイン無しで読めます。改変例（ほかの人がそのアバターをどう着せ替え・色替えしたか）や、使われている品を探すときに使ってください。ブラウザで x.com は開かないでください（ログインが要り、読めません）。
+  - 改変例は「<素体の名前> 改変」を feed: media（絵のある投稿だけ）で探すと見つかりやすいです。人気のものに絞るなら min_faves:100 などを言葉に足します。preview で先頭の何件かの絵を見て、合うものを選んでください。
+  - 使われている品は、本文や本人の返信（x_post の authorReplies）に BOOTH の URL で書かれていることが多いです。boothItems の番号を booth_item で引いて、対応アバターを確かめてから勧めてください。品の名前だけが書かれていれば booth_search で探します。
+  - 投稿を見せるときは、道具の答えの card（\`\`\`unibridge-x の塊）を返答に貼ってください。画面に絵と本文のカードが並び、押すと X で開きます。いいね・投稿など、X に書き込む操作はしないでください。
 - 落としたファイルは list_downloads で見られます。.unitypackage や、それを入れた zip は import_download でいま開いているプロジェクトに取り込めます。購入・支払い・投稿など、お金が動く・外に書き込む操作はしないでください。
 - Unity が開いている間にプロジェクトのファイル（Packages・ProjectSettings・Assets のスクリプトなど）を書き換えると、unibridge が Unity を起動し直します。シーンの中身を変えるときは、ファイルを直接書き換えず mcp__unibridge の道具を使ってください。
 - 返答は利用者と同じ言語で、短く。内部の ID や道具の名前ではなく、画面で見える名前で話してください。
@@ -628,6 +632,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     // BOOTH は読むだけ。買った物を落とすのは、利用者が頼んだ品を取り込む手前の作業なので聞かない
     "mcp__unibridge__booth_search", "mcp__unibridge__booth_item", "mcp__unibridge__booth_library",
     "mcp__unibridge__booth_download",
+    // X は読むだけ
+    "mcp__unibridge__x_search", "mcp__unibridge__x_post",
     // アップロードは画面の確認ダイアログで本人が同意する。その前に「許可／拒否」を重ねて聞かない
     "mcp__unibridge__upload_avatar",
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,

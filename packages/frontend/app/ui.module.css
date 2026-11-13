@@ -7694,3 +7694,20 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+
+/* X の投稿カード（XCards）は BOOTH のカードの作りを使い、名前の代わりに本文を3行まで出す */
+a.boothCard {
+  text-decoration: none;
+}
+
+.xCardText {
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}

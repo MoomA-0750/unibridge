@@ -1204,3 +1204,13 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
   - WebCodecs で描いた番号を ack に返していたので、描く時刻まで手元に置く分だけ backend が待った。デコードできた番号を返すようにした。
 - 結果（3回、本人の Firefox も同じ Scene を MSE で流している中で）: 描けたのは 53〜56fps、揺れが 0.5 フレームを超える1枚は 3〜4%（95% で 3〜4ms）、操作から表示まで 83〜116ms。止まり 0〜1回。
 - 残り: 0.5 フレームを超える 3〜4% は、Unity の1枚がたまに 100ms 以上掛かる（GPU・メインスレッドの混み）ときで、遅れの決め方では吸えない分。http の MSE は測り始めと同じ（38fps・揺れ 56%）で、手を入れていない。Firefox も WebCodecs を持つので、https で開けば同じ映し方になる。
+
+## 2026-11-13 X の改変例を Claude が探せるようにする（FxTwitter を借りる）
+
+- 本人の頼み: 改変例などを X で漁れるようにしたい。fxtwitter を使えばうまく取れるのでは。
+- x.com はログインしないと検索も投稿も読めず、サーバーのブラウザでログインさせるとパスワードを扱うことになる。公式の API は検索が有料。
+- FxTwitter は `/2/search`（q・feed=latest|top|media・count・cursor）と `/2/conversation/<id>`（投稿・同じ人の続き・返信）をログイン無しで JSON で出している（ソースは FxEmbed/FxEmbed の packages/atmosphere/src/providers/twitter/search.ts）。X の検索の書き方（min_faves:・filter:images）も通る。2026-11-13 に「シフォン 改変」で top 23 件・media 46 件が取れた。
+- 改変例の「使用アセット」は本人の返信に BOOTH の URL で書かれることが多い（1件の投稿の本人の返信から BOOTH の品 7 つが取れた）。そこで x_post は本人の返信を分けて返し、BOOTH の品の番号を抜き出す。booth_item でそのまま引ける。
+- Claude が絵を見ないと改変例を選べないので、x_search の preview と x_post の images で絵を渡す。全件に付けると重いので、数を Claude が決める。
+- カードを押したときは「ブラウザ」パネルではなく利用者の端末の新しいタブで開く。サーバーのブラウザは X にログインしていないことが多く、利用者の端末なら全部見える。
+- FxTwitter は第三者の無料のサービスで、止まる・形が変わることがある。そのときは x_failed で Claude に伝わる。名乗りは「unibridge」だけにし、連絡先は送らない。

@@ -85,8 +85,17 @@ export function BoothCards({ spec }: { spec: BoothCardsSpec }) {
   );
 }
 
-/** 品の絵。横の位置で何枚目を見せるかを決める（離れたら1枚目に戻す） */
-function BoothCardImages({ images, onSwipe }: { images: string[]; onSwipe: () => void }) {
+/** 品の絵。横の位置で何枚目を見せるかを決める（離れたら1枚目に戻す）。X の投稿カードも使う */
+export function BoothCardImages({
+  images,
+  onSwipe,
+  src = boothImageUrl,
+}: {
+  images: string[];
+  onSwipe: () => void;
+  /** 絵の URL を、backend が控えたものの URL にする */
+  src?: (u: string) => string;
+}) {
   const [index, setIndex] = useState(0);
   const count = images.length;
   // 見る前に次の絵を読んでおく（替えたときに白く抜けない）
@@ -137,7 +146,7 @@ function BoothCardImages({ images, onSwipe }: { images: string[]; onSwipe: () =>
           <img
             key={u}
             className={styles.boothCardImage}
-            src={boothImageUrl(u)}
+            src={src(u)}
             alt=""
             loading="lazy"
             draggable={false}

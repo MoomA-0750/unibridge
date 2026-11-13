@@ -53,6 +53,39 @@ function boothCard(ids) {
   return "```unibridge-booth\n" + JSON.stringify({ ids }) + "\n```";
 }
 
+/** 返答に貼る X の投稿カードの塊（画面が本文・絵を引いて並べる） */
+function xCard(ids) {
+  if (!ids.length) return undefined;
+  return "```unibridge-x\n" + JSON.stringify({ ids }) + "\n```";
+}
+
+/** X の絵を backend で取って（控えて）、Claude に見せる形にする */
+async function xImageContent(u, size = "small") {
+  try {
+    const res = await fetch(`${BASE}/api/x/image?u=${encodeURIComponent(u)}&size=${size}`);
+    if (!res.ok) return null;
+    const mimeType = res.headers.get("content-type") || "image/jpeg";
+    return { type: "image", data: Buffer.from(await res.arrayBuffer()).toString("base64"), mimeType };
+  } catch {
+    return null;
+  }
+}
+
+/** Claude に渡す投稿の短い形 */
+function xBrief(p) {
+  return {
+    id: p.id,
+    author: p.author,
+    text: p.text.length > 400 ? p.text.slice(0, 400) + "…" : p.text,
+    date: p.createdAt.slice(0, 10),
+    likes: p.likes,
+    photos: p.photos.length,
+    ...(p.videoThumbs.length ? { videos: p.videoThumbs.length } : {}),
+    ...(p.boothItems.length ? { boothItems: p.boothItems } : {}),
+    ...(p.replyingTo ? { replyingTo: p.replyingTo } : {}),
+  };
+}
+
 async function api(method, path, body) {
   const res = await fetch(BASE + path, {
     method,
@@ -1165,6 +1198,93 @@ const tools = [
         }
         if (Date.now() > deadline) throw new Error("download timed out");
       }
+    },
+  },
+
+  // ---------------------------------------------------------------------------
+  // X（FxTwitter 越しに、ログイン無しで読む。改変例・使われている品を探す。読むだけ）
+  // ---------------------------------------------------------------------------
+  {
+    name: "x_search",
+    description:
+      "Search posts on X (Twitter) without logging in, e.g. to find avatar edit examples (改変例) and the items people use. " +
+      "query: X search syntax works (e.g. 'シフォン 改変 min_faves:100', '#シフォン改変', 'from:<user>', '-filter:replies', 'since:2026-01-01'). " +
+      "Japanese words work best for VRChat avatars (e.g. '<avatar name> 改変', '<avatar name> 衣装'). " +
+      "feed: top (default, popular and relevant) | latest | media (only posts with pictures/videos; best for edit examples). " +
+      "Returns a compact list (id, author, text, date, likes, number of photos, BOOTH item ids written in the text). " +
+      "preview: also return the first picture of the first N posts (0-8) so you can see them. " +
+      "cursor: pass the returned cursor to get the next page. " +
+      "Show posts to the user by pasting the returned card block in your reply. Open one with x_post to read the author's own replies (often the list of used items).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        feed: { type: "string", enum: ["top", "latest", "media"] },
+        count: { type: "number", description: "How many posts (default 20, max 40)." },
+        preview: { type: "number", description: "Attach the first picture of the first N posts (default 0, max 8)." },
+        cursor: { type: "string" },
+      },
+      required: ["query"],
+    },
+    run: async ({ query, feed = "top", count = 20, preview = 0, cursor }) => {
+      const qs = new URLSearchParams({ q: query, feed, count: String(Math.min(40, Math.max(1, Math.round(count)))) });
+      if (cursor) qs.set("cursor", cursor);
+      const r = await api("GET", `/api/x/search?${qs}`);
+      const out = {
+        query: r.query,
+        feed: r.feed,
+        posts: r.posts.map(xBrief),
+        nextCursor: r.cursor,
+        card: xCard(r.posts.filter((p) => p.photos.length || p.videoThumbs.length).slice(0, 12).map((p) => p.id)),
+        ...(r.posts.length ? {} : { note: "No posts. Try fewer or different words, or feed: latest." }),
+      };
+      const n = Math.min(8, Math.max(0, Math.round(preview)));
+      if (!n) return out;
+      const content = [];
+      for (const p of r.posts.filter((p) => p.photos.length || p.videoThumbs.length).slice(0, n)) {
+        const img = await xImageContent(p.photos[0] ?? p.videoThumbs[0]);
+        if (!img) continue;
+        content.push({ type: "text", text: `post ${p.id} by @${p.author}` });
+        content.push(img);
+      }
+      content.push({ type: "text", text: JSON.stringify(out) });
+      return { __content: content };
+    },
+  },
+  {
+    name: "x_post",
+    description:
+      "Read one X post by id (from x_search) or URL: its text, the author's own follow-up posts and replies " +
+      "(edit examples often list the used items there), other people's replies, and the BOOTH item ids found in them " +
+      "(look them up with booth_item). images: also return its pictures (up to 4) so you can see the edit.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Post id, or a x.com / twitter.com / fxtwitter.com status URL." },
+        images: { type: "boolean" },
+      },
+      required: ["id"],
+    },
+    run: async ({ id, images = false }) => {
+      const m = /status(?:es)?\/(\d{5,25})/.exec(String(id)) ?? /^\s*(\d{5,25})\s*$/.exec(String(id));
+      if (!m) throw new Error("Give a post id or a status URL.");
+      const r = await api("GET", `/api/x/posts/${m[1]}`);
+      const out = {
+        post: { ...xBrief(r.post), text: r.post.text, url: r.post.url, reposts: r.post.reposts, replies: r.post.replies },
+        thread: r.thread.length > 1 ? r.thread.slice(1).map(xBrief) : undefined,
+        authorReplies: r.authorReplies.map(xBrief),
+        replies: r.replies.slice(0, 10).map(xBrief),
+        boothItems: r.boothItems,
+        card: xCard([r.post.id]),
+      };
+      if (!images) return out;
+      const content = [];
+      for (const u of [...r.post.photos, ...r.post.videoThumbs].slice(0, 4)) {
+        const img = await xImageContent(u, "medium");
+        if (img) content.push(img);
+      }
+      content.push({ type: "text", text: JSON.stringify(out) });
+      return { __content: content };
     },
   },
 

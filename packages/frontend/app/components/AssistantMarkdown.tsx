@@ -5,6 +5,7 @@ import styles from "../ui.module.css";
 import { ValuesCard, parseValuesSpec } from "./ValuesCard";
 import { ChoicesCard, parseChoicesSpec } from "./ChoicesCard";
 import { BoothCards, parseBoothSpec } from "./BoothCards";
+import { XCards, parseXSpec } from "./XCards";
 
 // ---------------------------------------------------------------------------
 // Claude の返答を描く。Claude のアプリと同じく簡単な Markdown を読む:
@@ -13,6 +14,7 @@ import { BoothCards, parseBoothSpec } from "./BoothCards";
 // ```unibridge-values の塊は、値をその場で直すカード（ValuesCard）として出す。
 // ```unibridge-choices の塊は、押すと答えを送る選択肢（ChoicesCard）として出す。
 // ```unibridge-booth の塊は、BOOTH の商品カード（BoothCards）として出す。
+// ```unibridge-x の塊は、X の投稿カード（XCards）として出す。
 //
 // ★HTML は描かない（文字として出す）。画像は unibridge が控えた絵（道具が撮ったもの）だけを出す。
 //   外の URL の画像は読み込ませない（返答から外へ通信が飛ばないように）。
@@ -195,6 +197,12 @@ export function AssistantMarkdown({ text }: { text: string }) {
             if (b.lang === "unibridge-booth") {
               const spec = parseBoothSpec(b.text);
               if (spec) return <BoothCards key={k} spec={spec} />;
+              if (!b.closed) return null;
+            }
+            // X の投稿カード（押すと X で開く）
+            if (b.lang === "unibridge-x") {
+              const spec = parseXSpec(b.text);
+              if (spec) return <XCards key={k} spec={spec} />;
               if (!b.closed) return null;
             }
             return (

@@ -2757,3 +2757,28 @@ export function fetchBoothCards(ids: number[]): Promise<{ items: BoothCardItem[]
 export function boothImageUrl(u: string): string {
   return `/api/booth/image?u=${encodeURIComponent(u)}`;
 }
+
+// ---------------------------------------------------------------------------
+// X（Claude の返答の投稿カード）
+// ---------------------------------------------------------------------------
+
+export type XCardItem = {
+  id: string;
+  url: string;
+  author: string;
+  authorName: string;
+  text: string;
+  createdAt: string;
+  likes: number;
+  photos: string[];
+  videoThumbs: string[];
+};
+
+export function fetchXCards(ids: string[]): Promise<{ items: XCardItem[] }> {
+  return request(`/api/x/cards?ids=${ids.join(",")}`, { cache: "no-store" });
+}
+
+/** X の絵も backend が取って控えたものを出す */
+export function xImageUrl(u: string): string {
+  return `/api/x/image?u=${encodeURIComponent(u)}`;
+}
