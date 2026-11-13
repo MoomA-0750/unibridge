@@ -484,7 +484,7 @@ export function cancelAssistant(): boolean {
 /** 道具の呼び出しを、画面に出す短い文にする */
 function summarize(name: string, input: Record<string, unknown>): string {
   const short = name.replace(/^mcp__unibridge__/, "");
-  const parts = ["path", "propertyPath", "value", "prefabPath", "parentPath", "menuPath", "find", "pattern", "file_path", "command", "url"]
+  const parts = ["path", "propertyPath", "value", "prefabPath", "parentPath", "menuPath", "find", "pattern", "file_path", "command", "url", "query"]
     .filter((k) => input[k] !== undefined && input[k] !== "")
     .map((k) => String(input[k]));
   // まとめて頼んだ件数（paths・edits・values）
