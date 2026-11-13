@@ -248,6 +248,74 @@ previewRouter.post("/clips", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /api/preview/clipping  { poses?: string[], scenePath?, avatarId?, bodyPath?, clothPaths?: string[], images?, width?, height? }
+//
+// 体の貫通を姿勢ごとに数で測る（UnibridgeClipping.cs）。シーンは変えない。Claude の check_clipping が使う
+// ---------------------------------------------------------------------------
+
+const CLIPPING_LINE = /^\[UnibridgeClipping\] result (\{.*\})$/;
+const CLIPPING_ERROR = /^\[UnibridgeClipping\] error (.*)$/;
+
+previewRouter.post("/clipping", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    poses?: unknown;
+    scenePath?: string;
+    avatarId?: string;
+    bodyPath?: string;
+    clothPaths?: unknown;
+    images?: boolean;
+    width?: number;
+    height?: number;
+  } | null;
+  const id = `clipping-${Date.now().toString(36)}-${frameSeq++}`;
+  const outPrefix = path.join(config.screenshotDir, id);
+  fs.mkdirSync(config.screenshotDir, { recursive: true });
+  const args = ["-out", outPrefix];
+  const poses = Array.isArray(body?.poses) ? body!.poses.filter((x): x is string => typeof x === "string" && /^[a-z_]+$/.test(x)).slice(0, 8) : [];
+  if (poses.length) args.push("-poses", poses.join(","));
+  if (body?.scenePath) args.push("-scenePath", body.scenePath);
+  if (body?.avatarId) args.push("-avatarId", body.avatarId);
+  if (typeof body?.bodyPath === "string" && body.bodyPath) args.push("-bodyPath", body.bodyPath);
+  const cloth = Array.isArray(body?.clothPaths) ? body!.clothPaths.filter((x): x is string => typeof x === "string" && x !== "") : [];
+  if (cloth.length) args.push("-clothPaths", cloth.join(";"));
+  if (body?.images) args.push("-images", "1");
+  for (const k of ["width", "height"] as const) {
+    const v = body?.[k];
+    if (typeof v === "number" && Number.isFinite(v)) args.push(`-${k}`, String(Math.round(v)));
+  }
+
+  type PoseResult = { pose: string; poking: unknown[]; exposedHidden: unknown[]; image?: string };
+  let result = null as ({ poses: PoseResult[] } & Record<string, unknown>) | null;
+  let error = null as string | null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.MeasureClipping", idempotent: true, extraArgs: args }, (line) => {
+      lines.push(line);
+      const m = CLIPPING_LINE.exec(line);
+      if (m) result = JSON.parse(m[1]);
+      const e = CLIPPING_ERROR.exec(line);
+      if (e) error = e[1];
+    });
+  } catch (e) {
+    return c.json({ error: error ?? (e instanceof Error ? e.message : String(e)), logs: lines.slice(-10) }, 500);
+  }
+  if (!result) return c.json({ error: error ?? "Unity did not return the measurement", logs: lines.slice(-10) }, 500);
+  const r = result;
+  // 絵は base64 で返す（道具がそのまま Claude に渡す）
+  for (const p of r.poses) {
+    if (!p.image) continue;
+    try {
+      const data = fs.readFileSync(p.image).toString("base64");
+      fs.rmSync(p.image, { force: true });
+      p.image = data;
+    } catch {
+      delete p.image;
+    }
+  }
+  return c.json(r);
+});
+
+// ---------------------------------------------------------------------------
 // POST /api/preview/values  { kind: "scene"|"clip", clipPath?, avatarId?, scenePath?, bindings: [{path,type?,property}] }
 //
 // 値を読む（UnibridgeValues.cs）。Claude パネルの返答に埋めるカードが、開いたときの今の値を取る。

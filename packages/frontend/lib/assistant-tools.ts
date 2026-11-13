@@ -39,6 +39,7 @@ export function toolKey(name: string): MessageKey | null {
     case "browser_screenshot":
     case "scene_screenshot":
     case "preview_clips":
+    case "check_clipping":
     case "list_downloads":
     case "extract_download":
     case "place_download":

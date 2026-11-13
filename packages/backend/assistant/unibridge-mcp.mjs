@@ -812,6 +812,54 @@ const tools = [
   },
 
   {
+    name: "check_clipping",
+    description:
+      "Measure, without changing the scene, where the body pokes through the clothing and where hidden body parts show, " +
+      "by putting the avatar in several poses (humanoid muscles). Uses the Modular Avatar preview shape when it is on " +
+      "(Shape Changer deletions included) and makes Merge Armature outfits follow the body. Per pose and body region (humanoid bone): " +
+      "poking = body vertices outside the clothing surface near it (count and deepest mm); " +
+      "exposedHidden = body vertices hidden or shrunk (Shape Changer, *OFF*/shrink/hide shape keys) with no clothing over them " +
+      "(a thinned or missing part you can see). Use it after dressing an avatar and after each fix, and compare the numbers. " +
+      "poses: rest, arms_down, arms_up, walk, crouch, sit, legs_open (default rest, arms_down, walk, crouch). " +
+      "images: also return a picture per pose, framed on the worst region. bodyPath / clothPaths override the automatic choice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        avatar: { type: "string", description: "Avatar GameObject path. Omit when the scene has one humanoid avatar." },
+        poses: { type: "array", items: { type: "string", enum: ["rest", "arms_down", "arms_up", "walk", "crouch", "sit", "legs_open"] } },
+        images: { type: "boolean" },
+        bodyPath: { type: "string", description: "Body mesh path under the avatar (e.g. Body_base)." },
+        clothPaths: { type: "array", items: { type: "string" }, description: "Outfit paths under the avatar (default: Merge Armature outfits)." },
+      },
+    },
+    run: async ({ scenePath, avatar, poses, images = false, bodyPath, clothPaths }) => {
+      const sp = await currentScenePath(scenePath);
+      const avatarId = avatar ? (await resolve(avatar, sp)).node.id : undefined;
+      await settleAfterWrite();
+      const r = await api("POST", "/api/preview/clipping", { scenePath: sp, avatarId, poses, images, bodyPath, clothPaths, width: 448, height: 448 });
+      const summary = {
+        avatar: r.avatar,
+        body: r.body,
+        clothing: r.clothing,
+        hidingShapes: r.hidingShapes,
+        modularAvatarPreview: r.modularAvatarPreview,
+        poses: r.poses.map(({ image, ...p }) => p),
+        ...(r.modularAvatarPreview ? {} : { note: "The Modular Avatar preview is off, so Shape Changer deletions were not applied to the body shape." }),
+      };
+      if (!images) return summary;
+      const content = [];
+      for (const p of r.poses) {
+        if (!p.image) continue;
+        content.push({ type: "text", text: `pose ${p.pose}` });
+        content.push({ type: "image", data: p.image, mimeType: "image/jpeg" });
+      }
+      content.push({ type: "text", text: JSON.stringify(summary) });
+      return { __content: content };
+    },
+  },
+
+  {
     name: "preview_clips",
     description:
       "Apply animation clips (facial expressions, gestures, toggles) to the avatar one at a time and take a picture of each — " +

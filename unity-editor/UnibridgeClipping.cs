@@ -1,0 +1,566 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using UnityEditor;
+
+// =============================================================================
+// 体の貫通を、姿勢ごとに数で測る（Claude の check_clipping）。シーンは変えない（当てて測って戻す）。
+//
+// ★着せ替えの貫通を、Claude は撮った絵を見て判断していた。絵の向き・大きさで見落とし、片足だけの
+//   ニーハイを「設定漏れ」と取り違えて、見えている脚まで細らせた（2026-11-13、tofu の salt-avatar）。
+//   ほかの AI 改変ツール（Unity AI Agent の OutfitFittingTools、OpenForge の重なりの検出、
+//   felixchaos のスキルの「歩きのアニメで見る」）に倣い、姿勢を当てて数で測る。
+//
+// 測るもの（姿勢ごと、体の部位ごと）:
+//   - poking: 素体が衣装の面より外に出ている頂点の数と、いちばん深いところ（mm）
+//     衣装の頂点が近く（3cm 以内）にある素体の頂点だけを見る（素肌の部分は貫通ではない）
+//   - exposedHidden: 素体を隠す・縮めるもの（Modular Avatar の Shape Changer、素体の *OFF*・shrink・hide の
+//     シェイプキー）で動いた素体の頂点のうち、元の位置の近くに衣装が無いもの。隠したところが見えている
+//     （細った脚・穴が見える）
+//
+// 形は NDMF のプレビューの仮の Renderer があればそれで測る（Modular Avatar の削除・シェイプキーが入った形）。
+// 衣装の骨は、Modular Avatar の Merge Armature の衣装なら、名前で対応する素体の骨に付いていく
+// （シーンでは衣装の骨は別の木で、素体に姿勢を当てても衣装は動かない）。
+//
+// 呼び出し: -executeMethod UnibridgeTools.MeasureClipping -out <接頭辞> [-avatarId ..] [-poses rest,arms_down,..]
+//           [-bodyPath ..] [-clothPaths a;b] [-images 1] [-width 512 -height 512]
+// 結果は1行で: [UnibridgeClipping] result {...}
+// =============================================================================
+public static partial class UnibridgeTools
+{
+    private static readonly string[] DefaultClippingPoses = { "rest", "arms_down", "walk", "crouch" };
+
+    /// <summary>姿勢の名前 → Humanoid の筋肉の値（名前は HumanTrait.MuscleName）。書いていない筋肉は今のまま</summary>
+    private static Dictionary<string, float> ClippingPoseMuscles(string pose)
+    {
+        var m = new Dictionary<string, float>();
+        switch (pose)
+        {
+            case "arms_down":
+                m["Left Arm Down-Up"] = -0.55f; m["Right Arm Down-Up"] = -0.55f;
+                m["Left Arm Front-Back"] = 0.1f; m["Right Arm Front-Back"] = 0.1f;
+                m["Left Forearm Stretch"] = 1f; m["Right Forearm Stretch"] = 1f;
+                break;
+            case "arms_up":
+                m["Left Arm Down-Up"] = 1f; m["Right Arm Down-Up"] = 1f;
+                m["Left Shoulder Down-Up"] = 0.6f; m["Right Shoulder Down-Up"] = 0.6f;
+                break;
+            case "walk":
+                m["Left Arm Down-Up"] = -0.55f; m["Right Arm Down-Up"] = -0.55f;
+                m["Left Arm Front-Back"] = -0.3f; m["Right Arm Front-Back"] = 0.4f;
+                m["Left Upper Leg Front-Back"] = 0.45f; m["Left Lower Leg Stretch"] = 0.4f;
+                m["Right Upper Leg Front-Back"] = -0.35f; m["Right Lower Leg Stretch"] = 0.1f;
+                break;
+            case "crouch":
+                m["Left Arm Down-Up"] = -0.4f; m["Right Arm Down-Up"] = -0.4f;
+                m["Left Upper Leg Front-Back"] = 0.9f; m["Right Upper Leg Front-Back"] = 0.9f;
+                m["Left Lower Leg Stretch"] = -0.9f; m["Right Lower Leg Stretch"] = -0.9f;
+                m["Left Foot Up-Down"] = 0.4f; m["Right Foot Up-Down"] = 0.4f;
+                m["Spine Front-Back"] = 0.3f;
+                break;
+            case "sit":
+                m["Left Arm Down-Up"] = -0.5f; m["Right Arm Down-Up"] = -0.5f;
+                m["Left Upper Leg Front-Back"] = 0.6f; m["Right Upper Leg Front-Back"] = 0.6f;
+                m["Left Lower Leg Stretch"] = -0.6f; m["Right Lower Leg Stretch"] = -0.6f;
+                break;
+            case "legs_open":
+                m["Left Arm Down-Up"] = -0.5f; m["Right Arm Down-Up"] = -0.5f;
+                m["Left Upper Leg In-Out"] = 0.7f; m["Right Upper Leg In-Out"] = 0.7f;
+                break;
+        }
+        return m;
+    }
+
+    public static void MeasureClipping()
+    {
+        var restore = new List<Action>();
+        try
+        {
+            string outPrefix = GetArg("-out") ?? "";
+            TryLoadScene(out string _);
+            GameObject avatar = ResolveClipAvatar(out string avatarError);
+            if (avatar == null) { Debug.LogError($"[UnibridgeClipping] error {avatarError}"); Done(1); return; }
+            Animator anim = avatar.GetComponent<Animator>();
+            if (anim == null || anim.avatar == null || !anim.avatar.isHuman)
+            {
+                Debug.LogError("[UnibridgeClipping] error the avatar is not humanoid (poses need a humanoid Animator)");
+                Done(1);
+                return;
+            }
+            string[] poses = (GetArg("-poses") ?? "").Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
+            if (poses.Length == 0) poses = DefaultClippingPoses;
+            bool images = GetArg("-images") == "1";
+            int width = Mathf.Clamp(ParseIntArg("-width", 512), 64, 1280);
+            int height = Mathf.Clamp(ParseIntArg("-height", 512), 64, 1280);
+
+            SkinnedMeshRenderer body = PickBody(avatar, GetArg("-bodyPath"));
+            if (body == null) { Debug.LogError("[UnibridgeClipping] error no body mesh found; pass bodyPath"); Done(1); return; }
+            List<SkinnedMeshRenderer> cloth = PickCloth(avatar, body, GetArg("-clothPaths"));
+            if (cloth.Count == 0) { Debug.LogError("[UnibridgeClipping] error no clothing mesh found; pass clothPaths"); Done(1); return; }
+
+            List<Renderer> sceneRenderers = CollectSceneRenderers();
+            SkinnedMeshRenderer ProxyOf(SkinnedMeshRenderer smr)
+            {
+                foreach (Renderer r in sceneRenderers)
+                    if (IsPreviewProxy(r) && r is SkinnedMeshRenderer p && PreviewProxyOriginal(r, sceneRenderers) == smr) return p;
+                return null;
+            }
+
+            // 骨の今の形を控える（最後に戻す）
+            var saved = avatar.GetComponentsInChildren<Transform>(true)
+                .Select(t => (t, t.localPosition, t.localRotation, t.localScale)).ToList();
+            restore.Add(() =>
+            {
+                foreach (var (t, p, r, s) in saved)
+                {
+                    if (t == null) continue;
+                    t.localPosition = p; t.localRotation = r; t.localScale = s;
+                }
+            });
+
+            var boneToHuman = new Dictionary<Transform, HumanBodyBones>();
+            foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+            {
+                if (hb == HumanBodyBones.LastBone) continue;
+                Transform t = anim.GetBoneTransform(hb);
+                if (t != null && !boneToHuman.ContainsKey(t)) boneToHuman[t] = hb;
+            }
+            var follow = MergeArmatureFollowers(avatar);
+            var hidingShapes = HidingShapes(avatar, body);
+
+            var handler = new HumanPoseHandler(anim.avatar, avatar.transform);
+            var rest = new HumanPose();
+            handler.GetHumanPose(ref rest);
+
+            var poseJson = new List<string>();
+            var ci = CultureInfo.InvariantCulture;
+            for (int pi = 0; pi < poses.Length; pi++)
+            {
+                string pose = poses[pi];
+                // 毎回、控えた形から当て直す
+                foreach (var (t, p, r, s) in saved) { if (t != null) { t.localPosition = p; t.localRotation = r; t.localScale = s; } }
+                if (pose != "rest")
+                {
+                    var hp = new HumanPose { bodyPosition = rest.bodyPosition, bodyRotation = rest.bodyRotation, muscles = (float[])rest.muscles.Clone() };
+                    foreach (var kv in ClippingPoseMuscles(pose))
+                    {
+                        int mi = Array.IndexOf(HumanTrait.MuscleName, kv.Key);
+                        if (mi >= 0) hp.muscles[mi] = kv.Value;
+                    }
+                    handler.SetHumanPose(ref hp);
+                    // SetHumanPose は腰の位置も動かすので、アバターの置き場は元のまま
+                    avatar.transform.localPosition = saved[0].localPosition;
+                    avatar.transform.localRotation = saved[0].localRotation;
+                }
+                foreach (var f in follow) f.Apply();
+
+                // 測る形（NDMF のプレビューの形があればそれ）
+                SkinnedMeshRenderer bodyShape = ProxyOf(body) ?? body;
+                var clothShapes = cloth.Select(c => ProxyOf(c) ?? c).ToList();
+                ClothIndex index = BuildClothIndex(clothShapes);
+                var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
+                var exposed = new Dictionary<string, (int count, Bounds bounds)>();
+
+                using (var bodyBake = BakedWorld.Of(bodyShape))
+                {
+                    for (int v = 0; v < bodyBake.verts.Length; v++)
+                    {
+                        Vector3 p = bodyBake.verts[v];
+                        if (!index.Nearest(p, 0.03f, out Vector3 cp, out Vector3 cn)) continue;
+                        float d = Vector3.Dot(p - cp, cn);
+                        if (d <= 0.0008f) continue;
+                        string region = RegionOf(bodyShape, bodyBake.mesh, v, boneToHuman);
+                        poking.TryGetValue(region, out var cur);
+                        var b = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
+                        b.Encapsulate(p);
+                        poking[region] = (cur.count + 1, Mathf.Max(cur.max, d), b);
+                    }
+                }
+
+                // 隠したところ: 隠す・縮めるシェイプキーで動いた頂点の、元の位置の近くに衣装があるか
+                if (hidingShapes.Count > 0)
+                {
+                    var weights = hidingShapes.Select(h => (h.index, body.GetBlendShapeWeight(h.index))).ToList();
+                    foreach (var (i, _) in weights) body.SetBlendShapeWeight(i, 0f);
+                    BakedWorld unshrunk;
+                    try { unshrunk = BakedWorld.Of(body); }
+                    finally { foreach (var (i, w) in weights) body.SetBlendShapeWeight(i, w); }
+                    using (unshrunk)
+                    {
+                        var moved = new HashSet<int>();
+                        foreach (var h in hidingShapes)
+                        {
+                            if (h.applied <= 0f) continue;
+                            for (int v = 0; v < h.deltas.Length; v++)
+                                if (h.deltas[v].sqrMagnitude * h.applied * h.applied > 1e-6f) moved.Add(v);
+                        }
+                        foreach (int v in moved)
+                        {
+                            if (v >= unshrunk.verts.Length) continue;
+                            Vector3 p = unshrunk.verts[v];
+                            if (index.Nearest(p, 0.025f, out _, out _)) continue;
+                            string region = RegionOf(body, unshrunk.mesh, v, boneToHuman);
+                            exposed.TryGetValue(region, out var cur);
+                            var b = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
+                            b.Encapsulate(p);
+                            exposed[region] = (cur.count + 1, b);
+                        }
+                    }
+                }
+
+                // 絵: いちばん多いところに寄って、姿勢を当てた形を撮る
+                string imagePath = "";
+                if (images && !string.IsNullOrEmpty(outPrefix))
+                {
+                    Bounds? focus = null;
+                    if (poking.Count > 0) focus = poking.OrderByDescending(k => k.Value.count).First().Value.bounds;
+                    else if (exposed.Count > 0) focus = exposed.OrderByDescending(k => k.Value.count).First().Value.bounds;
+                    imagePath = $"{outPrefix}-{pi}.jpg";
+                    var shotRestore = new List<Action>();
+                    try
+                    {
+                        foreach (var smr in avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                            BakeForPreview(ProxyOf(smr) ?? smr, shotRestore);
+                        EnsurePreviewCamera().aspect = (float)width / height;
+                        PreviewPose shot = focus.HasValue ? FramePose(avatar, focus.Value, hipsOf(anim)) : ClipPreviewPose(avatar, "body");
+                        WritePreviewImage(RenderPreviewTexture(shot, width, height), imagePath, 85);
+                    }
+                    finally
+                    {
+                        for (int r = shotRestore.Count - 1; r >= 0; r--) { try { shotRestore[r](); } catch (Exception) { } }
+                    }
+                }
+
+                var sb = new StringBuilder();
+                sb.Append($"{{\"pose\":\"{EscapeJson(pose)}\",\"poking\":[");
+                sb.Append(string.Join(",", poking.OrderByDescending(k => k.Value.count).Select(k =>
+                    $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count},\"maxMm\":{(k.Value.max * 1000f).ToString("0.0", ci)}}}")));
+                sb.Append("],\"exposedHidden\":[");
+                sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
+                    $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
+                sb.Append($"],\"image\":\"{EscapeJson(imagePath)}\"}}");
+                poseJson.Add(sb.ToString());
+            }
+
+            bool preview = ProxyOf(body) != null;
+            Debug.Log("[UnibridgeClipping] result {"
+                + $"\"avatar\":\"{EscapeJson(avatar.name)}\","
+                + $"\"body\":\"{EscapeJson(AnimationUtility.CalculateTransformPath(body.transform, avatar.transform))}\","
+                + $"\"clothing\":[{string.Join(",", cloth.Select(c => $"\"{EscapeJson(AnimationUtility.CalculateTransformPath(c.transform, avatar.transform))}\""))}],"
+                + $"\"hidingShapes\":[{string.Join(",", hidingShapes.Where(h => h.applied > 0f).Select(h => $"\"{EscapeJson(h.name)}\""))}],"
+                + $"\"modularAvatarPreview\":{(preview ? "true" : "false")},"
+                + $"\"mergeArmatureBones\":{follow.Count},"
+                + $"\"poses\":[{string.Join(",", poseJson)}]"
+                + "}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UnibridgeClipping] error {e.Message}");
+            Debug.LogError($"[UnibridgeTools] MeasureClipping failed: {e}");
+            Done(1);
+            return;
+        }
+        finally
+        {
+            for (int r = restore.Count - 1; r >= 0; r--) { try { restore[r](); } catch (Exception) { } }
+        }
+        Done(0);
+    }
+
+    private static Transform hipsOf(Animator anim) => anim.GetBoneTransform(HumanBodyBones.Hips);
+
+    /// <summary>範囲が収まるように、正面（背中側なら後ろ）から写す</summary>
+    private static PreviewPose FramePose(GameObject avatar, Bounds bounds, Transform hips)
+    {
+        Vector3 forward = avatar.transform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
+        forward.Normalize();
+        Vector3 center = hips != null ? hips.position : avatar.transform.position;
+        Vector3 flat = bounds.center - center;
+        flat.y = 0f;
+        Vector3 view = Vector3.Dot(flat, forward) < -0.1f ? -forward : forward;
+        Camera cam = EnsurePreviewCamera();
+        float radius = Mathf.Max(bounds.extents.magnitude, 0.12f);
+        float halfFov = Mathf.Deg2Rad * Mathf.Max(5f, Mathf.Min(cam.fieldOfView, Camera.VerticalToHorizontalFieldOfView(cam.fieldOfView, cam.aspect)) * 0.5f);
+        return new PreviewPose
+        {
+            target = bounds.center,
+            distance = radius / Mathf.Sin(halfFov) * 1.1f,
+            yaw = Mathf.Atan2(-view.x, -view.z) * Mathf.Rad2Deg,
+            pitch = 5f,
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // 素体と衣装を選ぶ
+    // -------------------------------------------------------------------------
+
+    private static readonly System.Text.RegularExpressions.Regex NotClothing =
+        new System.Text.RegularExpressions.Regex("hair|ear|tail|eye|face|head|teeth|tongue|kemono|mimi|shippo", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static SkinnedMeshRenderer PickBody(GameObject avatar, string path)
+    {
+        if (!string.IsNullOrEmpty(path))
+        {
+            Transform t = avatar.transform.Find(path);
+            return t != null ? t.GetComponent<SkinnedMeshRenderer>() : null;
+        }
+        return avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false)
+            .Where(s => s.sharedMesh != null && s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0 && s.transform.parent == avatar.transform)
+            .OrderByDescending(s => s.sharedMesh.vertexCount)
+            .FirstOrDefault();
+    }
+
+    private static List<SkinnedMeshRenderer> PickCloth(GameObject avatar, SkinnedMeshRenderer body, string paths)
+    {
+        if (!string.IsNullOrEmpty(paths))
+        {
+            var list = new List<SkinnedMeshRenderer>();
+            foreach (string p in paths.Split(';').Select(x => x.Trim()).Where(x => x.Length > 0))
+            {
+                Transform t = avatar.transform.Find(p);
+                if (t == null) continue;
+                list.AddRange(t.GetComponentsInChildren<SkinnedMeshRenderer>(false).Where(s => s.sharedMesh != null && s.enabled));
+            }
+            return list.Distinct().ToList();
+        }
+        // Modular Avatar の Merge Armature の衣装（Merge Armature の付いた物の親が衣装の根）
+        var roots = avatar.GetComponentsInChildren<MonoBehaviour>(false)
+            .Where(m => m != null && m.GetType().Name == "ModularAvatarMergeArmature")
+            .Select(m => m.transform.parent != null ? m.transform.parent : m.transform)
+            .Distinct().ToList();
+        IEnumerable<SkinnedMeshRenderer> found = roots.Count > 0
+            ? roots.SelectMany(r => r.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+            : avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false).Where(s => s != body && !NotClothing.IsMatch(s.name));
+        return found.Where(s => s != body && s.sharedMesh != null && s.enabled && !NotClothing.IsMatch(s.name)).Distinct().ToList();
+    }
+
+    // -------------------------------------------------------------------------
+    // 衣装の骨を素体の骨に付いていかせる（Merge Armature）
+    // -------------------------------------------------------------------------
+
+    private class BoneFollower
+    {
+        public Transform bone, target;
+        public Vector3 localPos;
+        public Quaternion localRot;
+        public void Apply()
+        {
+            bone.position = target.TransformPoint(localPos);
+            bone.rotation = target.rotation * localRot;
+        }
+    }
+
+    private static List<BoneFollower> MergeArmatureFollowers(GameObject avatar)
+    {
+        var result = new List<BoneFollower>();
+        foreach (var mb in avatar.GetComponentsInChildren<MonoBehaviour>(true))
+        {
+            if (mb == null || mb.GetType().Name != "ModularAvatarMergeArmature") continue;
+            var so = new SerializedObject(mb);
+            string prefix = so.FindProperty("prefix")?.stringValue ?? "";
+            string suffix = so.FindProperty("suffix")?.stringValue ?? "";
+            string targetPath = so.FindProperty("mergeTarget.referencePath")?.stringValue ?? "";
+            Transform target = string.IsNullOrEmpty(targetPath) ? null : avatar.transform.Find(targetPath);
+            if (target == null)
+            {
+                Animator a = avatar.GetComponent<Animator>();
+                Transform hips = a != null ? a.GetBoneTransform(HumanBodyBones.Hips) : null;
+                target = hips != null ? hips.parent : null;
+            }
+            if (target == null) continue;
+            var byName = new Dictionary<string, Transform>();
+            foreach (Transform t in target.GetComponentsInChildren<Transform>(true))
+                if (!byName.ContainsKey(t.name)) byName[t.name] = t;
+            // 親から順に（親を動かしてから子）
+            foreach (Transform t in mb.transform.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == mb.transform) continue;
+                string n = t.name;
+                if (prefix.Length > 0 && n.StartsWith(prefix)) n = n.Substring(prefix.Length);
+                if (suffix.Length > 0 && n.EndsWith(suffix)) n = n.Substring(0, n.Length - suffix.Length);
+                if (!byName.TryGetValue(n, out Transform b)) continue;
+                result.Add(new BoneFollower
+                {
+                    bone = t,
+                    target = b,
+                    localPos = b.InverseTransformPoint(t.position),
+                    localRot = Quaternion.Inverse(b.rotation) * t.rotation,
+                });
+            }
+        }
+        return result;
+    }
+
+    // -------------------------------------------------------------------------
+    // 素体を隠す・縮めるシェイプキー
+    // -------------------------------------------------------------------------
+
+    private class HidingShape
+    {
+        public int index;
+        public string name;
+        public float applied; // 0〜1（今効いている強さ）
+        public Vector3[] deltas;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex HidingName =
+        new System.Text.RegularExpressions.Regex("off|shrink|hide|delete|cut", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static List<HidingShape> HidingShapes(GameObject avatar, SkinnedMeshRenderer body)
+    {
+        Mesh mesh = body.sharedMesh;
+        var list = new List<HidingShape>();
+        // Modular Avatar の Shape Changer が素体に効かせるもの（効いている物だけ）
+        var fromMa = new Dictionary<string, float>();
+        string bodyPath = AnimationUtility.CalculateTransformPath(body.transform, avatar.transform);
+        foreach (var mb in avatar.GetComponentsInChildren<MonoBehaviour>(false))
+        {
+            if (mb == null || !mb.enabled || mb.GetType().Name != "ModularAvatarShapeChanger") continue;
+            var so = new SerializedObject(mb);
+            SerializedProperty shapes = so.FindProperty("m_shapes");
+            if (shapes == null || !shapes.isArray) continue;
+            for (int i = 0; i < shapes.arraySize; i++)
+            {
+                SerializedProperty el = shapes.GetArrayElementAtIndex(i);
+                if ((el.FindPropertyRelative("Object.referencePath")?.stringValue ?? "") != bodyPath) continue;
+                string name = el.FindPropertyRelative("ShapeName")?.stringValue ?? "";
+                int type = el.FindPropertyRelative("ChangeType")?.intValue ?? 0;
+                float value = el.FindPropertyRelative("Value")?.floatValue ?? 0f;
+                fromMa[name] = type == 0 ? 1f : Mathf.Clamp01(value / 100f);
+            }
+        }
+        for (int i = 0; i < mesh.blendShapeCount; i++)
+        {
+            string name = mesh.GetBlendShapeName(i);
+            float applied = Mathf.Clamp01(body.GetBlendShapeWeight(i) / 100f);
+            bool ma = fromMa.TryGetValue(name, out float maApplied);
+            if (!ma && !(HidingName.IsMatch(name) && applied > 0f)) continue;
+            var deltas = new Vector3[mesh.vertexCount];
+            mesh.GetBlendShapeFrameVertices(i, mesh.GetBlendShapeFrameCount(i) - 1, deltas, null, null);
+            list.Add(new HidingShape { index = i, name = name, applied = Mathf.Max(applied, ma ? maApplied : 0f), deltas = deltas });
+        }
+        return list;
+    }
+
+    // -------------------------------------------------------------------------
+    // 形を世界の位置に焼く・近い衣装の頂点を探す
+    // -------------------------------------------------------------------------
+
+    private sealed class BakedWorld : IDisposable
+    {
+        public Mesh mesh;
+        public Vector3[] verts;
+        public Vector3[] normals;
+
+        public static BakedWorld Of(SkinnedMeshRenderer smr)
+        {
+            var mesh = new Mesh();
+            smr.BakeMesh(mesh, true);
+            // BakeMesh(useScale) の頂点は、Renderer の位置と向きだけを掛ければ世界の位置になる
+            Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+            Vector3[] v = mesh.vertices;
+            Vector3[] n = mesh.normals;
+            for (int i = 0; i < v.Length; i++) v[i] = m.MultiplyPoint3x4(v[i]);
+            for (int i = 0; i < n.Length; i++) n[i] = (smr.transform.rotation * n[i]).normalized;
+            return new BakedWorld { mesh = mesh, verts = v, normals = n };
+        }
+
+        public void Dispose()
+        {
+            if (mesh != null) UnityEngine.Object.DestroyImmediate(mesh);
+        }
+    }
+
+    private sealed class ClothIndex
+    {
+        public float cell;
+        public Dictionary<Vector3Int, List<int>> grid = new Dictionary<Vector3Int, List<int>>();
+        public List<Vector3> pos = new List<Vector3>();
+        public List<Vector3> nrm = new List<Vector3>();
+
+        Vector3Int Key(Vector3 p) => new Vector3Int(Mathf.FloorToInt(p.x / cell), Mathf.FloorToInt(p.y / cell), Mathf.FloorToInt(p.z / cell));
+
+        public void Add(Vector3 p, Vector3 n)
+        {
+            int i = pos.Count;
+            pos.Add(p);
+            nrm.Add(n);
+            var k = Key(p);
+            if (!grid.TryGetValue(k, out var l)) grid[k] = l = new List<int>();
+            l.Add(i);
+        }
+
+        public bool Nearest(Vector3 p, float within, out Vector3 at, out Vector3 normal)
+        {
+            at = default;
+            normal = default;
+            int r = Mathf.CeilToInt(within / cell);
+            Vector3Int k = Key(p);
+            float best = within * within;
+            int bi = -1;
+            for (int x = -r; x <= r; x++)
+                for (int y = -r; y <= r; y++)
+                    for (int z = -r; z <= r; z++)
+                    {
+                        if (!grid.TryGetValue(new Vector3Int(k.x + x, k.y + y, k.z + z), out var l)) continue;
+                        foreach (int i in l)
+                        {
+                            float d = (pos[i] - p).sqrMagnitude;
+                            if (d < best) { best = d; bi = i; }
+                        }
+                    }
+            if (bi < 0) return false;
+            at = pos[bi];
+            normal = nrm[bi];
+            return true;
+        }
+    }
+
+    private static ClothIndex BuildClothIndex(List<SkinnedMeshRenderer> cloth)
+    {
+        var index = new ClothIndex { cell = 0.015f };
+        foreach (var c in cloth)
+        {
+            using (var b = BakedWorld.Of(c))
+                for (int i = 0; i < b.verts.Length && i < b.normals.Length; i++) index.Add(b.verts[i], b.normals[i]);
+        }
+        return index;
+    }
+
+    /// <summary>頂点がいちばん強く付いている骨から、Humanoid の部位の名前を出す（無ければ骨の名前）</summary>
+    private static string RegionOf(SkinnedMeshRenderer smr, Mesh baked, int vertex, Dictionary<Transform, HumanBodyBones> boneToHuman)
+    {
+        Mesh mesh = smr.sharedMesh;
+        Transform[] bones = smr.bones;
+        if (mesh == null || bones == null || bones.Length == 0) return "unknown";
+        var counts = mesh.GetBonesPerVertex();
+        var weights = mesh.GetAllBoneWeights();
+        if (vertex >= counts.Length) return "unknown";
+        int start = 0;
+        // 頂点ごとの重みは並べて入っている。数えて始まりを出す（大きなメッシュでは控える）
+        if (!boneWeightStart.TryGetValue(mesh, out int[] starts))
+        {
+            starts = new int[counts.Length];
+            int s = 0;
+            for (int i = 0; i < counts.Length; i++) { starts[i] = s; s += counts[i]; }
+            boneWeightStart[mesh] = starts;
+        }
+        start = starts[vertex];
+        int n = counts[vertex];
+        if (n == 0) return "unknown";
+        BoneWeight1 top = weights[start];
+        for (int i = 1; i < n; i++) if (weights[start + i].weight > top.weight) top = weights[start + i];
+        Transform t = top.boneIndex < bones.Length ? bones[top.boneIndex] : null;
+        for (Transform u = t; u != null; u = u.parent)
+            if (boneToHuman.TryGetValue(u, out HumanBodyBones hb)) return hb.ToString();
+        return t != null ? t.name : "unknown";
+    }
+
+    private static readonly Dictionary<Mesh, int[]> boneWeightStart = new Dictionary<Mesh, int[]>();
+}

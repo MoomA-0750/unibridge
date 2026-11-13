@@ -88,6 +88,7 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 衣装を着せる・体を衣装に合わせるとき（貫通・はみ出しを直すとき）:
   - 素体を隠す・縮めるのは、衣装に入っている Modular Avatar（Shape Changer など）の役目です。素体の *_OFF・shrink などのシェイプキーを素体に直接入れて隠さないでください。衣装を替えても残り、見えている脚が細る・消えるなどの崩れになります（素体の靴用の Foot_HighHeel のように、衣装の説明が素体に入れるよう書いているものは入れてかまいません）。
   - 衣装の設定が片側だけ・足りないように見えても、衣装の不備と決めつけないでください。左右で違うデザイン（片足だけのニーハイなど）や、別の部品が受け持っていることがよくあります。商品ページの絵（booth_item）・README・衣装の Prefab の作りで確かめ、分からなければ直す前に利用者に聞いてください。
+  - 着せたあと・直すたびに check_clipping で測ってください（姿勢を当てて、体の部位ごとに「素体が衣装から出ている頂点の数と深さ（poking）」「隠した・縮めた素体が衣装に覆われず見えている頂点の数（exposedHidden）」を返します）。直したら測り直して数で比べ、poking と exposedHidden の両方が減ったかを確かめてください。exposedHidden が増えるなら隠しすぎです。絵が要るときは images を付けます。
   - set_values・set_property は、書いたあとに Unity が読み直した値（now）を返します。頼んだ値と違えば（warning）、効いていません。read_values・set_values の controlledBy は、その値を Modular Avatar のコンポーネント（衣装の Shape Changer・Object Toggle）が上書きしているという印です。シーンの値を変えても見た目は変わらないので、そのコンポーネントを直すか、利用者に聞いてください。
   - 見た目は Modular Avatar のプレビュー込みで scene_screenshot に写ります（書き換えのたびに作り直してから撮ります）。直す前と後を、同じ向きで撮って比べてください。直したつもりの場所が利用者の指摘と違っていないか、指摘された場所（「右足の見える部分」など）に寄って撮って確かめてください。
 - 頼みの読み方が2つ以上あり、選び方で結果が大きく変わるとき（消す・置き換える・どこまで直すか）は、作業の前に unibridge-choices で短く確かめてください。読み方が1つなら確かめずに進めてください。
@@ -704,7 +705,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__get_status", "mcp__unibridge__list_scenes", "mcp__unibridge__list_prefabs",
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
     "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot", "mcp__unibridge__preview_clips",
-    "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values",
+    "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values", "mcp__unibridge__check_clipping",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",
