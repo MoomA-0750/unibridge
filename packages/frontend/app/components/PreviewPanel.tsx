@@ -81,9 +81,11 @@ const QUALITY = 75;
 
 /**
  * 押し出し型ストリームで、視点の更新を同時に送ってよい件数。ブラウザの同一ホストへの
- * 接続は6本まで（HTTP/1.1）で、うち1本はストリーム自身が使う。他の画面の要求の分を残す
+ * 接続は6本まで（HTTP/1.1）で、うち1本はストリーム自身が使う。他の画面の要求の分を残す。
+ * https（tailscale serve。HTTP/2 で1本に束ねる）では本数の縛りが無いので 6 件まで送る
+ * （視点を画面の書き換えごとに送るので、3 件では往復が 50ms を超えると送る時機が遅れた）
  */
-const MAX_UPDATES_IN_FLIGHT = 3;
+const MAX_UPDATES_IN_FLIGHT = typeof location !== "undefined" && location.protocol === "https:" ? 6 : 3;
 
 /**
  * 画面が表示されるまで待つ。
@@ -638,7 +640,11 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           // 映し方が描く時刻まで手元に置く分（数枚）は数えない（2秒の窓で比べ、差が 2 割を超えたときだけ）
           const drawn = meter.presentedFps(2000);
           const got = meter.receivedFps(2000);
-          const fpsNow = got - drawn >= Math.max(3, got * 0.2) ? Math.max(1, drawn) : 0;
+          // ★WebCodecs は知らせない。描く時刻に揃えるために重なった1枚を捨てる（描けないのではない）ので、
+          //   捨てた分を「描けていない」と数えて送る速さを下げ、遅れが 230ms まで伸びた（2026-11-13、
+          //   cramgent の実測）。デコードが追いつかないときは、デコードできた番号の ack で backend が待つ
+          const fpsNow =
+            !sink?.presentsFrames && got - drawn >= Math.max(3, got * 0.2) ? Math.max(1, drawn) : 0;
           if (fpsNow !== sentFps && (fpsNow === 0 || Math.abs(fpsNow - sentFps) >= 3)) {
             body.fps = fpsNow;
             sentFps = fpsNow;
