@@ -1308,3 +1308,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - PC と Android を並べたビルドの試しで、Android の写しの Unity（窓あり・-force-glcore）が 30 分の上限まで進まなかった。ログは 10GB で、Scene ビューの描画の「State comes from an incompatible keyword space」が毎コマ書かれていた。backend はそのログを一度に読もうとして、しばらく応答しなかった。
 - アップロードに Scene ビューは要らないので、UploadAvatar の初めに閉じる。backend はログを1回 8MB ずつ読み、1GB を超えたら止める（ふつうのアップロードのログは 100MB に届かない）。
 
+## 2026-11-13 iPhone で fps の表示が 0 のままだった件
+
+- `?ubdebug=1` で iPhone 13 Pro（iOS 18.7・http なので MSE）から配信の内側の数を送らせた。届いた絵はすべて描かれ（requestVideoFrameCallback の呼び出しと照合が一致）、動かしている間は 35ms おきに描けていた。
+- ところが expectedDisplayTime が performance.now() より約 257,013 秒小さく、描いた時刻が「ずっと前」として数えられ、直近 1 秒の枚数が 0 になっていた。1 秒以上離れていたらいまの時刻で数える。
+- Safari の開発メニューから Web Inspector につなぐ道も試したが、メニューが手早く出せなかった。画面から backend のログへ送る道（?ubdebug=1）は、ほかの端末を調べるときにも使えるので残す。
+

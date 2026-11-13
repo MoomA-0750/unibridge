@@ -469,7 +469,12 @@ class MseSink implements VideoSink {
       }
       if (found >= 0) {
         this.diag.matched++;
-        this.stats?.onPresented(this.times[found].seq, meta.expectedDisplayTime);
+        // ★iPhone の Safari の expectedDisplayTime は performance.now() と別の時計（実測で 25 万秒ずれていた）。
+        //   そのまま渡すと描いた1枚がすべて「ずっと前」に数えられ、fps が 0 のままだった（2026-11-13）。
+        //   1 秒以上離れていたら、いまの時刻で数える
+        const now = performance.now();
+        const at = Math.abs(meta.expectedDisplayTime - now) < 1000 ? meta.expectedDisplayTime : now;
+        this.stats?.onPresented(this.times[found].seq, at);
       }
       if (this.element.isConnected || this.sb) v.requestVideoFrameCallback!(onFrame);
     };
