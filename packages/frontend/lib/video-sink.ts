@@ -107,15 +107,22 @@ const PLAYOUT_MAX_MS = 80;
  */
 const PLAYOUT_UP_PER_FRAME_MS = 4;
 const PLAYOUT_DOWN_PER_SEC_MS = 2;
+/** 直近で一番早く届いた1枚よりこれ以上遅い絵は、揃えずにすぐ描く（ms） */
+const PLAYOUT_STALE_MS = 500;
 
 class PlayoutClock {
   private samples: { at: number; d: number }[] = [];
   private delay: number | null = null;
   private lastAt = 0;
 
-  /** 時刻 t の絵がデコードできた（now）。描く時刻を返す */
+  /** 時刻 t の絵がデコードできた（now）。描く時刻を返す（揃えられない古い絵は now） */
   due(t: number, now: number): number {
     const d = now - t;
+    // ★つないだ直後の1枚は、前に変えた視点（数秒前）で描かれる。これを測りに入れると遅れが数秒になり、
+    //   縮めるのはゆっくりなので、以後の絵がずっと先に回されて描かれず、止まったとみなして繋ぎ直しを
+    //   繰り返した（2026-11-13、cramgent の実測）。揃えられないほど古い絵は、測らずにすぐ描く
+    if (this.samples.length && d > this.samples.reduce((m, x) => Math.min(m, x.d), Infinity) + PLAYOUT_STALE_MS) return now;
+    if (!this.samples.length && d > PLAYOUT_STALE_MS) return now;
     this.samples.push({ at: now, d });
     while (this.samples.length && now - this.samples[0].at > PLAYOUT_WINDOW_MS) this.samples.shift();
     const ds = this.samples.map((x) => x.d).sort((a, b) => a - b);
@@ -126,6 +133,9 @@ class PlayoutClock {
       this.delay = want;
     } else if (want > this.delay) {
       this.delay = Math.min(want, this.delay + PLAYOUT_UP_PER_FRAME_MS);
+    } else if (this.delay - want > PLAYOUT_MAX_MS) {
+      // 大きく余っている（遅れの元が無くなった）。ゆっくり縮めると何秒も遅れたままになるので、一度に縮める
+      this.delay = want;
     } else {
       const dt = Math.min(500, now - this.lastAt);
       this.delay = Math.max(want, this.delay - (PLAYOUT_DOWN_PER_SEC_MS * dt) / 1000);
