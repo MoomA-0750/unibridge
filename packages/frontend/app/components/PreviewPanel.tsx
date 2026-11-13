@@ -214,10 +214,13 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
       ? (selectedIds.length > 0 ? selectedIds : [selectedNode.id]).join(",")
       : "";
   const outlineRef = useRef(outlineId);
+  /** 配信の見回りを起こす（視点・選択・表示を変えたとき。止まっている間は見回りを間引いている） */
+  const wakeStreamRef = useRef<(() => void) | null>(null);
   /** いま Inspector に出している物（押したとき、Prefab の中へ1段入るかの基準） */
   const currentIdRef = useRef("");
   useEffect(() => {
     outlineRef.current = outlineId;
+    wakeStreamRef.current?.();
     currentIdRef.current = selectionKind === "node" && dumpedScenePath && selectedNode ? selectedNode.id : "";
   }, [outlineId, selectionKind, dumpedScenePath, selectedNode]);
   const [pickError, setPickError] = useState<unknown>(null);
@@ -253,6 +256,7 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
   const viewRef = useRef(viewFlags);
   useEffect(() => {
     viewRef.current = viewFlags;
+    wakeStreamRef.current?.();
   }, [viewFlags]);
   const [viewMenu, setViewMenu] = useState(false);
   /** 指で操作する端末か（案内の文を替える） */
@@ -411,6 +415,7 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
     (next: PreviewPose | null) => {
       poseRef.current = next;
       poseAtRef.current = performance.now();
+      wakeStreamRef.current?.();
       setPose(next);
     },
     [setPose],
@@ -701,13 +706,30 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
         let gotFrame = false;
         // ★視点は画面の書き換えごとに送る（30ms おきと1枚届いたときだけに送っていて、送る間隔が 20〜35ms に
         //   ばらついた。描かれる絵の動きは視点を送った時刻で決まるので、送る間隔の揺れがそのまま動きの揺れになる）
+        // ★動かしていない間は回さない（2026-11-13、iPhone 13 Pro が止まっている画面でも熱くなりカクついた。
+        //   測ると、何もしていなくても毎コマの確認と 30ms ごとの見回りが回り続けていた）。
+        //   視点を動かした・絵が届いたときに起こし、最後の動きから 1 秒は毎コマ・30ms で回し、あとは 250ms の見回りだけ
         let poseRaf = 0;
+        let activeUntil = performance.now() + 1000;
+        const ACTIVE_MS = 1000;
         const poseTick = () => {
+          poseRaf = 0;
           if (poseRef.current !== sentPose) sendUpdate();
-          poseRaf = requestAnimationFrame(poseTick);
+          if (performance.now() < activeUntil) poseRaf = requestAnimationFrame(poseTick);
         };
+        let watch = 0;
+        const wake = () => {
+          activeUntil = performance.now() + ACTIVE_MS;
+          if (!poseRaf) poseRaf = requestAnimationFrame(poseTick);
+          if (watch) {
+            window.clearTimeout(watch);
+            watch = window.setTimeout(watchTick, 30);
+          }
+        };
+        wakeStreamRef.current = wake;
         poseRaf = requestAnimationFrame(poseTick);
-        const watch = window.setInterval(() => {
+        const watchTick = () => {
+          watch = window.setTimeout(watchTick, performance.now() < activeUntil ? 30 : 250);
           const v = viewportRef.current;
           // 枠が隠れた（大きさ 0）。閉じて、見えるまで待つ
           if (!hasSize(v)) {
@@ -724,7 +746,8 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           ) {
             sendUpdate();
           }
-        }, 30);
+        };
+        watch = window.setTimeout(watchTick, 30);
 
         try {
           const stream = await openPreviewStream(
@@ -760,6 +783,8 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
               meter.onReceived(frame.seq, frame.poseN);
               meter.onPresented(frame.seq);
             }
+            // 絵が届いている間は見回りを速くする（描いた印 ack をすぐ返す）
+            wake();
             sendUpdate();
 
             // 構図を任せた（視点なし）ときだけ、Unityが決めた視点が載ってくる
@@ -819,8 +844,10 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           // 隠れたので閉じた。見えるまで待って開き直す
         } finally {
           if (!gotFrame && !inner.signal.aborted) quickEnds += 1;
-          window.clearInterval(watch);
+          window.clearTimeout(watch);
+          watch = 0;
           cancelAnimationFrame(poseRaf);
+          if (wakeStreamRef.current === wake) wakeStreamRef.current = null;
           document.removeEventListener("visibilitychange", onHidden);
           controller.signal.removeEventListener("abort", onAbort);
           inner.abort();
