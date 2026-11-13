@@ -496,6 +496,8 @@ export function FileBrowser({
         if (!alive) return;
         setPreviews((old) => ({ ...old, ...res.previews }));
         want = res.pending;
+        // Unity が止まっている（作ってある絵だけ返った）。起こさないので頼み直さない
+        if ((res as { unityStopped?: boolean }).unityStopped) return;
       } catch {
         return; // 絵が無いだけ（種類の目印のまま）
       }

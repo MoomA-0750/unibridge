@@ -3,7 +3,7 @@ import { apiError } from "../api-errors";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
-import { runUnityJob } from "../unity/process.js";
+import { isUnityRunning, runUnityJob } from "../unity/process.js";
 import { CodedError } from "../api-errors.js";
 
 // ---------------------------------------------------------------------------
@@ -140,6 +140,8 @@ hierarchyRouter.get("/", (c) => {
 const VIS_LINE = /^\[UnibridgeVisibility\] (\{.*\})$/;
 
 hierarchyRouter.get("/visibility", async (c) => {
+  // 止まっていれば起こさない（目の印は表示だけ。起きたら画面が読み直す）
+  if (!isUnityRunning()) return c.json({ hidden: [], unpickable: [], unityStopped: true });
   let got: { hidden?: string[]; unpickable?: string[] } | null = null;
   const lines: string[] = [];
   try {
@@ -167,6 +169,8 @@ const HANDLES_LINE = /^\[UnibridgeHandles\] (\{.*\})$/;
 hierarchyRouter.get("/handles", async (c) => {
   const ids = (c.req.query("ids") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (ids.length === 0) return c.json({ hasCenter: false, center: [0, 0, 0], handles: [] });
+  // 止まっていれば起こさない（取っ手は表示だけ）
+  if (!isUnityRunning()) return c.json({ hasCenter: false, center: [0, 0, 0], handles: [], unityStopped: true });
   let got: unknown = null;
   const lines: string[] = [];
   try {

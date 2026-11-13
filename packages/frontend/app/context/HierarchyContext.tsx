@@ -1609,9 +1609,26 @@ function useHierarchyState() {
   //   ツリーが見えているときしか ensureLoaded は呼ばれないので、Hierarchy を閉じている
   //   レイアウトでは Unity を起こさない
   const firstDumpTriedRef = useRef(false);
+  // ★Unity が止まっていて前回の木があれば、開いただけでは起こさない（Hierarchy を開くたびに Unity を
+  //   起こしていた。2026-11-13）。Unity が起きたら1回読み直す
+  const [unityState, setUnityState] = useState<string | null>(null);
+  useUnityStatusFeed((st) => setUnityState(st?.state ?? null));
+  const deferredUntilRunningRef = useRef(false);
+  useEffect(() => {
+    if (deferredUntilRunningRef.current && unityState === "running") {
+      deferredUntilRunningRef.current = false;
+      window.setTimeout(() => void refresh(), 0);
+    }
+  });
   useEffect(() => {
     if (!loadedRef.current || firstDumpTriedRef.current) return;
     if (running || assetType !== "scene" || !scenesLoaded || !selectedScene) {
+      return;
+    }
+    if (unityState === null) return; // Unity の様子がまだ分からない
+    if (unityState !== "running" && roots && roots.length > 0) {
+      firstDumpTriedRef.current = true;
+      deferredUntilRunningRef.current = true;
       return;
     }
     // 予約は取り消さない（描き直しのたびに取り消すと、二度と読まれないことがある）

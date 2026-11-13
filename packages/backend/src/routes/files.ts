@@ -5,7 +5,7 @@ import path from "path";
 import crypto from "crypto";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { config } from "../config.js";
-import { runUnityJob, stopUnityDaemon } from "../unity/process.js";
+import { runUnityJob, stopUnityDaemon, isUnityRunning } from "../unity/process.js";
 import { apiError, CodedError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
 import { queuePackageImport } from "../files/package-import.js";
@@ -169,7 +169,8 @@ filesRouter.put("/content", async (c) => {
   // スクリプト（コンパイルが要るもの）は常駐を起こし直して読み込ませる。ほかは読み込み直しだけ
   const rel2 = rel.replace(/\\/g, "/");
   if (/\.(cs|asmdef|asmref|dll)$/i.test(rel2)) void stopUnityDaemon("スクリプトを書き換えたため");
-  else if (rel2.startsWith("Assets/") || rel2.startsWith("Packages/")) {
+  // 止まっていれば起こさない（次に起きたとき Unity が自分で読み込む）
+  else if ((rel2.startsWith("Assets/") || rel2.startsWith("Packages/")) && isUnityRunning()) {
     void runUnityJob({ executeMethod: "UnibridgeTools.RefreshAssets" }, () => {}).catch(() => {
       // 読み込み直せなくても保存は済んでいる（次に Unity を起こしたときに読み込む）
     });
@@ -399,6 +400,8 @@ filesRouter.post("/previews", async (c) => {
       else ask.push(p);
     }
     if (ask.length === 0) return c.json({ previews, pending: [] });
+    // 止まっていれば起こさない（作ってある絵だけ返す。起きたら画面が残りを頼み直す）
+    if (!isUnityRunning()) return c.json({ previews, pending: ask, unityStopped: true });
     paths.splice(0, paths.length, ...ask);
     const listFile = path.join(config.screenshotDir, "asset-previews-request.json");
     fs.writeFileSync(listFile, JSON.stringify(paths), "utf-8");
@@ -542,7 +545,19 @@ filesRouter.post("/import-package", async (c) => {
 // ---------------------------------------------------------------------------
 const CREATABLE_LINE = /^\[UnibridgeCreatable\] (\{.*\})$/;
 
+/** 作れるものの控え（プロジェクトごと）。★Unity が止まっていても、前に読んだ一覧を返す（ファイルパネルを開くたびに起こしていた） */
+function creatableCachePath(): string {
+  return path.join(config.screenshotDir, "creatable.json");
+}
+
 filesRouter.get("/creatable", async (c) => {
+  if (!isUnityRunning()) {
+    try {
+      return c.json({ ...JSON.parse(fs.readFileSync(creatableCachePath(), "utf-8")), cached: true });
+    } catch {
+      return c.json({ items: [], unityStopped: true });
+    }
+  }
   let got: unknown = null;
   const lines: string[] = [];
   try {
@@ -554,6 +569,14 @@ filesRouter.get("/creatable", async (c) => {
   } catch (e) {
     if (e instanceof CodedError) return c.json(e.body(), 409);
     return c.json({ error: e instanceof Error ? e.message : String(e), logs: lines.slice(-10) }, 500);
+  }
+  if (got) {
+    try {
+      fs.mkdirSync(config.screenshotDir, { recursive: true });
+      fs.writeFileSync(creatableCachePath(), JSON.stringify(got), "utf-8");
+    } catch {
+      // 控えられなくても返す
+    }
   }
   return c.json(got ?? { items: [] });
 });

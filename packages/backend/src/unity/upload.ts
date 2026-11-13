@@ -4,6 +4,7 @@ import { config, screenshotDirFor } from "../config.js";
 import { activeProjectId, baseProjectOf, isMirrorKey, platformMirrorKey, runInProject } from "../projects/scope.js";
 import { copyMirrorAssets, mirrorPathFor, syncMirror } from "../projects/mirror.js";
 import { syncEditorScripts } from "../projects/editor-scripts.js";
+import { projectPathFor } from "../projects/manager.js";
 import type { OnLog } from "../logs/bus.js";
 import { extractUnityLogIssues } from "./log.js";
 import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
@@ -530,6 +531,45 @@ export async function runUploadExecute(
   return outcomes;
 }
 
+/** Unity の送り先の名前 → ProjectSettings の scriptingDefineSymbols の鍵 */
+const DEFINE_GROUP: Record<string, string> = { Android: "Android", iOS: "iPhone" };
+
+/**
+ * 写しの ProjectSettings で、その送り先の定義に VRChat SDK の定義（Standalone にある VRC_SDK_*）を足す。
+ * ★スクリプトの定義は送り先ごとの設定で、Android には VRC_SDK_VRCSDK3 が無かった。ふつうは SDK が
+ *   送り先を切り替えるときに足すが、-buildTarget Android で起こすとその前に unibridge の処理が走り、
+ *   「VRChat SDK が入っていない」で止まった（2026-11-13、tofu の chiffon-avatar-a の写し）。
+ *   写しだけを直す（元のプロジェクトは書き換えない。写しは揃えるたびに元に戻るので毎回足す）
+ */
+function ensureSdkDefines(buildTarget: string, onLog: OnLog): void {
+  const group = DEFINE_GROUP[buildTarget];
+  const scope = activeProjectId();
+  if (!group || !isMirrorKey(scope)) return;
+  const file = path.join(projectPathFor(scope!), "ProjectSettings", "ProjectSettings.asset");
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf-8");
+  } catch {
+    return;
+  }
+  const block = /(\n  scriptingDefineSymbols:\n)((?:    [^\n]*\n)*)/.exec(text);
+  if (!block) return;
+  const lines = block[2].split("\n").filter((l) => l.trim() !== "");
+  const get = (k: string) => lines.find((l) => l.trim().startsWith(`${k}:`));
+  const standalone = get("Standalone")?.split(":").slice(1).join(":").trim() ?? "";
+  const sdk = standalone.split(";").filter((d) => /^VRC_SDK_/.test(d));
+  if (!sdk.length) return;
+  const cur = get(group);
+  const have = cur ? cur.split(":").slice(1).join(":").trim().split(";").filter(Boolean) : [];
+  const missing = sdk.filter((d) => !have.includes(d));
+  if (!missing.length) return;
+  const next = `    ${group}: ${[...have, ...missing].join(";")}`;
+  const newLines = cur ? lines.map((l) => (l === cur ? next : l)) : [...lines, next];
+  text = text.slice(0, block.index) + block[1] + newLines.join("\n") + "\n" + text.slice(block.index + block[0].length);
+  fs.writeFileSync(file, text, "utf-8");
+  onLog(`[Upload] 写しの ${buildTarget} のスクリプトの定義に ${missing.join(";")} を足しました（VRChat SDK を読み込むため）`);
+}
+
 async function runExecuteOnce(
   options: ExecuteOptions,
   buildTarget: UploadBuildTarget,
@@ -543,6 +583,7 @@ async function runExecuteOnce(
   const timeoutMs = config.upload.executeTimeoutMs;
   const tracker = createRecordTracker();
   clearResult("execute", buildTarget);
+  ensureSdkDefines(buildTarget, onLog);
 
   const run = await runUnityJob(
     {

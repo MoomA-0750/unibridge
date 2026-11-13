@@ -603,6 +603,12 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
             break;
 
           case "undo-op": {
+            // ★Undo の積み重ねは動いている Unity の中にしか無い。止まっていれば「何も無い」が正しい答えで、
+            //   メニューバーを開くたびに Unity を起こしていた（2026-11-13）
+            if (job.data.action === "state" && !isUnityRunning()) {
+              returnValue = { undo: "", redo: "", did: "" };
+              break;
+            }
             fs.mkdirSync(config.screenshotDir, { recursive: true });
             const resultPath = path.join(config.screenshotDir, `undo-op-${job.id}.json`);
             fs.rmSync(resultPath, { force: true });
