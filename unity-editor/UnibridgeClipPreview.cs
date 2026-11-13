@@ -355,14 +355,22 @@ public static partial class UnibridgeTools
                 // 表示・有効・マテリアルなど: その物と子の Renderer（隠れている物も、形の範囲で）
                 foreach (Renderer r in t.GetComponentsInChildren<Renderer>(true))
                 {
-                    if (r.enabled && r.gameObject.activeInHierarchy && r.bounds.size.sqrMagnitude > 1e-10f) { AddBounds(r.bounds); continue; }
-                    if (r is SkinnedMeshRenderer s2)
+                    // ★スキンのメッシュの範囲（bounds・localBounds）は、作り手がアバター全体の大きさにしていることが
+                    //   多く、髪や尻尾でも全身が写った（2026-11-13、tofu の salt-avatar）。今の姿勢の形の頂点で取る
+                    if (r is SkinnedMeshRenderer s2 && s2.sharedMesh != null)
                     {
-                        Transform basis = s2.rootBone != null ? s2.rootBone : s2.transform;
-                        Bounds lb = s2.localBounds;
-                        foreach (Vector3 c in Corners(lb)) Add(basis.TransformPoint(c));
+                        if (!baked.TryGetValue(s2, out Mesh bm2))
+                        {
+                            bm2 = new Mesh();
+                            s2.BakeMesh(bm2, true);
+                            baked[s2] = bm2;
+                        }
+                        Matrix4x4 m2 = Matrix4x4.TRS(s2.transform.position, s2.transform.rotation, Vector3.one);
+                        foreach (Vector3 v in bm2.vertices) Add(m2.MultiplyPoint3x4(v));
+                        continue;
                     }
-                    else if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null)
+                    if (r.enabled && r.gameObject.activeInHierarchy && r.bounds.size.sqrMagnitude > 1e-10f) { AddBounds(r.bounds); continue; }
+                    if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null)
                     {
                         foreach (Vector3 c in Corners(mf.sharedMesh.bounds)) Add(r.transform.TransformPoint(c));
                     }
