@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "child_process";
+import { cacheServerArgs } from "./cache-server.js";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -546,6 +547,7 @@ function createUnityRunner() {
       "-projectPath",
       projectPath,
       ...(options.buildTarget ? ["-buildTarget", options.buildTarget] : []),
+      ...cacheServerArgs(),
       "-executeMethod",
       options.executeMethod,
       "-logFile",

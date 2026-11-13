@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "child_process";
+import { cacheServerArgs } from "./cache-server.js";
 import crypto from "crypto";
 import { CodedError } from "../api-errors";
 import fs from "fs";
@@ -1082,6 +1083,7 @@ function createDaemon() {
       graphicsApiArg(gui),
       "-projectPath",
       projectPath,
+      ...cacheServerArgs(),
       "-executeMethod",
       "UnibridgeTools.StartDaemon",
       "-daemonPort",
