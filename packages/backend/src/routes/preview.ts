@@ -472,6 +472,12 @@ const MIN_INTERVAL_MS = 33;
  * 1枚ごとの往復とファイルが無くなり、Unity は GPU を待たずに読むので、30fps の天井を越えられる
  */
 const PUSH_INTERVAL_MS = 1000 / 60;
+/**
+ * Scene で、変わったらすぐ頼むときに重ねて頼む枚数の上限。★3 枚だと、新しい視点が前の2枚の後ろで
+ *   待ち、視点を変えてから描き始めるまで 44ms 掛かった（Unity の1枚は 16〜26ms）。2 枚なら空いた所へ
+ *   その時点の一番新しい視点で頼める
+ */
+const AHEAD_ON_DEMAND = 2;
 /** Scene で、変わったらすぐ頼むときの頼みの間の下限（ms）。60Hz の更新を取りこぼさない程度に詰める */
 const CHANGE_GAP_MS = 10;
 /** Game で、動きが止まってから 60Hz の刻みで頼み続ける時間（ms） */
@@ -738,7 +744,7 @@ previewRouter.get("/stream", async (c) => {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   const requestNow = () => {
     if (!onDemand() || session.version === askedVersion) return;
-    if (ahead.length >= AHEAD_PUSH || seq + 1 + ahead.length - session.ack >= ACK_WINDOW) return; // 1枚送ったらまた呼ぶ
+    if (ahead.length >= AHEAD_ON_DEMAND || seq + 1 + ahead.length - session.ack >= ACK_WINDOW) return; // 1枚送ったらまた呼ぶ
     const gap = Math.max(CHANGE_GAP_MS, clientInterval(session)) - (performance.now() - lastAskAt);
     if (gap > 0) {
       retryTimer ??= setTimeout(() => {
