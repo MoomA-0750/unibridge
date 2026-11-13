@@ -1033,7 +1033,7 @@ export type HistoryDetail =
   | {
       /** シーンの値（ふだんの顔）か .anim の値（表情）を変えた（Claude パネルのカード・set_values） */
       kind: "values-edit";
-      target: "scene" | "clip";
+      target: "scene" | "clip" | "material";
       clipPath: string | null;
       count: number;
       values: { path: string; property: string; value: number; remove?: boolean }[];

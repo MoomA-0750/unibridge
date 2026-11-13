@@ -205,7 +205,8 @@ export type BindingValue = {
 export type ValuesEditJobData = {
   name: "values-edit";
   /** scene = シーンの今の値（ふだんの顔）、clip = .anim の値（表情。無ければ作る） */
-  kind: "scene" | "clip";
+  /** material = マテリアルの値（clipPath にマテリアルのアセットの道筋） */
+  kind: "scene" | "clip" | "material";
   clipPath?: string;
   /** 当てる先のアバター（GlobalObjectId）。省略はシーンの Humanoid が1つならそれ */
   avatarId?: string;

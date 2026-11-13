@@ -196,6 +196,14 @@ public static partial class UnibridgeTools
     /// </summary>
     private static bool ApplyOneValue(GameObject root, string path, Type type, string prop, float v, List<Action> restore, HashSet<SkinnedMeshRenderer> touched)
     {
+        // マテリアルの値（色の調整のカード）: path はマテリアルのアセットの道筋。描いたら戻す
+        if (type == typeof(Material))
+        {
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(NormalizeAssetPath(path));
+            if (mat == null || !TryReadMaterialValue(mat, prop, out float before, out string _)) return false;
+            restore.Add(() => TryWriteMaterialValue(mat, prop, before, out string _));
+            return TryWriteMaterialValue(mat, prop, v, out string _);
+        }
         if (type == null) return false;
         Transform t = string.IsNullOrEmpty(path) ? root.transform : root.transform.Find(path);
         if (t == null) return false;
@@ -372,6 +380,24 @@ public static partial class UnibridgeTools
         {
             foreach (BindingItem it in list.items)
             {
+                // マテリアル: それを使っている物の形の範囲
+                if (it.type == "Material")
+                {
+                    var mat = AssetDatabase.LoadAssetAtPath<Material>(NormalizeAssetPath(it.path));
+                    if (mat == null) continue;
+                    foreach (Renderer r in avatar.GetComponentsInChildren<Renderer>(false))
+                    {
+                        if (!r.sharedMaterials.Contains(mat)) continue;
+                        if (r is SkinnedMeshRenderer sm && sm.sharedMesh != null)
+                        {
+                            if (!baked.TryGetValue(sm, out Mesh bm3)) { bm3 = new Mesh(); sm.BakeMesh(bm3, true); baked[sm] = bm3; }
+                            Matrix4x4 m3 = Matrix4x4.TRS(sm.transform.position, sm.transform.rotation, Vector3.one);
+                            foreach (Vector3 v in bm3.vertices) Add(m3.MultiplyPoint3x4(v));
+                        }
+                        else AddBounds(r.bounds);
+                    }
+                    continue;
+                }
                 Transform t = string.IsNullOrEmpty(it.path) ? avatar.transform : avatar.transform.Find(it.path);
                 if (t == null) continue;
                 var smr = t.GetComponent<SkinnedMeshRenderer>();

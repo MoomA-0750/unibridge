@@ -88,7 +88,7 @@ export type HistoryDetail =
   | { kind: "add-prefab"; addPrefabPath: string; parentId: string }
   | {
       kind: "values-edit";
-      target: "scene" | "clip";
+      target: "scene" | "clip" | "material";
       clipPath: string | null;
       count: number;
       /** 表示用（多すぎれば切り詰める） */
@@ -320,7 +320,7 @@ function resolveAssetPath(data: AnyJobData, entries: HistoryEntry[]): string | n
       // 巻き戻しが書き換えるのは、戻す先のエントリと同じファイル
       return entries.find((e) => e.id === data.entryId)?.assetPath ?? null;
     case "values-edit":
-      return data.kind === "clip" ? (data.clipPath ?? null) : (data.scenePath ?? null);
+      return data.kind === "scene" ? (data.scenePath ?? null) : (data.clipPath ?? null);
     case "anim-edit":
       return data.clipPath;
     case "bake":

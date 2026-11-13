@@ -995,8 +995,9 @@ const tools = [
     inputSchema: {
       type: "object",
       properties: {
-        target: { type: "string", enum: ["scene", "clip"] },
+        target: { type: "string", enum: ["scene", "clip", "material"] },
         clip: { type: "string", description: "Clip asset path, for target clip." },
+        material: { type: "string", description: "Material asset path (Assets/....mat), for target material." },
         values: { type: "array", items: { type: "object" } },
         ...scenePathProp,
         avatar: { type: "string", description: "Avatar GameObject path (as listed by get_hierarchy) when the scene has several avatars." },
@@ -1004,7 +1005,8 @@ const tools = [
       },
       required: ["target", "values"],
     },
-    run: async ({ target, clip, values, scenePath, avatar, nonZeroOnly }) => {
+    run: async ({ target, clip, material, values, scenePath, avatar, nonZeroOnly }) => {
+      if (target === "material") clip = material;
       const bindings = values.map((v) => ({ path: v.path ?? "", type: v.type, property: v.property }));
       const sp = target === "scene" ? await currentScenePath(scenePath) : undefined;
       const avatarId = avatar && target === "scene" ? (await resolve(avatar, sp)).node.id : undefined;
@@ -1019,10 +1021,41 @@ const tools = [
     },
   },
   {
+    name: "duplicate_material",
+    description:
+      "Duplicate a material asset in Unity (same folder, a unique name like \"Hair 1.mat\"), to change one object's color without changing others " +
+      "that share the material. Returns the new path; then assign it with set_property (m_Materials.Array.data[i]) and change its values with " +
+      "set_values target material. Never create or edit .mat files by hand (Unity will not load them until it restarts).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Material asset path (Assets/....mat)." },
+        name: { type: "string", description: "Optional new file name (without .mat)." },
+      },
+      required: ["path"],
+    },
+    run: async ({ path, name }) => {
+      if (!/^Assets\/.+\.mat$/.test(path)) throw new Error("path must be Assets/....mat");
+      const folder = path.slice(0, path.lastIndexOf("/"));
+      const job = await runJob({ name: "asset-op", op: "copy", path, dest: folder, label: `${LABEL_PREFIX}${path.split("/").pop()} を複製` });
+      let made = job?.result?.path ?? null;
+      if (made && name) {
+        const r = await runJob({ name: "asset-op", op: "rename", path: made, newName: name.endsWith(".mat") ? name : `${name}.mat` });
+        made = r?.result?.path ?? made;
+      }
+      return { created: made, note: "Assign it with set_property (m_Materials.Array.data[i] = its GUID from get_inspector, or the path), then adjust with set_values target material." };
+    },
+  },
+
+  {
     name: "set_values",
     description:
       "Change values, recorded in unibridge History (undoable). " +
       "target \"scene\": the avatar's values in the scene (its base face, always visible) — saves the scene. " +
+      "target \"material\": a material's values (pass material = its asset path; path is not used): colors as \"_Color.r\" / \".g\" / \".b\" / \".a\" (0-1), " +
+      "lilToon color adjustment \"_MainTexHSVG.x\" hue shift (-0.5..0.5), \".y\" saturation (0-2, 1 = unchanged), \".z\" value (0-2), \".w\" gamma; " +
+      "other numbers by name (e.g. \"_Cutoff\"). Saved to the material and undoable from history. To change one object's color without affecting others, " +
+      "duplicate the material first with duplicate_material. Never write .mat files by hand. " +
       "target \"clip\": the values inside an animation clip (an expression): changes existing curves, adds missing ones, " +
       "`remove: true` deletes a curve; a clip path that does not exist is created (its folder must exist). " +
       "values: [{path, property, value, type?, remove?}] (blend shapes are 0-100; m_IsActive / m_Enabled are 0 or 1). " +
@@ -1030,8 +1063,9 @@ const tools = [
     inputSchema: {
       type: "object",
       properties: {
-        target: { type: "string", enum: ["scene", "clip"] },
+        target: { type: "string", enum: ["scene", "clip", "material"] },
         clip: { type: "string", description: "Clip asset path (Assets/....anim), for target clip." },
+        material: { type: "string", description: "Material asset path (Assets/....mat), for target material." },
         values: { type: "array", items: { type: "object" } },
         label: { type: "string", description: "Short description for History (e.g. \"smile: wider mouth\")." },
         ...scenePathProp,
@@ -1039,8 +1073,12 @@ const tools = [
       },
       required: ["target", "values"],
     },
-    run: async ({ target, clip, values, label, scenePath: wantedScene, avatar }) => {
+    run: async ({ target, clip, material, values, label, scenePath: wantedScene, avatar }) => {
       if (target === "clip" && !clip) throw new Error("clip is required for target clip");
+      if (target === "material") {
+        if (!material || !/^Assets\/.+\.mat$/.test(material)) throw new Error("material (Assets/....mat) is required for target material");
+        clip = material;
+      }
       const vals = values.map((v) => ({
         path: v.path ?? "", ...(v.type ? { type: v.type } : {}), property: v.property,
         value: Number(v.value ?? 0), ...(v.remove ? { remove: true } : {}),
@@ -1050,9 +1088,9 @@ const tools = [
       const avatarId = avatar && target === "scene" ? (await resolve(avatar, scenePath)).node.id : undefined;
       const job = await runJob({
         name: "values-edit", kind: target, clipPath: clip, scenePath, avatarId, values: vals,
-        label: LABEL_PREFIX + (label ?? (target === "clip" ? `${clip.split("/").pop()} の値` : "シーンの値")),
+        label: LABEL_PREFIX + (label ?? (target === "scene" ? "シーンの値" : `${clip.split("/").pop()} の値`)),
       });
-      const card = { target, ...(clip ? { clip } : {}), values: vals.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
+      const card = { target, ...(target === "material" ? { material: clip } : clip ? { clip } : {}), values: vals.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
       // ★書いたあとに Unity が読み直した値を返す。「完了と言ったのに変わっていない」を Claude が自分で気づけるように。
       //   Modular Avatar が上書きしている値は controlledBy で知らせる（シーンの値を変えても見た目に出ない）
       const after = readValuesResult(job);

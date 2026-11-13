@@ -1182,7 +1182,7 @@ export type BindingValueState = {
 
 /** 値を読む（シーンの今の値か、.anim の値）。仕事の列は通らない */
 export function readBindingValues(body: {
-  kind: "scene" | "clip";
+  kind: "scene" | "clip" | "material";
   clipPath?: string;
   bindings: ValueBinding[];
 }): Promise<{ avatar: string; items: BindingValueState[] }> {
@@ -1278,7 +1278,7 @@ export function submitAnimatorEdit(body: {
 
 /** 値を変える（仕事の列を通り、操作履歴に載る） */
 export function submitValuesEdit(body: {
-  kind: "scene" | "clip";
+  kind: "scene" | "clip" | "material";
   clipPath?: string;
   values: (ValueBinding & { value: number; remove?: boolean })[];
   label?: string;

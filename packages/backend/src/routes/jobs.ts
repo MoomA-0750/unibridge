@@ -384,7 +384,7 @@ const otherJobsSchema = z.discriminatedUnion("name", [
   }),
   z.object({
     name: z.literal("values-edit"),
-    kind: z.enum(["scene", "clip"]),
+    kind: z.enum(["scene", "clip", "material"]),
     // .anim だけ。プロジェクトの Assets の中に限る（Unity 側でも確かめる）
     clipPath: z.string().regex(/^Assets\/.+\.anim$/).optional(),
     avatarId: z.string().optional(),

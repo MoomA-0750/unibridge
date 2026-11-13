@@ -33,7 +33,8 @@ import styles from "../ui.module.css";
 // ---------------------------------------------------------------------------
 
 export type ValuesCardSpec = {
-  target: "scene" | "clip";
+  /** material = マテリアルの値（色・lilToon の色相/彩度/明度/ガンマ）。clip にマテリアルの道筋が入る */
+  target: "scene" | "clip" | "material";
   clip?: string;
   title?: string;
   values: ValueBinding[];
@@ -42,8 +43,19 @@ export type ValuesCardSpec = {
 /** 返答の塊を読む。形が違えば null（書きかけの間も null） */
 export function parseValuesSpec(text: string): ValuesCardSpec | null {
   try {
-    const raw = JSON.parse(text) as Partial<ValuesCardSpec> & { kind?: string };
+    const raw = JSON.parse(text) as Partial<ValuesCardSpec> & { kind?: string; material?: string };
     const target = raw.target ?? raw.kind;
+    if (target === "material") {
+      // マテリアルのカード: 値の path はマテリアル（書かずに当てて撮る・寄る先もそのマテリアルを使う物）
+      const mat = typeof raw.material === "string" ? raw.material : raw.clip;
+      if (!(typeof mat === "string" && /^Assets\/.+\.mat$/.test(mat))) return null;
+      const values = (Array.isArray(raw.values) ? raw.values : [])
+        .filter((v): v is ValueBinding => !!v && typeof v.property === "string" && v.property !== "")
+        .map((v) => ({ path: mat, type: "Material", property: v.property }))
+        .slice(0, 60);
+      if (!values.length) return null;
+      return { target: "material", clip: mat, title: typeof raw.title === "string" ? raw.title : undefined, values };
+    }
     if (target !== "scene" && target !== "clip") return null;
     if (target === "clip" && !(typeof raw.clip === "string" && /^Assets\/.+\.anim$/.test(raw.clip))) return null;
     const values = (Array.isArray(raw.values) ? raw.values : [])
@@ -87,6 +99,15 @@ function shotPixels(cssSize: number, cap: number): number {
 
 /** 行の名前（blendShape. を外す。Body 以外の物は道筋も添える） */
 function rowLabel(b: ValueBinding): { name: string; where: string } {
+  // マテリアル: lilToon の色の調整と色の成分は、Unity の Inspector と同じ呼び名にする
+  if (b.type === "Material") {
+    const hsvg: Record<string, string> = { x: "Hue", y: "Saturation", z: "Value", w: "Gamma" };
+    const m = /^(.*)HSVG\.([xyzw])$/.exec(b.property);
+    if (m) return { name: `${hsvg[m[2]]}${m[1] && m[1] !== "_MainTex" ? ` (${m[1].replace(/^_/, "")})` : ""}`, where: "" };
+    const c = /^(.*)\.([rgba])$/.exec(b.property);
+    if (c) return { name: `${c[1].replace(/^_/, "")} ${c[2].toUpperCase()}`, where: "" };
+    return { name: b.property.replace(/^_/, ""), where: "" };
+  }
   const name = b.property.replace(/^blendShape\./, "");
   return { name, where: b.path && b.path !== "Body" ? b.path : "" };
 }

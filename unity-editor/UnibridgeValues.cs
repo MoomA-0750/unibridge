@@ -69,6 +69,7 @@ public static partial class UnibridgeTools
             return null;
         }
         if (typeName == "GameObject") return typeof(GameObject);
+        if (typeName == "Material") return typeof(Material);
         Type t = typeof(Component).Assembly.GetType("UnityEngine." + typeName);
         if (t != null) return t;
         foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
@@ -153,8 +154,105 @@ public static partial class UnibridgeTools
     /// <summary>オン/オフの値か（スライダーではなく切り替えで出す）</summary>
     private static bool IsToggleProperty(string property) => property == "m_IsActive" || property == "m_Enabled";
 
-    private static float? MinFor(string property) => property.StartsWith("blendShape.") || IsToggleProperty(property) ? 0f : (float?)null;
-    private static float? MaxFor(string property) => property.StartsWith("blendShape.") ? 100f : IsToggleProperty(property) ? 1f : (float?)null;
+    private static float? MinFor(string property)
+    {
+        if (property.StartsWith("blendShape.") || IsToggleProperty(property)) return 0f;
+        if (IsHsvg(property, out char c)) return c == 'x' ? -0.5f : c == 'w' ? 0.01f : 0f;
+        if (IsColorChannel(property)) return 0f;
+        return null;
+    }
+
+    private static float? MaxFor(string property)
+    {
+        if (property.StartsWith("blendShape.")) return 100f;
+        if (IsToggleProperty(property)) return 1f;
+        if (IsHsvg(property, out char c)) return c == 'x' ? 0.5f : 2f;
+        if (IsColorChannel(property)) return 1f;
+        return null;
+    }
+
+    /// <summary>lilToon の色の調整（_MainTexHSVG・_Main2ndTexHSVG など。x=色相, y=彩度, z=明度, w=ガンマ）</summary>
+    private static bool IsHsvg(string property, out char component)
+    {
+        component = property.Length > 2 ? property[property.Length - 1] : ' ';
+        return property.Contains("HSVG.") && "xyzw".IndexOf(component) >= 0;
+    }
+
+    private static bool IsColorChannel(string property) =>
+        property.Length > 2 && property[property.Length - 2] == '.' && "rgba".IndexOf(property[property.Length - 1]) >= 0;
+
+    // -------------------------------------------------------------------------
+    // マテリアルの値（色の調整のカード）。property は "_Color.r"・"_MainTexHSVG.x"・"_Cutoff" の形。
+    // ★色を変える頼みで、Claude が .mat を外で書いて（作った GUID で）Unity に読ませられず、本人が
+    //   Unity を起こし直していた。値は Unity で読み書きし、カードで本人が微調整できるようにする（2026-11-13）
+    // -------------------------------------------------------------------------
+
+    private static bool TryReadMaterialValue(Material mat, string property, out float value, out string error)
+    {
+        value = 0f;
+        error = null;
+        int dot = property.LastIndexOf('.');
+        string name = dot > 0 ? property.Substring(0, dot) : property;
+        string comp = dot > 0 ? property.Substring(dot + 1) : "";
+        if (!mat.HasProperty(name)) { error = $"{mat.name} has no property {name}"; return false; }
+        if (comp.Length == 1 && "rgba".Contains(comp) && IsColorProperty(mat, name))
+        {
+            Color c = mat.GetColor(name);
+            value = comp == "r" ? c.r : comp == "g" ? c.g : comp == "b" ? c.b : c.a;
+            return true;
+        }
+        if (comp.Length == 1 && "xyzw".Contains(comp))
+        {
+            Vector4 v = mat.GetVector(name);
+            value = comp == "x" ? v.x : comp == "y" ? v.y : comp == "z" ? v.z : v.w;
+            return true;
+        }
+        if (comp.Length == 0) { value = mat.GetFloat(name); return true; }
+        error = $"unknown component {comp}";
+        return false;
+    }
+
+    private static bool TryWriteMaterialValue(Material mat, string property, float value, out string error)
+    {
+        error = null;
+        int dot = property.LastIndexOf('.');
+        string name = dot > 0 ? property.Substring(0, dot) : property;
+        string comp = dot > 0 ? property.Substring(dot + 1) : "";
+        if (!mat.HasProperty(name)) { error = $"{mat.name} has no property {name}"; return false; }
+        if (comp.Length == 1 && "rgba".Contains(comp) && IsColorProperty(mat, name))
+        {
+            Color c = mat.GetColor(name);
+            if (comp == "r") c.r = value; else if (comp == "g") c.g = value; else if (comp == "b") c.b = value; else c.a = value;
+            mat.SetColor(name, c);
+            return true;
+        }
+        if (comp.Length == 1 && "xyzw".Contains(comp))
+        {
+            Vector4 v = mat.GetVector(name);
+            if (comp == "x") v.x = value; else if (comp == "y") v.y = value; else if (comp == "z") v.z = value; else v.w = value;
+            mat.SetVector(name, v);
+            return true;
+        }
+        if (comp.Length == 0) { mat.SetFloat(name, value); return true; }
+        error = $"unknown component {comp}";
+        return false;
+    }
+
+    private static bool IsColorProperty(Material mat, string name)
+    {
+        Shader sh = mat.shader;
+        int i = sh != null ? sh.FindPropertyIndex(name) : -1;
+        return i >= 0 && sh.GetPropertyType(i) == UnityEngine.Rendering.ShaderPropertyType.Color;
+    }
+
+    private static Material LoadMaterialArg(out string error)
+    {
+        error = null;
+        string path = NormalizeAssetPath(GetArg("-clipPath") ?? "");
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null) error = $"no material at {path}";
+        return mat;
+    }
     private static string KindFor(string property) => IsToggleProperty(property) ? "bool" : "float";
 
     public static void ReadBindingValues()
@@ -164,6 +262,21 @@ public static partial class UnibridgeTools
             BindingList list = ReadBindingsArg(out string err);
             if (list == null) { Debug.LogError($"[UnibridgeValues] error {err}"); Done(1); return; }
             string kind = GetArg("-kind") ?? "scene";
+            if (kind == "material")
+            {
+                Material mat = LoadMaterialArg(out string merr);
+                if (mat == null) { Debug.LogError($"[UnibridgeValues] error {merr}"); Done(1); return; }
+                var mItems = new List<string>();
+                foreach (var it in list.items)
+                {
+                    bool ok = TryReadMaterialValue(mat, it.property, out float v, out string e);
+                    string json = ValueJson(ok, v, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e);
+                    mItems.Add($"{{\"path\":\"{EscapeJson(it.path)}\",\"property\":\"{EscapeJson(it.property)}\"," + json.Substring(1));
+                }
+                Debug.Log($"[UnibridgeValues] result {{\"avatar\":\"\",\"items\":[{string.Join(",", mItems)}]}}");
+                Done(0);
+                return;
+            }
             var outItems = new List<string>();
             string avatarName = "";
 
@@ -215,6 +328,27 @@ public static partial class UnibridgeTools
             BindingList list = ReadBindingsArg(out string err);
             if (list == null) { Debug.LogError($"[UnibridgeValues] error {err}"); Done(1); return; }
             string kind = GetArg("-kind") ?? "scene";
+            if (kind == "material")
+            {
+                Material mat = LoadMaterialArg(out string merr);
+                if (mat == null) { Debug.LogError($"[UnibridgeValues] error {merr}"); Done(1); return; }
+                Undo.RecordObject(mat, "Edit material values");
+                var mItems = new List<string>();
+                bool mFailed = false;
+                foreach (var it in list.items)
+                {
+                    bool ok = TryWriteMaterialValue(mat, it.property, it.value, out string e);
+                    mFailed |= !ok;
+                    TryReadMaterialValue(mat, it.property, out float now, out string _);
+                    mItems.Add(ValueJson(ok, now, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e));
+                }
+                EditorUtility.SetDirty(mat);
+                AssetDatabase.SaveAssetIfDirty(mat);
+                Debug.Log($"[UnibridgeValues] result {{\"avatar\":\"\",\"items\":[{string.Join(",", mItems)}]}}");
+                if (mFailed) { Done(1); return; }
+                Done(0);
+                return;
+            }
 
             if (kind == "clip")
             {
