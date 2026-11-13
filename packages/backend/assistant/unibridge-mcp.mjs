@@ -812,6 +812,29 @@ const tools = [
   },
 
   {
+    name: "audit_avatar",
+    description:
+      "Check the avatar as it will be built: bakes a hidden copy with NDMF/Modular Avatar (up to the Transforming phase, skipping slow optimizers) " +
+      "and reports problems that only show after the build: menu items whose parameter does not exist or that no animator reads (they do nothing), " +
+      "synced parameter bits over 256, menus with more than 8 items, animations that move objects which do not exist, PhysBones fighting over one bone. " +
+      "Does not change the scene. Reuses the previous result when nothing changed since (cached: true); fresh forces a new bake. " +
+      "Run it after adding or changing outfits, toggles or menus, and before uploading.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        avatar: { type: "string", description: "Avatar GameObject path. Omit when the scene has one avatar." },
+        fresh: { type: "boolean" },
+      },
+    },
+    run: async ({ scenePath, avatar, fresh = false }) => {
+      const sp = await currentScenePath(scenePath);
+      const avatarId = avatar ? (await resolve(avatar, sp)).node.id : undefined;
+      return api("POST", "/api/preview/audit", { scenePath: sp, avatarId, fresh });
+    },
+  },
+
+  {
     name: "check_clipping",
     description:
       "Measure, without changing the scene, where the body pokes through the clothing and where hidden body parts show, " +

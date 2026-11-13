@@ -395,6 +395,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.tool.scene_screenshot": "Took a picture of the scene",
   "assistant.tool.preview_clips": "Previewed animations",
   "assistant.tool.check_clipping": "Measured clipping",
+  "assistant.tool.audit_avatar": "Audited the built avatar",
   "assistant.tool.import_download": "Imported a download",
   "assistant.tool.get_clip_values": "Read expression values",
   "assistant.tool.read_values": "Read values",

@@ -405,6 +405,7 @@ export const ja = {
   "assistant.tool.scene_screenshot": "シーンを撮った",
   "assistant.tool.preview_clips": "アニメーションを当てて撮った",
   "assistant.tool.check_clipping": "貫通を測った",
+  "assistant.tool.audit_avatar": "焼いたアバターを点検した",
   "assistant.tool.import_download": "落としたものを取り込んだ",
   "assistant.tool.get_clip_values": "表情の値を読んだ",
   "assistant.tool.read_values": "値を読んだ",

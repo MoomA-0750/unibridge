@@ -341,6 +341,40 @@ previewRouter.post("/clipping", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /api/preview/audit  { scenePath?, avatarId?, fresh? }
+//
+// アバターを NDMF で焼いた写しで点検する（UnibridgeAudit.cs）。シーンは変えない。Claude の audit_avatar が使う。
+// シーンもアセットも前の点検から変わっていなければ、Unity は前の結果を返す（cached）
+// ---------------------------------------------------------------------------
+
+const AUDIT_LINE = /^\[UnibridgeAudit\] result (\{.*\})$/;
+const AUDIT_ERROR = /^\[UnibridgeAudit\] error (.*)$/;
+
+previewRouter.post("/audit", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { scenePath?: string; avatarId?: string; fresh?: boolean } | null;
+  const args: string[] = [];
+  if (body?.scenePath) args.push("-scenePath", body.scenePath);
+  if (body?.avatarId) args.push("-avatarId", body.avatarId);
+  if (body?.fresh) args.push("-fresh", "1");
+  let result = null as Record<string, unknown> | null;
+  let error = null as string | null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.AuditAvatar", idempotent: true, extraArgs: args }, (line) => {
+      lines.push(line);
+      const m = AUDIT_LINE.exec(line);
+      if (m) result = JSON.parse(m[1]);
+      const e = AUDIT_ERROR.exec(line);
+      if (e) error = e[1];
+    });
+  } catch (e) {
+    return c.json({ error: error ?? (e instanceof Error ? e.message : String(e)), logs: lines.slice(-10) }, 500);
+  }
+  if (!result) return c.json({ error: error ?? "Unity did not return the audit", logs: lines.slice(-10) }, 500);
+  return c.json(result);
+});
+
+// ---------------------------------------------------------------------------
 // POST /api/preview/values  { kind: "scene"|"clip", clipPath?, avatarId?, scenePath?, bindings: [{path,type?,property}] }
 //
 // 値を読む（UnibridgeValues.cs）。Claude パネルの返答に埋めるカードが、開いたときの今の値を取る。
