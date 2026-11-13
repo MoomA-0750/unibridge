@@ -1280,6 +1280,15 @@ previewRouter.post("/stream/:sid", async (c) => {
 const PICK_LINE = /^\[UnibridgePreview\] pick (\{.*\})$/;
 const PICK_RECT_LINE = /^\[UnibridgePreview\] pickrect (\{.*\})$/;
 
+// POST /api/preview/client-diagnostics — 画面が ?ubdebug=1 のときに送る配信の内側の数を、ログに残す
+//   ★端末の開発ツールが使えない iPhone で、fps の表示が 0 のままの理由を見るため（2026-11-13）
+previewRouter.post("/client-diagnostics", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const text = JSON.stringify(body ?? {});
+  reportLog("system", `[ClientDiag] ${text.slice(0, 4000)}`);
+  return c.json({ ok: true });
+});
+
 previewRouter.post("/pick", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const pose = readPose(body.pose);

@@ -10,11 +10,12 @@ import {
   updatePreviewStream,
   fetchPreviewMeta,
   previewImageUrl,
+  postClientDiagnostics,
 } from "@/lib/api";
 import { onPreviewControlsChanged } from "@/lib/events";
 import { DEFAULT_SCENE_VIEW, readSceneView, sceneViewFlags, useSceneView, writeSceneView, type SceneDrawMode, type SceneGizmoMode } from "@/lib/sceneView";
 import { streamStats } from "@/lib/stream-stats";
-import { createVideoSink, type VideoSink } from "@/lib/video-sink";
+import { createVideoSink, sinkDiagnostics, type VideoSink } from "@/lib/video-sink";
 import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
 import {
   readControlScheme,
@@ -702,6 +703,20 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
               }
             });
         };
+
+        // 調べるとき（URL に ?ubdebug=1）だけ、配信の内側の数を 3 秒おきに backend のログへ送る
+        //   ★端末の開発ツールが使えない iPhone で、fps が 0 のままの理由を見るため（2026-11-13）
+        const debugTimer =
+          typeof window !== "undefined" && new URLSearchParams(window.location.search).has("ubdebug")
+            ? window.setInterval(() => {
+                void postClientDiagnostics({
+                  ua: navigator.userAgent,
+                  stats: meter.summary(),
+                  sink: sinkDiagnostics(sink),
+                });
+              }, 3000)
+            : 0;
+        inner.signal.addEventListener("abort", () => window.clearInterval(debugTimer));
 
         let gotFrame = false;
         // ★視点は画面の書き換えごとに送る（30ms おきと1枚届いたときだけに送っていて、送る間隔が 20〜35ms に

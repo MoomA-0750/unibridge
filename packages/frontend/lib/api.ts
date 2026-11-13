@@ -2825,3 +2825,12 @@ export function xImageUrl(u: string): string {
 export function switchBuildTarget(target: "Win64" | "Android" | "iOS"): Promise<{ target: string; sdkDefinesAdded: string[] }> {
   return request("/api/unity/build-target", { method: "POST", body: JSON.stringify({ target }) });
 }
+
+/** 調べるための数を backend のログへ送る（?ubdebug=1 のときだけ。失敗しても何もしない） */
+export async function postClientDiagnostics(data: Record<string, unknown>): Promise<void> {
+  try {
+    await request("/api/preview/client-diagnostics", { method: "POST", body: JSON.stringify(data) });
+  } catch {
+    // 調べるための送りなので、届かなくてよい
+  }
+}

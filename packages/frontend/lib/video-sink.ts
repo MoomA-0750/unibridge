@@ -323,6 +323,14 @@ const MIN_TARGET_LAG = 0.03;
 const GAP_MS = 200;
 const MAX_TARGET_LAG = 0.25;
 
+/** 調べるための窓口（?ubdebug=1 のとき PreviewPanel が backend へ送る） */
+export function sinkDiagnostics(sink: VideoSink | null): Record<string, unknown> | null {
+  if (!(sink instanceof MseSink)) return sink ? { kind: sink.kind } : null;
+  const v = sink.element;
+  const buffered = v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : [];
+  return { kind: sink.kind, ...sink.diag, currentTime: v.currentTime, paused: v.paused, readyState: v.readyState, rate: v.playbackRate, buffered };
+}
+
 class MseSink implements VideoSink {
   readonly element = document.createElement("video");
   readonly kind = "mse" as const;
@@ -343,6 +351,8 @@ class MseSink implements VideoSink {
   private jitter = 0.02;
   private lastPushAt = 0;
   private lastPresentAt = 0;
+  /** 調べるための数（?ubdebug=1 のとき backend へ送る。iPhone で fps が 0 のままの件） */
+  readonly diag = { rvfc: false, callbacks: 0, matched: 0, lastMediaTime: 0, firstDts: -1, lastDts: -1 };
   private ms: MediaSource;
   private sb: SourceBuffer | null = null;
   private queue: Uint8Array[] = [];
@@ -437,9 +447,14 @@ class MseSink implements VideoSink {
       requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number; expectedDisplayTime: number }) => void) => number;
     };
     if (typeof v.requestVideoFrameCallback !== "function") return;
+    this.diag.rvfc = true;
     const onFrame = (_now: number, meta: { mediaTime: number; expectedDisplayTime: number }) => {
       this.lastPresentAt = performance.now();
       const t = Math.round(meta.mediaTime * TIMESCALE);
+      this.diag.callbacks++;
+      this.diag.lastMediaTime = meta.mediaTime;
+      this.diag.firstDts = this.times[0]?.dts ?? -1;
+      this.diag.lastDts = this.times[this.times.length - 1]?.dts ?? -1;
       // mediaTime 以下で一番近い1枚
       let lo = 0;
       let hi = this.times.length - 1;
@@ -451,7 +466,10 @@ class MseSink implements VideoSink {
           lo = mid + 1;
         } else hi = mid - 1;
       }
-      if (found >= 0) this.stats?.onPresented(this.times[found].seq, meta.expectedDisplayTime);
+      if (found >= 0) {
+        this.diag.matched++;
+        this.stats?.onPresented(this.times[found].seq, meta.expectedDisplayTime);
+      }
       if (this.element.isConnected || this.sb) v.requestVideoFrameCallback!(onFrame);
     };
     v.requestVideoFrameCallback(onFrame);
