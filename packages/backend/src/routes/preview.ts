@@ -421,6 +421,8 @@ type StreamSession = {
   changedAt: number;
   /** POST が来たら起こす */
   wake: (() => void) | null;
+  /** 視点などが変わったら呼ぶ（すぐ次の1枚を頼む。配信の側が入れる） */
+  onChange: (() => void) | null;
 };
 
 /**
@@ -444,6 +446,7 @@ export function wakePreviewStreams(): void {
     // 絵が変わる（刻みで頼む対象にする。preview の stream の ticking）
     session.version += 1;
     session.changedAt = performance.now();
+    session.onChange?.();
     session.wake?.();
   }
 }
@@ -469,7 +472,9 @@ const MIN_INTERVAL_MS = 33;
  * 1枚ごとの往復とファイルが無くなり、Unity は GPU を待たずに読むので、30fps の天井を越えられる
  */
 const PUSH_INTERVAL_MS = 1000 / 60;
-/** 視点が変わってから、60Hz の刻みで頼み続ける時間（ms） */
+/** Scene で、変わったらすぐ頼むときの頼みの間の下限（ms）。60Hz の更新を取りこぼさない程度に詰める */
+const CHANGE_GAP_MS = 10;
+/** Game で、動きが止まってから 60Hz の刻みで頼み続ける時間（ms） */
 const TICK_LINGER_MS = 250;
 /** つなぎっぱなしの線で、重ねて頼んでおく枚数の上限 */
 const AHEAD_PUSH = 3;
@@ -647,6 +652,7 @@ previewRouter.get("/stream", async (c) => {
     version: 0,
     changedAt: 0,
     wake: null,
+    onChange: null,
   };
   streamSessions.set(sid, session);
   // どの端末がどの映し方で受けているか（WebCodecs・MSE）。スマホだけちらつく、などを追うため
@@ -710,11 +716,44 @@ previewRouter.get("/stream", async (c) => {
   /** 刻みで頼んだ1枚を待っている pull を起こす */
   let onTicked: (() => void) | null = null;
   /**
-   * ★「直前の1枚が前と同じ絵だった」だけで刻みを止めていたら、視点の更新が刻みの間に届かなかった
-   *   だけで止まり、刻みの外で頼み直していた。視点が変わってから 250ms は刻み続ける
+   * 刻みで頼むのは Game だけ（視点と関わりなく動く）。★「直前の1枚が前と同じ絵だった」だけで刻みを
+   *   止めていたら、刻みの外で頼み直していたので、変わってから 250ms は刻み続ける
    */
   const ticking = () =>
-    pushing() && !signal.aborted && (moving || performance.now() - session.changedAt < TICK_LINGER_MS);
+    pushing() &&
+    session.game &&
+    !signal.aborted &&
+    (moving || performance.now() - session.changedAt < TICK_LINGER_MS);
+
+  /**
+   * Scene は視点などが変わったらすぐ頼む（POST の onChange と、1枚送るたび）。
+   * ★60Hz の刻みで頼んでいた間は、刻みと視点の更新（どちらも 60Hz で、時計が別）がずれて、刻みの直前に
+   *   届いた視点は次の刻みまで待ち、刻みの間に2つ届くと1つを飛ばした（描けたのは 45fps 前後、操作から
+   *   表示まで 130〜150ms。2026-11-13、cramgent の実測）。画面は視点を変えた時刻に合わせて描くので
+   *   （lib/video-sink.ts）、頼む時機が揃っている必要はない。重ねて頼めるのは AHEAD_PUSH 枚と
+   *   ACK_WINDOW まで、間は CHANGE_GAP_MS 以上空ける
+   */
+  const onDemand = () => pushing() && !session.game && !signal.aborted;
+  let lastAskAt = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  const requestNow = () => {
+    if (!onDemand() || session.version === askedVersion) return;
+    if (ahead.length >= AHEAD_PUSH || seq + 1 + ahead.length - session.ack >= ACK_WINDOW) return; // 1枚送ったらまた呼ぶ
+    const gap = Math.max(CHANGE_GAP_MS, clientInterval(session)) - (performance.now() - lastAskAt);
+    if (gap > 0) {
+      retryTimer ??= setTimeout(() => {
+        retryTimer = null;
+        requestNow();
+      }, gap);
+      return;
+    }
+    lastAskAt = performance.now();
+    ahead.push(startRender());
+    session.wake?.();
+  };
+  // POST の中から呼ばれる。描かせるのはこの配信のプロジェクトの Unity（下の inScope）
+  session.onChange = () => inScope(requestNow);
+
   const tick = () => {
     tickTimer = null;
     if (!ticking()) {
@@ -742,6 +781,8 @@ previewRouter.get("/stream", async (c) => {
   };
   signal.addEventListener("abort", () => {
     if (tickTimer) clearTimeout(tickTimer);
+    if (retryTimer) clearTimeout(retryTimer);
+    session.onChange = null;
     onTicked?.();
   });
   /** 刻みで次の1枚が頼まれるまで待つ（最大 interval の2倍） */
@@ -860,6 +901,12 @@ previewRouter.get("/stream", async (c) => {
           continue;
         }
         // 刻みで頼んでいる間は、次の刻みの1枚を待つ（ここで頼むと刻みから外れる）
+        // Scene で変わったものが無ければ、POST（視点の更新）が起こすまで待つ。止まった後に細部を足す
+        // 数枚（refine）は同じ視点で描き直す
+        if (ahead.length === 0 && onDemand() && session.version === askedVersion && refine <= 0) {
+          await sleep(IDLE_INTERVAL_MS);
+          continue;
+        }
         if (ahead.length === 0 && ticking() && tickTimer) {
           await waitTicked(Math.max(PUSH_INTERVAL_MS, clientInterval(session)) * 2);
           if (ahead.length === 0 && ticking()) continue;
@@ -967,15 +1014,16 @@ previewRouter.get("/stream", async (c) => {
               capturedAt: started,
               poseN,
               // 送る速さを決めている状態（遅いときにどれで抑えられているかを見る）
-              ticking: ticking() ? 1 : 0,
+              ticking: ticking() ? 1 : onDemand() ? 2 : 0,
               clientFps: session.clientFps,
               unacked: seq - session.ack,
             },
             body
           )
         );
-        // 刻みで頼んでいる間は、間隔は刻みが決める（待たずに次の1枚を送る）
-        const wait = ticking() ? 0 : interval - (Date.now() - started);
+        // 刻み・変わったらすぐ頼む間は、間隔はそちらが決める（待たずに次の1枚を送る）
+        requestNow();
+        const wait = ticking() || onDemand() ? 0 : interval - (Date.now() - started);
         if (wait > 0) await sleep(wait);
         return; // 1回の pull で1枚。次は受け手が読み進めたら呼ばれる（背圧）
       }
@@ -1013,6 +1061,7 @@ previewRouter.post("/stream/:sid", async (c) => {
   // 追い越された古い更新。ack は最大を取るので使えるが、視点と大きさは捨てる
   if (typeof body.n === "number") {
     if (body.n <= session.lastUpdate) {
+      session.onChange?.();
       session.wake?.();
       return c.json({ ok: true, stale: true });
     }
@@ -1058,6 +1107,8 @@ previewRouter.post("/stream/:sid", async (c) => {
     session.version += 1;
     session.changedAt = performance.now();
   }
+  // 変わった・ack で重ねて頼めるようになった。すぐ次の1枚を頼む（Scene）
+  session.onChange?.();
   session.wake?.();
   return c.json({ ok: true });
 });
