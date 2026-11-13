@@ -8,6 +8,7 @@ import { raiseTimerResolution } from "./platform/timer-resolution.js";
 import { reportLog } from "./logs/bus.js";
 import { browserRouter } from "./routes/browser.js";
 import { boothRouter } from "./routes/booth.js";
+import { resumeInterruptedRuns } from "./assistant/claude.js";
 import { xRouter } from "./routes/x.js";
 import { migrateLegacyConfigLocations } from "./config-migration.js";
 import { jobsRouter } from "./routes/jobs.js";
@@ -162,6 +163,14 @@ void raiseTimerResolution();
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   reportLog("system", `[Server] listening on http://localhost:${config.port}`);
+  // 作り直しで途中で止まった Claude の返答に、続きを頼む（道具が backend を呼べるよう、待ち受けてから）
+  setTimeout(() => {
+    try {
+      resumeInterruptedRuns();
+    } catch (e) {
+      reportLog("system", `[Assistant] 止まった返答を確かめられませんでした: ${e instanceof Error ? e.message : String(e)}`, "warn");
+    }
+  }, 3000);
 });
 
 // ポート競合を明示的に報告する

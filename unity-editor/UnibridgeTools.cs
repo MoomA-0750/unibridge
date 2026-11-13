@@ -7097,6 +7097,58 @@ Shader ""Hidden/UnibridgeSelection"" {
         item.done.Set();
     }
 
+    // -------------------------------------------------------------------------
+    // NDMF（Modular Avatar など）のプレビューを、書き換えのあとに作り直す。
+    //
+    // ★unibridge の道具で値・マテリアル・GameObject の表示を変えても、NDMF のプレビュー（シーンで実際に
+    //   描かれている仮の物）が古いまま残ることがあった。髪のマテリアルを替えても色が変わらず、Claude が
+    //   「Force Reset Preview」を3回呼んで確かめ直していた（2026-11-13、tofu の salt-avatar）。
+    //   古い絵を見て体の調整を判断し、外していた。そこで、シーンを書き換えた依頼のあとに同じメニューを呼ぶ。
+    //   続けて書き換えるときは、最後の書き換えから少し待って1回だけ作り直す
+    // -------------------------------------------------------------------------
+
+    private const string NdmfResetMenu = "Tools/NDM Framework/Debug Tools/Force Reset Preview";
+    private static double ndmfResetDue = -1;
+    private static bool ndmfResetHooked;
+    /** NDMF が無いプロジェクト（メニューが無い）では一度で諦める */
+    private static bool ndmfResetMissing;
+
+    private static void ScheduleNdmfPreviewReset()
+    {
+        if (ndmfResetMissing) return;
+        ndmfResetDue = EditorApplication.timeSinceStartup + 0.15;
+        if (ndmfResetHooked) return;
+        ndmfResetHooked = true;
+        EditorApplication.update += NdmfResetTick;
+    }
+
+    private static void NdmfResetTick()
+    {
+        if (ndmfResetDue < 0 || EditorApplication.timeSinceStartup < ndmfResetDue) return;
+        // 依頼の最中は待つ（続けて来た依頼のあとでまとめて1回）
+        if (daemonCurrentMethod != null) return;
+        ndmfResetDue = -1;
+        try
+        {
+            if (!EditorApplication.ExecuteMenuItem(NdmfResetMenu)) ndmfResetMissing = true;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeDaemon] NDMF のプレビューを作り直せませんでした: {e.Message}");
+        }
+    }
+
+    /** NDMF のプレビューの作り直しを待っているか（撮る前に済ませる） */
+    public static bool NdmfResetPending => ndmfResetDue >= 0;
+
+    /** 待っている作り直しを今すぐ済ませる（撮る直前に呼ぶ） */
+    public static void FlushNdmfPreviewReset()
+    {
+        if (ndmfResetDue < 0) return;
+        ndmfResetDue = 0;
+        NdmfResetTick();
+    }
+
     private static DaemonResponse ExecuteDaemonRequest(DaemonRequest request)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -7124,6 +7176,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             {
                 // Undo・Redo そのものは区切らない（区切ると Redo の積み重ねが壊れた）
                 method();
+                ScheduleNdmfPreviewReset();
             }
             else
             {
@@ -7138,6 +7191,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                 {
                     Undo.IncrementCurrentGroup();
                     MarkUndoStep(countBefore, undoName, undoMergeKey);
+                    // シーンを書き換えた依頼（Undo の記録が増えた）のあとは、NDMF のプレビューを作り直す
+                    if (UndoRecords().undo.Count != countBefore) ScheduleNdmfPreviewReset();
                 }
             }
         }

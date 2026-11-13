@@ -149,7 +149,7 @@ previewRouter.get("/frame", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/preview/clips  { clips: string[], scenePath?, avatarId?, framing?, yaw?, pitch?, zoom?, time?, width?, height? }
+// POST /api/preview/clips  { clips: string[], scenePath?, avatarId?, framing?: face|body|focus, focus?, yaw?, pitch?, zoom?, time?, width?, height? }
 //
 // アニメーション（表情など）を1つずつ当てて撮る（UnibridgeClipPreview.cs）。シーンは変えない。
 // Claude の preview_clips が使う。絵は base64 で返す（道具がそのまま Claude と画面に渡す）
@@ -173,6 +173,8 @@ previewRouter.post("/clips", async (c) => {
     quality?: number;
     /** 値のカードで動かしている途中の値（書かずに、クリップの上から当てて撮る） */
     overrides?: { path?: unknown; type?: unknown; property?: unknown; value?: unknown }[];
+    /** framing: "focus" のとき寄る値（カードの値。シェイプキーが動かす頂点・物の範囲に寄る） */
+    focus?: { path?: unknown; type?: unknown; property?: unknown }[];
   } | null;
   const clips = Array.isArray(body?.clips) ? body!.clips.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
   if (!clips.length || clips.length > 32) return c.json({ error: "clips: 1 to 32 clip paths or names" }, 400);
@@ -182,7 +184,17 @@ previewRouter.post("/clips", async (c) => {
   const clipsFile = `${outPrefix}.txt`;
   fs.mkdirSync(config.screenshotDir, { recursive: true });
   fs.writeFileSync(clipsFile, clips.map((x) => x.replace(/[\r\n]/g, " ")).join("\n"), "utf-8");
-  const args = ["-out", outPrefix, "-clipsFile", clipsFile, "-framing", body?.framing === "body" ? "body" : "face"];
+  const framing = body?.framing === "body" || body?.framing === "focus" ? body.framing : "face";
+  const args = ["-out", outPrefix, "-clipsFile", clipsFile, "-framing", framing];
+  const focus = (Array.isArray(body?.focus) ? body!.focus : [])
+    .filter((o) => typeof o?.property === "string" && o.property !== "")
+    .slice(0, 200)
+    .map((o) => ({ path: typeof o.path === "string" ? o.path : "", type: typeof o.type === "string" ? o.type : "", property: o.property as string, value: 0, remove: false }));
+  const focusFile = framing === "focus" && focus.length ? `${outPrefix}-focus.json` : null;
+  if (focusFile) {
+    fs.writeFileSync(focusFile, JSON.stringify({ items: focus }), "utf-8");
+    args.push("-focusFile", focusFile);
+  }
   const num = (k: "yaw" | "pitch" | "zoom" | "time" | "width" | "height" | "quality") => {
     const v = body?.[k];
     if (typeof v === "number" && Number.isFinite(v)) args.push(`-${k}`, String(v));
@@ -218,6 +230,7 @@ previewRouter.post("/clips", async (c) => {
   } finally {
     fs.rmSync(clipsFile, { force: true });
     if (overridesFile) fs.rmSync(overridesFile, { force: true });
+    if (focusFile) fs.rmSync(focusFile, { force: true });
   }
   if (!result) return c.json({ error: error ?? "Unity did not return the pictures", logs: lines.slice(-10) }, 500);
   const r = result;

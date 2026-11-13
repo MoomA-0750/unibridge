@@ -109,17 +109,33 @@ async function api(method, path, body) {
 /** 読むだけの仕事（これ以外の仕事を積んだら、控えた Hierarchy を捨てる） */
 const READ_JOBS = new Set(["hierarchy-dump", "inspector-dump", "menu-items", "component-types"]);
 
+/**
+ * 最後にシーンを書き換えた時刻。★書き換えのあと Unity が NDMF（Modular Avatar など）のプレビューを
+ * 作り直す。作り直しの途中で撮ると、MA の効き目（素体を隠す・シェイプキー）が抜けた古い絵になり、
+ * Claude がそれを見て貫通していると判断していた。撮る前に作り直しを待つ
+ */
+let lastSceneWriteAt = 0;
+const NDMF_SETTLE_MS = 1500;
+
+async function settleAfterWrite() {
+  const wait = lastSceneWriteAt + NDMF_SETTLE_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+}
+
 /** 仕事を積んで、終わるまで待つ（Unity の起動を含めると数十秒かかることがある） */
 async function runJob(data) {
   if (!READ_JOBS.has(data.name)) treeCache = null;
+  if (!READ_JOBS.has(data.name) && data.name !== "screenshot") lastSceneWriteAt = Date.now();
   const { id } = await api("POST", "/api/jobs", data);
   const deadline = Date.now() + 15 * 60_000;
-  for (;;) {
+  // ★Unity の仕事はたいてい 0.2 秒で終わるのに、1 秒おきに見ていたので1つの仕事に 1 秒かかっていた。
+  //   はじめは細かく見て、長い仕事（Unity の起動・取り込み）ほど間を空ける
+  for (let wait = 50; ; wait = Math.min(1000, Math.round(wait * 1.5))) {
     const job = await api("GET", `/api/jobs/${id}`);
     if (job.state === "completed") return job;
     if (job.state === "failed") throw new Error(job.failedReason || "job failed");
     if (Date.now() > deadline) throw new Error("timed out waiting for Unity");
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 
@@ -707,6 +723,7 @@ const tools = [
         focused = { id: node.id, ambiguous };
       }
       const frame = async (params) => {
+        await settleAfterWrite();
         const q = new URLSearchParams({ ...size, quality: "85", scenePath: sp, ...params });
         const res = await fetch(`${BASE}/api/preview/frame?${q}`, { headers: projectHeaders });
         if (!res.ok) throw new Error(`scene_screenshot -> ${res.status}: ${(await res.text()).slice(0, 500)}`);

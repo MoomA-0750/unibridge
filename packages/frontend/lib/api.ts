@@ -1289,7 +1289,9 @@ export function submitValuesEdit(body: {
 /** アニメーションを当てて顔を撮る（"(none)" で当てない顔）。絵は base64 の JPEG */
 export function previewClips(body: {
   clips: string[];
-  framing?: "face" | "body";
+  /** focus: focus の値が変える場所に寄る（値のカード） */
+  framing?: "face" | "body" | "focus";
+  focus?: ValueBinding[];
   width?: number;
   height?: number;
   quality?: number;

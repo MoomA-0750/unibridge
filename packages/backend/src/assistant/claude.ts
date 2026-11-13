@@ -31,7 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
-import { activeProjectId } from "../projects/scope.js";
+import { activeProjectId, runInProject } from "../projects/scope.js";
 import { reportLog } from "../logs/bus.js";
 
 export type AssistantToolCall = {
@@ -83,6 +83,11 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 値は Unity に読ませてください。.unity・.prefab・.fbx のファイルを Bash や Python で読んで値を調べないでください。ファイルにはプレハブの既定値・FBX の値・Modular Avatar などの非破壊ツールの結果が出てこないので、違う値を同じと読み違えます。
   - 顔・体型のブレンドシェイプは read_values の property "blendShape.*" で全部読めます（nonZeroOnly で 0 以外だけ）。2つのシーンを比べるときは、両方をこれで読んで比べます。
   - シーンにアバターが複数あるときは avatar（get_hierarchy の道筋）で選んでください。
+- 衣装を着せる・体を衣装に合わせるとき（貫通・はみ出しを直すとき）:
+  - 素体を隠す・縮めるのは、衣装に入っている Modular Avatar（Shape Changer など）の役目です。素体の *_OFF・shrink などのシェイプキーを素体に直接入れて隠さないでください。衣装を替えても残り、見えている脚が細る・消えるなどの崩れになります（素体の靴用の Foot_HighHeel のように、衣装の説明が素体に入れるよう書いているものは入れてかまいません）。
+  - 衣装の設定が片側だけ・足りないように見えても、衣装の不備と決めつけないでください。左右で違うデザイン（片足だけのニーハイなど）や、別の部品が受け持っていることがよくあります。商品ページの絵（booth_item）・README・衣装の Prefab の作りで確かめ、分からなければ直す前に利用者に聞いてください。
+  - 見た目は Modular Avatar のプレビュー込みで scene_screenshot に写ります（書き換えのたびに作り直してから撮ります）。直す前と後を、同じ向きで撮って比べてください。直したつもりの場所が利用者の指摘と違っていないか、指摘された場所（「右足の見える部分」など）に寄って撮って確かめてください。
+- 頼みの読み方が2つ以上あり、選び方で結果が大きく変わるとき（消す・置き換える・どこまで直すか）は、作業の前に unibridge-choices で短く確かめてください。読み方が1つなら確かめずに進めてください。
 - 同じ種類の変更はまとめて1回で頼んでください。1つずつ呼ぶと、そのたびに Unity が読み直して保存するので遅く、操作履歴も細切れになります。
   - ブレンドシェイプ・オン/オフは set_values（名前で、いくつでも）。番号（m_BlendShapeWeights.Array.data[n]）を set_property で1つずつ変えないでください
   - 同じ GameObject の複数のプロパティは set_property の edits
@@ -261,6 +266,11 @@ export type AssistantSession = {
   messages: AssistantMessage[];
   /** 返答中に送って、まだ Claude が取り込んでいない発言 */
   queued?: { text: string; at: string }[];
+  /**
+   * 返答の途中（プロセスが終わったら消す）。backend が落ちる・作り直されると Claude Code も道連れで止まり、
+   * これが残る。次に backend が起きたときに、続きを頼む（resumeInterruptedRuns）
+   */
+  inProgress?: { mode: AssistantMode; openProject: OpenProject; at: string };
   createdAt: string;
   updatedAt: string;
 };
@@ -481,6 +491,12 @@ export function cancelAssistant(): boolean {
   return true;
 }
 
+/** 操作履歴に載り、History パネルから戻せるシーンの書き換え */
+const REVERSIBLE_EDIT_TOOLS = [
+  "mcp__unibridge__set_property", "mcp__unibridge__set_values", "mcp__unibridge__add_prefab",
+  "mcp__unibridge__delete_gameobject", "mcp__unibridge__remove_component", "mcp__unibridge__save_scene",
+];
+
 /** 道具の呼び出しを、画面に出す短い文にする */
 function summarize(name: string, input: Record<string, unknown>): string {
   const short = name.replace(/^mcp__unibridge__/, "");
@@ -536,6 +552,53 @@ export function askAssistant(sessionId: string, message: string, mode: Assistant
   startRun(session, message, mode, openProject);
 }
 
+/** 続きを頼む発言（画面にも、利用者の発言の場所にこのまま出る） */
+export const RESUME_MESSAGE =
+  "（unibridge が再起動したため、前の返答が途中で止まりました。止まったところから続けてください。済んだ作業はやり直さず、まず今のシーンの様子を確かめてください）";
+/** これより前に止まった返答は続けない（古い頼みを急に動かさない） */
+const RESUME_WITHIN_MS = 30 * 60_000;
+
+/**
+ * backend が起きたときに呼ぶ。返答の途中で止まった会話（inProgress が残っている）に、続きを頼む。
+ * ★backend を作り直すと（tsx watch・反映）子の Claude Code も止まり、画面は空の返答のまま黙っていた。
+ *   本人が「止まっていたら再開して」と送るまで 12 分止まっていた（2026-11-13、tofu）
+ */
+export function resumeInterruptedRuns(): number {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(sessionsDir()).filter((n) => n.endsWith(".json"));
+  } catch {
+    return 0;
+  }
+  const stopped: AssistantSession[] = [];
+  for (const n of names) {
+    const s = loadSession(n.replace(/\.json$/, ""));
+    if (s?.inProgress) stopped.push(s);
+  }
+  // 新しいものから。同じプロジェクトでは1つだけ（返答はプロジェクトごとに1つ）
+  stopped.sort((a, b) => b.inProgress!.at.localeCompare(a.inProgress!.at));
+  let resumed = 0;
+  for (const s of stopped) {
+    const { mode, openProject, at } = s.inProgress!;
+    delete s.inProgress;
+    const last = s.messages[s.messages.length - 1];
+    if (last?.role === "assistant" && !last.error) last.error = "interrupted";
+    saveSession(s);
+    if (Date.now() - Date.parse(at) > RESUME_WITHIN_MS) continue;
+    try {
+      // 返答はプロジェクトごと。頼まれたときの画面と同じプロジェクトとして動かす
+      const pid = openProject?.id ?? s.projectId;
+      if (pid) runInProject(pid, () => askAssistant(s.id, RESUME_MESSAGE, mode, openProject));
+      else askAssistant(s.id, RESUME_MESSAGE, mode, openProject);
+      resumed++;
+      reportLog("system", `[Assistant] 途中で止まった返答の続きを頼みました: ${s.title}`, "info");
+    } catch (e) {
+      reportLog("system", `[Assistant] 止まった返答を続けられませんでした: ${s.title}: ${e instanceof Error ? e.message : String(e)}`, "warn");
+    }
+  }
+  return resumed;
+}
+
 /** 返答中の会話に発言を足す。Claude が取り込むまでは「待っている発言」として出す */
 function queueMessage(r: Running, message: string, mode: AssistantMode): void {
   const now = new Date().toISOString();
@@ -569,6 +632,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   let reply: AssistantMessage = { role: "assistant", text: "", tools: [], at: now };
   session.messages.push(reply);
   session.updatedAt = now;
+  session.inProgress = { mode, openProject, at: now };
   saveSession(session);
   liveSessions.set(session.id, session);
 
@@ -636,6 +700,11 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__x_search", "mcp__unibridge__x_post",
     // アップロードは画面の確認ダイアログで本人が同意する。その前に「許可／拒否」を重ねて聞かない
     "mcp__unibridge__upload_avatar",
+    // ★Auto と「編集を許可」では、操作履歴から戻せるシーンの書き換えも聞かない。Auto は許可の一覧に無い道具を
+    //   呼ぶたびに Claude Code が別に安全の判定を走らせ、会話が長いと1回 5〜6 秒かかっていた（2026-11-13、
+    //   tofu の salt-avatar の会話で、Unity では 0.2 秒の値の書き換えが 1 回 7.5 秒。判定を外すと 3ms）。
+    //   「手動」では従来どおり画面で聞く
+    ...(mode === "auto" || mode === "acceptEdits" ? REVERSIBLE_EDIT_TOOLS : []),
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];
   if (session.sessionId) args.push("--resume", session.sessionId);
@@ -849,6 +918,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     // 取り込まれないまま残った発言（入力を閉じたあとに来た・プロセスが先に終わった）は、次のプロセスで送る
     const leftover = [...r.inFlight.filter((x) => !x.recorded).map((x) => x.text), ...r.backlog];
     if (saveTimer) clearTimeout(saveTimer);
+    delete session.inProgress;
     if (leftover.length && !r.killed) {
       delete session.queued;
       session.updatedAt = new Date().toISOString();

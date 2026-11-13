@@ -191,8 +191,12 @@ function MessageView({ message, finished }: { message: Message; finished: boolea
         </div>
       )}
       {message.error && (
-        <p className={message.error === "cancelled" ? styles.muted : styles.menuResultBad}>
-          {message.error === "cancelled" ? t("assistant.cancelled") : t("assistant.failed", { detail: message.error })}
+        <p className={message.error === "cancelled" || message.error === "interrupted" ? styles.muted : styles.menuResultBad}>
+          {message.error === "cancelled"
+            ? t("assistant.cancelled")
+            : message.error === "interrupted"
+              ? t("assistant.interrupted")
+              : t("assistant.failed", { detail: message.error })}
         </p>
       )}
     </div>

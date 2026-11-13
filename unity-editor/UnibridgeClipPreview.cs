@@ -61,7 +61,15 @@ public static partial class UnibridgeTools
                 overrides = JsonUtility.FromJson<BindingList>(File.ReadAllText(overridesFile));
 
             EnsurePreviewCamera().aspect = (float)width / height;
-            PreviewPose pose = ClipPreviewPose(avatar, GetArg("-framing") ?? "face");
+            string framing = GetArg("-framing") ?? "face";
+            PreviewPose pose;
+            // 値のカード: カードの値が変える場所（シェイプキーが動かす頂点・表示を切り替える物）に寄る
+            string focusFile = GetArg("-focusFile");
+            if (framing == "focus" && !string.IsNullOrEmpty(focusFile) && File.Exists(focusFile)
+                && TryFocusPose(avatar, JsonUtility.FromJson<BindingList>(File.ReadAllText(focusFile)), out PreviewPose focused))
+                pose = focused;
+            else
+                pose = ClipPreviewPose(avatar, framing == "body" ? "body" : "face");
 
             var items = new List<string>();
             string[] wanted = File.ReadAllLines(clipsFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
@@ -274,6 +282,136 @@ public static partial class UnibridgeTools
             ? "no AnimationClip with this name"
             : $"several clips with this name: {string.Join(", ", hits.Take(5))}; pass the path";
         return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // 値のカードの写す場所。
+    //
+    // ★カードの写真は顔に固定で、体のシェイプキー（足・脚を隠すもの）や靴の表示のつまみを出しても、
+    //   動かした結果が写らなかった（2026-11-13、本人の指摘）。カードの値ごとに変わる場所を集め、
+    //   それが収まるように寄る:
+    //   - シェイプキー: そのシェイプキーで動く頂点（今の姿勢で焼いた形の上の位置）
+    //   - それ以外（表示・有効・マテリアルなど）: その物と子の Renderer の範囲
+    //   背中側（尻尾など）なら後ろから写す。
+    //   同じ値の並びでは同じ構図を使い回す（つまみを動かしている間に構図が動かないように）
+    // -------------------------------------------------------------------------
+
+    private static readonly Dictionary<string, (PreviewPose pose, double at)> focusPoseCache = new Dictionary<string, (PreviewPose, double)>();
+
+    private static bool TryFocusPose(GameObject avatar, BindingList list, out PreviewPose pose)
+    {
+        pose = default;
+        if (list?.items == null || list.items.Length == 0) return false;
+        string key = avatar.GetInstanceID() + "|" + string.Join(";", list.items.Select(i => $"{i.path}|{i.type}|{i.property}"))
+            + $"|{GetArg("-yaw")}|{GetArg("-pitch")}|{GetArg("-zoom")}";
+        if (focusPoseCache.TryGetValue(key, out var hit) && EditorApplication.timeSinceStartup - hit.at < 120)
+        {
+            pose = hit.pose;
+            return true;
+        }
+
+        bool any = false;
+        var bounds = new Bounds();
+        void Add(Vector3 p)
+        {
+            if (!any) { bounds = new Bounds(p, Vector3.zero); any = true; }
+            else bounds.Encapsulate(p);
+        }
+        void AddBounds(Bounds b)
+        {
+            if (b.size.sqrMagnitude < 1e-10f) return;
+            Add(b.min);
+            Add(b.max);
+        }
+
+        var baked = new Dictionary<SkinnedMeshRenderer, Mesh>();
+        try
+        {
+            foreach (BindingItem it in list.items)
+            {
+                Transform t = string.IsNullOrEmpty(it.path) ? avatar.transform : avatar.transform.Find(it.path);
+                if (t == null) continue;
+                var smr = t.GetComponent<SkinnedMeshRenderer>();
+                if (smr != null && smr.sharedMesh != null && it.property != null && it.property.StartsWith("blendShape."))
+                {
+                    Mesh mesh = smr.sharedMesh;
+                    int index = mesh.GetBlendShapeIndex(it.property.Substring("blendShape.".Length));
+                    if (index < 0) continue;
+                    if (!baked.TryGetValue(smr, out Mesh bm))
+                    {
+                        bm = new Mesh();
+                        smr.BakeMesh(bm, true);
+                        baked[smr] = bm;
+                    }
+                    var deltas = new Vector3[mesh.vertexCount];
+                    mesh.GetBlendShapeFrameVertices(index, mesh.GetBlendShapeFrameCount(index) - 1, deltas, null, null);
+                    Vector3[] verts = bm.vertices;
+                    // BakeMesh(useScale) の頂点は、Renderer の位置と向きだけを掛ければ世界の位置になる
+                    Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                    for (int v = 0; v < deltas.Length && v < verts.Length; v++)
+                        if (deltas[v].sqrMagnitude > 1e-10f) Add(m.MultiplyPoint3x4(verts[v]));
+                    continue;
+                }
+                // 表示・有効・マテリアルなど: その物と子の Renderer（隠れている物も、形の範囲で）
+                foreach (Renderer r in t.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r.enabled && r.gameObject.activeInHierarchy && r.bounds.size.sqrMagnitude > 1e-10f) { AddBounds(r.bounds); continue; }
+                    if (r is SkinnedMeshRenderer s2)
+                    {
+                        Transform basis = s2.rootBone != null ? s2.rootBone : s2.transform;
+                        Bounds lb = s2.localBounds;
+                        foreach (Vector3 c in Corners(lb)) Add(basis.TransformPoint(c));
+                    }
+                    else if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null)
+                    {
+                        foreach (Vector3 c in Corners(mf.sharedMesh.bounds)) Add(r.transform.TransformPoint(c));
+                    }
+                }
+                if (t.GetComponentsInChildren<Renderer>(true).Length == 0) Add(t.position);
+            }
+        }
+        finally
+        {
+            foreach (Mesh bm in baked.Values) UnityEngine.Object.DestroyImmediate(bm);
+        }
+        if (!any) return false;
+
+        Animator anim = avatar.GetComponent<Animator>();
+        Transform hips = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
+        Transform head = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+        float torso = hips != null && head != null ? Mathf.Max(0.1f, Vector3.Distance(head.position, hips.position)) : 0.5f;
+
+        Vector3 forward = avatar.transform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
+        forward.Normalize();
+        // 背中側にある物（尻尾・背中のリボン）は後ろから写す
+        Vector3 bodyCenter = hips != null ? hips.position : avatar.transform.position;
+        Vector3 flat = bounds.center - bodyCenter;
+        flat.y = 0f;
+        bool fromBack = Vector3.Dot(flat, forward) < -0.08f * torso;
+        Vector3 view = fromBack ? -forward : forward;
+
+        // 収まる距離。小さすぎる範囲（目の色だけなど）は顔くらいまでにする
+        Camera cam = EnsurePreviewCamera();
+        float radius = Mathf.Max(bounds.extents.magnitude, 0.18f * torso);
+        float halfFov = Mathf.Deg2Rad * Mathf.Max(5f, Mathf.Min(cam.fieldOfView, Camera.VerticalToHorizontalFieldOfView(cam.fieldOfView, cam.aspect)) * 0.5f);
+        float distance = radius / Mathf.Sin(halfFov) * 1.05f;
+
+        pose = new PreviewPose { target = bounds.center, distance = distance };
+        pose.yaw = Mathf.Atan2(-view.x, -view.z) * Mathf.Rad2Deg + ParseFloatArg("-yaw", 0f);
+        pose.pitch = ParseFloatArg("-pitch", 5f);
+        float zoom = ParseFloatArg("-zoom", 1f);
+        if (zoom > 0.01f) pose.distance /= zoom;
+        focusPoseCache[key] = (pose, EditorApplication.timeSinceStartup);
+        if (focusPoseCache.Count > 64) focusPoseCache.Clear();
+        return true;
+    }
+
+    private static IEnumerable<Vector3> Corners(Bounds b)
+    {
+        for (int i = 0; i < 8; i++)
+            yield return new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
     }
 
     /// <summary>

@@ -91,6 +91,14 @@ function rowLabel(b: ValueBinding): { name: string; where: string } {
   return { name, where: b.path && b.path !== "Body" ? b.path : "" };
 }
 
+/**
+ * 写真はカードの値が変える場所に寄る（体のシェイプキー・靴の表示なども写る）。
+ * ★以前は顔に固定で、体のつまみを動かしても写真で確かめられなかった（2026-11-13、本人の指摘）
+ */
+function focusOf(s: ValuesCardSpec): { framing: "focus"; focus: ValueBinding[] } {
+  return { framing: "focus", focus: s.values.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
+}
+
 export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   const t = useT();
   const { bumpHistory } = useHistory();
@@ -130,14 +138,14 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
       const gen = ++live.current.gen;
       const first = s.target === "clip" && s.clip ? s.clip : "(none)";
       const px = shotPixels(imageSizeRef.current, 768);
-      const res = await previewClips({ clips: [first], width: px, height: px });
+      const res = await previewClips({ clips: [first], width: px, height: px, ...focusOf(s) });
       const it = res.items[0];
       if (it?.ok && it.image) {
         baseRef.current = first;
         if (gen === live.current.gen) setImage(`data:image/jpeg;base64,${it.image}`);
       } else if (s.target === "clip") {
         baseRef.current = "(none)";
-        const base = await previewClips({ clips: ["(none)"], width: px, height: px });
+        const base = await previewClips({ clips: ["(none)"], width: px, height: px, ...focusOf(s) });
         if (gen === live.current.gen && base.items[0]?.ok && base.items[0].image) setImage(`data:image/jpeg;base64,${base.items[0].image}`);
       }
     } catch {
@@ -166,7 +174,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     const overrides = Object.entries(draftsRef.current).map(([i, value]) => ({ ...spec.values[Number(i)], value }));
     // 動かしている間は速さを優先して小さめに撮る（見せる大きさの 3/4、512 まで）
     const px = shotPixels(imageSizeRef.current * 0.75, 512);
-    previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides })
+    previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides, ...focusOf(spec) })
       .then((res) => {
         const it = res.items[0];
         if (gen === live.current.gen && it?.ok && it.image) setImage(`data:image/jpeg;base64,${it.image}`);

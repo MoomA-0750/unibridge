@@ -434,6 +434,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.new": "New conversation",
   "assistant.thinking": "Claude is working…",
   "assistant.cancelled": "Stopped.",
+  "assistant.interrupted": "Interrupted by a unibridge restart. Asked Claude to continue.",
   "assistant.failed": "Claude could not finish: {detail}",
   "assistant.note": "Claude reads and changes this project like Claude Code. Changes to the scene are recorded in History; if you ask for an upload, a confirmation appears and it only goes ahead when you press it. You can keep sending while Claude is replying.",
   "assistant.mode.label": "Permission mode",
