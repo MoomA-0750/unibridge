@@ -99,7 +99,10 @@ public static partial class UnibridgeTools
 
             SkinnedMeshRenderer body = PickBody(avatar, GetArg("-bodyPath"));
             if (body == null) { Debug.LogError("[UnibridgeClipping] error no body mesh found; pass bodyPath"); Done(1); return; }
-            List<SkinnedMeshRenderer> cloth = PickCloth(avatar, body, GetArg("-clothPaths"));
+            var follow = MergeArmatureFollowers(avatar);
+            var mergedTo = new Dictionary<Transform, Transform>();
+            foreach (var f in follow) mergedTo[f.bone] = f.target;
+            List<SkinnedMeshRenderer> cloth = PickCloth(avatar, body, GetArg("-clothPaths"), mergedTo);
             if (cloth.Count == 0) { Debug.LogError("[UnibridgeClipping] error no clothing mesh found; pass clothPaths"); Done(1); return; }
 
             List<Renderer> sceneRenderers = CollectSceneRenderers();
@@ -129,7 +132,6 @@ public static partial class UnibridgeTools
                 Transform t = anim.GetBoneTransform(hb);
                 if (t != null && !boneToHuman.ContainsKey(t)) boneToHuman[t] = hb;
             }
-            var follow = MergeArmatureFollowers(avatar);
             var hidingShapes = HidingShapes(avatar, body);
 
             var handler = new HumanPoseHandler(anim.avatar, avatar.transform);
@@ -176,6 +178,7 @@ public static partial class UnibridgeTools
                             if (h.deltas[v].sqrMagnitude > 1e-8f) deletedMask[v] = true;
                 }
                 var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
+                int checkedHidden = 0, coveredNear = 0, coveredRay = 0;
                 var exposed = new Dictionary<string, (int count, Bounds bounds)>();
 
                 using (var bodyBake = BakedWorld.Of(bodyShape))
@@ -187,6 +190,8 @@ public static partial class UnibridgeTools
                         if (!index.Nearest(p, 0.03f, out Vector3 cp, out Vector3 cn)) continue;
                         float d = Vector3.Dot(p - cp, cn);
                         if (d <= 0.0008f) continue;
+                        // 体の方を向いた面（袖口・襟の裏地）は外側の面ではない
+                        if (v < bodyBake.normals.Length && Vector3.Dot(cn, bodyBake.normals[v]) < 0.2f) continue;
                         // 内へ向かって衣装の面を表から通るか（通れば、素体は面の外に出ている）
                         if (!colliders.Hit(p, -cn, d + 0.006f)) continue;
                         string region = RegionOf(bodyShape, bodyBake.mesh, v, boneToHuman);
@@ -219,7 +224,9 @@ public static partial class UnibridgeTools
                             if (v >= unshrunk.verts.Length || v >= unshrunk.normals.Length) continue;
                             Vector3 p = unshrunk.verts[v];
                             // 元の位置から外へ向けて、15cm 以内に衣装があれば覆われている（ゆったりした服も）
-                            if (index.Nearest(p, 0.01f, out _, out _) || colliders.Hit(p + unshrunk.normals[v] * 0.001f, unshrunk.normals[v], 0.15f, true)) continue;
+                            checkedHidden++;
+                            if (index.Nearest(p, 0.01f, out _, out _)) { coveredNear++; continue; }
+                            if (colliders.Hit(p + unshrunk.normals[v] * 0.001f, unshrunk.normals[v], 0.15f, true)) { coveredRay++; continue; }
                             string region = RegionOf(body, unshrunk.mesh, v, boneToHuman);
                             exposed.TryGetValue(region, out var cur);
                             var b = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
@@ -259,7 +266,8 @@ public static partial class UnibridgeTools
                 sb.Append("],\"exposedHidden\":[");
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
-                sb.Append($"],\"image\":\"{EscapeJson(imagePath)}\"}}");
+                sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
+                sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
                 // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
                 colliders.Dispose();
@@ -337,7 +345,7 @@ public static partial class UnibridgeTools
             .FirstOrDefault();
     }
 
-    private static List<SkinnedMeshRenderer> PickCloth(GameObject avatar, SkinnedMeshRenderer body, string paths)
+    private static List<SkinnedMeshRenderer> PickCloth(GameObject avatar, SkinnedMeshRenderer body, string paths, Dictionary<Transform, Transform> mergedTo)
     {
         if (!string.IsNullOrEmpty(paths))
         {
@@ -361,7 +369,7 @@ public static partial class UnibridgeTools
         Animator anim = avatar.GetComponent<Animator>();
         Transform head = anim != null ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
         Transform neck = anim != null ? anim.GetBoneTransform(HumanBodyBones.Neck) : null;
-        return found.Where(s => s != body && s.sharedMesh != null && s.enabled && !NotClothing.IsMatch(s.name) && !MostlyOnHead(s, head, neck))
+        return found.Where(s => s != body && s.sharedMesh != null && s.enabled && !NotClothing.IsMatch(s.name) && !MostlyOnHead(s, head, neck, mergedTo))
             .Distinct().ToList();
     }
 
@@ -369,7 +377,7 @@ public static partial class UnibridgeTools
     /// 頭（と首）の骨にほとんど付いているメッシュか（髪・髪飾り・帽子）。★衣装の Merge Armature の中でも、
     /// アバター自身の Modular Avatar の髪（Bangs・Side など）が衣装に数えられた（2026-11-13、salt-avatar）
     /// </summary>
-    private static bool MostlyOnHead(SkinnedMeshRenderer smr, Transform head, Transform neck)
+    private static bool MostlyOnHead(SkinnedMeshRenderer smr, Transform head, Transform neck, Dictionary<Transform, Transform> mergedTo)
     {
         if (head == null) return false;
         Transform[] bones = smr.bones;
@@ -377,8 +385,18 @@ public static partial class UnibridgeTools
         if (bones == null || bones.Length == 0 || mesh == null)
             return smr.rootBone != null && smr.rootBone.IsChildOf(head);
         var onHead = new bool[bones.Length];
+        // Merge Armature の骨は、ビルドで付く先の素体の骨で見る（髪の骨は素体の頭の下へ入る）
+        Transform Merged(Transform t)
+        {
+            for (Transform u = t; u != null; u = u.parent)
+                if (mergedTo.TryGetValue(u, out Transform to)) return to;
+            return t;
+        }
         for (int i = 0; i < bones.Length; i++)
-            onHead[i] = bones[i] != null && (bones[i].IsChildOf(head) || bones[i] == neck);
+        {
+            Transform b = bones[i] != null ? Merged(bones[i]) : null;
+            onHead[i] = b != null && (b.IsChildOf(head) || b == neck);
+        }
         var counts = mesh.GetBonesPerVertex();
         var weights = mesh.GetAllBoneWeights();
         int start = 0, total = 0, head_ = 0;
@@ -589,6 +607,7 @@ public static partial class UnibridgeTools
         const int Layer = 31;
         readonly List<GameObject> objects = new List<GameObject>();
         readonly List<Mesh> meshes = new List<Mesh>();
+        public int Count => objects.Count;
 
         public static ClothColliders Of(List<SkinnedMeshRenderer> cloth)
         {
