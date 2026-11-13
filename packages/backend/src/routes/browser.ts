@@ -46,7 +46,7 @@ import {
   transfer as fsTransfer,
   type FsLoc,
 } from "../browser/fs-ops.js";
-import { clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
+import { HumanOnlyError, clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import {
   DownloadPathError,
   extractZip,
@@ -72,6 +72,7 @@ browserRouter.use("*", async (c, next) => {
 });
 
 function fail(e: unknown) {
+  if (e instanceof HumanOnlyError) return { status: 403 as const, body: { error: e.message, code: "browser_human_only" } };
   if (e instanceof BrowserNotRunningError) return { status: 409 as const, body: { error: e.message, code: "browser_not_running" } };
   if (e instanceof BrowserUrlError) return { status: 400 as const, body: { error: e.message, code: "browser_bad_url", protocol: e.protocol } };
   return { status: 500 as const, body: { error: e instanceof Error ? e.message : String(e) } };

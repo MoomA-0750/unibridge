@@ -611,6 +611,7 @@ const tools = [
       "Upload (publish) an avatar to VRChat. This does not upload by itself: it opens the usual upload confirmation " +
       "(VRChat's copyright agreement, and the target avatar when overwriting) on the unibridge screen, and the upload " +
       "runs only after the user presses Upload there. Waits until it finishes and returns the result per platform. " +
+      "Overwriting an avatar that is public on VRChat is refused (the user uploads it from the Upload panel). " +
       "The avatar's Blueprint ID decides new vs overwrite. Each platform is built in its own Unity run, so the project's " +
       "current build target does not need to be switched first. Save the scene before calling. A new avatar needs a name. " +
       "Takes a few minutes per platform, plus the time the user takes to confirm.",
@@ -630,7 +631,11 @@ const tools = [
         name: { type: "string", description: "Avatar name on VRChat. Required for a new avatar; omit to keep the current one when overwriting." },
         description: { type: "string", description: "Avatar description. Omit to keep the current one." },
         tags: { type: "array", items: { type: "string" }, description: "Content tags. Omit to keep the current ones." },
-        releaseStatus: { type: "string", enum: ["private", "public"], description: "Omit to keep the current one (new avatars are private)." },
+        releaseStatus: {
+          type: "string",
+          enum: ["private"],
+          description: "Omit to keep the current one (new avatars are private). Making an avatar public is left to the user.",
+        },
         keepThumbnail: {
           type: "boolean",
           description: "Overwrite only: keep the current thumbnail. Otherwise the thumbnail is taken from the Scene view right before uploading.",
@@ -648,6 +653,8 @@ const tools = [
       if (name) info.name = name;
       if (description) info.description = description;
       if (tags?.length) info.tags = tags;
+      // 公開にするのは本人（Upload パネル）。公開中のアバターの上書きも、画面が依頼を断る
+      if (releaseStatus === "public") throw new Error("Making an avatar public is left to the user. Upload it as private, or ask the user to do it from the Upload panel.");
       if (releaseStatus) info.releaseStatus = releaseStatus;
       if (keepThumbnail) info.keepThumbnail = true;
       const req = await api("POST", "/api/upload/requests", { scenePath: sp, targetId, buildTargets, info });

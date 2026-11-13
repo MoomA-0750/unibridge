@@ -904,6 +904,16 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
       if (prepared && prepared.mode !== "overwrite" && !info?.name?.trim()) {
         status = "failed";
         message = "This avatar is new on VRChat, so it needs a name. Ask again with a name.";
+      } else if (prepared && prepared.mode === "overwrite" && prepared.remote?.releaseStatus === "public") {
+        // ★公開中のアバターは Claude から上書きさせない（他の人が今使っている物を、確かめきれない変更で
+        //   置き換えない）。本人が Upload パネルから上げる（2026-11-13。TunaSync の Unity MCP と同じ決まり）
+        status = "failed";
+        message =
+          "This avatar is public on VRChat. unibridge does not let Claude overwrite a public avatar. " +
+          "Tell the user to upload it themselves from the Upload panel, or to make it private first.";
+      } else if (prepared && prepared.mode === "overwrite" && prepared.remote && !prepared.remote.ownedByCurrentUser) {
+        status = "failed";
+        message = "This avatar belongs to another VRChat account. Ask the user what to do.";
       } else status = "confirming";
     } else if (stage === "executing") status = "executing";
     else if (stage === "succeeded") {
