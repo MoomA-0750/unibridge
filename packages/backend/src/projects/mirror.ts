@@ -4,7 +4,7 @@ import path from "node:path";
 import { config } from "../config.js";
 import type { OnLog } from "../logs/bus.js";
 import { projectPathFor, setProjectPathResolver } from "./manager.js";
-import { baseProjectOf, isMirrorKey } from "./scope.js";
+import { baseProjectOf, isMirrorKey, mirrorFolderOf } from "./scope.js";
 
 // ---------------------------------------------------------------------------
 // アップロード用のプロジェクトの写し。
@@ -25,7 +25,7 @@ import { baseProjectOf, isMirrorKey } from "./scope.js";
 const SKIP_TOP = ["Library", "Temp", "Logs", "obj", ".git", "UserSettings/Search.index"];
 
 export function mirrorPathFor(projectId: string): string {
-  return path.join(config.uploadMirror.dir, baseProjectOf(projectId));
+  return path.join(config.uploadMirror.dir, mirrorFolderOf(projectId));
 }
 
 // 写しの id（<id>@upload）は、写しの置き場のフォルダを指す
@@ -59,7 +59,7 @@ async function mirrorDir(src: string, dst: string, skip: string[], onLog?: OnLog
     const xd = skip.flatMap((n) => [path.join(src, n), path.join(dst, n)]);
     await run(
       "robocopy",
-      [src, dst, "/MIR", "/XD", ...xd, "/R:1", "/W:1", "/MT:8", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"],
+      [src, dst, "/MIR", "/XD", ...xd, "/R:1", "/W:1", "/MT:16", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"],
       onLog,
       // 開いている Unity が掴んでいるファイル（Library の中）は写せないことがある。Library は写しの
       // Unity が足りない分を作り直すので、写せなかった分があっても続ける
@@ -111,7 +111,8 @@ export async function syncMirror(projectId: string, onLog?: OnLog, job?: { id: s
   const lock = new Promise<void>((r) => (release = r));
   syncing.set(base, lock);
   try {
-    const dst = await syncMirrorNow(base, onLog);
+    // 送り先ごとの写し（<id>~<送り先>@upload）なら、その写しを揃える
+    const dst = await syncMirrorNow(base, onLog, isMirrorKey(projectId) ? mirrorPathFor(projectId) : undefined);
     if (job) snapshots.set(base, { jobId: job.id, jobName: job.name, at: Date.now() });
     return dst;
   } finally {
@@ -120,9 +121,9 @@ export async function syncMirror(projectId: string, onLog?: OnLog, job?: { id: s
   }
 }
 
-async function syncMirrorNow(base: string, onLog?: OnLog): Promise<string> {
+async function syncMirrorNow(base: string, onLog?: OnLog, into?: string): Promise<string> {
   const src = projectPathFor(base);
-  const dst = mirrorPathFor(base);
+  const dst = into ?? mirrorPathFor(base);
   const started = Date.now();
   const first = !fs.existsSync(path.join(dst, "Library"));
   await onLog?.(first
@@ -134,4 +135,16 @@ async function syncMirrorNow(base: string, onLog?: OnLog): Promise<string> {
   }
   await onLog?.(`[Mirror] 写しを揃えました（${((Date.now() - started) / 1000).toFixed(1)} 秒）`);
   return dst;
+}
+
+/**
+ * 写しから写しへ、Assets と ProjectSettings の変わった分だけ揃える（Library は写さない）。
+ * 先の送り先（PC）のビルドが Assets に書いた物（同期パラメータの並びなど）を、ほかの送り先の写しへ渡す
+ */
+export async function copyMirrorAssets(fromKey: string, toKey: string, onLog?: OnLog): Promise<void> {
+  const from = mirrorPathFor(fromKey);
+  const to = mirrorPathFor(toKey);
+  for (const dir of ["Assets", "ProjectSettings"]) {
+    if (fs.existsSync(path.join(from, dir))) await mirrorDir(path.join(from, dir), path.join(to, dir), [], onLog);
+  }
 }

@@ -519,7 +519,7 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
         const scope = activeProjectId();
         if (isMirrorKey(scope)) {
           const base = baseProjectOf(scope!);
-          const needsScene = name === "upload-prepare" || name === "upload-execute";
+          const needsScene = name === "upload-prepare" || name === "upload-execute" || name === "upload-bench";
           if (needsScene || !fs.existsSync(path.join(mirrorPathFor(base), "Assets"))) {
             await onLog(MIRROR_START_LINE);
             await runInProject(base, () => saveDirtyScenesNow(onLog));
@@ -1187,6 +1187,28 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
             break;
           }
 
+          case "upload-bench": {
+            const t0 = Date.now();
+            const outcomes = await runUploadExecute(
+              {
+                scenePath: job.data.scenePath,
+                targetId: job.data.targetId,
+                buildTargets: job.data.buildTargets,
+                agreed: false,
+                buildOnly: true,
+                parallel: job.data.parallel,
+              },
+              onLog,
+            );
+            returnValue = {
+              totalMs: Date.now() - t0,
+              parallel: job.data.parallel,
+              outcomes: outcomes.map((o) => ({ buildTarget: o.buildTarget, ok: o.result?.ok === true, buildMs: o.result?.buildMs, totalMs: o.result?.totalMs, error: o.result?.error })),
+            };
+            await onLog(`[Upload] ビルドだけ ${job.data.parallel ? "並べて" : "順に"}: ${Math.round((Date.now() - t0) / 1000)} 秒`);
+            break;
+          }
+
           case "upload-execute": {
             // ★サムネイルを今の視点で撮り直すなら、まずここで撮る（同意してすぐジョブができるように、
             //   画面で別のジョブとして撮るのをやめた）。上げるのは撮った latest.png（info.thumbnailPath が空のとき）
@@ -1207,6 +1229,7 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
                 allowOverwrite: job.data.allowOverwrite,
                 expectedBlueprintId: job.data.expectedBlueprintId,
                 info: job.data.info,
+                parallel: config.upload.parallel,
               },
               onLog
             );

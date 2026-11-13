@@ -878,17 +878,41 @@ public static class UnibridgeUpload
     // execute 本体
     // =========================================================================
 #if !UDON
+    /// <summary>
+    /// backend が置く門の印（ファイル）ができるまで待つ。引数が無ければすぐ通す。
+    /// 門が開いたら、揃えられたファイルを読み込み直す（ビルドの門のとき）
+    /// </summary>
+    private static async Task<bool> WaitGate(string arg, string what)
+    {
+        string gate = GetArg(arg);
+        if (string.IsNullOrEmpty(gate)) return true;
+        Debug.Log($"{Tag} step waiting-{what}-gate");
+        var limit = DateTime.UtcNow.AddMinutes(40);
+        while (!File.Exists(gate))
+        {
+            // 先の送り先が失敗した（backend が取りやめの印を置く）
+            if (File.Exists(gate + ".cancel")) { Debug.Log($"{Tag} step {what}-gate-cancelled"); return false; }
+            if (DateTime.UtcNow > limit) return false;
+            await Task.Delay(500);
+        }
+        if (what == "build") AssetDatabase.Refresh();
+        Debug.Log($"{Tag} step {what}-gate-open");
+        return true;
+    }
+
     private static async Task ExecuteUpload(
         GameObject targetGo, PipelineManager pipelineManager, Scene scene,
         bool overwrite, VRCAvatar remote)
     {
+        // ビルドだけ（送らない・採番しない・同意を送らない）。速さを測る・写しを温めるため
+        bool buildOnly = GetFlag("-buildOnly");
         // --- 確認を経ていないリクエストは通さない（決定1・2）-------------------
-        if (!GetFlag("-uploadAgreed"))
+        if (!buildOnly && !GetFlag("-uploadAgreed"))
         {
             SetFail("not_agreed", "The copyright agreement was not confirmed (-uploadAgreed 1 is required)");
             return;
         }
-        if (overwrite)
+        if (overwrite && !buildOnly)
         {
             if (!GetFlag("-uploadAllowOverwrite"))
             {
@@ -906,7 +930,7 @@ public static class UnibridgeUpload
         }
 
         UploadInfo info = LoadUploadInfo();
-        if (!overwrite && string.IsNullOrWhiteSpace(info.name))
+        if (!overwrite && !buildOnly && string.IsNullOrWhiteSpace(info.name))
         {
             SetFail("missing_name", "Creating a new avatar requires a name");
             return;
@@ -967,7 +991,7 @@ public static class UnibridgeUpload
         try
         {
             // --- 1. 新規なら採番。ここで初めてVRChat側に書き込みが起きる --------
-            if (!overwrite)
+            if (!overwrite && !buildOnly)
             {
                 long t0 = sw.ElapsedMilliseconds;
                 VRCAvatar created = await VRCApi.CreateAvatarRecord(avatar);
@@ -993,6 +1017,7 @@ public static class UnibridgeUpload
             // このUnityセッション分の同意をAPIへ送る。HasAgreement が
             // 「API側の同意 かつ そのセッションでの同意」を要求するため、
             // プロセスを起こすたびに1回必要（＝将来のQuest分でも各プロセスで呼ぶ）
+            if (!buildOnly)
             {
                 long t0 = sw.ElapsedMilliseconds;
                 bool agreed = await AgreeCopyright(pipelineManager.blueprintId);
@@ -1006,6 +1031,13 @@ public static class UnibridgeUpload
             }
 
             // --- 3. ビルド -----------------------------------------------------
+            // 並べてビルドするとき: 先の送り先（PC）のビルドが済み、その結果がこの写しに揃うまで待つ
+            // （SDK は送り先の間で同期パラメータを揃えるため PC を先にビルドする。backend が門の印を置く）
+            if (!await WaitGate("-buildGate", "build"))
+            {
+                SetFail("gate_timeout", "Timed out waiting for the previous platform's build");
+                return;
+            }
             string bundlePath;
             {
                 long t0 = sw.ElapsedMilliseconds;
@@ -1032,6 +1064,21 @@ public static class UnibridgeUpload
                 }
                 result.bundleBytes = new FileInfo(bundlePath).Length;
                 Debug.Log($"{Tag} step built {bundlePath} ({result.bundleBytes} bytes)");
+            }
+
+            if (buildOnly)
+            {
+                result.totalMs = sw.ElapsedMilliseconds;
+                result.ok = true;
+                Debug.Log($"{Tag} step build-only done");
+                return;
+            }
+
+            // 送信は1件ずつ（同じアバターの情報・サムネイルを2つのプロセスが同時に送ると、送りかけを消し合う）
+            if (!await WaitGate("-sendGate", "send"))
+            {
+                SetFail("gate_timeout", "Timed out waiting for the previous platform's upload");
+                return;
             }
 
             // --- 4. アップロード -----------------------------------------------

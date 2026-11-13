@@ -65,7 +65,7 @@ function newJobId(): string {
 /** 写しの Unity で走らせる仕事（元のプロジェクトの Unity を止めずに済む）。projects/mirror.ts */
 //   どれも Unity を起動し直す（常駐を止める）仕事で、プロジェクトは書き換えない。Auto Fix（upload-fix）は
 //   プロジェクトを直すので元で走らせる
-const MIRRORED_JOBS = new Set<string>(["upload-prepare", "upload-execute", "upload-list-avatars", "upload-update-info"]);
+const MIRRORED_JOBS = new Set<string>(["upload-prepare", "upload-execute", "upload-bench", "upload-list-avatars", "upload-update-info"]);
 
 /** 一覧を元の列と写しの列から合わせて返すもの */
 const MERGED_LISTS = new Set<PropertyKey>(["getActive", "getWaiting", "getCompleted", "getFailed", "getJobs"]);

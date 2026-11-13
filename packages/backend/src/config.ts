@@ -356,6 +356,12 @@ export const config = {
     /** prepare（読み取りだけ・batchmode）を強制終了するまでの時間 */
     prepareTimeoutMs: Number(process.env.UPLOAD_PREPARE_TIMEOUT_MS ?? 10 * 60 * 1000),
 
+    /**
+     * 送り先が2つ以上の上書きで、送り先ごとの写しで並べてビルドする（送信は1件ずつ）。
+     * 既定は切る（試して決めるまで）。UNIBRIDGE_UPLOAD_PARALLEL=true で入れる
+     */
+    parallel: (process.env.UNIBRIDGE_UPLOAD_PARALLEL ?? "false") === "true",
+
     /** execute（ビルド＋アップロード・GUIモード）を強制終了するまでの時間 */
     executeTimeoutMs: Number(process.env.UPLOAD_EXECUTE_TIMEOUT_MS ?? 30 * 60 * 1000),
 

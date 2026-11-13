@@ -68,7 +68,20 @@ export function mirrorKeyFor(projectId: string): string {
   return isMirrorKey(projectId) ? projectId : `${projectId}${MIRROR_SUFFIX}`;
 }
 
-/** 写しなら元のプロジェクトの id、そうでなければそのまま */
+/** 写しなら元のプロジェクトの id、そうでなければそのまま（送り先ごとの写し「<id>~<送り先>@upload」も元の id） */
 export function baseProjectOf(key: string): string {
+  return isMirrorKey(key) ? key.slice(0, -MIRROR_SUFFIX.length).split("~")[0] : key;
+}
+
+/**
+ * 送り先ごとの写し（PC と Quest を並べてビルドするため。Unity は1つのプロジェクトを1つしか開けない）。
+ * 最初の送り先は今までの写し（<id>@upload）を使い、ほかは「<id>~<送り先>@upload」
+ */
+export function platformMirrorKey(projectId: string, buildTarget: string): string {
+  return `${baseProjectOf(projectId)}~${buildTarget}${MIRROR_SUFFIX}`;
+}
+
+/** 写しの置き場のフォルダ名（<id> か <id>~<送り先>） */
+export function mirrorFolderOf(key: string): string {
   return isMirrorKey(key) ? key.slice(0, -MIRROR_SUFFIX.length) : key;
 }

@@ -1,7 +1,9 @@
 import fs from "fs";
 import path from "path";
 import { config, screenshotDirFor } from "../config.js";
-import { activeProjectId, baseProjectOf, isMirrorKey } from "../projects/scope.js";
+import { activeProjectId, baseProjectOf, isMirrorKey, platformMirrorKey, runInProject } from "../projects/scope.js";
+import { copyMirrorAssets, mirrorPathFor, syncMirror } from "../projects/mirror.js";
+import { syncEditorScripts } from "../projects/editor-scripts.js";
 import type { OnLog } from "../logs/bus.js";
 import { extractUnityLogIssues } from "./log.js";
 import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
@@ -425,6 +427,10 @@ export type ExecuteOptions = {
   allowOverwrite?: boolean;
   expectedBlueprintId?: string;
   info?: UploadInfo;
+  /** ビルドだけ（送らない・採番しない）。速さを測る・写しを温める */
+  buildOnly?: boolean;
+  /** 送り先ごとの写しで並べてビルドする（送信は1件ずつ）。新規のアバターでは使わない */
+  parallel?: boolean;
 };
 
 export async function runUploadExecute(
@@ -434,6 +440,18 @@ export async function runUploadExecute(
   const info = options.info ?? {};
   const infoPath = writeUploadInfo(info, onLog);
   const outcomes: UploadRunOutcome[] = [];
+
+  // 送り先ごとの写しで並べる（写しで走っているとき・上書き（id が決まっている）かビルドだけのとき）
+  const scope = activeProjectId();
+  if (
+    options.parallel &&
+    options.buildTargets.length > 1 &&
+    isMirrorKey(scope) &&
+    (options.buildOnly || (options.allowOverwrite && options.expectedBlueprintId))
+  ) {
+    for (const t of options.buildTargets) clearResult("execute", t);
+    return runUploadExecuteParallel(options, infoPath, info, onLog);
+  }
 
   // **ループに入る前に、選ばれた全ターゲットの結果を消す。**
   // runExecuteOnce は自分のターゲット分しか消さないので、前段が失敗して
@@ -518,7 +536,8 @@ async function runExecuteOnce(
   infoPath: string,
   allowOverwrite: boolean,
   expectedBlueprintId: string,
-  onLog: OnLog
+  onLog: OnLog,
+  extra: { args?: string[]; onLine?: (line: string) => void } = {},
 ): Promise<UploadRunOutcome> {
   const resultPath = resultPathFor("execute", buildTarget);
   const timeoutMs = config.upload.executeTimeoutMs;
@@ -549,6 +568,8 @@ async function runExecuteOnce(
           : []),
         "-uploadResultPath", resultPath,
         "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
+        ...(options.buildOnly ? ["-buildOnly", "1"] : []),
+        ...(extra.args ?? []),
       ],
     },
     // Unityの生出力はレベルを付けずに流す。失敗は直後の finishOutcome が
@@ -557,6 +578,7 @@ async function runExecuteOnce(
     // （`log-panel/findings.md` 4章と同じ壊れ方）
     (line) => {
       tracker.observe(line);
+      extra.onLine?.(line);
       onLog(line);
     }
   );
@@ -584,6 +606,106 @@ async function runExecuteOnce(
   }
 
   return outcome;
+}
+
+// ---------------------------------------------------------------------------
+// 送り先ごとの写しで並べてビルドする（送信は1件ずつ）
+//
+// ★Unity は1つのプロジェクトを1つしか開けないので、PC と Quest を1つの写しで順に上げていた
+//   （起動・送り先の切り替え・ビルド・送信が送り先の数だけ順に並ぶ）。ほかの送り先は別の写し
+//   （<id>~<送り先>@upload）で同時に起動し、次の2つの門で順を守る:
+//   - ビルドの門: SDK は送り先の間で同期パラメータを揃えるため PC を先にビルドする。最初の送り先の
+//     ビルドが済んだら、その写しの Assets・ProjectSettings をほかの写しへ揃えてから門を開く
+//   - 送信の門: 同じアバターの情報・サムネイルを2つの Unity が同時に送ると、送りかけを消し合う
+//     （VRChat の UploadFile は待ち・失敗の版を消す）。前の送り先の送信が済んでから開く
+//   新規のアバターは最初の送り先が id を決めるまで並べられないので、呼ぶ側で順に上げる
+// ---------------------------------------------------------------------------
+
+async function runUploadExecuteParallel(
+  options: ExecuteOptions,
+  infoPath: string,
+  info: UploadInfo,
+  onLog: OnLog,
+): Promise<UploadRunOutcome[]> {
+  const scope = activeProjectId()!;
+  const base = baseProjectOf(scope);
+  // PC を先に（SDK の MultiPlatform と同じ）
+  const targets = [...options.buildTargets].sort((a, b) => (a === "Win64" ? -1 : b === "Win64" ? 1 : 0));
+  const [first, ...others] = targets;
+  const otherKeys = others.map((t) => platformMirrorKey(base, t));
+  const gateDir = path.join(uploadDir(), `gates-${Date.now().toString(36)}`);
+  fs.mkdirSync(gateDir, { recursive: true });
+  const buildGate = path.join(gateDir, "build");
+  const sendGates = others.map((_, i) => path.join(gateDir, `send-${i}`));
+  const open = (gate: string) => fs.writeFileSync(gate, "open");
+  const cancel = (gate: string) => fs.writeFileSync(`${gate}.cancel`, "cancel");
+  onLog(`[Upload] ${targets.join(" と ")} を、送り先ごとの写しで並べてビルドします（送信は1件ずつ）`);
+
+  // ほかの送り先の写しを揃える（最初の送り先の起動と並べて）
+  const syncs = otherKeys.map((k) =>
+    syncMirror(k, onLog).then((dir) => {
+      syncEditorScripts(dir);
+    }),
+  );
+
+  // 2つ目以降はサムネイルを送らない（同じ画像の再送は VRChat が断る）
+  const laterInfoPath = writeUploadInfo({ ...info, thumbnailPath: undefined, keepThumbnail: true }, () => {}, "later");
+  const allowOverwrite = options.allowOverwrite === true;
+  const expected = options.expectedBlueprintId ?? "";
+
+  let built!: () => void;
+  const firstBuilt = new Promise<void>((r) => (built = r));
+  const firstRun = runExecuteOnce(options, first, infoPath, allowOverwrite, expected, onLog, {
+    onLine: (line) => {
+      if (/\[UnibridgeUpload\] step (built|build-only done)/.test(line)) built();
+    },
+  });
+
+  // 最初の送り先のビルドが済んだら、その結果をほかの写しへ揃えて、ビルドの門を開く
+  const gateOpened = (async () => {
+    const which = await Promise.race([firstBuilt.then(() => "built" as const), firstRun.then(() => "ended" as const)]);
+    if (which === "ended") {
+      // ビルドの前に終わった（失敗）。待っている写しを止める
+      cancel(buildGate);
+      return;
+    }
+    try {
+      await Promise.all(syncs);
+      for (const k of otherKeys) await copyMirrorAssets(scope, k, onLog);
+      open(buildGate);
+      onLog(`[Upload] ${first} のビルドが済んだので、${others.join("・")} のビルドを始めます`);
+    } catch (e) {
+      onLog(`[Upload] 送り先ごとの写しを揃えられませんでした: ${e instanceof Error ? e.message : String(e)}`, "error");
+      cancel(buildGate);
+    }
+  })();
+
+  const otherRuns: Promise<UploadRunOutcome>[] = others.map((t, i) =>
+    (async () => {
+      await syncs[i];
+      return runInProject(otherKeys[i], () =>
+        runExecuteOnce(options, t, laterInfoPath, allowOverwrite, expected, onLog, {
+          args: ["-buildGate", buildGate, "-sendGate", sendGates[i]],
+        }),
+      );
+    })(),
+  );
+
+  // 送信の門: 前の送り先が終わったら次を開く。失敗したら残りを止める
+  const firstOutcome = await firstRun;
+  await gateOpened;
+  let ok = firstOutcome.result?.ok === true;
+  const outcomes: UploadRunOutcome[] = [firstOutcome];
+  for (let i = 0; i < others.length; i++) {
+    if (ok) open(sendGates[i]);
+    else cancel(sendGates[i]);
+    const o = await otherRuns[i];
+    outcomes.push(o);
+    ok = ok && o.result?.ok === true;
+  }
+  fs.rmSync(gateDir, { recursive: true, force: true });
+  // 呼ぶ側（画面）は頼んだ順で読むので、並びを戻す
+  return options.buildTargets.map((t) => outcomes[targets.indexOf(t)]);
 }
 
 // ---------------------------------------------------------------------------

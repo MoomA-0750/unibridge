@@ -124,6 +124,23 @@ uploadRouter.post("/prepare", zValidator("json", prepareSchema), async (c) => {
   return c.json({ id: job.id, name: "upload-prepare", status: "queued" }, 201);
 });
 
+/**
+ * ビルドだけ（送らない・採番しない・同意も送らない）。送り先ごとの写しで並べたときと順のときの速さを測る。
+ * VRChat には何も書かない
+ */
+uploadRouter.post("/bench", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { scenePath?: string; targetId?: string; buildTargets?: string[]; parallel?: boolean };
+  const targets = (body.buildTargets ?? ["Win64", "Android"]).filter((t) => ["Win64", "Android", "iOS"].includes(t)) as ("Win64" | "Android" | "iOS")[];
+  const job = await unityQueue.add("upload-bench", {
+    name: "upload-bench",
+    scenePath: body.scenePath,
+    targetId: body.targetId,
+    buildTargets: targets.length ? targets : ["Win64"],
+    parallel: body.parallel === true,
+  });
+  return c.json({ id: job.id, name: "upload-bench", status: "queued" }, 201);
+});
+
 /** 本番。ここから先はVRChatに実際にアバターが作られる／上書きされる */
 uploadRouter.post("/execute", zValidator("json", executeSchema), async (c) => {
   const { requestId, ...data } = c.req.valid("json");

@@ -25,6 +25,7 @@ export type JobName =
   | "apply-edit"     // 指定GameObjectのプロパティを編集して保存（Phase 2）
   | "structural-edit"// GameObjectの追加（構造的な変更。1リクエスト1操作）
   | "upload-prepare" // VRChatアバターのアップロード前の下調べ（Phase 3）
+  | "upload-bench"  // ビルドだけ（送らない）。送り先ごとの写しで並べたときの速さを測る
   | "upload-execute"// VRChatアバターのビルドとアップロード（Phase 3）
   | "vrchat-login"   // VRChatへのログイン（資格情報をこのプロジェクトに保存する）
   | "upload-fix"     // SDKの検査で見つかった問題を Auto Fix で直す
@@ -729,6 +730,15 @@ export type UploadPrepareJobData = {
   buildTarget?: UploadBuildTargetName;
 };
 
+export type UploadBenchJobData = {
+  name: "upload-bench";
+  scenePath?: string;
+  targetId?: string;
+  buildTargets: UploadBuildTargetName[];
+  /** 送り先ごとの写しで並べる */
+  parallel: boolean;
+};
+
 export type UploadExecuteJobData = {
   name: "upload-execute";
   scenePath?: string;
@@ -861,6 +871,7 @@ export type AnyJobData =
   | StructuralEditJobData
   | UploadPrepareJobData
   | UploadExecuteJobData
+  | UploadBenchJobData
   | VrchatLoginJobData
   | UploadFixJobData
   | UploadCheckJobData
