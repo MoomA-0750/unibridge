@@ -6168,6 +6168,8 @@ Shader ""Hidden/UnibridgeSelection"" {
         EditorApplication.update -= PumpDaemonQueue;
         EditorApplication.update += PumpDaemonQueue;
 
+        StartAssetWatcher();
+
         daemonAcceptThread = new Thread(DaemonAcceptLoop)
         {
             IsBackground = true,
@@ -6176,6 +6178,85 @@ Shader ""Hidden/UnibridgeSelection"" {
         daemonAcceptThread.Start();
 
         Debug.Log($"[UnibridgeDaemon] READY port={port}");
+    }
+
+    // -------------------------------------------------------------------------
+    // 外で書き換えたファイルを読み込む（Unity の窓を前に戻したときの読み込みの代わり）。
+    //
+    // ★ふつうの Unity は、窓を一度外して戻すと（フォーカス）変わったファイルを読み込む。常駐は窓を持たず
+    //   読み込まないので、テクスチャを描き直しても・色を変えた画像を置いても、Unity を起こし直すまで
+    //   古いままだった（2026-11-13、本人の指摘）。Assets の下を見張り、外で変わった絵・モデルなどがあれば、
+    //   書き換えが落ち着いて（0.8 秒）手が空いたときに AssetDatabase.Refresh を呼ぶ。
+    //   Unity が自分で書く物（シーン・Prefab・マテリアル・.meta など）と、仕事の最中と直後（2 秒）の変化は
+    //   数えない（自分の保存で読み込みを繰り返さない）。スクリプトはコンパイルとドメインの読み直しが要るので、
+    //   ここでは読まない（backend が常駐を起こし直す）
+    // -------------------------------------------------------------------------
+
+    private static System.IO.FileSystemWatcher assetWatcher;
+    private static long assetChangedAtTicks;
+    private static long lastRequestEndedTicks;
+    private static int outsideRefreshes;
+
+    private static readonly HashSet<string> WatchedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".psd", ".tga", ".tif", ".tiff", ".exr", ".hdr", ".bmp", ".gif",
+        ".fbx", ".obj", ".blend", ".dae", ".wav", ".mp3", ".ogg", ".txt", ".json",
+    };
+
+    private static void StartAssetWatcher()
+    {
+        if (assetWatcher != null) return;
+        try
+        {
+            string assets = Path.GetFullPath("Assets");
+            assetWatcher = new System.IO.FileSystemWatcher(assets)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            };
+            FileSystemEventHandler on = (_, e) => NoteAssetChange(e.FullPath);
+            assetWatcher.Changed += on;
+            assetWatcher.Created += on;
+            assetWatcher.Deleted += on;
+            assetWatcher.Renamed += (_, e) => NoteAssetChange(e.FullPath);
+            assetWatcher.EnableRaisingEvents = true;
+            EditorApplication.update -= AssetWatchTick;
+            EditorApplication.update += AssetWatchTick;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeDaemon] could not watch Assets for outside changes: {e.Message}");
+        }
+    }
+
+    /// <summary>見張りの知らせ（Unity の外の糸で来る）。数える物だけ時刻を残す</summary>
+    private static void NoteAssetChange(string fullPath)
+    {
+        if (!WatchedExtensions.Contains(Path.GetExtension(fullPath))) return;
+        // 仕事の最中と直後に変わった物は Unity 自身が書いた物とみなす
+        if (daemonCurrentMethod != null) return;
+        if (DateTime.UtcNow.Ticks - Interlocked.Read(ref lastRequestEndedTicks) < TimeSpan.FromSeconds(2).Ticks) return;
+        Interlocked.Exchange(ref assetChangedAtTicks, DateTime.UtcNow.Ticks);
+    }
+
+    private static void AssetWatchTick()
+    {
+        long at = Interlocked.Read(ref assetChangedAtTicks);
+        if (at == 0 || daemonCurrentMethod != null || daemonPumpBusy) return;
+        if (DateTime.UtcNow.Ticks - at < TimeSpan.FromMilliseconds(800).Ticks) return;
+        Interlocked.Exchange(ref assetChangedAtTicks, 0);
+        try
+        {
+            AssetDatabase.Refresh();
+            Debug.Log("[UnibridgeDaemon] refreshed assets changed outside Unity");
+            Interlocked.Increment(ref outsideRefreshes);
+            // 絵が変わると NDMF のプレビュー（仮の物）が古いままのことがあるので作り直す
+            ScheduleNdmfPreviewReset();
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeDaemon] refresh after outside changes failed: {e.Message}");
+        }
     }
 
     private static void StopListening()
@@ -6367,6 +6448,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                         // メインスレッドが最後に回ってから何ミリ秒経ったか。
                         // 0 はまだ1度も回っていない（起動直後）を表す
                         + ",\"lastTickAgoMs\":" + LastTickAgoMs()
+                        // 外で変わったファイルを読み込んだ回数（増えたら backend が Scene の配信を描き直す）
+                        + ",\"outsideRefreshes\":" + Interlocked.CompareExchange(ref outsideRefreshes, 0, 0)
                         // 常駐を落とす前に「何を捨てるか」を言うための材料（L3 / 7.2.3）。
                         // **False を「安全」の根拠にしてはいけない**（NDMFのbake後は
                         // 変更がシーンに出ていても isDirty が False のまま）
@@ -7207,6 +7290,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             requestArgs = null;
             Application.logMessageReceived -= CaptureDaemonLog;
             daemonCurrentMethod = null;
+            Interlocked.Exchange(ref lastRequestEndedTicks, DateTime.UtcNow.Ticks);
             Interlocked.Exchange(ref daemonCurrentStartedAtTicks, 0);
         }
 

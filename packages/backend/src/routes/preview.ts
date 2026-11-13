@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { onOutsideAssetRefresh } from "../unity/daemon.js";
 import { packMessage } from "../stream-pack.js";
 import crypto from "crypto";
 import fs from "fs";
@@ -581,6 +582,9 @@ const streamSessions = new Map<string, StreamSession>();
  * 流している配信を全部起こす（次のコマをすぐ描く）。視点の POST 以外でシーンが変わったとき
  * （スライダーを引いている間の値の送りなど）に呼ぶ。止まっている間は最大 0.4 秒眠っているため
  */
+// 常駐が外で変わったファイル（描き直したテクスチャなど）を読み込んだら、Scene の配信を描き直す
+onOutsideAssetRefresh(() => wakePreviewStreams());
+
 export function wakePreviewStreams(): void {
   for (const session of streamSessions.values()) {
     // 絵が変わる（刻みで頼む対象にする。preview の stream の ticking）

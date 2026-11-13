@@ -76,6 +76,25 @@ type DaemonState = {
   freezeTimer: NodeJS.Timeout | null;
 };
 
+
+// ---------------------------------------------------------------------------
+// 常駐が外で変わったファイルを読み込んだ（UnibridgeTools の見張り）。数が増えたら知らせる
+// （Scene の配信は、視点や値が変わらないと描き直さないので、読み込んだ絵が出ない）
+// ---------------------------------------------------------------------------
+const seenOutsideRefreshes = new Map<number, number>();
+let outsideRefreshListener: (() => void) | null = null;
+
+export function onOutsideAssetRefresh(fn: () => void): void {
+  outsideRefreshListener = fn;
+}
+
+function noteOutsideRefreshes(port: number, n: number | undefined): void {
+  if (typeof n !== "number") return;
+  const prev = seenOutsideRefreshes.get(port);
+  seenOutsideRefreshes.set(port, n);
+  if (prev !== undefined && n > prev) outsideRefreshListener?.();
+}
+
 export type DaemonMode = "batch" | "gui";
 
 /** 引き継ぎ用の状態ファイルの中身 */
@@ -548,7 +567,9 @@ function createDaemon() {
         playState?: string;
         paused?: boolean;
         activeBuildTarget?: string;
+        outsideRefreshes?: number;
       }>(port, "/status", {}, timeoutMs);
+      noteOutsideRefreshes(port, r.outsideRefreshes);
       if (r.ok !== true || typeof r.lastTickAgoMs !== "number") return null;
       return {
         lastTickAgoMs: r.lastTickAgoMs,
