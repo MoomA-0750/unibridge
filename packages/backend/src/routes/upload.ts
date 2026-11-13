@@ -1,3 +1,4 @@
+import { config } from "../config.js";
 import { Hono } from "hono";
 import { apiError } from "../api-errors";
 import { zValidator } from "@hono/zod-validator";
@@ -131,9 +132,19 @@ uploadRouter.post("/prepare", zValidator("json", prepareSchema), async (c) => {
 uploadRouter.post("/bench", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { scenePath?: string; targetId?: string; buildTargets?: string[]; parallel?: boolean };
   const targets = (body.buildTargets ?? ["Win64", "Android"]).filter((t) => ["Win64", "Android", "iOS"].includes(t)) as ("Win64" | "Android" | "iOS")[];
+  // シーンが渡されなければ、いま開いているシーン（最後に読んだ Hierarchy のもの）。★渡さないと、新しい写しの
+  //   Unity が最後に開いていた NDMF のプレビューのシーンを選び、「アバターが無い」で止まった
+  let scenePath = body.scenePath;
+  if (!scenePath) {
+    try {
+      scenePath = (JSON.parse(fs.readFileSync(path.join(config.screenshotDir, "hierarchy.json"), "utf-8")) as { scenePath?: string }).scenePath;
+    } catch {
+      // 読めなければ Unity に任せる
+    }
+  }
   const job = await unityQueue.add("upload-bench", {
     name: "upload-bench",
-    scenePath: body.scenePath,
+    scenePath,
     targetId: body.targetId,
     buildTargets: targets.length ? targets : ["Win64"],
     parallel: body.parallel === true,
