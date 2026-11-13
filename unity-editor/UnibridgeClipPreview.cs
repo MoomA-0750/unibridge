@@ -397,7 +397,8 @@ public static partial class UnibridgeTools
         Vector3 bodyCenter = hips != null ? hips.position : avatar.transform.position;
         Vector3 flat = bounds.center - bodyCenter;
         flat.y = 0f;
-        bool fromBack = Vector3.Dot(flat, forward) < -0.08f * torso;
+        // 髪のように少し後ろ寄りの物は前から（尻尾は腰から 0.2m ほど後ろ。胴の長さの 1/4 より後ろなら後ろから）
+        bool fromBack = Vector3.Dot(flat, forward) < -0.25f * torso;
         Vector3 view = fromBack ? -forward : forward;
 
         // 収まる距離。小さすぎる範囲（目の色だけなど）は顔くらいまでにする
