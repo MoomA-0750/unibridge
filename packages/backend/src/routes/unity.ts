@@ -16,7 +16,8 @@ import {
 import { guiWriteReport } from "../unity/gui-writes.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { countBackground } from "./tasks.js";
-import { stopUnityDaemonSaving } from "../unity/daemon.js";
+import { setBuildTargetOverride, stopUnityDaemonSaving } from "../unity/daemon.js";
+import { addSdkDefines } from "../unity/upload.js";
 import { isUnityRunning, runUnityJob, spawnedUnityActivity, stopUnityDaemon } from "../unity/process.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -144,6 +145,30 @@ unityRouter.post("/stop", async (c) => {
   if ((counts.active ?? 0) > 0) return c.json(apiError("unity_busy"), 409);
   await stopUnityDaemonSaving("画面から終了を頼まれたため");
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/unity/build-target   { target: "Win64" | "Android" | "iOS" }
+//
+// プロジェクトのビルドの送り先を切り替える（メニューバーから）。★Claude がアップロードで送り先を変えたまま
+// のことがあり、どこで確かめ・戻すのかが分からなかった（2026-11-13、本人の頼み）。
+// 動いている Unity の中で切り替えると取り込み直しとスクリプトの作り直しで常駐の待ち受けが切れるので、
+// 保存して止め、次に起こすときに -buildTarget を付ける。切り替える前に、その送り先のスクリプトの定義に
+// VRChat SDK の定義を足す（無いと Android では SDK が読み込まれない）。未保存のシーンがあれば断る
+// ---------------------------------------------------------------------------
+unityRouter.post("/build-target", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { target?: unknown };
+  const target = body.target;
+  if (target !== "Win64" && target !== "Android" && target !== "iOS") return c.json({ error: "target must be Win64, Android or iOS" }, 400);
+  const counts = await unityQueue.getJobCounts("active");
+  if ((counts.active ?? 0) > 0) return c.json(apiError("unity_busy"), 409);
+  const dirty = await getDaemonDirtyScenesDetail();
+  if (dirty?.names) return c.json(apiError("unity_mode_unsaved_scenes", { scenes: dirty.names }), 409);
+  setBuildTargetOverride(target);
+  await stopUnityDaemon(`ビルドの送り先を ${target} に切り替えるため`);
+  const project = getCurrentProject();
+  const added = project ? addSdkDefines(project.path, target) : [];
+  return c.json({ target, sdkDefinesAdded: added });
 });
 
 unityRouter.post("/mode", async (c) => {

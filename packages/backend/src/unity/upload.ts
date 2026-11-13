@@ -542,32 +542,42 @@ const DEFINE_GROUP: Record<string, string> = { Android: "Android", iOS: "iPhone"
  *   写しだけを直す（元のプロジェクトは書き換えない。写しは揃えるたびに元に戻るので毎回足す）
  */
 function ensureSdkDefines(buildTarget: string, onLog: OnLog): void {
-  const group = DEFINE_GROUP[buildTarget];
   const scope = activeProjectId();
-  if (!group || !isMirrorKey(scope)) return;
-  const file = path.join(projectPathFor(scope!), "ProjectSettings", "ProjectSettings.asset");
+  if (!isMirrorKey(scope)) return;
+  const missing = addSdkDefines(projectPathFor(scope!), buildTarget);
+  if (missing.length) onLog(`[Upload] 写しの ${buildTarget} のスクリプトの定義に ${missing.join(";")} を足しました（VRChat SDK を読み込むため）`);
+}
+
+/**
+ * プロジェクトの ProjectSettings で、その送り先の定義に VRChat SDK の定義（Standalone にある VRC_SDK_*）を足す。
+ * 足したものを返す（無ければ空）。Unity が止まっているときに呼ぶ（動いている Unity は自分の設定で上書きする）
+ */
+export function addSdkDefines(projectPath: string, buildTarget: string): string[] {
+  const group = DEFINE_GROUP[buildTarget];
+  if (!group) return [];
+  const file = path.join(projectPath, "ProjectSettings", "ProjectSettings.asset");
   let text: string;
   try {
     text = fs.readFileSync(file, "utf-8");
   } catch {
-    return;
+    return [];
   }
   const block = /(\n  scriptingDefineSymbols:\n)((?:    [^\n]*\n)*)/.exec(text);
-  if (!block) return;
+  if (!block) return [];
   const lines = block[2].split("\n").filter((l) => l.trim() !== "");
   const get = (k: string) => lines.find((l) => l.trim().startsWith(`${k}:`));
   const standalone = get("Standalone")?.split(":").slice(1).join(":").trim() ?? "";
   const sdk = standalone.split(";").filter((d) => /^VRC_SDK_/.test(d));
-  if (!sdk.length) return;
+  if (!sdk.length) return [];
   const cur = get(group);
   const have = cur ? cur.split(":").slice(1).join(":").trim().split(";").filter(Boolean) : [];
   const missing = sdk.filter((d) => !have.includes(d));
-  if (!missing.length) return;
+  if (!missing.length) return [];
   const next = `    ${group}: ${[...have, ...missing].join(";")}`;
   const newLines = cur ? lines.map((l) => (l === cur ? next : l)) : [...lines, next];
   text = text.slice(0, block.index) + block[1] + newLines.join("\n") + "\n" + text.slice(block.index + block[0].length);
   fs.writeFileSync(file, text, "utf-8");
-  onLog(`[Upload] 写しの ${buildTarget} のスクリプトの定義に ${missing.join(";")} を足しました（VRChat SDK を読み込むため）`);
+  return missing;
 }
 
 async function runExecuteOnce(

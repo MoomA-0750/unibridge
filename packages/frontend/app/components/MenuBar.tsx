@@ -18,6 +18,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { RunResultBox } from "./MenusPanel";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { BuildTargetChip } from "./BuildTargetChip";
 
 // ---------------------------------------------------------------------------
 // 上部のメニューバー（Unity と同じ File / Edit / Assets / GameObject / Component /
@@ -411,6 +412,8 @@ export function MenuBar() {
           />
         </MenuDropdown>
       )}
+      {/* 今のビルドの送り先（押すと切り替え） */}
+      <BuildTargetChip />
       {running && <span className={styles.menuBarRunning}>{t("menus.running")}</span>}
       {showKeys && <ShortcutList onClose={() => setShowKeys(false)} />}
 

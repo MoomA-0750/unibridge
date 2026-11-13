@@ -2820,3 +2820,8 @@ export function fetchXCards(ids: string[]): Promise<{ items: XCardItem[] }> {
 export function xImageUrl(u: string): string {
   return `/api/x/image?u=${encodeURIComponent(u)}`;
 }
+
+/** ビルドの送り先を切り替える（保存して常駐を止め、次に起こすときにその送り先で起こす） */
+export function switchBuildTarget(target: "Win64" | "Android" | "iOS"): Promise<{ target: string; sdkDefinesAdded: string[] }> {
+  return request("/api/unity/build-target", { method: "POST", body: JSON.stringify({ target }) });
+}

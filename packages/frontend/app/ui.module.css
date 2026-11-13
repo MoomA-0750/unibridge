@@ -7803,3 +7803,56 @@ a.boothCard {
   font-size: 12px;
   line-height: 1.5;
 }
+
+/* メニューバーの、ビルドの送り先の札と切り替えの一覧 */
+.buildTarget {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.buildTargetChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.buildTargetMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  min-width: 200px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+.buildTargetNote {
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.buildTargetError {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  width: min(320px, 80vw);
+}

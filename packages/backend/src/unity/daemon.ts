@@ -211,6 +211,15 @@ function createDaemon() {
     modeOverride = mode === (config.unityDaemon.mode === "gui" ? "gui" : "batch") ? null : mode;
   }
 
+  /**
+   * 次に常駐を起こすときの送り先（-buildTarget）。メニューバーで切り替えたとき。
+   * Unity は送り先を Library に覚えるので、一度起こせば以後は付けなくても同じ送り先で起きる
+   */
+  let buildTargetOverride: string | null = null;
+  function setBuildTargetOverride(target: string | null): void {
+    buildTargetOverride = target;
+  }
+
   let daemon: DaemonState | null = null;
 
   /**
@@ -1083,6 +1092,7 @@ function createDaemon() {
       graphicsApiArg(gui),
       "-projectPath",
       projectPath,
+      ...(buildTargetOverride ? ["-buildTarget", buildTargetOverride] : []),
       ...cacheServerArgs(),
       "-executeMethod",
       "UnibridgeTools.StartDaemon",
@@ -1716,6 +1726,7 @@ function createDaemon() {
     saveDirtyScenesNow,
     getWantedMode,
     setModeOverride,
+    setBuildTargetOverride,
     editorScriptPath,
     escapeDaemonModal,
     getDaemonDirtyScenes,
@@ -1783,6 +1794,10 @@ export function getWantedMode(...args: Parameters<CreateDaemonInstance["getWante
 
 export function setModeOverride(...args: Parameters<CreateDaemonInstance["setModeOverride"]>): ReturnType<CreateDaemonInstance["setModeOverride"]> {
   return inProject((i) => i.setModeOverride(...args));
+}
+
+export function setBuildTargetOverride(...args: Parameters<CreateDaemonInstance["setBuildTargetOverride"]>): ReturnType<CreateDaemonInstance["setBuildTargetOverride"]> {
+  return inProject((i) => i.setBuildTargetOverride(...args));
 }
 
 export function editorScriptPath(...args: Parameters<CreateDaemonInstance["editorScriptPath"]>): ReturnType<CreateDaemonInstance["editorScriptPath"]> {
