@@ -173,6 +173,9 @@ previewRouter.post("/clips", async (c) => {
     quality?: number;
     /** 値のカードで動かしている途中の値（書かずに、クリップの上から当てて撮る） */
     overrides?: { path?: unknown; type?: unknown; property?: unknown; value?: unknown }[];
+    /** コマ撮り: クリップを何時点（秒）かで撮る。sheet なら全部を1枚に並べて返す */
+    times?: unknown;
+    sheet?: boolean;
     /** framing: "focus" のとき寄る値（カードの値。シェイプキーが動かす頂点・物の範囲に寄る） */
     focus?: { path?: unknown; type?: unknown; property?: unknown }[];
   } | null;
@@ -200,6 +203,9 @@ previewRouter.post("/clips", async (c) => {
     if (typeof v === "number" && Number.isFinite(v)) args.push(`-${k}`, String(v));
   };
   (["yaw", "pitch", "zoom", "time", "width", "height", "quality"] as const).forEach(num);
+  const times = Array.isArray(body?.times) ? body!.times.filter((x): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0).slice(0, 12) : [];
+  if (times.length) args.push("-times", times.join(","));
+  if (body?.sheet) args.push("-sheet", "1");
   const overrides = (Array.isArray(body?.overrides) ? body!.overrides : [])
     .filter((o) => typeof o?.property === "string" && o.property !== "" && typeof o.value === "number" && Number.isFinite(o.value))
     .slice(0, 200)
@@ -212,7 +218,7 @@ previewRouter.post("/clips", async (c) => {
   if (body?.scenePath) args.push("-scenePath", body.scenePath);
   if (body?.avatarId) args.push("-avatarId", body.avatarId);
 
-  type ClipsResult = { pose: unknown; avatar: string; items: { clip: string; asset?: string; path?: string; ok: boolean; error?: string; skippedCurves?: number }[] };
+  type ClipsResult = { pose: unknown; avatar: string; sheet?: string; cells?: string[]; items: { clip: string; asset?: string; path?: string; ok: boolean; error?: string; skippedCurves?: number }[] };
   // コールバックの中で入るので、型を明示する（null のままと推論されないように）
   let result = null as ClipsResult | null;
   let error = null as string | null;
@@ -235,6 +241,7 @@ previewRouter.post("/clips", async (c) => {
   if (!result) return c.json({ error: error ?? "Unity did not return the pictures", logs: lines.slice(-10) }, 500);
   const r = result;
   const items = r.items.map((it) => {
+    if (it.ok && !it.path) return { clip: it.clip, asset: it.asset, ok: true, skippedCurves: it.skippedCurves ?? 0 };
     if (!it.ok || !it.path) return { clip: it.clip, ok: false, error: it.error ?? "failed" };
     try {
       const data = fs.readFileSync(it.path).toString("base64");
@@ -244,7 +251,16 @@ previewRouter.post("/clips", async (c) => {
       return { clip: it.clip, ok: false, error: "the picture was not written" };
     }
   });
-  return c.json({ avatar: r.avatar, pose: r.pose, items });
+  let sheet: string | undefined;
+  if (r.sheet) {
+    try {
+      sheet = fs.readFileSync(r.sheet).toString("base64");
+      fs.rmSync(r.sheet, { force: true });
+    } catch {
+      // 書けていなければ返さない
+    }
+  }
+  return c.json({ avatar: r.avatar, pose: r.pose, items, ...(sheet ? { sheet, cells: r.cells ?? [] } : {}) });
 });
 
 // ---------------------------------------------------------------------------
@@ -301,7 +317,16 @@ previewRouter.post("/clipping", async (c) => {
   }
   if (!result) return c.json({ error: error ?? "Unity did not return the measurement", logs: lines.slice(-10) }, 500);
   const r = result;
-  // 絵は base64 で返す（道具がそのまま Claude に渡す）
+  // 絵は base64 で返す（道具がそのまま Claude に渡す）。姿勢ごとの絵は1枚に並べてある
+  if (typeof r.sheet === "string" && r.sheet) {
+    try {
+      const data = fs.readFileSync(r.sheet).toString("base64");
+      fs.rmSync(r.sheet, { force: true });
+      r.sheet = data;
+    } catch {
+      delete r.sheet;
+    }
+  } else delete r.sheet;
   for (const p of r.poses) {
     if (!p.image) continue;
     try {

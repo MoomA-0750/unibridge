@@ -844,15 +844,16 @@ const tools = [
         clothing: r.clothing,
         hidingShapes: r.hidingShapes,
         modularAvatarPreview: r.modularAvatarPreview,
-        poses: r.poses.map(({ image, ...p }) => p),
+        poses: r.poses.map(({ image, hiddenChecked, coveredNear, coveredRay, colliders, ...p }) => p),
         ...(r.modularAvatarPreview ? {} : { note: "The Modular Avatar preview is off, so Shape Changer deletions were not applied to the body shape." }),
       };
       if (!images) return summary;
       const content = [];
-      for (const p of r.poses) {
-        if (!p.image) continue;
-        content.push({ type: "text", text: `pose ${p.pose}` });
-        content.push({ type: "image", data: p.image, mimeType: "image/jpeg" });
+      if (r.sheet) {
+        content.push({ type: "text", text: `one picture per pose, left to right: ${r.poses.map((p) => p.pose).join(" | ")} (each framed on its worst region)` });
+        content.push({ type: "image", data: r.sheet, mimeType: "image/jpeg" });
+        const embed = await keepImage(r.sheet);
+        if (embed) summary.showToUser = `![clipping](${embed})`;
       }
       content.push({ type: "text", text: JSON.stringify(summary) });
       return { __content: content };
@@ -880,17 +881,28 @@ const tools = [
         pitch: { type: "number", description: "Degrees looking down (negative looks up)." },
         zoom: { type: "number", description: "2 = twice as close, 0.5 = twice as far." },
         time: { type: "number", description: "Seconds into each clip to sample (default 0)." },
+        times: {
+          type: "array",
+          items: { type: "number" },
+          description: "Sample each clip at several moments (seconds, up to 12), e.g. [0, 0.25, 0.5] for an animation.",
+        },
+        sheet: {
+          type: "boolean",
+          description: "Return all pictures as one contact sheet (left to right, up to 4 per row) instead of one image each. Cheaper; default true when there are 3 or more pictures.",
+        },
         size: { type: "number", description: "Image size in pixels, square (default 384, max 1024)." },
       },
       required: ["clips"],
     },
-    run: async ({ scenePath, clips, avatar, framing, yaw, pitch, zoom, time, size = 384 }) => {
+    run: async ({ scenePath, clips, avatar, framing, yaw, pitch, zoom, time, times, sheet, size = 384 }) => {
       const sp = await currentScenePath(scenePath);
       let avatarId;
       if (avatar) avatarId = (await resolve(avatar, sp)).node.id;
       const px = Math.round(Math.min(1024, Math.max(128, size)));
+      const pictures = clips.length * Math.max(1, times?.length ?? 1);
+      const asSheet = sheet ?? pictures >= 3;
       const res = await api("POST", "/api/preview/clips", {
-        scenePath: sp, clips, avatarId, framing, yaw, pitch, zoom, time, width: px, height: px,
+        scenePath: sp, clips, avatarId, framing, yaw, pitch, zoom, time, times, sheet: asSheet, width: px, height: px,
       });
       const content = [];
       const summary = [];
@@ -899,10 +911,21 @@ const tools = [
           summary.push({ clip: it.clip, ok: false, error: it.error });
           continue;
         }
+        if (!it.image) {
+          summary.push({ clip: it.clip, asset: it.asset, ok: true, skippedCurves: it.skippedCurves });
+          continue;
+        }
         const embed = await keepImage(it.image);
         content.push({ type: "text", text: `${it.clip}${it.asset ? ` (${it.asset})` : ""}` });
         content.push({ type: "image", data: it.image, mimeType: "image/jpeg" });
         summary.push({ clip: it.clip, asset: it.asset, ok: true, skippedCurves: it.skippedCurves, ...(embed ? { showToUser: `![${it.clip}](${embed})` } : {}) });
+      }
+      // コマ撮り: 全部を1枚に並べた絵（左上から右へ、1行に4つまで）
+      if (res.sheet) {
+        const embed = await keepImage(res.sheet);
+        content.push({ type: "text", text: `contact sheet, left to right, top to bottom: ${(res.cells ?? []).join(" | ")}` });
+        content.push({ type: "image", data: res.sheet, mimeType: "image/jpeg" });
+        if (embed) summary.push({ sheet: true, showToUser: `![contact sheet](${embed})` });
       }
       content.push({ type: "text", text: JSON.stringify({ avatar: res.avatar, pose: res.pose, items: summary }) });
       return { __content: content };

@@ -139,6 +139,7 @@ public static partial class UnibridgeTools
             handler.GetHumanPose(ref rest);
 
             var poseJson = new List<string>();
+            var sheetCells = new List<Color32[]>();
             var ci = CultureInfo.InvariantCulture;
             for (int pi = 0; pi < poses.Length; pi++)
             {
@@ -268,7 +269,7 @@ public static partial class UnibridgeTools
                     int most = 0;
                     foreach (var k in poking) if (k.Value.count > most) { most = k.Value.count; focus = k.Value.bounds; }
                     foreach (var k in exposed) if (k.Value.count > most) { most = k.Value.count; focus = k.Value.bounds; }
-                    imagePath = $"{outPrefix}-{pi}.jpg";
+                    imagePath = "";
                     var shotRestore = new List<Action>();
                     try
                     {
@@ -276,7 +277,7 @@ public static partial class UnibridgeTools
                             BakeForPreview(ProxyOf(smr) ?? smr, shotRestore);
                         EnsurePreviewCamera().aspect = (float)width / height;
                         PreviewPose shot = focus.HasValue ? FramePose(avatar, focus.Value, hipsOf(anim)) : ClipPreviewPose(avatar, "body");
-                        WritePreviewImage(RenderPreviewTexture(shot, width, height), imagePath, 85);
+                        sheetCells.Add(RenderPreviewTexture(shot, width, height).GetPixels32());
                     }
                     finally
                     {
@@ -298,6 +299,12 @@ public static partial class UnibridgeTools
                 colliders.Dispose();
             }
 
+            string sheetPath = "";
+            if (sheetCells.Count > 0 && !string.IsNullOrEmpty(outPrefix))
+            {
+                sheetPath = $"{outPrefix}-sheet.jpg";
+                WriteContactSheet(sheetCells, width, height, sheetPath, 85);
+            }
             bool preview = ProxyOf(body) != null;
             int proxies = sceneRenderers.Count(r => IsPreviewProxy(r));
             Debug.Log("[UnibridgeClipping] result {"
@@ -308,6 +315,7 @@ public static partial class UnibridgeTools
                 + $"\"modularAvatarPreview\":{(preview ? "true" : "false")},"
                 + $"\"previewRenderers\":{proxies},"
                 + $"\"mergeArmatureBones\":{follow.Count},"
+                + $"\"sheet\":\"{EscapeJson(sheetPath)}\","
                 + $"\"poses\":[{string.Join(",", poseJson)}]"
                 + "}");
         }

@@ -73,8 +73,17 @@ public static partial class UnibridgeTools
 
             var items = new List<string>();
             string[] wanted = File.ReadAllLines(clipsFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+            // コマ撮り: 1つのクリップを何時点かで撮る（-times 0,0.5,1 は秒）。-sheet 1 なら全部を1枚に並べる
+            float[] times = (GetArg("-times") ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0)
+                .Select(x => float.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float f) ? Mathf.Max(0f, f) : -1f)
+                .Where(f => f >= 0f).Take(12).ToArray();
+            if (times.Length == 0) times = new[] { time };
+            bool sheet = GetArg("-sheet") == "1";
+            var cells = new List<(string label, Color32[] pixels)>();
             for (int i = 0; i < wanted.Length; i++)
+            for (int ti = 0; ti < times.Length; ti++)
             {
+                float at = times[ti];
                 string name = wanted[i];
                 // 「当てない」状態も撮れる（比べる元）
                 bool none = name == "(none)";
@@ -85,13 +94,14 @@ public static partial class UnibridgeTools
                     items.Add($"{{\"clip\":\"{EscapeJson(name)}\",\"ok\":false,\"error\":\"{EscapeJson(found)}\"}}");
                     continue;
                 }
-                string outPath = $"{outPrefix}-{i}.jpg";
+                string outPath = times.Length > 1 ? $"{outPrefix}-{i}-{ti}.jpg" : $"{outPrefix}-{i}.jpg";
+                string label = times.Length > 1 ? $"{name}@{at.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}s" : name;
                 var restore = new List<Action>();
                 int skipped = 0;
                 try
                 {
                     var touched = new HashSet<SkinnedMeshRenderer>();
-                    if (!none) skipped = ApplyClipValues(avatar, clip, Mathf.Min(time, clip.length), restore, touched);
+                    if (!none) skipped = ApplyClipValues(avatar, clip, Mathf.Min(at, clip.length), restore, touched);
                     // 値のカードで動かしている途中の値（まだ書いていない）を、クリップの上から当てる
                     if (overrides != null)
                     {
@@ -99,7 +109,9 @@ public static partial class UnibridgeTools
                             ApplyOneValue(avatar, o.path, ResolveBindingType(o.type, o.property), o.property, o.value, restore, touched);
                     }
                     foreach (var smr in touched) BakeForPreview(smr, restore);
-                    WritePreviewImage(RenderPreviewTexture(pose, width, height), outPath, quality);
+                    Texture2D tex = RenderPreviewTexture(pose, width, height);
+                    if (sheet) cells.Add((label, tex.GetPixels32()));
+                    else WritePreviewImage(tex, outPath, quality);
                 }
                 finally
                 {
@@ -110,11 +122,19 @@ public static partial class UnibridgeTools
                     }
                 }
                 string clipPath = none ? "" : AssetDatabase.GetAssetPath(clip);
-                items.Add($"{{\"clip\":\"{EscapeJson(name)}\",\"asset\":\"{EscapeJson(clipPath)}\",\"path\":\"{EscapeJson(outPath)}\",\"ok\":true,\"skippedCurves\":{skipped}}}");
+                items.Add($"{{\"clip\":\"{EscapeJson(label)}\",\"asset\":\"{EscapeJson(clipPath)}\",\"path\":\"{EscapeJson(sheet ? "" : outPath)}\",\"ok\":true,\"skippedCurves\":{skipped}}}");
             }
 
+            string sheetPath = "";
+            if (sheet && cells.Count > 0)
+            {
+                sheetPath = $"{outPrefix}-sheet.jpg";
+                WriteContactSheet(cells.Select(c => c.pixels).ToList(), width, height, sheetPath, quality);
+            }
             Debug.Log("[UnibridgeClips] result {"
                 + $"\"pose\":{PoseJson(pose)},"
+                + $"\"sheet\":\"{EscapeJson(sheetPath)}\","
+                + $"\"cells\":[{string.Join(",", cells.Select(c => $"\"{EscapeJson(c.label)}\""))}],"
                 + $"\"avatar\":\"{EscapeJson(avatar.name)}\","
                 + $"\"items\":[{string.Join(",", items)}]"
                 + "}");
@@ -127,6 +147,29 @@ public static partial class UnibridgeTools
             return;
         }
         Done(0);
+    }
+
+    /// <summary>
+    /// 何枚かの絵を1枚に並べる（左上から右へ、最大 4 列）。★表情・動き・姿勢を Claude に見せるとき、
+    /// 1枚ずつ渡すと枚数ぶん会話が重くなる（ほかの AI 改変ツールもコンタクトシートにしている）
+    /// </summary>
+    private static void WriteContactSheet(List<Color32[]> cells, int w, int h, string outPath, int quality)
+    {
+        int cols = Mathf.Min(4, cells.Count);
+        int rows = (cells.Count + cols - 1) / cols;
+        var sheet = new Texture2D(cols * w, rows * h, TextureFormat.RGB24, false);
+        var bg = new Color32[cols * w * rows * h];
+        for (int i = 0; i < bg.Length; i++) bg[i] = new Color32(40, 40, 40, 255);
+        sheet.SetPixels32(bg);
+        for (int i = 0; i < cells.Count; i++)
+        {
+            int cx = i % cols;
+            int cy = rows - 1 - i / cols; // テクスチャは下から上
+            sheet.SetPixels32(cx * w, cy * h, w, h, cells[i]);
+        }
+        sheet.Apply();
+        WritePreviewImage(sheet, outPath, quality);
+        UnityEngine.Object.DestroyImmediate(sheet);
     }
 
     /// <summary>
