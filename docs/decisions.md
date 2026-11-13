@@ -1321,3 +1321,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - chiffon-avatar-a で、PC と Android を並べたビルドは 196 秒（PC 91 秒、Android は 35 秒で SDK の確認まで進み、Quest 向けでないため 13 件で止まる）。順に流すと 202 秒（PC 69 秒、Android は VRChat の RemoteConfig に繋がらず止まった）。Android が最後まで通るアバターが tofu に無いので、並べた効き目はまだ測れていない。
 - 測るために写しの Library を Library.ub-orig へ退けたが、写しを揃える robocopy /MIR が「余分なフォルダ」として消した。写しの Library は次のアップロードで取り込み直される（数分）。写しの中に物を置いて退けない。
 
+## 2026-11-13 写しのスクリプトのビルドの控えを、スクリプトが増減したら消す
+
+- salt-avatar を Claude に PC・Quest・iOS へ上げさせたら、写しの Unity が「auditAssetStamp・AuditAvatar が無い」とコンパイルエラーで止まり、アップロードが進まなかった。写しの Library/Bee に、Android 向けのビルドの控え（1300b0aE.dag、16:47 に作られ UnibridgeAudit.cs を含まない一覧）が残っていて、Unity がそれを使い回していた。PC 向け（1900b0aE）には入っていた。
+- その写しの Library/Bee を消して直した。以後は写しを揃えるたびにスクリプトの一覧を比べ、変わっていたら Library/Bee を消す（作り直しは 1 分ほど）。
+

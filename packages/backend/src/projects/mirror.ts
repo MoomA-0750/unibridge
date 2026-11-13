@@ -133,8 +133,58 @@ async function syncMirrorNow(base: string, onLog?: OnLog, into?: string): Promis
   if (first && fs.existsSync(path.join(src, "Library"))) {
     await mirrorDir(path.join(src, "Library"), path.join(dst, "Library"), [], onLog, true);
   }
+  await clearStaleScriptCache(dst, onLog);
   await onLog?.(`[Mirror] 写しを揃えました（${((Date.now() - started) / 1000).toFixed(1)} 秒）`);
   return dst;
+}
+
+/** Assets の下のスクリプト（.cs・.asmdef・.asmref）の道筋の一覧 */
+function scriptList(root: string): string {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(cs|asmdef|asmref)$/i.test(e.name)) out.push(path.relative(root, p).replace(/\\/g, "/"));
+    }
+  };
+  walk(path.join(root, "Assets"));
+  return out.sort().join("\n");
+}
+
+/**
+ * スクリプトが増えた・減ったら、写しの Library/Bee（スクリプトのビルドの控え）を消す。
+ * ★送り先を切り替えた写しで、Unity が前に作った送り先ごとのビルドの控え（ファイルの一覧）を使い回し、
+ *   あとから足したスクリプト（UnibridgeAudit.cs）が入らずにコンパイルエラーになった（2026-11-13、salt-avatar
+ *   の Android。アップロードが止まった）。消しても Unity が次に作り直す（1 分ほど）
+ */
+async function clearStaleScriptCache(dst: string, onLog?: OnLog): Promise<void> {
+  const library = path.join(dst, "Library");
+  if (!fs.existsSync(library)) return;
+  const stampFile = path.join(library, "unibridge-scripts.txt");
+  const now = scriptList(dst);
+  let before: string | null = null;
+  try {
+    before = fs.readFileSync(stampFile, "utf-8");
+  } catch {
+    before = null;
+  }
+  if (before === now) return;
+  // 控えが無い（この仕組みより前の写し）ときも、一度は消して揃える
+  try {
+    fs.rmSync(path.join(library, "Bee"), { recursive: true, force: true });
+    await onLog?.("[Mirror] スクリプトが増えた・減ったので、写しのスクリプトのビルドの控えを消しました（Unity が作り直します）");
+  } catch (e) {
+    await onLog?.(`[Mirror] スクリプトのビルドの控えを消せませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
+  fs.writeFileSync(stampFile, now, "utf-8");
 }
 
 /**
@@ -147,4 +197,5 @@ export async function copyMirrorAssets(fromKey: string, toKey: string, onLog?: O
   for (const dir of ["Assets", "ProjectSettings"]) {
     if (fs.existsSync(path.join(from, dir))) await mirrorDir(path.join(from, dir), path.join(to, dir), [], onLog);
   }
+  await clearStaleScriptCache(to, onLog);
 }
