@@ -328,7 +328,7 @@ export function sinkDiagnostics(sink: VideoSink | null): Record<string, unknown>
   if (!(sink instanceof MseSink)) return sink ? { kind: sink.kind } : null;
   const v = sink.element;
   const buffered = v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : [];
-  return { kind: sink.kind, ...sink.diag, currentTime: v.currentTime, paused: v.paused, readyState: v.readyState, rate: v.playbackRate, buffered };
+  return { kind: sink.kind, ...sink.diag, ...sink.internals(), currentTime: v.currentTime, paused: v.paused, readyState: v.readyState, rate: v.playbackRate, buffered };
 }
 
 class MseSink implements VideoSink {
@@ -486,6 +486,20 @@ class MseSink implements VideoSink {
     this.element.removeAttribute("src");
     this.element.load();
     URL.revokeObjectURL(this.url);
+  }
+
+  /** 調べるための中身（sinkDiagnostics） */
+  internals(): Record<string, unknown> {
+    return {
+      queue: this.queue.length,
+      hasSb: !!this.sb,
+      updating: this.sb?.updating ?? null,
+      error: this.error ? String(this.error.message ?? this.error) : null,
+      msState: this.ms.readyState,
+      streaming: (this.ms as unknown as { streaming?: boolean }).streaming ?? null,
+      pushes: this.seq,
+      sincePushMs: this.lastPushAt ? Math.round(performance.now() - this.lastPushAt) : null,
+    };
   }
 
   private enqueue(seg: Uint8Array): void {
