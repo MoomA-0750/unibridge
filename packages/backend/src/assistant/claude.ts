@@ -43,6 +43,8 @@ export type AssistantToolCall = {
 };
 
 export type AssistantMessage = {
+  /** 返答の印（Claude の道具が頼んだ操作の履歴に付く。返答ぶんをまとめて戻すのに使う） */
+  id?: string;
   role: "user" | "assistant";
   text: string;
   tools?: AssistantToolCall[];
@@ -621,6 +623,19 @@ function queueMessage(r: Running, message: string, mode: AssistantMode): void {
   r.write({ type: "user", message: { role: "user", content: message } });
 }
 
+function newReplyId(): string {
+  return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** いま返答中の（このプロジェクトの）返答の印。道具が頼んだ仕事に付ける */
+export function currentAssistantReplyId(): string | null {
+  const r = currentRun();
+  if (!r || !isBusy(r)) return null;
+  const live = liveSessions.get(r.sessionId);
+  const last = live?.messages[live.messages.length - 1];
+  return last?.role === "assistant" && last.id ? last.id : null;
+}
+
 /** 返答中の会話の控え（プロセスが書き続けているもの。読み直すと古い中身で上書きしてしまう） */
 const liveSessions = new Map<string, AssistantSession>();
 
@@ -630,7 +645,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   const now = new Date().toISOString();
   if (!session.title) session.title = message.replace(/\s+/g, " ").slice(0, 40);
   session.messages.push({ role: "user", text: message, at: now });
-  let reply: AssistantMessage = { role: "assistant", text: "", tools: [], at: now };
+  let reply: AssistantMessage = { id: newReplyId(), role: "assistant", text: "", tools: [], at: now };
   session.messages.push(reply);
   session.updatedAt = now;
   session.inProgress = { mode, openProject, at: now };
@@ -796,7 +811,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     if (!reply.text && !reply.tools?.length && !reply.error) session.messages.pop();
     const at = new Date().toISOString();
     session.messages.push({ role: "user", text: entry.text, at });
-    reply = { role: "assistant", text: "", tools: [], at };
+    reply = { id: newReplyId(), role: "assistant", text: "", tools: [], at };
     session.messages.push(reply);
     turnOpen = true;
     r.turnActive = true;

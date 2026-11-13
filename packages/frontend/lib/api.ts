@@ -1597,6 +1597,11 @@ export function historySnapshotUrl(entryId: string): string {
  * 間に別の操作が挟まると食い違い、backendが巻き戻しを断る
  * （ユーザーが見ていない変更を消さないため）。
  */
+/** Claude の1回の返答ぶんの変更をまとめて戻す（触ったファイルごとに戻す仕事を積む） */
+export function revertAssistantReply(replyId: string): Promise<{ jobs: { id: string; assetPath: string; count: number }[] }> {
+  return request(`/api/history/reply/${encodeURIComponent(replyId)}/revert`, { method: "POST" });
+}
+
 export function submitHistoryRevertJob(
   entryId: string,
   expectedCurrentSha256: string,
@@ -2073,6 +2078,8 @@ export function submitToolAdapterRunJob(
 
 export type AssistantToolCall = { id: string; name: string; summary: string; ok?: boolean };
 export type AssistantMessage = {
+  /** 返答の印（この返答の変更をまとめて戻すのに使う） */
+  id?: string;
   role: "user" | "assistant";
   text: string;
   tools?: AssistantToolCall[];

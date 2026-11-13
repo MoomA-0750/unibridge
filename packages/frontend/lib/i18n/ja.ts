@@ -444,6 +444,9 @@ export const ja = {
   "assistant.new": "新しい会話",
   "assistant.thinking": "Claude が作業しています…",
   "assistant.cancelled": "止めました。",
+  "assistant.reply_undo": "この返答の変更を戻す",
+  "assistant.reply_undoing": "戻しています…",
+  "assistant.reply_undone": "この返答の変更（{count} 件）を戻しました。History パネルから戻し直せます",
   "assistant.tasks_running": "Unity などで進めている作業",
   "assistant.interrupted": "unibridge の再起動で途中で止まりました。続きを頼みます。",
   "assistant.failed": "Claude が最後までできませんでした: {detail}",
@@ -1592,6 +1595,8 @@ export const ja = {
   "error.unity_start_failed": "Unityの起動に失敗しました（pidを取得できませんでした）",
   "error.revert_outside_project": "プロジェクトの外を指しています: {path}",
   "error.revert_blocked": "巻き戻せません: {reason}",
+  "error.revert_reply_nothing": "この返答には、戻せる変更がありません",
+  "error.revert_reply_blocked": "{path} は、この返答のあとにほかの操作（{others}）で変わっています。先に History パネルからそちらを戻してください",
   "error.revert_entry_gone":
     "その操作の記録が見つかりません（保持数の上限を超えて消えた可能性があります）",
   "error.revert_no_asset_path": "対象ファイルが分からないため巻き戻せません — {detail}",

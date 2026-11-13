@@ -20,7 +20,11 @@ import readline from "node:readline";
 const BASE = process.env.UNIBRIDGE_URL || "http://localhost:3001";
 /** 名乗るプロジェクト（unibridge の Claude パネルが、会話を始めた画面のプロジェクトを渡す） */
 const PROJECT = process.env.UNIBRIDGE_PROJECT || "";
-const projectHeaders = PROJECT ? { "X-Unibridge-Project": PROJECT } : {};
+const projectHeaders = {
+  ...(PROJECT ? { "X-Unibridge-Project": PROJECT } : {}),
+  // Claude パネルの中の道具だと名乗る（頼んだ仕事に返答の印が付き、返答ぶんをまとめて戻せる）
+  ...(process.env.UNIBRIDGE_PERMISSION_UI === "1" ? { "X-Unibridge-Assistant": "1" } : {}),
+};
 const LABEL_PREFIX = "Claude: ";
 
 // -----------------------------------------------------------------------------

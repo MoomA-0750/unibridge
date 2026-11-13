@@ -192,6 +192,8 @@ export type HistoryEntry = {
   chainBroken: boolean;
   state: "completed" | "failed";
   error: string | null;
+  /** Claude パネルの返答の中で Claude の道具が頼んだ操作なら、その返答の印（返答ぶんをまとめて戻す） */
+  replyId?: string;
 };
 
 /** worker がジョブの実行前に作り、実行後に確定させる途中の状態 */
@@ -593,6 +595,9 @@ export function beginHistoryEntry(
     chainBroken: false,
     state: "completed",
     error: null,
+    ...((data as { assistantReplyId?: string }).assistantReplyId
+      ? { replyId: (data as { assistantReplyId?: string }).assistantReplyId }
+      : {}),
   };
 
   const pending: PendingHistoryEntry = {
@@ -905,6 +910,41 @@ export function revertToEntry(
     restoredSha256: restored,
     discardedChanges: plan.revertability.discardedChanges,
   };
+}
+
+/**
+ * Claude の1回の返答ぶんをまとめて戻す計画。返答が触ったファイルごとに、その返答の最初の操作の直前へ戻す。
+ * ★同じファイルを、その返答のあとに別の操作（本人の手・別の返答）が書き換えていたら戻さない
+ *   （戻すとその変更も消える）。何が挟まっているかを返して、本人に選んでもらう
+ */
+export function planReplyRevert(
+  projectId: string,
+  projectPath: string,
+  replyId: string,
+): { files: { entryId: string; assetPath: string; currentSha256: string; count: number }[] } {
+  const all = readIndex(projectId);
+  const mine = all.filter((e) => e.replyId === replyId && e.state === "completed" && e.changed && e.assetPath);
+  if (!mine.length) throw new CodedError("revert_reply_nothing");
+  const byFile = new Map<string, HistoryEntry[]>();
+  for (const e of mine) {
+    const l = byFile.get(e.assetPath!) ?? [];
+    l.push(e);
+    byFile.set(e.assetPath!, l);
+  }
+  const files: { entryId: string; assetPath: string; currentSha256: string; count: number }[] = [];
+  for (const [assetPath, list] of byFile) {
+    const first = list.reduce((a, b) => (a.id < b.id ? a : b));
+    const others = all.filter((e) => e.assetPath === assetPath && e.id > first.id && e.replyId !== replyId && e.changed);
+    if (others.length) {
+      throw new CodedError("revert_reply_blocked", {
+        path: assetPath,
+        others: others.map((e) => e.label ?? e.job).slice(0, 5).join(", "),
+      });
+    }
+    const plan = planRevert(projectId, projectPath, first.id);
+    files.push({ entryId: first.id, assetPath, currentSha256: plan.currentSha256, count: list.length });
+  }
+  return { files };
 }
 
 /** 控えたファイルの絶対パスを返す（存在しなければ null） */

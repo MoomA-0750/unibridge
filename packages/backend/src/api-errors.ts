@@ -90,6 +90,8 @@ export type ApiErrorCode =
   | "unity_license_unbound"
   | "revert_outside_project"
   | "revert_blocked"
+  | "revert_reply_nothing"
+  | "revert_reply_blocked"
   | "revert_reread_failed"
   | "revert_entry_gone"
   | "revert_no_asset_path"
@@ -323,6 +325,10 @@ const MESSAGES: Record<ApiErrorCode, string> = {
     "Open Unity Hub once and let it re-issue the license, then try again",
   revert_outside_project: "That points outside the project: {path}",
   revert_blocked: "Cannot revert: {reason}",
+  // Claude の返答ぶんの戻し: その返答は何も書いていない（または書いた物の控えが無い）
+  revert_reply_nothing: "This reply made no changes that can be undone.",
+  // Claude の返答ぶんの戻し: 同じファイルを、その返答のあとに別の操作が書き換えている
+  revert_reply_blocked: "{path} was changed again after this reply ({others}). Undo those from History first.",
   revert_reread_failed: "Could not re-read the restored file: {path}",
   revert_entry_gone:
     "There is no record of that operation (it may have fallen off the retention limit)",

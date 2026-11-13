@@ -3383,6 +3383,15 @@
   opacity: 0.9;
 }
 
+/* 返答の下の「この返答の変更を戻す」 */
+.assistantUndo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 /* 返答中に動いている仕事（アップロード・取り込みなどの進み具合）。「Unity と裏の仕事」と同じ行 */
 .assistantTasks {
   display: flex;

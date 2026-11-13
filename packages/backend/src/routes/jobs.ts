@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { currentAssistantReplyId } from "../assistant/claude.js";
 import path from "node:path";
 import { Hono } from "hono";
 import { config } from "../config.js";
@@ -495,6 +496,11 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
     if (twin) return c.json({ id: twin.id, name: data.name, status: "queued", shared: true }, 201);
   }
 
+  // Claude パネルの道具からの仕事には、いまの返答の印を付ける（履歴に残り、返答ぶんをまとめて戻せる）
+  if (c.req.header("X-Unibridge-Assistant") === "1") {
+    const replyId = currentAssistantReplyId();
+    if (replyId) (data as { assistantReplyId?: string }).assistantReplyId = replyId;
+  }
   const job = await unityQueue.add(data.name, data);
   return c.json({ id: job.id, name: data.name, status: "queued" }, 201);
 });

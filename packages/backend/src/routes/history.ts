@@ -5,7 +5,7 @@ import { z } from "zod";
 import fs from "fs";
 import path from "path";
 import { getCurrentProject } from "../projects/manager.js";
-import { listHistory, planRevert, snapshotAbsPath } from "../history/store.js";
+import { listHistory, planReplyRevert, planRevert, snapshotAbsPath } from "../history/store.js";
 import { unityQueue } from "../jobs/queue.js";
 
 // ---------------------------------------------------------------------------
@@ -110,4 +110,32 @@ historyRouter.post("/:id/revert", zValidator("json", revertSchema), async (c) =>
   });
 
   return c.json({ id: job.id, name: "history-revert", status: "queued" }, 201);
+});
+
+/**
+ * Claude の1回の返答ぶんの変更をまとめて戻す。返答が触ったファイルごとに、返答の最初の操作の直前へ戻す
+ * 仕事（history-revert）を積む。戻した仕事も履歴に載るので、戻したこと自体も History から戻せる
+ */
+historyRouter.post("/reply/:replyId/revert", async (c) => {
+  const project = getCurrentProject();
+  if (!project) return c.json(apiError("project_not_open"), 409);
+  const replyId = c.req.param("replyId");
+  let plan;
+  try {
+    plan = planReplyRevert(project.id, project.path, replyId);
+  } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+  }
+  const jobs = [];
+  for (const f of plan.files) {
+    const job = await unityQueue.add("history-revert", {
+      name: "history-revert",
+      entryId: f.entryId,
+      expectedCurrentSha256: f.currentSha256,
+      label: "Claude の返答を戻す",
+    });
+    jobs.push({ id: job.id, assetPath: f.assetPath, count: f.count });
+  }
+  return c.json({ jobs }, 201);
 });

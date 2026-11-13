@@ -434,6 +434,9 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.new": "New conversation",
   "assistant.thinking": "Claude is working…",
   "assistant.cancelled": "Stopped.",
+  "assistant.reply_undo": "Undo this reply's changes",
+  "assistant.reply_undoing": "Undoing…",
+  "assistant.reply_undone": "Undid this reply's changes ({count}). You can redo them from the History panel.",
   "assistant.tasks_running": "Work in progress in Unity and elsewhere",
   "assistant.interrupted": "Interrupted by a unibridge restart. Asked Claude to continue.",
   "assistant.failed": "Claude could not finish: {detail}",
@@ -1536,6 +1539,8 @@ export const en: Record<keyof typeof ja, string> = {
   "error.unity_start_failed": "Failed to start Unity (no pid)",
   "error.revert_outside_project": "That points outside the project: {path}",
   "error.revert_blocked": "Cannot revert: {reason}",
+  "error.revert_reply_nothing": "This reply made no changes that can be undone.",
+  "error.revert_reply_blocked": "{path} was changed again after this reply ({others}). Undo those from History first.",
   "error.revert_entry_gone":
     "There is no record of that operation (it may have fallen off the retention limit)",
   "error.revert_no_asset_path": "Cannot revert: the target file is unknown \u2014 {detail}",

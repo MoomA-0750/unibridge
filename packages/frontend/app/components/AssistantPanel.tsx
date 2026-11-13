@@ -10,6 +10,7 @@ import {
   deleteAssistantSession,
   fetchAssistantSession,
   fetchBackgroundTasks,
+  revertAssistantReply,
   type BackgroundTasks,
   fetchAssistantSessions,
   sendAssistantMessage,
@@ -20,6 +21,7 @@ import {
   type AssistantToolCall as ToolCall,
 } from "@/lib/api";
 import { notifyUnityContentChanged } from "@/lib/events";
+import { awaitJobDone } from "@/lib/jobs";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -58,6 +60,13 @@ const CHANGING = new Set([
 
 /** 道具を探す・自分用のメモなど、利用者に見せる意味が無い内部の呼び出し */
 const HIDDEN_TOOLS = new Set(["ToolSearch", "TodoWrite"]);
+
+/** 操作履歴に載る書き換えの道具（使った返答には「この返答の変更を戻す」を出す） */
+const EDIT_TOOLS = new Set(
+  ["set_property", "set_values", "add_prefab", "delete_gameobject", "remove_component", "save_scene", "run_menu_item"].map(
+    (n) => `mcp__unibridge__${n}`,
+  ),
+);
 
 /** モードは見ている人ごとの好み（端末に覚えておく） */
 const MODE_KEY = "unibridge.assistant.mode";
@@ -169,6 +178,46 @@ function ToolGroup({ tools, finished }: { tools: ToolCall[]; finished: boolean }
   );
 }
 
+/**
+ * この返答の変更をまとめて戻す。★Claude が1回の返答で何件も書き換えたとき、History パネルで1件ずつ
+ * 戻すしかなかった（2026-11-13。ほかの AI 改変ツールはセッションぶんをまとめて戻せる）。戻した仕事も
+ * 操作履歴に載るので、戻したこと自体も History から戻せる
+ */
+function ReplyUndo({ replyId }: { replyId: string }) {
+  const t = useT();
+  const { bumpHistory } = useHistory();
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const [error, setError] = useState<unknown>(null);
+  const [count, setCount] = useState(0);
+  const run = async () => {
+    setState("busy");
+    setError(null);
+    try {
+      const r = await revertAssistantReply(replyId);
+      for (const j of r.jobs) await awaitJobDone(j.id, "history.revert_job_failed");
+      setCount(r.jobs.reduce((n, j) => n + j.count, 0));
+      setState("done");
+      notifyUnityContentChanged();
+      bumpHistory();
+    } catch (e) {
+      setError(e);
+      setState("idle");
+    }
+  };
+  return (
+    <div className={styles.assistantUndo}>
+      {state === "done" ? (
+        <span className={styles.muted}>{t("assistant.reply_undone", { count })}</span>
+      ) : (
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={state === "busy"} onClick={() => void run()}>
+          {t(state === "busy" ? "assistant.reply_undoing" : "assistant.reply_undo")}
+        </button>
+      )}
+      {error !== null && <ErrorNotice error={error} />}
+    </div>
+  );
+}
+
 function MessageView({ message, finished }: { message: Message; finished: boolean }) {
   const t = useT();
   if (message.role === "user") {
@@ -193,6 +242,7 @@ function MessageView({ message, finished }: { message: Message; finished: boolea
           <AssistantMarkdown text={message.text} />
         </div>
       )}
+      {finished && message.id && tools.some((x) => EDIT_TOOLS.has(x.name) && x.ok !== false) && <ReplyUndo replyId={message.id} />}
       {message.error && (
         <p className={message.error === "cancelled" || message.error === "interrupted" ? styles.muted : styles.menuResultBad}>
           {message.error === "cancelled"
