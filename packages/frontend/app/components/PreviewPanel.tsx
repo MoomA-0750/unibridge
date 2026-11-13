@@ -401,10 +401,16 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
    * 更新は必ず `commitPose` を通して、refとstateを同時に進める。
    */
   const poseRef = useRef<PreviewPose | null>(null);
+  /**
+   * 視点を変えた時刻（performance.now）。絵の時刻はこれ（lib/video-sink.ts が描く時刻に揃える）。
+   * ★送った時刻にしていたら、1枚届いたとき・30ms おきの見回りでも送るので、絵の時刻が操作とずれた
+   */
+  const poseAtRef = useRef(0);
 
   const commitPose = useCallback(
     (next: PreviewPose | null) => {
       poseRef.current = next;
+      poseAtRef.current = performance.now();
       setPose(next);
     },
     [setPose],
@@ -651,7 +657,7 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           }
           if (pose !== sentPose) {
             body.pose = pose;
-            meter.onPoseSent(body.n);
+            meter.onPoseSent(body.n, poseAtRef.current || undefined);
           }
           if (`${s.width}x${s.height}` !== sentSize) {
             body.width = s.width;

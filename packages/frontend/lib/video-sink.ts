@@ -218,7 +218,8 @@ class WebCodecsSink implements VideoSink {
   private draw(rafTime: number): void {
     this.raf = 0;
     // この画面の書き換えで見えるまでに、描く時刻が来るもののうち一番新しいもの（半フレーム先まで）
-    const horizon = Math.max(rafTime, performance.now()) + 8;
+    // rafTime はこの書き換えの時刻（vsync に揃っている）。描いた時刻にもこれを使う（呼ばれた時刻は揺れる）
+    const horizon = rafTime + 8;
     let pick = -1;
     for (let i = 0; i < this.waiting.length; i++) if (this.waiting[i].due <= horizon) pick = i;
     if (pick >= 0) {
@@ -233,7 +234,7 @@ class WebCodecsSink implements VideoSink {
       }
       this.ctx?.drawImage(frame, 0, 0);
       // timestamp は通し番号から振っている（push）
-      this.stats?.onPresented(Math.round(frame.timestamp / 1000));
+      this.stats?.onPresented(Math.round(frame.timestamp / 1000), rafTime);
       this.lastDrawAt = performance.now();
       frame.close();
     }

@@ -37,8 +37,9 @@ export class StreamStats {
     return this.poseSent.get(n);
   }
 
-  onPoseSent(n: number): void {
-    this.poseSent.set(n, performance.now());
+  /** 視点の更新 n を送った。t はその視点にした時刻（分からなければ送った時刻） */
+  onPoseSent(n: number, t = performance.now()): void {
+    this.poseSent.set(n, t);
     if (this.poseSent.size > KEEP) this.poseSent.delete(this.poseSent.keys().next().value!);
   }
 
