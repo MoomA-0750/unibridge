@@ -159,9 +159,22 @@ public static partial class UnibridgeTools
                 foreach (var f in follow) f.Apply();
 
                 // 測る形（NDMF のプレビューの形があればそれ）
-                SkinnedMeshRenderer bodyShape = ProxyOf(body) ?? body;
+                SkinnedMeshRenderer bodyProxy = ProxyOf(body);
+                SkinnedMeshRenderer bodyShape = bodyProxy ?? body;
                 var clothShapes = cloth.Select(c => ProxyOf(c) ?? c).ToList();
                 ClothIndex index = BuildClothIndex(clothShapes);
+                // 衣装の面に当たるかを光線で見る（縁の外にある手・足は「面の外」なので貫通ではない）
+                ClothColliders colliders = ClothColliders.Of(clothShapes);
+                restore.Add(colliders.Dispose);
+                // プレビューの形が無いときは、Shape Changer が消す頂点を外す（ビルドでは消える）
+                bool[] deletedMask = null;
+                if (bodyProxy == null)
+                {
+                    deletedMask = new bool[body.sharedMesh.vertexCount];
+                    foreach (var h in hidingShapes.Where(h => h.delete))
+                        for (int v = 0; v < h.deltas.Length; v++)
+                            if (h.deltas[v].sqrMagnitude > 1e-8f) deletedMask[v] = true;
+                }
                 var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
                 var exposed = new Dictionary<string, (int count, Bounds bounds)>();
 
@@ -169,10 +182,13 @@ public static partial class UnibridgeTools
                 {
                     for (int v = 0; v < bodyBake.verts.Length; v++)
                     {
+                        if (deletedMask != null && v < deletedMask.Length && deletedMask[v]) continue;
                         Vector3 p = bodyBake.verts[v];
                         if (!index.Nearest(p, 0.03f, out Vector3 cp, out Vector3 cn)) continue;
                         float d = Vector3.Dot(p - cp, cn);
                         if (d <= 0.0008f) continue;
+                        // 内へ向かって衣装の面を表から通るか（通れば、素体は面の外に出ている）
+                        if (!colliders.Hit(p, -cn, d + 0.006f)) continue;
                         string region = RegionOf(bodyShape, bodyBake.mesh, v, boneToHuman);
                         poking.TryGetValue(region, out var cur);
                         var b = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
@@ -200,9 +216,10 @@ public static partial class UnibridgeTools
                         }
                         foreach (int v in moved)
                         {
-                            if (v >= unshrunk.verts.Length) continue;
+                            if (v >= unshrunk.verts.Length || v >= unshrunk.normals.Length) continue;
                             Vector3 p = unshrunk.verts[v];
-                            if (index.Nearest(p, 0.025f, out _, out _)) continue;
+                            // 元の位置から外へ向けて、15cm 以内に衣装があれば覆われている（ゆったりした服も）
+                            if (index.Nearest(p, 0.01f, out _, out _) || colliders.Hit(p + unshrunk.normals[v] * 0.001f, unshrunk.normals[v], 0.15f, true)) continue;
                             string region = RegionOf(body, unshrunk.mesh, v, boneToHuman);
                             exposed.TryGetValue(region, out var cur);
                             var b = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
@@ -244,15 +261,19 @@ public static partial class UnibridgeTools
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
                 sb.Append($"],\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
+                // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
+                colliders.Dispose();
             }
 
             bool preview = ProxyOf(body) != null;
+            int proxies = sceneRenderers.Count(r => IsPreviewProxy(r));
             Debug.Log("[UnibridgeClipping] result {"
                 + $"\"avatar\":\"{EscapeJson(avatar.name)}\","
                 + $"\"body\":\"{EscapeJson(AnimationUtility.CalculateTransformPath(body.transform, avatar.transform))}\","
                 + $"\"clothing\":[{string.Join(",", cloth.Select(c => $"\"{EscapeJson(AnimationUtility.CalculateTransformPath(c.transform, avatar.transform))}\""))}],"
                 + $"\"hidingShapes\":[{string.Join(",", hidingShapes.Where(h => h.applied > 0f).Select(h => $"\"{EscapeJson(h.name)}\""))}],"
                 + $"\"modularAvatarPreview\":{(preview ? "true" : "false")},"
+                + $"\"previewRenderers\":{proxies},"
                 + $"\"mergeArmatureBones\":{follow.Count},"
                 + $"\"poses\":[{string.Join(",", poseJson)}]"
                 + "}");
@@ -337,7 +358,43 @@ public static partial class UnibridgeTools
         IEnumerable<SkinnedMeshRenderer> found = roots.Count > 0
             ? roots.SelectMany(r => r.GetComponentsInChildren<SkinnedMeshRenderer>(false))
             : avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false).Where(s => s != body && !NotClothing.IsMatch(s.name));
-        return found.Where(s => s != body && s.sharedMesh != null && s.enabled && !NotClothing.IsMatch(s.name)).Distinct().ToList();
+        Animator anim = avatar.GetComponent<Animator>();
+        Transform head = anim != null ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+        Transform neck = anim != null ? anim.GetBoneTransform(HumanBodyBones.Neck) : null;
+        return found.Where(s => s != body && s.sharedMesh != null && s.enabled && !NotClothing.IsMatch(s.name) && !MostlyOnHead(s, head, neck))
+            .Distinct().ToList();
+    }
+
+    /// <summary>
+    /// 頭（と首）の骨にほとんど付いているメッシュか（髪・髪飾り・帽子）。★衣装の Merge Armature の中でも、
+    /// アバター自身の Modular Avatar の髪（Bangs・Side など）が衣装に数えられた（2026-11-13、salt-avatar）
+    /// </summary>
+    private static bool MostlyOnHead(SkinnedMeshRenderer smr, Transform head, Transform neck)
+    {
+        if (head == null) return false;
+        Transform[] bones = smr.bones;
+        Mesh mesh = smr.sharedMesh;
+        if (bones == null || bones.Length == 0 || mesh == null)
+            return smr.rootBone != null && smr.rootBone.IsChildOf(head);
+        var onHead = new bool[bones.Length];
+        for (int i = 0; i < bones.Length; i++)
+            onHead[i] = bones[i] != null && (bones[i].IsChildOf(head) || bones[i] == neck);
+        var counts = mesh.GetBonesPerVertex();
+        var weights = mesh.GetAllBoneWeights();
+        int start = 0, total = 0, head_ = 0;
+        for (int v = 0; v < counts.Length; v++)
+        {
+            int n = counts[v];
+            if (n > 0 && v % 7 == 0)
+            {
+                BoneWeight1 top = weights[start];
+                for (int i = 1; i < n; i++) if (weights[start + i].weight > top.weight) top = weights[start + i];
+                total++;
+                if (top.boneIndex < onHead.Length && onHead[top.boneIndex]) head_++;
+            }
+            start += n;
+        }
+        return total > 0 && head_ > total * 0.7f;
     }
 
     // -------------------------------------------------------------------------
@@ -406,6 +463,8 @@ public static partial class UnibridgeTools
         public int index;
         public string name;
         public float applied; // 0〜1（今効いている強さ）
+        /** Modular Avatar の Shape Changer の Delete（その頂点はビルドで消える） */
+        public bool delete;
         public Vector3[] deltas;
     }
 
@@ -418,6 +477,7 @@ public static partial class UnibridgeTools
         var list = new List<HidingShape>();
         // Modular Avatar の Shape Changer が素体に効かせるもの（効いている物だけ）
         var fromMa = new Dictionary<string, float>();
+        var deleted = new HashSet<string>();
         string bodyPath = AnimationUtility.CalculateTransformPath(body.transform, avatar.transform);
         foreach (var mb in avatar.GetComponentsInChildren<MonoBehaviour>(false))
         {
@@ -433,6 +493,7 @@ public static partial class UnibridgeTools
                 int type = el.FindPropertyRelative("ChangeType")?.intValue ?? 0;
                 float value = el.FindPropertyRelative("Value")?.floatValue ?? 0f;
                 fromMa[name] = type == 0 ? 1f : Mathf.Clamp01(value / 100f);
+                if (type == 0) deleted.Add(name);
             }
         }
         for (int i = 0; i < mesh.blendShapeCount; i++)
@@ -443,7 +504,7 @@ public static partial class UnibridgeTools
             if (!ma && !(HidingName.IsMatch(name) && applied > 0f)) continue;
             var deltas = new Vector3[mesh.vertexCount];
             mesh.GetBlendShapeFrameVertices(i, mesh.GetBlendShapeFrameCount(i) - 1, deltas, null, null);
-            list.Add(new HidingShape { index = i, name = name, applied = Mathf.Max(applied, ma ? maApplied : 0f), deltas = deltas });
+            list.Add(new HidingShape { index = i, name = name, applied = Mathf.Max(applied, ma ? maApplied : 0f), delete = deleted.Contains(name), deltas = deltas });
         }
         return list;
     }
@@ -519,6 +580,49 @@ public static partial class UnibridgeTools
             at = pos[bi];
             normal = nrm[bi];
             return true;
+        }
+    }
+
+    /// <summary>衣装の今の形の当たり（光線を当てる）。シーンには保存しない仮の物</summary>
+    private sealed class ClothColliders
+    {
+        const int Layer = 31;
+        readonly List<GameObject> objects = new List<GameObject>();
+        readonly List<Mesh> meshes = new List<Mesh>();
+
+        public static ClothColliders Of(List<SkinnedMeshRenderer> cloth)
+        {
+            var c = new ClothColliders();
+            foreach (var smr in cloth)
+            {
+                var mesh = new Mesh();
+                smr.BakeMesh(mesh, true);
+                var go = new GameObject("_UnibridgeClothCollider") { hideFlags = HideFlags.HideAndDontSave, layer = Layer };
+                go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+                go.AddComponent<MeshCollider>().sharedMesh = mesh;
+                c.objects.Add(go);
+                c.meshes.Add(mesh);
+            }
+            Physics.SyncTransforms();
+            return c;
+        }
+
+        /// <summary>from から dir へ distance までに衣装の面に当たるか。bothSides なら裏からでも</summary>
+        public bool Hit(Vector3 from, Vector3 dir, float distance, bool bothSides = false)
+        {
+            if (dir.sqrMagnitude < 1e-10f) return false;
+            bool was = Physics.queriesHitBackfaces;
+            Physics.queriesHitBackfaces = bothSides;
+            try { return Physics.Raycast(from, dir.normalized, distance, 1 << Layer, QueryTriggerInteraction.Ignore); }
+            finally { Physics.queriesHitBackfaces = was; }
+        }
+
+        public void Dispose()
+        {
+            foreach (var go in objects) if (go != null) UnityEngine.Object.DestroyImmediate(go);
+            foreach (var m in meshes) if (m != null) UnityEngine.Object.DestroyImmediate(m);
+            objects.Clear();
+            meshes.Clear();
         }
     }
 
