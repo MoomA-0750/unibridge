@@ -255,13 +255,19 @@ public static partial class UnibridgeTools
                     }
                 }
 
+                // 1〜2 頂点は測りの誤差として出さない（面の継ぎ目・薄い所で拾う）
+                foreach (var k in poking.Where(k => k.Value.count < 3).Select(k => k.Key).ToList()) poking.Remove(k);
+                foreach (var k in exposed.Where(k => k.Value.count < 3).Select(k => k.Key).ToList()) exposed.Remove(k);
+
                 // 絵: いちばん多いところに寄って、姿勢を当てた形を撮る
                 string imagePath = "";
                 if (images && !string.IsNullOrEmpty(outPrefix))
                 {
+                    // 数のいちばん多いところ（出ている・見えているのどちらでも）
                     Bounds? focus = null;
-                    if (poking.Count > 0) focus = poking.OrderByDescending(k => k.Value.count).First().Value.bounds;
-                    else if (exposed.Count > 0) focus = exposed.OrderByDescending(k => k.Value.count).First().Value.bounds;
+                    int most = 0;
+                    foreach (var k in poking) if (k.Value.count > most) { most = k.Value.count; focus = k.Value.bounds; }
+                    foreach (var k in exposed) if (k.Value.count > most) { most = k.Value.count; focus = k.Value.bounds; }
                     imagePath = $"{outPrefix}-{pi}.jpg";
                     var shotRestore = new List<Action>();
                     try
