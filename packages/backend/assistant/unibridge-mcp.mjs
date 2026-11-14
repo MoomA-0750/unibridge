@@ -81,6 +81,9 @@ async function followUploadRequest(id) {
   const CONFIRM_WAIT_MS = 3 * 60_000;
   const deadline = Date.now() + 45 * 60_000;
   let confirmingSince = 0;
+  /** 下調べ中・アップロード中なのに、アップロードの仕事が動いていない時間の始まり */
+  let idleSince = 0;
+  const STALL_MS = 3 * 60_000;
   let r = await api("GET", `/api/upload/requests/${encodeURIComponent(id)}`);
   for (;;) {
     if (["succeeded", "failed", "cancelled", "expired"].includes(r.status)) break;
@@ -98,6 +101,27 @@ async function followUploadRequest(id) {
         };
       }
     } else confirmingSince = 0;
+    // ★下調べ中・アップロード中なのに、アップロードの仕事が何も動いていない（積まれてもいない）なら止まっている。
+    //   受け持った画面の不具合で「下調べ中」のまま 1 時間止まり、Claude は黙って待ち続けた（2026-11-14）
+    if (r.status === "preparing" || r.status === "executing") {
+      const tasks = await api("GET", "/api/tasks").catch(() => null);
+      const busy = (tasks?.jobs ?? []).some((j) => String(j.name).startsWith("upload-") && (j.state === "active" || j.state === "waiting"));
+      if (busy || !tasks) idleSince = 0;
+      else idleSince ||= Date.now();
+      if (idleSince && Date.now() - idleSince > STALL_MS) {
+        return {
+          status: "stalled",
+          requestId: id,
+          stage: r.status,
+          shownOn: r.claimedLabel,
+          message:
+            `The upload says "${r.status}" but no upload job has been running for ${Math.round(STALL_MS / 60000)} minutes, so it is stuck` +
+            `${r.claimedLabel ? ` on the page that took it (${r.claimedLabel})` : ""}. Nothing more was uploaded. ` +
+            "Tell the user it stopped at this stage and that reloading that page usually resumes it; do not start another upload. " +
+            "If they ask, call upload_status with this requestId to keep watching.",
+        };
+      }
+    } else idleSince = 0;
     if (Date.now() > deadline) {
       return {
         status: "still_uploading",
