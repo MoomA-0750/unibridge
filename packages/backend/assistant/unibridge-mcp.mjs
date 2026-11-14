@@ -506,7 +506,9 @@ const tools = [
       const touched = [];
       let batch = [];
       let batchNames = [];
-      // 配列の行を足す・消すと要素の道筋が変わるので、そこで一度書いて Inspector を読み直す
+      // ★行を足した一覧と、その要素の型。足した行の値は、読み直さずに同じ書き換えの中で入れる
+      //   （AAO の一覧は確定のたびに空の行を取り除くので、足すのと入れるのを1回で確定しないと行が消える）
+      const pendingArrays = new Map();
       const flush = async () => {
         if (!batch.length) return;
         await runJob({
@@ -518,39 +520,72 @@ const tools = [
         });
         batch = [];
         batchNames = [];
+        pendingArrays.clear();
         insp = await loadInspector(node, sp);
       };
+      const ELEMENT_TYPES = { int: "Integer", long: "Integer", float: "Float", double: "Float", bool: "Boolean", string: "String", Vector2: "Vector2", Vector3: "Vector3", Vector4: "Vector4", Quaternion: "Quaternion", Color: "Color" };
+      const looksLikeRef = (v) => v === "(None)" || v.startsWith("GlobalObjectId_V1-") || v.startsWith("Assets/") || v.startsWith("Packages/");
       for (const e of wanted) {
         const kind = e.op ?? "set";
-        const comp = e.componentIndex === -1 ? insp.gameObject : insp.components?.[e.componentIndex];
-        if (!comp) throw new Error(`no component at index ${e.componentIndex}`);
-        const prop = comp.properties?.find((p) => p.path === e.propertyPath);
-        if (!prop) throw new Error(`no property "${e.propertyPath}" on ${comp.type ?? "GameObject"} (read get_inspector again; array elements appear after inserting a row)`);
+        const findProp = () => {
+          const comp = e.componentIndex === -1 ? insp.gameObject : insp.components?.[e.componentIndex];
+          if (!comp) throw new Error(`no component at index ${e.componentIndex}`);
+          return { comp, prop: comp.properties?.find((p) => p.path === e.propertyPath) };
+        };
+        let { comp, prop } = findProp();
         const expectedTypeId = e.componentIndex === -1 ? "UnityEngine.GameObject, UnityEngine.CoreModule" : comp.typeId;
         if (kind === "insert" || kind === "delete") {
+          if (!prop) {
+            await flush();
+            ({ comp, prop } = findProp());
+          }
+          if (!prop) throw new Error(`no property "${e.propertyPath}" on ${comp.type ?? "GameObject"}`);
           if (!prop.isArray) throw new Error(`"${e.propertyPath}" is not a list/array`);
+          const pend = pendingArrays.get(e.propertyPath) ?? { size: prop.arraySize ?? 0, elementType: prop.arrayElementType ?? "" };
           batch.push({
             componentIndex: e.componentIndex,
             path: e.propertyPath,
             type: kind === "insert" ? "ArrayInsert" : "ArrayDelete",
-            value: e.value === undefined || e.value === null ? (kind === "insert" ? "" : String(Math.max(0, (prop.arraySize ?? 1) - 1))) : String(e.value),
+            value: e.value === undefined || e.value === null ? (kind === "insert" ? "" : String(Math.max(0, pend.size - 1))) : String(e.value),
             expectedTypeId,
           });
+          pend.size += kind === "insert" ? 1 : -1;
+          pendingArrays.set(e.propertyPath, pend);
           batchNames.push(`${prop.name} の行を${kind === "insert" ? "足す" : "消す"}`);
           allNames.push(batchNames[batchNames.length - 1]);
-          await flush();
           continue;
         }
-        if (!prop.editable) throw new Error(`"${e.propertyPath}" cannot be edited here`);
+        let type = prop?.type;
+        let refKind = prop?.refKind;
+        let name = prop?.name;
+        if (!prop) {
+          // 足したばかりの行（まだ読み出しに無い）なら、一覧の要素の型で書く
+          const m = /^(.*)\.Array\.data\[(\d+)\]$/.exec(e.propertyPath);
+          const pend = m ? pendingArrays.get(m[1]) : null;
+          if (pend) {
+            const et = pend.elementType;
+            type = et.startsWith("PPtr<") ? "ObjectReference" : ELEMENT_TYPES[et];
+            if (!type) throw new Error(`cannot set a new row of type ${et} in the same call; insert the row, then call set_property again for its fields`);
+            name = `${m[1]}[${m[2]}]`;
+          } else {
+            await flush();
+            ({ comp, prop } = findProp());
+            if (!prop) throw new Error(`no property "${e.propertyPath}" on ${comp.type ?? "GameObject"} (read get_inspector again)`);
+            type = prop.type;
+            refKind = prop.refKind;
+            name = prop.name;
+          }
+        }
+        if (prop && !prop.editable) throw new Error(`"${e.propertyPath}" cannot be edited here`);
         let v = String(e.value);
         // シーンの物を指す参照は、GameObject の道筋でも受け取る（Unity は GlobalObjectId を受け取る）
-        if (prop.type === "ObjectReference" && prop.refKind === "scene" && v !== "(None)" && !v.startsWith("GlobalObjectId_V1-")) {
+        if (type === "ObjectReference" && !looksLikeRef(v) && (refKind === "scene" || !prop)) {
           v = (await resolve(v, sp)).node.id;
         }
-        batch.push({ componentIndex: e.componentIndex, path: e.propertyPath, type: prop.type, value: v, expectedTypeId });
-        batchNames.push(prop.name);
-        allNames.push(prop.name);
-        touched.push({ componentIndex: e.componentIndex, path: e.propertyPath, asked: String(e.value), name: prop.name });
+        batch.push({ componentIndex: e.componentIndex, path: e.propertyPath, type, value: v, expectedTypeId });
+        batchNames.push(name);
+        allNames.push(name);
+        touched.push({ componentIndex: e.componentIndex, path: e.propertyPath, asked: String(e.value), name });
       }
       await flush();
       // ★書いたあとに読み直して、今の値を返す（Unity が値を丸めた・受け付けなかった・参照が外れた、を気づけるように）

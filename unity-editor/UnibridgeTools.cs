@@ -1957,6 +1957,9 @@ Shader ""Hidden/UnibridgeSelection"" {
         // 以前はここで "[3 件／変更あり 1件]" という日本語を組み立てており、
         // 英語表示のときも日本語が出ていた）。isArray が false のときは 0
         public int arraySize;
+        // 配列の要素の型（SerializedProperty.arrayElementType。"PPtr<$VRCPhysBoneBase>"・"int" など）。
+        // Claude の道具が、行を足した直後の（まだ読み出しに無い）要素に値を書くときの型に使う
+        public string arrayElementType;
         public int arrayChangedCount;
         public int arrayNotShown;
         // 入れ子の深さ。0はコンポーネント直下。配列要素の中の構造体を出すために使う。
@@ -2637,6 +2640,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         // **文言はfrontendが組み立てる。** ここは数だけ返す
         parentEntry.value = "";
         parentEntry.arraySize = size;
+        parentEntry.arrayElementType = arrayProp.arrayElementType;
         parentEntry.arrayChangedCount = changed;
         // 入れ子の打ち切りも「出せなかった」に含める（静かに切り捨てない）
         parentEntry.arrayNotShown = notReached + (nestedBudget <= 0 ? 1 : 0);
@@ -3878,6 +3882,11 @@ Shader ""Hidden/UnibridgeSelection"" {
 
             // 1件でも失敗したら保存しない（部分的な破損状態を作らないため、
             // すべて適用し終えてから最後にまとめて保存する）
+            // ★同じコンポーネントへの続けての書き換えは、1つの SerializedObject で書いて最後に1回だけ確定する。
+            //   1件ごとに確定すると、そのたびに OnValidate が走り、AAO の一覧（PrefabSafeSet）が
+            //   「行を足した直後の空の行」を取り除いて、続けて入れるはずの値の行が消えていた（2026-11-14）
+            SerializedObject pendingSo = null;
+            UnityEngine.Object pendingComp = null;
             foreach (PropertyEdit edit in request.edits)
             {
                 // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
@@ -3890,15 +3899,21 @@ Shader ""Hidden/UnibridgeSelection"" {
                     continue;
                 }
 
-                var so = new SerializedObject(comp);
+                if (pendingComp != comp)
+                {
+                    pendingSo?.ApplyModifiedProperties();
+                    pendingSo = new SerializedObject(comp);
+                    pendingComp = comp;
+                }
+                var so = pendingSo;
                 SerializedProperty prop = so.FindProperty(edit.path);
                 if (prop == null)
                     throw new Exception($"プロパティが見つかりません: {edit.path}");
 
                 ApplyEditToProperty(prop, edit.type, edit.value);
-                so.ApplyModifiedProperties();
                 Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
             }
+            pendingSo?.ApplyModifiedProperties();
 
             // 物のあるシーンを保存する（重ねて開いたシーンの物なら、そのシーン）
             SaveEditedScene(go.scene.IsValid() ? go.scene : EditorSceneManager.GetActiveScene());
