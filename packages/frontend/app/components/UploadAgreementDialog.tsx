@@ -200,7 +200,8 @@ export function UploadAgreementDialog({
             {info?.name?.trim() ||
               (overwrite ? (
                 <span className={styles.muted}>
-                  {t("upload.dialog.keep_name", { name: remote.name })}
+                  {/* 下調べの前で上書き先の名前が分からなければ「変えない」とだけ言う */}
+                  {remoteKnown ? t("upload.dialog.keep_name", { name: remote.name }) : t("upload.dialog.keep")}
                 </span>
               ) : (
                 <span className={styles.modalMissing}>
@@ -220,6 +221,8 @@ export function UploadAgreementDialog({
           <dd>
             {info?.releaseStatus ? (
               <ReleaseStatusLabel status={info.releaseStatus} />
+            ) : overwrite && !remoteKnown ? (
+              <span className={styles.muted}>{t("upload.dialog.keep")}</span>
             ) : overwrite ? (
               <span className={styles.muted}>
                 {t("upload.dialog.keep_status_before")}

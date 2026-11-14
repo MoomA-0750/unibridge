@@ -1351,4 +1351,6 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の報告: モバイル向けを頼むと、毎回いちど「非対応のシェーダー」で止まる。止まるのは同意して数分待ったあとの、写しでのビルドと SDK の検査だった。
 - 速さを測るために作った「ビルドだけ」の仕事（送らない・採番しない・同意を送らない）が、本番と同じ写し・同じ NDMF / VRCQuestTools の変換・同じ SDK の検査を通る。upload_avatar は Quest・iOS を含むとき、確認を出す前にこれを Android で走らせ、通らなければ Claude に直させる。iOS も同じモバイルの決まりなので Android で代える。本番のビルドと2回になるが、失敗してから直して頼み直すより短い。
 - シーンの中で VRCQuestTools の手動のベイクを走らせて調べる案は、シーンに複製が残り、変換したテクスチャが Assets に書かれるのでやめた（写しなら元のプロジェクトを汚さない）。
+- 試した（tofu の salt-avatar。Claude が「雪の演出をモバイルでは外す」直しを入れて保存した後）: 試しのビルドは本番と同じ7件（lilToon の FakeShadow・Fur・Outline・Transparent・TransparentOutline、Pearl Drop の SnowParticleStencil・StencilMaskSphere）で止まった。写しは揃っていた（0.3 秒）。Claude の直しでは足りていなかったことが、同意の前に分かる。
+- 止めているのはビルドより前の SDK の検査（unibridge の RunAvatarCheck と、SDK の CheckAvatarForValidationIssues は同じ OnGUIAvatarCheck を変換前のアバターに当てる）。lilToon の本体は引っかからず、付随のシェーダーと Pearl Drop の2つだけが残るので、変換が効く物と効かない物がある。Platform GameObject Remover はビルドの中（NDMF）で効くので、ビルドの前の検査では外した物もまだ数えられている可能性がある。どの物が引っかかっているかはまだ確かめていない（未決事項に書いた）。
 
