@@ -1527,7 +1527,28 @@ public static class UnibridgeUpload
             Debug.LogWarning($"{Tag} SDKの検査が失敗しました: {(e.InnerException ?? e).Message}");
             return null;
         }
-        return CollectIssues(targetGo);
+        return DropShadersConvertedAtBuild(CollectIssues(targetGo), targetGo);
+    }
+
+    /// <summary>
+    /// ★Quest・iOS で、ビルドの中（NDMF）で VRCQuestTools がモバイル用のシェーダーに変換するアバターは、
+    ///   この検査（変換前のアバターを見る）の「unsupported shader」を数えない。数えると、変換を使う限り必ず
+    ///   止まり、Claude がプロジェクト専用のアップローダーで検査を飛ばして上げていた（2026-11-14、salt-avatar。
+    ///   11/3 の Quest 版もそれで上がっていた）。SDK のビルド（Build）自体はこの検査をしないので、変換に
+    ///   失敗すればビルドの失敗として出る
+    /// </summary>
+    private static List<VRCSdkControlPanel.Issue> DropShadersConvertedAtBuild(List<VRCSdkControlPanel.Issue> issues, GameObject targetGo)
+    {
+        if (issues == null || issues.Count == 0 || targetGo == null) return issues;
+        if (!ValidationEditorHelpers.IsMobilePlatform()) return issues;
+        bool converts = targetGo.GetComponentsInChildren<Component>(true).Any(c =>
+            c != null && c.GetType().FullName == "KRT.VRCQuestTools.Components.AvatarConverterSettings");
+        if (!converts) return issues;
+        int before = issues.Count;
+        var kept = issues.Where(i => !(i.issueText ?? "").StartsWith("Avatar uses unsupported shader")).ToList();
+        if (kept.Count != before)
+            Debug.Log($"{Tag} VRCQuestTools がビルドの中で変換するので、変換前のシェーダーの指摘 {before - kept.Count} 件は数えません");
+        return kept;
     }
 #endif
 

@@ -1353,4 +1353,5 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - シーンの中で VRCQuestTools の手動のベイクを走らせて調べる案は、シーンに複製が残り、変換したテクスチャが Assets に書かれるのでやめた（写しなら元のプロジェクトを汚さない）。
 - 試した（tofu の salt-avatar。Claude が「雪の演出をモバイルでは外す」直しを入れて保存した後）: 試しのビルドは本番と同じ7件（lilToon の FakeShadow・Fur・Outline・Transparent・TransparentOutline、Pearl Drop の SnowParticleStencil・StencilMaskSphere）で止まった。写しは揃っていた（0.3 秒）。Claude の直しでは足りていなかったことが、同意の前に分かる。
 - 止めているのはビルドより前の SDK の検査（unibridge の RunAvatarCheck と、SDK の CheckAvatarForValidationIssues は同じ OnGUIAvatarCheck を変換前のアバターに当てる）。lilToon の本体は引っかからず、付随のシェーダーと Pearl Drop の2つだけが残るので、変換が効く物と効かない物がある。Platform GameObject Remover はビルドの中（NDMF）で効くので、ビルドの前の検査では外した物もまだ数えられている可能性がある。どの物が引っかかっているかはまだ確かめていない（未決事項に書いた）。
-
+- 原因が分かった（unibridge の中の Claude が突き止めた）: unibridge はビルドの前に SDK の画面と同じ検査を変換前のアバターに当てて止めていたので、VRCQuestTools の NDMF の変換を使う限り Quest・iOS は必ず止まる。SDK の Build 自体はこの検査をしない（BuildAndUpload だけがする）。11/3 の Quest 版は、Claude が作ったプロジェクト専用のアップローダー（検査を通さず Build に渡す）で上がっていた。lilToon の本体が数えられていなかったのは、別の理由で検査の対象から外れていたため（未確認）。
+- そこで、モバイルで Avatar Converter Settings があるアバターは「unsupported shader」の指摘を数えないことにした。変換に失敗した物（雪のパーティクルのステンシル）は、ビルドの中の変換の失敗として出る。
