@@ -1434,6 +1434,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.target.auto": "Automatic (used when the scene has exactly one avatar)",
   "upload.target.from_scene": "found in scene",
   "upload.target.from_unity": "candidate from Unity",
+  "upload.flow_lost": "The unibridge server restarted, so the upload progress was lost. It may already be on VRChat; check the version in the Blueprint list before uploading again.",
   "upload.preparing": "Checking\u2026",
   "upload.confirm_button": "Upload",
   "upload.destination": "Upload to",

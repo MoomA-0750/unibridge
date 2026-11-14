@@ -11,6 +11,7 @@ import { runUnityJob } from "../unity/process.js";
 import { isDaemonInModal } from "../unity/daemon.js";
 import fs from "fs";
 import { getCurrentProject } from "../projects/manager.js";
+import { getUploadFlow, startUploadFlow } from "../upload-flows.js";
 import {
   activeUploadRequest,
   cancelUploadRequest,
@@ -152,6 +153,59 @@ uploadRouter.post("/bench", async (c) => {
     parallel: body.parallel === true,
   });
   return c.json({ id: job.id, name: "upload-bench", status: "queued" }, 201);
+});
+
+// ---------------------------------------------------------------------------
+// 同意済みのアップロード（upload-flows.ts）。画面が下調べの前の確認で本人の同意を受けたら、ここに送る。
+// backend が下調べを積み、結果が同意どおりならアップロードも積む（画面を閉じても止まらない）
+//   POST /flows      … 始める（prepareJobId は画面が決める。送り直しても2つにならない）
+//   GET  /flows/:id  … 様子（preparing / executing / confirming / succeeded / failed）
+// ---------------------------------------------------------------------------
+
+const flowSchema = z.object({
+  prepareJobId: requestIdSchema.unwrap(),
+  requestId: z.string().max(100).optional(),
+  scenePath: z.string().min(1).optional(),
+  targetId: z.string().min(1).optional(),
+  targetPath: z.string().min(1).optional(),
+  buildTargets: z.array(buildTargetSchema).min(1),
+  info: z
+    .object({
+      name: z.string().optional(),
+      description: z.string().optional(),
+      tags: z.array(z.string()).optional(),
+      releaseStatus: z.enum(["private", "public"]).optional(),
+      thumbnailPath: z.string().optional(),
+      keepThumbnail: z.boolean().optional(),
+    })
+    .default({}),
+  pre: z.object({
+    agreementText: z.string().min(1),
+    mode: z.enum(["create", "overwrite"]).nullable(),
+    blueprintId: z.string().nullable(),
+    remote: z.object({ name: z.string(), version: z.number() }).nullable(),
+    claude: z.boolean(),
+  }),
+  /** 本人が同意を押した、という画面からの表明（確認ダイアログの agreed と同じ） */
+  agreed: z.literal(true),
+  captureThumbnail: z.boolean().default(false),
+  thumbnailPose: previewPoseSchema.optional(),
+  /** 試し（アップロードの代わりにビルドだけ。VRChat には何も書かない） */
+  dryRun: z.boolean().optional(),
+});
+
+uploadRouter.post("/flows", zValidator("json", flowSchema), async (c) => {
+  const project = getCurrentProject();
+  if (!project) return c.json({ error: "No project is open in unibridge." }, 409);
+  const { agreed: _agreed, ...data } = c.req.valid("json");
+  const f = await startUploadFlow(project.id, { ...data, buildTargets: [...new Set(data.buildTargets)] });
+  return c.json(f, 201);
+});
+
+uploadRouter.get("/flows/:id", (c) => {
+  const f = getUploadFlow(c.req.param("id"));
+  if (!f) return c.json({ error: "no such upload flow" }, 404);
+  return c.json(f);
 });
 
 /** 本番。ここから先はVRChatに実際にアバターが作られる／上書きされる */

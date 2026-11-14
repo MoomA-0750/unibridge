@@ -16,6 +16,8 @@ import {
   fetchMyAvatars,
   fetchRemoteAvatar,
   fetchUploadRequest,
+  fetchUploadFlow,
+  startUploadFlow,
   fetchUploadResult,
   reportUploadRequest,
   submitUploadExecute,
@@ -386,6 +388,15 @@ type UploadSession =
       pre?: PreAgreement;
     }
   | { phase: "confirming"; prepared: UploadResult; info: UploadInfo; buildTargets: UploadBuildTarget[]; savedAt: number }
+  | {
+      /** 同意済みのアップロードを backend が進めている（upload-flows.ts）。画面は様子を見るだけ */
+      phase: "flow";
+      flowId: string;
+      info: UploadInfo;
+      buildTargets: UploadBuildTarget[];
+      thumbnail: boolean;
+      startedAt: number;
+    }
   | {
       phase: "execute";
       jobId: string;
@@ -823,6 +834,124 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     runExecute(prepared, info, buildTargets);
   }, [stage, prepared, info, buildTargets, runExecute]);
 
+  /**
+   * 同意済みのアップロードの様子を、終わるか聞き直しになるまで追う。進めるのは backend
+   * （画面を閉じても止まらない。開き直したらここから追い直す）
+   */
+  const followFlow = useCallback(
+    async (flowId: string, flowInfo: UploadInfo, targets: UploadBuildTarget[], capture: boolean, startedAt: number): Promise<void> => {
+      try {
+        for (;;) {
+          const f = await fetchUploadFlow(flowId).catch((e: unknown) =>
+            e instanceof ApiError && e.status === 404 ? ("missing" as const) : null,
+          );
+          if (f === null) {
+            await new Promise((r) => setTimeout(r, 3000));
+            continue;
+          }
+          if (f === "missing") {
+            // backend が起動し直して進行が消えた。VRChat 側に上がりかけているかもしれないので、上げ直させない
+            writeSession(projectId, null);
+            setError(new UiError("upload.flow_lost"));
+            setStage("failed");
+            return;
+          }
+          if (f.state === "preparing") {
+            setPhase("prepare");
+            setStage("preparing");
+            // 追い直すと仕事のログが頭から届くので、溜めた行を空にしてから追う（二重に数えない）
+            setJobLines([]);
+            await followJob(f.prepareJobId, onJobLog);
+            await new Promise((r) => setTimeout(r, 1500));
+            continue;
+          }
+          if (f.state === "confirming" && f.prepared) {
+            writeSession(projectId, { phase: "confirming", prepared: f.prepared, info: flowInfo, buildTargets: targets, savedAt: Date.now() });
+            setPrepared(f.prepared);
+            setNotice(t("upload.notice.reconfirm"));
+            setStage("confirming");
+            return;
+          }
+          if (f.executeJobId && (f.state === "executing" || f.state === "succeeded" || f.state === "failed")) {
+            if (f.prepared) setPrepared(f.prepared);
+            setPhase("execute");
+            setJobLines([]);
+            setThumbnail(capture);
+            setStartedAt(startedAt);
+            setStage("executing");
+            executingRef.current = true;
+            busyRef.current = true;
+            await followExecute(f.executeJobId, targets);
+            return;
+          }
+          if (f.state === "failed") {
+            setFailure({ phase: "prepare", result: f.prepared ?? null, reason: f.message ?? t("upload.no_result") });
+            setStage("failed");
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      } catch (e) {
+        setError(e);
+        setStage("failed");
+      } finally {
+        if (!executingRef.current) busyRef.current = false;
+      }
+    },
+    [projectId, onJobLog, t, followExecute],
+  );
+
+  /** 本人の同意（下調べの前の確認）を backend に渡し、下調べからアップロードまで backend に進めてもらう */
+  const startFlow = useCallback(
+    (req: PrepareReq, pre: PreAgreement, requestId?: string) => {
+      if (busyRef.current) return;
+      const targets = sortBuildTargets(req.buildTargets);
+      if (targets.length === 0) return;
+      busyRef.current = true;
+      void (async () => {
+        const now = Date.now();
+        const capture = !req.info.thumbnailPath && !req.info.keepThumbnail;
+        const flowId = newRequestId();
+        setStage("preparing");
+        setPrepared(null);
+        setExecuted([]);
+        setFailure(null);
+        setError(null);
+        setInfo(req.info);
+        setBuildTargets(targets);
+        setNotice(t("upload.notice.preparing"));
+        setPhase("prepare");
+        setJobLines([]);
+        setStartedAt(now);
+        // ★番号を決めて控えてから送る（送信中に更新しても、同じ番号で追い直せる）
+        writeSession(projectId, { phase: "flow", flowId, info: req.info, buildTargets: targets, thumbnail: capture, startedAt: now });
+        try {
+          await startUploadFlow({
+            prepareJobId: flowId,
+            ...(requestId ? { requestId } : {}),
+            scenePath: req.scenePath,
+            targetId: req.targetId,
+            targetPath: req.targetPath,
+            buildTargets: targets,
+            info: req.info,
+            pre,
+            agreed: true,
+            captureThumbnail: capture,
+            ...(capture ? { thumbnailPose: getPreviewPose() ?? undefined } : {}),
+          });
+        } catch (e) {
+          writeSession(projectId, null);
+          setError(e);
+          setStage("failed");
+          busyRef.current = false;
+          return;
+        }
+        await followFlow(flowId, req.info, targets, capture, now);
+      })();
+    },
+    [projectId, t, getPreviewPose, followFlow],
+  );
+
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。
     //
@@ -859,6 +988,16 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     busyRef.current = true;
     void (async () => {
       try {
+        if (session.phase === "flow") {
+          setInfo(session.info);
+          setBuildTargets(session.buildTargets);
+          setStartedAt(session.startedAt);
+          setNotice(t("upload.notice.preparing"));
+          setStage("preparing");
+          setPhase("prepare");
+          await followFlow(session.flowId, session.info, session.buildTargets, session.thumbnail, session.startedAt);
+          return;
+        }
         if (session.phase === "confirming") {
           // 下調べは済んでいて、同意を待っていた。古すぎる結果では出さない（送り先が変わっているかもしれない）
           if (Date.now() - session.savedAt > CONFIRMING_TTL_MS) {
@@ -935,7 +1074,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         if (!executingRef.current) busyRef.current = false;
       }
     })();
-  }, [projectId, t, followPrepare, followExecute]);
+  }, [projectId, t, followPrepare, followExecute, followFlow]);
 
   // ---------------------------------------------------------------------------
   // ★Claude などから頼まれたアップロード。見えている画面が受け持ち、いつもの下調べを始めて
@@ -1040,9 +1179,9 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         }
         setHandled({ id: c.requestId, client: clientId });
       }
-      prepare(c.req, pre);
+      startFlow(c.req, pre, c.source === "claude" ? c.requestId : undefined);
     })();
-  }, [clientId, setHandled, prepare, t]);
+  }, [clientId, setHandled, startFlow, t]);
 
   const declineConsent = useCallback(() => {
     const c = consentRef.current;

@@ -190,3 +190,18 @@ export function cancelUploadRequest(id: string, byUser = false): UploadRequest |
   r.updatedAt = Date.now();
   return r;
 }
+
+/**
+ * backend が進める同意済みのアップロード（upload-flows.ts）が、段階をそのまま書く（受け持った画面が
+ * 閉じていても、頼んだ側に結果が届くように）。終わった依頼は書き換えない
+ */
+export function setUploadRequestStatus(id: string, status: string, message?: string, results?: unknown[]): void {
+  const r = requests.get(id);
+  if (!r || isFinal(r.status)) return;
+  const allowed: UploadRequestStatus[] = ["preparing", "confirming", "executing", "succeeded", "failed"];
+  if (!allowed.includes(status as UploadRequestStatus)) return;
+  r.status = status as UploadRequestStatus;
+  if (message !== undefined) r.message = message;
+  if (results !== undefined) r.results = results;
+  r.updatedAt = Date.now();
+}

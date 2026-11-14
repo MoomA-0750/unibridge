@@ -978,6 +978,25 @@ export function submitInspectorDumpJob(
 // 結果は GET /api/upload/result/:phase で読む。
 // ---------------------------------------------------------------------------
 
+/** 同意済みのアップロード（backend が下調べ → 同意どおりならアップロードまで進める） */
+export type UploadFlow = {
+  id: string;
+  state: "preparing" | "executing" | "confirming" | "succeeded" | "failed";
+  prepareJobId: string;
+  executeJobId?: string;
+  prepared?: import("./types").UploadResult;
+  message?: string;
+  results?: unknown[];
+};
+
+export function startUploadFlow(body: Record<string, unknown>): Promise<UploadFlow> {
+  return request<UploadFlow>("/api/upload/flows", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function fetchUploadFlow(id: string): Promise<UploadFlow> {
+  return request<UploadFlow>(`/api/upload/flows/${encodeURIComponent(id)}`, { cache: "no-store" });
+}
+
 /** アップロードの下調べジョブを投入する（読み取りだけ。VRChat側は何も変わらない） */
 export function submitUploadPrepare(
   body: UploadPrepareRequest,

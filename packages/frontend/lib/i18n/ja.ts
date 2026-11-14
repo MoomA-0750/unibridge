@@ -1492,6 +1492,7 @@ export const ja = {
   "upload.target.auto": "自動（シーンにアバターが1体だけなら自動で選ばれます）",
   "upload.target.from_scene": "シーンから検出",
   "upload.target.from_unity": "Unityが返した候補",
+  "upload.flow_lost": "unibridge のサーバーが起動し直したため、アップロードの進み具合を見失いました。VRChat 側に上がっているかもしれないので、上げ直す前に Blueprint 欄の一覧で版を確かめてください。",
   "upload.preparing": "下調べ中…",
   "upload.confirm_button": "アップロード",
   "upload.destination": "アップロード先",
