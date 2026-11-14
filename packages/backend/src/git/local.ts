@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { accountForUrl, gitAuthEnv } from "./accounts.js";
 import { CodedError } from "../api-errors";
 import fs from "fs";
 import path from "path";
@@ -25,6 +26,17 @@ async function git(...args: string[]): Promise<string> {
     }
   );
   return stdout.trimEnd();
+}
+
+/** そのリモートの URL に合う Git アカウントの認証（git/accounts.ts）を付けた環境変数 */
+async function remoteEnv(cwd: string, remote: string): Promise<NodeJS.ProcessEnv> {
+  let url = "";
+  try {
+    url = (await execFileAsync("git", ["remote", "get-url", remote], { cwd })).stdout.trim();
+  } catch {
+    // リモートが無い（git がそのまま断る）
+  }
+  return { ...process.env, ...gitAuthEnv(url ? accountForUrl(url) : null) };
 }
 
 // ---------------------------------------------------------------------------
@@ -472,8 +484,10 @@ export async function localPush(remote = "origin", branch?: string): Promise<str
   const args = ["push", remote, targetBranch];
   try {
     // push は stderr にも出るので両方取る
+    const cwd = requireCurrentProjectPath();
     const { stdout, stderr } = await execFileAsync("git", args, {
-      cwd: requireCurrentProjectPath(),
+      cwd,
+      env: await remoteEnv(cwd, remote),
     });
     return (stdout + stderr).trimEnd();
   } catch (e: unknown) {
@@ -491,8 +505,10 @@ export async function localPull(remote = "origin", branch?: string): Promise<str
   const targetBranch = branch ?? (await currentBranch());
   const args = ["pull", remote, targetBranch];
   try {
+    const cwd = requireCurrentProjectPath();
     const { stdout, stderr } = await execFileAsync("git", args, {
-      cwd: requireCurrentProjectPath(),
+      cwd,
+      env: await remoteEnv(cwd, remote),
     });
     return (stdout + stderr).trimEnd();
   } catch (e: unknown) {

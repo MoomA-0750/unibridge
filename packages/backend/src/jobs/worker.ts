@@ -1,4 +1,5 @@
 import { sceneViewFlags } from "../unity/scene-view.js";
+import { accountForUrl, gitAuthEnv } from "../git/accounts.js";
 import { Worker, type Job } from "bullmq";
 import { isReadOnlyJob } from "./quiet.js";
 import { EventEmitter } from "node:events";
@@ -1293,9 +1294,17 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
 
             await onLog(`[git] git pull ${remote}${branch ? ` ${branch}` : ""} in ${projectPath}`);
 
+            // 登録した Git アカウントで認証する（リモートのホストが合うもの。git/accounts.ts）
+            let remoteUrl = "";
+            try {
+              remoteUrl = (await execFileAsync("git", ["remote", "get-url", remote], { cwd: projectPath })).stdout.trim();
+            } catch {
+              // リモートが無ければ git がそのまま断る
+            }
             const { stdout, stderr } = await execFileAsync("git", args, {
               cwd: projectPath,
               maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, ...gitAuthEnv(remoteUrl ? accountForUrl(remoteUrl) : null) },
             }).catch((e: { stdout?: string; stderr?: string; message: string }) => {
               throw new Error(e.stderr ?? e.message);
             });

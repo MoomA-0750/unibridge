@@ -163,9 +163,11 @@ projectsRouter.post(
   zValidator("json", z.object({
     url: z.string().url(),
     name: z.string().regex(/^[a-zA-Z0-9._-]+$/).optional(),
+    /** 使う Git アカウント（git/accounts.ts）。無ければホストが合うもの */
+    accountId: z.string().max(100).optional(),
   })),
   async (c) => {
-    const { url, name } = c.req.valid("json");
+    const { url, name, accountId } = c.req.valid("json");
 
     // ★記録つき・1つずつ（`operations.ts`）。ページを更新しても続きが読める
     return operationSSE(c, "project-create", `clone ${url}`, async (stream) => {
@@ -173,7 +175,7 @@ projectsRouter.post(
       pushLog("project", `[Project] git clone ${url}`);
       try {
         const project = await cloneProject(
-          { url, name },
+          { url, name, accountId },
           async (line) => {
             pushLog("project", line);
             if (!stream.closed) await stream.writeSSE({ event: "progress", data: line });

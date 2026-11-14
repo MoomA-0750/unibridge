@@ -2894,3 +2894,27 @@ export async function postClientDiagnostics(data: Record<string, unknown>): Prom
     // 調べるための送りなので、届かなくてよい
   }
 }
+
+// ---------------------------------------------------------------------------
+// Git のアカウント（GitHub・Gitea）。トークンは返ってこない
+// ---------------------------------------------------------------------------
+
+export type GitAccount = { id: string; kind: "github" | "gitea"; baseUrl: string; username: string; source: "settings" | "env" };
+export type GitRepo = { fullName: string; cloneUrl: string; private: boolean; description: string; updatedAt: string; defaultBranch: string };
+
+export async function fetchGitAccounts(): Promise<GitAccount[]> {
+  return (await request<{ accounts: GitAccount[] }>("/api/git/accounts", { cache: "no-store" })).accounts;
+}
+
+export async function addGitAccount(body: { kind: "github" | "gitea"; baseUrl?: string; token: string }): Promise<GitAccount> {
+  return (await request<{ account: GitAccount }>("/api/git/accounts", { method: "POST", body: JSON.stringify(body) })).account;
+}
+
+export function removeGitAccount(id: string): Promise<{ ok: boolean }> {
+  return request(`/api/git/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function fetchGitRepos(id: string, q?: string): Promise<GitRepo[]> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+  return (await request<{ repos: GitRepo[] }>(`/api/git/accounts/${encodeURIComponent(id)}/repos${qs}`, { cache: "no-store" })).repos;
+}

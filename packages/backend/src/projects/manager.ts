@@ -1,4 +1,5 @@
 import fs from "fs";
+import { accountForUrl, gitAuthEnv } from "../git/accounts.js";
 import { CodedError } from "../api-errors";
 import path from "path";
 import { execFile } from "child_process";
@@ -369,6 +370,8 @@ export type CloneOptions = {
    * 省略時は URL の末尾から自動生成（例: foo/bar.git → bar）
    */
   name?: string;
+  /** 使う Git アカウント（git/accounts.ts）。無ければホストが合うもの */
+  accountId?: string;
 };
 
 export async function cloneProject(
@@ -384,10 +387,15 @@ export async function cloneProject(
 
   onProgress?.(`[Clone] git clone ${opts.url} → ${dest}`);
 
+  // 登録した Git アカウント（指定、またはホストが合うもの）で認証する（git/accounts.ts）
+  const account = accountForUrl(opts.url, opts.accountId);
+  if (opts.accountId && !account) throw new Error(`no such git account: ${opts.accountId}`);
+  if (account) onProgress?.(`[Clone] ${account.username || account.kind} のアカウントで取り込みます`);
   await new Promise<void>((resolve, reject) => {
     const proc = execFile(
       "git",
       ["clone", "--progress", opts.url, dest],
+      { env: { ...process.env, ...gitAuthEnv(account) } },
       (err) => {
         if (err) reject(new Error(`git clone failed: ${err.message}`));
         else resolve();

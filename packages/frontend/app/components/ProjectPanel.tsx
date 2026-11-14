@@ -1,5 +1,6 @@
 "use client";
 
+import { GitCloneForm } from "./GitCloneForm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { fetchProjects, setCurrentProject } from "@/lib/api";
@@ -44,6 +45,8 @@ export function ProjectPanel({
   // --- 新規作成（p.22-23） -------------------------------------------------
   /** フォームを開いているか。常時出しておくものではないので畳んでおく */
   const [creating, setCreating] = useState(false);
+  /** 「リポジトリから取り込む」を開いているか */
+  const [cloning, setCloning] = useState(false);
   const [newName, setNewName] = useState("");
   const [newKind, setNewKind] = useState<"avatar" | "world">("avatar");
   const [busy, setBusy] = useState(false);
@@ -99,6 +102,7 @@ export function ProjectPanel({
     name: string,
     path: string,
     init: { method: "POST" | "GET"; body?: unknown },
+    doneKey: MessageKey = "project.create.done",
   ) => {
     setBusy(true);
     setProgress(null);
@@ -128,7 +132,7 @@ export function ProjectPanel({
                 const res = await setCurrentProject(made.id);
                 onCurrentChange(res.current);
               }
-              setCreateDone(t("project.create.done", { name }));
+              setCreateDone(t(doneKey, { name }));
             } catch (e) {
               setError(e);
             }
@@ -214,6 +218,14 @@ export function ProjectPanel({
           <button
             type="button"
             className={styles.uploadButton}
+            onClick={() => setCloning((v) => !v)}
+            disabled={busy}
+          >
+            {t("project.clone.button")}
+          </button>
+          <button
+            type="button"
+            className={styles.uploadButton}
             onClick={() => void load()}
           >
             {t("project.reload")}
@@ -262,6 +274,16 @@ export function ProjectPanel({
           </button>
           <p className={styles.settingsNote}>{t("project.create.note")}</p>
         </div>
+      )}
+
+      {/* リポジトリから取り込む（設定で登録した Git アカウント。作成と同じく進み具合を出し、終わったら選ぶ） */}
+      {cloning && (
+        <GitCloneForm
+          busy={busy}
+          onClone={(url, name, accountId) =>
+            void followCreate(name, "/api/projects/clone", { method: "POST", body: { url, name, ...(accountId ? { accountId } : {}) } }, "project.clone.done").then(() => setCloning(false))
+          }
+        />
       )}
 
       {/* 押した反応。ログ行の羅列はログパネルに寄せてあるので最後の1行だけ */}

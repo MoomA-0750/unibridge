@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { addGitAccount, gitAccount, listGitAccounts, listGitRepos, removeGitAccount, viewOf } from "../git/accounts.js";
 import { runOperation } from "../operations.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -420,3 +421,48 @@ gitRouter.post(
     return c.json(pr);
   }
 );
+
+// ---------------------------------------------------------------------------
+// Git のアカウント（git/accounts.ts）。トークンは返さない
+//   GET    /accounts            … 一覧
+//   POST   /accounts            … 登録 { kind: github|gitea, baseUrl?, token }（トークンでログインできるか確かめる）
+//   DELETE /accounts/:id        … 外す（GITEA_TOKEN の分は外せない）
+//   GET    /accounts/:id/repos  … 見られるリポジトリ（?q= で名前を絞る）
+// ---------------------------------------------------------------------------
+
+gitRouter.get("/accounts", (c) => c.json({ accounts: listGitAccounts().map(viewOf) }));
+
+gitRouter.post(
+  "/accounts",
+  zValidator(
+    "json",
+    z.object({
+      kind: z.enum(["github", "gitea"]),
+      baseUrl: z.string().max(300).optional(),
+      token: z.string().min(1).max(500),
+    }),
+  ),
+  async (c) => {
+    try {
+      const a = await addGitAccount(c.req.valid("json"));
+      return c.json({ account: viewOf(a) }, 201);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  },
+);
+
+gitRouter.delete("/accounts/:id", (c) => {
+  if (!removeGitAccount(c.req.param("id"))) return c.json({ error: "no such account (GITEA_TOKEN accounts are set in .env)" }, 404);
+  return c.json({ ok: true });
+});
+
+gitRouter.get("/accounts/:id/repos", async (c) => {
+  const a = gitAccount(c.req.param("id"));
+  if (!a) return c.json({ error: "no such account" }, 404);
+  try {
+    return c.json({ repos: await listGitRepos(a, c.req.query("q")) });
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : String(e) }, 502);
+  }
+});

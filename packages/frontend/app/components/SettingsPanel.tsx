@@ -10,6 +10,7 @@ import {
   type BrowserSettings,
 } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
+import { GitAccountsSettings } from "./GitAccountsSettings";
 import {
   notifyPreviewControlsChanged,
   notifyRegistriesChanged,
@@ -197,6 +198,9 @@ export function SettingsPanel() {
   return (
     <div className={styles.fileBrowser}>
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
+
+      {/* Git のアカウント（GitHub・Gitea）。プロジェクトの一覧の「リポジトリから取り込む」と pull・push が使う */}
+      <GitAccountsSettings />
 
       {/* ------------------------------------------------------------------
           VPMリポジトリ。
