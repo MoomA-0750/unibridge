@@ -1104,6 +1104,7 @@ export const en: Record<keyof typeof ja, string> = {
   "settings.git.token_gitea": "Gitea access token",
   "settings.git.add": "Add",
   "settings.git.adding": "Checking…",
+  "project.clone.already": "Already imported",
   "project.clone.button": "Import from a repository",
   "project.clone.account": "Account",
   "project.clone.url_only": "Enter a URL (public repository)",

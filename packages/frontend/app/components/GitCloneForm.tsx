@@ -16,7 +16,22 @@ export function dirNameFor(repoNameOrUrl: string): string {
  * 「リポジトリから取り込む」。設定で登録した Git アカウント（GitHub・Gitea）で自分のリポジトリを並べ、
  * 選んでクローンする。アカウントが無いときは URL を直接入れる（公開リポジトリ）
  */
-export function GitCloneForm({ busy, onClone }: { busy: boolean; onClone: (url: string, name: string, accountId?: string) => void }) {
+/** 比べるための URL（末尾の .git・/、大文字小文字の違いを無視する） */
+function sameRepo(a: string, b: string): boolean {
+  const n = (u: string) => u.trim().toLowerCase().replace(/\/+$/, "").replace(/\.git$/, "");
+  return n(a) === n(b);
+}
+
+export function GitCloneForm({
+  busy,
+  onClone,
+  existingRemotes = [],
+}: {
+  busy: boolean;
+  onClone: (url: string, name: string, accountId?: string) => void;
+  /** もう取り込んであるプロジェクトのリモート（その行には「取り込み済み」と出す） */
+  existingRemotes?: string[];
+}) {
   const t = useT();
   const [accounts, setAccounts] = useState<GitAccount[] | null>(null);
   const [accountId, setAccountId] = useState<string>("");
@@ -86,9 +101,13 @@ export function GitCloneForm({ busy, onClone }: { busy: boolean; onClone: (url: 
                     </span>
                     {r.description && <span className={styles.muted}>{r.description}</span>}
                   </span>
-                  <button type="button" className={styles.uploadButton} disabled={busy} onClick={() => onClone(r.cloneUrl, dirNameFor(r.fullName), accountId)}>
-                    {busy ? t("project.clone.cloning") : t("project.clone.submit")}
-                  </button>
+                  {existingRemotes.some((u) => sameRepo(u, r.cloneUrl)) ? (
+                    <span className={styles.badge}>{t("project.clone.already")}</span>
+                  ) : (
+                    <button type="button" className={styles.uploadButton} disabled={busy} onClick={() => onClone(r.cloneUrl, dirNameFor(r.fullName), accountId)}>
+                      {busy ? t("project.clone.cloning") : t("project.clone.submit")}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

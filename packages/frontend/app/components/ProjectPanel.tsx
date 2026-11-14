@@ -280,6 +280,7 @@ export function ProjectPanel({
       {cloning && (
         <GitCloneForm
           busy={busy}
+          existingRemotes={(projects ?? []).map((p) => p.remoteUrl ?? "").filter(Boolean)}
           onClone={(url, name, accountId) =>
             void followCreate(name, "/api/projects/clone", { method: "POST", body: { url, name, ...(accountId ? { accountId } : {}) } }, "project.clone.done").then(() => setCloning(false))
           }

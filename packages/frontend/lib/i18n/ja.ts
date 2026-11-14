@@ -1150,6 +1150,7 @@ export const ja = {
   "settings.git.token_gitea": "Gitea のアクセストークン",
   "settings.git.add": "登録",
   "settings.git.adding": "確かめています…",
+  "project.clone.already": "取り込み済み",
   "project.clone.button": "リポジトリから取り込む",
   "project.clone.account": "アカウント",
   "project.clone.url_only": "URL を直接入れる（公開リポジトリ）",
