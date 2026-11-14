@@ -571,6 +571,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
   // executeは押し間違いがそのままVRChatへの書き込みになるので、
   // 「たぶん大丈夫」ではなく確実に1回に絞る
   const busyRef = useRef(false);
+  /** アップロードの仕事を始めてから終わるまで（開き直しの処理が busyRef を外さないように） */
+  const executingRef = useRef(false);
 
   /**
    * ジョブのログ行1件。
@@ -607,16 +609,18 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         return;
       }
 
-      // 先に同意した内容のとおりなら、確認ダイアログを出さずに上げる（下の finally のあと）
+      // 先に同意した内容のとおりなら、確認ダイアログを出さずに上げる（下の finally のあと）。
+      // ★ここで return すると、finally のあとの「上げる」行まで飛ばしてしまい、同意どおりのときに限って
+      //   「下調べ中」のまま止まっていた（2026-11-14、Galaxy の kite で salt-avatar）
       if (pre && preAgreementHolds(result, pre, reqInfo)) {
         go = result;
         setPrepared(result);
-        return;
+      } else {
+        writeSession(projectId, { phase: "confirming", prepared: result, info: reqInfo, buildTargets: targets, savedAt: Date.now() });
+        setPrepared(result);
+        if (pre) setNotice(t("upload.notice.reconfirm"));
+        setStage("confirming");
       }
-      writeSession(projectId, { phase: "confirming", prepared: result, info: reqInfo, buildTargets: targets, savedAt: Date.now() });
-      setPrepared(result);
-      if (pre) setNotice(t("upload.notice.reconfirm"));
-      setStage("confirming");
     } catch (e) {
       writeSession(projectId, null);
       setError(e);
@@ -727,6 +731,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
       setStage("failed");
     } finally {
       busyRef.current = false;
+      executingRef.current = false;
     }
   }, [onJobLog, t]);
 
@@ -734,6 +739,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
   const runExecute = useCallback((target: UploadResult, info: UploadInfo | null, targets: UploadBuildTarget[]) => {
     if (busyRef.current) return;
     busyRef.current = true;
+    executingRef.current = true;
     const overwrite = target.mode === "overwrite";
 
     const platforms = targets
@@ -802,6 +808,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         setError(e);
         setStage("failed");
         busyRef.current = false;
+        executingRef.current = false;
       }
     })();
   }, [t, getPreviewPose, projectId, followExecute]);
@@ -924,7 +931,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         if (session.phase === "prepare") await followPrepare(jobId, session.info, session.buildTargets, session.pre);
         else await followExecute(jobId, session.buildTargets);
       } finally {
-        busyRef.current = false;
+        // 追い直した下調べがそのままアップロードを始めたときは外さない（多重に始めない）
+        if (!executingRef.current) busyRef.current = false;
       }
     })();
   }, [projectId, t, followPrepare, followExecute]);
