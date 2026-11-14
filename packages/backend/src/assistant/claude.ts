@@ -97,6 +97,13 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   - set_values・set_property は、書いたあとに Unity が読み直した値（now）を返します。頼んだ値と違えば（warning）、効いていません。read_values・set_values の controlledBy は、その値を Modular Avatar のコンポーネント（衣装の Shape Changer・Object Toggle）が上書きしているという印です。シーンの値を変えても見た目は変わらないので、そのコンポーネントを直すか、利用者に聞いてください。
   - 見た目は Modular Avatar のプレビュー込みで scene_screenshot に写ります（書き換えのたびに作り直してから撮ります）。直す前と後を、同じ向きで撮って比べてください。直したつもりの場所が利用者の指摘と違っていないか、指摘された場所（「右足の見える部分」など）に寄って撮って確かめてください。
 - 頼みの読み方が2つ以上あり、選び方で結果が大きく変わるとき（消す・置き換える・どこまで直すか）は、作業の前に unibridge-choices で短く確かめてください。読み方が1つなら確かめずに進めてください。
+- Unity の編集は、Inspector・Hierarchy・Animator の窓でできることなら、道具でできます。利用者に「Inspector で手作業してください」と頼む前に、次で試してください:
+  - コンポーネントを付ける（AAO の Merge PhysBone、Modular Avatar、VRC PhysBone など何でも）: add_component
+  - 一覧（配列）に行を足す・消す: set_property の op "insert" / "delete"（足した行の値は同じ呼び出しの続きで書けます）
+  - 参照（ボーン・PhysBone・マテリアル・アニメーションなど）: set_property の value に GameObject の道筋か、アセットのパス（Assets/…）
+  - 空の GameObject を作る・複製・親を変える・並べ替え・プレハブの展開: edit_gameobjects。名前の変更は set_property の m_Name
+  - Animator Controller（FX など）のパラメーター・レイヤー・ステート・遷移・Behaviour: read_animator で読み、edit_animator で変える
+  - それでもできないとき（道具が断った・窓の操作が要る）だけ、何ができなかったかを具体的に書いて利用者に頼んでください。ファイル（.unity・.prefab・.controller）を直接書き換えたり、作業のための C# のメニューを書いたりして回り道をしないでください。
 - 同じ種類の変更はまとめて1回で頼んでください。1つずつ呼ぶと、そのたびに Unity が読み直して保存するので遅く、操作履歴も細切れになります。
   - ブレンドシェイプ・オン/オフは set_values（名前で、いくつでも）。番号（m_BlendShapeWeights.Array.data[n]）を set_property で1つずつ変えないでください
   - 同じ GameObject の複数のプロパティは set_property の edits
@@ -511,12 +518,13 @@ export function cancelAssistant(): boolean {
 const REVERSIBLE_EDIT_TOOLS = [
   "mcp__unibridge__set_property", "mcp__unibridge__set_values", "mcp__unibridge__add_prefab",
   "mcp__unibridge__delete_gameobject", "mcp__unibridge__remove_component", "mcp__unibridge__save_scene",
+  "mcp__unibridge__add_component", "mcp__unibridge__edit_gameobjects", "mcp__unibridge__edit_animator",
 ];
 
 /** 道具の呼び出しを、画面に出す短い文にする */
 function summarize(name: string, input: Record<string, unknown>): string {
   const short = name.replace(/^mcp__unibridge__/, "");
-  const parts = ["path", "propertyPath", "value", "prefabPath", "parentPath", "menuPath", "find", "pattern", "file_path", "command", "url", "query"]
+  const parts = ["path", "propertyPath", "value", "prefabPath", "parentPath", "menuPath", "type", "action", "controllerPath", "layer", "find", "pattern", "file_path", "command", "url", "query"]
     .filter((k) => input[k] !== undefined && input[k] !== "")
     .map((k) => String(input[k]));
   // まとめて頼んだ件数（paths・edits・values）
@@ -743,6 +751,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot", "mcp__unibridge__preview_clips",
     "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values", "mcp__unibridge__check_clipping", "mcp__unibridge__audit_avatar",
     "mcp__unibridge__preview_textures", "mcp__unibridge__unity_log", "mcp__unibridge__check_mobile",
+    "mcp__unibridge__read_animator",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",

@@ -459,7 +459,11 @@ const tools = [
     description:
       "Change serialized properties of one GameObject and save the scene, in one step (recorded in unibridge's history as one entry, so it can be undone). " +
       "Pass value in the same format get_inspector shows after \"edit:\". To change several properties of the same GameObject, pass `edits` instead of componentIndex/propertyPath/value. " +
-      "For blend shapes and on/off toggles prefer set_values (by name, any number at once).",
+      "Lists/arrays: an edit with op \"insert\" adds a row to the array at propertyPath (value = index, empty = at the end), op \"delete\" removes the row at index value; " +
+      "later edits in the same call can then set the new element (e.g. physBonesToKeep.Array.data[3]). " +
+      "References: for a property that points to something in the scene, value can be the GameObject path from get_hierarchy (the right component on it is picked); " +
+      "for an asset reference, value can be the asset path (\"Assets/…/x.mat\", a sub-asset as \"Assets/…/x.fbx#Name\"); \"(None)\" clears it. " +
+      "Rename a GameObject with componentIndex -1 and propertyPath m_Name. For blend shapes and on/off toggles prefer set_values (by name, any number at once).",
     inputSchema: {
       type: "object",
       properties: {
@@ -468,62 +472,104 @@ const tools = [
         componentIndex: { type: "number", description: "Index in brackets from get_inspector. -1 for the GameObject itself (m_IsActive, m_Name)." },
         propertyPath: { type: "string", description: "The property's path from get_inspector (e.g. m_LocalPosition)." },
         value: { type: "string" },
+        op: { type: "string", enum: ["set", "insert", "delete"], description: "set (default), or insert / delete a row of the array at propertyPath." },
         edits: {
           type: "array",
-          description: "Several changes on this GameObject at once: [{componentIndex, propertyPath, value}].",
+          description: "Several changes on this GameObject at once, applied in order: [{componentIndex, propertyPath, value, op?}].",
           items: {
             type: "object",
-            properties: { componentIndex: { type: "number" }, propertyPath: { type: "string" }, value: { type: "string" } },
-            required: ["componentIndex", "propertyPath", "value"],
+            properties: {
+              componentIndex: { type: "number" },
+              propertyPath: { type: "string" },
+              value: { type: "string" },
+              op: { type: "string", enum: ["set", "insert", "delete"] },
+            },
+            required: ["componentIndex", "propertyPath"],
           },
         },
       },
       required: ["path"],
     },
-    run: async ({ path, scenePath, componentIndex, propertyPath, value, edits }) => {
-      const wanted = Array.isArray(edits) && edits.length ? edits : [{ componentIndex, propertyPath, value }];
+    run: async ({ path, scenePath, componentIndex, propertyPath, value, op, edits }) => {
+      const wanted = Array.isArray(edits) && edits.length ? edits : [{ componentIndex, propertyPath, value, op }];
       for (const e of wanted) {
-        if (typeof e.componentIndex !== "number" || !e.propertyPath || e.value === undefined) {
-          throw new Error("each edit needs componentIndex, propertyPath and value");
+        const kind = e.op ?? "set";
+        if (typeof e.componentIndex !== "number" || !e.propertyPath || (kind === "set" && e.value === undefined)) {
+          throw new Error("each edit needs componentIndex, propertyPath and value (value may be omitted for insert)");
         }
       }
       const { node, scenePath: sp } = await resolve(path, scenePath);
-      const insp = await loadInspector(node, sp);
-      const out = [];
-      const names = [];
+      let insp = await loadInspector(node, sp);
+      const gameObjectName = insp.name;
+      const allNames = [];
+      const touched = [];
+      let batch = [];
+      let batchNames = [];
+      // 配列の行を足す・消すと要素の道筋が変わるので、そこで一度書いて Inspector を読み直す
+      const flush = async () => {
+        if (!batch.length) return;
+        await runJob({
+          name: "apply-edit",
+          targetId: node.id,
+          scenePath: sp,
+          edits: batch,
+          label: `${LABEL_PREFIX}${gameObjectName} の ${batchNames.length > 1 ? `${batchNames[0]} ほか ${batchNames.length - 1} 件` : batchNames[0]}`,
+        });
+        batch = [];
+        batchNames = [];
+        insp = await loadInspector(node, sp);
+      };
       for (const e of wanted) {
+        const kind = e.op ?? "set";
         const comp = e.componentIndex === -1 ? insp.gameObject : insp.components?.[e.componentIndex];
         if (!comp) throw new Error(`no component at index ${e.componentIndex}`);
         const prop = comp.properties?.find((p) => p.path === e.propertyPath);
-        if (!prop) throw new Error(`no property "${e.propertyPath}" on ${comp.type ?? "GameObject"}`);
+        if (!prop) throw new Error(`no property "${e.propertyPath}" on ${comp.type ?? "GameObject"} (read get_inspector again; array elements appear after inserting a row)`);
+        const expectedTypeId = e.componentIndex === -1 ? "UnityEngine.GameObject, UnityEngine.CoreModule" : comp.typeId;
+        if (kind === "insert" || kind === "delete") {
+          if (!prop.isArray) throw new Error(`"${e.propertyPath}" is not a list/array`);
+          batch.push({
+            componentIndex: e.componentIndex,
+            path: e.propertyPath,
+            type: kind === "insert" ? "ArrayInsert" : "ArrayDelete",
+            value: e.value === undefined || e.value === null ? (kind === "insert" ? "" : String(Math.max(0, (prop.arraySize ?? 1) - 1))) : String(e.value),
+            expectedTypeId,
+          });
+          batchNames.push(`${prop.name} の行を${kind === "insert" ? "足す" : "消す"}`);
+          allNames.push(batchNames[batchNames.length - 1]);
+          await flush();
+          continue;
+        }
         if (!prop.editable) throw new Error(`"${e.propertyPath}" cannot be edited here`);
-        out.push({
-          componentIndex: e.componentIndex,
-          path: e.propertyPath,
-          type: prop.type,
-          value: String(e.value),
-          expectedTypeId: e.componentIndex === -1 ? "UnityEngine.GameObject, UnityEngine.CoreModule" : comp.typeId,
-        });
-        names.push(prop.name);
+        let v = String(e.value);
+        // シーンの物を指す参照は、GameObject の道筋でも受け取る（Unity は GlobalObjectId を受け取る）
+        if (prop.type === "ObjectReference" && prop.refKind === "scene" && v !== "(None)" && !v.startsWith("GlobalObjectId_V1-")) {
+          v = (await resolve(v, sp)).node.id;
+        }
+        batch.push({ componentIndex: e.componentIndex, path: e.propertyPath, type: prop.type, value: v, expectedTypeId });
+        batchNames.push(prop.name);
+        allNames.push(prop.name);
+        touched.push({ componentIndex: e.componentIndex, path: e.propertyPath, asked: String(e.value), name: prop.name });
       }
-      await runJob({
-        name: "apply-edit",
-        targetId: node.id,
-        scenePath: sp,
-        edits: out,
-        label: `${LABEL_PREFIX}${insp.name} の ${names.length > 1 ? `${names[0]} ほか ${names.length - 1} 件` : names[0]}`,
-      });
+      await flush();
       // ★書いたあとに読み直して、今の値を返す（Unity が値を丸めた・受け付けなかった・参照が外れた、を気づけるように）
-      const after = await loadInspector(node, sp).catch(() => null);
-      const now = out.map((e, i) => {
-        const comp = after ? (e.componentIndex === -1 ? after.gameObject : after.components?.[e.componentIndex]) : null;
-        const p = comp?.properties?.find((x) => x.path === e.path);
-        return { property: names[i], path: e.path, asked: e.value, now: p ? (p.editValue ?? p.value ?? p.display) : undefined };
+      const now = touched.map((t) => {
+        const comp = t.componentIndex === -1 ? insp.gameObject : insp.components?.[t.componentIndex];
+        const p = comp?.properties?.find((x) => x.path === t.path);
+        return { property: t.name, path: t.path, asked: t.asked, now: p ? (p.editValue || p.value || p.display) : undefined };
       });
+      const arrays = wanted
+        .filter((e) => (e.op ?? "set") !== "set")
+        .map((e) => {
+          const comp = e.componentIndex === -1 ? insp.gameObject : insp.components?.[e.componentIndex];
+          const p = comp?.properties?.find((x) => x.path === e.propertyPath);
+          return { path: e.propertyPath, op: e.op, sizeNow: p?.arraySize };
+        });
       return {
         saved: true,
-        gameObject: insp.name,
+        gameObject: gameObjectName,
         values: now,
+        ...(arrays.length ? { arrays } : {}),
         note: "now is the value Unity reports after saving. If it differs from what you asked, the change did not take as intended.",
       };
     },
@@ -558,6 +604,271 @@ const tools = [
         label: `${LABEL_PREFIX}${name} を置く`,
       });
       return `placed ${name}${parentPath ? ` under ${parentPath}` : " at the root"} (saved)`;
+    },
+  },
+  {
+    // ★Claude はコンポーネントを付けられず、AAO の Merge PhysBone などを「Inspector での手作業」として
+    //   本人に頼んでいた（2026-11-14）。画面の Add Component と同じ仕事を呼ぶ
+    name: "add_component",
+    description:
+      "Add a component (any type the project has: Unity, VRChat SDK, Modular Avatar, AAO, VRCQuestTools, ...) to a GameObject and save (undoable from history). " +
+      "type is the class name (e.g. \"MergePhysBone\", \"VRCPhysBone\", \"ModularAvatarMergeArmature\"), its full name, or the Add Component menu label (e.g. \"AAO Merge PhysBone\"). " +
+      "Returns the new component's index; then set its properties with set_property (lists with op insert).",
+    inputSchema: {
+      type: "object",
+      properties: { ...goPathProp, ...scenePathProp, type: { type: "string" } },
+      required: ["path", "type"],
+    },
+    run: async ({ path, scenePath, type }) => {
+      const { node, scenePath: sp } = await resolve(path, scenePath);
+      let cat = await api("GET", "/api/component-types").catch(() => null);
+      if (!cat?.types) {
+        await runJob({ name: "component-types" });
+        cat = await api("GET", "/api/component-types");
+      }
+      const q = String(type).trim().toLowerCase();
+      const hits = (cat.types ?? []).filter((t) =>
+        [t.id, t.fullName, t.name, t.label, t.menuPath].some((x) => typeof x === "string" && x.toLowerCase() === q),
+      );
+      if (hits.length === 0) {
+        const near = (cat.types ?? []).filter((t) => [t.fullName, t.label].some((x) => typeof x === "string" && x.toLowerCase().includes(q))).slice(0, 15);
+        throw new Error(`no component type "${type}". Similar: ${near.map((t) => `${t.fullName} (${t.label})`).join(", ") || "none"}`);
+      }
+      if (hits.length > 1) throw new Error(`"${type}" matches several types: ${hits.map((t) => t.id).join(" | ")}. Pass the full name.`);
+      const t = hits[0];
+      const before = await loadInspector(node, sp);
+      await runJob({
+        name: "structural-edit",
+        op: "add-component",
+        targetId: node.id,
+        typeId: t.id,
+        scriptGuid: t.scriptGuid || undefined,
+        scenePath: sp,
+        label: `${LABEL_PREFIX}${before.name} に ${t.label || t.name} を付ける`,
+      });
+      const after = await loadInspector(node, sp);
+      const index = (after.components ?? []).findIndex((c, i) => c.typeId === t.id && !(before.components ?? [])[i]?.typeId?.startsWith(t.fullName));
+      const idx = index >= 0 ? index : (after.components ?? []).map((c) => c.typeId).lastIndexOf(t.id);
+      const comp = after.components?.[idx];
+      return {
+        added: t.label || t.name,
+        componentIndex: idx,
+        properties: (comp?.properties ?? []).filter((p) => (p.depth ?? 0) === 0).map((p) => ({ path: p.path, name: p.name, type: p.type, value: p.value, isArray: p.isArray || undefined, refKind: p.refKind || undefined })),
+        saved: true,
+      };
+    },
+  },
+  {
+    // 画面の Hierarchy の右クリック・ドラッグと同じ仕事（structural-edit の gameobject-op）
+    name: "edit_gameobjects",
+    description:
+      "Structural changes in the scene, saved and undoable from history: " +
+      "create_empty (a new empty GameObject under parentPath, named name), duplicate (paths), " +
+      "move (paths under parentPath, or before/after siblingPath — this is also how to reorder or reparent), " +
+      "unpack (unpack the prefab instance at paths[0] one level) / unpack_completely. " +
+      "Rename with set_property (m_Name), delete with delete_gameobject, place a prefab with add_prefab.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["create_empty", "duplicate", "move", "unpack", "unpack_completely"] },
+        paths: { type: "array", items: { type: "string" }, description: "GameObjects to duplicate / move / unpack." },
+        parentPath: { type: "string", description: "Parent for create_empty / move. Omit for the scene root." },
+        siblingPath: { type: "string", description: "move: put the GameObjects next to this one (same parent)." },
+        place: { type: "string", enum: ["before", "after"], description: "move with siblingPath: before or after it (default after)." },
+        name: { type: "string", description: "create_empty: the new GameObject's name." },
+        ...scenePathProp,
+      },
+      required: ["action"],
+    },
+    run: async ({ action, paths, parentPath, siblingPath, place, name, scenePath }) => {
+      let sp = await currentScenePath(scenePath);
+      const ids = [];
+      for (const p of paths ?? []) {
+        const r = await resolve(p, sp);
+        ids.push(r.node.id);
+        sp = r.scenePath;
+      }
+      const parentId = parentPath ? (await resolve(parentPath, sp)).node.id : "";
+      const sibling = siblingPath ? (await resolve(siblingPath, sp)).node.id : undefined;
+      if (action !== "create_empty" && ids.length === 0) throw new Error(`${action} needs paths`);
+      const map = { create_empty: "create-empty", duplicate: "duplicate", move: "move", unpack: "unpack", unpack_completely: "unpack-completely" };
+      const labels = {
+        create_empty: `空の GameObject「${name || "GameObject"}」を作る`,
+        duplicate: `${(paths ?? []).join("・")} を複製する`,
+        move: `${(paths ?? []).join("・")} を動かす`,
+        unpack: `${(paths ?? [])[0]} のプレハブを展開する`,
+        unpack_completely: `${(paths ?? [])[0]} のプレハブを完全に展開する`,
+      };
+      await runJob({
+        name: "structural-edit",
+        op: "gameobject-op",
+        action: map[action],
+        targetIds: ids.length ? ids : undefined,
+        parentId,
+        ...(action === "move" && sibling ? { siblingOf: sibling, place: place ?? "after" } : {}),
+        ...(action === "create_empty" && name ? { newName: name } : {}),
+        ...(action === "duplicate" ? { parentMode: "same" } : {}),
+        scenePath: sp,
+        label: `${LABEL_PREFIX}${labels[action]}`,
+      });
+      const res = await api("GET", "/api/structural-edit/result").catch(() => null);
+      if (res && res.ok === false) throw new Error(res.error || res.reason || `${action} failed`);
+      return { done: action, saved: true, note: "Call get_hierarchy to see the new paths." };
+    },
+  },
+  {
+    // Animator パネルと同じ読み方（/api/animation/controller）。大きいので、ステートと遷移を短くまとめる
+    name: "read_animator",
+    description:
+      "Read an Animator Controller (.controller), e.g. the avatar's FX layer: parameters, layers, and per layer the states " +
+      "(id, name, motion clip, write defaults, behaviours) and transitions (to, conditions, exit time). " +
+      "Use layer to read only one layer (by name or index). Ids are what edit_animator takes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        controllerPath: { type: "string", description: "Asset path of the .controller." },
+        layer: { type: "string", description: "Layer name or index to read in detail. Omit to list layers only with their state names." },
+      },
+      required: ["controllerPath"],
+    },
+    run: async ({ controllerPath, layer }) => {
+      const d = await api("GET", `/api/animation/controller?assetPath=${encodeURIComponent(controllerPath)}`);
+      if (d.ok === false) throw new Error(d.error || "could not read the controller");
+      const states = (m) =>
+        (m.states ?? []).map((st) => ({
+          id: st.id,
+          name: st.name,
+          motion: st.motionPath || st.motion || undefined,
+          writeDefaults: st.writeDefaults,
+          default: st.isDefault || undefined,
+          behaviours: st.behaviours?.length ? st.behaviours : undefined,
+          behaviourDetails: st.behaviourDetails?.length ? st.behaviourDetails : undefined,
+          transitions: (st.transitions ?? []).map((tr, index) => ({
+            index,
+            to: tr.toKind === "exit" ? "Exit" : (tr.toName ?? tr.toId),
+            toId: tr.toId,
+            conditions: tr.conditions,
+            hasExitTime: tr.hasExitTime,
+            exitTime: tr.exitTime,
+            duration: tr.duration,
+          })),
+        }));
+      const layers = (d.layers ?? []).map((l, i) => ({ index: i, l }));
+      const pick = layer === undefined ? null : layers.find((x) => String(x.index) === String(layer) || x.l.name === layer);
+      if (layer !== undefined && !pick) throw new Error(`no layer "${layer}". Layers: ${layers.map((x) => `${x.index}:${x.l.name}`).join(", ")}`);
+      return {
+        controller: d.controllerPath,
+        parameters: (d.parameters ?? []).map((p) => `${p.name}:${p.type}=${p.type === "Float" ? p.defaultFloat : p.type === "Int" ? p.defaultInt : p.defaultBool}`),
+        layers: pick
+          ? [{
+              index: pick.index,
+              name: pick.l.name,
+              defaultWeight: pick.l.defaultWeight,
+              blendingMode: pick.l.blendingMode,
+              avatarMask: pick.l.avatarMaskPath || undefined,
+              machines: (pick.l.machines ?? []).map((m) => ({
+                id: m.id,
+                name: m.name,
+                defaultStateId: m.defaultStateId,
+                anyStateTransitions: (m.anyTransitions ?? []).map((tr, index) => ({ index, to: tr.toName ?? tr.toId, toId: tr.toId, conditions: tr.conditions, hasExitTime: tr.hasExitTime, exitTime: tr.exitTime, duration: tr.duration })),
+                entryTransitions: (m.entryTransitions ?? []).map((tr) => ({ to: tr.toName ?? tr.toId, conditions: tr.conditions })),
+                states: states(m),
+              })),
+            }]
+          : layers.map((x) => ({
+              index: x.index,
+              name: x.l.name,
+              rootMachineId: x.l.rootMachineId,
+              states: (x.l.machines ?? []).flatMap((m) => (m.states ?? []).map((st) => st.name)),
+            })),
+        behaviourTypes: d.behaviourTypes,
+      };
+    },
+  },
+  {
+    // Animator パネルと同じ仕事（animator-edit。UnibridgeAnimatorEdit.cs）
+    // ★Unity 側の set-transition・set-layer は全部の欄を書き換える。Claude が一部だけ送ると、送らなかった
+    //   条件や Avatar Mask が消えるので、今の値を読んで埋めてから送る
+    name: "edit_animator",
+    description:
+      "Change an Animator Controller and save it (undoable from history). ops run in order; ids come from read_animator (read it again after Unity restarts). Ops:\n" +
+      "- add-param {paramName, paramType: Float|Int|Bool|Trigger} / remove-param {paramName} / set-param-default {paramName, value (number; 1/0 for Bool)}\n" +
+      "- add-layer {name} / remove-layer {index} / rename-layer {index, name} / move-layer {index, toIndex} / " +
+      "set-layer {index, weight?, blendingMode?: Override|Additive, avatarMask?: asset path or \"\" to clear, ikPass?} (unspecified fields keep their value)\n" +
+      "- add-state {machineId, name, x, y} / delete-state {stateId} / rename-state {stateId, name} / set-motion {stateId, motionPath (\"\" clears)} / set-speed {stateId, value} / " +
+      "set-write-defaults {stateId, flag} / set-default-state {machineId, stateId} / move-state {stateId, x, y}\n" +
+      "- add-transition {fromKind: state|any|entry, fromId (state id, or machine id for any/entry), toKind: state|exit, toId} (made with Exit Time 0.75 and 0.25 s; then set it with set-transition, it is the last of that state's transitions) / " +
+      "delete-transition {fromKind, fromId, index} / set-transition {fromKind, fromId, index, hasExitTime?, exitTime?, duration?, conditions?: [{parameter, mode: If|IfNot|Greater|Less|Equals|NotEqual, threshold}]} (unspecified fields keep their value; conditions replaces the whole list)\n" +
+      "- add-behaviour {stateId, typeName} (e.g. VRCAvatarParameterDriver) / remove-behaviour {stateId, index} / set-behaviour {stateId, index, path, propType, editValue} (fields as read_animator's behaviourDetails show)\n" +
+      "- blend trees: add-blendtree-state {machineId, name, x, y, paramType?: Simple1D|SimpleDirectional2D|FreeformDirectional2D|FreeformCartesian2D|Direct, paramName?} / set-blendtree {treeId, paramType?, paramName?, paramName2?} / " +
+      "add-blend-child {treeId, motionPath, value (1D threshold) or x,y} / remove-blend-child {treeId, index} / set-blend-child {treeId, index, motionPath, value, x, y, timeScale, paramName} (send every field)\n" +
+      "Check the result with read_animator. For VRChat menus and toggles, prefer Modular Avatar components (Object Toggle, Menu Item) when the project uses them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        controllerPath: { type: "string" },
+        ops: { type: "array", items: { type: "object" } },
+      },
+      required: ["controllerPath", "ops"],
+    },
+    run: async ({ controllerPath, ops }) => {
+      if (!Array.isArray(ops) || !ops.length) throw new Error("ops is empty");
+      for (const o of ops) if (!o || typeof o.op !== "string") throw new Error("each op needs an op name");
+      let current = null;
+      const read = async () => {
+        current ??= await api("GET", `/api/animation/controller?assetPath=${encodeURIComponent(controllerPath)}`);
+        return current;
+      };
+      const findMachine = (d, id) => (d.layers ?? []).flatMap((l) => l.machines ?? []).find((m) => m.id === String(id));
+      const findState = (d, id) => (d.layers ?? []).flatMap((l) => l.machines ?? []).flatMap((m) => m.states ?? []).find((st) => st.id === String(id));
+      const out = [];
+      for (const raw of ops) {
+        const o = { ...raw };
+        if (o.op === "set-layer") {
+          const d = await read();
+          const l = d.layers?.[o.index];
+          if (!l) throw new Error(`no layer at index ${o.index}`);
+          out.push({
+            op: "set-layer",
+            index: o.index,
+            value: o.weight ?? o.value ?? l.defaultWeight,
+            paramType: o.blendingMode ?? o.paramType ?? l.blendingMode,
+            motionPath: o.avatarMask ?? o.motionPath ?? l.avatarMaskPath ?? "",
+            flag: o.ikPass ?? o.flag ?? l.ikPass ?? false,
+          });
+          continue;
+        }
+        if (o.op === "set-transition") {
+          const d = await read();
+          const list = o.fromKind === "any" ? findMachine(d, o.fromId)?.anyTransitions : findState(d, o.fromId)?.transitions;
+          const t = list?.[o.index];
+          if (!t) throw new Error(`no transition ${o.index} from ${o.fromKind} ${o.fromId} (read_animator again)`);
+          out.push({
+            op: "set-transition",
+            fromKind: o.fromKind,
+            fromId: String(o.fromId),
+            index: o.index,
+            hasExitTime: o.hasExitTime ?? t.hasExitTime,
+            exitTime: o.exitTime ?? t.exitTime,
+            duration: o.duration ?? t.duration,
+            conditions: o.conditions ?? t.conditions ?? [],
+          });
+          continue;
+        }
+        if (o.op === "set-param-default" && typeof o.flag === "boolean" && o.value === undefined) o.value = o.flag ? 1 : 0;
+        for (const k of ["machineId", "stateId", "fromId", "toId", "treeId"]) if (o[k] !== undefined) o[k] = String(o[k]);
+        out.push(o);
+        // 書き換えたら、次に埋めるときは読み直す（id は変わらないが、遷移の数などが変わる）
+        current = null;
+      }
+      const name = controllerPath.split("/").pop();
+      await runJob({
+        name: "animator-edit",
+        controllerPath,
+        ops: out,
+        label: `${LABEL_PREFIX}${name} の ${out.length > 1 ? `${out[0].op} ほか ${out.length - 1} 件` : out[0].op}`,
+      });
+      return { saved: true, ops: out.length, note: "Read it again with read_animator to check." };
     },
   },
   {

@@ -3563,6 +3563,11 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (string.IsNullOrEmpty(value))
             throw new Exception($"参照 {prop.propertyPath} に空の値が指定されました");
 
+        // ★アセットのパス（"Assets/…/x.mat"。サブアセットは "Assets/…/x.fbx#名前"）でも受け取る。
+        //   Claude が GUID を .meta から手で探していた（2026-11-14）
+        if (value.StartsWith("Assets/", StringComparison.Ordinal) || value.StartsWith("Packages/", StringComparison.Ordinal))
+            return ResolveAssetRefByPath(value, prop);
+
         int sep = value.LastIndexOf(':');
         if (sep <= 0)
             throw new Exception($"参照の指定が「GUID:localFileId」の形式ではありません: \"{value}\"");
@@ -3591,6 +3596,36 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
 
         throw new Exception($"アセット {path} の中に localFileId {localId} のオブジェクトが見つかりません");
+    }
+
+    /// <summary>
+    /// アセットのパスから、プロパティが受け取れる型のオブジェクトを引く（メイン→サブアセットの順）。
+    /// プレハブの GameObject しか無く、欲しいのがコンポーネントなら、その GameObject から引く
+    /// </summary>
+    private static UnityEngine.Object ResolveAssetRefByPath(string value, SerializedProperty prop)
+    {
+        string path = value;
+        string subName = null;
+        int hash = value.IndexOf('#');
+        if (hash > 0)
+        {
+            path = value.Substring(0, hash);
+            subName = value.Substring(hash + 1);
+        }
+        if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path)) || AssetDatabase.LoadMainAssetAtPath(path) == null)
+            throw new Exception($"アセットが見つかりません: {path}");
+        Type want = ResolveObjectReferenceType(prop) ?? typeof(UnityEngine.Object);
+        foreach (UnityEngine.Object obj in EnumerateAssetsAtPath(path))
+        {
+            if (subName != null && obj.name != subName) continue;
+            if (want.IsInstanceOfType(obj)) return obj;
+            if (obj is GameObject go && typeof(Component).IsAssignableFrom(want))
+            {
+                Component c = go.GetComponent(want);
+                if (c != null) return c;
+            }
+        }
+        throw new Exception($"{path}{(subName != null ? "#" + subName : "")} に {want.Name} がありません");
     }
 
     /// <summary>アセットのメインオブジェクトとサブアセットを順に返す</summary>

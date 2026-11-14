@@ -67,7 +67,7 @@ const HIDDEN_TOOLS = new Set(["ToolSearch", "TodoWrite"]);
 
 /** 操作履歴に載る書き換えの道具（使った返答には「この返答の変更を戻す」を出す） */
 const EDIT_TOOLS = new Set(
-  ["set_property", "set_values", "add_prefab", "delete_gameobject", "remove_component", "save_scene", "run_menu_item"].map(
+  ["set_property", "set_values", "add_prefab", "delete_gameobject", "remove_component", "save_scene", "run_menu_item", "add_component", "edit_gameobjects", "edit_animator"].map(
     (n) => `mcp__unibridge__${n}`,
   ),
 );

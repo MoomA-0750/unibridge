@@ -51,6 +51,10 @@ export function toolKey(name: string): MessageKey | null {
     case "upload_avatar":
     case "upload_status":
     case "check_mobile":
+    case "add_component":
+    case "edit_gameobjects":
+    case "read_animator":
+    case "edit_animator":
     case "preview_textures":
     case "unity_log":
     case "list_packages":
