@@ -15,6 +15,7 @@ import {
   activeUploadRequest,
   cancelUploadRequest,
   claimUploadRequest,
+  notePresence,
   createUploadRequest,
   getUploadRequest,
   reportUploadRequest,
@@ -439,13 +440,21 @@ uploadRouter.post("/requests", zValidator("json", uploadRequestSchema), async (c
   const project = getCurrentProject();
   if (!project) return c.json({ error: "No project is open in unibridge." }, 409);
   const busy = activeUploadRequest();
-  if (busy) return c.json({ error: "Another upload request is in progress.", request: busy }, 409);
+  // 押されないまま開いている確認は、頼み直しで置き換える（画面は次に見たときダイアログを閉じる）
+  if (busy && (busy.status === "pending" || busy.status === "confirming")) cancelUploadRequest(busy.id);
+  else if (busy) return c.json({ error: "Another upload request is in progress.", request: busy }, 409);
   const data = c.req.valid("json");
   const r = createUploadRequest({ ...data, buildTargets: [...new Set(data.buildTargets)], projectId: project.id });
   return c.json(r, 201);
 });
 
-uploadRouter.get("/requests/active", (c) => c.json({ request: activeUploadRequest() }));
+uploadRouter.get("/requests/active", (c) => {
+  // 画面は見に来るたびに名乗る（どの画面に確認を出すかを決める。upload-requests.ts）
+  const client = c.req.query("client");
+  const lastInputAt = Number(c.req.query("lastInputAt"));
+  if (client && Number.isFinite(lastInputAt)) notePresence(client.slice(0, 100), lastInputAt, c.req.query("label")?.slice(0, 60));
+  return c.json({ request: activeUploadRequest() });
+});
 
 uploadRouter.get("/requests/:id", (c) => {
   const r = getUploadRequest(c.req.param("id"));
@@ -455,8 +464,9 @@ uploadRouter.get("/requests/:id", (c) => {
 
 const clientSchema = z.object({ client: z.string().min(1).max(100) });
 
-uploadRouter.post("/requests/:id/claim", zValidator("json", clientSchema), (c) => {
-  const r = claimUploadRequest(c.req.param("id"), c.req.valid("json").client);
+uploadRouter.post("/requests/:id/claim", zValidator("json", clientSchema.extend({ label: z.string().max(60).optional() })), (c) => {
+  const { client, label } = c.req.valid("json");
+  const r = claimUploadRequest(c.req.param("id"), client, label);
   if (!r) return c.json({ error: "already taken or finished" }, 409);
   return c.json(r);
 });

@@ -3312,6 +3312,16 @@
   min-width: 0;
 }
 
+/* 道具を使う前に Claude が書いた一言（何をしているか） */
+.assistantToolNote {
+  margin: 0;
+  list-style: none;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .assistantToolToggle {
   display: flex;
   align-items: center;
@@ -3849,6 +3859,35 @@
   font-size: 12px;
   color: var(--muted);
   line-height: 1.4;
+}
+
+/* 返答の絵の下の構図のボタン（目元・顔・上半身・全身） */
+.mdFraming {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.mdFramingButton {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mdFramingButton[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.mdFramingButton:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .assistantTools {

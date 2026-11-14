@@ -111,7 +111,7 @@ function imagesDir(): string {
 }
 
 /** 控えておく枚数。古いものから消す（会話を読み返すときに出ればよいので、多くは要らない） */
-const MAX_IMAGES = 1000;
+const MAX_IMAGES = 2000;
 
 function pruneImages(): void {
   try {
@@ -135,9 +135,111 @@ assistantRouter.post("/images", async (c) => {
   fs.mkdirSync(imagesDir(), { recursive: true });
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   fs.writeFileSync(path.join(imagesDir(), `${id}.${ext}`), buf);
+  // 撮り方の控え（scene_screenshot が付ける）。画面が「目元・顔・上半身・全身」で撮り直すのに使う
+  const shot = parseShot(c.req.header("X-Unibridge-Shot"));
+  if (shot) writeShot(id, { ...shot, projectId: c.req.header("X-Unibridge-Project") ?? undefined });
   pruneImages();
   return c.json({ id }, 201);
 });
+
+// --- 撮り直し（返答の絵の下の「目元・顔・上半身・全身」） -------------------------------------
+//
+// ★目元を直した写真を見せたあと、顔全体や体全体も見たいことがあった（2026-11-14）。Claude に頼み直さず、
+//   絵の下のボタンで同じ物を別の構図で撮り直す。撮るのは今のシーン（そのあと変えていれば変えた後）
+
+const FRAMINGS = ["eyes", "face", "upper", "body"] as const;
+type Framing = (typeof FRAMINGS)[number];
+
+type Shot = {
+  kind: "scene";
+  scenePath?: string;
+  focusId?: string;
+  framing?: Framing;
+  width?: number;
+  height?: number;
+  projectId?: string;
+  /** 撮り直した絵（構図ごと。同じ構図を押し直したら撮り直さずに出す） */
+  variants?: Partial<Record<Framing, string>>;
+};
+
+function parseShot(raw: string | undefined): Shot | null {
+  if (!raw || raw.length > 4000) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<Shot>;
+    if (v.kind !== "scene") return null;
+    return {
+      kind: "scene",
+      scenePath: typeof v.scenePath === "string" ? v.scenePath : undefined,
+      focusId: typeof v.focusId === "string" ? v.focusId : undefined,
+      framing: FRAMINGS.includes(v.framing as Framing) ? v.framing : undefined,
+      width: typeof v.width === "number" ? v.width : undefined,
+      height: typeof v.height === "number" ? v.height : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function shotPath(id: string): string {
+  return path.join(imagesDir(), `${id}.json`);
+}
+
+function readShot(id: string): Shot | null {
+  try {
+    return JSON.parse(fs.readFileSync(shotPath(id), "utf8")) as Shot;
+  } catch {
+    return null;
+  }
+}
+
+function writeShot(id: string, shot: Shot): void {
+  try {
+    fs.writeFileSync(shotPath(id), JSON.stringify(shot));
+  } catch {
+    // 控えられなくても絵は出る（撮り直しのボタンが出ないだけ）
+  }
+}
+
+assistantRouter.get("/images/:id/shot", (c) => {
+  const id = c.req.param("id");
+  if (!/^[a-z0-9]+$/.test(id)) return c.json({ error: "bad id" }, 400);
+  const shot = readShot(id);
+  if (!shot) return c.json({ error: "no shot" }, 404);
+  return c.json({ framing: shot.framing ?? null, framings: FRAMINGS });
+});
+
+assistantRouter.post(
+  "/images/:id/reframe",
+  zValidator("json", z.object({ framing: z.enum(FRAMINGS) })),
+  async (c) => {
+    const id = c.req.param("id");
+    if (!/^[a-z0-9]+$/.test(id)) return c.json({ error: "bad id" }, 400);
+    const shot = readShot(id);
+    if (!shot) return c.json({ error: "This picture cannot be retaken" }, 404);
+    const { framing } = c.req.valid("json");
+    const known = shot.variants?.[framing];
+    if (known && fs.existsSync(path.join(imagesDir(), `${known}.jpg`))) return c.json({ id: known });
+    const q = new URLSearchParams({
+      width: String(shot.width ?? 960),
+      height: String(shot.height ?? 540),
+      quality: "85",
+      framing,
+      ...(shot.scenePath ? { scenePath: shot.scenePath } : {}),
+      ...(shot.focusId ? { focusId: shot.focusId } : {}),
+    });
+    const res = await fetch(`http://127.0.0.1:${config.port}/api/preview/frame?${q}`, {
+      headers: shot.projectId ? { "X-Unibridge-Project": shot.projectId } : {},
+    });
+    if (!res.ok) return c.json({ error: (await res.text()).slice(0, 500) }, 502);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const next = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    fs.writeFileSync(path.join(imagesDir(), `${next}.jpg`), buf);
+    writeShot(next, { ...shot, framing, variants: undefined });
+    writeShot(id, { ...shot, variants: { ...shot.variants, [framing]: next } });
+    pruneImages();
+    return c.json({ id: next });
+  },
+);
 
 // 画面から: 返答に埋め込まれた絵
 assistantRouter.get("/images/:id", (c) => {

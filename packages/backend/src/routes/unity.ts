@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
 import {
@@ -220,4 +221,68 @@ unityRouter.get("/gui-writes", async (c) => {
   const gui = getWantedMode() === "gui";
   const project = getCurrentProject();
   return c.json(await guiWriteReport(gui, project?.path ?? null));
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/unity/logs                         … 読める Unity のログの一覧（新しい順）
+// GET /api/unity/log?name=..&tail=200&grep=.. … 1つのログの末尾（grep は正規表現、大小を区別しない）
+//
+// ★Claude が Unity の起動の失敗・アップロードの失敗を調べるのに、Bash で
+//   %LOCALAPPDATA%\Temp\unibridge\… の置き場を探し回っていた（2026-11-14、tofu）。置き場を知らなくても
+//   読めるようにする。読めるのは今のプロジェクトの Unity の結果の置き場と、その upload の中の .log だけ
+// ---------------------------------------------------------------------------
+
+function unityLogFiles(): { name: string; file: string; size: number; modifiedAt: string }[] {
+  const out: { name: string; file: string; size: number; modifiedAt: string }[] = [];
+  for (const [prefix, dir] of [["", config.screenshotDir], ["upload/", path.join(config.screenshotDir, "upload")]] as const) {
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      if (!n.endsWith(".log")) continue;
+      try {
+        const st = fs.statSync(path.join(dir, n));
+        if (st.isFile()) out.push({ name: prefix + n, file: path.join(dir, n), size: st.size, modifiedAt: st.mtime.toISOString() });
+      } catch {
+        // 消えた
+      }
+    }
+  }
+  return out.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+}
+
+unityRouter.get("/logs", (c) => c.json({ logs: unityLogFiles().map(({ file: _f, ...x }) => x) }));
+
+unityRouter.get("/log", (c) => {
+  const name = c.req.query("name") ?? "unity-daemon.log";
+  const hit = unityLogFiles().find((x) => x.name === name);
+  if (!hit) return c.json({ error: `no such log: ${name}`, logs: unityLogFiles().map((x) => x.name) }, 404);
+  const tail = Math.min(1000, Math.max(1, Number(c.req.query("tail")) || 200));
+  // 大きなログ（数 GB になることがある）は最後の 16MB だけを読む
+  const READ = 16 * 1024 * 1024;
+  const fd = fs.openSync(hit.file, "r");
+  let text: string;
+  try {
+    const len = Math.min(hit.size, READ);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, hit.size - len);
+    text = buf.toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+  let lines = text.split(/\r?\n/);
+  const grep = c.req.query("grep");
+  if (grep) {
+    let re: RegExp;
+    try {
+      re = new RegExp(grep, "i");
+    } catch {
+      return c.json({ error: "grep is not a valid regular expression" }, 400);
+    }
+    lines = lines.filter((l) => re.test(l));
+  }
+  return c.json({ name, size: hit.size, modifiedAt: hit.modifiedAt, lines: lines.slice(-tail).map((l) => l.slice(0, 1000)) });
 });

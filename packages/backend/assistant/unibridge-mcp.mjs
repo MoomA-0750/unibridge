@@ -35,12 +35,13 @@ const LABEL_PREFIX = "Claude: ";
  * 撮った絵を unibridge に控え、返答に埋め込むための書き方を返す（Claude パネルの中だけ。
  * 外の Claude Code では本人の画面に出せないので何もしない）
  */
-async function keepImage(base64, mimeType = "image/jpeg") {
+async function keepImage(base64, mimeType = "image/jpeg", shot = null) {
   if (process.env.UNIBRIDGE_PERMISSION_UI !== "1") return null;
   try {
     const res = await fetch(`${BASE}/api/assistant/images`, {
       method: "POST",
-      headers: { ...projectHeaders, "Content-Type": mimeType },
+      // shot: 撮り方の控え（画面が絵の下のボタンで、別の構図で撮り直すのに使う）
+      headers: { ...projectHeaders, "Content-Type": mimeType, ...(shot ? { "X-Unibridge-Shot": JSON.stringify(shot) } : {}) },
       body: Buffer.from(base64, "base64"),
     });
     if (!res.ok) return null;
@@ -49,6 +50,49 @@ async function keepImage(base64, mimeType = "image/jpeg") {
   } catch {
     return null;
   }
+}
+
+/**
+ * アップロードの依頼を、終わるか「本人の確認待ち」がしばらく続くまで見守る。確認待ちなら、
+ * どの画面に出ているか（shownOn）を返し、依頼は開いたままにする（押せばそのまま上がる）
+ */
+async function followUploadRequest(id) {
+  const CONFIRM_WAIT_MS = 3 * 60_000;
+  const deadline = Date.now() + 45 * 60_000;
+  let confirmingSince = 0;
+  let r = await api("GET", `/api/upload/requests/${encodeURIComponent(id)}`);
+  for (;;) {
+    if (["succeeded", "failed", "cancelled", "expired"].includes(r.status)) break;
+    if (r.status === "confirming") {
+      confirmingSince ||= Date.now();
+      if (Date.now() - confirmingSince > CONFIRM_WAIT_MS) {
+        return {
+          status: "waiting_for_user",
+          requestId: id,
+          shownOn: r.claimedLabel ?? "a unibridge page",
+          message:
+            `The upload confirmation is open on ${r.claimedLabel ?? "a unibridge page"} and the user has not pressed Upload yet. ` +
+            "Tell the user where the confirmation is shown and end your reply. If they ask you to continue, call upload_status with this requestId.",
+        };
+      }
+    } else confirmingSince = 0;
+    if (Date.now() > deadline) {
+      return {
+        status: "still_uploading",
+        requestId: id,
+        message: "The upload is still running. The user can follow it in the Upload panel, or call upload_status later.",
+      };
+    }
+    await new Promise((res) => setTimeout(res, 2000));
+    r = await api("GET", `/api/upload/requests/${encodeURIComponent(id)}`).catch(() => r);
+  }
+  const label = { Win64: "pc", Android: "quest", iOS: "ios" };
+  return {
+    status: r.status,
+    message: r.message,
+    ...(r.claimedLabel ? { shownOn: r.claimedLabel } : {}),
+    results: (r.results ?? []).map((x) => ({ ...x, platform: label[x.buildTarget] ?? x.buildTarget, buildTarget: undefined })),
+  };
 }
 
 /** 返答に貼る商品カードの塊（画面が名前・値段・絵を引いて並べる） */
@@ -643,7 +687,8 @@ const tools = [
       "Overwriting an avatar that is public on VRChat is refused (the user uploads it from the Upload panel). " +
       "The avatar's Blueprint ID decides new vs overwrite. Each platform is built in its own Unity run, so the project's " +
       "current build target does not need to be switched first. Save the scene before calling. A new avatar needs a name. " +
-      "Takes a few minutes per platform, plus the time the user takes to confirm.",
+      "Takes a few minutes per platform. If the user has not pressed Upload after a few minutes, returns waiting_for_user " +
+      "with where the confirmation is shown (the request stays open; continue with upload_status).",
     inputSchema: {
       type: "object",
       properties: {
@@ -688,31 +733,23 @@ const tools = [
       if (keepThumbnail) info.keepThumbnail = true;
       const req = await api("POST", "/api/upload/requests", { scenePath: sp, targetId, buildTargets, info });
 
-      // 終わるまで待つ（確認を押すまでの時間も含む）。待ちきれなければ、続きは画面で見てもらう
-      const deadline = Date.now() + 45 * 60_000;
-      let r = req;
-      for (;;) {
-        await new Promise((res) => setTimeout(res, 2000));
-        r = await api("GET", `/api/upload/requests/${encodeURIComponent(req.id)}`).catch(() => r);
-        if (["succeeded", "failed", "cancelled", "expired"].includes(r.status)) break;
-        if (Date.now() > deadline) {
-          if (r.status !== "executing") await api("POST", `/api/upload/requests/${encodeURIComponent(req.id)}/cancel`).catch(() => {});
-          return {
-            status: r.status === "executing" ? "still_uploading" : "timed_out",
-            message:
-              r.status === "executing"
-                ? "The upload is still running. The user can follow it in the Upload panel."
-                : "The user did not confirm the upload in time. The confirmation was closed.",
-          };
-        }
-      }
-      const label = { Win64: "pc", Android: "quest", iOS: "ios" };
-      return {
-        status: r.status,
-        message: r.message,
-        results: (r.results ?? []).map((x) => ({ ...x, platform: label[x.buildTarget] ?? x.buildTarget, buildTarget: undefined })),
-      };
+      return await followUploadRequest(req.id);
     },
+  },
+  {
+    // ★確認を押すまで道具が待ち続けると、その間 Claude は何も言えず、利用者には返答が来ないように見えた
+    //   （2026-11-14。確認は本人の見ていない画面に出ていて、30分無言のまま打ち切り）。確認が出たら
+    //   しばらくで一度返し、どの画面に出ているかを伝えさせる。続きはこの道具で待つ
+    name: "upload_status",
+    description:
+      "Check (and wait for) an upload started by upload_avatar that returned waiting_for_user. " +
+      "Waits up to a few minutes for the user to press Upload and for the upload to finish, then returns the same result as upload_avatar.",
+    inputSchema: {
+      type: "object",
+      properties: { requestId: { type: "string", description: "requestId returned by upload_avatar." } },
+      required: ["requestId"],
+    },
+    run: async ({ requestId }) => followUploadRequest(requestId),
   },
   {
     name: "list_history",
@@ -729,13 +766,20 @@ const tools = [
     name: "scene_screenshot",
     description:
       "Take a picture of the scene (same renderer as the unibridge Scene view) to check the result of a change. " +
-      "Frames the whole scene, or the GameObject at `focus`. yaw/pitch (degrees) turn the camera around it; " +
-      "zoom > 1 moves closer. Returns the image and the camera pose used (pass `pose` back to reuse it exactly).",
+      "Frames the whole scene, or the GameObject at `focus`. `framing` shoots the avatar from the front as eyes / face / " +
+      "upper (body) / body (whole avatar); use it for faces and outfits. yaw/pitch (degrees) turn the camera around it; " +
+      "zoom > 1 moves closer. Returns the image and the camera pose used (pass `pose` back to reuse it exactly). " +
+      "The picture shown to the user gets buttons to retake it as eyes / face / upper / body.",
     inputSchema: {
       type: "object",
       properties: {
         ...scenePathProp,
         focus: { ...goPathProp.path, description: "GameObject path to frame (as listed by get_hierarchy). Omit for the whole scene." },
+        framing: {
+          type: "string",
+          enum: ["eyes", "face", "upper", "body"],
+          description: "Shoot the avatar (the one containing `focus`, or the only one in the scene) from the front: eyes, face, upper body, or the whole body.",
+        },
         yaw: { type: "number", description: "Horizontal angle in degrees around the target (same as dragging the Scene view sideways)." },
         pitch: { type: "number", description: "Vertical angle in degrees (positive = looking down)." },
         zoom: { type: "number", description: "Distance multiplier: 2 = twice as close, 0.5 = twice as far." },
@@ -747,7 +791,7 @@ const tools = [
         height: { type: "number", description: "Image height in pixels (default 540, max 1080)." },
       },
     },
-    run: async ({ scenePath, focus, yaw, pitch, zoom, pose, width = 960, height = 540 }) => {
+    run: async ({ scenePath, focus, framing, yaw, pitch, zoom, pose, width = 960, height = 540 }) => {
       const sp = await currentScenePath(scenePath);
       const size = {
         width: String(Math.round(Math.min(1920, Math.max(64, width)))),
@@ -781,7 +825,7 @@ const tools = [
         used = pose;
         shot = await frame(poseParams(pose));
       } else {
-        shot = await frame(focused ? { focusId: focused.id } : {});
+        shot = await frame({ ...(focused ? { focusId: focused.id } : {}), ...(framing ? { framing } : {}) });
         focusResult = shot.focus;
         used = shot.pose ? JSON.parse(shot.pose) : null;
         if (used && (yaw !== undefined || pitch !== undefined || zoom !== undefined)) {
@@ -795,7 +839,15 @@ const tools = [
         }
       }
       const notes = { scenePath: sp, pose: used, ...(shot.lighting ? { lighting: shot.lighting } : {}) };
-      const embed = await keepImage(shot.data);
+      // 撮り方を控える（視点をそのまま渡した・角度を変えた絵も、構図のボタンでは正面から撮り直す）
+      const embed = await keepImage(shot.data, "image/jpeg", {
+        kind: "scene",
+        scenePath: sp,
+        ...(focused ? { focusId: focused.id } : {}),
+        ...(framing ? { framing } : {}),
+        width: Number(size.width),
+        height: Number(size.height),
+      });
       if (embed) notes.showToUser = `![short caption](${embed})`;
       if (focused?.ambiguous) notes.warning = `several GameObjects at "${focus}"; framed the first one`;
       // 寄せられなかった（描く物が無い骨など）ときは Unity がシーン全体に落とすので、そのことを伝える
@@ -953,6 +1005,71 @@ const tools = [
       }
       content.push({ type: "text", text: JSON.stringify({ avatar: res.avatar, pose: res.pose, items: summary }) });
       return { __content: content };
+    },
+  },
+
+  {
+    // ★テクスチャを置き換えるとき、候補を利用者が見て選べなかった（2026-11-14）。Unity に読ませて絵にする
+    //   （.psd・.tga・圧縮済みでも、Unity が使っている見た目のまま）
+    name: "preview_textures",
+    description:
+      "Render textures (or a material's main texture) as small pictures, for you and the user to look at. " +
+      "Use it when choosing a texture to swap in (show the candidates side by side and let the user pick) or to check a texture. " +
+      "Accepts any format Unity imports (.png, .psd, .tga, ...). Transparent parts are drawn over a checkerboard. " +
+      "Each item has showToUser to paste into the reply.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        paths: {
+          type: "array",
+          items: { type: "string" },
+          description: "Asset paths of textures or materials (Assets/...), up to 24.",
+        },
+        size: { type: "number", description: "Longest side in pixels (default 384, max 1024)." },
+      },
+      required: ["paths"],
+    },
+    run: async ({ paths, size = 384 }) => {
+      const res = await api("POST", "/api/preview/textures", { paths, size: Math.round(Math.min(1024, Math.max(64, size))) });
+      const content = [];
+      const summary = [];
+      for (const it of res.items) {
+        if (!it.ok) {
+          summary.push({ asset: it.asset, ok: false, error: it.error });
+          continue;
+        }
+        const embed = await keepImage(it.image);
+        const name = (it.texture ?? it.asset).split("/").pop();
+        content.push({ type: "text", text: `${it.asset}${it.texture && it.texture !== it.asset ? ` -> ${it.texture}` : ""} (${it.width}x${it.height})` });
+        content.push({ type: "image", data: it.image, mimeType: "image/jpeg" });
+        summary.push({
+          asset: it.asset, texture: it.texture, width: it.width, height: it.height, ok: true,
+          ...(embed ? { showToUser: `![${name}](${embed})` } : {}),
+        });
+      }
+      content.push({ type: "text", text: JSON.stringify({ items: summary }) });
+      return { __content: content };
+    },
+  },
+  {
+    // ★Unity の起動の失敗・アップロードの失敗を調べるのに、Bash でログの置き場を探し回っていた（2026-11-14）
+    name: "unity_log",
+    description:
+      "Read the Unity logs of the open project (the resident Unity, imports, and each upload step) without knowing where they are. " +
+      "Without name, lists the logs (newest first). With name, returns the last lines; grep (a regular expression, case-insensitive) keeps only matching lines. " +
+      "Use it when Unity fails to start, a job fails, or an upload fails.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: 'Log name from the list, e.g. "unity-daemon.log" or "upload/execute-Android.log".' },
+        tail: { type: "number", description: "How many lines from the end (default 120, max 1000)." },
+        grep: { type: "string", description: "Only lines matching this regular expression." },
+      },
+    },
+    run: async ({ name, tail = 120, grep }) => {
+      if (!name) return api("GET", "/api/unity/logs");
+      const q = new URLSearchParams({ name, tail: String(tail), ...(grep ? { grep } : {}) });
+      return api("GET", `/api/unity/log?${q}`);
     },
   },
 

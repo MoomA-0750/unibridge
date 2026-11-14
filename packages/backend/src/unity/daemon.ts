@@ -10,6 +10,7 @@ import path from "path";
 import { config } from "../config.js";
 import { wrapForHiddenDesktop } from "./windows-hidden.js";
 import { watchLinuxStartupDialogs } from "./linux-dialogs.js";
+import { watchAdbHang } from "./adb-hang.js";
 import { pushLog, reportLog, type OnLog } from "../logs/bus.js";
 import { snapshotBeforeGuiLaunch } from "./gui-writes.js";
 import { EDITOR_SCRIPTS, destPath, editorScriptWrites } from "../projects/editor-scripts.js";
@@ -1178,6 +1179,8 @@ function createDaemon() {
       isLinux && gui
         ? watchLinuxStartupDialogs(launcherPid, projectPath, (line) => (onLog ? onLog(line) : reportLog("unity", line)))
         : () => {};
+    // Windows で adb が固まっていると、Unity は起動の途中で返ってこない（adb-hang.ts）
+    const stopAdbWatch = watchAdbHang(logPath, (line) => (onLog ? onLog(line) : reportLog("unity", line)));
 
     // 待ち受けが立つまでポーリングする。
     // 冷起動は271秒かかった実績があるので既定の上限は長め。
@@ -1227,6 +1230,7 @@ function createDaemon() {
         };
         persist(state);
         stopDialogs();
+        stopAdbWatch();
         return state;
       }
 
@@ -1249,6 +1253,7 @@ function createDaemon() {
       await new Promise((r) => setTimeout(r, 500));
     }
     stopDialogs();
+    stopAdbWatch();
 
     // 起動に失敗した。レスポンスが存在しないのでUnityのログを見るしかない
     // （dev/done/phase2-unity-error-surfacing/ の仕組みがここで効く）

@@ -45,6 +45,8 @@ export type UploadRequest = {
   updatedAt: number;
   /** 受け持った画面の目印（同じ依頼を2つの画面が始めないため） */
   claimedBy?: string;
+  /** 受け持った画面の機器（「iPhone の Safari」など。道具が Claude に、確認がどこに出たかを伝える） */
+  claimedLabel?: string;
   /** 終わったときの一言（失敗の理由・取りやめ・届いた版など） */
   message?: string;
   /** プラットフォームごとの結果（成功・失敗、アバターの id・版） */
@@ -65,7 +67,9 @@ function sweep(now = Date.now()): void {
   for (const r of requests.values()) {
     if (r.status === "pending" && now - r.createdAt > UNCLAIMED_TTL_MS) {
       r.status = "expired";
-      r.message = "No unibridge page with this project was open to show the upload confirmation.";
+      r.message =
+        "No unibridge page with this project was open and recently used, so the upload confirmation could not be shown. " +
+        "Ask the user to open the project in unibridge (and tap the page once), then call upload_avatar again.";
       r.updatedAt = now;
     }
     if (isFinal(r.status) && now - r.updatedAt > FINISHED_TTL_MS) requests.delete(r.id);
@@ -97,13 +101,48 @@ export function getUploadRequest(id: string): UploadRequest | null {
   return requests.get(id) ?? null;
 }
 
+// ---------------------------------------------------------------------------
+// どの画面に出すか
+//
+// ★見えている画面ならどれでも受け持てたので、確かめのために開いたままの iPhone の Safari が受け持ち、
+//   本人の見ていない画面に確認が出て、30分だれも押さないまま打ち切られた（2026-11-14、tofu の
+//   salt-avatar）。画面は見に来るたびに「最後に触られた時刻」を名乗り、ほかに後で触られた画面が
+//   見に来ている間は受け持たない。しばらく触られていない画面（置きっぱなしの端末）は受け持たない
+// ---------------------------------------------------------------------------
+
+type Presence = { lastInputAt: number; seenAt: number; label?: string };
+const presence = new Map<string, Presence>();
+/** 見に来ているとみなす間（画面は 3 秒ごとに見に来る） */
+const PRESENCE_TTL_MS = 10_000;
+/** これより触られていない画面は受け持たない */
+export const IDLE_CLAIM_MS = 15 * 60 * 1000;
+
+export function notePresence(client: string, lastInputAt: number, label?: string, now = Date.now()): void {
+  presence.set(client, { lastInputAt, seenAt: now, label });
+  for (const [k, v] of presence) if (now - v.seenAt > PRESENCE_TTL_MS * 6) presence.delete(k);
+}
+
+/** この画面が受け持ってよいか（いちばん最近触られた画面か） */
+export function mayClaim(client: string, now = Date.now()): boolean {
+  const me = presence.get(client);
+  if (!me) return true; // 名乗らない古い画面は今まで通り
+  if (now - me.lastInputAt > IDLE_CLAIM_MS) return false;
+  for (const [k, v] of presence) {
+    if (k === client || now - v.seenAt > PRESENCE_TTL_MS) continue;
+    if (v.lastInputAt > me.lastInputAt) return false;
+  }
+  return true;
+}
+
 /** 画面が受け持つ。先に受け持った画面だけが true */
-export function claimUploadRequest(id: string, by: string): UploadRequest | null {
+export function claimUploadRequest(id: string, by: string, label?: string): UploadRequest | null {
   sweep();
   const r = requests.get(id);
   if (!r || r.status !== "pending") return null;
+  if (!mayClaim(by)) return null;
   r.status = "preparing";
   r.claimedBy = by;
+  if (label) r.claimedLabel = label;
   r.updatedAt = Date.now();
   return r;
 }

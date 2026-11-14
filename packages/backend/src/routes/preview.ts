@@ -99,6 +99,9 @@ previewRouter.get("/frame", async (c) => {
   // 付いていても効かない（frontendも寄せ直す時だけ視点を捨てて渡してくる）
   const focusId = c.req.query("focusId");
   if (focusId) args.push("-focusId", focusId);
+  // 構図の名前（目元・顔・上半身・全身）。視点を計算するときだけ効く（Claude の写真の撮り直し）
+  const framing = c.req.query("framing");
+  if (framing && /^(eyes|face|upper|body)$/.test(framing)) args.push("-framing", framing);
   // 縁取り・ギズモを描く物（カンマ区切り。ストリームと同じ）
   const selectedId = c.req.query("selectedId");
   if (selectedId) args.push("-selectedId", selectedId);
@@ -267,6 +270,58 @@ previewRouter.post("/clips", async (c) => {
     }
   }
   return c.json({ avatar: r.avatar, pose: r.pose, items, ...(sheet ? { sheet, cells: r.cells ?? [] } : {}) });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/preview/textures  { paths: string[], size?: number }
+//
+// テクスチャ（またはマテリアルのメインのテクスチャ）を絵にする（UnibridgeTexturePreview.cs）。
+// Claude の preview_textures が、置き換えの候補を利用者に見せるのに使う
+// ---------------------------------------------------------------------------
+
+const TEXTURES_LINE = /^\[UnibridgeTextures\] result (\{.*\})$/;
+const TEXTURES_ERROR = /^\[UnibridgeTextures\] error (.*)$/;
+
+previewRouter.post("/textures", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { paths?: unknown; size?: unknown } | null;
+  const paths = Array.isArray(body?.paths) ? body!.paths.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+  if (!paths.length || paths.length > 24) return c.json({ error: "paths: 1 to 24 texture or material paths" }, 400);
+  const id = `textures-${Date.now().toString(36)}-${frameSeq++}`;
+  const outPrefix = path.join(config.screenshotDir, id);
+  const listFile = `${outPrefix}.txt`;
+  fs.mkdirSync(config.screenshotDir, { recursive: true });
+  fs.writeFileSync(listFile, paths.map((x) => x.replace(/[\r\n]/g, " ")).join("\n"), "utf-8");
+  const args = ["-out", outPrefix, "-texturesFile", listFile];
+  if (typeof body?.size === "number" && Number.isFinite(body.size)) args.push("-size", String(Math.round(body.size)));
+  type Item = { asset: string; texture?: string; path?: string; ok: boolean; error?: string; width?: number; height?: number };
+  let result = null as { items: Item[] } | null;
+  let error = null as string | null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.RenderTexturePreviews", idempotent: true, extraArgs: args }, (line) => {
+      lines.push(line);
+      const m = TEXTURES_LINE.exec(line);
+      if (m) result = JSON.parse(m[1]);
+      const e = TEXTURES_ERROR.exec(line);
+      if (e) error = e[1];
+    });
+  } catch (e) {
+    return c.json({ error: error ?? (e instanceof Error ? e.message : String(e)), logs: lines.slice(-10) }, 500);
+  } finally {
+    fs.rmSync(listFile, { force: true });
+  }
+  if (!result) return c.json({ error: error ?? "Unity did not return the pictures", logs: lines.slice(-10) }, 500);
+  const items = result.items.map((it) => {
+    if (!it.ok || !it.path) return { asset: it.asset, ok: false, error: it.error || "failed" };
+    try {
+      const image = fs.readFileSync(it.path).toString("base64");
+      fs.rmSync(it.path, { force: true });
+      return { asset: it.asset, texture: it.texture, width: it.width, height: it.height, ok: true, image };
+    } catch {
+      return { asset: it.asset, ok: false, error: "the picture was not written" };
+    }
+  });
+  return c.json({ items });
 });
 
 // ---------------------------------------------------------------------------

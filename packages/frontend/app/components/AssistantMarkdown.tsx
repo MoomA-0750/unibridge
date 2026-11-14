@@ -1,6 +1,8 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { assistantImageUrl, fetchAssistantShot, reframeAssistantImage, type ShotFraming } from "@/lib/api";
+import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 import { ValuesCard, parseValuesSpec } from "./ValuesCard";
 import { ChoicesCard, parseChoicesSpec } from "./ChoicesCard";
@@ -23,10 +25,10 @@ import { XCards, parseXSpec } from "./XCards";
 
 const IMAGE_SCHEME = "unibridge-image:";
 
-function imageSrc(src: string): string | null {
+function imageId(src: string): string | null {
   if (!src.startsWith(IMAGE_SCHEME)) return null;
   const id = src.slice(IMAGE_SCHEME.length);
-  return /^[a-z0-9]+$/.test(id) ? `/api/assistant/images/${id}` : null;
+  return /^[a-z0-9]+$/.test(id) ? id : null;
 }
 
 /** 行の中の書式（太字・コード・リンク・画像） */
@@ -41,8 +43,8 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
     if (m.index > last) out.push(text.slice(last, m.index));
     const key = `${keyBase}-${i++}`;
     if (m[2] !== undefined) {
-      const src = imageSrc(m[2]);
-      out.push(src ? <InlineImage key={key} src={src} alt={m[1]} /> : <span key={key}>{m[1]}</span>);
+      const id = imageId(m[2]);
+      out.push(id ? <InlineImage key={key} id={id} alt={m[1]} /> : <span key={key}>{m[1]}</span>);
     } else if (m[4] !== undefined) {
       out.push(
         <a key={key} href={m[4]} target="_blank" rel="noreferrer noopener">
@@ -64,7 +66,43 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
   return out;
 }
 
-function InlineImage({ src, alt }: { src: string; alt: string }) {
+const FRAMINGS: ShotFraming[] = ["eyes", "face", "upper", "body"];
+
+/**
+ * 返答の絵。Claude がシーンを撮った絵には、下に「目元・顔・上半身・全身」のボタンを出し、押すとその構図で
+ * 撮り直して差し替える（Claude に頼み直さなくてよい）。撮るのは今のシーン
+ */
+function InlineImage({ id, alt }: { id: string; alt: string }) {
+  const t = useT();
+  const [shot, setShot] = useState<{ framing: ShotFraming | null } | null>(null);
+  const [current, setCurrent] = useState<{ id: string; framing: ShotFraming | null }>({ id, framing: null });
+  const [busy, setBusy] = useState<ShotFraming | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void fetchAssistantShot(id).then((s) => {
+      if (!alive || !s) return;
+      setShot(s);
+      setCurrent((c) => (c.id === id ? { id, framing: s.framing } : c));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  const retake = async (framing: ShotFraming) => {
+    if (busy) return;
+    setBusy(framing);
+    setFailed(false);
+    try {
+      const r = await reframeAssistantImage(id, framing);
+      setCurrent({ id: r.id, framing });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const src = assistantImageUrl(current.id);
   return (
     <figure className={styles.mdFigure}>
       {/* 押すと元の大きさで開く */}
@@ -73,6 +111,28 @@ function InlineImage({ src, alt }: { src: string; alt: string }) {
         <img src={src} alt={alt} loading="lazy" className={styles.mdImage} />
       </a>
       {alt && <figcaption className={styles.mdCaption}>{alt}</figcaption>}
+      {shot && (
+        <div className={styles.mdFraming} role="group" aria-label={t("assistant.framing")}>
+          {current.id !== id && (
+            <button type="button" className={styles.mdFramingButton} onClick={() => setCurrent({ id, framing: shot.framing })}>
+              {t("assistant.framing_original")}
+            </button>
+          )}
+          {FRAMINGS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              className={styles.mdFramingButton}
+              aria-pressed={current.id !== id && current.framing === f}
+              disabled={busy !== null}
+              onClick={() => void retake(f)}
+            >
+              {busy === f ? t("assistant.framing_busy") : t(`assistant.framing_${f}`)}
+            </button>
+          ))}
+          {failed && <span className={styles.mdCaption}>{t("assistant.framing_failed")}</span>}
+        </div>
+      )}
     </figure>
   );
 }

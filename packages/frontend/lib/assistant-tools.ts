@@ -49,6 +49,9 @@ export function toolKey(name: string): MessageKey | null {
     case "read_values":
     case "set_values":
     case "upload_avatar":
+    case "upload_status":
+    case "preview_textures":
+    case "unity_log":
     case "list_packages":
     case "search_packages":
     case "install_packages":

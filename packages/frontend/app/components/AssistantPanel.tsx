@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSessionState } from "@/lib/use-session-state";
 import {
   ASSISTANT_MODES,
@@ -146,8 +146,11 @@ function ToolGroup({ tools, finished }: { tools: ToolCall[]; finished: boolean }
   const [open, setOpen] = useState(false);
   const failed = tools.filter((x) => x.ok === false).length;
   const last = tools[tools.length - 1];
+  // 返答中に畳んでいる間は、いちばん新しい一言（何をしているか）を出す
+  const note = finished ? undefined : [...tools].reverse().find((x) => x.note)?.note;
   return (
     <div className={styles.assistantToolGroup}>
+      {!open && note && <p className={styles.assistantToolNote}>{note}</p>}
       <button
         type="button"
         className={styles.assistantToolToggle}
@@ -167,13 +170,16 @@ function ToolGroup({ tools, finished }: { tools: ToolCall[]; finished: boolean }
       </button>
       {open && (
         <ul className={styles.assistantTools}>
-          {tools.map((tool) =>
-            tool.name === "permission" ? (
-              <PermissionLine key={tool.id} tool={tool} live={false} />
-            ) : (
-              <ToolLine key={tool.id} tool={tool} finished={finished} />
-            ),
-          )}
+          {tools.map((tool) => (
+            <Fragment key={tool.id}>
+              {tool.note && <li className={styles.assistantToolNote}>{tool.note}</li>}
+              {tool.name === "permission" ? (
+                <PermissionLine tool={tool} live={false} />
+              ) : (
+                <ToolLine tool={tool} finished={finished} />
+              )}
+            </Fragment>
+          ))}
         </ul>
       )}
     </div>

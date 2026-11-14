@@ -448,6 +448,40 @@ async function sessionJobStatus(jobId: string, startedAt: number): Promise<"foll
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// どの画面に確認を出すか（backend の upload-requests.ts）。画面は最後に触られた時刻と機器を名乗る
+// ---------------------------------------------------------------------------
+let lastInput = Date.now();
+if (typeof window !== "undefined") {
+  const mark = () => {
+    lastInput = Date.now();
+  };
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) window.addEventListener(ev, mark, { capture: true, passive: true });
+}
+function lastInputAt(): number {
+  return lastInput;
+}
+/** 「iPhone の Safari」のような機器の名前（Claude が利用者に、確認がどこに出たかを伝える） */
+function deviceLabel(): string {
+  const ua = navigator.userAgent;
+  const device = /iPhone/.test(ua)
+    ? "iPhone"
+    : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+      ? "iPad"
+      : /Android/.test(ua)
+        ? "Android"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Macintosh/.test(ua)
+            ? "Mac"
+            : /Linux/.test(ua)
+              ? "Linux"
+              : "unknown device";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) || /CriOS/.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "browser";
+  return `${device} ${browser}`;
+}
+
 export function UploadProvider({ projectId, children }: { projectId: string; children: React.ReactNode }) {
   const t = useT();
   const { getPose: getPreviewPose } = useAutoPreview();
@@ -872,9 +906,10 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         }
         const st = stageRef.current;
         if (busyRef.current || st === "preparing" || st === "confirming" || st === "executing") return;
-        const r = await fetchActiveUploadRequest().catch(() => null);
+        const label = deviceLabel();
+        const r = await fetchActiveUploadRequest({ client: clientId, lastInputAt: lastInputAt(), label }).catch(() => null);
         if (!r || r.status !== "pending" || r.projectId !== projectId) return;
-        const claimed = await claimUploadRequest(r.id, clientId).catch(() => null);
+        const claimed = await claimUploadRequest(r.id, clientId, label).catch(() => null);
         if (!claimed || busyRef.current) return;
         setHandled({ id: r.id, client: clientId });
         prepareRef.current({

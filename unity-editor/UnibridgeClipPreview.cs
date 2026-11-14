@@ -312,6 +312,36 @@ public static partial class UnibridgeTools
         return null;
     }
 
+    /// <summary>
+    /// 構図（-framing）で撮るアバター。寄せる物（-focusId）があれば、それを含む Humanoid のアバター。
+    /// 無ければシーンの Humanoid のアバター（1つのとき）
+    /// </summary>
+    private static GameObject FramingAvatar(GameObject focus)
+    {
+        if (focus != null)
+        {
+            for (Transform t = focus.transform; t != null; t = t.parent)
+            {
+                var a = t.GetComponent<Animator>();
+                if (a != null && a.avatar != null && a.avatar.isHuman) return t.gameObject;
+            }
+            var child = focus.GetComponentsInChildren<Animator>(true).FirstOrDefault(a => a.avatar != null && a.avatar.isHuman);
+            if (child != null) return child.gameObject;
+        }
+        return ResolveClipAvatar(out string _);
+    }
+
+    /// <summary>構図の名前（目元 eyes・顔 face・上半身 upper・全身 body）の視点</summary>
+    private static bool TryFramingPose(GameObject focus, string framing, out PreviewPose pose)
+    {
+        pose = default;
+        if (framing != "eyes" && framing != "face" && framing != "upper" && framing != "body") return false;
+        GameObject avatar = FramingAvatar(focus);
+        if (avatar == null) return false;
+        pose = ClipPreviewPose(avatar, framing);
+        return true;
+    }
+
     /// <summary>.anim のパス（Assets/…）か、名前（拡張子なし。同じ名前が複数あれば断る）</summary>
     private static AnimationClip FindClip(string nameOrPath, out string error)
     {
@@ -508,7 +538,28 @@ public static partial class UnibridgeTools
         if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
         forward.Normalize();
 
-        if (framing != "body" && head != null)
+        if (framing == "eyes" && head != null)
+        {
+            // 目元: 顔の真ん中より少し上に、顔よりずっと寄る
+            float torso = hips != null ? Mathf.Max(0.1f, Vector3.Distance(head.position, hips.position)) : 0.5f;
+            pose = new PreviewPose
+            {
+                target = head.position + Vector3.up * (0.2f * torso),
+                distance = 0.36f * torso,
+            };
+        }
+        else if (framing == "upper" && head != null)
+        {
+            // 上半身: 頭から腰までが入る
+            float torso = hips != null ? Mathf.Max(0.1f, Vector3.Distance(head.position, hips.position)) : 0.5f;
+            Vector3 low = hips != null ? hips.position : head.position - Vector3.up * torso;
+            pose = new PreviewPose
+            {
+                target = Vector3.Lerp(low, head.position, 0.6f) + Vector3.up * (0.1f * torso),
+                distance = 2.1f * torso,
+            };
+        }
+        else if (framing != "body" && head != null)
         {
             // 頭の骨は首の付け根にあるので、顔の真ん中は少し上。大きさはアバターの背丈に合わせる
             float torso = hips != null ? Mathf.Max(0.1f, Vector3.Distance(head.position, hips.position)) : 0.5f;
@@ -527,7 +578,7 @@ public static partial class UnibridgeTools
         Vector3 toCamera = forward;
         float frontYaw = Mathf.Atan2(-toCamera.x, -toCamera.z) * Mathf.Rad2Deg;
         pose.yaw = frontYaw + ParseFloatArg("-yaw", 0f);
-        pose.pitch = ParseFloatArg("-pitch", framing != "body" && head != null ? 0f : 8f);
+        pose.pitch = ParseFloatArg("-pitch", framing != "body" && head != null ? (framing == "upper" ? 4f : 0f) : 8f);
         float zoom = ParseFloatArg("-zoom", 1f);
         if (zoom > 0.01f) pose.distance /= zoom;
         return pose;

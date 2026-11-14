@@ -1391,7 +1391,10 @@ Shader ""Hidden/UnibridgeSelection"" {
                 ReportFocus(focusState, focus);
 
                 EnsurePreviewCamera().aspect = (float)width / height;
-                pose = AutoPose(EnsurePreviewCamera(), focus);
+                // 構図の名前（目元・顔・上半身・全身）で頼まれたら、アバターの正面からその構図で撮る
+                string framing = GetArg("-framing");
+                if (string.IsNullOrEmpty(framing) || !TryFramingPose(focus, framing, out pose))
+                    pose = AutoPose(EnsurePreviewCamera(), focus);
             }
 
             // 選んでいる物を縁取る（Unity の Scene ビューと同じ）
@@ -7395,6 +7398,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "CaptureScreenshot":            return CaptureScreenshot;
             case "RenderPreviewFrame":           return RenderPreviewFrame;
             case "RenderClipPreviews":           return RenderClipPreviews;
+            case "RenderTexturePreviews":        return RenderTexturePreviews;
             case "MeasureClipping":              return MeasureClipping;
             case "AuditAvatar":                  return AuditAvatar;
             case "ReadBindingValues":            return ReadBindingValues;

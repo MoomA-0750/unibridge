@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "child_process";
+import { watchAdbHang } from "./adb-hang.js";
 import { cacheServerArgs } from "./cache-server.js";
 import fs from "fs";
 import os from "os";
@@ -710,6 +711,8 @@ function createUnityRunner() {
             staleLogBytes
           )
         : null;
+      // Windows で adb が固まっていると、Unity は起動の途中で返ってこない（adb-hang.ts）
+      const stopAdbWatch = watchAdbHang(unityLogPath, (line) => onLog?.(line));
 
       let timedOut = false;
       const timer =
@@ -727,6 +730,7 @@ function createUnityRunner() {
         if (timer) clearTimeout(timer);
         if (compileAbort) clearTimeout(compileAbort);
         stopTail?.();
+        stopAdbWatch();
         runningProcess = null;
         runningMethod = null;
       };

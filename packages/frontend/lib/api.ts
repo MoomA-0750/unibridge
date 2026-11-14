@@ -1049,8 +1049,14 @@ export type UploadRequestItem = {
   status: string;
 };
 
-export async function fetchActiveUploadRequest(): Promise<UploadRequestItem | null> {
-  const res = await request<{ request: UploadRequestItem | null }>("/api/upload/requests/active", { cache: "no-store" });
+/** 画面が名乗る（どの画面にアップロードの確認を出すかを backend が決める） */
+export type UploadPresence = { client: string; lastInputAt: number; label: string };
+
+export async function fetchActiveUploadRequest(presence?: UploadPresence): Promise<UploadRequestItem | null> {
+  const q = presence
+    ? `?${new URLSearchParams({ client: presence.client, lastInputAt: String(presence.lastInputAt), label: presence.label })}`
+    : "";
+  const res = await request<{ request: UploadRequestItem | null }>(`/api/upload/requests/active${q}`, { cache: "no-store" });
   return res.request;
 }
 
@@ -1058,10 +1064,10 @@ export function fetchUploadRequest(id: string): Promise<UploadRequestItem> {
   return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}`, { cache: "no-store" });
 }
 
-export function claimUploadRequest(id: string, client: string): Promise<UploadRequestItem> {
+export function claimUploadRequest(id: string, client: string, label?: string): Promise<UploadRequestItem> {
   return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}/claim`, {
     method: "POST",
-    body: JSON.stringify({ client }),
+    body: JSON.stringify({ client, label }),
   });
 }
 
@@ -2076,7 +2082,7 @@ export function submitToolAdapterRunJob(
 // （画面はセッションを読みに行くだけ。パネルを閉じても返答は止まらない）
 // ---------------------------------------------------------------------------
 
-export type AssistantToolCall = { id: string; name: string; summary: string; ok?: boolean };
+export type AssistantToolCall = { id: string; name: string; summary: string; ok?: boolean; note?: string };
 export type AssistantMessage = {
   /** 返答の印（この返答の変更をまとめて戻すのに使う） */
   id?: string;
@@ -2167,6 +2173,25 @@ export async function uploadAssistantImage(file: Blob): Promise<{ id: string; ur
 
 export function assistantImageUrl(id: string): string {
   return `/api/assistant/images/${encodeURIComponent(id)}`;
+}
+
+export type ShotFraming = "eyes" | "face" | "upper" | "body";
+
+/** 返答の絵の撮り方（撮り直せる絵だけ。撮り直せなければ null） */
+export async function fetchAssistantShot(id: string): Promise<{ framing: ShotFraming | null } | null> {
+  try {
+    return await request<{ framing: ShotFraming | null }>(`/api/assistant/images/${encodeURIComponent(id)}/shot`);
+  } catch {
+    return null;
+  }
+}
+
+/** 返答の絵を別の構図で撮り直す（新しい絵の id） */
+export function reframeAssistantImage(id: string, framing: ShotFraming): Promise<{ id: string }> {
+  return request<{ id: string }>(`/api/assistant/images/${encodeURIComponent(id)}/reframe`, {
+    method: "POST",
+    body: JSON.stringify({ framing }),
+  });
 }
 
 export function cancelAssistant(): Promise<{ cancelled: boolean }> {

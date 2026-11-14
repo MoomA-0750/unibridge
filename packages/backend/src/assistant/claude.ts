@@ -40,6 +40,8 @@ export type AssistantToolCall = {
   /** 画面に出す短い説明（引数の要約） */
   summary: string;
   ok?: boolean;
+  /** この道具を呼ぶ前に Claude が書いた一言（「目元に寄って撮ります」など）。返答の本文からは外す */
+  note?: string;
 };
 
 export type AssistantMessage = {
@@ -116,7 +118,7 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 落としたファイルは list_downloads で見られます。.unitypackage や、それを入れた zip は import_download でいま開いているプロジェクトに取り込めます。購入・支払い・投稿など、お金が動く・外に書き込む操作はしないでください。
 - Unity が開いている間にプロジェクトのファイル（Packages・ProjectSettings・Assets のスクリプトなど）を書き換えると、unibridge が Unity を起動し直します。シーンの中身を変えるときは、ファイルを直接書き換えず mcp__unibridge の道具を使ってください。
 - 返答は利用者と同じ言語で、短く。内部の ID や道具の名前ではなく、画面で見える名前で話してください。
-- 道具を使う前後の独り言（「まず形式を確かめます」など）は書かず、終わったら結果だけを書いてください。
+- 道具を使い始める前と、やることが変わるときは、何をするかを一文で書いてから道具を呼んでください（「目元に寄って撮ります」「パールドロップの Quest 変換のエラーを調べます」など。20〜40字、利用者に分かる言葉で）。その一文は画面の作業の履歴に出ます。同じことを続けている間は書かず、道具を1つ呼ぶたびに書かないでください。最後の答えは、すべての道具を使い終えてから書いてください。
 - 画面は簡単な Markdown を描きます: 「- 」の箇条書き、表（| で区切る）、**太字**、バッククォートで囲んだコード、画像。見出しは使わず、短い文で書いてください。対応や数値（表情とアニメーションの対応、パラメーターの値など）を並べるときは表にしてください。
 - 表情・ジェスチャー・切り替えなどのアニメーションがどう見えるかは preview_clips で1回で撮れます（シーンは変わりません）。そのためのスクリプトを書いたり、Unity を止めたりしないでください。
 - 顔や表情の値（ブレンドシェイプ・オン/オフなど）は read_values・get_clip_values で読み、set_values で変えてください（操作履歴に残り、戻せます）。どこを変えるかは頼まれたことで決めます:
@@ -132,7 +134,13 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   {"question":"どの組み合わせで書き出し直しますか","options":[{"label":"混ぜた案","description":"喜び F_smile_2・楽しい F_wink…","recommended":true},{"label":"ライブラリ案"},{"label":"既定セット案"}]}
   \`\`\`
   選択肢は 2〜6 個、label は短く（押されたらそれが発言になるので、それだけで何を選んだか分かる言葉に）、補足は description に。おすすめが1つあれば recommended を付けます。いくつでも選べる問いは "multiple": true。「その他」は画面が自動で足すので書かないでください。尋ねる必要が無いとき（頼まれたことをそのまま進められるとき）は出さないでください。
-- scene_screenshot・preview_clips の答えにある showToUser（![説明](unibridge-image:…)）を返答に書くと、その絵が利用者の画面に出ます。利用者に見せたい絵だけを、説明を短く付けて書いてください（何枚か続けて書くと並んで出ます）。絵を見せてほしいと言われたら、文で説明する代わりにこれで見せてください。`;
+- scene_screenshot・preview_clips・preview_textures の答えにある showToUser（![説明](unibridge-image:…)）を返答に書くと、その絵が利用者の画面に出ます。説明を短く付けて書いてください（何枚か続けて書くと並んで出ます）。頼まれなくても、絵があるほうが分かるときは見せてください:
+  - 見た目を変えたら（色・テクスチャ・表情・衣装・髪・体型）、変えた後の絵を返答に入れてください。違いが小さいときは、同じ向きで撮った前と後を並べます。
+  - テクスチャ・マテリアルを置き換えるときに候補が何枚かあれば、先に preview_textures で候補を並べて見せ、unibridge-choices で選んでもらってください（明らかに1つに決まるときは選ばせずに進めます）。
+  - 顔・衣装を撮るときは scene_screenshot の framing（eyes 目元・face 顔・upper 上半身・body 全身）を使ってください。利用者は絵の下のボタンで、同じ物を別の構図で撮り直せます。
+  - 絵を見せてほしいと言われたら、文で説明する代わりにこれで見せてください。
+- Unity が起動しない・仕事やアップロードが失敗したときは、unity_log で Unity のログを読んでください（置き場を Bash で探さないでください）。
+- upload_avatar が waiting_for_user を返したら、確認がどの画面に出ているか（shownOn）を利用者に伝えて返答を終えてください。続けてと言われたら upload_status で待ちます。`;
 
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */
 type Running = {
@@ -733,6 +741,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
     "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot", "mcp__unibridge__preview_clips",
     "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values", "mcp__unibridge__check_clipping", "mcp__unibridge__audit_avatar",
+    "mcp__unibridge__preview_textures", "mcp__unibridge__unity_log",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",
@@ -743,7 +752,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     // X は読むだけ
     "mcp__unibridge__x_search", "mcp__unibridge__x_post",
     // アップロードは画面の確認ダイアログで本人が同意する。その前に「許可／拒否」を重ねて聞かない
-    "mcp__unibridge__upload_avatar",
+    "mcp__unibridge__upload_avatar", "mcp__unibridge__upload_status",
     // ★Auto と「編集を許可」では、操作履歴から戻せるシーンの書き換えも聞かない。Auto は許可の一覧に無い道具を
     //   呼ぶたびに Claude Code が別に安全の判定を走らせ、会話が長いと1回 5〜6 秒かかっていた（2026-11-13、
     //   tofu の salt-avatar の会話で、Unity では 0.2 秒の値の書き換えが 1 回 7.5 秒。判定を外すと 3ms）。
@@ -804,6 +813,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   /** 今の返答の結果（result）がまだ来ていない */
   let turnOpen = true;
   const toolsById = new Map<string, AssistantToolCall>();
+  /** 今の返答の本文のうち、最後の道具より後に書かれた部分の始まり（そこから先が次の道具の前置きか、結びの答え） */
+  let segStart = reply.text.length;
 
   /** 返答を1つ終える（結果が来た・割り込んだ・プロセスが終わった） */
   const finishReply = (error?: string) => {
@@ -841,6 +852,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     session.messages.push({ role: "user", text: entry.text, at });
     reply = { id: newReplyId(), role: "assistant", text: "", tools: [], at };
     session.messages.push(reply);
+    segStart = 0;
     turnOpen = true;
     r.turnActive = true;
     touch();
@@ -872,15 +884,29 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     }
     if (ev.type === "assistant") {
       const content = (ev.message as { content?: unknown[] } | undefined)?.content ?? [];
+      let first = true;
       for (const block of content as { type: string; id?: string; name?: string; input?: Record<string, unknown> }[]) {
         if (block.type === "tool_use" && block.id && block.name) {
           const call: AssistantToolCall = { id: block.id, name: block.name, summary: summarize(block.name, block.input ?? {}) };
+          // ★道具の前に書いた一言は、本文ではなくその道具の行に付ける（Claude Code と同じく、何をしているかを
+          //   作業の履歴の中で一言で見せる。本文に混ぜると、結びの答えの前に独り言が並ぶ）
+          if (first) {
+            const note = reply.text.slice(segStart).trim();
+            if (note) {
+              call.note = note.slice(0, 400);
+              reply.text = reply.text.slice(0, segStart);
+            }
+            first = false;
+          }
           toolsById.set(block.id, call);
           reply.tools!.push(call);
         }
       }
-      // 段落の切れ目（道具を呼んだあとに続きを書く）を見やすくする
-      if (reply.text && !reply.text.endsWith("\n")) reply.text += "\n\n";
+      if (!first) {
+        // 段落の切れ目（道具を呼んだあとに続きを書く）を見やすくする
+        if (reply.text && !reply.text.endsWith("\n")) reply.text += "\n\n";
+        segStart = reply.text.length;
+      }
       touch();
       return;
     }
