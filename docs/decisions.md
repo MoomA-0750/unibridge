@@ -1405,3 +1405,4 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の要望: この画面から、登録した git ユーザーで GitHub・Gitea からクローンしたい。クローンの受け口（POST /api/projects/clone）はあったが画面に入口が無く、認証も無かった。
 - tofu の git には利用者（MoomA）と Gitea の資格情報が資格情報マネージャーに登録されているが、ssh の鍵で入った backend からは読めなかった（Windows が資格情報を開かない）。backend をどう起動したかで読めたり読めなかったりする仕組みに頼らず、unibridge にアクセストークンを登録する形にした。GITEA_TOKEN（Git パネルの Gitea の機能が使っていた）はそのまま1つ目のアカウントにする。
 - トークンを git に渡す方法: リモートの URL に埋めるとリポジトリの設定に残り、`-c` で渡すとプロセスの一覧から見える。GIT_CONFIG_COUNT の環境変数で http.<url>.extraHeader（Basic）を渡し、そのホストへの通信だけに効かせる。
+- Gitea の API が返すクローンの URL は Gitea の ROOT_URL のホストで、登録した URL（Tailscale の IP など）と違うことがある。クローンのときはその URL のホストにも認証を付け、取り込んだリポジトリに使ったアカウントの id を残して pull・push で使う。手元で、小さな HTTP サーバーに git ls-remote させ、別名のホストにも Basic が届き、アカウントが無ければ何も付かないことを確かめた。tofu には GITEA_TOKEN が無く、トークンは本人が入れるものなので、本物の GitHub・Gitea での一覧とクローンはまだ試していない。

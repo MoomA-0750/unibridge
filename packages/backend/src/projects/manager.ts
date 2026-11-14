@@ -1,5 +1,5 @@
 import fs from "fs";
-import { accountForUrl, gitAuthEnv } from "../git/accounts.js";
+import { ACCOUNT_CONFIG_KEY, accountForUrl, gitAuthEnv } from "../git/accounts.js";
 import { CodedError } from "../api-errors";
 import path from "path";
 import { execFile } from "child_process";
@@ -395,7 +395,7 @@ export async function cloneProject(
     const proc = execFile(
       "git",
       ["clone", "--progress", opts.url, dest],
-      { env: { ...process.env, ...gitAuthEnv(account) } },
+      { env: { ...process.env, ...gitAuthEnv(account, opts.url) } },
       (err) => {
         if (err) reject(new Error(`git clone failed: ${err.message}`));
         else resolve();
@@ -408,6 +408,13 @@ export async function cloneProject(
       }
     });
   });
+
+  // 使ったアカウントの印を残す（pull・push で同じアカウントを使う。git/local.ts）
+  if (account && account.source === "settings") {
+    await new Promise<void>((resolve) =>
+      execFile("git", ["config", ACCOUNT_CONFIG_KEY, account.id], { cwd: dest }, () => resolve()),
+    );
+  }
 
   // clone 後に Assets/ が存在しない = Unity プロジェクトではない
   const assetsDir = path.join(dest, "Assets");

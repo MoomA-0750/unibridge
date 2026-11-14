@@ -1,5 +1,5 @@
 import { execFile } from "child_process";
-import { accountForUrl, gitAuthEnv } from "./accounts.js";
+import { ACCOUNT_CONFIG_KEY, accountForUrl, gitAccount, gitAuthEnv } from "./accounts.js";
 import { CodedError } from "../api-errors";
 import fs from "fs";
 import path from "path";
@@ -36,7 +36,15 @@ async function remoteEnv(cwd: string, remote: string): Promise<NodeJS.ProcessEnv
   } catch {
     // リモートが無い（git がそのまま断る）
   }
-  return { ...process.env, ...gitAuthEnv(url ? accountForUrl(url) : null) };
+  // 取り込んだときのアカウントの印があればそれ、無ければホストが合うもの
+  let marked = "";
+  try {
+    marked = (await execFileAsync("git", ["config", "--get", ACCOUNT_CONFIG_KEY], { cwd })).stdout.trim();
+  } catch {
+    // 印が無い
+  }
+  const account = (marked ? gitAccount(marked) : null) ?? (url ? accountForUrl(url) : null);
+  return { ...process.env, ...gitAuthEnv(account, url || undefined) };
 }
 
 // ---------------------------------------------------------------------------

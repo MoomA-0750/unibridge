@@ -184,17 +184,22 @@ export function accountForUrl(url: string, accountId?: string): GitAccount | nul
  * git に渡す環境変数（そのアカウントのホストへの通信にだけ認証を付ける）。アカウントが無ければ空。
  * ★対話の窓・入力待ちを出さない（backend から動かす git が、資格情報の窓を出して止まらないように）
  */
-export function gitAuthEnv(account: GitAccount | null): NodeJS.ProcessEnv {
+export function gitAuthEnv(account: GitAccount | null, alsoUrl?: string): NodeJS.ProcessEnv {
   const quiet = { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
   if (!account) return quiet;
-  const origin = originOf(account.baseUrl);
-  if (!origin) return quiet;
+  // ★Gitea が返すクローンの URL は Gitea の ROOT_URL のホストで、登録した URL（Tailscale の IP など）と
+  //   違うことがある。使う URL のホストにも付ける
+  const origins = [...new Set([originOf(account.baseUrl), alsoUrl ? originOf(alsoUrl) : null].filter((o): o is string => !!o))];
+  if (!origins.length) return quiet;
   const user = account.username || (account.kind === "github" ? "x-access-token" : "oauth2");
   const basic = Buffer.from(`${user}:${account.token}`).toString("base64");
-  return {
-    ...quiet,
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: `http.${origin}/.extraHeader`,
-    GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
-  };
+  const env: NodeJS.ProcessEnv = { ...quiet, GIT_CONFIG_COUNT: String(origins.length) };
+  origins.forEach((o, i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = `http.${o}/.extraHeader`;
+    env[`GIT_CONFIG_VALUE_${i}`] = `Authorization: Basic ${basic}`;
+  });
+  return env;
 }
+
+/** 取り込んだリポジトリに残す、使ったアカウントの印（git config の名前。トークンは残さない） */
+export const ACCOUNT_CONFIG_KEY = "unibridge.gitAccount";

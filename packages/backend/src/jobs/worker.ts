@@ -1,5 +1,5 @@
 import { sceneViewFlags } from "../unity/scene-view.js";
-import { accountForUrl, gitAuthEnv } from "../git/accounts.js";
+import { ACCOUNT_CONFIG_KEY, accountForUrl, gitAccount, gitAuthEnv } from "../git/accounts.js";
 import { Worker, type Job } from "bullmq";
 import { isReadOnlyJob } from "./quiet.js";
 import { EventEmitter } from "node:events";
@@ -1304,7 +1304,16 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
             const { stdout, stderr } = await execFileAsync("git", args, {
               cwd: projectPath,
               maxBuffer: 2 * 1024 * 1024,
-              env: { ...process.env, ...gitAuthEnv(remoteUrl ? accountForUrl(remoteUrl) : null) },
+              env: await (async () => {
+                let marked = "";
+                try {
+                  marked = (await execFileAsync("git", ["config", "--get", ACCOUNT_CONFIG_KEY], { cwd: projectPath })).stdout.trim();
+                } catch {
+                  // 印が無い
+                }
+                const account = (marked ? gitAccount(marked) : null) ?? (remoteUrl ? accountForUrl(remoteUrl) : null);
+                return { ...process.env, ...gitAuthEnv(account, remoteUrl || undefined) };
+              })(),
             }).catch((e: { stdout?: string; stderr?: string; message: string }) => {
               throw new Error(e.stderr ?? e.message);
             });
