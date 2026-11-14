@@ -891,6 +891,16 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
             setJobLines([]);
             setThumbnail(capture);
             setStartedAt(startedAt);
+            // 案内も「アップロード中」に替える（下調べの案内のまま残っていた）
+            {
+              const platforms = targets.map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt]).join(t("upload.platform_join"));
+              const estimate = t("upload.estimate", { minutes: targets.length * 3 });
+              setNotice(
+                f.prepared?.mode === "overwrite"
+                  ? t("upload.notice.overwrite", { name: f.prepared.remote.name, platforms, estimate })
+                  : t("upload.notice.create", { platforms, estimate }),
+              );
+            }
             setStage("executing");
             executingRef.current = true;
             busyRef.current = true;
