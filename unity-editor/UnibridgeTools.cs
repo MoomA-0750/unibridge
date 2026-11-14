@@ -7386,6 +7386,21 @@ Shader ""Hidden/UnibridgeSelection"" {
         Done(0);
     }
 
+    /// <summary>
+    /// 上書き先のアバターの今の情報を VRChat に問い合わせ始める（-blueprintId・-out）。結果は -out に書かれる
+    /// （UnibridgeUpload.StartFetchRemoteAvatar）。始められなければ失敗で返す
+    /// </summary>
+    public static void FetchRemoteAvatar()
+    {
+        if (!UnibridgeUpload.StartFetchRemoteAvatar(GetArg("-blueprintId"), GetArg("-out")))
+        {
+            Debug.LogError("[UnibridgeTools] FetchRemoteAvatar: could not start (no VRChat SDK, or missing -blueprintId / -out)");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
     private static Action ResolveDaemonMethod(string name)
     {
         const string prefix = "UnibridgeTools.";
@@ -7399,6 +7414,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "RenderPreviewFrame":           return RenderPreviewFrame;
             case "RenderClipPreviews":           return RenderClipPreviews;
             case "RenderTexturePreviews":        return RenderTexturePreviews;
+            case "FetchRemoteAvatar":            return FetchRemoteAvatar;
             case "MeasureClipping":              return MeasureClipping;
             case "AuditAvatar":                  return AuditAvatar;
             case "ReadBindingValues":            return ReadBindingValues;

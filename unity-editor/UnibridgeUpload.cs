@@ -2269,6 +2269,89 @@ public static class UnibridgeUpload
         Debug.Log($"{Tag} done exitCode={code}");
         EditorApplication.Exit(code);
     }
+
+    // =========================================================================
+    // 上書き先の今の情報を、常駐の Unity から VRChat に問い合わせる（アップロードの確認を開いたとき）
+    //
+    // ★下調べの前の確認では、上書き先の名前・版を「自分のアバターの一覧」の控えから出していたので、
+    //   控えが古いと版が食い違い、同意したあとにもう一度聞いていた（2026-11-14）。下調べと同じ
+    //   VRCApi.GetAvatar で今の値を取る。常駐の仕事は同期で処理するので、ここでは問い合わせを
+    //   始めるだけにし、結果は outPath に書く（backend が数秒待って読む）
+    // =========================================================================
+
+    [Serializable]
+    private class RemoteFetchResult
+    {
+        public bool ok;
+        public string error = "";
+        public string userDisplayName = "";
+        public RemoteAvatarInfo remote = new RemoteAvatarInfo();
+    }
+
+    /// <summary>問い合わせを始める。始められなければ false</summary>
+    internal static bool StartFetchRemoteAvatar(string blueprintId, string outPath)
+    {
+        if (string.IsNullOrWhiteSpace(blueprintId) || string.IsNullOrWhiteSpace(outPath)) return false;
+        try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
+        _ = FetchRemoteAvatarAsync(blueprintId, outPath);
+        return true;
+    }
+
+    private static async Task FetchRemoteAvatarAsync(string blueprintId, string outPath)
+    {
+        var r = new RemoteFetchResult();
+        try
+        {
+            if (!APIUser.IsLoggedIn)
+            {
+                if (!ApiCredentials.Load()) throw new Exception("not logged in to VRChat in this project");
+                var done = new TaskCompletionSource<string>();
+                APIUser.InitialFetchCurrentUser(
+                    c => done.TrySetResult(c?.Model is APIUser ? null : "the API returned no user for the stored credentials"),
+                    c => done.TrySetResult(string.IsNullOrEmpty(c?.Error) ? "the API rejected the stored credentials" : c.Error));
+                var first = await Task.WhenAny(done.Task, Task.Delay(20000));
+                if (first != done.Task) throw new Exception("timed out while checking the VRChat login");
+                if (done.Task.Result != null) throw new Exception(done.Task.Result);
+            }
+#if UDON
+            // ワールドのプロジェクト（アバターの SDK が無い）では問い合わせない
+            await Task.Yield();
+            throw new Exception("not an avatar project");
+#else
+            VRCAvatar remote = await VRCApi.GetAvatar(blueprintId, forceRefresh: true);
+            bool owned = APIUser.CurrentUser != null && remote.AuthorId == APIUser.CurrentUser.id;
+            r.userDisplayName = APIUser.CurrentUser?.displayName ?? "";
+            r.remote = new RemoteAvatarInfo
+            {
+                id = remote.ID ?? blueprintId,
+                name = remote.Name ?? "",
+                description = remote.Description ?? "",
+                releaseStatus = remote.ReleaseStatus ?? "",
+                version = remote.Version,
+                updatedAt = FormatUtc(remote.UpdatedAt),
+                thumbnailImageUrl = remote.ThumbnailImageUrl ?? "",
+                authorId = remote.AuthorId ?? "",
+                authorName = remote.AuthorName ?? "",
+                ownedByCurrentUser = owned,
+            };
+            r.ok = true;
+#endif
+        }
+        catch (Exception e)
+        {
+            r.error = (e.InnerException ?? e).Message;
+        }
+        try
+        {
+            File.WriteAllText(outPath + ".tmp", JsonUtility.ToJson(r));
+            if (File.Exists(outPath)) File.Delete(outPath);
+            File.Move(outPath + ".tmp", outPath);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeUpload] 上書き先の情報を書けませんでした: {e.Message}");
+        }
+    }
 }
 
 #else
@@ -2278,6 +2361,8 @@ public static class UnibridgeUpload
 // 理由を出して終わる方がbackendにとって扱いやすい。
 public static class UnibridgeUpload
 {
+    internal static bool StartFetchRemoteAvatar(string blueprintId, string outPath) => false;
+
     private const string Message =
         "[UnibridgeUpload] VRChat SDK（VRCSDK3）がこのプロジェクトに入っていないため、アップロードは実行できません";
 

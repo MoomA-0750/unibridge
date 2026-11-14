@@ -14,6 +14,7 @@ import {
   fetchActiveUploadRequest,
   fetchBlueprint,
   fetchMyAvatars,
+  fetchRemoteAvatar,
   fetchUploadRequest,
   fetchUploadResult,
   reportUploadRequest,
@@ -976,7 +977,14 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         if (bp.found && bp.blueprintId) {
           next.draft.mode = "overwrite";
           next.draft.blueprintId = bp.blueprintId;
-          const remote = list?.avatars.find((a) => a.id === bp.blueprintId);
+          // 今の情報を VRChat に問い合わせる。取れなければ自分のアバターの一覧の控えで出す
+          const live = await fetchRemoteAvatar(bp.blueprintId).catch(() => null);
+          if (live?.ok && live.remote) {
+            next.remoteKnown = true;
+            next.draft.remote = live.remote;
+            if (live.userDisplayName) next.draft.userDisplayName = live.userDisplayName;
+          }
+          const remote = next.remoteKnown ? null : list?.avatars.find((a) => a.id === bp.blueprintId);
           if (remote) {
             next.remoteKnown = true;
             next.draft.remote = {

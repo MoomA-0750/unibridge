@@ -2273,6 +2273,11 @@ export type BlueprintInfo = {
   blueprintId: string;
 };
 
+/** 上書き先のアバターの今の情報（常駐の Unity から VRChat に問い合わせる。数秒） */
+export function fetchRemoteAvatar(blueprintId: string): Promise<{ ok: boolean; error?: string; userDisplayName?: string; remote?: import("./types").UploadRemoteAvatar }> {
+  return request("/api/upload/remote", { method: "POST", body: JSON.stringify({ blueprintId }) });
+}
+
 /** 対象のアバターの Blueprint ID（PipelineManager の blueprintId） */
 export function fetchBlueprint(targetId: string, scenePath?: string): Promise<BlueprintInfo> {
   return request("/api/upload/blueprint", { method: "POST", body: JSON.stringify({ targetId, scenePath }) });

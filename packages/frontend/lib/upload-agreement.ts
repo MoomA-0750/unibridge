@@ -6,8 +6,9 @@ import type { UploadInfo, UploadResult } from "./types";
 // ★アップロードを頼んでから下調べ（数十秒〜数分）を待ち、そのあと確認ダイアログを押すまで進まなかった。
 //   Claude に頼んだときは確認が本人の見ていない画面に出て、30 分止まった（2026-11-14）。そこで、頼んだ
 //   その場（Upload パネルで押した瞬間・Claude のチャットのカード）で同意をもらい、下調べの結果が同意した
-//   内容と同じならそのまま上げる。違えば（上書き先・同意文・持ち主・公開範囲が変わっていた、下調べの前に
-//   上書き先が分からなかった）、今までの確認ダイアログでもう一度聞く。
+//   内容と同じならそのまま上げる。違えば（上書き先の Blueprint ID・同意文・持ち主が違う、新規か上書きかが
+//   食い違う、Claude の依頼で公開中）、今までの確認ダイアログでもう一度聞く。上書き先の名前・版は、確認を
+//   開いたときに常駐の Unity から VRChat に問い合わせて出す（版の違いでは聞き直さない）
 // ---------------------------------------------------------------------------
 
 /**
@@ -37,10 +38,11 @@ export function preAgreementHolds(result: UploadResult, pre: PreAgreement, info:
   // ワールドは下調べの前に見分けていない
   if (result.contentKind === "world") return false;
   if (result.mode === "overwrite") {
-    if (pre.mode !== "overwrite" || !pre.remote) return false;
+    // 同意したのは「この Blueprint ID のアバターを上書きする」こと。名前・版は確認に出す材料で、
+    // 版が控えより進んでいても（別の端末で上げた・控えが古い）聞き直さない（2026-11-14、本人の要望）
+    if (pre.mode !== "overwrite") return false;
     if (result.blueprintId !== pre.blueprintId) return false;
     if (!result.remote.ownedByCurrentUser) return false;
-    if (result.remote.name !== pre.remote.name || result.remote.version !== pre.remote.version) return false;
     if (pre.claude && result.remote.releaseStatus === "public") return false;
     return true;
   }

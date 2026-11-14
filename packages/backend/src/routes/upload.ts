@@ -254,6 +254,36 @@ uploadRouter.get("/avatars", (c) => {
  * 対象のアバターの Blueprint ID（PipelineManager の blueprintId。Inspector には出ない欄）。
  * 書き換えは apply-edit（componentIndex・typeId をそのまま渡す。操作履歴に残る）
  */
+/**
+ * 上書き先のアバターの今の情報（名前・版・最終更新・公開範囲・持ち主）を、常駐の Unity から VRChat に問い合わせる。
+ * アップロードの確認（下調べの前）に出す。★自分のアバターの一覧の控えでは版が古く、同意したあとに
+ * 聞き直していた（2026-11-14）。Unity は問い合わせを始めて結果をファイルに書くので、ここで少し待つ
+ */
+uploadRouter.post("/remote", zValidator("json", z.object({ blueprintId: z.string().min(1).max(100) })), async (c) => {
+  const { blueprintId } = c.req.valid("json");
+  if (await isDaemonInModal()) return c.json(apiError("unity_in_modal"), 409);
+  const out = path.join(config.screenshotDir, `remote-${Date.now().toString(36)}.json`);
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.FetchRemoteAvatar", idempotent: true, extraArgs: ["-blueprintId", blueprintId, "-out", out] });
+  } catch (e) {
+    return c.json({ ok: false, error: String(e) }, 502);
+  }
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (fs.existsSync(out)) {
+      try {
+        const r = JSON.parse(fs.readFileSync(out, "utf-8"));
+        fs.rmSync(out, { force: true });
+        return c.json(r);
+      } catch {
+        // 書きかけ
+      }
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return c.json({ ok: false, error: "timed out waiting for VRChat" }, 504);
+});
+
 uploadRouter.post(
   "/blueprint",
   zValidator("json", z.object({ targetId: z.string().min(1), scenePath: z.string().min(1).optional() })),
