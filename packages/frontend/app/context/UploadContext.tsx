@@ -31,6 +31,7 @@ import type {
   UploadTargetOutcome,
 } from "@/lib/types";
 import { KNOWN_AGREEMENT_TEXT, preAgreementHolds, type PreAgreement } from "@/lib/upload-agreement";
+import { isStaleBuild } from "@/lib/build-check";
 
 // ---------------------------------------------------------------------------
 // VRChatアバターのアップロードの導線（Phase 3 タスク3）
@@ -1236,6 +1237,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           return;
         }
         if (shown?.requestId === r.id) return;
+        // 古い版のまま開いている画面は、依頼を受け持たない（読み込み直してもらう）
+        if (isStaleBuild()) return;
         if (busyRef.current || consentRef.current || st === "preparing" || st === "confirming" || st === "executing") return;
         openConsentRef.current(
           {

@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { Geist_Mono, Murecho } from "next/font/google";
 import { ThemeWatcher } from "./components/ThemeWatcher";
 import { Toaster } from "./components/Toaster";
+import { StaleBuildBanner } from "./components/StaleBuildBanner";
 import { LocaleProvider } from "./context/LocaleContext";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import {
@@ -81,6 +82,7 @@ export default async function RootLayout({
         <ThemeWatcher />
         <Toaster />
         <LocaleProvider initialLocale={locale} initialChoice={choice}>
+          <StaleBuildBanner />
           {children}
         </LocaleProvider>
       </body>

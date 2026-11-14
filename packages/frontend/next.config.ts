@@ -1,4 +1,18 @@
 import type { NextConfig } from "next";
+import { execSync } from "node:child_process";
+
+/**
+ * この画面の版（git の commit。取れなければ起動の時刻）。画面に焼き込み、`/ub-build` でも返す。
+ * ★前から開いたままのタブは古い版のまま動き、新しい版を出したあとも古い作りでアップロードの依頼を
+ *   受け持っていた（2026-11-14）。開いている画面が自分の版と配っている版を比べ、違えば読み込み直しを促す
+ */
+const buildId = (() => {
+  try {
+    return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return `t${Date.now().toString(36)}`;
+  }
+})();
 
 /**
  * backend（Hono）のオリジン。
@@ -9,6 +23,9 @@ const backendOrigin =
   process.env.UNIBRIDGE_BACKEND_ORIGIN ?? "http://127.0.0.1:3001";
 
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_UB_BUILD: buildId,
+  },
   /**
    * 本番のビルドの置き場。tofu では2つの置き場を交互に使い、今動いている画面とは別の所に
    * ビルドしてから入れ替える（scripts/prod/front.ps1）。ビルドの間も画面が止まらず、

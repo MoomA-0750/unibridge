@@ -1138,6 +1138,8 @@ export const ja = {
   "history.badge.chain_broken": "この直前にunibridge以外からの変更あり",
   "history.badge.drifted_after": "この後にunibridge以外からの変更あり",
 
+  "app.stale_build": "unibridge の新しい版があります。読み込み直すまで、アップロードの依頼はこの画面では受け持ちません。",
+  "app.reload": "読み込み直す",
   "app.description": "Unityアバター編集Web UIリモートクライアント",
 
   // -------------------------------------------------------------------------

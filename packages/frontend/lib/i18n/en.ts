@@ -1092,6 +1092,8 @@ export const en: Record<keyof typeof ja, string> = {
   "history.badge.chain_broken": "changed outside unibridge just before this",
   "history.badge.drifted_after": "changed outside unibridge after this",
 
+  "app.stale_build": "A new version of unibridge is available. Until you reload, this page will not take upload requests.",
+  "app.reload": "Reload",
   "app.description": "Remote web client for editing Unity avatars",
 
   // Hierarchy / Inspector
