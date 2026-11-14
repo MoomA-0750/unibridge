@@ -1355,3 +1355,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 止めているのはビルドより前の SDK の検査（unibridge の RunAvatarCheck と、SDK の CheckAvatarForValidationIssues は同じ OnGUIAvatarCheck を変換前のアバターに当てる）。lilToon の本体は引っかからず、付随のシェーダーと Pearl Drop の2つだけが残るので、変換が効く物と効かない物がある。Platform GameObject Remover はビルドの中（NDMF）で効くので、ビルドの前の検査では外した物もまだ数えられている可能性がある。どの物が引っかかっているかはまだ確かめていない（未決事項に書いた）。
 - 原因が分かった（unibridge の中の Claude が突き止めた）: unibridge はビルドの前に SDK の画面と同じ検査を変換前のアバターに当てて止めていたので、VRCQuestTools の NDMF の変換を使う限り Quest・iOS は必ず止まる。SDK の Build 自体はこの検査をしない（BuildAndUpload だけがする）。11/3 の Quest 版は、Claude が作ったプロジェクト専用のアップローダー（検査を通さず Build に渡す）で上がっていた。lilToon の本体が数えられていなかったのは、別の理由で検査の対象から外れていたため（未確認）。
 - そこで、モバイルで Avatar Converter Settings があるアバターは「unsupported shader」の指摘を数えないことにした。変換に失敗した物（雪のパーティクルのステンシル）は、ビルドの中の変換の失敗として出る。
+
+## 2026-11-14 iPhone の Safari で文字の大きさが揃わない
+
+- 本人のスクショ（iPhone・http・Claude パネル）で、Claude の返答の長い段落（「PC 版（バージョン 11）は…」）だけが周りより大きかった。幅いっぱいの長い段落だけを大きくする Safari の文字の自動拡大の出方と一致する。html に text-size-adjust: 100% を付けて止めた。
+
