@@ -7,6 +7,7 @@ import { useLocale, useT } from "../context/LocaleContext";
 import type { MessageKey, MessageParams } from "@/lib/i18n";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
+import { KNOWN_AGREEMENT_TEXT } from "@/lib/upload-agreement";
 
 // ---------------------------------------------------------------------------
 // アップロード前の確認ダイアログ（Phase 3 タスク3の本体）
@@ -22,16 +23,6 @@ import styles from "../ui.module.css";
 //     「サムネイルを変更しない」）。Unityに投げると3分待たされた末に
 //     missing_name・missing_thumbnail で落ちるため
 // ---------------------------------------------------------------------------
-
-/**
- * VRChat SDK 3.10.4 の同意文。**参考訳を出してよいかの判定にだけ使う。**
- *
- * 同意の対象はあくまでSDKが返した原文なので、SDKが文面を変えたら
- * 訳は出さない（古い訳を見せて同意させる方が有害なため）。
- */
-const KNOWN_AGREEMENT_TEXT =
-  "By clicking OK, I certify that I have the necessary rights to upload this content " +
-  "and that it will not infringe on any third-party legal or intellectual property rights.";
 
 /** UTCのISO文字列をローカル時刻で読める形にする（Unity側が末尾Zを付けてくれている） */
 function formatUpdatedAt(
@@ -63,6 +54,8 @@ export function UploadAgreementDialog({
   buildTargets,
   onAgree,
   onCancel,
+  draft,
+  inline = false,
 }: {
   prepared: UploadResult;
   info: UploadInfo | null;
@@ -70,6 +63,13 @@ export function UploadAgreementDialog({
   buildTargets: UploadBuildTarget[];
   onAgree: () => void;
   onCancel: () => void;
+  /**
+   * 下調べの前の確認（先に同意する）。prepared は分かったものから組み立てた仮のもの。
+   * modeKnown: 新規か上書きかが分かった / remoteKnown: 上書き先の名前・版を一覧から出せた / loading: 調べている
+   */
+  draft?: { modeKnown: boolean; remoteKnown: boolean; loading: boolean };
+  /** チャットの中に置く（画面全体を覆わない） */
+  inline?: boolean;
 }) {
   const { t, locale } = useLocale();
   const [agreed, setAgreed] = useState(false);
@@ -77,36 +77,34 @@ export function UploadAgreementDialog({
 
   const overwrite = prepared.mode === "overwrite";
   const remote = prepared.remote;
-  // 新規作成は名前が必須（無いまま投げると約3分待たされた末に missing_name になる）
-  const missingName = !overwrite && !info?.name?.trim();
+  const remoteKnown = !draft || draft.remoteKnown;
+  // 新規作成は名前が必須（無いまま投げると約3分待たされた末に missing_name になる）。
+  // 下調べの前で新規か上書きかが分からないときは止めない（新規なら下調べのあとこのダイアログで止まる）
+  const missingName = !overwrite && (!draft || draft.modeKnown) && !info?.name?.trim();
   // サムネイルも同じ。「変更しない」は上書き専用で、新規作成のまま投げると
   // Unity側が missing_thumbnail で止まる（こちらも気づくのは3分後）
   const keepThumbnail = info?.keepThumbnail === true;
   const missingThumbnail = !overwrite && keepThumbnail;
   const canUpload =
-    agreed && (!overwrite || overwriteConfirmed) && !missingName && !missingThumbnail;
+    agreed && (!overwrite || overwriteConfirmed) && !missingName && !missingThumbnail && !draft?.loading;
   const includesQuest = buildTargets.includes("Android") || buildTargets.includes("iOS");
 
   useEffect(() => {
+    if (inline) return;
     const onKeyDown = (e: KeyboardEvent) => {
       // Escは「取りやめ」にだけ倒す。誤操作でアップロードが始まる方向には倒さない
       if (e.key === "Escape") onCancel();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
+  }, [onCancel, inline]);
 
-  return (
-    <div className={styles.modalOverlay} onClick={onCancel}>
-      <div
-        className={styles.modal}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="upload-dialog-title"
-        onClick={(e) => e.stopPropagation()}
-      >
+  const body = (
+    <>
         <h2 className={styles.modalTitle} id="upload-dialog-title">
-          {prepared.contentKind === "world"
+          {draft && !draft.modeKnown
+            ? t("upload.dialog.title_unknown")
+            : prepared.contentKind === "world"
             ? overwrite
               ? t("upload.dialog.title_overwrite_world")
               : t("upload.dialog.title_new_world")
@@ -124,8 +122,12 @@ export function UploadAgreementDialog({
               {t("upload.dialog.target_scene", { path: prepared.scenePath })}
             </span>
           </dd>
-          <dt>{t("upload.dialog.account")}</dt>
-          <dd>{prepared.userDisplayName}</dd>
+          {prepared.userDisplayName && (
+            <>
+              <dt>{t("upload.dialog.account")}</dt>
+              <dd>{prepared.userDisplayName}</dd>
+            </>
+          )}
           {/* **prepared.buildTarget は出さない。** あれは「プロジェクトの
               現在のアクティブビルドターゲット」であって、これから上げる先ではない
               （前回Questに上げていればAndroidのまま残っている） */}
@@ -164,7 +166,10 @@ export function UploadAgreementDialog({
             <p className={styles.modalWarnTitle}>
               {t("upload.dialog.overwrite_warn")}
             </p>
+            {!remoteKnown && <p className={styles.muted}>{t("upload.dialog.remote_unknown")}</p>}
             <dl className={styles.modalFacts}>
+              {remoteKnown && (
+              <>
               <dt>{t("upload.dialog.avatar_name")}</dt>
               <dd>{remote.name || t("upload.dialog.no_name")}</dd>
               <dt>{t("upload.dialog.version")}</dt>
@@ -180,6 +185,8 @@ export function UploadAgreementDialog({
               <dd>
                 <ReleaseStatusLabel status={remote.releaseStatus} />
               </dd>
+              </>
+              )}
               <dt>Blueprint ID</dt>
               <dd className={styles.modalMono}>{prepared.blueprintId}</dd>
             </dl>
@@ -314,10 +321,12 @@ export function UploadAgreementDialog({
               checked={overwriteConfirmed}
               onChange={(e) => setOverwriteConfirmed(e.target.checked)}
             />
-            {t("upload.dialog.overwrite_check", {
-              name: remote.name,
-              version: remote.version,
-            })}
+            {remoteKnown
+              ? t("upload.dialog.overwrite_check", {
+                  name: remote.name,
+                  version: remote.version,
+                })
+              : t("upload.dialog.overwrite_check_unknown", { id: prepared.blueprintId })}
           </label>
         )}
 
@@ -331,6 +340,10 @@ export function UploadAgreementDialog({
           <p className={styles.modalMissing}>
             {t("upload.dialog.missing_thumbnail")}
           </p>
+        )}
+
+        {draft && (
+          <p className={styles.muted}>{draft.loading ? t("upload.dialog.draft_loading") : t("upload.dialog.draft_note")}</p>
         )}
 
         <div className={styles.modalActions}>
@@ -351,6 +364,26 @@ export function UploadAgreementDialog({
             })}
           </button>
         </div>
+    </>
+  );
+
+  if (inline) {
+    return (
+      <div className={styles.uploadConsentCard} role="group" aria-labelledby="upload-dialog-title">
+        {body}
+      </div>
+    );
+  }
+  return (
+    <div className={styles.modalOverlay} onClick={onCancel}>
+      <div
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="upload-dialog-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {body}
       </div>
     </div>
   );

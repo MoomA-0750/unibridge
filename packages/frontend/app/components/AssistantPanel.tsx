@@ -28,6 +28,8 @@ import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { toolKey, toolDetail } from "@/lib/assistant-tools";
+import { useUploadOptional } from "../context/UploadContext";
+import { UploadConsentCard } from "./UploadDialogHost";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
@@ -306,6 +308,19 @@ function rememberSession(id: string | null) {
   } catch {
     // 覚えられなくても、この画面の間は効く
   }
+}
+
+/**
+ * Claude からのアップロードの依頼の確認（著作権の同意・上書き先）を、チャットの中にカードで出す。
+ * ここで同意すると、この画面が受け持って下調べのあとそのまま上げる（UploadContext の agreeConsent）。
+ * プロジェクト一覧の画面（UploadProvider の外）では何も出さない
+ */
+function ChatUploadConsent() {
+  const upload = useUploadOptional();
+  const register = upload?.registerConsentHost;
+  useEffect(() => (register ? register() : undefined), [register]);
+  if (!upload?.consent || upload.consent.source !== "claude") return null;
+  return <UploadConsentCard consent={upload.consent} onAgree={upload.agreeConsent} onCancel={upload.declineConsent} />;
 }
 
 export function AssistantPanel() {
@@ -676,6 +691,7 @@ export function AssistantPanel() {
           <UserBubble key={`q-${i}`} text={q.text} queued={<span className={styles.assistantQueuedNote}>{t("assistant.queued")}</span>} />
         ))}
         {running && <ChatTaskProgress />}
+        <ChatUploadConsent />
         {running && <p className={styles.muted}>{t("assistant.thinking")}</p>}
       </div>
       </div>

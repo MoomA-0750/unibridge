@@ -7895,3 +7895,20 @@ a.boothCard {
   z-index: 50;
   width: min(320px, 80vw);
 }
+
+/* Claude のチャットの中に出すアップロードの確認（著作権の同意・上書き先） */
+.uploadConsentCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+  min-width: 0;
+}
+
+.uploadConsentCard .modalTitle {
+  margin: 0;
+  font-size: 15px;
+}

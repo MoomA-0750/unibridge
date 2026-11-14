@@ -53,6 +53,27 @@ async function keepImage(base64, mimeType = "image/jpeg", shot = null) {
 }
 
 /**
+ * Quest（Android）向けに、上げずにビルドと SDK の検査だけを写しで走らせる（VRChat には何も書かない）。
+ * ★Quest・iOS に上げようとすると、毎回いちど「モバイルで使えないシェーダー」で止まっていた（2026-11-14）。
+ *   本人に同意をもらう前に、同じビルドで確かめる
+ */
+async function checkMobileBuild(scenePath, targetId) {
+  const { id } = await api("POST", "/api/upload/bench", { scenePath, targetId, buildTargets: ["Android"] });
+  const deadline = Date.now() + 30 * 60_000;
+  for (;;) {
+    const job = await api("GET", `/api/jobs/${id}`);
+    if (job.state === "failed") return { ok: false, error: job.failedReason || "the check build failed", issues: [] };
+    if (job.state === "completed") break;
+    if (Date.now() > deadline) return { ok: false, error: "timed out waiting for the check build", issues: [] };
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  const r = await api("GET", "/api/upload/result/execute?buildTarget=Android").catch(() => null);
+  if (!r) return { ok: false, error: "Unity did not write the check result (see unity_log upload/execute-Android.log)", issues: [] };
+  const issues = (r.validationIssues ?? []).map((i) => i.text).concat(r.logIssues ?? []).slice(0, 40);
+  return { ok: r.ok === true, errorCode: r.errorCode || undefined, error: r.ok ? undefined : r.error, issues, buildMs: r.buildMs };
+}
+
+/**
  * アップロードの依頼を、終わるか「本人の確認待ち」がしばらく続くまで見守る。確認待ちなら、
  * どの画面に出ているか（shownOn）を返し、依頼は開いたままにする（押せばそのまま上がる）
  */
@@ -63,15 +84,16 @@ async function followUploadRequest(id) {
   let r = await api("GET", `/api/upload/requests/${encodeURIComponent(id)}`);
   for (;;) {
     if (["succeeded", "failed", "cancelled", "expired"].includes(r.status)) break;
-    if (r.status === "confirming") {
+    // pending（確認のカードを Claude パネルに出したまま）も confirming（下調べのあとの確認ダイアログ）も本人待ち
+    if (r.status === "confirming" || (r.status === "pending" && r.shownAt)) {
       confirmingSince ||= Date.now();
       if (Date.now() - confirmingSince > CONFIRM_WAIT_MS) {
         return {
           status: "waiting_for_user",
           requestId: id,
-          shownOn: r.claimedLabel ?? "a unibridge page",
+          shownOn: r.claimedLabel ?? "the confirmation card in the Claude panel",
           message:
-            `The upload confirmation is open on ${r.claimedLabel ?? "a unibridge page"} and the user has not pressed Upload yet. ` +
+            `The upload confirmation is shown on ${r.claimedLabel ?? "the confirmation card in the Claude panel (every open page of this project)"} and the user has not agreed yet. ` +
             "Tell the user where the confirmation is shown and end your reply. If they ask you to continue, call upload_status with this requestId.",
         };
       }
@@ -681,9 +703,10 @@ const tools = [
   {
     name: "upload_avatar",
     description:
-      "Upload (publish) an avatar to VRChat. This does not upload by itself: it opens the usual upload confirmation " +
-      "(VRChat's copyright agreement, and the target avatar when overwriting) on the unibridge screen, and the upload " +
-      "runs only after the user presses Upload there. Waits until it finishes and returns the result per platform. " +
+      "Upload (publish) an avatar to VRChat. This does not upload by itself: it shows a confirmation card in the Claude panel " +
+      "(VRChat's copyright agreement, and the target avatar when overwriting), and the upload runs only after the user agrees there. " +
+      "After that it checks the avatar and uploads without asking again, unless the check finds something different from what the user agreed to. " +
+      "Waits until it finishes and returns the result per platform. " +
       "Overwriting an avatar that is public on VRChat is refused (the user uploads it from the Upload panel). " +
       "The avatar's Blueprint ID decides new vs overwrite. Each platform is built in its own Unity run, so the project's " +
       "current build target does not need to be switched first. Save the scene before calling. A new avatar needs a name. " +
@@ -714,9 +737,13 @@ const tools = [
           type: "boolean",
           description: "Overwrite only: keep the current thumbnail. Otherwise the thumbnail is taken from the Scene view right before uploading.",
         },
+        skipMobileCheck: {
+          type: "boolean",
+          description: "Quest/iOS only: skip the build check (only when check_mobile passed after your last change).",
+        },
       },
     },
-    run: async ({ scenePath, path, platforms, name, description, tags, releaseStatus, keepThumbnail }) => {
+    run: async ({ scenePath, path, platforms, name, description, tags, releaseStatus, keepThumbnail, skipMobileCheck }) => {
       const map = { pc: "Win64", quest: "Android", ios: "iOS" };
       const buildTargets = [...new Set((platforms?.length ? platforms : ["pc"]).map((p) => map[p]).filter(Boolean))];
       if (buildTargets.length === 0) throw new Error('platforms must be some of "pc", "quest", "ios"');
@@ -731,7 +758,22 @@ const tools = [
       if (releaseStatus === "public") throw new Error("Making an avatar public is left to the user. Upload it as private, or ask the user to do it from the Upload panel.");
       if (releaseStatus) info.releaseStatus = releaseStatus;
       if (keepThumbnail) info.keepThumbnail = true;
-      const req = await api("POST", "/api/upload/requests", { scenePath: sp, targetId, buildTargets, info });
+      // Quest・iOS は、本人に同意をもらう前に、上げずにビルドして SDK の検査を通るか確かめる
+      if (!skipMobileCheck && (buildTargets.includes("Android") || buildTargets.includes("iOS"))) {
+        const check = await checkMobileBuild(sp, targetId);
+        if (!check.ok) {
+          return {
+            status: "mobile_check_failed",
+            ...check,
+            message:
+              "Nothing was uploaded and the user was not asked yet. The Quest/iOS build does not pass VRChat's checks. " +
+              "Fix these first (usually: shaders that are not VRChat/Mobile — convert them with VRCQuestTools' Avatar Converter Settings, " +
+              "and remove effects that cannot be converted only on mobile with VRCQuestTools' Platform GameObject Remover), " +
+              "run check_mobile until it passes, then call upload_avatar again with skipMobileCheck. Tell the user what you changed for mobile.",
+          };
+        }
+      }
+      const req = await api("POST", "/api/upload/requests", { scenePath: sp, targetId, ...(path ? { targetName: path } : {}), buildTargets, info });
 
       return await followUploadRequest(req.id);
     },
@@ -750,6 +792,27 @@ const tools = [
       required: ["requestId"],
     },
     run: async ({ requestId }) => followUploadRequest(requestId),
+  },
+  {
+    name: "check_mobile",
+    description:
+      "Check whether the avatar can be uploaded to Quest/iOS, without uploading: builds it for Android in the upload copy of the project " +
+      "(the same build as the real upload, including VRCQuestTools / NDMF conversion) and returns VRChat SDK's errors " +
+      "(for example shaders that are not VRChat/Mobile). Nothing is written to VRChat and the scene is not changed. Takes one to a few minutes. " +
+      "upload_avatar runs this automatically for quest/ios.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        path: { type: "string", description: "Path of the avatar root. Omit if the scene has only one avatar." },
+      },
+    },
+    run: async ({ scenePath, path }) => {
+      const sp = await currentScenePath(scenePath);
+      let targetId;
+      if (path) targetId = (await resolve(path, sp)).node.id;
+      return checkMobileBuild(sp, targetId);
+    },
   },
   {
     name: "list_history",

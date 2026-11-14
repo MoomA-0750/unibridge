@@ -47,6 +47,10 @@ export type UploadRequest = {
   claimedBy?: string;
   /** 受け持った画面の機器（「iPhone の Safari」など。道具が Claude に、確認がどこに出たかを伝える） */
   claimedLabel?: string;
+  /** 確認に出す名前（Claude が指したアバターの道筋） */
+  targetName?: string;
+  /** そのプロジェクトの画面が最後に依頼を見に来た時刻（確認のカードを出せる画面がある） */
+  shownAt?: number;
   /** 終わったときの一言（失敗の理由・取りやめ・届いた版など） */
   message?: string;
   /** プラットフォームごとの結果（成功・失敗、アバターの id・版） */
@@ -55,8 +59,10 @@ export type UploadRequest = {
 
 const FINAL: UploadRequestStatus[] = ["succeeded", "failed", "cancelled", "expired"];
 
-/** 画面が受け持たないまま、これより経ったら諦める（画面を開いていない） */
+/** どの画面も見に来ないまま、これより経ったら諦める（画面を開いていない） */
 const UNCLAIMED_TTL_MS = 2 * 60 * 1000;
+/** 確認のカードを出したまま本人が押さずに、これより経ったら諦める */
+const UNANSWERED_TTL_MS = 60 * 60 * 1000;
 /** 終わった依頼を覚えておく時間（道具が結果を読みに来るまで） */
 const FINISHED_TTL_MS = 60 * 60 * 1000;
 
@@ -65,7 +71,12 @@ let seq = 0;
 
 function sweep(now = Date.now()): void {
   for (const r of requests.values()) {
-    if (r.status === "pending" && now - r.createdAt > UNCLAIMED_TTL_MS) {
+    if (r.status === "pending" && r.shownAt && now - r.createdAt > UNANSWERED_TTL_MS) {
+      r.status = "expired";
+      r.message = "The user did not answer the upload confirmation in the Claude panel for an hour.";
+      r.updatedAt = now;
+    }
+    if (r.status === "pending" && !r.shownAt && now - r.createdAt > UNCLAIMED_TTL_MS) {
       r.status = "expired";
       r.message =
         "No unibridge page with this project was open and recently used, so the upload confirmation could not be shown. " +
@@ -85,6 +96,11 @@ export function activeUploadRequest(): UploadRequest | null {
   sweep();
   for (const r of requests.values()) if (!isFinal(r.status)) return r;
   return null;
+}
+
+/** そのプロジェクトの画面が依頼を見た（確認のカードを出した） */
+export function markUploadRequestShown(r: UploadRequest, projectId: string | undefined, now = Date.now()): void {
+  if (r.status === "pending" && projectId && projectId === r.projectId) r.shownAt = now;
 }
 
 export function createUploadRequest(
@@ -135,11 +151,12 @@ export function mayClaim(client: string, now = Date.now()): boolean {
 }
 
 /** 画面が受け持つ。先に受け持った画面だけが true */
-export function claimUploadRequest(id: string, by: string, label?: string): UploadRequest | null {
+export function claimUploadRequest(id: string, by: string, label?: string, consented = false): UploadRequest | null {
   sweep();
   const r = requests.get(id);
   if (!r || r.status !== "pending") return null;
-  if (!mayClaim(by)) return null;
+  // 本人がその画面の確認で同意を押したなら、その画面が受け持つ（先に押した1つだけ）
+  if (!consented && !mayClaim(by)) return null;
   r.status = "preparing";
   r.claimedBy = by;
   if (label) r.claimedLabel = label;
@@ -163,13 +180,13 @@ export function reportUploadRequest(
 }
 
 /** 道具の側がやめる（Claude の返答を止めたときなど）。画面は次に見たとき確認ダイアログを閉じる */
-export function cancelUploadRequest(id: string): UploadRequest | null {
+export function cancelUploadRequest(id: string, byUser = false): UploadRequest | null {
   const r = requests.get(id);
   if (!r || isFinal(r.status)) return r ?? null;
   // 押したあと（アップロード中）は止めない。VRChat 側に上がりかけている
   if (r.status === "executing") return r;
   r.status = "cancelled";
-  r.message = "Cancelled by the requester.";
+  r.message = byUser ? "The user declined the upload in the confirmation." : "Cancelled by the requester.";
   r.updatedAt = Date.now();
   return r;
 }

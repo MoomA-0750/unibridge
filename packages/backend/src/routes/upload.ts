@@ -15,6 +15,7 @@ import {
   activeUploadRequest,
   cancelUploadRequest,
   claimUploadRequest,
+  markUploadRequestShown,
   notePresence,
   createUploadRequest,
   getUploadRequest,
@@ -424,6 +425,7 @@ const uploadRequestSchema = z.object({
   scenePath: z.string().min(1).optional(),
   targetId: z.string().min(1).optional(),
   targetPath: z.string().min(1).optional(),
+  targetName: z.string().max(200).optional(),
   buildTargets: z.array(buildTargetSchema).min(1).default(["Win64"]),
   info: z
     .object({
@@ -453,7 +455,10 @@ uploadRouter.get("/requests/active", (c) => {
   const client = c.req.query("client");
   const lastInputAt = Number(c.req.query("lastInputAt"));
   if (client && Number.isFinite(lastInputAt)) notePresence(client.slice(0, 100), lastInputAt, c.req.query("label")?.slice(0, 60));
-  return c.json({ request: activeUploadRequest() });
+  const r = activeUploadRequest();
+  // そのプロジェクトの画面が見に来た＝確認のカードを出せる（出したまま待つ）
+  if (r && client) markUploadRequestShown(r, c.req.header("X-Unibridge-Project") ?? c.req.query("project") ?? undefined);
+  return c.json({ request: r });
 });
 
 uploadRouter.get("/requests/:id", (c) => {
@@ -464,12 +469,16 @@ uploadRouter.get("/requests/:id", (c) => {
 
 const clientSchema = z.object({ client: z.string().min(1).max(100) });
 
-uploadRouter.post("/requests/:id/claim", zValidator("json", clientSchema.extend({ label: z.string().max(60).optional() })), (c) => {
-  const { client, label } = c.req.valid("json");
-  const r = claimUploadRequest(c.req.param("id"), client, label);
+uploadRouter.post(
+  "/requests/:id/claim",
+  zValidator("json", clientSchema.extend({ label: z.string().max(60).optional(), consented: z.boolean().optional() })),
+  (c) => {
+  const { client, label, consented } = c.req.valid("json");
+  const r = claimUploadRequest(c.req.param("id"), client, label, consented === true);
   if (!r) return c.json({ error: "already taken or finished" }, 409);
   return c.json(r);
-});
+},
+);
 
 uploadRouter.post(
   "/requests/:id/report",
@@ -489,8 +498,10 @@ uploadRouter.post(
   },
 );
 
-uploadRouter.post("/requests/:id/cancel", (c) => {
-  const r = cancelUploadRequest(c.req.param("id"));
+uploadRouter.post("/requests/:id/cancel", async (c) => {
+  // by: "user" … 本人が確認のカードで「やめる」を押した
+  const body = (await c.req.json().catch(() => null)) as { by?: string } | null;
+  const r = cancelUploadRequest(c.req.param("id"), body?.by === "user");
   if (!r) return c.json({ error: "no such upload request" }, 404);
   return c.json(r);
 });

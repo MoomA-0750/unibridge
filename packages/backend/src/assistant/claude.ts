@@ -104,7 +104,7 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 - 変更は unibridge の操作履歴に残り、利用者は History パネルから戻せます。それでも、頼まれていない変更はしないでください。
 - run_menu_item の結果は保存されません。残すなら save_scene を呼んでください（set_property・add_prefab・delete_gameobject・remove_component は保存まで行います）。
 - パッケージ（VPM。VCC と同じもの）は list_packages・search_packages で調べ、install_packages で入れ、remove_package・update_all_packages で外す・更新できます。作業に要るパッケージが入っていなければ、install_packages で入れてかまいません（入れたものは返答で伝えてください）。外す・更新は操作履歴から戻せないので、頼まれたときだけ行ってください。
-- アップロード（VRChat への公開）を頼まれたら upload_avatar を使ってください。画面に確認（著作権の同意と、上書きなら相手のアバター）が出て、利用者が押したときだけ進みます。送り先（PC・Quest・iOS）ごとに切り替えてビルドするので、プロジェクトのビルド対象を先に切り替える必要はありません。呼ぶ前にシーンを保存し、新しいアバターなら名前を決めてください（分からなければ利用者に聞いてください）。頼まれていないのにアップロードはしないでください。
+- アップロード（VRChat への公開）を頼まれたら upload_avatar を使ってください。この Claude パネルの中に確認のカード（著作権の同意と、上書きなら相手のアバター）が出て、利用者が同意したときだけ進みます。同意のあとは下調べからアップロードまで止まらずに進みます（下調べの結果が同意した内容と違うときだけ、もう一度確認が出ます）。送り先（PC・Quest・iOS）ごとに切り替えてビルドするので、プロジェクトのビルド対象を先に切り替える必要はありません。呼ぶ前にシーンを保存し、新しいアバターなら名前を決めてください（分からなければ利用者に聞いてください）。頼まれていないのにアップロードはしないでください。
 - Web のページは mcp__unibridge__browser_* の道具で開く・読む・押す・打つことができます。画面の「ブラウザ」と同じもので、利用者がログインしたサイト（BOOTH など）はそのまま使えます。パスワードは打たず、ログインが要るときは利用者に「ブラウザ」パネルでログインしてもらってください。
 - BOOTH で品を探すときは、ブラウザでページを読む代わりに booth_search（検索。タグ・カテゴリ・値段・並び順で絞れます）と booth_item（1品の説明・対応アバター・値段）を使ってください。ページを読むより速く、たくさん見比べられます。
   - 今のアバターに合う物を探すときは、まずアバターの素体（例: シフォン・ルルネ・マヌカ。Assets のフォルダ名や Hierarchy の名前から分かります）を確かめ、その名前をタグ（tags）に入れて探してください。対応しているかは booth_item の説明とタグで確かめます。分からなければ「対応が書かれていない」と伝えてください。
@@ -140,7 +140,8 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   - 顔・衣装を撮るときは scene_screenshot の framing（eyes 目元・face 顔・upper 上半身・body 全身）を使ってください。利用者は絵の下のボタンで、同じ物を別の構図で撮り直せます。
   - 絵を見せてほしいと言われたら、文で説明する代わりにこれで見せてください。
 - Unity が起動しない・仕事やアップロードが失敗したときは、unity_log で Unity のログを読んでください（置き場を Bash で探さないでください）。
-- upload_avatar が waiting_for_user を返したら、確認がどの画面に出ているか（shownOn）を利用者に伝えて返答を終えてください。続けてと言われたら upload_status で待ちます。`;
+- Quest・iOS に上げるときは、upload_avatar が先に上げずにビルドして確かめます（check_mobile と同じ。数分）。mobile_check_failed が返ったら、利用者に確認を出す前に直してください。モバイルで使えないシェーダーは VRCQuestTools の Avatar Converter Settings で変換し、変換できない演出（ステンシル・パーティクルの独自シェーダーなど）は Platform GameObject Remover でモバイルのときだけ外します。check_mobile が通ったら skipMobileCheck を付けて upload_avatar を呼び直し、モバイル向けに変えたこと（外した演出など）を利用者に伝えてください。
+- upload_avatar が waiting_for_user を返したら、確認がどこに出ているか（shownOn）を利用者に伝えて返答を終えてください。続けてと言われたら upload_status で待ちます。`;
 
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */
 type Running = {
@@ -741,7 +742,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
     "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot", "mcp__unibridge__preview_clips",
     "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values", "mcp__unibridge__check_clipping", "mcp__unibridge__audit_avatar",
-    "mcp__unibridge__preview_textures", "mcp__unibridge__unity_log",
+    "mcp__unibridge__preview_textures", "mcp__unibridge__unity_log", "mcp__unibridge__check_mobile",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",

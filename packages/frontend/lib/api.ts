@@ -1047,6 +1047,8 @@ export type UploadRequestItem = {
   buildTargets: UploadBuildTarget[];
   info: { name?: string; description?: string; tags?: string[]; releaseStatus?: "private" | "public"; keepThumbnail?: boolean };
   status: string;
+  /** 確認に出す名前（Claude が指したアバターの道筋） */
+  targetName?: string;
 };
 
 /** 画面が名乗る（どの画面にアップロードの確認を出すかを backend が決める） */
@@ -1064,10 +1066,19 @@ export function fetchUploadRequest(id: string): Promise<UploadRequestItem> {
   return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}`, { cache: "no-store" });
 }
 
-export function claimUploadRequest(id: string, client: string, label?: string): Promise<UploadRequestItem> {
+export function claimUploadRequest(id: string, client: string, label?: string, consented?: boolean): Promise<UploadRequestItem> {
   return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}/claim`, {
     method: "POST",
-    body: JSON.stringify({ client, label }),
+    // consented: 本人がこの画面の確認で同意を押した（どの画面が受け持つかの順を問わない）
+    body: JSON.stringify({ client, label, ...(consented ? { consented: true } : {}) }),
+  });
+}
+
+/** 本人が確認のカードで「やめる」を押した（受け持つ前の依頼を断る） */
+export function declineUploadRequest(id: string): Promise<UploadRequestItem> {
+  return request<UploadRequestItem>(`/api/upload/requests/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ by: "user" }),
   });
 }
 

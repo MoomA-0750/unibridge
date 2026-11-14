@@ -193,7 +193,7 @@ export function UploadPanel() {
   const {
     stage,
     prepared,
-    prepare,
+    askConsent,
     notice,
     executed,
     steps,
@@ -446,13 +446,18 @@ export function UploadPanel() {
     const sep = effectiveTargetKey.indexOf(":");
     const kind = sep < 0 ? "" : effectiveTargetKey.slice(0, sep);
     const value = sep < 0 ? "" : effectiveTargetKey.slice(sep + 1);
-    prepare({
-      scenePath: form.scenePath || undefined,
-      targetId: kind === "id" ? value : undefined,
-      targetPath: kind === "path" ? value : undefined,
-      info: buildInfo(),
-      buildTargets: selectedTargets,
-    });
+    // ★押した瞬間に確認（著作権の同意・上書き先）を出し、同意したら下調べのあとそのまま上げる
+    //   （以前は下調べを待ってから確認ダイアログが出て、押すまで進まなかった）
+    askConsent(
+      {
+        scenePath: form.scenePath || undefined,
+        targetId: kind === "id" ? value : blueprintTarget?.id,
+        targetPath: kind === "path" ? value : undefined,
+        info: buildInfo(),
+        buildTargets: selectedTargets,
+      },
+      kind === "path" ? value : (blueprintTarget?.name ?? ""),
+    );
   };
 
   return (

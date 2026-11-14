@@ -10,7 +10,10 @@ import { executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-s
 import {
   ApiError,
   claimUploadRequest,
+  declineUploadRequest,
   fetchActiveUploadRequest,
+  fetchBlueprint,
+  fetchMyAvatars,
   fetchUploadRequest,
   fetchUploadResult,
   reportUploadRequest,
@@ -24,6 +27,7 @@ import type {
   UploadResult,
   UploadTargetOutcome,
 } from "@/lib/types";
+import { KNOWN_AGREEMENT_TEXT, preAgreementHolds, type PreAgreement } from "@/lib/upload-agreement";
 
 // ---------------------------------------------------------------------------
 // VRChatアバターのアップロードの導線（Phase 3 タスク3）
@@ -36,9 +40,12 @@ import type {
 //     → ユーザーが承諾
 //     → execute（約143秒。ここで初めて採番・ビルド・アップロードが起きる）
 //
-// **`agreed` を立てるのはこのファイルの agreeAndExecute だけ**で、
-// 呼び出せるのは confirming（＝ダイアログが出ている）ときに限る。
-// プログラムの判断で execute を投げる経路を作らないこと。
+// **`agreed` を立てるのは本人が押した同意だけ**:
+//   - agreeAndExecute: confirming（＝ダイアログが出ている）ときに限る
+//   - agreeConsent: 下調べの前の確認（Upload パネルで押した瞬間・Claude のチャットのカード）で本人が
+//     押したとき。下調べの結果が同意した内容のとおり（lib/upload-agreement.ts）なら、そのまま execute。
+//     違えば confirming に落として聞き直す
+// プログラムの判断だけで execute を投げる経路を作らないこと。
 //
 // AutoPreviewContext と同じくprovider階層に置いてある。理由は2つ:
 //   - executeは3分近くかかる。dockviewのタブを切り替えるとパネルは
@@ -152,14 +159,7 @@ type UploadContextValue = {
    * シーンにアバターが複数ある場合の指定（タスク5）。どちらも省略すると
    * Unity側が自動で選び、複数あれば `ambiguous_target` で候補を返す。
    */
-  prepare: (req: {
-    scenePath?: string;
-    targetId?: string;
-    targetPath?: string;
-    info: UploadInfo;
-    /** アップロード先。1件以上。順序はここで正規化される */
-    buildTargets: UploadBuildTarget[];
-  }) => void;
+  prepare: (req: PrepareReq, pre?: PreAgreement) => void;
   /**
    * ユーザーが同意文を読んで承諾した。**ここで初めて execute を投げる。**
    * confirming 以外では何もしない（プログラムからの自動同意を防ぐ）。
@@ -167,11 +167,61 @@ type UploadContextValue = {
   agreeAndExecute: () => void;
   /** 確認ダイアログを閉じる（アップロードはしない） */
   cancel: () => void;
+  /** 下調べの前の確認（先に同意する）。出していなければ null */
+  consent: UploadConsent | null;
+  /** 下調べの前の確認を出す（Upload パネルで押した瞬間） */
+  askConsent: (req: PrepareReq, targetName: string) => void;
+  /** 下調べの前の確認で本人が同意した。下調べのあと、内容が同じならそのまま上げる */
+  agreeConsent: () => void;
+  /** 下調べの前の確認をやめる */
+  declineConsent: () => void;
+  /** チャットが確認のカードを出せる（出せる間は画面全体のダイアログにしない）。外す関数を返す */
+  registerConsentHost: () => () => void;
+  consentHosts: number;
   /** 結果表示を消して最初に戻る */
   reset: () => void;
 };
 
+export type PrepareReq = {
+  scenePath?: string;
+  targetId?: string;
+  targetPath?: string;
+  info: UploadInfo;
+  /** アップロード先。1件以上。順序はここで正規化される */
+  buildTargets: UploadBuildTarget[];
+};
+
+/** 下調べの前の確認。draft は分かったもの（シーンの Blueprint ID・自分のアバターの一覧）から組み立てた仮の下調べ結果 */
+export type UploadConsent = {
+  source: "panel" | "claude";
+  /** Claude からの依頼の id（押したら受け持つ） */
+  requestId?: string;
+  req: PrepareReq;
+  draft: UploadResult;
+  modeKnown: boolean;
+  remoteKnown: boolean;
+  loading: boolean;
+};
+
 const UploadContext = createContext<UploadContextValue | null>(null);
+
+/** UploadProvider の外（プロジェクト一覧の Claude パネル）では null */
+export function useUploadOptional(): UploadContextValue | null {
+  return useContext(UploadContext);
+}
+
+/** 下調べの前の仮の結果 */
+function draftResult(req: PrepareReq, targetName: string): UploadResult {
+  return {
+    phase: "draft", ok: true, errorCode: "", error: "",
+    scenePath: req.scenePath ?? "", targetId: req.targetId ?? "", targetName, candidates: [],
+    buildTarget: "", platform: "", loggedIn: true, userDisplayName: "", canPublishAvatars: true,
+    mode: "", contentKind: "avatar", blueprintId: "", agreementText: KNOWN_AGREEMENT_TEXT,
+    remote: { id: "", name: "", description: "", releaseStatus: "", version: 0, updatedAt: "", thumbnailImageUrl: "", authorId: "", authorName: "", ownedByCurrentUser: true },
+    uploaded: false, avatarUrl: "", version: 0, bundleBytes: 0, blueprintIdSaved: false, orphanRecordId: "",
+    recordMs: 0, agreeMs: 0, buildMs: 0, uploadMs: 0, totalMs: 0,
+  } as UploadResult;
+}
 
 export function useUpload(): UploadContextValue {
   const ctx = useContext(UploadContext);
@@ -331,6 +381,8 @@ type UploadSession =
       info: UploadInfo;
       buildTargets: UploadBuildTarget[];
       startedAt: number;
+      /** 下調べの前に本人が同意した内容（あれば、結果がこのとおりならそのまま上げる） */
+      pre?: PreAgreement;
     }
   | { phase: "confirming"; prepared: UploadResult; info: UploadInfo; buildTargets: UploadBuildTarget[]; savedAt: number }
   | {
@@ -501,6 +553,18 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
   /** アップロードのジョブの中でサムネイルを撮り直すか（段階の一覧に出す） */
   const [thumbnail, setThumbnail] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  /** 下調べの前の確認（先に同意する） */
+  const [consent, setConsent] = useState<UploadConsent | null>(null);
+  const consentRef = useRef<UploadConsent | null>(null);
+  useEffect(() => {
+    consentRef.current = consent;
+  }, [consent]);
+  /** チャットの Claude パネルが確認のカードを出せる数（0 なら画面全体のダイアログで出す） */
+  const [consentHosts, setConsentHosts] = useState(0);
+  const registerConsentHost = useCallback(() => {
+    setConsentHosts((n) => n + 1);
+    return () => setConsentHosts((n) => n - 1);
+  }, []);
 
   // stageのsetStateの反映を待たずに二重投入を弾く（連打対策）。
   // executeは押し間違いがそのままVRChatへの書き込みになるので、
@@ -519,7 +583,9 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
   }, []);
 
   /** 下調べのジョブを最後まで追って、確認ダイアログか失敗へ進める（ページを更新したあとも使う） */
-  const followPrepare = useCallback(async (jobId: string, reqInfo: UploadInfo, targets: UploadBuildTarget[]): Promise<void> => {
+  const runExecuteRef = useRef<(target: UploadResult, info: UploadInfo, targets: UploadBuildTarget[]) => void>(() => {});
+  const followPrepare = useCallback(async (jobId: string, reqInfo: UploadInfo, targets: UploadBuildTarget[], pre?: PreAgreement): Promise<void> => {
+    let go: UploadResult | null = null;
     try {
       const outcome = await followJob(jobId, onJobLog);
       const result = await fetchUploadResult("prepare").catch(() => null);
@@ -540,8 +606,15 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         return;
       }
 
+      // 先に同意した内容のとおりなら、確認ダイアログを出さずに上げる（下の finally のあと）
+      if (pre && preAgreementHolds(result, pre, reqInfo)) {
+        go = result;
+        setPrepared(result);
+        return;
+      }
       writeSession(projectId, { phase: "confirming", prepared: result, info: reqInfo, buildTargets: targets, savedAt: Date.now() });
       setPrepared(result);
+      if (pre) setNotice(t("upload.notice.reconfirm"));
       setStage("confirming");
     } catch (e) {
       writeSession(projectId, null);
@@ -550,16 +623,11 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     } finally {
       busyRef.current = false;
     }
+    if (go) runExecuteRef.current(go, reqInfo, targets);
   }, [onJobLog, t, projectId]);
 
   const prepare = useCallback(
-    (req: {
-      scenePath?: string;
-      targetId?: string;
-      targetPath?: string;
-      info: UploadInfo;
-      buildTargets: UploadBuildTarget[];
-    }) => {
+    (req: PrepareReq, pre?: PreAgreement) => {
       if (busyRef.current) return;
       const targets = sortBuildTargets(req.buildTargets);
       // 呼び出し側（パネル）が0件では押せないようにしているが、ここでも止める。
@@ -599,9 +667,10 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
             info: req.info,
             buildTargets: targets,
             startedAt: now,
+            ...(pre ? { pre } : {}),
           });
           const job = await submitUploadPrepare(request);
-          await followPrepare(job.id, req.info, targets);
+          await followPrepare(job.id, req.info, targets, pre);
         } catch (e) {
           writeSession(projectId, null);
           setError(e);
@@ -660,16 +729,12 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     }
   }, [onJobLog, t]);
 
-  const agreeAndExecute = useCallback(() => {
-    // 「confirming である」＝確認ダイアログが出ていて、ユーザーがそこで
-    // 押した、ということ。この条件を外すと自動同意の経路ができてしまう
-    if (stage !== "confirming" || !prepared || busyRef.current) return;
+  /** 本人が同意した（確認ダイアログか、下調べの前の確認で）ものを上げる。呼ぶのは同意の経路だけ */
+  const runExecute = useCallback((target: UploadResult, info: UploadInfo | null, targets: UploadBuildTarget[]) => {
+    if (busyRef.current) return;
     busyRef.current = true;
-
-    const target = prepared;
     const overwrite = target.mode === "overwrite";
 
-    const targets = buildTargets;
     const platforms = targets
       .map((bt) => UPLOAD_BUILD_TARGET_LABEL[bt])
       .join(t("upload.platform_join"));
@@ -738,7 +803,17 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         busyRef.current = false;
       }
     })();
-  }, [stage, prepared, info, buildTargets, t, getPreviewPose, projectId, followExecute]);
+  }, [t, getPreviewPose, projectId, followExecute]);
+  useEffect(() => {
+    runExecuteRef.current = runExecute;
+  }, [runExecute]);
+
+  const agreeAndExecute = useCallback(() => {
+    // 「confirming である」＝確認ダイアログが出ていて、ユーザーがそこで
+    // 押した、ということ。この条件を外すと自動同意の経路ができてしまう
+    if (stage !== "confirming" || !prepared || busyRef.current) return;
+    runExecute(prepared, info, buildTargets);
+  }, [stage, prepared, info, buildTargets, runExecute]);
 
   const cancel = useCallback(() => {
     // 承諾せずに閉じた場合。prepareは何も採番していないので後始末は要らない。
@@ -845,7 +920,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         } else {
           showFollowing();
         }
-        if (session.phase === "prepare") await followPrepare(jobId, session.info, session.buildTargets);
+        if (session.phase === "prepare") await followPrepare(jobId, session.info, session.buildTargets, session.pre);
         else await followExecute(jobId, session.buildTargets);
       } finally {
         busyRef.current = false;
@@ -875,6 +950,96 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     handledRef.current = readHandled(projectId);
     reportedRef.current = null;
   }, [projectId]);
+  /**
+   * 下調べの前の確認を出す。新規か上書きか・上書き先を、Unity を起動し直さずに分かる範囲で調べる
+   * （シーンの Blueprint ID は常駐の Unity から、名前・版は前に取った自分のアバターの一覧から）
+   */
+  const openConsent = useCallback((req: PrepareReq, targetName: string, source: "panel" | "claude", requestId?: string) => {
+    const base: UploadConsent = {
+      source,
+      requestId,
+      req: { ...req, buildTargets: sortBuildTargets(req.buildTargets) },
+      draft: draftResult(req, targetName),
+      modeKnown: false,
+      remoteKnown: false,
+      loading: !!req.targetId,
+    };
+    setConsent(base);
+    if (!req.targetId) return;
+    void (async () => {
+      const bp = await fetchBlueprint(req.targetId!, req.scenePath).catch(() => null);
+      const list = await fetchMyAvatars().catch(() => null);
+      const next: UploadConsent = { ...base, loading: false, draft: { ...base.draft } };
+      if (list?.userDisplayName) next.draft.userDisplayName = list.userDisplayName;
+      if (bp) {
+        next.modeKnown = true;
+        if (bp.found && bp.blueprintId) {
+          next.draft.mode = "overwrite";
+          next.draft.blueprintId = bp.blueprintId;
+          const remote = list?.avatars.find((a) => a.id === bp.blueprintId);
+          if (remote) {
+            next.remoteKnown = true;
+            next.draft.remote = {
+              ...next.draft.remote,
+              id: remote.id,
+              name: remote.name,
+              description: remote.description,
+              releaseStatus: remote.releaseStatus,
+              version: remote.version,
+              updatedAt: remote.updatedAt,
+            };
+          }
+        } else next.draft.mode = "create";
+      }
+      setConsent((c) => (c && c.source === base.source && c.requestId === base.requestId && c.req === base.req ? next : c));
+    })();
+  }, []);
+
+  const askConsent = useCallback(
+    (req: PrepareReq, targetName: string) => {
+      if (busyRef.current) return;
+      openConsent(req, targetName, "panel");
+    },
+    [openConsent],
+  );
+
+  const agreeConsent = useCallback(() => {
+    const c = consentRef.current;
+    if (!c || c.loading || busyRef.current) return;
+    const pre: PreAgreement = {
+      agreementText: c.draft.agreementText,
+      mode: c.modeKnown ? (c.draft.mode as "create" | "overwrite") : null,
+      blueprintId: c.draft.blueprintId || null,
+      remote: c.remoteKnown ? { name: c.draft.remote.name, version: c.draft.remote.version } : null,
+      claude: c.source === "claude",
+    };
+    setConsent(null);
+    void (async () => {
+      if (c.source === "claude" && c.requestId) {
+        // 押した画面が受け持つ（別の画面で先に押されていたら断られる）
+        const claimed = await claimUploadRequest(c.requestId, clientId, deviceLabel(), true).catch(() => null);
+        if (!claimed) {
+          setNotice(t("upload.consent.taken"));
+          return;
+        }
+        setHandled({ id: c.requestId, client: clientId });
+      }
+      prepare(c.req, pre);
+    })();
+  }, [clientId, setHandled, prepare, t]);
+
+  const declineConsent = useCallback(() => {
+    const c = consentRef.current;
+    if (!c) return;
+    setConsent(null);
+    setNotice(t("upload.notice.cancelled"));
+    if (c.source === "claude" && c.requestId) void declineUploadRequest(c.requestId).catch(() => {});
+  }, [t]);
+  const openConsentRef = useRef(openConsent);
+  useEffect(() => {
+    openConsentRef.current = openConsent;
+  });
+
   const stageRef = useRef(stage);
   const prepareRef = useRef(prepare);
   const cancelRef = useRef(cancel);
@@ -905,20 +1070,30 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           return;
         }
         const st = stageRef.current;
-        if (busyRef.current || st === "preparing" || st === "confirming" || st === "executing") return;
         const label = deviceLabel();
         const r = await fetchActiveUploadRequest({ client: clientId, lastInputAt: lastInputAt(), label }).catch(() => null);
-        if (!r || r.status !== "pending" || r.projectId !== projectId) return;
-        const claimed = await claimUploadRequest(r.id, clientId, label).catch(() => null);
-        if (!claimed || busyRef.current) return;
-        setHandled({ id: r.id, client: clientId });
-        prepareRef.current({
-          scenePath: r.scenePath,
-          targetId: r.targetId,
-          targetPath: r.targetPath,
-          info: r.info ?? {},
-          buildTargets: r.buildTargets,
-        });
+        const shown = consentRef.current?.source === "claude" ? consentRef.current : null;
+        // ★Claude からの依頼は、受け持たずに確認のカードを出す（そのプロジェクトのどの画面にも出る）。
+        //   本人が押した画面が受け持って下調べを始める（以前は見えている画面が受け持ってすぐ下調べを始め、
+        //   本人の見ていない画面に確認が出て止まった）
+        if (!r || r.status !== "pending" || r.projectId !== projectId) {
+          if (shown) setConsent(null);
+          return;
+        }
+        if (shown?.requestId === r.id) return;
+        if (busyRef.current || consentRef.current || st === "preparing" || st === "confirming" || st === "executing") return;
+        openConsentRef.current(
+          {
+            scenePath: r.scenePath,
+            targetId: r.targetId,
+            targetPath: r.targetPath,
+            info: r.info ?? {},
+            buildTargets: r.buildTargets,
+          },
+          r.targetName ?? r.targetPath ?? "",
+          "claude",
+          r.id,
+        );
       } finally {
         running = false;
       }
@@ -1011,6 +1186,12 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         agreeAndExecute,
         cancel,
         reset,
+        consent,
+        askConsent,
+        agreeConsent,
+        declineConsent,
+        registerConsentHost,
+        consentHosts,
       }}
     >
       {children}
