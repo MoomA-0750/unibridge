@@ -3531,6 +3531,55 @@
   font-size: 0.9em;
 }
 
+/* コードの塊（上の帯に言語の名前と「コピー」） */
+.mdCodeBlock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+
+.mdCodeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 0 10px;
+  min-height: 28px;
+}
+
+.mdCodeLang {
+  color: var(--muted);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mdCopyButton {
+  flex: none;
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--code-fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mdCopyButton:hover {
+  background: var(--raised);
+}
+
+.mdCodeBlock .mdPre {
+  padding-top: 4px;
+  border-radius: 0;
+}
+
 .mdPre {
   margin: 0;
   padding: 8px 10px;

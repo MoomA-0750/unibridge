@@ -142,6 +142,65 @@ function InlineImage({ id, alt }: { id: string; alt: string }) {
   );
 }
 
+/** 文字をクリップボードに写す。http で開いた iPhone などクリップボードの API が使えないときは、選んで写す */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 下の方法で写す
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "0";
+  ta.style.left = "0";
+  ta.style.opacity = "0";
+  // iOS は 16px 未満の欄を選ぶと拡大するので、大きさを揃える
+  ta.style.fontSize = "16px";
+  document.body.appendChild(ta);
+  try {
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    ta.remove();
+  }
+}
+
+/** コードの塊。右上の「コピー」で中身を写す（言語の名前があれば左上に出す） */
+function CodeBlock({ text, lang }: { text: string; lang: string }) {
+  const t = useT();
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const id = window.setTimeout(() => setState("idle"), 1500);
+    return () => window.clearTimeout(id);
+  }, [state]);
+  return (
+    <div className={styles.mdCodeBlock}>
+      <div className={styles.mdCodeBar}>
+        <span className={styles.mdCodeLang}>{lang}</span>
+        <button
+          type="button"
+          className={styles.mdCopyButton}
+          onClick={() => void copyText(text).then((ok) => setState(ok ? "copied" : "failed"))}
+        >
+          {state === "copied" ? t("assistant.copied") : state === "failed" ? t("assistant.copy_failed") : t("assistant.copy")}
+        </button>
+      </div>
+      <pre className={styles.mdPre}>
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
+
 /** 画像だけの行（何枚か並べたもの）か */
 function isImageLine(line: string): boolean {
   const rest = line.replace(/!\[[^\]]*\]\([^)\s]+\)/g, "").trim();
@@ -153,6 +212,15 @@ function splitRow(line: string): string[] {
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|")) s = s.slice(0, -1);
   return s.split("|").map((c) => c.trim());
+}
+
+/** コードの開き（``` か ~~~ を3つ以上。後ろは言語の名前。` を含む行は開きにしない） */
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})([^`]*)$/;
+
+/** 開いたのと同じ記号で、同じ数以上だけの行か（言語の名前などが付いた行では閉じない） */
+function closesFence(line: string, fence: string): boolean {
+  const t = line.trim();
+  return t.length >= fence.length && t[0] === fence[0] && /^(`+|~+)$/.test(t);
 }
 
 const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
@@ -175,12 +243,16 @@ function parse(src: string): Block[] {
       i++;
       continue;
     }
-    // コード（閉じていなければ最後まで）
-    if (line.trim().startsWith("```")) {
-      const lang = line.trim().slice(3).trim();
+    // コード（閉じていなければ最後まで）。★閉じるのは、開いたのと同じ記号で、同じ数以上だけの行
+    //   （CommonMark と同じ）。Claude が ````markdown の中に ``` のブロックを入れて書いたとき、
+    //   内側の最初の ``` で外側を閉じてしまい、以後の本文とコードが入れ違っていた（2026-11-14）
+    const open = FENCE_OPEN.exec(line);
+    if (open) {
+      const fence = open[1];
+      const lang = open[2].trim();
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith("```")) body.push(lines[i++]);
+      while (i < lines.length && !closesFence(lines[i], fence)) body.push(lines[i++]);
       const closed = i < lines.length;
       i++;
       blocks.push({ kind: "code", text: body.join("\n"), lang, closed });
@@ -225,7 +297,7 @@ function parse(src: string): Block[] {
       i < lines.length &&
       lines[i].trim() &&
       !LIST_ITEM.test(lines[i]) &&
-      !lines[i].trim().startsWith("```") &&
+      !FENCE_OPEN.test(lines[i]) &&
       !isImageLine(lines[i]) &&
       !(lines[i].includes("|") && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))
     ) {
@@ -270,11 +342,7 @@ export function AssistantMarkdown({ text }: { text: string }) {
               if (spec) return <XCards key={k} spec={spec} />;
               if (!b.closed) return null;
             }
-            return (
-              <pre key={k} className={styles.mdPre}>
-                <code>{b.text}</code>
-              </pre>
-            );
+            return <CodeBlock key={k} text={b.text} lang={b.lang} />;
           }
           case "images":
             return (
