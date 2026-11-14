@@ -874,7 +874,19 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
             return;
           }
           if (f.executeJobId && (f.state === "executing" || f.state === "succeeded" || f.state === "failed")) {
-            if (f.prepared) setPrepared(f.prepared);
+            if (f.prepared) {
+              setPrepared(f.prepared);
+              // ここからは今までのアップロードと同じ控えにする（backend が進行を忘れたあとも、仕事の番号で追い直せる）
+              writeSession(projectId, {
+                phase: "execute",
+                jobId: f.executeJobId,
+                prepared: f.prepared,
+                info: flowInfo,
+                buildTargets: targets,
+                thumbnail: capture,
+                startedAt,
+              });
+            }
             setPhase("execute");
             setJobLines([]);
             setThumbnail(capture);
