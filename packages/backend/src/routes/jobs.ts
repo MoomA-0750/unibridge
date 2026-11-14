@@ -238,6 +238,8 @@ const otherJobsSchema = z.discriminatedUnion("name", [
     headerOnly: z.boolean().optional(),
     // 上の部分だけのときも中身を入れる型（frontend が自前で描く型。typeId を ; でつなぐ）
     ownTypes: z.string().optional(),
+    // 入れ子の構造の中（その中の一覧も）まで出す（Claude の道具）
+    deep: z.boolean().optional(),
   }),
   z.object({
     // 入力は無い。中身が変わるのはパッケージの追加・更新のときだけ
