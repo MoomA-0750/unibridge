@@ -415,6 +415,7 @@ export const ja = {
   "assistant.tool.edit_gameobjects": "GameObject を作った・動かした",
   "assistant.tool.read_animator": "Animator を読んだ",
   "assistant.tool.edit_animator": "Animator を変えた",
+  "assistant.tool.switch_build_target": "ビルド対象を切り替えた",
   "assistant.tool.check_mobile": "Quest 向けに試しにビルドした",
   "assistant.tool.upload_status": "アップロードの様子を見た",
   "assistant.tool.preview_textures": "テクスチャを見た",

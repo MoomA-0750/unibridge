@@ -909,6 +909,43 @@ const tools = [
     },
   },
   {
+    // 画面のメニューバーのビルド対象のチップと同じ（POST /api/unity/build-target）
+    name: "switch_build_target",
+    description:
+      "Switch the open project's build target (PC / Quest(Android) / iOS), like the build-target chip in the menu bar. " +
+      "Unity restarts with that target (switching can re-import assets: a few minutes the first time). " +
+      "Use it when checks depend on the target (VRChat SDK checks, VRCQuestTools warnings). Uploading does not need it (upload_avatar builds each platform separately). " +
+      "Save the scene first if it has unsaved changes.",
+    inputSchema: {
+      type: "object",
+      properties: { platform: { type: "string", enum: ["pc", "quest", "ios"] } },
+      required: ["platform"],
+    },
+    run: async ({ platform }) => {
+      const target = { pc: "Win64", quest: "Android", ios: "iOS" }[platform];
+      if (!target) throw new Error('platform must be "pc", "quest" or "ios"');
+      const want = { Win64: ["StandaloneWindows64", "Win64", "StandaloneWindows"], Android: ["Android"], iOS: ["iOS"] }[target];
+      const before = await api("GET", "/api/unity/status").catch(() => null);
+      if (before?.activeBuildTarget && want.includes(before.activeBuildTarget)) return { platform, already: true };
+      const r = await api("POST", "/api/unity/build-target", { target });
+      // 新しい対象で常駐を起こし、切り替わったのを確かめる（取り込み直しで数分かかることがある）
+      const deadline = Date.now() + 20 * 60_000;
+      let now = null;
+      while (Date.now() < deadline) {
+        await runJob({ name: "list-scenes" }).catch(() => null);
+        now = (await api("GET", "/api/unity/status").catch(() => null))?.activeBuildTarget ?? null;
+        if (now && want.includes(now)) break;
+        await new Promise((res) => setTimeout(res, 5000));
+      }
+      return {
+        platform,
+        activeBuildTarget: now,
+        switched: !!now && want.includes(now),
+        ...(r?.sdkDefinesAdded?.length ? { sdkDefinesAdded: r.sdkDefinesAdded } : {}),
+      };
+    },
+  },
+  {
     name: "delete_gameobject",
     description:
       "Delete GameObjects (and their children) and save. Undoable from unibridge's history. " +

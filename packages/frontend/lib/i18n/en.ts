@@ -405,6 +405,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.tool.edit_gameobjects": "Created or moved GameObjects",
   "assistant.tool.read_animator": "Read the Animator",
   "assistant.tool.edit_animator": "Changed the Animator",
+  "assistant.tool.switch_build_target": "Switched the build target",
   "assistant.tool.check_mobile": "Test-built for Quest",
   "assistant.tool.upload_status": "Checked the upload",
   "assistant.tool.preview_textures": "Looked at textures",

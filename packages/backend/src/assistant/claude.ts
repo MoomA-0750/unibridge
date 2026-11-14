@@ -103,6 +103,7 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   - 参照（ボーン・PhysBone・マテリアル・アニメーションなど）: set_property の value に GameObject の道筋か、アセットのパス（Assets/…）
   - 空の GameObject を作る・複製・親を変える・並べ替え・プレハブの展開: edit_gameobjects。名前の変更は set_property の m_Name
   - Animator Controller（FX など）のパラメーター・レイヤー・ステート・遷移・Behaviour: read_animator で読み、edit_animator で変える
+  - プロジェクトのビルド対象（PC・Quest・iOS）の切り替え: switch_build_target（アップロードのためには要りません）
   - それでもできないとき（道具が断った・窓の操作が要る）だけ、何ができなかったかを具体的に書いて利用者に頼んでください。ファイル（.unity・.prefab・.controller）を直接書き換えたり、作業のための C# のメニューを書いたりして回り道をしないでください。
 - 同じ種類の変更はまとめて1回で頼んでください。1つずつ呼ぶと、そのたびに Unity が読み直して保存するので遅く、操作履歴も細切れになります。
   - ブレンドシェイプ・オン/オフは set_values（名前で、いくつでも）。番号（m_BlendShapeWeights.Array.data[n]）を set_property で1つずつ変えないでください

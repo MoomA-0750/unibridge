@@ -55,6 +55,7 @@ export function toolKey(name: string): MessageKey | null {
     case "edit_gameobjects":
     case "read_animator":
     case "edit_animator":
+    case "switch_build_target":
     case "preview_textures":
     case "unity_log":
     case "list_packages":
