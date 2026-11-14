@@ -592,7 +592,8 @@ const tools = [
       const now = touched.map((t) => {
         const comp = t.componentIndex === -1 ? insp.gameObject : insp.components?.[t.componentIndex];
         const p = comp?.properties?.find((x) => x.path === t.path);
-        return { property: t.name, path: t.path, asked: t.asked, now: p ? (p.editValue || p.value || p.display) : undefined };
+        // 参照は ID ではなく、Unity が見せる名前で返す
+        return { property: t.name, path: t.path, asked: t.asked, now: p ? (p.type === "ObjectReference" ? p.value : (p.editValue || p.value || p.display)) : undefined };
       });
       const arrays = wanted
         .filter((e) => (e.op ?? "set") !== "set")
