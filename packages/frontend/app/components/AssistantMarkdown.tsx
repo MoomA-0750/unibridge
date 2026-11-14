@@ -110,7 +110,12 @@ function InlineImage({ id, alt }: { id: string; alt: string }) {
         {/* eslint-disable-next-line @next/next/no-img-element -- backend が控えた絵をそのまま出す */}
         <img src={src} alt={alt} loading="lazy" className={styles.mdImage} />
       </a>
-      {alt && <figcaption className={styles.mdCaption}>{alt}</figcaption>}
+      {/* 撮り直した絵には Claude の説明（「目元」など）が合わないので、構図の名前を出す */}
+      {current.id !== id && current.framing ? (
+        <figcaption className={styles.mdCaption}>{t("assistant.framing_caption", { framing: t(`assistant.framing_${current.framing}`) })}</figcaption>
+      ) : (
+        alt && <figcaption className={styles.mdCaption}>{alt}</figcaption>
+      )}
       {shot && (
         <div className={styles.mdFraming} role="group" aria-label={t("assistant.framing")}>
           {current.id !== id && (

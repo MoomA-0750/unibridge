@@ -443,6 +443,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.reply_undoing": "Undoing…",
   "assistant.reply_undone": "Undid this reply's changes ({count}). You can redo them from the History panel.",
   "assistant.framing": "Framing",
+  "assistant.framing_caption": "{framing} (retaken from the current scene)",
   "assistant.framing_original": "Original",
   "assistant.framing_eyes": "Eyes",
   "assistant.framing_face": "Face",

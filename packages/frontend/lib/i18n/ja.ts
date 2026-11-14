@@ -453,6 +453,7 @@ export const ja = {
   "assistant.reply_undoing": "戻しています…",
   "assistant.reply_undone": "この返答の変更（{count} 件）を戻しました。History パネルから戻し直せます",
   "assistant.framing": "写真の構図",
+  "assistant.framing_caption": "{framing}（今のシーンで撮り直し）",
   "assistant.framing_original": "元の写真",
   "assistant.framing_eyes": "目元",
   "assistant.framing_face": "顔",
