@@ -159,6 +159,11 @@ export type InspectorDumpJobData = {
   headerOnly?: boolean;
   /** 上の部分だけのときも中身を入れるコンポーネントの型（typeId を `;` でつなぐ。frontend が自前で描く型） */
   ownTypes?: string;
+  /**
+   * 入れ子の構造の中身（その中の一覧も）を全部のコンポーネントで出す。Claude の道具が使う
+   * （AAO の Merge PhysBone の componentsSet.mainSet のように、一覧が構造の中にあると行を足せなかった）
+   */
+  deep?: boolean;
 };
 
 export type PropertyEdit = {

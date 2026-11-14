@@ -310,7 +310,8 @@ async function resolve(path, scenePath) {
 }
 
 async function loadInspector(node, scenePath) {
-  await runJob({ name: "inspector-dump", targetId: node.id, scenePath });
+  // deep: 入れ子の構造の中（その中の一覧も）まで出す（set_property で中の一覧に行を足せるように）
+  await runJob({ name: "inspector-dump", targetId: node.id, scenePath, deep: true });
   const insp = await api("GET", "/api/inspector");
   // 控えは1つのファイル。画面の Inspector が間に読みに来ると別の物になっている
   if (insp?.id && insp.id !== node.id) throw new Error("the inspector was read by someone else meanwhile; try again");

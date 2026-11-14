@@ -762,6 +762,7 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
                       ...(job.data.scenePath ? ["-scenePath", job.data.scenePath] : []),
                       ...(job.data.headerOnly ? ["-headerOnly", "1"] : []),
                       ...(job.data.headerOnly && job.data.ownTypes ? ["-ownTypes", job.data.ownTypes] : []),
+                      ...(job.data.deep ? ["-deepAll", "1"] : []),
                     ],
                   },
               onLog

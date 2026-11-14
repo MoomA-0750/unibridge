@@ -2794,7 +2794,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             bool ownable = editor == "UnityEditor.GenericInspector" && IsOwnableComponent(c);
             if (!headerOnly || list.Count == 0 || ownable || own.Contains(MakeTypeId(t)))
             {
-                ComponentDetail d = BuildComponentDetail(c, own.Contains(MakeTypeId(t)));
+                ComponentDetail d = BuildComponentDetail(c, GetArg("-deepAll") == "1" || own.Contains(MakeTypeId(t)));
                 d.editor = editor;
                 d.ownable = ownable;
                 list.Add(d);
@@ -2982,7 +2982,8 @@ Shader ""Hidden/UnibridgeSelection"" {
         while (!SerializedProperty.EqualContents(c, end))
         {
             bool editable = IsEditableProperty(c);
-            list.Add(new PropertyEntry
+            bool nestedArray = c.propertyType == SerializedPropertyType.Generic && c.isArray;
+            var entry = new PropertyEntry
             {
                 name = c.displayName,
                 value = PropertyToDisplayString(c),
@@ -2993,12 +2994,16 @@ Shader ""Hidden/UnibridgeSelection"" {
                 options = EnumOptions(c),
                 objectType = editable ? ObjectTypeName(c) : "",
                 refKind = RefKindOf(c),
-                isArray = false,
+                isArray = nestedArray,
                 depth = depth,
                 arrayOwnerPath = "",
                 changed = c.prefabOverride,
-            });
-            if (c.propertyType == SerializedPropertyType.Generic && !c.isArray && c.hasVisibleChildren)
+            };
+            list.Add(entry);
+            // ★入れ子の中の一覧（AAO の componentsSet.mainSet など）も、行と中身を出す（行を足し引きできるように）
+            if (nestedArray)
+                ExpandArrayElements(c.Copy(), list, null, entry);
+            else if (c.propertyType == SerializedPropertyType.Generic && c.hasVisibleChildren)
                 AddNestedChildren(c.Copy(), list, depth + 1);
             if (!c.NextVisible(false)) break;
         }
