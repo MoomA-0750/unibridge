@@ -7993,3 +7993,18 @@ a.boothCard {
   font-size: 13px;
   cursor: pointer;
 }
+
+/* リポジトリから取り込む: 一覧はフォームの幅いっぱいに、行は中央でそろえる */
+.cloneList {
+  flex-basis: 100%;
+  width: 100%;
+}
+
+.cloneRow {
+  align-items: center;
+  min-height: 44px;
+}
+
+.cloneBadge {
+  margin-left: 6px;
+}

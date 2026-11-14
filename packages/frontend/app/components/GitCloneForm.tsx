@@ -91,13 +91,13 @@ export function GitCloneForm({
           {!repos && !error && <p className={styles.muted}>{t("project.clone.loading")}</p>}
           {repos && repos.length === 0 && <p className={styles.muted}>{t("project.clone.none")}</p>}
           {repos && repos.length > 0 && (
-            <ul className={styles.settingsList}>
+            <ul className={`${styles.settingsList} ${styles.cloneList}`}>
               {repos.map((r) => (
-                <li key={r.fullName} className={styles.settingsRow}>
+                <li key={r.fullName} className={`${styles.settingsRow} ${styles.cloneRow}`}>
                   <span className={styles.settingsRowMain}>
                     <span className={styles.settingsRowName}>
                       {r.fullName}
-                      {r.private && <span className={styles.badge}> {t("project.clone.private")}</span>}
+                      {r.private && <span className={`${styles.badge} ${styles.cloneBadge}`}>{t("project.clone.private")}</span>}
                     </span>
                     {r.description && <span className={styles.muted}>{r.description}</span>}
                   </span>
