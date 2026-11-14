@@ -544,8 +544,8 @@ public static partial class UnibridgeTools
             float torso = hips != null ? Mathf.Max(0.1f, Vector3.Distance(head.position, hips.position)) : 0.5f;
             pose = new PreviewPose
             {
-                target = head.position + Vector3.up * (0.2f * torso),
-                distance = 0.36f * torso,
+                target = head.position + Vector3.up * (0.13f * torso),
+                distance = 0.52f * torso,
             };
         }
         else if (framing == "upper" && head != null)
