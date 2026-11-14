@@ -411,6 +411,15 @@ type UploadSession =
 /** 確認ダイアログを出したまま離れて、これより経ってから開き直したら戻さない（下調べの結果が古い） */
 const CONFIRMING_TTL_MS = 30 * 60 * 1000;
 
+/** 試しの印（localStorage の unibridge.upload.dryRun が "1"）。流れを確かめるときだけ立てる */
+function readDryRun(): boolean {
+  try {
+    return localStorage.getItem("unibridge.upload.dryRun") === "1";
+  } catch {
+    return false;
+  }
+}
+
 function sessionKey(projectId: string): string {
   return `unibridge.upload.session.${projectId}`;
 }
@@ -959,6 +968,9 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
             info: req.info,
             pre,
             agreed: true,
+            // 試し（この端末の localStorage に unibridge.upload.dryRun=1 があるときだけ）。アップロードの代わりに
+            // ビルドだけを走らせ、同意から最後までの流れを VRChat に書かずに確かめる
+            ...(readDryRun() ? { dryRun: true } : {}),
             captureThumbnail: capture,
             ...(capture ? { thumbnailPose: getPreviewPose() ?? undefined } : {}),
           });
