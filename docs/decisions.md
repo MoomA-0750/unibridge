@@ -1416,4 +1416,6 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 下調べを tofu の salt-avatar で測ると 132 秒で、ほぼ写しの Unity の起動だった（写しを揃えるのは 1.2 秒）。下調べは読むだけなので、元の常駐が同じシーンを保存済みで開いていればそこで足りる。開いているシーンを替えると本人の見ている画面が変わるので、替えずに言い切れないときだけ写しの Unity に回す。
 - 取り込みの一覧で、リポジトリの種類はクローンせずに中身の API（contents）で ProjectVersion.txt と Packages の manifest を読んで見分ける。com.vrchat.base はアバターとワールドの両方の SDK が連れてくるので、avatars・worlds の名前で見分ける。
 - トークンの案内: GitHub は Fine-grained（All repositories・Contents の Read and write）を先に、Classic（repo。URL の scopes で印を付けて開ける）を併記した。Gitea（tofu の Gitea は 1.25）は repository の読み書き・user の読み取り（登録のときに /user を読む）・組織のリポジトリを出すなら organization の読み取り。
+- 常駐の下調べを tofu の salt-avatar で確かめた: 常駐が Salt.unity を開いていれば 1 秒（Unity の中は 0.3 秒）、起動したばかりの常駐（無題のシーンと NDMF のプレビューのシーンだけ）なら Salt.unity を開いて 5 秒。写しの Unity で走らせていたときは 132〜199 秒だった。起動したばかりの常駐は無題のシーンのほかに `Packages/nadena.dev.ndmf/Runtime/___NDMF Preview___.unity` を読み込んでいて、初めはこれを本人のシーンと数えて写しに回していた。パッケージが開くシーンは数えない。
+- 別のプロジェクトから持ってくるのを tofu で確かめた: plum-avatar の Plum_Body.mat を ub-world-test へ。参照をたどってテクスチャ4枚と親フォルダが入り（2.3MB）、取り込んだ先の .meta の GUID が元と同じだった。plum の改変 prefab を salt-avatar へ持ってくる dryRun は 166 件・75MB で 3 秒。
 
