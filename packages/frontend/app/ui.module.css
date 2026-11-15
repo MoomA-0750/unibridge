@@ -629,6 +629,14 @@
   }
 }
 
+/* さらに狭い帯（幅 240px まで）では、選んでいるタブの × も隠して名前に幅を回す（「A…」としか読めなかった）。
+   閉じるのは中クリックかタブのメニューから */
+@container (max-width: 240px) {
+  .panelTabClose {
+    display: none;
+  }
+}
+
 .panelIcon {
   width: 14px;
   height: 14px;
