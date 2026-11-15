@@ -468,8 +468,26 @@ function TextInput({
   useEffect(() => {
     committed.current = null;
   }, [element.text]);
+  // ★値の字が欄からあふれると頭や末尾が欠けた（View Position の Y「1.098」の 8）。Murecho は Unity の字より
+  //   幅が広い。あふれるときだけ字を縮める（10px まで）
+  const ref = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.fontSize = "";
+      let px = parseFloat(getComputedStyle(el).fontSize) || 12;
+      while (el.scrollWidth > el.clientWidth && px > 10) {
+        px -= 0.5;
+        el.style.fontSize = `${px}px`;
+      }
+    };
+    fit();
+    void document.fonts?.ready.then(fit);
+  }, [value, element.w]);
   return (
     <input
+      ref={ref}
       type="text"
       className={styles.nativeInput}
       value={value}
