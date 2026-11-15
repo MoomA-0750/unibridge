@@ -405,6 +405,7 @@ function FitWrapText({ children, ...rest }: React.HTMLAttributes<HTMLSpanElement
         el.style.fontSize = `${px}px`;
       }
       el.style.fontSize = "";
+      el.dataset.fit = `${start}>${px} ${el.scrollHeight}/${el.clientHeight} ${document.fonts?.status}`;
       setSize(px < start ? px : null);
     };
     fit();
