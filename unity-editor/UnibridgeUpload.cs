@@ -2395,6 +2395,14 @@ public static class UnibridgeUpload
             result.buildTarget = active.ToString();
             result.platform = VRC.Tools.Platform;
             Scene scene = SceneManager.GetActiveScene();
+            // 起動したばかりの常駐は無題のシーンのまま。変更が無ければ、下調べするシーンを開いてよい
+            // （本人が見ているシーンを替えることにならない）
+            if (!string.IsNullOrEmpty(scenePath) && scene.IsValid() && string.IsNullOrEmpty(scene.path) && !scene.isDirty
+                && SceneManager.sceneCount == 1)
+            {
+                try { scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single); }
+                catch (Exception e) { Debug.LogWarning($"{Tag} 下調べのシーンを開けませんでした: {e.Message}"); }
+            }
             if (!string.IsNullOrEmpty(buildTarget) && !string.Equals(buildTarget, active.ToString(), StringComparison.OrdinalIgnoreCase))
                 Fallback($"the resident Unity targets {active}, not {buildTarget}");
             else if (!SupportedTargets.Contains(active))
