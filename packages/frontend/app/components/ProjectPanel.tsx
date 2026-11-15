@@ -201,7 +201,7 @@ export function ProjectPanel({
   // ここだけ枠付きのPanelを被せていたため、dockviewのタブに「プロジェクト」と
   // 出ているうえに中でもう一度枠とタイトルが出ていた（Phase 1の名残）
   return (
-    <div className={styles.fileBrowser}>
+    <div className={`${styles.fileBrowser} ${styles.projectPanelBody}`}>
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
           {projects ? t("project.count", { count: projects.length }) : ""}

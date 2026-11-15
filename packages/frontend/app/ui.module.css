@@ -8026,3 +8026,7 @@ a.boothCard {
 .cloneBadgeMuted {
   opacity: 0.6;
 }
+/* プロジェクトのパネルだけ中身が左端に貼り付いていた（ほかのパネルと同じく内側に余白を取る） */
+.projectPanelBody {
+  padding: 0 8px 8px;
+}

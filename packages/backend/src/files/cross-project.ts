@@ -182,8 +182,8 @@ export function planCopy(fromRoot: string, toRoot: string, paths: string[], with
       continue;
     }
     if (fs.existsSync(path.join(toRoot, rel))) {
+      // 同じ名前のフォルダが既にあれば、中身だけそこに入る（フォルダの GUID が違っても困らない）
       if (!folder) conflicts.push(rel);
-      else conflicts.push(`${rel}/`);
       continue;
     }
     const size = folder ? 0 : fs.statSync(abs).size;
