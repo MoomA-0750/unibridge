@@ -27,7 +27,7 @@ import {
   type Vec3,
   type WorldTransform,
 } from "@/lib/gizmo-math";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
@@ -89,7 +89,13 @@ export function SceneGizmo({
   tool: GizmoTool;
 }) {
   const t = useT();
-  const { roots, selectedNode, dumpedScenePath, dumpedPrefabPath, pendingEdits } = useHierarchy();
+  const { roots, selectedNode, dumpedScenePath, dumpedPrefabPath, pendingEdits } = useHierarchyPick(
+    "roots",
+    "selectedNode",
+    "dumpedScenePath",
+    "dumpedPrefabPath",
+    "pendingEdits",
+  );
   const { requestRecapture } = useAutoPreview();
   const { bumpHistory } = useHistory();
   const [drag, setDrag] = useState<Drag | null>(null);

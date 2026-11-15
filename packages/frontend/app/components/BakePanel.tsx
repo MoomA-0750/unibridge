@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { bakeControl, fetchBackgroundTasks, submitBakeJob, type BackgroundJob } from "@/lib/api";
+import { useState } from "react";
+import { bakeControl, submitBakeJob, type BackgroundJob } from "@/lib/api";
+import { useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
 import { awaitJobDone } from "@/lib/jobs";
 import { notifyUnityContentChanged } from "@/lib/events";
 import { useHierarchyPick } from "../context/HierarchyContext";
@@ -27,26 +28,16 @@ export function BakePanel() {
   const [error, setError] = useState<unknown>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  // 走っている間は、裏の仕事の一覧から最後の行（進み具合）を読む
-  useEffect(() => {
-    if (!running) return;
-    let alive = true;
-    const timer = window.setInterval(() => {
-      fetchBackgroundTasks()
-        .then((r) => {
-          if (!alive) return;
-          const j: BackgroundJob | undefined = r.jobs.find((x) => String(x.id) === running.jobId);
-          if (j?.lastLog) setLine(j.lastLog.replace(/^\[UnibridgeBake\] /, ""));
-        })
-        .catch(() => {
-          // 読めなくても仕事は進む
-        });
-    }, 2000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [running]);
+  // 走っている間は、裏の仕事の一覧から最後の行（進み具合）を読む。
+  // 一覧は画面全体で1本（lib/background-tasks-feed）。タブが見えていない間は止まる
+  useBackgroundTasksFeed(
+    (r) => {
+      if (!running) return;
+      const j: BackgroundJob | undefined = r.jobs.find((x) => String(x.id) === running.jobId);
+      if (j?.lastLog) setLine(j.lastLog.replace(/^\[UnibridgeBake\] /, ""));
+    },
+    { intervalMs: 2000, enabled: !!running },
+  );
 
   const start = async (kind: Kind) => {
     if (!dumpedScenePath || running) return;

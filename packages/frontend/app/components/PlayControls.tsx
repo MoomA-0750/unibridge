@@ -60,6 +60,8 @@ export function PlayControls() {
   /** 「あとで答える」で隠した（帯の「ダイアログを出す」で出し直す） */
   const [hidden, setHidden] = useState(false);
 
+  /** ツールの窓のダイアログを探している最中か（状態が届くたびに重ねて探さない） */
+  const findingDialog = useRef(false);
   /** いちばん手前のツールの窓のダイアログを探す。見つかったか返す */
   const findDialogWindow = useCallback(async (): Promise<boolean> => {
     const list = await fetchEditorWindows();
@@ -94,7 +96,17 @@ export function PlayControls() {
       }
       wasModal.current = modal;
       // 確認のダイアログでなければ、ツールの窓のダイアログを探して出す
-      if (modal && !confirm && autoOpenPending.current && (await findDialogWindow())) autoOpenPending.current = false;
+      // ★見つからないまま探し続けると、ダイアログの間 0.7 秒おきに窓の一覧を読み、問い合わせも重なっていた。
+      //   開くたびに1回だけ探す（見つからなければ、次に開くまで探さない）。探している間は重ねない（2026-11-15）
+      if (modal && !confirm && autoOpenPending.current && !findingDialog.current) {
+        autoOpenPending.current = false;
+        findingDialog.current = true;
+        try {
+          await findDialogWindow();
+        } finally {
+          findingDialog.current = false;
+        }
+      }
       const next = (s.state === "running" ? (s.playState ?? "edit") : "edit") as PlayState;
       if (next === "unknown") return; // 読み込み直しの最中。前の表示のまま
       setState(next);

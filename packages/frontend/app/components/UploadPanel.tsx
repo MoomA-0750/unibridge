@@ -272,7 +272,12 @@ export function UploadPanel() {
   }, []);
 
   useEffect(() => {
-    const stored = projectId ? window.localStorage.getItem(storageKey(projectId)) : null;
+    let stored: string | null = null;
+    try {
+      stored = projectId ? window.localStorage.getItem(storageKey(projectId)) : null;
+    } catch {
+      // 保存が許されていなければ下書きは無い扱い
+    }
     dirtyRef.current = false;
     // プロジェクトが変わったら、そのプロジェクトの下書き（無ければ空）に入れ替える
     let next = EMPTY_FORM;
@@ -293,7 +298,11 @@ export function UploadPanel() {
 
   useEffect(() => {
     if (!dirtyRef.current || !projectId) return;
-    window.localStorage.setItem(storageKey(projectId), JSON.stringify(form));
+    try {
+      window.localStorage.setItem(storageKey(projectId), JSON.stringify(form));
+    } catch {
+      // 下書きを覚えられないだけ（容量の上限・保存が許されていない）
+    }
   }, [form, projectId]);
 
   /**

@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   cancelAssistant,
   cancelBrowserDownload,
   cancelWaitingJob,
   escapeUnityModal,
-  fetchBackgroundTasks,
   openProjectInUnity,
   stopUnity,
   type BackgroundJob,
@@ -19,6 +18,7 @@ import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
 import { assistantNow, uploadView } from "./taskProgress";
 import { switchUnityModeSaving } from "@/lib/unity-mode";
 import { refreshUnityStatus } from "@/lib/unity-status-feed";
+import { refreshBackgroundTasks, useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
 import type { UnityStatusResponse } from "@/lib/types";
 import { hasKey, type MessageKey } from "@/lib/i18n";
 import { useT } from "../context/LocaleContext";
@@ -65,25 +65,19 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
 
   const load = useCallback(async () => {
     try {
-      setData(await fetchBackgroundTasks());
-      setNow(Date.now());
-    } catch (e) {
-      setError(e);
+      await refreshBackgroundTasks();
+    } catch {
+      // 失敗は購読の onError で受ける
     }
   }, []);
-  useEffect(() => {
-    let alive = true;
-    let timer: number | undefined;
-    const tick = async () => {
-      if (document.visibilityState === "visible") await load();
-      if (alive) timer = window.setTimeout(() => void tick(), POLL_MS);
-    };
-    void tick();
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [load]);
+  // 一覧は画面全体で1本（lib/background-tasks-feed）。経過時間を進めるため、届くたびに now も進める
+  useBackgroundTasksFeed(
+    (d) => {
+      setData(d);
+      setNow(Date.now());
+    },
+    { intervalMs: POLL_MS, onError: setError },
+  );
 
   /** 押した操作を1つずつ（押している間はほかのボタンを止める） */
   const act = async (key: string, fn: () => Promise<unknown>) => {
@@ -256,7 +250,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
                     {t("tasks.open")}
                   </button>
                 )}
-                <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act("assistant", cancelAssistant)}>
+                <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act("assistant", () => cancelAssistant(data.assistant?.sessionId))}>
                   {t("tasks.stop")}
                 </button>
               </div>

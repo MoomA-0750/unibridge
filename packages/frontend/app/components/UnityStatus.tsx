@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TaskCenter } from "./TaskCenter";
-import { fetchBackgroundTasks } from "@/lib/api";
+import type { BackgroundTasks } from "@/lib/api";
+import { useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
 import { assistantNow, uploadView } from "./taskProgress";
 import { hasKey } from "@/lib/i18n";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
@@ -148,64 +149,37 @@ type Strip = { kind: string; name: string; progress: number | null };
  */
 function useBackgroundStrip(active: boolean): Strip | null {
   const t = useT();
-  const [strip, setStrip] = useState<Strip | null>(null);
-  useEffect(() => {
-    if (!active) return;
-    let alive = true;
-    let timer: number | undefined;
-    const tick = async () => {
-      if (document.visibilityState === "visible") {
-        try {
-          const d = await fetchBackgroundTasks();
-          if (!alive) return;
-          const dl = d.downloads.find((x) => x.state === "inProgress");
-          const ex = d.tasks.find((x) => x.state === "running");
-          const job = d.jobs.find((j) => !j.quiet && j.state === "active") ?? d.jobs.find((j) => !j.quiet);
-          const op = d.operations.find((o) => o.finishedAt === null);
-          const jobKind = (name: string) => (hasKey(`tasks.job.${name}`) ? t(`tasks.job.${name}` as MessageKey) : name);
-          setStrip(
-            dl
-              ? { kind: t("tasks.download"), name: dl.name, progress: dl.totalBytes > 0 ? dl.receivedBytes / dl.totalBytes : null }
-              : ex
-                ? { kind: t("tasks.extract"), name: ex.label, progress: ex.progress }
-                : job
-                  ? (() => {
-                      const up = job.state === "active" ? uploadView(job) : null;
-                      if (up && up.stepKey) {
-                        return {
-                          kind: jobKind(job.name),
-                          name: t("tasks.upload_steps", { done: up.done, total: up.total, step: t(`upload.step.${up.stepKey}` as MessageKey) }),
-                          progress: up.value,
-                        };
-                      }
-                      return {
-                        kind: jobKind(job.name),
-                        name: job.importing !== null ? t("tasks.importing", { count: job.importing }) : (job.detail ?? ""),
-                        progress: null,
-                      };
-                    })()
-                  : op
-                    ? { kind: t(`tasks.op.${op.kind}` as MessageKey), name: op.label, progress: null }
-                    : d.assistant
-                      ? {
-                          kind: "Claude",
-                          name: assistantNow(d.assistant, t),
-                          progress: null,
-                        }
-                      : null,
-          );
-        } catch {
-          // 出せないだけ（数はそのまま出る）
-        }
+  const [data, setData] = useState<BackgroundTasks | null>(null);
+  // 一覧は画面全体で1本（lib/background-tasks-feed）。中身が変わらなければ同じオブジェクトが届き、描き直さない
+  useBackgroundTasksFeed(setData, { intervalMs: 2000, enabled: active });
+  const strip = useMemo<Strip | null>(() => {
+    if (!data) return null;
+    const d = data;
+    const dl = d.downloads.find((x) => x.state === "inProgress");
+    const ex = d.tasks.find((x) => x.state === "running");
+    const job = d.jobs.find((j) => !j.quiet && j.state === "active") ?? d.jobs.find((j) => !j.quiet);
+    const op = d.operations.find((o) => o.finishedAt === null);
+    const jobKind = (name: string) => (hasKey(`tasks.job.${name}`) ? t(`tasks.job.${name}` as MessageKey) : name);
+    if (dl) return { kind: t("tasks.download"), name: dl.name, progress: dl.totalBytes > 0 ? dl.receivedBytes / dl.totalBytes : null };
+    if (ex) return { kind: t("tasks.extract"), name: ex.label, progress: ex.progress };
+    if (job) {
+      const up = job.state === "active" ? uploadView(job) : null;
+      if (up && up.stepKey) {
+        return {
+          kind: jobKind(job.name),
+          name: t("tasks.upload_steps", { done: up.done, total: up.total, step: t(`upload.step.${up.stepKey}` as MessageKey) }),
+          progress: up.value,
+        };
       }
-      if (alive) timer = window.setTimeout(() => void tick(), 2000);
-    };
-    void tick();
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-      setStrip(null);
-    };
-  }, [active, t]);
+      return {
+        kind: jobKind(job.name),
+        name: job.importing !== null ? t("tasks.importing", { count: job.importing }) : (job.detail ?? ""),
+        progress: null,
+      };
+    }
+    if (op) return { kind: t(`tasks.op.${op.kind}` as MessageKey), name: op.label, progress: null };
+    if (d.assistant) return { kind: "Claude", name: assistantNow(d.assistant, t), progress: null };
+    return null;
+  }, [data, t]);
   return active ? strip : null;
 }

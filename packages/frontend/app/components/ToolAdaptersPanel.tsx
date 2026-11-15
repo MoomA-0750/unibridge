@@ -15,7 +15,7 @@ import {
   findRunningJob,
 } from "@/lib/api";
 import { normalizeForSearch, stopEnterPropagation } from "@/lib/inspector";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useLocale, useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import { UiError } from "@/lib/i18n";
@@ -333,7 +333,13 @@ function RunResultBox({ result }: { result: ToolAdapterRunResult }) {
 
 export function ToolAdaptersPanel() {
   const t = useT();
-  const { selectedNode, dumpedScenePath, assetType, pendingEdits, refresh } = useHierarchy();
+  const { selectedNode, dumpedScenePath, assetType, pendingEdits, refresh } = useHierarchyPick(
+    "selectedNode",
+    "dumpedScenePath",
+    "assetType",
+    "pendingEdits",
+    "refresh",
+  );
 
   const [catalog, setCatalog] = useState<ToolAdapterCatalog | null>(null);
   const [outcomes, setOutcomes] = useState<Map<string, ToolAdapterOutcomeRecord>>(new Map());

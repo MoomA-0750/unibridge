@@ -6,7 +6,7 @@ import { UiError } from "@/lib/i18n";
 import { useT } from "./LocaleContext";
 import { useAutoPreview } from "./AutoPreviewContext";
 import { compileErrorOf } from "@/lib/jobs";
-import { executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-steps";
+import { appendStepLine, executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-steps";
 import {
   ApiError,
   claimUploadRequest,
@@ -569,7 +569,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** いま追っているジョブのログ行（段階を組み立てるため。ページを更新したら最初から届き直す） */
-  const [jobLines, setJobLines] = useState<string[]>([]);
+  const [jobLines, setJobLines] = useState<readonly string[]>([]);
   /** 段階を出しているのは下調べかアップロードか */
   const [phase, setPhase] = useState<"prepare" | "execute" | null>(null);
   /** アップロードのジョブの中でサムネイルを撮り直すか（段階の一覧に出す） */
@@ -603,7 +603,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
    * 段階はUnity側が `[UnibridgeUpload]` の行として出すので、ここを外すと段階が進まなくなる
    */
   const onJobLog = useCallback((line: string) => {
-    setJobLines((prev) => [...prev, line]);
+    // 段階に関わる行だけを溜める（数千行を毎回写し・照らし直さない）
+    setJobLines((prev) => appendStepLine(prev, line));
   }, []);
 
   /** 下調べのジョブを最後まで追って、確認ダイアログか失敗へ進める（ページを更新したあとも使う） */
@@ -1357,6 +1358,8 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
     return [];
   }, [phase, jobLines, buildTargets, thumbnail, stage]);
 
+  const mirrored = useMemo(() => jobLines.some((l) => l.startsWith(MIRROR_SYNCED_LINE)), [jobLines]);
+
   return (
     <UploadContext.Provider
       value={{
@@ -1371,7 +1374,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         notice,
         error,
         steps,
-        mirrored: jobLines.some((l) => l.startsWith(MIRROR_SYNCED_LINE)),
+        mirrored,
         stepsPhase: phase,
         startedAt,
         prepare,

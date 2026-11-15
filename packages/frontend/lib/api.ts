@@ -2224,8 +2224,12 @@ export function reframeAssistantImage(id: string, framing: ShotFraming): Promise
   });
 }
 
-export function cancelAssistant(): Promise<{ cancelled: boolean }> {
-  return request("/api/assistant/cancel", { method: "POST" });
+/** 返答を止める。会話の id を渡すと、その会話の返答を止める（別のプロジェクトのものでも） */
+export function cancelAssistant(sessionId?: string): Promise<{ cancelled: boolean }> {
+  return request("/api/assistant/cancel", {
+    method: "POST",
+    ...(sessionId ? { body: JSON.stringify({ sessionId }) } : {}),
+  });
 }
 
 /** Claude Code の許可モード（backend の ASSISTANT_MODES と同じ並び） */

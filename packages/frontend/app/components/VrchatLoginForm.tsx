@@ -34,7 +34,9 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
   const [sendingCode, setSendingCode] = useState(false);
   const codeFormRef = useRef<HTMLFormElement>(null);
   const onLoggedInRef = useRef(onLoggedIn);
-  onLoggedInRef.current = onLoggedIn;
+  useEffect(() => {
+    onLoggedInRef.current = onLoggedIn;
+  });
 
   // ★開いた時点でログインが走っていれば、その続きから出す（2段階認証のコードを待っているならコードの欄）。
   //   常に最初の入力欄から始めていたので、コードを待つ間に更新すると欄が消え、ログインは裏で最大11分
@@ -60,25 +62,30 @@ export function VrchatLoginForm({ onLoggedIn }: { onLoggedIn?: () => void }) {
   // 走っている間だけ、進み具合を1秒ごとに見に行く
   useEffect(() => {
     if (phase !== "running") return;
+    // ★setInterval だと応えが遅いときに問い合わせが重なり、「終わった」を2回受けてログインの後の
+    //   処理が2回走りえた。前の回が終わってから1秒待って次を見る（2026-11-15）
     let stopped = false;
+    let timer: number | undefined;
     const tick = async () => {
       try {
         const p = await fetchVrchatLogin();
         if (stopped) return;
         setProgress(p);
         if (p.jobState === "completed" || p.jobState === "failed" || p.jobState === null) {
+          stopped = true;
           setPhase("done");
           if (p.result?.ok) onLoggedInRef.current?.();
+          return;
         }
       } catch (e) {
         if (!stopped) setError(e);
       }
+      if (!stopped) timer = window.setTimeout(() => void tick(), 1000);
     };
     void tick();
-    const id = window.setInterval(() => void tick(), 1000);
     return () => {
       stopped = true;
-      window.clearInterval(id);
+      window.clearTimeout(timer);
     };
   }, [phase]);
 

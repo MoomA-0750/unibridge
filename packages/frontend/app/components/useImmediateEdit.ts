@@ -5,7 +5,7 @@ import type { InspectorResponse, PropertyEdit, PropertyEntry } from "@/lib/types
 import { submitApplyEditJob } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import { notifyUnityContentChanged } from "@/lib/events";
-import { useHierarchy } from "../context/HierarchyContext";
+import { useHierarchyPick } from "../context/HierarchyContext";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
@@ -18,7 +18,7 @@ import { useT } from "../context/LocaleContext";
  */
 export function useImmediateEdit(detail: InspectorResponse) {
   const t = useT();
-  const { dumpedScenePath, dumpedPrefabPath, pendingEdits } = useHierarchy();
+  const { dumpedScenePath, dumpedPrefabPath, pendingEdits } = useHierarchyPick("dumpedScenePath", "dumpedPrefabPath", "pendingEdits");
   const { requestRecapture } = useAutoPreview();
   const { bumpHistory } = useHistory();
   const [busy, setBusy] = useState(false);

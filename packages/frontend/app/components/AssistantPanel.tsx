@@ -9,7 +9,6 @@ import {
   decideAssistantPermission,
   deleteAssistantSession,
   fetchAssistantSession,
-  fetchBackgroundTasks,
   revertAssistantReply,
   uploadAssistantImage,
   assistantImageUrl,
@@ -35,6 +34,7 @@ import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
 import { RunningTaskItems, hasRunningTaskItems } from "./TaskCenter";
 import styles from "../ui.module.css";
+import { useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
 import { Icon } from "./Icon";
 
 // ---------------------------------------------------------------------------
@@ -600,7 +600,7 @@ export function AssistantPanel() {
 
   const cancel = async () => {
     try {
-      await cancelAssistant();
+      await cancelAssistant(currentId ?? undefined);
     } catch (e) {
       setError(e);
     }
@@ -853,31 +853,16 @@ function ChatTaskProgress() {
   const t = useT();
   const [data, setData] = useState<BackgroundTasks | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    let alive = true;
-    let timer: number | undefined;
-    const tick = async () => {
-      if (document.visibilityState === "visible") {
-        try {
-          const d = await fetchBackgroundTasks();
-          if (alive) {
-            const at = Date.now();
-            // すぐ終わる仕事（値の書き換え 0.2 秒など）は出さない（出たり消えたりする）
-            setData({ ...d, jobs: d.jobs.filter((j) => at - (j.startedAt ?? j.queuedAt) >= 1500) });
-            setNow(at);
-          }
-        } catch {
-          // 読めなくても返答は続く
-        }
-      }
-      if (alive) timer = window.setTimeout(() => void tick(), 1500);
-    };
-    void tick();
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, []);
+  // 裏の仕事の一覧は画面全体で1本の問い合わせを共有する（lib/background-tasks-feed.ts）
+  useBackgroundTasksFeed(
+    (d) => {
+      const at = Date.now();
+      // すぐ終わる仕事（値の書き換え 0.2 秒など）は出さない（出たり消えたりする）
+      setData({ ...d, jobs: d.jobs.filter((j) => at - (j.startedAt ?? j.queuedAt) >= 1500) });
+      setNow(at);
+    },
+    { intervalMs: 1500 },
+  );
   if (!hasRunningTaskItems(data)) return null;
   return (
     <div className={styles.assistantTasks} aria-live="polite">

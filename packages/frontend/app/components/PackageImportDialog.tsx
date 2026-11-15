@@ -147,7 +147,11 @@ export function PackageImportDialog({
   }, [jobs]);
   useEffect(() => {
     if (!running) return;
-    const id = window.setInterval(async () => {
+    // ★1秒おきの setInterval(async) だと、応えが遅いときに問い合わせが重なり、古い返事が後から
+    //   届いていた。前の回が終わってから次を待つ。閉じた後は書き込まない（2026-11-15）
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
       setNow(Date.now());
       const polled = await Promise.all(
         jobsRef.current.map(async (j) => {
@@ -170,6 +174,7 @@ export function PackageImportDialog({
           }
         }),
       );
+      if (!alive) return;
       // ★待っている間に終わった（awaitJobDone が completed にした）ものを、古い様子で上書きしない
       setJobs((prev) =>
         prev.map((j) => {
@@ -177,8 +182,13 @@ export function PackageImportDialog({
           return polled.find((x) => x.id === j.id) ?? j;
         }),
       );
-    }, 1000);
-    return () => window.clearInterval(id);
+      timer = window.setTimeout(() => void tick(), 1000);
+    };
+    timer = window.setTimeout(() => void tick(), 1000);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
   }, [running]);
 
   const toggle = (pkg: number, guids: string[], on: boolean) =>

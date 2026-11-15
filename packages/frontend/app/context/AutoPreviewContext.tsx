@@ -173,7 +173,13 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
+    // 保存が許されていない（プライベートウィンドウ・サイトデータを塞いでいる）ときは既定のまま
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(STORAGE_KEY);
+    } catch {
+      // 読めなければ既定のまま
+    }
     // localStorageからの復元。eslint-config-nextの`set-state-in-effect`は
     // クライアント専用APIの読み出しも一律で検知するため無効化する
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -182,7 +188,11 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
 
   const setEnabled = useCallback((v: boolean) => {
     setEnabledState(v);
-    window.localStorage.setItem(STORAGE_KEY, String(v));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, String(v));
+    } catch {
+      // 覚えられないだけ（この画面の間は切り替わる）
+    }
   }, []);
 
   /**

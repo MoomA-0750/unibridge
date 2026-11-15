@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
+import { latestGate } from "@/lib/latest-gate";
 import {
   fetchAssetPreviews,
   fetchFileList,
@@ -517,13 +518,19 @@ export function FileBrowser({
   /** 消す前の確認を出しているもの */
   const [confirmDelete, setConfirmDelete] = useState<FileEntry[] | null>(null);
 
+  // ★速く移ると、前のフォルダの返事が後から届いて今のフォルダの一覧を上書きしていた。
+  //   いちばん新しい読み込みの返事だけを使う（2026-11-15）
+  const [loadGate] = useState(latestGate);
   const load = useCallback(async (path: string) => {
+    const seq = loadGate.next();
     setError(null);
     setEntries(null);
     try {
       const res = await fetchFileList(path);
+      if (!loadGate.isLatest(seq)) return;
       setEntries(res.entries);
     } catch (e) {
+      if (!loadGate.isLatest(seq)) return;
       // ★無いフォルダなら、ある所まで遡る。見ていたフォルダはレイアウトに残り、別のプロジェクトでも
       //   同じ場所から開こうとしていた（chiffon の Assets/scene を salt で開いて「API error」）。
       //   外から消された・名前が変わったときも同じ
@@ -533,7 +540,7 @@ export function FileBrowser({
       }
       setError(e);
     }
-  }, []);
+  }, [loadGate]);
 
   useEffect(() => {
     // ディレクトリ移動のたびのデータ取得。eslint-config-nextの

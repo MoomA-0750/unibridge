@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
 import { notifyUnityWindowChanged, onUnityContentChanged } from "@/lib/events";
 import { useHierarchyPick } from "../context/HierarchyContext";
@@ -120,11 +120,15 @@ export function UnityInspectorPanel() {
     };
   }, [attempt]);
 
+  // ★速く選び替えると、送った順と Unity が受けた順が入れ替わり、前に選んだ物を差したままになりえた。
+  //   送るのは1本ずつ。送っている間に選び替えたら、終わってから最後のものだけを送る（2026-11-15）
+  const targetQueueRef = useRef<{ running: boolean; next: (() => Promise<void>) | null }>({ running: false, next: null });
   // 選んだ物に合わせる（何も選んでいなければ空の Inspector）
   useEffect(() => {
     if (windowId === null) return;
     let alive = true;
-    void (async () => {
+    const send = async () => {
+      if (!alive) return;
       try {
         await setEditorWindowTarget(
           windowId,
@@ -142,7 +146,20 @@ export function UnityInspectorPanel() {
       } catch (e) {
         if (alive) setError(e);
       }
-    })();
+    };
+    const q = targetQueueRef.current;
+    q.next = send;
+    if (!q.running) {
+      q.running = true;
+      void (async () => {
+        while (q.next) {
+          const job = q.next;
+          q.next = null;
+          await job();
+        }
+        q.running = false;
+      })();
+    }
     return () => {
       alive = false;
     };

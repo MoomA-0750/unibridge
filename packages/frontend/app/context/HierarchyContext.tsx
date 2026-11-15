@@ -1,6 +1,7 @@
 "use client";
 
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
+import { latestGate } from "@/lib/latest-gate";
 import { isTransientError, onReconnectSignal } from "@/lib/connection";
 import {
   createContext,
@@ -513,6 +514,34 @@ function useHierarchyState() {
     }
   };
 
+  /** 選んでいる物を切り替えたら、Unity の Inspector の絵も撮り直させる */
+  const selectedIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedIdRef.current = selectedNode?.id ?? null;
+  });
+  /** Inspector の問い合わせの番号札。いちばん新しいものだけが中身・実行中・エラーを書き換える */
+  const [inspectorGate] = useState(latestGate);
+  /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
+  /** `seq` は呼び出し側が先に取った番号（実行中・エラーを自分の番号で決めたいとき） */
+  const runInspectorDump = async (targetId: string, seq = inspectorGate.next()) => {
+    // ★全部（785 個のプロパティと候補の一覧）が要るのは Properties パネルを開いているときだけ。
+    //   ほかは上の部分だけを取る（衣装のメッシュで 1〜3 秒 → 数十ms。その間 Unity がほかを待たせていた）
+    const job = await submitInspectorDumpJob(
+      targetId,
+      dumpedScenePath ?? undefined,
+      dumpedPrefabPath ?? undefined,
+      fullInspectorUsersRef.current === 0,
+      OWN_COMPONENT_TYPE_IDS,
+    );
+    await awaitJobDone(job.id, "hierarchy.job.inspector_failed");
+    const detail = await fetchInspector();
+    // ★A を選んですぐ B を選ぶと、A の返事（backend は「最後にダンプしたもの」を返す）が
+    //   B の後に届き、B を選んだまま A の中身を出していた。編集もそのまま B の id に送られた。
+    //   今選んでいる物の、いちばん新しい問い合わせの返事だけを使う（2026-11-15）
+    if (!inspectorGate.isLatest(seq) || selectedIdRef.current !== targetId || detail.id !== targetId) return;
+    setInspectorDetail(detail);
+  };
+
   /**
    * Properties パネルが開いている間、全部の中身を取るようにする（戻り値で解除）。
    * 開いた時点の中身が上の部分だけなら、全部を取り直す
@@ -526,12 +555,14 @@ function useHierarchyState() {
   const reloadFullInspector = async () => {
     if (!selectedNode) return;
     setInspectorRunning(true);
+    const seq = inspectorGate.next();
+    const p = runInspectorDump(selectedNode.id, seq);
     try {
-      await runInspectorDump(selectedNode.id);
+      await p;
     } catch (e) {
-      setInspectorError(e);
+      if (inspectorGate.isLatest(seq)) setInspectorError(e);
     } finally {
-      setInspectorRunning(false);
+      if (inspectorGate.isLatest(seq)) setInspectorRunning(false);
     }
   };
 
@@ -546,9 +577,13 @@ function useHierarchyState() {
     inspectorRetryAtRef.current = Date.now();
     const id = selectedNode.id;
     setInspectorRunning(true);
-    runInspectorDump(id)
-      .then(() => setInspectorError(null), (e) => setInspectorError(e))
-      .finally(() => setInspectorRunning(false));
+    const seq = inspectorGate.next();
+    const p = runInspectorDump(id, seq);
+    const latest = () => inspectorGate.isLatest(seq);
+    p.then(
+      () => latest() && setInspectorError(null),
+      (e) => latest() && setInspectorError(e),
+    ).finally(() => latest() && setInspectorRunning(false));
   };
   useUnityStatusFeed(
     (st) => {
@@ -628,20 +663,6 @@ function useHierarchyState() {
     }
   };
 
-  /** targetIdのInspectorをUnity経由で取得しなおす（選択時・保存後の両方で使う） */
-  const runInspectorDump = async (targetId: string) => {
-    // ★全部（785 個のプロパティと候補の一覧）が要るのは Properties パネルを開いているときだけ。
-    //   ほかは上の部分だけを取る（衣装のメッシュで 1〜3 秒 → 数十ms。その間 Unity がほかを待たせていた）
-    const job = await submitInspectorDumpJob(
-      targetId,
-      dumpedScenePath ?? undefined,
-      dumpedPrefabPath ?? undefined,
-      fullInspectorUsersRef.current === 0,
-      OWN_COMPONENT_TYPE_IDS,
-    );
-    await awaitJobDone(job.id, "hierarchy.job.inspector_failed");
-    setInspectorDetail(await fetchInspector());
-  };
   /**
    * Unityの中身がこちらの知らないところで変わった後に、ツリーと**選択中の
    * Inspectorの両方**を取り直す（メニュー実行の後に使う）。
@@ -687,11 +708,6 @@ function useHierarchyState() {
   const togglePendingRef = useRef(0);
   /** 最新の取り直しを呼ぶ（チェーンの中では古いクロージャになるため） */
   const afterToggleRef = useRef<() => Promise<void>>(async () => {});
-  /** 選んでいる物を切り替えたら、Unity の Inspector の絵も撮り直させる */
-  const selectedIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    selectedIdRef.current = selectedNode?.id ?? null;
-  });
 
   /** ツリーに、書き込み待ちの切り替えを重ねた値（行のチェックはこちらを見る） */
   // 描くときに呼ぶので、中身が変わったときだけ作り直す（useHierarchyPick はこれの入れ替わりで描き直す）
@@ -1454,12 +1470,15 @@ function useHierarchyState() {
     setComponentBlockReason(null);
     setOpenComponentIndex(null);
     setInspectorRunning(true);
+    const seq = inspectorGate.next();
+    const p = runInspectorDump(node.id, seq);
     try {
-      await runInspectorDump(node.id);
+      await p;
     } catch (e) {
-      setInspectorError(e);
+      // 前に選んだ物の失敗・終わりで、今の物の表示を変えない
+      if (inspectorGate.isLatest(seq)) setInspectorError(e);
     } finally {
-      setInspectorRunning(false);
+      if (inspectorGate.isLatest(seq)) setInspectorRunning(false);
     }
   };
 

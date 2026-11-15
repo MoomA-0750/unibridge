@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import {
   cancelBrowserDownload,
   extractDownload,
-  fetchBackgroundTasks,
   fetchDownloadFiles,
   fetchProjectFiles,
   searchBrowserFiles,
@@ -15,11 +14,13 @@ import {
   submitAssetOp,
   fsOp,
   type AssetOp,
-  type BackgroundTask,
-  type BrowserDownload,
+  type BackgroundTasks,
   type FsLoc,
 } from "@/lib/api";
 import { awaitJobResult } from "@/lib/jobs";
+import { latestGate } from "@/lib/latest-gate";
+import { refreshBackgroundTasks, useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
+import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import { toast } from "@/lib/toast";
 import { formatBytes } from "@/lib/format";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
@@ -289,44 +290,47 @@ export function DownloadsPanel({
 
   // --- 落としている・展開しているもの（ファイルタブの上に出す） ----------------------------
   // 終わったものは、下の一覧の読み直し（落とし物の場所は3秒おき）と、展開を押したときの読み直しで増える
-  const [activity, setActivity] = useState<{ downloads: BrowserDownload[]; extracts: BackgroundTask[] } | null>(null);
+  // ★一覧は画面全体で1本（lib/background-tasks-feed）。以前は何も動いていなくても5秒おきに読み、
+  //   届くたびに描き直していた。裏の仕事の数（Unity の状態に相乗り）が 0 で、ここにも何も出ていなければ
+  //   読まない。中身が変わらなければ同じオブジェクトが届くので描き直さない（2026-11-15）
+  const [tasks, setTasks] = useState<BackgroundTasks | null>(null);
+  const activity = useMemo(
+    () =>
+      tasks
+        ? {
+            downloads: tasks.downloads.filter((d) => d.state === "inProgress"),
+            extracts: tasks.tasks.filter((x) => x.kind === "extract" && x.state === "running"),
+          }
+        : null,
+    [tasks],
+  );
   const activeCount = (activity?.downloads.length ?? 0) + (activity?.extracts.length ?? 0);
   const refreshActivity = useCallback(async () => {
     try {
-      const all = await fetchBackgroundTasks();
-      setActivity({
-        downloads: all.downloads.filter((d) => d.state === "inProgress"),
-        extracts: all.tasks.filter((x) => x.kind === "extract" && x.state === "running"),
-      });
+      setTasks(await refreshBackgroundTasks());
     } catch {
       // 見えないだけ（一覧はそのまま使える）
     }
   }, []);
-  // 動いているものがある間は細かく、無ければゆっくり
-  const activityBusy = activeCount > 0;
-  useEffect(() => {
-    let alive = true;
-    let timer: number | undefined;
-    const tick = async () => {
-      if (document.visibilityState === "visible") await refreshActivity();
-      if (alive) timer = window.setTimeout(() => void tick(), activityBusy ? 1500 : 5000);
-    };
-    timer = window.setTimeout(() => void tick(), 0);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [refreshActivity, activityBusy]);
+  const [backgroundCount, setBackgroundCount] = useState(0);
+  useUnityStatusFeed((st) => setBackgroundCount(st?.background ?? 0));
+  useBackgroundTasksFeed(setTasks, { intervalMs: 1500, enabled: backgroundCount > 0 || activeCount > 0 });
 
+  // ★場所を移った後に前の場所の返事が届くと、今の一覧を上書きしていた。いちばん新しい読み込みの
+  //   返事だけを使う（2026-11-15）
+  const [loadGate] = useState(latestGate);
   const load = useCallback(async (r: Root, p: string) => {
+    const seq = loadGate.next();
     try {
       const res = r === DOWNLOADS ? await fetchDownloadFiles(p) : await fetchProjectFiles(r, p);
+      if (!loadGate.isLatest(seq)) return;
       setEntries(res.entries);
       setError(null);
     } catch (e) {
+      if (!loadGate.isLatest(seq)) return;
       setError(e);
     }
-  }, []);
+  }, [loadGate]);
 
   // 落としている間に増えるので、落とし物の場所は見えている間だけ数秒おきに読み直す（zip の中は
   // 変わらない）。プロジェクトの中は、ファイルが変わった合図（ASSETS_CHANGED_EVENT）で読み直す

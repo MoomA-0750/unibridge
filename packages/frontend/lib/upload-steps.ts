@@ -163,3 +163,21 @@ export function executeSteps(
   }
   return groups;
 }
+
+/**
+ * 段階を組み立てるのに要る行だけを溜める。要らない行なら `lines` をそのまま返す（描き直さない）。
+ * ★ジョブの行を全部溜めて、届くたびに配列を丸ごと写し・全部の行を照らし直していたので、
+ *   行が数千になると1行ごとに重くなっていた（2026-11-15）。
+ * - `[UnibridgeUpload]`・`[Upload]`・`[Mirror]` で始まる行だけ残す（上の照合はどれもこのどれかで始まる）
+ * - 進み具合の行が続くときは、同じ段階なら前の行を置き換える（最後の行だけが段階の中身を決める）
+ */
+export function appendStepLine(lines: readonly string[], line: string): readonly string[] {
+  if (!line.startsWith("[UnibridgeUpload] ") && !line.startsWith("[Upload] ") && !line.startsWith("[Mirror] ")) return lines;
+  const cur = PROGRESS.exec(line);
+  const last = lines.length > 0 ? lines[lines.length - 1] : null;
+  const prev = cur && last ? PROGRESS.exec(last) : null;
+  if (cur && prev && cur[1] === prev[1] && (cur[1] === "upload" || VALIDATING.test(cur[3]) === VALIDATING.test(prev[3]))) {
+    return [...lines.slice(0, -1), line];
+  }
+  return [...lines, line];
+}

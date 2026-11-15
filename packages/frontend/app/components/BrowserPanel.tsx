@@ -138,8 +138,16 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
     if (mismatched()) fit(0);
   }, [fit, mismatched]);
   // --- 絵を受け取る -------------------------------------------------------------
+  // ★パネルが前に出ていても、タブ・窓が見えていない間は止める（Game と同じ）。止めないと
+  //   裏に回したタブでも絵を受け取り続けていた（2026-11-15）
+  const [pageVisible, setPageVisible] = useState(true);
   useEffect(() => {
-    if (!ready || !active) return;
+    const onVis = () => setPageVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  useEffect(() => {
+    if (!ready || !active || !pageVisible) return;
     const ctrl = new AbortController();
     let last: string | null = null;
     void (async () => {
@@ -185,7 +193,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
       ctrl.abort();
       if (last) URL.revokeObjectURL(last);
     };
-  }, [ready, active, fit, mismatched]);
+  }, [ready, active, pageVisible, fit, mismatched]);
 
   // アドレス欄は、打っている間は打っている文字、それ以外は今のページ
   const shownAddress = editingAddress ? address : page.url === "about:blank" ? "" : page.url;
@@ -508,7 +516,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
           <Icon name="keyboard" />
         </button>
         <input
-          className={`${styles.field} ${styles.browserAddress}`}
+          className={`${styles.field} ${styles.fieldSm} ${styles.browserAddress}`}
           value={shownAddress}
           placeholder={t("browser.address_placeholder")}
           disabled={!ready}
