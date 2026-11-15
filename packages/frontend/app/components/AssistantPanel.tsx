@@ -51,6 +51,7 @@ import { Icon } from "./Icon";
 /** シーンを変える道具。使われたら Hierarchy と履歴を取り直す */
 const CHANGING = new Set([
   "import_download",
+  "copy_from_project",
   "place_download",
   "set_property",
   "add_prefab",

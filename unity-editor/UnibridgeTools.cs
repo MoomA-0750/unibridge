@@ -7456,6 +7456,21 @@ Shader ""Hidden/UnibridgeSelection"" {
         Done(0);
     }
 
+    /// <summary>
+    /// アップロードの下調べを常駐で始める（-scenePath・-targetId・-targetPath・-buildTarget・-out）。
+    /// 結果は -out に書かれる（UnibridgeUpload.StartPrepareInDaemon）。始められなければ失敗で返す
+    /// </summary>
+    public static void PrepareUploadInDaemon()
+    {
+        if (!UnibridgeUpload.StartPrepareInDaemon(GetArg("-scenePath"), GetArg("-targetId"), GetArg("-targetPath"), GetArg("-uploadBuildTarget"), GetArg("-out")))
+        {
+            Debug.LogError("[UnibridgeTools] PrepareUploadInDaemon: could not start (no VRChat SDK, or missing -out)");
+            Done(1);
+            return;
+        }
+        Done(0);
+    }
+
     private static Action ResolveDaemonMethod(string name)
     {
         const string prefix = "UnibridgeTools.";
@@ -7470,6 +7485,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "RenderClipPreviews":           return RenderClipPreviews;
             case "RenderTexturePreviews":        return RenderTexturePreviews;
             case "FetchRemoteAvatar":            return FetchRemoteAvatar;
+            case "PrepareUploadInDaemon":        return PrepareUploadInDaemon;
             case "MeasureClipping":              return MeasureClipping;
             case "AuditAvatar":                  return AuditAvatar;
             case "ReadBindingValues":            return ReadBindingValues;

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { unityQueue } from "../jobs/queue.js";
+import { queueFor, queueKeys, unityQueue } from "../jobs/queue.js";
 import type { AnyJobData } from "../jobs/types.js";
 import { isQuietJob } from "../jobs/quiet.js";
 import { listOperations } from "../operations.js";
@@ -7,7 +7,9 @@ import { browserSession } from "../browser/session.js";
 import { listTasks } from "../tasks/registry.js";
 import { assistantActivity, runningSessionId } from "../assistant/claude.js";
 import { mirrorSnapshot } from "../projects/mirror.js";
-import { activeProjectId } from "../projects/scope.js";
+import { activeProjectId, baseProjectOf, isMirrorKey, isValidProjectId } from "../projects/scope.js";
+import { createDaemonKeys, daemonLastUsed, peekDaemonStatus } from "../unity/daemon.js";
+import { persistedDaemonKeys } from "../unity/daemon-limit.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { listHistory } from "../history/store.js";
 
@@ -49,9 +51,9 @@ function jobDetail(data: AnyJobData): string | null {
 
 type Job = Awaited<ReturnType<typeof unityQueue.getActive>>[number];
 
-async function lastLog(id: string): Promise<string | null> {
+async function lastLog(id: string, q: Pick<typeof unityQueue, "getJobLogs"> = unityQueue): Promise<string | null> {
   try {
-    const { logs } = await unityQueue.getJobLogs(id, -1, -1);
+    const { logs } = await q.getJobLogs(id, -1, -1);
     return logs[logs.length - 1] ?? null;
   } catch {
     return null;
@@ -123,6 +125,57 @@ async function uploadProgress(j: Job): Promise<{
   };
 }
 
+/**
+ * 起動している Unity（プロジェクトごとの常駐と、アップロード用の写し）と、それぞれに積まれた仕事。
+ * ★右上の一覧は今のタブのプロジェクトの仕事しか出さず、Unity がいくつ動いていて何をしているかが
+ *   見えなかった（2026-11-15、本人の要望）。止まっていて仕事も無いものは出さない
+ */
+async function unityInstances(currentKey: string): Promise<unknown[]> {
+  const keys = new Set(
+    [...createDaemonKeys(), ...persistedDaemonKeys(), ...queueKeys()].filter((k) => k && (isMirrorKey(k) || isValidProjectId(k))),
+  );
+  const out = await Promise.all(
+    [...keys].map(async (key) => {
+      const status = peekDaemonStatus(key);
+      const q = queueFor(key);
+      const [active, waiting] = await Promise.all([q.getActive().catch(() => [] as Job[]), q.getWaiting().catch(() => [] as Job[])]);
+      const jobs = [...active, ...waiting].filter((j) => j?.data);
+      if (status.state === "stopped" && jobs.length === 0) return null;
+      // 送り先ごとの写し「<id>~<送り先>@upload」の送り先
+      const target = isMirrorKey(key) ? (key.replace(/@upload$/, "").split("~")[1] ?? null) : null;
+      return {
+        key,
+        projectId: baseProjectOf(key),
+        mirror: isMirrorKey(key),
+        mirrorTarget: target,
+        current: key === currentKey,
+        state: status.state,
+        mode: status.mode ?? null,
+        pid: status.pid ?? null,
+        lastUsedAt: daemonLastUsed(key) || null,
+        jobs: await Promise.all(
+          jobs.map(async (j) => {
+            const isActive = active.includes(j);
+            return {
+              id: String(j.id),
+              name: j.data.name,
+              state: isActive ? "active" : "waiting",
+              quiet: isQuietJob(j.data),
+              detail: jobDetail(j.data),
+              startedAt: j.processedOn ?? null,
+              queuedAt: j.timestamp,
+              lastLog: isActive && !isQuietJob(j.data) ? await lastLog(String(j.id), q) : null,
+            };
+          }),
+        ),
+      };
+    }),
+  );
+  return out
+    .filter((u): u is NonNullable<typeof u> => u !== null)
+    .sort((a, b) => Number(b.current) - Number(a.current) || a.projectId.localeCompare(b.projectId) || Number(a.mirror) - Number(b.mirror));
+}
+
 export type BackgroundCounts = { running: number };
 
 /** 人が頼んだ仕事のうち、走っている（待っている）ものの数。右上の状態に添える */
@@ -183,5 +236,6 @@ tasksRouter.get("/", async (c) => {
     tasks: listTasks(),
     downloads: browserSession.activeDownloads(),
     assistant: assistantActivity(),
+    unities: await unityInstances(activeProjectId() ?? ""),
   });
 });

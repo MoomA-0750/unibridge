@@ -11,6 +11,7 @@ import {
   stopUnity,
   type BackgroundJob,
   type BackgroundTasks,
+  type BackgroundUnity,
 } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import type { UploadBuildTarget } from "@/lib/types";
@@ -226,6 +227,18 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
         </div>
       </section>
 
+      {/* --- 起動している Unity（プロジェクトごと・写し） ------------------------------- */}
+      {(data?.unities?.length ?? 0) > 0 && (
+        <section className={styles.taskSection}>
+          <h3 className={styles.taskHeading}>{t("tasks.unities", { count: data!.unities!.length })}</h3>
+          <ul className={styles.taskList}>
+            {data!.unities!.map((u) => (
+              <UnityInstanceRow key={u.key} u={u} now={now} jobLabel={jobLabel} />
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* --- 動いているもの -------------------------------------------------------- */}
       <section className={styles.taskSection}>
         <h3 className={styles.taskHeading}>{t("tasks.running")}</h3>
@@ -302,6 +315,41 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
       )}
       {error !== null && <ErrorNotice error={error} />}
     </div>
+  );
+}
+
+/** 起動している Unity 1つ分の行（何のプロジェクトか・いま何をしているか・待っている仕事の数） */
+function UnityInstanceRow({ u, now, jobLabel }: { u: BackgroundUnity; now: number; jobLabel: (j: BackgroundJob) => string }) {
+  const t = useT();
+  const active = u.jobs.find((j) => j.state === "active");
+  const waiting = u.jobs.filter((j) => j.state === "waiting").length;
+  const label = (j: BackgroundUnity["jobs"][number]) => jobLabel(j as unknown as BackgroundJob);
+  const doing = active
+    ? `${label(active)}${active.detail ? ` (${active.detail})` : ""} · ${elapsed(active.startedAt ?? active.queuedAt, now)}`
+    : u.state === "running"
+      ? u.lastUsedAt
+        ? t("tasks.unity_idle_since", { time: elapsed(u.lastUsedAt, now) })
+        : t("tasks.unity_idle")
+      : t(`unity.${u.state}` as MessageKey);
+  return (
+    <li className={styles.taskRow}>
+      <div className={styles.taskRowHead}>
+        <span className={styles.taskKind}>
+          {u.mirror ? t("tasks.unity_mirror") : t(u.mode === "gui" ? "tasks.unity.mode_gui" : "tasks.unity.mode_batch")}
+        </span>
+        <span className={styles.taskName} title={u.key}>
+          {u.mirror
+            ? t(u.mirrorTarget ? "tasks.unity_mirror_of_target" : "tasks.unity_mirror_of", { name: u.projectId, target: u.mirrorTarget ?? "" })
+            : u.projectId}
+        </span>
+        {u.current && <span className={styles.badge}>{t("tasks.unity_this_tab")}</span>}
+      </div>
+      <span className={styles.taskMeta}>
+        {doing}
+        {waiting > 0 ? ` · ${t("tasks.unity_waiting", { count: waiting })}` : ""}
+      </span>
+      {active?.lastLog && <span className={styles.taskLog} title={active.lastLog}>{active.lastLog}</span>}
+    </li>
   );
 }
 

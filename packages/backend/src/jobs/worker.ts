@@ -28,6 +28,7 @@ function runUnityJob(...args: Parameters<typeof runUnityJobRaw>): ReturnType<typ
   return runUnityJobRaw({ ...options, extraArgs: [...(options.extraArgs ?? []), "-undoName", currentUndoName] }, onLog);
 }
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
+import { tryPrepareInDaemon } from "../unity/upload.js";
 import { runUploadExecute, runUploadFix, runUploadCheck, updateAvatarInfoOnly,
   listMyAvatars, resultPathFor, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
@@ -518,10 +519,21 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
         //   シーンの中身を使う仕事（下調べ・アップロード）の前と、写しがまだ無いときに、元の未保存の
         //   シーンを保存して写しを元に揃える
         const scope = activeProjectId();
+        /** 下調べを元の常駐で済ませた結果（済ませられなければ null。写しの Unity で下調べする） */
+        let daemonPrepared: Awaited<ReturnType<typeof tryPrepareInDaemon>> = null;
         if (isMirrorKey(scope)) {
           const base = baseProjectOf(scope!);
           const needsScene = name === "upload-prepare" || name === "upload-execute" || name === "upload-bench";
-          if (needsScene || !fs.existsSync(path.join(mirrorPathFor(base), "Assets"))) {
+          if (name === "upload-prepare") {
+            // 下調べはまず元の常駐で（読むだけなので写しは要らない）。できなければ写しを揃えて写しの Unity で
+            await runInProject(base, () => saveDirtyScenesNow(onLog));
+            const d = job.data as { scenePath?: string; targetId?: string; targetPath?: string; buildTarget?: string };
+            daemonPrepared = await tryPrepareInDaemon(
+              { scenePath: d.scenePath, targetId: d.targetId, targetPath: d.targetPath, buildTarget: d.buildTarget as never },
+              onLog,
+            );
+          }
+          if (!daemonPrepared && (needsScene || !fs.existsSync(path.join(mirrorPathFor(base), "Assets")))) {
             await onLog(MIRROR_START_LINE);
             await runInProject(base, () => saveDirtyScenesNow(onLog));
             syncEditorScripts(await syncMirror(base, onLog, { id: String(job.id), name }));
@@ -1067,8 +1079,8 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
           }
 
           case "upload-prepare": {
-            // 読み取りだけ（採番もアップロードもしない）。実測33秒
-            const outcome = await runUploadPrepare(
+            // 読み取りだけ（採番もアップロードもしない）。常駐で済めば数秒、写しの Unity を起こすと 1〜2 分
+            const outcome = daemonPrepared ?? await runUploadPrepare(
               {
                 scenePath: job.data.scenePath,
                 targetId: job.data.targetId,

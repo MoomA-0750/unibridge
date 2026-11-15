@@ -163,6 +163,65 @@ export async function listGitRepos(a: GitAccount, q?: string): Promise<GitRepo[]
   }));
 }
 
+/**
+ * リポジトリの中身から見た種類。avatar / world: VRChat の SDK（Packages/vpm-manifest.json か
+ * Packages/manifest.json、Packages/ の下のフォルダ）、unity: Unity のプロジェクトだが SDK が無い、
+ * other: Unity のプロジェクトではない（ProjectSettings/ProjectVersion.txt が無い）、unknown: 読めなかった
+ */
+export type RepoKind = { kind: "avatar" | "world" | "unity" | "other" | "unknown"; unityVersion: string | null };
+
+/** リポジトリのファイルを読む（無ければ null）。中身の API は GitHub と Gitea で同じ形 */
+async function repoFile(a: GitAccount, fullName: string, filePath: string): Promise<string | null> {
+  const url = `${apiBase(a)}/repos/${fullName.split("/").map(encodeURIComponent).join("/")}/contents/${filePath}`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: "application/json",
+      Authorization: a.kind === "github" ? `Bearer ${a.token}` : `token ${a.token}`,
+      "User-Agent": "unibridge",
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  // 404: 無い。409: 空のリポジトリ（GitHub）
+  if (res.status === 404 || res.status === 409) return null;
+  if (!res.ok) throw new Error(`${a.kind} API contents ${filePath} -> ${res.status}`);
+  const body = (await res.json()) as { content?: string; encoding?: string } | { name: string }[];
+  if (Array.isArray(body)) return JSON.stringify(body.map((e) => e.name));
+  if (body.encoding === "base64" && typeof body.content === "string") return Buffer.from(body.content, "base64").toString("utf-8");
+  return body.content ?? "";
+}
+
+/** 調べた結果の控え（同じリポジトリは、更新されるまで聞き直さない） */
+const kindCache = new Map<string, { updatedAt: string; kind: RepoKind }>();
+
+export async function repoKind(a: GitAccount, fullName: string, updatedAt = ""): Promise<RepoKind> {
+  const cacheKey = `${a.id}:${fullName}`;
+  const hit = kindCache.get(cacheKey);
+  if (hit && hit.updatedAt === updatedAt) return hit.kind;
+  let kind: RepoKind;
+  try {
+    const version = await repoFile(a, fullName, "ProjectSettings/ProjectVersion.txt");
+    if (version === null) {
+      kind = { kind: "other", unityVersion: null };
+    } else {
+      const unityVersion = /m_EditorVersion:\s*(\S+)/.exec(version)?.[1] ?? null;
+      const [vpm, manifest] = await Promise.all([
+        repoFile(a, fullName, "Packages/vpm-manifest.json"),
+        repoFile(a, fullName, "Packages/manifest.json"),
+      ]);
+      let text = `${vpm ?? ""}\n${manifest ?? ""}`;
+      // VCC 以前の作り方などで、SDK を Packages/ の下にそのまま置いていることもある
+      if (!/com\.vrchat\.(avatars|worlds)/.test(text)) text += `\n${(await repoFile(a, fullName, "Packages")) ?? ""}`;
+      // ワールドの SDK もアバターの SDK も com.vrchat.base を連れてくるので、avatars・worlds で見分ける
+      const sdk = /com\.vrchat\.worlds/.test(text) ? "world" : /com\.vrchat\.avatars/.test(text) ? "avatar" : "unity";
+      kind = { kind: sdk, unityVersion };
+    }
+  } catch {
+    return { kind: "unknown", unityVersion: null };
+  }
+  kindCache.set(cacheKey, { updatedAt, kind });
+  return kind;
+}
+
 function originOf(url: string): string | null {
   try {
     const u = new URL(url);

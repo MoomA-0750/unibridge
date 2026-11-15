@@ -2671,7 +2671,35 @@ export type BackgroundTask = {
   result?: string;
 };
 
+/** 起動している Unity（プロジェクトの常駐・アップロード用の写し）1つ分 */
+export type BackgroundUnity = {
+  key: string;
+  projectId: string;
+  /** アップロード用の写し（元のプロジェクトを止めずに上げるための別の Unity） */
+  mirror: boolean;
+  /** 送り先ごとの写しの送り先（android など。1つ目の写しは null） */
+  mirrorTarget: string | null;
+  /** このタブのプロジェクト */
+  current: boolean;
+  state: "stopped" | "starting" | "stopping" | "running";
+  mode: "batch" | "gui" | null;
+  pid: number | null;
+  lastUsedAt: number | null;
+  jobs: {
+    id: string;
+    name: string;
+    state: "active" | "waiting";
+    quiet: boolean;
+    detail: string | null;
+    startedAt: number | null;
+    queuedAt: number;
+    lastLog: string | null;
+  }[];
+};
+
 export type BackgroundTasks = {
+  /** 起動している Unity ごとの様子（古い backend には無い） */
+  unities?: BackgroundUnity[];
   jobs: BackgroundJob[];
   recentJobs: BackgroundJob[];
   operations: BackgroundOperation[];
@@ -2912,6 +2940,18 @@ export async function addGitAccount(body: { kind: "github" | "gitea"; baseUrl?: 
 
 export function removeGitAccount(id: string): Promise<{ ok: boolean }> {
   return request(`/api/git/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** リポジトリの中身から見た種類（アバター・ワールド・SDK の無い Unity・Unity ではない・読めなかった） */
+export type GitRepoKind = { kind: "avatar" | "world" | "unity" | "other" | "unknown"; unityVersion: string | null };
+
+export async function fetchGitRepoKinds(id: string, repos: Pick<GitRepo, "fullName" | "updatedAt">[]): Promise<Record<string, GitRepoKind>> {
+  return (
+    await request<{ kinds: Record<string, GitRepoKind> }>(`/api/git/accounts/${encodeURIComponent(id)}/repo-kinds`, {
+      method: "POST",
+      body: JSON.stringify({ repos: repos.map((r) => ({ fullName: r.fullName, updatedAt: r.updatedAt })) }),
+    })
+  ).kinds;
 }
 
 export async function fetchGitRepos(id: string, q?: string): Promise<GitRepo[]> {

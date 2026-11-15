@@ -91,6 +91,7 @@ export function GitAccountsSettings() {
             disabled={busy}
           />
         )}
+        <TokenHelp kind={kind} baseUrl={baseUrl} />
         <input
           className={styles.field}
           type="password"
@@ -106,5 +107,54 @@ export function GitAccountsSettings() {
       </div>
       {error ? <ErrorNotice error={error} /> : null}
     </section>
+  );
+}
+
+/** 打った Gitea の URL（http(s)://ホスト[:ポート][/下の階層]）。正しくなければ null */
+function giteaBase(url: string): string | null {
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    return `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * トークンの作り方の案内と、作る画面へのリンク。★どの権限を付ければよいか分からない、作る画面へ
+ * すぐ行きたいと言われた（2026-11-15）。Gitea は URL を打つと、その Gitea の作る画面へのリンクを出す
+ */
+function TokenHelp({ kind, baseUrl }: { kind: "github" | "gitea"; baseUrl: string }) {
+  const t = useT();
+  if (kind === "github") {
+    return (
+      <div className={styles.settingsNote}>
+        <p>{t("settings.git.help_github")}</p>
+        <p className={styles.settingsLinks}>
+          <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">
+            {t("settings.git.link_github_fine")}
+          </a>
+          <a href="https://github.com/settings/tokens/new?scopes=repo&description=unibridge" target="_blank" rel="noreferrer">
+            {t("settings.git.link_github_classic")}
+          </a>
+        </p>
+      </div>
+    );
+  }
+  const base = giteaBase(baseUrl);
+  return (
+    <div className={styles.settingsNote}>
+      <p>{t("settings.git.help_gitea")}</p>
+      {base ? (
+        <p className={styles.settingsLinks}>
+          <a href={`${base}/user/settings/applications`} target="_blank" rel="noreferrer">
+            {t("settings.git.link_gitea")}
+          </a>
+        </p>
+      ) : (
+        <p className={styles.muted}>{t("settings.git.link_gitea_wait")}</p>
+      )}
+    </div>
   );
 }

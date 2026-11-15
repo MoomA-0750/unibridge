@@ -1778,6 +1778,11 @@ export function daemonLastUsed(key: string): number {
  *   一番長く使われていないものではなく、並びの先頭（本人が使っていたもの）を止めていた
  */
 export function peekDaemonRunning(key: string): boolean {
+  return peekDaemonStatus(key).state === "running";
+}
+
+/** そのプロジェクトの常駐の様子を、使った時刻を付けずに覗く（右上の一覧で Unity ごとに出す） */
+export function peekDaemonStatus(key: string): DaemonStatus {
   let inst = instances.get(key);
   if (!inst) {
     // backend を起動し直した後、まだ誰も触れていない（引き継ぐ記録だけがある）常駐
@@ -1785,7 +1790,7 @@ export function peekDaemonRunning(key: string): boolean {
     instances.set(key, inst);
   }
   const target = inst;
-  return runInProject(key, () => target.getDaemonStatus().state === "running");
+  return runInProject(key, () => target.getDaemonStatus());
 }
 
 /** 実体のあるプロジェクトの id（まだ一度も使っていないプロジェクトは入らない） */

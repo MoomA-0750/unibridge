@@ -23,7 +23,7 @@ const GRACE_MS = 60_000;
 const startedAt = Date.now();
 
 /** 常駐の引き継ぎの記録（unity-daemon.json）が置き場にあるプロジェクト */
-function persistedDaemonKeys(): string[] {
+export function persistedDaemonKeys(): string[] {
   const root = path.join(config.screenshotBaseDir, "projects");
   try {
     return fs

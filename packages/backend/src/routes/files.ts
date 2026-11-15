@@ -12,6 +12,8 @@ import { queuePackageImport } from "../files/package-import.js";
 import { containsScripts } from "../browser/downloads-fs.js";
 import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
 import { searchByName } from "../files/search.js";
+import { planCopy, writeCopyPackage } from "../files/cross-project.js";
+import { isValidProjectId } from "../projects/scope.js";
 
 // ---------------------------------------------------------------------------
 // /api/files  — 現在のプロジェクトのファイルブラウザ API
@@ -579,4 +581,43 @@ filesRouter.get("/creatable", async (c) => {
     }
   }
   return c.json(got ?? { items: [] });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/files/copy-from-project { from, paths, withDependencies?, dryRun? }
+//
+// 別のプロジェクト（from）のアセットを、今のプロジェクトへ GUID ごと持ってくる（files/cross-project.ts）。
+// dryRun なら、持ってくるもの・持ってこないもの（同じ GUID が既にある・同じパスに別のものがある）を返すだけ
+// ---------------------------------------------------------------------------
+const copyFromSchema = z.object({
+  from: z.string().min(1).max(200),
+  paths: z.array(z.string().min(1).max(1000)).min(1).max(100),
+  withDependencies: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
+});
+
+filesRouter.post("/copy-from-project", async (c) => {
+  const projectRoot = currentProjectRootOrError(c);
+  if (projectRoot instanceof Response) return projectRoot;
+  const parsed = copyFromSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+  const d = parsed.data;
+  if (!isValidProjectId(d.from)) return c.json({ error: `bad project id: ${d.from}` }, 400);
+  const fromRoot = path.join(config.projectsRoot, d.from);
+  if (path.resolve(fromRoot) === path.resolve(projectRoot)) return c.json({ error: "from is the current project" }, 400);
+  if (!fs.existsSync(path.join(fromRoot, "Assets"))) return c.json(apiError("project_not_found"), 404);
+  const plan = planCopy(fromRoot, projectRoot, d.paths, d.withDependencies !== false);
+  const summary = {
+    items: plan.items.map((i) => ({ path: i.path, folder: i.folder, size: i.size })),
+    alreadyPresent: plan.alreadyPresent,
+    conflicts: plan.conflicts,
+    outsideRefs: plan.outsideRefs,
+    missing: plan.missing,
+    totalBytes: plan.totalBytes,
+  };
+  if (d.dryRun || plan.items.every((i) => i.folder)) return c.json({ ...summary, queued: false });
+  const pkg = await writeCopyPackage(fromRoot, plan.items, `from-${d.from}`);
+  const queued = await queuePackageImport(pkg, `${d.from}: ${d.paths.join(", ")}`);
+  if ("status" in queued) return c.json(queued.body, queued.status);
+  return c.json({ ...summary, queued: true, jobId: queued.id }, 202);
 });

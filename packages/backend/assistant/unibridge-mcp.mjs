@@ -200,6 +200,24 @@ async function api(method, path, body) {
   return data;
 }
 
+/** 別のプロジェクトを名乗って読む（list_projects・browse_project・read_project_file） */
+async function apiAs(project, method, path, body) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: { "X-Unibridge-Project": project, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+  if (!res.ok) throw new Error(`${method} ${path} (${project}) -> ${res.status}: ${data && typeof data === "object" ? data.error || data.code || text : text}`);
+  return data;
+}
+
 /** 読むだけの仕事（これ以外の仕事を積んだら、控えた Hierarchy を捨てる） */
 const READ_JOBS = new Set(["hierarchy-dump", "inspector-dump", "menu-items", "component-types"]);
 
@@ -2128,6 +2146,83 @@ const tools = [
         done.push(j.name);
       }
       return { imported: done };
+    },
+  },
+  // ---------------------------------------------------------------------------
+  // 別のプロジェクト（読む・持ってくる）。★Claude から別のプロジェクトを参照して何かを持ってくることが
+  // できなかった（2026-11-15）。読むのはファイルだけで、そのプロジェクトの Unity は起こさない
+  // ---------------------------------------------------------------------------
+  {
+    name: "list_projects",
+    description: "List the other Unity projects on this machine (ids for browse_project / read_project_file / copy_from_project). The current project is marked.",
+    inputSchema: { type: "object", properties: {} },
+    run: async () => {
+      const res = await api("GET", "/api/projects");
+      return { current: PROJECT || res.currentId || null, projects: (res.projects ?? []).map((p) => ({ id: p.id, lastModified: p.lastModified, hasGit: p.hasGit })) };
+    },
+  },
+  {
+    name: "browse_project",
+    description:
+      "List a folder of another project (path like 'Assets/Foo'; default Assets), or search it by file name with q. Reads files only; does not start that project's Unity.",
+    inputSchema: { type: "object", properties: { project: { type: "string" }, path: { type: "string" }, q: { type: "string" } }, required: ["project"] },
+    run: async ({ project, path = "Assets", q }) => {
+      if (q) return apiAs(project, "GET", `/api/files/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(q)}`);
+      const res = await apiAs(project, "GET", `/api/files?path=${encodeURIComponent(path)}`);
+      return { path: res.path, entries: res.entries.filter((e) => e.ext !== ".meta").map((e) => ({ name: e.name, type: e.type, path: e.path, size: e.size })) };
+    },
+  },
+  {
+    name: "read_project_file",
+    description: "Read a text file (prefab/material/anim YAML, .cs, json, Packages/vpm-manifest.json) of another project, or the current one if project is omitted. Long files are cut at maxChars (default 20000).",
+    inputSchema: { type: "object", properties: { project: { type: "string" }, path: { type: "string" }, maxChars: { type: "number" } }, required: ["path"] },
+    run: async ({ project, path, maxChars = 20000 }) => {
+      const res = project ? await apiAs(project, "GET", `/api/files/content?path=${encodeURIComponent(path)}`) : await api("GET", `/api/files/content?path=${encodeURIComponent(path)}`);
+      const content = String(res.content ?? "");
+      return { path: res.path, length: content.length, truncated: content.length > maxChars, content: content.slice(0, maxChars) };
+    },
+  },
+  {
+    name: "copy_from_project",
+    description:
+      "Bring assets (files or folders under Assets) from another project into the current one, keeping their GUIDs so references stay intact (like Export/Import Package). " +
+      "withDependencies (default true) also brings assets they reference inside that project's Assets. Assets whose GUID already exists here, and paths already taken here, are skipped and listed. " +
+      "Run with dryRun: true first and tell the user what will be added (count, size, skipped). Then run without dryRun; it waits for Unity to import (Unity restarts).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string", description: "source project id (list_projects)" },
+        paths: { type: "array", items: { type: "string" } },
+        withDependencies: { type: "boolean" },
+        dryRun: { type: "boolean" },
+      },
+      required: ["project", "paths"],
+    },
+    run: async ({ project, paths, withDependencies = true, dryRun = false }) => {
+      const res = await api("POST", "/api/files/copy-from-project", { from: project, paths, withDependencies, dryRun });
+      const shown = {
+        add: res.items.filter((i) => !i.folder).length,
+        addFolders: res.items.filter((i) => i.folder).length,
+        totalMB: Math.round((res.totalBytes / 1048576) * 10) / 10,
+        files: res.items.filter((i) => !i.folder).slice(0, 60).map((i) => i.path),
+        alreadyPresent: res.alreadyPresent.slice(0, 30),
+        conflicts: res.conflicts.slice(0, 30),
+        outsideRefs: res.outsideRefs,
+        missing: res.missing,
+        note: res.outsideRefs
+          ? "outsideRefs: referenced assets outside that project's Assets (packages etc.). The current project needs the same packages for them to resolve."
+          : undefined,
+      };
+      if (!res.queued) return { ...shown, imported: false };
+      const deadline = Date.now() + 30 * 60_000;
+      for (;;) {
+        const job = await api("GET", `/api/jobs/${res.jobId}`);
+        if (job.state === "completed") break;
+        if (job.state === "failed") throw new Error(job.failedReason || "import failed");
+        if (Date.now() > deadline) throw new Error("timed out waiting for the import");
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      return { ...shown, imported: true };
     },
   },
 ];

@@ -255,8 +255,12 @@ public static class UnibridgeUpload
     // -------------------------------------------------------------------------
     // 引数
     // -------------------------------------------------------------------------
+    /// <summary>常駐で下調べするとき、コマンドラインの代わりに読む引数（StartPrepareInDaemon）</summary>
+    private static Dictionary<string, string> argOverride;
+
     private static string GetArg(string name)
     {
+        if (argOverride != null) return argOverride.TryGetValue(name, out var v) ? v : null;
         string[] args = Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++)
         {
@@ -2352,6 +2356,143 @@ public static class UnibridgeUpload
             Debug.LogWarning($"[UnibridgeUpload] 上書き先の情報を書けませんでした: {e.Message}");
         }
     }
+
+    // =========================================================================
+    // 下調べを常駐の Unity で（起動し直さずに）走らせる
+    //
+    // ★下調べのたびに Unity を新しく起動していて（写しの Unity。起動とシーンの読み込みで 1〜2 分）、
+    //   アップロードを頼んでから待たされていた（2026-11-15、本人の要望）。下調べは読むだけ（シーンの
+    //   対象・Blueprint ID・ログイン・VRChat の上書き先・同意文）なので、元のプロジェクトの常駐が
+    //   同じシーンを保存済みで開いていれば、そこで足りる。開いているシーンが違う・未保存・ワールド・
+    //   送り先が違うなど、常駐では言い切れないときは "daemon_fallback" を書き、backend は今までどおり
+    //   写しの Unity で下調べする。常駐の仕事は同期で処理するので、ここでは始めるだけで、結果は outPath に書く
+    // =========================================================================
+
+    internal static bool StartPrepareInDaemon(string scenePath, string targetId, string targetPath, string buildTarget, string outPath)
+    {
+        if (string.IsNullOrWhiteSpace(outPath)) return false;
+        try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
+        _ = PrepareInDaemonAsync(scenePath, targetId, targetPath, buildTarget, outPath);
+        return true;
+    }
+
+    private static async Task PrepareInDaemonAsync(string scenePath, string targetId, string targetPath, string buildTarget, string outPath)
+    {
+        result = new UploadResult { phase = "prepare" };
+        finished = false;
+        startedAt = EditorApplication.timeSinceStartup;
+        void Fallback(string why)
+        {
+            result = new UploadResult { phase = "prepare", ok = false, errorCode = "daemon_fallback", error = why };
+        }
+        try
+        {
+            argOverride = new Dictionary<string, string>();
+            if (!string.IsNullOrEmpty(targetId)) argOverride["-targetId"] = targetId;
+            if (!string.IsNullOrEmpty(targetPath)) argOverride["-targetPath"] = targetPath;
+
+            BuildTarget active = EditorUserBuildSettings.activeBuildTarget;
+            result.buildTarget = active.ToString();
+            result.platform = VRC.Tools.Platform;
+            Scene scene = SceneManager.GetActiveScene();
+            if (!string.IsNullOrEmpty(buildTarget) && !string.Equals(buildTarget, active.ToString(), StringComparison.OrdinalIgnoreCase))
+                Fallback($"the resident Unity targets {active}, not {buildTarget}");
+            else if (!SupportedTargets.Contains(active))
+                Fallback($"the resident Unity targets {active}");
+            else if (!scene.IsValid() || string.IsNullOrEmpty(scene.path))
+                Fallback("no saved scene is open in the resident Unity");
+            else if (!string.IsNullOrEmpty(scenePath) && scene.path != scenePath)
+                Fallback($"the resident Unity has {scene.path} open, not {scenePath}");
+            else if (scene.isDirty)
+                Fallback($"the open scene has unsaved changes: {scene.path}");
+            else if (FindWorldDescriptor(scene) != null)
+                Fallback("world scenes are checked in a fresh Unity");
+            else
+            {
+                result.scenePath = scene.path;
+#if UDON
+                Fallback("not an avatar project");
+                await Task.CompletedTask;
+#else
+                if (TryResolveTarget(scene, out GameObject targetGo))
+                {
+                    if (targetGo.GetComponent<VRCAvatarDescriptor>() == null)
+                        SetFail("no_descriptor", $"No VRCAvatarDescriptor on: {targetGo.name}");
+                    else if (!targetGo.TryGetComponent<PipelineManager>(out var pipelineManager))
+                        SetFail("no_pipeline_manager", $"No PipelineManager on: {targetGo.name}");
+                    else if (await InitRemoteConfig() && await RestoreLogin())
+                    {
+                        result.agreementText = VRCCopyrightAgreement.AgreementText;
+                        string blueprintId = pipelineManager.blueprintId ?? "";
+                        bool overwrite = !string.IsNullOrWhiteSpace(blueprintId);
+                        result.mode = overwrite ? "overwrite" : "create";
+                        result.blueprintId = overwrite ? blueprintId : "";
+                        bool ok = true;
+                        if (overwrite)
+                        {
+                            try
+                            {
+                                VRCAvatar remote = await VRCApi.GetAvatar(blueprintId, forceRefresh: true);
+                                bool owned = APIUser.CurrentUser != null && remote.AuthorId == APIUser.CurrentUser.id;
+                                result.remote = new RemoteAvatarInfo
+                                {
+                                    id = remote.ID ?? blueprintId,
+                                    name = remote.Name ?? "",
+                                    description = remote.Description ?? "",
+                                    releaseStatus = remote.ReleaseStatus ?? "",
+                                    version = remote.Version,
+                                    updatedAt = FormatUtc(remote.UpdatedAt),
+                                    thumbnailImageUrl = remote.ThumbnailImageUrl ?? "",
+                                    authorId = remote.AuthorId ?? "",
+                                    authorName = remote.AuthorName ?? "",
+                                    ownedByCurrentUser = owned,
+                                };
+                                if (!owned)
+                                {
+                                    SetFail("not_owner", $"blueprintId {blueprintId} belongs to another user");
+                                    ok = false;
+                                }
+                            }
+                            catch (Exception e)
+                            {
+                                SetFail("remote_not_found", $"No avatar on VRChat for blueprintId {blueprintId}: {e.Message}");
+                                ok = false;
+                            }
+                        }
+                        if (ok)
+                        {
+                            result.ok = true;
+                            Debug.Log($"{Tag} prepare ok (resident Unity): mode={result.mode} blueprintId={(overwrite ? blueprintId : "<EMPTY>")}");
+                        }
+                    }
+                }
+#endif
+            }
+        }
+        catch (Exception e)
+        {
+            Fallback($"unexpected failure in the resident Unity: {e.Message}");
+        }
+        finally
+        {
+            argOverride = null;
+            finished = true;
+        }
+        try
+        {
+            result.totalMs = (long)((EditorApplication.timeSinceStartup - startedAt) * 1000);
+            string dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath + ".tmp", JsonUtility.ToJson(result, true));
+            if (File.Exists(outPath)) File.Delete(outPath);
+            File.Move(outPath + ".tmp", outPath);
+            Debug.Log($"{Tag} result {outPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} 下調べの結果を書けませんでした: {e.Message}");
+        }
+    }
 }
 
 #else
@@ -2362,6 +2503,7 @@ public static class UnibridgeUpload
 public static class UnibridgeUpload
 {
     internal static bool StartFetchRemoteAvatar(string blueprintId, string outPath) => false;
+    internal static bool StartPrepareInDaemon(string scenePath, string targetId, string targetPath, string buildTarget, string outPath) => false;
 
     private const string Message =
         "[UnibridgeUpload] VRChat SDK（VRCSDK3）がこのプロジェクトに入っていないため、アップロードは実行できません";

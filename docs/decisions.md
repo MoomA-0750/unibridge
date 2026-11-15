@@ -1407,3 +1407,13 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - トークンを git に渡す方法: リモートの URL に埋めるとリポジトリの設定に残り、`-c` で渡すとプロセスの一覧から見える。GIT_CONFIG_COUNT の環境変数で http.<url>.extraHeader（Basic）を渡し、そのホストへの通信だけに効かせる。
 - Gitea の API が返すクローンの URL は Gitea の ROOT_URL のホストで、登録した URL（Tailscale の IP など）と違うことがある。クローンのときはその URL のホストにも認証を付け、取り込んだリポジトリに使ったアカウントの id を残して pull・push で使う。手元で、小さな HTTP サーバーに git ls-remote させ、別名のホストにも Basic が届き、アカウントが無ければ何も付かないことを確かめた。tofu には GITEA_TOKEN が無く、トークンは本人が入れるものなので、本物の GitHub・Gitea での一覧とクローンはまだ試していない。
 - 本人が Gitea のアカウント（mooma-0750、http://gitea.home.example:3000）を登録したあとに確かめた: 一覧は 36 件（非公開を含む）。非公開の zed-config を ub-clone-test-zed として API から取り込めた。取り込んだリポジトリの .git/config にはトークンが残らず、unibridge.gitAccount にアカウントの id だけが入った。画面の「リポジトリから取り込む」でも一覧が並んだ。pull・push は同じ認証の部品を使うが、既存のアバターのプロジェクトで pull すると手元に相手の変更を取り込むので、走らせていない（取り込んだ zed-config は Unity のプロジェクトでないので pull の受け口が断る）。既に取り込んだリポジトリにも「取り込む」が出ていた（押すとフォルダがあって失敗する）ので「取り込み済み」にした。
+
+## 2026-11-15 プロジェクトの切り替え・Unity の一覧・別のプロジェクトから持ってくる・下調べの速さ・リポジトリの種類
+
+- プロジェクトを選ぶのに tofu で 9 秒かかっていた。原因は Unity 側のスクリプト 25 本が git で追跡されているかを、1本ごとに 2 回 `git ls-files --error-unmatch` で聞いていたこと（50 回。Windows では 1 回 0.2 秒ほど）。`git ls-files -- Assets/Editor` を1回だけ呼んで集合で引く形にした。Unity は選ぶときには起動しておらず、待ちはこれだけだった。
+- 右上の一覧は今のタブのプロジェクトの仕事の列しか見ておらず、ほかのタブのプロジェクトの Unity・アップロード用の写しの Unity が見えなかった。常駐の実体・引き継ぎの記録・仕事の列があるプロジェクトを全部並べ、動いているもの・仕事が積まれているものを出す。様子は「使った時刻」を付けずに覗く（立てる数の上限の見張りが古い順に止めるので、一覧を開いただけで使ったことにしない）。
+- 別のプロジェクトから持ってくるのは、ファイルを写すのではなく GUID ごと .unitypackage に詰めて今までの取り込みで入れる形にした。写すだけでは .meta の GUID がぶつかると Unity が振り直して参照が切れ、取り込みにすれば Unity の Export/Import Package と同じ結果になる。元のプロジェクトの Unity は起こさず、参照は YAML の `guid:` をたどって同じプロジェクトの Assets の中だけ足す。今のプロジェクトに同じ GUID があるものは入れない（取り込むと上書きされる）。手元の plum-avatar の改変 prefab で、参照をたどった 167 件・74MB の決め方と、書いた .unitypackage が tar として読めることを確かめた。
+- 下調べを tofu の salt-avatar で測ると 132 秒で、ほぼ写しの Unity の起動だった（写しを揃えるのは 1.2 秒）。下調べは読むだけなので、元の常駐が同じシーンを保存済みで開いていればそこで足りる。開いているシーンを替えると本人の見ている画面が変わるので、替えずに言い切れないときだけ写しの Unity に回す。
+- 取り込みの一覧で、リポジトリの種類はクローンせずに中身の API（contents）で ProjectVersion.txt と Packages の manifest を読んで見分ける。com.vrchat.base はアバターとワールドの両方の SDK が連れてくるので、avatars・worlds の名前で見分ける。
+- トークンの案内: GitHub は Fine-grained（All repositories・Contents の Read and write）を先に、Classic（repo。URL の scopes で印を付けて開ける）を併記した。Gitea（tofu の Gitea は 1.25）は repository の読み書き・user の読み取り（登録のときに /user を読む）・組織のリポジトリを出すなら organization の読み取り。
+

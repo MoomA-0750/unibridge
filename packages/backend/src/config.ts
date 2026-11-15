@@ -355,6 +355,8 @@ export const config = {
   upload: {
     /** prepare（読み取りだけ・batchmode）を強制終了するまでの時間 */
     prepareTimeoutMs: Number(process.env.UPLOAD_PREPARE_TIMEOUT_MS ?? 10 * 60 * 1000),
+    /** 下調べを元のプロジェクトの常駐で走らせる（できなければ写しの Unity）。UNIBRIDGE_PREPARE_IN_DAEMON=false で止める */
+    prepareInDaemon: process.env.UNIBRIDGE_PREPARE_IN_DAEMON !== "false",
 
     /**
      * 送り先が2つ以上の上書きで、送り先ごとの写しで並べてビルドする（送信は1件ずつ）。

@@ -203,6 +203,12 @@ export function syncEditorScripts(projectPath: string): SyncResult {
     tracked: [],
   };
 
+  // ★追跡されているかは、1回の git でまとめて聞く（前は1本ごとに2回 git を起こし、25 本で 50 回。
+  //   Windows では1回 0.2 秒ほどかかり、プロジェクトを選ぶたびに 9 秒待たせていた。2026-11-15）
+  const tracked = trackedEditorFiles(projectPath);
+  const isTracked = (name: EditorScriptName) =>
+    tracked.has(`Assets/Editor/${name}`) || tracked.has(`Assets/Editor/${name}.meta`);
+
   for (const name of EDITOR_SCRIPTS) {
     const source = readSource(name);
     if (!source) {
@@ -219,7 +225,7 @@ export function syncEditorScripts(projectPath: string): SyncResult {
       result.unchanged.push(name);
       // 中身が同じでも追跡されていることはある（`.meta` が典型）。
       // ここで見ないと、一度配置し終えた後は永遠に報告されない
-      if (isTrackedByGit(projectPath, name)) result.tracked.push(name);
+      if (isTracked(name)) result.tracked.push(name);
       continue;
     }
 
@@ -234,7 +240,7 @@ export function syncEditorScripts(projectPath: string): SyncResult {
       continue;
     }
 
-    if (isTrackedByGit(projectPath, name)) result.tracked.push(name);
+    if (isTracked(name)) result.tracked.push(name);
   }
 
   excludeFromGit(projectPath);
@@ -265,24 +271,21 @@ export function syncEditorScripts(projectPath: string): SyncResult {
 // 直す手立てがこちら側に無い以上、せめて**気づけるように報告する**。
 // ---------------------------------------------------------------------------
 
-/** そのファイル（または対応する `.meta`）がgitで追跡されているか */
-function isTrackedByGit(projectPath: string, name: EditorScriptName): boolean {
-  const gitDir = path.join(projectPath, ".git");
-  if (!fs.existsSync(gitDir)) return false;
-  for (const rel of [`Assets/Editor/${name}`, `Assets/Editor/${name}.meta`]) {
-    try {
-      // 追跡状況はindexを読まないと分からないのでgitに聞く。
-      // 失敗したら「追跡していない」扱いでよい（excludeを書いても害はない）
-      execFileSync("git", ["ls-files", "--error-unmatch", rel], {
-        cwd: projectPath,
-        stdio: "ignore",
-      });
-      return true;
-    } catch {
-      // このファイルは追跡されていない。もう片方を見る
-    }
+/** Assets/Editor の下で git が追跡しているファイル（.git が無い・git が失敗したら空） */
+function trackedEditorFiles(projectPath: string): Set<string> {
+  if (!fs.existsSync(path.join(projectPath, ".git"))) return new Set();
+  try {
+    // 追跡状況は index を読まないと分からないので git に聞く。
+    // 失敗したら「追跡していない」扱いでよい（exclude を書いても害はない）
+    const out = execFileSync("git", ["ls-files", "-z", "--", "Assets/Editor"], {
+      cwd: projectPath,
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf-8",
+    });
+    return new Set(out.split("\0").filter(Boolean));
+  } catch {
+    return new Set();
   }
-  return false;
 }
 
 function excludeFromGit(projectPath: string): void {
@@ -290,7 +293,7 @@ function excludeFromGit(projectPath: string): void {
   if (!fs.existsSync(path.join(projectPath, ".git"))) return;
 
   // .meta も書く。標準の `.gitignore` の否定パターンに負けて効かないことが多いが
-  // （isTrackedByGit の注記）、`.gitignore` を持たないプロジェクトでは効く
+  // （trackedEditorFiles の上の注記）、`.gitignore` を持たないプロジェクトでは効く
   const wanted = EDITOR_SCRIPTS.flatMap((name) => [
     `/Assets/Editor/${name}`,
     `/Assets/Editor/${name}.meta`,

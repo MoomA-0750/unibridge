@@ -8008,3 +8008,21 @@ a.boothCard {
 .cloneBadge {
   margin-left: 6px;
 }
+
+/* トークンの作り方の案内（設定の Git アカウント） */
+.settingsNote p {
+  margin: 0 0 4px;
+}
+.settingsLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.settingsLinks a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+/* 中身が Unity のプロジェクトではないリポジトリの印 */
+.cloneBadgeMuted {
+  opacity: 0.6;
+}

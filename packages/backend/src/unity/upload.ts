@@ -8,6 +8,7 @@ import { projectPathFor } from "../projects/manager.js";
 import type { OnLog } from "../logs/bus.js";
 import { extractUnityLogIssues } from "./log.js";
 import { extractUnityLogExcerpt, runUnityJob } from "./process.js";
+import { getDaemonStatus, isDaemonInModal } from "./daemon.js";
 
 // ---------------------------------------------------------------------------
 // VRChatアバターのアップロード（Unity側 UnibridgeUpload との橋渡し）
@@ -296,6 +297,67 @@ export type PrepareOptions = {
    */
   buildTarget?: UploadBuildTarget;
 };
+
+/**
+ * 下調べを、元のプロジェクトの常駐の Unity で（起動し直さずに）走らせる。常駐が動いていない・ダイアログで
+ * 止まっている・常駐では言い切れない（開いているシーンが違うなど。Unity が daemon_fallback を返す）ときは
+ * null（呼ぶ側が今までどおり写しの Unity で下調べする）。
+ * ★下調べのたびに写しの Unity を起動していて、それだけで 1〜2 分かかっていた（2026-11-15、tofu の
+ *   salt-avatar で 132 秒）。常駐なら数秒で済む
+ */
+export async function tryPrepareInDaemon(options: PrepareOptions, onLog: OnLog): Promise<UploadRunOutcome | null> {
+  if (!config.upload.prepareInDaemon) return null;
+  const scope = activeProjectId() ?? "";
+  const base = isMirrorKey(scope) ? baseProjectOf(scope) : scope;
+  if (!base) return null;
+  // 結果は今の要求（写しの列の仕事なら写し）の置き場に書く。読む側（readUploadResult）と同じ所
+  const out = resultPathFor("prepare");
+  const running = runInProject(base, () => getDaemonStatus().state === "running");
+  if (!running || (await runInProject(base, () => isDaemonInModal()))) return null;
+  clearResult("prepare");
+  try {
+    await runInProject(base, () =>
+      runUnityJob(
+        {
+          executeMethod: "UnibridgeTools.PrepareUploadInDaemon",
+          idempotent: true,
+          extraArgs: [
+            ...(options.scenePath ? ["-scenePath", options.scenePath] : []),
+            ...(options.targetId ? ["-targetId", options.targetId] : []),
+            ...(options.targetPath ? ["-targetPath", options.targetPath] : []),
+            ...(options.buildTarget ? ["-uploadBuildTarget", options.buildTarget] : []),
+            "-out", out,
+          ],
+        },
+        onLog,
+      ),
+    );
+  } catch (e) {
+    await onLog(`[Upload] 常駐の Unity で下調べできなかったので、写しの Unity で下調べします: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+  const deadline = Date.now() + 60_000;
+  let parsed: UploadResult | null = null;
+  while (Date.now() < deadline) {
+    try {
+      parsed = JSON.parse(fs.readFileSync(out, "utf-8")) as UploadResult;
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  if (!parsed) {
+    await onLog("[Upload] 常駐の Unity の下調べが返らなかったので、写しの Unity で下調べします");
+    return null;
+  }
+  if (!parsed.ok && parsed.errorCode === "daemon_fallback") {
+    clearResult("prepare");
+    await onLog(`[Upload] 常駐の Unity では下調べできないので、写しの Unity で下調べします（${parsed.error}）`);
+    return null;
+  }
+  await onLog("[Upload] 常駐の Unity で下調べしました（Unity を起動し直していません）");
+  return finishOutcome({ exitCode: parsed.ok ? 0 : 1, timedOut: false }, "prepare", undefined, onLog);
+}
 
 export async function runUploadPrepare(
   options: PrepareOptions,

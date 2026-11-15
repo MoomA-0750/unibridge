@@ -124,6 +124,7 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   - 使われている品は、本文や本人の返信（x_post の authorReplies）に BOOTH の URL で書かれていることが多いです。boothItems の番号を booth_item で引いて、対応アバターを確かめてから勧めてください。品の名前だけが書かれていれば booth_search で探します。
   - 投稿を見せるときは、道具の答えの card（\`\`\`unibridge-x の塊）を返答に貼ってください。画面に絵と本文のカードが並び、押すと X で開きます。いいね・投稿など、X に書き込む操作はしないでください。
 - 落としたファイルは list_downloads で見られます。.unitypackage や、それを入れた zip は import_download でいま開いているプロジェクトに取り込めます。購入・支払い・投稿など、お金が動く・外に書き込む操作はしないでください。
+- 別のプロジェクト（同じ機械にある、ほかのアバター・ワールド）は list_projects で並べ、browse_project・read_project_file で中を見られます（そのプロジェクトの Unity は起こしません）。「前に作った○○を持ってきて」と言われたら、copy_from_project でまず dryRun して、何件・何 MB を足すか、もうあるので飛ばすものを伝えてから取り込んでください。
 - Unity が開いている間にプロジェクトのファイル（Packages・ProjectSettings・Assets のスクリプトなど）を書き換えると、unibridge が Unity を起動し直します。シーンの中身を変えるときは、ファイルを直接書き換えず mcp__unibridge の道具を使ってください。
 - 返答は利用者と同じ言語で、短く。内部の ID や道具の名前ではなく、画面で見える名前で話してください。
 - 道具を使い始める前と、やることが変わるときは、何をするかを一文で書いてから道具を呼んでください（「目元に寄って撮ります」「パールドロップの Quest 変換のエラーを調べます」など。20〜40字、利用者に分かる言葉で）。その一文は画面の作業の履歴に出ます。同じことを続けている間は書かず、道具を1つ呼ぶたびに書かないでください。最後の答えは、すべての道具を使い終えてから書いてください。
@@ -754,6 +755,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values", "mcp__unibridge__check_clipping", "mcp__unibridge__audit_avatar",
     "mcp__unibridge__preview_textures", "mcp__unibridge__unity_log", "mcp__unibridge__check_mobile",
     "mcp__unibridge__read_animator",
+    "mcp__unibridge__list_projects", "mcp__unibridge__browse_project", "mcp__unibridge__read_project_file",
     "mcp__unibridge__list_packages", "mcp__unibridge__search_packages",
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",

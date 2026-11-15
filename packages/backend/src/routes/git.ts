@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { addGitAccount, gitAccount, listGitAccounts, listGitRepos, removeGitAccount, viewOf } from "../git/accounts.js";
+import { addGitAccount, gitAccount, listGitAccounts, listGitRepos, removeGitAccount, repoKind, viewOf } from "../git/accounts.js";
 import { runOperation } from "../operations.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -428,6 +428,7 @@ gitRouter.post(
 //   POST   /accounts            … 登録 { kind: github|gitea, baseUrl?, token }（トークンでログインできるか確かめる）
 //   DELETE /accounts/:id        … 外す（GITEA_TOKEN の分は外せない）
 //   GET    /accounts/:id/repos  … 見られるリポジトリ（?q= で名前を絞る）
+//   POST   /accounts/:id/repo-kinds … 中身から見た種類（アバター・ワールド・Unity・それ以外）{ repos: [{fullName, updatedAt}] }
 // ---------------------------------------------------------------------------
 
 gitRouter.get("/accounts", (c) => c.json({ accounts: listGitAccounts().map(viewOf) }));
@@ -466,3 +467,25 @@ gitRouter.get("/accounts/:id/repos", async (c) => {
     return c.json({ error: e instanceof Error ? e.message : String(e) }, 502);
   }
 });
+
+gitRouter.post(
+  "/accounts/:id/repo-kinds",
+  zValidator("json", z.object({ repos: z.array(z.object({ fullName: z.string().min(1).max(300), updatedAt: z.string().max(60).optional() })).max(100) })),
+  async (c) => {
+    const a = gitAccount(c.req.param("id"));
+    if (!a) return c.json({ error: "no such account" }, 404);
+    const list = c.req.valid("json").repos;
+    const kinds: Record<string, unknown> = {};
+    // 1件に3〜4回 API を聞くので、同時に聞くのは6件まで
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(6, list.length) }, async () => {
+        while (next < list.length) {
+          const r = list[next++];
+          kinds[r.fullName] = await repoKind(a, r.fullName, r.updatedAt);
+        }
+      }),
+    );
+    return c.json({ kinds });
+  },
+);
