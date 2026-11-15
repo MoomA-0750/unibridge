@@ -394,8 +394,9 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     return cands.length === 1 ? cands[0] : undefined;
   };
 
-  /** 物を入れる欄。押す・◉・落とすは隠した Unity の欄へ */
-  const refField = (e: EditorWindowElement, text: string) => {
+  /** 物を入れる欄。押す・◉・落とすは隠した Unity の欄へ。compact は表のマス目の中（× を出すと名前が「B…」しか
+   *  残らなかった。外すのは ◉ で開く Unity の選び窓の None から） */
+  const refField = (e: EditorWindowElement, text: string, compact = false) => {
     // UI Toolkit の欄（MeshFilter）は ◉ が部品として拾えないので、行の右端を ◉ とみなす
     const pickerOf = isObjectField(e) ? e : { ...e, w: Math.max(e.w, right - e.x) };
     return (
@@ -403,7 +404,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         <button type="button" className={styles.ownRefMain} disabled={!can} title={text} onClick={() => band.press(e)}>
           {text}
         </button>
-        {!isNoneObject(text) && !e.disabled && (
+        {!compact && !isNoneObject(text) && !e.disabled && (
           <button
             type="button"
             className={styles.ownRefClear}
@@ -430,7 +431,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
   };
 
   /** 値の分からない部品は、Unity の部品の状態を映して、押すと Unity の部品を押す */
-  const mirrorControl = (e: EditorWindowElement, row: EditorWindowElement[], label = "") => {
+  const mirrorControl = (e: EditorWindowElement, row: EditorWindowElement[], label = "", compact = false) => {
     if (/toggle/i.test(e.style))
       return (
         <input
@@ -463,7 +464,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         />
       );
     }
-    if (isObjectField(e) || e.style === "uie-label") return refField(e, e.text);
+    if (isObjectField(e) || e.style === "uie-label") return refField(e, e.text, compact);
     // ★絵だけのボタン（Edit Bounds・Edit Collider の道具）は文字が無い。そのまま出すと何のボタンか
     //   分からない空の四角になったので、下の「文字の無い部品」に回して名前を付ける
     if (/button/i.test(e.style) && e.text)
@@ -683,7 +684,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
                 </span>
               ) : (
                 <span key={i} className={styles.ownPairValue} style={{ flexGrow: e.w }}>
-                  {mirrorControl(e, row)}
+                  {mirrorControl(e, row, "", true)}
                 </span>
               ),
             )}
