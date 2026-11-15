@@ -723,8 +723,10 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
             {input(vp, label.text)}
           </Row>
         );
+      // 値の名前が引けなくても、小さなラベルが X・Y・Z だけならベクトルの行として並べる（Bounds の Center）
+      const axesOnly = controls.filter(isSubLabel).every((e) => /^[XYZW]$/.test(e.text));
       return (
-        <Row key={key} label={label.text} indent={indent}>
+        <Row key={key} label={label.text} indent={indent} vector={axesOnly}>
           <span className={styles.ownPairs}>
             {controls.map((e, i) =>
               isSubLabel(e) ? (
