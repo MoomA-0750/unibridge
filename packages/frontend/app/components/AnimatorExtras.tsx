@@ -20,7 +20,7 @@ type Edit = (ops: AnimatorEditOp[], label: string) => void;
 
 const stop = (e: React.KeyboardEvent<HTMLInputElement>) => {
   e.stopPropagation();
-  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+  if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
 };
 
 /** 数の欄（Enter か欄の外で決める。変わっていなければ送らない） */

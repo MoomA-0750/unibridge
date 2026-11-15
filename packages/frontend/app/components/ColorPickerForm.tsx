@@ -114,7 +114,7 @@ export function ColorPickerForm({
           onBlur={(e) => commitHex(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === "Enter") commitHex(e.currentTarget.value);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) commitHex(e.currentTarget.value);
           }}
         />
       </label>

@@ -318,7 +318,7 @@ export function LayoutMenu() {
               maxLength={60}
               className={styles.layoutMenuInput}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && name.trim() !== "" && !busy) void saveNew();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && name.trim() !== "" && !busy) void saveNew();
               }}
             />
             <button

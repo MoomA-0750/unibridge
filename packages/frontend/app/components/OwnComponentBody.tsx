@@ -100,7 +100,7 @@ function useOwnInputs({ detail, index, component }: OwnDrawerProps) {
       onBlur={() => commitText(p, key, label, numeric, build)}
       onKeyDown={(e) => {
         stopEnterPropagation(e);
-        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
       }}
     />
   );
@@ -354,7 +354,7 @@ function MirrorText({ band, e, label, disabled, numeric }: { band: UnityBand; e:
       onBlur={commit}
       onKeyDown={(ev) => {
         stopEnterPropagation(ev);
-        if (ev.key === "Enter") ev.currentTarget.blur();
+        if (ev.key === "Enter" && !ev.nativeEvent.isComposing) ev.currentTarget.blur();
       }}
     />
   );

@@ -671,7 +671,7 @@ function KeyEditor({
           disabled={busy}
           onBlur={(e) => commit(e.target.value, frame, (n) => onFrame(Math.round(n)))}
           onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
             e.stopPropagation();
           }}
         />
@@ -686,7 +686,7 @@ function KeyEditor({
           disabled={busy}
           onBlur={(e) => commit(e.target.value, Number(value.toFixed(5)), onValue)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
             e.stopPropagation();
           }}
         />

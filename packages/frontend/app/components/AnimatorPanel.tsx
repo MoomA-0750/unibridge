@@ -517,7 +517,7 @@ export function AnimatorPanel() {
                           aria-label={p.name}
                           onKeyDown={(e) => {
                             e.stopPropagation();
-                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
                           }}
                           onBlur={(e) => {
                             const n = Number(e.target.value);
@@ -762,7 +762,7 @@ function StateDetail({
           disabled={busy}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
           }}
           onBlur={(e) => {
             const v = e.target.value.trim();
@@ -812,7 +812,7 @@ function StateDetail({
             aria-label={t("animator.speed")}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
             }}
             onBlur={(e) => {
               const n = Number(e.target.value);

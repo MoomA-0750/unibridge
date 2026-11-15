@@ -498,7 +498,7 @@ function TextInput({
       //   「Pattern APattern A」）。Enter はフォーカスを外すだけ
       onKeyDown={(ev) => {
         ev.stopPropagation();
-        if (ev.key === "Enter") ev.currentTarget.blur();
+        if (ev.key === "Enter" && !ev.nativeEvent.isComposing) ev.currentTarget.blur();
         if (ev.key === "Escape") {
           setValue(element.text);
           committed.current = element.text;

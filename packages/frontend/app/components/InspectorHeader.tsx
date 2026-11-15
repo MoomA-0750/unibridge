@@ -175,7 +175,7 @@ export function InspectorHeader({
           onBlur={commit}
           onKeyDown={(e) => {
             stopEnterPropagation(e);
-            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
           }}
         />
       </label>
@@ -251,7 +251,7 @@ export function InspectorHeader({
           onBlur={commitName}
           onKeyDown={(e) => {
             stopEnterPropagation(e);
-            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
           }}
         />
         {parts.staticToggle && (
