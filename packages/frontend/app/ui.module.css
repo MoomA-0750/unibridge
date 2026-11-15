@@ -2989,10 +2989,13 @@
   gap: 4px;
 }
 
-/* 1つの窓のタブでは、窓そのものに枠も角丸も付けない（Unity の窓と同じ見た目） */
+/* 1つの窓のタブでは、窓そのものに枠も角丸も付けない（Unity の窓と同じ見た目）。地もパネルと同じ色にする
+   （Inspector で、自前で描いたコンポーネントは白、Unity の描いた残りは灰色になり、Add Component の下で
+   灰色が途中で切れて見えた） */
 .editorWindowShotFixed .nativeWindow {
   border: none;
   border-radius: 0;
+  background: var(--panel);
 }
 
 .editorWindowShotFixed > :not(.nativeWindowOuter) {

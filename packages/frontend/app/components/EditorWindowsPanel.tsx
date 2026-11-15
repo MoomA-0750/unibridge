@@ -1227,7 +1227,13 @@ export function EditorWindowsPanel({
   // 同じ絵の欄を、元の窓（下）と浮かせた窓（上）の2か所で出すので関数にしてある
   /* eslint-disable react-hooks/refs */
   const renderShot = (s: EditorWindowShot, popup: boolean) => (
-        <div ref={popup ? undefined : shotBoxRef} className={popup ? styles.unityPopupShot : fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}>
+        <div
+          ref={popup ? undefined : shotBoxRef}
+          className={popup ? styles.unityPopupShot : fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}
+          // 何も選んでいない Inspector では Unity の空の窓（灰色の地だけ）を隠す。上の白い案内との境が切れて見えた。
+          // 幅は撮る大きさに使うので、消さずに高さだけ畳む
+          style={idle && !popup ? { visibility: "hidden", height: 0, overflow: "hidden" } : undefined}
+        >
           {s.elements && s.meta && !s.meta.isVirtual && (
             <div className={styles.menuItemBadges}>
               <button
