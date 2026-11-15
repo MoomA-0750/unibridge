@@ -81,48 +81,52 @@ public static partial class UnibridgeTools
             bool sheet = GetArg("-sheet") == "1";
             var cells = new List<(string label, Color32[] pixels)>();
             for (int i = 0; i < wanted.Length; i++)
-            for (int ti = 0; ti < times.Length; ti++)
             {
-                float at = times[ti];
                 string name = wanted[i];
                 // 「当てない」状態も撮れる（比べる元）
                 bool none = name == "(none)";
                 string found = "";
+                // ★時点ごとに探し直していた（名前で探すとプロジェクト全体を引く）。クリップごとに1回にする（2026-11-15）
                 AnimationClip clip = none ? null : FindClip(name, out found);
-                if (!none && clip == null)
+                ClipCurves clipCurves = clip != null ? ReadClipCurves(clip) : null;
+                for (int ti = 0; ti < times.Length; ti++)
                 {
-                    items.Add($"{{\"clip\":\"{EscapeJson(name)}\",\"ok\":false,\"error\":\"{EscapeJson(found)}\"}}");
-                    continue;
-                }
-                string outPath = times.Length > 1 ? $"{outPrefix}-{i}-{ti}.jpg" : $"{outPrefix}-{i}.jpg";
-                string label = times.Length > 1 ? $"{name}@{at.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}s" : name;
-                var restore = new List<Action>();
-                int skipped = 0;
-                try
-                {
-                    var touched = new HashSet<SkinnedMeshRenderer>();
-                    if (!none) skipped = ApplyClipValues(avatar, clip, Mathf.Min(at, clip.length), restore, touched);
-                    // 値のカードで動かしている途中の値（まだ書いていない）を、クリップの上から当てる
-                    if (overrides != null)
+                    float at = times[ti];
+                    if (!none && clip == null)
                     {
-                        foreach (BindingItem o in overrides.items)
-                            ApplyOneValue(avatar, o.path, ResolveBindingType(o.type, o.property), o.property, o.value, restore, touched);
+                        items.Add($"{{\"clip\":\"{EscapeJson(name)}\",\"ok\":false,\"error\":\"{EscapeJson(found)}\"}}");
+                        continue;
                     }
-                    foreach (var smr in touched) BakeForPreview(smr, restore);
-                    Texture2D tex = RenderPreviewTexture(pose, width, height);
-                    if (sheet) cells.Add((label, tex.GetPixels32()));
-                    else WritePreviewImage(tex, outPath, quality);
-                }
-                finally
-                {
-                    // 当てる前の値に戻す（後ろから。シーンには残らない）
-                    for (int r = restore.Count - 1; r >= 0; r--)
+                    string outPath = times.Length > 1 ? $"{outPrefix}-{i}-{ti}.jpg" : $"{outPrefix}-{i}.jpg";
+                    string label = times.Length > 1 ? $"{name}@{at.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}s" : name;
+                    var restore = new List<Action>();
+                    int skipped = 0;
+                    try
                     {
-                        try { restore[r](); } catch (Exception) { /* 消えた物は戻さなくてよい */ }
+                        var touched = new HashSet<SkinnedMeshRenderer>();
+                        if (!none) skipped = ApplyClipCurves(avatar, clipCurves, Mathf.Min(at, clip.length), restore, touched);
+                        // 値のカードで動かしている途中の値（まだ書いていない）を、クリップの上から当てる
+                        if (overrides != null)
+                        {
+                            foreach (BindingItem o in overrides.items)
+                                ApplyOneValue(avatar, o.path, ResolveBindingType(o.type, o.property), o.property, o.value, restore, touched);
+                        }
+                        foreach (var smr in touched) BakeForPreview(smr, restore);
+                        Texture2D tex = RenderPreviewTexture(pose, width, height);
+                        if (sheet) cells.Add((label, tex.GetPixels32()));
+                        else WritePreviewImage(tex, outPath, quality);
                     }
+                    finally
+                    {
+                        // 当てる前の値に戻す（後ろから。シーンには残らない）
+                        for (int r = restore.Count - 1; r >= 0; r--)
+                        {
+                            try { restore[r](); } catch (Exception) { /* 消えた物は戻さなくてよい */ }
+                        }
+                    }
+                    string clipPath = none ? "" : AssetDatabase.GetAssetPath(clip);
+                    items.Add($"{{\"clip\":\"{EscapeJson(label)}\",\"asset\":\"{EscapeJson(clipPath)}\",\"path\":\"{EscapeJson(sheet ? "" : outPath)}\",\"ok\":true,\"skippedCurves\":{skipped}}}");
                 }
-                string clipPath = none ? "" : AssetDatabase.GetAssetPath(clip);
-                items.Add($"{{\"clip\":\"{EscapeJson(label)}\",\"asset\":\"{EscapeJson(clipPath)}\",\"path\":\"{EscapeJson(sheet ? "" : outPath)}\",\"ok\":true,\"skippedCurves\":{skipped}}}");
             }
 
             string sheetPath = "";
@@ -176,17 +180,37 @@ public static partial class UnibridgeTools
     /// クリップの曲線を time の値で当てる。戻す手順を restore に積む。当てられなかった曲線の数を返す。
     /// Undo・SerializedObject を通さずに当てる（シーンを未保存にしない）
     /// </summary>
-    private static int ApplyClipValues(GameObject root, AnimationClip clip, float time, List<Action> restore, HashSet<SkinnedMeshRenderer> touched)
+    private static int ApplyClipValues(GameObject root, AnimationClip clip, float time, List<Action> restore, HashSet<SkinnedMeshRenderer> touched) =>
+        ApplyClipCurves(root, ReadClipCurves(clip), time, restore, touched);
+
+    /// <summary>クリップの曲線（数の曲線）と、当てない曲線（物を指す曲線）の数</summary>
+    private sealed class ClipCurves
     {
-        int skipped = 0;
+        public readonly List<(EditorCurveBinding binding, AnimationCurve curve)> curves = new List<(EditorCurveBinding, AnimationCurve)>();
+        public int objectReferenceCount;
+    }
+
+    private static ClipCurves ReadClipCurves(AnimationClip clip)
+    {
+        var c = new ClipCurves();
         foreach (EditorCurveBinding b in AnimationUtility.GetCurveBindings(clip))
         {
             AnimationCurve curve = AnimationUtility.GetEditorCurve(clip, b);
-            if (curve == null) continue;
+            if (curve != null) c.curves.Add((b, curve));
+        }
+        c.objectReferenceCount = AnimationUtility.GetObjectReferenceCurveBindings(clip).Length;
+        return c;
+    }
+
+    private static int ApplyClipCurves(GameObject root, ClipCurves c, float time, List<Action> restore, HashSet<SkinnedMeshRenderer> touched)
+    {
+        int skipped = 0;
+        foreach (var (b, curve) in c.curves)
+        {
             if (!ApplyOneValue(root, b.path, b.type, b.propertyName, curve.Evaluate(time), restore, touched)) skipped++;
         }
         // マテリアルの差し替えなど（物を指す曲線）は当てない
-        skipped += AnimationUtility.GetObjectReferenceCurveBindings(clip).Length;
+        skipped += c.objectReferenceCount;
         return skipped;
     }
 

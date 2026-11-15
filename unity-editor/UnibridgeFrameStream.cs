@@ -58,6 +58,7 @@ public static partial class UnibridgeTools
     private static readonly List<PendingReadback> pendingReadbacks = new List<PendingReadback>();
 
     /// <summary>読みかけの1枚の上限。GPU が数枚遅れて返すので、その分だけ先に描いておける</summary>
+    // WaitReadbackInline が true の今は、読み終わってから積むので「読みかけ」は溜まらない（1 tick に描く枚数の上限としてだけ効く）
     private const int MaxPendingReadbacks = 3;
 
     /// <summary>受信スレッドで呼ぶ。線が切れるまで戻らない</summary>
@@ -146,6 +147,7 @@ public static partial class UnibridgeTools
         CompleteReadbacks();
         RequestFrames();
         if (pendingReadbacks.Count == 0) return;
+        // WaitReadbackInline が true の今は、ここに来る分はもう読み終わっていて、下の待ちは1回目で抜ける（false に戻したとき用に残す）
         GL.Flush();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (pendingReadbacks.Count > 0 && sw.ElapsedMilliseconds < ReadbackSpinMs)
@@ -214,7 +216,7 @@ public static partial class UnibridgeTools
         {
             int width = Mathf.Clamp(ParseIntArg("-width", 960), 64, 1920);
             int height = Mathf.Clamp(ParseIntArg("-height", 540), 64, 1080);
-            TryLoadScene(out string _);
+            TryLoadScene(out string _, true);
 
             if (GetArg("-gameView") == "1")
             {

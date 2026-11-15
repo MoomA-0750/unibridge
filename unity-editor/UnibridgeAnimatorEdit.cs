@@ -106,6 +106,9 @@ public static partial class UnibridgeTools
 
             // ステート・ステートマシンはコントローラーの中の別のアセット（サブアセット）。Undo はまとめて控える
             var subs = AssetDatabase.LoadAllAssetsAtPath(controllerPath).Where(o => o != null).ToArray();
+            // ★途中の操作で失敗すると、それまでの操作は保存されないもののメモリに残り、次の保存で一緒に
+            //   書かれていた。失敗したら、ここから下で控えた分を Undo で戻す（2026-11-15）
+            int undoGroup = Undo.GetCurrentGroup();
             Undo.RegisterCompleteObjectUndo(subs, "Edit Animator");
             int changed = 0;
 
@@ -126,331 +129,345 @@ public static partial class UnibridgeTools
                 throw new Exception($"遷移の元が分かりません: {o.fromKind}");
             }
 
-            foreach (AnimatorEditOp o in ops.ops)
+            try
             {
-                switch (o.op)
+                foreach (AnimatorEditOp o in ops.ops)
                 {
-                    case "add-param":
+                    switch (o.op)
                     {
-                        if (string.IsNullOrWhiteSpace(o.paramName)) throw new Exception("パラメーターの名前がありません");
-                        if (controller.parameters.Any(p => p.name == o.paramName)) throw new Exception($"同じ名前のパラメーターがあります: {o.paramName}");
-                        if (!Enum.TryParse(o.paramType, out AnimatorControllerParameterType type)) throw new Exception($"型が分かりません: {o.paramType}");
-                        controller.AddParameter(o.paramName, type);
-                        break;
-                    }
-                    case "remove-param":
-                    {
-                        int i = Array.FindIndex(controller.parameters, p => p.name == o.paramName);
-                        if (i < 0) throw new Exception($"パラメーターがありません: {o.paramName}");
-                        controller.RemoveParameter(i);
-                        break;
-                    }
-                    case "set-param-default":
-                    {
-                        var ps = controller.parameters;
-                        int i = Array.FindIndex(ps, p => p.name == o.paramName);
-                        if (i < 0) throw new Exception($"パラメーターがありません: {o.paramName}");
-                        ps[i].defaultFloat = o.value;
-                        ps[i].defaultInt = Mathf.RoundToInt(o.value);
-                        ps[i].defaultBool = o.value != 0f;
-                        controller.parameters = ps;
-                        break;
-                    }
-                    case "add-state":
-                    {
-                        var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                        string name = string.IsNullOrWhiteSpace(o.name) ? "New State" : o.name;
-                        m.AddState(m.MakeUniqueStateName(name), new Vector3(o.x, o.y, 0));
-                        break;
-                    }
-                    case "delete-state":
-                    {
-                        var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                        var s = AnimObject<AnimatorState>(o.stateId, "ステート");
-                        m.RemoveState(s);
-                        break;
-                    }
-                    case "rename-state":
-                    {
-                        var s = AnimObject<AnimatorState>(o.stateId, "ステート");
-                        if (string.IsNullOrWhiteSpace(o.name)) throw new Exception("名前がありません");
-                        s.name = o.name;
-                        break;
-                    }
-                    case "set-motion":
-                    {
-                        var s = AnimObject<AnimatorState>(o.stateId, "ステート");
-                        if (string.IsNullOrEmpty(o.motionPath)) s.motion = null;
-                        else
+                        case "add-param":
                         {
-                            var motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
-                            if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
-                            s.motion = motion;
-                        }
-                        break;
-                    }
-                    case "set-speed":
-                        AnimObject<AnimatorState>(o.stateId, "ステート").speed = o.value;
-                        break;
-                    case "set-write-defaults":
-                        AnimObject<AnimatorState>(o.stateId, "ステート").writeDefaultValues = o.flag;
-                        break;
-                    case "set-default-state":
-                    {
-                        var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                        m.defaultState = AnimObject<AnimatorState>(o.stateId, "ステート");
-                        break;
-                    }
-                    case "move-state":
-                    {
-                        var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                        var children = m.states;
-                        int i = Array.FindIndex(children, c => c.state != null && c.state.GetInstanceID().ToString() == o.stateId);
-                        if (i < 0) throw new Exception($"ステートがこのステートマシンにありません: {o.stateId}");
-                        children[i].position = new Vector3(o.x, o.y, 0);
-                        m.states = children;
-                        break;
-                    }
-                    case "add-transition":
-                    {
-                        AnimatorStateTransition made;
-                        if (o.fromKind == "entry")
-                        {
-                            // Entry からは既定のステートにする（Unity の Entry の遷移は条件付きのものが稀）
-                            var m = AnimObject<AnimatorStateMachine>(o.fromId, "ステートマシン");
-                            m.defaultState = AnimObject<AnimatorState>(o.toId, "ステート");
+                            if (string.IsNullOrWhiteSpace(o.paramName)) throw new Exception("パラメーターの名前がありません");
+                            if (controller.parameters.Any(p => p.name == o.paramName)) throw new Exception($"同じ名前のパラメーターがあります: {o.paramName}");
+                            if (!Enum.TryParse(o.paramType, out AnimatorControllerParameterType type)) throw new Exception($"型が分かりません: {o.paramType}");
+                            controller.AddParameter(o.paramName, type);
                             break;
                         }
-                        if (o.fromKind == "state")
+                        case "remove-param":
                         {
-                            var s = AnimObject<AnimatorState>(o.fromId, "ステート");
-                            made = o.toKind == "exit" ? s.AddExitTransition() : s.AddTransition(AnimObject<AnimatorState>(o.toId, "ステート"));
+                            int i = Array.FindIndex(controller.parameters, p => p.name == o.paramName);
+                            if (i < 0) throw new Exception($"パラメーターがありません: {o.paramName}");
+                            controller.RemoveParameter(i);
+                            break;
                         }
-                        else if (o.fromKind == "any")
+                        case "set-param-default":
                         {
-                            var m = AnimObject<AnimatorStateMachine>(o.fromId, "ステートマシン");
-                            if (o.toKind == "exit") throw new Exception("Any State から Exit へは遷移できません");
-                            made = m.AddAnyStateTransition(AnimObject<AnimatorState>(o.toId, "ステート"));
+                            var ps = controller.parameters;
+                            int i = Array.FindIndex(ps, p => p.name == o.paramName);
+                            if (i < 0) throw new Exception($"パラメーターがありません: {o.paramName}");
+                            ps[i].defaultFloat = o.value;
+                            ps[i].defaultInt = Mathf.RoundToInt(o.value);
+                            ps[i].defaultBool = o.value != 0f;
+                            controller.parameters = ps;
+                            break;
                         }
-                        else throw new Exception($"遷移の元が分かりません: {o.fromKind}");
-                        // Unity の窓で作ったときの既定（Exit Time あり・0.75、0.25 秒で移る）
-                        made.hasExitTime = true;
-                        made.exitTime = 0.75f;
-                        made.duration = 0.25f;
-                        break;
-                    }
-                    case "delete-transition":
-                    {
-                        AnimatorStateTransition[] list = TransitionsOf(o, out var remove);
-                        if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（読み直してください）");
-                        remove(list[o.index]);
-                        break;
-                    }
-                    case "set-transition":
-                    {
-                        AnimatorStateTransition[] list = TransitionsOf(o, out var _);
-                        if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（読み直してください）");
-                        AnimatorStateTransition t = list[o.index];
-                        t.hasExitTime = o.hasExitTime;
-                        t.exitTime = o.exitTime;
-                        t.duration = o.duration;
-                        var conds = new List<AnimatorCondition>();
-                        foreach (AnimatorEditCondition c in o.conditions ?? new AnimatorEditCondition[0])
+                        case "add-state":
                         {
-                            if (string.IsNullOrEmpty(c.parameter)) continue;
-                            if (!Enum.TryParse(c.mode, out AnimatorConditionMode mode)) throw new Exception($"条件が分かりません: {c.mode}");
-                            conds.Add(new AnimatorCondition { parameter = c.parameter, mode = mode, threshold = c.threshold });
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                            string name = string.IsNullOrWhiteSpace(o.name) ? "New State" : o.name;
+                            m.AddState(m.MakeUniqueStateName(name), new Vector3(o.x, o.y, 0));
+                            break;
                         }
-                        t.conditions = conds.ToArray();
-                        break;
-                    }
-                    // ---- レイヤー ----
-                    case "add-layer":
-                    {
-                        string name = string.IsNullOrWhiteSpace(o.name) ? "New Layer" : o.name;
-                        controller.AddLayer(controller.MakeUniqueLayerName(name));
-                        // 足したレイヤーの重みは Unity の窓と同じく 1（AddLayer の既定は 0）
-                        var ls = controller.layers;
-                        ls[ls.Length - 1].defaultWeight = 1f;
-                        controller.layers = ls;
-                        break;
-                    }
-                    case "remove-layer":
-                    {
-                        if (o.index < 0 || o.index >= controller.layers.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
-                        controller.RemoveLayer(o.index);
-                        break;
-                    }
-                    case "rename-layer":
-                    {
-                        var ls = controller.layers;
-                        if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
-                        if (string.IsNullOrWhiteSpace(o.name)) throw new Exception("名前がありません");
-                        ls[o.index].name = controller.MakeUniqueLayerName(o.name);
-                        controller.layers = ls;
-                        break;
-                    }
-                    case "set-layer":
-                    {
-                        var ls = controller.layers;
-                        if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
-                        ls[o.index].defaultWeight = Mathf.Clamp01(o.value);
-                        if (!string.IsNullOrEmpty(o.paramType))
+                        case "delete-state":
                         {
-                            if (!Enum.TryParse(o.paramType, out AnimatorLayerBlendingMode mode)) throw new Exception($"ブレンドが分かりません: {o.paramType}");
-                            ls[o.index].blendingMode = mode;
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                            var s = AnimObject<AnimatorState>(o.stateId, "ステート");
+                            m.RemoveState(s);
+                            break;
                         }
-                        if (string.IsNullOrEmpty(o.motionPath)) ls[o.index].avatarMask = null;
-                        else
+                        case "rename-state":
                         {
-                            var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(o.motionPath);
-                            if (mask == null) throw new Exception($"Avatar Mask がありません: {o.motionPath}");
-                            ls[o.index].avatarMask = mask;
+                            var s = AnimObject<AnimatorState>(o.stateId, "ステート");
+                            if (string.IsNullOrWhiteSpace(o.name)) throw new Exception("名前がありません");
+                            s.name = o.name;
+                            break;
                         }
-                        ls[o.index].iKPass = o.flag;
-                        controller.layers = ls;
-                        break;
-                    }
-                    case "move-layer":
-                    {
-                        var ls = controller.layers.ToList();
-                        if (o.index < 0 || o.index >= ls.Count || o.toIndex < 0 || o.toIndex >= ls.Count) throw new Exception("レイヤーが見つかりません（読み直してください）");
-                        var l = ls[o.index];
-                        ls.RemoveAt(o.index);
-                        ls.Insert(o.toIndex, l);
-                        controller.layers = ls.ToArray();
-                        break;
-                    }
-                    // ---- ブレンドツリー ----
-                    case "add-blendtree-state":
-                    {
-                        var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                        string name = string.IsNullOrWhiteSpace(o.name) ? "Blend Tree" : o.name;
-                        AnimatorState st = m.AddState(m.MakeUniqueStateName(name), new Vector3(o.x, o.y, 0));
-                        var tree = new BlendTree { name = "Blend Tree", hideFlags = HideFlags.HideInHierarchy };
-                        if (!string.IsNullOrEmpty(o.paramType) && Enum.TryParse(o.paramType, out BlendTreeType bt)) tree.blendType = bt;
-                        tree.blendParameter = !string.IsNullOrEmpty(o.paramName) ? o.paramName : controller.parameters.FirstOrDefault(p => p.type == AnimatorControllerParameterType.Float)?.name ?? "Blend";
-                        AssetDatabase.AddObjectToAsset(tree, controller);
-                        st.motion = tree;
-                        break;
-                    }
-                    case "set-blendtree":
-                    {
-                        var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
-                        if (!string.IsNullOrEmpty(o.paramType))
+                        case "set-motion":
                         {
-                            if (!Enum.TryParse(o.paramType, out BlendTreeType bt)) throw new Exception($"ブレンドの種類が分かりません: {o.paramType}");
-                            tree.blendType = bt;
-                        }
-                        if (!string.IsNullOrEmpty(o.paramName)) tree.blendParameter = o.paramName;
-                        if (!string.IsNullOrEmpty(o.paramName2)) tree.blendParameterY = o.paramName2;
-                        break;
-                    }
-                    case "add-blend-child":
-                    {
-                        var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
-                        Motion motion = null;
-                        if (!string.IsNullOrEmpty(o.motionPath))
-                        {
-                            motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
-                            if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
-                        }
-                        if (tree.blendType == BlendTreeType.Simple1D) tree.AddChild(motion, o.value);
-                        else if (tree.blendType == BlendTreeType.Direct) tree.AddChild(motion);
-                        else tree.AddChild(motion, new Vector2(o.x, o.y));
-                        break;
-                    }
-                    case "add-blend-child-tree":
-                    {
-                        var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
-                        BlendTree child = tree.CreateBlendTreeChild(tree.blendType == BlendTreeType.Simple1D ? o.value : 0f);
-                        child.hideFlags = HideFlags.HideInHierarchy;
-                        if (AssetDatabase.GetAssetPath(child) == "") AssetDatabase.AddObjectToAsset(child, controller);
-                        break;
-                    }
-                    case "remove-blend-child":
-                    {
-                        var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
-                        if (o.index < 0 || o.index >= tree.children.Length) throw new Exception("ブレンドツリーの子が見つかりません（読み直してください）");
-                        tree.RemoveChild(o.index);
-                        break;
-                    }
-                    case "set-blend-child":
-                    {
-                        var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
-                        var cs = tree.children;
-                        if (o.index < 0 || o.index >= cs.Length) throw new Exception("ブレンドツリーの子が見つかりません（読み直してください）");
-                        if (!(cs[o.index].motion is BlendTree))
-                        {
-                            if (string.IsNullOrEmpty(o.motionPath)) cs[o.index].motion = null;
+                            var s = AnimObject<AnimatorState>(o.stateId, "ステート");
+                            if (string.IsNullOrEmpty(o.motionPath)) s.motion = null;
                             else
                             {
                                 var motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
                                 if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
-                                cs[o.index].motion = motion;
+                                s.motion = motion;
                             }
+                            break;
                         }
-                        // 閾値を手で決めたので、Unity の「自動で決める」を外す（外さないと書いても並べ直される）
-                        if (tree.blendType == BlendTreeType.Simple1D && !Mathf.Approximately(cs[o.index].threshold, o.value)) tree.useAutomaticThresholds = false;
-                        cs[o.index].threshold = o.value;
-                        cs[o.index].position = new Vector2(o.x, o.y);
-                        cs[o.index].timeScale = o.timeScale;
-                        if (!string.IsNullOrEmpty(o.paramName)) cs[o.index].directBlendParameter = o.paramName;
-                        tree.children = cs;
-                        break;
-                    }
-                    // ---- Behaviour ----
-                    case "add-behaviour":
-                    {
-                        Type type = Type.GetType(o.typeName) ?? TypeCache.GetTypesDerivedFrom<StateMachineBehaviour>().FirstOrDefault(t => t.FullName == o.typeName || t.Name == o.typeName);
-                        if (type == null || !typeof(StateMachineBehaviour).IsAssignableFrom(type)) throw new Exception($"Behaviour の型が分かりません: {o.typeName}");
-                        if (!string.IsNullOrEmpty(o.stateId)) AnimObject<AnimatorState>(o.stateId, "ステート").AddStateMachineBehaviour(type);
-                        else AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン").AddStateMachineBehaviour(type);
-                        break;
-                    }
-                    case "remove-behaviour":
-                    case "set-behaviour":
-                    {
-                        StateMachineBehaviour[] list;
-                        Action<StateMachineBehaviour[]> assign;
-                        if (!string.IsNullOrEmpty(o.stateId))
-                        {
-                            var st = AnimObject<AnimatorState>(o.stateId, "ステート");
-                            list = st.behaviours;
-                            assign = v => st.behaviours = v;
-                        }
-                        else
+                        case "set-speed":
+                            AnimObject<AnimatorState>(o.stateId, "ステート").speed = o.value;
+                            break;
+                        case "set-write-defaults":
+                            AnimObject<AnimatorState>(o.stateId, "ステート").writeDefaultValues = o.flag;
+                            break;
+                        case "set-default-state":
                         {
                             var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                            list = m.behaviours;
-                            assign = v => m.behaviours = v;
+                            m.defaultState = AnimObject<AnimatorState>(o.stateId, "ステート");
+                            break;
                         }
-                        var live = list.Where(b => b != null).ToArray();
-                        if (o.index < 0 || o.index >= live.Length) throw new Exception("Behaviour が見つかりません（読み直してください）");
-                        StateMachineBehaviour target = live[o.index];
-                        if (o.op == "remove-behaviour")
+                        case "move-state":
                         {
-                            assign(list.Where(b => b != target).ToArray());
-                            UnityEngine.Object.DestroyImmediate(target, true);
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                            var children = m.states;
+                            int i = Array.FindIndex(children, c => c.state != null && c.state.GetInstanceID().ToString() == o.stateId);
+                            if (i < 0) throw new Exception($"ステートがこのステートマシンにありません: {o.stateId}");
+                            children[i].position = new Vector3(o.x, o.y, 0);
+                            m.states = children;
+                            break;
                         }
-                        else
+                        case "add-transition":
                         {
-                            var so = new SerializedObject(target);
-                            SerializedProperty prop = so.FindProperty(o.path);
-                            if (prop == null) throw new Exception($"欄が見つかりません: {o.path}");
-                            ApplyEditToProperty(prop, o.propType, o.editValue);
-                            so.ApplyModifiedProperties();
+                            AnimatorStateTransition made;
+                            if (o.fromKind == "entry")
+                            {
+                                // Entry からは既定のステートにする（Unity の Entry の遷移は条件付きのものが稀）
+                                var m = AnimObject<AnimatorStateMachine>(o.fromId, "ステートマシン");
+                                m.defaultState = AnimObject<AnimatorState>(o.toId, "ステート");
+                                break;
+                            }
+                            if (o.fromKind == "state")
+                            {
+                                var s = AnimObject<AnimatorState>(o.fromId, "ステート");
+                                made = o.toKind == "exit" ? s.AddExitTransition() : s.AddTransition(AnimObject<AnimatorState>(o.toId, "ステート"));
+                            }
+                            else if (o.fromKind == "any")
+                            {
+                                var m = AnimObject<AnimatorStateMachine>(o.fromId, "ステートマシン");
+                                if (o.toKind == "exit") throw new Exception("Any State から Exit へは遷移できません");
+                                made = m.AddAnyStateTransition(AnimObject<AnimatorState>(o.toId, "ステート"));
+                            }
+                            else throw new Exception($"遷移の元が分かりません: {o.fromKind}");
+                            // Unity の窓で作ったときの既定（Exit Time あり・0.75、0.25 秒で移る）
+                            made.hasExitTime = true;
+                            made.exitTime = 0.75f;
+                            made.duration = 0.25f;
+                            break;
                         }
-                        break;
+                        case "delete-transition":
+                        {
+                            AnimatorStateTransition[] list = TransitionsOf(o, out var remove);
+                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（読み直してください）");
+                            remove(list[o.index]);
+                            break;
+                        }
+                        case "set-transition":
+                        {
+                            AnimatorStateTransition[] list = TransitionsOf(o, out var _);
+                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（読み直してください）");
+                            AnimatorStateTransition t = list[o.index];
+                            t.hasExitTime = o.hasExitTime;
+                            t.exitTime = o.exitTime;
+                            t.duration = o.duration;
+                            var conds = new List<AnimatorCondition>();
+                            foreach (AnimatorEditCondition c in o.conditions ?? new AnimatorEditCondition[0])
+                            {
+                                if (string.IsNullOrEmpty(c.parameter)) continue;
+                                if (!Enum.TryParse(c.mode, out AnimatorConditionMode mode)) throw new Exception($"条件が分かりません: {c.mode}");
+                                conds.Add(new AnimatorCondition { parameter = c.parameter, mode = mode, threshold = c.threshold });
+                            }
+                            t.conditions = conds.ToArray();
+                            break;
+                        }
+                        // ---- レイヤー ----
+                        case "add-layer":
+                        {
+                            string name = string.IsNullOrWhiteSpace(o.name) ? "New Layer" : o.name;
+                            controller.AddLayer(controller.MakeUniqueLayerName(name));
+                            // 足したレイヤーの重みは Unity の窓と同じく 1（AddLayer の既定は 0）
+                            var ls = controller.layers;
+                            ls[ls.Length - 1].defaultWeight = 1f;
+                            controller.layers = ls;
+                            break;
+                        }
+                        case "remove-layer":
+                        {
+                            if (o.index < 0 || o.index >= controller.layers.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            controller.RemoveLayer(o.index);
+                            break;
+                        }
+                        case "rename-layer":
+                        {
+                            var ls = controller.layers;
+                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            if (string.IsNullOrWhiteSpace(o.name)) throw new Exception("名前がありません");
+                            ls[o.index].name = controller.MakeUniqueLayerName(o.name);
+                            controller.layers = ls;
+                            break;
+                        }
+                        case "set-layer":
+                        {
+                            var ls = controller.layers;
+                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            ls[o.index].defaultWeight = Mathf.Clamp01(o.value);
+                            if (!string.IsNullOrEmpty(o.paramType))
+                            {
+                                if (!Enum.TryParse(o.paramType, out AnimatorLayerBlendingMode mode)) throw new Exception($"ブレンドが分かりません: {o.paramType}");
+                                ls[o.index].blendingMode = mode;
+                            }
+                            if (string.IsNullOrEmpty(o.motionPath)) ls[o.index].avatarMask = null;
+                            else
+                            {
+                                var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(o.motionPath);
+                                if (mask == null) throw new Exception($"Avatar Mask がありません: {o.motionPath}");
+                                ls[o.index].avatarMask = mask;
+                            }
+                            ls[o.index].iKPass = o.flag;
+                            controller.layers = ls;
+                            break;
+                        }
+                        case "move-layer":
+                        {
+                            var ls = controller.layers.ToList();
+                            if (o.index < 0 || o.index >= ls.Count || o.toIndex < 0 || o.toIndex >= ls.Count) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            var l = ls[o.index];
+                            ls.RemoveAt(o.index);
+                            ls.Insert(o.toIndex, l);
+                            controller.layers = ls.ToArray();
+                            break;
+                        }
+                        // ---- ブレンドツリー ----
+                        case "add-blendtree-state":
+                        {
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                            string name = string.IsNullOrWhiteSpace(o.name) ? "Blend Tree" : o.name;
+                            AnimatorState st = m.AddState(m.MakeUniqueStateName(name), new Vector3(o.x, o.y, 0));
+                            var tree = new BlendTree { name = "Blend Tree", hideFlags = HideFlags.HideInHierarchy };
+                            if (!string.IsNullOrEmpty(o.paramType) && Enum.TryParse(o.paramType, out BlendTreeType bt)) tree.blendType = bt;
+                            tree.blendParameter = !string.IsNullOrEmpty(o.paramName) ? o.paramName : controller.parameters.FirstOrDefault(p => p.type == AnimatorControllerParameterType.Float)?.name ?? "Blend";
+                            AssetDatabase.AddObjectToAsset(tree, controller);
+                            Undo.RegisterCreatedObjectUndo(tree, "Edit Animator");
+                            st.motion = tree;
+                            break;
+                        }
+                        case "set-blendtree":
+                        {
+                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            if (!string.IsNullOrEmpty(o.paramType))
+                            {
+                                if (!Enum.TryParse(o.paramType, out BlendTreeType bt)) throw new Exception($"ブレンドの種類が分かりません: {o.paramType}");
+                                tree.blendType = bt;
+                            }
+                            if (!string.IsNullOrEmpty(o.paramName)) tree.blendParameter = o.paramName;
+                            if (!string.IsNullOrEmpty(o.paramName2)) tree.blendParameterY = o.paramName2;
+                            break;
+                        }
+                        case "add-blend-child":
+                        {
+                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            Motion motion = null;
+                            if (!string.IsNullOrEmpty(o.motionPath))
+                            {
+                                motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
+                                if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
+                            }
+                            if (tree.blendType == BlendTreeType.Simple1D) tree.AddChild(motion, o.value);
+                            else if (tree.blendType == BlendTreeType.Direct) tree.AddChild(motion);
+                            else tree.AddChild(motion, new Vector2(o.x, o.y));
+                            break;
+                        }
+                        case "add-blend-child-tree":
+                        {
+                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            BlendTree child = tree.CreateBlendTreeChild(tree.blendType == BlendTreeType.Simple1D ? o.value : 0f);
+                            child.hideFlags = HideFlags.HideInHierarchy;
+                            if (AssetDatabase.GetAssetPath(child) == "")
+                            {
+                                AssetDatabase.AddObjectToAsset(child, controller);
+                                Undo.RegisterCreatedObjectUndo(child, "Edit Animator");
+                            }
+                            break;
+                        }
+                        case "remove-blend-child":
+                        {
+                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            if (o.index < 0 || o.index >= tree.children.Length) throw new Exception("ブレンドツリーの子が見つかりません（読み直してください）");
+                            tree.RemoveChild(o.index);
+                            break;
+                        }
+                        case "set-blend-child":
+                        {
+                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            var cs = tree.children;
+                            if (o.index < 0 || o.index >= cs.Length) throw new Exception("ブレンドツリーの子が見つかりません（読み直してください）");
+                            if (!(cs[o.index].motion is BlendTree))
+                            {
+                                if (string.IsNullOrEmpty(o.motionPath)) cs[o.index].motion = null;
+                                else
+                                {
+                                    var motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
+                                    if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
+                                    cs[o.index].motion = motion;
+                                }
+                            }
+                            // 閾値を手で決めたので、Unity の「自動で決める」を外す（外さないと書いても並べ直される）
+                            if (tree.blendType == BlendTreeType.Simple1D && !Mathf.Approximately(cs[o.index].threshold, o.value)) tree.useAutomaticThresholds = false;
+                            cs[o.index].threshold = o.value;
+                            cs[o.index].position = new Vector2(o.x, o.y);
+                            cs[o.index].timeScale = o.timeScale;
+                            if (!string.IsNullOrEmpty(o.paramName)) cs[o.index].directBlendParameter = o.paramName;
+                            tree.children = cs;
+                            break;
+                        }
+                        // ---- Behaviour ----
+                        case "add-behaviour":
+                        {
+                            Type type = Type.GetType(o.typeName) ?? TypeCache.GetTypesDerivedFrom<StateMachineBehaviour>().FirstOrDefault(t => t.FullName == o.typeName || t.Name == o.typeName);
+                            if (type == null || !typeof(StateMachineBehaviour).IsAssignableFrom(type)) throw new Exception($"Behaviour の型が分かりません: {o.typeName}");
+                            if (!string.IsNullOrEmpty(o.stateId)) AnimObject<AnimatorState>(o.stateId, "ステート").AddStateMachineBehaviour(type);
+                            else AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン").AddStateMachineBehaviour(type);
+                            break;
+                        }
+                        case "remove-behaviour":
+                        case "set-behaviour":
+                        {
+                            StateMachineBehaviour[] list;
+                            Action<StateMachineBehaviour[]> assign;
+                            if (!string.IsNullOrEmpty(o.stateId))
+                            {
+                                var st = AnimObject<AnimatorState>(o.stateId, "ステート");
+                                list = st.behaviours;
+                                assign = v => st.behaviours = v;
+                            }
+                            else
+                            {
+                                var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                                list = m.behaviours;
+                                assign = v => m.behaviours = v;
+                            }
+                            var live = list.Where(b => b != null).ToArray();
+                            if (o.index < 0 || o.index >= live.Length) throw new Exception("Behaviour が見つかりません（読み直してください）");
+                            StateMachineBehaviour target = live[o.index];
+                            if (o.op == "remove-behaviour")
+                            {
+                                assign(list.Where(b => b != target).ToArray());
+                                UnityEngine.Object.DestroyImmediate(target, true);
+                            }
+                            else
+                            {
+                                var so = new SerializedObject(target);
+                                SerializedProperty prop = so.FindProperty(o.path);
+                                if (prop == null) throw new Exception($"欄が見つかりません: {o.path}");
+                                ApplyEditToProperty(prop, o.propType, o.editValue);
+                                so.ApplyModifiedProperties();
+                            }
+                            break;
+                        }
+                        default:
+                            throw new Exception($"知らない操作です: {o.op}");
                     }
-                    default:
-                        throw new Exception($"知らない操作です: {o.op}");
+                    changed++;
                 }
-                changed++;
+            }
+            catch
+            {
+                Undo.RevertAllDownToGroup(undoGroup);
+                throw;
             }
             EditorUtility.SetDirty(controller);
             foreach (var o in AssetDatabase.LoadAllAssetsAtPath(controllerPath)) if (o != null) EditorUtility.SetDirty(o);
-            AssetDatabase.SaveAssets();
+            // ★プロジェクトの全部を保存していた（AssetDatabase.SaveAssets）。このコントローラーのファイルだけにする（2026-11-15）
+            AssetDatabase.SaveAssetIfDirty(controller);
             Debug.Log($"[UnibridgeAnimatorEdit] {{\"ok\":true,\"changed\":{changed}}}");
         }
         catch (Exception e)

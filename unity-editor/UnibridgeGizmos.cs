@@ -451,11 +451,8 @@ public static partial class UnibridgeTools
             var result = new SceneHandlesResult { center = new float[3], handles = new SceneHandle[0] };
             var handles = new List<SceneHandle>();
             Bounds? bounds = null;
-            foreach (string raw in (GetArg("-ids") ?? "").Split(','))
+            foreach (var (id, go) in GameObjectsOfIdsWithIds(GetArg("-ids")))
             {
-                string id = raw.Trim();
-                if (id == "" || !GlobalObjectId.TryParse(id, out GlobalObjectId gid)) continue;
-                if (!(GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) is GameObject go)) continue;
                 foreach (Renderer r in go.GetComponentsInChildren<Renderer>(false))
                 {
                     if (!r.enabled || IsPreviewProxy(r)) continue;

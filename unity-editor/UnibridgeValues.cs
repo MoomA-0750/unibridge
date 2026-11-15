@@ -70,20 +70,31 @@ public static partial class UnibridgeTools
         }
         if (typeName == "GameObject") return typeof(GameObject);
         if (typeName == "Material") return typeof(Material);
+        // ★値を1つ引くたびに全部のアセンブリの型を舐めていた。引いた結果（見つからなかったことも）を控える
+        //   （2026-11-15。コンパイルし直すと static ごと消えるので、古い型が残ることはない）
+        if (bindingTypeCache.TryGetValue(typeName, out Type cached)) return cached;
         Type t = typeof(Component).Assembly.GetType("UnityEngine." + typeName);
-        if (t != null) return t;
-        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        if (t == null)
         {
-            Type[] types;
-            try { types = asm.GetTypes(); } catch (Exception) { continue; }
-            foreach (var x in types)
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
             {
-                if ((x.Name == typeName || x.FullName == typeName) && (typeof(Component).IsAssignableFrom(x) || x == typeof(GameObject)))
-                    return x;
+                Type[] types;
+                try { types = asm.GetTypes(); } catch (Exception) { continue; }
+                foreach (var x in types)
+                {
+                    if ((x.Name == typeName || x.FullName == typeName) && (typeof(Component).IsAssignableFrom(x) || x == typeof(GameObject)))
+                    {
+                        t = x;
+                        break;
+                    }
+                }
+                if (t != null) break;
             }
         }
-        return null;
+        bindingTypeCache[typeName] = t;
+        return t;
     }
+    private static readonly Dictionary<string, Type> bindingTypeCache = new Dictionary<string, Type>();
 
     /// <summary>
     /// 値を Modular Avatar が上書きしているものの一覧（ビルドと NDMF のプレビューで、シーンの値の代わりに使われる）。
@@ -282,7 +293,8 @@ public static partial class UnibridgeTools
 
             if (kind == "clip")
             {
-                string clipPath = GetArg("-clipPath") ?? "";
+                // ★書く側と同じく区切りを揃える（\ 区切りで来ると読めず、値が無いと返していた。2026-11-15）
+                string clipPath = NormalizeAssetPath(GetArg("-clipPath") ?? "");
                 var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
                 foreach (var it in list.items)
                 {
@@ -415,13 +427,27 @@ public static partial class UnibridgeTools
                 var outItems = new List<string>();
                 var controls = ModularAvatarControls(root);
                 bool anyFailed = false;
+                // ★1件でも失敗したら保存しないが、書けた分はシーンに残り、次の保存で一緒に保存されていた。
+                //   失敗したら、この依頼で書いた分を Undo で戻す（2026-11-15）
+                int undoGroup = Undo.GetCurrentGroup();
+                var results = new List<(BindingItem it, bool ok, string error)>();
                 foreach (var it in list.items)
                 {
-                    bool ok = TryWriteSceneValue(root, it, out string e);
+                    bool ok;
+                    string e;
+                    try { ok = TryWriteSceneValue(root, it, out e); }
+                    catch (Exception ex) { ok = false; e = ex.Message; }
                     anyFailed |= !ok;
+                    results.Add((it, ok, e));
+                }
+                if (anyFailed) Undo.RevertAllDownToGroup(undoGroup);
+                foreach (var (it, ok, e) in results)
+                {
                     TryReadSceneValue(root, it, out float now, out string _);
+                    // 失敗した依頼では、書けた分も戻したので書けなかったと返す
+                    string error = ok ? (anyFailed ? "not written because another value failed" : null) : e;
                     // 書いた値を Modular Avatar が上書きしているなら、そのことを添える（見た目に出ない理由）
-                    outItems.Add(WithControl(ValueJson(ok, now, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e), controls, it));
+                    outItems.Add(WithControl(ValueJson(ok && !anyFailed, now, KindFor(it.property), MinFor(it.property), MaxFor(it.property), error), controls, it));
                 }
                 if (!anyFailed) SaveEditedScene(root.scene);
                 Debug.Log($"[UnibridgeValues] result {{\"avatar\":\"{EscapeJson(root.name)}\",\"items\":[{string.Join(",", outItems)}]}}");

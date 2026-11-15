@@ -62,12 +62,7 @@ public static partial class UnibridgeTools
             string what = GetArg("-what") ?? "";
             bool on = GetArg("-value") == "1";
             bool children = GetArg("-children") != "0";
-            var targets = new List<GameObject>();
-            foreach (string id in (GetArg("-ids") ?? "").Split(','))
-            {
-                if (!GlobalObjectId.TryParse(id.Trim(), out GlobalObjectId gid)) continue;
-                if (GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) is GameObject go) targets.Add(go);
-            }
+            List<GameObject> targets = GameObjectsOfIds(GetArg("-ids"));
             if (targets.Count == 0)
             {
                 Debug.LogError("[UnibridgeTools] SetSceneVisibility: 物が見つかりません");

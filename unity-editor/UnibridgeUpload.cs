@@ -255,12 +255,8 @@ public static class UnibridgeUpload
     // -------------------------------------------------------------------------
     // 引数
     // -------------------------------------------------------------------------
-    /// <summary>常駐で下調べするとき、コマンドラインの代わりに読む引数（StartPrepareInDaemon）</summary>
-    private static Dictionary<string, string> argOverride;
-
     private static string GetArg(string name)
     {
-        if (argOverride != null) return argOverride.TryGetValue(name, out var v) ? v : null;
         string[] args = Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++)
         {
@@ -1343,34 +1339,36 @@ public static class UnibridgeUpload
     /// シーン内のVRCAvatarDescriptorが1つだけの場合に限り自動で選ぶ。
     /// </summary>
 #if !UDON
-    private static bool TryResolveTarget(Scene scene, out GameObject go)
+    private static bool TryResolveTarget(Scene scene, out GameObject go) =>
+        TryResolveTarget(scene, GetArg("-targetId"), GetArg("-targetPath"), result, out go);
+
+    /// <summary>対象と結果の置き場を引数で受ける版（常駐の下調べは呼び出しごとに別の結果を持つ）</summary>
+    private static bool TryResolveTarget(Scene scene, string targetId, string targetPath, UploadResult r, out GameObject go)
     {
         go = null;
 
-        string targetId = GetArg("-targetId");
         if (!string.IsNullOrEmpty(targetId))
         {
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
             {
-                SetFail("no_target", $"Failed to parse GlobalObjectId: {targetId}");
+                SetFail(r, "no_target", $"Failed to parse GlobalObjectId: {targetId}");
                 return false;
             }
             go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (go == null)
             {
-                SetFail("no_target", $"The specified GameObject was not found: {targetId}");
+                SetFail(r, "no_target", $"The specified GameObject was not found: {targetId}");
                 return false;
             }
-            result.targetId = targetId;
-            result.targetName = go.name;
+            r.targetId = targetId;
+            r.targetName = go.name;
             return true;
         }
 
-        string targetPath = GetArg("-targetPath");
         if (!string.IsNullOrEmpty(targetPath))
         {
             string[] parts = targetPath.Split('/');
-            GameObject root = scene.GetRootGameObjects().FirstOrDefault(r => r.name == parts[0]);
+            GameObject root = scene.GetRootGameObjects().FirstOrDefault(x => x.name == parts[0]);
             go = root == null
                 ? null
                 : parts.Length == 1
@@ -1378,51 +1376,53 @@ public static class UnibridgeUpload
                     : root.transform.Find(string.Join("/", parts.Skip(1)))?.gameObject;
             if (go == null)
             {
-                SetFail("no_target", $"The specified GameObject was not found: {targetPath}");
+                SetFail(r, "no_target", $"The specified GameObject was not found: {targetPath}");
                 return false;
             }
-            result.targetName = go.name;
-            result.targetId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
+            r.targetName = go.name;
+            r.targetId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
             return true;
         }
 
         GameObject[] avatars = scene.GetRootGameObjects()
-            .SelectMany(r => r.GetComponentsInChildren<VRCAvatarDescriptor>(true))
+            .SelectMany(x => x.GetComponentsInChildren<VRCAvatarDescriptor>(true))
             .Select(d => d.gameObject)
             .Distinct()
             .ToArray();
 
         if (avatars.Length == 0)
         {
-            SetFail("no_target", $"No avatar (VRCAvatarDescriptor) in the scene: {scene.path}");
+            SetFail(r, "no_target", $"No avatar (VRCAvatarDescriptor) in the scene: {scene.path}");
             return false;
         }
         if (avatars.Length > 1)
         {
-            result.candidates = avatars.Select(d => d.name).ToArray();
-            SetFail("ambiguous_target",
-                    $"The scene has more than one avatar ({string.Join(", ", result.candidates)}). Pick one with -targetId");
+            r.candidates = avatars.Select(d => d.name).ToArray();
+            SetFail(r, "ambiguous_target",
+                    $"The scene has more than one avatar ({string.Join(", ", r.candidates)}). Pick one with -targetId");
             return false;
         }
 
         go = avatars[0];
-        result.targetName = go.name;
-        result.targetId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
+        r.targetName = go.name;
+        r.targetId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
         return true;
     }
 #endif
 
     /// <summary>RemoteConfigの初期化を待つ。ビルダーの取得と認証の前提</summary>
-    private static async Task<bool> InitRemoteConfig()
+    private static Task<bool> InitRemoteConfig() => InitRemoteConfig(result, 30);
+
+    private static async Task<bool> InitRemoteConfig(UploadResult r, double waitSeconds)
     {
         if (ConfigManager.RemoteConfig.IsInitialized()) return true;
 
         VRC.Core.API.SetOnlineMode(true);
         ConfigManager.RemoteConfig.Init();
 
-        if (!await WaitUntil(() => ConfigManager.RemoteConfig.IsInitialized(), 30))
+        if (!await WaitUntil(() => ConfigManager.RemoteConfig.IsInitialized(), waitSeconds))
         {
-            SetFail("not_logged_in", "Could not initialize VRChat RemoteConfig (check your network)");
+            SetFail(r, "not_logged_in", "Could not initialize VRChat RemoteConfig (check your network)");
             return false;
         }
         Debug.Log($"{Tag} remote config initialized");
@@ -1435,13 +1435,15 @@ public static class UnibridgeUpload
     /// 保存先は PlayerPrefs（~/.config/unity3d/&lt;Company&gt;/&lt;Product&gt;/prefs）と
     /// 同ディレクトリのCookieJar。2FAはこの経路では再要求されない。
     /// </summary>
-    private static async Task<bool> RestoreLogin()
+    private static Task<bool> RestoreLogin() => RestoreLogin(result, 60);
+
+    private static async Task<bool> RestoreLogin(UploadResult r, double waitSeconds)
     {
         if (!APIUser.IsLoggedIn)
         {
             if (!ApiCredentials.Load())
             {
-                SetFail("not_logged_in",
+                SetFail(r, "not_logged_in",
                         "Not logged in to VRChat in this project");
                 return false;
             }
@@ -1467,27 +1469,27 @@ public static class UnibridgeUpload
                         ? "the API rejected the stored credentials"
                         : c.Error));
 
-            if (!await WaitUntil(() => done.Task.IsCompleted, 60))
+            if (!await WaitUntil(() => done.Task.IsCompleted, waitSeconds))
             {
-                SetFail("not_logged_in", "Timed out while checking the VRChat login");
+                SetFail(r, "not_logged_in", "Timed out while checking the VRChat login");
                 return false;
             }
             string error = done.Task.Result;
             if (error != null)
             {
-                SetFail("not_logged_in", $"Could not restore the VRChat login: {error}");
+                SetFail(r, "not_logged_in", $"Could not restore the VRChat login: {error}");
                 return false;
             }
         }
 
-        result.loggedIn = APIUser.IsLoggedIn;
-        result.userDisplayName = APIUser.CurrentUser?.displayName ?? "";
-        result.canPublishAvatars = APIUser.CurrentUser?.canPublishAvatars ?? false;
-        Debug.Log($"{Tag} logged in as {result.userDisplayName} (canPublishAvatars={result.canPublishAvatars})");
+        r.loggedIn = APIUser.IsLoggedIn;
+        r.userDisplayName = APIUser.CurrentUser?.displayName ?? "";
+        r.canPublishAvatars = APIUser.CurrentUser?.canPublishAvatars ?? false;
+        Debug.Log($"{Tag} logged in as {r.userDisplayName} (canPublishAvatars={r.canPublishAvatars})");
 
-        if (!result.canPublishAvatars)
+        if (!r.canPublishAvatars)
         {
-            SetFail("cannot_publish", "This account is not allowed to publish avatars");
+            SetFail(r, "cannot_publish", "This account is not allowed to publish avatars");
             return false;
         }
         return true;
@@ -2240,12 +2242,15 @@ public static class UnibridgeUpload
     ///
     /// 埋め込んだ値（名前・パス・blueprintId）は消さないこと。そちらが本体。
     /// </summary>
-    private static void SetFail(string code, string message)
+    private static void SetFail(string code, string message) => SetFail(result, code, message);
+
+    /// <summary>結果の置き場を引数で受ける版。終わったあと（finished）に書かないのは、本来の結果（result）のときだけ</summary>
+    private static void SetFail(UploadResult r, string code, string message)
     {
-        if (finished || !string.IsNullOrEmpty(result.errorCode)) return;
-        result.ok = false;
-        result.errorCode = code;
-        result.error = message;
+        if ((r == result && finished) || !string.IsNullOrEmpty(r.errorCode)) return;
+        r.ok = false;
+        r.errorCode = code;
+        r.error = message;
         Debug.LogError($"{Tag} {code}: {message}");
     }
 
@@ -2368,32 +2373,69 @@ public static class UnibridgeUpload
     //   写しの Unity で下調べする。常駐の仕事は同期で処理するので、ここでは始めるだけで、結果は outPath に書く
     // =========================================================================
 
+    // ★前は一回のアップロード用の static（result・finished・GetArg の上書き）を使い回していた。
+    //   InitRemoteConfig・RestoreLogin・GetAvatar を待つあいだにほかの常駐の仕事が走り、上書きした
+    //   引数が漏れる・二つ重なると結果が混ざる・backend が 60 秒で諦めて写しの Unity が書いた結果を
+    //   あとから上書きする、ことがあった（2026-11-15）。呼び出しごとに結果を持ち、重ねては走らせず、
+    //   Unity の中で 40 秒で切り上げ、最後に始めた呼び出しだけが書く
+    private const double PrepareInDaemonSeconds = 40;
+    private static int prepareInDaemonSeq;
+    private static bool prepareInDaemonRunning;
+
     internal static bool StartPrepareInDaemon(string scenePath, string targetId, string targetPath, string buildTarget, string outPath)
     {
         if (string.IsNullOrWhiteSpace(outPath)) return false;
         try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
-        _ = PrepareInDaemonAsync(scenePath, targetId, targetPath, buildTarget, outPath);
+        int seq = ++prepareInDaemonSeq;
+        if (prepareInDaemonRunning)
+        {
+            // 前の下調べがまだ走っている。重ねずに写しの Unity へ回す（前の呼び出しはもう書かない）
+            WritePrepareResult(new UploadResult
+            {
+                phase = "prepare", ok = false, errorCode = "daemon_fallback",
+                error = "another check is still running in the resident Unity",
+            }, outPath);
+            return true;
+        }
+        _ = PrepareInDaemonAsync(seq, scenePath, targetId, targetPath, buildTarget, outPath);
         return true;
     }
 
-    private static async Task PrepareInDaemonAsync(string scenePath, string targetId, string targetPath, string buildTarget, string outPath)
+    private static void WritePrepareResult(UploadResult r, string outPath)
     {
-        result = new UploadResult { phase = "prepare" };
-        finished = false;
-        startedAt = EditorApplication.timeSinceStartup;
-        void Fallback(string why)
-        {
-            result = new UploadResult { phase = "prepare", ok = false, errorCode = "daemon_fallback", error = why };
-        }
         try
         {
-            argOverride = new Dictionary<string, string>();
-            if (!string.IsNullOrEmpty(targetId)) argOverride["-targetId"] = targetId;
-            if (!string.IsNullOrEmpty(targetPath)) argOverride["-targetPath"] = targetPath;
+            string dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath + ".tmp", JsonUtility.ToJson(r, true));
+            if (File.Exists(outPath)) File.Delete(outPath);
+            File.Move(outPath + ".tmp", outPath);
+            Debug.Log($"{Tag} result {outPath}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} 下調べの結果を書けませんでした: {e.Message}");
+        }
+    }
 
+    private static async Task PrepareInDaemonAsync(int seq, string scenePath, string targetId, string targetPath, string buildTarget, string outPath)
+    {
+        prepareInDaemonRunning = true;
+        var r = new UploadResult { phase = "prepare" };
+        double started = EditorApplication.timeSinceStartup;
+        double deadline = started + PrepareInDaemonSeconds;
+        double Remaining() => Math.Max(0, deadline - EditorApplication.timeSinceStartup);
+        bool TimedOut() => EditorApplication.timeSinceStartup >= deadline;
+        void Fallback(string why)
+        {
+            r = new UploadResult { phase = "prepare", ok = false, errorCode = "daemon_fallback", error = why };
+        }
+        const string TimedOutText = "timed out in the resident Unity";
+        try
+        {
             BuildTarget active = EditorUserBuildSettings.activeBuildTarget;
-            result.buildTarget = active.ToString();
-            result.platform = VRC.Tools.Platform;
+            r.buildTarget = active.ToString();
+            r.platform = VRC.Tools.Platform;
             Scene scene = SceneManager.GetActiveScene();
             // 起動したばかりの常駐は無題のシーンのまま。変更が無ければ、下調べするシーンを開いてよい
             // （本人が見ているシーンを替えることにならない）
@@ -2434,60 +2476,78 @@ public static class UnibridgeUpload
                 Fallback("world scenes are checked in a fresh Unity");
             else
             {
-                result.scenePath = scene.path;
+                r.scenePath = scene.path;
 #if UDON
                 Fallback("not an avatar project");
                 await Task.CompletedTask;
 #else
-                if (TryResolveTarget(scene, out GameObject targetGo))
+                // 対象は引数から直接読む（GetArg は常駐のほかの仕事と共有なので使わない）
+                if (TryResolveTarget(scene, targetId, targetPath, r, out GameObject targetGo))
                 {
                     if (targetGo.GetComponent<VRCAvatarDescriptor>() == null)
-                        SetFail("no_descriptor", $"No VRCAvatarDescriptor on: {targetGo.name}");
+                        SetFail(r, "no_descriptor", $"No VRCAvatarDescriptor on: {targetGo.name}");
                     else if (!targetGo.TryGetComponent<PipelineManager>(out var pipelineManager))
-                        SetFail("no_pipeline_manager", $"No PipelineManager on: {targetGo.name}");
-                    else if (await InitRemoteConfig() && await RestoreLogin())
+                        SetFail(r, "no_pipeline_manager", $"No PipelineManager on: {targetGo.name}");
+                    else
                     {
-                        result.agreementText = VRCCopyrightAgreement.AgreementText;
-                        string blueprintId = pipelineManager.blueprintId ?? "";
-                        bool overwrite = !string.IsNullOrWhiteSpace(blueprintId);
-                        result.mode = overwrite ? "overwrite" : "create";
-                        result.blueprintId = overwrite ? blueprintId : "";
-                        bool ok = true;
-                        if (overwrite)
+                        bool signedIn = await InitRemoteConfig(r, Math.Min(30, Remaining()));
+                        if (signedIn && !TimedOut()) signedIn = await RestoreLogin(r, Math.Min(60, Remaining()));
+                        if (TimedOut())
+                            Fallback(TimedOutText);
+                        else if (signedIn)
                         {
-                            try
+                            r.agreementText = VRCCopyrightAgreement.AgreementText;
+                            // 待つあいだに消された・替えられたときに備えて、ここで読み直す
+                            string blueprintId = pipelineManager != null ? pipelineManager.blueprintId ?? "" : "";
+                            bool overwrite = !string.IsNullOrWhiteSpace(blueprintId);
+                            r.mode = overwrite ? "overwrite" : "create";
+                            r.blueprintId = overwrite ? blueprintId : "";
+                            bool ok = true;
+                            if (overwrite)
                             {
-                                VRCAvatar remote = await VRCApi.GetAvatar(blueprintId, forceRefresh: true);
-                                bool owned = APIUser.CurrentUser != null && remote.AuthorId == APIUser.CurrentUser.id;
-                                result.remote = new RemoteAvatarInfo
+                                try
                                 {
-                                    id = remote.ID ?? blueprintId,
-                                    name = remote.Name ?? "",
-                                    description = remote.Description ?? "",
-                                    releaseStatus = remote.ReleaseStatus ?? "",
-                                    version = remote.Version,
-                                    updatedAt = FormatUtc(remote.UpdatedAt),
-                                    thumbnailImageUrl = remote.ThumbnailImageUrl ?? "",
-                                    authorId = remote.AuthorId ?? "",
-                                    authorName = remote.AuthorName ?? "",
-                                    ownedByCurrentUser = owned,
-                                };
-                                if (!owned)
+                                    Task<VRCAvatar> fetch = VRCApi.GetAvatar(blueprintId, forceRefresh: true);
+                                    if (await Task.WhenAny(fetch, Task.Delay(TimeSpan.FromSeconds(Remaining()))) != fetch)
+                                    {
+                                        Fallback(TimedOutText);
+                                        ok = false;
+                                    }
+                                    else
+                                    {
+                                        VRCAvatar remote = await fetch;
+                                        bool owned = APIUser.CurrentUser != null && remote.AuthorId == APIUser.CurrentUser.id;
+                                        r.remote = new RemoteAvatarInfo
+                                        {
+                                            id = remote.ID ?? blueprintId,
+                                            name = remote.Name ?? "",
+                                            description = remote.Description ?? "",
+                                            releaseStatus = remote.ReleaseStatus ?? "",
+                                            version = remote.Version,
+                                            updatedAt = FormatUtc(remote.UpdatedAt),
+                                            thumbnailImageUrl = remote.ThumbnailImageUrl ?? "",
+                                            authorId = remote.AuthorId ?? "",
+                                            authorName = remote.AuthorName ?? "",
+                                            ownedByCurrentUser = owned,
+                                        };
+                                        if (!owned)
+                                        {
+                                            SetFail(r, "not_owner", $"blueprintId {blueprintId} belongs to another user");
+                                            ok = false;
+                                        }
+                                    }
+                                }
+                                catch (Exception e)
                                 {
-                                    SetFail("not_owner", $"blueprintId {blueprintId} belongs to another user");
+                                    SetFail(r, "remote_not_found", $"No avatar on VRChat for blueprintId {blueprintId}: {(e.InnerException ?? e).Message}");
                                     ok = false;
                                 }
                             }
-                            catch (Exception e)
+                            if (ok)
                             {
-                                SetFail("remote_not_found", $"No avatar on VRChat for blueprintId {blueprintId}: {e.Message}");
-                                ok = false;
+                                r.ok = true;
+                                Debug.Log($"{Tag} prepare ok (resident Unity): mode={r.mode} blueprintId={(overwrite ? blueprintId : "<EMPTY>")}");
                             }
-                        }
-                        if (ok)
-                        {
-                            result.ok = true;
-                            Debug.Log($"{Tag} prepare ok (resident Unity): mode={result.mode} blueprintId={(overwrite ? blueprintId : "<EMPTY>")}");
                         }
                     }
                 }
@@ -2500,23 +2560,15 @@ public static class UnibridgeUpload
         }
         finally
         {
-            argOverride = null;
-            finished = true;
+            prepareInDaemonRunning = false;
         }
-        try
+        if (seq != prepareInDaemonSeq)
         {
-            result.totalMs = (long)((EditorApplication.timeSinceStartup - startedAt) * 1000);
-            string dir = Path.GetDirectoryName(outPath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(outPath + ".tmp", JsonUtility.ToJson(result, true));
-            if (File.Exists(outPath)) File.Delete(outPath);
-            File.Move(outPath + ".tmp", outPath);
-            Debug.Log($"{Tag} result {outPath}");
+            Debug.LogWarning($"{Tag} 下調べのあとに次の下調べが来たので、この結果は書きません");
+            return;
         }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"{Tag} 下調べの結果を書けませんでした: {e.Message}");
-        }
+        r.totalMs = (long)((EditorApplication.timeSinceStartup - started) * 1000);
+        WritePrepareResult(r, outPath);
     }
 }
 

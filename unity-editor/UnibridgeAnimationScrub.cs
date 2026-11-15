@@ -26,10 +26,30 @@ public static partial class UnibridgeTools
     private static AnimationClip scrubClip;
     private static float scrubTime;
 
+    // ★なぞっている間、描くたびにクリップの曲線を読み直し、メッシュを焼き直していた（2026-11-15）。
+    //   曲線はクリップ（と変更回数）ごとに控え、焼いたメッシュは当てたあとの形が同じなら使い回す
+    private static ClipCurves scrubCurves;
+    private static AnimationClip scrubCurvesClip;
+    private static int scrubCurvesVersion = -1;
+    private static readonly Dictionary<SkinnedMeshRenderer, (int key, Mesh mesh)> scrubBakes =
+        new Dictionary<SkinnedMeshRenderer, (int key, Mesh mesh)>();
+
+    private static void ForgetScrubCache()
+    {
+        scrubCurves = null;
+        scrubCurvesClip = null;
+        scrubCurvesVersion = -1;
+        foreach (var kv in scrubBakes)
+            if (kv.Value.mesh != null) UnityEngine.Object.DestroyImmediate(kv.Value.mesh);
+        scrubBakes.Clear();
+    }
+
     public static void SetClipScrub()
     {
         try
         {
+            // 頼まれるたびに控えを捨てる（ファイルから読み直されたクリップは変更回数が変わらないことがある）
+            ForgetScrubCache();
             if (GetArg("-clear") == "1")
             {
                 scrubRoot = null;
@@ -66,14 +86,68 @@ public static partial class UnibridgeTools
         try
         {
             var touched = new HashSet<SkinnedMeshRenderer>();
-            ApplyClipValues(scrubRoot, scrubClip, scrubTime, restore, touched);
-            foreach (var smr in touched) BakeForPreview(smr, restore);
+            int version = EditorUtility.GetDirtyCount(scrubClip);
+            if (scrubCurves == null || scrubCurvesClip != scrubClip || scrubCurvesVersion != version)
+            {
+                scrubCurves = ReadClipCurves(scrubClip);
+                scrubCurvesClip = scrubClip;
+                scrubCurvesVersion = version;
+            }
+            ApplyClipCurves(scrubRoot, scrubCurves, scrubTime, restore, touched);
+            foreach (var smr in touched) BakeForScrub(smr, restore);
         }
         catch (Exception e)
         {
             Debug.LogWarning($"[UnibridgeTools] scrub: {e.Message}");
         }
         return restore;
+    }
+
+    /// <summary>
+    /// BakeForPreview と同じ置き換え。焼いたメッシュは、形を決めるもの（シェイプキーの値・骨と自分の位置・メッシュ）が
+    /// 前と同じなら焼き直さずに使い回す
+    /// </summary>
+    private static void BakeForScrub(SkinnedMeshRenderer smr, List<Action> restore)
+    {
+        if (smr == null || !smr.enabled || !smr.gameObject.activeInHierarchy) return;
+        int key = ScrubShapeKey(smr);
+        if (!scrubBakes.TryGetValue(smr, out var cached) || cached.mesh == null || cached.key != key)
+        {
+            if (cached.mesh != null) UnityEngine.Object.DestroyImmediate(cached.mesh);
+            var mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+            smr.BakeMesh(mesh, true);
+            cached = (key, mesh);
+            scrubBakes[smr] = cached;
+        }
+        Mesh baked = cached.mesh;
+        var go = new GameObject("_UnibridgeClipBake") { hideFlags = HideFlags.HideAndDontSave, layer = smr.gameObject.layer };
+        go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+        go.AddComponent<MeshFilter>().sharedMesh = baked;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterials = smr.sharedMaterials;
+        mr.shadowCastingMode = smr.shadowCastingMode;
+        mr.receiveShadows = smr.receiveShadows;
+        mr.probeAnchor = smr.probeAnchor;
+        smr.enabled = false;
+        restore.Add(() =>
+        {
+            smr.enabled = true;
+            UnityEngine.Object.DestroyImmediate(go);
+        });
+    }
+
+    private static int ScrubShapeKey(SkinnedMeshRenderer smr)
+    {
+        unchecked
+        {
+            int h = smr.sharedMesh != null ? smr.sharedMesh.GetInstanceID() : 0;
+            int n = smr.sharedMesh != null ? smr.sharedMesh.blendShapeCount : 0;
+            for (int i = 0; i < n; i++) h = h * 31 + smr.GetBlendShapeWeight(i).GetHashCode();
+            h = h * 31 + smr.transform.localToWorldMatrix.GetHashCode();
+            foreach (Transform b in smr.bones)
+                h = h * 31 + (b != null ? b.localToWorldMatrix.GetHashCode() : 0);
+            return h;
+        }
     }
 
     private static void EndScrubForRender(List<Action> restore)
@@ -158,6 +232,7 @@ public static partial class UnibridgeTools
             }
         }
 
+        ForgetScrubCache();
         Undo.RecordObject(clip, "Record animation");
         foreach (var (type, property, value) in keys)
         {

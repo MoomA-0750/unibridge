@@ -86,7 +86,11 @@ public static partial class UnibridgeTools
     // あるかどうか」では判定できない。**パスの一致だけ**で判定する。
     // 明示的な要求が無い場合は、今開いているシーンをそのまま使う。
     // -------------------------------------------------------------------------
-    private static bool TryLoadScene(out string loadedPath)
+    private static bool TryLoadScene(out string loadedPath) => TryLoadScene(out loadedPath, false);
+
+    /// <param name="quiet">「既に開いています」を書かない。映像の配信はコマごとに呼ぶので、
+    /// ★毎コマ同じ行がログに積もっていた（2026-11-15）</param>
+    private static bool TryLoadScene(out string loadedPath, bool quiet)
     {
         loadedPath = null;
 
@@ -100,7 +104,7 @@ public static partial class UnibridgeTools
         // 既に開いているシーンで足りるなら、開き直さずにそれを使う。
         // 明示要求が無い（scenePath が空）場合も、今開いているものを優先する。
         // 自動検出は「まだ何も開いていない」ときの最後の手段に降格させる。
-        if (IsSceneAlreadyOpen(scenePath, out loadedPath)) return true;
+        if (IsSceneAlreadyOpen(scenePath, out loadedPath, quiet)) return true;
 
         // 3. 自動検出
         if (string.IsNullOrEmpty(scenePath))
@@ -122,7 +126,7 @@ public static partial class UnibridgeTools
         }
 
         // 自動検出の結果が既に開いているものと同じなら、やはり開き直さない
-        if (IsSceneAlreadyOpen(scenePath, out loadedPath)) return true;
+        if (IsSceneAlreadyOpen(scenePath, out loadedPath, quiet)) return true;
 
         Debug.Log($"[UnibridgeTools] シーンを開きます: {scenePath}");
         var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
@@ -148,7 +152,7 @@ public static partial class UnibridgeTools
     /// Prefabモード中は active.path が空になるためここでは false を返し、
     /// 従来どおり OpenScene に進む（＝Prefabステージを閉じてシーンに戻る）。
     /// </summary>
-    private static bool IsSceneAlreadyOpen(string wanted, out string openPath)
+    private static bool IsSceneAlreadyOpen(string wanted, out string openPath, bool quiet = false)
     {
         openPath = null;
 
@@ -169,7 +173,7 @@ public static partial class UnibridgeTools
                     return true;
                 }
             }
-            Debug.LogWarning($"[UnibridgeTools] Play 中なので {wanted} を開けません。今のシーンのまま進めます: {active.path}");
+            if (!quiet) Debug.LogWarning($"[UnibridgeTools] Play 中なので {wanted} を開けません。今のシーンのまま進めます: {active.path}");
             openPath = active.path;
             return active.IsValid();
         }
@@ -196,7 +200,7 @@ public static partial class UnibridgeTools
         }
 
         openPath = active.path;
-        Debug.Log($"[UnibridgeTools] シーンは既に開いています。開き直しません: {openPath}");
+        if (!quiet) Debug.Log($"[UnibridgeTools] シーンは既に開いています。開き直しません: {openPath}");
         return true;
     }
 
@@ -218,7 +222,9 @@ public static partial class UnibridgeTools
         for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
         {
             var other = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
-            if (other == scene || !other.isLoaded || !other.isDirty || string.IsNullOrEmpty(other.path)) continue;
+            // ★NDMF のプレビューなどパッケージが開くシーン（Packages/...）まで保存していた。
+            //   Assets の下のシーンだけにする（2026-11-15）
+            if (other == scene || !other.isLoaded || !other.isDirty || !IsProjectScene(other)) continue;
             EditorSceneManager.SaveScene(other);
             Debug.Log($"[UnibridgeTools] 重ねて開いているシーンも保存しました: {other.path}");
         }
@@ -671,15 +677,16 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (string.IsNullOrEmpty(ids)) return null;
         // 引けていた物が消えたら（シーンを開き直した等）引き直す
         if (ids == outlineId && outlineGos.Count > 0 && outlineGos.TrueForAll(g => g != null)) return outlineGos;
+        // ★1つも見つからなかったときは控えが効かず、配信の1コマごとに引き直していた（2026-11-15）。
+        //   見つからなかったことは少しのあいだ控える（その間に物ができても、遅れて縁取るだけ）
+        double now = EditorApplication.timeSinceStartup;
+        if (ids == outlineId && outlineGos.Count == 0 && now < outlineMissUntil) return outlineGos;
         outlineId = ids;
-        outlineGos = new List<GameObject>();
-        foreach (string id in ids.Split(','))
-        {
-            if (!GlobalObjectId.TryParse(id.Trim(), out GlobalObjectId gid)) continue;
-            if (GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) is GameObject go) outlineGos.Add(go);
-        }
+        outlineGos = GameObjectsOfIds(ids);
+        outlineMissUntil = outlineGos.Count == 0 ? now + 1.0 : 0;
         return outlineGos;
     }
+    private static double outlineMissUntil;
 
     // ------------------------------------------------------------------
     // Scene の目（隠す）と、押せなくする印（Unity の SceneVisibilityManager）。
@@ -1626,12 +1633,15 @@ Shader ""Hidden/UnibridgeSelection"" {
         GameObject go,
         int parentIndex,
         List<GameObjectNode> outNodes,
-        string hierarchyPath = null)
+        string hierarchyPath = null,
+        List<(int node, GameObject go)> pendingIds = null)
     {
         Transform t = go.transform;
+        // pendingIds があれば GlobalObjectId は後でまとめて引く（FillGlobalIds）
+        if (hierarchyPath == null && pendingIds != null) pendingIds.Add((outNodes.Count, go));
         outNodes.Add(new GameObjectNode
         {
-            id = hierarchyPath ?? GlobalObjectId.GetGlobalObjectIdSlow(go).ToString(),
+            id = hierarchyPath ?? (pendingIds != null ? "" : GlobalObjectId.GetGlobalObjectIdSlow(go).ToString()),
             name = go.name,
             active = go.activeSelf,
             components = go.GetComponents<Component>()
@@ -1653,8 +1663,50 @@ Shader ""Hidden/UnibridgeSelection"" {
             string childPath = hierarchyPath == null
                 ? null
                 : (hierarchyPath.Length == 0 ? child.name : hierarchyPath + "/" + child.name);
-            FlattenNode(child.gameObject, myIndex, outNodes, childPath);
+            FlattenNode(child.gameObject, myIndex, outNodes, childPath, pendingIds);
         }
+    }
+
+    /// <summary>
+    /// コンマ区切りの GlobalObjectId を GameObject に直す（読めない・見つからない物は飛ばす。順は保つ）。
+    /// ★1つずつ GlobalObjectIdentifierToObjectSlow で引いていた。まとめて1回で引く（2026-11-15）
+    /// </summary>
+    private static List<GameObject> GameObjectsOfIds(string commaIds) =>
+        GameObjectsOfIdsWithIds(commaIds).Select(x => x.go).ToList();
+
+    /// <summary>GameObjectsOfIds と同じ。渡された id（前後の空白を除いたもの）も一緒に返す</summary>
+    private static List<(string id, GameObject go)> GameObjectsOfIdsWithIds(string commaIds)
+    {
+        var texts = new List<string>();
+        var gids = new List<GlobalObjectId>();
+        foreach (string raw in (commaIds ?? "").Split(','))
+        {
+            string id = raw.Trim();
+            if (id == "" || !GlobalObjectId.TryParse(id, out GlobalObjectId gid)) continue;
+            texts.Add(id);
+            gids.Add(gid);
+        }
+        var found = new List<(string id, GameObject go)>();
+        if (gids.Count == 0) return found;
+        var objs = new UnityEngine.Object[gids.Count];
+        GlobalObjectId.GlobalObjectIdentifiersToObjectsSlow(gids.ToArray(), objs);
+        for (int i = 0; i < objs.Length; i++)
+            if (objs[i] is GameObject go) found.Add((texts[i], go));
+        return found;
+    }
+
+    /// <summary>
+    /// FlattenNode で後回しにした GlobalObjectId を1回で引く。
+    /// ★物ごとに GetGlobalObjectIdSlow を呼んでいて、大きいシーンで一覧が重かった（2026-11-15）
+    /// </summary>
+    private static void FillGlobalIds(List<GameObjectNode> nodes, List<(int node, GameObject go)> pending)
+    {
+        if (pending.Count == 0) return;
+        var objs = new UnityEngine.Object[pending.Count];
+        for (int i = 0; i < pending.Count; i++) objs[i] = pending[i].go;
+        var ids = new GlobalObjectId[pending.Count];
+        GlobalObjectId.GetGlobalObjectIdsSlow(objs, ids);
+        for (int i = 0; i < pending.Count; i++) nodes[pending[i].node].id = ids[i].ToString();
     }
 
     /// <summary>
@@ -1815,11 +1867,13 @@ Shader ""Hidden/UnibridgeSelection"" {
             var removedGO = new List<RemovedGameObjectEntry>();
             var removedComp = new List<RemovedComponentEntry>();
             var seen = new HashSet<string>();
+            var pendingIds = new List<(int node, GameObject go)>();
             foreach (GameObject go in scene.GetRootGameObjects())
             {
-                FlattenNode(go, -1, nodes);
+                FlattenNode(go, -1, nodes, null, pendingIds);
                 CollectPrefabRemovals(go, null, removedGO, removedComp, seen);
             }
+            FillGlobalIds(nodes, pendingIds);
 
             var extras = new List<ExtraSceneDump>();
             for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
@@ -1828,7 +1882,9 @@ Shader ""Hidden/UnibridgeSelection"" {
                 // ★ツールが内部で使うシーン（NDMF のプレビューの Packages/…/___NDMF Preview___.unity など）は出さない
                 if (other == scene || !other.isLoaded || !NormalizeAssetPath(other.path ?? "").StartsWith("Assets/")) continue;
                 var otherNodes = new List<GameObjectNode>();
-                foreach (GameObject go in other.GetRootGameObjects()) FlattenNode(go, -1, otherNodes);
+                var otherPending = new List<(int node, GameObject go)>();
+                foreach (GameObject go in other.GetRootGameObjects()) FlattenNode(go, -1, otherNodes, null, otherPending);
+                FillGlobalIds(otherNodes, otherPending);
                 extras.Add(new ExtraSceneDump { path = other.path, name = other.name, dirty = other.isDirty, nodes = otherNodes.ToArray() });
             }
 
@@ -3829,6 +3885,43 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
     }
 
+    /// <summary>
+    /// 編集を順に書く。同じコンポーネントへの続けての書き換えは、1つの SerializedObject で書いて最後に1回だけ確定する。
+    /// 1件ごとに確定すると、そのたびに OnValidate が走り、AAO の一覧（PrefabSafeSet）が
+    /// 「行を足した直後の空の行」を取り除いて、続けて入れるはずの値の行が消えていた（2026-11-14）
+    /// </summary>
+    private static void ApplyPropertyEdits(GameObject go, Component[] components, PropertyEdit[] edits)
+    {
+        SerializedObject pendingSo = null;
+        UnityEngine.Object pendingComp = null;
+        foreach (PropertyEdit edit in edits)
+        {
+            // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
+            UnityEngine.Object comp = ResolveEditTarget(
+                go, components, edit.componentIndex, edit.expectedTypeId, edit.path);
+
+            if (TryApplyTagOrLayer(comp, edit.path, edit.value))
+            {
+                Debug.Log($"[UnibridgeTools] GameObject.{edit.path} を更新: {edit.value}");
+                continue;
+            }
+
+            if (pendingComp != comp)
+            {
+                pendingSo?.ApplyModifiedProperties();
+                pendingSo = new SerializedObject(comp);
+                pendingComp = comp;
+            }
+            SerializedProperty prop = pendingSo.FindProperty(edit.path);
+            if (prop == null)
+                throw new Exception($"プロパティが見つかりません: {edit.path}");
+
+            ApplyEditToProperty(prop, edit.type, edit.value);
+            Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
+        }
+        pendingSo?.ApplyModifiedProperties();
+    }
+
     public static void ApplyGameObjectEdit()
     {
         try
@@ -3882,38 +3975,18 @@ Shader ""Hidden/UnibridgeSelection"" {
 
             // 1件でも失敗したら保存しない（部分的な破損状態を作らないため、
             // すべて適用し終えてから最後にまとめて保存する）
-            // ★同じコンポーネントへの続けての書き換えは、1つの SerializedObject で書いて最後に1回だけ確定する。
-            //   1件ごとに確定すると、そのたびに OnValidate が走り、AAO の一覧（PrefabSafeSet）が
-            //   「行を足した直後の空の行」を取り除いて、続けて入れるはずの値の行が消えていた（2026-11-14）
-            SerializedObject pendingSo = null;
-            UnityEngine.Object pendingComp = null;
-            foreach (PropertyEdit edit in request.edits)
+            // ★途中で失敗すると、それまでに書いた分は保存されないもののシーンに残り、次の保存で一緒に
+            //   保存されていた。失敗したら、この依頼で書いた分を Undo で戻す（2026-11-15）
+            int undoGroup = Undo.GetCurrentGroup();
+            try
             {
-                // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
-                UnityEngine.Object comp = ResolveEditTarget(
-                    go, components, edit.componentIndex, edit.expectedTypeId, edit.path);
-
-                if (TryApplyTagOrLayer(comp, edit.path, edit.value))
-                {
-                    Debug.Log($"[UnibridgeTools] GameObject.{edit.path} を更新: {edit.value}");
-                    continue;
-                }
-
-                if (pendingComp != comp)
-                {
-                    pendingSo?.ApplyModifiedProperties();
-                    pendingSo = new SerializedObject(comp);
-                    pendingComp = comp;
-                }
-                var so = pendingSo;
-                SerializedProperty prop = so.FindProperty(edit.path);
-                if (prop == null)
-                    throw new Exception($"プロパティが見つかりません: {edit.path}");
-
-                ApplyEditToProperty(prop, edit.type, edit.value);
-                Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
+                ApplyPropertyEdits(go, components, request.edits);
             }
-            pendingSo?.ApplyModifiedProperties();
+            catch
+            {
+                Undo.RevertAllDownToGroup(undoGroup);
+                throw;
+            }
 
             // 物のあるシーンを保存する（重ねて開いたシーンの物なら、そのシーン）
             SaveEditedScene(go.scene.IsValid() ? go.scene : EditorSceneManager.GetActiveScene());
@@ -3991,28 +4064,10 @@ Shader ""Hidden/UnibridgeSelection"" {
             // nullコンポーネントを除いた配列。ダンプ時と同じ絞り込みに揃える
             Component[] components = go.GetComponents<Component>().Where(c => c != null).ToArray();
 
-            // 1件でも失敗したら保存しない（シーン版と同じ設計）
-            foreach (PropertyEdit edit in request.edits)
-            {
-                // 添字だけでなく**型も照合する**（D24）。食い違えば1つも書かずに落ちる
-                UnityEngine.Object comp = ResolveEditTarget(
-                    go, components, edit.componentIndex, edit.expectedTypeId, edit.path);
-
-                if (TryApplyTagOrLayer(comp, edit.path, edit.value))
-                {
-                    Debug.Log($"[UnibridgeTools] GameObject.{edit.path} を更新: {edit.value}");
-                    continue;
-                }
-
-                var so = new SerializedObject(comp);
-                SerializedProperty prop = so.FindProperty(edit.path);
-                if (prop == null)
-                    throw new Exception($"プロパティが見つかりません: {edit.path}");
-
-                ApplyEditToProperty(prop, edit.type, edit.value);
-                so.ApplyModifiedProperties();
-                Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
-            }
+            // 1件でも失敗したら保存しない（シーン版と同じ設計。読み込んだ中身は finally で捨てる）
+            // ★1件ごとに確定していて、シーン版（2026-11-14）と同じく AAO の一覧の行が消えていた。
+            //   シーン版と同じ書き方にそろえる（2026-11-15）
+            ApplyPropertyEdits(go, components, request.edits);
 
             PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
             Debug.Log($"[UnibridgeTools] Prefabを保存しました: {prefabPath}");
@@ -4830,12 +4885,18 @@ Shader ""Hidden/UnibridgeSelection"" {
     {
         var undo = new List<string>();
         var redo = new List<string>();
-        System.Reflection.MethodInfo m = typeof(Undo).GetMethod("GetRecords",
-            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-            null, new[] { typeof(List<string>), typeof(List<string>) }, null);
-        m?.Invoke(null, new object[] { undo, redo });
+        if (!undoGetRecordsLooked)
+        {
+            undoGetRecordsLooked = true;
+            undoGetRecords = typeof(Undo).GetMethod("GetRecords",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                null, new[] { typeof(List<string>), typeof(List<string>) }, null);
+        }
+        undoGetRecords?.Invoke(null, new object[] { undo, redo });
         return (undo, redo);
     }
+    private static System.Reflection.MethodInfo undoGetRecords;
+    private static bool undoGetRecordsLooked;
 
     // -------------------------------------------------------------------------
     // Prefabアセット内の指定GameObjectを削除する
@@ -5426,12 +5487,43 @@ Shader ""Hidden/UnibridgeSelection"" {
             Done(1);
             return;
         }
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogError("[UnibridgeTools] BuildScene: Unity is in Play Mode. Scenes cannot be saved until you stop playing");
+            Done(1);
+            return;
+        }
         try
         {
-            var scene = EditorSceneManager.OpenScene(scenePath);
+            // ★いつも開き直していて、開いているシーンの未保存の結果（メニューの実行など）を捨ててから
+            //   保存していた（2026-11-15）。開いていればそのまま保存し、別のシーンを開くときに
+            //   未保存のシーンがあれば断る
+            UnityEngine.SceneManagement.Scene scene = default;
+            bool open = false;
+            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (sc.isLoaded && string.Equals(NormalizeAssetPath(sc.path), NormalizeAssetPath(scenePath), StringComparison.OrdinalIgnoreCase))
+                {
+                    scene = sc;
+                    open = true;
+                    break;
+                }
+            }
+            if (!open)
+            {
+                string dirty = CollectDirtyScenePaths();
+                if (!string.IsNullOrEmpty(dirty))
+                {
+                    Debug.LogError($"[UnibridgeTools] BuildScene: opening {scenePath} would discard unsaved changes in {dirty.Replace("\n", ", ")}. Nothing was saved");
+                    Done(1);
+                    return;
+                }
+                scene = EditorSceneManager.OpenScene(scenePath);
+            }
             EditorSceneManager.SaveScene(scene);
             AssetDatabase.SaveAssets();
-            Debug.Log($"[UnibridgeTools] Scene saved: {scenePath}");
+            Debug.Log($"[UnibridgeTools] Scene saved: {scenePath}{(open ? " (was already open; not reopened)" : "")}");
         }
         catch (Exception e)
         {
@@ -6013,6 +6105,8 @@ Shader ""Hidden/UnibridgeSelection"" {
         public DaemonRequest request;
         public DaemonResponse response;
         public readonly ManualResetEventSlim done = new ManualResetEventSlim(false);
+        /// <summary>メインスレッドが取り出したか（daemonQueue の lock の中で読み書きする）</summary>
+        public bool started;
     }
 
     private static TcpListener daemonListener;
@@ -6597,6 +6691,18 @@ Shader ""Hidden/UnibridgeSelection"" {
 
         if (!item.done.Wait(DaemonRequestTimeoutMs))
         {
+            // ★時間切れの要求が列に残り、backend が諦めたあとで走っていた（2026-11-15）。
+            //   まだ始まっていなければ列から抜く（始まっていれば止められないので、そのまま終わらせる）
+            lock (daemonQueue)
+            {
+                if (!item.started)
+                {
+                    DaemonWorkItem[] rest = daemonQueue.ToArray();
+                    daemonQueue.Clear();
+                    foreach (DaemonWorkItem w in rest)
+                        if (w != item) daemonQueue.Enqueue(w);
+                }
+            }
             return new DaemonResponse
             {
                 ok = false,
@@ -6694,9 +6800,12 @@ Shader ""Hidden/UnibridgeSelection"" {
             seen.Add(sc.handle);
             long sig = SceneChangeSignature(sc);
             bool known = sceneChangeSignatures.TryGetValue(sc.handle, out long before);
+            // ★変わっていなくても毎回（2秒おき）物ごとの回数を数え直し、シーンを2回たどっていた。
+            //   合計（sig）が変わったときだけ数える（2026-11-15）
+            Dictionary<int, int> nowCounts = !known || before != sig ? SceneChangeCounts(sc) : null;
             if (known && before != sig && !sc.isDirty)
             {
-                string real = RealSceneChanges(sc, out string countOnly);
+                string real = RealSceneChanges(sc, out string countOnly, nowCounts);
                 if (real != null)
                 {
                     EditorSceneManager.MarkSceneDirty(sc);
@@ -6710,12 +6819,14 @@ Shader ""Hidden/UnibridgeSelection"" {
             // 初めて見たシーン（開いた直後）は、今の中身を「保存した時」とみなす
             if (!known) RememberSceneContents(sc);
             sceneChangeSignatures[sc.handle] = sig;
-            sceneChangeCounts[sc.handle] = SceneChangeCounts(sc);
+            if (nowCounts != null) sceneChangeCounts[sc.handle] = nowCounts;
         }
         foreach (int h in sceneChangeSignatures.Keys.Where(h => !seen.Contains(h)).ToList())
         {
             sceneChangeSignatures.Remove(h);
             sceneContentHashes.Remove(h);
+            sceneContentCounts.Remove(h);
+            sceneChangeCounts.Remove(h);
         }
     }
 
@@ -6798,37 +6909,61 @@ Shader ""Hidden/UnibridgeSelection"" {
         catch { return 0; }
     }
 
+    /// <summary>中身を控えた時の、物ごとの変更回数（RememberSceneContents で、変わっていない物の hash を使い回すため）</summary>
+    private static readonly Dictionary<int, Dictionary<int, int>> sceneContentCounts = new Dictionary<int, Dictionary<int, int>>();
+
     private static void RememberSceneContents(UnityEngine.SceneManagement.Scene scene)
     {
         var started = DateTime.UtcNow;
+        // ★保存のたびに全部の物を直列化していた（2026-11-15）。前に控えた時から変更回数が同じ物は、
+        //   前の hash を使い回す
+        sceneContentHashes.TryGetValue(scene.handle, out var oldHashes);
+        sceneContentCounts.TryGetValue(scene.handle, out var oldCounts);
         var hashes = new Dictionary<int, int>();
+        var counts = new Dictionary<int, int>();
+        int hashed = 0;
+        void Add(UnityEngine.Object o)
+        {
+            int id = o.GetInstanceID();
+            int n = EditorUtility.GetDirtyCount(o);
+            counts[id] = n;
+            if (oldHashes != null && oldCounts != null && oldCounts.TryGetValue(id, out int was) && was == n
+                && oldHashes.TryGetValue(id, out int h))
+            {
+                hashes[id] = h;
+                return;
+            }
+            hashes[id] = ContentHash(o);
+            hashed++;
+        }
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
             {
                 GameObject go = t.gameObject;
                 if ((go.hideFlags & HideFlags.DontSaveInEditor) != 0) continue;
-                hashes[go.GetInstanceID()] = ContentHash(go);
+                Add(go);
                 foreach (Component c in go.GetComponents<Component>())
-                    if (c != null) hashes[c.GetInstanceID()] = ContentHash(c);
+                    if (c != null) Add(c);
             }
         }
         sceneContentHashes[scene.handle] = hashes;
+        sceneContentCounts[scene.handle] = counts;
         sceneCountOnlyLogged.Remove(scene.handle);
-        Debug.Log($"[UnibridgeDaemon] {scene.name} の中身を控えました（{hashes.Count} 件、{(int)(DateTime.UtcNow - started).TotalMilliseconds}ms）");
+        Debug.Log($"[UnibridgeDaemon] {scene.name} の中身を控えました（{hashes.Count} 件、うち読み直し {hashed} 件、{(int)(DateTime.UtcNow - started).TotalMilliseconds}ms）");
     }
 
     /// <summary>
     /// 前回の見直しから変更回数が増えた物のうち、中身が保存した時と違うもの（最大10件）。無ければ null。
     /// 回数だけ増えて中身が同じだった物は countOnly に並べる
     /// </summary>
-    private static string RealSceneChanges(UnityEngine.SceneManagement.Scene scene, out string countOnly)
+    private static string RealSceneChanges(UnityEngine.SceneManagement.Scene scene, out string countOnly, Dictionary<int, int> now = null)
     {
         countOnly = null;
         if (!sceneChangeCounts.TryGetValue(scene.handle, out var before)
             || !sceneContentHashes.TryGetValue(scene.handle, out var saved))
             return DescribeSceneChanges(scene);
-        var now = SceneChangeCounts(scene);
+        if (now == null) now = SceneChangeCounts(scene);
         var real = new List<string>();
         var same = new List<string>();
         foreach (var kv in now)
@@ -7115,6 +7250,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             int pick = Array.FindIndex(all, w => IsModalPassthrough(w.request.method));
             if (pick < 0) return;
             item = all[pick];
+            item.started = true;
             // 取り出したもの以外は**順番を保って**積み直す
             daemonQueue.Clear();
             for (int i = 0; i < all.Length; i++)
@@ -7206,7 +7342,11 @@ Shader ""Hidden/UnibridgeSelection"" {
         DaemonWorkItem item = null;
         lock (daemonQueue)
         {
-            if (daemonQueue.Count > 0) item = daemonQueue.Dequeue();
+            if (daemonQueue.Count > 0)
+            {
+                item = daemonQueue.Dequeue();
+                item.started = true;
+            }
         }
         if (item == null) return;
 
@@ -7263,16 +7403,9 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
     }
 
-    /** NDMF のプレビューの作り直しを待っているか（撮る前に済ませる） */
-    public static bool NdmfResetPending => ndmfResetDue >= 0;
-
-    /** 待っている作り直しを今すぐ済ませる（撮る直前に呼ぶ） */
-    public static void FlushNdmfPreviewReset()
-    {
-        if (ndmfResetDue < 0) return;
-        ndmfResetDue = 0;
-        NdmfResetTick();
-    }
+    // 撮る直前に作り直しを済ませる口（FlushNdmfPreviewReset）は消した（使われておらず、依頼の最中は
+    // NdmfResetTick が待つので何もしなかった）。作り直しそのものも、NDMF は仮の物を EditorApplication.update
+    // の上で何フレームかかけて組むので、撮る直前に呼ぶと仮の物が消えた（NDMF の処理が入っていない）絵になる
 
     private static DaemonResponse ExecuteDaemonRequest(DaemonRequest request)
     {
@@ -7316,8 +7449,11 @@ Shader ""Hidden/UnibridgeSelection"" {
                 {
                     Undo.IncrementCurrentGroup();
                     MarkUndoStep(countBefore, undoName, undoMergeKey);
-                    // シーンを書き換えた依頼（Undo の記録が増えた）のあとは、NDMF のプレビューを作り直す
-                    if (UndoRecords().undo.Count != countBefore) ScheduleNdmfPreviewReset();
+                    // シーンを書き換えた依頼（Undo の記録が増えた）のあとは、NDMF のプレビューを作り直す。
+                    // ★選択を変えただけの記録（メニュー一覧・窓の対象の切り替え）でも作り直していた（2026-11-15）
+                    var undoAfter = UndoRecords().undo;
+                    if (undoAfter.Count < countBefore || undoAfter.Skip(countBefore).Any(n => !IsSelectionRecord(n)))
+                        ScheduleNdmfPreviewReset();
                 }
             }
         }
@@ -7374,22 +7510,9 @@ Shader ""Hidden/UnibridgeSelection"" {
     /// backend側で従来のspawn方式に回している。
     /// </summary>
     /// <summary>
-    /// Play Mode を抜ける（D22）。
-    ///
-    /// **常駐に対する脱出ハッチ。** メニュー項目の中には Play Mode に入るものがあり
-    /// （エミュレータ系が典型）、入られると以降の編集は保存されない。Play Mode 中の
-    /// 変更は抜けた瞬間に破棄されるので、気づかずに操作を続けると
-    /// 「実行は全部成功しているのに何も残らない」という、最も分かりにくい壊れ方をする。
-    ///
-    /// これが無いと、抜ける手段は常駐ごと落とすことだけになる。
-    ///
-    /// 抜けるのは即座ではない（Unityは次のフレームで切り替える）ので、
-    /// **このメソッドは「要求を出した」までしか保証しない**。
-    /// 抜けたかどうかは /status の playMode を見て確かめる。
-    /// </summary>
-    /// <summary>
     /// Unity の上部の Play・Pause・Step と同じ（-playAction play / stop / pause / resume / step）。
-    /// 切り替えは次のフレームで起きるので「要求を出した」までしか保証しない（ExitPlayMode と同じ）。
+    /// 切り替えは次のフレームで起きるので「要求を出した」までしか保証しない。抜けたかは /status の playMode で確かめる。
+    /// メニューが Play に入ったときの脱出口もこれ（stop）。前は ExitPlayMode があったが、backend が呼ばなくなったので消した（2026-11-15）。
     /// Play 中の変更は抜けると消えるが、止めない（試す・Play 中にしかできない確かめのため）
     /// </summary>
     private static void PlayControl()
@@ -7423,21 +7546,6 @@ Shader ""Hidden/UnibridgeSelection"" {
                 return;
         }
         Debug.Log($"[UnibridgeTools] play-control {action}");
-        Done(0);
-    }
-
-    private static void ExitPlayMode()
-    {
-        if (!EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode)
-        {
-            Debug.Log("[UnibridgeTools] Play Mode ではありません");
-            Done(0);
-            return;
-        }
-
-        Debug.LogWarning("[UnibridgeTools] Play Mode を抜けるよう要求しました。"
-                         + "Play Mode 中に行った変更は破棄されます");
-        EditorApplication.isPlaying = false;
         Done(0);
     }
 
@@ -7478,7 +7586,6 @@ Shader ""Hidden/UnibridgeSelection"" {
 
         switch (key)
         {
-            case "ExitPlayMode":                 return ExitPlayMode;
             case "PlayControl":                  return PlayControl;
             case "CaptureScreenshot":            return CaptureScreenshot;
             case "RenderPreviewFrame":           return RenderPreviewFrame;

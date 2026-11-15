@@ -927,7 +927,7 @@ public static partial class UnibridgeTools
 
             if (result.playModeEntered)
                 Debug.LogWarning("[UnibridgeTools] このメニューはPlay Modeに入りました。"
-                                 + "以降の編集は保存されません。ExitPlayMode で抜けてください");
+                                 + "以降の編集は保存されません。Play を止めてください（PlayControl の stop）");
 
             if (result.addedSceneRoots.Length > 0)
                 Debug.LogWarning("[UnibridgeTools] シーンに "

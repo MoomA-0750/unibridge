@@ -61,6 +61,9 @@ public static partial class UnibridgeTools
         Scene temp = default;
         Scene previousActive = SceneManager.GetActiveScene();
         GameObject clone = null;
+        // ★控えた結果を返すときも、焼いたあとの片付け（NDMF の一時アセットを消す）を毎回していた。
+        //   焼いたときだけ片付ける（2026-11-15）
+        bool baked = false;
         try
         {
             TryLoadScene(out string _);
@@ -77,6 +80,7 @@ public static partial class UnibridgeTools
             }
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            baked = true;
             // 写しは一時的なシーンに作る（元のシーンに足すと、消しても未保存の印が残る）
             temp = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             SceneManager.SetActiveScene(temp);
@@ -109,7 +113,7 @@ public static partial class UnibridgeTools
             if (clone != null) UnityEngine.Object.DestroyImmediate(clone);
             if (previousActive.IsValid()) SceneManager.SetActiveScene(previousActive);
             if (temp.IsValid()) EditorSceneManager.CloseScene(temp, true);
-            CleanNdmfTemporaryAssets();
+            if (baked) CleanNdmfTemporaryAssets();
         }
         Done(0);
 #else

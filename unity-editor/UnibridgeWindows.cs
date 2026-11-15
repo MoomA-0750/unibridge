@@ -1011,12 +1011,7 @@ public static partial class UnibridgeTools
             string targetIds = GetArg("-targetIds");
             if (string.IsNullOrEmpty(assetPath) && !string.IsNullOrEmpty(targetIds))
             {
-                var list = new List<UnityEngine.Object>();
-                foreach (string one in targetIds.Split(','))
-                {
-                    if (!GlobalObjectId.TryParse(one.Trim(), out GlobalObjectId g)) continue;
-                    if (GlobalObjectId.GlobalObjectIdentifierToObjectSlow(g) is GameObject go) list.Add(go);
-                }
+                var list = new List<UnityEngine.Object>(GameObjectsOfIds(targetIds));
                 if (list.Count == 0) throw new Exception($"対象のGameObjectが見つかりません: {targetIds}");
                 many = list.ToArray();
                 target = many[many.Length - 1];
