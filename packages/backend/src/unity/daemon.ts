@@ -1,3 +1,4 @@
+import { perfRecord } from "../perf/trace.js";
 import { execFileSync, spawn } from "child_process";
 import { cacheServerArgs } from "./cache-server.js";
 import crypto from "crypto";
@@ -1583,13 +1584,17 @@ function createDaemon() {
     projectPath: string,
     onLog?: OnLog
   ): Promise<DaemonRunResponse> {
+    const tEnsure = performance.now();
     const state = await ensureDaemon(projectPath, onLog);
+    perfRecord("unity", "ensureDaemon", performance.now() - tEnsure);
+    const tRun = performance.now();
     const res = await requestDaemon<DaemonRunResponse>(
       state.port,
       "/run",
       { method: job.method, args: job.args },
       config.unityDaemon.requestTimeoutMs
     );
+    perfRecord("unity", job.method.replace(/^UnibridgeTools\./, ""), performance.now() - tRun);
     lastAnsweredAt = Date.now();
     if (!job.passive) scheduleIdleShutdown();
     return res;

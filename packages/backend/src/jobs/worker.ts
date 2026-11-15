@@ -1,3 +1,4 @@
+import { perfSpan } from "../perf/trace.js";
 import { sceneViewFlags } from "../unity/scene-view.js";
 import { ACCOUNT_CONFIG_KEY, accountForUrl, gitAccount, gitAuthEnv } from "../git/accounts.js";
 import { Worker, type Job } from "bullmq";
@@ -444,7 +445,7 @@ function startWorkerFor(projectKey: string) {
   const inScope = <T,>(fn: () => T): T => (projectKey ? runInProject(projectKey, fn) : fn());
   const worker = new Worker<AnyJobData>(
     queueNameFor(projectKey),
-    onceInThisProcess((job: Job<AnyJobData>) => inScope(() => processJob(job))),
+    onceInThisProcess((job: Job<AnyJobData>) => inScope(() => perfSpan("job", String(job.data?.name ?? job.name), projectKey || null, () => processJob(job)))),
     {
       connection: redis,
       concurrency: 1,

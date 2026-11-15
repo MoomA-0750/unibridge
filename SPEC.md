@@ -407,6 +407,9 @@
 
 ---
 
+- backend は、要求（`/api/*`）と Unity の仕事ごとに、ファイルの読み書き・子プロセス（git・PowerShell・Unity など）・常駐の Unity への呼び出し・Redis・外への HTTP の回数と時間を数えられる（`UNIBRIDGE_PERF=1` で起動するか、`POST /api/perf { "enabled": true, "reset": true }`。止めるのは `enabled: false`）。結果は `GET /api/perf?since=<ms>`（要求・仕事ごとの内訳と、どれにも入らない見張りなどの分）。止まっている間は数えない。（仮）
+
+
 ## 未決事項
 
 

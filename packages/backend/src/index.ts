@@ -1,3 +1,4 @@
+import { perfSpan, perfSnapshot, resetPerf, routeName, setPerfEnabled, perfEnabled } from "./perf/trace.js";
 import { serve } from "@hono/node-server";
 import { forgetAssetScan } from "./files/asset-scan.js";
 import { Hono } from "hono";
@@ -55,6 +56,13 @@ import { ensureToolData } from "./tools/tool-data.js";
 
 const app = new Hono();
 
+// 処理の回数と時間（perf/trace.ts。測っている間だけ）。プロジェクトの名乗りより外に置き、名乗りの確かめも数える
+app.use("/api/*", async (c, next) => {
+  if (!perfEnabled() || c.req.path.startsWith("/api/perf")) return next();
+  const project = c.req.header(PROJECT_HEADER) ?? c.req.query("project") ?? null;
+  await perfSpan("req", routeName(c.req.method, c.req.path), project, () => next(), () => c.res.status);
+});
+
 // ミドルウェア
 app.use("*", logger());
 // 書き換える要求（GET 以外）のあとは、シーンとプレハブの一覧を必ずたどり直させる
@@ -105,6 +113,15 @@ app.use("/api/*", async (c, next) => {
     return c.json(apiError("project_not_found"), 404);
   }
   return runInProject(id, () => next());
+});
+
+// 処理の回数と時間を見る・始める・止める・消す（perf/trace.ts）
+app.get("/api/perf", (c) => c.json(perfSnapshot(Number(c.req.query("since") ?? 0))));
+app.post("/api/perf", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { enabled?: boolean; reset?: boolean };
+  if (body.reset) resetPerf();
+  if (typeof body.enabled === "boolean") setPerfEnabled(body.enabled);
+  return c.json({ enabled: perfEnabled() });
 });
 
 // ヘルスチェック
