@@ -381,7 +381,8 @@ export function richText(text: string): React.ReactNode {
     if (tag === "i") italic = Math.max(0, italic + (close ? -1 : 1));
   }
   push(text.slice(at));
-  return out;
+  // ★部品の箱は flex なので、ばらばらに返すと太字の部分が別の塊として横に並んだ（「Any」が文の左に離れた）
+  return <span>{out}</span>;
 }
 
 /**
@@ -392,17 +393,26 @@ function FitWrapText({ children, ...rest }: React.HTMLAttributes<HTMLSpanElement
   const ref = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.fontSize = "";
-    let px = parseFloat(getComputedStyle(el).fontSize) || 12;
-    const start = px;
-    while (el.scrollHeight > el.clientHeight + 1 && px > 9) {
-      px -= 0.5;
-      el.style.fontSize = `${px}px`;
-    }
-    el.style.fontSize = "";
-    setSize(px < start ? px : null);
+    let alive = true;
+    const fit = () => {
+      const el = ref.current;
+      if (!alive || !el) return;
+      el.style.fontSize = "";
+      let px = parseFloat(getComputedStyle(el).fontSize) || 12;
+      const start = px;
+      while (el.scrollHeight > el.clientHeight + 1 && px > 9) {
+        px -= 0.5;
+        el.style.fontSize = `${px}px`;
+      }
+      el.style.fontSize = "";
+      setSize(px < start ? px : null);
+    };
+    fit();
+    // ★置いた瞬間は字体（Murecho）がまだ届いておらず、代わりの細い字で測って「収まる」となっていた
+    void document.fonts?.ready.then(fit);
+    return () => {
+      alive = false;
+    };
   }, [children, rest.style?.width, rest.style?.height]);
   return (
     <span ref={ref} {...rest} style={{ ...rest.style, ...(size !== null ? { fontSize: size } : null) }}>
