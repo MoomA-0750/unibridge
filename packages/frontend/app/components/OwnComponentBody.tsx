@@ -1,5 +1,6 @@
 "use client";
 
+import { richText } from "./NativeWindowView";
 import { useRef, useState } from "react";
 import type { EditorWindowElement, EditorWindowInputEvent } from "@unibridge/shared";
 import type { ComponentDetail, InspectorResponse, PropertyEntry } from "@/lib/types";
@@ -581,7 +582,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     if (help)
       return (
         <p key={key} className={styles.ownHelpBox}>
-          {help.text}
+          {richText(help.text)}
         </p>
       );
     // 並べ替えのリストの下の帯（＋・−）。Unity と同じく右に寄せる

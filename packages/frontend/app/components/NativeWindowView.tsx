@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   EditorWindowElement,
   EditorWindowInputAnchor,
@@ -348,6 +348,69 @@ function pictureStyle(e: EditorWindowElement, shot: EditorWindowShot): React.CSS
 }
 
 /** スクロールの外にはみ出した分を切る（見えている範囲は Unity が返す） */
+/**
+ * Unity の書式の印（<b>・<i>・<color=…>・<size=…>）。AAO の説明などが使う。太字・斜体は描き、色と大きさの印は外す
+ * （そのまま出すと「<b>Any</b>」と字で出た）。印の無い文字はそのまま返す
+ */
+const RICH_TAG = /<\/?(b|i|color|size)(=[^>]*)?>/gi;
+export function richText(text: string): React.ReactNode {
+  if (!/<\/?(b|i|color|size)(=[^>]*)?>/i.test(text)) return text;
+  const out: React.ReactNode[] = [];
+  let bold = 0;
+  let italic = 0;
+  let at = 0;
+  let n = 0;
+  const push = (t: string) => {
+    if (!t) return;
+    out.push(
+      bold || italic ? (
+        <span key={n++} style={{ fontWeight: bold ? 600 : undefined, fontStyle: italic ? "italic" : undefined }}>
+          {t}
+        </span>
+      ) : (
+        t
+      ),
+    );
+  };
+  for (const m of text.matchAll(RICH_TAG)) {
+    push(text.slice(at, m.index));
+    at = m.index! + m[0].length;
+    const close = m[0][1] === "/";
+    const tag = m[1].toLowerCase();
+    if (tag === "b") bold = Math.max(0, bold + (close ? -1 : 1));
+    if (tag === "i") italic = Math.max(0, italic + (close ? -1 : 1));
+  }
+  push(text.slice(at));
+  return out;
+}
+
+/**
+ * 折り返す文（Unity の HelpBox の中など）。字の幅が Unity と違い、Unity の枠の高さに収まらず最後の行が切れたので、
+ * 収まらないときだけ字を少しずつ小さくする（9px まで）
+ */
+function FitWrapText({ children, ...rest }: React.HTMLAttributes<HTMLSpanElement>) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.fontSize = "";
+    let px = parseFloat(getComputedStyle(el).fontSize) || 12;
+    const start = px;
+    while (el.scrollHeight > el.clientHeight + 1 && px > 9) {
+      px -= 0.5;
+      el.style.fontSize = `${px}px`;
+    }
+    el.style.fontSize = "";
+    setSize(px < start ? px : null);
+  }, [children, rest.style?.width, rest.style?.height]);
+  return (
+    <span ref={ref} {...rest} style={{ ...rest.style, ...(size !== null ? { fontSize: size } : null) }}>
+      {children}
+    </span>
+  );
+}
+
 function clipStyle(e: EditorWindowElement): React.CSSProperties {
   const top = Math.max(0, e.cy - e.y);
   const left = Math.max(0, e.cx - e.x);
@@ -839,9 +902,11 @@ export function NativeWindowView({
                   onClick={() => canPress && onPress(click(e), anchorOf(e))}
                 />
               );
-            default:
+            default: {
+              // 折り返す文は、Unity の枠に収まるよう字を縮める
+              const Label = e.wordWrap ? FitWrapText : "span";
               return (
-                <span
+                <Label
                   key={key}
                   title={tip}
                   className={`${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}`}
@@ -853,9 +918,10 @@ export function NativeWindowView({
                   }}
                   onClick={() => canPress && onPress(click(e), anchorOf(e))}
                 >
-                  {e.text}
-                </span>
+                  {richText(e.text)}
+                </Label>
               );
+            }
           }
         });
 
