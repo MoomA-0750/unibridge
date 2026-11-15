@@ -79,18 +79,25 @@ assistantRouter.post(
   },
 );
 
-// 止める（割り込み）。今の返答だけを止め、待っている発言があれば続けて取り込まれる
-assistantRouter.post("/cancel", (c) => c.json({ cancelled: cancelAssistant() }));
+// 止める（割り込み）。今の返答だけを止め、待っている発言があれば続けて取り込まれる。
+// { sessionId } を付けると、その会話の返答を止める（ほかのプロジェクトのタブから始めた返答でも）。
+// 付けなければ、このタブのプロジェクトの返答
+assistantRouter.post("/cancel", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { sessionId?: unknown } | null;
+  const sessionId = typeof body?.sessionId === "string" && body.sessionId ? body.sessionId : undefined;
+  return c.json({ cancelled: cancelAssistant(sessionId) });
+});
 
 // --- 許可（MCP の approve が聞きに来て、画面が答える） --------------------------
 
 // MCP から: 許可を聞きたい。画面に出して id を返す
 assistantRouter.post(
   "/permission",
-  zValidator("json", z.object({ tool_name: z.string(), input: z.unknown() })),
+  // session: MCP が名乗る会話（どの返答の許可かを決める）
+  zValidator("json", z.object({ tool_name: z.string(), input: z.unknown(), session: z.string().optional() })),
   (c) => {
-    const { tool_name, input } = c.req.valid("json");
-    return c.json({ id: requestPermission(tool_name, input) });
+    const { tool_name, input, session } = c.req.valid("json");
+    return c.json({ id: requestPermission(tool_name, input, session) });
   },
 );
 
@@ -110,16 +117,31 @@ function imagesDir(): string {
   return path.join(config.configDir, "assistant", "images");
 }
 
-/** 控えておく枚数。古いものから消す（会話を読み返すときに出ればよいので、多くは要らない） */
+/** 控えておく枚数（絵だけを数える）。古いものから消す（会話を読み返すときに出ればよいので、多くは要らない） */
 const MAX_IMAGES = 2000;
+/** 片付けの間隔。★以前は1枚控えるたびに 2000 を超えるファイルを全部 stat していた（2026-11-15） */
+const PRUNE_EVERY_SAVES = 50;
+const PRUNE_EVERY_MS = 60_000;
+let savesSincePrune = PRUNE_EVERY_SAVES;
+let lastPruneAt = 0;
 
 function pruneImages(): void {
+  savesSincePrune++;
+  if (savesSincePrune < PRUNE_EVERY_SAVES && Date.now() - lastPruneAt < PRUNE_EVERY_MS) return;
+  savesSincePrune = 0;
+  lastPruneAt = Date.now();
   try {
-    const files = fs
+    // id は控えた時刻（36進）から始まるので、名前の順がそのまま古い順（stat しない）。
+    // 撮り方の控え（<id>.json）は数えず、絵と一緒に消す
+    const images = fs
       .readdirSync(imagesDir())
-      .map((n) => ({ n, t: fs.statSync(path.join(imagesDir(), n)).mtimeMs }))
-      .sort((a, b) => b.t - a.t);
-    for (const f of files.slice(MAX_IMAGES)) fs.rmSync(path.join(imagesDir(), f.n), { force: true });
+      .filter((n) => /\.(jpg|png)$/.test(n))
+      .sort()
+      .reverse();
+    for (const n of images.slice(MAX_IMAGES)) {
+      fs.rmSync(path.join(imagesDir(), n), { force: true });
+      fs.rmSync(shotPath(n.replace(/\.(jpg|png)$/, "")), { force: true });
+    }
   } catch {
     // 消せなくても困らない
   }

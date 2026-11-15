@@ -48,7 +48,7 @@ import { Icon } from "./Icon";
 //   （返答中は短い間隔で、それ以外は時々。ほかの画面・端末から始めた返答も見える）
 // ---------------------------------------------------------------------------
 
-/** シーンを変える道具。使われたら Hierarchy と履歴を取り直す */
+/** シーン・プロジェクトを変える道具。使われたら Hierarchy と履歴を取り直す */
 const CHANGING = new Set([
   "import_download",
   "copy_from_project",
@@ -61,14 +61,33 @@ const CHANGING = new Set([
   "save_scene",
   // 値（ふだんの顔・表情）を変えた。抜けていて、Claude が変えても Hierarchy と履歴を取り直していなかった
   "set_values",
+  // ★これらも抜けていた（2026-11-15）
+  "add_component",
+  "edit_gameobjects",
+  "edit_animator",
+  "duplicate_material",
+  "install_packages",
+  "remove_package",
+  "update_all_packages",
+  "switch_build_target",
 ]);
+
+/** 最後の利用者の発言の位置（無ければ 0） */
+function lastUserIndex(messages: Message[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return i;
+  return 0;
+}
 
 /** 道具を探す・自分用のメモなど、利用者に見せる意味が無い内部の呼び出し */
 const HIDDEN_TOOLS = new Set(["ToolSearch", "TodoWrite"]);
 
-/** 操作履歴に載る書き換えの道具（使った返答には「この返答の変更を戻す」を出す） */
+/**
+ * 操作履歴に載る書き換えの道具（使った返答には「この返答の変更を戻す」を出す）。
+ * ★backend の assistant/claude.ts の REVERSIBLE_EDIT_TOOLS と同じ並びにすること（2026-11-15、食い違っていた）。
+ *   run_menu_item（menu-run）と duplicate_material（asset-op）は履歴に載らないので入れない
+ */
 const EDIT_TOOLS = new Set(
-  ["set_property", "set_values", "add_prefab", "delete_gameobject", "remove_component", "save_scene", "run_menu_item", "add_component", "edit_gameobjects", "edit_animator"].map(
+  ["set_property", "set_values", "add_prefab", "delete_gameobject", "remove_component", "save_scene", "add_component", "edit_gameobjects", "edit_animator"].map(
     (n) => `mcp__unibridge__${n}`,
   ),
 );
@@ -328,6 +347,8 @@ export function AssistantPanel() {
   const t = useT();
   const { bumpHistory } = useHistory();
   const [sessions, setSessions] = useState<AssistantSessionSummary[] | null>(null);
+  /** このタブのプロジェクトで返答中の会話（ほかのプロジェクトの返答は、このタブの発言を止めない） */
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [session, setSession] = useState<AssistantSession | null>(null);
   // 送る前の文は、ページを更新しても残す
@@ -380,6 +401,7 @@ export function AssistantPanel() {
     try {
       const res = await fetchAssistantSessions();
       setSessions(res.sessions);
+      setBusyId(res.running);
       return res.sessions;
     } catch (e) {
       setError(e);
@@ -415,8 +437,11 @@ export function AssistantPanel() {
 
   // --- 選んだ会話を読みに行く（返答中は短い間隔で） -----------------------------------
   const wasRunning = useRef(false);
+  /** 返答が始まったときの発言の数（終わったら、そこから後の返答の道具を全部見る） */
+  const runFrom = useRef<number | null>(null);
   useEffect(() => {
     if (!currentId) return;
+    runFrom.current = null;
     let alive = true;
     let timer: number | undefined;
     let etag: string | undefined;
@@ -439,11 +464,14 @@ export function AssistantPanel() {
         etag = s.etag;
         isRunning = s.running;
         setSession(s);
+        if (s.running && runFrom.current === null) runFrom.current = lastUserIndex(s.messages);
         // 返答が終わった: Claude が Unity を変えたなら、ほかのパネルの中身はもう古い
         if (wasRunning.current && !s.running) {
-          const last = s.messages[s.messages.length - 1];
-          const changed = (last?.tools ?? []).some(
-            (x) => CHANGING.has(x.name.replace(/^mcp__unibridge__/, "")) || /^(Bash|Edit|Write)$/.test(x.name),
+          // ★最後の返答だけを見ていて、返答中に送った発言で返答が分かれると、前の返答の変更を見落とした（2026-11-15）
+          const from = runFrom.current ?? lastUserIndex(s.messages);
+          runFrom.current = null;
+          const changed = s.messages.slice(Math.max(0, from)).some((m) =>
+            (m.tools ?? []).some((x) => CHANGING.has(x.name.replace(/^mcp__unibridge__/, "")) || /^(Bash|Edit|Write)$/.test(x.name)),
           );
           if (changed) {
             notifyUnityContentChanged();
@@ -512,7 +540,9 @@ export function AssistantPanel() {
     }
   };
 
-  const otherRunning = sessions?.find((x) => x.running && x.id !== currentId);
+  // ★一覧の running は、どのプロジェクトの返答でも立つ。別のプロジェクトのタブの返答で、このタブから
+  //   送れなくなっていた（2026-11-15）。このタブのプロジェクトで返答中のもの（busyId）だけを見る
+  const otherRunning = busyId && busyId !== currentId ? sessions?.find((x) => x.id === busyId) : undefined;
 
   const send = async (override?: string) => {
     const text = (override ?? draft).trim();
@@ -536,6 +566,7 @@ export function AssistantPanel() {
       toBottom();
       // すぐ読み直す（返答中の印を出す）
       const s = (await fetchAssistantSession(id)) as AssistantSession;
+      if (s.running && !wasRunning.current) runFrom.current = lastUserIndex(s.messages);
       wasRunning.current = s.running;
       setSession(s);
       void loadSessions();

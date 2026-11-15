@@ -20,6 +20,13 @@ import readline from "node:readline";
 const BASE = process.env.UNIBRIDGE_URL || "http://localhost:3001";
 /** 名乗るプロジェクト（unibridge の Claude パネルが、会話を始めた画面のプロジェクトを渡す） */
 const PROJECT = process.env.UNIBRIDGE_PROJECT || "";
+/**
+ * ★Claude パネルの、プロジェクトを開いていない会話。Unity の道具は断る（名乗らずに呼ぶと backend は
+ * 最後に選ばれたプロジェクトとして受け、本人の見ていないプロジェクトを触れた。2026-11-15）
+ */
+const NO_PROJECT = process.env.UNIBRIDGE_NO_PROJECT === "1" && !PROJECT;
+/** この MCP を起こした Claude パネルの会話（許可を聞くときに名乗る） */
+const SESSION = process.env.UNIBRIDGE_SESSION || "";
 const projectHeaders = {
   ...(PROJECT ? { "X-Unibridge-Project": PROJECT } : {}),
   // Claude パネルの中の道具だと名乗る（頼んだ仕事に返答の印が付き、返答ぶんをまとめて戻せる）
@@ -59,13 +66,10 @@ async function keepImage(base64, mimeType = "image/jpeg", shot = null) {
  */
 async function checkMobileBuild(scenePath, targetId) {
   const { id } = await api("POST", "/api/upload/bench", { scenePath, targetId, buildTargets: ["Android"] });
-  const deadline = Date.now() + 30 * 60_000;
-  for (;;) {
-    const job = await api("GET", `/api/jobs/${id}`);
-    if (job.state === "failed") return { ok: false, error: job.failedReason || "the check build failed", issues: [] };
-    if (job.state === "completed") break;
-    if (Date.now() > deadline) return { ok: false, error: "timed out waiting for the check build", issues: [] };
-    await new Promise((r) => setTimeout(r, 3000));
+  try {
+    await waitJob(id, { deadlineMs: 30 * 60_000, maxWaitMs: 3000, what: "the check build" });
+  } catch (e) {
+    return { ok: false, error: e?.message ?? String(e), issues: [] };
   }
   const r = await api("GET", "/api/upload/result/execute?buildTarget=Android").catch(() => null);
   if (!r) return { ok: false, error: "Unity did not write the check result (see unity_log upload/execute-Android.log)", issues: [] };
@@ -79,8 +83,14 @@ async function checkMobileBuild(scenePath, targetId) {
  */
 async function followUploadRequest(id) {
   const CONFIRM_WAIT_MS = 3 * 60_000;
+  /** 確認のカードを出す画面が1つも開いていない（pending のまま誰も出していない）とみなすまで */
+  const UNSHOWN_WAIT_MS = 2 * 60_000;
+  /** 続けて読めなかったら諦める回数（backend を作り直すと依頼は消えている） */
+  const MAX_READ_FAILURES = 5;
   const deadline = Date.now() + 45 * 60_000;
   let confirmingSince = 0;
+  let unshownSince = 0;
+  let readFailures = 0;
   /** 下調べ中・アップロード中なのに、アップロードの仕事が動いていない時間の始まり */
   let idleSince = 0;
   const STALL_MS = 3 * 60_000;
@@ -101,6 +111,22 @@ async function followUploadRequest(id) {
         };
       }
     } else confirmingSince = 0;
+    // ★確認のカードを出す画面（このプロジェクトの unibridge のページ）が1つも開いていないと、pending のまま
+    //   shownAt が付かず、45 分黙って待っていた（2026-11-15）
+    if (r.status === "pending" && !r.shownAt) {
+      unshownSince ||= Date.now();
+      if (Date.now() - unshownSince > UNSHOWN_WAIT_MS) {
+        return {
+          status: "waiting_for_user",
+          requestId: id,
+          shownOn: "nowhere yet (no unibridge page of this project is open)",
+          message:
+            "The upload confirmation could not be shown because no unibridge page of this project is open. Nothing was uploaded. " +
+            "Tell the user to open this project in unibridge (the Claude panel shows the confirmation card) and end your reply. " +
+            "If they ask you to continue, call upload_status with this requestId.",
+        };
+      }
+    } else unshownSince = 0;
     // ★下調べ中・アップロード中なのに、アップロードの仕事が何も動いていない（積まれてもいない）なら止まっている。
     //   受け持った画面の不具合で「下調べ中」のまま 1 時間止まり、Claude は黙って待ち続けた（2026-11-14）
     if (r.status === "preparing" || r.status === "executing") {
@@ -129,8 +155,20 @@ async function followUploadRequest(id) {
         message: "The upload is still running. The user can follow it in the Upload panel, or call upload_status later.",
       };
     }
-    await new Promise((res) => setTimeout(res, 2000));
-    r = await api("GET", `/api/upload/requests/${encodeURIComponent(id)}`).catch(() => r);
+    await sleep(2000);
+    // ★読めなかったときに前の様子のまま見守り続けていた。backend を作り直すと依頼は消え（404）、
+    //   古い様子のまま 45 分待っていた（2026-11-15）
+    try {
+      r = await api("GET", `/api/upload/requests/${encodeURIComponent(id)}`);
+      readFailures = 0;
+    } catch (e) {
+      if (e?.status === 404) {
+        throw new Error(`the upload request ${id} no longer exists (unibridge restarted?). Check the Upload panel or list_history before starting another upload.`);
+      }
+      if (++readFailures >= MAX_READ_FAILURES) {
+        throw new Error(`could not read the upload request ${MAX_READ_FAILURES} times in a row: ${e?.message ?? e}. Check the Upload panel before starting another upload.`);
+      }
+    }
   }
   const label = { Win64: "pc", Android: "quest", iOS: "ios" };
   return {
@@ -180,46 +218,68 @@ function xBrief(p) {
   };
 }
 
-async function api(method, path, body) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** backend を呼び、本文を文字のまま返す（失敗はエラーにする。エラーの status に HTTP の状態） */
+async function requestText(headers, method, path, body, label = `${method} ${path}`) {
   const res = await fetch(BASE + path, {
     method,
-    headers: { ...projectHeaders, ...(body ? { "Content-Type": "application/json" } : {}) },
+    headers: { ...headers, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
-  let data;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = text;
-  }
   if (!res.ok) {
-    const msg = data && typeof data === "object" ? data.error || data.code || text : text;
-    throw new Error(`${method} ${path} -> ${res.status}: ${msg}`);
+    let msg = text.slice(0, 500);
+    try {
+      const data = text ? JSON.parse(text) : null;
+      if (data && typeof data === "object") msg = data.error || data.code || msg;
+    } catch {
+      // 文字のまま
+    }
+    const err = new Error(`${label} -> ${res.status}: ${msg}`);
+    err.status = res.status;
+    throw err;
   }
-  return data;
+  return text;
+}
+
+/** backend を呼び、JSON を返す */
+async function request(headers, method, path, body, label) {
+  const text = await requestText(headers, method, path, body, label);
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return text;
+  }
+}
+
+async function api(method, path, body) {
+  return request(projectHeaders, method, path, body);
 }
 
 /** 別のプロジェクトを名乗って読む（list_projects・browse_project・read_project_file） */
 async function apiAs(project, method, path, body) {
-  const res = await fetch(BASE + path, {
-    method,
-    headers: { "X-Unibridge-Project": project, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let data;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = text;
-  }
-  if (!res.ok) throw new Error(`${method} ${path} (${project}) -> ${res.status}: ${data && typeof data === "object" ? data.error || data.code || text : text}`);
-  return data;
+  return request({ "X-Unibridge-Project": project }, method, path, body, `${method} ${path} (${project})`);
 }
 
-/** 読むだけの仕事（これ以外の仕事を積んだら、控えた Hierarchy を捨てる） */
-const READ_JOBS = new Set(["hierarchy-dump", "inspector-dump", "menu-items", "component-types"]);
+/**
+ * 仕事が終わるまで待つ（失敗・時間切れはエラー）。★待ち方が4か所に別々に書かれていた（2026-11-15）。
+ * Unity の仕事はたいてい 0.2 秒で終わるので、はじめは細かく見て、長い仕事ほど間を空ける
+ */
+async function waitJob(id, { deadlineMs = 15 * 60_000, maxWaitMs = 1000, what = "the Unity job" } = {}) {
+  const deadline = Date.now() + deadlineMs;
+  for (let wait = 50; ; wait = Math.min(maxWaitMs, Math.round(wait * 1.5))) {
+    const job = await api("GET", `/api/jobs/${id}`);
+    if (job.state === "completed") return job;
+    if (job.state === "failed") throw new Error(job.failedReason || `${what} failed`);
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(wait);
+  }
+}
+
+/** 読むだけの仕事（これ以外の仕事を積んだら、控えた Hierarchy を捨てる）。★list-scenes が抜けていて、
+ *  ビルド対象の切り替えを待つ間に控えを捨て、撮るたびに 1.5 秒待っていた（2026-11-15） */
+const READ_JOBS = new Set(["hierarchy-dump", "inspector-dump", "menu-items", "component-types", "list-scenes"]);
 
 /**
  * 最後にシーンを書き換えた時刻。★書き換えのあと Unity が NDMF（Modular Avatar など）のプレビューを
@@ -231,7 +291,7 @@ const NDMF_SETTLE_MS = 1500;
 
 async function settleAfterWrite() {
   const wait = lastSceneWriteAt + NDMF_SETTLE_MS - Date.now();
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  if (wait > 0) await sleep(wait);
 }
 
 /** values-edit の仕事のログから、Unity が書いたあとに読み直した値を取る */
@@ -254,16 +314,7 @@ async function runJob(data) {
   if (!READ_JOBS.has(data.name)) treeCache = null;
   if (!READ_JOBS.has(data.name) && data.name !== "screenshot") lastSceneWriteAt = Date.now();
   const { id } = await api("POST", "/api/jobs", data);
-  const deadline = Date.now() + 15 * 60_000;
-  // ★Unity の仕事はたいてい 0.2 秒で終わるのに、1 秒おきに見ていたので1つの仕事に 1 秒かかっていた。
-  //   はじめは細かく見て、長い仕事（Unity の起動・取り込み）ほど間を空ける
-  for (let wait = 50; ; wait = Math.min(1000, Math.round(wait * 1.5))) {
-    const job = await api("GET", `/api/jobs/${id}`);
-    if (job.state === "completed") return job;
-    if (job.state === "failed") throw new Error(job.failedReason || "job failed");
-    if (Date.now() > deadline) throw new Error("timed out waiting for Unity");
-    await new Promise((r) => setTimeout(r, wait));
-  }
+  return waitJob(id);
 }
 
 /**
@@ -271,13 +322,7 @@ async function runJob(data) {
  * ほかの操作が走っている間は backend が断る（api と同じくエラーにする）
  */
 async function runOperation(method, path, body) {
-  const res = await fetch(BASE + path, {
-    method,
-    headers: { ...projectHeaders, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text.slice(0, 500)}`);
+  const text = await requestText(projectHeaders, method, path, body);
   const logs = [];
   let done = null;
   for (const block of text.split(/\r?\n\r?\n/)) {
@@ -297,14 +342,37 @@ async function runOperation(method, path, body) {
   return { ...rest, log: logs.slice(-15) };
 }
 
+/**
+ * scenePath を省いたときのシーン（unibridge に出ているシーン）。backend は「画面に出ているシーン」を
+ * 持たないので、最後に読んだ Hierarchy（画面も読みに来る）のシーンを使う。
+ * ★Claude が別のシーンを scenePath で読むと Hierarchy の控えがそのシーンになり、以後 scenePath を
+ *   省いた道具がそのシーンを触っていた（2026-11-15）。自分で別のシーンを読んだときは、その前の既定を使う
+ */
+let defaultScene = null;
+/** この MCP が scenePath を名指しして読んだ、既定でないシーン（Hierarchy の控えがこれなら既定にしない） */
+let foreignDumpScene = null;
+
 async function currentScenePath(scenePath) {
   if (scenePath) return scenePath;
   const h = await api("GET", "/api/hierarchy").catch(() => null);
+  if (h?.scenePath && h.scenePath !== foreignDumpScene) {
+    defaultScene = h.scenePath;
+    return h.scenePath;
+  }
+  if (defaultScene) return defaultScene;
   if (h?.scenePath) return h.scenePath;
   const scenes = await api("GET", "/api/scenes");
   const first = scenes?.scenes?.[0]?.assetPath;
   if (!first) throw new Error("no scene in this project");
   return first;
+}
+
+/** シーンと、道筋で指した GameObject（省けば id は無し） */
+async function sceneTarget(scenePath, goPath) {
+  const sp = await currentScenePath(scenePath);
+  if (!goPath) return { sp, id: undefined };
+  const r = await resolve(goPath, sp);
+  return { sp: r.scenePath, id: r.node.id, ambiguous: r.ambiguous };
 }
 
 /**
@@ -316,11 +384,15 @@ const TREE_CACHE_MS = 20_000;
 
 /** シーンを読み直し、木を返す */
 async function loadTree(scenePath, { fresh = false } = {}) {
+  // 名指しのシーンを読む前に、既定のシーンを覚えておく（読んだあとは Hierarchy の控えが名指しのシーンになる）
+  if (scenePath && !defaultScene) await currentScenePath().catch(() => null);
   const sp = await currentScenePath(scenePath);
   if (!fresh && treeCache && treeCache.scenePath === sp && Date.now() - treeCache.at < TREE_CACHE_MS) {
     return { scenePath: sp, roots: treeCache.roots };
   }
   await runJob({ name: "hierarchy-dump", scenePath: sp });
+  if (sp === defaultScene) foreignDumpScene = null;
+  else if (scenePath) foreignDumpScene = sp;
   const h = await api("GET", "/api/hierarchy");
   treeCache = { scenePath: sp, roots: h.roots ?? [], at: Date.now() };
   return { scenePath: sp, roots: treeCache.roots };
@@ -392,7 +464,7 @@ const tools = [
       required: ["tool_name"],
     },
     run: async ({ tool_name, input }) => {
-      const { id } = await api("POST", "/api/assistant/permission", { tool_name, input: input ?? {} });
+      const { id } = await api("POST", "/api/assistant/permission", { tool_name, input: input ?? {}, ...(SESSION ? { session: SESSION } : {}) });
       for (;;) {
         const r = await api("GET", `/api/assistant/permission/${encodeURIComponent(id)}`);
         if (r.decided) {
@@ -400,7 +472,7 @@ const tools = [
             ? { behavior: "allow", updatedInput: input ?? {} }
             : { behavior: "deny", message: "The user declined this in unibridge." };
         }
-        await new Promise((res) => setTimeout(res, 700));
+        await sleep(700);
       }
     },
   },
@@ -481,18 +553,33 @@ const tools = [
       out.push(`GameObject: ${insp.name}`);
       (insp.components ?? []).forEach((c, i) => {
         out.push(`\n[${i}] ${c.type}${c.removable ? "" : " (cannot be removed)"}`);
-        let shownInArray = 0;
+        // 1つの上の段のプロパティの下に出す行は 30 まで。★超えた分を黙って落としていたので、
+        //   Claude は行が無いと思い込んだ（2026-11-15）。落とした数を書く
+        const MAX_NESTED = 30;
+        let nested = 0;
+        let hidden = 0;
+        let hiddenIndent = "    ";
+        const flushHidden = () => {
+          if (hidden) out.push(`${hiddenIndent}… ${hidden} more rows not shown under this property (set_property still takes their propertyPath)`);
+          hidden = 0;
+        };
         for (const p of c.properties ?? []) {
           if ((p.depth ?? 0) > 0) {
-            if (++shownInArray > 30) continue;
+            if (++nested > MAX_NESTED) {
+              hidden++;
+              hiddenIndent = "  ".repeat((p.depth ?? 0) + 1);
+              continue;
+            }
           } else {
-            shownInArray = 0;
+            flushHidden();
+            nested = 0;
           }
           const indent = "  ".repeat((p.depth ?? 0) + 1);
           const edit = p.editable ? ` | edit: ${p.editValue ?? ""}${p.options?.length ? ` options: ${p.options.join(" / ")}` : ""}` : "";
           const arr = p.isArray ? ` (array, ${p.arraySize} items${p.arraySize > 30 ? ", first 30 shown" : ""})` : "";
           out.push(`${indent}${p.name} = ${p.value}  {path: ${p.path}, type: ${p.type}}${arr}${edit}`);
         }
+        flushHidden();
       });
       return out.join("\n");
     },
@@ -666,13 +753,8 @@ const tools = [
       required: ["prefabPath"],
     },
     run: async ({ prefabPath, parentPath, scenePath }) => {
-      let parentId = "";
-      let sp = await currentScenePath(scenePath);
-      if (parentPath) {
-        const r = await resolve(parentPath, sp);
-        parentId = r.node.id;
-        sp = r.scenePath;
-      }
+      const { sp, id } = await sceneTarget(scenePath, parentPath);
+      const parentId = id ?? "";
       const name = prefabPath.split("/").pop()?.replace(/\.prefab$/, "") ?? prefabPath;
       await runJob({
         name: "structural-edit",
@@ -778,7 +860,7 @@ const tools = [
         unpack: `${(paths ?? [])[0]} のプレハブを展開する`,
         unpack_completely: `${(paths ?? [])[0]} のプレハブを完全に展開する`,
       };
-      await runJob({
+      const job = await runJob({
         name: "structural-edit",
         op: "gameobject-op",
         action: map[action],
@@ -790,8 +872,12 @@ const tools = [
         scenePath: sp,
         label: `${LABEL_PREFIX}${labels[action]}`,
       });
+      // ★結果の置き場は1つ。間に画面の構造の変更が走ると、その結果を読んでしまう（2026-11-15）。
+      //   この仕事のものか確かめる（jobId が書かれていればそれで、無ければ op で）
       const res = await api("GET", "/api/structural-edit/result").catch(() => null);
-      if (res && res.ok === false) throw new Error(res.error || res.reason || `${action} failed`);
+      const mine = res && (res.jobId ? String(res.jobId) === String(job.id) : res.op === "gameobject-op");
+      if (!mine) return { done: action, saved: true, note: "Result details unavailable. Call get_hierarchy to check the new paths." };
+      if (res.ok === false) throw new Error(res.error || res.reason || `${action} failed`);
       return { done: action, saved: true, note: "Call get_hierarchy to see the new paths." };
     },
   },
@@ -977,7 +1063,7 @@ const tools = [
         await runJob({ name: "list-scenes" }).catch(() => null);
         now = (await api("GET", "/api/unity/status").catch(() => null))?.activeBuildTarget ?? null;
         if (now && want.includes(now)) break;
-        await new Promise((res) => setTimeout(res, 5000));
+        await sleep(5000);
       }
       return {
         platform,
@@ -1065,13 +1151,7 @@ const tools = [
       },
     },
     run: async ({ path, scenePath, filter }) => {
-      let targetId;
-      let sp = await currentScenePath(scenePath);
-      if (path) {
-        const r = await resolve(path, sp);
-        targetId = r.node.id;
-        sp = r.scenePath;
-      }
+      const { sp, id: targetId } = await sceneTarget(scenePath, path);
       await runJob({ name: "menu-items", targetId, scenePath: sp });
       const cat = await api("GET", "/api/menus/items");
       const q = (filter || "").toLowerCase();
@@ -1092,13 +1172,7 @@ const tools = [
       required: ["menuPath"],
     },
     run: async ({ menuPath, path, scenePath }) => {
-      let targetId;
-      let sp = await currentScenePath(scenePath);
-      if (path) {
-        const r = await resolve(path, sp);
-        targetId = r.node.id;
-        sp = r.scenePath;
-      }
+      const { sp, id: targetId } = await sceneTarget(scenePath, path);
       await runJob({ name: "menu-items", targetId, scenePath: sp });
       const cat = await api("GET", "/api/menus/items");
       const entry = (cat.items ?? []).find((e) => e.path === menuPath);
@@ -1174,9 +1248,7 @@ const tools = [
       const map = { pc: "Win64", quest: "Android", ios: "iOS" };
       const buildTargets = [...new Set((platforms?.length ? platforms : ["pc"]).map((p) => map[p]).filter(Boolean))];
       if (buildTargets.length === 0) throw new Error('platforms must be some of "pc", "quest", "ios"');
-      const sp = await currentScenePath(scenePath);
-      let targetId;
-      if (path) targetId = (await resolve(path, sp)).node.id;
+      const { sp, id: targetId } = await sceneTarget(scenePath, path);
       const info = {};
       if (name) info.name = name;
       if (description) info.description = description;
@@ -1235,9 +1307,7 @@ const tools = [
       },
     },
     run: async ({ scenePath, path }) => {
-      const sp = await currentScenePath(scenePath);
-      let targetId;
-      if (path) targetId = (await resolve(path, sp)).node.id;
+      const { sp, id: targetId } = await sceneTarget(scenePath, path);
       return checkMobileBuild(sp, targetId);
     },
   },
@@ -1292,9 +1362,9 @@ const tools = [
         const { node, ambiguous } = await resolve(focus, sp);
         focused = { id: node.id, ambiguous };
       }
-      const frame = async (params) => {
+      const frame = async (params, sz = size) => {
         await settleAfterWrite();
-        const q = new URLSearchParams({ ...size, quality: "85", scenePath: sp, ...params });
+        const q = new URLSearchParams({ ...sz, quality: "85", scenePath: sp, ...params });
         const res = await fetch(`${BASE}/api/preview/frame?${q}`, { headers: projectHeaders });
         if (!res.ok) throw new Error(`scene_screenshot -> ${res.status}: ${(await res.text()).slice(0, 500)}`);
         return {
@@ -1315,10 +1385,18 @@ const tools = [
         used = pose;
         shot = await frame(poseParams(pose));
       } else {
-        shot = await frame({ ...(focused ? { focusId: focused.id } : {}), ...(framing ? { framing } : {}) });
+        // ★角度・寄りを頼まれたときは、自動で合わせた視点を知るためだけに1枚目を描く（backend は視点からの
+        //   相対の角度を受け取らない）。1枚目は同じ縦横比の小さい絵で済ませる（2026-11-15）
+        const turned = yaw !== undefined || pitch !== undefined || zoom !== undefined;
+        const w = Number(size.width);
+        const h = Number(size.height);
+        const k = Math.min(1, Math.max(160 / w, 64 / h));
+        const probe = turned ? { width: String(Math.round(w * k)), height: String(Math.round(h * k)) } : size;
+        shot = await frame({ ...(focused ? { focusId: focused.id } : {}), ...(framing ? { framing } : {}) }, probe);
         focusResult = shot.focus;
         used = shot.pose ? JSON.parse(shot.pose) : null;
-        if (used && (yaw !== undefined || pitch !== undefined || zoom !== undefined)) {
+        if (turned && !used) shot = await frame({ ...(focused ? { focusId: focused.id } : {}), ...(framing ? { framing } : {}) });
+        if (used && turned) {
           used = {
             ...used,
             yaw: yaw ?? used.yaw,
@@ -1371,8 +1449,7 @@ const tools = [
       },
     },
     run: async ({ scenePath, avatar, fresh = false }) => {
-      const sp = await currentScenePath(scenePath);
-      const avatarId = avatar ? (await resolve(avatar, sp)).node.id : undefined;
+      const { sp, id: avatarId } = await sceneTarget(scenePath, avatar);
       return api("POST", "/api/preview/audit", { scenePath: sp, avatarId, fresh });
     },
   },
@@ -1400,8 +1477,7 @@ const tools = [
       },
     },
     run: async ({ scenePath, avatar, poses, images = false, bodyPath, clothPaths }) => {
-      const sp = await currentScenePath(scenePath);
-      const avatarId = avatar ? (await resolve(avatar, sp)).node.id : undefined;
+      const { sp, id: avatarId } = await sceneTarget(scenePath, avatar);
       await settleAfterWrite();
       const r = await api("POST", "/api/preview/clipping", { scenePath: sp, avatarId, poses, images, bodyPath, clothPaths, width: 448, height: 448 });
       const summary = {
@@ -1461,9 +1537,7 @@ const tools = [
       required: ["clips"],
     },
     run: async ({ scenePath, clips, avatar, framing, yaw, pitch, zoom, time, times, sheet, size = 384 }) => {
-      const sp = await currentScenePath(scenePath);
-      let avatarId;
-      if (avatar) avatarId = (await resolve(avatar, sp)).node.id;
+      const { sp, id: avatarId } = await sceneTarget(scenePath, avatar);
       const px = Math.round(Math.min(1024, Math.max(128, size)));
       const pictures = clips.length * Math.max(1, times?.length ?? 1);
       const asSheet = sheet ?? pictures >= 3;
@@ -1615,8 +1689,7 @@ const tools = [
     run: async ({ target, clip, material, values, scenePath, avatar, nonZeroOnly }) => {
       if (target === "material") clip = material;
       const bindings = values.map((v) => ({ path: v.path ?? "", type: v.type, property: v.property }));
-      const sp = target === "scene" ? await currentScenePath(scenePath) : undefined;
-      const avatarId = avatar && target === "scene" ? (await resolve(avatar, sp)).node.id : undefined;
+      const { sp, id: avatarId } = target === "scene" ? await sceneTarget(scenePath, avatar) : {};
       const r = await api("POST", "/api/preview/values", { kind: target, clipPath: clip, bindings, scenePath: sp, avatarId });
       // Unity は道筋と名前も返す（blendShape.* は広がって数が変わる）。古い Unity 側なら並びで合わせる
       let items = r.items.map((it, i) => (it.property ? it : { ...bindings[i], ...it }));
@@ -1646,7 +1719,9 @@ const tools = [
       const folder = path.slice(0, path.lastIndexOf("/"));
       const job = await runJob({ name: "asset-op", op: "copy", path, dest: folder, label: `${LABEL_PREFIX}${path.split("/").pop()} を複製` });
       let made = job?.result?.path ?? null;
-      if (made && name) {
+      // ★作れなかったのに { created: null } を成功として返していた（2026-11-15）
+      if (!made) throw new Error(`Unity did not report the duplicated material for ${path}; check the Project folder before trying again`);
+      if (name) {
         const r = await runJob({ name: "asset-op", op: "rename", path: made, newName: name.endsWith(".mat") ? name : `${name}.mat` });
         made = r?.result?.path ?? made;
       }
@@ -1686,13 +1761,20 @@ const tools = [
         if (!material || !/^Assets\/.+\.mat$/.test(material)) throw new Error("material (Assets/....mat) is required for target material");
         clip = material;
       }
-      const vals = values.map((v) => ({
-        path: v.path ?? "", ...(v.type ? { type: v.type } : {}), property: v.property,
-        value: Number(v.value ?? 0), ...(v.remove ? { remove: true } : {}),
-      }));
+      // ★value を書き忘れた行を 0 として書いていた（2026-11-15）。消す行のほかは数を必ず受け取る
+      const vals = values.map((v, i) => {
+        const n = typeof v.value === "string" && v.value.trim() === "" ? NaN : Number(v.value);
+        if (!v.remove && (v.value === undefined || v.value === null || !Number.isFinite(n))) {
+          throw new Error(`values[${i}] (${v.path ?? ""} ${v.property}) needs a number value (or remove: true); nothing was changed`);
+        }
+        return {
+          path: v.path ?? "", ...(v.type ? { type: v.type } : {}), property: v.property,
+          value: v.remove ? 0 : n, ...(v.remove ? { remove: true } : {}),
+        };
+      });
       // シーンの値は操作履歴がシーンを控えるので、シーンを渡す
       const scenePath = target === "scene" ? await currentScenePath(wantedScene).catch(() => undefined) : undefined;
-      const avatarId = avatar && target === "scene" ? (await resolve(avatar, scenePath)).node.id : undefined;
+      const avatarId = avatar && target === "scene" ? (await sceneTarget(scenePath, avatar)).id : undefined;
       const job = await runJob({
         name: "values-edit", kind: target, clipPath: clip, scenePath, avatarId, values: vals,
         label: LABEL_PREFIX + (label ?? (target === "scene" ? "シーンの値" : `${clip.split("/").pop()} の値`)),
@@ -1705,7 +1787,7 @@ const tools = [
         const v = vals[i];
         const o = { path: v.path, property: v.property, now: it.value };
         if (it.error) o.error = it.error;
-        else if (Math.abs((it.value ?? 0) - v.value) > 1e-3) o.warning = `asked ${v.value} but it is ${it.value} after writing`;
+        else if (!v.remove && Math.abs((it.value ?? 0) - v.value) > 1e-3) o.warning = `asked ${v.value} but it is ${it.value} after writing`;
         if (it.controlledBy) o.controlledBy = it.controlledBy;
         return o;
       });
@@ -1993,7 +2075,7 @@ const tools = [
       const startedBy = Date.now() + 60_000;
       const deadline = Date.now() + 30 * 60_000;
       for (;;) {
-        await new Promise((r) => setTimeout(r, 2000));
+        await sleep(2000);
         const st = await api("GET", "/api/browser/state");
         const mine = (st.downloads ?? []).filter((d) => !before.has(key(d)));
         if (mine.length && mine.every((d) => d.state !== "inProgress")) {
@@ -2135,13 +2217,10 @@ const tools = [
       const jobs = res.jobs ?? [{ id: res.id, name: path }];
       const done = [];
       for (const j of jobs) {
-        const deadline = Date.now() + 30 * 60_000;
-        for (;;) {
-          const job = await api("GET", `/api/jobs/${j.id}`);
-          if (job.state === "completed") break;
-          if (job.state === "failed") throw new Error(`${j.name}: ${job.failedReason || "import failed"}`);
-          if (Date.now() > deadline) throw new Error(`${j.name}: timed out`);
-          await new Promise((r) => setTimeout(r, 2000));
+        try {
+          await waitJob(j.id, { deadlineMs: 30 * 60_000, maxWaitMs: 2000, what: "the import" });
+        } catch (e) {
+          throw new Error(`${j.name}: ${e?.message ?? e}`);
         }
         done.push(j.name);
       }
@@ -2177,6 +2256,7 @@ const tools = [
     description: "Read a text file (prefab/material/anim YAML, .cs, json, Packages/vpm-manifest.json) of another project, or the current one if project is omitted. Long files are cut at maxChars (default 20000).",
     inputSchema: { type: "object", properties: { project: { type: "string" }, path: { type: "string" }, maxChars: { type: "number" } }, required: ["path"] },
     run: async ({ project, path, maxChars = 20000 }) => {
+      if (!project && NO_PROJECT) throw new Error("No project is open in unibridge; pass project (from list_projects).");
       const res = project ? await apiAs(project, "GET", `/api/files/content?path=${encodeURIComponent(path)}`) : await api("GET", `/api/files/content?path=${encodeURIComponent(path)}`);
       const content = String(res.content ?? "");
       return { path: res.path, length: content.length, truncated: content.length > maxChars, content: content.slice(0, maxChars) };
@@ -2214,14 +2294,7 @@ const tools = [
           : undefined,
       };
       if (!res.queued) return { ...shown, imported: false };
-      const deadline = Date.now() + 30 * 60_000;
-      for (;;) {
-        const job = await api("GET", `/api/jobs/${res.jobId}`);
-        if (job.state === "completed") break;
-        if (job.state === "failed") throw new Error(job.failedReason || "import failed");
-        if (Date.now() > deadline) throw new Error("timed out waiting for the import");
-        await new Promise((r) => setTimeout(r, 2000));
-      }
+      await waitJob(res.jobId, { deadlineMs: 30 * 60_000, maxWaitMs: 2000, what: "the import" });
       return { ...shown, imported: true };
     },
   },
@@ -2248,6 +2321,16 @@ function send(msg) {
 
 const listed = process.env.UNIBRIDGE_PERMISSION_UI === "1" ? tools : tools.filter((t) => !t.chatOnly);
 
+/** プロジェクトを開いていなくても使える道具（ブラウザ・BOOTH・X・落としたもの・別のプロジェクトを読む） */
+const PROJECTLESS_TOOLS = new Set([
+  "approve",
+  "browser_open", "browser_read", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_back", "browser_screenshot",
+  "booth_search", "booth_item", "booth_library", "booth_download",
+  "x_search", "x_post",
+  "list_downloads", "extract_download",
+  "list_projects", "browse_project", "read_project_file",
+]);
+
 async function handle(msg) {
   const { id, method, params } = msg;
   if (method === "initialize") {
@@ -2273,6 +2356,16 @@ async function handle(msg) {
     const tool = listed.find((t) => t.name === params?.name);
     if (!tool) {
       return send({ jsonrpc: "2.0", id, error: { code: -32602, message: `unknown tool ${params?.name}` } });
+    }
+    if (NO_PROJECT && !PROJECTLESS_TOOLS.has(tool.name)) {
+      return send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: "No Unity project is open in unibridge for this conversation, so this tool is unavailable. Ask the user to open a project in unibridge first." }],
+          isError: true,
+        },
+      });
     }
     try {
       const out = await tool.run(params?.arguments ?? {});

@@ -174,6 +174,15 @@ type Running = {
   turnActive: boolean;
   /** 返答が済んで残っていたプロセスを、次の発言のために止めた（控えはもう次のプロセスのもの） */
   superseded: boolean;
+  /** 許可を聞く・答えを控えに残す（この返答の分だけ） */
+  emit: (e: AssistantEvent) => void;
+  /**
+   * 片付け（返答中の印・書き途中の控えを消して、控えを書き切る）。プロセスが終わったときと、
+   * 止めた側（supersede）の両方から呼ぶ。二度目は何もしない
+   */
+  release: () => void;
+  /** 標準入力を閉じる（プロセスが終わり、backlog があれば次のプロセスで送る） */
+  closeInput: () => void;
 };
 type OpenProject = { id: string; name: string; path: string } | null;
 /**
@@ -182,26 +191,26 @@ type OpenProject = { id: string; name: string; path: string } | null;
  * 今の要求のプロジェクト（projects/scope.ts）の返答を `currentRun()` で引く
  */
 const runs = new Map<string, Running>();
-const permissionEmitters = new Map<string, (e: AssistantEvent) => void>();
-const runKey = (): string => activeProjectId() ?? "";
+/** プロジェクトを開いていない会話の返答の持ち場（どのプロジェクトの id とも重ならない） */
+const NO_PROJECT_KEY = "";
+const runKey = (): string => activeProjectId() ?? NO_PROJECT_KEY;
+/**
+ * 返答の持ち場。★プロジェクトの無い会話は、決まった持ち場に置く。以前は要求の名乗り（名乗らなければ
+ * 最後に選ばれたプロジェクト）で決めていて、プロジェクトの無い会話がほかのプロジェクトの持ち場を
+ * 塞ぐことがあった（2026-11-15）
+ */
+const keyFor = (openProject: OpenProject): string => openProject?.id ?? NO_PROJECT_KEY;
 function currentRun(): Running | null {
   return runs.get(runKey()) ?? null;
-}
-function setCurrentRun(r: Running | null): void {
-  if (r) runs.set(runKey(), r);
-  else runs.delete(runKey());
 }
 /** 会話の id から返答を探す（どのプロジェクトの返答でも） */
 function runFor(sessionId: string): Running | null {
   for (const r of runs.values()) if (r.sessionId === sessionId) return r;
   return null;
 }
-function currentEmitter(): ((e: AssistantEvent) => void) | null {
-  return permissionEmitters.get(runKey()) ?? null;
-}
-function setCurrentEmitter(fn: ((e: AssistantEvent) => void) | null): void {
-  if (fn) permissionEmitters.set(runKey(), fn);
-  else permissionEmitters.delete(runKey());
+/** 返答の持ち場を空ける（その返答がまだ持ち場にいれば） */
+function dropRun(r: Running): void {
+  for (const [k, v] of runs) if (v === r) runs.delete(k);
 }
 
 /**
@@ -209,23 +218,17 @@ function setCurrentEmitter(fn: ((e: AssistantEvent) => void) | null): void {
  * Windows で孫のプロセスが出力の口を掴んでいる間はプロセスが残るが、それは返答中とは見なさない
  */
 function isBusy(r: Running | null): r is Running {
-  return !!r && (r.turnActive || r.inFlight.length > 0);
+  // backlog: 入力を閉じたあとに来た発言（プロセスが終わったら次のプロセスで送る）。送るまでは返答中
+  return !!r && (r.turnActive || r.inFlight.length > 0 || r.backlog.length > 0);
 }
 
 /** 返答が済んで残っているだけのプロセスを止め、控えを書き切る（次の発言・別の会話のため） */
 function supersede(r: Running): void {
   r.superseded = true;
   r.inputOpen = false;
-  // どのプロジェクトの返答でも、その返答の持ち場を空ける（別のプロジェクトのタブから消すこともある）
-  for (const [k, v] of runs) {
-    if (v === r) {
-      runs.delete(k);
-      permissionEmitters.delete(k);
-    }
-  }
-  denyAllPermissions();
-  const live = liveSessions.get(r.sessionId);
-  if (live) saveSession(live);
+  // ★片付けは close の側と同じものを使う。以前は持ち場を空けて控えを書くだけで、返答中の印（inProgress）が
+  //   残り、backend を作り直したときに終わった会話の「続き」を頼んでいた（2026-11-15）
+  r.release();
   try {
     r.child.kill("SIGTERM");
   } catch {
@@ -235,25 +238,35 @@ function supersede(r: Running): void {
 
 // --- 許可を聞く（MCP の approve → 画面 → 押された答え） --------------------------
 
-type PendingPermission = AssistantPermission & { input: unknown; allow?: boolean };
+/** ★どの返答の許可か。以前は全体で1つの一覧で、止めると別のプロジェクトの許可まで断り、
+ *   どの会話にもほかの会話の許可が出ていた（2026-11-15） */
+type PendingPermission = AssistantPermission & { input: unknown; allow?: boolean; run: Running | null };
 const permissions = new Map<string, PendingPermission>();
 let permissionSeq = 0;
 
-/** MCP の approve から呼ばれる。画面に出し、id を返す（答えは pollPermission で見る） */
-export function requestPermission(toolName: string, input: unknown): string {
+/**
+ * MCP の approve から呼ばれる。画面に出し、id を返す（答えは pollPermission で見る）。
+ * sessionId は MCP が名乗る会話（無ければ、この要求のプロジェクトの返答）
+ */
+export function requestPermission(toolName: string, input: unknown, sessionId?: string): string {
   const id = `perm-${Date.now()}-${++permissionSeq}`;
+  const run = sessionId ? runFor(sessionId) : currentRun();
   const p: PendingPermission = {
     id,
     toolName,
     input,
     summary: summarize(toolName, (input ?? {}) as Record<string, unknown>),
+    run,
   };
   permissions.set(id, p);
-  const emitPermission = currentEmitter();
-  if (!currentRun() || !emitPermission) {
+  if (!run || run.superseded) {
     p.allow = false; // 返答中でなければ誰も押せない
+  } else if (editsAllowed(run.mode) && REVERSIBLE_EDIT_TOOLS.includes(toolName)) {
+    // ★返答の途中で「手動」から Auto・「編集を許可」に変えた。起動したときの --allowedTools には無いので
+    //   ここに来る。今のモードで決める（2026-11-15）
+    p.allow = true;
   } else {
-    emitPermission({ type: "permission", permission: { id, summary: p.summary, toolName } });
+    run.emit({ type: "permission", permission: { id, summary: p.summary, toolName } });
   }
   return id;
 }
@@ -270,13 +283,14 @@ export function decidePermission(id: string, allow: boolean): boolean {
   const p = permissions.get(id);
   if (!p || p.allow !== undefined) return false;
   p.allow = allow;
-  currentEmitter()?.({ type: "permission_decided", id, allow });
+  // 控えは、許可を聞いた返答に残す（押した画面のプロジェクトの返答ではなく）
+  p.run?.emit({ type: "permission_decided", id, allow });
   return true;
 }
 
-/** 返答が終わった・止めたときに、待っている許可を全部断る */
-function denyAllPermissions(): void {
-  for (const p of permissions.values()) if (p.allow === undefined) p.allow = false;
+/** 返答が終わった・止めたときに、その返答の待っている許可を断る（ほかの返答のものは残す） */
+function denyPermissionsOf(r: Running): void {
+  for (const p of permissions.values()) if (p.run === r && p.allow === undefined) p.allow = false;
 }
 
 // --- 会話（セッション）の控え ------------------------------------------------------
@@ -416,7 +430,6 @@ export function deleteSession(id: string): boolean {
   if (running) {
     if (isBusy(running)) return false;
     supersede(running);
-    liveSessions.delete(id);
   }
   try {
     fs.rmSync(sessionPath(id));
@@ -431,9 +444,12 @@ export function sessionView(id: string) {
   // 返答中は書き途中の控え（ファイルへは少し遅れて書く）
   const s = liveSessions.get(id) ?? loadSession(id);
   if (!s) return null;
-  const isRunning = isBusy(runFor(id));
+  const run = runFor(id);
+  const isRunning = isBusy(run);
   const waiting = isRunning
-    ? [...permissions.values()].filter((p) => p.allow === undefined).map(({ id: pid, summary, toolName }) => ({ id: pid, summary, toolName }))
+    ? [...permissions.values()]
+        .filter((p) => p.run === run && p.allow === undefined)
+        .map(({ id: pid, summary, toolName }) => ({ id: pid, summary, toolName }))
     : [];
   return {
     ...s,
@@ -490,17 +506,17 @@ export function isAssistantRunning(): boolean {
 
 /**
  * 止める（Claude Code の Esc と同じ）。今の返答だけを止め、待っている発言があれば続けて取り込まれる。
- * 割り込みが効かない（入力を閉じたあと・数秒で終わらない）ときはプロセスごと止める
+ * 割り込みが効かない（入力を閉じたあと・数秒で終わらない）ときはプロセスごと止める。
+ * sessionId を渡すと、その会話の返答を止める（ほかのプロジェクトのタブから始めた返答でも）
  */
-export function cancelAssistant(): boolean {
-  const key = runKey();
-  const r = currentRun();
+export function cancelAssistant(sessionId?: string): boolean {
+  const r = sessionId ? runFor(sessionId) : currentRun();
   if (!r) return false;
   if (!isBusy(r)) {
     supersede(r);
     return true;
   }
-  denyAllPermissions();
+  denyPermissionsOf(r);
   if (!r.inputOpen) {
     r.killed = true;
     r.child.kill("SIGTERM");
@@ -509,7 +525,7 @@ export function cancelAssistant(): boolean {
   r.interrupting = true;
   r.write({ type: "control_request", request_id: `int-${Date.now()}`, request: { subtype: "interrupt" } });
   setTimeout(() => {
-    if (runs.get(key) === r && r.interrupting) {
+    if (!r.superseded && r.interrupting) {
       r.killed = true;
       r.child.kill("SIGTERM");
     }
@@ -517,12 +533,18 @@ export function cancelAssistant(): boolean {
   return true;
 }
 
-/** 操作履歴に載り、History パネルから戻せるシーンの書き換え */
-const REVERSIBLE_EDIT_TOOLS = [
-  "mcp__unibridge__set_property", "mcp__unibridge__set_values", "mcp__unibridge__add_prefab",
-  "mcp__unibridge__delete_gameobject", "mcp__unibridge__remove_component", "mcp__unibridge__save_scene",
-  "mcp__unibridge__add_component", "mcp__unibridge__edit_gameobjects", "mcp__unibridge__edit_animator",
-];
+/**
+ * 操作履歴に載り、History パネルから戻せるシーンの書き換え（history/store.ts の isRecorded に載る仕事を積む道具）。
+ * ★画面の AssistantPanel.tsx の EDIT_TOOLS と同じ並びにすること（2026-11-15、食い違っていた）。
+ *   duplicate_material（asset-op）と run_menu_item（menu-run）は履歴に載らないので入れない
+ */
+const REVERSIBLE_EDIT_TOOLS: readonly string[] = [
+  "set_property", "set_values", "add_prefab", "delete_gameobject", "remove_component", "save_scene",
+  "add_component", "edit_gameobjects", "edit_animator",
+].map((n) => `mcp__unibridge__${n}`);
+
+/** 戻せる書き換えを聞かずに通すモード */
+const editsAllowed = (mode: AssistantMode): boolean => mode === "auto" || mode === "acceptEdits";
 
 /** 道具の呼び出しを、画面に出す短い文にする */
 function summarize(name: string, input: Record<string, unknown>): string {
@@ -561,7 +583,7 @@ function childEnv(): NodeJS.ProcessEnv {
  * openProject は、いま unibridge で開いているプロジェクト（Unity の道具と取り込みはこれに対して動く）
  */
 export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject): void {
-  let running = currentRun();
+  let running = runs.get(keyFor(openProject)) ?? null;
   if (running && !isBusy(running)) {
     supersede(running);
     running = null;
@@ -635,13 +657,24 @@ function queueMessage(r: Running, message: string, mode: AssistantMode): void {
   (live.queued ??= []).push({ text: message, at: now });
   live.updatedAt = now;
   saveSession(live);
-  if (!r.inputOpen) {
-    r.backlog.push(message);
-    return;
-  }
+  // ★「Auto・編集を許可」と「手動・Plan」をまたいで変えたら、戻せる書き換えを聞かずに通す道具
+  //   （起動したときの --allowedTools）が変わる。今のプロセスには流さず、返答の区切りで新しいプロセスを
+  //   今のモードで起こしてそこで送る。以前は set_permission_mode だけを送り、Auto から「手動」に変えても
+  //   書き換えが聞かれずに通っていた（2026-11-15）
+  const restart = editsAllowed(mode) !== editsAllowed(r.mode);
   if (mode !== r.mode) {
+    const before = r.mode;
     r.mode = mode;
-    r.write({ type: "control_request", request_id: `mode-${Date.now()}`, request: { subtype: "set_permission_mode", mode } });
+    if (!restart && r.inputOpen) {
+      r.write({ type: "control_request", request_id: `mode-${Date.now()}`, request: { subtype: "set_permission_mode", mode } });
+    }
+    if (restart) reportLog("system", `[Assistant] モードを ${before} から ${mode} に変えたので、今の返答の区切りで起動し直します`, "info");
+  }
+  if (!r.inputOpen || restart || r.backlog.length) {
+    r.backlog.push(message);
+    // 待っている発言が取り込まれ済みで返答も終わっていれば、すぐ入力を閉じて起動し直す
+    if (r.inputOpen && !r.turnActive && !r.inFlight.length) r.closeInput();
+    return;
   }
   r.inFlight.push({ text: message, recorded: false });
   r.write({ type: "user", message: { role: "user", content: userContent(message) } });
@@ -688,8 +721,8 @@ export function currentAssistantReplyId(): string | null {
 const liveSessions = new Map<string, AssistantSession>();
 
 function startRun(session: AssistantSession, message: string, mode: AssistantMode, openProject: OpenProject): void {
-  // この返答のプロジェクト（終わったときに、どのプロジェクトの返答を消すか）
-  const key = runKey();
+  // この返答の持ち場（プロジェクトごと。プロジェクトの無い会話は決まった持ち場）
+  const key = keyFor(openProject);
   const now = new Date().toISOString();
   if (!session.title) session.title = message.replace(IMAGE_MARK, "").replace(/\s+/g, " ").trim().slice(0, 40) || "（画像）";
   session.messages.push({ role: "user", text: message, at: now });
@@ -721,7 +754,11 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
         env: {
           UNIBRIDGE_URL: `http://localhost:${config.port}`,
           UNIBRIDGE_PERMISSION_UI: "1",
-          ...(openProject ? { UNIBRIDGE_PROJECT: openProject.id } : {}),
+          // 許可を聞くときに、どの会話の返答かを名乗る
+          UNIBRIDGE_SESSION: session.id,
+          // ★プロジェクトの無い会話では Unity の道具を断らせる。名乗らないと backend は最後に選ばれた
+          //   プロジェクトとして受け、「Unity の道具は使えません」と言っておきながら別のプロジェクトを触れた（2026-11-15）
+          ...(openProject ? { UNIBRIDGE_PROJECT: openProject.id } : { UNIBRIDGE_NO_PROJECT: "1" }),
         },
       },
     },
@@ -771,13 +808,14 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     //   呼ぶたびに Claude Code が別に安全の判定を走らせ、会話が長いと1回 5〜6 秒かかっていた（2026-11-13、
     //   tofu の salt-avatar の会話で、Unity では 0.2 秒の値の書き換えが 1 回 7.5 秒。判定を外すと 3ms）。
     //   「手動」では従来どおり画面で聞く
-    ...(mode === "auto" || mode === "acceptEdits" ? REVERSIBLE_EDIT_TOOLS : []),
+    ...(editsAllowed(mode) ? REVERSIBLE_EDIT_TOOLS : []),
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];
   if (session.sessionId) args.push("--resume", session.sessionId);
 
   const bin = process.env.CLAUDE_BIN || "claude";
   const child = spawn(bin, args, { cwd, env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+  let released = false;
   const r: Running = {
     sessionId: session.id,
     child,
@@ -793,29 +831,40 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     write: (obj) => {
       if (r.inputOpen && child.stdin?.writable) child.stdin.write(`${JSON.stringify(obj)}\n`);
     },
+    emit: (e) => {
+      // 控えにも残す（開き直したときに、何を許した・断ったかが分かるように）
+      if (e.type === "permission") reply.tools!.push({ id: e.permission.id, name: "permission", summary: e.permission.summary });
+      if (e.type === "permission_decided") {
+        const call = reply.tools!.find((x) => x.id === e.id);
+        if (call) call.ok = e.allow;
+      }
+      touch();
+    },
+    release: () => {
+      if (released) return;
+      released = true;
+      dropRun(r);
+      denyPermissionsOf(r);
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = null;
+      delete session.inProgress;
+      if (liveSessions.get(session.id) === session) liveSessions.delete(session.id);
+      saveSession(session);
+    },
+    closeInput: () => {
+      if (!r.inputOpen) return;
+      r.inputOpen = false;
+      child.stdin?.end();
+    },
   };
-  setCurrentRun(r);
-  const emitPermission = (e: AssistantEvent) => {
-    // 控えにも残す（開き直したときに、何を許した・断ったかが分かるように）
-    if (e.type === "permission") reply.tools!.push({ id: e.permission.id, name: "permission", summary: e.permission.summary });
-    if (e.type === "permission_decided") {
-      const call = reply.tools!.find((x) => x.id === e.id);
-      if (call) call.ok = e.allow;
-    }
-    touch();
-  };
-  setCurrentEmitter(emitPermission);
+  runs.set(key, r);
   child.stdin?.on("error", () => {
     r.inputOpen = false;
   });
   // 発言は JSON の中に入れて渡す（引数だと「-」で始まる文が引数として読まれる）
   r.write({ type: "user", message: { role: "user", content: userContent(message) } });
 
-  const closeInput = () => {
-    if (!r.inputOpen) return;
-    r.inputOpen = false;
-    child.stdin?.end();
-  };
+  const closeInput = r.closeInput;
 
   let stderr = "";
   child.stderr?.on("data", (d: Buffer) => {
@@ -984,12 +1033,6 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     r.inputOpen = false;
     r.turnActive = false;
     r.superseded = true; // 二度片付けない（close と exit の両方が来る）
-    denyAllPermissions();
-    if (runs.get(key) === r) {
-      runs.delete(key);
-      permissionEmitters.delete(key);
-    }
-    liveSessions.delete(session.id);
 
     // 結果が来ないまま終わった返答
     if (turnOpen) {
@@ -1001,22 +1044,14 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     }
     // 取り込まれないまま残った発言（入力を閉じたあとに来た・プロセスが先に終わった）は、次のプロセスで送る
     const leftover = [...r.inFlight.filter((x) => !x.recorded).map((x) => x.text), ...r.backlog];
-    if (saveTimer) clearTimeout(saveTimer);
-    delete session.inProgress;
-    if (leftover.length && !r.killed) {
-      delete session.queued;
-      session.updatedAt = new Date().toISOString();
-      saveSession(session);
-      startRun(session, leftover.join("\n\n"), r.mode, r.openProject);
-      return;
-    }
     // ★止めたときは、待っていた発言を送らない（入れ直してもらう）
-    if (leftover.length) {
+    if (leftover.length && r.killed) {
       session.messages.push({ role: "user", text: leftover.join("\n\n"), at: new Date().toISOString() });
       session.messages.push({ role: "assistant", text: "", error: "cancelled", at: new Date().toISOString() });
     }
     delete session.queued;
     session.updatedAt = new Date().toISOString();
-    saveSession(session);
+    r.release();
+    if (leftover.length && !r.killed) startRun(session, leftover.join("\n\n"), r.mode, r.openProject);
   })();
 }
