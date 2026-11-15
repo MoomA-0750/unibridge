@@ -802,6 +802,15 @@ public static partial class UnibridgeTools
                 size = Vector2.Max(size, w.minSize);
                 virtualSizes[w.GetInstanceID()] = size;
                 HostVirtualWindow(w);
+                // ★Inspector は、選んだときに窓の外にあったコンポーネントの中身を描かないまま持ち続ける。
+                //   低い窓で選んでから伸ばしても、Pipeline Manager・VQT の中身が畳まれたまま（見出しだけ）で、
+                //   中身の高さも伸びなかった。伸ばしたときは中身を作り直させる
+                if (size.y > now.y + 1 && w.GetType().FullName == "UnityEditor.InspectorWindow")
+                {
+                    (w.GetType().GetProperty("tracker", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                        ?.GetValue(w) as ActiveEditorTracker)?.ForceRebuild();
+                    HostVirtualWindow(w);
+                }
             }
             else
             {

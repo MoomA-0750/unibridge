@@ -113,6 +113,7 @@
 - 右の Inspector は、Hierarchy や Project で選んだ物に合わせて中身が変わる。南京錠で今の対象に固定できる。（仮）
 - Hierarchy（か Scene）で2つ以上選んでいるときは、Unity と同じくまとめて直す表示にする。全体を Unity の描画で出し（自前の見出し・欄は使わない）、物ごとに違う値は「—」、名前の横に数を出す。共通のコンポーネントだけが並び、値を変えると選んでいる物すべてに入る（Unity の Undo の1回で戻る）。（仮）
   - 確かめ方: plum-avatar で Costume_Shoes と Costume_Socks を選ぶと、名前が「—（2）」、Mesh が「—」になる。Update When Offscreen を入れて保存すると、シーンの差分に2つ分の m_UpdateWhenOffscreen が出る（2026-11-04）
+- Inspector は、タブの高さにかかわらず、選んだ物のどのコンポーネントの中身も出す（タブより下にあるもの、たとえば VQT の注意書きや Pipeline Manager の中身も畳まずに出す）。確かめ方: 高さ 900 のブラウザで tofu の salt-avatar の Salt を選び、VQT Avatar Converter Settings の中身（「When the build target is Mobile」の注意書き）が出ること。（仮）
 - 何も選んでいないときは、Unity と同じく中身は空で、上に「Hierarchy で選ぶとここに出る」と案内を出す（「まだ何も描かれていない」とは出さない。Unity の空の窓の地は出さない）。1つの窓だけのタブ（Inspector など）では、Unity の窓の地をパネルと同じ色にする（自前で描いた部分と Unity の描いた部分で地の色が変わらない）。上の「取り直す」「Unity の表示のまま」「プレビュー」は押せなくする（南京錠は押せる）。（仮）
 - 選び直しても上の部分は消えない。Unity から中身が届くまでは、Hierarchy が持っている名前・有効・Transform を書けない状態で出し（タグ・レイヤーは空）、届いたら差し替える。（仮）
 - 上の部分（有効・名前・タグ・レイヤー・Static・Prefab の行・Transform）は指で触りやすい自前の欄で出し（Transform の欄に入りきらない数は、指を置くと全部出る）、書いたらその場で保存する。コンポーネントは Unity の描画をそのまま出し、ツール独自のボタン（ツールの起動など）も押せる。「Unity の表示のまま」で全体を Unity の描画に戻せる。（仮）
