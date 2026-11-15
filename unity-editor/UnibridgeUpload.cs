@@ -2405,8 +2405,15 @@ public static class UnibridgeUpload
                 if (!string.IsNullOrEmpty(sc.path)) untitledOnly = false;
                 else if (sc.IsValid() && sc.isLoaded && sc.GetRootGameObjects().Any(g => g.name != "Main Camera" && g.name != "Directional Light")) untitledOnly = false;
             }
-            Debug.Log($"{Tag} resident prepare: active='{scene.path}' valid={scene.IsValid()} dirty={scene.isDirty} scenes={SceneManager.sceneCount} untitledOnly={untitledOnly}");
-            if (!string.IsNullOrEmpty(scenePath) && untitledOnly)
+            var loaded = Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).ToList();
+            Debug.Log($"{Tag} resident prepare: active='{scene.path}' scenes=[{string.Join(", ", loaded.Select(x => $"'{x.path}'{(x.isLoaded ? "" : "(unloaded)")}{(x.isDirty ? "*" : "")}"))}] untitledOnly={untitledOnly}");
+            // 下調べするシーンが（アクティブでなくても）読み込まれていれば、それを使う
+            Scene already = loaded.FirstOrDefault(x => x.isLoaded && !string.IsNullOrEmpty(scenePath) && x.path == scenePath);
+            if (already.IsValid())
+            {
+                scene = already;
+            }
+            else if (!string.IsNullOrEmpty(scenePath) && untitledOnly)
             {
                 try { scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single); }
                 catch (Exception e) { Debug.LogWarning($"{Tag} 下調べのシーンを開けませんでした: {e.Message}"); }
