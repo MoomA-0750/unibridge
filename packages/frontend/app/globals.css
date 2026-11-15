@@ -702,3 +702,12 @@ code {
 .dv-tabs-container > .dv-tab.dv-active-tab {
   flex-shrink: 1;
 }
+
+/* 狭い帯では、dockview のタブの左右の余白（8px）と中の .panelTab の余白が二重にかかり、幅 200px の帯で
+   余白だけで 48px を取って、選んでいるタブの名前に 15px しか残らなかった。外側の余白を外す */
+@container (max-width: 320px) {
+  .dv-tabs-container > .dv-tab {
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
