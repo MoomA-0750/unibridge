@@ -116,17 +116,37 @@ export type ScriptState =
   /** 配布元が見つからないので判断できない */
   | "no-source";
 
+/**
+ * 突き合わせた結果の控え（置いた先の大きさ・更新時刻と配布元の中身が同じなら、読み直さない）。
+ * ★一覧（GET /api/projects）のたびに、プロジェクトの数 × 25 本（約 1MB）を同期で読んでいた
+ *   （2026-11-15、/api/perf で測ったら 1 回の一覧で 550 回の readFileSync）
+ */
+const stateMemo = new Map<string, { size: number; mtimeMs: number; source: Buffer; state: ScriptState }>();
+
 export function scriptState(projectPath: string, name: EditorScriptName): ScriptState {
   const source = readSource(name);
   if (!source) return "no-source";
 
+  const dest = destPath(projectPath, name);
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(dest);
+  } catch {
+    stateMemo.delete(dest);
+    return "missing";
+  }
+  const memo = stateMemo.get(dest);
+  if (memo && memo.size === st.size && memo.mtimeMs === st.mtimeMs && memo.source === source) return memo.state;
+
   let placed: Buffer;
   try {
-    placed = fs.readFileSync(destPath(projectPath, name));
+    placed = fs.readFileSync(dest);
   } catch {
     return "missing";
   }
-  return placed.equals(source) ? "up-to-date" : "stale";
+  const state: ScriptState = placed.equals(source) ? "up-to-date" : "stale";
+  stateMemo.set(dest, { size: st.size, mtimeMs: st.mtimeMs, source, state });
+  return state;
 }
 
 /**

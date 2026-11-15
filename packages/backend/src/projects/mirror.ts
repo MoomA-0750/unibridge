@@ -84,15 +84,26 @@ async function mirrorDir(src: string, dst: string, skip: string[], onLog?: OnLog
 //   半端になるので、その間だけ元のプロジェクトを書き換える仕事を待たせる
 // ---------------------------------------------------------------------------
 
-const syncing = new Map<string, Promise<void>>();
+/** 揃えている最中の写し（元のプロジェクトごと。送り先ごとの写しを並べて揃えることがあるので複数持つ） */
+const syncing = new Map<string, Set<Promise<void>>>();
+
+/**
+ * 揃える前に、元のプロジェクトで走っている書き換えの仕事が終わるのを待つ（jobs/worker.ts が入れる）。
+ * ★揃え始めた後に始まる書き換えは mirrorSyncSettled で待たせていたが、もう走っている書き換え
+ *   （取り込みは最長 30 分）は待たず、取り込みかけの Assets を写して上げかねなかった（2026-11-15 のレビュー）
+ */
+let waitForWriters: (base: string, onLog?: OnLog) => Promise<void> = async () => undefined;
+export function setMirrorWriterGuard(fn: (base: string, onLog?: OnLog) => Promise<void>): void {
+  waitForWriters = fn;
+}
 export type MirrorSnapshot = { jobId: string; jobName: string; at: number };
 const snapshots = new Map<string, MirrorSnapshot>();
 
 /** 写しを揃えている最中なら、終わるまで待つ（元のプロジェクトを書き換える仕事が呼ぶ） */
 export async function mirrorSyncSettled(projectId: string): Promise<boolean> {
-  const p = syncing.get(baseProjectOf(projectId));
-  if (!p) return false;
-  await p.catch(() => undefined);
+  const set = syncing.get(baseProjectOf(projectId));
+  if (!set || set.size === 0) return false;
+  while (set.size > 0) await Promise.allSettled([...set]);
   return true;
 }
 
@@ -109,14 +120,19 @@ export async function syncMirror(projectId: string, onLog?: OnLog, job?: { id: s
   const base = baseProjectOf(projectId);
   let release!: () => void;
   const lock = new Promise<void>((r) => (release = r));
-  syncing.set(base, lock);
+  let set = syncing.get(base);
+  if (!set) syncing.set(base, (set = new Set()));
+  set.add(lock);
   try {
+    // 先に印を立ててから（このあと始まる書き換えは待つ）、もう走っている書き換えを待つ
+    await waitForWriters(base, onLog);
     // 送り先ごとの写し（<id>~<送り先>@upload）なら、その写しを揃える
     const dst = await syncMirrorNow(base, onLog, isMirrorKey(projectId) ? mirrorPathFor(projectId) : undefined);
     if (job) snapshots.set(base, { jobId: job.id, jobName: job.name, at: Date.now() });
     return dst;
   } finally {
-    if (syncing.get(base) === lock) syncing.delete(base);
+    set.delete(lock);
+    if (set.size === 0 && syncing.get(base) === set) syncing.delete(base);
     release();
   }
 }
@@ -139,22 +155,25 @@ async function syncMirrorNow(base: string, onLog?: OnLog, into?: string): Promis
 }
 
 /** Assets の下のスクリプト（.cs・.asmdef・.asmref）の道筋の一覧 */
-function scriptList(root: string): string {
+async function scriptList(root: string): Promise<string> {
+  // ★非同期でたどる（ファイルの多いアバターで、その間 backend 全体が止まっていた。2026-11-15 のレビュー）
   const out: string[] = [];
-  const walk = (dir: string) => {
+  const walk = async (dir: string): Promise<void> => {
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (/\.(cs|asmdef|asmref)$/i.test(e.name)) out.push(path.relative(root, p).replace(/\\/g, "/"));
-    }
+    await Promise.all(
+      entries.map(async (e) => {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) await walk(p);
+        else if (/\.(cs|asmdef|asmref)$/i.test(e.name)) out.push(path.relative(root, p).replace(/\\/g, "/"));
+      }),
+    );
   };
-  walk(path.join(root, "Assets"));
+  await walk(path.join(root, "Assets"));
   return out.sort().join("\n");
 }
 
@@ -168,7 +187,7 @@ async function clearStaleScriptCache(dst: string, onLog?: OnLog): Promise<void> 
   const library = path.join(dst, "Library");
   if (!fs.existsSync(library)) return;
   const stampFile = path.join(library, "unibridge-scripts.txt");
-  const now = scriptList(dst);
+  const now = await scriptList(dst);
   let before: string | null = null;
   try {
     before = fs.readFileSync(stampFile, "utf-8");

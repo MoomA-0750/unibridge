@@ -766,13 +766,26 @@ async function runUploadExecuteParallel(
   const allowOverwrite = options.allowOverwrite === true;
   const expected = options.expectedBlueprintId ?? "";
 
+  // ★実行が投げても（写しのコンパイルエラーなど）受け手の無い reject にしない。失敗の結果に変える
+  //   （他の送り先の結果は、最初の送り先が終わるまで誰も受け取らないので、先に投げると backend ごと
+  //   落ちていた。2026-11-15 のレビュー）
+  const settle = (p: Promise<UploadRunOutcome>, t: UploadBuildTarget): Promise<UploadRunOutcome> =>
+    p.catch((e: unknown) => {
+      const message = e instanceof Error ? e.message : String(e);
+      onLog(`[Upload] ${t} の実行が失敗しました: ${message}`, "error");
+      return { buildTarget: t, exitCode: -1, timedOut: false, result: null, logExcerpt: message };
+    });
+
   let built!: () => void;
   const firstBuilt = new Promise<void>((r) => (built = r));
-  const firstRun = runExecuteOnce(options, first, infoPath, allowOverwrite, expected, onLog, {
-    onLine: (line) => {
-      if (/\[UnibridgeUpload\] step (built|build-only done)/.test(line)) built();
-    },
-  });
+  const firstRun = settle(
+    runExecuteOnce(options, first, infoPath, allowOverwrite, expected, onLog, {
+      onLine: (line) => {
+        if (/\[UnibridgeUpload\] step (built|build-only done)/.test(line)) built();
+      },
+    }),
+    first,
+  );
 
   // 最初の送り先のビルドが済んだら、その結果をほかの写しへ揃えて、ビルドの門を開く
   const gateOpened = (async () => {
@@ -794,29 +807,42 @@ async function runUploadExecuteParallel(
   })();
 
   const otherRuns: Promise<UploadRunOutcome>[] = others.map((t, i) =>
-    (async () => {
-      await syncs[i];
-      return runInProject(otherKeys[i], () =>
-        runExecuteOnce(options, t, laterInfoPath, allowOverwrite, expected, onLog, {
-          args: ["-buildGate", buildGate, "-sendGate", sendGates[i]],
-        }),
-      );
-    })(),
+    settle(
+      (async () => {
+        await syncs[i];
+        return runInProject(otherKeys[i], () =>
+          runExecuteOnce(options, t, laterInfoPath, allowOverwrite, expected, onLog, {
+            args: ["-buildGate", buildGate, "-sendGate", sendGates[i]],
+          }),
+        );
+      })(),
+      t,
+    ),
   );
 
   // 送信の門: 前の送り先が終わったら次を開く。失敗したら残りを止める
-  const firstOutcome = await firstRun;
-  await gateOpened;
-  let ok = firstOutcome.result?.ok === true;
-  const outcomes: UploadRunOutcome[] = [firstOutcome];
-  for (let i = 0; i < others.length; i++) {
-    if (ok) open(sendGates[i]);
-    else cancel(sendGates[i]);
-    const o = await otherRuns[i];
-    outcomes.push(o);
-    ok = ok && o.result?.ok === true;
+  const decided = new Set<string>();
+  const outcomes: UploadRunOutcome[] = [];
+  try {
+    const firstOutcome = await firstRun;
+    await gateOpened.catch(() => cancel(buildGate));
+    let ok = firstOutcome.result?.ok === true;
+    outcomes.push(firstOutcome);
+    for (let i = 0; i < others.length; i++) {
+      if (ok) open(sendGates[i]);
+      else cancel(sendGates[i]);
+      decided.add(sendGates[i]);
+      const o = await otherRuns[i];
+      outcomes.push(o);
+      ok = ok && o.result?.ok === true;
+    }
+  } finally {
+    // 途中で抜けても、門の前で待っている写しの Unity を待たせたままにしない（最大 40 分待つ）
+    for (const g of sendGates) if (!decided.has(g)) cancel(g);
+    if (!fs.existsSync(buildGate)) cancel(buildGate);
+    await Promise.allSettled(otherRuns);
+    fs.rmSync(gateDir, { recursive: true, force: true });
   }
-  fs.rmSync(gateDir, { recursive: true, force: true });
   // 呼ぶ側（画面）は頼んだ順で読むので、並びを戻す
   return options.buildTargets.map((t) => outcomes[targets.indexOf(t)]);
 }

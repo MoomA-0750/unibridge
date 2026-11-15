@@ -13,6 +13,7 @@ import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
 import { addUnlessRunning, listRunningJobs } from "../jobs/running.js";
 import { getToolAdapter } from "../tools/adapters.js";
+import { removeExtractedPackage } from "../files/zip-packages.js";
 
 // ---------------------------------------------------------------------------
 // /api/jobs
@@ -584,74 +585,111 @@ jobsRouter.get("/:id/logs/stream", async (c) => {
   const res = streamSSE(c, async (stream) => {
     let lastLogCount = 0;
     let lastState = "";
-    let heartbeatTimer = 0;
-    const POLL_MS = 400;
-    const HEARTBEAT_EVERY = Math.ceil(30_000 / POLL_MS); // 約30秒ごと
+    let lastBeat = Date.now();
+    // ★ 2026-11-15: 400ms ごとに getJob・getJobLogs・getState と Redis を 3 回読んでいた（接続 1 本ごと）。
+    //   ジョブは最初に 1 回だけ取り、新しい行が無い間は間隔を 2 秒まで延ばす。終わった知らせ（jobEvents の
+    //   settled）が来たらすぐ起きる。行が出ている間は 400ms のまま
+    const FAST_MS = 400;
+    const SLOW_MS = 2000;
+    let delay = FAST_MS;
+    const job = await unityQueue.getJob(id);
+    if (!job) {
+      await stream.writeSSE({ event: "error", data: "job disappeared" });
+      return;
+    }
+    let settled = false;
+    let wake: (() => void) | null = null;
+    const onSettled = (settledId: string) => {
+      if (settledId !== id) return;
+      settled = true;
+      wake?.();
+    };
+    jobEvents.on("settled", onSettled);
+    stream.onAbort(() => wake?.());
 
-    while (true) {
-      // クライアントが切断したら終了
-      if (stream.closed) break;
+    try {
+      while (true) {
+        // クライアントが切断したら終了
+        if (stream.closed) break;
 
-      const job = await unityQueue.getJob(id);
-      if (!job) {
-        await stream.writeSSE({ event: "error", data: "job disappeared" });
-        break;
+        // 新しいログ行だけ送る。読むのも新しい行だけ（400ms ごとに全行を読み直していた。
+        // アップロードは数千行になり、最初から最後まで追われる）
+        const { logs } = await unityQueue.getJobLogs(id, lastLogCount, -1);
+        for (let i = 0; i < logs.length; i++) {
+          await stream.writeSSE({
+            event: "log",
+            data: JSON.stringify({ line: logs[i], index: lastLogCount + i }),
+          });
+        }
+        lastLogCount += logs.length;
+
+        // 状態変化を通知
+        const lastStateBefore = lastState;
+        const state = await job.getState();
+        if (state === "unknown") {
+          await stream.writeSSE({ event: "error", data: "job disappeared" });
+          break;
+        }
+        if (state !== lastState) {
+          await stream.writeSSE({
+            event: "state",
+            data: JSON.stringify({ state }),
+          });
+          lastState = state;
+        }
+
+        // 完了 or 失敗でストリーム終了
+        if (state === "completed" || state === "failed") {
+          // failedReason・returnvalue は上の`job`を取ってから書き込まれるので取り直す。
+          // 古いスナップショットのまま返すと理由が空になり、UIに「unknown」としか
+          // 出せなくなる（自動再撮影で撮影失敗が目に付きやすくなったため修正）。
+          // ★成功の戻り値も同じで、取り直さないと result が null になり、情報だけ更新の
+          //   「更新しました」や検査し直した結果が画面に出なかった
+          const fresh = await unityQueue.getJob(id);
+          // 終わった知らせのあとに足された行（最後の数行）も送る
+          const tail = await unityQueue.getJobLogs(id, lastLogCount, -1);
+          for (let i = 0; i < tail.logs.length; i++) {
+            await stream.writeSSE({ event: "log", data: JSON.stringify({ line: tail.logs[i], index: lastLogCount + i }) });
+          }
+          lastLogCount += tail.logs.length;
+          const failed = state === "failed" ? fresh : undefined;
+          await stream.writeSSE({
+            event: "done",
+            data: JSON.stringify({
+              state,
+              reason:
+                state === "failed"
+                  ? (failed?.failedReason || job.failedReason || "unknown")
+                  : undefined,
+              // 成功したジョブの戻り値。ここで渡さないと、frontendは
+              // 完了を知った直後にもう一度 GET する羽目になる
+              result: state === "completed" ? (fresh?.returnvalue ?? job.returnvalue) : undefined,
+            }),
+          });
+          break;
+        }
+
+        // ハートビート（SSE 接続を維持するための空送信。約30秒ごと）
+        if (Date.now() - lastBeat >= 30_000) {
+          await stream.writeSSE({ event: "heartbeat", data: String(Date.now()) });
+          lastBeat = Date.now();
+        }
+
+        delay = logs.length > 0 || state !== lastStateBefore ? FAST_MS : Math.min(SLOW_MS, Math.round(delay * 1.5));
+        if (!settled) {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(done, delay);
+            function done() {
+              clearTimeout(timer);
+              wake = null;
+              resolve();
+            }
+            wake = done;
+          });
+        }
       }
-
-      // 新しいログ行だけ送る。読むのも新しい行だけ（400ms ごとに全行を読み直していた。
-      // アップロードは数千行になり、最初から最後まで追われる）
-      const { logs } = await unityQueue.getJobLogs(id, lastLogCount, -1);
-      for (let i = 0; i < logs.length; i++) {
-        await stream.writeSSE({
-          event: "log",
-          data: JSON.stringify({ line: logs[i], index: lastLogCount + i }),
-        });
-      }
-      lastLogCount += logs.length;
-
-      // 状態変化を通知
-      const state = await job.getState();
-      if (state !== lastState) {
-        await stream.writeSSE({
-          event: "state",
-          data: JSON.stringify({ state }),
-        });
-        lastState = state;
-      }
-
-      // 完了 or 失敗でストリーム終了
-      if (state === "completed" || state === "failed") {
-        // failedReason・returnvalue は上の`job`を取ってから書き込まれるので取り直す。
-        // 古いスナップショットのまま返すと理由が空になり、UIに「unknown」としか
-        // 出せなくなる（自動再撮影で撮影失敗が目に付きやすくなったため修正）。
-        // ★成功の戻り値も同じで、取り直さないと result が null になり、情報だけ更新の
-        //   「更新しました」や検査し直した結果が画面に出なかった
-        const fresh = await unityQueue.getJob(id);
-        const failed = state === "failed" ? fresh : undefined;
-        await stream.writeSSE({
-          event: "done",
-          data: JSON.stringify({
-            state,
-            reason:
-              state === "failed"
-                ? (failed?.failedReason || job.failedReason || "unknown")
-                : undefined,
-            // 成功したジョブの戻り値。ここで渡さないと、frontendは
-            // 完了を知った直後にもう一度 GET する羽目になる
-            result: state === "completed" ? (fresh?.returnvalue ?? job.returnvalue) : undefined,
-          }),
-        });
-        break;
-      }
-
-      // ハートビート（SSE 接続を維持するための空送信）
-      heartbeatTimer++;
-      if (heartbeatTimer >= HEARTBEAT_EVERY) {
-        await stream.writeSSE({ event: "heartbeat", data: String(Date.now()) });
-        heartbeatTimer = 0;
-      }
-
-      await stream.sleep(POLL_MS);
+    } finally {
+      jobEvents.off("settled", onSettled);
     }
   });
 
@@ -721,12 +759,25 @@ jobsRouter.get("/:id", async (c) => {
   });
 });
 
-/** ジョブキャンセル（待機中のみ） */
+/**
+ * ジョブキャンセル（待機中のみ）。
+ * ★ 2026-11-15: 走っているジョブも消そうとして 500 になり、取り込みの一時 .unitypackage が残っていた。
+ *   走っているものは 409 で断り、待っていた取り込みを消したら一時ファイルも消す
+ */
 jobsRouter.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const job = await unityQueue.getJob(id);
   if (!job) return c.json({ error: "Job not found" }, 404);
 
-  await job.remove();
+  const state = await job.getState();
+  if (state === "active") return c.json({ error: "The job is running and cannot be cancelled", code: "job_running" }, 409);
+  try {
+    await job.remove();
+  } catch (e) {
+    // 消す間に走り出した（ロックが掛かった）
+    return c.json({ error: e instanceof Error ? e.message : String(e), code: "job_running" }, 409);
+  }
+  const data = job.data as { name?: string; packagePath?: unknown };
+  if (data.name === "package-import" && typeof data.packagePath === "string") removeExtractedPackage(data.packagePath);
   return c.json({ id, removed: true });
 });

@@ -14,10 +14,10 @@
 // 書き込み（スキ・カート・購入）はしない。読むだけ
 // =============================================================================
 
-import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import { imageCachePath, imageExt, imageType, saveCachedImage } from "../files/image-cache.js";
 import { browserSession } from "../browser/session.js";
 
 const UA =
@@ -463,21 +463,13 @@ export async function boothImage(u: string): Promise<{ file: string; type: strin
   if (!isBoothImageUrl(u)) throw new Error("not a BOOTH image");
   const dir = boothImageDir();
   fs.mkdirSync(dir, { recursive: true });
-  const ext = /\.(png|gif|webp)(?:$|\?)/i.exec(u)?.[1]?.toLowerCase() ?? "jpg";
-  const file = path.join(dir, crypto.createHash("sha1").update(u).digest("hex") + "." + ext);
-  const type = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+  const ext = imageExt(/\.(png|gif|webp)(?:$|\?)/i.exec(u)?.[1]);
+  const file = imageCachePath(dir, u, ext);
+  const type = imageType(ext);
   if (fs.existsSync(file)) return { file, type };
   // booth.pximg.net は Referer が BOOTH でないと断る
   const res = await fetch(u, { headers: { "User-Agent": UA, Referer: "https://booth.pm/" }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`image ${res.status}`);
-  fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-  // 控えは新しい 2000 枚まで
-  const files = fs.readdirSync(dir);
-  if (files.length > 2000) {
-    const sorted = files
-      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-      .sort((a, b) => a.t - b.t);
-    for (const { f } of sorted.slice(0, files.length - 2000)) fs.rmSync(path.join(dir, f), { force: true });
-  }
+  await saveCachedImage(dir, file, Buffer.from(await res.arrayBuffer()));
   return { file, type };
 }

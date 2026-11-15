@@ -262,3 +262,71 @@ export function gitAuthEnv(account: GitAccount | null, alsoUrl?: string): NodeJS
 
 /** 取り込んだリポジトリに残す、使ったアカウントの印（git config の名前。トークンは残さない） */
 export const ACCOUNT_CONFIG_KEY = "unibridge.gitAccount";
+
+/**
+ * クローンしたときのリモートのホスト（`https://host:port`）。アカウントの印の隣に置く（任意）。
+ * 登録した URL と Gitea の ROOT_URL のホストが違うとき、クローンに使ったホストを覚えておく
+ */
+export const ACCOUNT_ORIGIN_CONFIG_KEY = "unibridge.gitAccountOrigin";
+
+/** Gitea が名乗るクローンの URL のホスト（owner/repo ごとに控える） */
+const giteaCloneOrigins = new Map<string, { at: number; origin: string | null }>();
+
+async function giteaCloneOrigin(a: GitAccount, url: string): Promise<string | null> {
+  let parts: string[];
+  try {
+    parts = new URL(url).pathname.replace(/\.git$/, "").split("/").filter(Boolean);
+  } catch {
+    return null;
+  }
+  if (parts.length < 2) return null;
+  const [owner, repo] = parts.slice(-2);
+  const key = `${a.id}|${owner}/${repo}`;
+  const hit = giteaCloneOrigins.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.origin;
+  let origin: string | null = null;
+  try {
+    const r = await apiGet<{ clone_url?: string }>(a, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
+    origin = r.clone_url ? originOf(r.clone_url) : null;
+  } catch {
+    origin = null;
+  }
+  giteaCloneOrigins.set(key, { at: Date.now(), origin });
+  return origin;
+}
+
+async function gitOut(cwd: string, args: string[]): Promise<string> {
+  const { execFile } = await import("child_process");
+  return new Promise((resolve) => {
+    execFile("git", args, { cwd }, (err, stdout) => resolve(err ? "" : String(stdout).trim()));
+  });
+}
+
+/**
+ * そのリポジトリのリモートへ git を動かすときの環境変数（登録したアカウントの認証を付ける）。
+ * push・pull・fetch から使う（git/local.ts・jobs/worker.ts の git-pull）
+ *
+ * アカウントは、取り込んだときの印（unibridge.gitAccount）があればそれ、無ければリモートのホストが合うもの。
+ * ★ 2026-11-15: 印で選んだアカウントのトークンを、今のリモートの URL のホストへそのまま付けていた。
+ *   origin を別のホストへ向け直すと、そこへトークンが送られる。リモートのホストへ付けるのは次のときだけにした:
+ *   - 登録した URL のホストと同じ
+ *   - クローンのときに覚えたホスト（unibridge.gitAccountOrigin）と同じ
+ *   - Gitea のアカウントで、その Gitea がそのリポジトリのクローンの URL として名乗るホストと同じ
+ *     （ROOT_URL が登録した URL と違うホストのとき。登録した URL へ API で聞く）
+ *   どれでもなければ認証を付けない（git が断る）
+ */
+export async function remoteEnv(cwd: string, remote = "origin"): Promise<NodeJS.ProcessEnv> {
+  const url = await gitOut(cwd, ["remote", "get-url", remote]);
+  const marked = await gitOut(cwd, ["config", "--get", ACCOUNT_CONFIG_KEY]);
+  const account = (marked ? gitAccount(marked) : null) ?? (url ? accountForUrl(url) : null);
+  if (!account || !url) return { ...process.env, ...gitAuthEnv(account) };
+  const urlOrigin = originOf(url);
+  if (!urlOrigin) return { ...process.env, ...gitAuthEnv(account) }; // ssh などは extraHeader が効かない
+  let allowed = urlOrigin === originOf(account.baseUrl);
+  if (!allowed) {
+    const recorded = await gitOut(cwd, ["config", "--get", ACCOUNT_ORIGIN_CONFIG_KEY]);
+    allowed = !!recorded && originOf(recorded) === urlOrigin;
+  }
+  if (!allowed && account.kind === "gitea") allowed = (await giteaCloneOrigin(account, url)) === urlOrigin;
+  return { ...process.env, ...gitAuthEnv(allowed ? account : null, allowed ? url : undefined) };
+}

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
-import { queueFor } from "../jobs/queue.js";
+import { peekQueue } from "../jobs/queue.js";
 import { reportLog } from "../logs/bus.js";
 import { isValidProjectId, runInProject } from "../projects/scope.js";
 import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSaving } from "./daemon.js";
@@ -48,7 +48,8 @@ async function enforce(): Promise<void> {
     const byOldest = [...running].sort((a, b) => daemonLastUsed(a) - daemonLastUsed(b));
     for (const key of byOldest) {
       if (over <= 0) break;
-      const busy = (await queueFor(key).getActiveCount().catch(() => 1)) > 0;
+      const q = peekQueue(key);
+      const busy = q ? (await q.getActiveCount().catch(() => 1)) > 0 : false;
       if (busy) continue;
       reportLog("unity", `[Daemon] 立てておける Unity の数（${config.unityDaemon.maxDaemons}）を超えたので、${key} の Unity を止めます`);
       await runInProject(key, () => stopUnityDaemonSaving("立てておける Unity の数を超えたため")).catch((e) =>

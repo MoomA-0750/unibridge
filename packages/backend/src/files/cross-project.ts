@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
+import { normalizeAssetPath } from "./paths.js";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { zipExtractRoot } from "./zip-packages.js";
@@ -45,59 +46,88 @@ export type CopyPlan = {
   totalBytes: number;
 };
 
-/** Assets の下の .meta から GUID → パス（`Assets/...`）を作る */
-function guidMap(projectRoot: string): Map<string, string> {
+/**
+ * Assets の下の .meta から GUID → パス（`Assets/...`）を作る。
+ * ★ 2026-11-15: 両方のプロジェクトの .meta を、呼ぶたびに同期で全部読んでいた（dryRun で 1 回、本番でもう 1 回。
+ *   その間 backend の要求が全部止まる）。非同期で読み、プロジェクトごとに短い間だけ控える
+ *   （Assets の更新時刻が変わったら読み直す。深いところの変化は控えの時間が切れれば拾う）
+ */
+const GUID_MAP_TTL_MS = 30_000;
+const guidMaps = new Map<string, { at: number; sig: string; map: Promise<Map<string, string>> }>();
+
+async function assetsSignature(projectRoot: string): Promise<string> {
+  try {
+    const st = await fs.promises.stat(path.join(projectRoot, "Assets"));
+    return String(st.mtimeMs);
+  } catch {
+    return "none";
+  }
+}
+
+async function guidMap(projectRoot: string): Promise<Map<string, string>> {
+  const key = path.resolve(projectRoot);
+  const sig = await assetsSignature(key);
+  const hit = guidMaps.get(key);
+  if (hit && hit.sig === sig && Date.now() - hit.at < GUID_MAP_TTL_MS) return hit.map;
+  const map = buildGuidMap(key);
+  guidMaps.set(key, { at: Date.now(), sig, map });
+  map.catch(() => guidMaps.delete(key));
+  return map;
+}
+
+async function buildGuidMap(projectRoot: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
-  const walk = (absDir: string, rel: string) => {
+  const walk = async (absDir: string, rel: string): Promise<void> => {
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(absDir, { withFileTypes: true });
+      entries = await fs.promises.readdir(absDir, { withFileTypes: true });
     } catch {
       return;
     }
+    const subdirs: Promise<void>[] = [];
+    const metas: Promise<void>[] = [];
     for (const e of entries) {
       const childRel = `${rel}/${e.name}`;
       if (e.isDirectory()) {
         // Unity が読まないフォルダ（名前が . で始まる・~ で終わる）は飛ばす
-        if (!e.name.startsWith(".") && !e.name.endsWith("~")) walk(path.join(absDir, e.name), childRel);
+        if (!e.name.startsWith(".") && !e.name.endsWith("~")) subdirs.push(walk(path.join(absDir, e.name), childRel));
         continue;
       }
       if (!e.name.endsWith(".meta")) continue;
-      const guid = readGuid(path.join(absDir, e.name));
-      if (guid) map.set(guid, childRel.slice(0, -".meta".length));
+      metas.push(
+        readGuid(path.join(absDir, e.name)).then((guid) => {
+          if (guid) map.set(guid, childRel.slice(0, -".meta".length));
+        }),
+      );
     }
+    await Promise.all(metas);
+    await Promise.all(subdirs);
   };
-  walk(path.join(projectRoot, "Assets"), "Assets");
+  await walk(path.join(projectRoot, "Assets"), "Assets");
   return map;
 }
 
-function readGuid(metaAbs: string): string | null {
+async function readGuid(metaAbs: string): Promise<string | null> {
+  let fh: fs.promises.FileHandle | null = null;
   try {
-    const fd = fs.openSync(metaAbs, "r");
-    try {
-      const buf = Buffer.alloc(400);
-      const n = fs.readSync(fd, buf, 0, buf.length, 0);
-      return GUID_LINE.exec(buf.toString("utf-8", 0, n))?.[1] ?? null;
-    } finally {
-      fs.closeSync(fd);
-    }
+    fh = await fs.promises.open(metaAbs, "r");
+    const buf = Buffer.alloc(400);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    return GUID_LINE.exec(buf.toString("utf-8", 0, bytesRead))?.[1] ?? null;
   } catch {
     return null;
+  } finally {
+    await fh?.close().catch(() => {});
   }
 }
 
-/** `Assets/...` を正規化する（Assets の外・.meta・.. は null） */
-export function normalizeAssetPath(p: string): string | null {
-  const n = path.posix.normalize(p.replace(/\\/g, "/")).replace(/\/+$/, "");
-  if (!(n === "Assets" || n.startsWith("Assets/")) || n.split("/").includes("..") || n.endsWith(".meta")) return null;
-  return n;
-}
+/** `Assets/...` を正規化する（Assets の外・.meta・.. は null）。files/paths.ts と同じもの */
+export { normalizeAssetPath };
 
 /** 持ってくるものを決める（まだ何も書かない） */
-export function planCopy(fromRoot: string, toRoot: string, paths: string[], withDependencies: boolean): CopyPlan {
-  const fromMap = guidMap(fromRoot);
+export async function planCopy(fromRoot: string, toRoot: string, paths: string[], withDependencies: boolean): Promise<CopyPlan> {
+  const [fromMap, toMap] = await Promise.all([guidMap(fromRoot), guidMap(toRoot)]);
   const byPath = new Map([...fromMap].map(([g, p]) => [p, g]));
-  const toMap = guidMap(toRoot);
   const picked = new Map<string, string>(); // guid → path
   const missing: string[] = [];
   let outsideRefs = 0;

@@ -12,6 +12,7 @@ import { reportLog } from "../logs/bus.js";
 import { getCurrentProject } from "../projects/manager.js";
 import type { AnyJobData } from "../jobs/types.js";
 import { adapterWritesScene, getToolAdapter } from "../tools/adapters.js";
+import { isInside } from "../files/paths.js";
 
 // ---------------------------------------------------------------------------
 // 操作履歴の記録と、履歴からの巻き戻し（T1: 記録と表示 / T2: 巻き戻し）
@@ -520,8 +521,7 @@ function sceneOfGlobalId(projectPath: string, id: string): string | null {
 
 /** プロジェクトルート外を指す指定は記録しない（files.ts と同じ境界チェック） */
 function insideProject(projectPath: string, absPath: string): boolean {
-  const rel = path.relative(projectPath, absPath);
-  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  return isInside(projectPath, absPath, false);
 }
 
 function timestampId(at: Date, jobId: string): string {

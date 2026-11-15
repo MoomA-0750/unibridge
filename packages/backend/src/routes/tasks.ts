@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { queueFor, queueKeys, unityQueue } from "../jobs/queue.js";
+import { peekQueue, queueKeys, unityQueue } from "../jobs/queue.js";
 import type { AnyJobData } from "../jobs/types.js";
 import { isQuietJob } from "../jobs/quiet.js";
 import { listOperations } from "../operations.js";
@@ -61,17 +61,24 @@ async function lastLog(id: string, q: Pick<typeof unityQueue, "getJobLogs"> = un
 }
 
 /** 取り込みの件数（Unity のログの「Importing N items」） */
-async function importingCount(id: string): Promise<number | null> {
-  try {
-    const { logs } = await unityQueue.getJobLogs(id, 0, -1);
-    for (const l of logs) {
-      const m = /Importing (\d+) items/.exec(l);
-      if (m) return Number(m[1]);
-    }
-  } catch {
-    // 読めなければ出さない
+function importingCount(logs: string[]): number | null {
+  for (const l of logs) {
+    const m = /Importing (\d+) items/.exec(l);
+    if (m) return Number(m[1]);
   }
   return null;
+}
+
+/**
+ * 走っている仕事のログ（1回の要求で1度だけ読む）。★最後の行・取り込みの件数・アップロードの段階で
+ * 別々に全部を読み直していた（アップロードのログは数千行。2026-11-15 のレビュー）
+ */
+async function readLogs(id: string, q: Pick<typeof unityQueue, "getJobLogs"> = unityQueue): Promise<string[]> {
+  try {
+    return (await q.getJobLogs(id, 0, -1)).logs;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -79,7 +86,7 @@ async function importingCount(id: string): Promise<number | null> {
  * 何をどこへ上げているかの概要。★右上の一覧では進まないバーしか出ず、何をしているか分からなかった
  */
 const UPLOAD_LINE = /^\[(UnibridgeUpload|Upload)\] /;
-async function uploadProgress(j: Job): Promise<{
+async function uploadProgress(j: Job, allLogs: string[]): Promise<{
   lines: string[];
   buildTargets: string[];
   thumbnail: boolean;
@@ -93,13 +100,7 @@ async function uploadProgress(j: Job): Promise<{
 } | null> {
   const d = j.data as unknown as Record<string, unknown>;
   if (j.data.name !== "upload-execute" && j.data.name !== "upload-prepare") return null;
-  let lines: string[] = [];
-  try {
-    const { logs } = await unityQueue.getJobLogs(String(j.id), 0, -1);
-    lines = logs.filter((l) => UPLOAD_LINE.test(l)).slice(-400);
-  } catch {
-    // 読めなければ段階は出さない
-  }
+  const lines = allLogs.filter((l) => UPLOAD_LINE.test(l)).slice(-400);
   const info = (d.info ?? {}) as Record<string, unknown>;
   const targets = Array.isArray(d.buildTargets) ? (d.buildTargets as string[]) : typeof d.buildTarget === "string" ? [d.buildTarget as string] : [];
   const snap = mirrorSnapshot(activeProjectId() ?? "");
@@ -130,15 +131,18 @@ async function uploadProgress(j: Job): Promise<{
  * ★右上の一覧は今のタブのプロジェクトの仕事しか出さず、Unity がいくつ動いていて何をしているかが
  *   見えなかった（2026-11-15、本人の要望）。止まっていて仕事も無いものは出さない
  */
-async function unityInstances(currentKey: string): Promise<unknown[]> {
+async function unityInstances(currentKey: string, knownLast: Map<string, string | null>): Promise<unknown[]> {
   const keys = new Set(
     [...createDaemonKeys(), ...persistedDaemonKeys(), ...queueKeys()].filter((k) => k && (isMirrorKey(k) || isValidProjectId(k))),
   );
   const out = await Promise.all(
     [...keys].map(async (key) => {
       const status = peekDaemonStatus(key);
-      const q = queueFor(key);
-      const [active, waiting] = await Promise.all([q.getActive().catch(() => [] as Job[]), q.getWaiting().catch(() => [] as Job[])]);
+      // ★列の無いプロジェクトに、見るためだけに列と worker を作らない（2026-11-15 のレビュー）
+      const q = peekQueue(key);
+      const [active, waiting] = q
+        ? await Promise.all([q.getActive().catch(() => [] as Job[]), q.getWaiting().catch(() => [] as Job[])])
+        : [[] as Job[], [] as Job[]];
       const jobs = [...active, ...waiting].filter((j) => j?.data);
       if (status.state === "stopped" && jobs.length === 0) return null;
       // 送り先ごとの写し「<id>~<送り先>@upload」の送り先
@@ -164,7 +168,12 @@ async function unityInstances(currentKey: string): Promise<unknown[]> {
               detail: jobDetail(j.data),
               startedAt: j.processedOn ?? null,
               queuedAt: j.timestamp,
-              lastLog: isActive && !isQuietJob(j.data) ? await lastLog(String(j.id), q) : null,
+              lastLog:
+                isActive && !isQuietJob(j.data)
+                  ? knownLast.has(String(j.id))
+                    ? (knownLast.get(String(j.id)) ?? null)
+                    : await lastLog(String(j.id), q!)
+                  : null,
             };
           }),
         ),
@@ -197,21 +206,28 @@ tasksRouter.get("/", async (c) => {
     unityQueue.getCompleted(0, 30),
     unityQueue.getFailed(0, 30),
   ]);
-  const view = async (j: Job, state: "active" | "waiting" | "completed" | "failed") => ({
-    id: String(j.id),
-    name: j.data.name,
-    state,
-    quiet: isQuietJob(j.data),
-    detail: jobDetail(j.data),
-    queuedAt: j.timestamp,
-    startedAt: j.processedOn ?? null,
-    finishedAt: j.finishedOn ?? null,
-    error: state === "failed" ? (j.failedReason ?? null) : null,
-    // 走っているものだけ、いま何をしているか（Unity のログの最後の行）
-    lastLog: state === "active" ? await lastLog(String(j.id)) : null,
-    importing: state === "active" && j.data.name === "package-import" ? await importingCount(String(j.id)) : null,
-    upload: state === "active" ? await uploadProgress(j) : null,
-  });
+  /** 走っている仕事の最後の行（Unity ごとの一覧でも使い回す） */
+  const lastLines = new Map<string, string | null>();
+  const view = async (j: Job, state: "active" | "waiting" | "completed" | "failed") => {
+    const logs = state === "active" ? await readLogs(String(j.id)) : [];
+    const last = state === "active" ? (logs[logs.length - 1] ?? null) : null;
+    if (state === "active") lastLines.set(String(j.id), last);
+    return {
+      id: String(j.id),
+      name: j.data.name,
+      state,
+      quiet: isQuietJob(j.data),
+      detail: jobDetail(j.data),
+      queuedAt: j.timestamp,
+      startedAt: j.processedOn ?? null,
+      finishedAt: j.finishedOn ?? null,
+      error: state === "failed" ? (j.failedReason ?? null) : null,
+      // 走っているものだけ、いま何をしているか（Unity のログの最後の行）
+      lastLog: last,
+      importing: state === "active" && j.data.name === "package-import" ? importingCount(logs) : null,
+      upload: state === "active" ? await uploadProgress(j, logs) : null,
+    };
+  };
   const recent = [...completed, ...failed]
       .filter((j) => j?.data && !isQuietJob(j.data) && j.finishedOn && now - j.finishedOn < RECENT_MS)
     .sort((a, b) => (b.finishedOn ?? 0) - (a.finishedOn ?? 0))
@@ -236,6 +252,6 @@ tasksRouter.get("/", async (c) => {
     tasks: listTasks(),
     downloads: browserSession.activeDownloads(),
     assistant: assistantActivity(),
-    unities: await unityInstances(activeProjectId() ?? ""),
+    unities: await unityInstances(activeProjectId() ?? "", lastLines),
   });
 });

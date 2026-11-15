@@ -1,5 +1,5 @@
 import { execFile } from "child_process";
-import { ACCOUNT_CONFIG_KEY, accountForUrl, gitAccount, gitAuthEnv } from "./accounts.js";
+import { remoteEnv } from "./accounts.js";
 import { CodedError } from "../api-errors";
 import fs from "fs";
 import path from "path";
@@ -26,25 +26,6 @@ async function git(...args: string[]): Promise<string> {
     }
   );
   return stdout.trimEnd();
-}
-
-/** そのリモートの URL に合う Git アカウントの認証（git/accounts.ts）を付けた環境変数 */
-async function remoteEnv(cwd: string, remote: string): Promise<NodeJS.ProcessEnv> {
-  let url = "";
-  try {
-    url = (await execFileAsync("git", ["remote", "get-url", remote], { cwd })).stdout.trim();
-  } catch {
-    // リモートが無い（git がそのまま断る）
-  }
-  // 取り込んだときのアカウントの印があればそれ、無ければホストが合うもの
-  let marked = "";
-  try {
-    marked = (await execFileAsync("git", ["config", "--get", ACCOUNT_CONFIG_KEY], { cwd })).stdout.trim();
-  } catch {
-    // 印が無い
-  }
-  const account = (marked ? gitAccount(marked) : null) ?? (url ? accountForUrl(url) : null);
-  return { ...process.env, ...gitAuthEnv(account, url || undefined) };
 }
 
 // ---------------------------------------------------------------------------
@@ -400,13 +381,39 @@ export async function localBranches(): Promise<BranchInfo[]> {
     .filter((b) => !b.name.endsWith("/HEAD"));
 }
 
+/**
+ * git に渡すブランチ・リモートの名前を確かめる。
+ * ★ 2026-11-15: `-` で始まる名前がオプションとして読まれた（`--upload-pack=…` を pull に渡せた）。
+ *   `checkout .` は全部の変更を捨てた。先頭の `-`・空白・制御文字・`..` などを断る
+ */
+export function isValidRefName(name: string): boolean {
+  return !(
+    !name ||
+    name.length > 250 ||
+    name.startsWith("-") ||
+    /[\s\x00-\x1f\x7f~^:?*\[\\]/.test(name) ||
+    name.includes("..") ||
+    name.includes("@{") ||
+    name === "." ||
+    name.endsWith(".lock") ||
+    name.endsWith("/") ||
+    name.endsWith(".")
+  );
+}
+
+export function assertRefName(name: string, what: "branch" | "remote" = "branch"): void {
+  if (!isValidRefName(name)) throw new Error(`Invalid ${what} name: ${JSON.stringify(name)}`);
+}
+
 /** ブランチをチェックアウト（存在しなければ -b で作成） */
 export async function localCheckout(branch: string, create = false): Promise<void> {
+  assertRefName(branch);
   try {
     if (create) {
-      await git("checkout", "-b", branch);
+      await git("switch", "-c", branch);
     } else {
-      await git("checkout", branch);
+      // switch はブランチだけを取る（checkout のようにパスとして読まれない）
+      await git("switch", branch);
     }
   } catch (e) {
     throw new Error(`git checkout failed: ${e}`);
@@ -488,6 +495,8 @@ export async function localCommit(message: string): Promise<{ hash: string }> {
  * （Phase 0で`git pull origin`が同種の理由で失敗するのを実測済み）
  */
 export async function localPush(remote = "origin", branch?: string): Promise<string> {
+  assertRefName(remote, "remote");
+  if (branch !== undefined) assertRefName(branch);
   const targetBranch = branch ?? (await currentBranch());
   const args = ["push", remote, targetBranch];
   try {
@@ -510,6 +519,8 @@ export async function localPush(remote = "origin", branch?: string): Promise<str
  * Phase 0で`git pull origin`がブランチ未指定のため失敗することを実測済み）
  */
 export async function localPull(remote = "origin", branch?: string): Promise<string> {
+  assertRefName(remote, "remote");
+  if (branch !== undefined) assertRefName(branch);
   const targetBranch = branch ?? (await currentBranch());
   const args = ["pull", remote, targetBranch];
   try {

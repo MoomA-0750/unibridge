@@ -31,6 +31,8 @@ import {
   vrcgetRemove,
   vrcgetUpdate,
   vrcgetRepoUpdate,
+  VPM_PACKAGE_ID,
+  VPM_VERSION,
 } from "../vpm/vrcget.js";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { stopUnityDaemonSaving } from "../unity/daemon.js";
@@ -445,8 +447,8 @@ vpmRouter.get("/catalog", async (c) => {
 vpmRouter.post(
   "/install",
   zValidator("json", z.object({
-    packageId: z.string().min(1),
-    version: z.string().optional(),
+    packageId: z.string().regex(VPM_PACKAGE_ID),
+    version: z.string().regex(VPM_VERSION).refine((v) => !v.trimStart().startsWith("-")).optional(),
   })),
   async (c) => {
     const { packageId, version } = c.req.valid("json");
@@ -496,7 +498,7 @@ vpmRouter.post(
 vpmRouter.post(
   "/install-many",
   zValidator("json", z.object({
-    packageIds: z.array(z.string().min(1)).min(1),
+    packageIds: z.array(z.string().regex(VPM_PACKAGE_ID)).min(1),
   })),
   async (c) => {
     const { packageIds } = c.req.valid("json");
@@ -578,6 +580,7 @@ vpmRouter.post(
 // ---------------------------------------------------------------------------
 vpmRouter.delete("/packages/:id", async (c) => {
   const packageId = c.req.param("id");
+  if (!VPM_PACKAGE_ID.test(packageId)) return c.json({ error: `Invalid package id: ${packageId}` }, 400);
   const projectPath = requireCurrentProjectPath();
 
   return operationSSE(c, "vpm", `remove ${packageId}`, async (stream) => {

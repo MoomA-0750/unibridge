@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import type { SSEStreamingApi } from "hono/streaming";
 import { apiError } from "./api-errors.js";
 import { streamSSEUnbuffered } from "./routes/sse.js";
+import { activeProjectId } from "./projects/scope.js";
 
 // ---------------------------------------------------------------------------
 // ジョブにしていない長い操作（VPM・プロジェクトの作成と clone・Git）の記録。
@@ -14,6 +15,10 @@ import { streamSSEUnbuffered } from "./routes/sse.js";
 //     画面は開いたときに `GET /api/operations` で走っているものを探し、同じ受け取り方で続きを出す
 //   - 処理は押した画面の接続から切り離して走らせる（接続が切れても最後まで進む）
 // 記録はメモリだけ（backend を起動し直すと消える。そのとき操作自体も止まっている）。
+//
+// ★ 2026-11-15: 「走っているか」と一覧がプロジェクトをまたいでいた。別のタブのプロジェクトで VPM を
+//   入れていると、こちらのプロジェクトの VPM が断られ、一覧にもよそのプロジェクトの操作が出た。
+//   始めたときのプロジェクトを控え、プロジェクトごとに見る（プロジェクトの作成はプロジェクトに属さないので全体で1つ）
 // ---------------------------------------------------------------------------
 
 export type OperationKind = "vpm" | "project-create" | "git";
@@ -23,6 +28,8 @@ type OpEvent = { event: string; data: string };
 type Operation = {
   id: string;
   kind: OperationKind;
+  /** 始めたときのプロジェクト（プロジェクトの作成は null） */
+  projectId: string | null;
   /** 画面に出す短い説明（「インストール: com.foo」など） */
   label: string;
   startedAt: number;
@@ -45,8 +52,16 @@ function prune(): void {
   }
 }
 
+/** 操作が属するプロジェクト（プロジェクトの作成は全体で1つなので null） */
+function projectOf(kind: OperationKind): string | null {
+  return kind === "project-create" ? null : activeProjectId();
+}
+
 function runningOf(kind: OperationKind): Operation | null {
-  for (const op of operations.values()) if (op.kind === kind && op.finishedAt === null) return op;
+  const projectId = projectOf(kind);
+  for (const op of operations.values()) {
+    if (op.kind === kind && op.finishedAt === null && op.projectId === projectId) return op;
+  }
   return null;
 }
 
@@ -67,6 +82,7 @@ function create(kind: OperationKind, label: string): Operation {
   const op: Operation = {
     id: `${kind}-${Date.now().toString(36)}-${(seq++).toString(36)}`,
     kind,
+    projectId: projectOf(kind),
     label,
     startedAt: Date.now(),
     finishedAt: null,
@@ -157,6 +173,7 @@ function replay(c: Context, op: Operation): Response {
 export type OperationSummary = {
   id: string;
   kind: OperationKind;
+  projectId: string | null;
   label: string;
   startedAt: number;
   finishedAt: number | null;
@@ -174,14 +191,16 @@ function summary(op: Operation): OperationSummary {
       parsed = null;
     }
   }
-  return { id: op.id, kind: op.kind, label: op.label, startedAt: op.startedAt, finishedAt: op.finishedAt, done: parsed };
+  return { id: op.id, kind: op.kind, projectId: op.projectId, label: op.label, startedAt: op.startedAt, finishedAt: op.finishedAt, done: parsed };
 }
 
-/** 走っているものと、終わってまだ新しいもの（新しい順） */
+/** この要求のプロジェクトの（とプロジェクトの作成の）、走っているものと終わってまだ新しいもの（新しい順） */
 export function listOperations(kind?: OperationKind): OperationSummary[] {
   prune();
+  const projectId = activeProjectId();
   return [...operations.values()]
     .filter((op) => !kind || op.kind === kind)
+    .filter((op) => op.projectId === null || op.projectId === projectId)
     .sort((a, b) => b.startedAt - a.startedAt)
     .map(summary);
 }

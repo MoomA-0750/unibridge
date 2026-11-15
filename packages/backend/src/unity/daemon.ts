@@ -825,6 +825,9 @@ function createDaemon() {
     }
   }
 
+  /** 常駐に投げて答えを待っている要求の数（無操作で止めるかの判定に使う） */
+  let requestsInFlight = 0;
+
   function scheduleIdleShutdown(): void {
     if (!daemon) return;
     clearIdleTimer();
@@ -832,6 +835,12 @@ function createDaemon() {
     const idleMs =
       daemon.mode === "gui" ? config.unityDaemon.guiIdleMs : config.unityDaemon.idleMs;
     daemon.idleTimer = setTimeout(() => {
+      // ★要求の最中は止めない（タイマーは要求が終わったときにしか仕掛け直さないので、9 分使わずに
+      //   おいてから 2 分かかるメニューを走らせると、10 分の時点で途中のまま止めていた。2026-11-15）
+      if (requestsInFlight > 0) {
+        scheduleIdleShutdown();
+        return;
+      }
       void stopUnityDaemonSaving(`${Math.round(idleMs / 60000)}分間使われなかったため`);
     }, idleMs);
     // アイドル終了のタイマーだけでプロセスを生かし続けない
@@ -1408,12 +1417,25 @@ function createDaemon() {
    * シーンを、メモリに残っている古い中身で上書きしてしまう
    */
   /** 常駐が生きていれば、未保存のシーンを保存する（止めない）。アップロードを写しで走らせる前に使う */
+  /**
+   * 保存に使う常駐。★backend を起動し直したあとは、次の仕事で引き継ぐまで `daemon` が空のままで、
+   * 保存せずに止めていた（立てる数の上限の見張りが、引き継いでいない常駐を一番古いとみなして止め、
+   * 未保存のシーンを捨てた。写しで上げる前の保存も何もしなかった。2026-11-15 のレビュー）。
+   * 引き継ぎの記録にある生きている常駐も使う
+   */
+  function liveForSave(): DaemonState | null {
+    if (daemon && isProcessAlive(daemon.unityPid)) return daemon;
+    return readPersistedDaemon();
+  }
+
   async function saveDirtyScenesNow(onLog?: OnLog): Promise<void> {
-    if (daemon && isProcessAlive(daemon.unityPid)) await saveDirtyScenesBeforeStop(daemon, onLog);
+    const target = liveForSave();
+    if (target) await saveDirtyScenesBeforeStop(target, onLog);
   }
 
   async function stopUnityDaemonSaving(reason: string, onLog?: OnLog): Promise<void> {
-    if (daemon && isProcessAlive(daemon.unityPid)) await saveDirtyScenesBeforeStop(daemon, onLog);
+    const target = liveForSave();
+    if (target) await saveDirtyScenesBeforeStop(target, onLog);
     await stopUnityDaemon(reason);
   }
 
@@ -1588,12 +1610,18 @@ function createDaemon() {
     const state = await ensureDaemon(projectPath, onLog);
     perfRecord("unity", "ensureDaemon", performance.now() - tEnsure);
     const tRun = performance.now();
-    const res = await requestDaemon<DaemonRunResponse>(
-      state.port,
-      "/run",
-      { method: job.method, args: job.args },
-      config.unityDaemon.requestTimeoutMs
-    );
+    requestsInFlight++;
+    let res: DaemonRunResponse;
+    try {
+      res = await requestDaemon<DaemonRunResponse>(
+        state.port,
+        "/run",
+        { method: job.method, args: job.args },
+        config.unityDaemon.requestTimeoutMs
+      );
+    } finally {
+      requestsInFlight--;
+    }
     perfRecord("unity", job.method.replace(/^UnibridgeTools\./, ""), performance.now() - tRun);
     lastAnsweredAt = Date.now();
     if (!job.passive) scheduleIdleShutdown();

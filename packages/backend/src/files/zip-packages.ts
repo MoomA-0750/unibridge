@@ -3,6 +3,7 @@ import path from "path";
 import crypto from "crypto";
 import yauzl from "yauzl";
 import { config } from "../config.js";
+import { isInside } from "./paths.js";
 
 // ---------------------------------------------------------------------------
 // zip の中の .unitypackage を取り出す。
@@ -76,7 +77,7 @@ export function extractUnityPackagesFromZip(zipPath: string): Promise<ExtractedP
 export function removeExtractedPackage(packagePath: string): void {
   const root = path.resolve(zipExtractRoot());
   const abs = path.resolve(packagePath);
-  if (!abs.startsWith(root + path.sep)) return;
+  if (!isInside(root, abs, false)) return;
   fs.rmSync(abs, { force: true });
   try {
     fs.rmdirSync(path.dirname(abs)); // 空になったら消える。残っていれば何もしない

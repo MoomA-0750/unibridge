@@ -3,6 +3,7 @@ import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { downloadsDir } from "./session.js";
+import { isInside } from "../files/paths.js";
 
 // ---------------------------------------------------------------------------
 // ファイルパネルの操作（新規フォルダ・名前を変更・削除・コピー・移動）。Unity の外のファイルを扱う
@@ -34,7 +35,7 @@ export function rootOf(loc: FsLoc): string {
 export function resolveIn(loc: FsLoc, rel: string, allowRoot = false): string {
   const root = rootOf(loc);
   const abs = path.resolve(root, rel.replace(/^\/+/, ""));
-  if (abs === root ? !allowRoot : !abs.startsWith(root + path.sep)) throw new FsOpError(`Outside the location: ${rel}`, "bad_path");
+  if (!isInside(root, abs, allowRoot)) throw new FsOpError(`Outside the location: ${rel}`, "bad_path");
   if (abs.endsWith(".meta")) throw new FsOpError(`.meta files are moved with their asset: ${rel}`, "bad_path");
   return abs;
 }
@@ -97,7 +98,7 @@ export async function transfer(op: "copy" | "move", from: FsLoc, rel: string, to
   if (!fs.existsSync(src)) throw new FsOpError(`No such file: ${rel}`, "not_found");
   const d = resolveIn(to, dir, true);
   if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) throw new FsOpError(`Not a folder: ${dir}`, "not_found");
-  if (d === src || d.startsWith(src + path.sep)) throw new FsOpError("Cannot put a folder inside itself", "bad_path");
+  if (isInside(src, d)) throw new FsOpError("Cannot put a folder inside itself", "bad_path");
   if (op === "move" && path.dirname(src) === d) return relOf(to, src);
   const out = unique(d, path.basename(src));
   const sameProject = from.kind === "project" && to.kind === "project" && rootOf(from) === rootOf(to);

@@ -40,7 +40,8 @@ import { toolAdaptersRouter } from "./routes/tool-adapters.js";
 import { assistantRouter } from "./routes/assistant.js";
 import { animationRouter } from "./routes/animation.js";
 import { startWorker } from "./jobs/worker.js";
-import { getCurrentProject } from "./projects/manager.js";
+import { getCurrentProject, ProjectNotOpenError } from "./projects/manager.js";
+import { HTTPException } from "hono/http-exception";
 import { apiError } from "./api-errors.js";
 import { PROJECT_HEADER, isValidProjectId, runInProject } from "./projects/scope.js";
 import { projectPathFor } from "./projects/manager.js";
@@ -55,6 +56,34 @@ import { ensureToolData } from "./tools/tool-data.js";
 // Hono アプリ構築
 // ---------------------------------------------------------------------------
 
+/** 毎コマ・毎入力で来る要求（記録に出さない） */
+const CHATTY = [
+  /^\/api\/preview\/stream\/[^/]+$/,
+  /^\/api\/browser\/stream\/[^/]+$/,
+  /^\/api\/browser\/input$/,
+  /^\/api\/preview\/game-input$/,
+  /^\/api\/editor-windows\/[^/]+\/(live-input|modal-input)$/,
+  /^\/api\/animation\/scrub$/,
+];
+function isChattyRequest(method: string, p: string): boolean {
+  return method === "POST" && CHATTY.some((r) => r.test(p));
+}
+
+/** ファイルを変えない POST（アセットの一覧の控えを残してよい） */
+const NON_WRITING = [
+  ...CHATTY,
+  /^\/api\/preview\/(client-diagnostics|pick|vertex|clips|textures|clipping|audit)$/,
+  /^\/api\/browser\/(navigate|resize|act|start|stop|settings)$/,
+  /^\/api\/editor-windows\/[^/]+\/(resize|capture|elements|target|close|detach-preview)$/,
+  /^\/api\/editor-windows\/open$/,
+  /^\/api\/(perf|logs|layouts)(\/.*)?$/,
+  /^\/api\/hierarchy\/visibility$/,
+  /^\/api\/files\/previews$/,
+];
+function isNonWritingRequest(method: string, p: string): boolean {
+  return method === "POST" && NON_WRITING.some((r) => r.test(p));
+}
+
 const app = new Hono();
 
 // 処理の回数と時間（perf/trace.ts。測っている間だけ）。プロジェクトの名乗りより外に置き、名乗りの確かめも数える
@@ -65,12 +94,16 @@ app.use("/api/*", async (c, next) => {
 });
 
 // ミドルウェア
-app.use("*", logger());
+// ★ 2026-11-15: 配信の受け取りの知らせ（1 秒に 20 回ほど）・入力まで 1 行ずつ書き出していた。それらは書かない
+const honoLogger = logger();
+app.use("*", (c, next) => (isChattyRequest(c.req.method, c.req.path) ? next() : honoLogger(c, next)));
 // 書き換える要求（GET 以外）のあとは、シーンとプレハブの一覧を必ずたどり直させる
-// （ファイルの追加・複製・新しいシーン。続けて一覧を頼まれて古い結果を返さないように）
+// （ファイルの追加・複製・新しいシーン。続けて一覧を頼まれて古い結果を返さないように）。
+// ★ 2026-11-15: 配信の受け取りの知らせ・入力・診断などファイルを変えない POST のたびにも忘れていて、
+//   一覧の控えが一度も生き残らなかった。それらは除く
 app.use("*", async (c, next) => {
   await next();
-  if (c.req.method !== "GET") forgetAssetScan();
+  if (c.req.method !== "GET" && !isNonWritingRequest(c.req.method, c.req.path)) forgetAssetScan();
 });
 
 // CORS。
@@ -125,6 +158,15 @@ app.post("/api/perf", async (c) => {
   return c.json({ enabled: perfEnabled() });
 });
 
+// 開いているプロジェクトが無いまま、プロジェクトの要る処理が呼ばれた（409。各ルートで拾い忘れても 500 にしない）
+// ★ 2026-11-15: vpm の /installed などが ProjectNotOpenError を 500 で返していた
+app.onError((err, c) => {
+  if (err instanceof ProjectNotOpenError) return c.json(err.body(), 409);
+  if (err instanceof HTTPException) return err.getResponse();
+  reportLog("system", `[Server] ${c.req.method} ${c.req.path}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`, "error");
+  return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+});
+
 // ヘルスチェック
 app.get("/health", (c) =>
   c.json({ status: "ok", ts: new Date().toISOString() })
@@ -163,6 +205,15 @@ app.route("/api/x", xRouter);
 // ---------------------------------------------------------------------------
 // 起動
 // ---------------------------------------------------------------------------
+
+// ★ 2026-11-15: 待たれていない Promise（ジョブの onLog など）が失敗すると、Node は既定でプロセスごと落ちる。
+//   記録に残して走り続ける（backend が落ちると、走っている取り込み・アップロード・Unity が道連れになる）
+process.on("unhandledRejection", (reason) => {
+  reportLog("system", `[Server] 拾われなかった失敗: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`, "error");
+});
+process.on("uncaughtException", (err) => {
+  reportLog("system", `[Server] 拾われなかった例外: ${err.stack ?? err.message}`, "error");
+});
 
 // 旧い置き場（PROJECTS_ROOT直下の .unibridge-*）から ~/.unibridge/ へ移す。
 // **状態ファイルを読む前に済ませる**（getCurrentProject が新しい場所を見るため）

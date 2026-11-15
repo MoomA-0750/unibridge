@@ -13,6 +13,8 @@ import { containsScripts } from "../browser/downloads-fs.js";
 import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
 import { searchByName } from "../files/search.js";
 import { planCopy, writeCopyPackage } from "../files/cross-project.js";
+import { isInside, normalizeAssetPath, resolveInside } from "../files/paths.js";
+import { Readable } from "stream";
 import { isValidProjectId } from "../projects/scope.js";
 
 // ---------------------------------------------------------------------------
@@ -36,18 +38,20 @@ const MIME_TYPES: Record<string, string> = {
   ".shader": "text/plain",
 };
 
-/** パスをプロジェクトルート基準に解決し、ディレクトリトラバーサルを防ぐ */
-function resolveSafe(projectRoot: string, relativePath: string): string {
-  const base = path.resolve(projectRoot);
-  const resolved = path.resolve(base, relativePath.replace(/^\/+/, ""));
-  // 単純な前方一致だと `base` の兄弟ディレクトリ（例: `<base>-evil`）が
-  // `resolved.startsWith(base)` を満たしてしまい通過してしまうため、
-  // 「baseそのもの」か「baseの直下（区切り文字込み）」かで判定する
-  if (resolved !== base && !resolved.startsWith(base + path.sep)) {
-    throw new Error("Path traversal detected");
-  }
-  return resolved;
+/** パスをプロジェクトルート基準に解決し、ディレクトリトラバーサルを防ぐ（files/paths.ts） */
+const resolveSafe = resolveInside;
+
+/**
+ * 画面から書かせないところ（Git の中身・Unity の作業場所）。
+ * ★ 2026-11-15: PUT /content で `.git/config` などを書き換えられた（hooks を仕込める）
+ */
+const PROTECTED_DIRS = [".git", "Library", "Temp"];
+function isProtectedPath(projectRoot: string, abs: string): boolean {
+  return PROTECTED_DIRS.some((d) => isInside(path.join(projectRoot, d), abs));
 }
+
+/** /content で開く大きさの上限（これより大きいものは文字の編集に向かない） */
+const MAX_TEXT_BYTES = 10 * 1024 * 1024;
 
 function currentProjectRootOrError(c: {
   json: (body: unknown, status: 409) => Response;
@@ -126,13 +130,25 @@ filesRouter.get("/content", (c) => {
     return c.json({ error: "Invalid path" }, 400);
   }
 
-  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+  const st = fs.statSync(target, { throwIfNoEntry: false });
+  if (!st || !st.isFile()) {
     return c.json({ error: "File not found" }, 404);
   }
-
+  // ★ 2026-11-15: 文字かどうかを見る前にファイルを丸ごと読んでいた（数 GB の .unitypackage でも）。
+  //   大きさを先に見て、先頭の 8KB だけで文字かどうかを決める
+  if (st.size > MAX_TEXT_BYTES) return c.json({ error: `File too large to edit (${st.size} bytes)` }, 413);
+  {
+    const fd = fs.openSync(target, "r");
+    try {
+      const head = Buffer.alloc(Math.min(8000, st.size));
+      const n = fs.readSync(fd, head, 0, head.length, 0);
+      // 文字（UTF-8）でないものは開かない（画像などを壊して保存しないため）
+      if (head.subarray(0, n).includes(0)) return c.json(apiError("not_text_file", { path: rel }), 415);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
   const raw = fs.readFileSync(target);
-  // 文字（UTF-8）でないものは開かない（画像などを壊して保存しないため）
-  if (raw.subarray(0, 8000).includes(0)) return c.json(apiError("not_text_file", { path: rel }), 415);
   const content = raw.toString("utf-8");
   // hash は保存のときに「読んだあとで書き換わっていないか」を確かめるのに使う
   return c.json({ path: rel, content, hash: crypto.createHash("sha1").update(raw).digest("hex") });
@@ -160,6 +176,7 @@ filesRouter.put("/content", async (c) => {
   if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
     return c.json({ error: "File not found" }, 404);
   }
+  if (isProtectedPath(projectRoot, target)) return c.json({ error: "This location cannot be written from here" }, 403);
 
   // ★読んだあとでほかから書き換わっていたら（Unity・Git・ほかの端末）、黙って上書きしない
   if (body.baseHash) {
@@ -199,18 +216,20 @@ filesRouter.get("/download", (c) => {
     return c.json({ error: "Invalid path" }, 400);
   }
 
-  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+  const st = fs.statSync(target, { throwIfNoEntry: false });
+  if (!st || !st.isFile()) {
     return c.json({ error: "File not found" }, 404);
   }
 
-  const buffer = fs.readFileSync(target);
   const ext = path.extname(target).toLowerCase();
   const filename = path.basename(target);
 
-  return new Response(new Uint8Array(buffer), {
+  // ★ 2026-11-15: 丸ごとメモリに読んでから返していた（大きなファイルでメモリが膨らむ）。流して返す
+  const body = Readable.toWeb(fs.createReadStream(target)) as ReadableStream<Uint8Array>;
+  return new Response(body, {
     headers: {
       "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
-      "Content-Length": String(buffer.byteLength),
+      "Content-Length": String(st.size),
       "Content-Disposition": `attachment; filename="${encodeURIComponent(filename)}"`,
     },
   });
@@ -226,17 +245,51 @@ filesRouter.get("/download", (c) => {
 // レジュームはPhase 1のEARS要件に含まれないため作らない）。
 // ---------------------------------------------------------------------------
 
+//
+// ★ 2026-11-15: 途中で止まったアップロードの一時ファイルが消えずに残り、宣言した大きさを超えて送っても
+//   受け取り、complete は POST に無い ?path= を返していた（いつも undefined）。
+//   しばらく動きの無いものを消し、大きさを超えたら断り、置いた場所を返す
+// ---------------------------------------------------------------------------
+
 type UploadState = {
   tempPath: string;
   finalPath: string;
+  /** 返すパス（プロジェクトからの相対） */
+  rel: string;
   size: number;
   received: number;
+  /** 最後にチャンクを受けた時刻 */
+  touchedAt: number;
+  /** 書き込み中（チャンクを並べて書かないため） */
+  writing: Promise<void>;
 };
 
 const uploads = new Map<string, UploadState>();
+/** 1 回のアップロードの上限 */
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024 * 1024;
+/** この間チャンクが来なければ捨てる */
+const UPLOAD_IDLE_MS = 60 * 60 * 1000;
 
+function dropUpload(uploadId: string): void {
+  const state = uploads.get(uploadId);
+  if (!state) return;
+  uploads.delete(uploadId);
+  fs.promises.rm(state.tempPath, { force: true }).catch(() => {});
+}
+
+let sweeper: NodeJS.Timeout | null = null;
 function ensureUploadsDir(): void {
   fs.mkdirSync(config.uploadsTempDir, { recursive: true });
+  if (sweeper) return;
+  // 前に動いていた backend が残した一時ファイル（メモリの記録は消えているので続けられない）
+  for (const f of fs.readdirSync(config.uploadsTempDir)) {
+    if (f.endsWith(".part")) fs.rmSync(path.join(config.uploadsTempDir, f), { force: true });
+  }
+  sweeper = setInterval(() => {
+    const now = Date.now();
+    for (const [id, st] of uploads) if (now - st.touchedAt > UPLOAD_IDLE_MS) dropUpload(id);
+  }, 10 * 60 * 1000);
+  sweeper.unref();
 }
 
 filesRouter.post("/upload/start", async (c) => {
@@ -246,9 +299,10 @@ filesRouter.post("/upload/start", async (c) => {
   const body = await c.req.json<{ path: string; size: number }>();
   const { path: rel, size } = body;
 
-  if (!rel || typeof size !== "number" || size < 0) {
+  if (!rel || typeof size !== "number" || !Number.isInteger(size) || size < 0) {
     return c.json({ error: "path and size are required" }, 400);
   }
+  if (size > MAX_UPLOAD_BYTES) return c.json({ error: `File too large (${size} bytes)` }, 413);
 
   let finalPath: string;
   try {
@@ -256,13 +310,22 @@ filesRouter.post("/upload/start", async (c) => {
   } catch {
     return c.json({ error: "Invalid path" }, 400);
   }
+  if (isProtectedPath(projectRoot, finalPath)) return c.json({ error: "This location cannot be written from here" }, 403);
 
   ensureUploadsDir();
   const uploadId = crypto.randomUUID();
   const tempPath = path.join(config.uploadsTempDir, `${uploadId}.part`);
-  fs.writeFileSync(tempPath, Buffer.alloc(0));
+  await fs.promises.writeFile(tempPath, Buffer.alloc(0));
 
-  uploads.set(uploadId, { tempPath, finalPath, size, received: 0 });
+  uploads.set(uploadId, {
+    tempPath,
+    finalPath,
+    rel: path.relative(projectRoot, finalPath).replace(/\\/g, "/"),
+    size,
+    received: 0,
+    touchedAt: Date.now(),
+    writing: Promise.resolve(),
+  });
 
   return c.json({ uploadId });
 });
@@ -273,16 +336,32 @@ filesRouter.put("/upload/:uploadId/chunk", async (c) => {
   if (!state) return c.json({ error: "Unknown uploadId" }, 404);
 
   const chunk = new Uint8Array(await c.req.arrayBuffer());
-  fs.appendFileSync(state.tempPath, chunk);
-  state.received += chunk.byteLength;
+  state.touchedAt = Date.now();
+  // 書き込みは順に（同じアップロードのチャンクが並んで来ても混ざらないように）
+  const write = state.writing.then(async () => {
+    if (state.received + chunk.byteLength > state.size) throw new Error("oversize");
+    await fs.promises.appendFile(state.tempPath, chunk);
+    state.received += chunk.byteLength;
+  });
+  state.writing = write.catch(() => {});
+  try {
+    await write;
+  } catch (e) {
+    if (e instanceof Error && e.message === "oversize") {
+      dropUpload(uploadId);
+      return c.json({ error: `Upload exceeds declared size (${state.size} bytes)` }, 413);
+    }
+    throw e;
+  }
 
   return c.json({ received: state.received, size: state.size });
 });
 
-filesRouter.post("/upload/:uploadId/complete", (c) => {
+filesRouter.post("/upload/:uploadId/complete", async (c) => {
   const uploadId = c.req.param("uploadId");
   const state = uploads.get(uploadId);
   if (!state) return c.json({ error: "Unknown uploadId" }, 404);
+  await state.writing;
 
   if (state.received !== state.size) {
     return c.json(
@@ -306,7 +385,7 @@ filesRouter.post("/upload/:uploadId/complete", (c) => {
   uploads.delete(uploadId);
 
   void stopUnityDaemon("プロジェクトにファイルが追加されたため");
-  return c.json({ path: c.req.query("path"), saved: true });
+  return c.json({ path: state.rel, saved: true });
 });
 
 filesRouter.delete("/upload/:uploadId", (c) => {
@@ -314,12 +393,7 @@ filesRouter.delete("/upload/:uploadId", (c) => {
   const state = uploads.get(uploadId);
   if (!state) return c.json({ error: "Unknown uploadId" }, 404);
 
-  try {
-    fs.unlinkSync(state.tempPath);
-  } catch {
-    // 既に消えていても問題ない
-  }
-  uploads.delete(uploadId);
+  dropUpload(uploadId);
 
   return c.json({ aborted: true });
 });
@@ -405,16 +479,22 @@ filesRouter.post("/previews", async (c) => {
     // 止まっていれば起こさない（作ってある絵だけ返す。起きたら画面が残りを頼み直す）
     if (!isUnityRunning()) return c.json({ previews, pending: ask, unityStopped: true });
     paths.splice(0, paths.length, ...ask);
-    const listFile = path.join(config.screenshotDir, "asset-previews-request.json");
+    // ★ 2026-11-15: 頼みのファイルの名前が決まっていたので、同時に来た頼みが互いの一覧を上書きした。
+    //   頼みごとに名前を変え、終わったら消す
+    const listFile = path.join(config.screenshotDir, `asset-previews-request-${crypto.randomUUID()}.json`);
     fs.writeFileSync(listFile, JSON.stringify(paths), "utf-8");
     let line: string | null = null;
-    await runUnityJob(
-      { executeMethod: "UnibridgeTools.MakeAssetPreviews", idempotent: true, extraArgs: ["-pathsFile", listFile, "-outDir", dir] },
-      (l) => {
-        const m = PREVIEW_LINE.exec(l);
-        if (m) line = m[1];
-      }
-    );
+    try {
+      await runUnityJob(
+        { executeMethod: "UnibridgeTools.MakeAssetPreviews", idempotent: true, extraArgs: ["-pathsFile", listFile, "-outDir", dir] },
+        (l) => {
+          const m = PREVIEW_LINE.exec(l);
+          if (m) line = m[1];
+        }
+      );
+    } finally {
+      fs.rmSync(listFile, { force: true });
+    }
     if (!line) return c.json({ previews, pending: paths });
     const result = JSON.parse(line) as { done: { path: string; file: string }[]; pending: string[] };
     for (const d of result.done) {
@@ -463,12 +543,8 @@ filesRouter.post("/asset-op", async (c) => {
   const parsed = assetOpSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
   const d = parsed.data;
-  const inAssets = (p: string) => {
-    const n = path.posix.normalize(p.replace(/\\/g, "/")).replace(/\/+$/, "");
-    return (n === "Assets" || n.startsWith("Assets/")) && !n.split("/").includes("..") && !n.endsWith(".meta") ? n : null;
-  };
-  const p = inAssets(d.path);
-  const dest = d.dest !== undefined ? inAssets(d.dest) : undefined;
+  const p = normalizeAssetPath(d.path);
+  const dest = d.dest !== undefined ? normalizeAssetPath(d.dest) : undefined;
   if (!p || dest === null) return c.json(apiError("bad_asset_path", { path: d.path }), 400);
   if (d.newName && /[\\/]/.test(d.newName)) return c.json(apiError("bad_asset_path", { path: d.newName }), 400);
   if (!fs.existsSync(path.join(projectRoot, p))) return c.json(apiError("asset_not_found", { path: p }), 404);
@@ -483,8 +559,8 @@ filesRouter.post("/duplicate", async (c) => {
   if (projectRoot instanceof Response) return projectRoot;
   const body = (await c.req.json().catch(() => ({}))) as { path?: unknown };
   const rel = typeof body.path === "string" ? body.path.replace(/\\/g, "/") : "";
-  const normalized = path.posix.normalize(rel);
-  if (!normalized.startsWith("Assets/") || normalized.includes("..") || normalized.endsWith(".meta")) {
+  const normalized = normalizeAssetPath(rel);
+  if (!normalized || normalized === "Assets") {
     return c.json(apiError("bad_asset_path", { path: rel }), 400);
   }
   let abs: string;
@@ -606,7 +682,7 @@ filesRouter.post("/copy-from-project", async (c) => {
   const fromRoot = path.join(config.projectsRoot, d.from);
   if (path.resolve(fromRoot) === path.resolve(projectRoot)) return c.json({ error: "from is the current project" }, 400);
   if (!fs.existsSync(path.join(fromRoot, "Assets"))) return c.json(apiError("project_not_found"), 404);
-  const plan = planCopy(fromRoot, projectRoot, d.paths, d.withDependencies !== false);
+  const plan = await planCopy(fromRoot, projectRoot, d.paths, d.withDependencies !== false);
   const summary = {
     items: plan.items.map((i) => ({ path: i.path, folder: i.folder, size: i.size })),
     alreadyPresent: plan.alreadyPresent,

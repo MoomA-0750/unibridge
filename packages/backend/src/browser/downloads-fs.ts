@@ -14,6 +14,7 @@ import path from "path";
 import yauzl from "yauzl";
 import { execFile } from "child_process";
 import { downloadsDir } from "./session.js";
+import { isInside } from "../files/paths.js";
 
 export type DownloadEntry = {
   name: string;
@@ -31,7 +32,7 @@ export class DownloadPathError extends Error {}
 export function resolveDownload(rel: string): string {
   const root = path.resolve(downloadsDir());
   const abs = path.resolve(root, rel.replace(/^\/+/, ""));
-  if (abs !== root && !abs.startsWith(root + path.sep)) throw new DownloadPathError(rel);
+  if (!isInside(root, abs)) throw new DownloadPathError(rel);
   return abs;
 }
 
@@ -195,7 +196,7 @@ async function extractZipInto(abs: string, task: LocalTask): Promise<string> {
 export function resolveInProject(projectRoot: string, rel: string): string {
   const root = path.resolve(projectRoot);
   const abs = path.resolve(root, rel.replace(/^\/+/, ""));
-  if (abs !== root && !abs.startsWith(root + path.sep)) throw new DownloadPathError(rel);
+  if (!isInside(root, abs)) throw new DownloadPathError(rel);
   return abs;
 }
 

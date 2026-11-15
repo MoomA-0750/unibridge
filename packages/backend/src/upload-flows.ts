@@ -15,6 +15,7 @@ import { runInProject } from "./projects/scope.js";
 import { readUploadResult, type UploadBuildTarget, type UploadResult } from "./unity/upload.js";
 import { reportLog } from "./logs/bus.js";
 import { setUploadRequestStatus } from "./upload-requests.js";
+import { jobEvents } from "./jobs/worker.js";
 
 export type PreAgreement = {
   agreementText: string;
@@ -117,7 +118,20 @@ async function waitJob(id: string): Promise<{ state: "completed" | "failed"; rea
       if (state === "failed") return { state: "failed", reason: job.failedReason };
     }
     if (Date.now() > deadline) return { state: "failed", reason: "timed out waiting for the job" };
-    await new Promise((r) => setTimeout(r, 2000));
+    // ★終わった知らせ（同じプロセスの worker）で起きる。取りこぼしに備えて 30 秒でも確かめ直す
+    //   （2 秒ごとに Redis を 3 往復していた。2026-11-15 のレビュー）
+    await new Promise<void>((resolve) => {
+      const onSettled = (settledId: string) => {
+        if (settledId === id) done();
+      };
+      const timer = setTimeout(() => done(), 30_000);
+      function done() {
+        clearTimeout(timer);
+        jobEvents.off("settled", onSettled);
+        resolve();
+      }
+      jobEvents.on("settled", onSettled);
+    });
   }
 }
 
@@ -136,11 +150,17 @@ export async function startUploadFlow(
   if (existing) return existing;
   const f: UploadFlow = { ...input, id: input.prepareJobId, projectId, state: "preparing", createdAt: now, updatedAt: now };
   flows.set(f.id, f);
-  await unityQueue.add(
-    "upload-prepare",
-    { name: "upload-prepare", scenePath: f.scenePath, targetId: f.targetId, targetPath: f.targetPath },
-    { jobId: f.prepareJobId },
-  );
+  try {
+    await unityQueue.add(
+      "upload-prepare",
+      { name: "upload-prepare", scenePath: f.scenePath, targetId: f.targetId, targetPath: f.targetPath },
+      { jobId: f.prepareJobId },
+    );
+  } catch (e) {
+    // 積めなかった進行を残さない（同じ番号で送り直すと、止まったままの進行が返っていた）
+    flows.delete(f.id);
+    throw e;
+  }
   update(f, { state: "preparing" });
   void runInProject(projectId, () => drive(f)).catch((e: unknown) => {
     update(f, { state: "failed", message: e instanceof Error ? e.message : String(e) });

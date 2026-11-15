@@ -251,6 +251,8 @@ projectsRouter.post(
 // ---------------------------------------------------------------------------
 projectsRouter.get("/:id/thumbnail", (c) => {
   const id = c.req.param("id");
+  // ★ 2026-11-15: id を確かめずにパスに入れていた（`..%2F` でサムネイルのフォルダの外の .png を読めた）
+  if (!isValidProjectId(id)) return c.notFound();
   const thumbPath = path.join(config.thumbnailsDir, `${id}.png`);
   if (!fs.existsSync(thumbPath)) return c.notFound();
   const buf = fs.readFileSync(thumbPath);
@@ -287,11 +289,15 @@ projectsRouter.post("/:id/pull", async (c) => {
   if (!project) return c.json(apiError("project_not_found"), 404);
   if (!project.hasGit) return c.json(apiError("not_a_git_repo"), 400);
 
-  // pull ジョブを BullMQ に投入（プロジェクトパスを明示）
-  const job = await unityQueue.add("git-pull" as never, {
-    name: "git-pull",
-    projectPath: project.path,
-  } as never);
+  // pull ジョブを BullMQ に投入（プロジェクトパスを明示）。
+  // ★ 2026-11-15: 頼んだタブのプロジェクトの列に積んでいたので、worker が止める Unity が別のプロジェクトのものになった。
+  //   :id のプロジェクトの列に積む（サムネイルの撮り直しと同じ）
+  const job = await runInProject(id, () =>
+    unityQueue.add("git-pull" as never, {
+      name: "git-pull",
+      projectPath: project.path,
+    } as never),
+  );
 
   return c.json({ id: job.id, status: "queued", projectId: id }, 202);
 });

@@ -65,6 +65,10 @@ const UNCLAIMED_TTL_MS = 2 * 60 * 1000;
 const UNANSWERED_TTL_MS = 60 * 60 * 1000;
 /** 終わった依頼を覚えておく時間（道具が結果を読みに来るまで） */
 const FINISHED_TTL_MS = 60 * 60 * 1000;
+/** 下調べ中・確認待ちのまま動きが無いとき、これより経ったら諦める */
+const STALLED_TTL_MS = 30 * 60 * 1000;
+/** 実行中のまま動きが無いとき、これより経ったら諦める */
+const EXECUTING_TTL_MS = 2 * 60 * 60 * 1000;
 
 const requests = new Map<string, UploadRequest>();
 let seq = 0;
@@ -81,6 +85,16 @@ function sweep(now = Date.now()): void {
       r.message =
         "No unibridge page with this project was open and recently used, so the upload confirmation could not be shown. " +
         "Ask the user to open the project in unibridge (and tap the page once), then call upload_avatar again.";
+      r.updatedAt = now;
+    }
+    // ★受け持った画面が閉じられる（スマホでアプリを切り替える）と、preparing・confirming のまま残り、次の依頼を
+    //   backend の起動し直しまで断り続けていた（2026-11-15 のレビュー）。動きが無いまま経ったものは諦める
+    //   （アップロード本体は 1 つの仕事を最長 90 分待つので、executing は長めに見る）
+    const stale =
+      (r.status === "preparing" || r.status === "confirming") ? STALLED_TTL_MS : r.status === "executing" ? EXECUTING_TTL_MS : 0;
+    if (stale && now - r.updatedAt > stale) {
+      r.message = `The upload stayed "${r.status}" without progress and was given up. Check the Upload panel, then try again.`;
+      r.status = "expired";
       r.updatedAt = now;
     }
     if (isFinal(r.status) && now - r.updatedAt > FINISHED_TTL_MS) requests.delete(r.id);

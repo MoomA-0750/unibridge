@@ -14,10 +14,10 @@
 // 書き込み（いいね・投稿）はしない。読むだけ
 // =============================================================================
 
-import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
+import { imageCachePath, imageExt, imageType, saveCachedImage } from "../files/image-cache.js";
 
 const API = "https://api.fxtwitter.com";
 /** 名乗る名前（連絡先は書かない） */
@@ -226,18 +226,12 @@ export async function xImage(u: string, size: XImageSize = "small"): Promise<{ f
   const url = new URL(u);
   url.searchParams.set("name", size);
   const src = url.toString();
-  const ext = (url.searchParams.get("format") ?? /\.(png|webp|jpe?g)$/i.exec(url.pathname)?.[1] ?? "jpg").toLowerCase().replace("jpeg", "jpg");
-  const file = path.join(dir, crypto.createHash("sha1").update(src).digest("hex") + "." + ext);
-  const type = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+  const ext = imageExt(url.searchParams.get("format") ?? /\.(png|webp|jpe?g)$/i.exec(url.pathname)?.[1]);
+  const file = imageCachePath(dir, src, ext);
+  const type = imageType(ext);
   if (fs.existsSync(file)) return { file, type };
   const res = await fetch(src, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`image ${res.status}`);
-  fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
-  // 控えは新しい 2000 枚まで
-  const files = fs.readdirSync(dir);
-  if (files.length > 2000) {
-    const sorted = files.map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => a.t - b.t);
-    for (const { f } of sorted.slice(0, files.length - 2000)) fs.rmSync(path.join(dir, f), { force: true });
-  }
+  await saveCachedImage(dir, file, Buffer.from(await res.arrayBuffer()));
   return { file, type };
 }

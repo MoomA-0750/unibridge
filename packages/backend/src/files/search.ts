@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isInside } from "./paths.js";
 
 // ---------------------------------------------------------------------------
 // 名前で探す（「ファイル」パネルの検索欄。Unity の Project の検索と同じく、見ているフォルダの下を全部見る）
@@ -100,7 +101,7 @@ export async function searchByName(root: string, base: string, query: string): P
     : null;
   const top = path.resolve(root);
   const start = path.resolve(top, base.replace(/^\/+/, ""));
-  if (start !== top && !start.startsWith(top + path.sep)) throw new Error("Path traversal detected");
+  if (!isInside(top, start)) throw new Error("Path traversal detected");
   const entries: SearchEntry[] = [];
   if (terms.length === 0 && typeTerms.length === 0 && labelTerms.length === 0) return { entries, truncated: false };
   let visits = 0;

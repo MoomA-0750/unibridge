@@ -1,5 +1,5 @@
 import fs from "fs";
-import { ACCOUNT_CONFIG_KEY, accountForUrl, gitAuthEnv } from "../git/accounts.js";
+import { ACCOUNT_CONFIG_KEY, ACCOUNT_ORIGIN_CONFIG_KEY, accountForUrl, gitAuthEnv } from "../git/accounts.js";
 import { CodedError } from "../api-errors";
 import path from "path";
 import { execFile } from "child_process";
@@ -145,21 +145,21 @@ export async function scanProjects(): Promise<Project[]> {
 
   const entries = fs.readdirSync(root, { withFileTypes: true });
   const projects: Project[] = [];
+  const dirs = entries.filter(
+    // 隠しディレクトリはスキップ。Assets/ がなければ Unity プロジェクトではない
+    (e) => e.isDirectory() && !e.name.startsWith(".") && fs.existsSync(path.join(root, e.name, "Assets")),
+  );
+  // リモートの URL は並べて読む（★1件ずつ待っていた。2026-11-15）
+  const remotes = await Promise.all(
+    dirs.map((e) => (fs.existsSync(path.join(root, e.name, ".git")) ? getRemoteUrl(path.join(root, e.name)) : Promise.resolve(undefined))),
+  );
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    // 隠しディレクトリはスキップ
-    if (entry.name.startsWith(".")) continue;
-
+  for (const [i, entry] of dirs.entries()) {
     const projectPath = path.join(root, entry.name);
     const assetsDir = path.join(projectPath, "Assets");
-
-    // Assets/ がなければ Unity プロジェクトではない
-    if (!fs.existsSync(assetsDir)) continue;
-
     const hasGit = fs.existsSync(path.join(projectPath, ".git"));
     const stat = fs.statSync(assetsDir);
-    const remoteUrl = hasGit ? await getRemoteUrl(projectPath) : undefined;
+    const remoteUrl = remotes[i];
 
     // ★**選択中のプロジェクトは、ここでも揃える**（選んだ時と同じ処理）。
     //   画面は「選択済みなのに揃っていない＝自動配置に失敗した」と読んで
@@ -232,43 +232,6 @@ export function getCurrentProject(): Project | null {
     lastModified: stat.mtime.toISOString(),
     ...readSetupState(projectPath),
   };
-}
-
-/**
- * Unityが吐いた結果のキャッシュを捨てる。
- *
- * **これらはプロジェクト別になっていない。** `screenshotDir` に1つずつ置いてあり、
- * 「最後にダンプしたもの」しか持たない。プロジェクトを切り替えたあとも
- * 残っていると、`GET /api/hierarchy` が**前のプロジェクトの中身**を返す。
- *
- * 実際、新しく作ったプロジェクトを開いた画面に、**すでに削除した別プロジェクトの**
- * シーン名（`Scene: Assets/Scenes/Second.unity`）が出ていた（2026-08-14に実測）。
- * 画面が嘘をつくので、切り替えの時点で捨てる。
- *
- * 捨てれば「まだHierarchyが取得されていません」に戻るだけで、
- * 「更新」を押せば正しいものが入る。
- */
-function clearProjectScopedCaches(): void {
-  // ★メニューの一覧・コンポーネントの型・窓の型も、入っているパッケージで変わる。
-  //   残していたので、切り替えた先の Menus に前のプロジェクトの一覧が出ていた（2026-10-06）
-  for (const name of [
-    "hierarchy.json",
-    "inspector.json",
-    "edits.json",
-    "scenes.json",
-    "menu-items.json",
-    "menu-run.json",
-    "component-types.json",
-    "editor-windows.json",
-    "editor-window-types.json",
-    "structural-edit.json",
-  ]) {
-    try {
-      fs.rmSync(path.join(config.screenshotDir, name), { force: true });
-    } catch {
-      // 消せなくても致命的ではない（次のダンプで上書きされる）
-    }
-  }
 }
 
 export function setCurrentProject(id: string): Project {
@@ -344,6 +307,14 @@ export function beginProjectSwitch(): () => void {
 }
 
 export function requireCurrentProjectPath(): string {
+  // ★道筋だけが要る呼び出し（Scene の配信なら毎秒 20 回）で、git の有無・スクリプトの突き合わせまで
+  //   作らない（2026-11-15）。消えたプロジェクトを選び直す扱いは getCurrentProject と同じにする
+  const scoped = scopedProjectId();
+  const id = scoped ?? loadState().currentProjectId;
+  if (id) {
+    const projectPath = projectPathFor(id);
+    if (fs.existsSync(path.join(projectPath, "Assets"))) return projectPath;
+  }
   const p = getCurrentProject();
   if (!p) {
     throw new ProjectNotOpenError();
@@ -414,6 +385,19 @@ export async function cloneProject(
     await new Promise<void>((resolve) =>
       execFile("git", ["config", ACCOUNT_CONFIG_KEY, account.id], { cwd: dest }, () => resolve()),
     );
+    // クローンしたホストも残す（トークンを付けてよいホスト。origin を別のホストへ向け直したら付けない）
+    let origin = "";
+    try {
+      const u = new URL(opts.url);
+      origin = `${u.protocol}//${u.host}`;
+    } catch {
+      // http(s) でない URL には extraHeader が効かないので残さない
+    }
+    if (origin) {
+      await new Promise<void>((resolve) =>
+        execFile("git", ["config", ACCOUNT_ORIGIN_CONFIG_KEY, origin], { cwd: dest }, () => resolve()),
+      );
+    }
   }
 
   // clone 後に Assets/ が存在しない = Unity プロジェクトではない

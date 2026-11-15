@@ -1,6 +1,6 @@
 import { perfSpan } from "../perf/trace.js";
 import { sceneViewFlags } from "../unity/scene-view.js";
-import { ACCOUNT_CONFIG_KEY, accountForUrl, gitAccount, gitAuthEnv } from "../git/accounts.js";
+import { remoteEnv } from "../git/accounts.js";
 import { Worker, type Job } from "bullmq";
 import { isReadOnlyJob } from "./quiet.js";
 import { EventEmitter } from "node:events";
@@ -43,9 +43,9 @@ import {
 import { getDaemonPlayState } from "../unity/daemon.js";
 import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
-import { queueFor, queueNameFor, setOnQueueCreated } from "./queue.js";
+import { peekQueue, queueFor, queueNameFor, setOnQueueCreated } from "./queue.js";
 import { activeProjectId, baseProjectOf, isMirrorKey, isValidProjectId, runInProject } from "../projects/scope.js";
-import { mirrorPathFor, mirrorSyncSettled, syncMirror } from "../projects/mirror.js";
+import { mirrorPathFor, mirrorSyncSettled, setMirrorWriterGuard, syncMirror } from "../projects/mirror.js";
 import { syncEditorScripts } from "../projects/editor-scripts.js";
 import { saveDirtyScenesNow } from "../unity/daemon.js";
 import { poseArgs, type PreviewPose } from "./types.js";
@@ -330,12 +330,10 @@ function logSourceForJob(name: JobName): LogSource {
   }
 }
 
-/**
- * 撮影の段階の目印（画面の段階の一覧が照合する。`frontend/lib/upload-steps.ts` と1文字ずつ揃えること）
- */
 /** 写しで走らせるときの目印（画面の段階の一覧は今は照合しない） */
 const MIRROR_START_LINE = "[Upload] 元のプロジェクトの Unity を止めずに、写しで走らせます";
 const MIRROR_WAITED_LINE = "[Upload] アップロード用の写しを揃え終えるまで待ちました";
+/** 撮影の段階の目印（画面の段階の一覧が照合する。`frontend/lib/upload-steps.ts` と1文字ずつ揃えること） */
 const UPLOAD_THUMBNAIL_START_LINE = "[Upload] サムネイルを今の視点で撮ります";
 const UPLOAD_THUMBNAIL_DONE_LINE = "[Upload] サムネイルを撮りました";
 
@@ -344,7 +342,13 @@ async function captureScreenshot(
   data: { scenePath?: string; pose?: PreviewPose; width?: number; height?: number; view?: string },
   onLog: (line: string) => Promise<void> | void
 ): Promise<void> {
-  await runUnityJob(
+  // ★写しの列の中（アップロードのサムネイル）でも、撮るのは元のプロジェクトの常駐で。写しで撮ると、
+  //   写しの常駐をわざわざ起こし（直後の GUI の実行で止める）、立てる数の上限にも数えられて本人の
+  //   ほかのプロジェクトの常駐を止めかねなかった（2026-11-15 のレビュー）。写しは揃えた直後なので中身は同じ。
+  //   結果の置き場（config.screenshotDir）は写しでも元のプロジェクトのもの
+  const scope = activeProjectId();
+  const base = isMirrorKey(scope) ? baseProjectOf(scope!) : null;
+  const run = () => runUnityJob(
     {
       executeMethod: "UnibridgeTools.CaptureScreenshot", idempotent: true,
       extraArgs: [
@@ -359,8 +363,9 @@ async function captureScreenshot(
     },
     onLog
   );
-  // スクリーンショットを現在のプロジェクトのサムネイルとして保存
-  const current = getCurrentProject();
+  await (base ? runInProject(base, run) : run());
+  // スクリーンショットを現在のプロジェクトのサムネイルとして保存（写しなら元のプロジェクトの）
+  const current = base ? { id: base } : getCurrentProject();
   if (current) {
     const srcPath = path.join(config.screenshotDir, "latest.png");
     if (fs.existsSync(srcPath)) {
@@ -371,6 +376,24 @@ async function captureScreenshot(
     }
   }
 }
+
+// 写しを揃える前に、元のプロジェクトで走っている書き換えの仕事（取り込みなど）が終わるのを待つ（projects/mirror.ts）
+setMirrorWriterGuard(async (base, onLog) => {
+  const deadline = Date.now() + 60 * 60_000;
+  let told = false;
+  for (;;) {
+    const q = peekQueue(base);
+    const active = q ? await q.getActive().catch(() => []) : [];
+    const writer = active.find((j) => j?.data && !isReadOnlyJob(j.data));
+    if (!writer) return;
+    if (!told) {
+      told = true;
+      await onLog?.(`[Mirror] 元のプロジェクトで「${writer.data.name}」が終わるのを待ってから写しを揃えます`);
+    }
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${writer.data.name} on ${base}`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+});
 
 /**
  * 仕事が終わった（成功・失敗とも）ことを、同じプロセスの中に知らせる（`settled`、引数は仕事の id）。
@@ -475,8 +498,10 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
       // **呼び出し先が「これはエラーだ」と知っている**行があるため。
       // 既定のinfoのままだと、集約ログで他の進捗に埋もれる
       const onLog = async (line: string, level: LogLevel = "info") => {
-        await job.log(line);
         pushLog(source, line, level);
+        // ★呼ぶ側の多く（Unity の出力の1行ごと）は待たずに捨てるので、ここで投げない。Redis の異常や
+        //   消えた仕事で reject すると、受け手の無い reject で backend ごと落ちかねなかった（2026-11-15 のレビュー）
+        await job.log(line).catch(() => undefined);
       };
 
       // ★(a) backend が起動し直して途中で止まった仕事を、最初からやり直さない。
@@ -522,12 +547,15 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
         const scope = activeProjectId();
         /** 下調べを元の常駐で済ませた結果（済ませられなければ null。写しの Unity で下調べする） */
         let daemonPrepared: Awaited<ReturnType<typeof tryPrepareInDaemon>> = null;
+        /** 元の未保存のシーンをもう保存した（2回呼ばない） */
+        let savedBase = false;
         if (isMirrorKey(scope)) {
           const base = baseProjectOf(scope!);
           const needsScene = name === "upload-prepare" || name === "upload-execute" || name === "upload-bench";
           if (name === "upload-prepare") {
             // 下調べはまず元の常駐で（読むだけなので写しは要らない）。できなければ写しを揃えて写しの Unity で
             await runInProject(base, () => saveDirtyScenesNow(onLog));
+            savedBase = true;
             const d = job.data as { scenePath?: string; targetId?: string; targetPath?: string; buildTarget?: string };
             daemonPrepared = await tryPrepareInDaemon(
               { scenePath: d.scenePath, targetId: d.targetId, targetPath: d.targetPath, buildTarget: d.buildTarget as never },
@@ -536,7 +564,7 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
           }
           if (!daemonPrepared && (needsScene || !fs.existsSync(path.join(mirrorPathFor(base), "Assets")))) {
             await onLog(MIRROR_START_LINE);
-            await runInProject(base, () => saveDirtyScenesNow(onLog));
+            if (!savedBase) await runInProject(base, () => saveDirtyScenesNow(onLog));
             syncEditorScripts(await syncMirror(base, onLog, { id: String(job.id), name }));
           }
         } else if (scope && !isReadOnlyJob(job.data) && (await mirrorSyncSettled(scope))) {
@@ -1307,26 +1335,11 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
 
             await onLog(`[git] git pull ${remote}${branch ? ` ${branch}` : ""} in ${projectPath}`);
 
-            // 登録した Git アカウントで認証する（リモートのホストが合うもの。git/accounts.ts）
-            let remoteUrl = "";
-            try {
-              remoteUrl = (await execFileAsync("git", ["remote", "get-url", remote], { cwd: projectPath })).stdout.trim();
-            } catch {
-              // リモートが無ければ git がそのまま断る
-            }
+            // 登録した Git アカウントで認証する（git/accounts.ts の remoteEnv。Git パネルの pull・push と同じ決まり）
             const { stdout, stderr } = await execFileAsync("git", args, {
               cwd: projectPath,
               maxBuffer: 2 * 1024 * 1024,
-              env: await (async () => {
-                let marked = "";
-                try {
-                  marked = (await execFileAsync("git", ["config", "--get", ACCOUNT_CONFIG_KEY], { cwd: projectPath })).stdout.trim();
-                } catch {
-                  // 印が無い
-                }
-                const account = (marked ? gitAccount(marked) : null) ?? (remoteUrl ? accountForUrl(remoteUrl) : null);
-                return { ...process.env, ...gitAuthEnv(account, remoteUrl || undefined) };
-              })(),
+              env: await remoteEnv(projectPath, remote),
             }).catch((e: { stdout?: string; stderr?: string; message: string }) => {
               throw new Error(e.stderr ?? e.message);
             });
@@ -1367,8 +1380,9 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
 function attachWorkerHandlers(worker: Worker<AnyJobData>) {
   worker.on("completed", (job) => {
     console.log(`[Worker] job completed: ${job.id} (${job.data.name})`);
-    // 取り込み・メニュー・新しいシーンなどでファイルが増えたかもしれない
-    forgetAssetScan();
+    // 取り込み・メニュー・新しいシーンなどでファイルが増えたかもしれない（読むだけの仕事では捨てない。
+    // ★撮影・Hierarchy の読み込みのたびに捨て、次のシーン・プレハブの一覧で Assets 全体をたどり直していた。2026-11-15）
+    if (!job.data || !isReadOnlyJob(job.data)) forgetAssetScan();
     jobEvents.emit("settled", job.id);
   });
 

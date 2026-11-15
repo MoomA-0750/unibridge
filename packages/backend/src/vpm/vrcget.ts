@@ -167,6 +167,20 @@ export async function vrcgetOutdated(
   }
 }
 
+/** VPM のパッケージ名（com.vrchat.avatars など）と版（1.2.3・1.2.3-beta.1・>=1.0 など） */
+export const VPM_PACKAGE_ID = /^[a-z0-9][a-z0-9._-]*$/i;
+export const VPM_VERSION = /^[0-9A-Za-z.+<>=^~*| -]+$/;
+
+/**
+ * ★ 2026-11-15: 名前・版を確かめずに vrc-get の引数に入れていた。`-` で始まる値がオプションとして読まれる
+ */
+function assertPackageArgs(packageId: string, version?: string): void {
+  if (!VPM_PACKAGE_ID.test(packageId)) throw new Error(`Invalid package id: ${JSON.stringify(packageId)}`);
+  if (version !== undefined && (!VPM_VERSION.test(version) || version.trimStart().startsWith("-"))) {
+    throw new Error(`Invalid version: ${JSON.stringify(version)}`);
+  }
+}
+
 /** パッケージをインストールする */
 export async function vrcgetInstall(
   projectPath: string,
@@ -174,6 +188,7 @@ export async function vrcgetInstall(
   version?: string,
   onLog?: (line: string) => void
 ): Promise<void> {
+  assertPackageArgs(packageId, version);
   const bin = await findVrcget();
   if (!bin) throw new VrcgetMissingError();
 
@@ -210,6 +225,7 @@ export async function vrcgetRemove(
   packageId: string,
   onLog?: (line: string) => void
 ): Promise<void> {
+  assertPackageArgs(packageId);
   const bin = await findVrcget();
   if (!bin) throw new VrcgetMissingError();
 
@@ -237,6 +253,7 @@ function vrcgetUpgradeOne(
   version: string | undefined,
   onLog?: (line: string) => void
 ): Promise<void> {
+  assertPackageArgs(packageId, version);
   const args = ["upgrade", packageId];
   if (version) args.push(version);
   args.push("--project", projectPath, "--yes");

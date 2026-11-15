@@ -49,6 +49,11 @@ export function queueFor(projectKey: string): Queue<AnyJobData> {
   return q;
 }
 
+/** もうある列（無ければ null。見るだけのときに、列と worker を作らずに済ませる） */
+export function peekQueue(projectKey: string): Queue<AnyJobData> | null {
+  return queues.get(projectKey) ?? null;
+}
+
 /** 列のあるプロジェクト */
 export function queueKeys(): string[] {
   return [...queues.keys()];

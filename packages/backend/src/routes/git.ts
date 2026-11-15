@@ -19,6 +19,15 @@ import { stopUnityDaemon } from "../unity/process.js";
 
 export const gitRouter = new Hono();
 
+/** ブランチ・リモートの名前（`-` で始まる名前などはオプションとして読まれるので断る。git/local.ts） */
+const refName = z.string().min(1).refine(local.isValidRefName, { message: "invalid branch/remote name" });
+
+/** 数のクエリ（数でなければ既定値。★ 2026-11-15: Number("x") の NaN がそのまま git に渡っていた） */
+function intQuery(raw: string | undefined, def: number, min: number, max: number): number {
+  const n = raw === undefined ? NaN : Math.trunc(Number(raw));
+  return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : def;
+}
+
 // ProjectNotOpenError を 409 に変換するミドルウェア
 gitRouter.onError((err, c) => {
   if (
@@ -151,8 +160,8 @@ gitRouter.post("/local/init", async (c) => {
  * ローカルコミット履歴
  */
 gitRouter.get("/local/log", async (c) => {
-  const limit = Number(c.req.query("limit") ?? 30);
-  const commits = await local.localLog(Math.min(limit, 200));
+  const limit = intQuery(c.req.query("limit"), 30, 1, 200);
+  const commits = await local.localLog(limit);
   return c.json({ commits });
 });
 
@@ -175,7 +184,7 @@ gitRouter.get("/local/branches", async (c) => {
 gitRouter.get("/local/diff", async (c) => {
   const filePath = c.req.query("file");
   const staged = c.req.query("staged") === "true";
-  const context = Number(c.req.query("context") ?? 3);
+  const context = intQuery(c.req.query("context"), 3, 0, 1000);
 
   const [patch, stat] = await Promise.all([
     local.localDiff({ filePath, staged, context }),
@@ -192,7 +201,7 @@ gitRouter.get("/local/diff", async (c) => {
 gitRouter.post(
   "/local/checkout",
   zValidator("json", z.object({
-    branch: z.string().min(1),
+    branch: refName,
     create: z.boolean().optional(),
   })),
   async (c) => {
@@ -255,8 +264,8 @@ gitRouter.post(
 gitRouter.post(
   "/local/push",
   zValidator("json", z.object({
-    remote: z.string().optional(),
-    branch: z.string().optional(),
+    remote: refName.optional(),
+    branch: refName.optional(),
   })),
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
@@ -276,8 +285,8 @@ gitRouter.post(
 gitRouter.post(
   "/local/pull",
   zValidator("json", z.object({
-    remote: z.string().optional(),
-    branch: z.string().optional(),
+    remote: refName.optional(),
+    branch: refName.optional(),
   })),
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
@@ -341,7 +350,7 @@ gitRouter.get("/remote/commits", async (c) => {
     c.req.query("owner"), c.req.query("repo")
   );
   const branch = c.req.query("branch");
-  const limit = Number(c.req.query("limit") ?? 30);
+  const limit = intQuery(c.req.query("limit"), 30, 1, 200);
   const commits = await gitea.getCommits(owner, repo, { branch, limit });
   return c.json({ owner, repo, commits });
 });

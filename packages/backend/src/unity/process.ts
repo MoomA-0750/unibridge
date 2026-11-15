@@ -194,10 +194,9 @@ function createUnityRunner() {
     const className = executeMethod.split(".")[0];
     const scriptPath = editorScriptPath(projectPath, className);
 
-    // **揃っていれば配置し直さない。** 配置は git の追跡の確認でスクリプトごとに
-    // git を起動する（10本×2回）。Windows では1回約60msで、Unity を呼ぶたびに
-    // 約1.2秒 backend ごと止まり、Scene の配信が1秒に1枚弱しか出ていなかった
-    // （Unity 側の1枚は約50ms）。中身の突き合わせだけなら数ms
+    // **揃っていれば配置し直さない。** 配置は git の追跡の確認で git を起動する（Windows では
+    // 1回 0.2 秒ほど）。Unity を呼ぶたびに backend ごと止まり、Scene の配信が1秒に1枚弱しか
+    // 出ていなかったことがある。突き合わせは大きさと更新時刻を見るだけなので数ms
     if (Object.values(readScriptStates(projectPath)).every((s) => s === "up-to-date")) return;
 
     const result = syncEditorScripts(projectPath);
@@ -873,11 +872,6 @@ function inProject<T>(fn: (i: CreateUnityRunnerInstance) => T): T {
   }
   const target = inst;
   return key ? runInProject(key, () => fn(target)) : fn(target);
-}
-
-/** 実体のあるプロジェクトの id（まだ一度も使っていないプロジェクトは入らない） */
-export function createUnityRunnerKeys(): string[] {
-  return [...instances.keys()].filter((k) => k !== "");
 }
 
 export function runUnityJob(...args: Parameters<CreateUnityRunnerInstance["runUnityJob"]>): ReturnType<CreateUnityRunnerInstance["runUnityJob"]> {

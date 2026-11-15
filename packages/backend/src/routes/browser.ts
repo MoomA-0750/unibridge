@@ -33,7 +33,10 @@ import {
   currentBrowserTab,
   runInBrowserTab,
 } from "../browser/session.js";
-import { requireCurrentProjectPath, ProjectNotOpenError, scanProjects } from "../projects/manager.js";
+import { requireCurrentProjectPath, ProjectNotOpenError, projectPathFor } from "../projects/manager.js";
+import { isValidProjectId } from "../projects/scope.js";
+import { createDaemonKeys, peekDaemonRunning } from "../unity/daemon.js";
+import { isInside, samePath } from "../files/paths.js";
 import { queuePackageImport } from "../files/package-import.js";
 import { packageContentsResponse, parseSelection } from "../files/package-contents.js";
 import { searchByName } from "../files/search.js";
@@ -404,10 +407,19 @@ browserRouter.post("/files/extract", async (c) => {
   }
 });
 
-/** 名前（id）からプロジェクトの場所。無ければ null */
+/**
+ * 名前（id）からプロジェクトの場所。無ければ null。
+ * ★ 2026-11-15: サムネイル・検索・一覧のたびに scanProjects()（全プロジェクトを読む）を呼んでいた。
+ *   id を確かめて場所を引き、Assets があるかだけ見る
+ */
 async function projectRoot(id: string): Promise<string | null> {
-  const p = (await scanProjects()).find((x) => x.id === id);
-  return p?.path ?? null;
+  if (!isValidProjectId(id)) return null;
+  const root = projectPathFor(id);
+  try {
+    return (await fs.promises.stat(path.join(root, "Assets"))).isDirectory() ? root : null;
+  } catch {
+    return null;
+  }
 }
 
 browserRouter.get("/project-files", async (c) => {
@@ -522,18 +534,24 @@ async function locOf(b: LocBody | undefined): Promise<FsLoc | null> {
   return null;
 }
 
-/** 開いているプロジェクトの Assets の中か（Unity の中で操作するもの） */
+/**
+ * 開いているプロジェクトの Assets の中か（Unity の中で操作するもの）。
+ * ★ 2026-11-15: rel を整えずに前方一致で見ていたので、`./Assets`・`Foo/../Assets`・（Windows の）`assets` で
+ *   すり抜けた。見るのも頼んだタブのプロジェクトだけで、ほかのタブで Unity が開いているプロジェクトは素通りだった。
+ *   絶対パスにして root/Assets と比べ（Windows は大文字小文字を見ない）、Unity が動いているプロジェクトも含める
+ */
 function inOpenAssets(loc: FsLoc, rel: string): boolean {
   if (loc.kind !== "project") return false;
-  let current: string;
+  let open = false;
   try {
-    current = requireCurrentProjectPath();
+    open = samePath(requireCurrentProjectPath(), loc.root);
   } catch {
-    return false;
+    // 開いているプロジェクトが無い
   }
-  if (path.resolve(current) !== path.resolve(loc.root)) return false;
-  const n = rel.replace(/\\/g, "/").replace(/^\/+/, "");
-  return n === "Assets" || n.startsWith("Assets/");
+  if (!open) open = createDaemonKeys().includes(loc.project) && peekDaemonRunning(loc.project);
+  if (!open) return false;
+  const abs = path.resolve(loc.root, rel.replace(/^[/\\]+/, ""));
+  return isInside(path.join(loc.root, "Assets"), abs);
 }
 
 browserRouter.post("/fs-op", async (c) => {

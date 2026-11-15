@@ -37,11 +37,6 @@ export function runInProject<T>(projectId: string, fn: () => T): T {
   return storage.run({ projectId }, fn);
 }
 
-/** プロジェクトの外（どれのものでもない）として動かす */
-export function runOutsideProject<T>(fn: () => T): T {
-  return storage.exit(fn);
-}
-
 /** 名乗らない要求のプロジェクト（最後に選ばれたもの）を返す関数。manager が起動時に登録する */
 let fallback: () => string | null = () => null;
 export function setFallbackProject(fn: () => string | null): void {
