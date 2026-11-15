@@ -386,11 +386,18 @@ export function richText(text: string): React.ReactNode {
 }
 
 /**
- * 折り返す文（Unity の HelpBox の中など）。字の幅が Unity と違い、Unity の枠の高さに収まらず最後の行が切れたので、
- * 収まらないときだけ字を少しずつ小さくする（9px まで）
+ * Unity の枠に収まらない字。Murecho は Unity の字より幅が広く、折り返す文（HelpBox の中など）は最後の行が切れ、
+ * 1行のラベル（「VQT Avatar Converter Setti」「Default Material Conve」）は「…」も無く切れて隣の欄に食い込んだ。
+ * 収まらないときだけ字を少しずつ小さくする（折り返す文は 9px、1行の字は 10px まで）
  */
-function FitWrapText({ fitKey, children, ...rest }: React.HTMLAttributes<HTMLSpanElement> & { fitKey: string }) {
+function FitText({
+  fitKey,
+  wrap,
+  children,
+  ...rest
+}: React.HTMLAttributes<HTMLSpanElement> & { fitKey: string; wrap: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const inner = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState<number | null>(null);
   const width = rest.style?.width;
   const height = rest.style?.height;
@@ -398,12 +405,15 @@ function FitWrapText({ fitKey, children, ...rest }: React.HTMLAttributes<HTMLSpa
     let alive = true;
     const fit = () => {
       const el = ref.current;
-      if (!alive || !el) return;
+      const text = inner.current;
+      if (!alive || !el || !text) return;
+      // 折り返す文は縦に、1行の字は横にあふれていないかを見る
+      const over = () => (wrap ? el.scrollHeight > el.clientHeight : text.scrollWidth > text.clientWidth);
       el.style.fontSize = "";
       let px = parseFloat(getComputedStyle(el).fontSize) || 12;
       const start = px;
       // ★1px の余裕を見ると、最後の行が 1px だけ切れたまま「収まる」とした
-      while (el.scrollHeight > el.clientHeight && px > 9) {
+      while (over() && px > (wrap ? 9 : 10)) {
         px -= 0.5;
         el.style.fontSize = `${px}px`;
       }
@@ -417,10 +427,13 @@ function FitWrapText({ fitKey, children, ...rest }: React.HTMLAttributes<HTMLSpa
     return () => {
       alive = false;
     };
-  }, [fitKey, width, height]);
+  }, [fitKey, wrap, width, height]);
   return (
     <span ref={ref} {...rest} style={{ ...rest.style, ...(size !== null ? { fontSize: size } : null) }}>
-      {children}
+      {/* 1行の字は、縮めても収まらなければ「…」で切る（flex の箱では省略が効かないので中に包む） */}
+      <span ref={inner} className={wrap ? undefined : styles.nativeText} style={wrap ? undefined : { lineHeight: "inherit", minWidth: 0 }}>
+        {children}
+      </span>
     </span>
   );
 }
@@ -731,6 +744,8 @@ export function NativeWindowView({
           // 指を置くと全部出す。Unity の説明（tooltip）があればそちらを出す
           const fits = !e.text || e.wordWrap || e.text.length * (e.fontSize || 12) * 0.55 <= Number(box.width) - 6;
           const tip = e.tooltip || (fits ? undefined : e.text);
+          // 字を縮めて収めるかを測るもの。見込みは甘め（0.45）に取り、収まりそうでも測る
+          const mayOverflow = !!e.text && !e.wordWrap && e.text.length * (e.fontSize || 12) * 0.45 > Number(box.width) - 6;
           const bold = /bold/i.test(e.fontStyle) || /bold|title/i.test(e.style);
           // プレビューの帯の中の部品（PreButton・PreLabel など）は、Unity と同じく暗い地に明るい字
           const pre =
@@ -940,11 +955,12 @@ export function NativeWindowView({
                 },
                 onClick: () => canPress && onPress(click(e), anchorOf(e)),
               };
-              // 折り返す文は、Unity の枠に収まるよう字を縮める
-              return e.wordWrap ? (
-                <FitWrapText key={key} fitKey={e.text} {...props}>
+              // 折り返す文と収まらない字は、Unity の枠に収まるよう字を縮める
+              // 1行の字は、収まらないと見込んだものだけ測る（全部の部品を測ると重い）
+              return e.wordWrap || mayOverflow ? (
+                <FitText key={key} fitKey={e.text} wrap={!!e.wordWrap} {...props}>
                   {richText(e.text)}
-                </FitWrapText>
+                </FitText>
               ) : (
                 <span key={key} {...props}>
                   {richText(e.text)}
