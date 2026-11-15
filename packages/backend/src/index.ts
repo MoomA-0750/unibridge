@@ -1,3 +1,4 @@
+import "./platform/threadpool.js";
 import { perfSpan, perfSnapshot, resetPerf, routeName, setPerfEnabled, perfEnabled } from "./perf/trace.js";
 import { serve } from "@hono/node-server";
 import { forgetAssetScan } from "./files/asset-scan.js";
