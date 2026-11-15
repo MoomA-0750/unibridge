@@ -8,6 +8,7 @@ import { graphicsApiArg } from "../unity/graphics.js";
 import { stopUnityDaemonSaving } from "../unity/daemon.js";
 import { vrcgetInstall } from "../vpm/vrcget.js";
 import { describeSyncResult, syncEditorScripts } from "./editor-scripts.js";
+import { forgetProjectScan } from "./manager.js";
 
 // ---------------------------------------------------------------------------
 // プロジェクトの新規作成（p.22-23）
@@ -256,5 +257,6 @@ export async function createProject(
   }
 
   onLog?.(`[Create] 完了: ${name}`);
+  forgetProjectScan();
   return { id: name, path: dest };
 }

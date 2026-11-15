@@ -139,7 +139,32 @@ async function getRemoteUrl(projectPath: string): Promise<string | undefined> {
   }
 }
 
-export async function scanProjects(): Promise<Project[]> {
+/**
+ * 一覧の使い回し。★ホームを開くと画面の 3 か所が同時に一覧を頼み、それぞれが全プロジェクトを
+ * たどって互いを待たせていた（2026-11-15、/api/perf で 3 回・合わせて 4.6 秒）。走っている走査と、
+ * 終わってから少しの間はその結果を返す
+ */
+let scanShared: { at: number; p: Promise<Project[]> } | null = null;
+const SCAN_SHARE_MS = 1500;
+
+export function scanProjects(): Promise<Project[]> {
+  const now = Date.now();
+  if (scanShared && now - scanShared.at < SCAN_SHARE_MS) return scanShared.p;
+  const p = scanProjectsNow();
+  scanShared = { at: now, p };
+  // 失敗した走査は使い回さない
+  p.catch(() => {
+    if (scanShared?.p === p) scanShared = null;
+  });
+  return p;
+}
+
+/** 一覧を作り直したことが分かっているとき（取り込み・作成・選択の後）に、使い回しを捨てる */
+export function forgetProjectScan(): void {
+  scanShared = null;
+}
+
+async function scanProjectsNow(): Promise<Project[]> {
   const root = config.projectsRoot;
   if (!fs.existsSync(root)) return [];
 
@@ -254,6 +279,7 @@ export function setCurrentProject(id: string): Project {
   //   今は置き場がプロジェクトごとなので捨てない（捨てると、同じプロジェクトを開いている別のタブの控えが消える）
 
   saveState({ currentProjectId: id });
+  forgetProjectScan();
 
   // Unity側スクリプトはbackendの一部なので、選んだ時点でこちらが揃える
   const sync = syncEditorScripts(projectPath);
@@ -409,6 +435,7 @@ export async function cloneProject(
 
   onProgress?.(`[Clone] 完了: ${dirName}`);
 
+  forgetProjectScan();
   return {
     id: dirName,
     name: dirName,
