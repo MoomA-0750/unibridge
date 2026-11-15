@@ -2397,8 +2397,16 @@ public static class UnibridgeUpload
             Scene scene = SceneManager.GetActiveScene();
             // 起動したばかりの常駐は無題のシーンのまま。変更が無ければ、下調べするシーンを開いてよい
             // （本人が見ているシーンを替えることにならない）
-            if (!string.IsNullOrEmpty(scenePath) && scene.IsValid() && string.IsNullOrEmpty(scene.path) && !scene.isDirty
-                && SceneManager.sceneCount == 1)
+            // （無題のシーンに本人の物が無いことは、既定の Main Camera・Directional Light 以外が無いことで見る）
+            bool untitledOnly = true;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                Scene sc = SceneManager.GetSceneAt(i);
+                if (!string.IsNullOrEmpty(sc.path)) untitledOnly = false;
+                else if (sc.IsValid() && sc.isLoaded && sc.GetRootGameObjects().Any(g => g.name != "Main Camera" && g.name != "Directional Light")) untitledOnly = false;
+            }
+            Debug.Log($"{Tag} resident prepare: active='{scene.path}' valid={scene.IsValid()} dirty={scene.isDirty} scenes={SceneManager.sceneCount} untitledOnly={untitledOnly}");
+            if (!string.IsNullOrEmpty(scenePath) && untitledOnly)
             {
                 try { scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single); }
                 catch (Exception e) { Debug.LogWarning($"{Tag} 下調べのシーンを開けませんでした: {e.Message}"); }
