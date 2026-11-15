@@ -917,6 +917,17 @@ export function NativeWindowView({
                 />
               );
             default: {
+              // ★見出し（ShurikenModuleTitle など）の頭に折り畳みの ▶ が重なって描かれる。Unity は字の左に余白を
+              //   取るが、こちらは枠の左端から書くので「A›dvanced」と重なった。重なる分だけ字を右へずらす
+              const fold = elements.find(
+                (f) =>
+                  /foldout/i.test(f.style) &&
+                  !f.text &&
+                  f.x >= e.x - 2 &&
+                  f.x < e.x + 16 &&
+                  f.y < e.y + e.h &&
+                  f.y + f.h > e.y,
+              );
               const props: React.HTMLAttributes<HTMLSpanElement> = {
                 title: tip,
                 className: `${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}`,
@@ -925,6 +936,7 @@ export function NativeWindowView({
                   justifyContent: align,
                   fontWeight: bold ? 600 : undefined,
                   whiteSpace: e.wordWrap ? "normal" : "nowrap",
+                  ...(fold && e.text ? { paddingLeft: fold.x + fold.w - e.x + 3 } : null),
                 },
                 onClick: () => canPress && onPress(click(e), anchorOf(e)),
               };
