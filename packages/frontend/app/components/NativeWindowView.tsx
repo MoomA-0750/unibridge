@@ -650,6 +650,10 @@ export function NativeWindowView({
             height: e.h,
             ...clipStyle(e),
           };
+          // 幅に収まらない文字（Unity も狭い窓では「Hidden/lilToo」「VRC Avatar Descriptor (Scr」と切って描く）は、
+          // 指を置くと全部出す。Unity の説明（tooltip）があればそちらを出す
+          const fits = !e.text || e.wordWrap || e.text.length * (e.fontSize || 12) * 0.55 <= Number(box.width) - 6;
+          const tip = e.tooltip || (fits ? undefined : e.text);
           const bold = /bold/i.test(e.fontStyle) || /bold|title/i.test(e.style);
           // プレビューの帯の中の部品（PreButton・PreLabel など）は、Unity と同じく暗い地に明るい字
           const pre =
@@ -776,7 +780,7 @@ export function NativeWindowView({
                 >
                   <button
                     type="button"
-                    title={e.tooltip || undefined}
+                    title={tip}
                     className={`${styles.nativeField} ${styles.nativeObjectFieldMain}`}
                     disabled={!canPress}
                     onClick={() => onPress(click(e), anchorOf(e))}
@@ -813,7 +817,7 @@ export function NativeWindowView({
                 <button
                   key={key}
                   type="button"
-                  title={e.tooltip || undefined}
+                  title={tip}
                   className={`${styles.nativeEl} ${
                     kind === "button" ? styles.nativeButton : styles.nativeField
                   } ${e.on ? styles.nativeOn : ""} ${kind === "popup" && !e.text ? styles.nativePopupBare : ""}${pre ? ` ${styles.nativePreButton}` : ""}`}
@@ -839,7 +843,7 @@ export function NativeWindowView({
               return (
                 <span
                   key={key}
-                  title={e.tooltip || undefined}
+                  title={tip}
                   className={`${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}`}
                   style={{
                     ...box,
