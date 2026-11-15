@@ -42,9 +42,10 @@ const AXES: Record<string, string[]> = {
 const OWN_TYPES = new Set(["Boolean", "Integer", "Float", "String", "Enum", "Vector2", "Vector3", "Vector4"]);
 
 /** 1行（ラベルと欄）。`indent` は字下げ（点） */
-function Row({ label, indent = 0, children }: { label: string; indent?: number; children: React.ReactNode }) {
+/** vector はベクトルの行（Bounds の Center など）。ラベル列を狭くして X・Y・Z の欄に幅を回す */
+function Row({ label, indent = 0, vector = false, children }: { label: string; indent?: number; vector?: boolean; children: React.ReactNode }) {
   return (
-    <div className={styles.ownFieldRow}>
+    <div className={vector ? `${styles.ownFieldRow} ${styles.ownFieldRowVector}` : styles.ownFieldRow}>
       <span className={styles.ownFieldLabel} title={label} style={indent ? { paddingLeft: indent * 1.25 } : undefined}>
         {label}
       </span>
@@ -189,7 +190,7 @@ function DefaultDrawer(props: OwnDrawerProps) {
   return (
     <div className={styles.ownComponentBody} aria-busy={busy}>
       {rows.map((p) => (
-        <Row key={p.path} label={p.name}>
+        <Row key={p.path} label={p.name} vector={/^Vector/.test(p.type)}>
           {input(p, p.name)}
         </Row>
       ))}
@@ -631,7 +632,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
       const p = vectorProp(heading, row.filter(isLabelLike).map((e) => e.text));
       if (p)
         return (
-          <Row key={key} label="">
+          <Row key={key} label="" vector>
             {input(p, heading)}
           </Row>
         );
@@ -718,7 +719,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
       const vp = vectorProp(label.text, controls.filter(isSubLabel).map((e) => e.text));
       if (vp)
         return (
-          <Row key={key} label={label.text} indent={indent}>
+          <Row key={key} label={label.text} indent={indent} vector>
             {input(vp, label.text)}
           </Row>
         );
@@ -775,7 +776,7 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         </Row>
       );
     return (
-      <Row key={key} label={label.text} indent={indent}>
+      <Row key={key} label={label.text} indent={indent} vector={/^Vector/.test(p?.type ?? "") && control !== null && OWN_TYPES.has(p?.type ?? "")}>
         {control}
       </Row>
     );

@@ -6248,6 +6248,12 @@
   color: var(--foreground);
 }
 
+/* ベクトルの行（Bounds の Center・Extent）。150px のラベル列では X・Y・Z の欄が「0」しか読めない幅になった。
+   Transform の行と同じくらいまでラベル列を狭める */
+.ownFieldRowVector > .ownFieldLabel {
+  flex-basis: max(calc(25% - 10px), 72px);
+}
+
 .ownFieldValue {
   flex: 1;
   min-width: 0;
