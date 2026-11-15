@@ -606,18 +606,7 @@
 /* ★狭い帯（幅 200px ほどの列に Hierarchy・Animator・Animation を重ねたとき）では、タブが帯に収まらず
    帯が横にずれ、選んでいるタブが左端の地だけ見えて「空のタブ」に見えた。タブを縮められるようにし、
    狭い帯では選んでいないタブを名前と × を隠したアイコンだけにする（名前は指を置くと出る） */
-:global(.dv-tabs-and-actions-container) {
-  container-type: inline-size;
-}
-
-:global(.dv-tabs-container) > :global(.dv-tab) {
-  min-width: 0;
-}
-
-:global(.dv-tabs-container) > :global(.dv-tab.dv-active-tab) {
-  flex-shrink: 1;
-}
-
+/* 帯を入れ物にする規則と、タブを縮められるようにする規則は globals.css（dockview の部品だけの規則） */
 .panelTab {
   min-width: 0;
 }

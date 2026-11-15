@@ -689,3 +689,16 @@ code {
 [data-asset-over][data-asset-zone="after"] {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
+
+/* 狭い帯のタブ（ui.module.css の .panelTab の説明）。帯を container query の入れ物にし、タブを縮められるようにする */
+.dv-tabs-and-actions-container {
+  container-type: inline-size;
+}
+
+.dv-tabs-container > .dv-tab {
+  min-width: 0;
+}
+
+.dv-tabs-container > .dv-tab.dv-active-tab {
+  flex-shrink: 1;
+}
