@@ -399,34 +399,37 @@ export function AnimationPanel() {
             {t("animation.loop_toggle")}
           </label>
         )}
-        <button
-          type="button"
-          className={styles.animIconButton}
-          title={t("animation.zoom_out")}
-          aria-label={t("animation.zoom_out")}
-          onClick={() => setScale((s) => Math.max(20, s / 1.5))}
-        >
-          <Icon name="dash" size={14} />
-        </button>
-        <button
-          type="button"
-          className={styles.animIconButton}
-          title={t("animation.zoom_in")}
-          aria-label={t("animation.zoom_in")}
-          onClick={() => setScale((s) => Math.min(4000, s * 1.5))}
-        >
-          <Icon name="plus" size={14} />
-        </button>
-        <button
-          type="button"
-          className={styles.animIconButton}
-          title={t("animator.reload")}
-          aria-label={t("animator.reload")}
-          onClick={() => setReload((r) => r + 1)}
-        >
-          <Icon name="reload" size={14} />
-        </button>
-        <LockButton locked={locked} onToggle={() => setLocked((l) => !l)} />
+        {/* 狭い帯で折り返すと、ズームの − と ＋ が別の行に分かれた。道具はひとまとまりで折り返す */}
+        <span className={styles.animToolGroup}>
+          <button
+            type="button"
+            className={styles.animIconButton}
+            title={t("animation.zoom_out")}
+            aria-label={t("animation.zoom_out")}
+            onClick={() => setScale((s) => Math.max(20, s / 1.5))}
+          >
+            <Icon name="dash" size={14} />
+          </button>
+          <button
+            type="button"
+            className={styles.animIconButton}
+            title={t("animation.zoom_in")}
+            aria-label={t("animation.zoom_in")}
+            onClick={() => setScale((s) => Math.min(4000, s * 1.5))}
+          >
+            <Icon name="plus" size={14} />
+          </button>
+          <button
+            type="button"
+            className={styles.animIconButton}
+            title={t("animator.reload")}
+            aria-label={t("animator.reload")}
+            onClick={() => setReload((r) => r + 1)}
+          >
+            <Icon name="reload" size={14} />
+          </button>
+          <LockButton locked={locked} onToggle={() => setLocked((l) => !l)} />
+        </span>
       </div>
       {error ? (
         <div className={styles.dockPanelBody}>

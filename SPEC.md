@@ -210,7 +210,7 @@
   - Behaviour: ステートを押すと、付いている Behaviour（VRChat の Avatar Parameter Driver・Tracking Control・Layer Control など）の欄を Inspector と同じ形で出し、真偽・選択・数・文字を直せる。配列（Parameter Driver の Parameters）は要素を足す・消す。プロジェクトにある StateMachineBehaviour から選んで足す・外せる
   - 確かめ方: plum-avatar に写した Plum_FX.controller で、レイヤー UbLayer を足して重み 0.5・Additive・IK Pass にし、ブレンドツリーのステート UbTree に F_joy_1 を2つ（閾値 0 と 0.8、速さ 2）入れ、Avatar Parameter Driver を足して Parameters に要素を1つ足し Local Only を入れると、読み直した図と欄に出る（2026-11-05。写したコントローラーは消した）
   - 確かめ方: plum-avatar の Plum_FX.controller の Kemono_Ear で、パラメーター UbTest を足し、ステートを足して Kemono_ear ON から遷移を作り、条件を UbTest = true・Duration 0.1 にして反映すると、図と遷移に出る。ステートを消すと図から消える（2026-11-04）
-  - Animation: Animator で押したクリップ、Project で選んだ .anim、選んだ物のコントローラーのクリップの一覧から選ぶ。行（オブジェクトのパス × プロパティ）ごとにキーを時間の上へ並べる。キーを押すと時刻と値、行を押すと値の曲線を出す（キーの間は直線）
+  - Animation: Animator で押したクリップ、Project で選んだ .anim、選んだ物のコントローラーのクリップの一覧から選ぶ。右上の道具（ズームの −・＋、取り直す、南京錠）は、狭い帯ではまとめて次の行へ折り返す（− と ＋ を別の行に分けない）。行（オブジェクトのパス × プロパティ）ごとにキーを時間の上へ並べる。キーを押すと時刻と値、行を押すと値の曲線を出す（キーの間は直線）
   - Animation の編集（Unity の Animation の窓と同じ）: 行の空いた所をダブルクリックするとそのフレームにキーを足す（値はその時刻の今の値）。キーを横に引くと離したフレームへ動かす。選んだキーはフレームと値を欄で直せ、「キーを消す」か Delete で消す。行を選ぶと名前の右端に「×」が出て、行（曲線）ごと消せる。上の「ループ」で Loop Time を切り替える。キーはフレームの上に乗せ、接線は Unity の既定（Clamped Auto）。物を入れる行（マテリアルの差し替えなど）は編集しない。1回の操作が .anim を書き換える1件の仕事で、操作履歴に載る（.anim を控えて戻せる。Unity の Undo の1回でも戻る）
   - 確かめ方: plum-avatar の Apron_Ribbon_OFF.anim で、0:30 をダブルクリックするとキーが足され、引くと 0:45 へ動き、値を 1 にして「キーを消す」で消える（2026-11-04）
   - Animation の時間: 目盛りを押す・なぞると赤い線（時刻）が動く。「プレビュー」（目）がオンなら、選んだ物（Animator の付いたアバターの根）にその時刻の値を当てた姿を Scene に出す（Unity の Preview と同じ。値は描く間だけ当てて戻すので、シーンは変わらず未保存にもならない）。▶ で再生する（ループのクリップは繰り返す）。当てるのは表情のプレビューと同じ値（ブレンドシェイプ・オン/オフ・有効/無効・位置と大きさ）で、Humanoid の筋肉は当てない

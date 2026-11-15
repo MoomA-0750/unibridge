@@ -4624,10 +4624,11 @@
   cursor: pointer;
 }
 
+/* 南京錠の形は 16 マスのうち 8×12 しかなく、14px では隣の ＋ より一回り小さく見えた */
 .lockButton svg,
 .lockButtonOn svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 .lockButtonOn {
@@ -6568,6 +6569,15 @@
   font-size: 12px;
   white-space: nowrap;
 }
+/* Animation の右の道具（ズームの −・＋、取り直す、南京錠）。折り返すときもまとめて次の行へ */
+.animToolGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+
 .animIconButton {
   display: inline-flex;
   align-items: center;
