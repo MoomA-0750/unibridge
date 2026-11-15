@@ -146,6 +146,8 @@ const PATHS = {
       <path d="M2 8.5l6 3 6-3M2 11.5l6 3 6-3" />
     </>
   ),
+  /** 編集する（鉛筆）。Collider・Bounds の範囲を編集する道具など */
+  edit: <path d="M10.5 2.5l3 3-7.5 7.5H3v-3zM9 4l3 3" />,
   /** 囲んで選ぶ（点線の四角） */
   rectSelect: <path d="M2.5 2.5h2M6.5 2.5h3M11.5 2.5h2v2M13.5 6.5v3M13.5 11.5v2h-2M9.5 13.5h-3M4.5 13.5h-2v-2M2.5 9.5v-3M2.5 4.5v-2" />,
 } as const;

@@ -244,6 +244,7 @@ export function UnityInspectorPanel() {
             type="button"
             className={styles.inspectorMinorButton}
             aria-pressed={unityView}
+            disabled={nothingSelected}
             title={t("inspector_head.unity_view_hint")}
             onClick={toggleUnityView}
           >
@@ -252,6 +253,7 @@ export function UnityInspectorPanel() {
           <button
             type="button"
             className={styles.inspectorMinorButton}
+            disabled={nothingSelected}
             title={t("inspector_head.open_preview_hint")}
             onClick={() => panelHost?.showPanel("unityPreview")}
           >
@@ -268,6 +270,7 @@ export function UnityInspectorPanel() {
             : undefined
       }
       clipHeader={ownHeader}
+      idle={nothingSelected}
       ownBodies={ownBodies}
       reopenWhenGone
       blankHint={nothingSelected ? "" : undefined}

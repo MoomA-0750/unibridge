@@ -603,6 +603,32 @@
   max-width: 220px;
 }
 
+/* ★狭い帯（幅 200px ほどの列に Hierarchy・Animator・Animation を重ねたとき）では、タブが帯に収まらず
+   帯が横にずれ、選んでいるタブが左端の地だけ見えて「空のタブ」に見えた。タブを縮められるようにし、
+   狭い帯では選んでいないタブを名前と × を隠したアイコンだけにする（名前は指を置くと出る） */
+:global(.dv-tabs-and-actions-container) {
+  container-type: inline-size;
+}
+
+:global(.dv-tabs-container) > :global(.dv-tab) {
+  min-width: 0;
+}
+
+:global(.dv-tabs-container) > :global(.dv-tab.dv-active-tab) {
+  flex-shrink: 1;
+}
+
+.panelTab {
+  min-width: 0;
+}
+
+@container (max-width: 320px) {
+  :global(.dv-inactive-tab) .panelTabTitle,
+  :global(.dv-inactive-tab) .panelTabClose {
+    display: none;
+  }
+}
+
 .panelIcon {
   width: 14px;
   height: 14px;
@@ -6290,6 +6316,28 @@
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* 表の形の行（列見出しと、欄が横に並ぶ行）。列の幅は Unity の欄の幅の比（flex-grow を行ごとに与える） */
+.ownTableRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 25px;
+  min-width: 0;
+}
+
+.ownTableRow > * {
+  flex-basis: 0;
+  min-width: 0;
+}
+
+.ownTableHead {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
 }
 
 /* スライダーの両端の説明（High／Low など）。値の欄の幅で両端に寄せる */

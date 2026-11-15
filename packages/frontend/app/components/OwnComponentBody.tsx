@@ -464,7 +464,9 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
       );
     }
     if (isObjectField(e) || e.style === "uie-label") return refField(e, e.text);
-    if (/button/i.test(e.style))
+    // ★絵だけのボタン（Edit Bounds・Edit Collider の道具）は文字が無い。そのまま出すと何のボタンか
+    //   分からない空の四角になったので、下の「文字の無い部品」に回して名前を付ける
+    if (/button/i.test(e.style) && e.text)
       return (
         <button type="button" className={styles.inspectorMinorButton} disabled={!can} onClick={() => band.press(e)}>
           {e.text}
@@ -475,8 +477,15 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
     // 文字の無い部品（Collider の Edit Collider のような絵だけのボタン）は、行のラベルを付けたボタンにする
     if (!e.text)
       return (
-        <button type="button" className={styles.inspectorMinorButton} disabled={!can} onClick={() => band.press(e)}>
-          {label || "…"}
+        <button
+          type="button"
+          className={styles.inspectorMinorButton}
+          disabled={!can}
+          title={e.tooltip || undefined}
+          onClick={() => band.press(e)}
+        >
+          {e.image && <Icon name="edit" size={12} />}
+          {label || e.tooltip || (e.image ? "" : "…")}
         </button>
       );
     // そのほか: 今の値を見せるだけ（押すと Unity の部品を押す）
@@ -585,6 +594,18 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         </div>
       );
     // 文字だけが2つ以上並ぶ行は、スライダーの両端の説明（AudioSource の High／Low、2D／3D）。値の欄の下に両端へ寄せる
+    // ★表の列見出し（MA Blendshape Sync の Mesh／Source blendshape／Target blendshape）は、ラベルの列から
+    //   始まる。両端に寄せると字が重なったので、下の行の欄と同じ比で並べる
+    if (row.length > 1 && row.every(isLabelLike) && row[0].x < 120)
+      return (
+        <div key={key} className={styles.ownTableRow} style={{ paddingLeft: Math.max(0, row[0].x - 18) * 1.25 }}>
+          {row.map((e, i) => (
+            <span key={i} className={styles.ownTableHead} style={{ flexGrow: e.w }} title={e.text}>
+              {e.text}
+            </span>
+          ))}
+        </div>
+      );
     if (row.length > 1 && row.every(isLabelLike))
       return (
         <div key={key} className={styles.ownFieldRow}>
@@ -637,6 +658,35 @@ function MirrorDrawer(props: OwnDrawerProps & { band: UnityBand; mirror: OwnMirr
         return (
           <div key={key} className={styles.ownSubheading} style={{ paddingLeft: (controls[0].x - 18) * 1.25 }}>
             {controls[0].text}
+          </div>
+        );
+      // 絵だけのボタンと、その名前（右の文字）が並ぶ行（Skinned Mesh Renderer の Edit Bounds、
+      // Collider の Edit Collider）は、名前の付いた1つのボタンにする（Unity でも一組の道具）
+      const bare = controls.find((e) => /button/i.test(e.style) && !e.text);
+      const captions = controls.filter((e) => e !== bare && isLabelLike(e) && e.text);
+      if (bare && captions.length > 0 && controls.length === captions.length + 1)
+        return (
+          <div key={key} className={styles.ownFieldRow}>
+            <span>{mirrorControl(bare, row, captions.map((c) => c.text).join(" "))}</span>
+          </div>
+        );
+      // ラベルの無い、欄が横に並ぶ行（表の1行。MA Blendshape Sync の 物・元・先）。中身の幅で並べると
+      // 右へはみ出したので、Unity の欄の幅の比で分ける
+      const cells = controls.filter((e) => !/toggle/i.test(e.style));
+      if (cells.length > 1)
+        return (
+          <div key={key} className={styles.ownTableRow} style={{ paddingLeft: Math.max(0, controls[0].x - 18) * 1.25 }}>
+            {controls.map((e, i) =>
+              /toggle/i.test(e.style) ? (
+                <span key={i} style={{ flex: "0 0 auto" }}>
+                  {mirrorControl(e, row)}
+                </span>
+              ) : (
+                <span key={i} className={styles.ownPairValue} style={{ flexGrow: e.w }}>
+                  {mirrorControl(e, row)}
+                </span>
+              ),
+            )}
           </div>
         );
       return (

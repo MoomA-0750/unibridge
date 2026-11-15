@@ -137,7 +137,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             {/* ヘッダの「パネル」「レイアウト」メニューから、この画面のdockviewを触れるようにする */}
             <PanelHostProvider panels={EDITOR_PANELS} scope="editor">
             <div className={styles.shell}>
-              <AppHeader leading={project && <MenuBar />} center={project && <PlayControls />}>
+              <AppHeader leading={project && <MenuBar />} center={project && <PlayControls />} currentName={project?.name}>
                 {/* パネルを開くのはメニューバーの Window から（Unity と同じ） */}
                 <LayoutMenu />
                 {/* プロジェクト一覧へ戻るのは、左端のメニューの一番上から */}

@@ -13,7 +13,10 @@ export function AppHeader({
   children,
   leading,
   center,
+  currentName,
 }: {
+  /** 左に出している今のプロジェクトの名前。右端の Unity の状態では同じ名前を繰り返さない */
+  currentName?: string;
   children?: React.ReactNode;
   /** 左端（編集画面のメニューのボタン） */
   leading?: React.ReactNode;
@@ -26,7 +29,7 @@ export function AppHeader({
       {children}
       <span className={styles.headerSpacer} />
       {center && <div className={styles.headerCenter}>{center}</div>}
-      <UnityStatus />
+      <UnityStatus currentName={currentName} />
     </header>
   );
 }

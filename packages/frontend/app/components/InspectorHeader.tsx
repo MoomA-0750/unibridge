@@ -168,6 +168,8 @@ export function InspectorHeader({
           className={styles.inspectorAxisInput}
           inputMode="decimal"
           value={shown}
+          // 欄に入りきらない値（9.738016E-07 など）は指を置くと全部見える
+          title={shown}
           disabled={busy || !p.editable}
           onChange={(e) => draft(key, e.target.value)}
           onBlur={commit}

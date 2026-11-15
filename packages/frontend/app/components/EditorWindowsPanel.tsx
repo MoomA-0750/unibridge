@@ -236,7 +236,10 @@ export function EditorWindowsPanel({
   aboveWindow,
   clipHeader = false,
   ownBodies,
+  idle = false,
 }: {
+  /** 映す物が無い（Inspector で何も選んでいない）。撮り直すボタンを押せなくする */
+  idle?: boolean;
   /**
    * 1つの窓のタブで、窓の絵の上に置くもの（Inspector の自前の見出しと Transform）。
    * 関数なら、切った部分の部品と、それを押す手段を受け取る（自前に無いものは Unity の部品を押す）
@@ -1494,7 +1497,7 @@ export function EditorWindowsPanel({
             if (!w) return null;
             return (
               <span className={styles.menuItemBadges}>
-                <button type="button" className={styles.inspectorMinorButton} onClick={() => capture(w)} disabled={busy !== null && !modal}>
+                <button type="button" className={styles.inspectorMinorButton} onClick={() => capture(w)} disabled={idle || (busy !== null && !modal)}>
                   {t("editor_windows.refresh")}
                 </button>
                 {headerExtra}

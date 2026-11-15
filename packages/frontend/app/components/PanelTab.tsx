@@ -87,6 +87,8 @@ export function PanelTab(props: IDockviewPanelHeaderProps) {
   return (
     <div
       className={styles.panelTab}
+      // 狭い帯では選んでいないタブがアイコンだけになるので、指を置くと名前が出るようにする
+      title={label}
       // 中クリックで閉じる（標準タブが持っていた挙動をそのまま残す）
       onPointerUp={(e) => {
         trigger.onPointerUp();

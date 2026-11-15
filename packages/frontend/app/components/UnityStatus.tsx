@@ -30,7 +30,7 @@ const DOT_CLASS: Record<UnityStatusResponse["state"], string> = {
  * > 使っている側としても状況判断がしやすく、プレビュー表示などのレスポンスが
  * > 遅いときも納得がいきます
  */
-export function UnityStatus() {
+export function UnityStatus({ currentName }: { currentName?: string } = {}) {
   const t = useT();
   const [status, setStatus] = useState<UnityStatusResponse | null>(null);
   /** backendに繋がらない場合。エラー表示までは出さず、状態を「不明」に落とす */
@@ -111,7 +111,9 @@ export function UnityStatus() {
       {/* ★細かい表示（先頭の1件と進み具合）を出せる幅では、一言の状態はそれに置き換える
           （「Unity: 取り込み中」と「パッケージの取り込み 497 件…」が並んで同じことを言っていた） */}
       <span className={strip ? styles.unityStatusLabelReplaced : undefined}>Unity: {label}</span>
-      {status?.state === "running" && status.projectName && (
+      {/* ★左に同じプロジェクトの名前が出ているときは繰り返さない（ヘッダに同じ名前が2回並んでいた）。
+          別のプロジェクトの Unity が動いているときだけ名前を出す */}
+      {status?.state === "running" && status.projectName && status.projectName !== currentName && (
         <span className={styles.unityStatusProject}>{status.projectName}</span>
       )}
       {/* ★**GUIであることを隠さない**（F28-8）。

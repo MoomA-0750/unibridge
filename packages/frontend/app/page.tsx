@@ -50,7 +50,7 @@ export default function Home() {
         {/* ヘッダの「パネル」「レイアウト」メニューから、この画面のdockviewを触れるようにする */}
         <PanelHostProvider panels={MANAGE_PANELS} scope="manage">
         <div className={styles.shell}>
-          <AppHeader>
+          <AppHeader currentName={current?.name}>
             <PanelMenu />
             <LayoutMenu />
             <span className={styles.headerCurrent}>
