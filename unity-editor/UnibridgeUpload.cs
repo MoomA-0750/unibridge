@@ -2402,6 +2402,8 @@ public static class UnibridgeUpload
             for (int i = 0; i < SceneManager.sceneCount; i++)
             {
                 Scene sc = SceneManager.GetSceneAt(i);
+                // NDMF のプレビューのシーン（Packages/nadena.dev.ndmf/...）など、パッケージが開くシーンは本人の物ではない
+                if (sc.path.StartsWith("Packages/")) continue;
                 if (!string.IsNullOrEmpty(sc.path)) untitledOnly = false;
                 else if (sc.IsValid() && sc.isLoaded && sc.GetRootGameObjects().Any(g => g.name != "Main Camera" && g.name != "Directional Light")) untitledOnly = false;
             }
