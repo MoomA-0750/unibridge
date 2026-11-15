@@ -1,6 +1,7 @@
 import "./platform/threadpool.js";
 import { perfSpan, perfSnapshot, resetPerf, routeName, setPerfEnabled, perfEnabled } from "./perf/trace.js";
 import { serve } from "@hono/node-server";
+import { findVrcget } from "./vpm/vrcget.js";
 import { forgetAssetScan } from "./files/asset-scan.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -231,6 +232,8 @@ startAssetWatch();
 startDaemonLimit();
 // Windows のタイマーを 1ms 刻みにする（配信の 60Hz の刻みのため。platform/timer-resolution.ts）
 void raiseTimerResolution();
+// vrc-get の場所を先に探しておく（パッケージの画面を初めて開いたときに --version の起動を待たせない）
+void findVrcget().catch(() => undefined);
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   reportLog("system", `[Server] listening on http://localhost:${config.port}`);

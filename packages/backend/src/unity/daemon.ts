@@ -564,6 +564,8 @@ function createDaemon() {
     playState: string;
     paused: boolean;
     activeBuildTarget: string;
+    /** NDMF のプレビュー（none: 無い・分からない / ready / building） */
+    ndmfPreview: string;
   } | null> {
     try {
       const r = await requestDaemon<{
@@ -579,6 +581,7 @@ function createDaemon() {
         playState?: string;
         paused?: boolean;
         activeBuildTarget?: string;
+        ndmfPreview?: string;
         outsideRefreshes?: number;
       }>(port, "/status", {}, timeoutMs);
       noteOutsideRefreshes(port, r.outsideRefreshes);
@@ -595,6 +598,7 @@ function createDaemon() {
         playState: r.playState ?? "edit",
         paused: r.paused === true,
         activeBuildTarget: r.activeBuildTarget ?? "",
+        ndmfPreview: r.ndmfPreview ?? "none",
       };
     } catch {
       return null;
@@ -1661,6 +1665,23 @@ function createDaemon() {
   }
 
   /**
+   * NDMF（Modular Avatar など）のプレビューが組み上がるまで待つ（最大 maxMs）。待った時間を返す。
+   * ★書き換えの直後に撮ると、作り直しの途中の絵（MA の効き目が抜けた素の姿）になった。作り直しは Unity の
+   *   メインスレッドが空いている間に進むので、撮る依頼の前に依頼の外で待つ。常駐が無い・古い Unity 側
+   *   スクリプト・NDMF の無いプロジェクトでは待たない
+   */
+  async function waitNdmfPreview(maxMs: number): Promise<number> {
+    const t0 = Date.now();
+    while (daemon && isProcessAlive(daemon.unityPid)) {
+      const st = await daemonStatus(daemon.port, 1500);
+      if (!st || st.ndmfPreview !== "building") break;
+      if (Date.now() - t0 >= maxMs) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return Date.now() - t0;
+  }
+
+  /**
    * プロジェクトの今のビルド対象（Unity の BuildTarget の名前。StandaloneWindows64・Android・iOS など）。
    * 常駐が居ない・古い Unity 側スクリプトで分からなければ null
    */
@@ -1775,6 +1796,7 @@ function createDaemon() {
     liveDaemonPort,
     getDaemonStatus,
     getDaemonPlayState,
+    waitNdmfPreview,
     getDaemonActiveBuildTarget,
     getDaemonDialog,
     answerDaemonDialog,
@@ -1883,6 +1905,9 @@ export function getDaemonStatus(...args: Parameters<CreateDaemonInstance["getDae
   return inProject((i) => i.getDaemonStatus(...args));
 }
 
+export function waitNdmfPreview(...args: Parameters<CreateDaemonInstance["waitNdmfPreview"]>): ReturnType<CreateDaemonInstance["waitNdmfPreview"]> {
+  return inProject((i) => i.waitNdmfPreview(...args));
+}
 export function getDaemonPlayState(...args: Parameters<CreateDaemonInstance["getDaemonPlayState"]>): ReturnType<CreateDaemonInstance["getDaemonPlayState"]> {
   return inProject((i) => i.getDaemonPlayState(...args));
 }

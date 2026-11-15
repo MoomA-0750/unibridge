@@ -140,7 +140,9 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   /** 写真を見せる大きさ（CSS の px）。右下の角を引いて変える */
   const [imageSize, setImageSize] = useState(readImageSize);
   const imageSizeRef = useRef(imageSize);
-  imageSizeRef.current = imageSize;
+  useEffect(() => {
+    imageSizeRef.current = imageSize;
+  }, [imageSize]);
 
   const load = useCallback(async () => {
     const s = JSON.parse(specKey) as ValuesCardSpec;

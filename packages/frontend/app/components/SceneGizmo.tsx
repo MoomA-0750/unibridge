@@ -252,7 +252,8 @@ export function SceneGizmo({
   /** 世界の位置の変化を、Transform の m_LocalPosition の書き込みにする */
   const positionEdit = (p: Vec3) => ({ path: "m_LocalPosition", type: "Vector3", value: fmt3(toLocal(world.parent, p)) });
 
-  const result = (d: Drag): Result => {
+  /** v: 頂点の吸着の元と先（描くときは state の写し、放したときは ref の最新。描く間に ref を読まない） */
+  const result = (d: Drag, v: VertexSnap): Result => {
     const dx = d.curX - d.startX;
     const dy = d.curY - d.startY;
     const snapping = !!snap && (snap.snap || d.ctrl);
@@ -272,7 +273,6 @@ export function SceneGizmo({
     if (d.kind === "plane" || d.kind === "vertex") {
       let delta: Vec3;
       if (d.kind === "vertex") {
-        const v = vertexRef.current;
         delta = v.source && v.target ? sub(v.target, v.source) : [0, 0, 0];
       } else {
         delta = screenDelta(origin0?.z ?? 1, dx, dy);
@@ -398,7 +398,7 @@ export function SceneGizmo({
 
   /** 放した: 書き込む（Inspector の保存と同じ apply-edit。操作履歴に残る） */
   const commit = (d: Drag) => {
-    const r = result(d);
+    const r = result(d, vertexRef.current);
     const moved = Math.hypot(d.curX - d.startX, d.curY - d.startY) > 2;
     if (d.kind === "vertex") {
       const v = vertexRef.current;
@@ -505,7 +505,7 @@ export function SceneGizmo({
   const handles: React.ReactNode[] = [];
   const transformDrag = drag && drag.kind !== "handle" ? drag : null;
   const shown = transformDrag
-    ? result(transformDrag)
+    ? result(transformDrag, vertex)
     : { position: world.self.position, rotation: world.self.rotation, scale: world.self.scale, label: "" };
   // ギズモの中心も、引いている間は一緒に動く
   const pivotShown: Vec3 = add(pivot0, sub(shown.position, world.self.position));

@@ -369,8 +369,13 @@ function TextInput({
   const [value, setValue] = useState(element.text);
   /** 最後に送った値。撮り直しで element.text が変わるまで同じ値を送り直さない */
   const committed = useRef<string | null>(null);
-  useEffect(() => {
+  // 撮り直しで中身が変わったら、打っている値を合わせる（描く途中で。effect だと一度古い値で描いていた）
+  const [seenText, setSeenText] = useState(element.text);
+  if (seenText !== element.text) {
+    setSeenText(element.text);
     setValue(element.text);
+  }
+  useEffect(() => {
     committed.current = null;
   }, [element.text]);
   return (

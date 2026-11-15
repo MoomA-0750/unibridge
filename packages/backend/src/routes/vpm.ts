@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { Hono } from "hono";
 import { apiError } from "../api-errors.js";
+import { config } from "../config.js";
 import { streamSSEUnbuffered } from "./sse.js";
 import { operationSSE, type OperationStream } from "../operations.js";
 import { zValidator } from "@hono/zod-validator";
@@ -327,12 +328,51 @@ async function outdatedKey(projectPath: string): Promise<string> {
   return `${projectPath}|${parts.join("|")}`;
 }
 
-async function cachedOutdated(projectPath: string): Promise<Awaited<ReturnType<typeof vrcgetOutdated>>> {
+/**
+ * 結果をディスクにも残す（プロジェクトごと、同じ鍵の間だけ使う）。
+ * ★控えが1つだけで backend の中にしかなく、起動し直したあと・プロジェクトを切り替えたあとの最初の 1 回は
+ *   vrc-get を起こしていた（tofu で 1.7 秒。--offline なので結果はファイルの中身だけで決まる）
+ */
+type OutdatedResult = Awaited<ReturnType<typeof vrcgetOutdated>>;
+const OUTDATED_DISK = path.join(config.configDir, "cache", "vpm-outdated.json");
+const OUTDATED_DISK_MAX = 30;
+
+function readOutdatedDisk(): Record<string, { key: string; value: OutdatedResult; at: number }> {
+  try {
+    return JSON.parse(fs.readFileSync(OUTDATED_DISK, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function writeOutdatedDisk(projectPath: string, key: string, value: OutdatedResult): void {
+  try {
+    const all = readOutdatedDisk();
+    all[projectPath] = { key, value, at: Date.now() };
+    const kept = Object.entries(all)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, OUTDATED_DISK_MAX);
+    fs.mkdirSync(path.dirname(OUTDATED_DISK), { recursive: true });
+    const tmp = `${OUTDATED_DISK}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(kept)));
+    fs.renameSync(tmp, OUTDATED_DISK);
+  } catch {
+    // 残せなくても次に vrc-get を起こすだけ
+  }
+}
+
+async function cachedOutdated(projectPath: string): Promise<OutdatedResult> {
   const key = await outdatedKey(projectPath);
   if (outdatedCache?.key === key) return outdatedCache.value;
+  const onDisk = readOutdatedDisk()[projectPath];
+  if (onDisk?.key === key && Array.isArray(onDisk.value?.entries)) {
+    outdatedCache = { key, value: Promise.resolve(onDisk.value) };
+    return onDisk.value;
+  }
   const value = vrcgetOutdated(projectPath);
   const entry = { key, value };
   outdatedCache = entry;
+  void value.then((v) => writeOutdatedDisk(projectPath, key, v), () => undefined);
   // 失敗は持たない（次に頼まれたらもう一度走らせる）
   value.catch(() => {
     if (outdatedCache === entry) outdatedCache = null;

@@ -6575,6 +6575,9 @@ Shader ""Hidden/UnibridgeSelection"" {
                         + ",\"playState\":\"" + daemonPlayState + "\""
                         + ",\"paused\":" + (daemonPausedFlag ? "true" : "false")
                         + ",\"activeBuildTarget\":\"" + EscapeJson(daemonActiveBuildTarget) + "\""
+                        // NDMF（Modular Avatar など）のプレビューが組み上がっているか（none / ready / building）。
+                        // backend は撮る前にこれが building でなくなるのを待つ
+                        + ",\"ndmfPreview\":\"" + ndmfPreviewState + "\""
                         // モーダルの入れ子ループの中に居るか。居れば窓の一覧・撮影・入力だけは
                         // 通る（`PumpModalPassthrough`）。backend はこれを見て直列化を飛ばす
                         + ",\"inModal\":" + (DaemonInModal() ? "true" : "false")
@@ -7305,6 +7308,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             : (EditorApplication.isPlayingOrWillChangePlaymode ? "entering" : "edit");
         daemonPausedFlag = EditorApplication.isPaused;
         daemonActiveBuildTarget = EditorUserBuildSettings.activeBuildTarget.ToString();
+        UpdateNdmfPreviewState();
 
         // 未保存のシーンも同じく写す（間引き付き）
         long nowTicks = DateTime.UtcNow.Ticks;
@@ -7401,6 +7405,103 @@ Shader ""Hidden/UnibridgeSelection"" {
         {
             Debug.LogWarning($"[UnibridgeDaemon] NDMF のプレビューを作り直せませんでした: {e.Message}");
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // NDMF のプレビューが組み上がったかを、受信スレッドから見える場所へ写す（/status の ndmfPreview）。
+    //
+    // ★書き換えの直後に撮ると、作り直しの途中の絵（MA の効き目が抜けた素の姿）になった。作り直しは
+    //   メインスレッドが空いている間に EditorApplication.update とカメラの描画（Camera.onPreCull）の上で
+    //   進むので、撮る依頼の中では待てない。backend が依頼の外で /status を見て待つ。
+    //   NDMF の中（NDMFPreview._globalPreviewSession → PreviewSession._proxySession → ProxySession の
+    //   _active・_next）は公開されていないので、名前で引く。引けない版では none（待たない）
+    //   次の組み立て（_next）はカメラが描くときにしか始まらず、画面の無い常駐ではそれまで止まるので、
+    //   組み立て待ちの間は見えない 1x1 のカメラで描いて進める
+    // -------------------------------------------------------------------------
+
+    private static volatile string ndmfPreviewState = "none";
+    private static bool ndmfReflectTried;
+    private static System.Reflection.FieldInfo ndmfGlobalSession, ndmfProxySessionField, ndmfActiveField, ndmfNextField;
+    private static double ndmfPumpAt;
+    private static Camera ndmfPumpCamera;
+    private static RenderTexture ndmfPumpRt;
+
+    private static void UpdateNdmfPreviewState()
+    {
+        try
+        {
+            if (!ndmfReflectTried)
+            {
+                ndmfReflectTried = true;
+                var previewType = AppDomain.CurrentDomain.GetAssemblies()
+                    .Select(a => a.GetType("nadena.dev.ndmf.preview.NDMFPreview", false))
+                    .FirstOrDefault(t => t != null);
+                ndmfGlobalSession = previewType?.GetField("_globalPreviewSession", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                ndmfProxySessionField = ndmfGlobalSession?.FieldType.GetField("_proxySession", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var proxyType = ndmfProxySessionField?.FieldType;
+                ndmfActiveField = proxyType?.GetField("_active", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                ndmfNextField = proxyType?.GetField("_next", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            }
+            if (ndmfActiveField == null || ndmfNextField == null)
+            {
+                ndmfPreviewState = "none";
+                return;
+            }
+            var session = ndmfGlobalSession.GetValue(null);
+            var proxy = session == null ? null : ndmfProxySessionField.GetValue(session);
+            // プレビューを切っている・まだ作られていない（描くものが無い）
+            if (proxy == null || EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                ndmfPreviewState = "none";
+                return;
+            }
+            object active = ndmfActiveField.GetValue(proxy), next = ndmfNextField.GetValue(proxy);
+            bool ready;
+            if (next != null) ready = PipelineFlag(next, "IsReady") || PipelineFlag(next, "IsFailed");
+            else ready = active != null && (PipelineFlag(active, "IsReady") || PipelineFlag(active, "IsFailed")) && !PipelineFlag(active, "IsInvalidated");
+            // 書き換えのあとの作り直しをまだ頼んでいない間も、組み上がっていない扱い
+            if (ndmfResetDue >= 0) ready = false;
+            ndmfPreviewState = ready ? "ready" : "building";
+            // 次の組み立てが始まっていない（_next が無い）・組み上がったのに差し替えられていない間は、描いて進める
+            if (!ready || (next != null && PipelineFlag(next, "IsReady")))
+            {
+                if (ndmfResetDue < 0 && (next == null || PipelineFlag(next, "IsReady")) && EditorApplication.timeSinceStartup >= ndmfPumpAt)
+                {
+                    ndmfPumpAt = EditorApplication.timeSinceStartup + 0.1;
+                    PumpNdmfCamera();
+                }
+            }
+        }
+        catch (Exception)
+        {
+            ndmfPreviewState = "none";
+        }
+    }
+
+    private static bool PipelineFlag(object pipeline, string name)
+    {
+        var p = pipeline.GetType().GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+        return p != null && p.GetValue(pipeline) is bool b && b;
+    }
+
+    /** 見えない 1x1 のカメラで1回描く（NDMF の Camera.onPreCull を回す。親の無いカメラが対象になる） */
+    private static void PumpNdmfCamera()
+    {
+        if (ndmfPumpCamera == null)
+        {
+            var go = new GameObject("UnibridgeNdmfPump") { hideFlags = HideFlags.HideAndDontSave };
+            ndmfPumpCamera = go.AddComponent<Camera>();
+            ndmfPumpCamera.enabled = false;
+            ndmfPumpCamera.cullingMask = 0;
+            ndmfPumpCamera.clearFlags = CameraClearFlags.Nothing;
+        }
+        if (ndmfPumpRt == null)
+        {
+            ndmfPumpRt = new RenderTexture(1, 1, 0) { hideFlags = HideFlags.HideAndDontSave };
+        }
+        ndmfPumpCamera.targetTexture = ndmfPumpRt;
+        ndmfPumpCamera.Render();
+        ndmfPumpCamera.targetTexture = null;
     }
 
     // 撮る直前に作り直しを済ませる口（FlushNdmfPreviewReset）は消した（使われておらず、依頼の最中は

@@ -60,7 +60,9 @@ function ReconnectNotice({ error, onRetry }: { error: unknown; onRetry?: () => v
   const attempt = useRef(0);
   const lastRetry = useRef(0);
   const retryRef = useRef(onRetry);
-  retryRef.current = onRetry;
+  useEffect(() => {
+    retryRef.current = onRetry;
+  });
 
   const retry = () => {
     // 合図が重なって何度も読み直さない

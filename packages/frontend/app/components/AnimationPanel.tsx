@@ -136,9 +136,12 @@ export function AnimationPanel() {
   const targetId = selectionKind === "node" ? (selectedNode?.id ?? null) : null;
   const [shownTarget, setShownTarget] = useState<string | null>(targetId);
   if (!locked && targetId && targetId !== shownTarget) setShownTarget(targetId);
-  useEffect(() => {
+  // 対象が変わったら選んでいたコントローラーを戻す（描く途中で。effect では古い pick で一度読んでいた）
+  const [pickFor, setPickFor] = useState(shownTarget);
+  if (pickFor !== shownTarget) {
+    setPickFor(shownTarget);
     setPick(undefined);
-  }, [shownTarget]);
+  }
   useEffect(() => {
     if (!shownTarget) return;
     let alive = true;

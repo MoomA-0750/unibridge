@@ -233,18 +233,27 @@ export function AnimatorPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [linkFrom]);
 
-  // 対象が変わったら、選んでいたコントローラーとレイヤーを戻す
-  useEffect(() => {
+  // 対象が変わったら、選んでいたコントローラーとレイヤーを戻す（描く途中で直す。effect で戻すと、
+  // 古い pick のまま一度読みに行っていた）
+  const [resetKey, setResetKey] = useState(targetKey);
+  if (resetKey !== targetKey) {
+    setResetKey(targetKey);
     setPick(undefined);
     setLayerIndex(0);
     setMachineId(null);
     setSelected(null);
-  }, [targetKey]);
+  }
+  // 読み込みの印も、読み直すきっかけ（対象・選んだコントローラー・読み直し）が変わったときに描く途中で立てる
+  const loadKey = target ? `${targetKey}|${pick ?? ""}|${reload}` : "";
+  const [loadingKey, setLoadingKey] = useState("");
+  if (loadKey && loadingKey !== loadKey) {
+    setLoadingKey(loadKey);
+    setLoading(true);
+  }
 
   useEffect(() => {
     if (!target) return;
     let alive = true;
-    setLoading(true);
     fetchAnimatorController(target, pick).then(
       (d) => {
         if (!alive) return;

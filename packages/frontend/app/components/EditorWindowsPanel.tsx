@@ -1708,7 +1708,9 @@ export function EditorWindowsPanel({
       )}
       {fixed &&
         (typeof aboveWindow === "function"
-          ? aboveWindow({
+          ? // 渡す press は押したときにだけ ref を触る（描く間には読まない）。React Compiler の判定が呼び出しの中まで見られず誤って止める
+            // eslint-disable-next-line react-hooks/refs
+            aboveWindow({
               elements:
                 clipHeader && shot?.meta?.isVirtual && shot.elements
                   ? shot.elements.filter((e) => e.y + e.h <= (shot.meta?.componentsTop ?? 0))

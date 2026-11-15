@@ -41,7 +41,7 @@ import {
   finishHistoryEntry,
   revertToEntry,
 } from "../history/store.js";
-import { getDaemonPlayState } from "../unity/daemon.js";
+import { getDaemonPlayState, waitNdmfPreview } from "../unity/daemon.js";
 import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
 import { peekQueue, queueFor, queueNameFor, setOnQueueCreated } from "./queue.js";
@@ -349,7 +349,11 @@ async function captureScreenshot(
   //   結果の置き場（config.screenshotDir）は写しでも元のプロジェクトのもの
   const scope = activeProjectId();
   const base = isMirrorKey(scope) ? baseProjectOf(scope!) : null;
-  const run = () => runUnityJob(
+  const run = async () => {
+    // 書き換えの直後なら、NDMF のプレビューが組み上がるのを待ってから撮る（途中の素の姿を撮らない）
+    const waited = await waitNdmfPreview(4000);
+    if (waited >= 300) console.log(`[Worker] NDMF のプレビューを ${waited}ms 待って撮ります`);
+    return runUnityJob(
     {
       executeMethod: "UnibridgeTools.CaptureScreenshot", idempotent: true,
       extraArgs: [
@@ -364,6 +368,7 @@ async function captureScreenshot(
     },
     onLog
   );
+  };
   await (base ? runInProject(base, run) : run());
   // スクリーンショットを現在のプロジェクトのサムネイルとして保存（写しなら元のプロジェクトの）
   const current = base ? { id: base } : getCurrentProject();
