@@ -11,6 +11,8 @@ import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
+import { projectWrittenAt } from "../jobs/write-stamp.js";
+import { activeProjectId } from "../projects/scope.js";
 import { addUnlessRunning, listRunningJobs } from "../jobs/running.js";
 import { getToolAdapter } from "../tools/adapters.js";
 import { removeExtractedPackage } from "../files/zip-packages.js";
@@ -515,6 +517,9 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
 jobsRouter.get("/running", async (c) => {
   return c.json({ items: await listRunningJobs() });
 });
+
+/** 最後に Unity で書き換えた時刻（このプロジェクト）。Claude の道具が Hierarchy の控えを捨てるかを決める */
+jobsRouter.get("/write-stamp", (c) => c.json({ at: projectWrittenAt(activeProjectId()) }));
 
 /** ジョブ一覧（アクティブ + 待機中 + 最近完了した件） */
 jobsRouter.get("/", async (c) => {

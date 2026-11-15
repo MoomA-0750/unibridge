@@ -5443,8 +5443,11 @@
 }
 
 /* ファイル: 見る場所（ダウンロード・各プロジェクト） */
-.downloadsRoot {
-  flex: 0 1 auto;
+.downloadsRoot,
+.fileBrowserToolbar select.downloadsRoot {
+  /* ★縮めると「salt-a」のように名前の途中で切れた（並ぶパンくず・検索欄の方を先に縮める）。
+     長い名前のプロジェクトだけ 45% で止める */
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 45%;
 }
@@ -6071,7 +6074,8 @@
   display: none;
   align-items: center;
   gap: 6px;
-  max-width: 280px;
+  /* ★280px では「アップロードの準備 1/3 Unity を起…」と段の名前の途中で切れた。上の帯は空いているので広げる */
+  max-width: min(440px, 32vw);
   min-width: 0;
 }
 

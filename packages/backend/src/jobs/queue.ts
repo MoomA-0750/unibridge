@@ -59,6 +59,13 @@ export function queueKeys(): string[] {
   return [...queues.keys()];
 }
 
+/** 今の要求のプロジェクトで、一覧を合わせる列（元の列と、あれば写しの列）。unityQueue の一覧と同じ組 */
+export function scopedQueues(): Queue<AnyJobData>[] {
+  const key = activeProjectId() ?? "";
+  const q = queueFor(key);
+  return key && !isMirrorKey(key) && config.uploadMirror.enabled ? [q, queueFor(mirrorKeyFor(key))] : [q];
+}
+
 /**
  * 仕事の id。★列ごとに 1 から振ると、別のプロジェクトの仕事と id がぶつかる（終わった知らせ・
  * 同じ仕事を2度走らせない控えは id で見分けている）ので、全体で重ならない id を付ける

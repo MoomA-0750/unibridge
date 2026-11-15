@@ -388,13 +388,20 @@ async function loadTree(scenePath, { fresh = false } = {}) {
   if (scenePath && !defaultScene) await currentScenePath().catch(() => null);
   const sp = await currentScenePath(scenePath);
   if (!fresh && treeCache && treeCache.scenePath === sp && Date.now() - treeCache.at < TREE_CACHE_MS) {
-    return { scenePath: sp, roots: treeCache.roots };
+    // ★画面（Inspector・Hierarchy の操作・メニュー）で書き換えた分は、ここの控えを捨てる合図が無い。
+    //   backend が覚えている最後の書き換えの時刻が控えより新しければ読み直す（聞けなければ読み直す）
+    const stamp = await api("GET", "/api/jobs/write-stamp").catch(() => null);
+    if (stamp && typeof stamp.at === "number" && stamp.at < treeCache.dumpedAt) {
+      return { scenePath: sp, roots: treeCache.roots };
+    }
   }
+  // 読み込みを頼む前の時刻（読んでいる間に終わった書き換えは、控えに入っていないかもしれない）
+  const dumpedAt = Date.now();
   await runJob({ name: "hierarchy-dump", scenePath: sp });
   if (sp === defaultScene) foreignDumpScene = null;
   else if (scenePath) foreignDumpScene = sp;
   const h = await api("GET", "/api/hierarchy");
-  treeCache = { scenePath: sp, roots: h.roots ?? [], at: Date.now() };
+  treeCache = { scenePath: sp, roots: h.roots ?? [], at: Date.now(), dumpedAt };
   return { scenePath: sp, roots: treeCache.roots };
 }
 

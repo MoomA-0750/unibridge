@@ -14,7 +14,8 @@
 // =============================================================================
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { execFileSync, spawn, type ChildProcess } from "child_process";
+import { execFile, spawn, type ChildProcess } from "child_process";
+import { promisify } from "util";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
@@ -123,8 +124,14 @@ export function downloadsDir() {
   return path.join(config.browserDir, "downloads");
 }
 
-/** 前の backend が残した、同じプロファイルの Chromium を止める。止めたものがあれば true */
-function stopLeftoverBrowsers(profile: string): boolean {
+const execFileAsync = promisify(execFile);
+
+/**
+ * 前の backend が残した、同じプロファイルの Chromium を止める。止めたものがあれば true。
+ * ★前は execFileSync で、Windows の PowerShell（約 2.7 秒）の間 backend 全体が止まり、同じ時に来た
+ *   ほかの要求（ホームの一覧など）も待たされていた（2026-11-15 の計測）。待たずに走らせる
+ */
+async function stopLeftoverBrowsers(profile: string): Promise<boolean> {
   try {
     if (process.platform === "win32") {
       // 探す文字は環境変数で渡す（パスの引用符・空白を PowerShell の式に埋め込まない）
@@ -132,7 +139,7 @@ function stopLeftoverBrowsers(profile: string): boolean {
         "$ProgressPreference='SilentlyContinue'; $p=$env:UB_PROFILE; $n=0; Get-CimInstance Win32_Process | " +
         "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($p) -and $_.CommandLine -notmatch '--type=' } | " +
         "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n";
-      const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      const { stdout: out } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
         env: { ...process.env, UB_PROFILE: profile },
         encoding: "utf8",
         timeout: 15000,
@@ -141,7 +148,7 @@ function stopLeftoverBrowsers(profile: string): boolean {
       if (n > 0) reportLog("system", `[Browser] stopped ${n} leftover Chromium`);
       return n > 0;
     }
-    execFileSync("pkill", ["-f", `--user-data-dir=${profile}`]);
+    await execFileAsync("pkill", ["-f", `--user-data-dir=${profile}`]);
     return true;
   } catch {
     // 残っていない（pkill は何も止めなかったとき失敗を返す）・PowerShell が使えない
@@ -288,7 +295,7 @@ class BrowserSession {
     //   Windows には pkill が無く、子のプロセスは親（backend）が終わっても残るので、PowerShell で
     //   コマンドラインにこのプロファイルを含むものを探して止める（2026-11-03、残った Chromium が
     //   プロファイルを掴み、新しい Chromium はそちらへ引き継いで黙って終わり、起動できなくなった）
-    if (stopLeftoverBrowsers(profileDir())) await new Promise((r) => setTimeout(r, 500));
+    if (await stopLeftoverBrowsers(profileDir())) await new Promise((r) => setTimeout(r, 500));
     // 前回落ちたときのロックが残っていると起動を断られる
     for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
       fs.rmSync(path.join(profileDir(), f), { force: true });

@@ -3,6 +3,7 @@ import { sceneViewFlags } from "../unity/scene-view.js";
 import { remoteEnv } from "../git/accounts.js";
 import { Worker, type Job } from "bullmq";
 import { isReadOnlyJob } from "./quiet.js";
+import { markProjectWritten } from "./write-stamp.js";
 import { EventEmitter } from "node:events";
 import { forgetAssetScan } from "../files/asset-scan.js";
 import { execFile } from "child_process";
@@ -477,6 +478,12 @@ function startWorkerFor(projectKey: string) {
       lockDuration: 120_000,
     }
   );
+  worker.on("completed", (job) => {
+    if (!job.data || !isReadOnlyJob(job.data)) markProjectWritten(projectKey);
+  });
+  worker.on("failed", (job) => {
+    if (!job?.data || !isReadOnlyJob(job.data)) markProjectWritten(projectKey);
+  });
   return attachWorkerHandlers(worker);
 }
 

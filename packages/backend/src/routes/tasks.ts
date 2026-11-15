@@ -1,5 +1,7 @@
 import { Hono } from "hono";
-import { peekQueue, queueKeys, unityQueue } from "../jobs/queue.js";
+import { Job as BullJob, type Queue } from "bullmq";
+import { redis } from "../redis.js";
+import { peekQueue, queueKeys, scopedQueues, unityQueue } from "../jobs/queue.js";
 import type { AnyJobData } from "../jobs/types.js";
 import { isQuietJob } from "../jobs/quiet.js";
 import { listOperations } from "../operations.js";
@@ -198,13 +200,45 @@ export async function countBackground(): Promise<number> {
   return jobs + ops + local + downloads + assistant;
 }
 
+/**
+ * 終わった仕事は中身が変わらないので控える（列・id ごと）。
+ * ★前は一覧のたびに終わった 30 件ずつを全部 Redis から読み直していた（1回で約 32 回の呼び出し。
+ *   ほとんどは 30 分より前に終わって捨てるもの）。終わった時刻の順の集合から、30 分以内の id だけを引き、
+ *   控えに無いものだけ読む
+ */
+const finishedCache = new Map<string, Job>();
+const FINISHED_CACHE_MAX = 400;
+
+async function recentFinished(state: "completed" | "failed", now: number): Promise<Job[]> {
+  const lists = await Promise.all(
+    scopedQueues().map(async (q: Queue<AnyJobData>) => {
+      const ids = await redis.zrevrangebyscore(q.toKey(state), "+inf", String(now - RECENT_MS), "LIMIT", 0, 30);
+      const jobs = await Promise.all(
+        ids.map(async (id) => {
+          const ck = `${q.name}:${state}:${id}`;
+          const hit = finishedCache.get(ck);
+          if (hit) return hit;
+          const j = (await BullJob.fromId(q, id)) as Job | undefined;
+          if (j?.finishedOn) {
+            finishedCache.set(ck, j);
+            if (finishedCache.size > FINISHED_CACHE_MAX) finishedCache.delete(finishedCache.keys().next().value as string);
+          }
+          return j ?? null;
+        }),
+      );
+      return jobs.filter((j): j is Job => j !== null);
+    }),
+  );
+  return lists.flat();
+}
+
 tasksRouter.get("/", async (c) => {
   const now = Date.now();
   const [active, waiting, completed, failed] = await Promise.all([
     unityQueue.getActive(),
     unityQueue.getWaiting(),
-    unityQueue.getCompleted(0, 30),
-    unityQueue.getFailed(0, 30),
+    recentFinished("completed", now),
+    recentFinished("failed", now),
   ]);
   /** 走っている仕事の最後の行（Unity ごとの一覧でも使い回す） */
   const lastLines = new Map<string, string | null>();

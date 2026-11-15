@@ -102,7 +102,12 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
   };
 
   // --- 起動 -------------------------------------------------------------------
+  // ★パネルが初めて見えたときに起こす。隠れたタブにあるだけで Chromium を起こしていて、ホームを
+  //   開いただけで起動の数秒（Windows では残った Chromium を探す PowerShell を含む）を払っていた
+  const [wanted, setWanted] = useState(active);
+  if (active && !wanted) setWanted(true);
   useEffect(() => {
+    if (!wanted) return;
     let alive = true;
     void (async () => {
       try {
@@ -115,7 +120,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
     return () => {
       alive = false;
     };
-  }, []);
+  }, [wanted]);
 
   const lastTouched = useRef(0);
   const fitTimer = useRef<number | undefined>(undefined);
