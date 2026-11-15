@@ -389,9 +389,11 @@ export function richText(text: string): React.ReactNode {
  * 折り返す文（Unity の HelpBox の中など）。字の幅が Unity と違い、Unity の枠の高さに収まらず最後の行が切れたので、
  * 収まらないときだけ字を少しずつ小さくする（9px まで）
  */
-function FitWrapText({ children, ...rest }: React.HTMLAttributes<HTMLSpanElement>) {
+function FitWrapText({ fitKey, children, ...rest }: React.HTMLAttributes<HTMLSpanElement> & { fitKey: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState<number | null>(null);
+  const width = rest.style?.width;
+  const height = rest.style?.height;
   useLayoutEffect(() => {
     let alive = true;
     const fit = () => {
@@ -400,21 +402,22 @@ function FitWrapText({ children, ...rest }: React.HTMLAttributes<HTMLSpanElement
       el.style.fontSize = "";
       let px = parseFloat(getComputedStyle(el).fontSize) || 12;
       const start = px;
-      while (el.scrollHeight > el.clientHeight + 1 && px > 9) {
+      // ★1px の余裕を見ると、最後の行が 1px だけ切れたまま「収まる」とした
+      while (el.scrollHeight > el.clientHeight && px > 9) {
         px -= 0.5;
         el.style.fontSize = `${px}px`;
       }
-      el.style.fontSize = "";
-      el.dataset.fit = `${start}>${px} ${el.scrollHeight}/${el.clientHeight} ${document.fonts?.status}`;
+      // ★測ったあとに消すと、React が付けた大きさまで消え、同じ値では付け直されず 12px に戻った
+      el.style.fontSize = px < start ? `${px}px` : "";
       setSize(px < start ? px : null);
     };
     fit();
-    // ★置いた瞬間は字体（Murecho）がまだ届いておらず、代わりの細い字で測って「収まる」となっていた
+    // ★置いた瞬間は字体（Murecho）がまだ届いていないことがある。届いてから測り直す
     void document.fonts?.ready.then(fit);
     return () => {
       alive = false;
     };
-  }, [children, rest.style?.width, rest.style?.height]);
+  }, [fitKey, width, height]);
   return (
     <span ref={ref} {...rest} style={{ ...rest.style, ...(size !== null ? { fontSize: size } : null) }}>
       {children}
@@ -914,23 +917,26 @@ export function NativeWindowView({
                 />
               );
             default: {
+              const props: React.HTMLAttributes<HTMLSpanElement> = {
+                title: tip,
+                className: `${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}`,
+                style: {
+                  ...box,
+                  justifyContent: align,
+                  fontWeight: bold ? 600 : undefined,
+                  whiteSpace: e.wordWrap ? "normal" : "nowrap",
+                },
+                onClick: () => canPress && onPress(click(e), anchorOf(e)),
+              };
               // 折り返す文は、Unity の枠に収まるよう字を縮める
-              const Label = e.wordWrap ? FitWrapText : "span";
-              return (
-                <Label
-                  key={key}
-                  title={tip}
-                  className={`${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}`}
-                  style={{
-                    ...box,
-                    justifyContent: align,
-                    fontWeight: bold ? 600 : undefined,
-                    whiteSpace: e.wordWrap ? "normal" : "nowrap",
-                  }}
-                  onClick={() => canPress && onPress(click(e), anchorOf(e))}
-                >
+              return e.wordWrap ? (
+                <FitWrapText key={key} fitKey={e.text} {...props}>
                   {richText(e.text)}
-                </Label>
+                </FitWrapText>
+              ) : (
+                <span key={key} {...props}>
+                  {richText(e.text)}
+                </span>
               );
             }
           }
