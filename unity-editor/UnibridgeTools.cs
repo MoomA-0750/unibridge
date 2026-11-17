@@ -6819,8 +6819,13 @@ Shader ""Hidden/UnibridgeSelection"" {
                     Debug.Log($"[UnibridgeDaemon] {sc.name} は変更回数だけが増え、中身は保存した時と同じなので印を立てません: {countOnly}");
                 }
             }
-            // 初めて見たシーン（開いた直後）は、今の中身を「保存した時」とみなす
-            if (!known) RememberSceneContents(sc);
+            // 初めて見たシーン（開いた直後）は、今の中身を「保存した時」とみなす。
+            // 未保存の印が付いたまま初めて見た（ドメインリロードの後など）ときは、控えを保存した時として使わない
+            if (!known)
+            {
+                RememberSceneContents(sc);
+                if (sc.isDirty) sceneSnapshotIsSaved.Remove(sc.handle); else sceneSnapshotIsSaved.Add(sc.handle);
+            }
             sceneChangeSignatures[sc.handle] = sig;
             if (nowCounts != null) sceneChangeCounts[sc.handle] = nowCounts;
         }
@@ -6828,6 +6833,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         {
             sceneChangeSignatures.Remove(h);
             sceneContentHashes.Remove(h);
+            sceneSnapshotIsSaved.Remove(h);
             sceneContentCounts.Remove(h);
             sceneChangeCounts.Remove(h);
         }
@@ -6851,6 +6857,104 @@ Shader ""Hidden/UnibridgeSelection"" {
             .Where(f => f.Length > 0 && !f.StartsWith("UnityEditor.SceneManagement") && !f.StartsWith("UnityEngine.StackTraceUtility") && !f.Contains("LogSceneDirtied"))
             .Take(3));
         Debug.Log($"[UnibridgeDaemon] 未保存の印が付きました: {scene.name} <- {caller}");
+        // ★Inspector を描いただけで印を付けるエディターがある（VRChat SDK の Avatar Descriptor は、
+        //   初めて描いたときに中身を変えずに SetDirty する）。根を選ぶだけで「Salt*」が付き、
+        //   保存すると触っていない変更を書いたように見えた（2026-11-17、tofu の salt-avatar）。
+        //   Inspector を描く途中で付いた印だけ、描き終わってから中身を保存した時と比べ、同じなら外す
+        if (Application.isBatchMode && frames.Any(f => f.Contains("OnInspectorGUI") || f.Contains("InspectorElement")))
+        {
+            int handle = scene.handle;
+            string who = caller;
+            EditorApplication.delayCall += () => ClearDirtyIfUnchanged(handle, who);
+        }
+    }
+
+    /// <summary>中身を控えた時にシーンが保存した状態だったもの（控えを「保存した時」として使ってよいもの）</summary>
+    private static readonly HashSet<int> sceneSnapshotIsSaved = new HashSet<int>();
+
+    /// <summary>
+    /// シーンの中身が、保存した時の控えと全部同じか。控えが無い・保存した状態で取っていないときは false。
+    /// 変更回数が控えた時と同じ物は読み直さない
+    /// </summary>
+    private static bool SceneMatchesSaved(UnityEngine.SceneManagement.Scene scene, out string differs)
+    {
+        differs = null;
+        if (!sceneSnapshotIsSaved.Contains(scene.handle)
+            || !sceneContentHashes.TryGetValue(scene.handle, out var saved)
+            || !sceneContentCounts.TryGetValue(scene.handle, out var savedCounts))
+        {
+            differs = "保存した時の控えが無い";
+            return false;
+        }
+        var seen = new HashSet<int>();
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            {
+                GameObject go = t.gameObject;
+                if ((go.hideFlags & HideFlags.DontSaveInEditor) != 0) continue;
+                var objs = new List<UnityEngine.Object> { go };
+                foreach (Component c in go.GetComponents<Component>()) if (c != null) objs.Add(c);
+                foreach (var o in objs)
+                {
+                    int id = o.GetInstanceID();
+                    seen.Add(id);
+                    string label = o is Component comp ? $"{comp.gameObject.name}/{comp.GetType().Name}" : $"{o.name}/GameObject";
+                    if (!saved.TryGetValue(id, out int h)) { differs = label + "(増えた)"; return false; }
+                    if (savedCounts.TryGetValue(id, out int n) && n == EditorUtility.GetDirtyCount(o)) continue;
+                    if (ContentHash(o) != h) { differs = label; return false; }
+                }
+            }
+        }
+        if (saved.Keys.Any(k => !seen.Contains(k))) { differs = "消えた物がある"; return false; }
+        return true;
+    }
+
+    private static System.Reflection.MethodInfo clearSceneDirtiness;
+
+    /// <summary>
+    /// Inspector を描く途中で付いた印を、中身が保存した時と同じなら外す。
+    /// 外す口（EditorSceneManager.ClearSceneDirtiness）は internal なので、無い版では何もしない
+    /// （印が残るだけで、中身は失わない）
+    /// </summary>
+    private static void ClearDirtyIfUnchanged(int handle, string who)
+    {
+        try
+        {
+            UnityEngine.SceneManagement.Scene scene = default;
+            int count = UnityEngine.SceneManagement.SceneManager.sceneCount;
+            for (int i = 0; i < count; i++)
+            {
+                var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (sc.handle == handle) { scene = sc; break; }
+            }
+            if (!scene.IsValid() || !scene.isLoaded || !scene.isDirty) return;
+            if (!SceneMatchesSaved(scene, out string differs))
+            {
+                Debug.Log($"[UnibridgeDaemon] {scene.name} の印は残します（保存した時と違う: {differs}）");
+                return;
+            }
+            if (clearSceneDirtiness == null)
+                clearSceneDirtiness = typeof(EditorSceneManager).GetMethod("ClearSceneDirtiness",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+                    null, new[] { typeof(UnityEngine.SceneManagement.Scene) }, null);
+            if (clearSceneDirtiness == null)
+            {
+                Debug.Log($"[UnibridgeDaemon] {scene.name} は中身が保存した時と同じですが、この Unity では印を外せません");
+                return;
+            }
+            clearSceneDirtiness.Invoke(null, new object[] { scene });
+            if (scene.isDirty) return;
+            sceneChangeCounts[handle] = SceneChangeCounts(scene);
+            sceneChangeSignatures[handle] = SceneChangeSignature(scene);
+            daemonDirtyScenesFlag = CollectDirtyScenes();
+            daemonDirtyScenePathsFlag = CollectDirtyScenePaths();
+            Debug.Log($"[UnibridgeDaemon] {scene.name} は Inspector を描いただけで印が付き、中身は保存した時と同じなので印を外しました <- {who}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeDaemon] 未保存の印を見直せませんでした: {e.Message}");
+        }
     }
 
     /// <summary>シーンごとの、物ごとの変更回数（何が変わったかをログに名指しするため）</summary>
@@ -6988,7 +7092,7 @@ Shader ""Hidden/UnibridgeSelection"" {
 
     private static void ResetSceneChangeSignature(UnityEngine.SceneManagement.Scene scene)
     {
-        try { RememberSceneContents(scene); } catch { }
+        try { RememberSceneContents(scene); sceneSnapshotIsSaved.Add(scene.handle); } catch { sceneSnapshotIsSaved.Remove(scene.handle); }
         try { sceneChangeCounts[scene.handle] = SceneChangeCounts(scene); } catch { }
         try { sceneChangeSignatures[scene.handle] = SceneChangeSignature(scene); }
         catch { /* 保存そのものは止めない */ }

@@ -1485,3 +1485,12 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - `scripts/prod/front.ps1` を `powershell`（Windows PowerShell 5.1）で動かすと構文エラーになっていた。5.1 は BOM の無い .ps1 を Shift_JIS で読み、日本語のコメント・文字列で引用符の対応が崩れる。tofu で確かめると、BOM の無い front.ps1 は 5.1 の構文解析でエラー 3 件、BOM を付けると 0 件（start.ps1 も 0 件）。
 - 本人の判断で、BOM を付ける側にそろえた。呼び方を `pwsh` にそろえる案は、schtasks・ssh・dep.ps1 の呼び方を全部変える必要があり、配る相手の Windows には標準で 5.1 しか無いのでやめた。BOM 付きなら 5.1 でも 7 でも読める。
 - start.ps1 も日本語を含み BOM が無かったので付けた。ASCII 以外の字を含む .ps1 に BOM が無ければ落ちる検査（`pnpm check:ps1-bom`）を `pnpm check` に入れた（CI でも回る）。
+
+## 2026-11-17 Salt の根を選ぶだけで付く未保存の印（Salt*）
+
+- 原因は tofu の Unity の記録に出ていた: `未保存の印が付きました: Salt <- AvatarDescriptorEditor3:OnInspectorGUI (VRCAvatarDescriptorEditor3.cs:92)`。VRChat SDK の Avatar Descriptor の Inspector は、前回描いた時の「Humanoid か」（最初は false）と今を比べ、違えば `EnforceAnimLayerSetup` のあと `SetDirty` する。初めて描くときは必ず違うので、中身が変わらなくても印が付く。本物の Unity でも同じ「*」が付く。
+- unibridge で直す。Unity に合わせる方針より、「触っていないのに未保存と出る」嘘を消すほうを取った。保存すると触っていない変更を書いたように見え、本人がその差分を自分のものか疑う手間（loli-gleipnir の件）が生まれるため。
+- 外すのは、Inspector を描く途中（呼び出し元に OnInspectorGUI・InspectorElement がある）で付いた印だけで、描き終わってから物ごとの中身を保存した時の控えと全部比べ、同じときだけ。ツールの名前では選ばない（D18）。Lighting の設定のような物でない中身は比べられないが、それは Inspector では変わらないので、Inspector の途中という条件で外す範囲を絞った。
+- 控えを「保存した時」として使うのは、保存した直後か、印の無い状態で初めて見たときだけ。ドメインリロードの後は印が付いたまま初めて見ることがあり、その控えには未保存の変更が入っているので使わない（使うと本当の変更の印を外して、止めるときに黙って消える）。
+- 外す口 `EditorSceneManager.ClearSceneDirtiness` は internal（2022.3.22f1 で確かめた）。reflection で呼び、無い版では外さない（印が残るだけ）。
+- 11-12 の chiffon の nurse-parka の件（撮るとスカートの骨が動いて印が付く）は、骨の値そのものが動いているので中身が違い、この直しでは外れない。別に調べる。
