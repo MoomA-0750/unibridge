@@ -972,7 +972,7 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 ## 2026-11-05 tofu を本番のビルドと https に切り替えた
 
 - 予定の仕事 ub-test-dev の起動先を `C:\Users\MoomA\ub-test\dev.ps1`（`pnpm dev`）から `scripts\prod\start.ps1` に替えた。開発モードを止めて起こし直し、tofu でも webpack の本番ビルドが通って（.next-prod-a）、3000 番の画面・画面経由の API が 200 で返った。
-- `tailscale serve --bg 3000` で https://to-fu.tailnet.example/ を開いた（tailnet の中だけ）。画面・API・ログの流れ（/api/logs/stream）が届く。最初の1回だけ証明書の用意で待たされた。
+- `tailscale serve --bg 3000` で https://<to-fu の tailnet 名>/ を開いた（tailnet の中だけ）。画面・API・ログの流れ（/api/logs/stream）が届く。最初の1回だけ証明書の用意で待たされた。
 - 戻し方: 予定の仕事の起動先を dev.ps1 に戻して起こし直す。https は `tailscale serve --https=443 off`。http://to-fu:3000 も今までどおり開ける。
 
 ## 2026-11-05 Editor にあって足りなかったものを足す（ギズモ・道具・Animation の時間と録画・Animator）
@@ -1406,7 +1406,7 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - tofu の git には利用者（MoomA）と Gitea の資格情報が資格情報マネージャーに登録されているが、ssh の鍵で入った backend からは読めなかった（Windows が資格情報を開かない）。backend をどう起動したかで読めたり読めなかったりする仕組みに頼らず、unibridge にアクセストークンを登録する形にした。GITEA_TOKEN（Git パネルの Gitea の機能が使っていた）はそのまま1つ目のアカウントにする。
 - トークンを git に渡す方法: リモートの URL に埋めるとリポジトリの設定に残り、`-c` で渡すとプロセスの一覧から見える。GIT_CONFIG_COUNT の環境変数で http.<url>.extraHeader（Basic）を渡し、そのホストへの通信だけに効かせる。
 - Gitea の API が返すクローンの URL は Gitea の ROOT_URL のホストで、登録した URL（Tailscale の IP など）と違うことがある。クローンのときはその URL のホストにも認証を付け、取り込んだリポジトリに使ったアカウントの id を残して pull・push で使う。手元で、小さな HTTP サーバーに git ls-remote させ、別名のホストにも Basic が届き、アカウントが無ければ何も付かないことを確かめた。tofu には GITEA_TOKEN が無く、トークンは本人が入れるものなので、本物の GitHub・Gitea での一覧とクローンはまだ試していない。
-- 本人が Gitea のアカウント（mooma-0750、http://gitea.home.example:3000）を登録したあとに確かめた: 一覧は 36 件（非公開を含む）。非公開の zed-config を ub-clone-test-zed として API から取り込めた。取り込んだリポジトリの .git/config にはトークンが残らず、unibridge.gitAccount にアカウントの id だけが入った。画面の「リポジトリから取り込む」でも一覧が並んだ。pull・push は同じ認証の部品を使うが、既存のアバターのプロジェクトで pull すると手元に相手の変更を取り込むので、走らせていない（取り込んだ zed-config は Unity のプロジェクトでないので pull の受け口が断る）。既に取り込んだリポジトリにも「取り込む」が出ていた（押すとフォルダがあって失敗する）ので「取り込み済み」にした。
+- 本人が Gitea のアカウント（mooma-0750、<家の Gitea>）を登録したあとに確かめた: 一覧は 36 件（非公開を含む）。非公開の zed-config を ub-clone-test-zed として API から取り込めた。取り込んだリポジトリの .git/config にはトークンが残らず、unibridge.gitAccount にアカウントの id だけが入った。画面の「リポジトリから取り込む」でも一覧が並んだ。pull・push は同じ認証の部品を使うが、既存のアバターのプロジェクトで pull すると手元に相手の変更を取り込むので、走らせていない（取り込んだ zed-config は Unity のプロジェクトでないので pull の受け口が断る）。既に取り込んだリポジトリにも「取り込む」が出ていた（押すとフォルダがあって失敗する）ので「取り込み済み」にした。
 
 ## 2026-11-15 プロジェクトの切り替え・Unity の一覧・別のプロジェクトから持ってくる・下調べの速さ・リポジトリの種類
 
@@ -1471,3 +1471,11 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 「折り返す文を縮める」が最初は効かなかった。測ったあとに `el.style.fontSize = ""` で消していて、React が付けた大きさまで消え、次の描画で同じ値なので付け直されなかった。また 1px の余裕を見たので、最後の行が 1px 切れたまま「収まる」とした
 - VQT の「Advanced Converter Settings」の見出しで、折り畳みの ▶ が頭の「A」に重なった。Unity は見出しの字の左に余白を取るが、部品の枠には出てこない。文字の無い折り畳みが字の頭に重なるときは、その分だけ字を右へずらす
 - 1行のラベル（「VQT Avatar Converter Setti」「Default Material Conve」「Use Auto-Footsteps…」）が「…」も無く切れ、隣の欄に食い込んで見えた。折り返す文と同じく Murecho の幅のせい。収まらないと見込んだもの（字数×大きさ×0.45 が枠より広い）だけ測って 10px まで縮め、それでも収まらなければ「…」で切る。全部の部品を測ると、1枚に数百の部品があり重いので見込みで絞る。字体を Unity に寄せる（細い字体にする）案は、画面全体の字体を変えることになるのでやめた
+
+## 2026-11-17 check:tool-names の 57 件を、理由を付けた行ごとの例外で通した
+
+- `pnpm check` が check:tool-names の 57 件で落ちていた。中身は、Claude への説明文 25 件（unibridge-mcp.mjs・claude.ts）、ログの文言 1 件、Inspector で Unity の行を映してよいと確かめた型の一覧 8 件（own-components.ts）、Unity 側で型を名前で探して無ければ何もしない処理 23 件（Audit・Clipping・Tools・Upload・Values）。
+- 本人の判断: 規則（D18「個別ツールへの対応はコードではなくデータで」）はゆるめず、理由を記した例外を認める。
+- 例外はファイル全体ではなく、`match` で行の形を指して、その形の行だけを通す。Claude への説明文はテンプレート文字列の中にあり、行の後ろにコメントで印を付けると説明文に混ざるので、印ではなく検査の側に書いた。1行も通さなくなった例外は失敗にする（例外が黙って残り、広がらないように）。
+- 説明文と型の一覧は、最初は `tool-data/` へ移すつもりだった。やめたのは、`~/.unibridge/tool-data/` が初回に複製したあと上書きしない作りで、unibridge と一緒に直していく中身を移すと、今の利用者には古いまま固まるため。
+- Unity 側の 23 件は、焼き込み・プレビューの作り直し・部品の欄の読み方を reflection で呼ぶもので、手順をデータで書けない。アップロードの VRCQuestTools の判定だけは型名をデータに出す道があるが、backend からアップロードの引数に渡すことになり、アップロードの経路を変える危険に見合わないので見送った。

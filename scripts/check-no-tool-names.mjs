@@ -82,6 +82,16 @@ const FORBIDDEN = loadForbidden();
 /**
  * 例外。ここに足すときは**理由を必ず書く**。
  * 「動かすために要る」は理由ではない（それは常に真なので何も選別しない）。
+ *
+ * `match` を付けた例外は、そのファイルの**その形の行だけ**を通す（ファイル全体は通さない）。
+ * 行番号ではなく行の形で指すのは、行番号は編集のたびにずれるから。
+ * Claude への説明文はテンプレート文字列の中にあり、行の後ろにコメントで印を付けられない
+ * （付けると説明文に混ざる）ので、印ではなくここに書く。
+ * `match` が1行も通さなくなった例外は、古い例外として失敗にする（例外が黙って広がらないように）
+ *
+ * データ（`tool-data/`）へ移さずに例外にしたものの共通の事情: `~/.unibridge/tool-data/` は
+ * 初回に複製したあと**上書きしない**ので、unibridge の更新で直した中身が今の利用者に届かない。
+ * unibridge と一緒に直していく説明文や確かめた型の一覧をデータにすると、古いまま固まる。
  */
 const ALLOW = [
   {
@@ -94,7 +104,77 @@ const ALLOW = [
     file: "packages/frontend/lib/i18n/en.ts",
     why: "同上（ja.ts の対訳）",
   },
+  {
+    file: "packages/backend/src/assistant/claude.ts",
+    match: /^\s*- /,
+    why:
+      "Claude への指示文（SYSTEM_PROMPT の箇条書き）。i18n と同じく、具体名を出さないと Claude が" +
+      "どの部品の話か分からない。分岐の条件には使っていない",
+  },
+  {
+    file: "packages/backend/assistant/unibridge-mcp.mjs",
+    match: /^\s*"|description: "|note: "/,
+    why: "Claude に見せる道具の説明文と注意書き（文字列）。claude.ts と同じ理由",
+  },
+  {
+    file: "packages/backend/assistant/unibridge-mcp.mjs",
+    match: /modularAvatarPreview/,
+    why:
+      "Unity（UnibridgeClipping.cs）が返す欄の名前を Claude へそのまま渡しているだけ。" +
+      "欄の名前を変えると両側と記録が食い違う",
+  },
+  {
+    file: "packages/backend/src/jobs/worker.ts",
+    match: /console\.log\(/,
+    why: "ログの文言。待った理由を読む人に伝えるため。分岐の条件には使っていない",
+  },
+  {
+    file: "packages/frontend/lib/own-components.ts",
+    match: /^\s*"nadena\.dev\.modular_avatar\.core\.\w+, nadena\.dev\.modular-avatar\.core": \{\},$/,
+    why:
+      "Unity の行を映して描いてよいと画面で確かめた型の一覧（OWN_MIRRORS）。Unity 本体や VRChat SDK の型と同じ並びの" +
+      "表示の都合で、型の中身で分岐はしない。確かめた型が増えるたびに直すので、上書きしない tool-data に移すと届かなくなる",
+  },
+  {
+    file: "unity-editor/UnibridgeAudit.cs",
+    match: /nadena\.dev\.ndmf|NDMF/,
+    why:
+      "audit_avatar の「ビルドされる姿で点検する」は、非破壊ツールの焼き込みを呼ぶことそのもの。型は名前で探し、" +
+      "入っていなければ焼かずに今のシーンを点検する（入っていないプロジェクトでも動く）。手順は reflection で呼ぶ API の形で、データで書けない",
+  },
+  {
+    file: "unity-editor/UnibridgeClipping.cs",
+    match: /"ModularAvatar(MergeArmature|ShapeChanger)"|modularAvatarPreview/,
+    why:
+      "体の突き抜けの点検で、衣装の根と、素体に効かせるシェイプキーの消し方を知るため。型は名前で探し、" +
+      "無ければ衣装の手がかりが無いだけで点検は続く。中身（どの欄を読むか）が型ごとの読み方で、データで書けない",
+  },
+  {
+    file: "unity-editor/UnibridgeTools.cs",
+    match: /NdmfResetMenu = |NDMF のプレビュー|nadena\.dev\.ndmf\.preview/,
+    why:
+      "書き換えのあとに残る古いプレビューを作り直す。無ければメニューが無いだけで何もしない。" +
+      "プレビューの型を探して状態を見る部分が reflection で、データで書けない",
+  },
+  {
+    file: "unity-editor/UnibridgeUpload.cs",
+    match: /KRT\.VRCQuestTools|VRCQuestTools がビルド/,
+    why:
+      "ビルドの中でシェーダーを変換する部品が付いていれば、変換前のシェーダーの指摘を数えない（数えるとモバイルに上げられない）。" +
+      "型名をデータに出す道は backend からアップロードの引数に渡すことになり、アップロードの経路を変える危険に見合わないので見送った",
+  },
+  {
+    file: "unity-editor/UnibridgeValues.cs",
+    match: /ModularAvatar(Controls|ShapeChanger|ObjectToggle)|Modular Avatar (Shape Changer|Object Toggle)/,
+    why:
+      "値を上書きしている部品を controlledBy として返し、「書いたのに変わらない」を Claude が取り違えないようにする。" +
+      "型は名前で探し、無ければ一覧が空なだけ。どの欄を読むかが型ごとの読み方で、データで書けない",
+  },
 ];
+
+for (const a of ALLOW) {
+  if (!a.why || !a.why.trim()) throw new Error(`例外 ${a.file} に理由（why）がありません`);
+}
 
 /**
  * コメントだけの行か。
@@ -127,16 +207,24 @@ function* walk(dir) {
 }
 
 const violations = [];
+const usedAllows = new Set();
 
 for (const dir of SCAN_DIRS) {
   for (const file of walk(path.join(root, dir))) {
     if (SKIP_FILES.has(path.resolve(file))) continue;
     const rel = path.relative(root, file);
-    if (ALLOW.some((a) => a.file === rel)) continue;
+    if (ALLOW.some((a) => a.file === rel && !a.match)) continue;
+    const lineAllows = ALLOW.filter((a) => a.file === rel && a.match);
 
     const lines = fs.readFileSync(file, "utf-8").split(/\r?\n/);
     lines.forEach((line, i) => {
       if (isCommentOnly(line)) return;
+      const allowed = lineAllows.find((a) => a.match.test(line));
+      if (allowed) {
+        // 例外の行でも、禁止語が無ければ「使われた」と数えない
+        if (FORBIDDEN.some((f) => f.re.test(line))) usedAllows.add(allowed);
+        return;
+      }
       // 同じツールが複数のパターンで当たっても1件として数える
       const hit = new Set();
       for (const f of FORBIDDEN) {
@@ -147,6 +235,13 @@ for (const dir of SCAN_DIRS) {
       }
     });
   }
+}
+
+const stale = ALLOW.filter((a) => a.match && !usedAllows.has(a));
+if (stale.length > 0) {
+  console.error("[check-no-tool-names] 1行も通していない例外があります。消すか、match を今の行に合わせてください:\n");
+  for (const a of stale) console.error(`  ${a.file}  ${a.match}`);
+  process.exit(1);
 }
 
 if (violations.length === 0) {
