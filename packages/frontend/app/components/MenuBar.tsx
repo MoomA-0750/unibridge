@@ -190,9 +190,22 @@ function SubMenu({ children }: { children: React.ReactNode }) {
       });
     };
     place();
+    // ★項目は開いたあとにも増える（Unity から一覧が届く）。開いたときに1回測るだけでは、増えた分が
+    //   画面の下で切れた。中身の大きさが変わるたび・画面の大きさが変わるたびに測り直す
+    // （高さを抑えてスクロールさせている間は箱の大きさが変わらないので、項目の増減も見る）
+    const ro = new ResizeObserver(place);
+    const mo = new MutationObserver(place);
+    const list = el.firstElementChild;
+    if (list) {
+      ro.observe(list);
+      mo.observe(list, { childList: true });
+    }
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-    // 開いたとき・画面の大きさが変わったときに測る（ずらした分は top から引いて測り直す）
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, []);
   return (
     <div
