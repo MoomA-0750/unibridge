@@ -354,6 +354,14 @@ function ChatUploadConsent() {
   return <UploadConsentCard consent={upload.consent} onAgree={upload.agreeConsent} onCancel={upload.declineConsent} />;
 }
 
+/** 会話の欄の一番下から2画面ぶんの中の写真が、まだ読み込み中か（開いた直後に落ち着くまで待つ） */
+function bottomImagesLoading(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  const limit = el.scrollHeight - el.clientHeight * 2;
+  const top = el.getBoundingClientRect().top - el.scrollTop;
+  return [...el.querySelectorAll("img")].some((img) => !img.complete && img.getBoundingClientRect().top - top >= limit);
+}
+
 export function AssistantPanel() {
   const t = useT();
   const { bumpHistory } = useHistory();
@@ -390,6 +398,17 @@ export function AssistantPanel() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
+  /**
+   * 開いた直後に、一番下に落ち着くまで会話を見せない。★開くと少し上の所が出て、写真が読み込まれて伸びるたびに
+   * 下へ追いかけ、ガガガッと勝手に流れて見えた（2026-11-19、本人の指摘）。伸びが 250ms 止まったら
+   * （長くても 2.5 秒で）一番下へ送ってから見せる
+   */
+  const [settled, setSettled] = useState(false);
+  const settleRef = useRef<{ quiet: number | undefined; cap: number | undefined; done: boolean }>({ quiet: undefined, cap: undefined, done: true });
+  /** 選んでいる会話の中身が届いたか（届く前に「落ち着いた」と見なさない） */
+  const loadedRef = useRef(false);
+  /** 自分で動かしたスクロール（下へ付いていく）を、本人が上へ送ったのと取り違えない */
+  const autoScrollRef = useRef(false);
   const toBottom = useCallback(() => {
     const el = logRef.current;
     if (!el) return;
@@ -398,14 +417,49 @@ export function AssistantPanel() {
     // ★指で弾いた慣性が残っていると、下へ飛んだあとも上へ流れ続ける（iPhone）。
     //   一瞬スクロールを止めて慣性を消してから下へ送る
     el.style.overflowY = "hidden";
+    autoScrollRef.current = true;
     el.scrollTop = el.scrollHeight;
     window.requestAnimationFrame(() => {
       el.style.overflowY = "";
+      autoScrollRef.current = true;
       el.scrollTop = el.scrollHeight;
     });
   }, []);
+  /** 落ち着くのを待つ（伸びるたびに呼ぶ）。止まったら一番下へ送って見せる */
+  const settle = useCallback(() => {
+    const st = settleRef.current;
+    if (st.done) return;
+    const finish = (force = false) => {
+      if (st.done) return;
+      // 中身がまだ届いていない・下の方の写真がまだ読み込み中なら待つ（長くても cap で見せる）
+      if (!force && (!loadedRef.current || bottomImagesLoading(logRef.current))) {
+        st.quiet = window.setTimeout(() => finish(), 150);
+        return;
+      }
+      st.done = true;
+      window.clearTimeout(st.quiet);
+      window.clearTimeout(st.cap);
+      toBottom();
+      setSettled(true);
+    };
+    window.clearTimeout(st.quiet);
+    // ★値のカード・写真は少しずつ届いて伸びる（間が 650ms 空くことがあった）。600ms 伸びなければ落ち着いたと見る
+    st.quiet = window.setTimeout(() => finish(), 600);
+    if (st.cap === undefined) st.cap = window.setTimeout(() => finish(true), 4000);
+  }, [toBottom]);
   const running = !!session?.running;
   const messages = session?.messages ?? (currentId ? null : []);
+  useEffect(() => {
+    // 会話を選んでいれば、その中身が届いたら。選んでいなければ、一覧が届いて「会話が無い」と分かったら
+    loadedRef.current = currentId ? session?.id === currentId : sessions !== null;
+  });
+  // ★会話を選び直したら（初めに選んだときも）、落ち着くまで見せない。選ぶ前の空の欄で「落ち着いた」と見なし、
+  //   中身が届いて伸びるのが見えていた
+  const [settledFor, setSettledFor] = useState(currentId);
+  if (settledFor !== currentId) {
+    setSettledFor(currentId);
+    setSettled(false);
+  }
 
   // --- 一覧（時々読み直す。ほかの画面で始めた会話も出る） ----------------------------
   const loadSessions = useCallback(async () => {
@@ -514,21 +568,37 @@ export function AssistantPanel() {
     const content = contentRef.current;
     if (!el || !content) return;
     const follow = () => {
-      if (stickRef.current) el.scrollTop = el.scrollHeight;
+      if (stickRef.current) {
+        autoScrollRef.current = true;
+        el.scrollTop = el.scrollHeight;
+      }
+      settle();
     };
     const ro = new ResizeObserver(follow);
     ro.observe(content);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  // 会話を選び直したら一番下から
+  }, [settle]);
+  // 会話を選び直したら一番下から（落ち着くまで見せない）
   useEffect(() => {
-    const timer = window.setTimeout(toBottom, 0);
+    const st = settleRef.current;
+    window.clearTimeout(st.quiet);
+    window.clearTimeout(st.cap);
+    settleRef.current = { quiet: undefined, cap: undefined, done: false };
+    const timer = window.setTimeout(() => {
+      toBottom();
+      settle();
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [currentId, toBottom]);
+  }, [currentId, toBottom, settle]);
   const onLogScroll = () => {
     const el = logRef.current;
     if (!el) return;
+    // 下へ付いていくために自分で動かした分は、本人の操作として扱わない
+    if (autoScrollRef.current) {
+      autoScrollRef.current = false;
+      return;
+    }
     // 自分で上へ送ったら付いていくのをやめ、下へ戻したらまた付いていく
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
     stickRef.current = atBottom;
@@ -770,7 +840,13 @@ export function AssistantPanel() {
         </ul>
       )}
       <div className={styles.assistantLogWrap} hidden={listOpen}>
-      <div className={styles.assistantLog} ref={logRef} onScroll={onLogScroll}>
+      {/* 一番下に落ち着くまで（会話は見せていない間）。読み込み中と分かるようにする */}
+      {!settled && (
+        <p className={styles.assistantLogLoading} role="status">
+          {t("common.loading")}
+        </p>
+      )}
+      <div className={styles.assistantLog} ref={logRef} onScroll={onLogScroll} data-settling={settled ? undefined : ""}>
       <div className={styles.assistantLogContent} ref={contentRef}>
         {messages && messages.length === 0 && (
           <div className={styles.muted}>

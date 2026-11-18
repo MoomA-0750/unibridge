@@ -3420,6 +3420,26 @@
 }
 
 /* 上を読んでいる間だけ出す「最新へ」 */
+.assistantLogLoading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--ui-font-small);
+  pointer-events: none;
+}
+
+/* 開いた直後、一番下に落ち着くまでは見せない（AssistantPanel.tsx の settle）。落ち着いたら薄く出す */
+.assistantLog[data-settling] {
+  opacity: 0;
+}
+
+.assistantLog {
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
 /* ★真ん中に浮かせると、返答の下のボタン（この返答の変更を戻す）と重なって窮屈だった（2026-11-18 の点検）。
    右下に置き、狭いときは矢印だけの丸にする */
 .assistantJump {
