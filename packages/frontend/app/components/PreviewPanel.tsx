@@ -1794,7 +1794,12 @@ export function PreviewPanel({
         {/* ★「　／　計測中…」と全角の空きで区切っていて、間が空きすぎて見えた。測れるまでは何も出さない（2026-11-18 の点検） */}
         {streaming && (paused || stats) && (
           <span className={styles.previewOverlayStats}>
-            {paused ? t("preview.paused") : t("preview.stats", { fps: stats!.fps, kbps: stats!.kbps })}
+            {paused
+              ? t("preview.paused")
+              : // ★止まっていると絵を送らないので 0fps になり、配信が止まったように見えた（2026-11-19 の点検）
+                stats!.fps === 0
+                ? t("preview.stats_still")
+                : t("preview.stats", { fps: stats!.fps, kbps: stats!.kbps })}
           </span>
         )}
       </p>

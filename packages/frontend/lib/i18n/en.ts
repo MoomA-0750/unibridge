@@ -760,6 +760,7 @@ export const en: Record<keyof typeof ja, string> = {
   "preview.starting_stream": "Starting the stream\u2026",
   "preview.auto_recapture": "Re-capture automatically after edits",
   "preview.paused": "paused while not visible",
+  "preview.stats_still": "Still (streams when you move)",
   "preview.stats": "{fps}fps, {kbps}KB/s",
 
   // ログパネル
