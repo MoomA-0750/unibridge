@@ -385,7 +385,8 @@ export function ProjectPanel({
                     href={closePreview?.key ? `/project/${p.id}?close=${encodeURIComponent(closePreview.key)}` : `/project/${p.id}`}
                     className={styles.openInUnity}
                   >
-                    {(activity?.projects[p.id]?.viewers ?? 0) > 0 ? t("project.open_again") : t("project.open_in_unity")}
+                    {/* ほかの画面で開いていることは、上の印（「N つの画面で開いています」）で伝える */}
+                    {t("project.open_in_unity")}
                   </Link>
                 )}
 

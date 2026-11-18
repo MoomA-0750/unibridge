@@ -4244,6 +4244,8 @@
   display: flex;
   gap: 6px;
   align-items: center;
+  /* ★パネルの縁に「＋」と検索欄が接していた（スマホで目立った。2026-11-18 の点検）。窓のタブの上の列と同じ余白 */
+  padding: 4px 6px;
 }
 
 .hierarchyPlus {

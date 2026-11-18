@@ -745,7 +745,6 @@ export const en: Record<keyof typeof ja, string> = {
     "No Unity projects were found under PROJECTS_ROOT. Check the backend\u2019s PROJECTS_ROOT setting (only directories containing Assets/ are listed).",
   "project.current": "current",
   "project.switching": "switching\u2026",
-  "project.open_again": "Open this Unity (also open in another tab)",
   "project.open_will_close": "Up to {max} Unity instances can run at once. Opening this closes the Unity for “{name}” (unsaved scenes are saved first)",
   "project.open_over_limit": "Up to {max} Unity instances can run at once, but the others are busy, so opening this makes {count} for a while",
   "project.activity.unity_count": "Unity {running}/{max}",

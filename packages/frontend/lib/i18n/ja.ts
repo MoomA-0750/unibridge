@@ -774,7 +774,6 @@ export const ja = {
     "PROJECTS_ROOT配下にUnityプロジェクトが見つかりませんでした。backendの PROJECTS_ROOT 設定を確認してください（Assets/ を持つディレクトリのみ対象です）。",
   "project.current": "選択中",
   "project.switching": "切り替え中…",
-  "project.open_again": "この Unity を開く（ほかの画面でも開いています）",
   "project.open_will_close": "Unity は同時に {max} つまでです。開くと「{name}」の Unity を閉じます（未保存のシーンは保存してから閉じます）",
   "project.open_over_limit": "Unity は同時に {max} つまでですが、ほかの Unity が仕事中のため、開くと一時的に {count} つになります",
   "project.activity.unity_count": "Unity {running}/{max}",

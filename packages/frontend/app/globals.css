@@ -374,7 +374,8 @@
 
   --dv-activegroup-visiblepanel-tab-color: var(--foreground);
   --dv-activegroup-hiddenpanel-tab-color: var(--muted);
-  --dv-inactivegroup-visiblepanel-tab-color: var(--muted);
+  /* ★操作していない列でも、表に出ているタブは字を濃くする（薄いと選ばれていないように見えた。2026-11-18 の点検） */
+  --dv-inactivegroup-visiblepanel-tab-color: var(--foreground);
   --dv-inactivegroup-hiddenpanel-tab-color: color-mix(in srgb, var(--muted) 70%, transparent);
 
   --dv-tab-divider-color: var(--border);
