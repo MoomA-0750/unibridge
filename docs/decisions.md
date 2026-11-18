@@ -1617,3 +1617,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の報告: salt-avatar は git のリポジトリなのに、パネルが「Not a git repository」と出し、「Gitリポジトリを作る」を押すと 409（already under git）。
 - 原因: 11-15 に入れた処理の回数と時間の計測（perf/trace.ts）が child_process の execFile・exec を包んで差し替えた。包んだ関数には util.promisify.custom の印が無く、`promisify(execFile)` が { stdout, stderr } ではなく stdout の文字列だけを返すようになった。`const { stdout } = await execFileAsync(…)` が undefined になり、git の結果を読む所が全部例外になっていた（isGitRepo はそれを「リポジトリでない」と読んでいた）。同じ書き方の vrc-get・git のアカウント・設定などの外の命令も、11-15 からずっと同じ形で壊れていたはず。
 - 直し方: 包むときに元の関数の promisify.custom を引き継ぐ。isGitRepo は「リポジトリでない」以外の失敗をログに残す（握りつぶしていて原因が見えなかった）。
+
+## 2026-11-18 Claude パネルの入力欄を claude.ai と同じ並びにする・会話の大きさは輪で出す
+
+- 本人の頼み: 会話の大きさは数ではなく claude.ai と同じ出し方に。入力欄の周りも claude.ai の画像のように並べたい（＋・入力欄・送る・マイクを1つの箱に、下にモデル・モード・輪）。
+- 決めたこと: マイクは置かない（unibridge に音声入力が無い。押しても何も起きない物は置かない）。輪は「自動で整理し始める大きさ（15 万）」に対する割合（Claude の文脈の上限ではなく、ここで重さを決めているのは整理の線なので）。送り方の案内は長くてスマホで 3 行に折れたので、送るボタンの添え書きに移した。

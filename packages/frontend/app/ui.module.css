@@ -4373,6 +4373,13 @@
   max-block-size: 10lh;
 }
 
+/* 入力欄そのものには枠を出さない（箱の枠が「入力中」を示す。:focus-visible の全体の枠より強く当てる） */
+.composerInput:focus,
+.composerInput:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* field-sizing の無いブラウザ（古い Safari・Firefox）は、2 行で手で伸ばせるようにする */
 @supports not (field-sizing: content) {
   .composerInput {

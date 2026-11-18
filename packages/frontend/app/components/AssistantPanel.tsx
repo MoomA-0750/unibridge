@@ -855,9 +855,10 @@ export function AssistantPanel() {
             <textarea className={styles.composerInput}
               ref={inputRef}
               value={draft}
-              placeholder={t(running ? "assistant.placeholder_running" : "assistant.placeholder")}
+              // ★説明の長い案内はスマホで3行に折れて箱が高くなった。短い案内にして、送り方は送るボタンの添え書きに
+          placeholder={t(running ? "assistant.placeholder_running_short" : "assistant.placeholder_short")}
               rows={1}
-              aria-label={t("assistant.placeholder")}
+              aria-label={t("assistant.placeholder_short")}
               onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
                 // 画像を貼り付けたら添付にする（文字の貼り付けはそのまま）
