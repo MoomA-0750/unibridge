@@ -6,6 +6,9 @@ import { Toaster } from "./components/Toaster";
 import { StaleBuildBanner } from "./components/StaleBuildBanner";
 import { LocaleProvider } from "./context/LocaleContext";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
+
+/** iOS（iPadOS の「デスクトップ用サイト」も）のときだけ、viewport に maximum-scale=1 を足す */
+const IOS_NO_FOCUS_ZOOM_SCRIPT = `(function(){try{var ua=navigator.userAgent;var ios=/iPad|iPhone|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);if(!ios)return;var m=document.querySelector('meta[name="viewport"]');if(m&&!/maximum-scale/.test(m.content))m.content+=", maximum-scale=1";}catch(e){}})()`;
 import {
   LOCALE_COOKIE,
   choiceFromCookieValue,
@@ -84,6 +87,13 @@ export default async function RootLayout({
           置く前提なので、この用途には使わない
         */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/*
+          iPhone・iPad の Safari は、字が 16px より小さい入力欄を押すと画面を拡大する（Claude の入力欄などで
+          押すたびに拡大された。2026-11-18、本人の要望）。拡大の上限を 1 にすると、押したときの自動拡大だけが
+          止まり、指で広げる拡大は iOS では今までどおりできる。Android ではこの指定で指の拡大まで止まるので、
+          iOS のときだけ足す（字を 16px にすると、そろえた字の大きさ 13px と入力欄だけ合わなくなる）
+        */}
+        <script dangerouslySetInnerHTML={{ __html: IOS_NO_FOCUS_ZOOM_SCRIPT }} />
         <ThemeWatcher />
         <Toaster />
         <LocaleProvider initialLocale={locale} initialChoice={choice}>
