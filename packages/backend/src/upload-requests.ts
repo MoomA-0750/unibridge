@@ -13,6 +13,7 @@
 // ---------------------------------------------------------------------------
 
 import type { UploadBuildTarget } from "./unity/upload.js";
+import { notifyUploadConfirm, notifyUploadResult } from "./push/upload-notify.js";
 
 export type UploadRequestStatus =
   | "pending"
@@ -127,6 +128,8 @@ export function createUploadRequest(
   const now = Date.now();
   const r: UploadRequest = { ...data, id: `ureq-${now.toString(36)}-${++seq}`, status: "pending", createdAt: now, updatedAt: now };
   requests.set(r.id, r);
+  // 本人の同意が要る。画面を見ていないときのためにブラウザへ知らせる
+  notifyUploadConfirm(r.projectId, r.targetName ?? r.targetPath ?? "", r.id);
   return r;
 }
 
@@ -190,11 +193,19 @@ export function reportUploadRequest(
 ): UploadRequest | null {
   const r = requests.get(id);
   if (!r || r.claimedBy !== by || isFinal(r.status)) return null;
+  const before = r.status;
   r.status = patch.status;
   if (patch.message !== undefined) r.message = patch.message;
   if (patch.results !== undefined) r.results = patch.results;
   r.updatedAt = Date.now();
+  if (before !== r.status) noteStatusForPush(r);
   return r;
+}
+
+/** 段階が変わったら知らせる（聞き直しの確認・終わった） */
+function noteStatusForPush(r: UploadRequest) {
+  if (r.status === "confirming") notifyUploadConfirm(r.projectId, r.targetName ?? r.targetPath ?? "", r.id);
+  else if (r.status === "succeeded" || r.status === "failed") notifyUploadResult(r.projectId, r.targetName ?? r.targetPath ?? "", r.status === "succeeded", r.message, `ureq-${r.id}`);
 }
 
 /** 道具の側がやめる（Claude の返答を止めたときなど）。画面は次に見たとき確認ダイアログを閉じる */
@@ -218,8 +229,11 @@ export function setUploadRequestStatus(id: string, status: string, message?: str
   if (!r || isFinal(r.status)) return;
   const allowed: UploadRequestStatus[] = ["preparing", "confirming", "executing", "succeeded", "failed"];
   if (!allowed.includes(status as UploadRequestStatus)) return;
+  const before = r.status;
   r.status = status as UploadRequestStatus;
   if (message !== undefined) r.message = message;
   if (results !== undefined) r.results = results;
   r.updatedAt = Date.now();
+  // 終わったことは upload-flows.ts が知らせる（ここで重ねない）。聞き直しの確認だけ
+  if (before !== r.status && r.status === "confirming") noteStatusForPush(r);
 }

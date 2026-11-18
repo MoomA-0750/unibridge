@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { PushSettingsSection } from "./PushSettingsSection";
 import { readStillLimit, writeStillLimit, type StillLimit } from "@/lib/still-limit";
 import {
   fetchBrowserSettings,
@@ -70,7 +71,7 @@ function sourceLabel(
 }
 
 /** 設定の大項目（広いときに左に並べる。iOS の設定と同じ） */
-const SETTINGS_GROUPS = ["appearance", "view", "accounts", "packages", "browser", "unity"] as const;
+const SETTINGS_GROUPS = ["appearance", "view", "notify", "accounts", "packages", "browser", "unity"] as const;
 type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 const GROUP_KEY = "unibridge.settings.group";
 
@@ -469,6 +470,13 @@ export function SettingsPanel() {
       ------------------------------------------------------------------ */}
       <div data-group="browser">
         <BrowserSettingsSection />
+      </div>
+
+      {/* ------------------------------------------------------------------
+          ブラウザへのプッシュ通知。端末（ブラウザ）ごとに登録し、知らせる出来事も端末ごと
+      ------------------------------------------------------------------ */}
+      <div data-group="notify">
+        <PushSettingsSection />
       </div>
 
       {/* ------------------------------------------------------------------

@@ -537,7 +537,7 @@ function lastInputAt(): number {
   return lastInput;
 }
 /** 「iPhone の Safari」のような機器の名前（Claude が利用者に、確認がどこに出たかを伝える） */
-function deviceLabel(): string {
+export function deviceLabel(): string {
   const ua = navigator.userAgent;
   const device = /iPhone/.test(ua)
     ? "iPhone"

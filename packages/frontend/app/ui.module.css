@@ -2453,6 +2453,10 @@
     display: none;
   }
 
+  .settingsBody[data-active="notify"] > [data-group]:not([data-group="notify"]) {
+    display: none;
+  }
+
   .settingsBody[data-active="unity"] > [data-group]:not([data-group="unity"]) {
     display: none;
   }

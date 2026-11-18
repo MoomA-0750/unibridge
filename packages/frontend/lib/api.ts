@@ -3086,3 +3086,36 @@ export async function fetchGitRepos(id: string, q?: string): Promise<GitRepo[]> 
   const qs = q ? `?q=${encodeURIComponent(q)}` : "";
   return (await request<{ repos: GitRepo[] }>(`/api/git/accounts/${encodeURIComponent(id)}/repos${qs}`, { cache: "no-store" })).repos;
 }
+
+// ---------------------------------------------------------------------------
+// ブラウザへのプッシュ通知（backend の routes/push.ts）
+// ---------------------------------------------------------------------------
+
+export type PushEventName = "permission" | "upload_confirm" | "upload_result" | "assistant_done" | "assistant_error";
+
+export type PushInfo = {
+  publicKey: string;
+  events: PushEventName[];
+  defaults: PushEventName[];
+  subscriptions: { endpoint: string; events: PushEventName[]; label?: string; createdAt: number; lastSentAt?: number }[];
+};
+
+export async function fetchPushInfo(): Promise<PushInfo> {
+  return await request<PushInfo>("/api/push", { cache: "no-store" });
+}
+
+export async function lookupPushSubscription(endpoint: string): Promise<{ subscription: { events: PushEventName[]; label?: string } | null }> {
+  return await request("/api/push/lookup", { method: "POST", body: JSON.stringify({ endpoint }) });
+}
+
+export async function savePushSubscription(subscription: PushSubscriptionJSON, events: PushEventName[], label: string, lang: string): Promise<{ ok: boolean; events: PushEventName[] }> {
+  return await request("/api/push/subscribe", { method: "POST", body: JSON.stringify({ subscription, events, label, lang }) });
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<{ ok: boolean }> {
+  return await request("/api/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint }) });
+}
+
+export async function testPush(endpoint: string, title: string, body: string): Promise<{ ok: boolean; status: number }> {
+  return await request("/api/push/test", { method: "POST", body: JSON.stringify({ endpoint, title, body }) });
+}

@@ -31,7 +31,13 @@ const geistMono = Geist_Mono({
 /** タブの説明も表示言語に合わせる（`layout.tsx` は言語を知っている） */
 export async function generateMetadata(): Promise<Metadata> {
   const { locale } = await resolveLocale();
-  return { title: "unibridge", description: translate(locale, "app.description") };
+  return {
+    title: "unibridge",
+    description: translate(locale, "app.description"),
+    // iPhone・iPad でホーム画面に追加したとき、アプリとして開く（プッシュ通知はこの形でしか受け取れない）
+    appleWebApp: { capable: true, title: "unibridge", statusBarStyle: "black-translucent" },
+    icons: { apple: "/apple-touch-icon.png" },
+  };
 }
 
 /**

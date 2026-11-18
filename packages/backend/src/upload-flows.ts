@@ -16,6 +16,7 @@ import { readUploadResult, type UploadBuildTarget, type UploadResult } from "./u
 import { reportLog } from "./logs/bus.js";
 import { setUploadRequestStatus } from "./upload-requests.js";
 import { jobEvents } from "./jobs/worker.js";
+import { notifyUploadConfirm, notifyUploadResult } from "./push/upload-notify.js";
 
 export type PreAgreement = {
   agreementText: string;
@@ -101,7 +102,14 @@ export function preAgreementHolds(result: UploadResult, pre: PreAgreement, info:
 }
 
 function update(f: UploadFlow, patch: Partial<UploadFlow>): void {
+  const before = f.state;
   Object.assign(f, patch, { updatedAt: Date.now() });
+  // 終わった（試しのビルドは除く）・聞き直しの確認が要る。画面を見ていないときのためにブラウザへ知らせる
+  if (before !== f.state && !f.dryRun) {
+    const name = f.info.name ?? f.targetPath ?? "";
+    if (f.state === "succeeded" || f.state === "failed") notifyUploadResult(f.projectId, name, f.state === "succeeded", f.message, `flow-${f.id}`);
+    else if (f.state === "confirming" && !f.requestId) notifyUploadConfirm(f.projectId, name, f.id);
+  }
   if (f.requestId) {
     const status = f.state === "confirming" ? "confirming" : f.state;
     setUploadRequestStatus(f.requestId, status, f.message, f.results);

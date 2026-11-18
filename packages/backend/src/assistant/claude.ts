@@ -26,6 +26,7 @@
  * ★利用者の Claude Code の設定（hook・他の MCP・プラグイン）は読ませない。夜間の hook などが
  *   この会話の中で動くと、画面から頼んだことと関係の無いことが起きる。
  */
+import { clip, notify } from "../push/web-push.js";
 import { registerKeepAlive } from "../unity/keep-alive.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -297,6 +298,13 @@ export function requestPermission(toolName: string, input: unknown, sessionId?: 
     p.allow = true;
   } else {
     run.emit({ type: "permission", permission: { id, summary: p.summary, toolName } });
+    const where = run.openProject?.name ?? "";
+    notify("permission", (lang) => ({
+      title: lang === "en" ? "Claude is waiting for your permission" : "Claude が許可を待っています",
+      body: clip(`${where ? `${where}: ` : ""}${p.summary}`),
+      url: run.openProject ? `/project/${encodeURIComponent(run.openProject.id)}` : "/",
+      tag: `perm-${run.sessionId}`,
+    }));
   }
   return id;
 }
@@ -963,6 +971,20 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   /** 今の返答の本文のうち、最後の道具より後に書かれた部分の始まり（そこから先が次の道具の前置きか、結びの答え） */
   let segStart = reply.text.length;
 
+  /** 返答が終わった・止まったことをブラウザへ知らせる（設定で選んだ端末だけ。push/web-push.ts） */
+  const notifyReply = (event: "assistant_done" | "assistant_error", text: string) => {
+    const where = r.openProject?.name ?? "";
+    notify(event, (lang) => ({
+      title:
+        event === "assistant_done"
+          ? lang === "en" ? `Claude finished${where ? ` (${where})` : ""}` : `Claude の返答が終わりました${where ? `（${where}）` : ""}`
+          : lang === "en" ? `Claude stopped${where ? ` (${where})` : ""}` : `Claude が止まりました${where ? `（${where}）` : ""}`,
+      body: clip(text || session.title || ""),
+      url: r.openProject ? `/project/${encodeURIComponent(r.openProject.id)}` : "/",
+      tag: `reply-${session.id}`,
+    }));
+  };
+
   /** 返答を1つ終える（結果が来た・割り込んだ・プロセスが終わった） */
   const finishReply = (error?: string) => {
     if (error && !reply.error) {
@@ -1133,8 +1155,11 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
         finishReply("cancelled");
       } else if (ev.is_error) {
         finishReply(typeof ev.result === "string" ? ev.result : String(ev.subtype ?? "error"));
+        notifyReply("assistant_error", reply.error ?? "");
       } else {
         finishReply();
+        // 続けて送られた発言が無いときだけ（まだ続けて返答する間は知らせない）
+        if (!r.inFlight.length) notifyReply("assistant_done", reply.text);
       }
       // 待っている発言が無ければ入力を閉じる（プロセスが終わる）。あれば Claude が続けて取り込む。
       // 会話が大きくなっていれば、閉じる前に整理を頼む（本人が読んでいる間に済む）
@@ -1182,7 +1207,10 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     if (turnOpen) {
       // 止めたときは、claude がシグナルを受けて自分で終わる（143 で返る）こともある
       if (code === -2 || r.killed || r.interrupting) finishReply("cancelled");
-      else finishReply(stderr.trim().split("\n").slice(-3).join(" ") || `claude exited with ${code}`);
+      else {
+        finishReply(stderr.trim().split("\n").slice(-3).join(" ") || `claude exited with ${code}`);
+        notifyReply("assistant_error", reply.error ?? "");
+      }
     } else if (code !== 0 && !r.killed && !reply.error) {
       reportLog("system", `[Assistant] claude exited with ${code}`, "error");
     }
