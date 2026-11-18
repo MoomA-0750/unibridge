@@ -28,6 +28,9 @@ const PATHS = {
     </>
   ),
   plus: <path d="M8 3v10M3 8h10" />,
+  // 送る（Enter の形）・止める（四角）。Claude パネルの入力欄
+  enter: <path d="M13 3.5v4.5a2 2 0 0 1-2 2H3.5M6.5 7l-3 3 3 3" />,
+  stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1.2" fill="currentColor" stroke="none" />,
   menu: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
   dash: <path d="M4 8h8" />,
   dots: (

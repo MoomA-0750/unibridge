@@ -2211,6 +2211,10 @@ export type AssistantSession = {
   compacting?: boolean;
   /** 会話の大きさ（最後に Claude が読んだ量、トークン）と、整理した回数 */
   context?: { tokens: number; at: string; compactions?: number; compactedAt?: string };
+  /** 自動で整理し始める大きさ（トークン） */
+  compactAt?: number;
+  /** 返答している Claude のモデル（claude-opus-5-5 など） */
+  model?: string;
   permissions: { id: string; summary: string; toolName: string }[];
   updatedAt: string;
 };

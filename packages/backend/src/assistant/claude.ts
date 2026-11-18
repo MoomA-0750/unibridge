@@ -319,6 +319,8 @@ export type AssistantSession = {
    * 整理した回数と最後の時刻も残す
    */
   context?: { tokens: number; at: string; compactions?: number; compactedAt?: string };
+  /** 返答している Claude のモデル（Claude Code の init が名乗る。入力欄の下に出す） */
+  model?: string;
   /**
    * 返答の途中（プロセスが終わったら消す）。backend が落ちる・作り直されると Claude Code も道連れで止まり、
    * これが残る。次に backend が起きたときに、続きを頼む（resumeInterruptedRuns）
@@ -468,6 +470,8 @@ export function sessionView(id: string) {
     ...s,
     running: isRunning,
     compacting: !!run?.compacting,
+    /** 自動で整理し始める大きさ（入力欄の下の輪がこれに対する割合を出す） */
+    compactAt: COMPACT_AT,
     permissions: waiting,
     // 変わったかどうかの印。画面はこれを送り返し、同じなら中身を受け取らない
     etag: `${s.updatedAt}|${isRunning ? 1 : 0}|${run?.compacting ? 1 : 0}|${waiting.map((p) => p.id).join(",")}`,
@@ -988,6 +992,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     }
     if (ev.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
       session.sessionId = ev.session_id;
+      if (typeof ev.model === "string") session.model = ev.model;
       // ★整理のあとにも init が来る。返答の始まりと見なすと、整理が済んで閉じたときに前の返答を
       //   「claude exited with 0」の失敗にしていた（2026-11-18）
       if (r.compacting) {

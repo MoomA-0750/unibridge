@@ -4321,21 +4321,174 @@
   flex-shrink: 0;
 }
 
-.assistantInput textarea {
-  width: 100%;
-  resize: vertical;
-  font-size: var(--ui-font);
-}
-
+/* 許可を聞かれたときの「許可／拒否」の並び */
 .assistantActions {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-/* 許可のモード（入力欄の横。Claude の画面と同じ置き場） */
-.assistantMode {
-  composes: field;
+/* 入力欄の箱（claude.ai と同じ並び）: 角の丸い箱の中に添付の絵・「＋」・入力欄・送る */
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--raised);
+  transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.composer .assistantAttachments {
+  margin: 2px 4px 0;
+}
+
+.composerRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+/* 入力欄は箱に溶け込ませる（枠なし）。書いた分だけ伸び、10 行を越えたらスクロール */
+.composerInput {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 4px;
+  font: inherit;
+  font-size: var(--ui-font);
+  line-height: 1.5;
+  color: var(--foreground);
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  min-block-size: 1lh;
+  max-block-size: 10lh;
+}
+
+/* field-sizing の無いブラウザ（古い Safari・Firefox）は、2 行で手で伸ばせるようにする */
+@supports not (field-sizing: content) {
+  .composerInput {
+    resize: vertical;
+    block-size: 3.6em;
+  }
+}
+
+.composerIconButton {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.composerIconButton:hover:not(:disabled) {
+  color: var(--foreground);
+  background: var(--hover);
+}
+
+.composerIconButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.composerIconButton:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+/* 箱の下の右: モデル・許可のモード・会話の大きさの輪 */
+.composerMeta {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 0 6px;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.composerModel {
+  white-space: nowrap;
+}
+
+/* 許可のモードは文字だけに見せる（押すと選べる） */
+.composerMode {
+  font: inherit;
+  color: var(--foreground);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 2px 4px;
+  cursor: pointer;
+  field-sizing: content;
+}
+
+.composerMode:hover {
+  background: var(--hover);
+}
+
+.composerMode:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.contextRing {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.contextRingTrack {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2;
+}
+
+.contextRingFill,
+.contextRingFillHigh {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke-dasharray 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* もうすぐ整理する（7 割を越えた） */
+.contextRingFillHigh {
+  stroke: #e0a63b;
+}
+
+/* 整理している間は回す */
+.contextRing[data-compacting] svg {
+  animation: contextRingSpin 900ms linear infinite;
+}
+
+@keyframes contextRingSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contextRing[data-compacting] svg {
+    animation-duration: 2400ms;
+  }
 }
 
 /* 許可を聞かれている道具。押されるまで Claude は待っている */
@@ -5748,15 +5901,6 @@
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
-}
-
-/* 会話の大きさ（トークン）と整理中。見出しの行の右寄り */
-.assistantContext {
-  flex: none;
-  font-size: var(--ui-font-small);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .assistantSessionTitle {

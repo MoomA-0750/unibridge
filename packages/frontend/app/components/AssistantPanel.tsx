@@ -31,6 +31,7 @@ import { toolKey, toolDetail } from "@/lib/assistant-tools";
 import { useUploadOptional } from "../context/UploadContext";
 import { UploadConsentCard } from "./UploadDialogHost";
 import { ZoomableImage } from "./ZoomableImage";
+import { ContextRing, shortModelName } from "./ContextRing";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
@@ -723,16 +724,6 @@ export function AssistantPanel() {
             {currentSummary ? currentSummary.title || t("assistant.session_untitled") : t("assistant.session_new")}
           </span>
         </button>
-        {session?.compacting ? (
-          <span className={styles.assistantContext} role="status">{t("assistant.compacting")}</span>
-        ) : session?.context?.tokens ? (
-          <span
-            className={styles.assistantContext}
-            title={t("assistant.context_hint", { count: session.context.compactions ?? 0 })}
-          >
-            {t("assistant.context", { k: Math.round(session.context.tokens / 1000) })}
-          </span>
-        ) : null}
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => void newSession()}>
           <Icon name="plus" /> {t("assistant.new")}
         </button>
@@ -817,80 +808,112 @@ export function AssistantPanel() {
 
       {error ? <ErrorNotice error={error} /> : null}
 
+      {/* ★入力欄の周りは claude.ai と同じ並び（2026-11-18、本人の頼み）: 角の丸い箱に「＋」（添付）・入力欄・送る（返答中は
+          止める）。箱の下の右に、モデル・許可のモード・会話の大きさの輪 */}
       <div className={styles.assistantInput}>
-        <textarea className={styles.field}
-          ref={inputRef}
-          value={draft}
-          placeholder={t(running ? "assistant.placeholder_running" : "assistant.placeholder")}
-          rows={2}
-          onChange={(e) => setDraft(e.target.value)}
-          onPaste={(e) => {
-            // 画像を貼り付けたら添付にする（文字の貼り付けはそのまま）
-            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-            if (files.length) {
-              e.preventDefault();
-              void attach(files);
-            }
-          }}
-          onKeyDown={(e) => {
-            // ★Enter は改行、Ctrl+Enter（Mac は ⌘+Enter）で送る（2026-11-13、本人の頼み。長い頼みを書いている
-            //   途中で Enter を押して送ってしまっていた）。日本語の変換を確定する Enter では何もしない
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.stopPropagation();
-              void send();
-              return;
-            }
-            // 返答中の Esc は止める（Claude Code と同じ）
-            if (e.key === "Escape" && running && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.stopPropagation();
-              void cancel();
-            }
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) void attach(e.target.files);
+            e.target.value = "";
           }}
         />
-        {attachments.length > 0 && (
-          <div className={styles.assistantAttachments}>
-            {attachments.map((a) => (
-              <span key={a.id} className={styles.assistantAttachment}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- 控えた添付の絵 */}
-                <img src={a.url} alt="" className={styles.assistantAttachmentImage} />
-                <button
-                  type="button"
-                  className={styles.assistantAttachmentRemove}
-                  aria-label={t("assistant.attach_remove")}
-                  onClick={() => setAttachments((old) => old.filter((x) => x.id !== a.id))}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
+        <div className={styles.composer}>
+          {attachments.length > 0 && (
+            <div className={styles.assistantAttachments}>
+              {attachments.map((a) => (
+                <span key={a.id} className={styles.assistantAttachment}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- 控えた添付の絵 */}
+                  <img src={a.url} alt="" className={styles.assistantAttachmentImage} />
+                  <button
+                    type="button"
+                    className={styles.assistantAttachmentRemove}
+                    aria-label={t("assistant.attach_remove")}
+                    onClick={() => setAttachments((old) => old.filter((x) => x.id !== a.id))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className={styles.composerRow}>
+            <button
+              type="button"
+              className={styles.composerIconButton}
+              disabled={attaching || attachments.length >= 8}
+              onClick={() => fileRef.current?.click()}
+              aria-label={t("assistant.attach")}
+              title={t(attaching ? "assistant.attaching" : "assistant.attach")}
+            >
+              <Icon name="plus" size={16} />
+            </button>
+            <textarea className={styles.composerInput}
+              ref={inputRef}
+              value={draft}
+              placeholder={t(running ? "assistant.placeholder_running" : "assistant.placeholder")}
+              rows={1}
+              aria-label={t("assistant.placeholder")}
+              onChange={(e) => setDraft(e.target.value)}
+              onPaste={(e) => {
+                // 画像を貼り付けたら添付にする（文字の貼り付けはそのまま）
+                const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+                if (files.length) {
+                  e.preventDefault();
+                  void attach(files);
+                }
+              }}
+              onKeyDown={(e) => {
+                // ★Enter は改行、Ctrl+Enter（Mac は ⌘+Enter）で送る（2026-11-13、本人の頼み。長い頼みを書いている
+                //   途中で Enter を押して送ってしまっていた）。日本語の変換を確定する Enter では何もしない
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void send();
+                  return;
+                }
+                // 返答中の Esc は止める（Claude Code と同じ）
+                if (e.key === "Escape" && running && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void cancel();
+                }
+              }}
+            />
+            {running && !draft.trim() && attachments.length === 0 ? (
+              <button
+                type="button"
+                className={styles.composerIconButton}
+                onClick={() => void cancel()}
+                aria-label={t("assistant.stop")}
+                title={t("assistant.stop")}
+              >
+                <Icon name="stop" size={16} />
+              </button>
+            ) : (
+              // 返答中も送れる（区切りで今の返答に取り込まれる）
+              <button
+                type="button"
+                className={styles.composerIconButton}
+                disabled={(!draft.trim() && attachments.length === 0) || sending || attaching || !!otherRunning}
+                onClick={() => void send()}
+                aria-label={t("assistant.send")}
+                title={t("assistant.send_hint")}
+              >
+                <Icon name="enter" size={16} />
+              </button>
+            )}
           </div>
-        )}
-        <div className={styles.assistantActions}>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files) void attach(e.target.files);
-              e.target.value = "";
-            }}
-          />
-          <button
-            type="button"
-            className={styles.uploadButton}
-            disabled={attaching || attachments.length >= 8}
-            onClick={() => fileRef.current?.click()}
-            title={t("assistant.attach")}
-          >
-            {t(attaching ? "assistant.attaching" : "assistant.attach")}
-          </button>
+        </div>
+        <div className={styles.composerMeta}>
+          {shortModelName(session?.model) && <span className={styles.composerModel}>{shortModelName(session?.model)}</span>}
           {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
           <select
-            className={styles.assistantMode}
+            className={styles.composerMode}
             value={mode}
             aria-label={t("assistant.mode.label")}
             onChange={(e) => setMode(e.target.value as AssistantMode)}
@@ -901,21 +924,13 @@ export function AssistantPanel() {
               </option>
             ))}
           </select>
-          {running && (
-            <button type="button" className={styles.uploadButton} onClick={() => void cancel()}>
-              {t("assistant.stop")}
-            </button>
-          )}
-          {/* 返答中も送れる（区切りで今の返答に取り込まれる） */}
-          {(!running || draft.trim() || attachments.length > 0) && (
-            <button
-              type="button"
-              className={styles.uploadButton}
-              disabled={(!draft.trim() && attachments.length === 0) || sending || attaching || !!otherRunning}
-              onClick={() => void send()}
-            >
-              {t("assistant.send")}
-            </button>
+          {(session?.compacting || session?.context?.tokens) && (
+            <ContextRing
+              tokens={session?.context?.tokens ?? 0}
+              compactAt={session?.compactAt ?? 150_000}
+              compactions={session?.context?.compactions ?? 0}
+              compacting={!!session?.compacting}
+            />
           )}
         </div>
         {/* 初めての人向けの説明。会話が始まったら出さない（スマホでは会話の場所が狭くなる） */}
