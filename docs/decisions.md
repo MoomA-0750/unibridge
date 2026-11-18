@@ -1622,3 +1622,11 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 
 - 本人の頼み: 会話の大きさは数ではなく claude.ai と同じ出し方に。入力欄の周りも claude.ai の画像のように並べたい（＋・入力欄・送る・マイクを1つの箱に、下にモデル・モード・輪）。
 - 決めたこと: マイクは置かない（unibridge に音声入力が無い。押しても何も起きない物は置かない）。輪は「自動で整理し始める大きさ（15 万）」に対する割合（Claude の文脈の上限ではなく、ここで重さを決めているのは整理の線なので）。送り方の案内は長くてスマホで 3 行に折れたので、送るボタンの添え書きに移した。
+
+## 2026-11-18 Unity の窓の絵を画素の細かい画面向けに倍で撮るのは、できなかった（試してやめた）
+
+- 本人の頼み: プレビューの解像度を HiDPI などに合わせて上げたい。unibridge が描く絵（Preview の「大きい絵」・Scene・Game・値のカード）は上げた。Unity の窓の絵（本家のプレビュー・Inspector）も倍で撮れるかを ub-world-test で試した。
+- tofu の常駐は -batchmode で、窓は仮の窓（unibridge が IMGUI の部品を拾い、画面が描き直す）。文字や枠は画面が描くので元から細かい。粗くなりうるのは、部品の中の絵（Material の球などのプレビュー）と UI Toolkit の部分の絵。
+- 部品の中の絵: Unity が窓の倍率（GUIUtility.pixelsPerPoint）の大きさで作る。倍率を撮る間だけ上げようとしたが、GUIUtility.pixelsPerPoint には setter が無かった（「この Unity では倍率を書き換えられません」）。エディター全体の UI の倍率（Preferences の UI Scaling、EditorPrefs の CustomEditorUIScale）は、同じ利用者の全部の Unity に効く（本人が tofu で開く Unity も 200% になる）ので使わない。
+- UI Toolkit の部分: panel の倍率を上げて倍の大きさで描かせようとしたが、1 倍でも絵が出たり出なかったりして、倍で描けたかを確かめられなかった。
+- 試しの変更（-pixelScale）は取り消した（revert）。細かく見たいときは、Preview の「大きい絵」（unibridge が描く。2048px まで）を使う。
