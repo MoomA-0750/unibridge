@@ -164,7 +164,32 @@ function sleepFor(ms: number, signal: AbortSignal): Promise<void> {
 /** 直近の実測値。「今どれだけ流れているか」を画面に出すために持つ */
 type Stats = { fps: number; kbps: number };
 
-export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
+/** 視点を端末に覚える場所（プロジェクトとパネルごと） */
+function poseKey(projectId: string | undefined, panelId: string | undefined): string | null {
+  return projectId && panelId ? `unibridge.scene.pose.${projectId}.${panelId}` : null;
+}
+
+function readPose(key: string | null): PreviewPose | null {
+  if (!key) return null;
+  try {
+    const v = JSON.parse(window.localStorage.getItem(key) ?? "null") as PreviewPose | null;
+    const ok = v && ["targetX", "targetY", "targetZ", "yaw", "pitch", "distance"].every((k) => Number.isFinite((v as Record<string, unknown>)[k]));
+    return ok ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function PreviewPanel({
+  ownPose = false,
+  projectId,
+  panelId,
+}: {
+  ownPose?: boolean;
+  /** 視点を覚えるための名前（プロジェクトとパネル）。★開くたびに Unity の自動の視点に戻っていた（2026-11-19） */
+  projectId?: string;
+  panelId?: string;
+} = {}) {
   // この Scene の実測の名前（同じ画面に Scene を何枚出しても混ざらない）
   const [meterId] = useState(() => Math.random().toString(36).slice(2, 7));
   const t = useT();
@@ -190,9 +215,35 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
   } = useAutoPreview();
   const sharedPose = useAutoPreviewPose();
   // ★2つ目からの Scene は自分の視点を持つ（共有の視点を使っていて、何枚出しても同じ絵だった）
-  const [ownPoseState, setOwnPoseState] = useState<PreviewPose | null>(null);
+  const storeKey = poseKey(projectId, panelId);
+  const [ownPoseState, setOwnPoseState] = useState<PreviewPose | null>(() => (ownPose ? readPose(storeKey) : null));
   const pose = ownPose ? ownPoseState : sharedPose;
-  const setPose = ownPose ? setOwnPoseState : setSharedPose;
+  const setPoseRaw = ownPose ? setOwnPoseState : setSharedPose;
+  // 視点が変わったら覚える（少し遅らせてまとめる。ドラッグ中は何十回も変わる）
+  const saveTimerRef = useRef<number | undefined>(undefined);
+  const setPose = useCallback(
+    (p: PreviewPose | null) => {
+      setPoseRaw(p);
+      if (!storeKey || !p) return;
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => {
+        try {
+          window.localStorage.setItem(storeKey, JSON.stringify(p));
+        } catch {
+          // 覚えられなくても、この画面の間は効く
+        }
+      }, 400);
+    },
+    [setPoseRaw, storeKey],
+  );
+  // 共有の視点（1つ目の Scene）は、開いたときに覚えた視点へ戻す
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (ownPose || restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = readPose(storeKey);
+    if (saved && !sharedPose) setSharedPose(saved);
+  }, [ownPose, storeKey, sharedPose, setSharedPose]);
   // 選んでいるものに寄せる。髪や衣装の位置合わせは「そこを近くで見る」の繰り返しで、
   // ホイールとドラッグで探すと見失う（実際に見失った）。シーンの時だけ（Prefabモードの
   // idはシーンの外のもので、寄せる先がプレビューに居ない）

@@ -199,7 +199,7 @@ function PreviewDockPanel(props: IDockviewPanelProps) {
   const own = props.api.id !== "preview";
   return (
     <div className={styles.dockPanelBodyFlush}>
-      <PreviewPanel key={current.id} ownPose={own} />
+      <PreviewPanel key={current.id} ownPose={own} projectId={current.id} panelId={props.api.id} />
     </div>
   );
 }
