@@ -471,6 +471,15 @@ export function DockviewShell({
       //   閉じると Inspector が描くようになるので、撮り直させる（Unity と同じく Inspector の下に戻る）
       api.onDidRemovePanel((panel) => {
         const p = panel.params as { type?: string; windowId?: number } | undefined;
+        // Preview のタブ（本家のプレビューの窓を出す）を閉じたら、切り離したプレビューの窓を全部閉じる
+        if (p?.type === "unityPreview" && !leftRef.current) {
+          void (async () => {
+            const list = await fetchEditorWindows();
+            for (const w of list.items) if (w.type === "UnityEditor.PreviewWindow") await closeEditorWindow(w.id);
+            for (const w of list.items) if (w.type === "UnityEditor.InspectorWindow") notifyUnityWindowChanged(w.id);
+          })().catch(() => {});
+          return;
+        }
         if (p?.type !== "unityWindow" || typeof p.windowId !== "number" || leftRef.current) return;
         const windowId = p.windowId;
         void (async () => {

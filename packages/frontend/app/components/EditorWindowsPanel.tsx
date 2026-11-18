@@ -19,7 +19,6 @@ import type { GuiWriteReport } from "@/lib/types";
 import {
   captureEditorWindow,
   closeEditorWindow,
-  detachInspectorPreview,
   fetchEditorWindows,
   fetchEditorWindowTypes,
   fetchGuiWrites,
@@ -321,7 +320,8 @@ export function EditorWindowsPanel({
     for (const w of windows.items) {
       if (w.type !== "UnityEditor.PreviewWindow" || reopenedPreviews.current.has(w.id)) continue;
       reopenedPreviews.current.add(w.id);
-      panelHostForTabs.openUnityWindow(w.id, t("editor_windows.preview_title"), { background: true });
+      // 切り離したプレビューは Preview のタブで出す（PreviewTabPanel が今ある窓を使う）
+      panelHostForTabs.showPanel("unityPreview");
     }
   }, [fixed, windows, fixedWindowId, panelHostForTabs, t]);
   /** 窓を本物の部品で描き直して出すか、撮った絵で出すか（部品が取れたときだけ選べる） */
@@ -1855,15 +1855,9 @@ export function EditorWindowsPanel({
             {
               key: "detach",
               label: t("editor_windows.preview_detach"),
-              onSelect: () => {
-                const id = previewMenu.id;
-                void run("detach", async () => {
-                  const w = await detachInspectorPreview(id);
-                  panelHostForTabs?.openUnityWindow(w.id, t("editor_windows.preview_title"));
-                  // Inspector はプレビューを自分では描かなくなる（Unity と同じ）。撮り直して帯を消す
-                  notifyUnityWindowChanged(id);
-                });
-              },
+              // ★本家の窓のタブと「プレビュー」のタブが別にあった。どちらも Preview のタブにする
+              //   （タブが Inspector から切り離す。PreviewTabPanel.tsx）
+              onSelect: () => panelHostForTabs?.showPanel("unityPreview"),
             },
           ]}
         />

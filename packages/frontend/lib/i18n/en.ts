@@ -1897,6 +1897,11 @@ export const en: Record<keyof typeof ja, string> = {
   "editor_windows.view_image": "Show as image",
   "editor_windows.scroll_up": "Scroll up",
   "editor_windows.scroll_down": "Scroll down",
+  "preview_tab.mode": "Preview mode",
+  "preview_tab.native": "Unity view",
+  "preview_tab.large": "Large",
+  "preview_tab.own_note": "Unity cannot draw this, so unibridge draws it",
+  "preview_tab.no_inspector": "The Inspector is not open yet. Open the Inspector tab and try again",
   "editor_windows.preview_detach": "Convert to Floating Window",
   "editor_windows.preview_title": "Preview",
   "editor_windows.open_note":

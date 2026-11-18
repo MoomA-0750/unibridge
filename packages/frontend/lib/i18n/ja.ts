@@ -1952,6 +1952,11 @@ export const ja = {
   "editor_windows.view_image": "画像で表示",
   "editor_windows.scroll_up": "上へ転がす",
   "editor_windows.scroll_down": "下へ転がす",
+  "preview_tab.mode": "プレビューの出し方",
+  "preview_tab.native": "Unity の表示",
+  "preview_tab.large": "大きい絵",
+  "preview_tab.own_note": "Unity が描けない物なので、unibridge が描いています",
+  "preview_tab.no_inspector": "Inspector がまだ開いていません。Inspector のタブを開いてから、もう一度試してください",
   "editor_windows.preview_detach": "別のタブに出す",
   "editor_windows.preview_title": "プレビュー",
   "editor_windows.open_note":

@@ -15,7 +15,7 @@ import { InspectorPanel } from "./InspectorPanel";
 import { MenusPanel } from "./MenusPanel";
 import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { UnityInspectorPanel } from "./UnityInspectorPanel";
-import { ObjectPreviewPanel } from "./ObjectPreviewPanel";
+import { PreviewTabPanel } from "./PreviewTabPanel";
 import { withPanelBoundary } from "./PanelErrorBoundary";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
@@ -379,11 +379,11 @@ function UnityInspectorDockPanel() {
   return <UnityInspectorPanel key={current.id} />;
 }
 
-/** Preview（選んだ物のプレビュー。Inspector の下のプレビューを別のタブにしたもの） */
+/** Preview（本家のプレビューの窓。本家が描けない物・大きい絵だけ unibridge が描く。PreviewTabPanel.tsx） */
 function UnityPreviewDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
-  return <ObjectPreviewPanel key={current.id} />;
+  return <PreviewTabPanel key={current.id} />;
 }
 
 /** Animator・Animation・Timeline（中身を読んで自前で描く。Unity の窓では図が描かれないため） */

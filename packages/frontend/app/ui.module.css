@@ -6258,6 +6258,34 @@
 /* ---------------------------------------------------------------------------
  * Preview パネル（選んだ物のプレビュー。Unity が描いた絵を縦横比のまま出す）
  * ------------------------------------------------------------------------- */
+/* Preview のタブ（PreviewTabPanel.tsx）。上に本家／大きい絵の切り替え、下に中身 */
+.previewTab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.previewTabBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.previewTabNote {
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.previewTabBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .objectPreviewPanel {
   display: flex;
   flex-direction: column;
