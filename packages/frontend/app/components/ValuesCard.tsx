@@ -475,8 +475,9 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
                     <input
                       type="number"
                       className={`${styles.field} ${styles.valuesNumber}`}
-                      value={missing && drafts[i] === undefined ? "" : Math.round(value * 100) / 100}
-                      placeholder={missing ? t("values.unset") : undefined}
+                      // ★読み込む前に「0」と出していた（今の値が 0 に見えた。2026-11-18）
+                      value={(missing || !st) && drafts[i] === undefined ? "" : Math.round(value * 100) / 100}
+                      placeholder={missing ? t("values.unset") : !st ? "…" : undefined}
                       disabled={!states}
                       onChange={(e) => setDraft(i, Number(e.target.value))}
                       onBlur={(e) => {
