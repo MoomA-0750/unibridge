@@ -408,7 +408,7 @@ public static partial class UnibridgeTools
         pose = default;
         if (list?.items == null || list.items.Length == 0) return false;
         string key = avatar.GetInstanceID() + "|" + string.Join(";", list.items.Select(i => $"{i.path}|{i.type}|{i.property}"))
-            + $"|{GetArg("-yaw")}|{GetArg("-pitch")}|{GetArg("-zoom")}";
+            + $"|{GetArg("-yaw")}|{GetArg("-pitch")}|{GetArg("-zoom")}|{GetArg("-yawFrom")}";
         if (focusPoseCache.TryGetValue(key, out var hit) && EditorApplication.timeSinceStartup - hit.at < 120)
         {
             pose = hit.pose;
@@ -531,7 +531,10 @@ public static partial class UnibridgeTools
         float distance = radius / Mathf.Sin(halfFov) * 1.05f;
 
         pose = new PreviewPose { target = bounds.center, distance = distance };
-        pose.yaw = Mathf.Atan2(-view.x, -view.z) * Mathf.Rad2Deg + ParseFloatArg("-yaw", 0f);
+        // -yawFrom front: 向きをアバターの正面から数える（値のカードの「正面・後ろ」のボタン）。
+        //   省けば寄る向き（背中側の物なら後ろ）から数える
+        Vector3 yawBase = GetArg("-yawFrom") == "front" ? forward : view;
+        pose.yaw = Mathf.Atan2(-yawBase.x, -yawBase.z) * Mathf.Rad2Deg + ParseFloatArg("-yaw", 0f);
         pose.pitch = ParseFloatArg("-pitch", 5f);
         float zoom = ParseFloatArg("-zoom", 1f);
         if (zoom > 0.01f) pose.distance /= zoom;

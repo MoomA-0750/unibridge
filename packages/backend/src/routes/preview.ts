@@ -213,6 +213,8 @@ previewRouter.post("/clips", async (c) => {
     if (typeof v === "number" && Number.isFinite(v)) args.push(`-${k}`, String(v));
   };
   (["yaw", "pitch", "zoom", "time", "width", "height", "quality"] as const).forEach(num);
+  // 向きをアバターの正面から数える（省けば、寄る向きから）
+  if ((body as { yawFrom?: unknown } | null)?.yawFrom === "front") args.push("-yawFrom", "front");
   const times = Array.isArray(body?.times) ? body!.times.filter((x): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0).slice(0, 12) : [];
   if (times.length) args.push("-times", times.join(","));
   if (body?.sheet) args.push("-sheet", "1");

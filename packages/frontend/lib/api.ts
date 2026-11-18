@@ -1393,6 +1393,8 @@ export function previewClips(body: {
   yaw?: number;
   pitch?: number;
   zoom?: number;
+  /** front: yaw をアバターの正面から数える（省けば寄る向きから。背中側の物は後ろが 0） */
+  yawFrom?: "front";
 }): Promise<{ avatar: string; items: { clip: string; ok: boolean; error?: string; image?: string }[] }> {
   return request("/api/preview/clips", { method: "POST", body: JSON.stringify(body) });
 }

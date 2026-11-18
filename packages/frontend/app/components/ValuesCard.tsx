@@ -91,21 +91,26 @@ function writeImageSize(v: number) {
   }
 }
 
-/** 写真の向き。yaw はカードが寄る向きからの回り込み（度）、pitch は見下ろす角度（度、省けば既定）、zoom は寄り */
-type CardView = { yaw: number; pitch?: number; zoom: number };
+/**
+ * 写真の向き。yaw は回り込み（度）、pitch は見下ろす角度（度、省けば既定）、zoom は寄り。
+ * fromFront: yaw をアバターの正面から数える。省けば寄る向きから（背中側の物は後ろから写すので、後ろが 0）
+ * ★「正面」のボタンで、背中のメッシュのカードは後ろが写った（寄る向きから数えていた。2026-11-18）
+ */
+type CardView = { yaw: number; pitch?: number; zoom: number; fromFront?: boolean };
 const FRONT_VIEW: CardView = { yaw: 0, zoom: 1 };
-/** 決まった向き（Unity の Scene の向きの切り替えと同じ並び） */
+/** 決まった向き（アバターの正面から数える） */
 const PRESET_VIEWS: { key: "front" | "right" | "back" | "left" | "top"; view: CardView }[] = [
-  { key: "front", view: { yaw: 0, zoom: 1 } },
-  { key: "right", view: { yaw: -90, zoom: 1 } },
-  { key: "back", view: { yaw: 180, zoom: 1 } },
-  { key: "left", view: { yaw: 90, zoom: 1 } },
-  { key: "top", view: { yaw: 0, pitch: 80, zoom: 1 } },
+  { key: "front", view: { yaw: 0, zoom: 1, fromFront: true } },
+  { key: "right", view: { yaw: -90, zoom: 1, fromFront: true } },
+  { key: "back", view: { yaw: 180, zoom: 1, fromFront: true } },
+  { key: "left", view: { yaw: 90, zoom: 1, fromFront: true } },
+  { key: "top", view: { yaw: 0, pitch: 80, zoom: 1, fromFront: true } },
 ];
 const DEFAULT_PITCH = 5;
 
-function viewArgs(v: CardView): { yaw?: number; pitch?: number; zoom?: number } {
+function viewArgs(v: CardView): { yaw?: number; pitch?: number; zoom?: number; yawFrom?: "front" } {
   return {
+    ...(v.fromFront ? { yawFrom: "front" as const } : {}),
     ...(v.yaw ? { yaw: Math.round(v.yaw) } : {}),
     ...(v.pitch !== undefined ? { pitch: Math.round(v.pitch) } : {}),
     ...(v.zoom !== 1 ? { zoom: Math.round(v.zoom * 100) / 100 } : {}),
@@ -114,7 +119,7 @@ function viewArgs(v: CardView): { yaw?: number; pitch?: number; zoom?: number } 
 
 function sameView(a: CardView, b: CardView): boolean {
   const norm = (y: number) => ((Math.round(y) % 360) + 360) % 360;
-  return norm(a.yaw) === norm(b.yaw) && (a.pitch ?? DEFAULT_PITCH) === (b.pitch ?? DEFAULT_PITCH) && a.zoom === b.zoom;
+  return !!a.fromFront === !!b.fromFront && norm(a.yaw) === norm(b.yaw) && (a.pitch ?? DEFAULT_PITCH) === (b.pitch ?? DEFAULT_PITCH);
 }
 
 /** 見せる大きさ（CSS の px）を、画面の密度に合わせた撮る大きさにする（64 刻み・上限つき） */
@@ -391,7 +396,8 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
                 type="button"
                 className={styles.valuesCardViewButton}
                 aria-pressed={sameView(view, p.view)}
-                onClick={() => changeView(p.view)}
+                // 寄りはそのまま（向きだけ変える）
+                onClick={() => changeView({ ...p.view, zoom: view.zoom })}
               >
                 {t(`values.view_${p.key}`)}
               </button>
