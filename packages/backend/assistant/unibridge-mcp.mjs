@@ -1229,6 +1229,39 @@ const tools = [
     },
   },
   {
+    name: "set_blueprint_id",
+    description:
+      "Set the avatar's VRChat Blueprint ID (PipelineManager.blueprintId, a hidden field that set_property cannot write) and save the scene. " +
+      "Use it when the scene lost the ID of an avatar that is already on VRChat (upload_avatar then says a new avatar needs a name), " +
+      "with the ID the user confirmed (avtr_...). Recorded in unibridge History (undoable). Pass \"\" to clear it (the next upload creates a new avatar).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        avatar: { type: "string", description: "Avatar root GameObject path (as listed by get_hierarchy)." },
+        blueprintId: { type: "string", description: "avtr_... or \"\" to clear." },
+      },
+      required: ["avatar", "blueprintId"],
+    },
+    run: async ({ scenePath: wantedScene, avatar, blueprintId }) => {
+      if (blueprintId !== "" && !/^avtr_[0-9a-f-]{36}$/.test(blueprintId)) throw new Error("blueprintId must look like avtr_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (or \"\" to clear)");
+      const { sp, id } = await sceneTarget(wantedScene, avatar);
+      const found = await api("POST", "/api/upload/blueprint", { targetId: id, scenePath: sp });
+      if (!found.found) throw new Error(`no Pipeline Manager on ${avatar}`);
+      if (found.blueprintId === blueprintId) return { unchanged: true, blueprintId };
+      await runJob({
+        name: "apply-edit",
+        targetId: id,
+        scenePath: sp,
+        edits: [{ componentIndex: found.componentIndex, expectedTypeId: found.typeId, path: "blueprintId", type: "String", value: blueprintId }],
+        label: `${LABEL_PREFIX}Blueprint ID を ${blueprintId || "（空）"} に`,
+      });
+      const after = await api("POST", "/api/upload/blueprint", { targetId: id, scenePath: sp });
+      if (after.blueprintId !== blueprintId) throw new Error(`the scene still has ${after.blueprintId || "(empty)"} after writing`);
+      return { ok: true, before: found.blueprintId || "", blueprintId, scenePath: sp };
+    },
+  },
+  {
     name: "upload_avatar",
     description:
       "Upload (publish) an avatar to VRChat. This does not upload by itself: it shows a confirmation card in the Claude panel " +

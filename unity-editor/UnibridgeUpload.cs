@@ -1083,6 +1083,10 @@ public static class UnibridgeUpload
                 }
                 result.bundleBytes = new FileInfo(bundlePath).Length;
                 Debug.Log($"{Tag} step built {bundlePath} ({result.bundleBytes} bytes)");
+                // ★VRChat の大きさの上限を越えたバンドルを送らない。Android/iOS で上限（10MB・展開後 40MB）の約 2 倍の
+                //   版が上がり、クライアントで「Security Checks Failed」になって使えなかった（2026-11-19、salt-avatar。
+                //   SDK の窓を通さないので SDK の確かめが効いていなかった）
+                if (!await CheckBundleSize(bundlePath, result.bundleBytes)) return;
             }
 
             if (buildOnly)
@@ -1818,6 +1822,52 @@ public static class UnibridgeUpload
     // ★Worlds の SDK の型（VRCSceneDescriptor・IVRCSdkWorldBuilderApi）はアバターのプロジェクトには無いので、
     //   名前で引いてリフレクションで呼ぶ（このファイルはアバターのプロジェクトでもコンパイルが通る必要がある）。
     //   VRCWorld・VRCApi・PipelineManager は共通の SDK（com.vrchat.base）にあるので直接使う。
+    /// <summary>
+    /// 送り先ごとの VRChat の上限（ダウンロードの大きさ・展開後の大きさ）。https://creators.vrchat.com/avatars/avatar-size-limits/
+    /// </summary>
+    private static (long download, long uncompressed) AvatarSizeLimits(BuildTarget target)
+    {
+        const long MB = 1024L * 1024L;
+        return target == BuildTarget.Android || target == BuildTarget.iOS ? (10 * MB, 40 * MB) : (200 * MB, 500 * MB);
+    }
+
+    /// <summary>
+    /// 作ったバンドルが上限に収まるかを確かめる。越えていたら失敗（too_large）にして false。
+    /// 展開後の大きさは、バンドルを圧縮なしで書き直して測る（VRChat が読み込むときの大きさ）
+    /// </summary>
+    private static async System.Threading.Tasks.Task<bool> CheckBundleSize(string bundlePath, long bytes)
+    {
+        var (maxDownload, maxUncompressed) = AvatarSizeLimits(EditorUserBuildSettings.activeBuildTarget);
+        long uncompressed = -1;
+        string tmp = Path.Combine(Path.GetTempPath(), $"unibridge-size-{Guid.NewGuid():N}.bundle");
+        try
+        {
+            var op = AssetBundle.RecompressAssetBundleAsync(bundlePath, tmp, BuildCompression.Uncompressed);
+            var deadline = DateTime.UtcNow.AddMinutes(2);
+            // main thread を止めない（書き直しは Unity の更新の中で進む）
+            while (!op.isDone && DateTime.UtcNow < deadline) await System.Threading.Tasks.Task.Delay(50);
+            if (op.isDone && op.success && File.Exists(tmp)) uncompressed = new FileInfo(tmp).Length;
+            else Debug.LogWarning($"{Tag} 展開後の大きさを測れませんでした: {op.result} {op.humanReadableResult}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} 展開後の大きさを測れませんでした: {e.Message}");
+        }
+        finally
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+        }
+        string Mb(long v) => (v / 1048576.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        Debug.Log($"{Tag} size download={Mb(bytes)}MB uncompressed={(uncompressed >= 0 ? Mb(uncompressed) : "?")}MB limits={Mb(maxDownload)}/{Mb(maxUncompressed)}MB");
+        bool over = bytes > maxDownload || uncompressed > maxUncompressed;
+        if (!over) return true;
+        SetFail("too_large",
+            $"The {EditorUserBuildSettings.activeBuildTarget} build is too large for VRChat: download {Mb(bytes)} MB (limit {Mb(maxDownload)} MB), " +
+            $"uncompressed {(uncompressed >= 0 ? Mb(uncompressed) : "?")} MB (limit {Mb(maxUncompressed)} MB). VRChat refuses it as \"Security Checks Failed\". " +
+            "Reduce meshes (merge / remove unused blend shapes) and texture sizes for this platform, then upload again. Nothing was uploaded.");
+        return false;
+    }
+
     // ★ビルドと送信は SDK の BuildAndUpload に任せる（新規の採番・署名・バンドル・サムネイル・id の保存まで
     //   SDK がする。アバターのように手で並べると、ワールドの署名の扱いを写し損ねる）
     // =========================================================================

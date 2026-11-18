@@ -30,7 +30,7 @@ function runUnityJob(...args: Parameters<typeof runUnityJobRaw>): ReturnType<typ
   return runUnityJobRaw({ ...options, extraArgs: [...(options.extraArgs ?? []), "-undoName", currentUndoName] }, onLog);
 }
 import { runEditorWindowInput } from "../unity/editor-window-input.js";
-import { tryPrepareInDaemon } from "../unity/upload.js";
+import { tryPrepareInDaemon, writeBlueprintIdBack } from "../unity/upload.js";
 import { runUploadExecute, runUploadFix, runUploadCheck, updateAvatarInfoOnly,
   listMyAvatars, resultPathFor, runUploadPrepare } from "../unity/upload.js";
 import { runVrchatLogin } from "../unity/vrchat-login.js";
@@ -1314,6 +1314,16 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
               );
             }
             returnValue = outcomes.map((o) => o.result);
+            // 写しで新しく作ったアバターなら、採番した ID を元のシーンにも書く（写しにしか残らなかった）
+            const scopeKey = activeProjectId();
+            const created = outcomes.find((o) => o.result?.ok && o.result.mode === "create" && o.result.blueprintId);
+            if (created?.result && scopeKey && isMirrorKey(scopeKey) && job.data.scenePath && job.data.targetId) {
+              try {
+                await writeBlueprintIdBack(baseProjectOf(scopeKey), { scenePath: job.data.scenePath, targetId: job.data.targetId }, created.result.blueprintId, onLog);
+              } catch (e) {
+                await onLog(`[Upload] Blueprint ID を元のシーンに書き戻せませんでした: ${e instanceof Error ? e.message : String(e)}`);
+              }
+            }
             break;
           }
 

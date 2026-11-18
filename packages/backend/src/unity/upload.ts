@@ -1108,3 +1108,55 @@ export function finishOutcome(
     logIssues: excerpt.issues.length > 0 ? excerpt.issues : undefined,
   };
 }
+
+/**
+ * 写しで新しく採番したアバターの Blueprint ID を、元のプロジェクトのシーンに書き戻す。
+ * ★アップロードは写し（<id>@upload）で動き、採番した ID は写しのシーンにだけ保存されていた。元のシーンには
+ *   ID が無いまま残り、次に上げると「新しいアバターには名前が要る」と言われた（2026-11-19、salt-avatar。
+ *   本人の言う「ブループリントを見失う」）。元のシーンの PipelineManager に同じ ID を書く（操作履歴に載る）。
+ *   元のシーンに別の ID が入っていたら書かない（どれが正しいか分からない）
+ */
+export async function writeBlueprintIdBack(
+  base: string,
+  target: { scenePath: string; targetId: string },
+  blueprintId: string,
+  onLog: OnLog,
+): Promise<void> {
+  const lines: string[] = [];
+  await runInProject(base, () =>
+    runUnityJob(
+      {
+        executeMethod: "UnibridgeTools.ReadComponentValues",
+        idempotent: true,
+        extraArgs: ["-targetId", target.targetId, "-componentType", "VRC.Core.PipelineManager", "-paths", "blueprintId", "-scenePath", target.scenePath],
+      },
+      (l) => {
+        lines.push(l);
+      },
+    ),
+  );
+  let found: { found: boolean; componentIndex?: number; typeId?: string; values?: Record<string, string | null> } | null = null;
+  for (const line of lines) {
+    const m = /\[UnibridgeTools\] component-values (\{.*\})/.exec(line);
+    if (m) found = JSON.parse(m[1]);
+  }
+  if (!found?.found || found.componentIndex === undefined || !found.typeId) {
+    onLog(`[Upload] 元のシーンの Pipeline Manager が見つからず、Blueprint ID（${blueprintId}）を書き戻せませんでした`);
+    return;
+  }
+  const now = found.values?.blueprintId ?? "";
+  if (now === blueprintId) return;
+  if (now) {
+    onLog(`[Upload] 元のシーンには別の Blueprint ID（${now}）が入っているので、${blueprintId} は書き戻しません`);
+    return;
+  }
+  const { queueFor } = await import("../jobs/queue.js");
+  await queueFor(base).add("apply-edit", {
+    name: "apply-edit",
+    targetId: target.targetId,
+    scenePath: target.scenePath,
+    edits: [{ componentIndex: found.componentIndex, expectedTypeId: found.typeId, path: "blueprintId", type: "String", value: blueprintId }],
+    label: `アップロードで作ったアバターの Blueprint ID（${blueprintId}）を書き戻す`,
+  } as never);
+  onLog(`[Upload] 元のシーンに Blueprint ID（${blueprintId}）を書き戻します（次からは上書きになります）`);
+}

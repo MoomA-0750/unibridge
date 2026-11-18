@@ -1630,3 +1630,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 部品の中の絵: Unity が窓の倍率（GUIUtility.pixelsPerPoint）の大きさで作る。倍率を撮る間だけ上げようとしたが、GUIUtility.pixelsPerPoint には setter が無かった（「この Unity では倍率を書き換えられません」）。エディター全体の UI の倍率（Preferences の UI Scaling、EditorPrefs の CustomEditorUIScale）は、同じ利用者の全部の Unity に効く（本人が tofu で開く Unity も 200% になる）ので使わない。
 - UI Toolkit の部分: panel の倍率を上げて倍の大きさで描かせようとしたが、1 倍でも絵が出たり出なかったりして、倍で描けたかを確かめられなかった。
 - 試しの変更（-pixelScale）は取り消した（revert）。細かく見たいときは、Preview の「大きい絵」（unibridge が描く。2048px まで）を使う。
+
+## 2026-11-19 モバイル向けのアップロードが使えない形で上がった・Blueprint ID を見失った
+
+- 本人の報告（salt-avatar の Claude パネルの会話）: Android・iOS 版がクライアントでセキュリティチェックに失敗して使えない。PhysBone が全部抜かれて上がった。上げ直そうとすると「新しいアバターには名前が要る」と言われた（ブループリントを見失う）。
+- 重さ: Quest・iOS 版が 19.7 MB / 展開後 84.9 MB で、VRChat の上限（10 MB / 40 MB）の約 2 倍だった。VRChat は重すぎるアバターも「Security Checks Failed」として拒む。unibridge は SDK の窓を通さずに Builder API でビルドして送るので、SDK の窓が出す大きさの確かめが効いていなかった。→ ビルドしたあと送る前に、ダウンロードの大きさと展開後の大きさ（圧縮なしで書き直して測る）を上限と比べ、越えていれば too_large で送らない。
+- PhysBone: VRCQuestTools の既定（Remove Avatar Dynamics）がモバイルで全部外した。Claude は「全部外れます」と知らせただけで、聞かずに上げていた。→ 外す・減らすときは上げる前に聞く、と Claude の決まりに書いた。
+- Blueprint ID: アップロードは写し（<id>@upload）で動く。新規のとき採番した ID は写しのシーンにだけ保存され、元のシーンには残らなかった。→ 写しで新しく作ったら、元のシーンの PipelineManager に同じ ID を apply-edit で書き戻す。set_property では書けない欄（Inspector に出ない）なので、Claude が ID を入れる道具 set_blueprint_id を足した（許可を聞く。上げ先が変わるので戻せる書き換えの一覧には入れない）。

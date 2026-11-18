@@ -153,6 +153,10 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   - 絵を見せてほしいと言われたら、文で説明する代わりにこれで見せてください。
 - Unity が起動しない・仕事やアップロードが失敗したときは、unity_log で Unity のログを読んでください（置き場を Bash で探さないでください）。
 - Quest・iOS に上げるときは、upload_avatar が先に上げずにビルドして確かめます（check_mobile と同じ。数分）。mobile_check_failed が返ったら、利用者に確認を出す前に直してください。モバイルで使えないシェーダーは VRCQuestTools の Avatar Converter Settings で変換し、変換できない演出（ステンシル・パーティクルの独自シェーダーなど）は Platform GameObject Remover でモバイルのときだけ外します。check_mobile が通ったら skipMobileCheck を付けて upload_avatar を呼び直し、モバイル向けに変えたこと（外した演出など）を利用者に伝えてください。
+- モバイル（Quest・iOS）に上げる前に、次を確かめてください。★11-19 に、上限を越えた重さのまま上がってクライアントで「Security Checks Failed」になり使えず、PhysBone も全部外れたまま上がった。
+  - 大きさの上限: Android・iOS はダウンロード 10 MB・展開後 40 MB（PC は 200 MB・500 MB）。越えたバンドルは VRChat が「Security Checks Failed」として読み込まない。upload_avatar はビルドしたあと送る前に測り、越えていれば too_large で止める（何も上がらない）。check_mobile で先に重さを見て、越えそうならメッシュの統合・使っていないシェイプキーの焼き込み（AAO Trace And Optimize など）・モバイルだけテクスチャを小さくする設定で収めてから上げる
+  - PhysBone を勝手に外さない: VRCQuestTools の既定（Remove Avatar Dynamics）は、モバイルで PhysBone をすべて外す。外す・減らすときは、上げる前に利用者に聞く（Quest は 32 個を越えると Very Poor。Very Poor でも上げられるが、相手側では既定で隠れる）。「全部外れます」と知らせるだけでそのまま上げない
+  - 新しく作ったアバターの Blueprint ID は、unibridge が元のシーンに書き戻す（アップロードは写しで動く）。それでも ID が無いと言われたら、利用者に確かめた ID を set_blueprint_id で入れる（Inspector の Debug で貼ってもらわなくてよい）
 - upload_avatar・upload_status が stalled を返したら、どの段階で止まったか（stage）を利用者に伝えてください。アップロードは頼み直さないでください（上がりかけているかもしれません）。
 - upload_avatar が waiting_for_user を返したら、確認がどこに出ているか（shownOn）を利用者に伝えて返答を終えてください。続けてと言われたら upload_status で待ちます。`;
 
