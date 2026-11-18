@@ -363,10 +363,7 @@ editorWindowsRouter.post("/:id/capture", async (c) => {
         idempotent: true,
         // ツールの確認ダイアログが開いている間も撮れるように
         modalPassthrough: true,
-        extraArgs: [
-          "-windowId", id, "-out", outPath,
-          ...(/^(1(\.\d+)?|2(\.\d+)?|3)$/.test(c.req.query("pixelScale") ?? "") ? ["-pixelScale", c.req.query("pixelScale")!] : []),
-        ],
+        extraArgs: ["-windowId", id, "-out", outPath],
       },
       (l) => {
         lines.push(l);
@@ -426,8 +423,6 @@ editorWindowsRouter.post("/:id/elements", async (c) => {
           elementsPath,
           // UI Toolkit の部分の絵の配色（画面と同じ）。それ以外の値は渡さない
           ...(["light", "dark"].includes(c.req.query("uiTheme") ?? "") ? ["-uiTheme", c.req.query("uiTheme")!] : []),
-          // 画素の細かい画面のために倍率を上げて撮る（1〜3。それ以外は渡さない）
-          ...(/^(1(\.\d+)?|2(\.\d+)?|3)$/.test(c.req.query("pixelScale") ?? "") ? ["-pixelScale", c.req.query("pixelScale")!] : []),
         ],
       },
       (l) => {
