@@ -1159,6 +1159,8 @@ previewRouter.get("/stream", async (c) => {
    * ★以前は1回の失敗で JPEG（画質 75）に切り替え、その配信の間ずっと荒いままだった（2026-11-12、tofu の
    *   ログに「Raw frame size mismatch: 2764800 bytes for 1096x840」「did not return a frame in time」）
    */
+  /** 測るため: この1枚の符号化でエンコーダを作ったか（作った時刻） */
+  let newEncoderAt = 0;
   const encode = async (frame: RenderedFrame) => {
     const info = session.encoderInfo;
     if (!info) return null;
@@ -1183,6 +1185,7 @@ previewRouter.get("/stream", async (c) => {
       ) {
         enc?.close();
         enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate, frame.format, ENCODER_FPS);
+        newEncoderAt = Date.now();
       }
       const out = await enc.encode(frame.buf, ENCODE_TIMEOUT_MS);
       if (signal.aborted) {
@@ -1317,12 +1320,15 @@ previewRouter.get("/stream", async (c) => {
 
         let body = frame.buf;
         let encodeMs = 0;
+        let newEncoder = false;
         let video: { key: boolean; bitrate?: number } | null = null;
         if (codec === "h264") {
           session.rate.update(Date.now(), maxBitrateFor(session.width, session.height, ENCODER_FPS), seq + 1);
           const encStarted = Date.now();
+          newEncoderAt = 0;
           const encoded = await encode(frame);
           encodeMs = Date.now() - encStarted;
+          newEncoder = newEncoderAt !== 0;
           // 符号化に失敗した。次の1枚から JPEG で描き直す（"skip" は動画のまま次の1枚を待つ）
           if (!encoded || encoded === "skip") {
             lastBuf = null;
@@ -1356,6 +1362,9 @@ previewRouter.get("/stream", async (c) => {
               encodeMs,
               readbackMs: frame.readbackMs,
               queueMs: frame.queueMs,
+              // 測るため: 線で描いたか・この1枚でエンコーダを作ったか（作ると ffmpeg の起動とキーフレームで止まる）
+              pushed: frame.pushed,
+              ...(newEncoder ? { newEncoder: true } : {}),
               // 届くまでの時間を受け手に測らせる（ack と一緒に返ってくる。rate-control.ts）
               sentAt: Date.now(),
               // 描き始めた時刻（MSE はこの間隔で時刻を振る）と、どの視点の更新で描いたか（画面が操作から
