@@ -19,6 +19,7 @@ import { graphicsApiArg } from "./graphics.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
 import { activeProjectId, runInProject } from "../projects/scope.js";
+import { parkedAt } from "./limit-parked.js";
 
 // ---------------------------------------------------------------------------
 // 常駐Unityのライフサイクル管理
@@ -1345,6 +1346,9 @@ function createDaemon() {
 
     // 起動処理が進行中なら相乗りする
     if (starting) return starting;
+
+    // 上限で閉じたプロジェクトは、画面で「もう一度開く」と言われるまで起こさない（limit-parked.ts）
+    if (!daemon && parkedAt(activeProjectId() ?? "") !== undefined) throw new CodedError("unity_closed_for_limit");
 
     const toolsStamp = readToolsStamp(projectPath);
 

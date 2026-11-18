@@ -6,6 +6,7 @@ import { reportLog } from "../logs/bus.js";
 import { isValidProjectId, runInProject } from "../projects/scope.js";
 import { viewerCount } from "../projects/viewers.js";
 import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSaving } from "./daemon.js";
+import { park, parkedAt, unpark } from "./limit-parked.js";
 
 // ---------------------------------------------------------------------------
 // 常駐を立てる数の上限（config.unityDaemon.maxDaemons）。
@@ -20,6 +21,7 @@ import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSav
 //   - 閉じられる側: そのプロジェクトを開いている作業画面があれば、すぐには止めず WARN_MS 待つ。
 //     その間、作業画面に「…秒後に閉じます」と「閉じずに残す」を出す（limitNotice・keepOpen）。
 //     開いている画面が無ければ、知らせる相手がいないのですぐ止める
+//   - 閉じたプロジェクトは、画面で「もう一度開く」と言われるまで起こさない（limit-parked.ts）
 // ---------------------------------------------------------------------------
 
 const CHECK_MS = 5_000;
@@ -27,8 +29,6 @@ const CHECK_MS = 5_000;
 export const WARN_MS = 30_000;
 /** 「閉じずに残す」を押した常駐を、止める候補から外しておく時間 */
 const KEEP_MS = 10 * 60_000;
-/** 上限で止めたことを、作業画面に出しておく時間 */
-const CLOSED_NOTICE_MS = 10 * 60_000;
 /**
  * backend が起動してからこの間は止めない。★起動し直した直後は、どの常駐も「使った時刻」が無く、
  * 画面が様子を聞き直す前に見張ると、本人が使っている常駐を止めかねない
@@ -40,8 +40,6 @@ const startedAt = Date.now();
 const pending = new Map<string, number>();
 /** 「閉じずに残す」を押された常駐 → 候補から外しておく期限 */
 const kept = new Map<string, number>();
-/** 上限で止めた常駐 → 止めた時刻 */
-const closed = new Map<string, number>();
 
 /** 常駐の引き継ぎの記録（unity-daemon.json）が置き場にあるプロジェクト */
 export function persistedDaemonKeys(): string[] {
@@ -90,7 +88,8 @@ async function enforce(): Promise<void> {
   checking = true;
   try {
     const running = runningDaemonKeys();
-    for (const k of running) closed.delete(k);
+    // 閉じた印が付いたまま動いているもの（別の道で起きた）は、印を外す
+    for (const k of running) unpark(k);
     let over = running.length - config.unityDaemon.maxDaemons;
     if (over <= 0) {
       if (pending.size > 0) reportLog("unity", "[Daemon] Unity の数が上限に収まったので、閉じる知らせを取り下げます");
@@ -117,7 +116,7 @@ async function enforce(): Promise<void> {
       pending.delete(key);
       reportLog("unity", `[Daemon] 立てておける Unity の数（${config.unityDaemon.maxDaemons}）を超えたので、${key} の Unity を閉じます`);
       await runInProject(key, () => stopUnityDaemonSaving("立てておける Unity の数を超えたため"))
-        .then(() => closed.set(key, Date.now()))
+        .then(() => park(key))
         .catch((e) =>
           reportLog("unity", `[Daemon] ${key} の Unity を閉じられませんでした: ${e instanceof Error ? e.message : String(e)}`, "warn"),
         );
@@ -143,15 +142,8 @@ export async function closePreview(key: string): Promise<{ max: number; running:
 export function limitNotice(key: string): { state: "closing"; at: number } | { state: "closed"; at: number } | null {
   const at = pending.get(key);
   if (at !== undefined) return { state: "closing", at };
-  const c = closed.get(key);
-  if (c !== undefined) {
-    if (Date.now() - c > CLOSED_NOTICE_MS || peekDaemonRunning(key)) {
-      closed.delete(key);
-      return null;
-    }
-    return { state: "closed", at: c };
-  }
-  return null;
+  const c = parkedAt(key);
+  return c !== undefined ? { state: "closed", at: c } : null;
 }
 
 /** 「閉じずに残す」。しばらく候補から外し、ほかの常駐を閉じる */
@@ -161,9 +153,9 @@ export function keepOpen(key: string): void {
   reportLog("unity", `[Daemon] ${key} の Unity を閉じずに残します（ほかの Unity を閉じます）`);
 }
 
-/** 閉じた知らせを見た（作業画面が消した） */
+/** 「もう一度開く」。閉じた印を外し、次の操作で起こせるようにする */
 export function dismissClosedNotice(key: string): void {
-  closed.delete(key);
+  unpark(key);
 }
 
 export function startDaemonLimit(): void {

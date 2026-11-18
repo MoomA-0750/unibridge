@@ -87,6 +87,7 @@ export type ApiErrorCode =
   | "registry_fetch_failed"
   | "unity_start_failed"
   | "unity_project_locked"
+  | "unity_closed_for_limit"
   | "unity_license_unbound"
   | "revert_outside_project"
   | "revert_blocked"
@@ -312,6 +313,8 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   vrcget_repo_list_failed: "Could not get the repository list from vrc-get",
   registry_fetch_failed: "Failed to fetch the registry ({status}): {url}",
   unity_start_failed: "Failed to start Unity (no pid)",
+  unity_closed_for_limit:
+    "This project's Unity was closed because too many Unity instances were running. Open it again from the editor screen",
   unity_project_locked:
     "Another Unity (pid {pid}) already has this project open. Close it and try again",
   // Unityのライセンスはマシンに紐付いており、その紐付けの1要素がWi-FiのMACアドレス。

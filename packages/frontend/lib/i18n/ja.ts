@@ -789,9 +789,10 @@ export const ja = {
   "project.activity.closing": "Unity の数の上限のため {sec} 秒後に閉じます",
   "project.activity.closed": "Unity の数の上限のため閉じました",
   "unity_limit.closing": "Unity の数が上限を超えたので、{sec} 秒後にこのプロジェクトの Unity を閉じます（未保存のシーンは保存します）",
+  "unity_limit.closed_title": "このプロジェクトの Unity を閉じました",
+  "unity_limit.reopen": "もう一度開く",
   "unity_limit.keep": "閉じずに残す",
-  "unity_limit.closed": "Unity の数の上限のため、このプロジェクトの Unity を閉じました。次の操作でまた起動します",
-  "unity_limit.ok": "OK",
+  "unity_limit.closed": "Unity の数が上限を超えたので、このプロジェクトの Unity を閉じました（未保存のシーンは保存しました）。開き直すと、ほかの Unity を閉じることがあります。",
   "unity_limit.gate_title": "Unity の数が上限に達しています",
   "unity_limit.gate_close": "Unity は同時に {max} つまでです。このプロジェクトを開くと「{name}」の Unity を閉じます。未保存のシーンは保存してから閉じます。",
   "unity_limit.gate_close_viewers": "「{name}」を開いている画面には、閉じる 30 秒前に知らせます。",
@@ -1675,6 +1676,7 @@ export const ja = {
   "error.scene_exists": "{path} はすでにあります",
   "error.bad_package_path": "{path} はプロジェクト内の .unitypackage ではありません",
   "error.package_not_found": "{path} がありません",
+  "error.unity_closed_for_limit": "Unity の数の上限のため、このプロジェクトの Unity を閉じています。作業画面の「もう一度開く」で開き直せます",
   "error.unity_project_locked":
     "別のUnity（pid {pid}）がこのプロジェクトを開いています。閉じてからやり直してください",
   // **Inspector専用の文にしないこと**（L2でメニューの実行も同じコードを使う）

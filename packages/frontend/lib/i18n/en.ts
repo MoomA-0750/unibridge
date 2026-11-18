@@ -760,9 +760,10 @@ export const en: Record<keyof typeof ja, string> = {
   "project.activity.closing": "Closing in {sec}s (Unity limit)",
   "project.activity.closed": "Closed (Unity limit)",
   "unity_limit.closing": "Too many Unity instances are running. This project's Unity closes in {sec}s (unsaved scenes are saved)",
+  "unity_limit.closed_title": "This project’s Unity was closed",
+  "unity_limit.reopen": "Open again",
   "unity_limit.keep": "Keep it open",
-  "unity_limit.closed": "This project's Unity was closed because too many were running. It starts again on your next action",
-  "unity_limit.ok": "OK",
+  "unity_limit.closed": "Too many Unity instances were running, so this project’s Unity was closed (unsaved scenes were saved). Opening it again may close another one.",
   "unity_limit.gate_title": "Unity limit reached",
   "unity_limit.gate_close": "Up to {max} Unity instances can run at once. Opening this project closes the Unity for “{name}”. Unsaved scenes are saved first.",
   "unity_limit.gate_close_viewers": "Tabs that have “{name}” open are told 30 seconds before it closes.",
@@ -1621,6 +1622,7 @@ export const en: Record<keyof typeof ja, string> = {
   "error.scene_exists": "{path} already exists",
   "error.bad_package_path": "{path} is not a .unitypackage inside the project",
   "error.package_not_found": "{path} does not exist",
+  "error.unity_closed_for_limit": "This project’s Unity was closed because too many were running. Use “Open again” on the editor screen",
   "error.unity_project_locked":
     "Another Unity (pid {pid}) already has this project open. Close it and try again",
   "error.stale_view":

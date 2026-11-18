@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { dismissUnityLimitNotice, keepUnityOpen } from "@/lib/api";
+import { keepUnityOpen } from "@/lib/api";
 import { refreshUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
 /**
- * 立てておける Unity の数を超えたので、このプロジェクトの Unity を閉じる（閉じた）ときの帯。
+ * 立てておける Unity の数を超えたので、このプロジェクトの Unity を閉じる前の帯。
  * ★以前は黙って閉じていた（2026-11-18、本人の要望）。閉じる前に、残り秒数と「閉じずに残す」を出す
  */
 export function UnityLimitBanner() {
@@ -51,12 +51,6 @@ export function UnityLimitBanner() {
       </div>
     );
   }
-  return (
-    <div className={styles.staleBanner} role="status">
-      <span>{t("unity_limit.closed")}</span>
-      <button type="button" className={styles.staleBannerButton} disabled={busy} onClick={() => void act(dismissUnityLimitNotice)}>
-        {t("unity_limit.ok")}
-      </button>
-    </div>
-  );
+  // 閉じたあとは UnityLimitGate がパネルを外して「もう一度開く」を出す
+  return null;
 }
