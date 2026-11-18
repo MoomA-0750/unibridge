@@ -331,6 +331,14 @@ export class JpegH264Encoder {
   private failed: Error | null = null;
   private stderr = "";
   private busy = false;
+  /**
+   * ffmpeg の入口に溜まる枚数（入れたのに出てこない枚数。ffmpeg 8.1 で 2）。足りなければ下の待って足す方が補う。
+   * ★出てきた枚数から覚えさせると、ffmpeg が起き上がる間の遅さで膨らんだまま戻らず、1枚に 7 件出た。
+   * ★出てくるまで 25ms ずつ待ってから同じ絵を足していたので、1枚ごとに 25〜50ms 待ち、出る間隔が
+   *   0ms と 100ms に割れた（tofu の 1280×800 のスクロールで、100ms を越える途切れが 8 秒に 25 回。
+   *   2026-11-19）。溜まる枚数だけ、同じ絵を待たずに続けて入れる
+   */
+  private readonly depth = 2;
 
   constructor(info: VideoEncoderInfo, width: number, height: number, bitrate: number) {
     this.width = width;
@@ -390,6 +398,11 @@ export class JpegH264Encoder {
       this.proc.stdin.write(jpeg);
       this.written += 1;
       const target = this.written;
+      // 溜まる枚数だけ、同じ絵を続けて入れて押し出す（足した分は同じ絵の P フレームで、数百バイト）
+      for (let i = 0; i < this.depth; i++) {
+        this.proc.stdin.write(jpeg);
+        this.written += 1;
+      }
       const deadline = Date.now() + timeoutMs;
       let padded = 0;
       while (this.emitted < target) {

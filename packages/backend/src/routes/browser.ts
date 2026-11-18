@@ -196,7 +196,9 @@ browserRouter.get("/stream", async (c) => {
         closeEncoder();
         encoder = new JpegH264Encoder(info, px.width, px.height, bitrate);
       }
+      const encStarted = Date.now();
       const frames: EncodedFrame[] = await encoder.encode(jpeg);
+      const encodeMs = Date.now() - encStarted;
       for (const f of frames) {
         // MSE は箱（fMP4）に絵の大きさを書くので、設定と一緒に渡す（偶数にそろえた大きさ）
         if (f.config) {
@@ -218,6 +220,9 @@ browserRouter.get("/stream", async (c) => {
               url: browserSession.url,
               title: browserSession.title,
               sentAt: Date.now(),
+              // 測るため: 元の絵（Chromium の1枚）の番号と、符号化にかかった時間
+              src: lastFrame,
+              encodeMs,
             },
             f.data,
           ),
