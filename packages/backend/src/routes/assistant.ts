@@ -8,6 +8,9 @@ import { apiError } from "../api-errors";
 import { getCurrentProject } from "../projects/manager.js";
 import {
   ASSISTANT_MODES,
+  ASSISTANT_MODELS,
+  ASSISTANT_EFFORTS,
+  assistantUsageLimits,
   askAssistant,
   createSession,
   decidePermission,
@@ -28,6 +31,9 @@ export const assistantRouter = new Hono();
 
 // 一覧（新しい順）。返答中のものが分かる
 assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), running: runningSessionId() }));
+
+// 使用量の上限（5時間・週。Claude Code が返答の中で知らせた最後のもの）。入力欄の下の輪から見る
+assistantRouter.get("/usage", (c) => c.json({ limits: assistantUsageLimits() }));
 
 // 新しく始める。いま開いているプロジェクトがあれば結び付ける
 assistantRouter.post("/sessions", (c) => {
@@ -59,18 +65,21 @@ assistantRouter.post(
       images: z.array(z.string().regex(/^[a-z0-9]+$/)).max(8).optional(),
       // 既定は Claude Code の Auto と同じ
       mode: z.enum(ASSISTANT_MODES).default("auto"),
+      // 入力欄の下で選んだモデル・Effort（省けば Claude Code の既定）
+      model: z.enum(ASSISTANT_MODELS).optional(),
+      effort: z.enum(ASSISTANT_EFFORTS).optional(),
     }),
   ),
   (c) => {
     // ★同じ会話が返答中なら、その返答に流し込む（Claude Code のキューと同じ）。別の会話が返答中なら断る
     const busy = runningSessionId();
     if (busy && busy !== c.req.param("id")) return c.json(apiError("assistant_busy"), 409);
-    const { message: text, mode, images } = c.req.valid("json");
+    const { message: text, mode, images, model, effort } = c.req.valid("json");
     const message = [text.trim(), ...(images ?? []).map((id) => `[[unibridge-image:${id}]]`)].filter(Boolean).join("\n\n");
     if (!message) return c.json({ error: "empty message" }, 400);
     const project = getCurrentProject();
     try {
-      askAssistant(c.req.param("id"), message, mode, project ? { id: project.id, name: project.name, path: project.path } : null);
+      askAssistant(c.req.param("id"), message, mode, project ? { id: project.id, name: project.name, path: project.path } : null, { model, effort });
     } catch (e) {
       if (e instanceof Error && e.message === "assistant_busy") return c.json(apiError("assistant_busy"), 409);
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);

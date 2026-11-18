@@ -192,8 +192,26 @@ type Running = {
   closeInput: () => void;
   /** 返答の合間に会話を整理している（/compact の結果がまだ来ていない） */
   compacting: boolean;
+  /** 起動したときのモデル・Effort（変わったら区切りで起動し直す） */
+  choice?: AssistantChoice;
 };
 type OpenProject = { id: string; name: string; path: string } | null;
+
+/** 入力欄の下で選ぶモデルと Effort（Claude Code の --model・--effort） */
+export const ASSISTANT_MODELS = ["opus", "fable", "sonnet", "haiku"] as const;
+export const ASSISTANT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type AssistantChoice = { model?: (typeof ASSISTANT_MODELS)[number]; effort?: (typeof ASSISTANT_EFFORTS)[number] };
+const sameChoice = (a?: AssistantChoice, b?: AssistantChoice) => (a?.model ?? "") === (b?.model ?? "") && (a?.effort ?? "") === (b?.effort ?? "");
+
+/**
+ * 使用量の上限（Claude Code が rate_limit_event で知らせる。5時間・週ごと）。どの会話の返答からでも最後に届いたもの。
+ * 入力欄の下の輪を押すと出す（claude.ai の Plan usage limits と同じ）
+ */
+type UsageLimit = { type: string; utilization: number | null; resetsAt: number | null; status: string; at: string };
+const usageLimits = new Map<string, UsageLimit>();
+export function assistantUsageLimits(): UsageLimit[] {
+  return [...usageLimits.values()].sort((a, b) => a.type.localeCompare(b.type));
+}
 /**
  * 返答中のもの。★プロジェクトごとに1つ（別のタブ・端末で別のプロジェクトを開いて、それぞれ Claude に
  * 頼める）。以前は全体で1つで、別のプロジェクトのタブから頼むと「返答中」で断っていた。
@@ -325,6 +343,8 @@ export type AssistantSession = {
   context?: { tokens: number; at: string; compactions?: number; compactedAt?: string };
   /** 返答している Claude のモデル（Claude Code の init が名乗る。入力欄の下に出す） */
   model?: string;
+  /** 本人が選んだモデル（opus・fable・sonnet・haiku。無ければ Claude Code の既定）と考える深さ（Effort） */
+  choice?: AssistantChoice;
   /**
    * 返答の途中（プロセスが終わったら消す）。backend が落ちる・作り直されると Claude Code も道連れで止まり、
    * これが残る。次に backend が起きたときに、続きを頼む（resumeInterruptedRuns）
@@ -607,7 +627,15 @@ function childEnv(): NodeJS.ProcessEnv {
  * 同じ会話が返答中なら、その返答に流し込む（Claude Code が区切りで取り込む）。別の会話が返答中なら断る。
  * openProject は、いま unibridge で開いているプロジェクト（Unity の道具と取り込みはこれに対して動く）
  */
-export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject): void {
+export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject, choice?: AssistantChoice): void {
+  // 選んだモデル・Effort は会話に覚える（起動するときに読む。区切りで起動し直すときも同じものを使う）
+  if (choice) {
+    const s = liveSessions.get(sessionId) ?? loadSession(sessionId);
+    if (s && !sameChoice(s.choice, choice)) {
+      s.choice = { ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}) };
+      saveSession(s);
+    }
+  }
   let running = runs.get(keyFor(openProject)) ?? null;
   // ★同じ会話を整理している最中なら止めずに足す（整理が済んでから Claude が取り込む）
   const compactingThis = !!running?.compacting && running.sessionId === sessionId;
@@ -708,7 +736,11 @@ function queueMessage(r: Running, message: string, mode: AssistantMode): void {
   //   （起動したときの --allowedTools）が変わる。今のプロセスには流さず、返答の区切りで新しいプロセスを
   //   今のモードで起こしてそこで送る。以前は set_permission_mode だけを送り、Auto から「手動」に変えても
   //   書き換えが聞かれずに通っていた（2026-11-15）
-  const restart = editsAllowed(mode) !== editsAllowed(r.mode);
+  // ★モデル・Effort は起動したときの引数なので、変えたら区切りで起動し直す
+  const wanted = live.choice;
+  const choiceChanged = !sameChoice(wanted, r.choice);
+  if (choiceChanged) reportLog("system", `[Assistant] モデル・Effort を変えたので、今の返答の区切りで起動し直します`, "info");
+  const restart = editsAllowed(mode) !== editsAllowed(r.mode) || choiceChanged;
   if (mode !== r.mode) {
     const before = r.mode;
     r.mode = mode;
@@ -859,6 +891,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     ...(editsAllowed(mode) ? REVERSIBLE_EDIT_TOOLS : []),
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];
+  if (session.choice?.model) args.push("--model", session.choice.model);
+  if (session.choice?.effort) args.push("--effort", session.choice.effort);
   if (session.sessionId) args.push("--resume", session.sessionId);
 
   const bin = process.env.CLAUDE_BIN || "claude";
@@ -877,6 +911,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     turnActive: true,
     superseded: false,
     compacting: false,
+    choice: session.choice ? { ...session.choice } : undefined,
     write: (obj) => {
       if (r.inputOpen && child.stdin?.writable) child.stdin.write(`${JSON.stringify(obj)}\n`);
     },
@@ -977,6 +1012,19 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     try {
       ev = JSON.parse(line) as Record<string, unknown>;
     } catch {
+      return;
+    }
+    if (ev.type === "rate_limit_event") {
+      const info = ev.rate_limit_info as { rateLimitType?: string; utilization?: number; resetsAt?: number; status?: string } | undefined;
+      if (info?.rateLimitType) {
+        usageLimits.set(info.rateLimitType, {
+          type: info.rateLimitType,
+          utilization: typeof info.utilization === "number" ? info.utilization : null,
+          resetsAt: typeof info.resetsAt === "number" ? info.resetsAt : null,
+          status: String(info.status ?? ""),
+          at: new Date().toISOString(),
+        });
+      }
       return;
     }
     if (ev.type === "system" && ev.subtype === "compact_boundary") {

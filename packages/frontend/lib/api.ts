@@ -2215,6 +2215,8 @@ export type AssistantSession = {
   compactAt?: number;
   /** 返答している Claude のモデル（claude-opus-5-5 など） */
   model?: string;
+  /** 本人が選んだモデル・Effort */
+  choice?: AssistantChoice;
   permissions: { id: string; summary: string; toolName: string }[];
   updatedAt: string;
 };
@@ -2241,11 +2243,28 @@ export function deleteAssistantSession(id: string): Promise<{ ok: boolean }> {
 }
 
 /** 発言する。返答を待たずに返る（返答はセッションを読みに行って見る） */
-export function sendAssistantMessage(id: string, message: string, mode: AssistantMode, images?: string[]): Promise<{ ok: boolean }> {
+/** 入力欄の下で選ぶモデルと Effort（省けば Claude Code の既定） */
+export const ASSISTANT_MODELS = ["opus", "fable", "sonnet", "haiku"] as const;
+export const ASSISTANT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type AssistantChoice = { model?: (typeof ASSISTANT_MODELS)[number]; effort?: (typeof ASSISTANT_EFFORTS)[number] };
+
+export function sendAssistantMessage(
+  id: string,
+  message: string,
+  mode: AssistantMode,
+  images?: string[],
+  choice?: AssistantChoice,
+): Promise<{ ok: boolean }> {
   return request(`/api/assistant/sessions/${encodeURIComponent(id)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ message, mode, ...(images?.length ? { images } : {}) }),
+    body: JSON.stringify({ message, mode, ...(images?.length ? { images } : {}), ...(choice?.model ? { model: choice.model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}) }),
   });
+}
+
+/** 使用量の上限（5時間・週）。Claude Code が返答の中で知らせた最後のもの。utilization は 0〜1、resetsAt は秒 */
+export type AssistantUsageLimit = { type: string; utilization: number | null; resetsAt: number | null; status: string; at: string };
+export function fetchAssistantUsage(): Promise<{ limits: AssistantUsageLimit[] }> {
+  return request("/api/assistant/usage", { cache: "no-store" });
 }
 
 /**

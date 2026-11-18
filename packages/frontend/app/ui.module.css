@@ -4492,6 +4492,205 @@
   box-shadow: 0 0 0 3px var(--ring);
 }
 
+/* 輪と、押すと開く詳しい欄（会話の大きさ・使用量の上限） */
+.contextRingRoot,
+.modelMenuRoot {
+  position: relative;
+  display: inline-flex;
+}
+
+.usagePopover,
+.modelMenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(340px, calc(100vw - 32px));
+  padding: 12px 14px;
+  color: var(--foreground);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-size: var(--ui-font);
+}
+
+.modelMenu {
+  gap: 0;
+  width: min(300px, calc(100vw - 32px));
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.usageSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usageHead {
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.usageRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.usageMeta {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usageNote {
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.modelMenu .usageNote {
+  padding: 6px 8px 2px;
+}
+
+.usageLimit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.usageBar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.usageBarFill,
+.usageBarFillHigh,
+.usageBarFillDanger {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--muted);
+}
+
+.usageBarFillHigh {
+  background: #e0a63b;
+}
+
+.usageBarFillDanger {
+  background: var(--danger);
+}
+
+.modelMenuButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--foreground);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.modelMenuButton:hover,
+.modelMenuButton[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.modelMenuButton:focus-visible,
+.modelMenuItem:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.modelMenuEffort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.modelMenuItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--foreground);
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.modelMenuItem:hover {
+  background: var(--hover);
+}
+
+.modelMenuItem[aria-checked="true"] svg {
+  color: var(--accent);
+}
+
+.modelMenuEffortRow {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 8px 4px;
+}
+
+.modelMenuChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 6px 4px;
+}
+
+.modelMenuChip {
+  min-height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.modelMenuChip:hover {
+  color: var(--foreground);
+}
+
+.modelMenuChip[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--seg-thumb);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.modelMenuChip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.modelMenuSeparator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
 .contextRing {
   display: inline-flex;
   align-items: center;
@@ -4517,10 +4716,7 @@
   box-shadow: 0 0 0 3px var(--ring);
 }
 
-.contextRingText {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
+
 
 .contextRingTrack {
   fill: none;

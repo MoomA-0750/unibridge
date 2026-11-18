@@ -32,6 +32,8 @@ import { useUploadOptional } from "../context/UploadContext";
 import { UploadConsentCard } from "./UploadDialogHost";
 import { ZoomableImage } from "./ZoomableImage";
 import { ContextRing, shortModelName } from "./ContextRing";
+import { ModelEffortMenu, readChoice } from "./ModelEffortMenu";
+import type { AssistantChoice } from "@/lib/api";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
@@ -642,7 +644,7 @@ export function AssistantPanel() {
         id = s.id;
         select(id);
       }
-      await sendAssistantMessage(id, text, mode, images);
+      await sendAssistantMessage(id, text, mode, images, choice);
       if (override === undefined) {
         setDraft("");
         setAttachments([]);
@@ -664,6 +666,8 @@ export function AssistantPanel() {
   // --- 添付する画像（添付のボタン・貼り付け）。送るまでは入力欄の下に小さく並べる -------------------
   const [attachments, setAttachments] = useState<{ id: string; url: string }[]>([]);
   const [attaching, setAttaching] = useState(false);
+  /** 入力欄の下で選んだモデル・Effort（端末ごとに覚える） */
+  const [choice, setChoice] = useState<AssistantChoice>(readChoice);
   const fileRef = useRef<HTMLInputElement>(null);
   const attach = async (files: Iterable<File>) => {
     const list = [...files].filter((f) => f.type.startsWith("image/")).slice(0, 8 - attachments.length);
@@ -987,7 +991,7 @@ export function AssistantPanel() {
           </div>
         </div>
         <div className={styles.composerMeta}>
-          {shortModelName(session?.model) && <span className={styles.composerModel}>{shortModelName(session?.model)}</span>}
+          <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={shortModelName(session?.model)} />
           {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
           <select
             className={styles.composerMode}
