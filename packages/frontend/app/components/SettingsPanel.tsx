@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { readStillLimit, writeStillLimit, type StillLimit } from "@/lib/still-limit";
 import {
   fetchBrowserSettings,
   fetchSettings,
@@ -104,6 +105,7 @@ export function SettingsPanel() {
   const [shape, setShape] = useState<Shape>("islands");
   const [controls, setControls] = useState<PreviewControlScheme>("simple");
   const [previewMode, setPreviewMode] = useState<PreviewMode>("stream");
+  const [stillLimit, setStillLimit] = useState<StillLimit>("auto");
   /** 追加・解除が失敗した理由。ログ行はログパネルに寄せたが、これは残す */
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -136,6 +138,7 @@ export function SettingsPanel() {
     setShape(readShape());
     setControls(readControlScheme());
     setPreviewMode(readPreviewMode());
+    setStillLimit(readStillLimit());
   }, []);
 
   const chooseShape = (s: Shape) => {
@@ -409,6 +412,30 @@ export function SettingsPanel() {
           ))}
         </div>
         <p className={styles.settingsNote}>{t(`settings.preview_mode.note_${previewMode}`)}</p>
+      </section>
+
+      {/* ------------------------------------------------------------------
+          止まったときの細かい1枚（と「1枚ずつ」）の上限。端末ごと。自動は回線に合わせる（lib/still-limit.ts）
+      ------------------------------------------------------------------ */}
+      <section className={styles.settingsSection} data-group="view">
+        <h2 className={styles.settingsHeading}>{t("settings.still_limit.heading")}</h2>
+        <div className={styles.settingsChoices}>
+          {(["auto", "3840", "2560", "1920"] as const).map((m) => (
+            <label key={m} className={styles.settingsChoice}>
+              <input
+                type="radio"
+                name="still-limit"
+                checked={stillLimit === m}
+                onChange={() => {
+                  setStillLimit(m);
+                  writeStillLimit(m);
+                }}
+              />
+              {t(`settings.still_limit.${m}`)}
+            </label>
+          ))}
+        </div>
+        <p className={styles.settingsNote}>{t("settings.still_limit.note")}</p>
       </section>
 
       {/* ------------------------------------------------------------------

@@ -16,6 +16,7 @@ import { onPreviewControlsChanged, onUnityContentChanged } from "@/lib/events";
 import { DEFAULT_SCENE_VIEW, readSceneView, sceneViewFlags, useSceneView, writeSceneView, type SceneDrawMode, type SceneGizmoMode } from "@/lib/sceneView";
 import { streamStats } from "@/lib/stream-stats";
 import { createVideoSink, sinkDiagnostics, type VideoSink } from "@/lib/video-sink";
+import { readStillLimit, stillLimiter, stillMaxPixels } from "@/lib/still-limit";
 import { fly, look, orbit, pan, samePose, walk, zoom } from "@/lib/previewCamera";
 import {
   readControlScheme,
@@ -60,11 +61,15 @@ const STALL_REOPEN_MS = 2500;
  */
 const CAPTURE_MAX_PIXELS = 3840 * 2160;
 
-function captureSize(clientWidth: number, clientHeight: number): { width: number; height: number } {
+/**
+ * maxPixels: 画素数の上限。既定は 4K。止まったときの細かい1枚と「1枚ずつ」は、設定と回線で決めた上限
+ * （lib/still-limit.ts の stillMaxPixels）を渡す
+ */
+function captureSize(clientWidth: number, clientHeight: number, maxPixels = CAPTURE_MAX_PIXELS): { width: number; height: number } {
   const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 1;
   let w = Math.max(64, clientWidth * dpr);
   let h = Math.max(64, clientHeight * dpr);
-  const s = Math.min(1, Math.sqrt(CAPTURE_MAX_PIXELS / (w * h)), 3840 / w, 2160 / h);
+  const s = Math.min(1, Math.sqrt(Math.min(CAPTURE_MAX_PIXELS, maxPixels) / (w * h)), 3840 / w, 2160 / h);
   w *= s;
   h *= s;
   const round8 = (v: number) => Math.min(3840, Math.max(64, Math.round(v / 8) * 8));
@@ -330,12 +335,14 @@ export function PreviewPanel({
     if (!streaming || !video || !pose) return;
     const el = viewportRef.current;
     if (!el) return;
-    const shot = captureSize(el.clientWidth, el.clientHeight);
+    // 上限は設定と回線で決める（lib/still-limit.ts）。1080p まで下がっていれば配信と同じなので重ねない
+    const shot = captureSize(el.clientWidth, el.clientHeight, stillMaxPixels(readStillLimit()));
     const live = streamSize(el.clientWidth, el.clientHeight);
     // 配信で足りている（縮めて流していない）なら撮らない
     if (shot.width * shot.height < live.width * live.height * 1.3) return;
     const ctl = new AbortController();
     const timer = window.setTimeout(() => {
+      const askedAt = performance.now();
       fetchPreviewFrame(
         {
           pose,
@@ -349,6 +356,8 @@ export function PreviewPanel({
         ctl.signal,
       ).then(
         (f) => {
+          // 届くまでの時間で回線を測る（遅ければ次から上限を下げる）
+          stillLimiter.noteStill(performance.now() - askedAt);
           if (gen !== stillGen.current) {
             URL.revokeObjectURL(f.url);
             return;
@@ -922,6 +931,7 @@ export function PreviewPanel({
             }
             lastSeq = frame.seq;
             lastDelay = frame.delay;
+            stillLimiter.noteDelay(frame.delay);
             if (frame.url !== null) {
               // JPEG は受け取ったら差し替えて描く
               meter.onReceived(frame.seq, frame.poseN);
@@ -1422,7 +1432,8 @@ export function PreviewPanel({
     const el = viewportRef.current;
     if (!el) return;
     const update = () => {
-      const size = captureSize(el.clientWidth, el.clientHeight);
+      // 「1枚ずつ」も、止まったときの細かい1枚と同じ上限（設定と回線）で撮る
+      const size = captureSize(el.clientWidth, el.clientHeight, stillMaxPixels(readStillLimit()));
       setCaptureSize(size);
       const prev = lastSizeRef.current;
       lastSizeRef.current = size;
