@@ -1551,3 +1551,4 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 前髪の下端は、顔の前の真ん中の帯を上からたどり、8mm 以上の切れ目の手前で止める（帯のいちばん下を取ると、前髪とつながっていない前に垂れた房を下端にして目の 86mm 下と出た）。
 - 本人のスマホで、Claude の返答の長い段落・吹き出しだけ字が大きく、表・短い行は小さく出ていた（長さで大きさが変わるので基準が分からないと言われた）。iPhone の Safari の文字の自動拡大で、止めるための -webkit-text-size-adjust を globals.css に書いていたが、Next の CSS の圧縮が「標準の text-size-adjust があれば要らない」として -webkit- の方を消していた（配っている CSS に text-size-adjust:100% だけが残っていた）。Safari は -webkit- の方しか読まない。layout.tsx の <html> の style に直に書いた。手元の見えないブラウザ（Chromium）にはこの働きが無いので、字の大きさを測っても 13px で、見つけられなかった。
 - 本人の要望: スマホで Claude などの入力欄を押すと拡大される。iOS の Safari は 16px より小さい字の入力欄で自動拡大する。入力欄だけ 16px にすると、そろえた字の大きさ（本文 13px）と合わなくなるので、iOS のときだけ viewport に maximum-scale=1 を足した（iOS 10 からは、この指定でも指で広げる拡大はできる。Android では指の拡大まで止まるので足さない）。
+- 描画前のスクリプトで viewport の meta に maximum-scale=1 を足したが、本人の iPhone ではまだ拡大された。Next が読み込み後に head の viewport を作り直して戻すと見て、generateViewport でサーバーが端末の名乗り（User-Agent）を見て、iOS のときだけ最初から付けて返す形にした（読み込み後も残ることを、iPhone の名乗りで開いて確かめた）。
