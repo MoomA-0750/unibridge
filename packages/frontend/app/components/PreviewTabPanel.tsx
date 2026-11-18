@@ -92,10 +92,10 @@ export function PreviewTabPanel() {
     <div className={styles.previewTab}>
       <div className={styles.previewTabBar} role="group" aria-label={t("preview_tab.mode")}>
         <span className={styles.seg}>
-          <button type="button" className={!large ? styles.segItemOn : styles.segItem} aria-pressed={!large} onClick={() => toggleLarge(false)}>
+          <button type="button" className={`${styles.segItem} ${!large ? styles.segItemOn : ""}`} aria-pressed={!large} onClick={() => toggleLarge(false)}>
             {t("preview_tab.native")}
           </button>
-          <button type="button" className={large ? styles.segItemOn : styles.segItem} aria-pressed={large} onClick={() => toggleLarge(true)}>
+          <button type="button" className={`${styles.segItem} ${large ? styles.segItemOn : ""}`} aria-pressed={large} onClick={() => toggleLarge(true)}>
             {t("preview_tab.large")}
           </button>
         </span>
