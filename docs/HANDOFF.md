@@ -1,13 +1,14 @@
 # 引き継ぎ（今の状態）
 
 - 目的: unibridge（Unity エディターを Web から操作する）の試作。仕様の正本は SPEC.md、経緯は docs/decisions.md。
-- ブランチ: feat/editor-tool-integration。push はしていない（本人の判断）。tofu の試験環境（to-fu:3000）は c82ea6b を反映済み。
+- ブランチ: feat/editor-tool-integration。push はしていない（本人の判断）。tofu の試験環境（to-fu:3000）は 50c7705 を反映済み。
 - 直近にできたこと（2026-11-18）:
   - Preview の入口を1つのタブにまとめた（本家の PreviewWindow。シーンの物・FBX/Prefab と「大きい絵」は自前の絵）。SPEC の未決事項5は確定にした。
   - 書いて保存する依頼の後、Undo の区切りで Unity が付け直す未保存の印を、中身が保存した時と同じなら外す（ub-world-test で確かめた）。
   - Constraint が動かした骨を未保存の書き換えに数えない（chiffon のスカート）。
   - Claude のマテリアルの道具（set_values target material・duplicate_material）が backend の入口で断られていたのを直し、テクスチャの欄を差せるようにした。Unity が断った理由が道具の誤りに出る。
+  - Claude パネルの会話を自動で整理する（返答の合間に 15 万トークンで /compact、途中は 30 万で Claude Code が自分で）。見出しに会話の大きさと「整理中…」。値のカードの写真を回せる。
 - 残り: SPEC 末尾の「未決事項」1〜4。
 - 次のセッションが最初にやること: このファイルと SPEC.md の未決事項を読む。tofu へ反映する前は /api/tasks と /api/assistant/sessions を別の呼び出しで確かめる。
-- 本人の判断待ち: phase-board の確認一覧（unibridge の分）。
+- 本人の判断待ち: Claude が撮る写真を小さくするか（保留。docs/decisions.md 2026-11-18）。ほかは phase-board の確認一覧（unibridge の分）。
 - 注意: 調べる間に本人のシーンを保存しない。データを消すのは本人に直接確かめてから。
