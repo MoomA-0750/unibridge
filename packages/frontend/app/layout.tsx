@@ -69,6 +69,11 @@ export default async function RootLayout({
     <html
       lang={locale}
       className={`${sans.variable} ${geistMono.variable}`}
+      // ★iPhone の Safari が長い段落の字だけを勝手に大きくする（文字の自動拡大）のを止める。Safari が読むのは
+      //   -webkit- の付いた方だけだが、globals.css に書いた分は CSS の圧縮で消され（標準の text-size-adjust だけが
+      //   残った）、Claude の返答で長い段落・吹き出しだけ大きく、表・短い行は小さく出ていた（2026-11-18、本人の報告）。
+      //   圧縮を通らないよう、ここに直に書く
+      style={{ WebkitTextSizeAdjust: "100%" }}
       suppressHydrationWarning
     >
       <body>
