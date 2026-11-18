@@ -26,6 +26,7 @@
  * ★利用者の Claude Code の設定（hook・他の MCP・プラグイン）は読ませない。夜間の hook などが
  *   この会話の中で動くと、画面から頼んだことと関係の無いことが起きる。
  */
+import { registerKeepAlive } from "../unity/keep-alive.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -221,6 +222,9 @@ function isBusy(r: Running | null): r is Running {
   // backlog: 入力を閉じたあとに来た発言（プロセスが終わったら次のプロセスで送る）。送るまでは返答中
   return !!r && (r.turnActive || r.inFlight.length > 0 || r.backlog.length > 0);
 }
+
+// 返答している間は、そのプロジェクトの Unity を閉じない（誰も画面を開いていなくても。unity/keep-alive.ts）
+registerKeepAlive((projectKey) => isBusy(runs.get(projectKey) ?? null));
 
 /** 返答が済んで残っているだけのプロセスを止め、控えを書き切る（次の発言・別の会話のため） */
 function supersede(r: Running): void {

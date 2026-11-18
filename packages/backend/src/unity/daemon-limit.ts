@@ -8,6 +8,7 @@ import { isValidProjectId, runInProject } from "../projects/scope.js";
 import { viewerCount } from "../projects/viewers.js";
 import { createDaemonKeys, daemonLastUsed, peekDaemonRunning, stopUnityDaemonSaving } from "./daemon.js";
 import { park, parkedAt, unpark } from "./limit-parked.js";
+import { mustKeepAlive } from "./keep-alive.js";
 
 // ---------------------------------------------------------------------------
 // 常駐を立てる数の上限（config.unityDaemon.maxDaemons）。
@@ -84,7 +85,8 @@ async function candidates(running: string[], exclude?: string): Promise<string[]
   const now = Date.now();
   for (const [k, until] of kept) if (until <= now) kept.delete(k);
   const ordered = [...running]
-    .filter((k) => k !== exclude && !kept.has(k))
+    // Claude が返答しているプロジェクトは閉じない（誰も画面を開いていなくても。unity/keep-alive.ts）
+    .filter((k) => k !== exclude && !kept.has(k) && !mustKeepAlive(k))
     .sort((a, b) => Number(pending.has(b)) - Number(pending.has(a)) || daemonLastUsed(a) - daemonLastUsed(b));
   const out: string[] = [];
   for (const k of ordered) if (!(await isBusy(k))) out.push(k);

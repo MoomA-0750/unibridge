@@ -20,6 +20,7 @@ import { getCurrentProject } from "../projects/manager.js";
 import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
 import { activeProjectId, runInProject } from "../projects/scope.js";
 import { parkedAt } from "./limit-parked.js";
+import { mustKeepAlive } from "./keep-alive.js";
 
 // ---------------------------------------------------------------------------
 // 常駐Unityのライフサイクル管理
@@ -839,7 +840,13 @@ function createDaemon() {
     // GUI常駐は跨いで状態を持つので、消すまでの猶予を別に持つ（7.2.1）
     const idleMs =
       daemon.mode === "gui" ? config.unityDaemon.guiIdleMs : config.unityDaemon.idleMs;
+    const projectKey = activeProjectId() ?? "";
     daemon.idleTimer = setTimeout(() => {
+      // ★Claude が返答している間は、誰も画面を開いていなくても閉じない（unity/keep-alive.ts）
+      if (mustKeepAlive(projectKey)) {
+        scheduleIdleShutdown();
+        return;
+      }
       // ★要求の最中は止めない（タイマーは要求が終わったときにしか仕掛け直さないので、9 分使わずに
       //   おいてから 2 分かかるメニューを走らせると、10 分の時点で途中のまま止めていた。2026-11-15）
       if (requestsInFlight > 0) {
