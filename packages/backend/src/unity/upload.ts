@@ -682,6 +682,8 @@ async function runExecuteOnce(
         "-uploadResultPath", resultPath,
         "-uploadTimeout", String(unityTimeoutSeconds(timeoutMs)),
         ...(options.buildOnly ? ["-buildOnly", "1"] : []),
+        // テストビルドの中身を取っておく場所（元のプロジェクトごとに1つ。並べてビルドする写しが送り先ごとに別でも使い回せる）
+        "-buildCacheDir", path.join(config.configDir, "upload-build-cache", baseProjectOf(activeProjectId() ?? "") || "default"),
         ...(extra.args ?? []),
       ],
     },

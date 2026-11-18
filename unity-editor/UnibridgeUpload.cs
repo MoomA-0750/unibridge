@@ -1058,6 +1058,21 @@ public static class UnibridgeUpload
                 return;
             }
             string bundlePath;
+            // ★テストビルド（ビルドだけ）で作った中身を、何も変わっていなければアップロードで使い回す（2026-11-19、
+            //   本人の頼み。モバイルの確かめのビルドと、アップロードのビルドで同じものを2回作っていた）。
+            //   上書き（ID が決まっている）のときだけ。中身に ID が焼き込まれるので、新規では使えない
+            string fingerprint = overwrite ? BuildFingerprint(scene, targetGo, pipelineManager.blueprintId) : null;
+            string reused = !buildOnly && fingerprint != null && !GetFlag("-noBundleReuse") ? ReusableBundle(fingerprint) : null;
+            if (reused != null)
+            {
+                bundlePath = reused;
+                result.bundleBytes = new FileInfo(bundlePath).Length;
+                // 並べてビルドしているとき、backend はこの行で次の送り先の門を開ける（ビルドしたときと同じ行を出す）
+                Debug.Log($"{Tag} step built {bundlePath} ({result.bundleBytes} bytes) reused");
+                Debug.Log($"{Tag} テストビルドの中身を使い回します（シーンと素材が変わっていないので、ビルドを飛ばします）");
+                if (!await CheckBundleSize(bundlePath, result.bundleBytes)) return;
+            }
+            else
             {
                 long t0 = sw.ElapsedMilliseconds;
                 try
@@ -1087,6 +1102,7 @@ public static class UnibridgeUpload
                 //   版が上がり、クライアントで「Security Checks Failed」になって使えなかった（2026-11-19、salt-avatar。
                 //   SDK の窓を通さないので SDK の確かめが効いていなかった）
                 if (!await CheckBundleSize(bundlePath, result.bundleBytes)) return;
+                if (fingerprint != null) KeepBundle(bundlePath, fingerprint);
             }
 
             if (buildOnly)
@@ -1822,6 +1838,78 @@ public static class UnibridgeUpload
     // ★Worlds の SDK の型（VRCSceneDescriptor・IVRCSdkWorldBuilderApi）はアバターのプロジェクトには無いので、
     //   名前で引いてリフレクションで呼ぶ（このファイルはアバターのプロジェクトでもコンパイルが通る必要がある）。
     //   VRCWorld・VRCApi・PipelineManager は共通の SDK（com.vrchat.base）にあるので直接使う。
+    // --- テストビルドの使い回し ------------------------------------------------
+    /// <summary>取っておく場所（backend が元のプロジェクトごとに渡す。無ければこのプロジェクトの Library の中）</summary>
+    private static string BuildCacheDir()
+    {
+        string given = GetArg("-buildCacheDir");
+        return !string.IsNullOrWhiteSpace(given) ? Path.GetFullPath(given) : Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Library", "UnibridgeBuildCache"));
+    }
+
+    /// <summary>
+    /// 中身を決めるものの指紋。シーンと、それが使う素材全部の中身（依存の hash）、送り先とその設定、
+    /// Blueprint ID、Unity の版、プロジェクトの設定。未保存の変更があれば null（使い回さない）
+    /// </summary>
+    private static string BuildFingerprint(UnityEngine.SceneManagement.Scene scene, GameObject target, string blueprintId)
+    {
+        try
+        {
+            if (scene.isDirty || string.IsNullOrEmpty(scene.path)) return null;
+            var sb = new System.Text.StringBuilder();
+            sb.Append(Application.unityVersion).Append('|').Append(EditorUserBuildSettings.activeBuildTarget)
+              .Append('|').Append(EditorUserBuildSettings.androidBuildSubtarget).Append('|').Append(blueprintId)
+              .Append('|').Append(scene.path).Append('|').Append(target != null ? GetPath(target.transform) : "");
+            foreach (string dep in AssetDatabase.GetDependencies(scene.path, true).OrderBy(x => x, StringComparer.Ordinal))
+                sb.Append('\n').Append(dep).Append('=').Append(AssetDatabase.GetAssetDependencyHash(dep).ToString());
+            string settings = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "ProjectSettings"));
+            foreach (string f in new[] { "ProjectSettings.asset", "QualitySettings.asset", "GraphicsSettings.asset", "TagManager.asset" })
+            {
+                string fp = Path.Combine(settings, f);
+                if (File.Exists(fp)) sb.Append('\n').Append(f).Append('=').Append(Hash128.Compute(File.ReadAllBytes(fp)).ToString());
+            }
+            return Hash128.Compute(sb.ToString()).ToString();
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} ビルドの指紋を作れませんでした（使い回さない）: {e.Message}");
+            return null;
+        }
+    }
+
+    private static string GetPath(Transform t) => t.parent == null ? t.name : GetPath(t.parent) + "/" + t.name;
+
+    /// <summary>同じ指紋で前に作った中身があれば、その道筋（無ければ null）</summary>
+    private static string ReusableBundle(string fingerprint)
+    {
+        string dir = BuildCacheDir();
+        string target = EditorUserBuildSettings.activeBuildTarget.ToString();
+        string bundle = Path.Combine(dir, target + ".vrca");
+        string stamp = Path.Combine(dir, target + ".fingerprint");
+        try
+        {
+            if (File.Exists(bundle) && File.Exists(stamp) && File.ReadAllText(stamp).Trim() == fingerprint) return bundle;
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>作った中身を、指紋と一緒に取っておく（次のアップロードで使い回す）</summary>
+    private static void KeepBundle(string bundlePath, string fingerprint)
+    {
+        try
+        {
+            string dir = BuildCacheDir();
+            Directory.CreateDirectory(dir);
+            string target = EditorUserBuildSettings.activeBuildTarget.ToString();
+            File.Copy(bundlePath, Path.Combine(dir, target + ".vrca"), true);
+            File.WriteAllText(Path.Combine(dir, target + ".fingerprint"), fingerprint);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{Tag} ビルドの中身を取っておけませんでした: {e.Message}");
+        }
+    }
+
     /// <summary>
     /// 送り先ごとの VRChat の上限（ダウンロードの大きさ・展開後の大きさ）。https://creators.vrchat.com/avatars/avatar-size-limits/
     /// </summary>
