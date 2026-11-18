@@ -8071,12 +8071,15 @@ a.boothCard {
   gap: 4px;
   height: var(--control-h);
   padding: 0 8px;
-  border: 1px solid var(--border);
+  /* 隣のボタン（メニュー・レイアウト）と同じ枠・面・字の太さ（★枠が薄く地が灰色で、押せないように見えた。2026-11-18 の点検） */
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: var(--raised);
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
   color: var(--foreground);
   font: inherit;
   font-size: var(--ui-font);
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
