@@ -55,7 +55,7 @@ const STREAM_MAX_PIXELS = 1920 * 1080;
 const CAPTURE_MAX_PIXELS = 1920 * 1080;
 
 function captureSize(clientWidth: number, clientHeight: number): { width: number; height: number } {
-  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 1;
   let w = Math.max(64, clientWidth * dpr);
   let h = Math.max(64, clientHeight * dpr);
   const s = Math.min(1, Math.sqrt(CAPTURE_MAX_PIXELS / (w * h)), 1920 / w);
@@ -66,7 +66,7 @@ function captureSize(clientWidth: number, clientHeight: number): { width: number
 }
 
 function streamSize(clientWidth: number, clientHeight: number): { width: number; height: number } {
-  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 1;
   let w = Math.max(64, clientWidth * dpr);
   let h = Math.max(64, clientHeight * dpr);
   // Unity側の上限（幅1920・高さ1080）は縦横比を保って縮める（高さだけ切ると、縦長の枠で絵が枠より細くなった）

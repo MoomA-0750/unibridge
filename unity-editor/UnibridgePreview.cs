@@ -37,8 +37,9 @@ public static partial class UnibridgeTools
         {
             string outPath = GetArg("-out");
             if (string.IsNullOrEmpty(outPath)) throw new Exception("-out が必要です");
-            int width = Mathf.Clamp(ParseIntArg("-width", 512), 32, 1024);
-            int height = Mathf.Clamp(ParseIntArg("-height", 512), 32, 1024);
+            // ★画素の細かい画面（Retina・スマホ）で広いパネルだと 1024 で荒かった（2026-11-18、本人の頼み）
+            int width = Mathf.Clamp(ParseIntArg("-width", 512), 32, 2048);
+            int height = Mathf.Clamp(ParseIntArg("-height", 512), 32, 2048);
             float yaw = ParseFloatArg("-yaw", 30f);
             float pitch = Mathf.Clamp(ParseFloatArg("-pitch", 15f), -89f, 89f);
 

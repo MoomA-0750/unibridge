@@ -465,6 +465,7 @@ export const en: Record<keyof typeof ja, string> = {
   "image_zoom.new_tab": "Open in new tab",
   "image_zoom.fit": "Click to fit the screen",
   "image_zoom.actual": "Click for actual size",
+  "assistant.drop_hint": "Drop to attach the image",
   "assistant.new": "New conversation",
   "assistant.thinking": "Claude is working…",
   "assistant.cancelled": "Stopped.",

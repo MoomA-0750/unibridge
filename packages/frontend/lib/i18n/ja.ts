@@ -475,6 +475,7 @@ export const ja = {
   "image_zoom.new_tab": "別のタブで開く",
   "image_zoom.fit": "押すと画面に収める",
   "image_zoom.actual": "押すと元の大きさ",
+  "assistant.drop_hint": "放すと画像を添付します",
   "assistant.new": "新しい会話",
   "assistant.thinking": "Claude が作業しています…",
   "assistant.cancelled": "止めました。",

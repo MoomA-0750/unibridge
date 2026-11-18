@@ -10,7 +10,8 @@ import { LockButton } from "./UnityInspectorPanel";
 import styles from "../ui.module.css";
 
 /** 頼む絵の長い辺の上限（Unity 側と同じ） */
-const MAX_SIDE = 1024;
+// 長い辺の上限（画面の画素密度込み）。★1024 では Retina の広いパネルで荒かった（2026-11-18）
+const MAX_SIDE = 2048;
 /** 大きさは 32px 刻みで頼む（パネルを少し動かすたびに描き直させない） */
 const SIZE_STEP = 32;
 /** 初めの角度。アバターは +Z を向いているので、正面から少し斜めに見る */

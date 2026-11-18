@@ -124,7 +124,8 @@ function sameView(a: CardView, b: CardView): boolean {
 
 /** 見せる大きさ（CSS の px）を、画面の密度に合わせた撮る大きさにする（64 刻み・上限つき） */
 function shotPixels(cssSize: number, cap: number): number {
-  const dpr = typeof window === "undefined" ? 1 : Math.min(2, window.devicePixelRatio || 1);
+  // ★画素密度 3 の画面（スマホ）でも細かく撮る（2026-11-18。前は 2 まで）
+  const dpr = typeof window === "undefined" ? 1 : Math.min(3, window.devicePixelRatio || 1);
   return Math.max(128, Math.min(cap, Math.ceil((cssSize * dpr) / 64) * 64));
 }
 
@@ -201,7 +202,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
       // 新しい表情（まだ無い .anim）は撮れないので、当てない顔を撮る
       const gen = ++live.current.gen;
       const first = s.target === "clip" && s.clip ? s.clip : "(none)";
-      const px = shotPixels(imageSizeRef.current, 768);
+      const px = shotPixels(imageSizeRef.current, 1280);
       const res = await previewClips({ clips: [first], width: px, height: px, ...focusOf(s), ...viewArgs(viewRef.current) });
       const it = res.items[0];
       if (it?.ok && it.image) {
@@ -237,7 +238,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     const gen = ++l.gen;
     const overrides = Object.entries(draftsRef.current).map(([i, value]) => ({ ...spec.values[Number(i)], value }));
     // 動かしている間は速さを優先して小さめに撮る（見せる大きさの 3/4、512 まで）
-    const px = shotPixels(imageSizeRef.current * 0.75, 512);
+    const px = shotPixels(imageSizeRef.current * 0.75, 768);
     previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides, ...focusOf(spec), ...viewArgs(viewRef.current) })
       .then((res) => {
         const it = res.items[0];

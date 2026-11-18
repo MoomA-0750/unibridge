@@ -611,6 +611,59 @@ export function AssistantPanel() {
     }
   };
 
+  // ★絵をパネルに引いてきて放すと添付にする（2026-11-18、本人の頼み）。机の上のファイルのほか、
+  //   会話の中の写真（unibridge が控えた絵）を引いてきてもよい（同じ場所の絵なので読み直して添付する）
+  const [dragOver, setDragOver] = useState(false);
+  const dragDepth = useRef(0);
+  const carriesImage = (dt: DataTransfer) =>
+    [...dt.items].some((i) => i.kind === "file" && i.type.startsWith("image/")) || dt.types.includes("text/uri-list");
+  const dropped = async (dt: DataTransfer) => {
+    const files = [...dt.files].filter((f) => f.type.startsWith("image/"));
+    if (files.length) return attach(files);
+    // 会話の中の写真: 同じ場所（/api/assistant/images/…）の絵だけを読み直す（外の URL は読みに行かない）
+    const uri = (dt.getData("text/uri-list") || "").split(/\r?\n/).find((l) => l && !l.startsWith("#")) ?? "";
+    let url: URL | null = null;
+    try {
+      url = new URL(uri, window.location.href);
+    } catch {
+      url = null;
+    }
+    if (!url || url.origin !== window.location.origin || !url.pathname.startsWith("/api/assistant/images/")) return;
+    try {
+      const res = await fetch(url.pathname, { cache: "force-cache" });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const blob = await res.blob();
+      const ext = blob.type.split("/")[1] || "jpg";
+      await attach([new File([blob], `image.${ext}`, { type: blob.type || "image/jpeg" })]);
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const dropHandlers = {
+    onDragEnter: (e: React.DragEvent) => {
+      if (!carriesImage(e.dataTransfer)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setDragOver(true);
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (!carriesImage(e.dataTransfer)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    },
+    onDragLeave: () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragOver(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      dragDepth.current = 0;
+      setDragOver(false);
+      if (!carriesImage(e.dataTransfer)) return;
+      e.preventDefault();
+      void dropped(e.dataTransfer);
+    },
+  };
+
   const cancel = async () => {
     try {
       await cancelAssistant(currentId ?? undefined);
@@ -651,7 +704,12 @@ export function AssistantPanel() {
   };
 
   return (
-    <div className={styles.assistantPanel}>
+    <div className={styles.assistantPanel} {...dropHandlers}>
+      {dragOver && (
+        <div className={styles.assistantDropHint} aria-hidden="true">
+          {t("assistant.drop_hint")}
+        </div>
+      )}
       <div className={styles.assistantSessions}>
         <button
           type="button"

@@ -43,7 +43,7 @@ function fitAspect(cw: number, ch: number, aspect: AspectId): { w: number; h: nu
 }
 
 function sizeOf(el: HTMLElement, aspect: AspectId): { width: number; height: number } {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const fit = fitAspect(el.clientWidth, el.clientHeight, aspect);
   let w = Math.max(64, fit.w * dpr);
   let h = Math.max(64, fit.h * dpr);

@@ -3378,6 +3378,7 @@
    Claude パネル（開いている Unity プロジェクトについて聞く・頼む）
 --------------------------------------------------------------------------- */
 .assistantPanel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3385,6 +3386,22 @@
   min-height: 0;
   padding: 12px;
   box-sizing: border-box;
+}
+
+/* 絵を引いてきている間、パネルの上に重ねる案内（放すと添付） */
+.assistantDropHint {
+  position: absolute;
+  inset: 6px;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  color: var(--foreground);
+  font-size: var(--ui-font-title);
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .assistantLogWrap {
