@@ -16,6 +16,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
+import { promisify } from "node:util";
 import path from "node:path";
 
 export type PerfCategory = "fs" | "proc" | "unity" | "redis" | "http";
@@ -181,6 +182,12 @@ function install(): void {
       });
       return child;
     };
+    // ★promisify(execFile) は元の関数に付いた印（util.promisify.custom）で { stdout, stderr } を返す。包んだ関数に
+    //   印が無く、promisify が stdout の文字列だけを返すようになり、`const { stdout } = await …` が全部 undefined に
+    //   なっていた（2026-11-15〜11-18。git のパネルがどのプロジェクトでも「Gitリポジトリではない」と出た）。
+    //   印を引き継ぐ（印の側は元の関数を呼ぶので、子プロセスの時間はそこでは数えない）
+    const custom = (orig as unknown as Record<symbol, unknown>)[promisify.custom];
+    if (custom) (cp[n] as unknown as Record<symbol, unknown>)[promisify.custom] = custom;
   }
   syncBuiltinESMExports();
 

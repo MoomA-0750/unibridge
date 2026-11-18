@@ -1611,3 +1611,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 添付: パネル全体で受ける（入力欄だけだと狙いにくい）。会話の中の写真を引いてきたときは text/uri-list に同じ場所の /api/assistant/images/… が来るので、それだけ読み直して添付する。外のページの絵は読みに行かない（返答から外へ通信が飛ばない、と同じ考え）。
 - 画素密度: unibridge が描くプレビュー（Preview の「大きい絵」・シーンの物）は長い辺 1024 → 2048。Scene・Game・値のカードは画素密度を 2 まで → 3 まで（スマホは 3）。Scene・Game は画素数の上限（1920×1080）が別にあるので重さは変わらない。
 - 残したこと: Unity の窓の絵（本家のプレビュー・Inspector など）は、画面なしの Unity の倍率（1 倍）で撮っているので細かくならない。Unity には倍率を書き換える口（GUIUtility の pixelsPerPoint の setter）があるが、画面の無い窓で2倍に描けるかは Unity で試さないと分からない。
+
+## 2026-11-18 git のパネルがどのプロジェクトでも「Gitリポジトリではない」と出ていた
+
+- 本人の報告: salt-avatar は git のリポジトリなのに、パネルが「Not a git repository」と出し、「Gitリポジトリを作る」を押すと 409（already under git）。
+- 原因: 11-15 に入れた処理の回数と時間の計測（perf/trace.ts）が child_process の execFile・exec を包んで差し替えた。包んだ関数には util.promisify.custom の印が無く、`promisify(execFile)` が { stdout, stderr } ではなく stdout の文字列だけを返すようになった。`const { stdout } = await execFileAsync(…)` が undefined になり、git の結果を読む所が全部例外になっていた（isGitRepo はそれを「リポジトリでない」と読んでいた）。同じ書き方の vrc-get・git のアカウント・設定などの外の命令も、11-15 からずっと同じ形で壊れていたはず。
+- 直し方: 包むときに元の関数の promisify.custom を引き継ぐ。isGitRepo は「リポジトリでない」以外の失敗をログに残す（握りつぶしていて原因が見えなかった）。
