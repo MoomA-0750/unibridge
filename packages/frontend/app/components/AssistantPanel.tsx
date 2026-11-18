@@ -899,7 +899,7 @@ export function AssistantPanel() {
               // 返答中も送れる（区切りで今の返答に取り込まれる）
               <button
                 type="button"
-                className={styles.composerIconButton}
+                className={`${styles.composerIconButton} ${styles.composerSend}`}
                 disabled={(!draft.trim() && attachments.length === 0) || sending || attaching || !!otherRunning}
                 onClick={() => void send()}
                 aria-label={t("assistant.send")}

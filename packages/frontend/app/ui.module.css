@@ -4408,6 +4408,17 @@
   background: var(--hover);
 }
 
+/* 送れるときの送るボタンは目立たせる（灰色のままだと押せるように見えなかった。2026-11-18 の点検） */
+.composerSend:not(:disabled) {
+  color: #fff;
+  background: var(--accent);
+}
+
+.composerSend:not(:disabled):hover {
+  color: #fff;
+  background: color-mix(in srgb, var(--accent) 85%, #000);
+}
+
 .composerIconButton:disabled {
   opacity: 0.4;
   cursor: default;
