@@ -1649,3 +1649,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 今まで: モバイルの事前の確かめ（ビルドだけ）で作り、アップロードでもう一度作っていた（モバイル1つ約3分）。送る段で使うのはバンドルのファイルだけなので、同じ中身なら作り直さなくてよい。
 - 決めたこと: 上書きのときだけ、作った中身を指紋と一緒に取っておき、同じ指紋なら作らずに送る。指紋は Unity が自分で作る（シーンの依存の hash など。写しが送り先ごとに別でも中身が同じなら同じ指紋）。置き場は backend が元のプロジェクトごとに渡す。新規は ID が中身に入るので使えない（ID は送る直前に採番する。早く採番すると同意の前に VRChat にレコードができる）。
 - 心配なこと: 指紋に入っていない設定で中身が変わる場合（入れ忘れ）は古い中身が上がる。気づいたら -noBundleReuse で止められる。
+
+## 2026-11-19 Claude が値を書いたあと、開いていた Inspector で触ると古い値に戻った
+
+- 本人の会話（salt-avatar）: Claude が Remove Avatar Dynamics をオフ（PhysBone を残す）にして保存したあと、本人が unibridge の Inspector（Unity の表示、窓 -5432）で Pipeline Manager に Blueprint ID を貼って保存すると、Remove Avatar Dynamics がオンに戻っていた。Claude は「unibridge とは別の Unity の窓」と読んだが、操作履歴では 16:53〜16:55 の窓 -5432 への入力（unibridge の Inspector）だった。
+- 見立て: 前から開いていた Inspector の編集画面（VRCQuestTools の Avatar Converter Settings の独自の編集画面）が、Claude が書く前の値を持ったまま残り、本人の入力で描き直したときに古い値を書き戻した（編集画面が自分の SerializedObject を読み直さない）。tofu で同じことを起こして確かめてはいない（本人のシーンを使うことになる）。
+- 直し方: 常駐が依頼を終えたとき、シーンを書き換えた依頼（Undo の記録が増えた）なら、開いている Inspector を全部作り直す（InspectorWindow.RefreshInspectors）。本人の Inspector への入力そのものは除く（入力中のフォーカスを落とさない）。

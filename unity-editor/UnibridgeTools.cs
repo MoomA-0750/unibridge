@@ -6856,6 +6856,28 @@ Shader ""Hidden/UnibridgeSelection"" {
     private static bool IsProjectScene(UnityEngine.SceneManagement.Scene scene) =>
         !string.IsNullOrEmpty(scene.path) && scene.path.StartsWith("Assets/");
 
+    private static System.Reflection.MethodInfo refreshInspectors;
+
+    /// <summary>開いている Inspector の編集画面を作り直す（InspectorWindow.RefreshInspectors。公開されていないので名前で引く）</summary>
+    private static void RefreshAllInspectors()
+    {
+        try
+        {
+            if (refreshInspectors == null)
+            {
+                Type inspector = typeof(EditorWindow).Assembly.GetType("UnityEditor.InspectorWindow");
+                refreshInspectors = inspector?.GetMethod("RefreshInspectors",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            }
+            if (refreshInspectors != null) refreshInspectors.Invoke(null, null);
+            else ActiveEditorTracker.sharedTracker.ForceRebuild();
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeDaemon] Inspector を作り直せませんでした: {e.Message}");
+        }
+    }
+
     private static void LogSceneDirtied(UnityEngine.SceneManagement.Scene scene)
     {
         if (!IsProjectScene(scene)) return;
@@ -7701,7 +7723,13 @@ Shader ""Hidden/UnibridgeSelection"" {
                     // ★選択を変えただけの記録（メニュー一覧・窓の対象の切り替え）でも作り直していた（2026-11-15）
                     var undoAfter = UndoRecords().undo;
                     if (undoAfter.Count < countBefore || undoAfter.Skip(countBefore).Any(n => !IsSelectionRecord(n)))
+                    {
                         ScheduleNdmfPreviewReset();
+                        // ★開いている Inspector の編集画面を作り直す（今の値を読み直させる）。Claude が値を書いたあと、前から開いて
+                        //   いた Inspector の編集画面が古い値を持ったままで、本人がそこで別の欄を触って保存すると古い値に戻った
+                        //   （2026-11-19、salt-avatar。Remove Avatar Dynamics がオンに戻り、PhysBone が全部外れる設定になった）
+                        if (request.method.IndexOf("EditorWindow", StringComparison.Ordinal) < 0) RefreshAllInspectors();
+                    }
                 }
             }
         }
