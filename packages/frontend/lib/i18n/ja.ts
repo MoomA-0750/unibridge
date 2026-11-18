@@ -648,6 +648,13 @@ export const ja = {
   // -------------------------------------------------------------------------
   // 設定パネル
   // -------------------------------------------------------------------------
+  "settings.nav": "設定の項目",
+  "settings.group.appearance": "見た目と言語",
+  "settings.group.view": "Scene と操作",
+  "settings.group.accounts": "アカウント",
+  "settings.group.packages": "パッケージ",
+  "settings.group.browser": "ブラウザ",
+  "settings.group.unity": "Unity と保存",
   "settings.vpm.heading": "VPMリポジトリ",
   "settings.vpm.note":
     "パッケージの配布元。ここに登録されていないリポジトリのパッケージは、最新版と比べられないため「更新を確認できない」と出ます。ALCOM／VCCに登録済みのリポジトリはそのまま出ます（設定ファイルを共有しています）。",

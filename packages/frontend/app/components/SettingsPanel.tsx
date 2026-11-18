@@ -68,8 +68,31 @@ function sourceLabel(
   return source === "builtin" ? t("settings.vpm.source.builtin") : "vrc-get";
 }
 
+/** 設定の大項目（広いときに左に並べる。iOS の設定と同じ） */
+const SETTINGS_GROUPS = ["appearance", "view", "accounts", "packages", "browser", "unity"] as const;
+type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
+const GROUP_KEY = "unibridge.settings.group";
+
 export function SettingsPanel() {
   const { t, choice: locale, setChoice: setLocale } = useLocale();
+  /** 広いときに右に出す大項目（端末ごとに覚える） */
+  const [group, setGroupState] = useState<SettingsGroup>(() => {
+    try {
+      const v = window.localStorage.getItem(GROUP_KEY);
+      if (SETTINGS_GROUPS.includes(v as SettingsGroup)) return v as SettingsGroup;
+    } catch {
+      // 覚えていなくてもよい
+    }
+    return "appearance";
+  });
+  const setGroup = (g: SettingsGroup) => {
+    setGroupState(g);
+    try {
+      window.localStorage.setItem(GROUP_KEY, g);
+    } catch {
+      // 覚えられなくても、この画面の間は効く
+    }
+  };
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [registries, setRegistries] = useState<VpmRegistriesResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -196,21 +219,37 @@ export function SettingsPanel() {
   };
 
   return (
-    // ★広いときは2列（パネルの幅で決める。2026-11-18、本人の頼み）。節は高さがまちまちなので、
-    //   段組み（columns）で上から詰める。外の箱が幅を測る（自分の幅は自分では測れない）
+    // ★広いときは iOS の設定と同じく、左に大項目・右にその項目の設定（パネルの幅で決める。2026-11-19、本人の頼み。
+    //   11-18 は段組みの2列にしたが、本人の思っていたのはこちら）。狭いときは全部を縦に並べる。外の箱が幅を測る
     <div className={styles.settingsContainer}>
-      <div className={styles.settingsBody}>
+      <div className={styles.settingsSplit}>
+      <nav className={styles.settingsNav} aria-label={t("settings.nav")}>
+        {SETTINGS_GROUPS.map((g) => (
+          <button
+            key={g}
+            type="button"
+            className={styles.settingsNavItem}
+            aria-current={group === g ? "page" : undefined}
+            onClick={() => setGroup(g)}
+          >
+            {t(`settings.group.${g}`)}
+          </button>
+        ))}
+      </nav>
+      <div className={styles.settingsBody} data-active={group}>
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
       {/* Git のアカウント（GitHub・Gitea）。プロジェクトの一覧の「リポジトリから取り込む」と pull・push が使う */}
-      <GitAccountsSettings />
+      <div data-group="accounts">
+        <GitAccountsSettings />
+      </div>
 
       {/* ------------------------------------------------------------------
           VPMリポジトリ。
           ここが**この画面を作った理由**。登録されていないリポジトリの
           パッケージは「更新できるか分からない」ままになる
       ------------------------------------------------------------------ */}
-      <section className={styles.settingsSection}>
+      <section className={styles.settingsSection} data-group="packages">
         <h2 className={styles.settingsHeading}>{t("settings.vpm.heading")}</h2>
         <p className={styles.settingsNote}>{t("settings.vpm.note")}</p>
 
@@ -288,7 +327,7 @@ export function SettingsPanel() {
       {/* ------------------------------------------------------------------
           テーマ。保存先は端末ごと（localStorage）
       ------------------------------------------------------------------ */}
-      <section className={styles.settingsSection}>
+      <section className={styles.settingsSection} data-group="appearance">
         <h2 className={styles.settingsHeading}>{t("settings.theme.heading")}</h2>
         <div className={styles.settingsChoices}>
           {THEME_CHOICES.map((c) => (
@@ -333,7 +372,7 @@ export function SettingsPanel() {
           言語。**保存先はcookie**（テーマと違い、サーバーが読めないと
           最初の1描画が日本語になる。`lib/i18n/locale.ts` の頭）
       ------------------------------------------------------------------ */}
-      <section className={styles.settingsSection}>
+      <section className={styles.settingsSection} data-group="appearance">
         <h2 className={styles.settingsHeading}>{t("settings.language.heading")}</h2>
         <div className={styles.settingsChoices}>
           {LOCALE_CHOICES.map((c) => (
@@ -354,7 +393,7 @@ export function SettingsPanel() {
       {/* ------------------------------------------------------------------
           Scene の映し方（ストリーム / 1枚ずつ）。端末ごと
       ------------------------------------------------------------------ */}
-      <section className={styles.settingsSection}>
+      <section className={styles.settingsSection} data-group="view">
         <h2 className={styles.settingsHeading}>{t("settings.preview_mode.heading")}</h2>
         <div className={styles.settingsChoices}>
           {(["stream", "snapshot"] as const).map((m) => (
@@ -376,7 +415,7 @@ export function SettingsPanel() {
           プレビューの視点操作。テーマと同じく端末ごと（localStorage）。
           **スマホでは修飾キーもWASDも押せない**ので、片方に揃えられない
       ------------------------------------------------------------------ */}
-      <section className={styles.settingsSection}>
+      <section className={styles.settingsSection} data-group="view">
         <h2 className={styles.settingsHeading}>{t("settings.controls.heading")}</h2>
         <div className={styles.settingsChoices}>
           {CONTROL_SCHEMES.map((c) => (
@@ -401,7 +440,9 @@ export function SettingsPanel() {
           画面の中のブラウザ。落としたあとの扱いは backend が行うので、端末ごと
           ではなくサーバーに1つ（`/api/browser/settings`）
       ------------------------------------------------------------------ */}
-      <BrowserSettingsSection />
+      <div data-group="browser">
+        <BrowserSettingsSection />
+      </div>
 
       {/* ------------------------------------------------------------------
           キーボードショートカットの一覧（p.11）。
@@ -411,7 +452,7 @@ export function SettingsPanel() {
           設定できるものではないが、設定パネルは「この画面のことを
           知りたい時に開く場所」として既にそうなっている
       ------------------------------------------------------------------ */}
-      <section className={styles.settingsSection}>
+      <section className={styles.settingsSection} data-group="view">
         <h2 className={styles.settingsHeading}>
           {t("settings.shortcuts.heading")}
         </h2>
@@ -437,21 +478,21 @@ export function SettingsPanel() {
       ------------------------------------------------------------------ */}
       {settings && (
         <>
-          <section className={styles.settingsSection}>
+          <section className={styles.settingsSection} data-group="unity">
             <h2 className={styles.settingsHeading}>
               {t("settings.projects.heading")}
             </h2>
             <ReadOnlyItems items={settings.projects} />
           </section>
 
-          <section className={styles.settingsSection}>
+          <section className={styles.settingsSection} data-group="unity">
             <h2 className={styles.settingsHeading}>
               {t("settings.storage.heading")}
             </h2>
             <ReadOnlyItems items={settings.storage} />
           </section>
 
-          <section className={styles.settingsSection}>
+          <section className={styles.settingsSection} data-group="unity">
             <h2 className={styles.settingsHeading}>
               {t("settings.daemon.heading")}
             </h2>
@@ -466,7 +507,7 @@ export function SettingsPanel() {
             </p>
           </section>
 
-          <section className={styles.settingsSection}>
+          <section className={styles.settingsSection} data-group="packages">
             <h2 className={styles.settingsHeading}>
               {t("settings.tools.heading")}
             </h2>
@@ -504,6 +545,7 @@ export function SettingsPanel() {
       )}
 
       {!settings && !error && <p className={styles.muted}>{t("common.loading")}</p>}
+      </div>
       </div>
     </div>
   );

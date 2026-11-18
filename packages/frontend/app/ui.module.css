@@ -2379,23 +2379,86 @@
   gap: 10px;
 }
 
-@container (min-width: 760px) {
-  .settingsBody {
-    display: block;
-    columns: 2;
-    column-gap: 12px;
+/* 狭いときは大項目の一覧を出さず、全部を縦に並べる */
+.settingsSplit {
+  display: block;
+}
+
+.settingsNav {
+  display: none;
+}
+
+/* 広いときは iOS の設定と同じく、左に大項目・右に選んだ項目の設定だけ */
+@container (min-width: 720px) {
+  .settingsSplit {
+    display: grid;
+    grid-template-columns: minmax(160px, 220px) 1fr;
+    gap: 16px;
+    align-items: start;
   }
 
-  /* 節は途中で列をまたがない。間は節の下の余白で取る（段組みでは gap が効かない） */
-  .settingsBody > * {
-    break-inside: avoid;
-    margin-bottom: 10px;
+  .settingsNav {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--raised);
   }
 
-  /* 読み込めなかった知らせなどは両方の列にまたがる */
-  .settingsBody > :not(section) {
-    column-span: all;
+  .settingsBody[data-active="appearance"] > [data-group]:not([data-group="appearance"]) {
+    display: none;
   }
+
+  .settingsBody[data-active="view"] > [data-group]:not([data-group="view"]) {
+    display: none;
+  }
+
+  .settingsBody[data-active="accounts"] > [data-group]:not([data-group="accounts"]) {
+    display: none;
+  }
+
+  .settingsBody[data-active="packages"] > [data-group]:not([data-group="packages"]) {
+    display: none;
+  }
+
+  .settingsBody[data-active="browser"] > [data-group]:not([data-group="browser"]) {
+    display: none;
+  }
+
+  .settingsBody[data-active="unity"] > [data-group]:not([data-group="unity"]) {
+    display: none;
+  }
+}
+
+.settingsNavItem {
+  min-height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--ui-font);
+  color: var(--foreground);
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.settingsNavItem:hover {
+  background: var(--hover);
+}
+
+.settingsNavItem[aria-current="page"] {
+  color: var(--accent-fg, #fff);
+  background: var(--accent);
+}
+
+.settingsNavItem:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
 }
 
 .settingsSection {

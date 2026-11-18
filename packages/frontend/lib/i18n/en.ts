@@ -629,6 +629,13 @@ export const en: Record<keyof typeof ja, string> = {
   "error.layout_not_found": "That layout is gone",
 
   // 設定パネル
+  "settings.nav": "Settings sections",
+  "settings.group.appearance": "Appearance & language",
+  "settings.group.view": "Scene & controls",
+  "settings.group.accounts": "Accounts",
+  "settings.group.packages": "Packages",
+  "settings.group.browser": "Browser",
+  "settings.group.unity": "Unity & storage",
   "settings.vpm.heading": "VPM repositories",
   "settings.vpm.note":
     "Where packages come from. Packages from a repository that is not listed here cannot be compared against the latest version, so they show up as \u201ccannot check for updates\u201d. Repositories already registered in ALCOM/VCC appear here as-is (the settings file is shared).",
