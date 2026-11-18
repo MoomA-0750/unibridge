@@ -795,7 +795,7 @@ type RenderedFrame = {
   unityMs: number;
   jobMs: number;
   /** 画素の形（動画のときだけ意味がある） */
-  format: "rgb24" | "rgba";
+  format: "rgb24" | "rgba" | "nv12";
   /** つなぎっぱなしの線で描いたか */
   pushed: boolean;
   /** 線のとき、Unity が描き始めてから GPU から読めるまで */
@@ -835,6 +835,9 @@ async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
     const stream = frameStreamFor(s);
     if (stream) {
       const args = ["-width", String(s.width), "-height", String(s.height)];
+      // ★Unity の GPU で上下を返した NV12 にして読む（読む量が RGBA の 3/8、ffmpeg の vflip と色の変換が要らない。
+      //   1920×1080 で読み出し 33ms・符号化 12ms かかっていた。2026-11-19 の実測。docs/decisions.md）
+      if (!s.game) args.push("-nv12", "1");
       if (s.game) args.push("-gameView", "1");
       else if (s.pose) for (const k of POSE_KEYS) args.push(`-${k}`, String(s.pose[k]));
       if (!s.game && s.pose?.ortho) args.push("-ortho", "1");
@@ -1091,7 +1094,8 @@ previewRouter.get("/stream", async (c) => {
   const encode = async (frame: RenderedFrame) => {
     const info = session.encoderInfo;
     if (!info) return null;
-    const expected = session.width * session.height * (frame.format === "rgba" ? 4 : 3);
+    const expected =
+      frame.format === "nv12" ? (session.width * session.height * 3) / 2 : session.width * session.height * (frame.format === "rgba" ? 4 : 3);
     if (frame.buf.length !== expected) return "skip" as const;
     // 閉じた配信のためにエンコーダを作らない（閉じる片付けはもう済んでいて、作ると ffmpeg が残る）
     if (signal.aborted) return null;

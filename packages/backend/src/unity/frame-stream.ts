@@ -16,7 +16,7 @@ export type StreamedFrame = {
   buf: Buffer;
   width: number;
   height: number;
-  format: "rgba" | "rgb24";
+  format: "rgba" | "rgb24" | "nv12";
   /** Unity のメインスレッドで描くのに掛かった時間 */
   renderMs: number;
   /** 頼んでから画素が読めるまで（GPU の遅れを含む） */
@@ -148,7 +148,7 @@ export class UnityFrameStream {
         buf: body,
         width: Number(header.width),
         height: Number(header.height),
-        format: header.format === "rgb24" ? "rgb24" : "rgba",
+        format: header.format === "rgb24" ? "rgb24" : header.format === "nv12" ? "nv12" : "rgba",
         renderMs: Number(header.renderMs) || 0,
         readbackMs: Number(header.readbackMs) || 0,
         queueMs: Number(header.queueMs) || 0,

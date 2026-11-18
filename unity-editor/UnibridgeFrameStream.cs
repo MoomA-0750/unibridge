@@ -49,6 +49,8 @@ public static partial class UnibridgeTools
         public int width;
         public int height;
         public AsyncGPUReadbackRequest request;
+        /// <summary>"rgba" か "nv12"</summary>
+        public string format = "rgba";
         public double renderMs;
         public double queueMs;
         public long startedTicks;
@@ -175,7 +177,7 @@ public static partial class UnibridgeTools
             }
             byte[] pixels = p.request.GetData<byte>().ToArray();
             double readbackMs = (DateTime.UtcNow.Ticks - p.startedTicks) / (double)TimeSpan.TicksPerMillisecond;
-            SendFrame(p.conn, p.id, p.width, p.height, "rgba", pixels, p.renderMs, readbackMs, p.queueMs);
+            SendFrame(p.conn, p.id, p.width, p.height, p.format, pixels, p.renderMs, readbackMs, p.queueMs);
         }
         return any;
     }
@@ -245,8 +247,23 @@ public static partial class UnibridgeTools
                 SendFrame(conn, want.id, width, height, "rgb24", tex.GetRawTextureData(), sw.Elapsed.TotalMilliseconds, 0);
                 return;
             }
+            // ★NV12 で頼まれたら、GPU で上下を返した NV12（YUV420）にしてから読む（読む量が RGBA の 3/8、
+            //   backend の ffmpeg が上下を返す・色を直す手間も無くなる。2026-11-19）。作れなければ RGBA のまま
+            string format = "rgba";
+            RenderTexture source = rt;
+            if (GetArg("-nv12") == "1" && width % 2 == 0 && height % 2 == 0)
+            {
+                RenderTexture nv12 = ConvertToNv12(rt, width, height);
+                if (nv12 != null)
+                {
+                    source = nv12;
+                    format = "nv12";
+                }
+            }
             // 頼んだ時点の中身を読む（この後で描き先を使い回しても、前の1枚は壊れない）
-            AsyncGPUReadbackRequest request = AsyncGPUReadback.Request(rt, 0, TextureFormat.RGBA32);
+            AsyncGPUReadbackRequest request = format == "nv12"
+                ? AsyncGPUReadback.Request(source, 0, TextureFormat.R8)
+                : AsyncGPUReadback.Request(source, 0, TextureFormat.RGBA32);
             // ★読み終わるのを次の tick まで持ち越すと、読めるまでが 12〜40ms に揺れた（tick の間隔と、
             //   Unity が読み出しを片付ける時機次第）。描くのは小さい1枚で GPU は数 ms で終わるので、
             //   ここで待ち切る（2026-11-13、cramgent からの実測で揺れの元がここだった）
@@ -257,6 +274,7 @@ public static partial class UnibridgeTools
                 id = want.id,
                 width = width,
                 height = height,
+                format = format,
                 request = request,
                 renderMs = sw.Elapsed.TotalMilliseconds,
                 queueMs = queueMs,
@@ -270,6 +288,94 @@ public static partial class UnibridgeTools
         finally
         {
             requestArgs = saved;
+        }
+    }
+
+    // --- NV12 にする（GPU で） ------------------------------------------------
+    // 出す絵: 幅 W・高さ H×1.5 の 1 チャンネル。上から H 行が明るさ（Y）、残り H/2 行が U・V を交互に並べたもの。
+    // 行は絵の上から並べる（ffmpeg の vflip を要らなくする）。色の式は ffmpeg の既定（BT.601・limited）に合わせる
+    // （今までの「RGBA を ffmpeg が yuv420p に直す」と同じ色になるように）
+    private const string Nv12ShaderSource = @"
+Shader ""Hidden/UnibridgeNV12"" {
+  Properties { _MainTex ("""", 2D) = ""white"" {} }
+  SubShader {
+    ZTest Always Cull Off ZWrite Off
+    Pass {
+      CGPROGRAM
+      #pragma vertex vert_img
+      #pragma fragment frag
+      #include ""UnityCG.cginc""
+      sampler2D _MainTex;
+      float4 _Nv12Size; // x=W y=H z=ガンマに戻す(1/0)
+      float3 rgbAt(float2 uv) {
+        float3 c = tex2D(_MainTex, uv).rgb;
+        if (_Nv12Size.z > 0.5) c = LinearToGammaSpace(c);
+        return saturate(c);
+      }
+      float4 frag (v2f_img i) : SV_Target {
+        float W = _Nv12Size.x; float H = _Nv12Size.y;
+        float r = floor(i.uv.y * H * 1.5);
+        float x = floor(i.uv.x * W);
+        if (r < H) {
+          float3 c = rgbAt(float2((x + 0.5) / W, 1.0 - (r + 0.5) / H));
+          return (16.0 + 65.481 * c.r + 128.553 * c.g + 24.966 * c.b) / 255.0;
+        }
+        float cr = r - H;
+        float cx = floor(x * 0.5);
+        // 2×2 の真ん中を拾う（双線形で 4 画素の平均になる）
+        float3 c = rgbAt(float2((2.0 * cx + 1.0) / W, 1.0 - (2.0 * cr + 1.0) / H));
+        float u = 128.0 - 37.797 * c.r - 74.203 * c.g + 112.0 * c.b;
+        float v = 128.0 + 112.0 * c.r - 93.786 * c.g - 18.214 * c.b;
+        return (fmod(x, 2.0) < 0.5 ? u : v) / 255.0;
+      }
+      ENDCG
+    }
+  }
+}";
+    private static Material nv12Material;
+    private static bool nv12Failed;
+    private static RenderTexture nv12Target;
+
+    /// <summary>描いた絵を NV12 の 1 チャンネルの絵にする。作れなければ null（RGBA のまま読む）</summary>
+    private static RenderTexture ConvertToNv12(RenderTexture src, int width, int height)
+    {
+        if (nv12Failed) return null;
+        try
+        {
+            if (nv12Material == null)
+            {
+                Shader shader = ShaderUtil.CreateShaderAsset(Nv12ShaderSource, false);
+                if (shader == null || !shader.isSupported || ShaderUtil.ShaderHasError(shader))
+                {
+                    nv12Failed = true;
+                    Debug.LogWarning("[UnibridgeTools] NV12 のシェーダーを作れなかったので、RGBA のまま送ります");
+                    return null;
+                }
+                shader.hideFlags = HideFlags.HideAndDontSave;
+                nv12Material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            }
+            int h = height * 3 / 2;
+            if (nv12Target == null || nv12Target.width != width || nv12Target.height != h)
+            {
+                if (nv12Target != null) { nv12Target.Release(); UnityEngine.Object.DestroyImmediate(nv12Target); }
+                nv12Target = new RenderTexture(width, h, 0, RenderTextureFormat.R8, RenderTextureReadWrite.Linear)
+                {
+                    hideFlags = HideFlags.HideAndDontSave,
+                    filterMode = FilterMode.Point,
+                };
+                nv12Target.Create();
+            }
+            bool toGamma = QualitySettings.activeColorSpace == ColorSpace.Linear && src.sRGB;
+            nv12Material.SetVector("_Nv12Size", new Vector4(width, height, toGamma ? 1f : 0f, 0f));
+            src.filterMode = FilterMode.Bilinear;
+            Graphics.Blit(src, nv12Target, nv12Material);
+            return nv12Target;
+        }
+        catch (Exception e)
+        {
+            nv12Failed = true;
+            Debug.LogWarning($"[UnibridgeTools] NV12 にできなかったので、RGBA のまま送ります: {e.Message}");
+            return null;
         }
     }
 

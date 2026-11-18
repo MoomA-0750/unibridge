@@ -183,7 +183,7 @@ export class H264Encoder {
   readonly height: number;
   readonly bitrate: number;
   /** 入ってくる画素の形（Unity の ReadPixels は rgb24、AsyncGPUReadback は rgba） */
-  readonly pixFmt: "rgb24" | "rgba";
+  readonly pixFmt: "rgb24" | "rgba" | "nv12";
   readonly fps: number;
   private proc: ChildProcessWithoutNullStreams;
   private pendingConfig: Buffer | null = null;
@@ -196,7 +196,7 @@ export class H264Encoder {
     width: number,
     height: number,
     bitrate: number,
-    pixFmt: "rgb24" | "rgba" = "rgb24",
+    pixFmt: "rgb24" | "rgba" | "nv12" = "rgb24",
     fps = 30
   ) {
     this.width = width;
@@ -210,9 +210,9 @@ export class H264Encoder {
         "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", pixFmt, "-s", `${width}x${height}`, "-framerate", String(fps),
         "-i", "pipe:0",
-        // Unity の ReadPixels は下の行から並ぶ
-        "-vf", "vflip",
-        "-pix_fmt", "yuv420p",
+        // Unity の ReadPixels は下の行から並ぶ。NV12 は Unity が上から並べて送る（返さない・色も直さない）
+        ...(pixFmt === "nv12" ? [] : ["-vf", "vflip"]),
+        "-pix_fmt", pixFmt === "nv12" && info.encoder !== "libx264" ? "nv12" : "yuv420p",
         "-c:v", info.encoder, ...encoderArgs(info.encoder),
         // ★VBV は2枚分（以前は 0.5 秒分で、大きな1枚が来ると数枚分の遅れになった。低遅延の配信の定石は
         //   1〜2枚分。2026-11-13 の調べ）
@@ -237,7 +237,7 @@ export class H264Encoder {
   /** 1枚符号化する。`raw` は RGB24（幅×高さ×3バイト） */
   encode(raw: Buffer, timeoutMs = 5000): Promise<EncodedFrame> {
     if (this.failed) return Promise.reject(this.failed);
-    if (raw.length !== this.width * this.height * (this.pixFmt === "rgba" ? 4 : 3)) {
+    if (raw.length !== (this.pixFmt === "nv12" ? (this.width * this.height * 3) / 2 : this.width * this.height * (this.pixFmt === "rgba" ? 4 : 3))) {
       return Promise.reject(new Error(`Raw frame size mismatch: ${raw.length} bytes for ${this.width}x${this.height}`));
     }
     return new Promise<EncodedFrame>((resolve, reject) => {
