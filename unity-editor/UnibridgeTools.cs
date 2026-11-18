@@ -7676,7 +7676,18 @@ Shader ""Hidden/UnibridgeSelection"" {
                 try { method(); }
                 finally
                 {
+                    // ★依頼の中で保存したシーンに、Undo の区切りを付けた時点で Unity が未保存の印を付け直す
+                    //   （区切りで記録をまとめると、その物のシーンに印が付く）。保存したのに「*」が残っていた
+                    //   （2026-11-18、ub-world-test で set_property の直後）。区切りの前は印の無かったシーンに
+                    //   付いた印は、中身を保存した時と比べ、同じなら外す（違えば残す）
+                    var cleanBefore = new List<int>();
+                    for (int si = 0; si < UnityEngine.SceneManagement.SceneManager.sceneCount; si++)
+                    {
+                        var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(si);
+                        if (sc.isLoaded && !sc.isDirty && IsProjectScene(sc)) cleanBefore.Add(sc.handle);
+                    }
                     Undo.IncrementCurrentGroup();
+                    foreach (int handle in cleanBefore) ClearDirtyIfUnchanged(handle, "Undo の区切り");
                     MarkUndoStep(countBefore, undoName, undoMergeKey);
                     // シーンを書き換えた依頼（Undo の記録が増えた）のあとは、NDMF のプレビューを作り直す。
                     // ★選択を変えただけの記録（メニュー一覧・窓の対象の切り替え）でも作り直していた（2026-11-15）
