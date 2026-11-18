@@ -840,11 +840,14 @@ export async function fetchPreviewFrame(
     scenePath?: string;
     focusId?: string | null;
     view?: string;
+    /** 輪郭を描く選んでいる物（配信と同じ。カンマ区切り） */
+    selectedId?: string;
   },
   signal?: AbortSignal,
 ): Promise<PreviewFrame> {
   const params = new URLSearchParams();
   if (opts.view) params.set("view", opts.view);
+  if (opts.selectedId) params.set("selectedId", opts.selectedId);
   if (opts.width) params.set("width", String(Math.round(opts.width)));
   if (opts.height) params.set("height", String(Math.round(opts.height)));
   if (opts.quality) params.set("quality", String(opts.quality));

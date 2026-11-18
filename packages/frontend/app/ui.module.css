@@ -1304,6 +1304,18 @@
 }
 
 /* 動画の受け取り口（canvas か video）の置き場。箱としては消して、中身を img と同じに並べる */
+/* 止まっているときに重ねる細かい1枚（動画と同じ大きさ・同じ所に） */
+.previewStill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: contain;
+  pointer-events: none;
+}
+
 .previewVideoHost {
   display: contents;
 }

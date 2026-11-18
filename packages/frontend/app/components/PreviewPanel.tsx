@@ -12,7 +12,7 @@ import {
   previewImageUrl,
   postClientDiagnostics,
 } from "@/lib/api";
-import { onPreviewControlsChanged } from "@/lib/events";
+import { onPreviewControlsChanged, onUnityContentChanged } from "@/lib/events";
 import { DEFAULT_SCENE_VIEW, readSceneView, sceneViewFlags, useSceneView, writeSceneView, type SceneDrawMode, type SceneGizmoMode } from "@/lib/sceneView";
 import { streamStats } from "@/lib/stream-stats";
 import { createVideoSink, sinkDiagnostics, type VideoSink } from "@/lib/video-sink";
@@ -272,6 +272,13 @@ export function PreviewPanel({
       ? (selectedIds.length > 0 ? selectedIds : [selectedNode.id]).join(",")
       : "";
   const outlineRef = useRef(outlineId);
+  /**
+   * 止まっているときの細かい1枚（2026-11-19、本人の頼み「プレビューの解像度を上げたい」）。動かしている間の配信は
+   * 滑らかさのため 1920×1080 相当まで（それより上げると fps が落ちて遅れが伸びた。docs/decisions.md）。視点・選択・
+   * 表示が 0.6 秒変わらず、枠の実寸が配信より大きいとき、1枚ずつと同じく 4K まで撮って重ねる。何か変わったら外す
+   */
+  const [still, setStill] = useState<{ key: string; url: string } | null>(null);
+  const stillGen = useRef(0);
   /** 配信の見回りを起こす（視点・選択・表示を変えたとき。止まっている間は見回りを間引いている） */
   const wakeStreamRef = useRef<(() => void) | null>(null);
   /** いま Inspector に出している物（押したとき、Prefab の中へ1段入るかの基準） */
@@ -312,6 +319,55 @@ export function PreviewPanel({
   const [view, setView] = useSceneView();
   const viewFlags = sceneViewFlags(view);
   const viewRef = useRef(viewFlags);
+  // 止まっているときの細かい1枚（stillUrl）を撮り直す・外す
+  const [contentVersion, setContentVersion] = useState(0);
+  useEffect(() => onUnityContentChanged(() => setContentVersion((v) => v + 1)), []);
+  // 撮った時の視点・選択・表示（今と違えば出さない。何か変わった瞬間に外れる）
+  const stillKey = JSON.stringify([pose, outlineId, viewFlags, selectedScene, contentVersion]);
+  const stillUrl = still && still.key === stillKey ? still.url : null;
+  useEffect(() => {
+    const gen = ++stillGen.current;
+    if (!streaming || !video || !pose) return;
+    const el = viewportRef.current;
+    if (!el) return;
+    const shot = captureSize(el.clientWidth, el.clientHeight);
+    const live = streamSize(el.clientWidth, el.clientHeight);
+    // 配信で足りている（縮めて流していない）なら撮らない
+    if (shot.width * shot.height < live.width * live.height * 1.3) return;
+    const ctl = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchPreviewFrame(
+        {
+          pose,
+          width: shot.width,
+          height: shot.height,
+          quality: 90,
+          scenePath: selectedScene || undefined,
+          view: viewFlags || undefined,
+          selectedId: outlineId || undefined,
+        },
+        ctl.signal,
+      ).then(
+        (f) => {
+          if (gen !== stillGen.current) {
+            URL.revokeObjectURL(f.url);
+            return;
+          }
+          setStill((old) => {
+            if (old) URL.revokeObjectURL(old.url);
+            return { key: stillKey, url: f.url };
+          });
+        },
+        () => {
+          // 撮れなければ配信の絵のまま
+        },
+      );
+    }, 600);
+    return () => {
+      window.clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [streaming, video, pose, outlineId, viewFlags, selectedScene, contentVersion, stillKey]);
   useEffect(() => {
     viewRef.current = viewFlags;
     wakeStreamRef.current?.();
@@ -1699,6 +1755,11 @@ export function PreviewPanel({
           !capturing && (
             <p className={styles.muted}>{t("preview.not_captured")}</p>
           )
+        )}
+        {/* 止まっている間だけ、細かい1枚を動画の上に重ねる（動かすと消える） */}
+        {streaming && video && stillUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={styles.previewStill} src={stillUrl} alt="" draggable={false} />
         )}
         {streaming && !frameUrl && !video && !paused && (
           // 映像の横に並ぶと絵が縮み、文字もはみ出した。上に重ねる
