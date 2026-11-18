@@ -5553,6 +5553,15 @@
   justify-content: flex-start;
 }
 
+/* 会話の大きさ（トークン）と整理中。見出しの行の右寄り */
+.assistantContext {
+  flex: none;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .assistantSessionTitle {
   /* ★ボタンの中で縮めないと「…」が付かず、字の途中で切れた（PC 幅。2026-11-18 の点検） */
   display: block;

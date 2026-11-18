@@ -186,6 +186,8 @@ type Running = {
   release: () => void;
   /** 標準入力を閉じる（プロセスが終わり、backlog があれば次のプロセスで送る） */
   closeInput: () => void;
+  /** 返答の合間に会話を整理している（/compact の結果がまだ来ていない） */
+  compacting: boolean;
 };
 type OpenProject = { id: string; name: string; path: string } | null;
 /**
@@ -312,6 +314,11 @@ export type AssistantSession = {
   messages: AssistantMessage[];
   /** 返答中に送って、まだ Claude が取り込んでいない発言 */
   queued?: { text: string; at: string }[];
+  /**
+   * 会話の大きさ（最後に Claude が読んだ量、トークン）。返答のたびと整理したあとに書く。
+   * 整理した回数と最後の時刻も残す
+   */
+  context?: { tokens: number; at: string; compactions?: number; compactedAt?: string };
   /**
    * 返答の途中（プロセスが終わったら消す）。backend が落ちる・作り直されると Claude Code も道連れで止まり、
    * これが残る。次に backend が起きたときに、続きを頼む（resumeInterruptedRuns）
@@ -460,9 +467,10 @@ export function sessionView(id: string) {
   return {
     ...s,
     running: isRunning,
+    compacting: !!run?.compacting,
     permissions: waiting,
     // 変わったかどうかの印。画面はこれを送り返し、同じなら中身を受け取らない
-    etag: `${s.updatedAt}|${isRunning ? 1 : 0}|${waiting.map((p) => p.id).join(",")}`,
+    etag: `${s.updatedAt}|${isRunning ? 1 : 0}|${run?.compacting ? 1 : 0}|${waiting.map((p) => p.id).join(",")}`,
   };
 }
 
@@ -578,6 +586,9 @@ function childEnv(): NodeJS.ProcessEnv {
   env.ENABLE_TOOL_SEARCH = "false";
   // Windows の Python は既定の文字コードが cp932 で、Claude が書いた UTF-8 のファイルを読めずに落ちていた
   env.PYTHONUTF8 = "1";
+  // ★返答の途中でも、会話がこの大きさに近づいたら Claude Code が自分で整理する（既定は 1M 近くまで溜めた。
+  //   1 日続けた会話は 1 回に 64 万トークン読んでいた。2026-11-18）。返答の合間の整理（COMPACT_AT）が先に効く
+  env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(AUTO_COMPACT_WINDOW);
   env.PYTHONIOENCODING = "utf-8";
   return env;
 }
@@ -590,7 +601,9 @@ function childEnv(): NodeJS.ProcessEnv {
  */
 export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject): void {
   let running = runs.get(keyFor(openProject)) ?? null;
-  if (running && !isBusy(running)) {
+  // ★同じ会話を整理している最中なら止めずに足す（整理が済んでから Claude が取り込む）
+  const compactingThis = !!running?.compacting && running.sessionId === sessionId;
+  if (running && !compactingThis && !isBusy(running)) {
     supersede(running);
     running = null;
   }
@@ -606,6 +619,21 @@ export function askAssistant(sessionId: string, message: string, mode: Assistant
   if (!session) throw new Error("no such session");
   startRun(session, message, mode, openProject);
 }
+
+/**
+ * 会話の整理（2026-11-18、本人の頼み）。unibridge の会話は写真と道具の答えで大きくなりやすく、
+ * Claude は問い合わせのたびに会話を全部読み直す（1 日続けた会話で 393 回・1 回 38〜64 万トークン）。
+ * - 返答が済んで待っている発言が無いとき、会話が COMPACT_AT を超えていれば、同じプロセスに /compact を送る
+ *   （本人が次を読んでいる間に済ませる。整理中に来た発言は、済んでから取り込まれる）
+ * - 返答の途中で膨らんだときは Claude Code が AUTO_COMPACT_WINDOW で自分で整理する
+ */
+const COMPACT_AT = 150_000;
+const AUTO_COMPACT_WINDOW = 300_000;
+const COMPACT_COMMAND =
+  "/compact unibridge で Unity のプロジェクト（主に VRChat のアバター）を一緒に作っている会話です。次を落とさずに残してください: " +
+  "本人の目的と好み・決めたこと・断ったこと、今のアバターと衣装・マテリアル・シーンの状態（変えた値、作ったファイルのパス、当てたマテリアル、commit）、" +
+  "本人に聞いて答えを待っていること、試して駄目だったことと理由、道具の癖で分かったこと。" +
+  "写真や道具の答えの細かい中身は残さず、そこから分かった結論だけを書いてください。";
 
 /** 続きを頼む発言（画面にも、利用者の発言の場所にこのまま出る） */
 export const RESUME_MESSAGE =
@@ -834,6 +862,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     openProject,
     turnActive: true,
     superseded: false,
+    compacting: false,
     write: (obj) => {
       if (r.inputOpen && child.stdin?.writable) child.stdin.write(`${JSON.stringify(obj)}\n`);
     },
@@ -936,6 +965,20 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     } catch {
       return;
     }
+    if (ev.type === "system" && ev.subtype === "compact_boundary") {
+      // 整理した（返答の合間に頼んだものも、Claude Code が自分で始めたものも）
+      const meta = ev.compact_metadata as { post_tokens?: number } | undefined;
+      const now = new Date().toISOString();
+      const prev = session.context;
+      session.context = {
+        tokens: typeof meta?.post_tokens === "number" ? meta.post_tokens : (prev?.tokens ?? 0),
+        at: now,
+        compactions: (prev?.compactions ?? 0) + 1,
+        compactedAt: now,
+      };
+      touch();
+      return;
+    }
     if (ev.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
       session.sessionId = ev.session_id;
       turnOpen = true;
@@ -952,6 +995,12 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       return;
     }
     if (ev.type === "assistant") {
+      // 会話の大きさ（この問い合わせで Claude が読んだ量）
+      const usage = (ev.message as { usage?: Record<string, number> } | undefined)?.usage;
+      if (usage) {
+        const tokens = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+        if (tokens > 0) session.context = { ...session.context, tokens, at: new Date().toISOString() };
+      }
       const content = (ev.message as { content?: unknown[] } | undefined)?.content ?? [];
       let first = true;
       for (const block of content as { type: string; id?: string; name?: string; input?: Record<string, unknown> }[]) {
@@ -983,6 +1032,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       const content = (ev.message as { content?: unknown } | undefined)?.content;
       if (ev.isReplay) {
         const text = userText(content);
+        // 整理の結び（「Compacted」）は本人の発言ではない
+        if (text !== null && /^\s*<local-command-stdout>/.test(text)) return;
         if (text !== null) onReplay(text);
         return;
       }
@@ -992,6 +1043,14 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
           if (call) call.ok = !block.is_error;
         }
       }
+      touch();
+      return;
+    }
+    if (ev.type === "result" && r.compacting) {
+      // 整理が済んだ（返答ではないので、前の返答の結びには触らない）
+      r.compacting = false;
+      if (ev.is_error) reportLog("system", `[Assistant] 会話を整理できませんでした: ${String(ev.result ?? ev.subtype ?? "")}`, "warn");
+      if (!r.inFlight.length) closeInput();
       touch();
       return;
     }
@@ -1007,8 +1066,17 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       } else {
         finishReply();
       }
-      // 待っている発言が無ければ入力を閉じる（プロセスが終わる）。あれば Claude が続けて取り込む
-      if (!r.inFlight.length) closeInput();
+      // 待っている発言が無ければ入力を閉じる（プロセスが終わる）。あれば Claude が続けて取り込む。
+      // 会話が大きくなっていれば、閉じる前に整理を頼む（本人が読んでいる間に済む）
+      if (!r.inFlight.length) {
+        if (!r.killed && !ev.is_error && r.inputOpen && (session.context?.tokens ?? 0) >= COMPACT_AT) {
+          r.compacting = true;
+          reportLog("system", `[Assistant] 会話が ${Math.round((session.context?.tokens ?? 0) / 1000)}k トークンになったので整理します: ${session.title}`, "info");
+          r.write({ type: "user", message: { role: "user", content: COMPACT_COMMAND } });
+        } else {
+          closeInput();
+        }
+      }
       touch();
     }
   };

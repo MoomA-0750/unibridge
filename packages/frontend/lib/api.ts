@@ -2207,6 +2207,10 @@ export type AssistantSession = {
   /** 返答中に送って、まだ Claude が読んでいない発言 */
   queued?: { text: string; at: string }[];
   running: boolean;
+  /** 返答の合間に会話を整理している */
+  compacting?: boolean;
+  /** 会話の大きさ（最後に Claude が読んだ量、トークン）と、整理した回数 */
+  context?: { tokens: number; at: string; compactions?: number; compactedAt?: string };
   permissions: { id: string; summary: string; toolName: string }[];
   updatedAt: string;
 };

@@ -493,7 +493,7 @@ export function AssistantPanel() {
           void loadSessions();
         }
         wasRunning.current = s.running;
-        timer = window.setTimeout(() => void tick(), s.running ? 800 : 4000);
+        timer = window.setTimeout(() => void tick(), s.running || s.compacting ? 800 : 4000);
       } catch (e) {
         if (!alive) return;
         setError(e);
@@ -665,6 +665,16 @@ export function AssistantPanel() {
             {currentSummary ? currentSummary.title || t("assistant.session_untitled") : t("assistant.session_new")}
           </span>
         </button>
+        {session?.compacting ? (
+          <span className={styles.assistantContext} role="status">{t("assistant.compacting")}</span>
+        ) : session?.context?.tokens ? (
+          <span
+            className={styles.assistantContext}
+            title={t("assistant.context_hint", { count: session.context.compactions ?? 0 })}
+          >
+            {t("assistant.context", { k: Math.round(session.context.tokens / 1000) })}
+          </span>
+        ) : null}
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => void newSession()}>
           <Icon name="plus" /> {t("assistant.new")}
         </button>
