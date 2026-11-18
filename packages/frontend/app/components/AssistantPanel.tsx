@@ -30,6 +30,7 @@ import type { MessageKey } from "@/lib/i18n";
 import { toolKey, toolDetail } from "@/lib/assistant-tools";
 import { useUploadOptional } from "../context/UploadContext";
 import { UploadConsentCard } from "./UploadDialogHost";
+import { ZoomableImage } from "./ZoomableImage";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { ChoicesHostContext, type ChoicesHost } from "./ChoicesCard";
@@ -262,8 +263,7 @@ function UserBubble({ text, queued }: { text: string; queued?: ReactNode }) {
       {ids.length > 0 && (
         <span className={styles.assistantAttachments}>
           {ids.map((id) => (
-            // eslint-disable-next-line @next/next/no-img-element -- 控えた添付の絵
-            <img key={id} src={assistantImageUrl(id)} alt="" className={styles.assistantAttachmentImage} />
+            <ZoomableImage key={id} src={assistantImageUrl(id)} alt="" className={styles.assistantAttachmentImage} />
           ))}
         </span>
       )}

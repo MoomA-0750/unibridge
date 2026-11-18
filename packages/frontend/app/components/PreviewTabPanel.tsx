@@ -110,7 +110,7 @@ export function PreviewTabPanel() {
           </div>
         ) : windowId === null ? (
           <div className={styles.dockPanelBody}>
-            <p className={styles.muted}>{t("common.loading")}</p>
+            <p className={`${styles.muted} ${styles.panelPlaceholder}`}>{t("common.loading")}</p>
           </div>
         ) : (
           <EditorWindowsPanel

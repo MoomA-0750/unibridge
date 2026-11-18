@@ -370,7 +370,7 @@ function migrateLegacy(): void {
         const at = t.messages[t.messages.length - 1]?.at ?? new Date().toISOString();
         saveSession({
           id: `p-${projectId.replace(/[^A-Za-z0-9_-]/g, "_")}`,
-          title: (first?.text ?? projectId).slice(0, 40),
+          title: shortTitle(first?.text ?? projectId),
           projectId,
           sessionId: t.sessionId,
           messages: t.messages,
@@ -635,6 +635,11 @@ const COMPACT_COMMAND =
   "本人に聞いて答えを待っていること、試して駄目だったことと理由、道具の癖で分かったこと。" +
   "写真や道具の答えの細かい中身は残さず、そこから分かった結論だけを書いてください。";
 
+/** 最初の発言から作る題（40 字まで。切ったら「…」を付ける） */
+function shortTitle(text: string): string {
+  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+}
+
 /** 続きを頼む発言（画面にも、利用者の発言の場所にこのまま出る） */
 export const RESUME_MESSAGE =
   "（unibridge が再起動したため、前の返答が途中で止まりました。止まったところから続けてください。済んだ作業はやり直さず、まず今のシーンの様子を確かめてください）";
@@ -758,7 +763,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   // この返答の持ち場（プロジェクトごと。プロジェクトの無い会話は決まった持ち場）
   const key = keyFor(openProject);
   const now = new Date().toISOString();
-  if (!session.title) session.title = message.replace(IMAGE_MARK, "").replace(/\s+/g, " ").trim().slice(0, 40) || "（画像）";
+  // ★40 字で切ったところに「…」が無く、題が途中で終わって見えた（2026-11-18 の点検）
+  if (!session.title) session.title = shortTitle(message.replace(IMAGE_MARK, "").replace(/\s+/g, " ").trim()) || "（画像）";
   session.messages.push({ role: "user", text: message, at: now });
   let reply: AssistantMessage = { id: newReplyId(), role: "assistant", text: "", tools: [], at: now };
   session.messages.push(reply);

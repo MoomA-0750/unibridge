@@ -56,7 +56,7 @@ function PlaceholderBody() {
   const t = useT();
   return (
     <div className={styles.dockPanelBody}>
-      <p className={styles.muted}>{t("common.select_project_first")}</p>
+      <p className={`${styles.muted} ${styles.panelPlaceholder}`}>{t("common.select_project_first")}</p>
     </div>
   );
 }

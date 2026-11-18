@@ -196,7 +196,10 @@ export function SettingsPanel() {
   };
 
   return (
-    <div className={styles.fileBrowser}>
+    // ★広いときは2列（パネルの幅で決める。2026-11-18、本人の頼み）。節は高さがまちまちなので、
+    //   段組み（columns）で上から詰める。外の箱が幅を測る（自分の幅は自分では測れない）
+    <div className={styles.settingsContainer}>
+      <div className={styles.settingsBody}>
       {error ? <ErrorNotice error={error} onRetry={() => void load()} /> : null}
 
       {/* Git のアカウント（GitHub・Gitea）。プロジェクトの一覧の「リポジトリから取り込む」と pull・push が使う */}
@@ -501,6 +504,7 @@ export function SettingsPanel() {
       )}
 
       {!settings && !error && <p className={styles.muted}>{t("common.loading")}</p>}
+      </div>
     </div>
   );
 }

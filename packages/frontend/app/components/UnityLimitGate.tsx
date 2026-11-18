@@ -100,7 +100,7 @@ export function UnityLimitGate({ projectId, projectName, children }: { projectId
   if (state === "checking" || state === "open") {
     return (
       <div className={styles.dockPanelBody}>
-        <p className={styles.muted}>{t("common.loading")}</p>
+        <p className={`${styles.muted} ${styles.panelPlaceholder}`}>{t("common.loading")}</p>
       </div>
     );
   }

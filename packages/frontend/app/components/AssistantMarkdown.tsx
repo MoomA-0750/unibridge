@@ -8,6 +8,7 @@ import { ValuesCard, parseValuesSpec } from "./ValuesCard";
 import { ChoicesCard, parseChoicesSpec } from "./ChoicesCard";
 import { BoothCards, parseBoothSpec } from "./BoothCards";
 import { XCards, parseXSpec } from "./XCards";
+import { ZoomableImage } from "./ZoomableImage";
 
 // ---------------------------------------------------------------------------
 // Claude の返答を描く。Claude のアプリと同じく簡単な Markdown を読む:
@@ -105,11 +106,8 @@ function InlineImage({ id, alt }: { id: string; alt: string }) {
   const src = assistantImageUrl(current.id);
   return (
     <figure className={styles.mdFigure}>
-      {/* 押すと元の大きさで開く */}
-      <a href={src} target="_blank" rel="noreferrer noopener">
-        {/* eslint-disable-next-line @next/next/no-img-element -- backend が控えた絵をそのまま出す */}
-        <img src={src} alt={alt} loading="lazy" className={styles.mdImage} />
-      </a>
+      {/* 押すと同じ画面で大きく出す */}
+      <ZoomableImage src={src} alt={alt} className={styles.mdImage} />
       {/* 撮り直した絵には Claude の説明（「目元」など）が合わないので、構図の名前を出す */}
       {current.id !== id && current.framing ? (
         <figcaption className={styles.mdCaption}>{t("assistant.framing_caption", { framing: t(`assistant.framing_${current.framing}`) })}</figcaption>

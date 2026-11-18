@@ -568,6 +568,13 @@
 }
 
 /* Unity と同じく、パネルの中に余白を取らない（中の行や欄が自分の分だけ空ける） */
+/* パネルの中身の代わりに出す一言（読み込み中・プロジェクトを選んで など）。パネルは余白なしなので、自分で取る
+   ★Inspector の「読み込み中…」が左の枠に貼り付いていた（2026-11-18 の点検） */
+.panelPlaceholder {
+  margin: 0;
+  padding: 8px 10px;
+}
+
 .dockPanelBody {
   height: 100%;
   overflow: auto;
@@ -2002,6 +2009,13 @@
   box-shadow: var(--shadow-xs);
   color: var(--muted);
   font-size: var(--ui-font-small);
+  /* ★狭いパネルで長い案内が折り返し、角の丸い札が丸い吹き出しになって一覧の上を覆った（2026-11-18）。
+     1行に収め、はみ出す分は「…」にする */
+  max-width: calc(100% - 8px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* 下の一覧を押せるように、札は押した先にならない */
   pointer-events: none;
 }
 
@@ -2347,6 +2361,36 @@
    入力欄・ボタン・バッジは既存のクラス（.uploadButton / .badge /
    .fileRowMeta / .fileDownloadLink）をそのまま使う。
 --------------------------------------------------------------------------- */
+
+/* 設定の外の箱（幅を測る）と中身。狭いときは1列、広いときは2列の段組み */
+.settingsContainer {
+  container-type: inline-size;
+}
+
+.settingsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@container (min-width: 760px) {
+  .settingsBody {
+    display: block;
+    columns: 2;
+    column-gap: 12px;
+  }
+
+  /* 節は途中で列をまたがない。間は節の下の余白で取る（段組みでは gap が効かない） */
+  .settingsBody > * {
+    break-inside: avoid;
+    margin-bottom: 10px;
+  }
+
+  /* 読み込めなかった知らせなどは両方の列にまたがる */
+  .settingsBody > :not(section) {
+    column-span: all;
+  }
+}
 
 .settingsSection {
   display: flex;
@@ -4028,6 +4072,108 @@
 
 .mdGallery .mdFigure {
   width: min(180px, calc(50% - 4px));
+}
+
+/* 押すと大きく出す絵（ZoomableImage.tsx）。押す所は絵そのもの */
+.zoomTrigger {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+  border-radius: 8px;
+}
+
+.zoomTrigger:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+/* 画面いっぱいの dialog。外側（暗い所）を押すと閉じる */
+.zoomDialog {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #fff;
+  overflow: hidden;
+}
+
+.zoomDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.zoomDialog::backdrop {
+  background: rgb(0 0 0 / 0.82);
+}
+
+.zoomBar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px 12px;
+}
+
+.zoomBarButton {
+  min-height: 36px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  font: inherit;
+  font-size: var(--ui-font);
+  color: #fff;
+  text-decoration: none;
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.24);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.zoomBarButton:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+
+.zoomBarButton:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+/* 画面に収める */
+.zoomStage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 12px max(12px, env(safe-area-inset-bottom));
+}
+
+.zoomImage {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+  border-radius: 6px;
+}
+
+/* 元の大きさ（はみ出す分はスクロール） */
+.zoomStageActual {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  place-items: safe center;
+  padding: 0 12px max(12px, env(safe-area-inset-bottom));
+}
+
+.zoomImageActual {
+  max-width: none;
+  cursor: zoom-out;
 }
 
 .mdImage {
