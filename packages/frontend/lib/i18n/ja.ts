@@ -478,6 +478,7 @@ export const ja = {
   "assistant.placeholder_short": "聞きたいこと・頼みたいこと",
   "assistant.placeholder_running_short": "返答中も送れます（Esc で止める）",
   "assistant.send_hint": "送る（Ctrl+Enter。Enter は改行。画像は貼り付け・引いてきても添付できます）",
+  "assistant.context_short": "{percent}%（{k}k / {max}k）",
   "assistant.new": "新しい会話",
   "assistant.thinking": "Claude が作業しています…",
   "assistant.cancelled": "止めました。",

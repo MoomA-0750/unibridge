@@ -4487,10 +4487,33 @@
 }
 
 .contextRing {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 5px;
+  justify-content: center;
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.contextRing:hover {
+  background: var(--hover);
+}
+
+.contextRing:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.contextRingText {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .contextRingTrack {

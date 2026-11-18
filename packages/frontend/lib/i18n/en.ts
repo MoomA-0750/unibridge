@@ -468,6 +468,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.placeholder_short": "Ask or request anything",
   "assistant.placeholder_running_short": "You can send while it replies (Esc to stop)",
   "assistant.send_hint": "Send (Ctrl+Enter. Enter adds a line. Paste or drop images to attach)",
+  "assistant.context_short": "{percent}% ({k}k / {max}k)",
   "assistant.new": "New conversation",
   "assistant.thinking": "Claude is working…",
   "assistant.cancelled": "Stopped.",
