@@ -3836,6 +3836,72 @@
   border: 1px solid var(--border);
 }
 
+/* 写真と、その下の向きの切り替えを縦に並べる */
+.valuesCardImageCol {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  max-width: 100%;
+}
+
+/* 写真を引いて回す（指でもページが動かないように） */
+.valuesCardImageTurn {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.valuesCardImageTurn:active {
+  cursor: grabbing;
+}
+
+/* 写真の下の向きの切り替え（正面・右・後ろ・左・上と寄り） */
+.valuesCardViews {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 6px;
+}
+
+.valuesCardViewButton {
+  min-height: 28px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.valuesCardViewButton:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.valuesCardViewButton[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--seg-thumb);
+}
+
+.valuesCardViewButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.valuesCardViewButton:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.valuesCardViewZoom {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
 /* 右下の角。引くと写真の大きさが変わる */
 .valuesCardResize {
   position: absolute;

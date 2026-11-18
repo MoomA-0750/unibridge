@@ -1389,6 +1389,10 @@ export function previewClips(body: {
   quality?: number;
   /** 書かずにクリップの上から当てる値（値のカードで動かしている途中） */
   overrides?: (ValueBinding & { value: number })[];
+  /** 向き: 寄る向きからの回り込み（度）・見下ろす角度（度）・寄り（1 が既定） */
+  yaw?: number;
+  pitch?: number;
+  zoom?: number;
 }): Promise<{ avatar: string; items: { clip: string; ok: boolean; error?: string; image?: string }[] }> {
   return request("/api/preview/clips", { method: "POST", body: JSON.stringify(body) });
 }

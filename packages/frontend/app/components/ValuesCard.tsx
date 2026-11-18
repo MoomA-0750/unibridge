@@ -91,6 +91,32 @@ function writeImageSize(v: number) {
   }
 }
 
+/** 写真の向き。yaw はカードが寄る向きからの回り込み（度）、pitch は見下ろす角度（度、省けば既定）、zoom は寄り */
+type CardView = { yaw: number; pitch?: number; zoom: number };
+const FRONT_VIEW: CardView = { yaw: 0, zoom: 1 };
+/** 決まった向き（Unity の Scene の向きの切り替えと同じ並び） */
+const PRESET_VIEWS: { key: "front" | "right" | "back" | "left" | "top"; view: CardView }[] = [
+  { key: "front", view: { yaw: 0, zoom: 1 } },
+  { key: "right", view: { yaw: -90, zoom: 1 } },
+  { key: "back", view: { yaw: 180, zoom: 1 } },
+  { key: "left", view: { yaw: 90, zoom: 1 } },
+  { key: "top", view: { yaw: 0, pitch: 80, zoom: 1 } },
+];
+const DEFAULT_PITCH = 5;
+
+function viewArgs(v: CardView): { yaw?: number; pitch?: number; zoom?: number } {
+  return {
+    ...(v.yaw ? { yaw: Math.round(v.yaw) } : {}),
+    ...(v.pitch !== undefined ? { pitch: Math.round(v.pitch) } : {}),
+    ...(v.zoom !== 1 ? { zoom: Math.round(v.zoom * 100) / 100 } : {}),
+  };
+}
+
+function sameView(a: CardView, b: CardView): boolean {
+  const norm = (y: number) => ((Math.round(y) % 360) + 360) % 360;
+  return norm(a.yaw) === norm(b.yaw) && (a.pitch ?? DEFAULT_PITCH) === (b.pitch ?? DEFAULT_PITCH) && a.zoom === b.zoom;
+}
+
 /** 見せる大きさ（CSS の px）を、画面の密度に合わせた撮る大きさにする（64 刻み・上限つき） */
 function shotPixels(cssSize: number, cap: number): number {
   const dpr = typeof window === "undefined" ? 1 : Math.min(2, window.devicePixelRatio || 1);
@@ -143,6 +169,16 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   useEffect(() => {
     imageSizeRef.current = imageSize;
   }, [imageSize]);
+  /** 写真の向き（写真を引いて回す・下のボタンで決まった向き）。書く値には関係ない */
+  const [view, setView] = useState<CardView>(FRONT_VIEW);
+  const viewRef = useRef<CardView>(FRONT_VIEW);
+  const changeView = (v: CardView, live = false) => {
+    viewRef.current = v;
+    setView(v);
+    if (live) shootLive();
+    else if (Object.keys(draftsRef.current).length) shootLive();
+    else void shoot();
+  };
 
   const load = useCallback(async () => {
     const s = JSON.parse(specKey) as ValuesCardSpec;
@@ -161,14 +197,14 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
       const gen = ++live.current.gen;
       const first = s.target === "clip" && s.clip ? s.clip : "(none)";
       const px = shotPixels(imageSizeRef.current, 768);
-      const res = await previewClips({ clips: [first], width: px, height: px, ...focusOf(s) });
+      const res = await previewClips({ clips: [first], width: px, height: px, ...focusOf(s), ...viewArgs(viewRef.current) });
       const it = res.items[0];
       if (it?.ok && it.image) {
         baseRef.current = first;
         if (gen === live.current.gen) setImage(`data:image/jpeg;base64,${it.image}`);
       } else if (s.target === "clip") {
         baseRef.current = "(none)";
-        const base = await previewClips({ clips: ["(none)"], width: px, height: px, ...focusOf(s) });
+        const base = await previewClips({ clips: ["(none)"], width: px, height: px, ...focusOf(s), ...viewArgs(viewRef.current) });
         if (gen === live.current.gen && base.items[0]?.ok && base.items[0].image) setImage(`data:image/jpeg;base64,${base.items[0].image}`);
       }
     } catch {
@@ -197,7 +233,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     const overrides = Object.entries(draftsRef.current).map(([i, value]) => ({ ...spec.values[Number(i)], value }));
     // 動かしている間は速さを優先して小さめに撮る（見せる大きさの 3/4、512 まで）
     const px = shotPixels(imageSizeRef.current * 0.75, 512);
-    previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides, ...focusOf(spec) })
+    previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides, ...focusOf(spec), ...viewArgs(viewRef.current) })
       .then((res) => {
         const it = res.items[0];
         if (gen === live.current.gen && it?.ok && it.image) setImage(`data:image/jpeg;base64,${it.image}`);
@@ -262,23 +298,61 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     });
   };
 
+  // ★マテリアルのカードにも「ふだんの顔／シーンの値」と出ていた（2026-11-18）
+  const fileName = (spec.clip ?? "").split("/").pop() ?? "";
   const title =
     spec.title ??
     (spec.target === "clip"
-      ? t("values.title_clip", { clip: (spec.clip ?? "").split("/").pop()?.replace(/\.anim$/, "") ?? "" })
-      : t("values.title_scene"));
+      ? t("values.title_clip", { clip: fileName.replace(/\.anim$/, "") })
+      : spec.target === "material"
+        ? t("values.title_material", { material: fileName.replace(/\.mat$/, "") })
+        : t("values.title_scene"));
+  const kindLabel = spec.target === "clip" ? t("values.kind_clip") : spec.target === "material" ? t("values.kind_material") : t("values.kind_scene");
 
   return (
     <section className={styles.valuesCard} aria-busy={busy}>
       <header className={styles.valuesCardHead}>
         <span className={styles.valuesCardTitle}>{title}</span>
-        <span className={styles.muted}>{spec.target === "clip" ? t("values.kind_clip") : t("values.kind_scene")}</span>
+        <span className={styles.muted}>{kindLabel}</span>
       </header>
       <div className={styles.valuesCardBody}>
         {image && (
+          <div className={styles.valuesCardImageCol}>
           <div className={styles.valuesCardImageWrap} style={{ width: imageSize }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- Unity が撮った絵をそのまま出す */}
-            <img src={image} alt={title} className={styles.valuesCardImage} draggable={false} />
+            <img
+              src={image}
+              alt={title}
+              className={`${styles.valuesCardImage} ${styles.valuesCardImageTurn}`}
+              draggable={false}
+              title={t("values.turn_hint")}
+              // 写真を引くと回り込む（横で向き、縦で見下ろす角度）。動かしている間は小さく撮り、離したら撮り直す
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const el = e.currentTarget;
+                el.setPointerCapture(e.pointerId);
+                const start = { x: e.clientX, y: e.clientY, view: viewRef.current };
+                let moved = false;
+                const move = (ev: PointerEvent) => {
+                  const dx = ev.clientX - start.x;
+                  const dy = ev.clientY - start.y;
+                  if (!moved && Math.hypot(dx, dy) < 4) return;
+                  moved = true;
+                  const pitch = Math.max(-80, Math.min(85, (start.view.pitch ?? DEFAULT_PITCH) + dy * 0.4));
+                  changeView({ ...start.view, yaw: start.view.yaw - dx * 0.6, pitch }, true);
+                };
+                const up = () => {
+                  el.removeEventListener("pointermove", move);
+                  el.removeEventListener("pointerup", up);
+                  el.removeEventListener("pointercancel", up);
+                  if (moved && !Object.keys(draftsRef.current).length) void shoot();
+                };
+                el.addEventListener("pointermove", move);
+                el.addEventListener("pointerup", up);
+                el.addEventListener("pointercancel", up);
+              }}
+            />
             <span
               className={styles.valuesCardResize}
               role="separator"
@@ -310,6 +384,42 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
               }}
             />
           </div>
+          <div className={styles.valuesCardViews} role="group" aria-label={t("values.view")} style={{ width: imageSize }}>
+            {PRESET_VIEWS.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                className={styles.valuesCardViewButton}
+                aria-pressed={sameView(view, p.view)}
+                onClick={() => changeView(p.view)}
+              >
+                {t(`values.view_${p.key}`)}
+              </button>
+            ))}
+            <span className={styles.valuesCardViewZoom}>
+              <button
+                type="button"
+                className={styles.valuesCardViewButton}
+                aria-label={t("values.zoom_out")}
+                title={t("values.zoom_out")}
+                disabled={view.zoom <= 0.5}
+                onClick={() => changeView({ ...view, zoom: Math.max(0.5, Math.round((view.zoom / 1.25) * 100) / 100) })}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className={styles.valuesCardViewButton}
+                aria-label={t("values.zoom_in")}
+                title={t("values.zoom_in")}
+                disabled={view.zoom >= 4}
+                onClick={() => changeView({ ...view, zoom: Math.min(4, Math.round(view.zoom * 1.25 * 100) / 100) })}
+              >
+                +
+              </button>
+            </span>
+          </div>
+          </div>
         )}
         <ul className={styles.valuesList}>
           {spec.values.map((b, i) => {
@@ -319,6 +429,9 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
             const missing = !!st && !st.exists;
             const broken = !!st?.error;
             const hasRange = st?.min !== undefined && st?.max !== undefined;
+            // ★色は 0〜1 なのに 1 刻みで、0 か 1 しか選べなかった。HDR の色（1 を超える）は端に貼り付いた（2026-11-18）
+            const sliderMax = hasRange ? Math.max(st!.max!, Math.ceil(value)) : 0;
+            const sliderStep = hasRange && sliderMax - st!.min! <= 10 ? 0.01 : 1;
             return (
               <li key={`${b.path}/${b.property}`} className={`${styles.valuesRow} ${missing ? styles.valuesRowMissing : ""}`}>
                 <span className={styles.valuesName} title={`${b.path} / ${b.property}`}>
@@ -341,8 +454,8 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
                         type="range"
                         className={styles.valuesSlider}
                         min={st!.min}
-                        max={st!.max}
-                        step={1}
+                        max={sliderMax}
+                        step={sliderStep}
                         value={value}
                         disabled={!states}
                         aria-label={name}
