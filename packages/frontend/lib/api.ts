@@ -1950,7 +1950,7 @@ export type ObjectPreview = { url: string; kind: string } | null;
  * 返す url は呼んだ側が `URL.revokeObjectURL` で捨てる
  */
 export async function fetchObjectPreview(
-  target: { assetPath?: string; targetId?: string },
+  target: { assetPath?: string; targetId?: string; scenePath?: string },
   size: { width: number; height: number },
   angle: { yaw: number; pitch: number; distance?: number; rev?: string },
   signal?: AbortSignal,
@@ -1964,7 +1964,10 @@ export async function fetchObjectPreview(
   if (angle.distance !== undefined) q.set("distance", angle.distance.toFixed(3));
   if (angle.rev !== undefined) q.set("rev", angle.rev);
   if (target.assetPath) q.set("assetPath", target.assetPath);
-  else if (target.targetId) q.set("targetId", target.targetId);
+  else if (target.targetId) {
+    q.set("targetId", target.targetId);
+    if (target.scenePath) q.set("scenePath", target.scenePath);
+  }
   const path = `/api/preview/object?${q}`;
   let res: Response;
   try {

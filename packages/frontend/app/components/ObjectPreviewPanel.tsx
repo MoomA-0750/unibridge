@@ -254,7 +254,11 @@ export function ObjectPreviewPanel() {
       const want = moving && el ? pixelSize(el, 768) : size;
       const key = angleKey(angle);
       try {
-        const got = await fetchObjectPreview({ assetPath: targetAsset || undefined, targetId: targetId || undefined }, want, { ...angle, rev });
+        const got = await fetchObjectPreview(
+          { assetPath: targetAsset || undefined, targetId: targetId || undefined, scenePath: dumpedScenePath ?? undefined },
+          want,
+          { ...angle, rev },
+        );
         if (cancelled) {
           if (got) URL.revokeObjectURL(got.url);
           return;
@@ -286,7 +290,7 @@ export function ObjectPreviewPanel() {
     return () => {
       cancelled = true;
     };
-  }, [targetId, targetAsset, size, angle, rev, moving, video]);
+  }, [targetId, targetAsset, size, angle, rev, moving, video, dumpedScenePath]);
 
   // 対象が変わったら前の絵を捨てる（別の物の絵を出したままにしない）
   const [shownKey, setShownKey] = useState(`${targetId}|${targetAsset}`);

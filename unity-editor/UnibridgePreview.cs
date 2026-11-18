@@ -48,6 +48,8 @@ public static partial class UnibridgeTools
             float zoom = ClampPreviewZoom(ParseFloatArg("-distance", 1f));
 
             string assetPath = GetArg("-assetPath");
+            // シーンの物は、そのシーンを開いてから探す（Unity を起こし直した直後はシーンが開いていない）
+            if (string.IsNullOrEmpty(assetPath)) TryLoadScene(out string _, true);
             UnityEngine.Object target = ResolvePreviewTarget(assetPath, GetArg("-targetId"));
 
             Texture2D tex = RenderObjectPreviewTexture(target, assetPath, width, height, yaw, pitch, zoom, out string kind);

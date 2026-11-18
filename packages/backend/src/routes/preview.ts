@@ -579,6 +579,8 @@ previewRouter.get("/object", async (c) => {
   if (rev && /^[\w-]{1,32}$/.test(rev)) args.push("-rev", rev);
   if (assetPath) args.push("-assetPath", assetPath);
   else args.push("-targetId", targetId);
+  const scenePath = c.req.query("scenePath");
+  if (!assetPath && scenePath) args.push("-scenePath", scenePath);
 
   let meta: { kind?: string; format?: string } | null = null;
   const lines: string[] = [];
