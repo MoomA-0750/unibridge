@@ -3035,6 +3035,15 @@
   flex-wrap: wrap;
 }
 
+/* 窓のタブの上のボタンの列は、狭いときは折り返す。
+   ★折り返さなかったので、スクロールバーが場所を取る環境（Windows・Linux の Chrome）では、
+   Inspector の右端の南京錠がスクロールバーの下に隠れて切れた（2026-11-18 の点検） */
+.windowTabHead .menuItemBadges {
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 /* VRChatへのログイン（not_logged_in の案内の中に出る） */
 .loginBox {
   display: flex;
