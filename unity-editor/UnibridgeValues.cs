@@ -379,7 +379,8 @@ public static partial class UnibridgeTools
                         // テクスチャの欄（lilToon の _Main2ndTex・_Main2ndBlendMask など）
                         bool tok = TryWriteMaterialTexture(mat, it.property, it.texture, out string te);
                         mFailed |= !tok;
-                        Texture nowTex = tok || mat.HasProperty(it.property) ? mat.GetTexture(it.property) : null;
+                        // 断ったとき（テクスチャの欄でない）は読み返さない。色の欄で GetTexture を呼ぶと Unity の誤りが出る
+                        Texture nowTex = tok ? mat.GetTexture(it.property) : null;
                         string nowPath = nowTex != null ? AssetDatabase.GetAssetPath(nowTex) : "";
                         mItems.Add($"{{\"exists\":{(tok ? "true" : "false")},\"value\":{(nowTex != null ? 1 : 0)},\"kind\":\"texture\",\"texture\":\"{EscapeJson(nowPath)}\"" +
                             (tok ? "" : $",\"error\":\"{EscapeJson(te)}\"") + "}");
