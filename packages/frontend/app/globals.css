@@ -463,6 +463,9 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* ★画面は端末の端まで広げる（viewport-fit=cover）。上は AppHeader が状態バーの下まで伸びて受け持つ。
+     左右（横向きの切り欠き）と下（ホームバー）は、ここで余白を取って中身を掛けない（2026-11-19） */
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 * {
