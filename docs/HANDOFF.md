@@ -4,46 +4,53 @@
 
 unibridge（Unity エディターを Web から操作する）の試作。仕様の正本は `SPEC.md`、経緯・決めたこと・試してやめたことは `docs/decisions.md`。
 
-## 今どこまでできたか（2026-11-19 朝の時点）
+## 今どこまでできたか（2026-11-19 朝〜昼の時点）
 
-- ブランチ `feat/editor-tool-integration`。push はしていない（本人の判断）。作業ツリーはきれい。
-- tofu の試験環境（to-fu:3000・backend 3001）は最新（6e5a2e0 以降の引き継ぎの commit を除く全部）を反映済み。
-- 11-18〜19 に入れた主なもの（詳しくは `docs/decisions.md` の同じ日付）:
-  - Claude パネル: 会話の自動整理（15 万トークンで返答の合間に /compact）・入力欄を claude.ai と同じ並び（＋・入力欄・送る、下にモデルと Effort・モード・会話の大きさの輪。輪を押すと会話の大きさと使用量の上限）・写真を押すと拡大（押した場所から広がる動き）・絵を引いてきて添付・開いたとき一番下に落ち着くまで見せない
-  - アップロード: VRChat の大きさの上限（モバイル 10MB・展開後 40MB）を越えたら送らない・写しで作った Blueprint ID を元のシーンに書き戻す・Claude の道具 `set_blueprint_id`・PhysBone を聞かずに外さない決まり・上書きのときテストビルドの中身を使い回す・確認のカードを1時間待つ（一覧の画面には案内）
-  - Scene の配信: Unity の GPU で NV12 にしてから読む（1920×1080 で 29〜33fps → 54fps、遅れ p50 約 55ms）・止まっているとき細かい1枚（4K まで）を重ねる・2.5 秒届かなければ開き直す・視点をパネルごとに覚える・シンプルでも手の道具は平行移動・1枚ずつは 4K まで
-  - 不具合: git のパネルが全プロジェクトで「リポジトリではない」（perf/trace.ts が promisify の印を落としていた）・Windows で残った常駐がロックを持ったまま新しい常駐が起動できない・Claude が値を書いたあと開いていた Inspector で触ると古い値に戻る（Inspector を作り直す）
-  - 見た目: 設定は広いと iOS の形（左に大項目）・Hierarchy の選んだ行の枠・メニューバーの隙間・Unity の状態の点と数を1つに・Scene が止まっているときは「止まっています」
+- ブランチ `feat/editor-tool-integration`。11-19 の分を GitHub（origin）へ push 済み（本人の了承）。tofu の試験環境（to-fu:3000・backend 3001、https は https://to-fu.zonkey-musical.ts.net）は最新を反映済み。
+- 11-19 に入れたもの（詳しくは `docs/decisions.md` の同じ日付）:
+  - ブラウザの「HTTP 409 The browser is not running」が消えずに残っていた: ページの無いタブは backend が作り直して付ける。画面は 409 をバナーにせず起こし直す。バナーに「閉じる」
+  - Preview タブの大きい絵: 回す・寄る間は Scene と同じ配信（H.264）。1280×720 で 53fps・遅れ p50 43ms（前は 6〜9 枚／秒・100〜200ms）。止まったら細かい1枚（2048px）を重ねる。ホイール・2本指で寄る、ダブルクリックで戻す
+  - ブラウザの配信: JPEG を動画にするとき 1枚ごとに 25〜50ms 待っていたのをやめた。100ms 越えの途切れ 8 秒で 25 回 → 0〜1 回、スクロールから最初の1枚 146ms → 10ms 以下
+  - Scene を開いたとき・大きさを変えたとき: 開き直し 543〜611ms → 29〜71ms（温めたエンコーダの取り置き）、境目を引いたとき 284〜336ms 止まった → 新しい形の絵が 30〜70ms（引き伸ばして見せ、落ち着いたら替える）
+  - Scene の止まったときの細かい1枚の上限: 設定（自動・4K・1440p・1080p）と回線で決める。4K を既定で確定
+  - ブラウザへのプッシュ通知（Web Push）: 設定の「通知」。https の名前で開いたときだけ。iPhone はホーム画面から
+- salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。上書きのアップロードの依頼を出した（下の「本人の判断待ち」）
 
 ## 残っていること
 
-- Claude が値を書いたあと Inspector で触ると古い値に戻る件（d6e0655）を、同じ操作で確かめていない（本人のシーンが要る。確認一覧）
-- 上書きのアップロードで「テストビルドの中身を使い回します」が出るかを、実際のアップロードで見ていない
-- Scene を2つ並べて別々に回せるか・読み直しても視点が残るかを、本人の画面で触って見ていない（手元ではストリームが https を要して動かせなかった）
-- 配信の実測は server 側だけ（受け手は gco の node で復号しない）。画面まで含めて測るなら cramgent（11-19 は ssh が届かなかった）
+- 画面まで（復号と描画）を含めた実測。Playwright の Chromium は H.264 を解けず、cramgent は ssh が届かず、手元の Google Chrome は作業の囲いの中で DevTools の口につながらなかった。本人の画面で見てもらう
+- Web Push が実機で届くこと（本人に試してもらう。手順は下）
+- Preview の 1080p の読み出しが Scene より重い（PreviewRenderUtility の BeginStaticPreview の灰色の下地の分と見ている）
+- 取り置きの無い初めての大きさで Scene を開くときの約 200ms（エンコーダの起き上がり）
 - `SPEC.md` 末尾の「未決事項」1〜4
 
 ## 次のセッションが最初にやること
 
 1. このファイルと `SPEC.md` の未決事項、phase-board の確認一覧（unibridge の分）を読む
-2. 本人の返事があれば、その事項から進める
+2. 本人の返事（見てもらった結果・アップロード・Web Push）があれば、その事項から進める
 
 ## 本人の判断待ち（phase-board の check に記録済み）
 
-- 「プレビューの解像度が変わっていない」がどのプレビューか（Preview タブ／Scene）
-- salt-avatar のシーンに元の Blueprint ID（avtr_149d6cae-…）を入れて上書きで上げ直すか（本人が Inspector で貼った。Claude パネルが上げ直す途中だった）
-- Inspector の直しを本人のシーンで確かめるか
-- Scene の「1枚ずつ」4K（c827bad）・上限の決め方（仮決定済み。docs/decisions.md）
+- salt-avatar の上書きのアップロード: 確認カードで同意を押す（Claude は押さない）。Quest・iOS も上げるか（Remove Avatar Dynamics がオンに戻っていて、このままだと PhysBone が全部外れる。前回は大きさが上限の約 2 倍）
+- Inspector の直し（d6e0655）を本人のシーンで確かめるか
+
+## 本人に試してもらう Web Push の手順
+
+- PC（Chrome・Edge・Firefox）: https://to-fu.zonkey-musical.ts.net を開く → 設定 → 通知 → 「この端末で通知を受け取る」→ ブラウザの許可で「許可」→ 「試しに送る」で通知が出る。押すと unibridge が前に出る
+- iPhone・iPad（iOS 16.4 以降）: Safari で https://to-fu.zonkey-musical.ts.net を開く → 共有 →「ホーム画面に追加」→ ホーム画面のアイコンから開く → 設定 → 通知 → 「この端末で通知を受け取る」→ 許可 → 「試しに送る」
+- Android（Chrome）: PC と同じ
+- 知らせる出来事は端末ごとに選べる（既定は「返答が終わった」以外）。Claude に何かを頼んで許可待ち・返答の終わりで届くかを見る
 
 ## 注意
 
-- tofu へ反映する前は `/api/tasks`（各プロジェクト）と `/api/assistant/sessions` の running を、反映の命令とは別の呼び出しで確かめてから。backend を変えたら `dep.ps1`（backend を起動し直す）、frontend・Unity のスクリプトだけなら `dep-front.ps1`
-- 夜間モード（〜08:00）は反映しない。本人が「切りのいいところで反映して」と言ったときだけ反映した
+- tofu へ反映する前は `/api/tasks`（各プロジェクト）と `/api/assistant/sessions` の running を、反映の命令とは別の呼び出しで確かめてから。backend を変えたら `dep.ps1`（backend を起動し直す。Unity も起動し直す）、frontend・Unity のスクリプトだけなら `dep-front.ps1`
 - 調べる間に本人のシーンを保存しない。データを消すのは本人に直接確かめてから
 - 試しに作るのは ub-world-test（試験用）で。salt-avatar は本人が使っている
+- 確かめのスクリプトは backend の tsx で動かす（`cd packages/backend && npx tsx ../../dev/checks/<名前>.check.mts`）。web-push の確かめは一時フォルダに鍵を作る
 
 ## 詳しい資料
 
-- `docs/decisions.md`（11-18・11-19 の項）: 配信の実測の表・NV12・アップロードの直しの理由・試してやめたこと（Unity の窓の絵を倍で撮る）
-- `dev/bench/stream-server-bench.mjs`: 配信を直接受けて測る道具（`node dev/bench/stream-server-bench.mjs <project> <幅> <高さ> <秒>`）
+- `docs/decisions.md`（11-19 の項）: 各実測の表・試してやめたこと
+- 測る道具: `dev/bench/stream-server-bench.mjs`（Scene・Preview の配信。`OBJECT=` で Preview）、`dev/bench/scene-startup-bench.mjs`（開いたとき・大きさを変えたとき）、`dev/bench/browser-stream-bench.mjs`（ブラウザ）
+- 確かめ: `dev/checks/still-limit.check.mts`、`dev/checks/web-push.check.mts`
 - `SPEC.md`: 今の仕様（確定・仮）
