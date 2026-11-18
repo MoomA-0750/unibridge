@@ -471,7 +471,12 @@ a {
   text-decoration: none;
 }
 
-button {
+button,
+input,
+select,
+textarea {
+  /* ★入力欄・選択欄はブラウザの既定の字（Chrome 13.33px・細字）のままで、隣のボタンと字の大きさ・太さが
+     そろわなかった（Claude の「Auto」など。2026-11-18 の点検） */
   font: inherit;
   color: inherit;
 }

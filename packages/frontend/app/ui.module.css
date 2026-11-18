@@ -310,7 +310,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--ui-font-small);
+  font-size: var(--ui-font);
   color: var(--muted);
   white-space: nowrap;
   background: none;
@@ -7630,7 +7630,7 @@
 
 /* Scene の道具の帯の、文字のボタン（Pivot/Center・Global/Local） */
 .gizmoToolText {
-  font-size: var(--ui-font-tiny);
+  font-size: var(--ui-font-small);
   padding: 0 4px;
   white-space: nowrap;
 }
@@ -8025,14 +8025,14 @@ a.boothCard {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: var(--control-h);
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--raised);
   color: var(--foreground);
   font: inherit;
-  font-size: var(--ui-font-small);
+  font-size: var(--ui-font);
   white-space: nowrap;
   cursor: pointer;
 }

@@ -2029,7 +2029,7 @@ export const ja = {
   "tasks.upload_new": "新規",
   "tasks.assistant_tools": "道具 {count} 回",
   "tasks.assistant_now": "実行中: {what}",
-  "tasks.assistant_thinking": "考えています",
+  "tasks.assistant_thinking": "返答中",
   "tasks.assistant_permission": "許可を待っています",
   "tasks.quiet": "ほかに画面の読み込み {count} 件（{names}）",
   "tasks.ok": "成功",

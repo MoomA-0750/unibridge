@@ -1974,7 +1974,7 @@ export const en: Record<keyof typeof ja, string> = {
   "tasks.upload_new": "New",
   "tasks.assistant_tools": "{count} tool calls",
   "tasks.assistant_now": "Running: {what}",
-  "tasks.assistant_thinking": "Thinking",
+  "tasks.assistant_thinking": "Replying",
   "tasks.assistant_permission": "Waiting for your permission",
   "tasks.quiet": "Plus {count} screen reads ({names})",
   "tasks.ok": "Succeeded",
