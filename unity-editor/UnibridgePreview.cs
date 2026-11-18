@@ -384,10 +384,20 @@ public static partial class UnibridgeTools
         // 照明と描き先の控え・戻しは PRU に任せ、描き先だけを自分の RenderTexture にする。
         // ★EndStaticPreview は描いた絵をその場で CPU へ読む（ReadPixels で GPU を待つ）ので使わない。EndPreview は読まずに戻すだけ
         pru.BeginStaticPreview(new Rect(0, 0, width, height));
+        // ★描き先は PRU の中の RenderTexture に戻しておく。PRU は大きさが変わったときしか描き先を付け直さないので、
+        //   差し替えたままにすると、次の細かい1枚（EndStaticPreview）が空の灰色になった（2026-11-19）
+        RenderTexture own = pru.camera.targetTexture;
         pru.camera.targetTexture = objectPreviewTarget;
-        DrawPreviewItems(pru, scene.items);
-        pru.Render(false, false);
-        pru.EndPreview();
+        try
+        {
+            DrawPreviewItems(pru, scene.items);
+            pru.Render(false, false);
+        }
+        finally
+        {
+            pru.camera.targetTexture = own;
+            pru.EndPreview();
+        }
         return objectPreviewTarget;
     }
 
