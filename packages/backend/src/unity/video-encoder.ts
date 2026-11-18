@@ -246,8 +246,10 @@ export class H264Encoder {
         //   1〜2枚分。2026-11-13 の調べ）
         "-b:v", String(bitrate), "-maxrate", String(bitrate), "-bufsize", String(Math.round((bitrate / fps) * 2)),
         "-bf", "0", "-g", "600",
-        // 温めた1枚（0 枚目）は捨てるので、最初の本物の1枚もキーフレームにする
-        ...(warm ? ["-force_key_frames", "expr:eq(n,1)"] : []),
+        // 温めた1枚（0 枚目）は捨てるので、最初の本物の1枚もキーフレームにする。
+        // ★NVENC は言わないと IDR にせず（I フレームでもキーフレームの印が付かない）、画面の WebCodecs が
+        //   「configure の後はキーフレームが要る」と断った（2026-11-19）。IDR にさせる
+        ...(warm ? ["-force_key_frames", "expr:eq(n,1)", ...(info.encoder === "h264_nvenc" ? ["-forced-idr", "1"] : [])] : []),
         "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1",
         "pipe:1",
       ],
