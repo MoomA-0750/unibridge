@@ -5451,6 +5451,10 @@
 }
 
 .assistantSessionTitle {
+  /* ★ボタンの中で縮めないと「…」が付かず、字の途中で切れた（PC 幅。2026-11-18 の点検） */
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
