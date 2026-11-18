@@ -620,12 +620,22 @@ public static partial class UnibridgeTools
     private static void CaptureVirtualWindow(EditorWindow w, int id, string outPath)
     {
         string elementsOut = GetArg("-elementsOut");
-        ImguiElement[] elements = RecordVirtualWindow(w);
+        // 画素の細かい画面（Retina・スマホ）のために、絵の部分を倍率を上げて描かせる（-pixelScale 2 など）。
+        // 部品の位置は点のまま（画面が描き直す）。上げるのは、窓が描く中の絵（プレビューの 3D・サムネイル）が
+        // 作る絵の細かさと、UI Toolkit の部分の絵の大きさ
+        float scale = Mathf.Clamp(ParseFloatArg("-pixelScale", 1f), 1f, 3f);
+        float pppBefore = EditorGUIUtility.pixelsPerPoint;
+        bool scaled = scale > pppBefore + 0.01f && TrySetPixelsPerPoint(scale);
+        ImguiElement[] elements;
+        try { elements = RecordVirtualWindow(w); }
+        finally { if (scaled) TrySetPixelsPerPoint(pppBefore); }
         Vector2 size = VirtualSize(w);
 
         // UI Toolkit の部分は Unity に描かせた絵を敷く（描かれるものが無ければ 1x1 の空の PNG）。
         // 配色は画面に合わせる（-uiTheme light|dark。無ければ Unity の配色のまま）
-        byte[] png = RenderVirtualUiLayer(w, size, GetArg("-uiTheme") ?? "");
+        byte[] png = RenderVirtualUiLayer(w, size, GetArg("-uiTheme") ?? "", scaled ? scale : 1f);
+        if (scale > 1f)
+            Debug.Log($"{WindowTag} 倍率 {scale} で撮りました（IMGUI の倍率を変えられた: {scaled}、絵の大きさ: {(png != null ? "あり" : "なし")}）");
         bool uiLayer = png != null;
         if (png == null)
         {

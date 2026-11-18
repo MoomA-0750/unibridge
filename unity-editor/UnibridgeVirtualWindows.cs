@@ -608,7 +608,7 @@ public static partial class UnibridgeTools
         }
     }
 
-    private static byte[] RenderVirtualUiLayer(EditorWindow w, Vector2 size, string theme = "")
+    private static byte[] RenderVirtualUiLayer(EditorWindow w, Vector2 size, string theme = "", float scale = 1f)
     {
         // ★ダイアログ（モーダル）の入れ子のループの中では描かない。ループの中で Unity に panel を描かせたら
         //   常駐の main thread が戻らなくなった（Modular Avatar の Setup Outfit のエラーの窓で実測。23分止まった）。
@@ -617,10 +617,25 @@ public static partial class UnibridgeTools
         // 一度に描けるのは 4096 まで。それより大きな窓（縦に長い Inspector）は絵を敷かない
         // （画面は絵を窓の大きさに引き伸ばして敷くので、切った絵では位置がずれる。文字は部品として出る）
         if (size.x > 4096 || size.y > 4096) return null;
+        // 倍率を上げて描く（絵の大きさが上限を越えるなら上げない）
+        if (size.x * scale > 4096 || size.y * scale > 4096) scale = 1f;
         var panel = w.rootVisualElement?.panel;
         MethodInfo repaint = panel?.GetType().GetMethod("Repaint", InstanceAny, null, new[] { typeof(Event) }, null);
         if (repaint == null) return null;
-        int pw = Mathf.Clamp(Mathf.RoundToInt(size.x), 1, 4096), ph = Mathf.Clamp(Mathf.RoundToInt(size.y), 1, 4096);
+        int pw = Mathf.Clamp(Mathf.RoundToInt(size.x * scale), 1, 4096), ph = Mathf.Clamp(Mathf.RoundToInt(size.y * scale), 1, 4096);
+        // panel の倍率（点 → 画素）を上げて、倍の大きさの絵いっぱいに描かせる。書き換えられなければ等倍で描く
+        PropertyInfo panelPpp = scale > 1f ? panel.GetType().GetProperty("pixelsPerPoint", InstanceAny) : null;
+        object pppBefore = null;
+        if (panelPpp != null && panelPpp.CanWrite)
+        {
+            try { pppBefore = panelPpp.GetValue(panel); panelPpp.SetValue(panel, scale); }
+            catch { pppBefore = null; }
+        }
+        if (scale > 1f && pppBefore == null)
+        {
+            pw = Mathf.Clamp(Mathf.RoundToInt(size.x), 1, 4096);
+            ph = Mathf.Clamp(Mathf.RoundToInt(size.y), 1, 4096);
+        }
         // ★Linear で描かせる。sRGB にすると、Unity が描いた（もう sRGB の）色をもう一度 sRGB に直して
         //   書き込み、暗い欄（#2a2a2a）が灰色（#6e6e6e）に、字が白っぽく浮いた（色空間が Linear のプロジェクト）
         RenderTexture rt = RenderTexture.GetTemporary(pw, ph, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
@@ -659,6 +674,10 @@ public static partial class UnibridgeTools
         }
         finally
         {
+            if (pppBefore != null)
+            {
+                try { panelPpp.SetValue(panel, pppBefore); } catch { }
+            }
             if (themeUndo.Count > 0)
             {
                 RestoreUiTheme(themeUndo);
