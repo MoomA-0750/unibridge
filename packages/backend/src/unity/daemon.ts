@@ -960,7 +960,7 @@ function createDaemon() {
   function findLockHolder(
     projectPath: string
   ): { pid: number; ours: boolean; orphanGroup?: number } | null {
-    if (os.platform() === "win32") return null;
+    if (os.platform() === "win32") return findLockHolderWin32(projectPath);
     const lockfile = path.join(projectPath, "Temp", "UnityLockfile");
     let pid = 0;
     try {
@@ -1003,6 +1003,37 @@ function createDaemon() {
       return { pid, ours: true, orphanGroup: pgid };
     }
     return { pid, ours: false };
+  }
+
+  /**
+   * Windows で、そのプロジェクトを開いている Unity を探す（lsof が無いので、起動引数の -projectPath で引く）。
+   * ★Windows では探さずに起動していて、backend を作り直したあと前の常駐が残っていると、新しい常駐が
+   *   「another Unity instance is running with this project open」で起動できなかった（2026-11-19、tofu の salt-avatar）。
+   *   うちが起動した常駐（-executeMethod UnibridgeTools.StartDaemon）だけを「うちの」とする
+   */
+  function findLockHolderWin32(projectPath: string): { pid: number; ours: boolean } | null {
+    let list: { ProcessId: number; CommandLine: string | null }[] = [];
+    try {
+      const out = execFileSync(
+        "powershell",
+        ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='Unity.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"],
+        { encoding: "utf-8", timeout: 15000, windowsHide: true },
+      ).trim();
+      if (!out) return null;
+      const parsed = JSON.parse(out) as typeof list | (typeof list)[number];
+      list = Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+      return null;
+    }
+    const want = path.resolve(projectPath).toLowerCase();
+    for (const p of list) {
+      const cmd = p.CommandLine ?? "";
+      const m = /-projectPath\s+("([^"]+)"|(\S+))/i.exec(cmd);
+      const opened = m ? path.resolve(m[2] ?? m[3]).toLowerCase() : "";
+      if (opened !== want || !p.ProcessId || p.ProcessId === process.pid) continue;
+      return { pid: p.ProcessId, ours: cmd.includes("UnibridgeTools.StartDaemon") };
+    }
+    return null;
   }
 
   async function launch(

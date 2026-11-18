@@ -1655,3 +1655,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の会話（salt-avatar）: Claude が Remove Avatar Dynamics をオフ（PhysBone を残す）にして保存したあと、本人が unibridge の Inspector（Unity の表示、窓 -5432）で Pipeline Manager に Blueprint ID を貼って保存すると、Remove Avatar Dynamics がオンに戻っていた。Claude は「unibridge とは別の Unity の窓」と読んだが、操作履歴では 16:53〜16:55 の窓 -5432 への入力（unibridge の Inspector）だった。
 - 見立て: 前から開いていた Inspector の編集画面（VRCQuestTools の Avatar Converter Settings の独自の編集画面）が、Claude が書く前の値を持ったまま残り、本人の入力で描き直したときに古い値を書き戻した（編集画面が自分の SerializedObject を読み直さない）。tofu で同じことを起こして確かめてはいない（本人のシーンを使うことになる）。
 - 直し方: 常駐が依頼を終えたとき、シーンを書き換えた依頼（Undo の記録が増えた）なら、開いている Inspector を全部作り直す（InspectorWindow.RefreshInspectors）。本人の Inspector への入力そのものは除く（入力中のフォーカスを落とさない）。
+
+## 2026-11-19 Windows で、残った常駐がロックを持ったまま新しい常駐が起動できなかった
+
+- tofu で backend を作り直したあと、salt-avatar の常駐が「Could not start the resident Unity (it exited during startup)」。Unity のログは「another Unity instance is running with this project open」。前の backend が起動した常駐（pid 66388、-executeMethod UnibridgeTools.StartDaemon）が引き継がれずに残っていた。
+- ロックを持っている Unity を探す findLockHolder が、Windows では何もせず null を返していた（lsof が無いため）。そのため「うちの常駐が残っていたら落として起動し直す」が Windows では働かず、起動してすぐ落ちていた。
+- 直し方: Windows では Win32_Process（PowerShell の Get-CimInstance）で Unity.exe の起動引数の -projectPath を見て、そのプロジェクトを開いている Unity を探す。StartDaemon で起動したものだけを「うちの」として落とす（人が開いた Unity は落とさず、今までどおり断る）。
