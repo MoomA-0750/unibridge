@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchObjectPreview, openPreviewStream, updatePreviewStream, type ObjectPreview } from "@/lib/api";
 import { onUnityContentChanged } from "@/lib/events";
 import { streamStats } from "@/lib/stream-stats";
-import { createVideoSink, type VideoSink } from "@/lib/video-sink";
+import { createVideoSink, VideoStallError, type VideoSink } from "@/lib/video-sink";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -119,6 +119,8 @@ export function ObjectPreviewPanel() {
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
+  /** 描かれないまま止まった配信を開き直した回数（対象ごと。数回で諦めて1枚ずつにする） */
+  const [reopen, setReopen] = useState(0);
   /** 配信へ視点を送る口（開いている間だけ） */
   const streamRef = useRef<{ sendPose: () => void } | null>(null);
   const rotatable = !!preview && preview.kind !== "texture" && preview.kind !== "static";
@@ -210,6 +212,12 @@ export function ObjectPreviewPanel() {
         }
       } catch (e) {
         if (ctrl.signal.aborted) return;
+        // 描かれないまま止まっただけ（映し方は壊れていない）なら開き直す（Scene と同じ）
+        if (sink.error instanceof VideoStallError && reopen < 3) {
+          console.warn("[Preview] 絵が描かれなくなったので配信を開き直します");
+          setReopen((r) => r + 1);
+          return;
+        }
         // 線で描けない（古い常駐・Unity が別の作業中など）。1枚ずつの頼みに戻す（理由は細かい1枚の方で出る）
         console.warn("[Preview] 配信で流せないので1枚ずつ頼みます", e);
         setNoStream(true);
@@ -224,7 +232,7 @@ export function ObjectPreviewPanel() {
     };
     // 角度は angleRef で送る（変わるたびに開き直さない）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canStream, targetId, targetAsset, rev, dumpedScenePath]);
+  }, [canStream, targetId, targetAsset, rev, dumpedScenePath, reopen]);
 
   // 視点を変えたら配信へ送る
   useEffect(() => {
