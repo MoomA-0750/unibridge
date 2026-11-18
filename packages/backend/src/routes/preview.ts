@@ -781,7 +781,9 @@ function poolEncoderLike(s: StreamSession) {
   prunePool();
   if (encoderPool.some((p) => p.enc.width === e.width && p.enc.height === e.height && p.enc.pixFmt === e.pixFmt)) return;
   while (encoderPool.length >= POOL_MAX) encoderPool.shift()!.enc.close();
-  const bitrate = s.rate.bitrate(maxBitrateFor(e.width, e.height, ENCODER_FPS));
+  // ★次の配信の初めのビットレートで作る（閉じた配信が回線に合わせて下げた値で作ると、次の配信の初めの値と
+  //   離れていて使われず、作り直しになった）
+  const bitrate = new RateController().bitrate(maxBitrateFor(e.width, e.height, ENCODER_FPS));
   encoderPool.push({ enc: new H264Encoder(s.encoderInfo, e.width, e.height, bitrate, e.pixFmt, ENCODER_FPS, true), until: Date.now() + POOL_TTL_MS });
   try {
     fs.writeFileSync(POOL_SIZES_FILE(), JSON.stringify(encoderPool.map((p) => ({ width: p.enc.width, height: p.enc.height, pixFmt: p.enc.pixFmt, bitrate: p.enc.bitrate }))));
@@ -801,8 +803,9 @@ export async function warmEncoderPoolAtStartup(): Promise<void> {
   const info = await probeVideoEncoder();
   if (!info || !Array.isArray(sizes)) return;
   for (const z of sizes.slice(0, POOL_MAX)) {
-    if (![z.width, z.height, z.bitrate].every((v) => Number.isFinite(v) && v > 0) || !["rgb24", "rgba", "nv12"].includes(z.pixFmt)) continue;
-    encoderPool.push({ enc: new H264Encoder(info, z.width, z.height, z.bitrate, z.pixFmt, ENCODER_FPS, true), until: Date.now() + POOL_TTL_MS });
+    if (![z.width, z.height].every((v) => Number.isFinite(v) && v >= 64 && v <= 3840) || !["rgb24", "rgba", "nv12"].includes(z.pixFmt)) continue;
+    const bitrate = new RateController().bitrate(maxBitrateFor(z.width, z.height, ENCODER_FPS));
+    encoderPool.push({ enc: new H264Encoder(info, z.width, z.height, bitrate, z.pixFmt, ENCODER_FPS, true), until: Date.now() + POOL_TTL_MS });
   }
 }
 
