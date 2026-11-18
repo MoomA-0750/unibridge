@@ -300,8 +300,24 @@ public static partial class UnibridgeTools
         float hfov = 2f * Mathf.Atan(Mathf.Tan(vfov * 0.5f * Mathf.Deg2Rad) * aspect) * Mathf.Rad2Deg;
         float fov = Mathf.Min(vfov, hfov);
         float radius = Mathf.Max(bounds.extents.magnitude, 0.0001f);
-        float dist = radius / Mathf.Sin(fov * 0.5f * Mathf.Deg2Rad) * 1.05f * zoom;
         Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
+        // ★形の箱の8隅が枠に収まる距離にする。外接球で決めていたので、腕を広げたアバターを縦長の枠で見ると
+        //   上下にも左右にも大きく余り、とても小さく映った（2026-11-19、画面の点検）
+        float tanV = Mathf.Tan(vfov * 0.5f * Mathf.Deg2Rad);
+        float tanH = tanV * aspect;
+        Quaternion inv = Quaternion.Inverse(rot);
+        float fit = 0f;
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 corner = bounds.extents;
+            corner.x *= (i & 1) == 0 ? -1f : 1f;
+            corner.y *= (i & 2) == 0 ? -1f : 1f;
+            corner.z *= (i & 4) == 0 ? -1f : 1f;
+            Vector3 c = inv * corner; // カメラから見た向き（z は奥）
+            fit = Mathf.Max(fit, Mathf.Abs(c.x) / tanH - c.z, Mathf.Abs(c.y) / tanV - c.z);
+        }
+        if (fit <= 0f) fit = radius / Mathf.Sin(fov * 0.5f * Mathf.Deg2Rad);
+        float dist = fit * 1.08f * zoom;
         cam.fieldOfView = vfov;
         cam.transform.rotation = rot;
         cam.transform.position = bounds.center + rot * new Vector3(0f, 0f, -dist);

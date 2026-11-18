@@ -35,7 +35,8 @@ export async function generateMetadata(): Promise<Metadata> {
     title: "unibridge",
     description: translate(locale, "app.description"),
     // iPhone・iPad でホーム画面に追加したとき、アプリとして開く（プッシュ通知はこの形でしか受け取れない）
-    appleWebApp: { capable: true, title: "unibridge", statusBarStyle: "black-translucent" },
+    // 状態バーは不透明（default）。透かすと画面が帯の下に入り、iOS が上の道具の並びをぼかした（ThemeWatcher が色を合わせる）
+    appleWebApp: { capable: true, title: "unibridge", statusBarStyle: "default" },
     icons: { apple: "/apple-touch-icon.png" },
   };
 }
