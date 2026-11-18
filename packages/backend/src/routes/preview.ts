@@ -571,10 +571,12 @@ previewRouter.get("/object", async (c) => {
   if (!assetPath && !targetId) return c.json({ error: "assetPath or targetId is required" }, 400);
   const outPath = path.join(config.screenshotDir, `object-preview-${objectSeq++}.img`);
   const args = ["-out", outPath];
-  for (const k of ["width", "height", "yaw", "pitch"]) {
+  for (const k of ["width", "height", "yaw", "pitch", "distance"]) {
     const v = numberParam(c, k);
     if (v !== null) args.push(`-${k}`, v);
   }
+  const rev = c.req.query("rev");
+  if (rev && /^[\w-]{1,32}$/.test(rev)) args.push("-rev", rev);
   if (assetPath) args.push("-assetPath", assetPath);
   else args.push("-targetId", targetId);
 
@@ -654,6 +656,11 @@ previewRouter.get("/meta", (c) => {
 
 type StreamSession = {
   pose: Record<string, number> | null;
+  /**
+   * Preview タブの選んだ物（UnibridgePreview.cs）。あれば Scene ではなくこれを描く。視点は pose の
+   * yaw・pitch・distance（寄り。1 で形に合わせた距離）だけを使う。rev は画面が数えた中身の変化の番号
+   */
+  object?: { assetPath?: string; targetId?: string; rev: string };
   /** Game ビュー（シーンのカメラから見た絵。視点は使わない） */
   game: boolean;
   width: number;
@@ -830,7 +837,34 @@ function frameStreamFor(s: StreamSession): UnityFrameStream | null {
  * 1枚描く。動画で、視点が決まっている（か Game ビュー）なら、つなぎっぱなしの線で頼む。
  * 視点の無い1枚（自動で寄せる）と、線が使えないときは今までどおり `/run` で頼む
  */
+function objectArgs(s: StreamSession): string[] {
+  const o = s.object!;
+  const args = ["-width", String(s.width), "-height", String(s.height), "-nv12", "1", "-objectPreview", "1", "-rev", o.rev];
+  if (o.assetPath) args.push("-assetPath", o.assetPath);
+  else if (o.targetId) args.push("-targetId", o.targetId);
+  for (const k of ["yaw", "pitch", "distance"] as const) args.push(`-${k}`, String(s.pose?.[k] ?? (k === "distance" ? 1 : 0)));
+  if (s.scenePath) args.push("-scenePath", s.scenePath);
+  return args;
+}
+
 async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
+  if (s.object) {
+    // ★Preview は線（h264）でしか描かない。描けなければ（古い常駐・動画にできない）画面は1枚ずつの頼みに戻る
+    const stream = s.codec === "h264" ? frameStreamFor(s) : null;
+    if (!stream) throw new Error("object-preview-needs-stream");
+    const t0 = Date.now();
+    const f = await stream.request(objectArgs(s));
+    return {
+      buf: f.buf,
+      pose: null,
+      unityMs: Math.round(f.renderMs),
+      jobMs: Date.now() - t0,
+      format: f.format,
+      pushed: true,
+      readbackMs: Math.round(f.readbackMs),
+      queueMs: Math.round(f.queueMs),
+    };
+  }
   if (s.codec === "h264" && (s.game || s.pose)) {
     const stream = frameStreamFor(s);
     if (stream) {
@@ -935,6 +969,17 @@ previewRouter.get("/stream", async (c) => {
     wake: null,
     onChange: null,
   };
+  if (c.req.query("object") === "1") {
+    const assetPath = c.req.query("assetPath") || undefined;
+    const targetId = c.req.query("targetId") || undefined;
+    if (!assetPath && !targetId) return c.json({ error: "assetPath or targetId is required" }, 400);
+    session.object = { assetPath, targetId, rev: (c.req.query("rev") ?? "0").slice(0, 32) };
+    const num = (k: string, d: number) => {
+      const v = Number(c.req.query(k));
+      return Number.isFinite(v) ? v : d;
+    };
+    session.pose = { targetX: 0, targetY: 0, targetZ: 0, yaw: num("yaw", 210), pitch: num("pitch", 10), distance: num("distance", 1), ortho: 0 };
+  }
   streamSessions.set(sid, session);
   // どの端末がどの映し方で受けているか（WebCodecs・MSE）。スマホだけちらつく、などを追うため
   if (encoderInfo) {
@@ -1377,6 +1422,10 @@ previewRouter.post("/stream/:sid", async (c) => {
       session.view = next;
       changed = true;
     }
+  }
+  if (session.object && typeof body.rev === "string" && body.rev !== session.object.rev) {
+    session.object.rev = body.rev;
+    changed = true;
   }
   if ("selected" in body) {
     const next = typeof body.selected === "string" && body.selected ? body.selected : undefined;

@@ -581,6 +581,11 @@ export async function openPreviewStream(
     sink?: VideoSink | null;
     /** Scene の表示（lib/sceneView.ts の sceneViewFlags） */
     view?: string;
+    /**
+     * Preview タブの選んだ物を描く（Scene ではなく）。視点は yaw・pitch・distance（寄り。1 で形に合わせた距離）。
+     * 動画で流せないときは開けずに例外になる（呼ぶ側は1枚ずつの頼みに戻る）
+     */
+    object?: { assetPath?: string; targetId?: string; rev: string; yaw: number; pitch: number; distance: number };
   },
   signal: AbortSignal,
 ): Promise<{
@@ -607,6 +612,15 @@ export async function openPreviewStream(
   if (opts.view) params.set("view", opts.view);
   // Game ビュー（シーンのカメラから見た絵）
   if (opts.game) params.set("game", "1");
+  if (opts.object) {
+    params.set("object", "1");
+    if (opts.object.assetPath) params.set("assetPath", opts.object.assetPath);
+    else if (opts.object.targetId) params.set("targetId", opts.object.targetId);
+    params.set("rev", opts.object.rev);
+    params.set("yaw", opts.object.yaw.toFixed(1));
+    params.set("pitch", opts.object.pitch.toFixed(1));
+    params.set("distance", opts.object.distance.toFixed(3));
+  }
   if (opts.sink) {
     params.set("codec", "h264");
     params.set("sink", opts.sink.kind);
@@ -721,6 +735,8 @@ export async function updatePreviewStream(
     selected?: string;
     /** Scene の表示（空ならふつう） */
     view?: string;
+    /** Preview の配信で、中身が変わった（描き直す。形を焼き直す） */
+    rev?: string;
   },
 ): Promise<void> {
   await fetch(`/api/preview/stream/${sid}`, {
@@ -1936,7 +1952,7 @@ export type ObjectPreview = { url: string; kind: string } | null;
 export async function fetchObjectPreview(
   target: { assetPath?: string; targetId?: string },
   size: { width: number; height: number },
-  angle: { yaw: number; pitch: number },
+  angle: { yaw: number; pitch: number; distance?: number; rev?: string },
   signal?: AbortSignal,
 ): Promise<ObjectPreview> {
   const q = new URLSearchParams({
@@ -1945,6 +1961,8 @@ export async function fetchObjectPreview(
     yaw: angle.yaw.toFixed(1),
     pitch: angle.pitch.toFixed(1),
   });
+  if (angle.distance !== undefined) q.set("distance", angle.distance.toFixed(3));
+  if (angle.rev !== undefined) q.set("rev", angle.rev);
   if (target.assetPath) q.set("assetPath", target.assetPath);
   else if (target.targetId) q.set("targetId", target.targetId);
   const path = `/api/preview/object?${q}`;

@@ -22,7 +22,7 @@ using UnityEditor;
 // [4バイト長][JSON の見出し][4バイト長][画素] で返す。ファイルは使わない。
 //
 // 視点の無い1枚（自動で寄せる）は backend が今までどおり `/run` で頼む（寄せた結果の
-// ログを読むため）。ここで扱うのは視点のある Scene と Game だけ。
+// ログを読むため）。ここで扱うのは視点のある Scene と Game と、Preview タブの選んだ物（`-objectPreview 1`）。
 // ---------------------------------------------------------------------------
 public static partial class UnibridgeTools
 {
@@ -233,13 +233,28 @@ public static partial class UnibridgeTools
                 return;
             }
 
-            if (!TryReadPose(out PreviewPose pose))
+            RenderTexture rt;
+            bool objectPreview = GetArg("-objectPreview") == "1";
+            if (objectPreview)
             {
-                SendFrameError(conn, want.id, "no-pose");
-                return;
+                // Preview タブの、選んだ物だけを描く絵（UnibridgePreview.cs）。視点は yaw・pitch・distance（寄り）だけ
+                rt = RenderObjectPreviewForStream(width, height, out string why);
+                if (rt == null || !SystemInfo.supportsAsyncGPUReadback)
+                {
+                    SendFrameError(conn, want.id, why ?? "no-async-readback");
+                    return;
+                }
             }
-            List<GameObject> outline = ResolveOutlineTargets(GetArg("-selectedId"));
-            RenderTexture rt = RenderPreviewToTarget(pose, width, height, outline);
+            else
+            {
+                if (!TryReadPose(out PreviewPose pose))
+                {
+                    SendFrameError(conn, want.id, "no-pose");
+                    return;
+                }
+                List<GameObject> outline = ResolveOutlineTargets(GetArg("-selectedId"));
+                rt = RenderPreviewToTarget(pose, width, height, outline);
+            }
 
             if (!SystemInfo.supportsAsyncGPUReadback)
             {

@@ -233,7 +233,7 @@ export const en: Record<keyof typeof ja, string> = {
   "inspector_head.open_preview_hint": "Show a preview of the selection in its own tab",
   "object_preview.none": "This object has no preview",
   "object_preview.no_selection": "Select something in the Hierarchy or Project to preview it here",
-  "object_preview.hint": "Drag to rotate",
+  "object_preview.hint": "Drag to rotate, wheel or pinch to zoom, double-click to reset",
   "object_preview.alt": "Preview of the selection",
   "inspector_head.unity_view_hint": "Show the top part (name, tag, Transform and so on) as Unity draws it too",
   "files.icon_size": "Icon size",

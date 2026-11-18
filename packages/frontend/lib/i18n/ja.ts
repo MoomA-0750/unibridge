@@ -243,7 +243,7 @@ export const ja = {
   "inspector_head.open_preview_hint": "選んだ物のプレビューを別のタブで出す",
   "object_preview.none": "この物にはプレビューがありません",
   "object_preview.no_selection": "Hierarchy か Project で選ぶと、ここにプレビューが出ます",
-  "object_preview.hint": "ドラッグで回す",
+  "object_preview.hint": "ドラッグで回す・ホイールか2本指で寄る・ダブルクリックで戻す",
   "object_preview.alt": "選んだ物のプレビュー",
   "inspector_head.unity_view_hint": "上の部分（名前・タグ・Transform など）も Unity の描画で出す",
   "files.icon_size": "アイコンの大きさ",

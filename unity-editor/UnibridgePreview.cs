@@ -14,6 +14,9 @@
 //
 // 呼び出し: -executeMethod UnibridgeTools.RenderObjectPreview -out <path>
 //           (-assetPath Assets/... | -targetId <GlobalObjectId>) [-width 512] [-height 512] [-yaw 30] [-pitch 15]
+//           [-distance 1]（寄り。1 で形に合わせた距離、小さいほど寄る）[-rev N]（画面が中身の変化を数えた番号）
+// 配信（UnibridgeFrameStream.cs の `-objectPreview 1`）も同じ材料で描く。回すたびに作り直すと重いので、
+// 描く場（PreviewRenderUtility）と焼いた形は使い回し、シーン・アセットが変わったら捨てる（2026-11-19）
 // 結果: `[UnibridgePreview] object {"kind":..., "format":"jpg"|"png", "width":..., "height":...}` の1行
 //       （描けない物は kind が "none" で、絵は書かない）
 //
@@ -42,11 +45,12 @@ public static partial class UnibridgeTools
             int height = Mathf.Clamp(ParseIntArg("-height", 512), 32, 2048);
             float yaw = ParseFloatArg("-yaw", 30f);
             float pitch = Mathf.Clamp(ParseFloatArg("-pitch", 15f), -89f, 89f);
+            float zoom = ClampPreviewZoom(ParseFloatArg("-distance", 1f));
 
             string assetPath = GetArg("-assetPath");
             UnityEngine.Object target = ResolvePreviewTarget(assetPath, GetArg("-targetId"));
 
-            Texture2D tex = RenderObjectPreviewTexture(target, assetPath, width, height, yaw, pitch, out string kind);
+            Texture2D tex = RenderObjectPreviewTexture(target, assetPath, width, height, yaw, pitch, zoom, out string kind);
             if (tex == null)
             {
                 Debug.Log("[UnibridgePreview] object {\"kind\":\"none\",\"name\":\"" + EscapeJson(target.name) + "\"}");
@@ -97,7 +101,7 @@ public static partial class UnibridgeTools
     }
 
     private static Texture2D RenderObjectPreviewTexture(
-        UnityEngine.Object target, string assetPath, int width, int height, float yaw, float pitch, out string kind)
+        UnityEngine.Object target, string assetPath, int width, int height, float yaw, float pitch, float zoom, out string kind)
     {
         if (target is Sprite sprite && sprite.texture != null)
         {
@@ -109,39 +113,12 @@ public static partial class UnibridgeTools
             kind = "texture";
             return RenderTextureFit((Texture)target, width, height);
         }
-        if (target is Material material)
+        ObjectPreviewScene scene = GetObjectPreviewScene(target, assetPath, GetArg("-rev"));
+        if (scene != null)
         {
-            kind = "material";
-            if (previewSphereMesh == null) previewSphereMesh = Resources.GetBuiltinResource<Mesh>("New-Sphere.fbx");
-            var items = new List<PreviewMeshItem>
-            {
-                new PreviewMeshItem { mesh = previewSphereMesh, matrix = Matrix4x4.identity, materials = new[] { material } },
-            };
-            return RenderPreviewMeshes(items, previewSphereMesh.bounds, width, height, yaw, pitch);
-        }
-        if (target is Mesh mesh)
-        {
-            kind = "mesh";
-            var items = new List<PreviewMeshItem>
-            {
-                new PreviewMeshItem { mesh = mesh, matrix = Matrix4x4.identity, materials = new Material[0] },
-            };
-            return RenderPreviewMeshes(items, mesh.bounds, width, height, yaw, pitch);
-        }
-        if (target is GameObject go)
-        {
-            kind = "object";
-            var baked = new List<Mesh>();
-            try
-            {
-                var items = CollectPreviewMeshes(go, baked, out Bounds bounds);
-                if (items.Count == 0) { kind = "none"; return null; }
-                return RenderPreviewMeshes(items, bounds, width, height, yaw, pitch);
-            }
-            finally
-            {
-                foreach (Mesh m in baked) UnityEngine.Object.DestroyImmediate(m);
-            }
+            kind = scene.kind;
+            if (scene.items.Count == 0) { kind = "none"; return null; }
+            return RenderPreviewMeshes(scene.items, scene.bounds, width, height, yaw, pitch, zoom);
         }
 
         // それ以外は、Unity の Editor が描ける静止画があればそれを使う（アニメーション・音などは描けないことが多い）
@@ -220,53 +197,196 @@ public static partial class UnibridgeTools
         return b;
     }
 
-    private static Texture2D RenderPreviewMeshes(List<PreviewMeshItem> items, Bounds bounds, int width, int height, float yaw, float pitch)
+    private static float ClampPreviewZoom(float z) => Mathf.Clamp(float.IsNaN(z) || z <= 0f ? 1f : z, 0.05f, 10f);
+
+    // --- 描く材料の使い回し -------------------------------------------------------
+    // ★回すたびに PreviewRenderUtility（中に専用のシーンを作る）を作って捨て、アバターの SkinnedMesh を
+    //   全部焼き直していた。salt-avatar で1枚 100〜200ms かかり、Preview を回すと 6〜9 枚／秒しか出なかった
+    //   （2026-11-19、本人の「もっさりしている」）。描く場は1つを使い回し、焼いた形は対象と画面の番号（-rev）
+    //   ごとに取っておく。シーン・アセットが変わった（ObjectChangeEvents・Undo）ら捨てて焼き直す
+
+    private class ObjectPreviewScene
+    {
+        public string key;
+        public string kind;
+        public List<PreviewMeshItem> items = new List<PreviewMeshItem>();
+        public readonly List<Mesh> baked = new List<Mesh>();
+        public Bounds bounds;
+    }
+
+    private static ObjectPreviewScene objectPreviewScene;
+    private static PreviewRenderUtility objectPreviewPru;
+    private static RenderTexture objectPreviewTarget;
+
+    [InitializeOnLoadMethod]
+    private static void HookObjectPreviewCache()
+    {
+        ObjectChangeEvents.changesPublished += OnObjectPreviewChanges;
+        Undo.undoRedoPerformed += DropObjectPreviewScene;
+        AssemblyReloadEvents.beforeAssemblyReload += ReleaseObjectPreview;
+        EditorApplication.quitting += ReleaseObjectPreview;
+    }
+
+    private static void OnObjectPreviewChanges(ref ObjectChangeEventStream stream) => DropObjectPreviewScene();
+
+    private static void DropObjectPreviewScene()
+    {
+        if (objectPreviewScene == null) return;
+        foreach (Mesh m in objectPreviewScene.baked) if (m != null) UnityEngine.Object.DestroyImmediate(m);
+        objectPreviewScene = null;
+    }
+
+    private static void ReleaseObjectPreview()
+    {
+        DropObjectPreviewScene();
+        if (objectPreviewPru != null)
+        {
+            objectPreviewPru.Cleanup();
+            objectPreviewPru = null;
+        }
+        if (objectPreviewTarget != null)
+        {
+            objectPreviewTarget.Release();
+            UnityEngine.Object.DestroyImmediate(objectPreviewTarget);
+            objectPreviewTarget = null;
+        }
+    }
+
+    private static PreviewRenderUtility SharedObjectPreviewPru()
+    {
+        if (objectPreviewPru == null) objectPreviewPru = new PreviewRenderUtility();
+        return objectPreviewPru;
+    }
+
+    /// <summary>形のある物（Material・Mesh・GameObject）の描く材料。形の無い物は null</summary>
+    private static ObjectPreviewScene GetObjectPreviewScene(UnityEngine.Object target, string assetPath, string rev)
+    {
+        if (!(target is Material) && !(target is Mesh) && !(target is GameObject)) return null;
+        string key = (string.IsNullOrEmpty(assetPath) ? target.GetInstanceID().ToString() : assetPath) + "|" + (rev ?? "");
+        // ★Material は球と材質の参照だけなので、材質の値が変わってもそのまま描き直せる。取っておくのは形の方
+        if (objectPreviewScene != null && objectPreviewScene.key == key) return objectPreviewScene;
+        DropObjectPreviewScene();
+        var scene = new ObjectPreviewScene { key = key };
+        if (target is Material material)
+        {
+            scene.kind = "material";
+            if (previewSphereMesh == null) previewSphereMesh = Resources.GetBuiltinResource<Mesh>("New-Sphere.fbx");
+            scene.items.Add(new PreviewMeshItem { mesh = previewSphereMesh, matrix = Matrix4x4.identity, materials = new[] { material } });
+            scene.bounds = previewSphereMesh.bounds;
+        }
+        else if (target is Mesh mesh)
+        {
+            scene.kind = "mesh";
+            scene.items.Add(new PreviewMeshItem { mesh = mesh, matrix = Matrix4x4.identity, materials = new Material[0] });
+            scene.bounds = mesh.bounds;
+        }
+        else
+        {
+            scene.kind = "object";
+            scene.items = CollectPreviewMeshes((GameObject)target, scene.baked, out scene.bounds);
+        }
+        objectPreviewScene = scene;
+        return scene;
+    }
+
+    private static void SetupPreviewCamera(PreviewRenderUtility pru, Bounds bounds, int width, int height, float yaw, float pitch, float zoom)
+    {
+        Camera cam = pru.camera;
+        // 縦長の枠では横の画角で収まりを決める（縦の画角だけで決めると左右が切れる）
+        float aspect = (float)width / height;
+        float vfov = 30f;
+        float hfov = 2f * Mathf.Atan(Mathf.Tan(vfov * 0.5f * Mathf.Deg2Rad) * aspect) * Mathf.Rad2Deg;
+        float fov = Mathf.Min(vfov, hfov);
+        float radius = Mathf.Max(bounds.extents.magnitude, 0.0001f);
+        float dist = radius / Mathf.Sin(fov * 0.5f * Mathf.Deg2Rad) * 1.05f * zoom;
+        Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
+        cam.fieldOfView = vfov;
+        cam.transform.rotation = rot;
+        cam.transform.position = bounds.center + rot * new Vector3(0f, 0f, -dist);
+        // 寄ると形の内側に入る。手前の面は距離に比べて小さく取る
+        cam.nearClipPlane = Mathf.Max(0.0001f, Mathf.Max(dist * 0.01f, dist - radius * 1.5f));
+        cam.farClipPlane = dist + radius * 1.5f;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0.19f, 0.19f, 0.19f, 1f);
+
+        pru.lights[0].intensity = 1.1f;
+        pru.lights[0].transform.rotation = rot * Quaternion.Euler(40f, 40f, 0f);
+        pru.lights[1].intensity = 0.6f;
+        pru.lights[1].transform.rotation = rot * Quaternion.Euler(340f, 218f, 177f);
+        pru.ambientColor = new Color(0.25f, 0.25f, 0.25f, 0f);
+    }
+
+    private static void DrawPreviewItems(PreviewRenderUtility pru, List<PreviewMeshItem> items)
     {
         if (previewFallbackMaterial == null)
             previewFallbackMaterial = new Material(Shader.Find("Standard")) { hideFlags = HideFlags.HideAndDontSave };
+        foreach (PreviewMeshItem item in items)
+        {
+            if (item.mesh == null) continue;
+            for (int sub = 0; sub < item.mesh.subMeshCount; sub++)
+            {
+                Material mat = item.materials.Length > 0 ? item.materials[Mathf.Min(sub, item.materials.Length - 1)] : null;
+                pru.DrawMesh(item.mesh, item.matrix, mat != null ? mat : previewFallbackMaterial, sub);
+            }
+        }
+    }
 
-        var pru = new PreviewRenderUtility();
+    private static Texture2D RenderPreviewMeshes(List<PreviewMeshItem> items, Bounds bounds, int width, int height, float yaw, float pitch, float zoom)
+    {
+        PreviewRenderUtility pru = SharedObjectPreviewPru();
+        SetupPreviewCamera(pru, bounds, width, height, yaw, pitch, zoom);
+        pru.BeginStaticPreview(new Rect(0, 0, width, height));
+        DrawPreviewItems(pru, items);
+        pru.Render(false, false);
+        return pru.EndStaticPreview();
+    }
+
+    /// <summary>
+    /// 配信の1枚（UnibridgeFrameStream.cs の `-objectPreview 1`）。描いた RenderTexture を返し、読むのは配信の側
+    /// （GPU で NV12 にして AsyncGPUReadback）。描けない物は null と理由
+    /// </summary>
+    private static RenderTexture RenderObjectPreviewForStream(int width, int height, out string error)
+    {
+        error = null;
+        string assetPath = GetArg("-assetPath");
+        UnityEngine.Object target;
         try
         {
-            Camera cam = pru.camera;
-            // 縦長の枠では横の画角で収まりを決める（縦の画角だけで決めると左右が切れる）
-            float aspect = (float)width / height;
-            float vfov = 30f;
-            float hfov = 2f * Mathf.Atan(Mathf.Tan(vfov * 0.5f * Mathf.Deg2Rad) * aspect) * Mathf.Rad2Deg;
-            float fov = Mathf.Min(vfov, hfov);
-            float radius = Mathf.Max(bounds.extents.magnitude, 0.0001f);
-            float dist = radius / Mathf.Sin(fov * 0.5f * Mathf.Deg2Rad) * 1.05f;
-            Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
-            cam.fieldOfView = vfov;
-            cam.transform.rotation = rot;
-            cam.transform.position = bounds.center + rot * new Vector3(0f, 0f, -dist);
-            cam.nearClipPlane = Mathf.Max(0.0001f, dist - radius * 1.5f);
-            cam.farClipPlane = dist + radius * 1.5f;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.19f, 0.19f, 0.19f, 1f);
-
-            pru.lights[0].intensity = 1.1f;
-            pru.lights[0].transform.rotation = rot * Quaternion.Euler(40f, 40f, 0f);
-            pru.lights[1].intensity = 0.6f;
-            pru.lights[1].transform.rotation = rot * Quaternion.Euler(340f, 218f, 177f);
-            pru.ambientColor = new Color(0.25f, 0.25f, 0.25f, 0f);
-
-            pru.BeginStaticPreview(new Rect(0, 0, width, height));
-            foreach (PreviewMeshItem item in items)
-            {
-                for (int sub = 0; sub < item.mesh.subMeshCount; sub++)
-                {
-                    Material mat = item.materials.Length > 0 ? item.materials[Mathf.Min(sub, item.materials.Length - 1)] : null;
-                    pru.DrawMesh(item.mesh, item.matrix, mat != null ? mat : previewFallbackMaterial, sub);
-                }
-            }
-            pru.Render(false, false);
-            return pru.EndStaticPreview();
+            target = ResolvePreviewTarget(assetPath, GetArg("-targetId"));
         }
-        finally
+        catch (Exception e)
         {
-            pru.Cleanup();
+            error = e.Message;
+            return null;
         }
+        ObjectPreviewScene scene = GetObjectPreviewScene(target, assetPath, GetArg("-rev"));
+        if (scene == null || scene.items.Count == 0)
+        {
+            error = "not-rotatable";
+            return null;
+        }
+        float yaw = ParseFloatArg("-yaw", 30f);
+        float pitch = Mathf.Clamp(ParseFloatArg("-pitch", 15f), -89f, 89f);
+        float zoom = ClampPreviewZoom(ParseFloatArg("-distance", 1f));
+        if (objectPreviewTarget == null || objectPreviewTarget.width != width || objectPreviewTarget.height != height)
+        {
+            if (objectPreviewTarget != null) { objectPreviewTarget.Release(); UnityEngine.Object.DestroyImmediate(objectPreviewTarget); }
+            objectPreviewTarget = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            objectPreviewTarget.Create();
+        }
+        PreviewRenderUtility pru = SharedObjectPreviewPru();
+        SetupPreviewCamera(pru, scene.bounds, width, height, yaw, pitch, zoom);
+        // 照明と描き先の控え・戻しは PRU に任せ、描き先だけを自分の RenderTexture にする。
+        // ★EndStaticPreview は描いた絵をその場で CPU へ読む（ReadPixels で GPU を待つ）ので使わない。EndPreview は読まずに戻すだけ
+        pru.BeginStaticPreview(new Rect(0, 0, width, height));
+        pru.camera.targetTexture = objectPreviewTarget;
+        DrawPreviewItems(pru, scene.items);
+        pru.Render(false, false);
+        pru.EndPreview();
+        return objectPreviewTarget;
     }
 
     /// <summary>テクスチャを縦横比を保ったまま枠に収まる大きさで写す</summary>

@@ -7065,6 +7065,7 @@
 }
 
 .objectPreviewBox {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -7087,6 +7088,30 @@
   max-height: 100%;
   object-fit: contain;
   pointer-events: none;
+}
+
+/* 配信の動画と、止まったときに重ねる細かい1枚（同じ位置・大きさに重ねる） */
+.objectPreviewLayer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+img.objectPreviewLayer {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+}
+
+.objectPreviewLayer canvas,
+.objectPreviewLayer video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* -------------------------------------------------------------------------
