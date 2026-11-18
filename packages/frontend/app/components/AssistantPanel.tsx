@@ -1,5 +1,6 @@
 "use client";
 
+import { projectScope } from "@/lib/project-scope";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSessionState } from "@/lib/use-session-state";
 import {
@@ -321,10 +322,19 @@ function formatWhen(iso: string): string {
   return `${d.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} ${hm}`;
 }
 
+/**
+ * 前に開いていた会話は、プロジェクトごとに覚える。
+ * ★1つしか覚えていなかったので、salt-avatar で開いた会話が ub-world-test を開いても出て、
+ *   その会話の値のカードが ub-world-test のシーンを読みに行って失敗した（2026-11-18 の点検）
+ */
+function sessionKey(): string {
+  return `${SESSION_KEY}.${projectScope() ?? ""}`;
+}
+
 function rememberSession(id: string | null) {
   try {
-    if (id) window.localStorage.setItem(SESSION_KEY, id);
-    else window.localStorage.removeItem(SESSION_KEY);
+    if (id) window.localStorage.setItem(sessionKey(), id);
+    else window.localStorage.removeItem(sessionKey());
   } catch {
     // 覚えられなくても、この画面の間は効く
   }
@@ -417,11 +427,14 @@ export function AssistantPanel() {
       // 前に開いていた会話（無ければ一番新しいもの）
       let remembered: string | null = null;
       try {
-        remembered = window.localStorage.getItem(SESSION_KEY);
+        remembered = window.localStorage.getItem(sessionKey());
       } catch {
         // 読めなくてもよい
       }
-      const pick = list.find((x) => x.id === remembered) ?? list[0] ?? null;
+      // 前に開いていた会話。無ければこのプロジェクトの一番新しい会話（ほかのプロジェクトの会話は選ばない）
+      const here = projectScope();
+      const pick =
+        list.find((x) => x.id === remembered) ?? list.find((x) => (x.projectId ?? null) === here) ?? null;
       setCurrentId(pick?.id ?? null);
     }, 0);
     // 一覧は見えている間だけ、ゆっくり（ほかの画面で始めた会話を拾うため）
