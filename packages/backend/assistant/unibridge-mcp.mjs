@@ -121,8 +121,9 @@ async function followUploadRequest(id) {
           requestId: id,
           shownOn: "nowhere yet (no unibridge page of this project is open)",
           message:
-            "The upload confirmation could not be shown because no unibridge page of this project is open. Nothing was uploaded. " +
-            "Tell the user to open this project in unibridge (the Claude panel shows the confirmation card) and end your reply. " +
+            "The upload confirmation is waiting because no unibridge page of this project is open yet. Nothing was uploaded. " +
+            "It stays open for an hour: when the user opens this project's page in unibridge, the confirmation card appears in the Claude panel " +
+            "and agreeing starts the upload right away, so they do not need to ask you again. Tell the user that, and end your reply. " +
             "If they ask you to continue, call upload_status with this requestId.",
         };
       }

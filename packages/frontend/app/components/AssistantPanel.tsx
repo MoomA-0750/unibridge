@@ -352,8 +352,51 @@ function ChatUploadConsent() {
   const upload = useUploadOptional();
   const register = upload?.registerConsentHost;
   useEffect(() => (register ? register() : undefined), [register]);
-  if (!upload?.consent || upload.consent.source !== "claude") return null;
+  if (!upload) return <ElsewhereUploadConsent />;
+  if (!upload.consent || upload.consent.source !== "claude") return null;
   return <UploadConsentCard consent={upload.consent} onAgree={upload.agreeConsent} onCancel={upload.declineConsent} />;
+}
+
+/**
+ * プロジェクト一覧の画面（アップロードを受け持てない）の Claude パネルで、確認を待っているアップロードがあれば、
+ * そのプロジェクトのページを開く案内を出す。★一覧の画面で頼むと、確認のカードがどこにも出ず、本人には
+ * 何が止まっているのか分からなかった（2026-11-19）。見るだけで、依頼は受け持たない
+ */
+function ElsewhereUploadConsent() {
+  const t = useT();
+  const [pending, setPending] = useState<{ projectId: string; targetName?: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const res = await fetch("/api/upload/requests/active", { cache: "no-store" });
+        const body = (await res.json()) as { request: { status: string; projectId: string; targetName?: string } | null };
+        if (!alive) return;
+        const r = body.request;
+        setPending(r && r.status === "pending" ? { projectId: r.projectId, targetName: r.targetName } : null);
+      } catch {
+        // 読めなくても次で
+      }
+      if (alive) timer = window.setTimeout(() => void tick(), 4000);
+    };
+    void tick();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!pending) return null;
+  return (
+    <div className={styles.assistantPermission} role="status">
+      <span>{t("assistant.upload_elsewhere", { name: pending.targetName ?? pending.projectId })}</span>
+      <span className={styles.assistantActions}>
+        <a className={styles.uploadButton} href={`/project/${encodeURIComponent(pending.projectId)}`}>
+          {t("assistant.upload_open_project")}
+        </a>
+      </span>
+    </div>
+  );
 }
 
 /** 会話の欄の一番下から2画面ぶんの中の写真が、まだ読み込み中か（開いた直後に落ち着くまで待つ） */

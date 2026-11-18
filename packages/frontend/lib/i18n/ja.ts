@@ -498,6 +498,8 @@ export const ja = {
   "assistant.usage_weekly": "週（全モデル）",
   "assistant.usage_resets": "{at} に戻る",
   "assistant.usage_unknown": "まだ分かりません（Claude が返答したときに届きます）",
+  "assistant.upload_elsewhere": "{name} のアップロードの確認を待っています。プロジェクトのページで確認のカードを押すと、そのまま上がります",
+  "assistant.upload_open_project": "プロジェクトを開く",
   "assistant.new": "新しい会話",
   "assistant.thinking": "Claude が作業しています…",
   "assistant.cancelled": "止めました。",

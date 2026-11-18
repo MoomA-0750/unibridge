@@ -59,8 +59,12 @@ export type UploadRequest = {
 
 const FINAL: UploadRequestStatus[] = ["succeeded", "failed", "cancelled", "expired"];
 
-/** どの画面も見に来ないまま、これより経ったら諦める（画面を開いていない） */
-const UNCLAIMED_TTL_MS = 2 * 60 * 1000;
+/**
+ * どの画面も見に来ないまま、これより経ったら諦める（画面を開いていない）。
+ * ★2 分で諦めていたので、本人がプロジェクトのページを開いていないと依頼が消え、開いてから「アップロードして」と
+ *   頼み直すことになった（2026-11-19、salt-avatar の会話）。開いたら確認のカードが出て、押せばそのまま上がるように待つ
+ */
+const UNCLAIMED_TTL_MS = 60 * 60 * 1000;
 /** 確認のカードを出したまま本人が押さずに、これより経ったら諦める */
 const UNANSWERED_TTL_MS = 60 * 60 * 1000;
 /** 終わった依頼を覚えておく時間（道具が結果を読みに来るまで） */

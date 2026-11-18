@@ -488,6 +488,8 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.usage_weekly": "Weekly · all models",
   "assistant.usage_resets": "Resets at {at}",
   "assistant.usage_unknown": "Not known yet (arrives when Claude replies)",
+  "assistant.upload_elsewhere": "The upload of {name} is waiting for your confirmation. Press the card on the project page and it uploads right away",
+  "assistant.upload_open_project": "Open the project",
   "assistant.new": "New conversation",
   "assistant.thinking": "Claude is working…",
   "assistant.cancelled": "Stopped.",
