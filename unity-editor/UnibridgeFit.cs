@@ -153,11 +153,21 @@ public static partial class UnibridgeTools
             }
             if (headLocal.Count == 0) { Debug.LogError("[UnibridgeFit] error the head mesh has no vertices on the Head bone; pass headPaths"); Done(1); return; }
 
-            float top = headLocal.Max(p => p.y);
-            float back = headLocal.Min(p => p.z);
-            float left = headLocal.Min(p => p.x);
-            float right = headLocal.Max(p => p.x);
-            float front = headLocal.Max(p => p.z);
+            // 頭頂は、頭の真ん中の柱（左右の真ん中・前後の真ん中寄り）のいちばん上で取る。
+            // ★頭の骨に直接載るうさ耳まで頭頂に数え、目から頭頂が 476mm になった（ソルト。2026-11-18）。
+            //   耳・角は頭の真ん中の柱から外れているので、柱で測れば頭蓋の頂上になる
+            float rawLeft = headLocal.Min(p => p.x), rawRight = headLocal.Max(p => p.x);
+            float rawBack = headLocal.Min(p => p.z), rawFront = headLocal.Max(p => p.z);
+            float colX = (rawRight - rawLeft) * 0.1f;
+            float colZ0 = rawBack + (rawFront - rawBack) * 0.2f, colZ1 = rawFront - (rawFront - rawBack) * 0.2f;
+            var column = headLocal.Where(p => Mathf.Abs(p.x) < colX && p.z > colZ0 && p.z < colZ1).ToList();
+            float top = column.Count > 0 ? column.Max(p => p.y) : headLocal.Max(p => p.y);
+            // 左右・後ろ・前は、頭頂より下の頂点で（耳の先・角を入れない）
+            var skull = headLocal.Where(p => p.y <= top).ToList();
+            float back = skull.Min(p => p.z);
+            float left = skull.Min(p => p.x);
+            float right = skull.Max(p => p.x);
+            float front = skull.Max(p => p.z);
             float height = Mathf.Max(top, 0.001f);
             // 額: 目の高さから頭頂までの帯の、真ん中寄りの前端（鼻・口は入れない）
             var foreheadBand = headLocal.Where(p => p.y > height * 0.15f && p.y < height * 0.8f && Mathf.Abs(p.x) < (right - left) * 0.25f).ToList();
