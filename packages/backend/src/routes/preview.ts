@@ -914,8 +914,9 @@ previewRouter.get("/stream", async (c) => {
   const session: StreamSession = {
     pose: null,
     game: c.req.query("game") === "1",
-    width: clampSize(Number(c.req.query("width")), 960, 1920),
-    height: clampSize(Number(c.req.query("height")), 540, 1080),
+    // 上限は 4K（画面はこれより小さく頼む。上限を決めるのは画面の streamSize。2026-11-19、NV12 で速くなったので測るために広げた）
+    width: clampSize(Number(c.req.query("width")), 960, 3840),
+    height: clampSize(Number(c.req.query("height")), 540, 2160),
     quality: clampSize(Number(c.req.query("quality") ?? 75), 75, 95),
     scenePath: c.req.query("scenePath") || undefined,
     view: sceneViewFlags(c.req.query("view")),
@@ -1358,8 +1359,8 @@ previewRouter.post("/stream/:sid", async (c) => {
     }
   }
   if (body.width !== undefined || body.height !== undefined) {
-    const w = clampSize(body.width, session.width, 1920);
-    const h = clampSize(body.height, session.height, 1080);
+    const w = clampSize(body.width, session.width, 3840);
+    const h = clampSize(body.height, session.height, 2160);
     if (w !== session.width || h !== session.height) {
       session.width = w;
       session.height = h;

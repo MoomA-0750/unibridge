@@ -216,8 +216,8 @@ public static partial class UnibridgeTools
         requestArgs = want.args ?? new string[0];
         try
         {
-            int width = Mathf.Clamp(ParseIntArg("-width", 960), 64, 1920);
-            int height = Mathf.Clamp(ParseIntArg("-height", 540), 64, 1080);
+            int width = Mathf.Clamp(ParseIntArg("-width", 960), 64, 3840);
+            int height = Mathf.Clamp(ParseIntArg("-height", 540), 64, 2160);
             TryLoadScene(out string _, true);
 
             if (GetArg("-gameView") == "1")
