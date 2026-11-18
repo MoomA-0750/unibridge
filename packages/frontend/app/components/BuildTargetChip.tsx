@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { switchBuildTarget } from "@/lib/api";
 import { useUnityParked, useUnityStatusFeed } from "@/lib/unity-status-feed";
+import { projectScope } from "@/lib/project-scope";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -28,9 +29,36 @@ function fromUnity(name: string | null | undefined): Target | null {
 
 const LABEL: Record<Target, string> = { Win64: "PC", Android: "Android", iOS: "iOS" };
 
+/**
+ * 前に Unity が答えた送り先（プロジェクトごと・端末ごとに覚える）。
+ * ★Unity が起きるまで「—」と出て、何の欄か分からなかった（2026-11-18 の点検）
+ */
+const LAST_KEY = "unibridge.buildTarget.";
+function readLast(): Target | null {
+  try {
+    const v = localStorage.getItem(LAST_KEY + (projectScope() ?? ""));
+    return v === "Win64" || v === "Android" || v === "iOS" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function writeLast(t: Target): void {
+  try {
+    localStorage.setItem(LAST_KEY + (projectScope() ?? ""), t);
+  } catch {
+    // 覚えられなくても、この画面の間は出る
+  }
+}
+
 export function BuildTargetChip() {
   const t = useT();
   const [current, setCurrent] = useState<Target | null>(null);
+  /** Unity が起きるまで出す、前に分かった送り先 */
+  const [last, setLast] = useState<Target | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLast(readLast());
+  }, []);
   const [switching, setSwitching] = useState<Target | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -42,6 +70,7 @@ export function BuildTargetChip() {
     const now = st?.state === "running" ? fromUnity(st.activeBuildTarget) : null;
     if (now) {
       setCurrent(now);
+      writeLast(now);
       if (switching === now) setSwitching(null);
     }
   });
@@ -67,7 +96,7 @@ export function BuildTargetChip() {
     }
   };
 
-  const shown = switching ?? current;
+  const shown = switching ?? current ?? last;
   return (
     <div className={styles.buildTarget} ref={rootRef}>
       <button
@@ -79,7 +108,7 @@ export function BuildTargetChip() {
         disabled={parked}
         onClick={() => setOpen((o) => !o)}
       >
-        {shown ? LABEL[shown] : "—"}
+        {shown ? LABEL[shown] : t("buildtarget.unknown")}
         {switching && <span className={styles.muted}> {t("buildtarget.switching")}</span>}
         <Icon name="chevronDown" size={12} />
       </button>

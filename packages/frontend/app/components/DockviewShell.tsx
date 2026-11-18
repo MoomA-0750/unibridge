@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCrowdedTabStrips } from "@/lib/crowded-tabs";
 import {
   type IDockviewHeaderActionsProps,
   DockviewReact,
@@ -724,6 +725,10 @@ export function DockviewShell({
     [],
   );
 
+  // タブがあふれた帯は、選んでいないタブをアイコンだけにする（lib/crowded-tabs.ts）
+  const dockRootRef = useRef<HTMLDivElement>(null);
+  useCrowdedTabStrips(dockRootRef);
+
   // アンマウント時に預けた関数を外す（古いapiを掴んだままにしない）
   useEffect(() => {
     return () => registerPanelHost?.(null);
@@ -734,7 +739,7 @@ export function DockviewShell({
   // 構造的な変数だけをテーマクラスから借り、色は `unibridge-dock` 側で
   // globals.cssのトークンに差し替えている（詳細はglobals.cssのコメント）。
   return (
-    <div className={styles.dockviewContainer}>
+    <div className={styles.dockviewContainer} ref={dockRootRef}>
       <DockviewReact
         components={panelComponents}
         tabComponents={tabComponents}

@@ -401,9 +401,17 @@
    Unity が描いた窓も、この行の高さに合う倍率（NativeWindowView の UNITY_ZOOM）で出す
 --------------------------------------------------------------------------- */
 :root {
-  /* 文字（本文・補足） */
-  --ui-font: 13px;
+  /* 文字の大きさは、この4段だけを使う（2026-11-18。9〜16px の半端な値が混ざり、同じ画面の中で
+     字の大きさがばらばらに見えた。本人の指摘）。Unity が描いた窓の字（Unity の大きさのまま）と、
+     収まらない数を縮める欄（下限 9px）だけは例外 */
+  /* 数・印・バッジ */
+  --ui-font-tiny: 11px;
+  /* 補足・道具の行・メタ情報 */
   --ui-font-small: 12px;
+  /* 本文・ボタン・一覧・会話（既定） */
+  --ui-font: 13px;
+  /* ダイアログ・確認の題 */
+  --ui-font-title: 15px;
   /* 一覧の1行（Hierarchy・ファイル・フォルダの木） */
   --row-h: 26px;
   /* ボタン・入力欄・選択・切り替え */
@@ -445,7 +453,8 @@ body {
   color: var(--foreground);
   background: var(--background);
   font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 15px;
+  /* ★15px だった。パネルの中は 13px なので、パネルの外（一覧の空き・ダイアログ・帯）だけ大きかった */
+  font-size: var(--ui-font);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -700,8 +709,16 @@ code {
   min-width: 0;
 }
 
-.dv-tabs-container > .dv-tab.dv-active-tab {
+/* 選んでいるタブを縮めてよいのは、帯があふれているとき（lib/crowded-tabs.ts が data-crowded を立てる）と
+   狭い帯だけ。★いつも縮めてよいにしていたので、あふれた帯で選んでいるタブだけが幅 16px まで潰れた */
+.dv-tabs-container[data-crowded] > .dv-tab.dv-active-tab {
   flex-shrink: 1;
+}
+
+@container (max-width: 320px) {
+  .dv-tabs-container > .dv-tab.dv-active-tab {
+    flex-shrink: 1;
+  }
 }
 
 /* 狭い帯では、dockview のタブの左右の余白（8px）と中の .panelTab の余白が二重にかかり、幅 200px の帯で

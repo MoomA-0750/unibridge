@@ -475,6 +475,7 @@ export const ja = {
   "assistant.attach": "画像を添付",
   "assistant.attaching": "添付しています…",
   "assistant.attach_remove": "この画像を外す",
+  "buildtarget.unknown": "送り先",
   "buildtarget.title": "ビルドの送り先（押すと切り替え）",
   "buildtarget.switching": "切り替え中…",
   "buildtarget.note": "切り替えると Unity を保存して起こし直します。初めての送り先は取り込みに数分〜十数分かかります",

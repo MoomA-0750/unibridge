@@ -129,7 +129,7 @@ const highlight = HighlightStyle.define([
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--background)", color: "var(--foreground)" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: 'ui-monospace, "Geist Mono", monospace', fontSize: "12.5px", lineHeight: "18px" },
+  ".cm-scroller": { fontFamily: 'ui-monospace, "Geist Mono", monospace', fontSize: "var(--ui-font-small)", lineHeight: "18px" },
   ".cm-content": { caretColor: "var(--foreground)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   ".cm-gutters": { backgroundColor: "var(--background)", color: "var(--muted)", borderRight: "1px solid var(--border)" },
@@ -143,7 +143,7 @@ const theme = EditorView.theme({
   ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, #f5a623 30%, transparent)" },
   ".cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, #f5a623 55%, transparent)" },
   ".cm-panels": { backgroundColor: "var(--raised)", color: "var(--foreground)", borderColor: "var(--border)" },
-  ".cm-panel input, .cm-panel button": { font: "inherit", fontSize: "12px" },
+  ".cm-panel input, .cm-panel button": { font: "inherit", fontSize: "var(--ui-font-small)" },
   ".cm-textfield": {
     backgroundColor: "var(--background)",
     color: "var(--foreground)",

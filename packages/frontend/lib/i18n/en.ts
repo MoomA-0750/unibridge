@@ -465,6 +465,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.attach": "Attach images",
   "assistant.attaching": "Attaching…",
   "assistant.attach_remove": "Remove this image",
+  "buildtarget.unknown": "Target",
   "buildtarget.title": "Build target (click to switch)",
   "buildtarget.switching": "switching…",
   "buildtarget.note": "Switching saves and restarts Unity. A platform used for the first time can take minutes to import.",
