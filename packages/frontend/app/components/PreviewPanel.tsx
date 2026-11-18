@@ -929,8 +929,9 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
 
   const dragMode = (e: React.PointerEvent): "orbit" | "pan" | "look" | null => {
     // タッチには修飾キーも中ボタンも右ボタンも無い。**どちらの操作系でも
-    // 指1本は回転**にしないと、スマホで何もできなくなる
-    if (e.pointerType !== "mouse") return "orbit";
+    // 指1本は回転**にしないと、スマホで何もできなくなる。ただし手の道具（Q）を選んでいれば、指1本は平行移動
+    // （道具を選んだのは本人なので。2026-11-19）
+    if (e.pointerType !== "mouse") return tool === "view" ? "pan" : "orbit";
     if (e.button === 1) return "pan";
     if (scheme === "unity") {
       if (e.button === 2) return "look";
@@ -939,6 +940,9 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
       return tool === "view" && e.button === 0 ? "pan" : null;
     }
     if (e.button === 2) return null;
+    // ★「シンプル」でも、手の道具（Q）の左ドラッグは平行移動、ほかの道具（移動など）は回り込み（2026-11-19、本人の頼み）。
+    //   Shift を押していれば逆にする
+    if (tool === "view") return e.shiftKey ? "orbit" : "pan";
     return e.shiftKey ? "pan" : "orbit";
   };
 

@@ -693,11 +693,11 @@ export const en: Record<keyof typeof ja, string> = {
   "controls.simple": "Simple",
   "controls.unity": "Unity-like",
   "controls.hint.simple":
-    "Click to select / Ctrl+drag or long-press and drag to box-select / drag to orbit / wheel or pinch to zoom / Shift or two fingers to pan",
+    "Click to select / Ctrl+drag or long-press and drag to box-select / drag to orbit (pan with the hand tool) / wheel or pinch to zoom / Shift or two fingers to pan",
   "controls.hint.unity":
     "Click to select / drag to box-select / Alt+drag to orbit / right-drag to look around / middle-drag to pan / WASD to move",
   "settings.controls.touch_note":
-    "With touch, either choice gives you one finger to orbit and two fingers to zoom and pan (modifier keys and WASD are not available).",
+    "With touch, either choice gives you one finger to orbit (pan with the hand tool) and two fingers to zoom and pan (modifier keys and WASD are not available).",
 
   "settings.projects.heading": "Projects and Unity",
   "settings.storage.heading": "Where unibridge keeps its data",
