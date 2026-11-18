@@ -112,8 +112,11 @@ public static partial class UnibridgeTools
                 return new Vector3(Vector3.Dot(d, frame.right), Vector3.Dot(d, frame.up), Vector3.Dot(d, frame.forward));
             }
 
-            // --- 頭の形（頭の骨とその下の骨に載っている素体の頂点） ---
-            var headTree = new HashSet<Transform>(headBone.GetComponentsInChildren<Transform>(true));
+            // --- 頭の形 ---
+            // 頭の形に数えるのは、頭・目・顎の骨に載る頂点だけ。★頭の骨の下の骨すべてを数えると、アホ毛・耳・
+            //   髪の揺れものの骨に載る頂点まで入り、目から頭頂が 476mm になった（おちびちゃんズ。2026-11-18）
+            var headTree = new HashSet<Transform>(new[] { HumanBodyBones.Head, HumanBodyBones.LeftEye, HumanBodyBones.RightEye, HumanBodyBones.Jaw }
+                .Select(b => anim.GetBoneTransform(b)).Where(t => t != null));
             string headPaths = GetArg("-headPaths");
             List<SkinnedMeshRenderer> headMeshes;
             if (!string.IsNullOrEmpty(headPaths))
