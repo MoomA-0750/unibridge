@@ -322,6 +322,12 @@
   cursor: pointer;
 }
 
+@media (max-width: 480px) {
+  .unityStatusPrefix {
+    display: none;
+  }
+}
+
 .unityStatus:hover,
 .unityStatus[aria-expanded="true"] {
   border-color: var(--border);
@@ -4249,6 +4255,14 @@
 /* ---------------------------------------------------------------------------
    Hierarchy（Unity と同じ: 「＋」と検索欄、シーン名の行、右クリック/長押しのメニュー）
 --------------------------------------------------------------------------- */
+/* Hierarchy の入れ物。ファイルの入れ物と同じ縦の並びだが、行の間は空けない（Unity と同じ）。
+   ★ファイルの入れ物（隙間 10px）を借りていて、検索の行・シーンの見出し・一覧の間が空き、
+   高さ 0 の部品の分まで隙間が付いて、一覧が 60px ほど下がっていた（2026-11-18 の点検） */
+.hierarchyPanel {
+  composes: fileBrowser;
+  gap: 0;
+}
+
 .hierarchyToolbar {
   display: flex;
   gap: 6px;
@@ -4393,6 +4407,13 @@
 
 .gizmoToolOn {
   composes: segItem segItemOn;
+}
+
+/* Pivot/Center・Global/Local。今の値を出す切り替えなので、選んでいない道具（薄い字）と同じにしない。
+   ★薄くて読みにくく、押せるように見えなかった（2026-11-18 の点検） */
+.gizmoToggle {
+  composes: segItem;
+  color: var(--foreground);
 }
 
 /* Scene の上の、アイコンだけのボタン（全体に引く・選んだ物に寄せる・撮影）。道具の並びと同じ高さの正方形 */
@@ -4961,6 +4982,11 @@
   background: rgba(0, 0, 0, 0.5);
   font-size: var(--ui-font-tiny);
   color: #fff;
+}
+
+/* 操作の説明の後ろの配信の様子（fps・量）。説明と点で区切る */
+.previewOverlayStats::before {
+  content: " · ";
 }
 
 /* Scene ビュー右上の向きのギズモ */

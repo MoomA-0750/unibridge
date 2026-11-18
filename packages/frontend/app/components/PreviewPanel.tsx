@@ -1389,7 +1389,7 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           {/* Pivot/Center（Z）・Global/Local（X）。Unity の道具の右の2つのボタンと同じ */}
           <button
             type="button"
-            className={styles.gizmoTool}
+            className={styles.gizmoToggle}
             title={`${t(view.pivotCenter ? "gizmo.center" : "gizmo.pivot")} (Z)`}
             aria-label={t(view.pivotCenter ? "gizmo.center" : "gizmo.pivot")}
             onClick={() => setView({ ...view, pivotCenter: !view.pivotCenter })}
@@ -1398,7 +1398,7 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
           </button>
           <button
             type="button"
-            className={styles.gizmoTool}
+            className={styles.gizmoToggle}
             title={`${t(view.globalSpace ? "gizmo.global" : "gizmo.local")} (X)`}
             aria-label={t(view.globalSpace ? "gizmo.global" : "gizmo.local")}
             onClick={() => setView({ ...view, globalSpace: !view.globalSpace })}
@@ -1655,13 +1655,12 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
       <p className={styles.previewOverlayHint}>
         {/* 指の端末では指の操作だけを短く出す（マウスの説明が2行になって絵に重なった） */}
         {coarse ? t("controls.hint.touch") : t(`controls.hint.${scheme}` as MessageKey)}
-        {!streaming
-          ? ""
-          : paused
-            ? t("preview.paused")
-            : stats
-              ? t("preview.stats", { fps: stats.fps, kbps: stats.kbps })
-              : t("preview.measuring")}
+        {/* ★「　／　計測中…」と全角の空きで区切っていて、間が空きすぎて見えた。測れるまでは何も出さない（2026-11-18 の点検） */}
+        {streaming && (paused || stats) && (
+          <span className={styles.previewOverlayStats}>
+            {paused ? t("preview.paused") : t("preview.stats", { fps: stats!.fps, kbps: stats!.kbps })}
+          </span>
+        )}
       </p>
       </div>
     </div>

@@ -706,9 +706,8 @@ export const en: Record<keyof typeof ja, string> = {
   "preview.not_captured": "Nothing captured yet.",
   "preview.starting_stream": "Starting the stream\u2026",
   "preview.auto_recapture": "Re-capture automatically after edits",
-  "preview.paused": " \u2014 paused while not visible",
-  "preview.stats": " \u2014 {fps}fps, {kbps}KB/s",
-  "preview.measuring": " \u2014 measuring\u2026",
+  "preview.paused": "paused while not visible",
+  "preview.stats": "{fps}fps, {kbps}KB/s",
 
   // ログパネル
   "log.source.vpm": "Packages",

@@ -1105,7 +1105,7 @@ export function HierarchyPanel() {
 
   return (
     <div
-      className={styles.fileBrowser}
+      className={styles.hierarchyPanel}
       data-shortcut-scope="hierarchy"
       ref={(el) => {
         rootRef.current = el;

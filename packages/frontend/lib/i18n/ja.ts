@@ -732,9 +732,8 @@ export const ja = {
   "preview.not_captured": "まだ撮影されていません。",
   "preview.starting_stream": "ストリームを開始しています…",
   "preview.auto_recapture": "編集したら自動で撮り直す",
-  "preview.paused": "　／　表示していない間は止めています",
-  "preview.stats": "　／　{fps}fps・{kbps}KB/s",
-  "preview.measuring": "　／　計測中…",
+  "preview.paused": "表示していない間は止めています",
+  "preview.stats": "{fps}fps・{kbps}KB/s",
 
   // -------------------------------------------------------------------------
   // ログパネル

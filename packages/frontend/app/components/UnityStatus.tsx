@@ -110,7 +110,11 @@ export function UnityStatus({ currentName }: { currentName?: string } = {}) {
       <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />
       {/* ★細かい表示（先頭の1件と進み具合）を出せる幅では、一言の状態はそれに置き換える
           （「Unity: 取り込み中」と「パッケージの取り込み 497 件…」が並んで同じことを言っていた） */}
-      <span className={strip ? styles.unityStatusLabelReplaced : undefined}>Unity: {label}</span>
+      <span className={strip ? styles.unityStatusLabelReplaced : undefined}>
+        {/* 狭い画面では「Unity:」を省く（上のバーに収まらず、状態だけ2行目に落ちた。2026-11-18 の点検） */}
+        <span className={styles.unityStatusPrefix}>Unity: </span>
+        {label}
+      </span>
       {/* ★左に同じプロジェクトの名前が出ているときは繰り返さない（ヘッダに同じ名前が2回並んでいた）。
           別のプロジェクトの Unity が動いているときだけ名前を出す */}
       {status?.state === "running" && status.projectName && status.projectName !== currentName && (
