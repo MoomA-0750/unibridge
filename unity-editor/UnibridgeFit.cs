@@ -140,15 +140,13 @@ public static partial class UnibridgeTools
             {
                 BoneWeight[] w = smr.sharedMesh.boneWeights;
                 Transform[] bones = smr.bones;
-                using (var baked = BakedWorld.Of(smr))
+                FitBake(smr, out Vector3[] verts, out Vector3[] normals);
+                for (int i = 0; i < verts.Length && i < w.Length; i++)
                 {
-                    for (int i = 0; i < baked.verts.Length && i < w.Length; i++)
-                    {
-                        int bi = w[i].boneIndex0;
-                        if (bi < 0 || bi >= bones.Length || bones[bi] == null || !headTree.Contains(bones[bi])) continue;
-                        headIndex.Add(baked.verts[i], i < baked.normals.Length ? baked.normals[i] : Vector3.zero);
-                        headLocal.Add(Local(baked.verts[i]));
-                    }
+                    int bi = w[i].boneIndex0;
+                    if (bi < 0 || bi >= bones.Length || bones[bi] == null || !headTree.Contains(bones[bi])) continue;
+                    headIndex.Add(verts[i], i < normals.Length ? normals[i] : Vector3.zero);
+                    headLocal.Add(Local(verts[i]));
                 }
             }
             if (headLocal.Count == 0) { Debug.LogError("[UnibridgeFit] error the head mesh has no vertices on the Head bone; pass headPaths"); Done(1); return; }
@@ -193,7 +191,8 @@ public static partial class UnibridgeTools
                 if (!r.enabled) continue;
                 if (r is SkinnedMeshRenderer smr && smr.sharedMesh != null)
                 {
-                    using (var baked = BakedWorld.Of(smr)) targetWorld.AddRange(baked.verts);
+                    FitBake(smr, out Vector3[] verts, out Vector3[] _);
+                    targetWorld.AddRange(verts);
                 }
                 else if (r is MeshRenderer mr)
                 {
@@ -268,6 +267,29 @@ public static partial class UnibridgeTools
         {
             Debug.LogError($"[UnibridgeFit] error {e.Message}");
             Done(1);
+        }
+    }
+
+    /// <summary>
+    /// 今の形を世界の位置に焼く。★BakeMesh(useScale) と Renderer の位置・向きだけでは、親（アバターの根）の
+    /// 縮小が掛からず、根を 0.65 倍にしたおちびで頭が 35cm 上にずれた（骨の位置と混ぜて使うと食い違う）。
+    /// 縮小なしで焼き、Renderer の localToWorldMatrix（縮小込み）を掛ける
+    /// </summary>
+    private static void FitBake(SkinnedMeshRenderer smr, out Vector3[] verts, out Vector3[] normals)
+    {
+        var mesh = new Mesh();
+        try
+        {
+            smr.BakeMesh(mesh, false);
+            Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+            verts = mesh.vertices;
+            normals = mesh.normals;
+            for (int i = 0; i < verts.Length; i++) verts[i] = m.MultiplyPoint3x4(verts[i]);
+            for (int i = 0; i < normals.Length; i++) normals[i] = m.MultiplyVector(normals[i]).normalized;
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(mesh);
         }
     }
 

@@ -1514,13 +1514,15 @@ const tools = [
     description:
       "Measure, without changing the scene, where something worn on the head (hair, hat, ears, accessories) sits on the head, in millimetres. " +
       "Origin is the midpoint between the eyes, axes follow the avatar (x right, y up, z forward). Returns the head size (heightMm = eyes to crown) and, for the target: " +
-      "topGap (how far it rises above the crown), frontGap (how far it sticks out in front of the forehead), backGap, leftGap, rightGap, " +
+      "minMm/maxMm/centerMm (its extent and centre from the eyes), " +
+      "topGap (above the highest point of the head mesh — low when the scalp belongs to a hair mesh that is turned off), frontGap (in front of the forehead), backGap, leftGap, rightGap, " +
       "bangsBottom (lowest point of the fringe in front of the face, relative to eye height; negative is below the eyes), " +
       "insideCount/insideRatio/insideDeepestMm (target vertices more than 2 mm inside the head surface), " +
       "and headBoneOffsetMm/headBoneAngleDeg (the target's own Head bone against the avatar's Head bone). " +
       "Do not judge a fit from screenshots alone: measure it. When the same item fits another avatar (e.g. the base body it was made for), " +
-      "measure it there with saveAs to keep a reference, then measure on this avatar with compareTo — the reference is scaled by the head-height ratio and " +
-      "each metric is marked off when it differs by more than max(2 mm, 3% of the head height). Fix until offCount is 0 or explain each remaining difference. " +
+      "measure it there with saveAs to keep a reference, then measure on this avatar with compareTo — positions from the eyes (top, fringe bottom, front, back, left, right, centre, " +
+      "the item's own Head bone) are compared after scaling the reference by the head-width ratio, and each is marked off when it differs by more than max(2 mm, 3% of the head width). " +
+      "Fix until offCount is 0 or explain each remaining difference. " +
       "references are kept per project; omit target and pass list: true to list them.",
     inputSchema: {
       type: "object",

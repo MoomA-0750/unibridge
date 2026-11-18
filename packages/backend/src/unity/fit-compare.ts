@@ -16,6 +16,8 @@ export type FitMeasure = {
   head: { heightMm: number; widthMm: number; depthMm: number };
   target: {
     path: string;
+    minMm: number[];
+    maxMm: number[];
     centerMm: number[];
     topGapMm: number;
     frontGapMm: number;
@@ -72,29 +74,31 @@ export function listReferences(projectId: string): string[] {
 }
 
 /**
- * 今の値と基準を比べる。基準の mm は頭の高さ（目から頭頂）の比で割り戻す（頭の大きいアバターでは隙間も大きくてよい）。
- * 差が 2mm か頭の高さの 3% のどちらか大きい方を超えたら off
+ * 今の値と基準を比べる。比べるのは、両目の真ん中から見た付けた物の位置（てっぺん・前・後ろ・左右の端・中心・
+ * 前髪の下端・中の頭の骨のずれ）。基準の mm は頭の幅の比で割り戻す（頭の大きいアバターでは位置も外へ出てよい）。
+ * ★頭頂からの隙間で比べていたが、髪で隠れる頭のてっぺんの面が素体に無いアバター（おちびちゃんズ）では、
+ *   頭頂が目の 28mm 上になり、割り戻しも隙間も当てにならなかった。幅は耳・頭頂に左右されない
+ * 差が 2mm か頭の幅の 3% のどちらか大きい方を超えたら off
  */
 export function compareFit(current: FitMeasure, reference: FitMeasure): { scale: number; tolerateMm: number; items: FitItem[]; offCount: number } {
-  const k = reference.head.heightMm > 0 ? current.head.heightMm / reference.head.heightMm : 1;
-  const tolerate = Math.max(2, current.head.heightMm * 0.03);
+  const k = reference.head.widthMm > 0 ? current.head.widthMm / reference.head.widthMm : 1;
+  const tolerate = Math.max(2, current.head.widthMm * 0.03);
   const items: FitItem[] = [];
-  const add = (metric: string, cur: number, ref: number) => {
+  const add = (metric: string, cur: number | undefined, ref: number | undefined) => {
+    if (typeof cur !== "number" || typeof ref !== "number") return;
     const expected = ref * k;
     const delta = cur - expected;
     items.push({ metric, currentMm: round(cur), expectedMm: round(expected), deltaMm: round(delta), off: Math.abs(delta) > tolerate });
   };
   const c = current.target;
   const r = reference.target;
-  add("topGap", c.topGapMm, r.topGapMm);
-  add("frontGap", c.frontGapMm, r.frontGapMm);
-  add("backGap", c.backGapMm, r.backGapMm);
-  add("leftGap", c.leftGapMm, r.leftGapMm);
-  add("rightGap", c.rightGapMm, r.rightGapMm);
-  if (c.hasBangs && r.hasBangs) add("bangsBottom", c.bangsBottomMm, r.bangsBottomMm);
-  ["x", "y", "z"].forEach((axis, i) => {
-    if (c.centerMm?.[i] !== undefined && r.centerMm?.[i] !== undefined) add(`center.${axis}`, c.centerMm[i], r.centerMm[i]);
-  });
+  add("top (highest point, above the eyes)", c.maxMm?.[1], r.maxMm?.[1]);
+  if (c.hasBangs && r.hasBangs) add("bangsBottom (fringe bottom, above the eyes)", c.bangsBottomMm, r.bangsBottomMm);
+  add("front (furthest forward)", c.maxMm?.[2], r.maxMm?.[2]);
+  add("back (furthest back)", c.minMm?.[2], r.minMm?.[2]);
+  add("left", c.minMm?.[0], r.minMm?.[0]);
+  add("right", c.maxMm?.[0], r.maxMm?.[0]);
+  ["x", "y", "z"].forEach((axis, i) => add(`center.${axis}`, c.centerMm?.[i], r.centerMm?.[i]));
   if (c.headBoneOffsetMm?.length === 3 && r.headBoneOffsetMm?.length === 3) {
     ["x", "y", "z"].forEach((axis, i) => add(`headBoneOffset.${axis}`, c.headBoneOffsetMm[i], r.headBoneOffsetMm[i]));
   }

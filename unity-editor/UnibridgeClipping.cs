@@ -573,8 +573,10 @@ public static partial class UnibridgeTools
         public static BakedWorld Of(SkinnedMeshRenderer smr)
         {
             var mesh = new Mesh();
-            smr.BakeMesh(mesh, true);
-            // BakeMesh(useScale) の頂点は、Renderer の位置と向きだけを掛ければ世界の位置になる
+            // 縮小なしで焼き、Renderer の位置と向きだけを掛けると世界の位置になる。
+            // ★useScale で焼いていたので、根を縮めたアバター（0.65 倍のおちびちゃんズ）では縮小が二重に掛かり、
+            //   深さの mm と近さの判定（3cm）が 1.5 倍ずれていた（measure_fit で骨の位置と比べて分かった。2026-11-18）
+            smr.BakeMesh(mesh, false);
             Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
             Vector3[] v = mesh.vertices;
             Vector3[] n = mesh.normals;
