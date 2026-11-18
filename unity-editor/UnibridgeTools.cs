@@ -7799,6 +7799,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case "FetchRemoteAvatar":            return FetchRemoteAvatar;
             case "PrepareUploadInDaemon":        return PrepareUploadInDaemon;
             case "MeasureClipping":              return MeasureClipping;
+            case "MeasureFit":                   return MeasureFit;
             case "AuditAvatar":                  return AuditAvatar;
             case "ReadBindingValues":            return ReadBindingValues;
             case "SetBindingValues":             return SetBindingValues;
