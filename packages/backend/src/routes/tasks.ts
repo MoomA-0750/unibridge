@@ -133,7 +133,7 @@ async function uploadProgress(j: Job, allLogs: string[]): Promise<{
  * ★右上の一覧は今のタブのプロジェクトの仕事しか出さず、Unity がいくつ動いていて何をしているかが
  *   見えなかった（2026-11-15、本人の要望）。止まっていて仕事も無いものは出さない
  */
-async function unityInstances(currentKey: string, knownLast: Map<string, string | null>): Promise<unknown[]> {
+export async function unityInstances(currentKey: string, knownLast: Map<string, string | null>) {
   const keys = new Set(
     [...createDaemonKeys(), ...persistedDaemonKeys(), ...queueKeys()].filter((k) => k && (isMirrorKey(k) || isValidProjectId(k))),
   );

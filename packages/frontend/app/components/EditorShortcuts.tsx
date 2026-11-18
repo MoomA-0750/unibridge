@@ -6,9 +6,13 @@ import {
   emitShortcut,
   isTypingTarget,
   matchShortcut,
+  onShortcut,
   whereOf,
   type ShortcutId,
 } from "@/lib/shortcuts";
+import { hotkeyMatches, hotkeyOf, shadowingShortcut } from "@/lib/unity-hotkey";
+import { useMenuCatalog } from "../context/MenuCatalogContext";
+import { runMenuEntry } from "@/lib/run-menu-entry";
 import { submitSceneSaveJob } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import { toast } from "@/lib/toast";
@@ -47,6 +51,11 @@ const PANEL_OF: Partial<Record<ShortcutId, PanelId>> = {
   "panel-console": "logs",
 };
 
+/** パネル → 開くキー（メニューの Window に出す） */
+export const PANEL_SHORTCUT: Partial<Record<PanelId, ShortcutId>> = Object.fromEntries(
+  Object.entries(PANEL_OF).map(([id, panel]) => [panel, id as ShortcutId]),
+);
+
 /** Unity の Undo／Redo を行い、何を戻したかを知らせる（メニューからも使う） */
 export async function runUndo(
   l: { t: ReturnType<typeof useT>; undoRedo: (a: "undo" | "redo") => Promise<string | null> },
@@ -63,10 +72,24 @@ export function EditorShortcuts() {
   const { dumpedScenePath, dumpedPrefabPath, selectedNode, undoRedo } = useHierarchyPick("dumpedScenePath", "dumpedPrefabPath", "selectedNode", "undoRedo");
   const { focusOn } = useAutoPreview();
   const panelHost = usePanelHost();
-  const latest = useRef({ t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo });
+  const { catalog, runItem } = useMenuCatalog();
+  const latest = useRef({ t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo, catalog, runItem });
   useEffect(() => {
-    latest.current = { t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo };
+    latest.current = { t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo, catalog, runItem };
   });
+
+  // メニューの「選んだ物に寄せる」（キーの F と同じ）
+  useEffect(
+    () =>
+      onShortcut((id) => {
+        if (id !== "frame") return false;
+        const l = latest.current;
+        if (!l.selectedNode || !l.dumpedScenePath) return false;
+        l.focusOn({ id: l.selectedNode.id, name: l.selectedNode.name });
+        return true;
+      }),
+    [],
+  );
 
   useEffect(() => {
     let saving = false;
@@ -74,7 +97,23 @@ export function EditorShortcuts() {
       // パネル自身が受けたもの（Inspector の保存・Project の Delete など）は触らない
       if (e.defaultPrevented || e.isComposing) return;
       const id = matchShortcut(e);
-      if (!id) return;
+      if (!id) {
+        // ツールのメニュー項目に付いた Unity のホットキー（Unity と同じく、どのパネルを触っていても効く）
+        if (e.repeat || isTypingTarget(e.target)) return;
+        const l = latest.current;
+        const entry = l.catalog?.items.find((it) => {
+          const hk = hotkeyOf(it);
+          return !!hk && !shadowingShortcut(hk) && hotkeyMatches(hk, e);
+        });
+        if (!entry) return;
+        e.preventDefault();
+        if (!entry.enabled) {
+          toast(l.t("shortcut.menu_disabled", { name: entry.label }), "info");
+          return;
+        }
+        void runMenuEntry(entry, l.runItem, l.panelHost);
+        return;
+      }
       if (isTypingTarget(e.target) && !WHILE_TYPING.has(id)) return;
       const where = whereOf(id);
       const scope = currentShortcutScope();

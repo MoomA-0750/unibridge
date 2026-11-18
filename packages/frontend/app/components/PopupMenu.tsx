@@ -27,6 +27,8 @@ export type PopupItem = {
   icon?: React.ReactNode;
   /** 押してもメニューを閉じない（「本当に消す」の確認など） */
   keepOpen?: boolean;
+  /** 右に出すキー（Unity と同じショートカット） */
+  shortcut?: string;
 };
 
 function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
@@ -58,6 +60,7 @@ function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
                 </span>
               )}
               <span className={styles.menuBarLabel}>{it.label}</span>
+              {it.shortcut && <kbd className={styles.menuBarShortcut}>{it.shortcut}</kbd>}
               {hasChildren && <Icon name={open === it.key ? "chevronDown" : "chevronRight"} size={12} />}
             </button>
             {hasChildren && open === it.key && (

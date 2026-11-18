@@ -3,13 +3,14 @@
 import { GitCloneForm } from "./GitCloneForm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { fetchProjects, setCurrentProject } from "@/lib/api";
+import { fetchClosePreview, fetchProjects, setCurrentProject, type ClosePreview } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
 import { findRunningOperation, operationStreamPath } from "@/lib/operations";
 import { notifyProjectsChanged, onProjectsChanged } from "@/lib/events";
 import type { Project } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
+import { ProjectActivityLine, useProjectActivity } from "./ProjectActivityLine";
 import { useLocale } from "../context/LocaleContext";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
 import type { MessageKey } from "@/lib/i18n";
@@ -173,6 +174,28 @@ export function ProjectPanel({
     };
   }, []);
 
+  // 各プロジェクトの今の様子（Unity・開いている画面・仕事）
+  const activity = useProjectActivity((projects ?? []).map((p) => p.id));
+  const nameOf = (id: string) => projects?.find((p) => p.id === id)?.name ?? id;
+  // 選んでいるプロジェクトを開くと、上限で閉じることになる Unity（開いても収まるなら null）
+  const [closePreview, setClosePreview] = useState<ClosePreview>(null);
+  const currentRunning = !!currentId && (activity?.projects[currentId]?.unity?.state ?? "stopped") !== "stopped";
+  const atLimit = !!activity && activity.running >= activity.maxDaemons;
+  useEffect(() => {
+    if (!currentId || currentRunning || !atLimit) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setClosePreview(null);
+      return;
+    }
+    let alive = true;
+    void fetchClosePreview(currentId)
+      .then((r) => alive && setClosePreview(r.preview))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [currentId, currentRunning, atLimit, activity]);
+
   const select = async (project: Project) => {
     if (project.id === currentId || switching) return;
     setSwitching(project.id);
@@ -205,6 +228,7 @@ export function ProjectPanel({
       <div className={styles.fileBrowserToolbar}>
         <span className={styles.muted}>
           {projects ? t("project.count", { count: projects.length }) : ""}
+          {activity ? ` · ${t("project.activity.unity_count", { running: activity.running, max: activity.maxDaemons })}` : ""}
         </span>
         <div className={styles.vpmToolbarActions}>
           <button
@@ -336,6 +360,7 @@ export function ProjectPanel({
                   {p.remoteUrl && (
                     <span className={styles.remoteUrl}>{p.remoteUrl}</span>
                   )}
+                  <ProjectActivityLine activity={activity?.projects[p.id]} />
                 </button>
 
                 {/*
@@ -356,9 +381,21 @@ export function ProjectPanel({
                 {/* Unityの起動はここまで遅らせている。VPM操作やgit pullを
                     済ませてから開けば、常駐を起こし直さずに済む */}
                 {isCurrent && p.toolsReady && (
-                  <Link href={`/project/${p.id}`} className={styles.openInUnity}>
-                    {t("project.open_in_unity")}
+                  <Link
+                    href={closePreview?.key ? `/project/${p.id}?close=${encodeURIComponent(closePreview.key)}` : `/project/${p.id}`}
+                    className={styles.openInUnity}
+                  >
+                    {(activity?.projects[p.id]?.viewers ?? 0) > 0 ? t("project.open_again") : t("project.open_in_unity")}
                   </Link>
+                )}
+
+                {/* 開くと上限を超えるとき、どの Unity を閉じることになるかを押す前に出す */}
+                {isCurrent && p.toolsReady && closePreview && (
+                  <p className={styles.projectSetupNotice}>
+                    {closePreview.key
+                      ? t("project.open_will_close", { max: closePreview.max, name: nameOf(closePreview.key) })
+                      : t("project.open_over_limit", { max: closePreview.max, count: closePreview.running + 1 })}
+                  </p>
                 )}
 
                 {/* アップロードだけができない状態。Unityは開けるので注意書きに留める */}

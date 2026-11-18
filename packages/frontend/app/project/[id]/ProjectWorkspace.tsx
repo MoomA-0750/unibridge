@@ -28,6 +28,9 @@ import { UploadDialogHost } from "../../components/UploadDialogHost";
 import { LayoutMenu } from "../../components/LayoutMenu";
 import { PanelHostProvider } from "../../context/PanelHostContext";
 import { EditorShortcuts } from "../../components/EditorShortcuts";
+import { UnityLimitBanner } from "../../components/UnityLimitBanner";
+import { UnityLimitGate } from "../../components/UnityLimitGate";
+import { useViewingHeartbeat } from "@/lib/project-viewing";
 import { EDITOR_PANELS, EDITOR_PRIMARY_PANELS } from "../../components/panels";
 import { useT } from "../../context/LocaleContext";
 import styles from "../../ui.module.css";
@@ -85,6 +88,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const t = useT();
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<unknown>(null);
+  /** 一覧（上限で閉じる Unity の名前を出すため） */
+  const [names, setNames] = useState<Record<string, string>>({});
+  // このタブがこのプロジェクトを開いていると backend に名乗る（一覧の「開いています」と、上限で閉じる前の知らせ）
+  useViewingHeartbeat(projectId);
 
   const load = useCallback(async () => {
     setError(null);
@@ -97,6 +104,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       // URLが正。backendの選択状態をこのプロジェクトに合わせる
       // （リロード・直リンク・別タブからの復元がこれで効く）
       if (res.currentId !== projectId) await setCurrentProject(projectId);
+      setNames(Object.fromEntries(res.projects.map((p) => [p.id, p.name])));
       setProject(found);
     } catch (e) {
       setError(e);
@@ -156,7 +164,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                   <ErrorNotice error={error} onRetry={() => void load()} />
                 </div>
               ) : project ? (
-                <>
+                <UnityLimitGate projectId={projectId} projectName={(id) => names[id] ?? id}>
                   <UnityOpener project={project} />
                   {/* PC幅では左にHierarchyとInspectorを縦に積み、右にプレビューを並べる。
                       編集対象を選びながら結果を見られる方が自然なため
@@ -170,7 +178,9 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                   />
                   {/* 著作権同意の確認ダイアログ。パネルではなく画面全体に出す */}
                   <UploadDialogHost />
-                </>
+                  {/* 上限で、このプロジェクトの Unity を閉じる（閉じた）知らせ */}
+                  <UnityLimitBanner />
+                </UnityLimitGate>
               ) : (
                 <div className={styles.dockPanelBody}>
                   <p className={styles.muted}>{t("common.loading")}</p>

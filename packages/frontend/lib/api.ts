@@ -273,6 +273,62 @@ export function postPlayControl(action: "play" | "stop" | "pause" | "resume" | "
   return request("/api/unity/play", { method: "POST", body: JSON.stringify({ action }) });
 }
 
+/** 上限で閉じると知らされた Unity を閉じずに残す（代わりにほかの Unity を閉じる） */
+export function keepUnityOpen(): Promise<{ ok: boolean }> {
+  return request("/api/unity/keep-open", { method: "POST", body: "{}" });
+}
+
+/** 上限で閉じた知らせを消す */
+export function dismissUnityLimitNotice(): Promise<{ ok: boolean }> {
+  return request("/api/unity/dismiss-limit-notice", { method: "POST", body: "{}" });
+}
+
+/** プロジェクトの Unity の仕事（一覧の画面で出す分） */
+export type ProjectActivityJob = {
+  id: string;
+  name: string;
+  state: "active" | "waiting";
+  quiet: boolean;
+  detail: string | null;
+  startedAt: number | null;
+};
+
+/** `GET /api/projects/activity` のプロジェクト1つ分 */
+export type ProjectActivity = {
+  /** 常駐（止まっていて仕事も無ければ null） */
+  unity: { state: "stopped" | "starting" | "stopping" | "running"; mode: "batch" | "gui" | null; lastUsedAt: number | null; jobs: ProjectActivityJob[] } | null;
+  /** アップロード用の写しの Unity */
+  mirrors: { target: string | null; state: "stopped" | "starting" | "stopping" | "running"; jobs: ProjectActivityJob[] }[];
+  /** このプロジェクトを開いている作業画面（タブ）の数 */
+  viewers: number;
+  /** VPM・Git などの長い操作 */
+  operations: { kind: string; label: string; startedAt: number }[];
+  /** Claude の返答 */
+  assistant: { title: string; startedAt: number | null } | null;
+  /** 上限で閉じる予定・閉じた */
+  limit: { state: "closing" | "closed"; at: number } | null;
+};
+
+export type ProjectActivityResponse = {
+  /** 立てておける常駐の数 */
+  maxDaemons: number;
+  /** 動いている常駐の数（起動中・止めている途中を含む） */
+  running: number;
+  /** 何か動いている・開いているプロジェクトだけ */
+  projects: Record<string, ProjectActivity>;
+};
+
+export function fetchProjectActivity(ids: string[]): Promise<ProjectActivityResponse> {
+  return request(`/api/projects/activity?ids=${encodeURIComponent(ids.join(","))}`, { cache: "no-store" });
+}
+
+/** 開くと上限を超えるとき、代わりに閉じることになる Unity（key が null なら閉じられるものが無い） */
+export type ClosePreview = { max: number; running: number; key: string | null; viewers: number } | null;
+
+export function fetchClosePreview(projectId: string): Promise<{ preview: ClosePreview }> {
+  return request(`/api/projects/${encodeURIComponent(projectId)}/close-preview`, { cache: "no-store" });
+}
+
 export function fetchUnityStatus(signal?: AbortSignal): Promise<UnityStatusResponse> {
   return request<UnityStatusResponse>("/api/unity/status", {
     cache: "no-store",

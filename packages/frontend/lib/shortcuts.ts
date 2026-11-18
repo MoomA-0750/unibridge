@@ -108,7 +108,9 @@ export type ShortcutId =
   | "panel-inspector"
   | "panel-hierarchy"
   | "panel-project"
-  | "panel-console";
+  | "panel-console"
+  | "scene-walk"
+  | "scene-fly";
 
 type Where = "anywhere" | "objects" | "scene";
 
@@ -149,6 +151,9 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; where: Where }[] = [
   { id: "tool-rect", keys: "T", where: "scene" },
   { id: "toggle-pivot", keys: "Z", where: "scene" },
   { id: "toggle-space", keys: "X", where: "scene" },
+  // 一覧に出すだけ（Scene の枠が受ける。PreviewPanel の onKeyDown）
+  { id: "scene-walk", keys: "↑ ↓ ← →", where: "scene" },
+  { id: "scene-fly", keys: "RMB + W A S D Q E", where: "scene" },
 ];
 
 /** 押されたキーがどのショートカットか（Mac では ⌘ も Ctrl として扱う） */
@@ -211,6 +216,11 @@ export function matchShortcut(e: KeyboardEvent): ShortcutId | null {
   if (letter === "Z") return "toggle-pivot";
   if (letter === "X") return "toggle-space";
   return null;
+}
+
+/** 表示用のキー（メニューの右に出す） */
+export function keysOf(id: ShortcutId): string | undefined {
+  return SHORTCUTS.find((s) => s.id === id)?.keys;
 }
 
 export function whereOf(id: ShortcutId): Where {

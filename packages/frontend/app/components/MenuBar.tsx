@@ -2,11 +2,12 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MenuItemEntry } from "@unibridge/shared";
-import { fetchEditorWindows, submitSceneSaveJob } from "@/lib/api";
-import { emitShortcut, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
+import { submitSceneSaveJob } from "@/lib/api";
+import { runMenuEntry } from "@/lib/run-menu-entry";
+import { emitShortcut, keysOf, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
+import { hotkeyOf, shadowingShortcut } from "@/lib/unity-hotkey";
 import { ShortcutList } from "./ShortcutList";
-import { runUndo } from "./EditorShortcuts";
-import { unityWindowTitle } from "@/lib/unity-windows";
+import { PANEL_SHORTCUT, runUndo } from "./EditorShortcuts";
 import { awaitJobDone } from "@/lib/jobs";
 import type { MessageKey } from "@/lib/i18n";
 import { useHierarchyPick } from "../context/HierarchyContext";
@@ -93,6 +94,9 @@ function buildTree(items: MenuItemEntry[]): Map<string, MenuNode> {
         child.entry = entry;
         child.disabled = !entry.enabled;
         child.checked = entry.checkedNow;
+        // ツールが付けたホットキー。unibridge の同じキーが先に効くものは出さない（押しても動かない）
+        const hk = hotkeyOf(entry);
+        if (hk && !shadowingShortcut(hk)) child.shortcut = hk.display;
       }
       node = child;
     }
@@ -273,7 +277,7 @@ export function MenuBar() {
             action: () => void openScene(s.assetPath),
           })),
         },
-        item("File/Save", "menubar.file.save", () => void saveScene(), { disabled: !dumpedScenePath, shortcut: "Ctrl+S" }),
+        item("File/Save", "menubar.file.save", () => void saveScene(), { disabled: !dumpedScenePath, shortcut: keysOf("save-scene") }),
         item("File/Upload", "menubar.file.upload", () => show("upload"), { separator: true }),
         item("File/Projects", "menubar.file.projects", leaveToProjects, { separator: true }),
       ],
@@ -282,7 +286,7 @@ export function MenuBar() {
           key: "Edit/Undo",
           label: undoState?.undo ? t("undo.menu_undo", { name: undoState.undo }) : t("shortcut.name.undo"),
           children: [],
-          shortcut: "Ctrl+Z",
+          shortcut: keysOf("undo"),
           disabled: undoState !== null && !undoState.undo,
           action: () => void runUndo({ t, undoRedo }, "undo"),
         },
@@ -290,7 +294,7 @@ export function MenuBar() {
           key: "Edit/Redo",
           label: undoState?.redo ? t("undo.menu_redo", { name: undoState.redo }) : t("shortcut.name.redo"),
           children: [],
-          shortcut: "Ctrl+Y",
+          shortcut: keysOf("redo"),
           disabled: undoState !== null && !undoState.redo,
           action: () => void runUndo({ t, undoRedo }, "redo"),
         },
@@ -306,6 +310,7 @@ export function MenuBar() {
         keyItem("deselect-all"),
         keyItem("select-children"),
         keyItem("invert-selection"),
+        keyItem("frame", { separator: true }),
         keyItem("play", { separator: true }),
         keyItem("pause"),
         keyItem("step"),
@@ -320,7 +325,7 @@ export function MenuBar() {
       Component: [item("Component/Add", "menubar.component.add", () => show("inspector"))],
       Window: [
         ...((panelHost?.panels ?? []).filter((p) => !p.hidden).map((p) =>
-          item(`Window/panel/${p.id}`, panelTitleKey(p.id), () => show(p.id)),
+          item(`Window/panel/${p.id}`, panelTitleKey(p.id), () => show(p.id), { shortcut: PANEL_SHORTCUT[p.id] ? keysOf(PANEL_SHORTCUT[p.id]!) : undefined }),
         ) as MenuNode[]),
         item("Window/Menus", "menubar.window.menu_list", () => show("menus"), { separator: true }),
         item("Window/Rebuild", "menubar.window.rebuild", () => void loadCatalog(true)),
@@ -362,25 +367,7 @@ export function MenuBar() {
     setArmed(null);
     setNotice(null);
     setOpenTop(null);
-    void (async () => {
-      // ★実行して開いた窓は、窓の名前のタブで出す（Window の項目でツールの窓を開くなど）
-      let before = new Set<number>();
-      try {
-        before = new Set((await fetchEditorWindows()).items.map((w) => w.id));
-      } catch {
-        // 窓の一覧が取れなくても実行はする
-      }
-      await runItem(entry);
-      try {
-        const after = await fetchEditorWindows();
-        for (const w of after.items) {
-          if (before.has(w.id) || !w.capturable || w.type === "UnibridgeMenuWindow") continue;
-          panelHost?.openUnityWindow(w.id, unityWindowTitle(w));
-        }
-      } catch {
-        // 取れなければ、窓の一覧のパネルから開ける
-      }
-    })();
+    void runMenuEntry(entry, runItem, panelHost);
   };
 
   return (

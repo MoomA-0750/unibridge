@@ -416,6 +416,8 @@ export type UnityStatusResponse = {
   activity?: UnityActivity | null;
   /** 人が頼んだ裏の仕事（取り込み・ダウンロード・展開など）の、走っている・待っている数 */
   background?: number;
+  /** 立てておける Unity の数を超えたので、この Unity を閉じる予定（closing。at は閉じる時刻）・閉じた（closed） */
+  limitNotice?: { state: "closing" | "closed"; at: number } | null;
 };
 
 /** 常駐とは別に起動した Unity の用事。この間は窓が使えないが、エラーではなく状態として見せる */

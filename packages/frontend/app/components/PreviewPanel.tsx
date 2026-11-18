@@ -16,7 +16,7 @@ import { onPreviewControlsChanged } from "@/lib/events";
 import { DEFAULT_SCENE_VIEW, readSceneView, sceneViewFlags, useSceneView, writeSceneView, type SceneDrawMode, type SceneGizmoMode } from "@/lib/sceneView";
 import { streamStats } from "@/lib/stream-stats";
 import { createVideoSink, sinkDiagnostics, type VideoSink } from "@/lib/video-sink";
-import { fly, look, orbit, pan, samePose, zoom } from "@/lib/previewCamera";
+import { fly, look, orbit, pan, samePose, walk, zoom } from "@/lib/previewCamera";
 import {
   readControlScheme,
   readPreviewMode,
@@ -1183,7 +1183,78 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
     return () => el.removeEventListener("wheel", onWheel);
   }, [commitPose]);
 
+  // ★キーを押している間、毎コマ動かす（以前は keydown の 1 回ごとに 1 歩で、キーの繰り返しの
+  //   間隔でカクついた。矢印キーでは動かなかった。2026-11-18、本人の要望）。
+  //   矢印: 水平に前後左右（いつでも。Unity と同じ）。WASDQE: 右ボタンで見回している間だけ飛ぶ。
+  //   Shift で 4 倍
+  const heldKeys = useRef(new Set<string>());
+  const shiftHeld = useRef(false);
+  const moveFrame = useRef<number | null>(null);
+  const moveLast = useRef(0);
+  const stepMove = useCallback(
+    (now: number) => {
+      const keys = heldKeys.current;
+      if (keys.size === 0) {
+        moveFrame.current = null;
+        return;
+      }
+      const dt = Math.min(0.1, (now - moveLast.current) / 1000);
+      moveLast.current = now;
+      // 1 秒で距離の 1.2 倍（fly・walk の 1 は距離の 8%）
+      const amount = 15 * dt * (shiftHeld.current ? 4 : 1);
+      // 右ボタンを離したら WASDQE では飛ばない（Unity と同じ）
+      if (drag.current?.mode !== "look") for (const k of ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]) keys.delete(k);
+      if (keys.size === 0) {
+        moveFrame.current = null;
+        return;
+      }
+      const has = (k: string) => (keys.has(k) ? 1 : 0);
+      const walkF = has("ArrowUp") - has("ArrowDown");
+      const walkR = has("ArrowRight") - has("ArrowLeft");
+      const flyF = has("KeyW") - has("KeyS");
+      const flyR = has("KeyD") - has("KeyA");
+      const flyU = has("KeyE") - has("KeyQ");
+      applyPose((p) => {
+        let next = p;
+        if (walkF || walkR) next = walk(next, walkF * amount, walkR * amount);
+        if (flyF || flyR || flyU) next = fly(next, flyF * amount, flyR * amount, flyU * amount);
+        return next;
+      });
+      moveFrame.current = requestAnimationFrame(stepMove);
+    },
+    [applyPose],
+  );
+  const startMove = useCallback(() => {
+    if (moveFrame.current !== null) return;
+    moveLast.current = performance.now();
+    moveFrame.current = requestAnimationFrame(stepMove);
+  }, [stepMove]);
+  // 離したキーは窓のどこで離しても拾う（フォーカスが外れたら全部離したことにする）
+  useEffect(() => {
+    const up = (e: KeyboardEvent) => {
+      heldKeys.current.delete(e.code);
+      shiftHeld.current = e.shiftKey;
+    };
+    const clear = () => heldKeys.current.clear();
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", clear);
+      if (moveFrame.current !== null) cancelAnimationFrame(moveFrame.current);
+    };
+  }, []);
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    shiftHeld.current = e.shiftKey;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code.startsWith("Arrow")) {
+      e.preventDefault();
+      if (!poseRef.current) return;
+      heldKeys.current.add(e.code);
+      startMove();
+      return;
+    }
     // Unity と同じく、右ボタンで見回している間だけ WASDQE で飛ぶ。それ以外は Q/W/E/R で道具を選ぶ
     const flying = scheme === "unity" && drag.current?.mode === "look";
     if (!flying && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1195,20 +1266,11 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
         return;
       }
     }
-    if (scheme !== "unity") return;
-    const key = e.key.toLowerCase();
-    const move: Record<string, [number, number, number]> = {
-      w: [1, 0, 0],
-      s: [-1, 0, 0],
-      a: [0, -1, 0],
-      d: [0, 1, 0],
-      q: [0, 0, -1],
-      e: [0, 0, 1],
-    };
-    const v = move[key];
-    if (!v) return;
+    if (!flying || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(e.code)) return;
     e.preventDefault();
-    applyPose((p) => fly(p, v[0], v[1], v[2]));
+    heldKeys.current.add(e.code);
+    startMove();
   };
 
   // タブを閉じている間に自動再撮影が走っていても、開き直した時点のcaptureVersionが
@@ -1519,6 +1581,7 @@ export function PreviewPanel({ ownPose = false }: { ownPose?: boolean } = {}) {
         onPointerUp={endPointer}
         onPointerCancel={endPointer}
         onKeyDown={onKeyDown}
+        onBlur={() => heldKeys.current.clear()}
         // 本家Unity寄りの操作系では右ドラッグで見回すので、
         // ブラウザのメニューが出ると操作にならない
         onContextMenu={(e) => e.preventDefault()}

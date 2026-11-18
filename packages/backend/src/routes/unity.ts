@@ -24,6 +24,8 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
 import { apiError } from "../api-errors.js";
+import { dismissClosedNotice, keepOpen, limitNotice } from "../unity/daemon-limit.js";
+import { activeProjectId } from "../projects/scope.js";
 
 export const unityRouter = new Hono();
 
@@ -73,7 +75,25 @@ unityRouter.get("/status", async (c) => {
     activity: spawnedUnityActivity(),
     // 人が頼んだ裏の仕事（取り込み・ダウンロード・展開など）の数。右上のボタンに添える
     background: await countBackground().catch(() => 0),
+    // 立てておける Unity の数を超えたので、この Unity を閉じる予定（closing）・閉じた（closed）。無ければ null
+    limitNotice: limitNotice(activeProjectId() ?? ""),
   });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/unity/keep-open — 上限で閉じると知らされた Unity を閉じずに残す（ほかの Unity を閉じる）
+// POST /api/unity/dismiss-limit-notice — 上限で閉じた知らせを消す
+// ---------------------------------------------------------------------------
+unityRouter.post("/keep-open", (c) => {
+  const id = activeProjectId();
+  if (!id) return c.json(apiError("project_not_selected"), 409);
+  keepOpen(id);
+  return c.json({ ok: true });
+});
+unityRouter.post("/dismiss-limit-notice", (c) => {
+  const id = activeProjectId();
+  if (id) dismissClosedNotice(id);
+  return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------------------

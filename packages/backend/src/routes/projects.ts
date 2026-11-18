@@ -13,7 +13,12 @@ import {
   cloneProject,
   projectPathFor,
 } from "../projects/manager.js";
-import { isValidProjectId, runInProject } from "../projects/scope.js";
+import { isValidProjectId, runInProject, scopedProjectId } from "../projects/scope.js";
+import { dropView, noteView, viewerCount, viewedProjects } from "../projects/viewers.js";
+import { closePreview, limitNotice } from "../unity/daemon-limit.js";
+import { unityInstances } from "./tasks.js";
+import { listOperations } from "../operations.js";
+import { assistantActivity } from "../assistant/claude.js";
 import { createProject } from "../projects/create.js";
 import { readProjectMeta } from "../projects/meta.js";
 import { unityQueue } from "../jobs/queue.js";
@@ -35,6 +40,71 @@ projectsRouter.get("/", async (c) => {
     projects,
   });
 });
+
+// ---------------------------------------------------------------------------
+// GET /api/projects/activity?ids=a,b
+// プロジェクトごとの今の様子（一覧の画面に出す）: Unity（常駐・アップロード用の写し）の状態と仕事、
+// 開いている作業画面の数、VPM・Git の操作、Claude の返答、上限で閉じる知らせ。
+// ★一覧の画面からは、どのプロジェクトが開いていて何をしているかが見えなかった（2026-11-18、本人の要望）
+// ---------------------------------------------------------------------------
+projectsRouter.get("/activity", async (c) => {
+  const unities = await unityInstances("", new Map());
+  const asked = (c.req.query("ids") ?? "").split(",").filter((id) => id && isValidProjectId(id));
+  const ids = new Set([...asked, ...unities.map((u) => u.projectId), ...viewedProjects()]);
+  const projects: Record<string, unknown> = {};
+  for (const id of ids) {
+    const mine = unities.filter((u) => u.projectId === id);
+    const daemon = mine.find((u) => !u.mirror) ?? null;
+    const { ops, assistant } = runInProject(id, () => ({
+      ops: listOperations().filter((o) => o.finishedAt === null && o.projectId === id),
+      assistant: assistantActivity(),
+    }));
+    const viewers = viewerCount(id);
+    const notice = limitNotice(id);
+    if (!daemon && mine.length === 0 && viewers === 0 && ops.length === 0 && !assistant && !notice) continue;
+    projects[id] = {
+      unity: daemon ? { state: daemon.state, mode: daemon.mode, lastUsedAt: daemon.lastUsedAt, jobs: daemon.jobs } : null,
+      mirrors: mine.filter((u) => u.mirror).map((u) => ({ target: u.mirrorTarget, state: u.state, jobs: u.jobs })),
+      viewers,
+      operations: ops.map((o) => ({ kind: o.kind, label: o.label, startedAt: o.startedAt })),
+      assistant: assistant ? { title: assistant.title, startedAt: assistant.startedAt } : null,
+      limit: notice,
+    };
+  }
+  const running = unities.filter((u) => !u.mirror && u.state !== "stopped").length;
+  return c.json({ maxDaemons: config.unityDaemon.maxDaemons, running, projects });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/projects/:id/close-preview
+// そのプロジェクトの Unity を起こすと上限を超えるとき、代わりに閉じることになる Unity。超えなければ null
+// ---------------------------------------------------------------------------
+projectsRouter.get("/:id/close-preview", async (c) => {
+  const id = c.req.param("id");
+  if (!isValidProjectId(id)) return c.json(apiError("project_not_found"), 404);
+  return c.json({ preview: await closePreview(id) });
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/projects/viewing { tabId, projectId?, leaving? }
+// 作業画面が「このプロジェクトを開いている」と 30 秒おきに名乗る（projects/viewers.ts）。
+// 閉じるときは sendBeacon（ヘッダを付けられない）で leaving を送るので、プロジェクトは本文でも受ける
+// ---------------------------------------------------------------------------
+projectsRouter.post(
+  "/viewing",
+  zValidator("json", z.object({ tabId: z.string().min(1).max(100), projectId: z.string().optional(), leaving: z.boolean().optional() })),
+  (c) => {
+    const { tabId, projectId, leaving } = c.req.valid("json");
+    if (leaving) {
+      dropView(tabId);
+      return c.json({ ok: true });
+    }
+    const id = projectId ?? scopedProjectId();
+    if (!id || !isValidProjectId(id)) return c.json(apiError("project_not_selected"), 409);
+    noteView(id, tabId);
+    return c.json({ ok: true });
+  },
+);
 
 // ---------------------------------------------------------------------------
 // GET /api/projects/current

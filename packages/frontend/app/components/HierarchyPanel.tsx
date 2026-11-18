@@ -22,7 +22,7 @@ import { Icon } from "./Icon";
 import { startAssetDrag, useAssetDropTarget, type AssetDropZone, type DraggedAsset } from "@/lib/asset-drag";
 import { onUnityPing } from "@/lib/events";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
-import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
+import { emitShortcut, keysOf, onShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { toast } from "@/lib/toast";
 import { SelectionBar } from "./SelectionBar";
 import { pathTo } from "@/lib/gizmo-math";
@@ -664,6 +664,7 @@ export function HierarchyPanel() {
         {
           key: "scene/save",
           label: t("hierarchy.menu.save_scene"),
+          shortcut: keysOf("save-scene"),
           disabled: !dumpedScenePath || unsaved.saving || unsaved.inModal,
           onSelect: () => void unsaved.save(),
         },
@@ -785,9 +786,19 @@ export function HierarchyPanel() {
             },
           ]
         : []),
+      // Unity の Hierarchy の右クリックと同じ編集（選んでいる物が対象。キーと同じ動き）
+      ...(["cut", "copy", "paste", "paste-child", "rename", "duplicate"] as const).map((id, i) => ({
+        key: `row/${id}`,
+        label: t(`shortcut.name.${id}`),
+        shortcut: keysOf(id),
+        separator: i === 0 || id === "rename",
+        disabled: !many && selectedNode?.id !== node.id,
+        onSelect: () => void emitShortcut(id),
+      })),
       {
         key: "row/active",
         label: isActiveShown(node) ? t("hierarchy.menu.deactivate") : t("hierarchy.menu.activate"),
+        shortcut: keysOf("toggle-active"),
         onSelect: () => (many ? setActiveAll(targets, !isActiveShown(node)) : void toggleActive(node)),
       },
       ...(!many && dumpedScenePath
@@ -815,6 +826,7 @@ export function HierarchyPanel() {
         label: deleteArmed
           ? t("hierarchy.delete.confirm_button")
           : t("hierarchy.menu.delete"),
+        shortcut: keysOf("delete"),
         separator: true,
         disabled: deleting || (!many && selectedNode?.id !== node.id),
         keepOpen: !deleteArmed,

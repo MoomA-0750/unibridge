@@ -845,6 +845,22 @@
   color: var(--muted);
 }
 
+/* プロジェクトの今の様子（Unity・開いている画面・仕事）。長い仕事の名前は折り返す */
+.projectActivity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.projectActivity > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  height: auto;
+}
+
 .badgeCurrent {
   composes: badge badgeAccent;
 }
@@ -8106,4 +8122,30 @@ a.boothCard {
 /* プロジェクトのパネルだけ中身が左端に貼り付いていた（ほかのパネルと同じく内側に余白を取る） */
 .projectPanelBody {
   padding: 0 8px 8px;
+}
+
+/* 作業画面を開くと Unity の数の上限を超えるときの確認（components/UnityLimitGate.tsx） */
+.unityLimitGate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  margin: 24px auto;
+  padding: 16px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.unityLimitGateTitle {
+  margin: 0;
+  font-size: 15px;
+}
+
+.unityLimitGateActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

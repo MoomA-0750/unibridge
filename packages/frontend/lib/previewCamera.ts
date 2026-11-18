@@ -154,3 +154,18 @@ export function fly(
       (forward[2] * forwardAmount + right[2] * rightAmount + up[2] * upAmount) * step,
   };
 }
+
+/**
+ * 水平に歩く（Scene の矢印キー。Unity と同じく、見下ろしていても高さは変えない）。
+ * 量は fly と同じ単位（1 で距離の 8%）
+ */
+export function walk(pose: PreviewPose, forwardAmount: number, rightAmount: number): PreviewPose {
+  const sy = Math.sin(rad(pose.yaw));
+  const cy = Math.cos(rad(pose.yaw));
+  const step = pose.distance * 0.08;
+  return {
+    ...pose,
+    targetX: pose.targetX + (sy * forwardAmount + cy * rightAmount) * step,
+    targetZ: pose.targetZ + (cy * forwardAmount - sy * rightAmount) * step,
+  };
+}
