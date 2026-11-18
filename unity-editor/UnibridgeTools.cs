@@ -7080,6 +7080,10 @@ Shader ""Hidden/UnibridgeSelection"" {
             string label = obj is Component comp ? $"{comp.gameObject.name}/{comp.GetType().Name}"
                          : obj != null ? $"{obj.name}/GameObject" : kv.Key.ToString();
             if (!saved.TryGetValue(kv.Key, out int h)) real.Add(label + "(増えた)");
+            // ★Constraint が計算で動かした骨は書き換えに数えない（Unity 本体もそこで「*」を付けない）。
+            //   互いに相手の揺れものの骨を見合う輪の Constraint（chiffon の nurse-parka のスカートの根）は、
+            //   計算が走るたびに少しずつ動き、撮っただけで未保存の印が付いた（2026-11-12、2026-11-18 に直した）
+            else if (obj is Transform driven && DrivenByActiveConstraint(driven)) { if (same.Count < 10) same.Add(label + "(Constraint)"); }
             else if (obj == null || ContentHash(obj) != h) real.Add(label);
             else if (same.Count < 10) same.Add(label);
             if (real.Count >= 10) break;
@@ -7088,6 +7092,26 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (removed > 0) real.Add($"消えた {removed} 件");
         if (same.Count > 0) countOnly = string.Join(", ", same);
         return real.Count == 0 ? null : string.Join(", ", real);
+    }
+
+    /// <summary>
+    /// この Transform を、有効な Constraint（Unity の IConstraint・VRChat の VRC*Constraint）が動かしているか。
+    /// 型を名前と有効の印（constraintActive / IsActive）で見る（VRChat SDK の無いプロジェクトでもコンパイルが通るように）
+    /// </summary>
+    private static bool DrivenByActiveConstraint(Transform t)
+    {
+        foreach (Component c in t.GetComponents<Component>())
+        {
+            if (c == null || c is Transform) continue;
+            if (c is Behaviour b && !b.enabled) continue;
+            if (c is UnityEngine.Animations.IConstraint uc) { if (uc.constraintActive) return true; continue; }
+            Type type = c.GetType();
+            if (!type.Name.EndsWith("Constraint")) continue;
+            const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            object active = type.GetProperty("IsActive", any)?.GetValue(c) ?? type.GetField("IsActive", any)?.GetValue(c);
+            if (active is bool on && on) return true;
+        }
+        return false;
     }
 
     private static void ResetSceneChangeSignature(UnityEngine.SceneManagement.Scene scene)
