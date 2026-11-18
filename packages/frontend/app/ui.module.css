@@ -4188,6 +4188,12 @@
   top: -5px;
 }
 
+/* 画面より高い下の階層は、中をスクロールさせる（さらに下の階層は横に出せないので、その場で開く） */
+.menuBarSubScroll > .menuBarList {
+  max-height: var(--menu-max-height);
+  overflow-y: auto;
+}
+
 /* 下の階層（狭い画面）: その場で下に開く */
 .menuBarSubInline {
   padding-left: 12px;

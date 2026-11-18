@@ -146,15 +146,62 @@ function MenuList({
               {n.shortcut && <kbd className={styles.menuBarShortcut}>{n.shortcut}</kbd>}
               {hasChildren && <Icon name={narrow && open === n.key ? "chevronDown" : "chevronRight"} size={12} />}
             </button>
-            {hasChildren && open === n.key && (
-              <div className={narrow ? styles.menuBarSubInline : styles.menuBarSub}>
-                <MenuList nodes={n.children} onPick={onPick} narrow={narrow} />
-              </div>
-            )}
+            {hasChildren && open === n.key &&
+              (narrow ? (
+                <div className={styles.menuBarSubInline}>
+                  <MenuList nodes={n.children} onPick={onPick} narrow={narrow} />
+                </div>
+              ) : (
+                <SubMenu>
+                  <MenuList nodes={n.children} onPick={onPick} narrow={narrow} />
+                </SubMenu>
+              ))}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * 横に出す下の階層。**画面の下にはみ出すなら上へずらす。** それでも収まらない（画面より高い）
+ * ときだけ、高さを画面に合わせて中をスクロールさせる。
+ * ★パネルが増えて Window の下の階層が画面の下で切れ、下の方の項目が押せなかった（2026-11-18）
+ */
+function SubMenu({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<{ shift: number; maxHeight: number | null }>({ shift: 0, maxHeight: null });
+  const shiftRef = useRef(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const place = () => {
+      const list = el.firstElementChild as HTMLElement | null;
+      if (!list) return;
+      const room = window.innerHeight - 16;
+      const height = list.scrollHeight;
+      const top = el.getBoundingClientRect().top - shiftRef.current;
+      const tooTall = height > room;
+      const shift = tooTall ? 8 - top : Math.min(0, window.innerHeight - 8 - (top + height));
+      shiftRef.current = shift;
+      setFit((prev) => {
+        const next = { shift, maxHeight: tooTall ? room : null };
+        return prev.shift === next.shift && prev.maxHeight === next.maxHeight ? prev : next;
+      });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+    // 開いたとき・画面の大きさが変わったときに測る（ずらした分は top から引いて測り直す）
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className={`${styles.menuBarSub} ${fit.maxHeight !== null ? styles.menuBarSubScroll : ""}`}
+      style={{ transform: fit.shift ? `translateY(${fit.shift}px)` : undefined, ["--menu-max-height" as string]: fit.maxHeight !== null ? `${fit.maxHeight}px` : undefined }}
+    >
+      {children}
+    </div>
   );
 }
 
