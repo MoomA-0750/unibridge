@@ -51,6 +51,9 @@ import { Icon } from "./Icon";
  */
 const STREAM_MAX_PIXELS = 1920 * 1080;
 
+/** 視点を変えたのに絵がこれだけ届かなければ、配信を開き直す */
+const STALL_REOPEN_MS = 2500;
+
 /**
  * 撮影（Capture）の大きさ。画素数の上限はストリームより大きく取る（1枚なので滑らかさは要らない）。
  * ★1920×1080 のままで、Retina の広いパネルでは縮めて撮っていた（2026-11-19）。4K まで
@@ -805,6 +808,16 @@ export function PreviewPanel({
             inner.abort();
             return;
           }
+          // ★止まったときの備え（2026-11-19、本人の頼み）: 視点を変えたのに絵が 2.5 秒届かなければ、線が詰まった
+          //   とみなして閉じ、開き直す（閉じたあとは下の「隠れたので閉じた」と同じく開き直す）
+          const now = performance.now();
+          if (poseRef.current !== sentPose && waitingSince <= lastFrameAt) waitingSince = now;
+          if (opened && waitingSince > lastFrameAt && now - waitingSince > STALL_REOPEN_MS) {
+            console.warn("[Scene] 絵が届かないので配信を開き直します");
+            waitingSince = 0;
+            inner.abort();
+            return;
+          }
           const s = streamSize(v?.clientWidth ?? 960, v?.clientHeight ?? 540);
           if (
             poseRef.current !== sentPose ||
@@ -817,6 +830,9 @@ export function PreviewPanel({
           }
         };
         watch = window.setTimeout(watchTick, 30);
+        /** 最後に絵が届いた時刻と、それより後に視点を変え始めた時刻（止まったのを見分ける） */
+        let lastFrameAt = performance.now();
+        let waitingSince = 0;
 
         try {
           const stream = await openPreviewStream(
@@ -840,6 +856,7 @@ export function PreviewPanel({
             const frame = await stream.next();
             if (!frame) break;
             gotFrame = true;
+            lastFrameAt = performance.now();
             quickEnds = 0;
             if (stopped) {
               if (frame.url) URL.revokeObjectURL(frame.url);
