@@ -633,7 +633,7 @@ public static partial class UnibridgeTools
 
         // UI Toolkit の部分は Unity に描かせた絵を敷く（描かれるものが無ければ 1x1 の空の PNG）。
         // 配色は画面に合わせる（-uiTheme light|dark。無ければ Unity の配色のまま）
-        byte[] png = RenderVirtualUiLayer(w, size, GetArg("-uiTheme") ?? "", scale);
+        byte[] png = RenderVirtualUiLayer(w, size, GetArg("-uiTheme") ?? "", scaled ? scale : 1f);
         if (scale > 1f)
             Debug.Log($"{WindowTag} 倍率 {scale} で撮りました（IMGUI の倍率を変えられた: {scaled}、絵の大きさ: {(png != null ? "あり" : "なし")}）");
         bool uiLayer = png != null;
