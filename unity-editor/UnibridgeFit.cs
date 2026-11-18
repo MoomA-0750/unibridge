@@ -212,9 +212,9 @@ public static partial class UnibridgeTools
 
             var foreBandT = tl.Where(p => p.y > height * 0.15f && p.y < height * 0.8f).ToList();
             float frontGap = foreBandT.Count > 0 ? foreBandT.Max(p => p.z) - foreheadFront : max.z - foreheadFront;
-            // 前髪: 額より前寄り・真ん中の帯（目と目の幅のあたり）で、目の高さより上〜少し下までにある頂点のいちばん下
+            // 前髪: 額より前寄り・真ん中の帯（目と目の幅のあたり）の頂点を、上からつながっている所までたどった下端
             float midBand = (right - left) * 0.2f;
-            var bangs = tl.Where(p => Mathf.Abs(p.x) < midBand && p.z > foreheadFront - (front - back) * 0.25f && p.y < height).ToList();
+            var bangs = tl.Where(p => Mathf.Abs(p.x) < midBand && p.z > foreheadFront - (front - back) * 0.25f).ToList();
 
             // 頭の面より内側に入っている頂点（近い頭の頂点の法線で裏か表か）
             int inside = 0;
@@ -251,7 +251,7 @@ public static partial class UnibridgeTools
                     leftGapMm = FitMm(left - min.x),
                     rightGapMm = FitMm(max.x - right),
                     hasBangs = bangs.Count > 0,
-                    bangsBottomMm = bangs.Count > 0 ? FitMm(bangs.Min(p => p.y)) : 0f,
+                    bangsBottomMm = bangs.Count > 0 ? FitMm(BangsBottom(bangs)) : 0f,
                     insideCount = inside,
                     insideRatio = (float)Math.Round((double)inside / targetWorld.Count, 4),
                     insideDeepestMm = FitMm(deepest),
@@ -291,6 +291,23 @@ public static partial class UnibridgeTools
         {
             UnityEngine.Object.DestroyImmediate(mesh);
         }
+    }
+
+    /// <summary>
+    /// 前髪の下端。顔の前の真ん中の帯の頂点を上からたどり、8mm 以上の切れ目の手前で止める。
+    /// ★帯のいちばん下を取っていたので、前に垂れた房・リボン（目の 5〜9cm 下の、前髪とつながっていない塊）を
+    ///   前髪の下端にして、目の 86mm 下と出た（Milk Tea Twintails。2026-11-18）
+    /// </summary>
+    private static float BangsBottom(List<Vector3> band)
+    {
+        var ys = band.Select(p => p.y).OrderByDescending(v => v).ToList();
+        float bottom = ys[0];
+        for (int i = 1; i < ys.Count; i++)
+        {
+            if (bottom - ys[i] > 0.008f) break;
+            bottom = ys[i];
+        }
+        return bottom;
     }
 
     private static float FitMm(float meters) => (float)Math.Round(meters * 1000.0, 1);
