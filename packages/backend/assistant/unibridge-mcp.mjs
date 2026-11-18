@@ -271,7 +271,26 @@ async function waitJob(id, { deadlineMs = 15 * 60_000, maxWaitMs = 1000, what = 
   for (let wait = 50; ; wait = Math.min(maxWaitMs, Math.round(wait * 1.5))) {
     const job = await api("GET", `/api/jobs/${id}`);
     if (job.state === "completed") return job;
-    if (job.state === "failed") throw new Error(job.failedReason || `${what} failed`);
+    if (job.state === "failed") {
+      // ★「Unity failed to run the operation」だけ返し、なぜ断ったか（欄が無い・型が違う等）を Claude が知れなかった。
+      //   Unity が書いた理由（[Unibridge…] error … と、値の結果の各行の error）を添える（2026-11-18）
+      const why = [];
+      for (const line of job.logs ?? []) {
+        const s = String(line);
+        const e = /\[Unibridge\w*\] error (.+)$/.exec(s);
+        if (e) why.push(e[1].trim());
+        const r = /\[UnibridgeValues\] result (\{.*\})\s*$/.exec(s);
+        if (r) {
+          try {
+            for (const it of JSON.parse(r[1]).items ?? []) if (it.error) why.push(it.error);
+          } catch {
+            // 読めない行は飛ばす
+          }
+        }
+      }
+      const base = job.failedReason || `${what} failed`;
+      throw new Error(why.length ? `${base}: ${[...new Set(why)].slice(0, 5).join("; ")}` : base);
+    }
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await sleep(wait);
   }
