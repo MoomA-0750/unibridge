@@ -3671,11 +3671,17 @@ Shader ""Hidden/UnibridgeSelection"" {
     {
         string path = value;
         string subName = null;
-        int hash = value.IndexOf('#');
-        if (hash > 0)
+        // ★「#」はサブアセットの区切りだが、フォルダ名にも使われる（4o4o の「#MAT」）。最初の「#」で切って
+        //   「Assets/…/」をパスと読み、複製したマテリアルを当てられなかった（2026-11-18）。
+        //   丸ごとアセットならそのまま、違えば最後の「#」で切った前がアセットのときだけサブアセットと読む
+        if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(value)) || AssetDatabase.LoadMainAssetAtPath(value) == null)
         {
-            path = value.Substring(0, hash);
-            subName = value.Substring(hash + 1);
+            int hash = value.LastIndexOf('#');
+            if (hash > 0 && value.IndexOf('/', hash) < 0)
+            {
+                path = value.Substring(0, hash);
+                subName = value.Substring(hash + 1);
+            }
         }
         if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path)) || AssetDatabase.LoadMainAssetAtPath(path) == null)
             throw new Exception($"アセットが見つかりません: {path}");
