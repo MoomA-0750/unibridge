@@ -17,7 +17,7 @@ import { xRouter } from "./routes/x.js";
 import { migrateLegacyConfigLocations } from "./config-migration.js";
 import { jobsRouter } from "./routes/jobs.js";
 import { operationsRouter } from "./routes/operations.js";
-import { previewRouter } from "./routes/preview.js";
+import { previewRouter, warmEncoderPoolAtStartup } from "./routes/preview.js";
 import { tasksRouter } from "./routes/tasks.js";
 import { filesRouter } from "./routes/files.js";
 import { gitRouter } from "./routes/git.js";
@@ -179,6 +179,8 @@ app.route("/api/vpm", vpmRouter);
 app.route("/api/jobs", jobsRouter);
 app.route("/api/operations", operationsRouter);
 app.route("/api/preview", previewRouter);
+// 前に Scene などで使った大きさのエンコーダを温めておく（開いたときの最初の1枚を待たせない）
+void warmEncoderPoolAtStartup().catch(() => {});
 app.route("/api/tasks", tasksRouter);
 app.route("/api/files", filesRouter);
 app.route("/api/git", gitRouter);

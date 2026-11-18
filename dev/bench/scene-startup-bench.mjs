@@ -71,7 +71,7 @@ async function once(i) {
         if (!resizeAt && stableSince && now - stableSince > 1000) {
           // 大きさを変える（パネルの境目を引いた1回分）
           const k = resizes.length;
-          const nw = [1440, 1600, 1280][k], nh = [810, 900, 720][k];
+          const nw = [1440, 1280, 1600][k], nh = [810, 720, 900][k];
           resizeTo = `${nw}x${nh}`;
           resizeAt = Date.now();
           void post({ n: ++n, width: nw, height: nh });

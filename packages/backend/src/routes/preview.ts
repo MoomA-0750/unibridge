@@ -746,7 +746,9 @@ function warmSpare(s: StreamSession, width: number, height: number, pixFmt: "rgb
 // （tofu の NVENC で 190〜250ms。Unity が描くのは約 20ms）だった。タブを切り替えた・画面に戻った・読み直した
 // ときは、たいてい同じ大きさで開き直すので、閉じた配信と同じ大きさの温めたものを少しの間取っておく（2026-11-19）
 // ---------------------------------------------------------------------------
-const POOL_TTL_MS = 5 * 60 * 1000;
+const POOL_TTL_MS = 15 * 60 * 1000;
+/** 最後に取り置いた大きさ（backend を起動し直したあとも、その大きさを温めておくため） */
+const POOL_SIZES_FILE = () => path.join(config.configDir, "stream-encoder-sizes.json");
 const POOL_MAX = 2;
 const encoderPool: { enc: H264Encoder; until: number }[] = [];
 
@@ -781,6 +783,27 @@ function poolEncoderLike(s: StreamSession) {
   while (encoderPool.length >= POOL_MAX) encoderPool.shift()!.enc.close();
   const bitrate = s.rate.bitrate(maxBitrateFor(e.width, e.height, ENCODER_FPS));
   encoderPool.push({ enc: new H264Encoder(s.encoderInfo, e.width, e.height, bitrate, e.pixFmt, ENCODER_FPS, true), until: Date.now() + POOL_TTL_MS });
+  try {
+    fs.writeFileSync(POOL_SIZES_FILE(), JSON.stringify(encoderPool.map((p) => ({ width: p.enc.width, height: p.enc.height, pixFmt: p.enc.pixFmt, bitrate: p.enc.bitrate }))));
+  } catch {
+    // 覚えられなくても、この backend の間は効く
+  }
+}
+
+/** backend を起動したら、前に取り置いていた大きさを温めておく（反映の直後に開いても待たない） */
+export async function warmEncoderPoolAtStartup(): Promise<void> {
+  let sizes: { width: number; height: number; pixFmt: "rgb24" | "rgba" | "nv12"; bitrate: number }[] = [];
+  try {
+    sizes = JSON.parse(fs.readFileSync(POOL_SIZES_FILE(), "utf-8"));
+  } catch {
+    return;
+  }
+  const info = await probeVideoEncoder();
+  if (!info || !Array.isArray(sizes)) return;
+  for (const z of sizes.slice(0, POOL_MAX)) {
+    if (![z.width, z.height, z.bitrate].every((v) => Number.isFinite(v) && v > 0) || !["rgb24", "rgba", "nv12"].includes(z.pixFmt)) continue;
+    encoderPool.push({ enc: new H264Encoder(info, z.width, z.height, z.bitrate, z.pixFmt, ENCODER_FPS, true), until: Date.now() + POOL_TTL_MS });
+  }
 }
 
 /** 線で描くときの画素の形（Scene と Preview は NV12、Game は RGB） */
