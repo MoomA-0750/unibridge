@@ -525,6 +525,13 @@ public static partial class UnibridgeTools
             // ★撮る直前に位置を読む。リクエストを跨いで動く（F29-6）
             Rect rect = w.position;
             float ppp = EditorGUIUtility.pixelsPerPoint;
+            // 画素の細かい画面（Retina・スマホ）のために、倍率を上げて描かせて撮る（-pixelScale 2 など）。
+            // 撮り終えたら元の倍率に戻す（WindowScaleRestore）
+            float pppBefore = ppp;
+            float wantScale = ParseFloatArg("-pixelScale", 0f);
+            if (wantScale > ppp + 0.01f && wantScale <= 3f && TrySetPixelsPerPoint(wantScale))
+                ppp = EditorGUIUtility.pixelsPerPoint;
+            windowScaleRestore = ppp != pppBefore ? pppBefore : 0f;
             int widthPx = Mathf.Max(1, Mathf.RoundToInt(rect.width * ppp));
             int heightPx = Mathf.Max(1, Mathf.RoundToInt(rect.height * ppp));
 
@@ -598,6 +605,11 @@ public static partial class UnibridgeTools
             Done(1);
             return;
         }
+        finally
+        {
+            if (windowScaleRestore > 0f) TrySetPixelsPerPoint(windowScaleRestore);
+            windowScaleRestore = 0f;
+        }
         Done(0);
     }
 
@@ -669,6 +681,35 @@ public static partial class UnibridgeTools
     /// 実際に撮る。失敗したら null（呼ぶ側が失敗として返す）。
     /// 反射の呼び出しは `TargetInvocationException` に包まれるので、中身を出す
     /// </summary>
+    /// <summary>撮るために上げた倍率（撮り終えたら戻す値。0 なら上げていない）</summary>
+    private static float windowScaleRestore;
+
+    /// <summary>
+    /// IMGUI の倍率（GUIUtility.pixelsPerPoint）を書き換える。setter は公開されていないので名前で引く。
+    /// 書き換えられなければ false（その Unity では倍率を上げて撮れない）
+    /// </summary>
+    private static bool TrySetPixelsPerPoint(float value)
+    {
+        try
+        {
+            var prop = typeof(GUIUtility).GetProperty("pixelsPerPoint",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            MethodInfo setter = prop?.GetSetMethod(true);
+            if (setter == null)
+            {
+                Debug.LogWarning($"{WindowTag} この Unity では倍率を書き換えられません（pixelsPerPoint の setter が無い）");
+                return false;
+            }
+            setter.Invoke(null, new object[] { value });
+            return Mathf.Abs(EditorGUIUtility.pixelsPerPoint - value) < 0.01f;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"{WindowTag} 倍率を書き換えられませんでした: {e.Message}");
+            return false;
+        }
+    }
+
     private static byte[] GrabWindowPng(
         object parent, MethodInfo grab, MethodInfo repaintNow,
         Rect rect, int widthPx, int heightPx, out int colors)
