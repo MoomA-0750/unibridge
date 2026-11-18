@@ -51,17 +51,20 @@ import { Icon } from "./Icon";
  */
 const STREAM_MAX_PIXELS = 1920 * 1080;
 
-/** 撮影（Capture）の大きさ。画素数の上限はストリームより大きく取る（1枚なので滑らかさは要らない） */
-const CAPTURE_MAX_PIXELS = 1920 * 1080;
+/**
+ * 撮影（Capture）の大きさ。画素数の上限はストリームより大きく取る（1枚なので滑らかさは要らない）。
+ * ★1920×1080 のままで、Retina の広いパネルでは縮めて撮っていた（2026-11-19）。4K まで
+ */
+const CAPTURE_MAX_PIXELS = 3840 * 2160;
 
 function captureSize(clientWidth: number, clientHeight: number): { width: number; height: number } {
   const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 1;
   let w = Math.max(64, clientWidth * dpr);
   let h = Math.max(64, clientHeight * dpr);
-  const s = Math.min(1, Math.sqrt(CAPTURE_MAX_PIXELS / (w * h)), 1920 / w);
+  const s = Math.min(1, Math.sqrt(CAPTURE_MAX_PIXELS / (w * h)), 3840 / w, 2160 / h);
   w *= s;
   h *= s;
-  const round8 = (v: number) => Math.min(1920, Math.max(64, Math.round(v / 8) * 8));
+  const round8 = (v: number) => Math.min(3840, Math.max(64, Math.round(v / 8) * 8));
   return { width: round8(w), height: round8(h) };
 }
 

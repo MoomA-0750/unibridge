@@ -1364,8 +1364,10 @@ Shader ""Hidden/UnibridgeSelection"" {
                 return;
             }
 
-            int width = Mathf.Clamp(ParseIntArg("-width", 960), 64, 1920);
-            int height = Mathf.Clamp(ParseIntArg("-height", 540), 64, 1080);
+            // ★1枚ずつ撮るときは滑らかさが要らないので、画素の細かい画面（Retina の広いパネル）向けに 4K まで撮る
+            //   （ストリームは 1920×1080 のまま。2026-11-19）
+            int width = Mathf.Clamp(ParseIntArg("-width", 960), 64, 3840);
+            int height = Mathf.Clamp(ParseIntArg("-height", 540), 64, 2160);
             int quality = Mathf.Clamp(ParseIntArg("-quality", 75), 1, 100);
 
             // 開き直さない判定は TryLoadScene 側に移した（findings.md F3）。
