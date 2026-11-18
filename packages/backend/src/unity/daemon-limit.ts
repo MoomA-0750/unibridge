@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
 import { peekQueue } from "../jobs/queue.js";
+import { isReadOnlyJob } from "../jobs/quiet.js";
 import { reportLog } from "../logs/bus.js";
 import { isValidProjectId, runInProject } from "../projects/scope.js";
 import { viewerCount } from "../projects/viewers.js";
@@ -60,9 +61,18 @@ export function runningDaemonKeys(): string[] {
   return [...keys].filter((k) => peekDaemonRunning(k));
 }
 
+/**
+ * 人が頼んだ仕事（取り込み・アップロード・メニューの実行など）が走っているか。
+ * ★読むだけの仕事（画面が自動で頼む Hierarchy の読み込み・撮影など）は数えない。開いている画面は
+ *   それを絶えず頼むので、数えると知らせた常駐が「仕事中」になって候補から外れ、知らせが別の
+ *   常駐へ移っていった（tofu で確かめた）。読むだけの仕事は途中で止まってもやり直す
+ */
 async function isBusy(key: string): Promise<boolean> {
   const q = peekQueue(key);
-  return q ? (await q.getActiveCount().catch(() => 1)) > 0 : false;
+  if (!q) return false;
+  const active = await q.getActive().catch(() => null);
+  if (active === null) return true;
+  return active.some((j) => j?.data && !isReadOnlyJob(j.data));
 }
 
 /**
@@ -88,8 +98,8 @@ async function enforce(): Promise<void> {
   checking = true;
   try {
     const running = runningDaemonKeys();
-    // 閉じた印が付いたまま動いているもの（別の道で起きた）は、印を外す
-    for (const k of running) unpark(k);
+    // 閉じた印が付いたまま動いているもの（別の道で起きた）は、印を外す（止めている途中のものは除く）
+    for (const k of running) if ((parkedAt(k) ?? Infinity) < Date.now() - 120_000) unpark(k);
     let over = running.length - config.unityDaemon.maxDaemons;
     if (over <= 0) {
       if (pending.size > 0) reportLog("unity", "[Daemon] Unity の数が上限に収まったので、閉じる知らせを取り下げます");
@@ -115,11 +125,13 @@ async function enforce(): Promise<void> {
       if (viewers > 0 && at !== undefined && at > now) continue;
       pending.delete(key);
       reportLog("unity", `[Daemon] 立てておける Unity の数（${config.unityDaemon.maxDaemons}）を超えたので、${key} の Unity を閉じます`);
-      await runInProject(key, () => stopUnityDaemonSaving("立てておける Unity の数を超えたため"))
-        .then(() => park(key))
-        .catch((e) =>
-          reportLog("unity", `[Daemon] ${key} の Unity を閉じられませんでした: ${e instanceof Error ? e.message : String(e)}`, "warn"),
-        );
+      // ★止める前に印を付ける。止め終わってから付けると、止めている間に待っていた頼みが、
+      //   印の付く前に Unity を起こし直した（tofu で確かめた）
+      park(key);
+      await runInProject(key, () => stopUnityDaemonSaving("立てておける Unity の数を超えたため")).catch((e) => {
+        unpark(key);
+        reportLog("unity", `[Daemon] ${key} の Unity を閉じられませんでした: ${e instanceof Error ? e.message : String(e)}`, "warn");
+      });
       over -= 1;
     }
   } finally {
