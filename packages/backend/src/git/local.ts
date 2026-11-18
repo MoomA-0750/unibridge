@@ -89,7 +89,11 @@ export type DiffStat = {
 export async function isGitRepo(): Promise<boolean> {
   try {
     return (await git("rev-parse", "--is-inside-work-tree")) === "true";
-  } catch {
+  } catch (e) {
+    // ★リポジトリなのに「Gitリポジトリではない」と出ていた（2026-11-18、tofu の全プロジェクト）。
+    //   git が動かなかった理由を握りつぶしていて分からなかった。「リポジトリでない」以外の失敗は残す
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!/not a git repository/i.test(msg)) console.warn(`[git] rev-parse に失敗しました: ${msg.slice(0, 500)}`);
     return false;
   }
 }
