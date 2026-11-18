@@ -35,6 +35,21 @@ function fromRect(big: DOMRect, small: DOMRect): string {
   return `translate(${dx}px, ${dy}px) scale(${small.width / big.width}, ${small.height / big.height})`;
 }
 
+/**
+ * 動いている途中なら、今の姿（変形と濃さ）を返して、その動きを止める。次の動きはここから始める。
+ * ★開く途中で閉じると、止めた瞬間に絵がいったん大きい姿へ跳んでから縮んでいた（2026-11-18 の録画）
+ */
+function takeCurrent(el: HTMLElement, anim: Animation | null): Keyframe | null {
+  if (!anim || anim.playState !== "running") {
+    anim?.cancel();
+    return null;
+  }
+  const cs = getComputedStyle(el);
+  const now: Keyframe = { transform: cs.transform, opacity: cs.opacity };
+  anim.cancel();
+  return now;
+}
+
 export function ZoomableImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
   const t = useT();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -50,15 +65,16 @@ export function ZoomableImage({ src, alt, className }: { src: string; alt: strin
     setActual(false);
     closing.current = false;
     d.removeAttribute("data-closing");
-    d.showModal();
+    // 閉じる途中で開き直したときは、まだ開いている（そのまま縮みかけの所から広げ直す）
+    if (!d.open) d.showModal();
     const big = bigRef.current;
     const thumb = thumbRef.current;
     if (!big || !thumb) return;
-    anim.current?.cancel();
+    const from = takeCurrent(big, anim.current);
     const run = () => {
       const keyframes = reducedMotion()
-        ? [{ opacity: 0 }, { opacity: 1 }]
-        : [{ transform: fromRect(big.getBoundingClientRect(), thumb.getBoundingClientRect()), opacity: 0.6 }, { transform: "none", opacity: 1 }];
+        ? [from ?? { opacity: 0 }, { opacity: 1 }]
+        : [from ?? { transform: fromRect(big.getBoundingClientRect(), thumb.getBoundingClientRect()), opacity: 0.6 }, { transform: "none", opacity: 1 }];
       anim.current = big.animate(keyframes, { duration: reducedMotion() ? 120 : OPEN_MS, easing: EASE_OUT });
     };
     // 大きい絵の大きさが決まってから（同じ絵なのでたいていは読み込み済み）
@@ -80,11 +96,12 @@ export function ZoomableImage({ src, alt, className }: { src: string; alt: strin
       d.removeAttribute("data-closing");
     };
     if (!big || !thumb) return finish();
-    anim.current?.cancel();
-    // 元の大きさでスクロールしていても、今見えている位置から縮める
+    // 開く途中なら、今の姿から縮める（元の大きさでスクロールしていても、今見えている位置から）
+    const from = takeCurrent(big, anim.current);
+    const to = fromRect(big.getBoundingClientRect(), thumb.getBoundingClientRect());
     const keyframes = reducedMotion()
-      ? [{ opacity: 1 }, { opacity: 0 }]
-      : [{ transform: "none", opacity: 1 }, { transform: fromRect(big.getBoundingClientRect(), thumb.getBoundingClientRect()), opacity: 0.4 }];
+      ? [from ?? { opacity: 1 }, { opacity: 0 }]
+      : [from ?? { transform: "none", opacity: 1 }, { transform: to, opacity: 0.4 }];
     const a = big.animate(keyframes, { duration: reducedMotion() ? 100 : CLOSE_MS, easing: EASE_IN, fill: "forwards" });
     anim.current = a;
     a.onfinish = () => {
