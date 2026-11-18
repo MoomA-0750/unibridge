@@ -952,7 +952,7 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
             // 値は一時JSONで渡す（apply-edit と同じ理由）
             fs.mkdirSync(config.screenshotDir, { recursive: true });
             const bindingsPath = path.join(config.screenshotDir, "values-edit.json");
-            fs.writeFileSync(bindingsPath, JSON.stringify({ items: job.data.values.map((v) => ({ path: v.path, type: v.type ?? "", property: v.property, value: v.value, remove: !!v.remove })) }));
+            fs.writeFileSync(bindingsPath, JSON.stringify({ items: job.data.values.map((v) => ({ path: v.path, type: v.type ?? "", property: v.property, value: v.value, remove: !!v.remove, setTexture: v.texture !== undefined, texture: v.texture ?? "" })) }));
             await runUnityJobMappingStaleView(
               {
                 executeMethod: "UnibridgeTools.SetBindingValues",

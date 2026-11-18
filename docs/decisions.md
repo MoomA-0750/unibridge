@@ -1573,3 +1573,13 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の頼み（取りまとめ役のセッション経由）: ub-world-test で、保存したあとの読み取りの最中に Unity 側が自分で未保存の印を付けていた件を調べて直す。
 - 原因: 常駐は1つの依頼を Ctrl+Z の1手にするため、依頼の後で Undo.IncrementCurrentGroup() を呼ぶ。値を書く依頼は中で保存するので、保存のあとに区切りが入り、Unity はそこで記録をまとめてその物のシーンに印を付け直していた（ログの呼び出し元が ExecuteDaemonRequest の区切りの行）。ub-world-test に限らず、書いて保存する依頼のたびに起きうる（保存したのに「*」が残る）。
 - 直し方: 区切りの前は印の無かったシーンに区切りで付いた印は、中身を保存した時の控えと比べ、同じなら外す（Inspector を描いて付いた印と同じ ClearDirtyIfUnchanged）。依頼の中で書いて保存しなかったシーンは、区切りの前から印があるので対象にならない。
+
+## 2026-11-18 Claude のマテリアルの道具が入口で断られていた（テクスチャを差す口も足す）
+
+- きっかけ: salt-avatar の Claude パネルの会話で、Claude が髪にメッシュ（差し色）を入れようとして「道具が足りない」と言った。テクスチャをマテリアルの欄に差せない、`duplicate_material` が通らない（Claude はフォルダ名の `#` のせいと読んだ）。
+- 調べたら、どちらも backend の入口（`POST /api/jobs` の検査）で断られていた。
+  - `set_values target material`: clipPath が `.anim` しか通らず、マテリアルの値は一度も書けていなかった。
+  - `duplicate_material`: `/api/jobs` は asset-op を受け付けない（Project パネルは `/api/files/asset-op`）。`#` は関係なかった。
+  - `switch_platform` の確かめの繰り返しも、`/api/jobs` に list-scenes を出して断られ、常駐を起こさないまま状態を見ていた。
+- 直したこと: 入口が `.mat` を受ける（kind と拡張子が合わなければ断る）。複製は `/api/files/asset-op` を通す。プラットフォームの確かめは `/api/scenes/refresh` を通す。
+- 足したこと: マテリアルのテクスチャの欄を `set_values` で変えられる（`texture` に Assets のパス、`""` で外す）。シェーダーの型がテクスチャの欄でなければ断る。マテリアルの値は .mat を控えるので、操作履歴から戻せる。

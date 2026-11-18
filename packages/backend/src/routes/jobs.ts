@@ -390,8 +390,9 @@ const otherJobsSchema = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("values-edit"),
     kind: z.enum(["scene", "clip", "material"]),
-    // .anim だけ。プロジェクトの Assets の中に限る（Unity 側でも確かめる）
-    clipPath: z.string().regex(/^Assets\/.+\.anim$/).optional(),
+    // clip は .anim、material は .mat。プロジェクトの Assets の中に限る（Unity 側でも確かめる）
+    // ★.anim しか通さず、Claude の set_values target material が入口で全部断られていた（2026-11-18）
+    clipPath: z.string().regex(/^Assets\/.+\.(anim|mat)$/).refine((p) => !p.split("/").includes("..")).optional(),
     avatarId: z.string().optional(),
     scenePath: z.string().optional(),
     values: z.array(z.object({
@@ -400,6 +401,8 @@ const otherJobsSchema = z.discriminatedUnion("name", [
       property: z.string().min(1),
       value: z.number().finite(),
       remove: z.boolean().optional(),
+      /** material だけ: テクスチャの欄に差すアセット（Assets/...）。"" で外す。value は使わない */
+      texture: z.string().max(1000).refine((p) => p === "" || (/^Assets\//.test(p) && !p.split("/").includes(".."))).optional(),
     })).min(1).max(200),
     label: historyLabel,
   }),
@@ -412,6 +415,15 @@ jobsRouter.post("/", zValidator("json", submitSchema), async (c) => {
   const data = c.req.valid("json");
 
   // Unityを起動してから失敗させると数十秒待たせることになるので入口で止める
+  if (data.name === "values-edit" && data.clipPath && !data.clipPath.endsWith(data.kind === "material" ? ".mat" : ".anim")) {
+    return c.json({ error: data.kind === "material" ? "clipPath must be Assets/....mat" : "clipPath must be Assets/....anim" }, 400);
+  }
+  if (data.name === "values-edit" && data.kind === "material" && !data.clipPath) {
+    return c.json({ error: "clipPath (Assets/....mat) is required for kind material" }, 400);
+  }
+  if (data.name === "values-edit" && data.kind !== "material" && data.values.some((v) => v.texture !== undefined)) {
+    return c.json({ error: "texture can only be set on a material" }, 400);
+  }
   if (data.name === "values-edit" && data.kind === "clip" && !data.clipPath) {
     return c.json({ error: "clipPath is required for clip" }, 400);
   }

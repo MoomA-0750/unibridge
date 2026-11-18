@@ -93,7 +93,7 @@ export type HistoryDetail =
       clipPath: string | null;
       count: number;
       /** 表示用（多すぎれば切り詰める） */
-      values: { path: string; property: string; value: number; remove?: boolean }[];
+      values: { path: string; property: string; value: number; remove?: boolean; texture?: string }[];
       truncated: boolean;
     }
   | { kind: "anim-edit"; clipPath: string; count: number; ops: string[] }
@@ -347,7 +347,7 @@ function buildDetail(data: AnyJobData, entries: HistoryEntry[]): HistoryDetail |
         target: data.kind,
         clipPath: data.clipPath ?? null,
         count: data.values.length,
-        values: data.values.slice(0, MAX_STORED_EDITS).map((v) => ({ path: v.path, property: v.property, value: v.value, ...(v.remove ? { remove: true } : {}) })),
+        values: data.values.slice(0, MAX_STORED_EDITS).map((v) => ({ path: v.path, property: v.property, value: v.value, ...(v.remove ? { remove: true } : {}), ...(v.texture !== undefined ? { texture: v.texture } : {}) })),
         truncated: data.values.length > MAX_STORED_EDITS,
       };
     case "apply-edit":

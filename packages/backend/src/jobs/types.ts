@@ -206,6 +206,8 @@ export type BindingValue = {
   value: number;
   /** clip だけ: その曲線を消す */
   remove?: boolean;
+  /** material だけ: テクスチャの欄に差すアセット（Assets/...）。"" で外す */
+  texture?: string;
 };
 
 export type ValuesEditJobData = {

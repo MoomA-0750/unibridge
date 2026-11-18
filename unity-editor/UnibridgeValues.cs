@@ -32,6 +32,9 @@ public static partial class UnibridgeTools
         public string property = "";
         public float value;
         public bool remove;
+        /// <summary>material だけ: テクスチャの欄に texture（Assets/...、"" で外す）を差す</summary>
+        public bool setTexture;
+        public string texture = "";
     }
 
     [Serializable]
@@ -249,6 +252,28 @@ public static partial class UnibridgeTools
         return false;
     }
 
+    private static bool TryWriteMaterialTexture(Material mat, string name, string assetPath, out string error)
+    {
+        error = null;
+        if (!mat.HasProperty(name)) { error = $"{mat.name} has no property {name}"; return false; }
+        Shader sh = mat.shader;
+        int i = sh != null ? sh.FindPropertyIndex(name) : -1;
+        if (i < 0 || sh.GetPropertyType(i) != UnityEngine.Rendering.ShaderPropertyType.Texture)
+        {
+            error = $"{name} is not a texture slot";
+            return false;
+        }
+        Texture tex = null;
+        if (!string.IsNullOrEmpty(assetPath))
+        {
+            string p = NormalizeAssetPath(assetPath);
+            tex = AssetDatabase.LoadAssetAtPath<Texture>(p);
+            if (tex == null) { error = $"no texture at {p}"; return false; }
+        }
+        mat.SetTexture(name, tex);
+        return true;
+    }
+
     private static bool IsColorProperty(Material mat, string name)
     {
         Shader sh = mat.shader;
@@ -349,6 +374,17 @@ public static partial class UnibridgeTools
                 bool mFailed = false;
                 foreach (var it in list.items)
                 {
+                    if (it.setTexture)
+                    {
+                        // テクスチャの欄（lilToon の _Main2ndTex・_Main2ndBlendMask など）
+                        bool tok = TryWriteMaterialTexture(mat, it.property, it.texture, out string te);
+                        mFailed |= !tok;
+                        Texture nowTex = tok || mat.HasProperty(it.property) ? mat.GetTexture(it.property) : null;
+                        string nowPath = nowTex != null ? AssetDatabase.GetAssetPath(nowTex) : "";
+                        mItems.Add($"{{\"exists\":{(tok ? "true" : "false")},\"value\":{(nowTex != null ? 1 : 0)},\"kind\":\"texture\",\"texture\":\"{EscapeJson(nowPath)}\"" +
+                            (tok ? "" : $",\"error\":\"{EscapeJson(te)}\"") + "}");
+                        continue;
+                    }
                     bool ok = TryWriteMaterialValue(mat, it.property, it.value, out string e);
                     mFailed |= !ok;
                     TryReadMaterialValue(mat, it.property, out float now, out string _);

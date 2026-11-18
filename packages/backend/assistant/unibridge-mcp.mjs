@@ -1067,7 +1067,8 @@ const tools = [
       const deadline = Date.now() + 20 * 60_000;
       let now = null;
       while (Date.now() < deadline) {
-        await runJob({ name: "list-scenes" }).catch(() => null);
+        // ★/api/jobs は list-scenes を受け付けず、常駐を起こせないまま状態を見ていた（2026-11-18）
+        await api("POST", "/api/scenes/refresh").then(({ id }) => waitJob(id)).catch(() => null);
         now = (await api("GET", "/api/unity/status").catch(() => null))?.activeBuildTarget ?? null;
         if (now && want.includes(now)) break;
         await sleep(5000);
@@ -1760,12 +1761,18 @@ const tools = [
     run: async ({ path, name }) => {
       if (!/^Assets\/.+\.mat$/.test(path)) throw new Error("path must be Assets/....mat");
       const folder = path.slice(0, path.lastIndexOf("/"));
-      const job = await runJob({ name: "asset-op", op: "copy", path, dest: folder, label: `${LABEL_PREFIX}${path.split("/").pop()} を複製` });
+      // ★/api/jobs は asset-op を受け付けない（Project パネルと同じ /api/files/asset-op が入口）。
+      //   入口で断られて、一度も複製できていなかった（2026-11-18。Claude は「# の入ったフォルダのせい」と読み違えた）
+      treeCache = null;
+      lastSceneWriteAt = Date.now();
+      const { id } = await api("POST", "/api/files/asset-op", { op: "copy", path, dest: folder });
+      const job = await waitJob(id);
       let made = job?.result?.path ?? null;
       // ★作れなかったのに { created: null } を成功として返していた（2026-11-15）
       if (!made) throw new Error(`Unity did not report the duplicated material for ${path}; check the Project folder before trying again`);
       if (name) {
-        const r = await runJob({ name: "asset-op", op: "rename", path: made, newName: name.endsWith(".mat") ? name : `${name}.mat` });
+        const { id: rid } = await api("POST", "/api/files/asset-op", { op: "rename", path: made, newName: name.endsWith(".mat") ? name : `${name}.mat` });
+        const r = await waitJob(rid);
         made = r?.result?.path ?? made;
       }
       return { created: made, note: "Assign it with set_property (m_Materials.Array.data[i] = its GUID from get_inspector, or the path), then adjust with set_values target material." };
@@ -1779,7 +1786,9 @@ const tools = [
       "target \"scene\": the avatar's values in the scene (its base face, always visible) — saves the scene. " +
       "target \"material\": a material's values (pass material = its asset path; path is not used): colors as \"_Color.r\" / \".g\" / \".b\" / \".a\" (0-1), " +
       "lilToon color adjustment \"_MainTexHSVG.x\" hue shift (-0.5..0.5), \".y\" saturation (0-2, 1 = unchanged), \".z\" value (0-2), \".w\" gamma; " +
-      "other numbers by name (e.g. \"_Cutoff\"). Saved to the material and undoable from history. To change one object's color without affecting others, " +
+      "other numbers by name (e.g. \"_Cutoff\", lilToon toggles like \"_UseMain2ndTex\" = 1); " +
+      "texture slots with {property, texture: \"Assets/....png\"} (\"\" clears it; e.g. lilToon \"_Main2ndTex\", \"_Main2ndBlendMask\"), no value needed. " +
+      "Saved to the material and undoable from history. To change one object's color without affecting others, " +
       "duplicate the material first with duplicate_material. Never write .mat files by hand. " +
       "target \"clip\": the values inside an animation clip (an expression): changes existing curves, adds missing ones, " +
       "`remove: true` deletes a curve; a clip path that does not exist is created (its folder must exist). " +
@@ -1806,6 +1815,11 @@ const tools = [
       }
       // ★value を書き忘れた行を 0 として書いていた（2026-11-15）。消す行のほかは数を必ず受け取る
       const vals = values.map((v, i) => {
+        if (typeof v.texture === "string") {
+          if (target !== "material") throw new Error(`values[${i}]: texture can only be set with target material; nothing was changed`);
+          if (v.texture !== "" && !/^Assets\//.test(v.texture)) throw new Error(`values[${i}]: texture must be an asset path (Assets/...) or ""; nothing was changed`);
+          return { path: "", property: v.property, value: 0, texture: v.texture };
+        }
         const n = typeof v.value === "string" && v.value.trim() === "" ? NaN : Number(v.value);
         if (!v.remove && (v.value === undefined || v.value === null || !Number.isFinite(n))) {
           throw new Error(`values[${i}] (${v.path ?? ""} ${v.property}) needs a number value (or remove: true); nothing was changed`);
@@ -1822,12 +1836,20 @@ const tools = [
         name: "values-edit", kind: target, clipPath: clip, scenePath, avatarId, values: vals,
         label: LABEL_PREFIX + (label ?? (target === "scene" ? "シーンの値" : `${clip.split("/").pop()} の値`)),
       });
-      const card = { target, ...(target === "material" ? { material: clip } : clip ? { clip } : {}), values: vals.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
+      // テクスチャはスライダーにできないので、カードには数の値だけ載せる
+      const numeric = vals.filter((v) => v.texture === undefined);
+      const card = { target, ...(target === "material" ? { material: clip } : clip ? { clip } : {}), values: numeric.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
       // ★書いたあとに Unity が読み直した値を返す。「完了と言ったのに変わっていない」を Claude が自分で気づけるように。
       //   Modular Avatar が上書きしている値は controlledBy で知らせる（シーンの値を変えても見た目に出ない）
       const after = readValuesResult(job);
       const items = after?.items?.map((it, i) => {
         const v = vals[i];
+        if (v.texture !== undefined) {
+          const t = { property: v.property, texture: it.texture ?? "" };
+          if (it.error) t.error = it.error;
+          else if ((it.texture ?? "") !== v.texture) t.warning = `asked ${v.texture || "(none)"} but the slot has ${it.texture || "(none)"}`;
+          return t;
+        }
         const o = { path: v.path, property: v.property, now: it.value };
         if (it.error) o.error = it.error;
         else if (!v.remove && Math.abs((it.value ?? 0) - v.value) > 1e-3) o.warning = `asked ${v.value} but it is ${it.value} after writing`;
@@ -1842,7 +1864,7 @@ const tools = [
         ...(controlled
           ? { note: "Some values are overridden by Modular Avatar (controlledBy); changing them in the scene does not change how the avatar looks. Change the Modular Avatar component instead, or ask the user." }
           : {}),
-        card: "```unibridge-values\n" + JSON.stringify(card) + "\n```",
+        ...(numeric.length ? { card: "```unibridge-values\n" + JSON.stringify(card) + "\n```" } : {}),
       };
     },
   },
