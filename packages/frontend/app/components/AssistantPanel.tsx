@@ -801,7 +801,7 @@ export function AssistantPanel() {
       </div>
       {showJump && (
         <button type="button" className={styles.assistantJump} onClick={toBottom} aria-label={t("assistant.jump_latest")}>
-          <Icon name="arrowDown" /> {t("assistant.jump_latest")}
+          <Icon name="arrowDown" /> <span className={styles.assistantJumpLabel}>{t("assistant.jump_latest")}</span>
         </button>
       )}
       </div>

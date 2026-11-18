@@ -3420,11 +3420,12 @@
 }
 
 /* 上を読んでいる間だけ出す「最新へ」 */
+/* ★真ん中に浮かせると、返答の下のボタン（この返答の変更を戻す）と重なって窮屈だった（2026-11-18 の点検）。
+   右下に置き、狭いときは矢印だけの丸にする */
 .assistantJump {
   position: absolute;
   bottom: 8px;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 12px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -4420,7 +4421,7 @@
 }
 
 .composerIconButton:disabled {
-  opacity: 0.4;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -8692,4 +8693,16 @@ a.boothCard {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .assistantJumpLabel {
+    display: none;
+  }
+
+  .assistantJump {
+    width: var(--control-sm-h);
+    padding: 0;
+    justify-content: center;
+  }
 }
