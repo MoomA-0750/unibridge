@@ -310,7 +310,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--ui-font);
   color: var(--muted);
   white-space: nowrap;
   background: none;
@@ -318,7 +317,8 @@
   border-radius: 6px;
   padding: 3px 6px;
   font: inherit;
-  font-size: var(--ui-font-small);
+  /* 上のバーの隣のボタン（送り先・レイアウト）と同じ大きさ */
+  font-size: var(--ui-font);
   cursor: pointer;
 }
 
