@@ -14,7 +14,7 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
   - Scene を開いたとき・大きさを変えたとき: 開き直し 543〜611ms → 29〜71ms（温めたエンコーダの取り置き）、境目を引いたとき 284〜336ms 止まった → 新しい形の絵が 30〜70ms（引き伸ばして見せ、落ち着いたら替える）
   - Scene の止まったときの細かい1枚の上限: 設定（自動・4K・1440p・1080p）と回線で決める。4K を既定で確定
   - ブラウザへのプッシュ通知（Web Push）: 設定の「通知」。https の名前で開いたときだけ。iPhone はホーム画面から
-- salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。上書きのアップロードの依頼を出した（下の「本人の判断待ち」）
+- salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。PC の上書きは本人が同意を押して版 8 で上がった（08:24）。Quest・iOS は上げていない
 
 ## 残っていること
 
@@ -31,7 +31,7 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 
 ## 本人の判断待ち（phase-board の check に記録済み）
 
-- salt-avatar の上書きのアップロード: 確認カードで同意を押す（Claude は押さない）。Quest・iOS も上げるか（Remove Avatar Dynamics がオンに戻っていて、このままだと PhysBone が全部外れる。前回は大きさが上限の約 2 倍）
+- salt-avatar の Quest・iOS を上げるか（Remove Avatar Dynamics がオンに戻っていて、このままだと PhysBone が全部外れる。前回は大きさが上限の約 2 倍）
 - Inspector の直し（d6e0655）を本人のシーンで確かめるか
 
 ## 本人に試してもらう Web Push の手順
