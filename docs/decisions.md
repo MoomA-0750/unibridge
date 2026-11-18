@@ -1661,3 +1661,23 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - tofu で backend を作り直したあと、salt-avatar の常駐が「Could not start the resident Unity (it exited during startup)」。Unity のログは「another Unity instance is running with this project open」。前の backend が起動した常駐（pid 66388、-executeMethod UnibridgeTools.StartDaemon）が引き継がれずに残っていた。
 - ロックを持っている Unity を探す findLockHolder が、Windows では何もせず null を返していた（lsof が無いため）。そのため「うちの常駐が残っていたら落として起動し直す」が Windows では働かず、起動してすぐ落ちていた。
 - 直し方: Windows では Win32_Process（PowerShell の Get-CimInstance）で Unity.exe の起動引数の -projectPath を見て、そのプロジェクトを開いている Unity を探す。StartDaemon で起動したものだけを「うちの」として落とす（人が開いた Unity は落とさず、今までどおり断る）。
+
+## 2026-11-19 Scene の配信の実測（tofu・salt-avatar、受け手は gco の node。復号しない）
+
+- 測り方: `node dev/bench/stream-server-bench.mjs <project> <幅> <高さ> <秒>`。h264 の配信を直接受け、60Hz で視点を回し（毎回 ack を返す）、届いた fps・視点を変えてから届くまで（遅れ）・100ms を越えて届かなかった回数と、1枚ごとの内訳（Unity の描く時間・読み出し・符号化・待ち）を出す。復号と描画（ブラウザ側）は含まない。cramgent（実 GPU で画面まで測る道具）は 11-19 に ssh が届かなかった。
+- 結果（15〜20 秒、2〜3 回の典型値）:
+
+| 大きさ | fps | 遅れ p50 / p90 / p99 | 100ms 越え | 描く | 読み出し | 符号化 | 待ち |
+|---|---|---|---|---|---|---|---|
+| 960×64（画素ほぼ無し） | 80〜90 | 39〜46 / 60〜76 / 81〜145ms | 0〜9 | 8ms | 11ms | 1ms | 3〜4ms |
+| 960×540 | 52 | 68 / 104 / 153ms | 0 | 10ms | 17ms | 4ms | 7ms |
+| 1280×720 | 43 | 86 / 123 / 217ms | 1 | 12ms | 24ms | 5ms | 10ms |
+| 1920×1080 | 29〜33 | 94〜128 / 128〜206 / 350〜389ms | 18〜22 / 20 秒 | 15ms | 33ms | 12〜14ms | 7〜11ms |
+
+- 読み方: 読み出しと符号化が画素数に比べて伸びる。1920×1080 は1枚 8.3MB の RGBA を GPU から読み、常駐 → backend → ffmpeg へ流し、ffmpeg が CPU で上下を返して（vflip）YUV420 に直してから符号化している。画素ほぼ無しでも読み出しに 11ms かかるのは、AsyncGPUReadback が返るまでの update の刻み。
+- 目標（本人）: tofu 本体の Unity と同じ fps、遅れ 50ms ほど、止まったときの備え。今は 1920×1080 で fps が半分、遅れが 2 倍。解像度を上げる前に、ここを詰める。
+- 次にやること（案。効く順）:
+  1. Unity の GPU で、上下を返した NV12（YUV420 の並び）に直してから読む。読む量 8.3MB → 3.1MB、ffmpeg の vflip と色の変換（CPU）が要らなくなる。シェーダーは ShaderUtil.CreateShaderAsset で文字から作れる（ファイルを足さない）。不確かな点: 元の RenderTexture が sRGB か（標本化すると線形の値が返り、ガンマに戻す要がある）、上下（グラフィックス API ごと）、色の式（ffmpeg の既定は BT.601 の limited。合わせないと色がずれる）。確かめ方: 配信の h264 を手元でファイルに書き、ffmpeg で1枚を絵にして、今の配信の絵と比べる。
+  2. 読み出しの刻み（11ms の床）を詰める: 読み終わりを待つ所（WaitReadbackInline / ReadbackSpinMs）と、update の刻み。
+  3. 止まったときの備え: 一定時間届かなければ、大きさを下げて頼み直す・JPEG に落とす・線を張り直す（画面の側）。
+  4. そのうえで上限を 2560×1440・3840×2160 に上げて同じく測る。
