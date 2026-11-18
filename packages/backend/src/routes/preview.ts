@@ -15,6 +15,7 @@ import { reportLog } from "../logs/bus.js";
 import { CodedError } from "../api-errors.js";
 import { activeProjectId, runInProject } from "../projects/scope.js";
 import { sceneViewFlags } from "../unity/scene-view.js";
+import { compareFit, listReferences, loadReference, saveReference, validReferenceName, type FitMeasure } from "../unity/fit-compare.js";
 
 // ---------------------------------------------------------------------------
 // /api/preview
@@ -399,6 +400,69 @@ previewRouter.post("/clipping", async (c) => {
     }
   }
   return c.json(r);
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/preview/fit  { targetId, scenePath?, avatarId?, headPaths?: string[], saveAs?, compareTo? }
+// GET  /api/preview/fit-references
+//
+// 頭に付ける物（髪など）が頭のどこに乗っているかを mm で測る（UnibridgeFit.cs）。シーンは変えない。
+// saveAs で基準として残し、compareTo で基準と比べる（unity/fit-compare.ts）。Claude の measure_fit が使う
+// ---------------------------------------------------------------------------
+
+const FIT_LINE = /^\[UnibridgeFit\] result (\{.*\})$/;
+const FIT_ERROR = /^\[UnibridgeFit\] error (.*)$/;
+
+previewRouter.get("/fit-references", (c) => c.json({ references: listReferences(activeProjectId() ?? "") }));
+
+previewRouter.post("/fit", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    targetId?: string;
+    scenePath?: string;
+    avatarId?: string;
+    headPaths?: unknown;
+    saveAs?: string;
+    compareTo?: string;
+  } | null;
+  if (!body?.targetId) return c.json({ error: "targetId is required" }, 400);
+  for (const k of ["saveAs", "compareTo"] as const) {
+    const v = body[k];
+    if (v !== undefined && (typeof v !== "string" || !validReferenceName(v))) return c.json({ error: `${k} must be a short name (letters, digits, - _ .)` }, 400);
+  }
+  const project = activeProjectId() ?? "";
+  const reference = body.compareTo ? loadReference(project, body.compareTo) : null;
+  if (body.compareTo && !reference) {
+    return c.json({ error: `no reference named "${body.compareTo}"`, references: listReferences(project) }, 404);
+  }
+  const args = ["-targetId", body.targetId];
+  if (body.scenePath) args.push("-scenePath", body.scenePath);
+  if (body.avatarId) args.push("-avatarId", body.avatarId);
+  const heads = Array.isArray(body.headPaths) ? body.headPaths.filter((x): x is string => typeof x === "string" && x !== "") : [];
+  if (heads.length) args.push("-headPaths", heads.join(";"));
+
+  let result = null as FitMeasure | null;
+  let error = null as string | null;
+  const lines: string[] = [];
+  try {
+    await runUnityJob({ executeMethod: "UnibridgeTools.MeasureFit", idempotent: true, extraArgs: args }, (line) => {
+      lines.push(line);
+      const m = FIT_LINE.exec(line);
+      if (m) result = JSON.parse(m[1]);
+      const e = FIT_ERROR.exec(line);
+      if (e) error = e[1];
+    });
+  } catch (e) {
+    return c.json({ error: error ?? (e instanceof Error ? e.message : String(e)), logs: lines.slice(-10) }, 500);
+  }
+  if (!result) return c.json({ error: error ?? "Unity did not return the measurement", logs: lines.slice(-10) }, 500);
+  const measured: FitMeasure = result;
+  const out: Record<string, unknown> = { ...measured };
+  if (body.saveAs) {
+    saveReference(project, body.saveAs, measured);
+    out.savedAs = body.saveAs;
+  }
+  if (reference) out.comparison = { reference: body.compareTo, referenceAvatar: reference.measure.avatar, savedAt: reference.savedAt, ...compareFit(measured, reference.measure) };
+  return c.json(out);
 });
 
 // ---------------------------------------------------------------------------

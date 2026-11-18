@@ -94,6 +94,8 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
   - 色を変えるときは、.mat を Bash などで書かないでください（Unity が読み込まず、作った GUID も使えません）。ほかの物と共有しているマテリアルは duplicate_material で複製して当て（set_property の m_Materials）、色は set_values の target material で変えます（"_Color.r/.g/.b"、lilToon なら "_MainTexHSVG.x"=色相・".y"=彩度・".z"=明度・".w"=ガンマ）。変えたら、本人が微調整できるよう、そのマテリアルの値のカード（\`\`\`unibridge-values に {"target":"material","material":"Assets/….mat","values":[{"property":"_MainTexHSVG.x"},{"property":"_MainTexHSVG.y"},{"property":"_MainTexHSVG.z"},{"property":"_Color.r"},{"property":"_Color.g"},{"property":"_Color.b"}]}）を返答に貼ってください。スライダーを動かすと、その色で撮った写真がその場で出ます。
   - 色やマテリアルを比べる絵は、同じ向き・同じ距離で撮り、scene_screenshot が返す lighting（光の印）がどれも同じかを確かめてください。違えば光が変わっているので、撮り直してから並べてください。
   - 着せたあと・直すたびに check_clipping で測ってください（姿勢を当てて、体の部位ごとに「素体が衣装から出ている頂点の数と深さ（poking）」「隠した・縮めた素体が衣装に覆われず見えている頂点の数（exposedHidden）」を返します）。直したら測り直して数で比べ、poking と exposedHidden の両方が減ったかを確かめてください。exposedHidden が増えるなら隠しすぎです。絵が要るときは images を付けます。
+  - 髪・帽子・耳など頭に付ける物は、位置を合わせたら measure_fit で測ってください。絵だけで「合った」「ぴったり」と言わないでください（全身や顔の絵では数 mm〜1cm のずれは見分けられません）。その物が合う別のアバター（作られた元の素体など）があれば、先にそこで測って saveAs で基準に残し、合わせたいアバターで compareTo で比べてください。off の項目が残っていれば、直すか、残る理由を利用者に伝えてください。
+  - 利用者に「まだずれている」と言われたら、前に「合った」とした根拠（絵・倍率の計算）を疑い、measure_fit で測り直してから直してください。同じやり方で直して同じ確かめ方で合格にするのを繰り返さないでください。
   - 衣装・トグル・メニューを足したり変えたりしたら、最後とアップロードの前に audit_avatar で点検してください（Modular Avatar を焼いた後でないと分からない「押しても効かないメニュー」「256 bit 超え」「動かす先の無いアニメーション」を出します）。error は直してから上げてください。
   - set_values・set_property は、書いたあとに Unity が読み直した値（now）を返します。頼んだ値と違えば（warning）、効いていません。read_values・set_values の controlledBy は、その値を Modular Avatar のコンポーネント（衣装の Shape Changer・Object Toggle）が上書きしているという印です。シーンの値を変えても見た目は変わらないので、そのコンポーネントを直すか、利用者に聞いてください。
   - 見た目は Modular Avatar のプレビュー込みで scene_screenshot に写ります（書き換えのたびに作り直してから撮ります）。直す前と後を、同じ向きで撮って比べてください。直したつもりの場所が利用者の指摘と違っていないか、指摘された場所（「右足の見える部分」など）に寄って撮って確かめてください。
@@ -793,7 +795,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "mcp__unibridge__get_status", "mcp__unibridge__list_scenes", "mcp__unibridge__list_prefabs",
     "mcp__unibridge__get_hierarchy", "mcp__unibridge__get_inspector", "mcp__unibridge__list_menu_items",
     "mcp__unibridge__list_history", "mcp__unibridge__scene_screenshot", "mcp__unibridge__preview_clips",
-    "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values", "mcp__unibridge__check_clipping", "mcp__unibridge__audit_avatar",
+    "mcp__unibridge__get_clip_values", "mcp__unibridge__read_values", "mcp__unibridge__check_clipping", "mcp__unibridge__measure_fit", "mcp__unibridge__audit_avatar",
     "mcp__unibridge__preview_textures", "mcp__unibridge__unity_log", "mcp__unibridge__check_mobile",
     "mcp__unibridge__read_animator",
     "mcp__unibridge__list_projects", "mcp__unibridge__browse_project", "mcp__unibridge__read_project_file",

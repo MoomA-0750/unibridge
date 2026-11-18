@@ -1510,6 +1510,40 @@ const tools = [
   },
 
   {
+    name: "measure_fit",
+    description:
+      "Measure, without changing the scene, where something worn on the head (hair, hat, ears, accessories) sits on the head, in millimetres. " +
+      "Origin is the midpoint between the eyes, axes follow the avatar (x right, y up, z forward). Returns the head size (heightMm = eyes to crown) and, for the target: " +
+      "topGap (how far it rises above the crown), frontGap (how far it sticks out in front of the forehead), backGap, leftGap, rightGap, " +
+      "bangsBottom (lowest point of the fringe in front of the face, relative to eye height; negative is below the eyes), " +
+      "insideCount/insideRatio/insideDeepestMm (target vertices more than 2 mm inside the head surface), " +
+      "and headBoneOffsetMm/headBoneAngleDeg (the target's own Head bone against the avatar's Head bone). " +
+      "Do not judge a fit from screenshots alone: measure it. When the same item fits another avatar (e.g. the base body it was made for), " +
+      "measure it there with saveAs to keep a reference, then measure on this avatar with compareTo — the reference is scaled by the head-height ratio and " +
+      "each metric is marked off when it differs by more than max(2 mm, 3% of the head height). Fix until offCount is 0 or explain each remaining difference. " +
+      "references are kept per project; omit target and pass list: true to list them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...scenePathProp,
+        target: { type: "string", description: "Path of the worn item (e.g. Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails)." },
+        avatar: { type: "string", description: "Avatar path. Omit when the target is under the avatar." },
+        headPaths: { type: "array", items: { type: "string" }, description: "Head/face mesh paths under the avatar (default: meshes named body/face/head)." },
+        saveAs: { type: "string", description: "Keep this measurement as a reference under this name (e.g. salt-milktea)." },
+        compareTo: { type: "string", description: "Compare with a reference saved earlier." },
+        list: { type: "boolean", description: "List the saved references instead of measuring." },
+      },
+    },
+    run: async ({ scenePath, target, avatar, headPaths, saveAs, compareTo, list = false }) => {
+      if (list || !target) return api("GET", "/api/preview/fit-references");
+      const { sp, id: targetId } = await sceneTarget(scenePath, target);
+      const avatarId = avatar ? (await sceneTarget(sp, avatar)).id : undefined;
+      await settleAfterWrite();
+      return api("POST", "/api/preview/fit", { scenePath: sp, targetId, avatarId, headPaths, saveAs, compareTo });
+    },
+  },
+
+  {
     name: "preview_clips",
     description:
       "Apply animation clips (facial expressions, gestures, toggles) to the avatar one at a time and take a picture of each — " +
