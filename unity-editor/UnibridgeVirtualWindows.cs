@@ -608,6 +608,8 @@ public static partial class UnibridgeTools
         }
     }
 
+    private static bool loggedPanelScaleProps;
+
     private static byte[] RenderVirtualUiLayer(EditorWindow w, Vector2 size, string theme = "", float scale = 1f)
     {
         // ★ダイアログ（モーダル）の入れ子のループの中では描かない。ループの中で Unity に panel を描かせたら
@@ -633,6 +635,17 @@ public static partial class UnibridgeTools
         }
         if (scale > 1f && pppBefore == null)
         {
+            // 調べ: panel の型で書き換えられる倍率の口（一度だけ出す）
+            if (!loggedPanelScaleProps)
+            {
+                loggedPanelScaleProps = true;
+                var names = new List<string>();
+                for (Type t = panel.GetType(); t != null; t = t.BaseType)
+                    foreach (var pi in t.GetProperties(InstanceAny | BindingFlags.DeclaredOnly))
+                        if (pi.Name.IndexOf("ixel", StringComparison.OrdinalIgnoreCase) >= 0 || pi.Name.IndexOf("scale", StringComparison.OrdinalIgnoreCase) >= 0)
+                            names.Add($"{t.Name}.{pi.Name}{(pi.GetSetMethod(true) != null ? "(set)" : "")}");
+                Debug.Log($"[UnibridgeWindows] panel の倍率の口: {string.Join(", ", names)}");
+            }
             pw = Mathf.Clamp(Mathf.RoundToInt(size.x), 1, 4096);
             ph = Mathf.Clamp(Mathf.RoundToInt(size.y), 1, 4096);
         }
