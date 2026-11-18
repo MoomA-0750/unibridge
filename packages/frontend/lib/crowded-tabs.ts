@@ -16,6 +16,15 @@ import { useEffect, type RefObject } from "react";
 
 const ATTR = "data-crowded";
 
+/**
+ * 帯に使える幅。★帯の箱は中身に合わせて縮むので、アイコンだけにしたあとは箱の幅では広がったかが
+ * 分からない。隣の空き（dockview の .dv-void-container）の幅を足す
+ */
+function available(strip: HTMLElement): number {
+  const filler = strip.parentElement?.querySelector<HTMLElement>(":scope > .dv-void-container");
+  return strip.clientWidth + (filler?.clientWidth ?? 0);
+}
+
 function check(strip: HTMLElement, need: WeakMap<HTMLElement, number>): void {
   const crowded = strip.hasAttribute(ATTR);
   if (!crowded) {
@@ -26,7 +35,7 @@ function check(strip: HTMLElement, need: WeakMap<HTMLElement, number>): void {
     return;
   }
   // 名前を出すのに要った幅に届いたら戻す（タブが減ったときのために、今の中身でも見積もり直す）
-  if (strip.clientWidth >= (need.get(strip) ?? Infinity)) strip.removeAttribute(ATTR);
+  if (available(strip) >= (need.get(strip) ?? Infinity)) strip.removeAttribute(ATTR);
 }
 
 export function useCrowdedTabStrips(root: RefObject<HTMLElement | null>): void {
@@ -35,14 +44,20 @@ export function useCrowdedTabStrips(root: RefObject<HTMLElement | null>): void {
     if (!el) return;
     const need = new WeakMap<HTMLElement, number>();
     const watched = new Set<HTMLElement>();
+    // 帯の箱は中身で大きさが決まるので、帯を入れている箱（パネルの幅で変わる）も見る
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) check(e.target as HTMLElement, need);
+      for (const e of entries) {
+        const t = e.target as HTMLElement;
+        const strip = t.matches(".dv-tabs-container") ? t : t.querySelector<HTMLElement>(":scope > .dv-tabs-container");
+        if (strip) check(strip, need);
+      }
     });
     const scan = () => {
       for (const strip of el.querySelectorAll<HTMLElement>(".dv-tabs-container")) {
         if (!watched.has(strip)) {
           watched.add(strip);
           ro.observe(strip);
+          if (strip.parentElement) ro.observe(strip.parentElement);
         }
         // タブが増えた・減った・選び直した
         if (strip.hasAttribute(ATTR)) {
