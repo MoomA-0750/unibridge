@@ -29,15 +29,18 @@ import styles from "../ui.module.css";
 export function ErrorNotice({
   error,
   onRetry,
+  onDismiss,
 }: {
   error: unknown;
   onRetry?: () => void;
+  /** 閉じるボタンを出す（押したら呼ぶ）。無ければ出さない */
+  onDismiss?: () => void;
 }) {
   if (error instanceof ApiError && error.code === "editor_window_unity_busy") {
     return <UnityBusyNotice activity={String(error.params?.activity ?? "other") as UnityActivity} onRetry={onRetry} />;
   }
   if (isTransientError(error)) return <ReconnectNotice error={error} onRetry={onRetry} />;
-  return <ErrorBox error={error} onRetry={onRetry} />;
+  return <ErrorBox error={error} onRetry={onRetry} onDismiss={onDismiss} />;
 }
 
 /** つながらないまま、この時間を過ぎたら今までどおりのエラーとして出す（やり直しは続ける） */
@@ -136,7 +139,7 @@ function UnityBusyNotice({ activity, onRetry }: { activity: UnityActivity; onRet
   );
 }
 
-function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+function ErrorBox({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () => void; onDismiss?: () => void }) {
   const { t, tCode } = useLocale();
   const isApi = error instanceof ApiError;
   // ★`UiError` は**アプリが自分で書いた文面**（「先に保存してください」等）なので、
@@ -170,6 +173,11 @@ function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) 
       {onRetry && (
         <button type="button" className={styles.retry} onClick={onRetry}>
           {t("common.retry")}
+        </button>
+      )}
+      {onDismiss && (
+        <button type="button" className={styles.retry} onClick={onDismiss}>
+          {t("common.close")}
         </button>
       )}
     </div>

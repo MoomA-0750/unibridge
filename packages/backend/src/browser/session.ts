@@ -271,10 +271,20 @@ class BrowserSession {
     return this.cdp !== null;
   }
 
-  /** Chromium を起こし、今のタブにページを付ける（main 以外のタブは初めて使うときに作る） */
+  /** 今のタブにページが付いているか */
+  get attached() {
+    return this.cdp !== null && this.t().sessionId !== null;
+  }
+
+  /**
+   * Chromium を起こし、今のタブにページを付ける（main 以外のタブは初めて使うときに作る）。
+   * ★main も、付いていたページが閉じられて（ポップアップの後始末・ページが落ちた）どのページも残って
+   *   いなければ作り直す。作り直さずにいたので、絵は最後の1枚のまま、押すたびに「The browser is not
+   *   running」（409）になっていた（2026-11-19）
+   */
   async start(): Promise<void> {
     await this.startBrowser();
-    if (currentBrowserTab() !== MAIN_TAB) await this.ensureTab();
+    if (!this.t().sessionId) await this.ensureTab();
   }
 
   private startBrowser(): Promise<void> {
@@ -751,7 +761,13 @@ class BrowserSession {
     return [...inProgress, ...files.filter((f) => !inProgress.some((d) => d.name === f.name))];
   }
 
-  private page<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  /**
+   * 今のタブのページへ送る。ページが付いていなければ（起こし直し・ページの入れ替えの合間）先に付ける。
+   * Chromium が動いていないときだけ BrowserNotRunningError（起こすのは start を呼ぶ側）
+   */
+  private async page<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    if (!this.cdp) throw new BrowserNotRunningError();
+    if (!this.sessionId) await this.ensureTab();
     if (!this.cdp || !this.sessionId) throw new BrowserNotRunningError();
     return this.cdp.send<T>(method, params, this.sessionId);
   }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { createVideoSink, type VideoSink } from "@/lib/video-sink";
 import {
+  ApiError,
   ackBrowserStream,
   browserInput,
   browserNavigate,
@@ -25,6 +26,15 @@ import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 import { streamStats } from "@/lib/stream-stats";
 import { PackageImportDialog } from "./PackageImportDialog";
+
+/**
+ * ブラウザのページがまだ付いていない（起こし直し・ページの入れ替えの合間）。★これを赤いバナーにして消さずに
+ * 残していた。ブラウザが動いて絵が届いていても「HTTP 409 The browser is not running」が出たまま消せなかった
+ * （本人の指摘、2026-11-19）。backend が起こし直すので、画面は出さずに起こし直しを頼むだけにする
+ */
+function isNotRunning(e: unknown): boolean {
+  return e instanceof ApiError && e.code === "browser_not_running";
+}
 
 // ---------------------------------------------------------------------------
 // 画面の中のブラウザ（サーバーで動く Chromium を映して操作する）
@@ -105,6 +115,8 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
   // ★パネルが初めて見えたときに起こす。隠れたタブにあるだけで Chromium を起こしていて、ホームを
   //   開いただけで起動の数秒（Windows では残った Chromium を探す PowerShell を含む）を払っていた
   const [wanted, setWanted] = useState(active);
+  /** 起こすのに失敗したときのエラー（あとで絵が届けば消す） */
+  const startFailed = useRef<unknown>(null);
   if (active && !wanted) setWanted(true);
   useEffect(() => {
     if (!wanted) return;
@@ -114,6 +126,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
         await startBrowser(tab);
         if (alive) setReady(true);
       } catch (e) {
+        startFailed.current = e;
         if (alive) setError(e);
       }
     })();
@@ -167,6 +180,8 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
             const f = await stream.next();
             if (!f) break;
             void ackBrowserStream(stream.sid, f.seq, f.delay).catch(() => {});
+            // 絵が届いた＝動いている。起動の失敗などで出していた「動いていない」は消す
+            setError((cur: unknown) => (cur !== null && (isNotRunning(cur) || startFailed.current === cur) ? null : cur));
             frameSize.current = { width: f.width, height: f.height };
             // 触っている間に、ほかの画面に大きさを変えられたら取り返す
             if (Date.now() - lastTouched.current < 15000 && mismatched()) fit(500);
@@ -276,7 +291,10 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
     inputQueue.current = [];
     inputBusy.current = true;
     void browserInput(batch, tab)
-      .catch((e) => setError(e))
+      .catch((e) => {
+        if (isNotRunning(e)) void startBrowser(tab).catch((e2) => setError(e2));
+        else setError(e);
+      })
       .finally(() => {
         inputBusy.current = false;
         pump();
@@ -444,7 +462,9 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
   const go = () => {
     setEditingAddress(false);
     if (!address.trim()) return;
-    void browserNavigate({ url: address }, tab).catch((e) => setError(e));
+    void browserNavigate({ url: address }, tab)
+      .then(() => setError(null))
+      .catch((e) => setError(e));
   };
 
   // --- 落としたもの -----------------------------------------------------------------
@@ -626,7 +646,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
           )}
         </div>
       </div>
-      {error !== null && <ErrorNotice error={error} />}
+      {error !== null && <ErrorNotice error={error} onDismiss={() => setError(null)} />}
       <div
         ref={viewRef}
         className={styles.browserView}

@@ -263,7 +263,9 @@ browserRouter.get("/stream", async (c) => {
           await waitAck();
           continue;
         }
-        if (!browserSession.running) {
+        if (!browserSession.running || !browserSession.attached) {
+          // 動いていない・このタブのページが無くなった。起こし直してページを付ける（同時に何度呼んでも1回）
+          void browserSession.start().catch(() => {});
           await new Promise((r) => setTimeout(r, 500));
           continue;
         }
