@@ -337,18 +337,6 @@
 }
 
 /* 裏で動いている仕事の数 */
-.unityTaskBadge {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: var(--ui-font-tiny);
-  line-height: 16px;
-  text-align: center;
-}
-
 .unityStatusPopover {
   composes: menu;
   position: absolute;
@@ -494,6 +482,23 @@
   height: 8px;
   border-radius: 50%;
   flex: none;
+}
+
+/* 裏の仕事があるときの点（大きくして中に数）。色は点の色のまま、字は点の上で読める色 */
+.unityDotCount {
+  width: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  color: #fff;
+  font-size: var(--ui-font-tiny);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .unityDotStopped {
@@ -1368,9 +1373,10 @@
   background: var(--raised);
 }
 
+/* ★枠を行の外（outline）に描くと、ツリーのスクロールの箱で左右が切れた（2026-11-19、本人の指摘）。行の内側に描く */
 .hierarchyRowSelected {
   background: var(--raised);
-  outline: 1px solid var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .hierarchyToggle {
@@ -4574,11 +4580,13 @@
    メニューバー（Unity と同じ並び）
 --------------------------------------------------------------------------- */
 /* 一番上のバーの左端に置くメニュー（ハンバーガー）。一覧はそこから下に出す */
+/* ★中の隙間（☰ と送り先）が 6px、ヘッダの隙間（送り先とレイアウト）が 12px で揃っていなかった（2026-11-19）。
+   ヘッダと同じにする */
 .menuBar {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
 }
 
 .menuBarHamburger {

@@ -107,7 +107,15 @@ export function UnityStatus({ currentName }: { currentName?: string } = {}) {
           )}
         </span>
       )}
-      <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />
+      {/* ★点と数を別々に並べていた（2026-11-19、本人の指摘）。ふだんは小さい点、人が頼んだ裏の仕事（取り込み・
+          ダウンロード・展開など）があれば、その点が大きくなって中に数を出す（色は点と同じ） */}
+      {background > 0 ? (
+        <span className={`${styles.unityDot} ${styles.unityDotCount} ${dot}`} title={t("tasks.badge_title", { count: background })}>
+          {background}
+        </span>
+      ) : (
+        <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />
+      )}
       {/* ★細かい表示（先頭の1件と進み具合）を出せる幅では、一言の状態はそれに置き換える
           （「Unity: 取り込み中」と「パッケージの取り込み 497 件…」が並んで同じことを言っていた） */}
       <span className={strip ? styles.unityStatusLabelReplaced : undefined}>
@@ -128,12 +136,6 @@ export function UnityStatus({ currentName }: { currentName?: string } = {}) {
       {status?.state === "running" && status.mode === "gui" && (
         <span className={styles.unityModeBadge} title={t("unity.gui_badge_title")}>
           GUI
-        </span>
-      )}
-      {/* 人が頼んだ裏の仕事（取り込み・ダウンロード・展開など）が動いていれば、その数 */}
-      {background > 0 && (
-        <span className={styles.unityTaskBadge} title={t("tasks.badge_title", { count: background })}>
-          {background}
         </span>
       )}
     </button>
