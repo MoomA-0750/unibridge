@@ -967,11 +967,12 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     }
     if (ev.type === "system" && ev.subtype === "compact_boundary") {
       // 整理した（返答の合間に頼んだものも、Claude Code が自分で始めたものも）
-      const meta = ev.compact_metadata as { post_tokens?: number } | undefined;
       const now = new Date().toISOString();
       const prev = session.context;
+      // ★post_tokens は決まりの文と道具の説明（6 万ほど）を数えないので、そのまま出すと小さすぎる（2k と出た）。
+      //   次の問い合わせで読んだ量が分かるまで 0（見出しに出さない）にする
       session.context = {
-        tokens: typeof meta?.post_tokens === "number" ? meta.post_tokens : (prev?.tokens ?? 0),
+        tokens: 0,
         at: now,
         compactions: (prev?.compactions ?? 0) + 1,
         compactedAt: now,
@@ -981,6 +982,12 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     }
     if (ev.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
       session.sessionId = ev.session_id;
+      // ★整理のあとにも init が来る。返答の始まりと見なすと、整理が済んで閉じたときに前の返答を
+      //   「claude exited with 0」の失敗にしていた（2026-11-18）
+      if (r.compacting) {
+        touch();
+        return;
+      }
       turnOpen = true;
       r.turnActive = true;
       touch();
