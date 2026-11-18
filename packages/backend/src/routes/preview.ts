@@ -850,8 +850,28 @@ function objectArgs(s: StreamSession): string[] {
 async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
   if (s.object) {
     // ★Preview は線（h264）でしか描かない。描けなければ（古い常駐・動画にできない）画面は1枚ずつの頼みに戻る
-    const stream = s.codec === "h264" ? frameStreamFor(s) : null;
-    if (!stream) throw new Error("object-preview-needs-stream");
+    if (s.codec !== "h264") throw new Error("object-preview-needs-stream");
+    let stream = frameStreamFor(s);
+    if (!stream) {
+      // ★backend を起動し直した直後は、仕事を1つ頼むまで常駐の口を知らない（Scene は最初の1枚を `/run` で
+      //   描くので気づかなかった）。小さい1枚を `/run` で頼んで常駐を起こし・口を知ってから線で描く。
+      //   描けない物（見つからない等）の理由もここで返る
+      const wakeOut = path.join(config.screenshotDir, `object-preview-wake-${objectSeq++}.img`);
+      await runUnityJob({
+        executeMethod: "UnibridgeTools.RenderObjectPreview",
+        idempotent: true,
+        failIfBusy: true,
+        extraArgs: [
+          "-out", wakeOut,
+          "-width", "32", "-height", "32",
+          ...(s.object.assetPath ? ["-assetPath", s.object.assetPath] : ["-targetId", s.object.targetId ?? ""]),
+          ...(s.scenePath ? ["-scenePath", s.scenePath] : []),
+        ],
+      }).finally(() => fs.rmSync(wakeOut, { force: true }));
+      s.framesRetryAt = 0;
+      stream = frameStreamFor(s);
+      if (!stream) throw new Error("object-preview-needs-stream");
+    }
     const t0 = Date.now();
     const f = await stream.request(objectArgs(s));
     return {

@@ -1,8 +1,24 @@
 // 映像の配信を直接受けて測る（復号はしない）。node sb.mjs <project> <w> <h> <秒>
+//   OBJECT=<GlobalObjectId か Assets/...> を付けると Preview タブの配信（選んだ物）を測る
+//   SCENE=<Assets/...unity> で Scene の配信のシーンを決める（OBJECT のシーンの物にも使う）
+//   開いてから hello・最初の config・最初の1枚が届くまでも出す（startup）
 const [project, W, H, SEC] = [process.argv[2], +process.argv[3], +process.argv[4], +(process.argv[5] ?? 20)];
-const BASE = "http://to-fu:3000";
+const BASE = process.env.BASE ?? "http://to-fu:3000";
+const OBJECT = process.env.OBJECT ?? "";
+const SCENE = process.env.SCENE ?? "";
 const hdr = { "X-Unibridge-Project": project };
-const res = await fetch(`${BASE}/api/preview/stream?codec=h264&width=${W}&height=${H}`, { headers: hdr });
+const q0 = new URLSearchParams({ codec: "h264", width: String(W), height: String(H) });
+if (SCENE) q0.set("scenePath", SCENE);
+if (OBJECT) {
+  q0.set("object", "1");
+  q0.set(OBJECT.startsWith("Assets/") ? "assetPath" : "targetId", OBJECT);
+  q0.set("rev", "bench");
+  q0.set("yaw", "210"); q0.set("pitch", "10"); q0.set("distance", "1");
+}
+const opened = Date.now();
+const startup = {};
+const res = await fetch(`${BASE}/api/preview/stream?${q0}`, { headers: hdr });
+startup.headers = Date.now() - opened;
 const reader = res.body.getReader();
 let buf = Buffer.alloc(0), sid = null, n = 0, pose = null;
 const sentAt = new Map(); // poseN -> 送った時刻
@@ -32,12 +48,14 @@ outer: for (;;) {
     if (buf.length < 8 + hl + bl) break;
     const h = JSON.parse(buf.subarray(4, 4 + hl).toString("utf-8"));
     buf = buf.subarray(8 + hl + bl);
-    if (h.type === "hello") { sid = h.sid; console.log("codec", h.codec); }
-    else if (h.type === "config") configs++;
+    if (h.type === "hello") { sid = h.sid; startup.hello = Date.now() - opened; console.log("codec", h.codec); }
+    else if (h.type === "config") { configs++; startup.config ??= Date.now() - opened; }
     else if (h.type === "error") { console.log("error", h.error); break outer; }
     else if (h.type === "frame") {
       const now = Date.now();
       lastSeq = h.seq;
+      if (startup.frame === undefined) startup.frame = now - opened;
+      if (OBJECT && !pose) { pose = { targetX: 0, targetY: 0, targetZ: 0, yaw: 210, pitch: 10, distance: 1 }; startOrbit(); }
       if (h.pose && !pose) { pose = h.pose; startOrbit(); }
       if (started && now - started > 2000) frames.push({ at: now, bytes: bl, poseN: h.poseN, lat: h.poseN && sentAt.get(h.poseN) ? now - sentAt.get(h.poseN) : null, renderMs: h.renderMs, unityMs: h.unityMs, encodeMs: h.encodeMs, readbackMs: h.readbackMs, queueMs: h.queueMs, w: h.width, h: h.height, unacked: h.unacked, ticking: h.ticking });
       if (pose && !started) {}
@@ -59,5 +77,6 @@ console.log(JSON.stringify({
   gap: { p50: q(gaps, 0.5), p90: q(gaps, 0.9), max: Math.max(...gaps), over100: gaps.filter((g) => g > 100).length, over250: gaps.filter((g) => g > 250).length },
   avg: { renderMs: avg("renderMs"), unityMs: avg("unityMs"), encodeMs: avg("encodeMs"), readbackMs: avg("readbackMs"), queueMs: avg("queueMs"), unacked: avg("unacked") },
   configs,
+  startup,
 }));
 process.exit(0);
