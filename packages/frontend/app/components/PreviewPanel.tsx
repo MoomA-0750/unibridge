@@ -899,6 +899,8 @@ export function PreviewPanel({
               scenePath: selectedScene || undefined,
               sink,
               view: viewRef.current || undefined,
+              // 覚えている視点で1枚目から描かせる（自動で寄せる1枚を挟まない）
+              pose: poseRef.current,
             },
             inner.signal,
           );

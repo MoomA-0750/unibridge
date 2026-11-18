@@ -737,8 +737,50 @@ function warmSpare(s: StreamSession, width: number, height: number, pixFmt: "rgb
   if (s.spare && s.spare.width === width && s.spare.height === height && s.spare.pixFmt === pixFmt) return s.spare;
   s.spare?.close();
   const bitrate = s.rate.bitrate(maxBitrateFor(width, height, ENCODER_FPS));
-  s.spare = new H264Encoder(s.encoderInfo, width, height, bitrate, pixFmt, ENCODER_FPS, true);
+  s.spare = takePooledEncoder(width, height, pixFmt, bitrate) ?? new H264Encoder(s.encoderInfo, width, height, bitrate, pixFmt, ENCODER_FPS, true);
   return s.spare;
+}
+
+// ---------------------------------------------------------------------------
+// 温めたエンコーダの置き場。★配信を開いてから1枚目が出るまでの待ちは、ほとんどがエンコーダの起き上がり
+// （tofu の NVENC で 190〜250ms。Unity が描くのは約 20ms）だった。タブを切り替えた・画面に戻った・読み直した
+// ときは、たいてい同じ大きさで開き直すので、閉じた配信と同じ大きさの温めたものを少しの間取っておく（2026-11-19）
+// ---------------------------------------------------------------------------
+const POOL_TTL_MS = 5 * 60 * 1000;
+const POOL_MAX = 2;
+const encoderPool: { enc: H264Encoder; until: number }[] = [];
+
+function prunePool() {
+  const now = Date.now();
+  for (let i = encoderPool.length - 1; i >= 0; i--) {
+    if (encoderPool[i].until < now) {
+      encoderPool[i].enc.close();
+      encoderPool.splice(i, 1);
+    }
+  }
+}
+setInterval(prunePool, 30_000).unref?.();
+
+function takePooledEncoder(width: number, height: number, pixFmt: string, bitrate: number): H264Encoder | null {
+  prunePool();
+  const i = encoderPool.findIndex(
+    (p) =>
+      p.enc.width === width && p.enc.height === height && p.enc.pixFmt === pixFmt &&
+      Math.max(p.enc.bitrate, bitrate) / Math.max(1, Math.min(p.enc.bitrate, bitrate)) < 1.3
+  );
+  if (i < 0) return null;
+  return encoderPool.splice(i, 1)[0].enc;
+}
+
+/** 閉じた配信の大きさで、温めたものを置いておく（次に同じ大きさで開いたときに使う） */
+function poolEncoderLike(s: StreamSession) {
+  const e = s.encoder ?? s.spare;
+  if (!s.encoderInfo || !e) return;
+  prunePool();
+  if (encoderPool.some((p) => p.enc.width === e.width && p.enc.height === e.height && p.enc.pixFmt === e.pixFmt)) return;
+  while (encoderPool.length >= POOL_MAX) encoderPool.shift()!.enc.close();
+  const bitrate = s.rate.bitrate(maxBitrateFor(e.width, e.height, ENCODER_FPS));
+  encoderPool.push({ enc: new H264Encoder(s.encoderInfo, e.width, e.height, bitrate, e.pixFmt, ENCODER_FPS, true), until: Date.now() + POOL_TTL_MS });
 }
 
 /** 線で描くときの画素の形（Scene と Preview は NV12、Game は RGB） */
@@ -1079,6 +1121,8 @@ previewRouter.get("/stream", async (c) => {
   // 1枚目を描いている間にエンコーダを温めておく（ffmpeg の起動とハードウェアのエンコーダの初期化を隠す）
   warmSpare(session, session.width, session.height, pushFormat(session));
   streamSessions.set(sid, session);
+  /** 閉じる片付けを1回だけ（cancel と abort の両方が来る） */
+  let closedOnce = false;
   // どの端末がどの映し方で受けているか（WebCodecs・MSE）。スマホだけちらつく、などを追うため
   if (encoderInfo) {
     const sink = c.req.query("sink") === "mse" ? "MSE" : "WebCodecs";
@@ -1326,6 +1370,8 @@ previewRouter.get("/stream", async (c) => {
     },
     cancel() {
       streamSessions.delete(sid);
+      if (!closedOnce) poolEncoderLike(session);
+      closedOnce = true;
       session.encoder?.close();
       session.spare?.close();
       if (session.resizeTimer) clearTimeout(session.resizeTimer);
@@ -1487,6 +1533,8 @@ previewRouter.get("/stream", async (c) => {
   }
   signal.addEventListener("abort", () => {
     streamSessions.delete(sid);
+    if (!closedOnce) poolEncoderLike(session);
+    closedOnce = true;
     session.encoder?.close();
     session.spare?.close();
     if (session.resizeTimer) clearTimeout(session.resizeTimer);

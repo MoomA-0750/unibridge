@@ -582,6 +582,11 @@ export async function openPreviewStream(
     /** Scene の表示（lib/sceneView.ts の sceneViewFlags） */
     view?: string;
     /**
+     * 覚えている視点。渡すと1枚目から決まった視点で描く（backend はエンコーダを作り直さずに済む）。
+     * 無ければ backend が自動で寄せる
+     */
+    pose?: PreviewPose | null;
+    /**
      * Preview タブの選んだ物を描く（Scene ではなく）。視点は yaw・pitch・distance（寄り。1 で形に合わせた距離）。
      * 動画で流せないときは開けずに例外になる（呼ぶ側は1枚ずつの頼みに戻る）
      */
@@ -612,6 +617,10 @@ export async function openPreviewStream(
   if (opts.view) params.set("view", opts.view);
   // Game ビュー（シーンのカメラから見た絵）
   if (opts.game) params.set("game", "1");
+  if (opts.pose && !opts.game && !opts.object) {
+    for (const k of ["targetX", "targetY", "targetZ", "yaw", "pitch", "distance"] as const) params.set(k, String(opts.pose[k]));
+    if (opts.pose.ortho) params.set("ortho", "1");
+  }
   if (opts.object) {
     params.set("object", "1");
     if (opts.object.assetPath) params.set("assetPath", opts.object.assetPath);

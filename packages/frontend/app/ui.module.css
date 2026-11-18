@@ -1331,6 +1331,18 @@
   -webkit-user-select: none;
 }
 
+/* ★Scene の動画は枠いっぱいに引き伸ばす。枠の大きさを変えている間、backend は前の大きさのまま新しい枠の
+   縦横比で描くので（エンコーダを作り直す待ちを出さないため）、枠に合わせて広げると形が正しく出る。
+   ふだんは絵と枠の縦横比が同じなので、収めるのと変わらない（2026-11-19） */
+.previewViewport > canvas,
+.previewViewport > video {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+}
+
 .previewViewport:active {
   cursor: grabbing;
 }
