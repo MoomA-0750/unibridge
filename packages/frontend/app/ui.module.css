@@ -4032,6 +4032,15 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  margin-top: 8px;
+}
+
+/* 例文。★リンクの部品（12px・中央寄せ）を借りていて、上の説明（13px）と大きさが違い、
+   折り返した例文だけ中央に寄った（2026-11-18 の点検） */
+.assistantExample {
+  composes: fileDownloadLink;
+  font-size: var(--ui-font);
+  text-align: left;
 }
 
 .assistantInput {

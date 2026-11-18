@@ -719,7 +719,7 @@ export function AssistantPanel() {
             <ul className={styles.assistantExamples}>
               {(["assistant.example1", "assistant.example2", "assistant.example3", "assistant.example4"] as const).map((k) => (
                 <li key={k}>
-                  <button type="button" className={styles.fileDownloadLink} onClick={() => setDraft(t(k))}>
+                  <button type="button" className={styles.assistantExample} onClick={() => setDraft(t(k))}>
                     {t(k)}
                   </button>
                 </li>
