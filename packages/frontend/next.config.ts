@@ -67,21 +67,13 @@ const nextConfig: NextConfig = {
    * Tailscale経由でスマホ実機から開発サーバーに接続するため、その経路を明示的に許可する。
    * （本番ビルドには影響しない設定）
    */
-  allowedDevOrigins: [
-    // MacBook（macOS。現在の開発ホスト）
-    "198.51.100.104",
-    "192.0.2.15",
-    // to-fu（Windows）
-    "to-fu.tailnet.example",
-    "198.51.100.11",
-    "192.0.2.5",
-    // gco（Fedora Linux 44）
-    "general-console.tailnet.example",
-    // Tailscale の tailnet の名前が変わった（2026-10-06 時点）
-    "general-console.tailnet.example",
-    "198.51.100.113",
-    "192.0.2.98",
-  ],
+  // 実機の接続元（各端末の LAN・Tailscale のアドレスや名前）はリポジトリに書かず、
+  // packages/frontend/.env.local（git に入らない）の UNIBRIDGE_DEV_ORIGINS にカンマ区切りで書く。
+  // 例: UNIBRIDGE_DEV_ORIGINS=192.0.2.5,to-fu.tailnet.example
+  allowedDevOrigins: (process.env.UNIBRIDGE_DEV_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
 };
 
 export default nextConfig;
