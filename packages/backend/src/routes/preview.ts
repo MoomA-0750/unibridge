@@ -673,6 +673,15 @@ type StreamSession = {
   selectedId?: string;
   /** Scene の表示（描き方・グリッド・空。`sceneViewFlags` の形）。Game ビューには効かない */
   view?: string;
+  /**
+   * 画面が頼んだ枠の大きさ。動画を流している間は width・height（描く・符号化する大きさ）と別になりうる
+   * （scheduleResize）。その間は縦横比だけこちらに合わせて描く
+   */
+  wantWidth: number;
+  wantHeight: number;
+  /** 温めておいた次のエンコーダ（warmSpare） */
+  spare: H264Encoder | null;
+  resizeTimer: ReturnType<typeof setTimeout> | null;
   /** 送る形式。動画にできなければ jpeg */
   codec: "jpeg" | "h264";
   encoderInfo: VideoEncoderInfo | null;
@@ -713,6 +722,53 @@ function clientInterval(session: { clientFps: number }): number {
 }
 
 const streamSessions = new Map<string, StreamSession>();
+
+/** エンコーダの fps の設定（動かしている間の押し出しの速さ。止まっている間はこれより少なく流れる） */
+const ENCODER_FPS = 60;
+/** 枠の大きさが変わってから、本当の大きさのエンコーダを温め始めるまで（引いている間は作らない） */
+const RESIZE_SETTLE_MS = 150;
+
+/**
+ * 温めたエンコーダを用意しておく（作ってから最初の1枚まで 220〜300ms かかる。2026-11-19、tofu の NVENC）。
+ * 配信が次に使う大きさ・形のもの。前の分は閉じる
+ */
+function warmSpare(s: StreamSession, width: number, height: number, pixFmt: "rgb24" | "rgba" | "nv12"): H264Encoder | null {
+  if (!s.encoderInfo || s.codec !== "h264") return null;
+  if (s.spare && s.spare.width === width && s.spare.height === height && s.spare.pixFmt === pixFmt) return s.spare;
+  s.spare?.close();
+  const bitrate = s.rate.bitrate(maxBitrateFor(width, height, ENCODER_FPS));
+  s.spare = new H264Encoder(s.encoderInfo, width, height, bitrate, pixFmt, ENCODER_FPS, true);
+  return s.spare;
+}
+
+/** 線で描くときの画素の形（Scene と Preview は NV12、Game は RGB） */
+const pushFormat = (s: StreamSession): "rgb24" | "nv12" => (s.game ? "rgb24" : "nv12");
+
+/**
+ * 枠の大きさが変わった。動画を流している間は、落ち着く（RESIZE_SETTLE_MS 変わらない）まで今の大きさのまま
+ * 縦横比だけ新しい枠で描き（画面が引き伸ばす）、落ち着いたら温めたエンコーダが起き上がってから大きさを替える
+ */
+function scheduleResize(s: StreamSession) {
+  if (s.resizeTimer) clearTimeout(s.resizeTimer);
+  s.resizeTimer = setTimeout(() => {
+    s.resizeTimer = null;
+    const w = s.wantWidth;
+    const h = s.wantHeight;
+    if (w === s.width && h === s.height) return;
+    const spare = warmSpare(s, w, h, pushFormat(s));
+    const apply = () => {
+      if (s.wantWidth !== w || s.wantHeight !== h) return; // その間にまた変わった（次の予定が替える）
+      s.width = w;
+      s.height = h;
+      s.version += 1;
+      s.changedAt = performance.now();
+      s.onChange?.();
+      s.wake?.();
+    };
+    if (!spare) return apply();
+    void spare.ready.then(apply);
+  }, RESIZE_SETTLE_MS);
+}
 
 /**
  * 流している配信を全部起こす（次のコマをすぐ描く）。視点の POST 以外でシーンが変わったとき
@@ -900,6 +956,8 @@ async function renderFrame(s: StreamSession): Promise<RenderedFrame> {
       if (s.scenePath) args.push("-scenePath", s.scenePath);
       if (!s.game && s.selectedId) args.push("-selectedId", s.selectedId);
       if (!s.game && s.view) args.push("-sceneView", s.view);
+      const aspect = s.wantWidth / s.wantHeight;
+      if (!s.game && Math.abs(aspect - s.width / s.height) > 0.002) args.push("-aspect", aspect.toFixed(5));
       const t0 = Date.now();
       try {
         const f = await stream.request(args);
@@ -976,6 +1034,10 @@ previewRouter.get("/stream", async (c) => {
     quality: clampSize(Number(c.req.query("quality") ?? 75), 75, 95),
     scenePath: c.req.query("scenePath") || undefined,
     view: sceneViewFlags(c.req.query("view")),
+    wantWidth: 0,
+    wantHeight: 0,
+    spare: null,
+    resizeTimer: null,
     codec: encoderInfo ? "h264" : "jpeg",
     encoderInfo,
     encoder: null,
@@ -1002,6 +1064,20 @@ previewRouter.get("/stream", async (c) => {
     };
     session.pose = { targetX: 0, targetY: 0, targetZ: 0, yaw: num("yaw", 210), pitch: num("pitch", 10), distance: num("distance", 1), ortho: 0 };
   }
+  session.wantWidth = session.width;
+  session.wantHeight = session.height;
+  // ★画面が覚えている視点を、開く頼みに載せられる。載っていれば1枚目から線（NV12）で描く。載っていないと
+  //   1枚目は自動で寄せる `/run`（RGB）になり、2枚目で線に移るときにエンコーダを作り直して約 240ms 止まった
+  if (!session.object && c.req.query("distance") !== undefined) {
+    const num = (k: string) => Number(c.req.query(k));
+    session.pose = readPose({
+      targetX: num("targetX"), targetY: num("targetY"), targetZ: num("targetZ"),
+      yaw: num("yaw"), pitch: num("pitch"), distance: num("distance"),
+      ortho: c.req.query("ortho") === "1",
+    });
+  }
+  // 1枚目を描いている間にエンコーダを温めておく（ffmpeg の起動とハードウェアのエンコーダの初期化を隠す）
+  warmSpare(session, session.width, session.height, pushFormat(session));
   streamSessions.set(sid, session);
   // どの端末がどの映し方で受けているか（WebCodecs・MSE）。スマホだけちらつく、などを追うため
   if (encoderInfo) {
@@ -1024,6 +1100,8 @@ previewRouter.get("/stream", async (c) => {
     poseN: number;
     askedPose: Record<string, number> | null;
     codec: StreamSession["codec"];
+    /** 頼んだ時点の枠の大きさ（この縦横比で描いた。描いた大きさは width・height） */
+    want: string;
     promise: Promise<RenderedFrame>;
   };
   /** 先に頼んである次の1枚（つなぎっぱなしの線では数枚） */
@@ -1040,6 +1118,7 @@ previewRouter.get("/stream", async (c) => {
       poseN: session.poseN,
       askedPose: session.pose,
       codec: session.codec,
+      want: `${session.wantWidth}x${session.wantHeight}`,
       // 頼む中身（視点・大きさ）はこの時点の session で決まる（renderOnce は await の前に引数を組む）
       promise: renderFrame(session),
     };
@@ -1145,8 +1224,6 @@ previewRouter.get("/stream", async (c) => {
       onTicked = done;
     });
 
-  /** エンコーダの fps の設定（動かしている間の押し出しの速さ。止まっている間はこれより少なく流れる） */
-  const ENCODER_FPS = 60;
   /**
    * 1枚の符号化を待つ上限。ふだんは数 ms。以前は 5 秒で、詰まると作り直しまで 5 秒止まっていた
    */
@@ -1184,8 +1261,18 @@ previewRouter.get("/stream", async (c) => {
         enc.pixFmt !== frame.format
       ) {
         enc?.close();
-        enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate, frame.format, ENCODER_FPS);
-        newEncoderAt = Date.now();
+        const sp = session.spare;
+        const spareFits =
+          sp && sp.width === session.width && sp.height === session.height && sp.pixFmt === frame.format &&
+          Math.max(sp.bitrate, bitrate) / Math.max(1, Math.min(sp.bitrate, bitrate)) < 1.3;
+        if (sp && spareFits) {
+          // 温めておいたものを使う（作る待ちが要らない）
+          session.spare = null;
+          enc = session.encoder = sp;
+        } else {
+          enc = session.encoder = new H264Encoder(info, session.width, session.height, bitrate, frame.format, ENCODER_FPS);
+          newEncoderAt = Date.now();
+        }
       }
       const out = await enc.encode(frame.buf, ENCODE_TIMEOUT_MS);
       if (signal.aborted) {
@@ -1240,6 +1327,8 @@ previewRouter.get("/stream", async (c) => {
     cancel() {
       streamSessions.delete(sid);
       session.encoder?.close();
+      session.spare?.close();
+      if (session.resizeTimer) clearTimeout(session.resizeTimer);
       session.frames?.close();
       session.wake?.();
     },
@@ -1265,7 +1354,7 @@ previewRouter.get("/stream", async (c) => {
         }
         // 先に頼んであった1枚があればそれを使う（下の「次の1枚を先に頼む」）
         const job = ahead.shift() ?? startRender();
-        const { started, version, askedPose, codec, poseN } = job;
+        const { started, version, askedPose, codec, poseN, want } = job;
         let frame: RenderedFrame;
         try {
           frame = await job.promise;
@@ -1285,6 +1374,12 @@ previewRouter.get("/stream", async (c) => {
         // 視点なしで頼んだ1枚は、Unityが決めた視点を以後の起点にする（/frame と同じ）
         if (!askedPose && frame.pose && session.version === version) {
           session.pose = readPose(frame.pose);
+          // ★自動で寄せた1枚（`/run`、RGB）は送らずに、決まった視点で線（NV12）から描き直す。送ると、その1枚の
+          //   ためにエンコーダを作り、次の1枚で作り直して約 240ms 止まった。描き直しは数十 ms
+          if (codec === "h264" && !frame.pushed && session.pose && !session.game && !session.object && frameStreamFor(session)) {
+            session.version += 1;
+            continue;
+          }
         }
         const same = lastBuf !== null && version === lastVersion && lastBuf.equals(frame.buf);
         lastVersion = version;
@@ -1364,6 +1459,8 @@ previewRouter.get("/stream", async (c) => {
               queueMs: frame.queueMs,
               // 測るため: 線で描いたか・この1枚でエンコーダを作ったか（作ると ffmpeg の起動とキーフレームで止まる）
               pushed: frame.pushed,
+              // この1枚を描いた枠の大きさ（描いた大きさと違えば、画面は枠に引き伸ばして出す）
+              want,
               ...(newEncoder ? { newEncoder: true } : {}),
               // 届くまでの時間を受け手に測らせる（ack と一緒に返ってくる。rate-control.ts）
               sentAt: Date.now(),
@@ -1391,6 +1488,8 @@ previewRouter.get("/stream", async (c) => {
   signal.addEventListener("abort", () => {
     streamSessions.delete(sid);
     session.encoder?.close();
+    session.spare?.close();
+    if (session.resizeTimer) clearTimeout(session.resizeTimer);
     session.frames?.close();
   });
 
@@ -1435,12 +1534,19 @@ previewRouter.post("/stream/:sid", async (c) => {
     }
   }
   if (body.width !== undefined || body.height !== undefined) {
-    const w = clampSize(body.width, session.width, 3840);
-    const h = clampSize(body.height, session.height, 2160);
-    if (w !== session.width || h !== session.height) {
-      session.width = w;
-      session.height = h;
+    const w = clampSize(body.width, session.wantWidth, 3840);
+    const h = clampSize(body.height, session.wantHeight, 2160);
+    if (w !== session.wantWidth || h !== session.wantHeight) {
+      session.wantWidth = w;
+      session.wantHeight = h;
       changed = true;
+      // まだ動画を流していない（JPEG・1枚目の前）なら、そのまま替える
+      if (!session.encoder || session.codec !== "h264") {
+        session.width = w;
+        session.height = h;
+      } else {
+        scheduleResize(session);
+      }
     }
   }
   if (typeof body.scenePath === "string" && body.scenePath !== (session.scenePath ?? "")) {

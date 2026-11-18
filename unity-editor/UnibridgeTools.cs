@@ -1184,7 +1184,11 @@ Shader ""Hidden/UnibridgeSelection"" {
     {
         EnsureEnvironmentLighting();
         Camera cam = EnsurePreviewCamera();
-        cam.aspect = (float)width / height;
+        // ★配信で枠の大きさを変えている間は、描く大きさ（エンコーダの大きさ）はそのままで、縦横比だけ新しい枠に
+        //   合わせて描く（`-aspect`）。画面は絵を枠に引き伸ばして出すので形は正しく、エンコーダを作り直す
+        //   待ち（220〜300ms）が要らない。枠が落ち着いてから本当の大きさに替える（2026-11-19）
+        float aspectArg = ParseFloatArg("-aspect", 0f);
+        cam.aspect = aspectArg > 0.05f && aspectArg < 20f ? aspectArg : (float)width / height;
         ApplyPose(cam, pose);
 
         if (previewRt == null || previewRt.width != width || previewRt.height != height)

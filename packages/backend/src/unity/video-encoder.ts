@@ -178,6 +178,14 @@ function flvVideoReader(onVideoTag: (body: Buffer) => void): (chunk: Buffer) => 
  * H.264 の常駐エンコーダ（配信1本につき1つ。大きさかビットレートが変わったら作り直す）。
  * `encode` は**前の結果を待ってから**呼ぶこと（1枚入れて1枚出る前提）
  */
+/** 温めるための黒い1枚 */
+function blackFrame(pixFmt: "rgb24" | "rgba" | "nv12", width: number, height: number): Buffer {
+  if (pixFmt !== "nv12") return Buffer.alloc(width * height * (pixFmt === "rgba" ? 4 : 3));
+  const b = Buffer.alloc((width * height * 3) / 2, 128);
+  b.fill(16, 0, width * height);
+  return b;
+}
+
 export class H264Encoder {
   readonly width: number;
   readonly height: number;
@@ -190,6 +198,16 @@ export class H264Encoder {
   private waiting: { resolve: (f: EncodedFrame) => void; reject: (e: Error) => void } | null = null;
   private failed: Error | null = null;
   private stderr = "";
+  /** 温めるために入れた黒い1枚の出力をまだ捨てていない */
+  private dropFirst = false;
+  /**
+   * 温め終わった（黒い1枚が出てきた＝ffmpeg とハードウェアのエンコーダが起き上がった）。温めないなら最初から true。
+   * ★作ってから最初の1枚が出るまで 220〜300ms かかり（tofu の NVENC。ffmpeg の起動と NVENC の初期化）、
+   *   配信を開いたとき・大きさを変えたときの待ちのほとんどだった（2026-11-19）
+   */
+  ready: Promise<void>;
+  private markReady: () => void = () => undefined;
+  isReady = false;
 
   constructor(
     info: VideoEncoderInfo,
@@ -197,8 +215,18 @@ export class H264Encoder {
     height: number,
     bitrate: number,
     pixFmt: "rgb24" | "rgba" | "nv12" = "rgb24",
-    fps = 30
+    fps = 30,
+    /** 作ったその場で黒い1枚を入れて温めておく（出力は捨て、次の本物の1枚をキーフレームにする） */
+    warm = false
   ) {
+    this.ready = new Promise<void>((resolve) => {
+      this.markReady = () => {
+        this.isReady = true;
+        resolve();
+      };
+    });
+    if (!warm) this.markReady();
+    this.dropFirst = warm;
     this.width = width;
     this.height = height;
     this.bitrate = bitrate;
@@ -218,6 +246,8 @@ export class H264Encoder {
         //   1〜2枚分。2026-11-13 の調べ）
         "-b:v", String(bitrate), "-maxrate", String(bitrate), "-bufsize", String(Math.round((bitrate / fps) * 2)),
         "-bf", "0", "-g", "600",
+        // 温めた1枚（0 枚目）は捨てるので、最初の本物の1枚もキーフレームにする
+        ...(warm ? ["-force_key_frames", "expr:eq(n,1)"] : []),
         "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1",
         "pipe:1",
       ],
@@ -232,6 +262,7 @@ export class H264Encoder {
     this.proc.on("exit", (code) => this.fail(new Error(`ffmpeg exited (${code}): ${this.stderr.trim()}`)));
     // 閉じた後に書いた分の EPIPE は exit 側で扱う
     this.proc.stdin.on("error", () => undefined);
+    if (warm) this.proc.stdin.write(blackFrame(pixFmt, width, height));
   }
 
   /** 1枚符号化する。`raw` は RGB24（幅×高さ×3バイト） */
@@ -271,6 +302,7 @@ export class H264Encoder {
 
   private fail(e: Error): void {
     this.failed ??= e;
+    this.markReady();
     const w = this.waiting;
     this.waiting = null;
     w?.reject(this.failed);
@@ -285,6 +317,12 @@ export class H264Encoder {
       return;
     }
     if (packetType !== 1) return;
+    if (this.dropFirst) {
+      // 温めた黒い1枚。捨てる（デコーダの設定 pendingConfig は次の本物の1枚に付ける）
+      this.dropFirst = false;
+      this.markReady();
+      return;
+    }
     const w = this.waiting;
     this.waiting = null;
     const config = this.pendingConfig;

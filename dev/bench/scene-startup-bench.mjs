@@ -25,6 +25,7 @@ async function once(i) {
   let size = `${W}x${H}`;
   const resizes = [];
   let resizeAt = 0, resizeTo = "";
+  let resizeShape = null;
   const done = () => resizes.length >= 3;
   let stableSince = 0;
   outer: for (;;) {
@@ -54,11 +55,14 @@ async function once(i) {
         void post({ n: ++n, ack: h.seq });
         marks.frame ??= now - t0;
         if (marks.posed === undefined && (h.poseN >= 1 || process.env.POSE_IN_QUERY)) marks.posed = now - t0;
-        if (first.length < 5) first.push({ at: now - t0, pushed: h.pushed, newEncoder: h.newEncoder ?? false, key: h.key, job: h.jobMs, unity: h.unityMs, enc: h.encodeMs, size: `${h.width}x${h.height}` });
+        if (first.length < 3) first.push({ at: now - t0, pushed: h.pushed, newEncoder: h.newEncoder ?? false, key: h.key, job: h.jobMs, unity: h.unityMs, enc: h.encodeMs, size: `${h.width}x${h.height}` });
         const fsz = `${h.width}x${h.height}`;
+        // 新しい枠の縦横比で描いた最初の1枚（大きさは前のままで、画面が引き伸ばす）と、本当の大きさの1枚
+        if (resizeAt && resizeShape === null && (h.want ?? fsz) === resizeTo) resizeShape = now - resizeAt;
         if (resizeAt && fsz === resizeTo) {
-          resizes.push({ ms: now - resizeAt, newEncoder: h.newEncoder ?? false, enc: h.encodeMs, job: h.jobMs, key: h.key });
+          resizes.push({ shapeMs: resizeShape ?? now - resizeAt, fullMs: now - resizeAt, newEncoder: h.newEncoder ?? false, enc: h.encodeMs, job: h.jobMs, key: h.key });
           resizeAt = 0;
+          resizeShape = null;
           size = fsz;
           stableSince = now;
         }
