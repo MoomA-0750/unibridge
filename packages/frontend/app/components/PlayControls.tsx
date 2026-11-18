@@ -3,7 +3,7 @@
 import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { escapeUnityModal, fetchEditorWindows, postPlayControl } from "@/lib/api";
-import { refreshUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed";
+import { refreshUnityStatus, useUnityParked, useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
 import { UnityConfirmDialog, UnityWindowDialog } from "./UnityDialog";
 import { unityWindowTitle } from "@/lib/unity-windows";
@@ -156,6 +156,8 @@ export function PlayControls() {
   }, { fast: transitioning || inModal });
 
   const playing = state === "playing";
+  // 上限で Unity を閉じている間は、どれも押せない（「もう一度開く」まで Unity を起こさない）
+  const parked = useUnityParked();
 
   const send = async (action: "play" | "stop" | "pause" | "resume" | "step") => {
     setError(null);
@@ -180,6 +182,7 @@ export function PlayControls() {
   useEffect(() => {
     shortcutRef.current = (id) => {
       // ボタンが押せない間は何もしない（ボタンと同じ条件）
+      if (parked) return false;
       if (id === "play") {
         if (!transitioning) void send(playOn ? "stop" : "play");
       } else if (id === "pause") {
@@ -200,7 +203,7 @@ export function PlayControls() {
           className={playOn ? styles.playButtonOn : styles.playButton}
           aria-pressed={playOn}
           title={playOn ? t("play.stop") : t("play.play")}
-          disabled={transitioning}
+          disabled={parked || transitioning}
           onClick={() => void send(playOn ? "stop" : "play")}
         >
           <svg viewBox="0 0 16 16" aria-hidden>
@@ -212,7 +215,7 @@ export function PlayControls() {
           className={paused ? styles.playButtonOn : styles.playButton}
           aria-pressed={paused}
           title={t("play.pause")}
-          disabled={pending !== null}
+          disabled={parked || pending !== null}
           onClick={() => void send(paused ? "resume" : "pause")}
         >
           <svg viewBox="0 0 16 16" aria-hidden>
@@ -223,7 +226,7 @@ export function PlayControls() {
           type="button"
           className={styles.playButton}
           title={t("play.step")}
-          disabled={!playing || pending !== null}
+          disabled={parked || !playing || pending !== null}
           onClick={() => void send("step")}
         >
           <svg viewBox="0 0 16 16" aria-hidden>

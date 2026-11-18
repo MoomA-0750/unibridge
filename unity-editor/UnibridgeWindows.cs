@@ -611,8 +611,9 @@ public static partial class UnibridgeTools
         ImguiElement[] elements = RecordVirtualWindow(w);
         Vector2 size = VirtualSize(w);
 
-        // UI Toolkit の部分は Unity に描かせた絵を敷く（描かれるものが無ければ 1x1 の空の PNG）
-        byte[] png = RenderVirtualUiLayer(w, size);
+        // UI Toolkit の部分は Unity に描かせた絵を敷く（描かれるものが無ければ 1x1 の空の PNG）。
+        // 配色は画面に合わせる（-uiTheme light|dark。無ければ Unity の配色のまま）
+        byte[] png = RenderVirtualUiLayer(w, size, GetArg("-uiTheme") ?? "");
         bool uiLayer = png != null;
         if (png == null)
         {

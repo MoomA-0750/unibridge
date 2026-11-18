@@ -414,7 +414,16 @@ editorWindowsRouter.post("/:id/elements", async (c) => {
         executeMethod: "UnibridgeTools.CaptureEditorWindow",
         idempotent: true,
         modalPassthrough: true,
-        extraArgs: ["-windowId", id, "-out", outPath, "-elementsOut", elementsPath],
+        extraArgs: [
+          "-windowId",
+          id,
+          "-out",
+          outPath,
+          "-elementsOut",
+          elementsPath,
+          // UI Toolkit の部分の絵の配色（画面と同じ）。それ以外の値は渡さない
+          ...(["light", "dark"].includes(c.req.query("uiTheme") ?? "") ? ["-uiTheme", c.req.query("uiTheme")!] : []),
+        ],
       },
       (l) => {
         lines.push(l);

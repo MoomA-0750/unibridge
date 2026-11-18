@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MenuItemEntry } from "@unibridge/shared";
 import { submitSceneSaveJob } from "@/lib/api";
 import { runMenuEntry } from "@/lib/run-menu-entry";
+import { useUnityParked } from "@/lib/unity-status-feed";
 import { emitShortcut, keysOf, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
 import { hotkeyOf, shadowingShortcut } from "@/lib/unity-hotkey";
 import { ShortcutList } from "./ShortcutList";
@@ -238,6 +239,8 @@ export function MenuBar() {
   const { catalog, outcomes, runItem, running, runError, result, clearResult, loadCatalog } =
     useMenuCatalog();
   const [openTop, setOpenTop] = useState<string | null>(null);
+  // 上限で Unity を閉じている間は、パネルも Unity も無いので「プロジェクト一覧」だけ押せる
+  const parked = useUnityParked();
   // 開いている間だけ、選んだ物に合わせて一覧を作り直させる（項目の押せる・押せないが変わる）
   useWatchMenuCatalog(openTop !== null);
   const [showKeys, setShowKeys] = useState(false);
@@ -452,7 +455,7 @@ export function MenuBar() {
           <MenuList
             nodes={[
               { key: "__back", label: t("header.back_to_projects"), children: [], action: leaveToProjects },
-              ...tops.map((n, i) => (i === 0 ? { ...n, separator: true } : n)),
+              ...tops.map((n, i) => ({ ...(i === 0 ? { ...n, separator: true } : n), ...(parked ? { disabled: true, children: [] } : {}) })),
             ]}
             onPick={pick}
             narrow={narrow}

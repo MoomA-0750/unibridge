@@ -553,7 +553,62 @@ public static partial class UnibridgeTools
     /// </summary>
     private static bool renderingUiLayer;
 
-    private static byte[] RenderVirtualUiLayer(EditorWindow w, Vector2 size)
+    /// <summary>
+    /// UI Toolkit の配色（テーマのスタイルシート）を、描く間だけ画面の配色に合わせて差し替える。
+    /// ★Unity は自分の配色（このエディタは暗い配色）で描くので、明るい画面に敷くと、暗い配色の
+    ///   薄い色の字が白地に乗って読めなかった（VRC Scene Descriptor。2026-11-18、本人の指摘）。
+    ///   IMGUI の部分は画面が自分の配色で描き直しているので、合っていないのはここだけだった。
+    ///   並び順を変えない（テーマのシートは先頭。後ろに回すとツールのシートより強くなる）。
+    ///   返した控えで RestoreUiTheme が戻す
+    /// </summary>
+    private static List<KeyValuePair<VisualElement, StyleSheet[]>> SwapUiTheme(EditorWindow w, string theme)
+    {
+        var undo = new List<KeyValuePair<VisualElement, StyleSheet[]>>();
+        if (theme != "light" && theme != "dark") return undo;
+        bool wantDark = theme == "dark";
+        if (EditorGUIUtility.isProSkin == wantDark) return undo;
+        try
+        {
+            Type util = typeof(UnityEditor.UIElements.PropertyField).Assembly.GetType("UnityEditor.UIElements.UIElementsEditorUtility");
+            var dark = util?.GetMethod("GetCommonDarkStyleSheet", StaticAny)?.Invoke(null, null) as StyleSheet;
+            var light = util?.GetMethod("GetCommonLightStyleSheet", StaticAny)?.Invoke(null, null) as StyleSheet;
+            if (dark == null || light == null) return undo;
+            StyleSheet from = wantDark ? light : dark, to = wantDark ? dark : light;
+            for (VisualElement ve = w.rootVisualElement; ve != null; ve = ve.hierarchy.parent)
+            {
+                int n = ve.styleSheets.count;
+                var before = new StyleSheet[n];
+                bool has = false;
+                for (int i = 0; i < n; i++)
+                {
+                    before[i] = ve.styleSheets[i];
+                    if (before[i] == from) has = true;
+                }
+                if (!has) continue;
+                ve.styleSheets.Clear();
+                foreach (StyleSheet sheet in before) ve.styleSheets.Add(sheet == from ? to : sheet);
+                undo.Add(new KeyValuePair<VisualElement, StyleSheet[]>(ve, before));
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[UnibridgeTools] UI Toolkit の配色を差し替えられませんでした: {(e.InnerException ?? e).Message}");
+            RestoreUiTheme(undo);
+            undo.Clear();
+        }
+        return undo;
+    }
+
+    private static void RestoreUiTheme(List<KeyValuePair<VisualElement, StyleSheet[]>> undo)
+    {
+        foreach (var kv in undo)
+        {
+            kv.Key.styleSheets.Clear();
+            foreach (StyleSheet sheet in kv.Value) kv.Key.styleSheets.Add(sheet);
+        }
+    }
+
+    private static byte[] RenderVirtualUiLayer(EditorWindow w, Vector2 size, string theme = "")
     {
         // ★ダイアログ（モーダル）の入れ子のループの中では描かない。ループの中で Unity に panel を描かせたら
         //   常駐の main thread が戻らなくなった（Modular Avatar の Setup Outfit のエラーの窓で実測。23分止まった）。
@@ -566,7 +621,9 @@ public static partial class UnibridgeTools
         MethodInfo repaint = panel?.GetType().GetMethod("Repaint", InstanceAny, null, new[] { typeof(Event) }, null);
         if (repaint == null) return null;
         int pw = Mathf.Clamp(Mathf.RoundToInt(size.x), 1, 4096), ph = Mathf.Clamp(Mathf.RoundToInt(size.y), 1, 4096);
-        RenderTexture rt = RenderTexture.GetTemporary(pw, ph, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        // ★Linear で描かせる。sRGB にすると、Unity が描いた（もう sRGB の）色をもう一度 sRGB に直して
+        //   書き込み、暗い欄（#2a2a2a）が灰色（#6e6e6e）に、字が白っぽく浮いた（色空間が Linear のプロジェクト）
+        RenderTexture rt = RenderTexture.GetTemporary(pw, ph, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
         RenderTexture prev = RenderTexture.active;
         // ★IMGUI の入れ物は描かせない（部品として別に拾っている）。描かせると Inspector の OnGUI が
         //   窓の外で走り「AddCursorRect called outside an editor OnGUI」がログに何十回も出た。
@@ -578,8 +635,10 @@ public static partial class UnibridgeTools
         });
         imguiHeadlessDepth++;
         renderingUiLayer = true;
+        var themeUndo = SwapUiTheme(w, theme);
         try
         {
+            if (themeUndo.Count > 0) UpdateVirtualPanel(panel);
             RenderTexture.active = rt;
             GL.Clear(true, true, new Color(0, 0, 0, 0));
             GL.Viewport(new Rect(0, 0, pw, ph));
@@ -600,6 +659,11 @@ public static partial class UnibridgeTools
         }
         finally
         {
+            if (themeUndo.Count > 0)
+            {
+                RestoreUiTheme(themeUndo);
+                UpdateVirtualPanel(panel);
+            }
             foreach (IMGUIContainer c in hidden) c.visible = true;
             renderingUiLayer = false;
             imguiHeadlessDepth--;

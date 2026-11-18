@@ -4105,16 +4105,6 @@
   }
 }
 
-.menuBarTops {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 8px;
-  overflow-x: auto;
-  /* スマホでは横に送る（全部入らない） */
-  scrollbar-width: none;
-}
-
 .menuBarTopWrap {
   position: relative;
 }
@@ -4622,6 +4612,24 @@
 }
 
 /* 仮の窓の UI Toolkit の部分（Unity が描いた絵）。部品はこの上に並ぶ */
+/* 絵（UI Toolkit の部分）の上に置く、押す所だけの部品。見た目は絵が描いている */
+.nativeHit {
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.nativeHit:disabled {
+  cursor: default;
+}
+
+.nativeHit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .nativeLayer {
   position: absolute;
   left: 0;
@@ -8012,6 +8020,12 @@ a.boothCard {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* 上限で Unity を閉じている間など、切り替えられないとき */
+.buildTargetChip:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .buildTargetMenu {

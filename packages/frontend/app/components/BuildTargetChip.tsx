@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { switchBuildTarget } from "@/lib/api";
-import { useUnityStatusFeed } from "@/lib/unity-status-feed";
+import { useUnityParked, useUnityStatusFeed } from "@/lib/unity-status-feed";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -35,6 +35,8 @@ export function BuildTargetChip() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  // 上限で Unity を閉じている間は切り替えられない
+  const parked = useUnityParked();
 
   useUnityStatusFeed((st) => {
     const now = st?.state === "running" ? fromUnity(st.activeBuildTarget) : null;
@@ -74,6 +76,7 @@ export function BuildTargetChip() {
         aria-haspopup="menu"
         aria-expanded={open}
         title={t("buildtarget.title")}
+        disabled={parked}
         onClick={() => setOpen((o) => !o)}
       >
         {shown ? LABEL[shown] : "—"}

@@ -801,6 +801,25 @@ export function NativeWindowView({
                 </div>
               );
             case "toggle":
+              // 絵を敷いたときの UI Toolkit のトグルは、ラベルと箱を絵が描いている（ラベルは左、箱は欄の位置）。
+              // ★こちらでも左端に箱と字を描いていて、二重に重なった（VRC Scene Descriptor の
+              //   Forbid User Portals）。押す所だけ置く
+              if (meta.isVirtual && meta.uiLayer && e.via === "uie") {
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={e.on}
+                    aria-label={e.text || undefined}
+                    title={tip}
+                    className={`${styles.nativeEl} ${styles.nativeHit}`}
+                    style={box}
+                    disabled={!canPress}
+                    onClick={() => onPress(click(e), anchorOf(e))}
+                  />
+                );
+              }
               return (
                 <label key={key} className={`${styles.nativeEl} ${styles.nativeToggle}`} style={box}>
                   <input

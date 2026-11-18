@@ -1967,7 +1967,9 @@ export async function captureEditorWindow(
 ): Promise<EditorWindowShot> {
   let res: Response;
   // 画像と、窓が描いた要素の一覧を1回で受け取る（同じ描き直しのもの）
-  const path = `/api/editor-windows/${id}/elements`;
+  // UI Toolkit の部分の絵は、画面と同じ配色（明るい・暗い）で Unity に描かせる
+  const theme = typeof document !== "undefined" ? document.documentElement.dataset.theme : undefined;
+  const path = `/api/editor-windows/${id}/elements${theme === "light" || theme === "dark" ? `?uiTheme=${theme}` : ""}`;
   const requestedAt = performance.now();
   try {
     res = await fetch(path, { method: "POST", signal, cache: "no-store" });

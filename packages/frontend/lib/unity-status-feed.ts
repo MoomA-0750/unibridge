@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchUnityStatus } from "./api";
 import type { UnityStatusResponse } from "./types";
 
@@ -107,4 +107,14 @@ export function useUnityStatusFeed(
     if (!enabled) return;
     return subscribe({ listener: (s) => ref.current(s), fast });
   }, [fast, enabled]);
+}
+
+/**
+ * このプロジェクトの Unity を、立てておける数の上限のため閉じているか（「もう一度開く」まで起こさない）。
+ * この間は Unity を使うボタン（Play・送り先の切り替え・メニュー）を押せない見た目にする
+ */
+export function useUnityParked(): boolean {
+  const [parked, setParked] = useState(false);
+  useUnityStatusFeed((s) => setParked(s?.limitNotice?.state === "closed"));
+  return parked;
 }

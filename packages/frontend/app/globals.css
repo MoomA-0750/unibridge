@@ -384,8 +384,9 @@
 
   --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 30%, transparent);
   --dv-icon-hover-background-color: var(--hover);
-  --dv-scrollbar-background-color: var(--border-strong);
-  --dv-tabs-container-scrollbar-color: var(--border-strong);
+  /* スクロールバーは画面全体と同じ色（下の「スクロールバー」） */
+  --dv-scrollbar-background-color: var(--scrollbar-thumb);
+  --dv-tabs-container-scrollbar-color: var(--scrollbar-thumb);
 
   --dv-floating-border: 1px solid var(--border-strong);
   --dv-floating-box-shadow: var(--shadow);
@@ -709,5 +710,24 @@ code {
   .dv-tabs-container > .dv-tab {
     padding-left: 0;
     padding-right: 0;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   スクロールバー。スクロールできる所では、スクロールしたときに必ず見えるようにする。
+   ★Mac・スマホのように重ねて出すスクロールバーでは、つまみの色が地の色に近く、スクロールしても
+     どこまで来たのか見えなかった（2026-11-18、本人の要望）。つまみは地とのコントラスト 3:1 以上の
+     --muted（どのパレットでも文字に使える濃さ）。重ねて出す環境ではレールが透けるので、レールは透明にする。
+     scrollbar-color は受け継がれるので、ここで決めれば中のスクロール欄にも効く
+   --------------------------------------------------------------------------- */
+:root {
+  --scrollbar-thumb: var(--muted);
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: var(--foreground);
   }
 }
