@@ -1,0 +1,120 @@
+"use client";
+
+import { useEffect } from "react";
+
+// ---------------------------------------------------------------------------
+// 切り替え（seg・segItem・segItemOn から作るもの: Preview の「本家／大きい絵」、ファイルの一覧／アイコン、
+// Scene の道具など）と、パネルのタブ（dockview の dv-active-tab）で、選んだ印を前の位置から新しい位置へ
+// 滑らせる（2026-11-19、本人の頼み「スライダーやタブバーに動きを」）。
+//
+// 部品ごとに書かず、画面全体で1つ置く。選んだ印のクラスが同じ親の中で付け替わったのを見て、前の位置に
+// 同じ色・角丸の面を置き、新しい位置へ動かす（その間は選んだ側の面を消す）。面は親の後ろ（z-index -1、
+// 親を isolation: isolate）に置くので、字の上には来ない。
+//   - 滑っている途中で次を押したら、今いる面の位置から向きを変える（跳ばない。ui-motion の割り込み）
+//   - 動きを減らす設定では滑らせない（色が切り替わるだけ）
+//   - 位置が同じ（並び替えで同じ所）なら動かさない
+// ---------------------------------------------------------------------------
+
+const DURATION_MS = 180;
+const EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
+
+type Kind = "seg" | "tab";
+
+function kindOf(cls: string): Kind | null {
+  if (/(^|\s)ui_segItemOn__/.test(cls) || /(^|\s)segItemOn(\s|$)/.test(cls)) return "seg";
+  if (/(^|\s)dv-active-tab(\s|$)/.test(cls)) return "tab";
+  return null;
+}
+
+/** 滑っている面（親ごとに1つ） */
+const ghosts = new WeakMap<Element, { ghost: HTMLElement; target: HTMLElement; anim: Animation }>();
+
+function glide(el: HTMLElement, from: DOMRect) {
+  const parent = el.parentElement;
+  if (!parent) return;
+  // 途中の面があれば、その今の位置から始める
+  const running = ghosts.get(parent);
+  if (running) {
+    from = running.ghost.getBoundingClientRect();
+    running.anim.cancel();
+    running.ghost.remove();
+    delete running.target.dataset.gliding;
+    ghosts.delete(parent);
+  }
+  const to = el.getBoundingClientRect();
+  if (to.width === 0 || (Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1 && Math.abs(from.width - to.width) < 1)) return;
+  // 面の色は、選んだ側が今持っている色（消す前に読む）
+  const cs = getComputedStyle(el);
+  const bg = cs.backgroundColor;
+  if (!bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)") return;
+
+  const pcs = getComputedStyle(parent);
+  if (pcs.position === "static") parent.style.position = "relative";
+  parent.style.isolation = "isolate";
+  const pr = parent.getBoundingClientRect();
+  const ox = parent.scrollLeft - parent.clientLeft - pr.left;
+  const oy = parent.scrollTop - parent.clientTop - pr.top;
+
+  const ghost = document.createElement("div");
+  ghost.setAttribute("aria-hidden", "true");
+  Object.assign(ghost.style, {
+    position: "absolute",
+    left: "0px",
+    top: "0px",
+    width: `${to.width}px`,
+    height: `${to.height}px`,
+    background: bg,
+    borderRadius: cs.borderRadius,
+    boxShadow: cs.boxShadow,
+    pointerEvents: "none",
+    zIndex: "-1",
+  } satisfies Partial<CSSStyleDeclaration>);
+  parent.appendChild(ghost);
+  el.dataset.gliding = "";
+
+  const anim = ghost.animate(
+    [
+      { transform: `translate(${from.left + ox}px, ${from.top + oy}px)`, width: `${from.width}px`, height: `${from.height}px` },
+      { transform: `translate(${to.left + ox}px, ${to.top + oy}px)`, width: `${to.width}px`, height: `${to.height}px` },
+    ],
+    { duration: DURATION_MS, easing: EASING },
+  );
+  ghosts.set(parent, { ghost, target: el, anim });
+  const done = () => {
+    if (ghosts.get(parent)?.ghost !== ghost) return;
+    ghosts.delete(parent);
+    ghost.remove();
+    delete el.dataset.gliding;
+  };
+  anim.onfinish = done;
+  anim.oncancel = done;
+}
+
+export function SegmentGlide() {
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const mo = new MutationObserver((muts) => {
+      if (reduce.matches) return;
+      // 同じ書き換えの中で「外れた側」の位置と「付いた側」を集めて、同じ親どうしで組にする
+      const off = new Map<Element, DOMRect>();
+      const on: HTMLElement[] = [];
+      for (const m of muts) {
+        const el = m.target;
+        if (!(el instanceof HTMLElement)) continue;
+        const now = kindOf(el.className);
+        const was = kindOf(m.oldValue ?? "");
+        if (was && !now && el.parentElement) off.set(el.parentElement, el.getBoundingClientRect());
+        else if (now && !was) on.push(el);
+      }
+      for (const el of on) {
+        const parent = el.parentElement;
+        if (!parent) continue;
+        const from = off.get(parent) ?? (ghosts.has(parent) ? ghosts.get(parent)!.ghost.getBoundingClientRect() : null);
+        if (from) glide(el, from);
+      }
+    });
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+    return () => mo.disconnect();
+  }, []);
+  return null;
+}

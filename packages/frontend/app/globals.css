@@ -402,6 +402,18 @@
    Unity が描いた窓も、この行の高さに合う倍率（NativeWindowView の UNITY_ZOOM）で出す
 --------------------------------------------------------------------------- */
 :root {
+  /* ★UI の動きの時間と曲線はこれだけを使う（2026-11-19、本人の頼みで全体に動きを付けた。ui-motion の早見表）。
+     よく使う操作ほど短く、入る・応える動きは ease-out、ダイアログでも 220ms まで */
+  --motion-press: 100ms;   /* 押した反応 */
+  --motion-fast: 120ms;    /* 色・薄さの変化（ピル・タブの字） */
+  --motion-glide: 180ms;   /* 切り替えの印・タブの面が滑る */
+  --motion-pop: 160ms;     /* メニュー・ポップオーバーが開く */
+  --motion-modal: 200ms;   /* ダイアログ */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-std: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root {
   /* ★等幅の字体はこの1つだけを使う（2026-11-19。コンソールは Geist Mono、Claude の返答のコードは OS の等幅、
      と別々の字体で出ていた。本人の指摘）。字体は Source Code Pro（本人が選んだ）。無い日本語は、本文と同じ Murecho で出す */
   --font-mono: var(--font-code), var(--font-sans), ui-monospace, monospace;
@@ -768,5 +780,50 @@ code {
 @media (prefers-contrast: more) {
   :root {
     --scrollbar-thumb: var(--foreground);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   押した反応（ボタン・切り替え・ピル）。指・マウスで押している間だけ少し沈む
+--------------------------------------------------------------------------- */
+:where(button, [role="button"]):where(:not(:disabled)) {
+  transition-property: transform, background-color, color, border-color, box-shadow, opacity;
+  transition-duration: var(--motion-press), var(--motion-fast), var(--motion-fast), var(--motion-fast), var(--motion-fast), var(--motion-fast);
+  transition-timing-function: var(--ease-out);
+}
+
+/* ★ボタンだけ沈ませる（行・タイル・Unity が描いた窓の部品・大きなパネルは沈ませない。大きい物が縮むと揺れて見える） */
+:where(
+  [class*="ui_button__"],
+  [class*="ui_uploadButton__"],
+  [class*="ui_segItem__"],
+  [class*="ui_logFilterChip__"],
+  [class*="ui_logFixButton__"],
+  [class*="ui_retry__"],
+  [class*="ui_previewIconButton__"],
+  [class*="ui_playButton__"],
+  [class*="ui_composerSend__"],
+  [class*="ui_composerIconButton__"],
+  .dv-tab
+):where(:not(:disabled)):active {
+  transform: scale(0.97);
+}
+
+/* タブの面が滑っている間（SegmentGlide.tsx）は、選んだタブの面を消しておく */
+.dv-tab[data-gliding] {
+  background-color: transparent !important;
+}
+
+/* ---------------------------------------------------------------------------
+   動きを減らす設定: 位置・大きさの動きは消し、色と薄さの変化だけを短く残す
+--------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-glide: 0ms;
+    --motion-pop: 80ms;
+    --motion-modal: 80ms;
+  }
+  :where(button, [role="button"]):active {
+    transform: none !important;
   }
 }

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { Murecho, Source_Code_Pro } from "next/font/google";
 import { ThemeWatcher } from "./components/ThemeWatcher";
+import { SegmentGlide } from "./components/SegmentGlide";
 import { Toaster } from "./components/Toaster";
 import { StaleBuildBanner } from "./components/StaleBuildBanner";
 import { LocaleProvider } from "./context/LocaleContext";
@@ -105,6 +106,7 @@ export default async function RootLayout({
         */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <ThemeWatcher />
+        <SegmentGlide />
         <Toaster />
         <LocaleProvider initialLocale={locale} initialChoice={choice}>
           <StaleBuildBanner />
