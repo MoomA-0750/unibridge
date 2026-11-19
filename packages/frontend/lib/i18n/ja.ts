@@ -488,6 +488,7 @@ export const ja = {
   "assistant.model_default": "既定のモデル",
   "assistant.model_menu": "モデルと Effort",
   "assistant.model_note": "次の発言から使います（返答中なら区切りで切り替えます）",
+  "assistant.effort_default_is": "既定（{level}）",
   "assistant.effort_default": "既定",
   "assistant.effort_low": "Low",
   "assistant.effort_medium": "Medium",

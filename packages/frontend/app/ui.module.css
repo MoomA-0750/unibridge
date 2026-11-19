@@ -2710,6 +2710,9 @@ input.field[type="search"] {
   gap: 8px;
   height: 100%;
   min-height: 0;
+  /* ★内側の余白が無く、切り替えとチェックボックスがパネルの端に付いて、枠の左が切れて見えた（2026-11-19 の点検） */
+  padding: 8px;
+  box-sizing: border-box;
 }
 
 .logToolbar {

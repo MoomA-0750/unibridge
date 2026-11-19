@@ -36,15 +36,32 @@ function writeChoice(c: AssistantChoice) {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * Effort を選んでいないとき、Claude Code が使う Effort。モデルで決まる（Claude Code の文書の model-config の
+ * 「Default」: Fable 5.2・Opus 5.5・Sonnet 5.5・Haiku 5.5 は medium、Opus 4.7 は xhigh、ほかは high）。
+ * ★「Default」とだけ出していて、今どれなのか分からなかった（2026-11-19、本人の指摘）。
+ * modelId は返答している Claude のモデルの id（無ければ選んだ別名。別名は今どれも 5 系を指す）
+ */
+function defaultEffort(modelId: string | undefined, alias: string | undefined): (typeof ASSISTANT_EFFORTS)[number] {
+  const id = (modelId ?? "").toLowerCase();
+  if (/opus-4-7/.test(id)) return "xhigh";
+  if (/(opus|sonnet|haiku)-5|fable-5/.test(id)) return "medium";
+  if (!id) return "medium"; // 別名（opus・fable・sonnet・haiku）か Claude Code の既定（opus）は 5 系
+  return alias ? "medium" : "high";
+}
+
 export function ModelEffortMenu({
   choice,
   onChange,
   runningModel,
+  runningModelId,
 }: {
   choice: AssistantChoice;
   onChange: (c: AssistantChoice) => void;
   /** 今返答している Claude のモデル名（「Opus 5.5」など。既定を選んでいるときに見せる） */
   runningModel: string | null;
+  /** 今返答している Claude のモデルの id（Effort の既定を決めるため） */
+  runningModelId?: string;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -70,7 +87,10 @@ export function ModelEffortMenu({
     onChange(c);
   };
   const modelLabel = choice.model ? cap(choice.model) : (runningModel ?? t("assistant.model_default"));
-  const effortLabel = choice.effort ? t(`assistant.effort_${choice.effort}`) : t("assistant.effort_default");
+  // 選んだモデルが今のモデルと違えば、選んだ別名で既定を決める
+  const usedId = choice.model && !(runningModelId ?? "").toLowerCase().includes(choice.model) ? undefined : runningModelId;
+  const defaultLabel = t("assistant.effort_default_is", { level: t(`assistant.effort_${defaultEffort(usedId, choice.model)}`) });
+  const effortLabel = choice.effort ? t(`assistant.effort_${choice.effort}`) : defaultLabel;
 
   return (
     <span className={styles.modelMenuRoot} ref={rootRef}>
@@ -119,7 +139,7 @@ export function ModelEffortMenu({
                 className={styles.modelMenuChip}
                 onClick={() => set({ ...choice, effort: e })}
               >
-                {e ? t(`assistant.effort_${e}`) : t("assistant.effort_default")}
+                {e ? t(`assistant.effort_${e}`) : defaultLabel}
               </button>
             ))}
           </div>

@@ -478,6 +478,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.model_default": "Default model",
   "assistant.model_menu": "Model and effort",
   "assistant.model_note": "Used from your next message (switches at the next break while replying)",
+  "assistant.effort_default_is": "Default ({level})",
   "assistant.effort_default": "Default",
   "assistant.effort_low": "Low",
   "assistant.effort_medium": "Medium",

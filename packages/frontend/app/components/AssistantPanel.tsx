@@ -1045,7 +1045,7 @@ export function AssistantPanel() {
           </div>
         </div>
         <div className={styles.composerMeta}>
-          <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={shortModelName(session?.model)} />
+          <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={shortModelName(session?.model)} runningModelId={session?.model} />
           {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
           <select
             className={styles.composerMode}
