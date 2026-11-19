@@ -3665,10 +3665,12 @@ input.field[type="search"] {
 
 /* ★真ん中に浮かせると、返答の下のボタン（この返答の変更を戻す）と重なって窮屈だった（2026-11-18 の点検）。
    右下に置き、狭いときは矢印だけの丸にする */
+/* ★右下に置くと、カードの数値の欄・「外す」に重なって押せなかった（2026-11-20 の点検）。claude.ai と同じく下の中央へ */
 .assistantJump {
   position: absolute;
   bottom: 8px;
-  right: 12px;
+  left: 50%;
+  translate: -50% 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
