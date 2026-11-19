@@ -77,6 +77,9 @@ export function UnityStatus({ currentName }: { currentName?: string } = {}) {
   }, [open]);
   const background = !unreachable ? (status?.background ?? 0) : 0;
   const strip = useBackgroundStrip(background > 0);
+  // 消えるときも、縮み終わるまで直前の数を出しておく
+  const [lastCount, setLastCount] = useState(0);
+  if (background > 0 && background !== lastCount) setLastCount(background);
 
   return (
     <div className={styles.unityStatusRoot} ref={rootRef}>
@@ -107,15 +110,6 @@ export function UnityStatus({ currentName }: { currentName?: string } = {}) {
           )}
         </span>
       )}
-      {/* ★点と数を別々に並べていた（2026-11-19、本人の指摘）。ふだんは小さい点、人が頼んだ裏の仕事（取り込み・
-          ダウンロード・展開など）があれば、その点が大きくなって中に数を出す（色は点と同じ） */}
-      {background > 0 ? (
-        <span className={`${styles.unityDot} ${styles.unityDotCount} ${dot}`} title={t("tasks.badge_title", { count: background })}>
-          {background}
-        </span>
-      ) : (
-        <span className={`${styles.unityDot} ${dot}`} aria-hidden="true" />
-      )}
       {/* ★細かい表示（先頭の1件と進み具合）を出せる幅では、一言の状態はそれに置き換える
           （「Unity: 取り込み中」と「パッケージの取り込み 497 件…」が並んで同じことを言っていた） */}
       <span className={strip ? styles.unityStatusLabelReplaced : undefined}>
@@ -128,6 +122,19 @@ export function UnityStatus({ currentName }: { currentName?: string } = {}) {
       {status?.state === "running" && status.projectName && status.projectName !== currentName && (
         <span className={styles.unityStatusProject}>{status.projectName}</span>
       )}
+      {/* ★点と数を別々に並べていた（2026-11-19、本人の指摘）。ふだんは小さい点、人が頼んだ裏の仕事（取り込み・
+          ダウンロード・展開など）があれば、その点が大きくなって中に数を出す（色は点と同じ）。
+          ★点が字の左に出るときと右に出るときがあった（細かい表示の帯は点の前、一言の状態は点の後ろ。2026-11-20、
+          本人の指摘）。いつも字の右に置く。
+          数が付く・消えるときは、同じ点が広がる・縮み、数がふわっと出る・消える（作り直さないので途中で反転できる） */}
+      <span
+        className={`${styles.unityDot} ${dot} ${background > 0 ? styles.unityDotCounting : ""}`}
+        style={{ "--dot-w": `${badgeWidth(background > 0 ? background : lastCount)}px` } as React.CSSProperties}
+        title={background > 0 ? t("tasks.badge_title", { count: background }) : undefined}
+        aria-hidden={background > 0 ? undefined : true}
+      >
+        <span className={styles.unityDotNum}>{background > 0 ? background : lastCount || ""}</span>
+      </span>
       {/* ★**GUIであることを隠さない**（F28-8）。
           batchでは、Unityはこちらが頼んだことしかしない。GUIでは、入っている
           エディタ拡張が自分で動いてプロジェクトを書き換える。実測では、
@@ -146,6 +153,12 @@ export function UnityStatus({ currentName }: { currentName?: string } = {}) {
     )}
     </div>
   );
+}
+
+/** 数の入った点の幅（桁で決める。幅を数で決めておくと、広がる・縮むを CSS の transition で動かせる） */
+function badgeWidth(count: number): number {
+  const digits = String(Math.max(0, count)).length;
+  return digits <= 1 ? 18 : 10 + digits * 7;
 }
 
 /** バーに出す、裏の仕事の先頭の1件（種類・名前・進み具合） */

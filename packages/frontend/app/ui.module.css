@@ -523,16 +523,29 @@ input.field[type="search"] {
   flex: none;
 }
 
-/* 裏の仕事があるときの点（大きくして中に数）。色は点の色のまま、字は点の上で読める色 */
-.unityDotCount {
-  width: auto;
-  min-width: 18px;
+/* 裏の仕事があるときの点（大きくして中に数）。色は点の色のまま、字は点の上で読める色。
+   ★数が付く・消えるときに動きを付けた（2026-11-20、本人の頼み）: 同じ点が 8px から数の幅へ広がり、数は少し小さい所から
+   出る。消えるときは逆向きで少し速く。点は小さく位置の変化も数 px なので、幅を transition で動かす */
+.unityDot {
+  position: relative;
+  display: inline-block;
+  transition:
+    width 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    height 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-radius 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.unityDotCounting {
+  width: var(--dot-w, 18px);
   height: 18px;
-  padding: 0 5px;
   border-radius: 9px;
-  display: inline-grid;
+}
+
+.unityDotNum {
+  position: absolute;
+  inset: 0;
+  display: grid;
   place-items: center;
-  box-sizing: border-box;
   /* ★字を白で決めていて、暗いテーマで点が明るい色（水色・黄色）になると数が読みにくかった（2026-11-19、本人の指摘）。
      点の色の明るさから、白か黒を選ぶ（相対色。使えないブラウザは白のまま） */
   color: #fff;
@@ -541,6 +554,33 @@ input.field[type="search"] {
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 100ms ease-in,
+    scale 100ms ease-in;
+}
+
+.unityDotCounting > .unityDotNum {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 140ms cubic-bezier(0.23, 1, 0.32, 1) 40ms,
+    scale 160ms cubic-bezier(0.23, 1, 0.32, 1) 40ms;
+}
+
+/* 消えるときは縮むのを少し速く（出るより消える方を速く） */
+.unityDot:not(.unityDotCounting) {
+  transition-duration: 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unityDot,
+  .unityDotNum,
+  .unityDotCounting > .unityDotNum {
+    transition: opacity 80ms linear;
+    scale: none;
+  }
 }
 
 .unityDotStopped {
