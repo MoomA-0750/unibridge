@@ -14,6 +14,8 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
   - Scene を開いたとき・大きさを変えたとき: 開き直し 543〜611ms → 29〜71ms（温めたエンコーダの取り置き）、境目を引いたとき 284〜336ms 止まった → 新しい形の絵が 30〜70ms（引き伸ばして見せ、落ち着いたら替える）
   - Scene の止まったときの細かい1枚の上限: 設定（自動・4K・1440p・1080p）と回線で決める。4K を既定で確定
   - ブラウザへのプッシュ通知（Web Push）: 設定の「通知」。https の名前で開いたときだけ。iPhone はホーム画面から
+- 昼に足したもの: 等幅の字体を Source Code Pro に統一・Console を同じ形の行にして「すべて・unibridge・Unity」とピル（選ぶと色が付き左端へ、横に送る）・「操作から」・「AI で直す」・UI の動き（SegmentGlide・押すと沈む・メニューとダイアログが広がる、値は globals.css の --motion-*）・部品の高さをそろえた（dev/checks/control-sizes.js で 0 件）・iPhone のホーム画面から開いたとき、メニューバーを上に貼り付いた不透明な帯にした（ぼかしが消えるかは本人の実機待ち）・起動時は編集画面へ
+- salt-avatar: PC 版 8・Quest 版 9・iOS 版 10 で上がった（PhysBone 付き）
 - salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。PC の上書きは本人が同意を押して版 8 で上がった（08:24）。Quest・iOS は上げていない
 
 ## 残っていること
@@ -44,7 +46,7 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 
 ## 注意
 
-- ★tofu の backend は 432fb4b のまま（＋ `packages/backend/assistant/unibridge-mcp.mjs` だけ新しいものを手で置いた）。画面（packages/frontend）は最新。salt-avatar の会話が返答中で backend を起こし直せなかったため。会話の返答とアップロードの依頼が終わったら、tofu で `git checkout -- packages` してから `dep.ps1` で全部を入れる（Claude の決まりの書き足し d5d2f58 が入る）
+- tofu は最新（backend も画面も）。作り直しの最中に `schtasks /run` を頼むと2回目は走らないので、`/ub-build` の版で確かめる
 
 - tofu へ反映する前は `/api/tasks`（各プロジェクト）と `/api/assistant/sessions` の running を、反映の命令とは別の呼び出しで確かめてから。backend を変えたら `dep.ps1`（backend を起動し直す。Unity も起動し直す）、frontend・Unity のスクリプトだけなら `dep-front.ps1`
 - 調べる間に本人のシーンを保存しない。データを消すのは本人に直接確かめてから
