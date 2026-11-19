@@ -1046,7 +1046,8 @@ export function AssistantPanel() {
         </div>
         <div className={styles.composerMeta}>
           <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={shortModelName(session?.model)} runningModelId={session?.model} />
-          {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
+          {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto。▾ はこちらで描く（選択欄の既定の見た目は外す） */}
+          <span className={styles.composerModeWrap}>
           <select
             className={styles.composerMode}
             value={mode}
@@ -1059,6 +1060,8 @@ export function AssistantPanel() {
               </option>
             ))}
           </select>
+            <Icon name="chevronDown" size={12} />
+          </span>
           {/* ★`(整理中 || 大きさ) && …` と書いていて、大きさが 0 の会話では式が数の 0 になり、輪の代わりに「0」の字だけが
               出て押せなかった（2026-11-19、本人の指摘）。会話があれば、0 でも輪を出す */}
           {session && (
