@@ -602,8 +602,11 @@ function AddShapeKey({
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  /** 並べるシェイプキーと今の値（scene はシーンの値。clip は .anim の値、無ければ undefined で base にシーンの値） */
-  const [all, setAll] = useState<(ValueBinding & { value?: number; base: number })[] | null>(null);
+  /**
+   * 並べるシェイプキーと、今のプレビューの顔を作っている値の元。プレビューは、ふだんの顔（シーンの値 base）の上に
+   * 表情の .anim の値（clip。無ければ undefined）を重ねて撮る。controlledBy は Modular Avatar が上書きする物の名前
+   */
+  const [all, setAll] = useState<(ValueBinding & { clip?: number; base: number; controlledBy?: string })[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const meshes = useMemo(() => {
@@ -617,9 +620,15 @@ function AddShapeKey({
       .then(async (res) => {
         if (!alive) return;
         // blendShape.* を広げると、各行に道筋と名前が付いて返る
-        const items = (res.items as (BindingValueState & { path?: string; property?: string })[])
+        const items = (res.items as (BindingValueState & { path?: string; property?: string; controlledBy?: string })[])
           .filter((x) => typeof x.property === "string" && x.property.startsWith("blendShape.") && x.property !== "blendShape.*")
-          .map((x) => ({ path: x.path ?? "", type: "SkinnedMeshRenderer", property: x.property!, base: x.value }));
+          .map((x) => ({
+            path: x.path ?? "",
+            type: "SkinnedMeshRenderer",
+            property: x.property!,
+            base: x.value,
+            ...(x.controlledBy ? { controlledBy: x.controlledBy } : {}),
+          }));
         // ★今の値も並べる（2026-11-19、本人の頼み）。表情のカードは .anim の値（無い行はふだんの顔の値を添える）
         if (target === "clip" && clip && items.length) {
           const inClip = await readBindingValues({
@@ -628,10 +637,10 @@ function AddShapeKey({
             bindings: items.map(({ path, type, property }) => ({ path, type, property })),
           }).catch(() => null);
           if (!alive) return;
-          setAll(items.map((x, i) => ({ ...x, value: inClip?.items[i]?.exists ? inClip.items[i].value : undefined })));
+          setAll(items.map((x, i) => ({ ...x, clip: inClip?.items[i]?.exists ? inClip.items[i].value : undefined })));
           return;
         }
-        setAll(items.map((x) => ({ ...x, value: x.base })));
+        setAll(items);
       })
       .catch(() => alive && setFailed(true));
     return () => {
@@ -645,6 +654,10 @@ function AddShapeKey({
     // 区切りのためのシェイプキー（「------VRCHAT------」など）は動かしても意味が無いので出さない
     .filter((b) => !/^blendShape\.[\s\-=_~＝ー─━*]{3,}/.test(b.property))
     .filter((b) => !needle || b.property.toLowerCase().includes(needle))
+    // プレビューの顔に効いている（0 でない）ものを上に（並びは元のまま）
+    .map((b, i) => ({ b, i, on: (target === "clip" && b.clip !== undefined ? b.clip : b.base) !== 0 }))
+    .sort((x, y) => Number(y.on) - Number(x.on) || x.i - y.i)
+    .map(({ b }) => b)
     .slice(0, 80);
   if (!open) {
     return (
@@ -684,18 +697,45 @@ function AddShapeKey({
                   {b.property.replace(/^blendShape\./, "")}
                   {meshes.length > 1 && <span className={styles.muted}> {b.path}</span>}
                 </span>
-                {b.value !== undefined ? (
-                  <span className={b.value !== 0 ? styles.valuesAddValueOn : styles.valuesAddValue}>{Math.round(b.value * 100) / 100}</span>
-                ) : (
-                  <span className={styles.valuesAddValue} title={t("values.add_shape_base_hint")}>
-                    {t("values.add_shape_base", { value: Math.round(b.base * 100) / 100 })}
-                  </span>
-                )}
+                <ShapeSources item={b} clipCard={target === "clip"} />
               </button>
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * 1行の値の元: プレビューに出る値（太字）と、それを作っている値（.anim の値・ふだんの顔の値）、Modular Avatar の上書き。
+ * ★.anim の値だけでは、プレビューの顔がどの値でできているか分からなかった（2026-11-19、本人の頼み）
+ */
+function ShapeSources({ item, clipCard }: { item: { clip?: number; base: number; controlledBy?: string }; clipCard: boolean }) {
+  const t = useT();
+  const shown = clipCard && item.clip !== undefined ? item.clip : item.base;
+  return (
+    <span className={styles.valuesAddSources}>
+      {item.controlledBy && (
+        <span className={styles.valuesAddSource} title={t("values.src_ma_hint", { by: item.controlledBy })}>
+          {t("values.src_ma", { by: item.controlledBy })}
+        </span>
+      )}
+      {clipCard && (
+        <>
+          <span className={item.clip !== undefined ? styles.valuesAddSourceUsed : styles.valuesAddSource} title={t("values.src_clip_hint")}>
+            {t("values.src_clip", { value: item.clip !== undefined ? round2(item.clip) : "—" })}
+          </span>
+          <span className={item.clip === undefined ? styles.valuesAddSourceUsed : styles.valuesAddSource} title={t("values.src_base_hint")}>
+            {t("values.src_base", { value: round2(item.base) })}
+          </span>
+        </>
+      )}
+      <span className={shown !== 0 ? styles.valuesAddValueOn : styles.valuesAddValue} title={t("values.src_shown_hint")}>
+        {round2(shown)}
+      </span>
+    </span>
   );
 }

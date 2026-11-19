@@ -4344,6 +4344,33 @@ input.field[type="search"] {
   white-space: nowrap;
 }
 
+/* 値の元（.anim・ふだん・MA）と、プレビューに出る値 */
+.valuesAddSources {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.valuesAddSource,
+.valuesAddSourceUsed {
+  font-size: var(--ui-font-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+/* プレビューに使われている元 */
+.valuesAddSourceUsed {
+  opacity: 1;
+}
+
+.valuesAddValue,
+.valuesAddValueOn {
+  min-width: 3ch;
+  text-align: right;
+}
+
 /* 今の値（0 は薄く、0 でない値は目立たせる） */
 .valuesAddValue,
 .valuesAddValueOn {
