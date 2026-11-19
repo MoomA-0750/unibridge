@@ -64,17 +64,44 @@ async function keepImage(base64, mimeType = "image/jpeg", shot = null) {
  * ★Quest・iOS に上げようとすると、毎回いちど「モバイルで使えないシェーダー」で止まっていた（2026-11-14）。
  *   本人に同意をもらう前に、同じビルドで確かめる
  */
-async function checkMobileBuild(scenePath, targetId) {
-  const { id } = await api("POST", "/api/upload/bench", { scenePath, targetId, buildTargets: ["Android"] });
+/**
+ * 上げずにビルドして、VRChat の検査と大きさの上限（10 MB・展開後 40 MB）を通るか確かめる。
+ * ★Android しか作っていなかったので、iOS が上限を越えることは上げる段で初めて分かった（2026-11-19、salt-avatar で
+ *   Android 8.7 MB・iOS 15.6 MB）。頼まれたプラットフォームを1つずつ作って測る。作った中身は上書きのアップロードで
+ *   使い回される（同じ中身なら作り直さない）
+ */
+async function checkMobileBuild(scenePath, targetId, targets = ["Android", "iOS"]) {
+  const { id } = await api("POST", "/api/upload/bench", { scenePath, targetId, buildTargets: targets });
   try {
-    await waitJob(id, { deadlineMs: 30 * 60_000, maxWaitMs: 3000, what: "the check build" });
+    await waitJob(id, { deadlineMs: 45 * 60_000, maxWaitMs: 3000, what: "the check build" });
   } catch (e) {
     return { ok: false, error: e?.message ?? String(e), issues: [] };
   }
-  const r = await api("GET", "/api/upload/result/execute?buildTarget=Android").catch(() => null);
-  if (!r) return { ok: false, error: "Unity did not write the check result (see unity_log upload/execute-Android.log)", issues: [] };
-  const issues = (r.validationIssues ?? []).map((i) => i.text).concat(r.logIssues ?? []).slice(0, 40);
-  return { ok: r.ok === true, errorCode: r.errorCode || undefined, error: r.ok ? undefined : r.error, issues, buildMs: r.buildMs };
+  const platforms = [];
+  for (const t of targets) {
+    const r = await api("GET", `/api/upload/result/execute?buildTarget=${t}`).catch(() => null);
+    if (!r) {
+      platforms.push({ buildTarget: t, ok: false, error: `Unity did not write the check result (see unity_log upload/execute-${t}.log)`, issues: [] });
+      continue;
+    }
+    const issues = (r.validationIssues ?? []).map((i) => i.text).concat(r.logIssues ?? []).slice(0, 40);
+    platforms.push({
+      buildTarget: t,
+      ok: r.ok === true,
+      errorCode: r.errorCode || undefined,
+      error: r.ok ? undefined : r.error,
+      downloadMB: r.bundleBytes ? Math.round((r.bundleBytes / 1048576) * 10) / 10 : undefined,
+      issues,
+      buildMs: r.buildMs,
+    });
+  }
+  const failed = platforms.filter((p) => !p.ok);
+  return {
+    ok: failed.length === 0,
+    ...(failed.length ? { errorCode: failed[0].errorCode, error: failed.map((p) => `${p.buildTarget}: ${p.error}`).join(" / ") } : {}),
+    platforms,
+    issues: platforms.flatMap((p) => p.issues.map((i) => `${p.buildTarget}: ${i}`)).slice(0, 40),
+  };
 }
 
 /**
@@ -1320,7 +1347,7 @@ const tools = [
       if (keepThumbnail) info.keepThumbnail = true;
       // Quest・iOS は、本人に同意をもらう前に、上げずにビルドして SDK の検査を通るか確かめる
       if (!skipMobileCheck && (buildTargets.includes("Android") || buildTargets.includes("iOS"))) {
-        const check = await checkMobileBuild(sp, targetId);
+        const check = await checkMobileBuild(sp, targetId, buildTargets.filter((t) => t === "Android" || t === "iOS"));
         if (!check.ok) {
           return {
             status: "mobile_check_failed",
@@ -1356,20 +1383,27 @@ const tools = [
   {
     name: "check_mobile",
     description:
-      "Check whether the avatar can be uploaded to Quest/iOS, without uploading: builds it for Android in the upload copy of the project " +
-      "(the same build as the real upload, including VRCQuestTools / NDMF conversion) and returns VRChat SDK's errors " +
-      "(for example shaders that are not VRChat/Mobile). Nothing is written to VRChat and the scene is not changed. Takes one to a few minutes. " +
-      "upload_avatar runs this automatically for quest/ios.",
+      "Check whether the avatar can be uploaded to Quest/iOS, without uploading: builds it for each platform (Quest = Android, iOS) in the upload copy " +
+      "of the project (the same build as the real upload, including VRCQuestTools / NDMF conversion) and returns, per platform, VRChat SDK's errors " +
+      "(for example shaders that are not VRChat/Mobile) and whether it fits VRChat's size limits (download 10 MB, uncompressed 40 MB; downloadMB). " +
+      "Android and iOS builds differ in size, so check the platforms you will upload. Nothing is written to VRChat and the scene is not changed. " +
+      "Takes a few minutes per platform. upload_avatar runs this automatically for quest/ios.",
     inputSchema: {
       type: "object",
       properties: {
         ...scenePathProp,
         path: { type: "string", description: "Path of the avatar root. Omit if the scene has only one avatar." },
+        platforms: {
+          type: "array",
+          items: { type: "string", enum: ["quest", "ios"] },
+          description: 'Which platforms to build. Default ["quest", "ios"].',
+        },
       },
     },
-    run: async ({ scenePath, path }) => {
+    run: async ({ scenePath, path, platforms }) => {
       const { sp, id: targetId } = await sceneTarget(scenePath, path);
-      return checkMobileBuild(sp, targetId);
+      const targets = [...new Set((platforms?.length ? platforms : ["quest", "ios"]).map((p) => (p === "ios" ? "iOS" : "Android")))];
+      return checkMobileBuild(sp, targetId, targets);
     },
   },
   {

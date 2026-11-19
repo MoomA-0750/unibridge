@@ -1785,3 +1785,4 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人の頼みを unibridge の salt-avatar の会話に伝えた。会話は Remove Avatar Dynamics をオフに直し（また戻っていた）、check_mobile で 8.7MB／32.1MB と測ってから Android・iOS の上書きを頼んだ。
 - 結果: Android（Quest）は版 9 で上がった（PhysBone 55 個のまま）。iOS は 15.6MB／展開後 46.1MB で上限を越え、送る前に止まった（何も上がっていない）。
 - 気づいたこと: check_mobile は Android しか作らないので、iOS の大きさは上げる段で初めて分かる。会話は Android の値を「Quest・iOS」の値として本人に伝えていた。check_mobile が iOS も作って測るかは本人に聞く（確認一覧）。iOS を収める案は会話に頼んだ。
+- 直したこと（同じ日）: check_mobile と upload_avatar の自動の確かめを、上げる先のプラットフォームごとに作って測る形にした（既定は Quest・iOS の両方、プラットフォームごとに downloadMB を返す）。Claude の決まりにも「片方の値で両方を言わない」と書いた。作る時間は1つにつき数分増えるが、作った中身は上書きのアップロードで使い回すので、上げる段では作り直さない。
