@@ -74,7 +74,8 @@ export function LogPanel() {
   const [picked, setPicked] = useState<Set<LogSource>>(() => new Set());
   const hidden = useMemo(() => {
     const h = new Set<Source>();
-    if (view === "unibridge") h.add("editor");
+    // ピルを選んだら、選んだ出どころだけ（Unity の Console も出さない）
+    if (view === "unibridge" || picked.size > 0) h.add("editor");
     for (const s of UNIBRIDGE_SOURCES) if (view === "unity" || (picked.size > 0 && !picked.has(s))) h.add(s);
     return h;
   }, [view, picked]);
