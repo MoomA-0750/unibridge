@@ -116,7 +116,13 @@ public static partial class UnibridgeTools
                         //   元のメッシュではなく仮の物（影の骨で縮めた姿）。元のメッシュを焼いて置くと、元の大きさの頭の
                         //   位置に顔だけが浮いて写り、元を止めたので NDMF も実際の顔を描かず、カードの写真が本物と違う
                         //   表情・髪の無い顔になった（2026-11-19、本人の指摘。salt-avatar の Salt_Chibi）。仮の物を焼く
-                        sceneRenderers ??= CollectSceneRenderers();
+                        if (sceneRenderers == null)
+                        {
+                            sceneRenderers = CollectSceneRenderers();
+                            // 仮の物が見つかったか（見つからないと、元のメッシュを焼く）
+                            int proxies = Resources.FindObjectsOfTypeAll<SkinnedMeshRenderer>().Count(r => r.name.StartsWith("Proxy renderer for ", StringComparison.Ordinal));
+                            Debug.Log($"[UnibridgeClips] proxies inScene={sceneRenderers.Count(IsPreviewProxy)} all={proxies} touched={string.Join(",", touched.Select(t => t.name + ":" + (PreviewProxyFor(t, sceneRenderers) != null) + " bounds=" + t.bounds.center.ToString("F3") + " root=" + (t.rootBone != null ? t.rootBone.position.ToString("F3") + "/" + t.rootBone.lossyScale.ToString("F3") : "-") + " self=" + t.transform.position.ToString("F3") + "/" + t.transform.lossyScale.ToString("F3")))} head={avatar.GetComponent<Animator>()?.GetBoneTransform(HumanBodyBones.Head)?.position.ToString("F3")}");
+                        }
                         foreach (var smr in touched) BakeForPreview(smr, restore, PreviewProxyFor(smr, sceneRenderers));
                         Texture2D tex = RenderPreviewTexture(pose, width, height);
                         if (sheet) cells.Add((label, tex.GetPixels32()));
