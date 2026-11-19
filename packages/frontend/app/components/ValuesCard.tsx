@@ -615,6 +615,8 @@ function AddShapeKey({ values, onAdd }: { values: ValueBinding[]; onAdd: (b: Val
   const needle = q.trim().toLowerCase();
   const shown = (all ?? [])
     .filter((b) => !have.has(`${b.path}/${b.property}`))
+    // 区切りのためのシェイプキー（「------VRCHAT------」など）は動かしても意味が無いので出さない
+    .filter((b) => !/^blendShape\.[\s\-=_~＝ー─━*]{3,}/.test(b.property))
     .filter((b) => !needle || b.property.toLowerCase().includes(needle))
     .slice(0, 80);
   if (!open) {
