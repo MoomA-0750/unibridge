@@ -26,13 +26,12 @@ import { notifyUnityContentChanged, onAssistantDraftRequested, takeAssistantDraf
 import { awaitJobDone } from "@/lib/jobs";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
-import type { MessageKey } from "@/lib/i18n";
 import { toolKey, toolDetail } from "@/lib/assistant-tools";
 import { useUploadOptional } from "../context/UploadContext";
 import { UploadConsentCard } from "./UploadDialogHost";
 import { ZoomableImage } from "./ZoomableImage";
 import { ContextRing } from "./ContextRing";
-import { ModelEffortMenu, readChoice } from "./ModelEffortMenu";
+import { ModeMenu, ModelEffortMenu, readChoice } from "./ModelEffortMenu";
 import type { AssistantChoice } from "@/lib/api";
 import { ErrorNotice } from "./ErrorNotice";
 import { AssistantMarkdown } from "./AssistantMarkdown";
@@ -1047,22 +1046,8 @@ export function AssistantPanel() {
         </div>
         <div className={styles.composerMeta}>
           <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={session?.model} />
-          {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto。▾ はこちらで描く（選択欄の既定の見た目は外す） */}
-          <span className={styles.composerModeWrap}>
-          <select
-            className={styles.composerMode}
-            value={mode}
-            aria-label={t("assistant.mode.label")}
-            onChange={(e) => setMode(e.target.value as AssistantMode)}
-          >
-            {ASSISTANT_MODES.map((m) => (
-              <option key={m} value={m}>
-                {t(`assistant.mode.${m}` as MessageKey)}
-              </option>
-            ))}
-          </select>
-            <Icon name="chevronDown" size={12} />
-          </span>
+          {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
+          <ModeMenu mode={mode} onChange={setMode} />
           {/* ★`(整理中 || 大きさ) && …` と書いていて、大きさが 0 の会話では式が数の 0 になり、輪の代わりに「0」の字だけが
               出て押せなかった（2026-11-19、本人の指摘）。会話があれば、0 でも輪を出す */}
           {/* 新しい会話でも最初から空の輪を出す（2026-11-19、本人の頼み） */}

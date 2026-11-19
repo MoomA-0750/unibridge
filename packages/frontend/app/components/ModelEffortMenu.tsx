@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ASSISTANT_EFFORTS, ASSISTANT_MODELS, fetchAssistantDefaults, type AssistantChoice } from "@/lib/api";
+import { ASSISTANT_EFFORTS, ASSISTANT_MODELS, ASSISTANT_MODES, fetchAssistantDefaults, type AssistantChoice, type AssistantMode } from "@/lib/api";
+import type { MessageKey } from "@/lib/i18n";
 import { useT } from "../context/LocaleContext";
 import { Icon } from "./Icon";
 import styles from "../ui.module.css";
@@ -181,6 +182,66 @@ export function ModelEffortMenu({
             ))}
           </div>
           <div className={styles.usageNote}>{t("assistant.model_note")}</div>
+        </div>
+      )}
+    </span>
+  );
+}
+
+/**
+ * 入力欄の下の許可のモード。★ここだけ選択欄（システムのメニュー）を使っていて、隣のモデルのメニューと見た目が
+ * 違った（2026-11-19、本人の指摘）。同じ形のメニューにする
+ */
+export function ModeMenu({ mode, onChange }: { mode: AssistantMode; onChange: (m: AssistantMode) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <span className={styles.modelMenuRoot} ref={rootRef}>
+      <button
+        type="button"
+        className={styles.modelMenuButton}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={`${t("assistant.mode.label")}: ${t(`assistant.mode.${mode}` as MessageKey)}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{t(`assistant.mode.${mode}` as MessageKey)}</span>
+        <Icon name="chevronDown" size={12} />
+      </button>
+      {open && (
+        <div className={`${styles.modelMenu} ${styles.modeMenu}`} role="menu" aria-label={t("assistant.mode.label")}>
+          {ASSISTANT_MODES.map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="menuitemradio"
+              aria-checked={mode === m}
+              className={styles.modelMenuItem}
+              onClick={() => {
+                onChange(m);
+                setOpen(false);
+              }}
+            >
+              <span>{t(`assistant.mode.${m}` as MessageKey)}</span>
+              {mode === m && <Icon name="check" />}
+            </button>
+          ))}
         </div>
       )}
     </span>
