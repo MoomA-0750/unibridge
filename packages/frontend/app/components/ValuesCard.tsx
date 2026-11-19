@@ -734,7 +734,7 @@ function ShapeSources({ item, clipCard }: { item: { clip?: number; base: number;
         </>
       )}
       <span className={shown !== 0 ? styles.valuesAddValueOn : styles.valuesAddValue} title={t("values.src_shown_hint")}>
-        {round2(shown)}
+        {clipCard ? `→ ${round2(shown)}` : round2(shown)}
       </span>
     </span>
   );
