@@ -96,6 +96,15 @@ function glide(el: HTMLElement, src: From) {
   anim.oncancel = done;
 }
 
+/**
+ * 外れた側を少しの間覚えておく。★dockview は「前のタブから外す」と「新しいタブに付ける」を別々の書き換えで行い、
+ * 同じまとまりの中で組にできなかった（タブが滑らなかった）
+ */
+const recentOff = new WeakMap<Element, { from: From; at: number }>();
+const RECENT_MS = 300;
+/** 付いた側も少しの間覚えておく（外す方が後に来たとき） */
+const recentOn = new WeakMap<Element, { el: HTMLElement; at: number }>();
+
 export function SegmentGlide() {
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -111,7 +120,16 @@ export function SegmentGlide() {
         const was = kindOf(m.oldValue ?? "");
         if (was && !now && el.parentElement) {
           const cs = getComputedStyle(el);
-          off.set(el.parentElement, { rect: el.getBoundingClientRect(), bg: cs.backgroundColor, radius: cs.borderRadius, shadow: cs.boxShadow, el });
+          const from: From = { rect: el.getBoundingClientRect(), bg: cs.backgroundColor, radius: cs.borderRadius, shadow: cs.boxShadow, el };
+          off.set(el.parentElement, from);
+          recentOff.set(el.parentElement, { from, at: performance.now() });
+          // 付く方が先に来ていたら、ここで組にする（その時の色は外れた側から読めている）
+          const r = recentOn.get(el.parentElement);
+          if (r && performance.now() - r.at < RECENT_MS && r.el !== el && kindOf(r.el.className)) {
+            recentOn.delete(el.parentElement);
+            recentOff.delete(el.parentElement);
+            glide(r.el, from);
+          }
         }
         else if (now && !was) on.push(el);
       }
@@ -119,6 +137,11 @@ export function SegmentGlide() {
         const parent = el.parentElement;
         if (!parent) continue;
         let from = off.get(parent) ?? null;
+        if (!from) {
+          const r = recentOff.get(parent);
+          if (r && performance.now() - r.at < RECENT_MS && r.from.el !== el) from = r.from;
+        }
+        recentOff.delete(parent);
         // 外れた側が見つからない（先に外れていた）ときは、滑っている面から
         const running = ghosts.get(parent);
         if (!from && running) {
@@ -126,6 +149,7 @@ export function SegmentGlide() {
           from = { rect: running.ghost.getBoundingClientRect(), bg: g.backgroundColor, radius: g.borderRadius, shadow: g.boxShadow, el: null };
         }
         if (from) glide(el, from);
+        else recentOn.set(parent, { el, at: performance.now() });
       }
     });
     mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
