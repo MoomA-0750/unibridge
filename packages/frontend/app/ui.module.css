@@ -2684,6 +2684,15 @@
   min-width: 0;
 }
 
+/* 「操作から」の選択。長い操作名で行を埋めない（検索欄と同じ行に並べる） */
+.logSince {
+  composes: field;
+  flex: 0 1 12em;
+  min-width: 0;
+  max-width: 45%;
+  text-overflow: ellipsis;
+}
+
 .logFilters {
   display: flex;
   flex-wrap: wrap;

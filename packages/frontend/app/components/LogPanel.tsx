@@ -291,7 +291,7 @@ export function LogPanel() {
           onChange={(e) => setQuery(e.target.value)}
         />
         <select
-          className={styles.field}
+          className={styles.logSince}
           aria-label={t("log.since_op")}
           title={t("log.since_op")}
           value={opId}
