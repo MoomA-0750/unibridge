@@ -115,13 +115,14 @@ public static partial class UnibridgeTools
         {
             if (cached.mesh != null) UnityEngine.Object.DestroyImmediate(cached.mesh);
             var mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
-            smr.BakeMesh(mesh, true);
+            smr.BakeMesh(mesh, false);
             cached = (key, mesh);
             scrubBakes[smr] = cached;
         }
         Mesh baked = cached.mesh;
         var go = new GameObject("_UnibridgeClipBake") { hideFlags = HideFlags.HideAndDontSave, layer = smr.gameObject.layer };
         go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+        go.transform.localScale = smr.transform.lossyScale;
         go.AddComponent<MeshFilter>().sharedMesh = baked;
         var mr = go.AddComponent<MeshRenderer>();
         mr.sharedMaterials = smr.sharedMaterials;

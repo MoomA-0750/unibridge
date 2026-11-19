@@ -577,7 +577,7 @@ public static partial class UnibridgeTools
             // ★useScale で焼いていたので、根を縮めたアバター（0.65 倍のおちびちゃんズ）では縮小が二重に掛かり、
             //   深さの mm と近さの判定（3cm）が 1.5 倍ずれていた（measure_fit で骨の位置と比べて分かった。2026-11-18）
             smr.BakeMesh(mesh, false);
-            Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+            Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, smr.transform.lossyScale);
             Vector3[] v = mesh.vertices;
             Vector3[] n = mesh.normals;
             for (int i = 0; i < v.Length; i++) v[i] = m.MultiplyPoint3x4(v[i]);
@@ -650,9 +650,10 @@ public static partial class UnibridgeTools
             foreach (var smr in cloth)
             {
                 var mesh = new Mesh();
-                smr.BakeMesh(mesh, true);
+                smr.BakeMesh(mesh, false);
                 var go = new GameObject("_UnibridgeClothCollider") { hideFlags = HideFlags.HideAndDontSave, layer = Layer };
                 go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+        go.transform.localScale = smr.transform.lossyScale;
                 go.AddComponent<MeshCollider>().sharedMesh = mesh;
                 c.objects.Add(go);
                 c.meshes.Add(mesh);
