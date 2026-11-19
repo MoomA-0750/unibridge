@@ -885,7 +885,8 @@ export function AssistantPanel() {
               >
                 <span className={styles.assistantSessionRowTitle}>
                   {x.running && <span className={styles.assistantRunningDot} aria-label={t("assistant.running")} />}
-                  {x.title || t("assistant.session_untitled")}
+                  {/* ★行の箱が flex だと字に「…」が付かず、字の途中で切れた（2026-11-19 の点検）。字を中の箱で縮める */}
+                  <span className={styles.assistantSessionRowText}>{x.title || t("assistant.session_untitled")}</span>
                 </span>
                 <span className={styles.muted}>
                   {[x.projectId, formatWhen(x.updatedAt), t("assistant.message_count", { count: x.messageCount })]

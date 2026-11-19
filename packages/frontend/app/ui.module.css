@@ -6500,6 +6500,13 @@ input.field[type="search"] {
   white-space: nowrap;
 }
 
+.assistantSessionRowText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .assistantRunningDot {
   flex: 0 0 auto;
   width: 7px;
