@@ -4149,6 +4149,26 @@ input.field[type="search"] {
 }
 
 /* 写真と、その下の向きの切り替えを縦に並べる */
+/* 写真が撮れるまでの仮の置き場（Unity が止まっている間も、写真の場所を空けておく） */
+.valuesCardImagePlaceholder {
+  max-width: 100%;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: var(--raised);
+  border-style: dashed;
+  color: var(--muted);
+  font-size: var(--text-sm, 12px);
+  text-align: center;
+  opacity: 0.7;
+}
+
+/* 値が読めるまでの仮のスライダー */
+.valuesSliderPlaceholder {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
 .valuesCardImageCol {
   display: flex;
   flex-direction: column;

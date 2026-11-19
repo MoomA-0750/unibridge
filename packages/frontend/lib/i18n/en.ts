@@ -448,6 +448,8 @@ export const en: Record<keyof typeof ja, string> = {
   "values.view_top": "Top",
   "values.zoom_in": "Zoom in",
   "values.zoom_out": "Zoom out",
+  "values.image_loading": "Taking the picture…",
+  "values.image_waiting_unity": "The picture appears once Unity is running",
   "values.unset": "Not set",
   "values.reset": "Back to suggested values",
   "values.reset_hint": "Set every value back to what Claude suggested",

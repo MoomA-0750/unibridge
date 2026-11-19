@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { awaitJobDone } from "@/lib/jobs";
 import { notifyUnityContentChanged } from "@/lib/events";
+import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -241,6 +242,25 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     return () => window.clearTimeout(timer);
   }, [load, shoot]);
 
+  // ★Unity が止まっていると、写真とスライダーが要素ごと消え、起きても読み直さなかった（2026-11-20、本人の iPhone）。
+  //   止まっている間は薄い仮の写真・スライダーを置き、Unity が起きたら値と写真を取り直す
+  const [unityUp, setUnityUp] = useState(true);
+  const unityUpRef = useRef<boolean | null>(null);
+  const missingRef = useRef({ states: true, image: true });
+  useEffect(() => {
+    missingRef.current = { states: !states, image: !image };
+  }, [states, image]);
+  useUnityStatusFeed((s) => {
+    const up = s?.state === "running";
+    const was = unityUpRef.current;
+    unityUpRef.current = up;
+    setUnityUp(up);
+    if (up && was === false) {
+      if (missingRef.current.states) void load();
+      if (missingRef.current.image) void shoot();
+    }
+  });
+
   /** 動かしている途中の値で、書かずに撮る（撮っている最中なら、終わってから最新の値でもう一度） */
   const shootLive = () => {
     const l = live.current;
@@ -376,6 +396,19 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
         <span className={styles.muted}>{kindLabel}</span>
       </header>
       <div className={styles.valuesCardBody}>
+        {!image && (
+          <div className={styles.valuesCardImageCol}>
+            {/* 写真が撮れるまでの仮の置き場（大きさは写真と同じ。消すと値の並びが跳ぶ） */}
+            <div
+              className={`${styles.valuesCardImage} ${styles.valuesCardImagePlaceholder}`}
+              style={{ width: imageSize }}
+              role="img"
+              aria-label={unityUp ? t("values.image_loading") : t("values.image_waiting_unity")}
+            >
+              <span>{unityUp ? t("values.image_loading") : t("values.image_waiting_unity")}</span>
+            </div>
+          </div>
+        )}
         {image && (
           <div className={styles.valuesCardImageCol}>
           <div className={styles.valuesCardImageWrap} style={{ width: imageSize }}>
@@ -510,6 +543,20 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
                   />
                 ) : (
                   <>
+                    {!st && (
+                      // 値が読めるまでの仮のスライダー（薄く、触れない）
+                      <input
+                        type="range"
+                        className={`${styles.valuesSlider} ${styles.valuesSliderPlaceholder}`}
+                        min={0}
+                        max={100}
+                        value={0}
+                        disabled
+                        readOnly
+                        aria-hidden="true"
+                        tabIndex={-1}
+                      />
+                    )}
                     {hasRange && (
                       <input
                         type="range"

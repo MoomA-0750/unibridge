@@ -458,6 +458,8 @@ export const ja = {
   "values.view_top": "上",
   "values.zoom_in": "寄る",
   "values.zoom_out": "引く",
+  "values.image_loading": "写真を撮っています…",
+  "values.image_waiting_unity": "Unity が起きると写真が出ます",
   "values.unset": "未設定",
   "values.reset": "提示した値に戻す",
   "values.reset_hint": "どの値も Claude が提示した値に戻します",
