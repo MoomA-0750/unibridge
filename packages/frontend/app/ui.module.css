@@ -2719,6 +2719,13 @@ input.field[type="search"] {
   gap: 8px;
 }
 
+/* 「消す」も、隣の欄と同じ高さに（文字のリンクの形で 21px と低かった） */
+.logToolbar .fileDownloadLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+}
+
 .logSearch {
   composes: field;
   flex: 1 1 140px;
@@ -2736,6 +2743,8 @@ input.field[type="search"] {
 
 .logFilters {
   display: flex;
+  /* ★横に送る形にしたら、縦に縮められてピルが 10px に潰れた。縮ませない */
+  flex: none;
   flex-wrap: nowrap;
   gap: 6px;
   /* ピルが増えても1行。横に送って見る（選んだものは左端に寄る） */
@@ -2753,12 +2762,13 @@ input.field[type="search"] {
   flex: none;
 }
 
-/* 出どころの絞り込み。押すたびに表示・非表示が入れ替わる */
+/* 出どころの絞り込み。押すと選ぶ（何も選ばなければ全部） */
 .logFilterChip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  min-height: var(--control-sm-h);
+  padding: 0 10px;
   font-size: var(--ui-font-small);
   color: var(--foreground);
   background: var(--panel);
