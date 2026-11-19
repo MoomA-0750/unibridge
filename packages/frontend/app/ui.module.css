@@ -2719,6 +2719,11 @@ input.field[type="search"] {
   gap: 8px;
 }
 
+/* 道具の並びの中のチェックボックスの見出しは、隣の欄と同じ高さに（指で押す端末で 44px あり、その行だけ間が広かった） */
+.logToolbar .settingsChoice {
+  min-height: var(--control-h);
+}
+
 /* 「消す」も、隣の欄と同じ高さに（文字のリンクの形で 21px と低かった） */
 .logToolbar .fileDownloadLink {
   display: inline-flex;
