@@ -816,6 +816,13 @@ export const ja = {
   // -------------------------------------------------------------------------
   // ログパネル
   // -------------------------------------------------------------------------
+  "log.source.editor": "Unity Console",
+  "log.source.unity": "Unity の仕事",
+  "log.since_op": "操作から（その操作から次の操作までのログ）",
+  "log.since_op_all": "すべての時間",
+  "log.level_counts": "警告 {warn}・エラー {err}",
+  "log.fix_with_ai": "AI で直す",
+  "log.fix_prompt": "このエラーの原因を調べて直してください（unibridge のコンソールから）。\n出どころ: {source}／時刻: {time}\n\n```\n{body}\n```",
   "log.source.vpm": "パッケージ",
   "log.source.upload": "アップロード",
   "log.source.project": "プロジェクト",

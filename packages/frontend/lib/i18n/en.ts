@@ -788,6 +788,13 @@ export const en: Record<keyof typeof ja, string> = {
   "preview.stats": "{fps}fps, {kbps}KB/s",
 
   // ログパネル
+  "log.source.editor": "Unity Console",
+  "log.source.unity": "Unity jobs",
+  "log.since_op": "Since an operation (logs until the next one)",
+  "log.since_op_all": "All time",
+  "log.level_counts": "{warn} warnings · {err} errors",
+  "log.fix_with_ai": "Fix with AI",
+  "log.fix_prompt": "Please find the cause of this error and fix it (from the unibridge console).\nSource: {source} / Time: {time}\n\n```\n{body}\n```",
   "log.source.vpm": "Packages",
   "log.source.upload": "Upload",
   "log.source.project": "Project",

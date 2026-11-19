@@ -1,34 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { clearUnityConsole, fetchUnityConsole, type UnityConsoleItem } from "@/lib/api";
 import { notifyUnityPing } from "@/lib/events";
-import { ErrorNotice } from "./ErrorNotice";
-import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
-// Unity の Console（ツールの Debug.Log・警告・エラー・例外。スタックトレースつき）。
+// Unity の Console（ツールの Debug.Log・警告・エラー・例外。スタックトレースつき）を読む。
 //
 // 常駐の中の控え（UnibridgeConsole.cs）を、見えている間だけ 2 秒おきに読む。常駐が動いていなければ
-// 読まない（起こさない）。Unity の Console と同じく、同じ行をまとめる（Collapse）・エラーと警告だけ・
-// 消す（Clear）。行を押すと全文とスタックトレースを開く。トレースの「Assets/…:行」を押すと、
-// ファイルパネルでそのスクリプトを光らせる（コードを書く場所は無いので、場所を示すまで）
+// 読まない（起こさない）。並べるのは Console パネル（LogPanel.tsx。unibridge のログと同じ一覧に並べる）。
+// トレースの「Assets/…:行」を押すと、ファイルパネルでそのスクリプトを光らせる
 // ---------------------------------------------------------------------------
 
 const POLL_MS = 2000;
 const KEEP = 2000;
 
-function formatTime(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-const isError = (type: UnityConsoleItem["type"]) => type === "Error" || type === "Exception" || type === "Assert";
+export const isUnityError = (type: UnityConsoleItem["type"]) => type === "Error" || type === "Exception" || type === "Assert";
 
 /** スタックトレースの1行。「(at Assets/…cs:12)」は押せるようにする */
-function StackLine({ line }: { line: string }) {
+export function StackLine({ line }: { line: string }) {
   const m = /\(at ((?:Assets|Packages)\/[^:)]+):(\d+)\)/.exec(line);
   if (!m) return <div>{line}</div>;
   const [all, file, row] = m;
@@ -44,22 +35,16 @@ function StackLine({ line }: { line: string }) {
   );
 }
 
-/** switcher: Console パネルの「unibridge・Unity」の切り替え（検索欄と同じ行の左端に置く） */
-export function UnityConsoleView({ switcher }: { switcher?: React.ReactNode }) {
-  const t = useT();
+/** Unity の Console の控えを読み続ける。enabled が false の間は読まない */
+export function useUnityConsole(enabled = true) {
   const [items, setItems] = useState<UnityConsoleItem[]>([]);
   const [running, setRunning] = useState(true);
   const [skipped, setSkipped] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [collapse, setCollapse] = useState(false);
-  const [errorsOnly, setErrorsOnly] = useState(false);
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
   const lastRef = useRef(0);
-  const listRef = useRef<HTMLDivElement>(null);
-  const followRef = useRef(true);
 
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     let timer: number | undefined;
     const controller = new AbortController();
@@ -99,132 +84,13 @@ export function UnityConsoleView({ switcher }: { switcher?: React.ReactNode }) {
       controller.abort();
       window.clearTimeout(timer);
     };
+  }, [enabled]);
+
+  const clear = useCallback(async () => {
+    await clearUnityConsole();
+    setItems([]);
+    setSkipped(false);
   }, []);
 
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = items.filter((x) => {
-      if (errorsOnly && x.type === "Log") return false;
-      if (q && !x.message.toLowerCase().includes(q)) return false;
-      return true;
-    });
-    if (!collapse) return list.map((x) => ({ item: x, count: 1, key: String(x.seq) }));
-    // 同じ種類・文・トレースをまとめる（Unity の Collapse と同じ。最初に出た位置に、数を添える）
-    const groups = new Map<string, { item: UnityConsoleItem; count: number; key: string }>();
-    for (const x of list) {
-      const k = `${x.type}\u0000${x.message}\u0000${x.stack}`;
-      const g = groups.get(k);
-      if (g) g.count += 1;
-      else groups.set(k, { item: x, count: 1, key: `c${x.seq}` });
-    }
-    return [...groups.values()];
-  }, [items, errorsOnly, query, collapse]);
-
-  const counts = useMemo(() => {
-    let log = 0;
-    let warn = 0;
-    let err = 0;
-    for (const x of items) {
-      if (x.type === "Warning") warn++;
-      else if (isError(x.type)) err++;
-      else log++;
-    }
-    return { log, warn, err };
-  }, [items]);
-
-  useEffect(() => {
-    if (followRef.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [shown]);
-
-  const clear = async () => {
-    setError(null);
-    try {
-      await clearUnityConsole();
-      setItems([]);
-      setSkipped(false);
-    } catch (e) {
-      setError(e);
-    }
-  };
-
-  return (
-    <>
-      {error ? <ErrorNotice error={error} /> : null}
-      <div className={styles.logToolbar}>
-        {switcher}
-        <input
-          type="search"
-          data-search
-          className={styles.logSearch}
-          placeholder={t("log.search")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <label className={styles.settingsChoice}>
-          <input type="checkbox" checked={collapse} onChange={(e) => setCollapse(e.target.checked)} />
-          {t("unity_console.collapse")}
-        </label>
-        <label className={styles.settingsChoice}>
-          <input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} />
-          {t("unity_console.errors_only")}
-        </label>
-        <span className={styles.muted}>
-          {t("unity_console.counts", { log: counts.log, warn: counts.warn, err: counts.err })}
-        </span>
-        <button type="button" className={styles.fileDownloadLink} onClick={() => void clear()}>
-          {t("log.clear")}
-        </button>
-      </div>
-      {!running && <p className={styles.muted}>{t("unity_console.not_running")}</p>}
-      {skipped && <p className={styles.settingsWarn}>{t("unity_console.skipped")}</p>}
-      <div
-        className={styles.logList}
-        ref={listRef}
-        onScroll={() => {
-          const el = listRef.current;
-          if (el) followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-        }}
-      >
-        {running && items.length === 0 && <p className={styles.logEmpty}>{t("unity_console.empty")}</p>}
-        {shown.map(({ item, count, key }) => {
-          const opened = open === key;
-          const first = item.message.split("\n")[0];
-          return (
-            <div
-              key={key}
-              className={`${styles.unityConsoleRow} ${
-                isError(item.type) ? styles.logRowError : item.type === "Warning" ? styles.logRowWarn : ""
-              }`}
-            >
-              <button
-                type="button"
-                className={styles.unityConsoleHead}
-                aria-expanded={opened}
-                onClick={() => setOpen(opened ? null : key)}
-              >
-                <span className={styles.logTime}>{formatTime(item.time)}</span>
-                <span className={styles.logLine}>{first}</span>
-                {count > 1 && <span className={styles.unityConsoleCount}>{count}</span>}
-              </button>
-              {opened && (
-                <div className={styles.unityConsoleDetail}>
-                  <pre className={styles.unityConsoleMessage}>{item.message}</pre>
-                  {item.stack && (
-                    <div className={styles.unityConsoleStack}>
-                      {item.stack
-                        .split("\n")
-                        .filter((l) => l.trim())
-                        .map((l, i) => (
-                          <StackLine key={i} line={l} />
-                        ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </>
-  );
+  return { items, running, skipped, error, clear };
 }

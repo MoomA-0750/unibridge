@@ -8316,6 +8316,44 @@ img.objectPreviewLayer {
   white-space: nowrap;
 }
 
+/* Console の1行（頭の行と、エラーなら「AI で直す」） */
+.logRowHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.logRowHead .unityConsoleHead {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 出どころの幅は狭めに（1行に収める。長い名前は … で切る） */
+.unityConsoleHead .logSource {
+  flex: 0 0 auto;
+  max-width: 8em;
+}
+
+.logFixButton {
+  flex: none;
+  min-height: var(--control-sm-h);
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--foreground);
+  font: inherit;
+  font-family: var(--font-sans);
+  font-size: var(--ui-font-small);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.logFixButton:hover {
+  border-color: var(--accent);
+}
+
 .unityConsoleCount {
   flex: none;
   min-width: 20px;

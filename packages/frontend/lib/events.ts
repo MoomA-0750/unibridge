@@ -174,3 +174,28 @@ export function onUnityPing(handler: (ping: UnityPing) => void): () => void {
   window.addEventListener(UNITY_PING, fn);
   return () => window.removeEventListener(UNITY_PING, fn);
 }
+
+/**
+ * Claude パネルの入力欄に頼みの下書きを入れてほしい（コンソールの「AI で直す」など）。
+ * 送るのは本人（下書きを入れて入力欄に移るだけ）。Claude パネルがまだ開いていないこともあるので預けておく
+ */
+export const ASSISTANT_DRAFT_REQUESTED = "unibridge:assistant-draft-requested";
+
+let pendingAssistantDraft: string | null = null;
+
+export function requestAssistantDraft(text: string): void {
+  pendingAssistantDraft = text;
+  window.dispatchEvent(new CustomEvent(ASSISTANT_DRAFT_REQUESTED));
+}
+
+/** 預かっている下書きを受け取る（受け取ったら消える） */
+export function takeAssistantDraft(): string | null {
+  const t = pendingAssistantDraft;
+  pendingAssistantDraft = null;
+  return t;
+}
+
+export function onAssistantDraftRequested(handler: () => void): () => void {
+  window.addEventListener(ASSISTANT_DRAFT_REQUESTED, handler);
+  return () => window.removeEventListener(ASSISTANT_DRAFT_REQUESTED, handler);
+}

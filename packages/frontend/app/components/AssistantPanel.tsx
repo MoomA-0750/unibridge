@@ -22,7 +22,7 @@ import {
   type AssistantSessionSummary,
   type AssistantToolCall as ToolCall,
 } from "@/lib/api";
-import { notifyUnityContentChanged } from "@/lib/events";
+import { notifyUnityContentChanged, onAssistantDraftRequested, takeAssistantDraft } from "@/lib/events";
 import { awaitJobDone } from "@/lib/jobs";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
@@ -441,6 +441,17 @@ export function AssistantPanel() {
   const logRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // ほかのパネルから頼まれた下書き（コンソールの「AI で直す」）を入力欄に入れる。送るのは本人
+  useEffect(() => {
+    const take = () => {
+      const text = takeAssistantDraft();
+      if (!text) return;
+      setDraft(text);
+      window.setTimeout(() => inputRef.current?.focus(), 50);
+    };
+    take();
+    return onAssistantDraftRequested(take);
+  }, [setDraft]);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   /**
