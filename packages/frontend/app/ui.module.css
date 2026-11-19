@@ -4307,8 +4307,11 @@ input.field[type="search"] {
   padding: 0 12px 10px;
 }
 
+/* ★広いパネルで開くと、横の「提示した値に戻す」の下が空いて右に余白が出た（2026-11-20、本人の指摘）。
+   開いた一覧はカードの幅いっぱいにし、ボタンは上の行に残す */
 .valuesAdd {
-  flex: 1 1 260px;
+  flex: 1 1 100%;
+  order: 1;
   display: flex;
   flex-direction: column;
   gap: 6px;

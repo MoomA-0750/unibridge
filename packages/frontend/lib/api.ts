@@ -134,6 +134,34 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+/**
+ * backend の `error` を文にする。入口の型の検査（@hono/zod-validator）に落ちると `error` が ZodError の
+ * オブジェクトで、そのまま文字にすると「[object Object]」と出た（2026-11-20）。どの項目がどう違うかを出す
+ */
+function describeErrorField(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    const issues = (error as { issues?: unknown }).issues;
+    if (Array.isArray(issues) && issues.length) {
+      return issues
+        .slice(0, 3)
+        .map((i: { path?: unknown[]; message?: unknown }) => {
+          const where = Array.isArray(i?.path) && i.path.length ? `${i.path.join(".")}: ` : "";
+          return `${where}${String(i?.message ?? "")}`;
+        })
+        .join("; ");
+    }
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message) return message;
+    try {
+      return JSON.stringify(error).slice(0, 300);
+    } catch {
+      // 下へ
+    }
+  }
+  return String(error);
+}
+
 async function requestOnce<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -172,7 +200,7 @@ async function requestOnce<T>(path: string, init?: RequestInit): Promise<T> {
     // backendが自分の言葉で理由を言っているか（JSONの `error`）
     const explained =
       parsed && typeof parsed === "object" && "error" in parsed
-        ? String((parsed as { error: unknown }).error)
+        ? describeErrorField((parsed as { error: unknown }).error)
         : null;
     const fromBody =
       explained ?? (typeof parsed === "string" && parsed ? parsed : res.statusText);
