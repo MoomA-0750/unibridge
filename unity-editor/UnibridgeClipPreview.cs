@@ -304,12 +304,13 @@ public static partial class UnibridgeTools
             source = proxy;
         }
         var baked = new Mesh();
-        // ★大きさは焼かずに、置くときに掛ける。BakeMesh(…, true) は親の大きさを入れず、根元を 0.653 倍に縮めた
-        //   おちびちゃんで、焼いた顔が元の大きさの頭の位置（1.07m）に浮いて写った（2026-11-19、本人の指摘）
+        // ★useScale は false で焼き、位置と向きだけで置く（false の形は今の大きさ込み）。true で焼くと形が大きさで
+        //   割られ、根元を 0.653 倍に縮めたおちびちゃんで、顔が元の大きさの頭の位置（1.07m）に浮いて写った
+        //   （2026-11-19、本人の指摘）。true のまま置くときに大きさを掛けても同じになるが、親の向きと大きさが
+        //   混ざると崩れるので false にそろえる
         source.BakeMesh(baked, false);
         var go = new GameObject("_UnibridgeClipBake") { hideFlags = HideFlags.HideAndDontSave, layer = source.gameObject.layer };
         go.transform.SetPositionAndRotation(source.transform.position, source.transform.rotation);
-        go.transform.localScale = source.transform.lossyScale;
         go.AddComponent<MeshFilter>().sharedMesh = baked;
         var mr = go.AddComponent<MeshRenderer>();
         mr.sharedMaterials = source.sharedMaterials;
@@ -493,7 +494,7 @@ public static partial class UnibridgeTools
                         if (r is SkinnedMeshRenderer smo && smo.sharedMesh != null && Shown(smo) is SkinnedMeshRenderer sm)
                         {
                             if (!baked.TryGetValue(sm, out Mesh bm3)) { bm3 = new Mesh(); sm.BakeMesh(bm3, false); baked[sm] = bm3; }
-                            Matrix4x4 m3 = Matrix4x4.TRS(sm.transform.position, sm.transform.rotation, sm.transform.lossyScale);
+                            Matrix4x4 m3 = Matrix4x4.TRS(sm.transform.position, sm.transform.rotation, Vector3.one);
                             foreach (Vector3 v in bm3.vertices) Add(m3.MultiplyPoint3x4(v));
                         }
                         else AddBounds(r.bounds);
@@ -519,7 +520,7 @@ public static partial class UnibridgeTools
                     mesh.GetBlendShapeFrameVertices(index, mesh.GetBlendShapeFrameCount(index) - 1, deltas, null, null);
                     Vector3[] verts = bm.vertices;
                     // BakeMesh(useScale) の頂点は、Renderer の位置と向きだけを掛ければ世界の位置になる
-                    Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, smr.transform.lossyScale);
+                    Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
                     for (int v = 0; v < deltas.Length && v < verts.Length; v++)
                         if (deltas[v].sqrMagnitude > 1e-10f) Add(m.MultiplyPoint3x4(verts[v]));
                     continue;
@@ -537,7 +538,7 @@ public static partial class UnibridgeTools
                             s2.BakeMesh(bm2, false);
                             baked[s2] = bm2;
                         }
-                        Matrix4x4 m2 = Matrix4x4.TRS(s2.transform.position, s2.transform.rotation, s2.transform.lossyScale);
+                        Matrix4x4 m2 = Matrix4x4.TRS(s2.transform.position, s2.transform.rotation, Vector3.one);
                         foreach (Vector3 v in bm2.vertices) Add(m2.MultiplyPoint3x4(v));
                         continue;
                     }

@@ -164,7 +164,7 @@ public static partial class UnibridgeTools
                 mesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
                 smr.BakeMesh(mesh, false);
                 baked.Add(mesh);
-                matrix = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, smr.transform.lossyScale);
+                matrix = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
             }
             else if (r is MeshRenderer)
             {

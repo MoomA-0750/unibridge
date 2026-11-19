@@ -281,7 +281,7 @@ public static partial class UnibridgeTools
         try
         {
             smr.BakeMesh(mesh, false);
-            Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, smr.transform.lossyScale);
+            Matrix4x4 m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
             verts = mesh.vertices;
             normals = mesh.normals;
             for (int i = 0; i < verts.Length; i++) verts[i] = m.MultiplyPoint3x4(verts[i]);

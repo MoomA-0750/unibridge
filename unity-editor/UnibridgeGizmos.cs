@@ -573,7 +573,7 @@ public static partial class UnibridgeTools
                     mesh = new Mesh();
                     temp = true;
                     smr.BakeMesh(mesh, false);
-                    m = Matrix4x4.TRS(r.transform.position, r.transform.rotation, r.transform.lossyScale);
+                    m = Matrix4x4.TRS(r.transform.position, r.transform.rotation, Vector3.one);
                 }
                 else if (r.TryGetComponent(out MeshFilter mf)) mesh = mf.sharedMesh;
                 if (mesh == null) continue;
