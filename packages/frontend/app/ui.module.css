@@ -4700,7 +4700,7 @@ input.field[type="search"] {
 /* 許可のモードは文字だけに見せる（押すと選べる）。★隣のモデルの表示（.modelMenuButton）と同じ高さと行の高さに
    する（余白と行の高さが違い、「Auto」だけ数 px 低く見えた。2026-11-19 の点検） */
 /* 許可のモードのメニュー（モデルのメニューと同じ形。中身が短いので幅は狭く） */
-.modeMenu {
+.modelMenu.modeMenu {
   width: min(220px, calc(100vw - 32px));
 }
 
