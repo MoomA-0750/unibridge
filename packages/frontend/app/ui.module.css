@@ -251,16 +251,24 @@
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
-  /* ★iPhone でホーム画面から開くと、画面は状態バー（時刻の帯）の下まで入る。帯の高さだけ上に余白を取り、
-     帯の部分もこの帯と同じ色にする。中身を帯の下に置くと、iOS が帯の下をぼかして道具の並びがぼけた
-     （2026-11-19、本人の指摘）。帯より少し下までぼかしが掛かるので 4px 足す */
-  padding-top: max(10px, calc(env(safe-area-inset-top) + 4px));
   border-bottom: 1px solid var(--border);
   background: var(--panel);
   flex-wrap: wrap;
   /* 「パネル」「レイアウト」のメニューが、下のメニューバー（z-index 50）の後ろに潜っていた */
   position: relative;
   z-index: 55;
+}
+
+/* ★iPhone でホーム画面から開いたとき（iOS 26）、iOS が時刻の帯の下の端から約 30pt に、画面の上をぼかして重ねる。
+   メニューバーのボタンがその中に入ってぼけた（2026-11-19、本人の指摘。状態バーを不透明にしても、透かして
+   画面を帯の下まで広げても消えなかった。iOS 26.1 からは画面が帯の下に入らず、safe-area も 0 になる）。
+   ホーム画面から開いた iPhone・iPad のときだけ、上に空きを足して、ぼかしが空きにだけ掛かるようにする */
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    .header {
+      padding-top: 40px;
+    }
+  }
 }
 
 .brand {
@@ -358,8 +366,7 @@
 @media (max-width: 560px) {
   .unityStatusPopover {
     position: fixed;
-    /* ホーム画面から開くと、メニューバーは状態バーの高さだけ下がる */
-    top: calc(49px + max(0px, env(safe-area-inset-top) - 6px));
+    top: 49px;
     left: 8px;
     right: 8px;
     width: auto;
@@ -734,8 +741,7 @@
 @media (max-width: 560px) {
   .layoutMenuList {
     position: fixed;
-    /* ホーム画面から開くと、メニューバーは状態バーの高さだけ下がる */
-    top: calc(49px + max(0px, env(safe-area-inset-top) - 6px));
+    top: 49px;
     left: 8px;
     right: 8px;
     min-width: 0;
@@ -1889,8 +1895,6 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  /* 状態バー・ホームバーの下に掛けない */
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 .modal {
@@ -9075,5 +9079,15 @@ a.boothCard {
     width: var(--control-sm-h);
     padding: 0;
     justify-content: center;
+  }
+}
+
+/* ホーム画面から開いた iPhone では、メニューバーが上の空きの分（30px）下がる（.header の上の決まり） */
+@media (display-mode: standalone) and (max-width: 560px) {
+  @supports (-webkit-touch-callout: none) {
+    .unityStatusPopover,
+    .layoutMenuList {
+      top: 79px;
+    }
   }
 }

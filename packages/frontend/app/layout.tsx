@@ -35,9 +35,8 @@ export async function generateMetadata(): Promise<Metadata> {
     title: "unibridge",
     description: translate(locale, "app.description"),
     // iPhone・iPad でホーム画面に追加したとき、アプリとして開く（プッシュ通知はこの形でしか受け取れない）
-    // ★状態バーは透かし、画面を帯の下まで広げる（AppHeader が帯の高さの余白を取り、帯もメニューバーと同じ色になる）。
-    //   不透明（default）にしても、iOS 26 は帯の下の中身をぼかした（2026-11-19、本人がホーム画面に入れ直して確かめた）
-    appleWebApp: { capable: true, title: "unibridge", statusBarStyle: "black-translucent" },
+    // 状態バーは不透明（default）。透かすと画面が帯の下に入り、iOS が上の道具の並びをぼかした（ThemeWatcher が色を合わせる）
+    appleWebApp: { capable: true, title: "unibridge", statusBarStyle: "default" },
     icons: { apple: "/apple-touch-icon.png" },
   };
 }
@@ -56,8 +55,7 @@ export async function generateViewport(): Promise<Viewport> {
   const ua = (await headers()).get("user-agent") ?? "";
   // iPadOS の「デスクトップ用サイト」は Mac の名乗りになるので、Safari の Mac も含める（Mac には入力欄の自動拡大が無いので害は無い）
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Firefox/.test(ua));
-  // viewport-fit=cover: 端末の端（状態バー・切り欠き・ホームバーの下）まで描く。余白は globals.css と AppHeader が取る
-  return { width: "device-width", initialScale: 1, viewportFit: "cover", ...(ios ? { maximumScale: 1 } : {}) };
+  return { width: "device-width", initialScale: 1, ...(ios ? { maximumScale: 1 } : {}) };
 }
 
 /**

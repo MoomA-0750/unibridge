@@ -23,8 +23,9 @@ export function ThemeWatcher() {
     return () => mql.removeEventListener("change", onChange);
   }, []);
 
-  // ブラウザの帯の色（theme-color）を上のメニューバーの色に合わせる。Safari のアドレス欄の周り・Android の
-  //   状態バーに効く（iPhone のホーム画面から開いたときは、メニューバー自身が状態バーの下まで伸びる）
+  // ★iPhone でホーム画面から開いたとき、状態バー（時刻の帯）の色を画面の背景に合わせる（theme-color）。
+  //   状態バーを透かす形（black-translucent）では画面が帯の下まで入り込み、iOS が上の道具の並びごと
+  //   ぼかして見えた（2026-11-19、本人の指摘）。帯は不透明にし、色だけ今のテーマ・配色の背景にそろえる
   useEffect(() => {
     const sync = () => {
       let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
@@ -33,20 +34,13 @@ export function ThemeWatcher() {
         meta.name = "theme-color";
         document.head.appendChild(meta);
       }
-      // 上のメニューバー（AppHeader）の色。無い画面では背景の色
-      const header = document.querySelector("header");
-      const bg = getComputedStyle(header ?? document.body).backgroundColor;
+      const bg = getComputedStyle(document.body).backgroundColor;
       if (bg && meta.content !== bg) meta.content = bg;
     };
     sync();
-    // メニューバーは画面が出来てから現れる
-    const t = window.setTimeout(sync, 500);
     const mo = new MutationObserver(sync);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette", "data-shape"] });
-    return () => {
-      window.clearTimeout(t);
-      mo.disconnect();
-    };
+    return () => mo.disconnect();
   }, []);
 
   return null;
