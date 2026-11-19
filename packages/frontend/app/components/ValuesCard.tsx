@@ -389,6 +389,47 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
         : t("values.title_scene"));
   const kindLabel = spec.target === "clip" ? t("values.kind_clip") : spec.target === "material" ? t("values.kind_material") : t("values.kind_scene");
 
+  /** 写真の下の向き・寄りのボタン（写真がまだ無い間も、並びが跳ばないように押せない形で置く） */
+  const viewButtons = (off: boolean) => (
+          <div className={styles.valuesCardViews} role="group" aria-label={t("values.view")} style={{ width: imageSize }}>
+            {PRESET_VIEWS.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                className={styles.valuesCardViewButton}
+                aria-pressed={sameView(view, p.view)}
+                disabled={off}
+                // 寄りはそのまま（向きだけ変える）
+                onClick={() => changeView({ ...p.view, zoom: view.zoom })}
+              >
+                {t(`values.view_${p.key}`)}
+              </button>
+            ))}
+            <span className={styles.valuesCardViewZoom}>
+              <button
+                type="button"
+                className={styles.valuesCardViewButton}
+                aria-label={t("values.zoom_out")}
+                title={t("values.zoom_out")}
+                disabled={off || view.zoom <= 0.5}
+                onClick={() => changeView({ ...view, zoom: Math.max(0.5, Math.round((view.zoom / 1.25) * 100) / 100) })}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className={styles.valuesCardViewButton}
+                aria-label={t("values.zoom_in")}
+                title={t("values.zoom_in")}
+                disabled={off || view.zoom >= 4}
+                onClick={() => changeView({ ...view, zoom: Math.min(4, Math.round(view.zoom * 1.25 * 100) / 100) })}
+              >
+                +
+              </button>
+            </span>
+          </div>
+  );
+
   return (
     <section className={styles.valuesCard} aria-busy={busy}>
       <header className={styles.valuesCardHead}>
@@ -407,6 +448,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
             >
               <span>{unityUp ? t("values.image_loading") : t("values.image_waiting_unity")}</span>
             </div>
+            {viewButtons(true)}
           </div>
         )}
         {image && (
@@ -477,42 +519,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
               }}
             />
           </div>
-          <div className={styles.valuesCardViews} role="group" aria-label={t("values.view")} style={{ width: imageSize }}>
-            {PRESET_VIEWS.map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                className={styles.valuesCardViewButton}
-                aria-pressed={sameView(view, p.view)}
-                // 寄りはそのまま（向きだけ変える）
-                onClick={() => changeView({ ...p.view, zoom: view.zoom })}
-              >
-                {t(`values.view_${p.key}`)}
-              </button>
-            ))}
-            <span className={styles.valuesCardViewZoom}>
-              <button
-                type="button"
-                className={styles.valuesCardViewButton}
-                aria-label={t("values.zoom_out")}
-                title={t("values.zoom_out")}
-                disabled={view.zoom <= 0.5}
-                onClick={() => changeView({ ...view, zoom: Math.max(0.5, Math.round((view.zoom / 1.25) * 100) / 100) })}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                className={styles.valuesCardViewButton}
-                aria-label={t("values.zoom_in")}
-                title={t("values.zoom_in")}
-                disabled={view.zoom >= 4}
-                onClick={() => changeView({ ...view, zoom: Math.min(4, Math.round(view.zoom * 1.25 * 100) / 100) })}
-              >
-                +
-              </button>
-            </span>
-          </div>
+          {viewButtons(false)}
           </div>
         )}
         <ul className={styles.valuesList}>
