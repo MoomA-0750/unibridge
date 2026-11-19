@@ -1925,7 +1925,7 @@ const tools = [
       });
       // テクスチャはスライダーにできないので、カードには数の値だけ載せる
       const numeric = vals.filter((v) => v.texture === undefined);
-      const card = { target, ...(target === "material" ? { material: clip } : clip ? { clip } : {}), values: numeric.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
+      const card = { target, ...(target === "material" ? { material: clip } : clip ? { clip } : {}), values: numeric.map(({ path, type, property, value, remove }) => ({ path, ...(type ? { type } : {}), property, ...(remove ? {} : { value }) })) };
       // ★書いたあとに Unity が読み直した値を返す。「完了と言ったのに変わっていない」を Claude が自分で気づけるように。
       //   Modular Avatar が上書きしている値は controlledBy で知らせる（シーンの値を変えても見た目に出ない）
       const after = readValuesResult(job);

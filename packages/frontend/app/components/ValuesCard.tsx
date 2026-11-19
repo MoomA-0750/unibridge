@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   previewClips,
   readBindingValues,
@@ -37,8 +37,15 @@ export type ValuesCardSpec = {
   target: "scene" | "clip" | "material";
   clip?: string;
   title?: string;
-  values: ValueBinding[];
+  /** suggested は Claude が提示した値（「提示した値に戻す」の行き先。無い行もある） */
+  values: (ValueBinding & { suggested?: number })[];
 };
+
+/** 提示した値（カードの JSON の value）を読む */
+function suggestedOf(v: { value?: unknown }): { suggested?: number } {
+  const n = typeof v.value === "number" ? v.value : typeof v.value === "string" && v.value.trim() !== "" ? Number(v.value) : NaN;
+  return Number.isFinite(n) ? { suggested: n } : {};
+}
 
 /** 返答の塊を読む。形が違えば null（書きかけの間も null） */
 export function parseValuesSpec(text: string): ValuesCardSpec | null {
@@ -50,8 +57,8 @@ export function parseValuesSpec(text: string): ValuesCardSpec | null {
       const mat = typeof raw.material === "string" ? raw.material : raw.clip;
       if (!(typeof mat === "string" && /^Assets\/.+\.mat$/.test(mat))) return null;
       const values = (Array.isArray(raw.values) ? raw.values : [])
-        .filter((v): v is ValueBinding => !!v && typeof v.property === "string" && v.property !== "")
-        .map((v) => ({ path: mat, type: "Material", property: v.property }))
+        .filter((v): v is ValueBinding & { value?: unknown } => !!v && typeof v.property === "string" && v.property !== "")
+        .map((v) => ({ path: mat, type: "Material", property: v.property, ...suggestedOf(v) }))
         .slice(0, 60);
       if (!values.length) return null;
       return { target: "material", clip: mat, title: typeof raw.title === "string" ? raw.title : undefined, values };
@@ -59,8 +66,8 @@ export function parseValuesSpec(text: string): ValuesCardSpec | null {
     if (target !== "scene" && target !== "clip") return null;
     if (target === "clip" && !(typeof raw.clip === "string" && /^Assets\/.+\.anim$/.test(raw.clip))) return null;
     const values = (Array.isArray(raw.values) ? raw.values : [])
-      .filter((v): v is ValueBinding => !!v && typeof v.property === "string" && v.property !== "")
-      .map((v) => ({ path: typeof v.path === "string" ? v.path : "", type: typeof v.type === "string" ? v.type : undefined, property: v.property }))
+      .filter((v): v is ValueBinding & { value?: unknown } => !!v && typeof v.property === "string" && v.property !== "")
+      .map((v) => ({ path: typeof v.path === "string" ? v.path : "", type: typeof v.type === "string" ? v.type : undefined, property: v.property, ...suggestedOf(v) }))
       .slice(0, 60);
     if (!values.length) return null;
     return { target, clip: raw.clip, title: typeof raw.title === "string" ? raw.title : undefined, values };
@@ -148,7 +155,7 @@ function rowLabel(b: ValueBinding): { name: string; where: string } {
  * 写真はカードの値が変える場所に寄る（体のシェイプキー・靴の表示なども写る）。
  * ★以前は顔に固定で、体のつまみを動かしても写真で確かめられなかった（2026-11-13、本人の指摘）
  */
-function focusOf(s: ValuesCardSpec): { framing: "focus"; focus: ValueBinding[] } {
+function focusOf(s: { values: ValueBinding[] }): { framing: "focus"; focus: ValueBinding[] } {
   return { framing: "focus", focus: s.values.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })) };
 }
 
@@ -162,7 +169,11 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const specKey = JSON.stringify(spec);
+  /** カードに足したシェイプキー（「シェイプキーを足す」。この画面の間だけ） */
+  const [extra, setExtra] = useState<ValueBinding[]>([]);
+  const values = useMemo<ValuesCardSpec["values"]>(() => [...spec.values, ...extra], [spec.values, extra]);
+  const card = useMemo<ValuesCardSpec>(() => ({ ...spec, values }), [spec, values]);
+  const specKey = JSON.stringify(card);
   /** 撮る元（表情の .anim が撮れなければ当てない顔）。shoot が決める */
   const baseRef = useRef<string>("(none)");
   /** 動かしている途中の値（その場の撮影が読む。state は描くため、こちらは最新を読むため） */
@@ -189,7 +200,11 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   const load = useCallback(async () => {
     const s = JSON.parse(specKey) as ValuesCardSpec;
     try {
-      const res = await readBindingValues({ kind: s.target, clipPath: s.clip, bindings: s.values });
+      const res = await readBindingValues({
+        kind: s.target,
+        clipPath: s.clip,
+        bindings: s.values.map(({ path, type, property }) => ({ path, ...(type ? { type } : {}), property })),
+      });
       setStates(res.items);
     } catch (e) {
       setError(e);
@@ -236,10 +251,13 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     l.busy = true;
     l.again = false;
     const gen = ++l.gen;
-    const overrides = Object.entries(draftsRef.current).map(([i, value]) => ({ ...spec.values[Number(i)], value }));
+    const overrides = Object.entries(draftsRef.current).map(([i, value]) => {
+      const { path, type, property } = values[Number(i)];
+      return { path, ...(type ? { type } : {}), property, value };
+    });
     // 動かしている間は速さを優先して小さめに撮る（見せる大きさの 3/4、512 まで）
     const px = shotPixels(imageSizeRef.current * 0.75, 768);
-    previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides, ...focusOf(spec), ...viewArgs(viewRef.current) })
+    previewClips({ clips: [baseRef.current], width: px, height: px, quality: 70, overrides, ...focusOf(card), ...viewArgs(viewRef.current) })
       .then((res) => {
         const it = res.items[0];
         if (gen === live.current.gen && it?.ok && it.image) setImage(`data:image/jpeg;base64,${it.image}`);
@@ -270,7 +288,8 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
 
   /** 1つ書く。続けて動かしたときは順番に書く。値が変わっていなければ書かない（押して離しただけ） */
   const commit = (index: number, value: number, remove = false) => {
-    const b = spec.values[index];
+    const { path, type, property } = values[index];
+    const b: ValueBinding = { path, ...(type ? { type } : {}), property };
     const st = states?.[index];
     if (!remove && st?.exists && st.value === value) {
       clearDraft(index);
@@ -294,6 +313,41 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
         bumpHistory();
         await load();
         clearDraft(index);
+        await shoot();
+      } catch (e) {
+        setError(e);
+        await load();
+      } finally {
+        setBusy(false);
+      }
+    });
+  };
+
+  /**
+   * 提示した値に戻す（動かしたあと、Claude が出した値へまとめて戻す。1回の操作で、操作履歴の1件）。
+   * ★戻す手段が無く、動かしたら元の値を覚えておくしかなかった（2026-11-19、本人の頼み）
+   */
+  const resetTargets = values
+    .map((v, i) => ({ v, i, st: states?.[i] }))
+    .filter(({ v, st }) => v.suggested !== undefined && !!st && !st.error && (!st.exists || Math.abs(st.value - v.suggested) > 1e-4));
+  const resetToSuggested = () => {
+    if (!resetTargets.length) return;
+    queue.current = queue.current.then(async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const job = await submitValuesEdit({
+          kind: spec.target,
+          clipPath: spec.clip,
+          values: resetTargets.map(({ v }) => ({ path: v.path, ...(v.type ? { type: v.type } : {}), property: v.property, value: v.suggested! })),
+          label: t("values.label_reset"),
+        });
+        await awaitJobDone(job.id, "values.save_failed");
+        notifyUnityContentChanged();
+        bumpHistory();
+        draftsRef.current = {};
+        setDrafts({});
+        await load();
         await shoot();
       } catch (e) {
         setError(e);
@@ -429,7 +483,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
           </div>
         )}
         <ul className={styles.valuesList}>
-          {spec.values.map((b, i) => {
+          {values.map((b, i) => {
             const st = states?.[i];
             const { name, where } = rowLabel(b);
             const value = drafts[i] ?? st?.value ?? 0;
@@ -500,7 +554,110 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
           })}
         </ul>
       </div>
+      {(spec.target !== "material" || resetTargets.length > 0) && (
+        <div className={styles.valuesCardActions}>
+          {spec.target !== "material" && (
+            <AddShapeKey
+              values={values}
+              onAdd={(b) => setExtra((xs) => [...xs, b])}
+            />
+          )}
+          {values.some((v) => v.suggested !== undefined) && (
+            <button
+              type="button"
+              className={`${styles.button} ${styles.buttonSm}`}
+              disabled={!states || busy || resetTargets.length === 0}
+              title={t("values.reset_hint")}
+              onClick={resetToSuggested}
+            >
+              {t("values.reset")}
+            </button>
+          )}
+        </div>
+      )}
       {error ? <ErrorNotice error={error} /> : null}
     </section>
+  );
+}
+
+/**
+ * 「シェイプキーを足す」: カードに無いシェイプキーを、同じメッシュ（無ければ Body）から探して足す。
+ * ★カードには Claude が選んだ値しか出ず、ほかのシェイプキーを動かせなかった（2026-11-19、本人の頼み）
+ */
+function AddShapeKey({ values, onAdd }: { values: ValueBinding[]; onAdd: (b: ValueBinding) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState<ValueBinding[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [q, setQ] = useState("");
+  const meshes = useMemo(() => {
+    const paths = [...new Set(values.filter((v) => v.property.startsWith("blendShape.")).map((v) => v.path))];
+    return paths.length ? paths : ["Body"];
+  }, [values]);
+  useEffect(() => {
+    if (!open || all) return;
+    let alive = true;
+    readBindingValues({ kind: "scene", bindings: meshes.map((path) => ({ path, type: "SkinnedMeshRenderer", property: "blendShape.*" })) })
+      .then((res) => {
+        if (!alive) return;
+        // blendShape.* を広げると、各行に道筋と名前が付いて返る
+        const items = (res.items as (BindingValueState & { path?: string; property?: string })[])
+          .filter((x) => typeof x.property === "string" && x.property.startsWith("blendShape.") && x.property !== "blendShape.*")
+          .map((x) => ({ path: x.path ?? "", type: "SkinnedMeshRenderer", property: x.property! }));
+        setAll(items);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [open, all, meshes]);
+  const have = new Set(values.map((v) => `${v.path}/${v.property}`));
+  const needle = q.trim().toLowerCase();
+  const shown = (all ?? [])
+    .filter((b) => !have.has(`${b.path}/${b.property}`))
+    .filter((b) => !needle || b.property.toLowerCase().includes(needle))
+    .slice(0, 80);
+  if (!open) {
+    return (
+      <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => setOpen(true)}>
+        {t("values.add_shape")}
+      </button>
+    );
+  }
+  return (
+    <div className={styles.valuesAdd}>
+      <div className={styles.valuesAddHead}>
+        <input
+          type="search"
+          className={styles.field}
+          placeholder={t("values.add_shape_search")}
+          aria-label={t("values.add_shape_search")}
+          value={q}
+          autoFocus
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => setOpen(false)}>
+          {t("values.add_shape_close")}
+        </button>
+      </div>
+      {failed ? (
+        <p className={styles.muted}>{t("values.add_shape_failed")}</p>
+      ) : !all ? (
+        <p className={styles.muted}>{t("common.loading")}</p>
+      ) : shown.length === 0 ? (
+        <p className={styles.muted}>{t("values.add_shape_none")}</p>
+      ) : (
+        <ul className={styles.valuesAddList}>
+          {shown.map((b) => (
+            <li key={`${b.path}/${b.property}`}>
+              <button type="button" className={styles.valuesAddItem} onClick={() => onAdd(b)}>
+                {b.property.replace(/^blendShape\./, "")}
+                {meshes.length > 1 && <span className={styles.muted}> {b.path}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

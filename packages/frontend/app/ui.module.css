@@ -533,7 +533,10 @@ input.field[type="search"] {
   display: inline-grid;
   place-items: center;
   box-sizing: border-box;
+  /* ★字を白で決めていて、暗いテーマで点が明るい色（水色・黄色）になると数が読みにくかった（2026-11-19、本人の指摘）。
+     点の色の明るさから、白か黒を選ぶ（相対色。使えないブラウザは白のまま） */
   color: #fff;
+  color: oklch(from var(--dot, #000) clamp(0, (0.68 - l) * 1000, 1) 0 0);
   font-size: var(--ui-font-tiny);
   font-weight: 700;
   line-height: 1;
@@ -541,15 +544,18 @@ input.field[type="search"] {
 }
 
 .unityDotStopped {
-  background: var(--muted);
+  --dot: var(--muted);
+  background: var(--dot);
 }
 
 .unityDotBusy {
-  background: var(--busy);
+  --dot: var(--busy);
+  background: var(--dot);
 }
 
 .unityDotRunning {
-  background: var(--ok);
+  --dot: var(--ok);
+  background: var(--dot);
 }
 
 .unityStatusProject {
@@ -4234,13 +4240,94 @@ input.field[type="search"] {
   gap: 4px;
 }
 
+/* ★名前を横に並べると、写真の横の狭い列で「e…」「mc」まで縮んで何の値か分からなかった（2026-11-19、本人の
+   スクショ）。名前は上の行に全幅で出し、下の行にスライダー・数・外す を並べる */
 .valuesRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(80px, 1.4fr) 64px auto;
+  grid-template-columns: minmax(80px, 1fr) 64px auto;
+  grid-template-areas:
+    "name name name"
+    "slider number remove";
   align-items: center;
-  gap: 8px;
-  min-height: var(--row-h);
+  column-gap: 8px;
+  row-gap: 0;
+  padding-bottom: 4px;
   font-size: var(--ui-font);
+}
+
+.valuesRow > .valuesName {
+  grid-area: name;
+}
+
+.valuesRow > .valuesSlider {
+  grid-area: slider;
+}
+
+.valuesRow > .valuesNumber {
+  grid-area: number;
+}
+
+.valuesRow > .valuesRemove {
+  grid-area: remove;
+}
+
+/* 範囲の無い値（スライダーが無い）・オン/オフは、数やチェックを左に寄せる */
+.valuesRow > input[type="checkbox"] {
+  grid-area: slider;
+  justify-self: start;
+}
+
+.valuesCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+
+.valuesAdd {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.valuesAddHead {
+  display: flex;
+  gap: 6px;
+}
+
+.valuesAddHead > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.valuesAddList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.valuesAddItem {
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 8px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.valuesAddItem:hover {
+  background: var(--raised);
 }
 
 /* まだ曲線の無い値（動かすと足される） */
