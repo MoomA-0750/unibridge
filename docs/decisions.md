@@ -1792,3 +1792,12 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 帯の下までメニューバーを伸ばした版（432fb4b）を本人がホーム画面に入れ直すと、メニューバーが時刻の帯に潜って詰まり、ぼかしも残った。tofu の CSS には帯の分の余白が入っていたので、ホーム画面から開いた画面では safe-area-inset-top が 0 で、画面は帯の下に入っていない（iOS 26.1 から帯の下に描かなくなったという報告もある。WebKit Bug 301994）。本人の判断で、帯の色をそろえるのはやめて戻した（revert）。
 - 2枚のスクショでは、ぼかしは時刻の帯の下の端から約 25〜30pt、画面の上に重なっている。Apple は文書にしていない iOS 26 の振る舞いで、決まった直し方は見つからなかった。
 - 決めたこと: ホーム画面から開いた iPhone・iPad（display-mode: standalone かつ -webkit-touch-callout がある）のときだけ、メニューバーの上に 30px の空きを足す。ぼかしは空きにだけ掛かる。スマホ幅のポップオーバーも同じだけ下げる。実機で見ていないので、本人に見てもらう（足りなければ空きを広げる）。
+
+## 2026-11-19 等幅の字体をそろえ、Murecho と組む候補を探す
+
+- 本人の指摘: コンソールと Claude パネルの等幅の字体が違う。いったん Geist Mono にそろえ、Murecho と相性のよい等幅を探してほしい。
+- 分かったこと: 等幅の指定が3通りあった。Geist Mono（コンソールなど 8 か所）、OS の等幅（Claude の返答のコード ui-monospace など 3 か所）、定義の無い変数（`--font-mono`・`--mono`。結果は OS の等幅）。
+- 直したこと: `--font-mono`（Geist Mono → Murecho → OS の等幅）を1つ置き、全部をそれにした（コードの編集 CodeEditor も）。Geist Mono に無い日本語は、本文と同じ Murecho で出る。
+- 候補（Google Fonts）: 比べる頁（https://claude.ai/artifact/TQpefQobRuq67bPaCLt6XU）に、コンソールの行・コード・日本語まじりの見本と、その場で測った x の高さを並べた。第一候補は M PLUS 1 Code（日本語も等幅で、日本語まじりのログの桁がそろう。骨格が Murecho と同じ開いたゴシック）、次が IBM Plex Mono。本人が選ぶまでは Geist Mono のまま。
+- NVENC: コンソールに「Frame Dimension less than the minimum supported value」が出ていた（小さすぎる枠を動画にしようとした）。動画の枠は短い辺を 160px 以上にする（縦横比のまま広げ、画面は枠に合わせて縮めて出す）。
+- salt-avatar の iOS: 会話が、テクスチャの縮小の設定が Android の欄にだけ入っていて iOS の欄は 2048 のままだったのを見つけ、iOS の欄を Android にそろえた（61 枚）。本人が iPhone で同意を押し、版 10 で上がった（09:18 → 09:28）。PC 版 8・Quest 版 9・iOS 版 10 がそろった。
