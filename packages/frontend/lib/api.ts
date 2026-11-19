@@ -2254,6 +2254,11 @@ export type AssistantSession = {
   updatedAt: string;
 };
 
+/** 何も選んでいないときに Claude Code が使うモデル（別名か id）と Effort。分からなければ null */
+export function fetchAssistantDefaults(): Promise<{ model: string | null; effort: AssistantChoice["effort"] | null }> {
+  return request("/api/assistant/defaults", { cache: "no-store" });
+}
+
 export function fetchAssistantSessions(): Promise<{ sessions: AssistantSessionSummary[]; running: string | null }> {
   return request("/api/assistant/sessions", { cache: "no-store" });
 }

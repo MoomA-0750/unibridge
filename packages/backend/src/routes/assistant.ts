@@ -30,6 +30,28 @@ import {
 export const assistantRouter = new Hono();
 
 // 一覧（新しい順）。返答中のものが分かる
+/**
+ * 何も選んでいないときに Claude Code が使うモデルと Effort（本人の Claude Code の設定から）。入力欄の下のメニューで、
+ * どれが既定かを示すのに使う（「既定のモデル」とだけ出ていて、どれか分からなかった。2026-11-19、本人の指摘）。
+ * 優先: 環境変数（ANTHROPIC_MODEL・CLAUDE_CODE_EFFORT_LEVEL）→ ~/.claude/settings.json（model・effortLevel）。
+ * 分からなければ null（画面はモデルを opus、Effort をモデルの既定とみなす）
+ */
+assistantRouter.get("/defaults", (c) => {
+  let settings: { model?: unknown; effortLevel?: unknown } = {};
+  try {
+    const home = process.env.USERPROFILE || process.env.HOME || "";
+    settings = JSON.parse(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8"));
+  } catch {
+    // 設定が無い・読めない
+  }
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const effort = str(process.env.CLAUDE_CODE_EFFORT_LEVEL) ?? str(settings.effortLevel);
+  return c.json({
+    model: str(process.env.ANTHROPIC_MODEL) ?? str(settings.model),
+    effort: effort && ["low", "medium", "high", "xhigh", "max"].includes(effort) ? effort : null,
+  });
+});
+
 assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), running: runningSessionId() }));
 
 // 使用量の上限（5時間・週。Claude Code が返答の中で知らせた最後のもの）。入力欄の下の輪から見る

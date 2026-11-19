@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ASSISTANT_EFFORTS, ASSISTANT_MODELS, type AssistantChoice } from "@/lib/api";
+import { ASSISTANT_EFFORTS, ASSISTANT_MODELS, fetchAssistantDefaults, type AssistantChoice } from "@/lib/api";
 import { useT } from "../context/LocaleContext";
 import { Icon } from "./Icon";
 import styles from "../ui.module.css";
 
 // ---------------------------------------------------------------------------
 // 入力欄の下の「モデル Effort」（claude.ai と同じ形。2026-11-19、本人の頼み）。
-// 押すと上に一覧を開き、モデル（既定・Opus・Fable・Sonnet・Haiku）と Effort（既定・Low〜Max）を選ぶ。
+// 押すと上に一覧を開き、モデル（Opus・Fable・Sonnet・Haiku）と Effort（Low〜Max）を選ぶ。既定の項目には薄く「既定」と添える。
 // 選んだものは端末ごとに覚え、次の発言から使う（返答中に変えたら、今の返答の区切りで Claude を起動し直す）
 // ---------------------------------------------------------------------------
 
@@ -34,38 +34,56 @@ function writeChoice(c: AssistantChoice) {
   }
 }
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+type Model = (typeof ASSISTANT_MODELS)[number];
+type Effort = (typeof ASSISTANT_EFFORTS)[number];
+
+/** 別名が今指すモデルの名前（Claude Code の別名は、その系列の最新を指す） */
+const MODEL_NAMES: Record<Model, string> = { opus: "Opus 5.5", fable: "Fable 5.2", sonnet: "Sonnet 5.5", haiku: "Haiku 5.5" };
+
+/** 別名か id（claude-opus-5-5・opus[1m] など）から系列の別名を引く */
+function aliasOf(model: string | null | undefined): Model | null {
+  const m = (model ?? "").toLowerCase();
+  return ASSISTANT_MODELS.find((a) => m.includes(a)) ?? null;
+}
 
 /**
  * Effort を選んでいないとき、Claude Code が使う Effort。モデルで決まる（Claude Code の文書の model-config の
  * 「Default」: Fable 5.2・Opus 5.5・Sonnet 5.5・Haiku 5.5 は medium、Opus 4.7 は xhigh、ほかは high）。
- * ★「Default」とだけ出していて、今どれなのか分からなかった（2026-11-19、本人の指摘）。
- * modelId は返答している Claude のモデルの id（無ければ選んだ別名。別名は今どれも 5 系を指す）
+ * 設定の effortLevel があればそれ。ただし Opus 5.5 には、利用者の設定の effortLevel は効かない（同じ文書）。
+ * modelId は返答している Claude のモデルの id（無ければ別名。別名は今どれも 5 系を指す）
  */
-function defaultEffort(modelId: string | undefined, alias: string | undefined): (typeof ASSISTANT_EFFORTS)[number] {
+function defaultEffort(modelId: string | undefined, settingsEffort: Effort | null): Effort {
   const id = (modelId ?? "").toLowerCase();
+  const opus55 = /opus(-5-5)?$|opus-5-5|^opus/.test(id) && !/opus-4/.test(id);
+  if (settingsEffort && !opus55) return settingsEffort;
   if (/opus-4-7/.test(id)) return "xhigh";
-  if (/(opus|sonnet|haiku)-5|fable-5/.test(id)) return "medium";
-  if (!id) return "medium"; // 別名（opus・fable・sonnet・haiku）か Claude Code の既定（opus）は 5 系
-  return alias ? "medium" : "high";
+  if (!id || /(opus|sonnet|haiku)(-5|$)|fable/.test(id)) return "medium";
+  return "high";
 }
 
 export function ModelEffortMenu({
   choice,
   onChange,
   runningModel,
-  runningModelId,
 }: {
   choice: AssistantChoice;
   onChange: (c: AssistantChoice) => void;
-  /** 今返答している Claude のモデル名（「Opus 5.5」など。既定を選んでいるときに見せる） */
-  runningModel: string | null;
-  /** 今返答している Claude のモデルの id（Effort の既定を決めるため） */
-  runningModelId?: string;
+  /** 今返答している Claude のモデルの id（claude-opus-5-5 など。名前と Effort の既定を決めるため） */
+  runningModel?: string;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [defaults, setDefaults] = useState<{ model: string | null; effort: Effort | null } | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchAssistantDefaults()
+      .then((d) => alive && setDefaults({ model: d.model, effort: d.effort ?? null }))
+      .catch(() => alive && setDefaults({ model: null, effort: null }));
+    return () => {
+      alive = false;
+    };
+  }, []);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -86,11 +104,16 @@ export function ModelEffortMenu({
     writeChoice(c);
     onChange(c);
   };
-  const modelLabel = choice.model ? cap(choice.model) : (runningModel ?? t("assistant.model_default"));
-  // 選んだモデルが今のモデルと違えば、選んだ別名で既定を決める
-  const usedId = choice.model && !(runningModelId ?? "").toLowerCase().includes(choice.model) ? undefined : runningModelId;
-  const defaultLabel = t("assistant.effort_default_is", { level: t(`assistant.effort_${defaultEffort(usedId, choice.model)}`) });
-  const effortLabel = choice.effort ? t(`assistant.effort_${choice.effort}`) : defaultLabel;
+  // ★「既定」を1つの選択肢にせず、既定に当たる項目の後ろに薄い字で「既定」と添える。下の表示には「既定」と出さず、
+  //   今使うモデルと Effort の名前を出す（「Default model」「Default」ではどれか分からなかった。2026-11-19、本人の指摘）
+  const defaultModel: Model = aliasOf(defaults?.model) ?? "opus";
+  const model: Model = choice.model ?? defaultModel;
+  const runningAlias = aliasOf(runningModel);
+  const nameOf = (m: Model) => MODEL_NAMES[m];
+  const modelId = runningAlias === model ? runningModel : model;
+  const effortDefault = defaultEffort(modelId, defaults?.effort ?? null);
+  const effort: Effort = choice.effort ?? effortDefault;
+  const tag = <span className={styles.modelMenuDefaultTag}>{t("assistant.default_tag")}</span>;
 
   return (
     <span className={styles.modelMenuRoot} ref={rootRef}>
@@ -103,43 +126,48 @@ export function ModelEffortMenu({
           setOpen((v) => !v);
         }}
       >
-        <span>{modelLabel}</span>
-        <span className={styles.modelMenuEffort}>{effortLabel}</span>
+        <span>{nameOf(model)}</span>
+        <span className={styles.modelMenuEffort}>{t(`assistant.effort_${effort}`)}</span>
+        <Icon name="chevronDown" size={12} />
       </button>
       {open && (
         <div className={styles.modelMenu} role="menu" aria-label={t("assistant.model_menu")}>
-          {[undefined, ...ASSISTANT_MODELS].map((m) => (
+          {ASSISTANT_MODELS.map((m) => (
             <button
-              key={m ?? "default"}
+              key={m}
               type="button"
               role="menuitemradio"
-              aria-checked={choice.model === m}
+              aria-checked={model === m}
               className={styles.modelMenuItem}
               onClick={() => {
-                set({ ...choice, model: m });
+                // 既定と同じものを選んだら「選んでいない」に戻す（既定が変われば付いていく）
+                set({ ...choice, model: m === defaultModel ? undefined : m });
                 setOpen(false);
               }}
             >
-              <span>{m ? cap(m) : t("assistant.model_default")}</span>
-              {choice.model === m && <Icon name="check" />}
+              <span>
+                {nameOf(m)}
+                {m === defaultModel && tag}
+              </span>
+              {model === m && <Icon name="check" />}
             </button>
           ))}
           <div className={styles.modelMenuSeparator} role="separator" />
           {/* ★Effort を縦に開くと、パネルの上で一覧が切れた（2026-11-19）。横に並べて選ぶ */}
           <div className={styles.modelMenuEffortRow}>
             <span>Effort</span>
-            <span className={styles.modelMenuEffort}>{effortLabel}</span>
           </div>
           <div className={styles.modelMenuChips} role="group" aria-label="Effort">
-            {[undefined, ...ASSISTANT_EFFORTS].map((e) => (
+            {ASSISTANT_EFFORTS.map((e) => (
               <button
-                key={e ?? "default"}
+                key={e}
                 type="button"
-                aria-pressed={choice.effort === e}
+                aria-pressed={effort === e}
                 className={styles.modelMenuChip}
-                onClick={() => set({ ...choice, effort: e })}
+                onClick={() => set({ ...choice, effort: e === effortDefault ? undefined : e })}
               >
-                {e ? t(`assistant.effort_${e}`) : defaultLabel}
+                {t(`assistant.effort_${e}`)}
+                {e === effortDefault && tag}
               </button>
             ))}
           </div>

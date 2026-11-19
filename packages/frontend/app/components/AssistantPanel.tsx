@@ -31,7 +31,7 @@ import { toolKey, toolDetail } from "@/lib/assistant-tools";
 import { useUploadOptional } from "../context/UploadContext";
 import { UploadConsentCard } from "./UploadDialogHost";
 import { ZoomableImage } from "./ZoomableImage";
-import { ContextRing, shortModelName } from "./ContextRing";
+import { ContextRing } from "./ContextRing";
 import { ModelEffortMenu, readChoice } from "./ModelEffortMenu";
 import type { AssistantChoice } from "@/lib/api";
 import { ErrorNotice } from "./ErrorNotice";
@@ -1045,7 +1045,7 @@ export function AssistantPanel() {
           </div>
         </div>
         <div className={styles.composerMeta}>
-          <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={shortModelName(session?.model)} runningModelId={session?.model} />
+          <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={session?.model} />
           {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto。▾ はこちらで描く（選択欄の既定の見た目は外す） */}
           <span className={styles.composerModeWrap}>
           <select
@@ -1064,14 +1064,13 @@ export function AssistantPanel() {
           </span>
           {/* ★`(整理中 || 大きさ) && …` と書いていて、大きさが 0 の会話では式が数の 0 になり、輪の代わりに「0」の字だけが
               出て押せなかった（2026-11-19、本人の指摘）。会話があれば、0 でも輪を出す */}
-          {session && (
+          {/* 新しい会話でも最初から空の輪を出す（2026-11-19、本人の頼み） */}
             <ContextRing
               tokens={session?.context?.tokens ?? 0}
               compactAt={session?.compactAt ?? 150_000}
               compactions={session?.context?.compactions ?? 0}
               compacting={!!session?.compacting}
             />
-          )}
         </div>
         {/* 初めての人向けの説明。会話が始まったら出さない（スマホでは会話の場所が狭くなる） */}
         {messages?.length === 0 && <p className={styles.previewHint}>{t("assistant.note")}</p>}

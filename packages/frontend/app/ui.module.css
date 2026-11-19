@@ -4866,6 +4866,17 @@ input.field[type="search"] {
   color: var(--muted);
 }
 
+/* 既定に当たる項目の後ろの薄い「既定」 */
+.modelMenuDefaultTag {
+  margin-left: 6px;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.modelMenuButton > svg {
+  color: var(--muted);
+}
+
 .modelMenuItem {
   display: flex;
   justify-content: space-between;
@@ -6438,13 +6449,15 @@ input.field[type="search"] {
   gap: 2px;
 }
 
+/* ★行の形はほかの一覧（Hierarchy）と同じにする: 触れると面、選んでいる行は面と行の内側の青い枠。左の縦線と灰色の面の
+   選び方はここだけの形だった（2026-11-19、本人の指摘） */
 .assistantSessionRow {
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -6455,12 +6468,16 @@ input.field[type="search"] {
 }
 
 .assistantSessionRow:hover {
-  background: var(--hover);
+  background: var(--raised);
 }
 
 .assistantSessionRow[aria-current="true"] {
-  background: var(--hover);
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.assistantSessionRow > .muted {
+  font-size: var(--ui-font-small);
 }
 
 .assistantSessionRowTitle {
