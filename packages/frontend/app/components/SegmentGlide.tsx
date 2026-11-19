@@ -48,8 +48,17 @@ function glide(el: HTMLElement, src: From) {
   }
   const to = el.getBoundingClientRect();
   if (to.width === 0 || (Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1 && Math.abs(from.width - to.width) < 1)) return;
-  const bg = src.bg;
-  if (!bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)") return;
+  // 面の見た目は外れた側から（切り替えの部品は色を 120ms で変えるので、付け替わった瞬間の新しい側はまだ透明）。
+  // 外れた側がもう透明なら（色の変化の無い dockview のタブ）新しい側から読む
+  const clear = (c: string) => !c || c === "transparent" || c === "rgba(0, 0, 0, 0)";
+  let { bg, radius, shadow } = src;
+  if (clear(bg)) {
+    const cs = getComputedStyle(el);
+    bg = cs.backgroundColor;
+    radius = cs.borderRadius;
+    shadow = cs.boxShadow;
+  }
+  if (clear(bg)) return;
 
   const pcs = getComputedStyle(parent);
   if (pcs.position === "static") parent.style.position = "relative";
@@ -67,8 +76,8 @@ function glide(el: HTMLElement, src: From) {
     width: `${to.width}px`,
     height: `${to.height}px`,
     background: bg,
-    borderRadius: src.radius,
-    boxShadow: src.shadow,
+    borderRadius: radius,
+    boxShadow: shadow,
     pointerEvents: "none",
     zIndex: "-1",
   } satisfies Partial<CSSStyleDeclaration>);
@@ -96,16 +105,12 @@ function glide(el: HTMLElement, src: From) {
   anim.oncancel = done;
 }
 
-/**
- * 外れた側を少しの間覚えておく。★dockview は「前のタブから外す」と「新しいタブに付ける」を別々の書き換えで行い、
- * 同じまとまりの中で組にできなかった（タブが滑らなかった）
- */
+/** 外れた側を少しの間覚えておく（外す・付けるが別々の書き換えで来る部品のため） */
 const recentOff = new WeakMap<Element, { from: From; at: number }>();
 const RECENT_MS = 300;
 /** 付いた側も少しの間覚えておく（外す方が後に来たとき） */
 const recentOn = new WeakMap<Element, { el: HTMLElement; at: number }>();
-/** 最後にタブを押した時刻（dockview がタブを作り直すのを見張る間） */
-let lastTabDownAt = -Infinity;
+
 
 export function SegmentGlide() {
   useEffect(() => {
@@ -116,17 +121,6 @@ export function SegmentGlide() {
       const off = new Map<Element, From>();
       const on: HTMLElement[] = [];
       for (const m of muts) {
-        // 作り直されて現れたタブ（dockview）
-        if (m.type === "childList") {
-          // タブを押した直後だけ探す（画面の書き換えのたびに探すと重い）
-          if (performance.now() - lastTabDownAt > RECENT_MS) continue;
-          for (const n of m.addedNodes) {
-            if (!(n instanceof HTMLElement)) continue;
-            const found = n.classList.contains("dv-active-tab") ? [n] : [...n.querySelectorAll<HTMLElement>(".dv-active-tab")];
-            for (const t of found) if (t.parentElement && recentOff.has(t.parentElement)) on.push(t);
-          }
-          continue;
-        }
         const el = m.target;
         if (!(el instanceof HTMLElement)) continue;
         const now = kindOf(el.className);
@@ -165,29 +159,9 @@ export function SegmentGlide() {
         else recentOn.set(parent, { el, at: performance.now() });
       }
     });
-    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true, childList: true });
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
 
-    // ★dockview はタブを押すとタブの要素ごと作り直し、クラスの付け替えが来なかった（外れた側はもう測れない）。
-    //   押した瞬間に、その帯の今の選んだタブを覚え、作り直されて現れた新しい選んだタブと組にする
-    const onDown = (e: PointerEvent) => {
-      if (reduce.matches) return;
-      const tab = (e.target as Element | null)?.closest?.(".dv-tab");
-      const bar = tab?.parentElement;
-      if (!tab || !bar || tab.classList.contains("dv-active-tab")) return;
-      const active = bar.querySelector<HTMLElement>(":scope > .dv-active-tab");
-      if (!active) return;
-      const cs = getComputedStyle(active);
-      lastTabDownAt = performance.now();
-      recentOff.set(bar, {
-        from: { rect: active.getBoundingClientRect(), bg: cs.backgroundColor, radius: cs.borderRadius, shadow: cs.boxShadow, el: null },
-        at: performance.now(),
-      });
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    return () => {
-      mo.disconnect();
-      document.removeEventListener("pointerdown", onDown, true);
-    };
+    return () => mo.disconnect();
   }, []);
   return null;
 }
