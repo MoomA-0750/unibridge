@@ -4744,6 +4744,16 @@ input.field[type="search"] {
   display: inline-flex;
 }
 
+/* ★入力欄の下では、メニューを行の右端にそろえて開く。ボタンの右端にそろえると、ボタンが左に寄ったとき（右に許可の
+   モード・輪が並ぶ）幅 300px のメニューが画面の左で切れた（2026-11-19 の点検） */
+.composerMeta {
+  position: relative;
+}
+
+.composerMeta .modelMenuRoot {
+  position: static;
+}
+
 .usagePopover,
 .modelMenu {
   position: absolute;
