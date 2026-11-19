@@ -44,6 +44,8 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 
 ## 注意
 
+- ★tofu の backend は 432fb4b のまま（＋ `packages/backend/assistant/unibridge-mcp.mjs` だけ新しいものを手で置いた）。画面（packages/frontend）は最新。salt-avatar の会話が返答中で backend を起こし直せなかったため。会話の返答とアップロードの依頼が終わったら、tofu で `git checkout -- packages` してから `dep.ps1` で全部を入れる（Claude の決まりの書き足し d5d2f58 が入る）
+
 - tofu へ反映する前は `/api/tasks`（各プロジェクト）と `/api/assistant/sessions` の running を、反映の命令とは別の呼び出しで確かめてから。backend を変えたら `dep.ps1`（backend を起動し直す。Unity も起動し直す）、frontend・Unity のスクリプトだけなら `dep-front.ps1`
 - 調べる間に本人のシーンを保存しない。データを消すのは本人に直接確かめてから
 - 試しに作るのは ub-world-test（試験用）で。salt-avatar は本人が使っている
