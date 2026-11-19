@@ -814,6 +814,14 @@ code {
   background-color: transparent !important;
 }
 
+/* 印が外れた側は、滑っている間すぐ面を消す（色の変化で二重に見えないように） */
+[data-glide-off],
+[data-gliding] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  transition-property: transform, color !important;
+}
+
 /* ---------------------------------------------------------------------------
    動きを減らす設定: 位置・大きさの動きは消し、色と薄さの変化だけを短く残す
 --------------------------------------------------------------------------- */

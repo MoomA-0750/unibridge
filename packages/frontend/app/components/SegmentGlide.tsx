@@ -27,9 +27,13 @@ function kindOf(cls: string): Kind | null {
 }
 
 /** 滑っている面（親ごとに1つ） */
-const ghosts = new WeakMap<Element, { ghost: HTMLElement; target: HTMLElement; anim: Animation }>();
+const ghosts = new WeakMap<Element, { ghost: HTMLElement; target: HTMLElement; off: HTMLElement | null; anim: Animation }>();
 
-function glide(el: HTMLElement, from: DOMRect) {
+/** 外れた側の位置と、そのときの面の見た目（付け替わった瞬間はまだ選んだときの色。新しい側は色の変化の途中で透明） */
+type From = { rect: DOMRect; bg: string; radius: string; shadow: string; el: HTMLElement | null };
+
+function glide(el: HTMLElement, src: From) {
+  let from = src.rect;
   const parent = el.parentElement;
   if (!parent) return;
   // 途中の面があれば、その今の位置から始める
@@ -39,13 +43,12 @@ function glide(el: HTMLElement, from: DOMRect) {
     running.anim.cancel();
     running.ghost.remove();
     delete running.target.dataset.gliding;
+    if (running.off) delete running.off.dataset.glideOff;
     ghosts.delete(parent);
   }
   const to = el.getBoundingClientRect();
   if (to.width === 0 || (Math.abs(from.left - to.left) < 1 && Math.abs(from.top - to.top) < 1 && Math.abs(from.width - to.width) < 1)) return;
-  // 面の色は、選んだ側が今持っている色（消す前に読む）
-  const cs = getComputedStyle(el);
-  const bg = cs.backgroundColor;
+  const bg = src.bg;
   if (!bg || bg === "transparent" || bg === "rgba(0, 0, 0, 0)") return;
 
   const pcs = getComputedStyle(parent);
@@ -64,13 +67,15 @@ function glide(el: HTMLElement, from: DOMRect) {
     width: `${to.width}px`,
     height: `${to.height}px`,
     background: bg,
-    borderRadius: cs.borderRadius,
-    boxShadow: cs.boxShadow,
+    borderRadius: src.radius,
+    boxShadow: src.shadow,
     pointerEvents: "none",
     zIndex: "-1",
   } satisfies Partial<CSSStyleDeclaration>);
   parent.appendChild(ghost);
   el.dataset.gliding = "";
+  // 外れた側は、色をゆっくり抜かずにすぐ消す（滑る面と二重に見えないように）
+  if (src.el) src.el.dataset.glideOff = "";
 
   const anim = ghost.animate(
     [
@@ -79,12 +84,13 @@ function glide(el: HTMLElement, from: DOMRect) {
     ],
     { duration: DURATION_MS, easing: EASING },
   );
-  ghosts.set(parent, { ghost, target: el, anim });
+  ghosts.set(parent, { ghost, target: el, off: src.el, anim });
   const done = () => {
     if (ghosts.get(parent)?.ghost !== ghost) return;
     ghosts.delete(parent);
     ghost.remove();
     delete el.dataset.gliding;
+    if (src.el) delete src.el.dataset.glideOff;
   };
   anim.onfinish = done;
   anim.oncancel = done;
@@ -96,20 +102,29 @@ export function SegmentGlide() {
     const mo = new MutationObserver((muts) => {
       if (reduce.matches) return;
       // 同じ書き換えの中で「外れた側」の位置と「付いた側」を集めて、同じ親どうしで組にする
-      const off = new Map<Element, DOMRect>();
+      const off = new Map<Element, From>();
       const on: HTMLElement[] = [];
       for (const m of muts) {
         const el = m.target;
         if (!(el instanceof HTMLElement)) continue;
         const now = kindOf(el.className);
         const was = kindOf(m.oldValue ?? "");
-        if (was && !now && el.parentElement) off.set(el.parentElement, el.getBoundingClientRect());
+        if (was && !now && el.parentElement) {
+          const cs = getComputedStyle(el);
+          off.set(el.parentElement, { rect: el.getBoundingClientRect(), bg: cs.backgroundColor, radius: cs.borderRadius, shadow: cs.boxShadow, el });
+        }
         else if (now && !was) on.push(el);
       }
       for (const el of on) {
         const parent = el.parentElement;
         if (!parent) continue;
-        const from = off.get(parent) ?? (ghosts.has(parent) ? ghosts.get(parent)!.ghost.getBoundingClientRect() : null);
+        let from = off.get(parent) ?? null;
+        // 外れた側が見つからない（先に外れていた）ときは、滑っている面から
+        const running = ghosts.get(parent);
+        if (!from && running) {
+          const g = getComputedStyle(running.ghost);
+          from = { rect: running.ghost.getBoundingClientRect(), bg: g.backgroundColor, radius: g.borderRadius, shadow: g.boxShadow, el: null };
+        }
         if (from) glide(el, from);
       }
     });
