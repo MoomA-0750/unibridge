@@ -72,6 +72,7 @@ public static partial class UnibridgeTools
                 pose = ClipPreviewPose(avatar, framing == "body" ? "body" : "face");
 
             var items = new List<string>();
+            List<Renderer> sceneRenderers = null;
             string[] wanted = File.ReadAllLines(clipsFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
             // コマ撮り: 1つのクリップを何時点かで撮る（-times 0,0.5,1 は秒）。-sheet 1 なら全部を1枚に並べる
             float[] times = (GetArg("-times") ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0)
@@ -111,7 +112,12 @@ public static partial class UnibridgeTools
                             foreach (BindingItem o in overrides.items)
                                 ApplyOneValue(avatar, o.path, ResolveBindingType(o.type, o.property), o.property, o.value, restore, touched);
                         }
-                        foreach (var smr in touched) BakeForPreview(smr, restore);
+                        // ★NDMF（Modular Avatar の Scale Adjuster・おちびちゃん化など）のプレビュー中は、画面に出ているのは
+                        //   元のメッシュではなく仮の物（影の骨で縮めた姿）。元のメッシュを焼いて置くと、元の大きさの頭の
+                        //   位置に顔だけが浮いて写り、元を止めたので NDMF も実際の顔を描かず、カードの写真が本物と違う
+                        //   表情・髪の無い顔になった（2026-11-19、本人の指摘。salt-avatar の Salt_Chibi）。仮の物を焼く
+                        sceneRenderers ??= CollectSceneRenderers();
+                        foreach (var smr in touched) BakeForPreview(smr, restore, PreviewProxyFor(smr, sceneRenderers));
                         Texture2D tex = RenderPreviewTexture(pose, width, height);
                         if (sheet) cells.Add((label, tex.GetPixels32()));
                         else WritePreviewImage(tex, outPath, quality);
@@ -286,16 +292,24 @@ public static partial class UnibridgeTools
     /// ★スクリプトから1枚だけ描く（cam.Render）ときは Unity のフレームが進まず、スキニングがやり直されない。
     ///   ブレンドシェイプの値を変えても、絵は前の形のままだった（6 つの表情が同じ顔に写った）
     /// </summary>
-    private static void BakeForPreview(SkinnedMeshRenderer smr, List<Action> restore)
+    /// <param name="proxy">NDMF のプレビューの仮の物（あれば）。形はこちらを焼き、元のシェイプキーの値を名前で写す。
+    /// 元を止めると NDMF は仮の物も描かないので、どちらも焼いた物だけが写る</param>
+    private static void BakeForPreview(SkinnedMeshRenderer smr, List<Action> restore, SkinnedMeshRenderer proxy = null)
     {
         if (smr == null || !smr.enabled || !smr.gameObject.activeInHierarchy) return;
+        SkinnedMeshRenderer source = smr;
+        if (proxy != null && proxy.sharedMesh != null && proxy.gameObject.activeInHierarchy)
+        {
+            CopyBlendShapesByName(smr, proxy, restore);
+            source = proxy;
+        }
         var baked = new Mesh();
-        smr.BakeMesh(baked, true);
-        var go = new GameObject("_UnibridgeClipBake") { hideFlags = HideFlags.HideAndDontSave, layer = smr.gameObject.layer };
-        go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
+        source.BakeMesh(baked, true);
+        var go = new GameObject("_UnibridgeClipBake") { hideFlags = HideFlags.HideAndDontSave, layer = source.gameObject.layer };
+        go.transform.SetPositionAndRotation(source.transform.position, source.transform.rotation);
         go.AddComponent<MeshFilter>().sharedMesh = baked;
         var mr = go.AddComponent<MeshRenderer>();
-        mr.sharedMaterials = smr.sharedMaterials;
+        mr.sharedMaterials = source.sharedMaterials;
         mr.shadowCastingMode = smr.shadowCastingMode;
         mr.receiveShadows = smr.receiveShadows;
         mr.probeAnchor = smr.probeAnchor;
@@ -306,6 +320,33 @@ public static partial class UnibridgeTools
             UnityEngine.Object.DestroyImmediate(go);
             UnityEngine.Object.DestroyImmediate(baked);
         });
+    }
+
+    /// <summary>元のメッシュの仮の物（NDMF のプレビュー中だけ。無ければ null）</summary>
+    private static SkinnedMeshRenderer PreviewProxyFor(SkinnedMeshRenderer smr, List<Renderer> renderers)
+    {
+        if (smr == null) return null;
+        foreach (Renderer r in renderers)
+            if (IsPreviewProxy(r) && r is SkinnedMeshRenderer p && PreviewProxyOriginal(r, renderers) == smr) return p;
+        return null;
+    }
+
+    /// <summary>シェイプキーの値を名前で写す（仮の物のメッシュは、元と並びや数が違うことがある）。戻す手順を積む</summary>
+    private static void CopyBlendShapesByName(SkinnedMeshRenderer from, SkinnedMeshRenderer to, List<Action> restore)
+    {
+        Mesh fm = from.sharedMesh, tm = to.sharedMesh;
+        if (fm == null || tm == null) return;
+        for (int i = 0; i < tm.blendShapeCount; i++)
+        {
+            int j = fm.GetBlendShapeIndex(tm.GetBlendShapeName(i));
+            if (j < 0) continue;
+            float before = to.GetBlendShapeWeight(i);
+            float now = from.GetBlendShapeWeight(j);
+            if (Mathf.Approximately(before, now)) continue;
+            int at = i;
+            to.SetBlendShapeWeight(at, now);
+            restore.Add(() => { if (to != null) to.SetBlendShapeWeight(at, before); });
+        }
     }
 
     /// <summary>
@@ -430,6 +471,10 @@ public static partial class UnibridgeTools
         }
 
         var baked = new Dictionary<SkinnedMeshRenderer, Mesh>();
+        // ★NDMF のプレビュー中は、画面に出ている姿（仮の物）の頂点で寄る。元のメッシュの頂点では、おちびちゃん化
+        //   などで縮めた姿とずれ、何も無い所（元の大きさの頭の位置）に寄った（2026-11-19）
+        List<Renderer> sceneRenderers = CollectSceneRenderers();
+        SkinnedMeshRenderer Shown(SkinnedMeshRenderer s) => PreviewProxyFor(s, sceneRenderers) is SkinnedMeshRenderer p && p.sharedMesh != null ? p : s;
         try
         {
             foreach (BindingItem it in list.items)
@@ -442,7 +487,7 @@ public static partial class UnibridgeTools
                     foreach (Renderer r in avatar.GetComponentsInChildren<Renderer>(false))
                     {
                         if (!r.sharedMaterials.Contains(mat)) continue;
-                        if (r is SkinnedMeshRenderer sm && sm.sharedMesh != null)
+                        if (r is SkinnedMeshRenderer smo && smo.sharedMesh != null && Shown(smo) is SkinnedMeshRenderer sm)
                         {
                             if (!baked.TryGetValue(sm, out Mesh bm3)) { bm3 = new Mesh(); sm.BakeMesh(bm3, true); baked[sm] = bm3; }
                             Matrix4x4 m3 = Matrix4x4.TRS(sm.transform.position, sm.transform.rotation, Vector3.one);
@@ -457,6 +502,7 @@ public static partial class UnibridgeTools
                 var smr = t.GetComponent<SkinnedMeshRenderer>();
                 if (smr != null && smr.sharedMesh != null && it.property != null && it.property.StartsWith("blendShape."))
                 {
+                    smr = Shown(smr);
                     Mesh mesh = smr.sharedMesh;
                     int index = mesh.GetBlendShapeIndex(it.property.Substring("blendShape.".Length));
                     if (index < 0) continue;
@@ -480,7 +526,7 @@ public static partial class UnibridgeTools
                 {
                     // ★スキンのメッシュの範囲（bounds・localBounds）は、作り手がアバター全体の大きさにしていることが
                     //   多く、髪や尻尾でも全身が写った（2026-11-13、tofu の salt-avatar）。今の姿勢の形の頂点で取る
-                    if (r is SkinnedMeshRenderer s2 && s2.sharedMesh != null)
+                    if (r is SkinnedMeshRenderer s2o && s2o.sharedMesh != null && Shown(s2o) is SkinnedMeshRenderer s2)
                     {
                         if (!baked.TryGetValue(s2, out Mesh bm2))
                         {
