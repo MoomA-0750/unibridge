@@ -457,6 +457,8 @@ export const en: Record<keyof typeof ja, string> = {
   "values.add_shape_close": "Done",
   "values.add_shape_none": "No other shape keys",
   "values.add_shape_failed": "Could not read the shape keys",
+  "values.add_shape_base": "not set (base {value})",
+  "values.add_shape_base_hint": "This expression does not set it; the base face uses this value",
   "values.remove": "Remove",
   "values.save_failed": "Could not change the value",
   "values.label_set": "Set {name} to {value}",

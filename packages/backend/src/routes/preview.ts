@@ -522,7 +522,7 @@ previewRouter.post("/values", async (c) => {
   const kind = body?.kind === "clip" ? "clip" : body?.kind === "material" ? "material" : "scene";
   const bindings = (Array.isArray(body?.bindings) ? body!.bindings : [])
     .filter((b) => typeof b?.property === "string" && b.property !== "")
-    .slice(0, 200)
+    .slice(0, 1200) // ★カードの「シェイプキーを足す」が、メッシュのシェイプキー全部（数百）の .anim の値を一度に読む
     .map((b) => ({ path: typeof b.path === "string" ? b.path : "", type: typeof b.type === "string" ? b.type : "", property: b.property as string, value: 0, remove: false }));
   if (!bindings.length) return c.json({ error: "bindings: at least one {path, property}" }, 400);
   if (kind === "clip" && !/^Assets\/.+\.anim$/.test(body?.clipPath ?? "")) return c.json({ error: "clipPath must be Assets/....anim" }, 400);

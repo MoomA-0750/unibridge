@@ -4330,6 +4330,34 @@ input.field[type="search"] {
   background: var(--raised);
 }
 
+.valuesAddItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.valuesAddName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 今の値（0 は薄く、0 でない値は目立たせる） */
+.valuesAddValue,
+.valuesAddValueOn {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.valuesAddValueOn {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
 /* まだ曲線の無い値（動かすと足される） */
 .valuesRowMissing .valuesName {
   color: var(--muted);

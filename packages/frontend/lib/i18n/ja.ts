@@ -467,6 +467,8 @@ export const ja = {
   "values.add_shape_close": "閉じる",
   "values.add_shape_none": "ほかのシェイプキーはありません",
   "values.add_shape_failed": "シェイプキーを読めませんでした",
+  "values.add_shape_base": "未設定（ふだん {value}）",
+  "values.add_shape_base_hint": "この表情には無い値です。ふだんの顔はこの値です",
   "values.remove": "外す",
   "values.save_failed": "値を変えられませんでした",
   "values.label_set": "{name} を {value} に",

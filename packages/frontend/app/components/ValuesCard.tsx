@@ -532,7 +532,10 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
                       className={`${styles.field} ${styles.valuesNumber}`}
                       // ★読み込む前に「0」と出していた（今の値が 0 に見えた。2026-11-18）
                       value={(missing || !st) && drafts[i] === undefined ? "" : Math.round(value * 100) / 100}
-                      placeholder={missing ? t("values.unset") : !st ? "…" : undefined}
+                      // ★欄が狭く「Not set」が「Not se」で切れた（2026-11-19）。欄には「—」、意味は添え書きで出す
+                      placeholder={missing ? "—" : !st ? "…" : undefined}
+                      title={missing ? t("values.unset") : undefined}
+                      aria-label={missing ? `${name}: ${t("values.unset")}` : name}
                       disabled={!states}
                       onChange={(e) => setDraft(i, Number(e.target.value))}
                       onBlur={(e) => {
@@ -558,6 +561,8 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
         <div className={styles.valuesCardActions}>
           {spec.target !== "material" && (
             <AddShapeKey
+              target={spec.target}
+              clip={spec.clip}
               values={values}
               onAdd={(b) => setExtra((xs) => [...xs, b])}
             />
@@ -584,10 +589,21 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
  * 「シェイプキーを足す」: カードに無いシェイプキーを、同じメッシュ（無ければ Body）から探して足す。
  * ★カードには Claude が選んだ値しか出ず、ほかのシェイプキーを動かせなかった（2026-11-19、本人の頼み）
  */
-function AddShapeKey({ values, onAdd }: { values: ValueBinding[]; onAdd: (b: ValueBinding) => void }) {
+function AddShapeKey({
+  target,
+  clip,
+  values,
+  onAdd,
+}: {
+  target: ValuesCardSpec["target"];
+  clip?: string;
+  values: ValueBinding[];
+  onAdd: (b: ValueBinding) => void;
+}) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [all, setAll] = useState<ValueBinding[] | null>(null);
+  /** 並べるシェイプキーと今の値（scene はシーンの値。clip は .anim の値、無ければ undefined で base にシーンの値） */
+  const [all, setAll] = useState<(ValueBinding & { value?: number; base: number })[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const meshes = useMemo(() => {
@@ -598,19 +614,30 @@ function AddShapeKey({ values, onAdd }: { values: ValueBinding[]; onAdd: (b: Val
     if (!open || all) return;
     let alive = true;
     readBindingValues({ kind: "scene", bindings: meshes.map((path) => ({ path, type: "SkinnedMeshRenderer", property: "blendShape.*" })) })
-      .then((res) => {
+      .then(async (res) => {
         if (!alive) return;
         // blendShape.* を広げると、各行に道筋と名前が付いて返る
         const items = (res.items as (BindingValueState & { path?: string; property?: string })[])
           .filter((x) => typeof x.property === "string" && x.property.startsWith("blendShape.") && x.property !== "blendShape.*")
-          .map((x) => ({ path: x.path ?? "", type: "SkinnedMeshRenderer", property: x.property! }));
-        setAll(items);
+          .map((x) => ({ path: x.path ?? "", type: "SkinnedMeshRenderer", property: x.property!, base: x.value }));
+        // ★今の値も並べる（2026-11-19、本人の頼み）。表情のカードは .anim の値（無い行はふだんの顔の値を添える）
+        if (target === "clip" && clip && items.length) {
+          const inClip = await readBindingValues({
+            kind: "clip",
+            clipPath: clip,
+            bindings: items.map(({ path, type, property }) => ({ path, type, property })),
+          }).catch(() => null);
+          if (!alive) return;
+          setAll(items.map((x, i) => ({ ...x, value: inClip?.items[i]?.exists ? inClip.items[i].value : undefined })));
+          return;
+        }
+        setAll(items.map((x) => ({ ...x, value: x.base })));
       })
       .catch(() => alive && setFailed(true));
     return () => {
       alive = false;
     };
-  }, [open, all, meshes]);
+  }, [open, all, meshes, target, clip]);
   const have = new Set(values.map((v) => `${v.path}/${v.property}`));
   const needle = q.trim().toLowerCase();
   const shown = (all ?? [])
@@ -652,9 +679,18 @@ function AddShapeKey({ values, onAdd }: { values: ValueBinding[]; onAdd: (b: Val
         <ul className={styles.valuesAddList}>
           {shown.map((b) => (
             <li key={`${b.path}/${b.property}`}>
-              <button type="button" className={styles.valuesAddItem} onClick={() => onAdd(b)}>
-                {b.property.replace(/^blendShape\./, "")}
-                {meshes.length > 1 && <span className={styles.muted}> {b.path}</span>}
+              <button type="button" className={styles.valuesAddItem} onClick={() => onAdd({ path: b.path, type: b.type, property: b.property })}>
+                <span className={styles.valuesAddName}>
+                  {b.property.replace(/^blendShape\./, "")}
+                  {meshes.length > 1 && <span className={styles.muted}> {b.path}</span>}
+                </span>
+                {b.value !== undefined ? (
+                  <span className={b.value !== 0 ? styles.valuesAddValueOn : styles.valuesAddValue}>{Math.round(b.value * 100) / 100}</span>
+                ) : (
+                  <span className={styles.valuesAddValue} title={t("values.add_shape_base_hint")}>
+                    {t("values.add_shape_base", { value: Math.round(b.base * 100) / 100 })}
+                  </span>
+                )}
               </button>
             </li>
           ))}
