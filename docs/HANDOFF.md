@@ -31,8 +31,9 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 
 ## 本人の判断待ち（phase-board の check に記録済み）
 
-- salt-avatar の Quest・iOS を上げるか（Remove Avatar Dynamics がオンに戻っていて、このままだと PhysBone が全部外れる。前回は大きさが上限の約 2 倍）
+- salt-avatar の iOS: Quest は PhysBone 付きで版 9。iOS は 15.6MB で上限を越え未送信。会話（「コミットが適切に…」）が収める案を出すので本人が選ぶ。check_mobile が iOS も測るようにするか
 - Inspector の直し（d6e0655）を本人のシーンで確かめるか
+- iPhone のホーム画面から開いて、上のぼかしが消え、帯とメニューバーが同じ色か
 
 ## 本人に試してもらう Web Push の手順
 

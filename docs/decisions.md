@@ -1779,3 +1779,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 本人がホーム画面に入れ直しても、状態バーを不透明（default）にした形でぼかしが残った。iOS 26 は不透明の指定でも帯の下の中身をぼかす。また本人の頼みで、状態バーとメニューバーを同じ色にしたい。
 - 決めたこと: 状態バーは透かし（black-translucent）、viewport-fit=cover で画面を帯の下まで広げ、上のメニューバーが帯の高さ（env(safe-area-inset-top)）＋4px の余白を上に取る。帯の部分はメニューバーの面になるので同じ色になり、ぼかしが掛かってもそこには何も無い。左右と下は body で余白を取り、ダイアログの覆いとスマホ幅のポップオーバーも帯の分だけ下げる。
 - 実機で確かめていない（手元では env(safe-area-inset-*) を出せない）。本人に見てもらう。
+
+## 2026-11-19 salt-avatar の Quest・iOS を PhysBone 付きで上げ直した
+
+- 本人の頼みを unibridge の salt-avatar の会話に伝えた。会話は Remove Avatar Dynamics をオフに直し（また戻っていた）、check_mobile で 8.7MB／32.1MB と測ってから Android・iOS の上書きを頼んだ。
+- 結果: Android（Quest）は版 9 で上がった（PhysBone 55 個のまま）。iOS は 15.6MB／展開後 46.1MB で上限を越え、送る前に止まった（何も上がっていない）。
+- 気づいたこと: check_mobile は Android しか作らないので、iOS の大きさは上げる段で初めて分かる。会話は Android の値を「Quest・iOS」の値として本人に伝えていた。check_mobile が iOS も作って測るかは本人に聞く（確認一覧）。iOS を収める案は会話に頼んだ。
