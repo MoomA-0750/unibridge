@@ -97,9 +97,17 @@ function glide(el: HTMLElement, src: From) {
   const done = () => {
     if (ghosts.get(parent)?.ghost !== ghost) return;
     ghosts.delete(parent);
-    ghost.remove();
+    // ★選んだ側の面を、色の変化なしで一度に出してから影を外す。そのまま外すと、選んだ側が自分の面を 120ms かけて
+    //   透明から出し直し、滑り終わったあとに一回点滅して見えた（2026-11-19、本人の iPhone）
+    const restore = [el, src.el].filter((x): x is HTMLElement => !!x);
+    for (const x of restore) x.style.transition = "none";
     delete el.dataset.gliding;
     if (src.el) delete src.el.dataset.glideOff;
+    void el.offsetWidth; // 面を今の値で決める（色の変化を始めさせない）
+    ghost.remove();
+    requestAnimationFrame(() => {
+      for (const x of restore) x.style.transition = "";
+    });
   };
   anim.onfinish = done;
   anim.oncancel = done;
