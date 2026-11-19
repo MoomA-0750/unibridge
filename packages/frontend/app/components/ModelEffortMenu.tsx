@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ASSISTANT_EFFORTS, ASSISTANT_MODELS, fetchAssistantDefaults, type AssistantChoice } from "@/lib/api";
 import { useT } from "../context/LocaleContext";
 import { Icon } from "./Icon";
@@ -73,6 +73,15 @@ export function ModelEffortMenu({
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  // ★上に開くメニューが、狭いパネルでは画面上のメニューバーの下に隠れて、上の項目を選べなかった（2026-11-19 の点検）。
+  //   開くときに、ボタンの上からメニューバーの下までの高さに収め、はみ出す分は中でスクロールする
+  const [maxH, setMaxH] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!open || !rootRef.current) return;
+    const top = rootRef.current.getBoundingClientRect().top;
+    const bar = document.querySelector('[class*="ui_header__"]')?.getBoundingClientRect().bottom ?? 0;
+    setMaxH(Math.max(160, top - Math.max(bar, 0) - 16));
+  }, [open]);
   const [defaults, setDefaults] = useState<{ model: string | null; effort: Effort | null } | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -131,7 +140,7 @@ export function ModelEffortMenu({
         <Icon name="chevronDown" size={12} />
       </button>
       {open && (
-        <div className={styles.modelMenu} role="menu" aria-label={t("assistant.model_menu")}>
+        <div className={styles.modelMenu} role="menu" aria-label={t("assistant.model_menu")} style={maxH ? { maxHeight: maxH } : undefined}>
           {ASSISTANT_MODELS.map((m) => (
             <button
               key={m}
