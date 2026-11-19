@@ -18,6 +18,7 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - 11-19 夜〜11-20 朝に足したもの（Claude パネルと値のカード。詳しくは decisions.md）: 入力欄を .field の形に・モデルとエフォートは既定の項目に「default」の薄い札・モードも同じメニュー・文脈の輪は最初から空で出す・セッション一覧を Hierarchy の形に・Unity の点の数字の色・値のカードの「提示した値に戻す」と「シェイプキーを足す」（各行にプレビューの値とその元）・カードの写真が表情と違っていた（BakeMesh の拡大の二重がけ）・Unity が止まっている間も写真の枠とスライダーを薄く残し、起きたら読み直す
 - 「↓ Latest」は下の中央へ（右下でカードの欄に重なった）。Console の Unity 停止中の文言を直した
 - Scene の「API error (HTTP 400) [object Object]」: 撮影ジョブの大きさが各辺 1920 を越えていた（縦長のスマホ）。頼む側で縮めた（63e99a8）。本人の iPhone で出なくなったかは未確認
+- 右上の状態の点はいつも字の右。数が付く・消えるときに点が広がる・縮む（616f820。速さの好みは本人待ち）
 - tofu の backend の記録は %LOCALAPPDATA%\unibridge-logs\backend.log（scp で持ってきて `--> POST /api/jobs 400` などを数える）
 - salt-avatar: PC 版 8・Quest 版 9・iOS 版 10 で上がった（PhysBone 付き）
 - salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。PC の上書きは本人が同意を押して版 8 で上がった（08:24）。Quest・iOS は上げていない
