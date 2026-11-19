@@ -129,7 +129,7 @@ const highlight = HighlightStyle.define([
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--background)", color: "var(--foreground)" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: 'ui-monospace, "Geist Mono", monospace', fontSize: "var(--ui-font-small)", lineHeight: "18px" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", fontSize: "var(--ui-font-small)", lineHeight: "18px" },
   ".cm-content": { caretColor: "var(--foreground)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   ".cm-gutters": { backgroundColor: "var(--background)", color: "var(--muted)", borderRight: "1px solid var(--border)" },

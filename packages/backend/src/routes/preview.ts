@@ -914,6 +914,19 @@ function readPose(raw: unknown): Record<string, number> | null {
   return out;
 }
 
+/**
+ * 動画で流す大きさ。★NVENC は小さすぎる枠（短い辺が百数十 px 未満）を「Frame Dimension less than the minimum
+ * supported value」と断り、配信が作り直しを繰り返した（2026-11-19、tofu のログ。隠れかけた細いパネル）。
+ * 縦横比を保ったまま短い辺を VIDEO_MIN_SIDE まで広げる（画面は枠に合わせて縮めて出す）
+ */
+const VIDEO_MIN_SIDE = 160;
+function videoSize(w: number, h: number): { width: number; height: number } {
+  const k = Math.max(1, VIDEO_MIN_SIDE / Math.max(1, Math.min(w, h)));
+  if (k === 1) return { width: w, height: h };
+  const even = (v: number, max: number) => Math.min(max, Math.ceil((v * k) / 2) * 2);
+  return { width: even(w, 3840), height: even(h, 2160) };
+}
+
 function clampSize(v: unknown, fallback: number, max: number): number {
   const n = typeof v === "number" && Number.isFinite(v) ? Math.round(v) : fallback;
   return Math.max(64, Math.min(max, n));
@@ -1132,6 +1145,7 @@ previewRouter.get("/stream", async (c) => {
     };
     session.pose = { targetX: 0, targetY: 0, targetZ: 0, yaw: num("yaw", 210), pitch: num("pitch", 10), distance: num("distance", 1), ortho: 0 };
   }
+  if (session.codec === "h264") Object.assign(session, videoSize(session.width, session.height));
   session.wantWidth = session.width;
   session.wantHeight = session.height;
   // ★画面が覚えている視点を、開く頼みに載せられる。載っていれば1枚目から線（NV12）で描く。載っていないと
@@ -1608,8 +1622,9 @@ previewRouter.post("/stream/:sid", async (c) => {
     }
   }
   if (body.width !== undefined || body.height !== undefined) {
-    const w = clampSize(body.width, session.wantWidth, 3840);
-    const h = clampSize(body.height, session.wantHeight, 2160);
+    let w = clampSize(body.width, session.wantWidth, 3840);
+    let h = clampSize(body.height, session.wantHeight, 2160);
+    if (session.codec === "h264") ({ width: w, height: h } = videoSize(w, h));
     if (w !== session.wantWidth || h !== session.wantHeight) {
       session.wantWidth = w;
       session.wantHeight = h;

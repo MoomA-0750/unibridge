@@ -402,6 +402,12 @@
    Unity が描いた窓も、この行の高さに合う倍率（NativeWindowView の UNITY_ZOOM）で出す
 --------------------------------------------------------------------------- */
 :root {
+  /* ★等幅の字体はこの1つだけを使う（2026-11-19。コンソールは Geist Mono、Claude の返答のコードは OS の等幅、
+     と別々の字体で出ていた。本人の指摘）。Geist Mono に無い日本語は、本文と同じ Murecho で出す */
+  --font-mono: var(--font-geist-mono), var(--font-sans), ui-monospace, monospace;
+}
+
+:root {
   /* 文字の大きさは、この4段だけを使う（2026-11-18。9〜16px の半端な値が混ざり、同じ画面の中で
      字の大きさがばらばらに見えた。本人の指摘）。Unity が描いた窓の字（Unity の大きさのまま）と、
      収まらない数を縮める欄（下限 9px）だけは例外 */
@@ -487,7 +493,7 @@ textarea {
 }
 
 code {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
 }
 

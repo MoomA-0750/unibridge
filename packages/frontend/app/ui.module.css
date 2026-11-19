@@ -468,7 +468,7 @@
 .taskLog {
   color: var(--muted);
   font-size: var(--ui-font-tiny);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -573,7 +573,7 @@
 }
 
 .projectSetupNotice code {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   color: inherit;
   word-break: break-all;
 }
@@ -1170,7 +1170,7 @@
 }
 
 .vpmProblemId {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   word-break: break-all;
 }
 
@@ -1934,7 +1934,7 @@
 }
 
 .modalMono {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   font-size: var(--ui-font-small);
 }
 
@@ -2187,7 +2187,7 @@
 }
 
 .historyTime {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   font-size: var(--ui-font-small);
   color: var(--muted);
   flex: none;
@@ -2255,7 +2255,7 @@
 }
 
 .historyMono {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   font-size: var(--ui-font-small);
   word-break: break-all;
 }
@@ -2606,7 +2606,7 @@
 
 /* パスとURL。折り返さないと画面ごと横スクロールする */
 .settingsPath {
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   font-size: var(--ui-font-tiny);
   color: var(--muted);
   word-break: break-all;
@@ -2722,7 +2722,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 6px 8px;
-  font-family: var(--font-geist-mono), monospace;
+  font-family: var(--font-mono);
   font-size: var(--ui-font-small);
 }
 
@@ -2799,7 +2799,7 @@
 }
 
 .shortcutKeys {
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-mono);
   color: var(--fg);
   white-space: nowrap;
 }
@@ -3792,7 +3792,7 @@
   border-radius: 4px;
   background: var(--code-bg);
   color: var(--code-fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--ui-font-small);
 }
 
@@ -3818,7 +3818,7 @@
 .mdCodeLang {
   color: var(--muted);
   font-size: var(--ui-font-tiny);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3851,7 +3851,7 @@
   border-radius: var(--radius);
   background: var(--code-bg);
   color: var(--code-fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--ui-font-small);
   line-height: 1.5;
   white-space: pre-wrap;
