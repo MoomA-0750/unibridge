@@ -84,7 +84,7 @@ export const en: Record<keyof typeof ja, string> = {
   "unity_console.collapse": "Collapse",
   "unity_console.errors_only": "Warnings and errors only",
   "unity_console.counts": "{log} logs · {warn} warnings · {err} errors",
-  "unity_console.not_running": "Unity is not running, so nothing shows here (it will once Unity runs)",
+  "unity_console.not_running": "Unity is not running, so Unity console messages will appear once it starts",
   "unity_console.skipped": "Too many at once; older ones were skipped",
   "unity_console.empty": "No Unity logs yet",
   "game.input": "Send input",

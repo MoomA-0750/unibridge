@@ -94,7 +94,7 @@ export const ja = {
   "unity_console.collapse": "まとめる",
   "unity_console.errors_only": "警告とエラーだけ",
   "unity_console.counts": "ログ {log}・警告 {warn}・エラー {err}",
-  "unity_console.not_running": "Unity が動いていないので、ここには何も出ません（動き出すと出ます）",
+  "unity_console.not_running": "Unity が動いていないので、Unity のコンソールの記録は動き出してから出ます",
   "unity_console.skipped": "一度に多く出たので、古い分を飛ばしました",
   "unity_console.empty": "Unity のログはまだありません",
   "game.input": "入力を送る",
