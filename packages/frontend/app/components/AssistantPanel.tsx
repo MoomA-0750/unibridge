@@ -1059,7 +1059,9 @@ export function AssistantPanel() {
               </option>
             ))}
           </select>
-          {(session?.compacting || session?.context?.tokens) && (
+          {/* ★`(整理中 || 大きさ) && …` と書いていて、大きさが 0 の会話では式が数の 0 になり、輪の代わりに「0」の字だけが
+              出て押せなかった（2026-11-19、本人の指摘）。会話があれば、0 でも輪を出す */}
+          {session && (
             <ContextRing
               tokens={session?.context?.tokens ?? 0}
               compactAt={session?.compactAt ?? 150_000}

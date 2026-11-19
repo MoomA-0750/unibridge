@@ -244,6 +244,31 @@ export function LogPanel() {
     // 選んだピルが見えるように、列を左端へ戻す
     box?.scrollTo({ left: 0, behavior: "smooth" });
   };
+  // 横に送れる続きがある側を data-more に出す（CSS が端を薄くする）
+  const markMore = useCallback(() => {
+    const el = pillsRef.current;
+    if (!el) return;
+    const start = el.scrollLeft > 2;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    const v = start && end ? "both" : start ? "start" : end ? "end" : "";
+    if (el.dataset.more !== v) {
+      if (v) el.dataset.more = v;
+      else delete el.dataset.more;
+    }
+  }, []);
+  useEffect(() => {
+    const el = pillsRef.current;
+    if (!el) return;
+    markMore();
+    const ro = new ResizeObserver(markMore);
+    ro.observe(el);
+    el.addEventListener("scroll", markMore, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", markMore);
+    };
+  }, [markMore, view]);
+
   useLayoutEffect(() => {
     const box = pillsRef.current;
     const before = pillRects.current;

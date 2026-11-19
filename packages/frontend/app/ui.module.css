@@ -2766,6 +2766,19 @@ input.field[type="search"] {
   display: none;
 }
 
+/* 続きがある側の端を薄くして、横に送れることを示す（LogPanel が data-more に start・end を入れる） */
+.logFilters[data-more="end"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+
+.logFilters[data-more="start"] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+}
+
+.logFilters[data-more="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+
 .logFilters > * {
   flex: none;
 }
@@ -4684,14 +4697,17 @@ input.field[type="search"] {
   white-space: nowrap;
 }
 
-/* 許可のモードは文字だけに見せる（押すと選べる） */
+/* 許可のモードは文字だけに見せる（押すと選べる）。★隣のモデルの表示（.modelMenuButton）と同じ高さと行の高さに
+   する（余白と行の高さが違い、「Auto」だけ数 px 低く見えた。2026-11-19 の点検） */
 .composerMode {
   font: inherit;
+  line-height: 20px;
+  height: 28px;
   color: var(--foreground);
   background: transparent;
   border: none;
   border-radius: 6px;
-  padding: 2px 4px;
+  padding: 0 8px;
   cursor: pointer;
   field-sizing: content;
 }
