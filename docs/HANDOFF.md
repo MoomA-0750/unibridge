@@ -4,7 +4,7 @@
 
 unibridge（Unity エディターを Web から操作する）の試作。仕様の正本は `SPEC.md`、経緯・決めたこと・試してやめたことは `docs/decisions.md`。
 
-## 今どこまでできたか（2026-11-19 朝〜昼の時点）
+## 今どこまでできたか（2026-11-20 朝の時点）
 
 - ブランチ `feat/editor-tool-integration`。11-19 の分を GitHub（origin）へ push 済み（本人の了承）。tofu の試験環境（to-fu:3000・backend 3001、https は https://to-fu.zonkey-musical.ts.net）は最新を反映済み。
 - 11-19 に入れたもの（詳しくは `docs/decisions.md` の同じ日付）:
@@ -15,6 +15,8 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
   - Scene の止まったときの細かい1枚の上限: 設定（自動・4K・1440p・1080p）と回線で決める。4K を既定で確定
   - ブラウザへのプッシュ通知（Web Push）: 設定の「通知」。https の名前で開いたときだけ。iPhone はホーム画面から
 - 昼に足したもの: 等幅の字体を Source Code Pro に統一・Console を同じ形の行にして「すべて・unibridge・Unity」とピル（選ぶと色が付き左端へ、横に送る）・「操作から」・「AI で直す」・UI の動き（SegmentGlide・押すと沈む・メニューとダイアログが広がる、値は globals.css の --motion-*）・部品の高さをそろえた（dev/checks/control-sizes.js で 0 件）・iPhone のホーム画面から開いたとき、メニューバーを上に貼り付いた不透明な帯にした（ぼかしが消えるかは本人の実機待ち）・起動時は編集画面へ
+- 11-19 夜〜11-20 朝に足したもの（Claude パネルと値のカード。詳しくは decisions.md）: 入力欄を .field の形に・モデルとエフォートは既定の項目に「default」の薄い札・モードも同じメニュー・文脈の輪は最初から空で出す・セッション一覧を Hierarchy の形に・Unity の点の数字の色・値のカードの「提示した値に戻す」と「シェイプキーを足す」（各行にプレビューの値とその元）・カードの写真が表情と違っていた（BakeMesh の拡大の二重がけ）・Unity が止まっている間も写真の枠とスライダーを薄く残し、起きたら読み直す
+- 気づいて直していないもの: 返答の上に浮く「↓ Latest」がカードの最後の行に重なる
 - salt-avatar: PC 版 8・Quest 版 9・iOS 版 10 で上がった（PhysBone 付き）
 - salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。PC の上書きは本人が同意を押して版 8 で上がった（08:24）。Quest・iOS は上げていない
 
