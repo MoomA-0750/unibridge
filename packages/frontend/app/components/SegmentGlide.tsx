@@ -104,6 +104,8 @@ const recentOff = new WeakMap<Element, { from: From; at: number }>();
 const RECENT_MS = 300;
 /** 付いた側も少しの間覚えておく（外す方が後に来たとき） */
 const recentOn = new WeakMap<Element, { el: HTMLElement; at: number }>();
+/** 最後にタブを押した時刻（dockview がタブを作り直すのを見張る間） */
+let lastTabDownAt = -Infinity;
 
 export function SegmentGlide() {
   useEffect(() => {
@@ -114,6 +116,17 @@ export function SegmentGlide() {
       const off = new Map<Element, From>();
       const on: HTMLElement[] = [];
       for (const m of muts) {
+        // 作り直されて現れたタブ（dockview）
+        if (m.type === "childList") {
+          // タブを押した直後だけ探す（画面の書き換えのたびに探すと重い）
+          if (performance.now() - lastTabDownAt > RECENT_MS) continue;
+          for (const n of m.addedNodes) {
+            if (!(n instanceof HTMLElement)) continue;
+            const found = n.classList.contains("dv-active-tab") ? [n] : [...n.querySelectorAll<HTMLElement>(".dv-active-tab")];
+            for (const t of found) if (t.parentElement && recentOff.has(t.parentElement)) on.push(t);
+          }
+          continue;
+        }
         const el = m.target;
         if (!(el instanceof HTMLElement)) continue;
         const now = kindOf(el.className);
@@ -152,8 +165,29 @@ export function SegmentGlide() {
         else recentOn.set(parent, { el, at: performance.now() });
       }
     });
-    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
-    return () => mo.disconnect();
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true, childList: true });
+
+    // ★dockview はタブを押すとタブの要素ごと作り直し、クラスの付け替えが来なかった（外れた側はもう測れない）。
+    //   押した瞬間に、その帯の今の選んだタブを覚え、作り直されて現れた新しい選んだタブと組にする
+    const onDown = (e: PointerEvent) => {
+      if (reduce.matches) return;
+      const tab = (e.target as Element | null)?.closest?.(".dv-tab");
+      const bar = tab?.parentElement;
+      if (!tab || !bar || tab.classList.contains("dv-active-tab")) return;
+      const active = bar.querySelector<HTMLElement>(":scope > .dv-active-tab");
+      if (!active) return;
+      const cs = getComputedStyle(active);
+      lastTabDownAt = performance.now();
+      recentOff.set(bar, {
+        from: { rect: active.getBoundingClientRect(), bg: cs.backgroundColor, radius: cs.borderRadius, shadow: cs.boxShadow, el: null },
+        at: performance.now(),
+      });
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      mo.disconnect();
+      document.removeEventListener("pointerdown", onDown, true);
+    };
   }, []);
   return null;
 }
