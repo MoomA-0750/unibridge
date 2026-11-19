@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { clearLogs, fetchHistory } from "@/lib/api";
 import { requestAssistantDraft } from "@/lib/events";
 import type { HistoryEntry, LogEntry, LogSource, LogStreamHello } from "@/lib/types";
@@ -17,10 +17,11 @@ import styles from "../ui.module.css";
 //
 // unibridge の各所のログ（Unity の仕事・パッケージ・Git・アップロード・プロジェクト・履歴・サーバー。backend の
 // 1本のバス `logs/bus.ts`）と、Unity の Console（ツールの Debug.Log・警告・エラー。スタックトレースつき）を、
-// 1つの一覧に時刻の順で並べる。出どころはピルで選ぶ（「unibridge」はその全部をまとめて切り替える）。
+// 同じ形の行で時刻の順に並べる。上の「すべて・unibridge・Unity」で出すものを切り替え、unibridge の出どころはピルで
+// 絞る（何も選ばなければ全部。選んだピルは色が付いて左端に寄る。ピルの列は横に送る）。
 //
-// ★以前は上の「unibridge / Unity」で一覧ごと切り替え、行の並べ方も別々だった（unibridge は2行、Unity は1行）。
-//   本人の頼みで、ピルだけにし、行の形も1つにした（2026-11-19）。
+// ★行の並べ方は1つにした（以前は unibridge は2行、Unity は1行）。一度はピルだけにしたが、本人の頼みで
+//   unibridge と Unity の切り替えは戻した（2026-11-19）。
 //   - 「操作から」: 操作の履歴を1つ選ぶと、その操作から次の操作までのログだけを出す
 //   - エラーの行には「AI で直す」。Claude パネルの入力欄に、エラーの中身を入れた頼みを下書きする（送るのは本人）
 //
@@ -32,7 +33,6 @@ import styles from "../ui.module.css";
 type Source = LogSource | "editor";
 
 const UNIBRIDGE_SOURCES: LogSource[] = ["unity", "vpm", "git", "upload", "project", "history", "system"];
-const SOURCE_ORDER: Source[] = ["editor", ...UNIBRIDGE_SOURCES];
 
 function sourceLabel(source: Source, t: (key: MessageKey) => string): string {
   if (source === "editor") return t("log.source.editor");
@@ -68,7 +68,16 @@ export function LogPanel() {
   const [gaps, setGaps] = useState(0);
   const [error, setError] = useState<unknown>(null);
 
-  const [hidden, setHidden] = useState<Set<Source>>(() => new Set());
+  /** 出すもの: 両方・unibridge のログだけ・Unity の Console だけ */
+  const [view, setView] = useState<"all" | "unibridge" | "unity">("all");
+  /** 絞り込む unibridge の出どころ（空なら全部） */
+  const [picked, setPicked] = useState<Set<LogSource>>(() => new Set());
+  const hidden = useMemo(() => {
+    const h = new Set<Source>();
+    if (view === "unibridge") h.add("editor");
+    for (const s of UNIBRIDGE_SOURCES) if (view === "unity" || (picked.size > 0 && !picked.has(s))) h.add(s);
+    return h;
+  }, [view, picked]);
   const [query, setQuery] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [collapse, setCollapse] = useState(false);
@@ -213,37 +222,53 @@ export function LogPanel() {
     if (followRef.current) bottomRef.current?.scrollIntoView({ block: "nearest" });
   }, [rows]);
 
-  const unibridgeOn = UNIBRIDGE_SOURCES.every((s) => !hidden.has(s));
-  const toggleSource = (source: Source) => {
-    setHidden((prev) => {
+  // ピルの並び: 選んだものを左端に寄せる（並びが変わったら、前の位置から滑らせる。FLIP）
+  const pillOrder = useMemo(
+    () => [...UNIBRIDGE_SOURCES.filter((x) => picked.has(x)), ...UNIBRIDGE_SOURCES.filter((x) => !picked.has(x))],
+    [picked],
+  );
+  const pillsRef = useRef<HTMLDivElement>(null);
+  const pillRects = useRef(new Map<string, DOMRect>());
+  const togglePick = (source: LogSource) => {
+    const box = pillsRef.current;
+    if (box) {
+      pillRects.current = new Map([...box.querySelectorAll<HTMLElement>("[data-pill]")].map((el) => [el.dataset.pill!, el.getBoundingClientRect()]));
+    }
+    setPicked((prev) => {
       const next = new Set(prev);
       if (next.has(source)) next.delete(source);
       else next.add(source);
       return next;
     });
+    // 選んだピルが見えるように、列を左端へ戻す
+    box?.scrollTo({ left: 0, behavior: "smooth" });
   };
-  const toggleUnibridge = () => {
-    setHidden((prev) => {
-      const next = new Set(prev);
-      for (const s of UNIBRIDGE_SOURCES) {
-        if (unibridgeOn) next.add(s);
-        else next.delete(s);
-      }
-      return next;
-    });
-  };
+  useLayoutEffect(() => {
+    const box = pillsRef.current;
+    const before = pillRects.current;
+    if (!box || before.size === 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    pillRects.current = new Map();
+    for (const el of box.querySelectorAll<HTMLElement>("[data-pill]")) {
+      const a = before.get(el.dataset.pill!);
+      if (!a) continue;
+      const b = el.getBoundingClientRect();
+      const dx = a.left - b.left;
+      if (Math.abs(dx) < 1) continue;
+      el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+    }
+  }, [pillOrder]);
 
   /** 出しているものを消す。unibridge のログは backend のバッファごと（**この端末だけの話ではない**） */
   const clear = async () => {
     setError(null);
     try {
-      if (UNIBRIDGE_SOURCES.some((s) => !hidden.has(s))) {
+      if (view !== "unity") {
         await clearLogs();
         setEntries([]);
         setGaps(0);
         setHello((h) => (h ? { ...h, dropped: 0 } : h));
       }
-      if (!hidden.has("editor")) await unity.clear();
+      if (view !== "unibridge") await unity.clear();
     } catch (e) {
       setError(e);
     }
@@ -263,25 +288,26 @@ export function LogPanel() {
     panelHost?.showPanel("assistant");
   };
 
-  const pill = (key: string, label: string, count: number, on: boolean, onClick: () => void) => (
-    <button
-      key={key}
-      type="button"
-      className={`${styles.logFilterChip} ${on ? "" : styles.logFilterChipOff}`}
-      onClick={onClick}
-      aria-pressed={on}
-    >
-      {label}
-      <span className={styles.logFilterCount}>{count}</span>
-    </button>
-  );
-
   return (
     <div className={styles.logPanel} ref={rootRef}>
       {error ? <ErrorNotice error={error} onDismiss={() => setError(null)} /> : null}
       {unity.error ? <ErrorNotice error={unity.error} /> : null}
 
       <div className={styles.logToolbar}>
+        <span className={styles.segTabs} role="tablist" aria-label={t("log.view")}>
+          {(["all", "unibridge", "unity"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              className={view === v ? styles.segTabOn : styles.segTab}
+              onClick={() => setView(v)}
+            >
+              {v === "all" ? t("log.view_all") : v === "unity" ? t("unity_console.tab") : t("unity_console.tab_unibridge")}
+            </button>
+          ))}
+        </span>
         <input
           type="search"
           data-search
@@ -320,16 +346,26 @@ export function LogPanel() {
         </button>
       </div>
 
-      <div className={styles.logFilters}>
-        {pill(
-          "unibridge",
-          "unibridge",
-          UNIBRIDGE_SOURCES.reduce((n, s) => n + (counts.get(s) ?? 0), 0),
-          unibridgeOn,
-          toggleUnibridge,
-        )}
-        {SOURCE_ORDER.map((s) => pill(s, sourceLabel(s, t), counts.get(s) ?? 0, !hidden.has(s), () => toggleSource(s)))}
-      </div>
+      {view !== "unity" && (
+        <div className={styles.logFilters} ref={pillsRef} role="group" aria-label={t("log.sources")}>
+          {pillOrder.map((src) => {
+            const on = picked.has(src);
+            return (
+              <button
+                key={src}
+                type="button"
+                data-pill={src}
+                className={`${styles.logFilterChip} ${on ? styles.logFilterChipOn : ""}`}
+                onClick={() => togglePick(src)}
+                aria-pressed={on}
+              >
+                {sourceLabel(src, t)}
+                <span className={styles.logFilterCount}>{counts.get(src) ?? 0}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/*
         **捨てたことも、切れていることも黙らない。**

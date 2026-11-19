@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { setProjectScope } from "@/lib/project-scope";
 import dynamic from "next/dynamic";
 import { ProjectContext } from "./context/ProjectContext";
@@ -41,6 +42,24 @@ export default function Home() {
     setCurrent(p);
     setKnown(true);
   }, []);
+
+  // ★ホーム画面のアイコン（PWA）から開いたときは、選んであるプロジェクトの編集画面へ移る。アイコンはこの一覧の
+  //   画面（/）から開くので、編集画面の ☰・ビルド先・Play などが「メニューバーから消えた」ように見えた（2026-11-19、
+  //   本人の指摘）。起動した最初の1回だけ（一覧に戻ってきたときは移らない）
+  const router = useRouter();
+  useEffect(() => {
+    if (!known || !current) return;
+    const standalone =
+      window.matchMedia?.("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+    if (!standalone) return;
+    try {
+      if (sessionStorage.getItem("unibridge.pwa-launched")) return;
+      sessionStorage.setItem("unibridge.pwa-launched", "1");
+    } catch {
+      return;
+    }
+    router.replace(`/project/${encodeURIComponent(current.id)}`);
+  }, [known, current, router]);
 
   return (
     <ProjectContext.Provider value={{ current, setCurrent: setCurrentStable }}>

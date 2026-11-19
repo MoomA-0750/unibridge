@@ -139,6 +139,18 @@
   transition: border-color 0.12s, box-shadow 0.12s;
 }
 
+/* ★1行の欄（入力・選択）は高さを決まりの値にそろえる。iPhone の Safari は検索欄（type=search）に独自の見た目と
+   余白を付け、隣の選択欄より高くなった（2026-11-19、本人の指摘）。複数行（textarea）は伸びるのでそろえない */
+input.field,
+select.field {
+  height: var(--control-h);
+}
+
+input.field[type="search"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 .field:focus-visible {
   outline: none;
   border-color: var(--accent);
@@ -273,21 +285,15 @@
   background: var(--panel);
   flex-wrap: wrap;
   /* 「パネル」「レイアウト」のメニューが、下のメニューバー（z-index 50）の後ろに潜っていた */
-  position: relative;
   z-index: 55;
+  /* ★上に貼り付いた（sticky）幅いっぱいの不透明な帯にする。iPhone でホーム画面から開いたとき（iOS 26）、iOS は
+     時刻の帯の下の約 30pt の画面をぼかして重ねる。WebKit は、上の端に貼り付いた幅いっぱいの帯が1色で塗られて
+     いると、ぼかしの代わりにその色を使うと報告されている（folio #994 の調べ。FixedContainerEdges）。
+     前は上に 30px の余白を足して避けていたが、本人の頼みで余白はやめた（2026-11-19）。実機で効くかは本人が確かめる */
+  position: sticky;
+  top: 0;
 }
 
-/* ★iPhone でホーム画面から開いたとき（iOS 26）、iOS が時刻の帯の下の端から約 30pt に、画面の上をぼかして重ねる。
-   メニューバーのボタンがその中に入ってぼけた（2026-11-19、本人の指摘。状態バーを不透明にしても、透かして
-   画面を帯の下まで広げても消えなかった。iOS 26.1 からは画面が帯の下に入らず、safe-area も 0 になる）。
-   ホーム画面から開いた iPhone・iPad のときだけ、上に空きを足して、ぼかしが空きにだけ掛かるようにする */
-@media (display-mode: standalone) {
-  @supports (-webkit-touch-callout: none) {
-    .header {
-      padding-top: 40px;
-    }
-  }
-}
 
 .brand {
   font-weight: 600;
@@ -2730,8 +2736,21 @@
 
 .logFilters {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  /* ピルが増えても1行。横に送って見る（選んだものは左端に寄る） */
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+}
+
+.logFilters::-webkit-scrollbar {
+  display: none;
+}
+
+.logFilters > * {
+  flex: none;
 }
 
 /* 出どころの絞り込み。押すたびに表示・非表示が入れ替わる */
@@ -2749,6 +2768,17 @@
 }
 
 /* 消している状態。**押せることは分かるまま**にするので薄くするだけにする */
+/* 選んで絞り込んでいるピル（何も選ばなければ全部を出す） */
+.logFilterChipOn {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.logFilterChipOn .logFilterCount {
+  color: var(--accent);
+}
+
 .logFilterChipOff {
   opacity: 0.45;
   text-decoration: line-through;
@@ -9171,15 +9201,5 @@ a.boothCard {
     width: var(--control-sm-h);
     padding: 0;
     justify-content: center;
-  }
-}
-
-/* ホーム画面から開いた iPhone では、メニューバーが上の空きの分（30px）下がる（.header の上の決まり） */
-@media (display-mode: standalone) and (max-width: 560px) {
-  @supports (-webkit-touch-callout: none) {
-    .unityStatusPopover,
-    .layoutMenuList {
-      top: 79px;
-    }
   }
 }
