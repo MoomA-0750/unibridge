@@ -403,8 +403,8 @@
 --------------------------------------------------------------------------- */
 :root {
   /* ★等幅の字体はこの1つだけを使う（2026-11-19。コンソールは Geist Mono、Claude の返答のコードは OS の等幅、
-     と別々の字体で出ていた。本人の指摘）。Geist Mono に無い日本語は、本文と同じ Murecho で出す */
-  --font-mono: var(--font-geist-mono), var(--font-sans), ui-monospace, monospace;
+     と別々の字体で出ていた。本人の指摘）。字体は Source Code Pro（本人が選んだ）。無い日本語は、本文と同じ Murecho で出す */
+  --font-mono: var(--font-code), var(--font-sans), ui-monospace, monospace;
 }
 
 :root {

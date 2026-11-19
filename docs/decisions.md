@@ -1801,3 +1801,4 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 候補（Google Fonts）: 比べる頁（https://claude.ai/artifact/TQpefQobRuq67bPaCLt6XU）に、コンソールの行・コード・日本語まじりの見本と、その場で測った x の高さを並べた。第一候補は M PLUS 1 Code（日本語も等幅で、日本語まじりのログの桁がそろう。骨格が Murecho と同じ開いたゴシック）、次が IBM Plex Mono。本人が選ぶまでは Geist Mono のまま。
 - NVENC: コンソールに「Frame Dimension less than the minimum supported value」が出ていた（小さすぎる枠を動画にしようとした）。動画の枠は短い辺を 160px 以上にする（縦横比のまま広げ、画面は枠に合わせて縮めて出す）。
 - salt-avatar の iOS: 会話が、テクスチャの縮小の設定が Android の欄にだけ入っていて iOS の欄は 2048 のままだったのを見つけ、iOS の欄を Android にそろえた（61 枚）。本人が iPhone で同意を押し、版 10 で上がった（09:18 → 09:28）。PC 版 8・Quest 版 9・iOS 版 10 がそろった。
+- 本人が見比べる頁で Source Code Pro に決めた。`--font-mono` を Source Code Pro（next/font の Source_Code_Pro、変数 --font-code）にした。Geist Mono は読み込まない。見比べる頁は最初、字体の指定の引用符を誤っていて（属性の中の二重引用符）、どの候補も既定の等幅で出ていた。直して出し直した。

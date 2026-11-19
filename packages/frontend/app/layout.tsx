@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
-import { Geist_Mono, Murecho } from "next/font/google";
+import { Murecho, Source_Code_Pro } from "next/font/google";
 import { ThemeWatcher } from "./components/ThemeWatcher";
 import { Toaster } from "./components/Toaster";
 import { StaleBuildBanner } from "./components/StaleBuildBanner";
@@ -23,8 +23,9 @@ const sans = Murecho({
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+// 等幅の字（コンソール・コード）。本人が Murecho と見比べて Source Code Pro に決めた（2026-11-19）
+const codeMono = Source_Code_Pro({
+  variable: "--font-code",
   subsets: ["latin"],
 });
 
@@ -87,7 +88,7 @@ export default async function RootLayout({
     // サーバーが返したHTMLとクライアントの`<html>`の属性は必ず食い違う
     <html
       lang={locale}
-      className={`${sans.variable} ${geistMono.variable}`}
+      className={`${sans.variable} ${codeMono.variable}`}
       // ★iPhone の Safari が長い段落の字だけを勝手に大きくする（文字の自動拡大）のを止める。Safari が読むのは
       //   -webkit- の付いた方だけだが、globals.css に書いた分は CSS の圧縮で消され（標準の text-size-adjust だけが
       //   残った）、Claude の返答で長い段落・吹き出しだけ大きく、表・短い行は小さく出ていた（2026-11-18、本人の報告）。
