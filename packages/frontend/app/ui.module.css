@@ -5198,8 +5198,8 @@ input.field[type="search"] {
   background: none;
   color: var(--foreground);
   font-size: var(--ui-font-title);
-  min-width: 30px;
-  min-height: 28px;
+  min-width: var(--control-sm-h);
+  min-height: var(--control-sm-h);
   cursor: pointer;
 }
 
@@ -5560,8 +5560,9 @@ input.field[type="search"] {
 .lockButton,
 .lockButtonOn {
   margin-left: auto;
-  width: 26px;
-  height: 22px;
+  /* ★隣の「Reload」などのボタン（--control-h）と高さをそろえる（22px で低かった。2026-11-19 の点検） */
+  width: var(--control-h);
+  height: var(--control-h);
   display: inline-flex;
   align-items: center;
   justify-content: center;
