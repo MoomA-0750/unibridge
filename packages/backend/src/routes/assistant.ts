@@ -59,11 +59,9 @@ assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), runni
 assistantRouter.get("/usage", (c) => c.json({ limits: assistantUsageLimits() }));
 
 // 新しく始める。いま開いているプロジェクトがあれば結び付ける
-assistantRouter.post("/sessions", async (c) => {
+assistantRouter.post("/sessions", (c) => {
   const project = getCurrentProject();
-  // quiet: 通知しない会話（Claude の試験が立てる）
-  const body = (await c.req.json().catch(() => null)) as { quiet?: unknown } | null;
-  return c.json(createSession(project?.id ?? null, { quiet: body?.quiet === true }), 201);
+  return c.json(createSession(project?.id ?? null), 201);
 });
 
 assistantRouter.get("/sessions/:id", (c) => {

@@ -256,6 +256,16 @@ export function notify(event: PushEvent, msg: PushMessage | ((lang: "ja" | "en")
 
 /** 通知に出す短い文（改行を詰めて n 文字まで） */
 export function clip(text: string, n = 120): string {
-  const t = text.replace(/\s+/g, " ").trim();
+  // ★通知は Markdown を描かないので、記号がそのまま出ていた（`mouth_o` など。2026-11-20、本人の iPhone）。
+  //   コードの塊（選択肢・カードの塊）を落とし、強調・コード・見出し・リンクの記号を外す
+  const t = text
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 }
