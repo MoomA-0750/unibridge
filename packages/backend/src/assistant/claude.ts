@@ -186,6 +186,11 @@ type OpenProject = { id: string; name: string; path: string } | null;
 
 /** 入力欄の下で選ぶモデルと Effort（Claude Code の --model・--effort） */
 export const ASSISTANT_MODELS = ["opus", "fable", "sonnet", "haiku"] as const;
+/**
+ * 入力欄の下で選んでいないときのモデル。★本人の判断で Opus（Claude Code の既定）から Sonnet にした（2026-11-20）。
+ * 試験の 8 場面でどちらも 34/36、読んだ文脈の合計は Opus 20.6M・Sonnet 14.5M トークン
+ */
+const DEFAULT_ASSISTANT_MODEL: (typeof ASSISTANT_MODELS)[number] = "sonnet";
 export const ASSISTANT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type AssistantChoice = { model?: (typeof ASSISTANT_MODELS)[number]; effort?: (typeof ASSISTANT_EFFORTS)[number] };
 const sameChoice = (a?: AssistantChoice, b?: AssistantChoice) => (a?.model ?? "") === (b?.model ?? "") && (a?.effort ?? "") === (b?.effort ?? "");
@@ -952,7 +957,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     ...(editsAllowed(mode) ? REVERSIBLE_EDIT_TOOLS : []),
     "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
   ];
-  if (session.choice?.model) args.push("--model", session.choice.model);
+  args.push("--model", session.choice?.model ?? DEFAULT_ASSISTANT_MODEL);
   if (session.choice?.effort) args.push("--effort", session.choice.effort);
   if (session.sessionId) args.push("--resume", session.sessionId);
 

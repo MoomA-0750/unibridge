@@ -11,7 +11,7 @@ node packages/backend/assistant/evals/run.mjs --base https://to-fu.zonkey-musica
 - 本物の Claude パネルと同じ口で会話を立てる（指示・skill・フック・道具は本番と同じ）。モードは「手動」で、変える道具の許可はすべて断る。シーンもファイルも変わらない。断った呼び出しも記録に残るので、「何をしようとしたか」で採点する
 - `--repeat 3`: 同じ場面を何回か流す（Claude の答えは毎回揺れるので、指示を比べるときは 2〜3 回）
 - `--only toggle-hat,hat-fit`: 一部だけ
-- `--model sonnet`: モデルを替える（既定は本人の設定）
+- `--model opus`: モデルを替える（既定はパネルの既定と同じ Sonnet）
 - `--slow`: 時間のかかる場面（Quest・iOS のビルドなど）も流す
 - `--keep`: 会話を消さずに残す（Claude パネルの一覧で読み返せる）
 - Claude の使用量を使う。本人が同じプロジェクトで Claude パネルを使っている間は、終わるまで待つ
