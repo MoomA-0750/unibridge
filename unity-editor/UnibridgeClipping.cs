@@ -216,7 +216,22 @@ public static partial class UnibridgeTools
                 //     覆われているか。★消える物そのもの（靴からはみ出すつま先）は見えないので数えない
                 if (hidingShapes.Count > 0)
                 {
-                    using (var now = BakedWorld.Of(body))
+                    // ★縮めた後の位置で覆われているかを見ていて、胸ごと内へ潰す Chest_OFF では潰れた面の向きがばらばらになり、
+                    //   トップスの下に隠れている胸が 1337 頂点「見えている」と出た（2026-11-20、おちびソルト。絵では覆われていた）。
+                    //   縮めなかったときの肌の位置（素体に直接入った縮めを 0 にして焼いた形）で、そこが服に覆われているかを見る
+                    var zeroed = new List<(int index, float weight)>();
+                    foreach (var h in hidingShapes)
+                    {
+                        if (h.delete || h.index >= body.sharedMesh.blendShapeCount) continue;
+                        float w = body.GetBlendShapeWeight(h.index);
+                        if (w == 0f) continue;
+                        zeroed.Add((h.index, w));
+                        body.SetBlendShapeWeight(h.index, 0f);
+                    }
+                    BakedWorld unshrunk;
+                    try { unshrunk = BakedWorld.Of(body); }
+                    finally { foreach (var (i, w) in zeroed) body.SetBlendShapeWeight(i, w); }
+                    using (var now = unshrunk)
                     {
                         int n = body.sharedMesh.vertexCount;
                         var deleted = new bool[n];
