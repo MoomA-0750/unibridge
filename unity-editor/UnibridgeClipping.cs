@@ -262,7 +262,12 @@ public static partial class UnibridgeTools
                         //   「見えている」と出た（絵では覆われていた）。アバターの周り 14 方向から頂点へ線を引き、服にも体にも
                         //   遮られない方向が1つでもあれば見えている。体（縮めた今の形）も遮る物に入れる（体の中へ潰した頂点は
                         //   体の他の肌に隠れる）
-                        using (var bodyOcc = ClothColliders.Of(new List<SkinnedMeshRenderer> { body }))
+                        // 遮る物は、測る服のほかにアバターの見えている物すべて（素体・髪・頭・付属。髪や頭が上からの視線を遮る）
+                        var occluders = avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false)
+                            .Where(r => r.enabled && r.sharedMesh != null && !cloth.Contains(r))
+                            .Select(r => ProxyOf(r) ?? r).ToList();
+                        if (!occluders.Contains(body)) occluders.Add(body);
+                        using (var bodyOcc = ClothColliders.Of(occluders))
                         {
                             // 一時: 骨の位置から何方向抜けるか
                             foreach (var hb in new[] { HumanBodyBones.Chest, HumanBodyBones.LeftToes, HumanBodyBones.LeftFoot })
