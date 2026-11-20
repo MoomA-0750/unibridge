@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import type { Context } from "hono";
 import { Hono } from "hono";
 import { apiError } from "../api-errors";
 import fs from "fs";
@@ -71,7 +73,18 @@ function buildTree(nodes: FlatNode[]): TreeNode[] {
 /** 最後にダンプしたHierarchyのJSONを返す */
 /** 直近に組み立てた木（ダンプのファイルが変わっていなければ使い回す） */
 // ★ダンプの置き場はプロジェクトごとなので、どのファイルの木かも覚える（違うプロジェクトの木を返さない）
-let treeCache: { path: string; mtimeMs: number; size: number; body: unknown } | null = null;
+let treeCache: { path: string; mtimeMs: number; size: number; body: unknown; etag: string } | null = null;
+
+/**
+ * 中身が前と同じなら 304（本文を送らない）。★開いた直後の自動の読み直しで、同じ木（生で 248KB）を2回送っていた
+ * （2026-11-20 の計測）。読み直すとファイルは書き直されるので、時刻ではなく中身の hash で比べる
+ */
+function sendTree(c: Context, body: unknown, etag: string) {
+  c.header("ETag", etag);
+  c.header("Cache-Control", "no-cache");
+  if (c.req.header("If-None-Match") === etag) return c.body(null, 304);
+  return c.json(body);
+}
 
 hierarchyRouter.get("/", (c) => {
   const jsonPath = path.join(config.screenshotDir, "hierarchy.json");
@@ -88,7 +101,7 @@ hierarchyRouter.get("/", (c) => {
     //   1MB を超える JSON を読んで組み立て直していた）
     const stat = fs.statSync(jsonPath);
     if (treeCache && treeCache.path === jsonPath && treeCache.mtimeMs === stat.mtimeMs && treeCache.size === stat.size) {
-      return c.json(treeCache.body);
+      return sendTree(c, treeCache.body, treeCache.etag);
     }
     const raw = fs.readFileSync(jsonPath, "utf-8");
     const dump = JSON.parse(raw);
@@ -123,8 +136,9 @@ hierarchyRouter.get("/", (c) => {
           }))
         : [],
     };
-    treeCache = { path: jsonPath, mtimeMs: stat.mtimeMs, size: stat.size, body };
-    return c.json(body);
+    const etag = `"${crypto.createHash("sha1").update(JSON.stringify(body)).digest("base64url")}"`;
+    treeCache = { path: jsonPath, mtimeMs: stat.mtimeMs, size: stat.size, body, etag };
+    return sendTree(c, body, etag);
   } catch (e) {
     return c.json(apiError("parse_failed", { file: "hierarchy.json", detail: String(e) }), 500);
   }

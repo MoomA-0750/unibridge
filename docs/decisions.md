@@ -1931,7 +1931,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
   - 値のカードと返答の絵は、画面に入ってから取る（lib/useSeen.ts。IntersectionObserver。裏のタブは display: none なので交わらない）
   - Scene・アップロードの絵（/api/preview）の URL を読み込みの時刻ではなく絵の更新時刻で決め、backend は ?t= 付きを immutable にする（同じ 345KB を毎回 2 枚取り直していた）。?t= 無しは If-Modified-Since で 304
   - 絵の撮り方（/api/assistant/images/:id/shot）を immutable にする
-- やめたこと・残り: 裏のタブ（Claude・Upload・Console・Git）を一度開くまで組み立てない案は、返答が終わったときの読み直しなど裏で要る処理があるので見送った。開いた直後の Hierarchy の二度読み・小さい重複（jobs/running×6 など）も残っている。backend の再起動中に Scene の配信を短い間に何十回も開き直していたのは、パネルが作り直されるためで、開き直しの間隔そのものは伸ばしている
+- 続けて直した: 開いた直後の自動の読み直しで、読んだばかりのシーン・プレハブの一覧を取り直さない。Hierarchy の木は中身の hash を ETag にして、同じなら 304（画面は cache: no-cache で取る）。同時に飛んでいる同じ GET は1本にまとめる（jobs/running×6・editor-windows×3 など）
+- 見送ったこと: 裏のタブ（Claude・Upload・Console・Git）を一度開くまで組み立てない案は、返答が終わったときの読み直しなど裏で要る処理があるので見送った。backend の再起動中に Scene の配信を短い間に何十回も開き直していたのは、パネルが作り直されるためで、開き直しの間隔そのものは伸ばしている
 
 ## 2026-11-20 Claude の試験の1回目と2回目
 

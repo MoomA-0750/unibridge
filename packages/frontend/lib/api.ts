@@ -119,9 +119,30 @@ function hintCodeFor(status: number): string | undefined {
  * 頼みを送る。**読むだけの頼み（GET）は、一時的な失敗なら自分でやり直す**（lib/connection.ts）。
  * ページが裏にある間は待ち、表に出てからやり直す。書く頼みは2回届くと困るので、やり直さない
  */
+/**
+ * 同時に飛んでいる同じ GET は1本にまとめる。★開いた直後に、いくつものパネルが同じもの（jobs/running を 6 回・
+ * editor-windows を 3 回など）を同じ瞬間に取っていた（2026-11-20 の計測）。止める合図（signal）を持つ頼みと、
+ * キャッシュの指定がある頼みはまとめない。結果は呼んだ側ごとに写しを渡す（片方が書き換えても、もう片方に響かない）
+ */
+const inflightGets = new Map<string, Promise<unknown>>();
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   if (method !== "GET") return requestOnce<T>(path, init);
+  if (!init?.signal && !init?.cache) {
+    const key = `${path}|${JSON.stringify(init?.headers ?? {})}`;
+    let p = inflightGets.get(key);
+    if (!p) {
+      p = requestGet<T>(path, init).finally(() => inflightGets.delete(key));
+      inflightGets.set(key, p);
+    }
+    const v = await p;
+    return (typeof structuredClone === "function" && v !== null && typeof v === "object" ? structuredClone(v) : v) as T;
+  }
+  return requestGet<T>(path, init);
+}
+
+async function requestGet<T>(path: string, init?: RequestInit): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await requestOnce<T>(path, init);
@@ -971,7 +992,8 @@ export async function fetchPreviewFrame(
 
 /** 最後にダンプしたHierarchy（GameObject階層） */
 export function fetchHierarchy(): Promise<HierarchyResponse> {
-  return request<HierarchyResponse>("/api/hierarchy", { cache: "no-store" });
+  // no-cache: 毎回たずねるが、中身が同じなら backend が 304 を返し、ブラウザが持っている木を使う（ETag）
+  return request<HierarchyResponse>("/api/hierarchy", { cache: "no-cache" });
 }
 
 /** プロジェクト内のPrefab一覧（FSスキャン、Unity起動不要で高速） */

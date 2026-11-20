@@ -463,7 +463,7 @@ function useHierarchyState() {
    * ツリーを Unity から取り直す。`quiet` なら「取得中」を出さない（書いたあとの読み直しなど、
    * 押した人が待つものではない取り直し。★出すと一覧が一瞬下がり、続けて押すときに邪魔だった）
    */
-  const refresh = async (quiet = false) => {
+  const refresh = async (quiet = false, reloadLists = !quiet) => {
     // 取得元が変わったかを見るために、取り直す前の値を控えておく
     const prevScene = dumpedScenePath;
     const prevPrefab = dumpedPrefabPath;
@@ -471,7 +471,7 @@ function useHierarchyState() {
     // プレハブが「見つからない」のままだった）。
     // ★書いたあとの読み直し（quiet）では取り直さない。編集のたびに Assets 全体を2回たどっていた。
     //   ファイルが増えたときは ASSETS_CHANGED_EVENT で取り直す
-    if (!quiet) {
+    if (reloadLists) {
       void loadScenes();
       void loadPrefabs();
     }
@@ -1652,7 +1652,8 @@ function useHierarchyState() {
     }
     // 予約は取り消さない（描き直しのたびに取り消すと、二度と読まれないことがある）
     firstDumpTriedRef.current = true;
-    window.setTimeout(() => void refresh(), 0);
+    // ★一覧は開いたときに読んだばかり（scenesLoaded を待っている）なので取り直さない（開いた直後に2回ずつ取っていた）
+    window.setTimeout(() => void refresh(false, false), 0);
   });
 
   /**
