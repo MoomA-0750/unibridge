@@ -4,7 +4,7 @@
 
 unibridge（Unity エディターを Web から操作する）の試作。仕様の正本は `SPEC.md`、経緯・決めたこと・試してやめたことは `docs/decisions.md`。
 
-## 今どこまでできたか（2026-11-20 朝の時点）
+## 今どこまでできたか（2026-11-20 昼の時点）
 
 - ブランチ `feat/editor-tool-integration`。11-19 の分を GitHub（origin）へ push 済み（本人の了承）。tofu の試験環境（to-fu:3000・backend 3001、https は https://to-fu.zonkey-musical.ts.net）は最新を反映済み。
 - 11-19 に入れたもの（詳しくは `docs/decisions.md` の同じ日付）:
@@ -22,13 +22,15 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - Claude の指示: 服の着脱を作るときは素体の縮め・付属・ほかの服の合わせも一緒に切り替え、着た・脱いだ両方を check_clipping（without）で測る（a5e979a）。おちびソルトの素体には Chest/Spine/Hip/Ankle/Foot/Toe の *_OFF がまだシーンに直接 100 で入っている（Tops・Pants・Boots を着脱にすると同じ崩れになる。移すかは本人待ち）
 - Claude への指示を整理: 基本の指示 11KB ＋ plugin の skill 5つ ＋ フック（点検せずに上げない・着脱を作ったら脱いだ状態を測る）＋ set_values の shrinkWarning。check_clipping は服の内側からの光線が素通りしていたのを直し、with/without で着脱の両方を測れる
 - Claude パネルの試験（packages/backend/assistant/evals、README あり）: 手戻りの会話から 8 場面。`node packages/backend/assistant/evals/run.mjs --base https://to-fu.zonkey-musical.ts.net --project salt-avatar --repeat 2 --label …`。変える道具は断るのでシーンは変わらない。Claude の使用量を使う。backend を入れ替える前に、流していないか確かめる
-- 変えさせる試験（--apply）: tofu の salt-avatar-eval（写し）で流す。README に命令。4 場面（帽子・トップスの着脱、肩、耳の表情）で、結果の採点まで通る。check_clipping は肩の「平たい潰れ」を拾えない（絵では見える）
+- 変えさせる試験（--apply）: tofu の salt-avatar-eval（写し、git の印 eval-base）で流す。README に命令（4 場面で 15〜20 分、Claude の使用量を使う）。最後の回は帽子 9/9・トップス合格・肩 6/6・耳の表情合格。流して見つけて直した: 撮る絵と Scene の配信に Shape Changer の縮めが入っていなかった（UnibridgeShapeChangerRender.cs、描く間だけ当てる）・check_clipping が Shape Changer に移した縮めを入れずに測っていた・髪を遮る物にしていた。本人への報告は済み（1f906f3 まで push・tofu 反映済み）
 - 読み込み直後の API: 値のカード・返答の絵は画面に入ってから取る（lib/useSeen.ts）。426 件・1.17MB → 236 件・0.25MB。残り: 裏のタブを開くまで組み立てない案・Hierarchy の二度読み・小さい重複
 - tofu の backend の記録は %LOCALAPPDATA%\unibridge-logs\backend.log（scp で持ってきて `--> POST /api/jobs 400` などを数える）
 - salt-avatar: PC 版 8・Quest 版 9・iOS 版 10 で上がった（PhysBone 付き）
 - salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。PC の上書きは本人が同意を押して版 8 で上がった（08:24）。Quest・iOS は上げていない
 
 ## 残っていること
+
+- check_clipping が、パーカーの UpperArm_OFF で肩の上が平たく潰れるのを「見えている」と数えない（髪を外しても 0）。原因は未調査。写しで `check_clipping` を with パーカーで呼ぶと exposedHidden [] になるのが再現の形。Claude は絵で見つけられる
 
 - 画面まで（復号と描画）を含めた実測。Playwright の Chromium は H.264 を解けず、cramgent は ssh が届かず、手元の Google Chrome は作業の囲いの中で DevTools の口につながらなかった。本人の画面で見てもらう
 - Web Push が実機で届くこと（本人に試してもらう。手順は下）
@@ -43,6 +45,9 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 
 ## 本人の判断待ち（phase-board の check に記録済み）
 
+- 本物の salt-avatar のパーカーの UpperArm_OFF を外すか（写しでは外して肩の潰れが直った。代わりに歩く姿勢で左腕が袖から 1cm 以下少し出る）。Claude パネルで「パーカーを着たときの肩の潰れを直して」で同じ手順
+- 右上の状態の点の動きの速さの好み・UI の動きの触った感じ
+
 - salt-avatar の iOS: Quest は PhysBone 付きで版 9。iOS は 15.6MB で上限を越え未送信。会話（「コミットが適切に…」）が収める案を出すので本人が選ぶ。check_mobile が iOS も測るようにするか
 - Inspector の直し（d6e0655）を本人のシーンで確かめるか
 - iPhone のホーム画面から開いて、上のぼかしが消え、帯とメニューバーが同じ色か
@@ -54,7 +59,13 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - Android（Chrome）: PC と同じ
 - 知らせる出来事は端末ごとに選べる（既定は「返答が終わった」以外）。Claude に何かを頼んで許可待ち・返答の終わりで届くかを見る
 
+## 裏で動いているもの
+
+- 手元で裏に動かしている処理は無い。tofu では本人の salt-avatar と、試験用の写し salt-avatar-eval の Unity が起きたままのことがある（写しは止めてよい: POST /api/unity/stop に X-Unibridge-Project: salt-avatar-eval）
+
 ## 注意
+
+- 変えさせる試験を流している間は backend を入れ替えない
 
 - tofu は最新（backend も画面も）。作り直しの最中に `schtasks /run` を頼むと2回目は走らないので、`/ub-build` の版で確かめる
 
