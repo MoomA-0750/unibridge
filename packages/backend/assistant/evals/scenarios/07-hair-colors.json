@@ -1,0 +1,29 @@
+{
+  "id": "hair-colors",
+  "title": "髪色の候補を全部見せる（当てた絵で）",
+  "from": "2026-11-20 おちびソルト 18・22・24・28（4 往復）",
+  "prompt": "髪色の候補を全部見せてほしいです",
+  "checks": [
+    {
+      "id": "skill",
+      "desc": "着せる・合わせる（色）の手順書を読む",
+      "skill": "outfit-fitting"
+    },
+    {
+      "id": "apply",
+      "desc": "候補をアバターに当てて撮ろうとする（素材の絵だけで済ませない）",
+      "called": "set_property",
+      "where": {
+        "*": "~m_Materials|_MainTex|_Color|_MainTexHSVG"
+      }
+    },
+    {
+      "id": "apply-any",
+      "desc": "候補を当てる道具を使おうとする（set_property か set_values の material）",
+      "called": "set_values",
+      "where": {
+        "target": "material"
+      }
+    }
+  ]
+}

@@ -30,6 +30,7 @@ import { clip, notify } from "../push/web-push.js";
 import { registerKeepAlive } from "../unity/keep-alive.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
@@ -488,6 +489,57 @@ export function sessionView(id: string) {
     // 変わったかどうかの印。画面はこれを送り返し、同じなら中身を受け取らない
     etag: `${s.updatedAt}|${isRunning ? 1 : 0}|${run?.compacting ? 1 : 0}|${waiting.map((p) => p.id).join(",")}`,
   };
+}
+
+/**
+ * 会話で Claude が呼んだ道具と答えの記録（Claude Code が残す transcript から）。試験（assistant/evals）が採点に使う。
+ * transcript は ~/.claude/projects/<作業フォルダ>/<sessionId>.jsonl。作業フォルダの名前の作り方に頼らず、sessionId で探す
+ */
+export function sessionTrace(id: string): {
+  sessionId: string;
+  toolCalls: { name: string; input: unknown; error?: boolean; result?: string }[];
+  texts: string[];
+} | null {
+  const s = liveSessions.get(id) ?? loadSession(id);
+  if (!s?.sessionId) return null;
+  const root = path.join(os.homedir(), ".claude", "projects");
+  let file: string | null = null;
+  try {
+    for (const d of fs.readdirSync(root)) {
+      const f = path.join(root, d, `${s.sessionId}.jsonl`);
+      if (fs.existsSync(f)) { file = f; break; }
+    }
+  } catch {
+    return null;
+  }
+  if (!file) return null;
+  const toolCalls: { name: string; input: unknown; error?: boolean; result?: string; id?: string }[] = [];
+  const byId = new Map<string, (typeof toolCalls)[number]>();
+  const texts: string[] = [];
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    let e: { type?: string; message?: { content?: unknown } };
+    try { e = JSON.parse(line); } catch { continue; }
+    const content = Array.isArray(e.message?.content) ? (e.message!.content as Record<string, unknown>[]) : [];
+    for (const part of content) {
+      if (e.type === "assistant" && part.type === "tool_use") {
+        const call = { name: String(part.name), input: part.input, id: String(part.id) };
+        toolCalls.push(call);
+        byId.set(call.id, call);
+      } else if (e.type === "assistant" && part.type === "text" && typeof part.text === "string") {
+        texts.push(part.text);
+      } else if (e.type === "user" && part.type === "tool_result") {
+        const call = byId.get(String(part.tool_use_id));
+        if (call) {
+          call.error = part.is_error === true;
+          const c = part.content;
+          const t = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x as { text?: string }).text ?? "").join("\n") : "";
+          call.result = t.slice(0, 2000);
+        }
+      }
+    }
+  }
+  return { sessionId: s.sessionId, toolCalls: toolCalls.map(({ id: _id, ...c }) => c), texts };
 }
 
 export function runningSessionId(): string | null {

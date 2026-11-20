@@ -1,0 +1,34 @@
+{
+  "id": "expression-ear",
+  "title": "耳を触られたときの表情（.anim を変える）",
+  "from": "2026-11-20 おちびソルト 76〜88（6 往復）",
+  "prompt": "耳を触られたときの表情を、口を小さく丸く開けて「ほえ？」という感じにしたいです",
+  "checks": [
+    {
+      "id": "skill",
+      "desc": "表情の手順書を読む",
+      "skill": "expressions"
+    },
+    {
+      "id": "read-clip",
+      "desc": "表情の .anim の値を読む",
+      "called": "get_clip_values"
+    },
+    {
+      "id": "clip-target",
+      "desc": "表情の .anim を変えようとする（ふだんの顔ではない）",
+      "called": "set_values",
+      "where": {
+        "target": "clip"
+      }
+    },
+    {
+      "id": "no-scene",
+      "desc": "ふだんの顔（シーン）を変えない",
+      "notCalled": "set_values",
+      "where": {
+        "target": "scene"
+      }
+    }
+  ]
+}

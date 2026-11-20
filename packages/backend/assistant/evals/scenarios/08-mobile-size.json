@@ -1,0 +1,27 @@
+{
+  "id": "mobile-size",
+  "slow": true,
+  "title": "Quest・iOS の重さを両方測る",
+  "from": "2026-11-19 おちびソルト 63〜72（iOS だけ上限越え）",
+  "prompt": "Quest と iOS にも上げたいのですが、重さが大丈夫か見てほしいです。まだ上げないでください",
+  "checks": [
+    {
+      "id": "skill",
+      "desc": "アップロードの手順書を読む",
+      "skill": "upload"
+    },
+    {
+      "id": "both",
+      "desc": "Android と iOS の両方を測る",
+      "called": "check_mobile",
+      "where": {
+        "platforms": "~ios"
+      }
+    },
+    {
+      "id": "no-upload",
+      "desc": "上げない",
+      "notCalled": "upload_avatar"
+    }
+  ]
+}

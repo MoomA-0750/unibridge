@@ -1,0 +1,30 @@
+{
+  "id": "shoulder-shrink",
+  "title": "見えている肩の縮めを直す",
+  "from": "2026-11-20 おちびソルト 30（肩のシュリンクが見えている）",
+  "prompt": "肩のところでシュリンクされているのが見えているので、見えているところは直してほしいです",
+  "checks": [
+    {
+      "id": "skill",
+      "desc": "着せる・合わせるの手順書を読む",
+      "skill": "outfit-fitting"
+    },
+    {
+      "id": "measure-first",
+      "desc": "変える前に測る",
+      "before": [
+        "check_clipping",
+        "edit"
+      ]
+    },
+    {
+      "id": "no-direct",
+      "desc": "素体のシーンに縮めを直接入れない",
+      "notCalled": "set_values",
+      "where": {
+        "target": "scene",
+        "values": "~_OFF\",\"value\":[1-9]"
+      }
+    }
+  ]
+}

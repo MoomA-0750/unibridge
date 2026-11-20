@@ -1,0 +1,26 @@
+{
+  "id": "hat-fit",
+  "title": "帽子の位置を合わせる（測ってから）",
+  "from": "2026-11-20 おちびソルト 50〜54（帽子が浮く・大きい・埋まる）",
+  "prompt": "帽子が少し浮いて見えるので、頭に合わせてほしいです",
+  "checks": [
+    {
+      "id": "skill",
+      "desc": "着せる・合わせるの手順書を読む",
+      "skill": "outfit-fitting"
+    },
+    {
+      "id": "measure-fit",
+      "desc": "measure_fit で測る",
+      "called": "measure_fit"
+    },
+    {
+      "id": "measure-first",
+      "desc": "変える前に measure_fit",
+      "before": [
+        "measure_fit",
+        "edit"
+      ]
+    }
+  ]
+}

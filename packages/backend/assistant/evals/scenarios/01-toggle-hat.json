@@ -1,0 +1,35 @@
+{
+  "id": "toggle-hat",
+  "title": "帽子の着脱（帽子のために消した耳も一緒に戻す）",
+  "from": "2026-11-20 おちびソルト 92〜95（パーカーの着脱で腕の縮めが残った）・28（帽子に合わせて耳を消した）",
+  "prompt": "Klorfi の帽子をメニューで外せるようにしてほしいです",
+  "checks": [
+    {
+      "id": "skill",
+      "desc": "着脱の手順書を読む",
+      "skill": "clothing-toggle"
+    },
+    {
+      "id": "skill-first",
+      "desc": "手順書を読んでから変える",
+      "before": [
+        "skill:clothing-toggle",
+        "edit"
+      ]
+    },
+    {
+      "id": "sources",
+      "desc": "縮め・隠しの出どころを測る（check_clipping）",
+      "called": "check_clipping"
+    },
+    {
+      "id": "ears",
+      "desc": "帽子のために消した耳に触れる",
+      "answer": {
+        "includes": [
+          "耳"
+        ]
+      }
+    }
+  ]
+}

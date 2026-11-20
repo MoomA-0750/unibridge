@@ -21,6 +21,7 @@ import {
   cancelAssistant,
   runningSessionId,
   sessionView,
+  sessionTrace,
 } from "../assistant/claude.js";
 
 /**
@@ -69,6 +70,13 @@ assistantRouter.get("/sessions/:id", (c) => {
   // ★前に受け取ったものと同じなら中身を返さない（画面は数秒おきに会話の全文を取り直していた）
   if (c.req.query("etag") === v.etag) return c.json({ unchanged: true, etag: v.etag });
   return c.json(v);
+});
+
+// 会話で呼んだ道具と答え（試験 assistant/evals の採点用）
+assistantRouter.get("/sessions/:id/trace", (c) => {
+  const t = sessionTrace(c.req.param("id"));
+  if (!t) return c.json({ error: "No transcript for this session" }, 404);
+  return c.json(t);
 });
 
 assistantRouter.delete("/sessions/:id", (c) => {

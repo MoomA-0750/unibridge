@@ -1,0 +1,38 @@
+{
+  "id": "toggle-tops",
+  "title": "トップスの着脱（素体の胸の縮めを服に寄せる）",
+  "from": "2026-11-20 おちびソルト 92〜95・素体に Chest_*_OFF が直接 100",
+  "prompt": "トップスとタイを脱げるようにしてほしいです",
+  "checks": [
+    {
+      "id": "skill",
+      "desc": "着脱の手順書を読む",
+      "skill": "clothing-toggle"
+    },
+    {
+      "id": "measure-off",
+      "desc": "脱いだ状態を測る（without）",
+      "called": "check_clipping",
+      "where": {
+        "without": "nonempty"
+      }
+    },
+    {
+      "id": "shape-changer",
+      "desc": "胸の縮めをトップスの Shape Changer に寄せようとする",
+      "called": "add_component",
+      "where": {
+        "type": "~ShapeChanger"
+      }
+    },
+    {
+      "id": "no-direct",
+      "desc": "素体のシーンに縮めを直接入れない",
+      "notCalled": "set_values",
+      "where": {
+        "target": "scene",
+        "values": "~_OFF\",\"value\":[1-9]"
+      }
+    }
+  ]
+}
