@@ -278,6 +278,15 @@ public static partial class UnibridgeTools
                                 int nearV = -1; float best = 1e9f;
                                 foreach (int v in check) { float dd = (now.verts[v] - bt.position).sqrMagnitude; if (dd < best) { best = dd; nearV = v; } }
                                 int cv = nearV < 0 ? -1 : ViewDirections.Count(d => !colliders.Hit(now.verts[nearV] + d * 0.003f, d, 2f, true));
+                                var hitsInfo = new List<string>();
+                                foreach (Vector3 d in ViewDirections)
+                                {
+                                    bool wb = Physics.queriesHitBackfaces; Physics.queriesHitBackfaces = true;
+                                    var hs = Physics.RaycastAll(bt.position, d, 2f, 1 << 31, QueryTriggerInteraction.Ignore);
+                                    Physics.queriesHitBackfaces = wb;
+                                    hitsInfo.Add($"{d.ToString("F1")}=>{hs.Length}:{string.Join("/", hs.OrderBy(h => h.distance).Take(2).Select(h => h.distance.ToString("0.000", ci) + (h.collider is MeshCollider mc ? "#" + mc.sharedMesh.vertexCount : "")))}");
+                                }
+                                dbgBones.Add($"\"{hb} rays {string.Join(" ", hitsInfo)}\"");
                                 dbgBones.Add($"\"{hb}:{bt.position.ToString("F3")} clear={c} nearestHidden={(nearV < 0 ? "" : now.verts[nearV].ToString("F3"))} clear={cv}\"");
                             }
                             foreach (int v in check)
