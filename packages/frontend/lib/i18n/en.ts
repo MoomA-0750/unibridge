@@ -480,6 +480,7 @@ export const en: Record<keyof typeof ja, string> = {
   "assistant.placeholder_running": "You can keep typing. Claude picks it up at the next step (Esc to stop)",
   "assistant.queued": "Waiting — Claude will read this at the next step",
   "assistant.compacting": "Tidying…",
+  "assistant.handing_off": "Handing over…",
   "image_zoom.open": "View larger",
   "image_zoom.title": "Picture",
   "image_zoom.close": "Close",

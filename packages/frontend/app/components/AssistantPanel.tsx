@@ -1054,8 +1054,10 @@ export function AssistantPanel() {
             <ContextRing
               tokens={session?.context?.tokens ?? 0}
               compactAt={session?.compactAt ?? 150_000}
-              compactions={session?.context?.compactions ?? 0}
+              // 引き継いだ回数も整理の回数に数える（どちらも会話を小さくした回数）
+              compactions={(session?.context?.compactions ?? 0) + (session?.context?.handoffs ?? 0)}
               compacting={!!session?.compacting}
+              handingOff={!!session?.handingOff}
             />
         </div>
         {/* 初めての人向けの説明。会話が始まったら出さない（スマホでは会話の場所が狭くなる） */}

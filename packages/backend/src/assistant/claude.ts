@@ -179,6 +179,8 @@ type Running = {
   closeInput: () => void;
   /** 返答の合間に会話を整理している（/compact の結果がまだ来ていない） */
   compacting: boolean;
+  /** 返答の合間に、新しい会話へ渡す要点を書かせている（結果が来たら Claude Code の会話を替える） */
+  handingOff: boolean;
   /** 起動したときのモデル・Effort（変わったら区切りで起動し直す） */
   choice?: AssistantChoice;
 };
@@ -342,7 +344,24 @@ export type AssistantSession = {
    * 会話の大きさ（最後に Claude が読んだ量、トークン）。返答のたびと整理したあとに書く。
    * 整理した回数と最後の時刻も残す
    */
-  context?: { tokens: number; at: string; compactions?: number; compactedAt?: string };
+  context?: {
+    tokens: number;
+    at: string;
+    compactions?: number;
+    compactedAt?: string;
+    /** 新しい Claude Code の会話の最初の問い合わせで読んだ量（会話の始めの大きさ） */
+    base?: number;
+    /** 最後に整理した直後の問い合わせで読んだ量 */
+    afterCompact?: number;
+    /** 新しい会話へ引き継いだ回数と最後の時刻 */
+    handoffs?: number;
+    handedOffAt?: string;
+  };
+  /**
+   * 前の Claude Code の会話から引き継いだ要点（前のプロセスが書いたもの）。今の Claude Code の会話の
+   * 決まりの文に足して渡す（--resume でも起動のたびに渡す）。次に引き継ぐまで残す
+   */
+  handoff?: { text: string; at: string };
   /** 返答している Claude のモデル（Claude Code の init が名乗る。入力欄の下に出す） */
   model?: string;
   /** 本人が選んだモデル（opus・fable・sonnet・haiku。無ければ Claude Code の既定）と考える深さ（Effort） */
@@ -501,12 +520,14 @@ export function sessionView(id: string) {
   return {
     ...s,
     running: isRunning,
-    compacting: !!run?.compacting,
+    // 引き継ぎも、画面では整理と同じく「返答中」にしない
+    compacting: !!run?.compacting || !!run?.handingOff,
+    handingOff: !!run?.handingOff,
     /** 自動で整理し始める大きさ（入力欄の下の輪がこれに対する割合を出す） */
     compactAt: COMPACT_AT,
     permissions: waiting,
     // 変わったかどうかの印。画面はこれを送り返し、同じなら中身を受け取らない
-    etag: `${s.updatedAt}|${isRunning ? 1 : 0}|${run?.compacting ? 1 : 0}|${waiting.map((p) => p.id).join(",")}`,
+    etag: `${s.updatedAt}|${isRunning ? 1 : 0}|${run?.compacting ? 1 : 0}${run?.handingOff ? 1 : 0}|${waiting.map((p) => p.id).join(",")}`,
   };
 }
 
@@ -699,7 +720,7 @@ export function askAssistant(sessionId: string, message: string, mode: Assistant
   }
   let running = runs.get(keyFor(openProject)) ?? null;
   // ★同じ会話を整理している最中なら止めずに足す（整理が済んでから Claude が取り込む）
-  const compactingThis = !!running?.compacting && running.sessionId === sessionId;
+  const compactingThis = !!(running?.compacting || running?.handingOff) && running.sessionId === sessionId;
   if (running && !compactingThis && !isBusy(running)) {
     supersede(running);
     running = null;
@@ -731,6 +752,40 @@ const COMPACT_COMMAND =
   "本人の目的と好み・決めたこと・断ったこと、今のアバターと衣装・マテリアル・シーンの状態（変えた値、作ったファイルのパス、当てたマテリアル、commit）、" +
   "本人に聞いて答えを待っていること、試して駄目だったことと理由、道具の癖で分かったこと。" +
   "写真や道具の答えの細かい中身は残さず、そこから分かった結論だけを書いてください。";
+
+/**
+ * 会話の自動の引き継ぎ（2026-11-20、本人の頼み）。区切り（返答が済み、待っている発言・許可・選択肢の返事が無い）で
+ * 会話が COMPACT_AT を超えたとき、/compact の代わりに、前のプロセスに要点を書かせて Claude Code の会話を新しく始める
+ * （画面の会話は一続きのまま）。
+ * ★tofu の記録（11-18〜11-20 の整理 8 回）では、整理の直後に読む量は会話の始め（そのときは 65k）より 4〜16k 大きいだけで、
+ *   ほとんどは要約（9〜17k 字）だった。新しい会話も始め＋要点なので、要点の大きさが同じなら得は無い。
+ *   そこで、前の整理が始めより HANDOFF_WHEN_EXCESS 以上大きく残した会話だけ、次は短い要点（HANDOFF_MAX_CHARS）で引き継ぐ。
+ *   UNIBRIDGE_ASSISTANT_HANDOFF=always / never で切り替えられる（確かめ用）
+ */
+const HANDOFF_WHEN_EXCESS = 10_000;
+const HANDOFF_MAX_CHARS = 3000;
+/** 始めの大きさを測る前の会話の、始めの見込み（道具の読み方を変えた後の試験の会話の平均、11-20） */
+const FRESH_START_ESTIMATE = 40_000;
+const HANDOFF_PROMPT =
+  `この会話は長くなったので、ここで新しい会話に引き継ぎます。道具は使わずに、新しい会話の Claude が読む引き継ぎの要点だけを、${HANDOFF_MAX_CHARS} 字以内で書いてください（前置き・結びの挨拶は不要）。` +
+  "unibridge で Unity のプロジェクト（主に VRChat のアバター）を一緒に作っている会話です。次を落とさずに: " +
+  "本人の目的と好み・決めたこと・断ったこと、今のアバターと衣装・マテリアル・シーンの状態（変えた値、作ったファイルのパス、当てたマテリアル、commit）、" +
+  "本人に聞いて答えを待っていること、試して駄目だったことと理由、道具の癖で分かったこと、本人の最後の頼みとそれにどこまで答えたか。" +
+  "写真や道具の答えの細かい中身は書かず、そこから分かった結論だけを書いてください。";
+
+function handoffMode(): "auto" | "always" | "never" {
+  const v = process.env.UNIBRIDGE_ASSISTANT_HANDOFF;
+  return v === "always" || v === "never" ? v : "auto";
+}
+
+/** 区切りで、/compact の代わりに新しい会話へ引き継ぐか */
+function shouldHandOff(session: AssistantSession): boolean {
+  const mode = handoffMode();
+  if (mode !== "auto") return mode === "always";
+  const c = session.context;
+  if (!c?.afterCompact) return false;
+  return c.afterCompact - (c.base ?? FRESH_START_ESTIMATE) >= HANDOFF_WHEN_EXCESS;
+}
 
 /** 最初の発言から作る題（40 字まで。切ったら「…」を付ける） */
 function shortTitle(text: string): string {
@@ -810,10 +865,11 @@ function queueMessage(r: Running, message: string, mode: AssistantMode): void {
     }
     if (restart) reportLog("system", `[Assistant] モードを ${before} から ${mode} に変えたので、今の返答の区切りで起動し直します`, "info");
   }
-  if (!r.inputOpen || restart || r.backlog.length) {
+  // ★引き継ぎ中に来た発言は今のプロセスに流さない（古い会話で答えてしまう）。引き継ぎが済んで閉じたら、新しい会話で送る
+  if (!r.inputOpen || restart || r.backlog.length || r.handingOff) {
     r.backlog.push(message);
     // 待っている発言が取り込まれ済みで返答も終わっていれば、すぐ入力を閉じて起動し直す
-    if (r.inputOpen && !r.turnActive && !r.inFlight.length) r.closeInput();
+    if (r.inputOpen && !r.turnActive && !r.inFlight.length && !r.handingOff) r.closeInput();
     return;
   }
   r.inFlight.push({ text: message, recorded: false });
@@ -909,6 +965,10 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   const context = openProject
     ? `いま unibridge で開いているプロジェクト: ${openProject.name}（Unity の道具と取り込みはこのプロジェクトに対して動きます）。`
     : "いま unibridge で開いているプロジェクトはありません（Unity の道具と取り込みは使えません。プロジェクトを開いてもらってください）。";
+  // 前の会話からの引き継ぎ（新しい Claude Code の会話の間は、起動のたびに渡す）
+  const handoffNote = session.handoff
+    ? `\n\n# 前の会話からの引き継ぎ\nこの会話は、画面では一続きのまま、長くなったので途中で新しい会話に引き継いだものです。前の会話の Claude が書いた要点（${session.handoff.at}）:\n${session.handoff.text}`
+    : "";
   const args = [
     "-p",
     // 発言は標準入力に1行ずつ流す（返答中の発言も同じ口から送る）
@@ -955,7 +1015,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     //   tofu の salt-avatar の会話で、Unity では 0.2 秒の値の書き換えが 1 回 7.5 秒。判定を外すと 3ms）。
     //   「手動」では従来どおり画面で聞く
     ...(editsAllowed(mode) ? REVERSIBLE_EDIT_TOOLS : []),
-    "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}`,
+    "--append-system-prompt", `${SYSTEM_PROMPT}\n${context}${handoffNote}`,
   ];
   args.push("--model", session.choice?.model ?? DEFAULT_ASSISTANT_MODEL);
   if (session.choice?.effort) args.push("--effort", session.choice.effort);
@@ -977,6 +1037,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     turnActive: true,
     superseded: false,
     compacting: false,
+    handingOff: false,
     choice: session.choice ? { ...session.choice } : undefined,
     write: (obj) => {
       if (r.inputOpen && child.stdin?.writable) child.stdin.write(`${JSON.stringify(obj)}\n`);
@@ -1026,6 +1087,9 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   /** 今の返答の結果（result）がまだ来ていない */
   let turnOpen = true;
   const toolsById = new Map<string, AssistantToolCall>();
+  /** この問い合わせが新しい Claude Code の会話の最初か（始めの大きさを測る）・整理の直後か */
+  let measureBase = !session.sessionId;
+  let measureAfterCompact = false;
   /** 今の返答の本文のうち、最後の道具より後に書かれた部分の始まり（そこから先が次の道具の前置きか、結びの答え） */
   let segStart = reply.text.length;
 
@@ -1119,11 +1183,13 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       // ★post_tokens は決まりの文と道具の説明（6 万ほど）を数えないので、そのまま出すと小さすぎる（2k と出た）。
       //   次の問い合わせで読んだ量が分かるまで 0（見出しに出さない）にする
       session.context = {
+        ...prev,
         tokens: 0,
         at: now,
         compactions: (prev?.compactions ?? 0) + 1,
         compactedAt: now,
       };
+      measureAfterCompact = true;
       touch();
       return;
     }
@@ -1141,6 +1207,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       touch();
       return;
     }
+    // 引き継ぎの要点を書いている間は、本文・道具・大きさを控えに書かない（結果だけ受け取る）
+    if (r.handingOff && (ev.type === "stream_event" || ev.type === "assistant" || ev.type === "user")) return;
     if (ev.type === "stream_event") {
       const inner = ev.event as { type?: string; delta?: { type?: string; text?: string } } | undefined;
       if (inner?.type === "content_block_delta" && inner.delta?.type === "text_delta" && inner.delta.text) {
@@ -1154,7 +1222,13 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       const usage = (ev.message as { usage?: Record<string, number> } | undefined)?.usage;
       if (usage) {
         const tokens = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
-        if (tokens > 0) session.context = { ...session.context, tokens, at: new Date().toISOString() };
+        if (tokens > 0) {
+          session.context = { ...session.context, tokens, at: new Date().toISOString() };
+          if (measureBase) session.context.base = tokens;
+          if (measureAfterCompact) session.context.afterCompact = tokens;
+          measureBase = false;
+          measureAfterCompact = false;
+        }
       }
       const content = (ev.message as { content?: unknown[] } | undefined)?.content ?? [];
       let first = true;
@@ -1201,6 +1275,24 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       touch();
       return;
     }
+    if (ev.type === "result" && r.handingOff) {
+      // 要点が届いた。Claude Code の会話を替える（次のプロセスは --resume を付けずに起こし、要点を渡す）
+      r.handingOff = false;
+      const text = typeof ev.result === "string" ? ev.result.trim() : "";
+      if (ev.is_error || !text) {
+        reportLog("system", `[Assistant] 新しい会話へ引き継げませんでした（今の会話のまま続けます）: ${String(ev.result ?? ev.subtype ?? "")}`, "warn");
+      } else {
+        const now = new Date().toISOString();
+        const prev = session.context;
+        session.handoff = { text: text.slice(0, HANDOFF_MAX_CHARS * 2), at: now };
+        session.sessionId = null;
+        session.context = { tokens: 0, at: now, compactions: prev?.compactions, handoffs: (prev?.handoffs ?? 0) + 1, handedOffAt: now };
+        reportLog("system", `[Assistant] 新しい会話へ引き継ぎました（要点 ${text.length} 字）: ${session.title}`, "info");
+      }
+      closeInput();
+      touch();
+      return;
+    }
     if (ev.type === "result" && r.compacting) {
       // 整理が済んだ（返答ではないので、前の返答の結びには触らない）
       r.compacting = false;
@@ -1227,7 +1319,11 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
       // 待っている発言が無ければ入力を閉じる（プロセスが終わる）。あれば Claude が続けて取り込む。
       // 会話が大きくなっていれば、閉じる前に整理を頼む（本人が読んでいる間に済む）
       if (!r.inFlight.length) {
-        if (!r.killed && !ev.is_error && r.inputOpen && (session.context?.tokens ?? 0) >= COMPACT_AT) {
+        if (!r.killed && !ev.is_error && r.inputOpen && (session.context?.tokens ?? 0) >= COMPACT_AT && shouldHandOff(session)) {
+          r.handingOff = true;
+          reportLog("system", `[Assistant] 会話が ${Math.round((session.context?.tokens ?? 0) / 1000)}k トークンになったので新しい会話へ引き継ぎます: ${session.title}`, "info");
+          r.write({ type: "user", message: { role: "user", content: HANDOFF_PROMPT } });
+        } else if (!r.killed && !ev.is_error && r.inputOpen && (session.context?.tokens ?? 0) >= COMPACT_AT) {
           r.compacting = true;
           reportLog("system", `[Assistant] 会話が ${Math.round((session.context?.tokens ?? 0) / 1000)}k トークンになったので整理します: ${session.title}`, "info");
           r.write({ type: "user", message: { role: "user", content: COMPACT_COMMAND } });

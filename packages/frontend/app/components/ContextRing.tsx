@@ -34,19 +34,23 @@ export function ContextRing({
   compactAt,
   compactions,
   compacting,
+  handingOff = false,
 }: {
   tokens: number;
   compactAt: number;
   compactions: number;
   compacting: boolean;
+  /** 整理の代わりに新しい会話へ引き継いでいる（輪は整理中と同じく回し、字だけ替える） */
+  handingOff?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [limits, setLimits] = useState<AssistantUsageLimit[] | null>(null);
   const rootRef = useRef<HTMLSpanElement>(null);
   const ratio = Math.max(0, Math.min(1, tokens / compactAt));
+  const busyLabel = handingOff ? t("assistant.handing_off") : t("assistant.compacting");
   const label = compacting
-    ? t("assistant.compacting")
+    ? busyLabel
     : t("assistant.context_ring", {
         k: Math.round(tokens / 1000),
         max: Math.round(compactAt / 1000),
@@ -115,7 +119,7 @@ export function ContextRing({
           <div className={styles.usageSection}>
             <div className={styles.usageHead}>{t("assistant.usage_context")}</div>
             <div className={styles.usageRow}>
-              <span>{compacting ? t("assistant.compacting") : t("assistant.usage_context_now", { k: Math.round(tokens / 1000) })}</span>
+              <span>{compacting ? busyLabel : t("assistant.usage_context_now", { k: Math.round(tokens / 1000) })}</span>
               <span className={styles.usageMeta}>
                 {t("assistant.usage_context_limit", { max: Math.round(compactAt / 1000), percent: Math.round(ratio * 100) })}
               </span>

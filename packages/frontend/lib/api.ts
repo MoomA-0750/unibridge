@@ -2292,8 +2292,10 @@ export type AssistantSession = {
   running: boolean;
   /** 返答の合間に会話を整理している */
   compacting?: boolean;
-  /** 会話の大きさ（最後に Claude が読んだ量、トークン）と、整理した回数 */
-  context?: { tokens: number; at: string; compactions?: number; compactedAt?: string };
+  /** 整理の代わりに新しい会話へ引き継いでいる（compacting も true） */
+  handingOff?: boolean;
+  /** 会話の大きさ（最後に Claude が読んだ量、トークン）と、整理した回数・引き継いだ回数 */
+  context?: { tokens: number; at: string; compactions?: number; compactedAt?: string; handoffs?: number; handedOffAt?: string };
   /** 自動で整理し始める大きさ（トークン） */
   compactAt?: number;
   /** 返答している Claude のモデル（claude-opus-5-5 など） */

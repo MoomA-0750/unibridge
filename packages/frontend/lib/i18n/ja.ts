@@ -490,6 +490,7 @@ export const ja = {
   "assistant.placeholder_running": "返答中も送れます。Claude が次の区切りで読みます（Esc で止める）",
   "assistant.queued": "待機中（Claude が次の区切りで読みます）",
   "assistant.compacting": "整理中…",
+  "assistant.handing_off": "引き継ぎ中…",
   "image_zoom.open": "大きく見る",
   "image_zoom.title": "写真",
   "image_zoom.close": "閉じる",
