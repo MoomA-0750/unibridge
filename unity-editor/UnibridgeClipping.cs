@@ -17,7 +17,7 @@ using UnityEditor;
 //
 // 測るもの（姿勢ごと、体の部位ごと）:
 //   - poking: 素体が衣装の面より外に出ている頂点の数と、いちばん深いところ（mm）
-//     衣装の頂点が近く（3cm 以内）にある素体の頂点だけを見る（素肌の部分は貫通ではない）
+//     衣装の頂点が近く（3cm 以内）にあり、立ち姿で服に覆われている素体の頂点だけを見る（素肌の部分・服の外の腕や手は貫通ではない）
 //   - exposedHidden: 素体を隠す・縮めるもの（Modular Avatar の Shape Changer、素体の *OFF*・shrink・hide の
 //     シェイプキー）で動いた素体の頂点のうち、周り 14 方向のうち 4 方向以上から服にも体にも遮られずに見えるもの。隠したところが見えている
 //     （細った脚・穴が見える）
@@ -172,6 +172,24 @@ public static partial class UnibridgeTools
             var poseJson = new List<string>();
             var sheetCells = new List<Color32[]>();
             var ci = CultureInfo.InvariantCulture;
+            // ★立ち姿（シーンのままの姿勢）で服に覆われている素体の頂点だけを、姿勢を変えたときの「出ている」の対象にする。
+            //   服の外にもともとある腕・手（下ろした腕がトップスの脇の近く、袖口から出ている指）まで数えていた（2026-11-20）。
+            //   覆われている = 肌の外向きに 3cm 以内で服に当たる、または肌のすぐ内側に服の面がある（立ち姿で既に出ている所）
+            bool[] coveredAtRest = null;
+            {
+                foreach (var f in follow) f.Apply();
+                SkinnedMeshRenderer restBody = ProxyOf(body) ?? body;
+                using (var restCloth = ClothColliders.Of(cloth.Select(c => ProxyOf(c) ?? c).ToList(), 29))
+                using (var rb = BakedWorld.Of(restBody))
+                {
+                    coveredAtRest = new bool[rb.verts.Length];
+                    for (int v = 0; v < rb.verts.Length && v < rb.normals.Length; v++)
+                    {
+                        Vector3 p0 = rb.verts[v], n0 = rb.normals[v];
+                        coveredAtRest[v] = restCloth.Hit(p0 - n0 * 0.001f, n0, 0.03f, true) || restCloth.Hit(p0, -n0, 0.03f);
+                    }
+                }
+            }
             for (int pi = 0; pi < poses.Length; pi++)
             {
                 string pose = poses[pi];
@@ -221,6 +239,7 @@ public static partial class UnibridgeTools
                     for (int v = 0; v < bodyBake.verts.Length; v++)
                     {
                         if (deletedMask != null && v < deletedMask.Length && deletedMask[v]) continue;
+                        if (coveredAtRest != null && v < coveredAtRest.Length && !coveredAtRest[v]) continue;
                         Vector3 p = bodyBake.verts[v];
                         if (!index.Nearest(p, 0.03f, out Vector3 cp, out Vector3 cn)) continue;
                         float d = Vector3.Dot(p - cp, cn);
