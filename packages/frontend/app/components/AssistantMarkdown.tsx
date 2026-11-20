@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useSeen } from "@/lib/useSeen";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { assistantImageUrl, fetchAssistantShot, reframeAssistantImage, type ShotFraming } from "@/lib/api";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
@@ -79,7 +80,11 @@ function InlineImage({ id, alt }: { id: string; alt: string }) {
   const [current, setCurrent] = useState<{ id: string; framing: ShotFraming | null }>({ id, framing: null });
   const [busy, setBusy] = useState<ShotFraming | null>(null);
   const [failed, setFailed] = useState(false);
+  // 撮り方（構図のボタンに要る）は、絵が画面に入ってから聞く（隠れた Claude タブで 150 件を取りに行っていた）
+  const figRef = useRef<HTMLElement>(null);
+  const seen = useSeen(figRef);
   useEffect(() => {
+    if (!seen) return;
     let alive = true;
     void fetchAssistantShot(id).then((s) => {
       if (!alive || !s) return;
@@ -89,7 +94,7 @@ function InlineImage({ id, alt }: { id: string; alt: string }) {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, seen]);
   const retake = async (framing: ShotFraming) => {
     if (busy) return;
     setBusy(framing);
@@ -105,7 +110,7 @@ function InlineImage({ id, alt }: { id: string; alt: string }) {
   };
   const src = assistantImageUrl(current.id);
   return (
-    <figure className={styles.mdFigure}>
+    <figure ref={figRef} className={styles.mdFigure}>
       {/* 押すと同じ画面で大きく出す */}
       <ZoomableImage src={src} alt={alt} className={styles.mdImage} />
       {/* 撮り直した絵には Claude の説明（「目元」など）が合わないので、構図の名前を出す */}

@@ -265,6 +265,9 @@ assistantRouter.get("/images/:id/shot", (c) => {
   const id = c.req.param("id");
   if (!/^[a-z0-9]+$/.test(id)) return c.json({ error: "bad id" }, 400);
   const shot = readShot(id);
+  // ★撮り方は絵ごとに決まって変わらないので、ブラウザに持たせる（会話を開くたびに絵の数だけ取り直していた。2026-11-20）。
+  //   撮り方の控えが無い絵（シーンを撮った絵ではない）も、あとから増えないので長めに
+  c.header("Cache-Control", shot ? "private, max-age=31536000, immutable" : "private, max-age=86400");
   if (!shot) return c.json({ error: "no shot" }, 404);
   return c.json({ framing: shot.framing ?? null, framings: FRAMINGS });
 });

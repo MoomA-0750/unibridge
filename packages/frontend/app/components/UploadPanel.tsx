@@ -261,10 +261,11 @@ export function UploadPanel() {
       }));
       // 画像のURLはサーバ側レンダリングでは決められない（時刻を含むため）ので、
       // ここで初めて確定させる
-      setPreviewBust(Date.now());
       // 撮影が1枚も無いと新規作成が missing_thumbnail で失敗する。
       // 3分待たされた末に気づくより先に画面で言う
       const meta = await fetchPreviewMeta();
+      // ★時刻にしていて、同じ絵を読み込みのたびに取り直していた（2026-11-20）。絵の更新時刻にする
+      setPreviewBust(Date.parse(meta.lastModified ?? "") || Date.now());
       setPreviewAvailable(meta.available);
     } catch (e) {
       setLoadError(e);

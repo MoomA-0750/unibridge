@@ -32,13 +32,18 @@ previewRouter.get("/", async (c) => {
   }
 
   const stat = fs.statSync(screenshotPath);
-  const buf = fs.readFileSync(screenshotPath);
+  const lastModified = stat.mtime.toUTCString();
+  // ★画面は絵の更新時刻を ?t= に付けて読むので、同じ URL なら同じ絵。ブラウザに持たせる（毎回 345KB を送っていた。
+  //   2026-11-20 の計測）。?t= が無い読み方は、変わっていなければ 304
+  const versioned = !!c.req.query("t");
+  c.header("Last-Modified", lastModified);
+  c.header("Cache-Control", versioned ? "private, max-age=31536000, immutable" : "no-cache");
+  const since = c.req.header("If-Modified-Since");
+  if (!versioned && since && Date.parse(since) >= Math.floor(stat.mtimeMs / 1000) * 1000) return c.body(null, 304);
 
+  const buf = fs.readFileSync(screenshotPath);
   c.header("Content-Type", "image/png");
   c.header("Content-Length", String(buf.length));
-  c.header("Last-Modified", stat.mtime.toUTCString());
-  c.header("Cache-Control", "no-cache");
-
   return c.body(buf);
 });
 

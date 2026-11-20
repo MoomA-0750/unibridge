@@ -1922,3 +1922,13 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - favicon.ico（app/favicon.ico、Next の metadata の経路）が max-age=0・ETag 無しで、リロードのたびに 26KB を取り直していた。next.config の headers で public, max-age=604800 にした（画面は ?<hash> 付きで読むので、変われば URL も変わる）
 - API は頼まれたとおり今のまま。リロードから 30 秒で API は 400 件超・1〜5MB（配信・状態の問い合わせ）で、リロードの体感の重さはこちらが主と見ている
 - 手元での next build は字体の取得で止まって終わらなかった（Google Fonts を取りに行く）。tofu で確かめた
+
+## 2026-11-20 読み込み直後の API を減らした
+
+- 測った（salt-avatar、温まった状態で読み込み直してから 30 秒）: API 426 件・約 1.17MB。文字が出るまで約 0.84 秒、Scene の絵まで約 1.07 秒
+- 一番重かったのは、隠れている Claude タブ。会話の中の値のカード 14 枚が開いたとたんに値と写真を取り（Unity の仕事 28 件、1 件約 1.1 秒）、絵 141 枚の撮り方（/shot）を 151 件取っていた。常駐の Unity は仕事を1件ずつ片付けるので、Scene の配信と Hierarchy の読み直しが約 1.5 秒待たされた（Hierarchy 50ms→680ms）
+- 直したこと:
+  - 値のカードと返答の絵は、画面に入ってから取る（lib/useSeen.ts。IntersectionObserver。裏のタブは display: none なので交わらない）
+  - Scene・アップロードの絵（/api/preview）の URL を読み込みの時刻ではなく絵の更新時刻で決め、backend は ?t= 付きを immutable にする（同じ 345KB を毎回 2 枚取り直していた）。?t= 無しは If-Modified-Since で 304
+  - 絵の撮り方（/api/assistant/images/:id/shot）を immutable にする
+- やめたこと・残り: 裏のタブ（Claude・Upload・Console・Git）を一度開くまで組み立てない案は、返答が終わったときの読み直しなど裏で要る処理があるので見送った。開いた直後の Hierarchy の二度読み・小さい重複（jobs/running×6 など）も残っている。backend の再起動中に Scene の配信を短い間に何十回も開き直していたのは、パネルが作り直されるためで、開き直しの間隔そのものは伸ばしている

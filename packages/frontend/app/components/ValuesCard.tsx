@@ -11,6 +11,7 @@ import {
 import { awaitJobDone } from "@/lib/jobs";
 import { notifyUnityContentChanged } from "@/lib/events";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
+import { useSeen } from "@/lib/useSeen";
 import { useHistory } from "../context/HistoryContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -234,19 +235,27 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     }
   }, [specKey]);
 
+  // 値と写真は、カードが画面に入ってから取る（隠れた Claude タブで Unity の仕事を走らせない）
+  const rootRef = useRef<HTMLElement>(null);
+  const seen = useSeen(rootRef);
   useEffect(() => {
+    if (!seen) return;
     const timer = window.setTimeout(() => {
       void load();
       void shoot();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [load, shoot]);
+  }, [load, shoot, seen]);
 
   // ★Unity が止まっていると、写真とスライダーが要素ごと消え、起きても読み直さなかった（2026-11-20、本人の iPhone）。
   //   止まっている間は薄い仮の写真・スライダーを置き、Unity が起きたら値と写真を取り直す
   const [unityUp, setUnityUp] = useState(true);
   const unityUpRef = useRef<boolean | null>(null);
   const missingRef = useRef({ states: true, image: true });
+  const seenRef = useRef(false);
+  useEffect(() => {
+    seenRef.current = seen;
+  }, [seen]);
   useEffect(() => {
     missingRef.current = { states: !states, image: !image };
   }, [states, image]);
@@ -255,7 +264,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
     const was = unityUpRef.current;
     unityUpRef.current = up;
     setUnityUp(up);
-    if (up && was === false) {
+    if (up && was === false && seenRef.current) {
       if (missingRef.current.states) void load();
       if (missingRef.current.image) void shoot();
     }
@@ -431,7 +440,7 @@ export function ValuesCard({ spec }: { spec: ValuesCardSpec }) {
   );
 
   return (
-    <section className={styles.valuesCard} aria-busy={busy}>
+    <section ref={rootRef} className={styles.valuesCard} aria-busy={busy}>
       <header className={styles.valuesCardHead}>
         <span className={styles.valuesCardTitle}>{title}</span>
         <span className={styles.muted}>{kindLabel}</span>

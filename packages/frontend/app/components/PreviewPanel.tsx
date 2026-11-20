@@ -553,7 +553,9 @@ export function PreviewPanel({
     setError(null);
     try {
       const meta = await fetchPreviewMeta();
-      if (meta.available) setImageBase(Date.now());
+      // ★URL を読み込みのたびの時刻で変えていて、同じ絵（345KB）を毎回取り直していた（2026-11-20 の計測）。
+      //   絵の更新時刻で決める（同じ絵なら同じ URL で、ブラウザが持っている物を使う）
+      if (meta.available) setImageBase(Date.parse(meta.lastModified ?? "") || Date.now());
     } catch (e) {
       setError(e);
     }
