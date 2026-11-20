@@ -1951,3 +1951,13 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
   - 撮る道具の欠け: 裏で動く Unity では NDMF のプレビューが無いことが多く、Shape Changer の縮めが撮った絵にも Scene の配信にも入らなかった。Claude は「上腕を縮めたときと外したときで、肩の絵がまったく同じ」と言い、目で確かめられていなかった。描く間だけ Shape Changer（Set）の値を当てる（UnibridgeShapeChangerRender.cs）ようにしたら、Claude が前後の絵で肩の潰れを見つけて直せた
   - 肩の件: パーカーの Shape Changer の UpperArm_OFF が、肩出しのデザインで見える肩の上まで平たく潰していた。Claude は絵で見つけて外した。check_clipping の「隠したのに見えている」はこの潰れを拾えていない（髪を遮る物から外しても 0）。まだ原因を詰めていない
   - 採点の誤りもいくつか（表情の答えの items に property が無い・Inspector の候補の一覧に名前が当たる・元に戻す操作を「縮めを直接入れた」と数える）を直した
+
+## 2026-11-20 Claude パネルの消費を減らした（取りまとめ役の依頼、本人の依頼に基づく）
+
+- 取りまとめ役の集計（tofu の会話の記録、直近 48 時間）: パネルの会話は始めから約 69k トークン。最大の会話（salt-avatar 8676276e）は 770 回・文脈の中央値 179k・最大 655k・絵 245 枚で、tofu の分の約 77%。get_inspector が 1 回 30k 字、list_history が 23k 字のことがある
+- 始めの 69k の内訳（dev/bench/assistant-context-bench.mjs。同じ引数で `claude -p` を1回ずつ呼び、物を外して差を見る。tofu・Opus）: ToolSearch を切った（ENABLE_TOOL_SEARCH=false）全部で 61.6k。そのうち Claude Code の組み込みの道具が約 27.6k、unibridge の道具（60 個・説明 45.5k 字）が約 18.5k、unibridge の指示が約 3.9k、Claude Code 自身の指示が約 2.9k。ToolSearch を切ると、組み込みの道具の後から読む物（Agent・Cron・Monitor など）まで最初から入っていた
+- 11-1x に ToolSearch を切ったのは、unibridge の道具を呼ぶたびに説明を取り寄せる往復が1つの会話で3〜6回あったため。道具ごとに `_meta: {"anthropic/alwaysLoad": true}` を付けると、その道具だけ最初から読ませられる（Claude Code の mcp の文書「Mark a tool to load upfront」）。記録 67 本で多くの会話が使った 16 個を選んだ。組み込みの道具は記録で使われた物だけを `--tools` で渡す（AskUserQuestion はパネルでは答えられないので外した）
+- 結果（手元・Opus）: ToolSearch を切った形 59.3k → 新しい形 37.0k。後から読む道具（upload_status）の引数を聞くと、Claude が自分で読んで正しく答えた
+- 絵: 絵のトークンは画素の数で決まり（約 幅×高さ÷750）、JPEG の質では変わらない。scene_screenshot の既定を 960×540（約 690）→ 768×432（約 440）にした。細かく見たいときは framing・zoom で寄るか大きさを上げる
+- get_inspector は既定で要点だけ（入れ子 8 行・全体 12000 字）、component で1つの部品、full で全部。list_history は要点だけ（控えのファイル・hash・戻せるかの情報を落とした）
+- 会話の大きさ: 11-18 21:11 に入れた自動の整理（返答の合間に 15 万で /compact、途中は Claude Code が 30 万で）の後の会話は、平均 85〜133k・最大 258k（返答の途中）。655k の会話はほとんどが整理を入れる前だった。途中の上限を 20 万に下げた。「要点を引き継いで新しい会話にする」操作は、整理（/compact）が同じ働きをしているので足していない（本人の判断待ちに載せた）
