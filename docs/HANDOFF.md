@@ -21,6 +21,8 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - 右上の状態の点はいつも字の右。数が付く・消えるときに点が広がる・縮む（616f820。速さの好みは本人待ち）
 - Claude の指示: 服の着脱を作るときは素体の縮め・付属・ほかの服の合わせも一緒に切り替え、着た・脱いだ両方を check_clipping（without）で測る（a5e979a）。おちびソルトの素体には Chest/Spine/Hip/Ankle/Foot/Toe の *_OFF がまだシーンに直接 100 で入っている（Tops・Pants・Boots を着脱にすると同じ崩れになる。移すかは本人待ち）
 - Claude への指示を整理: 基本の指示 11KB ＋ plugin の skill 5つ ＋ フック（点検せずに上げない・着脱を作ったら脱いだ状態を測る）＋ set_values の shrinkWarning。check_clipping は服の内側からの光線が素通りしていたのを直し、with/without で着脱の両方を測れる
+- Claude パネルの試験（packages/backend/assistant/evals、README あり）: 手戻りの会話から 8 場面。`node packages/backend/assistant/evals/run.mjs --base https://to-fu.zonkey-musical.ts.net --project salt-avatar --repeat 2 --label …`。変える道具は断るのでシーンは変わらない。Claude の使用量を使う。backend を入れ替える前に、流していないか確かめる
+- 読み込み直後の API: 値のカード・返答の絵は画面に入ってから取る（lib/useSeen.ts）。426 件・1.17MB → 236 件・0.25MB。残り: 裏のタブを開くまで組み立てない案・Hierarchy の二度読み・小さい重複
 - tofu の backend の記録は %LOCALAPPDATA%\unibridge-logs\backend.log（scp で持ってきて `--> POST /api/jobs 400` などを数える）
 - salt-avatar: PC 版 8・Quest 版 9・iOS 版 10 で上がった（PhysBone 付き）
 - salt-avatar の Blueprint ID は avtr_149d6cae-a1c7-409e-8957-9341200ea5bc で入っている（本人が貼った値のまま。書き直し不要だった）。PC の上書きは本人が同意を押して版 8 で上がった（08:24）。Quest・iOS は上げていない
