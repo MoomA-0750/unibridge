@@ -305,6 +305,19 @@ public static partial class UnibridgeTools
                 var mItems = new List<string>();
                 foreach (var it in list.items)
                 {
+                    // テクスチャの欄（_MainTex など）は、差さっているテクスチャのパスを返す。★読めず、Claude が .mat を
+                    //   grep してテクスチャの GUID を探していた（2026-11-20 の試験）
+                    if (mat.HasProperty(it.property) && mat.shader != null)
+                    {
+                        int pi = mat.shader.FindPropertyIndex(it.property);
+                        if (pi >= 0 && mat.shader.GetPropertyType(pi) == UnityEngine.Rendering.ShaderPropertyType.Texture)
+                        {
+                            Texture tex = mat.GetTexture(it.property);
+                            string texPath = tex != null ? AssetDatabase.GetAssetPath(tex) : "";
+                            mItems.Add($"{{\"path\":\"{EscapeJson(it.path)}\",\"property\":\"{EscapeJson(it.property)}\",\"exists\":true,\"value\":{(tex != null ? 1 : 0)},\"kind\":\"texture\",\"texture\":\"{EscapeJson(texPath)}\"}}");
+                            continue;
+                        }
+                    }
                     bool ok = TryReadMaterialValue(mat, it.property, out float v, out string e);
                     string json = ValueJson(ok, v, KindFor(it.property), MinFor(it.property), MaxFor(it.property), ok ? null : e);
                     mItems.Add($"{{\"path\":\"{EscapeJson(it.path)}\",\"property\":\"{EscapeJson(it.property)}\"," + json.Substring(1));

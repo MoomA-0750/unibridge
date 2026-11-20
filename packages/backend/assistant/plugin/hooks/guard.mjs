@@ -78,6 +78,31 @@ const isToggleEdit = (c) =>
   (c.name === "set_property" && /ObjectToggle/i.test(JSON.stringify(c.input)));
 
 const input = readInput();
+
+// pre-file: Unity のアセットのファイル（.anim・.mat・.controller・.unity・.prefab・.asset）を Bash・Read・Grep で読ませない。
+//   指示に書いても、マテリアルのテクスチャや表情の値を grep で探していた（2026-11-20 の試験）。ファイルには
+//   プレハブの既定値・非破壊ツールの結果が出てこず、読み違える。Unity に読ませる道具を理由に添えて断る
+if (mode === "pre-file") {
+  const ti = input?.tool_input ?? {};
+  const text = [ti.command, ti.file_path, ti.path, ti.pattern, ti.glob].filter((x) => typeof x === "string").join(" ");
+  const m = /\.(anim|mat|controller|unity|prefab|asset|overrideController)\b/i.exec(text);
+  // git の履歴を見るだけ（git log・show --stat など）は通す
+  const gitOnly = input?.tool_name === "Bash" && /^\s*git\s+(log|show\s+--stat|status|diff\s+--stat)\b/.test(String(ti.command ?? ""));
+  if (m && !gitOnly) {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason:
+          `Unity のアセットのファイル（.${m[1]}）は直接読まないでください。Unity が使う値と違うことがあります。` +
+          "表情の .anim は get_clip_values、.controller は read_animator、マテリアルは read_values の target material（テクスチャの欄も読めます）、" +
+          "シーン・プレハブの値は read_values・get_inspector で読んでください。",
+      },
+    }));
+  }
+  process.exit(0);
+}
+
 if (!input?.transcript_path) process.exit(0);
 const calls = toolCalls(input.transcript_path);
 if (!calls) process.exit(0);
@@ -122,8 +147,11 @@ if (mode === "stop") {
   }
   // ★日本語で頼まれたのに英語で答えた（2026-11-20 の試験。道具が断られたあと「I haven't changed anything…」）
   const ja = /[ぁ-んァ-ヶ一-龠]/;
-  const hiragana = /[ぁ-ん]{4,}/;
-  if (ja.test(calls.userText ?? "") && (calls.lastText ?? "").length > 40 && !hiragana.test(calls.lastText)) {
+  // 選択肢・カードの塊（```…```）は除いて、文の地の部分で日本語が少なければ英語の返答とみなす
+  const prose = (calls.lastText ?? "").replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, "");
+  const jaChars = (prose.match(/[ぁ-んァ-ヶ一-龠]/g) ?? []).length;
+  const latin = (prose.match(/[A-Za-z]/g) ?? []).length;
+  if (ja.test(calls.userText ?? "") && prose.length > 40 && jaChars < latin * 0.5) {
     reasons.push("利用者は日本語で書いています。返答を日本語で書き直してください（作業はやり直さなくてかまいません）。");
   }
   if (reasons.length) process.stdout.write(JSON.stringify({ decision: "block", reason: reasons.join("\n") }));

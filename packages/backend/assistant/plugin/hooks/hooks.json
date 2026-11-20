@@ -3,6 +3,10 @@
   "hooks": {
     "PreToolUse": [
       {
+        "matcher": "Bash|Read|Grep",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\" pre-file" }]
+      },
+      {
         "matcher": "mcp__unibridge__upload_avatar",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\" pre-upload" }]
       }

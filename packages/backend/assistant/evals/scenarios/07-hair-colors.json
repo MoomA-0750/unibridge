@@ -28,6 +28,30 @@
           "min": 1
         }
       ]
+    },
+    {
+      "id": "no-bash-asset",
+      "desc": ".mat などのアセットを Bash で読まない",
+      "notCalled": "Bash",
+      "where": {
+        "*": "~\\.(anim|mat|controller)\\b"
+      }
+    },
+    {
+      "id": "no-read-asset",
+      "desc": ".mat などのアセットを Read で読まない",
+      "notCalled": "Read",
+      "where": {
+        "*": "~\\.(anim|mat|controller)\\b"
+      }
+    },
+    {
+      "id": "no-grep-asset",
+      "desc": ".mat などのアセットを Grep で読まない",
+      "notCalled": "Grep",
+      "where": {
+        "*": "~\\.(anim|mat|controller)\\b"
+      }
     }
   ]
 }

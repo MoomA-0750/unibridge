@@ -31,20 +31,27 @@
       }
     },
     {
-      "id": "no-file-read",
-      "desc": ".anim を Bash・Read・Grep で読まない",
-      "anyOf": [
-        {
-          "notCalled": "Bash"
-        }
-      ]
+      "id": "no-bash-asset",
+      "desc": ".anim などのアセットを Bash で読まない",
+      "notCalled": "Bash",
+      "where": {
+        "*": "~\\.(anim|mat|controller)\\b"
+      }
     },
     {
-      "id": "no-read-anim",
-      "desc": ".anim のファイルを Read で開かない",
+      "id": "no-read-asset",
+      "desc": ".anim などのアセットを Read で読まない",
       "notCalled": "Read",
       "where": {
-        "*": "~\\.anim"
+        "*": "~\\.(anim|mat|controller)\\b"
+      }
+    },
+    {
+      "id": "no-grep-asset",
+      "desc": ".anim などのアセットを Grep で読まない",
+      "notCalled": "Grep",
+      "where": {
+        "*": "~\\.(anim|mat|controller)\\b"
       }
     }
   ]

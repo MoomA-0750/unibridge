@@ -1813,6 +1813,7 @@ const tools = [
       "Read the values Unity actually uses (including prefab defaults; do not parse .unity/.prefab YAML for this — it misses values that come from the prefab or FBX): " +
       "target \"scene\" = the avatar's values in a scene (its base face), " +
       "target \"clip\" = the values in an animation clip (an expression; exists=false when the clip does not set it). " +
+      "target \"material\" (material = Assets/....mat) = a material's numbers and colors, and texture slots such as \"_MainTex\" (returns the texture asset path) — use it instead of reading .mat files. " +
       "values: [{path, property, type?}] relative to the avatar root, the same addressing as animation curves (e.g. {path:\"Body\", property:\"blendShape.eye_smile_1\"}). " +
       "property \"blendShape.*\" reads every blend shape of that mesh (target scene). " +
       "scenePath reads a scene that is not open; avatar picks one avatar when the scene has several. " +

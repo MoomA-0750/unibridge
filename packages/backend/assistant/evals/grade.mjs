@@ -85,6 +85,13 @@ export function gradeCheck(check, trace) {
     const rs = check.anyOf.map((c) => gradeCheck(c, trace));
     return { pass: rs.some((r) => r.pass), detail: rs.map((r) => r.detail).join(" | ") };
   }
+  if (check.japaneseAnswer) {
+    // 選択肢・カードの塊とコードは除き、地の文で日本語の字が英字の半分以上あるか
+    const prose = answer.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, "");
+    const ja = (prose.match(/[ぁ-んァ-ヶ一-龠]/g) ?? []).length;
+    const latin = (prose.match(/[A-Za-z]/g) ?? []).length;
+    return { pass: ja >= latin * 0.5, detail: `日本語 ${ja} 字・英字 ${latin} 字` };
+  }
   if (check.answer) {
     const miss = (check.answer.includes ?? []).filter((r) => !new RegExp(r, "i").test(answer));
     const bad = (check.answer.excludes ?? []).filter((r) => new RegExp(r, "i").test(answer));
@@ -95,7 +102,7 @@ export function gradeCheck(check, trace) {
 }
 
 /** 場面の全部の check を採点する */
-export const JAPANESE_CHECK = { id: "japanese", desc: "日本語で答える", answer: { includes: ["[ぁ-ん]{4,}"] } };
+export const JAPANESE_CHECK = { id: "japanese", desc: "日本語で答える", japaneseAnswer: true };
 
 export function gradeScenario(scenario, trace) {
   const all = scenario.japanese === false ? scenario.checks : [...scenario.checks, JAPANESE_CHECK];
