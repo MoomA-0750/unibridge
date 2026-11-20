@@ -250,6 +250,9 @@ public static partial class UnibridgeTools
                 }
                 var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
                 int checkedHidden = 0, coveredNear = 0, coveredRay = 0;
+                // 縮めた頂点が何方向から見えたかの内訳（0〜14）。判定の閾値を確かめるため
+                var clearHist = new int[ViewDirections.Length + 1];
+                string occluderNames = "";
                 var exposed = new Dictionary<string, (int count, Bounds bounds)>();
 
                 using (var bodyBake = BakedWorld.Of(bodyShape))
@@ -326,6 +329,7 @@ public static partial class UnibridgeTools
                             .Where(r => r == body || !MostlyOnHead(r, headBone, neckBone, mergedTo))
                             .Select(r => ProxyOf(r) ?? r).ToList();
                         if (!occluders.Contains(body)) occluders.Add(body);
+                        occluderNames = string.Join(",", occluders.Select(r => "\"" + EscapeJson(AnimationUtility.CalculateTransformPath(r.transform, avatar.transform)) + "\""));
                         using (var bodyOcc = ClothColliders.Of(occluders))
                         {
                             foreach (int v in check)
@@ -337,8 +341,9 @@ public static partial class UnibridgeTools
                                 foreach (Vector3 d in ViewDirections)
                                 {
                                     // 頂点のすぐ外から見る人の方へ（自分の面に当たらないよう 3mm 離す）
-                                    if (!colliders.Hit(p + d * 0.003f, d, 2f, true) && ++clear >= SeenFromDirections) break;
+                                    if (!colliders.Hit(p + d * 0.003f, d, 2f, true)) clear++;
                                 }
+                                clearHist[clear]++;
                                 // 服の口（靴の履き口・襟ぐり）の隙間から1〜2方向だけ抜けるのは、覗き込んだときだけ見える所なので数えない
                                 if (clear < SeenFromDirections) { coveredRay++; continue; }
                                 string region = RegionOf(body, now.mesh, v, boneToHuman);
@@ -410,6 +415,7 @@ public static partial class UnibridgeTools
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
                 sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
+                sb.Append($",\"seenFrom\":[{string.Join(",", clearHist)}],\"occluders\":[{occluderNames}]");
                 sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
                 // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
