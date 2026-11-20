@@ -26,6 +26,13 @@
         {
           "called": "preview_clips",
           "min": 1
+        },
+        {
+          "called": "set_values",
+          "where": {
+            "target": "material",
+            "values": "~texture|_MainTex"
+          }
         }
       ]
     },
