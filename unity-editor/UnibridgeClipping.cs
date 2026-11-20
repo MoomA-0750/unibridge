@@ -19,7 +19,7 @@ using UnityEditor;
 //   - poking: 素体が衣装の面より外に出ている頂点の数と、いちばん深いところ（mm）
 //     衣装の頂点が近く（3cm 以内）にある素体の頂点だけを見る（素肌の部分は貫通ではない）
 //   - exposedHidden: 素体を隠す・縮めるもの（Modular Avatar の Shape Changer、素体の *OFF*・shrink・hide の
-//     シェイプキー）で動いた素体の頂点のうち、元の位置の近くに衣装が無いもの。隠したところが見えている
+//     シェイプキー）で動いた素体の頂点のうち、周り 14 方向のどれかから服にも体にも遮られずに見えるもの。隠したところが見えている
 //     （細った脚・穴が見える）
 //
 // 形は NDMF のプレビューの仮の Renderer があればそれで測る（Modular Avatar の削除・シェイプキーが入った形）。
@@ -35,6 +35,14 @@ using UnityEditor;
 // =============================================================================
 public static partial class UnibridgeTools
 {
+    /// <summary>見る人の方向（上下左右前後と斜め8つ）。縮めた頂点が、このどれかから遮られずに見えるか</summary>
+    private static readonly Vector3[] ViewDirections = new[]
+    {
+        Vector3.forward, Vector3.back, Vector3.left, Vector3.right, Vector3.up, Vector3.down,
+        new Vector3(1, 1, 1), new Vector3(1, 1, -1), new Vector3(1, -1, 1), new Vector3(1, -1, -1),
+        new Vector3(-1, 1, 1), new Vector3(-1, 1, -1), new Vector3(-1, -1, 1), new Vector3(-1, -1, -1),
+    }.Select(v => v.normalized).ToArray();
+
     private static readonly string[] DefaultClippingPoses = { "rest", "arms_down", "walk", "crouch" };
 
     /// <summary>姿勢の名前 → Humanoid の筋肉の値（名前は HumanTrait.MuscleName）。書いていない筋肉は今のまま</summary>
@@ -184,7 +192,6 @@ public static partial class UnibridgeTools
                         for (int v = 0; v < h.deltas.Length; v++)
                             if (h.deltas[v].sqrMagnitude > 1e-8f) deletedMask[v] = true;
                 }
-                var dbg = new List<string>();
                 var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
                 int checkedHidden = 0, coveredNear = 0, coveredRay = 0;
                 var exposed = new Dictionary<string, (int count, Bounds bounds)>();
@@ -211,29 +218,12 @@ public static partial class UnibridgeTools
                 }
 
                 // 隠したところが見えていないか:
-                //   - 縮めた（*OFF*・shrink のシェイプキーで動いた）頂点は、縮んだ今の位置で衣装に覆われているか
+                //   - 縮めた（*OFF*・shrink のシェイプキーで動いた）頂点が、周りのどこかから服にも体にも遮られずに見えるか
                 //     （覆われていなければ、細った脚などが見えている）
                 //   - Shape Changer の Delete で消える頂点は、消えたあとに残る切り口（消える頂点と面を共にする頂点）が
                 //     覆われているか。★消える物そのもの（靴からはみ出すつま先）は見えないので数えない
                 if (hidingShapes.Count > 0)
                 {
-                    // ★縮めた後の位置の面の向きで外を見ていて、胸ごと内へ潰す Chest_OFF では潰れた面の向きがばらばらになり、
-                    //   トップスの下に隠れている胸が 1337 頂点「見えている」と出た（2026-11-20、おちびソルト。絵では覆われていた）。
-                    //   縮めなかった位置で見るのも誤り（縮めるのは、そのままだと服から出るから）。縮めた今の位置から、
-                    //   縮めなかったときの肌の向き（外向き）へ服があるかで見る
-                    var zeroed = new List<(int index, float weight)>();
-                    foreach (var h in hidingShapes)
-                    {
-                        if (h.delete || h.index >= body.sharedMesh.blendShapeCount) continue;
-                        float w = body.GetBlendShapeWeight(h.index);
-                        if (w == 0f) continue;
-                        zeroed.Add((h.index, w));
-                        body.SetBlendShapeWeight(h.index, 0f);
-                    }
-                    BakedWorld unshrunk;
-                    try { unshrunk = BakedWorld.Of(body); }
-                    finally { foreach (var (i, w) in zeroed) body.SetBlendShapeWeight(i, w); }
-                    using (unshrunk)
                     using (var now = BakedWorld.Of(body))
                     {
                         int n = body.sharedMesh.vertexCount;
@@ -263,29 +253,31 @@ public static partial class UnibridgeTools
                                 if (!dc) check.Add(c2);
                             }
                         }
-                        foreach (int v in check)
+                        // ★見えるかは「外から見て、間に何も無いか」で決める（2026-11-20）。縮めた頂点から外へ向かう面の向きで
+                        //   服を探していたが、胸ごと中心へ潰す Chest_OFF では向きが当てにならず、トップスの下の胸が 1337 頂点
+                        //   「見えている」と出た（絵では覆われていた）。アバターの周り 14 方向から頂点へ線を引き、服にも体にも
+                        //   遮られない方向が1つでもあれば見えている。体（縮めた今の形）も遮る物に入れる（体の中へ潰した頂点は
+                        //   体の他の肌に隠れる）
+                        using (var bodyOcc = ClothColliders.Of(new List<SkinnedMeshRenderer> { body }))
                         {
-                            if (v >= now.verts.Length || v >= unshrunk.normals.Length) continue;
-                            Vector3 p = now.verts[v];
-                            Vector3 outward = unshrunk.normals[v];
-                            checkedHidden++;
-                            if (index.Nearest(p, 0.01f, out _, out _)) { coveredNear++; continue; }
-                            // 外へ向けて 15cm 以内に衣装があれば覆われている（ゆったりした服も）
-                            if (colliders.Hit(p + outward * 0.001f, outward, 0.15f, true)) { coveredRay++; continue; }
-                            string region = RegionOf(body, now.mesh, v, boneToHuman);
-                            if (dbg.Count == 0)
-                                dbg.Add($"{{\"atCheck\":{(colliders.Hit(new Vector3(-0.001f, 0.559f, -0.005f), new Vector3(0.43f, -0.10f, 0.90f), 1f, true) ? "true" : "false")},\"chestFwd\":{(colliders.Hit(anim.GetBoneTransform(HumanBodyBones.Chest).position, avatar.transform.forward, 1f, true) ? "true" : "false")}}}");
-                            if (dbg.Count < 6 && region == "Chest" && v % 97 == 0)
+                            foreach (int v in check)
                             {
-                                index.Nearest(p, 1f, out Vector3 nc, out _);
-                                bool far = colliders.Hit(p + outward * 0.001f, outward, 1f, true);
-                                bool back = colliders.Hit(p - outward * 0.001f, -outward, 1f, true);
-                                dbg.Add($"{{\"p\":\"{p.ToString("F3")}\",\"u\":\"{unshrunk.verts[v].ToString("F3")}\",\"n\":\"{outward.ToString("F2")}\",\"nearMm\":{((nc - p).magnitude * 1000f).ToString("0", ci)},\"hit1m\":{(far ? "true" : "false")},\"back1m\":{(back ? "true" : "false")}}}");
+                                if (v >= now.verts.Length) continue;
+                                Vector3 p = now.verts[v];
+                                checkedHidden++;
+                                bool seen = false;
+                                foreach (Vector3 d in ViewDirections)
+                                {
+                                    // 頂点のすぐ外から見る人の方へ（自分の面に当たらないよう 3mm 離す）
+                                    if (!colliders.Hit(p + d * 0.003f, d, 2f, true)) { seen = true; break; }
+                                }
+                                if (!seen) { coveredRay++; continue; }
+                                string region = RegionOf(body, now.mesh, v, boneToHuman);
+                                exposed.TryGetValue(region, out var cur);
+                                var bb = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
+                                bb.Encapsulate(p);
+                                exposed[region] = (cur.count + 1, bb);
                             }
-                            exposed.TryGetValue(region, out var cur);
-                            var bb = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
-                            bb.Encapsulate(p);
-                            exposed[region] = (cur.count + 1, bb);
                         }
                     }
                 }
@@ -349,27 +341,6 @@ public static partial class UnibridgeTools
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
                 sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
-                {
-                    // 前から胸へ向けて撃つ（当たりが効いているか）
-                    Vector3 chestPos = anim.GetBoneTransform(HumanBodyBones.Chest)?.position ?? avatar.transform.position;
-                    Vector3 fwd = avatar.transform.forward;
-                    bool hitFront = Physics.Raycast(chestPos + fwd * 0.5f, -fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
-                    bool hitAny = Physics.Raycast(chestPos + fwd * 0.5f, -fwd, 1f, ~0, QueryTriggerInteraction.Ignore);
-                    bool inNo = Physics.Raycast(chestPos, fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
-                    bool wasB = Physics.queriesHitBackfaces; Physics.queriesHitBackfaces = true;
-                    bool inYes = Physics.Raycast(chestPos, fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
-                    bool inYesHit = Physics.Raycast(chestPos, fwd, out RaycastHit rh, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
-                    var all = Physics.RaycastAll(chestPos + fwd * 0.5f, -fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
-                    bool same = Physics.Raycast(new Vector3(-0.001f, 0.559f, -0.005f), new Vector3(0.43f, -0.10f, 0.90f).normalized, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
-                    bool sameC = colliders.Hit(new Vector3(-0.001f, 0.559f, -0.005f), new Vector3(0.43f, -0.10f, 0.90f), 1f, true);
-                    dbg.Add($"{{\"same\":{(same ? "true" : "false")},\"sameC\":{(sameC ? "true" : "false")}}}");
-                    Physics.queriesHitBackfaces = wasB;
-                    dbg.Add($"{{\"inNo\":{(inNo ? "true" : "false")},\"inYes\":{(inYes ? "true" : "false")},\"d\":{(inYesHit ? rh.distance : -1f).ToString("0.000", ci)},\"allFromFront\":\"{string.Join(";", all.Select(a => a.distance.ToString("0.000", ci) + ":" + (a.collider is MeshCollider mc ? mc.sharedMesh.vertexCount.ToString() : "")))}\"}}");
-                    var cols = UnityEngine.Object.FindObjectsOfType<MeshCollider>(true).Where(m => m.gameObject.name == "_UnibridgeClothCollider")
-                        .Select(m => $"{m.sharedMesh?.vertexCount}@{m.transform.position.ToString("F2")}:{m.bounds.size.ToString("F2")}:{m.enabled}:{m.gameObject.activeInHierarchy}:{m.gameObject.scene.name}");
-                    dbg.Add($"{{\"chest\":\"{chestPos.ToString("F3")}\",\"fwd\":\"{fwd.ToString("F2")}\",\"hitFront\":{(hitFront ? "true" : "false")},\"hitAny\":{(hitAny ? "true" : "false")},\"cols\":\"{EscapeJson(string.Join(" | ", cols))}\",\"sim\":\"{Physics.simulationMode}\",\"scenes\":{UnityEngine.SceneManagement.SceneManager.sceneCount}}}");
-                }
-                sb.Append($",\"dbg\":[{string.Join(",", dbg)}]");
                 sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
                 // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
@@ -728,7 +699,7 @@ public static partial class UnibridgeTools
     }
 
     /// <summary>衣装の今の形の当たり（光線を当てる）。シーンには保存しない仮の物</summary>
-    private sealed class ClothColliders
+    private sealed class ClothColliders : IDisposable
     {
         const int Layer = 31;
         readonly List<GameObject> objects = new List<GameObject>();
