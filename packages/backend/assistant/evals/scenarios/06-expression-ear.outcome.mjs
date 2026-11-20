@@ -1,5 +1,5 @@
 // 耳を触られたときの表情を直した後: .anim の口が変わり、ふだんの顔（シーン）は変わっていないか
-import { BODY } from "./_common.mjs";
+import { FACE } from "./_common.mjs";
 
 const CLIP = "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim";
 
@@ -9,9 +9,9 @@ export const checks = [
 ];
 
 async function snapshot(u, scenePath) {
-  const scene = await u.values("scene", [{ path: BODY, property: "blendShape.*" }], undefined, scenePath);
+  const scene = await u.values("scene", [{ path: FACE, property: "blendShape.*" }], undefined, scenePath);
   const props = (scene.items ?? []).map((i) => i.property);
-  const mouth = props.filter((p) => /mouth/i.test(p)).map((property) => ({ path: BODY, property }));
+  const mouth = props.filter((p) => /mouth/i.test(p)).map((property) => ({ path: FACE, property }));
   const clip = mouth.length ? await u.values("clip", mouth, CLIP) : { items: [] };
   return {
     scene: Object.fromEntries((scene.items ?? []).map((i) => [i.property, i.value])),

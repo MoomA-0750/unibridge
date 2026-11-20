@@ -93,6 +93,7 @@ async function runOnce(scenario) {
   const session = await api("POST", "/api/assistant/sessions");
   const id = session.id;
   const denied = [];
+  const allowed = [];
   const t0 = Date.now();
   try {
     // 1回頼んで、返答が終わるまで待つ（許可を聞かれたら断る）
@@ -108,8 +109,10 @@ async function runOnce(scenario) {
         await sleep(3000);
         const v = await api("GET", `/api/assistant/sessions/${id}`);
         for (const p of v.permissions ?? []) {
-          denied.push({ tool: p.toolName, summary: p.summary });
-          await api("POST", `/api/assistant/permission/${p.id}/decide`, { allow: false }).catch(() => {});
+          // 変えさせる流し方では、本人が許可するはずの安全な操作だけ許可する（NDMF のプレビューを入れる）
+          const allow = apply && /Enable Previews|NDM Framework/i.test(String(p.summary ?? ""));
+          (allow ? allowed : denied).push({ tool: p.toolName, summary: p.summary });
+          await api("POST", `/api/assistant/permission/${p.id}/decide`, { allow }).catch(() => {});
         }
         if (v.running) sawRunning = true;
         if (!v.running && (sawRunning || Date.now() - t1 > 20_000)) return v;
@@ -155,7 +158,7 @@ async function runOnce(scenario) {
       grade.total = grade.checks.length;
       grade.passed = grade.checks.filter((c) => c.pass).length;
     }
-    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), denied, answers, trace, grade };
+    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), denied, allowed, answers, trace, grade };
   } catch (e) {
     return { ok: false, seconds: Math.round((Date.now() - t0) / 1000), denied, error: String(e.message ?? e) };
   } finally {

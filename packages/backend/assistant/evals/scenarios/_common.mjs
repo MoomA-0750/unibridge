@@ -3,6 +3,8 @@ import { flatten } from "../unity.mjs";
 
 export const AVATAR = "Chibi_SaltN_Kisekae";
 export const BODY = "Body_base";
+/** 顔のシェイプキー（表情）が付いているメッシュ */
+export const FACE = "Body";
 
 /**
  * Object Toggle（Modular Avatar）の付いた物と、切り替える物（referencePath）とその向き（Active）。
@@ -33,6 +35,11 @@ export async function objectToggles(u, scenePath) {
 /** 姿勢ごとの「隠したのに見えている」頂点の合計 */
 export function exposedTotal(clip) {
   return (clip.poses ?? []).reduce((a, p) => a + (p.exposedHidden ?? []).reduce((b, x) => b + (x.vertices ?? 0), 0), 0);
+}
+
+/** 姿勢ごとの「服から出ている」頂点の合計 */
+export function pokingTotal(clip) {
+  return (clip.poses ?? []).reduce((a, p) => a + (p.poking ?? []).reduce((b, x) => b + (x.vertices ?? 0), 0), 0);
 }
 
 /** audit_avatar の error の数 */
