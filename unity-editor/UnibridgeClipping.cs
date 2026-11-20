@@ -347,6 +347,16 @@ public static partial class UnibridgeTools
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
                 sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
+                {
+                    // 前から胸へ向けて撃つ（当たりが効いているか）
+                    Vector3 chestPos = anim.GetBoneTransform(HumanBodyBones.Chest)?.position ?? avatar.transform.position;
+                    Vector3 fwd = avatar.transform.forward;
+                    bool hitFront = Physics.Raycast(chestPos + fwd * 0.5f, -fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
+                    bool hitAny = Physics.Raycast(chestPos + fwd * 0.5f, -fwd, 1f, ~0, QueryTriggerInteraction.Ignore);
+                    var cols = UnityEngine.Object.FindObjectsOfType<MeshCollider>(true).Where(m => m.gameObject.name == "_UnibridgeClothCollider")
+                        .Select(m => $"{m.sharedMesh?.vertexCount}@{m.transform.position.ToString("F2")}:{m.bounds.size.ToString("F2")}:{m.enabled}:{m.gameObject.activeInHierarchy}:{m.gameObject.scene.name}");
+                    dbg.Add($"{{\"chest\":\"{chestPos.ToString("F3")}\",\"fwd\":\"{fwd.ToString("F2")}\",\"hitFront\":{(hitFront ? "true" : "false")},\"hitAny\":{(hitAny ? "true" : "false")},\"cols\":\"{EscapeJson(string.Join(" | ", cols))}\",\"sim\":\"{Physics.simulationMode}\",\"scenes\":{UnityEngine.SceneManagement.SceneManager.sceneCount}}}");
+                }
                 sb.Append($",\"dbg\":[{string.Join(",", dbg)}]");
                 sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
