@@ -150,6 +150,8 @@ const SYSTEM_PROMPT = `あなたは unibridge（VRChat アバターの Unity プ
 /** いま走っている返答（1つだけ。Unity の操作は1列なので並べても速くならない） */
 type Running = {
   sessionId: string;
+  /** 通知しない会話（試験の会話など。isQuiet） */
+  quiet: boolean;
   child: ChildProcess;
   /** プロセスごと止めた（割り込みが効かなかった） */
   killed: boolean;
@@ -285,7 +287,7 @@ export function requestPermission(toolName: string, input: unknown, sessionId?: 
   } else {
     run.emit({ type: "permission", permission: { id, summary: p.summary, toolName } });
     const where = run.openProject?.name ?? "";
-    notify("permission", (lang) => ({
+    if (!run.quiet) notify("permission", (lang) => ({
       title: lang === "en" ? "Claude is waiting for your permission" : "Claude が許可を待っています",
       body: clip(`${where ? `${where}: ` : ""}${p.summary}`),
       url: run.openProject ? `/project/${encodeURIComponent(run.openProject.id)}` : "/",
@@ -325,6 +327,8 @@ export type AssistantSession = {
   title: string;
   /** 結び付けたプロジェクト（無ければプロジェクトの外の作業フォルダで動く） */
   projectId: string | null;
+  /** 通知しない（Claude の試験が立てた会話。本人が使う会話ではない） */
+  quiet?: boolean;
   /** Claude Code 側のセッション（--resume で続きを繋ぐ） */
   sessionId: string | null;
   messages: AssistantMessage[];
@@ -443,12 +447,24 @@ export function listSessions(): AssistantSessionSummary[] {
   return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export function createSession(projectId: string | null): AssistantSession {
+/**
+ * ★通知しない会話: 試験（assistant/evals）が立てた会話と、試験用の写し（名前が -eval で終わるプロジェクト）。
+ *   試験の会話が答えるたび・許可を聞くたびに本人の iPhone へ通知が続けて届いた（2026-11-20）
+ */
+function isQuiet(session: Pick<AssistantSession, "quiet" | "projectId">): boolean {
+  return !!session.quiet || !!session.projectId?.endsWith("-eval");
+}
+
+/** 「返答が終わった」を知らせるのは、本人の返事を待つ（選択肢を出した）ときか、長くかかった仕事が終わったときだけ */
+const DONE_NOTIFY_AFTER_MS = 3 * 60_000;
+
+export function createSession(projectId: string | null, opts: { quiet?: boolean } = {}): AssistantSession {
   const now = new Date().toISOString();
   const s: AssistantSession = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     title: "",
     projectId,
+    ...(opts.quiet ? { quiet: true } : {}),
     sessionId: null,
     messages: [],
     createdAt: now,
@@ -952,6 +968,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   let released = false;
   const r: Running = {
     sessionId: session.id,
+    quiet: isQuiet(session),
     child,
     killed: false,
     interrupting: false,
@@ -1017,6 +1034,12 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
 
   /** 返答が終わった・止まったことをブラウザへ知らせる（設定で選んだ端末だけ。push/web-push.ts） */
   const notifyReply = (event: "assistant_done" | "assistant_error", text: string) => {
+    if (r.quiet) return;
+    if (event === "assistant_done") {
+      const askedUser = /```unibridge-choices/.test(text);
+      const took = Date.now() - Date.parse(reply.at);
+      if (!askedUser && !(took >= DONE_NOTIFY_AFTER_MS)) return;
+    }
     const where = r.openProject?.name ?? "";
     notify(event, (lang) => ({
       title:

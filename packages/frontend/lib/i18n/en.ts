@@ -673,7 +673,7 @@ export const en: Record<keyof typeof ja, string> = {
   "settings.push.event.permission": "Claude is waiting for permission",
   "settings.push.event.upload_confirm": "An upload is waiting for confirmation",
   "settings.push.event.upload_result": "An upload finished or failed",
-  "settings.push.event.assistant_done": "Claude finished replying",
+  "settings.push.event.assistant_done": "Claude finished replying (only when it asks you to choose, or after 3+ minutes)",
   "settings.push.event.assistant_error": "Claude stopped (error)",
   "settings.push.note": "Even with the page closed, the chosen events are sent to this device. Tapping one opens that project. Registration is per device (browser).",
   "settings.push.insecure": "Notifications only work over https. Open the https://(machine).(tailnet).ts.net address instead of the Tailscale IP (http).",

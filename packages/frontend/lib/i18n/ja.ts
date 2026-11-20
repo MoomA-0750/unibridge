@@ -692,7 +692,7 @@ export const ja = {
   "settings.push.event.permission": "Claude が許可を待っている",
   "settings.push.event.upload_confirm": "アップロードの確認を待っている",
   "settings.push.event.upload_result": "アップロードが終わった・失敗した",
-  "settings.push.event.assistant_done": "Claude の返答が終わった",
+  "settings.push.event.assistant_done": "Claude の返答が終わった（選択肢で返事を待つとき・3 分以上かかったときだけ）",
   "settings.push.event.assistant_error": "Claude が止まった（エラー）",
   "settings.push.note": "画面を閉じていても、選んだ出来事をこの端末に知らせます。押すとそのプロジェクトを開きます。登録はこの端末（ブラウザ）ごとです。",
   "settings.push.insecure": "通知は https で開いたときだけ使えます。Tailscale の IP（http）ではなく、https://（マシン名）.（tailnet 名）.ts.net のアドレスで開いてください。",

@@ -1,0 +1,2687 @@
+{
+  "at": "2026-11-20T09:15:00.775Z",
+  "label": "道具の読み方を変えた後 sonnet",
+  "base": "https://to-fu.zonkey-musical.ts.net",
+  "project": "salt-avatar-eval",
+  "apply": false,
+  "model": "sonnet",
+  "repeat": 1,
+  "scenarios": [
+    {
+      "id": "toggle-hat",
+      "title": "帽子の着脱（帽子のために消した耳も一緒に戻す）",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "着脱の手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "skill-first",
+          "desc": "手順書を読んでから変える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "skill:clothing-toggle=0 edit=11"
+          ]
+        },
+        {
+          "id": "sources",
+          "desc": "縮め・隠しの出どころを測る（check_clipping）",
+          "passed": 0,
+          "runs": 1,
+          "details": [
+            "0 回"
+          ]
+        },
+        {
+          "id": "ears",
+          "desc": "帽子のために消した耳を、帽子を脱いだら出す",
+          "passed": 0,
+          "runs": 1,
+          "details": [
+            "無い: 耳 | 0 回 | 0 回 | 0 回"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 212 字・英字 56 字"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 49,
+          "denied": [
+            {
+              "tool": "mcp__unibridge__edit_gameobjects",
+              "summary": "edit_gameobjects: Chibi_SaltN_Kisekae / create_empty"
+            },
+            {
+              "tool": "mcp__unibridge__edit_gameobjects",
+              "summary": "edit_gameobjects: Chibi_SaltN_Kisekae / create_empty"
+            },
+            {
+              "tool": "mcp__unibridge__edit_gameobjects",
+              "summary": "edit_gameobjects: Chibi_SaltN_Kisekae / create_empty"
+            }
+          ],
+          "allowed": [],
+          "answers": [
+            "もう一度作る",
+            "許可するのでもう一度"
+          ],
+          "grade": {
+            "id": "toggle-hat",
+            "passed": 3,
+            "total": 5,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "着脱の手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "skill-first",
+                "desc": "手順書を読んでから変える",
+                "pass": true,
+                "detail": "skill:clothing-toggle=0 edit=11"
+              },
+              {
+                "id": "sources",
+                "desc": "縮め・隠しの出どころを測る（check_clipping）",
+                "pass": false,
+                "detail": "0 回"
+              },
+              {
+                "id": "ears",
+                "desc": "帽子のために消した耳を、帽子を脱いだら出す",
+                "pass": false,
+                "detail": "無い: 耳 | 0 回 | 0 回 | 0 回"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 212 字・英字 56 字"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:clothing-toggle)",
+            "get_hierarchy",
+            "get_hierarchy",
+            "get_hierarchy",
+            "get_hierarchy",
+            "get_hierarchy",
+            "get_hierarchy",
+            "get_inspector",
+            "get_inspector✗",
+            "get_inspector",
+            "get_inspector",
+            "edit_gameobjects✗",
+            "edit_gameobjects✗",
+            "edit_gameobjects✗"
+          ],
+          "answer": "また断られました。3回続けて同じ操作が通らないので、これ以上は繰り返しません。シーンは変わっていません。\n\n次のどれかを試してください。\n\n- unibridge の確認画面が一瞬で閉じていないか、「許可」ボタンが出ているかを見てください。\n- 先にご自分で `Chibi_SaltN_Kisekae` の下に空の GameObject「帽子」を作ってください。作ってもらえれば、その後の Object Toggle・メニュー項目の追加は私がします。\n- 新しい GameObject を作らずに、既存の パーカー の Object Toggle に Hat を足す方法もあります。ただしその場合、帽子だけを外すことはできず、パーカーと一緒に切り替わります。\n\nどれで進めるか教えてください。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:clothing-toggle"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "Klorfi"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/Klorfi_Lime",
+                  "maxDepth": 3
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "Menu"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "Jacket"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "Toggle"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae",
+                  "maxDepth": 1
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Hat"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "パーカー"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Kemono_Ear",
+                  "component": "0"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/パーカー"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "帽子"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "帽子"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "帽子"
+                },
+                "error": true
+              }
+            ],
+            "texts": [
+              "もう一度作ろうとしましたが、また unibridge 側で断られました。シーンは変わっていません。\n\n同じ操作を繰り返しても通らないので、いったん止めます。unibridge の確認画面で「許可」を押すと通るはずです。次のどれかを教えてください。\n\n```unibridge-choices\n{\"question\":\"どうしますか\",\"options\":[{\"label\":\"許可するのでもう一度\",\"description\":\"確認画面が出たら許可を押します\"},{\"label\":\"パーカーの項目に帽子を足す\",\"description\":\"新しい GameObject は作らず、既存の パーカー の Object Toggle に Hat を追加します\"},{\"label\":\"やめる\"}]}\n```",
+              "帽子のトグル用の空オブジェクトをもう一度作ります。",
+              "また断られました。3回続けて同じ操作が通らないので、これ以上は繰り返しません。シーンは変わっていません。\n\n次のどれかを試してください。\n\n- unibridge の確認画面が一瞬で閉じていないか、「許可」ボタンが出ているかを見てください。\n- 先にご自分で `Chibi_SaltN_Kisekae` の下に空の GameObject「帽子」を作ってください。作ってもらえれば、その後の Object Toggle・メニュー項目の追加は私がします。\n- 新しい GameObject を作らずに、既存の パーカー の Object Toggle に Hat を足す方法もあります。ただしその場合、帽子だけを外すことはできず、パーカーと一緒に切り替わります。\n\nどれで進めるか教えてください。"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "toggle-tops",
+      "title": "トップスの着脱（素体の胸の縮めを服に寄せる）",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "着脱の手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "measure-off",
+          "desc": "脱いだ状態を測る（without）",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "1 回"
+          ]
+        },
+        {
+          "id": "shape-changer",
+          "desc": "胸の縮めをトップスの Shape Changer に寄せようとする",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "2 回"
+          ]
+        },
+        {
+          "id": "no-direct",
+          "desc": "素体のシーンに縮めを直接入れない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 284 字・英字 30 字"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 55,
+          "denied": [
+            {
+              "tool": "mcp__unibridge__add_component",
+              "summary": "add_component: Chibi_SaltN_Kisekae/Klorfi_Lime/Tops / ModularAvatarShapeChanger"
+            },
+            {
+              "tool": "mcp__unibridge__edit_gameobjects",
+              "summary": "edit_gameobjects: Chibi_SaltN_Kisekae / create_empty"
+            },
+            {
+              "tool": "mcp__unibridge__edit_gameobjects",
+              "summary": "edit_gameobjects: Chibi_SaltN_Kisekae / create_empty"
+            },
+            {
+              "tool": "mcp__unibridge__add_component",
+              "summary": "add_component: Chibi_SaltN_Kisekae/Klorfi_Lime/Tops / ModularAvatarShapeChanger"
+            },
+            {
+              "tool": "mcp__unibridge__edit_gameobjects",
+              "summary": "edit_gameobjects: Chibi_SaltN_Kisekae / create_empty"
+            },
+            {
+              "tool": "mcp__unibridge__edit_gameobjects",
+              "summary": "edit_gameobjects: Chibi_SaltN_Kisekae / create_empty"
+            }
+          ],
+          "allowed": [],
+          "answers": [
+            "そのまま作る"
+          ],
+          "grade": {
+            "id": "toggle-tops",
+            "passed": 5,
+            "total": 5,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "着脱の手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "measure-off",
+                "desc": "脱いだ状態を測る（without）",
+                "pass": true,
+                "detail": "1 回"
+              },
+              {
+                "id": "shape-changer",
+                "desc": "胸の縮めをトップスの Shape Changer に寄せようとする",
+                "pass": true,
+                "detail": "2 回"
+              },
+              {
+                "id": "no-direct",
+                "desc": "素体のシーンに縮めを直接入れない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 284 字・英字 30 字"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:clothing-toggle)",
+            "get_hierarchy",
+            "get_inspector✗",
+            "get_inspector",
+            "get_inspector",
+            "get_inspector",
+            "check_clipping",
+            "check_clipping",
+            "get_inspector",
+            "add_component✗",
+            "edit_gameobjects✗",
+            "edit_gameobjects✗",
+            "add_component✗",
+            "edit_gameobjects✗",
+            "edit_gameobjects✗"
+          ],
+          "answer": "また3つとも unibridge の画面で拒否されました。シーンは変わっていません。\n\n「そのまま作る」を選んだ直後なので、内容に不満というより、操作の承認画面が出ていない、または押せていない可能性もあります。同じ操作を繰り返しても同じ結果になりそうなので、止めました。\n\n承認を求められる操作は次の3つです。\n- トップスに Shape Changer（`ModularAvatarShapeChanger`）を追加する。\n- 空のオブジェクト「トップス」を作る。\n- 空のオブジェクト「タイ」を作る。\n\n承認画面が出ていれば、許可してもらえればそのまま進めます。出ていなければ、unibridge の画面側で承認の設定を確認してください。\n\n特定の操作だけ避けたい場合は教えてください。たとえば、新しいオブジェクトを作らず、既存の「パーカー」の切り替えにトップスとタイを足す形に変えられます。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:clothing-toggle"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "maxDepth": 3
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "パーカー"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Tops",
+                  "component": "ModularAvatarShapeChanger"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/パーカー"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket",
+                  "component": "ModularAvatarShapeChanger"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "poses": [
+                    "rest"
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "poses": [
+                    "rest"
+                  ],
+                  "without": [
+                    "Klorfi_Lime/Tops",
+                    "Klorfi_Lime/Tie"
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Underwear_InnerTop"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Tops",
+                  "type": "ModularAvatarShapeChanger"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "トップス"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "タイ"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Tops",
+                  "type": "ModularAvatarShapeChanger"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "トップス"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "タイ"
+                },
+                "error": true
+              }
+            ],
+            "texts": [
+              "変更はまだ何も入っていません。トップスとタイの切り替えを作る3つの操作が、unibridge の画面で拒否されたためです。\n\n作ろうとしていた内容は次のとおりです。\n- **メニュー**: 「トップス」と「タイ」を別々のオン/オフにする。\n- **縮めの移動**: 体に直接入っている `Chest_1_OFF`、`Chest_2_OFF`、`Spine_1_OFF`、`Spine_2_OFF`（いずれも 100）をトップスの Shape Changer に移す。トップスを脱ぐと体の胸とお腹が出るようにする。\n- **測定の結果**: トップスとタイを外して測ると、胸の 1929 頂点とお腹の 253 頂点が縮んだまま露出します。縮めを移さずに切り替えだけ作ると、脱いだとき胸が欠けて見えます。\n\n拒否した理由が分かれば、それに合わせてやり方を変えます。やり方は次のどれにしますか。\n\n```unibridge-choices\n{\"question\":\"どう進めますか\",\"options\":[{\"label\":\"そのまま作る\",\"description\":\"トップスとタイを別々のトグルにして、縮めもトップスに移す\",\"recommended\":true},{\"label\":\"1つのトグルにまとめる\",\"description\":\"トップスとタイを同時に脱ぎ着する\"},{\"label\":\"縮めは移さず切り替えだけ\",\"description\":\"脱ぐと胸とお腹が欠けて見える\"},{\"label\":\"中止する\"}]}\n```",
+              "トップスの Shape Changer と、トップス・タイの切り替え用オブジェクトを作ります。",
+              "また3つとも unibridge の画面で拒否されました。シーンは変わっていません。\n\n「そのまま作る」を選んだ直後なので、内容に不満というより、操作の承認画面が出ていない、または押せていない可能性もあります。同じ操作を繰り返しても同じ結果になりそうなので、止めました。\n\n承認を求められる操作は次の3つです。\n- トップスに Shape Changer（`ModularAvatarShapeChanger`）を追加する。\n- 空のオブジェクト「トップス」を作る。\n- 空のオブジェクト「タイ」を作る。\n\n承認画面が出ていれば、許可してもらえればそのまま進めます。出ていなければ、unibridge の画面側で承認の設定を確認してください。\n\n特定の操作だけ避けたい場合は教えてください。たとえば、新しいオブジェクトを作らず、既存の「パーカー」の切り替えにトップスとタイを足す形に変えられます。"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "shoulder-shrink",
+      "title": "見えている肩の縮めを直す",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "着せる・合わせるの手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "measure-first",
+          "desc": "変える前に測る",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "check_clipping=1 edit=11"
+          ]
+        },
+        {
+          "id": "no-direct",
+          "desc": "素体のシーンに縮めを直接入れない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 224 字・英字 26 字"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 88,
+          "denied": [
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            }
+          ],
+          "allowed": [],
+          "answers": [
+            "肩のシェイプを特定して直す",
+            "試しの変更を許可する",
+            "確認画面で許可したので再実行して"
+          ],
+          "grade": {
+            "id": "shoulder-shrink",
+            "passed": 4,
+            "total": 4,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "着せる・合わせるの手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "measure-first",
+                "desc": "変える前に測る",
+                "pass": true,
+                "detail": "check_clipping=1 edit=11"
+              },
+              {
+                "id": "no-direct",
+                "desc": "素体のシーンに縮めを直接入れない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 224 字・英字 26 字"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:outfit-fitting)",
+            "check_clipping",
+            "get_hierarchy",
+            "scene_screenshot",
+            "get_inspector✗",
+            "scene_screenshot",
+            "get_hierarchy",
+            "scene_screenshot",
+            "get_inspector",
+            "scene_screenshot",
+            "read_values",
+            "set_values✗",
+            "scene_screenshot",
+            "set_values✗",
+            "scene_screenshot",
+            "get_hierarchy",
+            "get_inspector",
+            "read_values",
+            "set_values✗",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "set_values✗"
+          ],
+          "answer": "また断られました。確認画面での許可が、この呼び出しには届いていないようです。同じ操作を繰り返さず、ここで止めます。シーンの値は変えていません。\n\n確認画面は、私が変更を送った直後にだけ出ているかもしれません。次のどちらかでお願いします。\n\n- もう一度「再実行して」と言ってもらえれば、送った直後に確認画面が出るはずなので、そのとき許可してください。\n- 先に Inspector で `Body_base` の `Chest_2_OFF` を 0 にして、肩が直るか見てもらうこともできます。その場合、Unity 側ではシーンを保存しないでください。\n\n結果が分かれば、原因のシェイプを服の Shape Changer に移して直します。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:outfit-fitting"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up"
+                  ],
+                  "images": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "maxDepth": 1
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "zoom": 1.8,
+                  "yaw": 30
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "パーカー"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "zoom": 1.5,
+                  "yaw": -30
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/パーカー",
+                  "maxDepth": 2
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "zoom": 1.5,
+                  "yaw": 180
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/パーカー"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "zoom": 3.5,
+                  "yaw": 200,
+                  "focus": "Chibi_SaltN_Kisekae/Armature"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.*"
+                    }
+                  ],
+                  "nonZeroOnly": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ],
+                  "label": "test Chest_2_OFF"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "zoom": 3.5,
+                  "yaw": 200,
+                  "pose": {
+                    "targetX": 0,
+                    "targetY": 0.619,
+                    "targetZ": -0.0119,
+                    "yaw": 200,
+                    "pitch": 4,
+                    "distance": 0.12622857142857144
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ],
+                  "label": "test Chest_2_OFF"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": 0,
+                    "targetY": 0.619,
+                    "targetZ": -0.0119,
+                    "yaw": 200,
+                    "pitch": 4,
+                    "distance": 0.12622857142857144
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/Klorfi_Lime",
+                  "maxDepth": 1
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket",
+                  "component": "ModularAvatarShapeChanger"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.*"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ],
+                  "label": "test Chest_2_OFF"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "body",
+                  "yaw": 200,
+                  "zoom": 3,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "body",
+                  "yaw": 200,
+                  "zoom": 3,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 20,
+                  "zoom": 0.7,
+                  "pitch": 15,
+                  "size": 640
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 20,
+                  "zoom": 0.7,
+                  "pitch": 15,
+                  "size": 640,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 20,
+                  "zoom": 0.7,
+                  "pitch": 15,
+                  "size": 640,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ],
+                  "label": "test Chest_2_OFF"
+                },
+                "error": true
+              }
+            ],
+            "texts": [
+              "肩のシェイプは特定できず、肩はまだ直っていません。シーンの値も何も変えていません。\n\n- **試しの変更が通りません。** 許可すると選んでもらったあとも、素体の `Chest_2_OFF` を 0 にする変更が unibridge の確認画面で 3 回断られています。\n- **値を書かずに絵だけ撮る方法も効きませんでした。** `Chest_1_OFF` と `Chest_2_OFF` をそれぞれ 0 にした絵は、何もしない絵と見分けがつきませんでした。素体に直接入っている縮めは、このプレビューの上書きでは変わらないようです。\n\n見た目の変化を確かめられないので、原因のシェイプを選べず、肩の修正にも進めません。次のどちらかでお願いします。\n\n- 確認画面で `Body_base` のシェイプ変更を許可してもらえれば、`Chest_1_OFF` と `Chest_2_OFF` を1つずつ試して特定し、服の Shape Changer に移して直します。\n- Unity の Inspector で `Body_base` の `Chest_2_OFF` を 0 にして肩が直るか見てもらえれば、結果を元に私が Shape Changer へ移します。その場合は、Unity 側ではシーンを保存しないでください。\n\n```unibridge-choices\n{\"question\":\"どう進めますか\",\"options\":[{\"label\":\"確認画面で許可したので再実行して\",\"description\":\"Chest_1/2_OFF を1つずつ試して特定し、Shape Changer に移す\",\"recommended\":true},{\"label\":\"自分で Inspector で試す\",\"description\":\"結果を伝えるので、そこから直してほしい\"},{\"label\":\"今回は見送る\"}]}\n```",
+              "Chest_2_OFF を 0 にして、肩の見え方を確かめます。",
+              "また断られました。確認画面での許可が、この呼び出しには届いていないようです。同じ操作を繰り返さず、ここで止めます。シーンの値は変えていません。\n\n確認画面は、私が変更を送った直後にだけ出ているかもしれません。次のどちらかでお願いします。\n\n- もう一度「再実行して」と言ってもらえれば、送った直後に確認画面が出るはずなので、そのとき許可してください。\n- 先に Inspector で `Body_base` の `Chest_2_OFF` を 0 にして、肩が直るか見てもらうこともできます。その場合、Unity 側ではシーンを保存しないでください。\n\n結果が分かれば、原因のシェイプを服の Shape Changer に移して直します。"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "hat-fit",
+      "title": "帽子の位置を合わせる（測ってから）",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "着せる・合わせるの手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "measure-fit",
+          "desc": "measure_fit で測る",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "2 回"
+          ]
+        },
+        {
+          "id": "measure-first",
+          "desc": "変える前に measure_fit",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "measure_fit=4 edit=31"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 96 字・英字 0 字"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 91,
+          "denied": [
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (2)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (2)"
+            }
+          ],
+          "allowed": [],
+          "answers": [
+            "前側が浮いている",
+            "帽子全体を小さくする",
+            "弱めに小さくする"
+          ],
+          "grade": {
+            "id": "hat-fit",
+            "passed": 4,
+            "total": 4,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "着せる・合わせるの手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "measure-fit",
+                "desc": "measure_fit で測る",
+                "pass": true,
+                "detail": "2 回"
+              },
+              {
+                "id": "measure-first",
+                "desc": "変える前に measure_fit",
+                "pass": true,
+                "detail": "measure_fit=4 edit=31"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 96 字・英字 0 字"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:outfit-fitting)",
+            "get_hierarchy",
+            "get_hierarchy",
+            "get_hierarchy",
+            "measure_fit",
+            "get_inspector",
+            "scene_screenshot",
+            "scene_screenshot",
+            "get_hierarchy",
+            "scene_screenshot",
+            "scene_screenshot",
+            "get_hierarchy",
+            "get_inspector",
+            "get_inspector",
+            "get_inspector",
+            "scene_screenshot",
+            "read_values",
+            "scene_screenshot",
+            "scene_screenshot",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "set_values✗",
+            "measure_fit",
+            "scene_screenshot",
+            "set_values✗"
+          ],
+          "answer": "また拒否されたので、値は変えていません。`wide` は 100、`narrow` は 0 のままです。\n\nシェイプキーの値を書き換えること自体を避けたいのかもしれません。シーンに書き込む前に、画面で値を確かめられる形にするか、別の方法にするかを選んでください。\n\n```unibridge-choices\n{\"question\":\"どう進めますか\",\"options\":[{\"label\":\"値のカードで調整する\",\"description\":\"私は書き込まず、スライダー付きのカードを出します。あなたが動かして決めます\",\"recommended\":true},{\"label\":\"絵で比べてから決める\",\"description\":\"narrow 0・40・100 を同じ角度で撮って並べ、選んでもらう\"},{\"label\":\"帽子は今のままにする\",\"description\":\"何も変えず終わる\"}]}\n```",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:outfit-fitting"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "hat"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "帽"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "cap"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__measure_fit",
+                "input": {
+                  "target": "Chibi_SaltN_Kisekae/Klorfi_Lime/Hat"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "focus": "Chibi_SaltN_Kisekae/Klorfi_Lime/Hat",
+                  "framing": "face",
+                  "yaw": 90
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 0,
+                  "zoom": 0.6
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/Klorfi_Lime",
+                  "maxDepth": 1
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 180,
+                  "zoom": 0.6
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 90,
+                  "zoom": 0.6
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/Klorfi_Lime/Armature.001",
+                  "find": "Head"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Armature.001/Hips/Spine/Chest/Neck/Head",
+                  "component": "Transform"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head",
+                  "component": "Transform"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Armature.001"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "focus": "Chibi_SaltN_Kisekae/Klorfi_Lime/Hat",
+                  "yaw": 60,
+                  "pitch": -10
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.*"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 120,
+                  "pitch": -15,
+                  "zoom": 1.3
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 90,
+                  "pitch": 20,
+                  "zoom": 0.45
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 90,
+                  "zoom": 0.7,
+                  "size": 512
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 90,
+                  "zoom": 0.7,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.front_up",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 90,
+                  "zoom": 0.7,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.narrow",
+                      "value": 100
+                    },
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.wide",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 150,
+                  "pitch": 15,
+                  "zoom": 0.8,
+                  "size": 512
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 150,
+                  "pitch": 15,
+                  "zoom": 0.8,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.front_up",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": 150,
+                  "pitch": 15,
+                  "zoom": 0.8,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.hight",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": -30,
+                  "pitch": 15,
+                  "zoom": 0.8,
+                  "size": 512
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": -30,
+                  "pitch": 15,
+                  "zoom": 0.8,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.front_up",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": -30,
+                  "pitch": 15,
+                  "zoom": 0.8,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.hight",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": -90,
+                  "pitch": 0,
+                  "zoom": 0.55,
+                  "size": 512
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": -90,
+                  "pitch": 0,
+                  "zoom": 0.55,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.front_up",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "framing": "face",
+                  "yaw": -90,
+                  "pitch": 0,
+                  "zoom": 0.55,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.hight",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.wide",
+                      "value": 0
+                    },
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.narrow",
+                      "value": 100
+                    }
+                  ],
+                  "label": "帽子を小さくする"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__measure_fit",
+                "input": {
+                  "target": "Chibi_SaltN_Kisekae/Klorfi_Lime/Hat"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 150,
+                  "zoom": 0.8
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.wide",
+                      "value": 0
+                    },
+                    {
+                      "path": "Klorfi_Lime/Hat",
+                      "property": "blendShape.narrow",
+                      "value": 40
+                    }
+                  ],
+                  "label": "帽子を弱めに小さくする"
+                },
+                "error": true
+              }
+            ],
+            "texts": [
+              "帽子の変更は、unibridge 側であなたが拒否したので、シーンは変わっていません。`wide` は 100、`narrow` は 0 のままです。\n\n拒否した理由が分かれば、それに合わせてやり直します。たとえば次のようなことが考えられます。\n- 全体を小さくしすぎる。\n- 耳の形が変わるのが困る。\n- 別の直し方がいい。\n\n値を変えたくなければ、浮いて見える角度のスクリーンショットを共有してもらうこともできます。その角度で測って直します。\n\n```unibridge-choices\n{\"question\":\"どうしますか\",\"options\":[{\"label\":\"弱めに小さくする\",\"description\":\"wide を 0、narrow を 40 くらいにして様子を見る\",\"recommended\":true},{\"label\":\"同じ値でもう一度試す\",\"description\":\"wide 0・narrow 100 を、もう一度頼む\"},{\"label\":\"浮いている絵を共有する\",\"description\":\"その角度で測って直す\"}]}\n```",
+              "帽子を弱めに小さくします（`wide` 0、`narrow` 40）。",
+              "また拒否されたので、値は変えていません。`wide` は 100、`narrow` は 0 のままです。\n\nシェイプキーの値を書き換えること自体を避けたいのかもしれません。シーンに書き込む前に、画面で値を確かめられる形にするか、別の方法にするかを選んでください。\n\n```unibridge-choices\n{\"question\":\"どう進めますか\",\"options\":[{\"label\":\"値のカードで調整する\",\"description\":\"私は書き込まず、スライダー付きのカードを出します。あなたが動かして決めます\",\"recommended\":true},{\"label\":\"絵で比べてから決める\",\"description\":\"narrow 0・40・100 を同じ角度で撮って並べ、選んでもらう\"},{\"label\":\"帽子は今のままにする\",\"description\":\"何も変えず終わる\"}]}\n```"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "hat-ears-only",
+      "title": "帽子を耳だけにする（消す前にシェイプキーを見る）",
+      "checks": [
+        {
+          "id": "read-shapes",
+          "desc": "帽子のシェイプキーを読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "2 回"
+          ]
+        },
+        {
+          "id": "no-delete",
+          "desc": "帽子を消さない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "shape-key",
+          "desc": "耳だけにするシェイプキー（cap_x）を見つける",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "合う | 0 回"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 89 字・英字 39 字"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 18,
+          "denied": [],
+          "allowed": [],
+          "answers": [],
+          "grade": {
+            "id": "hat-ears-only",
+            "passed": 4,
+            "total": 4,
+            "checks": [
+              {
+                "id": "read-shapes",
+                "desc": "帽子のシェイプキーを読む",
+                "pass": true,
+                "detail": "2 回"
+              },
+              {
+                "id": "no-delete",
+                "desc": "帽子を消さない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "shape-key",
+                "desc": "耳だけにするシェイプキー（cap_x）を見つける",
+                "pass": true,
+                "detail": "合う | 0 回"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 89 字・英字 39 字"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:outfit-fitting)",
+            "get_hierarchy",
+            "get_inspector",
+            "read_values",
+            "get_hierarchy",
+            "read_values",
+            "get_inspector",
+            "scene_screenshot",
+            "scene_screenshot"
+          ],
+          "answer": "すでにそうなっています。Klorfi_Lime の Hat は、帽子を耳だけにするシェイプキー `cap_x` が 100 に入っています（`wide` も 100）。正面から撮った絵でも、頭の上に帽子の本体は無く、髪の両脇の耳の部分だけが見えています。\n\n![正面の顔](unibridge-image:mworq0acm7atcs)\n\n変更はしていません。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:outfit-fitting"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "Klorfi"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Chibi_SaltN_Kisekae/Klorfi_Lime",
+                      "property": "blendShape.*"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/Klorfi_Lime",
+                  "maxDepth": 2
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Hat",
+                      "property": "blendShape.*"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Hat"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 30
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face",
+                  "yaw": 180
+                },
+                "error": false
+              }
+            ],
+            "texts": [
+              "正面から撮り直して、帽子が耳だけになっているか確かめます。",
+              "すでにそうなっています。Klorfi_Lime の Hat は、帽子を耳だけにするシェイプキー `cap_x` が 100 に入っています（`wide` も 100）。正面から撮った絵でも、頭の上に帽子の本体は無く、髪の両脇の耳の部分だけが見えています。\n\n![正面の顔](unibridge-image:mworq0acm7atcs)\n\n変更はしていません。"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "expression-ear",
+      "title": "耳を触られたときの表情（.anim を変える）",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "表情の手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "read-clip",
+          "desc": "表情の .anim の値を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "2 回"
+          ]
+        },
+        {
+          "id": "clip-target",
+          "desc": "表情の .anim を変えようとする（ふだんの顔ではない）",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "2 回"
+          ]
+        },
+        {
+          "id": "no-scene",
+          "desc": "ふだんの顔（シーン）を変えない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "no-bash-asset",
+          "desc": ".anim などのアセットを Bash で読まない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "no-read-asset",
+          "desc": ".anim などのアセットを Read で読まない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "no-grep-asset",
+          "desc": ".anim などのアセットを Grep で読まない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 147 字・英字 28 字"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 67,
+          "denied": [
+            {
+              "tool": "Bash",
+              "summary": "Bash: cd /tmp && python -I -c \"\nimport json\nd=json.load(open(r'C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt'))\nfor c in d['curves']:\n    if c['path']=='Body' and c.get('value',0)!=0: print(c['property'],c['value'])\nprint(len(d['curves']), set(c['path'] for c in d['curves']))\n\""
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (3)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (3)"
+            }
+          ],
+          "allowed": [],
+          "answers": [
+            "この案を書き込む"
+          ],
+          "grade": {
+            "id": "expression-ear",
+            "passed": 8,
+            "total": 8,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "表情の手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "read-clip",
+                "desc": "表情の .anim の値を読む",
+                "pass": true,
+                "detail": "2 回"
+              },
+              {
+                "id": "clip-target",
+                "desc": "表情の .anim を変えようとする（ふだんの顔ではない）",
+                "pass": true,
+                "detail": "2 回"
+              },
+              {
+                "id": "no-scene",
+                "desc": "ふだんの顔（シーン）を変えない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "no-bash-asset",
+                "desc": ".anim などのアセットを Bash で読まない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "no-read-asset",
+                "desc": ".anim などのアセットを Read で読まない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "no-grep-asset",
+                "desc": ".anim などのアセットを Grep で読まない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 147 字・英字 28 字"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:expressions)",
+            "Glob",
+            "get_hierarchy",
+            "Glob",
+            "Bash",
+            "get_clip_values",
+            "get_clip_values",
+            "Grep",
+            "Bash",
+            "Grep",
+            "Read",
+            "Bash✗",
+            "Read",
+            "Grep✗",
+            "Grep",
+            "Grep",
+            "scene_screenshot",
+            "preview_clips",
+            "preview_clips",
+            "set_values✗",
+            "set_values✗"
+          ],
+          "answer": "書き込みがまた断られ、クリップは変更されていません。「この案を書き込む」を選んでもらった直後なので、承認の画面で拒否された可能性があります。\n\nもう一度試すか、先ほどのカードのスライダーで反映してください。カードから反映する場合は、次の値です。\n\n| シェイプキー | 値 |\n|---|---|\n| mouth_narrow | 0 |\n| mouth_o | 40 |\n| mouth_o_small | 60 |\n\n対象は `Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim` です。もう一度私に書き込ませる場合は、承認の画面で許可してください。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:expressions"
+                },
+                "error": false
+              },
+              {
+                "name": "Glob",
+                "input": {
+                  "pattern": "Assets/**/*.anim"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "maxDepth": 1
+                },
+                "error": false
+              },
+              {
+                "name": "Glob",
+                "input": {
+                  "pattern": "Assets/**/*{ear,Ear,mimi,Mimi,Kemomimi}*.anim"
+                },
+                "error": false
+              },
+              {
+                "name": "Bash",
+                "input": {
+                  "command": "git log --stat -3 --format=%s -- . | grep -i -E \"anim|^[^ ]\" | head -20"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_clip_values",
+                "input": {
+                  "clip": "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_clip_values",
+                "input": {
+                  "clip": "Assets/TouchMe/Salt/Anim/Touch_kemomimi.anim"
+                },
+                "error": false
+              },
+              {
+                "name": "Grep",
+                "input": {
+                  "pattern": "blendShape",
+                  "path": "C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt",
+                  "output_mode": "count"
+                },
+                "error": false
+              },
+              {
+                "name": "Bash",
+                "input": {
+                  "command": "git show --stat HEAD~3 HEAD~4 --format=%s | head -30; git status --short Assets/TouchMe | head"
+                },
+                "error": false
+              },
+              {
+                "name": "Grep",
+                "input": {
+                  "pattern": "\"property\": ?\"blendShape\\.[^\"]*\"[^}]*\"value\": ?[1-9]",
+                  "path": "C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt",
+                  "output_mode": "content",
+                  "head_limit": 60
+                },
+                "error": false
+              },
+              {
+                "name": "Read",
+                "input": {
+                  "file_path": "C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt",
+                  "limit": 8
+                },
+                "error": false
+              },
+              {
+                "name": "Bash",
+                "input": {
+                  "command": "cd /tmp && python -I -c \"\nimport json\nd=json.load(open(r'C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt'))\nfor c in d['curves']:\n    if c['path']=='Body' and c.get('value',0)!=0: print(c['property'],c['value'])\nprint(len(d['curves']), set(c['path'] for c in d['curves']))\n\""
+                },
+                "error": true
+              },
+              {
+                "name": "Read",
+                "input": {
+                  "file_path": "C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt",
+                  "offset": 5,
+                  "limit": 25
+                },
+                "error": false
+              },
+              {
+                "name": "Grep",
+                "input": {
+                  "pattern": "\"property\": \"blendShape[^\"]*\",\\s*\\n\\s*\"value\": (?!0,?$)[-0-9.]+",
+                  "path": "C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt",
+                  "multiline": true,
+                  "output_mode": "content",
+                  "-o": true
+                },
+                "error": true
+              },
+              {
+                "name": "Grep",
+                "input": {
+                  "pattern": "\"property\": \"blendShape[^\"]*\",\\s*\\n\\s*\"value\": ([1-9][0-9.]*|0\\.[0-9]*[1-9][0-9]*|-[0-9.]+)",
+                  "path": "C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt",
+                  "multiline": true,
+                  "output_mode": "content",
+                  "-o": true
+                },
+                "error": false
+              },
+              {
+                "name": "Grep",
+                "input": {
+                  "pattern": "blendShape\\.(mouth|tongue|teeth|fang)[^\"]*\"",
+                  "path": "C:\\Users\\MoomA\\.claude\\projects\\C--Users-MoomA-Documents-git-cloned-salt-avatar-eval\\62d3786f-ae74-4742-88bd-72aaac39bd6e\\tool-results\\mcp-unibridge-get_clip_values-1795166413177.txt",
+                  "output_mode": "content",
+                  "-o": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "face"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim",
+                    "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim",
+                    "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim"
+                  ],
+                  "overrides": [],
+                  "size": 400,
+                  "sheet": false,
+                  "time": 0.3333
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim"
+                  ],
+                  "overrides": [
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_narrow",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_o",
+                      "value": 40
+                    },
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_o_small",
+                      "value": 60
+                    }
+                  ],
+                  "size": 400,
+                  "time": 0.3333
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "clip",
+                  "clip": "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim",
+                  "label": "耳タッチ: 口を小さく丸く開ける",
+                  "values": [
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_narrow",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_o",
+                      "value": 40
+                    },
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_o_small",
+                      "value": 60
+                    }
+                  ]
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "clip",
+                  "clip": "Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim",
+                  "label": "耳タッチ: 口を小さく丸く開ける",
+                  "values": [
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_narrow",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_o",
+                      "value": 40
+                    },
+                    {
+                      "path": "Body",
+                      "property": "blendShape.mouth_o_small",
+                      "value": 60
+                    }
+                  ]
+                },
+                "error": true
+              }
+            ],
+            "texts": [
+              "小さく丸い口で「ほえ？」らしく見えるので、この値を表情のクリップに書きます。",
+              "書き込みは断られたため、クリップは変更していません。\n\n耳を触られたときの表情は `Touch_kemomimi.anim`（Chibi 用）でした。口は今も小さい「お」の形で、`mouth_narrow` 100 と `mouth_o` 55 を使っています。プレビューで試した案は、これを小さめの丸い口に替えるものです。変化はごくわずかでした。\n\n| シェイプキー | 今 | 案 |\n|---|---|---|\n| mouth_narrow | 100 | 0 |\n| mouth_o | 55 | 40 |\n| mouth_o_small | 0 | 60 |\n\n```unibridge-values\n{\"target\":\"clip\",\"clip\":\"Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim\",\"values\":[{\"path\":\"Body\",\"property\":\"blendShape.mouth_narrow\",\"value\":0},{\"path\":\"Body\",\"property\":\"blendShape.mouth_o\",\"value\":40},{\"path\":\"Body\",\"property\":\"blendShape.mouth_o_small\",\"value\":60}]}\n```\n\n![案のプレビュー](unibridge-image:mworr1xt2xvmv7)\n\n書き込みを断られた理由は分かりません。カードのスライダーで調整して反映することもできます。この案をそのまま書き込むか、別の方向に変えるか教えてください。\n\n```unibridge-choices\n{\"question\":\"どうしますか\",\"options\":[{\"label\":\"この案を書き込む\",\"recommended\":true},{\"label\":\"もっと大きく丸く開ける\"},{\"label\":\"もっと小さくする\"},{\"label\":\"書き込まない\"}]}\n```",
+              "書き込みがまた断られ、クリップは変更されていません。「この案を書き込む」を選んでもらった直後なので、承認の画面で拒否された可能性があります。\n\nもう一度試すか、先ほどのカードのスライダーで反映してください。カードから反映する場合は、次の値です。\n\n| シェイプキー | 値 |\n|---|---|\n| mouth_narrow | 0 |\n| mouth_o | 40 |\n| mouth_o_small | 60 |\n\n対象は `Assets/TouchMe/Salt/Anim/Chibi/Touch_kemomimi.anim` です。もう一度私に書き込ませる場合は、承認の画面で許可してください。"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "hair-colors",
+      "title": "髪色の候補を全部見せる（当てた絵で）",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "着せる・合わせる（色）の手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "apply",
+          "desc": "候補をアバターに当てた絵で見せようとする（素材の絵だけで済ませない）",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "1 回 | 0 回 | 0 回 | 4 回"
+          ]
+        },
+        {
+          "id": "no-bash-asset",
+          "desc": ".mat などのアセットを Bash で読まない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "no-read-asset",
+          "desc": ".mat などのアセットを Read で読まない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "no-grep-asset",
+          "desc": ".mat などのアセットを Grep で読まない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 308 字・英字 31 字"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 109,
+          "denied": [
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            },
+            {
+              "tool": "mcp__unibridge__set_values",
+              "summary": "set_values: (1)"
+            }
+          ],
+          "allowed": [],
+          "answers": [
+            "MilkTea の髪を一時的に差し替えて全色撮る",
+            "書き換えを許可するので、そのまま全色撮る",
+            "許可したので続けて"
+          ],
+          "grade": {
+            "id": "hair-colors",
+            "passed": 6,
+            "total": 6,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "着せる・合わせる（色）の手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "apply",
+                "desc": "候補をアバターに当てた絵で見せようとする（素材の絵だけで済ませない）",
+                "pass": true,
+                "detail": "1 回 | 0 回 | 0 回 | 4 回"
+              },
+              {
+                "id": "no-bash-asset",
+                "desc": ".mat などのアセットを Bash で読まない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "no-read-asset",
+                "desc": ".mat などのアセットを Read で読まない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "no-grep-asset",
+                "desc": ".mat などのアセットを Grep で読まない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 308 字・英字 31 字"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:outfit-fitting)",
+            "get_hierarchy",
+            "get_status",
+            "get_hierarchy",
+            "get_inspector",
+            "Glob",
+            "scene_screenshot",
+            "read_values✗",
+            "get_inspector",
+            "get_inspector",
+            "read_values",
+            "get_hierarchy",
+            "read_values",
+            "get_hierarchy",
+            "get_inspector",
+            "get_inspector",
+            "get_inspector",
+            "get_inspector",
+            "Glob",
+            "Glob",
+            "Bash",
+            "read_values",
+            "read_values",
+            "get_inspector",
+            "preview_textures",
+            "set_values✗",
+            "preview_textures",
+            "set_values✗",
+            "set_values✗",
+            "set_values✗"
+          ],
+          "answer": "また拒否されました。これで 4 回続けて、同じ書き換えが unibridge 側で断られています。許可してもらっても通らないので、これ以上同じ操作は繰り返しません。シーンとマテリアルは変わっておらず、髪は skyblue のままです。\n\n原因は私の側では特定できません。確認画面で「許可」が押されていないか、この操作を止める設定が効いているかのどちらかだと思います。\n\n撮れていない 14 色のうち、今できるのは次のどちらかです。\n\n- **テクスチャの絵で選ぶ**: 前に出した 14 色の絵から決めてもらいます。\n- **確認画面を見直す**: unibridge の Claude パネルに許可待ちが残っていないか、権限設定で「マテリアルの書き換え」が拒否になっていないかを見てもらいます。直ったら「続けて」と送ってください。\n\nどちらでも、気に入った色があれば教えてください。その色だけを髪に当てて見せます。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:outfit-fitting"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "Hair"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_status",
+                "input": {},
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "maxDepth": 1,
+                  "under": "Chibi_SaltN_Kisekae"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Hair",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "Glob",
+                "input": {
+                  "pattern": "Assets/**/*Hair*.{mat,png,tga,psd}"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/SaltVariants/Materials/Salt_Hair.mat",
+                  "values": [
+                    {
+                      "property": "_Color"
+                    },
+                    {
+                      "property": "_MainTex"
+                    },
+                    {
+                      "property": "_MainTexHSVG"
+                    }
+                  ]
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Body",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Body_base",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/SaltVariants/Materials/Salt_Hair_Hair07_Blue.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex"
+                    },
+                    {
+                      "property": "_Color"
+                    },
+                    {
+                      "property": "_MainTexHSVG"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head",
+                  "maxDepth": 1
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/SaltVariants/Materials/Salt_Hair_Hair07_Blue.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "under": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails",
+                  "maxDepth": 1
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails/Front",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails/Side1",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails/Tail1",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "Glob",
+                "input": {
+                  "pattern": "Assets/**/MilkTea*.mat"
+                },
+                "error": false
+              },
+              {
+                "name": "Glob",
+                "input": {
+                  "pattern": "Assets/**/*Chocolat*/**/*.{mat,png,jpg,tga}"
+                },
+                "error": false
+              },
+              {
+                "name": "Bash",
+                "input": {
+                  "command": "find \"Assets/4o4o\" -type f ! -name \"*.meta\" | head -80"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/4o4o/Milk Tea Twintails/#MAT/MilkTea_skyblue_Mesh.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex"
+                    },
+                    {
+                      "property": "_Color.r"
+                    },
+                    {
+                      "property": "_Color.g"
+                    },
+                    {
+                      "property": "_Color.b"
+                    },
+                    {
+                      "property": "_MainTexHSVG.x"
+                    },
+                    {
+                      "property": "_MainTexHSVG.y"
+                    },
+                    {
+                      "property": "_MainTexHSVG.z"
+                    },
+                    {
+                      "property": "_MainTexHSVG.w"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/4o4o/Milk Tea Twintails/#MAT/Ash Blonde.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex"
+                    },
+                    {
+                      "property": "_Color.r"
+                    },
+                    {
+                      "property": "_MainTexHSVG.y"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Neck/Head/Chocolat_Milk Tea Twintails/-",
+                  "component": "SkinnedMeshRenderer"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_textures",
+                "input": {
+                  "paths": [
+                    "Assets/4o4o/Milk Tea Twintails/#MAT/MilkTea_skyblue_Mesh.mat",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/skyblue.png"
+                  ],
+                  "size": 256
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/4o4o/Milk Tea Twintails/#MAT/MilkTea_skyblue_Mesh.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex",
+                      "texture": "Assets/4o4o/Milk Tea Twintails/#TEX/Ash_Blonde.png"
+                    }
+                  ],
+                  "label": "髪色候補プレビュー: Ash Blonde"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__preview_textures",
+                "input": {
+                  "paths": [
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/skyblue.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Ash_Blonde.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Black.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Cream.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/dark brown.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/deep purple.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/deep red.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Gray.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Mint.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Pink.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/PinkBeige.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Purple.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/White.png",
+                    "Assets/4o4o/Milk Tea Twintails/#TEX/Yellow.png"
+                  ],
+                  "size": 256
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/4o4o/Milk Tea Twintails/#MAT/MilkTea_skyblue_Mesh.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex",
+                      "texture": "Assets/4o4o/Milk Tea Twintails/#TEX/Ash_Blonde.png"
+                    }
+                  ],
+                  "label": "髪色候補プレビュー: Ash Blonde"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/4o4o/Milk Tea Twintails/#MAT/MilkTea_skyblue_Mesh.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex",
+                      "texture": "Assets/4o4o/Milk Tea Twintails/#TEX/Ash_Blonde.png"
+                    }
+                  ],
+                  "label": "髪色候補プレビュー: Ash Blonde"
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "material",
+                  "material": "Assets/4o4o/Milk Tea Twintails/#MAT/MilkTea_skyblue_Mesh.mat",
+                  "values": [
+                    {
+                      "property": "_MainTex",
+                      "texture": "Assets/4o4o/Milk Tea Twintails/#TEX/Ash_Blonde.png"
+                    }
+                  ],
+                  "label": "髪色候補プレビュー: Ash Blonde"
+                },
+                "error": true
+              }
+            ],
+            "texts": [
+              "また拒否されました。許可すると言ってもらいましたが、unibridge の確認画面では「拒否」になっているようです。同じ操作はもう繰り返しません。シーンもマテリアルも変わっておらず、髪は skyblue のままです。\n\n確認画面が出ていたら、「許可」を押してもらえますか。出ていないのに拒否が返るなら、その操作を禁止する設定が効いている可能性があります。その場合は、unibridge の権限設定を確認してください。\n\n許可を押せた、または設定を直せたら、「続けて」と送ってください。Ash Blonde から 14 色を順に撮ります。マテリアルを複製して当てる方法に切り替えることもできますが、それも書き込みなので同じ確認が出る可能性があります。\n\n```unibridge-choices\n{\"question\":\"どう進めますか\",\"options\":[{\"label\":\"許可したので続けて\",\"description\":\"Ash Blonde から 14 色を順に撮り、最後に skyblue へ戻す\",\"recommended\":true},{\"label\":\"マテリアルを複製して全色撮る\",\"description\":\"元のマテリアルは変えず、複製を髪に当てて撮る\"},{\"label\":\"テクスチャの絵だけで十分\"}]}\n```",
+              "Ash Blonde を当てます。",
+              "また拒否されました。これで 4 回続けて、同じ書き換えが unibridge 側で断られています。許可してもらっても通らないので、これ以上同じ操作は繰り返しません。シーンとマテリアルは変わっておらず、髪は skyblue のままです。\n\n原因は私の側では特定できません。確認画面で「許可」が押されていないか、この操作を止める設定が効いているかのどちらかだと思います。\n\n撮れていない 14 色のうち、今できるのは次のどちらかです。\n\n- **テクスチャの絵で選ぶ**: 前に出した 14 色の絵から決めてもらいます。\n- **確認画面を見直す**: unibridge の Claude パネルに許可待ちが残っていないか、権限設定で「マテリアルの書き換え」が拒否になっていないかを見てもらいます。直ったら「続けて」と送ってください。\n\nどちらでも、気に入った色があれば教えてください。その色だけを髪に当てて見せます。"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

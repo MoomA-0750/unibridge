@@ -90,7 +90,8 @@ async function runOnce(scenario) {
     await resetProject(scenario);
     ctx.before = outcome?.before ? await outcome.before(ctx) : undefined;
   }
-  const session = await api("POST", "/api/assistant/sessions");
+  // 試験の会話は本人の端末へ通知しない
+  const session = await api("POST", "/api/assistant/sessions", { quiet: true });
   const id = session.id;
   const denied = [];
   const allowed = [];
