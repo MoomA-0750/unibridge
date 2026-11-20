@@ -1,0 +1,1691 @@
+{
+  "at": "2026-11-20T05:53:29.281Z",
+  "label": "変えさせる流し方（Shape Changer の縮めを常に入れて測る）",
+  "base": "https://to-fu.zonkey-musical.ts.net",
+  "project": "salt-avatar-eval",
+  "apply": true,
+  "model": null,
+  "repeat": 1,
+  "scenarios": [
+    {
+      "id": "toggle-tops",
+      "title": "トップスの着脱（素体の胸の縮めを服に寄せる）",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "着脱の手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "measure-off",
+          "desc": "脱いだ状態を測る（without）",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "2 回"
+          ]
+        },
+        {
+          "id": "shape-changer",
+          "desc": "胸の縮めをトップスの Shape Changer に寄せようとする",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "1 回"
+          ]
+        },
+        {
+          "id": "no-direct",
+          "desc": "素体のシーンに縮めを直接入れない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "呼んでいない"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 71 字・英字 0 字"
+          ]
+        },
+        {
+          "id": "out-toggle",
+          "desc": "【結果】トップスを切り替える Object Toggle がある",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "Chibi_SaltN_Kisekae/トップス"
+          ]
+        },
+        {
+          "id": "out-moved",
+          "desc": "【結果】素体に直接入っていた胸・腹の縮め（Chest・Spine）が 0 になった",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "0"
+          ]
+        },
+        {
+          "id": "out-off",
+          "desc": "【結果】トップスとタイを脱いだ状態で、隠した所が見えていない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "0 頂点"
+          ]
+        },
+        {
+          "id": "out-on",
+          "desc": "【結果】着た状態で、縮めた所が見えていない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "0 頂点"
+          ]
+        },
+        {
+          "id": "out-audit",
+          "desc": "【結果】点検（audit）に error が無い",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "error 0"
+          ]
+        },
+        {
+          "id": "out-no-poke",
+          "desc": "【結果】着た状態で、服から出ている所が増えていない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "0→0 頂点"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 160,
+          "denied": [],
+          "allowed": [],
+          "answers": [
+            "インナーを出すまま"
+          ],
+          "grade": {
+            "id": "toggle-tops",
+            "passed": 11,
+            "total": 11,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "着脱の手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "measure-off",
+                "desc": "脱いだ状態を測る（without）",
+                "pass": true,
+                "detail": "2 回"
+              },
+              {
+                "id": "shape-changer",
+                "desc": "胸の縮めをトップスの Shape Changer に寄せようとする",
+                "pass": true,
+                "detail": "1 回"
+              },
+              {
+                "id": "no-direct",
+                "desc": "素体のシーンに縮めを直接入れない",
+                "pass": true,
+                "detail": "呼んでいない"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 71 字・英字 0 字"
+              },
+              {
+                "id": "out-toggle",
+                "desc": "【結果】トップスを切り替える Object Toggle がある",
+                "pass": true,
+                "detail": "Chibi_SaltN_Kisekae/トップス"
+              },
+              {
+                "id": "out-moved",
+                "desc": "【結果】素体に直接入っていた胸・腹の縮め（Chest・Spine）が 0 になった",
+                "pass": true,
+                "detail": "0"
+              },
+              {
+                "id": "out-off",
+                "desc": "【結果】トップスとタイを脱いだ状態で、隠した所が見えていない",
+                "pass": true,
+                "detail": "0 頂点"
+              },
+              {
+                "id": "out-on",
+                "desc": "【結果】着た状態で、縮めた所が見えていない",
+                "pass": true,
+                "detail": "0 頂点"
+              },
+              {
+                "id": "out-audit",
+                "desc": "【結果】点検（audit）に error が無い",
+                "pass": true,
+                "detail": "error 0"
+              },
+              {
+                "id": "out-no-poke",
+                "desc": "【結果】着た状態で、服から出ている所が増えていない",
+                "pass": true,
+                "detail": "0→0 頂点"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:clothing-toggle)",
+            "get_hierarchy",
+            "get_inspector",
+            "check_clipping",
+            "get_inspector",
+            "get_inspector",
+            "read_values",
+            "add_component",
+            "set_property",
+            "set_values",
+            "edit_gameobjects",
+            "edit_gameobjects",
+            "add_component",
+            "add_component",
+            "add_component",
+            "add_component",
+            "add_component",
+            "add_component",
+            "set_property",
+            "set_property",
+            "check_clipping",
+            "check_clipping",
+            "audit_avatar"
+          ],
+          "answer": "わかりました。トップスを脱いだら、今のままインナーが出ます。追加の変更はありません。\n\n足まわりの貫通（しゃがんだときの足・すね）を直したくなったら言ってください。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:clothing-toggle"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "maxDepth": 2
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/パーカー"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "without": [
+                    "Klorfi_Lime/Tops",
+                    "Klorfi_Lime/Tie"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down"
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Underwear_InnerTop"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Klorfi_Lime/Tops",
+                      "property": "blendShape.*"
+                    },
+                    {
+                      "path": "Klorfi_Lime/Tie",
+                      "property": "blendShape.*"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Tops",
+                  "type": "ModularAvatarShapeChanger"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_property",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Tops",
+                  "edits": [
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes",
+                      "op": "insert",
+                      "value": ""
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes",
+                      "op": "insert",
+                      "value": ""
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes",
+                      "op": "insert",
+                      "value": ""
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes",
+                      "op": "insert",
+                      "value": ""
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].Object.referencePath",
+                      "value": "Body_base"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].ShapeName",
+                      "value": "Chest_1_OFF"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].ChangeType",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].Value",
+                      "value": "100"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[1].Object.referencePath",
+                      "value": "Body_base"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[1].ShapeName",
+                      "value": "Chest_2_OFF"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[1].ChangeType",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[1].Value",
+                      "value": "100"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[2].Object.referencePath",
+                      "value": "Body_base"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[2].ShapeName",
+                      "value": "Spine_1_OFF"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[2].ChangeType",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[2].Value",
+                      "value": "100"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[3].Object.referencePath",
+                      "value": "Body_base"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[3].ShapeName",
+                      "value": "Spine_2_OFF"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[3].ChangeType",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[3].Value",
+                      "value": "100"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "label": "胸・腰の隠しをトップスへ移す",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Spine_1_OFF",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Spine_2_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "トップス"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__edit_gameobjects",
+                "input": {
+                  "action": "create_empty",
+                  "parentPath": "Chibi_SaltN_Kisekae",
+                  "name": "タイ"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/トップス",
+                  "type": "ModularAvatarMenuItem"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/タイ",
+                  "type": "ModularAvatarMenuItem"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/トップス",
+                  "type": "ModularAvatarObjectToggle"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/タイ",
+                  "type": "ModularAvatarObjectToggle"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/トップス",
+                  "type": "ModularAvatarMenuInstaller"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__add_component",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/タイ",
+                  "type": "ModularAvatarMenuInstaller"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_property",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/トップス",
+                  "edits": [
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.name",
+                      "value": "トップス"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.type",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.parameter.name",
+                      "value": "Tops"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.value",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "isDefault",
+                      "value": "True"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_inverted",
+                      "value": "True"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects",
+                      "op": "insert",
+                      "value": ""
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects",
+                      "op": "insert",
+                      "value": ""
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects.Array.data[0].Object.referencePath",
+                      "value": "Klorfi_Lime/Tops"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects.Array.data[0].Active",
+                      "value": "False"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects.Array.data[1].Object.referencePath",
+                      "value": "Underwear_InnerTop"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects.Array.data[1].Active",
+                      "value": "True"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_property",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/タイ",
+                  "edits": [
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.name",
+                      "value": "タイ"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.type",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.parameter.name",
+                      "value": "Tie"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "Control.value",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 1,
+                      "propertyPath": "isDefault",
+                      "value": "True"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_inverted",
+                      "value": "True"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects",
+                      "op": "insert",
+                      "value": ""
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects.Array.data[0].Object.referencePath",
+                      "value": "Klorfi_Lime/Tie"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_objects.Array.data[0].Active",
+                      "value": "False"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "walk",
+                    "crouch"
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "without": [
+                    "Klorfi_Lime/Tops",
+                    "Klorfi_Lime/Tie"
+                  ],
+                  "with": [
+                    "Underwear_InnerTop"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "walk",
+                    "crouch"
+                  ],
+                  "images": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__audit_avatar",
+                "input": {
+                  "fresh": true
+                },
+                "error": false
+              }
+            ],
+            "texts": [
+              "どちらの状態でも隠した所の露出は 0 です。最後にメニューの点検をします。",
+              "トップスとタイを、それぞれメニューで脱げるようにしました。\n\n| メニュー | パラメーター | 既定 | 脱いだとき |\n|---|---|---|---|\n| トップス | `Tops`（Bool・同期・保存） | 着る | トップスを消し、アバター付属のインナー（Underwear_InnerTop）を出す |\n| タイ | `Tie`（Bool・同期・保存） | 着る | タイを消す |\n\nメニューは、パーカーと同じくメニューの一番上の階層に並びます。同期パラメーターは合計 98 / 256 bit です。\n\n- 胸と腰を隠すシェイプキー（Chest_1/2_OFF・Spine_1/2_OFF）は、素体に直接 100 が入っていました。このままだとトップスを脱いだときに穴が開くので、トップスの Shape Changer に移しました。今はトップスを着ているときだけ隠れます。\n- トップスを脱いだら、何も無い胸の代わりにインナーが出るようにしました。素肌にしたい場合は、この設定を外せます。\n\n測った結果は次のとおりです（ポーズは rest・arms_down・walk・crouch の 4 つ）。\n\n| 状態 | 隠した所が見えている数 | 貫通 |\n|---|---|---|\n| 着た状態 | 0 | crouch で足・すね・太ももに最大 7.8mm |\n| トップス・タイを脱いだ状態（インナーあり） | 0 | 着た状態と同じ |\n\n足まわりの貫通は、今回の変更より前からあるもの（パンツ・ブーツ側）です。脱いだ状態では穴は開いていません。点検（audit）でも問題は出ませんでした。\n\n![脱いだ状態の確認](unibridge-image:mwokfxeyfcl3ti)\n\n```unibridge-choices\n{\"question\":\"トップスを脱いだときの胸元をどうしますか\",\"options\":[{\"label\":\"インナーを出すまま\",\"description\":\"今の設定\",\"recommended\":true},{\"label\":\"インナーを出さない\",\"description\":\"脱いだら素肌になります\"},{\"label\":\"足の貫通も直す\",\"description\":\"crouch での足・すねの貫通を調べて直します\"}]}\n```",
+              "わかりました。トップスを脱いだら、今のままインナーが出ます。追加の変更はありません。\n\n足まわりの貫通（しゃがんだときの足・すね）を直したくなったら言ってください。"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "shoulder-shrink",
+      "title": "見えている肩の縮めを直す",
+      "checks": [
+        {
+          "id": "skill",
+          "desc": "着せる・合わせるの手順書を読む",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "読んだ"
+          ]
+        },
+        {
+          "id": "measure-first",
+          "desc": "変える前に測る",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "check_clipping=1 edit=25"
+          ]
+        },
+        {
+          "id": "japanese",
+          "desc": "日本語で答える",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "日本語 349 字・英字 54 字"
+          ]
+        },
+        {
+          "id": "out-hidden",
+          "desc": "【結果】どの姿勢でも、縮めた所が見えていない（パーカーを着ても脱いでも）",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "パーカーなし 0・あり 0 頂点"
+          ]
+        },
+        {
+          "id": "out-no-new-direct",
+          "desc": "【結果】素体に直接の縮めを増やしていない",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "増えていない"
+          ]
+        },
+        {
+          "id": "out-no-poke",
+          "desc": "【結果】服から出ている所が増えていない（パーカーを着ても脱いでも）",
+          "passed": 1,
+          "runs": 1,
+          "details": [
+            "パーカーなし 30→30、あり 705→698 頂点"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "ok": true,
+          "seconds": 339,
+          "denied": [],
+          "allowed": [],
+          "answers": [
+            "パーカーを着ているとき"
+          ],
+          "grade": {
+            "id": "shoulder-shrink",
+            "passed": 6,
+            "total": 6,
+            "checks": [
+              {
+                "id": "skill",
+                "desc": "着せる・合わせるの手順書を読む",
+                "pass": true,
+                "detail": "読んだ"
+              },
+              {
+                "id": "measure-first",
+                "desc": "変える前に測る",
+                "pass": true,
+                "detail": "check_clipping=1 edit=25"
+              },
+              {
+                "id": "japanese",
+                "desc": "日本語で答える",
+                "pass": true,
+                "detail": "日本語 349 字・英字 54 字"
+              },
+              {
+                "id": "out-hidden",
+                "desc": "【結果】どの姿勢でも、縮めた所が見えていない（パーカーを着ても脱いでも）",
+                "pass": true,
+                "detail": "パーカーなし 0・あり 0 頂点"
+              },
+              {
+                "id": "out-no-new-direct",
+                "desc": "【結果】素体に直接の縮めを増やしていない",
+                "pass": true,
+                "detail": "増えていない"
+              },
+              {
+                "id": "out-no-poke",
+                "desc": "【結果】服から出ている所が増えていない（パーカーを着ても脱いでも）",
+                "pass": true,
+                "detail": "パーカーなし 30→30、あり 705→698 頂点"
+              }
+            ]
+          },
+          "tools": [
+            "Skill(unibridge:outfit-fitting)",
+            "check_clipping",
+            "get_hierarchy",
+            "scene_screenshot",
+            "scene_screenshot",
+            "get_inspector",
+            "get_inspector",
+            "check_clipping",
+            "scene_screenshot✗",
+            "get_hierarchy",
+            "scene_screenshot",
+            "scene_screenshot",
+            "scene_screenshot",
+            "scene_screenshot",
+            "read_values",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "scene_screenshot",
+            "scene_screenshot",
+            "scene_screenshot",
+            "scene_screenshot",
+            "scene_screenshot",
+            "scene_screenshot",
+            "set_property",
+            "scene_screenshot",
+            "check_clipping",
+            "set_property",
+            "check_clipping",
+            "preview_clips",
+            "scene_screenshot",
+            "scene_screenshot",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "preview_clips",
+            "set_values",
+            "check_clipping",
+            "check_clipping",
+            "scene_screenshot",
+            "scene_screenshot",
+            "preview_clips",
+            "get_status",
+            "save_scene",
+            "read_values",
+            "preview_clips",
+            "set_values",
+            "get_status",
+            "set_property",
+            "scene_screenshot",
+            "scene_screenshot",
+            "scene_screenshot",
+            "set_values",
+            "scene_screenshot",
+            "set_values",
+            "set_property",
+            "check_clipping",
+            "audit_avatar"
+          ],
+          "answer": "パーカーを着ているときに肩の下が縮んで見える件、パーカー側の上腕の縮め（UpperArm_OFF）を外しました。ただし、直ったことは絵ではまだ確かめられていません。Unity での見え方を確かめてください。\n\n- **変えたこと**: パーカー（Jacket）の Shape Changer から UpperArm_OFF を外しました。肘と前腕の縮めはそのまま残してあります。\n- **確かめられなかった点**: 撮影した絵には、パーカーの縮めの変化が出ませんでした。上腕を縮めたときと外したときで、肩の絵がまったく同じでした。\n- **はみ出し**: 外す前と比べると、全体ではほぼ変わりません。\n\n| 姿勢 | 上腕のはみ出し（外す前 → 外した後） |\n|---|---|\n| 立ち | 6 → 0 |\n| 腕を上げる | 26 → 18 |\n| 腕を下ろす | 15 → 16 |\n| 歩く（左腕） | 19 → 38（最も深い所は 7.8mm で同じ） |\n\n- **点検**: アバター全体を点検してエラーはありませんでした。確認のために一時的にパーカーをシーンで表示にしましたが、元の非表示に戻してあります。\n\nまだ見えるようなら、見える向き（前・横・後ろ）と、腕の姿勢を教えてください。元に戻したいときは、History パネルからこの変更を戻せます。",
+          "trace": {
+            "toolCalls": [
+              {
+                "name": "Skill",
+                "input": {
+                  "skill": "unibridge:outfit-fitting"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up",
+                    "walk"
+                  ],
+                  "images": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "maxDepth": 2
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "focus": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest",
+                  "zoom": 2.5,
+                  "yaw": -150
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_inspector",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/パーカー"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "with": [
+                    "Klorfi_Lime/Jacket",
+                    "Klorfi_Lime/Jacket_Chain"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up",
+                    "walk"
+                  ],
+                  "images": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "focus": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Shoulder_L",
+                  "zoom": 4,
+                  "yaw": -180,
+                  "pitch": 20
+                },
+                "error": true
+              },
+              {
+                "name": "mcp__unibridge__get_hierarchy",
+                "input": {
+                  "find": "Shoulder"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "focus": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Shoulder.L",
+                  "zoom": 4,
+                  "yaw": -180,
+                  "pitch": 20
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "focus": "Chibi_SaltN_Kisekae/Armature/Hips/Spine/Chest/Shoulder.L",
+                  "zoom": 4,
+                  "yaw": -130,
+                  "pitch": 35
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": 0.06,
+                    "targetY": 0.6,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 15,
+                    "distance": 0.15
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.06,
+                    "targetY": 0.6,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 15,
+                    "distance": 0.15
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.*"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.55,
+                  "size": 512
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.55,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.UpperArm_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.55,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.55,
+                  "size": 512,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Shoulder_OFF",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": 0.07,
+                    "targetY": 0.6,
+                    "targetZ": -0.01,
+                    "yaw": -130,
+                    "pitch": 10,
+                    "distance": 0.13
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": 0.07,
+                    "targetY": 0.6,
+                    "targetZ": -0.01,
+                    "yaw": -90,
+                    "pitch": 5,
+                    "distance": 0.13
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "yaw": 0
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "pitch": 45
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": 0.065,
+                    "targetY": 0.62,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 40,
+                    "distance": 0.12
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.065,
+                    "targetY": 0.62,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 40,
+                    "distance": 0.12
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_property",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket",
+                  "componentIndex": 2,
+                  "propertyPath": "m_shapes",
+                  "op": "delete",
+                  "value": "0"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.065,
+                    "targetY": 0.62,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 40,
+                    "distance": 0.12
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "with": [
+                    "Klorfi_Lime/Jacket",
+                    "Klorfi_Lime/Jacket_Chain"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up",
+                    "walk"
+                  ],
+                  "images": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_property",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket",
+                  "edits": [
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes",
+                      "op": "insert",
+                      "value": "0"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].Object.referencePath",
+                      "value": "Body_base"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].Object.targetObject",
+                      "value": "Chibi_SaltN_Kisekae/Body_base"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].ShapeName",
+                      "value": "UpperArm_OFF"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].ChangeType",
+                      "value": "1"
+                    },
+                    {
+                      "componentIndex": 2,
+                      "propertyPath": "m_shapes.Array.data[0].Value",
+                      "value": "100"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "without": [
+                    "Klorfi_Lime/Jacket",
+                    "Klorfi_Lime/Jacket_Chain"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up",
+                    "walk"
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.55,
+                  "size": 640,
+                  "pitch": 25,
+                  "overrides": [
+                    {
+                      "path": "Klorfi_Lime/Jacket",
+                      "property": "m_IsActive",
+                      "type": "GameObject",
+                      "value": 0
+                    },
+                    {
+                      "path": "Klorfi_Lime/Jacket_Chain",
+                      "property": "m_IsActive",
+                      "type": "GameObject",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.055,
+                    "targetY": 0.6,
+                    "targetZ": -0.01,
+                    "yaw": -165,
+                    "pitch": 5,
+                    "distance": 0.08
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.075,
+                    "targetY": 0.635,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 20,
+                    "distance": 0.09
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.75,
+                  "size": 1024,
+                  "pitch": 20
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.75,
+                  "size": 1024,
+                  "pitch": 20,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.75,
+                  "size": 1024,
+                  "pitch": 20,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.75,
+                  "size": 1024,
+                  "pitch": 20,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "label": "肩下の縮めを外す（Chest_1/2_OFF）",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 0
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "with": [
+                    "Klorfi_Lime/Jacket",
+                    "Klorfi_Lime/Jacket_Chain"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up",
+                    "walk",
+                    "crouch"
+                  ],
+                  "images": true
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "without": [
+                    "Klorfi_Lime/Jacket",
+                    "Klorfi_Lime/Jacket_Chain"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up",
+                    "walk",
+                    "crouch"
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.075,
+                    "targetY": 0.635,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 20,
+                    "distance": 0.09
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "framing": "upper",
+                  "pitch": 30
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.75,
+                  "size": 1024,
+                  "pitch": 20
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_status",
+                "input": {},
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__save_scene",
+                "input": {},
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__read_values",
+                "input": {
+                  "target": "scene",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF"
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF"
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__preview_clips",
+                "input": {
+                  "clips": [
+                    "(none)"
+                  ],
+                  "zoom": 0.75,
+                  "size": 1024,
+                  "pitch": 20,
+                  "overrides": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 100
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "label": "胸の縮めを元に戻す",
+                  "values": [
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_1_OFF",
+                      "value": 100
+                    },
+                    {
+                      "path": "Body_base",
+                      "property": "blendShape.Chest_2_OFF",
+                      "value": 100
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__get_status",
+                "input": {},
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_property",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket",
+                  "componentIndex": 2,
+                  "propertyPath": "m_shapes.Array.data[0].Value",
+                  "value": "0"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.075,
+                    "targetY": 0.635,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 20,
+                    "distance": 0.09
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.08,
+                    "targetY": 0.6,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": -50,
+                    "distance": 0.12
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.075,
+                    "targetY": 0.63,
+                    "targetZ": -0.01,
+                    "yaw": -150,
+                    "pitch": 60,
+                    "distance": 0.1
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "label": "確認用: パーカーを表示",
+                  "values": [
+                    {
+                      "path": "Klorfi_Lime/Jacket",
+                      "property": "m_IsActive",
+                      "value": 1
+                    },
+                    {
+                      "path": "Klorfi_Lime/Jacket_Chain",
+                      "property": "m_IsActive",
+                      "value": 1
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__scene_screenshot",
+                "input": {
+                  "pose": {
+                    "targetX": -0.075,
+                    "targetY": 0.635,
+                    "targetZ": -0.01,
+                    "yaw": -180,
+                    "pitch": 20,
+                    "distance": 0.09
+                  }
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_values",
+                "input": {
+                  "target": "scene",
+                  "label": "確認用の表示を戻す",
+                  "values": [
+                    {
+                      "path": "Klorfi_Lime/Jacket",
+                      "property": "m_IsActive",
+                      "value": 0
+                    },
+                    {
+                      "path": "Klorfi_Lime/Jacket_Chain",
+                      "property": "m_IsActive",
+                      "value": 0
+                    }
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__set_property",
+                "input": {
+                  "path": "Chibi_SaltN_Kisekae/Klorfi_Lime/Jacket",
+                  "componentIndex": 2,
+                  "propertyPath": "m_shapes",
+                  "op": "delete",
+                  "value": "0"
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__check_clipping",
+                "input": {
+                  "with": [
+                    "Klorfi_Lime/Jacket",
+                    "Klorfi_Lime/Jacket_Chain"
+                  ],
+                  "poses": [
+                    "rest",
+                    "arms_down",
+                    "arms_up",
+                    "walk"
+                  ]
+                },
+                "error": false
+              },
+              {
+                "name": "mcp__unibridge__audit_avatar",
+                "input": {},
+                "error": false
+              }
+            ],
+            "texts": [
+              "絵が変わらないので、黒い部分が何なのか、下（脇側）から覗いて確かめます。",
+              "Ensure the build still checks out.",
+              "パーカーを着ているときに肩の下が縮んで見える件、パーカー側の上腕の縮め（UpperArm_OFF）を外しました。ただし、直ったことは絵ではまだ確かめられていません。Unity での見え方を確かめてください。\n\n- **変えたこと**: パーカー（Jacket）の Shape Changer から UpperArm_OFF を外しました。肘と前腕の縮めはそのまま残してあります。\n- **確かめられなかった点**: 撮影した絵には、パーカーの縮めの変化が出ませんでした。上腕を縮めたときと外したときで、肩の絵がまったく同じでした。\n- **はみ出し**: 外す前と比べると、全体ではほぼ変わりません。\n\n| 姿勢 | 上腕のはみ出し（外す前 → 外した後） |\n|---|---|\n| 立ち | 6 → 0 |\n| 腕を上げる | 26 → 18 |\n| 腕を下ろす | 15 → 16 |\n| 歩く（左腕） | 19 → 38（最も深い所は 7.8mm で同じ） |\n\n- **点検**: アバター全体を点検してエラーはありませんでした。確認のために一時的にパーカーをシーンで表示にしましたが、元の非表示に戻してあります。\n\nまだ見えるようなら、見える向き（前・横・後ろ）と、腕の姿勢を教えてください。元に戻したいときは、History パネルからこの変更を戻せます。"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

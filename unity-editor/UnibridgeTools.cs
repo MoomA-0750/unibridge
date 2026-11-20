@@ -1130,7 +1130,9 @@ Shader ""Hidden/UnibridgeSelection"" {
     private static RenderTexture RenderPreviewToTarget(PreviewPose pose, int width, int height, List<GameObject> outline = null)
     {
         // Animation パネルで時間をなぞっている間は、その時刻の値を描く間だけ当てる
-        List<Action> scrub = BeginScrubForRender();
+        List<Action> scrub = BeginScrubForRender() ?? new List<Action>();
+        // Shape Changer の縮めを描く間だけ当てる（NDMF のプレビューが無い Unity でも、ビルドと同じ形で描く）
+        ApplyShapeChangersForRender(scrub);
         try { return RenderPreviewToTargetInner(pose, width, height, outline); }
         finally { EndScrubForRender(scrub); }
     }
