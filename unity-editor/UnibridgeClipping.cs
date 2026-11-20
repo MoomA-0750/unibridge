@@ -19,7 +19,7 @@ using UnityEditor;
 //   - poking: 素体が衣装の面より外に出ている頂点の数と、いちばん深いところ（mm）
 //     衣装の頂点が近く（3cm 以内）にある素体の頂点だけを見る（素肌の部分は貫通ではない）
 //   - exposedHidden: 素体を隠す・縮めるもの（Modular Avatar の Shape Changer、素体の *OFF*・shrink・hide の
-//     シェイプキー）で動いた素体の頂点のうち、周り 14 方向のどれかから服にも体にも遮られずに見えるもの。隠したところが見えている
+//     シェイプキー）で動いた素体の頂点のうち、周り 14 方向のうち 4 方向以上から服にも体にも遮られずに見えるもの。隠したところが見えている
 //     （細った脚・穴が見える）
 //
 // 形は NDMF のプレビューの仮の Renderer があればそれで測る（Modular Avatar の削除・シェイプキーが入った形）。
@@ -35,6 +35,9 @@ using UnityEditor;
 // =============================================================================
 public static partial class UnibridgeTools
 {
+    /// <summary>この数の方向から見えたら「見えている」（服の口の隙間から1〜2方向だけ抜けるものは数えない）</summary>
+    private const int SeenFromDirections = 4;
+
     /// <summary>見る人の方向（上下左右前後と斜め8つ）。縮めた頂点が、このどれかから遮られずに見えるか</summary>
     private static readonly Vector3[] ViewDirections = new[]
     {
@@ -265,13 +268,14 @@ public static partial class UnibridgeTools
                                 if (v >= now.verts.Length) continue;
                                 Vector3 p = now.verts[v];
                                 checkedHidden++;
-                                bool seen = false;
+                                int clear = 0;
                                 foreach (Vector3 d in ViewDirections)
                                 {
                                     // 頂点のすぐ外から見る人の方へ（自分の面に当たらないよう 3mm 離す）
-                                    if (!colliders.Hit(p + d * 0.003f, d, 2f, true)) { seen = true; break; }
+                                    if (!colliders.Hit(p + d * 0.003f, d, 2f, true) && ++clear >= SeenFromDirections) break;
                                 }
-                                if (!seen) { coveredRay++; continue; }
+                                // 服の口（靴の履き口・襟ぐり）の隙間から1〜2方向だけ抜けるのは、覗き込んだときだけ見える所なので数えない
+                                if (clear < SeenFromDirections) { coveredRay++; continue; }
                                 string region = RegionOf(body, now.mesh, v, boneToHuman);
                                 exposed.TryGetValue(region, out var cur);
                                 var bb = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
