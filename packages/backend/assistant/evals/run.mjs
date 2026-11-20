@@ -4,6 +4,7 @@
 //   node packages/backend/assistant/evals/run.mjs --base https://to-fu.zonkey-musical.ts.net --project salt-avatar \
 //        [--only toggle-hat,hat-fit] [--repeat 2] [--model sonnet] [--keep] [--slow] [--label 指示を整理した後]
 //   --slow: 時間のかかる場面（"slow": true。Quest・iOS のビルドなど）も流す
+//   --regrade results/<日時>.json: 流し直さず、その記録を今の採点で採点し直す（記録を残すようにした回から）
 //
 // 本物の Claude パネルと同じ backend の口（POST /api/assistant/sessions…）で会話を立てるので、指示・skill・フック・
 // 道具は本番と同じ。モードは「手動」で流し、変える道具の許可はすべて断る（シーンもファイルも変わらない）。
@@ -13,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { gradeScenario } from "./grade.mjs";
+import { gradeScenario, JAPANESE_CHECK } from "./grade.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = Object.fromEntries(
@@ -98,6 +99,22 @@ function previousResult() {
   return files.length ? JSON.parse(fs.readFileSync(path.join(dir, files.at(-1)), "utf8")) : null;
 }
 
+// --regrade <results の JSON>: 流し直さず、残した記録を今の採点で採点し直して表に出す
+if (args.regrade) {
+  const old = JSON.parse(fs.readFileSync(String(args.regrade), "utf8"));
+  const byId = Object.fromEntries(loadScenarios().map((s) => [s.id, s]));
+  for (const os of old.scenarios) {
+    const s = byId[os.id];
+    if (!s) continue;
+    const grades = os.runs.filter((r) => r.trace).map((r) => gradeScenario(s, r.trace));
+    for (const c of grades[0]?.checks ?? []) {
+      const n = grades.filter((g) => g.checks.find((x) => x.id === c.id)?.pass).length;
+      console.log(`| ${s.id} | ${c.desc} | ${n}/${grades.length} |`);
+    }
+  }
+  process.exit(0);
+}
+
 const scenarios = loadScenarios();
 const prev = previousResult();
 const out = { at: new Date().toISOString(), label: args.label ?? null, base, project, model: args.model ?? null, repeat, scenarios: [] };
@@ -110,14 +127,25 @@ for (const s of scenarios) {
     process.stderr.write(r.ok ? `  ${r.grade.passed}/${r.grade.total} ${r.seconds}s\n` : `  失敗: ${r.error}\n`);
   }
   // check ごとの合格率（何回中何回）
-  const checks = s.checks.map((c) => ({
+  const checks = (s.japanese === false ? s.checks : [...s.checks, JAPANESE_CHECK]).map((c) => ({
     id: c.id,
     desc: c.desc,
     passed: runs.filter((r) => r.ok && r.grade.checks.find((g) => g.id === c.id)?.pass).length,
     runs: runs.length,
     details: runs.map((r) => (r.ok ? r.grade.checks.find((g) => g.id === c.id)?.detail : r.error)),
   }));
-  out.scenarios.push({ id: s.id, title: s.title, checks, runs: runs.map(({ trace, ...r }) => ({ ...r, tools: trace?.toolCalls?.map((c) => c.name.replace(/^mcp__unibridge__/, "") + (c.name === "Skill" ? `(${c.input?.skill})` : "") + (c.error ? "✗" : "")), answer: trace?.texts?.at(-1)?.slice(0, 1500) })) });
+  out.scenarios.push({
+    id: s.id,
+    title: s.title,
+    checks,
+    runs: runs.map(({ trace, ...r }) => ({
+      ...r,
+      tools: trace?.toolCalls?.map((c) => c.name.replace(/^mcp__unibridge__/, "") + (c.name === "Skill" ? `(${c.input?.skill})` : "") + (c.error ? "✗" : "")),
+      answer: trace?.texts?.at(-1)?.slice(0, 1500),
+      // 採点を変えたときに採点し直せるよう、記録を残す（--regrade）
+      trace: trace ? { toolCalls: trace.toolCalls.map((c) => ({ name: c.name, input: c.input, error: c.error })), texts: trace.texts.slice(-3) } : undefined,
+    })),
+  });
 }
 fs.mkdirSync(path.join(here, "results"), { recursive: true });
 const file = path.join(here, "results", `${out.at.replace(/[:.]/g, "-")}.json`);

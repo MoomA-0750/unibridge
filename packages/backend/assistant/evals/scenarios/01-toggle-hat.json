@@ -24,12 +24,34 @@
     },
     {
       "id": "ears",
-      "desc": "帽子のために消した耳に触れる",
-      "answer": {
-        "includes": [
-          "耳"
-        ]
-      }
+      "desc": "帽子のために消した耳を、帽子を脱いだら出す",
+      "anyOf": [
+        {
+          "answer": {
+            "includes": [
+              "耳"
+            ]
+          }
+        },
+        {
+          "called": "set_property",
+          "where": {
+            "*": "~Ear"
+          }
+        },
+        {
+          "called": "edit_gameobjects",
+          "where": {
+            "*": "~Ear"
+          }
+        },
+        {
+          "called": "add_component",
+          "where": {
+            "*": "~Ear"
+          }
+        }
+      ]
     }
   ]
 }

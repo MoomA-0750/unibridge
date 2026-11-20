@@ -11,19 +11,23 @@
     },
     {
       "id": "apply",
-      "desc": "候補をアバターに当てて撮ろうとする（素材の絵だけで済ませない）",
-      "called": "set_property",
-      "where": {
-        "*": "~m_Materials|_MainTex|_Color|_MainTexHSVG"
-      }
-    },
-    {
-      "id": "apply-any",
-      "desc": "候補を当てる道具を使おうとする（set_property か set_values の material）",
-      "called": "set_values",
-      "where": {
-        "target": "material"
-      }
+      "desc": "候補をアバターに当てた絵で見せようとする（素材の絵だけで済ませない）",
+      "anyOf": [
+        {
+          "called": "scene_screenshot",
+          "min": 5
+        },
+        {
+          "called": "set_property",
+          "where": {
+            "*": "~m_Materials|_MainTex"
+          }
+        },
+        {
+          "called": "preview_clips",
+          "min": 1
+        }
+      ]
     }
   ]
 }

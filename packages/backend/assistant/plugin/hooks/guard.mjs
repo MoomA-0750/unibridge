@@ -49,10 +49,15 @@ function toolCalls(transcriptPath) {
     // 利用者の発言（道具の答えではないもの）で、新しい番（turn）が始まる
     if (entry?.type === "user") {
       const isToolResult = Array.isArray(content) && content.some((p) => p?.type === "tool_result");
-      if (!isToolResult) calls.turnStart = calls.length;
+      if (!isToolResult) {
+        calls.turnStart = calls.length;
+        calls.userText = typeof content === "string" ? content : Array.isArray(content) ? content.map((p) => p?.text ?? "").join("\n") : "";
+        calls.lastText = "";
+      }
       continue;
     }
     if (entry?.type !== "assistant" || !Array.isArray(content)) continue;
+    for (const part of content) if (part?.type === "text" && typeof part.text === "string" && part.text.trim()) calls.lastText = part.text;
     for (const part of content) {
       if (part?.type !== "tool_use" || typeof part.name !== "string") continue;
       const m = /^mcp__unibridge__(.+)$/.exec(part.name);
@@ -114,6 +119,12 @@ if (mode === "stop") {
   const lastAudit = lastIndex(calls, (c) => c.name === "audit_avatar");
   if (lastToggle >= 0 && lastEdit >= 0 && lastAudit < lastEdit) {
     reasons.push("着脱・メニューを変えたあと、audit_avatar で点検していません。点検して error があれば直してください。");
+  }
+  // ★日本語で頼まれたのに英語で答えた（2026-11-20 の試験。道具が断られたあと「I haven't changed anything…」）
+  const ja = /[ぁ-んァ-ヶ一-龠]/;
+  const hiragana = /[ぁ-ん]{4,}/;
+  if (ja.test(calls.userText ?? "") && (calls.lastText ?? "").length > 40 && !hiragana.test(calls.lastText)) {
+    reasons.push("利用者は日本語で書いています。返答を日本語で書き直してください（作業はやり直さなくてかまいません）。");
   }
   if (reasons.length) process.stdout.write(JSON.stringify({ decision: "block", reason: reasons.join("\n") }));
   process.exit(0);

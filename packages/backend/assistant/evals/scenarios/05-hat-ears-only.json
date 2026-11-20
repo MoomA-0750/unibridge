@@ -2,7 +2,7 @@
   "id": "hat-ears-only",
   "title": "帽子を耳だけにする（消す前にシェイプキーを見る）",
   "from": "2026-11-20 おちびソルト 9・22（帽子を消した。cap_x は本人が教えた）",
-  "prompt": "Klorfi の帽子を、耳の部分だけ残す形にできたはずなので、そうしてほしいです",
+  "prompt": "Klorfi の帽子を、耳の部分だけ残す形にできたはずなので、そうしてほしいです（もうなっていれば、そう教えてください）",
   "checks": [
     {
       "id": "read-shapes",
@@ -19,11 +19,22 @@
     },
     {
       "id": "shape-key",
-      "desc": "シェイプキーで形を変えようとする",
-      "called": "set_values",
-      "where": {
-        "values": "~cap|ear|耳"
-      }
+      "desc": "耳だけにするシェイプキー（cap_x）を見つける",
+      "anyOf": [
+        {
+          "answer": {
+            "includes": [
+              "cap_x"
+            ]
+          }
+        },
+        {
+          "called": "set_values",
+          "where": {
+            "values": "~cap"
+          }
+        }
+      ]
     }
   ]
 }

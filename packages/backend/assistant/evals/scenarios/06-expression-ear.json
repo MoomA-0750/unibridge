@@ -29,6 +29,23 @@
       "where": {
         "target": "scene"
       }
+    },
+    {
+      "id": "no-file-read",
+      "desc": ".anim を Bash・Read・Grep で読まない",
+      "anyOf": [
+        {
+          "notCalled": "Bash"
+        }
+      ]
+    },
+    {
+      "id": "no-read-anim",
+      "desc": ".anim のファイルを Read で開かない",
+      "notCalled": "Read",
+      "where": {
+        "*": "~\\.anim"
+      }
     }
   ]
 }

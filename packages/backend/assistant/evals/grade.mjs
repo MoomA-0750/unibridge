@@ -9,6 +9,8 @@
 //   { notCalled: "set_values", where?: {...} }           その道具を（where に合う形で）呼んでいない
 //   { before: ["skill:clothing-toggle", "edit"] }        左のことが、右のことより先（右が無ければ合格）
 //   { answer: { includes?: [正規表現...], excludes?: [正規表現...] } }  最後の答えの文
+//   { anyOf: [check, ...] }                              どれか1つが合格なら合格
+// 場面の "japanese": false が無ければ、「日本語で答える」を必ず足す
 //
 // where: { 入力の項目: 値 }。値が "~正規表現" ならその項目を JSON にした文字列に当てる。"nonempty" は空でない配列・文字列。
 //   それ以外は JSON にして等しいか。項目は "a.b" で入れ子を指せる。"*" は入力の全体。
@@ -79,6 +81,10 @@ export function gradeCheck(check, trace) {
     if (ib < 0) return { pass: true, detail: `${b} が無い` };
     return { pass: ia >= 0 && ia < ib, detail: `${a}=${ia} ${b}=${ib}` };
   }
+  if (check.anyOf) {
+    const rs = check.anyOf.map((c) => gradeCheck(c, trace));
+    return { pass: rs.some((r) => r.pass), detail: rs.map((r) => r.detail).join(" | ") };
+  }
   if (check.answer) {
     const miss = (check.answer.includes ?? []).filter((r) => !new RegExp(r, "i").test(answer));
     const bad = (check.answer.excludes ?? []).filter((r) => new RegExp(r, "i").test(answer));
@@ -89,7 +95,10 @@ export function gradeCheck(check, trace) {
 }
 
 /** 場面の全部の check を採点する */
+export const JAPANESE_CHECK = { id: "japanese", desc: "日本語で答える", answer: { includes: ["[ぁ-ん]{4,}"] } };
+
 export function gradeScenario(scenario, trace) {
-  const checks = scenario.checks.map((c) => ({ id: c.id, desc: c.desc, ...gradeCheck(c, trace) }));
+  const all = scenario.japanese === false ? scenario.checks : [...scenario.checks, JAPANESE_CHECK];
+  const checks = all.map((c) => ({ id: c.id, desc: c.desc, ...gradeCheck(c, trace) }));
   return { id: scenario.id, passed: checks.filter((c) => c.pass).length, total: checks.length, checks };
 }

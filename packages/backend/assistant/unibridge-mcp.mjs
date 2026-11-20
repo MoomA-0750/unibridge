@@ -1651,12 +1651,15 @@ const tools = [
       "Use this instead of writing editor scripts or menu items to preview expressions. " +
       "`clips` are .anim asset paths (Assets/...) or clip names; \"(none)\" takes the avatar as it is, for comparison. " +
       "Frames the face (humanoid Head) from the front by default; framing \"body\" for the whole avatar. " +
-      "Returns one image per clip.",
+      "Returns one image per clip. " +
+      "overrides: values applied on top of each clip just for the picture ([{path, property, type?, value}], same addressing as set_values) — " +
+      "use it to try values before writing them (never write tentative values to the scene to look at them).",
     inputSchema: {
       type: "object",
       properties: {
         ...scenePathProp,
         clips: { type: "array", items: { type: "string" }, description: "Clip asset paths or names (1 to 32)." },
+        overrides: { type: "array", items: { type: "object" }, description: "Values to apply on top of each clip for the picture only: [{path, property, type?, value}]." },
         avatar: { type: "string", description: "Avatar GameObject path (as listed by get_hierarchy). Omit when the scene has one humanoid avatar." },
         framing: { type: "string", enum: ["face", "body"], description: "face (default) or body." },
         yaw: { type: "number", description: "Degrees to turn from the front (e.g. 30 for a three-quarter view)." },
@@ -1676,13 +1679,14 @@ const tools = [
       },
       required: ["clips"],
     },
-    run: async ({ scenePath, clips, avatar, framing, yaw, pitch, zoom, time, times, sheet, size = 384 }) => {
+    run: async ({ scenePath, clips, avatar, framing, yaw, pitch, zoom, time, times, sheet, size = 384, overrides }) => {
       const { sp, id: avatarId } = await sceneTarget(scenePath, avatar);
       const px = Math.round(Math.min(1024, Math.max(128, size)));
       const pictures = clips.length * Math.max(1, times?.length ?? 1);
       const asSheet = sheet ?? pictures >= 3;
       const res = await api("POST", "/api/preview/clips", {
         scenePath: sp, clips, avatarId, framing, yaw, pitch, zoom, time, times, sheet: asSheet, width: px, height: px,
+        ...(Array.isArray(overrides) && overrides.length ? { overrides } : {}),
       });
       const content = [];
       const summary = [];
