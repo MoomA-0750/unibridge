@@ -330,6 +330,7 @@ previewRouter.post("/textures", async (c) => {
 // ---------------------------------------------------------------------------
 // POST /api/preview/clipping  { poses?: string[], scenePath?, avatarId?, bodyPath?, clothPaths?: string[], without?: string[], images?, width?, height? }
 // without: その物を脱いだつもりで測る（衣装に数えず、その下の Shape Changer も効かせない）
+// with: 今は出していない物を、測る間だけ出す（着脱で既定が「脱いでいる」服を着た状態で測る）
 //
 // 体の貫通を姿勢ごとに数で測る（UnibridgeClipping.cs）。シーンは変えない。Claude の check_clipping が使う
 // ---------------------------------------------------------------------------
@@ -345,6 +346,7 @@ previewRouter.post("/clipping", async (c) => {
     bodyPath?: string;
     clothPaths?: unknown;
     without?: unknown;
+    with?: unknown;
     images?: boolean;
     width?: number;
     height?: number;
@@ -362,6 +364,8 @@ previewRouter.post("/clipping", async (c) => {
   if (cloth.length) args.push("-clothPaths", cloth.join(";"));
   const without = Array.isArray(body?.without) ? body!.without.filter((x): x is string => typeof x === "string" && x !== "" && !x.includes(";")).slice(0, 16) : [];
   if (without.length) args.push("-without", without.join(";"));
+  const withPaths = Array.isArray(body?.with) ? body!.with.filter((x): x is string => typeof x === "string" && x !== "" && !x.includes(";")).slice(0, 16) : [];
+  if (withPaths.length) args.push("-with", withPaths.join(";"));
   if (body?.images) args.push("-images", "1");
   for (const k of ["width", "height"] as const) {
     const v = body?.[k];

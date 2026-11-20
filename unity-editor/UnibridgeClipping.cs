@@ -27,7 +27,7 @@ using UnityEditor;
 // （シーンでは衣装の骨は別の木で、素体に姿勢を当てても衣装は動かない）。
 //
 // 呼び出し: -executeMethod UnibridgeTools.MeasureClipping -out <接頭辞> [-avatarId ..] [-poses rest,arms_down,..]
-//           [-bodyPath ..] [-clothPaths a;b] [-without a;b] [-images 1] [-width 512 -height 512]
+//           [-bodyPath ..] [-clothPaths a;b] [-without a;b] [-with a;b] [-images 1] [-width 512 -height 512]
 // -without: その物（と子）を脱いだつもりで測る。衣装に数えず、その下の Shape Changer も効いていないことにする。
 //   素体に直接入った *OFF*・shrink の値は残るので、服の切り替えを作ったときに「脱いだら細い腕が見える」が
 //   exposedHidden に出る（2026-11-20、パーカーを脱いでも腕が細いままだった）
@@ -111,6 +111,20 @@ public static partial class UnibridgeTools
             int width = Mathf.Clamp(ParseIntArg("-width", 512), 64, 1280);
             int height = Mathf.Clamp(ParseIntArg("-height", 512), 64, 1280);
 
+            // -with: 今は出していない物（着脱で既定が「脱いでいる」服など）を、測る間だけ出す（その Shape Changer も効く）。
+            //   終わったら元に戻す（シーンには残らない）
+            foreach (string w in (GetArg("-with") ?? "").Split(';').Select(x => x.Trim()).Where(x => x.Length > 0))
+            {
+                Transform t = avatar.transform.Find(w);
+                if (t == null) continue;
+                for (Transform a = t; a != null && a != avatar.transform; a = a.parent)
+                {
+                    if (a.gameObject.activeSelf) continue;
+                    GameObject g = a.gameObject;
+                    g.SetActive(true);
+                    restore.Add(() => { if (g != null) g.SetActive(false); });
+                }
+            }
             SkinnedMeshRenderer body = PickBody(avatar, GetArg("-bodyPath"));
             if (body == null) { Debug.LogError("[UnibridgeClipping] error no body mesh found; pass bodyPath"); Done(1); return; }
             var follow = MergeArmatureFollowers(avatar);
