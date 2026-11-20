@@ -27,7 +27,10 @@ using UnityEditor;
 // （シーンでは衣装の骨は別の木で、素体に姿勢を当てても衣装は動かない）。
 //
 // 呼び出し: -executeMethod UnibridgeTools.MeasureClipping -out <接頭辞> [-avatarId ..] [-poses rest,arms_down,..]
-//           [-bodyPath ..] [-clothPaths a;b] [-images 1] [-width 512 -height 512]
+//           [-bodyPath ..] [-clothPaths a;b] [-without a;b] [-images 1] [-width 512 -height 512]
+// -without: その物（と子）を脱いだつもりで測る。衣装に数えず、その下の Shape Changer も効いていないことにする。
+//   素体に直接入った *OFF*・shrink の値は残るので、服の切り替えを作ったときに「脱いだら細い腕が見える」が
+//   exposedHidden に出る（2026-11-20、パーカーを脱いでも腕が細いままだった）
 // 結果は1行で: [UnibridgeClipping] result {...}
 // =============================================================================
 public static partial class UnibridgeTools
@@ -102,7 +105,10 @@ public static partial class UnibridgeTools
             var follow = MergeArmatureFollowers(avatar);
             var mergedTo = new Dictionary<Transform, Transform>();
             foreach (var f in follow) mergedTo[f.bone] = f.target;
-            List<SkinnedMeshRenderer> cloth = PickCloth(avatar, body, GetArg("-clothPaths"), mergedTo);
+            var without = (GetArg("-without") ?? "").Split(';').Select(x => x.Trim()).Where(x => x.Length > 0)
+                .Select(x => avatar.transform.Find(x)).Where(t => t != null).ToList();
+            bool Removed(Transform t) => without.Any(w => t == w || t.IsChildOf(w));
+            List<SkinnedMeshRenderer> cloth = PickCloth(avatar, body, GetArg("-clothPaths"), mergedTo).Where(c => !Removed(c.transform)).ToList();
             if (cloth.Count == 0) { Debug.LogError("[UnibridgeClipping] error no clothing mesh found; pass clothPaths"); Done(1); return; }
 
             List<Renderer> sceneRenderers = CollectSceneRenderers();
@@ -132,7 +138,7 @@ public static partial class UnibridgeTools
                 Transform t = anim.GetBoneTransform(hb);
                 if (t != null && !boneToHuman.ContainsKey(t)) boneToHuman[t] = hb;
             }
-            var hidingShapes = HidingShapes(avatar, body);
+            var hidingShapes = HidingShapes(avatar, body, Removed);
 
             var handler = new HumanPoseHandler(anim.avatar, avatar.transform);
             var rest = new HumanPose();
@@ -274,7 +280,29 @@ public static partial class UnibridgeTools
                     try
                     {
                         foreach (var smr in avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                        {
+                            // 脱いだつもりの物は写さない。素体は、脱いだ物の Shape Changer が入ったプレビューの形ではなく
+                            // シーンの形（素体に直接入った縮めは残る）で写す
+                            if (without.Count > 0 && (Removed(smr.transform) || smr == body))
+                            {
+                                // 写す間だけ、元とプレビューの仮の物を消す（元は NDMF が隠していることもある）
+                                foreach (Renderer hide in new Renderer[] { smr, ProxyOf(smr) })
+                                {
+                                    if (hide == null || !hide.enabled) continue;
+                                    hide.enabled = false;
+                                    Renderer h = hide;
+                                    shotRestore.Add(() => h.enabled = true);
+                                }
+                                if (smr == body)
+                                {
+                                    // BakeForPreview は消えた物を焼かないので、写す間だけ戻して焼く（焼いたあとまた消す）
+                                    body.enabled = true;
+                                    BakeForPreview(body, shotRestore);
+                                }
+                                continue;
+                            }
                             BakeForPreview(ProxyOf(smr) ?? smr, shotRestore);
+                        }
                         EnsurePreviewCamera().aspect = (float)width / height;
                         PreviewPose shot = focus.HasValue ? FramePose(avatar, focus.Value, hipsOf(anim)) : ClipPreviewPose(avatar, "body");
                         sheetCells.Add(RenderPreviewTexture(shot, width, height).GetPixels32());
@@ -312,6 +340,8 @@ public static partial class UnibridgeTools
                 + $"\"body\":\"{EscapeJson(AnimationUtility.CalculateTransformPath(body.transform, avatar.transform))}\","
                 + $"\"clothing\":[{string.Join(",", cloth.Select(c => $"\"{EscapeJson(AnimationUtility.CalculateTransformPath(c.transform, avatar.transform))}\""))}],"
                 + $"\"hidingShapes\":[{string.Join(",", hidingShapes.Where(h => h.applied > 0f).Select(h => $"\"{EscapeJson(h.name)}\""))}],"
+                + $"\"hidingSources\":[{string.Join(",", hidingShapes.Where(h => h.applied > 0f).Select(h => "{" + $"\"name\":\"{EscapeJson(h.name)}\",\"scene\":{h.sceneValue.ToString("0.#", ci)}" + (h.owner != null ? $",\"shapeChanger\":\"{EscapeJson(h.owner)}\"" : "") + (h.delete ? ",\"delete\":true" : "") + "}"))}],"
+                + $"\"without\":[{string.Join(",", without.Select(w => $"\"{EscapeJson(AnimationUtility.CalculateTransformPath(w, avatar.transform))}\""))}],"
                 + $"\"modularAvatarPreview\":{(preview ? "true" : "false")},"
                 + $"\"previewRenderers\":{proxies},"
                 + $"\"mergeArmatureBones\":{follow.Count},"
@@ -517,22 +547,29 @@ public static partial class UnibridgeTools
         /** Modular Avatar の Shape Changer の Delete（その頂点はビルドで消える） */
         public bool delete;
         public Vector3[] deltas;
+        /** 素体に直接入っている値（0〜100）。0 でなければ、どの服を脱いでも残る */
+        public float sceneValue;
+        /** 効かせている Shape Changer の物の道筋（無ければ素体に直接） */
+        public string owner;
     }
 
     private static readonly System.Text.RegularExpressions.Regex HidingName =
         new System.Text.RegularExpressions.Regex("off|shrink|hide|delete|cut", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    private static List<HidingShape> HidingShapes(GameObject avatar, SkinnedMeshRenderer body)
+    private static List<HidingShape> HidingShapes(GameObject avatar, SkinnedMeshRenderer body, Func<Transform, bool> removed = null)
     {
         Mesh mesh = body.sharedMesh;
         var list = new List<HidingShape>();
         // Modular Avatar の Shape Changer が素体に効かせるもの（効いている物だけ）
         var fromMa = new Dictionary<string, float>();
+        var maOwner = new Dictionary<string, string>();
         var deleted = new HashSet<string>();
         string bodyPath = AnimationUtility.CalculateTransformPath(body.transform, avatar.transform);
         foreach (var mb in avatar.GetComponentsInChildren<MonoBehaviour>(false))
         {
             if (mb == null || !mb.enabled || mb.GetType().Name != "ModularAvatarShapeChanger") continue;
+            // 脱いだつもりの物の Shape Changer は効いていないことにする
+            if (removed != null && removed(mb.transform)) continue;
             var so = new SerializedObject(mb);
             SerializedProperty shapes = so.FindProperty("m_shapes");
             if (shapes == null || !shapes.isArray) continue;
@@ -544,6 +581,7 @@ public static partial class UnibridgeTools
                 int type = el.FindPropertyRelative("ChangeType")?.intValue ?? 0;
                 float value = el.FindPropertyRelative("Value")?.floatValue ?? 0f;
                 fromMa[name] = type == 0 ? 1f : Mathf.Clamp01(value / 100f);
+                maOwner[name] = AnimationUtility.CalculateTransformPath(mb.transform, avatar.transform);
                 if (type == 0) deleted.Add(name);
             }
         }
@@ -555,7 +593,11 @@ public static partial class UnibridgeTools
             if (!ma && !(HidingName.IsMatch(name) && applied > 0f)) continue;
             var deltas = new Vector3[mesh.vertexCount];
             mesh.GetBlendShapeFrameVertices(i, mesh.GetBlendShapeFrameCount(i) - 1, deltas, null, null);
-            list.Add(new HidingShape { index = i, name = name, applied = Mathf.Max(applied, ma ? maApplied : 0f), delete = deleted.Contains(name), deltas = deltas });
+            list.Add(new HidingShape
+            {
+                index = i, name = name, applied = Mathf.Max(applied, ma ? maApplied : 0f), delete = deleted.Contains(name), deltas = deltas,
+                sceneValue = applied * 100f, owner = ma ? maOwner[name] : null,
+            });
         }
         return list;
     }

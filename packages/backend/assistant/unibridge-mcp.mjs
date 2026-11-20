@@ -1559,7 +1559,12 @@ const tools = [
       "exposedHidden = body vertices hidden or shrunk (Shape Changer, *OFF*/shrink/hide shape keys) with no clothing over them " +
       "(a thinned or missing part you can see). Use it after dressing an avatar and after each fix, and compare the numbers. " +
       "poses: rest, arms_down, arms_up, walk, crouch, sit, legs_open (default rest, arms_down, walk, crouch). " +
-      "images: also return a picture per pose, framed on the worst region. bodyPath / clothPaths override the automatic choice.",
+      "images: also return a picture per pose, framed on the worst region. bodyPath / clothPaths override the automatic choice. " +
+      "without: measure as if these objects (paths under the avatar, e.g. an outfit part you made toggleable) were taken off: " +
+      "they are not counted as clothing and their Shape Changers are not applied, while shrink/hide values set directly on the body stay. " +
+      "After making clothing toggleable, measure once normally and once with without = the toggled objects: exposedHidden in the 'off' run " +
+      "means the body stays thinned/hidden where nothing covers it any more. " +
+      "hidingSources lists each hiding/shrink shape in effect with its value set directly on the body (scene) and the Shape Changer object that applies it (shapeChanger).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1569,17 +1574,20 @@ const tools = [
         images: { type: "boolean" },
         bodyPath: { type: "string", description: "Body mesh path under the avatar (e.g. Body_base)." },
         clothPaths: { type: "array", items: { type: "string" }, description: "Outfit paths under the avatar (default: Merge Armature outfits)." },
+        without: { type: "array", items: { type: "string" }, description: "Paths under the avatar to treat as taken off (toggled-off clothing)." },
       },
     },
-    run: async ({ scenePath, avatar, poses, images = false, bodyPath, clothPaths }) => {
+    run: async ({ scenePath, avatar, poses, images = false, bodyPath, clothPaths, without }) => {
       const { sp, id: avatarId } = await sceneTarget(scenePath, avatar);
       await settleAfterWrite();
-      const r = await api("POST", "/api/preview/clipping", { scenePath: sp, avatarId, poses, images, bodyPath, clothPaths, width: 448, height: 448 });
+      const r = await api("POST", "/api/preview/clipping", { scenePath: sp, avatarId, poses, images, bodyPath, clothPaths, without, width: 448, height: 448 });
       const summary = {
         avatar: r.avatar,
         body: r.body,
         clothing: r.clothing,
         hidingShapes: r.hidingShapes,
+        hidingSources: r.hidingSources,
+        ...(r.without?.length ? { without: r.without } : {}),
         modularAvatarPreview: r.modularAvatarPreview,
         poses: r.poses.map(({ image, hiddenChecked, coveredNear, coveredRay, colliders, ...p }) => p),
         ...(r.modularAvatarPreview ? {} : { note: "The Modular Avatar preview is off, so Shape Changer deletions were not applied to the body shape." }),
