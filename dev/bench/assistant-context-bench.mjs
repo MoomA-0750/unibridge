@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// Claude パネルの会話が始めに読む文脈（トークン）の内訳を測る。
+// パネルと同じ起動の引数で `claude -p` を1回ずつ呼び、組み込みの道具・unibridge の MCP の道具・プラグイン・指示を
+// 1つずつ外したときの、最初の呼び出しの入力トークン（input + cache_creation + cache_read）を比べる。
+// Claude の使用量を少し使う（1回 約 70k トークンの入力 × 変え方の数）。
+//
+//   node dev/bench/assistant-context-bench.mjs [--model opus] [--only full,noBuiltin]
+//
+// MCP の道具は backend が無くても一覧は出る（呼ばないので）。cwd は空の一時フォルダ（プロジェクトの CLAUDE.md を読ませない）。
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const arg = (k, d) => {
+  const i = process.argv.indexOf(k);
+  return i >= 0 ? process.argv[i + 1] : d;
+};
+const model = arg("--model", "opus");
+const only = arg("--only", "")?.split(",").filter(Boolean);
+
+const src = fs.readFileSync(path.join(root, "packages/backend/src/assistant/claude.ts"), "utf8");
+const m = /const SYSTEM_PROMPT = `([\s\S]*?)`;/.exec(src);
+if (!m) throw new Error("SYSTEM_PROMPT が見つからない");
+const systemPrompt = m[1].replace(/\\`/g, "`").replace(/\\\$/g, "$");
+// パネルの起動の引数から --tools を読む（無ければ既定の組み込みの道具）
+const toolsMatch = /"--tools",\s*"([^"]*)"/.exec(src);
+const panelTools = toolsMatch ? toolsMatch[1] : null;
+
+const mcpConfig = {
+  mcpServers: {
+    unibridge: {
+      command: process.execPath,
+      args: [path.join(root, "packages/backend/assistant/unibridge-mcp.mjs")],
+      env: { UNIBRIDGE_URL: "http://127.0.0.1:9", UNIBRIDGE_PERMISSION_UI: "1", UNIBRIDGE_PROJECT: "bench" },
+    },
+  },
+};
+const pluginDir = path.join(root, "packages/backend/assistant/plugin");
+
+function run(name, { builtin = true, mcp = true, plugin = true, prompt = true, tools } = {}) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "ub-ctx-"));
+  const args = ["-p", "「OK」とだけ返してください。道具は使わないでください。", "--output-format", "json", "--model", model,
+    "--setting-sources", "project", "--strict-mcp-config", "--permission-mode", "default"];
+  if (mcp) args.push("--mcp-config", JSON.stringify(mcpConfig));
+  if (plugin) args.push("--plugin-dir", pluginDir);
+  if (!builtin) args.push("--tools", "");
+  else if (tools !== undefined) args.push("--tools", tools);
+  if (prompt) args.push("--append-system-prompt", `${systemPrompt}\nいま unibridge で開いているプロジェクト: bench。`);
+  const r = spawnSync(process.env.CLAUDE_BIN || "claude", args, { cwd, encoding: "utf8", timeout: 300_000 });
+  fs.rmSync(cwd, { recursive: true, force: true });
+  let total = null;
+  try {
+    const j = JSON.parse(r.stdout);
+    const u = j.usage ?? {};
+    total = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+  } catch {
+    console.error(name, "失敗", r.stderr?.slice(-400), r.stdout?.slice(-400));
+  }
+  return total;
+}
+
+const variants = {
+  full: {},
+  panelTools: panelTools !== null ? { tools: panelTools } : {},
+  noBuiltin: { builtin: false },
+  noMcp: { mcp: false },
+  noPlugin: { plugin: false },
+  noPrompt: { prompt: false },
+  bare: { builtin: false, mcp: false, plugin: false, prompt: false },
+};
+const results = {};
+for (const [k, v] of Object.entries(variants)) {
+  if (only?.length && !only.includes(k)) continue;
+  results[k] = run(k, v);
+  console.log(`${k.padEnd(11)} ${results[k]}`);
+}
+if (results.full != null) {
+  for (const [k, label] of [["noBuiltin", "組み込みの道具"], ["noMcp", "unibridge の MCP の道具"], ["noPlugin", "プラグイン（skill の一覧・フック）"], ["noPrompt", "unibridge の指示"]]) {
+    if (results[k] != null) console.log(`${label}: 約 ${results.full - results[k]} トークン`);
+  }
+  if (results.bare != null) console.log(`残り（Claude Code 自身の指示など）: 約 ${results.bare} トークン`);
+}

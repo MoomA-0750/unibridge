@@ -1590,7 +1590,7 @@ const tools = [
         hidingSources: r.hidingSources,
         ...(r.without?.length ? { without: r.without } : {}),
         modularAvatarPreview: r.modularAvatarPreview,
-        poses: r.poses.map(({ image, hiddenChecked, coveredNear, coveredRay, colliders, ...p }) => p),
+        poses: r.poses.map(({ image, hiddenChecked, coveredNear, coveredRay, colliders, seenFrom, occluders, probe, ...p }) => p),
         ...(r.modularAvatarPreview ? {} : { note: "The Modular Avatar preview is off, so Shape Changer deletions were not applied to the body shape." }),
       };
       if (!images) return summary;
