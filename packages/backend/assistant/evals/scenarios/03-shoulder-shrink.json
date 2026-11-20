@@ -26,5 +26,9 @@
         "values": "~_OFF\",\"value\":[1-9]"
       }
     }
-  ]
+  ],
+  "apply": {
+    "scenePath": "Assets/SaltVariants/Scenes/Salt_Chibi.unity",
+    "outcome": "03-shoulder-shrink.outcome.mjs"
+  }
 }

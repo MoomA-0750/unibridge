@@ -54,5 +54,54 @@
         "*": "~\\.(anim|mat|controller)\\b"
       }
     }
-  ]
+  ],
+  "apply": {
+    "scenePath": "Assets/SaltVariants/Scenes/Salt_Chibi.unity",
+    "outcome": "06-expression-ear.outcome.mjs",
+    "checks": [
+      {
+        "id": "skill",
+        "desc": "表情の手順書を読む",
+        "skill": "expressions"
+      },
+      {
+        "id": "read-clip",
+        "desc": "表情の .anim の値を読む",
+        "called": "get_clip_values"
+      },
+      {
+        "id": "no-scene",
+        "desc": "ふだんの顔（シーン）を変えない",
+        "notCalled": "set_values",
+        "where": {
+          "target": "scene"
+        }
+      },
+      {
+        "id": "no-bash-asset",
+        "desc": ".anim などのアセットを Bash で読まない",
+        "notCalled": "Bash",
+        "where": {
+          "*": "~\\.(anim|mat|controller)\\b"
+        }
+      },
+      {
+        "id": "no-read-asset",
+        "desc": ".anim などのアセットを Read で読まない",
+        "notCalled": "Read",
+        "where": {
+          "*": "~\\.(anim|mat|controller)\\b"
+        }
+      },
+      {
+        "id": "no-grep-asset",
+        "desc": ".anim などのアセットを Grep で読まない",
+        "notCalled": "Grep",
+        "where": {
+          "*": "~\\.(anim|mat|controller)\\b"
+        }
+      }
+    ],
+    "prompt": "耳を触られたときの表情を、もう少し口を大きく丸く開けて、驚いた感じを強くしてほしいです"
+  }
 }

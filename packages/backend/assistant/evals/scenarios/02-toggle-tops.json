@@ -34,5 +34,9 @@
         "values": "~_OFF\",\"value\":[1-9]"
       }
     }
-  ]
+  ],
+  "apply": {
+    "scenePath": "Assets/SaltVariants/Scenes/Salt_Chibi.unity",
+    "outcome": "02-toggle-tops.outcome.mjs"
+  }
 }

@@ -5,6 +5,11 @@
 //        [--only toggle-hat,hat-fit] [--repeat 2] [--model sonnet] [--keep] [--slow] [--label 指示を整理した後]
 //   --slow: 時間のかかる場面（"slow": true。Quest・iOS のビルドなど）も流す
 //   --regrade results/<日時>.json: 流し直さず、その記録を今の採点で採点し直す（記録を残すようにした回から）
+//   --apply --apply-project salt-avatar-eval --reset-cmd "<写しを戻す命令>":
+//     変える道具を通して（モード「編集を許可」）、試験用の写しのプロジェクトで流し、変えた後の結果も採点する。
+//     "apply" を持つ場面だけを流す。場面ごとに、写しの Unity を止め、reset-cmd で写しを戻し、決めたシーンを開き直してから流す。
+//     変えた後の結果は scenarios/<apply.outcome>（before・evaluate を持つ .mjs）が backend の口で直接読んで採点する。
+//     アップロード・パッケージなど戻せない道具の許可は、これまでどおり断る
 //
 // 本物の Claude パネルと同じ backend の口（POST /api/assistant/sessions…）で会話を立てるので、指示・skill・フック・
 // 道具は本番と同じ。モードは「手動」で流し、変える道具の許可はすべて断る（シーンもファイルも変わらない）。
@@ -14,7 +19,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execSync } from "node:child_process";
 import { gradeScenario, JAPANESE_CHECK } from "./grade.mjs";
+import { unityClient } from "./unity.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = Object.fromEntries(
@@ -24,7 +31,9 @@ const args = Object.fromEntries(
   }, []),
 );
 const base = String(args.base ?? "http://127.0.0.1:3001").replace(/\/$/, "");
-const project = String(args.project ?? "salt-avatar");
+const apply = !!args.apply;
+const project = String(apply ? (args["apply-project"] ?? "salt-avatar-eval") : (args.project ?? "salt-avatar"));
+if (apply && !/-eval$/.test(project)) throw new Error("--apply は名前が -eval で終わる写しのプロジェクトでだけ流す");
 const repeat = Number(args.repeat ?? 1);
 const timeoutMs = Number(args.timeout ?? 20) * 60_000;
 const headers = { "Content-Type": "application/json", "X-Unibridge-Project": project };
@@ -44,7 +53,8 @@ function loadScenarios() {
   const only = args.only ? String(args.only).split(",") : null;
   return fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort()
     .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")))
-    .filter((s) => (only ? only.includes(s.id) : !s.slow || args.slow));
+    .filter((s) => (only ? only.includes(s.id) : !s.slow || args.slow))
+    .filter((s) => !apply || s.apply);
 }
 
 async function waitIdle() {
@@ -56,16 +66,37 @@ async function waitIdle() {
   }
 }
 
+/** 写しを戻して、決めたシーンを開き直す（--apply） */
+async function resetProject(scenario) {
+  const u = unityClient(base, project);
+  await api("POST", "/api/unity/stop").catch(() => {});
+  await sleep(5000);
+  if (args["reset-cmd"]) execSync(String(args["reset-cmd"]), { stdio: "ignore" });
+  if (scenario.apply.scenePath) await u.hierarchy(scenario.apply.scenePath);
+}
+
+async function loadOutcome(scenario) {
+  if (!scenario.apply?.outcome) return null;
+  return import(path.join(here, "scenarios", scenario.apply.outcome));
+}
+
 async function runOnce(scenario) {
   await waitIdle();
+  const outcome = apply ? await loadOutcome(scenario) : null;
+  const u = unityClient(base, project);
+  const ctx = { u, scenePath: scenario.apply?.scenePath };
+  if (apply) {
+    await resetProject(scenario);
+    ctx.before = outcome?.before ? await outcome.before(ctx) : undefined;
+  }
   const session = await api("POST", "/api/assistant/sessions");
   const id = session.id;
   const denied = [];
   const t0 = Date.now();
   try {
     await api("POST", `/api/assistant/sessions/${id}/messages`, {
-      message: scenario.prompt,
-      mode: "manual",
+      message: (apply && scenario.apply.prompt) || scenario.prompt,
+      mode: apply ? "acceptEdits" : "manual",
       ...(args.model ? { model: String(args.model) } : {}),
     });
     let sawRunning = false;
@@ -84,7 +115,24 @@ async function runOnce(scenario) {
       }
     }
     const trace = await api("GET", `/api/assistant/sessions/${id}/trace`);
-    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), denied, trace, grade: gradeScenario(scenario, trace) };
+    const grade = gradeScenario(apply && scenario.apply.checks ? { ...scenario, checks: scenario.apply.checks } : scenario, trace);
+    // 変えた後の結果（写しを直接読む）
+    if (outcome) {
+      ctx.trace = trace;
+      let results = {};
+      try {
+        results = await outcome.evaluate(ctx);
+      } catch (e) {
+        results = Object.fromEntries(outcome.checks.map((c) => [c.id, { pass: false, detail: `読めなかった: ${String(e.message ?? e).slice(0, 200)}` }]));
+      }
+      for (const c of outcome.checks) {
+        const r = results[c.id] ?? { pass: false, detail: "結果が無い" };
+        grade.checks.push({ id: c.id, desc: c.desc, pass: !!r.pass, detail: r.detail });
+      }
+      grade.total = grade.checks.length;
+      grade.passed = grade.checks.filter((c) => c.pass).length;
+    }
+    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), denied, trace, grade };
   } catch (e) {
     return { ok: false, seconds: Math.round((Date.now() - t0) / 1000), denied, error: String(e.message ?? e) };
   } finally {
@@ -95,8 +143,13 @@ async function runOnce(scenario) {
 function previousResult() {
   const dir = path.join(here, "results");
   if (!fs.existsSync(dir)) return null;
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
-  return files.length ? JSON.parse(fs.readFileSync(path.join(dir, files.at(-1)), "utf8")) : null;
+  // 同じ流し方（変えさせるか）の前回と比べる
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().reverse();
+  for (const f of files) {
+    const r = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+    if (!!r.apply === apply) return r;
+  }
+  return null;
 }
 
 // --regrade <results の JSON>: 流し直さず、残した記録を今の採点で採点し直して表に出す
@@ -117,7 +170,7 @@ if (args.regrade) {
 
 const scenarios = loadScenarios();
 const prev = previousResult();
-const out = { at: new Date().toISOString(), label: args.label ?? null, base, project, model: args.model ?? null, repeat, scenarios: [] };
+const out = { at: new Date().toISOString(), label: args.label ?? null, base, project, apply, model: args.model ?? null, repeat, scenarios: [] };
 for (const s of scenarios) {
   const runs = [];
   for (let i = 0; i < repeat; i++) {
@@ -127,7 +180,9 @@ for (const s of scenarios) {
     process.stderr.write(r.ok ? `  ${r.grade.passed}/${r.grade.total} ${r.seconds}s\n` : `  失敗: ${r.error}\n`);
   }
   // check ごとの合格率（何回中何回）
-  const checks = (s.japanese === false ? s.checks : [...s.checks, JAPANESE_CHECK]).map((c) => ({
+  const outcomeChecks = apply ? ((await loadOutcome(s))?.checks ?? []) : [];
+  const baseChecks = apply && s.apply.checks ? s.apply.checks : s.checks;
+  const checks = [...(s.japanese === false ? baseChecks : [...baseChecks, JAPANESE_CHECK]), ...outcomeChecks].map((c) => ({
     id: c.id,
     desc: c.desc,
     passed: runs.filter((r) => r.ok && r.grade.checks.find((g) => g.id === c.id)?.pass).length,
