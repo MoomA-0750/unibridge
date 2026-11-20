@@ -249,7 +249,7 @@ public static partial class UnibridgeTools
                             if (h.deltas[v].sqrMagnitude > 1e-8f) deletedMask[v] = true;
                 }
                 var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
-                int checkedHidden = 0, coveredNear = 0, coveredRay = 0;
+                int checkedHidden = 0, coveredNear = 0, coveredRay = 0, seenBeforeShrink = 0;
                 // 縮めた頂点が何方向から見えたかの内訳（0〜14）。判定の閾値を確かめるため
                 var clearHist = new int[ViewDirections.Length + 1];
                 string occluderNames = "";
@@ -333,6 +333,28 @@ public static partial class UnibridgeTools
                             .Select(r => ProxyOf(r) ?? r).ToList();
                         if (!occluders.Contains(body)) occluders.Add(body);
                         occluderNames = string.Join(",", occluders.Select(r => "\"" + EscapeJson(AnimationUtility.CalculateTransformPath(r.transform, avatar.transform)) + "\""));
+                        // ★縮める前の形も焼く（縮めのシェイプキーだけ 0 にして）。縮めた後の位置で見ると、肩出しの服の開いた所で
+                        //   縮めた肌が服の内側（黒く見える所）に隠れ「覆われている」と数えていた（2026-11-20、パーカーの UpperArm_OFF が
+                        //   肩の上を平たく潰していたのを 8040 頂点中 0 と出した。絵では首の左右が黒く抜けていた）。
+                        //   縮める前の肌が外から見えていた所を縮めたら、見た目が変わる＝見えている
+                        BakedWorld before = null;
+                        {
+                            var undo = new List<(int idx, float was)>();
+                            foreach (var h in hidingShapes)
+                            {
+                                if (h.delete || h.applied <= 0f || h.index >= body.sharedMesh.blendShapeCount) continue;
+                                float was = body.GetBlendShapeWeight(h.index);
+                                if (was <= 0f) continue;
+                                undo.Add((h.index, was));
+                                body.SetBlendShapeWeight(h.index, 0f);
+                            }
+                            if (undo.Count > 0)
+                            {
+                                try { before = BakedWorld.Of(body); }
+                                finally { foreach (var (idx, was) in undo) body.SetBlendShapeWeight(idx, was); }
+                            }
+                        }
+                        using (before)
                         using (var bodyOcc = ClothColliders.Of(occluders))
                         {
                             foreach (int v in check)
@@ -349,7 +371,8 @@ public static partial class UnibridgeTools
                                 clearHist[clear]++;
                                 if (probeShoulder) probeCandidates.Add((v, p));
                                 // 服の口（靴の履き口・襟ぐり）の隙間から1〜2方向だけ抜けるのは、覗き込んだときだけ見える所なので数えない
-                                if (clear < SeenFromDirections) { coveredRay++; continue; }
+                                if (clear < SeenFromDirections && !SeenBeforeShrink(before, v, p, index, colliders)) { coveredRay++; continue; }
+                                if (clear < SeenFromDirections) seenBeforeShrink++;
                                 string region = RegionOf(body, now.mesh, v, boneToHuman);
                                 exposed.TryGetValue(region, out var cur);
                                 var bb = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
@@ -427,7 +450,7 @@ public static partial class UnibridgeTools
                 sb.Append("],\"exposedHidden\":[");
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
-                sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
+                sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"seenBeforeShrink\":{seenBeforeShrink},\"colliders\":{colliders.Count}");
                 sb.Append($",\"seenFrom\":[{string.Join(",", clearHist)}],\"occluders\":[{occluderNames}],\"probe\":[{probeJson}]");
                 sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
@@ -714,6 +737,26 @@ public static partial class UnibridgeTools
     // -------------------------------------------------------------------------
     // 形を世界の位置に焼く・近い衣装の頂点を探す
     // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// 縮めた頂点の、縮める前の肌が外から見えていたか（縮めると見た目が変わる）。
+    /// 服の面から 1cm 以内の頂点は数えない（服からはみ出す肌を引っ込めるための縮めで、縮める前は服の外に出ているのが当たり前）。
+    /// 縮めて動いた量が 2mm 未満も数えない。外向きの側の方向だけを見る（体の中へ向かう線は自分の体に当たるだけ）
+    /// </summary>
+    private static bool SeenBeforeShrink(BakedWorld before, int v, Vector3 now, ClothIndex index, ClothColliders colliders)
+    {
+        if (before == null || v >= before.verts.Length || v >= before.normals.Length) return false;
+        Vector3 p0 = before.verts[v], n0 = before.normals[v];
+        if ((p0 - now).sqrMagnitude < 0.002f * 0.002f) return false;
+        if (index.Nearest(p0, 0.01f, out _, out _)) return false;
+        int clear = 0;
+        foreach (Vector3 d in ViewDirections)
+        {
+            if (Vector3.Dot(d, n0) < 0.2f) continue;
+            if (!colliders.Hit(p0 + n0 * 0.003f + d * 0.002f, d, 2f, true)) clear++;
+        }
+        return clear >= SeenFromDirections;
+    }
 
     private sealed class BakedWorld : IDisposable
     {
