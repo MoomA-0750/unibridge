@@ -195,7 +195,6 @@ public static partial class UnibridgeTools
                         for (int v = 0; v < h.deltas.Length; v++)
                             if (h.deltas[v].sqrMagnitude > 1e-8f) deletedMask[v] = true;
                 }
-                var dbgBones = new List<string>();
                 var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
                 int checkedHidden = 0, coveredNear = 0, coveredRay = 0;
                 var exposed = new Dictionary<string, (int count, Bounds bounds)>();
@@ -269,26 +268,6 @@ public static partial class UnibridgeTools
                         if (!occluders.Contains(body)) occluders.Add(body);
                         using (var bodyOcc = ClothColliders.Of(occluders))
                         {
-                            // 一時: 骨の位置から何方向抜けるか
-                            foreach (var hb in new[] { HumanBodyBones.Chest, HumanBodyBones.LeftToes, HumanBodyBones.LeftFoot })
-                            {
-                                Transform bt = anim.GetBoneTransform(hb);
-                                if (bt == null) continue;
-                                int c = ViewDirections.Count(d => !colliders.Hit(bt.position + d * 0.003f, d, 2f, true));
-                                int nearV = -1; float best = 1e9f;
-                                foreach (int v in check) { float dd = (now.verts[v] - bt.position).sqrMagnitude; if (dd < best) { best = dd; nearV = v; } }
-                                int cv = nearV < 0 ? -1 : ViewDirections.Count(d => !colliders.Hit(now.verts[nearV] + d * 0.003f, d, 2f, true));
-                                var hitsInfo = new List<string>();
-                                foreach (Vector3 d in ViewDirections)
-                                {
-                                    bool wb = Physics.queriesHitBackfaces; Physics.queriesHitBackfaces = true;
-                                    var hs = Physics.RaycastAll(bt.position, d, 2f, 1 << 31, QueryTriggerInteraction.Ignore);
-                                    Physics.queriesHitBackfaces = wb;
-                                    hitsInfo.Add($"{d.ToString("F1")}=>{hs.Length}:{string.Join("/", hs.OrderBy(h => h.distance).Take(2).Select(h => h.distance.ToString("0.000", ci) + (h.collider is MeshCollider mc ? "#" + mc.sharedMesh.vertexCount : "")))}");
-                                }
-                                dbgBones.Add($"\"{hb} rays {string.Join(" ", hitsInfo)}\"");
-                                dbgBones.Add($"\"{hb}:{bt.position.ToString("F3")} clear={c} nearestHidden={(nearV < 0 ? "" : now.verts[nearV].ToString("F3"))} clear={cv}\"");
-                            }
                             foreach (int v in check)
                             {
                                 if (v >= now.verts.Length) continue;
@@ -371,7 +350,6 @@ public static partial class UnibridgeTools
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
                 sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
-                sb.Append($",\"dbg\":[{string.Join(",", dbgBones)}]");
                 sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
                 // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
@@ -760,7 +738,10 @@ public static partial class UnibridgeTools
             if (dir.sqrMagnitude < 1e-10f) return false;
             bool was = Physics.queriesHitBackfaces;
             Physics.queriesHitBackfaces = bothSides;
-            try { return Physics.Raycast(from, dir.normalized, distance, 1 << Layer, QueryTriggerInteraction.Ignore); }
+            // ★当たりの情報を受け取らない形（bool だけ返す Raycast）は、裏の面に当たる設定を見ず、服の内側から撃つと
+            //   素通りした（2026-11-20、靴の中のつま先から 14 方向中 10 方向が「抜ける」と出た。RaycastAll では全方向で靴に
+            //   当たっていた）。当たりを受け取る形で撃つ
+            try { return Physics.Raycast(from, dir.normalized, out RaycastHit _, distance, 1 << Layer, QueryTriggerInteraction.Ignore); }
             finally { Physics.queriesHitBackfaces = was; }
         }
 
