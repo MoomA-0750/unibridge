@@ -353,6 +353,13 @@ public static partial class UnibridgeTools
                     Vector3 fwd = avatar.transform.forward;
                     bool hitFront = Physics.Raycast(chestPos + fwd * 0.5f, -fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
                     bool hitAny = Physics.Raycast(chestPos + fwd * 0.5f, -fwd, 1f, ~0, QueryTriggerInteraction.Ignore);
+                    bool inNo = Physics.Raycast(chestPos, fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
+                    bool wasB = Physics.queriesHitBackfaces; Physics.queriesHitBackfaces = true;
+                    bool inYes = Physics.Raycast(chestPos, fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
+                    bool inYesHit = Physics.Raycast(chestPos, fwd, out RaycastHit rh, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
+                    var all = Physics.RaycastAll(chestPos + fwd * 0.5f, -fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
+                    Physics.queriesHitBackfaces = wasB;
+                    dbg.Add($"{{\"inNo\":{(inNo ? "true" : "false")},\"inYes\":{(inYes ? "true" : "false")},\"d\":{(inYesHit ? rh.distance : -1f).ToString("0.000", ci)},\"allFromFront\":\"{string.Join(";", all.Select(a => a.distance.ToString("0.000", ci) + ":" + (a.collider is MeshCollider mc ? mc.sharedMesh.vertexCount.ToString() : "")))}\"}}");
                     var cols = UnityEngine.Object.FindObjectsOfType<MeshCollider>(true).Where(m => m.gameObject.name == "_UnibridgeClothCollider")
                         .Select(m => $"{m.sharedMesh?.vertexCount}@{m.transform.position.ToString("F2")}:{m.bounds.size.ToString("F2")}:{m.enabled}:{m.gameObject.activeInHierarchy}:{m.gameObject.scene.name}");
                     dbg.Add($"{{\"chest\":\"{chestPos.ToString("F3")}\",\"fwd\":\"{fwd.ToString("F2")}\",\"hitFront\":{(hitFront ? "true" : "false")},\"hitAny\":{(hitAny ? "true" : "false")},\"cols\":\"{EscapeJson(string.Join(" | ", cols))}\",\"sim\":\"{Physics.simulationMode}\",\"scenes\":{UnityEngine.SceneManagement.SceneManager.sceneCount}}}");
