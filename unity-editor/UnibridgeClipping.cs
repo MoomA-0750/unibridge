@@ -195,6 +195,7 @@ public static partial class UnibridgeTools
                         for (int v = 0; v < h.deltas.Length; v++)
                             if (h.deltas[v].sqrMagnitude > 1e-8f) deletedMask[v] = true;
                 }
+                var dbgBones = new List<string>();
                 var poking = new Dictionary<string, (int count, float max, Bounds bounds)>();
                 int checkedHidden = 0, coveredNear = 0, coveredRay = 0;
                 var exposed = new Dictionary<string, (int count, Bounds bounds)>();
@@ -263,6 +264,17 @@ public static partial class UnibridgeTools
                         //   体の他の肌に隠れる）
                         using (var bodyOcc = ClothColliders.Of(new List<SkinnedMeshRenderer> { body }))
                         {
+                            // 一時: 骨の位置から何方向抜けるか
+                            foreach (var hb in new[] { HumanBodyBones.Chest, HumanBodyBones.LeftToes, HumanBodyBones.LeftFoot })
+                            {
+                                Transform bt = anim.GetBoneTransform(hb);
+                                if (bt == null) continue;
+                                int c = ViewDirections.Count(d => !colliders.Hit(bt.position + d * 0.003f, d, 2f, true));
+                                int nearV = -1; float best = 1e9f;
+                                foreach (int v in check) { float dd = (now.verts[v] - bt.position).sqrMagnitude; if (dd < best) { best = dd; nearV = v; } }
+                                int cv = nearV < 0 ? -1 : ViewDirections.Count(d => !colliders.Hit(now.verts[nearV] + d * 0.003f, d, 2f, true));
+                                dbgBones.Add($"\"{hb}:{bt.position.ToString("F3")} clear={c} nearestHidden={(nearV < 0 ? "" : now.verts[nearV].ToString("F3"))} clear={cv}\"");
+                            }
                             foreach (int v in check)
                             {
                                 if (v >= now.verts.Length) continue;
@@ -345,6 +357,7 @@ public static partial class UnibridgeTools
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
                 sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
+                sb.Append($",\"dbg\":[{string.Join(",", dbgBones)}]");
                 sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
                 // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
