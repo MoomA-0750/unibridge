@@ -163,6 +163,8 @@ public static partial class UnibridgeTools
                 Transform t = anim.GetBoneTransform(hb);
                 if (t != null && !boneToHuman.ContainsKey(t)) boneToHuman[t] = hb;
             }
+            Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+            Transform neckBone = anim.GetBoneTransform(HumanBodyBones.Neck);
             var hidingShapes = HidingShapes(avatar, body, Removed);
             // ★Modular Avatar のプレビュー（NDMF の仮の Renderer）が無いとき（裏で動く Unity ではよく無い）、Shape Changer の
             //   縮めは素体の形に入らず、縮めたはずの胸が元の大きさのまま測られて「服から見えている」と出た（2026-11-20、
@@ -319,6 +321,9 @@ public static partial class UnibridgeTools
                         // 遮る物は、測る服のほかにアバターの見えている物すべて（素体・髪・頭・付属。髪や頭が上からの視線を遮る）
                         var occluders = avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false)
                             .Where(r => r.enabled && r.sharedMesh != null && !cloth.Contains(r) && !Removed(r.transform))
+                            // ★髪（頭に付いた物）は房の間から肌が見えるので遮る物にしない。肩に掛かった髪が、平たく潰れた
+                            //   肩を「見えていない」にしていた（2026-11-20 の試験。絵では潰れが見えた）
+                            .Where(r => r == body || !MostlyOnHead(r, headBone, neckBone, mergedTo))
                             .Select(r => ProxyOf(r) ?? r).ToList();
                         if (!occluders.Contains(body)) occluders.Add(body);
                         using (var bodyOcc = ClothColliders.Of(occluders))
