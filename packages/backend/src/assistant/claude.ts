@@ -86,6 +86,11 @@ const MCP_SCRIPT = path.resolve(
  * 指示が増え続けたので、いつも要るものだけを SYSTEM_PROMPT に残し、作業ごとの手順は skill に、
  * 守らせたい順序（点検してから上げる・着脱を作ったら両方を測る）はフックに移した。利用者の Unity プロジェクトには置かない
  */
+/** 組み込みの道具（--tools）。PowerShell は Windows だけにある */
+const PANEL_BUILTIN_TOOLS = ["Bash", "Read", "Glob", "Grep", "Edit", "Write", "Skill", "WebFetch", "WebSearch", "TaskOutput", "TaskStop"]
+  .concat(process.platform === "win32" ? ["PowerShell"] : [])
+  .join(",");
+
 const PLUGIN_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../assistant/plugin",
@@ -649,9 +654,11 @@ function childEnv(): NodeJS.ProcessEnv {
     if ((k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_") || k === "CLAUDE_PID" || k === "CLAUDE_EFFORT")) continue;
     env[k] = v;
   }
-  // ★unibridge の道具は 50 ほどで、毎回 ToolSearch で説明を取り寄せてから呼んでいた（1つの会話で3〜6回の
-  //   往復）。最初から全部渡す
-  env.ENABLE_TOOL_SEARCH = "false";
+  // ★unibridge の道具は 60 あり、毎回 ToolSearch で説明を取り寄せてから呼んでいた（1つの会話で3〜6回の
+  //   往復）ので全部を最初から渡していた（ENABLE_TOOL_SEARCH=false）。それで組み込みの道具まで全部が最初から入り、
+  //   会話の始めが約 69k トークンになっていた（2026-11-20）。よく使う道具だけ unibridge-mcp.mjs の ALWAYS_LOAD で
+  //   最初から渡し、ほかは ToolSearch で読む
+  env.ENABLE_TOOL_SEARCH = "true";
   // Windows の Python は既定の文字コードが cp932 で、Claude が書いた UTF-8 のファイルを読めずに落ちていた
   env.PYTHONUTF8 = "1";
   // ★返答の途中でも、会話がこの大きさに近づいたら Claude Code が自分で整理する（既定は 1M 近くまで溜めた。
@@ -905,6 +912,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     "--permission-prompt-tool", "mcp__unibridge__approve",
     // 読むだけの道具は、Claude Code でファイルを読むのと同じく聞かない
     "--plugin-dir", PLUGIN_DIR,
+    // 組み込みの道具は、パネルの会話が使っている物だけ（tofu の記録 67 本、2026-11-20）。ほかは説明だけで文脈を食う
+    "--tools", PANEL_BUILTIN_TOOLS,
     "--allowedTools",
     "Read", "Glob", "Grep",
     // 作業ごとの手順（プラグインの skill）を読むのは聞かない

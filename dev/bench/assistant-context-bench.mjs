@@ -28,6 +28,10 @@ const systemPrompt = m[1].replace(/\\`/g, "`").replace(/\\\$/g, "$");
 // パネルの起動の引数から --tools を読む（無ければ既定の組み込みの道具）
 const toolsMatch = /"--tools",\s*"([^"]*)"/.exec(src);
 const panelTools = toolsMatch ? toolsMatch[1] : null;
+// パネルの組み込みの道具（claude.ts の PANEL_BUILTIN_TOOLS）
+const builtinMatch = /PANEL_BUILTIN_TOOLS = \[([^\]]*)\]/.exec(src);
+const panelBuiltin = (builtinMatch ? [...builtinMatch[1].matchAll(/"(\w+)"/g)].map((x) => x[1]) : [])
+  .concat(process.platform === "win32" ? ["PowerShell"] : []).join(",");
 
 const mcpConfig = {
   mcpServers: {
@@ -40,7 +44,7 @@ const mcpConfig = {
 };
 const pluginDir = path.join(root, "packages/backend/assistant/plugin");
 
-function run(name, { builtin = true, mcp = true, plugin = true, prompt = true, tools } = {}) {
+function run(name, { builtin = true, mcp = true, plugin = true, prompt = true, tools, env = {} } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "ub-ctx-"));
   const args = ["-p", "「OK」とだけ返してください。道具は使わないでください。", "--output-format", "json", "--model", model,
     "--setting-sources", "project", "--strict-mcp-config", "--permission-mode", "default"];
@@ -49,7 +53,7 @@ function run(name, { builtin = true, mcp = true, plugin = true, prompt = true, t
   if (!builtin) args.push("--tools", "");
   else if (tools !== undefined) args.push("--tools", tools);
   if (prompt) args.push("--append-system-prompt", `${systemPrompt}\nいま unibridge で開いているプロジェクト: bench。`);
-  const r = spawnSync(process.env.CLAUDE_BIN || "claude", args, { cwd, encoding: "utf8", timeout: 300_000 });
+  const r = spawnSync(process.env.CLAUDE_BIN || "claude", args, { cwd, encoding: "utf8", timeout: 300_000, env: { ...process.env, ...env } });
   fs.rmSync(cwd, { recursive: true, force: true });
   let total = null;
   try {
@@ -70,7 +74,25 @@ const variants = {
   noPlugin: { plugin: false },
   noPrompt: { prompt: false },
   bare: { builtin: false, mcp: false, plugin: false, prompt: false },
+  // パネルと同じく ToolSearch を切る（道具の説明を最初から全部読む）
+  noSearch: { env: { ENABLE_TOOL_SEARCH: "false" } },
+  noSearchNoMcp: { mcp: false, env: { ENABLE_TOOL_SEARCH: "false" } },
+  noSearchPanelTools: { tools: "Read,Glob,Grep,Skill,Bash,Edit,Write", env: { ENABLE_TOOL_SEARCH: "false" } },
+  // 今のパネルの形（よく使う道具だけ最初から・組み込みはパネルが使う物だけ）
+  proposed: { tools: panelBuiltin, env: { ENABLE_TOOL_SEARCH: "true" } },
 };
+// --probe-deferred: 後から読む道具（upload_status）を ToolSearch で見つけられるか
+if (process.argv.includes("--probe-deferred")) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "ub-ctx-"));
+  const r = spawnSync(process.env.CLAUDE_BIN || "claude", ["-p", "unibridge の upload_status という道具の入力の形（引数の名前）を調べて、名前だけ答えてください。道具そのものは呼ばないでください。",
+    "--output-format", "stream-json", "--verbose", "--model", model, "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcpConfig),
+    "--tools", panelBuiltin], { cwd, encoding: "utf8", timeout: 300_000, env: { ...process.env, ENABLE_TOOL_SEARCH: "true" } });
+  fs.rmSync(cwd, { recursive: true, force: true });
+  const used = [...r.stdout.matchAll(/"type":"tool_use","id":"[^"]+","name":"([^"]+)"/g)].map((x) => x[1]);
+  const last = r.stdout.trim().split("\n").pop();
+  console.log("使った道具:", used.join(", ") || "なし", "／答え:", (() => { try { return JSON.parse(last).result; } catch { return last.slice(0, 200); } })());
+  process.exit(0);
+}
 const results = {};
 for (const [k, v] of Object.entries(variants)) {
   if (only?.length && !only.includes(k)) continue;

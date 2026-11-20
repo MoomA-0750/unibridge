@@ -490,6 +490,15 @@ async function loadInspector(node, scenePath) {
 // 道具
 // -----------------------------------------------------------------------------
 
+// ★最初から説明を読ませる道具（ほかは Claude Code の ToolSearch で要るときに読む）。全部を最初から読ませていた
+//   （ENABLE_TOOL_SEARCH=false）ので、会話の始めの文脈が約 69k トークンあり、呼び出しのたびに読み直していた。
+//   tofu の会話の記録（2026-11-20、67 本）で多くの会話が使った物を選んだ
+const ALWAYS_LOAD = new Set([
+  "get_status", "list_scenes", "get_hierarchy", "get_inspector", "read_values", "scene_screenshot",
+  "set_property", "set_values", "edit_gameobjects", "add_component", "delete_gameobject", "save_scene",
+  "preview_clips", "get_clip_values", "check_clipping", "audit_avatar",
+]);
+
 const scenePathProp = {
   scenePath: {
     type: "string",
@@ -598,23 +607,53 @@ const tools = [
     description:
       "Read a GameObject's components and serialized properties from Unity. Each property shows its propertyPath, " +
       "type, current value and, when editable, the value format to pass to set_property.",
-    inputSchema: { type: "object", properties: { ...goPathProp, ...scenePathProp }, required: ["path"] },
-    run: async ({ path, scenePath }) => {
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...goPathProp,
+        ...scenePathProp,
+        component: { type: "string", description: "Only this component: its index ([n] in the output) or type name (e.g. ModularAvatarShapeChanger). Shows up to 30 nested rows per property." },
+        full: { type: "boolean", description: "Show every row with no limits (large). Prefer component." },
+      },
+      required: ["path"],
+    },
+    run: async ({ path, scenePath, component, full = false }) => {
       const { node, scenePath: sp, ambiguous } = await resolve(path, scenePath);
       const insp = await loadInspector(node, sp);
       const out = [];
       if (ambiguous) out.push(`note: several GameObjects share the path "${path}"; showing the first`);
       out.push(`GameObject: ${insp.name}`);
-      (insp.components ?? []).forEach((c, i) => {
+      const comps = insp.components ?? [];
+      const pick = component === undefined || component === "" ? null
+        : /^\d+$/.test(String(component)) ? (i) => i === Number(component)
+        : (i, c) => String(c.type).toLowerCase().includes(String(component).toLowerCase());
+      if (pick && !comps.some((c, i) => pick(i, c))) {
+        out.push(`no component matches "${component}". Components: ${comps.map((c, i) => `[${i}] ${c.type}`).join(", ")}`);
+        return out.join("\n");
+      }
+      // ★既定は要点だけ（入れ子の行は 1 つの上の段につき 8 まで、全体 12000 字まで）。Modular Avatar の部品が
+      //   多い物では 1 回 30k 字になり、会話の文脈に積もっていた（2026-11-20）。部品を選ぶと 30 行まで、full で全部
+      const MAX_NESTED = full ? Infinity : pick ? 30 : 8;
+      const MAX_CHARS = full || pick ? Infinity : 12000;
+      let chars = 0;
+      let cut = false;
+      comps.forEach((c, i) => {
+        if (pick && !pick(i, c)) return;
+        if (cut) return;
+        if (chars > MAX_CHARS) {
+          cut = true;
+          out.push(`\n… output cut at ${MAX_CHARS} characters. Remaining components: ${comps.slice(i).map((x, j) => `[${i + j}] ${x.type}`).join(", ")}. Pass component to read one.`);
+          return;
+        }
+        const before = out.length;
         out.push(`\n[${i}] ${c.type}${c.removable ? "" : " (cannot be removed)"}`);
-        // 1つの上の段のプロパティの下に出す行は 30 まで。★超えた分を黙って落としていたので、
+        // 1つの上の段のプロパティの下に出す行は MAX_NESTED まで。★超えた分を黙って落としていたので、
         //   Claude は行が無いと思い込んだ（2026-11-15）。落とした数を書く
-        const MAX_NESTED = 30;
         let nested = 0;
         let hidden = 0;
         let hiddenIndent = "    ";
         const flushHidden = () => {
-          if (hidden) out.push(`${hiddenIndent}… ${hidden} more rows not shown under this property (set_property still takes their propertyPath)`);
+          if (hidden) out.push(`${hiddenIndent}… ${hidden} more rows not shown under this property (pass component${pick ? "" : ` = ${i}`}${pick ? " with full: true" : ""} to see them; set_property still takes their propertyPath)`);
           hidden = 0;
         };
         for (const p of c.properties ?? []) {
@@ -634,6 +673,7 @@ const tools = [
           out.push(`${indent}${p.name} = ${p.value}  {path: ${p.path}, type: ${p.type}}${arr}${edit}`);
         }
         flushHidden();
+        for (let k = before; k < out.length; k++) chars += out[k].length + 1;
       });
       return out.join("\n");
     },
@@ -1409,10 +1449,30 @@ const tools = [
   {
     name: "list_history",
     description: "Recent operations recorded by unibridge (newest first). Each can be undone by the user from the History panel.",
-    inputSchema: { type: "object", properties: { limit: { type: "number" } } },
-    run: async ({ limit = 10 }) => {
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "How many entries (default 10)." },
+        details: { type: "boolean", description: "Include the recorded edits of each entry (large)." },
+      },
+    },
+    // ★1 件ごとに控えのファイル・hash・戻せるかの情報まで返していて、10 件で 23k 字あった（2026-11-20）。
+    //   既定は何をしたかの要点だけ
+    run: async ({ limit = 10, details = false }) => {
       const h = await api("GET", `/api/history?limit=${limit}`);
-      return (h.entries ?? h.items ?? h).slice?.(0, limit) ?? h;
+      const entries = (h.entries ?? h.items ?? h).slice?.(0, limit);
+      if (!entries) return h;
+      return entries.map((e) => ({
+        id: e.id,
+        at: e.at,
+        what: e.label ?? e.job,
+        asset: e.assetPath,
+        ...(e.state && e.state !== "completed" ? { state: e.state } : {}),
+        ...(e.error ? { error: e.error } : {}),
+        ...(e.detail?.editCount ? { edits: e.detail.editCount } : {}),
+        ...(details && e.detail ? { detail: e.detail } : {}),
+        ...(h.revert?.[e.id] && !h.revert[e.id].canRevert ? { canRevert: false } : {}),
+      }));
     },
   },
   {
@@ -1442,11 +1502,13 @@ const tools = [
           type: "object",
           description: "Exact camera pose returned by a previous call (targetX, targetY, targetZ, yaw, pitch, distance). Overrides focus/yaw/pitch/zoom.",
         },
-        width: { type: "number", description: "Image width in pixels (default 960, max 1920)." },
-        height: { type: "number", description: "Image height in pixels (default 540, max 1080)." },
+        width: { type: "number", description: "Image width in pixels (default 768, max 1920). Raise it only when you need fine detail; framing/zoom usually shows more for fewer tokens." },
+        height: { type: "number", description: "Image height in pixels (default 432, max 1080)." },
       },
     },
-    run: async ({ scenePath, focus, framing, yaw, pitch, zoom, pose, width = 960, height = 540 }) => {
+    // ★既定は 768×432（約 440 トークン）。960×540（約 690 トークン）で、1 日続けた会話は絵 245 枚が文脈に積もっていた
+    //   （2026-11-20、tofu の salt-avatar）。細かく見たいときは寄せる（framing・zoom）か大きさを上げる
+    run: async ({ scenePath, focus, framing, yaw, pitch, zoom, pose, width = 768, height = 432 }) => {
       const sp = await currentScenePath(scenePath);
       const size = {
         width: String(Math.round(Math.min(1920, Math.max(64, width)))),
@@ -2529,7 +2591,12 @@ async function handle(msg) {
     return send({
       jsonrpc: "2.0",
       id,
-      result: { tools: listed.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
+      result: {
+        tools: listed.map(({ name, description, inputSchema }) => ({
+          name, description, inputSchema,
+          ...(ALWAYS_LOAD.has(name) ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
+        })),
+      },
     });
   }
   if (method === "tools/call") {
