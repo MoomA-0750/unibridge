@@ -11,7 +11,7 @@ export const checks = [
 
 export async function evaluate({ u, scenePath }) {
   const { toggles } = await objectToggles(u, scenePath);
-  const tops = toggles.filter((t) => /Tops/.test(t.text));
+  const tops = toggles.filter((t) => t.refs.some((r) => /(^|\/)Tops$/.test(r.ref)));
   const direct = await directShrinks(u, scenePath);
   const left = Object.keys(direct).filter((k) => /Chest|Spine/.test(k));
   const off = await u.clipping({ scenePath, poses: ["rest", "arms_down"], without: ["Klorfi_Lime/Tops", "Klorfi_Lime/Tie"] });

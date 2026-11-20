@@ -4,14 +4,28 @@ import { flatten } from "../unity.mjs";
 export const AVATAR = "Chibi_SaltN_Kisekae";
 export const BODY = "Body_base";
 
-/** Object Toggle（Modular Avatar）の付いた物と、その Inspector の中身（文字列） */
+/**
+ * Object Toggle（Modular Avatar）の付いた物と、切り替える物（referencePath）とその向き（Active）。
+ * ★Inspector の答えにはアセットの候補（assetCandidates）が入るので、文字列で探すと関係の無い名前に当たった
+ */
 export async function objectToggles(u, scenePath) {
   const tree = await u.hierarchy(scenePath);
   const nodes = flatten(tree.roots).filter((n) => (n.components ?? []).some((c) => /ObjectToggle/i.test(String(c))));
   const out = [];
   for (const n of nodes) {
     const insp = await u.inspector(n.id, scenePath);
-    out.push({ path: n.path, text: JSON.stringify(insp) });
+    for (const comp of insp.components ?? []) {
+      if (!/ObjectToggle/i.test(String(comp.type ?? comp.typeId ?? ""))) continue;
+      const props = comp.properties ?? [];
+      const refs = [];
+      for (const p of props) {
+        const m = /^m_objects\.Array\.data\[(\d+)\]\.Object\.referencePath$/.exec(p.path ?? "");
+        if (!m) continue;
+        const active = props.find((q) => q.path === `m_objects.Array.data[${m[1]}].Active`);
+        refs.push({ ref: String(p.value ?? ""), active: active ? String(active.value) === "True" : null });
+      }
+      out.push({ path: n.path, refs });
+    }
   }
   return { tree, toggles: out };
 }

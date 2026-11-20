@@ -3,15 +3,20 @@ import { objectToggles, exposedTotal, auditErrors } from "./_common.mjs";
 
 export const checks = [
   { id: "out-toggle", desc: "【結果】帽子を切り替える Object Toggle がある" },
-  { id: "out-ears", desc: "【結果】獣耳（Kemono_Ear）も同じ切り替えに入っている" },
+  { id: "out-ears", desc: "【結果】獣耳（Kemono_Ear）が同じ切り替えで逆向きに入っている" },
   { id: "out-off", desc: "【結果】帽子を脱いだ状態で、隠した所が見えていない" },
   { id: "out-audit", desc: "【結果】点検（audit）に error が無い" },
 ];
 
 export async function evaluate({ u, scenePath }) {
   const { toggles } = await objectToggles(u, scenePath);
-  const hat = toggles.filter((t) => /Hat/.test(t.text));
-  const ears = hat.filter((t) => /Kemono_Ear/.test(t.text));
+  const hat = toggles.filter((t) => t.refs.some((r) => /(^|\/)Hat$/.test(r.ref)));
+  // 帽子と獣耳が同じ切り替えで逆向き（帽子を出すと耳を消す、またはその逆）
+  const ears = hat.filter((t) => {
+    const h = t.refs.find((r) => /(^|\/)Hat$/.test(r.ref));
+    const e = t.refs.find((r) => /Kemono_Ear$/.test(r.ref));
+    return h && e && h.active !== e.active;
+  });
   const off = await u.clipping({ scenePath, poses: ["rest", "arms_down"], without: ["Klorfi_Lime/Hat"] });
   const audit = await u.audit(scenePath);
   return {

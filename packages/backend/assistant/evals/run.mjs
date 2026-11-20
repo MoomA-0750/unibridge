@@ -10,6 +10,7 @@
 //     "apply" を持つ場面だけを流す。場面ごとに、写しの Unity を止め、reset-cmd で写しを戻し、決めたシーンを開き直してから流す。
 //     変えた後の結果は scenarios/<apply.outcome>（before・evaluate を持つ .mjs）が backend の口で直接読んで採点する。
 //     アップロード・パッケージなど戻せない道具の許可は、これまでどおり断る
+//   --turns 3: Claude が選択肢（unibridge-choices）で聞いてきたら、勧めの選択肢を押して続ける回数（既定 3）
 //
 // 本物の Claude パネルと同じ backend の口（POST /api/assistant/sessions…）で会話を立てるので、指示・skill・フック・
 // 道具は本番と同じ。モードは「手動」で流し、変える道具の許可はすべて断る（シーンもファイルも変わらない）。
@@ -94,25 +95,47 @@ async function runOnce(scenario) {
   const denied = [];
   const t0 = Date.now();
   try {
-    await api("POST", `/api/assistant/sessions/${id}/messages`, {
-      message: (apply && scenario.apply.prompt) || scenario.prompt,
-      mode: apply ? "acceptEdits" : "manual",
-      ...(args.model ? { model: String(args.model) } : {}),
-    });
-    let sawRunning = false;
-    for (;;) {
-      await sleep(3000);
-      const v = await api("GET", `/api/assistant/sessions/${id}`);
-      for (const p of v.permissions ?? []) {
-        denied.push({ tool: p.toolName, summary: p.summary });
-        await api("POST", `/api/assistant/permission/${p.id}/decide`, { allow: false }).catch(() => {});
+    // 1回頼んで、返答が終わるまで待つ（許可を聞かれたら断る）
+    const ask = async (message) => {
+      await api("POST", `/api/assistant/sessions/${id}/messages`, {
+        message,
+        mode: apply ? "acceptEdits" : "manual",
+        ...(args.model ? { model: String(args.model) } : {}),
+      });
+      const t1 = Date.now();
+      let sawRunning = false;
+      for (;;) {
+        await sleep(3000);
+        const v = await api("GET", `/api/assistant/sessions/${id}`);
+        for (const p of v.permissions ?? []) {
+          denied.push({ tool: p.toolName, summary: p.summary });
+          await api("POST", `/api/assistant/permission/${p.id}/decide`, { allow: false }).catch(() => {});
+        }
+        if (v.running) sawRunning = true;
+        if (!v.running && (sawRunning || Date.now() - t1 > 20_000)) return v;
+        if (Date.now() - t0 > timeoutMs) {
+          await api("POST", "/api/assistant/cancel", { sessionId: id }).catch(() => {});
+          throw new Error("timeout");
+        }
       }
-      if (v.running) sawRunning = true;
-      if (!v.running && (sawRunning || Date.now() - t0 > 20_000)) break;
-      if (Date.now() - t0 > timeoutMs) {
-        await api("POST", "/api/assistant/cancel", { sessionId: id }).catch(() => {});
-        throw new Error("timeout");
+    };
+    let v = await ask((apply && scenario.apply.prompt) || scenario.prompt);
+    // Claude が選択肢で聞いてきたら、本人のつもりで勧めの選択肢（無ければ先頭）を押す（--turns 回まで。既定 3）
+    const answers = [];
+    for (let turn = 0; turn < Number(args.turns ?? 3); turn++) {
+      const last = [...(v.messages ?? [])].reverse().find((m) => m.role === "assistant");
+      const m = /```unibridge-choices\s*([\s\S]*?)```/.exec(last?.text ?? "");
+      if (!m) break;
+      let pick = null;
+      try {
+        const c = JSON.parse(m[1]);
+        pick = (c.options ?? []).find((o) => o.recommended) ?? (c.options ?? [])[0];
+      } catch {
+        break;
       }
+      if (!pick?.label) break;
+      answers.push(pick.label);
+      v = await ask(pick.label);
     }
     const trace = await api("GET", `/api/assistant/sessions/${id}/trace`);
     const grade = gradeScenario(apply && scenario.apply.checks ? { ...scenario, checks: scenario.apply.checks } : scenario, trace);
@@ -132,7 +155,7 @@ async function runOnce(scenario) {
       grade.total = grade.checks.length;
       grade.passed = grade.checks.filter((c) => c.pass).length;
     }
-    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), denied, trace, grade };
+    return { ok: true, seconds: Math.round((Date.now() - t0) / 1000), denied, answers, trace, grade };
   } catch (e) {
     return { ok: false, seconds: Math.round((Date.now() - t0) / 1000), denied, error: String(e.message ?? e) };
   } finally {
