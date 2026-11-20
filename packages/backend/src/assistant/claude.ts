@@ -711,7 +711,7 @@ export function askAssistant(sessionId: string, message: string, mode: Assistant
  * - 返答の途中で膨らんだときは Claude Code が AUTO_COMPACT_WINDOW で自分で整理する
  */
 const COMPACT_AT = 150_000;
-const AUTO_COMPACT_WINDOW = 300_000;
+const AUTO_COMPACT_WINDOW = 200_000;
 const COMPACT_COMMAND =
   "/compact unibridge で Unity のプロジェクト（主に VRChat のアバター）を一緒に作っている会話です。次を落とさずに残してください: " +
   "本人の目的と好み・決めたこと・断ったこと、今のアバターと衣装・マテリアル・シーンの状態（変えた値、作ったファイルのパス、当てたマテリアル、commit）、" +
