@@ -263,7 +263,7 @@ public static partial class UnibridgeTools
                         //   体の他の肌に隠れる）
                         // 遮る物は、測る服のほかにアバターの見えている物すべて（素体・髪・頭・付属。髪や頭が上からの視線を遮る）
                         var occluders = avatar.GetComponentsInChildren<SkinnedMeshRenderer>(false)
-                            .Where(r => r.enabled && r.sharedMesh != null && !cloth.Contains(r))
+                            .Where(r => r.enabled && r.sharedMesh != null && !cloth.Contains(r) && !Removed(r.transform))
                             .Select(r => ProxyOf(r) ?? r).ToList();
                         if (!occluders.Contains(body)) occluders.Add(body);
                         using (var bodyOcc = ClothColliders.Of(occluders))
