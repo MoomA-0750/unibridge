@@ -1902,3 +1902,15 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - with（既定で脱いでいる服を測る間だけ出す）を足した。着脱の両方の状態をシーンを変えずに測れる
 - 確かめ: おちびソルトはふだんの姿で 6 姿勢とも 0。トップスとタイを without にすると胸 1633・背 57 が見えると出る
 - 残り: arms_down で腕が 73 頂点・約 30mm「出ている（poking）」と出るのは、下ろした腕がトップスの脇の近くにあるための誤検出と見ている（3cm 以内に服があれば測る作りのため）。未対応
+
+## 2026-11-20 Claude への指示を整理した（基本の指示・skill・フック・道具の警告）
+
+- 指示（SYSTEM_PROMPT）が 27KB まで増え、手戻りのたびに規則を足していた。調べた指針（Anthropic の context engineering・Agent Skills・hooks の文書、CoplayDev/unity-mcp の SKILL.md の分け方）は「いつも読ませる指示は小さく、作業の手順は必要なときに読む skill に、必ず守らせたい順序はフックに、機械で判定できるものは道具の答えに」で揃っていた
+- 分け方:
+  - 基本の指示（11KB）: 道具で Unity を読む・変える、まとめて頼む、話し方、選択肢と絵とカード、確かめてから答える原則、skill の索引
+  - skill（packages/backend/assistant/plugin/skills）: outfit-fitting・clothing-toggle・expressions・upload・shopping。description に日本語の頼み方を入れて呼ばれやすくした
+  - フック（plugin/hooks/guard.mjs）: 上げる前の点検、着脱を作ったら脱いだ状態を測る。記録（transcript）から道具を呼んだ順を読む。Stop は同じ番で一度だけ止める（stop_hook_active）。前の番の着脱では止めない
+  - 道具の答え: set_values の shrinkWarning
+- 利用者の Unity プロジェクトの .claude に置かず、`--plugin-dir` で渡す（`--setting-sources project` のままでも読まれることを手元で確かめた）
+- 縮めの目的を、本人の言う「服に隠れる所だけ縮め、見える所は縮めない」に合わせて書いた。合格は exposedHidden 0
+- 次の手: 実際の手戻りの会話から評価（20〜50 件）を作り、指示を動かしたときに悪くならないかを測る（まだ無い）

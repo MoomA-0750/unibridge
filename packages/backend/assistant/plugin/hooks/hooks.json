@@ -1,0 +1,16 @@
+{
+  "description": "unibridge: 点検せずに上げない・着脱を作ったら両方の状態を測ってから終える",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__unibridge__upload_avatar",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\" pre-upload" }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\" stop" }]
+      }
+    ]
+  }
+}

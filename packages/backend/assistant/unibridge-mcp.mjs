@@ -1953,10 +1953,24 @@ const tools = [
         return o;
       });
       const controlled = items?.filter((x) => x.controlledBy).length ?? 0;
+      // ★素体の隠し・縮め（*_OFF・shrink）をシーンに直接入れると、服を替える・脱げるようにしたときに残り、細い腕・穴が
+      //   見えた（2026-11-20、おちびソルトのパーカー）。書きはするが、その場で言う（指示より道具の答えの方が効く）
+      const directShrink = target === "scene"
+        ? numeric.filter((v) => !v.remove && v.value > 0 && /^blendShape\..*(_OFF\b|OFF_|shrink|hide)/i.test(v.property) && !/HighHeel/i.test(v.property))
+        : [];
       return {
         ok: true,
         changed: vals.length,
         ...(items ? { values: items } : {}),
+        ...(directShrink.length
+          ? {
+              shrinkWarning:
+                `${directShrink.map((v) => v.property.replace(/^blendShape\./, "")).join(", ")} was set directly on the body in the scene. ` +
+                "Hiding/shrinking keys belong in a Modular Avatar Shape Changer on the clothing part that covers that area, so they switch with the clothing " +
+                "(set directly, they stay when the clothing is changed or toggled off and a thinned/missing part shows). " +
+                "Move them unless the user asked for this; check with check_clipping (hidingSources, and exposedHidden with/without the clothing).",
+            }
+          : {}),
         ...(controlled
           ? { note: "Some values are overridden by Modular Avatar (controlledBy); changing them in the scene does not change how the avatar looks. Change the Modular Avatar component instead, or ask the user." }
           : {}),

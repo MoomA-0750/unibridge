@@ -1,0 +1,5 @@
+{
+  "name": "unibridge",
+  "description": "unibridge の Claude パネルで使う作業ごとの手順（skills）と、手順を守らせるフック",
+  "skills": "./skills/"
+}
