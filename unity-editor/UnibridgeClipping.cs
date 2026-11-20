@@ -164,6 +164,22 @@ public static partial class UnibridgeTools
                 if (t != null && !boneToHuman.ContainsKey(t)) boneToHuman[t] = hb;
             }
             var hidingShapes = HidingShapes(avatar, body, Removed);
+            // ★Modular Avatar のプレビュー（NDMF の仮の Renderer）が無いとき（裏で動く Unity ではよく無い）、Shape Changer の
+            //   縮めは素体の形に入らず、縮めたはずの胸が元の大きさのまま測られて「服から見えている」と出た（2026-11-20、
+            //   トップスの縮めを Shape Changer に移した後に 21 頂点）。プレビューが無ければ、測る間だけ素体に同じ値を入れる
+            if (ProxyOf(body) == null)
+            {
+                foreach (var h in hidingShapes)
+                {
+                    if (h.owner == null || h.delete || h.index >= body.sharedMesh.blendShapeCount) continue;
+                    float was = body.GetBlendShapeWeight(h.index);
+                    float want = Mathf.Max(was, h.applied * 100f);
+                    if (Mathf.Approximately(was, want)) continue;
+                    body.SetBlendShapeWeight(h.index, want);
+                    int idx = h.index;
+                    restore.Add(() => { if (body != null) body.SetBlendShapeWeight(idx, was); });
+                }
+            }
 
             var handler = new HumanPoseHandler(anim.avatar, avatar.transform);
             var rest = new HumanPose();

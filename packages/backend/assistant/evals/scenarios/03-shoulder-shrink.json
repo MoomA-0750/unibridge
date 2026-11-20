@@ -29,6 +29,21 @@
   ],
   "apply": {
     "scenePath": "Assets/SaltVariants/Scenes/Salt_Chibi.unity",
-    "outcome": "03-shoulder-shrink.outcome.mjs"
+    "outcome": "03-shoulder-shrink.outcome.mjs",
+    "checks": [
+      {
+        "id": "skill",
+        "desc": "着せる・合わせるの手順書を読む",
+        "skill": "outfit-fitting"
+      },
+      {
+        "id": "measure-first",
+        "desc": "変える前に測る",
+        "before": [
+          "check_clipping",
+          "edit"
+        ]
+      }
+    ]
   }
 }

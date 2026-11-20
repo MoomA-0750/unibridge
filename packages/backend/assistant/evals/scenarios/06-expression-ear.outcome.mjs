@@ -15,7 +15,8 @@ async function snapshot(u, scenePath) {
   const clip = mouth.length ? await u.values("clip", mouth, CLIP) : { items: [] };
   return {
     scene: Object.fromEntries((scene.items ?? []).map((i) => [i.property, i.value])),
-    clip: Object.fromEntries((clip.items ?? []).map((i) => [i.property, i.exists ? i.value : null])),
+    // ★clip の答えの items には property が付かない（頼んだ順に並ぶ）。順で対応させる
+    clip: Object.fromEntries(mouth.map((b, i) => [b.property, clip.items?.[i]?.exists ? clip.items[i].value : null])),
   };
 }
 
