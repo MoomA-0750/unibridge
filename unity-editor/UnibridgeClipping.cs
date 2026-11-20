@@ -253,6 +253,9 @@ public static partial class UnibridgeTools
                 // 縮めた頂点が何方向から見えたかの内訳（0〜14）。判定の閾値を確かめるため
                 var clearHist = new int[ViewDirections.Length + 1];
                 string occluderNames = "";
+                bool probeShoulder = GetArg("-probe") == "shoulder";
+                var probeCandidates = new List<(int v, Vector3 p)>();
+                string probeJson = "";
                 var exposed = new Dictionary<string, (int count, Bounds bounds)>();
 
                 using (var bodyBake = BakedWorld.Of(bodyShape))
@@ -344,6 +347,7 @@ public static partial class UnibridgeTools
                                     if (!colliders.Hit(p + d * 0.003f, d, 2f, true)) clear++;
                                 }
                                 clearHist[clear]++;
+                                if (probeShoulder) probeCandidates.Add((v, p));
                                 // 服の口（靴の履き口・襟ぐり）の隙間から1〜2方向だけ抜けるのは、覗き込んだときだけ見える所なので数えない
                                 if (clear < SeenFromDirections) { coveredRay++; continue; }
                                 string region = RegionOf(body, now.mesh, v, boneToHuman);
@@ -351,6 +355,15 @@ public static partial class UnibridgeTools
                                 var bb = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
                                 bb.Encapsulate(p);
                                 exposed[region] = (cur.count + 1, bb);
+                            }
+                            // -probe shoulder: 上腕の縮めた頂点のうち高い所（肩の上）から、各方向に何が当たるか
+                            if (probeShoulder)
+                            {
+                                var top = probeCandidates
+                                    .Where(c => RegionOf(body, now.mesh, c.v, boneToHuman).Contains("UpperArm") || RegionOf(body, now.mesh, c.v, boneToHuman).Contains("Shoulder"))
+                                    .OrderByDescending(c => c.p.y).Take(4).ToList();
+                                probeJson = string.Join(",", top.Select(c => "{\"v\":" + c.v + ",\"region\":\"" + RegionOf(body, now.mesh, c.v, boneToHuman) + "\",\"hits\":[" +
+                                    string.Join(",", ViewDirections.Select(d => "\"" + EscapeJson(colliders.HitWhat(c.p + d * 0.003f, d, 2f) ?? "-") + "\"")) + "]}"));
                             }
                         }
                     }
@@ -415,7 +428,7 @@ public static partial class UnibridgeTools
                 sb.Append(string.Join(",", exposed.OrderByDescending(k => k.Value.count).Select(k =>
                     $"{{\"region\":\"{EscapeJson(k.Key)}\",\"vertices\":{k.Value.count}}}")));
                 sb.Append($"],\"hiddenChecked\":{checkedHidden},\"coveredNear\":{coveredNear},\"coveredRay\":{coveredRay},\"colliders\":{colliders.Count}");
-                sb.Append($",\"seenFrom\":[{string.Join(",", clearHist)}],\"occluders\":[{occluderNames}]");
+                sb.Append($",\"seenFrom\":[{string.Join(",", clearHist)}],\"occluders\":[{occluderNames}],\"probe\":[{probeJson}]");
                 sb.Append($",\"image\":\"{EscapeJson(imagePath)}\"}}");
                 poseJson.Add(sb.ToString());
                 // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
@@ -791,7 +804,7 @@ public static partial class UnibridgeTools
             {
                 var mesh = new Mesh();
                 smr.BakeMesh(mesh, false);
-                var go = new GameObject("_UnibridgeClothCollider") { hideFlags = HideFlags.HideAndDontSave, layer = layer };
+                var go = new GameObject("_UnibridgeClothCollider " + smr.name) { hideFlags = HideFlags.HideAndDontSave, layer = layer };
                 go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
                 go.AddComponent<MeshCollider>().sharedMesh = mesh;
                 c.objects.Add(go);
@@ -811,6 +824,19 @@ public static partial class UnibridgeTools
             //   素通りした（2026-11-20、靴の中のつま先から 14 方向中 10 方向が「抜ける」と出た。RaycastAll では全方向で靴に
             //   当たっていた）。当たりを受け取る形で撃つ
             try { return Physics.Raycast(from, dir.normalized, out RaycastHit _, distance, 1 << Layer, QueryTriggerInteraction.Ignore); }
+            finally { Physics.queriesHitBackfaces = was; }
+        }
+
+        /// <summary>Hit と同じ。当たった物の名前と距離（当たらなければ null）。調べるときに使う</summary>
+        public string HitWhat(Vector3 from, Vector3 dir, float distance)
+        {
+            bool was = Physics.queriesHitBackfaces;
+            Physics.queriesHitBackfaces = true;
+            try
+            {
+                if (!Physics.Raycast(from, dir.normalized, out RaycastHit h, distance, 1 << Layer, QueryTriggerInteraction.Ignore)) return null;
+                return h.collider.gameObject.name.Replace("_UnibridgeClothCollider ", "") + "@" + Mathf.RoundToInt(h.distance * 1000f) + "mm";
+            }
             finally { Physics.queriesHitBackfaces = was; }
         }
 

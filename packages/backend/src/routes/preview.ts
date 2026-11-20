@@ -355,6 +355,7 @@ previewRouter.post("/clipping", async (c) => {
     images?: boolean;
     width?: number;
     height?: number;
+    probe?: string;
   } | null;
   const id = `clipping-${Date.now().toString(36)}-${frameSeq++}`;
   const outPrefix = path.join(config.screenshotDir, id);
@@ -372,6 +373,8 @@ previewRouter.post("/clipping", async (c) => {
   const withPaths = Array.isArray(body?.with) ? body!.with.filter((x): x is string => typeof x === "string" && x !== "" && !x.includes(";")).slice(0, 16) : [];
   if (withPaths.length) args.push("-with", withPaths.join(";"));
   if (body?.images) args.push("-images", "1");
+  // 調べるとき: 肩の上の縮めた頂点から各方向に何が当たるか（probe: "shoulder"）
+  if (body?.probe === "shoulder") args.push("-probe", "shoulder");
   for (const k of ["width", "height"] as const) {
     const v = body?.[k];
     if (typeof v === "number" && Number.isFinite(v)) args.push(`-${k}`, String(Math.round(v)));
