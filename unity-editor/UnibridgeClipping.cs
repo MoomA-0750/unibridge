@@ -216,9 +216,10 @@ public static partial class UnibridgeTools
                 //     覆われているか。★消える物そのもの（靴からはみ出すつま先）は見えないので数えない
                 if (hidingShapes.Count > 0)
                 {
-                    // ★縮めた後の位置で覆われているかを見ていて、胸ごと内へ潰す Chest_OFF では潰れた面の向きがばらばらになり、
+                    // ★縮めた後の位置の面の向きで外を見ていて、胸ごと内へ潰す Chest_OFF では潰れた面の向きがばらばらになり、
                     //   トップスの下に隠れている胸が 1337 頂点「見えている」と出た（2026-11-20、おちびソルト。絵では覆われていた）。
-                    //   縮めなかったときの肌の位置（素体に直接入った縮めを 0 にして焼いた形）で、そこが服に覆われているかを見る
+                    //   縮めなかった位置で見るのも誤り（縮めるのは、そのままだと服から出るから）。縮めた今の位置から、
+                    //   縮めなかったときの肌の向き（外向き）へ服があるかで見る
                     var zeroed = new List<(int index, float weight)>();
                     foreach (var h in hidingShapes)
                     {
@@ -231,7 +232,8 @@ public static partial class UnibridgeTools
                     BakedWorld unshrunk;
                     try { unshrunk = BakedWorld.Of(body); }
                     finally { foreach (var (i, w) in zeroed) body.SetBlendShapeWeight(i, w); }
-                    using (var now = unshrunk)
+                    using (unshrunk)
+                    using (var now = BakedWorld.Of(body))
                     {
                         int n = body.sharedMesh.vertexCount;
                         var deleted = new bool[n];
@@ -262,12 +264,13 @@ public static partial class UnibridgeTools
                         }
                         foreach (int v in check)
                         {
-                            if (v >= now.verts.Length || v >= now.normals.Length) continue;
+                            if (v >= now.verts.Length || v >= unshrunk.normals.Length) continue;
                             Vector3 p = now.verts[v];
+                            Vector3 outward = unshrunk.normals[v];
                             checkedHidden++;
                             if (index.Nearest(p, 0.01f, out _, out _)) { coveredNear++; continue; }
                             // 外へ向けて 15cm 以内に衣装があれば覆われている（ゆったりした服も）
-                            if (colliders.Hit(p + now.normals[v] * 0.001f, now.normals[v], 0.15f, true)) { coveredRay++; continue; }
+                            if (colliders.Hit(p + outward * 0.001f, outward, 0.15f, true)) { coveredRay++; continue; }
                             string region = RegionOf(body, now.mesh, v, boneToHuman);
                             exposed.TryGetValue(region, out var cur);
                             var bb = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
