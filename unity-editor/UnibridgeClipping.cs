@@ -166,8 +166,8 @@ public static partial class UnibridgeTools
             var hidingShapes = HidingShapes(avatar, body, Removed);
             // ★Modular Avatar のプレビュー（NDMF の仮の Renderer）が無いとき（裏で動く Unity ではよく無い）、Shape Changer の
             //   縮めは素体の形に入らず、縮めたはずの胸が元の大きさのまま測られて「服から見えている」と出た（2026-11-20、
-            //   トップスの縮めを Shape Changer に移した後に 21 頂点）。プレビューが無ければ、測る間だけ素体に同じ値を入れる
-            if (ProxyOf(body) == null)
+            //   トップスの縮めを Shape Changer に移した後に 21 頂点）。測る間だけ素体に同じ値を入れる。
+            //   「見えているか」は元の素体の形で測るので、プレビューがあるときも入れる（プレビューの形は別の Renderer）
             {
                 foreach (var h in hidingShapes)
                 {
