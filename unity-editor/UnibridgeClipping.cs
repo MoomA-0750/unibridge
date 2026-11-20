@@ -273,6 +273,8 @@ public static partial class UnibridgeTools
                             // 外へ向けて 15cm 以内に衣装があれば覆われている（ゆったりした服も）
                             if (colliders.Hit(p + outward * 0.001f, outward, 0.15f, true)) { coveredRay++; continue; }
                             string region = RegionOf(body, now.mesh, v, boneToHuman);
+                            if (dbg.Count == 0)
+                                dbg.Add($"{{\"atCheck\":{(colliders.Hit(new Vector3(-0.001f, 0.559f, -0.005f), new Vector3(0.43f, -0.10f, 0.90f), 1f, true) ? "true" : "false")},\"chestFwd\":{(colliders.Hit(anim.GetBoneTransform(HumanBodyBones.Chest).position, avatar.transform.forward, 1f, true) ? "true" : "false")}}}");
                             if (dbg.Count < 6 && region == "Chest" && v % 97 == 0)
                             {
                                 index.Nearest(p, 1f, out Vector3 nc, out _);
@@ -358,6 +360,9 @@ public static partial class UnibridgeTools
                     bool inYes = Physics.Raycast(chestPos, fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
                     bool inYesHit = Physics.Raycast(chestPos, fwd, out RaycastHit rh, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
                     var all = Physics.RaycastAll(chestPos + fwd * 0.5f, -fwd, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
+                    bool same = Physics.Raycast(new Vector3(-0.001f, 0.559f, -0.005f), new Vector3(0.43f, -0.10f, 0.90f).normalized, 1f, 1 << 31, QueryTriggerInteraction.Ignore);
+                    bool sameC = colliders.Hit(new Vector3(-0.001f, 0.559f, -0.005f), new Vector3(0.43f, -0.10f, 0.90f), 1f, true);
+                    dbg.Add($"{{\"same\":{(same ? "true" : "false")},\"sameC\":{(sameC ? "true" : "false")}}}");
                     Physics.queriesHitBackfaces = wasB;
                     dbg.Add($"{{\"inNo\":{(inNo ? "true" : "false")},\"inYes\":{(inYes ? "true" : "false")},\"d\":{(inYesHit ? rh.distance : -1f).ToString("0.000", ci)},\"allFromFront\":\"{string.Join(";", all.Select(a => a.distance.ToString("0.000", ci) + ":" + (a.collider is MeshCollider mc ? mc.sharedMesh.vertexCount.ToString() : "")))}\"}}");
                     var cols = UnityEngine.Object.FindObjectsOfType<MeshCollider>(true).Where(m => m.gameObject.name == "_UnibridgeClothCollider")
