@@ -200,6 +200,9 @@ public static partial class UnibridgeTools
                 // 衣装の面に当たるかを光線で見る（縁の外にある手・足は「面の外」なので貫通ではない）
                 ClothColliders colliders = ClothColliders.Of(clothShapes);
                 restore.Add(colliders.Dispose);
+                // 素体だけの当たり（別の層）。服の外にある別の部位（下ろした腕など）を「出ている」と数えないために使う
+                ClothColliders bodySelf = ClothColliders.Of(new List<SkinnedMeshRenderer> { bodyShape }, 30);
+                restore.Add(bodySelf.Dispose);
                 // プレビューの形が無いときは、Shape Changer が消す頂点を外す（ビルドでは消える）
                 bool[] deletedMask = null;
                 if (bodyProxy == null)
@@ -226,6 +229,9 @@ public static partial class UnibridgeTools
                         if (v < bodyBake.normals.Length && Vector3.Dot(cn, bodyBake.normals[v]) < 0.2f) continue;
                         // 内へ向かって衣装の面を表から通るか（通れば、素体は面の外に出ている）
                         if (!colliders.Hit(p, -cn, d + 0.006f)) continue;
+                        // ★服へ向かう途中に自分の体（腕の反対側の肌など）があれば、服の外にある別の部位で、出ているのではない。
+                        //   下ろした腕がトップスの脇の近くにあるだけで 73 頂点・約 30mm「出ている」と出ていた（2026-11-20）
+                        if (bodySelf.Hit(p - cn * 0.002f, -cn, Mathf.Max(0f, d - 0.002f), true)) continue;
                         string region = RegionOf(bodyShape, bodyBake.mesh, v, boneToHuman);
                         poking.TryGetValue(region, out var cur);
                         var b = cur.count == 0 ? new Bounds(p, Vector3.zero) : cur.bounds;
@@ -368,6 +374,7 @@ public static partial class UnibridgeTools
                 poseJson.Add(sb.ToString());
                 // 次の姿勢では今の当たりを使わない（同じ層に古い形が残ると、光線が古い服に当たる）
                 colliders.Dispose();
+                bodySelf.Dispose();
             }
 
             string sheetPath = "";
@@ -724,19 +731,21 @@ public static partial class UnibridgeTools
     /// <summary>衣装の今の形の当たり（光線を当てる）。シーンには保存しない仮の物</summary>
     private sealed class ClothColliders : IDisposable
     {
-        const int Layer = 31;
+        readonly int Layer = 31;
         readonly List<GameObject> objects = new List<GameObject>();
         readonly List<Mesh> meshes = new List<Mesh>();
         public int Count => objects.Count;
 
-        public static ClothColliders Of(List<SkinnedMeshRenderer> cloth)
+        ClothColliders(int layer) { Layer = layer; }
+
+        public static ClothColliders Of(List<SkinnedMeshRenderer> cloth, int layer = 31)
         {
-            var c = new ClothColliders();
+            var c = new ClothColliders(layer);
             foreach (var smr in cloth)
             {
                 var mesh = new Mesh();
                 smr.BakeMesh(mesh, false);
-                var go = new GameObject("_UnibridgeClothCollider") { hideFlags = HideFlags.HideAndDontSave, layer = Layer };
+                var go = new GameObject("_UnibridgeClothCollider") { hideFlags = HideFlags.HideAndDontSave, layer = layer };
                 go.transform.SetPositionAndRotation(smr.transform.position, smr.transform.rotation);
                 go.AddComponent<MeshCollider>().sharedMesh = mesh;
                 c.objects.Add(go);
