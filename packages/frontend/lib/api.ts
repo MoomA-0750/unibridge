@@ -3159,12 +3159,23 @@ export async function fetchPushInfo(): Promise<PushInfo> {
   return await request<PushInfo>("/api/push", { cache: "no-store" });
 }
 
-export async function lookupPushSubscription(endpoint: string): Promise<{ subscription: { events: PushEventName[]; label?: string } | null }> {
+export async function lookupPushSubscription(endpoint: string): Promise<{ subscription: { events: PushEventName[]; label?: string; skipWhenViewing?: boolean } | null }> {
   return await request("/api/push/lookup", { method: "POST", body: JSON.stringify({ endpoint }) });
 }
 
-export async function savePushSubscription(subscription: PushSubscriptionJSON, events: PushEventName[], label: string, lang: string): Promise<{ ok: boolean; events: PushEventName[] }> {
-  return await request("/api/push/subscribe", { method: "POST", body: JSON.stringify({ subscription, events, label, lang }) });
+export async function savePushSubscription(
+  subscription: PushSubscriptionJSON,
+  events: PushEventName[],
+  label: string,
+  lang: string,
+  skipWhenViewing?: boolean,
+): Promise<{ ok: boolean; events: PushEventName[]; skipWhenViewing?: boolean }> {
+  return await request("/api/push/subscribe", { method: "POST", body: JSON.stringify({ subscription, events, label, lang, skipWhenViewing }) });
+}
+
+/** この画面を見ている（ViewingBeacon が数十秒おきに送る） */
+export async function notePushViewing(): Promise<void> {
+  await request("/api/push/presence", { method: "POST" });
 }
 
 export async function deletePushSubscription(endpoint: string): Promise<{ ok: boolean }> {

@@ -5,6 +5,7 @@ import { ThemeWatcher } from "./components/ThemeWatcher";
 import { SegmentGlide } from "./components/SegmentGlide";
 import { Toaster } from "./components/Toaster";
 import { StaleBuildBanner } from "./components/StaleBuildBanner";
+import { ViewingBeacon } from "./components/ViewingBeacon";
 import { LocaleProvider } from "./context/LocaleContext";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
@@ -108,6 +109,7 @@ export default async function RootLayout({
         <ThemeWatcher />
         <SegmentGlide />
         <Toaster />
+        <ViewingBeacon />
         <LocaleProvider initialLocale={locale} initialChoice={choice}>
           <StaleBuildBanner />
           {children}

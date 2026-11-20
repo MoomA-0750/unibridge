@@ -675,6 +675,7 @@ export const en: Record<keyof typeof ja, string> = {
   "settings.push.event.upload_result": "An upload finished or failed",
   "settings.push.event.assistant_done": "Claude finished replying (only when it asks you to choose, or after 3+ minutes)",
   "settings.push.event.assistant_error": "Claude stopped (error)",
+  "settings.push.skip_when_viewing": "Don't send while unibridge is open and in use on any device (idle for 2 minutes counts as away)",
   "settings.push.note": "Even with the page closed, the chosen events are sent to this device. Tapping one opens that project. Registration is per device (browser).",
   "settings.push.insecure": "Notifications only work over https. Open the https://(machine).(tailnet).ts.net address instead of the Tailscale IP (http).",
   "settings.push.ios_install": "On iPhone and iPad, add the page to the Home Screen from Safari's Share button and open it from the icon to receive notifications (iOS 16.4 or later).",

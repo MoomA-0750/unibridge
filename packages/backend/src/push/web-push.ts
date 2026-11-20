@@ -51,7 +51,25 @@ export type PushSubscriptionRecord = {
   createdAt: number;
   /** 最後に送れた時刻 */
   lastSentAt?: number;
+  /** どこかの端末で画面を見ているあいだは送らない（無ければ送らない＝true） */
+  skipWhenViewing?: boolean;
 };
+
+// ---------------------------------------------------------------------------
+// 見ている端末（画面が前に出ていて、直近に操作があった）。画面が数十秒おきに知らせる（POST /api/push/presence）
+// ---------------------------------------------------------------------------
+
+/** この間に知らせが無ければ、もう見ていない */
+const VIEWING_WINDOW_MS = 45_000;
+let lastViewingAt = 0;
+
+export function noteViewing(): void {
+  lastViewingAt = Date.now();
+}
+
+export function someoneViewing(now = Date.now()): boolean {
+  return now - lastViewingAt < VIEWING_WINDOW_MS;
+}
 
 type Store = {
   vapid: { publicKey: string; privateKeyPem: string };
@@ -126,6 +144,7 @@ export function upsertSubscription(
   events: PushEvent[],
   label?: string,
   lang?: string,
+  skipWhenViewing?: boolean,
 ): PushSubscriptionRecord {
   if (!validEndpoint(sub.endpoint)) throw new Error("endpoint must be an https URL");
   if (fromB64u(sub.keys.p256dh).length !== 65 || fromB64u(sub.keys.auth).length < 16) throw new Error("bad subscription keys");
@@ -138,8 +157,9 @@ export function upsertSubscription(
     rec.events = clean;
     rec.lang = l;
     if (label) rec.label = label.slice(0, 80);
+    if (skipWhenViewing !== undefined) rec.skipWhenViewing = skipWhenViewing;
   } else {
-    rec = { endpoint: sub.endpoint, keys: sub.keys, events: clean, label: label?.slice(0, 80), lang: l, createdAt: Date.now() };
+    rec = { endpoint: sub.endpoint, keys: sub.keys, events: clean, label: label?.slice(0, 80), lang: l, createdAt: Date.now(), ...(skipWhenViewing === false ? { skipWhenViewing: false } : {}) };
     s.subscriptions.push(rec);
   }
   save();
@@ -244,7 +264,10 @@ export async function sendTo(rec: PushSubscriptionRecord, msg: PushMessage): Pro
 export function notify(event: PushEvent, msg: PushMessage | ((lang: "ja" | "en") => PushMessage)): void {
   let subs: PushSubscriptionRecord[];
   try {
-    subs = load().subscriptions.filter((s) => s.events.includes(event));
+    // ★どこかの端末で画面を見ているあいだは、選んだ端末へは送らない（本人の頼み、2026-11-20。PC で見ているのに
+    //   iPhone に届いた）
+    const viewing = someoneViewing();
+    subs = load().subscriptions.filter((s) => s.events.includes(event) && !(viewing && s.skipWhenViewing !== false));
   } catch {
     return;
   }

@@ -287,7 +287,10 @@ export function requestPermission(toolName: string, input: unknown, sessionId?: 
     const where = run.openProject?.name ?? "";
     notify("permission", (lang) => ({
       title: lang === "en" ? "Claude is waiting for your permission" : "Claude が許可を待っています",
-      body: clip(`${where ? `${where}: ` : ""}${p.summary}`),
+      // ★Bash などはコマンドの頭しか入らず、何の許可か読めなかった（2026-11-20）。Claude が添えた説明があればそれを出す
+      body: clip(`${where ? `${where}: ` : ""}${typeof (input as { description?: unknown } | null)?.description === "string" && (input as { description: string }).description
+        ? `${toolName.replace(/^mcp__unibridge__/, "")}: ${(input as { description: string }).description}`
+        : p.summary}`),
       url: run.openProject ? `/project/${encodeURIComponent(run.openProject.id)}` : "/",
       tag: `perm-${run.sessionId}`,
     }));

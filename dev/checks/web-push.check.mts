@@ -2,6 +2,8 @@
 //   cd packages/backend && npx tsx ../../dev/checks/web-push.check.mts
 // 1. 中身の暗号（RFC 8291 aes128gcm）が RFC 8291 付録 A の値と一致する
 // 2. VAPID の署名（RFC 8292）が配る公開鍵で確かめられ、宛先（aud）が送り先の origin
+// 3. 見ている合図から 45 秒は通知を止める判定になる
+// 4. 通知の本文から Markdown の記号を外す
 // 鍵は一時フォルダに作る（本物の設定の置き場に書かない）
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -40,6 +42,18 @@ try {
   assert.equal(claims.aud, "https://fcm.googleapis.com");
   assert.ok(claims.exp > Date.now() / 1000);
   assert.ok(fs.existsSync(path.join(dir, "web-push.json")), "鍵は一時フォルダに書く");
+
+  // 3. 見ているあいだは送らない: 見ている合図から 45 秒は「見ている」、それを過ぎたら見ていない
+  assert.equal(m.someoneViewing(), false);
+  m.noteViewing();
+  assert.equal(m.someoneViewing(), true);
+  assert.equal(m.someoneViewing(Date.now() + 44_000), true);
+  assert.equal(m.someoneViewing(Date.now() + 46_000), false);
+  console.log("viewing window: ok");
+
+  // 4. 通知の本文は Markdown の記号と選択肢の塊を外す
+  assert.equal(m.clip("耳は `a.anim`（**Chibi** 用）\n```unibridge-choices\n{}\n```\n[見る](http://x)"), "耳は a.anim（Chibi 用） 見る");
+  console.log("clip: ok");
   console.log("vapid: ok");
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

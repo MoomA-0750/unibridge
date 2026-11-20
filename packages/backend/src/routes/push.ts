@@ -4,6 +4,7 @@ import {
   DEFAULT_PUSH_EVENTS,
   PUSH_EVENTS,
   findSubscription,
+  noteViewing,
   listSubscriptions,
   removeSubscription,
   sendTo,
@@ -23,7 +24,13 @@ pushRouter.get("/", (c) =>
 pushRouter.post("/lookup", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { endpoint?: unknown };
   const rec = typeof body.endpoint === "string" ? findSubscription(body.endpoint) : null;
-  return c.json({ subscription: rec ? { events: rec.events, label: rec.label } : null });
+  return c.json({ subscription: rec ? { events: rec.events, label: rec.label, skipWhenViewing: rec.skipWhenViewing !== false } : null });
+});
+
+/** 画面を見ている（前に出ていて、直近に操作があった）。画面が数十秒おきに送る */
+pushRouter.post("/presence", (c) => {
+  noteViewing();
+  return c.json({ ok: true });
 });
 
 pushRouter.post("/subscribe", async (c) => {
@@ -32,6 +39,7 @@ pushRouter.post("/subscribe", async (c) => {
     events?: unknown;
     label?: unknown;
     lang?: unknown;
+    skipWhenViewing?: unknown;
   };
   const sub = body.subscription;
   if (!sub || typeof sub.endpoint !== "string" || typeof sub.keys?.p256dh !== "string" || typeof sub.keys?.auth !== "string") {
@@ -44,8 +52,9 @@ pushRouter.post("/subscribe", async (c) => {
       events,
       typeof body.label === "string" ? body.label : undefined,
       typeof body.lang === "string" ? body.lang : undefined,
+      typeof body.skipWhenViewing === "boolean" ? body.skipWhenViewing : undefined,
     );
-    return c.json({ ok: true, events: rec.events });
+    return c.json({ ok: true, events: rec.events, skipWhenViewing: rec.skipWhenViewing !== false });
   } catch (e) {
     return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
   }

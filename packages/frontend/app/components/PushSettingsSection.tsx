@@ -56,6 +56,8 @@ export function PushSettingsSection() {
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [events, setEvents] = useState<PushEventName[] | null>(null);
+  /** どこかの端末で画面を見ているあいだは送らない（既定はオン） */
+  const [skipWhenViewing, setSkipWhenViewing] = useState(true);
   const [defaults, setDefaults] = useState<PushEventName[]>(["permission", "upload_confirm", "upload_result", "assistant_error"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -79,6 +81,7 @@ export function PushSettingsSection() {
       setEndpoint(sub.endpoint);
       const found = await lookupPushSubscription(sub.endpoint);
       setEvents(found.subscription?.events ?? null);
+      setSkipWhenViewing(found.subscription?.skipWhenViewing !== false);
     } catch (e) {
       setError(e);
     }
@@ -147,6 +150,15 @@ export function PushSettingsSection() {
       setEvents(saved.events);
     });
 
+  const toggleSkipWhenViewing = (on: boolean) =>
+    run(async () => {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sub = await reg?.pushManager.getSubscription();
+      if (!sub) return;
+      const saved = await savePushSubscription(sub.toJSON(), events ?? defaults, deviceLabel(), locale, on);
+      setSkipWhenViewing(saved.skipWhenViewing !== false);
+    });
+
   const test = () =>
     run(async () => {
       if (!endpoint) return;
@@ -189,6 +201,10 @@ export function PushSettingsSection() {
                   {t(`settings.push.event.${ev}`)}
                 </label>
               ))}
+              <label className={styles.settingsChoice}>
+                <input type="checkbox" checked={skipWhenViewing} disabled={busy} onChange={(e) => void toggleSkipWhenViewing(e.target.checked)} />
+                {t("settings.push.skip_when_viewing")}
+              </label>
             </div>
           )}
           {note && <p className={styles.settingsNote}>{note}</p>}

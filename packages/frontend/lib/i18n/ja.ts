@@ -694,6 +694,7 @@ export const ja = {
   "settings.push.event.upload_result": "アップロードが終わった・失敗した",
   "settings.push.event.assistant_done": "Claude の返答が終わった（選択肢で返事を待つとき・3 分以上かかったときだけ）",
   "settings.push.event.assistant_error": "Claude が止まった（エラー）",
+  "settings.push.skip_when_viewing": "どこかの端末で unibridge を見ているあいだは送らない（2 分操作が無ければ見ていないとみなす）",
   "settings.push.note": "画面を閉じていても、選んだ出来事をこの端末に知らせます。押すとそのプロジェクトを開きます。登録はこの端末（ブラウザ）ごとです。",
   "settings.push.insecure": "通知は https で開いたときだけ使えます。Tailscale の IP（http）ではなく、https://（マシン名）.（tailnet 名）.ts.net のアドレスで開いてください。",
   "settings.push.ios_install": "iPhone・iPad では、Safari の共有ボタンから「ホーム画面に追加」して、ホーム画面のアイコンから開いたときだけ通知を受け取れます（iOS 16.4 以降）。",
