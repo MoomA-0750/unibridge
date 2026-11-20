@@ -53,6 +53,22 @@ const nextConfig: NextConfig = {
     proxyTimeout: 15 * 60 * 1000,
   },
 
+  /**
+   * 静的でない応答のキャッシュ（2026-11-20、リロードの転送量を測って直した）。
+   * hash 付きの /_next/static は Next が public, max-age=31536000, immutable を付けるので触らない。
+   *   - favicon: Next の app/favicon.ico は max-age=0・ETag 無しで、リロードのたびに 26KB を取り直していた。
+   *     画面は ?<hash> 付きで読むので、変わると URL も変わる。hash の無い /favicon.ico も同じ扱い（古くても 1 週間）
+   *   - 画面（HTML）: 言語・テーマ・端末をクッキーと要求の頭から決めるので、要求ごとに作る（Next が no-store を付ける）
+   */
+  async headers() {
+    return [
+      {
+        source: "/favicon.ico",
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800" }],
+      },
+    ];
+  },
+
   async rewrites() {
     return [
       {
