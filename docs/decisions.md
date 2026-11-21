@@ -1994,3 +1994,12 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 揺れ: 反映直後の 2 回目だけ肩が 0 だった。続けた 3 回は 13・32（previewRenderers 0）。プレビューの仮の Renderer があるときの形を疑っているが、まだ確かめていない
 
 - 本物の salt-avatar のパーカーから UpperArm_OFF を外した（本人の判断、11-20 夜）。パーカーを着た立ち姿の exposedHidden 45 → 0、歩く姿勢の左上腕の出っ張り 19 → 38 頂点（深さ 7.8mm は同じ）。首の左右の黒い所は脱いでも出るのでデザインだった
+
+## 2026-11-21 alwaysLoad をパネルの中だけにし、外には instructions と get_guide（本人の依頼。dotfiles の型の設計の手順7）
+
+- 外の Claude Code（本人の手元の全体の設定）に unibridge を登録していると、unibridge を使わない会話でも alwaysLoad の 16 本（約 7.9k トークン）を毎回読んでいた。設計は dotfiles の `docs/notes/2026-11-20-repo-types-design.md`
+- alwaysLoad は `UNIBRIDGE_PERMISSION_UI=1` か `UNIBRIDGE_ALWAYS_LOAD=1` のときだけ。パネルは両方を渡す（ALWAYS_LOAD を PERMISSION_UI だけに結び付けないため、名前の付いた env を足した）
+- パネルの指示（SYSTEM_PROMPT）を `packages/backend/assistant/guide.md` に移し、正本を1つにした。`<!-- panel -->`・`<!-- outside -->` の囲みでパネルだけ・外だけの行を分ける。分けたあとのパネルの分は、前の SYSTEM_PROMPT と1字も同じ（比べて確かめた）。道具の一覧（tools/list）もパネルでは前と1バイトも同じ（get_guide は外だけの道具にした）
+- 外の分では、画面の話し方（作業の一文・Markdown）・値のカード・選択肢の塊・showToUser の絵を除き、「Skill で読む」を「get_guide の topic で読む」に、unibridge-choices を「利用者に短く確かめる」に替えた。upload_avatar は外ではフック（点検せずに上げない）が無いので、了承と audit_avatar を明記した
+- get_guide は設計どおり遅延（alwaysLoad なし）。instructions が名前を出すので ToolSearch で取れる。毎回の会話に乗せるほど要らない
+- 測り: bench の full は前後とも 32,221（Sonnet）。外で unibridge を登録した分は約 1.0k（outside 20,224・outsideNoMcp 19,219）

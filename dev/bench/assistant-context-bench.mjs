@@ -22,9 +22,17 @@ const model = arg("--model", "opus");
 const only = arg("--only", "")?.split(",").filter(Boolean);
 
 const src = fs.readFileSync(path.join(root, "packages/backend/src/assistant/claude.ts"), "utf8");
-const m = /const SYSTEM_PROMPT = `([\s\S]*?)`;/.exec(src);
-if (!m) throw new Error("SYSTEM_PROMPT が見つからない");
-const systemPrompt = m[1].replace(/\\`/g, "`").replace(/\\\$/g, "$");
+// パネルの指示は assistant/guide.md から（claude.ts の panelGuide と同じ読み方。<!-- outside --> の中と1行の注記を除く）
+const systemPrompt = (() => {
+  const out = [];
+  let skip = false;
+  for (const line of fs.readFileSync(path.join(root, "packages/backend/assistant/guide.md"), "utf8").split(/\r?\n/)) {
+    if (line === "<!-- outside -->") skip = true;
+    else if (line === "<!-- /outside -->") skip = false;
+    else if (!skip && !/^<!--.*-->$/.test(line)) out.push(line);
+  }
+  return out.join("\n").trim();
+})();
 // パネルの起動の引数から --tools を読む（無ければ既定の組み込みの道具）
 const toolsMatch = /"--tools",\s*"([^"]*)"/.exec(src);
 const panelTools = toolsMatch ? toolsMatch[1] : null;
@@ -38,17 +46,23 @@ const mcpConfig = {
     unibridge: {
       command: process.execPath,
       args: [path.join(root, "packages/backend/assistant/unibridge-mcp.mjs")],
-      env: { UNIBRIDGE_URL: "http://127.0.0.1:9", UNIBRIDGE_PERMISSION_UI: "1", UNIBRIDGE_PROJECT: "bench" },
+      env: { UNIBRIDGE_URL: "http://127.0.0.1:9", UNIBRIDGE_PERMISSION_UI: "1", UNIBRIDGE_ALWAYS_LOAD: "1", UNIBRIDGE_PROJECT: "bench" },
     },
+  },
+};
+// パネルの外の Claude Code に登録したときの形（alwaysLoad なし・instructions と get_guide）
+const outsideMcpConfig = {
+  mcpServers: {
+    unibridge: { command: process.execPath, args: [path.join(root, "packages/backend/assistant/unibridge-mcp.mjs")], env: { UNIBRIDGE_URL: "http://127.0.0.1:9" } },
   },
 };
 const pluginDir = path.join(root, "packages/backend/assistant/plugin");
 
-function run(name, { builtin = true, mcp = true, plugin = true, prompt = true, tools, env = {} } = {}) {
+function run(name, { builtin = true, mcp = true, mcpCfg = mcpConfig, plugin = true, prompt = true, tools, env = {} } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "ub-ctx-"));
   const args = ["-p", "「OK」とだけ返してください。道具は使わないでください。", "--output-format", "json", "--model", model,
     "--setting-sources", "project", "--strict-mcp-config", "--permission-mode", "default"];
-  if (mcp) args.push("--mcp-config", JSON.stringify(mcpConfig));
+  if (mcp) args.push("--mcp-config", JSON.stringify(mcpCfg));
   if (plugin) args.push("--plugin-dir", pluginDir);
   if (!builtin) args.push("--tools", "");
   else if (tools !== undefined) args.push("--tools", tools);
@@ -80,6 +94,9 @@ const variants = {
   noSearchPanelTools: { tools: "Read,Glob,Grep,Skill,Bash,Edit,Write", env: { ENABLE_TOOL_SEARCH: "false" } },
   // 今のパネルの形（よく使う道具だけ最初から・組み込みはパネルが使う物だけ）
   proposed: { tools: panelBuiltin, env: { ENABLE_TOOL_SEARCH: "true" } },
+  // パネルの外（素の Claude Code に unibridge だけ登録。指示・プラグインなし）と、比べる台の unibridge なし
+  outside: { mcpCfg: outsideMcpConfig, plugin: false, prompt: false },
+  outsideNoMcp: { mcp: false, plugin: false, prompt: false },
 };
 // --probe-deferred: 後から読む道具（upload_status）を ToolSearch で見つけられるか
 if (process.argv.includes("--probe-deferred")) {

@@ -15,7 +15,10 @@
 // 起動: node unibridge-mcp.mjs（UNIBRIDGE_URL で backend の場所を変えられる）
 // =============================================================================
 
+import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 
 const BASE = process.env.UNIBRIDGE_URL || "http://localhost:3001";
 /** 名乗るプロジェクト（unibridge の Claude パネルが、会話を始めた画面のプロジェクトを渡す） */
@@ -498,6 +501,36 @@ const ALWAYS_LOAD = new Set([
   "set_property", "set_values", "edit_gameobjects", "add_component", "delete_gameobject", "save_scene",
   "preview_clips", "get_clip_values", "check_clipping", "audit_avatar",
 ]);
+/**
+ * ★Claude パネルの中だけ（UNIBRIDGE_PERMISSION_UI=1 か UNIBRIDGE_ALWAYS_LOAD=1）。外の Claude Code に
+ *   登録すると、unibridge を使わない会話でも毎回 16 本（約 7.9k トークン）を読んでいた（2026-11-21）。
+ *   外では initialize の短い instructions と get_guide で使い方を読ませる
+ */
+const IN_PANEL = process.env.UNIBRIDGE_PERMISSION_UI === "1";
+const ALWAYS_LOAD_ON = IN_PANEL || process.env.UNIBRIDGE_ALWAYS_LOAD === "1";
+/** パネルの外だけに渡す、initialize の短い指示 */
+const OUTSIDE_INSTRUCTIONS =
+  "VRChat アバターの Unity プロジェクトを unibridge 越しに読む・変える道具です。使う前に get_guide を1回呼んで使い方を読んでください。" +
+  "変えたら audit_avatar で点検し、upload_avatar は利用者が上げてよいと言ったあとだけ呼んでください。";
+
+const ASSISTANT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const GUIDE_TOPICS = ["outfit-fitting", "clothing-toggle", "expressions", "upload", "shopping"];
+/** guide.md のパネルの外の分（<!-- panel --> の中と、1行の <!-- … --> の注記を除く。claude.ts の panelGuide の逆） */
+function outsideGuide() {
+  const out = [];
+  let skip = false;
+  for (const line of fs.readFileSync(path.join(ASSISTANT_DIR, "guide.md"), "utf8").split(/\r?\n/)) {
+    if (line === "<!-- panel -->") skip = true;
+    else if (line === "<!-- /panel -->") skip = false;
+    else if (!skip && !/^<!--.*-->$/.test(line)) out.push(line);
+  }
+  return out.join("\n").trim();
+}
+/** plugin の skill の本文（先頭の --- の間の name・description は外す） */
+function skillText(topic) {
+  const text = fs.readFileSync(path.join(ASSISTANT_DIR, "plugin", "skills", topic, "SKILL.md"), "utf8");
+  return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+}
 
 const scenePathProp = {
   scenePath: {
@@ -537,6 +570,24 @@ const tools = [
         }
         await sleep(700);
       }
+    },
+  },
+  {
+    // パネルの外だけ（パネルは指示と Skill で同じ物を読む）
+    outsideOnly: true,
+    name: "get_guide",
+    description:
+      "How to use the unibridge tools (read once before using them). No topic: the basics and the list of topics. " +
+      "topic: the steps for one kind of work (outfit-fitting, clothing-toggle, expressions, upload, shopping).",
+    inputSchema: {
+      type: "object",
+      properties: { topic: { type: "string", enum: GUIDE_TOPICS } },
+    },
+    run: async ({ topic } = {}) => {
+      const t = typeof topic === "string" ? topic.replace(/^unibridge:/, "") : "";
+      if (!t) return outsideGuide();
+      if (!GUIDE_TOPICS.includes(t)) throw new Error(`unknown topic ${topic}; one of ${GUIDE_TOPICS.join(", ")}`);
+      return skillText(t);
     },
   },
   {
@@ -2561,11 +2612,11 @@ function send(msg) {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 
-const listed = process.env.UNIBRIDGE_PERMISSION_UI === "1" ? tools : tools.filter((t) => !t.chatOnly);
+const listed = tools.filter((t) => (IN_PANEL ? !t.outsideOnly : !t.chatOnly));
 
 /** プロジェクトを開いていなくても使える道具（ブラウザ・BOOTH・X・落としたもの・別のプロジェクトを読む） */
 const PROJECTLESS_TOOLS = new Set([
-  "approve",
+  "approve", "get_guide",
   "browser_open", "browser_read", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_back", "browser_screenshot",
   "booth_search", "booth_item", "booth_library", "booth_download",
   "x_search", "x_post",
@@ -2583,6 +2634,7 @@ async function handle(msg) {
         protocolVersion: params?.protocolVersion ?? "2024-11-05",
         capabilities: { tools: {} },
         serverInfo: { name: "unibridge", version: "1.0.0" },
+        ...(IN_PANEL ? {} : { instructions: OUTSIDE_INSTRUCTIONS }),
       },
     });
   }
@@ -2594,7 +2646,7 @@ async function handle(msg) {
       result: {
         tools: listed.map(({ name, description, inputSchema }) => ({
           name, description, inputSchema,
-          ...(ALWAYS_LOAD.has(name) ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
+          ...(ALWAYS_LOAD_ON && ALWAYS_LOAD.has(name) ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
         })),
       },
     });
