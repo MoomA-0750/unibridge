@@ -4,7 +4,10 @@
 
 unibridge（Unity エディターを Web から操作する）の試作。仕様の正本は `SPEC.md`、経緯・決めたこと・試してやめたことは `docs/decisions.md`。
 
-## 今どこまでできたか（2026-11-20 夜の時点）
+## 今どこまでできたか（2026-11-21 の時点）
+
+- 11-21: dotfiles の型の設計の手順7（本人の依頼）。MCP の alwaysLoad はパネルの中だけ（`UNIBRIDGE_PERMISSION_UI=1` か `UNIBRIDGE_ALWAYS_LOAD=1`）。外には initialize の短い instructions と、外だけの遅延の道具 `get_guide`（topic なしで使い方、topic で skill の本文）。パネルの指示の正本は `packages/backend/assistant/guide.md`（`<!-- panel -->`・`<!-- outside -->` で分ける。claude.ts・MCP・bench が読む）。パネルの指示と tools/list は前と1字も同じ。確かめ: `dev/checks/assistant-guide.check.mts`。測り: unibridge で `claude -p` 36.4k → 29.4k、bench の full は前後 32,221、evals 69/72（前 34/36 と同じ項目が落ちる）。tofu に反映・push 済み（0a556ea・913e8b3）。dotfiles の `docs/notes/2026-11-21-after-apply-measure.md` に追記（dotfiles は commit だけ、push していない）
+- `scripts/check-no-tool-names.mjs` は前から落ちている（`unity-editor/UnibridgeShapeChangerRender.cs` の NDMF 2 か所・`evals/run.mjs` 1 か所。手順7とは別）
 
 - 11-20 夜: 本物の salt-avatar のパーカーの Shape Changer から UpperArm_OFF を外した（本人の判断。保存済み・操作履歴から戻せる）。パーカーを着た立ち姿の exposedHidden 45 → 0。歩く姿勢の左上腕の出っ張り 19 → 38 頂点（深さは同じ 7.8mm）。Elbow_OFF・LowerArm_OFF は残した。首の左右の肩の肌の下の黒い所は、パーカーを脱いでも出るのでデザイン（下の服の黒い袖）で、縮めのせいではない
 - 11-20 夜: Claude パネルの会話の自動の引き継ぎ（d68ff83）と check_clipping の肩の直し。tofu に反映・origin へ push 済み
