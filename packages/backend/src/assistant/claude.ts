@@ -104,7 +104,7 @@ const GUIDE_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 export function panelGuide(text = fs.readFileSync(GUIDE_FILE, "utf8")): string {
   const out: string[] = [];
   let skip = false;
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (line === "<!-- outside -->") skip = true;
     else if (line === "<!-- /outside -->") skip = false;
     else if (!skip && !/^<!--.*-->$/.test(line)) out.push(line);

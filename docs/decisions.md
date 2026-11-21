@@ -2003,3 +2003,4 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 外の分では、画面の話し方（作業の一文・Markdown）・値のカード・選択肢の塊・showToUser の絵を除き、「Skill で読む」を「get_guide の topic で読む」に、unibridge-choices を「利用者に短く確かめる」に替えた。upload_avatar は外ではフック（点検せずに上げない）が無いので、了承と audit_avatar を明記した
 - get_guide は設計どおり遅延（alwaysLoad なし）。instructions が名前を出すので ToolSearch で取れる。毎回の会話に乗せるほど要らない
 - 測り: bench の full は前後とも 32,221（Sonnet）。外で unibridge を登録した分は約 1.0k（outside 20,224・outsideNoMcp 19,219）
+- レビュー（change-reviewer）の指摘で直した: skill はパネル向けに書いてあるので、外の get_guide では頭に「カード・選択肢の塊・絵は描かれない」と一言足す（skill そのものを panel/outside で分けるのはやめた。5 つの skill に印が散ると読みにくい）。guide.md の頭の BOM を取る。印の打ち間違いを見張る `dev/checks/assistant-guide.check.mts`。check-no-tool-names の claude.ts の許可は当てはまる行が無くなったので外した（guide.md は .md で、この検査は skill と同じく見ない）

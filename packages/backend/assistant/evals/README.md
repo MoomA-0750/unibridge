@@ -1,6 +1,6 @@
 # Claude パネルの試験
 
-Claude への指示（`src/assistant/claude.ts` の SYSTEM_PROMPT）・skill（`../plugin/skills`）・フック・道具の説明を変えたときに、良くなったか悪くなったかを測る。
+Claude への指示（`../guide.md`。`src/assistant/claude.ts` が読む）・skill（`../plugin/skills`）・フック・道具の説明を変えたときに、良くなったか悪くなったかを測る。
 
 ## 流し方
 

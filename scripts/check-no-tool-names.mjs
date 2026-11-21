@@ -105,16 +105,9 @@ const ALLOW = [
     why: "同上（ja.ts の対訳）",
   },
   {
-    file: "packages/backend/src/assistant/claude.ts",
-    match: /^\s*- /,
-    why:
-      "Claude への指示文（SYSTEM_PROMPT の箇条書き）。i18n と同じく、具体名を出さないと Claude が" +
-      "どの部品の話か分からない。分岐の条件には使っていない",
-  },
-  {
     file: "packages/backend/assistant/unibridge-mcp.mjs",
     match: /^\s*"|description: "|note: "/,
-    why: "Claude に見せる道具の説明文と注意書き（文字列）。claude.ts と同じ理由",
+    why: "Claude に見せる道具の説明文と注意書き（文字列）。i18n と同じく、具体名を出さないと Claude がどの部品の話か分からない。分岐の条件には使っていない",
   },
   {
     file: "packages/backend/assistant/unibridge-mcp.mjs",

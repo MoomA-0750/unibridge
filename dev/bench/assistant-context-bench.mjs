@@ -26,7 +26,7 @@ const src = fs.readFileSync(path.join(root, "packages/backend/src/assistant/clau
 const systemPrompt = (() => {
   const out = [];
   let skip = false;
-  for (const line of fs.readFileSync(path.join(root, "packages/backend/assistant/guide.md"), "utf8").split(/\r?\n/)) {
+  for (const line of fs.readFileSync(path.join(root, "packages/backend/assistant/guide.md"), "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (line === "<!-- outside -->") skip = true;
     else if (line === "<!-- /outside -->") skip = false;
     else if (!skip && !/^<!--.*-->$/.test(line)) out.push(line);

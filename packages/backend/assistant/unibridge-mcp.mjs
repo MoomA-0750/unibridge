@@ -519,7 +519,7 @@ const GUIDE_TOPICS = ["outfit-fitting", "clothing-toggle", "expressions", "uploa
 function outsideGuide() {
   const out = [];
   let skip = false;
-  for (const line of fs.readFileSync(path.join(ASSISTANT_DIR, "guide.md"), "utf8").split(/\r?\n/)) {
+  for (const line of fs.readFileSync(path.join(ASSISTANT_DIR, "guide.md"), "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (line === "<!-- panel -->") skip = true;
     else if (line === "<!-- /panel -->") skip = false;
     else if (!skip && !/^<!--.*-->$/.test(line)) out.push(line);
@@ -529,7 +529,9 @@ function outsideGuide() {
 /** plugin の skill の本文（先頭の --- の間の name・description は外す） */
 function skillText(topic) {
   const text = fs.readFileSync(path.join(ASSISTANT_DIR, "plugin", "skills", topic, "SKILL.md"), "utf8");
-  return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+  const body = text.replace(/^\uFEFF/, "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+  // skill はパネル向けに書いてある。外の画面は塊を描かないので、文で伝えさせる
+  return "（パネルの外では、下の ```unibridge-values（値のカード）・```unibridge-choices（選択肢）の塊と unibridge-image の絵は描かれません。書かずに、値や選択肢は文か表で伝えてください。Skill の道具の代わりに get_guide を使います）\n\n" + body;
 }
 
 const scenePathProp = {
