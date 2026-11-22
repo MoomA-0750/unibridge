@@ -3,7 +3,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 
-namespace Unibridge.Tray;
+namespace Unibridge.App;
 
 /// <summary>
 /// 動いているトレイへの頼み口（名前付きパイプ。同じユーザーだけ）。
@@ -14,7 +14,7 @@ static class TrayControl
 {
     public static string PipeName(AppConfig cfg) => $"unibridge-tray-{cfg.BackendPort}";
 
-    public static void Serve(AppConfig cfg, TrayContext ctx)
+    public static void Serve(AppConfig cfg, Func<string, Task<string>> handler)
     {
         _ = Task.Run(async () =>
         {
@@ -30,7 +30,7 @@ static class TrayControl
                     await s.WaitForConnectionAsync();
                     using var r = new StreamReader(s, Encoding.UTF8, false, 256, true);
                     var cmd = (await r.ReadLineAsync())?.Trim() ?? "";
-                    string res = cmd is "quit" or "quit-force" or "restart" or "restart-force" ? await ctx.Remote(cmd) : "unknown command";
+                    string res = cmd is "quit" or "quit-force" or "restart" or "restart-force" || cmd.StartsWith("settings") ? await handler(cmd) : "unknown command";
                     var b = Encoding.UTF8.GetBytes(res + "\n");
                     await s.WriteAsync(b);
                     await s.FlushAsync();

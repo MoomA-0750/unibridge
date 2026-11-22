@@ -5,7 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
-namespace Unibridge.Tray;
+namespace Unibridge.App;
 
 enum ChildState { Stopped, Starting, Running, Backoff, Failed }
 
@@ -52,8 +52,8 @@ sealed class Supervisor : IDisposable
         this.cfg = cfg;
         Directory.CreateDirectory(cfg.LogDir);
         Redis = new Child { Name = "redis", Label = "Redis", Port = cfg.RedisPort, MakeStart = RedisStart };
-        Backend = new Child { Name = "backend", Label = "サーバー", Port = cfg.BackendPort, MakeStart = BackendStart, DependsOn = Redis };
-        Front = new Child { Name = "frontend", Label = "画面", Port = cfg.FrontPort, MakeStart = FrontStart, DependsOn = Backend };
+        Backend = new Child { Name = "backend", Label = L.T("サーバー", "Server"), Port = cfg.BackendPort, MakeStart = BackendStart, DependsOn = Redis };
+        Front = new Child { Name = "frontend", Label = L.T("画面", "Web UI"), Port = cfg.FrontPort, MakeStart = FrontStart, DependsOn = Backend };
         All = new[] { Redis, Backend, Front };
     }
 
@@ -103,6 +103,8 @@ sealed class Supervisor : IDisposable
         psi.Environment["REDIS_HOST"] = "127.0.0.1";
         psi.Environment["REDIS_PORT"] = cfg.RedisPort.ToString();
         psi.Environment["UV_THREADPOOL_SIZE"] = "16";
+        if (cfg.Settings.ProjectsRoot is { Length: > 0 } pr) psi.Environment["PROJECTS_ROOT"] = pr;
+        if (cfg.Settings.UnityEditorPath is { Length: > 0 } ue) psi.Environment["UNITY_EDITOR_PATH"] = ue;
         if (cfg.IsolatedConfig)
         {
             psi.Environment["UNIBRIDGE_CONFIG_DIR"] = Path.Combine(cfg.Data, "config");
@@ -158,7 +160,7 @@ sealed class Supervisor : IDisposable
                 {
                     while (c.DependsOn.State != ChildState.Running)
                     {
-                        SetState(c, ChildState.Starting, $"{c.DependsOn.Label}を待っています");
+                        SetState(c, ChildState.Starting, L.T($"{c.DependsOn.Label}を待っています", $"waiting for {c.DependsOn.Label}"));
                         await Task.Delay(500, ct);
                     }
                 }
@@ -173,7 +175,7 @@ sealed class Supervisor : IDisposable
                 Process p;
                 try
                 {
-                    SetState(c, ChildState.Starting, "起動中");
+                    SetState(c, ChildState.Starting, L.T("起動中", "starting"));
                     p = new Process { StartInfo = c.MakeStart(), EnableRaisingEvents = true };
                     p.OutputDataReceived += (_, e) => Line(e.Data);
                     p.ErrorDataReceived += (_, e) => Line(e.Data);
@@ -217,12 +219,12 @@ sealed class Supervisor : IDisposable
                 // backend の exit 0 は「止まる口で閉じて終わった」。起こし直さない（更新のインストーラーと争わない）
                 if (c == Backend && code == 0)
                 {
-                    SetState(c, ChildState.Stopped, "外から止められました（「再起動」で起こせます）");
+                    SetState(c, ChildState.Stopped, L.T("外から止められました（「再起動」で起こせます）", "stopped from outside (use Restart to start it again)"));
                     break;
                 }
                 if (DateTime.Now - started > TimeSpan.FromSeconds(60)) delay = 1;
                 c.Restarts++;
-                SetState(c, ChildState.Backoff, $"落ちました（exit {code}）。{delay} 秒後に起こし直します");
+                SetState(c, ChildState.Backoff, L.T($"落ちました（exit {code}）。{delay} 秒後に起こし直します", $"crashed (exit {code}); restarting in {delay}s"));
                 await Task.Delay(TimeSpan.FromSeconds(delay), ct);
                 delay = Math.Min(delay * 2, 30);
             }
@@ -301,7 +303,7 @@ sealed class Supervisor : IDisposable
         catch (Exception e)
         {
             // 聞けないときは止めてよいとは言えないが、止める道は塞がない（backend が固まっていても終われるように）
-            return new StopCheck { CanStop = false, Blockers = { "サーバーに聞けませんでした: " + e.Message } };
+            return new StopCheck { CanStop = false, Blockers = { L.T("サーバーに聞けませんでした: ", "Could not ask the server: ") + e.Message } };
         }
     }
 

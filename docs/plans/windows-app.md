@@ -111,7 +111,7 @@ backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`（`{force}`）�
 
 ## フェーズ3の結果（2026-11-22、tofu で実測）
 
-`tray/`（.NET 9 WinForms、`unibridge-tray.exe`）。redis → backend → 画面の順に子を起こして見張り、落ちたら 1・2・4…30 秒の間隔で起こし直す（60 秒続いたら間隔を戻す）。全部を1つの Job Object（KILL_ON_JOB_CLOSE）に入れる。メニューは「ブラウザで開く（太字・ダブルクリックも同じ）／状態（各子の状態）／ログを開く／再起動／終了」。アイコンの点の色で全体の状態（緑・黄・赤・灰）。ログは `<data>\logs\{redis,backend,frontend,tray}.log`（5MB で `.1` に回す）。口・置き場は今はコマンドライン（`--root --data --redis-port --backend-port --front-port`。フェーズ4で config.json へ）。`--data` を付けると backend に `UNIBRIDGE_CONFIG_DIR`・`SCREENSHOT_DIR` も渡す（試験用の別の置き場）。
+`tray/`（.NET 9 WinForms、`unibridge-tray.exe`）。※後に本人の依頼で WinUI 3 の `app/` へ作り直した（下の「WinUI 3 への作り直し」）。redis → backend → 画面の順に子を起こして見張り、落ちたら 1・2・4…30 秒の間隔で起こし直す（60 秒続いたら間隔を戻す）。全部を1つの Job Object（KILL_ON_JOB_CLOSE）に入れる。メニューは「ブラウザで開く（太字・ダブルクリックも同じ）／状態（各子の状態）／ログを開く／再起動／終了」。アイコンの点の色で全体の状態（緑・黄・赤・灰）。ログは `<data>\logs\{redis,backend,frontend,tray}.log`（5MB で `.1` に回す）。口・置き場は今はコマンドライン（`--root --data --redis-port --backend-port --front-port`。フェーズ4で config.json へ）。`--data` を付けると backend に `UNIBRIDGE_CONFIG_DIR`・`SCREENSHOT_DIR` も渡す（試験用の別の置き場）。
 
 | 確かめた点 | 結果 |
 |---|---|
@@ -133,3 +133,18 @@ backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`（`{force}`）�
 - メニューは tofu の画面で確かめた（11-23。スケジュールタスクで見える側のセッションに入り、UI Automation で通知領域のアイコンを右クリック→スクショ）。5項目が出て、「状態」の下に「Redis／サーバー／画面: 動いています（pid）」、アイコンは緑の点、メニューの「再起動」で3つとも別の pid で戻った。見た目は Windows 11 の丸い角ではなく従来の角の四角いメニュー（ダークモードにも従わない。直すなら ToolStripProfessionalRenderer の差し替え）
 - **未確認**: 仕事中の確認ダイアログ、仕事中の `blocked`・force、Unity を閉じる経路、15 分近い実要求の中継、ビルド中の負荷をかけた BullMQ の長い仕事も未試験。self-contained の publish（B①）はフェーズ5で
 - 試験の道具: `scripts/package/try-tray.ps1`（tofu の ssh から）。tofu のタスク ub-tray-test・ub-app\tray-out\（組んだ exe）・tray-src\（ソース）は残してある（タスクは消した）
+
+
+## WinUI 3 への作り直し（2026-11-23、本人の依頼）
+
+本人の依頼: (1) メニューを Mica に (2) 設定の窓などを WinUI 3 で作り、足りない道具のセットアップ・プロジェクトの置き場・リポジトリ・ダウンロードしたファイルを管理できるように (3) メニューも WinUI ベースに (4) 英語にも対応 (5) 起動時に PowerShell の窓が出続けないように。`tray/`（WinForms）をやめ、`app/`（WinUI 3・Windows App SDK 1.7、unpackaged・self-contained、`unibridge.exe`）に1プロセスでまとめた。
+
+- 構成: 子の監督（`Supervisor`・`JobObject`）・外からの頼み口（`TrayControl`、`--quit/--restart [--force]`、新しく `--settings [page]`）は WinForms 版のまま。通知アイコンは Shell_NotifyIcon を直に呼ぶ（`TrayIcon.cs`。WinForms の NotifyIcon は WinUI と同じプロジェクトに入れられない: `UseWindowsForms` と `UseWinUI` が衝突して MC6000）。メニューは WinUI の枠なし窓（`MenuWindow`、Mica、押すと出る・離れると消える。状態を並べて見せる）、確認は `ConfirmWindow`（Mica）、設定は `SettingsWindow`（NavigationView: 状態／セットアップ／プロジェクト／ダウンロード／一般）
+- WinForms のメニュー（ContextMenuStrip）に Mica を当てる案は、背景が黒く出るだけで Mica にならなかった（ポップアップに DWM のバックドロップが効かない）ので、メニュー自体を WinUI の窓にした
+- セットアップ: Git・Unity Hub・Unity Editor・vrc-get・Claude Code・Chrome/Edge・Tailscale（任意）の有無と場所を出し、無いものは winget で入れる（出力を窓に出す）。Unity Editor は Unity Hub の `unityhub://` で入れる。プロジェクト: 置き場の選択、置き場の Unity プロジェクト一覧（Unity の版・git のブランチ）、フォルダを開く・`git pull`・`git clone`、VPM リポジトリの一覧・追加・削除（vrc-get に任せる）。ダウンロード: BOOTH などで落としたファイルの一覧・合計・フォルダを開く・選んで削除（確認あり、置き場の外は消さない）。一般: 言語・自動起動（HKCU Run）・Unity Editor の場所・口
+- 設定は `%APPDATA%\unibridge\config.json`（`--data` を付けた試験では `<data>\config.json`）。backend には `PROJECTS_ROOT`・`UNITY_EDITOR_PATH` を環境変数で渡す。口・Unity の場所を変えたら再起動が要る（帯と「今すぐ再起動」）
+- 英語: `L.T("日本語", "English")`。設定の言語が auto なら Windows の表示言語に従う（ja 以外は英語）。ログの記録（tray.log）は日本語のまま
+- 初めて起こしたとき（`SetupShown` が false）は設定の窓を「セットアップ」で開く。窓が1つも無い間は見せない窓でアプリを生かしている
+- PowerShell の窓: tofu の `ub-test-dev` の action を `-WindowStyle Hidden` に変え、`scripts/prod/start.ps1`・`front.ps1` の cmd の起こし方も Hidden にした（次のログオンから効く。起こす瞬間に一瞬出ることはある）。アプリ版（`unibridge.exe`）は子を `CreateNoWindow` で起こすので窓は出ない。Unity の見えないデスクトップの PowerShell は別のデスクトップにいるので出ない
+- tofu で確かめた: 起動（3つの口・画面の API 200）、メニューが出て5項目・状態の点・Mica 風の透過（英語表示）、設定の各ページ、VPM リポジトリが実際に読めた、`--restart`・`--quit` 0.8 秒で全部止まる、トレイを落とすと子が全部消える。常駐時の working set は約 185MB（WinUI の分が増えた）
+- 未確認: セットアップの「インストール」（winget の実行）・クローン・pull・ダウンロードの削除・口を変えた再起動は押していない。日本語表示の見た目。self-contained の publish（フォルダの大きさ）とインストーラー（フェーズ5）。メニューの「再起動」「終了」の仕事中ダイアログ

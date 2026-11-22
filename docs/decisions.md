@@ -2042,3 +2042,12 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - Job Object に入れる前の一瞬の隙間（Start と Assign の間）は許す。入れそこなったらログに書く
 - tofu でしか組めない（手元は Linux で dotnet が無い）。ソースを scp して `dotnet build -c Release -o` で確かめた。self-contained の publish はフェーズ5
 - やめたこと: パイプの `CurrentUserOnly`（昇格したセッションから弾かれた）。二重起動のメッセージボックス（ssh の試験で固まった）
+
+
+## 2026-11-23 Windows 版アプリを WinUI 3 に作り直す（トレイ・メニュー・設定の窓）
+
+- 理由: 本人が「メニューを Mica に」「設定の窓を WinUI 3 で、足りない道具の導入・プロジェクト・リポジトリ・ダウンロードの管理を」「メニューも WinUI で」「英語にも」と依頼。2026-11-22 の計画（常駐は WinForms）を替える
+- 試してやめた: (1) WinForms の ContextMenuStrip に DWM の Mica（バックドロップ 2）・Acrylic（3）を当てる → どちらも黒い面になり透けない。(2) WinUI 3 と WinForms を1つのプロジェクトに（NotifyIcon を使うため）→ MC6000 で組めない
+- 選んだ形: 1プロセスの WinUI 3（unpackaged・self-contained）。通知アイコンは Shell_NotifyIcon を P/Invoke。メニューは枠なしの WinUI 窓。設定は NavigationView。既存の `/api/vpm`・`/api/git` を呼ばず、ファイルと外のコマンド（git・vrc-get・winget）を直に使う（バックエンドが止まっていても直せるように）
+- 戻し方: `tray/`（WinForms 版）は git の履歴に残っている（229d11d）
+- 言葉は `L.T(ja, en)` の組を直に書く方式（キーの表は作らない）。言語は config.json の `language`（auto / ja / en）

@@ -13,7 +13,7 @@ $backend = Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction Silen
 if (-not $backend) {
   # libuv のスレッドプールを広げる（backend の platform/threadpool.ts の注記。Node が起きる前に決める必要がある）
   if (-not $env:UV_THREADPOOL_SIZE) { $env:UV_THREADPOOL_SIZE = "16" }
-  Start-Process -WindowStyle Minimized -WorkingDirectory $repo -FilePath cmd `
+  Start-Process -WindowStyle Hidden -WorkingDirectory $repo -FilePath cmd `
     -ArgumentList "/c", "pnpm --filter backend dev > `"$LogDir\backend.log`" 2>&1"
 }
 

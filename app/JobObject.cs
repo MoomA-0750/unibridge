@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Unibridge.Tray;
+namespace Unibridge.App;
 
 /// <summary>
 /// 子プロセスをまとめる Job Object。トレイが（強制終了でも）落ちたとき、ハンドルが閉じて子と孫が全部道連れで終わる。

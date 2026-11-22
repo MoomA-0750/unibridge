@@ -25,7 +25,7 @@ Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue
   ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1
 
-Start-Process -WindowStyle Minimized -WorkingDirectory $front -FilePath cmd `
+Start-Process -WindowStyle Hidden -WorkingDirectory $front -FilePath cmd `
   -ArgumentList "/c", "set UNIBRIDGE_NEXT_DIST_DIR=$next&& pnpm exec next start -p 3000 > `"$LogDir\frontend.log`" 2>&1"
 Set-Content -Path $stateFile -Value $next
 Write-Output "画面を $next で起こしました"
