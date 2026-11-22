@@ -42,7 +42,8 @@ $env:UNIBRIDGE_NEXT_STANDALONE = "1"
 $env:UNIBRIDGE_BACKEND_ORIGIN = $BackendOrigin
 $env:UNIBRIDGE_NEXT_DIST_DIR = ".next-app"
 Set-Location (Join-Path $repo "packages\frontend")
-Run "pnpm exec next build --webpack"
+# pnpm exec は deploy 後の状態を見て install し直そうとして止まる（TTY なし）ので、next を直に呼ぶ
+Run "node node_modules\next\dist\bin\next build --webpack"
 Set-Location $repo
 $sa = Join-Path $repo "packages\frontend\.next-app\standalone"
 Copy-Item -Recurse $sa (Join-Path $Out "frontend")
