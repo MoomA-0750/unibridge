@@ -57,9 +57,10 @@ function Expand-Links([string]$root) {
     if ($links.Count -eq 0) { return }
     foreach ($l in $links) {
       $target = [string](@($l.Target)[0])
-      $abs = if ([IO.Path]::IsPathRooted($target)) { $target } else { [IO.Path]::GetFullPath((Join-Path $l.Parent.FullName $target)) }
-      cmd /c "rmdir `"$($l.FullName)`" 2>nul"
+      $abs = if ([IO.Path]::IsPathRooted($target)) { $target } else { [IO.Path]::GetFullPath((Join-Path (Split-Path $l.FullName -Parent) $target)) }
       if (-not (Test-Path $abs)) { throw "リンクの先が無い: $($l.FullName) -> $target" }
+      if ($l -is [IO.FileInfo]) { Remove-Item -Force $l.FullName; Copy-Item -Force $abs $l.FullName; continue }
+      cmd /c "rmdir `"$($l.FullName)`" 2>nul"
       robocopy $abs $l.FullName /E /SL /NFL /NDL /NJH /NJS /NP | Out-Null
       if ($LASTEXITCODE -ge 8) { throw "リンクの実体化に失敗（robocopy $LASTEXITCODE）: $($l.FullName)" }
     }
