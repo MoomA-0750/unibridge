@@ -150,7 +150,7 @@ sealed class StatusPage : PageBase
                                                    : L.T("サーバーを起こし直すと反映されます。", "Restart the server to apply.")),
                 });
             actual.Children.Add(Ui.Text(L.T($"読み込んでいるプロジェクト（{info.Projects.Length}）", $"Loaded projects ({info.Projects.Length})"), 13, bold: true));
-            actual.Children.Add(Ui.Text(info.Projects.Length == 0 ? L.T("なし", "none") : string.Join("、", info.Projects), 13));
+            actual.Children.Add(Ui.Text(info.Projects.Length == 0 ? L.T("なし", "none") : string.Join(L.T("、", ", "), info.Projects), 13));
         }
         finally { Interlocked.Exchange(ref probing, 0); lastProbe = DateTime.Now; }
     }
