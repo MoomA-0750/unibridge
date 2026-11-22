@@ -1,0 +1,64 @@
+﻿# 配る物（Windows アプリ）の木を組む（フェーズ1の手組みの再現。docs/plans/windows-app.md）。
+#   使い方: pwsh -File stage-win.ps1 -Out C:\ub-app\stage -NodeZip <node-win-x64.zip> -RedisZip <Redis-...-msys2.zip> [-BackendOrigin http://127.0.0.1:3101]
+# 木の形（backend が unity-editor・tool-data をリポジトリ相対で読むので、その形のまま置く）:
+#   <Out>\node\node.exe  <Out>\redis\*  <Out>\packages\backend\{dist,node_modules,scripts,assistant}
+#   <Out>\unity-editor  <Out>\tool-data  <Out>\frontend\（Next standalone。server.js は frontend\packages\frontend\server.js）
+param(
+  [Parameter(Mandatory)][string]$Out,
+  [Parameter(Mandatory)][string]$NodeZip,
+  [Parameter(Mandatory)][string]$RedisZip,
+  # 画面の /api/* の中継先。standalone では組むときに焼き込まれる（フェーズ1の確認 T5 で扱う）
+  [string]$BackendOrigin = "http://127.0.0.1:3001"
+)
+$ErrorActionPreference = "Stop"
+$repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+Set-Location $repo
+function Run([string]$cmd) { Write-Output "> $cmd"; cmd /c $cmd; if ($LASTEXITCODE -ne 0) { throw "失敗: $cmd" } }
+
+if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+
+Run "pnpm install --frozen-lockfile"
+
+# backend: tsc の出力を木のまま＋本番の依存だけの node_modules
+Run "pnpm --filter backend build"
+$deploy = Join-Path $Out "_backend-deploy"
+Run "pnpm --filter backend deploy --prod `"$deploy`""
+$be = Join-Path $Out "packages\backend"
+New-Item -ItemType Directory -Force -Path $be | Out-Null
+Move-Item (Join-Path $deploy "node_modules") (Join-Path $be "node_modules")
+Copy-Item (Join-Path $deploy "package.json") $be
+Remove-Item -Recurse -Force $deploy
+Copy-Item -Recurse (Join-Path $repo "packages\backend\dist") (Join-Path $be "dist")
+Copy-Item -Recurse (Join-Path $repo "packages\backend\scripts") (Join-Path $be "scripts")
+Copy-Item -Recurse (Join-Path $repo "packages\backend\assistant") (Join-Path $be "assistant")
+# 試験の資料は配らない
+Remove-Item -Recurse -Force (Join-Path $be "assistant\evals") -ErrorAction SilentlyContinue
+Copy-Item -Recurse (Join-Path $repo "unity-editor") (Join-Path $Out "unity-editor")
+Copy-Item -Recurse (Join-Path $repo "tool-data") (Join-Path $Out "tool-data")
+
+# 画面: Next standalone
+$env:UNIBRIDGE_NEXT_STANDALONE = "1"
+$env:UNIBRIDGE_BACKEND_ORIGIN = $BackendOrigin
+$env:UNIBRIDGE_NEXT_DIST_DIR = ".next-app"
+Set-Location (Join-Path $repo "packages\frontend")
+Run "pnpm exec next build --webpack"
+Set-Location $repo
+$sa = Join-Path $repo "packages\frontend\.next-app\standalone"
+Copy-Item -Recurse $sa (Join-Path $Out "frontend")
+$fe = Join-Path $Out "frontend\packages\frontend"
+New-Item -ItemType Directory -Force -Path (Join-Path $fe ".next-app") | Out-Null
+Copy-Item -Recurse (Join-Path $repo "packages\frontend\.next-app\static") (Join-Path $fe ".next-app\static")
+if (Test-Path (Join-Path $repo "packages\frontend\public")) { Copy-Item -Recurse (Join-Path $repo "packages\frontend\public") (Join-Path $fe "public") }
+
+# Node と Redis
+Expand-Archive -Path $NodeZip -DestinationPath (Join-Path $Out "_node")
+Move-Item (Get-ChildItem (Join-Path $Out "_node") -Directory | Select-Object -First 1).FullName (Join-Path $Out "node")
+Remove-Item -Recurse -Force (Join-Path $Out "_node")
+Expand-Archive -Path $RedisZip -DestinationPath (Join-Path $Out "_redis")
+Move-Item (Get-ChildItem (Join-Path $Out "_redis") -Directory | Select-Object -First 1).FullName (Join-Path $Out "redis")
+Remove-Item -Recurse -Force (Join-Path $Out "_redis")
+
+Write-Output "組みました: $Out"
+$size = (Get-ChildItem -Recurse -File $Out | Measure-Object Length -Sum)
+Write-Output ("ファイル {0} 個、{1:N0} MB" -f $size.Count, ($size.Sum / 1MB))

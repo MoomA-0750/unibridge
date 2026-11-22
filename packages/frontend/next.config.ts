@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { execSync } from "node:child_process";
+import path from "node:path";
 
 /**
  * この画面の版（git の commit。取れなければ起動の時刻）。画面に焼き込み、`/ub-build` でも返す。
@@ -22,7 +23,14 @@ const buildId = (() => {
 const backendOrigin =
   process.env.UNIBRIDGE_BACKEND_ORIGIN ?? "http://127.0.0.1:3001";
 
+/**
+ * 配る物（Windows アプリ）を組むときだけ standalone にする（2026-11-22）。指定が無い今までの立て方（next start）は変えない。
+ * pnpm ワークスペースの依存は根の node_modules の下にあるので、追う範囲を根にする
+ */
+const standalone = process.env.UNIBRIDGE_NEXT_STANDALONE === "1";
+
 const nextConfig: NextConfig = {
+  ...(standalone ? { output: "standalone" as const, outputFileTracingRoot: path.join(__dirname, "..", "..") } : {}),
   env: {
     NEXT_PUBLIC_UB_BUILD: buildId,
   },
