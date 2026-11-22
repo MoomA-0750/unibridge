@@ -130,5 +130,6 @@ backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`（`{force}`）�
 - パイプの ACL は `CurrentUserOnly` を使わない。管理者の昇格したセッション（ssh・インストーラー）からは所有者が違って弾かれたため
 - Windows の `Start-Process -Wait` は子孫（ブラウザなど）まで待って戻らない。試験では `[Diagnostics.Process]::Start` と `WaitForExit` を使う
 - 画面の `/api/*` の中継先はまだ組むときの焼き込み（3101）。トレイは backend の口を env で渡すだけで、画面の rewrites は書き換えていない
-- **未確認**: メニューの実際の操作（クリック・仕事中の確認ダイアログ・状態の表示）は目で見ていない（ssh から押せない）。本人が tofu の画面で見る。仕事中の `blocked`・force、Unity を閉じる経路、15 分近い実要求の中継、ビルド中の負荷をかけた BullMQ の長い仕事も未試験。self-contained の publish（B①）はフェーズ5で
+- メニューは tofu の画面で確かめた（11-23。スケジュールタスクで見える側のセッションに入り、UI Automation で通知領域のアイコンを右クリック→スクショ）。5項目が出て、「状態」の下に「Redis／サーバー／画面: 動いています（pid）」、アイコンは緑の点、メニューの「再起動」で3つとも別の pid で戻った。見た目は Windows 11 の丸い角ではなく従来の角の四角いメニュー（ダークモードにも従わない。直すなら ToolStripProfessionalRenderer の差し替え）
+- **未確認**: 仕事中の確認ダイアログ、仕事中の `blocked`・force、Unity を閉じる経路、15 分近い実要求の中継、ビルド中の負荷をかけた BullMQ の長い仕事も未試験。self-contained の publish（B①）はフェーズ5で
 - 試験の道具: `scripts/package/try-tray.ps1`（tofu の ssh から）。tofu のタスク ub-tray-test・ub-app\tray-out\（組んだ exe）・tray-src\（ソース）は残してある（タスクは消した）
