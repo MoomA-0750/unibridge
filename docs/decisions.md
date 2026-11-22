@@ -2012,3 +2012,4 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 推す組み合わせ: Inno Setup（ユーザー単位）＋ .NET 9 WinForms のトレイ（子の監督・Job Object・設定の窓）＋ Redis 7.2 の Windows 版（BSD のまま配れる最後の系）＋ 設定は `%APPDATA%\unibridge\config.json`（Web は読み取り専用のまま）＋ HKCU Run。
 - やめた案: Windows サービス（Session 0 では見えないデスクトップで GUI の Unity を起こせない）、MSIX（署名と AppData の仮想化）、WiX（ユーザー単位と数千ファイル）、Electron（画面はブラウザで使うので殻が要らない）、esbuild で backend を1本にする（相対パスで読む所が5か所壊れる）、WSL・Docker のまま。
 - 本人の選ぶ点 A〜G は計画の文書の末尾。
+- 本人の決定（同じ日）: A〜G は推す案どおり。ただし E（更新の知らせ）は作らず、入れ直すだけにする。appshelf は本人用の道具で、そこを見に行く方式では本人しか更新できないため。アップデーターは今は要らない。
