@@ -11,13 +11,15 @@ namespace Unibridge.App;
 sealed class MenuWindow : Window
 {
     readonly App app;
-    readonly StackPanel root = new() { Padding = new Thickness(4), Spacing = 1, Width = 264 };
+    readonly StackPanel root = new() { Spacing = 1, Width = 256, VerticalAlignment = VerticalAlignment.Top };
+    readonly Border frame = new() { Padding = new Thickness(4) };
 
     public MenuWindow(App app)
     {
         this.app = app;
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
-        Content = root;
+        frame.Child = root;
+        Content = frame;
         var p = OverlappedPresenter.Create();
         p.IsResizable = false; p.IsMaximizable = false; p.IsMinimizable = false; p.IsAlwaysOnTop = true;
         p.SetBorderAndTitleBar(true, false);
@@ -42,15 +44,18 @@ sealed class MenuWindow : Window
 
     void Place()
     {
-        root.Measure(new Windows.Foundation.Size(264, double.PositiveInfinity));
+        frame.Measure(new Windows.Foundation.Size(264, double.PositiveInfinity));
         var s = Ui.Scale(this);
-        int w = (int)((264 + 2) * s), h = (int)((root.DesiredSize.Height + 2) * s);
+        // 載ったあとは実際の高さ（ボタンのテンプレートが決まる前の見積もりは低い・高いことがあり、下に余白が出た）
+        int w = (int)(264 * s), h = (int)((root.ActualHeight > 0 ? root.ActualHeight + 8 : frame.DesiredSize.Height) * s);
         var area = DisplayArea.GetFromPoint(new PointInt32(ax, ay), DisplayAreaFallback.Nearest).WorkArea;
         int gap = (int)(10 * s);
         int px = Math.Clamp(ax - w / 2, area.X + gap, area.X + area.Width - w - gap);
         int py = ay > area.Y + area.Height / 2 ? ay - h - gap : ay + gap;
         py = Math.Clamp(py, area.Y + gap, area.Y + area.Height - h - gap);
-        AppWindow.MoveAndResize(new RectInt32(px, py, w, h));
+        // 枠・影の分を除いた「中の大きさ」で決める（外の大きさで決めると中が広がり、押したときの背景が右へはみ出した）
+        AppWindow.Move(new PointInt32(px, py));
+        AppWindow.ResizeClient(new SizeInt32(w, h));
     }
 
     void Build()

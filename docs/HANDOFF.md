@@ -14,6 +14,7 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - フェーズ3（済み、11-22。11-23 に WinUI 3 の `app/` へ作り直し。詳しくは計画の「WinUI 3 への作り直し」）: 旧 `tray/`（.NET 9 WinForms）。子の監督・起こし直し・Job Object・メニュー・`--quit/--restart [--force]`（名前付きパイプ）。tofu の別の口で、起動・起こし直し・Job Object（トレイを落とすと全部消える）・`--quit`・`--restart`・画面の中継から lifecycle が 403 を確かめた。結果と注意は計画の末尾。メニュー（5項目・状態の下の子の状態・再起動）は 11-23 に tofu の画面で確かめた。未確認は仕事中の確認ダイアログ。試験は `scripts/package/try-tray.ps1`
 - フェーズ4（設定の窓・config.json）は 11-23 の WinUI 3 の作り直しで実装済み（セットアップ・プロジェクト・ダウンロード・一般）。押して確かめていないもの: winget の導入・クローン・pull・ダウンロード削除・口を変えた再起動
 - 設定の窓の直し（11-23、本人の依頼）: タイトルバー除去・右はみ出し・状態の実態表示（管理外の口の検出とサーバーの実際の置き場）・Tailscale serve のページ。詳しくは計画の末尾。tofu の `ub-app\app-out2` が新しい版（旧 `app-out` の pid 30552 は既定の口で動いたまま・触っていない）
+- 11-23 続き: アプリは「入れ方の一つ」（本体の設定は環境変数）、先に立っている Redis・サーバー・画面は使う（auto／決めた Redis だけ）、メニューの右はみ出しを直した。tofu で偽のサーバー（3201）と 6379 の Redis を先に立てて、使う・終了しても残ることを確かめた
 - 次にやること: フェーズ5（Inno Setup・自動起動・self-contained の publish・appshelf）。`app/` は tofu でしか組めない（`dotnet build -c Release -p:Platform=x64`、組む前に `scp app/* tofu:C:/Users/MoomA/ub-app/app-src/`）。未試験: ビルド中の負荷をかけた BullMQ の長い仕事、15 分近い実要求の中継、T4（Job Object）・T6（上書き更新）
 - tofu に残したもの: `C:\Users\MoomA\ub-app\`（src は組み立て用の clone、stage は組んだ木、data は試験のデータ、dl は bundle と zip）。止めてあり、今の 3000・3001 は触っていない。要らなければ消してよい（stage の中にリンクは無い）。kite-rebuild は取りまとめ役が止めてあった（再開は取りまとめ役）
 - 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから（この枝は origin に未 push の commit がある）

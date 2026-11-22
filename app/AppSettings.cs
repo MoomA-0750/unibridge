@@ -12,6 +12,11 @@ sealed class AppSettings
     public int? RedisPort { get; set; }
     public int? BackendPort { get; set; }
     public int? FrontPort { get; set; }
+    /// <summary>auto（口に Redis が立っていればそれを使う。無ければ同梱のを起こす）／external（下の host:port の Redis だけを使う。同梱のは起こさない）</summary>
+    public string RedisMode { get; set; } = "auto";
+    /// <summary>external のときの接続先（空なら 127.0.0.1）</summary>
+    public string? RedisHost { get; set; }
+    public string? RedisPassword { get; set; }
     /// <summary>auto / ja / en</summary>
     public string Language { get; set; } = "auto";
     public bool SetupShown { get; set; }

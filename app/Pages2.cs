@@ -84,8 +84,8 @@ sealed class ProjectsPage : PageBase
             ? L.T("サーバーに届かないので、実際の置き場は分かりません。", "The server is not reachable, so the actual folder is unknown.")
             : ServerProbe.SamePath(info.ProjectsRoot, app.Cfg.ProjectsRoot)
                 ? L.T($"サーバーも同じ場所を読んでいます（{info.Projects.Length} 件）。", $"The server reads the same folder ({info.Projects.Length} projects).")
-                : L.T($"動いているサーバーは別の場所を読んでいます: {info.ProjectsRoot}（{ServerProbe.OriginText(info.RootOrigin)}・{info.Projects.Length} 件）。{(app.Sup.Backend.Foreign ? "そのサーバーはこのアプリが起こしたものではないので、ここでの変更は効きません。" : "再起動すると、ここの設定に合わせて読み直します。")}",
-                      $"The running server reads another folder: {info.ProjectsRoot} ({ServerProbe.OriginText(info.RootOrigin)}, {info.Projects.Length} projects). {(app.Sup.Backend.Foreign ? "It was not started by this app, so changing it here has no effect." : "It will follow this setting after a restart.")}");
+                : L.T($"動いているサーバーは別の場所を読んでいます: {info.ProjectsRoot}（{ServerProbe.OriginText(info.RootOrigin)}・{info.Projects.Length} 件）。{(app.Sup.Backend.Adopted ? "そのサーバーは先に立っていたもの（このアプリが起こしたものではない）なので、ここでの変更は効きません。" : "再起動すると、ここの設定に合わせて読み直します。")}",
+                      $"The running server reads another folder: {info.ProjectsRoot} ({ServerProbe.OriginText(info.RootOrigin)}, {info.Projects.Length} projects). {(app.Sup.Backend.Adopted ? "It was not started by this app, so changing it here has no effect." : "It will follow this setting after a restart.")}");
     }
 
     async Task ChangeRoot()
@@ -340,8 +340,23 @@ sealed class GeneralPage : PageBase
         ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("サーバー", "Server"), 12, dim: true), pBack } });
         ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text("Redis", 12, dim: true), pRedis } });
 
+        var rMode = new ComboBox { MinWidth = 260 };
+        rMode.Items.Add(new ComboBoxItem { Content = L.T("自動（立っていればそれを使い、無ければ同梱のを起こす）", "Auto (use a running one, otherwise start the bundled one)"), Tag = "auto" });
+        rMode.Items.Add(new ComboBoxItem { Content = L.T("決めた Redis だけを使う（同梱のは起こさない）", "Use only the Redis below (never start the bundled one)"), Tag = "external" });
+        rMode.SelectedIndex = s.RedisMode == "external" ? 1 : 0;
+        var rHost = new TextBox { Text = s.RedisHost ?? "", PlaceholderText = "127.0.0.1", Width = 220 };
+        var rPass = new PasswordBox { Password = s.RedisPassword ?? "", Width = 220 };
+        var redisBox = new StackPanel { Spacing = 8 };
+        redisBox.Children.Add(rMode);
+        redisBox.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = {
+            new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("ホスト（決めた Redis のとき）", "Host (for the fixed Redis)"), 12, dim: true), rHost } },
+            new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("パスワード（あれば）", "Password (if any)"), 12, dim: true), rPass } } } });
+
         var save = Btn(L.T("保存", "Save"), () =>
         {
+            s.RedisMode = (string)((ComboBoxItem)rMode.SelectedItem).Tag;
+            s.RedisHost = string.IsNullOrWhiteSpace(rHost.Text) ? null : rHost.Text.Trim();
+            s.RedisPassword = rPass.Password.Length == 0 ? null : rPass.Password;
             s.UnityEditorPath = string.IsNullOrWhiteSpace(unity.Text) ? null : unity.Text.Trim();
             s.FrontPort = (int)pFront.Value; s.BackendPort = (int)pBack.Value; s.RedisPort = (int)pRedis.Value;
             s.Save(app.Cfg.SettingsPath);
@@ -352,6 +367,7 @@ sealed class GeneralPage : PageBase
         Section(L.T("ログオンしたとき自動で起こす", "Start when I sign in"), auto);
         Section(L.T("Unity Editor", "Unity Editor"), unityRow, L.T("空なら既定（2022.3.22f1）の場所を見ます。", "If empty, the default location (2022.3.22f1) is used."));
         Section(L.T("口（ポート）", "Ports"), ports, L.T("このパソコンの中だけで使います。変えたときは再起動が要ります。", "Used only on this PC. A restart is needed after changing."));
+        Section("Redis", redisBox, L.T("Redis の口は上の「口」の Redis。事前に立てた Redis（Docker・WSL・別のマシン）があれば自動で使います。", "The port is the Redis one above. A Redis you started beforehand (Docker, WSL, another machine) is used automatically."));
         Body.Children.Add(save);
         Body.Children.Add(bar);
         Body.Children.Add(Ui.Text(L.T($"設定ファイル: {app.Cfg.SettingsPath}", $"Settings file: {app.Cfg.SettingsPath}"), 12, dim: true));

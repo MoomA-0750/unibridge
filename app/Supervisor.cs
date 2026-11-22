@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -14,13 +14,15 @@ sealed class Child
 {
     public required string Name { get; init; }
     public required string Label { get; init; }
-    public required int Port { get; init; }
+    public required int Port { get; set; }
     public required Func<ProcessStartInfo> MakeStart { get; init; }
     public Child? DependsOn { get; init; }
     public ChildState State { get; set; } = ChildState.Stopped;
     public string Detail { get; set; } = "";
     /// <summary>この子の口を、このアプリが起こしたのではないプロセスが使っている（旧い環境のサーバーなど）</summary>
     public bool Foreign { get; set; }
+    /// <summary>先に立っていたものをそのまま使っている（このアプリは起こしていない。止めるときも触らない）</summary>
+    public bool Adopted { get; set; }
     public Process? Process { get; set; }
     public DateTime Since { get; set; } = DateTime.Now;
     public int Restarts { get; set; }
@@ -41,6 +43,8 @@ sealed class Supervisor : IDisposable
     readonly JobObject job = new();
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10) };
     readonly object gate = new();
+    /// <summary>backend に渡す Redis の接続先（同梱のを起こすなら 127.0.0.1、先に立っているものを使うならその場所）</summary>
+    public string RedisHost { get; private set; } = "127.0.0.1";
     public Child Redis { get; }
     public Child Backend { get; }
     public Child Front { get; }
@@ -102,8 +106,9 @@ sealed class Supervisor : IDisposable
         var psi = Base(Path.Combine(cfg.Root, "node", "node.exe"), Path.Combine(cfg.Root, "packages", "backend"));
         psi.ArgumentList.Add("dist/index.js");
         psi.Environment["PORT"] = cfg.BackendPort.ToString();
-        psi.Environment["REDIS_HOST"] = "127.0.0.1";
-        psi.Environment["REDIS_PORT"] = cfg.RedisPort.ToString();
+        psi.Environment["REDIS_HOST"] = RedisHost;
+        psi.Environment["REDIS_PORT"] = Redis.Port.ToString();
+        if (cfg.Settings.RedisPassword is { Length: > 0 } rpw) psi.Environment["REDIS_PASSWORD"] = rpw;
         psi.Environment["UV_THREADPOOL_SIZE"] = "16";
         if (cfg.Settings.ProjectsRoot is { Length: > 0 } pr) psi.Environment["PROJECTS_ROOT"] = pr;
         if (cfg.Settings.UnityEditorPath is { Length: > 0 } ue) psi.Environment["UNITY_EDITOR_PATH"] = ue;
@@ -166,12 +171,28 @@ sealed class Supervisor : IDisposable
                         await Task.Delay(500, ct);
                     }
                 }
-                // 口を別のプロセスが握っていたら、起こさずにそう言う（前は口が開いていれば「動いている」と見て、
-                // 自分の子がすぐ落ちても緑のままだった）。空くまで待つ
-                if (await PortOpen(c.Port))
+                // 先に立っているものがあればそれを使う（Redis を事前に立てている場合・旧い環境のサーバーなど）。
+                // 口が開いていても中身が違うもの（別のアプリ）なら、起こさずにそう言う（前は口が開いていれば「動いている」と見て、
+                // 自分の子がすぐ落ちても緑のままだった）
+                var ex = await Existing(c);
+                if (ex == Existence.Verified)
                 {
-                    c.Foreign = true;
-                    SetState(c, ChildState.Failed, L.T($"口 {c.Port} を別のプロセスが使っています（このアプリが起こしたものではありません）", $"port {c.Port} is used by another process (not started by this app)"));
+                    c.Foreign = false; c.Adopted = true;
+                    var where = c == Redis ? $"{RedisHost}:{c.Port}" : $"127.0.0.1:{c.Port}";
+                    SetState(c, ChildState.Running, L.T($"先に立っていたものを使用: {where}", $"using the existing one: {where}"));
+                    while (!ct.IsCancellationRequested && !stopping && await StillThere(c)) await Task.Delay(3000, ct);
+                    c.Adopted = false;
+                    if (ct.IsCancellationRequested || stopping) break;
+                    SetState(c, ChildState.Starting, L.T("使っていたものが無くなりました。確かめ直します", "the one in use is gone; checking again"));
+                    continue;
+                }
+                c.Adopted = false;
+                if (ex == Existence.Conflict || ex == Existence.Unreachable)
+                {
+                    c.Foreign = ex == Existence.Conflict;
+                    SetState(c, ChildState.Failed, ex == Existence.Conflict
+                        ? L.T($"口 {c.Port} を別のプロセスが使っています（中身が違うので使えません）", $"port {c.Port} is used by something else (not usable)")
+                        : L.T($"設定した Redis（{RedisHost}:{c.Port}）に届きません", $"cannot reach the configured Redis ({RedisHost}:{c.Port})"));
                     await Task.Delay(TimeSpan.FromSeconds(5), ct);
                     continue;
                 }
@@ -260,6 +281,74 @@ sealed class Supervisor : IDisposable
         catch { }
     }
 
+    enum Existence { None, Verified, Conflict, Unreachable }
+
+    /// <summary>この子の口に、先に立っているものがあるか。Verified＝中身が合っていて使える／Conflict＝口は使われているが別物／Unreachable＝external の Redis に届かない</summary>
+    async Task<Existence> Existing(Child c)
+    {
+        var s = cfg.Settings;
+        if (c == Redis)
+        {
+            var pw = s.RedisPassword;
+            if (s.RedisMode == "external")
+            {
+                RedisHost = string.IsNullOrWhiteSpace(s.RedisHost) ? "127.0.0.1" : s.RedisHost.Trim();
+                c.Port = cfg.RedisPort;
+                return await RedisPing(RedisHost, c.Port, pw) ? Existence.Verified : Existence.Unreachable;
+            }
+            // auto: 設定の口 → 既定の 6379 の順に、立っている Redis を探す
+            RedisHost = "127.0.0.1";
+            var ports = new List<int> { cfg.RedisPort };
+            if (cfg.RedisPort != 6379 && s.RedisPort == null) ports.Add(6379);
+            foreach (var p in ports)
+            {
+                if (!await PortOpen(p)) continue;
+                if (await RedisPing("127.0.0.1", p, pw)) { c.Port = p; return Existence.Verified; }
+                if (p == cfg.RedisPort) { c.Port = p; return Existence.Conflict; }
+            }
+            c.Port = cfg.RedisPort;
+            return Existence.None;
+        }
+        if (!await PortOpen(c.Port)) return Existence.None;
+        return await HttpAlive(c) ? Existence.Verified : Existence.Conflict;
+    }
+
+    async Task<bool> StillThere(Child c) => c == Redis ? await RedisPing(RedisHost, c.Port, cfg.Settings.RedisPassword) : await HttpAlive(c);
+
+    async Task<bool> HttpAlive(Child c)
+    {
+        try
+        {
+            using var res = await http.GetAsync($"http://127.0.0.1:{c.Port}" + (c == Backend ? "/health" : "/"));
+            // backend は /health が ok のものだけ。画面は何かが答えれば（Next の 404 でも）使えるものとみなす
+            return c == Backend ? res.IsSuccessStatusCode : true;
+        }
+        catch { return false; }
+    }
+
+    static async Task<bool> RedisPing(string host, int port, string? password)
+    {
+        try
+        {
+            using var t = new TcpClient();
+            using var cts = new CancellationTokenSource(1500);
+            await t.ConnectAsync(host, port, cts.Token);
+            var st = t.GetStream();
+            async Task<string> Cmd(params string[] a)
+            {
+                var sb = new StringBuilder($"*{a.Length}\r\n");
+                foreach (var x in a) sb.Append($"${Encoding.UTF8.GetByteCount(x)}\r\n{x}\r\n");
+                await st.WriteAsync(Encoding.UTF8.GetBytes(sb.ToString()), cts.Token);
+                var buf = new byte[256];
+                var n = await st.ReadAsync(buf, cts.Token);
+                return Encoding.ASCII.GetString(buf, 0, n);
+            }
+            if (!string.IsNullOrEmpty(password) && !(await Cmd("AUTH", password)).StartsWith("+OK")) return false;
+            return (await Cmd("PING")).StartsWith("+PONG");
+        }
+        catch { return false; }
+    }
+
     static async Task<bool> PortOpen(int port)
     {
         try
@@ -301,7 +390,8 @@ sealed class Supervisor : IDisposable
     /// <summary>今止めてよいか。backend が動いていなければ止めてよい。</summary>
     public async Task<StopCheck> CanStop()
     {
-        if (Backend.State != ChildState.Running) return new StopCheck();
+        // 先に立っていたサーバーを使っているときは、止めるのは自分の子だけ。サーバーの仕事は確かめない
+        if (Backend.State != ChildState.Running || Backend.Adopted) return new StopCheck();
         try
         {
             using var res = await http.SendAsync(Lifecycle(HttpMethod.Get, "can-stop"));

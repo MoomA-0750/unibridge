@@ -119,7 +119,7 @@ sealed class StatusPage : PageBase
                 Btn(L.T("再起動", "Restart"), () => _ = app.StopOrRestart(true, true, false)),
             },
         });
-        Body.Children.Add(Ui.Text(L.T($"画面: {app.Cfg.Url}　サーバー: 127.0.0.1:{app.Cfg.BackendPort}　Redis: 127.0.0.1:{app.Cfg.RedisPort}", $"Web UI: {app.Cfg.Url}  Server: 127.0.0.1:{app.Cfg.BackendPort}  Redis: 127.0.0.1:{app.Cfg.RedisPort}"), 12, dim: true));
+        Body.Children.Add(Ui.Text(L.T($"画面: {app.Cfg.Url}　サーバー: 127.0.0.1:{app.Cfg.BackendPort}　Redis: {app.Sup.RedisHost}:{app.Sup.Redis.Port}", $"Web UI: {app.Cfg.Url}  Server: 127.0.0.1:{app.Cfg.BackendPort}  Redis: {app.Sup.RedisHost}:{app.Sup.Redis.Port}"), 12, dim: true));
         Loaded += (_, _) => { Refresh(); timer.Start(); };
         Unloaded += (_, _) => timer.Stop();
         timer.Tick += (_, _) => Refresh();
@@ -146,7 +146,7 @@ sealed class StatusPage : PageBase
                     Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false,
                     Title = L.T("このアプリの設定と違います", "Differs from this app's setting"),
                     Message = L.T($"アプリの設定（プロジェクト）は {mine} です。", $"The app setting (Projects) is {mine}.") + " "
-                        + (app.Sup.Backend.Foreign ? L.T("口を使っているのはこのアプリが起こしたサーバーではないので、アプリの設定は効きません（そのサーバーの .env で変えます）。", "The server on this port was not started by this app, so the app setting has no effect (change that server's .env).")
+                        + (app.Sup.Backend.Adopted ? L.T("使っているのは先に立っていたサーバー（このアプリが起こしたものではない）なので、アプリの設定は効きません（そのサーバーの .env で変えます）。", "The server in use was already running (not started by this app), so the app setting has no effect (change that server's .env).")
                                                    : L.T("サーバーを起こし直すと反映されます。", "Restart the server to apply.")),
                 });
             actual.Children.Add(Ui.Text(L.T($"読み込んでいるプロジェクト（{info.Projects.Length}）", $"Loaded projects ({info.Projects.Length})"), 13, bold: true));
