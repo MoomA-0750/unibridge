@@ -7,10 +7,12 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 ## いま進めていること: Windows 版をアプリとして入れる（2026-11-22、本人の依頼）
 
 - 依頼: (1) インストーラーで入れる (2) 起動すると redis とサーバーの設定ができる (3) 通知領域に常駐する。組めたら appshelf に載せる（appshelf の README「載せ方」）
-- 済み: 今の立て方を調べ、design-planner で案を比べた。推す案・変える場所・フェーズ・tofu で確かめる点 T1〜T6・本人の選ぶ点 A〜G は `docs/plans/windows-app.md`
-- 本人が決めた（11-22）: A〜G は推す案どおり。E だけ「入れ直すだけ」（アップデーターは作らない。appshelf は本人用で、ほかの人はそこから更新できない）。計画の文書の「決まったこと」
-- 次にやること: フェーズ1「配る物を手で組み、同梱の Node と Redis 7.2 の Windows 版で tofu で動くか確かめる」。確かめる点は計画の文書のフェーズ1と T1〜T3・T5（画面・API が 200、koffi、見えないデスクトップの Unity、Claude パネルの MCP、BullMQ の長い仕事で鍵が切れない）。Redis 7.2 のライセンスは同梱前に原文で確かめる。tofu の今の環境（3000・3001 番、ub-test-dev）は動かしたままにし、試しは別の口（例 3100・3101・Redis 6390）と別のデータの置き場で行う（本人のシーンや ~/.unibridge を触らない）。フェーズを終えたら HANDOFF を書いて commit し、次のフェーズのセッションを立てる
-- 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから
+- 計画・選ぶ点 A〜G・本人の決定（E は入れ直すだけ）: `docs/plans/windows-app.md`。**フェーズ1の結果と後のフェーズへの注意は同じ文書の末尾**
+- フェーズ1（済み、11-22）: 同梱の Node 26.7.0・Redis 7.2.16（redis-windows の msys2 ビルド）で、tofu の別の口（redis 6390・backend 3101・画面 3100、データ `C:\Users\MoomA\ub-app\data`）に起こして、画面・API・koffi・BullMQ（60 秒の長い仕事）・Unity（batch・GUI の見えないデスクトップ）・Claude パネルの MCP が通ると確かめた。組み方は `scripts/package/stage-win.ps1`、起動・停止は `try-start.ps1`・`try-stop.ps1`。つまずきと直しは decisions.md の 2026-11-22
+- 後のフェーズへ効く点: Redis の引数は Cygwin の形（`/cygdrive/c/...`）／画面の `/api/*` の中継先は組むときに焼き込まれる（backend の口を決め打ちにするか起動時に書き換える）／node_modules は hoisted のリンク無しの木／backend は `node dist/index.js` で動く（`.js` の import を直した）
+- 次にやること: フェーズ2「backend に『止まる準備』（Unity の常駐を閉じてから終わる。今は SIGTERM を扱っていない）と『今止めてよいか』の口」（127.0.0.1 だけが呼べる）。そのあとフェーズ3（トレイ）。未試験: ビルド中の負荷をかけた BullMQ の長い仕事、15 分近い実要求の中継、T4（Job Object）・T6（上書き更新）
+- tofu に残したもの: `C:\Users\MoomA\ub-app\`（src は組み立て用の clone、stage は組んだ木、data は試験のデータ、dl は bundle と zip）。止めてあり、今の 3000・3001 は触っていない。要らなければ消してよい（stage の中にリンクは無い）。kite-rebuild は取りまとめ役が止めてあった（再開は取りまとめ役）
+- 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから（この枝は origin に未 push の commit がある）
 
 ## 今どこまでできたか（2026-11-21 の時点）
 

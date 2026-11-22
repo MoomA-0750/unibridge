@@ -2013,3 +2013,11 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - やめた案: Windows サービス（Session 0 では見えないデスクトップで GUI の Unity を起こせない）、MSIX（署名と AppData の仮想化）、WiX（ユーザー単位と数千ファイル）、Electron（画面はブラウザで使うので殻が要らない）、esbuild で backend を1本にする（相対パスで読む所が5か所壊れる）、WSL・Docker のまま。
 - 本人の選ぶ点 A〜G は計画の文書の末尾。
 - 本人の決定（同じ日）: A〜G は推す案どおり。ただし E（更新の知らせ）は作らず、入れ直すだけにする。appshelf は本人用の道具で、そこを見に行く方式では本人しか更新できないため。アップデーターは今は要らない。
+
+## 2026-11-22 Windows 版アプリ化のフェーズ1: 同梱の Node・Redis 7.2 で tofu で動くか
+
+- 結果の表と後のフェーズへの注意は `docs/plans/windows-app.md` の「フェーズ1の結果」。T1・T2・T3・T5・見えないデスクトップの Unity・Claude パネルの MCP は通った
+- 決めたこと: 配る物の node_modules はシンボリックリンクの無い hoisted の木にする。backend は `deploy --prod`、画面は deploy（開発の依存も）した木で `next build`（standalone）
+- 試してやめたこと: ①standalone を `Copy-Item` で写す（シンボリックリンクを拒まれる）②`robocopy /E`（リンクを辿って回り続け 2 時間半止まった。tofu の robocopy・PowerShell を止めて stage を `rmdir /s` で消した）③リンクを写してから実体に置き換える（next が隣の `@swc/helpers` を見つけられず起動しない）④ワークスペース全体を hoisted で install（他 OS の optional 依存まで取りに行き 25 分で終わらない）
+- backend の `import "../api-errors"`（20 か所）に `.js` が無く、`node dist/index.js` が動かなかった。tsx では動いていたので気付かなかった。tsc の出力を動かす経路が要るのでソースに `.js` を付けた
+- Redis 7.2.16 のライセンス: 上流の `COPYING`（7.2.16 タグ）は BSD-3。Windows 版は redis-windows のビルド（Apache-2.0 の RedisService 付き・本体は上流のまま）で、msys-2.0.dll（Cygwin ランタイム、LGPL）などが付く。配るときは COPYING と各 DLL のライセンスを同梱する

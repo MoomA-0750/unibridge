@@ -74,3 +74,26 @@
 
 - A①（Redis 7.2 の Windows 版を同梱）・B①（self-contained）・C①（同時にはどちらか一方。移したら ub-test-dev を外す）・D①（前提の道具は同梱せず、見つかるかと入れ方を出す）・F①（変えるのはトレイの窓だけ、Web は読み取り専用）・G①（署名なし）
 - E は②: 更新は入れ直すだけ。アップデーターはまだ作らない。理由: appshelf は本人用の道具で、そこを見に行く方式だと本人しか更新できない
+
+
+## フェーズ1の結果（2026-11-22、tofu で実測）
+
+組み方は `scripts/package/stage-win.ps1`、別の口で起こす・止めるのは `try-start.ps1`・`try-stop.ps1`（口は redis 6390・backend 3101・画面 3100、データは `C:\Users\MoomA\ub-app\data`。今の 3000・3001・ub-test-dev・`~/.unibridge` は触っていない）。
+
+| 確かめる点 | 結果 |
+|---|---|
+| T1 Next standalone（Windows） | 組めた。ただし pnpm のシンボリックリンクの木はそのまま配れない。リンクを実体に置き換えると next が隣の `@swc/helpers` を見つけられず動かない。ワークスペース全体を hoisted で入れると他 OS の依存まで取りに行き 25 分で終わらない。**画面だけを `pnpm --filter frontend deploy --legacy --config.node-linker=hoisted` で作った木で組む**とリンク 0 個・37 秒で入る（standalone の tracing の根は `UNIBRIDGE_TRACE_ROOT`、画面の版は git が無いので `UNIBRIDGE_BUILD_ID`） |
+| T2 backend の木と koffi | `pnpm --filter backend deploy --legacy --prod --config.node-linker=hoisted` でリンク 0 個。同梱の node 26.7.0 で koffi 3.3.8 が読め `timeBeginPeriod(1)` が 0 で返る。`node dist/index.js` は **`../api-errors` の import に `.js` が無く動かなかった**（今まで tsx でしか動かしていなかった）ので 20 か所に `.js` を付けた |
+| T3 Redis 7.2.16（redis-windows の msys2 ビルド）と BullMQ 5.81 | 通った（`dev/checks/redis-bullmq-win.check.mjs`）。300 件・遅延・lockDuration 10 秒で 60 秒の長い仕事（途中で event loop を 3 秒ふさぐ）で stalled 0・失敗 0・BGSAVE 成功。ビルド中の負荷をかけた長い仕事は未試験 |
+| T5 standalone の中継 | 画面 3100 から backend 3101 へ `/api/*` が通る（projects・tasks・settings 200）。`proxyTimeout` 900000 は焼き込まれている。15 分近い実要求では試していない |
+| 見えないデスクトップの Unity | ub-world-test で batch・GUI の両方が起き、hierarchy-dump が BullMQ 経由で完了（batch は初回 105 秒、GUI への切り替えは 38 秒）。GUI の親は `windows-hidden-desktop.ps1` の PowerShell で、主窓の無い状態 |
+| Claude パネルの MCP | 同梱の node で MCP を起こして `mcp__unibridge__get_status` が通った（haiku・8 秒） |
+
+大きさ（組んだ木 7071 ファイル 212MB）: node 111MB・画面 50MB・redis 29MB・backend 21MB。常駐時のメモリは backend 227MB・画面 76MB・redis 19MB。
+
+後のフェーズへ渡す注意:
+- **Redis の引数は Cygwin の形**（`/cygdrive/c/...`）。`C:/...` を渡すと `/cygdrive/c/Users/MoomA/C:/...` と読む。設定ファイルの中の `dir` は `C:/...` でよい。Redis は ssh のセッションが閉じると一緒に落ちる（トレイが起こす前提なら問題ない）。`ulimit` の都合で maxclients が 3168 に下がる
+- **画面の `/api/*` の中継先は組むときに焼き込まれる**（3101 で組んだので 3101 を向いた）。配る物は backend の口を決め打ちにするか、起動時に `required-server-files.json` の rewrites を書き換える
+- backend の設定の既定: `PROJECTS_ROOT` の既定は `~/UnityProjects`、`UNITY_EDITOR_PATH` の既定は 2022.3.22f1 の決め打ち。設定の窓（フェーズ4）で埋める
+- `pnpm exec` は deploy の後に install し直そうとして TTY が無く止まるので、組み立てでは next を `node node_modules\next\dist\bin\next` で直に呼ぶ
+- Windows の PowerShell 5.1 は BOM の無い日本語の .ps1 を読み違える。ssh の `powershell -Command` に複雑な引用符を渡さない
