@@ -4,6 +4,14 @@
 
 unibridge（Unity エディターを Web から操作する）の試作。仕様の正本は `SPEC.md`、経緯・決めたこと・試してやめたことは `docs/decisions.md`。
 
+## いま進めていること: Windows 版をアプリとして入れる（2026-11-22、本人の依頼）
+
+- 依頼: (1) インストーラーで入れる (2) 起動すると redis とサーバーの設定ができる (3) 通知領域に常駐する。組めたら appshelf に載せる（appshelf の README「載せ方」）
+- 済み: 今の立て方を調べ、design-planner で案を比べた。推す案・変える場所・フェーズ・tofu で確かめる点 T1〜T6・本人の選ぶ点 A〜G は `docs/plans/windows-app.md`
+- **本人の判断待ち**: A〜G（phase-board の check にも記録）。了承が来るまで実装しない
+- 次にやること: 了承の内容で計画の文書を直し、フェーズ1（配る物を手で組み、同梱の Node・Redis で tofu で動かす）から。フェーズごとにセッションを替える
+- 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから
+
 ## 今どこまでできたか（2026-11-21 の時点）
 
 - 11-21: dotfiles の型の設計の手順7（本人の依頼）。MCP の alwaysLoad はパネルの中だけ（`UNIBRIDGE_PERMISSION_UI=1` か `UNIBRIDGE_ALWAYS_LOAD=1`）。外には initialize の短い instructions と、外だけの遅延の道具 `get_guide`（topic なしで使い方、topic で skill の本文）。パネルの指示の正本は `packages/backend/assistant/guide.md`（`<!-- panel -->`・`<!-- outside -->` で分ける。claude.ts・MCP・bench が読む）。パネルの指示と tools/list は前と1字も同じ。確かめ: `dev/checks/assistant-guide.check.mts`。測り: unibridge で `claude -p` 36.4k → 29.4k、bench の full は前後 32,221、evals 69/72（前 34/36 と同じ項目が落ちる）。tofu に反映・push 済み（0a556ea・913e8b3）。dotfiles の `docs/notes/2026-11-21-after-apply-measure.md` に追記（dotfiles は commit だけ、push していない）

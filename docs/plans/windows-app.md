@@ -1,0 +1,72 @@
+# Windows 版をアプリとして入れる（計画、2026-11-22）
+
+本人の依頼: (1) インストーラーで入れられる (2) 起動すると redis とサーバーの設定ができる (3) 通知領域に常駐する。
+この文書は設計の比べと推す案。**本人の了承前で、実装はしていない。**
+
+## 今の立て方（調べた事実）
+
+- 画面 Next.js（:3000、/api/* を backend へ rewrite）＋ backend Hono/Node（:3001、`tsx watch`）＋ Redis（BullMQ の仕事の列だけ）
+- tofu の起動: タスクスケジューラ ub-test-dev（ログオン中のみ）→ `scripts/prod/start.ps1` → `front.ps1`（next build → next start）。ログは `%LOCALAPPDATA%\unibridge-logs`
+- 設定: `packages/backend/.env`。Web の設定パネルは読み取り専用（decisions 2026-08-12 Q5-a）。データは `~/.unibridge`
+- Redis: WSL（FedoraLinux-44）の podman。`.env` の REDIS_HOST は WSL の IP で、Windows の再起動で変わる。**11-22 に見たとき WSL は Stopped**（＝ Redis が落ちていた見込み）。ビルド中に WSL の Redis が遅れて BullMQ の鍵の延長が切れた件もある（decisions 2026-11-01）
+- 前提の道具: Node・pnpm・git・vrc-get・claude CLI（winget）・Unity Hub・Chrome/Edge・tailscale
+- 更新: git pull → index.ts の時刻を触る → 画面が変わったら front.ps1
+- tofu にある道具: dotnet SDK 9、cargo、tailscale（Inno Setup などは無い。入れられる）
+
+## 推す案
+
+| 軸 | 推す案 | 主な理由 |
+|---|---|---|
+| インストーラー | Inno Setup。管理者なし（`PrivilegesRequired=lowest`）で `%LOCALAPPDATA%\Programs\unibridge` に入れる | 「アプリと機能」に載る・上書き更新・AppMutex。WiX は数千ファイルとユーザー単位が重い、MSIX は署名と AppData の仮想化が Unity・外の CLI と読めない |
+| 同梱 | node.exe（版を固定）、backend は tsc の出力を木のまま＋`pnpm deploy --prod` の node_modules、Next は `output: "standalone"`、unity-editor・tool-data・assistant・scripts、Redis | backend はリポジトリの中を相対パスで読む所が5か所あり、1本にまとめると壊れる |
+| 常駐アプリ | .NET 9 WinForms（NotifyIcon）。新しく `tray/` | トレイと設定の窓が標準で作れる。tofu に dotnet 9、visor の先例。WinUI 3 はトレイが標準に無い |
+| 子の監督 | トレイが redis・backend・frontend を起こし、落ちたら起こし直す。Job Object でまとめて止める | トレイを落としても node・redis が残らない |
+| Redis | Windows で直に動く 7.2 系（redis-windows の MSYS2/Cygwin ビルド）を同梱し、127.0.0.1 の専用の口で起こす | 7.2 までは BSD-3 で配れる（7.4 以降は RSAL/SSPL、8 は AGPL を含む。同梱前に原文で確かめる）。WSL の止まり・IP の変化・遅れがまとめて消える |
+| 設定の画面 | トレイの WinForms の窓。初回は自動で開く。保存は `%APPDATA%\unibridge\config.json`、トレイが環境変数で backend に渡す（config.ts は変えずに読める） | backend・Redis が起きなくても直せる。Web の画面は読み取り専用のまま（Q5-a を崩さない） |
+| データ | 今の `~/.unibridge` のまま | tofu・手元と同じ |
+| 自動起動 | `HKCU\...\Run`（設定の窓で入り切り、アンインストールで消す） | 管理者不要、タスクマネージャーで切れる |
+| サービスにしない | Windows サービス（Session 0）では見えないデスクトップで GUI の Unity を起こせない | ログオンしたユーザーのセッションで動く常駐アプリが要件に合う |
+| 更新 | 第1段: インストーラーを入れ直す。インストーラーがトレイに止まるよう頼み、トレイは走っている仕事（/api/tasks・Claude の返答）を確かめてから止める。第2段: トレイが appshelf の `/api/apps` を見て新版を知らせる | |
+
+## 変える場所
+
+新しく作る
+- `tray/`: .NET 9 WinForms（子の監督・config.json・設定の窓・メニュー「ブラウザで開く／状態／ログを開く／再起動／設定／終了」）
+- `installer/unibridge.iss`: Inno Setup（日本語、AppMutex、Run キー、アンインストール）
+- `scripts/package/build-win.ps1`（BOM 付き）: backend build → pnpm deploy --prod → next build（standalone）→ static を写す → node.exe・redis を置く → dotnet publish → iscc
+
+変える既存のファイル
+- `packages/frontend/next.config.ts`: standalone（指定があるときだけ）、outputFileTracingRoot
+- `packages/backend/src/index.ts`＋新しい routes: 127.0.0.1 だけが呼べる「止まる準備」（Unity の常駐を閉じてから終わる。今は SIGTERM を扱っていない）と「今止めてよいか」
+- `packages/backend/src/routes/settings.ts`＋設定パネル: 値の出どころに「アプリの設定」を足し、「トレイの設定で変える」と案内
+- `.gitignore`、根の `package.json`（`package:win`）
+- 文書: `SPEC.md`（全体・19. 設定と表示・未決事項）、`docs/decisions.md`、`README.md`
+
+## 手順（フェーズ）
+
+1. 配る物を手で組み、同梱の Node と Redis で動くか tofu で確かめる（画面・API が 200、koffi、見えないデスクトップの Unity、Claude パネルの MCP、BullMQ の長い仕事で鍵が切れない）
+2. backend に「止まる準備」「止めてよいか」の口
+3. トレイアプリ（監督・メニュー・Job Object）
+4. 設定の窓と config.json（Unity の場所・プロジェクトの置き場・ブラウザ・画面の口・自動起動。見つかるものは自動で埋め、vrc-get・claude・git が見つかるかを出す）
+5. Inno Setup と自動起動（管理者なしで入る、上書き更新で設定とデータが残る、アンインストールで Run キーが消える）→ appshelf に載せる
+6. 更新の知らせ（第2段）
+7. tofu の ub-test-dev からの移行
+
+## tofu で確かめる不確かな点
+
+- T1: pnpm ワークスペースの Next standalone が Windows でシンボリックリンクの EPERM にならないか（駄目なら組むときだけ hoisted）
+- T2: `pnpm deploy --prod` の node_modules で koffi が同梱の node から読めるか、大きさ（koffi の他 OS 分を削る）
+- T3: redis-windows 7.2 で BullMQ 5 が通るか（Lua・ブロッキング・鍵の延長、ビルド中の負荷）。駄目なら Garnet で同じ試験
+- T4: Job Object の中の backend が起こす Unity・claude・Chrome の扱い（トレイが落ちたら道連れでよいか、見えないデスクトップの PowerShell が抜けるか）
+- T5: standalone の server.js で rewrites と proxyTimeout 15 分が今と同じに効くか
+- T6: 上書き更新のとき、インストーラーから「止まる準備」を呼べるか、仕事中なら更新を待たせられるか
+
+## 本人に決めてもらう点（推す方が先）
+
+- A. Redis: (1) 7.2 の Windows 版を同梱 / (2) Garnet（.NET・MIT）を同梱 / (3) BullMQ をやめて自前の列（依存は消えるが jobs まわりの15ファイルを作り直す）
+- B. トレイの .NET: (1) self-contained（大きいが相手の PC に何も要らない） / (2) .NET 9 Desktop Runtime を入れてもらう
+- C. tofu の試験環境: (1) どちらか一方だけ動く（使用中を見つけたら止まる）。移したら ub-test-dev を外す / (2) 別の口・別のデータの置き場で並べる
+- D. 前提の道具（git・vrc-get・claude・Unity Hub・Chrome）: (1) 同梱せず、設定の窓で見つかるかと winget の入れ方を出す / (2) vrc-get だけ同梱
+- E. 更新の知らせ: (1) appshelf を見に行く（見に行く先は設定で変えられる） / (2) 入れ直すだけ
+- F. 設定を変える所: (1) トレイの窓だけ、Web は読み取り専用のまま / (2) Web の画面からも書ける
+- G. 署名: (1) 署名なし（SmartScreen の警告を受け入れる。本人以外に配るときに考え直す） / (2) 今から署名する

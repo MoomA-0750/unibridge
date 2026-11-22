@@ -2004,3 +2004,11 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - get_guide は設計どおり遅延（alwaysLoad なし）。instructions が名前を出すので ToolSearch で取れる。毎回の会話に乗せるほど要らない
 - 測り: bench の full は前後とも 32,221（Sonnet）。外で unibridge を登録した分は約 1.0k（outside 20,224・outsideNoMcp 19,219）
 - レビュー（change-reviewer）の指摘で直した: skill はパネル向けに書いてあるので、外の get_guide では頭に「カード・選択肢の塊・絵は描かれない」と一言足す（skill そのものを panel/outside で分けるのはやめた。5 つの skill に印が散ると読みにくい）。guide.md の頭の BOM を取る。印の打ち間違いを見張る `dev/checks/assistant-guide.check.mts`。check-no-tool-names の claude.ts の許可は当てはまる行が無くなったので外した（guide.md は .md で、この検査は skill と同じく見ない）
+
+## 2026-11-22 Windows 版をアプリとして入れる（設計の比べ、未実装）
+
+- 本人の依頼: インストーラーで入れる・起動すると redis とサーバーの設定ができる・通知領域に常駐する。案の比べと推す案は `docs/plans/windows-app.md`。
+- 調べた事実: tofu の Redis は WSL の podman で、REDIS_HOST は WSL の IP（再起動で変わる）。11-22 に見たとき WSL は Stopped だった。2026-11-01 の鍵の延長の件と合わせ、Windows で直に動く Redis を同梱する案を推す。
+- 推す組み合わせ: Inno Setup（ユーザー単位）＋ .NET 9 WinForms のトレイ（子の監督・Job Object・設定の窓）＋ Redis 7.2 の Windows 版（BSD のまま配れる最後の系）＋ 設定は `%APPDATA%\unibridge\config.json`（Web は読み取り専用のまま）＋ HKCU Run。
+- やめた案: Windows サービス（Session 0 では見えないデスクトップで GUI の Unity を起こせない）、MSIX（署名と AppData の仮想化）、WiX（ユーザー単位と数千ファイル）、Electron（画面はブラウザで使うので殻が要らない）、esbuild で backend を1本にする（相対パスで読む所が5か所壊れる）、WSL・Docker のまま。
+- 本人の選ぶ点 A〜G は計画の文書の末尾。
