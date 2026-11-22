@@ -46,7 +46,12 @@ Set-Location (Join-Path $repo "packages\frontend")
 Run "node node_modules\next\dist\bin\next build --webpack"
 Set-Location $repo
 $sa = Join-Path $repo "packages\frontend\.next-app\standalone"
-Copy-Item -Recurse $sa (Join-Path $Out "frontend")
+# standalone の node_modules には pnpm のシンボリックリンクが入っている。Copy-Item は拒まれるので robocopy で写し、
+# 写した先に実体を置く（インストーラーはリンクを作れない前提）。robocopy は 8 未満の終了コードが成功
+robocopy $sa (Join-Path $Out "frontend") /E /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "standalone の複写に失敗（robocopy $LASTEXITCODE）" }
+$links = @(Get-ChildItem (Join-Path $Out "frontend") -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
+Write-Output ("standalone のリンク（写した先）: {0} 個" -f $links.Count)
 $fe = Join-Path $Out "frontend\packages\frontend"
 New-Item -ItemType Directory -Force -Path (Join-Path $fe ".next-app") | Out-Null
 Copy-Item -Recurse (Join-Path $repo "packages\frontend\.next-app\static") (Join-Path $fe ".next-app\static")
