@@ -14,3 +14,7 @@ Thumbs.db
 
 # 実測時のUnityログ（生成物）
 dev/**/probe/unity.log
+
+# トレイアプリ（.NET）の生成物
+tray/bin/
+tray/obj/

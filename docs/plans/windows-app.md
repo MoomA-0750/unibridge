@@ -107,3 +107,28 @@ backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`（`{force}`）�
 - 止める手順: `can-stop` → 仕事中なら本人に確かめて待つ/force → `POST /stop` → プロセスの消えるのを見る → redis を止める。/stop は返事のあと 50ms で動き、Unity を閉じる間（数秒〜）終わらない。長く待っても消えなければ Job Object で落とす
 - 未確認: Unity を閉じる実際の経路（手元の Unity か tofu で）、画面から中継して 403 になること（T6 の上書き更新でインストーラーから呼ぶ前に）
 
+
+
+## フェーズ3の結果（2026-11-22、tofu で実測）
+
+`tray/`（.NET 9 WinForms、`unibridge-tray.exe`）。redis → backend → 画面の順に子を起こして見張り、落ちたら 1・2・4…30 秒の間隔で起こし直す（60 秒続いたら間隔を戻す）。全部を1つの Job Object（KILL_ON_JOB_CLOSE）に入れる。メニューは「ブラウザで開く（太字・ダブルクリックも同じ）／状態（各子の状態）／ログを開く／再起動／終了」。アイコンの点の色で全体の状態（緑・黄・赤・灰）。ログは `<data>\logs\{redis,backend,frontend,tray}.log`（5MB で `.1` に回す）。口・置き場は今はコマンドライン（`--root --data --redis-port --backend-port --front-port`。フェーズ4で config.json へ）。`--data` を付けると backend に `UNIBRIDGE_CONFIG_DIR`・`SCREENSHOT_DIR` も渡す（試験用の別の置き場）。
+
+| 確かめた点 | 結果 |
+|---|---|
+| 起動 | tofu の別の口（6390・3101・3100）で3つとも立ち、画面の `/api/projects` が 200。今の 3000・3001 は触っていない |
+| 落ちたら起こし直す | backend の node を強制終了 → 数秒で別の pid で立ち直った |
+| T4 Job Object | トレイを強制終了すると redis・backend・画面が即全部消える（`procs=0`、口も閉じた）。Unity・claude・Chrome を起こしている最中は未試験 |
+| 止める（`--quit`） | `can-stop` → `/stop` → backend が自分で exit 0（0.1 秒、Unity なし）→ redis に SHUTDOWN NOSAVE → トレイも終わる。全体 0.8 秒 |
+| 再起動（`--restart`） | 同じ手順で止めて起こし直し、3つとも戻った |
+| 二重起動 | 同じ backend の口のトレイは1つだけ（Global ミューテックス）。2つ目は画面を開いて終わる（ダイアログは出さない） |
+| 画面の中継から lifecycle | 画面の口から `/api/lifecycle/can-stop` は 403（フェーズ2の未確認が済んだ） |
+
+外からの頼み口: 名前付きパイプ `unibridge-tray-<backend の口>`（同じユーザーの SID だけ許す）。`unibridge-tray.exe --quit|--restart [--force]` が頼み、終了コード 0＝通った・2＝仕事中で止めなかった（`blocked: …` を標準エラーへ。コンソールは無いので WinExe では見えない）・1＝トレイが見つからない・失敗。フェーズ5のインストーラー（T6）はこれを使う。
+
+フェーズ4・5へ渡す注意:
+- backend の exit 0 は「/stop で閉じて終わった」とみなし起こし直さない（更新のインストーラーと争わない）。メニューの「再起動」で起こせる。0 以外は落ちたとみなして起こし直す
+- パイプの ACL は `CurrentUserOnly` を使わない。管理者の昇格したセッション（ssh・インストーラー）からは所有者が違って弾かれたため
+- Windows の `Start-Process -Wait` は子孫（ブラウザなど）まで待って戻らない。試験では `[Diagnostics.Process]::Start` と `WaitForExit` を使う
+- 画面の `/api/*` の中継先はまだ組むときの焼き込み（3101）。トレイは backend の口を env で渡すだけで、画面の rewrites は書き換えていない
+- **未確認**: メニューの実際の操作（クリック・仕事中の確認ダイアログ・状態の表示）は目で見ていない（ssh から押せない）。本人が tofu の画面で見る。仕事中の `blocked`・force、Unity を閉じる経路、15 分近い実要求の中継、ビルド中の負荷をかけた BullMQ の長い仕事も未試験。self-contained の publish（B①）はフェーズ5で
+- 試験の道具: `scripts/package/try-tray.ps1`（tofu の ssh から）。tofu のタスク ub-tray-test・ub-app\tray-out\（組んだ exe）・tray-src\（ソース）は残してある（タスクは消した）

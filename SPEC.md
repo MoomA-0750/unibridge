@@ -424,7 +424,7 @@
 - プロジェクトの置き場・Unity の場所・データの置き場などは `.env` が正で、画面では読み取り専用（現在値と、既定値か `.env` かだけを出す）。（仮）
 - unibridge 自身のデータ（操作履歴の控え・サムネイル・レイアウト・状態・tool-data・画面の中のブラウザのログイン状態と落としたもの）は `~/.unibridge/`（`UNIBRIDGE_CONFIG_DIR` で変えられる）に置き、Unity プロジェクトの中には置かない。（仮）
 - 画面の文字は Murecho（日本語も同じ書体）で出す。等幅の字（コンソール・Claude の返答のコード・コードの編集・キーの表示など）は1つの変数 `--font-mono`（Source Code Pro、日本語は Murecho）で出す。（仮）
-- アプリ（トレイ・インストーラー）が backend を止める・更新するための口（`/api/lifecycle/*`）。この PC の中の直の呼び出しだけを受け、接続元が loopback・中継の印（`x-forwarded-*`）が無い・Host が loopback・Origin が無い・`X-Unibridge-Lifecycle: 1` がある、をすべて満たさなければ 403 `lifecycle_forbidden`（画面から中継された呼び出しや別のページからの呼び出しは通らない）。`GET /can-stop` は今止めてよいか（`canStop`・`blockers`＝走っている人が頼んだ仕事・操作・zip の展開・ダウンロード・Claude の返答の種類と数。読むだけの仕事は数えない）。`POST /prepare-stop` は止めてよければ Unity の常駐を未保存のシーンを保存して全部閉じる（終わらない）。`POST /stop` は同じく閉じてから返事を返して終わる。仕事中は 409 `stop_blocked` と `blockers`、`{"force": true}` なら仕事中でも通す。Linux・macOS の SIGTERM/SIGINT でも Unity を閉じてから終わる。Redis に届かないときは仕事の列を数えない（3 秒で諦める）。確かめ方: `dev/checks/lifecycle.check.mts`（403 の各場合・止めてよい・stop で 0 終了・blockers）。Unity を実際に閉じる経路・中継（画面）から呼んで 403 になることは自動で確かめていない（トレイを作るフェーズ3と手元の Unity で確かめる）。（仮）
+- アプリ（トレイ・インストーラー）が backend を止める・更新するための口（`/api/lifecycle/*`）。この PC の中の直の呼び出しだけを受け、接続元が loopback・中継の印（`x-forwarded-*`）が無い・Host が loopback・Origin が無い・`X-Unibridge-Lifecycle: 1` がある、をすべて満たさなければ 403 `lifecycle_forbidden`（画面から中継された呼び出しや別のページからの呼び出しは通らない）。`GET /can-stop` は今止めてよいか（`canStop`・`blockers`＝走っている人が頼んだ仕事・操作・zip の展開・ダウンロード・Claude の返答の種類と数。読むだけの仕事は数えない）。`POST /prepare-stop` は止めてよければ Unity の常駐を未保存のシーンを保存して全部閉じる（終わらない）。`POST /stop` は同じく閉じてから返事を返して終わる。仕事中は 409 `stop_blocked` と `blockers`、`{"force": true}` なら仕事中でも通す。Linux・macOS の SIGTERM/SIGINT でも Unity を閉じてから終わる。Redis に届かないときは仕事の列を数えない（3 秒で諦める）。確かめ方: `dev/checks/lifecycle.check.mts`（403 の各場合・止めてよい・stop で 0 終了・blockers）。中継（画面）から呼んで 403 になることは tofu の組んだ木で手で確かめた（画面の口 → `/api/lifecycle/can-stop` が 403）。Unity を実際に閉じる経路は確かめていない。（仮）
 
 ## 19b. ブラウザへの通知（Web Push）
 
@@ -483,4 +483,4 @@
 2. **Inspector が2つある**: Unity の本物の Inspector（右）と、unibridge 独自の Properties パネル。後者を残すのか、どちらでしか出来ないことを無くしていくのか。
 3. **通しでまだ出来ていないこと**（`dev/active/avatar-kaihen-e2e/tasks.md`）: 新規 AnimationClip の作成（ツールがファイル保存ダイアログを出す）、本物の別衣装での Setup Outfit、スマホ実機での窓操作（ドラッグとスクロールの兼ね合い）、元の服を一度に隠す、アップロードでの複数ファイル選択、浮かせる窓の型をツールごとに覚える。どれを、いつやるか。
 4. **バックログの残り**: コンポーネントの削除を Overrides の小窓から戻す以外の手段。コマンドパレットの後にやるか。
-5. **Windows 版をアプリとして入れる**（2026-11-22 の依頼）: 作り方は本人が決めた（`docs/plans/windows-app.md` の「決まったこと」）。作っている途中で、できたら SPEC の本文へ移す。
+5. **Windows 版をアプリとして入れる**（2026-11-22 の依頼）: 作り方は本人が決めた（`docs/plans/windows-app.md` の「決まったこと」）。トレイ（`tray/`）はフェーズ3まで済み（結果は同じ文書の末尾）。作っている途中で、できたら SPEC の本文へ移す。
