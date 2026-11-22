@@ -24,9 +24,7 @@ Run "pnpm install --frozen-lockfile"
 Run "pnpm --filter backend build"
 # node_modules はシンボリックリンクの無い並び（hoisted）で作る。インストーラーはリンクを作れない前提
 $be = Join-Path $Out "packages\backend"
-$env:npm_config_node_linker = "hoisted"
-Run "pnpm --filter backend deploy --legacy --prod `"$be`""
-Remove-Item Env:\npm_config_node_linker
+Run "pnpm --filter backend deploy --legacy --prod --config.node-linker=hoisted `"$be`""
 $beLinks = @(Get-ChildItem (Join-Path $be "node_modules") -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
 Write-Output ("backend の node_modules のリンク: {0} 個" -f $beLinks.Count)
 # deploy は package の中身（src・dist 含む）も写すので、要る物だけに置き直す
