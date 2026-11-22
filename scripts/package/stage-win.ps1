@@ -22,13 +22,15 @@ Run "pnpm install --frozen-lockfile"
 
 # backend: tsc の出力を木のまま＋本番の依存だけの node_modules
 Run "pnpm --filter backend build"
-$deploy = Join-Path $Out "_backend-deploy"
-Run "pnpm --filter backend deploy --legacy --prod `"$deploy`""
+# node_modules はシンボリックリンクの無い並び（hoisted）で作る。インストーラーはリンクを作れない前提
 $be = Join-Path $Out "packages\backend"
-New-Item -ItemType Directory -Force -Path $be | Out-Null
-Move-Item (Join-Path $deploy "node_modules") (Join-Path $be "node_modules")
-Copy-Item (Join-Path $deploy "package.json") $be
-Remove-Item -Recurse -Force $deploy
+$env:npm_config_node_linker = "hoisted"
+Run "pnpm --filter backend deploy --legacy --prod `"$be`""
+Remove-Item Env:\npm_config_node_linker
+$beLinks = @(Get-ChildItem (Join-Path $be "node_modules") -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
+Write-Output ("backend の node_modules のリンク: {0} 個" -f $beLinks.Count)
+# deploy は package の中身（src・dist 含む）も写すので、要る物だけに置き直す
+foreach ($d in "dist","scripts","assistant","src") { Remove-Item -Recurse -Force (Join-Path $be $d) -ErrorAction SilentlyContinue }
 Copy-Item -Recurse (Join-Path $repo "packages\backend\dist") (Join-Path $be "dist")
 Copy-Item -Recurse (Join-Path $repo "packages\backend\scripts") (Join-Path $be "scripts")
 Copy-Item -Recurse (Join-Path $repo "packages\backend\assistant") (Join-Path $be "assistant")
