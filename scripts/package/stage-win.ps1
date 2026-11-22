@@ -23,7 +23,7 @@ Run "pnpm install --frozen-lockfile"
 # backend: tsc の出力を木のまま＋本番の依存だけの node_modules
 Run "pnpm --filter backend build"
 $deploy = Join-Path $Out "_backend-deploy"
-Run "pnpm --filter backend deploy --prod `"$deploy`""
+Run "pnpm --filter backend deploy --legacy --prod `"$deploy`""
 $be = Join-Path $Out "packages\backend"
 New-Item -ItemType Directory -Force -Path $be | Out-Null
 Move-Item (Join-Path $deploy "node_modules") (Join-Path $be "node_modules")
