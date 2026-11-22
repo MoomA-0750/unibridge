@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { apiError } from "../api-errors";
+import { apiError } from "../api-errors.js";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   LayoutStoreError,

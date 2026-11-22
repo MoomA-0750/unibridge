@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { apiError } from "../api-errors";
+import { apiError } from "../api-errors.js";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";

@@ -1,6 +1,6 @@
 import { config } from "../config.js";
 import { Hono } from "hono";
-import { apiError } from "../api-errors";
+import { apiError } from "../api-errors.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";

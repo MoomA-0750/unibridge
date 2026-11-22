@@ -1,5 +1,5 @@
 import fs from "fs";
-import { CodedError, type ApiErrorCode, type ApiErrorParams } from "../api-errors";
+import { CodedError, type ApiErrorCode, type ApiErrorParams } from "../api-errors.js";
 import path from "path";
 import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";

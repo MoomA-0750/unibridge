@@ -1,6 +1,6 @@
 import fs from "fs";
 import { ACCOUNT_CONFIG_KEY, ACCOUNT_ORIGIN_CONFIG_KEY, accountForUrl, gitAuthEnv } from "../git/accounts.js";
-import { CodedError } from "../api-errors";
+import { CodedError } from "../api-errors.js";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";

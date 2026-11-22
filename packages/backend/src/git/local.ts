@@ -1,6 +1,6 @@
 import { execFile } from "child_process";
 import { remoteEnv } from "./accounts.js";
-import { CodedError } from "../api-errors";
+import { CodedError } from "../api-errors.js";
 import fs from "fs";
 import path from "path";
 import { promisify } from "util";

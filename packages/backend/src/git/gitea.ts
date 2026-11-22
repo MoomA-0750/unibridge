@@ -1,5 +1,5 @@
 import { config } from "../config.js";
-import { CodedError } from "../api-errors";
+import { CodedError } from "../api-errors.js";
 
 // ---------------------------------------------------------------------------
 // Gitea REST API クライアント

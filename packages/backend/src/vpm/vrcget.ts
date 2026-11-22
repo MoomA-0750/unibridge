@@ -1,5 +1,5 @@
 import { execFile } from "child_process";
-import { CodedError } from "../api-errors";
+import { CodedError } from "../api-errors.js";
 import { promisify } from "util";
 import path from "path";
 import os from "os";

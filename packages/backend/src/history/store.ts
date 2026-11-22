@@ -4,7 +4,7 @@ import {
   apiError,
   type ApiErrorCode,
   type ApiErrorParams,
-} from "../api-errors";
+} from "../api-errors.js";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";

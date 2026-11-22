@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { config } from "../config.js";
 import { isReadOnlyJob } from "../jobs/quiet.js";
 import { jobEvents } from "../jobs/worker.js";
-import { apiError, CodedError } from "../api-errors";
+import { apiError, CodedError } from "../api-errors.js";
 import { requireWindowsUsable } from "../unity/window-gate.js";
 import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";

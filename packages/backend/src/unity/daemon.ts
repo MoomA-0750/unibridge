@@ -2,7 +2,7 @@ import { perfRecord } from "../perf/trace.js";
 import { execFileSync, spawn } from "child_process";
 import { cacheServerArgs } from "./cache-server.js";
 import crypto from "crypto";
-import { CodedError } from "../api-errors";
+import { CodedError } from "../api-errors.js";
 import fs from "fs";
 import http from "http";
 import net from "net";

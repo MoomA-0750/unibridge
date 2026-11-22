@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { config } from "../config.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { apiError } from "../api-errors";
+import { apiError } from "../api-errors.js";
 import { getCurrentProject } from "../projects/manager.js";
 import {
   ASSISTANT_MODES,

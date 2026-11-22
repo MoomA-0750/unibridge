@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
-import { apiError } from "../api-errors";
+import { apiError } from "../api-errors.js";
 import { listToolAdapters } from "../tools/adapters.js";
 import { listToolAdapterOutcomes } from "../tools/adapter-outcomes.js";
 import type { ToolAdapterRunResult } from "@unibridge/shared";

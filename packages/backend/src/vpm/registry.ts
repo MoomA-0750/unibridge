@@ -1,5 +1,5 @@
 import fs from "fs";
-import { CodedError } from "../api-errors";
+import { CodedError } from "../api-errors.js";
 import path from "path";
 import os from "os";
 import {

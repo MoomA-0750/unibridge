@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { apiError, CodedError } from "../api-errors";
+import { apiError, CodedError } from "../api-errors.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import fs from "fs";

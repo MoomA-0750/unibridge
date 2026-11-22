@@ -18,7 +18,10 @@ function Run([string]$cmd) { Write-Output "> $cmd"; cmd /c $cmd; if ($LASTEXITCO
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 
-Run "pnpm install --frozen-lockfile"
+# 全体を hoisted（シンボリックリンクの無い並び）で入れる。pnpm のリンクを実体に置き換えると、next などが
+# 隣の node_modules（@swc/helpers）を見つけられず起動しなかった（tofu、2026-11-22）。CI=true は作り直しの確認を自動で通す
+$env:CI = "true"
+Run "pnpm install --frozen-lockfile --config.node-linker=hoisted"
 
 # backend: tsc の出力を木のまま＋本番の依存だけの node_modules
 Run "pnpm --filter backend build"
