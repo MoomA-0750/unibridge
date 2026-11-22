@@ -2187,6 +2187,8 @@ export const ja = {
   "tasks.job.upload-list-avatars": "アバターの一覧",
   "tasks.job.history-revert": "操作履歴の巻き戻し",
   "error.unity_busy": "Unity が作業の途中です。終わってから終了してください。",
+  "error.lifecycle_forbidden": "この口は、この PC から直接呼んだときだけ使えます。",
+  "error.stop_blocked": "作業の途中なので、今は止められません。",
   "error.unity_mode_unsaved_scenes":
     "未保存のシーンがあります（{scenes}）。切り替えると Unity を開き直すので、先に保存してください",
   "editor_windows.type_placeholder": "打つ文字（最後にクリックした所へ送ります）",

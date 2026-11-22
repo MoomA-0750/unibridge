@@ -2021,3 +2021,13 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 試してやめたこと: ①standalone を `Copy-Item` で写す（シンボリックリンクを拒まれる）②`robocopy /E`（リンクを辿って回り続け 2 時間半止まった。tofu の robocopy・PowerShell を止めて stage を `rmdir /s` で消した）③リンクを写してから実体に置き換える（next が隣の `@swc/helpers` を見つけられず起動しない）④ワークスペース全体を hoisted で install（他 OS の optional 依存まで取りに行き 25 分で終わらない）
 - backend の `import "../api-errors"`（20 か所）に `.js` が無く、`node dist/index.js` が動かなかった。tsx では動いていたので気付かなかった。tsc の出力を動かす経路が要るのでソースに `.js` を付けた
 - Redis 7.2.16 のライセンス: 上流の `COPYING`（7.2.16 タグ）は BSD-3。Windows 版は redis-windows のビルド（Apache-2.0 の RedisService 付き・本体は上流のまま）で、msys-2.0.dll（Cygwin ランタイム、LGPL）などが付く。配るときは COPYING と各 DLL のライセンスを同梱する
+
+## 2026-11-22 Windows 版アプリ化のフェーズ2: backend の「止まる準備」と「今止めてよいか」
+
+- 口: `GET /api/lifecycle/can-stop`、`POST /api/lifecycle/prepare-stop`、`POST /api/lifecycle/stop`（`{force}`）。実装は `packages/backend/src/lifecycle.ts` と `routes/lifecycle.ts`。仕様は SPEC.md 19 の終わり。
+- 「127.0.0.1 だけ」は接続元の確かめだけでは足りない。画面（Next）が `/api/*` を同じ PC の 127.0.0.1 から中継するので、Tailscale の向こうの人の呼び出しも backend には 127.0.0.1 から来る。中継の印（`x-forwarded-for` など）・Host・Origin・専用ヘッダ `X-Unibridge-Lifecycle`（ブラウザの別ページは非単純ヘッダを付けるとプリフライトで CORS に断られる）を合わせて見る。DNS rebinding も Host で断る。
+- 止める順: Unity の常駐を `stopUnityDaemonSaving`（未保存のシーンを保存して閉じる）で全部閉じてから終わる。backend だけが先に終わると Unity が誰にも把握されない孤児になる（daemon.ts の stopUnityDaemon のコメント）。Windows は SIGTERM を拾えないので、トレイは `POST /stop` で頼む前提。SIGTERM/SIGINT は Linux・macOS のために同じ処理を付けた。
+- 「止めてよいか」の数え方: 人が頼んだ仕事（読むだけの仕事は止まってもやり直すので除く）・操作・zip の展開・ダウンロード・Claude の返答。全部の仕事の列（写し含む）を見る（右上の一覧の `unityQueue` は今のプロジェクトの列だけなので使わなかった）。Redis に届かないと BullMQ の読みは待ち続けるので 3 秒で諦め、数えない（動いていない列に仕事は無い）。
+- やめたこと: force を既定にする案（更新中に本人の仕事を壊す）。/stop を「準備」と1つにする案（インストーラーは Unity を閉じるだけで backend は後で自分で止めたいことがある。prepare-stop と stop は別にした）。
+- 確かめられていないこと: 本物の Unity を閉じる経路（このマシンに Redis・動かせる Unity が無く、HTTP の確かめは Redis なしの backend で行った）、中継を通して 403 になること（Next が `x-forwarded-for` を付ける前提）。フェーズ3・手元の Unity で確かめる。
+

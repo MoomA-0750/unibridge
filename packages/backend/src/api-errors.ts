@@ -121,6 +121,8 @@ export type ApiErrorCode =
   | "x_failed"
   | "unity_in_modal"
   | "unity_busy"
+  | "lifecycle_forbidden"
+  | "stop_blocked"
   | "tool_adapter_not_found"
   | "tool_adapter_not_runnable"
   | "tool_adapter_step_no_result"
@@ -190,6 +192,9 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   x_failed: "Could not read X: {detail}",
   unity_in_modal: "Unity is showing a dialog. Answer or close it first.",
   unity_busy: "Unity is in the middle of a task. Stop it after the task finishes.",
+  // アプリの止まる・更新する口（routes/lifecycle.ts）
+  lifecycle_forbidden: "This endpoint can only be called directly from this PC.",
+  stop_blocked: "Work is in progress, so it is not safe to stop now.",
   // L4。レシピは**ユーザーが手で置くファイル**なので、無い・読めないは
   // 壊れたのではなく普通に起きる。params.id にファイル名（拡張子なし）
   tool_adapter_not_found: "No recipe named {id} was found.",

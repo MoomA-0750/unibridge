@@ -40,6 +40,8 @@ import { layoutsRouter } from "./routes/layouts.js";
 import { editorWindowsRouter } from "./routes/editor-windows.js";
 import { toolAdaptersRouter } from "./routes/tool-adapters.js";
 import { assistantRouter } from "./routes/assistant.js";
+import { lifecycleRouter } from "./routes/lifecycle.js";
+import { shutdown } from "./lifecycle.js";
 import { animationRouter } from "./routes/animation.js";
 import { startWorker } from "./jobs/worker.js";
 import { getCurrentProject, ProjectNotOpenError } from "./projects/manager.js";
@@ -206,6 +208,7 @@ app.route("/api/assistant", assistantRouter);
 app.route("/api/browser", browserRouter);
 app.route("/api/booth", boothRouter);
 app.route("/api/x", xRouter);
+app.route("/api/lifecycle", lifecycleRouter);
 
 // ---------------------------------------------------------------------------
 // 起動
@@ -219,6 +222,10 @@ process.on("unhandledRejection", (reason) => {
 process.on("uncaughtException", (err) => {
   reportLog("system", `[Server] 拾われなかった例外: ${err.stack ?? err.message}`, "error");
 });
+
+// 終了の合図（Linux・macOS の SIGTERM/SIGINT）。Unity の常駐を閉じてから終わる。
+// Windows のプロセスの強制終了は拾えないので、トレイは POST /api/lifecycle/stop で頼む
+for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void shutdown(sig));
 
 // 旧い置き場（PROJECTS_ROOT直下の .unibridge-*）から ~/.unibridge/ へ移す。
 // **状態ファイルを読む前に済ませる**（getCurrentProject が新しい場所を見るため）

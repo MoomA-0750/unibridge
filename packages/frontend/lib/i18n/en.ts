@@ -2132,6 +2132,8 @@ export const en: Record<keyof typeof ja, string> = {
   "tasks.job.upload-list-avatars": "Avatar list",
   "tasks.job.history-revert": "Revert from history",
   "error.unity_busy": "Unity is in the middle of a task. Stop it after the task finishes.",
+  "error.lifecycle_forbidden": "This endpoint can only be called directly from this PC.",
+  "error.stop_blocked": "Work is in progress, so it is not safe to stop now.",
   "error.unity_mode_unsaved_scenes":
     "Save the scenes with unsaved changes before switching ({scenes}). Switching reopens Unity and the changes would be lost",
   "editor_windows.type_placeholder": "Text to type (sent where you last clicked)",

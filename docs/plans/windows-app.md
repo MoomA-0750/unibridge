@@ -97,3 +97,13 @@
 - backend の設定の既定: `PROJECTS_ROOT` の既定は `~/UnityProjects`、`UNITY_EDITOR_PATH` の既定は 2022.3.22f1 の決め打ち。設定の窓（フェーズ4）で埋める
 - `pnpm exec` は deploy の後に install し直そうとして TTY が無く止まるので、組み立てでは next を `node node_modules\next\dist\bin\next` で直に呼ぶ
 - Windows の PowerShell 5.1 は BOM の無い日本語の .ps1 を読み違える。ssh の `powershell -Command` に複雑な引用符を渡さない
+
+## フェーズ2の結果（2026-11-22）
+
+backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`（`{force}`）を足した。127.0.0.1 の直の呼び出しだけ（中継・別ページは 403）。仕事中は 409 `stop_blocked`。止めるときは Unity の常駐を保存して閉じてから終わる。SIGTERM/SIGINT も同じ。理由・やめた案は decisions.md の同じ日付、仕様は SPEC.md 19 の終わり。確かめ: `dev/checks/lifecycle.check.mts`。
+
+フェーズ3（トレイ）へ渡す注意:
+- 呼ぶときは `X-Unibridge-Lifecycle: 1` と Host を 127.0.0.1（または localhost）にし、Origin・`x-forwarded-*` を付けない。口は backend の口（画面の口ではない）
+- 止める手順: `can-stop` → 仕事中なら本人に確かめて待つ/force → `POST /stop` → プロセスの消えるのを見る → redis を止める。/stop は返事のあと 50ms で動き、Unity を閉じる間（数秒〜）終わらない。長く待っても消えなければ Job Object で落とす
+- 未確認: Unity を閉じる実際の経路（手元の Unity か tofu で）、画面から中継して 403 になること（T6 の上書き更新でインストーラーから呼ぶ前に）
+

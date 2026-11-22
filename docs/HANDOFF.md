@@ -10,7 +10,8 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - 計画・選ぶ点 A〜G・本人の決定（E は入れ直すだけ）: `docs/plans/windows-app.md`。**フェーズ1の結果と後のフェーズへの注意は同じ文書の末尾**
 - フェーズ1（済み、11-22）: 同梱の Node 26.7.0・Redis 7.2.16（redis-windows の msys2 ビルド）で、tofu の別の口（redis 6390・backend 3101・画面 3100、データ `C:\Users\MoomA\ub-app\data`）に起こして、画面・API・koffi・BullMQ（60 秒の長い仕事）・Unity（batch・GUI の見えないデスクトップ）・Claude パネルの MCP が通ると確かめた。組み方は `scripts/package/stage-win.ps1`、起動・停止は `try-start.ps1`・`try-stop.ps1`。つまずきと直しは decisions.md の 2026-11-22
 - 後のフェーズへ効く点: Redis の引数は Cygwin の形（`/cygdrive/c/...`）／画面の `/api/*` の中継先は組むときに焼き込まれる（backend の口を決め打ちにするか起動時に書き換える）／node_modules は hoisted のリンク無しの木／backend は `node dist/index.js` で動く（`.js` の import を直した）
-- 次にやること: フェーズ2「backend に『止まる準備』（Unity の常駐を閉じてから終わる。今は SIGTERM を扱っていない）と『今止めてよいか』の口」（127.0.0.1 だけが呼べる）。そのあとフェーズ3（トレイ）。未試験: ビルド中の負荷をかけた BullMQ の長い仕事、15 分近い実要求の中継、T4（Job Object）・T6（上書き更新）
+- フェーズ2（済み、11-22）: backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`。127.0.0.1 の直の呼び出しだけ（画面の中継・別ページは 403）、仕事中は 409、force で通す。止めるとき Unity の常駐を保存して閉じてから終わる。結果とフェーズ3への注意は計画の末尾、理由は decisions.md。確かめ `dev/checks/lifecycle.check.mts`。未確認: Unity を実際に閉じる経路・中継から呼んで 403 になること
+- 次にやること: フェーズ3（トレイ: .NET 9 WinForms、子の監督・Job Object・メニュー。止めるときは上の口を使う）。未試験: ビルド中の負荷をかけた BullMQ の長い仕事、15 分近い実要求の中継、T4（Job Object）・T6（上書き更新）
 - tofu に残したもの: `C:\Users\MoomA\ub-app\`（src は組み立て用の clone、stage は組んだ木、data は試験のデータ、dl は bundle と zip）。止めてあり、今の 3000・3001 は触っていない。要らなければ消してよい（stage の中にリンクは無い）。kite-rebuild は取りまとめ役が止めてあった（再開は取りまとめ役）
 - 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから（この枝は origin に未 push の commit がある）
 

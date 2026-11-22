@@ -212,6 +212,12 @@ function isBusy(r: Running | null): r is Running {
 // 返答している間は、そのプロジェクトの Unity を閉じない（誰も画面を開いていなくても。unity/keep-alive.ts）
 registerKeepAlive((projectKey) => isBusy(runs.get(projectKey) ?? null));
 
+/** どこかの会話が返答している（アプリの更新・終了で止めてよいかの確かめ用） */
+export function anyAssistantBusy(): boolean {
+  for (const r of runs.values()) if (isBusy(r)) return true;
+  return false;
+}
+
 /** 返答が済んで残っているだけのプロセスを止め、控えを書き切る（次の発言・別の会話のため） */
 function supersede(r: Running): void {
   r.superseded = true;
