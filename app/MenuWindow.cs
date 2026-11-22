@@ -56,6 +56,9 @@ sealed class MenuWindow : Window
         // 枠・影の分を除いた「中の大きさ」で決める（外の大きさで決めると中が広がり、押したときの背景が右へはみ出した）
         AppWindow.Move(new PointInt32(px, py));
         AppWindow.ResizeClient(new SizeInt32(w, h));
+        // 枠なしでも、窓が中の高さに見えない分（約 38px）を足して返してくる。余った分だけ縮める
+        var extra = AppWindow.ClientSize.Height - h;
+        if (extra > 0) AppWindow.ResizeClient(new SizeInt32(w, h - extra));
     }
 
     void Build()
