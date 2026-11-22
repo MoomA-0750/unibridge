@@ -48,11 +48,27 @@ Set-Location (Join-Path $repo "packages\frontend")
 Run "node node_modules\next\dist\bin\next build --webpack"
 Set-Location $repo
 $sa = Join-Path $repo "packages\frontend\.next-app\standalone"
-# standalone の node_modules には pnpm のシンボリックリンクが入っている。Copy-Item は拒まれるので robocopy で写し、
-# 写した先に実体を置く（インストーラーはリンクを作れない前提）。robocopy は 8 未満の終了コードが成功
-robocopy $sa (Join-Path $Out "frontend") /E /NFL /NDL /NJH /NJS /NP | Out-Null
+# standalone の node_modules には pnpm のシンボリックリンクが入っている。Copy-Item は拒み、robocopy /E は辿って回り続けた
+# （tofu で 2 時間半止まった）。リンクはリンクのまま写し（/SL）、写した先で実体に置き換える
+# （インストーラーはリンクを作れない前提）。robocopy は 8 未満の終了コードが成功
+function Expand-Links([string]$root) {
+  for ($pass = 1; $pass -le 6; $pass++) {
+    $links = @(Get-ChildItem $root -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
+    if ($links.Count -eq 0) { return }
+    foreach ($l in $links) {
+      $target = [string](@($l.Target)[0])
+      $abs = if ([IO.Path]::IsPathRooted($target)) { $target } else { [IO.Path]::GetFullPath((Join-Path $l.Parent.FullName $target)) }
+      cmd /c "rmdir `"$($l.FullName)`" 2>nul"
+      if (-not (Test-Path $abs)) { throw "リンクの先が無い: $($l.FullName) -> $target" }
+      robocopy $abs $l.FullName /E /SL /NFL /NDL /NJH /NJS /NP | Out-Null
+      if ($LASTEXITCODE -ge 8) { throw "リンクの実体化に失敗（robocopy $LASTEXITCODE）: $($l.FullName)" }
+    }
+  }
+  throw "リンクが 6 回の置き換えで無くならない: $root"
+}
+robocopy $sa (Join-Path $Out "frontend") /E /SL /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "standalone の複写に失敗（robocopy $LASTEXITCODE）" }
-$links = @(Get-ChildItem (Join-Path $Out "frontend") -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
+Expand-Links (Join-Path $Out "frontend")
 Write-Output ("standalone のリンク（写した先）: {0} 個" -f $links.Count)
 $fe = Join-Path $Out "frontend\packages\frontend"
 New-Item -ItemType Directory -Force -Path (Join-Path $fe ".next-app") | Out-Null
