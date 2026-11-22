@@ -18,10 +18,7 @@ function Run([string]$cmd) { Write-Output "> $cmd"; cmd /c $cmd; if ($LASTEXITCO
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 
-# 全体を hoisted（シンボリックリンクの無い並び）で入れる。pnpm のリンクを実体に置き換えると、next などが
-# 隣の node_modules（@swc/helpers）を見つけられず起動しなかった（tofu、2026-11-22）。CI=true は作り直しの確認を自動で通す
-$env:CI = "true"
-Run "pnpm install --frozen-lockfile --config.node-linker=hoisted"
+Run "pnpm install --frozen-lockfile"
 
 # backend: tsc の出力を木のまま＋本番の依存だけの node_modules
 Run "pnpm --filter backend build"
@@ -40,42 +37,27 @@ Remove-Item -Recurse -Force (Join-Path $be "assistant\evals") -ErrorAction Silen
 Copy-Item -Recurse (Join-Path $repo "unity-editor") (Join-Path $Out "unity-editor")
 Copy-Item -Recurse (Join-Path $repo "tool-data") (Join-Path $Out "tool-data")
 
-# 画面: Next standalone
+# 画面: Next standalone。pnpm のリンクの木は実体にしても next が隣の依存（@swc/helpers）を見つけられず動かなかったので
+# （tofu、2026-11-22）、画面だけを hoisted の木に deploy し直し（開発の依存も入れる）、そこで組む。
+# ワークスペース全体を hoisted で入れると他 OS の依存まで取りに行き 25 分で終わらなかった
+$feSrc = Join-Path $Out "_fe"
+Run "pnpm --filter frontend deploy --legacy --config.node-linker=hoisted `"$feSrc`""
 $env:UNIBRIDGE_NEXT_STANDALONE = "1"
+$env:UNIBRIDGE_TRACE_ROOT = $feSrc
+$env:UNIBRIDGE_BUILD_ID = (git rev-parse --short HEAD)
 $env:UNIBRIDGE_BACKEND_ORIGIN = $BackendOrigin
 $env:UNIBRIDGE_NEXT_DIST_DIR = ".next-app"
-Set-Location (Join-Path $repo "packages\frontend")
-# pnpm exec は deploy 後の状態を見て install し直そうとして止まる（TTY なし）ので、next を直に呼ぶ
+Set-Location $feSrc
 Run "node node_modules\next\dist\bin\next build --webpack"
 Set-Location $repo
-$sa = Join-Path $repo "packages\frontend\.next-app\standalone"
-# standalone の node_modules には pnpm のシンボリックリンクが入っている。Copy-Item は拒み、robocopy /E は辿って回り続けた
-# （tofu で 2 時間半止まった）。リンクはリンクのまま写し（/SL）、写した先で実体に置き換える
-# （インストーラーはリンクを作れない前提）。robocopy は 8 未満の終了コードが成功
-function Expand-Links([string]$root) {
-  for ($pass = 1; $pass -le 6; $pass++) {
-    $links = @(Get-ChildItem $root -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
-    if ($links.Count -eq 0) { return }
-    foreach ($l in $links) {
-      $target = [string](@($l.Target)[0])
-      $abs = if ([IO.Path]::IsPathRooted($target)) { $target } else { [IO.Path]::GetFullPath((Join-Path (Split-Path $l.FullName -Parent) $target)) }
-      if (-not (Test-Path $abs)) { throw "リンクの先が無い: $($l.FullName) -> $target" }
-      if ($l -is [IO.FileInfo]) { Remove-Item -Force $l.FullName; Copy-Item -Force $abs $l.FullName; continue }
-      cmd /c "rmdir `"$($l.FullName)`" 2>nul"
-      robocopy $abs $l.FullName /E /SL /NFL /NDL /NJH /NJS /NP | Out-Null
-      if ($LASTEXITCODE -ge 8) { throw "リンクの実体化に失敗（robocopy $LASTEXITCODE）: $($l.FullName)" }
-    }
-  }
-  throw "リンクが 6 回の置き換えで無くならない: $root"
-}
-robocopy $sa (Join-Path $Out "frontend") /E /SL /NFL /NDL /NJH /NJS /NP | Out-Null
+$fe = Join-Path $Out "frontend"
+robocopy (Join-Path $feSrc ".next-app\standalone") $fe /E /SL /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "standalone の複写に失敗（robocopy $LASTEXITCODE）" }
-Expand-Links (Join-Path $Out "frontend")
-Write-Output ("standalone のリンク（写した先）: {0} 個" -f $links.Count)
-$fe = Join-Path $Out "frontend\packages\frontend"
-New-Item -ItemType Directory -Force -Path (Join-Path $fe ".next-app") | Out-Null
-Copy-Item -Recurse (Join-Path $repo "packages\frontend\.next-app\static") (Join-Path $fe ".next-app\static")
-if (Test-Path (Join-Path $repo "packages\frontend\public")) { Copy-Item -Recurse (Join-Path $repo "packages\frontend\public") (Join-Path $fe "public") }
+Copy-Item -Recurse (Join-Path $feSrc ".next-app\static") (Join-Path $fe ".next-app\static")
+if (Test-Path (Join-Path $feSrc "public")) { Copy-Item -Recurse (Join-Path $feSrc "public") (Join-Path $fe "public") }
+$links = @(Get-ChildItem $fe -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
+Write-Output ("standalone のリンク: {0} 個" -f $links.Count)
+cmd /c "rmdir /s /q `"$feSrc`""
 
 # Node と Redis
 Expand-Archive -Path $NodeZip -DestinationPath (Join-Path $Out "_node")

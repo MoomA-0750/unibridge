@@ -8,6 +8,7 @@ import path from "node:path";
  *   受け持っていた（2026-11-14）。開いている画面が自分の版と配っている版を比べ、違えば読み込み直しを促す
  */
 const buildId = (() => {
+  if (process.env.UNIBRIDGE_BUILD_ID) return process.env.UNIBRIDGE_BUILD_ID; // git の無い所（配る物の組み立て）で組むとき
   try {
     return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
   } catch {
@@ -25,12 +26,12 @@ const backendOrigin =
 
 /**
  * 配る物（Windows アプリ）を組むときだけ standalone にする（2026-11-22）。指定が無い今までの立て方（next start）は変えない。
- * pnpm ワークスペースの依存は根の node_modules の下にあるので、追う範囲を根にする
+ * 追う範囲は、依存の node_modules を含む根（ワークスペースの根。配る物の組み立てでは deploy した置き場を UNIBRIDGE_TRACE_ROOT で渡す）
  */
 const standalone = process.env.UNIBRIDGE_NEXT_STANDALONE === "1";
 
 const nextConfig: NextConfig = {
-  ...(standalone ? { output: "standalone" as const, outputFileTracingRoot: path.join(__dirname, "..", "..") } : {}),
+  ...(standalone ? { output: "standalone" as const, outputFileTracingRoot: process.env.UNIBRIDGE_TRACE_ROOT || path.join(__dirname, "..", "..") } : {}),
   env: {
     NEXT_PUBLIC_UB_BUILD: buildId,
   },
