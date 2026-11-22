@@ -10,20 +10,36 @@ sealed class SettingsWindow : Window
 {
     readonly App app;
     readonly NavigationView nav = new() { PaneDisplayMode = NavigationViewPaneDisplayMode.Left, IsSettingsVisible = false, IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed, OpenPaneLength = 200 };
-    readonly (string tag, string glyph)[] pages = { ("status", "\uE9D9"), ("setup", "\uE90F"), ("projects", "\uE8B7"), ("downloads", "\uE896"), ("general", "\uE713") };
+    readonly (string tag, string glyph)[] pages = { ("status", "\uE9D9"), ("setup", "\uE90F"), ("projects", "\uE8B7"), ("downloads", "\uE896"), ("serve", "\uE774"), ("general", "\uE713") };
+    readonly TextBlock titleText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0), Opacity = 0.8 };
     string current = "status";
 
     public SettingsWindow(App app)
     {
         this.app = app;
         SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop();
-        Content = nav;
-        nav.SelectionChanged += (_, e) => { if (e.SelectedItemContainer?.Tag is string t) Navigate(t); };
-        Build();
+        // ★窓の大きさを先に決める。あとから変えると、最初のページだけ大きい窓の幅で並べたまま右にはみ出した
         var s = Ui.Scale(this);
         var area = DisplayArea.Primary.WorkArea;
         int w = (int)Math.Min(1180 * s, area.Width - 40), h = (int)Math.Min(820 * s, area.Height - 40);
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+
+        // 標準のタイトルバー（白い帯・アイコン）をやめ、Mica を上まで広げる。つかんで動かせる帯は残し、最小化・最大化・閉じるは重ねて出る
+        ExtendsContentIntoTitleBar = true;
+        var tb = AppWindow.TitleBar;
+        tb.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+        tb.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+        var drag = new Grid { Height = 36, Background = Ui.Transparent, Children = { titleText } };
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(nav, 1);
+        root.Children.Add(drag); root.Children.Add(nav);
+        Content = root;
+        SetTitleBar(drag);
+
+        nav.SelectionChanged += (_, e) => { if (e.SelectedItemContainer?.Tag is string t) Navigate(t); };
+        Build();
     }
 
     string Label(string tag) => tag switch
@@ -32,12 +48,14 @@ sealed class SettingsWindow : Window
         "setup" => L.T("セットアップ", "Setup"),
         "projects" => L.T("プロジェクト", "Projects"),
         "downloads" => L.T("ダウンロード", "Downloads"),
+        "serve" => "Tailscale",
         _ => L.T("一般", "General"),
     };
 
     void Build()
     {
         Title = "unibridge " + L.T("設定", "Settings");
+        titleText.Text = Title;
         nav.MenuItems.Clear();
         foreach (var (tag, glyph) in pages)
             nav.MenuItems.Add(new NavigationViewItem { Content = Label(tag), Tag = tag, Icon = new FontIcon { Glyph = glyph } });
@@ -57,6 +75,7 @@ sealed class SettingsWindow : Window
             "setup" => new SetupPage(app, this),
             "projects" => new ProjectsPage(app, this),
             "downloads" => new DownloadsPage(app),
+            "serve" => new ServePage(app, this),
             _ => new GeneralPage(app, this),
         };
     }

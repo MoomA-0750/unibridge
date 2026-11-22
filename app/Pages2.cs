@@ -10,6 +10,7 @@ sealed class ProjectsPage : PageBase
     readonly App app;
     readonly Window win;
     readonly TextBlock rootText = new() { TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock actualText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 };
     readonly StackPanel projects = new() { Spacing = 8 };
     readonly StackPanel repos = new() { Spacing = 6 };
     readonly TextBox log = LogBox();
@@ -24,6 +25,7 @@ sealed class ProjectsPage : PageBase
         var rootRow = new StackPanel { Spacing = 8 };
         rootRow.Children.Add(Ui.Text(L.T("プロジェクトの置き場", "Projects folder"), 14, bold: true));
         rootRow.Children.Add(rootText);
+        rootRow.Children.Add(actualText);
         rootRow.Children.Add(Ui.Text(L.T("この直下の Unity プロジェクトが unibridge の一覧に出ます。", "Unity projects directly under this folder appear in unibridge."), 12, dim: true));
         rootRow.Children.Add(new StackPanel
         {
@@ -68,7 +70,23 @@ sealed class ProjectsPage : PageBase
         Loaded += (_, _) => { ShowRoot(); _ = Load(); _ = LoadRepos(); };
     }
 
-    void ShowRoot() => rootText.Text = app.Cfg.ProjectsRoot;
+    void ShowRoot()
+    {
+        rootText.Text = app.Cfg.ProjectsRoot;
+        _ = ShowActual();
+    }
+
+    /// <summary>動いているサーバーが実際に使っている置き場（アプリの設定と違えば知らせる）</summary>
+    async Task ShowActual()
+    {
+        var info = await ServerProbe.Fetch(app.Cfg);
+        actualText.Text = info == null
+            ? L.T("サーバーに届かないので、実際の置き場は分かりません。", "The server is not reachable, so the actual folder is unknown.")
+            : ServerProbe.SamePath(info.ProjectsRoot, app.Cfg.ProjectsRoot)
+                ? L.T($"サーバーも同じ場所を読んでいます（{info.Projects.Length} 件）。", $"The server reads the same folder ({info.Projects.Length} projects).")
+                : L.T($"動いているサーバーは別の場所を読んでいます: {info.ProjectsRoot}（{ServerProbe.OriginText(info.RootOrigin)}・{info.Projects.Length} 件）。{(app.Sup.Backend.Foreign ? "そのサーバーはこのアプリが起こしたものではないので、ここでの変更は効きません。" : "再起動すると、ここの設定に合わせて読み直します。")}",
+                      $"The running server reads another folder: {info.ProjectsRoot} ({ServerProbe.OriginText(info.RootOrigin)}, {info.Projects.Length} projects). {(app.Sup.Backend.Foreign ? "It was not started by this app, so changing it here has no effect." : "It will follow this setting after a restart.")}");
+    }
 
     async Task ChangeRoot()
     {

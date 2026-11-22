@@ -148,3 +148,12 @@ backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`（`{force}`）�
 - PowerShell の窓: tofu の `ub-test-dev` の action を `-WindowStyle Hidden` に変え、`scripts/prod/start.ps1`・`front.ps1` の cmd の起こし方も Hidden にした（次のログオンから効く。起こす瞬間に一瞬出ることはある）。アプリ版（`unibridge.exe`）は子を `CreateNoWindow` で起こすので窓は出ない。Unity の見えないデスクトップの PowerShell は別のデスクトップにいるので出ない
 - tofu で確かめた: 起動（3つの口・画面の API 200）、メニューが出て5項目・状態の点・Mica 風の透過（英語表示）、設定の各ページ、VPM リポジトリが実際に読めた、`--restart`・`--quit` 0.8 秒で全部止まる、トレイを落とすと子が全部消える。常駐時の working set は約 185MB（WinUI の分が増えた）
 - 未確認: セットアップの「インストール」（winget の実行）・クローン・pull・ダウンロードの削除・口を変えた再起動は押していない。日本語表示の見た目。self-contained の publish（フォルダの大きさ）とインストーラー（フェーズ5）。メニューの「再起動」「終了」の仕事中ダイアログ
+
+## 設定の窓の直し（2026-11-23、本人の依頼）
+
+- 標準のタイトルバー（白い帯・アイコン）を外し、Mica を上まで広げた（`ExtendsContentIntoTitleBar`＋つかめる 36px の帯。最小化・最大化・閉じるは重なって出る）。
+- 右にはみ出す件: 原因は各ページの `StackPanel`（`HorizontalAlignment` 既定の Stretch＋`MaxWidth=900`）。窓の幅に対して中身が右へずれ、狭い中身のページほど大きくずれた（ログ上のレイアウトの幅は正しいのに描画だけずれる）。幅を自分で `min(900, 窓の幅)` に決めて中央に置くと直った。あわせて窓の大きさを Content を付ける前に決める。
+- 状態が同期しない件の切り分け: 原因は2つ。(a) アプリの既定の口（3000・3001・Redis 6391）を、tofu の旧環境（ub-test-dev）のサーバーが使っていた。子の「口が開いているか」だけで動いていると見ていたので、別のプロセスの口で「動いています」と出ていた。→ 起こす前に口が使われていたら「別のプロセスが使っています（このアプリが起こしたものではありません）」と赤で出し、5 秒おきに待つ。(b) 設定の窓の置き場・プロジェクトは config.json（既定 ~/UnityProjects）を出していて、動いているサーバーが実際に読んでいる値ではなかった。→ 状態ページにサーバーの `/api/settings`・`/api/projects` を聞いた実際の置き場・読み込んだプロジェクトを出し、アプリの設定と違えば警告（管理外のサーバーなら「そのサーバーの .env で変える」）。プロジェクトページにも同じ注記。
+- Tailscale のページ（新）: `tailscale serve status --json` を一覧（開く・削除）にし、追加（https/http・口・パス・出す先）。コマンドは `serve --bg --https=P [--set-path=/x] <target>`、削除は `serve --https=P [--set-path=/x] off`。Funnel は使わず、公開中のものは赤く出す。tofu で `https:8444/ubtest`（文字）を画面から追加→削除して元の設定に戻ることを確かめた。
+- 確かめ方: tofu で `ub-app\shot-ui.ps1`（見える側のタスクで窓を撮る。別の口の試験用インスタンス）。管理外の口は `foreign.js`（3201 で偽の /api を返す）で再現。
+

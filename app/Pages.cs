@@ -8,11 +8,14 @@ namespace Unibridge.App;
 /// <summary>設定の各ページの土台（縦に並べて、はみ出したらスクロール）</summary>
 abstract class PageBase : UserControl
 {
-    protected readonly StackPanel Body = new() { Spacing = 14, Padding = new Thickness(32, 20, 32, 28), MaxWidth = 900 };
+    protected readonly StackPanel Body = new() { Spacing = 14, Padding = new Thickness(32, 20, 32, 28), HorizontalAlignment = HorizontalAlignment.Center };
     protected PageBase(string title)
     {
         Body.Children.Add(Ui.Text(title, 28, bold: true));
-        Content = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var sv = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Disabled };
+        Content = sv;
+        // 幅は自分で決めて中央に置く（Stretch＋MaxWidth のままだと、窓の幅より外へずれて右にはみ出した）
+        sv.SizeChanged += (_, e) => Body.Width = Math.Max(0, Math.Min(900, e.NewSize.Width));
     }
 
     protected static Border Card(UIElement inner) => new()
@@ -52,17 +55,60 @@ abstract class PageBase : UserControl
     };
 }
 
+/// <summary>動いているサーバー（backend）に実際に聞いた中身。アプリ自身の設定（config.json）ではなく、サーバーが今使っている値</summary>
+sealed record ServerInfo(string ProjectsRoot, string RootOrigin, bool RootExists, string UnityEditor, string[] Projects);
+
+static class ServerProbe
+{
+    static readonly System.Net.Http.HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(4) };
+
+    public static async Task<ServerInfo?> Fetch(AppConfig cfg)
+    {
+        try
+        {
+            var b = $"http://127.0.0.1:{cfg.BackendPort}";
+            using var st = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync(b + "/api/settings"));
+            using var pr = System.Text.Json.JsonDocument.Parse(await Http.GetStringAsync(b + "/api/projects"));
+            string root = "", origin = "", unity = ""; bool exists = false;
+            foreach (var it in st.RootElement.GetProperty("projects").EnumerateArray())
+            {
+                var key = it.GetProperty("key").GetString();
+                if (key == "projectsRoot") { root = it.GetProperty("value").GetString() ?? ""; origin = it.GetProperty("origin").GetString() ?? ""; exists = it.GetProperty("exists").GetBoolean(); }
+                else if (key == "unityEditorPath") unity = it.GetProperty("value").GetString() ?? "";
+            }
+            var names = pr.RootElement.GetProperty("projects").EnumerateArray().Select(p => p.GetProperty("name").GetString() ?? "").ToArray();
+            return new ServerInfo(root, origin, exists, unity, names);
+        }
+        catch { return null; }
+    }
+
+    public static string OriginText(string origin) => origin switch
+    {
+        "env" => L.T("環境変数・.env で指定", "set by environment / .env"),
+        "default" => L.T("既定値", "default"),
+        _ => origin,
+    };
+
+    public static bool SamePath(string a, string b) =>
+        string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+}
+
 // ===== 状態 =====
 sealed class StatusPage : PageBase
 {
     readonly App app;
     readonly StackPanel rows = new() { Spacing = 8 };
+    readonly StackPanel actual = new() { Spacing = 6 };
+    int probing;
+    DateTime lastProbe = DateTime.MinValue;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     public StatusPage(App app) : base(L.T("状態", "Status"))
     {
         this.app = app;
         Body.Children.Add(Card(rows));
+        Body.Children.Add(Ui.Text(L.T("サーバーが実際に読み込んでいるもの", "What the running server actually uses"), 18, bold: true));
+        Body.Children.Add(Card(actual));
         Body.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8,
@@ -79,8 +125,39 @@ sealed class StatusPage : PageBase
         timer.Tick += (_, _) => Refresh();
     }
 
+    async Task Probe()
+    {
+        if (Interlocked.Exchange(ref probing, 1) == 1) return;
+        try
+        {
+            var info = await ServerProbe.Fetch(app.Cfg);
+            actual.Children.Clear();
+            if (info == null)
+            {
+                actual.Children.Add(Ui.Text(L.T($"サーバー（127.0.0.1:{app.Cfg.BackendPort}）に届きません。", $"Cannot reach the server (127.0.0.1:{app.Cfg.BackendPort})."), 13, dim: true));
+                return;
+            }
+            actual.Children.Add(Ui.Text(L.T("プロジェクトの置き場", "Projects folder"), 13, bold: true));
+            actual.Children.Add(Ui.Text($"{info.ProjectsRoot}　({ServerProbe.OriginText(info.RootOrigin)}{(info.RootExists ? "" : L.T("・フォルダがありません", ", folder missing"))})", 13));
+            var mine = app.Cfg.ProjectsRoot;
+            if (!ServerProbe.SamePath(mine, info.ProjectsRoot))
+                actual.Children.Add(new InfoBar
+                {
+                    Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false,
+                    Title = L.T("このアプリの設定と違います", "Differs from this app's setting"),
+                    Message = L.T($"アプリの設定（プロジェクト）は {mine} です。", $"The app setting (Projects) is {mine}.") + " "
+                        + (app.Sup.Backend.Foreign ? L.T("口を使っているのはこのアプリが起こしたサーバーではないので、アプリの設定は効きません（そのサーバーの .env で変えます）。", "The server on this port was not started by this app, so the app setting has no effect (change that server's .env).")
+                                                   : L.T("サーバーを起こし直すと反映されます。", "Restart the server to apply.")),
+                });
+            actual.Children.Add(Ui.Text(L.T($"読み込んでいるプロジェクト（{info.Projects.Length}）", $"Loaded projects ({info.Projects.Length})"), 13, bold: true));
+            actual.Children.Add(Ui.Text(info.Projects.Length == 0 ? L.T("なし", "none") : string.Join("、", info.Projects), 13));
+        }
+        finally { Interlocked.Exchange(ref probing, 0); lastProbe = DateTime.Now; }
+    }
+
     void Refresh()
     {
+        if ((DateTime.Now - lastProbe).TotalSeconds >= 5) _ = Probe();
         rows.Children.Clear();
         foreach (var c in app.Sup.All)
         {
@@ -91,6 +168,7 @@ sealed class StatusPage : PageBase
             var dot = new Ellipse { Width = 10, Height = 10, Fill = Ui.Brush(App.StateColor(c)), VerticalAlignment = VerticalAlignment.Center };
             var name = Ui.Text(c.Label, 14, bold: true); Grid.SetColumn(name, 1);
             var st = Ui.Text(App.StateText(c)); Grid.SetColumn(st, 2);
+            if (c.Foreign) st.Foreground = Ui.Brush(App.Red);
             row.Children.Add(dot); row.Children.Add(name); row.Children.Add(st);
             rows.Children.Add(row);
         }

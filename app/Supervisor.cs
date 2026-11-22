@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -19,6 +19,8 @@ sealed class Child
     public Child? DependsOn { get; init; }
     public ChildState State { get; set; } = ChildState.Stopped;
     public string Detail { get; set; } = "";
+    /// <summary>この子の口を、このアプリが起こしたのではないプロセスが使っている（旧い環境のサーバーなど）</summary>
+    public bool Foreign { get; set; }
     public Process? Process { get; set; }
     public DateTime Since { get; set; } = DateTime.Now;
     public int Restarts { get; set; }
@@ -164,6 +166,16 @@ sealed class Supervisor : IDisposable
                         await Task.Delay(500, ct);
                     }
                 }
+                // 口を別のプロセスが握っていたら、起こさずにそう言う（前は口が開いていれば「動いている」と見て、
+                // 自分の子がすぐ落ちても緑のままだった）。空くまで待つ
+                if (await PortOpen(c.Port))
+                {
+                    c.Foreign = true;
+                    SetState(c, ChildState.Failed, L.T($"口 {c.Port} を別のプロセスが使っています（このアプリが起こしたものではありません）", $"port {c.Port} is used by another process (not started by this app)"));
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    continue;
+                }
+                c.Foreign = false;
                 var started = DateTime.Now;
                 var log = Path.Combine(cfg.LogDir, c.Name + ".log");
                 RotateLog(log);
@@ -202,7 +214,7 @@ sealed class Supervisor : IDisposable
                 var deadline = DateTime.Now.AddSeconds(60);
                 while (!exited.Task.IsCompleted && DateTime.Now < deadline && !ct.IsCancellationRequested)
                 {
-                    if (await PortOpen(c.Port)) { ready = true; break; }
+                    if (await PortOpen(c.Port) && !p.HasExited) { ready = true; break; }
                     await Task.Delay(300, ct).ConfigureAwait(false);
                 }
                 if (ready) SetState(c, ChildState.Running, $"pid {p.Id}");
