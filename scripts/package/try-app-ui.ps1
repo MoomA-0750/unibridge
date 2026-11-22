@@ -1,5 +1,5 @@
-# 設定の窓・メニューのスクショ（tofu の見える側のセッションで走らせる。conhost --headless powershell で起こすと端末が出ない）
-﻿Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+﻿# 設定の窓・メニューのスクショ（tofu の見える側のセッションで走らせる。conhost --headless powershell で起こすと端末が出ない）
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @"
 using System.Runtime.InteropServices;
 public class M { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
