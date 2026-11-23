@@ -28,6 +28,7 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - 移したもの: 旧 `ub-test\config`（26GB。mirrors 21.9GB を含む）を `C:\Users\MoomA\.unibridge` に**改名で移動**（元の `.unibridge` は tool-data だけだったので `.unibridge.pre-migrate-20261123` に残した）。`%APPDATA%\unibridge\config.json` に ProjectsRoot、ユーザー環境変数 UNIBRIDGE_CACHE_SERVER=127.0.0.1:10080、自動起動（HKCU Run → install\unibridge.exe）を足した。ub-test-dev は無効化。Redis は旧が WSL（Stopped）で BullMQ の列だけ＝移す物なし（WSL の Redis は触っていない）
 - 戻し方: アプリを `--quit` → `.unibridge` を `ub-test\config` へ改名で戻し、`.unibridge.pre-migrate-20261123` を `.unibridge` に戻す → `Enable-ScheduledTask ub-test-dev`（旧 .env の REDIS_HOST は WSL の IP で、WSL を起こす必要がある）→ HKCU Run の unibridge を消す
 - つまずき: (1) ssh から起こした pwsh は ssh が閉じると一緒に消える（ビルドが tsc で止まった）→ 見える側のタスク（schtasks /it）で走らせる (2) タスクの環境では `$env:APPDATA` が空・あとから足したユーザー環境変数が見えない（起動は start-app.ps1 がレジストリから読んで渡す。ログオン時の Run は問題なし）(3) `Move-Item 元 先` は先が既存のフォルダだと中へ入れる（`.unibridge` が先にあって config がその中に入った。直して再確認済み）
+- 11-23 続き: トレイのアイコンがエクスプローラーの作り直しで消えたままになる件を直した（通知窓を HWND_MESSAGE から普通の窓へ・10 秒ごとの付け直し。decisions.md 参照）。push 済み。窓が出せないときは `install\unibridge.exe --settings`
 - 次にやること: フェーズ5（Inno Setup・自動起動・self-contained の publish・appshelf）。install の木は stage-win.ps1（画面の中継先は既定 3001）。未確認: Unity を起こす仕事（取り込み・アップロード）・Claude パネルの返答・Web Push が移行後に動くか（本人の画面で）
 - 旧 `ub-app\app-out`・`app-out2`・`stage`・`data-tray*` などの試験の物は残してある（消してよい）
 
