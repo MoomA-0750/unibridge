@@ -14,9 +14,9 @@
 export type MhtmlPart = { location: string; contentId: string; type: string; charset: string; body: Buffer };
 
 /** 埋め込む画像・フォントの上限（これを超えるものは埋め込まない）と、全体の上限 */
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 1536 * 1024;
 export const MAX_FONT_BYTES = 1024 * 1024;
-export const MAX_TOTAL_BYTES = 18 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 9 * 1024 * 1024;
 
 const TRANSPARENT_PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
@@ -115,7 +115,10 @@ function attrsOf(s: string): { name: string; value: string | null; quote: string
 const escAttr = (v: string) => v.replace(/&(?!(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);)/gi, "&amp;").replace(/"/g, "&quot;");
 const unescAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
-export function toReadable(mhtml: string, pageUrl: string, title = ""): ReadableResult {
+/** MHTML に入らないがページが読み込んだ部品（フォントなど。CDP の Page.getResourceContent で取る） */
+export type ExtraResource = { url: string; type: string; body: Buffer };
+
+export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = []): ReadableResult {
   const parts = parseMhtml(mhtml);
   const stats: ReadableResult["stats"] = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0, types: {}, unresolved: [] };
   for (const p of parts) stats.types[p.type] = (stats.types[p.type] ?? 0) + 1;
@@ -123,6 +126,13 @@ export function toReadable(mhtml: string, pageUrl: string, title = ""): Readable
   if (!main) return { url: pageUrl, title, html: "", stats };
   const byUrl = new Map<string, MhtmlPart>();
   for (const p of parts) if (p.location && p !== main) byUrl.set(p.location, p);
+  for (const x of extra) {
+    const loc = x.url.replace(/#.*$/, "");
+    if (!byUrl.has(loc)) {
+      byUrl.set(loc, { location: loc, contentId: "", type: x.type.toLowerCase(), charset: "utf-8", body: x.body });
+      stats.types[x.type] = (stats.types[x.type] ?? 0) + 1;
+    }
+  }
   let html = decodeText(main);
   const base = pageUrl || main.location;
   let budget = MAX_TOTAL_BYTES;
@@ -164,6 +174,10 @@ export function toReadable(mhtml: string, pageUrl: string, title = ""): Readable
 
   // --- 動く部品・外を読む部品を除く ---
   html = html.replace(/<!--[\s\S]*?-->/g, "");
+  // Blink が MHTML に書く宣言的 Shadow DOM は古い属性名（shadowmode など）。今の名前にして、描くときにも Shadow DOM になるように
+  html = html.replace(/<template\b([^>]*)>/gi, (_m, a: string) =>
+    `<template${a.replace(/\bshadowmode=/gi, "shadowrootmode=").replace(/\bshadowdelegatesfocus\b/gi, "shadowrootdelegatesfocus").replace(/\bshadowclonable\b/gi, "shadowrootclonable").replace(/\bshadowserializable\b/gi, "shadowrootserializable")}>`,
+  );
   html = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "");
   html = html.replace(/<script\b[^>]*\/>/gi, "");
   html = html.replace(/<noscript\b[\s\S]*?<\/noscript\s*>/gi, "");

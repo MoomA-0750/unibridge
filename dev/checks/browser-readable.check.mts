@@ -6,7 +6,7 @@
 //   - リンク・フォームの行き先が絶対 URL になる（javascript: は無効化）
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
-import { MAX_IMAGE_BYTES, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
+import { MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
 const page = "https://shop.example.com/items/1?x=1";
@@ -136,8 +136,17 @@ assert.equal(toReadable("not mhtml", page).html, "");
 // 全体の上限（大量の画像）
 const many = Array.from({ length: 12 }, (_, i) => [`--${B}`, "Content-Type: image/png", "Content-Transfer-Encoding: base64", `Content-Location: https://shop.example.com/m${i}.png`, "", Buffer.alloc(1_900_000, i + 1).toString("base64")].join("\r\n")).join("\r\n");
 const htmlMany = `<html><head></head><body>${Array.from({ length: 12 }, (_, i) => `<img src="/m${i}.png">`).join("")}</body></html>`;
+// MHTML に入らないフォント（CDP で別に取ったもの）を埋め込む
+const withFont = toReadable(mhtml, page, "商品", [{ url: "https://shop.example.com/f.woff2", type: "font/woff2", body: Buffer.from("x") }]);
+assert.ok(withFont.html.includes("data:font/woff2;base64,"));
+// 宣言的 Shadow DOM の古い属性名を今の名前に
+const sd = toReadable(
+  [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp('<html><head></head><body><x-menu><template shadowmode="open"><slot name="b"></slot></template><button slot="b">m</button></x-menu></body></html>'), `--${B}--`, ""].join("\r\n"),
+  page,
+);
+assert.ok(sd.html.includes('<template shadowrootmode="open">') && !sd.html.includes("shadowmode="), "shadowmode → shadowrootmode");
 const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlMany), many, `--${B}--`, ""].join("\r\n");
 const r2 = toReadable(m2, page);
-assert.ok(r2.stats.bytes < 19 * 1024 * 1024, "全体の上限を超えない");
+assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");
 assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
 console.log("browser-readable: ok");

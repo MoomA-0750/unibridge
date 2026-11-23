@@ -562,12 +562,35 @@ class BrowserSession {
   }
 
   /**
-   * いまのページを MHTML（DOM と、使っている CSS・画像・フォントを 1 つにまとめたもの）で取る。
+   * いまのページを MHTML（DOM と、使っている CSS・画像をまとめたもの）で取る。MHTML にはフォントが
+   * 入らないので、ページが読み込んだフォントは Page.getResourceContent で別に取る。
    * 読むモード（browser/readable.ts）が自己完結の HTML にする
    */
-  async snapshotMhtml(): Promise<string> {
+  async snapshotMhtml(): Promise<{ mhtml: string; extra: { url: string; type: string; body: Buffer }[] }> {
     const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
-    return r.data;
+    const extra: { url: string; type: string; body: Buffer }[] = [];
+    try {
+      type Res = { url: string; type: string; mimeType: string; contentSize?: number };
+      type FT = { frame: { id: string }; resources?: Res[]; childFrames?: FT[] };
+      const tree = await this.page<{ frameTree: FT }>("Page.getResourceTree");
+      const fonts: { frameId: string; res: Res }[] = [];
+      const walk = (t: FT) => {
+        for (const res of t.resources ?? []) if (res.type === "Font" && (res.contentSize ?? 0) <= 1024 * 1024) fonts.push({ frameId: t.frame.id, res });
+        for (const c of t.childFrames ?? []) walk(c);
+      };
+      walk(tree.frameTree);
+      for (const f of fonts.slice(0, 40)) {
+        try {
+          const c = await this.page<{ content: string; base64Encoded: boolean }>("Page.getResourceContent", { frameId: f.frameId, url: f.res.url });
+          extra.push({ url: f.res.url, type: f.res.mimeType || "font/woff2", body: Buffer.from(c.content, c.base64Encoded ? "base64" : "utf8") });
+        } catch {
+          /* 取れないフォントは飛ばす */
+        }
+      }
+    } catch {
+      /* フォントが取れなくても静的なコピーは作れる */
+    }
+    return { mhtml: r.data, extra };
   }
 
   /** いまのページで式を評価して値を返す（Claude の道具が読む・押す場所を探すのに使う） */
