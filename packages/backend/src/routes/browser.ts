@@ -52,6 +52,8 @@ import {
 import { HumanOnlyError, clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import { isBlmRel, resolveBlmPath } from "../booth/blm-reader.js";
 import { compress } from "hono/compress";
+import { zValidator } from "@hono/zod-validator";
+import { z } from "zod";
 import { fetchFonts, toReadable } from "../browser/readable.js";
 import { getResource, putResource } from "../browser/resource-store.js";
 import {
@@ -121,6 +123,44 @@ browserRouter.post("/readable/click", async (c) => {
     if (typeof body.id !== "number") return c.json({ ok: false }, 400);
     await browserSession.start();
     return c.json({ ok: await browserSession.clickAnnotated(body.id) });
+  } catch (e) {
+    const f = fail(e);
+    return c.json(f.body, f.status);
+  }
+});
+
+// 読むモードで画面（静的なコピー）に起きた操作（hover・入力・キー・フォーカス・スクロール・チェック・フォームの送信）を、
+// サーバーのページの同じ要素へ送る（まとめて 1 回）。入力の値は記録せず、そのままページへ渡す
+const idNum = z.number().int().min(0).max(5_000_000);
+const readEvent = z.discriminatedUnion("t", [
+  z.object({ t: z.literal("hover"), id: idNum.nullable() }),
+  z.object({ t: z.literal("input"), id: idNum, value: z.string().max(200_000) }),
+  z.object({ t: z.literal("change"), id: idNum, value: z.string().max(200_000).optional(), checked: z.boolean().optional() }),
+  z.object({
+    t: z.literal("key"),
+    id: idNum,
+    type: z.enum(["keydown", "keyup"]),
+    key: z.string().min(1).max(32),
+    code: z.string().max(32),
+    shift: z.boolean().optional(),
+    ctrl: z.boolean().optional(),
+    alt: z.boolean().optional(),
+    meta: z.boolean().optional(),
+  }),
+  z.object({ t: z.literal("focus"), id: idNum }),
+  z.object({ t: z.literal("scroll"), x: z.number().min(0).max(1_000_000), y: z.number().min(0).max(10_000_000) }),
+  z.object({
+    t: z.literal("submit"),
+    formId: idNum,
+    submitterId: idNum.optional(),
+    fields: z.array(z.object({ id: idNum, value: z.string().max(200_000).optional(), checked: z.boolean().optional() })).max(500),
+  }),
+]);
+browserRouter.post("/readable/events", zValidator("json", z.object({ events: z.array(readEvent).min(1).max(60) })), async (c) => {
+  try {
+    await browserSession.start();
+    await browserSession.readEvents(c.req.valid("json").events);
+    return c.json({ ok: true });
   } catch (e) {
     const f = fail(e);
     return c.json(f.body, f.status);

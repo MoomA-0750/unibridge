@@ -2540,6 +2540,21 @@ export function fetchBrowserReadable(tab?: string, prep = true, size?: { width: 
   });
 }
 
+/** 読むモードで画面（静的なコピー）に起きた操作。要素は `data-ubn` の印で結ぶ */
+export type ReadableEvent =
+  | { t: "hover"; id: number | null }
+  | { t: "input"; id: number; value: string }
+  | { t: "change"; id: number; value?: string; checked?: boolean }
+  | { t: "key"; id: number; type: "keydown" | "keyup"; key: string; code: string; shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean }
+  | { t: "focus"; id: number }
+  | { t: "scroll"; x: number; y: number }
+  | { t: "submit"; formId: number; submitterId?: number; fields: { id: number; value?: string; checked?: boolean }[] };
+
+/** 画面に起きた操作を、まとめて（順番どおり）サーバーのページの同じ要素へ送る */
+export function sendReadableEvents(events: ReadableEvent[], tab?: string): Promise<{ ok: boolean }> {
+  return request(`/api/browser/readable/events${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ events }) });
+}
+
 /** 読むモードで押された要素（静的なコピーの `data-ubn` の印）を、サーバーのページで押す */
 export function browserReadableClick(id: number, tab?: string): Promise<{ ok: boolean }> {
   return request(`/api/browser/readable/click${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ id }) });

@@ -198,6 +198,68 @@ export function currentBrowserTab(): string {
 /** 開いておくタブの数の上限（main を含む）。超えたら使われていない順に閉じる */
 const MAX_TABS = 6;
 
+/** 読むモードで画面から送られる操作（browser/readable の画面側 BrowserReadView が作る） */
+export type ReadEvent =
+  | { t: "hover"; id: number | null }
+  | { t: "input"; id: number; value: string }
+  | { t: "change"; id: number; value?: string; checked?: boolean }
+  | { t: "key"; id: number; type: "keydown" | "keyup"; key: string; code: string; shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean }
+  | { t: "focus"; id: number }
+  | { t: "scroll"; x: number; y: number }
+  | { t: "submit"; formId: number; submitterId?: number; fields: { id: number; value?: string; checked?: boolean }[] };
+
+/** サーバーのページの中で動かす、操作 1 つぶんの処理（印 data-ubn で要素を探す。Shadow DOM の中も） */
+const READ_EVENT_SCRIPT = `(ev) => {
+  const find = (root, id) => {
+    const el = root.querySelector('[data-ubn="' + id + '"]');
+    if (el) return el;
+    for (const h of root.querySelectorAll("*")) { if (h.shadowRoot) { const r = find(h.shadowRoot, id); if (r) return r; } }
+    return null;
+  };
+  const setValue = (el, value) => {
+    const tag = el.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") {
+      const proto = tag === "INPUT" ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+    } else if (tag === "SELECT") el.value = value;
+    else if (el.isContentEditable) el.textContent = value;
+    else return false;
+    return true;
+  };
+  const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+  if (ev.t === "scroll") { window.scrollTo(ev.x, ev.y); return true; }
+  if (ev.t === "submit") {
+    const form = find(document, ev.formId);
+    if (!form) return false;
+    for (const f of ev.fields) {
+      const el = find(document, f.id);
+      if (!el) continue;
+      if (f.checked !== undefined && (el.type === "checkbox" || el.type === "radio")) { if (el.checked !== f.checked) el.click(); }
+      else if (f.value !== undefined && setValue(el, f.value)) { fire(el, "input"); fire(el, "change"); }
+    }
+    const sub = ev.submitterId != null ? find(document, ev.submitterId) : null;
+    if (form.requestSubmit) { sub ? form.requestSubmit(sub) : form.requestSubmit(); } else form.submit();
+    return true;
+  }
+  const el = find(document, ev.id);
+  if (!el) return false;
+  if (ev.t === "input") { if (!setValue(el, ev.value)) return false; el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText" })); return true; }
+  if (ev.t === "change") {
+    if (ev.checked !== undefined && (el.type === "checkbox" || el.type === "radio")) { if (el.checked !== ev.checked) el.click(); return true; }
+    if (ev.value !== undefined) setValue(el, ev.value);
+    fire(el, "change");
+    return true;
+  }
+  if (ev.t === "focus") { try { el.focus({ preventScroll: true }); } catch (e) {} return true; }
+  if (ev.t === "key") {
+    const init = { key: ev.key, code: ev.code, bubbles: true, cancelable: true, composed: true, shiftKey: !!ev.shift, ctrlKey: !!ev.ctrl, altKey: !!ev.alt, metaKey: !!ev.meta };
+    el.dispatchEvent(new KeyboardEvent(ev.type, init));
+    if (ev.type === "keydown" && ev.key === "Enter") el.dispatchEvent(new KeyboardEvent("keypress", init));
+    return true;
+  }
+  return false;
+}`;
+
 class BrowserSession {
   private proc: ChildProcess | null = null;
   private cdp: Cdp | null = null;
@@ -664,6 +726,42 @@ class BrowserSession {
       if (typeof el.click === "function") el.click(); else fire("click", MouseEvent);
       return true;
     })(${id})`);
+  }
+
+  /**
+   * 読むモード用: 画面（静的なコピー）で起きた操作を、サーバーのページの同じ要素へ送る（印 `data-ubn` で結ぶ）。
+   * hover は CDP の本物のマウス移動（JS の mouseenter・CSS の :hover が本物と同じに動く）、入力は値を入れて
+   * input／change を発火（React などにも届く）、キーは keydown／keyup、フォーカス、スクロール、チェック。
+   * フォームの送信は、値を入れてサーバーのページで本物の送信をする（POST・ログイン・CSRF・リダイレクトもサーバー側）。
+   * 値は backend では持たず（記録せず）、そのままページへ渡す
+   */
+  async readEvents(events: ReadEvent[]): Promise<void> {
+    for (const ev of events) {
+      try {
+        if (ev.t === "hover") await this.hoverElement(ev.id);
+        else await this.evaluate(`(${READ_EVENT_SCRIPT})(${JSON.stringify(ev)})`);
+      } catch {
+        /* 要素が無くなった・ページが変わった。次の操作へ */
+      }
+    }
+  }
+
+  private async hoverElement(id: number | null): Promise<void> {
+    if (id === null) {
+      await this.page("Input.dispatchMouseEvent", { type: "mouseMoved", x: -5, y: -5, button: "none" });
+      return;
+    }
+    if (!Number.isInteger(id) || id < 0) return;
+    const at = await this.evaluate<{ x: number; y: number } | null>(`((id) => {
+      const find = (root) => { const el = root.querySelector('[data-ubn="' + id + '"]'); if (el) return el; for (const h of root.querySelectorAll("*")) { if (h.shadowRoot) { const r = find(h.shadowRoot); if (r) return r; } } return null; };
+      const el = find(document);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) return null;
+      const x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1);
+      return { x, y };
+    })(${id})`);
+    if (at) await this.page("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, button: "none" });
   }
 
   /**

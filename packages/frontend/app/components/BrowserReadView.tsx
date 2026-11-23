@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { browserNavigate, browserReadableClick, fetchBrowserReadable, fetchBrowserState } from "@/lib/api";
+import { browserNavigate, browserReadableClick, fetchBrowserReadable, fetchBrowserState, sendReadableEvents, type ReadableEvent } from "@/lib/api";
 import { morphDocument, parseSnapshot } from "@/lib/dom-morph";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -25,6 +25,10 @@ const DOM_MIN_INTERVAL_MS = 4000;
 const POLL_MS = 1500;
 /** 押した結果（メニューの開閉など）を早く見せるため、押してからこれだけ待って取り直す（2 回） */
 const AFTER_CLICK_MS = [600, 1800];
+/** 操作をまとめて送るまでの待ち・操作のあと結果を取り直すまでの待ち（続く間は延ばし、最長 EVENT_MAX_MS） */
+const EVENT_FLUSH_MS = 60;
+const EVENT_SETTLE_MS = 700;
+const EVENT_MAX_MS = 2200;
 /** パネルの幅が変わってから取り直すまでの待ち */
 const RESIZE_SETTLE_MS = 900;
 type Doc = { html: string; url: string; title: string };
@@ -161,17 +165,83 @@ export function BrowserReadView({
     };
   }, [active, tab, load, onPage]);
 
-  /** 描き終わった iframe に、押されたリンク・送信を受ける線を付ける（中のスクリプトは動かない） */
+  // --- 画面の操作をサーバーのページへ送る（まとめて。同じ種類は最新だけ） --------------------------------
+  const queue = useRef<{ key: string | null; ev: ReadableEvent }[]>([]);
+  const flushTimer = useRef<number | undefined>(undefined);
+  const settleTimer = useRef<number | undefined>(undefined);
+  const settleSince = useRef(0);
+  const lastHover = useRef<number | null | undefined>(undefined);
+
+  /** 操作のあと、続く間は待って、結果（メニューが開いた・文字に反応した…）を取り直す */
+  const scheduleRefresh = useCallback(() => {
+    const now = Date.now();
+    if (!settleSince.current) settleSince.current = now;
+    window.clearTimeout(settleTimer.current);
+    const wait = now - settleSince.current >= EVENT_MAX_MS ? 0 : EVENT_SETTLE_MS;
+    settleTimer.current = window.setTimeout(() => {
+      settleSince.current = 0;
+      void load(false);
+    }, wait);
+  }, [load]);
+
+  const flushRef = useRef<(() => void) | null>(null);
+  const flush = useCallback(() => {
+    window.clearTimeout(flushTimer.current);
+    flushTimer.current = undefined;
+    const batch = queue.current.splice(0, 60).map((x) => x.ev);
+    if (batch.length === 0) return;
+    void sendReadableEvents(batch, tab).then(scheduleRefresh, (er) => setError(er));
+    if (queue.current.length > 0) flushTimer.current = window.setTimeout(() => flushRef.current?.(), EVENT_FLUSH_MS);
+  }, [tab, scheduleRefresh]);
+  useEffect(() => {
+    flushRef.current = flush;
+  }, [flush]);
+
+
+  /** key があれば、同じ key の操作は最新に置き換える（hover・入力・スクロール・フォーカスはこれ） */
+  const push = useCallback(
+    (ev: ReadableEvent, key: string | null = null, now = false) => {
+      const q = queue.current;
+      const i = key ? q.findIndex((x) => x.key === key) : -1;
+      if (i >= 0) q[i] = { key, ev };
+      else q.push({ key, ev });
+      if (now) flush();
+      else if (flushTimer.current === undefined) flushTimer.current = window.setTimeout(() => flushRef.current?.(), EVENT_FLUSH_MS);
+    },
+    [flush],
+  );
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(flushTimer.current);
+      window.clearTimeout(settleTimer.current);
+    },
+    [],
+  );
+
+  /** 描き終わった iframe（新しい文書）に、押下・hover・入力・キー・送信などを受ける線を付ける（中のスクリプトは動かない） */
   const attach = useCallback(() => {
+    const win = frameRef.current?.contentWindow;
     const d = frameRef.current?.contentDocument;
-    if (!d) return;
+    if (!d || !win) return;
+    lastHover.current = undefined;
     const k = keep.current;
-    if (k && doc && k.url === doc.url) frameRef.current?.contentWindow?.scrollTo(0, k.y);
+    if (k && current.current && k.url === current.current.url) win.scrollTo(0, k.y);
+    // iframe の中の要素は、こちらの Element とは別の実体なので instanceof では判定できない（nodeType で見る）
+    const pathOf = (e: Event) => e.composedPath().filter((x): x is Element => (x as Node).nodeType === 1);
+    const idOf = (path: Element[]): number | null => {
+      for (const x of path) {
+        const v = x.getAttribute("data-ubn");
+        if (v != null) return Number(v);
+      }
+      return null;
+    };
+    const EDITABLE = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=image]):not([type=reset]), textarea, [contenteditable=''], [contenteditable='true']";
+
     d.addEventListener(
       "click",
       (e) => {
-        // iframe の中の要素は、こちらの Element とは別の実体なので instanceof では判定できない（nodeType で見る）
-        const path = e.composedPath().filter((x): x is Element => (x as Node).nodeType === 1);
+        const path = pathOf(e);
         const target = path[0];
         if (!target) return;
         const a = path.find((x) => x.matches?.("a[href]")) as HTMLAnchorElement | undefined;
@@ -182,15 +252,15 @@ export function BrowserReadView({
           return;
         }
         if (a && href.startsWith("#") && href.length > 1) return; // ページ内の移動はそのまま
-        // 文字を打つ欄・選ぶ欄・送信ボタンは、そのまま（送信は下の submit で取り次ぐ）
-        if (target.closest("input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, option")) return;
+        // 文字を打つ欄・選ぶ欄・チェック・ラベル・送信ボタンは、そのまま（値や送信は下の input／change／submit で送る）
+        if (target.closest(`${EDITABLE}, select, option, label, input[type=checkbox], input[type=radio]`)) return;
         const submit = target.closest("button, input[type=submit], input[type=image]") as HTMLButtonElement | HTMLInputElement | null;
         if (submit && submit.form && (submit.getAttribute("type") ?? "submit").toLowerCase() === "submit") return;
         // それ以外（メニューの開閉・タブ・もっと見る など）は、サーバーのページで同じ要素を押して、変わった結果を取り直す
-        const id = path.map((x) => x.getAttribute("data-ubn")).find((v) => v != null);
+        const id = idOf(path);
         if (id == null) return;
         e.preventDefault();
-        void browserReadableClick(Number(id), tab)
+        void browserReadableClick(id, tab)
           .then(() => {
             for (const ms of AFTER_CLICK_MS) window.setTimeout(() => void load(false), ms);
           })
@@ -198,28 +268,120 @@ export function BrowserReadView({
       },
       true,
     );
+
+    // hover: 乗った要素をサーバーのページでも本物のマウス移動で乗せる（JS の mouseenter などが動く）。外へ出たら外す
+    d.addEventListener(
+      "mouseover",
+      (e) => {
+        const id = idOf(pathOf(e));
+        if (id == null || id === lastHover.current) return;
+        lastHover.current = id;
+        push({ t: "hover", id }, "hover");
+      },
+      true,
+    );
+    d.documentElement.addEventListener("mouseleave", () => {
+      lastHover.current = null;
+      push({ t: "hover", id: null }, "hover");
+    });
+
+    // 文字入力: 打った値をサーバーの同じ欄へ（変換中は待つ。入力そのものは、ここで動くのでつっかえない）
+    const sendInput = (el: Element) => {
+      const id = idOf([el]);
+      if (id == null) return;
+      const value = (el as HTMLInputElement).value ?? el.textContent ?? "";
+      push({ t: "input", id, value }, `input:${id}`);
+    };
+    d.addEventListener(
+      "input",
+      (e) => {
+        if ((e as InputEvent).isComposing) return;
+        const el = pathOf(e)[0];
+        if (el?.matches?.(EDITABLE)) sendInput(el);
+      },
+      true,
+    );
+    d.addEventListener(
+      "compositionend",
+      (e) => {
+        const el = pathOf(e)[0];
+        if (el?.matches?.(EDITABLE)) sendInput(el);
+      },
+      true,
+    );
+    // チェック・ラジオ・選ぶ欄・欄を離れたとき
+    d.addEventListener(
+      "change",
+      (e) => {
+        const el = pathOf(e)[0] as HTMLInputElement | HTMLSelectElement | undefined;
+        const id = el ? idOf([el]) : null;
+        if (!el || id == null) return;
+        const type = (el as HTMLInputElement).type;
+        if (type === "checkbox" || type === "radio") push({ t: "change", id, checked: (el as HTMLInputElement).checked });
+        else push({ t: "change", id, value: el.value });
+      },
+      true,
+    );
+    // キー: 文字でないキー（Enter・Esc・矢印・Tab など）と、欄の外での文字キー。欄の中の文字は input で送る
+    const sendKey = (e: Event) => {
+      const ke = e as KeyboardEvent;
+      if (ke.isComposing) return;
+      const path = pathOf(e);
+      const target = path[0];
+      if (!target) return;
+      if (!(ke.key.length > 1 || !target.matches?.(EDITABLE))) return;
+      const id = idOf(path);
+      if (id == null) return;
+      push({ t: "key", id, type: e.type as "keydown" | "keyup", key: ke.key.slice(0, 32), code: (ke.code ?? "").slice(0, 32), shift: ke.shiftKey, ctrl: ke.ctrlKey, alt: ke.altKey, meta: ke.metaKey });
+    };
+    d.addEventListener("keydown", sendKey, true);
+    d.addEventListener("keyup", sendKey, true);
+    d.addEventListener(
+      "focusin",
+      (e) => {
+        const id = idOf(pathOf(e));
+        if (id != null) push({ t: "focus", id }, "focus");
+      },
+      true,
+    );
+    // スクロール: サーバーのページも同じ位置へ（スクロールで動くページ＝無限スクロール・遅延読み込みなど）
+    let scrollTimer: number | undefined;
+    win.addEventListener("scroll", () => {
+      window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => push({ t: "scroll", x: win.scrollX, y: win.scrollY }, "scroll"), 150);
+    });
+
+    // フォームの送信: 値をサーバーのページの欄へ入れて、サーバーで本物の送信をする（POST・ログイン・CSRF・リダイレクトもサーバー側）
     d.addEventListener(
       "submit",
       (e) => {
         const form = e.target as HTMLFormElement;
         e.preventDefault();
-        if ((form.method || "get").toLowerCase() !== "get") {
+        const formId = idOf([form]);
+        if (formId == null) {
           onNeedStream();
           return;
         }
-        try {
-          const u = new URL(form.getAttribute("action") || doc?.url || "", doc?.url);
-          const params = new URLSearchParams();
-          for (const [name, v] of new FormData(form)) if (typeof v === "string") params.append(name, v);
-          u.search = params.toString();
-          void browserNavigate({ url: u.href }, tab).catch((er) => setError(er));
-        } catch {
-          onNeedStream();
+        const fields: { id: number; value?: string; checked?: boolean }[] = [];
+        for (const el of Array.from(form.elements) as HTMLInputElement[]) {
+          const id = idOf([el]);
+          if (id == null) continue;
+          const type = el.type;
+          if (type === "file" || type === "submit" || type === "button" || type === "image" || type === "reset") continue;
+          if (type === "checkbox") fields.push({ id, checked: el.checked });
+          else if (type === "radio") {
+            if (el.checked) fields.push({ id, checked: true });
+          } else if ("value" in el) fields.push({ id, value: el.value });
         }
+        const sub = (e as SubmitEvent).submitter;
+        const submitterId = sub ? idOf([sub as Element]) : null;
+        push({ t: "submit", formId, ...(submitterId != null ? { submitterId } : {}), fields }, null, true);
+        // 送信のあとは移動する（loadSeq が進めば取り直される）。ここでも少し待って取り直す
+        for (const ms of [1200, 3000]) window.setTimeout(() => void load(false), ms);
       },
       true,
     );
-  }, [doc, tab, onNeedStream, load]);
+  }, [tab, onNeedStream, load, push]);
 
   return (
     <div className={styles.browserRead} ref={wrapRef}>
