@@ -31,7 +31,9 @@ sealed class TrayIcon : IDisposable
         proc = Proc;
         var cls = new WNDCLASS { lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc), hInstance = GetModuleHandle(null), lpszClassName = "UnibridgeTrayWnd" };
         RegisterClass(ref cls);
-        hwnd = CreateWindowEx(0, cls.lpszClassName, "unibridge-tray", 0, 0, 0, 0, 0, HWND_MESSAGE, IntPtr.Zero, cls.hInstance, IntPtr.Zero);
+        // ★メッセージ専用の窓（HWND_MESSAGE）は「TaskbarCreated」の一斉送信を受け取れない。エクスプローラーが作り直されたあと
+        //   アイコンが消えたままになっていた。見えない普通の窓（WS_POPUP）にする
+        hwnd = CreateWindowEx(0, cls.lpszClassName, "unibridge-tray", 0x80000000, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, cls.hInstance, IntPtr.Zero);
         taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         data = new NOTIFYICONDATA
         {
@@ -52,6 +54,16 @@ sealed class TrayIcon : IDisposable
         }
         if (msg == taskbarCreated) { Shell_NotifyIcon(NIM_ADD, ref data); return IntPtr.Zero; } // エクスプローラーが作り直されたとき
         return DefWindowProc(h, msg, w, l);
+    }
+
+    DateTime lastEnsure = DateTime.MinValue;
+
+    /// <summary>アイコンが消えていたら付け直す（TaskbarCreated を取りこぼしたときの保険。10 秒に 1 回確かめる）</summary>
+    public void Ensure()
+    {
+        if ((DateTime.Now - lastEnsure).TotalSeconds < 10) return;
+        lastEnsure = DateTime.Now;
+        if (!Shell_NotifyIcon(NIM_MODIFY, ref data)) Shell_NotifyIcon(NIM_ADD, ref data);
     }
 
     public void Set(SD.Color color, string tooltip)

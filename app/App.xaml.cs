@@ -60,6 +60,7 @@ public partial class App : Application
     {
         var (col, tip) = Overall();
         tray.Set(System.Drawing.Color.FromArgb(col.R, col.G, col.B), tip);
+        tray.Ensure();
     }
 
     internal static string StateText(Child c) => c.State switch
