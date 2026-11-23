@@ -563,42 +563,25 @@ class BrowserSession {
 
   /**
    * いまのページを MHTML（DOM と、使っている CSS・画像をまとめたもの）で取る。MHTML にはフォントが
-   * 入らないので、ページが読み込んだフォントは Page.getResourceContent で別に取る。
-   * 読むモード（browser/readable.ts）が自己完結の HTML にする
+   * 入らず、CDP の Page.getResourceContent でも取れなかったので、ページが読み込んだフォントの URL
+   * （Page.getResourceTree）だけを返し、中身は読むモード（browser/readable.ts）が公開の URL から取る
    */
-  async snapshotMhtml(): Promise<{ mhtml: string; extra: { url: string; type: string; body: Buffer }[]; diag: string }> {
+  async snapshotMhtml(): Promise<{ mhtml: string; fonts: { url: string; mime: string }[] }> {
     const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
-    const extra: { url: string; type: string; body: Buffer }[] = [];
-    let diag = "";
+    const fonts: { url: string; mime: string }[] = [];
     try {
       type Res = { url: string; type: string; mimeType: string; contentSize?: number };
-      type FT = { frame: { id: string }; resources?: Res[]; childFrames?: FT[] };
+      type FT = { resources?: Res[]; childFrames?: FT[] };
       const tree = await this.page<{ frameTree: FT }>("Page.getResourceTree");
-      const fonts: { frameId: string; res: Res }[] = [];
       const walk = (t: FT) => {
-        for (const res of t.resources ?? []) if (res.type === "Font" && (res.contentSize ?? 0) <= 1024 * 1024) fonts.push({ frameId: t.frame.id, res });
+        for (const res of t.resources ?? []) if (res.type === "Font" && /^https?:/i.test(res.url) && fonts.length < 40) fonts.push({ url: res.url, mime: res.mimeType });
         for (const c of t.childFrames ?? []) walk(c);
       };
       walk(tree.frameTree);
-      const typeCount: Record<string, number> = {};
-      const count = (t: FT) => {
-        for (const res of t.resources ?? []) typeCount[res.type] = (typeCount[res.type] ?? 0) + 1;
-        for (const c of t.childFrames ?? []) count(c);
-      };
-      count(tree.frameTree);
-      diag = `tree=${JSON.stringify(typeCount)} fonts=${fonts.length}`;
-      for (const f of fonts.slice(0, 40)) {
-        try {
-          const c = await this.page<{ content: string; base64Encoded: boolean }>("Page.getResourceContent", { frameId: f.frameId, url: f.res.url });
-          extra.push({ url: f.res.url, type: f.res.mimeType || "font/woff2", body: Buffer.from(c.content, c.base64Encoded ? "base64" : "utf8") });
-        } catch (e) {
-          diag += ` err=${e instanceof Error ? e.message.slice(0, 60) : String(e)}`;
-        }
-      }
-    } catch (e) {
-      diag += ` tree-failed=${e instanceof Error ? e.message.slice(0, 80) : String(e)}`;
+    } catch {
+      /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
-    return { mhtml: r.data, extra, diag };
+    return { mhtml: r.data, fonts };
   }
 
   /** いまのページで式を評価して値を返す（Claude の道具が読む・押す場所を探すのに使う） */

@@ -268,3 +268,52 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
   stats.bytes = Buffer.byteLength(html);
   return { url: pageUrl, title, html, stats };
 }
+
+// ---------------------------------------------------------------------------
+// フォント: MHTML にも CDP の Page.getResourceContent にも入らないので、ページが読み込んだフォントの URL
+// （Page.getResourceTree）だけを、サーバーから公開の URL として取る（Cookie は付けない）。
+// 内部ネットワークへ向かわないよう、ローカル・私用アドレスのホストは取りに行かない
+// ---------------------------------------------------------------------------
+
+export function isPublicHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".lan")) return false;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
+    const [a, b] = h.split(".").map(Number);
+    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false;
+  }
+  if (h.includes(":")) return false; // IPv6 の直指定は取らない
+  return true;
+}
+
+export async function fetchFonts(
+  fonts: { url: string; mime: string }[],
+  referer: string,
+  fetcher: (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ ok: boolean; headers: { get(n: string): string | null }; arrayBuffer(): Promise<ArrayBuffer> }> = (u, i) => fetch(u, { ...i, redirect: "follow" }),
+): Promise<ExtraResource[]> {
+  const out: ExtraResource[] = [];
+  await Promise.all(
+    fonts.slice(0, 40).map(async (f) => {
+      try {
+        const u = new URL(f.url);
+        if (!/^https?:$/.test(u.protocol) || !isPublicHost(u.hostname)) return;
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 8000);
+        try {
+          const res = await fetcher(u.href, { headers: { Referer: referer, Accept: "*/*", "User-Agent": "Mozilla/5.0 (unibridge reader)" }, signal: ctl.signal });
+          if (!res.ok) return;
+          const len = Number(res.headers.get("content-length") ?? 0);
+          if (len > MAX_FONT_BYTES) return;
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length === 0 || buf.length > MAX_FONT_BYTES) return;
+          out.push({ url: f.url, type: f.mime || "font/woff2", body: buf });
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        /* 取れないフォントは飛ばす */
+      }
+    }),
+  );
+  return out;
+}

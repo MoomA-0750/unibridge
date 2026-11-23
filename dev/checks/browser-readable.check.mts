@@ -6,7 +6,7 @@
 //   - リンク・フォームの行き先が絶対 URL になる（javascript: は無効化）
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
-import { MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
+import { MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
 const page = "https://shop.example.com/items/1?x=1";
@@ -145,6 +145,22 @@ const sd = toReadable(
   page,
 );
 assert.ok(sd.html.includes('<template shadowrootmode="open">') && !sd.html.includes("shadowmode="), "shadowmode → shadowrootmode");
+// フォントの取得: 公開のホストだけ・Cookie なし・大きすぎるものは取らない
+for (const h of ["localhost", "127.0.0.1", "10.1.2.3", "192.168.0.5", "172.16.0.1", "100.100.1.1", "169.254.1.1", "foo.local", "[::1]", "2001:db8::1"]) assert.equal(isPublicHost(h), false, `取りに行かない: ${h}`);
+for (const h of ["fonts.gstatic.com", "static.booth.pm", "8.8.8.8"]) assert.equal(isPublicHost(h), true, h);
+const calls: { url: string; headers: Record<string, string> }[] = [];
+const got = await fetchFonts(
+  [{ url: "https://fonts.gstatic.com/a.woff2", mime: "font/woff2" }, { url: "http://192.168.1.1/x.woff2", mime: "font/woff2" }, { url: "https://cdn.example.com/big.woff2", mime: "font/woff2" }, { url: "file:///etc/passwd", mime: "font/woff2" }],
+  "https://shop.example.com/",
+  async (url, init) => {
+    calls.push({ url, headers: init.headers });
+    const big2 = url.includes("big");
+    return { ok: true, headers: { get: (n: string) => (n === "content-length" && big2 ? String(5_000_000) : null) }, arrayBuffer: async () => new Uint8Array(big2 ? 10 : 4).buffer };
+  },
+);
+assert.deepEqual(calls.map((c) => c.url), ["https://fonts.gstatic.com/a.woff2", "https://cdn.example.com/big.woff2"], "私用アドレス・file: は取りに行かない");
+assert.equal(calls.every((c) => !Object.keys(c.headers).some((k) => /cookie|authorization/i.test(k))), true, "Cookie を付けない");
+assert.deepEqual(got.map((g) => g.url), ["https://fonts.gstatic.com/a.woff2"], "大きすぎるフォントは取らない");
 const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlMany), many, `--${B}--`, ""].join("\r\n");
 const r2 = toReadable(m2, page);
 assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");

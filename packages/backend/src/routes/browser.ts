@@ -52,7 +52,7 @@ import {
 import { HumanOnlyError, clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import { isBlmRel, resolveBlmPath } from "../booth/blm-reader.js";
 import { compress } from "hono/compress";
-import { toReadable } from "../browser/readable.js";
+import { fetchFonts, toReadable } from "../browser/readable.js";
 import {
   DownloadPathError,
   extractZip,
@@ -113,9 +113,10 @@ browserRouter.get("/state", (c) =>
 browserRouter.get("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
-    const { mhtml, extra, diag } = await browserSession.snapshotMhtml();
-    const r = toReadable(mhtml, browserSession.url, browserSession.title, extra);
-    return c.json({ ...r, stats: { ...r.stats, diag }, loadSeq: browserSession.loadSeq });
+    const { mhtml, fonts } = await browserSession.snapshotMhtml();
+    const url = browserSession.url;
+    const extra = await fetchFonts(fonts, url);
+    return c.json({ ...toReadable(mhtml, url, browserSession.title, extra), loadSeq: browserSession.loadSeq });
   } catch (e) {
     const f = fail(e);
     return c.json(f.body, f.status);
