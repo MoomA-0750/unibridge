@@ -111,7 +111,7 @@ try {
   store.setMeta(7001, { at: 1, status: "ok", added: true, ...f });
   store.setMeta(7002, { at: 0, status: "pending", added: true });
   const snap = { at: 1, items: [{ id: 5, name: "控えの品", shop: "s", url: "https://booth.pm/ja/items/5", thumbnail: "", files: [] }] };
-  store.setMeta(5, { at: 1, status: "ok", ...f, tags: ["VRChat"] });
+  store.setMeta(5, { at: 1, status: "ok", added: true, ...f, tags: ["VRChat"] });
   const st = buildLibraryState({ snapshot: snap, user: { items: {} }, links: { files: {} }, installs: {}, downloads: [], meta: store.meta() });
   const added = st.items.find((i) => i.id === 7001)!;
   assert.equal(added.added, true);
@@ -119,7 +119,7 @@ try {
   assert.equal(added.url, "https://booth.pm/ja/items/7001");
   assert.equal(st.items.find((i) => i.id === 7002)!.name, "#7002", "まだ取れていない品");
   assert.equal(st.items.find((i) => i.id === 5)!.booth?.status, "ok", "控えの品にも情報が付く");
-  assert.equal(st.items.find((i) => i.id === 5)!.added, undefined);
+  assert.equal(st.items.find((i) => i.id === 5)!.added, undefined, "控えにもある品は「足した品」にしない");
   assert.ok(st.categories.some((c) => c.name === "3D衣装" && c.parent === "3Dモデル" && c.count >= 2));
   assert.equal(st.boothTags.find((t) => t.name === "VRChat")!.count, 2);
 

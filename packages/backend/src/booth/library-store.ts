@@ -234,6 +234,7 @@ export function buildLibraryState(o: {
 
   const tagCount = new Map<string, number>();
   const meta = o.meta ?? {};
+  const inSnapshot = new Set((o.snapshot?.items ?? []).filter((i) => i.id != null).map((i) => String(i.id)));
   const baseItems: LibraryItem[] = [...(o.snapshot?.items ?? [])];
   // 本人が ID を渡して足した品（控えに無いもの）
   for (const [id, m] of Object.entries(meta)) {
@@ -293,7 +294,7 @@ export function buildLibraryState(o: {
       }
       for (const t of booth.tags ?? []) boothTagCount.set(t, (boothTagCount.get(t) ?? 0) + 1);
     }
-    return { ...it, key, tags, memo: u.memo ?? "", fileStates, scannedIn, ...(booth ? { booth } : {}), ...(booth?.added ? { added: true } : {}) };
+    return { ...it, key, tags, memo: u.memo ?? "", fileStates, scannedIn, ...(booth ? { booth } : {}), ...(booth?.added && !(it.id != null && inSnapshot.has(String(it.id))) ? { added: true } : {}) };
   });
   const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const categories = [...catCount.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
