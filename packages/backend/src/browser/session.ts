@@ -585,6 +585,7 @@ class BrowserSession {
         return;
       }
       case "Network.requestWillBeSent": {
+        { const u0 = String((params.request as { url?: string } | undefined)?.url ?? ""); if (/deeplink|booth-library/.test(u0)) reportLog("system", `[DIAG] rws ${u0.split("?")[0].slice(0, 60)} redirect=${(params.redirectResponse as { status?: number } | undefined)?.status ?? "-"} sess=${sessionId === this.sessionId}`); }
         // 外部アプリ（BLM）への deeplink: https の 302 の行き先がアプリの URL のとき、サーバーのブラウザは開けない
         if (sessionId !== this.sessionId) return;
         const req = params.request as { url?: string } | undefined;
@@ -593,7 +594,20 @@ class BrowserSession {
         if (redir?.headers) this.noteOpenLink(redir.headers.location ?? redir.headers.Location);
         return;
       }
+      case "Network.loadingFailed": {
+        reportLog("system", `[DIAG] loadingFailed ${String(params.errorText)}`);
+        return;
+      }
+      case "Page.frameStartedLoading": {
+        reportLog("system", `[DIAG] frameStartedLoading`);
+        return;
+      }
+      case "Page.frameStoppedLoading": {
+        reportLog("system", `[DIAG] frameStoppedLoading`);
+        return;
+      }
       case "Page.frameRequestedNavigation": {
+        reportLog("system", `[DIAG] frameRequestedNavigation ${String(params.url ?? "").split("?")[0].slice(0, 60)} reason=${String(params.reason)}`);
         if (sessionId === this.sessionId) this.noteOpenLink(String(params.url ?? ""));
         return;
       }
