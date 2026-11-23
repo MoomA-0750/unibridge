@@ -139,3 +139,35 @@ unibridge はサーバーの上で落とし、同じサーバーで取り込む�
 #### 問い合わせたい点として出たこと（メモへ追記済み）
 BLM のローカル DB を読み取り専用で参照することについて（メモの 2 と同じ。BLM 側の規約に該当しないか）。商品 JSON の取得は、ライブラリの品を本人が 1 件ずつ足す形でも「低頻度」に収まるか。
 
+### BLM の実物の調べ（2026-11-23、tofu・読み取りだけ。BLM のデータは書き換えていない）
+
+調べ方: tofu の BLM（`C:\Users\MoomA\AppData\Local\BOOTH Library Manager\booth_library_manager_client.exe`、WebView2 のアプリ）で、本人が 2 品を BLM 経由でダウンロードした状態の `data.db` を**コピーして**読んだ（コピーは調べ終わって消した）。BLM のブラウザのプロファイル（`EBWebView`。ログイン情報が入りうる）には触れていない。画面は、tofu のデスクトップに他のアプリが映って撮れなかったので見ていない（要るなら本人の画面の写真を）。
+
+**置き場所**
+- DB: `%AppData%\pm.booth.library-manager\data.db`（SQLite、`journal_mode=delete`＝WAL ではない。`schema_version` は 20261112）。同じ場所にはほかに何も無い
+- ダウンロードしたファイル: `preferences.item_directory_path` の下（既定 `%LocalAppData%\BOOTHLibraryManager`。設定で変えられる）の `b<品 id>\` フォルダ。zip は自動展開（`auto_extract_archive`）され、中に `.unitypackage`・Readme などがそのまま入る（例 `b7977491\Li-ne_Neko_Tied_Bob_hair_v1.0.5\*.unitypackage`）
+
+**DB の中身（同期で取れる物）**
+- 登録した品: `registered_items(id='b<品 id>', booth_item_id, files_updated_at, user_item_info_id)`。**本人が BLM 経由でダウンロードした品だけ**が入る（2 品）。BOOTH の購入済み一覧を全部持つのではない。**購入済みでまだ BLM でダウンロードしていない品は DB に無い**（本人の認識「未 DL の品は BLM でも情報が取れない」を確認。規約の壁ではなく BLM の作り）
+- 品の情報: `booth_items(id, name, shop_subdomain, thumbnail_url, sub_category, description, adult, published_at, updated_at)` ＋ `shops(subdomain, name, thumbnail_url)`
+- カテゴリ: `sub_categories(id, name, parent_category_id)` ＋ `parent_categories(id, name)`（例 209 3D衣装／230 3D髪型、親は 3Dモデル）
+- タグ: `booth_item_tag_relations(booth_item_id, tag)` ＋ `booth_tags`（BOOTH のタグそのもの。2 品で 73 件・18 件）。本人が BLM で足した・消したタグは `overwritten_booth_item_tags`、名前・説明・年齢区分の上書きは `overwritten_booth_items`
+- 購入の型: `booth_item_variations(id=variation id, booth_item_id, variation_name, order_id)`（BOOTH の deeplink の `variation_id` と同じ id、購入の注文 id）
+- 更新の印: `booth_item_update_history`、`notifications`（品の更新の知らせ。`referenced_variation_id`）、`registered_items.files_updated_at`
+- 整理: `lists`・`list_items`（手で作るリスト）・`smart_lists`＋`smart_list_criteria`・`smart_list_tags`（条件のリスト）。BOOTH の品でない物の手登録は `user_item_info`（0 件）
+- **DB に無い物**: ダウンロードファイルの一覧・BOOTH 上のファイル名・downloadable id・ファイルの大きさや内容の印（ファイルは**フォルダを読んで**知る）、unibridge でいうプロジェクトへの導入先、購入日（`order_id` の数だけ）、ログイン情報・Cookie・トークン（この DB には持たない。`analytics_identity` に Google Analytics の匿名 id があるが読まない）
+
+**node:sqlite で実際に読めた**（`readOnly` で開いて、品・店・カテゴリ・親カテゴリを join。dev の Node 22.23。実験扱いの警告は出る）
+
+#### 設計への反映（本人の方針: BLM はオプション・連携はデータの同期くらい・BLM を操作しない）
+- **BLM が無くても unibridge 単体で同等に動く**: 品の入口は 2 つを同じ形（ItemState）で扱う。(i) 本人が渡した URL／ID の商品情報（3a。Windows・Mac・Linux のどれでも） (ii) BLM の同期（3b。BLM があるときだけ）。BLM 由来の品は、BLM が同じ情報（名前・カテゴリ・タグ・店・サムネイル）をくれるぶん取得の要求が要らない、という差だけにする。ダウンロードしたファイルの整理（品ごと・取り込み）は、どちらの入口でも使えるよう、ファイルの置き場を「ダウンロード」の置き場（unibridge の downloads）と、任意の「外の置き場」（BLM の `b<id>` が並ぶフォルダ）で持つ
+- **同期でやること（読み取り専用・一方向）**: 設定に「BLM のデータの場所」（既定 `%AppData%\pm.booth.library-manager\data.db`。無ければ機能が出ない）を持ち、押したとき（と起動時に 1 回）、**DB を一時の場所へコピーして**（`journal_mode=delete` なので、BLM が書いている最中にそのまま開かない）`node:sqlite` の読み取り専用で読む。取り込む: 品 id・名前・店・カテゴリ（親つき）・BOOTH タグ・サムネイル URL・説明・variation・更新日・BLM のリスト名。unibridge の `library/blm-sync.json` に控え（BLM の物は上書きせず、unibridge 側の自分のタグ・メモ（user.json）とは別に持つ。BLM で本人が足した・消したタグ＝`overwritten_*` は反映した結果として読む）。BLM のデータには書かない・BLM のファイルは移動も削除もしない
+- **ファイルの対応**: BLM のフォルダ `b<品 id>` が**品 id を直接教える**（ファイル名の推定が要らない）。品 id とフォルダを結び、フォルダの中の `.unitypackage`（展開済みのフォルダも）を段階2a の走査の入力に加える。「取り込む」は BLM のフォルダから**読むだけ**で取り込める（Unity のプロジェクトへ入れる側は今のまま。BLM のフォルダに書かない）。今の取り込みは落としたフォルダ（downloads）の外のパスを断っているので、**外の置き場として許可したフォルダ（読み取り専用）の追加**が要る
+- **BLM を操作しない・ダウンロードを呼ばない**: 同期は DB とフォルダを読むだけ。BLM を起動する・deeplink を呼ぶ・ダウンロードを促す導線は必須にしない。要るなら品の行の「BOOTH で開く」（本人が自分のブラウザで押す）だけ
+- **取れない物と補い方**: (1) BLM でまだダウンロードしていない購入済みの品（DB に無い）→ 本人が URL／ID を渡す（3a）。購入履歴から拾う手段は本体に入れない (2) BOOTH 上のファイル名・downloadable id → 持たない（フォルダの実物で見る）(3) 更新の印 → BLM の `notifications`・`files_updated_at` を参考に表示できるが、BLM が走っていないと古い (4) unibridge で「このプロジェクトに入れた」→ 今どおり unibridge が持つ（BLM には無い）
+- **壊れ方**: 表・列が無い、`schema_version` が想定外、ファイルが読めない → 同期を黙って無効にして理由を出す（壊さない）。読む列は上の一覧に限り、`schema_version` が 20261112 以外のときは「未確認の版」と出して、本人が許したときだけ読む
+- **Fable審査点**: 3b の「BLM のデータに書かない・BLM のフォルダを動かさない・ログイン情報の場所（EBWebView）に触れない・外の置き場の許可がほかのパスへ広がらない」
+
+#### 段階の更新
+3a 本人が渡した ID の商品情報 → 3b BLM の同期（実測済みの構造で。まず品・カテゴリ・タグ・`b<id>` の結び付け）→ 3c 「BOOTH で開く」→ 3d Cookie 系の削除。3b は tofu の実物（2 品）で、品の名前・カテゴリ・タグ（73／18 件）・フォルダの結び付け・段階2a の走査の入力を確かめる。BLM のデータを書き換えていないことは、読む前後のファイルの大きさ・更新時刻・sha256 で確かめる
+
