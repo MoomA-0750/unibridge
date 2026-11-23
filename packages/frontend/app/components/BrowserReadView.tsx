@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { browserNavigate, fetchBrowserReadable, fetchBrowserState } from "@/lib/api";
+import { browserNavigate, browserReadableClick, fetchBrowserReadable, fetchBrowserState } from "@/lib/api";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -22,6 +22,10 @@ const SETTLE_MS = 700;
 const DOM_SETTLE_MS = 1200;
 const DOM_MIN_INTERVAL_MS = 4000;
 const POLL_MS = 1500;
+/** 押した結果（メニューの開閉など）を早く見せるため、押してからこれだけ待って取り直す（2 回） */
+const AFTER_CLICK_MS = [600, 1800];
+/** パネルの幅が変わってから取り直すまでの待ち */
+const RESIZE_SETTLE_MS = 900;
 type Doc = { html: string; url: string; title: string };
 
 export function BrowserReadView({
@@ -41,6 +45,9 @@ export function BrowserReadView({
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const loadingRef = useRef(false);
+  const sizeRef = useRef({ width: 0, height: 0 });
   /** 取った時点の loadSeq・domSeq と、最後に取った時刻 */
   const seen = useRef({ load: -1, dom: -1, at: 0 });
   /** 同じページを取り直したとき、読んでいた位置に戻す */
@@ -55,9 +62,14 @@ export function BrowserReadView({
 
   const current = useRef<Doc | null>(null);
   const load = useCallback(async (prep = true) => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
     try {
-      const d = await fetchBrowserReadable(tab, prep);
+      const w = wrapRef.current;
+      const size = w && w.clientWidth > 0 ? { width: w.clientWidth, height: w.clientHeight } : undefined;
+      if (size) sizeRef.current = size;
+      const d = await fetchBrowserReadable(tab, prep, size);
       if (!alive.current) return;
       // 画像・フォントは、サーバーが内容の印で配る（/api/browser/res/<印>）。iframe の中は about:srcdoc で
       // 相対 URL が使えないので、画面と同じ生まれの絶対 URL にする（近づいた画像だけブラウザが読む）
@@ -74,9 +86,28 @@ export function BrowserReadView({
     } catch (e) {
       if (alive.current) setError(e);
     } finally {
+      loadingRef.current = false;
       if (alive.current) setLoading(false);
     }
   }, [tab, onPage]);
+
+  // パネルの幅が変わったら、その幅でサーバーのページを描き直して取り直す（幅で切り替わるページ用）
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !active) return;
+    let timer: number | undefined;
+    const ro = new ResizeObserver(() => {
+      const last = sizeRef.current;
+      if (Math.abs(el.clientWidth - last.width) < 8 && Math.abs(el.clientHeight - last.height) < 8) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void load(false), RESIZE_SETTLE_MS);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [active, load]);
 
   // 読み込みが終わった（loadSeq が進んだ）か、ページの中が変わった（domSeq が進んだ）ら取り直す。
   // 中の変化は、少し待ち・前の取り直しから間を空けて取る。タブが見えている間だけ
@@ -124,12 +155,30 @@ export function BrowserReadView({
     d.addEventListener(
       "click",
       (e) => {
-        const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-        if (!a) return;
-        const href = a.getAttribute("href") ?? "";
-        if (href.startsWith("#")) return; // ページ内の移動はそのまま
+        const path = e.composedPath().filter((x): x is Element => x instanceof Element);
+        const target = path[0];
+        if (!target) return;
+        const a = path.find((x) => x.matches?.("a[href]")) as HTMLAnchorElement | undefined;
+        const href = a?.getAttribute("href") ?? "";
+        if (a && /^https?:\/\//i.test(href)) {
+          e.preventDefault();
+          void browserNavigate({ url: href }, tab).catch((er) => setError(er));
+          return;
+        }
+        if (a && href.startsWith("#") && href.length > 1) return; // ページ内の移動はそのまま
+        // 文字を打つ欄・選ぶ欄・送信ボタンは、そのまま（送信は下の submit で取り次ぐ）
+        if (target.closest("input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, option")) return;
+        const submit = target.closest("button, input[type=submit], input[type=image]") as HTMLButtonElement | HTMLInputElement | null;
+        if (submit && submit.form && (submit.getAttribute("type") ?? "submit").toLowerCase() === "submit") return;
+        // それ以外（メニューの開閉・タブ・もっと見る など）は、サーバーのページで同じ要素を押して、変わった結果を取り直す
+        const id = path.map((x) => x.getAttribute("data-ubn")).find((v) => v != null);
+        if (id == null) return;
         e.preventDefault();
-        if (/^https?:\/\//i.test(href)) void browserNavigate({ url: href }, tab).catch((er) => setError(er));
+        void browserReadableClick(Number(id), tab)
+          .then(() => {
+            for (const ms of AFTER_CLICK_MS) window.setTimeout(() => void load(false), ms);
+          })
+          .catch((er) => setError(er));
       },
       true,
     );
@@ -154,10 +203,10 @@ export function BrowserReadView({
       },
       true,
     );
-  }, [doc, tab, onNeedStream]);
+  }, [doc, tab, onNeedStream, load]);
 
   return (
-    <div className={styles.browserRead}>
+    <div className={styles.browserRead} ref={wrapRef}>
       <div className={styles.browserReadBar}>
         <span>{loading && !doc ? t("browser.read_loading") : t("browser.read_note")}</span>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={loading} onClick={() => void load()}>

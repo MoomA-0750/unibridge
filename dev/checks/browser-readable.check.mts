@@ -187,6 +187,15 @@ const m3 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "C
 const r3 = toReadable(m3, page);
 assert.equal(r3.stats.skipped, 0, "同じ画像 20 回でも、欠けない");
 assert.equal(r3.stats.inlined, 1, "埋め込みの消費は 1 回");
+// 要素の印（data-ubn。画面で押された要素をサーバーのページの同じ要素に結ぶ）は残る（Shadow DOM の中も）
+const un = toReadable(
+  [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp('<html><head></head><body data-ubn="0"><button data-ubn="1" class="burger">m</button><x-menu data-ubn="2"><template shadowmode="open"><nav data-ubn="3"><a data-ubn="4" href="/x">x</a></nav></template></x-menu></body></html>'), `--${B}--`, ""].join("\r\n"),
+  page,
+  "",
+  [],
+  { split: true },
+);
+assert.ok(un.html.includes('<button data-ubn="1" class="burger"') && un.html.includes('<nav data-ubn="3">') && un.html.includes('<a data-ubn="4" href="https://shop.example.com/x">'), "data-ubn が残る");
 const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlMany), many, `--${B}--`, ""].join("\r\n");
 const r2 = toReadable(m2, page);
 assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");

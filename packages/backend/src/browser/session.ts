@@ -578,6 +578,7 @@ class BrowserSession {
    */
   async snapshotMhtml(prep = true): Promise<{ mhtml: string; fonts: { url: string; mime: string }[] }> {
     if (prep) await this.loadLazyContent().catch(() => undefined);
+    await this.annotateElements().catch(() => undefined);
     const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
     const fonts: { url: string; mime: string }[] = [];
     try {
@@ -618,6 +619,60 @@ class BrowserSession {
   }
 
   /**
+   * 読むモード用: 要素に印（`data-ubn`＝文書順の番号。開いた Shadow DOM の中も）を付けてから撮る。
+   * 画面の静的なコピーの要素と、ここ（サーバーのページ）の要素を結ぶため。画面で押された要素の印を
+   * clickAnnotated に渡すと、同じ要素を押せる。付けた印は残す（次に撮るとき付け直す）。
+   * 印を付ける変化は変化の通知（domSeq）に数えない
+   */
+  private async annotateElements(): Promise<void> {
+    await this.evaluate(`(() => {
+      let i = 0;
+      const walk = (root) => { for (const el of root.querySelectorAll("*")) { el.setAttribute("data-ubn", String(i++)); if (el.shadowRoot) walk(el.shadowRoot); } };
+      walk(document);
+      if (window.__ubMo) window.__ubMo.takeRecords();
+      return i;
+    })()`);
+  }
+
+  /** 読むモード用: 画面で押された要素（印 `data-ubn`）を、サーバーのページで押す（マウスの一連の動きと click） */
+  async clickAnnotated(id: number): Promise<boolean> {
+    if (!Number.isInteger(id) || id < 0 || id > 5_000_000) return false;
+    return this.evaluate<boolean>(`((id) => {
+      const find = (root) => {
+        const el = root.querySelector('[data-ubn="' + id + '"]');
+        if (el) return el;
+        for (const h of root.querySelectorAll("*")) { if (h.shadowRoot) { const r = find(h.shadowRoot); if (r) return r; } }
+        return null;
+      };
+      const el = find(document);
+      if (!el) return false;
+      try { el.scrollIntoView({ block: "nearest" }); } catch (_) {}
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0 };
+      const fire = (type, C) => { try { el.dispatchEvent(new C(type, o)); } catch (_) {} };
+      fire("pointerover", PointerEvent); fire("mouseover", MouseEvent); fire("pointerdown", PointerEvent); fire("mousedown", MouseEvent);
+      try { el.focus && el.focus({ preventScroll: true }); } catch (_) {}
+      fire("pointerup", PointerEvent); fire("mouseup", MouseEvent);
+      if (typeof el.click === "function") el.click(); else fire("click", MouseEvent);
+      return true;
+    })(${id})`);
+  }
+
+  /**
+   * 読むモード用: サーバーのページの表示幅を、画面の読むモードの幅に合わせる（幅で切り替わる JS・CSS
+   * ＝ハンバーガーメニューの出し分けなどが、画面の幅のとおりになる）。映像を受けていないあいだだけ使い、
+   * 映像に戻すときは画面が大きさを合わせ直す。変えたら描き直しを少し待つ
+   */
+  async setReadViewport(width: number, height: number): Promise<void> {
+    const w = Math.max(240, Math.min(3000, Math.round(width)));
+    const h = Math.max(240, Math.min(3000, Math.round(height)));
+    const cur = this.viewport;
+    if (cur.width === w && cur.height === h) return;
+    this.viewport = { width: w, height: h };
+    await this.applyViewport();
+    await new Promise((r) => setTimeout(r, 400));
+  }
+
+  /**
    * 読むモード用: このページの DOM が変わったら知らせる見張りを入れる（MutationObserver を 0.8 秒ずつまとめて
    * `__ubDom` に知らせ、domSeq が進む）。読むモードが取りに来たときだけ入れ、このあとの移動先にも入る。
    * 映像だけで使っているページには入れない
@@ -626,7 +681,7 @@ class BrowserSession {
     const tab = this.t();
     if (tab.watching) return;
     tab.watching = true;
-    const source = `(() => { if (window.__ubObs) return; let t = 0; const n = () => { if (t) return; t = setTimeout(() => { t = 0; try { window.__ubDom && window.__ubDom("1"); } catch (e) {} }, 800); }; const start = () => { try { new MutationObserver(n).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }); window.__ubObs = 1; } catch (e) {} }; if (document.documentElement) start(); else document.addEventListener("DOMContentLoaded", start); })();`;
+    const source = `(() => { if (window.__ubObs) return; let t = 0; const n = () => { if (t) return; t = setTimeout(() => { t = 0; try { window.__ubDom && window.__ubDom("1"); } catch (e) {} }, 800); }; const start = () => { try { window.__ubMo = new MutationObserver(n); window.__ubMo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }); window.__ubObs = 1; } catch (e) {} }; if (document.documentElement) start(); else document.addEventListener("DOMContentLoaded", start); })();`;
     try {
       await this.page("Runtime.enable");
       await this.page("Runtime.addBinding", { name: "__ubDom" });

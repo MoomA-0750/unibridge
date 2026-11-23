@@ -114,6 +114,19 @@ browserRouter.get("/state", (c) =>
 // 動画・canvas・動きは出ない静的なコピー。外へは何も取りに行かない。
 // 画像・フォントは `ub-res://<内容の印>` で参照し、中身は GET /api/browser/res/:id で配る（画面のブラウザが近づいた画像だけ読む）。
 // ページの DOM が変わったら domSeq が進む（見張りはここで入れる）ので、画面は取り直す時が分かる
+// 読むモードで画面から押された要素（印 data-ubn）を、サーバーのページで押す。変わった結果は取り直しで届く
+browserRouter.post("/readable/click", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as { id?: unknown };
+    if (typeof body.id !== "number") return c.json({ ok: false }, 400);
+    await browserSession.start();
+    return c.json({ ok: await browserSession.clickAnnotated(body.id) });
+  } catch (e) {
+    const f = fail(e);
+    return c.json(f.body, f.status);
+  }
+});
+
 // 読むモードの画像・フォント（内容の印で配る。長期キャッシュ）
 browserRouter.get("/res/:id", (c) => {
   const r = getResource(c.req.param("id"));
@@ -133,7 +146,8 @@ browserRouter.post("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
-    const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown };
+    if (typeof body.width === "number" && typeof body.height === "number") await browserSession.setReadViewport(body.width, body.height);
     const domSeq = browserSession.domSeq;
     const { mhtml, fonts } = await browserSession.snapshotMhtml(body.prep !== false);
     const url = browserSession.url;
