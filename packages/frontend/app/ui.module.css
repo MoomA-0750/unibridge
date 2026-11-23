@@ -9472,3 +9472,29 @@ a.boothCard {
     justify-content: center;
   }
 }
+
+/* ブラウザパネルの「読むモード」: 読み込み後のページの静的なコピーを sandbox の iframe で描く */
+.browserRead {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.browserReadBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.browserReadFrame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}

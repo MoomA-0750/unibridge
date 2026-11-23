@@ -2513,8 +2513,23 @@ export type BrowserState = {
   running: boolean;
   url: string;
   title: string;
+  /** ページの読み込みが終わった回数（読むモードが取り直す時を知る） */
+  loadSeq: number;
   downloads: BrowserDownload[];
 };
+
+/** 読むモード: 読み込み後のページを 1 枚の自己完結の HTML にしたもの（CSS・画像は埋め込み済み・スクリプトなし） */
+export type BrowserReadable = {
+  url: string;
+  title: string;
+  html: string;
+  loadSeq: number;
+  stats: { parts: number; inlined: number; skipped: number; bytes: number };
+};
+
+export function fetchBrowserReadable(tab?: string): Promise<BrowserReadable> {
+  return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, { cache: "no-store" });
+}
 
 export type BrowserInputEvent =
   | { type: "mouseDown" | "mouseUp" | "mouseMove"; x: number; y: number; button?: "left" | "right" | "middle"; clickCount?: number }

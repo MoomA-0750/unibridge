@@ -26,6 +26,7 @@ import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 import { streamStats } from "@/lib/stream-stats";
 import { PackageImportDialog } from "./PackageImportDialog";
+import { BrowserReadView } from "./BrowserReadView";
 
 /**
  * ブラウザのページがまだ付いていない（起こし直し・ページの入れ替えの合間）。★これを赤いバナーにして消さずに
@@ -80,6 +81,22 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
   const [editingAddress, setEditingAddress] = useState(false);
   const [page, setPage] = useState({ url: "", title: "" });
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  /** 読むモード（読み込み後のページを静的なコピーで読む。映像は受けない）。パネルごとに覚える */
+  const [readMode, setReadModeState] = useState(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(`ub.browser.read.${tab}`) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setReadMode = (on: boolean) => {
+    setReadModeState(on);
+    try {
+      window.localStorage.setItem(`ub.browser.read.${tab}`, on ? "1" : "0");
+    } catch {
+      /* 覚えられなくてもよい */
+    }
+  };
   /** 動画で受けているときの映す部品（Scene と同じ。lib/video-sink.ts） */
   const [videoSink, setVideoSink] = useState<VideoSink | null>(null);
   const frameSize = useRef({ width: 1280, height: 800 });
@@ -165,7 +182,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
   useEffect(() => {
-    if (!ready || !active || !pageVisible) return;
+    if (!ready || !active || !pageVisible || readMode) return;
     const ctrl = new AbortController();
     let last: string | null = null;
     void (async () => {
@@ -213,7 +230,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
       ctrl.abort();
       if (last) URL.revokeObjectURL(last);
     };
-  }, [ready, active, pageVisible, fit, mismatched]);
+  }, [ready, active, pageVisible, readMode, fit, mismatched]);
 
   // アドレス欄は、打っている間は打っている文字、それ以外は今のページ
   const shownAddress = editingAddress ? address : page.url === "about:blank" ? "" : page.url;
@@ -239,7 +256,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
       ro.disconnect();
       window.clearTimeout(fitTimer.current);
     };
-  }, [ready, fit]);
+  }, [ready, fit, readMode]);
 
   // --- 落としたもの（数秒おきに見る） ---------------------------------------------
   const refreshDownloads = useCallback(async () => {
@@ -531,6 +548,16 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
           type="button"
           className={`${styles.button} ${styles.buttonSm}`}
           disabled={!ready}
+          aria-pressed={readMode}
+          title={readMode ? t("browser.read_to_stream") : t("browser.read_mode_title")}
+          onClick={() => setReadMode(!readMode)}
+        >
+          {readMode ? t("browser.read_to_stream") : t("browser.read_mode")}
+        </button>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonSm}`}
+          disabled={!ready}
           aria-pressed={typing}
           title={t("browser.keyboard_toggle")}
           // 押してもフォーカスを移さない（移すと文字欄から外れてキーボードが閉じる）
@@ -647,6 +674,17 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
         </div>
       </div>
       {error !== null && <ErrorNotice error={error} onDismiss={() => setError(null)} />}
+      {readMode ? (
+        <BrowserReadView
+          tab={tab}
+          active={active && ready}
+          onPage={setPage}
+          onNeedStream={() => {
+            setReadMode(false);
+            setNotice(t("browser.read_form"));
+          }}
+        />
+      ) : (
       <div
         ref={viewRef}
         className={styles.browserView}
@@ -706,6 +744,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
           }}
         />
       </div>
+      )}
     </div>
   );
 }
