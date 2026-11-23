@@ -148,7 +148,7 @@ function splitName(name: string): { guid: string; part: string } | null {
 }
 
 /** .unitypackage の中身（gzip の流れ）を読む */
-async function readItems(gz: Readable): Promise<PackageItem[]> {
+async function readItems(gz: Readable, hash = true): Promise<PackageItem[]> {
   const items = new Map<string, { path?: string; size: number | null; hasAsset: boolean; md5: string | null }>();
   const of = (guid: string) => {
     let it = items.get(guid);
@@ -159,7 +159,7 @@ async function readItems(gz: Readable): Promise<PackageItem[]> {
     gz.pipe(zlib.createGunzip()),
     (name) => {
       const part = splitName(name)?.part;
-      return part === "pathname" ? true : part === "asset" ? "hash" : false;
+      return part === "pathname" ? true : part === "asset" ? (hash ? "hash" : false) : false;
     },
     (e, body) => {
       const s = splitName(e.name);
@@ -179,12 +179,13 @@ async function readItems(gz: Readable): Promise<PackageItem[]> {
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
-export function listUnityPackage(abs: string): Promise<PackageItem[]> {
-  return readItems(fs.createReadStream(abs));
+/** hash=false なら中身の MD5 を求めない（速い。md5 は null になる） */
+export function listUnityPackage(abs: string, hash = true): Promise<PackageItem[]> {
+  return readItems(fs.createReadStream(abs), hash);
 }
 
 /** zip の中の .unitypackage を、zip の中の順にすべて読む（取り出さずに） */
-export function listUnityPackagesInZip(zipAbs: string): Promise<{ name: string; items: PackageItem[] }[]> {
+export function listUnityPackagesInZip(zipAbs: string, hash = true): Promise<{ name: string; items: PackageItem[] }[]> {
   return new Promise((resolve, reject) => {
     yauzl.open(zipAbs, { lazyEntries: true, autoClose: true }, (err, zip) => {
       if (err || !zip) return reject(err ?? new Error("cannot open zip"));
@@ -201,7 +202,7 @@ export function listUnityPackagesInZip(zipAbs: string): Promise<{ name: string; 
         }
         zip.openReadStream(entry, (e, stream) => {
           if (e || !stream) return reject(e ?? new Error("cannot read zip entry"));
-          readItems(stream)
+          readItems(stream, hash)
             .then((items) => {
               out.push({ name: path.posix.basename(name), items });
               zip.readEntry();

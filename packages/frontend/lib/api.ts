@@ -2844,7 +2844,7 @@ export type BackgroundOperation = {
 
 export type BackgroundTask = {
   id: string;
-  kind: "extract";
+  kind: "extract" | "libraryScan";
   label: string;
   state: "running" | "completed" | "failed";
   progress: number | null;
@@ -3092,6 +3092,8 @@ export type LibraryItemState = {
   tags: string[];
   memo: string;
   fileStates: LibraryFileState[];
+  /** プロジェクトの中を調べて見つけた導入先（推定。取り込みの記録に無いもの） */
+  scannedIn?: { project: string; at: number }[];
 };
 
 export type LibraryStateResult = {
@@ -3112,6 +3114,38 @@ export function saveLibraryItem(key: string, v: { tags?: string[]; memo?: string
 
 export function downloadLibraryFile(downloadableId: number): Promise<{ name: string; id: string }> {
   return request("/api/booth/library/download", { method: "POST", body: JSON.stringify({ downloadableId }) });
+}
+
+// プロジェクトの中を品ごとに整理して見せる（段階2a。読むだけ・ファイルは動かさない）
+export type LibraryScanGroup = {
+  /** 品の鍵（kind=item）か、品と結べなかった落としたファイルの名前（kind=file） */
+  key: string;
+  kind: "item" | "file";
+  present: number;
+  total: number;
+  ratio: number;
+  status: "installed" | "partial";
+  bestPackage: string;
+  missing: number;
+  shared: number;
+  moved: number;
+};
+export type LibraryScanSummary = { at: number | null; project?: string; groups?: LibraryScanGroup[]; otherCount?: number; packageCount?: number };
+export type LibraryScanAsset = { guid: string; path: string; packagePath: string; moved: boolean; shared: boolean };
+export type LibraryScanGroupDetail = { assets: LibraryScanAsset[]; missing: { guid: string; packagePath: string }[] };
+
+export const SCAN_OTHER_KEY = "\0other";
+
+export function fetchLibraryScan(project: string): Promise<LibraryScanSummary> {
+  return request(`/api/booth/library/scan?project=${encodeURIComponent(project)}`, { cache: "no-store" });
+}
+
+export function startLibraryScan(project: string): Promise<{ taskId: string }> {
+  return request("/api/booth/library/scan", { method: "POST", body: JSON.stringify({ project }) });
+}
+
+export function fetchLibraryScanGroup(project: string, key: string): Promise<LibraryScanGroupDetail | { other: string[] }> {
+  return request(`/api/booth/library/scan/group?project=${encodeURIComponent(project)}&key=${encodeURIComponent(key)}`, { cache: "no-store" });
 }
 
 // ---------------------------------------------------------------------------

@@ -135,7 +135,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
       .map((o) => ({ key: o.id, label: t(`tasks.op.${o.kind}` as MessageKey), detail: o.label, ok: o.ok === true, at: o.finishedAt ?? 0, error: o.error })),
     ...(data?.tasks ?? [])
       .filter((x) => x.state !== "running")
-      .map((x) => ({ key: x.id, label: t("tasks.extract"), detail: x.label, ok: x.state === "completed", at: x.finishedAt ?? 0, error: x.error ?? null })),
+      .map((x) => ({ key: x.id, label: t(x.kind === "libraryScan" ? "tasks.libraryScan" : "tasks.extract"), detail: x.label, ok: x.state === "completed", at: x.finishedAt ?? 0, error: x.error ?? null })),
     ...(data?.downloads ?? [])
       .filter((d) => d.state === "canceled")
       .map((d) => ({ key: `dl-${d.id ?? d.name}`, label: t("tasks.download"), detail: d.name, ok: false, at: d.startedAt ?? 0, error: t("browser.download_failed") })),
@@ -398,7 +398,7 @@ export function RunningTaskItems({
     {runningTasks.map((x) => (
       <li key={x.id} className={styles.taskRow}>
         <div className={styles.taskRowHead}>
-          <span className={styles.taskKind}>{t("tasks.extract")}</span>
+          <span className={styles.taskKind}>{t(x.kind === "libraryScan" ? "tasks.libraryScan" : "tasks.extract")}</span>
           <span className={styles.taskName} title={x.label}>{x.label}</span>
         </div>
         <Progress value={x.progress} />

@@ -1,0 +1,161 @@
+/* Project パネルの「品ごと」の見え方（ライブラリの品ごとに、プロジェクトの中のアセットをまとめる） */
+
+.root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.status {
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 10px 4px 4px;
+  font: inherit;
+  text-align: left;
+  color: var(--foreground);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.thumb {
+  display: block;
+  width: 40px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--background);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.badge {
+  padding: 0 6px;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.partial {
+  opacity: 0.75;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.folder {
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.asset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-sm-h);
+  padding: 0 6px 0 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--foreground);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.asset:hover {
+  background: var(--raised);
+}
+
+.asset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.assetName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.missing {
+  color: var(--muted);
+  font-size: var(--ui-font-small);
+}

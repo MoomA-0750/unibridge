@@ -270,6 +270,7 @@ function LibraryRow({
             {t("library.files_downloaded", { n: downloaded, total: files.length })}
           </span>
           {projects.length > 0 && <span className={styles.installed}>{t("library.installed_in", { projects: projects.join(", ") })}</span>}
+          {(item.scannedIn?.length ?? 0) > 0 && <span className={styles.installed}>{t("library.scan_in", { projects: item.scannedIn!.map((x) => x.project).join(", ") })}</span>}
         </span>
       </button>
       {open && (

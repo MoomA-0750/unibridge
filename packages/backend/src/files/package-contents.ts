@@ -4,6 +4,7 @@ import path from "path";
 import type { Context } from "hono";
 import { apiError } from "../api-errors.js";
 import { getCurrentProject } from "../projects/manager.js";
+import { buildGuidMap } from "../projects/guid-index.js";
 import { listUnityPackage, listUnityPackagesInZip, type PackageItem } from "./unitypackage.js";
 import type { PackageSelection } from "./package-import.js";
 
@@ -33,32 +34,7 @@ const guidCache = new Map<string, { at: number; map: Map<string, string> }>();
 async function guidMap(root: string): Promise<Map<string, string>> {
   const hit = guidCache.get(root);
   if (hit && Date.now() - hit.at < 15_000) return hit.map;
-  const map = new Map<string, string>();
-  const head = Buffer.alloc(256);
-  const walk = async (dir: string) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = await fs.promises.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const abs = path.join(dir, e.name);
-      if (e.isDirectory()) await walk(abs);
-      else if (e.name.endsWith(".meta")) {
-        try {
-          const fd = await fs.promises.open(abs, "r");
-          const { bytesRead } = await fd.read(head, 0, 256, 0);
-          await fd.close();
-          const m = /guid: ([0-9a-f]{32})/.exec(head.toString("utf8", 0, bytesRead));
-          if (m) map.set(m[1], path.relative(root, abs.slice(0, -5)).replace(/\\/g, "/"));
-        } catch {
-          // 読めない .meta は飛ばす
-        }
-      }
-    }
-  };
-  await walk(path.join(root, "Assets"));
+  const map = await buildGuidMap(root);
   guidCache.set(root, { at: Date.now(), map });
   return map;
 }

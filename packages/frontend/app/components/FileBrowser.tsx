@@ -189,6 +189,7 @@ function FileRow({
 export function FileBrowser({
   projectId,
   initialPath = "",
+  highlightPath,
   onPathChange,
   locationPicker,
 }: {
@@ -201,6 +202,8 @@ export function FileBrowser({
    * （複数枚開ける以上、全部ルートに戻ると同じ名前のタブが並ぶ）。
    */
   initialPath?: string;
+  /** 開いたときに一瞬光らせる物（品ごとの見え方から飛んできたとき） */
+  highlightPath?: string;
   /**
    * 見ている場所が変わったときに呼ぶ。タブの名前に出すために使っている
    * （このパネルは複数枚開けるので、どれがどこを見ているかがタブから分かる必要がある）
@@ -426,7 +429,7 @@ export function FileBrowser({
   }
   // ★Unity の Inspector で物を入れる欄の真ん中を押すと、その物を指し示す（PingObject）。Unity と同じく、
   //   南京錠を掛けていなければ、その場所へ移って一瞬光らせる（選びはしない）
-  const [pinged, setPinged] = useState<{ path: string; seq: number } | null>(null);
+  const [pinged, setPinged] = useState<{ path: string; seq: number } | null>(() => (highlightPath ? { path: highlightPath, seq: 0 } : null));
   const lockedRef = useRef(locked);
   useEffect(() => {
     lockedRef.current = locked;

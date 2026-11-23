@@ -13,6 +13,8 @@ import {
   getBoothItem,
   searchBooth,
 } from "../booth/booth.js";
+import { isValidProjectId } from "../projects/scope.js";
+import { readScanGroup, readScanSummary, startScan } from "../booth/library-scan.js";
 import { LibraryFileNotFound, downloadLibraryFile, libraryState, libraryStore } from "../booth/library.js";
 
 // ---------------------------------------------------------------------------
@@ -139,4 +141,24 @@ boothRouter.post("/library/download", zValidator("json", z.object({ downloadable
     if (e instanceof LibraryFileNotFound) return c.json(apiError("booth_failed", { detail: "not in the library" }), 404);
     return c.json(apiError("booth_failed", { detail: String(e instanceof Error ? e.message : e) }), 502);
   }
+});
+
+// プロジェクトの中を品ごとに整理して見せる（段階2a。読むだけ・ファイルは動かさない）
+//   POST /api/booth/library/scan { project }            調べ直す（裏の仕事。taskId を返す）
+//   GET  /api/booth/library/scan?project=               前回の結果の要約（無ければ { at: null }）
+//   GET  /api/booth/library/scan/group?project=&key=    1 つの組の中のアセット（key=\0other は「その他」）
+boothRouter.post("/library/scan", zValidator("json", z.object({ project: z.string().min(1).max(200) })), (c) => {
+  const { project } = c.req.valid("json");
+  if (!isValidProjectId(project)) return c.json(apiError("booth_failed", { detail: "bad project id" }), 400);
+  return c.json({ taskId: startScan(project).task.id });
+});
+
+boothRouter.get("/library/scan", (c) => {
+  const s = readScanSummary(c.req.query("project") ?? "");
+  return c.json(s ?? { at: null });
+});
+
+boothRouter.get("/library/scan/group", (c) => {
+  const g = readScanGroup(c.req.query("project") ?? "", c.req.query("key") ?? "");
+  return g ? c.json(g) : c.json(apiError("booth_failed", { detail: "no such group" }), 404);
 });

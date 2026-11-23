@@ -62,6 +62,27 @@ export async function refreshSnapshot(): Promise<void> {
   libraryStore().saveSnapshot({ at: Date.now(), items });
 }
 
+/** 走査（library-scan.ts）の控えから、品ごとの導入先（推定） */
+function scannedProjectsByItem(): Record<string, { project: string; at: number }[]> {
+  const out: Record<string, { project: string; at: number }[]> = {};
+  const dir = path.join(config.configDir, "cache", "library-scan");
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && !n.endsWith(".detail.json"));
+  } catch {
+    return out;
+  }
+  for (const n of names) {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")) as { project: string; at: number; groups: { key: string; kind: string; status: string }[] };
+      for (const g of s.groups) if (g.kind === "item" && g.status === "installed") (out[g.key] ??= []).push({ project: s.project, at: s.at });
+    } catch {
+      /* 壊れた控えは無いものとする */
+    }
+  }
+  return out;
+}
+
 export type LibraryStateResponse = LibraryState & { loginRequired?: boolean; error?: string };
 
 /** 画面に出す全部。refresh なら BOOTH を読み直す（読めなければ控えのまま、理由を添える） */
@@ -83,6 +104,7 @@ export async function libraryState(refresh: boolean): Promise<LibraryStateRespon
     links: s.links(),
     installs: s.installs(),
     downloads: listDownloadFiles(),
+    scanned: scannedProjectsByItem(),
   });
   return { ...state, ...(loginRequired ? { loginRequired } : {}), ...(error ? { error } : {}) };
 }

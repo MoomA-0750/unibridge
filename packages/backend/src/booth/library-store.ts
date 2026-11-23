@@ -158,6 +158,8 @@ export type ItemState = LibraryItem & {
   tags: string[];
   memo: string;
   fileStates: FileState[];
+  /** プロジェクトの中を調べて見つけた導入先（推定。取り込みの記録に無いものだけ） */
+  scannedIn: { project: string; at: number }[];
 };
 
 export type LibraryState = {
@@ -172,6 +174,7 @@ export function buildLibraryState(o: {
   links: Links;
   installs: Installs;
   downloads: DownloadFile[];
+  scanned?: Record<string, { project: string; at: number }[]>;
 }): LibraryState {
   const files = o.downloads.filter((d) => !d.dir);
   const byId = new Map<number, string[]>();
@@ -229,7 +232,8 @@ export function buildLibraryState(o: {
       }
       return { downloadableId: did, name: f.name, downloads, installedIn };
     });
-    return { ...it, key, tags, memo: u.memo ?? "", fileStates };
+    const scannedIn = (o.scanned?.[key] ?? []).filter((s) => !fileStates.some((f) => f.installedIn.some((x) => x.project === s.project)));
+    return { ...it, key, tags, memo: u.memo ?? "", fileStates, scannedIn };
   });
   const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   return { at: o.snapshot?.at ?? null, items, tags };

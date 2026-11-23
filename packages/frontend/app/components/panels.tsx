@@ -6,6 +6,7 @@ import { usePanelHost } from "../context/PanelHostContext";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ProjectPanel } from "./ProjectPanel";
 import { FileBrowser } from "./FileBrowser";
+import { ProjectByItemView } from "./ProjectByItemView";
 import { fetchProjects } from "@/lib/api";
 import type { Project } from "@/lib/types";
 import { GamePanel } from "./GamePanel";
@@ -124,7 +125,23 @@ function ExplorerDockPanel(props: IDockviewPanelProps & { defaultLoc: ExplorerLo
   // 最初に開く場所。読むのはマウント時の1回だけ（`FileBrowser` 側のstateの初期値）
   const initialPath = typeof params.path === "string" ? params.path : "";
 
+  // 今のプロジェクトを見るときの見え方: フォルダ（FileBrowser）か、ライブラリの品ごと
+  const [view, setViewState] = useState<"folder" | "items">(() => (params.view === "items" ? "items" : "folder"));
+  const setView = (next: "folder" | "items") => {
+    setViewState(next);
+    setReveal(null);
+    api.updateParameters({ view: next });
+  };
+  /** 品ごとの見え方から飛んできたパス。フォルダの見え方で開いてその物を光らせる */
+  const [reveal, setReveal] = useState<{ path: string; n: number } | null>(null);
+  const revealAsset = (p: string) => {
+    setReveal({ path: p, n: (reveal?.n ?? 0) + 1 });
+    setViewState("folder");
+    api.updateParameters({ view: "folder", path: p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "" });
+  };
+
   const picker = (
+    <>
     <select
       className={`${styles.field} ${styles.downloadsRoot}`}
       value={loc}
@@ -141,17 +158,32 @@ function ExplorerDockPanel(props: IDockviewPanelProps & { defaultLoc: ExplorerLo
           </option>
         ))}
     </select>
+    {loc === "project" && current && (
+      <select
+        className={styles.field}
+        value={view}
+        aria-label={t("library.scan.view")}
+        onChange={(e) => setView(e.target.value as "folder" | "items")}
+      >
+        <option value="folder">{t("library.scan.view_folder")}</option>
+        <option value="items">{t("library.scan.view_items")}</option>
+      </select>
+    )}
+    </>
   );
 
   // 開いているプロジェクトが無い（管理画面で未選択）なら、ダウンロードを見る
   const effective: ExplorerLoc = loc === "project" && !current ? "downloads" : loc;
   return (
     <div className={styles.dockPanelBody}>
-      {effective === "project" && current ? (
+      {effective === "project" && current && view === "items" ? (
+        <ProjectByItemView key={current.id} projectId={current.id} onReveal={revealAsset} locationPicker={picker} />
+      ) : effective === "project" && current ? (
         <FileBrowser
-          key={current.id}
+          key={`${current.id}:${reveal?.n ?? 0}`}
           projectId={current.id}
-          initialPath={initialPath}
+          initialPath={reveal ? (reveal.path.includes("/") ? reveal.path.slice(0, reveal.path.lastIndexOf("/")) : "") : initialPath}
+          highlightPath={reveal?.path}
           onPathChange={handlePathChange}
           locationPicker={picker}
         />
