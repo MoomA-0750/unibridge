@@ -13,6 +13,7 @@ import {
   getBoothItem,
   searchBooth,
 } from "../booth/booth.js";
+import { LibraryFileNotFound, downloadLibraryFile, libraryState, libraryStore } from "../booth/library.js";
 
 // ---------------------------------------------------------------------------
 // BOOTH を読む（Claude の道具と、返答の商品カードが使う）。読むだけで、スキ・カート・購入はしない
@@ -106,5 +107,36 @@ boothRouter.get("/image", async (c) => {
     });
   } catch {
     return c.body(null, 404);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// ライブラリ（買った物の管理。docs/plans/booth-library.md）
+//
+//   GET  /api/booth/library/state?refresh=1     一覧（控え）＋タグ・メモ＋ファイルごとの落とした・取り込んだ状態
+//   PUT  /api/booth/library/items/:key { tags?, memo? }   タグ・メモ（key は品 id）
+//   POST /api/booth/library/download { downloadableId }   ブラウザの画面を動かさずに落とす
+// ---------------------------------------------------------------------------
+
+boothRouter.get("/library/state", async (c) => {
+  return c.json(await libraryState(c.req.query("refresh") === "1"));
+});
+
+boothRouter.put(
+  "/library/items/:key",
+  zValidator("json", z.object({ tags: z.array(z.string()).max(30).optional(), memo: z.string().max(2000).optional() })),
+  (c) => {
+    const key = c.req.param("key");
+    if (!/^\d+$/.test(key) && !/^https:\/\/booth\.pm\//.test(key)) return c.json(apiError("booth_failed", { detail: "bad item key" }), 400);
+    return c.json(libraryStore().setItemUser(key, c.req.valid("json")));
+  },
+);
+
+boothRouter.post("/library/download", zValidator("json", z.object({ downloadableId: z.number().int().positive() })), async (c) => {
+  try {
+    return c.json(await downloadLibraryFile(c.req.valid("json").downloadableId));
+  } catch (e) {
+    if (e instanceof LibraryFileNotFound) return c.json(apiError("booth_failed", { detail: "not in the library" }), 404);
+    return c.json(apiError("booth_failed", { detail: String(e instanceof Error ? e.message : e) }), 502);
   }
 });

@@ -1,0 +1,230 @@
+// =============================================================================
+// ライブラリ（BOOTH で買った物の管理）の控え
+//
+// BOOTH の一覧はログインが切れると読めず、メモリの控えは 10 分で消える。品ごとのタグ・メモ、
+// 落としたファイルと品の紐付け、どのプロジェクトに取り込んだかは BOOTH には無い。
+// これらを configDir/library/ の JSON に役目ごとに分けて持つ（計画 docs/plans/booth-library.md）
+//
+//   snapshot.json  BOOTH の一覧の最後に読めた版（買った物＋贈り物）
+//   user.json      品ごとのタグ・メモ（本人だけが書く）
+//   links.json     落としたファイル（downloads からの相対）→ 品・downloadable
+//   installs.json  プロジェクト → 取り込んだファイル（downloads からの相対）→ 時刻
+//
+// 書くときは tmp に書いて置き換える（途中で落ちても壊れた JSON を残さない）
+// =============================================================================
+
+import fs from "fs";
+import path from "path";
+import type { BoothOwned } from "./booth.js";
+
+export type LibraryItem = BoothOwned & { gift?: boolean };
+
+export type Snapshot = { at: number; items: LibraryItem[] };
+export type UserData = { items: Record<string, { tags?: string[]; memo?: string }> };
+export type LinkEntry = { itemId: number | null; downloadableId: number; at: number };
+export type Links = { files: Record<string, LinkEntry> };
+export type InstallEntry = { at: number; source: "import" | "scan" };
+export type Installs = Record<string, Record<string, InstallEntry>>;
+
+/** 落としたファイル（downloads の直下のファイル、と展開したフォルダ） */
+export type DownloadFile = { path: string; size: number; dir?: boolean };
+
+// ---------------------------------------------------------------------------
+// 読み書き
+// ---------------------------------------------------------------------------
+
+export class LibraryStore {
+  constructor(readonly dir: string) {}
+
+  private file(name: string) {
+    return path.join(this.dir, name);
+  }
+
+  private read<T>(name: string, empty: T): T {
+    try {
+      return JSON.parse(fs.readFileSync(this.file(name), "utf8")) as T;
+    } catch {
+      return empty;
+    }
+  }
+
+  private write(name: string, value: unknown) {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const tmp = this.file(`${name}.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(value));
+    fs.renameSync(tmp, this.file(name));
+  }
+
+  snapshot(): Snapshot | null {
+    return this.read<Snapshot | null>("snapshot.json", null);
+  }
+  saveSnapshot(s: Snapshot) {
+    // 前の版は残す（更新の確認に使う。段階2）
+    if (fs.existsSync(this.file("snapshot.json"))) {
+      try {
+        fs.copyFileSync(this.file("snapshot.json"), this.file("snapshot.prev.json"));
+      } catch {
+        /* 控えられなくてもよい */
+      }
+    }
+    this.write("snapshot.json", s);
+  }
+
+  user(): UserData {
+    return this.read<UserData>("user.json", { items: {} });
+  }
+  setItemUser(key: string, v: { tags?: string[]; memo?: string }) {
+    const u = this.user();
+    const tags = normalizeTags(v.tags ?? u.items[key]?.tags ?? []);
+    const memo = (v.memo ?? u.items[key]?.memo ?? "").slice(0, 2000);
+    if (tags.length === 0 && !memo) delete u.items[key];
+    else u.items[key] = { ...(tags.length ? { tags } : {}), ...(memo ? { memo } : {}) };
+    this.write("user.json", u);
+    return u.items[key] ?? {};
+  }
+
+  links(): Links {
+    return this.read<Links>("links.json", { files: {} });
+  }
+  addLink(rel: string, e: LinkEntry) {
+    const l = this.links();
+    l.files[rel] = e;
+    this.write("links.json", l);
+  }
+
+  installs(): Installs {
+    return this.read<Installs>("installs.json", {});
+  }
+  addInstall(project: string, rel: string, e: InstallEntry) {
+    const i = this.installs();
+    (i[project] ??= {})[rel] = e;
+    this.write("installs.json", i);
+  }
+}
+
+export function normalizeTags(tags: string[]): string[] {
+  const out: string[] = [];
+  for (const t of tags) {
+    const s = t.normalize("NFC").trim().slice(0, 40);
+    if (s && !out.includes(s)) out.push(s);
+  }
+  return out.slice(0, 30);
+}
+
+/** 品の鍵（タグ・メモの置き場）。id が読めなかった品は URL で */
+export function itemKey(it: { id: number | null; url: string }): string {
+  return it.id != null ? String(it.id) : it.url;
+}
+
+export function downloadableId(url: string): number | null {
+  const m = /\/downloadables\/(\d+)/.exec(url);
+  return m ? Number(m[1]) : null;
+}
+
+// ---------------------------------------------------------------------------
+// 紐付け: 落としたファイル → BOOTH のファイル
+// ---------------------------------------------------------------------------
+
+/** "a (2).zip" → "a.zip"（同じ名前のときに付けた番号を外す） */
+export function baseName(name: string): string {
+  return name.replace(/ \(\d+\)(\.[^./]*)?$/, "$1");
+}
+
+/**
+ * downloads からの相対パスを、元の落としたファイルに戻す。
+ * 展開したフォルダの中（"a/x.unitypackage"）は、その zip（"a.zip"）から来たとみなす
+ */
+export function sourceDownload(rel: string, downloads: DownloadFile[]): string {
+  const p = rel.replace(/\\/g, "/").replace(/^\/+/, "");
+  const top = p.split("/")[0];
+  if (p.includes("/") || downloads.some((d) => d.path === top && d.dir)) {
+    const zip = `${top}.zip`;
+    const zipCase = downloads.find((d) => !d.dir && d.path.toLowerCase() === zip.toLowerCase());
+    if (zipCase) return zipCase.path;
+  }
+  return p.includes("/") ? top : p;
+}
+
+export type FileState = {
+  downloadableId: number | null;
+  name: string;
+  /** 落としたもの。recorded はライブラリから落として記録したもの、guessed は名前が一致しただけ */
+  downloads: { path: string; size: number; how: "recorded" | "guessed" }[];
+  installedIn: { project: string; at: number; how: "import" | "scan" }[];
+};
+
+export type ItemState = LibraryItem & {
+  key: string;
+  tags: string[];
+  memo: string;
+  fileStates: FileState[];
+};
+
+export type LibraryState = {
+  at: number | null;
+  items: ItemState[];
+  tags: { name: string; count: number }[];
+};
+
+export function buildLibraryState(o: {
+  snapshot: Snapshot | null;
+  user: UserData;
+  links: Links;
+  installs: Installs;
+  downloads: DownloadFile[];
+}): LibraryState {
+  const files = o.downloads.filter((d) => !d.dir);
+  const byId = new Map<number, string[]>();
+  for (const [rel, e] of Object.entries(o.links.files)) {
+    if (!files.some((f) => f.path === rel)) continue; // 消したもの
+    byId.set(e.downloadableId, [...(byId.get(e.downloadableId) ?? []), rel]);
+  }
+  const recordedPaths = new Set([...byId.values()].flat());
+  // 取り込み: 落としたファイル → プロジェクト
+  const installsBySource = new Map<string, { project: string; at: number; how: "import" | "scan" }[]>();
+  for (const [project, m] of Object.entries(o.installs)) {
+    for (const [rel, e] of Object.entries(m)) {
+      const src = sourceDownload(rel, o.downloads);
+      const list = installsBySource.get(src) ?? [];
+      const prev = list.find((x) => x.project === project);
+      if (prev) {
+        if (e.at > prev.at) prev.at = e.at;
+        if (e.source === "import") prev.how = "import";
+      } else list.push({ project, at: e.at, how: e.source });
+      installsBySource.set(src, list);
+    }
+  }
+
+  const tagCount = new Map<string, number>();
+  const items: ItemState[] = (o.snapshot?.items ?? []).map((it) => {
+    const key = itemKey(it);
+    const u = o.user.items[key] ?? {};
+    const tags = u.tags ?? [];
+    for (const t of tags) tagCount.set(t, (tagCount.get(t) ?? 0) + 1);
+    const fileStates: FileState[] = it.files.map((f) => {
+      const did = downloadableId(f.url);
+      const downloads: FileState["downloads"] = [];
+      for (const rel of (did != null && byId.get(did)) || []) {
+        downloads.push({ path: rel, size: files.find((x) => x.path === rel)?.size ?? 0, how: "recorded" });
+      }
+      if (downloads.length === 0 && f.name) {
+        for (const x of files) {
+          if (recordedPaths.has(x.path)) continue; // ほかの品として記録済み
+          if (baseName(x.path) === f.name) downloads.push({ path: x.path, size: x.size, how: "guessed" });
+        }
+      }
+      const installedIn: FileState["installedIn"] = [];
+      for (const d of downloads) {
+        for (const ins of installsBySource.get(d.path) ?? []) {
+          const prev = installedIn.find((x) => x.project === ins.project);
+          if (!prev) installedIn.push({ ...ins });
+          else if (ins.at > prev.at) prev.at = ins.at;
+        }
+      }
+      return { downloadableId: did, name: f.name, downloads, installedIn };
+    });
+    return { ...it, key, tags, memo: u.memo ?? "", fileStates };
+  });
+  const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { at: o.snapshot?.at ?? null, items, tags };
+}

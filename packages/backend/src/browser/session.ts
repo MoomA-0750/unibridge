@@ -662,7 +662,20 @@ class BrowserSession {
    * ブラウザが落とそうとしたものを、ブラウザの Cookie を付けてこちらで落とす。
    * 途中は `<名前>.part` に書き、終わってから名前を付ける（途中のものを取り込ませない）
    */
-  private async fetchDownload(guid: string, url: string, suggested: string) {
+  /**
+   * ブラウザの画面を動かさずに、URL をブラウザの Cookie 付きで落とす（ライブラリの「落とす」）。
+   * 名前は呼ぶ側が決める（BOOTH の一覧のファイル名）。始めた記録をすぐ返し、done は終わったとき
+   */
+  async downloadDirect(url: string, nameHint: string): Promise<{ entry: BrowserDownload; done: Promise<BrowserDownload> }> {
+    await this.start();
+    const guid = `direct-${crypto.randomUUID()}`;
+    const done = this.fetchDownload(guid, url, nameHint);
+    const entry = this.downloads.get(guid);
+    if (!entry) throw new Error("download did not start");
+    return { entry, done };
+  }
+
+  private async fetchDownload(guid: string, url: string, suggested: string): Promise<BrowserDownload> {
     const name0 = path.basename(suggested) || "download";
     const ext = path.extname(name0);
     const stem = path.basename(name0, ext);
@@ -725,6 +738,7 @@ class BrowserSession {
       // 終わったものはフォルダの中身から並べる（listDownloads）。失敗は少しの間だけ残す
       setTimeout(() => this.downloads.delete(guid), entry.state === "completed" ? 0 : 60000);
     }
+    return entry;
   }
 
   /** 落としている途中のものと、失敗したもの（少しの間だけ）。フォルダは読まない（裏の仕事の一覧用） */

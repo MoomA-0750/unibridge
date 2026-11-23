@@ -56,6 +56,7 @@ import { runToolAdapter } from "../tools/adapter-run.js";
 import { recordToolAdapterOutcome } from "../tools/adapter-outcomes.js";
 import type { ToolAdapterRunResult } from "@unibridge/shared";
 import type { MenuRunResult } from "@unibridge/shared";
+import { recordImport } from "../booth/library.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -634,6 +635,8 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
                 },
                 onLog
               );
+              // ライブラリ: 落としたものを取り込んだら、どのプロジェクトに入れたかを控える
+              recordImport(baseProjectOf(activeProjectId() ?? "") || null, (job.data as { runKey?: string }).runKey);
             } finally {
               removeExtractedPackage(job.data.packagePath);
             }
