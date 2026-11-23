@@ -16,7 +16,8 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - 設定の窓の直し（11-23、本人の依頼）: タイトルバー除去・右はみ出し・状態の実態表示（管理外の口の検出とサーバーの実際の置き場）・Tailscale serve のページ。詳しくは計画の末尾。tofu の `ub-app\app-out2` が新しい版（旧 `app-out` の pid 30552 は既定の口で動いたまま・触っていない）
 - 11-23 続き: アプリは「入れ方の一つ」（本体の設定は環境変数）、先に立っている Redis・サーバー・画面は使う（auto／決めた Redis だけ）、メニューの右はみ出しを直した。tofu で偽のサーバー（3201）と 6379 の Redis を先に立てて、使う・終了しても残ることを確かめた
 - 次にやること: フェーズ5（Inno Setup・自動起動・self-contained の publish・appshelf）。`app/` は tofu でしか組めない（`dotnet build -c Release -p:Platform=x64`、組む前に `scp app/* tofu:C:/Users/MoomA/ub-app/app-src/`）。未試験: ビルド中の負荷をかけた BullMQ の長い仕事、15 分近い実要求の中継、T4（Job Object）・T6（上書き更新）
-- tofu に残したもの: `C:\Users\MoomA\ub-app\`（src は組み立て用の clone、stage は組んだ木、data は試験のデータ、dl は bundle と zip）。止めてあり、今の 3000・3001 は触っていない。要らなければ消してよい（stage の中にリンクは無い）。kite-rebuild は取りまとめ役が止めてあった（再開は取りまとめ役）
+- 11-23 の変更点（本人の依頼）: 常駐アプリを WinUI 3 の `app/`（`unibridge.exe`）に作り直した（Mica のメニュー・設定の窓・日英）。tofu の `ub-test-dev` の action を `-WindowStyle Hidden` に変えた（戻すなら Minimized。次のログオンから効く）。`tray/` は無い（履歴 229d11d）。`app/` を組むのは tofu だけ（`app-src` に scp → `dotnet build -c Release -p:Platform=x64 -o ...\app-out`）。見える側の画面の確かめは `scripts/package/try-app-ui.ps1`（`conhost.exe --headless powershell` で起こす）。確認一覧に「未確認の操作を tofu で押して確かめる」を載せた。フェーズ5（Inno Setup・self-contained publish・appshelf）は新しいセッションで
+- tofu に残したもの: `C:\Users\MoomA\ub-app\`（src は組み立て用の clone、stage は組んだ木、data・data-tray は試験のデータ、dl は bundle と zip、app-src・app-out は WinUI アプリのソースと組んだ物）。止めてあり、今の 3000・3001 は触っていない。要らなければ消してよい（stage の中にリンクは無い）。kite-rebuild は取りまとめ役が止めてあった（再開は取りまとめ役）
 - 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから（この枝は origin に未 push の commit がある）
 
 
