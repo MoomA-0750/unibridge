@@ -12,7 +12,7 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - 試験の副作用: 本物の downloads に `魔法の部屋＿Chiffon＿Princess_eye_texture_赤.png` が増えた。ub-world-test（git 無し）に FREE28colors の資産が入った
 - tofu の試験用の置き場 `C:\Users\MoomA\ub-lib`（src は clone、config はブラウザのプロファイルの写し＝BOOTH の Cookie を含むので tofu の外へ出さない・要らなければ消す、downloads は本物へのジャンクション、run.ps1・kill.ps1）。止めてある。動かすときは手元から `ssh -L 3120:127.0.0.1:3120 -L 3121:127.0.0.1:3121 tofu 'pwsh -NoProfile -File C:\Users\MoomA\ub-lib\run.ps1'` → http://localhost:3120 。ssh を切っても子が残るので、終わったら `kill.ps1`
 - 本番への反映（11-23 15:37）: `ub-lib\src`（この枝の a981cf9）から `stage-win.ps1` で `ub-app\stage-lib` に組み、`ub-app\swap-lib.ps1`（見える側のタスク ub-lib-swap で走らせ、終わったら消した）で `--quit` → install の packages・frontend・unity-editor・tool-data を入れ替え → start-app.ps1。前の版は `ub-app\install-prev-20261123-lib` に退避。**戻し方**: `install\unibridge.exe --quit` → install の 4 つを消して退避から戻す → `start-app.ps1`。反映後: /health ok・プロジェクト 8 件・画面 200・ライブラリ 295 品（読み直し 16 秒）。試験の記録（links.json・installs.json）は事実どおりなので本番の `~/.unibridge/library/` へ写した
-- 次にやること: (1) 本人が画面を触る (2) push は本人に確かめてから (3) 段階2: 更新の印（snapshot.prev との差）・GUID の突き合わせで過去の取り込みを推定・フォルダ／リスト・Claude の booth_download を新しい口へ・booth_library に導入先とタグ
+- **次にやること（本人の依頼 11-23）: 段階2a「プロジェクトの中を品ごとに整理して見せる」**（計画の末尾。ファイルは動かさず、包みの GUID とプロジェクトの .meta を突き合わせて品ごとの木で見せる。置き場は design-planner で決めてから）。そのほか: 本人が画面を触る・push は本人に確かめてから・段階2の残り: 更新の印（snapshot.prev との差）・GUID の突き合わせで過去の取り込みを推定・フォルダ／リスト・Claude の booth_download を新しい口へ・booth_library に導入先とタグ
 - 注意: Import のボタンは開いているプロジェクトへ取り込む（管理画面でプロジェクトを開いていないと押せない。理由はボタンの title だけ）
 
 ## いま進めていること: Windows 版をアプリとして入れる（2026-11-22、本人の依頼）
