@@ -8,6 +8,7 @@ import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";
 import { browserSession, downloadsDir } from "../browser/session.js";
 import { BoothLoginRequired, boothLibraryAll } from "./booth.js";
+import { blmRelOf, blmStatus, type BlmStatus } from "./blm-reader.js";
 import {
   LibraryStore,
   buildLibraryState,
@@ -83,7 +84,7 @@ function scannedProjectsByItem(): Record<string, { project: string; at: number }
   return out;
 }
 
-export type LibraryStateResponse = LibraryState & { loginRequired?: boolean; error?: string };
+export type LibraryStateResponse = LibraryState & { loginRequired?: boolean; error?: string; blm: BlmStatus };
 
 /** 画面に出す全部。refresh なら BOOTH を読み直す（読めなければ控えのまま、理由を添える） */
 export async function libraryState(refresh: boolean): Promise<LibraryStateResponse> {
@@ -106,8 +107,9 @@ export async function libraryState(refresh: boolean): Promise<LibraryStateRespon
     downloads: listDownloadFiles(),
     scanned: scannedProjectsByItem(),
     meta: s.meta(),
+    blm: s.blm(),
   });
-  return { ...state, ...(loginRequired ? { loginRequired } : {}), ...(error ? { error } : {}) };
+  return { ...state, blm: blmStatus(), ...(loginRequired ? { loginRequired } : {}), ...(error ? { error } : {}) };
 }
 
 export class LibraryFileNotFound extends Error {}
@@ -137,6 +139,16 @@ export async function downloadLibraryFile(did: number): Promise<{ name: string; 
  */
 export function recordImport(project: string | null, sourceAbs: string | undefined) {
   if (!project || !sourceAbs) return;
+  // BLM のフォルダから取り込んだとき（読み取り専用の外の置き場）。`blm:b123/...` で記録する
+  const blmRel = blmRelOf(sourceAbs);
+  if (blmRel) {
+    try {
+      libraryStore().addInstall(project, blmRel, { at: Date.now(), source: "import" });
+    } catch (e) {
+      reportLog("system", `[Library] could not record import: ${e instanceof Error ? e.message : String(e)}`, "error");
+    }
+    return;
+  }
   const root = path.resolve(downloadsDir()) + path.sep;
   const abs = path.resolve(sourceAbs);
   if (!abs.toLowerCase().startsWith(root.toLowerCase())) return;

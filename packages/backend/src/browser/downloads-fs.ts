@@ -30,6 +30,9 @@ export class DownloadPathError extends Error {}
 
 /** downloads の中を指しているか確かめて絶対パスにする（外は断る） */
 export function resolveDownload(rel: string): string {
+  // `blm:` は BOOTH Library Manager のフォルダ（読み取り専用の外の置き場）を指す印。ここは downloads の中だけ
+  // （書く・消す・動かす操作が通る道）なので、BLM のパスは断る。読むだけの操作は routes/browser.ts の resolveReadable
+  if (rel.startsWith("blm:")) throw new DownloadPathError(rel);
   const root = path.resolve(downloadsDir());
   const abs = path.resolve(root, rel.replace(/^\/+/, ""));
   if (!isInside(root, abs)) throw new DownloadPathError(rel);

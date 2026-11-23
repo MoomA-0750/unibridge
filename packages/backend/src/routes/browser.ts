@@ -50,6 +50,7 @@ import {
   type FsLoc,
 } from "../browser/fs-ops.js";
 import { HumanOnlyError, clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
+import { isBlmRel, resolveBlmPath } from "../booth/blm-reader.js";
 import {
   DownloadPathError,
   extractZip,
@@ -377,6 +378,22 @@ function splitZip(p: string): { zip: string; inner: string } | null {
   return i < 0 ? null : { zip: p.slice(0, i + 4), inner: p.slice(i + 6) };
 }
 
+/**
+ * 読むだけの操作（取り込み・中身の表示・サムネイル）で使うパスの解決。downloads の中に加えて、
+ * BOOTH Library Manager のフォルダ（`blm:b<品 id>/...`）を**読み取り専用で**許可する。
+ * 削除・名前の変更・移動などの書く操作は今までどおり resolveDownload（downloads の中だけ）
+ */
+function resolveReadable(rel: string): string {
+  if (isBlmRel(rel)) {
+    try {
+      return resolveBlmPath(rel);
+    } catch {
+      throw new DownloadPathError(rel);
+    }
+  }
+  return resolveDownload(rel);
+}
+
 function pathError(e: unknown) {
   if (e instanceof DownloadPathError) return { error: "No such file in downloads", code: "browser_download_not_found" };
   return { error: e instanceof Error ? e.message : String(e) };
@@ -478,7 +495,7 @@ browserRouter.get("/files/thumb", async (c) => {
       if (!root) return c.body(null, 404);
       abs = resolveInProject(root, rel);
     } else {
-      abs = resolveDownload(rel);
+      abs = resolveReadable(rel);
     }
     const st = await fs.promises.stat(abs);
     if (!st.isFile() || st.size > THUMB_MAX_BYTES) return c.body(null, 404);
@@ -651,7 +668,7 @@ browserRouter.post("/files/import", async (c) => {
   }
   let abs: string;
   try {
-    abs = resolveDownload(rel);
+    abs = resolveReadable(rel);
   } catch (e) {
     return c.json(pathError(e), 404);
   }
@@ -665,7 +682,7 @@ browserRouter.get("/files/package-contents", async (c) => {
   const rel = c.req.query("path") ?? "";
   let abs: string;
   try {
-    abs = resolveDownload(rel);
+    abs = resolveReadable(rel);
   } catch (e) {
     return c.json(pathError(e), 404);
   }

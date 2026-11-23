@@ -13,6 +13,7 @@ import {
   getBoothItem,
   searchBooth,
 } from "../booth/booth.js";
+import { BlmUnavailable, allowBlmVersion, blmStatus, syncBlm } from "../booth/blm-reader.js";
 import { META_MAX_PER_RUN, parseItemId, startMetaFetch } from "../booth/item-meta.js";
 import { isValidProjectId } from "../projects/scope.js";
 import { readScanGroup, readScanSummary, startScan } from "../booth/library-scan.js";
@@ -197,4 +198,25 @@ boothRouter.delete("/library/added/:id", (c) => {
   if (!store.meta()[String(id)]?.added) return c.json(apiError("booth_failed", { detail: "not an added item" }), 404);
   store.setMeta(id, null);
   return c.json({ ok: true });
+});
+
+// BOOTH Library Manager（BLM）のデータの読み取り専用の同期（段階3b。BLM のデータには書かない・動かさない）
+//   GET  /api/booth/library/blm            状態（BLM の DB が見つかるか・最後の同期・読めなかった理由）
+//   POST /api/booth/library/blm/sync       同期する（押したとき。起動時にも 1 回）
+//   POST /api/booth/library/blm/allow { version }   未確認の DB の版を本人が許したとき（その版だけ読む）
+boothRouter.get("/library/blm", (c) => c.json(blmStatus()));
+
+boothRouter.post("/library/blm/sync", (c) => {
+  try {
+    const s = syncBlm();
+    return c.json({ ...blmStatus(), synced: s.items.length });
+  } catch (e) {
+    if (e instanceof BlmUnavailable) return c.json({ ...blmStatus(), synced: 0, reason: e.code }, e.code === "no_db" ? 404 : 409);
+    return c.json(apiError("booth_failed", { detail: String(e instanceof Error ? e.message : e) }), 500);
+  }
+});
+
+boothRouter.post("/library/blm/allow", zValidator("json", z.object({ version: z.number().int().positive() })), (c) => {
+  allowBlmVersion(c.req.valid("json").version);
+  return c.json(blmStatus());
 });

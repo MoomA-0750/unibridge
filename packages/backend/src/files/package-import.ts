@@ -6,6 +6,7 @@ import { listRunningJobs } from "../jobs/running.js";
 import crypto from "crypto";
 import { extractUnityPackagesFromZip, removeExtractedPackage, zipExtractRoot } from "./zip-packages.js";
 import { filterUnityPackage, listUnityPackage } from "./unitypackage.js";
+import { blmRelOf } from "../booth/blm-reader.js";
 
 // ---------------------------------------------------------------------------
 // .unitypackage（か、それを入れた zip）の取り込みを積む。
@@ -92,6 +93,14 @@ export async function queuePackageImport(
       return { status: 400, body: apiError("zip_has_no_unitypackage", { path: shownPath }) };
     }
     packages = extracted.map((p) => ({ name: p.entryName, path: p.path }));
+  } else if (blmRelOf(abs)) {
+    // BOOTH Library Manager のフォルダの物（読み取り専用の外の置き場）は、一時の場所へ写してから取り込む。
+    // 取り込みの途中で BLM が同じファイルを更新・削除しても壊れないように（一時の写しは終わったら worker が消す）
+    const dir = path.join(zipExtractRoot(), crypto.randomUUID());
+    fs.mkdirSync(dir, { recursive: true });
+    const copy = path.join(dir, path.basename(abs));
+    await fs.promises.copyFile(abs, copy);
+    packages = [{ name: path.basename(abs), path: copy }];
   } else {
     packages = [{ name: path.basename(abs), path: abs }];
   }

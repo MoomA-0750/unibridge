@@ -17,6 +17,7 @@ import { finishTask, startTask, type LocalTask } from "../tasks/registry.js";
 import { buildGuidMap } from "../projects/guid-index.js";
 import { projectPathFor } from "../projects/manager.js";
 import { listUnityPackage, listUnityPackagesInZip } from "../files/unitypackage.js";
+import { isBlmRel, resolveBlmPath } from "./blm-reader.js";
 import { buildLibraryState, sourceDownload, type DownloadFile } from "./library-store.js";
 import { libraryStore, listDownloadFiles } from "./library.js";
 
@@ -193,6 +194,10 @@ export function listPackageFiles(downloads: DownloadFile[]): { source: string; r
       } else if (/\.unitypackage$/i.test(e.name)) out.push({ source: sourceDownload(rel, downloads), rel, zip: false });
     }
   };
+  // BOOTH Library Manager のフォルダの中（同期で見つけた分。読み取り専用）
+  for (const it of libraryStore().blm()?.items ?? []) {
+    for (const f of it.files) out.push({ source: f.path, rel: f.path, zip: /\.zip$/i.test(f.path) });
+  }
   for (const d of downloads) {
     if (d.dir) {
       if (!zips.has(`${d.path}.zip`.toLowerCase())) findIn(d.path, 0);
@@ -208,7 +213,12 @@ function indexKey(rel: string, st: fs.Stats) {
 
 /** 包み 1 つ（または zip）の索引。控えがあれば読むだけ */
 async function indexOne(f: { source: string; rel: string; zip: boolean }): Promise<PackageIndex[]> {
-  const abs = path.join(downloadsDir(), f.rel);
+  let abs: string;
+  try {
+    abs = isBlmRel(f.rel) ? resolveBlmPath(f.rel) : path.join(downloadsDir(), f.rel);
+  } catch {
+    return [];
+  }
   let st: fs.Stats;
   try {
     st = fs.statSync(abs);
@@ -284,7 +294,7 @@ export function startScan(project: string): { task: LocalTask; done: Promise<Sca
       const guids = await buildGuidMap(root, { roots: ["Assets", "Packages"] });
       // 落としたファイル → 品の鍵
       const s = libraryStore();
-      const state = buildLibraryState({ snapshot: s.snapshot(), user: s.user(), links: s.links(), installs: s.installs(), downloads });
+      const state = buildLibraryState({ snapshot: s.snapshot(), user: s.user(), links: s.links(), installs: s.installs(), downloads, meta: s.meta(), blm: s.blm() });
       const keyBySource = new Map<string, string>();
       for (const it of state.items)
         for (const fs_ of it.fileStates) for (const d of fs_.downloads) if (!keyBySource.has(d.path)) keyBySource.set(d.path, it.key);

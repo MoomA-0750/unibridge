@@ -1,4 +1,5 @@
 import "./platform/threadpool.js";
+import { syncBlm } from "./booth/blm-reader.js";
 import { perfSpan, perfSnapshot, resetPerf, routeName, setPerfEnabled, perfEnabled } from "./perf/trace.js";
 import { serve } from "@hono/node-server";
 import { findVrcget } from "./vpm/vrcget.js";
@@ -248,6 +249,14 @@ void findVrcget().catch(() => undefined);
 
 const server = serve({ fetch: app.fetch, port: config.port }, () => {
   reportLog("system", `[Server] listening on http://localhost:${config.port}`);
+  // BOOTH Library Manager のデータがあれば、起動時に 1 回だけ読み取り専用で同期する（無い・読めないときは何もしない）
+  setTimeout(() => {
+    try {
+      syncBlm();
+    } catch {
+      /* BLM が無い・未確認の版などは状態（/api/booth/library/blm）で分かる */
+    }
+  }, 5000);
   // 作り直しで途中で止まった Claude の返答に、続きを頼む（道具が backend を呼べるよう、待ち受けてから）
   setTimeout(() => {
     try {

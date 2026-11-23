@@ -16,6 +16,7 @@
 import fs from "fs";
 import path from "path";
 import type { BoothOwned } from "./booth.js";
+import type { BlmItem, BlmSettings, BlmSync } from "./blm-reader.js";
 
 export type LibraryItem = BoothOwned & { gift?: boolean };
 
@@ -121,6 +122,20 @@ export class LibraryStore {
     this.write("booth-meta.json", m);
   }
 
+  /** BLM の同期の控え（読み取り専用で読んだ結果。BLM のデータそのものではない） */
+  blm(): BlmSync | null {
+    return this.read<BlmSync | null>("blm-sync.json", null);
+  }
+  saveBlm(s: BlmSync) {
+    this.write("blm-sync.json", s);
+  }
+  blmSettings(): BlmSettings {
+    return this.read<BlmSettings>("blm-settings.json", {});
+  }
+  saveBlmSettings(s: BlmSettings) {
+    this.write("blm-settings.json", s);
+  }
+
   installs(): Installs {
     return this.read<Installs>("installs.json", {});
   }
@@ -165,6 +180,8 @@ export function baseName(name: string): string {
  */
 export function sourceDownload(rel: string, downloads: DownloadFile[]): string {
   const p = rel.replace(/\\/g, "/").replace(/^\/+/, "");
+  // BLM のフォルダの中（`blm:b123/...`）は、そのファイル自身が取り込み元
+  if (p.startsWith("blm:")) return p;
   const top = p.split("/")[0];
   if (p.includes("/") || downloads.some((d) => d.path === top && d.dir)) {
     const zip = `${top}.zip`;
@@ -180,6 +197,8 @@ export type FileState = {
   /** 落としたもの。recorded はライブラリから落として記録したもの、guessed は名前が一致しただけ */
   downloads: { path: string; size: number; how: "recorded" | "guessed"; dir?: boolean }[];
   installedIn: { project: string; at: number; how: "import" | "scan" }[];
+  /** blm: BOOTH Library Manager のフォルダの中のファイル（読み取り専用の外の置き場） */
+  source?: "blm";
 };
 
 export type ItemState = LibraryItem & {
@@ -209,6 +228,7 @@ export function buildLibraryState(o: {
   downloads: DownloadFile[];
   scanned?: Record<string, { project: string; at: number }[]>;
   meta?: MetaFile;
+  blm?: BlmSync | null;
 }): LibraryState {
   const files = o.downloads.filter((d) => !d.dir);
   const byId = new Map<number, string[]>();
@@ -248,6 +268,21 @@ export function buildLibraryState(o: {
       files: [],
     });
   }
+  // BLM だけにある品
+  const blmById = new Map<number, BlmItem>((o.blm?.items ?? []).map((b) => [b.id, b]));
+  const blmOnly = new Set<number>();
+  for (const b of blmById.values()) {
+    if (baseItems.some((i) => i.id === b.id)) continue;
+    blmOnly.add(b.id);
+    baseItems.push({
+      id: b.id,
+      name: b.renamed ?? b.name,
+      shop: b.shop?.name ?? "",
+      url: `https://booth.pm/ja/items/${b.id}`,
+      thumbnail: b.thumbnail,
+      files: [],
+    });
+  }
   const catCount = new Map<string, { name: string; parent: string | null; count: number }>();
   const boothTagCount = new Map<string, number>();
   const items: ItemState[] = baseItems.map((it) => {
@@ -283,8 +318,36 @@ export function buildLibraryState(o: {
       }
       return { downloadableId: did, name: f.name, downloads, installedIn };
     });
-    const scannedIn = (o.scanned?.[key] ?? []).filter((s) => !fileStates.some((f) => f.installedIn.some((x) => x.project === s.project)));
-    const booth = it.id != null ? meta[String(it.id)] : undefined;
+    let booth: BoothMeta | undefined = it.id != null ? meta[String(it.id)] : undefined;
+    const blmItem = it.id != null ? blmById.get(it.id) : undefined;
+    if (blmItem) {
+      // BOOTH の公開情報（本人が取った分）があればそれを、無ければ BLM が持つ情報を使う。
+      // 本人が BLM で付け直したタグがあれば、タグはそれを優先する
+      const fromBlm: BoothMeta = {
+        at: o.blm?.at ?? 0,
+        status: "ok",
+        name: blmItem.renamed ?? blmItem.name,
+        shop: blmItem.shop ? { name: blmItem.shop.name, url: `https://${blmItem.shop.subdomain}.booth.pm/` } : null,
+        thumbnail: blmItem.thumbnail,
+        category: blmItem.category,
+        tags: blmItem.tags,
+        adult: blmItem.adult,
+      };
+      const base = booth?.status === "ok" ? booth : fromBlm;
+      booth = { ...base, ...(booth?.added ? { added: true } : {}), tags: blmItem.overwrittenTags ?? base.tags ?? [] };
+      // BLM の品のファイル: フォルダの中の .unitypackage・zip を、読み取り専用の外の置き場として出す
+      for (const f of blmItem.files) {
+        fileStates.push({
+          downloadableId: null,
+          name: f.path.slice(f.path.lastIndexOf("/") + 1),
+          downloads: [{ path: f.path, size: f.size, how: "recorded" }],
+          installedIn: [],
+          source: "blm",
+        });
+        const ins = installsBySource.get(f.path) ?? [];
+        fileStates[fileStates.length - 1].installedIn = ins.map((x) => ({ ...x }));
+      }
+    }
     if (booth?.status === "ok" || booth?.status === "gone") {
       if (booth.category) {
         const ck = `${booth.category.parent ?? ""}/${booth.category.name}`;
@@ -294,7 +357,8 @@ export function buildLibraryState(o: {
       }
       for (const t of booth.tags ?? []) boothTagCount.set(t, (boothTagCount.get(t) ?? 0) + 1);
     }
-    return { ...it, key, tags, memo: u.memo ?? "", fileStates, scannedIn, ...(booth ? { booth } : {}), ...(booth?.added && !(it.id != null && inSnapshot.has(String(it.id))) ? { added: true } : {}) };
+    const scannedIn = (o.scanned?.[key] ?? []).filter((s) => !fileStates.some((f) => f.installedIn.some((x) => x.project === s.project)));
+    return { ...it, key, tags, memo: u.memo ?? "", fileStates, scannedIn, ...(booth ? { booth } : {}), ...(blmOnly.has(it.id ?? -1) ? { fromBlm: true } : {}), ...(blmItem ? { blm: { lists: blmItem.lists, renamed: !!blmItem.renamed, tagsOverridden: !!blmItem.overwrittenTags } } : {}), ...(booth?.added && !(it.id != null && inSnapshot.has(String(it.id))) ? { added: true } : {}) };
   });
   const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const categories = [...catCount.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
