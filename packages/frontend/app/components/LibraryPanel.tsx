@@ -9,7 +9,9 @@ import {
   fetchLibraryState,
   refreshLibraryMeta,
   removeAddedLibraryItem,
+  allowBlmVersion,
   saveLibraryItem,
+  syncBlm,
   type BrowserDownload,
   type LibraryItemState,
   type LibraryStateResult,
@@ -54,6 +56,7 @@ export function LibraryPanel() {
   const [adding, setAdding] = useState(false);
   /** BOOTH の情報を取る裏の仕事を始めた（終わったら一覧を読み直す） */
   const [metaPending, setMetaPending] = useState(false);
+  const [blmSyncing, setBlmSyncing] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [importing, setImporting] = useState<{ path: string; name: string } | null>(null);
   /** ライブラリから落とし始めたファイルの名前（終わったら一覧を読み直す） */
@@ -123,6 +126,23 @@ export function LibraryPanel() {
     } finally {
       setAdding(false);
     }
+  };
+
+  const syncWithBlm = async () => {
+    setBlmSyncing(true);
+    try {
+      await syncBlm();
+    } catch (e) {
+      toast(t("library.blm.sync_failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
+    } finally {
+      setBlmSyncing(false);
+      await load(false);
+    }
+  };
+
+  const allowVersion = async (version: number) => {
+    await allowBlmVersion(version).catch(() => undefined);
+    await syncWithBlm();
   };
 
   const refetch = (key: string) => {
@@ -244,6 +264,25 @@ export function LibraryPanel() {
         <p className={ui.muted}>{t("library.add_hint")}</p>
       </details>
       {metaPending && <div className={styles.status}>{t("library.meta_fetching")}</div>}
+      {state?.blm?.available && (
+        <div className={styles.status} title={t("library.blm.hint")}>
+          {state.blm.at ? t("library.blm.synced", { n: state.blm.count, at: new Date(state.blm.at).toLocaleString() }) : t("library.blm.hint")}{" "}
+          <button type="button" className={`${ui.button} ${ui.buttonSm}`} disabled={blmSyncing} onClick={() => void syncWithBlm()}>
+            {blmSyncing ? t("library.blm.syncing") : t("library.blm.sync")}
+          </button>
+          {state.blm.error && (
+            <>
+              {" "}
+              <span>{t("library.blm.error", { reason: state.blm.error })}</span>{" "}
+              {state.blm.unknownVersion != null && (
+                <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={() => void allowVersion(state.blm!.unknownVersion!)}>
+                  {t("library.blm.allow", { version: state.blm.unknownVersion })}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {state?.tags.length ? (
         <div className={styles.tagBar}>
           {state.tags.map((tg) => (
@@ -356,6 +395,10 @@ function LibraryRow({
             {item.shop}
             {item.booth?.category && <span className={styles.badge}>{item.booth.category.parent ? `${item.booth.category.parent} › ${item.booth.category.name}` : item.booth.category.name}</span>}
             {item.added && <span className={styles.badge}>{t("library.added")}</span>}
+            {item.blm && <span className={styles.badge} title={item.blm.lists.length ? t("library.blm.lists", { lists: item.blm.lists.join(", ") }) : undefined}>{t("library.blm.badge")}</span>}
+            {item.blm?.lists.map((l) => (
+              <span key={l} className={styles.badge}>{l}</span>
+            ))}
             {item.gift && <span className={styles.badge}>{t("library.gift")}</span>}
           </span>
           {item.tags.length > 0 && (
@@ -385,7 +428,9 @@ function LibraryRow({
                 const waiting = going || pending.has(f.name);
                 return (
                   <tr key={`${f.downloadableId ?? i}`}>
-                    <td className={styles.fileName}>{f.name || `#${f.downloadableId}`}</td>
+                    <td className={styles.fileName}>
+                      {f.source === "blm" && <span className={styles.badge}>{t("library.blm.file")}</span>} {f.name || `#${f.downloadableId}`}
+                    </td>
                     <td>
                       {f.downloads.length === 0 ? (
                         <span className={styles.dim}>{t("library.not_downloaded")}</span>

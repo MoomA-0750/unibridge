@@ -3079,6 +3079,8 @@ export type LibraryFileState = {
   /** recorded はライブラリから落として記録したもの、guessed は名前が一致しただけ */
   downloads: { path: string; size: number; how: "recorded" | "guessed"; dir?: boolean }[];
   installedIn: { project: string; at: number; how: "import" | "scan" }[];
+  /** blm: BOOTH Library Manager のフォルダの中のファイル（読み取り専用の外の置き場） */
+  source?: "blm";
 };
 
 export type LibraryItemState = {
@@ -3098,6 +3100,10 @@ export type LibraryItemState = {
   booth?: LibraryBoothMeta;
   /** 本人が ID を渡して足した品 */
   added?: boolean;
+  /** BLM だけにある品 */
+  fromBlm?: boolean;
+  /** BLM が持っている品（BLM のリスト・BLM で付け直した名前やタグの有無） */
+  blm?: { lists: string[]; renamed: boolean; tagsOverridden: boolean };
 };
 
 export type LibraryBoothMeta = {
@@ -3118,9 +3124,28 @@ export type LibraryStateResult = {
   tags: { name: string; count: number }[];
   categories: { name: string; parent: string | null; count: number }[];
   boothTags: { name: string; count: number }[];
+  blm?: BlmStatus;
   loginRequired?: boolean;
   error?: string;
 };
+
+/** BOOTH Library Manager（BLM）の同期の状態。BLM が無い環境では available=false */
+export type BlmStatus = {
+  available: boolean;
+  at: number | null;
+  count: number;
+  directory: string | null;
+  error?: string;
+  unknownVersion?: number;
+};
+
+export function syncBlm(): Promise<BlmStatus & { synced: number }> {
+  return request("/api/booth/library/blm/sync", { method: "POST" });
+}
+
+export function allowBlmVersion(version: number): Promise<BlmStatus> {
+  return request("/api/booth/library/blm/allow", { method: "POST", body: JSON.stringify({ version }) });
+}
 
 export function fetchLibraryState(refresh = false): Promise<LibraryStateResult> {
   return request(`/api/booth/library/state${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
