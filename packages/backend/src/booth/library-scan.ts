@@ -49,9 +49,8 @@ export type ScanGroup = {
 export type ScanAsset = { guid: string; path: string; packagePath: string; moved: boolean; shared: boolean };
 export type ScanDetail = {
   groups: Record<string, { assets: ScanAsset[]; missing: { guid: string; packagePath: string }[] }>;
-  other: string[];
 };
-export type ScanSummary = { project: string; at: number; groups: ScanGroup[]; otherCount: number; packageCount: number };
+export type ScanSummary = { project: string; at: number; groups: ScanGroup[]; packageCount: number };
 export type ScanResult = { summary: ScanSummary; detail: ScanDetail };
 
 /** NFC に揃えて比べる（Windows と Mac のパスの揺れ） */
@@ -60,14 +59,13 @@ const nfc = (s: string) => s.normalize("NFC");
 /**
  * 突き合わせ（純関数）。
  * packages: 包みの索引、groupOf: 落としたファイル（source）→ 品の鍵（無ければ null＝ファイル名の組になる）、
- * project: GUID → プロジェクトの今のパス、folders: フォルダの GUID
+ * project: GUID → プロジェクトの今のパス。どの品にも当たらない物は出さない（本人の判断 11-23）
  */
 export function matchProject(o: {
   project: string;
   packages: PackageIndex[];
   groupOf: (source: string) => string | null;
   project_guids: Map<string, string>;
-  folders: Set<string>;
   now?: number;
 }): ScanResult {
   type Acc = { kind: GroupKind; pkgs: PackageIndex[] };
@@ -81,10 +79,9 @@ export function matchProject(o: {
   }
 
   const out: ScanGroup[] = [];
-  const detail: ScanDetail = { groups: {}, other: [] };
+  const detail: ScanDetail = { groups: {} };
   // GUID → 当たった組（共有の判定用）
   const owners = new Map<string, Set<string>>();
-  const covered = new Set<string>();
   const evaluated: { key: string; acc: Acc; best: { pkg: PackageIndex; assets: IndexedItem[]; present: number } }[] = [];
 
   for (const [key, acc] of groups) {
@@ -120,7 +117,6 @@ export function matchProject(o: {
           continue;
         }
         seen.add(i.guid);
-        covered.add(i.guid);
         assets.push({
           guid: i.guid,
           path: now,
@@ -147,10 +143,8 @@ export function matchProject(o: {
     detail.groups[key] = { assets, missing };
   }
   out.sort((a, b) => b.ratio - a.ratio || a.key.localeCompare(b.key));
-  for (const [guid, p] of o.project_guids) if (!covered.has(guid) && !o.folders.has(guid)) detail.other.push(p);
-  detail.other.sort();
   return {
-    summary: { project: o.project, at: o.now ?? Date.now(), groups: out, otherCount: detail.other.length, packageCount: o.packages.length },
+    summary: { project: o.project, at: o.now ?? Date.now(), groups: out, packageCount: o.packages.length },
     detail,
   };
 }
@@ -258,10 +252,9 @@ export function readScanSummary(project: string): ScanSummary | null {
   }
 }
 
-export function readScanGroup(project: string, key: string): ScanDetail["groups"][string] | { other: string[] } | null {
+export function readScanGroup(project: string, key: string): ScanDetail["groups"][string] | null {
   try {
     const d = JSON.parse(fs.readFileSync(scanFiles(project).detail, "utf8")) as ScanDetail;
-    if (key === "\0other") return { other: d.other };
     return d.groups[key] ?? null;
   } catch {
     return null;
@@ -288,8 +281,7 @@ export function startScan(project: string): { task: LocalTask; done: Promise<Sca
         task.done = (task.done ?? 0) + 1;
         task.progress = task.done / total;
       }
-      const folders = new Set<string>();
-      const guids = await buildGuidMap(root, { roots: ["Assets", "Packages"], folders });
+      const guids = await buildGuidMap(root, { roots: ["Assets", "Packages"] });
       // 落としたファイル → 品の鍵
       const s = libraryStore();
       const state = buildLibraryState({ snapshot: s.snapshot(), user: s.user(), links: s.links(), installs: s.installs(), downloads });
@@ -301,7 +293,6 @@ export function startScan(project: string): { task: LocalTask; done: Promise<Sca
         packages,
         groupOf: (src) => keyBySource.get(src) ?? null,
         project_guids: guids,
-        folders,
       });
       const files = scanFiles(project);
       writeJson(files.detail, r.detail);

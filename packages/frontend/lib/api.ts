@@ -3130,11 +3130,9 @@ export type LibraryScanGroup = {
   shared: number;
   moved: number;
 };
-export type LibraryScanSummary = { at: number | null; project?: string; groups?: LibraryScanGroup[]; otherCount?: number; packageCount?: number };
+export type LibraryScanSummary = { at: number | null; project?: string; groups?: LibraryScanGroup[]; packageCount?: number };
 export type LibraryScanAsset = { guid: string; path: string; packagePath: string; moved: boolean; shared: boolean };
 export type LibraryScanGroupDetail = { assets: LibraryScanAsset[]; missing: { guid: string; packagePath: string }[] };
-
-export const SCAN_OTHER_KEY = "\0other";
 
 export function fetchLibraryScan(project: string): Promise<LibraryScanSummary> {
   return request(`/api/booth/library/scan?project=${encodeURIComponent(project)}`, { cache: "no-store" });
@@ -3144,7 +3142,7 @@ export function startLibraryScan(project: string): Promise<{ taskId: string }> {
   return request("/api/booth/library/scan", { method: "POST", body: JSON.stringify({ project }) });
 }
 
-export function fetchLibraryScanGroup(project: string, key: string): Promise<LibraryScanGroupDetail | { other: string[] }> {
+export function fetchLibraryScanGroup(project: string, key: string): Promise<LibraryScanGroupDetail> {
   return request(`/api/booth/library/scan/group?project=${encodeURIComponent(project)}&key=${encodeURIComponent(key)}`, { cache: "no-store" });
 }
 

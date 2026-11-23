@@ -2397,7 +2397,6 @@ export const en: Record<keyof typeof ja, string> = {
   "library.scan.package": "Closest package: {name}",
   "library.scan.missing_title": "In the package but not in the project",
   "library.scan.loose": "Downloaded files not tied to a library item",
-  "library.scan.other": "Other (matches no item)",
   "library.scan.more": "and {n} more (showing the first 500)",
   "library.scan.reveal": "Show in folders",
   "library.scan_in": "Found inside (estimated): {projects}",

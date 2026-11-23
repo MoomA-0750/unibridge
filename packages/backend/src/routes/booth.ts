@@ -146,7 +146,7 @@ boothRouter.post("/library/download", zValidator("json", z.object({ downloadable
 // プロジェクトの中を品ごとに整理して見せる（段階2a。読むだけ・ファイルは動かさない）
 //   POST /api/booth/library/scan { project }            調べ直す（裏の仕事。taskId を返す）
 //   GET  /api/booth/library/scan?project=               前回の結果の要約（無ければ { at: null }）
-//   GET  /api/booth/library/scan/group?project=&key=    1 つの組の中のアセット（key=\0other は「その他」）
+//   GET  /api/booth/library/scan/group?project=&key=    1 つの組の中のアセット
 boothRouter.post("/library/scan", zValidator("json", z.object({ project: z.string().min(1).max(200) })), (c) => {
   const { project } = c.req.valid("json");
   if (!isValidProjectId(project)) return c.json(apiError("booth_failed", { detail: "bad project id" }), 400);

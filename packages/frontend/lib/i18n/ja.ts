@@ -2481,7 +2481,6 @@ export const ja = {
   "library.scan.package": "一番近い包み: {name}",
   "library.scan.missing_title": "包みにあってプロジェクトに無い物",
   "library.scan.loose": "ライブラリの品と結べない落としたファイル",
-  "library.scan.other": "その他（どの品にも当たらない）",
   "library.scan.more": "ほか {n} 件（上の 500 件だけ出しています）",
   "library.scan.reveal": "フォルダで見る",
   "library.scan_in": "中に入っている（推定）: {projects}",

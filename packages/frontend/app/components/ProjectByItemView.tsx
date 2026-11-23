@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  SCAN_OTHER_KEY,
   boothImageUrl,
   fetchLibraryScan,
   fetchLibraryScanGroup,
@@ -108,7 +107,7 @@ export function ProjectByItemView({
         {at ? t("library.scan.at", { at, packages: summary?.packageCount ?? 0 }) : summary ? t("library.scan.never") : t("library.loading")}
       </div>
       {error != null && <ErrorNotice error={error} />}
-      {summary?.at != null && groups.length === 0 && (summary.otherCount ?? 0) === 0 && <div className={styles.status}>{t("library.scan.none")}</div>}
+      {summary?.at != null && groups.length === 0 && <div className={styles.status}>{t("library.scan.none")}</div>}
       <ul className={styles.list}>
         {groups.map((g) => (
           <GroupRow
@@ -121,9 +120,6 @@ export function ProjectByItemView({
             onReveal={onReveal}
           />
         ))}
-        {(summary?.otherCount ?? 0) > 0 && (
-          <OtherRow key={`other:${summary?.at}`} projectId={projectId} count={summary?.otherCount ?? 0} open={open === SCAN_OTHER_KEY} onToggle={() => setOpen(open === SCAN_OTHER_KEY ? null : SCAN_OTHER_KEY)} onReveal={onReveal} />
-        )}
       </ul>
     </div>
   );
@@ -187,38 +183,6 @@ function GroupRow({
               ))}
             </>
           )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function OtherRow({ projectId, count, open, onToggle, onReveal }: { projectId: string; count: number; open: boolean; onToggle: () => void; onReveal: (path: string) => void }) {
-  const t = useT();
-  const [paths, setPaths] = useState<string[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    if (!open || paths) return;
-    fetchLibraryScanGroup(projectId, SCAN_OTHER_KEY).then(
-      (d) => setPaths((d as { other: string[] }).other),
-      (e) => setError(e),
-    );
-  }, [open, paths, projectId]);
-  const assets = useMemo<LibraryScanAsset[]>(() => (paths ?? []).slice(0, SHOW_MAX).map((p) => ({ guid: p, path: p, packagePath: p, moved: false, shared: false })), [paths]);
-  return (
-    <li className={styles.row}>
-      <button type="button" className={styles.head} aria-expanded={open} onClick={onToggle}>
-        <span className={styles.thumb} />
-        <span className={styles.main}>
-          <span className={styles.name}>{t("library.scan.other")}</span>
-        </span>
-        <span className={styles.count}>{count}</span>
-      </button>
-      {open && (
-        <div className={styles.detail}>
-          {error != null && <ErrorNotice error={error} />}
-          <AssetList paths={assets} onReveal={onReveal} />
-          {paths && paths.length > SHOW_MAX && <div className={styles.missing}>{t("library.scan.more", { n: paths.length - SHOW_MAX })}</div>}
         </div>
       )}
     </li>

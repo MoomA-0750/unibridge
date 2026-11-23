@@ -40,7 +40,6 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ub-libscan-"));
     packages,
     groupOf: (s) => ({ "A.zip": "111", "Hair.unitypackage": "222" })[s] ?? null,
     project_guids: project,
-    folders: new Set([g(900)]),
     now: 1,
   });
   const by = Object.fromEntries(r.summary.groups.map((x) => [x.key, x]));
@@ -54,14 +53,14 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ub-libscan-"));
   assert.equal(by["222"].present, 2, "共有の GUID も数える");
   assert.equal(by["222"].status, "installed"); // 2/3
   assert.equal(by["222"].missing, 1);
-  assert.deepEqual(r.detail.other, ["Assets/Mine/own.cs"], "どの品にも当たらない物だけ。フォルダは数えない");
+  assert.equal("other" in r.detail || "otherCount" in r.summary, false, "どの品にも当たらない物は出さない");
   assert.equal(r.detail.groups["111"].assets.find((a) => a.guid === g(1))?.moved, true);
   assert.equal(r.detail.groups["111"].assets.find((a) => a.guid === g(3))?.shared, true, "共有は両方の木に出る");
   assert.ok(r.detail.groups["222"].assets.some((a) => a.guid === g(3)));
   // 一部
-  const part = matchProject({ project: "p", packages: [packages[3]], groupOf: () => null, project_guids: new Map([[g(8), "Assets/x.png"]]), folders: new Set() });
+  const part = matchProject({ project: "p", packages: [packages[3]], groupOf: () => null, project_guids: new Map([[g(8), "Assets/x.png"]]) });
   assert.equal(part.summary.groups[0].kind, "file");
-  const low = matchProject({ project: "p", packages: [packages[0]], groupOf: () => "1", project_guids: new Map([[g(1), "Assets/a.png"]]), folders: new Set() });
+  const low = matchProject({ project: "p", packages: [packages[0]], groupOf: () => "1", project_guids: new Map([[g(1), "Assets/a.png"]]) });
   assert.equal(low.summary.groups[0].status, "partial", "1/4 は一部");
 }
 
@@ -147,8 +146,8 @@ try {
     const p1 = await (await fetch(`${base}/scan`, { method: "POST", headers: json, body: JSON.stringify({ project: "pa" }) })).json() as { taskId: string };
     const p2 = await (await fetch(`${base}/scan`, { method: "POST", headers: json, body: JSON.stringify({ project: "pa" }) })).json() as { taskId: string };
     assert.equal(p1.taskId, p2.taskId, "同じプロジェクトは同時に 1 つ");
-    type Sum = { at: number | null; groups: { key: string; kind: string; present: number; total: number; status: string; moved: number }[]; otherCount: number; packageCount: number };
-    let sum: Sum = { at: null, groups: [], otherCount: 0, packageCount: 0 };
+    type Sum = { at: number | null; groups: { key: string; kind: string; present: number; total: number; status: string; moved: number }[]; packageCount: number };
+    let sum: Sum = { at: null, groups: [], packageCount: 0 };
     for (let i = 0; i < 60 && sum.at == null; i++) { await new Promise((r) => setTimeout(r, 300)); sum = await (await fetch(`${base}/scan?project=pa`)).json() as Sum; }
     assert.ok(sum.at, "走査が終わる");
     assert.equal(sum.packageCount, 3, "zip の中の包みも読む");
@@ -157,11 +156,9 @@ try {
     const hair = sum.groups.find((x) => x.key === "222")!;
     assert.deepEqual([hair.present, hair.total, hair.status], [1, 2, "installed"]);
     assert.equal(sum.groups.length, 2, "Loose はどこにも無いので出ない");
-    assert.equal(sum.otherCount, 0 + 1, "その他は自分の物 1 件（フォルダは数えない）");
+    assert.equal("otherCount" in sum, false);
     const grp = await (await fetch(`${base}/scan/group?project=pa&key=111`)).json() as { assets: { path: string }[] };
     assert.deepEqual(grp.assets.map((x) => x.path).sort(), ["Assets/A/b.mat", "Assets/Moved/a.png", "Packages/com.x/lil.shader"]);
-    const other = await (await fetch(`${base}/scan/group?project=pa&key=%00other`)).json() as { other: string[] };
-    assert.deepEqual(other.other, ["Assets/Mine/own.cs"]);
     assert.equal((await fetch(`${base}/scan/group?project=pa&key=nope`)).status, 404);
     // 品の一覧に導入先（推定）が付く
     const state = await (await fetch(`${base}/state`)).json() as { items: { id: number; scannedIn: { project: string }[] }[] };

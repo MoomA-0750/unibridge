@@ -15,8 +15,8 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - **段階2a（プロジェクトの中を品ごとに整理して見せる）できた・本番へ反映済み（11-23 16:03、d92e005）**: Files パネルの「見る場所」が今のプロジェクトのとき、見え方「フォルダ／品ごと」を切り替えられる。落としてある包み（zip の中も）の GUID と .meta の GUID を突き合わせ、品ごとに今のパスで並べる。**読むだけでファイルは動かさない**。設計・理由は decisions.md の 11-23、仕様は SPEC 14b、確かめは `dev/checks/library-scan.check.mts`。backend は `booth/library-scan.ts`・`projects/guid-index.ts`、画面は `ProjectByItemView.tsx`（panels.tsx の ExplorerDockPanel）。受け口 `POST|GET /api/booth/library/scan`・`GET .../scan/group`。取り込み成功のあとにも裏で走る（worker.ts）。結果は `~/.unibridge/cache/library-scan/`・包みの索引は `cache/library-index/`（捨てても作り直せる。installs.json には書かない）
 - tofu で測ったこと（本物の 8 プロジェクト・downloads の 12 包み）: 走査は 1.2〜4 秒（初回は包みの索引づくりで salt-avatar 14 秒）。差分の走査は要らなかった。salt-avatar は 7 組（6 品＋品に結べないファイル 1）、ub-world-test は既知の正解の FREE28colors の 1 品だけ。画面で品名・サムネイル・展開・アセットを押して「フォルダ」へ飛んで光る・スマホ幅を確かめた
 - 本番への反映（11-23 16:03）: 前回と同じ手順（bundle を `ub-lib\lib.bundle` へ → タスク ub-lib-build で `build-lib.ps1`（`ub-app\stage-lib` に組む）→ タスク ub-lib-swap で `swap-lib.ps1`、終わったらタスクは消した）。前の版（段階1）は `ub-app\install-prev-20261123-lib`、その前は `...-lib1`。戻し方は上と同じ（`--quit` → install の 4 つを消して退避から戻す → start-app.ps1）。反映後: /health ok・プロジェクト 8・ライブラリ 295 品・画面 200・本番で ub-world-test の走査が通った。tofu の試験用の口（ub-lib）は止めてある。**push していない**（この枝にライブラリの 8 commit がある）
-- 本人に決めてもらう仮決定（確認一覧にも載せた）: 「入っている」は 50% 以上・1〜49% は「一部」／「その他」を出す（閉じた状態）／取り込みのあとに自動で走らせる／置き場は Files の見え方
-- 次にやること: 本人が画面を触る・push は本人に確かめてから・段階2の残り: 更新の印（snapshot.prev との差・包みの MD5 比べ）・フォルダ／リスト・Claude の booth_download を新しい口へ・booth_library に導入先とタグ・「その他」の木の見せ方（今は先頭 500 件のフラット）・ほかのプロジェクト（`p:<id>`）の見る場所では品ごとを出さない
+- 仮決定は本人が 11-23 に了承（置き場・50%・取り込み後の自動走査はそのまま、**「その他」は出さない**に変えた）
+- 次にやること: 本人が画面を触る・push は本人に確かめてから・段階2の残り: 更新の印（snapshot.prev との差・包みの MD5 比べ）・フォルダ／リスト・Claude の booth_download を新しい口へ・booth_library に導入先とタグ・ほかのプロジェクト（`p:<id>`）の見る場所では品ごとを出さない
 - 注意: Import のボタンは開いているプロジェクトへ取り込む（管理画面でプロジェクトを開いていないと押せない。理由はボタンの title だけ）
 
 ## いま進めていること: Windows 版をアプリとして入れる（2026-11-22、本人の依頼）
