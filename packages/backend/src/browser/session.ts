@@ -566,9 +566,10 @@ class BrowserSession {
    * 入らないので、ページが読み込んだフォントは Page.getResourceContent で別に取る。
    * 読むモード（browser/readable.ts）が自己完結の HTML にする
    */
-  async snapshotMhtml(): Promise<{ mhtml: string; extra: { url: string; type: string; body: Buffer }[] }> {
+  async snapshotMhtml(): Promise<{ mhtml: string; extra: { url: string; type: string; body: Buffer }[]; diag: string }> {
     const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
     const extra: { url: string; type: string; body: Buffer }[] = [];
+    let diag = "";
     try {
       type Res = { url: string; type: string; mimeType: string; contentSize?: number };
       type FT = { frame: { id: string }; resources?: Res[]; childFrames?: FT[] };
@@ -579,18 +580,25 @@ class BrowserSession {
         for (const c of t.childFrames ?? []) walk(c);
       };
       walk(tree.frameTree);
+      const typeCount: Record<string, number> = {};
+      const count = (t: FT) => {
+        for (const res of t.resources ?? []) typeCount[res.type] = (typeCount[res.type] ?? 0) + 1;
+        for (const c of t.childFrames ?? []) count(c);
+      };
+      count(tree.frameTree);
+      diag = `tree=${JSON.stringify(typeCount)} fonts=${fonts.length}`;
       for (const f of fonts.slice(0, 40)) {
         try {
           const c = await this.page<{ content: string; base64Encoded: boolean }>("Page.getResourceContent", { frameId: f.frameId, url: f.res.url });
           extra.push({ url: f.res.url, type: f.res.mimeType || "font/woff2", body: Buffer.from(c.content, c.base64Encoded ? "base64" : "utf8") });
-        } catch {
-          /* 取れないフォントは飛ばす */
+        } catch (e) {
+          diag += ` err=${e instanceof Error ? e.message.slice(0, 60) : String(e)}`;
         }
       }
-    } catch {
-      /* フォントが取れなくても静的なコピーは作れる */
+    } catch (e) {
+      diag += ` tree-failed=${e instanceof Error ? e.message.slice(0, 80) : String(e)}`;
     }
-    return { mhtml: r.data, extra };
+    return { mhtml: r.data, extra, diag };
   }
 
   /** いまのページで式を評価して値を返す（Claude の道具が読む・押す場所を探すのに使う） */

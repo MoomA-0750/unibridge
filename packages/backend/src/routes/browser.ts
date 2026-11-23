@@ -113,8 +113,9 @@ browserRouter.get("/state", (c) =>
 browserRouter.get("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
-    const { mhtml, extra } = await browserSession.snapshotMhtml();
-    return c.json({ ...toReadable(mhtml, browserSession.url, browserSession.title, extra), loadSeq: browserSession.loadSeq });
+    const { mhtml, extra, diag } = await browserSession.snapshotMhtml();
+    const r = toReadable(mhtml, browserSession.url, browserSession.title, extra);
+    return c.json({ ...r, stats: { ...r.stats, diag }, loadSeq: browserSession.loadSeq });
   } catch (e) {
     const f = fail(e);
     return c.json(f.body, f.status);
