@@ -585,7 +585,6 @@ class BrowserSession {
         return;
       }
       case "Network.requestWillBeSent": {
-        { const u0 = String((params.request as { url?: string } | undefined)?.url ?? ""); if (/deeplink|booth-library/.test(u0)) reportLog("system", `[DIAG] requestWillBeSent ${u0.split("?")[0].slice(0, 60)} redirect=${(params.redirectResponse as { status?: number } | undefined)?.status ?? "-"} sess=${sessionId === this.sessionId}`); }
         // 外部アプリ（BLM）への deeplink: https の 302 の行き先がアプリの URL のとき、サーバーのブラウザは開けない
         if (sessionId !== this.sessionId) return;
         const req = params.request as { url?: string } | undefined;
@@ -594,12 +593,7 @@ class BrowserSession {
         if (redir?.headers) this.noteOpenLink(redir.headers.location ?? redir.headers.Location);
         return;
       }
-      case "Network.loadingFailed": {
-        reportLog("system", `[DIAG] loadingFailed ${String(params.errorText)}`);
-        return;
-      }
       case "Page.frameRequestedNavigation": {
-        reportLog("system", `[DIAG] frameRequestedNavigation ${String(params.url ?? "").split("?")[0].slice(0, 60)}`);
         if (sessionId === this.sessionId) this.noteOpenLink(String(params.url ?? ""));
         return;
       }
@@ -609,7 +603,6 @@ class BrowserSession {
         return;
       }
       case "Browser.downloadWillBegin": {
-        reportLog("system", `[DIAG] downloadWillBegin scheme=${String(params.url).split(":")[0]} name=${String(params.suggestedFilename)}`);
         const guid = String(params.guid);
         if (this.downloads.has(guid)) return;
         void this.fetchDownload(guid, String(params.url), String(params.suggestedFilename));
@@ -945,28 +938,6 @@ class BrowserSession {
    * ブラウザが落とそうとしたものを、ブラウザの Cookie を付けてこちらで落とす。
    * 途中は `<名前>.part` に書き、終わってから名前を付ける（途中のものを取り込ませない）
    */
-  /** blob: の URL（サイトが JS で作ったファイル）の中身を、開いているページの中で読んで受け取る（上限 80MB） */
-  private async readBlobFromPages(url: string): Promise<Buffer> {
-    if (!this.cdp) throw new BrowserNotRunningError();
-    const expression = `(async () => {
-      const r = await fetch(${JSON.stringify(url)});
-      const b = await r.blob();
-      if (b.size > 80 * 1024 * 1024) throw new Error("too large");
-      return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
-    })()`;
-    for (const tab of this.tabs.values()) {
-      if (!tab.sessionId) continue;
-      try {
-        const r = await this.cdp.send<{ result?: { value?: string }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, tab.sessionId);
-        const v = r.result?.value;
-        if (!r.exceptionDetails && typeof v === "string" && v.startsWith("data:")) return decodeDataUrl(v);
-      } catch {
-        /* そのページの物ではない。次のタブ */
-      }
-    }
-    throw new Error("blob not readable");
-  }
-
   private async fetchDownload(guid: string, url: string, suggested: string): Promise<BrowserDownload> {
     const name0 = path.basename(suggested) || "download";
     const ext = path.extname(name0);
@@ -984,9 +955,10 @@ class BrowserSession {
     try {
       const cdp = this.cdp;
       if (!cdp) throw new BrowserNotRunningError();
-      if (/^(data|blob):/i.test(url)) {
-        // サイトが JS で作るファイル（「書き出す」ボタンなど）。data: はここで戻し、blob: はそのページの中で読む
-        const buf = /^data:/i.test(url) ? decodeDataUrl(url) : await this.readBlobFromPages(url);
+      if (/^data:/i.test(url)) {
+        // サイトが JS で作るファイル（data: の URL）。ここで戻して書く（blob: は、サーバーのブラウザが
+        // ダウンロードの知らせを出さなかったので扱えていない）
+        const buf = decodeDataUrl(url);
         fs.mkdirSync(downloadsDir(), { recursive: true });
         await fs.promises.writeFile(part, buf);
         entry.totalBytes = buf.length;
