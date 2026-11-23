@@ -155,7 +155,8 @@ export function BrowserReadView({
     d.addEventListener(
       "click",
       (e) => {
-        const path = e.composedPath().filter((x): x is Element => x instanceof Element);
+        // iframe の中の要素は、こちらの Element とは別の実体なので instanceof では判定できない（nodeType で見る）
+        const path = e.composedPath().filter((x): x is Element => (x as Node).nodeType === 1);
         const target = path[0];
         if (!target) return;
         const a = path.find((x) => x.matches?.("a[href]")) as HTMLAnchorElement | undefined;
