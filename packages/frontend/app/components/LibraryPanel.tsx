@@ -288,8 +288,8 @@ function LibraryRow({
                       ) : (
                         f.downloads.map((d) => (
                           <div key={d.path}>
-                            {d.how === "guessed" ? t("library.downloaded_guess") : t("library.downloaded")}{" "}
-                            <span className={styles.dim}>{formatBytes(d.size)}</span>
+                            {d.dir ? t("library.downloaded_dir") : d.how === "guessed" ? t("library.downloaded_guess") : t("library.downloaded")}{" "}
+                            {!d.dir && <span className={styles.dim}>{formatBytes(d.size)}</span>}
                           </div>
                         ))
                       )}

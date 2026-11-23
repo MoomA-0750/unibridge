@@ -3077,7 +3077,7 @@ export type LibraryFileState = {
   downloadableId: number | null;
   name: string;
   /** recorded はライブラリから落として記録したもの、guessed は名前が一致しただけ */
-  downloads: { path: string; size: number; how: "recorded" | "guessed" }[];
+  downloads: { path: string; size: number; how: "recorded" | "guessed"; dir?: boolean }[];
   installedIn: { project: string; at: number; how: "import" | "scan" }[];
 };
 

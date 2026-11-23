@@ -55,6 +55,15 @@ try {
   assert.equal(h.fileStates[0].downloads[0]?.how, "guessed", "番号付きの同じ名前は推定");
   assert.deepEqual(st.tags.map((t) => t.name).sort(), ["夏", "衣装"]);
 
+  // zip を消して展開したフォルダだけ残っているものも推定で結ぶ。取り込みはフォルダの中から
+  const onlyDir = buildLibraryState({
+    snapshot, user: { items: {} }, links: { files: {} },
+    installs: { p1: { "IshouA_v1/x.unitypackage": { at: 9, source: "import" } } },
+    downloads: [{ path: "IshouA_v1", size: 0, dir: true }],
+  });
+  assert.deepEqual(onlyDir.items[0].fileStates[0].downloads, [{ path: "IshouA_v1", size: 0, how: "guessed", dir: true }]);
+  assert.deepEqual(onlyDir.items[0].fileStates[0].installedIn.map((x) => x.project), ["p1"]);
+
   // 記録した紐付けのファイルを消したら、落としていない扱い
   const gone = buildLibraryState({ snapshot, user: { items: {} }, links: { files: { "IshouA_v1.zip": { itemId: 111, downloadableId: 9001, at: 1 } } }, installs: {}, downloads: [] });
   assert.equal(gone.items[0].fileStates[0].downloads.length, 0);

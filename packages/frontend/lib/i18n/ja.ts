@@ -2447,6 +2447,7 @@ export const ja = {
   "library.installed_in": "取り込み: {projects}",
   "library.not_downloaded": "落としていない",
   "library.downloaded": "落とした",
+  "library.downloaded_dir": "展開したフォルダがある（zip は無い）",
   "library.downloaded_guess": "落とした（同じ名前のファイル）",
   "library.installed_at": "{project} に取り込み（{at}）",
   "library.installed_guess": "{project} に入っているらしい（{at}）",

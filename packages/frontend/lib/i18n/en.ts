@@ -2363,6 +2363,7 @@ export const en: Record<keyof typeof ja, string> = {
   "library.installed_in": "Imported: {projects}",
   "library.not_downloaded": "Not downloaded",
   "library.downloaded": "Downloaded",
+  "library.downloaded_dir": "Extracted folder found (no zip)",
   "library.downloaded_guess": "Downloaded (same file name)",
   "library.installed_at": "Imported into {project} ({at})",
   "library.installed_guess": "Seems to be in {project} ({at})",

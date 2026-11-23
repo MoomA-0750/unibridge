@@ -149,7 +149,7 @@ export type FileState = {
   downloadableId: number | null;
   name: string;
   /** 落としたもの。recorded はライブラリから落として記録したもの、guessed は名前が一致しただけ */
-  downloads: { path: string; size: number; how: "recorded" | "guessed" }[];
+  downloads: { path: string; size: number; how: "recorded" | "guessed"; dir?: boolean }[];
   installedIn: { project: string; at: number; how: "import" | "scan" }[];
 };
 
@@ -211,6 +211,12 @@ export function buildLibraryState(o: {
         for (const x of files) {
           if (recordedPaths.has(x.path)) continue; // ほかの品として記録済み
           if (baseName(x.path) === f.name) downloads.push({ path: x.path, size: x.size, how: "guessed" });
+        }
+        // zip を消して展開したフォルダだけ残っているもの（"a" ↔ "a.zip"）。zip があればそちらで足りる
+        if (downloads.length === 0 && /\.zip$/i.test(f.name)) {
+          for (const x of o.downloads) {
+            if (x.dir && `${baseName(x.path)}.zip` === f.name) downloads.push({ path: x.path, size: 0, how: "guessed", dir: true });
+          }
         }
       }
       const installedIn: FileState["installedIn"] = [];
