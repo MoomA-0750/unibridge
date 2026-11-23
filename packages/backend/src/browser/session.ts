@@ -619,18 +619,27 @@ class BrowserSession {
   }
 
   /**
-   * 読むモード用: 要素に印（`data-ubn`＝文書順の番号。開いた Shadow DOM の中も）を付けてから撮る。
+   * 読むモード用: 要素に印（`data-ubn`。開いた Shadow DOM の中も）を付けてから撮る。
    * 画面の静的なコピーの要素と、ここ（サーバーのページ）の要素を結ぶため。画面で押された要素の印を
-   * clickAnnotated に渡すと、同じ要素を押せる。付けた印は残す（次に撮るとき付け直す）。
-   * 印を付ける変化は変化の通知（domSeq）に数えない
+   * clickAnnotated などに渡すと、同じ要素を操作できる。**印は安定**（一度付けた要素は、取り直しても同じ印。
+   * 画面はこれを手がかりにコピーを差分で直す）。印を付ける変化は変化の通知（domSeq）に数えない
    */
   private async annotateElements(): Promise<void> {
     await this.evaluate(`(() => {
-      let i = 0;
-      const walk = (root) => { for (const el of root.querySelectorAll("*")) { el.setAttribute("data-ubn", String(i++)); if (el.shadowRoot) walk(el.shadowRoot); } };
+      window.__ubC = window.__ubC || 0;
+      const seen = new Set();
+      const walk = (root) => {
+        for (const el of root.querySelectorAll("*")) {
+          let v = el.getAttribute("data-ubn");
+          // 付いている印は残す（取り直しても同じ要素は同じ印）。無い要素・複製で重なった印だけ新しい番号
+          if (v === null || seen.has(v)) { v = String(++window.__ubC); el.setAttribute("data-ubn", v); }
+          seen.add(v);
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      };
       walk(document);
       if (window.__ubMo) window.__ubMo.takeRecords();
-      return i;
+      return window.__ubC;
     })()`);
   }
 

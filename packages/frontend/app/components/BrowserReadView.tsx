@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { browserNavigate, browserReadableClick, fetchBrowserReadable, fetchBrowserState } from "@/lib/api";
+import { morphDocument, parseSnapshot } from "@/lib/dom-morph";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -61,6 +62,8 @@ export function BrowserReadView({
   }, []);
 
   const current = useRef<Doc | null>(null);
+  /** いま iframe に出しているコピーの、ページの URL と読み込み回数（同じなら差分で直し、違えば出し直す） */
+  const applied = useRef({ url: "", load: -1 });
   const load = useCallback(async (prep = true) => {
     if (loadingRef.current) return;
     loadingRef.current = true;
@@ -76,9 +79,21 @@ export function BrowserReadView({
       const origin = window.location.origin;
       const html = d.html.replace(/ub-res:\/\//g, `${origin}/api/browser/res/`).replace(/__UB_ORIGIN__/g, origin);
       // 読んでいた位置は、同じページを取り直したときだけ戻す（別のページは一番上から）
+      // 同じページ（URL も読み込み回数も同じ）の取り直しは、iframe を作り直さず**差分で直す**
+      // （打っている文字・フォーカス・スクロール・開いたメニューが飛ばない）。別のページ・読み込み直しは出し直す
       const win = frameRef.current?.contentWindow;
+      const idoc = frameRef.current?.contentDocument;
+      const same = !!idoc && applied.current.url === d.url && applied.current.load === d.loadSeq && !!current.current;
       keep.current = win && current.current && current.current.url === d.url ? { url: d.url, y: win.scrollY } : null;
+      applied.current = { url: d.url, load: d.loadSeq };
       current.current = { html, url: d.url, title: d.title };
+      if (same && idoc) {
+        morphDocument(idoc, parseSnapshot(html));
+        seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
+        setError(null);
+        onPage({ url: d.url, title: d.title });
+        return;
+      }
       seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
       setDoc({ html, url: d.url, title: d.title });
       setError(null);
