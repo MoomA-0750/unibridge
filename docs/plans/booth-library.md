@@ -177,3 +177,10 @@ BLM のローカル DB を読み取り専用で参照することについて（
 - 設計への効き方: (1) BLM の見せ方（カテゴリ→サブカテゴリ・年齢区分・タグの絞り込み、リスト／スマートリスト、品の手登録、名前・タグの上書き）は、BLM が持つ DB の範囲そのもので、unibridge の同期で再現できる。unibridge 側の自分のタグ・メモ・品ごとの整理は BLM に無い（独自の価値）。(2) BLM の品は**「BLM で押した品」だけ**（Home に 2 品）。購入済みで未 DL の品を BLM は持たない（画面でも確認）。(3) BLM の画面は「ダウンロード」「取り込み（Unity）」を持たない＝品のフォルダの管理まで。unibridge の取り込み・導入先の記録は重ならない
 - 操作の注意（to-fu-computer）: 入力座標は、撮れる画面（1280×720）の見えた位置を **1.5 で割った値**で当たった。画面下の端（Library・Settings）はこの補正でも当たらなかった。画面は 1 つ遅れて写ることがあるので撮り直す。窓を最大化したままにしている（元に戻すのは本人の都合）
 
+#### BLM の画面の調べ・続き（本人の了承を得て Library と Settings も確認。2026-11-23）
+- **BLM の「Library」ボタンは BLM の中の画面ではなく、本人の普通のブラウザで `accounts.booth.pm/library`（BOOTH の購入一覧）を開くだけ**。BLM 自身は BOOTH にログインしておらず、DB にもログイン情報が無い（先の DB の調べと合う）。**BLM が品の情報を持つのは、BOOTH の購入一覧のページで本人が押した deeplink（品・variation の id）を受けて、公開の商品情報で補うため**と考えるのが筋（payload の中身は未確認のまま）。だから BLM は「押した品」しか持たない
+- BOOTH の購入一覧ページ（本人のブラウザで確認）: 上に BLM の宣伝バナー、「Bought Items／Gift／無料ダウンロード」の切り替え、キーワード・カテゴリ・年齢区分の絞り込み、新しい順、品ごとにファイルの行があり、各行に「Download」と「Other Downloads ▾」（この中に BLM でダウンロードが入る）。ここから ID を拾う手段は公開版の本体に入れない（本人の方針）
+- BLM の Settings: General（Theme・Language・**Data Storage Location**＝既定 `%LocalAppData%\BOOTHLibraryManager`、変更可・**Automatically extract downloaded archives**（既定オン）・Show Hidden Files）、History（タグ絞り込みの履歴を消す）、**Backup（Create Backup＝圧縮 ZIP で作り、別の端末への移行に使う／Restore from Backup）**。保存先と自動展開の設定は DB の `preferences` と同じ。同期では `item_directory_path` を保存先として使い、自動展開がオフの人は zip のまま入っている場合があるので、zip の中の `.unitypackage` も読めるようにする（今の `listUnityPackagesInZip` で足りる）
+- BLM のバックアップ ZIP は同期の入力にはしない（形式未確認。生きている DB を読む）
+- **この調べの副作用（本人へ報告済み）**: tofu の BLM の窓を最大化したあと小さくして画面の左上に置いた。BLM の「Library」を座標のずれで 2 回押し、本人のブラウザに BOOTH の購入一覧のタブが 2 つ増えた（BOOTH のアカウントの設定・購入などは何も押していない）。to-fu-computer は撮れる画面が 16:10 の画面を 16:9 に写していて、窓の下の方の座標がずれる。下の端を押したいときは窓を小さくして上に寄せる
+
