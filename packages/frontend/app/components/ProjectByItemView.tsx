@@ -168,7 +168,6 @@ function GroupRow({
             {g.shared > 0 && <span className={styles.badge}>{t("library.scan.shared", { n: g.shared })}</span>}
             {g.moved > 0 && <span className={styles.badge}>{t("library.scan.moved", { n: g.moved })}</span>}
             {g.missing > 0 && <span className={styles.badge}>{t("library.scan.missing", { n: g.missing })}</span>}
-            <span className={styles.badge}>{t("library.scan.guess")}</span>
           </span>
         </span>
         <span className={styles.count}>{t("library.scan.count", { present: g.present, total: g.total })}</span>
