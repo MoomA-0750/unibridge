@@ -175,6 +175,8 @@ type TabState = {
   loadWaiters: (() => void)[];
   /** 最後に使った時刻（タブが多すぎるとき、使われていない順に閉じる） */
   usedAt: number;
+  /** ページの読み込みが終わった回数（読むモードが、取り直す時を知るのに使う） */
+  loadSeq: number;
 };
 
 export const MAIN_TAB = "main";
@@ -203,7 +205,7 @@ class BrowserSession {
     const key = currentBrowserTab();
     let tab = this.tabs.get(key);
     if (!tab) {
-      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now() };
+      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0 };
       this.tabs.set(key, tab);
     }
     tab.usedAt = Date.now();
@@ -223,6 +225,7 @@ class BrowserSession {
   set url(v: string) { this.t().url = v; }
   get title() { return this.t().title; }
   set title(v: string) { this.t().title = v; }
+  get loadSeq() { return this.t().loadSeq; }
   private get loadWaiters() { return this.t().loadWaiters; }
   private set loadWaiters(v: (() => void)[]) { this.t().loadWaiters = v; }
 
@@ -487,6 +490,7 @@ class BrowserSession {
       case "Page.loadEventFired": {
         // 題は読み込み終わってから決まる（targetInfoChanged が来ないことがある）
         if (sessionId !== this.sessionId || !this.cdp || !this.targetId) return;
+        this.t().loadSeq++;
         const waiters = this.loadWaiters;
         this.loadWaiters = [];
         for (const w of waiters) w();
@@ -555,6 +559,15 @@ class BrowserSession {
     const loaded = wait ? this.waitForLoad(15000) : null;
     const r = await this.page<{ isDownload?: boolean; errorText?: string }>("Page.navigate", { url: u.toString() });
     if (loaded && !r.isDownload && !r.errorText) await loaded;
+  }
+
+  /**
+   * いまのページを MHTML（DOM と、使っている CSS・画像・フォントを 1 つにまとめたもの）で取る。
+   * 読むモード（browser/readable.ts）が自己完結の HTML にする
+   */
+  async snapshotMhtml(): Promise<string> {
+    const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
+    return r.data;
   }
 
   /** いまのページで式を評価して値を返す（Claude の道具が読む・押す場所を探すのに使う） */

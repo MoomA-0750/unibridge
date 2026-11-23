@@ -51,6 +51,7 @@ import {
 } from "../browser/fs-ops.js";
 import { HumanOnlyError, clickRef, readPage, scrollPage, typeRef } from "../browser/page-tools.js";
 import { isBlmRel, resolveBlmPath } from "../booth/blm-reader.js";
+import { toReadable } from "../browser/readable.js";
 import {
   DownloadPathError,
   extractZip,
@@ -101,9 +102,23 @@ browserRouter.get("/state", (c) =>
     running: browserSession.running,
     url: browserSession.url,
     title: browserSession.title,
+    loadSeq: browserSession.loadSeq,
     downloads: browserSession.listDownloads(),
   }),
 );
+
+// 読むモード: 読み込み後のページを 1 回分の自己完結の HTML にして返す（画面が sandbox の iframe で描く）。
+// 動画・canvas・動きは出ない静的なコピー。CSS・画像は埋め込み済みで、クライアントは外へ何も取りに行かない
+browserRouter.get("/readable", async (c) => {
+  try {
+    await browserSession.start();
+    const mhtml = await browserSession.snapshotMhtml();
+    return c.json({ ...toReadable(mhtml, browserSession.url, browserSession.title), loadSeq: browserSession.loadSeq });
+  } catch (e) {
+    const f = fail(e);
+    return c.json(f.body, f.status);
+  }
+});
 
 browserRouter.post("/start", async (c) => {
   try {

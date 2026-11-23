@@ -1,0 +1,143 @@
+// ブラウザパネルの「読むモード」（packages/backend/src/browser/readable.ts）を確かめる。
+//   cd packages/backend && npx tsx ../../dev/checks/browser-readable.check.mts
+// 偽の MHTML（Blink の出力と同じ形: multipart/related・base64 と quoted-printable）で、次を確かめる:
+//   - 部品に分かれる・CSS（link/style/@import/url()）と画像・フォントが data: URL で埋め込まれる
+//   - スクリプト・iframe・on… 属性・meta refresh・base が除かれ、CSP が付く（外へ読みに行かない）
+//   - リンク・フォームの行き先が絶対 URL になる（javascript: は無効化）
+//   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
+import assert from "node:assert/strict";
+import { MAX_IMAGE_BYTES, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
+
+const B = "----MultipartBoundary--abc123";
+const page = "https://shop.example.com/items/1?x=1";
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+const big = Buffer.alloc(MAX_IMAGE_BYTES + 10, 1);
+
+const qp = (s: string) => Buffer.from(s, "utf8").toString("latin1").replace(/[^\x20-\x7e\r\n]/g, (c) => "=" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")).replace(/=3D/g, "=3D");
+// quoted-printable: "=" を =3D に、日本語は UTF-8 のバイトを =XX に
+function toQp(s: string): string {
+  let out = "";
+  for (const b of Buffer.from(s, "utf8")) out += b === 0x3d ? "=3D" : b >= 0x20 && b < 0x7f || b === 0x0a || b === 0x0d ? String.fromCharCode(b) : "=" + b.toString(16).toUpperCase().padStart(2, "0");
+  return out;
+}
+void qp;
+
+const html = `<!DOCTYPE html><html lang="ja"><head><title>商品</title>
+<base href="https://evil.example/"><meta http-equiv="refresh" content="0;url=https://evil.example/">
+<link rel="stylesheet" href="https://shop.example.com/a.css" media="screen">
+<link rel="stylesheet" href="https://cdn.example.com/missing.css">
+<link rel="icon" href="/favicon.ico"><link rel="preload" href="/x.js" as="script">
+<style>.hero{background:url("/bg.png")} @font-face{font-family:F;src:url(/f.woff2)}</style>
+<script>alert(1)</script></head><body onload="alert(2)">
+<h1 onclick="alert(3)" style="background:url(/bg.png)">こんにちは</h1>
+<img src="/p.png" srcset="/p.png 1x, /p2.png 2x" alt="a"><img src="/huge.png" alt="b"><img src="/ph.gif" data-src="/p.png" alt="c">
+<picture><source srcset="/p.png"><img src="/p.png"></picture>
+<a href="/items/2" target="_blank">次</a> <a href="javascript:alert(4)">js</a> <a href="#frag">frag</a> <a href="mailto:a@b.c">m</a>
+<form action="/search" method="get"><input name="q" value="x"></form>
+<iframe src="https://ads.example.com/"></iframe><noscript>no js</noscript><object data="x.swf"></object>
+</body></html>`;
+const css = "@import url('https://shop.example.com/b.css'); .x{background:url(p.png)}";
+const css2 = ".y{color:red}";
+
+const mhtml = [
+  `From: <Saved by Blink>`,
+  `Snapshot-Content-Location: ${page}`,
+  `MIME-Version: 1.0`,
+  `Content-Type: multipart/related; type="text/html"; boundary="${B}"`,
+  ``,
+  `--${B}`,
+  `Content-Type: text/html`,
+  `Content-ID: <frame-1@mhtml.blink>`,
+  `Content-Transfer-Encoding: quoted-printable`,
+  `Content-Location: ${page}`,
+  ``,
+  toQp(html),
+  `--${B}`,
+  `Content-Type: text/css`,
+  `Content-Transfer-Encoding: quoted-printable`,
+  `Content-Location: https://shop.example.com/a.css`,
+  ``,
+  toQp(css),
+  `--${B}`,
+  `Content-Type: text/css`,
+  `Content-Transfer-Encoding: quoted-printable`,
+  `Content-Location: https://shop.example.com/b.css`,
+  ``,
+  toQp(css2),
+  `--${B}`,
+  `Content-Type: image/png`,
+  `Content-Transfer-Encoding: base64`,
+  `Content-Location: https://shop.example.com/p.png`,
+  ``,
+  png.toString("base64"),
+  `--${B}`,
+  `Content-Type: image/png`,
+  `Content-Transfer-Encoding: base64`,
+  `Content-Location: https://shop.example.com/bg.png`,
+  ``,
+  png.toString("base64"),
+  `--${B}`,
+  `Content-Type: image/png`,
+  `Content-Transfer-Encoding: base64`,
+  `Content-Location: https://shop.example.com/huge.png`,
+  ``,
+  big.toString("base64"),
+  `--${B}`,
+  `Content-Type: font/woff2`,
+  `Content-Transfer-Encoding: base64`,
+  `Content-Location: https://shop.example.com/f.woff2`,
+  ``,
+  Buffer.from("fontdata").toString("base64"),
+  `--${B}--`,
+  ``,
+].join("\r\n");
+
+const parts = parseMhtml(mhtml);
+assert.equal(parts.length, 7, "部品に分かれる");
+assert.equal(parts[0].type, "text/html");
+assert.ok(parts[0].body.toString("utf8").includes("こんにちは"), "quoted-printable の日本語を戻せる");
+assert.deepEqual(parts.find((p) => p.location.endsWith("p.png"))!.body, png, "base64 を戻せる");
+
+const r = toReadable(mhtml, page, "商品");
+const h = r.html;
+assert.equal(r.url, page);
+// 除かれる
+assert.equal(/<script/i.test(h), false, "script なし");
+assert.equal(/alert\(/.test(h), false, "スクリプトの中身・on… なし");
+assert.equal(/\son\w+=/i.test(h), false, "on… 属性なし");
+assert.equal(/<iframe/i.test(h) || /ads\.example/.test(h), false, "iframe なし");
+assert.ok(h.includes("[embedded content]"));
+assert.equal(/<noscript|<object|<base\b|http-equiv="refresh"|evil\.example/i.test(h), false, "noscript・object・base・meta refresh なし");
+assert.equal(/<link\b/i.test(h), false, "link は style になる（icon・preload は消える）");
+assert.equal(/<source\b|srcset/i.test(h), false, "source・srcset なし");
+// 埋め込まれる
+assert.ok(/<style media="screen">/.test(h), "link の CSS が style に");
+assert.ok(h.includes(".y{color:red}"), "@import の CSS も埋め込まれる");
+assert.ok(h.includes(`url("data:image/png;base64,${png.toString("base64")}")`), "CSS の url() が data: に");
+assert.ok(h.includes("data:font/woff2;base64,"), "フォントが data: に");
+assert.equal(/url\(\s*["']?\/?(bg|f)\.|https:\/\/shop\.example\.com\/(bg|f|p)\./.test(h), false, "外の URL が残らない");
+assert.ok(h.includes(`<img src="data:image/png;base64,${png.toString("base64")}" alt="a">`), "img が data: に");
+assert.ok(/<img src="data:image\/gif;base64,[^"]+" alt="b">/.test(h), "大きすぎる画像は透明の 1 画素に");
+assert.ok(h.includes(`src="data:image/png;base64,${png.toString("base64")}" alt="c"`), "遅延読み込みの画像（data-src）を拾う");
+assert.equal(r.stats.skipped >= 1, true);
+// リンク・フォーム
+assert.ok(h.includes('<a href="https://shop.example.com/items/2">次</a>'), "リンクは絶対 URL・target は外す");
+assert.ok(h.includes('<a href="#">js</a>'), "javascript: は無効化");
+assert.ok(h.includes('<a href="#frag">frag</a>'), "ページ内リンクはそのまま");
+assert.ok(h.includes('<a href="mailto:a@b.c">m</a>'));
+assert.ok(h.includes('<form action="https://shop.example.com/search" method="get">'), "フォームの行き先も絶対 URL");
+// CSP・文字コード
+assert.ok(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;/.test(h), "head の先頭に文字コードと CSP");
+assert.ok(/^<!doctype html>/i.test(h));
+assert.ok(h.includes("こんにちは"), "日本語は壊れない");
+// 形が違う入力
+assert.equal(toReadable("", page).html, "");
+assert.equal(toReadable("not mhtml", page).html, "");
+// 全体の上限（大量の画像）
+const many = Array.from({ length: 12 }, (_, i) => [`--${B}`, "Content-Type: image/png", "Content-Transfer-Encoding: base64", `Content-Location: https://shop.example.com/m${i}.png`, "", Buffer.alloc(1_900_000, i + 1).toString("base64")].join("\r\n")).join("\r\n");
+const htmlMany = `<html><head></head><body>${Array.from({ length: 12 }, (_, i) => `<img src="/m${i}.png">`).join("")}</body></html>`;
+const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlMany), many, `--${B}--`, ""].join("\r\n");
+const r2 = toReadable(m2, page);
+assert.ok(r2.stats.bytes < 19 * 1024 * 1024, "全体の上限を超えない");
+assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
+console.log("browser-readable: ok");
