@@ -4,14 +4,15 @@
 
 unibridge（Unity エディターを Web から操作する）の試作。仕様の正本は `SPEC.md`、経緯・決めたこと・試してやめたことは `docs/decisions.md`。
 
-## ライブラリ（BOOTH で買った物の管理。BLM のように、2026-11-23 本人の依頼）— 段階1の試作まで済み
+## ライブラリ（BOOTH で買った物の管理。BLM のように、2026-11-23 本人の依頼）— 段階1を tofu の本番へ反映済み
 
 - 計画・BLM の調べ・設計・仮決定: `docs/plans/booth-library.md`。仕様は `SPEC.md` の「14b」、経緯は decisions.md の 2026-11-23
-- できたこと（commit 済み・**push していない**・tofu の常駐アプリには**入れていない**）: Web の「ライブラリ」パネル（Panels・Window から。一覧・サムネイル・検索・タグ・メモ・ファイルごとの落とした状態・取り込んだプロジェクト・落とす・取り込む）。backend は `~/.unibridge/library/` の JSON（snapshot・user・links・installs）、`/api/booth/library/state|items/:key|download`、取り込みが成功したら installs に記録（jobs/worker.ts）。確かめ `dev/checks/booth-library.check.mts`
+- できたこと（commit 済み・**push していない**。本人の「仮決定のままで本番反映」で 15:37 に tofu の常駐アプリへ入れた）: Web の「ライブラリ」パネル（Panels・Window から。一覧・サムネイル・検索・タグ・メモ・ファイルごとの落とした状態・取り込んだプロジェクト・落とす・取り込む）。backend は `~/.unibridge/library/` の JSON（snapshot・user・links・installs）、`/api/booth/library/state|items/:key|download`、取り込みが成功したら installs に記録（jobs/worker.ts）。確かめ `dev/checks/booth-library.check.mts`
 - tofu で確かめたこと（試験用の別の口。下）: 本物の一覧 295 品・1085 ファイルが 17 秒で控えに入る／直に落とす口で png 1 つ（1.18MB）が落ちて品と結ばれる（Node の fetch で BOOTH のリダイレクトを辿れた）／FREE28colors__.zip を ub-world-test に取り込むと「Dot Eye for Salt」に ub-world-test が付く（取り込み 92 秒）／既にあった downloads 13 件のうち 12 件が品に結ばれる（zip を消してフォルダだけの物が 9 件）／画面で本物の一覧と品の中身が出る
 - 試験の副作用: 本物の downloads に `魔法の部屋＿Chiffon＿Princess_eye_texture_赤.png` が増えた。ub-world-test（git 無し）に FREE28colors の資産が入った
 - tofu の試験用の置き場 `C:\Users\MoomA\ub-lib`（src は clone、config はブラウザのプロファイルの写し＝BOOTH の Cookie を含むので tofu の外へ出さない・要らなければ消す、downloads は本物へのジャンクション、run.ps1・kill.ps1）。止めてある。動かすときは手元から `ssh -L 3120:127.0.0.1:3120 -L 3121:127.0.0.1:3121 tofu 'pwsh -NoProfile -File C:\Users\MoomA\ub-lib\run.ps1'` → http://localhost:3120 。ssh を切っても子が残るので、終わったら `kill.ps1`
-- 次にやること: (1) 本人が仮決定（確認一覧）と画面を見る (2) 常駐アプリへ入れる（install の木を組み直す。仕事中でないか確かめてから）(3) 段階2: 更新の印（snapshot.prev との差）・GUID の突き合わせで過去の取り込みを推定・フォルダ／リスト・Claude の booth_download を新しい口へ・booth_library に導入先とタグ
+- 本番への反映（11-23 15:37）: `ub-lib\src`（この枝の a981cf9）から `stage-win.ps1` で `ub-app\stage-lib` に組み、`ub-app\swap-lib.ps1`（見える側のタスク ub-lib-swap で走らせ、終わったら消した）で `--quit` → install の packages・frontend・unity-editor・tool-data を入れ替え → start-app.ps1。前の版は `ub-app\install-prev-20261123-lib` に退避。**戻し方**: `install\unibridge.exe --quit` → install の 4 つを消して退避から戻す → `start-app.ps1`。反映後: /health ok・プロジェクト 8 件・画面 200・ライブラリ 295 品（読み直し 16 秒）。試験の記録（links.json・installs.json）は事実どおりなので本番の `~/.unibridge/library/` へ写した
+- 次にやること: (1) 本人が画面を触る (2) push は本人に確かめてから (3) 段階2: 更新の印（snapshot.prev との差）・GUID の突き合わせで過去の取り込みを推定・フォルダ／リスト・Claude の booth_download を新しい口へ・booth_library に導入先とタグ
 - 注意: Import のボタンは開いているプロジェクトへ取り込む（管理画面でプロジェクトを開いていないと押せない。理由はボタンの title だけ）
 
 ## いま進めていること: Windows 版をアプリとして入れる（2026-11-22、本人の依頼）
