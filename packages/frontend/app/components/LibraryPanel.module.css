@@ -1,0 +1,267 @@
+/* ライブラリ（BOOTH で買った物の一覧）。パネルの幅で並びを替える（container query） */
+
+.root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.search {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.tagBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tagChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control-sm-h);
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--ui-font-small);
+  color: var(--foreground);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.tagChip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.count {
+  opacity: 0.7;
+}
+
+.status {
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.notice {
+  padding: 8px 10px;
+  font-size: var(--ui-font-small);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  /* 数百品並ぶので、見えていない行の組み立てを省く */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+.rowHead {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px 6px 6px;
+  font: inherit;
+  text-align: left;
+  color: var(--foreground);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.rowHead:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.thumb {
+  display: block;
+  width: 56px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--background);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow: hidden;
+  font-size: var(--ui-font-small);
+  opacity: 0.75;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.badge {
+  padding: 0 6px;
+  font-size: 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+
+.tags,
+.tagEdit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 20px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.tagRemove {
+  padding: 0 2px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.tagInput {
+  flex: 0 1 160px;
+  min-width: 100px;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: var(--ui-font-small);
+  white-space: nowrap;
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.dim {
+  opacity: 0.6;
+}
+
+.installed {
+  font-size: var(--ui-font-small);
+  color: var(--accent);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 10px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.files {
+  width: 100%;
+  font-size: var(--ui-font-small);
+  border-collapse: collapse;
+}
+
+.files td {
+  padding: 6px 4px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.fileName {
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.memo {
+  width: 100%;
+  resize: vertical;
+}
+
+/* 狭い（スマホ・細いパネル）: 状態を名前の下へ、ファイルの表は縦に積む */
+@container (width < 480px) {
+  .rowHead {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .thumb {
+    width: 48px;
+  }
+  .state {
+    grid-column: 2;
+    align-items: flex-start;
+  }
+  .files tr {
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid var(--border);
+  }
+  .files td {
+    border: 0;
+    padding: 2px 4px;
+  }
+  .actions {
+    justify-content: flex-start;
+  }
+}

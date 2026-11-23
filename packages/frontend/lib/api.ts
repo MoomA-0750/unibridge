@@ -3070,6 +3070,51 @@ export function boothImageUrl(u: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// ライブラリ（BOOTH で買った物の管理。backend の booth/library*.ts）
+// ---------------------------------------------------------------------------
+
+export type LibraryFileState = {
+  downloadableId: number | null;
+  name: string;
+  /** recorded はライブラリから落として記録したもの、guessed は名前が一致しただけ */
+  downloads: { path: string; size: number; how: "recorded" | "guessed" }[];
+  installedIn: { project: string; at: number; how: "import" | "scan" }[];
+};
+
+export type LibraryItemState = {
+  id: number | null;
+  key: string;
+  name: string;
+  shop: string;
+  url: string;
+  thumbnail: string;
+  gift?: boolean;
+  tags: string[];
+  memo: string;
+  fileStates: LibraryFileState[];
+};
+
+export type LibraryStateResult = {
+  at: number | null;
+  items: LibraryItemState[];
+  tags: { name: string; count: number }[];
+  loginRequired?: boolean;
+  error?: string;
+};
+
+export function fetchLibraryState(refresh = false): Promise<LibraryStateResult> {
+  return request(`/api/booth/library/state${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+}
+
+export function saveLibraryItem(key: string, v: { tags?: string[]; memo?: string }): Promise<{ tags?: string[]; memo?: string }> {
+  return request(`/api/booth/library/items/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(v) });
+}
+
+export function downloadLibraryFile(downloadableId: number): Promise<{ name: string; id: string }> {
+  return request("/api/booth/library/download", { method: "POST", body: JSON.stringify({ downloadableId }) });
+}
+
+// ---------------------------------------------------------------------------
 // X（Claude の返答の投稿カード）
 // ---------------------------------------------------------------------------
 

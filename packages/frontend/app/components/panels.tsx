@@ -30,6 +30,7 @@ const VpmPanel = dynamic(() => import("./VpmPanel").then((m) => m.VpmPanel), { s
 const GitPanel = dynamic(() => import("./GitPanel").then((m) => m.GitPanel), { ssr: false });
 const ToolAdaptersPanel = dynamic(() => import("./ToolAdaptersPanel").then((m) => m.ToolAdaptersPanel), { ssr: false });
 const UploadPanel = dynamic(() => import("./UploadPanel").then((m) => m.UploadPanel), { ssr: false });
+const LibraryPanel = dynamic(() => import("./LibraryPanel").then((m) => m.LibraryPanel), { ssr: false });
 const HistoryPanel = dynamic(() => import("./HistoryPanel").then((m) => m.HistoryPanel), { ssr: false });
 const SettingsPanel = dynamic(() => import("./SettingsPanel").then((m) => m.SettingsPanel), { ssr: false });
 const LogPanel = dynamic(() => import("./LogPanel").then((m) => m.LogPanel), { ssr: false });
@@ -291,6 +292,15 @@ function LogsDockPanel() {
   );
 }
 
+// BOOTH で買った物の一覧（どのプロジェクトにも使うので、プロジェクトを開かなくても出す）
+function LibraryDockPanel() {
+  return (
+    <div className={styles.dockPanelBodyFlush}>
+      <LibraryPanel />
+    </div>
+  );
+}
+
 function HistoryDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
@@ -455,6 +465,7 @@ export const panelComponents = guardPanels({
   toolAdapters: ToolAdaptersDockPanel,
   upload: UploadDockPanel,
   history: HistoryDockPanel,
+  library: LibraryDockPanel,
   settings: SettingsDockPanel,
   logs: LogsDockPanel,
   assistant: AssistantDockPanel,
@@ -727,6 +738,14 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <path d="M2.5 13.5h11" />
     </>
   ),
+  // 本の並んだ棚（ライブラリ）
+  library: (
+    <>
+      <path d="M3 2.5v11M6 2.5v11" />
+      <path d="M9 3.2l2.6-.7 2.4 10.8-2.6.7z" />
+      <path d="M2 13.5h12" />
+    </>
+  ),
   // 時計（履歴）
   history: (
     <>
@@ -820,6 +839,8 @@ export const MANAGE_PANELS: PanelSpec[] = [
   { id: "history" },
   // ブラウザ・落としたもの・Claude も両方の画面に置く（どのプロジェクトにも使うので、Unity を開く前にも触れる）
   { id: "browser" },
+  // BOOTH で買った物の一覧。メニューの Window から開く
+  { id: "library", initial: false },
   // 「ファイル」は Project パネルにまとめた（古いレイアウトを開くために種類だけ残す）
   { id: "downloads", initial: false, hidden: true },
   { id: "assistant" },
@@ -851,6 +872,7 @@ export const EDITOR_PANELS: PanelSpec[] = [
   // 画面の中のブラウザ（BOOTH などでログインして、落としたものをそのまま取り込む）
   { id: "browser", area: "center" },
   { id: "upload", area: "center" },
+  { id: "library", initial: false },
   // 右: Unity の本物の Inspector（選んだ物に合わせる。ツール独自の画面も押せる）
   { id: "unityInspector", area: "right" },
   // 選んだ物のプレビュー。Inspector の「プレビュー」か Window から開く（Unity の切り離したプレビューと同じ）
