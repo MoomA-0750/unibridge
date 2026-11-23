@@ -116,7 +116,7 @@ browserRouter.get("/state", (c) =>
 browserRouter.post("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
-    await browserSession.watchDom().catch(() => undefined);
+    await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
     const body = (await c.req.json().catch(() => ({}))) as { have?: unknown };
     const have = new Set(Array.isArray(body.have) ? body.have.filter((h): h is string => typeof h === "string" && /^[0-9a-f]{16}$/.test(h)).slice(0, 2000) : []);
     const domSeq = browserSession.domSeq;
