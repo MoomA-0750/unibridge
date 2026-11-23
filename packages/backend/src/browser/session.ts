@@ -177,6 +177,10 @@ type TabState = {
   usedAt: number;
   /** ページの読み込みが終わった回数（読むモードが、取り直す時を知るのに使う） */
   loadSeq: number;
+  /** ページの DOM が変わった回数（読むモードが見ているときだけ数える。MutationObserver の知らせ） */
+  domSeq: number;
+  /** DOM の変化の見張りをこのページに入れたか（読むモードが取りに来たときに入れる） */
+  watching: boolean;
 };
 
 export const MAIN_TAB = "main";
@@ -205,7 +209,7 @@ class BrowserSession {
     const key = currentBrowserTab();
     let tab = this.tabs.get(key);
     if (!tab) {
-      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0 };
+      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0, domSeq: 0, watching: false };
       this.tabs.set(key, tab);
     }
     tab.usedAt = Date.now();
@@ -226,6 +230,7 @@ class BrowserSession {
   get title() { return this.t().title; }
   set title(v: string) { this.t().title = v; }
   get loadSeq() { return this.t().loadSeq; }
+  get domSeq() { return this.t().domSeq; }
   private get loadWaiters() { return this.t().loadWaiters; }
   private set loadWaiters(v: (() => void)[]) { this.t().loadWaiters = v; }
 
@@ -512,6 +517,11 @@ class BrowserSession {
         this.title = info.title;
         return;
       }
+      case "Runtime.bindingCalled": {
+        // 読むモードの見張り（watchDom）の知らせ。ページの DOM が変わった
+        if (sessionId === this.sessionId && String(params.name) === "__ubDom") this.t().domSeq++;
+        return;
+      }
       case "Browser.downloadWillBegin": {
         const guid = String(params.guid);
         if (this.downloads.has(guid)) return;
@@ -582,6 +592,27 @@ class BrowserSession {
       /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
     return { mhtml: r.data, fonts };
+  }
+
+  /**
+   * 読むモード用: このページの DOM が変わったら知らせる見張りを入れる（MutationObserver を 0.8 秒ずつまとめて
+   * `__ubDom` に知らせ、domSeq が進む）。読むモードが取りに来たときだけ入れ、このあとの移動先にも入る。
+   * 映像だけで使っているページには入れない
+   */
+  async watchDom(): Promise<void> {
+    const tab = this.t();
+    if (tab.watching) return;
+    tab.watching = true;
+    const source = `(() => { if (window.__ubObs) return; let t = 0; const n = () => { if (t) return; t = setTimeout(() => { t = 0; try { window.__ubDom && window.__ubDom("1"); } catch (e) {} }, 800); }; const start = () => { try { new MutationObserver(n).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }); window.__ubObs = 1; } catch (e) {} }; if (document.documentElement) start(); else document.addEventListener("DOMContentLoaded", start); })();`;
+    try {
+      await this.page("Runtime.enable");
+      await this.page("Runtime.addBinding", { name: "__ubDom" });
+      await this.page("Page.addScriptToEvaluateOnNewDocument", { source });
+      await this.page("Runtime.evaluate", { expression: source });
+    } catch (e) {
+      tab.watching = false;
+      throw e;
+    }
   }
 
   /** いまのページで式を評価して値を返す（Claude の道具が読む・押す場所を探すのに使う） */

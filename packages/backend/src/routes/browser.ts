@@ -104,19 +104,26 @@ browserRouter.get("/state", (c) =>
     url: browserSession.url,
     title: browserSession.title,
     loadSeq: browserSession.loadSeq,
+    domSeq: browserSession.domSeq,
     downloads: browserSession.listDownloads(),
   }),
 );
 
-// 読むモード: 読み込み後のページを 1 回分の自己完結の HTML にして返す（画面が sandbox の iframe で描く）。
-// 動画・canvas・動きは出ない静的なコピー。CSS・画像は埋め込み済みで、クライアントは外へ何も取りに行かない
-browserRouter.get("/readable", compress(), async (c) => {
+// 読むモード: 読み込み後のページを 1 枚の HTML にして返す（画面が sandbox の iframe で描く）。
+// 動画・canvas・動きは出ない静的なコピー。外へは何も取りに行かない。
+// 画像・フォントは `ub-res://<印>` で、中身は resources（クライアントが持っていない分だけ。body.have に持っている印）。
+// ページの DOM が変わったら domSeq が進む（見張りはここで入れる）ので、画面は取り直す時が分かる
+browserRouter.post("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
+    await browserSession.watchDom().catch(() => undefined);
+    const body = (await c.req.json().catch(() => ({}))) as { have?: unknown };
+    const have = new Set(Array.isArray(body.have) ? body.have.filter((h): h is string => typeof h === "string" && /^[0-9a-f]{16}$/.test(h)).slice(0, 2000) : []);
+    const domSeq = browserSession.domSeq;
     const { mhtml, fonts } = await browserSession.snapshotMhtml();
     const url = browserSession.url;
     const extra = await fetchFonts(fonts, url);
-    return c.json({ ...toReadable(mhtml, url, browserSession.title, extra), loadSeq: browserSession.loadSeq });
+    return c.json({ ...toReadable(mhtml, url, browserSession.title, extra, { split: true, have }), loadSeq: browserSession.loadSeq, domSeq });
   } catch (e) {
     const f = fail(e);
     return c.json(f.body, f.status);

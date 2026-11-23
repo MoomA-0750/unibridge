@@ -11,6 +11,8 @@
 // 動画・canvas・動きは出ない（静的なコピー）。docs/plans の「ブラウザの読むモード」
 // =============================================================================
 
+import crypto from "node:crypto";
+
 export type MhtmlPart = { location: string; contentId: string; type: string; charset: string; body: Buffer };
 
 /** 埋め込む画像・フォントの上限（これを超えるものは埋め込まない）と、全体の上限 */
@@ -94,6 +96,11 @@ export type ReadableResult = {
   url: string;
   title: string;
   html: string;
+  /**
+   * split のとき: HTML の中の画像・フォントは `ub-res://<印>` で、中身は resources（印 → data URL）。
+   * resources には、呼ぶ側がまだ持っていない（have に無い）ものだけを入れる（再取得のたびに送り直さない）
+   */
+  resources?: Record<string, string>;
   /** 取れた部品の数・埋め込んだ数・大きすぎて埋め込まなかった数。types は部品の種類ごとの数、unresolved は部品に無かった URL（診断用に先頭だけ） */
   stats: { parts: number; inlined: number; skipped: number; bytes: number; types: Record<string, number>; unresolved: string[] };
 };
@@ -118,7 +125,7 @@ const unescAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"'
 /** MHTML に入らないがページが読み込んだ部品（フォントなど。CDP の Page.getResourceContent で取る） */
 export type ExtraResource = { url: string; type: string; body: Buffer };
 
-export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = []): ReadableResult {
+export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; have?: Set<string> } = {}): ReadableResult {
   const parts = parseMhtml(mhtml);
   const stats: ReadableResult["stats"] = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0, types: {}, unresolved: [] };
   for (const p of parts) stats.types[p.type] = (stats.types[p.type] ?? 0) + 1;
@@ -143,6 +150,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     if (!hit && abs && stats.unresolved.length < 8) stats.unresolved.push(abs.slice(0, 120));
     return hit;
   };
+  const resources: Record<string, string> = {};
   const dataUri = (p: MhtmlPart, cap: number): string | null => {
     if (p.body.length > cap || p.body.length > budget) {
       stats.skipped++;
@@ -150,7 +158,11 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     }
     budget -= Math.ceil(p.body.length * 1.37);
     stats.inlined++;
-    return `data:${p.type};base64,${p.body.toString("base64")}`;
+    if (!opts.split) return `data:${p.type};base64,${p.body.toString("base64")}`;
+    // 同じ内容は同じ印。クライアントが持っているもの（have）は中身を送らない
+    const id = crypto.createHash("sha1").update(p.type).update(p.body).digest("hex").slice(0, 16);
+    if (!opts.have?.has(id) && !(id in resources)) resources[id] = `data:${p.type};base64,${p.body.toString("base64")}`;
+    return `ub-res://${id}`;
   };
 
   /** CSS の中の url(...) と @import を埋め込む */
@@ -258,7 +270,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
   html = html.replace(/\u0000STYLE(\d+)\u0000/g, (_m, i: string) => styles[Number(i)] ?? "");
 
   // --- 外を読まない・スクリプトなしの CSP と、文字コード ---
-  const csp = "default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
+  const csp = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline' data: blob:; font-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'";
   const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`;
   if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${metas}`);
   else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${metas}</head>`);
@@ -266,7 +278,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
   if (!/^\s*<!doctype/i.test(html)) html = `<!doctype html>${html}`;
 
   stats.bytes = Buffer.byteLength(html);
-  return { url: pageUrl, title, html, stats };
+  return { url: pageUrl, title, html, ...(opts.split ? { resources } : {}), stats };
 }
 
 // ---------------------------------------------------------------------------

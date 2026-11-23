@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { browserNavigate, fetchBrowserReadable, fetchBrowserState, type BrowserReadable } from "@/lib/api";
+import { browserNavigate, fetchBrowserReadable, fetchBrowserState } from "@/lib/api";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -18,7 +18,14 @@ import styles from "../ui.module.css";
 
 /** 読み込みが終わってから取り直すまでの待ち（読み込み直後は遅れて描かれる部分がある） */
 const SETTLE_MS = 700;
+/** ページの中の変化（DOM の更新）を取り直すまでの待ちと、取り直しの最短の間隔 */
+const DOM_SETTLE_MS = 1200;
+const DOM_MIN_INTERVAL_MS = 4000;
 const POLL_MS = 1500;
+/** 持っておく画像・フォントの数の上限（古い順に手放す） */
+const MAX_RES = 600;
+
+type Doc = { html: string; url: string; title: string };
 
 export function BrowserReadView({
   tab,
@@ -33,30 +40,53 @@ export function BrowserReadView({
   onNeedStream: () => void;
 }) {
   const t = useT();
-  const [doc, setDoc] = useState<BrowserReadable | null>(null);
+  const [doc, setDoc] = useState<Doc | null>(null);
+  /** 画像・フォントの印 → こちらで作った blob の URL（取り直しのたびに送り直さない） */
+  const blobs = useRef(new Map<string, string>());
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const seq = useRef(-1);
+  /** 取った時点の loadSeq・domSeq と、最後に取った時刻 */
+  const seen = useRef({ load: -1, dom: -1, at: 0 });
   /** 同じページを取り直したとき、読んでいた位置に戻す */
   const keep = useRef<{ url: string; y: number } | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    const map = blobs.current;
     return () => {
       alive.current = false;
+      for (const u of map.values()) URL.revokeObjectURL(u);
+      map.clear();
     };
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await fetchBrowserReadable(tab);
+      const d = await fetchBrowserReadable(tab, [...blobs.current.keys()]);
       if (!alive.current) return;
+      // 新しい画像・フォントを blob にして持つ（古い順に手放す）
+      const map = blobs.current;
+      for (const [id, uri] of Object.entries(d.resources ?? {})) {
+        if (map.has(id)) continue;
+        const m = /^data:([^;,]+);base64,([\s\S]*)$/.exec(uri);
+        if (!m) continue;
+        const bin = atob(m[2]);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        map.set(id, URL.createObjectURL(new Blob([bytes], { type: m[1] })));
+      }
+      while (map.size > MAX_RES) {
+        const oldest = map.keys().next().value as string;
+        URL.revokeObjectURL(map.get(oldest)!);
+        map.delete(oldest);
+      }
+      const html = d.html.replace(/ub-res:\/\/([0-9a-f]{16})/g, (_m, id: string) => map.get(id) ?? "");
       const win = frameRef.current?.contentWindow;
       keep.current = win ? { url: d.url, y: win.scrollY } : null;
-      seq.current = d.loadSeq;
-      setDoc(d);
+      seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
+      setDoc({ html, url: d.url, title: d.title });
       setError(null);
       onPage({ url: d.url, title: d.title });
     } catch (e) {
@@ -66,7 +96,8 @@ export function BrowserReadView({
     }
   }, [tab, onPage]);
 
-  // 読み込みが終わった（loadSeq が進んだ）ら、少し待って取り直す。タブが見えている間だけ
+  // 読み込みが終わった（loadSeq が進んだ）か、ページの中が変わった（domSeq が進んだ）ら取り直す。
+  // 中の変化は、少し待ち・前の取り直しから間を空けて取る。タブが見えている間だけ
   useEffect(() => {
     if (!active) return;
     let timer: number | undefined;
@@ -77,10 +108,15 @@ export function BrowserReadView({
         try {
           const s = await fetchBrowserState(tab);
           if (!stop) {
-            if (s.loadSeq !== seq.current) {
+            const cur = seen.current;
+            if (s.loadSeq !== cur.load) {
               window.clearTimeout(settle);
-              settle = window.setTimeout(() => void load(), seq.current < 0 ? 0 : SETTLE_MS);
-              seq.current = s.loadSeq; // 同じ回で何度も予約しない（取れたら load が同じ値を入れる）
+              settle = window.setTimeout(() => void load(), cur.load < 0 ? 0 : SETTLE_MS);
+              seen.current = { ...cur, load: s.loadSeq }; // 同じ回で何度も予約しない（取れたら load が入れ直す）
+            } else if (s.domSeq !== cur.dom && cur.dom >= 0 && Date.now() - cur.at >= DOM_MIN_INTERVAL_MS) {
+              window.clearTimeout(settle);
+              settle = window.setTimeout(() => void load(), DOM_SETTLE_MS);
+              seen.current = { ...cur, dom: s.domSeq };
             } else onPage({ url: s.url, title: s.title });
           }
         } catch {

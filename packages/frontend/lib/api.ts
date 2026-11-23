@@ -2515,6 +2515,8 @@ export type BrowserState = {
   title: string;
   /** ページの読み込みが終わった回数（読むモードが取り直す時を知る） */
   loadSeq: number;
+  /** ページの DOM が変わった回数（読むモードが見ているとき。動く部分を取り直す時を知る） */
+  domSeq: number;
   downloads: BrowserDownload[];
 };
 
@@ -2522,13 +2524,17 @@ export type BrowserState = {
 export type BrowserReadable = {
   url: string;
   title: string;
+  /** 画像・フォントは `ub-res://<印>`。中身は resources（まだ持っていない分だけ） */
   html: string;
+  resources?: Record<string, string>;
   loadSeq: number;
+  domSeq: number;
   stats: { parts: number; inlined: number; skipped: number; bytes: number };
 };
 
-export function fetchBrowserReadable(tab?: string): Promise<BrowserReadable> {
-  return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, { cache: "no-store" });
+/** have: すでに持っている画像・フォントの印（中身を送り直さない） */
+export function fetchBrowserReadable(tab?: string, have: string[] = []): Promise<BrowserReadable> {
+  return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ have }), cache: "no-store" });
 }
 
 export type BrowserInputEvent =

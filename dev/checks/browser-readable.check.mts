@@ -127,7 +127,7 @@ assert.ok(h.includes('<a href="#frag">frag</a>'), "ページ内リンクはそ�
 assert.ok(h.includes('<a href="mailto:a@b.c">m</a>'));
 assert.ok(h.includes('<form action="https://shop.example.com/search" method="get">'), "フォームの行き先も絶対 URL");
 // CSP・文字コード
-assert.ok(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;/.test(h), "head の先頭に文字コードと CSP");
+assert.ok(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:;/.test(h), "head の先頭に文字コードと CSP");
 assert.ok(/^<!doctype html>/i.test(h));
 assert.ok(h.includes("こんにちは"), "日本語は壊れない");
 // 形が違う入力
@@ -161,6 +161,19 @@ const got = await fetchFonts(
 assert.deepEqual(calls.map((c) => c.url), ["https://fonts.gstatic.com/a.woff2", "https://cdn.example.com/big.woff2"], "私用アドレス・file: は取りに行かない");
 assert.equal(calls.every((c) => !Object.keys(c.headers).some((k) => /cookie|authorization/i.test(k))), true, "Cookie を付けない");
 assert.deepEqual(got.map((g) => g.url), ["https://fonts.gstatic.com/a.woff2"], "大きすぎるフォントは取らない");
+// split: 画像・フォントは印で参照し、中身は resources（持っている印は送らない）
+const sp = toReadable(mhtml, page, "商品", [], { split: true });
+assert.equal(/data:image\/png;base64,iVBOR/.test(sp.html), false, "split では画像の中身は HTML に入らない");
+const ids = [...sp.html.matchAll(/ub-res:\/\/([0-9a-f]{16})/g)].map((m) => m[1]);
+assert.ok(ids.length >= 3, "画像・CSS の url() が印になる");
+assert.ok(Object.keys(sp.resources!).length >= 1);
+for (const id of ids) assert.ok(id in sp.resources!, "印ごとに中身がある");
+assert.ok(Object.values(sp.resources!).every((u) => u.startsWith("data:")));
+const have = new Set([Object.keys(sp.resources!)[0]]);
+const sp2 = toReadable(mhtml, page, "商品", [], { split: true, have });
+assert.equal(Object.keys(sp2.resources!).includes([...have][0]), false, "持っている印の中身は送らない");
+assert.equal(sp2.html, sp.html, "HTML は同じ（印は内容で決まる）");
+assert.ok(sp.html.includes("blob:"), "CSP が blob: を許す");
 const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlMany), many, `--${B}--`, ""].join("\r\n");
 const r2 = toReadable(m2, page);
 assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");
