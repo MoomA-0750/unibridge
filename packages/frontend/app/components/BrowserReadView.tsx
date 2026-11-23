@@ -397,8 +397,9 @@ export function BrowserReadView({
           ref={frameRef}
           className={styles.browserReadFrame}
           title={doc.title || doc.url}
-          // scripts は許さない。allow-same-origin は、こちらがリンク・送信を受けるため
-          sandbox="allow-same-origin"
+          // scripts は許さない。allow-same-origin は、こちらが操作・画像の配信を受けるため。allow-forms は、フォームの
+          // 送信イベントを起こすため（送信は必ずこちらで止めてサーバーのページへ取り次ぎ、CSP の form-action 'none' もある）
+          sandbox="allow-same-origin allow-forms"
           referrerPolicy="no-referrer"
           srcDoc={doc.html}
           onLoad={attach}
