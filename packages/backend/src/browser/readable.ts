@@ -94,8 +94,8 @@ export type ReadableResult = {
   url: string;
   title: string;
   html: string;
-  /** 取れた部品の数・埋め込んだ数・大きすぎて埋め込まなかった数 */
-  stats: { parts: number; inlined: number; skipped: number; bytes: number };
+  /** 取れた部品の数・埋め込んだ数・大きすぎて埋め込まなかった数。types は部品の種類ごとの数、unresolved は部品に無かった URL（診断用に先頭だけ） */
+  stats: { parts: number; inlined: number; skipped: number; bytes: number; types: Record<string, number>; unresolved: string[] };
 };
 
 const ATTR_RE = /([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g;
@@ -117,7 +117,8 @@ const unescAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"'
 
 export function toReadable(mhtml: string, pageUrl: string, title = ""): ReadableResult {
   const parts = parseMhtml(mhtml);
-  const stats = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0 };
+  const stats: ReadableResult["stats"] = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0, types: {}, unresolved: [] };
+  for (const p of parts) stats.types[p.type] = (stats.types[p.type] ?? 0) + 1;
   const main = parts.find((p) => p.type === "text/html") ?? null;
   if (!main) return { url: pageUrl, title, html: "", stats };
   const byUrl = new Map<string, MhtmlPart>();
@@ -128,7 +129,9 @@ export function toReadable(mhtml: string, pageUrl: string, title = ""): Readable
 
   const lookup = (ref: string, from: string): MhtmlPart | null => {
     const abs = resolveUrl(ref, from);
-    return abs ? (byUrl.get(abs) ?? null) : null;
+    const hit = abs ? (byUrl.get(abs) ?? null) : null;
+    if (!hit && abs && stats.unresolved.length < 8) stats.unresolved.push(abs.slice(0, 120));
+    return hit;
   };
   const dataUri = (p: MhtmlPart, cap: number): string | null => {
     if (p.body.length > cap || p.body.length > budget) {
