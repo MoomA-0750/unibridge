@@ -37,6 +37,9 @@ import styles from "../ui.module.css";
 /** 開いている間の読み直しの間隔 */
 const POLL_MS = 1500;
 
+/** 裏の仕事（backend の中で進む短い仕事）の種類ごとの名前 */
+const TASK_KIND_LABEL = { extract: "tasks.extract", libraryScan: "tasks.libraryScan", boothMeta: "tasks.boothMeta" } as const;
+
 function elapsed(from: number, now: number): string {
   const s = Math.max(0, Math.round((now - from) / 1000));
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`;
@@ -135,7 +138,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
       .map((o) => ({ key: o.id, label: t(`tasks.op.${o.kind}` as MessageKey), detail: o.label, ok: o.ok === true, at: o.finishedAt ?? 0, error: o.error })),
     ...(data?.tasks ?? [])
       .filter((x) => x.state !== "running")
-      .map((x) => ({ key: x.id, label: t(x.kind === "libraryScan" ? "tasks.libraryScan" : "tasks.extract"), detail: x.label, ok: x.state === "completed", at: x.finishedAt ?? 0, error: x.error ?? null })),
+      .map((x) => ({ key: x.id, label: t(TASK_KIND_LABEL[x.kind]), detail: x.label, ok: x.state === "completed", at: x.finishedAt ?? 0, error: x.error ?? null })),
     ...(data?.downloads ?? [])
       .filter((d) => d.state === "canceled")
       .map((d) => ({ key: `dl-${d.id ?? d.name}`, label: t("tasks.download"), detail: d.name, ok: false, at: d.startedAt ?? 0, error: t("browser.download_failed") })),
@@ -398,7 +401,7 @@ export function RunningTaskItems({
     {runningTasks.map((x) => (
       <li key={x.id} className={styles.taskRow}>
         <div className={styles.taskRowHead}>
-          <span className={styles.taskKind}>{t(x.kind === "libraryScan" ? "tasks.libraryScan" : "tasks.extract")}</span>
+          <span className={styles.taskKind}>{t(TASK_KIND_LABEL[x.kind])}</span>
           <span className={styles.taskName} title={x.label}>{x.label}</span>
         </div>
         <Progress value={x.progress} />

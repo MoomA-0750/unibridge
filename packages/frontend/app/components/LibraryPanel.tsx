@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
+  addLibraryItems,
   boothImageUrl,
   browserNavigate,
   downloadLibraryFile,
   fetchLibraryState,
+  refreshLibraryMeta,
+  removeAddedLibraryItem,
   saveLibraryItem,
   type BrowserDownload,
   type LibraryItemState,
@@ -44,6 +47,13 @@ export function LibraryPanel() {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  /** BOOTH のカテゴリ（"親/名前"）と BOOTH のタグでの絞り込み */
+  const [category, setCategory] = useState("");
+  const [boothTag, setBoothTag] = useState("");
+  const [addText, setAddText] = useState("");
+  const [adding, setAdding] = useState(false);
+  /** BOOTH の情報を取る裏の仕事を始めた（終わったら一覧を読み直す） */
+  const [metaPending, setMetaPending] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [importing, setImporting] = useState<{ path: string; name: string } | null>(null);
   /** ライブラリから落とし始めたファイルの名前（終わったら一覧を読み直す） */
@@ -86,19 +96,64 @@ export function LibraryPanel() {
     { intervalMs: 2000, enabled: pending.size > 0 },
   );
 
+  // BOOTH の情報を取る裏の仕事が終わったら読み直す
+  useBackgroundTasksFeed(
+    (d) => {
+      if (d.tasks.some((x) => x.kind === "boothMeta" && x.state === "running")) return;
+      setMetaPending(false);
+      void load(false);
+    },
+    { intervalMs: 2000, enabled: metaPending },
+  );
+
+  const addItems = async () => {
+    const inputs = addText.split(/[\s,、]+/).map((x) => x.trim()).filter(Boolean);
+    if (inputs.length === 0) return;
+    setAdding(true);
+    try {
+      const r = await addLibraryItems(inputs);
+      if (r.added.length) toast(t("library.add_result", { n: r.added.length }));
+      if (r.invalid.length) toast(t("library.add_invalid", { list: r.invalid.join(", ") }), "error");
+      if (r.ignored) toast(t("library.add_ignored", { n: r.ignored }));
+      setAddText(r.invalid.join("\n"));
+      if (r.taskId) setMetaPending(true);
+      await load(false);
+    } catch (e) {
+      toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const refetch = (key: string) => {
+    refreshLibraryMeta([key], true).then(
+      (r) => r.taskId && setMetaPending(true),
+      (e) => toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error"),
+    );
+  };
+
+  const removeAdded = (id: number) => {
+    removeAddedLibraryItem(id).then(
+      () => void load(false),
+      (e) => toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error"),
+    );
+  };
+
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (state?.items ?? []).filter((it) => {
       if (tag && !it.tags.includes(tag)) return false;
+      if (category && `${it.booth?.category?.parent ?? ""}/${it.booth?.category?.name ?? ""}` !== category) return false;
+      if (boothTag && !(it.booth?.tags ?? []).includes(boothTag)) return false;
       const dl = it.fileStates.some((f) => f.downloads.length > 0);
       const ins = it.fileStates.some((f) => f.installedIn.length > 0);
       if (filter === "downloaded" && !dl) return false;
       if (filter === "notDownloaded" && dl) return false;
       if (filter === "installed" && !ins) return false;
       if (!q) return true;
-      return [it.name, it.shop, it.memo, ...it.tags, ...it.fileStates.map((f) => f.name)].some((s) => s.toLowerCase().includes(q));
+      return [it.name, it.shop, it.memo, it.booth?.category?.name ?? "", ...it.tags, ...(it.booth?.tags ?? []), ...it.fileStates.map((f) => f.name)].some((s) => s.toLowerCase().includes(q));
     });
-  }, [state, query, tag, filter]);
+  }, [state, query, tag, filter, category, boothTag]);
 
   const updateItem = (key: string, v: { tags?: string[]; memo?: string }) => {
     setState((s) => (s ? { ...s, items: s.items.map((it) => (it.key === key ? { ...it, ...v } : it)) } : s));
@@ -142,10 +197,53 @@ export function LibraryPanel() {
           <option value="notDownloaded">{t("library.filter.not_downloaded")}</option>
           <option value="installed">{t("library.filter.installed")}</option>
         </select>
+        {(state?.categories.length ?? 0) > 0 && (
+          <select className={ui.field} value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t("library.filter_category")}>
+            <option value="">{t("library.filter_category_all")}</option>
+            {state!.categories.map((c) => (
+              <option key={`${c.parent}/${c.name}`} value={`${c.parent ?? ""}/${c.name}`}>
+                {c.parent ? `${c.parent} › ${c.name}` : c.name} ({c.count})
+              </option>
+            ))}
+          </select>
+        )}
+        {(state?.boothTags.length ?? 0) > 0 && (
+          <select className={ui.field} value={boothTag} onChange={(e) => setBoothTag(e.target.value)} aria-label={t("library.filter_booth_tag")}>
+            <option value="">{t("library.filter_booth_tag_all")}</option>
+            {state!.boothTags.slice(0, 150).map((b) => (
+              <option key={b.name} value={b.name}>
+                {b.name} ({b.count})
+              </option>
+            ))}
+          </select>
+        )}
         <button type="button" className={ui.button} disabled={loading} onClick={() => void load(true)}>
           {loading ? t("library.reading") : t("library.refresh")}
         </button>
       </div>
+      <details className={styles.addBox}>
+        <summary>{t("library.add")}</summary>
+        <form
+          className={styles.addForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void addItems();
+          }}
+        >
+          <textarea
+            className={`${ui.field} ${styles.addText}`}
+            rows={3}
+            value={addText}
+            placeholder={t("library.add_placeholder")}
+            onChange={(e) => setAddText(e.target.value)}
+          />
+          <button type="submit" className={ui.button} disabled={adding || !addText.trim()}>
+            {adding ? t("library.reading") : t("library.add_button")}
+          </button>
+        </form>
+        <p className={ui.muted}>{t("library.add_hint")}</p>
+      </details>
+      {metaPending && <div className={styles.status}>{t("library.meta_fetching")}</div>}
       {state?.tags.length ? (
         <div className={styles.tagBar}>
           {state.tags.map((tg) => (
@@ -192,7 +290,8 @@ export function LibraryPanel() {
             onUpdate={(v) => updateItem(it.key, v)}
             onDownload={download}
             onImport={(path, name) => setImporting({ path, name })}
-            onOpenBooth={() => openInBrowser(it.url)}
+            onRefetch={() => refetch(it.key)}
+            onRemoveAdded={() => it.id != null && removeAdded(it.id)}
             active={active}
             pending={pending}
             currentProject={current?.id ?? null}
@@ -220,7 +319,8 @@ function LibraryRow({
   onUpdate,
   onDownload,
   onImport,
-  onOpenBooth,
+  onRefetch,
+  onRemoveAdded,
   active,
   pending,
   currentProject,
@@ -231,7 +331,8 @@ function LibraryRow({
   onUpdate: (v: { tags?: string[]; memo?: string }) => void;
   onDownload: (did: number) => void;
   onImport: (path: string, name: string) => void;
-  onOpenBooth: () => void;
+  onRefetch: () => void;
+  onRemoveAdded: () => void;
   active: BrowserDownload[];
   pending: Set<string>;
   currentProject: string | null;
@@ -253,6 +354,8 @@ function LibraryRow({
           <span className={styles.name}>{item.name || t("library.no_name")}</span>
           <span className={styles.sub}>
             {item.shop}
+            {item.booth?.category && <span className={styles.badge}>{item.booth.category.parent ? `${item.booth.category.parent} › ${item.booth.category.name}` : item.booth.category.name}</span>}
+            {item.added && <span className={styles.badge}>{t("library.added")}</span>}
             {item.gift && <span className={styles.badge}>{t("library.gift")}</span>}
           </span>
           {item.tags.length > 0 && (
@@ -337,12 +440,34 @@ function LibraryRow({
               })}
             </tbody>
           </table>
+          {item.booth?.status === "pending" && <div className={styles.dim}>{t("library.booth_pending")}</div>}
+          {item.booth?.status === "gone" && <div className={styles.dim}>{t("library.booth_gone")}</div>}
+          {(item.booth?.tags?.length ?? 0) > 0 && (
+            <div className={styles.tags} aria-label={t("library.booth_tags")}>
+              {item.booth!.tags!.map((tg) => (
+                <span key={tg} className={styles.boothTag} title={t("library.booth_tags")}>
+                  {tg}
+                </span>
+              ))}
+            </div>
+          )}
           <TagEditor tags={item.tags} onChange={(tags) => onUpdate({ tags })} />
           <MemoEditor key={item.memo} memo={item.memo} onSave={(memo) => onUpdate({ memo })} />
-          <div>
-            <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={onOpenBooth}>
+          <div className={styles.actions}>
+            {/* 本人自身のブラウザで開く（BOOTH のページの「その他のDL方法」から BLM で落とすのも、本人が自分で押す） */}
+            <a className={`${ui.button} ${ui.buttonSm}`} href={item.url} target="_blank" rel="noopener noreferrer">
               {t("library.open_booth")}
-            </button>
+            </a>
+            {item.id != null && (
+              <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={onRefetch}>
+                {t("library.refetch")}
+              </button>
+            )}
+            {item.added && (
+              <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={onRemoveAdded}>
+                {t("library.remove_added")}
+              </button>
+            )}
           </div>
         </div>
       )}

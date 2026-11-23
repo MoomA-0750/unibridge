@@ -2844,7 +2844,7 @@ export type BackgroundOperation = {
 
 export type BackgroundTask = {
   id: string;
-  kind: "extract" | "libraryScan";
+  kind: "extract" | "libraryScan" | "boothMeta";
   label: string;
   state: "running" | "completed" | "failed";
   progress: number | null;
@@ -3094,12 +3094,30 @@ export type LibraryItemState = {
   fileStates: LibraryFileState[];
   /** プロジェクトの中を調べて見つけた導入先（推定。取り込みの記録に無いもの） */
   scannedIn?: { project: string; at: number }[];
+  /** BOOTH の公開の商品情報（本人が渡した ID の分。名前・カテゴリ・タグだけ） */
+  booth?: LibraryBoothMeta;
+  /** 本人が ID を渡して足した品 */
+  added?: boolean;
+};
+
+export type LibraryBoothMeta = {
+  at: number;
+  status: "pending" | "ok" | "gone";
+  added?: boolean;
+  name?: string;
+  shop?: { name: string; url: string } | null;
+  thumbnail?: string;
+  category?: { id: number | null; name: string; parent: string | null } | null;
+  tags?: string[];
+  adult?: boolean;
 };
 
 export type LibraryStateResult = {
   at: number | null;
   items: LibraryItemState[];
   tags: { name: string; count: number }[];
+  categories: { name: string; parent: string | null; count: number }[];
+  boothTags: { name: string; count: number }[];
   loginRequired?: boolean;
   error?: string;
 };
@@ -3110,6 +3128,19 @@ export function fetchLibraryState(refresh = false): Promise<LibraryStateResult> 
 
 export function saveLibraryItem(key: string, v: { tags?: string[]; memo?: string }): Promise<{ tags?: string[]; memo?: string }> {
   return request(`/api/booth/library/items/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(v) });
+}
+
+/** 本人が渡した URL／ID の品を足して、BOOTH の公開情報を取る（裏の仕事。1 回 20 件まで） */
+export function addLibraryItems(inputs: string[]): Promise<{ added: number[]; ignored: number; invalid: string[]; taskId: string | null }> {
+  return request("/api/booth/library/items", { method: "POST", body: JSON.stringify({ inputs }) });
+}
+
+export function refreshLibraryMeta(keys: string[], force = true): Promise<{ taskId: string | null; count: number }> {
+  return request("/api/booth/library/meta", { method: "POST", body: JSON.stringify({ keys, force }) });
+}
+
+export function removeAddedLibraryItem(id: number): Promise<{ ok: boolean }> {
+  return request(`/api/booth/library/added/${id}`, { method: "DELETE" });
 }
 
 export function downloadLibraryFile(downloadableId: number): Promise<{ name: string; id: string }> {

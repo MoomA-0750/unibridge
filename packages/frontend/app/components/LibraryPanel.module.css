@@ -265,3 +265,38 @@
     justify-content: flex-start;
   }
 }
+
+.addBox {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.addBox summary {
+  cursor: pointer;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+}
+
+.addForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.addText {
+  flex: 1 1 260px;
+  min-width: 0;
+  resize: vertical;
+}
+
+/* BOOTH 側のタグ（自分のタグと分ける: 枠だけ） */
+.boothTag {
+  padding: 0 8px;
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+}

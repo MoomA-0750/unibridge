@@ -5,7 +5,7 @@
 // 終わったものは少しの間だけ残す（何が起きたかを後から見られるように）
 // ---------------------------------------------------------------------------
 
-export type TaskKind = "extract" | "libraryScan";
+export type TaskKind = "extract" | "libraryScan" | "boothMeta";
 
 export type LocalTask = {
   id: string;

@@ -105,6 +105,7 @@ export async function libraryState(refresh: boolean): Promise<LibraryStateRespon
     installs: s.installs(),
     downloads: listDownloadFiles(),
     scanned: scannedProjectsByItem(),
+    meta: s.meta(),
   });
   return { ...state, ...(loginRequired ? { loginRequired } : {}), ...(error ? { error } : {}) };
 }

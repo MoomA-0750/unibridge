@@ -13,6 +13,7 @@ import {
   getBoothItem,
   searchBooth,
 } from "../booth/booth.js";
+import { META_MAX_PER_RUN, parseItemId, startMetaFetch } from "../booth/item-meta.js";
 import { isValidProjectId } from "../projects/scope.js";
 import { readScanGroup, readScanSummary, startScan } from "../booth/library-scan.js";
 import { LibraryFileNotFound, downloadLibraryFile, libraryState, libraryStore } from "../booth/library.js";
@@ -161,4 +162,39 @@ boothRouter.get("/library/scan", (c) => {
 boothRouter.get("/library/scan/group", (c) => {
   const g = readScanGroup(c.req.query("project") ?? "", c.req.query("key") ?? "");
   return g ? c.json(g) : c.json(apiError("booth_failed", { detail: "no such group" }), 404);
+});
+
+// 本人が URL／ID を渡した品の、BOOTH の公開の商品情報（段階3a。Cookie なし・直列・間隔つき。自動では取らない）
+//   POST   /api/booth/library/items { inputs: string[] }   品を足して情報を取る（1 回 20 件まで）
+//   POST   /api/booth/library/meta  { keys: string[], force? }   指定した品の情報を取り直す
+//   DELETE /api/booth/library/added/:id                      足した品を外す（購入済み一覧の控えの品は外せない）
+boothRouter.post("/library/items", zValidator("json", z.object({ inputs: z.array(z.string().max(400)).min(1).max(100) })), (c) => {
+  const ids: number[] = [];
+  const invalid: string[] = [];
+  for (const raw of c.req.valid("json").inputs) {
+    const id = parseItemId(raw);
+    if (id == null) invalid.push(raw.slice(0, 80));
+    else if (!ids.includes(id)) ids.push(id);
+  }
+  const accepted = ids.slice(0, META_MAX_PER_RUN);
+  const store = libraryStore();
+  const have = store.meta();
+  for (const id of accepted) if (!have[String(id)]) store.setMeta(id, { at: 0, status: "pending", added: true });
+  const taskId = accepted.length ? startMetaFetch(accepted).task.id : null;
+  return c.json({ added: accepted, ignored: ids.slice(META_MAX_PER_RUN).length, invalid, taskId });
+});
+
+boothRouter.post("/library/meta", zValidator("json", z.object({ keys: z.array(z.string().max(400)).min(1).max(100), force: z.boolean().optional() })), (c) => {
+  const { keys, force } = c.req.valid("json");
+  const ids = [...new Set(keys.map((k) => parseItemId(k)).filter((n): n is number => n != null))].slice(0, META_MAX_PER_RUN);
+  return c.json({ taskId: ids.length ? startMetaFetch(ids, force === true).task.id : null, count: ids.length });
+});
+
+boothRouter.delete("/library/added/:id", (c) => {
+  const id = parseItemId(c.req.param("id"));
+  if (id == null) return c.json(apiError("booth_failed", { detail: "bad id" }), 400);
+  const store = libraryStore();
+  if (!store.meta()[String(id)]?.added) return c.json(apiError("booth_failed", { detail: "not an added item" }), 404);
+  store.setMeta(id, null);
+  return c.json({ ok: true });
 });

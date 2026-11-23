@@ -26,6 +26,24 @@ export type Links = { files: Record<string, LinkEntry> };
 export type InstallEntry = { at: number; source: "import" | "scan" };
 export type Installs = Record<string, Record<string, InstallEntry>>;
 
+/**
+ * 本人が URL／ID を渡した品の、BOOTH の公開の商品情報（名前・カテゴリ・タグ。説明文と価格は持たない）。
+ * pending: 渡したがまだ取っていない、ok: 取れた、gone: BOOTH に無い（前に取れた情報は残す）
+ */
+export type BoothMeta = {
+  at: number;
+  status: "pending" | "ok" | "gone";
+  /** 本人が足した品（購入済み一覧の控えに無い品） */
+  added?: boolean;
+  name?: string;
+  shop?: { name: string; url: string } | null;
+  thumbnail?: string;
+  category?: { id: number | null; name: string; parent: string | null } | null;
+  tags?: string[];
+  adult?: boolean;
+};
+export type MetaFile = Record<string, BoothMeta>;
+
 /** 落としたファイル（downloads の直下のファイル、と展開したフォルダ） */
 export type DownloadFile = { path: string; size: number; dir?: boolean };
 
@@ -90,6 +108,17 @@ export class LibraryStore {
     const l = this.links();
     l.files[rel] = e;
     this.write("links.json", l);
+  }
+
+  meta(): MetaFile {
+    return this.read<MetaFile>("booth-meta.json", {});
+  }
+  /** 1 品ぶんを書き換える（remove なら消す） */
+  setMeta(id: number, e: BoothMeta | null) {
+    const m = this.meta();
+    if (e) m[String(id)] = e;
+    else delete m[String(id)];
+    this.write("booth-meta.json", m);
   }
 
   installs(): Installs {
@@ -166,6 +195,10 @@ export type LibraryState = {
   at: number | null;
   items: ItemState[];
   tags: { name: string; count: number }[];
+  /** BOOTH のカテゴリ（親・名前ごとの品の数） */
+  categories: { name: string; parent: string | null; count: number }[];
+  /** BOOTH のタグ（自分のタグとは別。数の多い順） */
+  boothTags: { name: string; count: number }[];
 };
 
 export function buildLibraryState(o: {
@@ -175,6 +208,7 @@ export function buildLibraryState(o: {
   installs: Installs;
   downloads: DownloadFile[];
   scanned?: Record<string, { project: string; at: number }[]>;
+  meta?: MetaFile;
 }): LibraryState {
   const files = o.downloads.filter((d) => !d.dir);
   const byId = new Map<number, string[]>();
@@ -199,7 +233,23 @@ export function buildLibraryState(o: {
   }
 
   const tagCount = new Map<string, number>();
-  const items: ItemState[] = (o.snapshot?.items ?? []).map((it) => {
+  const meta = o.meta ?? {};
+  const baseItems: LibraryItem[] = [...(o.snapshot?.items ?? [])];
+  // 本人が ID を渡して足した品（控えに無いもの）
+  for (const [id, m] of Object.entries(meta)) {
+    if (!m.added || baseItems.some((i) => i.id != null && String(i.id) === id)) continue;
+    baseItems.push({
+      id: Number(id),
+      name: m.name ?? `#${id}`,
+      shop: m.shop?.name ?? "",
+      url: `https://booth.pm/ja/items/${id}`,
+      thumbnail: m.thumbnail ?? "",
+      files: [],
+    });
+  }
+  const catCount = new Map<string, { name: string; parent: string | null; count: number }>();
+  const boothTagCount = new Map<string, number>();
+  const items: ItemState[] = baseItems.map((it) => {
     const key = itemKey(it);
     const u = o.user.items[key] ?? {};
     const tags = u.tags ?? [];
@@ -233,8 +283,20 @@ export function buildLibraryState(o: {
       return { downloadableId: did, name: f.name, downloads, installedIn };
     });
     const scannedIn = (o.scanned?.[key] ?? []).filter((s) => !fileStates.some((f) => f.installedIn.some((x) => x.project === s.project)));
-    return { ...it, key, tags, memo: u.memo ?? "", fileStates, scannedIn };
+    const booth = it.id != null ? meta[String(it.id)] : undefined;
+    if (booth?.status === "ok" || booth?.status === "gone") {
+      if (booth.category) {
+        const ck = `${booth.category.parent ?? ""}/${booth.category.name}`;
+        const c = catCount.get(ck) ?? { name: booth.category.name, parent: booth.category.parent, count: 0 };
+        c.count++;
+        catCount.set(ck, c);
+      }
+      for (const t of booth.tags ?? []) boothTagCount.set(t, (boothTagCount.get(t) ?? 0) + 1);
+    }
+    return { ...it, key, tags, memo: u.memo ?? "", fileStates, scannedIn, ...(booth ? { booth } : {}), ...(booth?.added ? { added: true } : {}) };
   });
   const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  return { at: o.snapshot?.at ?? null, items, tags };
+  const categories = [...catCount.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const boothTags = [...boothTagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { at: o.snapshot?.at ?? null, items, tags, categories, boothTags };
 }
