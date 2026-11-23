@@ -127,7 +127,7 @@ assert.ok(h.includes('<a href="#frag">frag</a>'), "ページ内リンクはそ�
 assert.ok(h.includes('<a href="mailto:a@b.c">m</a>'));
 assert.ok(h.includes('<form action="https://shop.example.com/search" method="get">'), "フォームの行き先も絶対 URL");
 // CSP・文字コード
-assert.ok(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:;/.test(h), "head の先頭に文字コードと CSP");
+assert.ok(/<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:;/.test(h), "head の先頭に文字コードと CSP");
 assert.ok(/^<!doctype html>/i.test(h));
 assert.ok(h.includes("こんにちは"), "日本語は壊れない");
 // 形が違う入力
@@ -161,19 +161,25 @@ const got = await fetchFonts(
 assert.deepEqual(calls.map((c) => c.url), ["https://fonts.gstatic.com/a.woff2", "https://cdn.example.com/big.woff2"], "私用アドレス・file: は取りに行かない");
 assert.equal(calls.every((c) => !Object.keys(c.headers).some((k) => /cookie|authorization/i.test(k))), true, "Cookie を付けない");
 assert.deepEqual(got.map((g) => g.url), ["https://fonts.gstatic.com/a.woff2"], "大きすぎるフォントは取らない");
-// split: 画像・フォントは印で参照し、中身は resources（持っている印は送らない）
-const sp = toReadable(mhtml, page, "商品", [], { split: true });
+// split（配る形）: 画像・フォントは埋め込まず、内容の印で参照し、中身は onResource に渡す（上限は 1 つの大きさだけ）
+const served = new Map<string, { type: string; len: number }>();
+const sp = toReadable(mhtml, page, "商品", [], { split: true, onResource: (id, type, body) => served.set(id, { type, len: body.length }) });
 assert.equal(/data:image\/png;base64,iVBOR/.test(sp.html), false, "split では画像の中身は HTML に入らない");
 const ids = [...sp.html.matchAll(/ub-res:\/\/([0-9a-f]{16})/g)].map((m) => m[1]);
 assert.ok(ids.length >= 3, "画像・CSS の url() が印になる");
-assert.ok(Object.keys(sp.resources!).length >= 1);
-for (const id of ids) assert.ok(id in sp.resources!, "印ごとに中身がある");
-assert.ok(Object.values(sp.resources!).every((u) => u.startsWith("data:")));
-const have = new Set([Object.keys(sp.resources!)[0]]);
-const sp2 = toReadable(mhtml, page, "商品", [], { split: true, have });
-assert.equal(Object.keys(sp2.resources!).includes([...have][0]), false, "持っている印の中身は送らない");
+for (const id of ids) assert.ok(served.has(id), "印ごとに中身を渡す");
+assert.ok(sp.html.includes("__UB_ORIGIN__"), "CSP に画面の生まれの置き場所");
+assert.ok(/<img[^>]*loading="lazy"[^>]*>/.test(sp.html), "画像はネイティブの遅延読み込み");
+const sp2 = toReadable(mhtml, page, "商品", [], { split: true });
 assert.equal(sp2.html, sp.html, "HTML は同じ（印は内容で決まる）");
-assert.ok(sp.html.includes("blob:"), "CSP が blob: を許す");
+// 大きい画像（埋め込みでは上限を超える）も配る形なら欠けない。ただし 1 つの上限（8MB）は超えない
+const bigPart = (n: number, kb: number) => [`--${B}`, "Content-Type: image/jpeg", "Content-Transfer-Encoding: base64", `Content-Location: https://shop.example.com/b${n}.jpg`, "", Buffer.alloc(kb * 1024, n + 1).toString("base64")].join("\r\n");
+const htmlBig = `<html><head></head><body>${Array.from({ length: 30 }, (_, i) => `<img src="/b${i}.jpg">`).join("")}<img src="/b99.jpg"></body></html>`;
+const m4 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlBig), ...Array.from({ length: 30 }, (_, i) => bigPart(i, 700)), bigPart(99, 9000), `--${B}--`, ""].join("\r\n");
+const given = new Map<string, number>();
+const r4 = toReadable(m4, page, "", [], { split: true, onResource: (id, _t, body) => given.set(id, body.length) });
+assert.equal(given.size, 30, "700KB × 30 枚（21MB）でも全部配る（埋め込みなら上限で欠ける）");
+assert.equal(r4.stats.skipped, 1, "9MB の 1 枚だけは上限（8MB）で配らない");
 // 同じ画像を何度使っても、上限は 1 回しか消費しない（下の方の画像が欠けない）
 const one = [`--${B}`, "Content-Type: image/png", "Content-Transfer-Encoding: base64", `Content-Location: https://shop.example.com/same.png`, "", Buffer.alloc(1_400_000, 7).toString("base64")].join("\r\n");
 const htmlSame = `<html><head></head><body>${Array.from({ length: 20 }, () => `<img src="/same.png">`).join("")}</body></html>`;

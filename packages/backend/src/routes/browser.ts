@@ -53,6 +53,7 @@ import { HumanOnlyError, clickRef, readPage, scrollPage, typeRef } from "../brow
 import { isBlmRel, resolveBlmPath } from "../booth/blm-reader.js";
 import { compress } from "hono/compress";
 import { fetchFonts, toReadable } from "../browser/readable.js";
+import { getResource, putResource } from "../browser/resource-store.js";
 import {
   DownloadPathError,
   extractZip,
@@ -111,19 +112,33 @@ browserRouter.get("/state", (c) =>
 
 // 読むモード: 読み込み後のページを 1 枚の HTML にして返す（画面が sandbox の iframe で描く）。
 // 動画・canvas・動きは出ない静的なコピー。外へは何も取りに行かない。
-// 画像・フォントは `ub-res://<印>` で、中身は resources（クライアントが持っていない分だけ。body.have に持っている印）。
+// 画像・フォントは `ub-res://<内容の印>` で参照し、中身は GET /api/browser/res/:id で配る（画面のブラウザが近づいた画像だけ読む）。
 // ページの DOM が変わったら domSeq が進む（見張りはここで入れる）ので、画面は取り直す時が分かる
+// 読むモードの画像・フォント（内容の印で配る。長期キャッシュ）
+browserRouter.get("/res/:id", (c) => {
+  const r = getResource(c.req.param("id"));
+  if (!r) return c.body(null, 404);
+  return new Response(r.body, {
+    headers: {
+      "Content-Type": r.type,
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      // 画像として以外で開かれても動かない
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    },
+  });
+});
+
 browserRouter.post("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
-    const body = (await c.req.json().catch(() => ({}))) as { have?: unknown; prep?: unknown };
-    const have = new Set(Array.isArray(body.have) ? body.have.filter((h): h is string => typeof h === "string" && /^[0-9a-f]{16}$/.test(h)).slice(0, 2000) : []);
+    const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown };
     const domSeq = browserSession.domSeq;
     const { mhtml, fonts } = await browserSession.snapshotMhtml(body.prep !== false);
     const url = browserSession.url;
     const extra = await fetchFonts(fonts, url);
-    return c.json({ ...toReadable(mhtml, url, browserSession.title, extra, { split: true, have }), loadSeq: browserSession.loadSeq, domSeq });
+    return c.json({ ...toReadable(mhtml, url, browserSession.title, extra, { split: true, onResource: (id, type, buf) => putResource(id, { type, body: buf }) }), loadSeq: browserSession.loadSeq, domSeq });
   } catch (e) {
     const f = fail(e);
     return c.json(f.body, f.status);

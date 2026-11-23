@@ -22,9 +22,6 @@ const SETTLE_MS = 700;
 const DOM_SETTLE_MS = 1200;
 const DOM_MIN_INTERVAL_MS = 4000;
 const POLL_MS = 1500;
-/** 持っておく画像・フォントの数の上限（古い順に手放す） */
-const MAX_RES = 600;
-
 type Doc = { html: string; url: string; title: string };
 
 export function BrowserReadView({
@@ -41,8 +38,6 @@ export function BrowserReadView({
 }) {
   const t = useT();
   const [doc, setDoc] = useState<Doc | null>(null);
-  /** 画像・フォントの印 → こちらで作った blob の URL（取り直しのたびに送り直さない） */
-  const blobs = useRef(new Map<string, string>());
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -53,11 +48,8 @@ export function BrowserReadView({
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
-    const map = blobs.current;
     return () => {
       alive.current = false;
-      for (const u of map.values()) URL.revokeObjectURL(u);
-      map.clear();
     };
   }, []);
 
@@ -65,25 +57,12 @@ export function BrowserReadView({
   const load = useCallback(async (prep = true) => {
     setLoading(true);
     try {
-      const d = await fetchBrowserReadable(tab, [...blobs.current.keys()], prep);
+      const d = await fetchBrowserReadable(tab, prep);
       if (!alive.current) return;
-      // 新しい画像・フォントを blob にして持つ（古い順に手放す）
-      const map = blobs.current;
-      for (const [id, uri] of Object.entries(d.resources ?? {})) {
-        if (map.has(id)) continue;
-        const m = /^data:([^;,]+);base64,([\s\S]*)$/.exec(uri);
-        if (!m) continue;
-        const bin = atob(m[2]);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        map.set(id, URL.createObjectURL(new Blob([bytes], { type: m[1] })));
-      }
-      while (map.size > MAX_RES) {
-        const oldest = map.keys().next().value as string;
-        URL.revokeObjectURL(map.get(oldest)!);
-        map.delete(oldest);
-      }
-      const html = d.html.replace(/ub-res:\/\/([0-9a-f]{16})/g, (_m, id: string) => map.get(id) ?? "");
+      // 画像・フォントは、サーバーが内容の印で配る（/api/browser/res/<印>）。iframe の中は about:srcdoc で
+      // 相対 URL が使えないので、画面と同じ生まれの絶対 URL にする（近づいた画像だけブラウザが読む）
+      const origin = window.location.origin;
+      const html = d.html.replace(/ub-res:\/\//g, `${origin}/api/browser/res/`).replace(/__UB_ORIGIN__/g, origin);
       // 読んでいた位置は、同じページを取り直したときだけ戻す（別のページは一番上から）
       const win = frameRef.current?.contentWindow;
       keep.current = win && current.current && current.current.url === d.url ? { url: d.url, y: win.scrollY } : null;

@@ -2524,17 +2524,16 @@ export type BrowserState = {
 export type BrowserReadable = {
   url: string;
   title: string;
-  /** 画像・フォントは `ub-res://<印>`。中身は resources（まだ持っていない分だけ） */
+  /** 画像・フォントは `ub-res://<内容の印>`（サーバーが /api/browser/res/<印> で配る）。CSP の `__UB_ORIGIN__` は画面の生まれに置き換える */
   html: string;
-  resources?: Record<string, string>;
   loadSeq: number;
   domSeq: number;
   stats: { parts: number; inlined: number; skipped: number; bytes: number };
 };
 
-/** have: すでに持っている画像・フォントの印（中身を送り直さない）。prep: 取る前にサーバーのページを下までなぞって遅延読み込みの画像を読み込ませる */
-export function fetchBrowserReadable(tab?: string, have: string[] = [], prep = true): Promise<BrowserReadable> {
-  return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ have, prep }), cache: "no-store" });
+/** prep: 取る前にサーバーのページを下までなぞって遅延読み込みの画像を読み込ませる */
+export function fetchBrowserReadable(tab?: string, prep = true): Promise<BrowserReadable> {
+  return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ prep }), cache: "no-store" });
 }
 
 export type BrowserInputEvent =
