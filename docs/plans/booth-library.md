@@ -70,3 +70,21 @@ unibridge はサーバーの上で落とし、同じサーバーで取り込む�
 
 作った。仕様は SPEC.md「14b」、理由は decisions.md。残り: 版違いの「更新がある」（中身の MD5 比べ）、「その他」の木の見せ方（今はフラットな一覧の先頭 500 件）、ほかのプロジェクト（`p:<id>`）の見る場所では品ごとを出さない。
 
+## 段階3: BLM のボタンと BOOTH の品の情報（2026-11-23 本人の依頼・設計のみ、実装は本人の決定待ち）
+
+本人の依頼: 「BOOTH Library Managerでダウンロード」ボタンを unibridge で機能させたい。BOOTH 上のカテゴリ・タグなども品に持たせたい。
+
+### 調べたこと（公開の品ページ・AssetConnect のコード・取りまとめ役の規約調査）
+- 品ページの HTML の `data-test="other-downloads-button"`（「その他のDL方法」）の `data-dropdown-items`（JSON）に、`deeplinkDownloadableUrl: https://booth.pm/downloadables/<downloadable_id>/deeplink?client=booth-library-manager&variation_id=<vid>` がある。ログインなしの公開ページにも出る。署名・トークンは付かない
+- 押すと、ログイン済み Cookie があれば BOOTH が 302 で `booth-library-manager://<payload>`（書式は**未確認**）へ飛ばし、OS に登録された BLM が起動する（未ログインは sign_in へ 302）。BLM の配布は公式 Discord のみで技術文書は無い。非公式拡張 AssetConnect は同じ Location を見て `vrcae://` に書き換えている
+- 品の情報は `https://booth.pm/ja/items/<id>.json`（非公式仕様）が未ログインで取れる: name・description・price・category{id,name,parent}・tags・shop・images・variations[{id, downloadable.no_musics[…]}]。購入履歴・ライブラリはログイン要。BLM のローカル DB（SQLite）は `booth_item_tag_relations` などタグを持つ
+- 規約: 未 DL 品が取れないのが規約の壁だという根拠は見つからず、BLM の仕様か技術の可能性が高い（推測）。BOOTH ガイドラインは利便性向上・創作のための情報解析目的の収集は可・極端な負荷や権利侵害は不可と読める。pixiv 共通規約 第14条に負荷・機械的大量操作・包括条項。API・DL 自動化の明文なし。線引き: 低リスク＝本人が開いた画面の情報／公開の商品 JSON を低頻度・低並列・キャッシュありで個人端末内のみ。グレー＝cookie でのライブラリの自動読み取り、DL の自動化。避ける＝情報・画像の再配布、高頻度の大量アクセス、cookie の外部送信・保存、DL の無人一括
+
+### 推す案（design-planner）
+- 「ボタンが機能する」＝**unibridge の「ブラウザ」パネル（サーバー側の Chromium）で押したら、サーバーが落として取り込む**。パネルで CDP の `Fetch.enable`（`https://booth.pm/downloadables/*/deeplink*`、Request の段）で要求を BOOTH へ送る前に止め、URL の downloadable id を今ある「直に落とす」経路（`downloadLibraryFile`）へ渡す。要求は 204 で終える。deeplink は BOOTH へ送らず、`booth-library-manager://` の中身を読まず、BLM のスキームも横取りしない。端末の普通のブラウザで押せば今までどおり BLM が受ける（併用）。iPhone・別 PC もパネル越しなら同じ
+  - 退けた案: OS にスキームを登録（BLM と取り合う・iPhone 不可）／端末の BLM に渡す（サーバーで取り込めない）／拡張機能・userscript（端末ごとに入れる・BOOTH の DOM に頼る・CORS を開く）／ページへ JS を注入（DOM に頼る）／302 の Location を取る（署名付きかもしれない URL がサーバーを通る）
+- 品の情報: ログインせず（Cookie を付けない）、公開の `items/<id>.json` を裏の仕事で**同時 1 件・間隔 2 秒以上（揺らぎ）・1 回 400 件まで**、期限（例 30 日）の過ぎた品と情報の無い品だけ。404 は gone（前の情報は残す）、429・403・5xx が 2 回続いたら止める。`library/booth-meta.json` に別に持つ（snapshot には混ぜない。品が BOOTH から消えると取り直せないので cache ではなく library/）。ItemState に合わせ、画面はカテゴリ選択・BOOTH タグ（自分のタグと見た目を分ける）・探す範囲に入れる
+- 段階: **3a 品の情報**（先に出す。規約の面でも一番安全）→ **3b ブラウザパネルでボタンを効かせる** → 3c（任意）端末のブラウザから品を unibridge で開くブックマークレット
+- Fable審査点: (1) `browser/session.ts` の Fetch で止める所（deeplink にしか合わない・ほかのダウンロードを壊さない・URL や Cookie をログに書かない）(2) `item-meta.ts` の取り方の決まり（Cookie 無し・間隔・上限・止める条件）
+- 先に確かめること: ボタンが同じタブで移動するか新しいタブか（新しいタブだと attach 前に要求が出るかもしれず、`Target.setAutoAttach` が要る）。ログインなしで公開の品ページをパネルで開いて押すと分かる（sign_in へ 302 するだけで何も落ちない）。ほかに: 未購入 id を押したときの `downloadables/<id>` の返し（text/html なら失敗にする）・R-18／非公開／削除品の JSON の返し
+
