@@ -19,6 +19,14 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - tofu に残したもの: `C:\Users\MoomA\ub-app\`（src は組み立て用の clone、stage は組んだ木、data は試験のデータ、dl は bundle と zip）。止めてあり、今の 3000・3001 は触っていない。要らなければ消してよい（stage の中にリンクは無い）。kite-rebuild は取りまとめ役が止めてあった（再開は取りまとめ役）
 - 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから（この枝は origin に未 push の commit がある）
 
+
+## tofu を旧環境（ub-test-dev）から Windows アプリへ移す（2026-11-23、本人の依頼。作業中）
+
+- 依頼: 旧環境のデータを app 側へ移し、アプリだけが動く状態にする（旧版は止める）。移行前に旧データを退避（戻せる形）。終わったら Redis・プロジェクトの同期を確かめる
+- 調べた事実（09:45 時点）: 旧サーバー（ub-test の tsx watch・next start）と旧 app-out は止まっている。`ub-app\app-out2\unibridge.exe` が引数なしで起動済みだが、app-out2 は dotnet の出力だけで redis・node・packages が無く、Redis を起こせず失敗していた（配る木に重ねる必要がある）。旧環境の実データは `C:\Users\MoomA\ub-test\config`（26GB: mirrors 21.9GB は作り直せる、browser 3.5GB、history 0.6GB、assistant 52MB、state/layouts/web-push など）で、`.env` は PROJECTS_ROOT=`C:\Users\MoomA\Documents\git-cloned`・UNIBRIDGE_CONFIG_DIR=上記・UNIBRIDGE_CACHE_SERVER=127.0.0.1:10080・REDIS は WSL（Stopped。BullMQ の列だけで移す物は無い）。`~/.unibridge` は tool-data のみ（10-15）。C: は空き 270GB
+- 計画: (A) ub-app\src を HEAD に pull → stage-win.ps1 で `ub-app\install` に木を組む（画面の中継先は既定の 3001。stage は 3101 を焼き込んである上、フェーズ2の止める口より古い）→ app-out2 の中身を install の直下へ重ねる (B) 退避: ub-test\config の mirrors 以外を `C:\Users\MoomA\ub-backup-20261123\config` へ robocopy（/XJ）、.env・ub-test-dev のタスク定義（XML）も (C) データ移行: 既存の `~/.unibridge` を `.unibridge.pre-migrate-20261123` に改名し、`ub-test\config` を `~/.unibridge` に改名（同じドライブなので一瞬。戻すときは逆に改名） (D) `%APPDATA%\unibridge\config.json` に ProjectsRoot、ユーザー環境変数 UNIBRIDGE_CACHE_SERVER、ub-test-dev を無効化（XML 退避後）、自動起動（HKCU Run） (E) install\unibridge.exe を起動し、Redis（PING・BullMQ）・backend /health・プロジェクト 8 件・置き場・画面の中継・tailscale serve の https を確かめる
+- 終わったらこの節を「済み」に書き換える。進み具合は docs/decisions.md の 2026-11-23 の末尾にも書く
+
 ## 今どこまでできたか（2026-11-21 の時点）
 
 - 11-21: dotfiles の型の設計の手順7（本人の依頼）。MCP の alwaysLoad はパネルの中だけ（`UNIBRIDGE_PERMISSION_UI=1` か `UNIBRIDGE_ALWAYS_LOAD=1`）。外には initialize の短い instructions と、外だけの遅延の道具 `get_guide`（topic なしで使い方、topic で skill の本文）。パネルの指示の正本は `packages/backend/assistant/guide.md`（`<!-- panel -->`・`<!-- outside -->` で分ける。claude.ts・MCP・bench が読む）。パネルの指示と tools/list は前と1字も同じ。確かめ: `dev/checks/assistant-guide.check.mts`。測り: unibridge で `claude -p` 36.4k → 29.4k、bench の full は前後 32,221、evals 69/72（前 34/36 と同じ項目が落ちる）。tofu に反映・push 済み（0a556ea・913e8b3）。dotfiles の `docs/notes/2026-11-21-after-apply-measure.md` に追記（dotfiles は commit だけ、push していない）
