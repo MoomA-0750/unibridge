@@ -2517,6 +2517,8 @@ export type BrowserState = {
   loadSeq: number;
   /** ページの DOM が変わった回数（読むモードが見ているとき。動く部分を取り直す時を知る） */
   domSeq: number;
+  /** サーバーのブラウザが開けなかった BLM の deeplink（`booth-library-manager://…`）。この端末が開く */
+  openLink: { seq: number; url: string } | null;
   downloads: BrowserDownload[];
 };
 

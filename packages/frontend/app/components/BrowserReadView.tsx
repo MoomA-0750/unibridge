@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { browserNavigate, browserReadableClick, fetchBrowserReadable, fetchBrowserState, sendReadableEvents, type ReadableEvent } from "@/lib/api";
 import { morphDocument, parseSnapshot } from "@/lib/dom-morph";
+import { toast } from "@/lib/toast";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -38,14 +39,19 @@ export function BrowserReadView({
   active,
   onPage,
   onNeedStream,
+  onInteract,
 }: {
   tab: string;
   active: boolean;
   onPage: (p: { url: string; title: string }) => void;
   /** 読むモードでは扱えない操作（POST の送信など）。映像に戻す */
   onNeedStream: () => void;
+  /** 押下・送信など、サーバーのページを動かす操作をした（ダウンロードの開始などを早く拾うため） */
+  onInteract?: () => void;
 }) {
   const t = useT();
+  /** 最後に開いた（または基準にした）BLM の deeplink の番号。入る前の分は開かない */
+  const openSeq = useRef<number | undefined>(undefined);
   const [doc, setDoc] = useState<Doc | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -140,6 +146,16 @@ export function BrowserReadView({
         try {
           const s = await fetchBrowserState(tab);
           if (!stop) {
+            // サーバーのブラウザが開けなかった BLM の deeplink は、この端末で開く（本人が押した結果。この端末の BLM が受ける）
+            const ol = s.openLink;
+            if (openSeq.current === undefined) openSeq.current = ol?.seq ?? 0;
+            else if (ol && ol.seq !== openSeq.current) {
+              openSeq.current = ol.seq;
+              if (/^booth-library-manager:\/\//i.test(ol.url)) {
+                toast(t("browser.blm_open"));
+                window.location.href = ol.url;
+              }
+            }
             const cur = seen.current;
             if (s.loadSeq !== cur.load) {
               window.clearTimeout(settle);
@@ -163,7 +179,7 @@ export function BrowserReadView({
       window.clearTimeout(timer);
       window.clearTimeout(settle);
     };
-  }, [active, tab, load, onPage]);
+  }, [active, tab, load, onPage, t]);
 
   // --- 画面の操作をサーバーのページへ送る（まとめて。同じ種類は最新だけ） --------------------------------
   const queue = useRef<{ key: string | null; ev: ReadableEvent }[]>([]);
@@ -248,6 +264,7 @@ export function BrowserReadView({
         const href = a?.getAttribute("href") ?? "";
         if (a && /^https?:\/\//i.test(href)) {
           e.preventDefault();
+          onInteract?.();
           void browserNavigate({ url: href }, tab).catch((er) => setError(er));
           return;
         }
@@ -260,6 +277,7 @@ export function BrowserReadView({
         const id = idOf(path);
         if (id == null) return;
         e.preventDefault();
+        onInteract?.();
         void browserReadableClick(id, tab)
           .then(() => {
             for (const ms of AFTER_CLICK_MS) window.setTimeout(() => void load(false), ms);
@@ -375,13 +393,14 @@ export function BrowserReadView({
         }
         const sub = (e as SubmitEvent).submitter;
         const submitterId = sub ? idOf([sub as Element]) : null;
+        onInteract?.();
         push({ t: "submit", formId, ...(submitterId != null ? { submitterId } : {}), fields }, null, true);
         // 送信のあとは移動する（loadSeq が進めば取り直される）。ここでも少し待って取り直す
         for (const ms of [1200, 3000]) window.setTimeout(() => void load(false), ms);
       },
       true,
     );
-  }, [tab, onNeedStream, load, push]);
+  }, [tab, onNeedStream, onInteract, load, push]);
 
   return (
     <div className={styles.browserRead} ref={wrapRef}>

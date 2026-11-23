@@ -379,6 +379,7 @@ export const ja = {
   "browser.read_to_stream": "映像に戻す",
   "browser.read_loading": "読み込んでいます…",
   "browser.read_form": "この送信は読むモードでは扱えません。映像に戻しました。",
+  "browser.blm_open": "BOOTH Library Manager を開きます（この端末に入っている BLM が受けます）",
   "browser.reload": "読み込み直す",
   "browser.address_placeholder": "URL か検索する言葉",
   "browser.starting": "ブラウザを起動しています…",

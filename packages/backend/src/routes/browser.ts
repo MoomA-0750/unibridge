@@ -108,6 +108,7 @@ browserRouter.get("/state", (c) =>
     title: browserSession.title,
     loadSeq: browserSession.loadSeq,
     domSeq: browserSession.domSeq,
+    openLink: browserSession.openLink,
     downloads: browserSession.listDownloads(),
   }),
 );
@@ -185,6 +186,7 @@ browserRouter.get("/res/:id", (c) => {
 browserRouter.post("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
+    await browserSession.watchExternalLinks().catch(() => undefined);
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
     const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown };
     if (typeof body.width === "number" && typeof body.height === "number") await browserSession.setReadViewport(body.width, body.height);

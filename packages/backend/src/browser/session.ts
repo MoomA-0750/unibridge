@@ -181,6 +181,10 @@ type TabState = {
   domSeq: number;
   /** DOM の変化の見張りをこのページに入れたか（読むモードが取りに来たときに入れる） */
   watching: boolean;
+  /** ネットワークの見張り（外部アプリへの deeplink を捕まえる）を入れたか */
+  netWatching: boolean;
+  /** サーバーのブラウザが開けなかった BLM の deeplink（`booth-library-manager://…`）。画面の端末が開く */
+  openLink: { seq: number; url: string } | null;
 };
 
 export const MAIN_TAB = "main";
@@ -271,7 +275,7 @@ class BrowserSession {
     const key = currentBrowserTab();
     let tab = this.tabs.get(key);
     if (!tab) {
-      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0, domSeq: 0, watching: false };
+      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0, domSeq: 0, watching: false, netWatching: false, openLink: null };
       this.tabs.set(key, tab);
     }
     tab.usedAt = Date.now();
@@ -293,6 +297,7 @@ class BrowserSession {
   set title(v: string) { this.t().title = v; }
   get loadSeq() { return this.t().loadSeq; }
   get domSeq() { return this.t().domSeq; }
+  get openLink() { return this.t().openLink; }
   private get loadWaiters() { return this.t().loadWaiters; }
   private set loadWaiters(v: (() => void)[]) { this.t().loadWaiters = v; }
 
@@ -579,6 +584,19 @@ class BrowserSession {
         this.title = info.title;
         return;
       }
+      case "Network.requestWillBeSent": {
+        // 外部アプリ（BLM）への deeplink: https の 302 の行き先がアプリの URL のとき、サーバーのブラウザは開けない
+        if (sessionId !== this.sessionId) return;
+        const req = params.request as { url?: string } | undefined;
+        const redir = params.redirectResponse as { headers?: Record<string, string> } | undefined;
+        this.noteOpenLink(req?.url);
+        if (redir?.headers) this.noteOpenLink(redir.headers.location ?? redir.headers.Location);
+        return;
+      }
+      case "Page.frameRequestedNavigation": {
+        if (sessionId === this.sessionId) this.noteOpenLink(String(params.url ?? ""));
+        return;
+      }
       case "Runtime.bindingCalled": {
         // 読むモードの見張り（watchDom）の知らせ。ページの DOM が変わった
         if (sessionId === this.sessionId && String(params.name) === "__ubDom") this.t().domSeq++;
@@ -656,6 +674,30 @@ class BrowserSession {
       /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
     return { mhtml: r.data, fonts };
+  }
+
+  /**
+   * 開けない外部アプリの URL を覚える。**BOOTH Library Manager の `booth-library-manager://` だけ**（ほかの
+   * アプリの URL は覚えない）。覚えた URL は /state で画面の端末へ渡り、その端末（本人の BLM が入っている PC）が開く。
+   * URL には中身が入りうるので、ログには書かない
+   */
+  private noteOpenLink(url: string | undefined): void {
+    if (!url || url.length > 8000 || !/^booth-library-manager:\/\//i.test(url)) return;
+    const tab = this.t();
+    tab.openLink = { seq: (tab.openLink?.seq ?? 0) + 1, url };
+  }
+
+  /** 読むモード用: ネットワークの見張り（外部アプリの deeplink を捕まえる）を入れる。一度だけ */
+  async watchExternalLinks(): Promise<void> {
+    const tab = this.t();
+    if (tab.netWatching) return;
+    tab.netWatching = true;
+    try {
+      await this.page("Network.enable");
+    } catch (e) {
+      tab.netWatching = false;
+      throw e;
+    }
   }
 
   /**
@@ -896,6 +938,28 @@ class BrowserSession {
    * ブラウザが落とそうとしたものを、ブラウザの Cookie を付けてこちらで落とす。
    * 途中は `<名前>.part` に書き、終わってから名前を付ける（途中のものを取り込ませない）
    */
+  /** blob: の URL（サイトが JS で作ったファイル）の中身を、開いているページの中で読んで受け取る（上限 80MB） */
+  private async readBlobFromPages(url: string): Promise<Buffer> {
+    if (!this.cdp) throw new BrowserNotRunningError();
+    const expression = `(async () => {
+      const r = await fetch(${JSON.stringify(url)});
+      const b = await r.blob();
+      if (b.size > 80 * 1024 * 1024) throw new Error("too large");
+      return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
+    })()`;
+    for (const tab of this.tabs.values()) {
+      if (!tab.sessionId) continue;
+      try {
+        const r = await this.cdp.send<{ result?: { value?: string }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, tab.sessionId);
+        const v = r.result?.value;
+        if (!r.exceptionDetails && typeof v === "string" && v.startsWith("data:")) return decodeDataUrl(v);
+      } catch {
+        /* そのページの物ではない。次のタブ */
+      }
+    }
+    throw new Error("blob not readable");
+  }
+
   private async fetchDownload(guid: string, url: string, suggested: string): Promise<BrowserDownload> {
     const name0 = path.basename(suggested) || "download";
     const ext = path.extname(name0);
@@ -913,33 +977,42 @@ class BrowserSession {
     try {
       const cdp = this.cdp;
       if (!cdp) throw new BrowserNotRunningError();
-      const { cookies } = await cdp.send<{ cookies: { name: string; value: string; domain: string; path: string }[] }>("Storage.getCookies");
-      const u = new URL(url);
-      const cookie = cookies
-        .filter((c) => {
-          const d = c.domain.replace(/^\./, "");
-          return (u.hostname === d || u.hostname.endsWith("." + d)) && u.pathname.startsWith(c.path || "/");
-        })
-        .map((c) => `${c.name}=${c.value}`)
-        .join("; ");
-      const { userAgent } = await cdp.send<{ userAgent: string }>("Browser.getVersion");
-      const res = await fetch(url, {
-        headers: { ...(cookie ? { cookie } : {}), "user-agent": userAgent, ...(this.url.startsWith("http") ? { referer: this.url } : {}) },
-        redirect: "follow",
-        signal: abort.signal,
-      });
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-      entry.totalBytes = Number(res.headers.get("content-length") ?? 0);
-      fs.mkdirSync(downloadsDir(), { recursive: true });
-      const out = fs.createWriteStream(part);
-      const reader = res.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        entry.receivedBytes += value.length;
-        if (!out.write(value)) await new Promise<void>((r) => out.once("drain", () => r()));
+      if (/^(data|blob):/i.test(url)) {
+        // サイトが JS で作るファイル（「書き出す」ボタンなど）。data: はここで戻し、blob: はそのページの中で読む
+        const buf = /^data:/i.test(url) ? decodeDataUrl(url) : await this.readBlobFromPages(url);
+        fs.mkdirSync(downloadsDir(), { recursive: true });
+        await fs.promises.writeFile(part, buf);
+        entry.totalBytes = buf.length;
+        entry.receivedBytes = buf.length;
+      } else {
+        const { cookies } = await cdp.send<{ cookies: { name: string; value: string; domain: string; path: string }[] }>("Storage.getCookies");
+        const u = new URL(url);
+        const cookie = cookies
+          .filter((c) => {
+            const d = c.domain.replace(/^\./, "");
+            return (u.hostname === d || u.hostname.endsWith("." + d)) && u.pathname.startsWith(c.path || "/");
+          })
+          .map((c) => `${c.name}=${c.value}`)
+          .join("; ");
+        const { userAgent } = await cdp.send<{ userAgent: string }>("Browser.getVersion");
+        const res = await fetch(url, {
+          headers: { ...(cookie ? { cookie } : {}), "user-agent": userAgent, ...(this.url.startsWith("http") ? { referer: this.url } : {}) },
+          redirect: "follow",
+          signal: abort.signal,
+        });
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        entry.totalBytes = Number(res.headers.get("content-length") ?? 0);
+        fs.mkdirSync(downloadsDir(), { recursive: true });
+        const out = fs.createWriteStream(part);
+        const reader = res.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          entry.receivedBytes += value.length;
+          if (!out.write(value)) await new Promise<void>((r) => out.once("drain", () => r()));
+        }
+        await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())));
       }
-      await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())));
       await fs.promises.rename(part, path.join(downloadsDir(), name));
       entry.state = "completed";
       reportLog("system", `[Browser] download completed: ${name} (${entry.receivedBytes} bytes)`);
@@ -1006,6 +1079,15 @@ class BrowserSession {
     if (!this.cdp || !this.sessionId) throw new BrowserNotRunningError();
     return this.cdp.send<T>(method, params, this.sessionId);
   }
+}
+
+/** `data:[<mime>][;base64],<data>` の中身 */
+export function decodeDataUrl(url: string): Buffer {
+  const i = url.indexOf(",");
+  if (i < 0) throw new Error("bad data url");
+  const meta = url.slice(5, i);
+  const body = url.slice(i + 1);
+  return /;base64$/i.test(meta) ? Buffer.from(body, "base64") : Buffer.from(decodeURIComponent(body), "utf8");
 }
 
 /**

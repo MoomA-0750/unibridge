@@ -369,6 +369,7 @@ export const en: Record<keyof typeof ja, string> = {
   "browser.read_to_stream": "Back to video",
   "browser.read_loading": "Loading…",
   "browser.read_form": "This submission is not supported in read mode. Switched back to the video.",
+  "browser.blm_open": "Opening BOOTH Library Manager (the BLM installed on this device will receive it)",
   "browser.reload": "Reload",
   "browser.address_placeholder": "URL or search words",
   "browser.starting": "Starting the browser…",
