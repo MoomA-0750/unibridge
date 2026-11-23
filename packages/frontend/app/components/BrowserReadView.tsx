@@ -153,7 +153,13 @@ export function BrowserReadView({
               openSeq.current = ol.seq;
               if (/^booth-library-manager:\/\//i.test(ol.url)) {
                 toast(t("browser.blm_open"));
-                window.location.href = ol.url;
+                // 隠した iframe で開く（アプリのページ自体は動かさない）。この端末の BLM が受ける
+                const f = document.createElement("iframe");
+                f.style.display = "none";
+                f.setAttribute("aria-hidden", "true");
+                f.src = ol.url;
+                document.body.appendChild(f);
+                window.setTimeout(() => f.remove(), 3000);
               }
             }
             const cur = seen.current;
