@@ -21,12 +21,15 @@ unibridge（Unity エディターを Web から操作する）の試作。仕様
 - 注意: tofu は夜間試験（kite-rebuild、`systemctl --user status kite-rebuild-forever`）が動いている間は重い。使う前に状態を見る。tofu の WSL（Redis の置き場）は 11-22 に Stopped だった。push は本人に確かめてから（この枝は origin に未 push の commit がある）
 
 
-## tofu を旧環境（ub-test-dev）から Windows アプリへ移す（2026-11-23、本人の依頼。作業中）
+## tofu を旧環境（ub-test-dev）から Windows アプリへ移した（2026-11-23 済み、本人の依頼）
 
-- 依頼: 旧環境のデータを app 側へ移し、アプリだけが動く状態にする（旧版は止める）。移行前に旧データを退避（戻せる形）。終わったら Redis・プロジェクトの同期を確かめる
-- 調べた事実（09:45 時点）: 旧サーバー（ub-test の tsx watch・next start）と旧 app-out は止まっている。`ub-app\app-out2\unibridge.exe` が引数なしで起動済みだが、app-out2 は dotnet の出力だけで redis・node・packages が無く、Redis を起こせず失敗していた（配る木に重ねる必要がある）。旧環境の実データは `C:\Users\MoomA\ub-test\config`（26GB: mirrors 21.9GB は作り直せる、browser 3.5GB、history 0.6GB、assistant 52MB、state/layouts/web-push など）で、`.env` は PROJECTS_ROOT=`C:\Users\MoomA\Documents\git-cloned`・UNIBRIDGE_CONFIG_DIR=上記・UNIBRIDGE_CACHE_SERVER=127.0.0.1:10080・REDIS は WSL（Stopped。BullMQ の列だけで移す物は無い）。`~/.unibridge` は tool-data のみ（10-15）。C: は空き 270GB
-- 計画: (A) ub-app\src を HEAD に pull → stage-win.ps1 で `ub-app\install` に木を組む（画面の中継先は既定の 3001。stage は 3101 を焼き込んである上、フェーズ2の止める口より古い）→ app-out2 の中身を install の直下へ重ねる (B) 退避: ub-test\config の mirrors 以外を `C:\Users\MoomA\ub-backup-20261123\config` へ robocopy（/XJ）、.env・ub-test-dev のタスク定義（XML）も (C) データ移行: 既存の `~/.unibridge` を `.unibridge.pre-migrate-20261123` に改名し、`ub-test\config` を `~/.unibridge` に改名（同じドライブなので一瞬。戻すときは逆に改名） (D) `%APPDATA%\unibridge\config.json` に ProjectsRoot、ユーザー環境変数 UNIBRIDGE_CACHE_SERVER、ub-test-dev を無効化（XML 退避後）、自動起動（HKCU Run） (E) install\unibridge.exe を起動し、Redis（PING・BullMQ）・backend /health・プロジェクト 8 件・置き場・画面の中継・tailscale serve の https を確かめる
-- 終わったらこの節を「済み」に書き換える。進み具合は docs/decisions.md の 2026-11-23 の末尾にも書く
+- 結果: tofu は `C:\Users\MoomA\ub-app\install\unibridge.exe`（現在の HEAD から組んだ配る木＋WinUI 3 のアプリ、既定の口 3000・3001・Redis 6391）だけが動いている。旧サーバー（ub-test の tsx watch・next start）と旧 app-out は止まっている。確かめ: backend /health ok・プロジェクト 8 件（置き場 `C:\Users\MoomA\Documents\git-cloned`）・設定の置き場 `~/.unibridge`（既定）・画面の中継 8 件・https（tailscale serve の 443）200・lifecycle can-stop・Redis PING と BullMQ の列 36 キー（プロジェクトごとの stalled-check）・履歴の API が移したデータを返す。Unity を起こす仕事は試していない
+- 退避（`C:\Users\MoomA\ub-backup-20261123`）: 旧 config を mirrors 以外コピー（4.3GB、Chromium の部品キャッシュ 3 ファイルだけ ACL でコピーできず＝作り直せる物）、旧 `.env`、ub-test-dev のタスク定義 XML、移行前の `~/.unibridge`、アプリの config.json。log は同じ所の backup.log・migrate.log
+- 移したもの: 旧 `ub-test\config`（26GB。mirrors 21.9GB を含む）を `C:\Users\MoomA\.unibridge` に**改名で移動**（元の `.unibridge` は tool-data だけだったので `.unibridge.pre-migrate-20261123` に残した）。`%APPDATA%\unibridge\config.json` に ProjectsRoot、ユーザー環境変数 UNIBRIDGE_CACHE_SERVER=127.0.0.1:10080、自動起動（HKCU Run → install\unibridge.exe）を足した。ub-test-dev は無効化。Redis は旧が WSL（Stopped）で BullMQ の列だけ＝移す物なし（WSL の Redis は触っていない）
+- 戻し方: アプリを `--quit` → `.unibridge` を `ub-test\config` へ改名で戻し、`.unibridge.pre-migrate-20261123` を `.unibridge` に戻す → `Enable-ScheduledTask ub-test-dev`（旧 .env の REDIS_HOST は WSL の IP で、WSL を起こす必要がある）→ HKCU Run の unibridge を消す
+- つまずき: (1) ssh から起こした pwsh は ssh が閉じると一緒に消える（ビルドが tsc で止まった）→ 見える側のタスク（schtasks /it）で走らせる (2) タスクの環境では `$env:APPDATA` が空・あとから足したユーザー環境変数が見えない（起動は start-app.ps1 がレジストリから読んで渡す。ログオン時の Run は問題なし）(3) `Move-Item 元 先` は先が既存のフォルダだと中へ入れる（`.unibridge` が先にあって config がその中に入った。直して再確認済み）
+- 次にやること: フェーズ5（Inno Setup・自動起動・self-contained の publish・appshelf）。install の木は stage-win.ps1（画面の中継先は既定 3001）。未確認: Unity を起こす仕事（取り込み・アップロード）・Claude パネルの返答・Web Push が移行後に動くか（本人の画面で）
+- 旧 `ub-app\app-out`・`app-out2`・`stage`・`data-tray*` などの試験の物は残してある（消してよい）
 
 ## 今どこまでできたか（2026-11-21 の時点）
 
