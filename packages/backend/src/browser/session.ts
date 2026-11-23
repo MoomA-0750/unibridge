@@ -576,7 +576,8 @@ class BrowserSession {
    * 入らず、CDP の Page.getResourceContent でも取れなかったので、ページが読み込んだフォントの URL
    * （Page.getResourceTree）だけを返し、中身は読むモード（browser/readable.ts）が公開の URL から取る
    */
-  async snapshotMhtml(): Promise<{ mhtml: string; fonts: { url: string; mime: string }[] }> {
+  async snapshotMhtml(prep = true): Promise<{ mhtml: string; fonts: { url: string; mime: string }[] }> {
+    if (prep) await this.loadLazyContent().catch(() => undefined);
     const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
     const fonts: { url: string; mime: string }[] = [];
     try {
@@ -592,6 +593,28 @@ class BrowserSession {
       /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
     return { mhtml: r.data, fonts };
+  }
+
+  /**
+   * 読むモード用: 遅延読み込みの画像（スクロールして近づくまで読み込まれない）を読み込ませるため、
+   * ページを下までなぞってから元の位置へ戻す（`loading="lazy"` は eager にする）。上限は約 6 秒・画像は最大 2.5 秒待つ。
+   * 変化の知らせでの取り直しでは行わない（なぞりで起きる変化がまた取り直しを呼ぶのを避ける）
+   */
+  private async loadLazyContent(): Promise<void> {
+    await this.evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const x0 = window.scrollX, y0 = window.scrollY;
+      document.querySelectorAll('img[loading="lazy"], iframe[loading="lazy"]').forEach((e) => { try { e.loading = "eager"; } catch (_) {} });
+      const height = () => Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
+      const step = Math.max(400, Math.floor(window.innerHeight * 0.8));
+      const t0 = Date.now();
+      for (let y = 0, n = 0; y < height() && n < 60 && Date.now() - t0 < 6000; y += step, n++) { window.scrollTo(0, y); await sleep(110); }
+      window.scrollTo(0, height());
+      const t1 = Date.now();
+      while (Date.now() - t1 < 2500) { if ([...document.images].every((i) => i.complete)) break; await sleep(100); }
+      window.scrollTo(x0, y0);
+      return true;
+    })()`);
   }
 
   /**

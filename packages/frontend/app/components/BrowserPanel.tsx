@@ -437,7 +437,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [send, ready, touched, toPage]);
+  }, [send, ready, touched, toPage, readMode]);
 
   // --- 文字 ---------------------------------------------------------------------
   const sendTyped = (el: HTMLTextAreaElement) => {

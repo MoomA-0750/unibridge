@@ -61,10 +61,11 @@ export function BrowserReadView({
     };
   }, []);
 
-  const load = useCallback(async () => {
+  const current = useRef<Doc | null>(null);
+  const load = useCallback(async (prep = true) => {
     setLoading(true);
     try {
-      const d = await fetchBrowserReadable(tab, [...blobs.current.keys()]);
+      const d = await fetchBrowserReadable(tab, [...blobs.current.keys()], prep);
       if (!alive.current) return;
       // 新しい画像・フォントを blob にして持つ（古い順に手放す）
       const map = blobs.current;
@@ -83,8 +84,10 @@ export function BrowserReadView({
         map.delete(oldest);
       }
       const html = d.html.replace(/ub-res:\/\/([0-9a-f]{16})/g, (_m, id: string) => map.get(id) ?? "");
+      // 読んでいた位置は、同じページを取り直したときだけ戻す（別のページは一番上から）
       const win = frameRef.current?.contentWindow;
-      keep.current = win ? { url: d.url, y: win.scrollY } : null;
+      keep.current = win && current.current && current.current.url === d.url ? { url: d.url, y: win.scrollY } : null;
+      current.current = { html, url: d.url, title: d.title };
       seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
       setDoc({ html, url: d.url, title: d.title });
       setError(null);
@@ -115,7 +118,7 @@ export function BrowserReadView({
               seen.current = { ...cur, load: s.loadSeq }; // 同じ回で何度も予約しない（取れたら load が入れ直す）
             } else if (s.domSeq !== cur.dom && cur.dom >= 0 && Date.now() - cur.at >= DOM_MIN_INTERVAL_MS) {
               window.clearTimeout(settle);
-              settle = window.setTimeout(() => void load(), DOM_SETTLE_MS);
+              settle = window.setTimeout(() => void load(false), DOM_SETTLE_MS);
               seen.current = { ...cur, dom: s.domSeq };
             } else onPage({ url: s.url, title: s.title });
           }

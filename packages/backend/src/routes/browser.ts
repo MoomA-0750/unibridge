@@ -117,10 +117,10 @@ browserRouter.post("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
-    const body = (await c.req.json().catch(() => ({}))) as { have?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { have?: unknown; prep?: unknown };
     const have = new Set(Array.isArray(body.have) ? body.have.filter((h): h is string => typeof h === "string" && /^[0-9a-f]{16}$/.test(h)).slice(0, 2000) : []);
     const domSeq = browserSession.domSeq;
-    const { mhtml, fonts } = await browserSession.snapshotMhtml();
+    const { mhtml, fonts } = await browserSession.snapshotMhtml(body.prep !== false);
     const url = browserSession.url;
     const extra = await fetchFonts(fonts, url);
     return c.json({ ...toReadable(mhtml, url, browserSession.title, extra, { split: true, have }), loadSeq: browserSession.loadSeq, domSeq });

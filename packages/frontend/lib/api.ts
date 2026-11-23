@@ -2532,9 +2532,9 @@ export type BrowserReadable = {
   stats: { parts: number; inlined: number; skipped: number; bytes: number };
 };
 
-/** have: すでに持っている画像・フォントの印（中身を送り直さない） */
-export function fetchBrowserReadable(tab?: string, have: string[] = []): Promise<BrowserReadable> {
-  return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ have }), cache: "no-store" });
+/** have: すでに持っている画像・フォントの印（中身を送り直さない）。prep: 取る前にサーバーのページを下までなぞって遅延読み込みの画像を読み込ませる */
+export function fetchBrowserReadable(tab?: string, have: string[] = [], prep = true): Promise<BrowserReadable> {
+  return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, { method: "POST", body: JSON.stringify({ have, prep }), cache: "no-store" });
 }
 
 export type BrowserInputEvent =

@@ -18,7 +18,7 @@ export type MhtmlPart = { location: string; contentId: string; type: string; cha
 /** 埋め込む画像・フォントの上限（これを超えるものは埋め込まない）と、全体の上限 */
 export const MAX_IMAGE_BYTES = 1536 * 1024;
 export const MAX_FONT_BYTES = 1024 * 1024;
-export const MAX_TOTAL_BYTES = 9 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
 
 const TRANSPARENT_PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
@@ -151,7 +151,15 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     return hit;
   };
   const resources: Record<string, string> = {};
+  // 同じ部品（同じ画像が何度も使われる）は、上限を 1 回だけ消費する
+  const done = new Map<MhtmlPart, string | null>();
   const dataUri = (p: MhtmlPart, cap: number): string | null => {
+    if (done.has(p)) return done.get(p)!;
+    const r = dataUriOnce(p, cap);
+    done.set(p, r);
+    return r;
+  };
+  const dataUriOnce = (p: MhtmlPart, cap: number): string | null => {
     if (p.body.length > cap || p.body.length > budget) {
       stats.skipped++;
       return null;

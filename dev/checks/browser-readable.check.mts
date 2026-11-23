@@ -174,6 +174,13 @@ const sp2 = toReadable(mhtml, page, "商品", [], { split: true, have });
 assert.equal(Object.keys(sp2.resources!).includes([...have][0]), false, "持っている印の中身は送らない");
 assert.equal(sp2.html, sp.html, "HTML は同じ（印は内容で決まる）");
 assert.ok(sp.html.includes("blob:"), "CSP が blob: を許す");
+// 同じ画像を何度使っても、上限は 1 回しか消費しない（下の方の画像が欠けない）
+const one = [`--${B}`, "Content-Type: image/png", "Content-Transfer-Encoding: base64", `Content-Location: https://shop.example.com/same.png`, "", Buffer.alloc(1_400_000, 7).toString("base64")].join("\r\n");
+const htmlSame = `<html><head></head><body>${Array.from({ length: 20 }, () => `<img src="/same.png">`).join("")}</body></html>`;
+const m3 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlSame), one, `--${B}--`, ""].join("\r\n");
+const r3 = toReadable(m3, page);
+assert.equal(r3.stats.skipped, 0, "同じ画像 20 回でも、欠けない");
+assert.equal(r3.stats.inlined, 1, "埋め込みの消費は 1 回");
 const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", `Content-Location: ${page}`, "", toQp(htmlMany), many, `--${B}--`, ""].join("\r\n");
 const r2 = toReadable(m2, page);
 assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");
