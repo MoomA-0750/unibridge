@@ -3125,8 +3125,10 @@ export type LibraryStateResult = {
   categories: { name: string; parent: string | null; count: number }[];
   boothTags: { name: string; count: number }[];
   blm?: BlmStatus;
-  loginRequired?: boolean;
-  error?: string;
+  /** BOOTH の情報がまだ無い品（「次の 20 件を取る」を待っている） */
+  pendingCount: number;
+  /** 過去の控えにあって、「待ち」にまだ足していない品 */
+  legacyCount: number;
 };
 
 /** BOOTH Library Manager（BLM）の同期の状態。BLM が無い環境では available=false */
@@ -3147,17 +3149,27 @@ export function allowBlmVersion(version: number): Promise<BlmStatus> {
   return request("/api/booth/library/blm/allow", { method: "POST", body: JSON.stringify({ version }) });
 }
 
-export function fetchLibraryState(refresh = false): Promise<LibraryStateResult> {
-  return request(`/api/booth/library/state${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+export function fetchLibraryState(): Promise<LibraryStateResult> {
+  return request("/api/booth/library/state", { cache: "no-store" });
 }
 
 export function saveLibraryItem(key: string, v: { tags?: string[]; memo?: string }): Promise<{ tags?: string[]; memo?: string }> {
   return request(`/api/booth/library/items/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify(v) });
 }
 
-/** 本人が渡した URL／ID の品を足して、BOOTH の公開情報を取る（裏の仕事。1 回 20 件まで） */
-export function addLibraryItems(inputs: string[]): Promise<{ added: number[]; ignored: number; invalid: string[]; taskId: string | null }> {
+/** 本人が渡した URL／ID の品を「待ち」に足し、先頭の 20 件の BOOTH の公開情報を取る（裏の仕事） */
+export function addLibraryItems(inputs: string[]): Promise<{ added: number; invalid: string[]; invalidCount: number; taskId: string | null; pending: number }> {
   return request("/api/booth/library/items", { method: "POST", body: JSON.stringify({ inputs }) });
+}
+
+/** 待ちの次の 20 件の情報を取る（本人が押したときだけ） */
+export function nextLibraryMeta(): Promise<{ taskId: string | null; count: number; pending: number }> {
+  return request("/api/booth/library/meta/next", { method: "POST" });
+}
+
+/** 過去の控えの品を「待ち」に足す（BOOTH には行かない） */
+export function registerLegacyLibraryItems(): Promise<{ registered: number; pending: number }> {
+  return request("/api/booth/library/legacy", { method: "POST" });
 }
 
 export function refreshLibraryMeta(keys: string[], force = true): Promise<{ taskId: string | null; count: number }> {
@@ -3168,9 +3180,6 @@ export function removeAddedLibraryItem(id: number): Promise<{ ok: boolean }> {
   return request(`/api/booth/library/added/${id}`, { method: "DELETE" });
 }
 
-export function downloadLibraryFile(downloadableId: number): Promise<{ name: string; id: string }> {
-  return request("/api/booth/library/download", { method: "POST", body: JSON.stringify({ downloadableId }) });
-}
 
 // プロジェクトの中を品ごとに整理して見せる（段階2a。読むだけ・ファイルは動かさない）
 export type LibraryScanGroup = {

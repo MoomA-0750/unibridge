@@ -6,15 +6,12 @@ import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
 import { reportLog } from "../logs/bus.js";
-import { browserSession, downloadsDir } from "../browser/session.js";
-import { BoothLoginRequired, boothLibraryAll } from "./booth.js";
+import { downloadsDir } from "../browser/session.js";
 import { blmRelOf, blmStatus, type BlmStatus } from "./blm-reader.js";
 import {
   LibraryStore,
   buildLibraryState,
-  downloadableId,
   type DownloadFile,
-  type LibraryItem,
   type LibraryState,
 } from "./library-store.js";
 
@@ -44,25 +41,6 @@ export function listDownloadFiles(): DownloadFile[] {
   }
 }
 
-/** BOOTH を読み直して控えを書き換える（買った物＋贈り物）。ログインが要れば BoothLoginRequired */
-export async function refreshSnapshot(): Promise<void> {
-  const owned = await boothLibraryAll({ refresh: true });
-  let gifts: LibraryItem[] = [];
-  try {
-    gifts = (await boothLibraryAll({ gifts: true, refresh: true })).map((g) => ({ ...g, gift: true }));
-  } catch (e) {
-    if (e instanceof BoothLoginRequired) throw e;
-    reportLog("system", `[Library] gifts unreadable: ${e instanceof Error ? e.message : String(e)}`, "error");
-  }
-  const items: LibraryItem[] = [...owned];
-  for (const g of gifts) if (!items.some((i) => i.id != null && i.id === g.id)) items.push(g);
-  if (items.length === 0) {
-    // 読めたのに 0 件は、作りが変わったか一時の失敗。前の控えを消さない
-    if (libraryStore().snapshot()) throw new Error("BOOTH library returned no items; kept the previous copy");
-  }
-  libraryStore().saveSnapshot({ at: Date.now(), items });
-}
-
 /** 走査（library-scan.ts）の控えから、品ごとの導入先（推定） */
 function scannedProjectsByItem(): Record<string, { project: string; at: number }[]> {
   const out: Record<string, { project: string; at: number }[]> = {};
@@ -84,21 +62,11 @@ function scannedProjectsByItem(): Record<string, { project: string; at: number }
   return out;
 }
 
-export type LibraryStateResponse = LibraryState & { loginRequired?: boolean; error?: string; blm: BlmStatus };
+export type LibraryStateResponse = LibraryState & { blm: BlmStatus };
 
-/** 画面に出す全部。refresh なら BOOTH を読み直す（読めなければ控えのまま、理由を添える） */
-export async function libraryState(refresh: boolean): Promise<LibraryStateResponse> {
+/** 画面に出す全部（控え・BLM の同期・本人が足した品・取り込みの記録）。BOOTH には行かない */
+export function libraryState(): LibraryStateResponse {
   const s = libraryStore();
-  let loginRequired = false;
-  let error: string | undefined;
-  if (refresh || !s.snapshot()) {
-    try {
-      await refreshSnapshot();
-    } catch (e) {
-      if (e instanceof BoothLoginRequired) loginRequired = true;
-      else error = e instanceof Error ? e.message : String(e);
-    }
-  }
   const state = buildLibraryState({
     snapshot: s.snapshot(),
     user: s.user(),
@@ -109,28 +77,7 @@ export async function libraryState(refresh: boolean): Promise<LibraryStateRespon
     meta: s.meta(),
     blm: s.blm(),
   });
-  return { ...state, blm: blmStatus(), ...(loginRequired ? { loginRequired } : {}), ...(error ? { error } : {}) };
-}
-
-export class LibraryFileNotFound extends Error {}
-
-/**
- * 控えにある BOOTH のファイルを落とす。ブラウザの画面は動かさない。
- * 終わったら落としたファイルと品を結ぶ（links.json）
- */
-export async function downloadLibraryFile(did: number): Promise<{ name: string; id: string }> {
-  const snap = libraryStore().snapshot();
-  let hit: { item: LibraryItem; name: string; url: string } | null = null;
-  for (const item of snap?.items ?? []) {
-    for (const f of item.files) if (downloadableId(f.url) === did) hit = { item, name: f.name, url: f.url };
-  }
-  if (!hit) throw new LibraryFileNotFound(String(did));
-  const { entry, done } = await browserSession.downloadDirect(`https://booth.pm/downloadables/${did}`, hit.name || `booth-${did}`);
-  const itemId = hit.item.id;
-  void done.then((d) => {
-    if (d.state === "completed") libraryStore().addLink(d.name, { itemId, downloadableId: did, at: Date.now() });
-  });
-  return { name: entry.name, id: entry.id ?? "" };
+  return { ...state, blm: blmStatus() };
 }
 
 /**

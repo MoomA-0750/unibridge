@@ -977,9 +977,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
     // 入れるのは新しいプロジェクトでまず要る作業なので聞かない（外す・更新は聞く）
     "mcp__unibridge__install_packages",
     "mcp__unibridge__browser_read", "mcp__unibridge__browser_screenshot", "mcp__unibridge__list_downloads",
-    // BOOTH は読むだけ。買った物を落とすのは、利用者が頼んだ品を取り込む手前の作業なので聞かない
-    "mcp__unibridge__booth_search", "mcp__unibridge__booth_item", "mcp__unibridge__booth_library",
-    "mcp__unibridge__booth_download",
+    // BOOTH は読むだけ（検索・品の情報）。ログインや購入履歴は使わない
+    "mcp__unibridge__booth_search", "mcp__unibridge__booth_item",
     // X は読むだけ
     "mcp__unibridge__x_search", "mcp__unibridge__x_post",
     // アップロードは画面の確認ダイアログで本人が同意する。その前に「許可／拒否」を重ねて聞かない

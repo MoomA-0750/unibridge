@@ -23,7 +23,7 @@ unibridge の道具（mcp__unibridge__*）は、unibridge が開いている VRC
   - unibridge:clothing-toggle — 服や小物の着脱（Object Toggle・メニュー）を作る・直す
   - unibridge:expressions — 表情・ふだんの顔のブレンドシェイプ・値のカード
   - unibridge:upload — VRChat へのアップロード・Quest/iOS・重さ・Blueprint ID
-  - unibridge:shopping — BOOTH・X で探す・買った物を取り込む・別のプロジェクトから持ってくる
+  - unibridge:shopping — BOOTH・X で探す・落とした物を取り込む・別のプロジェクトから持ってくる
 - 変えたら確かめてから答えてください。見た目は scene_screenshot・preview_clips で撮り、貫通・隠しは check_clipping、頭に付ける物は measure_fit で数を見ます。絵や推測だけで「合った」「崩れていない」と言わないでください。衣装・トグル・メニューを変えたら、最後とアップロードの前に audit_avatar で点検し、error は直してください。
 - set_values・set_property は、書いたあとに Unity が読み直した値（now）を返します。頼んだ値と違えば（warning）効いていません。controlledBy は、その値を Modular Avatar のコンポーネントが上書きしている印です（シーンの値を変えても見た目は変わりません）。道具の答えに warning・shrinkWarning・note があれば、読んで従ってください。
 <!-- panel -->

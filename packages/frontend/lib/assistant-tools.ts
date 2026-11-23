@@ -66,8 +66,6 @@ export function toolKey(name: string): MessageKey | null {
     case "update_all_packages":
     case "booth_search":
     case "booth_item":
-    case "booth_library":
-    case "booth_download":
     case "x_search":
     case "x_post":
       return `assistant.tool.${short}` as MessageKey;

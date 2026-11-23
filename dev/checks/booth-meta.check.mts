@@ -123,9 +123,23 @@ try {
   assert.ok(st.categories.some((c) => c.name === "3D衣装" && c.parent === "3Dモデル" && c.count >= 2));
   assert.equal(st.boothTags.find((t) => t.name === "VRChat")!.count, 2);
 
+  // 待ち（情報がまだ無い品）
+  const s2 = new LibraryStore(path.join(dir, "lib2"));
+  assert.equal(s2.addPending([5, 6, 7], true), 3);
+  assert.equal(s2.addPending([6, 8], false), 1, "もうある品は足さない");
+  assert.deepEqual(s2.pendingIds(), [5, 6, 7, 8]);
+  assert.equal(s2.meta()["5"].added, true);
+  assert.equal(s2.meta()["8"].added, undefined);
+  s2.setMeta(6, { at: 1, status: "ok", name: "x" });
+  assert.deepEqual(s2.pendingIds(), [5, 7, 8], "取れた品は待ちから外れる");
+
   // ---- backend の受け口（検証だけ。BOOTH には行かない） ----
   const home = path.join(dir, "home");
   fs.mkdirSync(path.join(home, ".unibridge", "library"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".unibridge", "library", "snapshot.json"), JSON.stringify({ at: 1, items: [
+    { id: 601, name: "過去 A", shop: "s", url: "https://booth.pm/ja/items/601", thumbnail: "", files: [] },
+    { id: 602, name: "過去 B", shop: "s", url: "https://booth.pm/ja/items/602", thumbnail: "", files: [] },
+  ] }));
   const port = 3200 + Math.floor(Math.random() * 9);
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, PORT: String(port), PROJECTS_ROOT: path.join(dir, "proj"), REDIS_PORT: "6399" };
   delete env.UNIBRIDGE_CONFIG_DIR;
@@ -136,11 +150,22 @@ try {
     for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) break; } catch { /* 起きるまで */ } await new Promise((r2) => setTimeout(r2, 500)); }
     const base = `http://127.0.0.1:${port}/api/booth/library`;
     const json = { "Content-Type": "application/json" };
-    const bad = await (await fetch(`${base}/items`, { method: "POST", headers: json, body: JSON.stringify({ inputs: ["https://example.com/x", "abc"] }) })).json() as { added: number[]; invalid: string[]; taskId: string | null };
-    assert.deepEqual(bad.added, []);
+    const bad = await (await fetch(`${base}/items`, { method: "POST", headers: json, body: JSON.stringify({ inputs: ["https://example.com/x", "abc"] }) })).json() as { added: number; invalid: string[]; taskId: string | null };
+    assert.equal(bad.added, 0);
     assert.equal(bad.invalid.length, 2, "BOOTH の品でないものは断る");
     assert.equal(bad.taskId, null, "足す物が無ければ何も取らない");
     assert.equal((await fetch(`${base}/items`, { method: "POST", headers: json, body: JSON.stringify({ inputs: [] }) })).status, 400);
+    // 過去の控え（snapshot.json）の品を「待ち」に足す（BOOTH には行かない）。2 回押しても増えない
+    const st0 = await (await fetch(`${base}/state`)).json() as { legacyCount: number; pendingCount: number };
+    assert.deepEqual([st0.legacyCount, st0.pendingCount], [2, 0], "控えの 2 品は、まだ待ちに足していない");
+    const lg = await (await fetch(`${base}/legacy`, { method: "POST" })).json() as { registered: number; pending: number };
+    assert.deepEqual([lg.registered, lg.pending], [2, 2]);
+    assert.equal(((await (await fetch(`${base}/legacy`, { method: "POST" })).json()) as { registered: number }).registered, 0);
+    const st1 = await (await fetch(`${base}/state`)).json() as { legacyCount: number; pendingCount: number; items: { id: number; added?: boolean }[] };
+    assert.deepEqual([st1.legacyCount, st1.pendingCount], [0, 2]);
+    assert.equal(st1.items.some((i) => i.added), false, "控えの品は「足した品」にならない");
+    assert.equal((await fetch(`${base}/download`, { method: "POST", headers: json, body: JSON.stringify({ downloadableId: 1 }) })).status, 404, "落とす口はもう無い");
+    assert.equal((await fetch(`${base}/blm`)).status, 200);
     assert.equal((await fetch(`${base}/added/999`, { method: "DELETE" })).status, 404, "足していない品は外せない");
     assert.equal((await fetch(`${base}/added/abc`, { method: "DELETE" })).status, 400);
   } finally {

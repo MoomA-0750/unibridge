@@ -114,6 +114,22 @@ export class LibraryStore {
   meta(): MetaFile {
     return this.read<MetaFile>("booth-meta.json", {});
   }
+  /** まだ情報の無い品を「待ち」として足す（まとめて 1 回で書く）。足した数を返す */
+  addPending(ids: number[], added: boolean): number {
+    const m = this.meta();
+    let n = 0;
+    for (const id of ids) {
+      if (m[String(id)]) continue;
+      m[String(id)] = { at: 0, status: "pending", ...(added ? { added: true } : {}) };
+      n++;
+    }
+    if (n > 0) this.write("booth-meta.json", m);
+    return n;
+  }
+  /** 情報が「待ち」の品の id（取る順＝番号の小さい順） */
+  pendingIds(): number[] {
+    return Object.entries(this.meta()).filter(([, v]) => v.status === "pending").map(([k]) => Number(k)).filter((n) => Number.isSafeInteger(n));
+  }
   /** 1 品ぶんを書き換える（remove なら消す） */
   setMeta(id: number, e: BoothMeta | null) {
     const m = this.meta();
@@ -218,6 +234,10 @@ export type LibraryState = {
   categories: { name: string; parent: string | null; count: number }[];
   /** BOOTH のタグ（自分のタグとは別。数の多い順） */
   boothTags: { name: string; count: number }[];
+  /** BOOTH の情報がまだ無い（本人が「次の 20 件を取る」を押すのを待っている）品の数 */
+  pendingCount: number;
+  /** 過去の控え（snapshot）にあって、BOOTH の情報の「待ち」にもまだ足していない品の数 */
+  legacyCount: number;
 };
 
 export function buildLibraryState(o: {
@@ -363,5 +383,7 @@ export function buildLibraryState(o: {
   const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const categories = [...catCount.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const boothTags = [...boothTagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  return { at: o.snapshot?.at ?? null, items, tags, categories, boothTags };
+  const pendingCount = Object.values(meta).filter((m) => m.status === "pending").length;
+  const legacyCount = (o.snapshot?.items ?? []).filter((i) => i.id != null && !meta[String(i.id)]).length;
+  return { at: o.snapshot?.at ?? null, items, tags, categories, boothTags, pendingCount, legacyCount };
 }

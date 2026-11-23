@@ -4,22 +4,20 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import {
   addLibraryItems,
   boothImageUrl,
-  browserNavigate,
-  downloadLibraryFile,
   fetchLibraryState,
+  nextLibraryMeta,
   refreshLibraryMeta,
+  registerLegacyLibraryItems,
   removeAddedLibraryItem,
   allowBlmVersion,
   saveLibraryItem,
   syncBlm,
-  type BrowserDownload,
   type LibraryItemState,
   type LibraryStateResult,
 } from "@/lib/api";
 import { useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
 import { formatBytes } from "@/lib/format";
 import { toast } from "@/lib/toast";
-import { usePanelHost } from "../context/PanelHostContext";
 import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -41,11 +39,9 @@ const isImportable = (p: string) => /\.(zip|unitypackage)$/i.test(p);
 
 export function LibraryPanel() {
   const t = useT();
-  const host = usePanelHost();
   const { current } = useProjectContext();
   const [state, setState] = useState<LibraryStateResult | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -59,25 +55,19 @@ export function LibraryPanel() {
   const [blmSyncing, setBlmSyncing] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [importing, setImporting] = useState<{ path: string; name: string } | null>(null);
-  /** ライブラリから落とし始めたファイルの名前（終わったら一覧を読み直す） */
-  const [pending, setPending] = useState<Set<string>>(new Set());
-  const [active, setActive] = useState<BrowserDownload[]>([]);
 
-  const load = useCallback(async (refresh: boolean) => {
-    setLoading(true);
+  const load = useCallback(async () => {
     try {
-      setState(await fetchLibraryState(refresh));
+      setState(await fetchLibraryState());
       setError(null);
     } catch (e) {
       setError(e);
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     let alive = true;
-    fetchLibraryState(false)
+    fetchLibraryState()
       .then((s) => alive && setState(s))
       .catch((e) => alive && setError(e));
     return () => {
@@ -85,26 +75,12 @@ export function LibraryPanel() {
     };
   }, []);
 
-  // 落としている途中の様子。始めたものが途中の一覧から消えたら読み直す
-  useBackgroundTasksFeed(
-    (d) => {
-      setActive(d.downloads);
-      if (pending.size === 0) return;
-      const still = new Set([...pending].filter((n) => d.downloads.some((x) => x.name === n && x.state === "inProgress")));
-      if (still.size !== pending.size) {
-        setPending(still);
-        void load(false);
-      }
-    },
-    { intervalMs: 2000, enabled: pending.size > 0 },
-  );
-
   // BOOTH の情報を取る裏の仕事が終わったら読み直す
   useBackgroundTasksFeed(
     (d) => {
       if (d.tasks.some((x) => x.kind === "boothMeta" && x.state === "running")) return;
       setMetaPending(false);
-      void load(false);
+      void load();
     },
     { intervalMs: 2000, enabled: metaPending },
   );
@@ -115,12 +91,11 @@ export function LibraryPanel() {
     setAdding(true);
     try {
       const r = await addLibraryItems(inputs);
-      if (r.added.length) toast(t("library.add_result", { n: r.added.length }));
-      if (r.invalid.length) toast(t("library.add_invalid", { list: r.invalid.join(", ") }), "error");
-      if (r.ignored) toast(t("library.add_ignored", { n: r.ignored }));
+      if (r.added) toast(t("library.add_result", { n: r.added }));
+      if (r.invalidCount) toast(t("library.add_invalid", { list: r.invalid.join(", ") }), "error");
       setAddText(r.invalid.join("\n"));
       if (r.taskId) setMetaPending(true);
-      await load(false);
+      await load();
     } catch (e) {
       toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
     } finally {
@@ -136,13 +111,32 @@ export function LibraryPanel() {
       toast(t("library.blm.sync_failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
     } finally {
       setBlmSyncing(false);
-      await load(false);
+      await load();
     }
   };
 
   const allowVersion = async (version: number) => {
     await allowBlmVersion(version).catch(() => undefined);
     await syncWithBlm();
+  };
+
+  const fetchNext = () => {
+    nextLibraryMeta().then(
+      (r) => {
+        if (r.taskId) setMetaPending(true);
+      },
+      (e) => toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error"),
+    );
+  };
+
+  const registerLegacy = () => {
+    registerLegacyLibraryItems().then(
+      (r) => {
+        toast(t("library.legacy_done", { n: r.registered }));
+        void load();
+      },
+      (e) => toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error"),
+    );
   };
 
   const refetch = (key: string) => {
@@ -154,7 +148,7 @@ export function LibraryPanel() {
 
   const removeAdded = (id: number) => {
     removeAddedLibraryItem(id).then(
-      () => void load(false),
+      () => void load(),
       (e) => toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error"),
     );
   };
@@ -180,26 +174,10 @@ export function LibraryPanel() {
     saveLibraryItem(key, v)
       .then(() => {
         // タグの数を合わせる
-        if (v.tags) void load(false);
+        if (v.tags) void load();
       })
       .catch((e) => toast(t("library.save_failed", { reason: e instanceof Error ? e.message : String(e) }), "error"));
   };
-
-  const download = async (did: number) => {
-    try {
-      const r = await downloadLibraryFile(did);
-      setPending((p) => new Set(p).add(r.name));
-    } catch (e) {
-      toast(t("library.download_failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
-    }
-  };
-
-  const openInBrowser = (url: string) => {
-    void browserNavigate({ url }).catch(() => {});
-    host?.showPanel("browser");
-  };
-
-  const at = state?.at ? new Date(state.at).toLocaleString() : null;
 
   return (
     <div className={styles.root}>
@@ -237,9 +215,6 @@ export function LibraryPanel() {
             ))}
           </select>
         )}
-        <button type="button" className={ui.button} disabled={loading} onClick={() => void load(true)}>
-          {loading ? t("library.reading") : t("library.refresh")}
-        </button>
       </div>
       <details className={styles.addBox}>
         <summary>{t("library.add")}</summary>
@@ -258,12 +233,28 @@ export function LibraryPanel() {
             onChange={(e) => setAddText(e.target.value)}
           />
           <button type="submit" className={ui.button} disabled={adding || !addText.trim()}>
-            {adding ? t("library.reading") : t("library.add_button")}
+            {adding ? t("common.loading") : t("library.add_button")}
           </button>
         </form>
         <p className={ui.muted}>{t("library.add_hint")}</p>
       </details>
       {metaPending && <div className={styles.status}>{t("library.meta_fetching")}</div>}
+      {(state?.pendingCount ?? 0) > 0 && (
+        <div className={styles.status}>
+          {t("library.pending", { n: state!.pendingCount })}{" "}
+          <button type="button" className={`${ui.button} ${ui.buttonSm}`} disabled={metaPending} onClick={fetchNext}>
+            {t("library.pending_next")}
+          </button>
+        </div>
+      )}
+      {(state?.legacyCount ?? 0) > 0 && (
+        <div className={styles.status}>
+          {t("library.legacy", { n: state!.legacyCount })}{" "}
+          <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={registerLegacy}>
+            {t("library.legacy_button")}
+          </button>
+        </div>
+      )}
       {state?.blm?.available && (
         <div className={styles.status} title={t("library.blm.hint")}>
           {state.blm.at ? t("library.blm.synced", { n: state.blm.count, at: new Date(state.blm.at).toLocaleString() }) : t("library.blm.hint")}{" "}
@@ -302,22 +293,12 @@ export function LibraryPanel() {
         {state && (
           <span>
             {t("library.count", { shown: items.length, total: state.items.length })}
-            {at && <> · {t("library.read_at", { at })}</>}
           </span>
         )}
       </div>
-      {state?.loginRequired && (
-        <div className={styles.notice}>
-          {t("library.login_required")}{" "}
-          <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={() => openInBrowser("https://accounts.booth.pm/library")}>
-            {t("library.open_login")}
-          </button>
-        </div>
-      )}
-      {state?.error && <div className={styles.notice}>{t("library.read_failed", { reason: state.error })}</div>}
       {error != null && <ErrorNotice error={error} />}
       {!state && !error && <p className={ui.muted}>{t("library.loading")}</p>}
-      {state && state.items.length === 0 && !state.loginRequired && <p className={ui.muted}>{t("library.empty")}</p>}
+      {state && state.items.length === 0 && <p className={ui.muted}>{t("library.empty")}</p>}
 
       <ul className={styles.list}>
         {items.map((it) => (
@@ -327,12 +308,9 @@ export function LibraryPanel() {
             open={open === it.key}
             onToggle={() => setOpen(open === it.key ? null : it.key)}
             onUpdate={(v) => updateItem(it.key, v)}
-            onDownload={download}
             onImport={(path, name) => setImporting({ path, name })}
             onRefetch={() => refetch(it.key)}
             onRemoveAdded={() => it.id != null && removeAdded(it.id)}
-            active={active}
-            pending={pending}
             currentProject={current?.id ?? null}
           />
         ))}
@@ -344,7 +322,7 @@ export function LibraryPanel() {
           path={importing.path}
           name={importing.name}
           onClose={() => setImporting(null)}
-          onImported={() => void load(false)}
+          onImported={() => void load()}
         />
       )}
     </div>
@@ -356,24 +334,18 @@ function LibraryRow({
   open,
   onToggle,
   onUpdate,
-  onDownload,
   onImport,
   onRefetch,
   onRemoveAdded,
-  active,
-  pending,
   currentProject,
 }: {
   item: LibraryItemState;
   open: boolean;
   onToggle: () => void;
   onUpdate: (v: { tags?: string[]; memo?: string }) => void;
-  onDownload: (did: number) => void;
   onImport: (path: string, name: string) => void;
   onRefetch: () => void;
   onRemoveAdded: () => void;
-  active: BrowserDownload[];
-  pending: Set<string>;
   currentProject: string | null;
 }) {
   const t = useT();
@@ -424,8 +396,6 @@ function LibraryRow({
           <table className={styles.files}>
             <tbody>
               {files.map((f, i) => {
-                const going = active.find((d) => d.state === "inProgress" && d.name === f.name);
-                const waiting = going || pending.has(f.name);
                 return (
                   <tr key={`${f.downloadableId ?? i}`}>
                     <td className={styles.fileName}>
@@ -453,19 +423,6 @@ function LibraryRow({
                     </td>
                     <td>
                       <div className={styles.actions}>
-                      {waiting ? (
-                        <span className={styles.dim}>
-                          {going && going.totalBytes > 0
-                            ? t("library.downloading_pct", { pct: Math.floor((going.receivedBytes / going.totalBytes) * 100) })
-                            : t("library.downloading")}
-                        </span>
-                      ) : (
-                        f.downloadableId != null && (
-                          <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={() => onDownload(f.downloadableId!)}>
-                            {f.downloads.length ? t("library.download_again") : t("library.download")}
-                          </button>
-                        )
-                      )}
                       {f.downloads.filter((d) => isImportable(d.path)).slice(0, 1).map((d) => (
                         <button
                           key={d.path}

@@ -2321,73 +2321,6 @@ const tools = [
       return { ...rest, card: boothCard([id]) };
     },
   },
-  {
-    name: "booth_library",
-    description:
-      "Items the user has bought on BOOTH (all pages at once, uses the login of the unibridge browser; cached for 10 minutes). " +
-      "query: words to find in the item, shop or file names. Space = all words must match; '|' = any of them " +
-      "(e.g. 'パンツ|ショート|shorts|denim'). Matching items come with their download files. " +
-      "Without query you get only the names of all items. gifts: received gifts instead. refresh: read BOOTH again. " +
-      "If the user is not logged in, ask them to log in to BOOTH in the Browser panel.",
-    inputSchema: {
-      type: "object",
-      properties: { query: { type: "string" }, gifts: { type: "boolean" }, refresh: { type: "boolean" } },
-    },
-    run: async ({ query, gifts = false, refresh = false }) => {
-      const r = await api("GET", `/api/booth/library?all=1${gifts ? "&gifts=1" : ""}${refresh ? "&refresh=1" : ""}`);
-      const all = r.items;
-      const q = (query ?? "").trim().toLowerCase();
-      if (!q) {
-        return { total: all.length, items: all.map((i) => ({ id: i.id, name: i.name, shop: i.shop, files: i.files.length })) };
-      }
-      // 「|」で区切ったどれか、の中を空白で区切った全部
-      const groups = q.split("|").map((g) => g.split(/\s+/).filter(Boolean)).filter((g) => g.length);
-      const found = all.filter((it) => {
-        const hay = [it.name, it.shop, ...it.files.map((f) => f.name)].join(" ").toLowerCase();
-        return groups.some((g) => g.every((w) => hay.includes(w)));
-      });
-      return {
-        total: all.length,
-        matched: found.length,
-        items: found.slice(0, 30).map(({ thumbnail, url, ...rest }) => rest),
-        card: boothCard(found.filter((i) => i.id).slice(0, 12).map((i) => i.id)),
-        note: "Download a file with booth_download (its url), then import it with import_download.",
-      };
-    },
-  },
-  {
-    name: "booth_download",
-    description:
-      "Download a file of an item the user bought (a https://booth.pm/downloadables/… url from booth_library) into downloads, and wait until it finishes. " +
-      "Then use import_download to import it into the project.",
-    inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
-    run: async ({ url }) => {
-      if (!/^https:\/\/booth\.pm\/downloadables\/\d+/.test(url)) throw new Error("Give a https://booth.pm/downloadables/… url from booth_library.");
-      // 落とし終えたものは id を持たないので、名前と始めた時刻で見分ける
-      const key = (d) => `${d.name}|${d.startedAt ?? ""}`;
-      const before = new Set(((await api("GET", "/api/browser/state")).downloads ?? []).map(key));
-      await api("POST", "/api/browser/navigate", { url });
-      const startedBy = Date.now() + 60_000;
-      const deadline = Date.now() + 30 * 60_000;
-      for (;;) {
-        await sleep(2000);
-        const st = await api("GET", "/api/browser/state");
-        const mine = (st.downloads ?? []).filter((d) => !before.has(key(d)));
-        if (mine.length && mine.every((d) => d.state !== "inProgress")) {
-          return { downloads: mine.map((d) => ({ name: d.name, state: d.state })), note: "Find it with list_downloads and import it with import_download." };
-        }
-        if (!mine.length && Date.now() > startedBy) {
-          return {
-            started: false,
-            pageUrl: st.url,
-            note: "No download started. The user may need to log in to BOOTH in the Browser panel, or the link expired; get a fresh one with booth_library.",
-          };
-        }
-        if (Date.now() > deadline) throw new Error("download timed out");
-      }
-    },
-  },
-
   // ---------------------------------------------------------------------------
   // X（FxTwitter 越しに、ログイン無しで読む。改変例・使われている品を探す。読むだけ）
   // ---------------------------------------------------------------------------
@@ -2620,7 +2553,7 @@ const listed = tools.filter((t) => (IN_PANEL ? !t.outsideOnly : !t.chatOnly));
 const PROJECTLESS_TOOLS = new Set([
   "approve", "get_guide",
   "browser_open", "browser_read", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_back", "browser_screenshot",
-  "booth_search", "booth_item", "booth_library", "booth_download",
+  "booth_search", "booth_item",
   "x_search", "x_post",
   "list_downloads", "extract_download",
   "list_projects", "browse_project", "read_project_file",

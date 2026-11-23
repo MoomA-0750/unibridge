@@ -18,7 +18,6 @@ import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
 import { imageCachePath, imageExt, imageType, saveCachedImage } from "../files/image-cache.js";
-import { browserSession } from "../browser/session.js";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
@@ -302,14 +301,8 @@ export async function getBoothItem(id: number): Promise<BoothItem> {
 }
 
 // ---------------------------------------------------------------------------
-// 買った物（ログインが要る）
+// 品のファイルの型（過去の控え snapshot.json の形。読み取り専用で残す。BOOTH にログインして読む処理は公開版には無い）
 // ---------------------------------------------------------------------------
-
-export class BoothLoginRequired extends Error {
-  constructor() {
-    super("booth_login_required");
-  }
-}
 
 export type BoothOwned = {
   id: number | null;
@@ -319,128 +312,6 @@ export type BoothOwned = {
   thumbnail: string;
   files: { name: string; url: string }[];
 };
-
-/** 画面のブラウザが持っている BOOTH の Cookie（無ければ空） */
-async function boothCookies(): Promise<string> {
-  await browserSession.start();
-  const cookies = await browserSession.cookiesFor(["https://accounts.booth.pm/", "https://booth.pm/"]);
-  return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-}
-
-/**
- * 買った物の一覧の HTML から品を読む。品ごとに、絵と名前のリンク（https://booth.pm/<言語>/items/<id>）、
- * ショップのリンク、ファイルごとの「ファイル名の div」と「落とすボタン（data-href=…/downloadables/<id>）」が並ぶ
- * （2026-11-12 の作り。品のリンクを区切りに読む）
- */
-export function parseLibrary(html: string): BoothOwned[] {
-  const out: BoothOwned[] = [];
-  const itemRe = /href="(https:\/\/(?:[a-z0-9-]+\.)?booth\.pm\/(?:[a-z]{2}\/)?items\/(\d+))"/g;
-  const marks: { id: number; at: number }[] = [];
-  for (let m; (m = itemRe.exec(html)); ) {
-    const id = Number(m[2]);
-    if (marks.length && marks[marks.length - 1].id === id) continue;
-    marks.push({ id, at: m.index });
-  }
-  for (let i = 0; i < marks.length; i++) {
-    const { id, at } = marks[i];
-    const block = html.slice(at, marks[i + 1]?.at ?? html.length);
-    // 名前は品のリンクの中の文字（絵のリンクは文字が無い）
-    let name = "";
-    const linkRe = new RegExp(`items\\/${id}"[^>]*>([\\s\\S]*?)<\\/a>`, "g");
-    for (let m; (m = linkRe.exec(block)); ) {
-      const t = textOf(m[1]);
-      if (t) {
-        name = t;
-        break;
-      }
-    }
-    const shopM = /href="https:\/\/[a-z0-9-]+\.booth\.pm\/?"[^>]*>([\s\S]*?)<\/a>/.exec(block);
-    const img = /<img[^>]*src="(https:\/\/booth\.pximg\.net\/[^"]*\/i\/[^"]*)"/.exec(block);
-    const files: { name: string; url: string }[] = [];
-    const fileRe = /data-href="(https:\/\/booth\.pm\/downloadables\/\d+)"/g;
-    let last = 0;
-    for (let f; (f = fileRe.exec(block)); ) {
-      // ファイル名は落とすボタンの手前にある、最後の文字だけの div
-      const before = block.slice(last, f.index);
-      const texts = [...before.matchAll(/>([^<>]+)</g)].map((x) => decode(x[1]).trim()).filter(Boolean);
-      files.push({ url: decode(f[1]), name: texts[texts.length - 1] ?? "" });
-      last = f.index;
-    }
-    const prev = out.find((o) => o.id === id);
-    if (prev) {
-      prev.files.push(...files);
-      continue;
-    }
-    out.push({ id, name, shop: shopM ? textOf(shopM[1]) : "", url: `https://booth.pm/ja/items/${id}`, thumbnail: img ? decode(img[1]) : "", files });
-  }
-  return out.filter((o) => o.name || o.files.length);
-}
-
-export async function boothLibrary(o: { page?: number; gifts?: boolean }): Promise<{ url: string; items: BoothOwned[]; hasNext: boolean }> {
-  const cookie = await boothCookies();
-  if (!cookie) throw new BoothLoginRequired();
-  const page = o.page ?? 1;
-  const url = `https://accounts.booth.pm/library${o.gifts ? "/gifts" : ""}${page > 1 ? `?page=${page}` : ""}`;
-  const res = await fetch(url, {
-    headers: { "User-Agent": UA, "Accept-Language": "ja", Cookie: cookie },
-    redirect: "manual",
-    signal: AbortSignal.timeout(20_000),
-  });
-  // ログインしていなければログインの画面へ送られる
-  if (res.status >= 300 && res.status < 400) throw new BoothLoginRequired();
-  if (!res.ok) throw new Error(`BOOTH ${res.status}: ${url}`);
-  const html = await res.text();
-  if (/sign_in|ログインしてください/.test(html) && !/downloadables/.test(html)) throw new BoothLoginRequired();
-  const items = parseLibrary(html);
-  for (const it of items) {
-    if (it.id != null) {
-      const prev = cards.get(it.id);
-      remember({
-        id: it.id,
-        name: it.name || prev?.name || "",
-        price: prev?.price ?? 0,
-        shop: it.shop || prev?.shop || "",
-        shopUrl: prev?.shopUrl ?? "",
-        category: prev?.category ?? "",
-        url: `https://booth.pm/ja/items/${it.id}`,
-        thumbnail: prev?.thumbnail || bigImage(it.thumbnail),
-        images: prev?.images?.length ? prev.images : it.thumbnail ? [bigImage(it.thumbnail)] : [],
-        owned: true,
-      });
-    }
-  }
-  // 読めなかったときは、作りを確かめられるように最後のページを控える（Cookie は含まない）
-  if (items.length === 0) {
-    try {
-      fs.writeFileSync(path.join(config.configDir, "booth-library-last.html"), html);
-    } catch {
-      /* 控えられなくてもよい */
-    }
-  }
-  const hasNext = new RegExp(`page=${page + 1}\\b`).test(html);
-  return { url, items, hasNext };
-}
-
-/**
- * 買った物を全部（全ページ）。ページを順に読んで 10 分控える。Claude が言葉を変えて何度も探しても、
- * BOOTH には1回しか取りに行かない（1ページずつ読ませると、答えが大きくなってファイルに逃がされ、
- * Claude がそれを grep で読み直していた。2026-11-12）
- */
-const allLibrary = new Map<string, { at: number; items: BoothOwned[] }>();
-
-export async function boothLibraryAll(o: { gifts?: boolean; refresh?: boolean }): Promise<BoothOwned[]> {
-  const key = o.gifts ? "gifts" : "library";
-  const hit = allLibrary.get(key);
-  if (!o.refresh && hit && Date.now() - hit.at < CACHE_MS) return hit.items;
-  const items: BoothOwned[] = [];
-  for (let page = 1; page <= 100; page++) {
-    const r = await boothLibrary({ page, gifts: o.gifts });
-    items.push(...r.items);
-    if (!r.hasNext || r.items.length === 0) break;
-  }
-  allLibrary.set(key, { at: Date.now(), items });
-  return items;
-}
 
 // ---------------------------------------------------------------------------
 // サムネイル（画面に出す。外の画像は直接読み込ませず、ここで取って控える）

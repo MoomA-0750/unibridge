@@ -108,7 +108,6 @@ try {
     assert.deepEqual(hair.tags, ["髪型"]);
     assert.equal(hair.memo, "メモ");
     assert.deepEqual(hair.fileStates[0].downloads.map((d) => [d.path, d.how]), [["Hair.unitypackage", "guessed"]]);
-    assert.equal((await fetch(`${base}/download`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ downloadableId: 1 }) })).status, 404, "控えに無いファイルは落とさない");
   } finally {
     child.kill();
   }

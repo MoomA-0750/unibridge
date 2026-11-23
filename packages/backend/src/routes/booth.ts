@@ -5,11 +5,8 @@ import { z } from "zod";
 import { apiError } from "../api-errors.js";
 import {
   BOOTH_CATEGORIES,
-  BoothLoginRequired,
   boothCards,
   boothImage,
-  boothLibrary,
-  boothLibraryAll,
   getBoothItem,
   searchBooth,
 } from "../booth/booth.js";
@@ -17,14 +14,13 @@ import { BlmUnavailable, allowBlmVersion, blmStatus, syncBlm } from "../booth/bl
 import { META_MAX_PER_RUN, parseItemId, startMetaFetch } from "../booth/item-meta.js";
 import { isValidProjectId } from "../projects/scope.js";
 import { readScanGroup, readScanSummary, startScan } from "../booth/library-scan.js";
-import { LibraryFileNotFound, downloadLibraryFile, libraryState, libraryStore } from "../booth/library.js";
+import { libraryState, libraryStore } from "../booth/library.js";
 
 // ---------------------------------------------------------------------------
 // BOOTH を読む（Claude の道具と、返答の商品カードが使う）。読むだけで、スキ・カート・購入はしない
 //
 //   GET /api/booth/search?q=&category=&tags=a,b&minPrice=&maxPrice=&sort=&page=
 //   GET /api/booth/items/:id
-//   GET /api/booth/library?page=&gifts=1&all=1   買った物（画面のブラウザのログインを使う。all=1 で全ページ）
 //   GET /api/booth/cards?ids=1,2,3            返答の商品カードの中身
 //   GET /api/booth/image?u=<booth.pximg.net の URL>   サムネイル（取って控えたもの）
 // ---------------------------------------------------------------------------
@@ -86,22 +82,6 @@ boothRouter.get("/cards", async (c) => {
   return c.json({ items: await boothCards(ids) });
 });
 
-boothRouter.get("/library", async (c) => {
-  const page = Math.max(1, Number(c.req.query("page") ?? 1) || 1);
-  const gifts = c.req.query("gifts") === "1";
-  try {
-    // all=1: 全ページ（10 分控える）。refresh=1 で読み直す
-    if (c.req.query("all") === "1") {
-      const items = await boothLibraryAll({ gifts, refresh: c.req.query("refresh") === "1" });
-      return c.json({ items, hasNext: false });
-    }
-    return c.json(await boothLibrary({ page, gifts }));
-  } catch (e) {
-    if (e instanceof BoothLoginRequired) return c.json(apiError("booth_login_required"), 401);
-    return c.json(apiError("booth_failed", { detail: String(e instanceof Error ? e.message : e) }), 502);
-  }
-});
-
 boothRouter.get("/image", async (c) => {
   const u = c.req.query("u") ?? "";
   try {
@@ -117,14 +97,11 @@ boothRouter.get("/image", async (c) => {
 // ---------------------------------------------------------------------------
 // ライブラリ（買った物の管理。docs/plans/booth-library.md）
 //
-//   GET  /api/booth/library/state?refresh=1     一覧（控え）＋タグ・メモ＋ファイルごとの落とした・取り込んだ状態
+//   GET  /api/booth/library/state               一覧（過去の控え・BLM・足した品）＋タグ・メモ＋ファイルごとの落とした・取り込んだ状態（BOOTH には行かない）
 //   PUT  /api/booth/library/items/:key { tags?, memo? }   タグ・メモ（key は品 id）
-//   POST /api/booth/library/download { downloadableId }   ブラウザの画面を動かさずに落とす
 // ---------------------------------------------------------------------------
 
-boothRouter.get("/library/state", async (c) => {
-  return c.json(await libraryState(c.req.query("refresh") === "1"));
-});
+boothRouter.get("/library/state", (c) => c.json(libraryState()));
 
 boothRouter.put(
   "/library/items/:key",
@@ -135,15 +112,6 @@ boothRouter.put(
     return c.json(libraryStore().setItemUser(key, c.req.valid("json")));
   },
 );
-
-boothRouter.post("/library/download", zValidator("json", z.object({ downloadableId: z.number().int().positive() })), async (c) => {
-  try {
-    return c.json(await downloadLibraryFile(c.req.valid("json").downloadableId));
-  } catch (e) {
-    if (e instanceof LibraryFileNotFound) return c.json(apiError("booth_failed", { detail: "not in the library" }), 404);
-    return c.json(apiError("booth_failed", { detail: String(e instanceof Error ? e.message : e) }), 502);
-  }
-});
 
 // プロジェクトの中を品ごとに整理して見せる（段階2a。読むだけ・ファイルは動かさない）
 //   POST /api/booth/library/scan { project }            調べ直す（裏の仕事。taskId を返す）
@@ -166,10 +134,12 @@ boothRouter.get("/library/scan/group", (c) => {
 });
 
 // 本人が URL／ID を渡した品の、BOOTH の公開の商品情報（段階3a。Cookie なし・直列・間隔つき。自動では取らない）
-//   POST   /api/booth/library/items { inputs: string[] }   品を足して情報を取る（1 回 20 件まで）
+//   POST   /api/booth/library/items { inputs: string[] }   品を足す（全部「待ち」。情報を取るのは先頭の 20 件だけ）
+//   POST   /api/booth/library/meta/next                      待ちの次の 20 件の情報を取る
+//   POST   /api/booth/library/legacy                         過去の控えの品を「待ち」に足す（1 回きり）
 //   POST   /api/booth/library/meta  { keys: string[], force? }   指定した品の情報を取り直す
 //   DELETE /api/booth/library/added/:id                      足した品を外す（購入済み一覧の控えの品は外せない）
-boothRouter.post("/library/items", zValidator("json", z.object({ inputs: z.array(z.string().max(400)).min(1).max(100) })), (c) => {
+boothRouter.post("/library/items", zValidator("json", z.object({ inputs: z.array(z.string().max(400)).min(1).max(5000) })), (c) => {
   const ids: number[] = [];
   const invalid: string[] = [];
   for (const raw of c.req.valid("json").inputs) {
@@ -177,12 +147,26 @@ boothRouter.post("/library/items", zValidator("json", z.object({ inputs: z.array
     if (id == null) invalid.push(raw.slice(0, 80));
     else if (!ids.includes(id)) ids.push(id);
   }
-  const accepted = ids.slice(0, META_MAX_PER_RUN);
+  // 貼った ID は全部「待ち」として受ける。情報を取るのは先頭の 20 件だけ（残りは本人が「次の 20 件を取る」を押して進める）
   const store = libraryStore();
-  const have = store.meta();
-  for (const id of accepted) if (!have[String(id)]) store.setMeta(id, { at: 0, status: "pending", added: true });
-  const taskId = accepted.length ? startMetaFetch(accepted).task.id : null;
-  return c.json({ added: accepted, ignored: ids.slice(META_MAX_PER_RUN).length, invalid, taskId });
+  const added = store.addPending(ids, true);
+  const first = store.pendingIds().filter((id) => ids.includes(id)).slice(0, META_MAX_PER_RUN);
+  const taskId = first.length ? startMetaFetch(first).task.id : null;
+  return c.json({ added, invalid: invalid.slice(0, 20), invalidCount: invalid.length, taskId, pending: store.pendingIds().length });
+});
+
+// 待ちの品の情報を、次の 20 件だけ取る（本人が押したときだけ。自動では進めない）
+boothRouter.post("/library/meta/next", (c) => {
+  const ids = libraryStore().pendingIds().slice(0, META_MAX_PER_RUN);
+  return c.json({ taskId: ids.length ? startMetaFetch(ids).task.id : null, count: ids.length, pending: libraryStore().pendingIds().length });
+});
+
+// 過去の控え（snapshot.json。読み取り専用で残している）の品の ID を、BOOTH の情報の「待ち」に足す（本人が 1 回押す。BOOTH には行かない）
+boothRouter.post("/library/legacy", (c) => {
+  const store = libraryStore();
+  const ids = (store.snapshot()?.items ?? []).map((i) => i.id).filter((n): n is number => n != null);
+  const registered = store.addPending(ids, false);
+  return c.json({ registered, pending: store.pendingIds().length });
 });
 
 boothRouter.post("/library/meta", zValidator("json", z.object({ keys: z.array(z.string().max(400)).min(1).max(100), force: z.boolean().optional() })), (c) => {
