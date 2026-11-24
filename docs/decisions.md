@@ -2184,3 +2184,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 連携しないときは unibridge だけで完結（downloads・自前のライブラリ）。連携するときだけ、1 回、(1) BLM の DB を丸ごと控える (2) unibridge 側の品の情報を BLM の DB に書く (3) ファイルを BLM の保存先 `b<品 id>\` へ**移す**（写さない。本人の決定）(4) 以後のダウンロードは BLM（「BLM に任せる」＝サーバーの OS で deeplink を開く）。以後は BLM → unibridge の一方向の読み取りだけ。
 - 11-23 の「BLM のデータには書かない」は、この連携の 1 回に限って変える。条件: BLM が止まっているときだけ・書く前に DB を丸ごと控える・`schema_version` が確認済みの版のときだけ・書く行は最小・最初は 1 品だけ試し本人が BLM で確かめる。
 - 実装の順: 手順 1 =「BLM に任せる」設定と、サーバーの OS での deeplink の起動（0e08d3a）→ 手順 2 = 1 品の連携の試し → 手順 3 = 連携の画面。
+
+## 2026-11-25 完了検知の実機確認・連携の手順 2 の部品・読むモードの更新が止まる原因
+
+- 完了検知（実機・tofu）: BOOTH ログイン済みのサーバーのブラウザで、登録済みの品（ねこタイドボブヘア b7977491）の未取得ファイル（80MB の .psd）を「DL with BOOTH Library Manager」で押した。`[BLM] deeplink を OS で開く`（01:08:49）→ 落とし始めから 14 秒・最後の増加から 3 秒で `完了` と判定（誤判定なし。ダウンロード一覧は 32MB→72MB→80MB と進み、完了で止まった）。「Download」（直のダウンロード）はサーバーのブラウザが普通に落とすだけで BLM は通らない（`/deeplink` を直に開くと 404 なので、押した結果の 302 でしか deeplink にならない）。試験で落とした直の 80MB は削除 API で消した。
+- 連携の手順 2 の部品: `booth/blm-writer.ts`（BLM の DB へ 1 品を足す・ファイルを `b<id>` へ移す）と `blm-integrate.ts`（公開の商品情報 1 件→DB→ファイル→取り込み記録の付け替え→再同期）。口は `GET /api/booth/library/blm/integrate/:id`（確認）と `POST …/integrate {id, stopBlm?}`。条件どおり: BLM が動いていれば断る（`stopBlm` を付けたときだけ taskkill）・書く前に DB（journal・wal）を丸ごと控える（`library/blm-backups/`）・版は確認済みか許可済みのみ・1 transaction（失敗なら何も書かない）・書いた後に外部キーと integrity を確かめ崩れていれば控えから戻す・ファイルを動かせなければ DB も戻す・BLM の既存の `b<id>` の同名は上書きしない。書く行は shops・parent/sub_categories・booth_items・booth_tags・tag_relations・registered_items・update_history だけ（variations の注文 id・通知・リストは書かない）。検査は `dev/checks/blm-writer.check.mts`（BLM と同じ表の作りの空の DB `dev/checks/fixtures/blm-schema.sql`）。
+- 読むモードの「ダウンロードのあとに更新が黙って止まる」の有力な原因: `load` が取り直し中に呼ばれると何もせず戻る一方、確認の側は「見た」印（loadSeq）を先に進めていたので、取り直し中に来た変化が二度と取られなかった（ダウンロード中は一覧が 1 秒ごとに動き、サーバーも重く取り直しが重なりやすい）。さらに応答が返らないと `loadingRef` が立ったまま以後すべて止まる。→ 取り直し中の依頼は覚えて終わってからやり直す・30 秒で時間切れ・失敗した回は「見た」印を戻して次の確認でもう一度取る。
