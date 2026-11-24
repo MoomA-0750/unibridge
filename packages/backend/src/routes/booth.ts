@@ -256,24 +256,55 @@ async function watchBlmDownload(dir: string | null, track: { update(r: number, t
     return m;
   };
   const before = snap();
-  const deadline = Date.now() + 15 * 60_000;
+  const startedAt = Date.now();
+  const deadline = startedAt + 15 * 60_000;
+  const dbMtime = (): number => {
+    try {
+      const db = libraryStore().blm()?.db;
+      return db ? fs.statSync(db).mtimeMs : 0;
+    } catch {
+      return 0;
+    }
+  };
   let current: string | null = null;
+  let label = "";
+  let named = false;
   let last = -1;
   let stable = 0;
+  let grewAt = 0;
+  let lastNameTry = 0;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2000));
     const now = snap();
     if (!current) {
       for (const [k, v] of now) if (!before.has(k) || v !== before.get(k)) current = k;
       if (!current) continue;
+      label = `BLM: ${current}`;
     }
     const size = now.get(current) ?? 0;
-    track.update(size, undefined, `BLM: ${current}`);
-    if (size === last) stable++;
-    else stable = 0;
+    // 品の名前は、BLM が DB に登録したあと（落とし始めてすぐ）読める。取れるまで 4 秒おきに試す
+    if (!named && Date.now() - lastNameTry > 4000) {
+      lastNameTry = Date.now();
+      try {
+        const id = Number(current.slice(1));
+        const it = syncBlm().items.find((x) => x.id === id);
+        if (it) {
+          label = `${it.renamed ?? it.name}`;
+          named = true;
+        }
+      } catch {
+        /* 読めなければ、番号のままにする */
+      }
+    }
+    track.update(size, undefined, label);
+    if (size !== last) {
+      stable = 0;
+      grewAt = Date.now();
+    } else stable++;
     last = size;
-    // 6 秒（3 回）大きさが変わらなければ、落とし終えたとみなす（BLM は zip を展開するので少し長めに待つ）
-    if (stable >= 3 && size > 0) {
+    // 中身が出て（0 B では終えない）、6 秒大きさが変わらず、BLM が登録を書き終えた（DB が最後の増加より後に更新された）か、
+    // 登録の更新が見えないまま 30 秒変わらないとき、落とし終えたとみなす
+    if (size > 0 && stable >= 3 && (dbMtime() > grewAt || stable >= 15)) {
       track.done();
       try {
         syncBlm();
