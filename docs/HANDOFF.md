@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-11-24 に書き直し）
+# 引き継ぎ（今の状態。2026-11-25 に書き直し）
 
 経過の日誌ではなく「今の状態」。経緯・決めたこと・試して駄目だったことは `docs/decisions.md`（日付順）、仕様の正本は `SPEC.md`、計画は `docs/plans/`（`booth-library.md`・`windows-app.md`）。
 
@@ -8,7 +8,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 ## 今の状態（ブランチ `feat/editor-tool-integration`）
 
-- **origin へ push 済み（bb9c53f まで。11-23 夜に本人が許可・push 前に認証情報・Cookie・データの点検済み）**。作業ツリーはきれい。
+- **origin へ push 済み（5a32ad1 まで。11-25 は本人が push・反映・実機操作を自律的にと指示）**。作業ツリーはきれい。**tofu の本番は 5a32ad1 相当（連携・ダイアログの直し・アイコンフォントの直しまで反映済み）**。下の「7987997 以降は未反映」は古い（反映済み）。
 - **11-24 夜: 「BLM で DL」はサーバーが落とす形に変更（b457e34・本番へ反映済み）。本物の BOOTH で押してダウンロードできたと本人が確認済み。BLM の deeplink の端末への受け渡しは無反応だったので止めた（原因未調査）。**tofu の本番（`C:\Users\MoomA\ub-app\install\unibridge.exe`、画面 3000・backend 3001・Redis 6391）に入っているのは 504afea 相当（読むモードの「操作の転送」まで）**。**7987997 以降（読むモードのダウンロード・BLM の deeplink の受け渡し・data: のダウンロード）は未反映**（本人の指示待ち。確認一覧に載せた）。
 - 本番の戻し方: `install\unibridge.exe --quit` → install の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`ub-app\install-prev-20261123-lib`（直前の版）から戻す → `ub-app\start-app.ps1`。その前の版は `-lib2`。
 
@@ -49,6 +49,11 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 1. 読むモードの (c) アイコンフォントの欠けは直した（decisions.md 11-25）。ほかのページ（商品一覧など）でも見て、まだ崩れがあれば直す。tofu の frontend 3000 は `ssh -f -N -L 3300:127.0.0.1:3000 tofu` で手元の 3300 へ。
 2. 画面の「BLM へ引き渡す」ボタンの実機確認（重複行の整理は済み。BLM を止めるので、引き渡した後は BLM を開き直す）。
 3. 本人の確認事項（下）。
+
+## 11-25 の後片付けメモ
+
+- tofu の BLM は私が止めて開き直した（今は動いている）。試験で落ちた直の 80MB の psd は消した。ただし BLM 経由で b6667755（Chibi_DressUpTool 7.6MB）が BLM に落ちた（試験の副作用。BLM のフォルダなのでそのまま）。
+- 連携の DB の控えは tofu の `~/.unibridge/library/blm-backups/`。
 
 ## 次のセッションが最初にやること
 
