@@ -8,8 +8,8 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 ## 今の状態（ブランチ `feat/editor-tool-integration`）
 
-- **origin へ push 済み（5a32ad1 まで。11-25 は本人が push・反映・実機操作を自律的にと指示）**。作業ツリーはきれい。**tofu の本番は 5a32ad1 相当（連携・ダイアログの直し・アイコンフォントの直しまで反映済み）**。下の「7987997 以降は未反映」は古い（反映済み）。
-- **11-24 夜: 「BLM で DL」はサーバーが落とす形に変更（b457e34・本番へ反映済み）。本物の BOOTH で押してダウンロードできたと本人が確認済み。BLM の deeplink の端末への受け渡しは無反応だったので止めた（原因未調査）。**tofu の本番（`C:\Users\MoomA\ub-app\install\unibridge.exe`、画面 3000・backend 3001・Redis 6391）に入っているのは 504afea 相当（読むモードの「操作の転送」まで）**。**7987997 以降（読むモードのダウンロード・BLM の deeplink の受け渡し・data: のダウンロード）は未反映**（本人の指示待ち。確認一覧に載せた）。
+- **origin へ push 済み（この更新の commit まで。11-25 は本人が push・反映・実機操作を自律的にと指示）**。作業ツリーはきれい。**tofu の本番は 5a32ad1 相当（連携・ダイアログの直し・アイコンフォントの直しまで反映済み）**。
+- 「BLM で DL」はサーバーが落とす形（b457e34）。連携を有効にした品は BLM が正本（本人の方針 11-25・decisions.md）。**tofu の本番（`C:\Users\MoomA\ub-app\install\unibridge.exe`、画面 3000・backend 3001・Redis 6391）は 5a32ad1 相当（連携・ダイアログの直し・アイコンフォントの直しまで反映済み）**。
 - 本番の戻し方: `install\unibridge.exe --quit` → install の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`ub-app\install-prev-20261123-lib`（直前の版）から戻す → `ub-app\start-app.ps1`。その前の版は `-lib2`。
 
 ### ライブラリ（BOOTH の買った物の管理。公開版の線引きで作った）— 反映済み
@@ -24,7 +24,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 - 「読む」ボタンで、映像の代わりに**読み込み後のページを静的なコピーにして、クライアントの sandbox iframe で描く**（`browser/readable.ts`・`BrowserReadView.tsx`）。MHTML → CSS インライン・画像／フォントは内容の印（`ub-res://`）でサーバーが配る（`resource-store.ts`・`GET /api/browser/res/:id`）・スクリプト除去・CSP。フォントは MHTML に入らないので、ページが読んだ公開 URL だけをサーバーから取る。
 - **操作の転送**: 要素の安定な印 `data-ubn` で、画面の操作（押下・hover・文字入力・キー・フォーカス・スクロール・チェック・フォーム送信＝POST／ログイン）をサーバーのページの同じ要素へ送り、結果は**差分で直して**反映（`lib/dom-morph.ts`。入力値・フォーカス・スクロールが飛ばない）。ページの変化は MutationObserver の `domSeq`。パネルの幅もサーバーへ伝える。
-- 未反映（7987997 以降）: BOOTH の「BLM で DL」の deeplink（`booth-library-manager://` だけ）をサーバーのブラウザが捕まえ（`/state` の `openLink`）、画面の端末が隠した iframe で開く（その端末の BLM が受ける）。ファイルのリンク・JS・`data:` のダウンロードは落ちる。押した直後 20 秒はダウンロード一覧を 1 秒ごとに更新。
+- 反映済み: ファイルのリンク・JS・`data:` のダウンロードは落ちる。押した直後 20 秒はダウンロード一覧を 1 秒ごとに更新。「BLM で DL」の deeplink は、端末へ渡さず、サーバーが処理する（連携の設定による。SPEC.md）。
 - 動かないもの: ファイルの選択・ドラッグ・右クリック・動画／canvas／WebGL・`blob:` のダウンロード（サーバーのブラウザが知らせを出さない）・反応までの約 1 秒の遅れ。足りなければ全面の DOM 差分の流し込み（rrweb 型）を検討（decisions.md 11-24）。
 - 確かめ: `dev/checks/browser-readable.check.mts`・`browser-readable-events.check.mts`・`read-morph.check.mjs`（本物の Chromium）と、tofu の試験用の口でのパネル操作（`dev/tofu/`、下）。
 
@@ -58,12 +58,11 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 ## 次のセッションが最初にやること
 
 1. このファイルと `docs/decisions.md` の末尾（11-24）を読む。`git status`・`git log origin/feat/editor-tool-integration..HEAD` で未 push を確かめる。確認一覧（phase-board の check）の自分の項目を見て、本人の返事があれば従う。
-2. 本人の判断を待つもの（下）が決まるまで、本番への反映はしない。
-3. 本人が望めば: 読むモードの deeplink／ダウンロードを本番へ反映（`scripts/deploy-tofu-lib.sh`）。反映後は本物の BOOTH で「BLM で DL」を押して試してもらう。
+2. 本人の判断を待つもの（下）は、本人の返事が来るまで進めない。反映・push・実機操作は本人が 11-25 に自律でよいと指示済み。
+3. 反映は `scripts/deploy-tofu-lib.sh`（確認不要）。
 
 ## 本人の判断待ち（確認一覧にも載せてある）
 
-- 7987997 以降（読むモードのダウンロード・BLM の deeplink）を tofu の本番へ反映してよいか。本物の BOOTH＋BLM で押して試す（deeplink の payload の形・BLM が受けて落とすか・サーバーのブラウザが BOOTH にログイン済みか）。
 - **公開前の整理**（公開リポジトリにする前に必ず）: (1) 全 commit の作者メールが個人の gmail（noreply に・履歴の作り直しと一緒に）(2) `docs/` に個人のパス（`C:\Users\MoomA\…`）・購入品の名前・試験の記録がある（作業メモは除く）(3) 履歴に、削除済みの Cookie を借りるコードが残る（そのまま出すか作り直すかを公開直前に決める）(4) commit メッセージの `Claude-Session:` のリンク。
 - tofu のライブラリで「過去の一覧の控えに …件」→「待ちに足す」→「次の 20 件を取る」を本人が押す（本番にはまだ足していない）。
 
