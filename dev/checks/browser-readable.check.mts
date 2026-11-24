@@ -6,7 +6,7 @@
 //   - リンク・フォームの行き先が絶対 URL になる（javascript: は無効化）
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
-import { MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
+import { withFontFallback, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
 const page = "https://shop.example.com/items/1?x=1";
@@ -200,4 +200,8 @@ const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "C
 const r2 = toReadable(m2, page);
 assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");
 assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
+// 字体の代わり（UBMurecho）は、規則の font-family には足すが、@font-face の宣言（1 つの名前）には足さない
+const ff = withFontFallback('@font-face{font-family:"booth font";src:url(x.ttf)} body{font-family:Barlow,sans-serif} @font-face{font-family:Barlow;src:url(y.woff2)}');
+assert.ok(ff.includes('@font-face{font-family:"booth font";src:url(x.ttf)}') && ff.includes("@font-face{font-family:Barlow;src:url(y.woff2)}"), "@font-face は触らない");
+assert.ok(/body\{font-family:Barlow, "UBMurecho",sans-serif\}/.test(ff) || ff.includes('"UBMurecho"'), "規則には足す");
 console.log("browser-readable: ok");

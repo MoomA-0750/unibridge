@@ -24,6 +24,13 @@ export const MAX_IMAGE_BYTES = 1536 * 1024;
  */
 const GENERIC_FAMILY = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|emoji|math|fangsong)$/i;
 export function withFontFallback(css: string): string {
+  // @font-face の font-family は「1 つの名前」を宣言するもの。ここに足すと宣言が無効になりフォントが読まれない（アイコンフォントが □ になる）ので触らない
+  return css
+    .split(/(@font-face\s*\{[^}]*\})/gi)
+    .map((part) => (/^@font-face/i.test(part) ? part : withFontFallbackRules(part)))
+    .join("");
+}
+function withFontFallbackRules(css: string): string {
   return css.replace(/(font-family\s*:\s*)([^;}{]+)/gi, (m, head: string, list: string) => {
     if (/var\(|^\s*(inherit|initial|unset|revert)/i.test(list) || /UBMurecho/.test(list)) return m;
     const imp = /\s*!important\s*$/i.exec(list)?.[0] ?? "";
