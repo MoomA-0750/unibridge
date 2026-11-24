@@ -285,7 +285,9 @@ async function watchBlmDownload(dir: string | null, track: { update(r: number, t
       if (!current) continue;
       label = `BLM: ${current}`;
     }
-    const size = now.get(current) ?? 0;
+    // 登録済みの品に、まだ無いファイルを足す落とし方もあるので、落とし始める前からあった分は引く
+    const base = before.get(current) ?? 0;
+    const size = Math.max(0, (now.get(current) ?? 0) - base);
     // 品の名前は、BLM が DB に登録したあと（落とし始めてすぐ）読める。取れるまで 4 秒おきに試す
     if (!named && Date.now() - lastNameTry > 4000) {
       lastNameTry = Date.now();
