@@ -33,10 +33,16 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - 計画と結果: `docs/plans/windows-app.md`（末尾にフェーズごとの結果と注意）。`app/`（WinUI 3）は **tofu でしか組めない**（`scp app/* tofu:C:/Users/MoomA/ub-app/app-src/` → `dotnet build -c Release -p:Platform=x64`）。tofu は既にこのアプリだけで動いている（旧 ub-test-dev は無効。移行の戻し方は decisions.md 11-23「tofu を旧環境から…」）。
 - 残り: **フェーズ 5（Inno Setup・自動起動・self-contained publish・appshelf）**。未確認: 設定の窓の winget・クローン・pull・ダウンロード削除・口を変えた再起動、仕事中の確認ダイアログ、Unity を起こす仕事・Claude パネルの返答・Web Push が移行後に動くか。
 
-## BLM との連携（11-24 夜〜。方針は decisions.md 11-24 の 2 件）
+## BLM との連携・読むモードの詰め（11-25。本人の指示: 反映・push・実機操作（デスクトップ・ブラウザ・BOOTH のログイン済み画面）は確認なしで自律的に。止まらないことを最優先）
 
-- 「BLM に任せる」設定（`POST /api/booth/library/blm/delegate`・tofu は ON）: 「BLM で DL」の 302 をサーバーの OS で開き BLM に落とさせる。ダウンロード一覧に品の名前・落とした量・総量（`probeBoothFile` で先に調べる）を出し、完了で BLM を同期、ライブラリのパネルは同期を見て自動で読み直す。反映済みは bb5abad（実機の確認待ち）。OFF ならサーバーが自分で落とす。
-- 残り: **連携の 1 回だけ BLM の DB へ書く・ファイルを BLM の保存先へ移す**（手順 2・3。本人の決定は decisions.md。書く前に DB の控え・BLM 停止中のみ・`schema_version` 確認・1 品の試しから。BLM の DB に書くので実行前に本人の了承を取る）。
+- 「BLM に任せる」設定（`POST /api/booth/library/blm/delegate`・tofu は ON）: 「BLM で DL」の 302 をサーバーの OS で開き BLM に落とさせる。ダウンロード一覧に品の名前・落とした量・総量（`probeBoothFile` で先に調べる）を出し、完了で BLM を同期、ライブラリのパネルは同期を 2 秒おきに見て自動で読み直す。**反映済みは 9065262 まで**。完了の検知: 新しい品は BLM の DB の登録の更新で約 2 秒、登録済みの品への足し落としは「総量に届いて 3 秒」（DB の更新が無いため。9065262 で足した分は実機で未確認）。経過はバックエンドのログ（`/api/logs`、`[BLM]` の行）に出る。
+- 読むモードのフォント: ページの font-family の一覧に `UBMurecho` を総称の前へ挟み（`withFontFallback`）、画面側が Next の Murecho の @font-face を `UBMurecho` の名前で iframe へ渡す（`BrowserReadView.tsx` の `uiFontStyle`）。tofu へ反映済み・**実機の見た目は未確認**。
+
+### 残り（上から。本人の許可は不要）
+
+1. 完了検知の実機確認: 登録済みの品の「まだ落としていないファイル」を、server のブラウザ（BOOTH ログイン済み）で押して、ラグ（`[BLM]` の経過ログ）と誤判定を見る。to-fu-computer や unibridge の browser 道具で操作してよい。
+2. **連携の手順 2・3**（decisions.md 11-24。本人は了承済み）: 連携の 1 回だけ BLM の DB へ書き、unibridge 側のファイルを BLM の保存先 `b<品 id>\` へ**移す**。条件: BLM 停止中のみ・書く前に DB を丸ごと控える・`schema_version` 20261112 のときだけ・書く行は最小（`registered_items` ほか）・最初は 1 品・BLM を開いて出るか確かめる（デスクトップを操作してよい）・壊れたら控えから戻す。連携しないときは今の unibridge だけで完結。連携の画面とボタンは手順 3。
+3. 読むモードの詰め（本人の指摘）: (a) ダウンロードのあとに読むモードの更新が黙って止まる (b) 画面の更新が遅い (c) レイアウト・配置崩れが目立つ。tofu の試験用の口（`dev/tofu/`）と実際の BOOTH のページで再現して直す。
 
 ## 次のセッションが最初にやること
 
