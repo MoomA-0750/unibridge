@@ -481,6 +481,11 @@ class BrowserSession {
     this.targetId = targetId;
     this.sessionId = sessionId;
     await cdp.send("Page.enable", {}, sessionId);
+    // 「BLM で DL」の https → 302 → booth-library-manager:// は、そのまま遷移させるとサーバーのブラウザが外部アプリの
+    // 起動確認で止まり、以後ページへの命令がすべて固まる（実機で再現）。302 の段階で止めて、行き先だけ読み、遷移は起こさない（204）
+    await cdp
+      .send("Fetch.enable", { patterns: [{ urlPattern: "https://booth.pm/downloadables/*/deeplink*", requestStage: "Response" }] }, sessionId)
+      .catch(() => {});
     await this.applyViewport();
     await cdp.send(
       "Page.startScreencast",
@@ -590,6 +595,23 @@ class BrowserSession {
         if (info.targetId !== this.targetId) return;
         this.url = info.url;
         this.title = info.title;
+        return;
+      }
+      case "Fetch.requestPaused": {
+        const requestId = String(params.requestId);
+        const req = params.request as { url?: string } | undefined;
+        const headers = (params.responseHeaders as { name: string; value: string }[] | undefined) ?? [];
+        const status = Number(params.responseStatusCode ?? 0);
+        const loc = headers.find((h) => h.name.toLowerCase() === "location")?.value;
+        const cdp = this.cdp;
+        if (!cdp) return;
+        if (status >= 300 && status < 400 && loc && /^booth-library-manager:\/\//i.test(loc)) {
+          this.noteOpenLink(req?.url);
+          this.noteOpenLink(loc);
+          void cdp.send("Fetch.fulfillRequest", { requestId, responseCode: 204, responseHeaders: [] }, sessionId).catch(() => {});
+        } else {
+          void cdp.send("Fetch.continueResponse", { requestId }, sessionId).catch(() => cdp.send("Fetch.continueRequest", { requestId }, sessionId).catch(() => {}));
+        }
         return;
       }
       case "Network.requestWillBeSent": {
