@@ -278,7 +278,7 @@ async function watchBlmDownload(dir: string | null, track: { update(r: number, t
   let grewAt = 0;
   let lastNameTry = 0;
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 500));
     const now = snap();
     if (!current) {
       for (const [k, v] of now) if (!before.has(k) || v !== before.get(k)) current = k;
@@ -306,9 +306,9 @@ async function watchBlmDownload(dir: string | null, track: { update(r: number, t
       grewAt = Date.now();
     } else stable++;
     last = size;
-    // 中身が出て（0 B では終えない）、6 秒大きさが変わらず、BLM が登録を書き終えた（DB が最後の増加より後に更新された）か、
-    // 登録の更新が見えないまま 30 秒変わらないとき、落とし終えたとみなす
-    if (size > 0 && stable >= 3 && (dbMtime() > grewAt || stable >= 15)) {
+    // 中身が出て（0 B では終えない）、2 秒（0.5 秒おきに 4 回）大きさが変わらず、BLM が登録を書き終えた（DB が最後の増加より後に更新された）か、
+    // 登録の更新が見えないまま 20 秒変わらないとき、落とし終えたとみなす
+    if (size > 0 && ((stable >= 4 && dbMtime() > grewAt) || stable >= 40)) {
       track.done();
       try {
         syncBlm();
