@@ -277,10 +277,12 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
   }, []);
   // ★タブが見えている間だけ。落としている最中は2秒、それ以外は6秒おき（裏でも2秒おきに読んでいた）
   const downloadingRef = useRef(false);
+  const externalRef = useRef(false);
   /** 読むモードで押下・送信などをしてから少しの間は、ダウンロードの開始を早く拾う */
   const fastUntil = useRef(0);
   useEffect(() => {
     downloadingRef.current = downloads.some((d) => d.state === "inProgress");
+    externalRef.current = downloads.some((d) => d.state === "inProgress" && d.external);
   }, [downloads]);
   useEffect(() => {
     if (!ready) return;
@@ -288,7 +290,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
     let alive = true;
     const tick = async () => {
       if (document.visibilityState === "visible") await refreshDownloads();
-      if (alive) timer = window.setTimeout(() => void tick(), Date.now() < fastUntil.current ? 1000 : downloadingRef.current ? 2000 : 6000);
+      if (alive) timer = window.setTimeout(() => void tick(), Date.now() < fastUntil.current || externalRef.current ? 1000 : downloadingRef.current ? 2000 : 6000);
     };
     timer = window.setTimeout(() => void tick(), 0);
     return () => {

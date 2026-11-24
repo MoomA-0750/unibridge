@@ -76,7 +76,7 @@ export function LibraryPanel() {
     };
   }, []);
 
-  // BLM の同期（BLM に任せたダウンロードの完了でも走る）が進んだら、一覧を読み直す（開いている間だけ・5 秒おき）
+  // BLM の同期（BLM に任せたダウンロードの完了でも走る）が進んだら、一覧を読み直す（開いている間だけ・2 秒おき）
   useEffect(() => {
     let alive = true;
     let seen: number | null = null;
@@ -92,7 +92,7 @@ export function LibraryPanel() {
       }
     };
     void tick();
-    const timer = setInterval(() => void tick(), 5000);
+    const timer = setInterval(() => void tick(), 2000);
     return () => {
       alive = false;
       clearInterval(timer);
