@@ -9,7 +9,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 ## 今の状態（ブランチ `feat/editor-tool-integration`）
 
 - **origin へ push 済み（bb9c53f まで。11-23 夜に本人が許可・push 前に認証情報・Cookie・データの点検済み）**。作業ツリーはきれい。
-- **11-24 夜: 「BLM で DL」はサーバーが落とす形に変更（b457e34・本番へ反映済み）。本人の試し待ち（BOOTH で押す→ダウンロード一覧に出るか）。BLM の deeplink の端末への受け渡しは無反応だったので止めた（原因未調査）。**tofu の本番（`C:\Users\MoomA\ub-app\install\unibridge.exe`、画面 3000・backend 3001・Redis 6391）に入っているのは 504afea 相当（読むモードの「操作の転送」まで）**。**7987997 以降（読むモードのダウンロード・BLM の deeplink の受け渡し・data: のダウンロード）は未反映**（本人の指示待ち。確認一覧に載せた）。
+- **11-24 夜: 「BLM で DL」はサーバーが落とす形に変更（b457e34・本番へ反映済み）。本物の BOOTH で押してダウンロードできたと本人が確認済み。BLM の deeplink の端末への受け渡しは無反応だったので止めた（原因未調査）。**tofu の本番（`C:\Users\MoomA\ub-app\install\unibridge.exe`、画面 3000・backend 3001・Redis 6391）に入っているのは 504afea 相当（読むモードの「操作の転送」まで）**。**7987997 以降（読むモードのダウンロード・BLM の deeplink の受け渡し・data: のダウンロード）は未反映**（本人の指示待ち。確認一覧に載せた）。
 - 本番の戻し方: `install\unibridge.exe --quit` → install の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`ub-app\install-prev-20261123-lib`（直前の版）から戻す → `ub-app\start-app.ps1`。その前の版は `-lib2`。
 
 ### ライブラリ（BOOTH の買った物の管理。公開版の線引きで作った）— 反映済み
