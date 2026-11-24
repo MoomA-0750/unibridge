@@ -33,6 +33,11 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - 計画と結果: `docs/plans/windows-app.md`（末尾にフェーズごとの結果と注意）。`app/`（WinUI 3）は **tofu でしか組めない**（`scp app/* tofu:C:/Users/MoomA/ub-app/app-src/` → `dotnet build -c Release -p:Platform=x64`）。tofu は既にこのアプリだけで動いている（旧 ub-test-dev は無効。移行の戻し方は decisions.md 11-23「tofu を旧環境から…」）。
 - 残り: **フェーズ 5（Inno Setup・自動起動・self-contained publish・appshelf）**。未確認: 設定の窓の winget・クローン・pull・ダウンロード削除・口を変えた再起動、仕事中の確認ダイアログ、Unity を起こす仕事・Claude パネルの返答・Web Push が移行後に動くか。
 
+## BLM との連携（11-24 夜〜。方針は decisions.md 11-24 の 2 件）
+
+- 「BLM に任せる」設定（`POST /api/booth/library/blm/delegate`・tofu は ON）: 「BLM で DL」の 302 をサーバーの OS で開き BLM に落とさせる。ダウンロード一覧に品の名前・落とした量・総量（`probeBoothFile` で先に調べる）を出し、完了で BLM を同期、ライブラリのパネルは同期を見て自動で読み直す。反映済みは bb5abad（実機の確認待ち）。OFF ならサーバーが自分で落とす。
+- 残り: **連携の 1 回だけ BLM の DB へ書く・ファイルを BLM の保存先へ移す**（手順 2・3。本人の決定は decisions.md。書く前に DB の控え・BLM 停止中のみ・`schema_version` 確認・1 品の試しから。BLM の DB に書くので実行前に本人の了承を取る）。
+
 ## 次のセッションが最初にやること
 
 1. このファイルと `docs/decisions.md` の末尾（11-24）を読む。`git status`・`git log origin/feat/editor-tool-integration..HEAD` で未 push を確かめる。確認一覧（phase-board の check）の自分の項目を見て、本人の返事があれば従う。
