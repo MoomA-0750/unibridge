@@ -308,9 +308,9 @@ async function watchBlmDownload(dir: string | null, track: { update(r: number, t
     } else stable++;
     last = size;
     // 中身が出て（0 B では終えない）、2 秒（0.5 秒おきに 4 回）大きさが変わらず、BLM が登録を書き終えた（DB が最後の増加より後に更新された）か、
-    // 登録の更新が見えないまま 20 秒変わらないとき、落とし終えたとみなす
+    // 登録の更新が見えない（品が BLM に登録済みの落とし直し）ときは、総量に届いて 3 秒、総量が分からなければ 12 秒変わらないとき、落とし終えたとみなす
     if (size > 0 && stable === 4) reportLog("system", `[BLM] ${current}: 増加が止まって 2 秒。DB の更新は最後の増加より ${dbMtime() > grewAt ? "後" : "前"}`);
-    if (size > 0 && ((stable >= 4 && dbMtime() > grewAt) || stable >= 40)) {
+    if (size > 0 && ((stable >= 4 && dbMtime() > grewAt) || (total > 0 && size >= total && stable >= 6) || stable >= 24)) {
       reportLog("system", `[BLM] ${current}: 完了（落とし始めから ${Math.round((Date.now() - startedAt) / 1000)} 秒、最後の増加から ${Math.round((Date.now() - grewAt) / 1000)} 秒）`);
       track.done();
       try {
