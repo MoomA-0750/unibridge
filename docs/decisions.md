@@ -2197,3 +2197,8 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 原因（原因調べ役が実機で再現・解消）: BOOTH のスクリプトは `location.href = deeplink` の後、1.5 秒以内に `blur`／`pagehide` が来なければ `confirm("Failed to launch app. …")` を出す。ヘッドレスのサーバーのブラウザには OS のフォーカスが無く、先に入れた Fetch の 204 でページも移らないので、必ず confirm が出る。`Page.enable` 済みのページのダイアログは DevTools 側へ回り、`Page.handleJavaScriptDialog` が来るまでレンダラーが止まる。session.ts が扱っておらず、レンダラーで処理する命令がすべて返らなかった。別窓の作成・閉鎖、BLM が前に出ること、rundll32 は無関係。
 - 直し: `Page.javascriptDialogOpening` を受けたら自動で閉じる（confirm・prompt は取り消し、alert・beforeunload は了承。ログに残す）。CDP の命令に 45 秒の時間切れ（止まっても HTTP が永久に待たない）。どのサイトのダイアログでも同じ固まりが起きるので汎用の対策。画面に出して本人に選ばせる形は未対応（必要になったら state に載せる）。
 - Fetch で 302 を止める直し（c… の前の commit）は、外部アプリへの遷移そのものを避けるために残す。確かめ: tofu で押した後も `/readable` が 0.3 秒で返り、`[Browser] confirm ダイアログを自動で閉じた` と `[BLM] 完了` がログに出た。
+
+## 2026-11-25 読むモード: アイコンフォントが □ になる原因（(c) 配置・見た目の崩れ）
+
+- 原因: 字体の代わり（`UBMurecho`）を足す処理が、`@font-face` の `font-family`（1 つの名前を宣言するもの）にまで足していた（`font-family: Barlow, "UBMurecho"`）。宣言が無効になり、ページのフォント（BOOTH のアイコンフォント `booth_font` など）が読まれず、アイコンが □ になっていた。
+- 直し: `@font-face` のブロックは触らず、通常の規則にだけ足す（`withFontFallback`）。検査は `browser-readable.check.mts`。tofu で BOOTH の品ページを読むモードで見て、検索・カート・矢印・✓ のアイコンが出た。
