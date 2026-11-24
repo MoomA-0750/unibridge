@@ -2507,6 +2507,8 @@ export type BrowserDownload = {
   /** 落としている途中・失敗したものだけ（取り消しに使う） */
   id?: string;
   startedAt?: number;
+  /** 外のアプリ（BLM）が落とすもの。取り込み・置くの操作は出さない */
+  external?: boolean;
 };
 
 export type BrowserState = {

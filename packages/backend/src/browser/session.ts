@@ -86,6 +86,8 @@ export type BrowserDownload = {
   id?: string;
   /** 落とし始めた時刻（ms） */
   startedAt?: number;
+  /** 外のアプリ（BLM）が落とすもの。downloads には入らない（取り込み・置くの操作は出さない） */
+  external?: boolean;
 };
 
 export type BrowserFrame = { seq: number; jpeg: Buffer; width: number; height: number };
@@ -1057,6 +1059,29 @@ class BrowserSession {
     return entry;
   }
 
+  /**
+   * 外のアプリ（BLM）が落とす物を、ダウンロード一覧へ出す（unibridge の画面だけで進み具合が分かるように）。
+   * 終わったものは 5 分、失敗したものは 5 分残す
+   */
+  trackExternal(name: string): { update(received: number, total?: number, name?: string): void; done(): void; fail(): void } {
+    const id = `ext-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const entry: BrowserDownload = { name, state: "inProgress", receivedBytes: 0, totalBytes: 0, id, startedAt: Date.now(), external: true };
+    this.downloads.set(id, entry);
+    const finish = (state: "completed" | "canceled") => {
+      entry.state = state;
+      setTimeout(() => this.downloads.delete(id), 300_000);
+    };
+    return {
+      update: (received, total, name) => {
+        if (name) entry.name = name;
+        entry.receivedBytes = received;
+        if (total != null) entry.totalBytes = total;
+      },
+      done: () => finish("completed"),
+      fail: () => finish("canceled"),
+    };
+  }
+
   /** 落としている途中のものと、失敗したもの（少しの間だけ）。フォルダは読まない（裏の仕事の一覧用） */
   activeDownloads(): BrowserDownload[] {
     return [...this.downloads.values()].filter((d) => d.state !== "completed");
@@ -1073,7 +1098,7 @@ class BrowserSession {
   /** 落としたもの（途中のものを含む）。落とし終えたものはフォルダの中身から作る */
   listDownloads(): BrowserDownload[] {
     // 落としている途中のものと、失敗したもの（少しの間だけ残る）
-    const inProgress = [...this.downloads.values()].filter((d) => d.state !== "completed");
+    const inProgress = [...this.downloads.values()].filter((d) => d.state !== "completed" || d.external);
     let files: BrowserDownload[] = [];
     try {
       files = fs

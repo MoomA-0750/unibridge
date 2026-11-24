@@ -654,7 +654,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
                           : formatBytes(d.totalBytes)}
                     </span>
                   </div>
-                  {d.state === "completed" && (
+                  {d.state === "completed" && !d.external && (
                     <div className={styles.browserDownloadActions}>
                       {importable(d.name) && (
                         <button type="button" className={`${styles.button} ${styles.buttonSm} ${styles.buttonPrimary}`} disabled={busyName !== null} onClick={() => void place(d, true)}>

@@ -1,4 +1,5 @@
 import fs from "fs";
+import path from "path";
 import { execFile } from "child_process";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
@@ -16,7 +17,7 @@ import { META_MAX_PER_RUN, parseItemId, startMetaFetch } from "../booth/item-met
 import { isValidProjectId } from "../projects/scope.js";
 import { readScanGroup, readScanSummary, startScan } from "../booth/library-scan.js";
 import { reportLog } from "../logs/bus.js";
-import { setBlmDelegate } from "../browser/session.js";
+import { browserSession, setBlmDelegate } from "../browser/session.js";
 import { libraryState, libraryStore } from "../booth/library.js";
 
 // ---------------------------------------------------------------------------
@@ -213,8 +214,14 @@ setBlmDelegate({
   active: () => libraryStore().blmSettings().delegate === true && process.platform === "win32",
   launch: (url) => {
     reportLog("system", "[BLM] deeplink を OS で開く");
+    const dir = libraryStore().blm()?.directory ?? null;
+    const track = browserSession.trackExternal("BLM でダウンロード中…");
+    void watchBlmDownload(dir, track).catch(() => track.fail());
     execFile("rundll32", ["url.dll,FileProtocolHandler", url], (e) => {
-      if (e) reportLog("system", `[BLM] 開けなかった: ${e.message}`, "error");
+      if (e) {
+        reportLog("system", `[BLM] 開けなかった: ${e.message}`, "error");
+        track.fail();
+      }
     });
   },
 });
@@ -223,3 +230,58 @@ boothRouter.post("/library/blm/allow", zValidator("json", z.object({ version: z.
   allowBlmVersion(c.req.valid("json").version);
   return c.json(blmStatus());
 });
+
+/** BLM の保存先の `b<品 id>` を、開いた時から見て、増えた（新しい・大きくなった）フォルダの大きさを進み具合として出す */
+function dirSize(d: string): number {
+  let n = 0;
+  try {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      n += e.isDirectory() ? dirSize(p) : fs.statSync(p).size;
+    }
+  } catch {
+    /* 消えた */
+  }
+  return n;
+}
+async function watchBlmDownload(dir: string | null, track: { update(r: number, t?: number, n?: string): void; done(): void; fail(): void }) {
+  if (!dir) return track.fail();
+  const snap = () => {
+    const m = new Map<string, number>();
+    try {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) if (e.isDirectory() && /^b\d+$/.test(e.name)) m.set(e.name, dirSize(path.join(dir, e.name)));
+    } catch {
+      /* 保存先が無い */
+    }
+    return m;
+  };
+  const before = snap();
+  const deadline = Date.now() + 15 * 60_000;
+  let current: string | null = null;
+  let last = -1;
+  let stable = 0;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const now = snap();
+    if (!current) {
+      for (const [k, v] of now) if (!before.has(k) || v !== before.get(k)) current = k;
+      if (!current) continue;
+    }
+    const size = now.get(current) ?? 0;
+    track.update(size, undefined, `BLM: ${current}`);
+    if (size === last) stable++;
+    else stable = 0;
+    last = size;
+    // 6 秒（3 回）大きさが変わらなければ、落とし終えたとみなす（BLM は zip を展開するので少し長めに待つ）
+    if (stable >= 3 && size > 0) {
+      track.done();
+      try {
+        syncBlm();
+      } catch {
+        /* 同期できなくても、落ちたことは成功 */
+      }
+      return;
+    }
+  }
+  track.fail();
+}
