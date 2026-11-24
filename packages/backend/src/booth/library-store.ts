@@ -155,6 +155,23 @@ export class LibraryStore {
   installs(): Installs {
     return this.read<Installs>("installs.json", {});
   }
+  /** ファイルの置き場が変わったとき（BLM へ移した）、取り込みの記録の持ち主を付け替え、落とした記録（links）は消す */
+  relocate(map: Map<string, string>) {
+    const i = this.installs();
+    for (const m of Object.values(i)) {
+      for (const [rel, e] of Object.entries(m)) {
+        const to = map.get(rel);
+        if (to) {
+          delete m[rel];
+          m[to] = e;
+        }
+      }
+    }
+    this.write("installs.json", i);
+    const l = this.links();
+    for (const rel of map.keys()) delete l.files[rel];
+    this.write("links.json", l);
+  }
   addInstall(project: string, rel: string, e: InstallEntry) {
     const i = this.installs();
     (i[project] ??= {})[rel] = e;

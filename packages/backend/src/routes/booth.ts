@@ -19,6 +19,8 @@ import { readScanGroup, readScanSummary, startScan } from "../booth/library-scan
 import { reportLog } from "../logs/bus.js";
 import { browserSession, setBlmDelegate } from "../browser/session.js";
 import { libraryState, libraryStore } from "../booth/library.js";
+import { downloadsOfItem, integrateItemToBlm } from "../booth/blm-integrate.js";
+import { BlmWriteRefused, isBlmRunning } from "../booth/blm-writer.js";
 
 // ---------------------------------------------------------------------------
 // BOOTH を読む（Claude の道具と、返答の商品カードが使う）。読むだけで、スキ・カート・購入はしない
@@ -224,6 +226,25 @@ setBlmDelegate({
       }
     });
   },
+});
+
+// 連携（1 品ずつ・本人が押したときだけ）: BLM の DB へその品を足し、unibridge 側のファイルを BLM の b<品 id> へ移す。
+//   GET  /api/booth/library/blm/integrate/:id   連携の前の確認（BLM が動いているか・移すファイル）
+//   POST /api/booth/library/blm/integrate { id, stopBlm? }   stopBlm を付けたときだけ、動いている BLM を止める
+boothRouter.get("/library/blm/integrate/:id", (c) => {
+  const id = parseItemId(c.req.param("id"));
+  if (id == null) return c.json(apiError("booth_failed", { detail: "bad id" }), 400);
+  return c.json({ id, blmRunning: isBlmRunning(), files: downloadsOfItem(id) });
+});
+boothRouter.post("/library/blm/integrate", zValidator("json", z.object({ id: z.number().int().positive(), stopBlm: z.boolean().optional() })), async (c) => {
+  const { id, stopBlm } = c.req.valid("json");
+  try {
+    return c.json(await integrateItemToBlm(id, { stopBlm }));
+  } catch (e) {
+    if (e instanceof BlmWriteRefused) return c.json({ ...apiError("booth_failed", { detail: e.message }), reason: e.code }, e.code === "running" || e.code === "exists" || e.code === "conflict" ? 409 : 422);
+    reportLog("system", `[BLM] 連携に失敗: ${e instanceof Error ? e.message : String(e)}`, "error");
+    return c.json(apiError("booth_failed", { detail: String(e instanceof Error ? e.message : e) }), 500);
+  }
 });
 
 boothRouter.post("/library/blm/allow", zValidator("json", z.object({ version: z.number().int().positive() })), (c) => {
