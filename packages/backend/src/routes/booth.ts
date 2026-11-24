@@ -212,11 +212,11 @@ boothRouter.post("/library/blm/delegate", zValidator("json", z.object({ delegate
 });
 setBlmDelegate({
   active: () => libraryStore().blmSettings().delegate === true && process.platform === "win32",
-  launch: (url) => {
+  launch: (url, size) => {
     reportLog("system", "[BLM] deeplink を OS で開く");
     const dir = libraryStore().blm()?.directory ?? null;
     const track = browserSession.trackExternal("BLM でダウンロード中…");
-    void watchBlmDownload(dir, track).catch(() => track.fail());
+    void watchBlmDownload(dir, track, size).catch(() => track.fail());
     execFile("rundll32", ["url.dll,FileProtocolHandler", url], (e) => {
       if (e) {
         reportLog("system", `[BLM] 開けなかった: ${e.message}`, "error");
@@ -244,7 +244,11 @@ function dirSize(d: string): number {
   }
   return n;
 }
-async function watchBlmDownload(dir: string | null, track: { update(r: number, t?: number, n?: string): void; done(): void; fail(): void }) {
+async function watchBlmDownload(dir: string | null, track: { update(r: number, t?: number, n?: string): void; done(): void; fail(): void }, sizeP: Promise<number | null> | null) {
+  let total = 0;
+  void sizeP?.then((n) => {
+    if (n) total = n;
+  });
   if (!dir) return track.fail();
   const snap = () => {
     const m = new Map<string, number>();
@@ -296,7 +300,7 @@ async function watchBlmDownload(dir: string | null, track: { update(r: number, t
         /* 読めなければ、番号のままにする */
       }
     }
-    track.update(size, undefined, label);
+    track.update(total ? Math.min(size, total) : size, total || undefined, label);
     if (size !== last) {
       stable = 0;
       grewAt = Date.now();

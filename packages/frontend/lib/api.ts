@@ -3189,6 +3189,10 @@ export type BlmStatus = {
   unknownVersion?: number;
 };
 
+export function fetchBlmStatus(): Promise<BlmStatus> {
+  return request("/api/booth/library/blm");
+}
+
 export function syncBlm(): Promise<BlmStatus & { synced: number }> {
   return request("/api/booth/library/blm/sync", { method: "POST" });
 }

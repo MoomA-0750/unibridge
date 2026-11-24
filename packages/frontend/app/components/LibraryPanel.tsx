@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import {
   addLibraryItems,
   boothImageUrl,
+  fetchBlmStatus,
   fetchLibraryState,
   nextLibraryMeta,
   refreshLibraryMeta,
@@ -74,6 +75,29 @@ export function LibraryPanel() {
       alive = false;
     };
   }, []);
+
+  // BLM の同期（BLM に任せたダウンロードの完了でも走る）が進んだら、一覧を読み直す（開いている間だけ・5 秒おき）
+  useEffect(() => {
+    let alive = true;
+    let seen: number | null = null;
+    const tick = async () => {
+      if (document.hidden) return;
+      try {
+        const st = await fetchBlmStatus();
+        if (!alive) return;
+        if (seen !== null && st.at !== seen) void load();
+        seen = st.at;
+      } catch {
+        /* 次の周期で */
+      }
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [load]);
 
   // BOOTH の情報を取る裏の仕事が終わったら読み直す
   useBackgroundTasksFeed(

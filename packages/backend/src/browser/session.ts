@@ -190,7 +190,7 @@ type TabState = {
 };
 
 /** 連携で BLM に任せるときの口（routes/booth.ts が入れる。循環を避けるため） */
-export let blmDelegate: { active(): boolean; launch(url: string): void } | null = null;
+export let blmDelegate: { active(): boolean; launch(url: string, size: Promise<number | null> | null): void } | null = null;
 export function setBlmDelegate(d: typeof blmDelegate) {
   blmDelegate = d;
 }
@@ -613,6 +613,13 @@ class BrowserSession {
       case "Browser.downloadWillBegin": {
         const guid = String(params.guid);
         if (this.downloads.has(guid)) return;
+        if (this.probing) {
+          // 大きさを調べるためのダウンロード。落とさず、URL だけ渡す
+          const f = this.probing;
+          this.probing = null;
+          f(String(params.url));
+          return;
+        }
         void this.fetchDownload(guid, String(params.url), String(params.suggestedFilename));
         return;
       }
@@ -689,10 +696,18 @@ class BrowserSession {
    */
   private noteOpenLink(url: string | undefined): void {
     if (blmDelegate?.active()) {
-      // BLM に任せる設定: 要求の 302 の行き先（`booth-library-manager://…`）を、このサーバーの OS で開く（BLM が受ける）
+      // BLM に任せる設定: 「BLM で DL」の要求を見たら、ファイルの大きさだけ先に調べておき（probeBoothFile）、
+      // 302 の行き先（`booth-library-manager://…`）を、このサーバーの OS で開く（BLM が受ける）
+      const dm = url ? /^https:\/\/booth\.pm\/downloadables\/(\d+)\/deeplink/i.exec(url) : null;
+      if (dm && Date.now() - this.blmProbeAt > 10_000) {
+        this.blmProbeAt = Date.now();
+        this.blmProbe = this.probeBoothFile(dm[1]).catch(() => null);
+      }
       if (url && url.length <= 8000 && /^booth-library-manager:\/\//i.test(url) && Date.now() - this.blmLaunchedAt > 5_000) {
         this.blmLaunchedAt = Date.now();
-        blmDelegate.launch(url);
+        const probe = this.blmProbe;
+        this.blmProbe = null;
+        blmDelegate.launch(url, probe);
       }
       return;
     }
@@ -700,6 +715,10 @@ class BrowserSession {
     // 端末の BLM へは渡さない（BLM なしで落とすため。二重に落とさない）。openLink は常に null
   }
   private blmLaunchedAt = 0;
+  private blmProbeAt = 0;
+  private blmProbe: Promise<number | null> | null = null;
+  /** 大きさを調べている最中（このあいだに始まったダウンロードは、調べるためのもの） */
+  private probing: ((url: string) => void) | null = null;
 
   /** BLM の deeplink の要求を見た品（downloadable id）。同じ要求が 302 で重ねて来ても 1 回だけ落とす */
   private blmSeen = new Map<string, number>();
@@ -730,6 +749,54 @@ class BrowserSession {
     });
     await new Promise((r) => setTimeout(r, 15_000));
     await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+  }
+
+  /**
+   * ファイルの大きさだけ先に調べる: `booth.pm/downloadables/<id>` を別の窓で開き、ブラウザが始めたダウンロードの URL を
+   * ブラウザの Cookie 付きで 1 回だけ GET して、ヘッダー（content-length）を読んだら本体は読まずに閉じる。
+   * 取れなければ null（総量なしの動くバーにする）
+   */
+  async probeBoothFile(downloadableId: string): Promise<number | null> {
+    const cdp = this.cdp;
+    if (!cdp || !/^\d+$/.test(downloadableId)) return null;
+    let targetId: string | null = null;
+    try {
+      const got = new Promise<string | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), 20_000);
+        this.probing = (u) => {
+          clearTimeout(timer);
+          resolve(u);
+        };
+      });
+      ({ targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: `https://booth.pm/downloadables/${downloadableId}`, newWindow: true }));
+      const dlUrl = await got;
+      if (!dlUrl) return null;
+      const abort = new AbortController();
+      const res = await fetch(dlUrl, { headers: await this.requestHeaders(dlUrl), redirect: "follow", signal: abort.signal });
+      const len = Number(res.headers.get("content-length") ?? 0);
+      abort.abort();
+      return res.ok && len > 0 ? len : null;
+    } finally {
+      this.probing = null;
+      if (targetId) await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+    }
+  }
+
+  /** ブラウザの Cookie・UA を付けたヘッダー（ダウンロードを落とすときと同じ） */
+  private async requestHeaders(url: string): Promise<Record<string, string>> {
+    const cdp = this.cdp;
+    if (!cdp) throw new BrowserNotRunningError();
+    const { cookies } = await cdp.send<{ cookies: { name: string; value: string; domain: string; path: string }[] }>("Storage.getCookies");
+    const u = new URL(url);
+    const cookie = cookies
+      .filter((c) => {
+        const d = c.domain.replace(/^\./, "");
+        return (u.hostname === d || u.hostname.endsWith("." + d)) && u.pathname.startsWith(c.path || "/");
+      })
+      .map((c) => `${c.name}=${c.value}`)
+      .join("; ");
+    const { userAgent } = await cdp.send<{ userAgent: string }>("Browser.getVersion");
+    return { ...(cookie ? { cookie } : {}), "user-agent": userAgent };
   }
 
   /** 読むモード用: ネットワークの見張り（外部アプリの deeplink を捕まえる）を入れる。一度だけ */
