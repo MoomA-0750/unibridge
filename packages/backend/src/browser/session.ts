@@ -61,7 +61,20 @@ class Cdp {
   send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      // レンダラーが止まる（JS のダイアログが答えを待つ等）と命令は返らない。待ち続けず失敗にして原因が見えるようにする
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`CDP timeout: ${method}`));
+      }, 45_000);
+      this.pending.set(id, {
+        resolve: ((v: unknown) => {
+          clearTimeout(timer);
+          (resolve as (v: unknown) => void)(v);
+        }) as (v: unknown) => void,
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
       this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   }
@@ -595,6 +608,14 @@ class BrowserSession {
         if (info.targetId !== this.targetId) return;
         this.url = info.url;
         this.title = info.title;
+        return;
+      }
+      case "Page.javascriptDialogOpening": {
+        // サーバーのブラウザには、ダイアログを見せる画面も答える人もいない。放っておくとレンダラーが止まり、ページへの命令が全部返らなくなる
+        // （BOOTH の「BLM で DL」は、起動の合図が来ないと 1.5 秒後に confirm を出す）。confirm・prompt は取り消し、alert・beforeunload は閉じる
+        const type = String(params.type ?? "");
+        reportLog("system", `[Browser] ${type} ダイアログを自動で閉じた: ${String(params.message ?? "").slice(0, 80)}`);
+        void this.cdp?.send("Page.handleJavaScriptDialog", { accept: type === "alert" || type === "beforeunload" }, sessionId).catch(() => {});
         return;
       }
       case "Fetch.requestPaused": {
