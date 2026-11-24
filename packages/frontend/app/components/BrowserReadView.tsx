@@ -107,15 +107,25 @@ export function BrowserReadView({
   const current = useRef<Doc | null>(null);
   /** いま iframe に出しているコピーの、ページの URL と読み込み回数（同じなら差分で直し、違えば出し直す） */
   const applied = useRef({ url: "", load: -1 });
+  /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
+  const again = useRef<{ prep: boolean } | null>(null);
+  const loadRef = useRef<((prep?: boolean) => Promise<void>) | null>(null);
   const load = useCallback(async (prep = true) => {
-    if (loadingRef.current) return;
+    if (loadingRef.current) {
+      again.current = { prep: (again.current?.prep ?? false) || prep };
+      return;
+    }
     loadingRef.current = true;
     setLoading(true);
     try {
       const w = wrapRef.current;
       const size = w && w.clientWidth > 0 ? { width: w.clientWidth, height: w.clientHeight } : undefined;
       if (size) sizeRef.current = size;
-      const d = await fetchBrowserReadable(tab, prep, size);
+      // サーバーが重いとき（ダウンロード中など）に応答が来ないままだと、以後の取り直しがすべて止まるので時間切れにする
+      const d = await Promise.race([
+        fetchBrowserReadable(tab, prep, size),
+        new Promise<never>((_, rej) => window.setTimeout(() => rej(new Error("read timeout")), 30_000)),
+      ]);
       if (!alive.current) return;
       // 画像・フォントは、サーバーが内容の印で配る（/api/browser/res/<印>）。iframe の中は about:srcdoc で
       // 相対 URL が使えないので、画面と同じ生まれの絶対 URL にする（近づいた画像だけブラウザが読む）
@@ -146,11 +156,17 @@ export function BrowserReadView({
       onPage({ url: d.url, title: d.title });
     } catch (e) {
       if (alive.current) setError(e);
+      // 取れなかった回は「見た」印を戻し、次の確認でもう一度取りに行く（印が進んだままだと更新が黙って止まる）
+      seen.current = { load: -2, dom: -1, at: 0 };
     } finally {
       loadingRef.current = false;
       if (alive.current) setLoading(false);
+      const next = again.current;
+      again.current = null;
+      if (next && alive.current) window.setTimeout(() => void loadRef.current?.(next.prep), 300);
     }
   }, [tab, onPage]);
+  loadRef.current = load;
 
   // パネルの幅が変わったら、その幅でサーバーのページを描き直して取り直す（幅で切り替わるページ用）
   useEffect(() => {
