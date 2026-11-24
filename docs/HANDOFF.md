@@ -8,7 +8,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 ## 今の状態（ブランチ `feat/editor-tool-integration`）
 
-- **origin へ push 済みなのは 3753beb まで。以降の約 31 commit は未 push**（本人の指示待ち）。作業ツリーはきれい。
+- **origin へ push 済み（bb9c53f まで。11-23 夜に本人が許可・push 前に認証情報・Cookie・データの点検済み）**。作業ツリーはきれい。
 - **tofu の本番（`C:\Users\MoomA\ub-app\install\unibridge.exe`、画面 3000・backend 3001・Redis 6391）に入っているのは 504afea 相当（読むモードの「操作の転送」まで）**。**7987997 以降（読むモードのダウンロード・BLM の deeplink の受け渡し・data: のダウンロード）は未反映**（本人の指示待ち。確認一覧に載せた）。
 - 本番の戻し方: `install\unibridge.exe --quit` → install の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`ub-app\install-prev-20261123-lib`（直前の版）から戻す → `ub-app\start-app.ps1`。その前の版は `-lib2`。
 
@@ -17,7 +17,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - Web の「ライブラリ」パネル。品の入口は 3 つ: (1) **BLM の同期**（読み取り専用。`booth/blm-reader.ts`・`library/blm-sync.json`。起動時 1 回＋「BLM と同期」。BLM の DB はコピーして `node:sqlite` で読み、BLM のデータには書かない・動かさない。確かめは前後の sha256）(2) **本人が貼った URL／ID**（`booth/item-meta.ts`。公開の `items/<id>.json` を Cookie なし・直列・2 秒以上の間隔・20 件ずつ・30 日キャッシュ。貼った ID は全部「待ち」で、「次の 20 件を取る」を本人が押して進める）(3) **過去の控え**（`snapshot.json`・`links.json`・`installs.json`。読み取り専用。「待ちに足す」で品の ID を待ちに入れる）。
 - BLM のフォルダ（`blm:b<品 id>/…`）は読み取り専用の外の置き場として、取り込み・中身の表示・品ごとの整理に使える（実機で ub-world-test に取り込めた）。品ごとの整理（段階 2a）: Files パネルの「見る場所」が今のプロジェクトのとき「フォルダ／品ごと」。包みの GUID と .meta の GUID を突き合わせる（読むだけ）。
 - **BOOTH の Cookie 系は削除済み**（購入一覧の読み取り・直に落とす・`booth_library`／`booth_download`）。`booth_search`・`booth_item` は本人が残すと決めた（Cookie なし）。
-- 公開版の線引き（本人の方針）: 入れない＝ログイン／Cookie の保管・購入履歴の巡回・DL の自動化・情報の外部送信・購入履歴から ID を拾う手段。入れてよい＝本人が渡した ID の商品情報・DL 済みファイルの整理・BLM の読み取り専用の参照・BLM を開いて本人が押す導線。根拠と BOOTH への問い合わせ案は **Vault の `Human/Projects/Unibridge/booth-公開前の確認メモ.md`**（問い合わせは公開直前に本人がまとめて行う。こちらから送らない。メモへの追記 6〜10 は Vault に**未 commit**＝ほかの変更が混ざっているため）。
+- 公開版の線引き（本人の方針）: 入れない＝ログイン／Cookie の保管・購入履歴の巡回・DL の自動化・情報の外部送信・購入履歴から ID を拾う手段。入れてよい＝本人が渡した ID の商品情報・DL 済みファイルの整理・BLM の読み取り専用の参照・BLM を開いて本人が押す導線。根拠と BOOTH への問い合わせ案は **Vault の `Human/Projects/Unibridge/booth-公開前の確認メモ.md`**（問い合わせは公開直前に本人がまとめて行う。こちらから送らない。メモへの追記 6〜10 は Vault に commit・push 済み）。
 - 併用の原則（BLM は任意・書かない・横取りしない・二重に落とさない・品の鍵は BOOTH の品 id）は `docs/plans/booth-library.md` の「BLM との併用の原則」。
 
 ### ブラウザパネルの「読むモード」— 操作の転送まで反映済み
@@ -36,12 +36,11 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 ## 次のセッションが最初にやること
 
 1. このファイルと `docs/decisions.md` の末尾（11-24）を読む。`git status`・`git log origin/feat/editor-tool-integration..HEAD` で未 push を確かめる。確認一覧（phase-board の check）の自分の項目を見て、本人の返事があれば従う。
-2. 本人の判断を待つもの（下）が決まるまで、push・本番への反映はしない。
+2. 本人の判断を待つもの（下）が決まるまで、本番への反映はしない。
 3. 本人が望めば: 読むモードの deeplink／ダウンロードを本番へ反映（`scripts/deploy-tofu-lib.sh`）。反映後は本物の BOOTH で「BLM で DL」を押して試してもらう。
 
 ## 本人の判断待ち（確認一覧にも載せてある）
 
-- 未 push の約 31 commit を push してよいか（push 前に点検済み＝認証情報・Cookie・データファイルは無し。リポジトリは今 PRIVATE）。
 - 7987997 以降（読むモードのダウンロード・BLM の deeplink）を tofu の本番へ反映してよいか。本物の BOOTH＋BLM で押して試す（deeplink の payload の形・BLM が受けて落とすか・サーバーのブラウザが BOOTH にログイン済みか）。
 - **公開前の整理**（公開リポジトリにする前に必ず）: (1) 全 commit の作者メールが個人の gmail（noreply に・履歴の作り直しと一緒に）(2) `docs/` に個人のパス（`C:\Users\MoomA\…`）・購入品の名前・試験の記録がある（作業メモは除く）(3) 履歴に、削除済みの Cookie を借りるコードが残る（そのまま出すか作り直すかを公開直前に決める）(4) commit メッセージの `Claude-Session:` のリンク。
 - tofu のライブラリで「過去の一覧の控えに …件」→「待ちに足す」→「次の 20 件を取る」を本人が押す（本番にはまだ足していない）。
