@@ -187,6 +187,12 @@ type TabState = {
   openLink: { seq: number; url: string } | null;
 };
 
+/** 連携で BLM に任せるときの口（routes/booth.ts が入れる。循環を避けるため） */
+export let blmDelegate: { active(): boolean; launch(url: string): void } | null = null;
+export function setBlmDelegate(d: typeof blmDelegate) {
+  blmDelegate = d;
+}
+
 export const MAIN_TAB = "main";
 const tabScope = new AsyncLocalStorage<string>();
 
@@ -680,9 +686,18 @@ class BrowserSession {
    * ネットワークで見た URL から、BOOTH の「BLM で DL」の要求を拾い、サーバーで落とす（noteBlmRequest）。
    */
   private noteOpenLink(url: string | undefined): void {
+    if (blmDelegate?.active()) {
+      // BLM に任せる設定: 要求の 302 の行き先（`booth-library-manager://…`）を、このサーバーの OS で開く（BLM が受ける）
+      if (url && url.length <= 8000 && /^booth-library-manager:\/\//i.test(url) && Date.now() - this.blmLaunchedAt > 5_000) {
+        this.blmLaunchedAt = Date.now();
+        blmDelegate.launch(url);
+      }
+      return;
+    }
     this.noteBlmRequest(url);
     // 端末の BLM へは渡さない（BLM なしで落とすため。二重に落とさない）。openLink は常に null
   }
+  private blmLaunchedAt = 0;
 
   /** BLM の deeplink の要求を見た品（downloadable id）。同じ要求が 302 で重ねて来ても 1 回だけ落とす */
   private blmSeen = new Map<string, number>();

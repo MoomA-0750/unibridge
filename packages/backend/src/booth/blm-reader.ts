@@ -50,7 +50,7 @@ export type BlmSync = {
   directory: string | null;
   items: BlmItem[];
 };
-export type BlmSettings = { allowedVersions?: number[] };
+export type BlmSettings = { allowedVersions?: number[]; /** BLM に任せる（「BLM で DL」をこのサーバーの BLM へ渡す） */ delegate?: boolean };
 export type BlmStatus = {
   /** BLM の DB が見つかった */
   available: boolean;

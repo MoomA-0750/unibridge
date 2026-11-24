@@ -1,4 +1,5 @@
 import fs from "fs";
+import { execFile } from "child_process";
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
@@ -14,6 +15,8 @@ import { BlmUnavailable, allowBlmVersion, blmStatus, syncBlm } from "../booth/bl
 import { META_MAX_PER_RUN, parseItemId, startMetaFetch } from "../booth/item-meta.js";
 import { isValidProjectId } from "../projects/scope.js";
 import { readScanGroup, readScanSummary, startScan } from "../booth/library-scan.js";
+import { reportLog } from "../logs/bus.js";
+import { setBlmDelegate } from "../browser/session.js";
 import { libraryState, libraryStore } from "../booth/library.js";
 
 // ---------------------------------------------------------------------------
@@ -198,6 +201,22 @@ boothRouter.post("/library/blm/sync", (c) => {
     if (e instanceof BlmUnavailable) return c.json({ ...blmStatus(), synced: 0, reason: e.code }, e.code === "no_db" ? 404 : 409);
     return c.json(apiError("booth_failed", { detail: String(e instanceof Error ? e.message : e) }), 500);
   }
+});
+
+// 「BLM に任せる」: 「BLM で DL」の deeplink を、このサーバーの BLM へ渡す（切ると、サーバーが自分で落とす）
+boothRouter.post("/library/blm/delegate", zValidator("json", z.object({ delegate: z.boolean() })), (c) => {
+  const store = libraryStore();
+  store.saveBlmSettings({ ...store.blmSettings(), delegate: c.req.valid("json").delegate });
+  return c.json({ ...blmStatus(), delegate: c.req.valid("json").delegate });
+});
+setBlmDelegate({
+  active: () => libraryStore().blmSettings().delegate === true && process.platform === "win32",
+  launch: (url) => {
+    reportLog("system", "[BLM] deeplink を OS で開く");
+    execFile("rundll32", ["url.dll,FileProtocolHandler", url], (e) => {
+      if (e) reportLog("system", `[BLM] 開けなかった: ${e.message}`, "error");
+    });
+  },
 });
 
 boothRouter.post("/library/blm/allow", zValidator("json", z.object({ version: z.number().int().positive() })), (c) => {
