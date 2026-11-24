@@ -17,6 +17,24 @@ export type MhtmlPart = { location: string; contentId: string; type: string; cha
 
 /** 埋め込む画像・フォントの上限（これを超えるものは埋め込まない）と、全体の上限 */
 export const MAX_IMAGE_BYTES = 1536 * 1024;
+/**
+ * ページの字体（font-family）が読めなかったとき（読むモードはフォントを一部しか持ってこない）、UI の字体（Murecho。
+ * 画面側が `UBMurecho` の名前で @font-face を入れる）で出す。一覧の中の「総称の字体（sans-serif など）」の前に挟む
+ * （総称は必ず当たるので、後ろに置くと使われない）
+ */
+const GENERIC_FAMILY = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|emoji|math|fangsong)$/i;
+export function withFontFallback(css: string): string {
+  return css.replace(/(font-family\s*:\s*)([^;}{]+)/gi, (m, head: string, list: string) => {
+    if (/var\(|^\s*(inherit|initial|unset|revert)/i.test(list) || /UBMurecho/.test(list)) return m;
+    const imp = /\s*!important\s*$/i.exec(list)?.[0] ?? "";
+    const items = list.slice(0, list.length - imp.length).split(",");
+    let at = items.findIndex((x) => GENERIC_FAMILY.test(x.trim()));
+    if (at < 0) at = items.length;
+    items.splice(at, 0, ' "UBMurecho"');
+    return `${head}${items.join(",").trim()}${imp}`;
+  });
+}
+
 export const MAX_FONT_BYTES = 1024 * 1024;
 export const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
 /** split（配る）のときの 1 つの上限。全体の上限は無い（resource-store が合計を見て古い順に手放す） */
@@ -283,13 +301,13 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     return `<${name}${out.length ? " " + out.join(" ") : ""}${slash ? " /" : ""}>`;
   });
 
-  html = html.replace(/\u0000STYLE(\d+)\u0000/g, (_m, i: string) => styles[Number(i)] ?? "");
+  html = html.replace(/\u0000STYLE(\d+)\u0000/g, (_m, i: string) => withFontFallback(styles[Number(i)] ?? ""));
 
   // --- 外を読まない・スクリプトなしの CSP と、文字コード ---
   // 配る形では、画像・フォントはこちら（画面と同じ生まれ）から読む。`__UB_ORIGIN__` は画面が自分の生まれに置き換える
   const origin = opts.split ? " __UB_ORIGIN__" : "";
   const csp = `default-src 'none'; img-src data:${origin}; style-src 'unsafe-inline' data:${origin}; font-src data:${origin}; media-src data:; form-action 'none'; base-uri 'none'`;
-  const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`;
+  const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html{font-family:"UBMurecho",sans-serif}</style>`;
   if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${metas}`);
   else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${metas}</head>`);
   else html = `<!doctype html><html><head>${metas}</head><body>${html}</body></html>`;

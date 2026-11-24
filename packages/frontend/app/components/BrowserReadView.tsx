@@ -34,6 +34,39 @@ const EVENT_MAX_MS = 2200;
 const RESIZE_SETTLE_MS = 900;
 type Doc = { html: string; url: string; title: string };
 
+/**
+ * UI の字体（Murecho。Next が配る @font-face）を、読むモードのページへ `UBMurecho` の名前で渡す。
+ * ページの字体が読めないときの代わり（backend が font-family の一覧に `UBMurecho` を挟む）。
+ * iframe は同じ生まれ（allow-same-origin）なので、画面と同じ場所の字体ファイルをそのまま読める
+ */
+let uiFontCss: string | null = null;
+function uiFontStyle(): string {
+  if (uiFontCss === null) {
+    const out: string[] = [];
+    for (const sheet of Array.from(document.styleSheets)) {
+      let rules: CSSRuleList;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      for (const r of Array.from(rules)) {
+        if (r instanceof CSSFontFaceRule && /murecho/i.test(r.style.getPropertyValue("font-family")) && /url\(/.test(r.style.getPropertyValue("src"))) {
+          out.push(
+            r.cssText
+              .replace(/font-family:\s*[^;]+;/i, 'font-family: "UBMurecho";')
+              .replace(/url\(\s*["']?([^"')]+)["']?\s*\)/g, (_m, u: string) => `url("${new URL(u, document.baseURI).href}")`),
+          );
+        }
+      }
+    }
+    // まだ読み込まれていなければ、次の機会に取り直す
+    uiFontCss = out.length ? `<style>${out.join("\n")}</style>` : null;
+    return uiFontCss ?? "";
+  }
+  return uiFontCss;
+}
+
 export function BrowserReadView({
   tab,
   active,
@@ -87,7 +120,10 @@ export function BrowserReadView({
       // 画像・フォントは、サーバーが内容の印で配る（/api/browser/res/<印>）。iframe の中は about:srcdoc で
       // 相対 URL が使えないので、画面と同じ生まれの絶対 URL にする（近づいた画像だけブラウザが読む）
       const origin = window.location.origin;
-      const html = d.html.replace(/ub-res:\/\//g, `${origin}/api/browser/res/`).replace(/__UB_ORIGIN__/g, origin);
+      const html = d.html
+        .replace(/ub-res:\/\//g, `${origin}/api/browser/res/`)
+        .replace(/__UB_ORIGIN__/g, origin)
+        .replace(/<head\b[^>]*>/i, (m) => `${m}${uiFontStyle()}`);
       // 読んでいた位置は、同じページを取り直したときだけ戻す（別のページは一番上から）
       // 同じページ（URL も読み込み回数も同じ）の取り直しは、iframe を作り直さず**差分で直す**
       // （打っている文字・フォーカス・スクロール・開いたメニューが飛ばない）。別のページ・読み込み直しは出し直す
