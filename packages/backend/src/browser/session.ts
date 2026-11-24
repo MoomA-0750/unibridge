@@ -677,14 +677,42 @@ class BrowserSession {
   }
 
   /**
-   * 開けない外部アプリの URL を覚える。**BOOTH Library Manager の `booth-library-manager://` だけ**（ほかの
-   * アプリの URL は覚えない）。覚えた URL は /state で画面の端末へ渡り、その端末（本人の BLM が入っている PC）が開く。
-   * URL には中身が入りうるので、ログには書かない
+   * ネットワークで見た URL から、BOOTH の「BLM で DL」の要求を拾い、サーバーで落とす（noteBlmRequest）。
    */
   private noteOpenLink(url: string | undefined): void {
-    if (!url || url.length > 8000 || !/^booth-library-manager:\/\//i.test(url)) return;
-    const tab = this.t();
-    tab.openLink = { seq: (tab.openLink?.seq ?? 0) + 1, url };
+    this.noteBlmRequest(url);
+    // 端末の BLM へは渡さない（BLM なしで落とすため。二重に落とさない）。openLink は常に null
+  }
+
+  /** BLM の deeplink の要求を見た品（downloadable id）。同じ要求が 302 で重ねて来ても 1 回だけ落とす */
+  private blmSeen = new Map<string, number>();
+
+  /**
+   * 「BLM で DL」を押すと、ブラウザは `booth.pm/downloadables/<id>/deeplink`（→ 302 で BLM のスキーム）を
+   * 要求する。BLM が無くても落とせるように、同じファイルを普通のダウンロードとして別の窓で落とす
+   * （サーバーのブラウザのログインのまま。押した 1 件だけ・Cookie は取り出さない・自動の巡回なし）
+   */
+  private noteBlmRequest(url: string | undefined): void {
+    const m = url ? /^https:\/\/booth\.pm\/downloadables\/(\d+)\/deeplink/i.exec(url) : null;
+    if (!m) return;
+    const now = Date.now();
+    if (now - (this.blmSeen.get(m[1]) ?? 0) < 10_000) return;
+    this.blmSeen.set(m[1], now);
+    void this.downloadBoothFile(m[1]).catch((e) =>
+      reportLog("system", `[Browser] BOOTH download failed: ${e instanceof Error ? e.message : String(e)}`, "error"),
+    );
+  }
+
+  /** `booth.pm/downloadables/<id>` を別の窓で開いて落とさせ（ダウンロードは onEvent が受ける）、窓を閉じる */
+  async downloadBoothFile(downloadableId: string): Promise<void> {
+    const cdp = this.cdp;
+    if (!cdp || !/^\d+$/.test(downloadableId)) throw new BrowserNotRunningError();
+    const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", {
+      url: `https://booth.pm/downloadables/${downloadableId}`,
+      newWindow: true,
+    });
+    await new Promise((r) => setTimeout(r, 15_000));
+    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
   }
 
   /** 読むモード用: ネットワークの見張り（外部アプリの deeplink を捕まえる）を入れる。一度だけ */
