@@ -3197,6 +3197,16 @@ export function syncBlm(): Promise<BlmStatus & { synced: number }> {
   return request("/api/booth/library/blm/sync", { method: "POST" });
 }
 
+/** 連携の前の確認: BLM が動いているか・BLM へ移すファイル（unibridge 側にあるもの） */
+export function fetchBlmIntegratePlan(id: number): Promise<{ id: number; blmRunning: boolean; files: string[] }> {
+  return request(`/api/booth/library/blm/integrate/${id}`, { cache: "no-store" });
+}
+
+/** この品を BLM へ引き渡す（BLM の DB へ足し、ファイルを BLM の保存先へ移す）。stopBlm: 動いている BLM を止めてよい */
+export function integrateBlmItem(id: number, stopBlm: boolean): Promise<{ id: number; moved: string[] }> {
+  return request("/api/booth/library/blm/integrate", { method: "POST", body: JSON.stringify({ id, stopBlm }) });
+}
+
 export function allowBlmVersion(version: number): Promise<BlmStatus> {
   return request("/api/booth/library/blm/allow", { method: "POST", body: JSON.stringify({ version }) });
 }

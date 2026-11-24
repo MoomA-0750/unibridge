@@ -13,6 +13,8 @@ import {
   allowBlmVersion,
   saveLibraryItem,
   syncBlm,
+  fetchBlmIntegratePlan,
+  integrateBlmItem,
   type LibraryItemState,
   type LibraryStateResult,
 } from "@/lib/api";
@@ -124,6 +126,21 @@ export function LibraryPanel() {
       toast(t("library.add_failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
     } finally {
       setAdding(false);
+    }
+  };
+
+  // この品を BLM へ引き渡す（本人が 1 品ずつ押したときだけ）。BLM が動いていれば、止めてよいか確かめる
+  const integrate = async (it: LibraryItemState) => {
+    if (it.id == null) return;
+    try {
+      const plan = await fetchBlmIntegratePlan(it.id);
+      if (!window.confirm(t(plan.blmRunning ? "library.blm.integrate_confirm_running" : "library.blm.integrate_confirm", { n: plan.files.length }))) return;
+      await integrateBlmItem(it.id, plan.blmRunning);
+      toast(t("library.blm.integrate_done", { n: plan.files.length }));
+    } catch (e) {
+      toast(t("library.blm.integrate_failed", { reason: e instanceof Error ? e.message : String(e) }), "error");
+    } finally {
+      await load();
     }
   };
 
@@ -336,6 +353,8 @@ export function LibraryPanel() {
             onRefetch={() => refetch(it.key)}
             onRemoveAdded={() => it.id != null && removeAdded(it.id)}
             currentProject={current?.id ?? null}
+            blmAvailable={!!state?.blm?.available}
+            onIntegrate={() => void integrate(it)}
           />
         ))}
       </ul>
@@ -362,7 +381,11 @@ function LibraryRow({
   onRefetch,
   onRemoveAdded,
   currentProject,
+  blmAvailable,
+  onIntegrate,
 }: {
+  blmAvailable: boolean;
+  onIntegrate: () => void;
   item: LibraryItemState;
   open: boolean;
   onToggle: () => void;
@@ -487,6 +510,11 @@ function LibraryRow({
             {item.id != null && (
               <button type="button" className={`${ui.button} ${ui.buttonSm}`} onClick={onRefetch}>
                 {t("library.refetch")}
+              </button>
+            )}
+            {blmAvailable && item.id != null && !item.blm && files.some((f) => f.downloads.some((d) => !d.path.startsWith("blm:"))) && (
+              <button type="button" className={`${ui.button} ${ui.buttonSm}`} title={t("library.blm.integrate_hint")} onClick={onIntegrate}>
+                {t("library.blm.integrate")}
               </button>
             )}
             {item.added && (
