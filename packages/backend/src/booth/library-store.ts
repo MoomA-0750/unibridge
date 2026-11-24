@@ -374,15 +374,17 @@ export function buildLibraryState(o: {
       booth = { ...base, ...(booth?.added ? { added: true } : {}), tags: blmItem.overwrittenTags ?? base.tags ?? [] };
       // BLM の品のファイル: フォルダの中の .unitypackage・zip を、読み取り専用の外の置き場として出す
       for (const f of blmItem.files) {
-        fileStates.push({
-          downloadableId: null,
-          name: f.path.slice(f.path.lastIndexOf("/") + 1),
-          downloads: [{ path: f.path, size: f.size, how: "recorded" }],
-          installedIn: [],
-          source: "blm",
-        });
-        const ins = installsBySource.get(f.path) ?? [];
-        fileStates[fileStates.length - 1].installedIn = ins.map((x) => ({ ...x }));
+        const name = f.path.slice(f.path.lastIndexOf("/") + 1);
+        const ins = (installsBySource.get(f.path) ?? []).map((x) => ({ ...x }));
+        // 一覧の控えにある同名のファイルの行が「まだ落としていない」なら、その行を埋める（引き渡し・BLM で落としたあとに同じ名前の行が 2 つ出ない）
+        const empty = fileStates.find((x) => x.source !== "blm" && x.downloads.length === 0 && x.name === name);
+        if (empty) {
+          empty.downloads = [{ path: f.path, size: f.size, how: "recorded" }];
+          empty.installedIn = ins;
+          empty.source = "blm";
+          continue;
+        }
+        fileStates.push({ downloadableId: null, name, downloads: [{ path: f.path, size: f.size, how: "recorded" }], installedIn: ins, source: "blm" });
       }
     }
     if (booth?.status === "ok" || booth?.status === "gone") {
