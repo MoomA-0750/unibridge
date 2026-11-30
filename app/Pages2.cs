@@ -280,13 +280,12 @@ sealed class DownloadsPage : PageBase
     {
         var sel = listView.SelectedItems.Cast<Grid>().Select(g => (Item)g.Tag).ToList();
         if (sel.Count == 0) return;
-        var dlg = new ContentDialog
-        {
-            XamlRoot = XamlRoot, Title = L.T($"{sel.Count} 件を削除しますか？", $"Delete {sel.Count} item(s)?"),
-            Content = L.T("ごみ箱には入りません。元に戻せません。\n\n", "They will not go to the Recycle Bin and cannot be restored.\n\n") + string.Join("\n", sel.Take(8).Select(i => "・" + Path.GetFileName(i.Path))) + (sel.Count > 8 ? "\n…" : ""),
-            PrimaryButtonText = L.T("削除", "Delete"), CloseButtonText = L.T("やめる", "Cancel"), DefaultButton = ContentDialogButton.Close,
-        };
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+        // ContentDialog は押しても出なかった（実機 12-01）。ほかの確認と同じ ConfirmWindow（別窓）にする
+        var ok = await ConfirmWindow.Ask(
+            L.T($"{sel.Count} 件を削除しますか？", $"Delete {sel.Count} item(s)?"),
+            L.T("ごみ箱には入りません。元に戻せません。\n\n", "They will not go to the Recycle Bin and cannot be restored.\n\n") + string.Join("\n", sel.Take(8).Select(i => "・" + Path.GetFileName(i.Path))) + (sel.Count > 8 ? "\n…" : ""),
+            L.T("削除", "Delete"), L.T("やめる", "Cancel"));
+        if (!ok) return;
         await Task.Run(() =>
         {
             foreach (var i in sel)

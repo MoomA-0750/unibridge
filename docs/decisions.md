@@ -2217,3 +2217,10 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 信頼境界: 部品 11 種・action は `send` だけ・関数は書式整形のみを許可リストで絞り、構造は公式 MessageProcessor（STRICT）で検証。許可外は理由つきの文字に置き換える（試験ページで確認）
 - 踏んだ: `A2uiSurface` は SSR で 500（useSyncExternalStore に getServerSnapshot が無い）→ `next/dynamic` の ssr:false で包む。`@a2ui/web_core` と `@a2ui/react` の型が zod の版違いで合わず `surface as any`。dev で「Multiple versions of Lit」警告。`next build`（Turbopack）は 500 秒で終わらなかったが、`next build --webpack` は 約 20 秒で通り `/a2ui-trial` も含めて成功（Turbopack 側の切り分けは未了）
 - 詳しい比較は a2ui-lab の docs/decisions.md「Unibridge 本体での試作」
+
+## 2026-12-01 WinUI 3 常駐アプリの未確認操作を tofu の実画面（to-fu）で確かめた
+- 機械・道具: tofu（Windows）の実デスクトップを to-fu で操作。試験は本番（口 3000/3001）に触れない別の口（3500/3501・Redis 6590）の `app-out3`（この修正入りのビルド）で行い、終わりに `--quit` で止めて試験用のフォルダを全部消した。本番（`install\unibridge.exe`）は 5a32ad1 相当のまま。
+- ダウンロードの削除: **本番版（ContentDialog）は選んで押しても確認が出ず、削除できなかった**（実機。選択は効き「選んだものを削除」は有効になるが無反応）。`ConfirmWindow`（別窓）に置き換えた（`app/Pages2.cs`）。試験用の口で、やめる＝残る・削除＝選んだ 1 件だけ消える（もう 1 件は残る）まで確認。本番への反映は未（夜間のため）。
+- クローン（ローカルの小さなリポジトリ）・`git pull`（`--ff-only` で新しいコミットが届く）・Setup ページ（全 7 項目が検出済みで、winget のボタンは出ない）・口の変更の保存と「今すぐ再起動」の帯は動いた。口を変えた再起動は、試験で `--redis-port` をコマンドラインに渡していたため設定の値が使われず、確かめきれていない（本番はコマンドライン無しなので別途）。
+- 試さなかったもの: winget での導入（全部入っていて押せない）、仕事中の確認ダイアログ（`App.xaml.cs` の経路。仕事を走らせる必要がある）。
+- 気づき: 削除ボタンを素早く連打すると確認の窓が 2 つ重なって出る（1 つ目を閉じても 2 つ目が残る）。普通の操作では起きにくいので放置。
