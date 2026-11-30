@@ -60,6 +60,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - 通った: A2UI 試作 `/a2ui-trial`（general-console＝この Linux 機の dev server・Playwright で、チェック／スライダー／文字／送信・許可外の拒否まで）。tofu 本番の画面が開き Unity が起動・停止できた。
 - 追記: メモリが空いたあと、tofu 本番のライブラリのパネル（BLM 同期の表示・品の展開・「BLM へ引き渡す」ボタンの表示）を Linux の Playwright で確認済み。ボタンは押していない。
 - 残り: 確認一覧 9 件は完了にしていない。Preview・UI の動き・BLM 引き渡しボタンの押下は未確認。Inspector の戻り（Unity の窓）・WinUI 3 常駐アプリ・Web Push は本人の目・端末が要る。詳細は agent-mode の 2026-12-01/unibridge-58ff785d.md。
+- 追記（12-01・本人了承の to-fu 実機確認）: WinUI 3 アプリの「ダウンロードの削除」は本番版で確認が出ず消せなかったので ConfirmWindow に直した（b7df000・**本番未反映**）。クローン・git pull・口の保存と再起動の帯は試験用の口で通った。後片付け（tofu の UnityProjects・ub-app の clone-src・data-tray3・app-out3）が安全装置に止められ残っている。詳細は decisions.md 12-01。
 - 機械: mac-computer は家の常時 Mac、cramshell は持ち歩きの MacBook、cramgent はその中の omarchy。確かめたときは機械名を書く。
 
 ## 次のセッションが最初にやること
