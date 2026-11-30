@@ -2215,5 +2215,5 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 ## 2026-11-30 A2UI の併用を 1 場面だけ試作（ブランチ feat/a2ui-trial。main には入れない）
 - 何: 返答の ```unibridge-a2ui（A2UI 1.0 の createSurface 1 件）を `@a2ui/react` で描く `A2uiCard`（`app/components/A2uiCard.tsx`）を足した。既存の values・choices は置き換えない。場面は「チェック・スライダー・文字欄で条件を集めて、押すと発言として送る」フォーム（選択肢のボタンでは足りない場合）。試験ページ `/a2ui-trial`（Claude を呼ばずに固定の塊を描く）
 - 信頼境界: 部品 11 種・action は `send` だけ・関数は書式整形のみを許可リストで絞り、構造は公式 MessageProcessor（STRICT）で検証。許可外は理由つきの文字に置き換える（試験ページで確認）
-- 踏んだ: `A2uiSurface` は SSR で 500（useSyncExternalStore に getServerSnapshot が無い）→ `next/dynamic` の ssr:false で包む。`@a2ui/web_core` と `@a2ui/react` の型が zod の版違いで合わず `surface as any`。dev で「Multiple versions of Lit」警告。`next build` は 500 秒で終わらず未確認（本ブランチ以前から遅いのかは未切り分け）
+- 踏んだ: `A2uiSurface` は SSR で 500（useSyncExternalStore に getServerSnapshot が無い）→ `next/dynamic` の ssr:false で包む。`@a2ui/web_core` と `@a2ui/react` の型が zod の版違いで合わず `surface as any`。dev で「Multiple versions of Lit」警告。`next build`（Turbopack）は 500 秒で終わらなかったが、`next build --webpack` は 約 20 秒で通り `/a2ui-trial` も含めて成功（Turbopack 側の切り分けは未了）
 - 詳しい比較は a2ui-lab の docs/decisions.md「Unibridge 本体での試作」
