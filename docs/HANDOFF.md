@@ -55,6 +55,12 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - tofu の BLM は私が止めて開き直した（今は動いている）。試験で落ちた直の 80MB の psd は消した。ただし BLM 経由で b6667755（Chibi_DressUpTool 7.6MB）が BLM に落ちた（試験の副作用。BLM のフォルダなのでそのまま）。
 - 連携の DB の控えは tofu の `~/.unibridge/library/blm-backups/`。
 
+## 11-30 夜の実機確認の巡回（結果）
+
+- 通った: A2UI 試作 `/a2ui-trial`（general-console＝この Linux 機の dev server・Playwright で、チェック／スライダー／文字／送信・許可外の拒否まで）。tofu 本番の画面が開き Unity が起動・停止できた。
+- 残り: 確認一覧 9 件は完了にしていない。この Linux 機のメモリが空き約 250MB で Chromium が落ち、ライブラリ・Preview・UI の動き・BLM 引き渡しボタンは未確認。Inspector の戻り（Unity の窓）・WinUI 3 常駐アプリ・Web Push は本人の目・端末が要る。詳細は agent-mode の 2026-12-01/unibridge-58ff785d.md。
+- 機械: mac-computer は家の常時 Mac、cramshell は持ち歩きの MacBook、cramgent はその中の omarchy。確かめたときは機械名を書く。
+
 ## 次のセッションが最初にやること
 
 1. このファイルと `docs/decisions.md` の末尾（11-24）を読む。`git status`・`git log origin/feat/editor-tool-integration..HEAD` で未 push を確かめる。確認一覧（phase-board の check）の自分の項目を見て、本人の返事があれば従う。
