@@ -9,6 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@a2ui/markdown-it": "0.2.4",
+    "@a2ui/react": "0.16.1",
+    "@a2ui/web_core": "0.16.1",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/language": "^6.13.1",

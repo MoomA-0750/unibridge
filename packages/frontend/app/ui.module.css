@@ -4050,6 +4050,14 @@ input.field[type="search"] {
 }
 
 /* 選択肢（ChoicesCard）。押すとその答えを送る */
+/* 【試作】A2UI で描く場面の枠（choicesCard と同じ見た目の枠） */
+.a2uiCard {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px dashed var(--border, #888);
+  border-radius: 8px;
+}
+
 .choicesCard {
   display: flex;
   flex-direction: column;

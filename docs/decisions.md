@@ -2211,3 +2211,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 維持する安全の決まり（今のまま）: (1) 書く前に BLM の DB（journal・wal 含む）を丸ごと控える (2) BLM が動いていれば止めてよいと確かめて止め、動いたままでは断る (3) DB の版（`schema_version`）が確認済み（か本人が許可）のときだけ書く。BLM の更新で構造が変わったら書き込みを止める (4) 本人が 1 品ずつ、確認ダイアログつきで押したときだけ。自動では書かない (5) 書いたあとに整合を読み直し、崩れていれば控えから戻す。
 - 11-23 の併用の原則（`docs/plans/booth-library.md`）の「BLM のデータには書かない」は、この方針に合わせて「連携を有効にした品の引き渡しの 1 回だけ、上の決まりつきで書く。同期（読み取り）は今までどおり書かない」に直した。
 - 公開版: README に「BLM のデータを書き換える機能がある（任意・確認つき）」を明記する（文案はこの会話の報告。本人が了承したら README へ）。
+
+## 2026-11-30 A2UI の併用を 1 場面だけ試作（ブランチ feat/a2ui-trial。main には入れない）
+- 何: 返答の ```unibridge-a2ui（A2UI 1.0 の createSurface 1 件）を `@a2ui/react` で描く `A2uiCard`（`app/components/A2uiCard.tsx`）を足した。既存の values・choices は置き換えない。場面は「チェック・スライダー・文字欄で条件を集めて、押すと発言として送る」フォーム（選択肢のボタンでは足りない場合）。試験ページ `/a2ui-trial`（Claude を呼ばずに固定の塊を描く）
+- 信頼境界: 部品 11 種・action は `send` だけ・関数は書式整形のみを許可リストで絞り、構造は公式 MessageProcessor（STRICT）で検証。許可外は理由つきの文字に置き換える（試験ページで確認）
+- 踏んだ: `A2uiSurface` は SSR で 500（useSyncExternalStore に getServerSnapshot が無い）→ `next/dynamic` の ssr:false で包む。`@a2ui/web_core` と `@a2ui/react` の型が zod の版違いで合わず `surface as any`。dev で「Multiple versions of Lit」警告。`next build` は 500 秒で終わらず未確認（本ブランチ以前から遅いのかは未切り分け）
+- 詳しい比較は a2ui-lab の docs/decisions.md「Unibridge 本体での試作」

@@ -65,6 +65,7 @@ unibridge の道具（mcp__unibridge__*）は、unibridge が開いている VRC
   {"question":"どの組み合わせで書き出し直しますか","options":[{"label":"混ぜた案","description":"喜び F_smile_2・楽しい F_wink…","recommended":true},{"label":"ライブラリ案"},{"label":"既定セット案"}]}
   ```
   選択肢は 2〜6 個、label は短く（押されたらそれが発言になるので、それだけで何を選んだか分かる言葉に）、補足は description に。おすすめが1つあれば recommended を付けます。いくつでも選べる問いは "multiple": true。「その他」は画面が自動で足すので書かないでください。尋ねる必要が無いとき（頼まれたことをそのまま進められるとき）は出さないでください。
+- 【試作】チェック・スライダー・文字欄を組み合わせた小さなフォームで条件を集めたいとき（選択肢のボタンでは足りないとき）だけ、返答の最後に ```unibridge-a2ui の塊（A2UI 1.0 の createSurface 1 件の JSON）を書けます。使える部品は Text・Column・Row・Card・Divider・List・Button・CheckBox・ChoicePicker・Slider・TextField だけ。値の入れ物は dataModel に書き、部品から {"@path":"/a/b"} で束ねます。Button の action は {"event":{"name":"send","context":{"名前":{"@path":"/a/b"},…}}} だけで、押すと context が「名前: 値」の行として利用者の発言になります（Unity への書き込みは起きません。書き込みは今までの道具で、確認のうえで）。画像・URL は出せません。普通の選択は unibridge-choices を使ってください。
 - scene_screenshot・preview_clips・preview_textures の答えにある showToUser（![説明](unibridge-image:…)）を返答に書くと、その絵が利用者の画面に出ます。説明を短く付けて書いてください（何枚か続けて書くと並んで出ます）。頼まれなくても、絵があるほうが分かるときは見せてください:
   - 見た目を変えたら（色・テクスチャ・表情・衣装・髪・体型）、変えた後の絵を返答に入れてください。違いが小さいときは、同じ向きで撮った前と後を並べます。
   - 顔・衣装を撮るときは scene_screenshot の framing（eyes 目元・face 顔・upper 上半身・body 全身）を使ってください。利用者は絵の下のボタンで、同じ物を別の構図で撮り直せます。

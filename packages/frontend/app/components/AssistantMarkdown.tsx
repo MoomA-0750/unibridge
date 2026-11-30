@@ -6,6 +6,7 @@ import { assistantImageUrl, fetchAssistantShot, reframeAssistantImage, type Shot
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 import { ValuesCard, parseValuesSpec } from "./ValuesCard";
+import { A2uiCard, A2uiError, parseA2uiSpec } from "./A2uiCard";
 import { ChoicesCard, parseChoicesSpec } from "./ChoicesCard";
 import { BoothCards, parseBoothSpec } from "./BoothCards";
 import { XCards, parseXSpec } from "./XCards";
@@ -331,6 +332,13 @@ export function AssistantMarkdown({ text }: { text: string }) {
             if (b.lang === "unibridge-choices") {
               const spec = parseChoicesSpec(b.text);
               if (spec) return <ChoicesCard key={k} spec={spec} />;
+              if (!b.closed) return null;
+            }
+            // 【試作】A2UI で描く場面（許可した部品・action だけ。検証に落ちたら理由を出す）
+            if (b.lang === "unibridge-a2ui") {
+              const spec = parseA2uiSpec(b.text);
+              if (spec && "created" in spec) return <A2uiCard key={k} spec={spec} />;
+              if (spec) return <A2uiError key={k} message={spec.error} />;
               if (!b.closed) return null;
             }
             // BOOTH の商品カード（押すとブラウザパネルで開く）
