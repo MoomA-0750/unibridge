@@ -54,8 +54,8 @@ import { isBlmRel, resolveBlmPath } from "../booth/blm-reader.js";
 import { compress } from "hono/compress";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { fetchFonts, toReadable } from "../browser/readable.js";
-import { getResource, putResource } from "../browser/resource-store.js";
+import { fetchFonts, isPublicHost, MAX_SERVED_IMAGE_BYTES, toReadable } from "../browser/readable.js";
+import { getResource, isServable, putResource, registerUrl, urlRef, type StoredResource } from "../browser/resource-store.js";
 import {
   DownloadPathError,
   extractZip,
@@ -101,17 +101,23 @@ browserRouter.post("/downloads/:id/cancel", (c) =>
   c.json({ cancelled: browserSession.cancelDownload(c.req.param("id")) }),
 );
 
-browserRouter.get("/state", (c) =>
-  c.json({
+// `?load=<n>&dom=<n>` を付けると長いポーリング: その値と同じ間は、変わるか約 20 秒経つまで待って返す（読むモードが
+// 変化にすぐ気づくため。前は 1.5 秒ごとに聞いていた）
+browserRouter.get("/state", async (c) => {
+  const load = Number(c.req.query("load"));
+  const dom = Number(c.req.query("dom"));
+  if (Number.isInteger(load) && Number.isInteger(dom) && browserSession.running) await browserSession.waitChange(load, dom, 20_000);
+  return c.json({
     running: browserSession.running,
     url: browserSession.url,
     title: browserSession.title,
     loadSeq: browserSession.loadSeq,
+    docSeq: browserSession.docSeq,
     domSeq: browserSession.domSeq,
     openLink: browserSession.openLink,
     downloads: browserSession.listDownloads(),
-  }),
-);
+  });
+});
 
 // 読むモード: 読み込み後のページを 1 枚の HTML にして返す（画面が sandbox の iframe で描く）。
 // 動画・canvas・動きは出ない静的なコピー。外へは何も取りに行かない。
@@ -169,13 +175,50 @@ browserRouter.post("/readable/events", zValidator("json", z.object({ events: z.a
 });
 
 // 読むモードの画像・フォント（内容の印で配る。長期キャッシュ）
-browserRouter.get("/res/:id", (c) => {
-  const r = getResource(c.req.param("id"));
-  if (!r) return c.body(null, 404);
+// URL の印（`u…`）は、まだ取っていなければここで取る（画面が近づいた画像だけ。同じ印は 1 回だけ取りに行く）
+const urlFetches = new Map<string, Promise<StoredResource | null>>();
+async function fetchUrlResource(id: string): Promise<StoredResource | null> {
+  const ref = urlRef(id);
+  if (!ref) return null;
+  let p = urlFetches.get(id);
+  if (!p) {
+    p = (async () => {
+      // まずサーバーのブラウザの中で（ページと同じ Cookie）。取れなければ公開の URL として（Cookie なし・公開のホストだけ）
+      let got = await runInBrowserTab(ref.tab, () => browserSession.loadResource(ref.url, MAX_SERVED_IMAGE_BYTES)).catch(() => null);
+      if (!got || !isServable(got.type)) {
+        try {
+          const u = new URL(ref.url);
+          if (isPublicHost(u.hostname)) {
+            const res = await fetch(u.href, { headers: { Referer: ref.referer, Accept: "image/*,*/*;q=0.5" }, signal: AbortSignal.timeout(15_000) });
+            const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+            const len = Number(res.headers.get("content-length") ?? 0);
+            if (res.ok && isServable(type) && len <= MAX_SERVED_IMAGE_BYTES) {
+              const body = Buffer.from(await res.arrayBuffer());
+              if (body.length <= MAX_SERVED_IMAGE_BYTES) got = { type, body };
+            }
+          }
+        } catch {
+          /* 取れなかった */
+        }
+      }
+      if (!got || !isServable(got.type) || got.body.length === 0) return null;
+      putResource(id, got);
+      return got;
+    })().finally(() => urlFetches.delete(id));
+    urlFetches.set(id, p);
+  }
+  return p;
+}
+
+browserRouter.get("/res/:id", async (c) => {
+  const id = c.req.param("id");
+  const r = getResource(id) ?? (id.startsWith("u") ? await fetchUrlResource(id) : null);
+  if (!r) return c.body(null, 404, { "Cache-Control": "no-store" });
   return new Response(r.body, {
     headers: {
       "Content-Type": r.type,
-      "Cache-Control": "public, max-age=31536000, immutable",
+      // 内容の印は中身で決まるので永く持ってよい。URL の印は起動ごとに変わるので、この起動の間だけ
+      "Cache-Control": id.startsWith("u") ? "private, max-age=86400" : "public, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
       // 画像として以外で開かれても動かない
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -183,31 +226,67 @@ browserRouter.get("/res/:id", (c) => {
   });
 });
 
+/**
+ * 読むモードの 1 回分を作る。同じタブ・同じ状態（loadSeq・domSeq・大きさ）の依頼が重なったら（押したあとの取り直し・
+ * 操作のあとの取り直し・変化の知らせが重なる）、作っている途中のものか、1.5 秒以内に作ったものに合流させる
+ */
+type ReadableBuilt = { body: Record<string, unknown>; timing: string };
+const readableFlights = new Map<string, { key: string; at: number; p: Promise<ReadableBuilt> }>();
+async function buildReadable(prep: boolean, size: { width: number; height: number } | null): Promise<ReadableBuilt> {
+  const timing: string[] = [];
+  let t0 = performance.now();
+  const lap = (name: string) => {
+    const t1 = performance.now();
+    timing.push(`${name};dur=${(t1 - t0).toFixed(1)}`);
+    t0 = t1;
+  };
+  if (size) await browserSession.setReadViewport(size.width, size.height);
+  lap("viewport");
+  const domSeq = browserSession.domSeq;
+  const loadSeq = browserSession.loadSeq;
+  const docSeq = browserSession.docSeq;
+  const { mhtml, fonts } = await browserSession.snapshotMhtml(prep, lap);
+  const url = browserSession.url;
+  const extra = await fetchFonts(fonts, url);
+  lap("fonts");
+  const tab = currentBrowserTab();
+  const out = toReadable(mhtml, url, browserSession.title, extra, {
+    split: true,
+    onResource: (id, type, buf) => putResource(id, { type, body: buf }),
+    onUrl: (u) => registerUrl(tab, u, url),
+  });
+  lap("convert");
+  return { body: { ...out, loadSeq, docSeq, domSeq }, timing: timing.join(", ") };
+}
+
 browserRouter.post("/readable", compress(), async (c) => {
   try {
     await browserSession.start();
     await browserSession.watchExternalLinks().catch(() => undefined);
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
     const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown };
-    // 段階ごとの時間（Server-Timing。開発者ツールの Network で見える。速さを詰めるときの実測に使う）
-    const timing: string[] = [];
-    let t0 = performance.now();
-    const lap = (name: string) => {
-      const t1 = performance.now();
-      timing.push(`${name};dur=${(t1 - t0).toFixed(1)}`);
-      t0 = t1;
-    };
-    if (typeof body.width === "number" && typeof body.height === "number") await browserSession.setReadViewport(body.width, body.height);
-    lap("viewport");
-    const domSeq = browserSession.domSeq;
-    const { mhtml, fonts } = await browserSession.snapshotMhtml(body.prep !== false, lap);
-    const url = browserSession.url;
-    const extra = await fetchFonts(fonts, url);
-    lap("fonts");
-    const out = toReadable(mhtml, url, browserSession.title, extra, { split: true, onResource: (id, type, buf) => putResource(id, { type, body: buf }) });
-    lap("convert");
-    c.header("Server-Timing", timing.join(", "));
-    return c.json({ ...out, loadSeq: browserSession.loadSeq, domSeq });
+    const size = typeof body.width === "number" && typeof body.height === "number" ? { width: body.width, height: body.height } : null;
+    const prep = body.prep === true;
+    const tab = currentBrowserTab();
+    const key = `${browserSession.loadSeq}:${browserSession.domSeq}:${size ? `${Math.round(size.width)}x${Math.round(size.height)}` : "-"}:${prep}`;
+    const cur = readableFlights.get(tab);
+    let shared = false;
+    let flight: { key: string; at: number; p: Promise<ReadableBuilt> };
+    if (cur && cur.key === key && (cur.at === 0 || Date.now() - cur.at < 1500)) {
+      flight = cur;
+      shared = true;
+    } else {
+      flight = { key, at: 0, p: buildReadable(prep, size) };
+      readableFlights.set(tab, flight);
+      void flight.p.then(
+        () => (flight.at = Date.now()),
+        () => readableFlights.get(tab) === flight && readableFlights.delete(tab),
+      );
+    }
+    const built = await flight.p;
+    // 段階ごとの時間（Server-Timing。開発者ツールの Network で見える）。合流したときは shared を付ける
+    c.header("Server-Timing", shared ? `shared, ${built.timing}` : built.timing);
+    return c.json(built.body);
   } catch (e) {
     const f = fail(e);
     return c.json(f.body, f.status);

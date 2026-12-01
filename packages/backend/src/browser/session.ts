@@ -190,8 +190,15 @@ type TabState = {
   loadWaiters: (() => void)[];
   /** 最後に使った時刻（タブが多すぎるとき、使われていない順に閉じる） */
   usedAt: number;
-  /** ページの読み込みが終わった回数（読むモードが、取り直す時を知るのに使う） */
+  /**
+   * ページの読み込みが進んだ回数（読むモードが、取り直す時を知るのに使う）。DOMContentLoaded・load・
+   * ページ内の移動（pushState）で進む
+   */
   loadSeq: number;
+  /** 新しい文書になった回数（DOMContentLoaded）。同じ文書の間は、画面は差分で直す */
+  docSeq: number;
+  /** 状態（loadSeq・domSeq・URL・題）が変わるのを待っている長いポーリング */
+  changeWaiters: (() => void)[];
   /** ページの DOM が変わった回数（読むモードが見ているときだけ数える。MutationObserver の知らせ） */
   domSeq: number;
   /** DOM の変化の見張りをこのページに入れたか（読むモードが取りに来たときに入れる） */
@@ -296,7 +303,7 @@ class BrowserSession {
     const key = currentBrowserTab();
     let tab = this.tabs.get(key);
     if (!tab) {
-      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0, domSeq: 0, watching: false, netWatching: false, openLink: null };
+      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0, docSeq: 0, changeWaiters: [], domSeq: 0, watching: false, netWatching: false, openLink: null };
       this.tabs.set(key, tab);
     }
     tab.usedAt = Date.now();
@@ -313,10 +320,46 @@ class BrowserSession {
   private get viewport() { return this.t().viewport; }
   private set viewport(v: { width: number; height: number }) { this.t().viewport = v; }
   get url() { return this.t().url; }
-  set url(v: string) { this.t().url = v; }
+  set url(v: string) {
+    const tab = this.t();
+    if (tab.url === v) return;
+    tab.url = v;
+    this.changed(tab);
+  }
   get title() { return this.t().title; }
-  set title(v: string) { this.t().title = v; }
+  set title(v: string) {
+    const tab = this.t();
+    if (tab.title === v) return;
+    tab.title = v;
+    this.changed(tab);
+  }
   get loadSeq() { return this.t().loadSeq; }
+  get docSeq() { return this.t().docSeq; }
+  /** 状態が変わったことを、待っている長いポーリングへ知らせる */
+  private changed(tab: TabState) {
+    const w = tab.changeWaiters;
+    tab.changeWaiters = [];
+    for (const f of w) f();
+  }
+  /**
+   * 読むモードの長いポーリング: loadSeq・domSeq が渡した値と同じ間、変わるか timeoutMs 経つまで待つ。
+   * URL・題が変わっても返す
+   */
+  async waitChange(load: number, dom: number, timeoutMs: number): Promise<void> {
+    const tab = this.t();
+    if (tab.loadSeq !== load || tab.domSeq !== dom) return;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        tab.changeWaiters = tab.changeWaiters.filter((f) => f !== done);
+        resolve();
+      }, timeoutMs);
+      tab.changeWaiters.push(done);
+    });
+  }
   get domSeq() { return this.t().domSeq; }
   get openLink() { return this.t().openLink; }
   private get loadWaiters() { return this.t().loadWaiters; }
@@ -585,10 +628,47 @@ class BrowserSession {
         }
         return;
       }
+      case "Page.domContentEventFired": {
+        // ★読むモードは load を待たずにここで取り直す（重いページは load が数秒遅い。画像は後から URL の印で配る）
+        if (sessionId !== this.sessionId || !this.cdp || !this.targetId) return;
+        const tab = this.t();
+        tab.docSeq++;
+        tab.loadSeq++;
+        this.changed(tab);
+        const targetId = this.targetId;
+        void this.cdp
+          .send<{ targetInfo: { url: string; title: string } }>("Target.getTargetInfo", { targetId })
+          .then((r) => {
+            if (this.targetId !== targetId) return;
+            this.url = r.targetInfo.url;
+            this.title = r.targetInfo.title;
+          })
+          .catch(() => {});
+        return;
+      }
+      case "Page.frameNavigated": {
+        // 「戻る・進む」で前の文書がそのまま戻る（bfcache）と、DOMContentLoaded も load も来ない。ここで新しい文書として数える
+        const fr = params.frame as { id?: string; parentId?: string } | undefined;
+        if (sessionId !== this.sessionId || !fr || fr.parentId || fr.id !== this.targetId || params.type !== "BackForwardCacheRestore") return;
+        const tab = this.t();
+        tab.docSeq++;
+        tab.loadSeq++;
+        this.changed(tab);
+        return;
+      }
+      case "Page.navigatedWithinDocument": {
+        // ページの中の移動（pushState・#）。文書は同じなので、画面は差分で直す
+        if (sessionId !== this.sessionId || String(params.frameId) !== this.targetId) return;
+        this.t().loadSeq++;
+        this.url = String(params.url ?? this.url);
+        this.changed(this.t());
+        return;
+      }
       case "Page.loadEventFired": {
         // 題は読み込み終わってから決まる（targetInfoChanged が来ないことがある）
         if (sessionId !== this.sessionId || !this.cdp || !this.targetId) return;
         this.t().loadSeq++;
+        this.changed(this.t());
         const waiters = this.loadWaiters;
         this.loadWaiters = [];
         for (const w of waiters) w();
@@ -650,7 +730,10 @@ class BrowserSession {
       }
       case "Runtime.bindingCalled": {
         // 読むモードの見張り（watchDom）の知らせ。ページの DOM が変わった
-        if (sessionId === this.sessionId && String(params.name) === "__ubDom") this.t().domSeq++;
+        if (sessionId === this.sessionId && String(params.name) === "__ubDom") {
+          this.t().domSeq++;
+          this.changed(this.t());
+        }
         return;
       }
       case "Browser.downloadWillBegin": {
@@ -735,6 +818,41 @@ class BrowserSession {
       /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
     return { mhtml: r.data, fonts };
+  }
+
+  /**
+   * 読むモード用: 画像 1 つを、サーバーのブラウザ（このタブのページ）の中で取る（`Network.loadNetworkResource`。
+   * ページと同じ Cookie・キャッシュ。中身は IO.read で読む。Cookie は外へ出ない）。maxBytes を超えたら止めて null
+   */
+  async loadResource(url: string, maxBytes: number): Promise<{ type: string; body: Buffer } | null> {
+    const frameId = this.targetId;
+    if (!frameId || !/^https?:/i.test(url)) return null;
+    const r = await this.page<{ resource: { success: boolean; httpStatusCode?: number; stream?: string; headers?: Record<string, string> } }>("Network.loadNetworkResource", {
+      frameId,
+      url,
+      options: { disableCache: false, includeCredentials: true },
+    });
+    const res = r.resource;
+    if (!res.success || !res.stream || (res.httpStatusCode && res.httpStatusCode >= 400)) {
+      if (res.stream) await this.page("IO.close", { handle: res.stream }).catch(() => {});
+      return null;
+    }
+    const type = (Object.entries(res.headers ?? {}).find(([k]) => k.toLowerCase() === "content-type")?.[1] ?? "").split(";")[0].trim().toLowerCase();
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const c = await this.page<{ data: string; eof: boolean; base64Encoded?: boolean }>("IO.read", { handle: res.stream, size: 512 * 1024 });
+        const b = Buffer.from(c.data, c.base64Encoded ? "base64" : "binary");
+        size += b.length;
+        if (size > maxBytes) return null;
+        chunks.push(b);
+        if (c.eof) break;
+      }
+    } finally {
+      await this.page("IO.close", { handle: res.stream }).catch(() => {});
+    }
+    return { type, body: Buffer.concat(chunks) };
   }
 
   /**

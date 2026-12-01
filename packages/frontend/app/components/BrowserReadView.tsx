@@ -18,11 +18,19 @@ import styles from "../ui.module.css";
 //   - ログインの Cookie はサーバーの中だけにあり、ここへは来ない
 // ---------------------------------------------------------------------------
 
-/** 読み込みが終わってから取り直すまでの待ち（読み込み直後は遅れて描かれる部分がある） */
-const SETTLE_MS = 700;
-/** ページの中の変化（DOM の更新）を取り直すまでの待ちと、取り直しの最短の間隔 */
-const DOM_SETTLE_MS = 1200;
-const DOM_MIN_INTERVAL_MS = 4000;
+/**
+ * 読み込みが進んでから（DOMContentLoaded・load・ページ内の移動）取り直すまでの待ち。
+ * ★前は load のあと 700ms 待っていた。今は DOMContentLoaded で取り、load で差分を足す（2026-12-02）
+ */
+const SETTLE_MS = 150;
+/**
+ * ページの中の変化（DOM の更新）を取り直すまでの待ちと、取り直しの最短の間隔。間隔は、前回の取り直しにかかった
+ * 時間の 3 倍（DOM_MIN_INTERVAL_MS〜DOM_MAX_INTERVAL_MS）。軽いページは早く、重いページはサーバーを詰まらせない
+ */
+const DOM_SETTLE_MS = 400;
+const DOM_MIN_INTERVAL_MS = 1200;
+const DOM_MAX_INTERVAL_MS = 4000;
+/** 長いポーリングが失敗したとき・取り直しが失敗したときの待ち */
 const POLL_MS = 1500;
 /** 押した結果（メニューの開閉など）を早く見せるため、押してからこれだけ待って取り直す（2 回） */
 const AFTER_CLICK_MS = [600, 1800];
@@ -111,20 +119,24 @@ export function BrowserReadView({
   }, []);
 
   const current = useRef<Doc | null>(null);
-  /** いま iframe に出しているコピーの、ページの URL と読み込み回数（同じなら差分で直し、違えば出し直す） */
-  const applied = useRef({ url: "", load: -1 });
+  /** いま iframe に出しているコピーの、ページの URL と文書の回数（docSeq。同じ文書なら差分で直し、違えば出し直す） */
+  const applied = useRef({ url: "", doc: -1 });
+  /** 最後の取り直しにかかった時間（変化での取り直しの間隔を決める）と、失敗した時刻 */
+  const lastCost = useRef(0);
+  const failedAt = useRef(0);
   /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
   const again = useRef<{ prep: boolean } | null>(null);
   const loadRef = useRef<((prep?: boolean) => Promise<void>) | null>(null);
   /** 差分で足された埋め込みの枠にも、字体とリンクの線を付ける（attach が入れる） */
   const rewireFrames = useRef<(() => void) | null>(null);
-  const load = useCallback(async (prep = true) => {
+  const load = useCallback(async (prep = false) => {
     if (loadingRef.current) {
       again.current = { prep: (again.current?.prep ?? false) || prep };
       return;
     }
     loadingRef.current = true;
     setLoading(true);
+    const started = performance.now();
     try {
       const w = wrapRef.current;
       const size = w && w.clientWidth > 0 ? { width: w.clientWidth, height: w.clientHeight } : undefined;
@@ -147,9 +159,12 @@ export function BrowserReadView({
       // （打っている文字・フォーカス・スクロール・開いたメニューが飛ばない）。別のページ・読み込み直しは出し直す
       const win = frameRef.current?.contentWindow;
       const idoc = frameRef.current?.contentDocument;
-      const same = !!idoc && applied.current.url === d.url && applied.current.load === d.loadSeq && !!current.current;
+      // 同じ文書か: docSeq（DOMContentLoaded の回数）で見る。古い backend（docSeq なし）は URL と loadSeq で
+      const docKey = d.docSeq ?? d.loadSeq;
+      const same = !!idoc && !!current.current && applied.current.doc === docKey && (d.docSeq != null || applied.current.url === d.url);
       keep.current = win && current.current && current.current.url === d.url ? { url: d.url, y: win.scrollY } : null;
-      applied.current = { url: d.url, load: d.loadSeq };
+      applied.current = { url: d.url, doc: docKey };
+      lastCost.current = performance.now() - started;
       current.current = { html, url: d.url, title: d.title };
       if (same && idoc) {
         morphDocument(idoc, parseSnapshot(html));
@@ -167,6 +182,7 @@ export function BrowserReadView({
       if (alive.current) setError(e);
       // 取れなかった回は「見た」印を戻し、次の確認でもう一度取りに行く（印が進んだままだと更新が黙って止まる）
       seen.current = { load: -2, dom: -1, at: 0 };
+      failedAt.current = Date.now();
     } finally {
       loadingRef.current = false;
       if (alive.current) setLoading(false);
@@ -195,56 +211,80 @@ export function BrowserReadView({
     };
   }, [active, load]);
 
-  // 読み込みが終わった（loadSeq が進んだ）か、ページの中が変わった（domSeq が進んだ）ら取り直す。
-  // 中の変化は、少し待ち・前の取り直しから間を空けて取る。タブが見えている間だけ
+  // 読み込みが進んだ（loadSeq）か、ページの中が変わった（domSeq）ら取り直す。サーバーへの長いポーリング（変わるまで
+  // サーバーが待つ）で、変化にすぐ気づく。中の変化は、少し待ち・前の取り直しから間を空けて取る。タブが見えている間だけ
   useEffect(() => {
     if (!active) return;
-    let timer: number | undefined;
+    const ctrl = new AbortController();
     let settle: number | undefined;
-    let stop = false;
-    const tick = async () => {
-      if (document.visibilityState === "visible") {
-        try {
-          const s = await fetchBrowserState(tab);
-          if (!stop) {
-            // サーバーのブラウザが開けなかった BLM の deeplink は、この端末で開く（本人が押した結果。この端末の BLM が受ける）
-            const ol = s.openLink;
-            if (openSeq.current === undefined) openSeq.current = ol?.seq ?? 0;
-            else if (ol && ol.seq !== openSeq.current) {
-              openSeq.current = ol.seq;
-              if (/^booth-library-manager:\/\//i.test(ol.url)) {
-                toast(t("browser.blm_open"));
-                // 隠した iframe で開く（アプリのページ自体は動かさない）。この端末の BLM が受ける
-                const f = document.createElement("iframe");
-                f.style.display = "none";
-                f.setAttribute("aria-hidden", "true");
-                f.src = ol.url;
-                document.body.appendChild(f);
-                window.setTimeout(() => f.remove(), 3000);
-              }
-            }
-            const cur = seen.current;
-            if (s.loadSeq !== cur.load) {
-              window.clearTimeout(settle);
-              settle = window.setTimeout(() => void load(), cur.load < 0 ? 0 : SETTLE_MS);
-              seen.current = { ...cur, load: s.loadSeq }; // 同じ回で何度も予約しない（取れたら load が入れ直す）
-            } else if (s.domSeq !== cur.dom && cur.dom >= 0 && Date.now() - cur.at >= DOM_MIN_INTERVAL_MS) {
-              window.clearTimeout(settle);
-              settle = window.setTimeout(() => void load(false), DOM_SETTLE_MS);
-              seen.current = { ...cur, dom: s.domSeq };
-            } else onPage({ url: s.url, title: s.title });
-          }
-        } catch {
-          /* 次で戻る */
+    let domTimer: number | undefined;
+    /** 最後にポーリングで見た値 */
+    let polled = { load: -1, dom: -1 };
+    const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+    const handleOpenLink = (ol: { seq: number; url: string } | null) => {
+      // サーバーのブラウザが開けなかった BLM の deeplink は、この端末で開く（本人が押した結果。この端末の BLM が受ける）
+      if (openSeq.current === undefined) openSeq.current = ol?.seq ?? 0;
+      else if (ol && ol.seq !== openSeq.current) {
+        openSeq.current = ol.seq;
+        if (/^booth-library-manager:\/\//i.test(ol.url)) {
+          toast(t("browser.blm_open"));
+          // 隠した iframe で開く（アプリのページ自体は動かさない）。この端末の BLM が受ける
+          const f = document.createElement("iframe");
+          f.style.display = "none";
+          f.setAttribute("aria-hidden", "true");
+          f.src = ol.url;
+          document.body.appendChild(f);
+          window.setTimeout(() => f.remove(), 3000);
         }
       }
-      if (!stop) timer = window.setTimeout(() => void tick(), POLL_MS);
     };
-    void tick();
+    void (async () => {
+      while (!ctrl.signal.aborted) {
+        if (document.visibilityState !== "visible") {
+          await sleep(1000);
+          continue;
+        }
+        if (Date.now() - failedAt.current < POLL_MS) await sleep(POLL_MS);
+        // 待つ基準: 取り直しを予約中・取り直し中は「ポーリングで見た値」（同じ変化で何度も返らない）。それ以外は
+        // 「取った値」（取っている間に起きた変化も拾う）
+        const busy = loadingRef.current || settle !== undefined || domTimer !== undefined;
+        const base = busy || seen.current.load < 0 ? polled : { load: seen.current.load, dom: seen.current.dom };
+        let s;
+        try {
+          s = await fetchBrowserState(tab, base.load >= 0 ? { load: base.load, dom: base.dom, signal: ctrl.signal } : undefined);
+        } catch {
+          if (ctrl.signal.aborted) break;
+          await sleep(POLL_MS);
+          continue;
+        }
+        if (ctrl.signal.aborted) break;
+        handleOpenLink(s.openLink);
+        polled = { load: s.loadSeq, dom: s.domSeq };
+        const cur = seen.current;
+        if (s.loadSeq !== cur.load) {
+          if (settle === undefined) {
+            settle = window.setTimeout(() => {
+              settle = undefined;
+              void load();
+            }, cur.load < 0 ? 0 : SETTLE_MS);
+          }
+        } else if (s.domSeq !== cur.dom && cur.dom >= 0) {
+          if (domTimer === undefined) {
+            const gap = Math.min(DOM_MAX_INTERVAL_MS, Math.max(DOM_MIN_INTERVAL_MS, lastCost.current * 3));
+            domTimer = window.setTimeout(() => {
+              domTimer = undefined;
+              void load();
+            }, Math.max(DOM_SETTLE_MS, cur.at + gap - Date.now()));
+          }
+        } else onPage({ url: s.url, title: s.title });
+        // 予約中・取り直し中は、すぐに聞き直すと同じ値で返り続けるので、少し待つ
+        if (loadingRef.current || settle !== undefined || domTimer !== undefined) await sleep(200);
+      }
+    })();
     return () => {
-      stop = true;
-      window.clearTimeout(timer);
+      ctrl.abort();
       window.clearTimeout(settle);
+      window.clearTimeout(domTimer);
     };
   }, [active, tab, load, onPage, t]);
 

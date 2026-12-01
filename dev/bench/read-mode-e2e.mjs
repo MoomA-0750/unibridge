@@ -41,8 +41,21 @@ for (const [url, needle] of PAGES) {
   }
   // 画像が揃うまで（読むモードが 2 回目の取り直しをするなら、その分）も見る
   await page.waitForTimeout(500);
-  results.push({ url, firstShownMs: first });
-  console.log(JSON.stringify({ url, firstShownMs: first }));
+  // 画像の欠け: iframe を下までなぞってから、読めなかった画像（URL の印で後から配るものを含む）を数える
+  const imgs = await page.evaluate(async () => {
+    const f = document.querySelector("iframe[sandbox]");
+    const w = f?.contentWindow, d = f?.contentDocument;
+    if (!w || !d) return null;
+    const H = () => d.documentElement.scrollHeight;
+    for (let y = 0; y < H(); y += w.innerHeight * 0.9) { w.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
+    await new Promise((r) => setTimeout(r, 2500));
+    const all = [...d.images].filter((i) => i.getBoundingClientRect().width > 4);
+    const res = all.filter((i) => i.currentSrc.includes("/api/browser/res/"));
+    return { imgs: all.length, served: res.length, urlRef: res.filter((i) => /\/res\/u/.test(i.currentSrc)).length, broken: res.filter((i) => i.complete && i.naturalWidth === 0).length, pixel: all.filter((i) => i.currentSrc.startsWith("data:image/gif")).length };
+  });
+  await page.evaluate(() => document.querySelector("iframe[sandbox]")?.contentWindow?.scrollTo(0, 0));
+  results.push({ url, firstShownMs: first, imgs });
+  console.log(JSON.stringify({ url, firstShownMs: first, imgs }));
   await page.waitForTimeout(2500);
 }
 // 戻る

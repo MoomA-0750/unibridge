@@ -186,7 +186,7 @@ const unescAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"'
 /** MHTML に入らないがページが読み込んだ部品（フォントなど。CDP の Page.getResourceContent で取る） */
 export type ExtraResource = { url: string; type: string; body: Buffer };
 
-export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void } = {}): ReadableResult {
+export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void; onUrl?: (url: string) => string | null } = {}): ReadableResult {
   const parts = parseMhtml(mhtml);
   const stats: ReadableResult["stats"] = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0, types: {}, unresolved: [] };
   for (const p of parts) stats.types[p.type] = (stats.types[p.type] ?? 0) + 1;
@@ -239,6 +239,18 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     return `data:${p.type};base64,${p.body.toString("base64")}`;
   };
 
+  /**
+   * MHTML に無かった（サーバーのページがまだ読んでいなかった）画像は、配る形なら URL の印にする（画面が近づいたときに
+   * サーバーのブラウザが取る。resource-store の registerUrl）。取れない形なら null
+   */
+  const remote = (ref: string, from: string): string | null => {
+    if (!opts.split || !opts.onUrl) return null;
+    const abs = resolveUrl(ref, from);
+    if (!abs || !/^https?:/i.test(abs) || abs.length > 4000) return null;
+    const id = opts.onUrl(abs);
+    return id ? `ub-res://${id}` : null;
+  };
+
   /** CSS の中の url(...) と @import を埋め込む */
   const inlineCss = (css: string, from: string, depth = 0): string => {
     let out = css;
@@ -252,7 +264,10 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
       const ref = (a ?? b2 ?? c ?? "").trim();
       if (!ref || ref.startsWith("data:")) return m;
       const p = lookup(ref, from);
-      if (!p) return "url()";
+      if (!p) {
+        const r = remote(ref, from);
+        return r ? `url("${r}")` : "url()";
+      }
       const uri = dataUri(p, /font|woff|ttf|otf/.test(p.type) ? MAX_FONT_BYTES : MAX_IMAGE_BYTES);
       return uri ? `url("${uri}")` : "url()";
     });
@@ -335,11 +350,12 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
       const out: string[] = [];
       let imgSrc: string | null = null;
       const at = attrsOf(attrText);
-      const dataSrc = at.find((a) => a.name.toLowerCase() === "data-src")?.value ?? null;
+      // 遅延読み込みの本当の画像の置き場（サイトごとに名前が違う）
+      const dataSrc = at.find((a) => /^data-(src|original|lazy-src|lazy)$/i.test(a.name))?.value ?? null;
       for (const a of at) {
         const n = a.name.toLowerCase();
         let v = a.value;
-        if (n.startsWith("on") || n === "srcdoc" || n === "srcset" || n === "sizes" || n === "ping" || n === "integrity" || n === "nonce" || n === "crossorigin" || n === "loading" || /^data-(src|srcset|original|lazy-src)$/.test(n)) continue;
+        if (n.startsWith("on") || n === "srcdoc" || n === "srcset" || n === "sizes" || n === "ping" || n === "integrity" || n === "nonce" || n === "crossorigin" || n === "loading" || /^data-(src|srcset|original|lazy-src|lazy)$/.test(n)) continue;
         if (v != null) {
           if (n === "style") v = escAttr(inlineCss(unescAttr(v), base));
           else if ((tag === "img" || tag === "input" || tag === "video" || tag === "image") && (n === "src" || n === "poster" || n === "href" || n === "xlink:href")) {
@@ -347,7 +363,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
             if (ref.startsWith("data:")) imgSrc = v;
             else {
               const p = lookup(ref, base);
-              const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : null;
+              const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : remote(ref, base);
               v = uri ?? TRANSPARENT_PIXEL;
               if (n === "src") imgSrc = v;
             }
@@ -364,9 +380,9 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
         out.push(v == null ? a.name : `${a.name}="${v}"`);
       }
       // 画像: 遅延読み込み（src が空・ひな形のまま data-src にある）
-      if (tag === "img" && dataSrc && (!imgSrc || imgSrc === TRANSPARENT_PIXEL)) {
+      if (tag === "img" && dataSrc && (!imgSrc || imgSrc === TRANSPARENT_PIXEL || /^data:image\/(gif|svg)/i.test(unescAttr(imgSrc)))) {
         const p = lookup(unescAttr(dataSrc), base);
-        const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : null;
+        const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : remote(unescAttr(dataSrc), base);
         if (uri) {
           const i = out.findIndex((x) => /^src=/i.test(x));
           if (i >= 0) out[i] = `src="${uri}"`;

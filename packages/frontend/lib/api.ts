@@ -2531,6 +2531,7 @@ export type BrowserReadable = {
   /** 画像・フォントは `ub-res://<内容の印>`（サーバーが /api/browser/res/<印> で配る）。CSP の `__UB_ORIGIN__` は画面の生まれに置き換える */
   html: string;
   loadSeq: number;
+  docSeq?: number;
   domSeq: number;
   stats: { parts: number; inlined: number; skipped: number; bytes: number };
 };
@@ -2578,8 +2579,10 @@ function tabQuery(tab?: string): string {
   return tab && tab !== "main" ? `?tab=${encodeURIComponent(tab)}` : "";
 }
 
-export function fetchBrowserState(tab?: string): Promise<BrowserState> {
-  return request<BrowserState>(`/api/browser/state${tabQuery(tab)}`, { cache: "no-store" });
+export function fetchBrowserState(tab?: string, wait?: { load: number; dom: number; signal?: AbortSignal }): Promise<BrowserState> {
+  // wait: 長いポーリング（その値から変わるか約 20 秒経つまでサーバーが待つ）
+  const q = wait ? `${tabQuery(tab) ? `${tabQuery(tab)}&` : "?"}load=${wait.load}&dom=${wait.dom}` : tabQuery(tab);
+  return request<BrowserState>(`/api/browser/state${q}`, { cache: "no-store", ...(wait?.signal ? { signal: wait.signal } : {}) });
 }
 
 export function startBrowser(tab?: string): Promise<{ ok: boolean }> {
