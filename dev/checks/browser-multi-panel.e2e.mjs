@@ -9,7 +9,7 @@ const { chromium } = createRequire(pwDir)("playwright-core");
 const FRONT = process.argv[2] ?? "http://localhost:3107";
 const PROJECT = process.argv[3] ?? "batch-flow";
 const A = "https://news.ycombinator.com/";
-const B = "https://ja.wikipedia.org/wiki/VRChat";
+const B2 = "https://ja.wikipedia.org/wiki/VRChat";
 const b = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true });
 const ctx = await b.newContext({ viewport: { width: 1600, height: 1000 }, locale: "ja-JP" });
 const page = await ctx.newPage();
@@ -49,11 +49,11 @@ async function shown(i) {
   return { url: await panel.locator("input[inputmode=url]").inputValue(), title: await panel.locator("iframe[sandbox]").getAttribute("title").catch(() => null), read: await panel.getByRole("button", { name: /^(Back to video|映像に戻す)$/ }).isVisible().catch(() => false) };
 }
 await openIn(0, A);
-await openIn(1, B);
+await openIn(1, B2);
 const s0 = await shown(0), s1 = await shown(1);
 log("1 枚目:", s0, "\n2 枚目:", s1);
 assert.equal(s0.url, A, "1 枚目は A のまま");
-assert.equal(s1.url, B, "2 枚目は B");
+assert.equal(s1.url, B2, "2 枚目は B");
 // 戻る: 2 枚目だけ戻る（1 枚目の履歴に触らない）
 // 画面を読み込み直す（レイアウトの保存と復元）
 await page.waitForTimeout(1500);
@@ -64,7 +64,31 @@ assert.ok((await browserTabs().count()) >= 2, "読み込み直しても 2 枚");
 const r0 = await shown(0), r1 = await shown(1);
 log("読み込み直し後 1 枚目:", r0, "\n2 枚目:", r1);
 assert.equal(r0.url, A);
-assert.equal(r1.url, B);
+assert.equal(r1.url, B2);
 assert.ok(r0.read && r1.read, "読むモードがパネルごとに残る");
+// RESTART=<backend の src/index.ts のパス>: backend（tsx watch）を起動し直させ、サーバーのページが空に戻っても、パネルごとに最後のページが開き直されること
+if (process.env.RESTART) {
+  const now = new Date();
+  fs.utimesSync(process.env.RESTART, now, now);
+  const B = process.env.BACKEND ?? "http://localhost:3001";
+  await page.waitForTimeout(4000);
+  for (let i = 0; i < 60; i++) {
+    const ok = await fetch(`${B}/api/browser/state`).then((r) => r.ok, () => false);
+    if (ok) break;
+    await page.waitForTimeout(1000);
+  }
+  const st = await fetch(`${B}/api/browser/state?tab=x`).then((r) => r.json());
+  log("起動し直した直後のサーバー:", st.running, st.url);
+  // 画面は読み込み直さない（開いたままの画面が自分で開き直す）。NORELOAD を外すと、画面を読み込み直す場合も見る
+  if (!process.env.NORELOAD) {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await browserTabs().first().waitFor({ timeout: 90000 });
+  }
+  await page.waitForTimeout(12000);
+  const q0 = await shown(0), q1 = await shown(1);
+  log("backend を起動し直した後 1 枚目:", q0, "\n2 枚目:", q1);
+  assert.equal(q0.url, A, "1 枚目のページを開き直す");
+  assert.equal(q1.url, B2, "2 枚目のページを開き直す");
+}
 log("browser-multi-panel: ok");
 await b.close();

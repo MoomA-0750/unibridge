@@ -9499,6 +9499,22 @@ a.boothCard {
   color: var(--muted);
 }
 
+.browserReadStatus {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browserReadAuto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
 .browserReadFrame {
   flex: 1 1 auto;
   width: 100%;

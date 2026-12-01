@@ -44,6 +44,7 @@ http.createServer((req, res) => {
   }
   if (req.url.startsWith("/file.bin")) { res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="fixture-file.bin"' }); res.end(Buffer.alloc(2048, 7)); return; }
   if (req.url.startsWith("/deeplink")) { res.writeHead(302, { Location: "booth-library-manager://open?item=1&token=TESTTOKEN" }); res.end(); return; }
+  if (req.url === "/clock") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(`<!doctype html><title>clock</title><p>count <b id="n">0</b></p><script>let n=0;setInterval(()=>{document.getElementById("n").textContent=String(++n)},1000)</script>`); return; }
   if (req.url === "/cookie") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(`<!doctype html><title>cookie</title><p id="r">COOKIE: ${req.headers.cookie || "none"}</p>`); return; }
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(page);
 }).listen(3190, "127.0.0.1");

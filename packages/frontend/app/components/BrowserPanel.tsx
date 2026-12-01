@@ -145,6 +145,14 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
     void (async () => {
       try {
         await startBrowser(tab);
+        // backend を起動し直すと、サーバーのページは空（about:blank）に戻る。このパネルで最後に見ていたページを開き直す
+        try {
+          const st = await fetchBrowserState(tab);
+          const saved = window.localStorage.getItem(`ub.browser.url.${tab}`);
+          if ((!st.url || st.url === "about:blank") && saved && /^https?:\/\//i.test(saved)) await browserNavigate({ url: saved }, tab);
+        } catch {
+          /* 開き直せなくても使える */
+        }
         if (alive) setReady(true);
       } catch (e) {
         startFailed.current = e;
@@ -235,6 +243,16 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
       if (last) URL.revokeObjectURL(last);
     };
   }, [ready, active, pageVisible, readMode, fit, mismatched]);
+
+  // このパネルで見ているページを覚える（backend を起動し直したとき、開き直す）
+  useEffect(() => {
+    if (!/^https?:\/\//i.test(page.url)) return;
+    try {
+      window.localStorage.setItem(`ub.browser.url.${tab}`, page.url);
+    } catch {
+      /* 覚えられなくてもよい */
+    }
+  }, [page.url, tab]);
 
   // アドレス欄は、打っている間は打っている文字、それ以外は今のページ
   const shownAddress = editingAddress ? address : page.url === "about:blank" ? "" : page.url;

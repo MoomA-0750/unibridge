@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { browserNavigate, browserReadableClick, fetchBrowserReadable, fetchBrowserState, sendReadableEvents, type ReadableEvent } from "@/lib/api";
+import { browserNavigate, browserReadableClick, startBrowser, fetchBrowserReadable, fetchBrowserState, sendReadableEvents, type ReadableEvent } from "@/lib/api";
 import { morphDocument, parseSnapshot } from "@/lib/dom-morph";
 import { cachedPage, lastPage, rememberPage, savedPos, savePos, takeHistoryNav } from "@/lib/read-cache";
 import { toast } from "@/lib/toast";
@@ -107,6 +107,29 @@ export function BrowserReadView({
   });
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  /**
+   * 自動で更新（ページの中の変化＝domSeq で取り直す）。パネルごとに覚える。既定は入。切っているときは「ページが変わりました」と
+   * 出すだけで、押すと取り直す。別のページへの移動（loadSeq）と自分の操作のあとは、切っていても取り直す
+   */
+  const [autoRefresh, setAutoRefreshState] = useState(() => {
+    try {
+      return window.localStorage.getItem(`ub.browser.readAuto.${tab}`) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const autoRef = useRef(autoRefresh);
+  const setAutoRefresh = (on: boolean) => {
+    autoRef.current = on;
+    setAutoRefreshState(on);
+    try {
+      window.localStorage.setItem(`ub.browser.readAuto.${tab}`, on ? "1" : "0");
+    } catch {
+      /* 覚えられなくてもよい */
+    }
+  };
+  /** 自動の更新を切っている間に、ページの中が変わった */
+  const [changed, setChanged] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
@@ -169,6 +192,8 @@ export function BrowserReadView({
       if (d.same) {
         // 見た目が同じ（本文は来ない）。印だけ進める
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
+      setChanged(false);
+        setChanged(false);
         applied.current = { url: d.url, doc: d.docSeq ?? d.loadSeq };
         setError(null);
         onPage({ url: d.url, title: d.title });
@@ -207,11 +232,14 @@ export function BrowserReadView({
         morphDocument(idoc, parseSnapshot(html));
         rewireFrames.current?.();
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
+      setChanged(false);
+        setChanged(false);
         setError(null);
         onPage({ url: d.url, title: d.title });
         return;
       }
       seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
+      setChanged(false);
       showDoc({ html, url: d.url, title: d.title });
       setError(null);
       onPage({ url: d.url, title: d.title });
@@ -257,6 +285,7 @@ export function BrowserReadView({
     let domTimer: number | undefined;
     /** 最後にポーリングで見た値 */
     let polled = { load: -1, dom: -1 };
+    let restoredAt = 0;
     const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
     const handleOpenLink = (ol: { seq: number; url: string } | null) => {
       // サーバーのブラウザが開けなかった BLM の deeplink は、この端末で開く（本人が押した結果。この端末の BLM が受ける）
@@ -284,7 +313,9 @@ export function BrowserReadView({
         if (Date.now() - failedAt.current < POLL_MS) await sleep(POLL_MS);
         // 待つ基準: 取り直しを予約中・取り直し中は「ポーリングで見た値」（同じ変化で何度も返らない）。それ以外は
         // 「取った値」（取っている間に起きた変化も拾う）
-        const busy = loadingRef.current || settle !== undefined || domTimer !== undefined;
+        // 自動の更新を切っていて、変化を見送っている間も「ポーリングで見た値」で待つ
+        const held = !autoRef.current && polled.dom >= 0 && polled.dom !== seen.current.dom;
+        const busy = loadingRef.current || settle !== undefined || domTimer !== undefined || held;
         const base = busy || seen.current.load < 0 ? polled : { load: seen.current.load, dom: seen.current.dom };
         let s;
         try {
@@ -295,6 +326,16 @@ export function BrowserReadView({
           continue;
         }
         if (ctrl.signal.aborted) break;
+        // サーバーのブラウザが止まった・ページが空に戻った（backend の起動し直し）: 出していたページを開き直す（10 秒に 1 回まで）
+        if (!s.running || !s.url || s.url === "about:blank") {
+          const u = current.current?.url ?? "";
+          if (/^https?:\/\//i.test(u) && Date.now() - restoredAt > 10_000) {
+            restoredAt = Date.now();
+            await startBrowser(tab).catch(() => undefined);
+            await browserNavigate({ url: u }, tab).catch(() => undefined);
+          } else await sleep(POLL_MS);
+          continue;
+        }
         handleOpenLink(s.openLink);
         polled = { load: s.loadSeq, dom: s.domSeq };
         // サーバーのページが、前に読んだページへ移った（戻る・進む・同じリンク）: 覚えていたコピーを先に出す（取れたら差分で直す）
@@ -317,6 +358,8 @@ export function BrowserReadView({
               void load();
             }, cur.load < 0 ? 0 : SETTLE_MS);
           }
+        } else if (s.domSeq !== cur.dom && cur.dom >= 0 && !autoRef.current) {
+          setChanged(true);
         } else if (s.domSeq !== cur.dom && cur.dom >= 0) {
           if (domTimer === undefined) {
             const gap = Math.min(DOM_MAX_INTERVAL_MS, Math.max(DOM_MIN_INTERVAL_MS, lastCost.current * 3));
@@ -593,9 +636,20 @@ export function BrowserReadView({
   return (
     <div className={styles.browserRead} ref={wrapRef}>
       <div className={styles.browserReadBar}>
-        <span>{loading && !doc ? t("browser.read_loading") : t("browser.read_note")}</span>
-        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={loading} onClick={() => void load()}>
-          {loading ? t("browser.read_loading") : t("browser.read_refresh")}
+        <span className={styles.browserReadStatus} aria-live="polite">
+          {loading && !doc ? t("browser.read_loading") : changed ? t("browser.read_changed") : ""}
+        </span>
+        <label className={styles.browserReadAuto} title={t("browser.read_auto_title")}>
+          <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />
+          {t("browser.read_auto")}
+        </label>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonSm}${changed ? ` ${styles.buttonPrimary}` : ""}`}
+          disabled={loading}
+          onClick={() => void load()}
+        >
+          {loading ? t("browser.read_loading") : changed ? t("browser.read_update") : t("browser.read_refresh")}
         </button>
       </div>
       {error !== null && <ErrorNotice error={error} onDismiss={() => setError(null)} />}
