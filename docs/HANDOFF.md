@@ -65,6 +65,16 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 - 12-01 夜: 読むモードの商品一覧（BOOTH browse）は崩れなし（確認済み）。winget 導入ボタンは tofu の実画面で動いた（vrc-get が 1.9.2→1.9.3 になった以外は元どおり・後片付け済み。詳細は decisions.md 12-01 夜）。BLM の更新通知は本物の更新が無く未確認。
 
+## 12-02 夜 読むモードの拡充（ブランチ feat/a2ui-trial。夜間のため push・tofu 反映はしていない）
+
+本人の依頼: (1) 読むモードを拡充し、速さを詰め、読み直しを適切にし、既定のモードにする (2) 字体を UI と同じ Murecho に (3) ブラウザパネルを複数出して別々のページを読む。
+
+- 済み: 字体（原因 2 つ。decisions.md 12-02）・既定を読むモードに・埋め込みの枠（iframe）の中身を出す・フォントを URL で覚える・Server-Timing（`/api/browser/readable` の段階ごとの時間）。
+- (3) は既にできていた: パネルごとに別のタブ（Chromium のページ）・読むモードの設定・URL。画面の読み込み直し（レイアウトの復元）でも戻る。試験 `dev/checks/browser-multi-panel.e2e.mjs`。**backend を再起動すると 2 枚目以降のページが空に戻る**（残り）。
+- 実測の道具: `dev/bench/read-mode-server.mjs`（サーバー側）・`dev/bench/read-mode-e2e.mjs`（画面で URL を入れてから出るまで）。前の値: HN 0.94s・Wikipedia 5.2s・BOOTH 品 9.3s・MDN 11.9s・戻る 4.4s。サーバーでは prep（下までなぞる）が BOOTH 5.0s・MDN 4.0s。
+- 次（設計役の案。この順）: 画像を URL の印で後から配って prep をやめる（`ub-res://u…`・登録した URL だけ・画像だけ・`Network.loadNetworkResource`）→ loadSeq を DOMContentLoaded・pushState でも進める・`/state` を長いポーリングに → サーバーが先回りして作る（single-flight）→ なぞり・自分の操作で domSeq を進めない → 同じなら本文を送らない（hash）→ 画面側のキャッシュ（戻るで即表示・位置の復元）→ 自動更新の ON/OFF → backend 再起動後のページの復元。最後に前後の実測・screen-auditor・change-reviewer。
+- 手元の試験環境: backend `packages/backend` で `npx tsx watch src/index.ts`（3001）、画面 `packages/frontend` で `npx next dev -p 3107`。`/project/batch-flow` を開く（Unity は起こさない）。
+
 ## 次のセッションが最初にやること
 
 1. このファイルと `docs/decisions.md` の末尾（11-24）を読む。`git status`・`git log origin/feat/editor-tool-integration..HEAD` で未 push を確かめる。確認一覧（phase-board の check）の自分の項目を見て、本人の返事があれば従う。
