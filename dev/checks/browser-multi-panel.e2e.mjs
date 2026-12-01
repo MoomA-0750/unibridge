@@ -33,7 +33,8 @@ async function openIn(i, url) {
   await page.waitForTimeout(800);
   const panel = page.locator("[class*=browserPanel]").filter({ visible: true }).first();
   const read = panel.getByRole("button", { name: /^(Read|読む)$/ });
-  if (await read.isVisible().catch(() => false)) await read.click();
+  // 既定は読むモード（新しい端末で初めて開いたパネル）。「読む」ボタンではなく「映像に戻す」が出ている
+  assert.equal(await read.isVisible().catch(() => false), false, "既定は読むモード");
   const input = panel.locator("input[inputmode=url]");
   await input.click();
   await input.fill(url);

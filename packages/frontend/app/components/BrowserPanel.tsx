@@ -81,12 +81,15 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
   const [editingAddress, setEditingAddress] = useState(false);
   const [page, setPage] = useState({ url: "", title: "" });
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
-  /** 読むモード（読み込み後のページを静的なコピーで読む。映像は受けない）。パネルごとに覚える */
+  /**
+   * 読むモード（読み込み後のページを静的なコピーで読む。映像は受けない）。**既定は読むモード**（2026-12-02 本人の指示）。
+   * パネルごとに覚え、「映像に戻す」で映像にしたパネルは映像のまま（`0` を覚える）
+   */
   const [readMode, setReadModeState] = useState(() => {
     try {
-      return typeof window !== "undefined" && window.localStorage.getItem(`ub.browser.read.${tab}`) === "1";
+      return typeof window === "undefined" || window.localStorage.getItem(`ub.browser.read.${tab}`) !== "0";
     } catch {
-      return false;
+      return true;
     }
   });
   const setReadMode = (on: boolean) => {
