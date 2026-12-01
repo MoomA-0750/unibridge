@@ -74,7 +74,21 @@ function importable(name: string): boolean {
 }
 
 /** active: タブが見えているか。隠れている間は絵を受け取らない（接続を塞がない） */
-export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean; tab?: string }) {
+export function BrowserPanel({
+  active = true,
+  tab = "main",
+  initialUrl,
+  onInitialUrlUsed,
+  onOpenNew,
+}: {
+  active?: boolean;
+  tab?: string;
+  /** 起きたときに開く URL（別のパネルの読むモードで Ctrl＋クリックしたリンク） */
+  initialUrl?: string;
+  onInitialUrlUsed?: () => void;
+  /** リンクを新しいブラウザのパネルで開く */
+  onOpenNew?: (url: string) => void;
+}) {
   const t = useT();
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -147,9 +161,14 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
         await startBrowser(tab);
         // backend を起動し直すと、サーバーのページは空（about:blank）に戻る。このパネルで最後に見ていたページを開き直す
         try {
-          const st = await fetchBrowserState(tab);
-          const saved = window.localStorage.getItem(`ub.browser.url.${tab}`);
-          if ((!st.url || st.url === "about:blank") && saved && /^https?:\/\//i.test(saved)) await browserNavigate({ url: saved }, tab);
+          if (initialUrl && /^https?:\/\//i.test(initialUrl)) {
+            await browserNavigate({ url: initialUrl }, tab);
+            onInitialUrlUsed?.();
+          } else {
+            const st = await fetchBrowserState(tab);
+            const saved = window.localStorage.getItem(`ub.browser.url.${tab}`);
+            if ((!st.url || st.url === "about:blank") && saved && /^https?:\/\//i.test(saved)) await browserNavigate({ url: saved }, tab);
+          }
         } catch {
           /* 開き直せなくても使える */
         }
@@ -711,6 +730,7 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
           tab={tab}
           active={active && ready}
           onPage={setPage}
+          onOpenNew={onOpenNew}
           onInteract={() => {
             fastUntil.current = Date.now() + 20000;
           }}

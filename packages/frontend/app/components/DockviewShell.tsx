@@ -134,13 +134,14 @@ function addPanelOfType(
   position?: Parameters<DockviewApi["addPanel"]>[0]["position"],
   initialHeight?: number,
   initialWidth?: number,
+  extraParams?: Record<string, unknown>,
 ) {
   return api.addPanel({
     id: nextPanelId(api, type),
     component: type,
     tabComponent: "panelTab",
     // タブがアイコンを出すために種類を持たせる（IDから引くとインスタンスの採番と混ざる）
-    params: { type },
+    params: { ...extraParams, type },
     position,
     initialHeight,
     initialWidth,
@@ -498,6 +499,12 @@ export function DockviewShell({
         addPanel: (type: PanelId) => {
           if (apiRef.current !== api) return;
           const panel = addPanelOfType(api, type);
+          panel.api.setActive();
+        },
+        openBrowser: (url: string) => {
+          if (apiRef.current !== api) return;
+          // 開く URL はパラメータで渡す（パネルが起きたら開いて消す。保存したレイアウトには残らない）
+          const panel = addPanelOfType(api, "browser", undefined, undefined, undefined, { openUrl: url });
           panel.api.setActive();
         },
         showPanel: (type: PanelId) => {

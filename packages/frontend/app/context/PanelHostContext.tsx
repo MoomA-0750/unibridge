@@ -27,6 +27,8 @@ export type PanelActions = {
   addPanel: (type: PanelId) => void;
   /** その種類が開いていれば前に出す。無ければ1枚足す（パネルから別のパネルへ案内するとき） */
   showPanel: (type: PanelId) => void;
+  /** ブラウザのパネルを 1 枚足して、その URL を開く（読むモードで Ctrl＋クリック・中ボタンで押したリンク） */
+  openBrowser: (url: string) => void;
   /**
    * Unity の窓を、窓の名前のタブとして開く。同じ窓のタブがあれば前に出す。
    * 保存したレイアウトに名前が残るが、窓の名前は Unity が付けたもので言語に依らない
@@ -90,6 +92,10 @@ export function PanelHostProvider({
     actionsRef.current?.showPanel(type);
   }, []);
 
+  const openBrowser = useCallback((url: string) => {
+    actionsRef.current?.openBrowser(url);
+  }, []);
+
   const openUnityWindow = useCallback((windowId: number, title: string, opts?: UnityWindowOpenOptions) => {
     actionsRef.current?.openUnityWindow(windowId, title, opts);
   }, []);
@@ -109,8 +115,8 @@ export function PanelHostProvider({
   }, []);
 
   const value = useMemo<PanelHost>(
-    () => ({ panels, scope, addPanel, showPanel, openUnityWindow, getLayout, applyLayout, resetLayout, ready }),
-    [panels, scope, addPanel, showPanel, openUnityWindow, getLayout, applyLayout, resetLayout, ready]
+    () => ({ panels, scope, addPanel, showPanel, openBrowser, openUnityWindow, getLayout, applyLayout, resetLayout, ready }),
+    [panels, scope, addPanel, showPanel, openBrowser, openUnityWindow, getLayout, applyLayout, resetLayout, ready]
   );
 
   return (

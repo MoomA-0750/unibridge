@@ -385,7 +385,17 @@ function instanceKey(id: string, type: string, shared: string): string {
 function BrowserDockPanel(props: IDockviewPanelProps) {
   const visible = usePanelVisible(props.api);
   // ★パネルごとに別のページ（タブ）を開く。1つ目のパネルは main（Claude や BOOTH のカードが開くもの）
-  return <BrowserPanel active={visible} tab={instanceKey(props.api.id, "browser", "main")} />;
+  const host = usePanelHost();
+  const openUrl = typeof props.params.openUrl === "string" ? props.params.openUrl : undefined;
+  return (
+    <BrowserPanel
+      active={visible}
+      tab={instanceKey(props.api.id, "browser", "main")}
+      initialUrl={openUrl}
+      onInitialUrlUsed={() => props.api.updateParameters({ type: "browser", openUrl: undefined })}
+      onOpenNew={(url) => host?.openBrowser(url)}
+    />
+  );
 }
 
 /** Claude はプロジェクトを開いていなくても使える（ブラウザで探すところから頼める） */

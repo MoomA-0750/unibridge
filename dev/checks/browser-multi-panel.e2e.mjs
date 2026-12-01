@@ -66,6 +66,23 @@ log("読み込み直し後 1 枚目:", r0, "\n2 枚目:", r1);
 assert.equal(r0.url, A);
 assert.equal(r1.url, B2);
 assert.ok(r0.read && r1.read, "読むモードがパネルごとに残る");
+// 読むモードで Ctrl＋クリックしたリンクは、新しいブラウザのパネルで開く（元のパネルは移らない）
+{
+  const before = await browserTabs().count();
+  await browserTabs().nth(0).click();
+  await page.waitForTimeout(800);
+  const fr = page.locator("[class*=browserPanel]").filter({ visible: true }).first().frameLocator("iframe[sandbox]");
+  await fr.locator('a[href="https://news.ycombinator.com/newest"]').first().click({ modifiers: ["Control"] });
+  await page.waitForTimeout(6000);
+  assert.equal(await browserTabs().count(), before + 1, "パネルが 1 枚増える");
+  const vis = page.locator("[class*=browserPanel]").filter({ visible: true }).first();
+  const nu = await vis.locator("input[inputmode=url]").inputValue();
+  log("新しいパネル:", nu);
+  assert.equal(nu, "https://news.ycombinator.com/newest", "新しいパネルがリンク先を開く");
+  const s0b = await shown(0);
+  assert.equal(s0b.url, A, "元のパネルは移らない");
+  await page.waitForTimeout(1500);
+}
 // RESTART=<backend の src/index.ts のパス>: backend（tsx watch）を起動し直させ、サーバーのページが空に戻っても、パネルごとに最後のページが開き直されること
 if (process.env.RESTART) {
   const now = new Date();

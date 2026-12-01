@@ -88,6 +88,7 @@ export function BrowserReadView({
   onPage,
   onNeedStream,
   onInteract,
+  onOpenNew,
 }: {
   tab: string;
   active: boolean;
@@ -96,6 +97,8 @@ export function BrowserReadView({
   onNeedStream: () => void;
   /** 押下・送信など、サーバーのページを動かす操作をした（ダウンロードの開始などを早く拾うため） */
   onInteract?: () => void;
+  /** リンクを新しいブラウザのパネルで開く（Ctrl・⌘＋クリック、中ボタン） */
+  onOpenNew?: (url: string) => void;
 }) {
   const t = useT();
   /** 最後に開いた（または基準にした）BLM の deeplink の番号。入る前の分は開かない */
@@ -492,6 +495,11 @@ export function BrowserReadView({
         const href = a?.getAttribute("href") ?? "";
         if (a && /^https?:\/\//i.test(href)) {
           e.preventDefault();
+          const me = e as MouseEvent;
+          if (onOpenNew && (me.ctrlKey || me.metaKey || me.shiftKey)) {
+            onOpenNew(href);
+            return;
+          }
           onInteract?.();
           void browserNavigate({ url: href }, tab).catch((er) => setError(er));
           return;
@@ -511,6 +519,20 @@ export function BrowserReadView({
             for (const ms of AFTER_CLICK_MS) window.setTimeout(() => void load(false), ms);
           })
           .catch((er) => setError(er));
+      },
+      true,
+    );
+
+    // 中ボタンのリンク: 新しいブラウザのパネルで開く
+    d.addEventListener(
+      "auxclick",
+      (e) => {
+        if ((e as MouseEvent).button !== 1 || !onOpenNew) return;
+        const a = pathOf(e).find((x) => x.matches?.("a[href]")) as HTMLAnchorElement | undefined;
+        const href = a?.getAttribute("href") ?? "";
+        if (!/^https?:\/\//i.test(href)) return;
+        e.preventDefault();
+        onOpenNew(href);
       },
       true,
     );
@@ -631,7 +653,7 @@ export function BrowserReadView({
       },
       true,
     );
-  }, [tab, onNeedStream, onInteract, load, push]);
+  }, [tab, onNeedStream, onInteract, onOpenNew, load, push]);
 
   return (
     <div className={styles.browserRead} ref={wrapRef}>
