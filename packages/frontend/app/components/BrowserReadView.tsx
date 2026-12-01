@@ -35,8 +35,8 @@ const RESIZE_SETTLE_MS = 900;
 type Doc = { html: string; url: string; title: string };
 
 /**
- * UI の字体（Murecho。Next が配る @font-face）を、読むモードのページへ `UBMurecho` の名前で渡す。
- * ページの字体が読めないときの代わり（backend が font-family の一覧に `UBMurecho` を挟む）。
+ * UI の字体（Murecho・等幅は Source Code Pro。Next が配る @font-face）を、読むモードのページへ `UBMurecho`・`UBCode` の
+ * 名前で渡す。backend が font-family の一覧の、ページのウェブフォントの直後・端末の字体の前に挟む（browser/readable.ts）。
  * iframe は同じ生まれ（allow-same-origin）なので、画面と同じ場所の字体ファイルをそのまま読める
  */
 let uiFontCss: string | null = null;
@@ -51,11 +51,17 @@ function uiFontStyle(): string {
         continue;
       }
       for (const r of Array.from(rules)) {
-        if (r instanceof CSSFontFaceRule && /murecho/i.test(r.style.getPropertyValue("font-family")) && /url\(/.test(r.style.getPropertyValue("src"))) {
+        if (!(r instanceof CSSFontFaceRule) || !/url\(/.test(r.style.getPropertyValue("src"))) continue;
+        const fam = r.style.getPropertyValue("font-family");
+        // ★url は CSS ファイルからの相対（`../media/…`）。ページの場所で解くと /media/… になって読めず、
+        //   Murecho は一度も使われていなかった（2026-12-02）。CSS ファイルの場所で解く
+        const base = sheet.href ?? document.baseURI;
+        const as = /murecho/i.test(fam) ? "UBMurecho" : /source code pro/i.test(fam) ? "UBCode" : null;
+        if (as) {
           out.push(
             r.cssText
-              .replace(/font-family:\s*[^;]+;/i, 'font-family: "UBMurecho";')
-              .replace(/url\(\s*["']?([^"')]+)["']?\s*\)/g, (_m, u: string) => `url("${new URL(u, document.baseURI).href}")`),
+              .replace(/font-family:\s*[^;]+;/i, `font-family: "${as}";`)
+              .replace(/url\(\s*["']?([^"')]+)["']?\s*\)/g, (_m, u: string) => `url("${new URL(u, base).href}")`),
           );
         }
       }

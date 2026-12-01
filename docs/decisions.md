@@ -2246,3 +2246,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 戻した状態: 試験用アプリは `--quit`、試験用フォルダ・スケジュールタスクは削除、`Links\vrc-get.exe` は元の symlink を戻した。**版だけ元に戻らず、vrc-get は 1.9.2 → 1.9.3 になった**（winget が登録済みの物を更新したため。害は無い）。
 - 未確認: 押した直後のログの流れ（完了後にページが作り直されログ欄が消えた）、本物の未導入からの新規インストール。
 - 気づき: (1) 道具は入っているが `Links` の symlink だけ無い状態でも、`Which` が `Links` を見るため Install は成功扱いになる。(2) winget が作る `Links` の symlink は、ssh（管理者トークン）のセッションからは「untrusted mount point」で実行できない（通常のデスクトップのセッションからは動く）。(3) tofu で Minecraft が全画面で動いていて設定の窓を前面にできなかったため、PrintWindow の撮影と UI Automation の Invoke で押した。
+
+## 2026-12-02 読むモードの字体が Murecho にならなかった原因（2 つ）
+- (1) 画面が渡す Murecho の @font-face の url を、ページの場所で解いていた。Next の CSS の url は CSS ファイルからの相対（`../media/…`）なので `/media/…` になり、読み込みは全部失敗していた（`document.fonts` が error）。CSS ファイルの場所（`sheet.href`）で解くように直した。
+- (2) backend が `UBMurecho` を総称（sans-serif）の直前に挟んでいたので、Meiryo・Hiragino・Arial などの端末の字体が先に当たっていた。ページが読み込めたウェブフォント（@font-face の中身を持てたもの）の直後・端末の字体の前に挟むようにした。アイコンフォント・ページの見出しの字体は先頭に残るので壊れない。`font:` の一括指定と style 属性にも挟む。等幅の一覧には UI と同じ Source Code Pro（`UBCode`）。
+- 案として「ページのウェブフォントを全部捨てて Murecho だけ」もあったが、アイコンフォント（□になる）とロゴ・見出しの字体が崩れるのでやめた。
+- 確かめ: 手元（general-console）の backend＋画面＋playwright-core で、ja.wikipedia と BOOTH の品ページの本文の字体が UBMurecho（loaded）になった。

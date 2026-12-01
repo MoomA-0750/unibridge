@@ -18,28 +18,62 @@ export type MhtmlPart = { location: string; contentId: string; type: string; cha
 /** 埋め込む画像・フォントの上限（これを超えるものは埋め込まない）と、全体の上限 */
 export const MAX_IMAGE_BYTES = 1536 * 1024;
 /**
- * ページの字体（font-family）が読めなかったとき（読むモードはフォントを一部しか持ってこない）、UI の字体（Murecho。
- * 画面側が `UBMurecho` の名前で @font-face を入れる）で出す。一覧の中の「総称の字体（sans-serif など）」の前に挟む
- * （総称は必ず当たるので、後ろに置くと使われない）
+ * 字体: 読むモードの文字は UI と同じ字体（Murecho。等幅は Source Code Pro）で出す。画面側が `UBMurecho`・`UBCode` の
+ * 名前で @font-face を入れる。font-family の一覧の「ページが読み込めたウェブフォント（アイコンフォントを含む）」の
+ * 直後に挟み、端末の字体（Meiryo・Arial・Hiragino・総称など）より前に置く。
+ * ★前は総称（sans-serif）の直前に挟んでいたので、Meiryo などの端末の字体が先に当たり、Murecho は使われなかった
+ *   （2026-12-02。Windows・Mac の端末ではほぼ必ずシステムの字体になっていた）
+ * webFamilies: ページの @font-face のうち、中身を持てた（url が配る印か data: になった）名前（小文字）。
+ *   これは一覧の先頭に残す（アイコンフォント・ページの見出しの字体を壊さない）。渡さなければ、どれもウェブフォントでないとみなす
  */
 const GENERIC_FAMILY = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|emoji|math|fangsong)$/i;
-export function withFontFallback(css: string): string {
+const MONO_FAMILY = /^(monospace|ui-monospace)$/i;
+const unquote = (x: string) => x.trim().replace(/^["']|["']$/g, "").trim().toLowerCase();
+/** 1 つの font-family の一覧（`"A", B, sans-serif`）に UI の字体を挟む。触らなければ null */
+export function withUiFont(list: string, webFamilies: ReadonlySet<string> = new Set()): string | null {
+  if (/var\(|^\s*(inherit|initial|unset|revert|revert-layer)\s*(!important)?\s*$/i.test(list) || /UBMurecho|UBCode/.test(list)) return null;
+  const imp = /\s*!important\s*$/i.exec(list)?.[0] ?? "";
+  const items = list.slice(0, list.length - imp.length).split(",");
+  if (items.every((x) => !x.trim())) return null;
+  const mono = items.some((x) => MONO_FAMILY.test(x.trim())) || items.some((x) => /mono|consolas|courier|menlo|monaco/i.test(x));
+  // 先頭から続くウェブフォント（読み込めたもの）の後ろ
+  let at = 0;
+  while (at < items.length && webFamilies.has(unquote(items[at])) && !GENERIC_FAMILY.test(items[at].trim())) at++;
+  items.splice(at, 0, mono ? ' "UBCode", "UBMurecho"' : ' "UBMurecho"');
+  return `${items.join(",").trim()}${imp}`;
+}
+/** font の一括指定（`font: 700 13px/1.5 Arial, sans-serif`）の値の、字体の一覧の部分に UI の字体を挟む */
+const FONT_SIZE_TOKEN = /(^|\s)((?:\d*\.?\d+(?:px|em|rem|%|pt|pc|vw|vh|ex|ch|cap|lh|rlh|vmin|vmax|q|mm|cm|in)|0|xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger|(?:calc|clamp|min|max)\([^)]*\))(?:\s*\/\s*[^\s,]+)?)\s+(?=\S)/i;
+function withUiFontShorthand(value: string, webFamilies: ReadonlySet<string>): string | null {
+  if (/var\(/i.test(value)) return null;
+  const m = FONT_SIZE_TOKEN.exec(value);
+  if (!m) return null;
+  const cut = m.index + m[0].length;
+  const r = withUiFont(value.slice(cut), webFamilies);
+  return r == null ? null : value.slice(0, cut) + r;
+}
+/** CSS の文（`a: b; c: d` の並び。規則の中身でも style 属性でもよい）の font-family・font に UI の字体を挟む */
+export function withUiFontDecls(css: string, webFamilies: ReadonlySet<string> = new Set()): string {
+  return css.replace(/(^|[;{\s])(font-family|font)(\s*:\s*)([^;}{]+)/gi, (m, pre: string, prop: string, colon: string, value: string) => {
+    const r = prop.toLowerCase() === "font" ? withUiFontShorthand(value, webFamilies) : withUiFont(value, webFamilies);
+    return r == null ? m : `${pre}${prop}${colon}${r}`;
+  });
+}
+export function withFontFallback(css: string, webFamilies: ReadonlySet<string> = new Set()): string {
   // @font-face の font-family は「1 つの名前」を宣言するもの。ここに足すと宣言が無効になりフォントが読まれない（アイコンフォントが □ になる）ので触らない
   return css
     .split(/(@font-face\s*\{[^}]*\})/gi)
-    .map((part) => (/^@font-face/i.test(part) ? part : withFontFallbackRules(part)))
+    .map((part) => (/^@font-face/i.test(part) ? part : withUiFontDecls(part, webFamilies)))
     .join("");
 }
-function withFontFallbackRules(css: string): string {
-  return css.replace(/(font-family\s*:\s*)([^;}{]+)/gi, (m, head: string, list: string) => {
-    if (/var\(|^\s*(inherit|initial|unset|revert)/i.test(list) || /UBMurecho/.test(list)) return m;
-    const imp = /\s*!important\s*$/i.exec(list)?.[0] ?? "";
-    const items = list.slice(0, list.length - imp.length).split(",");
-    let at = items.findIndex((x) => GENERIC_FAMILY.test(x.trim()));
-    if (at < 0) at = items.length;
-    items.splice(at, 0, ' "UBMurecho"');
-    return `${head}${items.join(",").trim()}${imp}`;
-  });
+/** CSS の中の @font-face のうち、中身を持てた（配る印・data: の url がある）ものの名前（小文字） */
+export function loadedWebFamilies(css: string, into: Set<string> = new Set()): Set<string> {
+  for (const m of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+    const body = m[1];
+    const fam = /font-family\s*:\s*([^;]+)/i.exec(body)?.[1];
+    if (fam && /url\(\s*["']?(ub-res:|data:)/i.test(body)) into.add(unquote(fam));
+  }
+  return into;
 }
 
 export const MAX_FONT_BYTES = 1024 * 1024;
@@ -308,13 +342,17 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     return `<${name}${out.length ? " " + out.join(" ") : ""}${slash ? " /" : ""}>`;
   });
 
-  html = html.replace(/\u0000STYLE(\d+)\u0000/g, (_m, i: string) => withFontFallback(styles[Number(i)] ?? ""));
+  // 字体: ページが中身を持てたウェブフォントの名前を集め、それ以外（端末の字体）より前に UI の字体を挟む
+  const webFamilies = new Set<string>();
+  for (const st of styles) loadedWebFamilies(st, webFamilies);
+  html = html.replace(/\u0000STYLE(\d+)\u0000/g, (_m, i: string) => withFontFallback(styles[Number(i)] ?? "", webFamilies));
+  html = html.replace(/(<[a-zA-Z][^>]*?\sstyle=")([^"]*font[^"]*)(")/g, (_m, a: string, v: string, z: string) => `${a}${escAttr(withUiFontDecls(unescAttr(v), webFamilies))}${z}`);
 
   // --- 外を読まない・スクリプトなしの CSP と、文字コード ---
   // 配る形では、画像・フォントはこちら（画面と同じ生まれ）から読む。`__UB_ORIGIN__` は画面が自分の生まれに置き換える
   const origin = opts.split ? " __UB_ORIGIN__" : "";
   const csp = `default-src 'none'; img-src data:${origin}; style-src 'unsafe-inline' data:${origin}; font-src data:${origin}; media-src data:; form-action 'none'; base-uri 'none'`;
-  const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html{font-family:"UBMurecho",sans-serif}</style>`;
+  const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html{font-family:"UBMurecho",sans-serif}code,kbd,samp,pre{font-family:"UBCode","UBMurecho",monospace}</style>`;
   if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${metas}`);
   else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${metas}</head>`);
   else html = `<!doctype html><html><head>${metas}</head><body>${html}</body></html>`;

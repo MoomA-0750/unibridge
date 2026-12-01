@@ -189,12 +189,25 @@ browserRouter.post("/readable", compress(), async (c) => {
     await browserSession.watchExternalLinks().catch(() => undefined);
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
     const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown };
+    // 段階ごとの時間（Server-Timing。開発者ツールの Network で見える。速さを詰めるときの実測に使う）
+    const timing: string[] = [];
+    let t0 = performance.now();
+    const lap = (name: string) => {
+      const t1 = performance.now();
+      timing.push(`${name};dur=${(t1 - t0).toFixed(1)}`);
+      t0 = t1;
+    };
     if (typeof body.width === "number" && typeof body.height === "number") await browserSession.setReadViewport(body.width, body.height);
+    lap("viewport");
     const domSeq = browserSession.domSeq;
-    const { mhtml, fonts } = await browserSession.snapshotMhtml(body.prep !== false);
+    const { mhtml, fonts } = await browserSession.snapshotMhtml(body.prep !== false, lap);
     const url = browserSession.url;
     const extra = await fetchFonts(fonts, url);
-    return c.json({ ...toReadable(mhtml, url, browserSession.title, extra, { split: true, onResource: (id, type, buf) => putResource(id, { type, body: buf }) }), loadSeq: browserSession.loadSeq, domSeq });
+    lap("fonts");
+    const out = toReadable(mhtml, url, browserSession.title, extra, { split: true, onResource: (id, type, buf) => putResource(id, { type, body: buf }) });
+    lap("convert");
+    c.header("Server-Timing", timing.join(", "));
+    return c.json({ ...out, loadSeq: browserSession.loadSeq, domSeq });
   } catch (e) {
     const f = fail(e);
     return c.json(f.body, f.status);

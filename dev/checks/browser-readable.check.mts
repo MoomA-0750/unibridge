@@ -6,7 +6,7 @@
 //   - リンク・フォームの行き先が絶対 URL になる（javascript: は無効化）
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
-import { withFontFallback, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
+import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
 const page = "https://shop.example.com/items/1?x=1";
@@ -200,6 +200,22 @@ const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "C
 const r2 = toReadable(m2, page);
 assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");
 assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
+// UI の字体は、読み込めたウェブフォントの直後・端末の字体（Meiryo など）より前に挟む（端末の字体に負けない）
+const wf = new Set(["barlow", "font awesome 6"]);
+const fam = (s: string) => s.split(",").map((x) => x.trim().replace(/"/g, ""));
+assert.deepEqual(fam(withUiFont('"Hiragino Kaku Gothic ProN", Meiryo, sans-serif', wf)!), ["UBMurecho", "Hiragino Kaku Gothic ProN", "Meiryo", "sans-serif"], "端末の字体より前");
+assert.deepEqual(fam(withUiFont("Barlow, Meiryo, sans-serif", wf)!), ["Barlow", "UBMurecho", "Meiryo", "sans-serif"], "ウェブフォントの後ろ");
+assert.deepEqual(fam(withUiFont('"Font Awesome 6"', wf)!), ["Font Awesome 6", "UBMurecho"], "アイコンフォントは先頭のまま");
+assert.deepEqual(fam(withUiFont("Consolas, monospace", wf)!), ["UBCode", "UBMurecho", "Consolas", "monospace"], "等幅は UI の等幅");
+assert.equal(withUiFont("inherit", wf), null);
+assert.equal(withUiFont("var(--f)", wf), null);
+assert.ok(/!important$/.test(withUiFont("Arial, sans-serif !important", wf)!), "!important を残す");
+// font の一括指定と style 属性
+assert.ok(/font:700 13px\/1.5 "UBMurecho",\s*Arial, sans-serif/.test(withUiFontDecls("a{font:700 13px/1.5 Arial, sans-serif}", wf)), withUiFontDecls("a{font:700 13px/1.5 Arial, sans-serif}", wf));
+assert.ok(/font: bold 1em "UBMurecho",\s*Meiryo/.test(withUiFontDecls("font: bold 1em Meiryo", wf)), withUiFontDecls("font: bold 1em Meiryo", wf));
+assert.equal(withUiFontDecls("a{font:inherit}", wf), "a{font:inherit}");
+// 読み込めたウェブフォントの名前（url が配る印・data: のものだけ。取れずに url() になったものは入らない）
+assert.deepEqual([...loadedWebFamilies('@font-face{font-family:"Barlow";src:url("ub-res://ab")} @font-face{font-family:Gone;src:url()}')], ["barlow"]);
 // 字体の代わり（UBMurecho）は、規則の font-family には足すが、@font-face の宣言（1 つの名前）には足さない
 const ff = withFontFallback('@font-face{font-family:"booth font";src:url(x.ttf)} body{font-family:Barlow,sans-serif} @font-face{font-family:Barlow;src:url(y.woff2)}');
 assert.ok(ff.includes('@font-face{font-family:"booth font";src:url(x.ttf)}') && ff.includes("@font-face{font-family:Barlow;src:url(y.woff2)}"), "@font-face は触らない");

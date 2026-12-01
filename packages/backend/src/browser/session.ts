@@ -714,10 +714,13 @@ class BrowserSession {
    * 入らず、CDP の Page.getResourceContent でも取れなかったので、ページが読み込んだフォントの URL
    * （Page.getResourceTree）だけを返し、中身は読むモード（browser/readable.ts）が公開の URL から取る
    */
-  async snapshotMhtml(prep = true): Promise<{ mhtml: string; fonts: { url: string; mime: string }[] }> {
+  async snapshotMhtml(prep = true, lap: (name: string) => void = () => {}): Promise<{ mhtml: string; fonts: { url: string; mime: string }[] }> {
     if (prep) await this.loadLazyContent().catch(() => undefined);
+    lap("prep");
     await this.annotateElements().catch(() => undefined);
+    lap("annotate");
     const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
+    lap("capture");
     const fonts: { url: string; mime: string }[] = [];
     try {
       type Res = { url: string; type: string; mimeType: string; contentSize?: number };
