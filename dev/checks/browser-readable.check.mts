@@ -6,7 +6,7 @@
 //   - リンク・フォームの行き先が絶対 URL になる（javascript: は無効化）
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
-import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
+import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, clearFontCache, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
 const page = "https://shop.example.com/items/1?x=1";
@@ -161,6 +161,15 @@ const got = await fetchFonts(
 assert.deepEqual(calls.map((c) => c.url), ["https://fonts.gstatic.com/a.woff2", "https://cdn.example.com/big.woff2"], "私用アドレス・file: は取りに行かない");
 assert.equal(calls.every((c) => !Object.keys(c.headers).some((k) => /cookie|authorization/i.test(k))), true, "Cookie を付けない");
 assert.deepEqual(got.map((g) => g.url), ["https://fonts.gstatic.com/a.woff2"], "大きすぎるフォントは取らない");
+// 取ったフォントは URL で覚える（2 回目はネットへ行かない。取れなかったものも、しばらく取りに行かない）
+calls.length = 0;
+const again2 = await fetchFonts([{ url: "https://fonts.gstatic.com/a.woff2", mime: "font/woff2" }, { url: "https://cdn.example.com/big.woff2", mime: "font/woff2" }], "https://shop.example.com/", async (url) => {
+  calls.push({ url, headers: {} });
+  return { ok: true, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array(4).buffer };
+});
+assert.equal(calls.length, 0, "覚えたフォント・取れなかったフォントは取りに行かない");
+assert.deepEqual(again2.map((g) => g.url), ["https://fonts.gstatic.com/a.woff2"]);
+clearFontCache();
 // split（配る形）: 画像・フォントは埋め込まず、内容の印で参照し、中身は onResource に渡す（上限は 1 つの大きさだけ）
 const served = new Map<string, { type: string; len: number }>();
 const sp = toReadable(mhtml, page, "商品", [], { split: true, onResource: (id, type, body) => served.set(id, { type, len: body.length }) });

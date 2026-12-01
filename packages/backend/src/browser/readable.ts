@@ -379,6 +379,32 @@ export function isPublicHost(hostname: string): boolean {
   return true;
 }
 
+/**
+ * 取ったフォントを URL で覚える（取り直しのたびにネットへ行かない。BOOTH で毎回 150〜250ms かかっていた）。
+ * 合計 FONT_CACHE_BYTES まで・古い順に手放す。取れなかった URL も 10 分は覚えて取りに行かない
+ */
+const FONT_CACHE_BYTES = 48 * 1024 * 1024;
+const FONT_MISS_MS = 10 * 60_000;
+const fontCache = new Map<string, ExtraResource | { miss: number }>();
+let fontCacheBytes = 0;
+function rememberFont(url: string, v: ExtraResource | { miss: number }) {
+  const old = fontCache.get(url);
+  if (old && "body" in old) fontCacheBytes -= old.body.length;
+  fontCache.delete(url);
+  fontCache.set(url, v);
+  if ("body" in v) fontCacheBytes += v.body.length;
+  for (const [k, x] of fontCache) {
+    if (fontCacheBytes <= FONT_CACHE_BYTES) break;
+    if ("body" in x) fontCacheBytes -= x.body.length;
+    fontCache.delete(k);
+  }
+}
+/** 試験用: 覚えたフォントを捨てる */
+export function clearFontCache() {
+  fontCache.clear();
+  fontCacheBytes = 0;
+}
+
 export async function fetchFonts(
   fonts: { url: string; mime: string }[],
   referer: string,
@@ -387,25 +413,38 @@ export async function fetchFonts(
   const out: ExtraResource[] = [];
   await Promise.all(
     fonts.slice(0, 40).map(async (f) => {
-      try {
-        const u = new URL(f.url);
-        if (!/^https?:$/.test(u.protocol) || !isPublicHost(u.hostname)) return;
-        const ctl = new AbortController();
-        const timer = setTimeout(() => ctl.abort(), 8000);
-        try {
-          const res = await fetcher(u.href, { headers: { Referer: referer, Accept: "*/*", "User-Agent": "Mozilla/5.0 (unibridge reader)" }, signal: ctl.signal });
-          if (!res.ok) return;
-          const len = Number(res.headers.get("content-length") ?? 0);
-          if (len > MAX_FONT_BYTES) return;
-          const buf = Buffer.from(await res.arrayBuffer());
-          if (buf.length === 0 || buf.length > MAX_FONT_BYTES) return;
-          out.push({ url: f.url, type: f.mime || "font/woff2", body: buf });
-        } finally {
-          clearTimeout(timer);
+      const hit = fontCache.get(f.url);
+      if (hit) {
+        if ("body" in hit) {
+          rememberFont(f.url, hit); // 使った順を新しくする
+          out.push(hit);
+          return;
         }
-      } catch {
-        /* 取れないフォントは飛ばす */
+        if (Date.now() - hit.miss < FONT_MISS_MS) return;
       }
+      const got = await (async (): Promise<ExtraResource | null> => {
+        try {
+          const u = new URL(f.url);
+          if (!/^https?:$/.test(u.protocol) || !isPublicHost(u.hostname)) return null;
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), 8000);
+          try {
+            const res = await fetcher(u.href, { headers: { Referer: referer, Accept: "*/*", "User-Agent": "Mozilla/5.0 (unibridge reader)" }, signal: ctl.signal });
+            if (!res.ok) return null;
+            const len = Number(res.headers.get("content-length") ?? 0);
+            if (len > MAX_FONT_BYTES) return null;
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length === 0 || buf.length > MAX_FONT_BYTES) return null;
+            return { url: f.url, type: f.mime || "font/woff2", body: buf };
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch {
+          return null; // 取れないフォントは飛ばす
+        }
+      })();
+      if (got) out.push(got);
+      rememberFont(f.url, got ?? { miss: Date.now() });
     }),
   );
   return out;
