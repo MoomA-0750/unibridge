@@ -76,6 +76,9 @@ export function loadedWebFamilies(css: string, into: Set<string> = new Set()): S
   return into;
 }
 
+/** 埋め込みの枠（iframe）の中身を出す数と、1 つの大きさの上限（超えたら箱にする） */
+export const MAX_FRAMES = 12;
+export const MAX_FRAME_BYTES = 1024 * 1024;
 export const MAX_FONT_BYTES = 1024 * 1024;
 export const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
 /** split（配る）のときの 1 つの上限。全体の上限は無い（resource-store が合計を見て古い順に手放す） */
@@ -198,8 +201,6 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
       stats.types[x.type] = (stats.types[x.type] ?? 0) + 1;
     }
   }
-  let html = decodeText(main);
-  const base = pageUrl || main.location;
   let budget = MAX_TOTAL_BYTES;
 
   const lookup = (ref: string, from: string): MhtmlPart | null => {
@@ -257,107 +258,146 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     });
   };
 
-  // --- 動く部品・外を読む部品を除く ---
-  html = html.replace(/<!--[\s\S]*?-->/g, "");
-  // Blink が MHTML に書く宣言的 Shadow DOM は古い属性名（shadowmode など）。今の名前にして、描くときにも Shadow DOM になるように
-  html = html.replace(/<template\b([^>]*)>/gi, (_m, a: string) =>
-    `<template${a.replace(/\bshadowmode=/gi, "shadowrootmode=").replace(/\bshadowdelegatesfocus\b/gi, "shadowrootdelegatesfocus").replace(/\bshadowclonable\b/gi, "shadowrootclonable").replace(/\bshadowserializable\b/gi, "shadowrootserializable")}>`,
-  );
-  html = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "");
-  html = html.replace(/<script\b[^>]*\/>/gi, "");
-  html = html.replace(/<noscript\b[\s\S]*?<\/noscript\s*>/gi, "");
-  html = html.replace(/<iframe\b[\s\S]*?<\/iframe\s*>/gi, '<div class="ub-embed" style="padding:8px;border:1px dashed #999;color:#666;font:12px sans-serif">[embedded content]</div>');
-  html = html.replace(/<(object|embed|applet)\b[\s\S]*?(<\/\1\s*>|\/>|>)/gi, "");
-  html = html.replace(/<base\b[^>]*>/gi, "");
-  html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(refresh|content-security-policy|set-cookie)[^>]*>/gi, "");
-  html = html.replace(/<link\b[^>]*rel\s*=\s*["']?(?:[^"'>]*\s)?(preload|prefetch|modulepreload|dns-prefetch|preconnect|prerender|icon|shortcut icon|apple-touch-icon|manifest|alternate|canonical)(?:\s[^"'>]*)?["']?[^>]*>/gi, "");
-  html = html.replace(/<source\b[^>]*>/gi, "");
+  const byCid = new Map<string, MhtmlPart>();
+  for (const p of parts) if (p.contentId) byCid.set(p.contentId, p);
+  let frameCount = 0;
+  /** 1 つの文書（本体か、埋め込みの枠の中身）を静的なコピーにする */
+  const render = (doc: MhtmlPart, base: string, depth: number): string => {
+    let html = decodeText(doc);
+    // --- 動く部品・外を読む部品を除く ---
+    html = html.replace(/<!--[\s\S]*?-->/g, "");
+    // Blink が MHTML に書く宣言的 Shadow DOM は古い属性名（shadowmode など）。今の名前にして、描くときにも Shadow DOM になるように
+    html = html.replace(/<template\b([^>]*)>/gi, (_m, a: string) =>
+      `<template${a.replace(/\bshadowmode=/gi, "shadowrootmode=").replace(/\bshadowdelegatesfocus\b/gi, "shadowrootdelegatesfocus").replace(/\bshadowclonable\b/gi, "shadowrootclonable").replace(/\bshadowserializable\b/gi, "shadowrootserializable")}>`,
+    );
+    html = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "");
+    html = html.replace(/<script\b[^>]*\/>/gi, "");
+    html = html.replace(/<noscript\b[\s\S]*?<\/noscript\s*>/gi, "");
+    // 埋め込み（iframe）: MHTML に入っている中身（`cid:frame-…`）を、同じ形の静的なコピーにして入れ子の iframe（srcdoc・
+    // sandbox でスクリプトなし）で出す。見えない枠（広告の連絡用など）は除く。深さ 2・数 MAX_FRAMES・大きさ MAX_FRAME_BYTES まで。
+    // 中身が無い・上限を超えた枠は「[embedded content]」の箱にする（後で戻すので、下の属性の整え・字体の差し込みに触らせない）
+    const frameTags: string[] = [];
+    html = html.replace(/<iframe\b([^>]*)>[\s\S]*?<\/iframe\s*>/gi, (_m, attrText: string) => {
+      const at = attrsOf(attrText);
+      const get = (n: string) => at.find((x) => x.name.toLowerCase() === n)?.value ?? null;
+      const style = get("style") ?? "";
+      const w = get("width"), h = get("height");
+      if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(style) || w === "0" || h === "0" || w === "1" || h === "1" || get("aria-hidden") === "true") return "";
+      const keep = at
+        .filter((x) => /^(width|height|class|id|title|name|data-ubn|frameborder|allowfullscreen)$/i.test(x.name) && x.value != null)
+        .map((x) => `${x.name}="${escAttr(x.value!)}"`);
+      if (style) keep.push(`style="${escAttr(inlineCss(unescAttr(style), base))}"`);
+      const src = unescAttr(get("src") ?? "");
+      const cid = /^cid:(.+)$/i.exec(src)?.[1];
+      const part = cid ? byCid.get(cid) : undefined;
+      let inner: string | null = null;
+      if (part && part.type === "text/html" && depth < 2 && frameCount < MAX_FRAMES) {
+        frameCount++;
+        const r = render(part, part.location && /^https?:/i.test(part.location) ? part.location : base, depth + 1);
+        if (r.length <= MAX_FRAME_BYTES) inner = r;
+      }
+      frameTags.push(
+        inner != null
+          ? `<iframe ${keep.join(" ")} data-ub-frame="1" sandbox="allow-same-origin" srcdoc="${inner.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"></iframe>`
+          : `<div class="ub-embed" style="padding:8px;border:1px dashed #999;color:#666;font:12px sans-serif">[embedded content]</div>`,
+      );
+      return `\u0000FRAME${frameTags.length - 1}\u0000`;
+    });
+    html = html.replace(/<(object|embed|applet)\b[\s\S]*?(<\/\1\s*>|\/>|>)/gi, "");
+    html = html.replace(/<base\b[^>]*>/gi, "");
+    html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(refresh|content-security-policy|set-cookie)[^>]*>/gi, "");
+    html = html.replace(/<link\b[^>]*rel\s*=\s*["']?(?:[^"'>]*\s)?(preload|prefetch|modulepreload|dns-prefetch|preconnect|prerender|icon|shortcut icon|apple-touch-icon|manifest|alternate|canonical)(?:\s[^"'>]*)?["']?[^>]*>/gi, "");
+    html = html.replace(/<source\b[^>]*>/gi, "");
 
-  // --- <style> を先に取り出して埋め込み、あとで戻す（本文の正規表現に触らせない） ---
-  const styles: string[] = [];
-  html = html.replace(/<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi, (_m, attrs: string, css: string) => {
-    const media = /media\s*=\s*("[^"]*"|'[^']*')/i.exec(attrs)?.[1];
-    styles.push(`<style${media ? ` media=${media}` : ""}>${inlineCss(css.replace(/<\/style/gi, "<\\/style"), base)}</style>`);
-    return `\u0000STYLE${styles.length - 1}\u0000`;
-  });
-  // <link rel=stylesheet> → <style>
-  html = html.replace(/<link\b[^>]*>/gi, (tag) => {
-    const at = attrsOf(tag.replace(/^<link\b/i, "").replace(/\/?>$/, ""));
-    const get = (n: string) => at.find((a) => a.name.toLowerCase() === n)?.value ?? null;
-    if (!/stylesheet/i.test(get("rel") ?? "")) return "";
-    const href = get("href");
-    const p = href ? lookup(unescAttr(href), base) : null;
-    if (!p || !/css/.test(p.type)) return "";
-    const media = get("media");
-    styles.push(`<style${media ? ` media="${escAttr(media)}"` : ""}>${inlineCss(decodeText(p).replace(/<\/style/gi, "<\\/style"), resolveUrl(unescAttr(href!), base) ?? base)}</style>`);
-    return `\u0000STYLE${styles.length - 1}\u0000`;
-  });
+    // --- <style> を先に取り出して埋め込み、あとで戻す（本文の正規表現に触らせない） ---
+    const styles: string[] = [];
+    html = html.replace(/<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi, (_m, attrs: string, css: string) => {
+      const media = /media\s*=\s*("[^"]*"|'[^']*')/i.exec(attrs)?.[1];
+      styles.push(`<style${media ? ` media=${media}` : ""}>${inlineCss(css.replace(/<\/style/gi, "<\\/style"), base)}</style>`);
+      return `\u0000STYLE${styles.length - 1}\u0000`;
+    });
+    // <link rel=stylesheet> → <style>
+    html = html.replace(/<link\b[^>]*>/gi, (tag) => {
+      const at = attrsOf(tag.replace(/^<link\b/i, "").replace(/\/?>$/, ""));
+      const get = (n: string) => at.find((a) => a.name.toLowerCase() === n)?.value ?? null;
+      if (!/stylesheet/i.test(get("rel") ?? "")) return "";
+      const href = get("href");
+      const p = href ? lookup(unescAttr(href), base) : null;
+      if (!p || !/css/.test(p.type)) return "";
+      const media = get("media");
+      styles.push(`<style${media ? ` media="${escAttr(media)}"` : ""}>${inlineCss(decodeText(p).replace(/<\/style/gi, "<\\/style"), resolveUrl(unescAttr(href!), base) ?? base)}</style>`);
+      return `\u0000STYLE${styles.length - 1}\u0000`;
+    });
 
-  // --- すべてのタグの属性を整える ---
-  html = html.replace(/<([a-zA-Z][\w:-]*)((?:\s+[^\s=/>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>/g, (_m, name: string, attrText: string, slash: string) => {
-    const tag = name.toLowerCase();
-    const out: string[] = [];
-    let imgSrc: string | null = null;
-    const at = attrsOf(attrText);
-    const dataSrc = at.find((a) => a.name.toLowerCase() === "data-src")?.value ?? null;
-    for (const a of at) {
-      const n = a.name.toLowerCase();
-      let v = a.value;
-      if (n.startsWith("on") || n === "srcdoc" || n === "srcset" || n === "sizes" || n === "ping" || n === "integrity" || n === "nonce" || n === "crossorigin" || n === "loading" || /^data-(src|srcset|original|lazy-src)$/.test(n)) continue;
-      if (v != null) {
-        if (n === "style") v = escAttr(inlineCss(unescAttr(v), base));
-        else if ((tag === "img" || tag === "input" || tag === "video" || tag === "image") && (n === "src" || n === "poster" || n === "href" || n === "xlink:href")) {
-          const ref = unescAttr(v);
-          if (ref.startsWith("data:")) imgSrc = v;
-          else {
-            const p = lookup(ref, base);
-            const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : null;
-            v = uri ?? TRANSPARENT_PIXEL;
-            if (n === "src") imgSrc = v;
+    // --- すべてのタグの属性を整える ---
+    html = html.replace(/<([a-zA-Z][\w:-]*)((?:\s+[^\s=/>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>/g, (_m, name: string, attrText: string, slash: string) => {
+      const tag = name.toLowerCase();
+      const out: string[] = [];
+      let imgSrc: string | null = null;
+      const at = attrsOf(attrText);
+      const dataSrc = at.find((a) => a.name.toLowerCase() === "data-src")?.value ?? null;
+      for (const a of at) {
+        const n = a.name.toLowerCase();
+        let v = a.value;
+        if (n.startsWith("on") || n === "srcdoc" || n === "srcset" || n === "sizes" || n === "ping" || n === "integrity" || n === "nonce" || n === "crossorigin" || n === "loading" || /^data-(src|srcset|original|lazy-src)$/.test(n)) continue;
+        if (v != null) {
+          if (n === "style") v = escAttr(inlineCss(unescAttr(v), base));
+          else if ((tag === "img" || tag === "input" || tag === "video" || tag === "image") && (n === "src" || n === "poster" || n === "href" || n === "xlink:href")) {
+            const ref = unescAttr(v);
+            if (ref.startsWith("data:")) imgSrc = v;
+            else {
+              const p = lookup(ref, base);
+              const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : null;
+              v = uri ?? TRANSPARENT_PIXEL;
+              if (n === "src") imgSrc = v;
+            }
+          } else if ((tag === "a" || tag === "area") && n === "href") {
+            const ref = unescAttr(v);
+            if (/^\s*javascript:/i.test(ref)) v = "#";
+            else if (!ref.startsWith("#") && !/^(mailto|tel|data):/i.test(ref)) v = escAttr(resolveUrl(ref, base) ?? ref);
+          } else if (tag === "form" && n === "action") {
+            v = escAttr(resolveUrl(unescAttr(v), base) ?? unescAttr(v));
+          } else if (n === "target" && (tag === "a" || tag === "form")) {
+            continue; // 押された先はこちらで取り次ぐ
           }
-        } else if ((tag === "a" || tag === "area") && n === "href") {
-          const ref = unescAttr(v);
-          if (/^\s*javascript:/i.test(ref)) v = "#";
-          else if (!ref.startsWith("#") && !/^(mailto|tel|data):/i.test(ref)) v = escAttr(resolveUrl(ref, base) ?? ref);
-        } else if (tag === "form" && n === "action") {
-          v = escAttr(resolveUrl(unescAttr(v), base) ?? unescAttr(v));
-        } else if (n === "target" && (tag === "a" || tag === "form")) {
-          continue; // 押された先はこちらで取り次ぐ
+        }
+        out.push(v == null ? a.name : `${a.name}="${v}"`);
+      }
+      // 画像: 遅延読み込み（src が空・ひな形のまま data-src にある）
+      if (tag === "img" && dataSrc && (!imgSrc || imgSrc === TRANSPARENT_PIXEL)) {
+        const p = lookup(unescAttr(dataSrc), base);
+        const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : null;
+        if (uri) {
+          const i = out.findIndex((x) => /^src=/i.test(x));
+          if (i >= 0) out[i] = `src="${uri}"`;
+          else out.push(`src="${uri}"`);
         }
       }
-      out.push(v == null ? a.name : `${a.name}="${v}"`);
-    }
-    // 画像: 遅延読み込み（src が空・ひな形のまま data-src にある）
-    if (tag === "img" && dataSrc && (!imgSrc || imgSrc === TRANSPARENT_PIXEL)) {
-      const p = lookup(unescAttr(dataSrc), base);
-      const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : null;
-      if (uri) {
-        const i = out.findIndex((x) => /^src=/i.test(x));
-        if (i >= 0) out[i] = `src="${uri}"`;
-        else out.push(`src="${uri}"`);
-      }
-    }
-    // 配る形: 近づいた画像だけ読む（ネイティブの遅延読み込み）
-    if (tag === "img" && opts.split) out.push('loading="lazy"', 'decoding="async"');
-    return `<${name}${out.length ? " " + out.join(" ") : ""}${slash ? " /" : ""}>`;
-  });
+      // 配る形: 近づいた画像だけ読む（ネイティブの遅延読み込み）
+      if (tag === "img" && opts.split) out.push('loading="lazy"', 'decoding="async"');
+      return `<${name}${out.length ? " " + out.join(" ") : ""}${slash ? " /" : ""}>`;
+    });
 
-  // 字体: ページが中身を持てたウェブフォントの名前を集め、それ以外（端末の字体）より前に UI の字体を挟む
-  const webFamilies = new Set<string>();
-  for (const st of styles) loadedWebFamilies(st, webFamilies);
-  html = html.replace(/\u0000STYLE(\d+)\u0000/g, (_m, i: string) => withFontFallback(styles[Number(i)] ?? "", webFamilies));
-  html = html.replace(/(<[a-zA-Z][^>]*?\sstyle=")([^"]*font[^"]*)(")/g, (_m, a: string, v: string, z: string) => `${a}${escAttr(withUiFontDecls(unescAttr(v), webFamilies))}${z}`);
+    // 字体: ページが中身を持てたウェブフォントの名前を集め、それ以外（端末の字体）より前に UI の字体を挟む
+    const webFamilies = new Set<string>();
+    for (const st of styles) loadedWebFamilies(st, webFamilies);
+    html = html.replace(/\u0000STYLE(\d+)\u0000/g, (_m, i: string) => withFontFallback(styles[Number(i)] ?? "", webFamilies));
+    html = html.replace(/(<[a-zA-Z][^>]*?\sstyle=")([^"]*font[^"]*)(")/g, (_m, a: string, v: string, z: string) => `${a}${escAttr(withUiFontDecls(unescAttr(v), webFamilies))}${z}`);
 
-  // --- 外を読まない・スクリプトなしの CSP と、文字コード ---
-  // 配る形では、画像・フォントはこちら（画面と同じ生まれ）から読む。`__UB_ORIGIN__` は画面が自分の生まれに置き換える
-  const origin = opts.split ? " __UB_ORIGIN__" : "";
-  const csp = `default-src 'none'; img-src data:${origin}; style-src 'unsafe-inline' data:${origin}; font-src data:${origin}; media-src data:; form-action 'none'; base-uri 'none'`;
-  const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html{font-family:"UBMurecho",sans-serif}code,kbd,samp,pre{font-family:"UBCode","UBMurecho",monospace}</style>`;
-  if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${metas}`);
-  else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${metas}</head>`);
-  else html = `<!doctype html><html><head>${metas}</head><body>${html}</body></html>`;
-  if (!/^\s*<!doctype/i.test(html)) html = `<!doctype html>${html}`;
+    html = html.replace(/\u0000FRAME(\d+)\u0000/g, (_m, i: string) => frameTags[Number(i)] ?? "");
 
+    // --- 外を読まない・スクリプトなしの CSP と、文字コード ---
+    // 配る形では、画像・フォントはこちら（画面と同じ生まれ）から読む。`__UB_ORIGIN__` は画面が自分の生まれに置き換える
+    const origin = opts.split ? " __UB_ORIGIN__" : "";
+    const csp = `default-src 'none'; img-src data:${origin}; style-src 'unsafe-inline' data:${origin}; font-src data:${origin}; media-src data:; form-action 'none'; base-uri 'none'`;
+    const metas = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html{font-family:"UBMurecho",sans-serif}code,kbd,samp,pre{font-family:"UBCode","UBMurecho",monospace}</style>`;
+    if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${metas}`);
+    else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${metas}</head>`);
+    else html = `<!doctype html><html><head>${metas}</head><body>${html}</body></html>`;
+    if (!/^\s*<!doctype/i.test(html)) html = `<!doctype html>${html}`;
+    return html;
+  };
+  const html = render(main, pageUrl || main.location, 0);
   stats.bytes = Buffer.byteLength(html);
   return { url: pageUrl, title, html, stats };
 }

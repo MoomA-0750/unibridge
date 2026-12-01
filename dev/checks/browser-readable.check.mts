@@ -209,6 +209,29 @@ const m2 = [`Content-Type: multipart/related; boundary="${B}"`, "", `--${B}`, "C
 const r2 = toReadable(m2, page);
 assert.ok(r2.stats.bytes < MAX_TOTAL_BYTES * 1.5, "全体の上限を（HTML 自体を除いて）超えない");
 assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
+// 埋め込み（iframe）: MHTML の中身（cid:frame-…）を入れ子の静的なコピー（srcdoc・スクリプトなし）で出す。見えない枠は除く
+{
+  const FB = "----fb";
+  const top = `<html><body><iframe src="cid:frame-2@mhtml.blink" width="300" height="200" onload="x()"></iframe><iframe src="cid:frame-3@mhtml.blink" style="display:none"></iframe><iframe src="https://ads.example/"></iframe></body></html>`;
+  const inner = `<html><head><script>evil()</script></head><body><p onclick="y()">中の文</p><img src="/p.png"><a href="/next">次</a></body></html>`;
+  const m = [`Content-Type: multipart/related; boundary="${FB}"`, ``,
+    `--${FB}`, `Content-Type: text/html`, `Content-ID: <frame-1@mhtml.blink>`, `Content-Transfer-Encoding: quoted-printable`, `Content-Location: ${page}`, ``, toQp(top),
+    `--${FB}`, `Content-Type: text/html`, `Content-ID: <frame-2@mhtml.blink>`, `Content-Transfer-Encoding: quoted-printable`, `Content-Location: https://embed.example.com/w`, ``, toQp(inner),
+    `--${FB}`, `Content-Type: text/html`, `Content-ID: <frame-3@mhtml.blink>`, `Content-Transfer-Encoding: quoted-printable`, `Content-Location: https://ads.example/hidden`, ``, toQp("<p>hidden</p>"),
+    `--${FB}`, `Content-Type: image/png`, `Content-Transfer-Encoding: base64`, `Content-Location: https://embed.example.com/p.png`, ``, png.toString("base64"),
+    `--${FB}--`, ``].join("\r\n");
+  const fr = toReadable(m, page, "", [], { split: true });
+  const frames = [...fr.html.matchAll(/<iframe\b[^>]*>/g)].map((x) => x[0]);
+  assert.equal(frames.length, 1, "中身のある見える枠だけ iframe に（見えない枠は除く・中身の無い枠は箱）");
+  assert.ok(/sandbox="allow-same-origin"/.test(frames[0]) && /srcdoc="/.test(frames[0]) && !/onload/.test(frames[0]), "srcdoc・スクリプトなし・on 属性なし");
+  assert.ok(fr.html.includes("[embedded content]"), "中身の無い枠は箱");
+  assert.ok(!fr.html.includes("hidden"), "見えない枠の中身は出さない");
+  const doc = frames[0].match(/srcdoc="([^"]*)"/)![1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  assert.ok(doc.includes("中の文") && !/<script/i.test(doc) && !/onclick/.test(doc), "中身も消毒する");
+  assert.ok(/Content-Security-Policy/.test(doc), "中身にも CSP");
+  assert.ok(doc.includes('href="https://embed.example.com/next"'), "中身のリンクは枠の URL で絶対 URL に");
+  assert.ok(/ub-res:\/\/[0-9a-f]{16}/.test(doc), "中身の画像も配る印に");
+}
 // UI の字体は、読み込めたウェブフォントの直後・端末の字体（Meiryo など）より前に挟む（端末の字体に負けない）
 const wf = new Set(["barlow", "font awesome 6"]);
 const fam = (s: string) => s.split(",").map((x) => x.trim().replace(/"/g, ""));

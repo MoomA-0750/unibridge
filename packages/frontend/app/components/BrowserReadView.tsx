@@ -116,6 +116,8 @@ export function BrowserReadView({
   /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
   const again = useRef<{ prep: boolean } | null>(null);
   const loadRef = useRef<((prep?: boolean) => Promise<void>) | null>(null);
+  /** 差分で足された埋め込みの枠にも、字体とリンクの線を付ける（attach が入れる） */
+  const rewireFrames = useRef<(() => void) | null>(null);
   const load = useCallback(async (prep = true) => {
     if (loadingRef.current) {
       again.current = { prep: (again.current?.prep ?? false) || prep };
@@ -151,6 +153,7 @@ export function BrowserReadView({
       current.current = { html, url: d.url, title: d.title };
       if (same && idoc) {
         morphDocument(idoc, parseSnapshot(html));
+        rewireFrames.current?.();
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
         setError(null);
         onPage({ url: d.url, title: d.title });
@@ -307,6 +310,34 @@ export function BrowserReadView({
     lastHover.current = undefined;
     const k = keep.current;
     if (k && current.current && k.url === current.current.url) win.scrollTo(0, k.y);
+    // 埋め込みの枠（backend が入れ子の静的なコピーにしたもの。スクリプトなし）: UI の字体を渡し、中のリンクはサーバーのブラウザで開く
+    const wireFrames = (root: Document) => {
+      for (const f of Array.from(root.querySelectorAll<HTMLIFrameElement>("iframe[data-ub-frame]"))) {
+        const wire = () => {
+          const fd = f.contentDocument;
+          if (!fd || (fd as Document & { __ubWired?: boolean }).__ubWired) return;
+          (fd as Document & { __ubWired?: boolean }).__ubWired = true;
+          fd.head?.insertAdjacentHTML("afterbegin", uiFontStyle());
+          fd.addEventListener(
+            "click",
+            (e) => {
+              const a = e.composedPath().find((x) => (x as Element).nodeType === 1 && (x as Element).matches?.("a[href]")) as HTMLAnchorElement | undefined;
+              const href = a?.getAttribute("href") ?? "";
+              if (!a || !/^https?:\/\//i.test(href)) return;
+              e.preventDefault();
+              onInteract?.();
+              void browserNavigate({ url: href }, tab).catch((er) => setError(er));
+            },
+            true,
+          );
+          wireFrames(fd);
+        };
+        if (f.contentDocument?.readyState === "complete") wire();
+        f.addEventListener("load", wire);
+      }
+    };
+    wireFrames(d);
+    rewireFrames.current = () => wireFrames(d);
     // iframe の中の要素は、こちらの Element とは別の実体なので instanceof では判定できない（nodeType で見る）
     const pathOf = (e: Event) => e.composedPath().filter((x): x is Element => (x as Node).nodeType === 1);
     const idOf = (path: Element[]): number | null => {
