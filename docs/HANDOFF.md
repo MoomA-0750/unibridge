@@ -63,6 +63,8 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - 追記（12-01・本人了承の to-fu 実機確認）: WinUI 3 アプリの「ダウンロードの削除」は本番版で確認が出ず消せなかったので ConfirmWindow に直した（b7df000）。**12-01 に本番へ反映済み**（unibridge.dll・.pdb・resources.pri だけ入れ替え。戻し方: `--quit` → `ub-app\install-prev-20261201-app` の 3 ファイルを install へ戻す → `start-app.ps1`。本番で確認の窓が出て削除できることを実画面で確認）。クローン・git pull・口の保存と再起動の帯は試験用の口で通った。試験用の残り物は 12-01 に本人の了承で消した。詳細は decisions.md 12-01。
 - 機械: mac-computer は家の常時 Mac、cramshell は持ち歩きの MacBook、cramgent はその中の omarchy。確かめたときは機械名を書く。
 
+- 12-01 夜: 読むモードの商品一覧（BOOTH browse）は崩れなし（確認済み）。winget 導入ボタンの実機確認は subagent が tofu で実行中（vrc-get を一時退避して試験用ビルドで確認。**途中で切れたら tofu の `%USERPROFILE%\.cargo\bin\vrc-get.exe`・`%LOCALAPPDATA%\Microsoft\WinGet\Links\vrc-get.exe` が元に戻っているか、試験用ビルド・口 3500/3501 の残りが無いかを確かめる**）。BLM の更新通知は本物の更新が無く未確認。
+
 ## 次のセッションが最初にやること
 
 1. このファイルと `docs/decisions.md` の末尾（11-24）を読む。`git status`・`git log origin/feat/editor-tool-integration..HEAD` で未 push を確かめる。確認一覧（phase-board の check）の自分の項目を見て、本人の返事があれば従う。
@@ -85,6 +87,6 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 ## 段階の残り（本人の指示があれば）
 
-- ライブラリ: 更新の印（`snapshot.prev` との差・BLM の `notifications`・包みの MD5 比べ）・フォルダ／リスト・BLM のリストの扱い・ほかのプロジェクト（`p:<id>`）の見る場所では品ごとを出さない。
+- ライブラリ: 更新の印（見送り。理由は decisions.md 12-01 夜。要るなら BLM の `notifications` の読み取りだけ）・フォルダ／リスト・BLM のリストの扱い。`p:<id>` で品ごとを出さない件は済み。
 - 読むモード: `blob:` のダウンロード・hover 以外の細かい操作・差分の流し込み（rrweb 型）。
 - 本人が画面で見る予定のまま残っているもの（古い確認事項）: 右上の状態の点の動き・UI の動きの速さの好み・Claude パネルの自動の引き継ぎの区切りの出し方・Inspector の値の戻りの直し（d6e0655）・11-19 の直し（Preview の滑らかさ・ブラウザのスクロール・Web Push）。詳しくは decisions.md の各日付。
