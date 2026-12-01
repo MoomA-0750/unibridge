@@ -797,11 +797,13 @@ class BrowserSession {
    * 入らず、CDP の Page.getResourceContent でも取れなかったので、ページが読み込んだフォントの URL
    * （Page.getResourceTree）だけを返し、中身は読むモード（browser/readable.ts）が公開の URL から取る
    */
-  async snapshotMhtml(prep = true, lap: (name: string) => void = () => {}): Promise<{ mhtml: string; fonts: { url: string; mime: string }[] }> {
+  async snapshotMhtml(prep = true, lap: (name: string) => void = () => {}): Promise<{ mhtml: string; fonts: { url: string; mime: string }[]; shots: Map<string, { type: string; body: Buffer }> }> {
     if (prep) await this.loadLazyContent().catch(() => undefined);
     lap("prep");
     await this.annotateElements().catch(() => undefined);
     lap("annotate");
+    const shots = await this.captureMediaShots().catch(() => new Map<string, { type: string; body: Buffer }>());
+    lap("media");
     const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
     lap("capture");
     const fonts: { url: string; mime: string }[] = [];
@@ -817,7 +819,61 @@ class BrowserSession {
     } catch {
       /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
-    return { mhtml: r.data, fonts };
+    return { mhtml: r.data, fonts, shots };
+  }
+
+  /**
+   * 読むモード用: 見えている canvas・video（48px 以上・6 つまで）の今の絵を撮る（静的なコピーでは描かれないので、絵で出す）。
+   * まずページの中で toDataURL（速い）。外の生まれの絵で汚れている・WebGL で空のときは、その場所だけ画面を撮る。印（data-ubn）→ 絵
+   */
+  private async captureMediaShots(): Promise<Map<string, { type: string; body: Buffer }>> {
+    const out = new Map<string, { type: string; body: Buffer }>();
+    const list = await this.evaluate<{ id: string; data: string | null; x: number; y: number; w: number; h: number }[]>(`(() => {
+      const res = [];
+      for (const el of document.querySelectorAll("canvas[data-ubn], video[data-ubn]")) {
+        if (res.length >= 6) break;
+        const r = el.getBoundingClientRect();
+        if (r.width < 48 || r.height < 48) continue;
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+        let data = null;
+        try {
+          let c = el;
+          if (el.tagName === "VIDEO") {
+            if (!el.videoWidth) { data = null; }
+            else { c = document.createElement("canvas"); c.width = Math.min(el.videoWidth, 1600); c.height = Math.round(c.width * el.videoHeight / el.videoWidth); c.getContext("2d").drawImage(el, 0, 0, c.width, c.height); }
+          }
+          if (c.tagName === "CANVAS" && c.width > 0 && (el.tagName !== "VIDEO" || el.videoWidth)) {
+            const u = c.toDataURL("image/webp", 0.85);
+            // 真っ白・透明だけ（WebGL の描き終えた後など）は撮り直しに回す
+            if (u.length > 2000) data = u;
+          }
+        } catch (e) { data = null; }
+        res.push({ id: el.getAttribute("data-ubn"), data, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
+      }
+      return res;
+    })()`);
+    for (const m of list ?? []) {
+      try {
+        if (m.data) {
+          const mm = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(m.data);
+          if (mm) {
+            out.set(m.id, { type: mm[1], body: Buffer.from(mm[2], "base64") });
+            continue;
+          }
+        }
+        const r = await this.page<{ data: string }>("Page.captureScreenshot", {
+          format: "jpeg",
+          quality: 80,
+          captureBeyondViewport: true,
+          clip: { x: m.x, y: m.y, width: Math.min(m.w, 2000), height: Math.min(m.h, 2000), scale: 1 },
+        });
+        out.set(m.id, { type: "image/jpeg", body: Buffer.from(r.data, "base64") });
+      } catch {
+        /* 撮れなければ、今までどおり空のまま */
+      }
+    }
+    return out;
   }
 
   /**

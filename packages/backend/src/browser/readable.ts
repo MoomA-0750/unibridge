@@ -186,7 +186,7 @@ const unescAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"'
 /** MHTML に入らないがページが読み込んだ部品（フォントなど。CDP の Page.getResourceContent で取る） */
 export type ExtraResource = { url: string; type: string; body: Buffer };
 
-export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void; onUrl?: (url: string) => string | null } = {}): ReadableResult {
+export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void; onUrl?: (url: string) => string | null; shots?: Map<string, string> } = {}): ReadableResult {
   const parts = parseMhtml(mhtml);
   const stats: ReadableResult["stats"] = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0, types: {}, unresolved: [] };
   for (const p of parts) stats.types[p.type] = (stats.types[p.type] ?? 0) + 1;
@@ -318,7 +318,18 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
       );
       return `\u0000FRAME${frameTags.length - 1}\u0000`;
     });
-    html = html.replace(/<(object|embed|applet)\b[\s\S]*?(<\/\1\s*>|\/>|>)/gi, "");
+    // canvas・video: サーバーで撮った今の絵（opts.shots。印 data-ubn → 画像の URL）があれば、同じ大きさの画像に置き換える
+  if (opts.shots?.size) {
+    html = html.replace(/<(canvas|video)\b([^>]*)>[\s\S]*?<\/\1\s*>/gi, (m, _tag: string, attrText: string) => {
+      const at = attrsOf(attrText);
+      const ubn = at.find((x) => x.name.toLowerCase() === "data-ubn")?.value;
+      const src = ubn ? opts.shots!.get(ubn) : undefined;
+      if (!src) return m;
+      const keep = at.filter((x) => /^(class|id|style|width|height|data-ubn|title)$/i.test(x.name) && x.value != null).map((x) => `${x.name}="${x.value}"`);
+      return `<img ${keep.join(" ")} data-ub-shot="1" src="${src}" alt="">`;
+    });
+  }
+  html = html.replace(/<(object|embed|applet)\b[\s\S]*?(<\/\1\s*>|\/>|>)/gi, "");
     html = html.replace(/<base\b[^>]*>/gi, "");
     html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(refresh|content-security-policy|set-cookie)[^>]*>/gi, "");
     html = html.replace(/<link\b[^>]*rel\s*=\s*["']?(?:[^"'>]*\s)?(preload|prefetch|modulepreload|dns-prefetch|preconnect|prerender|icon|shortcut icon|apple-touch-icon|manifest|alternate|canonical)(?:\s[^"'>]*)?["']?[^>]*>/gi, "");
@@ -360,7 +371,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
           if (n === "style") v = escAttr(inlineCss(unescAttr(v), base));
           else if ((tag === "img" || tag === "input" || tag === "video" || tag === "image") && (n === "src" || n === "poster" || n === "href" || n === "xlink:href")) {
             const ref = unescAttr(v);
-            if (ref.startsWith("data:")) imgSrc = v;
+            if (ref.startsWith("data:") || ref.startsWith("ub-res://")) imgSrc = v;
             else {
               const p = lookup(ref, base);
               const uri = p ? dataUri(p, MAX_IMAGE_BYTES) : remote(ref, base);

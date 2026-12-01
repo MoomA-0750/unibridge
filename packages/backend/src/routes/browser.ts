@@ -245,12 +245,20 @@ async function buildReadable(prep: boolean, size: { width: number; height: numbe
   const domSeq = browserSession.domSeq;
   const loadSeq = browserSession.loadSeq;
   const docSeq = browserSession.docSeq;
-  const { mhtml, fonts } = await browserSession.snapshotMhtml(prep, lap);
+  const { mhtml, fonts, shots } = await browserSession.snapshotMhtml(prep, lap);
   const url = browserSession.url;
   const extra = await fetchFonts(fonts, url);
   lap("fonts");
   const tab = currentBrowserTab();
+  // canvas・video の今の絵は、内容の印で配る
+  const shotIds = new Map<string, string>();
+  for (const [ubn, img] of shots) {
+    const id = crypto.createHash("sha1").update(img.type).update(img.body).digest("hex").slice(0, 16);
+    putResource(id, img);
+    shotIds.set(ubn, `ub-res://${id}`);
+  }
   const out = toReadable(mhtml, url, browserSession.title, extra, {
+    shots: shotIds,
     split: true,
     onResource: (id, type, buf) => putResource(id, { type, body: buf }),
     onUrl: (u) => registerUrl(tab, u, url),

@@ -44,6 +44,7 @@ http.createServer((req, res) => {
   }
   if (req.url.startsWith("/file.bin")) { res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="fixture-file.bin"' }); res.end(Buffer.alloc(2048, 7)); return; }
   if (req.url.startsWith("/deeplink")) { res.writeHead(302, { Location: "booth-library-manager://open?item=1&token=TESTTOKEN" }); res.end(); return; }
+  if (req.url === "/canvas") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(`<!doctype html><title>canvas</title><p>2d</p><canvas id="c2" width="200" height="100"></canvas><p>webgl</p><canvas id="cg" width="200" height="100"></canvas><script>const c=document.getElementById("c2").getContext("2d");c.fillStyle="#e33";c.fillRect(0,0,200,100);c.fillStyle="#fff";c.font="30px sans-serif";c.fillText("CANVAS",20,60);const g=document.getElementById("cg").getContext("webgl");g.clearColor(0.1,0.4,0.9,1);g.clear(g.COLOR_BUFFER_BIT);</script>`); return; }
   if (req.url === "/clock") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(`<!doctype html><title>clock</title><p>count <b id="n">0</b></p><script>let n=0;setInterval(()=>{document.getElementById("n").textContent=String(++n)},1000)</script>`); return; }
   if (req.url === "/cookie") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(`<!doctype html><title>cookie</title><p id="r">COOKIE: ${req.headers.cookie || "none"}</p>`); return; }
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(page);

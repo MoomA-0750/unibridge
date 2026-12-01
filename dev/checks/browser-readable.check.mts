@@ -250,6 +250,17 @@ assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
   putResource(id, { type: "image/png", body: png });
   assert.ok(getResource(id), "URL の印で取ったものを置ける");
 }
+// canvas・video: サーバーで撮った絵があれば、同じ印・大きさの画像に置き換える（無ければそのまま）
+{
+  const H = "----sh";
+  const m = [`Content-Type: multipart/related; boundary="${H}"`, ``, `--${H}`, `Content-Type: text/html`, `Content-Transfer-Encoding: quoted-printable`, `Content-Location: ${page}`, ``,
+    toQp(`<html><body><canvas data-ubn="5" width="300" height="150" class="c">fallback</canvas><video data-ubn="6" src="/v.mp4">no video</video><canvas data-ubn="7"></canvas></body></html>`), `--${H}--`, ``].join("\r\n");
+  const r = toReadable(m, page, "", [], { split: true, shots: new Map([["5", "ub-res://aaaaaaaaaaaaaaaa"], ["6", "ub-res://bbbbbbbbbbbbbbbb"]]) });
+  assert.ok(/<img [^>]*data-ubn="5"[^>]*src="ub-res:\/\/aaaaaaaaaaaaaaaa"/.test(r.html), "canvas → 絵");
+  assert.ok(/<img [^>]*data-ubn="6"[^>]*src="ub-res:\/\/bbbbbbbbbbbbbbbb"/.test(r.html), "video → 絵");
+  assert.ok(!r.html.includes("fallback") && !r.html.includes("no video"), "中の代わりの文は出さない");
+  assert.ok(/<canvas data-ubn="7"/.test(r.html), "絵の無い canvas はそのまま");
+}
 // UI の字体は、読み込めたウェブフォントの直後・端末の字体（Meiryo など）より前に挟む（端末の字体に負けない）
 const wf = new Set(["barlow", "font awesome 6"]);
 const fam = (s: string) => s.split(",").map((x) => x.trim().replace(/"/g, ""));
