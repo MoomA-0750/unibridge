@@ -59,11 +59,11 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 - 通った: A2UI 試作 `/a2ui-trial`（general-console＝この Linux 機の dev server・Playwright で、チェック／スライダー／文字／送信・許可外の拒否まで）。tofu 本番の画面が開き Unity が起動・停止できた。
 - 追記: メモリが空いたあと、tofu 本番のライブラリのパネル（BLM 同期の表示・品の展開・「BLM へ引き渡す」ボタンの表示）を Linux の Playwright で確認済み。ボタンは押していない。
-- 残り（12-01 更新）: 確認一覧は 11-19 の a6a1c615（Preview・スクロール・Scene・Web Push。Web Push は実機の通知が要る）と「公開は別リポジトリ」の記録だけ。BLM 引き渡しは押して確認済み・日本語表示も確認済み・Inspector は RefreshInspectors の仕組みを確認済み（窓での見え方は未確認）。未確認: winget 導入ボタン・仕事中の確認ダイアログ・BLM の更新通知。詳細は decisions.md 12-01。
+- 残り（12-01 更新）: 確認一覧は 11-19 の a6a1c615（Preview・スクロール・Scene・Web Push。Web Push は実機の通知が要る）と「公開は別リポジトリ」の記録だけ。BLM 引き渡しは押して確認済み・日本語表示も確認済み・Inspector は RefreshInspectors の仕組みを確認済み（窓での見え方は未確認）。未確認: 仕事中の確認ダイアログ・BLM の更新通知。詳細は decisions.md 12-01。
 - 追記（12-01・本人了承の to-fu 実機確認）: WinUI 3 アプリの「ダウンロードの削除」は本番版で確認が出ず消せなかったので ConfirmWindow に直した（b7df000）。**12-01 に本番へ反映済み**（unibridge.dll・.pdb・resources.pri だけ入れ替え。戻し方: `--quit` → `ub-app\install-prev-20261201-app` の 3 ファイルを install へ戻す → `start-app.ps1`。本番で確認の窓が出て削除できることを実画面で確認）。クローン・git pull・口の保存と再起動の帯は試験用の口で通った。試験用の残り物は 12-01 に本人の了承で消した。詳細は decisions.md 12-01。
 - 機械: mac-computer は家の常時 Mac、cramshell は持ち歩きの MacBook、cramgent はその中の omarchy。確かめたときは機械名を書く。
 
-- 12-01 夜: 読むモードの商品一覧（BOOTH browse）は崩れなし（確認済み）。winget 導入ボタンの実機確認は subagent が tofu で実行中（vrc-get を一時退避して試験用ビルドで確認。**途中で切れたら tofu の `%USERPROFILE%\.cargo\bin\vrc-get.exe`・`%LOCALAPPDATA%\Microsoft\WinGet\Links\vrc-get.exe` が元に戻っているか、試験用ビルド・口 3500/3501 の残りが無いかを確かめる**）。BLM の更新通知は本物の更新が無く未確認。
+- 12-01 夜: 読むモードの商品一覧（BOOTH browse）は崩れなし（確認済み）。winget 導入ボタンは tofu の実画面で動いた（vrc-get が 1.9.2→1.9.3 になった以外は元どおり・後片付け済み。詳細は decisions.md 12-01 夜）。BLM の更新通知は本物の更新が無く未確認。
 
 ## 次のセッションが最初にやること
 

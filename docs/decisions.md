@@ -2240,3 +2240,9 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - 更新の印（snapshot.prev・BLM `notifications`・包みの MD5 比べ）: 仮決定で今は入れない。理由: BLM の `registered_items.files_updated_at` は「BLM が手元でファイルを落とした時刻」で、BOOTH 側の更新ではない。本物の更新の印は BLM の `notifications`（tofu の DB は 0 行・BLM が BOOTH の更新を見つけたときだけ作る）か、BOOTH の最新情報との比較（外へ取りに行く）しかなく、前者は実物が無く確かめられず、後者は自動巡回に近づく。要るときは BLM の `notifications` の読み取りだけを足す（読むだけ・戻しは不要）。
 - 読むモードの商品一覧（`booth.pm/ja/browse/3D衣装`）を tofu 本番の画面（Linux の playwright-core→ssh トンネル 3300）で見た: ヘッダー・パンくず・絞り込みタグ・カテゴリ画像・商品カードの並び・価格・スキ数・フォントが崩れず出た。右端が切れて見えるのは、ページ自体の幅（scrollWidth 973）がパネル幅（823）を超えて横スクロールになるため（BOOTH の最小幅の都合。崩れではない）。
 - BLM の更新通知: BLM の `notifications` は BLM が BOOTH の更新を見つけたときに作る行で、こちらから確かめるには本物の更新か BLM の DB への書き込みが要る。書かないので未確認のまま（引き渡しで `variations.order_id` を書かないため出ない可能性は残る）。
+
+## 2026-12-01 夜 winget 導入ボタンを tofu の実画面で確かめた
+- 試験用ビルド（別フォルダ・口 3500/3501・Redis 6590）で、`Links\vrc-get.exe` を一時改名して見えなくし、設定の窓のセットアップで vrc-get だけが赤い × になり「Install」「Download page」が出ること、Install を押すと約 25 秒で緑になる（`WinGet\Links\vrc-get.exe` を検出）ことを確認。本番（口 3000/3001・BLM・ブラウザのプロファイル）には触れていない。押す前に本番の `/api/tasks` で vrc-get を使う仕事が無いことを確かめた。
+- 戻した状態: 試験用アプリは `--quit`、試験用フォルダ・スケジュールタスクは削除、`Links\vrc-get.exe` は元の symlink を戻した。**版だけ元に戻らず、vrc-get は 1.9.2 → 1.9.3 になった**（winget が登録済みの物を更新したため。害は無い）。
+- 未確認: 押した直後のログの流れ（完了後にページが作り直されログ欄が消えた）、本物の未導入からの新規インストール。
+- 気づき: (1) 道具は入っているが `Links` の symlink だけ無い状態でも、`Which` が `Links` を見るため Install は成功扱いになる。(2) winget が作る `Links` の symlink は、ssh（管理者トークン）のセッションからは「untrusted mount point」で実行できない（通常のデスクトップのセッションからは動く）。(3) tofu で Minecraft が全画面で動いていて設定の窓を前面にできなかったため、PrintWindow の撮影と UI Automation の Invoke で押した。
