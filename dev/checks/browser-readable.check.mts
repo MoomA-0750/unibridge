@@ -6,6 +6,7 @@
 //   - リンク・フォームの行き先が絶対 URL になる（javascript: は無効化）
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
+import { registerUrl, urlRef, isResourceId, putResource, getResource } from "../../packages/backend/src/browser/resource-store.ts";
 import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, clearFontCache, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
@@ -231,6 +232,23 @@ assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
   assert.ok(/Content-Security-Policy/.test(doc), "中身にも CSP");
   assert.ok(doc.includes('href="https://embed.example.com/next"'), "中身のリンクは枠の URL で絶対 URL に");
   assert.ok(/ub-res:\/\/[0-9a-f]{16}/.test(doc), "中身の画像も配る印に");
+}
+// URL の印: MHTML に無い画像（まだ読んでいなかった遅延読み込み）は、配る形なら URL の印（u…）にして、画面が近づいたらサーバーが取る
+{
+  const asked: string[] = [];
+  const r = toReadable(mhtml, page, "", [], { split: true, onUrl: (u) => (asked.push(u), registerUrl("t1", u, page)) });
+  assert.ok(asked.includes("https://shop.example.com/huge.png") || asked.length > 0, "MHTML に無い画像の URL を頼む");
+  assert.ok(/ub-res:\/\/u[0-9a-f]{15}/.test(r.html), "URL の印が入る");
+  assert.ok(!asked.some((u) => !/^https?:/.test(u)), "http(s) だけ");
+  const id = registerUrl("t1", "https://cdn.example.com/a.png", page);
+  assert.ok(isResourceId(id) && id.startsWith("u"));
+  assert.deepEqual(urlRef(id), { tab: "t1", url: "https://cdn.example.com/a.png", referer: page }, "登録した URL だけ引ける");
+  assert.notEqual(registerUrl("t2", "https://cdn.example.com/a.png", page), id, "タブが違えば別の印");
+  assert.equal(urlRef("u000000000000000"), null, "登録していない印は引けない");
+  putResource(id, { type: "text/html", body: Buffer.from("<script>") });
+  assert.equal(getResource(id), null, "画像・フォント以外は置かない");
+  putResource(id, { type: "image/png", body: png });
+  assert.ok(getResource(id), "URL の印で取ったものを置ける");
 }
 // UI の字体は、読み込めたウェブフォントの直後・端末の字体（Meiryo など）より前に挟む（端末の字体に負けない）
 const wf = new Set(["barlow", "font awesome 6"]);

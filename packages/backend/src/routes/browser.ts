@@ -256,7 +256,9 @@ async function buildReadable(prep: boolean, size: { width: number; height: numbe
     onUrl: (u) => registerUrl(tab, u, url),
   });
   lap("convert");
-  return { body: { ...out, loadSeq, docSeq, domSeq }, timing: timing.join(", ") };
+  // 中身の印。画面が前の印を送ってきて同じなら、本文を送らない（変化の知らせで取り直しても、見た目が同じことが多い）
+  const hash = crypto.createHash("sha1").update(out.html).digest("hex").slice(0, 16);
+  return { body: { ...out, hash, loadSeq, docSeq, domSeq }, timing: timing.join(", ") };
 }
 
 browserRouter.post("/readable", compress(), async (c) => {
@@ -264,7 +266,7 @@ browserRouter.post("/readable", compress(), async (c) => {
     await browserSession.start();
     await browserSession.watchExternalLinks().catch(() => undefined);
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
-    const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown; since?: unknown };
     const size = typeof body.width === "number" && typeof body.height === "number" ? { width: body.width, height: body.height } : null;
     const prep = body.prep === true;
     const tab = currentBrowserTab();
@@ -286,6 +288,10 @@ browserRouter.post("/readable", compress(), async (c) => {
     const built = await flight.p;
     // 段階ごとの時間（Server-Timing。開発者ツールの Network で見える）。合流したときは shared を付ける
     c.header("Server-Timing", shared ? `shared, ${built.timing}` : built.timing);
+    if (typeof body.since === "string" && body.since === built.body.hash) {
+      const b = built.body;
+      return c.json({ same: true, url: b.url, title: b.title, hash: b.hash, loadSeq: b.loadSeq, docSeq: b.docSeq, domSeq: b.domSeq, html: "" });
+    }
     return c.json(built.body);
   } catch (e) {
     const f = fail(e);

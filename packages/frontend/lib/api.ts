@@ -2533,14 +2533,17 @@ export type BrowserReadable = {
   loadSeq: number;
   docSeq?: number;
   domSeq: number;
+  /** 中身の印。since に送った印と同じなら same が付き、html は空 */
+  hash?: string;
+  same?: boolean;
   stats: { parts: number; inlined: number; skipped: number; bytes: number };
 };
 
 /** prep: 取る前にサーバーのページを下までなぞって遅延読み込みの画像を読み込ませる。size: 読むモードの表示の大きさ（幅で切り替わるページがこの幅で描かれる） */
-export function fetchBrowserReadable(tab?: string, prep = true, size?: { width: number; height: number }): Promise<BrowserReadable> {
+export function fetchBrowserReadable(tab?: string, prep = false, size?: { width: number; height: number }, since?: string | null): Promise<BrowserReadable> {
   return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, {
     method: "POST",
-    body: JSON.stringify({ prep, ...(size ? { width: size.width, height: size.height } : {}) }),
+    body: JSON.stringify({ prep, ...(size ? { width: size.width, height: size.height } : {}), ...(since ? { since } : {}) }),
     cache: "no-store",
   });
 }

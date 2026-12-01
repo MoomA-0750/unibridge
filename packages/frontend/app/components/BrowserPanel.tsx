@@ -26,6 +26,7 @@ import styles from "../ui.module.css";
 import { Icon } from "./Icon";
 import { streamStats } from "@/lib/stream-stats";
 import { PackageImportDialog } from "./PackageImportDialog";
+import { markHistoryNav } from "@/lib/read-cache";
 import { BrowserReadView } from "./BrowserReadView";
 
 /**
@@ -542,10 +543,16 @@ export function BrowserPanel({ active = true, tab = "main" }: { active?: boolean
         <PackageImportDialog source="download" path={importName} name={importName} onClose={() => setImportName(null)} />
       )}
       <div className={styles.browserToolbar}>
-        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.back")} onClick={() => void browserNavigate({ action: "back" }, tab)}>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.back")} onClick={() => {
+          markHistoryNav(tab);
+          void browserNavigate({ action: "back" }, tab);
+        }}>
           <Icon name="arrowLeft" />
         </button>
-        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.forward")} onClick={() => void browserNavigate({ action: "forward" }, tab)}>
+        <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.forward")} onClick={() => {
+          markHistoryNav(tab);
+          void browserNavigate({ action: "forward" }, tab);
+        }}>
           <Icon name="arrowRight" />
         </button>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.reload")} onClick={() => void browserNavigate({ action: "reload" }, tab)}>

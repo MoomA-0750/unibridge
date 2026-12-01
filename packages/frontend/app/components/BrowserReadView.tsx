@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { browserNavigate, browserReadableClick, fetchBrowserReadable, fetchBrowserState, sendReadableEvents, type ReadableEvent } from "@/lib/api";
 import { morphDocument, parseSnapshot } from "@/lib/dom-morph";
+import { cachedPage, lastPage, rememberPage, savedPos, savePos, takeHistoryNav } from "@/lib/read-cache";
 import { toast } from "@/lib/toast";
 import { useT } from "../context/LocaleContext";
 import { ErrorNotice } from "./ErrorNotice";
@@ -99,7 +100,11 @@ export function BrowserReadView({
   const t = useT();
   /** 最後に開いた（または基準にした）BLM の deeplink の番号。入る前の分は開かない */
   const openSeq = useRef<number | undefined>(undefined);
-  const [doc, setDoc] = useState<Doc | null>(null);
+  // 作り直されたとき（映像との切り替え・パネルの付け直し）は、このタブで最後に出したページを先に出す（裏で取り直す）
+  const [doc, setDoc] = useState<Doc | null>(() => {
+    const c = lastPage(tab);
+    return c ? { html: c.html, url: c.url, title: c.title } : null;
+  });
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -108,8 +113,14 @@ export function BrowserReadView({
   const sizeRef = useRef({ width: 0, height: 0 });
   /** 取った時点の loadSeq・domSeq と、最後に取った時刻 */
   const seen = useRef({ load: -1, dom: -1, at: 0 });
-  /** 同じページを取り直したとき、読んでいた位置に戻す */
-  const keep = useRef<{ url: string; y: number } | null>(null);
+  /** 出し直したとき、その位置に戻す（同じページの取り直し・「戻る・進む」・覚えていたページ） */
+  const keep = useRef<{ url: string; y: number } | null>(lastPage(tab) ? { url: lastPage(tab)!.url, y: lastPage(tab)!.y } : null);
+  /** いま出しているのが、キャッシュから先に出したコピーなら、その URL（取れたら差分で直す） */
+  const fromCache = useRef<string | null>(lastPage(tab)?.url ?? null);
+  /** iframe が今のコピーを描き終えた（attach 済み）か。描いている途中に差分で直すと、描き終えたときに上書きされて消える */
+  const frameReady = useRef(false);
+  /** いま出しているコピーの中身の印（同じなら、サーバーは本文を送らない） */
+  const shownHash = useRef<string | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -118,7 +129,7 @@ export function BrowserReadView({
     };
   }, []);
 
-  const current = useRef<Doc | null>(null);
+  const current = useRef<Doc | null>(lastPage(tab) ? { html: lastPage(tab)!.html, url: lastPage(tab)!.url, title: lastPage(tab)!.title } : null);
   /** いま iframe に出しているコピーの、ページの URL と文書の回数（docSeq。同じ文書なら差分で直し、違えば出し直す） */
   const applied = useRef({ url: "", doc: -1 });
   /** 最後の取り直しにかかった時間（変化での取り直しの間隔を決める）と、失敗した時刻 */
@@ -127,6 +138,13 @@ export function BrowserReadView({
   /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
   const again = useRef<{ prep: boolean } | null>(null);
   const loadRef = useRef<((prep?: boolean) => Promise<void>) | null>(null);
+  /** iframe に出す（同じ HTML なら iframe は読み直さないので、描き終えた印はそのまま） */
+  const renderedHtml = useRef<string | null>(lastPage(tab)?.html ?? null);
+  const showDoc = useCallback((x: Doc) => {
+    if (renderedHtml.current !== x.html) frameReady.current = false;
+    renderedHtml.current = x.html;
+    setDoc(x);
+  }, []);
   /** 差分で足された埋め込みの枠にも、字体とリンクの線を付ける（attach が入れる） */
   const rewireFrames = useRef<(() => void) | null>(null);
   const load = useCallback(async (prep = false) => {
@@ -143,10 +161,19 @@ export function BrowserReadView({
       if (size) sizeRef.current = size;
       // サーバーが重いとき（ダウンロード中など）に応答が来ないままだと、以後の取り直しがすべて止まるので時間切れにする
       const d = await Promise.race([
-        fetchBrowserReadable(tab, prep, size),
+        fetchBrowserReadable(tab, prep, size, fromCache.current ? null : shownHash.current),
         new Promise<never>((_, rej) => window.setTimeout(() => rej(new Error("read timeout")), 30_000)),
       ]);
       if (!alive.current) return;
+      lastCost.current = performance.now() - started;
+      if (d.same) {
+        // 見た目が同じ（本文は来ない）。印だけ進める
+        seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
+        applied.current = { url: d.url, doc: d.docSeq ?? d.loadSeq };
+        setError(null);
+        onPage({ url: d.url, title: d.title });
+        return;
+      }
       // 画像・フォントは、サーバーが内容の印で配る（/api/browser/res/<印>）。iframe の中は about:srcdoc で
       // 相対 URL が使えないので、画面と同じ生まれの絶対 URL にする（近づいた画像だけブラウザが読む）
       const origin = window.location.origin;
@@ -161,10 +188,20 @@ export function BrowserReadView({
       const idoc = frameRef.current?.contentDocument;
       // 同じ文書か: docSeq（DOMContentLoaded の回数）で見る。古い backend（docSeq なし）は URL と loadSeq で
       const docKey = d.docSeq ?? d.loadSeq;
-      const same = !!idoc && !!current.current && applied.current.doc === docKey && (d.docSeq != null || applied.current.url === d.url);
-      keep.current = win && current.current && current.current.url === d.url ? { url: d.url, y: win.scrollY } : null;
+      // キャッシュから先に出したコピーと同じ URL なら、それを差分で直す（出し直さない＝位置が飛ばない）
+      const cached = fromCache.current === d.url;
+      const same = frameReady.current && !!idoc && !!current.current && ((applied.current.doc === docKey && (d.docSeq != null || applied.current.url === d.url)) || cached);
+      fromCache.current = null;
+      // 出し直すときの位置: 同じページなら今の位置。「戻る・進む」なら前に読んでいた位置。別のページは一番上
+      keep.current =
+        win && current.current && current.current.url === d.url
+          ? { url: d.url, y: win.scrollY }
+          : takeHistoryNav(tab)
+            ? { url: d.url, y: savedPos(tab, d.url) }
+            : null;
       applied.current = { url: d.url, doc: docKey };
-      lastCost.current = performance.now() - started;
+      shownHash.current = d.hash ?? null;
+      rememberPage(tab, { url: d.url, title: d.title, html, hash: d.hash });
       current.current = { html, url: d.url, title: d.title };
       if (same && idoc) {
         morphDocument(idoc, parseSnapshot(html));
@@ -175,7 +212,7 @@ export function BrowserReadView({
         return;
       }
       seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
-      setDoc({ html, url: d.url, title: d.title });
+      showDoc({ html, url: d.url, title: d.title });
       setError(null);
       onPage({ url: d.url, title: d.title });
     } catch (e) {
@@ -190,7 +227,7 @@ export function BrowserReadView({
       again.current = null;
       if (next && alive.current) window.setTimeout(() => void loadRef.current?.(next.prep), 300);
     }
-  }, [tab, onPage]);
+  }, [tab, onPage, showDoc]);
   loadRef.current = load;
 
   // パネルの幅が変わったら、その幅でサーバーのページを描き直して取り直す（幅で切り替わるページ用）
@@ -260,6 +297,18 @@ export function BrowserReadView({
         if (ctrl.signal.aborted) break;
         handleOpenLink(s.openLink);
         polled = { load: s.loadSeq, dom: s.domSeq };
+        // サーバーのページが、前に読んだページへ移った（戻る・進む・同じリンク）: 覚えていたコピーを先に出す（取れたら差分で直す）
+        if (s.loadSeq !== seen.current.load && s.url && current.current && s.url !== current.current.url && !loadingRef.current) {
+          const c = cachedPage(tab, s.url);
+          if (c) {
+            const back = takeHistoryNav(tab);
+            keep.current = { url: c.url, y: back ? c.y : 0 };
+            fromCache.current = c.url;
+            current.current = { html: c.html, url: c.url, title: c.title };
+            showDoc({ html: c.html, url: c.url, title: c.title });
+            onPage({ url: c.url, title: c.title });
+          }
+        }
         const cur = seen.current;
         if (s.loadSeq !== cur.load) {
           if (settle === undefined) {
@@ -286,7 +335,7 @@ export function BrowserReadView({
       window.clearTimeout(settle);
       window.clearTimeout(domTimer);
     };
-  }, [active, tab, load, onPage, t]);
+  }, [active, tab, load, onPage, t, showDoc]);
 
   // --- 画面の操作をサーバーのページへ送る（まとめて。同じ種類は最新だけ） --------------------------------
   const queue = useRef<{ key: string | null; ev: ReadableEvent }[]>([]);
@@ -347,6 +396,7 @@ export function BrowserReadView({
     const win = frameRef.current?.contentWindow;
     const d = frameRef.current?.contentDocument;
     if (!d || !win) return;
+    frameReady.current = true;
     lastHover.current = undefined;
     const k = keep.current;
     if (k && current.current && k.url === current.current.url) win.scrollTo(0, k.y);
@@ -501,7 +551,10 @@ export function BrowserReadView({
     let scrollTimer: number | undefined;
     win.addEventListener("scroll", () => {
       window.clearTimeout(scrollTimer);
-      scrollTimer = window.setTimeout(() => push({ t: "scroll", x: win.scrollX, y: win.scrollY }, "scroll"), 150);
+      scrollTimer = window.setTimeout(() => {
+        push({ t: "scroll", x: win.scrollX, y: win.scrollY }, "scroll");
+        if (current.current) savePos(tab, current.current.url, win.scrollY);
+      }, 150);
     });
 
     // フォームの送信: 値をサーバーのページの欄へ入れて、サーバーで本物の送信をする（POST・ログイン・CSRF・リダイレクトもサーバー側）
