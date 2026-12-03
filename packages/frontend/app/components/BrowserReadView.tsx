@@ -32,8 +32,14 @@ const SETTLE_MS = 150;
 const DOM_SETTLE_MS = 400;
 const DOM_MIN_INTERVAL_MS = 1200;
 const DOM_MAX_INTERVAL_MS = 4000;
+/** 操作なしの自動の取り直しが DOM_STREAK_FREE 回を超えて続いたら、間を倍々に広げる（最長 DOM_IDLE_MAX_INTERVAL_MS） */
+const DOM_STREAK_FREE = 5;
+const DOM_IDLE_MAX_INTERVAL_MS = 15_000;
 /** 長いポーリングが失敗したとき・取り直しが失敗したときの待ち */
 const POLL_MS = 1500;
+/** 端末全体で同時に張る長いポーリングの上限と、今の本数（パネルをまたいで数える） */
+const LONG_POLL_MAX = 2;
+let longPolls = 0;
 /** 押した結果（メニューの開閉など）を早く見せるため、押してからこれだけ待って取り直す（2 回） */
 const AFTER_CLICK_MS = [600, 1800];
 /** 操作をまとめて送るまでの待ち・操作のあと結果を取り直すまでの待ち（続く間は延ばし、最長 EVENT_MAX_MS） */
@@ -151,6 +157,8 @@ export function BrowserReadView({
   const wrapRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
   const sizeRef = useRef({ width: 0, height: 0 });
+  /** 操作なしで続いた自動の取り直しの回数（操作・ページの移動で 0 に戻す） */
+  const domStreak = useRef(0);
   /** 取った時点の loadSeq・domSeq と、最後に取った時刻 */
   const seen = useRef({ load: -1, dom: -1, at: 0 });
   /** 出し直したとき、その位置に戻す（同じページの取り直し・「戻る・進む」・覚えていたページ） */
@@ -176,8 +184,8 @@ export function BrowserReadView({
   const lastCost = useRef(0);
   const failedAt = useRef(0);
   /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
-  const again = useRef<{ prep: boolean } | null>(null);
-  const loadRef = useRef<((prep?: boolean) => Promise<void>) | null>(null);
+  const again = useRef<{ prep: boolean; auto: boolean } | null>(null);
+  const loadRef = useRef<((prep?: boolean, auto?: boolean) => Promise<void>) | null>(null);
   const setZoom = (z: number) => {
     const v = Math.round(Math.min(2, Math.max(0.7, z)) * 10) / 10;
     zoomRef.current = v;
@@ -199,9 +207,11 @@ export function BrowserReadView({
   }, []);
   /** 差分で足された埋め込みの枠にも、字体とリンクの線を付ける（attach が入れる） */
   const rewireFrames = useRef<(() => void) | null>(null);
-  const load = useCallback(async (prep = false) => {
+  // auto: ページの中の変化での自動の取り直し。幅は送らない（幅の違う 2 台が同じタブを見ると、取り直しのたびに
+  // サーバーの幅を取り合い、幅で描き直すページでは変化 → 取り直しが続く）。幅を送るのは、開いた・操作した・パネルの大きさや倍率が変わったとき
+  const load = useCallback(async (prep = false, auto = false) => {
     if (loadingRef.current) {
-      again.current = { prep: (again.current?.prep ?? false) || prep };
+      again.current = { prep: (again.current?.prep ?? false) || prep, auto: (again.current?.auto ?? true) && auto };
       return;
     }
     loadingRef.current = true;
@@ -212,7 +222,7 @@ export function BrowserReadView({
       const raw = w && w.clientWidth > 0 ? { width: w.clientWidth, height: w.clientHeight } : undefined;
       if (raw) sizeRef.current = raw;
       const z = zoomRef.current;
-      const size = raw ? { width: Math.round(raw.width / z), height: Math.round(raw.height / z) } : undefined;
+      const size = raw && !auto ? { width: Math.round(raw.width / z), height: Math.round(raw.height / z) } : undefined;
       // サーバーが重いとき（ダウンロード中など）に応答が来ないままだと、以後の取り直しがすべて止まるので時間切れにする
       const d = await Promise.race([
         fetchBrowserReadable(tab, prep, size, fromCache.current ? null : shownHash.current),
@@ -282,7 +292,7 @@ export function BrowserReadView({
       if (alive.current) setLoading(false);
       const next = again.current;
       again.current = null;
-      if (next && alive.current) window.setTimeout(() => void loadRef.current?.(next.prep), 300);
+      if (next && alive.current) window.setTimeout(() => void loadRef.current?.(next.prep, next.auto), 300);
     }
   }, [tab, onPage, showDoc]);
   loadRef.current = load;
@@ -348,14 +358,25 @@ export function BrowserReadView({
         const base = busy || seen.current.load < 0 ? polled : { load: seen.current.load, dom: seen.current.dom };
         // 取り直しに失敗した直後（load が -2）は、変化を待たずに今の状態を聞いて取り直す（上の failedAt の間隔はあける）
         const failed = seen.current.load === -2 && !busy;
+        // 長いポーリングは端末全体で LONG_POLL_MAX 本まで（HTTP/1.1 は同じ相手に 6 本しかつなげず、パネルが多いと
+        // ほかの API が詰まる）。枠が無いパネルは POLL_MS ごとに今の状態を聞く
+        const wantWait = base.load >= 0 && !failed;
+        const long = wantWait && longPolls < LONG_POLL_MAX;
+        if (wantWait && !long) {
+          await sleep(POLL_MS);
+          if (ctrl.signal.aborted) break;
+        }
         let s;
+        if (long) longPolls++;
         try {
-          s = await fetchBrowserState(tab, base.load >= 0 && !failed ? { load: base.load, dom: base.dom, signal: ctrl.signal } : undefined);
+          s = await fetchBrowserState(tab, long ? { load: base.load, dom: base.dom, signal: ctrl.signal } : undefined);
         } catch {
+          if (long) longPolls--;
           if (ctrl.signal.aborted) break;
           await sleep(POLL_MS);
           continue;
         }
+        if (long) longPolls--;
         if (ctrl.signal.aborted) break;
         // サーバーのブラウザが止まった・ページが空に戻った（backend の起動し直し）: 出していたページを開き直す（10 秒に 1 回まで）
         if (!s.running || !s.url || s.url === "about:blank") {
@@ -383,6 +404,7 @@ export function BrowserReadView({
         }
         const cur = seen.current;
         if (s.loadSeq !== cur.load) {
+          domStreak.current = 0;
           if (settle === undefined) {
             settle = window.setTimeout(() => {
               settle = undefined;
@@ -393,10 +415,13 @@ export function BrowserReadView({
           setChanged(true);
         } else if (s.domSeq !== cur.dom && cur.dom >= 0) {
           if (domTimer === undefined) {
-            const gap = Math.min(DOM_MAX_INTERVAL_MS, Math.max(DOM_MIN_INTERVAL_MS, lastCost.current * 3));
+            // 操作なしに変わり続けるページ（時計・自動で回る画像など）は、続くほど間を広げる（サーバーの仕事を減らす）
+            const backoff = 2 ** Math.max(0, Math.min(4, domStreak.current - DOM_STREAK_FREE));
+            const gap = Math.min(DOM_IDLE_MAX_INTERVAL_MS, Math.min(DOM_MAX_INTERVAL_MS, Math.max(DOM_MIN_INTERVAL_MS, lastCost.current * 3)) * backoff);
             domTimer = window.setTimeout(() => {
               domTimer = undefined;
-              void load();
+              domStreak.current++;
+              void load(false, true);
             }, Math.max(DOM_SETTLE_MS, cur.at + gap - Date.now()));
           }
         } else onPage({ url: s.url, title: s.title });
@@ -422,6 +447,7 @@ export function BrowserReadView({
   const scheduleRefresh = useCallback(() => {
     const now = Date.now();
     if (!settleSince.current) settleSince.current = now;
+    domStreak.current = 0;
     window.clearTimeout(settleTimer.current);
     const wait = now - settleSince.current >= EVENT_MAX_MS ? 0 : EVENT_SETTLE_MS;
     settleTimer.current = window.setTimeout(() => {
@@ -497,7 +523,12 @@ export function BrowserReadView({
           wireFrames(fd);
         };
         if (f.contentDocument?.readyState === "complete") wire();
-        f.addEventListener("load", wire);
+        // 差分で直すたびに呼ばれるので、同じ枠に load の受け手を重ねない（中身が替わった時の配線は wire が文書ごとに見る）
+        const hooked = f as HTMLIFrameElement & { __ubLoadHooked?: boolean };
+        if (!hooked.__ubLoadHooked) {
+          hooked.__ubLoadHooked = true;
+          f.addEventListener("load", wire);
+        }
       }
     };
     wireFrames(d);

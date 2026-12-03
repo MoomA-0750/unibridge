@@ -18,6 +18,7 @@ import { PanelTab } from "./PanelTab";
 import { useRegisterPanelHost, type UnityWindowOpenOptions } from "../context/PanelHostContext";
 import { closeEditorWindow, fetchEditorWindows, fetchLayouts } from "@/lib/api";
 import { notifyUnityWindowChanged } from "@/lib/events";
+import { toast } from "@/lib/toast";
 import {
   LayoutApplyError,
   layoutRejectReason,
@@ -81,6 +82,10 @@ function makeAddTabButton(panels: PanelSpec[]) {
               label,
               icon: <PanelIcon type={p.id} />,
               onSelect: () => {
+                if (browserPanelsFull(containerApi, p.id)) {
+                  toast(t("browser.too_many_panels", { n: BROWSER_PANEL_MAX }), "info");
+                  return;
+                }
                 const panel = addPanelOfType(containerApi, p.id, { referenceGroup: group });
                 panel.api.setActive();
               },
@@ -128,6 +133,17 @@ function nextPanelId(api: DockviewApi, type: PanelId): string {
  * 呼び出した時に名前だけ日本語で残る。名前はタブ（`PanelTab`）が
  * 種類から引く（`panelTitleKey`）。
  */
+/**
+ * ブラウザのパネルは 1 つの画面で BROWSER_PANEL_MAX 枚まで。サーバーのタブの上限（backend の MAX_TABS）と同じで、
+ * 超えると古いタブが閉じられ、閉じられたパネルが開き直して別のパネルのタブを閉じる…が続くため
+ */
+const BROWSER_PANEL_MAX = 6;
+function browserPanelsFull(api: DockviewApi, type: PanelId): boolean {
+  if (type !== "browser") return false;
+  const n = api.panels.filter((p) => (p.params as { type?: string } | undefined)?.type === "browser").length;
+  return n >= BROWSER_PANEL_MAX;
+}
+
 function addPanelOfType(
   api: DockviewApi,
   type: PanelId,
@@ -319,6 +335,9 @@ export function DockviewShell({
   primaryIds?: PanelId[];
 }) {
   const apiRef = useRef<DockviewApi | null>(null);
+  const t = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
   // 帯の「＋」は、この画面で出せるパネルを知っている必要がある（作り直すと帯ごと描き直される）
   const addTabButton = useMemo(() => makeAddTabButton(panels), [panels]);
   // ★画面を離れるとき、dockview はパネルを1枚ずつ片付ける。その途中の「パネルの無い並び」を
@@ -498,11 +517,19 @@ export function DockviewShell({
       registerPanelHost?.({
         addPanel: (type: PanelId) => {
           if (apiRef.current !== api) return;
+          if (browserPanelsFull(api, type)) {
+            toast(tRef.current("browser.too_many_panels", { n: BROWSER_PANEL_MAX }), "info");
+            return;
+          }
           const panel = addPanelOfType(api, type);
           panel.api.setActive();
         },
         openBrowser: (url: string) => {
           if (apiRef.current !== api) return;
+          if (browserPanelsFull(api, "browser")) {
+            toast(tRef.current("browser.too_many_panels", { n: BROWSER_PANEL_MAX }), "info");
+            return;
+          }
           // 開く URL はパラメータで渡す（パネルが起きたら開いて消す。保存したレイアウトには残らない）
           const panel = addPanelOfType(api, "browser", undefined, undefined, undefined, { openUrl: url });
           panel.api.setActive();

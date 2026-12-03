@@ -207,6 +207,11 @@ type TabState = {
   netWatching: boolean;
   /** サーバーのブラウザが開けなかった BLM の deeplink（`booth-library-manager://…`）。画面の端末が開く */
   openLink: { seq: number; url: string } | null;
+  /**
+   * 読むモード: 画面の外の canvas・video を `captureBeyondViewport` で撮った絵（文書ごと・印 → 絵）。
+   * その撮り方はページに resize を起こし、resize で描き直すページでは変化 → 取り直し → 撮る… が続くので、文書ごとに一度だけ撮る
+   */
+  offShots: { doc: number; m: Map<string, { type: string; body: Buffer }> };
 };
 
 /** 連携で BLM に任せるときの口（routes/booth.ts が入れる。循環を避けるため） */
@@ -303,7 +308,7 @@ class BrowserSession {
     const key = currentBrowserTab();
     let tab = this.tabs.get(key);
     if (!tab) {
-      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0, docSeq: 0, changeWaiters: [], domSeq: 0, watching: false, netWatching: false, openLink: null };
+      tab = { targetId: null, sessionId: null, frame: null, frameWaiters: [], viewport: { width: 1280, height: 800 }, url: "", title: "", loadWaiters: [], usedAt: Date.now(), loadSeq: 0, docSeq: 0, changeWaiters: [], domSeq: 0, watching: false, netWatching: false, openLink: null, offShots: { doc: -1, m: new Map() } };
       this.tabs.set(key, tab);
     }
     tab.usedAt = Date.now();
@@ -828,7 +833,8 @@ class BrowserSession {
    */
   private async captureMediaShots(): Promise<Map<string, { type: string; body: Buffer }>> {
     const out = new Map<string, { type: string; body: Buffer }>();
-    const list = await this.evaluate<{ id: string; data: string | null; x: number; y: number; w: number; h: number }[]>(`(() => {
+    const tab = this.t();
+    const list = await this.evaluate<{ id: string; data: string | null; x: number; y: number; vx: number; vy: number; iw: number; ih: number; w: number; h: number }[]>(`(() => {
       const res = [];
       for (const el of document.querySelectorAll("canvas[data-ubn], video[data-ubn]")) {
         if (res.length >= 6) break;
@@ -849,7 +855,7 @@ class BrowserSession {
             if (u.length > 2000) data = u;
           }
         } catch (e) { data = null; }
-        res.push({ id: el.getAttribute("data-ubn"), data, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
+        res.push({ id: el.getAttribute("data-ubn"), data, x: r.left + scrollX, y: r.top + scrollY, vx: r.left, vy: r.top, iw: innerWidth, ih: innerHeight, w: r.width, h: r.height });
       }
       return res;
     })()`);
@@ -862,13 +868,20 @@ class BrowserSession {
             continue;
           }
         }
+        // 全部が画面の中なら、画面をそのまま撮る（resize を起こさない）。外にかかるなら、文書ごとに一度だけ広げて撮る
+        const inView = m.vx >= 0 && m.vy >= 0 && m.vx + m.w <= m.iw && m.vy + m.h <= m.ih;
+        const off = tab.offShots;
+        if (off.doc !== tab.docSeq) { off.doc = tab.docSeq; off.m.clear(); }
+        if (!inView && off.m.has(m.id)) { out.set(m.id, off.m.get(m.id)!); continue; }
         const r = await this.page<{ data: string }>("Page.captureScreenshot", {
           format: "jpeg",
           quality: 80,
-          captureBeyondViewport: true,
+          captureBeyondViewport: !inView,
           clip: { x: m.x, y: m.y, width: Math.min(m.w, 2000), height: Math.min(m.h, 2000), scale: 1 },
         });
-        out.set(m.id, { type: "image/jpeg", body: Buffer.from(r.data, "base64") });
+        const shot = { type: "image/jpeg", body: Buffer.from(r.data, "base64") };
+        out.set(m.id, shot);
+        if (!inView) off.m.set(m.id, shot);
       } catch {
         /* 撮れなければ、今までどおり空のまま */
       }
