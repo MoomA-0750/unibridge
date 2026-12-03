@@ -40,7 +40,7 @@ export async function integrateItemToBlm(itemId: number, opts: { stopBlm?: boole
   const body = opts.fetchJson
     ? await opts.fetchJson(`https://booth.pm/ja/items/${itemId}.json`)
     : await fetch(`https://booth.pm/ja/items/${itemId}.json`, { headers: { Accept: "application/json", "Accept-Language": "ja", "User-Agent": UA } }).then((r) => {
-        if (!r.ok) throw new BlmWriteRefused(`item info HTTP ${r.status}`, "bad_item");
+        if (!r.ok) throw new BlmWriteRefused(r.status === 404 ? "this item is no longer on BOOTH (deleted or private), so BLM cannot be given its info" : `item info HTTP ${r.status}`, "bad_item");
         return r.json();
       });
   const info = parseBlmItemInfo(body);

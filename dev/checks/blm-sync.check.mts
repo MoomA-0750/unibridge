@@ -153,6 +153,30 @@ try {
   assert.equal(s222.blm?.tagsOverridden, true);
   assert.ok(st.categories.some((c) => c.name === "3D髪型"));
 
+  // ---- 控えの zip の行と、BLM のフォルダ（zip を展開したもの）の中のファイルは同じ行に出る（引き渡し・BLM の自動展開のあと 2 行にならない）----
+  {
+    const blmZ = { ...sync, items: [{ ...sync.items[0], id: 444, dir: "b444", files: [
+      { path: "blm:b444/Twin_v1/Twin.unitypackage", size: 10 },
+      { path: "blm:b444/Twin_v1/Extra/Twin_extra.unitypackage", size: 5 },
+      { path: "blm:b444/Other.zip", size: 7 },
+      { path: "blm:b444/Loose/Loose.unitypackage", size: 3 },
+    ] }] };
+    const snapZ = { at: 1, items: [{ id: 444, name: "ツイン", shop: "店A", url: "https://booth.pm/ja/items/444", thumbnail: "", files: [
+      { name: "Twin_v1.zip", url: "https://booth.pm/downloadables/7001" },
+      { name: "Other.zip", url: "https://booth.pm/downloadables/7002" },
+    ] }] };
+    const instZ = { p2: { "blm:b444/Twin_v1/Extra/Twin_extra.unitypackage": { at: 9, source: "import" as const } } };
+    const z = buildLibraryState({ snapshot: snapZ, user: { items: {} }, links: { files: {} }, installs: instZ, downloads: [], blm: blmZ }).items.find((i) => i.id === 444)!;
+    const row = (n: string) => z.fileStates.filter((f) => f.name === n);
+    assert.equal(row("Twin_v1.zip").length, 1);
+    assert.deepEqual(row("Twin_v1.zip")[0].downloads.map((d) => d.path), ["blm:b444/Twin_v1/Twin.unitypackage", "blm:b444/Twin_v1/Extra/Twin_extra.unitypackage"], "展開したフォルダの中のファイルは元の zip の行にまとまる");
+    assert.deepEqual(row("Twin_v1.zip")[0].installedIn.map((x) => x.project), ["p2"]);
+    assert.equal(row("Other.zip")[0].downloads[0].path, "blm:b444/Other.zip", "同名のファイルはその行を埋める");
+    assert.equal(row("Loose.unitypackage").length, 1, "控えに対応する行が無いものは BLM の行として足す");
+    assert.equal(z.fileStates.length, 3, "Twin_v1.zip・Other.zip・Loose.unitypackage の 3 行");
+    assert.ok(z.fileStates.every((f) => f.downloads.length > 0), "まだ落としていない行が残らない");
+  }
+
   // ---- 表・列が違う／版が未確認 ----
   const bad = path.join(dir, "bad.db");
   { const db = new DatabaseSync(bad); db.exec("create table schema_version (version INTEGER); insert into schema_version values (20261112);"); db.close(); }

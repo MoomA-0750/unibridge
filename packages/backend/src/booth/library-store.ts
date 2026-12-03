@@ -373,15 +373,31 @@ export function buildLibraryState(o: {
       const base = booth?.status === "ok" ? booth : fromBlm;
       booth = { ...base, ...(booth?.added ? { added: true } : {}), tags: blmItem.overwrittenTags ?? base.tags ?? [] };
       // BLM の品のファイル: フォルダの中の .unitypackage・zip を、読み取り専用の外の置き場として出す
+      // zip を展開したフォルダ（BLM は既定で zip を展開する・引き渡しも展開済みのフォルダを移す）で埋めた行。"a.zip" ↔ "blm:b1/a/…"
+      const byFolder = new Map<string, FileState>();
       for (const f of blmItem.files) {
         const name = f.path.slice(f.path.lastIndexOf("/") + 1);
+        const segs = f.path.slice("blm:".length).split("/");
+        const folderZip = segs.length > 2 ? `${segs[1]}.zip` : null;
         const ins = (installsBySource.get(f.path) ?? []).map((x) => ({ ...x }));
-        // 一覧の控えにある同名のファイルの行が「まだ落としていない」なら、その行を埋める（引き渡し・BLM で落としたあとに同じ名前の行が 2 つ出ない）
-        const empty = fileStates.find((x) => x.source !== "blm" && x.downloads.length === 0 && x.name === name);
+        const addIns = (row: FileState) => {
+          for (const i of ins) if (!row.installedIn.some((x) => x.project === i.project)) row.installedIn.push(i);
+        };
+        const sameFolder = folderZip ? byFolder.get(folderZip) : undefined;
+        if (sameFolder) {
+          sameFolder.downloads.push({ path: f.path, size: f.size, how: "recorded" });
+          addIns(sameFolder);
+          continue;
+        }
+        // 一覧の控えにある同名のファイル（または展開した元の zip）の行が「まだ落としていない」なら、その行を埋める（引き渡し・BLM で落としたあとに同じ品の行が 2 つ出ない）
+        const empty =
+          fileStates.find((x) => x.source !== "blm" && x.downloads.length === 0 && x.name === name) ??
+          (folderZip ? fileStates.find((x) => x.source !== "blm" && x.downloads.length === 0 && x.name === folderZip) : undefined);
         if (empty) {
           empty.downloads = [{ path: f.path, size: f.size, how: "recorded" }];
           empty.installedIn = ins;
           empty.source = "blm";
+          if (folderZip && empty.name === folderZip) byFolder.set(folderZip, empty);
           continue;
         }
         fileStates.push({ downloadableId: null, name, downloads: [{ path: f.path, size: f.size, how: "recorded" }], installedIn: ins, source: "blm" });
