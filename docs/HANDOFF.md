@@ -1,3 +1,10 @@
+### 12-03 夜: フェーズ 2（BOOTH 以外のページの崩れ）済み（push 済み・tofu 反映は下の【反映】を見る）
+- 比べる道具 `dev/checks/read-layout-compare.e2e.mjs <URL…>`（手元の backend と画面が要る。`VIEW=` 画面の大きさ・`STYLE=n`・`PROBE=<文字>`・`OUT=` スクショ）。MDN・BOOTH の一覧と検索・Wikipedia・VRChat の文書とフォーラム・GitHub・Zenn・Qiita・Unity の文書を見た。
+- 直したもの（decisions.md 12-03「BOOTH 以外のページの崩れ」）: 重ねて出すスクロールバーの端末で全部 15px ずれる・サーバーのページが帯の分 28px 高い・MDN の左の目次の枠の中のスクロール位置・BOOTH の一覧の「カテゴリ」など選択欄／入力欄の今の値・開くたびに「Failed to generate MHTML」の赤い知らせが一瞬出る（撮り直す）。change-reviewer の指摘 8 件も直した（入力した値はサーバーのページの DOM に書かない、など）。
+- 残る差は字体（Murecho）による字幅の数 px と、フォーカス・広告の枠だけ（仕様どおり）。MDN は全要素一致。
+- 試験 8 本（browser-readable・reopen-url・events・read-morph・multi-panel・read-auto・read-zoom・read-limits）が手元で通った（12-03 22 時台）。read-limits の後半（パネル 6 枚まで）も通った。手元の backend・画面・試験のページは止めた。
+- 【反映】06e429f を tofu へ反映済み（12-03 21:00、DEPLOY-END・画面 3000／backend 3001 とも 200）。本番の backend で、別のタブ `ubcheck` を使い、MDN の position で左の目次の位置（`data-ub-scroll="0,7256"`）、BOOTH の一覧で「カテゴリ」が「3Dモデル」に選ばれた写しが返るのを確かめた（`ubcheck` のタブは BOOTH の一覧を開いたまま。使われていない順に閉じられる）。本人のパネル（main）は触っていない。
+
 ### 12-03 夕: レビューで残した 5 件を直した（push 済み・tofu へ反映済み＝d687d4d、12-03 20:14）
 - 中身は decisions.md 12-03「レビューで残した 5 件を確かめて直した」・SPEC の読むモード。新しい試験 `dev/checks/browser-read-limits.e2e.mjs`（時計のページで自動の取り直しが幅を送らず間が広がる・パネル 6 枚まで・7 枚目で知らせ）と、既存の読むモードの試験 7 本が手元で通った（20:20 頃）。
 - 12-03 20:08: 取りまとめ役の依頼で、この機の systemd ユーザーサービス `unibridge-a2ui-trial-frontend`（next dev、18:14 に 4.5GB で OOM）に `NODE_OPTIONS=--max-old-space-size=1536`・`MemoryHigh=2G`・`MemoryMax=2560M`・`RestartSec=5` を足した（dev のまま。超えたらこのサービスだけ止まって起き直す）。元の単位ファイルの控えは `~/Documents/git-cloned/unibridge-a2ui-trial-frontend.service.bak-20261203`。戻すなら控えを `~/.config/systemd/user/` へ戻して `systemctl --user daemon-reload && systemctl --user restart unibridge-a2ui-trial-frontend`。
@@ -85,7 +92,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - 新しい試験 `dev/checks/browser-read-limits.e2e.mjs`: 前半（時計のページで 40 秒。自動の取り直しが幅を送らない・間が 1.5→9 秒に広がる）は手元で通った。**後半（パネル 6 枚まで・7 枚目で知らせ・片付け）は、この機のメモリ不足で試験が止められ未確認**（帯が混むとタブがアイコンだけになり名前で引けないので、タブの `title` で数える形に直したところ）。手元の画面のレイアウトに、試験で足したブラウザのパネルが数枚残っている（試験の片付けで閉じる）。
 
 ### 残り（本人の 12-03 の指示の順。phase-board のフェーズ 2〜5。フェーズごとにセッションを替える。本人の許可は不要）
-- フェーズ 2: 読むモードで BOOTH 以外のページ（商品一覧・MDN の左の目次の位置など）の崩れを、下の比べ方で見て直す。
+- ~~フェーズ 2~~: 済み（12-03 夜。上の「フェーズ 2」）。
 - フェーズ 3: 画面の「BLM へ引き渡す」ボタンの実機確認（tofu 本番。BLM を止めるので、引き渡した後は BLM を開き直す）。
 - フェーズ 4: 前後の実測を 3 回ずつ取り直して decisions.md に表で残す（`dev/bench/read-mode-e2e.mjs`・`read-mode-server.mjs`）。
 - フェーズ 5: 版を組んで appshelf に載せる。
@@ -95,7 +102,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 ### 試験の動かし方（手元 general-console）
 - backend: `cd packages/backend && npx tsx watch src/index.ts`（3001）、画面: `cd packages/frontend && npx next dev -p 3107`、試験のページ: `node dev/tofu/read-mode-fixture-server.js`（127.0.0.1:3190）。長く使うなら `setsid nohup … &` で切り離す。**このセッションで立てたものは全部止めた**。
 - 試験: `cd packages/backend && npx tsx ../../dev/checks/browser-readable.check.mts`・`reopen-url.check.mts`・`browser-readable-events.check.mts`、`node dev/checks/read-morph.check.mjs`・`browser-multi-panel.e2e.mjs`・`browser-read-auto.e2e.mjs`・`browser-read-zoom.e2e.mjs`。画面は `/project/batch-flow`（Unity は起きない）。12-03 に全部通った。
-- **元のページとの比べ方**: サーバーの Chromium に `~/.unibridge/browser/profile/DevToolsActivePort` の口で playwright-core の `connectOverCDP` でつなぎ（`browser.close()` は呼ばない）、元のページと `/api/browser/readable` の HTML（`ub-res://`→`/api/browser/res/`、`__UB_ORIGIN__`→画面の生まれ）を同じ幅で描いて、`data-ubn` ごとの位置・大きさを比べる。当たっている規則は CDP の `CSS.getMatchedStylesForNode`。
+- **元のページとの比べ方**: 道具にした＝`node dev/checks/read-layout-compare.e2e.mjs <URL…>`。中身は: サーバーの Chromium に `~/.unibridge/browser/profile/DevToolsActivePort` の口で playwright-core の `connectOverCDP` でつなぎ（`browser.close()` は呼ばない）、元のページと `/api/browser/readable` の HTML（`ub-res://`→`/api/browser/res/`、`__UB_ORIGIN__`→画面の生まれ）を同じ幅で描いて、`data-ubn` ごとの位置・大きさを比べる。当たっている規則は CDP の `CSS.getMatchedStylesForNode`。
 - 手元のサーバーの Chromium のプロファイル（`~/.unibridge`）は BOOTH にログイン済み。公開の品ページ・トップ・検索・ショップ・ライブラリ（自分の購入一覧の表示だけ）を開いた。ダウンロード・操作はしていない。
 
 ## 次のセッションが最初にやること
