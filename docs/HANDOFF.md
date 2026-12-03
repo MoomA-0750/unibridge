@@ -1,3 +1,7 @@
+### 12-03 夕: レビューで残した 5 件を直した（push 済み・tofu へ反映済み＝d687d4d、12-03 20:14）
+- 中身は decisions.md 12-03「レビューで残した 5 件を確かめて直した」・SPEC の読むモード。新しい試験 `dev/checks/browser-read-limits.e2e.mjs`（時計のページで自動の取り直しが幅を送らず間が広がる・パネル 6 枚まで・7 枚目で知らせ）と、既存の読むモードの試験 7 本が手元で通った（20:20 頃）。
+- 12-03 20:08: 取りまとめ役の依頼で、この機の systemd ユーザーサービス `unibridge-a2ui-trial-frontend`（next dev、18:14 に 4.5GB で OOM）に `NODE_OPTIONS=--max-old-space-size=1536`・`MemoryHigh=2G`・`MemoryMax=2560M`・`RestartSec=5` を足した（dev のまま。超えたらこのサービスだけ止まって起き直す）。元の単位ファイルの控えは `~/Documents/git-cloned/unibridge-a2ui-trial-frontend.service.bak-20261203`。戻すなら控えを `~/.config/systemd/user/` へ戻して `systemctl --user daemon-reload && systemctl --user restart unibridge-a2ui-trial-frontend`。
+
 # 引き継ぎ（今の状態。2026-11-25 に書き直し・12-03 更新）
 
 経過の日誌ではなく「今の状態」。経緯・決めたこと・試して駄目だったことは `docs/decisions.md`（日付順）、仕様の正本は `SPEC.md`、計画は `docs/plans/`（`booth-library.md`・`windows-app.md`）。
@@ -80,11 +84,13 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - 中身は decisions.md 12-03「レビューで残した 5 件を確かめて直した」・SPEC の読むモード。型の確認は backend・画面とも通った。
 - 新しい試験 `dev/checks/browser-read-limits.e2e.mjs`: 前半（時計のページで 40 秒。自動の取り直しが幅を送らない・間が 1.5→9 秒に広がる）は手元で通った。**後半（パネル 6 枚まで・7 枚目で知らせ・片付け）は、この機のメモリ不足で試験が止められ未確認**（帯が混むとタブがアイコンだけになり名前で引けないので、タブの `title` で数える形に直したところ）。手元の画面のレイアウトに、試験で足したブラウザのパネルが数枚残っている（試験の片付けで閉じる）。
 
-### 残り（上から。本人の許可は不要）
-0. 上の試験の後半を流して通す（メモリに余裕があるとき。dev サーバー 3 つを立てる）→ 既存の読むモードの試験も流す → push・tofu へ反映（`scripts/deploy-tofu-lib.sh`）。
-2. ファイルの選択（`input[type=file]`）を足すか決めて進める（足りない機能: ドラッグ・右クリック・動画の再生・`blob:` のダウンロード）。
-3. 前後の実測を 3 回ずつ取り直して decisions.md に表で残す（`dev/bench/read-mode-e2e.mjs`・`read-mode-server.mjs`）。
-4. BOOTH 以外のサイト（MDN の左の目次の位置など）を、下の比べ方で見て直す。
+### 残り（本人の 12-03 の指示の順。phase-board のフェーズ 2〜5。フェーズごとにセッションを替える。本人の許可は不要）
+- フェーズ 2: 読むモードで BOOTH 以外のページ（商品一覧・MDN の左の目次の位置など）の崩れを、下の比べ方で見て直す。
+- フェーズ 3: 画面の「BLM へ引き渡す」ボタンの実機確認（tofu 本番。BLM を止めるので、引き渡した後は BLM を開き直す）。
+- フェーズ 4: 前後の実測を 3 回ずつ取り直して decisions.md に表で残す（`dev/bench/read-mode-e2e.mjs`・`read-mode-server.mjs`）。
+- フェーズ 5: 版を組んで appshelf に載せる。
+- その後（指示なし）: ファイルの選択（`input[type=file]`）を足すか（足りない機能: ドラッグ・右クリック・動画の再生・`blob:` のダウンロード）。
+- 手元の試験はメモリを食う（next dev が膨らむ）。立てるときは `NODE_OPTIONS=--max-old-space-size=1536` を付け、終わったら止める。
 
 ### 試験の動かし方（手元 general-console）
 - backend: `cd packages/backend && npx tsx watch src/index.ts`（3001）、画面: `cd packages/frontend && npx next dev -p 3107`、試験のページ: `node dev/tofu/read-mode-fixture-server.js`（127.0.0.1:3190）。長く使うなら `setsid nohup … &` で切り離す。**このセッションで立てたものは全部止めた**。
