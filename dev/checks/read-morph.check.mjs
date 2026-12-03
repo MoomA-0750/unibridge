@@ -1,7 +1,7 @@
 // 読むモードの差分更新（packages/frontend/lib/dom-morph.ts）を、本物の Chromium で確かめる。
 //   node dev/checks/read-morph.check.mjs   （playwright-core と /usr/bin/chromium を使う）
 // 確かめること: 同じ要素が残る（印で結ぶ）・入力中の値とフォーカスと選択が残る・並べ替えは要素を動かす・
-// 増減・属性・文字が反映される・Shadow DOM の中も直る・textarea／select の中身は触らない
+// 増減・属性・文字が反映される・Shadow DOM の中も直る（新しく出た要素の影も）・textarea／select の中身は触らない
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -37,7 +37,7 @@ const result = await page.evaluate(async (code) => {
   q.focus(); q.value = "typed text"; q.setSelectionRange(2, 5);
   el(9).value = "edited";
   const ul = el(5), li6 = el(6), li7 = el(7), p = el(12);
-  const second = `<!doctype html><html><head><style data-ubn="1">p{color:blue}</style></head><body data-ubn="2" class="a open"><nav data-ubn="3"><button data-ubn="4" class="burger">m</button><ul data-ubn="5"><li data-ubn="7">two</li><li data-ubn="6">ONE</li><li data-ubn="20">three</li></ul></nav><input data-ubn="8" type="text" id="q" placeholder="p"><textarea data-ubn="9">server value</textarea><x-card data-ubn="10"><template shadowrootmode="open"><span data-ubn="11" class="s t">changed</span><b data-ubn="21">new</b></template></x-card><p data-ubn="12">hello world</p><footer data-ubn="22">f</footer></body></html>`;
+  const second = `<!doctype html><html><head><style data-ubn="1">p{color:blue}</style></head><body data-ubn="2" class="a open"><nav data-ubn="3"><button data-ubn="4" class="burger">m</button><ul data-ubn="5"><li data-ubn="7">two</li><li data-ubn="6">ONE</li><li data-ubn="20">three</li></ul></nav><input data-ubn="8" type="text" id="q" placeholder="p"><textarea data-ubn="9">server value</textarea><x-card data-ubn="10"><template shadowrootmode="open"><span data-ubn="11" class="s t">changed</span><b data-ubn="21">new</b></template></x-card><p data-ubn="12">hello world</p><footer data-ubn="22">f<y-icon data-ubn="23"><template shadowrootmode="open"><style>:host{display:inline-flex}</style><svg data-ubn="24"></svg></template></y-icon></footer></body></html>`;
   lib.morphDocument(d, lib.parseSnapshot(second));
   out.sameInput = el(8) === q;
   out.valueKept = q.value;
@@ -56,6 +56,8 @@ const result = await page.evaluate(async (code) => {
   const host = el(10);
   out.shadow = [...host.shadowRoot.children].map((c) => c.getAttribute("data-ubn") + ":" + c.textContent + ":" + c.className);
   out.footer = !!el(22);
+  // 差分で新しく出た要素の Shadow DOM（importNode では写らない）
+  out.newShadow = el(23)?.shadowRoot ? [...el(23).shadowRoot.childNodes].map((c) => c.nodeName.toLowerCase()) : null;
   // 要素が消える・属性が消える
   const third = `<!doctype html><html><head><style data-ubn="1">p{color:blue}</style></head><body data-ubn="2"><nav data-ubn="3"><button data-ubn="4">m</button></nav><p data-ubn="12" title="t">x</p></body></html>`;
   lib.morphDocument(d, lib.parseSnapshot(third));
@@ -81,6 +83,7 @@ assert.equal(result.sameP, true);
 assert.equal(result.style, "p{color:blue}", "style の中身が直る");
 assert.deepEqual(result.shadow, ["11:changed:s t", "21:new:"], "Shadow DOM の中も直る");
 assert.equal(result.footer, true);
+assert.deepEqual(result.newShadow, ["style", "svg"], "新しく出た要素の Shadow DOM の中身も入る");
 assert.deepEqual(result.removed, [false, false, false, false], "無くなった要素は消える");
 assert.equal(result.bodyClass2, "", "属性が消える");
 assert.equal(result.buttonClass, null);

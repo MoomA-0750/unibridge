@@ -47,6 +47,31 @@ function morphNode(from: Node, to: Node): void {
   morphChildren(f, t);
 }
 
+/**
+ * 新しい要素を写す。`importNode` は開いた Shadow DOM の中身を写さない（宣言的 Shadow DOM から作った影は写せない）ので、
+ * 写した側にも影を作って中身を入れる（無いと、差分で新しく出た部品のアイコンなどが空になる）
+ */
+function importDeep(doc: Document, t: Node): Node {
+  const copy = doc.importNode(t, true);
+  const fill = (src: Node, dst: Node) => {
+    if (src.nodeType === 1) {
+      const sr = (src as Element).shadowRoot;
+      if (sr && !(dst as Element).shadowRoot) {
+        try {
+          const ds = (dst as Element).attachShadow({ mode: "open" });
+          for (const c of Array.from(sr.childNodes)) ds.appendChild(importDeep(doc, c));
+        } catch {
+          /* 影を付けられない要素は中身なし */
+        }
+      }
+    }
+    const a = src.childNodes, b = dst.childNodes;
+    for (let i = 0; i < a.length && i < b.length; i++) fill(a[i], b[i]);
+  };
+  fill(t, copy);
+  return copy;
+}
+
 /** from の子を、to の子と同じ並びにする（印のある要素は同じ要素を残して動かす） */
 export function morphChildren(fromParent: Node, toParent: Node): void {
   const doc = fromParent.ownerDocument ?? (fromParent as Document);
@@ -82,7 +107,7 @@ export function morphChildren(fromParent: Node, toParent: Node): void {
       morphNode(match, t);
       result.push(match);
     } else {
-      result.push(doc.importNode(t, true));
+      result.push(importDeep(doc as Document, t));
     }
   }
   // 並びを合わせる（合う物は動かし、使わなかった物は最後に残るので消す）
