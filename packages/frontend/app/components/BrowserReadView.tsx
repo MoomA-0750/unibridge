@@ -177,11 +177,6 @@ export function BrowserReadView({
   /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
   const again = useRef<{ prep: boolean } | null>(null);
   const loadRef = useRef<((prep?: boolean) => Promise<void>) | null>(null);
-  /** 文字の大きさを iframe の中のページに当てる（差分で直すと html の style が戻るので、そのたびに当て直す） */
-  const applyZoom = useCallback(() => {
-    const de = frameRef.current?.contentDocument?.documentElement;
-    if (de) de.style.setProperty("zoom", String(zoomRef.current));
-  }, []);
   const setZoom = (z: number) => {
     const v = Math.round(Math.min(2, Math.max(0.7, z)) * 10) / 10;
     zoomRef.current = v;
@@ -191,7 +186,6 @@ export function BrowserReadView({
     } catch {
       /* 覚えられなくてもよい */
     }
-    applyZoom();
     // その倍率の幅でサーバーのページを描き直させる
     void loadRef.current?.();
   };
@@ -266,7 +260,6 @@ export function BrowserReadView({
       if (same && idoc) {
         morphDocument(idoc, parseSnapshot(html));
         rewireFrames.current?.();
-        applyZoom();
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
         setChanged(false);
         setError(null);
@@ -475,7 +468,6 @@ export function BrowserReadView({
     const d = frameRef.current?.contentDocument;
     if (!d || !win) return;
     frameReady.current = true;
-    applyZoom();
     lastHover.current = undefined;
     const k = keep.current;
     if (k && current.current && k.url === current.current.url) win.scrollTo(0, k.y);
@@ -650,9 +642,7 @@ export function BrowserReadView({
     win.addEventListener("scroll", () => {
       window.clearTimeout(scrollTimer);
       scrollTimer = window.setTimeout(() => {
-        // 文字の大きさ（html の zoom）で、画面の位置は倍率ぶん大きい。サーバーのページ（幅÷倍率で描いている）の位置に直す
-        const z = zoomRef.current || 1;
-        push({ t: "scroll", x: Math.round(win.scrollX / z), y: Math.round(win.scrollY / z) }, "scroll");
+        push({ t: "scroll", x: win.scrollX, y: win.scrollY }, "scroll");
         if (current.current) savePos(tab, current.current.url, win.scrollY);
       }, 150);
     });
@@ -722,9 +712,14 @@ export function BrowserReadView({
       </div>
       {error !== null && <ErrorNotice error={error} onDismiss={() => setError(null)} />}
       {doc && doc.html && (
+        <div className={styles.browserReadStage}>
         <iframe
           ref={frameRef}
           className={styles.browserReadFrame}
+          // 文字の大きさ: iframe を「幅÷倍率」の大きさで作り、iframe ごと拡大する。中のページは、サーバーのページと同じ幅
+          // （メディアクエリ・スクロールの位置も同じ）で描かれる。html に zoom を当てると、幅の条件がパネルの幅のままになり
+          // （BOOTH が 130% でパソコン向けの並びのまま右へはみ出した）、スクロールの位置も倍率ぶんずれる
+          style={zoom === 1 ? undefined : { width: `${100 / zoom}%`, height: `${100 / zoom}%`, transform: `scale(${zoom})` }}
           title={doc.title || doc.url}
           // scripts は許さない。allow-same-origin は、こちらが操作・画像の配信を受けるため。allow-forms は、フォームの
           // 送信イベントを起こすため（送信は必ずこちらで止めてサーバーのページへ取り次ぎ、CSP の form-action 'none' もある）
@@ -733,6 +728,7 @@ export function BrowserReadView({
           srcDoc={doc.html}
           onLoad={attach}
         />
+        </div>
       )}
     </div>
   );

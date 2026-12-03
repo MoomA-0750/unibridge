@@ -1,5 +1,5 @@
 #!/bin/bash
-# tofu の本番（ub-app\install の packages・frontend・unity-editor・tool-data）へ、この clone の HEAD を反映する。
+# tofu の本番（ub-app\install の packages・frontend・unity-editor・tool-data）へ、この clone の HEAD（今のブランチ）を反映する。
 # push は要らない（git bundle で渡す）。仕事中なら swap-lib.ps1 が BLOCKED で止まり、何も入れ替わらない。
 # 組み立てと入れ替えは、見える側のタスク（schtasks /it）で走らせる（ssh の子は、ssh が閉じると一緒に消えるため）。
 # 前の版は ub-app\install-prev-20261123-lib（その前は -lib2）へ退避される。戻し方は docs/HANDOFF.md。
@@ -9,11 +9,11 @@
 #       tofu で pwsh に渡すコマンドの文字列に「ub-lib」「ub-fixture-server」を含めると、lib-kill.ps1 が自分自身を止める
 set -e
 cd "$(git rev-parse --show-toplevel)"
-BRANCH=feat/editor-tool-integration
 # 今の ub-lib\src の先頭（bundle の前提 commit）
 PREREQ=$(ssh tofu 'cd C:\Users\MoomA\ub-lib\src; git log --format=%h -1' | tail -1 | tr -d '\r')
 D=$(mktemp -d)
-git bundle create "$D/lib.bundle" "$PREREQ..HEAD" "$BRANCH" >/dev/null 2>&1 || git bundle create "$D/lib.bundle" "$BRANCH" >/dev/null 2>&1
+# 束には HEAD を入れ、tofu の build-lib.ps1 は HEAD を取り込む（ブランチの名前に依らない）
+git bundle create "$D/lib.bundle" "$PREREQ..HEAD" HEAD >/dev/null 2>&1 || git bundle create "$D/lib.bundle" HEAD >/dev/null 2>&1
 scp -q "$D/lib.bundle" tofu:C:/Users/MoomA/ub-lib/lib.bundle
 rm -rf "$D"
 ssh tofu 'pwsh -NoProfile -File C:\Users\MoomA\ub-lib\kill.ps1; Remove-Item -Recurse -Force C:\Users\MoomA\ub-app\stage-lib -ErrorAction SilentlyContinue; Remove-Item C:\Users\MoomA\ub-app\install-build-lib.log -ErrorAction SilentlyContinue; schtasks /create /tn ub-lib-build /tr "pwsh -NoProfile -WindowStyle Hidden -File C:\Users\MoomA\ub-app\build-lib.ps1" /sc once /st 23:59 /it /f | Out-Null; schtasks /run /tn ub-lib-build' >/dev/null
