@@ -49,7 +49,9 @@ for (const [url, needle] of PAGES) {
     const H = () => d.documentElement.scrollHeight;
     for (let y = 0; y < H(); y += w.innerHeight * 0.9) { w.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
     await new Promise((r) => setTimeout(r, 2500));
-    const all = [...d.images].filter((i) => i.getBoundingClientRect().width > 4);
+    // なぞる間に自動の取り直しで文書が差し替わることがある（後の版）。数える直前に今の文書を引き直す
+    const d2 = document.querySelector("iframe[sandbox]")?.contentDocument ?? d;
+    const all = [...d2.images].filter((i) => i.getBoundingClientRect().width > 4);
     const res = all.filter((i) => i.currentSrc.includes("/api/browser/res/"));
     return { imgs: all.length, served: res.length, urlRef: res.filter((i) => /\/res\/u/.test(i.currentSrc)).length, broken: res.filter((i) => i.complete && i.naturalWidth === 0).length, pixel: all.filter((i) => i.currentSrc.startsWith("data:image/gif")).length };
   });
