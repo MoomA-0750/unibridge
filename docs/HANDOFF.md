@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-11-25 に書き直し）
+# 引き継ぎ（今の状態。2026-11-25 に書き直し・12-03 更新）
 
 経過の日誌ではなく「今の状態」。経緯・決めたこと・試して駄目だったことは `docs/decisions.md`（日付順）、仕様の正本は `SPEC.md`、計画は `docs/plans/`（`booth-library.md`・`windows-app.md`）。
 
@@ -65,30 +65,28 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 - 12-01 夜: 読むモードの商品一覧（BOOTH browse）は崩れなし（確認済み）。winget 導入ボタンは tofu の実画面で動いた（vrc-get が 1.9.2→1.9.3 になった以外は元どおり・後片付け済み。詳細は decisions.md 12-01 夜）。BLM の更新通知は本物の更新が無く未確認。
 
-## 12-02〜03 読むモードの拡充（ブランチ feat/a2ui-trial。push・tofu 反映はまだ。最新 990f6a7）
+## 12-02〜03 読むモードの拡充（ブランチ feat/a2ui-trial。**push 済み・tofu へ反映済み（cdbc99c、12-03 14:07）**）
 
-本人の依頼: (1) 読むモードを拡充し、速さを詰め、読み直しを適切にし、既定のモードにする（映像へ戻す手段は残す）(2) 字体を UI と同じ Murecho に (3) ブラウザパネルを複数出して別々のページを読む。仕様は SPEC.md「ブラウザパネルの『読むモード』」、経緯は decisions.md 12-02。
+本人の依頼: (1) 読むモードを拡充し、速さを詰め、読み直しを適切にし、既定のモードにする（映像へ戻す手段は残す）(2) 字体を UI と同じ Murecho に (3) ブラウザパネルを複数出して別々のページを読む (4)（12-03）BOOTH の「最近見た商品」の画像が細い・アイコンや文字の位置のずれを、元のページと並べて直す。仕様は SPEC.md「ブラウザパネルの『読むモード』」、経緯は decisions.md 12-02・12-03。
 
 ### できたこと（各 commit に SPEC の更新と試験つき）
-- 字体: 原因 2 つ（url を CSS の場所で解いていなかった・端末の字体より後ろに挟んでいた）を直した。ページのウェブフォントの直後、端末の字体の前に `UBMurecho`（等幅は `UBCode`＝Source Code Pro）を挟む。
-- 既定を読むモードに（`ub.browser.read.<タブ>` が `0` のパネルだけ映像）。
-- 速さ（設計役の案を採用）: 下までなぞる prep をやめ、未読の画像は URL の印（`ub-res://u…`、`Network.loadNetworkResource`）で後から配る／DOMContentLoaded・pushState・bfcache で loadSeq を進める（`docSeq` で同じ文書か判断）／`/state` は長いポーリング／同じ依頼の合流／中身の印で「同じなら送らない」／フォントを URL で覚える／画面側のキャッシュ（`lib/read-cache.ts`。戻るで先に出す・位置を戻す）。
-- 実測（手元・画面で URL を入れてから出るまで。前→後）: HN 0.94→0.64s、Wikipedia 5.2→0.8〜1.3s、BOOTH 品 9.3→1.6〜5s（回線で揺れる）、MDN 11.9→1.8〜2.8s、戻る 4.4→0.12s。画像の欠け 0。
-- 読み直し: 「自動で更新」入／切（切ると「ページが変わりました」→「更新する」）・backend の起動し直しで各パネルが最後のページを開き直す・帯の古い説明を外した。
-- 機能: 埋め込みの枠（iframe）の中身を入れ子の静的なコピーで出す・canvas／video を今の絵で出す・Ctrl／⌘／Shift／中ボタンのリンクを新しいブラウザのパネルで開く・文字の大きさ（A−／A＋。**画面での確認はまだ・SPEC は仮**）。
-- (3) は前からできていた（パネルごとに別のタブ・設定・URL、レイアウトの復元でも戻る）。
+- 字体（UBMurecho／UBCode）・既定を読むモードに・速さ（URL の印・長いポーリング・合流・同じなら送らない・画面側のキャッシュ）・自動で更新の入／切・backend の起動し直しで開き直す・iframe の中身・canvas／video の絵・Ctrl／中ボタンで新しいパネル・文字の大きさ。
+- **12-03 BOOTH の崩れ（原因 3 つ。decisions.md 12-03）**: MHTML が CSS の順を入れ替える（撮る前の印 `data-ub-sheet` で戻す）・Shadow DOM の中の CSS を落とす（撮る前に集めて戻す `data-ub-sc`）・独自の部品が全部「未定義」になる（`data-ub-undef` で `:defined` を解く）。BOOTH の品・トップ・検索一覧・ショップ・ライブラリで、元のページと全要素の位置・大きさが 2px 以内で一致（手元）。tofu の本番でも「最近見た商品」の正方形・アイコン 82 個の中身を確認。
+- 文字の大きさ: iframe を「幅÷倍率」で作って iframe ごと拡大する形に変えた（元は html に zoom で、メディアクエリがパネルの幅のままだった）。SPEC は確定。差分で新しく出た要素の Shadow DOM が空になる不具合も直した（パンくずの「＞」が消えていた）。
+- push 前のレビュー（change-reviewer）の指摘のうち 7 件を直した。残り 5 件は decisions.md 12-03「push 前のレビュー」の「残した」。
+- 反映の手順は今のブランチ（HEAD）を取り込む形にした（`scripts/deploy-tofu-lib.sh`・tofu の `ub-app\build-lib.ps1` も置き換え済み）。
 
-### 残り（次のセッション。この順）
-1. 文字の大きさを画面で確かめる（Playwright でパネルの A＋ を押し、横にはみ出さない・差分の後も倍率が残る・スクロールの送り先がずれないか）。良ければ SPEC を確定に。
-2. ファイルの選択（`input[type=file]`。画面で選んだファイルを backend へ上げ、`DOM.setFileInputFiles` で入れる）を足すか決めて進める（足りない機能の残り: ドラッグ・右クリック・動画の再生・`blob:` のダウンロード）。
-3. 前後の実測を 3 回ずつ取り直して decisions.md に表で残す（`dev/bench/read-mode-e2e.mjs`・`read-mode-server.mjs`）。BOOTH の残り（capture 約 1.2s）は MHTML をやめる自前の写し（設計役の手順 9）を測ってから決める。
-4. 画面のスクショを screen-auditor に、差分（`git diff 32b1c40..HEAD -- packages`）と目的を change-reviewer に渡す（push の前）。指摘を直す。
-5. push と tofu への反映（`scripts/deploy-tofu-lib.sh`。反映の前に `/api/tasks` と Claude の返答中でないことを確かめる）。tofu の実機で BOOTH・読むモードの見た目を確認。
+### 残り（上から。本人の許可は不要）
+1. レビューで残した 5 件（captureBeyondViewport の副作用・長いポーリングの接続の枠・自動で更新の負荷と 2 台での大きさの取り合い・入れ子の iframe の load の受け手の増加・タブの上限で閉じたタブの読み直し）を、実機で起きるか確かめてから直す。
+2. ファイルの選択（`input[type=file]`）を足すか決めて進める（足りない機能: ドラッグ・右クリック・動画の再生・`blob:` のダウンロード）。
+3. 前後の実測を 3 回ずつ取り直して decisions.md に表で残す（`dev/bench/read-mode-e2e.mjs`・`read-mode-server.mjs`）。
+4. BOOTH 以外のサイト（MDN の左の目次の位置など）を、下の比べ方で見て直す。
 
 ### 試験の動かし方（手元 general-console）
-- backend: `cd packages/backend && npx tsx watch src/index.ts`（3001）、画面: `cd packages/frontend && npx next dev -p 3107`、試験のページ: `node dev/tofu/read-mode-fixture-server.js`（127.0.0.1:3190。`/clock`・`/canvas` あり）。長く使うなら `setsid nohup … &` で切り離す。**このセッションで立てたものは全部止めた**。
-- 試験: `cd packages/backend && npx tsx ../../dev/checks/browser-readable.check.mts`・`node dev/checks/browser-multi-panel.e2e.mjs`（`RESTART=packages/backend/src/index.ts [NORELOAD=1]` で再起動の復元も）・`node dev/checks/browser-read-auto.e2e.mjs`。画面は `/project/batch-flow`（Unity は起きない）。
-- 手元のサーバーの Chromium のプロファイル（`~/.unibridge`）は BOOTH にログイン済みの状態だった（以前から）。公開の品ページを 1 件開いただけで、ログイン・巡回・ダウンロードはしていない。
+- backend: `cd packages/backend && npx tsx watch src/index.ts`（3001）、画面: `cd packages/frontend && npx next dev -p 3107`、試験のページ: `node dev/tofu/read-mode-fixture-server.js`（127.0.0.1:3190）。長く使うなら `setsid nohup … &` で切り離す。**このセッションで立てたものは全部止めた**。
+- 試験: `cd packages/backend && npx tsx ../../dev/checks/browser-readable.check.mts`・`reopen-url.check.mts`・`browser-readable-events.check.mts`、`node dev/checks/read-morph.check.mjs`・`browser-multi-panel.e2e.mjs`・`browser-read-auto.e2e.mjs`・`browser-read-zoom.e2e.mjs`。画面は `/project/batch-flow`（Unity は起きない）。12-03 に全部通った。
+- **元のページとの比べ方**: サーバーの Chromium に `~/.unibridge/browser/profile/DevToolsActivePort` の口で playwright-core の `connectOverCDP` でつなぎ（`browser.close()` は呼ばない）、元のページと `/api/browser/readable` の HTML（`ub-res://`→`/api/browser/res/`、`__UB_ORIGIN__`→画面の生まれ）を同じ幅で描いて、`data-ubn` ごとの位置・大きさを比べる。当たっている規則は CDP の `CSS.getMatchedStylesForNode`。
+- 手元のサーバーの Chromium のプロファイル（`~/.unibridge`）は BOOTH にログイン済み。公開の品ページ・トップ・検索・ショップ・ライブラリ（自分の購入一覧の表示だけ）を開いた。ダウンロード・操作はしていない。
 
 ## 次のセッションが最初にやること
 
@@ -103,7 +101,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 ## 触ってはいけないもの・注意
 
-- **push・本番の入れ替えは本人の指示があったときだけ**（権限の判定でも止まる）。本番の入れ替えは `scripts/deploy-tofu-lib.sh`（`scripts/package/tofu/` の build-lib.ps1・swap-lib.ps1 を tofu の `ub-app\` へ置いたものを使う。仕事中は swap が BLOCKED で止まる）。tofu で pwsh に渡す文字列に「ub-lib」「ub-fixture-server」を含めると、`lib-kill.ps1` が自分自身を止める。
+- push・tofu への反映は確認なしで進めてよい（本人 11-25・12-03。Unibridge に本番は無い）。反映の前に `/api/tasks` と Claude の返答中（`/api/assistant/sessions` の running）でないことを確かめる。本番の入れ替えは `scripts/deploy-tofu-lib.sh`（`scripts/package/tofu/` の build-lib.ps1・swap-lib.ps1 を tofu の `ub-app\` へ置いたものを使う。仕事中は swap が BLOCKED で止まる）。tofu で pwsh に渡す文字列に「ub-lib」「ub-fixture-server」を含めると、`lib-kill.ps1` が自分自身を止める。
 - **試験用の口**（`C:\Users\MoomA\ub-lib`。src は clone、config はブラウザのプロファイルの写し＝**BOOTH のログインの Cookie を含むので tofu の外へ出さない**、**downloads は本物へのジャンクション**＝試験で落ちたファイルは本物の downloads に残るので、終わりに削除 API（`POST /api/browser/files/delete`）で消す）。起動: 手元から `ssh -L 3120:127.0.0.1:3120 -L 3121:127.0.0.1:3121 tofu 'pwsh -NoProfile -File C:\Users\MoomA\ub-lib\run.ps1'`（画面 http://localhost:3120・backend 3121。止めるのは `lib-kill.ps1`）。**今は止めてある**。clone の更新は `git fetch ..\lib.bundle <枝>; git reset --hard FETCH_HEAD`（bundle は `scp` で `ub-lib\lib.bundle` へ）。
 - 読むモードの試験: `dev/tofu/read-mode-fixture-server.js`（tofu で `node`・127.0.0.1:3190）と `dev/tofu/read-mode-panel.mjs`（playwright-core。共有の Playwright MCP のブラウザは別セッションが使っていることがあるので、`~/.npm/_npx/*/node_modules` の playwright-core を直に使った）。ヘッドレス Chromium では、映像（ストリーム）が元々出ず、外部アプリを開く確認が出ると以降の入力が止まる（試験環境の都合）。
 - 本人の tofu の BLM（`%LocalAppData%\BOOTH Library Manager`・データ `%AppData%\pm.booth.library-manager\data.db`）は読み取りだけ。窓は最大化→小さくして画面の左上に置いたまま、本人のブラウザに BOOTH の購入一覧のタブが 2 つ増えている（本人は「そのままでよい」）。to-fu-computer の座標は、見えた位置を 1.5 で割った値で当たり、画面の下の端は当たらない（窓を小さくして上へ寄せる）。
