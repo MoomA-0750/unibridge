@@ -228,7 +228,6 @@ export function BrowserReadView({
       if (d.same) {
         // 見た目が同じ（本文は来ない）。印だけ進める
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
-      setChanged(false);
         setChanged(false);
         applied.current = { url: d.url, doc: d.docSeq ?? d.loadSeq };
         setError(null);
@@ -269,7 +268,6 @@ export function BrowserReadView({
         rewireFrames.current?.();
         applyZoom();
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
-      setChanged(false);
         setChanged(false);
         setError(null);
         onPage({ url: d.url, title: d.title });
@@ -652,7 +650,9 @@ export function BrowserReadView({
     win.addEventListener("scroll", () => {
       window.clearTimeout(scrollTimer);
       scrollTimer = window.setTimeout(() => {
-        push({ t: "scroll", x: win.scrollX, y: win.scrollY }, "scroll");
+        // 文字の大きさ（html の zoom）で、画面の位置は倍率ぶん大きい。サーバーのページ（幅÷倍率で描いている）の位置に直す
+        const z = zoomRef.current || 1;
+        push({ t: "scroll", x: Math.round(win.scrollX / z), y: Math.round(win.scrollY / z) }, "scroll");
         if (current.current) savePos(tab, current.current.url, win.scrollY);
       }, 150);
     });
