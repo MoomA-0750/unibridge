@@ -19,7 +19,7 @@ import { reportLog } from "../logs/bus.js";
 import { libraryStore } from "./library.js";
 
 /** 読み方を確かめた BLM の DB の版（schema_version） */
-export const KNOWN_BLM_VERSIONS = [20261112];
+export const KNOWN_BLM_VERSIONS = [20261112, 20261119];
 
 export type BlmFile = { path: string; size: number };
 export type BlmItem = {
@@ -103,7 +103,7 @@ function decodePath(v: unknown): string | null {
 }
 
 /** DB をコピーして読む。コピーは読み終わったら消す。BLM 側には何も書かない */
-export function readBlmDb(dbPath: string, opts: { allowedVersions?: number[] } = {}): Omit<BlmSync, "at" | "items"> & { rows: Row[]; tagRows: Row[]; overTags: Row[]; overItems: Row[]; listRows: Row[] } {
+export function readBlmDb(dbPath: string, opts: { allowedVersions?: number[] } = {}): Omit<BlmSync, "at" | "items"> & { rows: Row[]; tagRows: Row[]; overTags: Row[]; overTagItems: Row[]; overItems: Row[]; listRows: Row[] } {
   if (!fs.existsSync(dbPath)) throw new BlmUnavailable("BLM data not found", "no_db");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ub-blm-"));
   try {
@@ -138,6 +138,9 @@ export function readBlmDb(dbPath: string, opts: { allowedVersions?: number[] } =
           return []; // 任意の表（上書き・リスト）が無い版でも読めるように
         }
       };
+      // 20261119 から: 付け直しの行に「カテゴリを付け直したか・タグを置き換えたか」が付き、付け直したタグは既定で元のタグに足す形になった
+      const overCols = new Set(optional("pragma table_info(overwritten_booth_items)").map((r) => String(r.name)));
+      const overFlags = overCols.has("category_overridden") && overCols.has("tags_overridden") && overCols.has("sub_category");
       const rows = all(
         `select r.id as rid, r.booth_item_id as bid, r.files_updated_at as fu,
                 b.name as name, b.thumbnail_url as th, b.adult as adult,
@@ -146,16 +149,31 @@ export function readBlmDb(dbPath: string, opts: { allowedVersions?: number[] } =
            from registered_items r
            join booth_items b on b.id = r.booth_item_id
            left join shops s on s.subdomain = b.shop_subdomain
-           left join sub_categories c on c.id = b.sub_category
+           ${overFlags ? "left join overwritten_booth_items o on o.booth_item_id = b.id" : ""}
+           left join sub_categories c on c.id = ${overFlags ? "case when o.category_overridden then o.sub_category else b.sub_category end" : "b.sub_category"}
            left join parent_categories p on p.id = c.parent_category_id`,
       );
+      // 付け直したタグがある品（20261119 からは「置き換えた」印だけの品も）と、その品の今のタグ一式
+      const overTagItems = overFlags
+        ? optional("select booth_item_id as bid from overwritten_booth_item_tags union select booth_item_id as bid from overwritten_booth_items where tags_overridden")
+        : optional("select distinct booth_item_id as bid from overwritten_booth_item_tags");
+      const overTagSet = new Set(overTagItems.map((r) => Number(r.bid)));
+      const overTags = overFlags
+        ? optional(
+            `select t.booth_item_id as bid, t.tag as tag from booth_item_tag_relations t left join overwritten_booth_items o on o.booth_item_id = t.booth_item_id
+               where not coalesce(o.tags_overridden, 0)
+             union
+             select booth_item_id as bid, tag from overwritten_booth_item_tags`,
+          ).filter((r) => overTagSet.has(Number(r.bid)))
+        : optional("select booth_item_id as bid, tag from overwritten_booth_item_tags");
       return {
         db: dbPath,
         version,
         directory,
         rows,
         tagRows: all("select booth_item_id as bid, tag from booth_item_tag_relations"),
-        overTags: optional("select booth_item_id as bid, tag from overwritten_booth_item_tags"),
+        overTags,
+        overTagItems,
         overItems: optional("select booth_item_id as bid, name from overwritten_booth_items"),
         listRows: optional("select li.item_id as rid, l.title as title from list_items li join lists l on l.id = li.list_id"),
       };
@@ -210,6 +228,8 @@ export function assembleBlm(d: ReturnType<typeof readBlmDb>, now: number): BlmSy
   };
   const tags = group(d.tagRows);
   const over = group(d.overTags);
+  // 置き換えてタグを全部外した品は、空の一式として扱う（元のタグに戻さない）
+  for (const r of d.overTagItems ?? []) if (!over.has(Number(r.bid))) over.set(Number(r.bid), []);
   const renames = new Map(d.overItems.filter((r) => typeof r.name === "string" && r.name).map((r) => [Number(r.bid), String(r.name)]));
   const lists = new Map<string, string[]>();
   for (const r of d.listRows) lists.set(String(r.rid), [...(lists.get(String(r.rid)) ?? []), String(r.title)]);

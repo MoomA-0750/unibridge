@@ -144,7 +144,7 @@ BLM のローカル DB を読み取り専用で参照することについて（
 調べ方: tofu の BLM（`C:\Users\MoomA\AppData\Local\BOOTH Library Manager\booth_library_manager_client.exe`、WebView2 のアプリ）で、本人が 2 品を BLM 経由でダウンロードした状態の `data.db` を**コピーして**読んだ（コピーは調べ終わって消した）。BLM のブラウザのプロファイル（`EBWebView`。ログイン情報が入りうる）には触れていない。画面は、tofu のデスクトップに他のアプリが映って撮れなかったので見ていない（要るなら本人の画面の写真を）。
 
 **置き場所**
-- DB: `%AppData%\pm.booth.library-manager\data.db`（SQLite、`journal_mode=delete`＝WAL ではない。`schema_version` は 20261112）。同じ場所にはほかに何も無い
+- DB: `%AppData%\pm.booth.library-manager\data.db`（SQLite、`journal_mode=delete`＝WAL ではない。`schema_version` は 20261112、BLM の 12 月の更新で 20261119）。同じ場所にはほかに何も無い
 - ダウンロードしたファイル: `preferences.item_directory_path` の下（既定 `%LocalAppData%\BOOTHLibraryManager`。設定で変えられる）の `b<品 id>\` フォルダ。zip は自動展開（`auto_extract_archive`）され、中に `.unitypackage`・Readme などがそのまま入る（例 `b7977491\Li-ne_Neko_Tied_Bob_hair_v1.0.5\*.unitypackage`）
 
 **DB の中身（同期で取れる物）**
@@ -165,7 +165,7 @@ BLM のローカル DB を読み取り専用で参照することについて（
 - **ファイルの対応**: BLM のフォルダ `b<品 id>` が**品 id を直接教える**（ファイル名の推定が要らない）。品 id とフォルダを結び、フォルダの中の `.unitypackage`（展開済みのフォルダも）を段階2a の走査の入力に加える。「取り込む」は BLM のフォルダから**読むだけ**で取り込める（Unity のプロジェクトへ入れる側は今のまま。BLM のフォルダに書かない）。今の取り込みは落としたフォルダ（downloads）の外のパスを断っているので、**外の置き場として許可したフォルダ（読み取り専用）の追加**が要る
 - **BLM を操作しない・ダウンロードを呼ばない**: 同期は DB とフォルダを読むだけ。BLM を起動する・deeplink を呼ぶ・ダウンロードを促す導線は必須にしない。要るなら品の行の「BOOTH で開く」（本人が自分のブラウザで押す）だけ
 - **取れない物と補い方**: (1) BLM でまだダウンロードしていない購入済みの品（DB に無い）→ 本人が URL／ID を渡す（3a）。購入履歴から拾う手段は本体に入れない (2) BOOTH 上のファイル名・downloadable id → 持たない（フォルダの実物で見る）(3) 更新の印 → BLM の `notifications`・`files_updated_at` を参考に表示できるが、BLM が走っていないと古い (4) unibridge で「このプロジェクトに入れた」→ 今どおり unibridge が持つ（BLM には無い）
-- **壊れ方**: 表・列が無い、`schema_version` が想定外、ファイルが読めない → 同期を黙って無効にして理由を出す（壊さない）。読む列は上の一覧に限り、`schema_version` が 20261112 以外のときは「未確認の版」と出して、本人が許したときだけ読む
+- **壊れ方**: 表・列が無い、`schema_version` が想定外、ファイルが読めない → 同期を黙って無効にして理由を出す（壊さない）。読む列は上の一覧に限り、`schema_version` が確認済みの版（20261112・20261119）以外のときは「未確認の版」と出して、本人が許したときだけ読む
 - **Fable審査点**: 3b の「BLM のデータに書かない・BLM のフォルダを動かさない・ログイン情報の場所（EBWebView）に触れない・外の置き場の許可がほかのパスへ広がらない」
 
 #### 段階の更新

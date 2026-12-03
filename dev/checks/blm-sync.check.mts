@@ -162,6 +162,31 @@ try {
   { const db = new DatabaseSync(newer); db.exec("update schema_version set version = 20270101"); db.close(); }
   assert.throws(() => readBlmDb(newer), (e: unknown) => e instanceof BlmUnavailable && e.code === "unknown_version" && e.version === 20270101);
   assert.equal(readBlmDb(newer, { allowedVersions: [20270101] }).version, 20270101, "許した版だけ読む");
+
+  // ---- 20261119（BLM 0.7 系）: 付け直しの行に印が付き、付け直したタグは既定で元のタグに足す ----
+  const v19 = path.join(dir, "v19.db");
+  fs.copyFileSync(dbFile, v19);
+  {
+    const db = new DatabaseSync(v19);
+    db.exec(`
+      update schema_version set version = 20261119;
+      alter table overwritten_booth_items add column sub_category INTEGER;
+      alter table overwritten_booth_items add column category_overridden BOOLEAN NOT NULL DEFAULT FALSE;
+      alter table overwritten_booth_items add column tags_overridden BOOLEAN NOT NULL DEFAULT FALSE;
+      create table user_item_tags (user_item_info_id INTEGER NOT NULL, tag TEXT NOT NULL);
+      insert into overwritten_booth_items (booth_item_id, name, sub_category, category_overridden, tags_overridden) values (111, null, 230, TRUE, TRUE);
+      insert into overwritten_booth_item_tags values (333, '足したタグ');
+    `);
+    db.close();
+  }
+  const s19 = assembleBlm(readBlmDb(v19), 1);
+  assert.equal(s19.version, 20261119, "20261119 は確認済みの版として読む");
+  const v111 = s19.items.find((i) => i.id === 111)!;
+  assert.deepEqual(v111.category, { id: 230, name: "3D髪型", parent: "3Dモデル" }, "付け直したカテゴリ");
+  assert.deepEqual(v111.overwrittenTags, [], "タグを置き換えて全部外した品は空（元のタグに戻さない）");
+  assert.deepEqual(s19.items.find((i) => i.id === 222)!.overwrittenTags?.sort(), ["Hair", "VRChat", "自分の髪タグ", "髪"].sort(), "置き換えの印が無ければ元のタグに足す");
+  assert.deepEqual(s19.items.find((i) => i.id === 333)!.overwrittenTags, ["足したタグ"], "元のタグが無い品に足した");
+  assert.equal(s19.items.find((i) => i.id === 333)!.category?.id, 209, "付け直しの行が無い品は元のカテゴリ");
   assert.throws(() => readBlmDb(path.join(dir, "none.db")), (e: unknown) => e instanceof BlmUnavailable && e.code === "no_db");
 
   // ---- 同期（控えに書く）と外の置き場の解決 ----
