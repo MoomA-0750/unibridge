@@ -14,7 +14,8 @@ static class Program
         var cfg = AppConfig.FromArgs(args);
         // 動いている常駐アプリへの頼み（コンソールが無い WinExe なので、結果は終了コードで返す）
         bool force = args.Contains("--force");
-        if (args.Contains("--quit")) return TrayControl.Send(cfg, force ? "quit-force" : "quit");
+        bool onlyRoot = args.Contains("--only-this-root");
+        if (args.Contains("--quit")) return TrayControl.Send(cfg, force ? "quit-force" : "quit", onlyRoot);
         if (args.Contains("--restart")) return TrayControl.Send(cfg, force ? "restart-force" : "restart");
 
         // --settings [page]: 動いているアプリの設定の窓を開く（なければ下で起こして開く）
