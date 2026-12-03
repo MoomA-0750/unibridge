@@ -389,15 +389,20 @@ export function buildLibraryState(o: {
           addIns(sameFolder);
           continue;
         }
-        // 一覧の控えにある同名のファイル（または展開した元の zip）の行が「まだ落としていない」なら、その行を埋める（引き渡し・BLM で落としたあとに同じ品の行が 2 つ出ない）
-        const empty =
-          fileStates.find((x) => x.source !== "blm" && x.downloads.length === 0 && x.name === name) ??
-          (folderZip ? fileStates.find((x) => x.source !== "blm" && x.downloads.length === 0 && x.name === folderZip) : undefined);
-        if (empty) {
-          empty.downloads = [{ path: f.path, size: f.size, how: "recorded" }];
-          empty.installedIn = ins;
-          empty.source = "blm";
-          if (folderZip && empty.name === folderZip) byFolder.set(folderZip, empty);
+        // 一覧の控えにある同名のファイル（または展開した元の zip）の行に入れる（引き渡し・BLM で落としたあとに同じ品の行が 2 つ出ない）。
+        // まだ落としていない行なら BLM の物で埋め、unibridge 側にも残っている行なら（展開したフォルダや zip が残っている）並べて足す
+        const pick = (n: string) => fileStates.find((x) => x.source !== "blm" && x.downloads.length === 0 && x.name === n) ?? fileStates.find((x) => x.name === n);
+        const row = pick(name) ?? (folderZip ? pick(folderZip) : undefined);
+        if (row) {
+          if (row.downloads.length === 0) {
+            row.downloads = [{ path: f.path, size: f.size, how: "recorded" }];
+            row.installedIn = ins;
+            row.source = "blm";
+          } else {
+            row.downloads.push({ path: f.path, size: f.size, how: "recorded" });
+            addIns(row);
+          }
+          if (folderZip && row.name === folderZip) byFolder.set(folderZip, row);
           continue;
         }
         fileStates.push({ downloadableId: null, name, downloads: [{ path: f.path, size: f.size, how: "recorded" }], installedIn: ins, source: "blm" });

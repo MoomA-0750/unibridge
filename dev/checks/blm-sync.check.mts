@@ -175,6 +175,12 @@ try {
     assert.equal(row("Loose.unitypackage").length, 1, "控えに対応する行が無いものは BLM の行として足す");
     assert.equal(z.fileStates.length, 3, "Twin_v1.zip・Other.zip・Loose.unitypackage の 3 行");
     assert.ok(z.fileStates.every((f) => f.downloads.length > 0), "まだ落としていない行が残らない");
+    // unibridge 側にも残っている（展開したフォルダ・zip）行には、BLM の物を並べて足す（同じ名前の行を 2 つにしない）
+    const both = buildLibraryState({ snapshot: snapZ, user: { items: {} }, links: { files: {} }, installs: {}, blm: blmZ,
+      downloads: [{ path: "Twin_v1.zip", size: 20, mtime: 1 }, { path: "Other", size: 0, mtime: 1, dir: true }] as never }).items.find((i) => i.id === 444)!;
+    assert.equal(both.fileStates.length, 3, "行は増えない");
+    assert.deepEqual(both.fileStates.find((f) => f.name === "Twin_v1.zip")!.downloads.map((d) => d.path), ["Twin_v1.zip", "blm:b444/Twin_v1/Twin.unitypackage", "blm:b444/Twin_v1/Extra/Twin_extra.unitypackage"]);
+    assert.deepEqual(both.fileStates.find((f) => f.name === "Other.zip")!.downloads.map((d) => d.path), ["Other", "blm:b444/Other.zip"]);
   }
 
   // ---- 表・列が違う／版が未確認 ----
