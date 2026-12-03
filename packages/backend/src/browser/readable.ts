@@ -184,9 +184,19 @@ const escAttr = (v: string) => v.replace(/&(?!(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*
 const unescAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
 /** MHTML に入らないがページが読み込んだ部品（フォントなど。CDP の Page.getResourceContent で取る） */
+/**
+ * `:defined` を、サーバーのページで未定義だった独自の部品の印（`data-ub-undef`。session.ts の annotateElements）で
+ * 置き換える。静的なコピーにはスクリプトが無く、独自の部品が全部「未定義」になって `:not(:defined)` の仮の見た目
+ * （BOOTH のアイコンの横並び・大きさ）が当たるため。詳細度は同じ（疑似クラス 1 つ＝属性 1 つ）
+ */
+export function staticDefinedSelectors(css: string): string {
+  if (!/:defined/i.test(css)) return css;
+  return css.replace(/:not\(\s*:defined\s*\)/gi, "[data-ub-undef]").replace(/:defined(?![\w-])/gi, ":not([data-ub-undef])");
+}
+
 export type ExtraResource = { url: string; type: string; body: Buffer };
 
-export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void; onUrl?: (url: string) => string | null; shots?: Map<string, string> } = {}): ReadableResult {
+export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void; onUrl?: (url: string) => string | null; shots?: Map<string, string>; shadowCss?: Record<string, string> } = {}): ReadableResult {
   const parts = parseMhtml(mhtml);
   const stats: ReadableResult["stats"] = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0, types: {}, unresolved: [] };
   for (const p of parts) stats.types[p.type] = (stats.types[p.type] ?? 0) + 1;
@@ -253,7 +263,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
 
   /** CSS の中の url(...) と @import を埋め込む */
   const inlineCss = (css: string, from: string, depth = 0): string => {
-    let out = css;
+    let out = staticDefinedSelectors(css);
     if (depth < 3) {
       out = out.replace(/@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^\s"')]+))\s*\)?[^;]*;/gi, (_m, a, b2, c) => {
         const p = lookup(a ?? b2 ?? c ?? "", from);
@@ -285,6 +295,14 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     html = html.replace(/<template\b([^>]*)>/gi, (_m, a: string) =>
       `<template${a.replace(/\bshadowmode=/gi, "shadowrootmode=").replace(/\bshadowdelegatesfocus\b/gi, "shadowrootdelegatesfocus").replace(/\bshadowclonable\b/gi, "shadowrootclonable").replace(/\bshadowserializable\b/gi, "shadowrootserializable")}>`,
     );
+    // Shadow DOM の中の CSS（MHTML に入らない。サーバーが撮る前に集めた opts.shadowCss、持ち主の印 data-ub-sc）を、
+    // 宣言的 Shadow DOM の先頭へ <style> として戻す（下の <style> の扱いで url の解決・字体の差し込みも通る）
+    if (opts.shadowCss && Object.keys(opts.shadowCss).length) {
+      html = html.replace(/(<[a-zA-Z][\w-]*\b[^>]*\sdata-ub-sc="([\w]+)"[^>]*>\s*<template\b[^>]*\bshadowrootmode=[^>]*>)/g, (m, open: string, key: string) => {
+        const css = opts.shadowCss![key];
+        return css ? `${open}<style>${css.replace(/<\/style/gi, "<\\/style")}</style>` : m;
+      });
+    }
     html = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "");
     html = html.replace(/<script\b[^>]*\/>/gi, "");
     html = html.replace(/<noscript\b[\s\S]*?<\/noscript\s*>/gi, "");
@@ -342,18 +360,41 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
       styles.push(`<style${media ? ` media=${media}` : ""}>${inlineCss(css.replace(/<\/style/gi, "<\\/style"), base)}</style>`);
       return `\u0000STYLE${styles.length - 1}\u0000`;
     });
-    // <link rel=stylesheet> → <style>
+    // <link rel=stylesheet> → <style>。順番の並べ直し（下）のため、MHTML が移した <style>（cid:）と元の <link> を控える
+    const sheetLinks: { cid: boolean; k: number | null; i: number | null }[] = [];
     html = html.replace(/<link\b[^>]*>/gi, (tag) => {
       const at = attrsOf(tag.replace(/^<link\b/i, "").replace(/\/?>$/, ""));
       const get = (n: string) => at.find((a) => a.name.toLowerCase() === n)?.value ?? null;
       if (!/stylesheet/i.test(get("rel") ?? "")) return "";
       const href = get("href");
+      const k = get("data-ub-sheet");
+      const entry = { cid: /^cid:/i.test(href ?? ""), k: k != null && /^\d+$/.test(k) ? Number(k) : null, i: null as number | null };
+      sheetLinks.push(entry);
       const p = href ? lookup(unescAttr(href), base) : null;
       if (!p || !/css/.test(p.type)) return "";
       const media = get("media");
       styles.push(`<style${media ? ` media="${escAttr(media)}"` : ""}>${inlineCss(decodeText(p).replace(/<\/style/gi, "<\\/style"), resolveUrl(unescAttr(href!), base) ?? base)}</style>`);
+      entry.i = styles.length - 1;
       return `\u0000STYLE${styles.length - 1}\u0000`;
     });
+    // CSS の順番を元に戻す: MHTML は <style> を全部 <head> の先頭へ移し、<link> はその場に残すので、後勝ちの規則が
+    // 入れ替わる（BOOTH の「最近見た商品」の画像が潰れた）。サーバーが撮る前に <link> へ付けた「前にある <style> の数」
+    // （data-ub-sheet）と、<html> の総数（data-ub-sheets）が cid の数と合うときだけ、元の順に並べて先頭の位置へまとめる
+    {
+      const total = /<html\b[^>]*\sdata-ub-sheets="(\d+)"/i.exec(html)?.[1];
+      const cids = sheetLinks.filter((s) => s.cid);
+      const links = sheetLinks.filter((s) => !s.cid);
+      if (total != null && cids.length === Number(total) && cids.length > 0 && links.length > 0 && links.every((s) => s.k != null && s.k <= cids.length)) {
+        const keyed = [...cids.map((s, j) => ({ s, key: j })), ...links.map((s) => ({ s, key: s.k! - 0.5 }))].sort((a, b) => a.key - b.key);
+        const order = keyed.map((x) => x.s.i).filter((i): i is number => i != null);
+        if (order.length) {
+          const first = Math.min(...order.map((i) => html.indexOf(`\u0000STYLE${i}\u0000`)).filter((x) => x >= 0));
+          const joined = order.map((i) => `\u0000STYLE${i}\u0000`).join("");
+          for (const i of order) html = html.replace(`\u0000STYLE${i}\u0000`, "");
+          if (Number.isFinite(first)) html = html.slice(0, first) + joined + html.slice(first);
+        }
+      }
+    }
 
     // --- すべてのタグの属性を整える ---
     html = html.replace(/<([a-zA-Z][\w:-]*)((?:\s+[^\s=/>"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>/g, (_m, name: string, attrText: string, slash: string) => {

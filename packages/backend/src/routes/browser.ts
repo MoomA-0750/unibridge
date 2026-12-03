@@ -245,7 +245,7 @@ async function buildReadable(prep: boolean, size: { width: number; height: numbe
   const domSeq = browserSession.domSeq;
   const loadSeq = browserSession.loadSeq;
   const docSeq = browserSession.docSeq;
-  const { mhtml, fonts, shots } = await browserSession.snapshotMhtml(prep, lap);
+  const { mhtml, fonts, shots, shadowCss } = await browserSession.snapshotMhtml(prep, lap);
   const url = browserSession.url;
   const extra = await fetchFonts(fonts, url);
   lap("fonts");
@@ -259,6 +259,7 @@ async function buildReadable(prep: boolean, size: { width: number; height: numbe
   }
   const out = toReadable(mhtml, url, browserSession.title, extra, {
     shots: shotIds,
+    shadowCss,
     split: true,
     onResource: (id, type, buf) => putResource(id, { type, body: buf }),
     onUrl: (u) => registerUrl(tab, u, url),

@@ -797,10 +797,10 @@ class BrowserSession {
    * 入らず、CDP の Page.getResourceContent でも取れなかったので、ページが読み込んだフォントの URL
    * （Page.getResourceTree）だけを返し、中身は読むモード（browser/readable.ts）が公開の URL から取る
    */
-  async snapshotMhtml(prep = true, lap: (name: string) => void = () => {}): Promise<{ mhtml: string; fonts: { url: string; mime: string }[]; shots: Map<string, { type: string; body: Buffer }> }> {
+  async snapshotMhtml(prep = true, lap: (name: string) => void = () => {}): Promise<{ mhtml: string; fonts: { url: string; mime: string }[]; shots: Map<string, { type: string; body: Buffer }>; shadowCss: Record<string, string> }> {
     if (prep) await this.loadLazyContent().catch(() => undefined);
     lap("prep");
-    await this.annotateElements().catch(() => undefined);
+    const shadowCss = (await this.annotateElements().catch(() => null)) ?? {};
     lap("annotate");
     const shots = await this.captureMediaShots().catch(() => new Map<string, { type: string; body: Buffer }>());
     lap("media");
@@ -819,7 +819,7 @@ class BrowserSession {
     } catch {
       /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
-    return { mhtml: r.data, fonts, shots };
+    return { mhtml: r.data, fonts, shots, shadowCss };
   }
 
   /**
@@ -1060,8 +1060,8 @@ class BrowserSession {
    * clickAnnotated などに渡すと、同じ要素を操作できる。**印は安定**（一度付けた要素は、取り直しても同じ印。
    * 画面はこれを手がかりにコピーを差分で直す）。印を付ける変化は変化の通知（domSeq）に数えない
    */
-  private async annotateElements(): Promise<void> {
-    await this.evaluate(`(() => {
+  private async annotateElements(): Promise<Record<string, string>> {
+    return this.evaluate<Record<string, string>>(`(() => {
       window.__ubC = window.__ubC || 0;
       const seen = new Set();
       const walk = (root) => {
@@ -1070,12 +1070,45 @@ class BrowserSession {
           // 付いている印は残す（取り直しても同じ要素は同じ印）。無い要素・複製で重なった印だけ新しい番号
           if (v === null || seen.has(v)) { v = String(++window.__ubC); el.setAttribute("data-ubn", v); }
           seen.add(v);
-          if (el.shadowRoot) walk(el.shadowRoot);
+          // 独自の部品（名前に - を含む）が定義済みかどうか。静的なコピーではスクリプトが無く、全部「未定義」になって
+          // :not(:defined) の仮の見た目が当たるので、元で未定義だったものだけ印を付け、読むモードの CSS で :defined をこれに置き換える
+          if (el.localName.includes("-")) {
+            const undef = !customElements.get(el.localName);
+            if (undef !== el.hasAttribute("data-ub-undef")) undef ? el.setAttribute("data-ub-undef", "") : el.removeAttribute("data-ub-undef");
+          }
+          if (el.shadowRoot) {
+            // Shadow DOM の中の <style>・adoptedStyleSheets は MHTML に入らない（Blink が落とす）。中身を集めて返し、
+            // 持ち主に印（data-ub-sc）を付ける。読むモードが宣言的 Shadow DOM の先頭へ <style> として戻す
+            const sr = el.shadowRoot;
+            let css = "";
+            for (const st of sr.querySelectorAll("style")) css += st.textContent + "\\n";
+            try { for (const sh of sr.adoptedStyleSheets) for (const r of sh.cssRules) css += r.cssText + "\\n"; } catch (_) {}
+            if (css.trim() && total < 4000000) {
+              let h = 5381;
+              for (let i = 0; i < css.length; i++) h = ((h * 33) ^ css.charCodeAt(i)) >>> 0;
+              const key = h.toString(36) + css.length.toString(36);
+              if (!(key in sc)) { sc[key] = css; total += css.length; }
+              if (el.getAttribute("data-ub-sc") !== key) el.setAttribute("data-ub-sc", key);
+            } else if (el.hasAttribute("data-ub-sc")) el.removeAttribute("data-ub-sc");
+            walk(sr);
+          }
         }
       };
+      const sc = {};
+      let total = 0;
       walk(document);
+      // CSS の順番: MHTML は <style> を全部 <head> の先頭へ（cid: の link として）移し、<link> はその場に残すので、
+      // 後勝ちの順が入れ替わる。<link> ごとに「前にある <style> の数」を印にして、読むモードで元の順に並べ直す
+      let inl = 0;
+      for (const s of document.styleSheets) {
+        const n = s.ownerNode;
+        if (!n) continue;
+        if (n.tagName === "LINK") { if (n.getAttribute("data-ub-sheet") !== String(inl)) n.setAttribute("data-ub-sheet", String(inl)); }
+        else inl++;
+      }
+      if (document.documentElement.getAttribute("data-ub-sheets") !== String(inl)) document.documentElement.setAttribute("data-ub-sheets", String(inl));
       if (window.__ubMo) window.__ubMo.takeRecords();
-      return window.__ubC;
+      return sc;
     })()`);
   }
 

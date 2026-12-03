@@ -2252,3 +2252,11 @@ Inspector のタブの中身を選択窓に差し替えて出していた。本�
 - (2) backend が `UBMurecho` を総称（sans-serif）の直前に挟んでいたので、Meiryo・Hiragino・Arial などの端末の字体が先に当たっていた。ページが読み込めたウェブフォント（@font-face の中身を持てたもの）の直後・端末の字体の前に挟むようにした。アイコンフォント・ページの見出しの字体は先頭に残るので壊れない。`font:` の一括指定と style 属性にも挟む。等幅の一覧には UI と同じ Source Code Pro（`UBCode`）。
 - 案として「ページのウェブフォントを全部捨てて Murecho だけ」もあったが、アイコンフォント（□になる）とロゴ・見出しの字体が崩れるのでやめた。
 - 確かめ: 手元（general-console）の backend＋画面＋playwright-core で、ja.wikipedia と BOOTH の品ページの本文の字体が UBMurecho（loaded）になった。
+
+## 2026-12-03 読むモードで BOOTH の「最近見た商品」・アイコンが崩れた原因（3 つ）
+- 調べ方: サーバーの Chromium（`~/.unibridge/browser/profile/DevToolsActivePort`）に playwright-core の connectOverCDP でつなぎ、元のページと読むモードのコピーで、`data-ubn` ごとの位置・大きさを比べた（CDP の `CSS.getMatchedStylesForNode` で当たっている規則も比べた）。
+- (1) CSS の順: Blink の MHTML は `<style>` を全部 `<head>` の先頭へ `cid:` の link として移し、本物の `<link>` はその場に残す。BOOTH は外の CSS の `.on-white-bg::after{position:absolute; padding-top:100%}` をページの `<style>` の `.is-bg-image::after{position:static}` で上書きしているので、順が逆になると「最近見た商品」の画像の高さ（正方形）が出ず潰れ、「もっと見る」も低くなった。撮る前に `<link>` へ「前にある `<style>` の数」を付けて並べ直す。
+- (2) Shadow DOM の中の `<style>` を MHTML が落とす（宣言的 Shadow DOM の template には svg だけが残る）。pixiv のアイコン（`pixiv-icon`）の `:host{display:inline-flex}`・`svg{width:var(--charcoal-icon-size)}` が無くなり、アイコンが 24px のまま・行の高さが変わってずれた。撮る前に集めて戻す。
+- (3) スクリプトが無いので独自の部品が全部「未定義」になり、BOOTH の `pixiv-icon:not(:defined){display:inline-flex; …}` が当たって、`.block` のアイコン（「もっと見る」の下矢印）が横に並んだ。元で未定義だったものだけ印を付け、`:defined` を印で置き換える。
+- 結果: BOOTH の品ページ・トップ・検索一覧・ショップ・ライブラリで、全要素が元と 2px 以内で一致（前は品ページで 300 近くずれていた）。
+- やめた案: `:not(:defined)` を常に外す（`:not(*)`）— 元で本当に未定義の部品の見た目が変わるのでやめた。Shadow DOM の CSS を持ち主の属性に丸ごと書く — 同じアイコンが数百あると重いので、中身の印（ハッシュ）で 1 つにまとめて返す形にした。

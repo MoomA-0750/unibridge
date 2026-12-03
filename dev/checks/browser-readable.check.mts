@@ -7,7 +7,7 @@
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
 import { registerUrl, urlRef, isResourceId, putResource, getResource } from "../../packages/backend/src/browser/resource-store.ts";
-import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, clearFontCache, isPublicHost, parseMhtml, toReadable } from "../../packages/backend/src/browser/readable.ts";
+import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, clearFontCache, isPublicHost, parseMhtml, toReadable, staticDefinedSelectors } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
 const page = "https://shop.example.com/items/1?x=1";
@@ -260,6 +260,36 @@ assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
   assert.ok(/<img [^>]*data-ubn="6"[^>]*src="ub-res:\/\/bbbbbbbbbbbbbbbb"/.test(r.html), "video → 絵");
   assert.ok(!r.html.includes("fallback") && !r.html.includes("no video"), "中の代わりの文は出さない");
   assert.ok(/<canvas data-ubn="7"/.test(r.html), "絵の無い canvas はそのまま");
+}
+// Blink の MHTML の癖（12-03 BOOTH の崩れ）: (1) <style> を全部 <head> の先頭へ cid: の link として移し、本物の <link> は
+// その場に残す → 撮る前に付けた印（data-ub-sheet・data-ub-sheets）で元の順に戻す (2) Shadow DOM の中の <style> を落とす
+// → 撮る前に集めた CSS（opts.shadowCss・持ち主の data-ub-sc）を宣言的 Shadow DOM の先頭へ戻す (3) 独自の部品は全部
+// 「未定義」になる → :defined を「元で未定義だった印」（data-ub-undef）に置き換える
+{
+  const H = "----ord";
+  const part = (type: string, loc: string, body: string, cid = "") => [`--${H}`, `Content-Type: ${type}`, ...(cid ? [`Content-ID: <${cid}>`] : []), `Content-Transfer-Encoding: quoted-printable`, `Content-Location: ${loc}`, ``, toQp(body)];
+  const doc = `<html data-ub-sheets="2"><head><link rel="stylesheet" type="text/css" href="cid:css-1@mhtml.blink" /><link rel="stylesheet" type="text/css" href="cid:css-2@mhtml.blink" />` +
+    `<link rel="stylesheet" href="https://shop.example.com/base.css" data-ub-sheet="0"><link rel="stylesheet" href="https://shop.example.com/late.css" data-ub-sheet="2"></head>` +
+    `<body><x-icon class="block" data-ub-sc="k1"><template shadowmode="open"><svg></svg></template></x-icon><y-thing data-ub-undef=""></y-thing></body></html>`;
+  const m = [`Content-Type: multipart/related; boundary="${H}"`, ``,
+    ...part("text/html", page, doc),
+    ...part("text/css", "cid:css-1@mhtml.blink", ".inl1{position:static}", "css-1@mhtml.blink"),
+    ...part("text/css", "cid:css-2@mhtml.blink", ".inl2{color:red}", "css-2@mhtml.blink"),
+    ...part("text/css", "https://shop.example.com/base.css", ".base{position:absolute}"),
+    ...part("text/css", "https://shop.example.com/late.css", ".late{color:blue} x-icon:not(:defined){display:inline-flex} y-thing:defined{color:green}"),
+    `--${H}--`, ``].join("\r\n");
+  const r = toReadable(m, page, "", [], { split: true, shadowCss: { k1: ":host{display:inline-flex} svg{width:16px}" } });
+  const at = (k: string) => r.html.indexOf(k);
+  assert.ok(at(".base{") >= 0 && at(".inl1{") >= 0 && at(".inl2{") >= 0 && at(".late{") >= 0, "4 つとも入る");
+  assert.ok(at(".base{") < at(".inl1{") && at(".inl1{") < at(".inl2{") && at(".inl2{") < at(".late{"), "元の順（link → style → style → link）に戻る: " + [".base{", ".inl1{", ".inl2{", ".late{"].map(at).join(","));
+  assert.ok(/<x-icon[^>]*data-ub-sc="k1"[^>]*><template shadowrootmode="open"><style>:host\{display:inline-flex\} svg\{width:16px\}<\/style><svg>/.test(r.html), "Shadow DOM の CSS を戻す");
+  assert.ok(r.html.includes("x-icon[data-ub-undef]{display:inline-flex}"), ":not(:defined) → 元で未定義の印");
+  assert.ok(r.html.includes("y-thing:not([data-ub-undef]){color:green}"), ":defined → 印が無いもの");
+  // 印が無い（frame の中・数が合わない）ときは並べ替えない
+  const r2 = toReadable(m.replace('data-ub-sheets=3D"2"', 'data-ub-sheets=3D"3"'), page, "", [], { split: true });
+  assert.ok(r2.html.indexOf(".inl1{") < r2.html.indexOf(".base{"), "数が合わなければそのまま");
+  assert.equal(staticDefinedSelectors("a:hover{}"), "a:hover{}");
+  assert.equal(staticDefinedSelectors("p-a:not( :defined ), p-b:defined-x{}"), "p-a[data-ub-undef], p-b:defined-x{}");
 }
 // UI の字体は、読み込めたウェブフォントの直後・端末の字体（Meiryo など）より前に挟む（端末の字体に負けない）
 const wf = new Set(["barlow", "font awesome 6"]);
