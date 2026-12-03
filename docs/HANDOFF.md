@@ -65,15 +65,30 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 
 - 12-01 夜: 読むモードの商品一覧（BOOTH browse）は崩れなし（確認済み）。winget 導入ボタンは tofu の実画面で動いた（vrc-get が 1.9.2→1.9.3 になった以外は元どおり・後片付け済み。詳細は decisions.md 12-01 夜）。BLM の更新通知は本物の更新が無く未確認。
 
-## 12-02 夜 読むモードの拡充（ブランチ feat/a2ui-trial。夜間のため push・tofu 反映はしていない）
+## 12-02〜03 読むモードの拡充（ブランチ feat/a2ui-trial。push・tofu 反映はまだ。最新 990f6a7）
 
-本人の依頼: (1) 読むモードを拡充し、速さを詰め、読み直しを適切にし、既定のモードにする (2) 字体を UI と同じ Murecho に (3) ブラウザパネルを複数出して別々のページを読む。
+本人の依頼: (1) 読むモードを拡充し、速さを詰め、読み直しを適切にし、既定のモードにする（映像へ戻す手段は残す）(2) 字体を UI と同じ Murecho に (3) ブラウザパネルを複数出して別々のページを読む。仕様は SPEC.md「ブラウザパネルの『読むモード』」、経緯は decisions.md 12-02。
 
-- 済み: 字体（原因 2 つ。decisions.md 12-02）・既定を読むモードに・埋め込みの枠（iframe）の中身を出す・フォントを URL で覚える・Server-Timing（`/api/browser/readable` の段階ごとの時間）。
-- (3) は既にできていた: パネルごとに別のタブ（Chromium のページ）・読むモードの設定・URL。画面の読み込み直し（レイアウトの復元）でも戻る。試験 `dev/checks/browser-multi-panel.e2e.mjs`。**backend を再起動すると 2 枚目以降のページが空に戻る**（残り）。
-- 実測の道具: `dev/bench/read-mode-server.mjs`（サーバー側）・`dev/bench/read-mode-e2e.mjs`（画面で URL を入れてから出るまで）。前の値: HN 0.94s・Wikipedia 5.2s・BOOTH 品 9.3s・MDN 11.9s・戻る 4.4s。サーバーでは prep（下までなぞる）が BOOTH 5.0s・MDN 4.0s。
-- 次（設計役の案。この順）: 画像を URL の印で後から配って prep をやめる（`ub-res://u…`・登録した URL だけ・画像だけ・`Network.loadNetworkResource`）→ loadSeq を DOMContentLoaded・pushState でも進める・`/state` を長いポーリングに → サーバーが先回りして作る（single-flight）→ なぞり・自分の操作で domSeq を進めない → 同じなら本文を送らない（hash）→ 画面側のキャッシュ（戻るで即表示・位置の復元）→ 自動更新の ON/OFF → backend 再起動後のページの復元。最後に前後の実測・screen-auditor・change-reviewer。
-- 手元の試験環境: backend `packages/backend` で `npx tsx watch src/index.ts`（3001）、画面 `packages/frontend` で `npx next dev -p 3107`。`/project/batch-flow` を開く（Unity は起こさない）。
+### できたこと（各 commit に SPEC の更新と試験つき）
+- 字体: 原因 2 つ（url を CSS の場所で解いていなかった・端末の字体より後ろに挟んでいた）を直した。ページのウェブフォントの直後、端末の字体の前に `UBMurecho`（等幅は `UBCode`＝Source Code Pro）を挟む。
+- 既定を読むモードに（`ub.browser.read.<タブ>` が `0` のパネルだけ映像）。
+- 速さ（設計役の案を採用）: 下までなぞる prep をやめ、未読の画像は URL の印（`ub-res://u…`、`Network.loadNetworkResource`）で後から配る／DOMContentLoaded・pushState・bfcache で loadSeq を進める（`docSeq` で同じ文書か判断）／`/state` は長いポーリング／同じ依頼の合流／中身の印で「同じなら送らない」／フォントを URL で覚える／画面側のキャッシュ（`lib/read-cache.ts`。戻るで先に出す・位置を戻す）。
+- 実測（手元・画面で URL を入れてから出るまで。前→後）: HN 0.94→0.64s、Wikipedia 5.2→0.8〜1.3s、BOOTH 品 9.3→1.6〜5s（回線で揺れる）、MDN 11.9→1.8〜2.8s、戻る 4.4→0.12s。画像の欠け 0。
+- 読み直し: 「自動で更新」入／切（切ると「ページが変わりました」→「更新する」）・backend の起動し直しで各パネルが最後のページを開き直す・帯の古い説明を外した。
+- 機能: 埋め込みの枠（iframe）の中身を入れ子の静的なコピーで出す・canvas／video を今の絵で出す・Ctrl／⌘／Shift／中ボタンのリンクを新しいブラウザのパネルで開く・文字の大きさ（A−／A＋。**画面での確認はまだ・SPEC は仮**）。
+- (3) は前からできていた（パネルごとに別のタブ・設定・URL、レイアウトの復元でも戻る）。
+
+### 残り（次のセッション。この順）
+1. 文字の大きさを画面で確かめる（Playwright でパネルの A＋ を押し、横にはみ出さない・差分の後も倍率が残る・スクロールの送り先がずれないか）。良ければ SPEC を確定に。
+2. ファイルの選択（`input[type=file]`。画面で選んだファイルを backend へ上げ、`DOM.setFileInputFiles` で入れる）を足すか決めて進める（足りない機能の残り: ドラッグ・右クリック・動画の再生・`blob:` のダウンロード）。
+3. 前後の実測を 3 回ずつ取り直して decisions.md に表で残す（`dev/bench/read-mode-e2e.mjs`・`read-mode-server.mjs`）。BOOTH の残り（capture 約 1.2s）は MHTML をやめる自前の写し（設計役の手順 9）を測ってから決める。
+4. 画面のスクショを screen-auditor に、差分（`git diff 32b1c40..HEAD -- packages`）と目的を change-reviewer に渡す（push の前）。指摘を直す。
+5. push と tofu への反映（`scripts/deploy-tofu-lib.sh`。反映の前に `/api/tasks` と Claude の返答中でないことを確かめる）。tofu の実機で BOOTH・読むモードの見た目を確認。
+
+### 試験の動かし方（手元 general-console）
+- backend: `cd packages/backend && npx tsx watch src/index.ts`（3001）、画面: `cd packages/frontend && npx next dev -p 3107`、試験のページ: `node dev/tofu/read-mode-fixture-server.js`（127.0.0.1:3190。`/clock`・`/canvas` あり）。長く使うなら `setsid nohup … &` で切り離す。**このセッションで立てたものは全部止めた**。
+- 試験: `cd packages/backend && npx tsx ../../dev/checks/browser-readable.check.mts`・`node dev/checks/browser-multi-panel.e2e.mjs`（`RESTART=packages/backend/src/index.ts [NORELOAD=1]` で再起動の復元も）・`node dev/checks/browser-read-auto.e2e.mjs`。画面は `/project/batch-flow`（Unity は起きない）。
+- 手元のサーバーの Chromium のプロファイル（`~/.unibridge`）は BOOTH にログイン済みの状態だった（以前から）。公開の品ページを 1 件開いただけで、ログイン・巡回・ダウンロードはしていない。
 
 ## 次のセッションが最初にやること
 
