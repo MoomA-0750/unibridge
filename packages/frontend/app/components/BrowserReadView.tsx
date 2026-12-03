@@ -131,6 +131,19 @@ export function BrowserReadView({
       /* 覚えられなくてもよい */
     }
   };
+  /**
+   * 文字の大きさ（ページ全体の拡大。0.7〜2）。パネルごとに覚える。サーバーのページは「パネルの幅÷倍率」で描かせるので、
+   * 大きくしても横にはみ出さず、幅で切り替わるページ（スマホ向けの並び）になる
+   */
+  const [zoom, setZoomState] = useState(() => {
+    try {
+      const v = Number(window.localStorage.getItem(`ub.browser.readZoom.${tab}`));
+      return v >= 0.7 && v <= 2 ? v : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const zoomRef = useRef(zoom);
   /** 自動の更新を切っている間に、ページの中が変わった */
   const [changed, setChanged] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -164,6 +177,24 @@ export function BrowserReadView({
   /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
   const again = useRef<{ prep: boolean } | null>(null);
   const loadRef = useRef<((prep?: boolean) => Promise<void>) | null>(null);
+  /** 文字の大きさを iframe の中のページに当てる（差分で直すと html の style が戻るので、そのたびに当て直す） */
+  const applyZoom = useCallback(() => {
+    const de = frameRef.current?.contentDocument?.documentElement;
+    if (de) de.style.setProperty("zoom", String(zoomRef.current));
+  }, []);
+  const setZoom = (z: number) => {
+    const v = Math.round(Math.min(2, Math.max(0.7, z)) * 10) / 10;
+    zoomRef.current = v;
+    setZoomState(v);
+    try {
+      window.localStorage.setItem(`ub.browser.readZoom.${tab}`, String(v));
+    } catch {
+      /* 覚えられなくてもよい */
+    }
+    applyZoom();
+    // その倍率の幅でサーバーのページを描き直させる
+    void loadRef.current?.();
+  };
   /** iframe に出す（同じ HTML なら iframe は読み直さないので、描き終えた印はそのまま） */
   const renderedHtml = useRef<string | null>(lastPage(tab)?.html ?? null);
   const showDoc = useCallback((x: Doc) => {
@@ -183,8 +214,10 @@ export function BrowserReadView({
     const started = performance.now();
     try {
       const w = wrapRef.current;
-      const size = w && w.clientWidth > 0 ? { width: w.clientWidth, height: w.clientHeight } : undefined;
-      if (size) sizeRef.current = size;
+      const raw = w && w.clientWidth > 0 ? { width: w.clientWidth, height: w.clientHeight } : undefined;
+      if (raw) sizeRef.current = raw;
+      const z = zoomRef.current;
+      const size = raw ? { width: Math.round(raw.width / z), height: Math.round(raw.height / z) } : undefined;
       // サーバーが重いとき（ダウンロード中など）に応答が来ないままだと、以後の取り直しがすべて止まるので時間切れにする
       const d = await Promise.race([
         fetchBrowserReadable(tab, prep, size, fromCache.current ? null : shownHash.current),
@@ -234,6 +267,7 @@ export function BrowserReadView({
       if (same && idoc) {
         morphDocument(idoc, parseSnapshot(html));
         rewireFrames.current?.();
+        applyZoom();
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
       setChanged(false);
         setChanged(false);
@@ -443,6 +477,7 @@ export function BrowserReadView({
     const d = frameRef.current?.contentDocument;
     if (!d || !win) return;
     frameReady.current = true;
+    applyZoom();
     lastHover.current = undefined;
     const k = keep.current;
     if (k && current.current && k.url === current.current.url) win.scrollTo(0, k.y);
@@ -660,6 +695,17 @@ export function BrowserReadView({
       <div className={styles.browserReadBar}>
         <span className={styles.browserReadStatus} aria-live="polite">
           {loading && !doc ? t("browser.read_loading") : changed ? t("browser.read_changed") : ""}
+        </span>
+        <span className={styles.browserReadZoom}>
+          <button type="button" className={`${styles.button} ${styles.buttonSm}`} aria-label={t("browser.read_zoom_out")} title={t("browser.read_zoom_out")} disabled={zoom <= 0.7} onClick={() => setZoom(zoom - 0.1)}>
+            A−
+          </button>
+          <button type="button" className={`${styles.button} ${styles.buttonSm}`} title={t("browser.read_zoom_reset")} onClick={() => setZoom(1)}>
+            {Math.round(zoom * 100)}%
+          </button>
+          <button type="button" className={`${styles.button} ${styles.buttonSm}`} aria-label={t("browser.read_zoom_in")} title={t("browser.read_zoom_in")} disabled={zoom >= 2} onClick={() => setZoom(zoom + 0.1)}>
+            A＋
+          </button>
         </span>
         <label className={styles.browserReadAuto} title={t("browser.read_auto_title")}>
           <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />

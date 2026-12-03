@@ -9507,6 +9507,11 @@ a.boothCard {
   white-space: nowrap;
 }
 
+.browserReadZoom {
+  display: inline-flex;
+  gap: 2px;
+}
+
 .browserReadAuto {
   display: inline-flex;
   align-items: center;
