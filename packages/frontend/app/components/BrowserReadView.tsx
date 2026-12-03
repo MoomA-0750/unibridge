@@ -89,6 +89,35 @@ function uiFontStyle(): string {
   return uiFontCss;
 }
 
+/** ページの中のスクロール欄（MDN の左の目次など）の位置を、サーバーのページと同じにする（印 data-ub-scroll="x,y"）。
+ *  印の値が前に合わせたときから変わった欄だけ動かす（読む側で本人が動かした位置を、取り直しのたびに戻さない） */
+function applyInnerScroll(root: Document | ShadowRoot) {
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-ub-scroll], [data-ub-sr]"))) {
+    const v = el.getAttribute("data-ub-scroll");
+    const box = el as HTMLElement & { __ubScroll?: string | null };
+    if (v !== null && box.__ubScroll !== v) {
+      const [x, y] = v.split(",").map(Number);
+      el.scrollLeft = x || 0;
+      el.scrollTop = y || 0;
+      box.__ubScroll = v;
+    }
+    if (el.shadowRoot) applyInnerScroll(el.shadowRoot);
+  }
+}
+
+/** この端末のスクロールバーが幅を取るか（Windows・Linux の PC は取る、スマホ・Mac の既定は重ねて出すので取らない）。
+ *  サーバーのページと読む側のページの、中身の幅をそろえるのに使う */
+let scrollbarsCache: boolean | undefined;
+function scrollbarsTakeSpace(): boolean {
+  if (scrollbarsCache !== undefined) return scrollbarsCache;
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;top:-9999px;left:0;width:100px;height:100px;overflow:scroll;scrollbar-width:auto";
+  document.body.appendChild(probe);
+  scrollbarsCache = probe.offsetWidth - probe.clientWidth > 0;
+  probe.remove();
+  return scrollbarsCache;
+}
+
 export function BrowserReadView({
   tab,
   active,
@@ -155,6 +184,14 @@ export function BrowserReadView({
   const [changed, setChanged] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  // ページを描く場所の大きさ（パネルから上の帯を除く）。サーバーのページの表示の大きさをこれに合わせる
+  // （帯の分を引かないと、サーバーのページが 28px 高く描かれ、下に付く固定の要素や vh の大きさがずれた。12-03）
+  const stageSize = useCallback(() => {
+    const w = wrapRef.current;
+    if (!w || w.clientWidth <= 0) return undefined;
+    return { width: w.clientWidth, height: Math.max(0, w.clientHeight - (barRef.current?.offsetHeight ?? 0)) };
+  }, []);
   const loadingRef = useRef(false);
   const sizeRef = useRef({ width: 0, height: 0 });
   /** 操作なしで続いた自動の取り直しの回数（操作・ページの移動で 0 に戻す） */
@@ -218,11 +255,10 @@ export function BrowserReadView({
     setLoading(true);
     const started = performance.now();
     try {
-      const w = wrapRef.current;
-      const raw = w && w.clientWidth > 0 ? { width: w.clientWidth, height: w.clientHeight } : undefined;
+      const raw = stageSize();
       if (raw) sizeRef.current = raw;
       const z = zoomRef.current;
-      const size = raw && !auto ? { width: Math.round(raw.width / z), height: Math.round(raw.height / z) } : undefined;
+      const size = raw && !auto ? { width: Math.round(raw.width / z), height: Math.round(raw.height / z), scrollbars: scrollbarsTakeSpace() } : undefined;
       // サーバーが重いとき（ダウンロード中など）に応答が来ないままだと、以後の取り直しがすべて止まるので時間切れにする
       const d = await Promise.race([
         fetchBrowserReadable(tab, prep, size, fromCache.current ? null : shownHash.current),
@@ -270,6 +306,7 @@ export function BrowserReadView({
       current.current = { html, url: d.url, title: d.title };
       if (same && idoc) {
         morphDocument(idoc, parseSnapshot(html));
+        applyInnerScroll(idoc);
         rewireFrames.current?.();
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
         setChanged(false);
@@ -294,7 +331,7 @@ export function BrowserReadView({
       again.current = null;
       if (next && alive.current) window.setTimeout(() => void loadRef.current?.(next.prep, next.auto), 300);
     }
-  }, [tab, onPage, showDoc]);
+  }, [tab, onPage, showDoc, stageSize]);
   loadRef.current = load;
 
   // パネルの幅が変わったら、その幅でサーバーのページを描き直して取り直す（幅で切り替わるページ用）
@@ -304,7 +341,8 @@ export function BrowserReadView({
     let timer: number | undefined;
     const ro = new ResizeObserver(() => {
       const last = sizeRef.current;
-      if (Math.abs(el.clientWidth - last.width) < 8 && Math.abs(el.clientHeight - last.height) < 8) return;
+      const now = stageSize();
+      if (!now || (Math.abs(now.width - last.width) < 8 && Math.abs(now.height - last.height) < 8)) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => void load(false), RESIZE_SETTLE_MS);
     });
@@ -313,7 +351,7 @@ export function BrowserReadView({
       ro.disconnect();
       window.clearTimeout(timer);
     };
-  }, [active, load]);
+  }, [active, load, stageSize]);
 
   // 読み込みが進んだ（loadSeq）か、ページの中が変わった（domSeq）ら取り直す。サーバーへの長いポーリング（変わるまで
   // サーバーが待つ）で、変化にすぐ気づく。中の変化は、少し待ち・前の取り直しから間を空けて取る。タブが見えている間だけ
@@ -500,6 +538,7 @@ export function BrowserReadView({
     lastHover.current = undefined;
     const k = keep.current;
     if (k && current.current && k.url === current.current.url) win.scrollTo(0, k.y);
+    applyInnerScroll(d);
     // 埋め込みの枠（backend が入れ子の静的なコピーにしたもの。スクリプトなし）: UI の字体を渡し、中のリンクはサーバーのブラウザで開く
     const wireFrames = (root: Document) => {
       for (const f of Array.from(root.querySelectorAll<HTMLIFrameElement>("iframe[data-ub-frame]"))) {
@@ -716,7 +755,7 @@ export function BrowserReadView({
 
   return (
     <div className={styles.browserRead} ref={wrapRef}>
-      <div className={styles.browserReadBar}>
+      <div className={styles.browserReadBar} ref={barRef}>
         <span className={styles.browserReadStatus} aria-live="polite">
           {loading && !doc ? t("browser.read_loading") : changed ? t("browser.read_changed") : ""}
         </span>

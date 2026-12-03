@@ -2539,11 +2539,12 @@ export type BrowserReadable = {
   stats: { parts: number; inlined: number; skipped: number; bytes: number };
 };
 
-/** prep: 取る前にサーバーのページを下までなぞって遅延読み込みの画像を読み込ませる。size: 読むモードの表示の大きさ（幅で切り替わるページがこの幅で描かれる） */
-export function fetchBrowserReadable(tab?: string, prep = false, size?: { width: number; height: number }, since?: string | null): Promise<BrowserReadable> {
+/** prep: 取る前にサーバーのページを下までなぞって遅延読み込みの画像を読み込ませる。size: 読むモードの表示の大きさ（幅で切り替わるページがこの幅で描かれる）。
+ *  scrollbars: この端末のスクロールバーが幅を取るか（取らない＝重ねて出す端末では、サーバーもスクロールバーを隠して同じ幅で描く） */
+export function fetchBrowserReadable(tab?: string, prep = false, size?: { width: number; height: number; scrollbars?: boolean }, since?: string | null): Promise<BrowserReadable> {
   return request<BrowserReadable>(`/api/browser/readable${tabQuery(tab)}`, {
     method: "POST",
-    body: JSON.stringify({ prep, ...(size ? { width: size.width, height: size.height } : {}), ...(since ? { since } : {}) }),
+    body: JSON.stringify({ prep, ...(size ? { width: size.width, height: size.height, ...(size.scrollbars === undefined ? {} : { scrollbars: size.scrollbars }) } : {}), ...(since ? { since } : {}) }),
     cache: "no-store",
   });
 }

@@ -182,6 +182,42 @@ function attrsOf(s: string): { name: string; value: string | null; quote: string
   return out;
 }
 
+/**
+ * 入力欄・選択欄・チェックの今の値（サーバーが撮る前に付けた印 data-ub-val・data-ub-chk・data-ub-sel。session.ts の annotateElements）を、
+ * 写しの属性（value・checked・option の selected・textarea の中身）に直す。MHTML はページの JS が入れた値を写さない
+ */
+export function applyFormState(html: string): string {
+  if (!/data-ub-(?:val|chk|sel)=/.test(html)) return html;
+  // input: value・checked
+  html = html.replace(/<input\b([^>]*\sdata-ub-(?:val|chk)=[^>]*)>/gi, (_m, attrText: string) => {
+    const at = attrsOf(attrText.replace(/\/\s*$/, ""));
+    const val = at.find((x) => x.name.toLowerCase() === "data-ub-val")?.value;
+    const chk = at.find((x) => x.name.toLowerCase() === "data-ub-chk")?.value;
+    const keep = at.filter((x) => !/^(data-ub-(val|chk))$/i.test(x.name) && !(val != null && /^value$/i.test(x.name)) && !(chk != null && /^checked$/i.test(x.name)));
+    const out = keep.map((x) => (x.value == null ? x.name : `${x.name}="${escAttr(unescAttr(x.value))}"`));
+    if (val != null) out.push(`value="${escAttr(unescAttr(val))}"`);
+    if (chk === "1") out.push("checked");
+    return `<input ${out.join(" ")}>`;
+  });
+  // textarea: 中身
+  html = html.replace(/<textarea\b([^>]*\sdata-ub-val=("[^"]*"|'[^']*')[^>]*)>[\s\S]*?<\/textarea\s*>/gi, (_m, attrText: string, raw: string) => {
+    const ent: Record<string, string> = { amp: "&", quot: '"', "#39": "'", lt: "<", gt: ">" };
+    const text = raw.slice(1, -1).replace(/&(amp|quot|#39|lt|gt);/g, (_e, k: string) => ent[k]).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    return `<textarea${attrText.replace(/\sdata-ub-val=("[^"]*"|'[^']*')/i, "")}>${text}</textarea>`;
+  });
+  // select: n 番目の option だけを選ぶ
+  html = html.replace(/<select\b([^>]*\sdata-ub-sel="(-?\d+)"[^>]*)>([\s\S]*?)<\/select\s*>/gi, (_m, attrText: string, n: string, inner: string) => {
+    let i = 0;
+    const want = Number(n);
+    const body = inner.replace(/<option\b([^>]*)>/gi, (_o, a: string) => {
+      const rest = a.replace(/\sselected(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?(?=[\s/>]|$)/gi, "");
+      return `<option${rest}${i++ === want ? " selected" : ""}>`;
+    });
+    return `<select${attrText.replace(/\sdata-ub-sel="-?\d+"/i, "")}>${body}</select>`;
+  });
+  return html;
+}
+
 const escAttr = (v: string) => v.replace(/&(?!(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);)/gi, "&amp;").replace(/"/g, "&quot;");
 const unescAttr = (v: string) => v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
@@ -297,6 +333,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     html = html.replace(/<template\b([^>]*)>/gi, (_m, a: string) =>
       `<template${a.replace(/\bshadowmode=/gi, "shadowrootmode=").replace(/\bshadowdelegatesfocus\b/gi, "shadowrootdelegatesfocus").replace(/\bshadowclonable\b/gi, "shadowrootclonable").replace(/\bshadowserializable\b/gi, "shadowrootserializable")}>`,
     );
+    html = applyFormState(html);
     // Shadow DOM の中の CSS（MHTML に入らない。サーバーが撮る前に集めた opts.shadowCss、持ち主の印 data-ub-sc）を、
     // 宣言的 Shadow DOM の先頭へ <style> として戻す（下の <style> の扱いで url の解決・字体の差し込みも通る）
     if (opts.shadowCss && Object.keys(opts.shadowCss).length) {

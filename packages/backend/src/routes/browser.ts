@@ -265,7 +265,7 @@ browserRouter.get("/res/:id", async (c) => {
  */
 type ReadableBuilt = { body: Record<string, unknown>; timing: string };
 const readableFlights = new Map<string, { key: string; at: number; p: Promise<ReadableBuilt> }>();
-async function buildReadable(prep: boolean, size: { width: number; height: number } | null): Promise<ReadableBuilt> {
+async function buildReadable(prep: boolean, size: { width: number; height: number; scrollbars?: boolean } | null): Promise<ReadableBuilt> {
   const timing: string[] = [];
   let t0 = performance.now();
   const lap = (name: string) => {
@@ -273,7 +273,7 @@ async function buildReadable(prep: boolean, size: { width: number; height: numbe
     timing.push(`${name};dur=${(t1 - t0).toFixed(1)}`);
     t0 = t1;
   };
-  if (size) await browserSession.setReadViewport(size.width, size.height);
+  if (size) await browserSession.setReadViewport(size.width, size.height, size.scrollbars);
   lap("viewport");
   const domSeq = browserSession.domSeq;
   const loadSeq = browserSession.loadSeq;
@@ -308,11 +308,13 @@ browserRouter.post("/readable", compress(), async (c) => {
     await browserSession.start();
     await browserSession.watchExternalLinks().catch(() => undefined);
     await browserSession.watchDom().catch((e) => reportLog("system", `[Browser] watchDom failed: ${e instanceof Error ? e.message : String(e)}`, "error"));
-    const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown; since?: unknown };
-    const size = typeof body.width === "number" && typeof body.height === "number" ? { width: body.width, height: body.height } : null;
+    const body = (await c.req.json().catch(() => ({}))) as { prep?: unknown; width?: unknown; height?: unknown; scrollbars?: unknown; since?: unknown };
+    const size = typeof body.width === "number" && typeof body.height === "number"
+      ? { width: body.width, height: body.height, ...(typeof body.scrollbars === "boolean" ? { scrollbars: body.scrollbars } : {}) }
+      : null;
     const prep = body.prep === true;
     const tab = currentBrowserTab();
-    const key = `${browserSession.loadSeq}:${browserSession.domSeq}:${size ? `${Math.round(size.width)}x${Math.round(size.height)}` : "-"}:${prep}`;
+    const key = `${browserSession.loadSeq}:${browserSession.domSeq}:${size ? `${Math.round(size.width)}x${Math.round(size.height)}${size.scrollbars === false ? "o" : ""}` : "-"}:${prep}`;
     const cur = readableFlights.get(tab);
     let shared = false;
     let flight: { key: string; at: number; p: Promise<ReadableBuilt> };

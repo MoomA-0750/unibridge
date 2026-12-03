@@ -185,6 +185,8 @@ type TabState = {
   frame: BrowserFrame | null;
   frameWaiters: (() => void)[];
   viewport: { width: number; height: number };
+  /** 読むモードの端末に合わせてスクロールバーを隠しているか */
+  scrollbarsHidden?: boolean;
   url: string;
   title: string;
   loadWaiters: (() => void)[];
@@ -541,6 +543,8 @@ class BrowserSession {
     const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
     this.targetId = targetId;
     this.sessionId = sessionId;
+    // 新しくつないだページはスクロールバーが出ている。次の読むモードの取得で合わせ直す
+    this.t().scrollbarsHidden = false;
     await cdp.send("Page.enable", {}, sessionId);
     // 「BLM で DL」の https → 302 → booth-library-manager:// は、そのまま遷移させるとサーバーのブラウザが外部アプリの
     // 起動確認で止まり、以後ページへの命令がすべて固まる（実機で再現）。302 の段階で止めて、行き先だけ読み、遷移は起こさない（204）
@@ -1083,6 +1087,25 @@ class BrowserSession {
           // 付いている印は残す（取り直しても同じ要素は同じ印）。無い要素・複製で重なった印だけ新しい番号
           if (v === null || seen.has(v)) { v = String(++window.__ubC); el.setAttribute("data-ubn", v); }
           seen.add(v);
+          // ページの中のスクロール欄（MDN の左の目次など）の位置。静的なコピーでは先頭に戻るので、印で渡す。
+          // Shadow DOM の持ち主にも印（data-ub-sr）を付け、読むモードが中へ降りる手がかりにする
+          if (el.scrollTop || el.scrollLeft) {
+            const p = Math.round(el.scrollLeft) + "," + Math.round(el.scrollTop);
+            if (el !== document.scrollingElement && el !== document.body && el.getAttribute("data-ub-scroll") !== p) el.setAttribute("data-ub-scroll", p);
+          } else if (el.hasAttribute("data-ub-scroll")) el.removeAttribute("data-ub-scroll");
+          // 入力欄・選択欄・チェックの今の値（ページの JS が入れた値は属性に無く、MHTML に入らない。BOOTH の一覧の「カテゴリ」が
+          // 「指定なし」に見えた。12-03）。属性と違うときだけ印を付け、読むモードが写しの属性に直す。パスワードは写さない
+          const tag = el.localName;
+          if (tag === "input" || tag === "textarea" || tag === "select") {
+            let val = null, chk = null, sel = null;
+            if (tag === "select") { if (!el.multiple) { const d = [...el.options].findIndex((o) => o.defaultSelected); if (el.selectedIndex !== (d < 0 ? (el.size > 1 ? -1 : 0) : d)) sel = String(el.selectedIndex); } }
+            else if (el.type === "checkbox" || el.type === "radio") { if (el.checked !== el.defaultChecked) chk = el.checked ? "1" : "0"; }
+            else if (el.type !== "password" && el.type !== "file" && el.value !== el.defaultValue) val = el.value.slice(0, 20000);
+            for (const [k, v] of [["data-ub-val", val], ["data-ub-chk", chk], ["data-ub-sel", sel]]) {
+              if (v === null) { if (el.hasAttribute(k)) el.removeAttribute(k); } else if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+            }
+          }
+          if (!!el.shadowRoot !== el.hasAttribute("data-ub-sr")) el.shadowRoot ? el.setAttribute("data-ub-sr", "") : el.removeAttribute("data-ub-sr");
           // 独自の部品（名前に - を含む）が定義済みかどうか。静的なコピーではスクリプトが無く、全部「未定義」になって
           // :not(:defined) の仮の見た目が当たるので、元で未定義だったものだけ印を付け、読むモードの CSS で :defined をこれに置き換える
           if (el.localName.includes("-")) {
@@ -1189,11 +1212,17 @@ class BrowserSession {
    * ＝ハンバーガーメニューの出し分けなどが、画面の幅のとおりになる）。映像を受けていないあいだだけ使い、
    * 映像に戻すときは画面が大きさを合わせ直す。変えたら描き直しを少し待つ
    */
-  async setReadViewport(width: number, height: number): Promise<void> {
+  async setReadViewport(width: number, height: number, scrollbars = true): Promise<void> {
     const w = Math.max(240, Math.min(3000, Math.round(width)));
     const h = Math.max(240, Math.min(3000, Math.round(height)));
+    // 画面の端末のスクロールバーが幅を取らない（スマホ・Mac）なら、サーバーのページもスクロールバーを隠す。
+    // 隠さないと、サーバーの中身はスクロールバーの分（15px）狭く描かれ、読む側と位置がずれる（12-03）
+    const changed = await this.setScrollbarsHidden(!scrollbars);
     const cur = this.viewport;
-    if (cur.width === w && cur.height === h) return;
+    if (cur.width === w && cur.height === h) {
+      if (changed) await new Promise((r) => setTimeout(r, 400));
+      return;
+    }
     this.viewport = { width: w, height: h };
     await this.applyViewport();
     await new Promise((r) => setTimeout(r, 400));
@@ -1248,7 +1277,18 @@ class BrowserSession {
     await this.page("Page.reload");
   }
 
+  /** スクロールバーを隠す・戻す。変えたら true */
+  private async setScrollbarsHidden(hidden: boolean): Promise<boolean> {
+    const tab = this.t();
+    if (!this.sessionId || (tab.scrollbarsHidden ?? false) === hidden) return false;
+    await this.page("Emulation.setScrollbarsHidden", { hidden });
+    tab.scrollbarsHidden = hidden;
+    return true;
+  }
+
   async resize(width: number, height: number) {
+    // 映像はサーバーの絵そのものなので、スクロールバーを見せる
+    await this.setScrollbarsHidden(false).catch(() => false);
     const w = Math.max(320, Math.min(2560, Math.round(width)));
     const h = Math.max(240, Math.min(1600, Math.round(height)));
     if (w === this.viewport.width && h === this.viewport.height) return;

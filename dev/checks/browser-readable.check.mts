@@ -7,7 +7,7 @@
 //   - 大きすぎる画像は埋め込まない・遅延読み込み（data-src）の画像を拾う
 import assert from "node:assert/strict";
 import { registerUrl, urlRef, isResourceId, putResource, getResource } from "../../packages/backend/src/browser/resource-store.ts";
-import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, clearFontCache, isPublicHost, parseMhtml, toReadable, staticDefinedSelectors } from "../../packages/backend/src/browser/readable.ts";
+import { withFontFallback, withUiFont, withUiFontDecls, loadedWebFamilies, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, fetchFonts, clearFontCache, isPublicHost, parseMhtml, toReadable, staticDefinedSelectors, applyFormState } from "../../packages/backend/src/browser/readable.ts";
 
 const B = "----MultipartBoundary--abc123";
 const page = "https://shop.example.com/items/1?x=1";
@@ -322,4 +322,16 @@ assert.deepEqual([...loadedWebFamilies('@font-face{font-family:"Barlow";src:url(
 const ff = withFontFallback('@font-face{font-family:"booth font";src:url(x.ttf)} body{font-family:Barlow,sans-serif} @font-face{font-family:Barlow;src:url(y.woff2)}');
 assert.ok(ff.includes('@font-face{font-family:"booth font";src:url(x.ttf)}') && ff.includes("@font-face{font-family:Barlow;src:url(y.woff2)}"), "@font-face は触らない");
 assert.ok(/body\{font-family:Barlow, "UBMurecho",sans-serif\}/.test(ff) || ff.includes('"UBMurecho"'), "規則には足す");
+// 入力欄・選択欄・チェックの今の値（撮る前の印）が、写しの属性になる
+{
+  const f = applyFormState(`<select class="a" data-ubn="1" data-ub-sel="2"><option value="x" selected>X</option><option>Y</option><option value="z">Z</option></select>`
+    + `<input type="text" value="old" data-ub-val="new &amp; &quot;q&quot;"><input type="checkbox" checked data-ub-chk="0"><input type="radio" data-ub-chk="1">`
+    + `<textarea name="t" data-ub-val="a&lt;/textarea&gt;b">old</textarea><select data-ub-sel="-1"><option selected>A</option></select>`);
+  assert.ok(f.includes(`<select class="a" data-ubn="1"><option value="x">X</option><option>Y</option><option value="z" selected>Z</option></select>`), "選択欄は n 番目を選ぶ");
+  assert.ok(f.includes(`<input type="text" value="new &amp; &quot;q&quot;">`), "入力欄の今の値");
+  assert.ok(f.includes(`<input type="checkbox">`) && f.includes(`<input type="radio" checked>`), "チェックの今の状態");
+  assert.ok(f.includes(`<textarea name="t">a&lt;/textarea>b</textarea>`), "textarea の中身（閉じ札を作らせない）");
+  assert.ok(f.includes(`<select><option>A</option></select>`), "何も選ばない選択欄");
+  assert.equal(/data-ub-(val|chk|sel)/.test(f), false, "印は残さない");
+}
 console.log("browser-readable: ok");
