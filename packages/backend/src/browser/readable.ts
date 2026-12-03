@@ -182,38 +182,51 @@ function attrsOf(s: string): { name: string; value: string | null; quote: string
   return out;
 }
 
+/** 入力欄・選択欄・チェックの今の値（印 data-ubn ごと。v: 値、c: チェック、s: 選んだ option の番号。-1 は選ばない） */
+export type FormState = Record<string, { v?: string; c?: boolean; s?: number }>;
+
+/** 属性の値に入れるための逃がし（生の文字列から。文字参照に見える文字列も文字のまま残す） */
+const escRaw = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const optAttrs = (a: string) => attrsOf(a).filter((x) => x.name.toLowerCase() !== "selected").map((x) => (x.value == null ? x.name : `${x.name}=${x.quote || '"'}${x.value}${x.quote || '"'}`));
+
 /**
- * 入力欄・選択欄・チェックの今の値（サーバーが撮る前に付けた印 data-ub-val・data-ub-chk・data-ub-sel。session.ts の annotateElements）を、
+ * 入力欄・選択欄・チェックの今の値（サーバーが撮る前に集めた form。session.ts の annotateElements）を、
  * 写しの属性（value・checked・option の selected・textarea の中身）に直す。MHTML はページの JS が入れた値を写さない
  */
-export function applyFormState(html: string): string {
-  if (!/data-ub-(?:val|chk|sel)=/.test(html)) return html;
+export function applyFormState(html: string, form: FormState | undefined): string {
+  if (!form || !Object.keys(form).length) return html;
+  const get = (attrText: string) => {
+    const id = /\sdata-ubn="(\d+)"/.exec(attrText)?.[1];
+    return id !== undefined && Object.hasOwn(form, id) ? form[id] : undefined;
+  };
   // input: value・checked
-  html = html.replace(/<input\b([^>]*\sdata-ub-(?:val|chk)=[^>]*)>/gi, (_m, attrText: string) => {
+  html = html.replace(/<input\b([^>]*)>/gi, (m, attrText: string) => {
+    const f = get(attrText);
+    if (!f || (f.v === undefined && f.c === undefined)) return m;
     const at = attrsOf(attrText.replace(/\/\s*$/, ""));
-    const val = at.find((x) => x.name.toLowerCase() === "data-ub-val")?.value;
-    const chk = at.find((x) => x.name.toLowerCase() === "data-ub-chk")?.value;
-    const keep = at.filter((x) => !/^(data-ub-(val|chk))$/i.test(x.name) && !(val != null && /^value$/i.test(x.name)) && !(chk != null && /^checked$/i.test(x.name)));
-    const out = keep.map((x) => (x.value == null ? x.name : `${x.name}="${escAttr(unescAttr(x.value))}"`));
-    if (val != null) out.push(`value="${escAttr(unescAttr(val))}"`);
-    if (chk === "1") out.push("checked");
+    const keep = at.filter((x) => !(f.v !== undefined && /^value$/i.test(x.name)) && !(f.c !== undefined && /^checked$/i.test(x.name)));
+    const out = keep.map((x) => (x.value == null ? x.name : `${x.name}=${x.quote || '"'}${x.value}${x.quote || '"'}`));
+    if (f.v !== undefined) out.push(`value="${escRaw(f.v)}"`);
+    if (f.c) out.push("checked");
     return `<input ${out.join(" ")}>`;
   });
   // textarea: 中身
-  html = html.replace(/<textarea\b([^>]*\sdata-ub-val=("[^"]*"|'[^']*')[^>]*)>[\s\S]*?<\/textarea\s*>/gi, (_m, attrText: string, raw: string) => {
-    const ent: Record<string, string> = { amp: "&", quot: '"', "#39": "'", lt: "<", gt: ">" };
-    const text = raw.slice(1, -1).replace(/&(amp|quot|#39|lt|gt);/g, (_e, k: string) => ent[k]).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    return `<textarea${attrText.replace(/\sdata-ub-val=("[^"]*"|'[^']*')/i, "")}>${text}</textarea>`;
+  html = html.replace(/<textarea\b([^>]*)>[\s\S]*?<\/textarea\s*>/gi, (m, attrText: string) => {
+    const f = get(attrText);
+    if (f?.v === undefined) return m;
+    return `<textarea${attrText}>${f.v.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</textarea>`;
   });
-  // select: n 番目の option だけを選ぶ
-  html = html.replace(/<select\b([^>]*\sdata-ub-sel="(-?\d+)"[^>]*)>([\s\S]*?)<\/select\s*>/gi, (_m, attrText: string, n: string, inner: string) => {
+  // select: n 番目の option だけを選ぶ（option の属性の selected だけを外す。class の中の語は触らない）
+  html = html.replace(/<select\b([^>]*)>([\s\S]*?)<\/select\s*>/gi, (m, attrText: string, inner: string) => {
+    const f = get(attrText);
+    if (f?.s === undefined) return m;
     let i = 0;
-    const want = Number(n);
     const body = inner.replace(/<option\b([^>]*)>/gi, (_o, a: string) => {
-      const rest = a.replace(/\sselected(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?(?=[\s/>]|$)/gi, "");
-      return `<option${rest}${i++ === want ? " selected" : ""}>`;
+      const rest = optAttrs(a.replace(/\/\s*$/, ""));
+      if (i++ === f.s) rest.push("selected");
+      return `<option${rest.length ? " " + rest.join(" ") : ""}>`;
     });
-    return `<select${attrText.replace(/\sdata-ub-sel="-?\d+"/i, "")}>${body}</select>`;
+    return `<select${attrText}>${body}</select>`;
   });
   return html;
 }
@@ -234,7 +247,7 @@ export function staticDefinedSelectors(css: string): string {
 
 export type ExtraResource = { url: string; type: string; body: Buffer };
 
-export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void; onUrl?: (url: string) => string | null; shots?: Map<string, string>; shadowCss?: Record<string, string> } = {}): ReadableResult {
+export function toReadable(mhtml: string, pageUrl: string, title = "", extra: ExtraResource[] = [], opts: { split?: boolean; onResource?: (id: string, type: string, body: Buffer) => void; onUrl?: (url: string) => string | null; shots?: Map<string, string>; shadowCss?: Record<string, string>; form?: FormState } = {}): ReadableResult {
   const parts = parseMhtml(mhtml);
   const stats: ReadableResult["stats"] = { parts: parts.length, inlined: 0, skipped: 0, bytes: 0, types: {}, unresolved: [] };
   for (const p of parts) stats.types[p.type] = (stats.types[p.type] ?? 0) + 1;
@@ -333,7 +346,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     html = html.replace(/<template\b([^>]*)>/gi, (_m, a: string) =>
       `<template${a.replace(/\bshadowmode=/gi, "shadowrootmode=").replace(/\bshadowdelegatesfocus\b/gi, "shadowrootdelegatesfocus").replace(/\bshadowclonable\b/gi, "shadowrootclonable").replace(/\bshadowserializable\b/gi, "shadowrootserializable")}>`,
     );
-    html = applyFormState(html);
+    html = depth === 0 ? applyFormState(html, opts.form) : html;
     // Shadow DOM の中の CSS（MHTML に入らない。サーバーが撮る前に集めた opts.shadowCss、持ち主の印 data-ub-sc）を、
     // 宣言的 Shadow DOM の先頭へ <style> として戻す（下の <style> の扱いで url の解決・字体の差し込みも通る）
     if (opts.shadowCss && Object.keys(opts.shadowCss).length) {

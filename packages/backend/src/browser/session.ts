@@ -13,6 +13,7 @@
 // - アドレス欄から開けるのは http / https だけ（file: でサーバーのファイルを覗かせない）
 // =============================================================================
 
+import type { FormState } from "./readable.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile, spawn, type ChildProcess } from "child_process";
 import { promisify } from "util";
@@ -806,14 +807,26 @@ class BrowserSession {
    * 入らず、CDP の Page.getResourceContent でも取れなかったので、ページが読み込んだフォントの URL
    * （Page.getResourceTree）だけを返し、中身は読むモード（browser/readable.ts）が公開の URL から取る
    */
-  async snapshotMhtml(prep = true, lap: (name: string) => void = () => {}): Promise<{ mhtml: string; fonts: { url: string; mime: string }[]; shots: Map<string, { type: string; body: Buffer }>; shadowCss: Record<string, string> }> {
+  async snapshotMhtml(prep = true, lap: (name: string) => void = () => {}): Promise<{ mhtml: string; fonts: { url: string; mime: string }[]; shots: Map<string, { type: string; body: Buffer }>; shadowCss: Record<string, string>; form: FormState }> {
     if (prep) await this.loadLazyContent().catch(() => undefined);
     lap("prep");
-    const shadowCss = (await this.annotateElements().catch(() => null)) ?? {};
+    let { sc: shadowCss, form } = (await this.annotateElements().catch(() => null)) ?? { sc: {}, form: {} };
     lap("annotate");
     const shots = await this.captureMediaShots().catch(() => new Map<string, { type: string; body: Buffer }>());
     lap("media");
-    const r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
+    // ページの移動の途中に撮ると Blink が断る（"Failed to generate MHTML"）。読むモードで新しいページを開くたびに赤い知らせが
+    // 一瞬出ていた（12-03）。少し待って撮り直す（印は移動先の文書に付け直す）
+    let r: { data: string } | undefined;
+    for (let i = 0; ; i++) {
+      try {
+        r = await this.page<{ data: string }>("Page.captureSnapshot", { format: "mhtml" });
+        break;
+      } catch (e) {
+        if (i >= 4 || !/Failed to generate MHTML/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        await new Promise((res) => setTimeout(res, 300 + i * 300));
+        ({ sc: shadowCss, form } = (await this.annotateElements().catch(() => null)) ?? { sc: {}, form: {} });
+      }
+    }
     lap("capture");
     const fonts: { url: string; mime: string }[] = [];
     try {
@@ -828,7 +841,7 @@ class BrowserSession {
     } catch {
       /* フォントの一覧が取れなくても静的なコピーは作れる */
     }
-    return { mhtml: r.data, fonts, shots, shadowCss };
+    return { mhtml: r!.data, fonts, shots, shadowCss, form };
   }
 
   /**
@@ -1077,8 +1090,8 @@ class BrowserSession {
    * clickAnnotated などに渡すと、同じ要素を操作できる。**印は安定**（一度付けた要素は、取り直しても同じ印。
    * 画面はこれを手がかりにコピーを差分で直す）。印を付ける変化は変化の通知（domSeq）に数えない
    */
-  private async annotateElements(): Promise<Record<string, string>> {
-    return this.evaluate<Record<string, string>>(`(() => {
+  private async annotateElements(): Promise<{ sc: Record<string, string>; form: FormState }> {
+    return this.evaluate<{ sc: Record<string, string>; form: FormState }>(`(() => {
       window.__ubC = window.__ubC || 0;
       const seen = new Set();
       const walk = (root) => {
@@ -1094,16 +1107,16 @@ class BrowserSession {
             if (el !== document.scrollingElement && el !== document.body && el.getAttribute("data-ub-scroll") !== p) el.setAttribute("data-ub-scroll", p);
           } else if (el.hasAttribute("data-ub-scroll")) el.removeAttribute("data-ub-scroll");
           // 入力欄・選択欄・チェックの今の値（ページの JS が入れた値は属性に無く、MHTML に入らない。BOOTH の一覧の「カテゴリ」が
-          // 「指定なし」に見えた。12-03）。属性と違うときだけ印を付け、読むモードが写しの属性に直す。パスワードは写さない
+          // 「指定なし」に見えた。12-03）。属性と違うときだけ、印（data-ubn）ごとに戻り値で返す。サーバーのページの DOM には
+          // 書かない（属性にすると、ページの記録用スクリプト＝セッションリプレイなどから入力した値が見えるため）。
+          // パスワード・ファイル・カード・ワンタイムコードの欄と、文字を伏せて見せる欄は写さない
           const tag = el.localName;
           if (tag === "input" || tag === "textarea" || tag === "select") {
-            let val = null, chk = null, sel = null;
-            if (tag === "select") { if (!el.multiple) { const d = [...el.options].findIndex((o) => o.defaultSelected); if (el.selectedIndex !== (d < 0 ? (el.size > 1 ? -1 : 0) : d)) sel = String(el.selectedIndex); } }
-            else if (el.type === "checkbox" || el.type === "radio") { if (el.checked !== el.defaultChecked) chk = el.checked ? "1" : "0"; }
-            else if (el.type !== "password" && el.type !== "file" && el.value !== el.defaultValue) val = el.value.slice(0, 20000);
-            for (const [k, v] of [["data-ub-val", val], ["data-ub-chk", chk], ["data-ub-sel", sel]]) {
-              if (v === null) { if (el.hasAttribute(k)) el.removeAttribute(k); } else if (el.getAttribute(k) !== v) el.setAttribute(k, v);
-            }
+            const f = {};
+            if (tag === "select") { if (!el.multiple) { const d = [...el.options].findIndex((o) => o.defaultSelected); if (el.selectedIndex !== (d < 0 ? (el.size > 1 ? -1 : 0) : d)) f.s = el.selectedIndex; } }
+            else if (el.type === "checkbox" || el.type === "radio") { if (el.checked !== el.defaultChecked) f.c = el.checked; }
+            else if (el.value !== el.defaultValue && el.type !== "password" && el.type !== "file" && !/(^|\s)(cc-|one-time-code|current-password|new-password)/.test(el.autocomplete || "") && !/^(disc|circle|square)$/.test(getComputedStyle(el).webkitTextSecurity || "")) f.v = el.value.slice(0, 20000);
+            if (Object.keys(f).length) form[v] = f;
           }
           if (!!el.shadowRoot !== el.hasAttribute("data-ub-sr")) el.shadowRoot ? el.setAttribute("data-ub-sr", "") : el.removeAttribute("data-ub-sr");
           // 独自の部品（名前に - を含む）が定義済みかどうか。静的なコピーではスクリプトが無く、全部「未定義」になって
@@ -1131,6 +1144,7 @@ class BrowserSession {
         }
       };
       const sc = {};
+      const form = {};
       let total = 0;
       walk(document);
       // CSS の順番: MHTML は <style> を全部 <head> の先頭へ（cid: の link として）移し、<link> はその場に残すので、
@@ -1144,7 +1158,7 @@ class BrowserSession {
       }
       if (document.documentElement.getAttribute("data-ub-sheets") !== String(inl)) document.documentElement.setAttribute("data-ub-sheets", String(inl));
       if (window.__ubMo) window.__ubMo.takeRecords();
-      return sc;
+      return { sc, form };
     })()`);
   }
 
@@ -1217,7 +1231,7 @@ class BrowserSession {
     const h = Math.max(240, Math.min(3000, Math.round(height)));
     // 画面の端末のスクロールバーが幅を取らない（スマホ・Mac）なら、サーバーのページもスクロールバーを隠す。
     // 隠さないと、サーバーの中身はスクロールバーの分（15px）狭く描かれ、読む側と位置がずれる（12-03）
-    const changed = await this.setScrollbarsHidden(!scrollbars);
+    const changed = await this.setScrollbarsHidden(!scrollbars).catch(() => false);
     const cur = this.viewport;
     if (cur.width === w && cur.height === h) {
       if (changed) await new Promise((r) => setTimeout(r, 400));
@@ -1281,8 +1295,14 @@ class BrowserSession {
   private async setScrollbarsHidden(hidden: boolean): Promise<boolean> {
     const tab = this.t();
     if (!this.sessionId || (tab.scrollbarsHidden ?? false) === hidden) return false;
-    await this.page("Emulation.setScrollbarsHidden", { hidden });
+    // 先に書く（隠す・出すの依頼が重なったとき、後の依頼が「もうそうなっている」と見誤らないように）。失敗したら戻す
     tab.scrollbarsHidden = hidden;
+    try {
+      await this.page("Emulation.setScrollbarsHidden", { hidden });
+    } catch (e) {
+      if (tab.scrollbarsHidden === hidden) tab.scrollbarsHidden = !hidden;
+      throw e;
+    }
     return true;
   }
 

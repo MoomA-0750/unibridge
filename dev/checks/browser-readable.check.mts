@@ -322,16 +322,17 @@ assert.deepEqual([...loadedWebFamilies('@font-face{font-family:"Barlow";src:url(
 const ff = withFontFallback('@font-face{font-family:"booth font";src:url(x.ttf)} body{font-family:Barlow,sans-serif} @font-face{font-family:Barlow;src:url(y.woff2)}');
 assert.ok(ff.includes('@font-face{font-family:"booth font";src:url(x.ttf)}') && ff.includes("@font-face{font-family:Barlow;src:url(y.woff2)}"), "@font-face は触らない");
 assert.ok(/body\{font-family:Barlow, "UBMurecho",sans-serif\}/.test(ff) || ff.includes('"UBMurecho"'), "規則には足す");
-// 入力欄・選択欄・チェックの今の値（撮る前の印）が、写しの属性になる
+// 入力欄・選択欄・チェックの今の値（撮る前に印 data-ubn ごとに集めたもの）が、写しの属性になる
 {
-  const f = applyFormState(`<select class="a" data-ubn="1" data-ub-sel="2"><option value="x" selected>X</option><option>Y</option><option value="z">Z</option></select>`
-    + `<input type="text" value="old" data-ub-val="new &amp; &quot;q&quot;"><input type="checkbox" checked data-ub-chk="0"><input type="radio" data-ub-chk="1">`
-    + `<textarea name="t" data-ub-val="a&lt;/textarea&gt;b">old</textarea><select data-ub-sel="-1"><option selected>A</option></select>`);
-  assert.ok(f.includes(`<select class="a" data-ubn="1"><option value="x">X</option><option>Y</option><option value="z" selected>Z</option></select>`), "選択欄は n 番目を選ぶ");
-  assert.ok(f.includes(`<input type="text" value="new &amp; &quot;q&quot;">`), "入力欄の今の値");
-  assert.ok(f.includes(`<input type="checkbox">`) && f.includes(`<input type="radio" checked>`), "チェックの今の状態");
-  assert.ok(f.includes(`<textarea name="t">a&lt;/textarea>b</textarea>`), "textarea の中身（閉じ札を作らせない）");
-  assert.ok(f.includes(`<select><option>A</option></select>`), "何も選ばない選択欄");
-  assert.equal(/data-ub-(val|chk|sel)/.test(f), false, "印は残さない");
+  const f = applyFormState(`<select class="a" data-ubn="1"><option value="x" selected>X</option><option class="a selected b">Y</option><option value="z">Z</option></select>`
+    + `<input type="text" value="old" data-ubn="2"><input type="checkbox" checked data-ubn="3"><input type="radio" data-ubn="4">`
+    + `<textarea name="t" data-ubn="5">old</textarea><select data-ubn="6"><option selected>A</option></select><input data-ubn="7" value="keep">`,
+    { 1: { s: 2 }, 2: { v: `new & "q" &lt;b&gt; <x>` }, 3: { c: false }, 4: { c: true }, 5: { v: "a</textarea>b" }, 6: { s: -1 } });
+  assert.ok(f.includes(`<select class="a" data-ubn="1"><option value="x">X</option><option class="a selected b">Y</option><option value="z" selected>Z</option></select>`), "選択欄は n 番目を選ぶ（class の中の語は消さない）");
+  assert.ok(f.includes(`<input type="text" data-ubn="2" value="new &amp; &quot;q&quot; &amp;lt;b&amp;gt; &lt;x&gt;">`), "入力欄の今の値（打った文字のまま）");
+  assert.ok(f.includes(`<input type="checkbox" data-ubn="3">`) && f.includes(`<input type="radio" data-ubn="4" checked>`), "チェックの今の状態");
+  assert.ok(f.includes(`<textarea name="t" data-ubn="5">a&lt;/textarea>b</textarea>`), "textarea の中身（閉じ札を作らせない）");
+  assert.ok(f.includes(`<select data-ubn="6"><option>A</option></select>`), "何も選ばない選択欄");
+  assert.ok(f.includes(`<input data-ubn="7" value="keep">`), "集めていない欄はそのまま");
 }
 console.log("browser-readable: ok");

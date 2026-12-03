@@ -35,7 +35,7 @@ const collect = () => {
     const r = el.getBoundingClientRect();
     if (!r.width && !r.height) continue;
     const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).slice(0, 2).join(".") : "";
-    out[el.getAttribute("data-ubn")] = { x: r.x + sx, y: r.y + sy, w: r.width, h: r.height, d: `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls ? "." + cls : ""}`, t: (el.textContent ?? "").trim().slice(0, 30) };
+    out[el.getAttribute("data-ubn")] = { x: r.x + sx, y: r.y + sy, w: r.width, h: r.height, d: `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls ? "." + cls : ""}`, t: (el.textContent ?? "").trim().slice(0, 30), ...(el.localName === "select" ? { sel: el.selectedIndex } : el.localName === "input" || el.localName === "textarea" ? { val: el.type === "checkbox" || el.type === "radio" ? el.checked : el.value } : {}) };
   }
   return out;
 };
@@ -50,7 +50,13 @@ for (const raw of urls) {
   await input.press("Enter");
   // リダイレクトで URL が変わるので、読む側に新しい文書が入ったことで待つ
   const before = await panel.locator("iframe[sandbox]").evaluate((f) => f.contentDocument?.title ?? "").catch(() => "");
-  await page.waitForTimeout(3000);
+  // 読む側の上に出たエラーの知らせを拾う（開くたびに一瞬出るものも）
+  const notes = new Set();
+  for (let i = 0; i < 10; i++) {
+    for (const t of await panel.locator("[class*=browserRead] > :not([class*=browserReadBar]):not([class*=browserReadStage])").allTextContents().catch(() => [])) if (/エラー|Error|失敗|できません/.test(t)) notes.add(t.trim().slice(0, 120));
+    await page.waitForTimeout(300);
+  }
+  if (notes.size) console.log(`   知らせ: ${[...notes].join(" / ")}`);
   await page.waitForFunction(() => [...document.querySelectorAll("[class*=browserPanel]")].some((p) => p.offsetParent && p.querySelector("iframe[sandbox]")?.contentDocument?.querySelector("[data-ubn]")), null, { timeout: 60000 });
   await page.waitForTimeout(6000);
   const frame = panel.locator("iframe[sandbox]");
@@ -68,9 +74,11 @@ for (const raw of urls) {
   const widths = { server: await sp.evaluate(dims), read: await fr.evaluate(dims) };
   const diffs = [];
   let missing = 0;
+  let formDiffs = 0;
   for (const [k, v] of Object.entries(a)) {
     const w = bb[k];
     if (!w) { if (missing++ < 3) console.log(`   読む側に無い #${k} ${v.d} 「${v.t}」 ${[v.x, v.y, v.w, v.h].map(Math.round)}`); continue; }
+    if (v.sel !== w.sel || v.val !== w.val) { formDiffs++; console.log(`   値が違う #${k} ${v.d} 元 ${v.sel ?? JSON.stringify(v.val)} 読 ${w.sel ?? JSON.stringify(w.val)}`); }
     const d = Math.max(Math.abs(v.x - w.x), Math.abs(v.y - w.y), Math.abs(v.w - w.w), Math.abs(v.h - w.h));
     if (d > TOL) diffs.push({ k, d: Math.round(d), orig: [v.x, v.y, v.w, v.h].map(Math.round), read: [w.x, w.y, w.w, w.h].map(Math.round), el: v.d, t: v.t });
   }
@@ -98,7 +106,7 @@ for (const raw of urls) {
       console.log(`   style #${id}: ${keys.slice(0, 20).map((k) => `${k}: ${sa[id][k]} → ${sr[id][k]}`).join(" | ")}`);
     }
   }
-  if (diffs.length) bad++;
+  if (diffs.length || formDiffs) bad++;
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true });
     const name = new URL(raw).hostname + new URL(raw).pathname.replace(/\W+/g, "_").slice(0, 40);

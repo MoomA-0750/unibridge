@@ -64,6 +64,7 @@ assert.ok(auto.length >= 5, "自動の取り直しは続く");
 assert.equal(auto.filter((r) => r.width != null).length, 0, "自動の取り直しは幅を送らない");
 // 見始める前に広がり始めていることがあるので、回数は決め打ちしない（3 回以上の間で、最後が最初の方の 2 倍以上）
 assert.ok(gaps.length >= 3 && gaps[gaps.length - 1] >= 2 * Math.min(...gaps.slice(0, 4)), "操作なしで続くと間が広がる");
+assert.ok(Math.max(...gaps) >= 8000, "間は 8 秒を超えるまで広がる（最長 15 秒）");
 assert.ok(auto.length <= 20, "40 秒で 20 回を超えない（1.2 秒ごとなら 33 回）");
 
 // ブラウザのパネルを 6 枚まで足す。7 枚目は知らせが出て増えない

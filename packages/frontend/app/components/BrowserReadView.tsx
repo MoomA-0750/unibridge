@@ -90,19 +90,31 @@ function uiFontStyle(): string {
 }
 
 /** ページの中のスクロール欄（MDN の左の目次など）の位置を、サーバーのページと同じにする（印 data-ub-scroll="x,y"）。
- *  印の値が前に合わせたときから変わった欄だけ動かす（読む側で本人が動かした位置を、取り直しのたびに戻さない） */
+ *  印の値が前に合わせたときから変わった欄だけ動かす。読む側で本人が動かした欄は、以後は合わせない（中のスクロールは
+ *  サーバーへ送らないので、押したときのサーバー側の scrollIntoView で印が変わっても、本人の位置を跳ばさない） */
+type ScrollBox = HTMLElement & { __ubScroll?: string | null; __ubSet?: { x: number; y: number }; __ubUser?: boolean };
 function applyInnerScroll(root: Document | ShadowRoot) {
   for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-ub-scroll], [data-ub-sr]"))) {
     const v = el.getAttribute("data-ub-scroll");
-    const box = el as HTMLElement & { __ubScroll?: string | null };
-    if (v !== null && box.__ubScroll !== v) {
+    const box = el as ScrollBox;
+    if (v !== null && box.__ubScroll !== v && !box.__ubUser) {
       const [x, y] = v.split(",").map(Number);
       el.scrollLeft = x || 0;
       el.scrollTop = y || 0;
       box.__ubScroll = v;
+      box.__ubSet = { x: el.scrollLeft, y: el.scrollTop };
     }
     if (el.shadowRoot) applyInnerScroll(el.shadowRoot);
   }
+}
+
+/** 中のスクロール欄が動いたとき: こちらが合わせた位置でなければ、本人が動かしたと覚える */
+function noteInnerScroll(e: Event) {
+  const el = e.target as ScrollBox;
+  if (!el || el.nodeType !== 1) return;
+  const set = el.__ubSet;
+  if (set && Math.abs(el.scrollLeft - set.x) <= 1 && Math.abs(el.scrollTop - set.y) <= 1) return;
+  el.__ubUser = true;
 }
 
 /** この端末のスクロールバーが幅を取るか（Windows・Linux の PC は取る、スマホ・Mac の既定は重ねて出すので取らない）。
@@ -185,9 +197,13 @@ export function BrowserReadView({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   // ページを描く場所の大きさ（パネルから上の帯を除く）。サーバーのページの表示の大きさをこれに合わせる
   // （帯の分を引かないと、サーバーのページが 28px 高く描かれ、下に付く固定の要素や vh の大きさがずれた。12-03）
   const stageSize = useCallback(() => {
+    // ページを出している間は描く場所そのものを測る（知らせの帯が出ている間も合う）。まだ無いときはパネルから上の帯を引く
+    const st = stageRef.current;
+    if (st && st.clientWidth > 0) return { width: st.clientWidth, height: st.clientHeight };
     const w = wrapRef.current;
     if (!w || w.clientWidth <= 0) return undefined;
     return { width: w.clientWidth, height: Math.max(0, w.clientHeight - (barRef.current?.offsetHeight ?? 0)) };
@@ -334,6 +350,7 @@ export function BrowserReadView({
   }, [tab, onPage, showDoc, stageSize]);
   loadRef.current = load;
 
+  const hasStage = !!doc?.html;
   // パネルの幅が変わったら、その幅でサーバーのページを描き直して取り直す（幅で切り替わるページ用）
   useEffect(() => {
     const el = wrapRef.current;
@@ -347,11 +364,13 @@ export function BrowserReadView({
       timer = window.setTimeout(() => void load(false), RESIZE_SETTLE_MS);
     });
     ro.observe(el);
+    // 描く場所も見る（上に知らせの帯が出た・消えたときは、パネルの大きさは変わらず描く場所だけが変わる）
+    if (stageRef.current) ro.observe(stageRef.current);
     return () => {
       ro.disconnect();
       window.clearTimeout(timer);
     };
-  }, [active, load, stageSize]);
+  }, [active, load, stageSize, hasStage]);
 
   // 読み込みが進んだ（loadSeq）か、ページの中が変わった（domSeq）ら取り直す。サーバーへの長いポーリング（変わるまで
   // サーバーが待つ）で、変化にすぐ気づく。中の変化は、少し待ち・前の取り直しから間を空けて取る。タブが見えている間だけ
@@ -539,6 +558,7 @@ export function BrowserReadView({
     const k = keep.current;
     if (k && current.current && k.url === current.current.url) win.scrollTo(0, k.y);
     applyInnerScroll(d);
+    d.addEventListener("scroll", noteInnerScroll, { capture: true, passive: true });
     // 埋め込みの枠（backend が入れ子の静的なコピーにしたもの。スクリプトなし）: UI の字体を渡し、中のリンクはサーバーのブラウザで開く
     const wireFrames = (root: Document) => {
       for (const f of Array.from(root.querySelectorAll<HTMLIFrameElement>("iframe[data-ub-frame]"))) {
@@ -785,7 +805,7 @@ export function BrowserReadView({
       </div>
       {error !== null && <ErrorNotice error={error} onDismiss={() => setError(null)} />}
       {doc && doc.html && (
-        <div className={styles.browserReadStage}>
+        <div className={styles.browserReadStage} ref={stageRef}>
         <iframe
           ref={frameRef}
           className={styles.browserReadFrame}
