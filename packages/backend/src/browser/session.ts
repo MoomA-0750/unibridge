@@ -899,7 +899,7 @@ class BrowserSession {
     try {
       for (;;) {
         const c = await this.page<{ data: string; eof: boolean; base64Encoded?: boolean }>("IO.read", { handle: res.stream, size: 512 * 1024 });
-        const b = Buffer.from(c.data, c.base64Encoded ? "base64" : "binary");
+        const b = Buffer.from(c.data, c.base64Encoded ? "base64" : "utf8");
         size += b.length;
         if (size > maxBytes) return null;
         chunks.push(b);

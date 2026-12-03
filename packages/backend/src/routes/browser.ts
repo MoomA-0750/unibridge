@@ -177,30 +177,63 @@ browserRouter.post("/readable/events", zValidator("json", z.object({ events: z.a
 // 読むモードの画像・フォント（内容の印で配る。長期キャッシュ）
 // URL の印（`u…`）は、まだ取っていなければここで取る（画面が近づいた画像だけ。同じ印は 1 回だけ取りに行く）
 const urlFetches = new Map<string, Promise<StoredResource | null>>();
+/**
+ * 公開の URL から画像を取る（Cookie なし）。リダイレクトは自分でたどり、行き先も公開のホストか確かめる（3 回まで）。
+ * 本文は読みながら数え、上限を超えたら止める（content-length が無いときも）
+ */
+async function fetchPublicImage(url: string, referer: string): Promise<StoredResource | null> {
+  try {
+    let cur = new URL(url);
+    for (let hop = 0; hop < 4; hop++) {
+      if (!/^https?:$/.test(cur.protocol) || !isPublicHost(cur.hostname)) return null;
+      const res = await fetch(cur.href, { headers: { Referer: referer, Accept: "image/*,*/*;q=0.5" }, redirect: "manual", signal: AbortSignal.timeout(15_000) });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        await res.body?.cancel().catch(() => undefined);
+        if (!loc) return null;
+        cur = new URL(loc, cur);
+        continue;
+      }
+      const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      const len = Number(res.headers.get("content-length") ?? 0);
+      if (!res.ok || !isServable(type) || len > MAX_SERVED_IMAGE_BYTES || !res.body) {
+        await res.body?.cancel().catch(() => undefined);
+        return null;
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) {
+        total += c.length;
+        if (total > MAX_SERVED_IMAGE_BYTES) return null;
+        chunks.push(Buffer.from(c));
+      }
+      return { type, body: Buffer.concat(chunks) };
+    }
+  } catch {
+    /* 取れなかった */
+  }
+  return null;
+}
+
 async function fetchUrlResource(id: string): Promise<StoredResource | null> {
   const ref = urlRef(id);
   if (!ref) return null;
   let p = urlFetches.get(id);
   if (!p) {
     p = (async () => {
-      // まずサーバーのブラウザの中で（ページと同じ Cookie）。取れなければ公開の URL として（Cookie なし・公開のホストだけ）
-      let got = await runInBrowserTab(ref.tab, () => browserSession.loadResource(ref.url, MAX_SERVED_IMAGE_BYTES)).catch(() => null);
-      if (!got || !isServable(got.type)) {
-        try {
-          const u = new URL(ref.url);
-          if (isPublicHost(u.hostname)) {
-            const res = await fetch(u.href, { headers: { Referer: ref.referer, Accept: "image/*,*/*;q=0.5" }, signal: AbortSignal.timeout(15_000) });
-            const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-            const len = Number(res.headers.get("content-length") ?? 0);
-            if (res.ok && isServable(type) && len <= MAX_SERVED_IMAGE_BYTES) {
-              const body = Buffer.from(await res.arrayBuffer());
-              if (body.length <= MAX_SERVED_IMAGE_BYTES) got = { type, body };
-            }
-          }
-        } catch {
-          /* 取れなかった */
-        }
+      // まずサーバーのブラウザの中で（ページと同じ Cookie）。取れなければ公開の URL として（Cookie なし・公開のホストだけ）。
+      // 内側のアドレス（家の LAN・127.0.0.1）へは、ページ自体がそのホストにあるときだけ取りに行く（ページの書いた URL で
+      // 内側の機械へ Cookie 付きの GET を飛ばさない）
+      let host = "", pageHost = "";
+      try {
+        host = new URL(ref.url).hostname;
+        pageHost = new URL(ref.referer).hostname;
+      } catch {
+        return null;
       }
+      if (!isPublicHost(host) && host !== pageHost) return null;
+      let got = await runInBrowserTab(ref.tab, () => browserSession.loadResource(ref.url, MAX_SERVED_IMAGE_BYTES)).catch(() => null);
+      if ((!got || !isServable(got.type)) && isPublicHost(host)) got = await fetchPublicImage(ref.url, ref.referer);
       if (!got || !isServable(got.type) || got.body.length === 0) return null;
       putResource(id, got);
       return got;

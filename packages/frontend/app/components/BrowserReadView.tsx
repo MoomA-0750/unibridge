@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isReopenableUrl } from "@/lib/reopen-url";
 import { browserNavigate, browserReadableClick, startBrowser, fetchBrowserReadable, fetchBrowserState, sendReadableEvents, type ReadableEvent } from "@/lib/api";
 import { morphDocument, parseSnapshot } from "@/lib/dom-morph";
 import { cachedPage, lastPage, rememberPage, savedPos, savePos, takeHistoryNav } from "@/lib/read-cache";
@@ -345,9 +346,11 @@ export function BrowserReadView({
         const held = !autoRef.current && polled.dom >= 0 && polled.dom !== seen.current.dom;
         const busy = loadingRef.current || settle !== undefined || domTimer !== undefined || held;
         const base = busy || seen.current.load < 0 ? polled : { load: seen.current.load, dom: seen.current.dom };
+        // 取り直しに失敗した直後（load が -2）は、変化を待たずに今の状態を聞いて取り直す（上の failedAt の間隔はあける）
+        const failed = seen.current.load === -2 && !busy;
         let s;
         try {
-          s = await fetchBrowserState(tab, base.load >= 0 ? { load: base.load, dom: base.dom, signal: ctrl.signal } : undefined);
+          s = await fetchBrowserState(tab, base.load >= 0 && !failed ? { load: base.load, dom: base.dom, signal: ctrl.signal } : undefined);
         } catch {
           if (ctrl.signal.aborted) break;
           await sleep(POLL_MS);
@@ -357,7 +360,7 @@ export function BrowserReadView({
         // サーバーのブラウザが止まった・ページが空に戻った（backend の起動し直し）: 出していたページを開き直す（10 秒に 1 回まで）
         if (!s.running || !s.url || s.url === "about:blank") {
           const u = current.current?.url ?? "";
-          if (/^https?:\/\//i.test(u) && Date.now() - restoredAt > 10_000) {
+          if (isReopenableUrl(u) && Date.now() - restoredAt > 10_000) {
             restoredAt = Date.now();
             await startBrowser(tab).catch(() => undefined);
             await browserNavigate({ url: u }, tab).catch(() => undefined);

@@ -260,6 +260,10 @@ assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
   assert.ok(/<img [^>]*data-ubn="6"[^>]*src="ub-res:\/\/bbbbbbbbbbbbbbbb"/.test(r.html), "video → 絵");
   assert.ok(!r.html.includes("fallback") && !r.html.includes("no video"), "中の代わりの文は出さない");
   assert.ok(/<canvas data-ubn="7"/.test(r.html), "絵の無い canvas はそのまま");
+  // 名前が video で始まる独自の部品（video-player）は置き換えない（中の本物の video に絵が当たる）
+  const m2 = m.replace("<canvas data-ubn=3D\"5\"", "<video-player data-ubn=3D\"9\"><video data-ubn=3D\"8\"></video></video-player><canvas data-ubn=3D\"5\"");
+  const r5 = toReadable(m2, page, "", [], { split: true, shots: new Map([["8", "ub-res://cccccccccccccccc"]]) });
+  assert.ok(/<video-player data-ubn="9"><img [^>]*data-ubn="8"[^>]*src="ub-res:\/\/cccccccccccccccc"/.test(r5.html), "video-player の中の video に絵: " + r5.html.slice(0, 300));
 }
 // Blink の MHTML の癖（12-03 BOOTH の崩れ）: (1) <style> を全部 <head> の先頭へ cid: の link として移し、本物の <link> は
 // その場に残す → 撮る前に付けた印（data-ub-sheet・data-ub-sheets）で元の順に戻す (2) Shadow DOM の中の <style> を落とす
@@ -288,6 +292,13 @@ assert.ok(r2.stats.skipped > 0, "上限を超えた分は埋め込まない");
   // 印が無い（frame の中・数が合わない）ときは並べ替えない
   const r2 = toReadable(m.replace('data-ub-sheets=3D"2"', 'data-ub-sheets=3D"3"'), page, "", [], { split: true });
   assert.ok(r2.html.indexOf(".inl1{") < r2.html.indexOf(".base{"), "数が合わなければそのまま");
+  // ページが自分で置いた印（constructor など、Object の継承したプロパティの名前）で落ちない
+  const r3 = toReadable(m.replace('data-ub-sc=3D"k1"', 'data-ub-sc=3D"constructor"'), page, "", [], { split: true, shadowCss: { k1: "a{}" } });
+  assert.ok(r3.html.includes("<x-icon") && !r3.html.includes("<style>a{}"), "継承したプロパティは引かない");
+  // 同じ部品が多くても、戻す CSS の合計は上限まで（MAX_SHADOW_CSS_BYTES）
+  const many = m.replace(/<x-icon class=3D"block" data-ub-sc=3D"k1">/, "<x-icon class=3D\"block\" data-ub-sc=3D\"k1\">".repeat(1)).replace("</body>", '<i-c data-ub-sc=3D"big"><template shadowmode=3D"open"></template></i-c>'.repeat(200) + "</body>");
+  const r4 = toReadable(many, page, "", [], { split: true, shadowCss: { k1: "a{}", big: "b{}".repeat(20_000) } });
+  assert.ok(r4.stats.bytes < 5 * 1024 * 1024, "出力が膨らまない: " + r4.stats.bytes);
   assert.equal(staticDefinedSelectors("a:hover{}"), "a:hover{}");
   assert.equal(staticDefinedSelectors("p-a:not( :defined ), p-b:defined-x{}"), "p-a[data-ub-undef], p-b:defined-x{}");
 }

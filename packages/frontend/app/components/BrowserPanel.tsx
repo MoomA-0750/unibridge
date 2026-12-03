@@ -1,6 +1,7 @@
 "use client";
 
 import { formatBytes } from "@/lib/format";
+import { isReopenableUrl } from "@/lib/reopen-url";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLeaveWarning } from "@/lib/use-leave-warning";
 import { createVideoSink, type VideoSink } from "@/lib/video-sink";
@@ -167,7 +168,7 @@ export function BrowserPanel({
           } else {
             const st = await fetchBrowserState(tab);
             const saved = window.localStorage.getItem(`ub.browser.url.${tab}`);
-            if ((!st.url || st.url === "about:blank") && saved && /^https?:\/\//i.test(saved)) await browserNavigate({ url: saved }, tab);
+            if ((!st.url || st.url === "about:blank") && saved && isReopenableUrl(saved)) await browserNavigate({ url: saved }, tab);
           }
         } catch {
           /* 開き直せなくても使える */
@@ -267,7 +268,9 @@ export function BrowserPanel({
   useEffect(() => {
     if (!/^https?:\/\//i.test(page.url)) return;
     try {
-      window.localStorage.setItem(`ub.browser.url.${tab}`, page.url);
+      // 副作用のある URL・鍵を含む URL は覚えない（開き直さない。lib/reopen-url.ts）
+      if (isReopenableUrl(page.url)) window.localStorage.setItem(`ub.browser.url.${tab}`, page.url);
+      else window.localStorage.removeItem(`ub.browser.url.${tab}`);
     } catch {
       /* 覚えられなくてもよい */
     }

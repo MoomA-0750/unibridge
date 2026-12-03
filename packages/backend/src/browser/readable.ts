@@ -80,6 +80,8 @@ export function loadedWebFamilies(css: string, into: Set<string> = new Set()): S
 export const MAX_FRAMES = 12;
 export const MAX_FRAME_BYTES = 1024 * 1024;
 export const MAX_FONT_BYTES = 1024 * 1024;
+/** Shadow DOM へ戻す CSS の合計（持ち主ごとに複製されるので、出力が膨らまないように） */
+export const MAX_SHADOW_CSS_BYTES = 3 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
 /** split（配る）のときの 1 つの上限。全体の上限は無い（resource-store が合計を見て古い順に手放す） */
 export const MAX_SERVED_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -298,9 +300,13 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     // Shadow DOM の中の CSS（MHTML に入らない。サーバーが撮る前に集めた opts.shadowCss、持ち主の印 data-ub-sc）を、
     // 宣言的 Shadow DOM の先頭へ <style> として戻す（下の <style> の扱いで url の解決・字体の差し込みも通る）
     if (opts.shadowCss && Object.keys(opts.shadowCss).length) {
+      // 同じ部品が多いと CSS が持ち主の数だけ増えるので、差し込む量に上限（MAX_SHADOW_CSS_BYTES）。超えた分は差し込まない
+      let room = MAX_SHADOW_CSS_BYTES;
       html = html.replace(/(<[a-zA-Z][\w-]*\b[^>]*\sdata-ub-sc="([\w]+)"[^>]*>\s*<template\b[^>]*\bshadowrootmode=[^>]*>)/g, (m, open: string, key: string) => {
-        const css = opts.shadowCss![key];
-        return css ? `${open}<style>${css.replace(/<\/style/gi, "<\\/style")}</style>` : m;
+        const css = Object.hasOwn(opts.shadowCss!, key) ? opts.shadowCss![key] : undefined;
+        if (typeof css !== "string" || css.length > room) return m;
+        room -= css.length;
+        return `${open}<style>${css.replace(/<\/style/gi, "<\\/style")}</style>`;
       });
     }
     html = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "");
@@ -338,7 +344,7 @@ export function toReadable(mhtml: string, pageUrl: string, title = "", extra: Ex
     });
     // canvas・video: サーバーで撮った今の絵（opts.shots。印 data-ubn → 画像の URL）があれば、同じ大きさの画像に置き換える
   if (opts.shots?.size) {
-    html = html.replace(/<(canvas|video)\b([^>]*)>[\s\S]*?<\/\1\s*>/gi, (m, _tag: string, attrText: string) => {
+    html = html.replace(/<(canvas|video)(?![\w-])([^>]*)>[\s\S]*?<\/\1\s*>/gi, (m, _tag: string, attrText: string) => {
       const at = attrsOf(attrText);
       const ubn = at.find((x) => x.name.toLowerCase() === "data-ubn")?.value;
       const src = ubn ? opts.shots!.get(ubn) : undefined;
