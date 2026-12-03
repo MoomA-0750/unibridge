@@ -1,3 +1,10 @@
+### 12-03 夜: フェーズ 5（版を組んで appshelf に載せる）済み（push 済み・tofu の本番は触っていない）
+- Windows のインストーラー（Inno Setup・管理者なし・`%LOCALAPPDATA%\Programs\unibridge`）を作り、tofu で組んで **appshelf の `unibridge`（Windows x86_64、0.1.0・202612032142）に載せた**: https://general-console.zonkey-musical.ts.net:9446/a/unibridge 。手元の控えは `dist/windows/`（git の外）。
+- 次から載せるのは `scripts/shelf-win.sh '変更点'`（HEAD を tofu で組んで載せる。約 4 分。`--no-publish` で組むだけ）。
+- 確かめ: tofu で `dev/tofu/installer-check.ps1` が全部通った（入る・起きて 200・同じ場所の常駐アプリだけ止める・更新・アンインストール）。日本語の最初の窓は画面で見た。結果と未確認（対話で最後まで押す・仕事中の確認・本番をインストーラーの場所へ移すか）は `docs/plans/windows-app.md`「フェーズ5の結果」、理由は decisions.md 12-03 夜「フェーズ 5」。
+- 常駐アプリに `--quit --only-this-root` を足した（インストーラーが使う）。tofu の本番の常駐アプリは古い版のまま（反映は deploy-tofu-lib.sh では入らない。app\ の入れ替えは HANDOFF 下の 12-01 の手順）。
+- 試験で入れた node.exe に Windows ファイアウォールの確認が出た（初めて入れた人も出る。README に書いた）。試験の分の遮断の規則は消した。手元の dev サーバーは立てていない。
+
 ### 12-03 夜: フェーズ 4（読むモードの前後の実測）済み（push 済み・コードの変更は実測の道具だけなので tofu 反映なし）
 - 前＝801718f・後＝620a0a3 を手元で交互に 3 回ずつ。表と読み方は decisions.md 12-03 夜「フェーズ 4」。画面で開くまで BOOTH 8.24→1.41 秒・MDN 9.57→2.19・Wikipedia 3.69→0.80・戻る 6.17→0.15（中央値）。サーバーの 1 回あたりは前後で同じ。BOOTH の取り直しの 1.5 秒の大半は MHTML を撮る所（約 1.25 秒）。
 - HN だけ後が遅く見えたのは、開いた直後のパネルの開き直しの取り直しを待っていたため（6 秒待ってから開くと 0.54〜0.74 秒で前と同じ）。直していない（直すなら移動が来たら撮るのをやめる）。
@@ -55,7 +62,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 ### Windows アプリ（WinUI 3 の常駐アプリ）— フェーズ 1〜4 済み
 
 - 計画と結果: `docs/plans/windows-app.md`（末尾にフェーズごとの結果と注意）。`app/`（WinUI 3）は **tofu でしか組めない**（`scp app/* tofu:C:/Users/MoomA/ub-app/app-src/` → `dotnet build -c Release -p:Platform=x64`）。tofu は既にこのアプリだけで動いている（旧 ub-test-dev は無効。移行の戻し方は decisions.md 11-23「tofu を旧環境から…」）。
-- 残り: **フェーズ 5（Inno Setup・自動起動・self-contained publish・appshelf）**。未確認: 設定の窓の winget・クローン・pull・ダウンロード削除・口を変えた再起動、仕事中の確認ダイアログ、Unity を起こす仕事・Claude パネルの返答・Web Push が移行後に動くか。
+- フェーズ 5（Inno Setup・自動起動・self-contained publish・appshelf）は 12-03 に済み。未確認: 設定の窓の winget・クローン・pull・ダウンロード削除・口を変えた再起動、仕事中の確認ダイアログ、Unity を起こす仕事・Claude パネルの返答・Web Push が移行後に動くか。
 
 ## BLM との連携・読むモードの詰め（11-25。本人の指示: 反映・push・実機操作（デスクトップ・ブラウザ・BOOTH のログイン済み画面）は確認なしで自律的に。止まらないことを最優先）
 
@@ -108,7 +115,7 @@ unibridge＝Unity エディター（VRChat のアバター・ワールド）を 
 - ~~フェーズ 2~~: 済み（12-03 夜。上の「フェーズ 2」）。
 - ~~フェーズ 3~~: 済み（12-03 夜。上の「フェーズ 3」）。
 - ~~フェーズ 4~~: 済み（12-03 夜。上の「フェーズ 4」）。
-- フェーズ 5: 版を組んで appshelf に載せる。
+- ~~フェーズ 5~~: 済み（12-03 夜。上の「フェーズ 5」）。
 - その後（指示なし）: ファイルの選択（`input[type=file]`）を足すか（足りない機能: ドラッグ・右クリック・動画の再生・`blob:` のダウンロード）。
 - 手元の試験はメモリを食う（next dev が膨らむ）。立てるときは `NODE_OPTIONS=--max-old-space-size=1536` を付け、終わったら止める。
 

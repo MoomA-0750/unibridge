@@ -157,3 +157,14 @@ backend に `/api/lifecycle/can-stop`・`prepare-stop`・`stop`（`{force}`）�
 - Tailscale のページ（新）: `tailscale serve status --json` を一覧（開く・削除）にし、追加（https/http・口・パス・出す先）。コマンドは `serve --bg --https=P [--set-path=/x] <target>`、削除は `serve --https=P [--set-path=/x] off`。Funnel は使わず、公開中のものは赤く出す。tofu で `https:8444/ubtest`（文字）を画面から追加→削除して元の設定に戻ることを確かめた。
 - 確かめ方: tofu で `ub-app\shot-ui.ps1`（見える側のタスクで窓を撮る。別の口の試験用インスタンス）。管理外の口は `foreign.js`（3201 で偽の /api を返す）で再現。
 
+
+## フェーズ5の結果（2026-12-03、tofu で組んで確かめ、appshelf に載せた）
+
+- 作り: `installer/unibridge.iss`（Inno Setup 6、tofu に per-user で入っている `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`）・`scripts/package/build-win.ps1`（stage-win.ps1 → `app\` を `dotnet publish`（self-contained、.pdb は除く）→ ISCC）・`scripts/package/tofu/shelf-build.ps1`（tofu の ub-app\ に置くタスク用の包み）・`scripts/shelf-win.sh`（手元から: bundle を ub-lib\src へ → 見える側のタスクで組む → exe を `dist/windows/` へ → `appshelf publish -app unibridge -os windows -arch x86_64`）。組むのは約 4 分。
+- 大きさ: 入れる木 7624 ファイル 385MB（うち常駐アプリの publish が約 170MB）、インストーラー 96MB（lzma2/normal・solid）。
+- 版: `0.1.0`＋組んだ日時（`yyyyMMddHHmm`）。版の数字はまだ上げる決まりが無い（更新は入れ直すだけなので、日時で新旧が分かれば足りる）。
+- 上書き更新・アンインストールの前に止める相手を、**同じ場所から動いている常駐アプリだけ**にした（`--quit --only-this-root`。パイプの名前は口で決まるので、口が同じ別の場所の unibridge＝tofu の ub-app\install まで止めてしまうため）。古い版の常駐アプリは `quit\t<場所>` を知らないので「unknown command」（終了コード 1＝動いていない扱い）を返し、止まらない。
+- 確かめ（`dev/tofu/installer-check.ps1`、全部通った）: 黙って入る 42 秒・木が揃う・自動起動の値・アプリと機能・別の口（6393/3131/3130）と別の置き場（--data）で起こしてサーバー・画面 200・別の場所（組んだ木）からの --only-this-root は 3 で止まらない・同じ場所からは 0 で止まり子（redis・node）が残らない・上書き更新・置き場が残る・アンインストールで場所・自動起動の値・アプリと機能が消える。本番の自動起動の値は試験の間だけ書き換わり、最後に戻した。
+- 画面で見た: `/LANG=ja` の最初の窓（インストール先の指定・既定の場所・385.5MB）。言語の選び直しの窓は Windows の表示言語（tofu は英語）に合わせて English が既定。
+- 気づいたこと: 入れた node.exe を初めて動かすと Windows ファイアウォールの許可の確認が出る（新しい場所の exe ごとに聞かれる）。試験の分は「キャンセル」で閉じ、できた遮断の規則 2 つは消した。
+- 未確認: 対話で最後まで押す流れ（終わりの「起動する」）・仕事中の確認（Busy）・tofu の本番を ub-app\install からインストーラーの場所へ移すこと（今の本番は deploy-tofu-lib.sh の入れ替えのまま）・SmartScreen の警告の出方（appshelf から落とした exe）。

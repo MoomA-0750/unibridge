@@ -2,7 +2,7 @@
 #   使い方: pwsh -File stage-win.ps1 -Out C:\ub-app\stage -NodeZip <node-win-x64.zip> -RedisZip <Redis-...-msys2.zip> [-BackendOrigin http://127.0.0.1:3101]
 # 木の形（backend が unity-editor・tool-data をリポジトリ相対で読むので、その形のまま置く）:
 #   <Out>\node\node.exe  <Out>\redis\*  <Out>\packages\backend\{dist,node_modules,scripts,assistant}
-#   <Out>\unity-editor  <Out>\tool-data  <Out>\frontend\（Next standalone。server.js は frontend\packages\frontend\server.js）
+#   <Out>\unity-editor  <Out>\tool-data  <Out>\frontend\（Next standalone。server.js は frontend\server.js（画面だけを hoisted で deploy した木で組むため））
 param(
   [Parameter(Mandatory)][string]$Out,
   [Parameter(Mandatory)][string]$NodeZip,

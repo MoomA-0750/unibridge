@@ -29,7 +29,7 @@ for i in $(seq 1 200); do
 done
 ssh tofu 'schtasks /delete /tn ub-shelf-build /f | Out-Null' >/dev/null 2>&1 || true
 LOG=$(ssh tofu 'Get-Content C:\Users\MoomA\ub-app\shelf-build.log' | tr -d '\r')
-echo "$LOG" | grep -E "^commit |入れる木|インストーラー|SETUP=|SHELF-BUILD" || true
+echo "$LOG" | grep -aE "^commit |入れる木|インストーラー|SETUP=|SHELF-BUILD" || true
 if [ $ok != 1 ]; then echo "$LOG" | tail -30; echo SHELF-FAILED; exit 1; fi
 
 SETUP=$(echo "$LOG" | sed -n 's/^SETUP=//p' | tail -1)

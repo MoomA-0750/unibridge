@@ -71,6 +71,8 @@ unibridge Web UI
 unibridge の本体は「画面（Next.js）・サーバー（backend）・Redis」の3つで、どの OS でも環境変数と起動コマンドだけで動かせます（上の「初回だけ」「起動」。GUI は要りません。Linux などはこちらを正とします）。`app/` の Windows 版（WinUI 3 の常駐アプリ）は、その3つの起動・見張り・設定をまとめて GUI にした**入れ方の一つ**で、本体の設定は増やしません（アプリの設定は同じ環境変数に変換して渡すだけ）。
 
 - 先に立っているものを使います: 口（画面 3000・サーバー 3001・Redis は 6391 か 6379）に既に動いているものがあれば、それを使って起こしません（止めるときも触りません）。事前に立てた Redis（Docker・WSL・別のマシン）は、設定の「Redis」で「決めた Redis だけを使う」にすれば、ホスト・口・パスワード（`REDIS_HOST`・`REDIS_PORT`・`REDIS_PASSWORD`）で指せます。
+- 入れ方: インストーラー `unibridge-setup-*.exe` を実行する（管理者は要りません。`%LOCALAPPDATA%\Programs\unibridge` に入ります）。新しい版も同じように実行すれば上書きで更新され、設定とデータは残ります。初めて起こしたときに Windows のファイアウォールが node.exe について聞くので、別の端末から使うなら許可します。署名が無いので SmartScreen の警告が出ます（「詳細情報」→「実行」）。
+- インストーラーの組み方: Windows の機械（tofu）で `scripts/package/build-win.ps1`（Inno Setup 6・.NET SDK 9・pnpm が要る）。手元の Linux からは `scripts/shelf-win.sh [変更点]` が tofu で組んで appshelf に載せます。
 - アプリの設定と環境変数の対応: プロジェクトの置き場 = `PROJECTS_ROOT`、Unity の場所 = `UNITY_EDITOR_PATH`、サーバーの口 = `PORT`、Redis = `REDIS_HOST`・`REDIS_PORT`・`REDIS_PASSWORD`。
 
 ## 必要なもの
