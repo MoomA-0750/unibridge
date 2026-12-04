@@ -362,7 +362,7 @@ public static partial class UnibridgeTools
             if (!RequireWindowMode()) { Done(1); return; }
             EditorWindow inspector = FindWindowById(WindowIdArg());
             if (inspector == null || inspector.GetType().FullName != "UnityEditor.InspectorWindow")
-                throw new Exception("Inspector の窓が見つかりません");
+                throw new Exception("Inspector ウィンドウが見つかりません");
             const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             // すでに出してあれば、それを返す（2枚にしない）
             FieldInfo previewField = inspector.GetType().GetField("m_PreviewWindow", Any);
@@ -376,7 +376,7 @@ public static partial class UnibridgeTools
             Type previewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.PreviewWindow");
             MethodInfo setParent = previewType?.GetMethod("SetParentInspector", Any);
             if (previewType == null || setParent == null)
-                throw new Exception("この Unity にはプレビューを窓にする仕組み（PreviewWindow）がありません");
+                throw new Exception("この Unity のバージョンではプレビューをウィンドウにできません（PreviewWindow がありません）");
             var w = (EditorWindow)ScriptableObject.CreateInstance(previewType);
             setParent.Invoke(w, new object[] { inspector });
             previewField?.SetValue(inspector, w);
@@ -484,16 +484,16 @@ public static partial class UnibridgeTools
 
             EditorWindow w = FindWindowById(id);
             if (w == null)
-                throw new Exception($"その窓はもう開いていません: id={id}"
-                                    + "（一覧を取り直してください）");
+                throw new Exception($"そのウィンドウはもう開いていません: id={id}"
+                                    + "（一覧を再読み込みしてください）");
 
             string kind;
             object parent = WindowParentOf(w, out kind);
             if (!WindowCapturable(kind))
             {
                 // ここで返す文言はそのまま画面に出る。**なぜ撮らないのかを書く**
-                throw new Exception($"この窓は撮影できません（親={kind}）。"
-                                    + "撮影できるのは浮いている窓（HostView）だけです");
+                throw new Exception($"このウィンドウは撮影できません（親={kind}）。"
+                                    + "撮影できるのはフローティングウィンドウ（HostView）だけです");
             }
             if (parent == null)
                 throw new Exception("撮影できません（親を読めませんでした）");
@@ -794,7 +794,7 @@ public static partial class UnibridgeTools
 
             int id = WindowIdArg();
             EditorWindow w = FindWindowById(id);
-            if (w == null) throw new Exception($"窓が見つかりません: id={id}");
+            if (w == null) throw new Exception($"ウィンドウが見つかりません: id={id}");
 
             if (IsVirtualWindow(w))
             {
@@ -970,18 +970,18 @@ public static partial class UnibridgeTools
 
             EditorWindow w = FindWindowById(id);
             if (w == null)
-                throw new Exception($"その窓はもう開いていません: id={id}（一覧を取り直してください）");
+                throw new Exception($"そのウィンドウはもう開いていません: id={id}（一覧を再読み込みしてください）");
 
             string kind;
             object parent = WindowParentOf(w, out kind);
             // 撮れない窓に対象を差しても見えない。撮る側と同じ肯定形の門で揃える
             if (!WindowCapturable(kind) || parent == null)
-                throw new Exception($"この窓には対象を差せません（親={kind}）。"
-                                    + "差せるのは浮いている窓（HostView）だけです");
+                throw new Exception($"このウィンドウには対象を指定できません（親={kind}）。"
+                                    + "指定できるのはフローティングウィンドウ（HostView）だけです");
 
             PropertyInfo locker = WindowLockProperty(w);
             if (locker == null)
-                throw new Exception($"この窓は対象を固定できません（{w.GetType().FullName} に isLocked がありません）");
+                throw new Exception($"このウィンドウは対象を固定できません（{w.GetType().FullName} に isLocked がありません）");
 
             UnityEngine.Object target = null;
             // アセット（Project で選んだもの）。Unity と同じく Inspector にそのアセットを出す
@@ -1190,7 +1190,7 @@ public static partial class UnibridgeTools
 
             EditorWindow w = FindWindowById(id);
             if (w == null)
-                throw new Exception($"その窓はもう開いていません: id={id}（一覧を取り直してください）");
+                throw new Exception($"そのウィンドウはもう開いていません: id={id}（一覧を再読み込みしてください）");
 
             string kind;
             object parent = WindowParentOf(w, out kind);
@@ -1199,8 +1199,8 @@ public static partial class UnibridgeTools
             //   ドック配下へ `SendEvent` が通るかどうかは測っていないが、
             //   通ったとしても、ユーザーがその窓を見る手段が無い以上は撮り先が無い
             if (!WindowCapturable(kind) || parent == null)
-                throw new Exception($"この窓には入力できません（親={kind}）。"
-                                    + "入力できるのは浮いている窓（HostView）だけです");
+                throw new Exception($"このウィンドウには入力できません（親={kind}）。"
+                                    + "入力できるのはフローティングウィンドウ（HostView）だけです");
 
             string windowType = w.GetType().FullName;
             virtualShownDuringInput.Clear();
@@ -1375,7 +1375,7 @@ public static partial class UnibridgeTools
     private static bool SetPickerColor(EditorWindow w, string hex, float intensity = 0f)
     {
         if (w.GetType().FullName != "UnityEditor.ColorPicker")
-            throw new Exception("SetColor は色を選ぶ窓（ColorPicker）にだけ送れます");
+            throw new Exception("SetColor はカラーピッカー（ColorPicker）のウィンドウにだけ送れます");
         if (string.IsNullOrEmpty(hex) || !ColorUtility.TryParseHtmlString("#" + hex.TrimStart('#'), out Color c))
             throw new Exception($"SetColor の色が読めません: {hex}");
         PropertyInfo prop = w.GetType().GetProperty("color", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);

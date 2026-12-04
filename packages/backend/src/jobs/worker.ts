@@ -525,8 +525,8 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
       //   画面が自分で頼む読むだけの仕事は、やり直しても害が無いのでそのまま走らせる
       if (((job.attemptsStarted ?? 1) > 1 || (job.stalledCounter ?? 0) > 0) && !isReadOnlyJob(job.data)) {
         throw new Error(
-          "unibridge のサーバーが起動し直したため、この作業は途中で止まりました（Unity も止まりました）。" +
-            "途中まで反映されている場合があります。結果を確かめてから、必要ならもう一度やり直してください",
+          "unibridge のサーバーが再起動したため、この操作は中断されました（Unity も終了しました）。" +
+            "途中まで反映されている場合があります。結果を確認してから、必要に応じてやり直してください",
         );
       }
 

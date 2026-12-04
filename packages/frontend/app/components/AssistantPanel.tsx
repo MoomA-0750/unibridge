@@ -156,7 +156,7 @@ function ToolLine({ tool, finished, oneLine }: { tool: ToolCall; finished: boole
       {/* 返答が終わっても結果の無い道具は、止めたので最後まで行かなかったもの */}
       <Icon name={tool.ok === undefined ? (finished ? "dash" : "dots") : tool.ok ? "check" : "close"} />{" "}
       {key ? t(key) : tool.name}
-      {/* 名前は「〜した」なので、失敗・拒否のときは行っていないと添える */}
+      {/* 名前は名詞止め（「ファイルの編集」）なので、失敗・拒否のときは「（未実行）」と添える */}
       {tool.ok === false && ` ${t("assistant.tool.not_done")}`}
       {detail && <span className={styles.muted}> {detail}</span>}
     </Tag>

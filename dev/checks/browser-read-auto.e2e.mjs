@@ -63,22 +63,22 @@ for (const w of [1400, 800, 390, 320]) {
 // 「⋮」のメニュー: 文字の大きさ（1 行）・取り直し・映像との切り替え・この端末で開く
 async function menuCheck(w) {
   await panel.getByRole("button", { name: /^(その他|More)/ }).click();
-  for (const re of [/文字を大きくする|Larger text/, /文字を小さくする|Smaller text/, /文字の大きさを戻す|Reset text size/, /写しを取り直す|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
+  for (const re of [/文字を大きくする|Larger text/, /文字を小さくする|Smaller text/, /文字の大きさをリセット|Reset text size/, /リーダー表示を更新|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
     assert.ok(await page.getByRole("menuitem", { name: re }).isVisible(), `幅 ${w}: メニューに ${re}`);
   }
-  for (const re of [/写しを取り直す|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
+  for (const re of [/リーダー表示を更新|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
     assert.ok(await page.getByRole("menuitem", { name: re }).isEnabled(), `幅 ${w}: ${re} を押せる`);
   }
   const m = await page.getByRole("menu").evaluate((menu) => {
     const box = (re) => [...menu.querySelectorAll("[role=menuitem]")].find((b) => re.test(b.getAttribute("aria-label") ?? b.textContent))?.getBoundingClientRect();
-    const [minus, value, plus] = [/文字を小さく|Smaller/, /文字の大きさを戻す|Reset text size/, /文字を大きく|Larger/].map(box);
+    const [minus, value, plus] = [/文字を小さく|Smaller/, /文字の大きさをリセット|Reset text size/, /文字を大きく|Larger/].map(box);
     const mid = (r) => r.top + r.height / 2;
     const rows = [...menu.querySelectorAll(":scope > li")];
     const r = menu.getBoundingClientRect();
     return {
       oneRow: Math.max(mid(minus), mid(value), mid(plus)) - Math.min(mid(minus), mid(value), mid(plus)),
       order: minus.right <= value.left && value.right <= plus.left,
-      value: [...menu.querySelectorAll("[role=menuitem]")].find((b) => /文字の大きさを戻す|Reset text size/.test(b.getAttribute("aria-label") ?? ""))?.textContent,
+      value: [...menu.querySelectorAll("[role=menuitem]")].find((b) => /文字の大きさをリセット|Reset text size/.test(b.getAttribute("aria-label") ?? ""))?.textContent,
       noIcon: rows.filter((li) => !li.querySelector("svg")).map((li) => li.textContent),
       rows: rows.length,
       inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
@@ -99,7 +99,7 @@ async function menuCheck(w) {
 }
 // 文字の大きさ: 「＋」で 110%、今の値を押すと 100% に戻る。どちらもメニューは閉じない
 await panel.getByRole("button", { name: /^(その他|More)/ }).click();
-const zoomValue = () => page.getByRole("menuitem", { name: /文字の大きさを戻す|Reset text size/ });
+const zoomValue = () => page.getByRole("menuitem", { name: /文字の大きさをリセット|Reset text size/ });
 if ((await zoomValue().textContent()) !== "100%") await zoomValue().click();
 assert.ok(await zoomValue().isDisabled(), "100% のときは今の値を押せない");
 await page.getByRole("menuitem", { name: /文字を大きくする|Larger text/ }).click();
@@ -109,7 +109,7 @@ assert.equal(await zoomValue().textContent(), "100%", "今の値を押すと 100
 assert.ok(await page.getByRole("menu").isVisible(), "文字の大きさを変えてもメニューは閉じない");
 // 取り直す: 押すと数が進んだ写しが出る
 const r0 = await n();
-await page.getByRole("menuitem", { name: /写しを取り直す|Re-capture/ }).click();
+await page.getByRole("menuitem", { name: /リーダー表示を更新|Re-capture/ }).click();
 await page.waitForTimeout(2500);
 assert.ok((await n()) > r0, "取り直すと進む");
 assert.equal(await page.getByRole("menu").count(), 0, "押すとメニューが閉じる");

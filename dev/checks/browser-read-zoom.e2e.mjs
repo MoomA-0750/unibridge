@@ -46,8 +46,8 @@ async function menu(fn) {
   return r;
 }
 // 今の倍率は 1 行の真ん中のボタン（押すと 100% に戻す。読み上げ名は「文字の大きさを戻す（今 n%）」）に出る
-const zoomText = () => menu(async () => (await item(/文字の大きさを戻す|Reset text size/).textContent()).match(/(\d+)%/)?.[0]);
-const reset = { click: () => menu(() => item(/文字の大きさを戻す|Reset text size/).click()), textContent: zoomText };
+const zoomText = () => menu(async () => (await item(/文字の大きさをリセット|Reset text size/).textContent()).match(/(\d+)%/)?.[0]);
+const reset = { click: () => menu(() => item(/文字の大きさをリセット|Reset text size/).click()), textContent: zoomText };
 await open(URL1);
 if ((await reset.textContent()) !== "100%") { await reset.click(); await page.waitForTimeout(2500); }
 const s0 = await state();

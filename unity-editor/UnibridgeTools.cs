@@ -3467,7 +3467,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 if (prop.enumValueIndex != index)
                     throw new Exception(
                         $"列挙型 {prop.propertyPath} の書き戻しを検証できませんでした" +
-                        $"（{index} を書いたが {prop.enumValueIndex} が読み戻された）。" +
+                        $"（{index} を書き込みましたが、{prop.enumValueIndex} が読み戻されました）。" +
                         "[Flags]付きの列挙型はこの経路では編集できません");
                 break;
             }
@@ -3536,8 +3536,8 @@ Shader ""Hidden/UnibridgeSelection"" {
                 if (prop.objectReferenceValue != target)
                     throw new Exception(
                         $"参照 {prop.propertyPath} の書き戻しを検証できませんでした" +
-                        $"（{(target == null ? "(None)" : target.name)} を書いたが " +
-                        $"{(prop.objectReferenceValue == null ? "(None)" : prop.objectReferenceValue.name)} が読み戻された）。" +
+                        $"（{(target == null ? "(None)" : target.name)} を書き込みましたが、" +
+                        $"{(prop.objectReferenceValue == null ? "(None)" : prop.objectReferenceValue.name)} が読み戻されました）。" +
                         "参照先の型が合っていない可能性があります");
                 break;
             }
@@ -4662,7 +4662,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 {
                     // Prefab のつながりを外す（Unity の Prefab → Unpack／Unpack Completely）。
                     // いちばん外の Prefab の根でないと Unity が断るので、根に寄せる
-                    if (targets.Length == 0) throw new Exception("外すものがありません");
+                    if (targets.Length == 0) throw new Exception("Unpack するものがありません");
                     var mode = action == "unpack" ? PrefabUnpackMode.OutermostRoot : PrefabUnpackMode.Completely;
                     foreach (GameObject t in targets)
                     {
@@ -4692,14 +4692,14 @@ Shader ""Hidden/UnibridgeSelection"" {
                             string src = action == "make-variant" ? PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(t) : "";
                             folder = string.IsNullOrEmpty(src) ? "Assets" : System.IO.Path.GetDirectoryName(src).Replace('\\', '/');
                         }
-                        if (folder != "Assets" && !folder.StartsWith("Assets/")) throw new Exception($"Assets の中のフォルダにしか作れません: {folder}");
+                        if (folder != "Assets" && !folder.StartsWith("Assets/")) throw new Exception($"Assets の中のフォルダにしか作成できません: {folder}");
                         if (!AssetDatabase.IsValidFolder(folder)) throw new Exception($"フォルダがありません: {folder}");
                         bool isRoot = PrefabUtility.IsOutermostPrefabInstanceRoot(t);
                         if (action == "make-variant" && !isRoot)
-                            throw new Exception($"{t.name} は Prefab の根ではないので Variant を作れません");
+                            throw new Exception($"{t.name} は Prefab のルートではないため、Variant を作成できません");
                         if (action == "make-prefab" && PrefabUtility.IsPartOfPrefabInstance(t))
                         {
-                            if (!isRoot) throw new Exception($"{t.name} は Prefab の中の物です。先に Prefab の根を Unpack してください");
+                            if (!isRoot) throw new Exception($"{t.name} は Prefab の中のオブジェクトです。先に Prefab のルートを Unpack してください");
                             PrefabUtility.UnpackPrefabInstance(t, PrefabUnpackMode.OutermostRoot, InteractionMode.UserAction);
                         }
                         string path = AssetDatabase.GenerateUniqueAssetPath(
@@ -4713,7 +4713,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                     break;
                 }
                 default:
-                    throw new Exception($"知らない操作です: {action}");
+                    throw new Exception($"不明な操作です: {action}");
             }
 
             // 選択は持ち越さない（Inspector の窓などがほかの物を見に行かないように。D22）
@@ -5663,7 +5663,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                     if (!AssetDatabase.IsValidFolder(path)) throw new Exception($"フォルダではありません: {path}");
                     string want = AssetDatabase.GenerateUniqueAssetPath(path + "/" + (name == "" ? "New Folder" : name));
                     string guid = AssetDatabase.CreateFolder(path, System.IO.Path.GetFileName(want));
-                    if (string.IsNullOrEmpty(guid)) throw new Exception($"フォルダを作れませんでした: {want}");
+                    if (string.IsNullOrEmpty(guid)) throw new Exception($"フォルダを作成できませんでした: {want}");
                     result = AssetDatabase.GUIDToAssetPath(guid);
                     break;
                 }
@@ -5695,7 +5695,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                             // 拡張が CreateAssetMenu で登録したもの（VRChat の Expressions Menu など）
                             Type type = Type.GetType(GetArg("-typeName") ?? "");
                             if (type == null || !typeof(ScriptableObject).IsAssignableFrom(type) || type.IsAbstract)
-                                throw new Exception($"作れない型です: {GetArg("-typeName")}");
+                                throw new Exception($"作成できない型です: {GetArg("-typeName")}");
                             asset = ScriptableObject.CreateInstance(type);
                             ext = ".asset";
                             var menu = (CreateAssetMenuAttribute)Attribute.GetCustomAttribute(type, typeof(CreateAssetMenuAttribute));
@@ -5704,7 +5704,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                             break;
                         }
                         default:
-                            throw new Exception($"作れない種類です: {kind}");
+                            throw new Exception($"作成できない種類です: {kind}");
                     }
                     string target = AssetDatabase.GenerateUniqueAssetPath(path + "/" + (name == "" ? "New Asset" : name) + ext);
                     if (kind == "animator-controller")
@@ -5738,20 +5738,20 @@ Shader ""Hidden/UnibridgeSelection"" {
                     }
                     else if (!AssetDatabase.CopyAsset(path, target))
                     {
-                        throw new Exception($"写せませんでした: {path} → {target}");
+                        throw new Exception($"コピーできませんでした: {path} → {target}");
                     }
                     result = target;
                     break;
                 }
                 case "delete":
                 {
-                    if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path))) throw new Exception($"ありません: {path}");
+                    if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path))) throw new Exception($"見つかりません: {path}");
                     if (!AssetDatabase.MoveAssetToTrash(path)) throw new Exception($"ゴミ箱へ移せませんでした: {path}");
                     result = path;
                     break;
                 }
                 default:
-                    throw new Exception($"知らない操作です: {op}");
+                    throw new Exception($"不明な操作です: {op}");
             }
             // ★SaveAssets は呼ばない。ほかの未保存のアセット（本人が触っている途中のもの）まで書き出してしまう。
             //   作る・名前を変える・動かす・写す・消すは、どれもその場でファイルに反映される

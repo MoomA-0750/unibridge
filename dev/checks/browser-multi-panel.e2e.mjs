@@ -22,7 +22,7 @@ const n0 = await browserTabs().count();
 if (n0 < 2) {
   await browserTabs().first().click();
   const group = page.locator(".dv-groupview").filter({ has: browserTabs().first() }).first();
-  await group.getByRole("button", { name: /この帯にパネルを足す|Add a panel/ }).first().click();
+  await group.getByRole("button", { name: /この帯にパネルを追加|Add a panel/ }).first().click();
   await page.getByRole("menuitem", { name: /^(Browser|ブラウザ)$/ }).first().click();
   await page.waitForTimeout(1500);
 }

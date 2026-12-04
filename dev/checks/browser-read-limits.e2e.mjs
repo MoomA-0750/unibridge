@@ -72,7 +72,7 @@ const browserCount = () => browserTabs().count();
 const add = async () => {
   await page.keyboard.press("Escape");
   const group = page.locator(".dv-groupview").filter({ has: browserTabs().first() }).first();
-  await group.getByRole("button", { name: /この帯にパネルを足す|Add a panel/ }).first().click();
+  await group.getByRole("button", { name: /この帯にパネルを追加|Add a panel/ }).first().click();
   await page.getByRole("menuitem", { name: /^(Browser|ブラウザ)$/ }).first().click();
   await page.waitForTimeout(800);
 };

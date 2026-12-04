@@ -713,7 +713,7 @@ public static partial class UnibridgeTools
             if (!string.Equals(actualMethod, expectedMethod, StringComparison.Ordinal))
                 throw new Exception(
                     $"stale_view: {menuPath} は {expectedMethod} のはずでしたが、"
-                    + $"現在は {actualMethod} です。一覧を取り直してください");
+                    + $"現在は {actualMethod} です。一覧を再読み込みしてください");
 
             bool viaMenuCommand = TakesMenuCommand(method);
             bool playModeBefore = EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;

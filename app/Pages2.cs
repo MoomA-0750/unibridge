@@ -23,7 +23,7 @@ sealed class ProjectsPage : PageBase
 
         // 置き場
         var rootRow = new StackPanel { Spacing = 8 };
-        rootRow.Children.Add(Ui.Text(L.T("プロジェクトの置き場", "Projects folder"), 14, bold: true));
+        rootRow.Children.Add(Ui.Text(L.T("プロジェクトの保存先", "Projects folder"), 14, bold: true));
         rootRow.Children.Add(rootText);
         rootRow.Children.Add(actualText);
         rootRow.Children.Add(Ui.Text(L.T("この直下の Unity プロジェクトが unibridge の一覧に出ます。", "Unity projects directly under this folder appear in unibridge."), 12, dim: true));
@@ -48,11 +48,11 @@ sealed class ProjectsPage : PageBase
         Grid.SetColumn(clone, 1);
         cloneRow.Children.Add(url); cloneRow.Children.Add(clone);
         var cloneBox = new StackPanel { Spacing = 8 };
-        cloneBox.Children.Add(Ui.Text(L.T("リポジトリからプロジェクトを足す", "Add a project from a repository"), 14, bold: true));
+        cloneBox.Children.Add(Ui.Text(L.T("リポジトリからプロジェクトを追加", "Add a project from a repository"), 14, bold: true));
         cloneBox.Children.Add(cloneRow);
         Body.Children.Add(Card(cloneBox));
 
-        Body.Children.Add(Ui.Text(L.T("置き場にあるプロジェクト", "Projects in the folder"), 18, bold: true));
+        Body.Children.Add(Ui.Text(L.T("保存先にあるプロジェクト", "Projects in the folder"), 18, bold: true));
         Body.Children.Add(projects);
         Body.Children.Add(Btn(L.T("更新", "Refresh"), () => _ = Load()));
 
@@ -81,10 +81,10 @@ sealed class ProjectsPage : PageBase
     {
         var info = await ServerProbe.Fetch(app.Cfg);
         actualText.Text = info == null
-            ? L.T("サーバーに届かないので、実際の置き場は分かりません。", "The server is not reachable, so the actual folder is unknown.")
+            ? L.T("サーバーに接続できないため、実際の保存先を確認できません。", "The server is not reachable, so the actual folder is unknown.")
             : ServerProbe.SamePath(info.ProjectsRoot, app.Cfg.ProjectsRoot)
                 ? L.T($"サーバーも同じ場所を読んでいます（{info.Projects.Length} 件）。", $"The server reads the same folder ({info.Projects.Length} projects).")
-                : L.T($"動いているサーバーは別の場所を読んでいます: {info.ProjectsRoot}（{ServerProbe.OriginText(info.RootOrigin)}・{info.Projects.Length} 件）。{(app.Sup.Backend.Adopted ? "そのサーバーは先に立っていたもの（このアプリが起こしたものではない）なので、ここでの変更は効きません。" : "再起動すると、ここの設定に合わせて読み直します。")}",
+                : L.T($"動いているサーバーは別の場所を読んでいます: {info.ProjectsRoot}（{ServerProbe.OriginText(info.RootOrigin)}・{info.Projects.Length} 件）。{(app.Sup.Backend.Adopted ? "そのサーバーはこのアプリが起動したものではないため、ここでの変更は反映されません。" : "再起動すると、この設定が反映されます。")}",
                       $"The running server reads another folder: {info.ProjectsRoot} ({ServerProbe.OriginText(info.RootOrigin)}, {info.Projects.Length} projects). {(app.Sup.Backend.Adopted ? "It was not started by this app, so changing it here has no effect." : "It will follow this setting after a restart.")}");
     }
 
@@ -124,7 +124,7 @@ sealed class ProjectsPage : PageBase
             return l;
         });
         projects.Children.Clear();
-        if (items.Count == 0) projects.Children.Add(Ui.Text(Directory.Exists(root) ? L.T("Unity プロジェクトが見つかりません。", "No Unity projects found.") : L.T("置き場のフォルダがまだありません。", "The folder does not exist yet."), 13, dim: true));
+        if (items.Count == 0) projects.Children.Add(Ui.Text(Directory.Exists(root) ? L.T("Unity プロジェクトが見つかりません。", "No Unity projects found.") : L.T("保存先のフォルダがまだありません。", "The folder does not exist yet."), 13, dim: true));
         foreach (var (name, path, ver, branch) in items)
         {
             var info = new StackPanel { Spacing = 2 };
@@ -149,7 +149,7 @@ sealed class ProjectsPage : PageBase
     {
         Append(log, $"> git -C {path} pull --ff-only");
         var code = await Ui.Run(Git(), $"-C \"{path}\" pull --ff-only", s => Append(log, s));
-        Append(log, code == 0 ? "OK" : L.T($"失敗（終了コード {code}）", $"Failed (exit code {code})"));
+        Append(log, code == 0 ? "OK" : L.T($"失敗しました（終了コード {code}）", $"Failed (exit code {code})"));
         await Load();
     }
 
@@ -159,7 +159,7 @@ sealed class ProjectsPage : PageBase
         Directory.CreateDirectory(app.Cfg.ProjectsRoot);
         Append(log, $"> git clone {url}");
         var code = await Ui.Run(Git(), $"clone \"{url}\"", s => Append(log, s), app.Cfg.ProjectsRoot);
-        Append(log, code == 0 ? L.T("クローンしました。", "Cloned.") : L.T($"失敗（終了コード {code}）。Git が入っているか確かめてください（セットアップ）。", $"Failed (exit code {code}). Check that Git is installed (Setup)."));
+        Append(log, code == 0 ? L.T("クローンしました。", "Cloned.") : L.T($"失敗しました（終了コード {code}）。Git がインストールされているか「セットアップ」で確認してください。", $"Failed (exit code {code}). Check that Git is installed (Setup)."));
         await Load();
     }
 
@@ -172,7 +172,7 @@ sealed class ProjectsPage : PageBase
     {
         repos.Children.Clear();
         var exe = VrcGet();
-        if (exe == null) { repos.Children.Add(Ui.Text(L.T("vrc-get が見つかりません（セットアップで入れられます）。", "vrc-get was not found (you can install it in Setup)."), 13, dim: true)); return; }
+        if (exe == null) { repos.Children.Add(Ui.Text(L.T("vrc-get が見つかりません。「セットアップ」からインストールできます。", "vrc-get was not found (you can install it in Setup)."), 13, dim: true)); return; }
         var lines = new List<string>();
         await Ui.Run(exe, "repo list", s => lines.Add(s));
         var shown = 0;
@@ -200,7 +200,7 @@ sealed class ProjectsPage : PageBase
         if (exe == null || url.Length == 0) return;
         Append(log, $"> vrc-get repo {verb} {url}");
         var code = await Ui.Run(exe, $"repo {verb} \"{url}\"", s => Append(log, s));
-        Append(log, code == 0 ? "OK" : L.T($"失敗（終了コード {code}）", $"Failed (exit code {code})"));
+        Append(log, code == 0 ? "OK" : L.T($"失敗しました（終了コード {code}）", $"Failed (exit code {code})"));
         await LoadRepos();
     }
 }
@@ -217,7 +217,7 @@ sealed class DownloadsPage : PageBase
     public DownloadsPage(App app) : base(L.T("ダウンロード", "Downloads"))
     {
         this.app = app;
-        Body.Children.Add(Ui.Text(L.T("画面の中のブラウザ（BOOTH など）で落としたファイルです。", "Files downloaded by the in-app browser (BOOTH etc.)."), 13, dim: true));
+        Body.Children.Add(Ui.Text(L.T("画面の中のブラウザ（BOOTH など）でダウンロードしたファイルです。", "Files downloaded by the in-app browser (BOOTH etc.)."), 13, dim: true));
         Body.Children.Add(Ui.Text(app.Cfg.DownloadsDir, 12, dim: true));
         deleteBtn = Btn(L.T("選んだものを削除", "Delete selected"), () => _ = Delete(), false);
         deleteBtn.IsEnabled = false;
@@ -283,8 +283,8 @@ sealed class DownloadsPage : PageBase
         // ContentDialog は押しても出なかった（実機 12-01）。ほかの確認と同じ ConfirmWindow（別窓）にする
         var ok = await ConfirmWindow.Ask(
             L.T($"{sel.Count} 件を削除しますか？", $"Delete {sel.Count} item(s)?"),
-            L.T("ごみ箱には入りません。元に戻せません。\n\n", "They will not go to the Recycle Bin and cannot be restored.\n\n") + string.Join("\n", sel.Take(8).Select(i => "・" + Path.GetFileName(i.Path))) + (sel.Count > 8 ? "\n…" : ""),
-            L.T("削除", "Delete"), L.T("やめる", "Cancel"));
+            L.T("ごみ箱には移動されず、元に戻せません。\n\n", "They will not go to the Recycle Bin and cannot be restored.\n\n") + string.Join("\n", sel.Take(8).Select(i => "・" + Path.GetFileName(i.Path))) + (sel.Count > 8 ? "\n…" : ""),
+            L.T("削除", "Delete"), L.T("キャンセル", "Cancel"));
         if (!ok) return;
         await Task.Run(() =>
         {
@@ -340,15 +340,15 @@ sealed class GeneralPage : PageBase
         ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text("Redis", 12, dim: true), pRedis } });
 
         var rMode = new ComboBox { MinWidth = 260 };
-        rMode.Items.Add(new ComboBoxItem { Content = L.T("自動（立っていればそれを使い、無ければ同梱のを起こす）", "Auto (use a running one, otherwise start the bundled one)"), Tag = "auto" });
-        rMode.Items.Add(new ComboBoxItem { Content = L.T("決めた Redis だけを使う（同梱のは起こさない）", "Use only the Redis below (never start the bundled one)"), Tag = "external" });
+        rMode.Items.Add(new ComboBoxItem { Content = L.T("自動（起動済みのものを使い、無ければ同梱のものを起動）", "Auto (use a running one, otherwise start the bundled one)"), Tag = "auto" });
+        rMode.Items.Add(new ComboBoxItem { Content = L.T("指定した Redis だけを使う（同梱のものは起動しない）", "Use only the Redis below (never start the bundled one)"), Tag = "external" });
         rMode.SelectedIndex = s.RedisMode == "external" ? 1 : 0;
         var rHost = new TextBox { Text = s.RedisHost ?? "", PlaceholderText = "127.0.0.1", Width = 220 };
         var rPass = new PasswordBox { Password = s.RedisPassword ?? "", Width = 220 };
         var redisBox = new StackPanel { Spacing = 8 };
         redisBox.Children.Add(rMode);
         redisBox.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = {
-            new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("ホスト（決めた Redis のとき）", "Host (for the fixed Redis)"), 12, dim: true), rHost } },
+            new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("ホスト（指定した Redis を使うとき）", "Host (for the fixed Redis)"), 12, dim: true), rHost } },
             new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("パスワード（あれば）", "Password (if any)"), 12, dim: true), rPass } } } });
 
         var save = Btn(L.T("保存", "Save"), () =>
@@ -362,11 +362,11 @@ sealed class GeneralPage : PageBase
             bar.IsOpen = true;
         }, true);
 
-        Section(L.T("表示の言葉", "Language"), lang);
-        Section(L.T("ログオンしたとき自動で起こす", "Start when I sign in"), auto);
+        Section(L.T("表示言語", "Language"), lang);
+        Section(L.T("サインイン時に自動で起動", "Start when I sign in"), auto);
         Section(L.T("Unity Editor", "Unity Editor"), unityRow, L.T("空なら既定（2022.3.22f1）の場所を見ます。", "If empty, the default location (2022.3.22f1) is used."));
-        Section(L.T("口（ポート）", "Ports"), ports, L.T("このパソコンの中だけで使います。変えたときは再起動が要ります。", "Used only on this PC. A restart is needed after changing."));
-        Section("Redis", redisBox, L.T("Redis の口は上の「口」の Redis。事前に立てた Redis（Docker・WSL・別のマシン）があれば自動で使います。", "The port is the Redis one above. A Redis you started beforehand (Docker, WSL, another machine) is used automatically."));
+        Section(L.T("ポート", "Ports"), ports, L.T("このパソコンの中だけで使います。変更後は再起動が必要です。", "Used only on this PC. A restart is needed after changing."));
+        Section("Redis", redisBox, L.T("Redis のポートは上の「ポート」で設定します。起動済みの Redis（Docker・WSL・別のマシン）があれば自動で使います。", "The port is the Redis one above. A Redis you started beforehand (Docker, WSL, another machine) is used automatically."));
         Body.Children.Add(save);
         Body.Children.Add(bar);
         Body.Children.Add(Ui.Text(L.T($"設定ファイル: {app.Cfg.SettingsPath}", $"Settings file: {app.Cfg.SettingsPath}"), 12, dim: true));

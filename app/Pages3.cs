@@ -22,15 +22,15 @@ sealed class ServePage : PageBase
     public ServePage(App app, Window win) : base("Tailscale serve")
     {
         this.app = app; this.win = win;
-        Body.Children.Add(Ui.Text(L.T("このパソコンの口を、Tailscale のネットワーク（tailnet）の中だけに出す設定です。スマホなどから https で開くときに使います。", "Publishes a local port inside your Tailscale network (tailnet) only, e.g. to open unibridge from a phone over https."), 13, dim: true));
-        Body.Children.Add(Ui.Text(L.T("いま出しているもの", "Currently served"), 18, bold: true));
+        Body.Children.Add(Ui.Text(L.T("このパソコンのポートを Tailscale のネットワーク（tailnet）の中だけに公開します。スマホなどから https で開くときに使います。", "Publishes a local port inside your Tailscale network (tailnet) only, e.g. to open unibridge from a phone over https."), 13, dim: true));
+        Body.Children.Add(Ui.Text(L.T("公開中", "Currently served"), 18, bold: true));
         Body.Children.Add(Card(list));
         Body.Children.Add(Btn(L.T("更新", "Refresh"), () => _ = Load()));
 
         scheme.Items.Add("https"); scheme.Items.Add("http"); scheme.SelectedIndex = 0;
         var row1 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         row1.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("方式", "Scheme"), 12, dim: true), scheme } });
-        row1.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("tailnet 側の口", "Port"), 12, dim: true), port } });
+        row1.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("tailnet 側のポート", "Port"), 12, dim: true), port } });
         row1.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("パス", "Path"), 12, dim: true), path } });
         addBtn = Btn(L.T("追加", "Add"), () => _ = Add(), true);
         var row2 = new Grid { ColumnSpacing = 8 };
@@ -38,16 +38,16 @@ sealed class ServePage : PageBase
         row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var addCol = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { addBtn } };
         Grid.SetColumn(addCol, 1);
-        row2.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("出す先（口の番号・URL・フォルダ）", "Target (port, URL or folder)"), 12, dim: true), target } });
+        row2.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("公開する対象（ポート番号・URL・フォルダ）", "Target (port, URL or folder)"), 12, dim: true), target } });
         row2.Children.Add(addCol);
-        var preset = Btn(L.T($"unibridge の画面（{app.Cfg.FrontPort}）を 443 で出す", $"Serve the unibridge UI ({app.Cfg.FrontPort}) on 443"), () =>
+        var preset = Btn(L.T($"unibridge の画面（{app.Cfg.FrontPort}）を 443 で公開", $"Serve the unibridge UI ({app.Cfg.FrontPort}) on 443"), () =>
         {
             scheme.SelectedIndex = 0; port.Value = 443; path.Text = "/"; target.Text = app.Cfg.FrontPort.ToString();
         });
         var form = new StackPanel { Spacing = 10 };
         form.Children.Add(Ui.Text(L.T("追加", "Add"), 14, bold: true));
         form.Children.Add(row1); form.Children.Add(row2); form.Children.Add(preset);
-        form.Children.Add(Ui.Text(L.T("同じ口・パスにすでにあるときは置き換わります。インターネットへは出ません（Funnel は使いません）。", "An existing entry on the same port/path is replaced. Nothing is exposed to the internet (Funnel is not used)."), 12, dim: true));
+        form.Children.Add(Ui.Text(L.T("同じポート・パスに既にある設定は置き換えられます。インターネットには公開されません（Funnel は使いません）。", "An existing entry on the same port/path is replaced. Nothing is exposed to the internet (Funnel is not used)."), 12, dim: true));
         Body.Children.Add(Card(form));
         Body.Children.Add(log);
         Loaded += (_, _) => _ = Load();
@@ -64,17 +64,17 @@ sealed class ServePage : PageBase
         addBtn.IsEnabled = exe != null;
         if (exe == null)
         {
-            list.Children.Add(Ui.Text(L.T("Tailscale が見つかりません。「セットアップ」で入れられます。", "Tailscale was not found. You can install it in Setup."), 13, dim: true));
+            list.Children.Add(Ui.Text(L.T("Tailscale が見つかりません。「セットアップ」からインストールできます。", "Tailscale was not found. You can install it in Setup."), 13, dim: true));
             return;
         }
         var lines = new List<string>();
         var code = await Ui.Run(exe, "serve status --json", s => lines.Add(s));
         var text = string.Join("\n", lines);
-        if (code != 0) { list.Children.Add(Ui.Text(L.T("状態を読めませんでした: ", "Could not read the status: ") + text, 13)); return; }
+        if (code != 0) { list.Children.Add(Ui.Text(L.T("状態を取得できませんでした: ", "Could not read the status: ") + text, 13)); return; }
         List<Entry> entries;
         try { entries = Parse(text); }
-        catch (Exception e) { list.Children.Add(Ui.Text(L.T("状態を読めませんでした: ", "Could not read the status: ") + e.Message, 13)); return; }
-        if (entries.Count == 0) { list.Children.Add(Ui.Text(L.T("何も出していません。", "Nothing is being served."), 13, dim: true)); return; }
+        catch (Exception e) { list.Children.Add(Ui.Text(L.T("状態を取得できませんでした: ", "Could not read the status: ") + e.Message, 13)); return; }
+        if (entries.Count == 0) { list.Children.Add(Ui.Text(L.T("公開しているものはありません。", "Nothing is being served."), 13, dim: true)); return; }
         foreach (var en in entries)
         {
             var url = $"{(en.Https ? "https" : "http")}://{en.Host}{(en.Port == (en.Https ? 443 : 80) ? "" : ":" + en.Port)}{en.Path}";
@@ -124,7 +124,7 @@ sealed class ServePage : PageBase
                     string kind, tgt;
                     if (v.TryGetProperty("Proxy", out var px)) { kind = "proxy"; tgt = px.GetString() ?? ""; }
                     else if (v.TryGetProperty("Path", out var pa)) { kind = "path"; tgt = L.T("ファイル・フォルダ ", "file/folder ") + pa.GetString(); }
-                    else if (v.TryGetProperty("Text", out var tx)) { kind = "text"; tgt = L.T("文字 ", "text ") + tx.GetString(); }
+                    else if (v.TryGetProperty("Text", out var tx)) { kind = "text"; tgt = L.T("テキスト ", "text ") + tx.GetString(); }
                     else if (v.TryGetProperty("Redirect", out var rd)) { kind = "redirect"; tgt = "redirect " + rd.GetString(); }
                     else { kind = "?"; tgt = v.ToString(); }
                     l.Add(new Entry(host, pn, https.Contains(pn), h.Name, kind, tgt, funnel.Contains(hp.Name)));
@@ -141,15 +141,15 @@ sealed class ServePage : PageBase
         if (exe == null) return;
         Append(log, "> tailscale " + args);
         var code = await Ui.Run(exe, args, s => Append(log, s));
-        Append(log, code == 0 ? "OK" : L.T($"失敗（終了コード {code}）", $"Failed (exit code {code})"));
+        Append(log, code == 0 ? "OK" : L.T($"失敗しました（終了コード {code}）", $"Failed (exit code {code})"));
         await Load();
     }
 
     async Task Add()
     {
         var t = target.Text.Trim();
-        if (t.Length == 0) { Append(log, L.T("出す先を入れてください。", "Enter a target.")); return; }
-        if (t.Contains('"')) { Append(log, L.T("出す先に引用符は使えません。", "The target cannot contain quotes.")); return; }
+        if (t.Length == 0) { Append(log, L.T("公開する対象を入力してください。", "Enter a target.")); return; }
+        if (t.Contains('"')) { Append(log, L.T("公開する対象に引用符は使えません。", "The target cannot contain quotes.")); return; }
         var p = (int)port.Value;
         var pth = path.Text.Trim();
         if (pth.Length == 0) pth = "/";
@@ -162,7 +162,7 @@ sealed class ServePage : PageBase
     async Task Remove(Entry e)
     {
         var url = $"{e.Host}:{e.Port}{e.Path}";
-        var ok = await ConfirmWindow.Ask(L.T("この設定を削除しますか？", "Remove this entry?"), url + "\n→ " + e.Target, L.T("削除", "Remove"), L.T("やめる", "Cancel"));
+        var ok = await ConfirmWindow.Ask(L.T("この設定を削除しますか？", "Remove this entry?"), url + "\n→ " + e.Target, L.T("削除", "Remove"), L.T("キャンセル", "Cancel"));
         if (!ok) return;
         var setPath = e.Kind == "tcp" || e.Path == "/" ? "" : $" --set-path={e.Path}";
         await Run($"serve {Flag(e)}{setPath} off");

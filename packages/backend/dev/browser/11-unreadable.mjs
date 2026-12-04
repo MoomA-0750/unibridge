@@ -1,7 +1,7 @@
 // 11. 置き場が読めないときの表示（「まだありません」と言わないこと）
 import { connect, shot, findByText, sleep } from "./lib.mjs";
 const { browser, page } = await connect();
-await (await findByText(page, "button", "読み直す", true)).click();
+await (await findByText(page, "button", "再読み込み", true)).click();
 await sleep(1200);
 await shot(page, "11a-置き場が読めない");
 const t = (await page.$$eval("[class*=dockPanelBody]", (els) =>

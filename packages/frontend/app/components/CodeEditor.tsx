@@ -162,23 +162,23 @@ const theme = EditorView.theme({
 
 /** 検索の窓などの文言（日本語のとき） */
 const PHRASES_JA: Record<string, string> = {
-  Find: "探す",
-  Replace: "置き換え",
+  Find: "検索",
+  Replace: "置換",
   next: "次",
   previous: "前",
   all: "すべて",
-  "match case": "大文字小文字",
+  "match case": "大文字と小文字を区別",
   regexp: "正規表現",
-  "by word": "単語で",
-  replace: "置き換え",
-  "replace all": "すべて置き換え",
+  "by word": "単語単位",
+  replace: "置換",
+  "replace all": "すべて置換",
   close: "閉じる",
-  "Go to line": "行へ移る",
-  go: "移る",
-  "Folded lines": "たたんだ行",
-  "Unfolded lines": "広げた行",
-  "Fold line": "行をたたむ",
-  "Unfold line": "行を広げる",
+  "Go to line": "行へ移動",
+  go: "移動",
+  "Folded lines": "折りたたんだ行",
+  "Unfolded lines": "展開した行",
+  "Fold line": "行を折りたたむ",
+  "Unfold line": "行を展開",
 };
 
 export function CodeEditor({

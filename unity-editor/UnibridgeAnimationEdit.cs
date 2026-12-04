@@ -142,7 +142,7 @@ public static partial class UnibridgeTools
                         AnimationUtility.SetEditorCurve(clip, binding, null);
                         break;
                     default:
-                        throw new Exception($"知らない操作です: {o.op}");
+                        throw new Exception($"不明な操作です: {o.op}");
                 }
                 existing = AnimationUtility.GetCurveBindings(clip);
                 changed++;

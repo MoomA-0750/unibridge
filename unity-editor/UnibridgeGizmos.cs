@@ -685,7 +685,7 @@ public static partial class UnibridgeTools
             else
             {
                 self = ObjectOfId(GetArg("-targetId"));
-                if (self == null) throw new Exception("対象の物が見つかりません");
+                if (self == null) throw new Exception("対象のオブジェクトが見つかりません");
                 targets.Add(self);
                 foreach (Component c in self.GetComponents<Component>()) if (c != null) targets.Add(c);
             }
@@ -741,7 +741,7 @@ public static partial class UnibridgeTools
             {
                 TryLoadScene(out string _);
                 GameObject go = ObjectOfId(GetArg("-targetId"));
-                if (go == null) throw new Exception("対象の物が見つかりません");
+                if (go == null) throw new Exception("対象のオブジェクトが見つかりません");
                 // ★EditorUtility.CollectDependencies は骨（Transform）をたどってアバター全体まで拾う（靴で 168 件）。
                 //   その物のコンポーネントが直接指すアセットと、そのアセットが使っているものだけにする
                 var direct = new HashSet<string>();
@@ -786,7 +786,7 @@ public static partial class UnibridgeTools
     {
         try
         {
-            if (EditorApplication.isPlaying) throw new Exception("Play 中はシーンを開け閉めできません");
+            if (EditorApplication.isPlaying) throw new Exception("Play 中はシーンを開いたり閉じたりできません");
             string op = GetArg("-op") ?? "";
             // 起き直した直後はシーンが開いていない。先にアクティブなシーンを開いておく
             TryLoadScene(out string _);
@@ -818,7 +818,7 @@ public static partial class UnibridgeTools
                     UnityEngine.SceneManagement.SceneManager.SetActiveScene(found);
                     break;
                 default:
-                    throw new Exception($"知らない操作です: {op}");
+                    throw new Exception($"不明な操作です: {op}");
             }
             Debug.Log($"[UnibridgeTools] scene-op {op} {path}");
         }
@@ -851,10 +851,10 @@ public static partial class UnibridgeTools
             switch (op)
             {
                 case "start":
-                    if (Lightmapping.isRunning || StaticOcclusionCulling.isRunning) throw new Exception("ほかのベイクが動いています");
+                    if (Lightmapping.isRunning || StaticOcclusionCulling.isRunning) throw new Exception("ほかのベイクを実行中です");
                     if (kind == "occlusion")
                     {
-                        if (!StaticOcclusionCulling.GenerateInBackground()) throw new Exception("オクルージョンのベイクを始められませんでした（Occluder Static の物がありますか）");
+                        if (!StaticOcclusionCulling.GenerateInBackground()) throw new Exception("オクルージョンのベイクを始められませんでした（Occluder Static のオブジェクトがあるか確認してください）");
                     }
                     else if (!Lightmapping.BakeAsync()) throw new Exception("ライトのベイクを始められませんでした");
                     break;
@@ -875,7 +875,7 @@ public static partial class UnibridgeTools
                 case "status":
                     break;
                 default:
-                    throw new Exception($"知らない操作です: {op}");
+                    throw new Exception($"不明な操作です: {op}");
             }
             bool running = kind == "occlusion" ? StaticOcclusionCulling.isRunning : Lightmapping.isRunning;
             float progress = kind == "occlusion" ? (running ? 0f : 1f) : (running ? Lightmapping.buildProgress : 1f);

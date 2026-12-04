@@ -63,7 +63,7 @@ public static partial class UnibridgeTools
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
             if (clip == null) throw new Exception($"クリップが見つかりません: {clipPath}");
             GameObject root = ObjectOfId(GetArg("-rootId"));
-            if (root == null) throw new Exception("当てる先の物が見つかりません");
+            if (root == null) throw new Exception("適用先のオブジェクトが見つかりません");
             scrubRoot = root;
             scrubClip = clip;
             scrubTime = Mathf.Clamp(ParseFloatArg("-time", 0f), 0f, Mathf.Max(0f, clip.length));
@@ -168,9 +168,9 @@ public static partial class UnibridgeTools
         var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
         if (clip == null) throw new Exception($"録画するクリップが見つかりません: {clipPath}");
         GameObject root = ObjectOfId(GetArg("-recordRoot"));
-        if (root == null) throw new Exception("録画の根の物が見つかりません");
+        if (root == null) throw new Exception("録画のルートのオブジェクトが見つかりません");
         if (go != root && !go.transform.IsChildOf(root.transform))
-            throw new Exception($"{go.name} はクリップを当てている {root.name} の外にあるので、録画できません");
+            throw new Exception($"{go.name} はクリップを適用している {root.name} の外にあるため、録画できません");
         float fps = clip.frameRate > 0 ? clip.frameRate : 60f;
         float time = Mathf.Max(0f, Mathf.Round(ParseFloatArg("-recordTime", 0f) * fps) / fps);
         string path = AnimationUtility.CalculateTransformPath(go.transform, root.transform);

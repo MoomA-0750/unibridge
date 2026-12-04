@@ -348,7 +348,7 @@ export async function vrcgetUpdate(
       if (!stillOutdatedIds.has(id)) {
         remaining.delete(id);
         updated.push({ id, version: ver });
-        onLog?.(`${id} は ${packageId} の依存として一緒に更新されました`);
+        onLog?.(`${id} も ${packageId} の依存パッケージとして更新されました`);
       }
     }
   }

@@ -2,7 +2,7 @@
 //    どう並ぶか。行の幅がどうなるかも見る
 import { connect, shot, findByText, sleep } from "./lib.mjs";
 const { browser, page } = await connect();
-await (await findByText(page, "button", "読み直す", true)).click();
+await (await findByText(page, "button", "再読み込み", true)).click();
 await sleep(1200);
 await shot(page, "09a-警告バッジ");
 const info = await page.evaluate(() => {

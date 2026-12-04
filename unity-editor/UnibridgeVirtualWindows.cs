@@ -1373,7 +1373,7 @@ public static partial class UnibridgeTools
             if (score < bestScore) { bestScore = score; best = e; }
         }
         if (best == null)
-            throw new Exception("押そうとした部品が今の窓に見当たりません。撮り直してください");
+            throw new Exception("操作しようとした要素がウィンドウに見つかりません。表示を更新してからやり直してください");
         Vector2 shift = new Vector2(best.x - a.x, best.y - a.y);
         if (shift.sqrMagnitude > 0.25f)
             Debug.Log($"{WindowTag} 撮ったあとで部品が動いていたので、押す点を ({shift.x},{shift.y}) ずらします: {a.style} '{a.text}'");

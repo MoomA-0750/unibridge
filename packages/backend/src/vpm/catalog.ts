@@ -114,7 +114,7 @@ function toCatalogPackage(
     ...(installedVersion !== undefined ? { installedVersion } : {}),
     installable: version !== null,
     ...(version === null
-      ? { reason: "このパッケージにはプレリリース版しかないため、この画面からは入れられません" }
+      ? { reason: "このパッケージにはプレリリースのバージョンしかないため、ここからはインストールできません" }
       : {}),
   };
 }

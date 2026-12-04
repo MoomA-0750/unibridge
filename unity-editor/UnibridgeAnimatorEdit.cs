@@ -89,7 +89,7 @@ public static partial class UnibridgeTools
     {
         if (!int.TryParse(id, out int iid)) throw new Exception($"{what} の id が読めません: {id}");
         if (EditorUtility.InstanceIDToObject(iid) is T o) return o;
-        throw new Exception($"{what} が見つかりません（読み直してください）: {id}");
+        throw new Exception($"{what} が見つかりません（再読み込みしてください）: {id}");
     }
 
     public static void EditAnimatorController()
@@ -247,14 +247,14 @@ public static partial class UnibridgeTools
                         case "delete-transition":
                         {
                             AnimatorStateTransition[] list = TransitionsOf(o, out var remove);
-                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（再読み込みしてください）");
                             remove(list[o.index]);
                             break;
                         }
                         case "set-transition":
                         {
                             AnimatorStateTransition[] list = TransitionsOf(o, out var _);
-                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（再読み込みしてください）");
                             AnimatorStateTransition t = list[o.index];
                             t.hasExitTime = o.hasExitTime;
                             t.exitTime = o.exitTime;
@@ -282,14 +282,14 @@ public static partial class UnibridgeTools
                         }
                         case "remove-layer":
                         {
-                            if (o.index < 0 || o.index >= controller.layers.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= controller.layers.Length) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
                             controller.RemoveLayer(o.index);
                             break;
                         }
                         case "rename-layer":
                         {
                             var ls = controller.layers;
-                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
                             if (string.IsNullOrWhiteSpace(o.name)) throw new Exception("名前がありません");
                             ls[o.index].name = controller.MakeUniqueLayerName(o.name);
                             controller.layers = ls;
@@ -298,7 +298,7 @@ public static partial class UnibridgeTools
                         case "set-layer":
                         {
                             var ls = controller.layers;
-                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
                             ls[o.index].defaultWeight = Mathf.Clamp01(o.value);
                             if (!string.IsNullOrEmpty(o.paramType))
                             {
@@ -319,7 +319,7 @@ public static partial class UnibridgeTools
                         case "move-layer":
                         {
                             var ls = controller.layers.ToList();
-                            if (o.index < 0 || o.index >= ls.Count || o.toIndex < 0 || o.toIndex >= ls.Count) throw new Exception("レイヤーが見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= ls.Count || o.toIndex < 0 || o.toIndex >= ls.Count) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
                             var l = ls[o.index];
                             ls.RemoveAt(o.index);
                             ls.Insert(o.toIndex, l);
@@ -381,7 +381,7 @@ public static partial class UnibridgeTools
                         case "remove-blend-child":
                         {
                             var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
-                            if (o.index < 0 || o.index >= tree.children.Length) throw new Exception("ブレンドツリーの子が見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= tree.children.Length) throw new Exception("ブレンドツリーの子が見つかりません（再読み込みしてください）");
                             tree.RemoveChild(o.index);
                             break;
                         }
@@ -389,7 +389,7 @@ public static partial class UnibridgeTools
                         {
                             var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
                             var cs = tree.children;
-                            if (o.index < 0 || o.index >= cs.Length) throw new Exception("ブレンドツリーの子が見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= cs.Length) throw new Exception("ブレンドツリーの子が見つかりません（再読み込みしてください）");
                             if (!(cs[o.index].motion is BlendTree))
                             {
                                 if (string.IsNullOrEmpty(o.motionPath)) cs[o.index].motion = null;
@@ -436,7 +436,7 @@ public static partial class UnibridgeTools
                                 assign = v => m.behaviours = v;
                             }
                             var live = list.Where(b => b != null).ToArray();
-                            if (o.index < 0 || o.index >= live.Length) throw new Exception("Behaviour が見つかりません（読み直してください）");
+                            if (o.index < 0 || o.index >= live.Length) throw new Exception("Behaviour が見つかりません（再読み込みしてください）");
                             StateMachineBehaviour target = live[o.index];
                             if (o.op == "remove-behaviour")
                             {
@@ -447,14 +447,14 @@ public static partial class UnibridgeTools
                             {
                                 var so = new SerializedObject(target);
                                 SerializedProperty prop = so.FindProperty(o.path);
-                                if (prop == null) throw new Exception($"欄が見つかりません: {o.path}");
+                                if (prop == null) throw new Exception($"プロパティが見つかりません: {o.path}");
                                 ApplyEditToProperty(prop, o.propType, o.editValue);
                                 so.ApplyModifiedProperties();
                             }
                             break;
                         }
                         default:
-                            throw new Exception($"知らない操作です: {o.op}");
+                            throw new Exception($"不明な操作です: {o.op}");
                     }
                     changed++;
                 }

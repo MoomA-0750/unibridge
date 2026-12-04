@@ -119,8 +119,8 @@ public partial class App : Application
                 var list = string.Join("\n", chk.Blockers.Select(b => "・" + b));
                 var ok = await ConfirmWindow.Ask(
                     L.T($"{verb}しますか？", $"Really {verb}?"),
-                    L.T($"いま仕事の途中です。{verb}すると中断されます。", $"Work is in progress. It will be interrupted if you {verb}.") + "\n\n" + list,
-                    L.T($"{verb}する", verb[..1].ToUpper() + verb[1..]), L.T("やめる", "Cancel"));
+                    L.T($"処理中の作業があります。{verb}すると中断されます。", $"Work is in progress. It will be interrupted if you {verb}.") + "\n\n" + list,
+                    L.T($"{verb}する", verb[..1].ToUpper() + verb[1..]), L.T("キャンセル", "Cancel"));
                 if (!ok) return "cancelled";
                 force = true;
             }

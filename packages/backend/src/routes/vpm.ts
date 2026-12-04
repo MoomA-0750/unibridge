@@ -584,7 +584,7 @@ vpmRouter.post(
               if (nowInstalled.has(id)) {
                 remaining.splice(remaining.indexOf(id), 1);
                 skipped.push({ id, by: packageId });
-                await sseLog(stream, `${id} は ${packageId} の依存として一緒に入りました`);
+                await sseLog(stream, `${id} も ${packageId} の依存パッケージとしてインストールされました`);
               }
             }
           }

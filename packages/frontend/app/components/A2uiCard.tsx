@@ -59,19 +59,19 @@ export function parseA2uiSpec(text: string): A2uiSpec | { error: string } | null
     return null;
   }
   const messages = Array.isArray(raw) ? raw : [raw];
-  if (messages.length !== 1) return { error: "createSurface は 1 件だけ" };
+  if (messages.length !== 1) return { error: "createSurface は 1 件だけにしてください" };
   const m = messages[0] as Partial<Created> | undefined;
   const cs = m?.createSurface;
-  if (!cs || m?.version !== "1.0") return { error: 'version "1.0" の createSurface が必要' };
-  if (!Array.isArray(cs.components) || cs.components.length === 0) return { error: "components が空" };
-  if (cs.components.length > MAX_COMPONENTS) return { error: `部品が多すぎる（${MAX_COMPONENTS} まで）` };
+  if (!cs || m?.version !== "1.0") return { error: 'version "1.0" の createSurface が必要です' };
+  if (!Array.isArray(cs.components) || cs.components.length === 0) return { error: "components が空です" };
+  if (cs.components.length > MAX_COMPONENTS) return { error: `コンポーネントが多すぎます（${MAX_COMPONENTS} まで）` };
   for (const c of cs.components) {
     const name = String(c?.component);
-    if (!ALLOWED_COMPONENTS.includes(name)) return { error: `許可していない部品: ${name}` };
+    if (!ALLOWED_COMPONENTS.includes(name)) return { error: `許可されていないコンポーネント: ${name}` };
     if (name === "Button" && c.action) {
       const ev = (c.action as { event?: { name?: string } }).event;
-      if (!ev) return { error: "Button の action は event だけ使える" };
-      if (ev.name !== "send") return { error: `許可していない action 名: ${ev.name}` };
+      if (!ev) return { error: "Button の action には event だけを使えます" };
+      if (ev.name !== "send") return { error: `許可されていない action 名: ${ev.name}` };
     }
   }
   let bad: string | null = null;
@@ -80,7 +80,7 @@ export function parseA2uiSpec(text: string): A2uiSpec | { error: string } | null
       bad = String((v as Record<string, unknown>)["@call"]);
     }
   });
-  if (bad) return { error: `許可していない関数: ${bad}` };
+  if (bad) return { error: `許可されていない関数: ${bad}` };
   const created: Created = {
     version: "1.0",
     createSurface: { surfaceId: `a2ui-${Math.random().toString(36).slice(2, 8)}`, catalogId: CATALOG_ID, sendDataModel: false, components: cs.components, dataModel: cs.dataModel },
@@ -139,5 +139,5 @@ function A2uiCardInner({ spec }: { spec: A2uiSpec }) {
 export const A2uiCard = dynamic(() => Promise.resolve(A2uiCardInner), { ssr: false });
 
 export function A2uiError({ message }: { message: string }) {
-  return <p className={styles.mdP}>A2UI の描画をやめました（{message}）</p>;
+  return <p className={styles.mdP}>A2UI を表示できませんでした（{message}）</p>;
 }

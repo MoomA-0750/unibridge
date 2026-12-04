@@ -10,7 +10,7 @@ const panelText = async () => (await page.$$eval("[class*=dockPanelBody]", (els)
   els.map((e) => e.innerText).filter((t) => t.includes("置き場"))))[0] ?? "(見つからない)";
 
 // 一覧を読み直して、落ちるレシピを絞り込む（行が多いので）
-await (await findByText(page, "button", "読み直す", true)).click();
+await (await findByText(page, "button", "再読み込み", true)).click();
 await sleep(1000);
 const filter = await page.$('input[data-search][placeholder*="レシピ"]');
 await filter.click();

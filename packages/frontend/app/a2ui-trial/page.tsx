@@ -38,7 +38,7 @@ export default function A2uiTrialPage() {
   return (
     <div style={{ padding: 16, maxWidth: 560 }}>
       <ChoicesHostContext.Provider value={host}>
-        <AssistantMarkdown text={"これは試験ページです。\n\n" + fence(GOOD) + "\n\n許可しない部品:\n\n" + fence(BAD_COMPONENT) + "\n\n許可しない action:\n\n" + fence(BAD_ACTION)} />
+        <AssistantMarkdown text={"これは試験ページです。\n\n" + fence(GOOD) + "\n\n許可しないコンポーネント:\n\n" + fence(BAD_COMPONENT) + "\n\n許可しない action:\n\n" + fence(BAD_ACTION)} />
       </ChoicesHostContext.Provider>
       <pre data-testid="sent">{log.join("\n---\n")}</pre>
     </div>

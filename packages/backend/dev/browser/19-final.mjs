@@ -32,7 +32,7 @@ console.log("---- (a) 断られたとき ----");
 console.log((await panelText()).split("\n").slice(-6).join("\n"));
 
 // (b) 読み直す
-await (await findByText(page, "button", "読み直す", true)).click();
+await (await findByText(page, "button", "再読み込み", true)).click();
 await sleep(1500);
 console.log("---- (b) 読み直したあと ----");
 const after = await panelText();
