@@ -1,5 +1,6 @@
 // 読むモードは自動で取り直す（入・切の選択は無い）: ページの中の変化（1 秒ごとに数が増える）を取り直して出す。
 // 上の帯は一列（広い画面・狭い画面とも折り返さず、はみ出さない）。「⋮」に文字の大きさ・取り直し・映像との切り替えがある。
+// 文字の大きさは 1 行（「−」「今 n%」「＋」が横に並ぶ）で、メニューの項目はどれもアイコン付き。画面からはみ出さない。
 //   node dev/tofu/read-mode-fixture-server.js &   （127.0.0.1:3190。backend と同じ機械で）
 //   node dev/checks/browser-read-auto.e2e.mjs [画面=http://localhost:3107] [プロジェクト=batch-flow]
 //   SHOT=<フォルダ> を付けると、幅ごとの上の帯とメニューを撮る
@@ -53,14 +54,59 @@ for (const w of [1400, 800, 390, 320]) {
   assert.ok(c.spread <= 2, `幅 ${w} で一列（縦の中心のずれ ${c.spread}px）`);
   assert.ok(c.height <= 44, `幅 ${w} で帯が一段の高さ（${c.height}px）`);
   assert.ok(c.overflow <= 0 && c.right <= 0, `幅 ${w} ではみ出さない`);
+  // パネルが付け直されても（狭い幅で並びが変わる）、アドレス欄に今のページが出ている
+  await page.waitForTimeout(1500);
+  assert.match(await panel.locator("input[inputmode=url]").inputValue(), /3190\/clock/, `幅 ${w}: アドレス欄に今のページ`);
   if (SHOT) await bar.screenshot({ path: `${SHOT}/bar-${w}.png` });
+  await menuCheck(w);
 }
-// 「⋮」のメニュー: 文字の大きさ・取り直し・映像との切り替え・この端末で開く
+// 「⋮」のメニュー: 文字の大きさ（1 行）・取り直し・映像との切り替え・この端末で開く
+async function menuCheck(w) {
+  await panel.getByRole("button", { name: /^(その他|More)/ }).click();
+  for (const re of [/文字を大きくする|Larger text/, /文字を小さくする|Smaller text/, /文字の大きさを戻す|Reset text size/, /写しを取り直す|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
+    assert.ok(await page.getByRole("menuitem", { name: re }).isVisible(), `幅 ${w}: メニューに ${re}`);
+  }
+  for (const re of [/写しを取り直す|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
+    assert.ok(await page.getByRole("menuitem", { name: re }).isEnabled(), `幅 ${w}: ${re} を押せる`);
+  }
+  const m = await page.getByRole("menu").evaluate((menu) => {
+    const box = (re) => [...menu.querySelectorAll("[role=menuitem]")].find((b) => re.test(b.getAttribute("aria-label") ?? b.textContent))?.getBoundingClientRect();
+    const [minus, value, plus] = [/文字を小さく|Smaller/, /文字の大きさを戻す|Reset text size/, /文字を大きく|Larger/].map(box);
+    const mid = (r) => r.top + r.height / 2;
+    const rows = [...menu.querySelectorAll(":scope > li")];
+    const r = menu.getBoundingClientRect();
+    return {
+      oneRow: Math.max(mid(minus), mid(value), mid(plus)) - Math.min(mid(minus), mid(value), mid(plus)),
+      order: minus.right <= value.left && value.right <= plus.left,
+      value: [...menu.querySelectorAll("[role=menuitem]")].find((b) => /文字の大きさを戻す|Reset text size/.test(b.getAttribute("aria-label") ?? ""))?.textContent,
+      noIcon: rows.filter((li) => !li.querySelector("svg")).map((li) => li.textContent),
+      rows: rows.length,
+      inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+      clipped: [...menu.querySelectorAll("[class*=menuBarLabel]")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+    };
+  });
+  console.log(`メニュー 幅 ${w}:`, m);
+  assert.ok(m.oneRow <= 2, `幅 ${w}: 「−」「n%」「＋」が 1 行`);
+  assert.ok(m.order, `幅 ${w}: 「−」「n%」「＋」の順`);
+  assert.match(m.value ?? "", /^\d+%$/, `幅 ${w}: 今の値が出る`);
+  assert.equal(m.rows, 4, `幅 ${w}: 4 行（文字の大きさ・取り直し・映像・この端末）`);
+  assert.deepEqual(m.noIcon, [], `幅 ${w}: どの行にもアイコン`);
+  assert.ok(m.inside, `幅 ${w}: メニューが画面に収まる`);
+  assert.deepEqual(m.clipped, [], `幅 ${w}: 項目名が切れない`);
+  if (SHOT) await page.screenshot({ path: `${SHOT}/menu-${w}.png` });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+}
+// 文字の大きさ: 「＋」で 110%、今の値を押すと 100% に戻る。どちらもメニューは閉じない
 await panel.getByRole("button", { name: /^(その他|More)/ }).click();
-for (const re of [/文字を大きくする|Larger text/, /文字を小さくする|Smaller text/, /文字の大きさを戻す|Reset text size/, /写しを取り直す|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
-  assert.ok(await page.getByRole("menuitem", { name: re }).isVisible(), `メニューに ${re}`);
-}
-if (SHOT) await page.screenshot({ path: `${SHOT}/menu-320.png` });
+const zoomValue = () => page.getByRole("menuitem", { name: /文字の大きさを戻す|Reset text size/ });
+if ((await zoomValue().textContent()) !== "100%") await zoomValue().click();
+assert.ok(await zoomValue().isDisabled(), "100% のときは今の値を押せない");
+await page.getByRole("menuitem", { name: /文字を大きくする|Larger text/ }).click();
+assert.equal(await zoomValue().textContent(), "110%", "「＋」で 110%");
+await zoomValue().click();
+assert.equal(await zoomValue().textContent(), "100%", "今の値を押すと 100% に戻る");
+assert.ok(await page.getByRole("menu").isVisible(), "文字の大きさを変えてもメニューは閉じない");
 // 取り直す: 押すと数が進んだ写しが出る
 const r0 = await n();
 await page.getByRole("menuitem", { name: /写しを取り直す|Re-capture/ }).click();

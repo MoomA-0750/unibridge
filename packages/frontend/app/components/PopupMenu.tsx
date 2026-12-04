@@ -29,6 +29,23 @@ export type PopupItem = {
   keepOpen?: boolean;
   /** 右に出すキー（Unity と同じショートカット） */
   shortcut?: string;
+  /**
+   * 名前の右に並べる小さなボタン（文字の大きさの「−」「今の値」「＋」など）。
+   * これがある項目は行そのものは押せず、ボタンだけが押せる。押してもメニューは閉じない
+   */
+  inline?: PopupInlineButton[];
+};
+
+export type PopupInlineButton = {
+  key: string;
+  /** 読み上げ・指を置いたときの名前 */
+  label: string;
+  /** 見える中身（アイコンや「100%」） */
+  content: React.ReactNode;
+  onSelect: () => void;
+  disabled?: boolean;
+  /** 今の値を出すボタン（押せないときも薄くしない） */
+  value?: boolean;
 };
 
 function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
@@ -37,6 +54,36 @@ function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
     <ul className={styles.menuBarList} role="menu">
       {items.map((it) => {
         const hasChildren = (it.children?.length ?? 0) > 0;
+        const lead = it.icon ?? (
+          <span className={styles.menuBarCheck} aria-hidden>
+            {it.checked && <Icon name="check" size={12} />}
+          </span>
+        );
+        if (it.inline) {
+          // ★行は押せない。名前と、右に並べたボタン（それぞれが menuitem）
+          return (
+            <li key={it.key} role="none" className={it.separator ? styles.menuBarSeparated : undefined}>
+              <div role="group" aria-label={it.label} className={styles.menuInlineRow}>
+                {lead}
+                <span className={styles.menuBarLabel}>{it.label}</span>
+                {it.inline.map((b) => (
+                  <button
+                    key={b.key}
+                    type="button"
+                    role="menuitem"
+                    aria-label={b.label}
+                    title={b.label}
+                    className={b.value ? styles.menuInlineValue : styles.menuInlineButton}
+                    disabled={b.disabled}
+                    onClick={b.onSelect}
+                  >
+                    {b.content}
+                  </button>
+                ))}
+              </div>
+            </li>
+          );
+        }
         return (
           <li key={it.key} role="none" className={it.separator ? styles.menuBarSeparated : undefined}>
             <button
@@ -54,11 +101,7 @@ function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
               }}
             >
               {/* 絵のある項目は、印の欄の代わりに絵を出す（左の空きを二重にしない） */}
-              {it.icon ?? (
-                <span className={styles.menuBarCheck} aria-hidden>
-                  {it.checked && <Icon name="check" size={12} />}
-                </span>
-              )}
+              {lead}
               <span className={styles.menuBarLabel}>{it.label}</span>
               {it.shortcut && <kbd className={styles.menuBarShortcut}>{it.shortcut}</kbd>}
               {hasChildren && <Icon name={open === it.key ? "chevronDown" : "chevronRight"} size={12} />}

@@ -373,6 +373,7 @@ export const ja = {
   "browser.back": "戻る",
   "browser.forward": "進む",
   "browser.read_refresh": "写しを取り直す",
+  "browser.read_zoom": "文字の大きさ",
   "browser.read_zoom_out": "文字を小さくする",
   "browser.read_zoom_in": "文字を大きくする",
   "browser.read_zoom_reset": "文字の大きさを戻す（今 {n}%）",

@@ -1,4 +1,4 @@
-// 読むモードの文字の大きさ（A−／A＋）を画面で確かめる: iframe を「幅÷倍率」で作って iframe ごと拡大する・サーバーのページと同じ幅で描く・
+// 読むモードの文字の大きさ（「⋮」の「−」「n%」「＋」の 1 行）を画面で確かめる: iframe を「幅÷倍率」で作って iframe ごと拡大する・サーバーのページと同じ幅で描く・
 // 差分で直した後も倍率が残る・スクロールの送り先がずれない。
 //   node dev/checks/browser-read-zoom.e2e.mjs [画面=http://localhost:3107] [プロジェクト=batch-flow]
 // 前提: backend と画面、試験のページ（node dev/tofu/read-mode-fixture-server.js → 127.0.0.1:3190）が動いている
@@ -45,7 +45,7 @@ async function menu(fn) {
   if (await page.getByRole("menu").isVisible().catch(() => false)) await page.keyboard.press("Escape");
   return r;
 }
-// 今の倍率は「文字の大きさを戻す（今 n%）」の項目名に出る
+// 今の倍率は 1 行の真ん中のボタン（押すと 100% に戻す。読み上げ名は「文字の大きさを戻す（今 n%）」）に出る
 const zoomText = () => menu(async () => (await item(/文字の大きさを戻す|Reset text size/).textContent()).match(/(\d+)%/)?.[0]);
 const reset = { click: () => menu(() => item(/文字の大きさを戻す|Reset text size/).click()), textContent: zoomText };
 await open(URL1);

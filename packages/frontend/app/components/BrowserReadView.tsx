@@ -165,6 +165,13 @@ export function BrowserReadView({
     const c = lastPage(tab);
     return c ? { html: c.html, url: c.url, title: c.title } : null;
   });
+  // ★先に出したページは、パネルの帯（アドレス欄・戻る／進む）にも伝える。伝えないと、幅が変わってパネルが
+  //   付け直されたとき、ページが映っているのにアドレス欄が空のまま（取り直しが「同じ」で返り続ける時計のページなど）
+  useEffect(() => {
+    if (doc) onPage({ url: doc.url, title: doc.title });
+    // 作り直した最初の 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const zoomRef = useRef(zoom);

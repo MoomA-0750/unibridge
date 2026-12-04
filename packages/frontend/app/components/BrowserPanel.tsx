@@ -761,21 +761,43 @@ export function BrowserPanel({
             items={[
               ...(readMode
                 ? [
-                    { key: "zoom-in", label: t("browser.read_zoom_in"), keepOpen: true, disabled: readZoom >= 2, onSelect: () => setReadZoom(readZoom + 0.1) },
-                    { key: "zoom-out", label: t("browser.read_zoom_out"), keepOpen: true, disabled: readZoom <= 0.7, onSelect: () => setReadZoom(readZoom - 0.1) },
                     {
-                      key: "zoom-reset",
-                      label: t("browser.read_zoom_reset", { n: Math.round(readZoom * 100) }),
-                      keepOpen: true,
-                      disabled: readZoom === 1,
-                      onSelect: () => setReadZoom(1),
+                      // ★1 行に「−」「今 n%」「＋」。今の値を押すと 100% に戻す（100% のときは押せないが薄くしない）
+                      key: "zoom",
+                      label: t("browser.read_zoom"),
+                      icon: <Icon name="textSize" />,
+                      inline: [
+                        {
+                          key: "zoom-out",
+                          label: t("browser.read_zoom_out"),
+                          content: <Icon name="dash" />,
+                          disabled: readZoom <= 0.7,
+                          onSelect: () => setReadZoom(readZoom - 0.1),
+                        },
+                        {
+                          key: "zoom-reset",
+                          label: t("browser.read_zoom_reset", { n: Math.round(readZoom * 100) }),
+                          content: `${Math.round(readZoom * 100)}%`,
+                          value: true,
+                          disabled: readZoom === 1,
+                          onSelect: () => setReadZoom(1),
+                        },
+                        {
+                          key: "zoom-in",
+                          label: t("browser.read_zoom_in"),
+                          content: <Icon name="plus" />,
+                          disabled: readZoom >= 2,
+                          onSelect: () => setReadZoom(readZoom + 0.1),
+                        },
+                      ],
                     },
-                    { key: "refresh", label: t("browser.read_refresh"), separator: true, disabled: !ready, onSelect: () => setReadRefresh((n) => n + 1) },
+                    { key: "refresh", label: t("browser.read_refresh"), icon: <Icon name="recapture" />, separator: true, disabled: !ready, onSelect: () => setReadRefresh((n) => n + 1) },
                   ]
                 : []),
               {
                 key: "mode",
                 label: readMode ? t("browser.read_to_stream") : t("browser.read_mode_back"),
+                icon: <Icon name={readMode ? "video" : "book"} />,
                 separator: readMode,
                 disabled: !ready,
                 onSelect: () => setReadMode(!readMode),
@@ -783,6 +805,7 @@ export function BrowserPanel({
               {
                 key: "open-client",
                 label: t("browser.open_in_client"),
+                icon: <Icon name="external" />,
                 separator: true,
                 disabled: !/^https?:\/\//i.test(page.url),
                 onSelect: () => window.open(page.url, "_blank", "noopener,noreferrer"),

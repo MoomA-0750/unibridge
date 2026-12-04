@@ -363,6 +363,7 @@ export const en: Record<keyof typeof ja, string> = {
   "browser.back": "Back",
   "browser.forward": "Forward",
   "browser.read_refresh": "Re-capture the page",
+  "browser.read_zoom": "Text size",
   "browser.read_zoom_out": "Smaller text",
   "browser.read_zoom_in": "Larger text",
   "browser.read_zoom_reset": "Reset text size (now {n}%)",

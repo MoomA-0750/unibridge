@@ -5335,6 +5335,63 @@ input.field[type="search"] {
   white-space: nowrap;
 }
 
+/* 名前の右に小さなボタンを並べる行（文字の大きさの「−」「100%」「＋」）。行そのものは押せない */
+.menuInlineRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 2px 4px 2px 6px;
+  font-size: var(--ui-font);
+  color: var(--foreground);
+}
+
+.menuInlineButton,
+.menuInlineValue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: var(--control-h);
+  padding: 0;
+  font: inherit;
+  color: var(--foreground);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.menuInlineButton {
+  width: var(--control-h);
+}
+
+/* 今の値。幅を決めて、数が変わっても「−」「＋」が動かないようにする */
+.menuInlineValue {
+  min-width: 5ch;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  border-color: transparent;
+}
+
+.menuInlineButton:hover:not(:disabled),
+.menuInlineValue:hover:not(:disabled),
+.menuInlineButton:focus-visible,
+.menuInlineValue:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.menuInlineButton:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* 100% のときは押しても変わらないが、今の値なので薄くしない */
+.menuInlineValue:disabled {
+  cursor: default;
+}
+
 /* 下の階層（広い画面）: 右に出す */
 .menuBarSub {
   position: absolute;
@@ -5486,6 +5543,8 @@ input.field[type="search"] {
   z-index: 70;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  /* ★中のメニューと同じ角の丸み。無いと、送りの枠が影を四角く切って角の外に灰色の地が出る */
+  border-radius: 8px;
 }
 
 /* ---------------------------------------------------------------------------
