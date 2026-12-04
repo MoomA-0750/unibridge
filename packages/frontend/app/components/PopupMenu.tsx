@@ -80,12 +80,15 @@ export function PopupMenu({
   x,
   y,
   onClose,
+  alignRight = false,
 }: {
   items: PopupItem[];
   /** 出す位置（画面の座標）。画面からはみ出す分は内側へ寄せる */
   x: number;
   y: number;
   onClose: () => void;
+  /** x をメニューの右端にする（帯の右端の「⋮」から左下へ開く） */
+  alignRight?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -94,7 +97,7 @@ export function PopupMenu({
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8));
+    const left = Math.max(8, Math.min(alignRight ? x - r.width : x, window.innerWidth - r.width - 8));
     const top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8));
     if (left !== pos.left || top !== pos.top) setPos({ left, top });
     // 開いた位置が変わったときだけ寄せ直す（下の階層を開いて伸びた分は、中で送る）
@@ -109,13 +112,13 @@ export function PopupMenu({
     const ro = new ResizeObserver(() => {
       const width = el.offsetWidth;
       setPos((prev) => {
-        const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+        const left = Math.max(8, Math.min(alignRight ? x - width : x, window.innerWidth - width - 8));
         return left === prev.left ? prev : { ...prev, left };
       });
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [x]);
+  }, [x, alignRight]);
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {

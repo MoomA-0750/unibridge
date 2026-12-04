@@ -1,7 +1,8 @@
-// 読むモードの「自動で更新」: 入なら、ページの中の変化（1 秒ごとに数が増える）を取り直して出す。切ると止まり「ページが変わりました」が出て、
-// 「更新する」で取り直す。
+// 読むモードは自動で取り直す（入・切の選択は無い）: ページの中の変化（1 秒ごとに数が増える）を取り直して出す。
+// 上の帯は一列（広い画面・狭い画面とも折り返さず、はみ出さない）。「⋮」に文字の大きさ・取り直し・映像との切り替えがある。
 //   node dev/tofu/read-mode-fixture-server.js &   （127.0.0.1:3190。backend と同じ機械で）
 //   node dev/checks/browser-read-auto.e2e.mjs [画面=http://localhost:3107] [プロジェクト=batch-flow]
+//   SHOT=<フォルダ> を付けると、幅ごとの上の帯とメニューを撮る
 import { createRequire } from "module";
 import fs from "fs";
 import assert from "node:assert/strict";
@@ -9,6 +10,7 @@ const pwDir = process.env.PW_CORE ?? fs.readdirSync(`${process.env.HOME}/.npm/_n
 const { chromium } = createRequire(pwDir)("playwright-core");
 const FRONT = process.argv[2] ?? "http://localhost:3107";
 const PROJECT = process.argv[3] ?? "batch-flow";
+const SHOT = process.env.SHOT;
 const b = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true });
 const page = await (await b.newContext({ viewport: { width: 1400, height: 900 }, locale: "ja-JP" })).newPage();
 await page.goto(`${FRONT}/project/${PROJECT}`, { waitUntil: "domcontentloaded" });
@@ -26,22 +28,44 @@ await page.waitForTimeout(3000);
 const a0 = await n();
 await page.waitForTimeout(5000);
 const a1 = await n();
-console.log("自動で更新（入）:", a0, "→", a1);
-assert.ok(a1 > a0, "入なら数が進む");
-await panel.getByLabel(/自動で更新|Auto refresh/).uncheck();
+console.log("自動で取り直す:", a0, "→", a1);
+assert.ok(a1 > a0, "数が進む");
+assert.equal(await panel.getByLabel(/自動で更新|Auto refresh/).count(), 0, "入・切の選択は無い");
+
+// 上の帯が一列か: 見えている子の縦の中心がそろい、帯の中に収まる
+const bar = panel.locator("[class*=browserToolbar]");
+const rowCheck = () =>
+  bar.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const kids = [...el.children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => c.getBoundingClientRect());
+    const mids = kids.map((k) => Math.round(k.top + k.height / 2));
+    return { height: Math.round(r.height), spread: Math.max(...mids) - Math.min(...mids), overflow: el.scrollWidth - el.clientWidth, right: Math.round(Math.max(...kids.map((k) => k.right)) - r.right), width: Math.round(r.width), n: kids.length };
+  });
+for (const w of [1400, 800, 390, 320]) {
+  await page.setViewportSize({ width: w, height: 800 });
+  await page.waitForTimeout(800);
+  if (!(await bar.isVisible().catch(() => false))) {
+    await page.getByRole("tab", { name: /^(Browser|ブラウザ)/ }).first().click().catch(() => {});
+    await page.waitForTimeout(800);
+  }
+  const c = await rowCheck();
+  console.log(`幅 ${w}:`, c);
+  assert.ok(c.spread <= 2, `幅 ${w} で一列（縦の中心のずれ ${c.spread}px）`);
+  assert.ok(c.height <= 44, `幅 ${w} で帯が一段の高さ（${c.height}px）`);
+  assert.ok(c.overflow <= 0 && c.right <= 0, `幅 ${w} ではみ出さない`);
+  if (SHOT) await bar.screenshot({ path: `${SHOT}/bar-${w}.png` });
+}
+// 「⋮」のメニュー: 文字の大きさ・取り直し・映像との切り替え・この端末で開く
+await panel.getByRole("button", { name: /^(その他|More)/ }).click();
+for (const re of [/文字を大きくする|Larger text/, /文字を小さくする|Smaller text/, /文字の大きさを戻す|Reset text size/, /写しを取り直す|Re-capture/, /映像で見る|Switch to video/, /この端末のブラウザ|this device/]) {
+  assert.ok(await page.getByRole("menuitem", { name: re }).isVisible(), `メニューに ${re}`);
+}
+if (SHOT) await page.screenshot({ path: `${SHOT}/menu-320.png` });
+// 取り直す: 押すと数が進んだ写しが出る
+const r0 = await n();
+await page.getByRole("menuitem", { name: /写しを取り直す|Re-capture/ }).click();
 await page.waitForTimeout(2500);
-const b0 = await n();
-await page.waitForTimeout(4000);
-const b1 = await n();
-const note = await panel.getByText(/ページが変わりました|The page has changed/).isVisible();
-console.log("切:", b0, "→", b1, "| 知らせ:", note);
-assert.equal(b1, b0, "切ると止まる");
-assert.ok(note, "「ページが変わりました」が出る");
-await panel.getByRole("button", { name: /^(更新する|Update)$/ }).click();
-await page.waitForTimeout(2000);
-const c1 = await n();
-console.log("更新する →", c1);
-assert.ok(c1 > b1, "押すと取り直す");
-await panel.getByLabel(/自動で更新|Auto refresh/).check();
+assert.ok((await n()) > r0, "取り直すと進む");
+assert.equal(await page.getByRole("menu").count(), 0, "押すとメニューが閉じる");
 console.log("browser-read-auto: ok");
 await b.close();

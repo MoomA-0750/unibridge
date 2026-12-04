@@ -2351,3 +2351,11 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - 決めたこと: 更新では配る木を丸ごと消して入れ直す（[InstallDelete]）。消えたファイル（Next の古い chunk・抜けた依存）を残さないため。実行時に書く物は入れた場所に無いことを確かめた（tool-data・unity-editor は読むだけ。tool-data の書き込みは `~/.unibridge/tool-data`）。
 - 試してやめた: 試験の手順で `frontend\packages\frontend\server.js` を探したが、画面を hoisted で deploy した木で組むので `frontend\server.js`（stage-win.ps1 の説明も直した）。
 - 載せた: appshelf の `unibridge`（Windows x86_64、0.1.0・202612032142、d72f469）。https://general-console.zonkey-musical.ts.net:9446/a/unibridge 。詳細と未確認は `docs/plans/windows-app.md` の「フェーズ5の結果」。
+
+## 2026-12-04: ブラウザパネルの上の帯を一列に（自動で取り直すを既定に・設定は「⋮」へ）
+- 本人の依頼: 上の帯を一列にしたい。(1) 自動で更新を既定にし、入・切の UI は無くす (2) 拡大率などの設定は「⋮」のメニューへ。
+- 前は帯が 2 段だった（パネルの帯＝戻る・進む・再読み込み・「映像に戻す」・キーボード・アドレス・この端末で開く・ダウンロード／読むモードの帯＝A−・n%・A＋・自動で更新・取り直す）。
+- 決めたこと: 読むモードの帯は無くし、パネルの帯 1 本にした。帯に残すのは毎回使うもの（戻る・進む・再読み込み・アドレス・ダウンロード・⋮）と、映像のときだけのキーボード（読むモードでは文字を受ける欄が無く、押しても何も起きなかった）。「⋮」に文字の大きさ 3 つ（押しても閉じない）・写しを取り直す・映像／読むモードの切り替え・この端末のブラウザで開く。
+- 決めたこと: メニューは新しく作らず、Hierarchy の ⋮ と同じ `PopupMenu` を使った（見た目・タッチの扱い・外を押す／Esc で閉じるがそろう）。右端の「⋮」から右端をそろえて開くよう `alignRight` を足した。modern-web-guidance の menu の書き方（`popover`＋`commandfor`・focusgroup）は、アプリの他のメニューと作りが分かれるので今回は使わなかった。
+- 決めたこと: 文字の大きさはパネル（BrowserPanel）が覚え、読むモードへ `zoom` で渡す。覚える場所（`ub.browser.readZoom.<タブ>`）は前と同じなので、前に変えた倍率はそのまま残る。前の「自動で更新」の覚え（`ub.browser.readAuto.<タブ>`）は読まなくなった（切っていたパネルも自動で取り直す）。
+- 確かめ: `browser-read-auto.e2e.mjs` を書き直し（自動で進む・入切の欄が無い・幅 1400／800／390／320px で一列・メニューの項目・取り直し）、`browser-read-zoom.e2e.mjs`・`browser-multi-panel.e2e.mjs` をメニューの形に直して、3 本とも手元で通った。映像のときの帯も 1400・320px で一列（7 個）。

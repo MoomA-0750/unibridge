@@ -29,6 +29,7 @@ import { streamStats } from "@/lib/stream-stats";
 import { PackageImportDialog } from "./PackageImportDialog";
 import { markHistoryNav } from "@/lib/read-cache";
 import { BrowserReadView } from "./BrowserReadView";
+import { PopupMenu } from "./PopupMenu";
 
 /**
  * ブラウザのページがまだ付いていない（起こし直し・ページの入れ替えの合間）。★これを赤いバナーにして消さずに
@@ -116,6 +117,30 @@ export function BrowserPanel({
       /* 覚えられなくてもよい */
     }
   };
+  /**
+   * 読むモードの文字の大きさ（ページ全体の拡大。0.7〜2）。パネルごとに覚える。変えるのは上の帯の「⋮」から
+   */
+  const [readZoom, setReadZoomState] = useState(() => {
+    try {
+      const v = Number(window.localStorage.getItem(`ub.browser.readZoom.${tab}`));
+      return v >= 0.7 && v <= 2 ? v : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const setReadZoom = (z: number) => {
+    const v = Math.round(Math.min(2, Math.max(0.7, z)) * 10) / 10;
+    setReadZoomState(v);
+    try {
+      window.localStorage.setItem(`ub.browser.readZoom.${tab}`, String(v));
+    } catch {
+      /* 覚えられなくてもよい */
+    }
+  };
+  /** 増やすと読むモードの写しを取り直す（「⋮」の「写しを取り直す」） */
+  const [readRefresh, setReadRefresh] = useState(0);
+  /** 上の帯の「⋮」のメニューを出す位置 */
+  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
   /** 動画で受けているときの映す部品（Scene と同じ。lib/video-sink.ts） */
   const [videoSink, setVideoSink] = useState<VideoSink | null>(null);
   const frameSize = useRef({ width: 1280, height: 800 });
@@ -598,16 +623,8 @@ export function BrowserPanel({
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={!ready} title={t("browser.reload")} onClick={() => void browserNavigate({ action: "reload" }, tab)}>
           <Icon name="reload" />
         </button>
-        <button
-          type="button"
-          className={`${styles.button} ${styles.buttonSm}`}
-          disabled={!ready}
-          aria-pressed={readMode}
-          title={readMode ? t("browser.read_to_stream") : t("browser.read_mode_title")}
-          onClick={() => setReadMode(!readMode)}
-        >
-          {readMode ? t("browser.read_to_stream") : t("browser.read_mode")}
-        </button>
+        {/* キーボードは映像のときだけ（読むモードでは、ページの入力欄へ直に打つ） */}
+        {!readMode && (
         <button
           type="button"
           className={`${styles.button} ${styles.buttonSm}`}
@@ -621,6 +638,7 @@ export function BrowserPanel({
         >
           <Icon name="keyboard" />
         </button>
+        )}
         <input
           className={`${styles.field} ${styles.fieldSm} ${styles.browserAddress}`}
           value={shownAddress}
@@ -645,18 +663,6 @@ export function BrowserPanel({
             }
           }}
         />
-        {/* 今のページを、この端末のブラウザの新しいタブで開く（ログインが要るページや、大きく見たいとき） */}
-        <button
-          type="button"
-          className={`${styles.button} ${styles.buttonSm}`}
-          disabled={!/^https?:\/\//i.test(page.url)}
-          title={t("browser.open_in_client")}
-          aria-label={t("browser.open_in_client")}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => window.open(page.url, "_blank", "noopener,noreferrer")}
-        >
-          <Icon name="external" />
-        </button>
         <div className={styles.browserDownloadsAnchor} ref={downloadsRef}>
           <button
             type="button"
@@ -726,6 +732,65 @@ export function BrowserPanel({
             </div>
           )}
         </div>
+        {/* 設定とたまに使う操作（文字の大きさ・映像との切り替え・この端末で開く）。帯を一列に収めるため、ここへまとめる */}
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonSm}`}
+          aria-haspopup="menu"
+          aria-expanded={moreMenu !== null}
+          aria-label={t("browser.more")}
+          title={t("browser.more")}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            if (moreMenu) {
+              setMoreMenu(null);
+              return;
+            }
+            const r = e.currentTarget.getBoundingClientRect();
+            setMoreMenu({ x: r.right, y: r.bottom + 2 });
+          }}
+        >
+          <Icon name="more" />
+        </button>
+        {moreMenu && (
+          <PopupMenu
+            x={moreMenu.x}
+            y={moreMenu.y}
+            alignRight
+            onClose={() => setMoreMenu(null)}
+            items={[
+              ...(readMode
+                ? [
+                    { key: "zoom-in", label: t("browser.read_zoom_in"), shortcut: "A＋", keepOpen: true, disabled: readZoom >= 2, onSelect: () => setReadZoom(readZoom + 0.1) },
+                    { key: "zoom-out", label: t("browser.read_zoom_out"), shortcut: "A−", keepOpen: true, disabled: readZoom <= 0.7, onSelect: () => setReadZoom(readZoom - 0.1) },
+                    {
+                      key: "zoom-reset",
+                      label: t("browser.read_zoom_reset"),
+                      shortcut: `${Math.round(readZoom * 100)}%`,
+                      keepOpen: true,
+                      disabled: readZoom === 1,
+                      onSelect: () => setReadZoom(1),
+                    },
+                    { key: "refresh", label: t("browser.read_refresh"), separator: true, disabled: !ready, onSelect: () => setReadRefresh((n) => n + 1) },
+                  ]
+                : []),
+              {
+                key: "mode",
+                label: readMode ? t("browser.read_to_stream") : t("browser.read_mode_back"),
+                separator: readMode,
+                disabled: !ready,
+                onSelect: () => setReadMode(!readMode),
+              },
+              {
+                key: "open-client",
+                label: t("browser.open_in_client"),
+                separator: true,
+                disabled: !/^https?:\/\//i.test(page.url),
+                onSelect: () => window.open(page.url, "_blank", "noopener,noreferrer"),
+              },
+            ]}
+          />
+        )}
       </div>
       {error !== null && <ErrorNotice error={error} onDismiss={() => setError(null)} />}
       {readMode ? (
@@ -734,6 +799,8 @@ export function BrowserPanel({
           active={active && ready}
           onPage={setPage}
           onOpenNew={onOpenNew}
+          zoom={readZoom}
+          refreshSeq={readRefresh}
           onInteract={() => {
             fastUntil.current = Date.now() + 20000;
           }}

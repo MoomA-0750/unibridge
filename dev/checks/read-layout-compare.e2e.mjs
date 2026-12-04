@@ -53,7 +53,7 @@ for (const raw of urls) {
   // 読む側の上に出たエラーの知らせを拾う（開くたびに一瞬出るものも）
   const notes = new Set();
   for (let i = 0; i < 10; i++) {
-    for (const t of await panel.locator("[class*=browserRead] > :not([class*=browserReadBar]):not([class*=browserReadStage])").allTextContents().catch(() => [])) if (/エラー|Error|失敗|できません/.test(t)) notes.add(t.trim().slice(0, 120));
+    for (const t of await panel.locator("[class*=browserRead] > :not([class*=browserReadStage])").allTextContents().catch(() => [])) if (/エラー|Error|失敗|できません/.test(t)) notes.add(t.trim().slice(0, 120));
     await page.waitForTimeout(300);
   }
   if (notes.size) console.log(`   知らせ: ${[...notes].join(" / ")}`);

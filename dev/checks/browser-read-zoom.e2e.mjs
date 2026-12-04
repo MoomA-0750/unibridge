@@ -36,13 +36,23 @@ const port = (() => { try { return fs.readFileSync(`${process.env.HOME}/.unibrid
 const sb = port ? await chromium.connectOverCDP(`http://127.0.0.1:${port}`) : null;
 const serverPage = (host) => sb?.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes(host));
 
-const reset = panel.getByRole("button", { name: /^\d+%$/ });
+// 文字の大きさは上の帯の「⋮」のメニューの中（メニューは body の直下に出る）
+const more = panel.getByRole("button", { name: /^(その他|More)/ });
+const item = (re) => page.getByRole("menuitem", { name: re });
+async function menu(fn) {
+  await more.click();
+  const r = await fn();
+  if (await page.getByRole("menu").isVisible().catch(() => false)) await page.keyboard.press("Escape");
+  return r;
+}
+const zoomText = () => menu(() => item(/文字の大きさを戻す|Reset text size/).locator("kbd").textContent());
+const reset = { click: () => menu(() => item(/文字の大きさを戻す|Reset text size/).click()), textContent: zoomText };
 await open(URL1);
 if ((await reset.textContent()) !== "100%") { await reset.click(); await page.waitForTimeout(2500); }
 const s0 = await state();
 log("100%:", s0);
-const plus = panel.getByRole("button", { name: /文字を大きくする|Larger text/ });
-for (let i = 0; i < 3; i++) await plus.click();
+// メニューは開いたまま続けて押せる（押しても閉じない）
+await menu(async () => { for (let i = 0; i < 3; i++) await item(/文字を大きくする|Larger text/).click(); });
 await page.waitForTimeout(4000);
 const s1 = await state();
 log("130%:", s1, "表示:", await reset.textContent());

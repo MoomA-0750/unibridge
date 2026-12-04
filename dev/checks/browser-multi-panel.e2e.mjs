@@ -32,9 +32,8 @@ async function openIn(i, url) {
   await browserTabs().nth(i).click();
   await page.waitForTimeout(800);
   const panel = page.locator("[class*=browserPanel]").filter({ visible: true }).first();
-  const read = panel.getByRole("button", { name: /^(Read|読む)$/ });
-  // 既定は読むモード（新しい端末で初めて開いたパネル）。「読む」ボタンではなく「映像に戻す」が出ている
-  assert.equal(await read.isVisible().catch(() => false), false, "既定は読むモード");
+  // 既定は読むモード（新しい端末で初めて開いたパネル）。読むモードの描く場所が出ている
+  assert.ok((await panel.locator("[class*=browserRead]").count()) > 0, "既定は読むモード");
   const input = panel.locator("input[inputmode=url]");
   await input.click();
   await input.fill(url);
@@ -46,7 +45,7 @@ async function shown(i) {
   await browserTabs().nth(i).click();
   await page.waitForTimeout(1500);
   const panel = page.locator("[class*=browserPanel]").filter({ visible: true }).first();
-  return { url: await panel.locator("input[inputmode=url]").inputValue(), title: await panel.locator("iframe[sandbox]").getAttribute("title").catch(() => null), read: await panel.getByRole("button", { name: /^(Back to video|映像に戻す)$/ }).isVisible().catch(() => false) };
+  return { url: await panel.locator("input[inputmode=url]").inputValue(), title: await panel.locator("iframe[sandbox]").getAttribute("title").catch(() => null), read: (await panel.locator("[class*=browserRead]").count()) > 0 };
 }
 await openIn(0, A);
 await openIn(1, B2);

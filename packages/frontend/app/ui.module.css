@@ -6362,11 +6362,17 @@ input.field[type="search"] {
 }
 
 .browserToolbar {
+  /* 一列に収める（折り返さない）。狭いときは住所の欄だけが縮む */
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
   padding: 6px;
   border-bottom: 1px solid var(--border);
+}
+
+.browserToolbar > :not(.browserAddress) {
+  flex: 0 0 auto;
 }
 
 .browserAddress {
@@ -9489,35 +9495,11 @@ a.boothCard {
   min-height: 0;
 }
 
-.browserReadBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
+.browserReadStatus {
+  margin: 0;
+  padding: 8px;
   font-size: var(--ui-font-small);
   color: var(--muted);
-}
-
-.browserReadStatus {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.browserReadZoom {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.browserReadAuto {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  user-select: none;
 }
 
 .browserReadStage {

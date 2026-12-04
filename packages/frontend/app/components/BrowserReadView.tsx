@@ -137,9 +137,18 @@ export function BrowserReadView({
   onNeedStream,
   onInteract,
   onOpenNew,
+  zoom,
+  refreshSeq,
 }: {
   tab: string;
   active: boolean;
+  /**
+   * 文字の大きさ（ページ全体の拡大。0.7〜2）。パネルの「⋮」で変える（BrowserPanel が覚える）。サーバーのページは
+   * 「パネルの幅÷倍率」で描かせるので、大きくしても横にはみ出さず、幅で切り替わるページ（スマホ向けの並び）になる
+   */
+  zoom: number;
+  /** 増えたら取り直す（パネルの「⋮」の「写しを取り直す」） */
+  refreshSeq: number;
   onPage: (p: { url: string; title: string }) => void;
   /** 読むモードでは扱えない操作（POST の送信など）。映像に戻す */
   onNeedStream: () => void;
@@ -158,45 +167,9 @@ export function BrowserReadView({
   });
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
-  /**
-   * 自動で更新（ページの中の変化＝domSeq で取り直す）。パネルごとに覚える。既定は入。切っているときは「ページが変わりました」と
-   * 出すだけで、押すと取り直す。別のページへの移動（loadSeq）と自分の操作のあとは、切っていても取り直す
-   */
-  const [autoRefresh, setAutoRefreshState] = useState(() => {
-    try {
-      return window.localStorage.getItem(`ub.browser.readAuto.${tab}`) !== "0";
-    } catch {
-      return true;
-    }
-  });
-  const autoRef = useRef(autoRefresh);
-  const setAutoRefresh = (on: boolean) => {
-    autoRef.current = on;
-    setAutoRefreshState(on);
-    try {
-      window.localStorage.setItem(`ub.browser.readAuto.${tab}`, on ? "1" : "0");
-    } catch {
-      /* 覚えられなくてもよい */
-    }
-  };
-  /**
-   * 文字の大きさ（ページ全体の拡大。0.7〜2）。パネルごとに覚える。サーバーのページは「パネルの幅÷倍率」で描かせるので、
-   * 大きくしても横にはみ出さず、幅で切り替わるページ（スマホ向けの並び）になる
-   */
-  const [zoom, setZoomState] = useState(() => {
-    try {
-      const v = Number(window.localStorage.getItem(`ub.browser.readZoom.${tab}`));
-      return v >= 0.7 && v <= 2 ? v : 1;
-    } catch {
-      return 1;
-    }
-  });
   const zoomRef = useRef(zoom);
-  /** 自動の更新を切っている間に、ページの中が変わった */
-  const [changed, setChanged] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   // ページを描く場所の大きさ（パネルから上の帯を除く）。サーバーのページの表示の大きさをこれに合わせる
   // （帯の分を引かないと、サーバーのページが 28px 高く描かれ、下に付く固定の要素や vh の大きさがずれた。12-03）
@@ -206,7 +179,7 @@ export function BrowserReadView({
     if (st && st.clientWidth > 0) return { width: st.clientWidth, height: st.clientHeight };
     const w = wrapRef.current;
     if (!w || w.clientWidth <= 0) return undefined;
-    return { width: w.clientWidth, height: Math.max(0, w.clientHeight - (barRef.current?.offsetHeight ?? 0)) };
+    return { width: w.clientWidth, height: Math.max(0, w.clientHeight) };
   }, []);
   const loadingRef = useRef(false);
   const sizeRef = useRef({ width: 0, height: 0 });
@@ -239,18 +212,18 @@ export function BrowserReadView({
   /** 取り直し中に来た依頼。黙って捨てると「見た」印だけ進んで更新が止まるので、終わってからやり直す */
   const again = useRef<{ prep: boolean; auto: boolean } | null>(null);
   const loadRef = useRef<((prep?: boolean, auto?: boolean) => Promise<void>) | null>(null);
-  const setZoom = (z: number) => {
-    const v = Math.round(Math.min(2, Math.max(0.7, z)) * 10) / 10;
-    zoomRef.current = v;
-    setZoomState(v);
-    try {
-      window.localStorage.setItem(`ub.browser.readZoom.${tab}`, String(v));
-    } catch {
-      /* 覚えられなくてもよい */
-    }
-    // その倍率の幅でサーバーのページを描き直させる
+  // 倍率が変わった・「取り直す」を押した: その幅でサーバーのページを描き直させて取り直す（最初の描画では何もしない）
+  useEffect(() => {
+    if (zoomRef.current === zoom) return;
+    zoomRef.current = zoom;
     void loadRef.current?.();
-  };
+  }, [zoom]);
+  const lastRefresh = useRef(refreshSeq);
+  useEffect(() => {
+    if (lastRefresh.current === refreshSeq) return;
+    lastRefresh.current = refreshSeq;
+    void loadRef.current?.();
+  }, [refreshSeq]);
   /** iframe に出す（同じ HTML なら iframe は読み直さないので、描き終えた印はそのまま） */
   const renderedHtml = useRef<string | null>(lastPage(tab)?.html ?? null);
   const showDoc = useCallback((x: Doc) => {
@@ -285,7 +258,6 @@ export function BrowserReadView({
       if (d.same) {
         // 見た目が同じ（本文は来ない）。印だけ進める
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
-        setChanged(false);
         applied.current = { url: d.url, doc: d.docSeq ?? d.loadSeq };
         setError(null);
         onPage({ url: d.url, title: d.title });
@@ -325,13 +297,11 @@ export function BrowserReadView({
         applyInnerScroll(idoc);
         rewireFrames.current?.();
         seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
-        setChanged(false);
         setError(null);
         onPage({ url: d.url, title: d.title });
         return;
       }
       seen.current = { load: d.loadSeq, dom: d.domSeq, at: Date.now() };
-      setChanged(false);
       showDoc({ html, url: d.url, title: d.title });
       setError(null);
       onPage({ url: d.url, title: d.title });
@@ -409,9 +379,7 @@ export function BrowserReadView({
         if (Date.now() - failedAt.current < POLL_MS) await sleep(POLL_MS);
         // 待つ基準: 取り直しを予約中・取り直し中は「ポーリングで見た値」（同じ変化で何度も返らない）。それ以外は
         // 「取った値」（取っている間に起きた変化も拾う）
-        // 自動の更新を切っていて、変化を見送っている間も「ポーリングで見た値」で待つ
-        const held = !autoRef.current && polled.dom >= 0 && polled.dom !== seen.current.dom;
-        const busy = loadingRef.current || settle !== undefined || domTimer !== undefined || held;
+        const busy = loadingRef.current || settle !== undefined || domTimer !== undefined;
         const base = busy || seen.current.load < 0 ? polled : { load: seen.current.load, dom: seen.current.dom };
         // 取り直しに失敗した直後（load が -2）は、変化を待たずに今の状態を聞いて取り直す（上の failedAt の間隔はあける）
         const failed = seen.current.load === -2 && !busy;
@@ -468,8 +436,6 @@ export function BrowserReadView({
               void load();
             }, cur.load < 0 ? 0 : SETTLE_MS);
           }
-        } else if (s.domSeq !== cur.dom && cur.dom >= 0 && !autoRef.current) {
-          setChanged(true);
         } else if (s.domSeq !== cur.dom && cur.dom >= 0) {
           if (domTimer === undefined) {
             // 操作なしに変わり続けるページ（時計・自動で回る画像など）は、続くほど間を広げる（サーバーの仕事を減らす）
@@ -775,34 +741,7 @@ export function BrowserReadView({
 
   return (
     <div className={styles.browserRead} ref={wrapRef}>
-      <div className={styles.browserReadBar} ref={barRef}>
-        <span className={styles.browserReadStatus} aria-live="polite">
-          {loading && !doc ? t("browser.read_loading") : changed ? t("browser.read_changed") : ""}
-        </span>
-        <span className={styles.browserReadZoom}>
-          <button type="button" className={`${styles.button} ${styles.buttonSm}`} aria-label={t("browser.read_zoom_out")} title={t("browser.read_zoom_out")} disabled={zoom <= 0.7} onClick={() => setZoom(zoom - 0.1)}>
-            A−
-          </button>
-          <button type="button" className={`${styles.button} ${styles.buttonSm}`} title={t("browser.read_zoom_reset")} onClick={() => setZoom(1)}>
-            {Math.round(zoom * 100)}%
-          </button>
-          <button type="button" className={`${styles.button} ${styles.buttonSm}`} aria-label={t("browser.read_zoom_in")} title={t("browser.read_zoom_in")} disabled={zoom >= 2} onClick={() => setZoom(zoom + 0.1)}>
-            A＋
-          </button>
-        </span>
-        <label className={styles.browserReadAuto} title={t("browser.read_auto_title")}>
-          <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />
-          {t("browser.read_auto")}
-        </label>
-        <button
-          type="button"
-          className={`${styles.button} ${styles.buttonSm}${changed ? ` ${styles.buttonPrimary}` : ""}`}
-          disabled={loading}
-          onClick={() => void load()}
-        >
-          {loading ? t("browser.read_loading") : changed ? t("browser.read_update") : t("browser.read_refresh")}
-        </button>
-      </div>
+      {loading && !doc && <p className={styles.browserReadStatus} aria-live="polite">{t("browser.read_loading")}</p>}
       {error !== null && <ErrorNotice error={error} onDismiss={() => setError(null)} />}
       {doc && doc.html && (
         <div className={styles.browserReadStage} ref={stageRef}>
