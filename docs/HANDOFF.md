@@ -1,3 +1,10 @@
+### 12-04: ブラウザパネルの上の帯を一列にした（push 済み・tofu へ反映済み）
+- 本人の依頼（取りまとめ役経由）: 上の帯を一列に。(1) 自動で取り直すを既定にして入・切の UI を無くす (2) 拡大率などの設定は「⋮」のメニューへ。
+- 帯は `← → ⟳ [⌨ 映像のときだけ] アドレス ⬇ ⋮` の 1 本。読むモードの 2 段目の帯（A−・n%・A＋・自動で更新・取り直す）は無くした。「⋮」は Hierarchy と同じ `PopupMenu`（右端そろえの `alignRight` を足した）で、文字を大きく／小さく／戻す（今 n%）・写しを取り直す・映像で見る／読むモードで見る・この端末のブラウザで開く。狭いときはアドレス欄だけが縮み、URL の末尾に「…」。SPEC.md のブラウザパネル、理由は decisions.md 12-04。
+- 確かめ: `browser-read-auto.e2e.mjs` を書き直し（自動で進む・入切の欄が無い・幅 1400／800／390／320px で一列・メニューの項目・取り直し。`SHOT=<フォルダ>` で帯とメニューを撮る）。`browser-read-zoom`・`browser-multi-panel` をメニューの形に直し、3 本とも手元で通った。映像のときの帯も 1400・320px で一列。screen-auditor の指摘のうち、320px の URL のぶつ切りとメニューの等幅の印を直した（Next の開発用の「N」・HN の右の白い帯は今回と無関係）。
+- 反映: d560a8d と 2ca6e1d を tofu へ（deploy-tofu-lib.sh）。appshelf のインストーラーは版（0.1.0）が変わらないので組み直していない。手元の dev サーバーは止めた。
+- 注意: 前の「自動で更新」の覚え（`ub.browser.readAuto.<タブ>`）は読まなくなった（切っていたパネルも自動で取り直す）。狭い幅で Scene などに切り替わったとき、試験でブラウザのタブを名前で引けないことがある（タブがアイコンだけになる）。
+
 ### 12-03 夜: フェーズ 5（版を組んで appshelf に載せる）済み（push 済み・tofu の本番は触っていない）
 - Windows のインストーラー（Inno Setup・管理者なし・`%LOCALAPPDATA%\Programs\unibridge`）を作り、tofu で組んで **appshelf の `unibridge`（Windows x86_64、0.1.0・202612032142）に載せた**: https://general-console.zonkey-musical.ts.net:9446/a/unibridge 。手元の控えは `dist/windows/`（git の外）。
 - 次から載せるのは `scripts/shelf-win.sh '変更点'`（HEAD を tofu で組んで載せる。約 4 分。`--no-publish` で組むだけ）。
