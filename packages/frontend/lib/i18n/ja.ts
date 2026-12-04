@@ -375,7 +375,7 @@ export const ja = {
   "browser.read_refresh": "写しを取り直す",
   "browser.read_zoom_out": "文字を小さくする",
   "browser.read_zoom_in": "文字を大きくする",
-  "browser.read_zoom_reset": "文字の大きさを戻す",
+  "browser.read_zoom_reset": "文字の大きさを戻す（今 {n}%）",
   "browser.read_to_stream": "映像で見る",
   "browser.more": "その他（文字の大きさ・表示の切り替えなど）",
   "browser.read_mode_back": "読むモードで見る",

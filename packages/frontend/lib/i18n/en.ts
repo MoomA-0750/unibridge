@@ -365,7 +365,7 @@ export const en: Record<keyof typeof ja, string> = {
   "browser.read_refresh": "Re-capture the page",
   "browser.read_zoom_out": "Smaller text",
   "browser.read_zoom_in": "Larger text",
-  "browser.read_zoom_reset": "Reset text size",
+  "browser.read_zoom_reset": "Reset text size (now {n}%)",
   "browser.read_to_stream": "Switch to video",
   "browser.more": "More (text size, view mode, …)",
   "browser.read_mode_back": "Switch to read mode",

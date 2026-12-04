@@ -761,12 +761,11 @@ export function BrowserPanel({
             items={[
               ...(readMode
                 ? [
-                    { key: "zoom-in", label: t("browser.read_zoom_in"), shortcut: "A＋", keepOpen: true, disabled: readZoom >= 2, onSelect: () => setReadZoom(readZoom + 0.1) },
-                    { key: "zoom-out", label: t("browser.read_zoom_out"), shortcut: "A−", keepOpen: true, disabled: readZoom <= 0.7, onSelect: () => setReadZoom(readZoom - 0.1) },
+                    { key: "zoom-in", label: t("browser.read_zoom_in"), keepOpen: true, disabled: readZoom >= 2, onSelect: () => setReadZoom(readZoom + 0.1) },
+                    { key: "zoom-out", label: t("browser.read_zoom_out"), keepOpen: true, disabled: readZoom <= 0.7, onSelect: () => setReadZoom(readZoom - 0.1) },
                     {
                       key: "zoom-reset",
-                      label: t("browser.read_zoom_reset"),
-                      shortcut: `${Math.round(readZoom * 100)}%`,
+                      label: t("browser.read_zoom_reset", { n: Math.round(readZoom * 100) }),
                       keepOpen: true,
                       disabled: readZoom === 1,
                       onSelect: () => setReadZoom(1),

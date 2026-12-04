@@ -45,7 +45,8 @@ async function menu(fn) {
   if (await page.getByRole("menu").isVisible().catch(() => false)) await page.keyboard.press("Escape");
   return r;
 }
-const zoomText = () => menu(() => item(/文字の大きさを戻す|Reset text size/).locator("kbd").textContent());
+// 今の倍率は「文字の大きさを戻す（今 n%）」の項目名に出る
+const zoomText = () => menu(async () => (await item(/文字の大きさを戻す|Reset text size/).textContent()).match(/(\d+)%/)?.[0]);
 const reset = { click: () => menu(() => item(/文字の大きさを戻す|Reset text size/).click()), textContent: zoomText };
 await open(URL1);
 if ((await reset.textContent()) !== "100%") { await reset.click(); await page.waitForTimeout(2500); }

@@ -6378,6 +6378,8 @@ input.field[type="search"] {
 .browserAddress {
   flex: 1;
   min-width: 0;
+  /* 狭いとき、URL・案内文の切れ目に「…」を付ける（編集中は付かない） */
+  text-overflow: ellipsis;
 }
 
 .browserView {
