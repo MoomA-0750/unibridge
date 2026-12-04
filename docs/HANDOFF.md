@@ -1,8 +1,13 @@
-### 12-05 夜: 画面の日本語の見直し（進行中・push しない）
-- 本人の依頼: アプリの画面の日本語を共通の決まり（丁寧語・短いボタン・定着したカタカナ語。落とす→ダウンロード、版→バージョン）にそろえる。全プラットフォーム（Web の ja.ts・Windows アプリ app/*.cs・インストーラー・Unity 側と backend から画面に出る文）。
-- 決まりと用語の表: `docs/ui-wording.md`。前後の一覧: `docs/ui-wording-changes.md`（作成中）。
-- 進め方: ja.ts は範囲を 5 つに分けて直す案を JSON で出させ、まとめて当てる。app・installer・frontend の直書き、backend・unity-editor はそれぞれ担当が直接直す。そのあと試験の文言を合わせ、tsc・ビルドを通す。
-- 夜間モードのため push・tofu への反映はしない（朝以降も push は温める）。
+### 12-05 夜: 画面の日本語の見直し（済み・push していない・tofu へ反映していない）
+- 本人の依頼: アプリの画面の日本語を共通の決まり（丁寧語・短いボタン・定着したカタカナ語。落とす→ダウンロード、版→バージョン）にそろえる。全プラットフォーム。
+- できたこと: Web の辞書 ja.ts 616 件・Windows アプリとインストーラーと frontend の直書き 81 件・backend と Unity 側から画面に出る文 41 件を直した（13cd782）。決まりと用語の表は `docs/ui-wording.md`、前後の一覧は `docs/ui-wording-changes.md`、理由と仮決定は decisions.md 12-05。SPEC の「全体」に決まりの項目（確定）。
+- 戻らないように `scripts/check-ui-wording.mjs`（`pnpm check:ui-wording`、`pnpm check` に入れた）。
+- 仮決定（本人に見てもらう）: リポジトリの「取り込む」→「クローン」・Claude の操作の一行は名詞止め（「ファイルの編集」、失敗は「（未実行）」）・「読むモード」→「リーダー表示」。英語は変えていない。
+- 確かめ: backend・frontend の tsc、check-ui-wording、ps1-bom が通る（check:tool-names は今回触っていない 3 か所で前から落ちる）。Unity 側の C# 27 ファイルは csc で通った（plum-avatar の rsp）。手元の dev で browser-read-auto・read-zoom・read-limits が通った。browser-multi-panel は「読み込み直したあと 1 枚目のアドレス欄が空」で落ちるが、文言を直す前（d7fbfe3）の画面でも 3 回中 2 回落ちる前からの揺れ（12-04 の「付け直し直後にアドレス欄が空」の直しが足りていない可能性）。
+- 版: Windows のアプリを 0.1.1 にし（ba6d022）、`scripts/shelf-win.sh` で tofu で組んで appshelf に載せた（unibridge-setup-0.1.1-202612050643.exe。組み立てに next build・dotnet publish・ISCC を含むので、組み立ての確認を兼ねる）。claude-lab の VM はメモリの枠が埋まっていて使えなかった。
+- 残り: push（夜間モードのため温めている。朝以降も push は温める指示）・tofu への反映（deploy-tofu-lib.sh）は本人の判断のあと。
+- 手元の dev サーバー（pnpm dev）と読むモードの試験用サーバー（127.0.0.1:3190）は止めた。
+- 画面の点検（screen-auditor、プロジェクト一覧と編集画面を 1400・390px）: 文言の切れ・常体は見つからず。今回と関係なく前からある物として、ファイルパネルの見え方の選択欄が「フォル」で切れる（プロジェクト一覧の右の狭いパネル）・Inspector の「Unity の表示のまま」が何のボタンか読み取りにくい・見えないブラウザで Scene の「ストリームを開始しています…」が映像の上に残る、を指摘された（直していない）。
 
 ### 12-04 夜: 「⋮」の文字の大きさを 1 行に・各項目にアイコン（push 済み・tofu へ反映済み）
 - 本人の依頼: (1) 文字の大きさを 1 行に「−」「今 n%」「＋」(2) メニューの各項目にアイコン。
