@@ -524,9 +524,10 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
       //   （2026-11-01 に取り込みが30分の時間切れで失敗した）。何が起きたか分かる失敗にする。
       //   画面が自分で頼む読むだけの仕事は、やり直しても害が無いのでそのまま走らせる
       if (((job.attemptsStarted ?? 1) > 1 || (job.stalledCounter ?? 0) > 0) && !isReadOnlyJob(job.data)) {
+        // 前置き `interrupted_by_restart:` は画面との取り決め（frontend の lib/jobs.ts が訳す）
         throw new Error(
-          "unibridge のサーバーが再起動したため、この操作は中断されました（Unity も終了しました）。" +
-            "途中まで反映されている場合があります。結果を確認してから、必要に応じてやり直してください",
+          "interrupted_by_restart: The unibridge server restarted, so this operation was interrupted (Unity was closed too). " +
+            "It may have been partly applied. Check the result and retry if needed.",
         );
       }
 
@@ -918,7 +919,8 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
               const pct = Math.round((st.progress ?? 0) * 100);
               if (pct !== lastPct) {
                 lastPct = pct;
-                await onLog(`[UnibridgeBake] ${bake.kind === "lighting" ? "ライト" : "オクルージョン"}のベイク ${pct}%（${Math.round((Date.now() - started) / 1000)} 秒）`, "info");
+                // 形は画面（BakePanel）との取り決め: `[UnibridgeBake] <lighting|occlusion> <pct>% (<秒>s)`。画面が訳して出す
+                await onLog(`[UnibridgeBake] ${bake.kind} ${pct}% (${Math.round((Date.now() - started) / 1000)}s)`, "info");
               }
             }
             // 結果（LightingData・オクルージョンのデータ）の参照をシーンに保存する

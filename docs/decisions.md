@@ -2380,3 +2380,16 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
   - 英語の辞書（en.ts）は変えていない。
 - 戻らないように: `scripts/check-ui-wording.mjs` を `pnpm check` に足した（落とす・版・窓・下調べ・進み具合・起こし直す・走らせる・常体の問い）。利用者が打つ例文（`assistant.example*`）は外す。
 - 戻し方: `git revert` で 13cd782（文言）と ba6d022（0.1.1）を戻す。
+
+## 2026-12-05: 画面の日本語・英語の両対応を共通の決まりにそろえた
+- 12-05 夜の仮決定（「取り込む」→「クローン」・Claude の操作の一行は名詞止め・「読むモード」→「リーダー表示」）は、本人が任せた取りまとめ役の判断で確定。
+- 共通の決まり（~/.codex/AGENTS.md「アプリの日本語・英語の両対応」）との違いを直した:
+  - Web の既定の言語が日本語だった → 見分けられないときと訳の無い文言は英語に。判定は「いちばん手前の言語が日本語なら日本語」。2 番目以降の日本語は見ない（フランス語・日本語の順の人に日本語を出すと、OS の言語に従う決まりから外れる）。
+  - 英語の数の入る文が `item(s)` だった → 辞書の中に ICU MessageFormat の plural の書き方を書けるようにした（`{count, plural, one {…} other {…}}`、`Intl.PluralRules`）。ライブラリは足さず index.ts に約 40 行。キーを `_one`/`_other` に分ける形にしなかったのは、日本語側に意味の無い区別を作らないため（前の決めと同じ理由）。数のかからない語（`{seconds}s`・上限の `up to {max}`）は触っていない。
+  - Windows アプリはアプリの中に言語の切り替え（config.json の `language`）を持ち、文言は `L.T("日本語", "English")` で直書きだった → 切り替えを外し、文言を `Strings.resx`（英語・既定）・`Strings.ja.resx` へ。.resx は ResourceManager が CurrentUICulture から ja のサテライトを引き、無ければ英語に落ちる。.resw（MRT Core）は、パッケージにしない WinUI 3 では resources.pri の扱いが増えるのでやめた。複数形は resx に仕組みが無いので `<キー>One`/`<キー>Other` に分け `L.P` で選ぶ。
+  - `InvariantGlobalization=true` だったため CurrentUICulture が常に不変カルチャで、「自動」でも日本語にならなかった（前の L.cs の判定は常に英語）。外した（Windows 10 19041 以降は OS の ICU を使う）。日時は地域の書式（"g"）に。
+  - インストーラーは ja が先頭で、表示言語が日本語・英語以外だと日本語になり、言語を選ぶ窓も出ていた → en を先頭（既定）に、`ShowLanguageDialog=no`。
+- 訳さないもの: ジョブのログ行（`[Upload] …` などの `[タグ]` 付きの行）・console・Claude への指示文は、画面の文言ではなく診断の記録なので日本語のまま（Unity のコンソールが英語のままなのと同じ扱い）。
+- backend から画面に出る日本語だけの文のうち、ジョブの「サーバーの再起動で中断」（前置き `interrupted_by_restart:`）・VPM の「プレリリースしかない」（`reasonCode`）・リポジトリの取得の失敗（`errorCode: "fetch_failed"`）・ベイクの進み具合（`[UnibridgeBake] <lighting|occlusion> <pct>% (<秒>s)` を BakePanel が訳す）を、印を付けて画面が訳す形にした。本文は英語にした（backend のエラーの本文は英語、画面が code で訳す、という前からの形に合わせる）。
+- 次に回したもの（量が多い・表示箇所が多い）: Unity 側の例外の文（約 200 か所。ErrorNotice に生で出る）・ジョブの名前（「Claude の返答を戻す」「Blueprint ID を書き戻す」）・BLM のダウンロード名・会話の題の「（画像）」・新規作成とクローンの進み具合の一行・再開の文（RESUME_MESSAGE）。調べた一覧は HANDOFF の「次にやること」。
+- Windows アプリは 0.1.2。

@@ -11,7 +11,7 @@
   #define OutDir "."
 #endif
 #ifndef AppVer
-  #define AppVer "0.1.1"
+  #define AppVer "0.1.2"
 #endif
 #ifndef BuildId
   #define BuildId "0"

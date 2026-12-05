@@ -185,6 +185,8 @@ export type VpmCatalogPackage = {
   /** false になるのはプレリリース版しか無い時（理由は reason に入る） */
   installable: boolean;
   reason?: string;
+  /** 画面が訳すための印 */
+  reasonCode?: "prerelease_only";
 };
 
 /** カタログの材料になったリポジトリ1件の状態 */
@@ -196,6 +198,8 @@ export type VpmCatalogRegistry = {
   packageCount: number | null;
   from: "cache" | "network";
   error?: string;
+  /** 画面が訳すための印（"fetch_failed" = つながらない） */
+  errorCode?: "fetch_failed";
 };
 
 export type VpmCatalogResponse =

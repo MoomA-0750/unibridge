@@ -11,10 +11,21 @@ export function compileErrorOf(reason: string | undefined): { error: string; mor
   return m ? { error: m[1], more: Number(m[2] ?? 0) } : null;
 }
 
+/**
+ * backend と取り決めた前置きの付いた失敗の理由を、辞書のキーにする（当てはまらなければ null）。
+ * 前置きは英語で固定（`interrupted_by_restart:` は jobs/worker.ts）
+ */
+export function knownFailureKey(reason: string | null | undefined): MessageKey | null {
+  if (reason?.startsWith("interrupted_by_restart:")) return "job.interrupted_by_restart";
+  return null;
+}
+
 /** ジョブの失敗の理由を画面の言葉にする（コンパイルエラーだけは訳して、場所を出す） */
 export function jobFailureError(reason: string | undefined, failKey: MessageKey): Error {
   const compile = compileErrorOf(reason);
   if (compile) return new UiError(compile.more > 0 ? "job.compile_errors_more" : "job.compile_errors", compile);
+  const known = knownFailureKey(reason);
+  if (known) return new UiError(known);
   return reason ? new Error(reason) : new UiError(failKey);
 }
 

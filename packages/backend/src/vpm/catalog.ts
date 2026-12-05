@@ -60,6 +60,7 @@ export async function buildCatalog(projectPath: string): Promise<Catalog> {
             // undiciの `fetch failed` だけを画面に出しても何も分からない。
             // 生の理由は残しつつ、何ができなかったのかを足す
             error: describeFetchError(e, reg.url),
+            ...(isFetchFailed(e) ? { errorCode: "fetch_failed" as const } : {}),
           },
           packages: [],
         };
@@ -114,16 +115,20 @@ function toCatalogPackage(
     ...(installedVersion !== undefined ? { installedVersion } : {}),
     installable: version !== null,
     ...(version === null
-      ? { reason: "このパッケージにはプレリリースのバージョンしかないため、ここからはインストールできません" }
+      ? { reason: "This package only has pre-release versions, so it can't be installed from here.", reasonCode: "prerelease_only" as const }
       : {}),
   };
 }
 
+function isFetchFailed(e: unknown): boolean {
+  return (e instanceof Error ? e.message : String(e)) === "fetch failed";
+}
+
+/** 英語の本文（画面は errorCode があれば訳す） */
 function describeFetchError(e: unknown, url: string): string {
-  const message = e instanceof Error ? e.message : String(e);
-  return message === "fetch failed"
-    ? `${url} を取得できませんでした（ネットワークかURLを確認してください）`
-    : message;
+  return isFetchFailed(e)
+    ? `Could not fetch ${url} (check your network connection and the URL)`
+    : e instanceof Error ? e.message : String(e);
 }
 
 /** 安定版を持っている方を優先し、どちらも持っていれば高い方 */

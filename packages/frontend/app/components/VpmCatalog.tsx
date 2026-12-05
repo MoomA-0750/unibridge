@@ -22,6 +22,11 @@ import styles from "../ui.module.css";
 
 const ALL_REGISTRIES = "";
 
+/** 入れられない理由（印があれば訳す） */
+function pkgReason(pkg: { reason?: string; reasonCode?: "prerelease_only" }, t: ReturnType<typeof useT>): string | undefined {
+  return pkg.reasonCode === "prerelease_only" ? t("vpm.catalog.prerelease_only") : pkg.reason;
+}
+
 export function VpmCatalog({
   disabled,
 }: {
@@ -217,7 +222,10 @@ export function VpmCatalog({
         <p className={styles.settingsWarn}>
           {t("vpm.catalog.unreadable", {
             names: unreadable.map((r) => r.name).join(", "),
-            detail: unreadable[0].error ?? "",
+            detail:
+              unreadable[0].errorCode === "fetch_failed"
+                ? t("vpm.catalog.fetch_failed", { url: unreadable[0].url })
+                : (unreadable[0].error ?? ""),
           })}
         </p>
       )}
@@ -323,7 +331,7 @@ function CatalogRow({
           onChange={(e) => onToggle(e.target.checked, shiftHeld.current)}
           disabled={disabled || !selectable}
           title={
-            selectable ? undefined : (pkg.reason ?? t("vpm.catalog.already_installed"))
+            selectable ? undefined : (pkgReason(pkg, t) ?? t("vpm.catalog.already_installed"))
           }
         />
         <span className={styles.vpmCatalogText}>
@@ -344,7 +352,7 @@ function CatalogRow({
           </span>
         )}
         {!pkg.installable && !pkg.installed && (
-          <span className={styles.badge} title={pkg.reason}>
+          <span className={styles.badge} title={pkgReason(pkg, t)}>
             {t("vpm.catalog.badge_prerelease")}
           </span>
         )}

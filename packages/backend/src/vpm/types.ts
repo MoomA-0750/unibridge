@@ -131,6 +131,8 @@ export type CatalogPackage = {
   installable: boolean;
   /** installable が false のときの理由（日本語1文） */
   reason?: string;
+  /** 画面が訳すための印 */
+  reasonCode?: "prerelease_only";
 };
 
 /** カタログの材料になったリポジトリ1件の状態 */
@@ -144,6 +146,8 @@ export type CatalogRegistryStatus = {
   from: "cache" | "network";
   /** 読めなかった理由 */
   error?: string;
+  /** 画面が訳すための印（"fetch_failed" = つながらない） */
+  errorCode?: "fetch_failed";
 };
 
 /** パッケージ1件の問題（画面の警告一覧にそのまま出す） */

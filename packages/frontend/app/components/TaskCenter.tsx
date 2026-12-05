@@ -13,6 +13,7 @@ import {
   type BackgroundUnity,
 } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
+import { knownFailureKey } from "@/lib/jobs";
 import type { UploadBuildTarget } from "@/lib/types";
 import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
 import { assistantNow, uploadView } from "./taskProgress";
@@ -131,7 +132,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
       detail: j.detail,
       ok: j.state === "completed",
       at: j.finishedAt ?? 0,
-      error: j.error,
+      error: knownFailureKey(j.error) ? t(knownFailureKey(j.error)!) : j.error,
     })),
     ...(data?.operations ?? [])
       .filter((o) => o.finishedAt !== null)

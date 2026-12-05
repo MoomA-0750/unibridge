@@ -34,7 +34,8 @@ export function BakePanel() {
     (r) => {
       if (!running) return;
       const j: BackgroundJob | undefined = r.jobs.find((x) => String(x.id) === running.jobId);
-      if (j?.lastLog) setLine(j.lastLog.replace(/^\[UnibridgeBake\] /, ""));
+      const m = j?.lastLog ? /^\[UnibridgeBake\] (lighting|occlusion) (\d+)% \((\d+)s\)$/.exec(j.lastLog) : null;
+      if (m) setLine(t(m[1] === "lighting" ? "bake.progress_lighting" : "bake.progress_occlusion", { percent: m[2], seconds: m[3] }));
     },
     { intervalMs: 2000, enabled: !!running },
   );
