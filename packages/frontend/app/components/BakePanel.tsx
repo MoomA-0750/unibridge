@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { bakeControl, submitBakeJob, type BackgroundJob } from "@/lib/api";
 import { useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
-import { awaitJobDone } from "@/lib/jobs";
+import { awaitJobDone, bakeProgressText } from "@/lib/jobs";
 import { notifyUnityContentChanged } from "@/lib/events";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import { useHistory } from "../context/HistoryContext";
@@ -34,8 +34,8 @@ export function BakePanel() {
     (r) => {
       if (!running) return;
       const j: BackgroundJob | undefined = r.jobs.find((x) => String(x.id) === running.jobId);
-      const m = j?.lastLog ? /^\[UnibridgeBake\] (lighting|occlusion) (\d+)% \((\d+)s\)$/.exec(j.lastLog) : null;
-      if (m) setLine(t(m[1] === "lighting" ? "bake.progress_lighting" : "bake.progress_occlusion", { percent: m[2], seconds: m[3] }));
+      // 進み具合の行は訳す。それ以外（Unity の警告など）は前と同じくそのまま出す
+      if (j?.lastLog) setLine(bakeProgressText(j.lastLog, t) ?? j.lastLog.replace(/^\[UnibridgeBake\] /, ""));
     },
     { intervalMs: 2000, enabled: !!running },
   );

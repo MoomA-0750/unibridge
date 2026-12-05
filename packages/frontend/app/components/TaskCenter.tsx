@@ -13,7 +13,7 @@ import {
   type BackgroundUnity,
 } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
-import { knownFailureKey } from "@/lib/jobs";
+import { bakeProgressText, knownFailureKey } from "@/lib/jobs";
 import type { UploadBuildTarget } from "@/lib/types";
 import { UPLOAD_BUILD_TARGET_LABEL } from "../context/UploadContext";
 import { assistantNow, uploadView } from "./taskProgress";
@@ -346,7 +346,7 @@ function UnityInstanceRow({ u, now, jobLabel }: { u: BackgroundUnity; now: numbe
         {doing}
         {waiting > 0 ? ` · ${t("tasks.unity_waiting", { count: waiting })}` : ""}
       </span>
-      {active?.lastLog && <span className={styles.taskLog} title={active.lastLog}>{active.lastLog}</span>}
+      {active?.lastLog && <span className={styles.taskLog} title={active.lastLog}>{bakeProgressText(active.lastLog, t) ?? active.lastLog}</span>}
     </li>
   );
 }
@@ -463,7 +463,7 @@ export function RunningTaskItems({
         {up?.detail ? (
           <span className={styles.taskLog} title={up.detail}>{up.detail}</span>
         ) : (
-          j.lastLog && <span className={styles.taskLog} title={j.lastLog}>{j.lastLog}</span>
+          j.lastLog && <span className={styles.taskLog} title={j.lastLog}>{bakeProgressText(j.lastLog, t) ?? j.lastLog}</span>
         )}
       </li>
       );

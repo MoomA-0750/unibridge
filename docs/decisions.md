@@ -2393,3 +2393,5 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - backend から画面に出る日本語だけの文のうち、ジョブの「サーバーの再起動で中断」（前置き `interrupted_by_restart:`）・VPM の「プレリリースしかない」（`reasonCode`）・リポジトリの取得の失敗（`errorCode: "fetch_failed"`）・ベイクの進み具合（`[UnibridgeBake] <lighting|occlusion> <pct>% (<秒>s)` を BakePanel が訳す）を、印を付けて画面が訳す形にした。本文は英語にした（backend のエラーの本文は英語、画面が code で訳す、という前からの形に合わせる）。
 - 次に回したもの（量が多い・表示箇所が多い）: Unity 側の例外の文（約 200 か所。ErrorNotice に生で出る）・ジョブの名前（「Claude の返答を戻す」「Blueprint ID を書き戻す」）・BLM のダウンロード名・会話の題の「（画像）」・新規作成とクローンの進み具合の一行・再開の文（RESUME_MESSAGE）。調べた一覧は HANDOFF の「次にやること」。
 - Windows アプリは 0.1.2。
+- レビュー（change-reviewer）の指摘で直した: アップロードの失敗の表示（UploadContext の describeReason）も `interrupted_by_restart:` を訳す・ベイクの進み具合の行は TaskCenter でも訳し、BakePanel は進み具合でない行（Unity の警告など）を前と同じく出す・インストーラーは `UsePreviousLanguage=no`（上書きで前の言語を引き継がない）。
+- 受け入れたこと: Windows アプリの config.json に残る `language` は読み捨てる。英語の Windows で `ja` を選んでいた人は英語になる（共通の決まりどおり OS の言語に任せる。日本語にしたければ Windows の表示言語を日本語にする）。PWA の manifest は cookie なしで取りに来る場合があり、そのときの説明の 1 行は Accept-Language に従う（害は小さいので直していない）。

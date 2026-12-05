@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { UiError } from "@/lib/i18n";
 import { useT } from "./LocaleContext";
 import { useAutoPreview } from "./AutoPreviewContext";
-import { compileErrorOf } from "@/lib/jobs";
+import { compileErrorOf, knownFailureKey } from "@/lib/jobs";
 import { appendStepLine, executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-steps";
 import {
   ApiError,
@@ -360,6 +360,8 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
 
 /** ジョブの失敗の理由。コンパイルエラーで始まらなかったときは、訳してエラーの場所を出す */
 function describeReason(reason: string | undefined, t: ReturnType<typeof useT>): string | undefined {
+  const known = knownFailureKey(reason);
+  if (known) return t(known);
   const compile = compileErrorOf(reason);
   if (!compile) return reason;
   return t(compile.more > 0 ? "job.compile_errors_more" : "job.compile_errors", compile);

@@ -43,6 +43,8 @@ UninstallDisplayIcon={app}\unibridge.exe
 UninstallDisplayName=unibridge
 ; 走っているアプリは PrepareToInstall で自分から止める（仕事中なら確かめる）。Restart Manager には任せない
 ShowLanguageDialog=no
+; 前に入れたときの言語を引き継がない（いつも Windows の表示言語に合わせる）
+UsePreviousLanguage=no
 CloseApplications=no
 RestartApplications=no
 

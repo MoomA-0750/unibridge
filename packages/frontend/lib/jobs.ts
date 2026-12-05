@@ -20,6 +20,18 @@ export function knownFailureKey(reason: string | null | undefined): MessageKey |
   return null;
 }
 
+/**
+ * ベイクの進み具合の行（worker.ts の `[UnibridgeBake] <lighting|occlusion> <pct>% (<秒>s)`）を画面の言葉にする。
+ * 当てはまらない行は null
+ */
+export function bakeProgressText(
+  line: string | null | undefined,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string | null {
+  const m = line ? /^\[UnibridgeBake\] (lighting|occlusion) (\d+)% \((\d+)s\)$/.exec(line) : null;
+  return m ? t(m[1] === "lighting" ? "bake.progress_lighting" : "bake.progress_occlusion", { percent: m[2], seconds: m[3] }) : null;
+}
+
 /** ジョブの失敗の理由を画面の言葉にする（コンパイルエラーだけは訳して、場所を出す） */
 export function jobFailureError(reason: string | undefined, failKey: MessageKey): Error {
   const compile = compileErrorOf(reason);
