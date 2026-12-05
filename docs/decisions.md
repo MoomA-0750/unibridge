@@ -2408,3 +2408,4 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - `unity/log.ts` の Unity 側の失敗の行の拾い方から日本語（「できません」など）を外し、`ub:` を足した。
 - Inspector の配列の値の文字（`[3 件]`）は数だけ（`[3]`）にした。
 - 残した日本語: Unity 側の Debug.Log・LogWarning の行（ログは訳さない決まり）、`stale_view:`・`stale_generation:`・`needs-gui` の前置きの付いた取り決めの文は前置きをそのままにして後ろを英語にした（コードにはしていない）。
+- レビュー（change-reviewer）の指摘で直したもの: アップロードの失敗の理由・常に出ている状態の帯（ジョブの名前・BLM のダウンロード名）・シーン保存のトースト・VPM の失敗に `ub:` の印が生のまま出ていた所を訳す。捕まえていない CodedError もサーバーのログに残す。Unity の失敗のログに `stale_view:`・`stale_generation:`・`needs-gui` があればそちらを優先する（先に別の `ub:` の行が出ていても分かれ道に届くように）。印を外す場所は「表示する所で訳す」のまま（code と params に戻す作りに寄せる案は、運ぶ経路が多く今回は見送り）。editor-windows の Unity の失敗は 500＋logs から 400（CodedError の body）に変わったが、画面は使っていない。

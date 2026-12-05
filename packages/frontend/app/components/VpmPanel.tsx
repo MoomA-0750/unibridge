@@ -37,7 +37,7 @@ function healthLabel(
 }
 
 export function VpmPanel() {
-  const { t, tCode } = useLocale();
+  const { t, tCode, tReason } = useLocale();
   const [status, setStatus] = useState<VpmStatusResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<Busy>(null);
@@ -89,7 +89,7 @@ export function VpmPanel() {
         if (evt.event === "done") {
           const result = JSON.parse(evt.data) as { success: boolean; error?: string };
           if (!result.success) {
-            setFailure(result.error ?? t("vpm.failed"));
+            setFailure(result.error ? tReason(result.error) : t("vpm.failed"));
           }
         }
       }

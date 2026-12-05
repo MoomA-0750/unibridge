@@ -2,6 +2,7 @@
 - 本人の依頼: `docs/i18n-remaining.md` の 1・2 を直す。済んだら push・tofu 反映（確認不要）。
 - できたこと: Unity 側の例外とエラー行 約 250 か所（コード 193 個）を `UnibridgeError`（新しい `unity-editor/UnibridgeErrors.cs`。配置の一覧にも足した）の `ub:<code>{…} 英語` にし、backend が `unity.<code>` の CodedError に直し、辞書の `error.unity.*` で訳す。ジョブの失敗の理由・履歴の失敗の理由・作成やクローンの失敗も同じ形で運ぶ（worker の入口）。ジョブの名前・画像だけの会話の題・BLM のダウンロード名・作成とクローンの進み具合・再開の文も訳す。`unity/log.ts` の日本語の照合を外した。理由は decisions.md 12-05「英語の画面に日本語のまま出ていた文を直した」、仕様は SPEC の「全体」2 項目め。
 - 確かめ: backend・frontend の tsc、`dev/checks/i18n.check.mts`（新しい Unity 側の失敗の検査を含む）、check-ui-wording が通る。C# は `dev/checks/csc-unity-editor.sh`（新しく作った。plum-avatar の rsp で csc）で通った。アップロードの `#else`（SDK の無いとき）の分は csc で見ていない。
+- レビュー（change-reviewer）の指摘 1〜5 を直した（decisions.md 同じ節の最後）。
 - 残り: 下の【反映】を見る。Unity を実際に動かして失敗を起こし、画面で訳を見たことはまだ無い。
 
 ### 12-05: 画面の日英の両対応（Web・Windows アプリ・インストーラーは済み・push 済み・tofu へ反映済み）

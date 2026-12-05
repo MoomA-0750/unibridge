@@ -169,7 +169,10 @@ app.onError((err, c) => {
   if (err instanceof ProjectNotOpenError) return c.json(err.body(), 409);
   if (err instanceof HTTPException) return err.getResponse();
   // 理由の分かっている失敗（Unity 側の UnibridgeError など）は code を付けて返す（画面が訳す）
-  if (err instanceof CodedError) return c.json(err.body(), 500);
+  if (err instanceof CodedError) {
+    reportLog("system", `[Server] ${c.req.method} ${c.req.path}: ${err.stack ?? err.message}`, "error");
+    return c.json(err.body(), 500);
+  }
   reportLog("system", `[Server] ${c.req.method} ${c.req.path}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`, "error");
   return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
 });

@@ -807,7 +807,7 @@ function createUnityRunner() {
         const excerpt = extractUnityLogExcerpt(unityLogPath);
         for (const line of excerpt.lines) onLog?.(line, "error");
 
-        const coded = unityCodedError(excerpt.lines);
+        const coded = excerpt.lines.some((l) => /stale_view:|stale_generation:|needs-gui/.test(l)) ? null : unityCodedError(excerpt.lines);
         if (coded) {
           reject(coded);
           return;

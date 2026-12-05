@@ -8,7 +8,8 @@ import { assistantNow, uploadView } from "./taskProgress";
 import { hasKey } from "@/lib/i18n";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 import type { UnityStatusResponse } from "@/lib/types";
-import { useT } from "../context/LocaleContext";
+import { useLocale, useT } from "../context/LocaleContext";
+import { downloadDisplayName } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 import styles from "../ui.module.css";
 
@@ -169,7 +170,7 @@ type Strip = { kind: string; name: string; progress: number | null };
  * 数は Unity の状態に相乗りしているので、0 の間は問い合わせない
  */
 function useBackgroundStrip(active: boolean): Strip | null {
-  const t = useT();
+  const { t, tReason } = useLocale();
   const [data, setData] = useState<BackgroundTasks | null>(null);
   // 一覧は画面全体で1本（lib/background-tasks-feed）。中身が変わらなければ同じオブジェクトが届き、描き直さない
   useBackgroundTasksFeed(setData, { intervalMs: 2000, enabled: active });
@@ -181,7 +182,7 @@ function useBackgroundStrip(active: boolean): Strip | null {
     const job = d.jobs.find((j) => !j.quiet && j.state === "active") ?? d.jobs.find((j) => !j.quiet);
     const op = d.operations.find((o) => o.finishedAt === null);
     const jobKind = (name: string) => (hasKey(`tasks.job.${name}`) ? t(`tasks.job.${name}` as MessageKey) : name);
-    if (dl) return { kind: t("tasks.download"), name: dl.name, progress: dl.totalBytes > 0 ? dl.receivedBytes / dl.totalBytes : null };
+    if (dl) return { kind: t("tasks.download"), name: downloadDisplayName(dl, t), progress: dl.totalBytes > 0 ? dl.receivedBytes / dl.totalBytes : null };
     if (ex) return { kind: t("tasks.extract"), name: ex.label, progress: ex.progress };
     if (job) {
       const up = job.state === "active" ? uploadView(job) : null;
@@ -194,7 +195,7 @@ function useBackgroundStrip(active: boolean): Strip | null {
       }
       return {
         kind: jobKind(job.name),
-        name: job.importing !== null ? t("tasks.importing", { count: job.importing }) : (job.detail ?? ""),
+        name: job.importing !== null ? t("tasks.importing", { count: job.importing }) : (job.detail ? tReason(job.detail) : ""),
         progress: null,
       };
     }

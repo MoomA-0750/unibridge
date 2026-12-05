@@ -1688,7 +1688,9 @@ function createDaemon() {
 
     if (!res.ok) {
       // Unity 側が取り決めの形（UnibridgeError）で理由を書いていれば、画面が訳せる失敗にする
-      const coded = unityCodedError(logs);
+      // ★取り決めの前置き（stale_view: など）は backend が e.message で見分けるので、こちらを優先する
+      //   （先に別の ub: のエラー行を書いてから stale で落ちた、という順でも分かれ道に届くように）
+      const coded = logs.some((l) => /stale_view:|stale_generation:|needs-gui/.test(l)) ? null : unityCodedError(logs);
       if (coded) throw coded;
       // 失敗の原因はレスポンスに載っている（ログファイルを漁る必要がない）
       const summary = logs.find((l) => l.includes("failed") || l.startsWith("[Error]"));

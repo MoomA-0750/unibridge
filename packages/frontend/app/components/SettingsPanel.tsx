@@ -76,7 +76,7 @@ type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 const GROUP_KEY = "unibridge.settings.group";
 
 export function SettingsPanel() {
-  const { t, choice: locale, setChoice: setLocale } = useLocale();
+  const { t, tReason, choice: locale, setChoice: setLocale } = useLocale();
   /** 広いときに右に出す大項目（端末ごとに覚える） */
   const [group, setGroupState] = useState<SettingsGroup>(() => {
     try {
@@ -193,7 +193,7 @@ export function SettingsPanel() {
             setNewUrl("");
             setNewName("");
           } else {
-            setFailure(result.error ?? t("settings.vpm.add_failed"));
+            setFailure(result.error ? tReason(result.error) : t("settings.vpm.add_failed"));
           }
         }
       }

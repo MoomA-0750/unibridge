@@ -2,8 +2,9 @@
 
 import { withProject } from "@/lib/project-scope";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { UiError } from "@/lib/i18n";
-import { useT } from "./LocaleContext";
+import { localizeReason, UiError } from "@/lib/i18n";
+import { useLocale, useT } from "./LocaleContext";
+import type { Locale } from "@/lib/i18n/locale";
 import { useAutoPreview } from "./AutoPreviewContext";
 import { compileErrorOf, knownFailureKey } from "@/lib/jobs";
 import { appendStepLine, executeSteps, prepareSteps, type UploadStepGroup } from "@/lib/upload-steps";
@@ -359,11 +360,12 @@ function followJob(jobId: string, onLog: (line: string) => void): Promise<JobOut
 }
 
 /** ジョブの失敗の理由。コンパイルエラーで始まらなかったときは、訳してエラーの場所を出す */
-function describeReason(reason: string | undefined, t: ReturnType<typeof useT>): string | undefined {
+function describeReason(reason: string | undefined, t: ReturnType<typeof useT>, locale: Locale): string | undefined {
   const known = knownFailureKey(reason);
   if (known) return t(known);
   const compile = compileErrorOf(reason);
-  if (!compile) return reason;
+  // 取り決めの形（`ub:<code>{…} 英語`。Unity 側の失敗など）が混ざっていれば訳す
+  if (!compile) return reason ? localizeReason(locale, reason) : reason;
   return t(compile.more > 0 ? "job.compile_errors_more" : "job.compile_errors", compile);
 }
 
@@ -559,7 +561,7 @@ export function deviceLabel(): string {
 }
 
 export function UploadProvider({ projectId, children }: { projectId: string; children: React.ReactNode }) {
-  const t = useT();
+  const { t, locale } = useLocale();
   const { getPose: getPreviewPose } = useAutoPreview();
   const [stage, setStage] = useState<UploadStage>("idle");
   const [prepared, setPrepared] = useState<UploadResult | null>(null);
@@ -622,7 +624,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
         setFailure({
           phase: "prepare",
           result: null,
-          reason: describeReason(outcome.reason, t) ?? t("upload.no_result"),
+          reason: describeReason(outcome.reason, t, locale) ?? t("upload.no_result"),
         });
         setStage("failed");
         return;
@@ -739,7 +741,7 @@ export function UploadProvider({ projectId, children }: { projectId: string; chi
           result: failed.result,
           reason:
             failed.result?.error ??
-            describeReason(outcome.reason, t) ??
+            describeReason(outcome.reason, t, locale) ??
             t("upload.failed"),
           buildTarget: failed.buildTarget,
         });

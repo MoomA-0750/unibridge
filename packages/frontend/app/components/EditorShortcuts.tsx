@@ -20,7 +20,7 @@ import { UiError } from "@/lib/i18n";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import { useAutoPreview } from "../context/AutoPreviewContext";
 import { usePanelHost } from "../context/PanelHostContext";
-import { useT } from "../context/LocaleContext";
+import { useLocale, useT } from "../context/LocaleContext";
 import type { PanelId } from "./panels";
 
 // ---------------------------------------------------------------------------
@@ -68,14 +68,14 @@ export async function runUndo(
 }
 
 export function EditorShortcuts() {
-  const t = useT();
+  const { t, tReason } = useLocale();
   const { dumpedScenePath, dumpedPrefabPath, selectedNode, undoRedo } = useHierarchyPick("dumpedScenePath", "dumpedPrefabPath", "selectedNode", "undoRedo");
   const { focusOn } = useAutoPreview();
   const panelHost = usePanelHost();
   const { catalog, runItem } = useMenuCatalog();
-  const latest = useRef({ t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo, catalog, runItem });
+  const latest = useRef({ t, tReason, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo, catalog, runItem });
   useEffect(() => {
-    latest.current = { t, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo, catalog, runItem };
+    latest.current = { t, tReason, dumpedScenePath, dumpedPrefabPath, selectedNode, focusOn, panelHost, undoRedo, catalog, runItem };
   });
 
   // メニューの「選んだ物に寄せる」（キーの F と同じ）
@@ -138,7 +138,7 @@ export function EditorShortcuts() {
             toast(l.t("shortcut.saved_scene", { name: path.split("/").pop() ?? path }));
           } catch (err) {
             toast(
-              err instanceof UiError ? l.t(err.key, err.params) : err instanceof Error ? err.message : String(err),
+              err instanceof UiError ? l.t(err.key, err.params) : l.tReason(err instanceof Error ? err.message : String(err)),
               "error",
             );
           } finally {

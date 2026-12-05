@@ -7,7 +7,7 @@ import { streamSSE } from "@/lib/sse";
 import { notifyPackagesChanged, onPackagesChanged } from "@/lib/events";
 import type { VpmCatalogPackage, VpmCatalogResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
-import { useT } from "../context/LocaleContext";
+import { useLocale, useT } from "../context/LocaleContext";
 import { PanelActivity } from "./PanelActivity";
 import { useSearchShortcut } from "./useSearchShortcut";
 import styles from "../ui.module.css";
@@ -33,7 +33,7 @@ export function VpmCatalog({
   /** 「インストール済み」側が操作中。同時にvrc-getを走らせない */
   disabled: boolean;
 }) {
-  const t = useT();
+  const { t, tReason } = useLocale();
   const [catalog, setCatalog] = useState<VpmCatalogResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [query, setQuery] = useState("");
@@ -162,7 +162,7 @@ export function VpmCatalog({
                 })
               : "");
         } else {
-          failureMessage = done.error ?? t("vpm.catalog.install_failed");
+          failureMessage = done.error ? tReason(done.error) : t("vpm.catalog.install_failed");
           // 全部失敗とは限らない。入った分は入ったと言う
           if (installedCount > 0)
             message = t("vpm.catalog.partial", { count: installedCount });
