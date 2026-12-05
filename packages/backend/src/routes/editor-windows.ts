@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import fs from "fs";
 import path from "path";
 import { config } from "../config.js";
-import { apiError, CodedError } from "../api-errors.js";
+import { apiError, CodedError, errorText } from "../api-errors.js";
 import { runUnityJob } from "../unity/process.js";
 import { requireWindowsUsable, throwIfNeedsGui } from "../unity/window-gate.js";
 import { isDaemonInModal } from "../unity/daemon.js";
@@ -548,7 +548,7 @@ editorWindowsRouter.post("/:id/modal-input", async (c) => {
       finishHistoryEntry(history, { state: "completed" });
       return c.json({ result: outcome.result });
     } catch (e) {
-      finishHistoryEntry(history, { state: "failed", error: String(e) });
+      finishHistoryEntry(history, { state: "failed", error: errorText(e) });
       throw e;
     }
   } catch (e) {

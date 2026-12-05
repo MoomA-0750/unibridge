@@ -367,9 +367,15 @@ function fill(template: string, params?: ApiErrorParams): string {
   );
 }
 
-export type ApiErrorBody = {
+/**
+ * Unity 側（unity-editor）が投げた失敗のコード。C# の `UnibridgeError` の code に `unity.` を付けたもの。
+ * 英語の本文は C# が書く（MESSAGES に置かない）。画面の辞書は `error.unity.<code>`
+ */
+export type UnityErrorCode = `unity.${string}`;
+
+export type ApiErrorBody<C extends string = ApiErrorCode> = {
   error: string;
-  code: ApiErrorCode;
+  code: C;
   params?: ApiErrorParams;
 };
 
@@ -389,14 +395,34 @@ export function apiError(
  */
 export class CodedError extends Error {
   constructor(
-    readonly code: ApiErrorCode,
+    readonly code: ApiErrorCode | UnityErrorCode,
     readonly params?: ApiErrorParams,
+    /** 英語の本文を外から渡すとき（Unity 側の失敗）。無ければ MESSAGES から作る */
+    message?: string,
   ) {
-    super(fill(MESSAGES[code], params));
+    super(message ?? fill(MESSAGES[code as ApiErrorCode] ?? code, params));
     this.name = "CodedError";
   }
 
-  body(): ApiErrorBody {
+  body(): ApiErrorBody<ApiErrorCode | UnityErrorCode> {
     return { error: this.message, code: this.code, params: this.params };
   }
+}
+
+// ---------------------------------------------------------------------------
+// 文字列で運ぶときの形（ジョブの失敗の理由・履歴の失敗の理由）
+//
+// ジョブの失敗は BullMQ が `failedReason`（文字列）にしてしまい、code が落ちる。
+// `ub:<code>{<params の JSON>} <英語の本文>` の形にして運び、画面（frontend の
+// lib/i18n/coded.ts）が読んで訳す。Unity 側（UnibridgeError.cs）と同じ形。
+// curl や Claude が読んでも英語の文として読める。
+// ---------------------------------------------------------------------------
+
+/** `ub:<code>{…} <本文>`。code は小文字・数字・_ を . で区切ったもの。JSON は文字列の値だけの平らなもの */
+export const CODED_TEXT = /ub:([a-z0-9_]+(?:\.[a-z0-9_]+)*)(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}) ?([^\r\n]*)/;
+
+/** CodedError を文字列で運ぶ形にする。CodedError でなければ今までどおりの本文 */
+export function errorText(e: unknown): string {
+  if (e instanceof CodedError) return `ub:${e.code}${JSON.stringify(e.params ?? {})} ${e.message}`;
+  return e instanceof Error ? e.message : String(e);
 }

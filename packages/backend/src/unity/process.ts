@@ -13,6 +13,7 @@ import { projectSwitchSettled, requireCurrentProjectPath } from "../projects/man
 import { describeSyncResult, readScriptStates, syncEditorScripts } from "../projects/editor-scripts.js";
 import { graphicsApiArg } from "./graphics.js";
 import { extractUnityLogExcerpt } from "./log.js";
+import { unityCodedError } from "./coded-error.js";
 import { CodedError } from "../api-errors.js";
 import {
   editorScriptPath,
@@ -201,7 +202,7 @@ function createUnityRunner() {
 
     const result = syncEditorScripts(projectPath);
     const summary = describeSyncResult(result);
-    if (summary) reportLog("unity", `[Unity] Unity側スクリプト: ${summary}`);
+    if (summary) reportLog("unity", `[Unity] Unity scripts: ${summary}`);
 
     if (fs.existsSync(scriptPath)) return;
 
@@ -806,6 +807,11 @@ function createUnityRunner() {
         const excerpt = extractUnityLogExcerpt(unityLogPath);
         for (const line of excerpt.lines) onLog?.(line, "error");
 
+        const coded = unityCodedError(excerpt.lines);
+        if (coded) {
+          reject(coded);
+          return;
+        }
         reject(
           new Error(
             excerpt.summary

@@ -149,6 +149,7 @@ previewRouter.get("/frame", async (c) => {
     return c.json(
       {
         error: e instanceof Error ? e.message : String(e),
+        ...(e instanceof CodedError ? { code: e.code, params: e.params } : {}),
         // 失敗の理由はUnityのログ行にしか無いことがある
         logs: lines.slice(-10),
       },

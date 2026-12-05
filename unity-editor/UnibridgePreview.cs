@@ -39,7 +39,7 @@ public static partial class UnibridgeTools
         try
         {
             string outPath = GetArg("-out");
-            if (string.IsNullOrEmpty(outPath)) throw new Exception("-out が必要です");
+            if (string.IsNullOrEmpty(outPath)) throw new UnibridgeError("preview.out_required", "-out is required");
             // ★画素の細かい画面（Retina・スマホ）で広いパネルだと 1024 で荒かった（2026-11-18、本人の頼み）
             int width = Mathf.Clamp(ParseIntArg("-width", 512), 32, 2048);
             int height = Mathf.Clamp(ParseIntArg("-height", 512), 32, 2048);
@@ -91,14 +91,14 @@ public static partial class UnibridgeTools
         if (!string.IsNullOrEmpty(assetPath))
         {
             UnityEngine.Object asset = AssetDatabase.LoadMainAssetAtPath(assetPath);
-            if (asset == null) throw new Exception($"アセットが見つかりません: {assetPath}");
+            if (asset == null) throw new UnibridgeError("preview.asset_not_found", $"Asset not found: {assetPath}", "path", assetPath);
             return asset;
         }
-        if (string.IsNullOrEmpty(targetId)) throw new Exception("-assetPath か -targetId が必要です");
+        if (string.IsNullOrEmpty(targetId)) throw new UnibridgeError("preview.target_required", "-assetPath or -targetId is required");
         if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
-            throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+            throw new UnibridgeError("preview.invalid_id", $"Invalid GlobalObjectId: {targetId}", "id", targetId);
         UnityEngine.Object obj = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid);
-        if (obj == null) throw new Exception($"対象が見つかりません: {targetId}");
+        if (obj == null) throw new UnibridgeError("preview.target_not_found", $"Target not found: {targetId}", "id", targetId);
         return obj;
     }
 

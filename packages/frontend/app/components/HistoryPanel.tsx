@@ -251,7 +251,7 @@ function EntryDetail({
   currentSha: string | null;
   onReverted: (assetPath: string) => void;
 }) {
-  const { t, locale } = useLocale();
+  const { t, locale, tReason } = useLocale();
   const { detail } = entry;
   return (
     <div className={styles.historyDetail}>
@@ -320,7 +320,7 @@ function EntryDetail({
 
       {entry.error && (
         <p className={styles.historyError}>
-          {t("history.failure_reason", { reason: entry.error })}
+          {t("history.failure_reason", { reason: tReason(entry.error) })}
         </p>
       )}
 
@@ -363,7 +363,7 @@ function EntryDetail({
  * ここの責任で、その判定は `AutoPreviewProvider` があるかどうかで分かる。
  */
 export function HistoryPanel() {
-  const { t, locale } = useLocale();
+  const { t, locale, tReason } = useLocale();
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
@@ -503,7 +503,7 @@ export function HistoryPanel() {
                 <span className={styles.historySummary}>
                   <span className={styles.historyOp}>
                     {jobLabel(entry.job, t)}
-                    {entry.label ?? describeDetail(entry.detail, t, locale)}
+                    {entry.label ? tReason(entry.label) : describeDetail(entry.detail, t, locale)}
                   </span>
                   <span className={styles.historyFile}>
                     {fileName(entry.assetPath, t)}

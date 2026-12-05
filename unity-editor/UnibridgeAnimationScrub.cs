@@ -61,9 +61,9 @@ public static partial class UnibridgeTools
             TryLoadScene(out string _);
             string clipPath = NormalizeAssetPath(GetArg("-clipPath") ?? "");
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
-            if (clip == null) throw new Exception($"クリップが見つかりません: {clipPath}");
+            if (clip == null) throw new UnibridgeError("animation.clip_not_found", $"Animation Clip not found: {clipPath}", "path", clipPath);
             GameObject root = ObjectOfId(GetArg("-rootId"));
-            if (root == null) throw new Exception("適用先のオブジェクトが見つかりません");
+            if (root == null) throw new UnibridgeError("animation.scrub_root_not_found", "The object to preview the clip on was not found");
             scrubRoot = root;
             scrubClip = clip;
             scrubTime = Mathf.Clamp(ParseFloatArg("-time", 0f), 0f, Mathf.Max(0f, clip.length));
@@ -166,11 +166,11 @@ public static partial class UnibridgeTools
     {
         string clipPath = NormalizeAssetPath(GetArg("-recordClip") ?? "");
         var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
-        if (clip == null) throw new Exception($"録画するクリップが見つかりません: {clipPath}");
+        if (clip == null) throw new UnibridgeError("animation.record_clip_not_found", $"Animation Clip to record into not found: {clipPath}", "path", clipPath);
         GameObject root = ObjectOfId(GetArg("-recordRoot"));
-        if (root == null) throw new Exception("録画のルートのオブジェクトが見つかりません");
+        if (root == null) throw new UnibridgeError("animation.record_root_not_found", "Root object for recording not found");
         if (go != root && !go.transform.IsChildOf(root.transform))
-            throw new Exception($"{go.name} はクリップを適用している {root.name} の外にあるため、録画できません");
+            throw new UnibridgeError("animation.record_outside_root", $"Can't record {go.name} because it is outside {root.name}, which the clip is applied to", "name", go.name, "root", root.name);
         float fps = clip.frameRate > 0 ? clip.frameRate : 60f;
         float time = Mathf.Max(0f, Mathf.Round(ParseFloatArg("-recordTime", 0f) * fps) / fps);
         string path = AnimationUtility.CalculateTransformPath(go.transform, root.transform);
@@ -228,7 +228,7 @@ public static partial class UnibridgeTools
                     break;
                 }
                 default:
-                    throw new Exception($"{p}（{edit.type}）はアニメーションに録画できません");
+                    throw new UnibridgeError("animation.record_unsupported", $"{p} ({edit.type}) can't be recorded into an animation", "property", p, "type", edit.type);
             }
         }
 

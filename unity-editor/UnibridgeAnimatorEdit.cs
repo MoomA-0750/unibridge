@@ -85,11 +85,13 @@ public static partial class UnibridgeTools
         public AnimatorEditOp[] ops = new AnimatorEditOp[0];
     }
 
-    private static T AnimObject<T>(string id, string what) where T : UnityEngine.Object
+    // kind は code の一部（"state"・"state_machine"・"blend_tree"）。英語の名前は Unity の表記
+    private static T AnimObject<T>(string id, string kind) where T : UnityEngine.Object
     {
-        if (!int.TryParse(id, out int iid)) throw new Exception($"{what} の id が読めません: {id}");
+        string label = kind == "state" ? "State" : kind == "state_machine" ? "State Machine" : kind == "blend_tree" ? "Blend Tree" : kind;
+        if (!int.TryParse(id, out int iid)) throw new UnibridgeError($"animator.{kind}_id_invalid", $"Invalid {label} ID: {id}", "id", id);
         if (EditorUtility.InstanceIDToObject(iid) is T o) return o;
-        throw new Exception($"{what} が見つかりません（再読み込みしてください）: {id}");
+        throw new UnibridgeError($"animator.{kind}_not_found", $"{label} not found. Reload and try again: {id}", "id", id);
     }
 
     public static void EditAnimatorController()
@@ -98,11 +100,11 @@ public static partial class UnibridgeTools
         {
             string controllerPath = GetArg("-controllerPath") ?? "";
             if (!controllerPath.StartsWith("Assets/") || !controllerPath.EndsWith(".controller"))
-                throw new Exception($"Assets の中の .controller を指してください: {controllerPath}");
+                throw new UnibridgeError("animator.controller_path_invalid", $"Specify a .controller file inside Assets: {controllerPath}", "path", controllerPath);
             var controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
-            if (controller == null) throw new Exception($"コントローラーがありません: {controllerPath}");
+            if (controller == null) throw new UnibridgeError("animator.controller_not_found", $"Animator Controller not found: {controllerPath}", "path", controllerPath);
             var ops = JsonUtility.FromJson<AnimatorEditOps>(File.ReadAllText(GetArg("-opsFile") ?? ""));
-            if (ops?.ops == null || ops.ops.Length == 0) throw new Exception("操作がありません");
+            if (ops?.ops == null || ops.ops.Length == 0) throw new UnibridgeError("animator.no_ops", "No operations to apply");
 
             // ステート・ステートマシンはコントローラーの中の別のアセット（サブアセット）。Undo はまとめて控える
             var subs = AssetDatabase.LoadAllAssetsAtPath(controllerPath).Where(o => o != null).ToArray();
@@ -116,17 +118,17 @@ public static partial class UnibridgeTools
             {
                 if (o.fromKind == "state")
                 {
-                    var s = AnimObject<AnimatorState>(o.fromId, "ステート");
+                    var s = AnimObject<AnimatorState>(o.fromId, "state");
                     remove = t => s.RemoveTransition(t);
                     return s.transitions;
                 }
                 if (o.fromKind == "any")
                 {
-                    var m = AnimObject<AnimatorStateMachine>(o.fromId, "ステートマシン");
+                    var m = AnimObject<AnimatorStateMachine>(o.fromId, "state_machine");
                     remove = t => m.RemoveAnyStateTransition(t);
                     return m.anyStateTransitions;
                 }
-                throw new Exception($"遷移の元が分かりません: {o.fromKind}");
+                throw new UnibridgeError("animator.transition_source_unknown", $"Unknown transition source: {o.fromKind}", "kind", o.fromKind);
             }
 
             try
@@ -137,16 +139,16 @@ public static partial class UnibridgeTools
                     {
                         case "add-param":
                         {
-                            if (string.IsNullOrWhiteSpace(o.paramName)) throw new Exception("パラメーターの名前がありません");
-                            if (controller.parameters.Any(p => p.name == o.paramName)) throw new Exception($"同じ名前のパラメーターがあります: {o.paramName}");
-                            if (!Enum.TryParse(o.paramType, out AnimatorControllerParameterType type)) throw new Exception($"型が分かりません: {o.paramType}");
+                            if (string.IsNullOrWhiteSpace(o.paramName)) throw new UnibridgeError("animator.parameter_name_missing", "Enter a parameter name");
+                            if (controller.parameters.Any(p => p.name == o.paramName)) throw new UnibridgeError("animator.parameter_exists", $"A parameter with this name already exists: {o.paramName}", "name", o.paramName);
+                            if (!Enum.TryParse(o.paramType, out AnimatorControllerParameterType type)) throw new UnibridgeError("animator.parameter_type_unknown", $"Unknown parameter type: {o.paramType}", "type", o.paramType);
                             controller.AddParameter(o.paramName, type);
                             break;
                         }
                         case "remove-param":
                         {
                             int i = Array.FindIndex(controller.parameters, p => p.name == o.paramName);
-                            if (i < 0) throw new Exception($"パラメーターがありません: {o.paramName}");
+                            if (i < 0) throw new UnibridgeError("animator.parameter_not_found", $"Parameter not found: {o.paramName}", "name", o.paramName);
                             controller.RemoveParameter(i);
                             break;
                         }
@@ -154,7 +156,7 @@ public static partial class UnibridgeTools
                         {
                             var ps = controller.parameters;
                             int i = Array.FindIndex(ps, p => p.name == o.paramName);
-                            if (i < 0) throw new Exception($"パラメーターがありません: {o.paramName}");
+                            if (i < 0) throw new UnibridgeError("animator.parameter_not_found", $"Parameter not found: {o.paramName}", "name", o.paramName);
                             ps[i].defaultFloat = o.value;
                             ps[i].defaultInt = Mathf.RoundToInt(o.value);
                             ps[i].defaultBool = o.value != 0f;
@@ -163,55 +165,55 @@ public static partial class UnibridgeTools
                         }
                         case "add-state":
                         {
-                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "state_machine");
                             string name = string.IsNullOrWhiteSpace(o.name) ? "New State" : o.name;
                             m.AddState(m.MakeUniqueStateName(name), new Vector3(o.x, o.y, 0));
                             break;
                         }
                         case "delete-state":
                         {
-                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                            var s = AnimObject<AnimatorState>(o.stateId, "ステート");
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "state_machine");
+                            var s = AnimObject<AnimatorState>(o.stateId, "state");
                             m.RemoveState(s);
                             break;
                         }
                         case "rename-state":
                         {
-                            var s = AnimObject<AnimatorState>(o.stateId, "ステート");
-                            if (string.IsNullOrWhiteSpace(o.name)) throw new Exception("名前がありません");
+                            var s = AnimObject<AnimatorState>(o.stateId, "state");
+                            if (string.IsNullOrWhiteSpace(o.name)) throw new UnibridgeError("animator.name_missing", "Enter a name");
                             s.name = o.name;
                             break;
                         }
                         case "set-motion":
                         {
-                            var s = AnimObject<AnimatorState>(o.stateId, "ステート");
+                            var s = AnimObject<AnimatorState>(o.stateId, "state");
                             if (string.IsNullOrEmpty(o.motionPath)) s.motion = null;
                             else
                             {
                                 var motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
-                                if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
+                                if (motion == null) throw new UnibridgeError("animator.motion_not_found", $"Motion not found: {o.motionPath}", "path", o.motionPath);
                                 s.motion = motion;
                             }
                             break;
                         }
                         case "set-speed":
-                            AnimObject<AnimatorState>(o.stateId, "ステート").speed = o.value;
+                            AnimObject<AnimatorState>(o.stateId, "state").speed = o.value;
                             break;
                         case "set-write-defaults":
-                            AnimObject<AnimatorState>(o.stateId, "ステート").writeDefaultValues = o.flag;
+                            AnimObject<AnimatorState>(o.stateId, "state").writeDefaultValues = o.flag;
                             break;
                         case "set-default-state":
                         {
-                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
-                            m.defaultState = AnimObject<AnimatorState>(o.stateId, "ステート");
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "state_machine");
+                            m.defaultState = AnimObject<AnimatorState>(o.stateId, "state");
                             break;
                         }
                         case "move-state":
                         {
-                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "state_machine");
                             var children = m.states;
                             int i = Array.FindIndex(children, c => c.state != null && c.state.GetInstanceID().ToString() == o.stateId);
-                            if (i < 0) throw new Exception($"ステートがこのステートマシンにありません: {o.stateId}");
+                            if (i < 0) throw new UnibridgeError("animator.state_not_in_machine", $"The State is not in this State Machine: {o.stateId}", "id", o.stateId);
                             children[i].position = new Vector3(o.x, o.y, 0);
                             m.states = children;
                             break;
@@ -222,22 +224,22 @@ public static partial class UnibridgeTools
                             if (o.fromKind == "entry")
                             {
                                 // Entry からは既定のステートにする（Unity の Entry の遷移は条件付きのものが稀）
-                                var m = AnimObject<AnimatorStateMachine>(o.fromId, "ステートマシン");
-                                m.defaultState = AnimObject<AnimatorState>(o.toId, "ステート");
+                                var m = AnimObject<AnimatorStateMachine>(o.fromId, "state_machine");
+                                m.defaultState = AnimObject<AnimatorState>(o.toId, "state");
                                 break;
                             }
                             if (o.fromKind == "state")
                             {
-                                var s = AnimObject<AnimatorState>(o.fromId, "ステート");
-                                made = o.toKind == "exit" ? s.AddExitTransition() : s.AddTransition(AnimObject<AnimatorState>(o.toId, "ステート"));
+                                var s = AnimObject<AnimatorState>(o.fromId, "state");
+                                made = o.toKind == "exit" ? s.AddExitTransition() : s.AddTransition(AnimObject<AnimatorState>(o.toId, "state"));
                             }
                             else if (o.fromKind == "any")
                             {
-                                var m = AnimObject<AnimatorStateMachine>(o.fromId, "ステートマシン");
-                                if (o.toKind == "exit") throw new Exception("Any State から Exit へは遷移できません");
-                                made = m.AddAnyStateTransition(AnimObject<AnimatorState>(o.toId, "ステート"));
+                                var m = AnimObject<AnimatorStateMachine>(o.fromId, "state_machine");
+                                if (o.toKind == "exit") throw new UnibridgeError("animator.any_state_to_exit", "Can't make a transition from Any State to Exit");
+                                made = m.AddAnyStateTransition(AnimObject<AnimatorState>(o.toId, "state"));
                             }
-                            else throw new Exception($"遷移の元が分かりません: {o.fromKind}");
+                            else throw new UnibridgeError("animator.transition_source_unknown", $"Unknown transition source: {o.fromKind}", "kind", o.fromKind);
                             // Unity の窓で作ったときの既定（Exit Time あり・0.75、0.25 秒で移る）
                             made.hasExitTime = true;
                             made.exitTime = 0.75f;
@@ -247,14 +249,14 @@ public static partial class UnibridgeTools
                         case "delete-transition":
                         {
                             AnimatorStateTransition[] list = TransitionsOf(o, out var remove);
-                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（再読み込みしてください）");
+                            if (o.index < 0 || o.index >= list.Length) throw new UnibridgeError("animator.transition_not_found", "Transition not found. Reload and try again");
                             remove(list[o.index]);
                             break;
                         }
                         case "set-transition":
                         {
                             AnimatorStateTransition[] list = TransitionsOf(o, out var _);
-                            if (o.index < 0 || o.index >= list.Length) throw new Exception("遷移が見つかりません（再読み込みしてください）");
+                            if (o.index < 0 || o.index >= list.Length) throw new UnibridgeError("animator.transition_not_found", "Transition not found. Reload and try again");
                             AnimatorStateTransition t = list[o.index];
                             t.hasExitTime = o.hasExitTime;
                             t.exitTime = o.exitTime;
@@ -263,7 +265,7 @@ public static partial class UnibridgeTools
                             foreach (AnimatorEditCondition c in o.conditions ?? new AnimatorEditCondition[0])
                             {
                                 if (string.IsNullOrEmpty(c.parameter)) continue;
-                                if (!Enum.TryParse(c.mode, out AnimatorConditionMode mode)) throw new Exception($"条件が分かりません: {c.mode}");
+                                if (!Enum.TryParse(c.mode, out AnimatorConditionMode mode)) throw new UnibridgeError("animator.condition_mode_unknown", $"Unknown condition mode: {c.mode}", "mode", c.mode);
                                 conds.Add(new AnimatorCondition { parameter = c.parameter, mode = mode, threshold = c.threshold });
                             }
                             t.conditions = conds.ToArray();
@@ -282,15 +284,15 @@ public static partial class UnibridgeTools
                         }
                         case "remove-layer":
                         {
-                            if (o.index < 0 || o.index >= controller.layers.Length) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
+                            if (o.index < 0 || o.index >= controller.layers.Length) throw new UnibridgeError("animator.layer_not_found", "Layer not found. Reload and try again");
                             controller.RemoveLayer(o.index);
                             break;
                         }
                         case "rename-layer":
                         {
                             var ls = controller.layers;
-                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
-                            if (string.IsNullOrWhiteSpace(o.name)) throw new Exception("名前がありません");
+                            if (o.index < 0 || o.index >= ls.Length) throw new UnibridgeError("animator.layer_not_found", "Layer not found. Reload and try again");
+                            if (string.IsNullOrWhiteSpace(o.name)) throw new UnibridgeError("animator.name_missing", "Enter a name");
                             ls[o.index].name = controller.MakeUniqueLayerName(o.name);
                             controller.layers = ls;
                             break;
@@ -298,18 +300,18 @@ public static partial class UnibridgeTools
                         case "set-layer":
                         {
                             var ls = controller.layers;
-                            if (o.index < 0 || o.index >= ls.Length) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
+                            if (o.index < 0 || o.index >= ls.Length) throw new UnibridgeError("animator.layer_not_found", "Layer not found. Reload and try again");
                             ls[o.index].defaultWeight = Mathf.Clamp01(o.value);
                             if (!string.IsNullOrEmpty(o.paramType))
                             {
-                                if (!Enum.TryParse(o.paramType, out AnimatorLayerBlendingMode mode)) throw new Exception($"ブレンドが分かりません: {o.paramType}");
+                                if (!Enum.TryParse(o.paramType, out AnimatorLayerBlendingMode mode)) throw new UnibridgeError("animator.layer_blending_unknown", $"Unknown layer blending mode: {o.paramType}", "mode", o.paramType);
                                 ls[o.index].blendingMode = mode;
                             }
                             if (string.IsNullOrEmpty(o.motionPath)) ls[o.index].avatarMask = null;
                             else
                             {
                                 var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(o.motionPath);
-                                if (mask == null) throw new Exception($"Avatar Mask がありません: {o.motionPath}");
+                                if (mask == null) throw new UnibridgeError("animator.avatar_mask_not_found", $"Avatar Mask not found: {o.motionPath}", "path", o.motionPath);
                                 ls[o.index].avatarMask = mask;
                             }
                             ls[o.index].iKPass = o.flag;
@@ -319,7 +321,7 @@ public static partial class UnibridgeTools
                         case "move-layer":
                         {
                             var ls = controller.layers.ToList();
-                            if (o.index < 0 || o.index >= ls.Count || o.toIndex < 0 || o.toIndex >= ls.Count) throw new Exception("レイヤーが見つかりません（再読み込みしてください）");
+                            if (o.index < 0 || o.index >= ls.Count || o.toIndex < 0 || o.toIndex >= ls.Count) throw new UnibridgeError("animator.layer_not_found", "Layer not found. Reload and try again");
                             var l = ls[o.index];
                             ls.RemoveAt(o.index);
                             ls.Insert(o.toIndex, l);
@@ -329,7 +331,7 @@ public static partial class UnibridgeTools
                         // ---- ブレンドツリー ----
                         case "add-blendtree-state":
                         {
-                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                            var m = AnimObject<AnimatorStateMachine>(o.machineId, "state_machine");
                             string name = string.IsNullOrWhiteSpace(o.name) ? "Blend Tree" : o.name;
                             AnimatorState st = m.AddState(m.MakeUniqueStateName(name), new Vector3(o.x, o.y, 0));
                             var tree = new BlendTree { name = "Blend Tree", hideFlags = HideFlags.HideInHierarchy };
@@ -342,10 +344,10 @@ public static partial class UnibridgeTools
                         }
                         case "set-blendtree":
                         {
-                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            var tree = AnimObject<BlendTree>(o.treeId, "blend_tree");
                             if (!string.IsNullOrEmpty(o.paramType))
                             {
-                                if (!Enum.TryParse(o.paramType, out BlendTreeType bt)) throw new Exception($"ブレンドの種類が分かりません: {o.paramType}");
+                                if (!Enum.TryParse(o.paramType, out BlendTreeType bt)) throw new UnibridgeError("animator.blend_type_unknown", $"Unknown Blend Type: {o.paramType}", "type", o.paramType);
                                 tree.blendType = bt;
                             }
                             if (!string.IsNullOrEmpty(o.paramName)) tree.blendParameter = o.paramName;
@@ -354,12 +356,12 @@ public static partial class UnibridgeTools
                         }
                         case "add-blend-child":
                         {
-                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            var tree = AnimObject<BlendTree>(o.treeId, "blend_tree");
                             Motion motion = null;
                             if (!string.IsNullOrEmpty(o.motionPath))
                             {
                                 motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
-                                if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
+                                if (motion == null) throw new UnibridgeError("animator.motion_not_found", $"Motion not found: {o.motionPath}", "path", o.motionPath);
                             }
                             if (tree.blendType == BlendTreeType.Simple1D) tree.AddChild(motion, o.value);
                             else if (tree.blendType == BlendTreeType.Direct) tree.AddChild(motion);
@@ -368,7 +370,7 @@ public static partial class UnibridgeTools
                         }
                         case "add-blend-child-tree":
                         {
-                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            var tree = AnimObject<BlendTree>(o.treeId, "blend_tree");
                             BlendTree child = tree.CreateBlendTreeChild(tree.blendType == BlendTreeType.Simple1D ? o.value : 0f);
                             child.hideFlags = HideFlags.HideInHierarchy;
                             if (AssetDatabase.GetAssetPath(child) == "")
@@ -380,23 +382,23 @@ public static partial class UnibridgeTools
                         }
                         case "remove-blend-child":
                         {
-                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
-                            if (o.index < 0 || o.index >= tree.children.Length) throw new Exception("ブレンドツリーの子が見つかりません（再読み込みしてください）");
+                            var tree = AnimObject<BlendTree>(o.treeId, "blend_tree");
+                            if (o.index < 0 || o.index >= tree.children.Length) throw new UnibridgeError("animator.blend_tree_child_not_found", "Blend Tree motion not found. Reload and try again");
                             tree.RemoveChild(o.index);
                             break;
                         }
                         case "set-blend-child":
                         {
-                            var tree = AnimObject<BlendTree>(o.treeId, "ブレンドツリー");
+                            var tree = AnimObject<BlendTree>(o.treeId, "blend_tree");
                             var cs = tree.children;
-                            if (o.index < 0 || o.index >= cs.Length) throw new Exception("ブレンドツリーの子が見つかりません（再読み込みしてください）");
+                            if (o.index < 0 || o.index >= cs.Length) throw new UnibridgeError("animator.blend_tree_child_not_found", "Blend Tree motion not found. Reload and try again");
                             if (!(cs[o.index].motion is BlendTree))
                             {
                                 if (string.IsNullOrEmpty(o.motionPath)) cs[o.index].motion = null;
                                 else
                                 {
                                     var motion = AssetDatabase.LoadAssetAtPath<Motion>(o.motionPath);
-                                    if (motion == null) throw new Exception($"モーションがありません: {o.motionPath}");
+                                    if (motion == null) throw new UnibridgeError("animator.motion_not_found", $"Motion not found: {o.motionPath}", "path", o.motionPath);
                                     cs[o.index].motion = motion;
                                 }
                             }
@@ -413,9 +415,9 @@ public static partial class UnibridgeTools
                         case "add-behaviour":
                         {
                             Type type = Type.GetType(o.typeName) ?? TypeCache.GetTypesDerivedFrom<StateMachineBehaviour>().FirstOrDefault(t => t.FullName == o.typeName || t.Name == o.typeName);
-                            if (type == null || !typeof(StateMachineBehaviour).IsAssignableFrom(type)) throw new Exception($"Behaviour の型が分かりません: {o.typeName}");
-                            if (!string.IsNullOrEmpty(o.stateId)) AnimObject<AnimatorState>(o.stateId, "ステート").AddStateMachineBehaviour(type);
-                            else AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン").AddStateMachineBehaviour(type);
+                            if (type == null || !typeof(StateMachineBehaviour).IsAssignableFrom(type)) throw new UnibridgeError("animator.behaviour_type_unknown", $"Unknown Behaviour type: {o.typeName}", "type", o.typeName);
+                            if (!string.IsNullOrEmpty(o.stateId)) AnimObject<AnimatorState>(o.stateId, "state").AddStateMachineBehaviour(type);
+                            else AnimObject<AnimatorStateMachine>(o.machineId, "state_machine").AddStateMachineBehaviour(type);
                             break;
                         }
                         case "remove-behaviour":
@@ -425,18 +427,18 @@ public static partial class UnibridgeTools
                             Action<StateMachineBehaviour[]> assign;
                             if (!string.IsNullOrEmpty(o.stateId))
                             {
-                                var st = AnimObject<AnimatorState>(o.stateId, "ステート");
+                                var st = AnimObject<AnimatorState>(o.stateId, "state");
                                 list = st.behaviours;
                                 assign = v => st.behaviours = v;
                             }
                             else
                             {
-                                var m = AnimObject<AnimatorStateMachine>(o.machineId, "ステートマシン");
+                                var m = AnimObject<AnimatorStateMachine>(o.machineId, "state_machine");
                                 list = m.behaviours;
                                 assign = v => m.behaviours = v;
                             }
                             var live = list.Where(b => b != null).ToArray();
-                            if (o.index < 0 || o.index >= live.Length) throw new Exception("Behaviour が見つかりません（再読み込みしてください）");
+                            if (o.index < 0 || o.index >= live.Length) throw new UnibridgeError("animator.behaviour_not_found", "Behaviour not found. Reload and try again");
                             StateMachineBehaviour target = live[o.index];
                             if (o.op == "remove-behaviour")
                             {
@@ -447,14 +449,14 @@ public static partial class UnibridgeTools
                             {
                                 var so = new SerializedObject(target);
                                 SerializedProperty prop = so.FindProperty(o.path);
-                                if (prop == null) throw new Exception($"プロパティが見つかりません: {o.path}");
+                                if (prop == null) throw new UnibridgeError("animator.property_not_found", $"Property not found: {o.path}", "path", o.path);
                                 ApplyEditToProperty(prop, o.propType, o.editValue);
                                 so.ApplyModifiedProperties();
                             }
                             break;
                         }
                         default:
-                            throw new Exception($"不明な操作です: {o.op}");
+                            throw new UnibridgeError("animator.unknown_op", $"Unknown operation: {o.op}", "op", o.op);
                     }
                     changed++;
                 }

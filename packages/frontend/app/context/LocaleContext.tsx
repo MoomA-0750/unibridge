@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { translate, translateCode } from "@/lib/i18n";
+import { localizeReason, translate, translateCode } from "@/lib/i18n";
 import type { MessageKey, MessageParams } from "@/lib/i18n";
 import {
   resolveLocale,
@@ -33,6 +33,8 @@ type LocaleContextValue = {
   t: (key: MessageKey, params?: MessageParams) => string;
   /** backendのエラーコードを引く（辞書に無ければ null） */
   tCode: (code: string, params?: MessageParams) => string | null;
+  /** 文字列で来た失敗の理由（`ub:<code>{…} 英語` の形）を訳す。形でなければそのまま */
+  tReason: (text: string) => string;
 };
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
@@ -78,6 +80,7 @@ export function LocaleProvider({
       setChoice,
       t: (key, params) => translate(locale, key, params),
       tCode: (code, params) => translateCode(locale, code, params),
+      tReason: (text) => localizeReason(locale, text),
     }),
     [locale, choice, setChoice],
   );

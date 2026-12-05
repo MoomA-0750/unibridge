@@ -194,7 +194,7 @@ async function scanProjectsNow(): Promise<Project[]> {
     //   中身が同じなら書かないので、毎回の一覧で重くはならない
     if (entry.name === loadState().currentProjectId && !readSetupState(projectPath).toolsReady) {
       const summary = describeSyncResult(syncEditorScripts(projectPath));
-      if (summary) reportLog("project", `[Projects] Unity側スクリプト: ${summary}`);
+      if (summary) reportLog("project", `[Projects] Unity scripts: ${summary}`);
     }
 
     projects.push({
@@ -284,7 +284,7 @@ export function setCurrentProject(id: string): Project {
   // Unity側スクリプトはbackendの一部なので、選んだ時点でこちらが揃える
   const sync = syncEditorScripts(projectPath);
   const summary = describeSyncResult(sync);
-  if (summary) reportLog("project", `[Projects] Unity側スクリプト: ${summary}`);
+  if (summary) reportLog("project", `[Projects] Unity scripts: ${summary}`);
 
   const hasGit = fs.existsSync(path.join(projectPath, ".git"));
   const stat = fs.statSync(assetsDir);
@@ -387,7 +387,7 @@ export async function cloneProject(
   // 登録した Git アカウント（指定、またはホストが合うもの）で認証する（git/accounts.ts）
   const account = accountForUrl(opts.url, opts.accountId);
   if (opts.accountId && !account) throw new Error(`no such git account: ${opts.accountId}`);
-  if (account) onProgress?.(`[Clone] ${account.username || account.kind} のアカウントで取り込みます`);
+  if (account) onProgress?.(`[Clone] Cloning with the ${account.username || account.kind} account`);
   await new Promise<void>((resolve, reject) => {
     const proc = execFile(
       "git",
@@ -430,10 +430,10 @@ export async function cloneProject(
   const assetsDir = path.join(dest, "Assets");
   if (!fs.existsSync(assetsDir)) {
     // clone したが Unity プロジェクトでない場合は警告だけ出してそのまま返す
-    onProgress?.(`[Clone] 警告: Assets/ が見つかりません（Unity プロジェクトではないかもしれません）`);
+    onProgress?.(`[Clone] Warning: Assets/ not found (this may not be a Unity project)`);
   }
 
-  onProgress?.(`[Clone] 完了: ${dirName}`);
+  onProgress?.(`[Clone] Done: ${dirName}`);
 
   forgetProjectScan();
   return {

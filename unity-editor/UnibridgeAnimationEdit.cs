@@ -46,11 +46,11 @@ public static partial class UnibridgeTools
         {
             string clipPath = GetArg("-clipPath") ?? "";
             if (!clipPath.StartsWith("Assets/") || !clipPath.EndsWith(".anim"))
-                throw new Exception($"Assets の中の .anim を指してください: {clipPath}");
+                throw new UnibridgeError("animation.clip_path_invalid", $"Specify an .anim file inside Assets: {clipPath}", "path", clipPath);
             AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
-            if (clip == null) throw new Exception($"クリップがありません: {clipPath}");
+            if (clip == null) throw new UnibridgeError("animation.clip_not_found", $"Animation Clip not found: {clipPath}", "path", clipPath);
             var ops = JsonUtility.FromJson<AnimEditOps>(File.ReadAllText(GetArg("-opsFile") ?? ""));
-            if (ops?.ops == null || ops.ops.Length == 0) throw new Exception("操作がありません");
+            if (ops?.ops == null || ops.ops.Length == 0) throw new UnibridgeError("animation.no_ops", "No operations to apply");
 
             Undo.RegisterCompleteObjectUndo(clip, "Edit Animation");
             float fps = clip.frameRate > 0 ? clip.frameRate : 60f;
@@ -65,7 +65,7 @@ public static partial class UnibridgeTools
                     if (b.path == o.path && b.propertyName == o.property && (o.type == "" || (b.type != null && b.type.Name == o.type)))
                         return b;
                 Type type = ResolveBindingType(o.type, o.property);
-                if (type == null) throw new Exception($"型が分かりません: {o.type}");
+                if (type == null) throw new UnibridgeError("animation.type_unknown", $"Unknown component type: {o.type}", "type", o.type);
                 return EditorCurveBinding.FloatCurve(o.path, type, o.property);
             }
 
@@ -117,7 +117,7 @@ public static partial class UnibridgeTools
                     case "delete-key":
                     {
                         int at = IndexAt(curve, Snap(o.time));
-                        if (at < 0) throw new Exception($"{o.property} の {o.time} 秒にキーがありません");
+                        if (at < 0) throw new UnibridgeError("animation.key_not_found", $"No key on {o.property} at {o.time} s", "property", o.property, "time", o.time);
                         curve.RemoveKey(at);
                         SetAutoTangents(curve);
                         AnimationUtility.SetEditorCurve(clip, binding, curve.length > 0 ? curve : null);
@@ -126,7 +126,7 @@ public static partial class UnibridgeTools
                     case "move-key":
                     {
                         int at = IndexAt(curve, Snap(o.time));
-                        if (at < 0) throw new Exception($"{o.property} の {o.time} 秒にキーがありません");
+                        if (at < 0) throw new UnibridgeError("animation.key_not_found", $"No key on {o.property} at {o.time} s", "property", o.property, "time", o.time);
                         float to = Snap(o.newTime);
                         Keyframe k = curve.keys[at];
                         curve.RemoveKey(at);
@@ -142,7 +142,7 @@ public static partial class UnibridgeTools
                         AnimationUtility.SetEditorCurve(clip, binding, null);
                         break;
                     default:
-                        throw new Exception($"不明な操作です: {o.op}");
+                        throw new UnibridgeError("animation.unknown_op", $"Unknown operation: {o.op}", "op", o.op);
                 }
                 existing = AnimationUtility.GetCurveBindings(clip);
                 changed++;

@@ -1456,6 +1456,7 @@ class BrowserSession {
    * 外のアプリ（BLM）が落とす物を、ダウンロード一覧へ出す（unibridge の画面だけで進み具合が分かるように）。
    * 終わったものは 5 分、失敗したものは 5 分残す
    */
+  /** name が空のうちは、画面が「BLM でダウンロード中」と出す（名前が分かったら update で入れる） */
   trackExternal(name: string): { update(received: number, total?: number, name?: string): void; done(): void; fail(): void } {
     const id = `ext-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const entry: BrowserDownload = { name, state: "inProgress", receivedBytes: 0, totalBytes: 0, id, startedAt: Date.now(), external: true };

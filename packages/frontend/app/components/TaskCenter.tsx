@@ -5,6 +5,7 @@ import {
   cancelAssistant,
   cancelBrowserDownload,
   cancelWaitingJob,
+  downloadDisplayName,
   escapeUnityModal,
   openProjectInUnity,
   stopUnity,
@@ -22,7 +23,7 @@ import { refreshUnityStatus } from "@/lib/unity-status-feed";
 import { refreshBackgroundTasks, useBackgroundTasksFeed } from "@/lib/background-tasks-feed";
 import type { UnityStatusResponse } from "@/lib/types";
 import { hasKey, type MessageKey } from "@/lib/i18n";
-import { useT } from "../context/LocaleContext";
+import { useLocale, useT } from "../context/LocaleContext";
 import { usePanelHost } from "../context/PanelHostContext";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
@@ -60,7 +61,7 @@ function Progress({ value }: { value: number | null }) {
 }
 
 export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
-  const t = useT();
+  const { t, tReason } = useLocale();
   const panelHost = usePanelHost();
   const [data, setData] = useState<BackgroundTasks | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -129,20 +130,20 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
     ...(data?.recentJobs ?? []).map((j) => ({
       key: `job-${j.id}`,
       label: jobLabel(j),
-      detail: j.detail,
+      detail: j.detail ? tReason(j.detail) : j.detail,
       ok: j.state === "completed",
       at: j.finishedAt ?? 0,
-      error: knownFailureKey(j.error) ? t(knownFailureKey(j.error)!) : j.error,
+      error: knownFailureKey(j.error) ? t(knownFailureKey(j.error)!) : j.error ? tReason(j.error) : j.error,
     })),
     ...(data?.operations ?? [])
       .filter((o) => o.finishedAt !== null)
-      .map((o) => ({ key: o.id, label: t(`tasks.op.${o.kind}` as MessageKey), detail: o.label, ok: o.ok === true, at: o.finishedAt ?? 0, error: o.error })),
+      .map((o) => ({ key: o.id, label: t(`tasks.op.${o.kind}` as MessageKey), detail: o.label, ok: o.ok === true, at: o.finishedAt ?? 0, error: o.error ? tReason(o.error) : o.error })),
     ...(data?.tasks ?? [])
       .filter((x) => x.state !== "running")
-      .map((x) => ({ key: x.id, label: t(TASK_KIND_LABEL[x.kind]), detail: x.label, ok: x.state === "completed", at: x.finishedAt ?? 0, error: x.error ?? null })),
+      .map((x) => ({ key: x.id, label: t(TASK_KIND_LABEL[x.kind]), detail: x.label ? tReason(x.label) : x.label, ok: x.state === "completed", at: x.finishedAt ?? 0, error: x.error ? tReason(x.error) : null })),
     ...(data?.downloads ?? [])
       .filter((d) => d.state === "canceled")
-      .map((d) => ({ key: `dl-${d.id ?? d.name}`, label: t("tasks.download"), detail: d.name, ok: false, at: d.startedAt ?? 0, error: t("browser.download_failed") })),
+      .map((d) => ({ key: `dl-${d.id ?? d.name}`, label: t("tasks.download"), detail: downloadDisplayName(d, t), ok: false, at: d.startedAt ?? 0, error: t("browser.download_failed") })),
   ].sort((a, b) => b.at - a.at);
 
   return (
@@ -248,7 +249,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
             <li className={styles.taskRow}>
               <div className={styles.taskRowHead}>
                 <span className={styles.taskKind}>Claude</span>
-                <span className={styles.taskName}>{data.assistant.title || t("tasks.assistant")}</span>
+                <span className={styles.taskName}>{data.assistant.title ? tReason(data.assistant.title) : t("tasks.assistant")}</span>
                 {panelHost && (
                   <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => panelHost.showPanel("assistant")}>
                     {t("tasks.open")}
@@ -318,12 +319,12 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
 
 /** 起動している Unity 1つ分の行（何のプロジェクトか・いま何をしているか・待っている仕事の数） */
 function UnityInstanceRow({ u, now, jobLabel }: { u: BackgroundUnity; now: number; jobLabel: (j: BackgroundJob) => string }) {
-  const t = useT();
+  const { t, tReason } = useLocale();
   const active = u.jobs.find((j) => j.state === "active");
   const waiting = u.jobs.filter((j) => j.state === "waiting").length;
   const label = (j: BackgroundUnity["jobs"][number]) => jobLabel(j as unknown as BackgroundJob);
   const doing = active
-    ? `${label(active)}${active.detail ? ` (${active.detail})` : ""} · ${elapsed(active.startedAt ?? active.queuedAt, now)}`
+    ? `${label(active)}${active.detail ? ` (${tReason(active.detail)})` : ""} · ${elapsed(active.startedAt ?? active.queuedAt, now)}`
     : u.state === "running"
       ? u.lastUsedAt
         ? t("tasks.unity_idle_since", { time: elapsed(u.lastUsedAt, now) })
@@ -367,7 +368,7 @@ export function RunningTaskItems({
   /** 取り消しのボタンを出すとき（無ければ出さない） */
   act?: (key: string, fn: () => Promise<unknown>) => void | Promise<void>;
 }) {
-  const t = useT();
+  const { t, tReason } = useLocale();
   const jobLabel = (j: BackgroundJob) => {
     const key = `tasks.job.${j.name}`;
     return hasKey(key) ? t(key as MessageKey) : j.name;
@@ -375,7 +376,7 @@ export function RunningTaskItems({
   const visibleJobs = (data?.jobs ?? []).filter((j) => !j.quiet);
   // 順番待ちの仕事が、何の終わりを待っているか（Unity の仕事は1つずつ）
   const activeJob = (data?.jobs ?? []).find((j) => j.state === "active");
-  const waitingFor = activeJob ? `${jobLabel(activeJob)}${activeJob.detail ? ` (${activeJob.detail})` : ""}` : null;
+  const waitingFor = activeJob ? `${jobLabel(activeJob)}${activeJob.detail ? ` (${tReason(activeJob.detail)})` : ""}` : null;
   const downloads = (data?.downloads ?? []).filter((d) => d.state === "inProgress");
   const runningTasks = (data?.tasks ?? []).filter((x) => x.state === "running");
   const runningOps = (data?.operations ?? []).filter((o) => o.finishedAt === null);
@@ -385,7 +386,7 @@ export function RunningTaskItems({
       <li key={`dl-${d.id ?? d.name}`} className={styles.taskRow}>
         <div className={styles.taskRowHead}>
           <span className={styles.taskKind}>{t("tasks.download")}</span>
-          <span className={styles.taskName} title={d.name}>{d.name}</span>
+          <span className={styles.taskName} title={downloadDisplayName(d, t)}>{downloadDisplayName(d, t)}</span>
           {d.id && act && (
             <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act!(`dl-${d.id}`, () => cancelBrowserDownload(d.id!))}>
               {t("tasks.cancel")}
@@ -403,7 +404,7 @@ export function RunningTaskItems({
       <li key={x.id} className={styles.taskRow}>
         <div className={styles.taskRowHead}>
           <span className={styles.taskKind}>{t(TASK_KIND_LABEL[x.kind])}</span>
-          <span className={styles.taskName} title={x.label}>{x.label}</span>
+          <span className={styles.taskName} title={x.label ? tReason(x.label) : undefined}>{x.label ? tReason(x.label) : x.label}</span>
         </div>
         <Progress value={x.progress} />
         <span className={styles.taskMeta}>
@@ -429,7 +430,7 @@ export function RunningTaskItems({
       <li key={j.id} className={styles.taskRow}>
         <div className={styles.taskRowHead}>
           <span className={styles.taskKind}>{jobLabel(j)}</span>
-          <span className={styles.taskName} title={j.detail ?? undefined}>{j.detail ?? ""}</span>
+          <span className={styles.taskName} title={j.detail ? tReason(j.detail) : undefined}>{j.detail ? tReason(j.detail) : ""}</span>
           {j.state === "waiting" && act && (
             <button type="button" className={`${styles.button} ${styles.buttonSm}`} disabled={busy !== null} onClick={() => void act!(`job-${j.id}`, () => cancelWaitingJob(j.id))}>
               {t("tasks.cancel")}

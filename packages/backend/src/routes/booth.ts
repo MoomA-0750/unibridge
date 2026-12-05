@@ -217,7 +217,7 @@ setBlmDelegate({
   launch: (url, size) => {
     reportLog("system", "[BLM] deeplink を OS で開く");
     const dir = libraryStore().blm()?.directory ?? null;
-    const track = browserSession.trackExternal("BLM でダウンロード中…");
+    const track = browserSession.trackExternal("");
     void watchBlmDownload(dir, track, size).catch(() => track.fail());
     execFile("rundll32", ["url.dll,FileProtocolHandler", url], (e) => {
       if (e) {

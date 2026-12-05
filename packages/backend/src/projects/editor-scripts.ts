@@ -25,6 +25,7 @@ import { reportLog } from "../logs/bus.js";
 /** 配置するファイル。Uploadが無くてもUnity操作自体はできる（アップロードだけ不可） */
 export const EDITOR_SCRIPTS = [
   "UnibridgeTools.cs",
+  "UnibridgeErrors.cs",
   "UnibridgeCatalog.cs",
   "UnibridgeComponents.cs",
   "UnibridgeMenus.cs",
@@ -355,17 +356,18 @@ function excludeFromGit(projectPath: string): void {
 /** 配置結果を1行のログにする（何も変わっていない場合は null） */
 export function describeSyncResult(result: SyncResult): string | null {
   const parts: string[] = [];
-  if (result.placed.length) parts.push(`配置 ${result.placed.join(", ")}`);
-  if (result.updated.length) parts.push(`更新 ${result.updated.join(", ")}`);
+  // 英語（作成中の一行として画面にも出る。画面は前置き「[Create] Unity scripts:」だけを訳す）
+  if (result.placed.length) parts.push(`placed ${result.placed.join(", ")}`);
+  if (result.updated.length) parts.push(`updated ${result.updated.join(", ")}`);
   if (result.failed.length) {
     parts.push(
-      `失敗 ${result.failed.map((f) => `${f.name}(${f.reason})`).join(", ")}`
+      `failed ${result.failed.map((f) => `${f.name}(${f.reason})`).join(", ")}`
     );
   }
   if (result.tracked.length) {
     parts.push(
-      `gitで追跡されているため差分に残ります: ${result.tracked.join(", ")}` +
-        `（git rm --cached で外せます）`
+      `tracked by git, so they stay in the diff: ${result.tracked.join(", ")}` +
+        ` (remove them with git rm --cached)`
     );
   }
   return parts.length > 0 ? parts.join(" / ") : null;

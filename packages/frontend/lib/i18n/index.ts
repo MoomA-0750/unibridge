@@ -116,6 +116,43 @@ export function translateCode(
 }
 
 /**
+ * 文字列で運ばれてきた失敗の理由の取り決め `ub:<code>{<差し込みの JSON>} <英語の本文>`。
+ * backend の `api-errors.ts`（CODED_TEXT・errorText）と Unity 側の `UnibridgeError.cs` と同じ形。
+ * ジョブの失敗の理由（failedReason）・履歴の失敗の理由・Unity 側が結果に書いた理由がこの形で来る
+ */
+const CODED_TEXT = /ub:([a-z0-9_]+(?:\.[a-z0-9_]+)*)(\{(?:[^"{}]|"(?:[^"\\]|\\.)*")*\}) ?([^\r\n]*)/;
+
+export function parseCodedText(
+  text: string,
+): { code: string; params: MessageParams; message: string; index: number; length: number } | null {
+  const m = CODED_TEXT.exec(text);
+  if (!m) return null;
+  try {
+    const raw = JSON.parse(m[2]) as Record<string, unknown>;
+    const params: MessageParams = {};
+    for (const [k, v] of Object.entries(raw)) params[k] = typeof v === "number" ? v : String(v ?? "");
+    return { code: m[1], params, message: m[3].trim(), index: m.index, length: m[0].length };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 文字列の失敗の理由（とジョブの名前）を表示言語にする。取り決めの形の所だけを訳し（辞書に無ければ英語の本文。印は外す）、
+ * 前後の文はそのまま。形が無ければ元のまま返す
+ */
+export function localizeReason(locale: Locale, text: string): string {
+  const p = parseCodedText(text);
+  if (!p) return text;
+  // 失敗は `error.<code>`、それ以外（ジョブの名前 `job_label.*` など）はキーそのもの
+  const translated =
+    translateCode(locale, p.code, p.params) ??
+    (hasKey(p.code) ? translate(locale, p.code, p.params) : null) ??
+    (p.message || p.code);
+  return text.slice(0, p.index) + translated + text.slice(p.index + p.length);
+}
+
+/**
  * 画面に出すことが決まっている失敗。**訳す前のキーのまま運ぶ。**
  *
  * 投げる場所（contextやコールバックの中）と出す場所（`ErrorNotice`）が

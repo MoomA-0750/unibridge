@@ -74,3 +74,55 @@ console.log("i18n: ok");
   }
   console.log("i18n (Windows): ok");
 }
+
+// Unity 側の失敗（UnibridgeError.cs の `ub:<code>{…} 英語`）と、文字列で運ぶ失敗の理由（12-05）
+{
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { localizeReason, parseCodedText } = await import("../../packages/frontend/lib/i18n/index.ts");
+  const { unityCodedError } = await import("../../packages/backend/src/unity/coded-error.ts");
+  const { CodedError, errorText } = await import("../../packages/backend/src/api-errors.ts");
+
+  // Unity のログ行（例外の前置き付き）から CodedError を作る
+  const line = '[Error] [UnibridgeTools] ApplyAnimatorEdit failed: UnibridgeError: ub:animator.parameter_not_found{"name":"Sp\\"eed"} Parameter not found: Sp"eed\n  at UnibridgeTools.X ()';
+  const e = unityCodedError(["[UnityDaemon] other", line]);
+  assert.ok(e instanceof CodedError);
+  assert.equal(e!.code, "unity.animator.parameter_not_found");
+  assert.deepEqual(e!.params, { name: 'Sp"eed' });
+  assert.equal(e!.message, 'Parameter not found: Sp"eed');
+  assert.equal(unityCodedError(["[Error] [UnibridgeTools] Foo failed: plain"]), null);
+
+  // ジョブの失敗の理由として運び、画面で訳す（日本語・英語・辞書に無い code は英語の本文）
+  const reason = errorText(e);
+  assert.equal(parseCodedText(reason)?.code, "unity.animator.parameter_not_found");
+  assert.equal(localizeReason("ja", reason), 'パラメーターが見つかりません: Sp"eed');
+  assert.equal(localizeReason("en", reason), 'Parameter not found: Sp"eed');
+  assert.equal(localizeReason("ja", 'ub:unity.nope.unknown{"a":"1"} Something failed'), "Something failed");
+  assert.equal(localizeReason("ja", "plain text"), "plain text");
+  // 前後の文は残す・キーそのもの（ジョブの名前）も引ける
+  assert.equal(localizeReason("en", "Upload: ub:job_label.revert_claude_reply{} Revert Claude's reply"), "Upload: Revert Claude's reply");
+  assert.equal(localizeReason("ja", 'ub:job_label.write_back_blueprint_id{"id":"avtr_1"} x'), "アップロードしたアバターの Blueprint ID（avtr_1）の書き戻し");
+  // backend の CodedError（MESSAGES の code）も同じ形で運べる
+  assert.equal(localizeReason("ja", errorText(new CodedError("stale_view", {}))), ja["error.stale_view"]);
+
+  // Unity 側で使う code がすべて辞書（ja・en）にある（実行時に組み立てる animator の kind は展開する）
+  const dir = new URL("../../unity-editor/", import.meta.url);
+  const used = new Set<string>();
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".cs"))) {
+    const src = readFileSync(new URL(f, dir), "utf8");
+    for (const m of src.matchAll(/UnibridgeError(?:\(|\.Text\()\s*\$?"([^"]+)"/g)) {
+      const code = m[1];
+      if (code.includes("{kind}")) for (const k of ["state", "state_machine", "blend_tree"]) used.add(code.replace("{kind}", k));
+      else used.add(code);
+    }
+  }
+  assert.ok(used.size > 150, `Unity 側の code が少なすぎる（${used.size}）`);
+  for (const code of used) assert.ok(`error.unity.${code}` in ja, `辞書に無い Unity 側の code: ${code}`);
+  // Unity 側の例外・エラー行に日本語を書かない
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".cs"))) {
+    readFileSync(new URL(f, dir), "utf8").split("\n").forEach((l, i) => {
+      if (/throw new \w*(Exception|Error)\(|LogError\(/.test(l) && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(l))
+        assert.fail(`${f}:${i + 1}: Unity 側の失敗の文に日本語がある`);
+    });
+  }
+  console.log(`i18n (Unity 側の失敗 ${used.size} 件): ok`);
+}

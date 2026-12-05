@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { SSEStreamingApi } from "hono/streaming";
-import { apiError } from "./api-errors.js";
+import { apiError, errorText } from "./api-errors.js";
 import { streamSSEUnbuffered } from "./routes/sse.js";
 import { activeProjectId } from "./projects/scope.js";
 
@@ -120,7 +120,7 @@ export function operationSSE(
     },
   };
   void work(stream)
-    .catch((e) => record(op, { event: "done", data: JSON.stringify({ success: false, error: String(e) }) }))
+    .catch((e) => record(op, { event: "done", data: JSON.stringify({ success: false, error: errorText(e) }) }))
     .finally(() => finish(op));
   return replay(c, op);
 }
@@ -143,7 +143,7 @@ export async function runOperation<T extends object>(
     record(op, { event: "done", data: JSON.stringify({ success: true, ...body }) });
     return c.json(body);
   } catch (e) {
-    record(op, { event: "done", data: JSON.stringify({ success: false, error: e instanceof Error ? e.message : String(e) }) });
+    record(op, { event: "done", data: JSON.stringify({ success: false, error: errorText(e) }) });
     throw e;
   } finally {
     finish(op);

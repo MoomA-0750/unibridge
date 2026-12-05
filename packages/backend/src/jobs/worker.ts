@@ -43,7 +43,7 @@ import {
 } from "../history/store.js";
 import { getDaemonPlayState, waitNdmfPreview } from "../unity/daemon.js";
 import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
-import { CodedError } from "../api-errors.js";
+import { CodedError, errorText } from "../api-errors.js";
 import { peekQueue, queueFor, queueNameFor, setOnQueueCreated } from "./queue.js";
 import { activeProjectId, baseProjectOf, isMirrorKey, isValidProjectId, runInProject } from "../projects/scope.js";
 import { mirrorPathFor, mirrorSyncSettled, setMirrorWriterGuard, syncMirror } from "../projects/mirror.js";
@@ -476,7 +476,7 @@ function startWorkerFor(projectKey: string) {
   const inScope = <T,>(fn: () => T): T => (projectKey ? runInProject(projectKey, fn) : fn());
   const worker = new Worker<AnyJobData>(
     queueNameFor(projectKey),
-    onceInThisProcess((job: Job<AnyJobData>) => inScope(() => perfSpan("job", String(job.data?.name ?? job.name), projectKey || null, () => processJob(job)))),
+    onceInThisProcess((job: Job<AnyJobData>) => inScope(() => perfSpan("job", String(job.data?.name ?? job.name), projectKey || null, () => processJobCoded(job)))),
     {
       connection: redis,
       concurrency: 1,
@@ -492,6 +492,23 @@ function startWorkerFor(projectKey: string) {
     if (!job?.data || !isReadOnlyJob(job.data)) markProjectWritten(projectKey);
   });
   return attachWorkerHandlers(worker);
+}
+
+/**
+ * 失敗の理由は BullMQ が文字列（failedReason）にするので、CodedError の code が落ちる。
+ * `ub:<code>{…} <英語>` の形（api-errors.ts の errorText）にして投げ直し、画面が訳せるようにする
+ */
+async function processJobCoded(job: Job<AnyJobData>): Promise<unknown> {
+  try {
+    return await processJob(job);
+  } catch (e) {
+    if (e instanceof CodedError) {
+      const wrapped = new Error(errorText(e));
+      wrapped.stack = e.stack;
+      throw wrapped;
+    }
+    throw e;
+  }
 }
 
 async function processJob(job: Job<AnyJobData>): Promise<unknown> {
@@ -1394,7 +1411,7 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
         // 「1バイトも書いていない」証拠になる
         finishHistoryEntry(history, {
           state: "failed",
-          error: e instanceof Error ? e.message : String(e),
+          error: errorText(e),
         });
         // バスへは worker の failed ハンドラが載せる（この try の外で落ちた分も拾うため）
         throw e;

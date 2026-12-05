@@ -46,27 +46,27 @@ public static partial class UnibridgeTools
         if (index < 0 || index >= components.Length)
         {
             throw new Exception(
-                $"stale_view: componentIndex {index} は範囲外です" +
-                $"（{targetName} のコンポーネントは {components.Length} 件）。画面の一覧が古くなっています");
+                $"stale_view: componentIndex {index} is out of range" +
+                $" ({targetName} has {components.Length} components). The list is out of date.");
         }
 
         Component comp = components[index];
         if (comp == null)
-            throw new Exception($"stale_view: componentIndex {index} のコンポーネントが失われています");
+            throw new Exception($"stale_view: the component at componentIndex {index} is missing");
 
         string actual = MakeTypeId(comp.GetType());
         if (string.IsNullOrEmpty(expectedTypeId))
         {
             // 型を送ってこない呼び出しは通さない。「送られなければ素通り」にすると、
             // 送り忘れた経路だけが黙って古い挙動に戻る（塞いだつもりで塞げていない）
-            throw new Exception(
-                $"componentIndex {index} に対する型ID（expectedTypeId）が指定されていません");
+            throw new UnibridgeError(
+                "components.expected_type_required", $"No type ID (expectedTypeId) was specified for componentIndex {index}", "index", index);
         }
         if (actual != expectedTypeId)
         {
             throw new Exception(
-                $"stale_view: componentIndex {index} は {expectedTypeId} のはずでしたが、" +
-                $"現在は {actual} です。画面の一覧が古くなっています");
+                $"stale_view: componentIndex {index} was expected to be {expectedTypeId}" +
+                $" but is now {actual}. The list is out of date.");
         }
         return comp;
     }
@@ -216,11 +216,11 @@ public static partial class UnibridgeTools
             }
 
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
-                throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+                throw new UnibridgeError("components.invalid_object_id", $"Invalid GlobalObjectId: {targetId}", "id", targetId);
 
             var go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (go == null)
-                throw new Exception($"追加先のGameObjectが見つかりません: {targetId}");
+                throw new UnibridgeError("components.gameobject_not_found", $"GameObject not found: {targetId}", "id", targetId);
 
             Type type = ResolveComponentTypeId(typeId, GetArg("-scriptGuid"));
 
@@ -234,9 +234,8 @@ public static partial class UnibridgeTools
             {
                 // `[DisallowMultipleComponent]` 違反やabstractではUnityはnullを返す。
                 // **末尾決め打ちで添字を返すと、ここで無関係な既存コンポーネントを指す**（D4'）
-                throw new Exception(
-                    $"{type.Name} を追加できませんでした（同じものが既に付いている、" +
-                    "または追加できない型の可能性があります）");
+                throw new UnibridgeError(
+                    "components.add_failed", $"Couldn't add {type.Name} (it may already be attached, or the type can't be added)", "type", type.Name);
             }
 
             bool resetInvoked = TryInvokeReset(added);
@@ -313,11 +312,11 @@ public static partial class UnibridgeTools
             }
 
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
-                throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+                throw new UnibridgeError("components.invalid_object_id", $"Invalid GlobalObjectId: {targetId}", "id", targetId);
 
             var go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (go == null)
-                throw new Exception($"対象のGameObjectが見つかりません: {targetId}");
+                throw new UnibridgeError("components.gameobject_not_found", $"GameObject not found: {targetId}", "id", targetId);
 
             int index = ParseInt(indexArg, "componentIndex");
             Component[] components = LiveComponents(go);
@@ -327,7 +326,7 @@ public static partial class UnibridgeTools
             if (!IsRemovableComponentType(targetType))
             {
                 WriteRemovalRefused(go, loadedScene, targetType, "not-removable",
-                    new string[0], $"{targetType.Name} は取り外せません");
+                    new string[0], $"{targetType.Name} can't be removed");
                 Debug.LogWarning($"[UnibridgeTools] {targetType.Name} は取り外せません");
                 Done(0);
                 return;

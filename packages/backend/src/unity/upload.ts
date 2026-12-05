@@ -1158,7 +1158,8 @@ export async function writeBlueprintIdBack(
     targetId: target.targetId,
     scenePath: target.scenePath,
     edits: [{ componentIndex: found.componentIndex, expectedTypeId: found.typeId, path: "blueprintId", type: "String", value: blueprintId }],
-    label: `アップロードで作ったアバターの Blueprint ID（${blueprintId}）を書き戻す`,
+    // 画面が訳す取り決めの形（api-errors.ts の CODED_TEXT。ジョブの名前は `job_label.*`）
+    label: `ub:job_label.write_back_blueprint_id${JSON.stringify({ id: blueprintId })} Write back the Blueprint ID (${blueprintId}) of the uploaded avatar`,
   } as never);
   onLog(`[Upload] 元のシーンに Blueprint ID（${blueprintId}）を書き戻します（次からは上書きになります）`);
 }

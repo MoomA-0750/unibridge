@@ -13,7 +13,9 @@ import fs from "fs";
 const ERROR_PATTERNS = [
   // UnibridgeTools / UnibridgeUpload の両方。アップロードは結果JSONに理由が入るが、
   // それを書く前に死んだ場合はログしか手がかりがない
-  /\[Unibridge[A-Za-z]*\].*(failed|not specified|パースに失敗|できません|ありません)/i,
+  // Unity 側の失敗は英語（`failed`）か、取り決めの形 `ub:<code>{…}`（UnibridgeError.cs）で書く。
+  // 12-05 まで日本語の文（「できません」など）も拾っていたが、Unity 側の文は英語にした
+  /\[Unibridge[A-Za-z]*\].*(failed|not specified|\bub:[a-z])/i,
   /^\s*\w*(Exception|Error):/,
   /error CS\d+/,
   /Unhandled Exception/i,

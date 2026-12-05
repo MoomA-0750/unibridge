@@ -262,10 +262,10 @@ public static partial class UnibridgeTools
                 scenePath = loadedScene ?? EditorSceneManager.GetActiveScene().path;
 
                 if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
-                    throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+                    throw new UnibridgeError("menus.invalid_object_id", $"Invalid GlobalObjectId: {targetId}", "id", targetId);
                 target = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
                 if (target == null)
-                    throw new Exception($"対象のGameObjectが見つかりません: {targetId}");
+                    throw new UnibridgeError("menus.gameobject_not_found", $"GameObject not found: {targetId}", "id", targetId);
             }
 
             var methods = TypeCache.GetMethodsWithAttribute<MenuItem>();
@@ -696,10 +696,10 @@ public static partial class UnibridgeTools
             if (!string.IsNullOrEmpty(targetId))
             {
                 if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
-                    throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+                    throw new UnibridgeError("menus.invalid_object_id", $"Invalid GlobalObjectId: {targetId}", "id", targetId);
                 target = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
                 if (target == null)
-                    throw new Exception($"対象のGameObjectが見つかりません: {targetId}");
+                    throw new UnibridgeError("menus.gameobject_not_found", $"GameObject not found: {targetId}", "id", targetId);
             }
 
             // 画面の一覧を作った時と同じものを指しているか（D24と同じ考え方）。
@@ -707,13 +707,13 @@ public static partial class UnibridgeTools
             // 「同じ名前の別の処理」を実行してしまう
             MethodInfo method = FindMenuMethod(menuPath);
             if (method == null)
-                throw new Exception($"stale_view: メニュー項目が見つかりません: {menuPath}");
+                throw new Exception($"stale_view: menu item not found: {menuPath}");
 
             string actualMethod = DeclaringMethodName(method);
             if (!string.Equals(actualMethod, expectedMethod, StringComparison.Ordinal))
                 throw new Exception(
-                    $"stale_view: {menuPath} は {expectedMethod} のはずでしたが、"
-                    + $"現在は {actualMethod} です。一覧を再読み込みしてください");
+                    $"stale_view: {menuPath} was expected to be {expectedMethod}"
+                    + $" but is now {actualMethod}. Reload the list.");
 
             bool viaMenuCommand = TakesMenuCommand(method);
             bool playModeBefore = EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;

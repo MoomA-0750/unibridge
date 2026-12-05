@@ -103,7 +103,7 @@ function addUnityPackages(dest: string, onLog?: (line: string) => void): void {
     Object.entries(manifest.dependencies).sort(([a], [b]) => a.localeCompare(b)),
   );
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
-  onLog?.(`[Create] Unityのパッケージを足しました: ${added.join(", ")}`);
+  onLog?.(`[Create] Added Unity packages: ${added.join(", ")}`);
 }
 
 /**
@@ -202,7 +202,7 @@ export async function createProject(
   // 開いているプロジェクトの未保存のシーンは保存してから止める（黙って消えていた）
   await stopUnityDaemonSaving("プロジェクトを新規作成するため");
 
-  onLog?.(`[Create] ${dest} に空のUnityプロジェクトを作ります（初回は数分かかります）`);
+  onLog?.(`[Create] Creating an empty Unity project at ${dest} (the first time takes a few minutes)`);
   const startedAt = Date.now();
   await runUnityOnce("create", ["-createProject", dest], onLog);
 
@@ -213,7 +213,7 @@ export async function createProject(
     throw new CodedError("project_create_no_assets", { path: dest });
   }
   onLog?.(
-    `[Create] 空のプロジェクトができました（${((Date.now() - startedAt) / 1000).toFixed(1)}秒）`,
+    `[Create] Empty project created (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`,
   );
 
   // **VRChat SDKより先に足す。** SDKはTest Frameworkが無いとコンパイルできず、
@@ -221,7 +221,7 @@ export async function createProject(
   addUnityPackages(dest, onLog);
 
   const packageId = SDK_PACKAGE[opts.kind];
-  onLog?.(`[Create] VRChat SDK を入れます: ${packageId}`);
+  onLog?.(`[Create] Installing VRChat SDK: ${packageId}`);
   await vrcgetInstall(dest, packageId, undefined, onLog);
 
   // **入ったことを見てから成功と言う。**
@@ -236,7 +236,7 @@ export async function createProject(
   // 一覧に「準備が必要」と出る。** 選べばbackendが揃えるので壊れはしないが、
   // 作ったばかりのものが最初から不足を抱えて見えるのは筋が悪い
   const synced = syncEditorScripts(dest);
-  onLog?.(`[Create] Unity側スクリプト: ${describeSyncResult(synced)}`);
+  onLog?.(`[Create] Unity scripts: ${describeSyncResult(synced)}`);
 
   // **シーンを1枚作る。** `-createProject` はUnity Hubのテンプレートを
   // 通らないので `Assets/` が空のまま出来上がり、シーンが1つも無い。
@@ -245,7 +245,7 @@ export async function createProject(
   //
   // Unityをもう一度起こす必要がある（1回目は `Assets/Editor` を置く前なので、
   // `UnibridgeTools` がまだコンパイルされていない）
-  onLog?.(`[Create] 既定のシーンを作ります: ${DEFAULT_SCENE_PATH}`);
+  onLog?.(`[Create] Creating the default scene: ${DEFAULT_SCENE_PATH}`);
   await runUnityOnce(
     "scene",
     ["-projectPath", dest, "-executeMethod", "UnibridgeTools.CreateScene",
@@ -256,7 +256,7 @@ export async function createProject(
     throw new CodedError("project_create_no_scene", { path: DEFAULT_SCENE_PATH });
   }
 
-  onLog?.(`[Create] 完了: ${name}`);
+  onLog?.(`[Create] Done: ${name}`);
   forgetProjectScan();
   return { id: name, path: dest };
 }

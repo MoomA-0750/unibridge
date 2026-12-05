@@ -140,7 +140,7 @@ function UnityBusyNotice({ activity, onRetry }: { activity: UnityActivity; onRet
 }
 
 function ErrorBox({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () => void; onDismiss?: () => void }) {
-  const { t, tCode } = useLocale();
+  const { t, tCode, tReason } = useLocale();
   const isApi = error instanceof ApiError;
   // ★`UiError` は**アプリが自分で書いた文面**（「先に保存してください」等）なので、
   //   「予期しないエラー」と名乗らせない（F38-12）。押した本人に向けて
@@ -160,7 +160,7 @@ function ErrorBox({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () 
         ? tCode(error.code, error.params)
         : null;
   const body =
-    translated ?? (error instanceof Error ? error.message : String(error));
+    translated ?? tReason(error instanceof Error ? error.message : String(error));
 
   // backendが理由を言っていない時だけ、ステータスからの補足が入っている
   const hint = isApi && error.hintCode ? tCode(error.hintCode) : null;

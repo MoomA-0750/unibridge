@@ -14,6 +14,7 @@ import { ProjectActivityLine, useProjectActivity } from "./ProjectActivityLine";
 import { useLocale } from "../context/LocaleContext";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
 import type { MessageKey } from "@/lib/i18n";
+import { projectProgressText } from "@/lib/project-progress";
 import styles from "../ui.module.css";
 
 /** ISO 8601 を「2026/07/27 14:07」の形に整える */
@@ -37,7 +38,7 @@ export function ProjectPanel({
   currentId: string | null;
   onCurrentChange: (project: Project | null) => void;
 }) {
-  const { t, tCode, locale } = useLocale();
+  const { t, tCode, tReason, locale } = useLocale();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** 切り替え中のプロジェクトID（多重クリック防止と表示に使う） */
@@ -141,7 +142,7 @@ export function ProjectPanel({
             // backendはコードで返す。訳せないものだけ英語の文章にする
             setCreateFailure(
               (result.code ? tCode(result.code, result.params) : null) ??
-                result.error ??
+                (result.error ? tReason(result.error) : null) ??
                 t("project.create.failed"),
             );
           }
@@ -314,7 +315,7 @@ export function ProjectPanel({
       {/* 押した反応。ログ行の羅列はログパネルに寄せてあるので最後の1行だけ */}
       <PanelActivity
         running={busy}
-        runningLabel={progress ?? t("project.create.creating")}
+        runningLabel={progress ? projectProgressText(progress, t) : t("project.create.creating")}
         failure={createFailure}
       />
       {createDone && <p className={styles.structuralAddNotice}>{createDone}</p>}

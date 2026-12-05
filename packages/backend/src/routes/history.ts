@@ -133,7 +133,8 @@ historyRouter.post("/reply/:replyId/revert", async (c) => {
       name: "history-revert",
       entryId: f.entryId,
       expectedCurrentSha256: f.currentSha256,
-      label: "Claude の返答を戻す",
+      // 画面が訳す取り決めの形（api-errors.ts の CODED_TEXT。ジョブの名前は `job_label.*`）
+      label: "ub:job_label.revert_claude_reply{} Revert Claude's reply",
     });
     jobs.push({ id: job.id, assetPath: f.assetPath, count: f.count });
   }

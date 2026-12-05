@@ -65,7 +65,7 @@ public static partial class UnibridgeTools
             List<GameObject> targets = GameObjectsOfIds(GetArg("-ids"));
             if (targets.Count == 0)
             {
-                Debug.LogError("[UnibridgeTools] SetSceneVisibility: 物が見つかりません");
+                Debug.LogError("[UnibridgeTools] SetSceneVisibility failed: " + UnibridgeError.Text("scene_visibility.no_objects", "No objects found"));
                 Done(1);
                 return;
             }
@@ -83,7 +83,7 @@ public static partial class UnibridgeTools
             }
             else
             {
-                Debug.LogError($"[UnibridgeTools] SetSceneVisibility: -what は hidden か picking です（{what}）");
+                Debug.LogError("[UnibridgeTools] SetSceneVisibility failed: " + UnibridgeError.Text("scene_visibility.invalid_what", $"-what must be hidden or picking: {what}", "what", what));
                 Done(1);
                 return;
             }

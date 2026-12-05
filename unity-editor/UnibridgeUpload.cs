@@ -1199,7 +1199,7 @@ public static class UnibridgeUpload
                 {
                     // 消せなかった場合はbackendに後始末を任せる
                     result.orphanRecordId = orphan;
-                    Debug.LogError($"{Tag} 採番したレコード {orphan} を削除できませんでした: {e.Message}");
+                    Debug.LogError($"{Tag} " + UnibridgeError.Text("upload.record_delete_failed", $"Failed to delete the reserved record {orphan}: {e.Message}", "id", orphan, "detail", e.Message));
                 }
             }
         }
@@ -2226,7 +2226,7 @@ public static class UnibridgeUpload
             .GetMethod("ShowControlPanel", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         if (show == null)
         {
-            Debug.LogError($"{Tag} VRCSdkControlPanel.ShowControlPanel が見つかりません");
+            Debug.LogError($"{Tag} " + UnibridgeError.Text("upload.control_panel_unavailable", "Failed to open the VRChat SDK control panel (VRCSdkControlPanel.ShowControlPanel not found)"));
             return null;
         }
         show.Invoke(null, null);
@@ -2241,7 +2241,7 @@ public static class UnibridgeUpload
 
         if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder) || builder == null)
         {
-            Debug.LogError($"{Tag} TryGetBuilder に失敗しました");
+            Debug.LogError($"{Tag} " + UnibridgeError.Text("upload.builder_unavailable", "Failed to get the avatar builder from the VRChat SDK (TryGetBuilder)"));
             return null;
         }
         Debug.Log($"{Tag} builder={builder.GetType().FullName}");
@@ -2260,7 +2260,7 @@ public static class UnibridgeUpload
             .GetMethod("Agree", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         if (agree == null)
         {
-            Debug.LogError($"{Tag} VRCCopyrightAgreement.Agree が見つかりません");
+            Debug.LogError($"{Tag} " + UnibridgeError.Text("upload.copyright_agree_unavailable", "Failed to send the copyright agreement (VRCCopyrightAgreement.Agree not found)"));
             return false;
         }
         var task = (Task<bool>)agree.Invoke(null, new object[] { contentId });
@@ -2324,7 +2324,7 @@ public static class UnibridgeUpload
         }
         catch (Exception e)
         {
-            Debug.LogError($"{Tag} シーンを保存できませんでした: {e.Message}");
+            Debug.LogError($"{Tag} " + UnibridgeError.Text("upload.scene_save_failed", $"Failed to save the scene: {e.Message}", "detail", e.Message));
             return false;
         }
     }
@@ -2409,7 +2409,7 @@ public static class UnibridgeUpload
         }
         catch (Exception e)
         {
-            Debug.LogError($"{Tag} 結果JSONを書けませんでした: {e}");
+            Debug.LogError($"{Tag} " + UnibridgeError.Text("upload.result_write_failed", $"Failed to write the result JSON: {e.Message}", "detail", e.Message) + "\n" + e);
         }
 
         int code = result.ok ? 0 : 1;
@@ -2720,8 +2720,8 @@ public static class UnibridgeUpload
     internal static bool StartFetchRemoteAvatar(string blueprintId, string outPath) => false;
     internal static bool StartPrepareInDaemon(string scenePath, string targetId, string targetPath, string buildTarget, string outPath) => false;
 
-    private const string Message =
-        "[UnibridgeUpload] VRChat SDK（VRCSDK3）がこのプロジェクトに入っていないため、アップロードは実行できません";
+    private static readonly string Message =
+        "[UnibridgeUpload] " + UnibridgeError.Text("upload.sdk_missing", "Upload failed: the VRChat SDK (VRCSDK3) isn't installed in this project");
 
     public static void UploadAvatar()
     {

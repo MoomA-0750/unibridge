@@ -25,7 +25,7 @@ import {
 import { notifyUnityContentChanged, onAssistantDraftRequested, takeAssistantDraft } from "@/lib/events";
 import { awaitJobDone } from "@/lib/jobs";
 import { useHistory } from "../context/HistoryContext";
-import { useT } from "../context/LocaleContext";
+import { useLocale, useT } from "../context/LocaleContext";
 import { toolKey, toolDetail } from "@/lib/assistant-tools";
 import { useUploadOptional } from "../context/UploadContext";
 import { UploadConsentCard } from "./UploadDialogHost";
@@ -277,7 +277,7 @@ function UserBubble({ text, queued }: { text: string; queued?: ReactNode }) {
 function MessageView({ message, finished }: { message: Message; finished: boolean }) {
   const t = useT();
   if (message.role === "user") {
-    return <UserBubble text={message.text} />;
+    return <UserBubble text={message.kind === "resume" ? t("assistant.resume_message") : message.text} />;
   }
   const all = (message.tools ?? []).filter((x) => !HIDDEN_TOOLS.has(x.name));
   // ★答えを待っている許可は畳まずに出す（押すまで Claude が止まっている）
@@ -407,7 +407,7 @@ function bottomImagesLoading(el: HTMLElement | null): boolean {
 }
 
 export function AssistantPanel() {
-  const t = useT();
+  const { t, tReason } = useLocale();
   const { bumpHistory } = useHistory();
   const [sessions, setSessions] = useState<AssistantSessionSummary[] | null>(null);
   /** このタブのプロジェクトで返答中の会話（ほかのプロジェクトの返答は、このタブの発言を止めない） */
@@ -848,7 +848,7 @@ export function AssistantPanel() {
         >
           <Icon name={listOpen ? "chevronDown" : "chevronRight"} />
           <span className={styles.assistantSessionTitle}>
-            {currentSummary ? currentSummary.title || t("assistant.session_untitled") : t("assistant.session_new")}
+            {currentSummary ? (currentSummary.title ? tReason(currentSummary.title) : t("assistant.session_untitled")) : t("assistant.session_new")}
           </span>
         </button>
         <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => void newSession()}>
@@ -865,7 +865,7 @@ export function AssistantPanel() {
       </div>
       {otherRunning && (
         <p className={styles.muted}>
-          {t("assistant.other_running", { title: otherRunning.title || t("assistant.session_untitled") })}{" "}
+          {t("assistant.other_running", { title: otherRunning.title ? tReason(otherRunning.title) : t("assistant.session_untitled") })}{" "}
           <button type="button" className={styles.fileDownloadLink} onClick={() => select(otherRunning.id)}>
             {t("assistant.show")}
           </button>
@@ -885,7 +885,7 @@ export function AssistantPanel() {
                 <span className={styles.assistantSessionRowTitle}>
                   {x.running && <span className={styles.assistantRunningDot} aria-label={t("assistant.running")} />}
                   {/* ★行の箱が flex だと字に「…」が付かず、字の途中で切れた（2026-11-19 の点検）。字を中の箱で縮める */}
-                  <span className={styles.assistantSessionRowText}>{x.title || t("assistant.session_untitled")}</span>
+                  <span className={styles.assistantSessionRowText}>{x.title ? tReason(x.title) : t("assistant.session_untitled")}</span>
                 </span>
                 <span className={styles.muted}>
                   {[x.projectId, formatWhen(x.updatedAt), t("assistant.message_count", { count: x.messageCount })]

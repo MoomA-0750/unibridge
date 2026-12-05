@@ -2395,3 +2395,16 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - Windows アプリは 0.1.2。
 - レビュー（change-reviewer）の指摘で直した: アップロードの失敗の表示（UploadContext の describeReason）も `interrupted_by_restart:` を訳す・ベイクの進み具合の行は TaskCenter でも訳し、BakePanel は進み具合でない行（Unity の警告など）を前と同じく出す・インストーラーは `UsePreviousLanguage=no`（上書きで前の言語を引き継がない）。
 - 受け入れたこと: Windows アプリの config.json に残る `language` は読み捨てる。英語の Windows で `ja` を選んでいた人は英語になる（共通の決まりどおり OS の言語に任せる。日本語にしたければ Windows の表示言語を日本語にする）。PWA の manifest は cookie なしで取りに来る場合があり、そのときの説明の 1 行は Accept-Language に従う（害は小さいので直していない）。
+
+## 2026-12-05: 英語の画面に日本語のまま出ていた文を直した（Unity 側の例外・ジョブの名前・進み具合）
+
+- Unity 側の例外の文（約 250 か所、コード 193 個）を英語の取り決め `ub:<code>{<差し込みの JSON>} <英語>`（`UnibridgeErrors.cs` の `UnibridgeError`）にした。backend は `reportDaemonResult`（常駐）と batch の失敗で、ログ行の中からこの形を探して `CodedError("unity.<code>")` にする。英語の本文は C# が持ち、backend の MESSAGES には置かない（3 か所に同じ英語を持たないため）。
+- 文字列でしか運べない所の扱い: BullMQ はジョブの失敗を `failedReason`（文字列）にするので code が落ちる。worker の入口で CodedError を同じ `ub:` の形の文字列にして投げ直し、画面（`localizeReason`）が読む。これで前からの `stale_view` などの backend の CodedError もジョブ越しに訳されるようになった。履歴の失敗の理由・作成やクローンの失敗も同じ。辞書に無いコードは英語の本文を出す（frontend が古いときも空にならない）。
+- 試してやめた形: Unity の失敗を API の `{ code }` だけで運ぶ案。ジョブ越し・`detail` に包む所で落ちるので、文字列の形を正にした。
+- ジョブの名前（`label`）と画像だけの会話の題も `ub:` の形にした（辞書のキーそのものを code にする。`job_label.*`・`assistant.title_image`）。Web Push の本文は backend が言語を選んで書くので、題だけ backend で直す。
+- BLM のダウンロードは、名前が分かるまで空の名前で載せ、画面が「BLM でダウンロード中…」と出す。
+- 作成・クローンの進み具合は `[Create] …`・`[Clone] …` の英語の決まった形にし、画面（`lib/project-progress.ts`）が訳す。`ub:` にしなかったのは、ログにもそのまま流れる行で、ログを読みにくくしないため。Unity 側スクリプトの配置の一行（describeSyncResult）も英語にした。
+- 再起動のあとの続きの頼み（RESUME_MESSAGE）は Claude への指示を兼ねる（日本語の頼みの流れに乗せる）ので本文は変えず、発言に `kind: "resume"` を付けて画面が訳した短い一文を出す。
+- `unity/log.ts` の Unity 側の失敗の行の拾い方から日本語（「できません」など）を外し、`ub:` を足した。
+- Inspector の配列の値の文字（`[3 件]`）は数だけ（`[3]`）にした。
+- 残した日本語: Unity 側の Debug.Log・LogWarning の行（ログは訳さない決まり）、`stale_view:`・`stale_generation:`・`needs-gui` の前置きの付いた取り決めの文は前置きをそのままにして後ろを英語にした（コードにはしていない）。

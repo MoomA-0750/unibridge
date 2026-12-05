@@ -12,6 +12,7 @@ import {
   browserNavigate,
   browserResize,
   deleteDownload,
+  downloadDisplayName,
   fetchBrowserState,
   openBrowserStream,
   placeDownload,
@@ -689,10 +690,10 @@ export function BrowserPanel({
               {notice && <p className={styles.muted}>{notice}</p>}
               {downloads.length === 0 && <p className={styles.muted}>{t("browser.downloads_empty")}</p>}
               {downloads.map((d) => (
-                <div key={d.name} className={styles.browserDownloadRow}>
+                <div key={d.id ?? d.name} className={styles.browserDownloadRow}>
                   <div className={styles.browserDownloadMain}>
-                    <span className={styles.browserDownloadName} title={d.name}>
-                      {d.name}
+                    <span className={styles.browserDownloadName} title={downloadDisplayName(d, t)}>
+                      {downloadDisplayName(d, t)}
                     </span>
                     {d.state === "inProgress" ? (
                       <span className={styles.browserDownloadProgress}>

@@ -132,7 +132,7 @@ public static partial class UnibridgeTools
         var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
         if (!scene.IsValid())
         {
-            Debug.LogError($"[UnibridgeTools] シーンのオープンに失敗: {scenePath}");
+            Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.scene_open_failed", $"Could not open the scene: {scenePath}", "path", scenePath)}");
             return false;
         }
 
@@ -882,14 +882,14 @@ Shader ""Hidden/UnibridgeSelection"" {
             TryLoadScene(out string _);
             if (!TryReadPose(out PreviewPose pose))
             {
-                Debug.LogError("[UnibridgeTools] PickPreviewObject: 視点が渡されていません");
+                Debug.LogError($"[UnibridgeTools] PickPreviewObject: {UnibridgeError.Text("tools.preview_pose_missing", $"No camera pose was given")}");
                 Done(1);
                 return;
             }
             Material mat = SelectionMaterial();
             if (mat == null)
             {
-                Debug.LogError("[UnibridgeTools] PickPreviewObject: 引くためのシェーダーを作れませんでした");
+                Debug.LogError($"[UnibridgeTools] PickPreviewObject: {UnibridgeError.Text("tools.pick_shader_failed", $"Could not create the picking shader")}");
                 Done(1);
                 return;
             }
@@ -1365,7 +1365,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             string outPath = GetArg("-out");
             if (string.IsNullOrEmpty(outPath))
             {
-                Debug.LogError("[UnibridgeTools] RenderPreviewFrame: -out が指定されていません");
+                Debug.LogError($"[UnibridgeTools] RenderPreviewFrame: {UnibridgeError.Text("tools.preview_out_missing", $"-out is not specified")}");
                 Done(1);
                 return;
             }
@@ -2182,7 +2182,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             case SerializedPropertyType.ArraySize:
                 return prop.intValue.ToString();
             case SerializedPropertyType.Generic:
-                return prop.isArray ? $"[{prop.arraySize} 件]" : "(...)";
+                return prop.isArray ? $"[{prop.arraySize}]" : "(...)";
             default:
                 return prop.propertyType.ToString();
         }
@@ -2774,14 +2774,14 @@ Shader ""Hidden/UnibridgeSelection"" {
         {
             string[] tags = TagOptions();
             if (index < 0 || index >= tags.Length)
-                throw new Exception($"タグの選択肢の範囲外です: {index}（選択肢は{tags.Length}件）");
+                throw new UnibridgeError("tools.tag_index_out_of_range", $"Tag index out of range: {index} ({tags.Length} options)", "index", index, "count", tags.Length);
             go.tag = tags[index];
         }
         else
         {
             int[] layers = NamedLayers();
             if (index < 0 || index >= layers.Length)
-                throw new Exception($"レイヤーの選択肢の範囲外です: {index}（選択肢は{layers.Length}件）");
+                throw new UnibridgeError("tools.layer_index_out_of_range", $"Layer index out of range: {index} ({layers.Length} options)", "index", index, "count", layers.Length);
             go.layer = layers[index];
         }
         PrefabUtility.RecordPrefabInstancePropertyModifications(go);
@@ -2838,9 +2838,9 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (index != -1)
             return ResolveComponentAt(components, index, expectedTypeId, go.name);
         if (expectedTypeId != MakeTypeId(typeof(GameObject)))
-            throw new Exception($"stale_view: componentIndex -1 は GameObject のはずでしたが、{expectedTypeId} が指定されました");
+            throw new Exception($"stale_view: componentIndex -1 should be the GameObject, but {expectedTypeId} was given");
         if (Array.IndexOf(GameObjectHeaderPaths, path) < 0)
-            throw new Exception($"GameObject の {path} は画面から書き換えられません");
+            throw new UnibridgeError("tools.gameobject_field_not_editable", $"The GameObject's {path} can't be edited here", "path", path);
         return go;
     }
 
@@ -3209,7 +3209,7 @@ Shader ""Hidden/UnibridgeSelection"" {
 
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
             {
-                Debug.LogError($"[UnibridgeTools] GlobalObjectIdのパースに失敗: {targetId}");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.global_object_id_invalid", $"Invalid GlobalObjectId: {targetId}", "id", targetId)}");
                 Done(1);
                 return;
             }
@@ -3218,7 +3218,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             GameObject go = obj as GameObject;
             if (go == null)
             {
-                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetId}");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.gameobject_not_found", $"GameObject not found: {targetId}", "target", targetId)}");
                 Done(1);
                 return;
             }
@@ -3278,7 +3278,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             GameObject go = targetPath.Length == 0 ? root : root.transform.Find(targetPath)?.gameObject;
             if (go == null)
             {
-                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetPath}");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.gameobject_not_found", $"GameObject not found: {targetPath}", "target", targetPath)}");
                 Done(1);
                 return;
             }
@@ -3355,7 +3355,7 @@ Shader ""Hidden/UnibridgeSelection"" {
     {
         string[] parts = (value ?? "").Split(',');
         if (parts.Length != expected)
-            throw new Exception($"{type}には{expected}個の数値が必要です（受け取った値: \"{value}\"）");
+            throw new UnibridgeError("tools.value_count_mismatch", $"{type} needs {expected} numbers (got \"{value}\")", "type", type, "expected", expected, "value", value);
 
         var result = new float[expected];
         for (int i = 0; i < expected; i++)
@@ -3366,10 +3366,10 @@ Shader ""Hidden/UnibridgeSelection"" {
                     System.Globalization.CultureInfo.InvariantCulture,
                     out result[i]))
             {
-                throw new Exception($"{type}の{i + 1}番目が数値として読めません: \"{parts[i]}\"");
+                throw new UnibridgeError("tools.value_not_number", $"Item {i + 1} of {type} is not a number: \"{parts[i]}\"", "type", type, "index", i + 1, "value", parts[i]);
             }
             if (float.IsNaN(result[i]) || float.IsInfinity(result[i]))
-                throw new Exception($"{type}の{i + 1}番目が有限な数値ではありません: \"{parts[i]}\"");
+                throw new UnibridgeError("tools.value_not_finite", $"Item {i + 1} of {type} is not a finite number: \"{parts[i]}\"", "type", type, "index", i + 1, "value", parts[i]);
         }
         return result;
     }
@@ -3382,7 +3382,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 System.Globalization.CultureInfo.InvariantCulture,
                 out int result))
         {
-            throw new Exception($"{type}が整数として読めません: \"{value}\"");
+            throw new UnibridgeError("tools.value_not_integer", $"{type} is not an integer: \"{value}\"", "type", type, "value", value);
         }
         return result;
     }
@@ -3457,7 +3457,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             {
                 int index = ParseInt(value, type);
                 if (index < 0 || index >= prop.enumNames.Length)
-                    throw new Exception($"列挙型の選択肢の範囲外です: {index}（選択肢は{prop.enumNames.Length}件）");
+                    throw new UnibridgeError("tools.enum_index_out_of_range", $"Enum index out of range: {index} ({prop.enumNames.Length} options)", "index", index, "count", prop.enumNames.Length);
                 prop.enumValueIndex = index;
                 // [Flags]付きの列挙型ではenumValueIndexが添字として振る舞わない。
                 // SerializedPropertyから[Flags]かどうかを確実に判定するAPIは無く、
@@ -3465,10 +3465,9 @@ Shader ""Hidden/UnibridgeSelection"" {
                 // フィールド型を引けないため、**書いた直後に読み戻して確かめる**。
                 // 食い違えばここで落として保存させない（壊れた値を残さない）
                 if (prop.enumValueIndex != index)
-                    throw new Exception(
-                        $"列挙型 {prop.propertyPath} の書き戻しを検証できませんでした" +
-                        $"（{index} を書き込みましたが、{prop.enumValueIndex} が読み戻されました）。" +
-                        "[Flags]付きの列挙型はこの経路では編集できません");
+                    throw new UnibridgeError("tools.enum_write_unverified",
+                        $"Could not verify the write to enum {prop.propertyPath} (wrote {index}, read back {prop.enumValueIndex}). [Flags] enums can't be edited here",
+                        "path", prop.propertyPath, "written", index, "readBack", prop.enumValueIndex);
                 break;
             }
             case "ArrayInsert":
@@ -3476,12 +3475,12 @@ Shader ""Hidden/UnibridgeSelection"" {
                 // 配列・リストに要素を1つ足す（D15）。値は挿入位置で、
                 // 空または要素数以上なら末尾に足す
                 if (!prop.isArray || prop.propertyType != SerializedPropertyType.Generic)
-                    throw new Exception($"{prop.propertyPath} は配列ではありません");
+                    throw new UnibridgeError("tools.not_array", $"{prop.propertyPath} is not an array", "path", prop.propertyPath);
 
                 int size = prop.arraySize;
                 int at = string.IsNullOrEmpty(value) ? size : ParseInt(value, "ArrayInsert");
                 if (at < 0 || at > size)
-                    throw new Exception($"挿入位置が範囲外です: {at}（要素数 {size}）");
+                    throw new UnibridgeError("tools.array_insert_out_of_range", $"Insert position out of range: {at} (size {size})", "index", at, "count", size);
 
                 if (at >= size)
                 {
@@ -3501,19 +3500,18 @@ Shader ""Hidden/UnibridgeSelection"" {
                 }
 
                 if (prop.arraySize != size + 1)
-                    throw new Exception(
-                        $"要素を追加できませんでした（{size} 件のまま）: {prop.propertyPath}");
+                    throw new UnibridgeError("tools.array_insert_failed", $"Could not add an element (still {size}): {prop.propertyPath}", "path", prop.propertyPath, "count", size);
                 break;
             }
             case "ArrayDelete":
             {
                 if (!prop.isArray || prop.propertyType != SerializedPropertyType.Generic)
-                    throw new Exception($"{prop.propertyPath} は配列ではありません");
+                    throw new UnibridgeError("tools.not_array", $"{prop.propertyPath} is not an array", "path", prop.propertyPath);
 
                 int size = prop.arraySize;
                 int at = ParseInt(value, "ArrayDelete");
                 if (at < 0 || at >= size)
-                    throw new Exception($"削除位置が範囲外です: {at}（要素数 {size}）");
+                    throw new UnibridgeError("tools.array_delete_out_of_range", $"Delete position out of range: {at} (size {size})", "index", at, "count", size);
 
                 prop.DeleteArrayElementAtIndex(at);
 
@@ -3522,8 +3520,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 // 減っていなければもう一度呼ぶ（2回とも減らなければ失敗）
                 if (prop.arraySize == size) prop.DeleteArrayElementAtIndex(at);
                 if (prop.arraySize != size - 1)
-                    throw new Exception(
-                        $"要素を削除できませんでした（{size} 件のまま）: {prop.propertyPath}");
+                    throw new UnibridgeError("tools.array_delete_failed", $"Could not delete the element (still {size}): {prop.propertyPath}", "path", prop.propertyPath, "count", size);
                 break;
             }
             case "ObjectReference":
@@ -3534,15 +3531,17 @@ Shader ""Hidden/UnibridgeSelection"" {
                 // 型が合わない参照はUnityが黙ってnullにすることがあり、
                 // それを「保存できた」と見せてしまうと参照が消えたことに気付けない
                 if (prop.objectReferenceValue != target)
-                    throw new Exception(
-                        $"参照 {prop.propertyPath} の書き戻しを検証できませんでした" +
-                        $"（{(target == null ? "(None)" : target.name)} を書き込みましたが、" +
-                        $"{(prop.objectReferenceValue == null ? "(None)" : prop.objectReferenceValue.name)} が読み戻されました）。" +
-                        "参照先の型が合っていない可能性があります");
+                    {
+                    string written = target == null ? "(None)" : target.name;
+                    string readBack = prop.objectReferenceValue == null ? "(None)" : prop.objectReferenceValue.name;
+                    throw new UnibridgeError("tools.reference_write_unverified",
+                        $"Could not verify the write to reference {prop.propertyPath} (wrote {written}, read back {readBack}). The target type may not match",
+                        "path", prop.propertyPath, "written", written, "readBack", readBack);
+                }
                 break;
             }
             default:
-                throw new Exception($"編集に対応していない型です: {type}");
+                throw new UnibridgeError("tools.unsupported_value_type", $"This type can't be edited: {type}", "type", type);
         }
     }
 
@@ -3560,9 +3559,7 @@ Shader ""Hidden/UnibridgeSelection"" {
     private static UnityEngine.Object ResolveReference(string value, SerializedProperty prop)
     {
         if (string.IsNullOrEmpty(value))
-            throw new Exception(
-                $"参照 {prop.propertyPath} に空の値が指定されました" +
-                "（参照を外す場合は \"(None)\" を明示してください）");
+            throw new UnibridgeError("tools.reference_empty", $"Empty value for reference {prop.propertyPath} (use \"(None)\" to clear it)", "path", prop.propertyPath);
 
         if (value == "(None)") return null;
 
@@ -3573,12 +3570,9 @@ Shader ""Hidden/UnibridgeSelection"" {
         // 書かずに落とす。Unityは型の合わない参照を**黙ってnullにする**ので、
         // ここを通すと「保存できたのに参照が消えている」になる
         if (looksLikeSceneRef && kind != "scene")
-            throw new Exception(
-                $"{prop.propertyPath} はシーン内のオブジェクトを受け取れません（アセットへの参照です）");
+            throw new UnibridgeError("tools.reference_scene_not_allowed", $"{prop.propertyPath} is an asset reference and can't take a scene object", "path", prop.propertyPath);
         if (!looksLikeSceneRef && kind == "scene")
-            throw new Exception(
-                $"{prop.propertyPath} はシーン内のオブジェクトを指すプロパティです" +
-                $"（アセットの指定を受け取りました: \"{value}\"）");
+            throw new UnibridgeError("tools.reference_asset_not_allowed", $"{prop.propertyPath} refers to a scene object, but an asset was given: \"{value}\"", "path", prop.propertyPath, "value", value);
 
         return looksLikeSceneRef ? ResolveSceneRef(value, prop) : ResolveAssetRef(value, prop);
     }
@@ -3593,11 +3587,11 @@ Shader ""Hidden/UnibridgeSelection"" {
     private static UnityEngine.Object ResolveSceneRef(string value, SerializedProperty prop)
     {
         if (!GlobalObjectId.TryParse(value, out GlobalObjectId gid))
-            throw new Exception($"参照のGlobalObjectIdをパースできません: \"{value}\"");
+            throw new UnibridgeError("tools.reference_id_invalid", $"Invalid GlobalObjectId for the reference: \"{value}\"", "value", value);
 
         UnityEngine.Object obj = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid);
         if (obj == null)
-            throw new Exception($"参照先のオブジェクトが見つかりません: {value}");
+            throw new UnibridgeError("tools.reference_target_not_found", $"Referenced object not found: {value}", "value", value);
 
         Type wanted = ResolveObjectReferenceType(prop);
         if (wanted == null || wanted.IsInstanceOfType(obj)) return obj;
@@ -3605,7 +3599,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         var go = obj as GameObject;
         if (go == null && obj is Component c) go = c.gameObject;
         if (go == null)
-            throw new Exception($"参照先を {wanted.Name} として扱えません: {obj.GetType().Name}");
+            throw new UnibridgeError("tools.reference_type_mismatch", $"The referenced object can't be used as {wanted.Name}: {obj.GetType().Name}", "type", wanted.Name, "actual", obj.GetType().Name);
 
         if (wanted == typeof(GameObject)) return go;
 
@@ -3613,11 +3607,11 @@ Shader ""Hidden/UnibridgeSelection"" {
         {
             Component found = go.GetComponent(wanted);
             if (found == null)
-                throw new Exception($"{go.name} に {wanted.Name} が付いていません");
+                throw new UnibridgeError("tools.reference_component_missing", $"{go.name} has no {wanted.Name}", "name", go.name, "type", wanted.Name);
             return found;
         }
 
-        throw new Exception($"参照先を {wanted.Name} として扱えません: {obj.GetType().Name}");
+        throw new UnibridgeError("tools.reference_type_mismatch", $"The referenced object can't be used as {wanted.Name}: {obj.GetType().Name}", "type", wanted.Name, "actual", obj.GetType().Name);
     }
 
     /// <summary>
@@ -3634,7 +3628,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         // 空文字と "(None)" は ResolveReference が先に処理している。
         // ここに来た時点で値はアセットの指定であるはず
         if (string.IsNullOrEmpty(value))
-            throw new Exception($"参照 {prop.propertyPath} に空の値が指定されました");
+            throw new UnibridgeError("tools.reference_empty", $"Empty value for reference {prop.propertyPath} (use \"(None)\" to clear it)", "path", prop.propertyPath);
 
         // ★アセットのパス（"Assets/…/x.mat"。サブアセットは "Assets/…/x.fbx#名前"）でも受け取る。
         //   Claude が GUID を .meta から手で探していた（2026-11-14）
@@ -3643,7 +3637,7 @@ Shader ""Hidden/UnibridgeSelection"" {
 
         int sep = value.LastIndexOf(':');
         if (sep <= 0)
-            throw new Exception($"参照の指定が「GUID:localFileId」の形式ではありません: \"{value}\"");
+            throw new UnibridgeError("tools.reference_format_invalid", $"The reference is not in GUID:localFileId form: \"{value}\"", "value", value);
 
         string guid = value.Substring(0, sep);
         long localId;
@@ -3653,12 +3647,12 @@ Shader ""Hidden/UnibridgeSelection"" {
                 System.Globalization.CultureInfo.InvariantCulture,
                 out localId))
         {
-            throw new Exception($"参照のlocalFileIdが整数として読めません: \"{value}\"");
+            throw new UnibridgeError("tools.reference_local_id_invalid", $"The localFileId of the reference is not an integer: \"{value}\"", "value", value);
         }
 
         string path = AssetDatabase.GUIDToAssetPath(guid);
         if (string.IsNullOrEmpty(path))
-            throw new Exception($"指定されたGUIDのアセットが見つかりません: {guid}");
+            throw new UnibridgeError("tools.asset_guid_not_found", $"No asset found for GUID: {guid}", "guid", guid);
 
         foreach (UnityEngine.Object obj in EnumerateAssetsAtPath(path))
         {
@@ -3668,7 +3662,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             if (objGuid == guid && objLocalId == localId) return obj;
         }
 
-        throw new Exception($"アセット {path} の中に localFileId {localId} のオブジェクトが見つかりません");
+        throw new UnibridgeError("tools.asset_local_id_not_found", $"No object with localFileId {localId} in asset {path}", "path", path, "localId", localId);
     }
 
     /// <summary>
@@ -3692,7 +3686,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             }
         }
         if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path)) || AssetDatabase.LoadMainAssetAtPath(path) == null)
-            throw new Exception($"アセットが見つかりません: {path}");
+            throw new UnibridgeError("tools.asset_not_found", $"Asset not found: {path}", "path", path);
         Type want = ResolveObjectReferenceType(prop) ?? typeof(UnityEngine.Object);
         foreach (UnityEngine.Object obj in EnumerateAssetsAtPath(path))
         {
@@ -3704,7 +3698,10 @@ Shader ""Hidden/UnibridgeSelection"" {
                 if (c != null) return c;
             }
         }
-        throw new Exception($"{path}{(subName != null ? "#" + subName : "")} に {want.Name} がありません");
+        {
+            string where = path + (subName != null ? "#" + subName : "");
+            throw new UnibridgeError("tools.asset_type_missing", $"{where} has no {want.Name}", "path", where, "type", want.Name);
+        }
     }
 
     /// <summary>アセットのメインオブジェクトとサブアセットを順に返す</summary>
@@ -3928,7 +3925,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             }
             SerializedProperty prop = pendingSo.FindProperty(edit.path);
             if (prop == null)
-                throw new Exception($"プロパティが見つかりません: {edit.path}");
+                throw new UnibridgeError("tools.property_not_found", $"Property not found: {edit.path}", "path", edit.path);
 
             ApplyEditToProperty(prop, edit.type, edit.value);
             Debug.Log($"[UnibridgeTools] {comp.GetType().Name}.{edit.path} を更新: {edit.value}");
@@ -3953,7 +3950,7 @@ Shader ""Hidden/UnibridgeSelection"" {
 
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
             {
-                Debug.LogError($"[UnibridgeTools] GlobalObjectIdのパースに失敗: {targetId}");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.global_object_id_invalid", $"Invalid GlobalObjectId: {targetId}", "id", targetId)}");
                 Done(1);
                 return;
             }
@@ -3961,7 +3958,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             GameObject go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (go == null)
             {
-                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetId}");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.gameobject_not_found", $"GameObject not found: {targetId}", "target", targetId)}");
                 Done(1);
                 return;
             }
@@ -3970,7 +3967,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             var request = JsonUtility.FromJson<PropertyEditRequest>(editsJson);
             if (request == null || request.edits == null || request.edits.Length == 0)
             {
-                Debug.LogError("[UnibridgeTools] 編集内容が空です");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.edits_empty", $"No edits were given")}");
                 Done(1);
                 return;
             }
@@ -4061,7 +4058,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             var request = JsonUtility.FromJson<PropertyEditRequest>(editsJson);
             if (request == null || request.edits == null || request.edits.Length == 0)
             {
-                Debug.LogError("[UnibridgeTools] 編集内容が空です");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.edits_empty", $"No edits were given")}");
                 Done(1);
                 return;
             }
@@ -4070,7 +4067,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             GameObject go = targetPath.Length == 0 ? root : root.transform.Find(targetPath)?.gameObject;
             if (go == null)
             {
-                Debug.LogError($"[UnibridgeTools] 指定されたGameObjectが見つかりません: {targetPath}");
+                Debug.LogError($"[UnibridgeTools] {UnibridgeError.Text("tools.gameobject_not_found", $"GameObject not found: {targetPath}", "target", targetPath)}");
                 Done(1);
                 return;
             }
@@ -4213,13 +4210,13 @@ Shader ""Hidden/UnibridgeSelection"" {
     private static GameObject LoadPrefabAssetToAdd(string assetPath)
     {
         if (string.IsNullOrEmpty(assetPath))
-            throw new Exception("追加するPrefabのパスが指定されていません");
+            throw new UnibridgeError("tools.prefab_path_missing", $"No Prefab path to add was given");
 
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
         if (prefab == null)
-            throw new Exception($"追加するPrefabが見つかりません: {assetPath}");
+            throw new UnibridgeError("tools.prefab_to_add_not_found", $"Prefab to add not found: {assetPath}", "path", assetPath);
         if (PrefabUtility.GetPrefabAssetType(prefab) == PrefabAssetType.NotAPrefab)
-            throw new Exception($"Prefabアセットではありません: {assetPath}");
+            throw new UnibridgeError("tools.not_prefab_asset", $"Not a Prefab asset: {assetPath}", "path", assetPath);
 
         return prefab;
     }
@@ -4235,13 +4232,12 @@ Shader ""Hidden/UnibridgeSelection"" {
     private static void EnsureNoPrefabCycle(string editedPrefabPath, string addedPrefabPath)
     {
         if (string.Equals(editedPrefabPath, addedPrefabPath, StringComparison.Ordinal))
-            throw new Exception($"編集中のPrefab自身は追加できません（循環参照になります）: {addedPrefabPath}");
+            throw new UnibridgeError("tools.prefab_self_reference", $"Can't add the Prefab being edited to itself (circular reference): {addedPrefabPath}", "path", addedPrefabPath);
 
         string[] deps = AssetDatabase.GetDependencies(addedPrefabPath, true);
         if (deps.Any(d => string.Equals(d, editedPrefabPath, StringComparison.Ordinal)))
         {
-            throw new Exception(
-                $"{addedPrefabPath} は編集中のPrefab（{editedPrefabPath}）を参照しているため追加できません（循環参照になります）");
+            throw new UnibridgeError("tools.prefab_cycle", $"Can't add {addedPrefabPath} because it references the Prefab being edited ({editedPrefabPath}) (circular reference)", "path", addedPrefabPath, "editing", editedPrefabPath);
         }
     }
 
@@ -4257,7 +4253,7 @@ Shader ""Hidden/UnibridgeSelection"" {
     {
         var instance = PrefabUtility.InstantiatePrefab(prefabAsset, parent) as GameObject;
         if (instance == null)
-            throw new Exception("Prefabのインスタンス化に失敗しました");
+            throw new UnibridgeError("tools.prefab_instantiate_failed", $"Could not instantiate the Prefab");
 
         GameObjectUtility.EnsureUniqueNameForSibling(instance);
         return instance;
@@ -4290,17 +4286,17 @@ Shader ""Hidden/UnibridgeSelection"" {
             {
                 instance = PrefabUtility.InstantiatePrefab(prefabAsset, scene) as GameObject;
                 if (instance == null)
-                    throw new Exception("Prefabのインスタンス化に失敗しました");
+                    throw new UnibridgeError("tools.prefab_instantiate_failed", $"Could not instantiate the Prefab");
                 GameObjectUtility.EnsureUniqueNameForSibling(instance);
             }
             else
             {
                 if (!GlobalObjectId.TryParse(parentId, out GlobalObjectId gid))
-                    throw new Exception($"GlobalObjectIdのパースに失敗: {parentId}");
+                    throw new UnibridgeError("tools.global_object_id_invalid", $"Invalid GlobalObjectId: {parentId}", "id", parentId);
 
                 var parent = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
                 if (parent == null)
-                    throw new Exception($"追加先のGameObjectが見つかりません: {parentId}");
+                    throw new UnibridgeError("tools.parent_not_found", $"Parent GameObject not found: {parentId}", "target", parentId);
 
                 instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
             }
@@ -4367,7 +4363,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 ? root
                 : root.transform.Find(parentPath)?.gameObject;
             if (parent == null)
-                throw new Exception($"追加先のGameObjectが見つかりません: {parentPath}");
+                throw new UnibridgeError("tools.parent_not_found", $"Parent GameObject not found: {parentPath}", "target", parentPath);
 
             GameObject instance = InstantiatePrefabUnder(prefabAsset, parent.transform);
 
@@ -4486,11 +4482,11 @@ Shader ""Hidden/UnibridgeSelection"" {
             }
 
             if (!GlobalObjectId.TryParse(targetId, out GlobalObjectId gid))
-                throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+                throw new UnibridgeError("tools.global_object_id_invalid", $"Invalid GlobalObjectId: {targetId}", "id", targetId);
 
             var target = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (target == null)
-                throw new Exception($"削除するGameObjectが見つかりません: {targetId}");
+                throw new UnibridgeError("tools.delete_target_not_found", $"GameObject to delete not found: {targetId}", "target", targetId);
 
             // ルート直下（親がいない）も削除できる。削除後に選択する先が無いので、
             // UI側は「選択なし」に戻る（hadParent=false で伝える）
@@ -4570,9 +4566,9 @@ Shader ""Hidden/UnibridgeSelection"" {
             GameObject Resolve(string id)
             {
                 if (!GlobalObjectId.TryParse(id, out GlobalObjectId gid))
-                    throw new Exception($"GlobalObjectIdのパースに失敗: {id}");
+                    throw new UnibridgeError("tools.global_object_id_invalid", $"Invalid GlobalObjectId: {id}", "id", id);
                 var go = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
-                if (go == null) throw new Exception($"GameObjectが見つかりません: {id}");
+                if (go == null) throw new UnibridgeError("tools.gameobject_not_found", $"GameObject not found: {id}", "target", id);
                 return go;
             }
             GameObject[] targets = (GetArg("-targetIds") ?? "")
@@ -4596,12 +4592,12 @@ Shader ""Hidden/UnibridgeSelection"" {
                 case "duplicate":
                 case "paste":
                 {
-                    if (targets.Length == 0) throw new Exception("複製するものがありません");
+                    if (targets.Length == 0) throw new UnibridgeError("tools.nothing_to_duplicate", $"Nothing to duplicate");
                     // Unity のエディタの複製と同じ口（Prefab のつながり・名前の付け方も Unity と同じになる）
                     Selection.objects = targets;
                     Unsupported.DuplicateGameObjectsUsingPasteboard();
                     GameObject[] copies = Selection.gameObjects;
-                    if (copies.Length == 0) throw new Exception("複製できませんでした");
+                    if (copies.Length == 0) throw new UnibridgeError("tools.duplicate_failed", $"Could not duplicate");
                     if (action == "paste" && parentMode != "same")
                     {
                         Transform to = parentMode == "under" ? parent : null;
@@ -4620,21 +4616,21 @@ Shader ""Hidden/UnibridgeSelection"" {
                 }
                 case "move":
                 {
-                    if (targets.Length == 0) throw new Exception("動かすものがありません");
+                    if (targets.Length == 0) throw new UnibridgeError("tools.nothing_to_move", $"Nothing to move");
                     // 並べ替え（Hierarchy で行の上・下の端へ落とした）。親はその物の親にする
                     string siblingOf = GetArg("-siblingOf") ?? "";
                     Transform anchor = siblingOf == "" ? null : Resolve(siblingOf).transform;
                     bool after = (GetArg("-place") ?? "after") == "after";
                     if (anchor != null)
                     {
-                        if (targets.Any(t => t.transform == anchor)) throw new Exception($"{anchor.name} の前後へそれ自身は動かせません");
+                        if (targets.Any(t => t.transform == anchor)) throw new UnibridgeError("tools.move_next_to_self", $"Can't move {anchor.name} next to itself", "name", anchor.name);
                         parent = anchor.parent;
                         parentId = parent == null ? "" : GlobalObjectId.GetGlobalObjectIdSlow(parent.gameObject).ToString();
                     }
                     foreach (GameObject t in targets)
                     {
                         if (parent != null && (parent == t.transform || parent.IsChildOf(t.transform)))
-                            throw new Exception($"{t.name} をそれ自身の中へは動かせません");
+                            throw new UnibridgeError("tools.move_into_self", $"Can't move {t.name} into itself", "name", t.name);
                         // Prefab インスタンスの中の物は親を変えられない（Unity が断る）。理由はそのまま返す
                         if (t.transform.parent != parent) Undo.SetTransformParent(t.transform, parent, "Move");
                         if (parent == null && t.scene != anchorScene(anchor, scene))
@@ -4662,12 +4658,12 @@ Shader ""Hidden/UnibridgeSelection"" {
                 {
                     // Prefab のつながりを外す（Unity の Prefab → Unpack／Unpack Completely）。
                     // いちばん外の Prefab の根でないと Unity が断るので、根に寄せる
-                    if (targets.Length == 0) throw new Exception("Unpack するものがありません");
+                    if (targets.Length == 0) throw new UnibridgeError("tools.nothing_to_unpack", $"Nothing to unpack");
                     var mode = action == "unpack" ? PrefabUnpackMode.OutermostRoot : PrefabUnpackMode.Completely;
                     foreach (GameObject t in targets)
                     {
                         GameObject root = PrefabUtility.GetOutermostPrefabInstanceRoot(t);
-                        if (root == null) throw new Exception($"{t.name} は Prefab ではありません");
+                        if (root == null) throw new UnibridgeError("tools.not_prefab", $"{t.name} is not a Prefab", "name", t.name);
                         PrefabUtility.UnpackPrefabInstance(root, mode, InteractionMode.UserAction);
                         if (!made.Contains(root)) made.Add(root);
                     }
@@ -4679,7 +4675,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                     // Prefab にする（Unity で Hierarchy の物を Project へ落としたのと同じ）。シーンの物は
                     // できた Prefab のインスタンスになる。make-variant は Prefab の根から Variant を作る。
                     // make-prefab は Prefab の根なら一度つながりを外してから、新しい元の Prefab にする
-                    if (targets.Length == 0) throw new Exception("Prefab にするものがありません");
+                    if (targets.Length == 0) throw new UnibridgeError("tools.nothing_to_make_prefab", $"Nothing to make into a Prefab");
                     string folderArg = (GetArg("-folder") ?? "").TrimEnd('/');
                     var created = new List<string>();
                     foreach (GameObject t in targets)
@@ -4692,20 +4688,20 @@ Shader ""Hidden/UnibridgeSelection"" {
                             string src = action == "make-variant" ? PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(t) : "";
                             folder = string.IsNullOrEmpty(src) ? "Assets" : System.IO.Path.GetDirectoryName(src).Replace('\\', '/');
                         }
-                        if (folder != "Assets" && !folder.StartsWith("Assets/")) throw new Exception($"Assets の中のフォルダにしか作成できません: {folder}");
-                        if (!AssetDatabase.IsValidFolder(folder)) throw new Exception($"フォルダがありません: {folder}");
+                        if (folder != "Assets" && !folder.StartsWith("Assets/")) throw new UnibridgeError("tools.folder_outside_assets", $"Can only create in a folder under Assets: {folder}", "path", folder);
+                        if (!AssetDatabase.IsValidFolder(folder)) throw new UnibridgeError("tools.folder_not_found", $"Folder not found: {folder}", "path", folder);
                         bool isRoot = PrefabUtility.IsOutermostPrefabInstanceRoot(t);
                         if (action == "make-variant" && !isRoot)
-                            throw new Exception($"{t.name} は Prefab のルートではないため、Variant を作成できません");
+                            throw new UnibridgeError("tools.variant_needs_root", $"Can't create a Variant because {t.name} is not a Prefab root", "name", t.name);
                         if (action == "make-prefab" && PrefabUtility.IsPartOfPrefabInstance(t))
                         {
-                            if (!isRoot) throw new Exception($"{t.name} は Prefab の中のオブジェクトです。先に Prefab のルートを Unpack してください");
+                            if (!isRoot) throw new UnibridgeError("tools.prefab_inner_object", $"{t.name} is inside a Prefab. Unpack the Prefab root first", "name", t.name);
                             PrefabUtility.UnpackPrefabInstance(t, PrefabUnpackMode.OutermostRoot, InteractionMode.UserAction);
                         }
                         string path = AssetDatabase.GenerateUniqueAssetPath(
                             action == "make-variant" ? $"{folder}/{t.name} Variant.prefab" : $"{folder}/{t.name}.prefab");
                         GameObject asset = PrefabUtility.SaveAsPrefabAssetAndConnect(t, path, InteractionMode.UserAction, out bool ok);
-                        if (!ok || asset == null) throw new Exception($"{t.name} を Prefab にできませんでした: {path}");
+                        if (!ok || asset == null) throw new UnibridgeError("tools.make_prefab_failed", $"Could not make {t.name} into a Prefab: {path}", "name", t.name, "path", path);
                         created.Add(path);
                         made.Add(t);
                     }
@@ -4713,7 +4709,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                     break;
                 }
                 default:
-                    throw new Exception($"不明な操作です: {action}");
+                    throw new UnibridgeError("tools.unknown_action", $"Unknown action: {action}", "action", action);
             }
 
             // 選択は持ち越さない（Inspector の窓などがほかの物を見に行かないように。D22）
@@ -4934,13 +4930,13 @@ Shader ""Hidden/UnibridgeSelection"" {
             // ルート（""）はフラグごと省略される。削除では**それ自体が拒否理由**
             string targetPath = GetArg("-targetPath") ?? "";
             if (targetPath.Length == 0)
-                throw new Exception("Prefabのルート自身は削除できません");
+                throw new UnibridgeError("tools.prefab_root_not_deletable", $"Can't delete the Prefab root itself");
 
             root = PrefabUtility.LoadPrefabContents(prefabPath);
 
             GameObject target = root.transform.Find(targetPath)?.gameObject;
             if (target == null)
-                throw new Exception($"削除するGameObjectが見つかりません: {targetPath}");
+                throw new UnibridgeError("tools.delete_target_not_found", $"GameObject to delete not found: {targetPath}", "target", targetPath);
 
             string deletedName = target.name;
             DescribeRemoval(target, out string kind, out string sourcePrefabPath);
@@ -5027,15 +5023,14 @@ Shader ""Hidden/UnibridgeSelection"" {
         if (PrefabUtility.IsOutermostPrefabInstanceRoot(instanceRoot)) return;
         UnityEngine.Object inAsset = PrefabUtility.GetCorrespondingObjectFromSource(instanceRoot);
         string holder = inAsset != null ? AssetDatabase.GetAssetPath(inAsset) : "";
-        throw new Exception($"これは Prefab の中で消されています。{holder} を開いて戻してください");
+        throw new UnibridgeError("tools.removed_in_nested_prefab", $"This was removed inside a Prefab. Open {holder} to restore it", "path", holder);
     }
 
     private static GameObject RevertRemovedGameObjectOn(
         GameObject instanceRoot, string assetId, out string restoredName)
     {
         if (!PrefabUtility.IsAnyPrefabInstanceRoot(instanceRoot))
-            throw new Exception(
-                $"{instanceRoot.name} はPrefabインスタンスのルートではありません（隠しているGameObjectを持てるのはPrefabインスタンスだけです）");
+            throw new UnibridgeError("tools.not_instance_root_gameobject", $"{instanceRoot.name} is not a Prefab instance root (only Prefab instances have removed GameObjects)", "name", instanceRoot.name);
         RequireOutermostForRevert(instanceRoot);
 
         GameObject assetGo = null;
@@ -5051,9 +5046,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
 
         if (assetGo == null)
-            throw new Exception(
-                $"戻す対象が {instanceRoot.name} の隠しているGameObjectの中に見つかりません" +
-                $"（すでに戻されているか、画面の一覧が古くなっています）: {assetId}");
+            throw new UnibridgeError("tools.removed_gameobject_not_found", $"The GameObject to restore is not among the removed GameObjects of {instanceRoot.name} (already restored, or the list is out of date): {assetId}", "name", instanceRoot.name, "id", assetId);
 
         restoredName = assetGo.name;
         PrefabUtility.RevertRemovedGameObject(instanceRoot, assetGo, InteractionMode.AutomatedAction);
@@ -5096,11 +5089,11 @@ Shader ""Hidden/UnibridgeSelection"" {
             }
 
             if (!GlobalObjectId.TryParse(instanceId, out GlobalObjectId gid))
-                throw new Exception($"GlobalObjectIdのパースに失敗: {instanceId}");
+                throw new UnibridgeError("tools.global_object_id_invalid", $"Invalid GlobalObjectId: {instanceId}", "id", instanceId);
 
             var instanceRoot = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (instanceRoot == null)
-                throw new Exception($"戻す先のPrefabインスタンスが見つかりません: {instanceId}");
+                throw new UnibridgeError("tools.revert_instance_not_found", $"Prefab instance to restore into not found: {instanceId}", "target", instanceId);
 
             GameObject assetGo = RevertRemovedGameObjectOn(instanceRoot, assetId, out string restoredName);
 
@@ -5171,7 +5164,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 ? root
                 : root.transform.Find(instancePath)?.gameObject;
             if (instanceRoot == null)
-                throw new Exception($"戻す先のPrefabインスタンスが見つかりません: {instancePath}");
+                throw new UnibridgeError("tools.revert_instance_not_found", $"Prefab instance to restore into not found: {instancePath}", "target", instancePath);
 
             GameObject assetGo = RevertRemovedGameObjectOn(instanceRoot, assetId, out string restoredName);
 
@@ -5242,8 +5235,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         GameObject instanceRoot, string assetId, out string restoredTypeName, out GameObject owner)
     {
         if (!PrefabUtility.IsAnyPrefabInstanceRoot(instanceRoot))
-            throw new Exception(
-                $"{instanceRoot.name} はPrefabインスタンスのルートではありません（隠しているコンポーネントを持てるのはPrefabインスタンスだけです）");
+            throw new UnibridgeError("tools.not_instance_root_component", $"{instanceRoot.name} is not a Prefab instance root (only Prefab instances have removed components)", "name", instanceRoot.name);
         RequireOutermostForRevert(instanceRoot);
 
         Component assetComponent = null;
@@ -5261,9 +5253,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
 
         if (assetComponent == null)
-            throw new Exception(
-                $"戻す対象が {instanceRoot.name} の隠しているコンポーネントの中に見つかりません" +
-                $"（すでに戻されているか、画面の一覧が古くなっています）: {assetId}");
+            throw new UnibridgeError("tools.removed_component_not_found", $"The component to restore is not among the removed components of {instanceRoot.name} (already restored, or the list is out of date): {assetId}", "name", instanceRoot.name, "id", assetId);
 
         restoredTypeName = assetComponent.GetType().Name;
         PrefabUtility.RevertRemovedComponent(owner, assetComponent, InteractionMode.AutomatedAction);
@@ -5291,11 +5281,11 @@ Shader ""Hidden/UnibridgeSelection"" {
             }
 
             if (!GlobalObjectId.TryParse(instanceId, out GlobalObjectId gid))
-                throw new Exception($"GlobalObjectIdのパースに失敗: {instanceId}");
+                throw new UnibridgeError("tools.global_object_id_invalid", $"Invalid GlobalObjectId: {instanceId}", "id", instanceId);
 
             var instanceRoot = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
             if (instanceRoot == null)
-                throw new Exception($"戻す先のPrefabインスタンスが見つかりません: {instanceId}");
+                throw new UnibridgeError("tools.revert_instance_not_found", $"Prefab instance to restore into not found: {instanceId}", "target", instanceId);
 
             RevertRemovedComponentOn(instanceRoot, assetId, out string typeName, out GameObject owner);
 
@@ -5362,7 +5352,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 ? root
                 : root.transform.Find(instancePath)?.gameObject;
             if (instanceRoot == null)
-                throw new Exception($"戻す先のPrefabインスタンスが見つかりません: {instancePath}");
+                throw new UnibridgeError("tools.revert_instance_not_found", $"Prefab instance to restore into not found: {instancePath}", "target", instancePath);
 
             RevertRemovedComponentOn(instanceRoot, assetId, out string typeName, out GameObject owner);
 
@@ -5652,24 +5642,24 @@ Shader ""Hidden/UnibridgeSelection"" {
             string dest = NormalizeAssetPathArg(GetArg("-dest"));
             string name = GetArg("-name") ?? "";
             string kind = GetArg("-kind") ?? "";
-            if (path == null) throw new Exception("-path は Assets/ の下を指してください");
+            if (path == null) throw new UnibridgeError("tools.path_outside_assets", $"-path must be under Assets/");
             if (name.IndexOfAny(new[] { '/', '\\' }) >= 0 || name == "." || name == "..")
-                throw new Exception($"名前に / は使えません: {name}");
+                throw new UnibridgeError("tools.name_has_slash", $"Names can't contain /: {name}", "name", name);
             string result;
             switch (op)
             {
                 case "create-folder":
                 {
-                    if (!AssetDatabase.IsValidFolder(path)) throw new Exception($"フォルダではありません: {path}");
+                    if (!AssetDatabase.IsValidFolder(path)) throw new UnibridgeError("tools.not_folder", $"Not a folder: {path}", "path", path);
                     string want = AssetDatabase.GenerateUniqueAssetPath(path + "/" + (name == "" ? "New Folder" : name));
                     string guid = AssetDatabase.CreateFolder(path, System.IO.Path.GetFileName(want));
-                    if (string.IsNullOrEmpty(guid)) throw new Exception($"フォルダを作成できませんでした: {want}");
+                    if (string.IsNullOrEmpty(guid)) throw new UnibridgeError("tools.create_folder_failed", $"Could not create the folder: {want}", "path", want);
                     result = AssetDatabase.GUIDToAssetPath(guid);
                     break;
                 }
                 case "create":
                 {
-                    if (!AssetDatabase.IsValidFolder(path)) throw new Exception($"フォルダではありません: {path}");
+                    if (!AssetDatabase.IsValidFolder(path)) throw new UnibridgeError("tools.not_folder", $"Not a folder: {path}", "path", path);
                     UnityEngine.Object asset;
                     string ext;
                     switch (kind)
@@ -5695,7 +5685,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                             // 拡張が CreateAssetMenu で登録したもの（VRChat の Expressions Menu など）
                             Type type = Type.GetType(GetArg("-typeName") ?? "");
                             if (type == null || !typeof(ScriptableObject).IsAssignableFrom(type) || type.IsAbstract)
-                                throw new Exception($"作成できない型です: {GetArg("-typeName")}");
+                                throw new UnibridgeError("tools.type_not_creatable", $"This type can't be created: {GetArg("-typeName")}", "type", GetArg("-typeName"));
                             asset = ScriptableObject.CreateInstance(type);
                             ext = ".asset";
                             var menu = (CreateAssetMenuAttribute)Attribute.GetCustomAttribute(type, typeof(CreateAssetMenuAttribute));
@@ -5704,7 +5694,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                             break;
                         }
                         default:
-                            throw new Exception($"作成できない種類です: {kind}");
+                            throw new UnibridgeError("tools.kind_not_creatable", $"This kind of asset can't be created: {kind}", "kind", kind);
                     }
                     string target = AssetDatabase.GenerateUniqueAssetPath(path + "/" + (name == "" ? "New Asset" : name) + ext);
                     if (kind == "animator-controller")
@@ -5716,7 +5706,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 }
                 case "rename":
                 {
-                    if (name == "") throw new Exception("新しい名前がありません");
+                    if (name == "") throw new UnibridgeError("tools.new_name_missing", $"No new name was given");
                     string stem = AssetDatabase.IsValidFolder(path) ? name : System.IO.Path.GetFileNameWithoutExtension(name);
                     string err = AssetDatabase.RenameAsset(path, stem);
                     if (!string.IsNullOrEmpty(err)) throw new Exception(err);
@@ -5727,9 +5717,9 @@ Shader ""Hidden/UnibridgeSelection"" {
                 case "move":
                 case "copy":
                 {
-                    if (dest == null || !AssetDatabase.IsValidFolder(dest)) throw new Exception("-dest は Assets/ の下のフォルダを指してください");
+                    if (dest == null || !AssetDatabase.IsValidFolder(dest)) throw new UnibridgeError("tools.dest_outside_assets", $"-dest must be a folder under Assets/");
                     if (op == "move" && (dest == path || dest.StartsWith(path + "/")))
-                        throw new Exception("フォルダをそれ自身の中へは動かせません");
+                        throw new UnibridgeError("tools.folder_into_self", $"Can't move a folder into itself");
                     string target = AssetDatabase.GenerateUniqueAssetPath(dest + "/" + System.IO.Path.GetFileName(path));
                     if (op == "move")
                     {
@@ -5738,20 +5728,20 @@ Shader ""Hidden/UnibridgeSelection"" {
                     }
                     else if (!AssetDatabase.CopyAsset(path, target))
                     {
-                        throw new Exception($"コピーできませんでした: {path} → {target}");
+                        throw new UnibridgeError("tools.copy_failed", $"Could not copy {path} to {target}", "path", path, "dest", target);
                     }
                     result = target;
                     break;
                 }
                 case "delete":
                 {
-                    if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path))) throw new Exception($"見つかりません: {path}");
-                    if (!AssetDatabase.MoveAssetToTrash(path)) throw new Exception($"ゴミ箱へ移せませんでした: {path}");
+                    if (string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path))) throw new UnibridgeError("tools.asset_not_found", $"Asset not found: {path}", "path", path);
+                    if (!AssetDatabase.MoveAssetToTrash(path)) throw new UnibridgeError("tools.trash_failed", $"Could not move to the trash: {path}", "path", path);
                     result = path;
                     break;
                 }
                 default:
-                    throw new Exception($"不明な操作です: {op}");
+                    throw new UnibridgeError("tools.unknown_action", $"Unknown action: {op}", "action", op);
             }
             // ★SaveAssets は呼ばない。ほかの未保存のアセット（本人が触っている途中のもの）まで書き出してしまう。
             //   作る・名前を変える・動かす・写す・消すは、どれもその場でファイルに反映される
@@ -6359,7 +6349,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         catch (Exception e)
         {
             daemonListener = null;
-            Debug.LogError($"[UnibridgeDaemon] 待ち受けの開始に失敗しました (port={port}): {e}");
+            Debug.LogError($"[UnibridgeDaemon] Failed to start listening (port={port}): {e}");
             SessionState.SetInt(DaemonSessionKeyPort, 0);
             EditorApplication.Exit(1);
             return;
@@ -6490,7 +6480,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
         catch (Exception e)
         {
-            Debug.LogError($"[UnibridgeDaemon] リクエストの処理に失敗しました: {e}");
+            Debug.LogError($"[UnibridgeDaemon] Request handling failed: {e}");
         }
         finally
         {
@@ -6519,7 +6509,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             int n = stream.Read(one, 0, 1);
             if (n <= 0) return; // 切断された
             header.Append((char)one[0]);
-            if (header.Length > 16384) throw new Exception("HTTPヘッダが大きすぎます");
+            if (header.Length > 16384) throw new UnibridgeError("tools.http_header_too_large", $"HTTP header is too large");
         }
 
         string[] lines = header.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None);
@@ -6689,7 +6679,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             {
                 ok = false,
                 exitCode = 1,
-                logs = new[] { $"[UnibridgeDaemon] リクエストのJSONを解釈できませんでした: {e.Message}" },
+                logs = new[] { $"[UnibridgeDaemon] {UnibridgeError.Text("tools.daemon_request_invalid", $"Could not parse the request JSON: {e.Message}", "detail", e.Message)}" },
             };
         }
 
@@ -6699,7 +6689,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             {
                 ok = false,
                 exitCode = 1,
-                logs = new[] { "[UnibridgeDaemon] method が指定されていません" },
+                logs = new[] { $"[UnibridgeDaemon] {UnibridgeError.Text("tools.daemon_method_missing", $"No method was given")}" },
             };
         }
 
@@ -6725,7 +6715,7 @@ Shader ""Hidden/UnibridgeSelection"" {
                 ok = false,
                 exitCode = 1,
                 elapsedMs = DaemonRequestTimeoutMs,
-                logs = new[] { $"[UnibridgeDaemon] {request.method} がタイムアウトしました（{DaemonRequestTimeoutMs}ms）" },
+                logs = new[] { $"[UnibridgeDaemon] {UnibridgeError.Text("tools.daemon_timeout", $"{request.method} timed out ({DaemonRequestTimeoutMs} ms)", "method", request.method, "ms", DaemonRequestTimeoutMs)}" },
             };
         }
 
@@ -7500,7 +7490,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         }
         catch (Exception e)
         {
-            Debug.LogError($"[UnibridgeDaemon] 配信の1枚を描けませんでした: {e}");
+            Debug.LogError($"[UnibridgeDaemon] Stream frame render failed: {e}");
         }
         finally
         {
@@ -7692,7 +7682,7 @@ Shader ""Hidden/UnibridgeSelection"" {
             Action method = ResolveDaemonMethod(request.method);
             if (method == null)
             {
-                Debug.LogError($"[UnibridgeDaemon] 常駐で実行できないメソッドです: {request.method}");
+                Debug.LogError($"[UnibridgeDaemon] {UnibridgeError.Text("tools.daemon_method_unsupported", $"This method can't run in the resident Unity: {request.method}", "method", request.method)}");
                 daemonExitCode = 1;
             }
             else if (request.method.EndsWith("UndoOp"))
@@ -7742,7 +7732,7 @@ Shader ""Hidden/UnibridgeSelection"" {
         catch (Exception e)
         {
             // 各メソッドは自前でcatchするが、想定外の例外で常駐ごと落ちないようにする
-            Debug.LogError($"[UnibridgeDaemon] {request.method} が例外で失敗しました: {e}");
+            Debug.LogError($"[UnibridgeDaemon] {request.method} failed: {e}");
             daemonExitCode = 1;
         }
         finally

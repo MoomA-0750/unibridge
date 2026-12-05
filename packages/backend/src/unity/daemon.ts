@@ -18,6 +18,7 @@ import { EDITOR_SCRIPTS, destPath, editorScriptWrites } from "../projects/editor
 import { graphicsApiArg } from "./graphics.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
+import { unityCodedError } from "./coded-error.js";
 import { activeProjectId, runInProject } from "../projects/scope.js";
 import { parkedAt } from "./limit-parked.js";
 import { mustKeepAlive } from "./keep-alive.js";
@@ -1686,6 +1687,9 @@ function createDaemon() {
     onLog?.(`[UnityDaemon] ${job.method} 完了 (${res.elapsedMs}ms)`);
 
     if (!res.ok) {
+      // Unity 側が取り決めの形（UnibridgeError）で理由を書いていれば、画面が訳せる失敗にする
+      const coded = unityCodedError(logs);
+      if (coded) throw coded;
       // 失敗の原因はレスポンスに載っている（ログファイルを漁る必要がない）
       const summary = logs.find((l) => l.includes("failed") || l.startsWith("[Error]"));
       throw new Error(

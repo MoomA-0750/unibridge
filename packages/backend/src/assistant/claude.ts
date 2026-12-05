@@ -56,6 +56,8 @@ export type AssistantMessage = {
   /** 失敗・中止で終わった返答 */
   error?: string;
   at: string;
+  /** "resume" = 再起動のあとの続きの頼み（RESUME_MESSAGE）。画面は text の代わりに訳した一文を出す */
+  kind?: "resume";
 };
 
 type Transcript = {
@@ -759,6 +761,16 @@ function shouldHandOff(session: AssistantSession): boolean {
   return c.afterCompact - (c.base ?? FRESH_START_ESTIMATE) >= HANDOFF_WHEN_EXCESS;
 }
 
+/**
+ * 画像だけの発言から始まった会話の題。画面が訳す取り決めの形（api-errors.ts の CODED_TEXT。キーは `assistant.title_image`）。
+ * 通知は backend が言語を選んで書くので、ここで直す（pushTitleText）
+ */
+const IMAGE_ONLY_TITLE = "ub:assistant.title_image{} (Image)";
+
+function pushTitleText(title: string, lang: string): string {
+  return title === IMAGE_ONLY_TITLE ? (lang === "en" ? "(Image)" : "（画像）") : title;
+}
+
 /** 最初の発言から作る題（40 字まで。切ったら「…」を付ける） */
 function shortTitle(text: string): string {
   return text.length > 40 ? `${text.slice(0, 40)}…` : text;
@@ -893,8 +905,8 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
   const key = keyFor(openProject);
   const now = new Date().toISOString();
   // ★40 字で切ったところに「…」が無く、題が途中で終わって見えた（2026-11-18 の点検）
-  if (!session.title) session.title = shortTitle(message.replace(IMAGE_MARK, "").replace(/\s+/g, " ").trim()) || "（画像）";
-  session.messages.push({ role: "user", text: message, at: now });
+  if (!session.title) session.title = shortTitle(message.replace(IMAGE_MARK, "").replace(/\s+/g, " ").trim()) || IMAGE_ONLY_TITLE;
+  session.messages.push({ role: "user", text: message, at: now, ...(message === RESUME_MESSAGE ? { kind: "resume" as const } : {}) });
   let reply: AssistantMessage = { id: newReplyId(), role: "assistant", text: "", tools: [], at: now };
   session.messages.push(reply);
   session.updatedAt = now;
@@ -1079,7 +1091,7 @@ function startRun(session: AssistantSession, message: string, mode: AssistantMod
         event === "assistant_done"
           ? lang === "en" ? `Claude finished${where ? ` (${where})` : ""}` : `Claude の返答が終わりました${where ? `（${where}）` : ""}`
           : lang === "en" ? `Claude stopped${where ? ` (${where})` : ""}` : `Claude が止まりました${where ? `（${where}）` : ""}`,
-      body: clip(text || session.title || ""),
+      body: clip(text || pushTitleText(session.title ?? "", lang)),
       url: r.openProject ? `/project/${encodeURIComponent(r.openProject.id)}` : "/",
       tag: `reply-${session.id}`,
     }));

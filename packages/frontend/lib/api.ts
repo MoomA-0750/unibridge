@@ -2268,6 +2268,8 @@ export type AssistantMessage = {
   tools?: AssistantToolCall[];
   error?: string;
   at: string;
+  /** "resume" = 再起動のあとに backend が出した続きの頼み（Claude への指示を兼ねるので text は日本語のまま。画面は訳した一文を出す） */
+  kind?: "resume";
 };
 
 export type AssistantSessionSummary = {
@@ -2510,6 +2512,11 @@ export type BrowserDownload = {
   /** 外のアプリ（BLM）が落とすもの。取り込み・置くの操作は出さない */
   external?: boolean;
 };
+
+/** 画面に出すダウンロードの名前（BLM が落とし始めて名前がまだ分からないときは空で来る） */
+export function downloadDisplayName(d: BrowserDownload, t: (key: "browser.download_blm_pending") => string): string {
+  return d.external && !d.name ? t("browser.download_blm_pending") : d.name;
+}
 
 export type BrowserState = {
   running: boolean;

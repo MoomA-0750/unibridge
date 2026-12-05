@@ -135,7 +135,7 @@ public static partial class UnibridgeTools
         string err = EnsureVirtualWindows();
         if (err == null) return true;
         // 目印の "needs-gui" を backend が読み、画面が GUI モードへ切り替える（window-gate.ts）
-        Debug.LogError($"{WindowTag} needs-gui: batchmodeの常駐ではEditorWindowを扱えません（{err}）");
+        Debug.LogError($"{WindowTag} needs-gui: EditorWindows are not available in the batchmode daemon ({err})");
         return false;
     }
 
@@ -154,7 +154,7 @@ public static partial class UnibridgeTools
         string raw = GetArg("-windowId");
         int id;
         if (string.IsNullOrEmpty(raw) || !int.TryParse(raw, out id))
-            throw new Exception($"-windowId が必要です（受け取った値: {raw ?? "(なし)"}）");
+            throw new UnibridgeError("windows.window_id_required", $"-windowId is required (got: {raw ?? "(none)"})", "value", raw ?? "(none)");
         return id;
     }
 
@@ -286,15 +286,15 @@ public static partial class UnibridgeTools
 
             string typeName = GetArg("-windowType");
             if (string.IsNullOrEmpty(typeName))
-                throw new Exception("-windowType が必要です");
+                throw new UnibridgeError("windows.window_type_required", "-windowType is required");
 
             Type t = ResolveWindowType(typeName);
             if (t == null)
-                throw new Exception($"EditorWindowの型が見つかりません: {typeName}");
+                throw new UnibridgeError("windows.window_type_not_found", $"EditorWindow type not found: {typeName}", "type", typeName);
 
             var w = ScriptableObject.CreateInstance(t) as EditorWindow;
             if (w == null)
-                throw new Exception($"EditorWindowとして生成できませんでした: {t.FullName}");
+                throw new UnibridgeError("windows.create_failed", $"Could not create an EditorWindow: {t.FullName}", "type", t.FullName);
 
             ShowOpenedWindow(w, t);
         }
@@ -362,7 +362,7 @@ public static partial class UnibridgeTools
             if (!RequireWindowMode()) { Done(1); return; }
             EditorWindow inspector = FindWindowById(WindowIdArg());
             if (inspector == null || inspector.GetType().FullName != "UnityEditor.InspectorWindow")
-                throw new Exception("Inspector ウィンドウが見つかりません");
+                throw new UnibridgeError("windows.inspector_not_found", "Inspector window not found");
             const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             // すでに出してあれば、それを返す（2枚にしない）
             FieldInfo previewField = inspector.GetType().GetField("m_PreviewWindow", Any);
@@ -376,7 +376,7 @@ public static partial class UnibridgeTools
             Type previewType = typeof(EditorWindow).Assembly.GetType("UnityEditor.PreviewWindow");
             MethodInfo setParent = previewType?.GetMethod("SetParentInspector", Any);
             if (previewType == null || setParent == null)
-                throw new Exception("この Unity のバージョンではプレビューをウィンドウにできません（PreviewWindow がありません）");
+                throw new UnibridgeError("windows.preview_unsupported", "This Unity version can't open the preview in a window (PreviewWindow is missing)");
             var w = (EditorWindow)ScriptableObject.CreateInstance(previewType);
             setParent.Invoke(w, new object[] { inspector });
             previewField?.SetValue(inspector, w);
@@ -480,23 +480,21 @@ public static partial class UnibridgeTools
             int id = WindowIdArg();
             string outPath = GetArg("-out");
             if (string.IsNullOrEmpty(outPath))
-                throw new Exception("-out が必要です");
+                throw new UnibridgeError("windows.out_required", "-out is required");
 
             EditorWindow w = FindWindowById(id);
             if (w == null)
-                throw new Exception($"そのウィンドウはもう開いていません: id={id}"
-                                    + "（一覧を再読み込みしてください）");
+                throw new UnibridgeError("windows.window_closed", $"The window is no longer open: id={id}. Reload the list.", "id", id);
 
             string kind;
             object parent = WindowParentOf(w, out kind);
             if (!WindowCapturable(kind))
             {
                 // ここで返す文言はそのまま画面に出る。**なぜ撮らないのかを書く**
-                throw new Exception($"このウィンドウは撮影できません（親={kind}）。"
-                                    + "撮影できるのはフローティングウィンドウ（HostView）だけです");
+                throw new UnibridgeError("windows.not_capturable", $"This window can't be captured (parent: {kind}). Only floating windows (HostView) can be captured.", "kind", kind);
             }
             if (parent == null)
-                throw new Exception("撮影できません（親を読めませんでした）");
+                throw new UnibridgeError("windows.parent_unreadable", "Can't capture the window (couldn't read its parent)");
 
             if (kind == "Virtual")
             {
@@ -508,16 +506,14 @@ public static partial class UnibridgeTools
             MethodInfo grab = WindowGrabMethod(parent);
             if (grab == null)
             {
-                Debug.LogError($"{WindowTag} GrabPixels(RenderTexture, Rect) が見つかりません"
-                               + $"（{parent.GetType().FullName}）");
+                Debug.LogError($"{WindowTag} " + UnibridgeError.Text("windows.grab_not_found", $"GrabPixels(RenderTexture, Rect) not found ({parent.GetType().FullName})", "type", parent.GetType().FullName));
                 Done(1);
                 return;
             }
             MethodInfo repaintNow = WindowRepaintNowMethod(parent);
             if (repaintNow == null)
             {
-                Debug.LogError($"{WindowTag} RepaintImmediately() が見つかりません"
-                               + $"（{parent.GetType().FullName}）");
+                Debug.LogError($"{WindowTag} " + UnibridgeError.Text("windows.repaint_not_found", $"RepaintImmediately() not found ({parent.GetType().FullName})", "type", parent.GetType().FullName));
                 Done(1);
                 return;
             }
@@ -736,7 +732,7 @@ public static partial class UnibridgeTools
         catch (Exception e)
         {
             Exception inner = e.InnerException ?? e;
-            Debug.LogError($"{WindowTag} 撮影に失敗しました: {inner.GetType().Name}: {inner.Message}");
+            Debug.LogError($"{WindowTag} " + UnibridgeError.Text("windows.capture_failed", $"Capture failed: {inner.GetType().Name}: {inner.Message}", "detail", $"{inner.GetType().Name}: {inner.Message}"));
             return null;
         }
         finally
@@ -794,7 +790,7 @@ public static partial class UnibridgeTools
 
             int id = WindowIdArg();
             EditorWindow w = FindWindowById(id);
-            if (w == null) throw new Exception($"ウィンドウが見つかりません: id={id}");
+            if (w == null) throw new UnibridgeError("windows.not_found", $"Window not found: id={id}", "id", id);
 
             if (IsVirtualWindow(w))
             {
@@ -970,18 +966,17 @@ public static partial class UnibridgeTools
 
             EditorWindow w = FindWindowById(id);
             if (w == null)
-                throw new Exception($"そのウィンドウはもう開いていません: id={id}（一覧を再読み込みしてください）");
+                throw new UnibridgeError("windows.window_closed", $"The window is no longer open: id={id}. Reload the list.", "id", id);
 
             string kind;
             object parent = WindowParentOf(w, out kind);
             // 撮れない窓に対象を差しても見えない。撮る側と同じ肯定形の門で揃える
             if (!WindowCapturable(kind) || parent == null)
-                throw new Exception($"このウィンドウには対象を指定できません（親={kind}）。"
-                                    + "指定できるのはフローティングウィンドウ（HostView）だけです");
+                throw new UnibridgeError("windows.target_not_supported", $"Can't set a target for this window (parent: {kind}). Only floating windows (HostView) support it.", "kind", kind);
 
             PropertyInfo locker = WindowLockProperty(w);
             if (locker == null)
-                throw new Exception($"このウィンドウは対象を固定できません（{w.GetType().FullName} に isLocked がありません）");
+                throw new UnibridgeError("windows.lock_not_supported", $"This window can't be locked ({w.GetType().FullName} has no isLocked)", "type", w.GetType().FullName);
 
             UnityEngine.Object target = null;
             // アセット（Project で選んだもの）。Unity と同じく Inspector にそのアセットを出す
@@ -990,16 +985,16 @@ public static partial class UnibridgeTools
             {
                 target = AssetDatabase.LoadMainAssetAtPath(assetPath);
                 if (target == null)
-                    throw new Exception($"アセットが見つかりません: {assetPath}");
+                    throw new UnibridgeError("windows.asset_not_found", $"Asset not found: {assetPath}", "path", assetPath);
             }
             else if (!string.IsNullOrEmpty(targetId))
             {
                 GlobalObjectId gid;
                 if (!GlobalObjectId.TryParse(targetId, out gid))
-                    throw new Exception($"GlobalObjectIdのパースに失敗: {targetId}");
+                    throw new UnibridgeError("windows.invalid_object_id", $"Invalid GlobalObjectId: {targetId}", "id", targetId);
                 target = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) as GameObject;
                 if (target == null)
-                    throw new Exception($"対象のGameObjectが見つかりません: {targetId}");
+                    throw new UnibridgeError("windows.gameobject_not_found", $"GameObject not found: {targetId}", "id", targetId);
             }
 
             // 複数（Hierarchy で複数選んでいる）。Unity と同じく、Inspector はまとめて直す表示になる
@@ -1014,7 +1009,7 @@ public static partial class UnibridgeTools
                     UnityEngine.Object o = AssetDatabase.LoadMainAssetAtPath(one.Trim());
                     if (o != null) list.Add(o);
                 }
-                if (list.Count == 0) throw new Exception($"アセットが見つかりません: {assetPaths}");
+                if (list.Count == 0) throw new UnibridgeError("windows.asset_not_found", $"Asset not found: {assetPaths}", "path", assetPaths);
                 many = list.ToArray();
                 target = many[many.Length - 1];
             }
@@ -1022,7 +1017,7 @@ public static partial class UnibridgeTools
             if (string.IsNullOrEmpty(assetPath) && !string.IsNullOrEmpty(targetIds))
             {
                 var list = new List<UnityEngine.Object>(GameObjectsOfIds(targetIds));
-                if (list.Count == 0) throw new Exception($"対象のGameObjectが見つかりません: {targetIds}");
+                if (list.Count == 0) throw new UnibridgeError("windows.gameobject_not_found", $"GameObject not found: {targetIds}", "id", targetIds);
                 many = list.ToArray();
                 target = many[many.Length - 1];
             }
@@ -1168,29 +1163,28 @@ public static partial class UnibridgeTools
 
             string generation = GetArg("-generation");
             if (string.IsNullOrEmpty(generation))
-                throw new Exception("-generation が必要です（撮った時の世代IDを渡してください）");
+                throw new UnibridgeError("windows.generation_required", "-generation is required (pass the generation ID from the capture)");
             if (!string.Equals(generation, WindowGeneration, StringComparison.Ordinal))
-                throw new Exception($"stale_generation: 世代が違います"
-                                    + $"（受け取った {generation} / 今 {WindowGeneration}）。"
-                                    + "常駐が入れ替わっています。撮り直してから押してください");
+                throw new Exception($"stale_generation: generation mismatch"
+                                    + $" (got {generation}, current {WindowGeneration})."
+                                    + " The daemon was restarted. Capture again before sending input.");
 
             string inputPath = GetArg("-inputPath");
             if (string.IsNullOrEmpty(inputPath))
-                throw new Exception("-inputPath が必要です");
+                throw new UnibridgeError("windows.input_path_required", "-inputPath is required");
             if (!File.Exists(inputPath))
-                throw new Exception($"入力の指定が読めません: {inputPath}");
+                throw new UnibridgeError("windows.input_unreadable", $"Can't read the input file: {inputPath}", "path", inputPath);
 
             WindowInputRequest req = JsonUtility.FromJson<WindowInputRequest>(
                 File.ReadAllText(inputPath));
             if (req == null || req.events == null || req.events.Length == 0)
-                throw new Exception("送るイベントが1つもありません");
+                throw new UnibridgeError("windows.no_events", "No events to send");
             if (req.events.Length > MaxInputEvents)
-                throw new Exception($"1回に送れるイベントは{MaxInputEvents}件までです"
-                                    + $"（受け取った {req.events.Length}件）");
+                throw new UnibridgeError("windows.too_many_events", $"Up to {MaxInputEvents} events can be sent at once (got {req.events.Length})", "max", MaxInputEvents, "count", req.events.Length);
 
             EditorWindow w = FindWindowById(id);
             if (w == null)
-                throw new Exception($"そのウィンドウはもう開いていません: id={id}（一覧を再読み込みしてください）");
+                throw new UnibridgeError("windows.window_closed", $"The window is no longer open: id={id}. Reload the list.", "id", id);
 
             string kind;
             object parent = WindowParentOf(w, out kind);
@@ -1199,8 +1193,7 @@ public static partial class UnibridgeTools
             //   ドック配下へ `SendEvent` が通るかどうかは測っていないが、
             //   通ったとしても、ユーザーがその窓を見る手段が無い以上は撮り先が無い
             if (!WindowCapturable(kind) || parent == null)
-                throw new Exception($"このウィンドウには入力できません（親={kind}）。"
-                                    + "入力できるのはフローティングウィンドウ（HostView）だけです");
+                throw new UnibridgeError("windows.input_not_supported", $"Can't send input to this window (parent: {kind}). Only floating windows (HostView) accept input.", "kind", kind);
 
             string windowType = w.GetType().FullName;
             virtualShownDuringInput.Clear();
@@ -1274,8 +1267,7 @@ public static partial class UnibridgeTools
                 catch (Exception ex)
                 {
                     Exception inner = ex.InnerException ?? ex;
-                    throw new Exception($"{spec.type} を送れませんでした: "
-                                        + $"{inner.GetType().Name}: {inner.Message}");
+                    throw new UnibridgeError("windows.send_failed", $"Couldn't send {spec.type}: {inner.GetType().Name}: {inner.Message}", "type", spec.type, "detail", $"{inner.GetType().Name}: {inner.Message}");
                 }
 
                 if (got) used++;
@@ -1375,11 +1367,11 @@ public static partial class UnibridgeTools
     private static bool SetPickerColor(EditorWindow w, string hex, float intensity = 0f)
     {
         if (w.GetType().FullName != "UnityEditor.ColorPicker")
-            throw new Exception("SetColor はカラーピッカー（ColorPicker）のウィンドウにだけ送れます");
+            throw new UnibridgeError("windows.set_color_wrong_window", "SetColor can only be sent to the Color Picker window");
         if (string.IsNullOrEmpty(hex) || !ColorUtility.TryParseHtmlString("#" + hex.TrimStart('#'), out Color c))
-            throw new Exception($"SetColor の色が読めません: {hex}");
+            throw new UnibridgeError("windows.set_color_invalid", $"Invalid SetColor color: {hex}", "color", hex);
         PropertyInfo prop = w.GetType().GetProperty("color", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-        if (prop == null || !prop.CanWrite) throw new Exception("ColorPicker.color が見つかりません");
+        if (prop == null || !prop.CanWrite) throw new UnibridgeError("windows.color_property_not_found", "ColorPicker.color not found");
         // HDR の欄なら明るさを掛ける（Unity の色の窓の Intensity と同じ。2 の何乗倍か）
         if (intensity != 0f && PickerIsHdr(w))
         {
@@ -1397,10 +1389,10 @@ public static partial class UnibridgeTools
     private static bool DropAssetInto(EditorWindow w, WindowInputEvent spec)
     {
         if (string.IsNullOrEmpty(spec.assetPath))
-            throw new Exception("DropAsset には assetPath が必要です");
+            throw new UnibridgeError("windows.drop_asset_path_required", "DropAsset requires assetPath");
         UnityEngine.Object obj = AssetDatabase.LoadMainAssetAtPath(spec.assetPath);
         if (obj == null)
-            throw new Exception($"アセットが見つかりません: {spec.assetPath}");
+            throw new UnibridgeError("windows.asset_not_found", $"Asset not found: {spec.assetPath}", "path", spec.assetPath);
 
         var pos = new Vector2(spec.x, spec.y);
         Func<Event, bool> send = ev => IsVirtualWindow(w) ? VirtualSendEvent(w, ev) : w.SendEvent(ev);
@@ -1457,9 +1449,7 @@ public static partial class UnibridgeTools
                 return cmd;
             }
             default:
-                throw new Exception($"扱えない入力の種類です: {spec.type ?? "(なし)"}"
-                    + "（MouseDown / MouseUp / MouseMove / MouseDrag / ScrollWheel"
-                    + " / KeyDown / KeyUp）");
+                throw new UnibridgeError("windows.unknown_input_type", $"Unsupported input type: {spec.type ?? "(none)"} (MouseDown / MouseUp / MouseMove / MouseDrag / ScrollWheel / KeyDown / KeyUp)", "type", spec.type ?? "(none)");
         }
 
         EventModifiers mods = EventModifiers.None;
@@ -1483,8 +1473,7 @@ public static partial class UnibridgeTools
             {
                 KeyCode kc;
                 if (!Enum.TryParse<KeyCode>(spec.key, false, out kc))
-                    throw new Exception($"知らないキー名です: {spec.key}"
-                                        + "（UnityEngine.KeyCode の名前で指定してください）");
+                    throw new UnibridgeError("windows.unknown_key", $"Unknown key name: {spec.key} (use a UnityEngine.KeyCode name)", "key", spec.key);
                 e.keyCode = kc;
             }
             // IMGUIのテキスト欄が見るのは `keyCode` ではなく **`character`** のほう。

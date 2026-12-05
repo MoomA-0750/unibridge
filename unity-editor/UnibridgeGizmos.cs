@@ -530,7 +530,7 @@ public static partial class UnibridgeTools
             float y = ParseIntArg("-y", 0);
             float radius = Mathf.Clamp(ParseIntArg("-radius", 40), 4, 200);
             TryLoadScene(out string _);
-            if (!TryReadPose(out PreviewPose pose)) throw new Exception("視点が渡されていません");
+            if (!TryReadPose(out PreviewPose pose)) throw new UnibridgeError("gizmos.no_pose", "No camera pose was given");
             Camera cam = EnsurePreviewCamera();
             cam.aspect = (float)width / height;
             ApplyPose(cam, pose);
@@ -680,12 +680,12 @@ public static partial class UnibridgeTools
             if (!string.IsNullOrEmpty(assetPath))
             {
                 foreach (UnityEngine.Object o in AssetDatabase.LoadAllAssetsAtPath(assetPath)) if (o != null) targets.Add(o);
-                if (targets.Count == 0) throw new Exception($"アセットが見つかりません: {assetPath}");
+                if (targets.Count == 0) throw new UnibridgeError("gizmos.asset_not_found", $"Asset not found: {assetPath}", "path", assetPath);
             }
             else
             {
                 self = ObjectOfId(GetArg("-targetId"));
-                if (self == null) throw new Exception("対象のオブジェクトが見つかりません");
+                if (self == null) throw new UnibridgeError("gizmos.object_not_found", "Target object not found");
                 targets.Add(self);
                 foreach (Component c in self.GetComponents<Component>()) if (c != null) targets.Add(c);
             }
@@ -741,7 +741,7 @@ public static partial class UnibridgeTools
             {
                 TryLoadScene(out string _);
                 GameObject go = ObjectOfId(GetArg("-targetId"));
-                if (go == null) throw new Exception("対象のオブジェクトが見つかりません");
+                if (go == null) throw new UnibridgeError("gizmos.object_not_found", "Target object not found");
                 // ★EditorUtility.CollectDependencies は骨（Transform）をたどってアバター全体まで拾う（靴で 168 件）。
                 //   その物のコンポーネントが直接指すアセットと、そのアセットが使っているものだけにする
                 var direct = new HashSet<string>();
@@ -786,12 +786,12 @@ public static partial class UnibridgeTools
     {
         try
         {
-            if (EditorApplication.isPlaying) throw new Exception("Play 中はシーンを開いたり閉じたりできません");
+            if (EditorApplication.isPlaying) throw new UnibridgeError("gizmos.scene_in_play_mode", "Can't open or close scenes in Play mode");
             string op = GetArg("-op") ?? "";
             // 起き直した直後はシーンが開いていない。先にアクティブなシーンを開いておく
             TryLoadScene(out string _);
             string path = NormalizeAssetPath(GetArg("-targetScene") ?? "");
-            if (!path.StartsWith("Assets/") || !path.EndsWith(".unity")) throw new Exception($"シーンのパスではありません: {path}");
+            if (!path.StartsWith("Assets/") || !path.EndsWith(".unity")) throw new UnibridgeError("gizmos.not_scene_path", $"Not a scene path: {path}", "path", path);
             UnityEngine.SceneManagement.Scene found = default;
             for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
             {
@@ -802,23 +802,23 @@ public static partial class UnibridgeTools
             {
                 case "add":
                     if (found.IsValid() && found.isLoaded) break;
-                    if (AssetDatabase.LoadAssetAtPath<SceneAsset>(path) == null) throw new Exception($"シーンが見つかりません: {path}");
+                    if (AssetDatabase.LoadAssetAtPath<SceneAsset>(path) == null) throw new UnibridgeError("gizmos.scene_not_found", $"Scene not found: {path}", "path", path);
                     EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
                     break;
                 case "close":
                 {
                     if (!found.IsValid()) break;
-                    if (found == EditorSceneManager.GetActiveScene()) throw new Exception("アクティブなシーンは閉じられません（先にほかのシーンをアクティブにしてください）");
+                    if (found == EditorSceneManager.GetActiveScene()) throw new UnibridgeError("gizmos.close_active_scene", "Can't close the active scene. Make another scene active first.");
                     if (found.isDirty) EditorSceneManager.SaveScene(found);
                     EditorSceneManager.CloseScene(found, true);
                     break;
                 }
                 case "activate":
-                    if (!found.IsValid() || !found.isLoaded) throw new Exception($"開いていないシーンです: {path}");
+                    if (!found.IsValid() || !found.isLoaded) throw new UnibridgeError("gizmos.scene_not_open", $"Scene is not open: {path}", "path", path);
                     UnityEngine.SceneManagement.SceneManager.SetActiveScene(found);
                     break;
                 default:
-                    throw new Exception($"不明な操作です: {op}");
+                    throw new UnibridgeError("gizmos.unknown_op", $"Unknown operation: {op}", "op", op);
             }
             Debug.Log($"[UnibridgeTools] scene-op {op} {path}");
         }
@@ -844,19 +844,19 @@ public static partial class UnibridgeTools
     {
         try
         {
-            if (EditorApplication.isPlaying) throw new Exception("Play 中はベイクできません");
+            if (EditorApplication.isPlaying) throw new UnibridgeError("gizmos.bake_in_play_mode", "Can't bake in Play mode");
             string op = GetArg("-op") ?? "status";
             string kind = GetArg("-kind") ?? "lighting";
             if (op == "start" || op == "clear") TryLoadScene(out string _);
             switch (op)
             {
                 case "start":
-                    if (Lightmapping.isRunning || StaticOcclusionCulling.isRunning) throw new Exception("ほかのベイクを実行中です");
+                    if (Lightmapping.isRunning || StaticOcclusionCulling.isRunning) throw new UnibridgeError("gizmos.bake_running", "Another bake is already running");
                     if (kind == "occlusion")
                     {
-                        if (!StaticOcclusionCulling.GenerateInBackground()) throw new Exception("オクルージョンのベイクを始められませんでした（Occluder Static のオブジェクトがあるか確認してください）");
+                        if (!StaticOcclusionCulling.GenerateInBackground()) throw new UnibridgeError("gizmos.occlusion_bake_start_failed", "Couldn't start the occlusion bake. Check that some objects are marked Occluder Static.");
                     }
-                    else if (!Lightmapping.BakeAsync()) throw new Exception("ライトのベイクを始められませんでした");
+                    else if (!Lightmapping.BakeAsync()) throw new UnibridgeError("gizmos.light_bake_start_failed", "Couldn't start the light bake");
                     break;
                 case "cancel":
                     if (kind == "occlusion") StaticOcclusionCulling.Cancel();
@@ -875,7 +875,7 @@ public static partial class UnibridgeTools
                 case "status":
                     break;
                 default:
-                    throw new Exception($"不明な操作です: {op}");
+                    throw new UnibridgeError("gizmos.unknown_op", $"Unknown operation: {op}", "op", op);
             }
             bool running = kind == "occlusion" ? StaticOcclusionCulling.isRunning : Lightmapping.isRunning;
             float progress = kind == "occlusion" ? (running ? 0f : 1f) : (running ? Lightmapping.buildProgress : 1f);

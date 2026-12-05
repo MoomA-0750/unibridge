@@ -63,10 +63,10 @@ public static partial class UnibridgeTools
     private static Type ResolveComponentTypeId(string typeId, string scriptGuid)
     {
         if (string.IsNullOrEmpty(typeId))
-            throw new Exception("型IDが指定されていません");
+            throw new UnibridgeError("catalog.type_id_required", "No type ID was specified");
         if (typeId.IndexOf(',') < 0)
-            throw new Exception(
-                $"型IDは「Namespace.Type, AssemblyName」の形式で指定してください（受け取った値: \"{typeId}\"）");
+            throw new UnibridgeError(
+                "catalog.type_id_invalid", $"Type ID must be in the form \"Namespace.Type, AssemblyName\" (got: \"{typeId}\")", "id", typeId);
 
         Type byId = Type.GetType(typeId, false);
 
@@ -84,16 +84,17 @@ public static partial class UnibridgeTools
 
         if (byId != null && byGuid != null && byId != byGuid)
         {
-            throw new Exception(
-                $"型IDとスクリプトGUIDが別の型を指しています（{MakeTypeId(byId)} と {MakeTypeId(byGuid)}）。" +
-                "画面の一覧が古い可能性があります");
+            throw new UnibridgeError(
+                "catalog.type_id_mismatch",
+                $"The type ID and script GUID point to different types ({MakeTypeId(byId)} and {MakeTypeId(byGuid)}). The list may be out of date.",
+                "byId", MakeTypeId(byId), "byGuid", MakeTypeId(byGuid));
         }
 
         Type resolved = byId ?? byGuid;
         if (resolved == null)
-            throw new Exception($"型が見つかりません: {typeId}");
+            throw new UnibridgeError("catalog.type_not_found", $"Type not found: {typeId}", "id", typeId);
         if (!typeof(Component).IsAssignableFrom(resolved))
-            throw new Exception($"Componentではありません: {typeId}");
+            throw new UnibridgeError("catalog.not_component", $"Not a Component: {typeId}", "id", typeId);
 
         return resolved;
     }
