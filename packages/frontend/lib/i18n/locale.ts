@@ -17,7 +17,8 @@ export type Locale = "ja" | "en";
 export type LocaleChoice = "system" | Locale;
 
 export const LOCALE_COOKIE = "unibridge-locale";
-export const DEFAULT_LOCALE: Locale = "ja";
+/** 言語を見分けられないときの言語（日本語以外は英語にする共通の決まり） */
+export const DEFAULT_LOCALE: Locale = "en";
 
 export function isLocale(v: unknown): v is Locale {
   return v === "ja" || v === "en";
@@ -28,33 +29,25 @@ export function isLocaleChoice(v: unknown): v is LocaleChoice {
 }
 
 /**
- * `Accept-Language` から言語を決める（サーバー側）。
+ * 言語のタグの並びから表示言語を決める。
  *
- * 品質値まで見て並べ替えるほどのことはしていない。**日本語が英語より
- * 手前に書いてあれば日本語**、という判定で足りる（対応が2言語しかないため）。
+ * **いちばん手前の言語が日本語なら日本語、それ以外は英語**（共通の決まり）。
+ * 2 番目以降は見ない: フランス語・日本語の順の人は、フランス語の訳が無いので英語にする。
  */
+export function localeFromTags(tags: readonly string[]): Locale {
+  const first = tags.map((t) => t.split(";")[0]?.trim().toLowerCase() ?? "").find((t) => t && t !== "*");
+  return first?.startsWith("ja") ? "ja" : DEFAULT_LOCALE;
+}
+
+/** `Accept-Language` から言語を決める（サーバー側）。品質値は付いた順に並ぶ前提で見ない */
 export function localeFromAcceptLanguage(header: string | null): Locale {
-  if (!header) return DEFAULT_LOCALE;
-  for (const part of header.split(",")) {
-    const tag = part.split(";")[0]?.trim().toLowerCase() ?? "";
-    if (tag.startsWith("ja")) return "ja";
-    if (tag.startsWith("en")) return "en";
-  }
-  return DEFAULT_LOCALE;
+  return header ? localeFromTags(header.split(",")) : DEFAULT_LOCALE;
 }
 
 /** 端末の設定（"system" のときに当たる言語。クライアント側） */
 export function systemLocale(): Locale {
   if (typeof navigator === "undefined") return DEFAULT_LOCALE;
-  const langs = navigator.languages?.length
-    ? navigator.languages
-    : [navigator.language];
-  for (const l of langs) {
-    const tag = l.toLowerCase();
-    if (tag.startsWith("ja")) return "ja";
-    if (tag.startsWith("en")) return "en";
-  }
-  return DEFAULT_LOCALE;
+  return localeFromTags(navigator.languages?.length ? navigator.languages : [navigator.language]);
 }
 
 /** cookieの値から選択を読む（サーバー・クライアント共通の純粋関数） */

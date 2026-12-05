@@ -744,9 +744,19 @@ export const ja = {
     "この端末（このブラウザ）にだけ保存されます。スマホとPCで別々に選べます。",
 
   "settings.language.heading": "言語",
-  "language.system": "端末に合わせる",
+  "language.system": "自動",
   "language.ja": "日本語",
   "language.en": "English",
+  "a2ui.error.cannot_show": "A2UI を表示できません（{message}）",
+  "a2ui.error.one_surface": "createSurface は 1 件だけにしてください",
+  "a2ui.error.version": "version \"1.0\" の createSurface が必要です",
+  "a2ui.error.no_components": "components が空です",
+  "a2ui.error.too_many": "コンポーネントが多すぎます（{max} まで）",
+  "a2ui.error.component": "許可されていないコンポーネントです: {name}",
+  "a2ui.error.event_only": "Button の action には event だけを使えます",
+  "a2ui.error.action": "許可されていない action 名です: {name}",
+  "a2ui.error.function": "許可されていない関数です: {name}",
+  "a2ui.error.invalid": "{detail}",
 
   // -------------------------------------------------------------------------
   // キーボードショートカット（設定パネルの一覧と、その場に出す案内）

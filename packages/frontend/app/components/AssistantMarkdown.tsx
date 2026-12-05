@@ -338,7 +338,7 @@ export function AssistantMarkdown({ text }: { text: string }) {
             if (b.lang === "unibridge-a2ui") {
               const spec = parseA2uiSpec(b.text);
               if (spec && "created" in spec) return <A2uiCard key={k} spec={spec} />;
-              if (spec) return <A2uiError key={k} message={spec.error} />;
+              if (spec) return <A2uiError key={k} error={spec.error} />;
               if (!b.closed) return null;
             }
             // BOOTH の商品カード（押すとブラウザパネルで開く）
