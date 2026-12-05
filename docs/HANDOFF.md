@@ -1,8 +1,10 @@
-### 12-05: 画面の日英の両対応（進行中・push していない）
-- 取りまとめ役の判断（本人が任せた）: (1) 12-05 夜の仮決定（クローン・リーダー表示・名詞止め）は確定 (2) ~/.codex/AGENTS.md の「アプリの日本語・英語の両対応」に従う (3) 済んだら push・tofu へ反映（確認不要）。
-- 済み: Web は手前の言語が日本語なら日本語・それ以外は英語、訳の無い文言は英語へ、設定の選択肢は「自動・日本語・English」、英語の複数形は ICU の plural の書き方（5eae5ca）。Windows アプリは文言を `app/Strings.resx`（英語）・`Strings.ja.resx` へ移し、アプリ内の言語の切り替えを外し、`InvariantGlobalization` を外した（有効だと表示言語を見分けられず常に英語だった）。インストーラーは英語を既定・言語の窓なし（9349454）。SPEC の「全体」の言語の項目を確定に、試験は `dev/checks/i18n.check.mts`（7ab0cf1）。
-- 残り: backend・Unity 側から画面に出る日本語だけの文（調べ中。ジョブのログ行は訳さない方針で考えている）→ Windows アプリを 0.1.2 にして tofu で組み appshelf へ → push → `scripts/deploy-tofu-lib.sh` → decisions.md に理由。
-- Windows アプリの組み立ての確かめ（`scripts/shelf-win.sh --no-publish`）を走らせている。
+### 12-05: 画面の日英の両対応（Web・Windows アプリ・インストーラーは済み・push 済み・tofu へ反映済み）
+- 取りまとめ役の判断（本人が任せた）: 12-05 夜の仮決定（クローン・リーダー表示・名詞止め）は確定。~/.codex/AGENTS.md の「アプリの日本語・英語の両対応」に従う。push・tofu 反映は確認不要。
+- 済み: Web は手前の言語が日本語なら日本語・それ以外と訳の無い文言は英語、設定は「自動・日本語・English」、英語の複数形は ICU の plural の書き方。Windows アプリは文言を `app/Strings.resx`・`Strings.ja.resx` へ移し、アプリ内の切り替えを外し、`InvariantGlobalization` を外した（有効だと常に英語だった）。インストーラーは英語が既定・言語の窓なし・前の言語を引き継がない。backend の一部（再起動での中断・VPM・ベイク）に印を付けて画面で訳す。試験は `dev/checks/i18n.check.mts`。理由は decisions.md 12-05「画面の日本語・英語の両対応」。
+- 確かめ: tsc・i18n.check・check-ui-wording が通る。レビュー（change-reviewer）の指摘 1・2・4 は直した。tofu の画面は Accept-Language が en・fr→英語、ja→日本語で、manifest も合う。英語の画面で「Open in 1 tab」の単数を見た。Windows アプリの ja のサテライトで日本語・英語・fr→英語が引けることを tofu で確かめた（アプリの窓の見た目は見ていない。tofu の Windows は英語）。
+- 版: Windows アプリ 0.1.2（unibridge-setup-0.1.2-202612051739.exe を appshelf へ）。
+- 残り（次のセッション）: 英語の画面に日本語のまま出る文（Unity 側の例外 約 200 か所・ジョブの名前・BLM のダウンロード名・「（画像）」・作成とクローンの進み具合・再開の文）。一覧と直し方の案は `docs/i18n-remaining.md`。
+- 前からの見た目の崩れ（今回と無関係）: ファイルパネルの見え方の選択欄が日本語で「フ」まで縮む。
 
 ### 12-05 夜: 画面の日本語の見直し（済み・push していない・tofu へ反映していない）
 - 本人の依頼: アプリの画面の日本語を共通の決まり（丁寧語・短いボタン・定着したカタカナ語。落とす→ダウンロード、版→バージョン）にそろえる。全プラットフォーム。
