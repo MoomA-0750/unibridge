@@ -17,8 +17,6 @@ sealed class AppSettings
     /// <summary>external のときの接続先（空なら 127.0.0.1）</summary>
     public string? RedisHost { get; set; }
     public string? RedisPassword { get; set; }
-    /// <summary>auto / ja / en</summary>
-    public string Language { get; set; } = "auto";
     public bool SetupShown { get; set; }
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };

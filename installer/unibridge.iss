@@ -42,12 +42,14 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\unibridge.exe
 UninstallDisplayName=unibridge
 ; 走っているアプリは PrepareToInstall で自分から止める（仕事中なら確かめる）。Restart Manager には任せない
+ShowLanguageDialog=no
 CloseApplications=no
 RestartApplications=no
 
 [Languages]
-Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
+; Windows の表示言語が日本語なら日本語、それ以外は英語（先頭の en が既定）。言語を選ぶ窓は出さない
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
 ja.AutoStart=Windows にサインインしたときに unibridge を起動する

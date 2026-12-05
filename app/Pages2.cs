@@ -16,24 +16,24 @@ sealed class ProjectsPage : PageBase
     readonly TextBox log = LogBox();
     readonly InfoBar restartBar;
 
-    public ProjectsPage(App app, Window win) : base(L.T("プロジェクト", "Projects"))
+    public ProjectsPage(App app, Window win) : base(L.S("Projects"))
     {
         this.app = app; this.win = win;
         restartBar = RestartBar(app);
 
         // 置き場
         var rootRow = new StackPanel { Spacing = 8 };
-        rootRow.Children.Add(Ui.Text(L.T("プロジェクトの保存先", "Projects folder"), 14, bold: true));
+        rootRow.Children.Add(Ui.Text(L.S("ProjectsFolder"), 14, bold: true));
         rootRow.Children.Add(rootText);
         rootRow.Children.Add(actualText);
-        rootRow.Children.Add(Ui.Text(L.T("この直下の Unity プロジェクトが unibridge の一覧に出ます。", "Unity projects directly under this folder appear in unibridge."), 12, dim: true));
+        rootRow.Children.Add(Ui.Text(L.S("UnityProjectsDirectlyUnderThisFolder"), 12, dim: true));
         rootRow.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8,
             Children =
             {
-                Btn(L.T("変更…", "Change…"), () => _ = ChangeRoot()),
-                Btn(L.T("フォルダを開く", "Open folder"), () => { Directory.CreateDirectory(app.Cfg.ProjectsRoot); App.Launch(app.Cfg.ProjectsRoot); }),
+                Btn(L.S("Change"), () => _ = ChangeRoot()),
+                Btn(L.S("OpenFolder"), () => { Directory.CreateDirectory(app.Cfg.ProjectsRoot); App.Launch(app.Cfg.ProjectsRoot); }),
             },
         });
         Body.Children.Add(Card(rootRow));
@@ -41,25 +41,25 @@ sealed class ProjectsPage : PageBase
 
         // クローン
         var url = new TextBox { PlaceholderText = "https://github.com/…/….git", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var clone = Btn(L.T("クローン", "Clone"), () => _ = Clone(url.Text.Trim()), true);
+        var clone = Btn(L.S("Clone"), () => _ = Clone(url.Text.Trim()), true);
         var cloneRow = new Grid { ColumnSpacing = 8 };
         cloneRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         cloneRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(clone, 1);
         cloneRow.Children.Add(url); cloneRow.Children.Add(clone);
         var cloneBox = new StackPanel { Spacing = 8 };
-        cloneBox.Children.Add(Ui.Text(L.T("リポジトリからプロジェクトを追加", "Add a project from a repository"), 14, bold: true));
+        cloneBox.Children.Add(Ui.Text(L.S("AddAProjectFromARepository"), 14, bold: true));
         cloneBox.Children.Add(cloneRow);
         Body.Children.Add(Card(cloneBox));
 
-        Body.Children.Add(Ui.Text(L.T("保存先にあるプロジェクト", "Projects in the folder"), 18, bold: true));
+        Body.Children.Add(Ui.Text(L.S("ProjectsInTheFolder"), 18, bold: true));
         Body.Children.Add(projects);
-        Body.Children.Add(Btn(L.T("更新", "Refresh"), () => _ = Load()));
+        Body.Children.Add(Btn(L.S("Refresh"), () => _ = Load()));
 
         // VPM リポジトリ
-        Body.Children.Add(Ui.Text(L.T("VPM リポジトリ", "VPM repositories"), 18, bold: true));
+        Body.Children.Add(Ui.Text(L.S("VPMRepositories"), 18, bold: true));
         var repoUrl = new TextBox { PlaceholderText = "https://vpm.example.com/index.json", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var add = Btn(L.T("追加", "Add"), () => _ = RepoCmd("add", repoUrl.Text.Trim(), true));
+        var add = Btn(L.S("Add"), () => _ = RepoCmd("add", repoUrl.Text.Trim(), true));
         var addRow = new Grid { ColumnSpacing = 8 };
         addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -81,11 +81,11 @@ sealed class ProjectsPage : PageBase
     {
         var info = await ServerProbe.Fetch(app.Cfg);
         actualText.Text = info == null
-            ? L.T("サーバーに接続できないため、実際の保存先を確認できません。", "The server is not reachable, so the actual folder is unknown.")
+            ? L.S("TheServerIsNotReachableSo")
             : ServerProbe.SamePath(info.ProjectsRoot, app.Cfg.ProjectsRoot)
-                ? L.T($"サーバーも同じ場所を読んでいます（{info.Projects.Length} 件）。", $"The server reads the same folder ({info.Projects.Length} projects).")
-                : L.T($"動いているサーバーは別の場所を読んでいます: {info.ProjectsRoot}（{ServerProbe.OriginText(info.RootOrigin)}・{info.Projects.Length} 件）。{(app.Sup.Backend.Adopted ? "そのサーバーはこのアプリが起動したものではないため、ここでの変更は反映されません。" : "再起動すると、この設定が反映されます。")}",
-                      $"The running server reads another folder: {info.ProjectsRoot} ({ServerProbe.OriginText(info.RootOrigin)}, {info.Projects.Length} projects). {(app.Sup.Backend.Adopted ? "It was not started by this app, so changing it here has no effect." : "It will follow this setting after a restart.")}");
+                ? L.P("TheServerReadsTheSameFolder", info.Projects.Length, info.Projects.Length)
+                : L.P("ServerReadsOtherFolder", info.Projects.Length, info.ProjectsRoot, ServerProbe.OriginText(info.RootOrigin), info.Projects.Length)
+                  + " " + L.S(app.Sup.Backend.Adopted ? "OtherServerNotStartedByApp" : "OtherServerFollowsAfterRestart");
     }
 
     async Task ChangeRoot()
@@ -124,14 +124,14 @@ sealed class ProjectsPage : PageBase
             return l;
         });
         projects.Children.Clear();
-        if (items.Count == 0) projects.Children.Add(Ui.Text(Directory.Exists(root) ? L.T("Unity プロジェクトが見つかりません。", "No Unity projects found.") : L.T("保存先のフォルダがまだありません。", "The folder does not exist yet."), 13, dim: true));
+        if (items.Count == 0) projects.Children.Add(Ui.Text(Directory.Exists(root) ? L.S("NoUnityProjectsFound") : L.S("TheFolderDoesNotExistYet"), 13, dim: true));
         foreach (var (name, path, ver, branch) in items)
         {
             var info = new StackPanel { Spacing = 2 };
             info.Children.Add(Ui.Text(name, 14, bold: true));
-            info.Children.Add(Ui.Text($"Unity {ver}" + (branch != null ? $"　git: {branch}" : L.T("　git なし", "  no git")), 12, dim: true));
+            info.Children.Add(Ui.Text($"Unity {ver}" + (branch != null ? $"　git: {branch}" : L.S("NoGit")), 12, dim: true));
             var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            btns.Children.Add(Btn(L.T("フォルダ", "Folder"), () => App.Launch(path)));
+            btns.Children.Add(Btn(L.S("Folder"), () => App.Launch(path)));
             if (branch != null) btns.Children.Add(Btn("git pull", () => _ = Pull(path)));
             var row = new Grid { ColumnSpacing = 12 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -149,7 +149,7 @@ sealed class ProjectsPage : PageBase
     {
         Append(log, $"> git -C {path} pull --ff-only");
         var code = await Ui.Run(Git(), $"-C \"{path}\" pull --ff-only", s => Append(log, s));
-        Append(log, code == 0 ? "OK" : L.T($"失敗しました（終了コード {code}）", $"Failed (exit code {code})"));
+        Append(log, code == 0 ? "OK" : L.F("FailedExitCode", code));
         await Load();
     }
 
@@ -159,7 +159,7 @@ sealed class ProjectsPage : PageBase
         Directory.CreateDirectory(app.Cfg.ProjectsRoot);
         Append(log, $"> git clone {url}");
         var code = await Ui.Run(Git(), $"clone \"{url}\"", s => Append(log, s), app.Cfg.ProjectsRoot);
-        Append(log, code == 0 ? L.T("クローンしました。", "Cloned.") : L.T($"失敗しました（終了コード {code}）。Git がインストールされているか「セットアップ」で確認してください。", $"Failed (exit code {code}). Check that Git is installed (Setup)."));
+        Append(log, code == 0 ? L.S("Cloned") : L.F("FailedExitCodeCheckThatGit", code));
         await Load();
     }
 
@@ -172,7 +172,7 @@ sealed class ProjectsPage : PageBase
     {
         repos.Children.Clear();
         var exe = VrcGet();
-        if (exe == null) { repos.Children.Add(Ui.Text(L.T("vrc-get が見つかりません。「セットアップ」からインストールできます。", "vrc-get was not found (you can install it in Setup)."), 13, dim: true)); return; }
+        if (exe == null) { repos.Children.Add(Ui.Text(L.S("VrcGetWasNotFoundYou"), 13, dim: true)); return; }
         var lines = new List<string>();
         await Ui.Run(exe, "repo list", s => lines.Add(s));
         var shown = 0;
@@ -186,12 +186,12 @@ sealed class ProjectsPage : PageBase
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var t = Ui.Text(line.Trim(), 13); t.IsTextSelectionEnabled = true;
-            var del = Btn(L.T("削除", "Remove"), () => _ = RepoCmd("remove", u, false));
+            var del = Btn(L.S("Remove"), () => _ = RepoCmd("remove", u, false));
             Grid.SetColumn(del, 1);
             row.Children.Add(t); row.Children.Add(del);
             repos.Children.Add(row);
         }
-        if (shown == 0) repos.Children.Add(Ui.Text(L.T("登録されたリポジトリはありません。", "No repositories registered."), 13, dim: true));
+        if (shown == 0) repos.Children.Add(Ui.Text(L.S("NoRepositoriesRegistered"), 13, dim: true));
     }
 
     async Task RepoCmd(string verb, string url, bool clear)
@@ -200,7 +200,7 @@ sealed class ProjectsPage : PageBase
         if (exe == null || url.Length == 0) return;
         Append(log, $"> vrc-get repo {verb} {url}");
         var code = await Ui.Run(exe, $"repo {verb} \"{url}\"", s => Append(log, s));
-        Append(log, code == 0 ? "OK" : L.T($"失敗しました（終了コード {code}）", $"Failed (exit code {code})"));
+        Append(log, code == 0 ? "OK" : L.F("FailedExitCode", code));
         await LoadRepos();
     }
 }
@@ -214,20 +214,20 @@ sealed class DownloadsPage : PageBase
     readonly Button deleteBtn;
     sealed record Item(string Path, bool Dir, long Size, DateTime Time);
 
-    public DownloadsPage(App app) : base(L.T("ダウンロード", "Downloads"))
+    public DownloadsPage(App app) : base(L.S("Downloads"))
     {
         this.app = app;
-        Body.Children.Add(Ui.Text(L.T("画面の中のブラウザ（BOOTH など）でダウンロードしたファイルです。", "Files downloaded by the in-app browser (BOOTH etc.)."), 13, dim: true));
+        Body.Children.Add(Ui.Text(L.S("FilesDownloadedByTheInApp"), 13, dim: true));
         Body.Children.Add(Ui.Text(app.Cfg.DownloadsDir, 12, dim: true));
-        deleteBtn = Btn(L.T("選んだものを削除", "Delete selected"), () => _ = Delete(), false);
+        deleteBtn = Btn(L.S("DeleteSelected"), () => _ = Delete(), false);
         deleteBtn.IsEnabled = false;
         Body.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8,
             Children =
             {
-                Btn(L.T("フォルダを開く", "Open folder"), () => { Directory.CreateDirectory(app.Cfg.DownloadsDir); App.Launch(app.Cfg.DownloadsDir); }),
-                Btn(L.T("更新", "Refresh"), () => _ = Load()),
+                Btn(L.S("OpenFolder"), () => { Directory.CreateDirectory(app.Cfg.DownloadsDir); App.Launch(app.Cfg.DownloadsDir); }),
+                Btn(L.S("Refresh"), () => _ = Load()),
                 deleteBtn,
             },
         });
@@ -268,12 +268,12 @@ sealed class DownloadsPage : PageBase
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
             var n = Ui.Text((it.Dir ? "📁 " : "") + Path.GetFileName(it.Path), 13); n.TextTrimming = TextTrimming.CharacterEllipsis; n.TextWrapping = TextWrapping.NoWrap;
             var s = Ui.Text(Ui.Size(it.Size), 13, dim: true); Grid.SetColumn(s, 1);
-            var t = Ui.Text(it.Time.ToString("yyyy-MM-dd HH:mm"), 13, dim: true); Grid.SetColumn(t, 2);
+            var t = Ui.Text(it.Time.ToString("g", System.Globalization.CultureInfo.CurrentCulture), 13, dim: true); Grid.SetColumn(t, 2);
             row.Children.Add(n); row.Children.Add(s); row.Children.Add(t);
             listView.Items.Add(row);
         }
-        summary.Text = items.Count == 0 ? L.T("ダウンロードしたファイルはありません。", "No downloaded files.")
-            : L.T($"{items.Count} 件・合計 {Ui.Size(items.Sum(i => i.Size))}", $"{items.Count} items, {Ui.Size(items.Sum(i => i.Size))} in total");
+        summary.Text = items.Count == 0 ? L.S("NoDownloadedFiles")
+            : L.P("ItemsInTotal", items.Count, items.Count, Ui.Size(items.Sum(i => i.Size)));
     }
 
     async Task Delete()
@@ -282,9 +282,9 @@ sealed class DownloadsPage : PageBase
         if (sel.Count == 0) return;
         // ContentDialog は押しても出なかった（実機 12-01）。ほかの確認と同じ ConfirmWindow（別窓）にする
         var ok = await ConfirmWindow.Ask(
-            L.T($"{sel.Count} 件を削除しますか？", $"Delete {sel.Count} item(s)?"),
-            L.T("ごみ箱には移動されず、元に戻せません。\n\n", "They will not go to the Recycle Bin and cannot be restored.\n\n") + string.Join("\n", sel.Take(8).Select(i => "・" + Path.GetFileName(i.Path))) + (sel.Count > 8 ? "\n…" : ""),
-            L.T("削除", "Delete"), L.T("キャンセル", "Cancel"));
+            L.P("DeleteItems", sel.Count, sel.Count),
+            L.S("TheyWillNotGoToThe") + string.Join("\n", sel.Take(8).Select(i => "・" + Path.GetFileName(i.Path))) + (sel.Count > 8 ? "\n…" : ""),
+            L.S("Delete"), L.S("Cancel"));
         if (!ok) return;
         await Task.Run(() =>
         {
@@ -303,29 +303,16 @@ sealed class DownloadsPage : PageBase
 // ===== 一般 =====
 sealed class GeneralPage : PageBase
 {
-    public GeneralPage(App app, SettingsWindow win) : base(L.T("一般", "General"))
+    public GeneralPage(App app, SettingsWindow win) : base(L.S("General"))
     {
         var s = app.Cfg.Settings;
         var bar = RestartBar(app);
 
-        var lang = new ComboBox { MinWidth = 200 };
-        lang.Items.Add(new ComboBoxItem { Content = L.T("自動（OS に合わせる）", "Auto (follow Windows)"), Tag = "auto" });
-        lang.Items.Add(new ComboBoxItem { Content = "日本語", Tag = "ja" });
-        lang.Items.Add(new ComboBoxItem { Content = "English", Tag = "en" });
-        lang.SelectedIndex = s.Language switch { "ja" => 1, "en" => 2, _ => 0 };
-        lang.SelectionChanged += (_, _) =>
-        {
-            s.Language = (string)((ComboBoxItem)lang.SelectedItem).Tag;
-            s.Save(app.Cfg.SettingsPath);
-            L.Set(s.Language);
-            win.Rebuild();
-        };
-
-        var auto = new ToggleSwitch { IsOn = AppSettings.GetAutoStart(), OnContent = L.T("オン", "On"), OffContent = L.T("オフ", "Off") };
+        var auto = new ToggleSwitch { IsOn = AppSettings.GetAutoStart(), OnContent = L.S("On"), OffContent = L.S("Off") };
         auto.Toggled += (_, _) => { try { AppSettings.SetAutoStart(auto.IsOn); } catch { } };
 
         var unity = new TextBox { Text = s.UnityEditorPath ?? "", PlaceholderText = @"C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Unity.exe", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var pick = Btn(L.T("選ぶ…", "Browse…"), async () => { var p = await Ui.PickFile(win, ".exe"); if (p != null) unity.Text = p; });
+        var pick = Btn(L.S("Browse"), async () => { var p = await Ui.PickFile(win, ".exe"); if (p != null) unity.Text = p; });
         var unityRow = new Grid { ColumnSpacing = 8 };
         unityRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         unityRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -335,23 +322,23 @@ sealed class GeneralPage : PageBase
         NumberBox Port(int v) => new() { Value = v, Minimum = 1024, Maximum = 65535, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, Width = 120 };
         var pFront = Port(app.Cfg.FrontPort); var pBack = Port(app.Cfg.BackendPort); var pRedis = Port(app.Cfg.RedisPort);
         var ports = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("画面", "Web UI"), 12, dim: true), pFront } });
-        ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("サーバー", "Server"), 12, dim: true), pBack } });
+        ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.S("WebUI"), 12, dim: true), pFront } });
+        ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text(L.S("Server"), 12, dim: true), pBack } });
         ports.Children.Add(new StackPanel { Spacing = 4, Children = { Ui.Text("Redis", 12, dim: true), pRedis } });
 
         var rMode = new ComboBox { MinWidth = 260 };
-        rMode.Items.Add(new ComboBoxItem { Content = L.T("自動（起動済みのものを使い、無ければ同梱のものを起動）", "Auto (use a running one, otherwise start the bundled one)"), Tag = "auto" });
-        rMode.Items.Add(new ComboBoxItem { Content = L.T("指定した Redis だけを使う（同梱のものは起動しない）", "Use only the Redis below (never start the bundled one)"), Tag = "external" });
+        rMode.Items.Add(new ComboBoxItem { Content = L.S("AutoUseARunningOneOtherwise"), Tag = "auto" });
+        rMode.Items.Add(new ComboBoxItem { Content = L.S("UseOnlyTheRedisBelowNever"), Tag = "external" });
         rMode.SelectedIndex = s.RedisMode == "external" ? 1 : 0;
         var rHost = new TextBox { Text = s.RedisHost ?? "", PlaceholderText = "127.0.0.1", Width = 220 };
         var rPass = new PasswordBox { Password = s.RedisPassword ?? "", Width = 220 };
         var redisBox = new StackPanel { Spacing = 8 };
         redisBox.Children.Add(rMode);
         redisBox.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = {
-            new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("ホスト（指定した Redis を使うとき）", "Host (for the fixed Redis)"), 12, dim: true), rHost } },
-            new StackPanel { Spacing = 4, Children = { Ui.Text(L.T("パスワード（あれば）", "Password (if any)"), 12, dim: true), rPass } } } });
+            new StackPanel { Spacing = 4, Children = { Ui.Text(L.S("HostForTheFixedRedis"), 12, dim: true), rHost } },
+            new StackPanel { Spacing = 4, Children = { Ui.Text(L.S("PasswordIfAny"), 12, dim: true), rPass } } } });
 
-        var save = Btn(L.T("保存", "Save"), () =>
+        var save = Btn(L.S("Save"), () =>
         {
             s.RedisMode = (string)((ComboBoxItem)rMode.SelectedItem).Tag;
             s.RedisHost = string.IsNullOrWhiteSpace(rHost.Text) ? null : rHost.Text.Trim();
@@ -362,14 +349,13 @@ sealed class GeneralPage : PageBase
             bar.IsOpen = true;
         }, true);
 
-        Section(L.T("表示言語", "Language"), lang);
-        Section(L.T("サインイン時に自動で起動", "Start when I sign in"), auto);
-        Section(L.T("Unity Editor", "Unity Editor"), unityRow, L.T("空なら既定（2022.3.22f1）の場所を見ます。", "If empty, the default location (2022.3.22f1) is used."));
-        Section(L.T("ポート", "Ports"), ports, L.T("このパソコンの中だけで使います。変更後は再起動が必要です。", "Used only on this PC. A restart is needed after changing."));
-        Section("Redis", redisBox, L.T("Redis のポートは上の「ポート」で設定します。起動済みの Redis（Docker・WSL・別のマシン）があれば自動で使います。", "The port is the Redis one above. A Redis you started beforehand (Docker, WSL, another machine) is used automatically."));
+        Section(L.S("StartWhenISignIn"), auto);
+        Section(L.S("UnityEditor"), unityRow, L.S("IfEmptyTheDefaultLocation2022"));
+        Section(L.S("Ports"), ports, L.S("UsedOnlyOnThisPCA"));
+        Section("Redis", redisBox, L.S("ThePortIsTheRedisOne"));
         Body.Children.Add(save);
         Body.Children.Add(bar);
-        Body.Children.Add(Ui.Text(L.T($"設定ファイル: {app.Cfg.SettingsPath}", $"Settings file: {app.Cfg.SettingsPath}"), 12, dim: true));
+        Body.Children.Add(Ui.Text(L.F("SettingsFile", app.Cfg.SettingsPath), 12, dim: true));
     }
 
     void Section(string title, UIElement ui, string? note = null)

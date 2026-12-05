@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 画面の日本語（packages/frontend/lib/i18n/ja.ts）に、決まりで使わない語が戻っていないかを検査する。
+ * 画面の日本語（Web の packages/frontend/lib/i18n/ja.ts と Windows アプリの app/Strings.ja.resx）に、決まりで使わない語が戻っていないかを検査する。
  * 決まりと用語の表は docs/ui-wording.md。
  *
  * 見るのは値の文字列だけ（コメントとキー名は見ない）。
@@ -31,6 +31,13 @@ const BANNED = [
 
 const src = fs.readFileSync(file, "utf8");
 const problems = [];
+// Windows アプリの日本語（<value> の中だけを見る）
+const resx = fs.readFileSync(path.join(root, "app/Strings.ja.resx"), "utf8");
+for (const m of resx.matchAll(/<data name="([^"]+)"[^>]*>\s*<value>([\s\S]*?)<\/value>/g)) {
+  for (const [re, use] of BANNED) {
+    if (re.test(m[2])) problems.push(`Strings.ja.resx ${m[1]}: 「${m[2].match(re)[0]}」→ ${use}: ${m[2]}`);
+  }
+}
 src.split("\n").forEach((line, i) => {
   const code = line.replace(/^\s*\/\/.*$/, "");
   if (/"assistant\.example\d*"/.test(code)) return; // 利用者が打つ例文（常体のままでよい）

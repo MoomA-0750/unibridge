@@ -49,10 +49,10 @@ public partial class App : Application
             all.All(c => c.State == ChildState.Running) ? Green :
             all.Any(c => c.State is ChildState.Backoff or ChildState.Failed) ? Red :
             all.Any(c => c.State == ChildState.Starting) ? Yellow : Gray;
-        var tip = busy ? L.T("unibridge（止めています）", "unibridge (stopping)")
-            : col == Green ? L.T("unibridge（動いています）", "unibridge (running)")
-            : col == Red ? L.T("unibridge（問題があります）", "unibridge (problem)")
-            : L.T("unibridge（起動中・停止中）", "unibridge (starting / stopped)");
+        var tip = busy ? L.S("UnibridgeStopping")
+            : col == Green ? L.S("UnibridgeRunning")
+            : col == Red ? L.S("UnibridgeProblem")
+            : L.S("UnibridgeStartingStopped");
         return (col, tip);
     }
 
@@ -65,10 +65,10 @@ public partial class App : Application
 
     internal static string StateText(Child c) => c.State switch
     {
-        ChildState.Running => L.T($"動いています（{c.Detail}）", $"running ({c.Detail})"),
+        ChildState.Running => L.F("Running", c.Detail),
         ChildState.Starting or ChildState.Backoff => c.Detail,
-        ChildState.Failed => L.T($"起動できません（{c.Detail}）", $"cannot start ({c.Detail})"),
-        _ => L.T("止まっています", "stopped") + (c.Detail != "" ? $" ({c.Detail})" : ""),
+        ChildState.Failed => L.F("CannotStart", c.Detail),
+        _ => L.S("Stopped") + (c.Detail != "" ? $" ({c.Detail})" : ""),
     };
 
     internal static Color StateColor(Child c) => c.State switch
@@ -115,12 +115,11 @@ public partial class App : Application
             if (!chk.CanStop && !force)
             {
                 if (!interactive) return "blocked: " + string.Join(" / ", chk.Blockers);
-                var verb = restart ? L.T("再起動", "restart") : L.T("終了", "quit");
                 var list = string.Join("\n", chk.Blockers.Select(b => "・" + b));
                 var ok = await ConfirmWindow.Ask(
-                    L.T($"{verb}しますか？", $"Really {verb}?"),
-                    L.T($"処理中の作業があります。{verb}すると中断されます。", $"Work is in progress. It will be interrupted if you {verb}.") + "\n\n" + list,
-                    L.T($"{verb}する", verb[..1].ToUpper() + verb[1..]), L.T("キャンセル", "Cancel"));
+                    L.S(restart ? "ConfirmRestartTitle" : "ConfirmQuitTitle"),
+                    L.S(restart ? "ConfirmRestartBody" : "ConfirmQuitBody") + "\n\n" + list,
+                    L.S(restart ? "Restart" : "Quit"), L.S("Cancel"));
                 if (!ok) return "cancelled";
                 force = true;
             }

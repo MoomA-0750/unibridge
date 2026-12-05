@@ -1,0 +1,411 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Add" xml:space="preserve">
+    <value>追加</value>
+  </data>
+  <data name="AddAProjectFromARepository" xml:space="preserve">
+    <value>リポジトリからプロジェクトを追加</value>
+  </data>
+  <data name="AnExistingEntryOnTheSame" xml:space="preserve">
+    <value>同じポート・パスに既にある設定は置き換えられます。インターネットには公開されません（Funnel は使いません）。</value>
+  </data>
+  <data name="AutoUseARunningOneOtherwise" xml:space="preserve">
+    <value>自動（起動済みのものを使い、無ければ同梱のものを起動）</value>
+  </data>
+  <data name="Browse" xml:space="preserve">
+    <value>選ぶ…</value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>キャンセル</value>
+  </data>
+  <data name="CannotReachTheConfiguredRedis" xml:space="preserve">
+    <value>設定した Redis（{0}:{1}）に接続できません</value>
+  </data>
+  <data name="CannotReachTheServer" xml:space="preserve">
+    <value>サーバー（127.0.0.1:{0}）に接続できません。</value>
+  </data>
+  <data name="CannotStart" xml:space="preserve">
+    <value>起動できません（{0}）</value>
+  </data>
+  <data name="Change" xml:space="preserve">
+    <value>変更…</value>
+  </data>
+  <data name="CheckAgain" xml:space="preserve">
+    <value>再確認</value>
+  </data>
+  <data name="ChecksTheToolsUnibridgeUsesMissing" xml:space="preserve">
+    <value>unibridge が使うツールがインストールされているかを確認します。無いものは winget でインストールできます。</value>
+  </data>
+  <data name="ClaudePanelAIEditing" xml:space="preserve">
+    <value>Claude パネル（AI で編集）</value>
+  </data>
+  <data name="Clone" xml:space="preserve">
+    <value>クローン</value>
+  </data>
+  <data name="CloneAndUpdateProjects" xml:space="preserve">
+    <value>プロジェクトのクローンと更新</value>
+  </data>
+  <data name="Cloned" xml:space="preserve">
+    <value>クローンしました。</value>
+  </data>
+  <data name="ConfirmQuitBody" xml:space="preserve">
+    <value>処理中の作業があります。終了すると中断されます。</value>
+  </data>
+  <data name="ConfirmQuitTitle" xml:space="preserve">
+    <value>終了しますか？</value>
+  </data>
+  <data name="ConfirmRestartBody" xml:space="preserve">
+    <value>処理中の作業があります。再起動すると中断されます。</value>
+  </data>
+  <data name="ConfirmRestartTitle" xml:space="preserve">
+    <value>再起動しますか？</value>
+  </data>
+  <data name="CouldNotAskTheServer" xml:space="preserve">
+    <value>サーバーに問い合わせできませんでした: </value>
+  </data>
+  <data name="CouldNotReadTheStatus" xml:space="preserve">
+    <value>状態を取得できませんでした: </value>
+  </data>
+  <data name="CrashedExitRestartingInS" xml:space="preserve">
+    <value>異常終了しました（exit {0}）。{1} 秒後に再起動します</value>
+  </data>
+  <data name="CurrentlyServed" xml:space="preserve">
+    <value>公開中</value>
+  </data>
+  <data name="Default" xml:space="preserve">
+    <value>既定値</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>削除</value>
+  </data>
+  <data name="DeleteItemsOne" xml:space="preserve">
+    <value>{0} 件を削除しますか？</value>
+  </data>
+  <data name="DeleteItemsOther" xml:space="preserve">
+    <value>{0} 件を削除しますか？</value>
+  </data>
+  <data name="DeleteSelected" xml:space="preserve">
+    <value>選んだものを削除</value>
+  </data>
+  <data name="DiffersFromAppSetting" xml:space="preserve">
+    <value>このアプリの設定と違います</value>
+  </data>
+  <data name="DownloadPage" xml:space="preserve">
+    <value>入手ページ</value>
+  </data>
+  <data name="Downloads" xml:space="preserve">
+    <value>ダウンロード</value>
+  </data>
+  <data name="EnterATarget" xml:space="preserve">
+    <value>公開する対象を入力してください。</value>
+  </data>
+  <data name="FailedExitCode" xml:space="preserve">
+    <value>失敗しました（終了コード {0}）</value>
+  </data>
+  <data name="FailedExitCodeCheckThatGit" xml:space="preserve">
+    <value>失敗しました（終了コード {0}）。Git がインストールされているか「セットアップ」で確認してください。</value>
+  </data>
+  <data name="FailedExitCodePleaseUseThe" xml:space="preserve">
+    <value>インストールできませんでした（終了コード {0}）。入手ページからインストールしてください。</value>
+  </data>
+  <data name="FileFolder" xml:space="preserve">
+    <value>ファイル・フォルダ </value>
+  </data>
+  <data name="FilesDownloadedByTheInApp" xml:space="preserve">
+    <value>画面の中のブラウザ（BOOTH など）でダウンロードしたファイルです。</value>
+  </data>
+  <data name="Folder" xml:space="preserve">
+    <value>フォルダ</value>
+  </data>
+  <data name="FolderMissing" xml:space="preserve">
+    <value>・フォルダがありません</value>
+  </data>
+  <data name="General" xml:space="preserve">
+    <value>一般</value>
+  </data>
+  <data name="HostForTheFixedRedis" xml:space="preserve">
+    <value>ホスト（指定した Redis を使うとき）</value>
+  </data>
+  <data name="IfEmptyTheDefaultLocation2022" xml:space="preserve">
+    <value>空なら既定（2022.3.22f1）の場所を見ます。</value>
+  </data>
+  <data name="InAppBrowserBOOTHEtc" xml:space="preserve">
+    <value>画面の中のブラウザ（BOOTH など）</value>
+  </data>
+  <data name="Install" xml:space="preserve">
+    <value>インストール</value>
+  </data>
+  <data name="InstallInUnityHub" xml:space="preserve">
+    <value>Unity Hub でインストール</value>
+  </data>
+  <data name="Installed" xml:space="preserve">
+    <value>インストールしました。</value>
+  </data>
+  <data name="ItemsInTotalOne" xml:space="preserve">
+    <value>{0} 件・合計 {1}</value>
+  </data>
+  <data name="ItemsInTotalOther" xml:space="preserve">
+    <value>{0} 件・合計 {1}</value>
+  </data>
+  <data name="ListSeparator" xml:space="preserve">
+    <value>、</value>
+  </data>
+  <data name="LoadedProjects" xml:space="preserve">
+    <value>読み込んでいるプロジェクト（{0}）</value>
+  </data>
+  <data name="ManagesUnityVersions" xml:space="preserve">
+    <value>Unity のバージョン管理</value>
+  </data>
+  <data name="ManagesVPMPackages" xml:space="preserve">
+    <value>VPM パッケージの管理</value>
+  </data>
+  <data name="NoDownloadedFiles" xml:space="preserve">
+    <value>ダウンロードしたファイルはありません。</value>
+  </data>
+  <data name="NoGit" xml:space="preserve">
+    <value>　git なし</value>
+  </data>
+  <data name="NoRepositoriesRegistered" xml:space="preserve">
+    <value>登録されたリポジトリはありません。</value>
+  </data>
+  <data name="NoUnityProjectsFound" xml:space="preserve">
+    <value>Unity プロジェクトが見つかりません。</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>なし</value>
+  </data>
+  <data name="NothingIsBeingServed" xml:space="preserve">
+    <value>公開しているものはありません。</value>
+  </data>
+  <data name="Off" xml:space="preserve">
+    <value>オフ</value>
+  </data>
+  <data name="On" xml:space="preserve">
+    <value>オン</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>開く</value>
+  </data>
+  <data name="OpenFolder" xml:space="preserve">
+    <value>フォルダを開く</value>
+  </data>
+  <data name="OpenFromOtherDevicesOptional" xml:space="preserve">
+    <value>スマホなど別の端末から開く（無くても使えます）</value>
+  </data>
+  <data name="OpenInBrowser" xml:space="preserve">
+    <value>ブラウザで開く</value>
+  </data>
+  <data name="OpenLogs" xml:space="preserve">
+    <value>ログを開く</value>
+  </data>
+  <data name="OpensAvatarsWorldsInstallTheVersion" xml:space="preserve">
+    <value>アバター・ワールドを開く本体（バージョンは Unity Hub でインストール）</value>
+  </data>
+  <data name="Optional" xml:space="preserve">
+    <value>（任意）</value>
+  </data>
+  <data name="OtherServerFollowsAfterRestart" xml:space="preserve">
+    <value>再起動すると、この設定が反映されます。</value>
+  </data>
+  <data name="OtherServerNotStartedByApp" xml:space="preserve">
+    <value>そのサーバーはこのアプリが起動したものではないため、ここでの変更は反映されません。</value>
+  </data>
+  <data name="PasswordIfAny" xml:space="preserve">
+    <value>パスワード（あれば）</value>
+  </data>
+  <data name="Path" xml:space="preserve">
+    <value>パス</value>
+  </data>
+  <data name="Port" xml:space="preserve">
+    <value>tailnet 側のポート</value>
+  </data>
+  <data name="PortIsUsedBySomethingElse" xml:space="preserve">
+    <value>ポート {0} は別のプロセスが使用中のため使えません</value>
+  </data>
+  <data name="Ports" xml:space="preserve">
+    <value>ポート</value>
+  </data>
+  <data name="Projects" xml:space="preserve">
+    <value>プロジェクト</value>
+  </data>
+  <data name="ProjectsFolder" xml:space="preserve">
+    <value>プロジェクトの保存先</value>
+  </data>
+  <data name="ProjectsInTheFolder" xml:space="preserve">
+    <value>保存先にあるプロジェクト</value>
+  </data>
+  <data name="PublicOnTheInternetFunnel" xml:space="preserve">
+    <value>　（インターネットに公開中: Funnel）</value>
+  </data>
+  <data name="PublishesALocalPortInsideYour" xml:space="preserve">
+    <value>このパソコンのポートを Tailscale のネットワーク（tailnet）の中だけに公開します。スマホなどから https で開くときに使います。</value>
+  </data>
+  <data name="Quit" xml:space="preserve">
+    <value>終了</value>
+  </data>
+  <data name="Refresh" xml:space="preserve">
+    <value>更新</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>削除</value>
+  </data>
+  <data name="RemoveThisEntry" xml:space="preserve">
+    <value>この設定を削除しますか？</value>
+  </data>
+  <data name="Restart" xml:space="preserve">
+    <value>再起動</value>
+  </data>
+  <data name="RestartNow" xml:space="preserve">
+    <value>今すぐ再起動</value>
+  </data>
+  <data name="RestartTheServerToApply" xml:space="preserve">
+    <value>サーバーを再起動すると反映されます</value>
+  </data>
+  <data name="RestartTheServerToApplySentence" xml:space="preserve">
+    <value>サーバーを再起動すると反映されます。</value>
+  </data>
+  <data name="Running" xml:space="preserve">
+    <value>動いています（{0}）</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="Scheme" xml:space="preserve">
+    <value>方式</value>
+  </data>
+  <data name="ServeTheUnibridgeUIOn443" xml:space="preserve">
+    <value>unibridge の画面（{0}）を 443 で公開</value>
+  </data>
+  <data name="Server" xml:space="preserve">
+    <value>サーバー</value>
+  </data>
+  <data name="ServerReadsOtherFolderOne" xml:space="preserve">
+    <value>動いているサーバーは別の場所を読んでいます: {0}（{1}・{2} 件）。</value>
+  </data>
+  <data name="ServerReadsOtherFolderOther" xml:space="preserve">
+    <value>動いているサーバーは別の場所を読んでいます: {0}（{1}・{2} 件）。</value>
+  </data>
+  <data name="SetByEnvironmentEnv" xml:space="preserve">
+    <value>環境変数・.env で指定</value>
+  </data>
+  <data name="Settings" xml:space="preserve">
+    <value>設定</value>
+  </data>
+  <data name="SettingsFile" xml:space="preserve">
+    <value>設定ファイル: {0}</value>
+  </data>
+  <data name="SettingsMenu" xml:space="preserve">
+    <value>設定…</value>
+  </data>
+  <data name="Setup" xml:space="preserve">
+    <value>セットアップ</value>
+  </data>
+  <data name="StartWhenISignIn" xml:space="preserve">
+    <value>サインイン時に自動で起動</value>
+  </data>
+  <data name="Starting" xml:space="preserve">
+    <value>起動中</value>
+  </data>
+  <data name="Status" xml:space="preserve">
+    <value>状態</value>
+  </data>
+  <data name="Stopped" xml:space="preserve">
+    <value>止まっています</value>
+  </data>
+  <data name="StoppedFromOutsideUseRestartTo" xml:space="preserve">
+    <value>外部から停止されました（「再起動」で起動できます）</value>
+  </data>
+  <data name="TailscaleWasNotFoundYouCan" xml:space="preserve">
+    <value>Tailscale が見つかりません。「セットアップ」からインストールできます。</value>
+  </data>
+  <data name="TargetPortURLOrFolder" xml:space="preserve">
+    <value>公開する対象（ポート番号・URL・フォルダ）</value>
+  </data>
+  <data name="TextTargetPrefix" xml:space="preserve">
+    <value>テキスト </value>
+  </data>
+  <data name="TheAppSettingProjectsIs" xml:space="preserve">
+    <value>アプリの設定（プロジェクト）は {0} です。</value>
+  </data>
+  <data name="TheFolderDoesNotExistYet" xml:space="preserve">
+    <value>保存先のフォルダがまだありません。</value>
+  </data>
+  <data name="TheOneInUseIsGone" xml:space="preserve">
+    <value>使用中のものが停止しました。再確認しています</value>
+  </data>
+  <data name="ThePortIsTheRedisOne" xml:space="preserve">
+    <value>Redis のポートは上の「ポート」で設定します。起動済みの Redis（Docker・WSL・別のマシン）があれば自動で使います。</value>
+  </data>
+  <data name="TheServerInUseWasAlready" xml:space="preserve">
+    <value>使用中のサーバーはこのアプリが起動したものではないため、アプリの設定は反映されません。そのサーバーの .env で変更してください。</value>
+  </data>
+  <data name="TheServerIsNotReachableSo" xml:space="preserve">
+    <value>サーバーに接続できないため、実際の保存先を確認できません。</value>
+  </data>
+  <data name="TheServerReadsTheSameFolderOne" xml:space="preserve">
+    <value>サーバーも同じ場所を読んでいます（{0} 件）。</value>
+  </data>
+  <data name="TheServerReadsTheSameFolderOther" xml:space="preserve">
+    <value>サーバーも同じ場所を読んでいます（{0} 件）。</value>
+  </data>
+  <data name="TheTargetCannotContainQuotes" xml:space="preserve">
+    <value>公開する対象に引用符は使えません。</value>
+  </data>
+  <data name="TheyWillNotGoToThe" xml:space="preserve">
+    <value>ごみ箱には移動されず、元に戻せません。
+
+</value>
+  </data>
+  <data name="UnibridgeProblem" xml:space="preserve">
+    <value>unibridge（問題があります）</value>
+  </data>
+  <data name="UnibridgeRunning" xml:space="preserve">
+    <value>unibridge（動いています）</value>
+  </data>
+  <data name="UnibridgeStartingStopped" xml:space="preserve">
+    <value>unibridge（起動中・停止中）</value>
+  </data>
+  <data name="UnibridgeStopping" xml:space="preserve">
+    <value>unibridge（止めています）</value>
+  </data>
+  <data name="UnityEditor" xml:space="preserve">
+    <value>Unity Editor</value>
+  </data>
+  <data name="UnityProjectsDirectlyUnderThisFolder" xml:space="preserve">
+    <value>この直下の Unity プロジェクトが unibridge の一覧に出ます。</value>
+  </data>
+  <data name="UseOnlyTheRedisBelowNever" xml:space="preserve">
+    <value>指定した Redis だけを使う（同梱のものは起動しない）</value>
+  </data>
+  <data name="UsedOnlyOnThisPCA" xml:space="preserve">
+    <value>このパソコンの中だけで使います。変更後は再起動が必要です。</value>
+  </data>
+  <data name="UsingTheExistingOne" xml:space="preserve">
+    <value>起動済みのものを使用: {0}</value>
+  </data>
+  <data name="VPMRepositories" xml:space="preserve">
+    <value>VPM リポジトリ</value>
+  </data>
+  <data name="VrcGetWasNotFoundYou" xml:space="preserve">
+    <value>vrc-get が見つかりません。「セットアップ」からインストールできます。</value>
+  </data>
+  <data name="WaitingFor" xml:space="preserve">
+    <value>{0}を待っています</value>
+  </data>
+  <data name="WebUI" xml:space="preserve">
+    <value>画面</value>
+  </data>
+  <data name="WebUIServerRedisPorts" xml:space="preserve">
+    <value>画面: {0}　サーバー: 127.0.0.1:{1}　Redis: {2}:{3}</value>
+  </data>
+  <data name="WhatTheRunningServerActuallyUses" xml:space="preserve">
+    <value>サーバーが実際に読み込んでいるもの</value>
+  </data>
+  <data name="WingetWasNotFoundPleaseUse" xml:space="preserve">
+    <value>winget が見つかりません。入手ページからインストールしてください。</value>
+  </data>
+</root>

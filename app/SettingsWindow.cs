@@ -44,17 +44,17 @@ sealed class SettingsWindow : Window
 
     string Label(string tag) => tag switch
     {
-        "status" => L.T("状態", "Status"),
-        "setup" => L.T("セットアップ", "Setup"),
-        "projects" => L.T("プロジェクト", "Projects"),
-        "downloads" => L.T("ダウンロード", "Downloads"),
+        "status" => L.S("Status"),
+        "setup" => L.S("Setup"),
+        "projects" => L.S("Projects"),
+        "downloads" => L.S("Downloads"),
         "serve" => "Tailscale",
-        _ => L.T("一般", "General"),
+        _ => L.S("General"),
     };
 
     void Build()
     {
-        Title = "unibridge " + L.T("設定", "Settings");
+        Title = "unibridge " + L.S("Settings");
         titleText.Text = Title;
         nav.MenuItems.Clear();
         foreach (var (tag, glyph) in pages)

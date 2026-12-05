@@ -64,11 +64,11 @@ sealed class MenuWindow : Window
     void Build()
     {
         root.Children.Clear();
-        root.Children.Add(Item("", L.T("ブラウザで開く", "Open in browser"), app.OpenBrowser, bold: true));
+        root.Children.Add(Item("", L.S("OpenInBrowser"), app.OpenBrowser, bold: true));
 
         // 子の状態（押せない）
         var status = new StackPanel { Spacing = 2, Padding = new Thickness(12, 6, 12, 6) };
-        status.Children.Add(Ui.Text(L.T("状態", "Status"), 12, dim: true));
+        status.Children.Add(Ui.Text(L.S("Status"), 12, dim: true));
         foreach (var c in app.Sup.All)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -81,11 +81,11 @@ sealed class MenuWindow : Window
         root.Children.Add(Sep());
         root.Children.Add(status);
         root.Children.Add(Sep());
-        root.Children.Add(Item("", L.T("ログを開く", "Open logs"), app.OpenLogs));
-        root.Children.Add(Item("", L.T("設定…", "Settings…"), () => app.OpenSettings()));
+        root.Children.Add(Item("", L.S("OpenLogs"), app.OpenLogs));
+        root.Children.Add(Item("", L.S("SettingsMenu"), () => app.OpenSettings()));
         root.Children.Add(Sep());
-        root.Children.Add(Item("", L.T("再起動", "Restart"), () => _ = app.StopOrRestart(true, true, false)));
-        root.Children.Add(Item("", L.T("終了", "Quit"), () => _ = app.StopOrRestart(false, true, false)));
+        root.Children.Add(Item("", L.S("Restart"), () => _ = app.StopOrRestart(true, true, false)));
+        root.Children.Add(Item("", L.S("Quit"), () => _ = app.StopOrRestart(false, true, false)));
     }
 
     static UIElement Sep() => new Rectangle

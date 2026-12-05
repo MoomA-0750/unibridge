@@ -58,8 +58,8 @@ sealed class Supervisor : IDisposable
         this.cfg = cfg;
         Directory.CreateDirectory(cfg.LogDir);
         Redis = new Child { Name = "redis", Label = "Redis", Port = cfg.RedisPort, MakeStart = RedisStart };
-        Backend = new Child { Name = "backend", Label = L.T("サーバー", "Server"), Port = cfg.BackendPort, MakeStart = BackendStart, DependsOn = Redis };
-        Front = new Child { Name = "frontend", Label = L.T("画面", "Web UI"), Port = cfg.FrontPort, MakeStart = FrontStart, DependsOn = Backend };
+        Backend = new Child { Name = "backend", Label = L.S("Server"), Port = cfg.BackendPort, MakeStart = BackendStart, DependsOn = Redis };
+        Front = new Child { Name = "frontend", Label = L.S("WebUI"), Port = cfg.FrontPort, MakeStart = FrontStart, DependsOn = Backend };
         All = new[] { Redis, Backend, Front };
     }
 
@@ -167,7 +167,7 @@ sealed class Supervisor : IDisposable
                 {
                     while (c.DependsOn.State != ChildState.Running)
                     {
-                        SetState(c, ChildState.Starting, L.T($"{c.DependsOn.Label}を待っています", $"waiting for {c.DependsOn.Label}"));
+                        SetState(c, ChildState.Starting, L.F("WaitingFor", c.DependsOn.Label));
                         await Task.Delay(500, ct);
                     }
                 }
@@ -179,11 +179,11 @@ sealed class Supervisor : IDisposable
                 {
                     c.Foreign = false; c.Adopted = true;
                     var where = c == Redis ? $"{RedisHost}:{c.Port}" : $"127.0.0.1:{c.Port}";
-                    SetState(c, ChildState.Running, L.T($"起動済みのものを使用: {where}", $"using the existing one: {where}"));
+                    SetState(c, ChildState.Running, L.F("UsingTheExistingOne", where));
                     while (!ct.IsCancellationRequested && !stopping && await StillThere(c)) await Task.Delay(3000, ct);
                     c.Adopted = false;
                     if (ct.IsCancellationRequested || stopping) break;
-                    SetState(c, ChildState.Starting, L.T("使用中のものが停止しました。再確認しています", "the one in use is gone; checking again"));
+                    SetState(c, ChildState.Starting, L.S("TheOneInUseIsGone"));
                     continue;
                 }
                 c.Adopted = false;
@@ -191,8 +191,8 @@ sealed class Supervisor : IDisposable
                 {
                     c.Foreign = ex == Existence.Conflict;
                     SetState(c, ChildState.Failed, ex == Existence.Conflict
-                        ? L.T($"ポート {c.Port} は別のプロセスが使用中のため使えません", $"port {c.Port} is used by something else (not usable)")
-                        : L.T($"設定した Redis（{RedisHost}:{c.Port}）に接続できません", $"cannot reach the configured Redis ({RedisHost}:{c.Port})"));
+                        ? L.F("PortIsUsedBySomethingElse", c.Port)
+                        : L.F("CannotReachTheConfiguredRedis", RedisHost, c.Port));
                     await Task.Delay(TimeSpan.FromSeconds(5), ct);
                     continue;
                 }
@@ -208,7 +208,7 @@ sealed class Supervisor : IDisposable
                 Process p;
                 try
                 {
-                    SetState(c, ChildState.Starting, L.T("起動中", "starting"));
+                    SetState(c, ChildState.Starting, L.S("Starting"));
                     p = new Process { StartInfo = c.MakeStart(), EnableRaisingEvents = true };
                     p.OutputDataReceived += (_, e) => Line(e.Data);
                     p.ErrorDataReceived += (_, e) => Line(e.Data);
@@ -252,12 +252,12 @@ sealed class Supervisor : IDisposable
                 // backend の exit 0 は「止まる口で閉じて終わった」。起こし直さない（更新のインストーラーと争わない）
                 if (c == Backend && code == 0)
                 {
-                    SetState(c, ChildState.Stopped, L.T("外部から停止されました（「再起動」で起動できます）", "stopped from outside (use Restart to start it again)"));
+                    SetState(c, ChildState.Stopped, L.S("StoppedFromOutsideUseRestartTo"));
                     break;
                 }
                 if (DateTime.Now - started > TimeSpan.FromSeconds(60)) delay = 1;
                 c.Restarts++;
-                SetState(c, ChildState.Backoff, L.T($"異常終了しました（exit {code}）。{delay} 秒後に再起動します", $"crashed (exit {code}); restarting in {delay}s"));
+                SetState(c, ChildState.Backoff, L.F("CrashedExitRestartingInS", code, delay));
                 await Task.Delay(TimeSpan.FromSeconds(delay), ct);
                 delay = Math.Min(delay * 2, 30);
             }
@@ -405,7 +405,7 @@ sealed class Supervisor : IDisposable
         catch (Exception e)
         {
             // 聞けないときは止めてよいとは言えないが、止める道は塞がない（backend が固まっていても終われるように）
-            return new StopCheck { CanStop = false, Blockers = { L.T("サーバーに問い合わせできませんでした: ", "Could not ask the server: ") + e.Message } };
+            return new StopCheck { CanStop = false, Blockers = { L.S("CouldNotAskTheServer") + e.Message } };
         }
     }
 

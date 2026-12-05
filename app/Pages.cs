@@ -50,8 +50,8 @@ abstract class PageBase : UserControl
     protected InfoBar RestartBar(App app) => new()
     {
         Severity = InfoBarSeverity.Informational, IsOpen = false, IsClosable = true,
-        Title = L.T("サーバーを再起動すると反映されます", "Restart the server to apply"),
-        ActionButton = Btn(L.T("今すぐ再起動", "Restart now"), () => _ = app.StopOrRestart(true, true, false)),
+        Title = L.S("RestartTheServerToApply"),
+        ActionButton = Btn(L.S("RestartNow"), () => _ = app.StopOrRestart(true, true, false)),
     };
 }
 
@@ -84,8 +84,8 @@ static class ServerProbe
 
     public static string OriginText(string origin) => origin switch
     {
-        "env" => L.T("環境変数・.env で指定", "set by environment / .env"),
-        "default" => L.T("既定値", "default"),
+        "env" => L.S("SetByEnvironmentEnv"),
+        "default" => L.S("Default"),
         _ => origin,
     };
 
@@ -103,23 +103,23 @@ sealed class StatusPage : PageBase
     DateTime lastProbe = DateTime.MinValue;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
 
-    public StatusPage(App app) : base(L.T("状態", "Status"))
+    public StatusPage(App app) : base(L.S("Status"))
     {
         this.app = app;
         Body.Children.Add(Card(rows));
-        Body.Children.Add(Ui.Text(L.T("サーバーが実際に読み込んでいるもの", "What the running server actually uses"), 18, bold: true));
+        Body.Children.Add(Ui.Text(L.S("WhatTheRunningServerActuallyUses"), 18, bold: true));
         Body.Children.Add(Card(actual));
         Body.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8,
             Children =
             {
-                Btn(L.T("ブラウザで開く", "Open in browser"), app.OpenBrowser, true),
-                Btn(L.T("ログを開く", "Open logs"), app.OpenLogs),
-                Btn(L.T("再起動", "Restart"), () => _ = app.StopOrRestart(true, true, false)),
+                Btn(L.S("OpenInBrowser"), app.OpenBrowser, true),
+                Btn(L.S("OpenLogs"), app.OpenLogs),
+                Btn(L.S("Restart"), () => _ = app.StopOrRestart(true, true, false)),
             },
         });
-        Body.Children.Add(Ui.Text(L.T($"画面: {app.Cfg.Url}　サーバー: 127.0.0.1:{app.Cfg.BackendPort}　Redis: {app.Sup.RedisHost}:{app.Sup.Redis.Port}", $"Web UI: {app.Cfg.Url}  Server: 127.0.0.1:{app.Cfg.BackendPort}  Redis: {app.Sup.RedisHost}:{app.Sup.Redis.Port}"), 12, dim: true));
+        Body.Children.Add(Ui.Text(L.F("WebUIServerRedisPorts", app.Cfg.Url, app.Cfg.BackendPort, app.Sup.RedisHost, app.Sup.Redis.Port), 12, dim: true));
         Loaded += (_, _) => { Refresh(); timer.Start(); };
         Unloaded += (_, _) => timer.Stop();
         timer.Tick += (_, _) => Refresh();
@@ -134,23 +134,23 @@ sealed class StatusPage : PageBase
             actual.Children.Clear();
             if (info == null)
             {
-                actual.Children.Add(Ui.Text(L.T($"サーバー（127.0.0.1:{app.Cfg.BackendPort}）に接続できません。", $"Cannot reach the server (127.0.0.1:{app.Cfg.BackendPort})."), 13, dim: true));
+                actual.Children.Add(Ui.Text(L.F("CannotReachTheServer", app.Cfg.BackendPort), 13, dim: true));
                 return;
             }
-            actual.Children.Add(Ui.Text(L.T("プロジェクトの保存先", "Projects folder"), 13, bold: true));
-            actual.Children.Add(Ui.Text($"{info.ProjectsRoot}　({ServerProbe.OriginText(info.RootOrigin)}{(info.RootExists ? "" : L.T("・フォルダがありません", ", folder missing"))})", 13));
+            actual.Children.Add(Ui.Text(L.S("ProjectsFolder"), 13, bold: true));
+            actual.Children.Add(Ui.Text($"{info.ProjectsRoot}　({ServerProbe.OriginText(info.RootOrigin)}{(info.RootExists ? "" : L.S("FolderMissing"))})", 13));
             var mine = app.Cfg.ProjectsRoot;
             if (!ServerProbe.SamePath(mine, info.ProjectsRoot))
                 actual.Children.Add(new InfoBar
                 {
                     Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false,
-                    Title = L.T("このアプリの設定と違います", "Differs from this app's setting"),
-                    Message = L.T($"アプリの設定（プロジェクト）は {mine} です。", $"The app setting (Projects) is {mine}.") + " "
-                        + (app.Sup.Backend.Adopted ? L.T("使用中のサーバーはこのアプリが起動したものではないため、アプリの設定は反映されません。そのサーバーの .env で変更してください。", "The server in use was already running (not started by this app), so the app setting has no effect (change that server's .env).")
-                                                   : L.T("サーバーを再起動すると反映されます。", "Restart the server to apply.")),
+                    Title = L.S("DiffersFromAppSetting"),
+                    Message = L.F("TheAppSettingProjectsIs", mine) + " "
+                        + (app.Sup.Backend.Adopted ? L.S("TheServerInUseWasAlready")
+                                                   : L.S("RestartTheServerToApplySentence")),
                 });
-            actual.Children.Add(Ui.Text(L.T($"読み込んでいるプロジェクト（{info.Projects.Length}）", $"Loaded projects ({info.Projects.Length})"), 13, bold: true));
-            actual.Children.Add(Ui.Text(info.Projects.Length == 0 ? L.T("なし", "none") : string.Join(L.T("、", ", "), info.Projects), 13));
+            actual.Children.Add(Ui.Text(L.F("LoadedProjects", info.Projects.Length), 13, bold: true));
+            actual.Children.Add(Ui.Text(info.Projects.Length == 0 ? L.S("None") : string.Join(L.S("ListSeparator"), info.Projects), 13));
         }
         finally { Interlocked.Exchange(ref probing, 0); lastProbe = DateTime.Now; }
     }
@@ -187,22 +187,22 @@ sealed class SetupPage : PageBase
 
     readonly Tool[] tools;
 
-    public SetupPage(App app, Window win) : base(L.T("セットアップ", "Setup"))
+    public SetupPage(App app, Window win) : base(L.S("Setup"))
     {
         this.app = app; this.win = win;
         tools = new[]
         {
-            new Tool("Git", L.T("プロジェクトのクローンと更新", "Clone and update projects"), () => Which("git.exe", @"C:\Program Files\Git\cmd"), "Git.Git", "https://git-scm.com/download/win"),
-            new Tool("Unity Hub", L.T("Unity のバージョン管理", "Manages Unity versions"), () => FirstExisting(@"C:\Program Files\Unity Hub\Unity Hub.exe"), "Unity.UnityHub", "https://unity.com/download"),
-            new Tool("Unity Editor", L.T("アバター・ワールドを開く本体（バージョンは Unity Hub でインストール）", "Opens avatars/worlds (install the version in Unity Hub)"), FindUnity, null, "unityhub://2022.3.22f1/887be4894c44"),
-            new Tool("vrc-get", L.T("VPM パッケージの管理", "Manages VPM packages"), () => Which("vrc-get.exe", Path.Combine(Env(Environment.SpecialFolder.UserProfile), ".cargo", "bin"), Path.Combine(Env(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")), "anatawa12.vrc-get", "https://github.com/vrc-get/vrc-get/releases"),
-            new Tool("Claude Code", L.T("Claude パネル（AI で編集）", "Claude panel (AI editing)"), () => Which("claude.exe", Path.Combine(Env(Environment.SpecialFolder.UserProfile), ".local", "bin")) ?? Which("claude.cmd", Path.Combine(Env(Environment.SpecialFolder.ApplicationData), "npm")), "Anthropic.ClaudeCode", "https://claude.com/claude-code"),
-            new Tool("Chrome / Edge", L.T("画面の中のブラウザ（BOOTH など）", "In-app browser (BOOTH etc.)"), FindBrowser, "Google.Chrome", "https://www.google.com/chrome/"),
-            new Tool("Tailscale", L.T("スマホなど別の端末から開く（無くても使えます）", "Open from other devices (optional)"), () => Which("tailscale.exe", @"C:\Program Files\Tailscale"), "Tailscale.Tailscale", "https://tailscale.com/download", true),
+            new Tool("Git", L.S("CloneAndUpdateProjects"), () => Which("git.exe", @"C:\Program Files\Git\cmd"), "Git.Git", "https://git-scm.com/download/win"),
+            new Tool("Unity Hub", L.S("ManagesUnityVersions"), () => FirstExisting(@"C:\Program Files\Unity Hub\Unity Hub.exe"), "Unity.UnityHub", "https://unity.com/download"),
+            new Tool("Unity Editor", L.S("OpensAvatarsWorldsInstallTheVersion"), FindUnity, null, "unityhub://2022.3.22f1/887be4894c44"),
+            new Tool("vrc-get", L.S("ManagesVPMPackages"), () => Which("vrc-get.exe", Path.Combine(Env(Environment.SpecialFolder.UserProfile), ".cargo", "bin"), Path.Combine(Env(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")), "anatawa12.vrc-get", "https://github.com/vrc-get/vrc-get/releases"),
+            new Tool("Claude Code", L.S("ClaudePanelAIEditing"), () => Which("claude.exe", Path.Combine(Env(Environment.SpecialFolder.UserProfile), ".local", "bin")) ?? Which("claude.cmd", Path.Combine(Env(Environment.SpecialFolder.ApplicationData), "npm")), "Anthropic.ClaudeCode", "https://claude.com/claude-code"),
+            new Tool("Chrome / Edge", L.S("InAppBrowserBOOTHEtc"), FindBrowser, "Google.Chrome", "https://www.google.com/chrome/"),
+            new Tool("Tailscale", L.S("OpenFromOtherDevicesOptional"), () => Which("tailscale.exe", @"C:\Program Files\Tailscale"), "Tailscale.Tailscale", "https://tailscale.com/download", true),
         };
-        Body.Children.Add(Ui.Text(L.T("unibridge が使うツールがインストールされているかを確認します。無いものは winget でインストールできます。", "Checks the tools unibridge uses. Missing ones can be installed with winget."), 13, dim: true));
+        Body.Children.Add(Ui.Text(L.S("ChecksTheToolsUnibridgeUsesMissing"), 13, dim: true));
         Body.Children.Add(list);
-        Body.Children.Add(Btn(L.T("再確認", "Check again"), () => _ = Refresh()));
+        Body.Children.Add(Btn(L.S("CheckAgain"), () => _ = Refresh()));
         Body.Children.Add(log);
         Loaded += (_, _) => _ = Refresh();
     }
@@ -248,12 +248,12 @@ sealed class SetupPage : PageBase
         {
             var ok = path != null;
             var info = new StackPanel { Spacing = 2 };
-            info.Children.Add(Ui.Text(t.Name + (t.Optional ? L.T("（任意）", " (optional)") : ""), 14, bold: true));
+            info.Children.Add(Ui.Text(t.Name + (t.Optional ? L.S("Optional") : ""), 14, bold: true));
             info.Children.Add(Ui.Text(ok ? path! : t.Why, 12, dim: true));
             if (ok) info.Children.Add(Ui.Text(t.Why, 12, dim: true));
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            if (!ok && t.Winget != null) buttons.Children.Add(Btn(L.T("インストール", "Install"), () => _ = Install(t), true));
-            if (!ok && t.Url != null) buttons.Children.Add(Btn(t.Url.StartsWith("unityhub") ? L.T("Unity Hub でインストール", "Install in Unity Hub") : L.T("入手ページ", "Download page"), () => App.Launch(t.Url)));
+            if (!ok && t.Winget != null) buttons.Children.Add(Btn(L.S("Install"), () => _ = Install(t), true));
+            if (!ok && t.Url != null) buttons.Children.Add(Btn(t.Url.StartsWith("unityhub") ? L.S("InstallInUnityHub") : L.S("DownloadPage"), () => App.Launch(t.Url)));
             var row = new Grid { ColumnSpacing = 12 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -272,10 +272,10 @@ sealed class SetupPage : PageBase
     async Task Install(Tool t)
     {
         var winget = Which("winget.exe", Path.Combine(Env(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps"));
-        if (winget == null) { Append(log, L.T("winget が見つかりません。入手ページからインストールしてください。", "winget was not found. Please use the download page.")); return; }
+        if (winget == null) { Append(log, L.S("WingetWasNotFoundPleaseUse")); return; }
         Append(log, $"> winget install {t.Winget}");
         var code = await Ui.Run(winget, $"install --id {t.Winget} -e --accept-package-agreements --accept-source-agreements --disable-interactivity", s => Append(log, s));
-        Append(log, code == 0 ? L.T("インストールしました。", "Installed.") : L.T($"インストールできませんでした（終了コード {code}）。入手ページからインストールしてください。", $"Failed (exit code {code}). Please use the download page."));
+        Append(log, code == 0 ? L.S("Installed") : L.F("FailedExitCodePleaseUseThe", code));
         await Refresh();
     }
 }

@@ -40,7 +40,6 @@ sealed class AppConfig
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "unibridge", "config.json");
         var s = AppSettings.Load(settingsPath);
         int Port(string name, int? fromSettings, int d) => int.TryParse(Get(name), out var v) ? v : fromSettings ?? d;
-        L.Set(s.Language);
         return new AppConfig
         {
             Root = (Get("--root") ?? def.Root).TrimEnd('\\'),
