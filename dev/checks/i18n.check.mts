@@ -50,3 +50,27 @@ assert.equal(probe("{count, plural, one {# item} other {# items}}", { name: "x" 
 assert.equal(probe("{count, plural, one {# 件} other {# 件}}", { count: 1 }, "ja"), "1 件");
 
 console.log("i18n: ok");
+
+// Windows アプリの文言（app/Strings.resx が英語・既定、Strings.ja.resx が日本語）
+{
+  const { readFileSync } = await import("node:fs");
+  const read = (f: string) =>
+    new Map([...readFileSync(new URL(`../../app/${f}`, import.meta.url), "utf8").matchAll(/<data name="([^"]+)"[^>]*>\s*<value>([\s\S]*?)<\/value>/g)].map((m) => [m[1], m[2]]));
+  const resEn = read("Strings.resx");
+  const resJa = read("Strings.ja.resx");
+  assert.deepEqual([...resEn.keys()].sort(), [...resJa.keys()].sort(), "Strings.resx と Strings.ja.resx のキーが食い違う");
+  const holes = (s: string) => [...new Set([...s.matchAll(/\{(\d+)[}:]/g)].map((m) => m[1]))].sort();
+  for (const [k, v] of resEn) assert.deepEqual(holes(resJa.get(k)!), holes(v), `差し込みが食い違う: ${k}`);
+  // L.S / L.F / L.P で引くキーが resx にある
+  const { readdirSync } = await import("node:fs");
+  const dir = new URL("../../app/", import.meta.url);
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".cs"))) {
+    const src = readFileSync(new URL(f, dir), "utf8");
+    for (const m of src.matchAll(/L\.(S|F|P)\("(\w+)"/g)) {
+      const keys = m[1] === "P" ? [`${m[2]}One`, `${m[2]}Other`] : [m[2]];
+      for (const k of keys) assert.ok(resEn.has(k), `${f}: resx に無いキー ${k}`);
+    }
+    for (const m of src.matchAll(/L\.S\(([\w.]+) \? "(\w+)" : "(\w+)"\)/g)) for (const k of [m[2], m[3]]) assert.ok(resEn.has(k), `${f}: resx に無いキー ${k}`);
+  }
+  console.log("i18n (Windows): ok");
+}
