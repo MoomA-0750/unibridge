@@ -1,3 +1,9 @@
+### 12-05: 画面の日英の両対応（進行中・push していない）
+- 取りまとめ役の判断（本人が任せた）: (1) 12-05 夜の仮決定（クローン・リーダー表示・名詞止め）は確定 (2) ~/.codex/AGENTS.md の「アプリの日本語・英語の両対応」に従う (3) 済んだら push・tofu へ反映（確認不要）。
+- 済み: Web は手前の言語が日本語なら日本語・それ以外は英語、訳の無い文言は英語へ、設定の選択肢は「自動・日本語・English」、英語の複数形は ICU の plural の書き方（5eae5ca）。Windows アプリは文言を `app/Strings.resx`（英語）・`Strings.ja.resx` へ移し、アプリ内の言語の切り替えを外し、`InvariantGlobalization` を外した（有効だと表示言語を見分けられず常に英語だった）。インストーラーは英語を既定・言語の窓なし（9349454）。SPEC の「全体」の言語の項目を確定に、試験は `dev/checks/i18n.check.mts`（7ab0cf1）。
+- 残り: backend・Unity 側から画面に出る日本語だけの文（調べ中。ジョブのログ行は訳さない方針で考えている）→ Windows アプリを 0.1.2 にして tofu で組み appshelf へ → push → `scripts/deploy-tofu-lib.sh` → decisions.md に理由。
+- Windows アプリの組み立ての確かめ（`scripts/shelf-win.sh --no-publish`）を走らせている。
+
 ### 12-05 夜: 画面の日本語の見直し（済み・push していない・tofu へ反映していない）
 - 本人の依頼: アプリの画面の日本語を共通の決まり（丁寧語・短いボタン・定着したカタカナ語。落とす→ダウンロード、版→バージョン）にそろえる。全プラットフォーム。
 - できたこと: Web の辞書 ja.ts 616 件・Windows アプリとインストーラーと frontend の直書き 81 件・backend と Unity 側から画面に出る文 41 件を直した（13cd782）。決まりと用語の表は `docs/ui-wording.md`、前後の一覧は `docs/ui-wording-changes.md`、理由と仮決定は decisions.md 12-05。SPEC の「全体」に決まりの項目（確定）。
