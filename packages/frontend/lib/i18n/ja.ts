@@ -910,7 +910,7 @@ export const ja = {
   "project.open_will_close": "Unity は同時に {max} つまでです。開くと「{name}」の Unity を閉じます（未保存のシーンは保存してから閉じます）",
   "project.open_over_limit": "Unity は同時に {max} つまでですが、ほかの Unity が処理中のため、開くと一時的に {count} つになります",
   "project.activity.unity_count": "Unity {running}/{max}",
-  "project.activity.viewers": "{count} つの画面で開いています",
+  "project.activity.viewers": "{count} 個のタブで開いています",
   "project.activity.unity_running": "Unity 起動中",
   "project.activity.unity_starting": "Unity を起動しています…",
   "project.activity.unity_stopping": "Unity を閉じています…",
