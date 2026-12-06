@@ -141,6 +141,17 @@ export function FolderTree({
   );
 }
 
+/** タグの色の点 */
+export function TagDots({ colors }: { colors: string[] }) {
+  return (
+    <span className={styles.tagDots} aria-hidden>
+      {colors.map((c) => (
+        <span key={c} className={styles.tagDot} style={{ background: c }} />
+      ))}
+    </span>
+  );
+}
+
 /** アイコン表示の1つ（右クリック・長押しで操作のメニュー） */
 export function IconTile({
   entry,
@@ -155,7 +166,10 @@ export function IconTile({
   onRenameCancel,
   dropTarget = true,
   info,
+  tagColors,
 }: {
+  /** 付いているタグの色（CSS の色） */
+  tagColors?: string[];
   /** 名前の下に出す小さな情報（大きさ・種類） */
   info?: string;
   entry: FileEntry;
@@ -206,6 +220,7 @@ export function IconTile({
       ) : (
         <span className={styles.iconTileName}>{entry.name}</span>
       )}
+      {tagColors && tagColors.length > 0 && <TagDots colors={tagColors} />}
       {info && !renaming && <span className={styles.iconTileInfo}>{info}</span>}
     </button>
   );

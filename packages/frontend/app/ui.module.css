@@ -9802,3 +9802,20 @@ a.boothCard {
   border: 1px solid var(--border);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
 }
+
+/* Files のタグ（色の点） */
+.tagDots {
+  display: inline-flex;
+  flex: none;
+  margin-left: 4px;
+}
+.tagDot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--panel);
+}
+.tagDots .tagDot + .tagDot {
+  margin-left: -3px;
+}

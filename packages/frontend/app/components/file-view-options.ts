@@ -19,11 +19,13 @@ export type FileViewOptions = {
   showInfo: boolean;
   /** 右にプレビューを出す */
   previewPane: boolean;
+  /** この色のタグが付いた物だけ出す（null は全部） */
+  tagFilter: string | null;
   /** 一覧表示の行の大きさ（ROW_SCALES の何番目か） */
   rowScaleIndex: number;
 };
 
-const DEFAULTS: FileViewOptions = { sortKey: "name", sortDir: "asc", showInfo: false, previewPane: false, rowScaleIndex: 1 };
+const DEFAULTS: FileViewOptions = { sortKey: "name", sortDir: "asc", showInfo: true, previewPane: false, rowScaleIndex: 1, tagFilter: null };
 
 function parse(v: string): FileViewOptions | null {
   try {
@@ -31,8 +33,9 @@ function parse(v: string): FileViewOptions | null {
     return {
       sortKey: ["name", "size", "modified", "kind"].includes(o.sortKey as string) ? (o.sortKey as SortKey) : DEFAULTS.sortKey,
       sortDir: o.sortDir === "desc" ? "desc" : "asc",
-      showInfo: !!o.showInfo,
+      showInfo: o.showInfo !== false,
       previewPane: !!o.previewPane,
+      tagFilter: typeof o.tagFilter === "string" ? o.tagFilter : null,
       rowScaleIndex:
         typeof o.rowScaleIndex === "number" && o.rowScaleIndex >= 0 && o.rowScaleIndex < ROW_SCALES.length
           ? Math.floor(o.rowScaleIndex)

@@ -41,6 +41,7 @@ import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/li
 import { SelectionBar } from "./SelectionBar";
 import { Icon } from "./Icon";
 import { useFileViewOptions, sortEntries, ROW_SCALES } from "./file-view-options";
+import { useFileTags, TAG_COLORS, TAG_CSS } from "./file-tags";
 import { FilePreview, formatBytes, useKindLabel } from "./FilePreview";
 import { PackageImportDialog } from "./PackageImportDialog";
 import { useSearchShortcut } from "./useSearchShortcut";
@@ -55,6 +56,7 @@ import {
   RowIcon,
   SIZE_KEY,
   SearchField,
+  TagDots,
   foundIn,
   useNameSearch,
   TWO_COLUMN_MIN_WIDTH,
@@ -118,8 +120,11 @@ function FileRow({
   onMenu,
   onRename,
   onRenameCancel,
+  tagColors,
   children,
 }: {
+  /** 付いているタグの色 */
+  tagColors?: string[];
   entry: FileEntry;
   /** 木の深さ（開いたフォルダの中は1段ずつ下げる） */
   depth?: number;
@@ -180,6 +185,7 @@ function FileRow({
           <span className={styles.fileRowName} title={entry.name}>
             {entry.name}
           </span>
+          {tagColors && tagColors.length > 0 && <TagDots colors={tagColors} />}
         </button>
       )}
       {children}
@@ -269,6 +275,7 @@ export function FileBrowser({
   // --- Finder から輸入した表示（並べ替え・情報・行の大きさ・右のプレビュー・Space のクイックルック） ---
   const [viewOpts, setViewOpts] = useFileViewOptions();
   const kindLabel = useKindLabel();
+  const { tags: fileTags, toggle: toggleTag } = useFileTags(projectId);
   const [quickLook, setQuickLook] = useState(false);
   const [optionsMenu, setOptionsMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -388,10 +395,11 @@ export function FileBrowser({
     setRowOpenAt(currentPath);
     setRowOpen(new Set());
   }
+  const tagOk = (e: FileEntry) => !viewOpts.tagFilter || e.type === "directory" || !!fileTags[e.path]?.includes(viewOpts.tagFilter as never);
   const notMeta = (e: FileEntry) => !(e.type === "file" && e.name.endsWith(".meta"));
   const listRows: { entry: FileEntry; depth: number }[] = [];
   const pushRows = (list: FileEntry[], depth: number) => {
-    for (const e of sortEntries(list.filter(notMeta), viewOpts.sortKey, viewOpts.sortDir)) {
+    for (const e of sortEntries(list.filter(notMeta).filter(tagOk), viewOpts.sortKey, viewOpts.sortDir)) {
       listRows.push({ entry: e, depth });
       if (e.type === "directory" && rowOpen.has(e.path) && !found.searching)
         pushRows(treeChildren.get(e.path) ?? [], depth + 1);
@@ -635,7 +643,7 @@ export function FileBrowser({
   };
 
   // .meta は出さない（Unity が1ファイルごとに作る管理用のファイルで、全部並ぶと一覧が倍になる）
-  const shown = entries ? sortEntries(entries.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))), viewOpts.sortKey, viewOpts.sortDir) : null;
+  const shown = entries ? sortEntries(entries.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))).filter(tagOk), viewOpts.sortKey, viewOpts.sortDir) : null;
   // 指し示されたものが一覧に出たら、見える所まで送って光らせる（光りは CSS のアニメーションで消える）
   useEffect(() => {
     if (!pinged || !shown?.some((e) => e.path === pinged.path)) return;
@@ -788,6 +796,20 @@ export function FileBrowser({
       });
       if (entry.type === "file" && isTextFile(entry.path) && panelHost && targetsOf(entry).length <= 1)
         items.push({ key: "open-text", label: t("text.open"), onSelect: () => openText(entry.path) });
+    }
+    if (entry) {
+      const paths = targetsOf(entry).map((x) => x.path);
+      items.push({
+        key: "tags",
+        label: t("files.menu.tags"),
+        children: TAG_COLORS.map((c) => ({
+          key: `tag-${c}`,
+          label: t(`files.tag.${c}` as MessageKey),
+          checked: paths.every((p) => fileTags[p]?.includes(c)),
+          icon: <span className={styles.tagDot} style={{ background: TAG_CSS[c] }} />,
+          onSelect: () => toggleTag(paths, c),
+        })),
+      });
     }
     if (inAssets(dir)) {
       items.push({
@@ -994,6 +1016,7 @@ export function FileBrowser({
               selected={ms.has(entry.path)}
               thumbnail={thumbnailOf(entry)}
               drag={dragOf(entry)}
+              tagColors={(fileTags[entry.path] ?? []).map((c) => TAG_CSS[c])}
               info={viewOpts.showInfo ? [kindLabel(entry), entry.type === "file" ? formatBytes(entry.size) : ""].filter(Boolean).join(" · ") : undefined}
               onActivate={(mods) => activate(entry, mods)}
               onMenu={(x, y) => {
@@ -1247,7 +1270,22 @@ export function FileBrowser({
               onSelect: () => setViewOpts({ sortKey: k }),
             })),
             { key: "sort-desc", label: t("files.sort_desc"), checked: viewOpts.sortDir === "desc", keepOpen: true, onSelect: () => setViewOpts({ sortDir: viewOpts.sortDir === "desc" ? "asc" : "desc" }) },
-            { key: "info", label: t("files.show_info"), checked: viewOpts.showInfo, separator: true, onSelect: () => setViewOpts({ showInfo: !viewOpts.showInfo }) },
+            {
+              key: "tagfilter",
+              label: t("files.tag_filter"),
+              separator: true,
+              children: [
+                { key: "tf-all", label: t("files.tag_all"), checked: !viewOpts.tagFilter, onSelect: () => setViewOpts({ tagFilter: null }) },
+                ...TAG_COLORS.map((c) => ({
+                  key: `tf-${c}`,
+                  label: t(`files.tag.${c}` as MessageKey),
+                  checked: viewOpts.tagFilter === c,
+                  icon: <span className={styles.tagDot} style={{ background: TAG_CSS[c] }} />,
+                  onSelect: () => setViewOpts({ tagFilter: c }),
+                })),
+              ],
+            },
+            { key: "info", label: t("files.show_info"), checked: viewOpts.showInfo, onSelect: () => setViewOpts({ showInfo: !viewOpts.showInfo }) },
             { key: "pane", label: t("files.show_preview"), checked: viewOpts.previewPane, onSelect: () => setViewOpts({ previewPane: !viewOpts.previewPane }) },
             {
               key: "rows",
