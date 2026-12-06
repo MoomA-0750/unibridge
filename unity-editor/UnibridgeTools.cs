@@ -4653,6 +4653,20 @@ Shader ""Hidden/UnibridgeSelection"" {
                     }
                     break;
                 }
+                case "set-active":
+                {
+                    // まとめて有効・無効（Hierarchy で複数選んだ物の切り替え。1回の仕事・1回の保存で済ませる）
+                    if (targets.Length == 0) throw new UnibridgeError("tools.nothing_to_move", $"Nothing to move");
+                    bool on = (GetArg("-active") ?? "1") == "1";
+                    foreach (GameObject t in targets)
+                    {
+                        Undo.RecordObject(t, "Set Active");
+                        t.SetActive(on);
+                        made.Add(t);
+                    }
+                    Undo.SetCurrentGroupName("Set Active");
+                    break;
+                }
                 case "unpack":
                 case "unpack-completely":
                 {

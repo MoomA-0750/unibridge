@@ -1655,6 +1655,7 @@ export type GameObjectOpAction =
   | "duplicate"
   | "paste"
   | "move"
+  | "set-active"
   | "unpack"
   | "unpack-completely"
   | "make-prefab"
@@ -1669,6 +1670,8 @@ export type GameObjectOpOptions = {
   siblingOf?: string;
   place?: "before" | "after";
   newName?: string;
+  /** set-active で揃える値 */
+  active?: boolean;
   /** make-prefab・make-variant で書き出すフォルダ（Assets の中。省くと既定の場所） */
   folder?: string;
 };

@@ -6,7 +6,7 @@
 - 残り（次のセッションがやる順）:
   1. 16 のパネルのタブの運び（dockview）。
   2. ~~フェーズ 5~~ 済み（Files の Finder 化。本人の決めで情報オン・プレビューオフ・タグ入り〔端末に覚える〕・一覧は残す。decisions.md 12-06）。**tofu へは c8d83e4 までを反映済み。タグと既定の変更は未反映**（夜間モードのため反映は積んだ）。
-  3. 7 を縮める（decisions.md 12-06 の案）。
+  3. ~~7~~ Hierarchy 側は済み（set-active の 1 回の仕事）。Inspector の複数選択の窓の撮り直し（約 18 秒）は未対応。
   4. 終わりに plum-avatar を控え（`~/plum-assets.tar`）から戻す（FaceEmo のランチャーをシーンに足して保存・Hierarchy の並べ替えを試した跡がある）。push・tofu 反映。
 - 注意: 8 は配信が始まらず確かめられなかった（ヘッドレス）。変えた画面は screen-auditor に撮ったスクショのパスだけ渡して点検してから commit する。
 - 手元の検証環境（plum-avatar・Unity 起動済み・backend 3001・画面 3107・見えない Chrome 9333）は立てたまま（この会話の scratchpad に run.mjs・各 .mjs がある。無ければ playwright-core の connectOverCDP で作り直す）。**backend のファイルを保存すると Unity を巻き込む**。plum-avatar の Assets は 12-06 に `~/plum-assets.tar`（と `~/plum-status.txt`）へ控えた。戻し終えたら消す（Position X を 0.6 にした跡がシーンに残っている）。全部終えたら Unity を止め（`POST /api/unity/stop`）、控えから戻して `git status` を控えの `plum-status.txt` と突き合わせる。止めるのは `kill -- -<pid>`（自分が起こした backend・画面・Chrome）。

@@ -450,6 +450,7 @@ export function HierarchyPanel() {
     dumpedPrefabPath,
     selectedNode,
     toggleActive,
+    setActiveMany,
     isActiveShown,
     toggleActiveError,
     selectNode, 
@@ -486,7 +487,7 @@ export function HierarchyPanel() {
     setVisibilityFor,
     selectNodesByIds,
     extraScenes,
-  } = useHierarchyPick("selectNodesByIds", "extraScenes", "scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab", "selectionRequest", "setSelectedIds", "visibility", "visibilityError", "setVisibilityFor");
+  } = useHierarchyPick("selectNodesByIds", "extraScenes", "scenes", "selectedScene", "prefabs", "running", "error", "refresh", "ensureLoaded", "createScene", "sceneCreating", "sceneCreateError", "sceneCreateNotice", "roots", "scenesLoaded", "dumpedScenePath", "dumpedPrefabPath", "selectedNode", "toggleActive", "setActiveMany", "isActiveShown", "toggleActiveError", "selectNode", "isExpanded", "setExpanded", "adding", "addPrefabUnderSelected", "addBlockReason", "addNotice", "addError", "deleting", "deleteSelected", "deleteMany", "gameObjectOp", "renameNode", "deselectForRootAdd", "deleteBlockReason", "deleteNotice", "setDeleteNotice", "deleteError", "setDeleteError", "setDeleteBlockReason", "restoreNotice", "restoreError", "revertReloading", "revertNotice", "revertError", "openScene", "openPrefab", "selectionRequest", "setSelectedIds", "visibility", "visibilityError", "setVisibilityFor");
   // 参照をたどる（シーンで参照を探す・依存しているもの）
   const refs = useReferenceTools((ids) => void selectNodesByIds(ids, "replace"));
   // 重ねて開いたシーンの開け閉め（終わったら Hierarchy を読み直す）
@@ -930,7 +931,9 @@ export function HierarchyPanel() {
     },
     [faceEmoEntry, runItem],
   );
-  const onRowToggleActive = useCallback((n: GameObjectNode) => void toggleActive(n), [toggleActive]);
+  /** 行のチェック。選んでいる複数の物の 1 つなら、Unity と同じくまとめて切り替える（押した物の逆の値に揃える） */
+  const toggleRowActions = useRef<(n: GameObjectNode) => void>(() => {});
+  const onRowToggleActive = useCallback((n: GameObjectNode) => toggleRowActions.current(n), []);
   /** 目・押す印を押した。選んでいる物の上ならまとめて（Unity と同じ）。Alt は子を巻き込まない */
   const visActions = useRef<(n: GameObjectNode, what: "hidden" | "picking", alt: boolean) => void>(() => {});
   const onRowVisibility = useCallback(
@@ -943,9 +946,16 @@ export function HierarchyPanel() {
     ms.has(n.id) && ms.selected.length > 1
       ? ms.selected.map(nodeOf).filter((x): x is GameObjectNode => x !== null)
       : [n];
+  useEffect(() => {
+    toggleRowActions.current = (n) => {
+      const list = targetsOf(n);
+      if (list.length > 1) void setActiveMany(list, !isActiveShown(n));
+      else void toggleActive(n);
+    };
+  });
   /** まとめて有効・無効にする（Unity と同じく、押した物の逆の値に揃える） */
   const setActiveAll = (list: GameObjectNode[], value: boolean) => {
-    for (const n of list) if (isActiveShown(n) !== value) void toggleActive(n);
+    void setActiveMany(list.filter((n) => isActiveShown(n) !== value), value);
   };
 
   // --- キーボードショートカット（Unity と同じ。EditorShortcuts が知らせてくる） ---------------

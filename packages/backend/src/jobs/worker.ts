@@ -99,6 +99,7 @@ const STRUCTURAL_EDIT_OPS: Record<StructuralEditJobData["op"], StructuralEditEnt
           ...(a.parentId ? ["-parentId", a.parentId] : []),
           ...(a.parentMode ? ["-parentMode", a.parentMode] : []),
           ...(a.siblingOf ? ["-siblingOf", a.siblingOf, "-place", a.place ?? "after"] : []),
+          ...(a.active !== undefined ? ["-active", a.active ? "1" : "0"] : []),
           ...(a.newName ? ["-name", a.newName] : []),
           ...(a.folder ? ["-folder", a.folder] : []),
           ...(a.scenePath ? ["-scenePath", a.scenePath] : []),

@@ -778,6 +778,60 @@ function useHierarchyState() {
 
 
 
+  /**
+   * 複数の GameObject の有効・無効をまとめて揃える。1回の仕事・1回の保存で済ませる
+   * （1件ずつ書くと、1件ごとにシーンを保存して約 2 秒ずつかかった）。Prefab モードは 1 件ずつ
+   */
+  const setActiveMany = async (nodes: GameObjectNode[], value: boolean) => {
+    const todo = nodes.filter((n) => (activeOverrides.get(n.id) ?? n.active) !== value);
+    if (todo.length === 0) return;
+    if (dumpedPrefabPath || todo.length === 1) {
+      for (const n of todo) void toggleActive(n);
+      return;
+    }
+    if (pendingEdits.size > 0) {
+      setToggleActiveError(new UiError("hierarchy.unsaved.add", { count: pendingEdits.size }));
+      return;
+    }
+    setActiveOverrides((prev) => {
+      const m = new Map(prev);
+      for (const n of todo) m.set(n.id, value);
+      return m;
+    });
+    setToggleActiveError(null);
+    togglePendingRef.current += 1;
+    const scenePath = dumpedScenePath ?? undefined;
+    const label = t(value ? "hierarchy.active.job_on" : "hierarchy.active.job_off", {
+      name: t("select.items", { count: todo.length }),
+    });
+    toggleChainRef.current = toggleChainRef.current.then(async () => {
+      try {
+        const job = await submitGameObjectOpJob({
+          action: "set-active",
+          targetIds: todo.map((n) => n.id),
+          active: value,
+          scenePath,
+          label,
+        });
+        await awaitJobDone(job.id, "hierarchy.job.save_failed");
+        if (selectedIdRef.current && todo.some((n) => n.id === selectedIdRef.current)) notifyUnityContentChanged("hierarchy");
+      } catch (e) {
+        setToggleActiveError(e);
+      } finally {
+        bumpHistory();
+        togglePendingRef.current -= 1;
+        if (togglePendingRef.current === 0) {
+          try {
+            await afterToggleRef.current();
+          } finally {
+            if (togglePendingRef.current === 0) setActiveOverrides(new Map());
+          }
+        }
+      }
+    });
+    await toggleChainRef.current;
+  };
+
   // ---------------------------------------------------------------------
   // コンポーネント（L1）
   //
@@ -1924,6 +1978,7 @@ function useHierarchyState() {
     selectAsset,
     selectAssets,
     toggleActive,
+    setActiveMany,
     isActiveShown,
     toggleActiveError,
     selectNode,
