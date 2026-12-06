@@ -2,9 +2,12 @@
 - 本人の依頼: `docs/requests/2026-12-06-manual-use.md` の 23 項目を、不具合 → Inspector・Hierarchy・メニューバー → Files の Finder 化の順に直す。区切りごとに画面を撮って screen-auditor に見せて commit。push と tofu 反映は確認不要。好みが分かれる所（Finder の機能の選び方）は仮決定で進めて確認一覧に積む。日英の両方の文言を入れる。
 - フェーズ 1（不具合 2・7・8・17）と 3 の一部（1・3・4・5・6）は済み。理由と確かめは decisions.md 12-06。7（一括の有効・無効が遅い）は原因を測っただけで縮めていない。8 は配信の確かめができず（ヘッドレスでは配信が始まらない）型・lint のみ。
 - 【反映】push 済み・tofu へ反映済み（e378ab1、DEPLOY-END・health ok。反映前は裏の仕事なし）。
+- 12-06 続き: **フェーズ 2（9・11）と フェーズ 4 の 12〜15・16（Hierarchy のみ）が済み**（理由は decisions.md 12-06「FaceEmo」「Hierarchy・上のバー」「16」）。9 は窓の幅の縮め（最小幅の広い窓をタブに収める）と、アバターの行の FaceEmo ボタン（`UnibridgeFaceEmoLaunch.cs` のメニュー項目＋menu-run）。新規作成・復元の経路は未確認。FaceEmo 窓のアイコンボタンが無地に見える（前からか未確認）。
 - 残り（次のセッションがやる順）:
-  1. フェーズ 2 の 9・11。**9 の見つけたこと**: FaceEmo は `EditorApplication.hierarchyWindowItemOnGUI`（FaceEmoLauncher.cs）で、VRCAvatarDescriptor を持つ行の右端に起動ボタンを描く。自前の Hierarchy では動かないので出ない。案: Unity 側でその行の callback の描く物を拾う汎用の仕組みは大きい。仮決定の案は、アバターの根の行に FaceEmo 起動ボタン（FaceEmoLauncher の起動と同じ処理。メニュー `FaceEmo/New Menu` と Launcher の Inspector の「Launch FaceEmo」は既にある）を足す。UI が「かなり操作できない」は実際に FaceEmo の窓を開いて何が効かないか調べる（plum-avatar に FaceEmo 入り）。11 は Target Avatar を選んだ印（ObjectSelector の選択のハイライト・選んだあと欄に名前が出ること）。10 は直したが、実際に Hierarchy から FaceEmo の欄へ落として入るかは未確認（Unity 側 `DropAssetInto` の objectId、csc は通った）。
-  2. フェーズ 4（12〜16）。3. フェーズ 5（18〜23。Finder の機能は仮決定で入れ、確認一覧に積む）。4. 7 を縮める（decisions.md 12-06 の案）。
+  1. 16 のパネルのタブの運び（dockview）。
+  2. フェーズ 5（18〜23。Files の Finder 化。Finder の機能は仮決定で入れ、確認一覧に積む）。
+  3. 7 を縮める（decisions.md 12-06 の案）。
+  4. 終わりに plum-avatar を控え（`~/plum-assets.tar`）から戻す（FaceEmo のランチャーをシーンに足して保存・Hierarchy の並べ替えを試した跡がある）。push・tofu 反映。
 - 注意: 8 は配信が始まらず確かめられなかった（ヘッドレス）。変えた画面は screen-auditor に撮ったスクショのパスだけ渡して点検してから commit する。
 - 手元の検証環境（plum-avatar・Unity 起動済み・backend 3001・画面 3107・見えない Chrome 9333）は立てたまま（この会話の scratchpad に run.mjs・各 .mjs がある。無ければ playwright-core の connectOverCDP で作り直す）。**backend のファイルを保存すると Unity を巻き込む**。plum-avatar の Assets は 12-06 に `~/plum-assets.tar`（と `~/plum-status.txt`）へ控えた。戻し終えたら消す（Position X を 0.6 にした跡がシーンに残っている）。全部終えたら Unity を止め（`POST /api/unity/stop`）、控えから戻して `git status` を控えの `plum-status.txt` と突き合わせる。止めるのは `kill -- -<pid>`（自分が起こした backend・画面・Chrome）。
 

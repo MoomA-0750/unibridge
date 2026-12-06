@@ -1540,6 +1540,21 @@ input.field[type="search"] {
   padding: 0;
 }
 
+/* 運んでいる行の前・後ろへ落とすとき、下の行が避けて余白を開ける（globals.css の説明） */
+.hierarchyRoot li > div > * {
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.hierarchyRoot li:has(:global([data-asset-over][data-asset-zone="before"])) > div > *,
+.hierarchyRoot li:has(:global([data-asset-over][data-asset-zone="before"])) ~ li > div > *,
+.hierarchyRoot li:has(:global([data-asset-over][data-asset-zone="after"])) ~ li > div > * {
+  transform: translateY(var(--row-h));
+}
+@media (prefers-reduced-motion: reduce) {
+  .hierarchyRoot li > div > * {
+    transition: none;
+  }
+}
+
 .hierarchyName,
 .hierarchyNameInactive {
   background: none;

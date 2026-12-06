@@ -719,19 +719,14 @@ code {
   background-color: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-/* Hierarchy の行を運んでいる間、行の上・下の端では「前へ・後ろへ」を線で示す（真ん中は子へ＝枠） */
+/* Hierarchy の行を運んでいる間、行の上・下の端（前へ・後ろへ）では、線を引かず、下の行が避けて 1 行ぶんの余白を開ける
+   （真ん中は子へ＝枠）。★行の枠そのものは動かさず、中身だけ送る。枠まで動かすと、運んでいる指の下の行が
+   入れ替わって「前へ」と「後ろへ」が行き来し、余白が開いたり閉じたりした */
 [data-asset-over][data-asset-zone="before"],
 [data-asset-over][data-asset-zone="after"] {
   outline: none;
   background-color: transparent;
 }
-[data-asset-over][data-asset-zone="before"] {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-[data-asset-over][data-asset-zone="after"] {
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
 /* 狭い帯のタブ（ui.module.css の .panelTab の説明）。帯を container query の入れ物にし、タブを縮められるようにする */
 .dv-tabs-and-actions-container {
   container-type: inline-size;
