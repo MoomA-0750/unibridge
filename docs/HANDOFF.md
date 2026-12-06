@@ -6,7 +6,7 @@
 - 残り（次のセッションがやる順）:
   1. ~~16 のパネルのタブの運び~~ 済み（dockview の `tabAnimation: 'smooth'` を theme に渡した。decisions.md 12-06「16」）。
   2. ~~フェーズ 5~~ 済み（Files の Finder 化。本人の決めで情報オン・プレビューオフ・タグ入り〔端末に覚える〕・一覧は残す。decisions.md 12-06）。**tofu へは c8d83e4 までを反映済み。タグと既定の変更は未反映**（夜間モードのため反映は積んだ）。
-  3. ~~7~~ Hierarchy 側は済み（set-active の 1 回の仕事）。Inspector の複数選択の窓の撮り直し（約 18 秒）は**直していない**: 手元は load 30 前後で Unity の起動も終わらず（`starting`）、測っても環境の重さと切り分けられない。縮めるなら Unity 側の窓の描き直しを軽くする作りが要る（先に負荷の低い機で時間を測る）。
+  3. ~~7~~ Hierarchy 側は済み（set-active の 1 回の仕事）。Inspector の複数選択の撮り直し（約 18 秒）は**手元の負荷（load 30）のせい**と分かった。tofu（CPU 40%、salt-avatar）で Hierarchy の 3 つを選び Inspector の有効のチェックを押すと、Hierarchy は 2.5 秒で反映、`POST /editor-windows/:id/elements` は 0.3〜1 秒で返った（押した 3 つは元に戻した）。直す作りは要らない。
   4. 手元の片付けは済み（backend・Unity・見えない Chrome を止め、plum-avatar の `git status` は控えと一致。画面 3107 は systemd のサービスなので残す）。`~/plum-assets.tar`・`~/plum-status.txt` は削除が自動判定で断られ残っている（本人が消す）。
   5. 【反映】a4ea166（タグ・情報の既定・一括の有効無効・タブの運び）を tofu へ反映済み（deploy-tofu-lib.sh、DEPLOY-END・health ok。反映前は仕事なし）。戻し方: `install\unibridge.exe --quit` → install の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`ub-app\install-prev-20261123-lib`（直前の版）から戻す → `ub-app\start-app.ps1`。その前の版は `-lib2`。
 - 注意: 8 は配信が始まらず確かめられなかった（ヘッドレス）。変えた画面は screen-auditor に撮ったスクショのパスだけ渡して点検してから commit する。
