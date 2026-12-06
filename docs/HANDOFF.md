@@ -6,8 +6,9 @@
 - 残り（次のセッションがやる順）:
   1. ~~16 のパネルのタブの運び~~ 済み（dockview の `tabAnimation: 'smooth'` を theme に渡した。decisions.md 12-06「16」）。
   2. ~~フェーズ 5~~ 済み（Files の Finder 化。本人の決めで情報オン・プレビューオフ・タグ入り〔端末に覚える〕・一覧は残す。decisions.md 12-06）。**tofu へは c8d83e4 までを反映済み。タグと既定の変更は未反映**（夜間モードのため反映は積んだ）。
-  3. ~~7~~ Hierarchy 側は済み（set-active の 1 回の仕事）。Inspector の複数選択の窓の撮り直し（約 18 秒）は未対応。
-  4. 終わりに plum-avatar を控え（`~/plum-assets.tar`）から戻す（FaceEmo のランチャーをシーンに足して保存・Hierarchy の並べ替えを試した跡がある）。push・tofu 反映。
+  3. ~~7~~ Hierarchy 側は済み（set-active の 1 回の仕事）。Inspector の複数選択の窓の撮り直し（約 18 秒）は**直していない**: 手元は load 30 前後で Unity の起動も終わらず（`starting`）、測っても環境の重さと切り分けられない。縮めるなら Unity 側の窓の描き直しを軽くする作りが要る（先に負荷の低い機で時間を測る）。
+  4. 終わりの片付けは**未了**: 手元の backend（3001）・画面（3107）・Unity（plum-avatar と、画面を開いて起きた batch-flow）が動いたまま（自動の判定で強制終了を断られた）。止める → `~/plum-assets.tar` から戻す。plum-avatar の `git status` は控えの `~/plum-status.txt` に対し、`Assets/Scene/base 1.unity` と `ProjectSettings/lilToonSetting.json` が余分（控えではどちらも HEAD と同じなので、Unity を止めたあと `git checkout -- <この 2 つ>` で戻してよい）。
+  5. tofu 反映（タグ・情報の既定・一括の有効無効・タブの運び）は夜間のため積んだ（確認一覧の項目あり）。push も温めるだけ。
 - 注意: 8 は配信が始まらず確かめられなかった（ヘッドレス）。変えた画面は screen-auditor に撮ったスクショのパスだけ渡して点検してから commit する。
 - 手元の検証環境（plum-avatar・Unity 起動済み・backend 3001・画面 3107・見えない Chrome 9333）は立てたまま（この会話の scratchpad に run.mjs・各 .mjs がある。無ければ playwright-core の connectOverCDP で作り直す）。**backend のファイルを保存すると Unity を巻き込む**。plum-avatar の Assets は 12-06 に `~/plum-assets.tar`（と `~/plum-status.txt`）へ控えた。戻し終えたら消す（Position X を 0.6 にした跡がシーンに残っている）。全部終えたら Unity を止め（`POST /api/unity/stop`）、控えから戻して `git status` を控えの `plum-status.txt` と突き合わせる。止めるのは `kill -- -<pid>`（自分が起こした backend・画面・Chrome）。
 
