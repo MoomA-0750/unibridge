@@ -18,7 +18,7 @@ import { awaitJobDone } from "@/lib/jobs";
 import { useReferenceTools } from "./ReferenceTools";
 import { notifyUnityContentChanged } from "@/lib/events";
 import styles from "../ui.module.css";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { startAssetDrag, useAssetDropTarget, type AssetDropZone, type DraggedAsset } from "@/lib/asset-drag";
 import { onUnityPing } from "@/lib/events";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
@@ -159,6 +159,16 @@ function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
 
 /** 選んだアバターで FaceEmo を開く（`unity-editor/UnibridgeFaceEmoLaunch.cs`） */
 const FACEEMO_LAUNCH_MENU = "Tools/Unibridge/Launch FaceEmo for Selected Avatar";
+
+/** 行の左のアイコン（持っているコンポーネントで決める。Unity の Hierarchy と同じく種類が分かる） */
+function hierarchyKindIcon(components: string[]): IconName {
+  const has = (re: RegExp) => components.some((c) => re.test(c));
+  if (has(/(^|\.)VRCAvatarDescriptor$/)) return "person";
+  if (has(/(^|\.)Camera$/)) return "camera";
+  if (has(/(^|\.)Light$/)) return "light";
+  if (has(/(^|\.)(Skinned)?MeshRenderer$/)) return "objectMesh";
+  return "objectEmpty";
+}
 
 /**
  * 木の1行。**memo で包み、渡す関数は変わらないものにする**（選び直し・入力のたびに、
@@ -321,14 +331,12 @@ const TreeRow = memo(function TreeRow({
           }}
           onFocus={() => onFocus(node.id)}
         >
+          <Icon name={hierarchyKindIcon(node.components)} size={14} className={styles.hierarchyKindIcon} />
           {renaming ? (
             <HierarchyRenameInput name={node.name} onDone={(name) => onRename(node, name)} />
           ) : (
             <span className={styles.hierarchyNameText}>{node.name}</span>
           )}
-          <span className={styles.hierarchyComponentCount}>
-            {node.components.length}
-          </span>
         </button>
         {/* Unity の Hierarchy では FaceEmo が、アバターの行の右端に起動ボタンを描く。ここでも同じ所に出す */}
         {onLaunchFaceEmo && node.components.some((c) => /(^|\.)VRCAvatarDescriptor$/.test(c)) && (

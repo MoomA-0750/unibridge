@@ -120,6 +120,24 @@ const PATHS = {
     </>
   ),
   /** Hierarchy の目（Scene に見えている） */
+  /** Hierarchy の行の種類: 中身の無い物（空の GameObject） */
+  objectEmpty: <path d="M8 2l5 3v6l-5 3-5-3V5zM8 8v6M3 5l5 3 5-3" strokeDasharray="1.5 1.5" />,
+  /** 形（メッシュ）を持つ物 */
+  objectMesh: <path d="M8 2l5 3v6l-5 3-5-3V5zM8 8v6M3 5l5 3 5-3" />,
+  /** 光 */
+  light: (
+    <>
+      <circle cx="8" cy="8" r="2.5" />
+      <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" />
+    </>
+  ),
+  /** アバター（人） */
+  person: (
+    <>
+      <circle cx="8" cy="5" r="2.3" />
+      <path d="M3.5 13.5c.4-2.6 2.2-4 4.5-4s4.1 1.4 4.5 4" />
+    </>
+  ),
   /** アバターの根の行の、表情ツール（FaceEmo）を開くボタン */
   smile: (
     <>

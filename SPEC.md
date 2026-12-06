@@ -105,6 +105,8 @@
 
 ## 5. Hierarchy
 
+- Hierarchy の行は、名前の左に物の種類のアイコン（アバター・カメラ・光・形を持つ物・空の物）を出す。行の右の数字（コンポーネントの数）は出さない（持っているコンポーネントは指を置くと出る）。無効な行は文字を薄くするだけで、斜体にしない。確かめ方: plum-avatar の Hierarchy で、Main Camera にカメラ、Plum に人、Body に立方体のアイコンが出て、右に数字が無く、無効の Bra が斜体でない。（仮）
+- 上のバーのプロジェクト名は 2 段にし、名前の下に今開いているシーンの名前を出す。押すとシーンの一覧が開き、選ぶとそのシーンに切り替わる（Prefab を開いている間はシーン名を出さない。シーンが 1 つしかなければ押せない）。確かめ方: 上のバーの「base 1」を押し、一覧から「Def」を選ぶと Hierarchy が Def に変わる。（仮）
 - VRCAvatarDescriptor を持つ行（アバターの根）の右端に、FaceEmo が入っていれば「FaceEmo を開く」ボタン（笑顔のアイコン）を出す。押すと、その行のアバターで FaceEmo を開く（既にあるランチャー、なければ復元の控え、なければ新しく作る。FaceEmo が Unity の Hierarchy に描く起動ボタンと同じ処理）。Unity 側は `Tools/Unibridge/Launch FaceEmo for Selected Avatar`（`unity-editor/UnibridgeFaceEmoLaunch.cs`）で、メニューからも使える。確かめ方: FaceEmo の入ったプロジェクトで、アバターの行にボタンが出て、押すと FaceEmo のタブが開く。（仮）
 - 開いているシーン、または Prefab の GameObject の階層を、Unity と同じ形の木で出す。検索できる。検索欄では Unity と同じく「t:型」（コンポーネントの型の名前。大文字・小文字は区別しない）で、その型を持つ物に絞れ、名前の語と組み合わせられる。確かめ方: plum-avatar で「t:VRCAvatarDescriptor」と打つと Plum だけ、「t:skinnedmeshrenderer costume」で Costume_ の8件が出る（2026-11-06）。（仮）
 - 行のチェックで GameObject の有効/無効を切り替えられる。押したらその場でチェックが変わり、書き込みは裏で順に行う（続けて押しても待たない。失敗したら Unity の値に戻り、理由を出す）。（仮）

@@ -19,6 +19,7 @@ import { ResumeRunningImports } from "../../components/ResumeRunningImports";
 import { UploadProvider } from "../../context/UploadContext";
 import { HistoryProvider } from "../../context/HistoryContext";
 import { HierarchyProvider } from "../../context/HierarchyContext";
+import { ProjectTitle } from "../../components/ProjectTitle";
 import { MenuCatalogProvider } from "../../context/MenuCatalogContext";
 import { AppHeader } from "../../components/AppHeader";
 import { PlayControls } from "../../components/PlayControls";
@@ -151,7 +152,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
                 {/* プロジェクト一覧へ戻るのは、左端のメニューの一番上から */}
                 <span className={styles.headerCurrent}>
                   {project ? (
-                    <strong>{project.name}</strong>
+                    <ProjectTitle name={project.name} />
                   ) : (
                     t("common.loading")
                   )}

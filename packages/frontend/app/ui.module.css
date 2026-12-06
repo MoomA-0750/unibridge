@@ -316,6 +316,38 @@ input.field[type="search"] {
   white-space: nowrap;
 }
 
+/* プロジェクト名と、その下の今のシーン（2 段） */
+.headerTitle {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.headerTitleScene {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--ui-font-small);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.headerTitleScene:hover:not(:disabled) {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+.headerTitleScene:disabled {
+  cursor: default;
+}
+
 .headerCurrent strong {
   color: var(--foreground);
   font-weight: 600;
@@ -1538,13 +1570,16 @@ input.field[type="search"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* 斜体の最後の字は枠の右へはみ出して描かれ、overflow で欠けていた（Bottoms の s など） */
-  padding-right: 0.2em;
 }
 
 .hierarchyNameInactive {
   color: var(--muted);
-  font-style: italic;
+}
+
+/* 行の名前の左の、物の種類のアイコン */
+.hierarchyKindIcon {
+  flex: none;
+  color: var(--muted);
 }
 
 /* 行の右端の小さな操作（FaceEmo を開く） */

@@ -2427,3 +2427,10 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - **9 かなり操作できない**: 原因は幅。FaceEmo の窓は最小が 1068 点で、タブは 930px ほど（×1.25 で 744 点分）。Unity はそれより細くしないので、窓が横にはみ出し、右の「Open Gesture Table」「Apply to Avatar」・下の欄が見えない・押せなかった。今は窓の幅 × 1.25 がタブより広いとき（自前の描画を重ねない窓だけ）、タブに収まるまで縮める（0.5 倍まで）。Inspector を縮めないのは、前に本人が「Unity の部品だけ文字が小さくなる」と指摘したため（SPEC 19）。FaceEmo の窓で「新しい表情パターン」を押すと追加され、選んだ行が青くなるのを手元で確かめた。
 - **9 Hierarchy のボタン**: FaceEmo は `EditorApplication.hierarchyWindowItemOnGUI` で、VRCAvatarDescriptor の行に起動ボタンを描く。自前の Hierarchy は IMGUI を呼ばないので出ない。汎用に拾う（その callback を仮の GUI 文脈で呼ぶ）のは大きいので、FaceEmo 専用に、同じ処理（`TryLaunchFromExisting`→`TryLaunchFromCheckpoint`→`LaunchFromNew`）を FaceEmo の非公開の関数から reflection で呼ぶメニュー項目（`Tools/Unibridge/Launch FaceEmo for Selected Avatar`）を足し、Hierarchy の行のボタンは既存の `menu-run`（対象を渡して実行）で呼ぶ。FaceEmo が無い・アバターを選んでいないときはメニューが押せない（validate）。ボタンは、メニューの一覧にその項目が載っているときだけ出す。型は名前で探すので FaceEmo が無くてもコンパイルできる（csc で確認）。押して「Ran it」・既にあるランチャーで窓が開くことを手元で確かめた。新規作成（`LaunchFromNew`）と復元の経路は未確認。
 - 手元の plum-avatar に、確かめで FaceEmo のランチャー（シーンに「FaceEmo」の物）を足して保存した。終わりに控え（`~/plum-assets.tar`）から戻す。
+
+## 2026-12-06: Hierarchy・上のバー（フェーズ 4 の 12・13・14・15）
+
+- **13 右の数字**: コンポーネントの数だった。Unity の Hierarchy には無く、意味が伝わらないので消した（持っているコンポーネントの一覧は、名前に指を置くと出る title に残る）。戻すなら `hierarchyComponentCount` の span を戻す。
+- **14 アイコン**: Hierarchy の行にコンポーネントで決めた種類のアイコン（人＝VRCAvatarDescriptor・カメラ・光・形・空）。パネルのタブは前からアイコン付き。Prefab のアイコンなど細かい種類は足していない。
+- **15 イタリック**: 無効な行の `font-style: italic` を外した（薄い色のまま）。名前の右が欠ける対策の padding も不要になり外した。
+- **12 シーン名**: `ProjectTitle`（上のバー）。シーンの一覧と切り替えは Hierarchy の「シーンを開く」と同じ `openScene`。

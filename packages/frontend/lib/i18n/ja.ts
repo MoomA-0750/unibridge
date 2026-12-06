@@ -163,6 +163,7 @@ export const ja = {
   "hierarchy.search_none": "見つかりません",
   "hierarchy.prefab_prefix": "Prefab:",
   "hierarchy.menu.create": "作成",
+  "header.switch_scene": "シーンを切り替える（今は {name}）",
   "hierarchy.menu.scene": "シーンのメニュー",
   "hierarchy.menu.place_prefab": "Prefab を配置",
   "hierarchy.menu.place_prefab_under": "{name} の下に Prefab を配置",

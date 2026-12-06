@@ -153,6 +153,7 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.search_none": "Nothing matches",
   "hierarchy.prefab_prefix": "Prefab:",
   "hierarchy.menu.create": "Create",
+  "header.switch_scene": "Switch scene (current: {name})",
   "hierarchy.menu.scene": "Scene menu",
   "hierarchy.menu.place_prefab": "Place Prefab",
   "hierarchy.menu.place_prefab_under": "Place Prefab under {name}",
