@@ -9690,3 +9690,115 @@ a.boothCard {
   -webkit-user-select: none;
   touch-action: pan-y;
 }
+
+/* ---- Files: Finder から輸入した表示 ---- */
+/* 一覧表示の行の大きさ（表示オプションの「行の大きさ」） */
+.fileList {
+  --file-row-scale: 1;
+}
+.fileList .fileRow {
+  font-size: calc(var(--ui-font) * var(--file-row-scale));
+}
+.fileList .fileRowButton {
+  min-height: calc(var(--row-h) * var(--file-row-scale));
+}
+.fileList .fileRowThumb {
+  width: calc(18px * var(--file-row-scale));
+  height: calc(18px * var(--file-row-scale));
+}
+
+.iconTileInfo {
+  width: 100%;
+  font-size: var(--ui-font-tiny);
+  color: var(--muted);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右のプレビューと、内容の横並び */
+.fileSplit {
+  display: flex;
+  gap: 8px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.fileSplit > .fileContentFill {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.filePreviewPane {
+  flex: 0 0 220px;
+  min-width: 0;
+  overflow: auto;
+  border-left: 1px solid var(--border);
+  padding-left: 8px;
+}
+.filePreview,
+.filePreviewLarge {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.filePreviewBody {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  background: var(--raised);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.filePreviewBody img {
+  max-width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+}
+.filePreviewLarge .filePreviewBody img {
+  max-height: 60vh;
+}
+.filePreviewText {
+  margin: 0;
+  padding: 8px;
+  width: 100%;
+  max-height: 240px;
+  overflow: auto;
+  font: var(--ui-font-small) / 1.4 var(--font-mono, monospace);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.filePreviewLarge .filePreviewText {
+  max-height: 60vh;
+}
+.filePreviewIcon {
+  color: var(--muted);
+  padding: 16px;
+}
+.filePreviewInfo {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: var(--ui-font-small);
+}
+.filePreviewInfo dt {
+  color: var(--muted);
+}
+.filePreviewInfo dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Space で出すクイックルック */
+.quickLook {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
+}

@@ -40,6 +40,8 @@ const PROJECT_FOLDER_FROM = { "data-asset-from": "download,project,asset,gameobj
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
 import { SelectionBar } from "./SelectionBar";
 import { Icon } from "./Icon";
+import { useFileViewOptions, sortEntries, ROW_SCALES } from "./file-view-options";
+import { FilePreview, formatBytes, useKindLabel } from "./FilePreview";
 import { PackageImportDialog } from "./PackageImportDialog";
 import { useSearchShortcut } from "./useSearchShortcut";
 import styles from "../ui.module.css";
@@ -264,6 +266,12 @@ export function FileBrowser({
     writeStored(SIZE_KEY, String(n));
   };
 
+  // --- Finder から輸入した表示（並べ替え・情報・行の大きさ・右のプレビュー・Space のクイックルック） ---
+  const [viewOpts, setViewOpts] = useFileViewOptions();
+  const kindLabel = useKindLabel();
+  const [quickLook, setQuickLook] = useState(false);
+  const [optionsMenu, setOptionsMenu] = useState<{ x: number; y: number } | null>(null);
+
   // --- 2 カラム（パネルが広いときだけ左にフォルダの木） -----------------------------------
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
@@ -383,7 +391,7 @@ export function FileBrowser({
   const notMeta = (e: FileEntry) => !(e.type === "file" && e.name.endsWith(".meta"));
   const listRows: { entry: FileEntry; depth: number }[] = [];
   const pushRows = (list: FileEntry[], depth: number) => {
-    for (const e of list.filter(notMeta)) {
+    for (const e of sortEntries(list.filter(notMeta), viewOpts.sortKey, viewOpts.sortDir)) {
       listRows.push({ entry: e, depth });
       if (e.type === "directory" && rowOpen.has(e.path) && !found.searching)
         pushRows(treeChildren.get(e.path) ?? [], depth + 1);
@@ -627,7 +635,7 @@ export function FileBrowser({
   };
 
   // .meta は出さない（Unity が1ファイルごとに作る管理用のファイルで、全部並ぶと一覧が倍になる）
-  const shown = entries?.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))) ?? null;
+  const shown = entries ? sortEntries(entries.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))), viewOpts.sortKey, viewOpts.sortDir) : null;
   // 指し示されたものが一覧に出たら、見える所まで送って光らせる（光りは CSS のアニメーションで消える）
   useEffect(() => {
     if (!pinged || !shown?.some((e) => e.path === pinged.path)) return;
@@ -938,6 +946,8 @@ export function FileBrowser({
     else if (mod && e.key.toLowerCase() === "c" && asset) clipOf("copy", targets);
     else if (mod && e.key.toLowerCase() === "x" && asset) clipOf("cut", targets);
     else if (mod && e.key.toLowerCase() === "v" && inAssets(currentPath)) void paste(currentPath);
+    else if (e.key === " " && !mod && (entry || quickLook)) setQuickLook((v) => !v);
+    else if (e.key === "Escape" && quickLook) setQuickLook(false);
     else if (e.key === "Enter" && entry?.type === "directory") openDirectory(entry);
     else if (e.key === "Enter" && entry?.type === "file" && isTextFile(entry.path) && panelHost) openText(entry.path);
     else return;
@@ -953,6 +963,17 @@ export function FileBrowser({
     if (isAssetPath(entry.path)) return previews[entry.path] ?? null;
     return IMAGE_EXT.test(entry.name) ? fileDownloadUrl(entry.path) : null;
   };
+
+  const paneEntry = shown?.find((x) => x.path === selected) ?? null;
+  const previewPaneEl = viewOpts.previewPane ? (
+    <aside className={styles.filePreviewPane} aria-label={t("files.show_preview")}>
+      {paneEntry ? (
+        <FilePreview entry={paneEntry} thumbnail={thumbnailOf(paneEntry)} />
+      ) : (
+        <p className={styles.muted}>{t("files.preview_none")}</p>
+      )}
+    </aside>
+  ) : null;
 
   const content = (
     <div ref={twoFingerRef} className={styles.fileContentInner}>
@@ -973,6 +994,7 @@ export function FileBrowser({
               selected={ms.has(entry.path)}
               thumbnail={thumbnailOf(entry)}
               drag={dragOf(entry)}
+              info={viewOpts.showInfo ? [kindLabel(entry), entry.type === "file" ? formatBytes(entry.size) : ""].filter(Boolean).join(" · ") : undefined}
               onActivate={(mods) => activate(entry, mods)}
               onMenu={(x, y) => {
                 // 選んでいる物の上ならそのまま（まとめて操作する）。でなければその物を選ぶ
@@ -988,7 +1010,7 @@ export function FileBrowser({
       )}
 
       {shown && shown.length > 0 && view === "list" && (
-        <ul className={styles.fileList}>
+        <ul className={styles.fileList} style={{ "--file-row-scale": ROW_SCALES[viewOpts.rowScaleIndex] } as React.CSSProperties}>
           {listRows.map(({ entry, depth }) => (
             <FileRow
               key={entry.path}
@@ -1142,6 +1164,18 @@ export function FileBrowser({
               {t("files.view_icons")}
             </button>
           </span>
+          <button
+            type="button"
+            className={styles.buttonSm}
+            aria-label={t("files.options")}
+            title={t("files.options")}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setOptionsMenu({ x: r.right, y: r.bottom + 2 });
+            }}
+          >
+            <Icon name="more" />
+          </button>
           <label className={styles.uploadButton}>
             {t("files.upload")}
             <input type="file" onChange={(e) => void handleUpload(e.target.files)} disabled={uploading} hidden />
@@ -1186,14 +1220,58 @@ export function FileBrowser({
           <div className={styles.fileContentPane} {...backgroundMenu}>
             {content}
           </div>
+          {previewPaneEl}
         </div>
       ) : (
-        <div className={styles.fileContentFill} {...backgroundMenu}>
-          {favoriteBar}
-          {content}
+        <div className={styles.fileSplit}>
+          <div className={styles.fileContentFill} {...backgroundMenu}>
+            {favoriteBar}
+            {content}
+          </div>
+          {previewPaneEl}
         </div>
       )}
 
+      {optionsMenu && (
+        <PopupMenu
+          alignRight
+          x={optionsMenu.x}
+          y={optionsMenu.y}
+          onClose={() => setOptionsMenu(null)}
+          items={[
+            ...(["name", "size", "modified", "kind"] as const).map((k, i) => ({
+              key: `sort-${k}`,
+              label: `${i === 0 ? `${t("files.sort_by")}: ` : ""}${t(`files.sort_${k}` as MessageKey)}`,
+              checked: viewOpts.sortKey === k,
+              keepOpen: true,
+              onSelect: () => setViewOpts({ sortKey: k }),
+            })),
+            { key: "sort-desc", label: t("files.sort_desc"), checked: viewOpts.sortDir === "desc", keepOpen: true, onSelect: () => setViewOpts({ sortDir: viewOpts.sortDir === "desc" ? "asc" : "desc" }) },
+            { key: "info", label: t("files.show_info"), checked: viewOpts.showInfo, separator: true, onSelect: () => setViewOpts({ showInfo: !viewOpts.showInfo }) },
+            { key: "pane", label: t("files.show_preview"), checked: viewOpts.previewPane, onSelect: () => setViewOpts({ previewPane: !viewOpts.previewPane }) },
+            {
+              key: "rows",
+              label: t("files.row_size"),
+              separator: true,
+              inline: [
+                { key: "smaller", label: t("files.row_smaller"), content: "−", disabled: viewOpts.rowScaleIndex === 0, onSelect: () => setViewOpts({ rowScaleIndex: Math.max(0, viewOpts.rowScaleIndex - 1) }) },
+                { key: "value", label: t("files.row_size"), content: `${Math.round(ROW_SCALES[viewOpts.rowScaleIndex] * 100)}%`, value: true, onSelect: () => setViewOpts({ rowScaleIndex: 1 }) },
+                { key: "larger", label: t("files.row_larger"), content: "+", disabled: viewOpts.rowScaleIndex === ROW_SCALES.length - 1, onSelect: () => setViewOpts({ rowScaleIndex: Math.min(ROW_SCALES.length - 1, viewOpts.rowScaleIndex + 1) }) },
+              ],
+            },
+          ]}
+        />
+      )}
+      {quickLook && (() => {
+        const ql = shown?.find((x) => x.path === selected);
+        return ql ? (
+          <div className={styles.modalOverlay} onClick={() => setQuickLook(false)}>
+            <div className={styles.quickLook} role="dialog" aria-modal="true" aria-label={t("files.quick_look")} onClick={(e) => e.stopPropagation()}>
+              <FilePreview entry={ql} thumbnail={thumbnailOf(ql)} large />
+            </div>
+          </div>
+        ) : null;
+      })()}
       {menu && <PopupMenu items={actionsOf(menu.entry)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {favMenu && (
         <PopupMenu

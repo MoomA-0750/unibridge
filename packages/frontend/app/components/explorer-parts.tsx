@@ -154,7 +154,10 @@ export function IconTile({
   onRename,
   onRenameCancel,
   dropTarget = true,
+  info,
 }: {
+  /** 名前の下に出す小さな情報（大きさ・種類） */
+  info?: string;
   entry: FileEntry;
   size: number;
   selected: boolean;
@@ -203,6 +206,7 @@ export function IconTile({
       ) : (
         <span className={styles.iconTileName}>{entry.name}</span>
       )}
+      {info && !renaming && <span className={styles.iconTileInfo}>{info}</span>}
     </button>
   );
 }

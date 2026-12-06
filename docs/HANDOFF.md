@@ -5,7 +5,7 @@
 - 12-06 続き: **フェーズ 2（9・11）と フェーズ 4 の 12〜15・16（Hierarchy のみ）が済み**（理由は decisions.md 12-06「FaceEmo」「Hierarchy・上のバー」「16」）。9 は窓の幅の縮め（最小幅の広い窓をタブに収める）と、アバターの行の FaceEmo ボタン（`UnibridgeFaceEmoLaunch.cs` のメニュー項目＋menu-run）。新規作成・復元の経路は未確認。FaceEmo 窓のアイコンボタンが無地に見える（前からか未確認）。
 - 残り（次のセッションがやる順）:
   1. 16 のパネルのタブの運び（dockview）。
-  2. フェーズ 5（18〜23。Files の Finder 化。Finder の機能は仮決定で入れ、確認一覧に積む）。
+  2. ~~フェーズ 5~~ 済み（18〜22 と 23 の並べ替え。decisions.md 12-06「Files の Finder 化」。列表示・タグは入れていない）。
   3. 7 を縮める（decisions.md 12-06 の案）。
   4. 終わりに plum-avatar を控え（`~/plum-assets.tar`）から戻す（FaceEmo のランチャーをシーンに足して保存・Hierarchy の並べ替えを試した跡がある）。push・tofu 反映。
 - 注意: 8 は配信が始まらず確かめられなかった（ヘッドレス）。変えた画面は screen-auditor に撮ったスクショのパスだけ渡して点検してから commit する。
