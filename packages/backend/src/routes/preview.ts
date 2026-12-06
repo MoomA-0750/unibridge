@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { onOutsideAssetRefresh } from "../unity/daemon.js";
+import { onProjectWritten } from "../jobs/write-stamp.js";
 import { packMessage } from "../stream-pack.js";
 import crypto from "crypto";
 import fs from "fs";
@@ -861,6 +862,8 @@ function scheduleResize(s: StreamSession) {
  */
 // 常駐が外で変わったファイル（描き直したテクスチャなど）を読み込んだら、Scene の配信を描き直す
 onOutsideAssetRefresh(() => wakePreviewStreams());
+// 画面・Claude の書き換え（Inspector の値・有効/無効・コンポーネントの増減・メニュー）が終わったら描き直す
+onProjectWritten(() => wakePreviewStreams());
 
 export function wakePreviewStreams(): void {
   for (const session of streamSessions.values()) {
@@ -1193,6 +1196,11 @@ previewRouter.get("/stream", async (c) => {
   let lastVersion = -1;
   let idle = MIN_INTERVAL_MS;
   let refine = 0;
+  /**
+   * 自動で寄せて決まった視点を、次に送る1枚に載せる。★h264 では寄せた1枚を送らずに描き直すので、
+   *   画面に視点が届かず、「フレームに合わせる」のあと視点が無いままドラッグが効かなかった（2026-12-06）
+   */
+  let carryPose: unknown = null;
 
   type RenderJob = {
     started: number;
@@ -1477,6 +1485,7 @@ previewRouter.get("/stream", async (c) => {
         // 視点なしで頼んだ1枚は、Unityが決めた視点を以後の起点にする（/frame と同じ）
         if (!askedPose && frame.pose && session.version === version) {
           session.pose = readPose(frame.pose);
+          carryPose = frame.pose;
           // ★自動で寄せた1枚（`/run`、RGB）は送らずに、決まった視点で線（NV12）から描き直す。送ると、その1枚の
           //   ためにエンコーダを作り、次の1枚で作り直して約 240ms 止まった。描き直しは数十 ms
           if (codec === "h264" && !frame.pushed && session.pose && !session.game && !session.object && frameStreamFor(session)) {
@@ -1550,7 +1559,7 @@ previewRouter.get("/stream", async (c) => {
               seq,
               codec,
               ...(video ?? {}),
-              pose: askedPose ? null : frame.pose,
+              pose: askedPose ? (carryPose ?? null) : frame.pose,
               width: session.width,
               height: session.height,
               renderMs: Date.now() - started,
@@ -1579,6 +1588,7 @@ previewRouter.get("/stream", async (c) => {
             body
           )
         );
+        carryPose = null;
         // 刻み・変わったらすぐ頼む間は、間隔はそちらが決める（待たずに次の1枚を送る）
         requestNow();
         const wait = ticking() || onDemand() ? 0 : interval - (Date.now() - started);

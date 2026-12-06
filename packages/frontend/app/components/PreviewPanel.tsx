@@ -317,6 +317,10 @@ export function PreviewPanel({
    * 「フレームに合わせる」を押したあとはボタンが消える
    */
   const [autoPose, setAutoPose] = useState<PreviewPose | null>(null);
+  const autoPoseRef = useRef<PreviewPose | null>(null);
+  useEffect(() => {
+    autoPoseRef.current = autoPose;
+  }, [autoPose]);
 
   const viewportRef = useRef<HTMLDivElement>(null);
 
@@ -1057,7 +1061,9 @@ export function PreviewPanel({
 
   const applyPose = useCallback(
     (update: (p: PreviewPose) => PreviewPose) => {
-      const current = poseRef.current;
+      // ★視点を捨てた直後（「フレームに合わせる」）でも、前に Unity が自動で決めた視点から動かす。
+      //   次の1枚で視点が届くまでドラッグを受け付けず、戸惑わせていた（2026-12-06、本人の報告）
+      const current = poseRef.current ?? autoPoseRef.current;
       // 1枚も受け取っていない＝視点が分かっていない時は動かせない
       if (!current) return;
       commitPose(update(current));
@@ -1657,8 +1663,9 @@ export function PreviewPanel({
             title={t("preview.frame_content")}
             aria-label={t("preview.frame_content")}
             onClick={() => {
-              // 視点を捨てると、次の1枚でUnityが自動フレーミングし直す
-              commitPose(null);
+              // 自動で決まった視点が分かっていれば、すぐそれに戻す（視点が無い間を作らない）。
+              // 分からなければ視点を捨て、次の1枚でUnityが自動フレーミングし直す
+              commitPose(autoPose);
               if (!streaming) capture(selectedScene || undefined);
             }}
           >

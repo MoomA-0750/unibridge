@@ -10,6 +10,8 @@ import { ErrorNotice } from "./ErrorNotice";
 import { Icon } from "./Icon";
 import { isNoneObject, setLastPressedColor, type UnityBand } from "./NativeWindowView";
 import { useImmediateEdit } from "./useImmediateEdit";
+import { parseNumeric } from "@/lib/numeric-input";
+import { ScrubLabel } from "./ScrubLabel";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
 
@@ -44,12 +46,28 @@ const OWN_TYPES = new Set(["Boolean", "Integer", "Float", "String", "Enum", "Vec
 
 /** 1行（ラベルと欄）。`indent` は字下げ（点） */
 /** vector はベクトルの行（Bounds の Center など）。ラベル列を狭くして X・Y・Z の欄に幅を回す */
-function Row({ label, indent = 0, vector = false, children }: { label: string; indent?: number; vector?: boolean; children: React.ReactNode }) {
+/** `scrub` があれば、ラベルを左右にドラッグして値を変えられる（数の欄） */
+type RowScrub = { value: number; integer: boolean; disabled: boolean; onScrub: (text: string) => void; onCommit: (n: number) => void };
+function Row({ label, indent = 0, vector = false, scrub, children }: { label: string; indent?: number; vector?: boolean; scrub?: RowScrub; children: React.ReactNode }) {
   return (
     <div className={vector ? `${styles.ownFieldRow} ${styles.ownFieldRowVector}` : styles.ownFieldRow}>
+      {scrub ? (
+        <ScrubLabel
+          className={styles.ownFieldLabel}
+          title={label}
+          value={scrub.value}
+          integer={scrub.integer}
+          disabled={scrub.disabled}
+          onScrub={scrub.onScrub}
+          onCommit={scrub.onCommit}
+        >
+          <span style={indent ? { paddingLeft: indent * 1.25 } : undefined}>{label}</span>
+        </ScrubLabel>
+      ) : (
       <span className={styles.ownFieldLabel} title={label} style={indent ? { paddingLeft: indent * 1.25 } : undefined}>
         {label}
       </span>
+      )}
       <span className={styles.ownFieldValue}>{children}</span>
     </div>
   );
@@ -64,15 +82,24 @@ function useOwnInputs({ detail, index, component }: OwnDrawerProps) {
   const write = (p: PropertyEntry, value: string, label: string) =>
     apply({ componentIndex: index, path: p.path, type: p.type, value }, typeId, label);
 
+  /** 今の数（キーが `path:軸` ならその軸）。`*2` のような式の基準 */
+  const currentNumber = (p: PropertyEntry, key: string): number => {
+    const axis = key.startsWith(`${p.path}:`) ? Number(key.slice(p.path.length + 1)) : -1;
+    const cur = valueOf(p);
+    return Number(axis >= 0 ? cur.split(",")[axis] : cur);
+  };
+
   /** 打った値を確かめて書く（数でなければ戻す） */
   const commitText = (p: PropertyEntry, key: string, label: string, numeric: boolean, build: (raw: string) => string) => {
     const raw = drafts.get(key);
     if (raw === undefined) return;
-    if (numeric && (raw.trim() === "" || !Number.isFinite(Number(raw)))) {
+    // 数式も受ける（`1+2`・`*2`。演算子から始めたら今の値に対する計算）
+    const parsed = numeric ? parseNumeric(raw, currentNumber(p, key)) : null;
+    if (numeric && parsed === null) {
       dropDraft(key);
       return;
     }
-    const value = build(numeric ? String(Number(raw)) : raw);
+    const value = build(numeric ? String(parsed) : raw);
     if (value === valueOf(p)) {
       dropDraft(key);
       return;
@@ -145,7 +172,19 @@ function useOwnInputs({ detail, index, component }: OwnDrawerProps) {
         <span className={styles.inspectorAxisRow}>
           {AXES[p.type].map((axis, i) => (
             <label key={axis} className={styles.inspectorAxis}>
-              <span className={styles.inspectorAxisLabel}>{axis}</span>
+              <ScrubLabel
+                className={styles.inspectorAxisLabel}
+                value={Number(parts[i])}
+                disabled={busy || !p.editable}
+                onScrub={(text) => draft(`${p.path}:${i}`, text)}
+                onCommit={(n) => {
+                  const next = [...parts];
+                  next[i] = String(n);
+                  write(p, next.join(","), `${label} ${axis}`);
+                }}
+              >
+                {axis}
+              </ScrubLabel>
               {textInput(p, `${p.path}:${i}`, `${label} ${axis}`, true, parts[i] ?? "", (raw) => {
                 const next = [...parts];
                 next[i] = raw;
@@ -181,17 +220,29 @@ function useOwnInputs({ detail, index, component }: OwnDrawerProps) {
     );
   };
 
-  return { busy, error, input };
+  /** 数の 1 欄（Integer・Float）のラベルをドラッグできるようにする設定。数の欄でなければ undefined */
+  const scrubOf = (p: PropertyEntry, label: string): RowScrub | undefined => {
+    if (p.type !== "Integer" && p.type !== "Float") return undefined;
+    return {
+      value: Number(valueOf(p)),
+      integer: p.type === "Integer",
+      disabled: busy || !p.editable,
+      onScrub: (text) => draft(p.path, text),
+      onCommit: (n) => write(p, p.type === "Integer" ? String(Math.trunc(n)) : String(n), label),
+    };
+  };
+
+  return { busy, error, input, scrubOf };
 }
 
 /** 既定の並び（GenericInspector と同じ: 上から順に、ラベルと欄） */
 function DefaultDrawer(props: OwnDrawerProps) {
-  const { busy, error, input } = useOwnInputs(props);
+  const { busy, error, input, scrubOf } = useOwnInputs(props);
   const rows = props.component.properties.filter((p) => p.path !== "m_Enabled" && !p.depth);
   return (
     <div className={styles.ownComponentBody} aria-busy={busy}>
       {rows.map((p) => (
-        <Row key={p.path} label={p.name} vector={/^Vector/.test(p.type)}>
+        <Row key={p.path} label={p.name} vector={/^Vector/.test(p.type)} scrub={scrubOf(p, p.name)}>
           {input(p, p.name)}
         </Row>
       ))}
@@ -340,7 +391,11 @@ function MirrorText({ band, e, label, disabled, numeric }: { band: UnityBand; e:
   }
   const commit = () => {
     if (draft === null || draft === e.text) return setDraft(null);
-    if (numeric && (draft.trim() === "" || !Number.isFinite(Number(draft)))) return setDraft(null);
+    if (numeric) {
+      const n = parseNumeric(draft, Number(e.text));
+      if (n === null) return setDraft(null);
+      return band.type(e, String(n));
+    }
     band.type(e, draft);
   };
   return (

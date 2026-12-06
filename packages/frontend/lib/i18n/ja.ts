@@ -2644,6 +2644,7 @@ export const ja = {
   "error.unity.windows.not_found": "ウィンドウが見つかりません（id={id}）",
   "error.unity.windows.target_not_supported": "このウィンドウには対象を指定できません（親: {kind}）。指定できるのはフローティングウィンドウだけです",
   "error.unity.windows.lock_not_supported": "このウィンドウは対象を固定できません（{type} に isLocked がありません）",
+  "error.unity.windows.object_not_found": "GameObject が見つかりません: {id}",
   "error.unity.windows.asset_not_found": "アセットが見つかりません: {path}",
   "error.unity.windows.invalid_object_id": "GlobalObjectId を読み取れません: {id}",
   "error.unity.windows.gameobject_not_found": "GameObject が見つかりません: {id}",

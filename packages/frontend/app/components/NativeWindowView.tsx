@@ -8,7 +8,7 @@ import type {
   EditorWindowShot,
 } from "@unibridge/shared";
 import styles from "../ui.module.css";
-import { useAssetDropTarget } from "@/lib/asset-drag";
+import { useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
 import { reflowElements } from "@/lib/native-reflow";
 import { Icon } from "./Icon";
 import { useT } from "../context/LocaleContext";
@@ -106,6 +106,11 @@ function clickPicker(e: EditorWindowElement): EditorWindowInputEvent[] {
 }
 
 /** 要素の中心（押す位置） */
+/** 落とす物。Hierarchy の物は id（GlobalObjectId）、アセットはパスで Unity に渡す */
+function dropTarget(a: DraggedAsset): { assetPath: string } | { objectId: string } {
+  return a.from === "gameobject" ? { objectId: a.path } : { assetPath: a.path };
+}
+
 function centerOf(e: EditorWindowElement) {
   // ★見出し（Foldout）は、Unity の既定では**左端の矢印**を押したときだけ開く（文字を押しても
   //   開かない）。真ん中を押していたので、VRC Avatar Descriptor の見出しが開かなかった
@@ -641,7 +646,7 @@ export function NativeWindowView({
     const own = document.elementFromPoint(d.clientX, d.clientY)?.closest<HTMLElement>("[data-unity-drop]");
     if (own && el.contains(own)) {
       const [x, y] = (own.dataset.unityDrop ?? "").split(",").map(Number);
-      onPress([{ type: "DropAsset", x, y, assetPath: d.asset.path }]);
+      onPress([{ type: "DropAsset", x, y, ...dropTarget(d.asset) }]);
       return;
     }
     for (const slice of el.querySelectorAll<HTMLElement>("[data-slice-top]")) {
@@ -649,7 +654,7 @@ export function NativeWindowView({
       if (d.clientY < r.top || d.clientY >= r.bottom) continue;
       const top = Number(slice.dataset.sliceTop);
       onPress([
-        { type: "DropAsset", x: (d.clientX - r.left) / scale, y: top + (d.clientY - r.top) / scale, assetPath: d.asset.path },
+        { type: "DropAsset", x: (d.clientX - r.left) / scale, y: top + (d.clientY - r.top) / scale, ...dropTarget(d.asset) },
       ]);
       return;
     }
@@ -905,7 +910,7 @@ export function NativeWindowView({
                   className={`${styles.nativeEl} ${styles.nativeObjectField}`}
                   style={box}
                   // 運んでいる間、指の下の欄を光らせる（落とした点は窓が受けて Unity へ送る）
-                  {...(canPress ? { "data-asset-drop": "" } : {})}
+                  {...(canPress ? { "data-asset-drop": "", "data-asset-from": "asset,gameobject" } : {})}
                 >
                   <button
                     type="button"
@@ -1014,7 +1019,7 @@ export function NativeWindowView({
         outerRef.current = el;
         dropRef(el);
       }}
-      {...(canPress ? { "data-asset-drop": "" } : {})}
+      {...(canPress ? { "data-asset-drop": "", "data-asset-from": "asset,gameobject" } : {})}
     >
       <div style={{ width: width * scale }}>
         {slices.map((s, n) =>

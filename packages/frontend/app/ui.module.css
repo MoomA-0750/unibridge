@@ -146,6 +146,13 @@ select.field {
   height: var(--control-h);
 }
 
+/* 小さい欄は小さいボタン（.buttonSm）と同じ高さ。★上の height が .fieldSm の min-height より強く効き、
+   ブラウザのアドレス欄などが隣のボタンより 4px 高かった（2026-12-06、本人の指摘） */
+input.fieldSm,
+select.fieldSm {
+  height: var(--control-sm-h);
+}
+
 input.field[type="search"] {
   -webkit-appearance: none;
   appearance: none;
@@ -6322,8 +6329,27 @@ input.field[type="search"] {
 }
 
 .inspectorHeadSection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-top: 4px;
+  padding: 2px 0;
+  font: inherit;
   font-weight: 600;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* Unity が返したアイコン（GameObject・Transform）。ほかのコンポーネントの題と同じ並び */
+.inspectorHeadIcon,
+.inspectorHeadIconSlot {
+  flex: 0 0 auto;
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .inspectorHead .inspectorAxisRow {
@@ -6342,7 +6368,8 @@ input.field[type="search"] {
   min-width: 0;
 }
 
-.inspectorHead input,
+/* ★チェックボックスは対象外。18×26 の縦長になっていた（2026-12-06、本人の指摘） */
+.inspectorHead input:not([type="checkbox"]),
 .inspectorHead select {
   min-height: 26px;
 }
@@ -9578,4 +9605,12 @@ a.boothCard {
   border: 0;
   background: #fff;
   transform-origin: 0 0;
+}
+
+/* 左右にドラッグして値を変えるラベル（ScrubLabel）。押している間は文字を選ばない */
+.scrubLabel {
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
 }

@@ -176,6 +176,8 @@ export const editorWindowInputSchema = z.object({
           .regex(/^(Assets|Packages)\//)
           .refine((p) => !p.split("/").includes(".."))
           .optional(),
+        // DropAsset で落とすシーンの物（GlobalObjectId。Hierarchy から運んだとき）
+        objectId: z.string().max(300).regex(/^GlobalObjectId_V1-/).optional(),
         // SetColor で入れる色（RRGGBB か RRGGBBAA）
         color: z.string().regex(/^#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/).optional(),
         intensity: z.number().min(-10).max(10).optional(),

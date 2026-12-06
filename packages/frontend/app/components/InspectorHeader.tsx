@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { GameObjectNode, InspectorResponse, PropertyEdit, PropertyEntry } from "@/lib/types";
 import { stopEnterPropagation } from "@/lib/inspector";
 import { useT } from "../context/LocaleContext";
@@ -10,6 +10,8 @@ import type { ClippedUnityParts } from "./EditorWindowsPanel";
 import type { EditorWindowElement } from "@unibridge/shared";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
+import { parseNumeric } from "@/lib/numeric-input";
+import { ScrubLabel } from "./ScrubLabel";
 import { PrefabOverridesPopup, useRemovedRowsUnder } from "./PrefabOverridesPopup";
 
 // ---------------------------------------------------------------------------
@@ -53,7 +55,53 @@ function findUnityParts(elements: EditorWindowElement[]) {
   const prefabLabel = prefabField
     ? elements.find((e) => e.style === "ControlLabel" && sameRow(e, prefabField) && e.x < prefabField.x)
     : undefined;
-  return { staticDrop, staticToggle, staticLabel, overrides, prefabButtons, prefabField, prefabLabel };
+  // GameObject のアイコン（見出しの左上の絵）と、Transform の題の行のアイコン。絵は Unity が返す
+  const withImage = elements.filter((e) => e.image && !e.style && !!e.imageData);
+  const goIcon = withImage.find((e) => e.y < 40 && e.x < 40 && e.w >= 20);
+  const transformTitle = elements.find((e) => e.style === "IN Title");
+  const transformIcon = transformTitle
+    ? withImage.find((e) => sameRow(e, transformTitle) && e.x < transformTitle.x + 40 && e.w <= 20)
+    : undefined;
+  return { staticDrop, staticToggle, staticLabel, overrides, prefabButtons, prefabField, prefabLabel, goIcon, transformIcon };
+}
+
+const TRANSFORM_OPEN_KEY = "unibridge.inspector.transformOpen";
+
+/** Transform の折りたたみ（ほかのコンポーネントと同じく、端末に覚える） */
+function useTransformOpen(): [boolean, () => void] {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        if (localStorage.getItem(TRANSFORM_OPEN_KEY) === "0") setOpen(false);
+      } catch {
+        // 覚えていなければ開いたまま
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const toggle = () =>
+    setOpen((v) => {
+      try {
+        localStorage.setItem(TRANSFORM_OPEN_KEY, v ? "0" : "1");
+      } catch {
+        // 覚えられなくても切り替えは効く
+      }
+      return !v;
+    });
+  return [open, toggle];
+}
+
+/** Unity が返した小さな絵（アイコン）を、その大きさで置く */
+function UnityIcon({ e, size }: { e: EditorWindowElement | undefined; size: number }) {
+  if (!e?.imageData) return <span className={styles.inspectorHeadIconSlot} style={{ width: size, height: size }} aria-hidden />;
+  return (
+    <span
+      className={styles.inspectorHeadIcon}
+      style={{ width: size, height: size, backgroundImage: `url(${e.imageData})` }}
+      aria-hidden
+    />
+  );
 }
 
 const GAMEOBJECT_TYPE_ID = "UnityEngine.GameObject, UnityEngine.CoreModule";
@@ -127,6 +175,7 @@ export function InspectorHeader({
   const { busy, error, drafts, valueOf, apply: applyTo, draft, dropDraft } = useImmediateEdit(detail);
 
   const parts = findUnityParts(unity?.elements ?? []);
+  const [transformOpen, toggleTransform] = useTransformOpen();
   const removedRows = useRemovedRowsUnder(detail.id);
   /** Overrides の小窓（開いたボタンの位置と、開いた対象。選び直したら閉じる） */
   const [overridesAt, setOverridesAt] = useState<{ rect: DOMRect; id: string } | null>(null);
@@ -150,20 +199,33 @@ export function InspectorHeader({
     const parts = valueOf(p).split(",");
     const key = `${p.path}:${axis}`;
     const shown = drafts.get(key) ?? parts[axis] ?? "";
+    const write = (n: number) => {
+      const next = [...parts];
+      next[axis] = String(n);
+      apply({ componentIndex: 0, path: p.path, type: p.type, value: next.join(",") }, label);
+    };
     const commit = () => {
       const raw = drafts.get(key);
       if (raw === undefined || raw.trim() === parts[axis]) return;
-      if (raw.trim() === "" || !Number.isFinite(Number(raw))) {
+      // 数式も受ける（`1+2`・`*2`）。読めなければ元に戻す
+      const n = parseNumeric(raw, Number(parts[axis]));
+      if (n === null) {
         dropDraft(key);
         return;
       }
-      const next = [...parts];
-      next[axis] = String(Number(raw));
-      apply({ componentIndex: 0, path: p.path, type: p.type, value: next.join(",") }, label);
+      write(n);
     };
     return (
       <label key={key} className={styles.inspectorAxis}>
-        <span className={styles.inspectorAxisLabel}>{AXES[axis]}</span>
+        <ScrubLabel
+          className={styles.inspectorAxisLabel}
+          value={Number(parts[axis])}
+          disabled={busy || !p.editable}
+          onScrub={(text) => draft(key, text)}
+          onCommit={write}
+        >
+          {AXES[axis]}
+        </ScrubLabel>
         <input
           className={styles.inspectorAxisInput}
           inputMode="decimal"
@@ -227,6 +289,7 @@ export function InspectorHeader({
   return (
     <div className={styles.inspectorHead} aria-busy={busy}>
       <div className={styles.inspectorHeadRow}>
+        <UnityIcon e={parts.goIcon} size={24} />
         {active && (
           <input
             type="checkbox"
@@ -328,10 +391,23 @@ export function InspectorHeader({
           </span>
         </div>
       )}
-      <div className={styles.inspectorHeadSection}>{t("inspector_head.transform")}</div>
-      {vectorRow("m_LocalPosition", t("inspector_head.position"))}
-      {vectorRow("m_LocalRotation", t("inspector_head.rotation"))}
-      {vectorRow("m_LocalScale", t("inspector_head.scale"))}
+      <button
+        type="button"
+        className={styles.inspectorHeadSection}
+        aria-expanded={transformOpen}
+        onClick={toggleTransform}
+      >
+        <Icon name={transformOpen ? "chevronDown" : "chevronRight"} size={12} />
+        <UnityIcon e={parts.transformIcon} size={16} />
+        <span>{t("inspector_head.transform")}</span>
+      </button>
+      {transformOpen && (
+        <>
+          {vectorRow("m_LocalPosition", t("inspector_head.position"))}
+          {vectorRow("m_LocalRotation", t("inspector_head.rotation"))}
+          {vectorRow("m_LocalScale", t("inspector_head.scale"))}
+        </>
+      )}
       {error !== null && <ErrorNotice error={error} />}
     </div>
   );

@@ -1,3 +1,9 @@
+### 12-06: 本人が手で使って気になった 23 項目（進行中。計画は `docs/plans/manual-use-2026-12-06.md`）
+- 本人の依頼: `docs/requests/2026-12-06-manual-use.md` の 23 項目を、不具合 → Inspector・Hierarchy・メニューバー → Files の Finder 化の順に直す。区切りごとに画面を撮って screen-auditor に見せて commit。push と tofu 反映は確認不要。好みが分かれる所（Finder の機能の選び方）は仮決定で進めて確認一覧に積む。日英の両方の文言を入れる。
+- フェーズ 1（不具合 2・7・8・17）と 3 の一部（1・3・4・5・6）は済み。理由と確かめは decisions.md 12-06。7（一括の有効・無効が遅い）は原因を測っただけで縮めていない。8 は配信の確かめができず（ヘッドレスでは配信が始まらない）型・lint のみ。
+- 残り: フェーズ 2（FaceEmo。10 は直した・9 と 11 が未着手）・フェーズ 4（12〜16）・フェーズ 5（18〜23）・7 の縮め。
+- 手元の検証環境（plum-avatar）は立てたまま。backend のファイルを保存すると Unity を巻き込む。**plum-avatar の Assets を `<scratchpad>/plum-assets.tar` に控えた**。終わりに控えから戻す（`git checkout` は使わない）。
+
 ### 12-05 夜: 英語の画面に日本語のまま出ていた文を直した（Unity 側の例外・backend の残り。push 済み・tofu へ反映済み）
 - 本人の依頼: `docs/i18n-remaining.md` の 1・2 を直す。済んだら push・tofu 反映（確認不要）。
 - できたこと: Unity 側の例外とエラー行 約 250 か所（コード 193 個）を `UnibridgeError`（新しい `unity-editor/UnibridgeErrors.cs`。配置の一覧にも足した）の `ub:<code>{…} 英語` にし、backend が `unity.<code>` の CodedError に直し、辞書の `error.unity.*` で訳す。ジョブの失敗の理由・履歴の失敗の理由・作成やクローンの失敗も同じ形で運ぶ（worker の入口）。ジョブの名前・画像だけの会話の題・BLM のダウンロード名・作成とクローンの進み具合・再開の文も訳す。`unity/log.ts` の日本語の照合を外した。理由は decisions.md 12-05「英語の画面に日本語のまま出ていた文を直した」、仕様は SPEC の「全体」2 項目め。

@@ -1388,17 +1388,29 @@ public static partial class UnibridgeTools
 
     private static bool DropAssetInto(EditorWindow w, WindowInputEvent spec)
     {
-        if (string.IsNullOrEmpty(spec.assetPath))
-            throw new UnibridgeError("windows.drop_asset_path_required", "DropAsset requires assetPath");
-        UnityEngine.Object obj = AssetDatabase.LoadMainAssetAtPath(spec.assetPath);
-        if (obj == null)
-            throw new UnibridgeError("windows.asset_not_found", $"Asset not found: {spec.assetPath}", "path", spec.assetPath);
+        // ★Hierarchy の物（objectId）も落とせる。FaceEmo の Target Avatar のような、シーンの物を入れる欄に
+        //   Hierarchy から運んでも入らなかった（2026-12-06、本人の報告）
+        UnityEngine.Object obj;
+        if (!string.IsNullOrEmpty(spec.objectId))
+        {
+            obj = ObjectOfId(spec.objectId);
+            if (obj == null)
+                throw new UnibridgeError("windows.object_not_found", $"GameObject not found: {spec.objectId}", "id", spec.objectId);
+        }
+        else
+        {
+            if (string.IsNullOrEmpty(spec.assetPath))
+                throw new UnibridgeError("windows.drop_asset_path_required", "DropAsset requires assetPath");
+            obj = AssetDatabase.LoadMainAssetAtPath(spec.assetPath);
+            if (obj == null)
+                throw new UnibridgeError("windows.asset_not_found", $"Asset not found: {spec.assetPath}", "path", spec.assetPath);
+        }
 
         var pos = new Vector2(spec.x, spec.y);
         Func<Event, bool> send = ev => IsVirtualWindow(w) ? VirtualSendEvent(w, ev) : w.SendEvent(ev);
         DragAndDrop.PrepareStartDrag();
         DragAndDrop.objectReferences = new[] { obj };
-        DragAndDrop.paths = new[] { spec.assetPath };
+        DragAndDrop.paths = string.IsNullOrEmpty(spec.objectId) ? new[] { spec.assetPath } : new string[0];
         DragAndDrop.visualMode = DragAndDropVisualMode.None;
         try
         {
@@ -1616,6 +1628,8 @@ public static partial class UnibridgeTools
         public string character;
         /// <summary>落とすアセットのパス（DropAsset のみ。`Assets/...`）</summary>
         public string assetPath;
+        /// <summary>落とすシーンの物の id（DropAsset のみ。GlobalObjectId。assetPath の代わり）</summary>
+        public string objectId;
         /// <summary>入れる色（SetColor のみ。"RRGGBBAA"）</summary>
         public string color;
         /// <summary>HDR の色の明るさ（SetColor のみ。2 の何乗倍か。HDR の欄のときだけ効く）</summary>

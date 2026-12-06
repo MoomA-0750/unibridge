@@ -655,6 +655,8 @@ export type EditorWindowInputEvent = {
   character?: string;
   /** DropAsset で落とすアセット（`Assets/...`） */
   assetPath?: string;
+  /** DropAsset で落とすシーンの物（GlobalObjectId。assetPath の代わり） */
+  objectId?: string;
   /** SetColor で入れる色（"RRGGBBAA"） */
   color?: string;
   /** SetColor で、HDR の色の明るさ（2 の何乗倍か） */

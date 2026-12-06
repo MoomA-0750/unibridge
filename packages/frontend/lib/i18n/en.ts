@@ -2560,6 +2560,7 @@ export const en: Record<keyof typeof ja, string> = {
   "error.unity.windows.not_found": "Window not found: id={id}",
   "error.unity.windows.target_not_supported": "Can't set a target for this window (parent: {kind}). Only floating windows (HostView) support it.",
   "error.unity.windows.lock_not_supported": "This window can't be locked ({type} has no isLocked)",
+  "error.unity.windows.object_not_found": "GameObject not found: {id}",
   "error.unity.windows.asset_not_found": "Asset not found: {path}",
   "error.unity.windows.invalid_object_id": "Invalid GlobalObjectId: {id}",
   "error.unity.windows.gameobject_not_found": "GameObject not found: {id}",
