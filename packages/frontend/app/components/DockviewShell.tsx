@@ -6,6 +6,7 @@ import {
   type IDockviewHeaderActionsProps,
   DockviewReact,
   type DockviewApi,
+  type DockviewTheme,
   type DockviewReadyEvent,
   type SerializedDockview,
 } from "dockview-react";
@@ -325,6 +326,13 @@ function activateFirst(api: DockviewApi, id: PanelId | undefined) {
  * @param primaryIds タブレット/PC幅で左に固定するパネル。
  *   複数渡すと**上から順に縦に積む**（省略時は全部タブにまとめる）
  */
+const dockTheme: DockviewTheme = {
+  name: "dark",
+  className: "dockview-theme-dark",
+  colorScheme: "dark",
+  tabAnimation: "smooth",
+};
+
 export function DockviewShell({
   panels,
   scope,
@@ -788,7 +796,9 @@ export function DockviewShell({
         tabComponents={tabComponents}
         rightHeaderActionsComponent={addTabButton}
         onReady={onReady}
-        className="dockview-theme-dark unibridge-dock"
+        className="unibridge-dock"
+        // タブを運ぶとき、ほかのタブが避けて余白を開ける（dockview 組み込みの 'smooth'）
+        theme={dockTheme}
         // 浮いた窓はタブの帯を掴んで動かす（別の題名の帯を付けない）
         floatingGroupDragHandle="tabbar"
       />

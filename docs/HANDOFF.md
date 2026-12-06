@@ -4,7 +4,7 @@
 - 【反映】push 済み・tofu へ反映済み（e378ab1、DEPLOY-END・health ok。反映前は裏の仕事なし）。
 - 12-06 続き: **フェーズ 2（9・11）と フェーズ 4 の 12〜15・16（Hierarchy のみ）が済み**（理由は decisions.md 12-06「FaceEmo」「Hierarchy・上のバー」「16」）。9 は窓の幅の縮め（最小幅の広い窓をタブに収める）と、アバターの行の FaceEmo ボタン（`UnibridgeFaceEmoLaunch.cs` のメニュー項目＋menu-run）。新規作成・復元の経路は未確認。FaceEmo 窓のアイコンボタンが無地に見える（前からか未確認）。
 - 残り（次のセッションがやる順）:
-  1. 16 のパネルのタブの運び（dockview）。
+  1. ~~16 のパネルのタブの運び~~ 済み（dockview の `tabAnimation: 'smooth'` を theme に渡した。decisions.md 12-06「16」）。
   2. ~~フェーズ 5~~ 済み（Files の Finder 化。本人の決めで情報オン・プレビューオフ・タグ入り〔端末に覚える〕・一覧は残す。decisions.md 12-06）。**tofu へは c8d83e4 までを反映済み。タグと既定の変更は未反映**（夜間モードのため反映は積んだ）。
   3. ~~7~~ Hierarchy 側は済み（set-active の 1 回の仕事）。Inspector の複数選択の窓の撮り直し（約 18 秒）は未対応。
   4. 終わりに plum-avatar を控え（`~/plum-assets.tar`）から戻す（FaceEmo のランチャーをシーンに足して保存・Hierarchy の並べ替えを試した跡がある）。push・tofu 反映。
