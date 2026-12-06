@@ -39,6 +39,7 @@ type Kind =
   | "label"
   | "icon"
   | "region"
+  | "rowOn"
   | "backdrop";
 
 function kindOf(e: EditorWindowElement): Kind | null {
@@ -57,6 +58,8 @@ function kindOf(e: EditorWindowElement): Kind | null {
   // 色の欄（押すと色を選ぶ窓が開く）と、その中の色見本（Unity が色を返す）
   if (s === "colorfield") return "color";
   if (s === "colorswatch") return "swatch";
+  // 選んだ行の地（選択窓の一覧など。Unity は文字の無い「on」の行を敷いて選びを見せる）。描かないと選んだ印が出ない
+  if (e.on && !e.text && !e.image && /resultlabel|^pr label$|^tv (line|selection)/.test(s)) return "rowOn";
   if (/button|^tab|^toolbar$/.test(s) && e.text) return "button";
   if (e.text) return "label";
   if (e.image) return "icon";
@@ -632,9 +635,12 @@ export function NativeWindowView({
   /**
    * ★倍率は UNITY_ZOOM で固定する。パネルの幅に合わせて縮めると、Unity の部品だけ文字と行が
    *   周りより小さくなった（本人の指摘）。幅はタブの幅に合わせて Unity に組み直させ
-   *   （EditorWindowsPanel の fitWidth）、それより広く組む窓は横に送って見る
+   *   （EditorWindowsPanel の fitWidth）、それより広く組む窓は横に送って見る。
+   *   ただし窓の最小の幅がタブより広い窓（FaceEmo は 1068 点）は、横に送ると右の部品に届かず
+   *   「かなり操作できない」ので、そのときだけタブの幅に収まるまで縮める（下の scale）
    */
-  const scale = UNITY_ZOOM;
+  /** この窓を入れている箱（タブ）の幅（px）。縮めるかどうかの見込みに使う */
+  const [availPx, setAvailPx] = useState<number | null>(null);
   // Project からアセットを落とす: 落とした点（窓の座標）へ Unity の中でドラッグ＆ドロップする。
   // 物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトならコンポーネントとして付く
   // 窓は帯（Unity の描画の範囲）ごとに切って積むので、落とした点がどの帯かで窓の座標に戻す
@@ -675,6 +681,19 @@ export function NativeWindowView({
     ...elements.map((e, i) => Math.min(boxes ? boxes[i].x + boxes[i].w : e.x + e.w, e.cx + e.cw + (boxes ? boxes[i].x - e.x : 0))),
   );
   const height = Math.max(meta?.height ?? 0, ...elements.map((e) => Math.min(e.y + e.h, e.cy + e.ch)));
+  const scale =
+    !ownBodies && clipTop === 0 && availPx && width * UNITY_ZOOM > availPx + 2
+      ? Math.max(0.5, availPx / width)
+      : UNITY_ZOOM;
+  useEffect(() => {
+    const parent = outerRef.current?.parentElement;
+    if (!parent) return;
+    const measure = () => setAvailPx(parent.clientWidth || null);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [meta?.id]);
 
 
   if (!meta) return null;
@@ -777,6 +796,8 @@ export function NativeWindowView({
           const key = `${i}-${e.style}`;
 
           switch (kind) {
+            case "rowOn":
+              return <span key={key} aria-hidden className={`${styles.nativeEl} ${styles.nativeRowOn}`} style={box} />;
             case "backdrop":
               return (
                 e.style === "PreToolbar" && onPreviewMenu ? (
@@ -994,6 +1015,11 @@ export function NativeWindowView({
                   fontWeight: bold ? 600 : undefined,
                   whiteSpace: e.wordWrap ? "normal" : "nowrap",
                   ...(fold && e.text ? { paddingLeft: fold.x + fold.w - e.x + 3 } : null),
+                  // 一覧の行の字の左に、同じ位置で絵（アイコン）が重なっているときは、絵の分だけ字をずらす
+                  ...(/resultlabel/i.test(e.style) &&
+                  elements.some((o) => o !== e && o.image && o.x >= e.x && o.x < e.x + 4 && Math.abs(o.y - e.y) < 3)
+                    ? { paddingLeft: 20 }
+                    : null),
                 },
                 onClick: () => canPress && onPress(click(e), anchorOf(e)),
               };

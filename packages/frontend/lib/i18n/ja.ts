@@ -1422,6 +1422,7 @@ export const ja = {
   "hierarchy.add.done_not_found":
     "{name} を追加しましたが、Hierarchyの中に見つけられなかったためInspectorは開けませんでした",
 
+  "hierarchy.launch_faceemo": "FaceEmo を開く",
   "hierarchy.delete.label": "{name} を削除",
   "hierarchy.delete.confirm":
     "{name} とその配下をすべて削除します。戻すときは履歴パネルから、この操作の直前に戻せます",

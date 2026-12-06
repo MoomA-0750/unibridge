@@ -1547,6 +1547,26 @@ input.field[type="search"] {
   font-style: italic;
 }
 
+/* 行の右端の小さな操作（FaceEmo を開く） */
+.hierarchyRowAction {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.hierarchyRowAction:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
+
 .hierarchyComponentCount {
   margin-left: auto;
   color: var(--muted);
@@ -3602,6 +3622,12 @@ input.field[type="search"] {
 .nativeObjectPicker:hover:not(:disabled) {
   color: var(--foreground);
   background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
+
+/* 選んだ行の地（選択窓の一覧）。字は上に重なる */
+.nativeRowOn {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 30%, transparent);
+  pointer-events: none;
 }
 
 .nativeOn {

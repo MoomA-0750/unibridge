@@ -52,7 +52,8 @@ type MenuCatalogValue = {
   result: MenuRunResult | null;
   clearResult: () => void;
   loadCatalog: (rebuild: boolean) => Promise<void>;
-  runItem: (entry: MenuItemEntry) => Promise<void>;
+  /** `targetId` を渡すと、その GameObject を選んだものとして実行する（行のボタンから） */
+  runItem: (entry: MenuItemEntry, targetId?: string) => Promise<void>;
   selectedId: string | null;
   /** 一覧を見ている（Menus パネル・開いているメニュー）。見ている数を数え、戻す関数を返す */
   watch: () => () => void;
@@ -159,7 +160,7 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
     }
   };
 
-  const runItem = async (entry: MenuItemEntry) => {
+  const runItem = async (entry: MenuItemEntry, targetId?: string) => {
     if (running) return;
 
     // 未保存の編集を黙って捨てない。メニューはシーンを作り替えることがある
@@ -176,7 +177,7 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
       const job = await submitMenuRunJob(
         entry.path,
         entry.method,
-        selectedId ?? undefined,
+        targetId ?? selectedId ?? undefined,
         scenePath
       );
       jobId = job.id;

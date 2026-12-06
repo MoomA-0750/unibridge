@@ -105,6 +105,7 @@
 
 ## 5. Hierarchy
 
+- VRCAvatarDescriptor を持つ行（アバターの根）の右端に、FaceEmo が入っていれば「FaceEmo を開く」ボタン（笑顔のアイコン）を出す。押すと、その行のアバターで FaceEmo を開く（既にあるランチャー、なければ復元の控え、なければ新しく作る。FaceEmo が Unity の Hierarchy に描く起動ボタンと同じ処理）。Unity 側は `Tools/Unibridge/Launch FaceEmo for Selected Avatar`（`unity-editor/UnibridgeFaceEmoLaunch.cs`）で、メニューからも使える。確かめ方: FaceEmo の入ったプロジェクトで、アバターの行にボタンが出て、押すと FaceEmo のタブが開く。（仮）
 - 開いているシーン、または Prefab の GameObject の階層を、Unity と同じ形の木で出す。検索できる。検索欄では Unity と同じく「t:型」（コンポーネントの型の名前。大文字・小文字は区別しない）で、その型を持つ物に絞れ、名前の語と組み合わせられる。確かめ方: plum-avatar で「t:VRCAvatarDescriptor」と打つと Plum だけ、「t:skinnedmeshrenderer costume」で Costume_ の8件が出る（2026-11-06）。（仮）
 - 行のチェックで GameObject の有効/無効を切り替えられる。押したらその場でチェックが変わり、書き込みは裏で順に行う（続けて押しても待たない。失敗したら Unity の値に戻り、理由を出す）。（仮）
 - 取り直しの最中の「取得中」は、一覧を押し下げずに上へ重ねて出す。書いたあとの読み直しでは出さない。（仮）
@@ -221,6 +222,8 @@
 - 仮の窓を画面なしで描く回（Repaint）には、捨てる描き先を当てる。記録の仕組みが拾わない描き方（色を選ぶ窓の色見本など）が GPU に描いても、Unity が落ちない。確かめ方: Directional Light の Inspector で Color の欄を押して色を選ぶ窓を開き、その窓の中身を取る（`POST /api/editor-windows/:id/elements`）。常駐が落ちずに、R・G・B・A と16進の欄が返る。（仮）
 - 色を選ぶ窓は、本物と同じ大きさ（幅 233）で開く。（仮）
 - Unity の窓のタブから開いた小窓（物の欄の ◉ で開く選択窓・色を選ぶ窓・選択式の欄のメニュー）は、Unity と同じく元の窓の上に浮かせて出す。元の窓は下に見えたまま（押せない）。小窓の題と閉じる（右上の ×）は小窓の枠に付け、小窓の外を押しても閉じる。画面に収まらない小窓は、開いたときに Unity 側の窓を画面に収まる大きさに縮める（中身が並び直る）。確かめ方: Inspector の Unity's own view で Animator の Controller の ◉ を押すと、Inspector の上に選択窓が浮かび、選んで × で閉じると欄に入っている。幅 400px でも選択窓が画面に収まる。（仮）
+- 小窓の一覧（選択窓の物の一覧など）は、選んでいる行に地の色を付ける（Unity が描く選びの印を出す）。選ぶと欄に名前が入る。確かめ方: FaceEmo のランチャーの Target Avatar の ◉ を押し、Plum を押すと行が色付き、欄に「Plum (VRC Avatar Descriptor)」と出る。（仮）
+- 窓の最小の幅がタブより広い窓（FaceEmo は 1068 点）は、横に送らず、タブの幅に収まるまで縮めて出す（0.5 倍まで。Inspector のように自前の描画を重ねる窓は縮めず、今までどおり 1.25 倍）。右の部品（「Open Gesture Table」「Apply to Avatar」）にも届く。確かめ方: 幅の狭いタブで FaceEmo の窓を開き、右端のボタンまで見えて押せること。（仮）
 - Animator・Animation・Timeline は専用のパネル（「＋」から開く）。Unity の窓を映すと、ステートの図は画面なしの Unity では描かれず、VRChat のアバターは Avatar Descriptor のレイヤーにコントローラーを持つので、中身を Unity から読んで画面で描く。Animation と Animator は編集でき、Timeline は今は見るだけ。（仮）
   - Animator: 選んだ物の Animator と Avatar Descriptor のレイヤー（Base・Additive・Gesture・Action・FX など）から、上の切り替えでコントローラーを選ぶ。Project で .controller を選んでもよい。左に Layers と Parameters（型と既定値）、右にステートの図（Entry・Any State・Exit・既定のステートはオレンジ・子のステートマシンはダブルクリックで入り、上のパンくずで戻る）。ステートや線を押すと、モーション・Speed・Write Defaults・Behaviour・遷移の条件を下に出す。モーションのクリップを押すと Animation パネルで開く。図はドラッグで動かし、ホイールか2本指で拡大縮小する
   - Animator の編集（Unity の Animator の窓と同じ）: Parameters で型と名前を入れて足す・「×」で消す・既定値を直す（Trigger は除く）。図の空いた所を右クリック（指は長押し）で「ステートを追加」。ステートは引いて動かす。ステートを押すと、名前・モーション（コントローラーの中のクリップか None）・Speed・Write Defaults を直し、「既定にする」「遷移を作る」（次に押したステートか Exit が行き先。Esc でやめる）「ステートを削除」ができる。Any State を押すと「遷移を作る」。遷移の線を押すと、ステートと Any State から出る遷移の Has Exit Time・Exit Time・Duration・条件（パラメーター・比べ方・値。型に合わせて選べる比べ方が変わる）を直して「反映」、「遷移を削除」ができる。新しい遷移は Unity の既定（Exit Time あり 0.75、0.25 秒）。ステートマシンの出入りの遷移は Unity の窓で直す。1回の操作が .controller を書き換える1件の仕事で、操作履歴に載る（.controller を控えて戻せる）。ステートは常駐の中の番号で指すので、常駐が起き直したあとは読み直してから直す。図は開いたときだけ全体に合わせ、直すたびには動かさない

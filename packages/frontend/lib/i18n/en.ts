@@ -1371,6 +1371,7 @@ export const en: Record<keyof typeof ja, string> = {
   "hierarchy.add.done_not_found":
     "Added {name}, but it could not be found in the hierarchy, so the inspector could not be opened",
 
+  "hierarchy.launch_faceemo": "Launch FaceEmo",
   "hierarchy.delete.label": "Delete {name}",
   "hierarchy.delete.confirm":
     "This deletes {name} and everything under it. To get it back, return to just before this operation from the History panel",

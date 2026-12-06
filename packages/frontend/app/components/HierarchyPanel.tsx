@@ -157,6 +157,9 @@ function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
   return null;
 }
 
+/** 選んだアバターで FaceEmo を開く（`unity-editor/UnibridgeFaceEmoLaunch.cs`） */
+const FACEEMO_LAUNCH_MENU = "Tools/Unibridge/Launch FaceEmo for Selected Avatar";
+
 /**
  * 木の1行。**memo で包み、渡す関数は変わらないものにする**（選び直し・入力のたびに、
  * 骨まで含めて数百行を全部描き直していた）
@@ -178,7 +181,10 @@ const TreeRow = memo(function TreeRow({
   hidden,
   unpickable,
   onVisibility,
+  onLaunchFaceEmo,
 }: {
+  /** アバターの根の行に出す FaceEmo の起動ボタン（FaceEmo が入っていなければ undefined） */
+  onLaunchFaceEmo?: (node: GameObjectNode) => void;
   /** Scene で隠している（Hierarchy の目）。null は印を出さない（Prefab を開いている間） */
   hidden: boolean | null;
   /** Scene で押せない */
@@ -324,6 +330,19 @@ const TreeRow = memo(function TreeRow({
             {node.components.length}
           </span>
         </button>
+        {/* Unity の Hierarchy では FaceEmo が、アバターの行の右端に起動ボタンを描く。ここでも同じ所に出す */}
+        {onLaunchFaceEmo && node.components.some((c) => /(^|\.)VRCAvatarDescriptor$/.test(c)) && (
+          <button
+            type="button"
+            className={styles.hierarchyRowAction}
+            tabIndex={-1}
+            title={t("hierarchy.launch_faceemo")}
+            aria-label={t("hierarchy.launch_faceemo")}
+            onClick={() => onLaunchFaceEmo(node)}
+          >
+            <Icon name="smile" size={14} />
+          </button>
+        )}
       </div>
     </li>
   );
@@ -895,6 +914,14 @@ export function HierarchyPanel() {
   // 行に渡す関数は変わらないものにする（TreeRow の memo を効かせる）。中身は最新の値で動く
   // 中身は下（使う関数がそろってから）で毎回差し替える
   const rowActions = useRef<RowActions>({ select: () => {}, menu: () => {}, drag: () => {}, move: () => {} });
+  /** FaceEmo が入っているか（選んだアバターで開くメニュー項目が一覧にある）。入っていれば、アバターの行に起動ボタンを出す */
+  const faceEmoEntry = catalog?.items.find((it) => it.path === FACEEMO_LAUNCH_MENU);
+  const onLaunchFaceEmo = useCallback(
+    (n: GameObjectNode) => {
+      if (faceEmoEntry) void runItem(faceEmoEntry, n.id);
+    },
+    [faceEmoEntry, runItem],
+  );
   const onRowToggleActive = useCallback((n: GameObjectNode) => void toggleActive(n), [toggleActive]);
   /** 目・押す印を押した。選んでいる物の上ならまとめて（Unity と同じ）。Alt は子を巻き込まない */
   const visActions = useRef<(n: GameObjectNode, what: "hidden" | "picking", alt: boolean) => void>(() => {});
@@ -1235,6 +1262,7 @@ export function HierarchyPanel() {
               hidden={dumpedScenePath ? visibility.hidden.has(row.node.id) : null}
               unpickable={dumpedScenePath ? visibility.unpickable.has(row.node.id) : null}
               onVisibility={onRowVisibility}
+              onLaunchFaceEmo={faceEmoEntry ? onLaunchFaceEmo : undefined}
             />
             </Fragment>
           ))}
