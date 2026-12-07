@@ -1223,6 +1223,33 @@ export function EditorWindowsPanel({
    *   上の帯にあって分かりにくかった。元の窓は下に残したまま（押せない）にする
    */
   const popupOpen = !!(fixed && shot?.meta && shot.meta.id !== fixedWindowId);
+  // ★小窓（選ぶ窓・メニュー・色）は Esc で閉じる。選ぶ窓は開いたらすぐ検索欄に打てる（Unity と同じ）
+  const popupRef = useRef<HTMLDivElement>(null);
+  const popupId = popupOpen ? shot!.meta!.id : null;
+  const focusedPopupRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (popupId === null) return;
+    // 撮り直しで欄が作り直されると焦点が外れるので、画面全体で受ける（変換中の Esc は変換の取り消し）
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeInlineRef.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [popupId]);
+  useEffect(() => {
+    if (popupId === null) {
+      focusedPopupRef.current = null;
+      return;
+    }
+    if (focusedPopupRef.current !== popupId) {
+      const field = popupRef.current?.querySelector<HTMLElement>("input[type=text]");
+      (field ?? popupRef.current)?.focus();
+      if (popupRef.current?.contains(document.activeElement)) focusedPopupRef.current = popupId;
+    }
+  });
   const mainShot = popupOpen ? baseShot : shot;
   const popupEntry = popupOpen ? windows?.items.find((i) => i.id === shot!.meta!.id) : undefined;
 
@@ -1748,6 +1775,9 @@ export function EditorWindowsPanel({
             }}
           >
             <div
+              ref={popupRef}
+              tabIndex={-1}
+              onKeyDown={(e) => e.stopPropagation()}
               className={styles.unityPopup}
               role="dialog"
               aria-label={popupEntry?.title ?? ""}

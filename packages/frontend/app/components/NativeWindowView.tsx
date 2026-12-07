@@ -156,7 +156,8 @@ export function click(e: EditorWindowElement): EditorWindowInputEvent[] {
 
 /**
  * テキスト欄に値を入れる。IMGUI のテキスト欄は**クリックすると中身が全選択される**ので、
- * 押してから文字を打つと置き換わる（F34-4）。最後に Return で確定する
+ * 押してから文字を打つと置き換わる（F34-4）。最後に Return で確定する。
+ * ★検索欄は Return を送らない（打つそばから絞り込む欄で、選ぶ窓では Return が「選んで閉じる」になる）
  */
 function typeInto(e: EditorWindowElement, value: string): EditorWindowInputEvent[] {
   const at = centerOf(e);
@@ -166,6 +167,16 @@ function typeInto(e: EditorWindowElement, value: string): EditorWindowInputEvent
     // 直前に同じ欄を編集していると後ろに足されるので、明示的に全選択する
     { type: "SelectAll", ...at },
     ...[...value].map((c) => ({ type: "KeyDown" as const, ...at, character: c })),
+    ...(e.style === "ToolbarSearchTextField"
+      ? value === ""
+        ? [{ type: "KeyDown" as const, ...at, key: "Backspace" }]
+        : []
+      : confirmKeys(at)),
+  ];
+}
+
+function confirmKeys(at: { x: number; y: number }): EditorWindowInputEvent[] {
+  return [
     { type: "KeyDown", ...at, key: "Return" },
     // ★本物の Enter は「キー Return」と「文字 '\n'」の2つのイベントになる。確定してから反映する
     //   文字欄（DelayedTextField。Inspector の名前など）は文字の方で確定するので、両方送る
@@ -467,18 +478,32 @@ function TextInput({
   disabled: boolean;
   onCommit: (value: string) => void;
 }) {
+  // ★検索欄は Unity と同じく打つそばから絞り込む。送っている間も欄は無効にせず（焦点が外れる）、
+  //   撮り直した古い字で打ちかけを上書きしない
+  const search = element.style === "ToolbarSearchTextField";
   const [value, setValue] = useState(element.text);
   /** 最後に送った値。撮り直しで element.text が変わるまで同じ値を送り直さない */
   const committed = useRef<string | null>(null);
   // 撮り直しで中身が変わったら、打っている値を合わせる（描く途中で。effect だと一度古い値で描いていた）
   const [seenText, setSeenText] = useState(element.text);
-  if (seenText !== element.text) {
+  if (!search && seenText !== element.text) {
     setSeenText(element.text);
     setValue(element.text);
   }
   useEffect(() => {
-    committed.current = null;
-  }, [element.text]);
+    if (!search) committed.current = null;
+  }, [search, element.text]);
+  useEffect(() => {
+    // 前の分を Unity が受けている間は待ち、終わったら最後に打った字を送る
+    if (!search || disabled || value === (committed.current ?? element.text)) return;
+    const id = window.setTimeout(() => {
+      committed.current = value;
+      onCommit(value);
+    }, 400);
+    return () => window.clearTimeout(id);
+    // onCommit は描くたびに変わるので見ない
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, disabled, value, element.text]);
   // ★値の字が欄からあふれると頭や末尾が欠けた（View Position の Y「1.098」の 8）。Murecho は Unity の字より
   //   幅が広い。あふれるときだけ字を縮める（10px まで）
   const ref = useRef<HTMLInputElement>(null);
@@ -502,7 +527,7 @@ function TextInput({
       type="text"
       className={styles.nativeInput}
       value={value}
-      disabled={disabled}
+      disabled={disabled && !search}
       onChange={(ev) => setValue(ev.target.value)}
       // ★確定を送るのは blur の1か所だけ。Enter でも送ると、送信中に欄が無効になって
       //   blur が起き、**同じ値を2回打つ**（2回目は全選択されず後ろに足された。実測
