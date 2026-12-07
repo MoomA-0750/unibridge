@@ -1208,6 +1208,46 @@ async function consoleToolbarStays() {
   console.log("ok consoleToolbarStays");
 }
 
+/** キーボードでタブを移ると枠が見える。低い窓の右下で開いた右クリックのメニューは窓の中に収まる */
+async function keyboardTabsAndEdgeMenus() {
+  const { ctx, page } = await openProject("ja");
+  const scene = page.getByRole("tab", { name: /^Scene/ }).first();
+  await scene.focus();
+  await page.keyboard.press("ArrowRight");
+  const ring = await page.evaluate(() => {
+    const s = getComputedStyle(document.activeElement, "::after");
+    return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`;
+  });
+  assert.ok(ring.startsWith("solid 2px") && !ring.includes("rgba(0, 0, 0, 0)"), `タブの枠: ${ring}`);
+  await ctx.close();
+
+  const low = await openProject("ja", { width: 900, height: 600 });
+  const box = await low.page.locator(".dv-groupview").filter({ has: low.page.getByRole("tab", { name: /^Hierarchy/ }) }).first().boundingBox();
+  await low.page.mouse.click(box.x + box.width - 40, Math.min(box.y + box.height, 600) - 20, { button: "right" });
+  const menu = low.page.locator('[role="menu"]').first();
+  await menu.waitFor();
+  await low.page.waitForTimeout(500);
+  const r = await menu.evaluate((m) => m.parentElement.getBoundingClientRect().toJSON());
+  assert.ok(r.top >= 0 && r.left >= 0 && r.bottom <= 600 && r.right <= 900, `メニューは窓の中: ${JSON.stringify(r)}`);
+  // 子のあるメニューを矢印で開いても、はみ出さない
+  const parent = menu.locator('[aria-expanded="false"]').first();
+  if (await parent.count()) {
+    await parent.focus();
+    await low.page.keyboard.press("ArrowRight");
+    await low.page.waitForTimeout(500);
+    // 外の枠（スクロールする箱）が窓の中。中の項目は送って押せる
+    const q = await low.page.locator('[class*="popupMenu"]').first().evaluate((m) => m.getBoundingClientRect().toJSON());
+    assert.ok(q.top >= 0 && q.bottom <= 600 && q.right <= 900, `開いた後も窓の中: ${JSON.stringify(q)}`);
+    await low.page.keyboard.press("End");
+    await low.page.waitForTimeout(300);
+    const f = await low.page.evaluate(() => document.activeElement.getBoundingClientRect().toJSON());
+    assert.ok(f.top >= q.top - 1 && f.bottom <= q.bottom + 1, `末尾の項目まで送れる: ${JSON.stringify(f)}`);
+  }
+  if (process.env.SHOT) await low.page.screenshot({ path: `${process.env.SHOT}/edge-menu-low.png` });
+  await low.ctx.close();
+  console.log("ok keyboardTabsAndEdgeMenus");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -1219,8 +1259,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"], busyStreamNoStorm: ["ja"], manyTabsActiveVisible: ["en"], consoleToolbarStays: ["en"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate, busyStreamNoStorm, manyTabsActiveVisible, consoleToolbarStays };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"], busyStreamNoStorm: ["ja"], manyTabsActiveVisible: ["en"], consoleToolbarStays: ["en"], keyboardTabsAndEdgeMenus: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate, busyStreamNoStorm, manyTabsActiveVisible, consoleToolbarStays, keyboardTabsAndEdgeMenus };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

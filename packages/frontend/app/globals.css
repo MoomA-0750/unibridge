@@ -742,6 +742,13 @@ code {
   min-width: 0;
 }
 
+/* ★キーボードでタブを移っても、どこにいるのか見えなかった（dockview の枠は区切り線の色で、islands では透明） */
+.dv-tabs-container > .dv-tab.dv-tab:focus-visible::after {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+
 /* 選んでいるタブを縮めてよいのは、帯があふれているとき（lib/crowded-tabs.ts が data-crowded を立てる）と
    狭い帯だけ。★いつも縮めてよいにしていたので、あふれた帯で選んでいるタブだけが幅 16px まで潰れた */
 .dv-tabs-container[data-crowded] > .dv-tab.dv-active-tab {
