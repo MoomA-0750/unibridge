@@ -1221,6 +1221,10 @@ public static partial class UnibridgeTools
             return;
         }
         Debug.Log($"{WindowTag} モーダルの仮の窓を開きました。閉じるまで待ちます: {w.GetType().FullName}");
+        // ★今のイベントは入れ子の描画で失われる。戻さないと、ツールが閉じたあとに続けて読んで落ちる
+        //   （FaceEmo の取り込みは確認ダイアログを2つ続けて出し、2つめが Event.current を読む）。
+        //   画面外の描画の中でないとき（メニューの実行から）は下の控えが働かないので、ここで持つ
+        var outerEvent = (Event)vEventCurrent.GetValue(null);
         OuterImguiState outer = SuspendOuterImgui();
         try
         {
@@ -1245,6 +1249,7 @@ public static partial class UnibridgeTools
         finally
         {
             ResumeOuterImgui(outer);
+            Event.current = outerEvent;
         }
         virtualWindows.RemoveAll(x => x == null);
         if (w != null)
