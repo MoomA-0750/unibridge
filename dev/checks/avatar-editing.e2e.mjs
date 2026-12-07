@@ -192,6 +192,86 @@ async function thumbnailsLoad() {
   console.log("ok thumbnailsLoad");
 }
 
+/** Hierarchy の ↓ は選択も移る（Delete の確認はその物の名前） */
+async function hierarchyArrows() {
+  const { ctx, page, avatar } = await openProject("ja");
+  await avatar.click();
+  const selected = () => page.locator('[class*="hierarchyRowSelected"]').allInnerTexts();
+  await page.waitForTimeout(1000);
+  const before = await selected();
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(1500);
+  const after = await selected();
+  assert.equal(after.length, 1);
+  assert.notDeepEqual(after, before, "選択が移る");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), after[0].trim(), "焦点と選択が同じ行");
+  await ctx.close();
+  console.log("ok hierarchyArrows");
+}
+
+/** Files の矢印キーで選択が移り、リストの → でフォルダが開く。名前の欄を Esc でやめたあともキーが効く */
+async function filesArrows() {
+  const { ctx, page } = await openProject("ja");
+  const row = (p) => page.locator(`li[data-entry-path="${p}"]`);
+  await row("Assets").getByRole("button").last().click();
+  const sub = row("Assets/_ubtest");
+  await sub.waitFor();
+  const paths = await page.locator("li[data-entry-path]").evaluateAll((els) => els.map((e) => e.dataset.entryPath));
+  await page.locator('[data-shortcut-scope="project"]').focus();
+  const selected = () => page.locator('li[data-entry-path][class*="fileRowOn"]').evaluateAll((els) => els.map((e) => e.dataset.entryPath));
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await selected(), [paths[0]]);
+  while ((await selected())[0] !== "Assets/_ubtest") await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await page.locator('li[data-entry-path^="Assets/_ubtest/"]').first().waitFor();
+  await page.keyboard.press("ArrowDown");
+  const child = (await selected())[0];
+  assert.ok(child.startsWith("Assets/_ubtest/"), `中の行へ移る: ${child}`);
+  await page.keyboard.press("F2");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  await page.keyboard.press("F2");
+  await page.locator('li[data-entry-path] input').waitFor({ timeout: 3000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  await page.keyboard.press("ArrowLeft");
+  assert.deepEqual(await selected(), ["Assets/_ubtest"], "← で親へ");
+  await ctx.close();
+  console.log("ok filesArrows");
+}
+
+/** ☰ の子メニューは押しても開いたまま。☰・ビルド対象は Esc で閉じる。＋のメニューは矢印キーで移れる */
+async function menusByKeys(locale) {
+  const { ctx, page } = await openProject(locale);
+  const menus = page.getByRole("menu");
+  await page.locator("header").getByRole("button").first().click();
+  const go = page.getByRole("menuitem", { name: "GameObject", exact: true });
+  await go.click();
+  await page.waitForTimeout(300);
+  assert.equal(await go.getAttribute("aria-expanded"), "true", "押しても開いたまま");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  assert.equal(await menus.count(), 0, "Esc で閉じる（☰）");
+  await page.locator("header").getByRole("button", { name: /^(PC|Quest|Android|iOS|ビルド対象|Build target)/ }).first().click();
+  await menus.first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  assert.equal(await menus.count(), 0, "Esc で閉じる（ビルド対象）");
+  const plus = page.getByRole("button", { name: /^(作成|Create)$/ }).first();
+  await plus.click();
+  await menus.first().waitFor();
+  const focused = () => page.evaluate(() => `${document.activeElement?.getAttribute("role")}:${document.activeElement?.textContent}`);
+  const first = await focused();
+  assert.ok(first.startsWith("menuitem:"), `開いたら項目へ焦点: ${first}`);
+  await page.keyboard.press("ArrowDown");
+  assert.notEqual(await focused(), first, "↓ で次の項目へ");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  assert.equal(await plus.evaluate((el) => document.activeElement === el), true, "閉じたら「＋」へ戻る");
+  await ctx.close();
+  console.log(`ok menusByKeys ${locale}`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -203,8 +283,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

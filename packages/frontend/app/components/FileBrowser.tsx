@@ -475,7 +475,7 @@ export function FileBrowser({
   /** 選んでいるもの（右クリック・長押しした物が選択に入っていればまとめて、でなければその物だけ） */
   const targetsOf = (entry: FileEntry): FileEntry[] => {
     if (!ms.has(entry.path) || ms.selected.length < 2) return [entry];
-    return (shown ?? []).filter((e) => ms.has(e.path));
+    return listRows.map((r) => r.entry).filter((e) => ms.has(e.path));
   };
   /** 運ぶもの。選んでいる物の1つから運び始めたら、選んでいる物をまとめて運ぶ */
   const dragOf = (entry: FileEntry): DraggedAsset | null => {
@@ -542,6 +542,19 @@ export function FileBrowser({
   const [renaming, setRenaming] = useState<string | null>(null);
   /** 消す前の確認を出しているもの */
   const [confirmDelete, setConfirmDelete] = useState<FileEntry[] | null>(null);
+  /**
+   * 操作のあと、一覧が出たら焦点を戻す先（行のパス。null はパネル）。名前の変更・複製・削除で一覧を
+   * 読み直すと焦点がページに落ち、続けてキーが効かなかった
+   */
+  const [focusWanted, setFocusWanted] = useState<{ path: string | null } | null>(null);
+  const entryButton = (path: string): HTMLElement | null => {
+    const el = [...(rootRef.current?.querySelectorAll<HTMLElement>("[data-entry-path]") ?? [])].find(
+      (x) => x.dataset.entryPath === path,
+    );
+    if (!el) return null;
+    // リストの行は li で、中の名前のボタン（開閉の矢印ではない方）に焦点を置く
+    return el.tagName === "BUTTON" ? el : el.querySelector<HTMLElement>(`button.${styles.fileRowInner}`);
+  };
 
   // ★速く移ると、前のフォルダの返事が後から届いて今のフォルダの一覧を上書きしていた。
   //   いちばん新しい読み込みの返事だけを使う（2026-11-15）
@@ -643,8 +656,11 @@ export function FileBrowser({
       setImportDone(t("files.duplicated", { name: entry.name, newName }));
       notifyAssetsChanged();
       await load(currentPath);
+      if (res?.path) setSelected(res.path);
+      setFocusWanted({ path: res?.path ?? entry.path });
     } catch (e) {
       setError(e);
+      setFocusWanted({ path: entry.path });
     } finally {
       setImporting(null);
     }
@@ -652,6 +668,16 @@ export function FileBrowser({
 
   // .meta は出さない（Unity が1ファイルごとに作る管理用のファイルで、全部並ぶと一覧が倍になる）
   const shown = entries ? sortEntries(entries.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))).filter(tagOk), viewOpts.sortKey, viewOpts.sortDir) : null;
+  useEffect(() => {
+    if (!focusWanted || !loadedEntries || importing) return;
+    // ほかの所へ移っていたら、焦点は奪わない
+    const now = document.activeElement;
+    if (!now || now === document.body || rootRef.current?.contains(now))
+      ((focusWanted.path && entryButton(focusWanted.path)) || rootRef.current)?.focus();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFocusWanted(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusWanted, loadedEntries, importing]);
   // 指し示されたものが一覧に出たら、見える所まで送って光らせる（光りは CSS のアニメーションで消える）
   useEffect(() => {
     if (!pinged || !shown?.some((e) => e.path === pinged.path)) return;
@@ -683,9 +709,11 @@ export function FileBrowser({
       const res = await awaitJobResult<{ path: string }>(job.id, failKey);
       notifyAssetsChanged();
       await load(currentPath);
+      setFocusWanted({ path: res?.path ?? null });
       return res?.path ?? null;
     } catch (e) {
       setError(e);
+      setFocusWanted({ path: selected });
       return null;
     } finally {
       setImporting(null);
@@ -959,12 +987,45 @@ export function FileBrowser({
     onPointerCancel: bgTrigger.onPointerCancel,
   };
 
+  /**
+   * 矢印キーで選択を移す（Finder・Unity と同じ）。リストの ←→ はフォルダを閉じる・開く。
+   * アイコン表示の ↑↓ は1段ぶん移る
+   */
+  const moveByArrow = (key: string, shift: boolean) => {
+    const at = listRows.findIndex((r) => r.entry.path === selected);
+    const row = listRows[at];
+    let next = -1;
+    if (at < 0) next = 0;
+    else if (view === "icons") {
+      const tiles = [...(rootRef.current?.querySelectorAll<HTMLElement>("button[data-entry-path]") ?? [])];
+      const columns = Math.max(1, tiles.filter((x) => x.offsetTop === tiles[0]?.offsetTop).length);
+      next = at + (key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : key === "ArrowUp" ? -columns : columns);
+    } else if (key === "ArrowUp") next = at - 1;
+    else if (key === "ArrowDown") next = at + 1;
+    else if (key === "ArrowRight" && row.entry.type === "directory" && !found.searching) {
+      if (rowOpen.has(row.entry.path)) next = at + 1;
+      else toggleRow(row.entry.path);
+    } else if (key === "ArrowLeft") {
+      if (rowOpen.has(row.entry.path)) toggleRow(row.entry.path);
+      else if (row.depth > 0) next = listRows.findIndex((r) => r.entry.path === parentOf(row.entry.path));
+    }
+    const target = listRows[next]?.entry;
+    if (!target) return;
+    if (!ms.click(target.path, { shift })) choose(target);
+    entryButton(target.path)?.focus();
+  };
+
   /** キー操作（Unity と同じ）。名前を変えている間・文字を打つ欄では使わない */
   const onKeyDown = (e: React.KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || renaming) return;
-    const entry = shown?.find((x) => x.path === selected) ?? null;
+    const entry = listRows.find((r) => r.entry.path === selected)?.entry ?? null;
     const mod = e.ctrlKey || e.metaKey;
+    if (e.key.startsWith("Arrow") && !mod && !e.altKey) {
+      e.preventDefault();
+      moveByArrow(e.key, e.shiftKey);
+      return;
+    }
     const asset = entry && entry.path.startsWith("Assets/");
     const targets = entry ? targetsOf(entry) : [];
     if (mod && e.key.toLowerCase() === "a") ms.selectAll();
@@ -994,7 +1055,7 @@ export function FileBrowser({
     return IMAGE_EXT.test(entry.name) ? fileDownloadUrl(entry.path) : null;
   };
 
-  const paneEntry = shown?.find((x) => x.path === selected) ?? null;
+  const paneEntry = listRows.find((r) => r.entry.path === selected)?.entry ?? null;
   const previewPaneEl = viewOpts.previewPane ? (
     <aside className={styles.filePreviewPane} aria-label={t("files.show_preview")}>
       {paneEntry ? (
@@ -1034,7 +1095,10 @@ export function FileBrowser({
               }}
               renaming={renaming === entry.path}
               onRename={(name) => void rename(entry, name)}
-              onRenameCancel={() => setRenaming(null)}
+              onRenameCancel={() => {
+                  setRenaming(null);
+                  setFocusWanted({ path: entry.path });
+                }}
             />
           ))}
         </div>
@@ -1059,7 +1123,10 @@ export function FileBrowser({
                 setMenu({ entry, x, y });
               }}
               onRename={(name) => void rename(entry, name)}
-              onRenameCancel={() => setRenaming(null)}
+              onRenameCancel={() => {
+                  setRenaming(null);
+                  setFocusWanted({ path: entry.path });
+                }}
             >
               {found.searching && <span className={styles.fileFoundIn}>{foundIn(entry, currentPath)}</span>}
               <span className={styles.fileRowMeta}>
@@ -1117,6 +1184,7 @@ export function FileBrowser({
     <div
       className={styles.fileBrowser}
       data-shortcut-scope="project"
+      tabIndex={-1}
       ref={(el) => {
         rootRef.current = el;
         dropRef(el);

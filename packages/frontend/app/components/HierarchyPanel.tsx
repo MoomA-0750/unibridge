@@ -616,18 +616,26 @@ export function HierarchyPanel() {
     const hasChildren = row.node.children.length > 0;
     const open = isExpanded(row.node.id, row.depth);
 
+    // Unity と同じく、焦点と一緒に選択も移る（焦点の枠だけが動き、Delete は元の物に効いていた）。
+    // Shift を押していれば範囲を広げる
+    const go = (next: FlatRow | undefined) => {
+      if (!next) return;
+      focusNode(next.node.id);
+      rowActions.current.select(next.node, { shift: e.shiftKey });
+    };
+
     if (e.key === "ArrowDown") {
-      focusNode(flat[index + 1]?.node.id);
+      go(flat[index + 1]);
     } else if (e.key === "ArrowUp") {
-      focusNode(flat[index - 1]?.node.id);
+      go(flat[index - 1]);
     } else if (e.key === "ArrowRight") {
       // 閉じているなら開く。開いているなら最初の子へ（＝次の行）
       if (hasChildren && !open) setExpanded(row.node.id, true);
-      else if (hasChildren) focusNode(flat[index + 1]?.node.id);
+      else if (hasChildren) go(flat[index + 1]);
     } else {
       // 開いているなら閉じる。閉じている（子が無い）なら親へ戻る
       if (hasChildren && open) setExpanded(row.node.id, false);
-      else if (row.parentId) focusNode(row.parentId);
+      else if (row.parentId) go(flat.find((r) => r.node.id === row.parentId));
     }
   };
 

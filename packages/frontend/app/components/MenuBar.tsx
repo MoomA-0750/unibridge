@@ -136,7 +136,8 @@ function MenuList({
               aria-expanded={hasChildren ? open === n.key : undefined}
               title={n.hint}
               onClick={() => {
-                if (hasChildren) setOpen((o) => (o === n.key ? null : n.key));
+                // 横に出すときは、乗せただけで開いている。押して閉じない（開いたまま）
+                if (hasChildren) setOpen((o) => (narrow && o === n.key ? null : n.key));
                 else onPick(n);
               }}
             >
@@ -275,14 +276,21 @@ export function MenuBar() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  // 外を押したら閉じる
+  // 外を押す・Esc で閉じる
   useEffect(() => {
     if (!openTop) return;
     const onDown = (e: PointerEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpenTop(null);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenTop(null);
+    };
     document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [openTop]);
 
   const show = (id: PanelId) => panelHost?.showPanel(id);

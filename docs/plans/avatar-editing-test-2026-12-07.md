@@ -45,9 +45,9 @@
 | 5 | A | A4 | Prefab を Scene へ D&D しても何も起きない | 直した（Hierarchy の空き地と同じく一番上に置く・E2E dropPrefabOnScene。落とした点の位置には置かない） |
 | 6 | A | B3 | 125% 相当で Inspector の右側が切れる（1 回の観察） | 直した（Unity の Inspector の最小幅 275 点より細いとき 8 割まで縮める・E2E inspectorFitsNarrow） |
 | 7 | B | A3 | サムネイルが壊れ、Space のプレビューが空（画像の URL に project が無く 404） | 直した（画像の URL にプロジェクトを付ける・E2E thumbnailsLoad） |
-| 8 | B | A6・A8・B5 | 矢印キー: Hierarchy は枠だけ動き Delete は元の選択が対象／Files とポップアップは効かない | 未 |
-| 9 | B | A7 | Files で名前変更・複製・削除のあとキー操作が効かない（フォーカスが body） | 未 |
-| 10 | B | A5・B4 | ☰ の子メニューが押すと閉じる／☰・ビルド対象が Escape で閉じない | 未 |
+| 8 | B | A6・A8・B5 | 矢印キー: Hierarchy は枠だけ動き Delete は元の選択が対象／Files とポップアップは効かない | 直した（Hierarchy は選択も移る・Files は矢印で移る・ポップアップは↑↓。E2E hierarchyArrows・filesArrows・menusByKeys） |
+| 9 | B | A7 | Files で名前変更・複製・削除のあとキー操作が効かない（フォーカスが body） | 直した（複製・名前変更・削除のあと焦点が残るのを実際の操作で確認） |
+| 10 | B | A5・B4 | ☰ の子メニューが押すと閉じる／☰・ビルド対象が Escape で閉じない | 直した（E2E menusByKeys 日英） |
 | 11 | B | A11 | Unity の起動し直しのあと Inspector に内部 ID 入りの HTTP 400 が残る | 未 |
 | 12 | B | A9・A12・A13 | Create Empty が「＋」と右クリックに無い／左の木に右クリックメニューが無い／検索を消すと選んだ物が画面外 | 未 |
 | 13 | B | A10 | アップロードは 1 ファイルずつ・OS からの D&D は無反応 | 未 |

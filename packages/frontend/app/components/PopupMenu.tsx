@@ -91,6 +91,8 @@ function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
               role="menuitem"
               className={styles.menuBarItem}
               disabled={it.disabled}
+              aria-haspopup={hasChildren || undefined}
+              aria-expanded={hasChildren ? open === it.key : undefined}
               onClick={() => {
                 if (hasChildren) {
                   setOpen((o) => (o === it.key ? null : it.key));
@@ -180,10 +182,47 @@ export function PopupMenu({
     };
   }, [onClose]);
 
+  // ★キーだけでも使える: 開いたら先頭の項目へ焦点、↑↓で移り、→で下の階層を開き、閉じたら元の所へ戻す。
+  //   焦点が「＋」に残り、矢印キーで項目に移れなかった
+  // 開く前の焦点は描くときに覚える（効果の中で覚えると、開発用の二重実行でメニューの項目を覚える）
+  const [before] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    return () => {
+      // 項目の操作が別の所（名前の欄など）に焦点を移していたら、そのまま
+      const now = document.activeElement;
+      if ((!now || now === document.body) && before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, [before]);
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    const list = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const current = list[at];
+    let next: HTMLElement | undefined;
+    if (e.key === "ArrowDown") next = list[(at + 1) % list.length];
+    else if (e.key === "ArrowUp") next = list[(at <= 0 ? list.length : at) - 1];
+    else if (e.key === "Home") next = list[0];
+    else if (e.key === "End") next = list[list.length - 1];
+    else if (e.key === "ArrowRight" && current?.getAttribute("aria-expanded") === "false") current.click();
+    else if (e.key === "ArrowLeft" && current) {
+      const parent = current.closest(`.${styles.menuBarSubInline}`)?.previousElementSibling as HTMLElement | null;
+      const opened = current.getAttribute("aria-expanded") === "true" ? current : parent;
+      opened?.focus();
+      opened?.click();
+    } else if (e.key === "Tab") {
+      onClose();
+      return;
+    } else return;
+    e.preventDefault();
+    // 下のパネル（Hierarchy の木など）のキー操作まで動かさない
+    e.stopPropagation();
+    next?.focus();
+  };
+
   // ★body の直下に出す。パネルの帯の中（dockview の見出し）に置くと、帯が基準になって位置がずれ、
   //   長い一覧（パネルを足す「＋」）の上の方が画面の見出しの下に隠れて押せなかった
   return createPortal(
-    <div ref={ref} className={styles.popupMenu} style={{ left: pos.left, top: pos.top }}>
+    <div ref={ref} className={styles.popupMenu} style={{ left: pos.left, top: pos.top }} onKeyDown={onMenuKey}>
       <Items items={items} onDone={onClose} />
     </div>,
     document.body,

@@ -1039,6 +1039,11 @@ input.field[type="search"] {
   height: 100%;
 }
 
+/* キー操作を受けるためにパネル自体も焦点を持つ（枠は出さない） */
+.fileBrowser:focus {
+  outline: none;
+}
+
 .fileBrowserToolbar {
   display: flex;
   align-items: center;
