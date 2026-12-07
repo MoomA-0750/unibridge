@@ -545,7 +545,10 @@ async function dragFieldHighlight() {
   await avatar.click();
   const field = page.locator("[data-unity-drop]").first();
   await field.waitFor({ timeout: 120000 });
-  const row = page.locator('[data-entry-path="Assets"]').first();
+  await page.getByPlaceholder("名前で探す").first().click();
+  await page.keyboard.type(".mat");
+  const row = page.locator('[data-entry-path$=".mat"]').first();
+  await row.waitFor({ timeout: 60000 });
   const from = await row.boundingBox();
   const to = await field.boundingBox();
   await page.mouse.move(from.x + 60, from.y + from.height / 2);
