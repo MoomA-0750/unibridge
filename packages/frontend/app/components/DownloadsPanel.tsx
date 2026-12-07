@@ -253,6 +253,8 @@ export function DownloadsPanel({
   const entries = found.searching ? found.results : loadedEntries;
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<unknown>(null);
+  /** 操作（置く・展開など）の失敗。★一覧の読み込みの失敗（error）と分ける。操作のあとの読み直しが error を消すので、理由が一瞬で消えていた */
+  const [actionError, setActionError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // 展開・配置の途中で更新すると、終わったかが分からなくなり押し直してしまう。離れる前に確かめる
   useLeaveWarning(busy !== null);
@@ -421,6 +423,7 @@ export function DownloadsPanel({
     if (r !== root) {
       setEntries(null);
       setNotice(null);
+      setActionError(null);
       setQuery("");
     }
     setRoot(r);
@@ -438,12 +441,12 @@ export function DownloadsPanel({
 
   const run = async (key: string, work: () => Promise<string | null>) => {
     setBusy(key);
-    setError(null);
+    setActionError(null);
     setNotice(null);
     try {
       setNotice(await work());
     } catch (e) {
-      setError(e);
+      setActionError(e);
     } finally {
       setBusy(null);
       void load(root, path);
@@ -495,7 +498,7 @@ export function DownloadsPanel({
         const res = await setCurrentProject(project.id);
         onCurrentChange?.(res.current ?? project);
       } catch (e) {
-        setError(e);
+        setActionError(e);
         return;
       }
     }
@@ -507,12 +510,12 @@ export function DownloadsPanel({
   //   押せず、終わると展開したフォルダへ勝手に移っていた）。進み具合は上の一覧と、右上の Unity の
   //   状態から開く「裏の仕事」に出る。終わったら知らせて、今見ている場所を読み直す
   const extract = (zip: string, name: string) => {
-    setError(null);
+    setActionError(null);
     setNotice(null);
     void extractDownload(zip)
       .then(() => toast(t("downloads.extracted", { name })))
       .catch((e) => {
-        setError(e);
+        setActionError(e);
         toast(t("downloads.extract_failed", { name }), "error");
       })
       .finally(() => void load(root, path));
@@ -897,7 +900,7 @@ export function DownloadsPanel({
                   <button
                     type="button"
                     className={`${styles.button} ${styles.buttonSm}`}
-                    onClick={() => void cancelBrowserDownload(d.id!).then(() => refreshActivity(), setError)}
+                    onClick={() => void cancelBrowserDownload(d.id!).then(() => refreshActivity(), setActionError)}
                   >
                     {t("tasks.cancel")}
                   </button>
@@ -1008,6 +1011,7 @@ export function DownloadsPanel({
       </div>
       {inZip && <p className={styles.muted}>{t(inPackage ? "downloads.in_package" : "downloads.in_zip")}</p>}
       {error !== null && <ErrorNotice error={error} />}
+      {actionError !== null && <ErrorNotice error={actionError} onDismiss={() => setActionError(null)} />}
       {notice && <p className={styles.muted}>{notice}</p>}
       {entries !== null && entries.length === 0 && !error && (
         <p className={styles.muted}>

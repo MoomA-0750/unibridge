@@ -2455,3 +2455,9 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 
 - Hierarchy 側は直した: `gameobject-op` に `set-active`（`targetIds`＋`active`）を足し、行のチェックと右クリックを、選んでいる複数の物なら 1 回の仕事で書く（保存 1 回）。3 つで確かめ、`set-active` の仕事が 1 つだけ走り、3 つとも切り替わった。
 - **Inspector の複数選択（Unity の窓）の遅さは直していない**: 押したあとの Unity の窓の撮り直しが約 18 秒（lilToon など重い IMGUI の描き直しが主）。Hierarchy の表示は上のとおり先に変わるので、本人が Hierarchy の行から切り替えれば待たされない。Inspector の窓の撮り直し自体を縮めるには、窓の描き直しを軽くする別の作りが要る。→ **12-06 夜に tofu（負荷が低い）で測り直した**: 3 つ選んで有効のチェックを押すと Hierarchy は 2.5 秒で反映、`elements` は 0.3〜1 秒。約 18 秒は手元の load 30 前後のせいで、直す作りは要らない。
+
+## 2026-12-07: Unity の失敗を実際に起こして日英で確かめる・失敗の理由が一瞬で消える不具合
+
+- Animator パネルで同じ名前のパラメーターを足すと、仕事は `ub:unity.animator.parameter_exists{"name":"Grounded"} …` で失敗する（tofu の salt-avatar-eval）が、画面には何も出なかった。原因は訳ではなく、失敗で `setError` したあと読み直し、読み込みの成功が `setError(null)` していたこと（前からの不具合）。同じ形は Files（`DownloadsPanel`: 置く・展開など）にもあった。操作の失敗を読み込みの失敗と別の state にし、「閉じる」を付けた。
+- 手元の Unity はライセンス切れ（Unity Hub がサインインを求める）で起動できないので、確かめは tofu の salt-avatar-eval で行う。画面は手元の dev（3107）から tofu の backend へトンネル（`ssh -L 3001:127.0.0.1:3001 tofu`）すると、反映せずに直しを確かめられる。
+- アップロードの SDK の無いときの分（`#else`）は、`-define:VRC_SDK_VRCSDK3` を外した rsp の csc で通った。

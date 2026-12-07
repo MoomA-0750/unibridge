@@ -197,6 +197,8 @@ export function AnimatorPanel() {
   const [tab, setTab] = useState<"layers" | "parameters">("layers");
   const { bumpHistory } = useHistory();
   const [busy, setBusy] = useState(false);
+  /** 編集の失敗。★読み込みの失敗（error）と分ける。失敗のあとの読み直しが成功すると error を消すので、理由が一瞬で消えていた */
+  const [editError, setEditError] = useState<unknown>(null);
   /** 遷移を作っている途中（元のステートか Any State。次に押した物が行き先） */
   const [linkFrom, setLinkFrom] = useState<{ kind: "state" | "any"; id: string; name: string } | null>(null);
   /** 図の空いた所の右クリック（ステートを足す）。gx・gy は図の座標 */
@@ -208,7 +210,7 @@ export function AnimatorPanel() {
     const controllerPath = dump?.controllerPath;
     if (!controllerPath || busy) return false;
     setBusy(true);
-    setError(null);
+    setEditError(null);
     try {
       const job = await submitAnimatorEdit({ controllerPath, ops, label });
       await awaitJobDone(job.id, "animator.edit_failed");
@@ -216,7 +218,7 @@ export function AnimatorPanel() {
       setReload((r) => r + 1);
       return true;
     } catch (e) {
-      setError(e);
+      setEditError(e);
       setReload((r) => r + 1);
       return false;
     } finally {
@@ -242,6 +244,7 @@ export function AnimatorPanel() {
     setLayerIndex(0);
     setMachineId(null);
     setSelected(null);
+    setEditError(null);
   }
   // 読み込みの印も、読み直すきっかけ（対象・選んだコントローラー・読み直し）が変わったときに描く途中で立てる
   const loadKey = target ? `${targetKey}|${pick ?? ""}|${reload}` : "";
@@ -355,6 +358,7 @@ export function AnimatorPanel() {
         </button>
         <LockButton locked={locked} onToggle={() => setLocked((l) => !l)} />
       </div>
+      {editError ? <ErrorNotice error={editError} onDismiss={() => setEditError(null)} /> : null}
       {error ? (
         <div className={styles.dockPanelBody}>
           <ErrorNotice error={error} onRetry={() => setReload((r) => r + 1)} />

@@ -1,3 +1,11 @@
+### 12-07: Unity の失敗の日英の確認・23 項目の未確認分（進行中）
+- 依頼（取りまとめ役）: 英語化した Unity の失敗を実際に起こして日英で確認、23 項目の未確認分（8・2・10・9）。**push・本番反映はしない**（要るものは確認一覧へ）。
+- 見つけて直した（**未検証・未 commit のおそれ。`git status` で確かめる**）: 操作の失敗の理由が読み直しで一瞬で消える（`AnimatorPanel.tsx`・`DownloadsPanel.tsx`）。SPEC「全体」・decisions.md 12-07 も更新済み。
+- 手元の Unity はライセンス切れ（確認一覧に記録）。確かめは tofu の salt-avatar-eval。控えは tofu の `C:\Users\MoomA\ub-app\verify-backup-20261207\`（salt-eval.tar と status.txt。もとの状態は変更 2 件: Salt_Chibi.unity・ProjectSettings.asset）。画面で何も保存していない。
+- 直しの確かめ方: `ssh -f -N -L 3001:127.0.0.1:3001 tofu` → 手元の dev（3107、起動中）で `/project/salt-avatar-eval` → Hierarchy で Chibi_SaltN_Kisekae → Animator の Parameters で「Grounded」を足す → 日英（cookie `unibridge-locale`）で理由が出たまま残ること。
+- 残り: 上の検証と commit → ほかの失敗の経路（同期の API の失敗・ベイクなど）の日英 → 8（Frame content のあとのドラッグ。tofu への配信はヘッドレスでも出るのを確認した）・2（値の変更で Scene が更新）・10（Hierarchy から FaceEmo の Target Avatar へ）・9（FaceEmo の新規作成・復元。終わったら控えから戻す）。
+- 片付け: この会話が立てた見えない Chrome（9333）、トンネル（3300・3001）、tofu の salt-avatar-eval の Unity と足した Animator パネル、agent-screen の Hub は閉じる（`agent-screen down` はしない。別の画面の「wave」がある）。手元の backend は止めた。
+
 ### 12-06: 本人が手で使って気になった 23 項目（進行中。計画は `docs/plans/manual-use-2026-12-06.md`）
 - 本人の依頼: `docs/requests/2026-12-06-manual-use.md` の 23 項目を、不具合 → Inspector・Hierarchy・メニューバー → Files の Finder 化の順に直す。区切りごとに画面を撮って screen-auditor に見せて commit。push と tofu 反映は確認不要。好みが分かれる所（Finder の機能の選び方）は仮決定で進めて確認一覧に積む。日英の両方の文言を入れる。
 - フェーズ 1（不具合 2・7・8・17）と 3 の一部（1・3・4・5・6）は済み。理由と確かめは decisions.md 12-06。7（一括の有効・無効が遅い）は原因を測っただけで縮めていない。8 は配信の確かめができず（ヘッドレスでは配信が始まらない）型・lint のみ。

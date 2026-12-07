@@ -5,7 +5,7 @@ import { ApiError } from "@/lib/api";
 import { isTransientError, onReconnectSignal } from "@/lib/connection";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 
-import { UiError } from "@/lib/i18n";
+import { parseCodedText, UiError } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n";
 import type { UnityActivity } from "@/lib/types";
 import { useLocale } from "../context/LocaleContext";
@@ -149,7 +149,8 @@ function ErrorBox({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () 
     ? error.status > 0
       ? t("error.title.api", { status: error.status })
       : t("error.title.offline")
-    : error instanceof UiError
+    : error instanceof UiError || (error instanceof Error && parseCodedText(error.message))
+      // ジョブの失敗は理由の分かった `ub:` の形の文字列で来る。「予期しない」と名乗らせない
       ? t("error.title.known")
       : t("error.title.unexpected");
 
