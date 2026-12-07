@@ -5,7 +5,7 @@ import path from "path";
 import crypto from "crypto";
 import { requireCurrentProjectPath, ProjectNotOpenError } from "../projects/manager.js";
 import { config } from "../config.js";
-import { runUnityJob, stopUnityDaemon, isUnityRunning } from "../unity/process.js";
+import { runUnityJob, isUnityRunning } from "../unity/process.js";
 import { apiError, CodedError } from "../api-errors.js";
 import { unityQueue } from "../jobs/queue.js";
 import { queuePackageImport } from "../files/package-import.js";
@@ -154,6 +154,18 @@ filesRouter.get("/content", (c) => {
   return c.json({ path: rel, content, hash: crypto.createHash("sha1").update(raw).digest("hex") });
 });
 
+/**
+ * 書き足したファイルを Unity に読み込ませる。起こし直すのはスクリプトを含むときだけで、
+ * 起こし直す前に未保存のシーンは保存される（worker の asset-refresh）。止まっていれば起こさない
+ * （次に起きたとき Unity が自分で読み込む）。書き込みは済んでいるので、積めなくても失敗にしない
+ */
+async function queueRefresh(abs: string): Promise<void> {
+  if (!isUnityRunning()) return;
+  await unityQueue
+    .add("asset-refresh", { name: "asset-refresh" as never, scripts: containsScripts(abs) } as never)
+    .catch(() => {});
+}
+
 /** ファイル書き込み（テキストの上書き保存） */
 filesRouter.put("/content", async (c) => {
   const projectRoot = currentProjectRootOrError(c);
@@ -187,7 +199,7 @@ filesRouter.put("/content", async (c) => {
   const hash = crypto.createHash("sha1").update(fs.readFileSync(target)).digest("hex");
   // スクリプト（コンパイルが要るもの）は常駐を起こし直して読み込ませる。ほかは読み込み直しだけ
   const rel2 = rel.replace(/\\/g, "/");
-  if (/\.(cs|asmdef|asmref|dll)$/i.test(rel2)) void stopUnityDaemon("スクリプトを書き換えたため");
+  if (/\.(cs|asmdef|asmref|dll)$/i.test(rel2)) await queueRefresh(target);
   // 止まっていれば起こさない（次に起きたとき Unity が自分で読み込む）
   else if ((rel2.startsWith("Assets/") || rel2.startsWith("Packages/")) && isUnityRunning()) {
     void runUnityJob({ executeMethod: "UnibridgeTools.RefreshAssets" }, () => {}).catch(() => {
@@ -384,7 +396,7 @@ filesRouter.post("/upload/:uploadId/complete", async (c) => {
   }
   uploads.delete(uploadId);
 
-  void stopUnityDaemon("プロジェクトにファイルが追加されたため");
+  await queueRefresh(state.finalPath);
   return c.json({ path: state.rel, saved: true });
 });
 
