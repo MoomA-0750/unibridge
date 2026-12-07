@@ -9937,3 +9937,13 @@ a.boothCard {
   background: var(--raised);
   border-radius: var(--radius);
 }
+
+/* 運んでいる間、指の下の自前の欄（落とすとここへ入る） */
+.ownRefField:global([data-asset-field-over]) {
+  box-shadow: 0 0 0 2px var(--accent);
+  border-radius: var(--radius);
+}
+
+.ownRefField:global([data-asset-field-over]) .ownRefMain {
+  background: color-mix(in srgb, var(--accent) 28%, var(--background));
+}

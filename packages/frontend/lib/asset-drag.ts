@@ -161,9 +161,20 @@ export function startAssetDrag(
   // VS Code・Unity と同じ）
   let hoverTab: Element | null = null;
   let tabTimer: number | undefined;
+  // 自前で描いた物を入れる欄（落とし先は Inspector の全体で、欄は目印だけ持つ）。指の下の欄を光らせる
+  let overField: Element | null = null;
+  const setField = (el: Element | null) => {
+    if (overField === el) return;
+    overField?.removeAttribute("data-asset-field-over");
+    overField = el;
+    overField?.setAttribute("data-asset-field-over", "");
+  };
   const place = (x: number, y: number) => {
     if (ghost) ghost.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
-    setOver(targetAt(x, y, asset), y);
+    const target = targetAt(x, y, asset);
+    setOver(target, y);
+    const field = document.elementFromPoint(x, y)?.closest("[data-unity-drop]") ?? null;
+    setField(field && target?.contains(field) ? field : null);
     const tab = document.elementFromPoint(x, y)?.closest(".dv-tab") ?? null;
     if (tab !== hoverTab) {
       hoverTab = tab;
@@ -276,6 +287,7 @@ export function startAssetDrag(
     window.removeEventListener("touchmove", onTouchMove, true);
     window.removeEventListener("touchend", onTouchEnd, true);
     window.removeEventListener("touchcancel", onTouchEnd, true);
+    setField(null);
     setOver(null);
     ghost?.remove();
     ghost = null;

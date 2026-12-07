@@ -719,6 +719,12 @@ code {
   background-color: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+/* 中の欄を指している間は、全体は光らせない（どこへ入るのかが分からなかった） */
+[data-asset-over]:has([data-asset-field-over]) {
+  outline: none;
+  background-color: transparent;
+}
+
 /* Hierarchy の行を運んでいる間、行の上・下の端（前へ・後ろへ）では、線を引かず、下の行が避けて 1 行ぶんの余白を開ける
    （真ん中は子へ＝枠）。★行の枠そのものは動かさず、中身だけ送る。枠まで動かすと、運んでいる指の下の行が
    入れ替わって「前へ」と「後ろへ」が行き来し、余白が開いたり閉じたりした */
