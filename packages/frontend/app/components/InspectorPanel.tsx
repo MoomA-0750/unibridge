@@ -767,7 +767,9 @@ function InspectorView({
       // 入力欄でEnterを押したら保存する。プロパティが数百行あると保存ボタンまで
       // スクロールするのが現実的でないため、キーボードだけで完結できるようにする
       onKeyDown={(e) => {
-        if (e.key !== "Enter" || disabled) return;
+        // ★日本語の変換を確定する Enter では保存しない。入力欄でないもの（ボタン）の Enter は、そのボタンに任せる
+        if (e.key !== "Enter" || disabled || e.nativeEvent.isComposing) return;
+        if (!(e.target instanceof HTMLInputElement)) return;
         e.preventDefault();
         onSubmit();
       }}

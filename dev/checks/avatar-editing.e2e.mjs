@@ -16,12 +16,7 @@ const b = await chromium.launch({ executablePath: "/usr/bin/chromium", headless:
 
 /** 既にある名前のパラメーターを足すと、理由が出たまま残り、「閉じる」で消える */
 async function operationErrorStays(locale) {
-  const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } });
-  await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
-  const page = await ctx.newPage();
-  await page.goto(`${FRONT}/project/${PROJECT}`, { waitUntil: "domcontentloaded" });
-  const avatar = page.getByText(AVATAR, { exact: false }).first();
-  await avatar.waitFor({ timeout: 300000 });
+  const { ctx, page, avatar } = await openProject(locale);
   const tab = page.getByRole("tab", { name: /^Animator/ });
   if ((await tab.count()) === 0) {
     const group = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first();
@@ -46,8 +41,88 @@ async function operationErrorStays(locale) {
   console.log(`ok operationErrorStays ${locale}`);
 }
 
+/** その場で開いたフォルダの中身は、アップロードのあと・開き直したときに読み直される（返事は差し替え。プロジェクトは変えない） */
+async function openFoldersReload(locale) {
+  const { ctx, page } = await openProject(locale);
+  let added = [];
+  await page.route((u) => u.pathname === "/api/files" && u.searchParams.get("path") === "Assets/_ubtest", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.entries.push(...added.map((name) => ({ name, path: `Assets/_ubtest/${name}`, type: "file", size: 1 })));
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.route("**/api/files/upload/**", (route) => route.fulfill({ json: { uploadId: "e2e", received: 1, size: 1 } }));
+  const list = page.locator('[data-entry-path="Assets"]');
+  await list.first().click();
+  const row = page.locator('[data-entry-path="Assets/_ubtest"]');
+  await row.waitFor({ timeout: 30000 });
+  const chevron = row.getByRole("button").first();
+  await chevron.click();
+  await page.locator('[data-entry-path^="Assets/_ubtest/"]').first().waitFor();
+  added = ["e2e_after_upload.png"];
+  await page.locator('input[type="file"]').first().setInputFiles({ name: "e2e.png", mimeType: "image/png", buffer: Buffer.from([0]) });
+  await page.locator('[data-entry-path="Assets/_ubtest/e2e_after_upload.png"]').waitFor({ timeout: 15000 });
+  await chevron.click();
+  added = ["e2e_after_reopen.png"];
+  await chevron.click();
+  await page.locator('[data-entry-path="Assets/_ubtest/e2e_after_reopen.png"]').waitFor({ timeout: 15000 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/open-folders-${locale}.png` });
+  await ctx.close();
+  console.log(`ok openFoldersReload ${locale}`);
+}
+
+/** 変換を確定する Enter では保存しない。確定したあとの Enter では保存する（保存の要求は止めるので値は変えない） */
+async function inspectorImeEnter() {
+  const { ctx, page, avatar } = await openProject("ja");
+  await avatar.click();
+  const group = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Inspector/ }) }).first();
+  await group.getByRole("button", { name: /この帯にパネルを追加|Add a panel/ }).first().click();
+  await page.getByRole("menuitem", { name: "プロパティ", exact: true }).click();
+  const field = page.locator('input[type="text"][class*="inspectorEditInput"]').first();
+  await field.waitFor({ timeout: 60000 });
+  const sent = [];
+  await page.route("**/api/**", (route) => {
+    const r = route.request();
+    if (r.method() === "GET" || !/apply-edit|set-values|"edits"/.test(r.postData() ?? "")) return route.fallback();
+    sent.push(`${r.method()} ${new URL(r.url()).pathname}`);
+    return route.abort();
+  });
+  await field.click();
+  await page.keyboard.press("End");
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "てすと", selectionStart: 3, selectionEnd: 3 });
+  await page.evaluate(() => addEventListener("keydown", (e) => (window.__composing = e.isComposing), { capture: true, once: true }));
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => window.__composing), true, "変換中の Enter として届いている");
+  await page.waitForTimeout(2000);
+  assert.deepEqual(sent, [], "変換中の Enter で保存しない");
+  await cdp.send("Input.insertText", { text: "てすと" });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(2000);
+  assert.equal(sent.length, 1, `確定後の Enter は保存する: ${sent}`);
+  // 足したパネルを閉じる（レイアウトは端末に覚えられるが、この見えないブラウザは捨てる）
+  await ctx.close();
+  console.log("ok inspectorImeEnter");
+}
+
+async function openProject(locale) {
+  const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } });
+  await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
+  const page = await ctx.newPage();
+  await page.goto(`${FRONT}/project/${PROJECT}`, { waitUntil: "domcontentloaded" });
+  const avatar = page.getByText(AVATAR, { exact: false }).first();
+  await avatar.waitFor({ timeout: 300000 });
+  return { ctx, page, avatar };
+}
+
+// ONLY=名前,名前 で一部だけ走らせる
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter };
 try {
-  for (const locale of ["ja", "en"]) await operationErrorStays(locale);
+  for (const [name, locales] of Object.entries(checks)) {
+    if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;
+    for (const locale of locales) await run[name](locale);
+  }
 } finally {
   await b.close();
 }
