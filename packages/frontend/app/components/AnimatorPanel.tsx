@@ -327,6 +327,17 @@ export function AnimatorPanel() {
 
   const selectedNodeData = graph?.nodes.find((n) => n.key === selected) ?? null;
   const selectedEdge = selected?.startsWith("e:") ? (graph?.edges.find((e) => `e:${e.from}>${e.to}` === selected) ?? null) : null;
+  const addParam = async () => {
+    const name = newParam.name.trim();
+    if (!name) return;
+    if (await edit([{ op: "add-param", paramName: name, paramType: newParam.type }], t("animator.label.add_param", { name })))
+      setNewParam((p) => ({ ...p, name: "" }));
+  };
+  const deleteState = async (state: { id: string; name: string }) => {
+    if (!machine) return;
+    if (await edit([{ op: "delete-state", machineId: machine.id, stateId: state.id }], t("animator.label.delete_state", { name: state.name })))
+      setSelected(null);
+  };
 
   return (
     <div className={styles.animPanel}>
@@ -484,7 +495,11 @@ export function AnimatorPanel() {
                     placeholder={t("animator.param_name")}
                     value={newParam.name}
                     onChange={(e) => setNewParam((p) => ({ ...p, name: e.target.value }))}
-                    onKeyDown={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      // 変換を確定する Enter では足さない
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) void addParam();
+                    }}
                   />
                   <button
                     type="button"
@@ -492,11 +507,7 @@ export function AnimatorPanel() {
                     disabled={busy || !newParam.name.trim() || !dump.controllerPath}
                     title={t("animator.add_param")}
                     aria-label={t("animator.add_param")}
-                    onClick={async () => {
-                      const name = newParam.name.trim();
-                      if (await edit([{ op: "add-param", paramName: name, paramType: newParam.type }], t("animator.label.add_param", { name })))
-                        setNewParam((p) => ({ ...p, name: "" }));
-                    }}
+                    onClick={() => void addParam()}
                   >
                     <Icon name="plus" size={14} />
                   </button>
@@ -619,10 +630,12 @@ export function AnimatorPanel() {
                   );
                 }}
                 onBackgroundMenu={(x, y, gx, gy) => setBgMenu({ x, y, gx, gy })}
+                onDeleteKey={() => selectedNodeData?.state && void deleteState(selectedNodeData.state)}
               />
             )}
             {linkFrom && <p className={styles.animLinkNote}>{t("animator.pick_destination")}</p>}
-            {!linkFrom && !selected && dump.controllerPath && <p className={styles.animEmptySmall}>{t("animator.edit_hint")}</p>}
+            {/* 消した物の選びが残っていても、案内は戻す */}
+            {!linkFrom && !selectedNodeData && !selectedEdge && dump.controllerPath && <p className={styles.animEmptySmall}>{t("animator.edit_hint")}</p>}
             {bgMenu && machine && (
               <PopupMenu
                 x={bgMenu.x}
@@ -661,7 +674,7 @@ export function AnimatorPanel() {
               />
             )}
             {selectedNodeData?.kind === "any" && machine && !linkFrom && (
-              <div className={styles.animDetail}>
+              <div className={styles.animDetail} data-anim-detail="">
                 <button
                   type="button"
                   className={styles.inspectorMinorButton}
@@ -673,7 +686,7 @@ export function AnimatorPanel() {
               </div>
             )}
             {(selectedNodeData?.state || selectedEdge) && (
-              <div className={styles.animDetail}>
+              <div className={styles.animDetail} data-anim-detail="">
                 {selectedNodeData?.state && machine && (
                   <StateDetail
                     key={`${selectedNodeData.state.id}:${selectedNodeData.state.name}:${selectedNodeData.state.motionPath}:${selectedNodeData.state.speed}`}
@@ -692,15 +705,7 @@ export function AnimatorPanel() {
                       )
                     }
                     onLink={() => setLinkFrom({ kind: "state", id: selectedNodeData.state!.id, name: selectedNodeData.state!.name })}
-                    onDelete={async () => {
-                      if (
-                        await edit(
-                          [{ op: "delete-state", machineId: machine.id, stateId: selectedNodeData.state!.id }],
-                          t("animator.label.delete_state", { name: selectedNodeData.state!.name }),
-                        )
-                      )
-                        setSelected(null);
-                    }}
+                    onDelete={() => void deleteState(selectedNodeData.state!)}
                   />
                 )}
                 {selectedNodeData?.state && selectedNodeData.state.blendTreeId && (
@@ -1013,6 +1018,9 @@ function TransitionEditor({
   const [conds, setConds] = useState(tr.conditions.map((c) => ({ ...c, threshold: String(c.threshold) })));
   const typeOf = (name: string) => parameters.find((p) => p.name === name)?.type;
   const num = (v: string, d: number) => (Number.isFinite(Number(v)) && v.trim() !== "" ? Number(v) : d);
+  // 開いたときの値と違うか。「反映」を押す前に別の所を押すと捨てられるので、直したことを見せる
+  const [initial] = useState(() => JSON.stringify([hasExitTime, exitTime, duration, conds]));
+  const dirty = JSON.stringify([hasExitTime, exitTime, duration, conds]) !== initial;
   return (
     <div className={styles.animTransEdit}>
       <label className={styles.animInline}>
@@ -1095,7 +1103,7 @@ function TransitionEditor({
               type="button"
               className={styles.animParamRemove}
               disabled={busy}
-              aria-label="remove"
+              aria-label={t("animator.remove_condition")}
               onClick={() => setConds((list) => list.filter((_, j) => j !== i))}
             >
               <Icon name="close" size={11} />
@@ -1117,8 +1125,8 @@ function TransitionEditor({
         </button>
         <button
           type="button"
-          className={styles.uploadButton}
-          disabled={busy}
+          className={dirty ? `${styles.uploadButton} ${styles.animApplyPending}` : styles.uploadButton}
+          disabled={busy || !dirty}
           onClick={() =>
             onApply({
               hasExitTime,
@@ -1133,6 +1141,11 @@ function TransitionEditor({
         <button type="button" className={styles.inspectorMinorButton} disabled={busy} onClick={onDelete}>
           {t("animator.delete_transition")}
         </button>
+        {dirty && (
+          <span className={styles.muted} role="status">
+            {t("animator.not_applied")}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -1161,6 +1174,7 @@ function AnimatorGraph({
   onEnter,
   onMoveNode,
   onBackgroundMenu,
+  onDeleteKey,
 }: {
   nodes: Node[];
   edges: Edge[];
@@ -1173,12 +1187,14 @@ function AnimatorGraph({
   onMoveNode?: (n: Node, x: number, y: number) => void;
   /** 空いた所の右クリック・長押し（画面の座標と図の座標） */
   onBackgroundMenu?: (x: number, y: number, gx: number, gy: number) => void;
+  /** 図で Delete（Mac は ⌘⌫）を押した */
+  onDeleteKey?: () => void;
 }) {
   const t = useT();
   const hostRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean; bg: boolean } | null>(null);
   const pinch = useRef<{ d: number; k: number; cx: number; cy: number; vx: number; vy: number } | null>(null);
   /** 引いているステート（図の座標でずらした量） */
   const [moving, setMoving] = useState<{ key: string; dx: number; dy: number } | null>(null);
@@ -1221,6 +1237,21 @@ function AnimatorGraph({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 選んだ物が下に出る詳細の欄に隠れるなら、図を上へずらす（引いて置いた直後に、置いたステートが見えなくなった）
+  useEffect(() => {
+    if (!selected) return;
+    const id = requestAnimationFrame(() => {
+      const host = hostRef.current;
+      const detail = host?.parentElement?.querySelector("[data-anim-detail]");
+      const picked = host?.querySelector("[data-picked]");
+      if (!detail || !picked) return;
+      const over = picked.getBoundingClientRect().bottom - (detail.getBoundingClientRect().top - 12);
+      if (over > 0) setView((v) => ({ ...v, y: v.y - over }));
+    });
+    return () => cancelAnimationFrame(id);
+    // 直して欄の背が伸びたときも合わせ直す
+  }, [selected, nodes, edges]);
+
   const center = new Map(nodes.map((n) => [n.key, { x: n.x + n.w / 2, y: n.y + STATE_H / 2 }]));
   const pairs = new Set(edges.map((e) => `${e.from}>${e.to}`));
 
@@ -1235,6 +1266,8 @@ function AnimatorGraph({
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    // ★右ボタンは捕まえない。捕まえると contextmenu の相手がこの枠になり、「ステートを追加」が出なかった
+    if (e.button === 2) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     window.clearTimeout(longPress.current);
@@ -1247,7 +1280,7 @@ function AnimatorGraph({
       }, 500);
     }
     if (pointers.current.size === 1) {
-      drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+      drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, bg: (e.target as SVGElement).dataset?.bg === "1" };
     } else if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       const r = hostRef.current!.getBoundingClientRect();
@@ -1290,7 +1323,8 @@ function AnimatorGraph({
     if (pointers.current.size === 0) {
       drag.current = null;
       // 動かさずに離した＝何も無い所を押した（ノード・線の押下はそちらで止める）
-      if (d && !d.moved && (e.target as SVGElement).dataset?.bg === "1") onSelect(null);
+      // 捕まえた後の pointerup の相手はこの枠なので、背景かどうかは押したときに覚える
+      if (d && !d.moved && d.bg) onSelect(null);
     }
   };
 
@@ -1298,6 +1332,14 @@ function AnimatorGraph({
     <div
       ref={hostRef}
       className={styles.animGraph}
+      // 押すと焦点が来て、Unity の Animator と同じく Delete で選んだステートを消せる
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key !== "Delete" && !(e.key === "Backspace" && e.metaKey)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onDeleteKey?.();
+      }}
       onWheel={onWheel}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -1359,6 +1401,7 @@ function AnimatorGraph({
             return (
               <g
                 key={key}
+                data-picked={selected === key ? "" : undefined}
                 onPointerDown={(ev) => ev.stopPropagation()}
                 onClick={() => onSelect(key)}
                 style={{ cursor: "pointer" }}
@@ -1386,6 +1429,7 @@ function AnimatorGraph({
             return (
               <g
                 key={n.key}
+                data-picked={isSel ? "" : undefined}
                 transform={`translate(${n.x + (moving?.key === n.key ? moving.dx : 0)},${n.y + (moving?.key === n.key ? moving.dy : 0)})`}
                 onPointerDown={(ev) => {
                   ev.stopPropagation();

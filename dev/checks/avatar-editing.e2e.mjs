@@ -911,6 +911,66 @@ async function openAnimator(page) {
   } else await tab.first().click();
 }
 
+/**
+ * Animator の編集（試験用の .controller）: 右クリックでステートを足す → 選ぶと詳細の欄に隠れない → Delete で消す →
+ * Ctrl+Z で戻る → Parameters は変換確定の Enter では足さず、次の Enter で足す。最後は全部 Ctrl+Z で戻す
+ */
+async function animatorEditing() {
+  const { ctx, page } = await openProject("ja");
+  await openAnimator(page);
+  await page.getByPlaceholder("名前で探す").first().fill("Salt_FX_Kisekae");
+  await page.locator('[data-entry-path$="Salt_FX_Kisekae.controller"]').first().click({ timeout: 60000 });
+  await page.getByRole("tab", { name: "Layers", exact: true }).click({ timeout: 120000 });
+  await page.getByRole("button", { name: /^Kemono_Ear Weight/ }).first().click({ timeout: 60000 });
+  const graph = page.locator('[class*="animGraph"]').first();
+  const added = page.locator('svg[role="img"] g').filter({ hasText: /^New State$/ }).last();
+  await page.waitForTimeout(3000);
+  const g = await graph.boundingBox();
+  await page.mouse.click(g.x + 130, g.y + g.height - 60, { button: "right" });
+  await page.getByRole("menuitem", { name: "ステートを追加" }).click();
+  await added.waitFor({ timeout: 120000 });
+  await added.click();
+  const detail = page.locator("[data-anim-detail]");
+  await detail.waitFor();
+  await page.waitForTimeout(1500);
+  const [node, panel] = [await added.boundingBox(), await detail.boundingBox()];
+  assert.ok(node.y + node.height <= panel.y, `選んだステートは詳細の欄の上に見える: ${node.y + node.height} / ${panel.y}`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/animator-state.png` });
+  // 背景を押すと選択が外れる
+  await page.mouse.click(g.x + 20, g.y + 20);
+  await detail.waitFor({ state: "detached" });
+  await added.click();
+  await page.keyboard.press("Delete");
+  await added.waitFor({ state: "detached", timeout: 120000 });
+  await page.waitForTimeout(3000);
+  assert.match(await undone(page), /削除/);
+  await added.waitFor({ timeout: 120000 });
+  await page.waitForTimeout(3000);
+  assert.match(await undone(page), /追加/);
+  await added.waitFor({ state: "detached", timeout: 120000 });
+
+  await page.getByRole("tab", { name: "Parameters", exact: true }).click();
+  const input = page.getByPlaceholder("名前", { exact: true });
+  await input.click();
+  const sent = [];
+  page.on("request", (r) => { if ((r.postData() ?? "").includes("animator-edit")) sent.push(r.postData()); });
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "みみ", selectionStart: 2, selectionEnd: 2 });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1500);
+  assert.equal(sent.length, 0, "変換中の Enter では足さない");
+  await cdp.send("Input.insertText", { text: "耳フラグ" });
+  await page.keyboard.press("Enter");
+  const row = page.locator('[class*="animParam"] [class*="animListName"]').filter({ hasText: "耳フラグ" });
+  await row.waitFor({ timeout: 120000 });
+  await page.waitForTimeout(3000);
+  await page.mouse.click(g.x + 20, g.y + 20); // 欄の中の Ctrl+Z は文字を戻すので、図に焦点を移す
+  assert.match(await undone(page), /耳フラグ/);
+  await row.waitFor({ state: "detached", timeout: 120000 });
+  await ctx.close();
+  console.log("ok animatorEditing");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -922,8 +982,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

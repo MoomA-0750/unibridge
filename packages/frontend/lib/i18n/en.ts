@@ -1888,6 +1888,8 @@ export const en: Record<keyof typeof ja, string> = {
   "animator.no_controller": "{name} has no controller (none on its Animator or in its Avatar Descriptor layers).",
   "animator.override_controller": "{name} is an Animator Override Controller and can't be shown here. Select its base .controller in the Project panel to view and edit the graph.",
   "animator.no_layers": "This controller has no layers.",
+  "animator.not_applied": "Not applied yet",
+  "animator.remove_condition": "Remove condition",
   "animator.controller": "Controller",
   "animator.reload": "Reload",
   "animator.lock": "Stop following the selection",

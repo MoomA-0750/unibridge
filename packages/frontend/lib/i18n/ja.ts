@@ -1944,6 +1944,8 @@ export const ja = {
   "animator.no_controller": "{name} にはコントローラーがありません（Animator にも Avatar Descriptor のレイヤーにも入っていません）。",
   "animator.override_controller": "{name} は Animator Override Controller のため、ここでは表示できません。元の .controller をプロジェクトで選ぶと、図を表示して編集できます。",
   "animator.no_layers": "このコントローラーにはレイヤーがありません。",
+  "animator.not_applied": "まだ反映していません",
+  "animator.remove_condition": "条件を削除",
   "animator.controller": "コントローラー",
   "animator.reload": "再読み込み",
   "animator.lock": "選択に合わせない",

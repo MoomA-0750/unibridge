@@ -8462,6 +8462,13 @@ img.objectPreviewLayer {
   justify-content: center;
   cursor: pointer;
 }
+/* 遷移の「反映」: まだ書いていない変更がある */
+.animApplyPending {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
 .animDetail {
   position: absolute;
   left: 8px;
@@ -8472,7 +8479,7 @@ img.objectPreviewLayer {
   padding: 8px 10px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  background: var(--panel);
   box-shadow: var(--shadow);
   font-size: var(--ui-font);
 }
