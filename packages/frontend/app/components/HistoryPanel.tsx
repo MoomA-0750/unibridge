@@ -54,6 +54,8 @@ function formatTime(iso: string, locale: Locale): string {
 
 function describeDetail(detail: HistoryDetail, t: T, locale: Locale): string {
   switch (detail.kind) {
+    case "undo-op":
+      return t(detail.action === "redo" ? "history.detail.redo" : "history.detail.undo");
     case "apply-edit":
       return t("history.detail.apply-edit", { count: detail.editCount });
     case "values-edit":
@@ -398,7 +400,8 @@ export function HistoryPanel() {
     setLoading(true);
     setError(null);
     try {
-      setData(await fetchHistory());
+      // 窓の操作の記録（最大50件）があっても、戻せる記録を上限の分まで見せる
+      setData(await fetchHistory(250));
     } catch (e) {
       setError(e);
     } finally {
@@ -448,7 +451,8 @@ export function HistoryPanel() {
           {t("history.newest_first")}
           {data
             ? t("history.count", {
-                count: data.entries.length,
+                // 上限は控えを取る記録の件数（窓の操作は別に数える）
+                count: data.entries.filter((e) => e.job !== "editor-window-input").length,
                 max: data.maxEntries,
               })
             : ""}
@@ -472,10 +476,21 @@ export function HistoryPanel() {
       )}
 
       <div className={styles.historyList}>
-        {data?.entries.map((entry) => {
+        {groupWindowInputs(data?.entries ?? []).map(({ entry, inputs }) => {
+          // Unity の窓の操作は控えも対象のファイルも無いので、続いた分を1行にまとめる
+          if (inputs > 0) {
+            return (
+              <div key={entry.id} className={styles.historyEntry} data-history-inputs={inputs}>
+                <div className={styles.historyInputs}>
+                  <span className={styles.historyTime}>{formatTime(entry.at, locale)}</span>
+                  <span>{t("history.window_inputs", { count: inputs })}</span>
+                </div>
+              </div>
+            );
+          }
           const isOpen = expanded.has(entry.id);
           const currentSha = entry.assetPath
-            ? (data.current[entry.assetPath] ?? null)
+            ? (data?.current[entry.assetPath] ?? null)
             : null;
           // 「この操作の直後の状態が、いまのファイルか」。意味があるのは
           // そのファイルのいちばん新しい記録だけ
@@ -503,7 +518,8 @@ export function HistoryPanel() {
                 <span className={styles.historySummary}>
                   <span className={styles.historyOp}>
                     {jobLabel(entry.job, t)}
-                    {entry.label ? tReason(entry.label) : describeDetail(entry.detail, t, locale)}
+                    {/* Undo／Redo の名前は表示の言語で組む（記録した時の言語の名前が残る） */}
+                    {entry.label && entry.detail.kind !== "undo-op" ? tReason(entry.label) : describeDetail(entry.detail, t, locale)}
                   </span>
                   <span className={styles.historyFile}>
                     {fileName(entry.assetPath, t)}
@@ -542,7 +558,7 @@ export function HistoryPanel() {
               {isOpen && (
                 <EntryDetail
                   entry={entry}
-                  revertability={data.revert[entry.id]}
+                  revertability={data?.revert[entry.id]}
                   currentSha={currentSha}
                   onReverted={handleReverted}
                 />
@@ -553,6 +569,18 @@ export function HistoryPanel() {
       </div>
     </div>
   );
+}
+
+/** 続いた Unity の窓の操作（成功したもの）を1つにまとめる。inputs はまとめた件数（0 はふつうの行） */
+function groupWindowInputs(entries: HistoryEntry[]): { entry: HistoryEntry; inputs: number }[] {
+  const out: { entry: HistoryEntry; inputs: number }[] = [];
+  for (const entry of entries) {
+    const input = entry.job === "editor-window-input" && entry.state === "completed" && !entry.snapshot;
+    const last = out[out.length - 1];
+    if (input && last && last.inputs > 0) last.inputs++;
+    else out.push({ entry, inputs: input ? 1 : 0 });
+  }
+  return out;
 }
 
 /**

@@ -1023,10 +1023,13 @@ export type HistoryJobName =
   /** SDK の Auto Fix（控えるのはシーンだけ） */
   | "upload-fix"
   /** 巻き戻し自体も記録される（戻したのを戻せる） */
-  | "history-revert";
+  | "history-revert"
+  /** Unity の窓への入力（控えは無い） */
+  | "editor-window-input";
 
 /** ジョブのデータ由来の事実（画面用の `label` とは別。こちらが正） */
 export type HistoryDetail =
+  | { kind: "undo-op"; action: string }
   | { kind: "gameobject-op"; action: string; count: number }
   | {
       kind: "apply-edit";

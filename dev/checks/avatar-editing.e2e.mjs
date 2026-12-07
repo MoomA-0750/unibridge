@@ -971,6 +971,26 @@ async function animatorEditing() {
   console.log("ok animatorEditing");
 }
 
+/** History: 続いた Unity の窓の操作は1行にまとめ、Undo の行は表示の言語で出す（履歴の返事は差し替え） */
+async function historyWindowInputs(locale) {
+  const { ctx, page } = await openProject(locale);
+  const entry = (i, job, detail, label = null) => ({ id: `e${i}`, jobId: `j${i}`, at: new Date(2026, 11, 7, 12, 0, 30 - i).toISOString(), job, assetPath: job === "undo-op" ? "Assets/a.unity" : null, assetKind: null, detail, label, snapshot: job === "undo-op" ? "files/a.unity" : null, snapshotError: null, sha256Before: null, sha256After: null, changed: false, chainBroken: false, state: "completed", error: null });
+  const input = { kind: "editor-window-input", windowId: 1, events: [], truncated: false };
+  const entries = [entry(0, "editor-window-input", input), entry(1, "editor-window-input", input), entry(2, "editor-window-input", input), entry(3, "undo-op", { kind: "undo-op", action: "undo" }, "元に戻す（Unity の Undo）")];
+  await page.route("**/api/history?**", (route) => route.fulfill({ json: { projectId: PROJECT, entries, current: {}, revert: {}, maxEntries: 200 } }));
+  await page.getByRole("tab", { name: /^(History|履歴|操作履歴)/ }).click();
+  const grouped = page.locator("[data-history-inputs]");
+  await grouped.waitFor({ timeout: 60000 });
+  assert.equal(await grouped.count(), 1);
+  assert.equal(await grouped.getAttribute("data-history-inputs"), "3");
+  assert.match(await grouped.innerText(), locale === "ja" ? /ウィンドウの操作（3 回）/ : /3 Unity window inputs/);
+  await page.getByText(locale === "ja" ? "元に戻す（Unity の Undo）" : "Undo (Unity)").waitFor();
+  await page.getByText(locale === "ja" ? /1件（上限200件）/ : /\b1\b.*200/).waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/history-${locale}.png` });
+  await ctx.close();
+  console.log(`ok historyWindowInputs ${locale}`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -982,8 +1002,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

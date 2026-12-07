@@ -1241,9 +1241,9 @@ export const en: Record<keyof typeof ja, string> = {
   "history.revert_keeps_snapshot":
     "The current state is kept as this revert\u2019s snapshot, so you can come back to it from the revert entry.",
   "history.warn_drifted":
-    "The current {file} contains changes made outside unibridge (there is no snapshot for them, so they are lost too).",
+    "The current {file} contains changes that are not in the history (such as Unity\u2019s Undo or edits in Unity or another app). There is no snapshot for them, so they are lost too.",
   "history.warn_chain_broken":
-    "Some of the changes being lost span edits made outside unibridge.",
+    "Some of the changes being lost span edits that are not in the history.",
   "history.reverting": "Reverting\u2026",
   "history.revert": "Revert",
   "history.fact.target": "File",
@@ -1275,7 +1275,7 @@ export const en: Record<keyof typeof ja, string> = {
   "history.newest_first": "Newest first",
   "history.count": " \u00b7 {count} (limit {max})",
   "history.intro_before":
-    "Every value edit, prefab addition, GameObject deletion and upload snapshots the scene or prefab as it was just before. Open a row and you can",
+    "Every operation that rewrites a file first snapshots it (scenes, prefabs, animations and so on). Open a row and you can",
   "history.intro_strong1": " revert to that point",
   "history.intro_middle": ". ",
   "history.intro_strong2": "Reverting works one file at a time",
@@ -1285,8 +1285,11 @@ export const en: Record<keyof typeof ja, string> = {
   "history.badge.failed": "failed",
   "history.badge.unchanged": "file unchanged",
   "history.badge.no_snapshot": "no snapshot",
-  "history.badge.chain_broken": "changed outside unibridge just before this",
-  "history.badge.drifted_after": "changed outside unibridge after this",
+  "history.badge.chain_broken": "unrecorded change just before this",
+  "history.badge.drifted_after": "unrecorded change after this",
+  "history.window_inputs": "{count, plural, one {# Unity window input} other {# Unity window inputs}} (can\u2019t be reverted from here)",
+  "history.detail.undo": "Undo (Unity)",
+  "history.detail.redo": "Redo (Unity)",
 
   "app.stale_build": "A new version of unibridge is available. Until you reload, this page will not take upload requests.",
   "app.reload": "Reload",

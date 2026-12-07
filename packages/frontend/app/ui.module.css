@@ -2383,6 +2383,15 @@ input.field[type="search"] {
   flex: none;
 }
 
+.historyInputs {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: var(--ui-font-small);
+}
+
 .historySummary {
   display: flex;
   flex-direction: column;

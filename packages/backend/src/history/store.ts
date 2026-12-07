@@ -13,6 +13,7 @@ import { getCurrentProject } from "../projects/manager.js";
 import type { AnyJobData } from "../jobs/types.js";
 import { adapterWritesScene, getToolAdapter } from "../tools/adapters.js";
 import { isInside } from "../files/paths.js";
+import { splitByRetention } from "./retention.js";
 
 // ---------------------------------------------------------------------------
 // 操作履歴の記録と、履歴からの巻き戻し（T1: 記録と表示 / T2: 巻き戻し）
@@ -267,10 +268,7 @@ function writeIndex(projectId: string, entries: HistoryEntry[]): void {
  * **索引だけ消して控えを残すと、ディスクを食う孤児になる。**
  */
 function pruneEntries(projectId: string, entries: HistoryEntry[]): HistoryEntry[] {
-  const max = config.historyMaxEntries;
-  if (max <= 0 || entries.length <= max) return entries;
-
-  const removed = entries.slice(0, entries.length - max);
+  const { kept, removed } = splitByRetention(entries, config.historyMaxEntries);
   for (const e of removed) {
     if (!e.snapshot) continue;
     try {
@@ -279,7 +277,7 @@ function pruneEntries(projectId: string, entries: HistoryEntry[]): HistoryEntry[
       reportLog("history", `[History] 控えの削除に失敗: ${e.snapshot}: ${err}`, "error");
     }
   }
-  return entries.slice(entries.length - max);
+  return kept;
 }
 
 // ---------------------------------------------------------------------------

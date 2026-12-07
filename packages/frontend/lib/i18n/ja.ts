@@ -1288,9 +1288,9 @@ export const ja = {
   "history.revert_keeps_snapshot":
     "現在の状態は控えとして残るため、巻き戻しの行から元に戻せます。",
   "history.warn_drifted":
-    "いまの {file} には、unibridge以外からの変更が含まれています（控えがないので一緒に失われます）。",
+    "いまの {file} には、履歴にない変更（Unity の Undo、Unity やほかのアプリでの編集など）が含まれています。控えがないので一緒に失われます。",
   "history.warn_chain_broken":
-    "失う変更の中に、unibridge以外からの変更をまたぐものがあります。",
+    "失う変更の中に、履歴にない変更をまたぐものがあります。",
   "history.reverting": "巻き戻し中…",
   "history.revert": "戻す",
   "history.fact.target": "対象",
@@ -1321,7 +1321,7 @@ export const ja = {
   "history.newest_first": "新しい順",
   "history.count": "・{count}件（上限{max}件）",
   "history.intro_before":
-    "値の編集・Prefabの追加・GameObjectの削除・アップロードのたびに、その直前のシーン／Prefabを控えています。行を開くと",
+    "ファイルを書き換える操作のたびに、直前のファイル（シーン・Prefab・アニメーションなど）を控えています。行を開くと",
   "history.intro_strong1": "その時点まで巻き戻せます",
   "history.intro_middle": "。",
   "history.intro_strong2": "巻き戻しの粒度はファイル単位",
@@ -1331,8 +1331,11 @@ export const ja = {
   "history.badge.failed": "失敗",
   "history.badge.unchanged": "ファイルは変わっていません",
   "history.badge.no_snapshot": "控えなし",
-  "history.badge.chain_broken": "この直前にunibridge以外からの変更あり",
-  "history.badge.drifted_after": "この後にunibridge以外からの変更あり",
+  "history.badge.chain_broken": "この直前に履歴にない変更あり",
+  "history.badge.drifted_after": "この後に履歴にない変更あり",
+  "history.window_inputs": "Unity のウィンドウの操作（{count} 回）。ここからは巻き戻せません",
+  "history.detail.undo": "元に戻す（Unity の Undo）",
+  "history.detail.redo": "やり直す（Unity の Redo）",
 
   "app.stale_build": "unibridge の新しいバージョンがあります。再読み込みするまで、この画面からはアップロードできません。",
   "app.reload": "再読み込み",
