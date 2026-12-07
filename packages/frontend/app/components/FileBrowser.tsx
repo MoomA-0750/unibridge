@@ -619,8 +619,9 @@ export function FileBrowser({
     const files = [...(fileList ?? [])];
     if (files.length === 0 || uploading) return;
     try {
-      const existing = new Set((await fetchFileList(dest)).entries.map((e) => e.name));
-      const names = files.map((f) => f.name).filter((n) => existing.has(n));
+      // Windows は大文字と小文字を区別しないので、区別せずに比べる（Foo.PNG が foo.png を黙って置き換えた）
+      const existing = new Set((await fetchFileList(dest)).entries.map((e) => e.name.toLowerCase()));
+      const names = files.map((f) => f.name).filter((n) => existing.has(n.toLowerCase()));
       if (names.length > 0) return setConfirmUpload({ files, dest, names });
     } catch (e) {
       return setError(e);
@@ -1110,7 +1111,10 @@ export function FileBrowser({
   /** キー操作（Unity と同じ）。名前を変えている間・文字を打つ欄では使わない */
   const onKeyDown = (e: React.KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || renaming) return;
+    // ★body に出すメニュー・確認の小窓のキーも React の親として届く。受けると、右クリックのメニューで
+    //   Enter を押しても項目でなくフォルダが開いた
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || renaming) return;
     const entry = listRows.find((r) => r.entry.path === selected)?.entry ?? null;
     const mod = e.ctrlKey || e.metaKey;
     if (e.key.startsWith("Arrow") && !mod && !e.altKey) {

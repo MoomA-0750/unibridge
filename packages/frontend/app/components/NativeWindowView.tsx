@@ -482,6 +482,7 @@ function TextInput({
   //   撮り直した古い字で打ちかけを上書きしない
   const search = element.style === "ToolbarSearchTextField";
   const [value, setValue] = useState(element.text);
+  const [composing, setComposing] = useState(false);
   /** 最後に送った値。撮り直しで element.text が変わるまで同じ値を送り直さない */
   const committed = useRef<string | null>(null);
   // 撮り直しで中身が変わったら、打っている値を合わせる（描く途中で。effect だと一度古い値で描いていた）
@@ -495,7 +496,8 @@ function TextInput({
   }, [search, element.text]);
   useEffect(() => {
     // 前の分を Unity が受けている間は待ち、終わったら最後に打った字を送る
-    if (!search || disabled || value === (committed.current ?? element.text)) return;
+    // 日本語の変換中は送らない（確定前のかなで絞り込まれた）。確定すると composing が下りて送る
+    if (!search || disabled || composing || value === (committed.current ?? element.text)) return;
     const id = window.setTimeout(() => {
       committed.current = value;
       onCommit(value);
@@ -503,7 +505,7 @@ function TextInput({
     return () => window.clearTimeout(id);
     // onCommit は描くたびに変わるので見ない
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, disabled, value, element.text]);
+  }, [search, disabled, composing, value, element.text]);
   // ★値の字が欄からあふれると頭や末尾が欠けた（View Position の Y「1.098」の 8）。Murecho は Unity の字より
   //   幅が広い。あふれるときだけ字を縮める（10px まで）
   const ref = useRef<HTMLInputElement>(null);
@@ -529,6 +531,8 @@ function TextInput({
       value={value}
       disabled={disabled && !search}
       onChange={(ev) => setValue(ev.target.value)}
+      onCompositionStart={() => setComposing(true)}
+      onCompositionEnd={() => setComposing(false)}
       // ★確定を送るのは blur の1か所だけ。Enter でも送ると、送信中に欄が無効になって
       //   blur が起き、**同じ値を2回打つ**（2回目は全選択されず後ろに足された。実測
       //   「Pattern APattern A」）。Enter はフォーカスを外すだけ

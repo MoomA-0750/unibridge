@@ -896,6 +896,9 @@ export function EditorWindowsPanel({
       const next = await captureSettled(w.id);
       setSelected({ id: w.id, generation: next.meta?.generation ?? w.generation });
       replaceShot(next);
+      // ★差し直しの失敗の表示から戻ると、このパネルは付け直しになり、差した合図を取りこぼす。
+      //   撮り終えたら知らせる（Inspector が薄いまま押せなくなった）
+      onRetargetedRef.current?.();
     }), 0);
     return () => window.clearTimeout(timer);
     // 開いたときに1回だけ

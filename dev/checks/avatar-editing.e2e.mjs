@@ -292,6 +292,7 @@ async function inspectorRetargets(locale) {
   assert.equal(await panel.getByRole("alert").count(), 0, "差し直している間はエラーを出さない");
   await panel.getByText("Transform", { exact: true }).first().waitFor({ timeout: 200000 });
   assert.ok(calls >= 3, `自分で差し直す: ${calls}`);
+  await panel.locator('[class*="windowStale"][inert]').waitFor({ state: "detached", timeout: 60000 }); // 差し直せたら押せる
   failures = 100;
   await page.getByText("Armature", { exact: false }).first().click();
   const alert = panel.getByRole("alert");
@@ -300,6 +301,24 @@ async function inspectorRetargets(locale) {
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/inspector-missing-${locale}.png` });
   await ctx.close();
   console.log(`ok inspectorRetargets ${locale}`);
+}
+
+/** 右クリックのメニューをキーで選んで Enter: 下の一覧（フォルダを開く）でなく項目が動く。名前の欄は Esc でやめる */
+async function filesMenuEnter() {
+  const { ctx, page } = await openProject("ja");
+  await page.locator('[data-entry-path="Assets"]').first().dblclick();
+  const folder = page.locator('[data-entry-path="Assets/_ubtest"]');
+  await folder.waitFor({ timeout: 60000 });
+  await folder.click({ button: "right" });
+  const rename = page.getByRole("menuitem", { name: /^名前を変更/ });
+  await rename.waitFor();
+  await rename.focus();
+  await page.keyboard.press("Enter");
+  await page.locator('input[value="_ubtest"]').waitFor({ timeout: 10000 });
+  await page.keyboard.press("Escape");
+  await folder.waitFor();
+  await ctx.close();
+  console.log("ok filesMenuEnter");
 }
 
 /** 「＋」と右クリックの Create Empty（要求は止めるのでシーンは変えない）・検索を消しても選んだ行が見える・左の木の右クリック */
@@ -784,8 +803,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

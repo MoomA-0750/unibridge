@@ -161,9 +161,20 @@ filesRouter.get("/content", (c) => {
  */
 async function queueRefresh(abs: string): Promise<void> {
   if (!isUnityRunning()) return;
-  await unityQueue
-    .add("asset-refresh", { name: "asset-refresh" as never, scripts: containsScripts(abs) } as never)
-    .catch(() => {});
+  const scripts = containsScripts(abs);
+  try {
+    // ★まとめて送るとファイルごとに呼ばれる。まだ始まっていない読み込みがあれば相乗りする
+    //   （スクリプトを数だけ積むと、その数だけ Unity が起き直した）
+    const waiting = (await unityQueue.getWaiting()).find((j) => j.name === "asset-refresh");
+    if (waiting) {
+      if (scripts) await waiting.updateData({ ...waiting.data, scripts: true } as never);
+      // 見ている間に走り始めていたら、この分は読まれないかもしれないので積み直す
+      if (await waiting.isWaiting()) return;
+    }
+    await unityQueue.add("asset-refresh", { name: "asset-refresh" as never, scripts } as never);
+  } catch {
+    // 積めなくても書き込みは済んでいる
+  }
 }
 
 /** ファイル書き込み（テキストの上書き保存） */
