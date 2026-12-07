@@ -2281,6 +2281,9 @@ export const en: Record<keyof typeof ja, string> = {
   "error.operation_not_found": "That operation is no longer recorded",
   "error.editor_window_unity_busy":
     "Unity is busy with another operation. Editor windows are unavailable until it finishes",
+  "error.unity_in_modal": "Unity is showing a dialog. Answer or close it first.",
+  "error.editor_window_not_modal": "No dialog is open right now",
+  "error.editor_window_live_busy": "Another operation is running; the value is sent when you release",
   "error.editor_windows_not_listed": "The editor window list has not been built yet",
   "error.editor_window_type_required": "Give the type of the editor window to open",
   "error.editor_window_no_result": "Unity reported success but returned no window",

@@ -126,3 +126,13 @@ console.log("i18n: ok");
   }
   console.log(`i18n (Unity 側の失敗 ${used.size} 件): ok`);
 }
+
+// backend が返すエラーコード（api-errors.ts）には、すべて訳がある（無いと日本語の画面に英語が出る）
+{
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../packages/backend/src/api-errors.ts", import.meta.url), "utf8");
+  const codes = [...src.matchAll(/^\s*\| "([a-z0-9_]+)"/gm)].map((m) => m[1]);
+  assert.ok(codes.length > 100, `code が少なすぎる（${codes.length}）`);
+  assert.deepEqual(codes.filter((c) => !(`error.${c}` in ja)), [], "辞書に無いエラーコード");
+  console.log(`i18n (backend のエラーコード ${codes.length} 件): ok`);
+}

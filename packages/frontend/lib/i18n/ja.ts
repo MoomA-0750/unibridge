@@ -2336,6 +2336,9 @@ export const ja = {
   "error.operation_not_found": "その操作の記録はもう残っていません",
   "error.editor_window_unity_busy":
     "Unityが別の処理を実行中です。終わるまでウィンドウは操作できません",
+  "error.unity_in_modal": "Unity でダイアログが開いています。先に答えるか閉じてください。",
+  "error.editor_window_not_modal": "開いているダイアログはありません。",
+  "error.editor_window_live_busy": "ほかの操作の実行中です。値は指を離すと送ります。",
   "error.editor_windows_not_listed": "ウィンドウの一覧がまだ作られていません",
   "error.editor_window_type_required": "開くウィンドウの型を指定してください",
   "error.editor_window_no_result": "Unity は成功を返しましたが、ウィンドウの情報が返ってきませんでした",
