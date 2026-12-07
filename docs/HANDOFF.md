@@ -7,11 +7,11 @@
 - 点検役の指摘で直していないもの: 履歴の行の名前が記録した時の言語・失敗の行は閉じたままだと理由が見えない・件数の数え方（窓の操作を除く）が一覧の行数と合って見えない。
 - 朝の確認一覧: push と tofu への反映（phase-board に記録済み。削除の完全消去と ffmpeg の漏れがあるので早めに、と追記）。
 - 4 本目（b7609d81）で済み: Files の実操作（台本の「B の残り」の表。削除が Windows で完全消去になっていた・コンパイルエラーから抜け出せない・メニューのはみ出し・新規作成の名前の欄・フォルダの複製）と、配信の開き直しの嵐で tofu に ffmpeg が 321 個残った直し。理由は decisions.md の末尾。**backend の直しはどれも反映後に効く**。
-- 英語・狭い窓の全 32 パネルは撮影済み（まとめ画像は会話の scratchpad。点検役の結果を直す／残すに分けるのはこの後）。
+- 英語・狭い窓の全 32 パネルは点検まで済み（台本の末尾の表）。多いタブ・低い窓の Console・余白の直しは書き終え、E2E（busyStreamNoStorm・manyTabsActiveVisible・consoleToolbarStays）は未実行（to-fu を ibasho-room が測定で借りていたため。`device-lease status` を見て、返ってから `ONLY=… node dev/checks/avatar-editing.e2e.mjs http://localhost:3107 ub-world-test`、AVATAR=VRCWorld）。通ったら commit。
+- change-reviewer を `git diff 4b9f0c8` で走らせた（指摘を直すのはこの後）。
 - 次（順に）:
-  1. 点検役の指摘の直し → B の残り（キーボードだけ・右クリックの端・ub-world-test の CSimTest が未保存になった原因）。
+  1. E2E と指摘の直し → B の残り（キーボードだけ・右クリックの端・ub-world-test の CSimTest が未保存になった原因）。
   2. 片付け（下の「戻す物」。ub-world-test は試験で作った物を消して元の一覧と同じ）。
-  3. change-reviewer（4b9f0c8 からの差分と目的だけを渡す）。
 - 単発の確認の道具: 会話の scratchpad に置いた `run.mjs`（connectOverCDP で stdin の JS を実行）は消える。同じ形で作り直す。画面は HMR で読み直されると Animator のレイヤーの選びが戻る。
 - 確かめていない: 指で絵の欄に打つ口は無い（Unity が「欄を編集中か」を返す必要がある。Unity 側の変更は反映しないと試せないので残した）。
 - **tofu が重い**（12-07 20〜21 時）: WSL で CEF のビルド（別の作業、`/work/cef`）が走り、空きメモリ約 1.5GB。salt-avatar-eval の Unity が応答なしで 2 回起こし直され、起動に 10〜20 分かかった。試験の前に `curl -m 20 http://localhost:3001/api/tasks` で Unity の `jobs` が空なのを確かめる。起き直しで未保存だった試験用の FaceEmo の起動役は消えた（faceEmoTargetAvatar は起動役が要る。先に faceEmoOpens）。

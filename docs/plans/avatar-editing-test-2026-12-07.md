@@ -124,3 +124,15 @@
 | B | 新規作成の直後に名前の欄が一瞬で閉じる（焦点を行へ戻す処理が奪う） | 直した（E2E filesCreateDuplicate） |
 | B | Ctrl+D と「複製」がフォルダと複数選択で効かない | 直した（E2E filesCreateDuplicate） |
 | S | Unity の起こし直しを伴う操作の間、Scene の配信を 0.1 秒ごとに開き直し、tofu に ffmpeg が 300 個超残ってメモリを使い切る | 直した（E2E busyStreamNoStorm。**backend の漏れの直しは反映後に効く**） |
+
+## B の残り: 英語・狭い窓の全 32 パネル（ub-world-test）
+
+訳の抜けは無し（英語の画面の日本語は、ログの行・利用者や Claude が付けた名前・レシピの中身だけ）。
+
+| 重さ | 起きること | 状態 |
+|---|---|---|
+| B | タブの多い帯で「＋」から足したパネルのタブが「∨N」の裏に隠れる | 直した（E2E manyTabsActiveVisible） |
+| B | 低い窓の Console は上の検索・絞り込みの帯が画面の外へ押し出される | 直した（E2E consoleToolbarStays） |
+| C | Menus・Recipes・ウィンドウの一覧・Upload・Properties の文とボタンが左右の枠に接する | 直した（E2E manyTabsActiveVisible の中で Menus の余白） |
+| C | Profiler の数値の重なり・Lighting などの下の切れ・Frame Debugger のエラー文 | 直していない（Unity の窓の写しそのまま） |
+| C | 800×600 の Claude パネルは会話の欄が低く候補が切れる・Package Manager の写しの右端が切れる | 直していない（低い窓の端の場合。欄は送って読める） |
