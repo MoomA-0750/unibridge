@@ -4,6 +4,7 @@
 // 環境変数: AVATAR（Hierarchy で押すアバターの名前の先頭）・PARAM（その Animator に既にあるパラメーター）・SHOT=<フォルダ>
 import { createRequire } from "module";
 import fs from "fs";
+import os from "os";
 import assert from "node:assert/strict";
 const pwDir = process.env.PW_CORE ?? fs.readdirSync(`${process.env.HOME}/.npm/_npx`).map((d) => `${process.env.HOME}/.npm/_npx/${d}/node_modules/`).find((d) => fs.existsSync(`${d}playwright-core`));
 const { chromium } = createRequire(pwDir)("playwright-core");
@@ -339,6 +340,57 @@ async function createEmptySearchTree(locale) {
   console.log(`ok createEmptySearchTree ${locale}`);
 }
 
+/** 複数のファイルを選んで・OS から運んで送れる。同じ名前があれば聞く。受け口の外に落としても画面は替わらない（送る要求は差し替え） */
+async function uploadFiles(locale) {
+  const { ctx, page } = await openProject(locale);
+  const started = [];
+  await page.route("**/api/files/upload/**", (route) => {
+    const r = route.request();
+    if (r.url().endsWith("/start")) started.push(r.postDataJSON().path);
+    return route.fulfill({ json: { uploadId: "e2e", received: 1, size: 1 } });
+  });
+  const row = (p) => page.locator(`li[data-entry-path="${p}"]`);
+  await row("Assets").getByRole("button").last().click();
+  await row("Assets/_ubtest").getByRole("button").last().click();
+  await row("Assets/_ubtest/ubA_blue.png").waitFor();
+  const png = (name) => ({ name, mimeType: "image/png", buffer: Buffer.from([0]) });
+  await page.locator('input[type="file"][multiple]').first().setInputFiles([png("e2e_one.png"), png("e2e_two.png")]);
+  await page.waitForTimeout(2000);
+  assert.deepEqual(started, ["Assets/_ubtest/e2e_one.png", "Assets/_ubtest/e2e_two.png"]);
+  // OS からのドラッグ（ブラウザの入力として送る）
+  const dir = fs.mkdtempSync(`${os.tmpdir()}/ub-e2e-`);
+  const files = ["e2e_drop.png", "ubA_blue.png"].map((n) => `${dir}/${n}`);
+  for (const f of files) fs.writeFileSync(f, "x");
+  const cdp = await ctx.newCDPSession(page);
+  const drop = async (box) => {
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2, data: { items: [], files, dragOperationsMask: 1 } };
+    for (const type of ["dragEnter", "dragOver", "drop"]) await cdp.send("Input.dispatchDragEvent", { type, ...at });
+    await page.waitForTimeout(1500);
+  };
+  try {
+    started.length = 0;
+    await drop(await page.locator('[class*="fileContentPane"]').first().boundingBox());
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor();
+    assert.ok((await dialog.innerText()).includes("ubA_blue.png"), "同じ名前を挙げて聞く");
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/upload-replace-${locale}.png` });
+    await dialog.getByRole("button", { name: /^(キャンセル|Cancel)$/ }).click();
+    assert.deepEqual(started, [], "キャンセルなら送らない");
+    await drop(await page.locator('[class*="fileContentPane"]').first().boundingBox());
+    await dialog.getByRole("button", { name: /^(置き換える|Replace)$/ }).click();
+    await page.waitForTimeout(2000);
+    assert.deepEqual(started, ["Assets/_ubtest/e2e_drop.png", "Assets/_ubtest/ubA_blue.png"]);
+    const url = page.url();
+    await drop(await page.locator('[class*="previewViewport"]').first().boundingBox());
+    assert.equal(page.url(), url, "受け口の外に落としても画面は替わらない");
+    assert.equal(ctx.pages().length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  await ctx.close();
+  console.log(`ok uploadFiles ${locale}`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -350,8 +402,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

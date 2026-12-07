@@ -18,7 +18,7 @@ import {
   type AssetOp,
 } from "@/lib/api";
 import { awaitJobDone, awaitJobResult } from "@/lib/jobs";
-import type { MessageKey } from "@/lib/i18n";
+import { UiError, type MessageKey } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { notifyAssetsChanged } from "@/lib/assets-changed";
 import { uploadFile } from "@/lib/upload";
@@ -238,6 +238,8 @@ export function FileBrowser({
   // 送っている途中で更新すると、選んだファイルが消えて続きを送れない。離れる前に確かめる
   useLeaveWarning(uploading);
   const [uploadProgress, setUploadProgress] = useState(0);
+  /** 何個目を送っているか */
+  const [uploadCount, setUploadCount] = useState({ n: 1, of: 1 });
   // 取り込み中のファイル名。ジョブは直列なので同時に1つだけ
   const [importing, setImporting] = useState<string | null>(null);
   const [importFailure, setImportFailure] = useState<string | null>(null);
@@ -609,22 +611,84 @@ export function FileBrowser({
     setCurrentPath(breadcrumbs.slice(0, index + 1).join("/"));
   };
 
-  const handleUpload = async (fileList: FileList | null) => {
-    const file = fileList?.[0];
-    if (!file) return;
+  /** 同じ名前があるので、置き換えてよいか聞いている送りもの */
+  const [confirmUpload, setConfirmUpload] = useState<{ files: File[]; dest: string; names: string[] } | null>(null);
 
-    const targetPath = currentPath ? `${currentPath}/${file.name}` : file.name;
+  /** 選んだ・落としたファイルを順に送る。行き先に同じ名前があれば、先に聞く */
+  const handleUpload = async (fileList: Iterable<File> | null, dest = currentPath) => {
+    const files = [...(fileList ?? [])];
+    if (files.length === 0 || uploading) return;
+    try {
+      const existing = new Set((await fetchFileList(dest)).entries.map((e) => e.name));
+      const names = files.map((f) => f.name).filter((n) => existing.has(n));
+      if (names.length > 0) return setConfirmUpload({ files, dest, names });
+    } catch (e) {
+      return setError(e);
+    }
+    await uploadAll(files, dest);
+  };
+
+  const uploadAll = async (files: File[], dest: string) => {
+    setConfirmUpload(null);
     setUploading(true);
     setUploadProgress(0);
     setError(null);
+    let failure: unknown = null;
     try {
-      await uploadFile(targetPath, file, setUploadProgress);
-      await load(currentPath);
+      for (const [i, file] of files.entries()) {
+        setUploadCount({ n: i + 1, of: files.length });
+        await uploadFile(dest ? `${dest}/${file.name}` : file.name, file, (r) => setUploadProgress((i + r) / files.length));
+      }
     } catch (e) {
-      setError(e);
-    } finally {
-      setUploading(false);
+      failure = e;
     }
+    // 途中で失敗しても、送れた分は一覧に出す（読み直しは失敗の表示を消すので、あとで出す）
+    await load(currentPath);
+    if (failure) setError(failure);
+    setUploading(false);
+  };
+
+  // ★OS から運んだファイル。受け口の無い所に落とすと、ブラウザがそのファイルを開いて画面が替わった
+  useEffect(() => {
+    const refuse = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", refuse);
+    window.addEventListener("drop", refuse);
+    return () => {
+      window.removeEventListener("dragover", refuse);
+      window.removeEventListener("drop", refuse);
+    };
+  }, []);
+  const osOverRef = useRef<Element | null>(null);
+  const markOsOver = (el: Element | null) => {
+    if (osOverRef.current === el) return;
+    osOverRef.current?.removeAttribute("data-asset-over");
+    el?.setAttribute("data-asset-over", "");
+    osOverRef.current = el;
+  };
+  const osDrop = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      markOsOver((e.target as Element).closest("[data-drop-dir]"));
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) markOsOver(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      markOsOver(null);
+      const dest = (e.target as Element).closest("[data-drop-dir]")?.getAttribute("data-drop-dir") ?? currentPath;
+      // フォルダは中身が読めないので送らない（空のファイルになる）
+      if ([...e.dataTransfer.items].some((it) => it.webkitGetAsEntry?.()?.isDirectory))
+        return setError(new UiError("files.upload_folder"));
+      void handleUpload([...e.dataTransfer.files], dest);
+    },
   };
 
   /**
@@ -1220,6 +1284,7 @@ export function FileBrowser({
       {...FOLDER_DROP}
       {...PROJECT_FOLDER_FROM}
       data-drop-dir={currentPath}
+      {...osDrop}
       onKeyDown={onKeyDown}
     >
       {refs.dialog}
@@ -1305,7 +1370,17 @@ export function FileBrowser({
           </button>
           <label className={styles.uploadButton}>
             {t("files.upload")}
-            <input type="file" onChange={(e) => void handleUpload(e.target.files)} disabled={uploading} hidden />
+            <input
+              type="file"
+              multiple
+              onChange={(e) => {
+                void handleUpload(e.target.files ? [...e.target.files] : null);
+                // 同じファイルをもう一度選べるようにする
+                e.target.value = "";
+              }}
+              disabled={uploading}
+              hidden
+            />
           </label>
           <LockButton locked={locked} onToggle={() => setLocked((v) => !v)} />
         </span>
@@ -1314,7 +1389,10 @@ export function FileBrowser({
       {uploading && (
         <div className={styles.uploadProgress}>
           <div className={styles.uploadProgressBar} style={{ width: `${Math.round(uploadProgress * 100)}%` }} />
-          <span>{Math.round(uploadProgress * 100)}%</span>
+          <span>
+            {uploadCount.of > 1 && `${uploadCount.n}/${uploadCount.of}　`}
+            {Math.round(uploadProgress * 100)}%
+          </span>
         </div>
       )}
 
@@ -1434,6 +1512,32 @@ export function FileBrowser({
           y={prefabDrop.y}
           onClose={() => setPrefabDrop(null)}
         />
+      )}
+      {confirmUpload && (
+        <div className={styles.modalOverlay} onClick={() => setConfirmUpload(null)}>
+          <div className={styles.modal} role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h2 className={styles.modalTitle}>{t("files.replace_title", { count: confirmUpload.names.length })}</h2>
+            <p>
+              {confirmUpload.names.map((n) => (
+                <span key={n} style={{ display: "block" }}>
+                  {n}
+                </span>
+              ))}
+            </p>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.button} autoFocus onClick={() => setConfirmUpload(null)}>
+                {t("downloads.cancel")}
+              </button>
+              <button
+                type="button"
+                className={`${styles.button} ${styles.buttonDanger}`}
+                onClick={() => void uploadAll(confirmUpload.files, confirmUpload.dest)}
+              >
+                {t("files.replace")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {confirmDelete && (
         <div className={styles.modalOverlay} onClick={() => setConfirmDelete(null)}>
