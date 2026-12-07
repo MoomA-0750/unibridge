@@ -7756,7 +7756,7 @@ img.objectPreviewLayer {
 }
 
 .ownFieldLabel {
-  flex: 0 0 max(calc(45% - 28px), 150px);
+  flex: 0 0 max(calc(45% - 28px), min(150px, 38%));
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7881,7 +7881,7 @@ img.objectPreviewLayer {
 }
 
 .ownFoldRow > .ownSection {
-  flex: 0 0 max(calc(45% - 28px), 150px);
+  flex: 0 0 max(calc(45% - 28px), min(150px, 38%));
 }
 
 .ownPairValue {

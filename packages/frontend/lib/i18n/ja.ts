@@ -2065,7 +2065,7 @@ export const ja = {
   "hierarchy.rename.job": "{name} の名前を変更",
   "hierarchy.delete.confirm_many": "{count} 件の GameObject を削除しますか？",
   "hierarchy.delete.confirm_one": "{name} を削除しますか？",
-  "hierarchy.delete.confirm_note": "削除は History から元に戻せます。",
+  "hierarchy.delete.confirm_note": "削除は履歴から元に戻せます。",
   "hierarchy.clip.copied": "{count} 件をコピーしました（Ctrl+V で貼り付け）",
   "hierarchy.clip.cut": "{count} 件を切り取りました（Ctrl+V で移動）",
   "shortcut.name.save-scene": "シーンを保存",
