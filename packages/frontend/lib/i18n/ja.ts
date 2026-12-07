@@ -1942,6 +1942,8 @@ export const ja = {
   "panel.packageManager": "Package Manager",
   "animator.select_object": "Hierarchy で GameObject を選ぶか、Project でコントローラー（.controller）を選ぶと、ここにステートの図が表示されます。",
   "animator.no_controller": "{name} にはコントローラーがありません（Animator にも Avatar Descriptor のレイヤーにも入っていません）。",
+  "animator.override_controller": "{name} は Animator Override Controller のため、ここでは表示できません。元の .controller をプロジェクトで選ぶと、図を表示して編集できます。",
+  "animator.no_layers": "このコントローラーにはレイヤーがありません。",
   "animator.controller": "コントローラー",
   "animator.reload": "再読み込み",
   "animator.lock": "選択に合わせない",

@@ -2522,3 +2522,8 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - 直していない: 既定の幅の Inspector では SDK の一覧の右端（Synced）が切れる。SDK の一覧の作りで、同じ幅の Unity でも同じ。境目を引いて広げれば全部出る
 - 分かったこと: Default・Saved のチェックの変更は Unity の Undo に載らないことがある（名前・並べ替えは載る）。SDK の側の作り
 - Expression Menu: コントロールの名前の欄は SDK の組み方で幅 8pt（同じ幅の Unity でも同じ）。Inspector の既定の幅や拡大率は変えず（拡大率 1.25 は本人の指摘で決めた）、焦点の間だけ欄を広げる。Type の選択・追加・削除・並べ替え・Ctrl+Z は通った
+
+## 2026-12-07 夜: Animator パネル（通しの改変 8）
+
+- 遠くに置かれた Exit まで収めると、ステートの名前が読めない倍率で開いた。開くときだけ倍率の下限を 0.65 にした
+- VRC のレイヤーに Animator Override Controller が入っていると真っ白だった（Unity 側が AnimatorController としてしか読まない）。元の .controller を黙って開くと、共有している元を直してしまうので、理由と次の手を書くだけにした

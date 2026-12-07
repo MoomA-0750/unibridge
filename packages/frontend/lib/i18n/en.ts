@@ -1886,6 +1886,8 @@ export const en: Record<keyof typeof ja, string> = {
   "panel.packageManager": "Package Manager",
   "animator.select_object": "Select an object in the Hierarchy, or a controller (.controller) in the Project, to see its state machine here.",
   "animator.no_controller": "{name} has no controller (none on its Animator or in its Avatar Descriptor layers).",
+  "animator.override_controller": "{name} is an Animator Override Controller and can't be shown here. Select its base .controller in the Project panel to view and edit the graph.",
+  "animator.no_layers": "This controller has no layers.",
   "animator.controller": "Controller",
   "animator.reload": "Reload",
   "animator.lock": "Stop following the selection",

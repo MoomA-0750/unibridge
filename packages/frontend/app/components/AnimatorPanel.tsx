@@ -35,6 +35,9 @@ import styles from "../ui.module.css";
 // ---------------------------------------------------------------------------
 
 const STATE_W = 200;
+/** 図を開いたときの倍率の下限（これより小さいと、ステートの名前が読めなかった）と、「全体を表示」の下限 */
+const OPEN_MIN_SCALE = 0.65;
+const FIT_MIN_SCALE = 0.15;
 const STATE_H = 40;
 const SPECIAL_W = 150;
 
@@ -367,6 +370,13 @@ export function AnimatorPanel() {
         <p className={styles.animEmpty}>{t("common.loading")}</p>
       ) : dump.sources.length === 0 || !dump.layers ? (
         <p className={styles.animEmpty}>{t("animator.no_controller", { name: target.label })}</p>
+      ) : dump.layers.length === 0 ? (
+        // 中身が読めないコントローラー。何も出さないと、読み込み中か壊れたのか分からなかった
+        <p className={styles.animEmpty}>
+          {(dump.sources[dump.sourceIndex]?.assetPath ?? "").toLowerCase().endsWith(".overridecontroller")
+            ? t("animator.override_controller", { name: dump.sources[dump.sourceIndex].name })
+            : t("animator.no_layers")}
+        </p>
       ) : (
         <div className={styles.animBody}>
           <div className={styles.animSide}>
@@ -1184,7 +1194,7 @@ function AnimatorGraph({
     return { gx: (clientX - r.left - v.x) / v.k, gy: (clientY - r.top - v.y) / v.k };
   };
 
-  const fit = useCallback(() => {
+  const fit = useCallback((minK: number) => {
     const host = hostRef.current;
     if (!host || nodes.length === 0) return;
     const minX = Math.min(...nodes.map((n) => n.x));
@@ -1194,13 +1204,20 @@ function AnimatorGraph({
     const pad = 40;
     const w = host.clientWidth || 600;
     const h = host.clientHeight || 400;
-    const k = Math.min(1.5, Math.max(0.15, Math.min((w - pad * 2) / (maxX - minX || 1), (h - pad * 2) / (maxY - minY || 1))));
+    const all = Math.min((w - pad * 2) / (maxX - minX || 1), (h - pad * 2) / (maxY - minY || 1));
+    const k = Math.min(1.5, Math.max(minK, all));
+    // 字の読める倍率では全部が入らないときは、既定のステート（無ければ入口）を真ん中にする
+    const focus = k > all ? (nodes.find((n) => n.isDefault) ?? nodes.find((n) => n.kind === "entry")) : undefined;
+    if (focus) {
+      setView({ k, x: w / 2 - (focus.x + focus.w / 2) * k, y: h / 2 - (focus.y + STATE_H / 2) * k });
+      return;
+    }
     setView({ k, x: (w - (maxX - minX) * k) / 2 - minX * k, y: (h - (maxY - minY) * k) / 2 - minY * k });
   }, [nodes]);
   // ★図を開いたとき（レイヤー・ステートマシンを選び直すと作り直される）だけ合わせる。中身が変わるたびに
   //   合わせると、ステートを動かす・足すたびに表示が飛んだ
   useLayoutEffect(() => {
-    fit();
+    fit(OPEN_MIN_SCALE);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1432,7 +1449,7 @@ function AnimatorGraph({
           })}
         </g>
       </svg>
-      <button type="button" className={styles.animFit} onClick={fit} title={t("animator.fit")} aria-label={t("animator.fit")}>
+      <button type="button" className={styles.animFit} onClick={() => fit(FIT_MIN_SCALE)} title={t("animator.fit")} aria-label={t("animator.fit")}>
         <Icon name="frame" size={14} />
       </button>
     </div>
