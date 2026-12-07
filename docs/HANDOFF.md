@@ -5,10 +5,12 @@
   - 通った: Ctrl+Z（Expression の名前・並べ替え・型・Animator の編集）。Default・Saved のチェックは SDK が Unity の Undo に載せないことがある。
 - 改変の 9（Undo/Redo・History・Ctrl+S）は 3 本目で済み。結果は台本の「改変の 9」の表、理由は decisions.md の末尾。直した: 打ってすぐ Ctrl+S で字が保存されない（`lib/pending-input.ts`）／History の窓の操作が控えを押し出す・中身が空の行／戻しても Animator が古いまま／「unibridge 以外」の言い方／Animator の「遷移を作る」の案内が隠れる。E2E `historyWindowInputs`・`historyRevertReloads`・`ctrlSSavesTypedField`、`dev/checks/history-retention.check.mts`。History の別枠（backend の `history/retention.ts`）は反映後に効く。
 - 点検役の指摘で直していないもの: 履歴の行の名前が記録した時の言語・失敗の行は閉じたままだと理由が見えない・件数の数え方（窓の操作を除く）が一覧の行数と合って見えない。
-- 朝の確認一覧: push と tofu への反映（phase-board に記録済み）。
-- 次（順に。phase-board は 2 から）:
-  1. B の残り（英語の全パネル・狭い窓の全パネル・Files の実操作・キーボードだけ・右クリックの端）。ub-world-test の CSimTest が未保存になった原因（未特定）。
-  2. 片付け（下の「戻す物」）。
+- 朝の確認一覧: push と tofu への反映（phase-board に記録済み。削除の完全消去と ffmpeg の漏れがあるので早めに、と追記）。
+- 4 本目（b7609d81）で済み: Files の実操作（台本の「B の残り」の表。削除が Windows で完全消去になっていた・コンパイルエラーから抜け出せない・メニューのはみ出し・新規作成の名前の欄・フォルダの複製）と、配信の開き直しの嵐で tofu に ffmpeg が 321 個残った直し。理由は decisions.md の末尾。**backend の直しはどれも反映後に効く**。
+- 英語・狭い窓の全 32 パネルは撮影済み（まとめ画像は会話の scratchpad。点検役の結果を直す／残すに分けるのはこの後）。
+- 次（順に）:
+  1. 点検役の指摘の直し → B の残り（キーボードだけ・右クリックの端・ub-world-test の CSimTest が未保存になった原因）。
+  2. 片付け（下の「戻す物」。ub-world-test は試験で作った物を消して元の一覧と同じ）。
   3. change-reviewer（4b9f0c8 からの差分と目的だけを渡す）。
 - 単発の確認の道具: 会話の scratchpad に置いた `run.mjs`（connectOverCDP で stdin の JS を実行）は消える。同じ形で作り直す。画面は HMR で読み直されると Animator のレイヤーの選びが戻る。
 - 確かめていない: 指で絵の欄に打つ口は無い（Unity が「欄を編集中か」を返す必要がある。Unity 側の変更は反映しないと試せないので残した）。

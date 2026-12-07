@@ -6167,6 +6167,16 @@ input.field[type="search"] {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
+/* キーで移った行の輪郭は、行の全幅に付ける。名前のボタンに付くと、選択の地より狭い枠が途中で切れて見えた */
+.fileRow:has(.fileRowButton:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.fileRow .fileRowButton:focus-visible {
+  outline: none;
+}
+
 .fileColumns {
   display: flex;
   gap: 8px;

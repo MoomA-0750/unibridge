@@ -1434,16 +1434,25 @@ previewRouter.get("/stream", async (c) => {
       return inScope(() => pullFrame(controller));
     },
     cancel() {
-      streamSessions.delete(sid);
-      if (!closedOnce) poolEncoderLike(session);
-      closedOnce = true;
-      session.encoder?.close();
-      session.spare?.close();
-      if (session.resizeTimer) clearTimeout(session.resizeTimer);
-      session.frames?.close();
+      release(true);
       session.wake?.();
     },
   });
+  /**
+   * この配信が持っている物を片付ける。相手が閉じた（cancel・abort）ときも、こちらが線を閉じるときも通る。
+   * ★描くのに失敗して自分で閉じる道が通っておらず、開き直されるたびに温めた ffmpeg が残った
+   *   （tofu で 321 個になり、メモリを使い切った）
+   * keepWarm は、次の配信のために同じ大きさのエンコーダを取り置く
+   */
+  function release(keepWarm: boolean) {
+    streamSessions.delete(sid);
+    if (!closedOnce && keepWarm) poolEncoderLike(session);
+    closedOnce = true;
+    session.encoder?.close();
+    session.spare?.close();
+    if (session.resizeTimer) clearTimeout(session.resizeTimer);
+    session.frames?.close();
+  }
   async function pullFrame(controller: ReadableStreamDefaultController<Uint8Array>) {
     {
       while (!signal.aborted) {
@@ -1479,6 +1488,7 @@ previewRouter.get("/stream", async (c) => {
               ...(e instanceof CodedError ? { code: e.code, params: e.params } : {}),
             })
           );
+          release(false);
           controller.close();
           return;
         }
@@ -1598,15 +1608,9 @@ previewRouter.get("/stream", async (c) => {
       controller.close();
     }
   }
-  signal.addEventListener("abort", () => {
-    streamSessions.delete(sid);
-    if (!closedOnce) poolEncoderLike(session);
-    closedOnce = true;
-    session.encoder?.close();
-    session.spare?.close();
-    if (session.resizeTimer) clearTimeout(session.resizeTimer);
-    session.frames?.close();
-  });
+  // 準備の間（エンコーダを調べる間）に相手が閉じていたら、abort はもう来ない
+  if (signal.aborted) release(false);
+  else signal.addEventListener("abort", () => release(true));
 
   return new Response(body, {
     headers: {

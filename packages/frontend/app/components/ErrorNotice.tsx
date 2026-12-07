@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { isTransientError, onReconnectSignal } from "@/lib/connection";
-import { useUnityStatusFeed } from "@/lib/unity-status-feed";
+import { latestUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed";
 
 import { parseCodedText, UiError } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n";
@@ -128,8 +128,11 @@ function ReconnectNotice({ error, onRetry }: { error: unknown; onRetry?: () => v
  */
 function UnityBusyNotice({ activity, onRetry }: { activity: UnityActivity; onRetry?: () => void }) {
   const { t } = useLocale();
+  // ★この知らせが出た後に取った状態だけを見る。購読した瞬間に届く直前の状態は、忙しくなる前の
+  //   「空いている」のことがあり、開き直す→断られる→また開き直すを 0.1 秒ごとに繰り返していた
+  const [stale] = useState(() => latestUnityStatus());
   useUnityStatusFeed((st) => {
-    if (st && !st.activity) onRetry?.();
+    if (st && st !== stale && !st.activity) onRetry?.();
   }, { enabled: !!onRetry });
   const key = `unity.busy_notice.${activity}` as MessageKey;
   return (

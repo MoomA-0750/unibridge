@@ -1122,6 +1122,39 @@ async function filesCreateDuplicate() {
   console.log("ok filesCreateDuplicate");
 }
 
+/** Unity が別の作業中で Scene の配信を断られても、すぐ開き直すのを繰り返さない（断る返事は差し替え） */
+async function busyStreamNoStorm() {
+  const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } });
+  await ctx.addCookies([{ name: "unibridge-locale", value: "ja", url: FRONT }]);
+  const page = await ctx.newPage();
+  const pack = (header) => {
+    const head = Buffer.from(JSON.stringify(header));
+    const out = Buffer.alloc(8 + head.length);
+    out.writeUInt32BE(head.length, 0);
+    head.copy(out, 4);
+    return out;
+  };
+  let opened = 0;
+  await page.route("**/api/preview/stream?**", (route) => {
+    opened += 1;
+    return route.fulfill({
+      contentType: "application/octet-stream",
+      body: Buffer.concat([
+        pack({ type: "hello", sid: `e2e-${opened}`, codec: "jpeg" }),
+        pack({ type: "error", error: "busy", code: "editor_window_unity_busy", params: { activity: "other" } }),
+      ]),
+    });
+  });
+  await page.goto(`${FRONT}/project/${PROJECT}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("status").filter({ hasText: /Unity/ }).first().waitFor({ timeout: 300000 });
+  const before = opened;
+  await page.waitForTimeout(15000);
+  assert.ok(opened - before <= 6, `15 秒で開き直したのは ${opened - before} 回（状態の見回りの間隔まで）`);
+  assert.ok(opened - before >= 1, "空いたら開き直す");
+  await ctx.close();
+  console.log(`ok busyStreamNoStorm (${opened - before})`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -1133,8 +1166,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"], busyStreamNoStorm: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate, busyStreamNoStorm };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

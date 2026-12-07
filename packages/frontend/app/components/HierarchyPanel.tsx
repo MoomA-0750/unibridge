@@ -1220,6 +1220,7 @@ export function HierarchyPanel() {
         </button>
         <input
           type="search"
+          spellCheck={false}
           data-search
           className={styles.hierarchySearch}
           placeholder={t("hierarchy.search")}

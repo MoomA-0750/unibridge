@@ -50,6 +50,7 @@ export function RenameInput({ name, onCommit, onCancel }: { name: string; onComm
   return (
     <input
       className={`${styles.field} ${styles.fileRenameInput}`}
+      spellCheck={false}
       defaultValue={name}
       autoFocus
       onFocus={(e) => {
@@ -365,6 +366,8 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
     <input
       type="search"
       data-search
+      // ファイル名は辞書の語ではない（赤い波線が付いた）
+      spellCheck={false}
       className={styles.fileSearch}
       placeholder={placeholder}
       aria-label={placeholder}

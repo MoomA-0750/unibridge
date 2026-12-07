@@ -123,3 +123,4 @@
 | A | 画面の下の方で開いた右クリックのメニューは、「新規作成」を開くと下の項目が窓の外になり押せない | 直した（E2E filesCreateDuplicate） |
 | B | 新規作成の直後に名前の欄が一瞬で閉じる（焦点を行へ戻す処理が奪う） | 直した（E2E filesCreateDuplicate） |
 | B | Ctrl+D と「複製」がフォルダと複数選択で効かない | 直した（E2E filesCreateDuplicate） |
+| S | Unity の起こし直しを伴う操作の間、Scene の配信を 0.1 秒ごとに開き直し、tofu に ffmpeg が 300 個超残ってメモリを使い切る | 直した（E2E busyStreamNoStorm。**backend の漏れの直しは反映後に効く**） |
