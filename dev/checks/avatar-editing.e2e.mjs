@@ -987,8 +987,10 @@ async function historyWindowInputs(locale) {
   const entry = (i, job, detail, label = null) => ({ id: `e${i}`, jobId: `j${i}`, at: new Date(2026, 11, 7, 12, 0, 30 - i).toISOString(), job, assetPath: job === "undo-op" ? "Assets/a.unity" : null, assetKind: null, detail, label, snapshot: job === "undo-op" ? "files/a.unity" : null, snapshotError: null, sha256Before: null, sha256After: null, changed: false, chainBroken: false, state: "completed", error: null });
   const input = { kind: "editor-window-input", windowId: 1, events: [], truncated: false };
   const entries = [entry(0, "editor-window-input", input), entry(1, "editor-window-input", input), entry(2, "editor-window-input", input), entry(3, "undo-op", { kind: "undo-op", action: "undo" }, "元に戻す（Unity の Undo）")];
-  await page.route("**/api/history?**", (route) => route.fulfill({ json: { projectId: PROJECT, entries, current: {}, revert: {}, maxEntries: 200 } }));
+  await page.route((u) => u.pathname === "/api/history", (route) => route.fulfill({ json: { projectId: PROJECT, entries, current: {}, revert: {}, maxEntries: 200 } }));
   await page.getByRole("tab", { name: /^(History|履歴|操作履歴)/ }).click();
+  // 差し替える前に読んでいることがあるので、読み直させる
+  await page.getByRole("button", { name: /^(更新|Refresh)$/ }).click();
   const grouped = page.locator("[data-history-inputs]");
   await grouped.waitFor({ timeout: 60000 });
   assert.equal(await grouped.count(), 1);
@@ -999,6 +1001,35 @@ async function historyWindowInputs(locale) {
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/history-${locale}.png` });
   await ctx.close();
   console.log(`ok historyWindowInputs ${locale}`);
+}
+
+/** History から .controller を戻すと、開いている Animator の図が自分で読み直す（足して、その直前に戻すので差し引き変化なし） */
+async function historyRevertReloads() {
+  const { ctx, page } = await openProject("ja");
+  await openAnimator(page);
+  await page.getByPlaceholder("名前で探す").first().fill("Salt_FX_Kisekae");
+  await page.locator('[data-entry-path$="Salt_FX_Kisekae.controller"]').first().click({ timeout: 60000 });
+  await page.getByRole("tab", { name: "Layers", exact: true }).click({ timeout: 120000 });
+  await page.getByRole("button", { name: /^Kemono_Ear Weight/ }).first().click({ timeout: 60000 });
+  await page.waitForTimeout(3000);
+  const states = page.locator('svg[role="img"] g').filter({ hasText: /^New State( \d+)?$/ });
+  const before = await states.count();
+  const g = await page.locator('[class*="animGraph"]').first().boundingBox();
+  await page.mouse.click(g.x + 130, g.y + g.height - 60, { button: "right" });
+  await page.getByRole("menuitem", { name: "ステートを追加" }).click();
+  await states.nth(before).waitFor({ timeout: 120000 });
+  await page.getByRole("tab", { name: /^履歴/ }).click();
+  const row = page.locator('[class*="historyEntry"]').filter({ hasText: "ステートを追加" }).first();
+  await row.waitFor({ timeout: 60000 });
+  await page.waitForTimeout(2000);
+  await row.getByRole("button").first().click();
+  await row.getByRole("button", { name: "この操作の直前に戻す" }).click({ timeout: 60000 });
+  await row.getByRole("button", { name: "戻す", exact: true }).click();
+  await states.nth(before).waitFor({ state: "detached", timeout: 120000 });
+  assert.equal(await states.count(), before);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/history-revert.png` });
+  await ctx.close();
+  console.log("ok historyRevertReloads");
 }
 
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
@@ -1012,8 +1043,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

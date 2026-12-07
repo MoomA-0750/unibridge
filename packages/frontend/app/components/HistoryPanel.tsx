@@ -18,6 +18,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { useLocale } from "../context/LocaleContext";
 import { UiError, type MessageKey, type MessageParams } from "@/lib/i18n";
 import { awaitJobDone } from "@/lib/jobs";
+import { notifyUnityContentChanged } from "@/lib/events";
 import { intlTag, type Locale } from "@/lib/i18n/locale";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
@@ -392,6 +393,8 @@ export function HistoryPanel() {
       autoPreview?.requestRecapture();
       // Hierarchyの取り直しはツリーを持っているHierarchyPanelに任せる
       notifyReverted(assetPath);
+      // Animator・Animation などの開いているパネルに読み直させる（Hierarchy は上の合図で読むので除く）
+      notifyUnityContentChanged("hierarchy");
     },
     [autoPreview, bumpHistory, notifyReverted, t],
   );

@@ -2332,6 +2332,7 @@ input.field[type="search"] {
 }
 
 .structuralAddNotice {
+  overflow-wrap: anywhere;
   font-size: var(--ui-font-small);
   color: var(--muted);
 }

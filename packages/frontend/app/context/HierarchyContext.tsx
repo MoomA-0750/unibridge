@@ -1921,17 +1921,19 @@ function useHierarchyState() {
           clearSelection();
           setRevertNotice(
             t("hierarchy.revert.done_deselected", {
-              path: revertedPath,
+              path: revertedPath.split("/").pop() ?? revertedPath,
               dropped: droppedNote,
             }),
           );
         } else {
-          setRevertNotice(
-            t("hierarchy.revert.done", {
-              path: revertedPath,
-              dropped: droppedNote,
-            }),
-          );
+          // Animator のコントローラーなど、Hierarchy に出ないファイルを戻しただけなら何も言わない
+          if (/\.(unity|prefab)$/.test(revertedPath) || dropped > 0)
+            setRevertNotice(
+              t("hierarchy.revert.done", {
+                path: revertedPath.split("/").pop() ?? revertedPath,
+                dropped: droppedNote,
+              }),
+            );
           // 選択が残っているなら、Inspectorの値も巻き戻し後のもので取り直す
           // （古い値が出たままだと画面が嘘をつく）
           if (kept) {
