@@ -406,13 +406,19 @@ export function FileBrowser({
     }
   };
   pushRows(entries ?? [], 0);
+  /** 中身を出しているフォルダ（左の木・一覧のその場の展開）。一覧を読み直すときは一緒に読み直す */
+  const openDirsRef = useRef<string[]>([]);
+  useEffect(() => {
+    openDirsRef.current = [...new Set([...(twoColumn ? ["", ...expanded] : []), ...rowOpen])];
+  }, [twoColumn, expanded, rowOpen]);
   const toggleRow = (dir: string) => {
     setRowOpen((old) => {
       const next = new Set(old);
       if (next.has(dir)) next.delete(dir);
       else {
         next.add(dir);
-        if (!treeChildren.has(dir)) void loadTree(dir);
+        // 読んであっても読み直す（閉じている間に足した・消したものがある）
+        void loadTree(dir);
       }
       return next;
     });
@@ -544,6 +550,8 @@ export function FileBrowser({
     const seq = loadGate.next();
     setError(null);
     setEntries(null);
+    // ★開いて出しているフォルダも読み直す。アップロード・名前の変更・削除のあと、そこだけ古いままだった
+    for (const dir of openDirsRef.current) void loadTree(dir);
     try {
       const res = await fetchFileList(path);
       if (!loadGate.isLatest(seq)) return;
@@ -559,7 +567,7 @@ export function FileBrowser({
       }
       setError(e);
     }
-  }, [loadGate]);
+  }, [loadGate, loadTree]);
 
   useEffect(() => {
     // ディレクトリ移動のたびのデータ取得。eslint-config-nextの
