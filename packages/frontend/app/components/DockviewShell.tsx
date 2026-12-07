@@ -30,6 +30,7 @@ import {
 } from "@/lib/layouts";
 import { onShortcut, panelIndexFromKey } from "@/lib/shortcuts";
 import type { LayoutScope } from "@/lib/types";
+import "@/lib/dock-sizing";
 import styles from "../ui.module.css";
 
 // 初期レイアウトの定義は panels.tsx 側。ここは器の話だけを持つ
@@ -259,6 +260,11 @@ function buildLayout(
  * 右に縦長の Inspector（Unity の既定の Default レイアウトと同じ形）。
  * スマホ幅: 中央を上に、残り（左・右・下）を下のタブにまとめる。名前と中身は同じ
  */
+/** 左（Hierarchy）の最初の幅。小さい窓でも名前が読める 220px を保つ（画面の3割まで） */
+function leftWidth(W: number): number {
+  return Math.round(Math.min(Math.max(W * 0.15, 220), W * 0.3));
+}
+
 function buildAreaLayout(api: DockviewApi, isMobile: boolean, opened: PanelSpec[]) {
   const by = (area: PanelSpec["area"]) => opened.filter((p) => p.area === area).map((p) => p.id);
   const center = [...by("center"), ...opened.filter((p) => !p.area).map((p) => p.id)];
@@ -299,6 +305,8 @@ function buildAreaLayout(api: DockviewApi, isMobile: boolean, opened: PanelSpec[
     // 下は左と中央の下に渡す（全体の下に置いてから、右を全体の右に足す）
     firsts.push(addGroup(bottom, { direction: "below" }, { height: Math.round(H * 0.3) }));
     firsts.push(addGroup(right, { direction: "right" }, { width: Math.round(W * 0.26) }));
+    // 右を足すと左も一緒に縮むので、左の幅は最後に決める
+    if (firsts[1]) api.getPanel(firsts[1])?.api.setSize({ width: leftWidth(W) });
   }
   // 各グループは先頭のタブを見せる。最後に中央（Scene）を選んでおく
   for (const id of firsts) if (id) api.getPanel(id)?.api.setActive();

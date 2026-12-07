@@ -1497,6 +1497,7 @@ input.field[type="search"] {
 
 .hierarchyRoot {
   list-style: none;
+  container-type: inline-size;
   overflow-y: auto;
   font-size: var(--ui-font);
   /*
@@ -1522,6 +1523,13 @@ input.field[type="search"] {
   min-height: var(--row-h);
   padding: 0 4px;
   border-radius: var(--radius);
+}
+
+/* ★細いパネル（小さい窓・拡大率 150%）では字下げだけで幅を使い切り、名前が 0〜1 字になった。字下げを詰める */
+@container (max-width: 260px) {
+  .hierarchyRow {
+    --hierarchy-indent: 8px;
+  }
 }
 
 .hierarchyRow:hover {

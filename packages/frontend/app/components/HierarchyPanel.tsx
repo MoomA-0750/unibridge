@@ -287,7 +287,7 @@ const TreeRow = memo(function TreeRow({
             </button>
           </span>
         )}
-        <span style={{ width: depth * 16, flex: "none" }} aria-hidden />
+        <span style={{ width: `calc(var(--hierarchy-indent, 16px) * ${depth})`, flex: "none" }} aria-hidden />
         {hasChildren ? (
           <button
             type="button"

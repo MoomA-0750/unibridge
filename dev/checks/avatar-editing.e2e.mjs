@@ -391,6 +391,39 @@ async function uploadFiles(locale) {
   console.log(`ok uploadFiles ${locale}`);
 }
 
+/** タブを運んで分け、閉じると、ほかの枠の幅は変わらず元に戻る。小さい窓でも Hierarchy の幅は名前が読める分を保つ */
+async function paneWidths() {
+  {
+    const { ctx, page } = await openProject("ja", { width: 1000, height: 633 });
+    await page.waitForTimeout(3000);
+    const box = await page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Hierarchy/ }) }).first().boundingBox();
+    assert.ok(box.width >= 200, `Hierarchy の幅: ${box.width}`);
+    await ctx.close();
+  }
+  const { ctx, page } = await openProject("ja");
+  await page.waitForTimeout(3000);
+  const widths = () => page.locator(".dv-groupview").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+  const before = await widths();
+  const from = await page.getByRole("tab", { name: /^Claude/ }).boundingBox();
+  const to = await page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first().boundingBox();
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width - 30, to.y + to.height / 2, { steps: 25 });
+  await page.mouse.up();
+  await page.waitForTimeout(1000);
+  const split = await widths();
+  assert.equal(split.length, before.length + 1, "分かれた");
+  assert.equal(split[0], before[0], "左は変わらない");
+  const claude = page.locator(".dv-tab", { hasText: "Claude" }).first();
+  await claude.hover();
+  await claude.locator("svg").last().click();
+  await page.waitForTimeout(1000);
+  const closed = await widths();
+  assert.ok(closed.length === before.length && closed.every((w, i) => Math.abs(w - before[i]) <= 4), `元の幅に戻る: ${before} / ${closed}`);
+  await ctx.close();
+  console.log("ok paneWidths");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -402,8 +435,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

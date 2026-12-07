@@ -2469,3 +2469,4 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - プロパティのパネル全体の Enter は保存だが、変換中の Enter と、入力欄でないもの（ボタン）の Enter は見ない。変換中の再現は CDP の `Input.imeSetComposition`（keydown の `isComposing` が true になる）。
 - 起き直し直後の Inspector の「GameObject が見つかりません」: 起き直した Unity がシーンを開き終える前に対象を合わせて 400 になり、「中身が変わった」の知らせが来なければ残り続けた。`unity.windows.gameobject_not_found` のときだけ間をあけて対象を差し直す（窓は開き直さない）。訳の 5 つの「GameObject が見つかりません: {id}」は内部の ID を出さない文にした（backend の英語の本文とログには残る）。
 - Create Empty は Unity の組み込みでメニューの一覧（catalog）に出てこないので、画面の側で足した。
+- 分割・閉じるで枠の幅が均等になるのは dockview の作り（`Sizing.Distribute`）で、選ぶ口が無い。`lib/dock-sizing.ts` で `Splitview` の `addView`／`removeView` を差し替えた（分割は隣の大きい方を半分に、閉じた分は隣へ）。dockview を上げるときはここを見直す。戻すなら `DockviewShell.tsx` の import を外す。
