@@ -1358,7 +1358,7 @@ export function FileBrowser({
           </span>
           <button
             type="button"
-            className={styles.buttonSm}
+            className={styles.previewIconButton}
             aria-label={t("files.options")}
             title={t("files.options")}
             onClick={(e) => {

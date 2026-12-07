@@ -449,6 +449,36 @@ async function oneToolWindow() {
   console.log("ok oneToolWindow");
 }
 
+/** 細い幅・英語でも、Scene の道具は 1 段・Files の選択欄は文字が読める・Inspector の鍵は 1 段目・Animator の名前は切れない */
+async function layoutsFit() {
+  const one = await openProject("ja", { width: 390, height: 844 });
+  const rows = await one.page.locator('[class*="previewOverlayTop"] button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)));
+  assert.ok(Math.max(...rows) - Math.min(...rows) <= 4, `Scene の道具は 1 段: ${rows}`);
+  await one.ctx.close();
+
+  const { ctx, page, avatar } = await openProject("en", { width: 1024, height: 700 });
+  const select = page.locator('[class*="fileBrowserToolbar"] select').nth(1);
+  await select.waitFor();
+  assert.ok((await select.boundingBox()).width >= 70, `表示の選択欄が潰れない: ${(await select.boundingBox()).width}`);
+  await avatar.click();
+  const lock = page.locator('[class*="windowTabLock"] button');
+  await lock.waitFor({ timeout: 60000 });
+  const first = page.locator('[class*="windowTabHead"] button').first();
+  assert.ok(Math.abs((await lock.boundingBox()).y - (await first.boundingBox()).y) <= 8, "鍵は 1 段目");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/layouts-en1024.png` });
+  const group = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first();
+  await group.getByRole("button", { name: /Add a panel/ }).first().click();
+  await page.getByRole("menuitem", { name: "Animator", exact: true }).click();
+  await avatar.click();
+  await page.getByRole("tab", { name: /^Parameters$/ }).click({ timeout: 120000 });
+  const names = page.locator('li[class*="animParam"] [class*="animListName"]');
+  await names.first().waitFor({ timeout: 60000 });
+  const cut = await names.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+  assert.deepEqual(cut, [], "パラメーターの名前が切れない");
+  await ctx.close();
+  console.log("ok layoutsFit");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -460,8 +490,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

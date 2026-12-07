@@ -431,9 +431,9 @@ export const ja = {
   "browser.placed": "{name} をプロジェクトに配置しました（{path}）",
   "assistant.empty": "開いている Unity プロジェクトについて質問したり、作業を頼んだりできます。ブラウザで探してダウンロードし、インポートするところまで頼むこともできます。Claude による変更は History に残り、そこから元に戻せます。",
   "assistant.example1": "いまアバターに何が着ている？衣装の部品を並べて",
-  "assistant.example2": "Plum の元の服（ドレス）を隠して",
+  "assistant.example2": "元から着ている服を非表示にして",
   "assistant.example3": "衣装をセットアップするメニューはどれ？いま実行できる？",
-  "assistant.example4": "BOOTH のライブラリから Milk Tea Twintails を探して、ダウンロードしてプロジェクトにインポートして",
+  "assistant.example4": "BOOTH のライブラリから髪型を探して、プロジェクトにインポートして",
   "assistant.sessions": "会話",
   "assistant.session_new": "（新しい会話）",
   "assistant.sessions_empty": "まだ会話はありません。",
@@ -1415,7 +1415,8 @@ export const ja = {
   "hierarchy.revert_reloading": "巻き戻したため、Hierarchyを再読み込みしています…",
   "hierarchy.scene_label": "シーン: {path}",
   "hierarchy.prefab_label": "Prefab: {path}",
-  "hierarchy.not_dumped": "まだHierarchyが取得されていません。「更新」を押してください。",
+  "hierarchy.not_dumped": "Hierarchy を読み込んでいません。",
+  "hierarchy.load": "読み込む",
 
   // シーンの新規作成。**シーンが1枚も無いプロジェクトは何もできない**ので、
   // 0件のときは「無い」だけで終わらせずに作る導線をその場に出す
@@ -2064,7 +2065,7 @@ export const ja = {
   "hierarchy.rename.job": "{name} の名前を変更",
   "hierarchy.delete.confirm_many": "{count} 件の GameObject を削除しますか？",
   "hierarchy.delete.confirm_one": "{name} を削除しますか？",
-  "hierarchy.delete.confirm_note": "Prefab の中の GameObject は、ここでは削除されず「出さない」指定になります。操作履歴から戻せます。",
+  "hierarchy.delete.confirm_note": "削除は History から元に戻せます。",
   "hierarchy.clip.copied": "{count} 件をコピーしました（Ctrl+V で貼り付け）",
   "hierarchy.clip.cut": "{count} 件を切り取りました（Ctrl+V で移動）",
   "shortcut.name.save-scene": "シーンを保存",

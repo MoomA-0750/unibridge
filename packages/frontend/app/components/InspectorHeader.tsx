@@ -10,7 +10,7 @@ import type { ClippedUnityParts } from "./EditorWindowsPanel";
 import type { EditorWindowElement } from "@unibridge/shared";
 import styles from "../ui.module.css";
 import { Icon } from "./Icon";
-import { parseNumeric } from "@/lib/numeric-input";
+import { formatFloat, parseNumeric } from "@/lib/numeric-input";
 import { ScrubLabel } from "./ScrubLabel";
 import { PrefabOverridesPopup, useRemovedRowsUnder } from "./PrefabOverridesPopup";
 
@@ -198,7 +198,7 @@ export function InspectorHeader({
   const axisInput = (p: PropertyEntry, axis: number, label: string) => {
     const parts = valueOf(p).split(",");
     const key = `${p.path}:${axis}`;
-    const shown = drafts.get(key) ?? parts[axis] ?? "";
+    const shown = drafts.get(key) ?? formatFloat(parts[axis] ?? "");
     const write = (n: number) => {
       const next = [...parts];
       next[axis] = String(n);
@@ -206,7 +206,8 @@ export function InspectorHeader({
     };
     const commit = () => {
       const raw = drafts.get(key);
-      if (raw === undefined || raw.trim() === parts[axis]) return;
+      // 表示は丸めてあるので、丸めた値のままなら書き換えない
+      if (raw === undefined || raw.trim() === parts[axis] || raw.trim() === formatFloat(parts[axis])) return;
       // 数式も受ける（`1+2`・`*2`）。読めなければ元に戻す
       const n = parseNumeric(raw, Number(parts[axis]));
       if (n === null) {
@@ -231,7 +232,7 @@ export function InspectorHeader({
           inputMode="decimal"
           value={shown}
           // 欄に入りきらない値（9.738016E-07 など）は指を置くと全部見える
-          title={shown}
+          title={drafts.get(key) ?? parts[axis]}
           disabled={busy || !p.editable}
           onChange={(e) => draft(key, e.target.value)}
           onBlur={commit}

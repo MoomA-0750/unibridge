@@ -10,7 +10,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { Icon } from "./Icon";
 import { isNoneObject, setLastPressedColor, type UnityBand } from "./NativeWindowView";
 import { useImmediateEdit } from "./useImmediateEdit";
-import { parseNumeric } from "@/lib/numeric-input";
+import { formatFloat, parseNumeric } from "@/lib/numeric-input";
 import { ScrubLabel } from "./ScrubLabel";
 import { useT } from "../context/LocaleContext";
 import styles from "../ui.module.css";
@@ -93,6 +93,8 @@ function useOwnInputs({ detail, index, component }: OwnDrawerProps) {
   const commitText = (p: PropertyEntry, key: string, label: string, numeric: boolean, build: (raw: string) => string) => {
     const raw = drafts.get(key);
     if (raw === undefined) return;
+    // 表示は丸めてあるので、丸めた値のままなら書き換えない
+    if (numeric && raw.trim() === formatFloat(String(currentNumber(p, key)))) return dropDraft(key);
     // 数式も受ける（`1+2`・`*2`。演算子から始めたら今の値に対する計算）
     const parsed = numeric ? parseNumeric(raw, currentNumber(p, key)) : null;
     if (numeric && parsed === null) {
@@ -120,7 +122,7 @@ function useOwnInputs({ detail, index, component }: OwnDrawerProps) {
       key={key}
       className={className}
       inputMode={numeric ? "decimal" : undefined}
-      value={drafts.get(key) ?? shown}
+      value={drafts.get(key) ?? (numeric ? formatFloat(shown) : shown)}
       disabled={busy || !p.editable}
       aria-label={label}
       onChange={(e) => draft(key, e.target.value)}
@@ -390,7 +392,7 @@ function MirrorText({ band, e, label, disabled, numeric }: { band: UnityBand; e:
     setDraft(null);
   }
   const commit = () => {
-    if (draft === null || draft === e.text) return setDraft(null);
+    if (draft === null || draft === e.text || (numeric && draft === formatFloat(e.text))) return setDraft(null);
     if (numeric) {
       const n = parseNumeric(draft, Number(e.text));
       if (n === null) return setDraft(null);
@@ -402,7 +404,7 @@ function MirrorText({ band, e, label, disabled, numeric }: { band: UnityBand; e:
     <input
       className={styles.inspectorEditInput}
       inputMode={numeric ? "decimal" : undefined}
-      value={draft ?? e.text}
+      value={draft ?? (numeric ? formatFloat(e.text) : e.text)}
       disabled={disabled}
       aria-label={label}
       onChange={(ev) => setDraft(ev.target.value)}

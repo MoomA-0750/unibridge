@@ -1,6 +1,6 @@
 // 数の欄の式の計算（packages/frontend/lib/numeric-input.ts）。実行: npx tsx dev/checks/numeric-input.check.mts
 import assert from "node:assert/strict";
-import { parseNumeric, scrubStep, formatScrubbed } from "../../packages/frontend/lib/numeric-input.ts";
+import { parseNumeric, scrubStep, formatScrubbed, formatFloat } from "../../packages/frontend/lib/numeric-input.ts";
 
 const cases: [string, number | undefined, number | null][] = [
   ["1.5", undefined, 1.5],
@@ -34,3 +34,7 @@ assert.equal(scrubStep(0, false, { shiftKey: true, altKey: false }), 0.3);
 assert.equal(formatScrubbed(0.1 + 0.2, false), "0.3");
 assert.equal(formatScrubbed(2.6, true), "3");
 console.log("numeric-input: ok");
+
+// 欄の表示は有効 7 桁（float の誤差を出さない）。整数と数でない文字はそのまま
+for (const [raw, want] of [["-0.70000005", "-0.7"], ["-90.00001", "-90.00001"], ["0.65300003", "0.653"], ["100000000", "100000000"], ["", ""], ["NaN", "NaN"]]) assert.equal(formatFloat(raw), want, raw);
+console.log("ok formatFloat");

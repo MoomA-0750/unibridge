@@ -121,3 +121,9 @@ export function formatScrubbed(value: number, integer: boolean): string {
   if (integer) return String(Math.round(value));
   return String(Number(value.toPrecision(7)));
 }
+
+/** 数の欄の表示。Unity と同じく有効 7 桁にする（float の誤差の `-0.70000005` を `-0.7` に）。数でなければそのまま */
+export function formatFloat(text: string): string {
+  const n = Number(text);
+  return text.trim() !== "" && Number.isFinite(n) && !Number.isInteger(n) ? String(Number(n.toPrecision(7))) : text;
+}

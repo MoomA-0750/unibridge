@@ -1282,7 +1282,12 @@ export function HierarchyPanel() {
       )}
 
       {roots === null && !running && !error && (
-        <p className={styles.muted}>{t("hierarchy.not_dumped")}</p>
+        <p className={styles.muted}>
+          {t("hierarchy.not_dumped")}{" "}
+          <button type="button" className={styles.button} onClick={() => void refresh()}>
+            {t("hierarchy.load")}
+          </button>
+        </p>
       )}
 
       {roots !== null && roots.length > 0 && (

@@ -297,7 +297,9 @@ export function UnityInspectorPanel() {
           >
             {t("inspector_head.open_preview")}
           </button>
-          <LockButton locked={locked} onToggle={() => setLocked((v) => !v)} />
+          <span className={styles.windowTabLock}>
+            <LockButton locked={locked} onToggle={() => setLocked((v) => !v)} />
+          </span>
         </>
       }
       aboveWindow={
