@@ -595,6 +595,11 @@ export function AnimatorPanel() {
                 selected={selected}
                 linking={!!linkFrom}
                 onSelect={(k) => {
+                  // 遷移を作っている途中に空いた所を押したら、作るのをやめる（指には Esc が無い）
+                  if (linkFrom && !k) {
+                    setLinkFrom(null);
+                    return;
+                  }
                   // 遷移を作っている途中なら、押した物が行き先
                   if (linkFrom && k && machine) {
                     const n = graph.nodes.find((x) => x.key === k);
@@ -685,7 +690,8 @@ export function AnimatorPanel() {
                 </button>
               </div>
             )}
-            {(selectedNodeData?.state || selectedEdge) && (
+            {/* 行き先を選んでいる間は詳細の欄を出さない（案内と行き先のステートが下に隠れる） */}
+            {(selectedNodeData?.state || selectedEdge) && !linkFrom && (
               <div className={styles.animDetail} data-anim-detail="">
                 {selectedNodeData?.state && machine && (
                   <StateDetail

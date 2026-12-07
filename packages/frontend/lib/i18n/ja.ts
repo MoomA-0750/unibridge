@@ -128,7 +128,7 @@ export const ja = {
   "animator.rename": "名前",
   "animator.set_default": "既定にする",
   "animator.make_transition": "遷移を作る",
-  "animator.pick_destination": "行き先のステート（か Exit）を押してください。Esc でキャンセルします",
+  "animator.pick_destination": "行き先のステート（か Exit）を押してください。空いた所か Esc でキャンセルします",
   "animator.delete_state": "ステートを削除",
   "animator.delete_transition": "遷移を削除",
   "animator.has_exit_time": "Has Exit Time",

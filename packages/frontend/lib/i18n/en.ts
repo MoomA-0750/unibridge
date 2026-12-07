@@ -118,7 +118,7 @@ export const en: Record<keyof typeof ja, string> = {
   "animator.rename": "Name",
   "animator.set_default": "Set as default",
   "animator.make_transition": "Make transition",
-  "animator.pick_destination": "Click the destination state (or Exit). Esc cancels",
+  "animator.pick_destination": "Click the destination state (or Exit). Click empty space or press Esc to cancel",
   "animator.delete_state": "Delete state",
   "animator.delete_transition": "Delete transition",
   "animator.has_exit_time": "Has Exit Time",

@@ -936,6 +936,16 @@ async function animatorEditing() {
   const [node, panel] = [await added.boundingBox(), await detail.boundingBox()];
   assert.ok(node.y + node.height <= panel.y, `選んだステートは詳細の欄の上に見える: ${node.y + node.height} / ${panel.y}`);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/animator-state.png` });
+  // 「遷移を作る」の間は詳細の欄を出さず、案内が見える。空いた所を押すとやめて、欄が戻る
+  await page.getByRole("button", { name: "遷移を作る" }).click();
+  const note = page.locator('[class*="animLinkNote"]');
+  await note.waitFor();
+  await detail.waitFor({ state: "detached" });
+  assert.ok(await note.evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), "案内が隠れていない");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/animator-link.png` });
+  await page.mouse.click(g.x + 20, g.y + 20);
+  await note.waitFor({ state: "detached" });
+  await detail.waitFor();
   // 背景を押すと選択が外れる
   await page.mouse.click(g.x + 20, g.y + 20);
   await detail.waitFor({ state: "detached" });
