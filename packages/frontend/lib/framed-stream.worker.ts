@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 // 押し出し型のストリームを読み、1件ずつ届いた時刻を付けて画面側へ渡す（framed-stream.ts）。
 // 閉じるときは画面側がこの Worker ごと止める
-import { readFramedStream, type WorkerReply } from "./framed-stream";
+import { readFramedStream } from "./framed-read";
+import type { WorkerReply } from "./framed-stream";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const post = (m: WorkerReply, transfer: Transferable[] = []) => scope.postMessage(m, transfer);

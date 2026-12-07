@@ -2474,3 +2474,9 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - Add Component（改変の通し 5）: Unity の AddComponentWindow を写すと、打った文字がどこにも入らず（欄を押して blur で確定する作りでは打つそばから絞り込めない）、タブの題も型の名前だった。Properties パネルの一覧（`AddComponentBox`）を小窓で出す。Unity の側の絞り込みの順とは違う（分類の階層は出ない）。戻すなら `UnityInspectorPanel` の `interceptPress` を外す。足したあと Inspector が古いままだったのは、構造の仕事のあと「中身が変わった」を知らせていなかったから。
 - コンポーネントの ⋮（改変の通し 5）: 文字も絵も返らない部品（PaneOptions）は写しに描かれず、削除に届かなかった。描いても Unity の側は `DisplayObjectContextMenu`（OS のメニュー）で何も出ない。Unity 側の差し替え（Reset・Copy・Move まで出せる）は tofu へ反映しないと確かめられないので、画面のメニューに「取り外す」だけを出した。ほかの項目が要れば Unity 側で `DisplayObjectContextMenu` を `UnibridgeMenuWindow` にする。
 - 選ぶ窓（改変の通し 6）: 打った字がどこにも入らず Esc も効かなかった。欄へ打つ口は最後に Return を送るので、検索欄では選ぶ窓が閉じた。検索欄（`ToolbarSearchTextField`）は Return を送らず、打ち終えて 0.4 秒で送る。
+
+## 2026-12-07 配信を読む Worker が読み込みで落ちていた
+
+- 症状: 手元の dev で Scene が静止画のまま「ストリームを開始しています…」が残る
+- 原因: Turbopack はクライアント向けの組み立てで `typeof window === "undefined"` の守りを消す。Worker が `framed-stream.ts` 経由で `project-scope.ts` を読み込み、`window is not defined` で落ちていた。本番の組み立てで映っていたのは、メインスレッドで読む控えに落ちていたためとみられる（本番では確かめていない）
+- 直し: 読み方だけを `lib/framed-read.ts`（何も import しない）に分け、Worker はそこから読む。ブラウザパネルの配信も同じ Worker。E2E `sceneStreamStarts`（直す前は落ちる）
