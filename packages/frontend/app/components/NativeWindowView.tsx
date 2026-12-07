@@ -40,10 +40,13 @@ type Kind =
   | "icon"
   | "region"
   | "rowOn"
+  | "kebab"
   | "backdrop";
 
 function kindOf(e: EditorWindowElement): Kind | null {
   const s = e.style.toLowerCase();
+  // コンポーネント・窓の ⋮。文字も絵も返らないので、描かないと「Remove Component」に届かなかった
+  if (s === "paneoptions") return "kebab";
   // プレビューの帯の地（Unity では暗い帯。描かないと、その上の明るい字・ボタンが白地で見えなかった）
   if ((s === "pretoolbar" || s === "prebackground") && !e.text) return "backdrop";
   if (e.via === "text" || /textfield|textarea|searchfield|numberfield/.test(s)) return "input";
@@ -966,6 +969,21 @@ export function NativeWindowView({
                   </button>
                 </span>
               );
+            case "kebab":
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`${styles.nativeEl} ${styles.nativeKebab}`}
+                  style={box}
+                  title={t("native.component_menu")}
+                  aria-label={t("native.component_menu")}
+                  disabled={!canPress}
+                  onClick={() => onPress(click(e), anchorOf(e))}
+                >
+                  <Icon name="more" size={13} />
+                </button>
+              );
             case "button":
             case "popup":
               return (
@@ -1023,6 +1041,15 @@ export function NativeWindowView({
                 },
                 onClick: () => canPress && onPress(click(e), anchorOf(e)),
               };
+              // 見出しの右クリックは、同じ行の ⋮ のメニュー（Unity と同じ）
+              if (e.style === "IN TitleText") {
+                const more = elements.find((o) => o.style === "PaneOptions" && Math.abs(o.y + o.h / 2 - (e.y + e.h / 2)) < 6);
+                if (more)
+                  props.onContextMenu = (ev) => {
+                    ev.preventDefault();
+                    if (canPress) onPress(click(more), anchorOf(more));
+                  };
+              }
               // 折り返す文と収まらない字は、Unity の枠に収まるよう字を縮める
               // 1行の字は、収まらないと見込んだものだけ測る（全部の部品を測ると重い）
               return e.wordWrap || mayOverflow ? (

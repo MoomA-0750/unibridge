@@ -12,6 +12,7 @@ import { InspectorHeader, canDrawInspectorHeader, placeholderInspectorDetail } f
 import { ErrorNotice } from "./ErrorNotice";
 import { OwnComponentBody } from "./OwnComponentBody";
 import { AddComponentBox } from "./InspectorPanel";
+import { PopupMenu } from "./PopupMenu";
 import type { UnityBand } from "./NativeWindowView";
 import { canDrawOwn } from "@/lib/own-components";
 import styles from "../ui.module.css";
@@ -47,7 +48,8 @@ function readUnityView(): boolean {
 
 export function UnityInspectorPanel() {
   const t = useT();
-  const { selectedNode, selectedIds, selectedAssetPath, selectedAssetPaths, selectionKind, inspectorDetail, addComponent, componentBusy, componentError, componentBlockReason } = useHierarchyPick(
+  const { selectedNode, selectedIds, selectedAssetPath, selectedAssetPaths, selectionKind, inspectorDetail, addComponent, componentBusy, componentError, componentBlockReason, removeComponent } = useHierarchyPick(
+    "removeComponent",
     "addComponent",
     "componentBusy",
     "componentError",
@@ -75,6 +77,20 @@ export function UnityInspectorPanel() {
   const [locked, setLocked] = useState(false);
   // 「Add Component」の小窓を、どの物に開いているか
   const [addingTo, setAddingTo] = useState<string | null>(null);
+  // コンポーネントの ⋮ のメニュー（押した所に出す）
+  const [componentMenu, setComponentMenu] = useState<{ x: number; y: number; index: number; typeId: string } | null>(null);
+  const pointerRef = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    const remember = (e: MouseEvent) => {
+      pointerRef.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener("mousedown", remember, true);
+    window.addEventListener("contextmenu", remember, true);
+    return () => {
+      window.removeEventListener("mousedown", remember, true);
+      window.removeEventListener("contextmenu", remember, true);
+    };
+  }, []);
   const panelHost = usePanelHost();
   // 複数選んでいれば、すべて（Unity と同じく、まとめて直す表示になる）
   const manyKey =
@@ -315,9 +331,20 @@ export function UnityInspectorPanel() {
           </span>
         </>
       }
-      interceptPress={(anchor) => {
-        if (!canAddHere || anchor.text !== "Add Component") return false;
-        setAddingTo(targetId);
+      interceptPress={(anchor, elements) => {
+        if (!canAddHere) return false;
+        if (anchor.text === "Add Component") {
+          setAddingTo(targetId);
+          return true;
+        }
+        // ★コンポーネントの ⋮・見出しの右クリックは、Unity が OS のメニューを開くので batch では何も出ない。
+        //   画面のメニューにする。何番目かは見出しの並び順（Transform が 0）
+        if (anchor.style !== "PaneOptions" || !inspectorDetail) return false;
+        const titles = elements.filter((e) => e.style === "IN Title").sort((a, b) => a.y - b.y);
+        const index = titles.findIndex((e) => Math.abs(e.y + e.h / 2 - (anchor.y + anchor.h / 2)) < 8);
+        const component = inspectorDetail.components[index];
+        if (!component?.typeId || component.removable === false) return false;
+        setComponentMenu({ ...pointerRef.current, index, typeId: component.typeId });
         return true;
       }}
       aboveWindow={
@@ -344,6 +371,22 @@ export function UnityInspectorPanel() {
         setAttempt((a) => a + 1);
       }}
     />
+    {componentMenu && (
+      <PopupMenu
+        x={componentMenu.x}
+        y={componentMenu.y}
+        alignRight
+        onClose={() => setComponentMenu(null)}
+        items={[
+          {
+            key: "remove",
+            label: t("inspector.remove_component"),
+            disabled: componentBusy,
+            onSelect: () => void removeComponent(componentMenu.index, componentMenu.typeId),
+          },
+        ]}
+      />
+    )}
     {adding &&
       createPortal(
         <div

@@ -514,6 +514,31 @@ async function addComponentPopup(locale) {
   console.log(`ok addComponentPopup ${locale}`);
 }
 
+/** コンポーネントの ⋮ と見出しの右クリックで「取り外す」が出る（取り外す要求は止める） */
+async function componentMenu(locale) {
+  const { ctx, page, avatar } = await openProject(locale);
+  const sent = [];
+  await page.route("**/api/**", (route) => {
+    const r = route.request();
+    if (r.method() !== "POST" || !/"remove-component"/.test(r.postData() ?? "")) return route.fallback();
+    sent.push(r.postData());
+    return route.abort();
+  });
+  await avatar.click();
+  const insp = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Inspector/ }) }).first();
+  const kebab = insp.getByRole("button", { name: /^(コンポーネントのメニュー|Component menu)$/ }).first();
+  await kebab.click({ timeout: 120000 });
+  await page.getByRole("menuitem", { name: /^(取り外す|Remove)/ }).waitFor();
+  await page.keyboard.press("Escape");
+  await insp.getByText("Animator", { exact: true }).last().click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^(取り外す|Remove)/ }).click();
+  await page.waitForTimeout(2000);
+  assert.equal(sent.length, 1, `取り外す要求: ${sent}`);
+  assert.match(sent[0], /Animator/);
+  await ctx.close();
+  console.log(`ok componentMenu ${locale}`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -525,8 +550,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

@@ -2118,6 +2118,7 @@ export const ja = {
   "undo.menu_redo": "やり直す {name}",
   "menubar.edit.undo_history": "操作履歴（ファイルごとに巻き戻す）",
   "native.object_picker": "選ぶ",
+  "native.component_menu": "コンポーネントのメニュー",
   "editor_windows.view_image": "画像で表示",
   "editor_windows.scroll_up": "上へスクロール",
   "editor_windows.scroll_down": "下へスクロール",

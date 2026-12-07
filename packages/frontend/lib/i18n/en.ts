@@ -2063,6 +2063,7 @@ export const en: Record<keyof typeof ja, string> = {
   "undo.menu_redo": "Redo {name}",
   "menubar.edit.undo_history": "Undo History (roll back per file)",
   "native.object_picker": "Select an object",
+  "native.component_menu": "Component menu",
   "editor_windows.view_image": "Show as image",
   "editor_windows.scroll_up": "Scroll up",
   "editor_windows.scroll_down": "Scroll down",
