@@ -225,6 +225,7 @@ export function PreviewPanel({
     error: captureError,
     setPose: setSharedPose,
     focusResult,
+    clearFocusResult,
     focusOn,
     focusing,
     setCaptureSize,
@@ -1695,6 +1696,7 @@ export function PreviewPanel({
               // 自動で決まった視点が分かっていれば、すぐそれに戻す（視点が無い間を作らない）。
               // 分からなければ視点を捨て、次の1枚でUnityが自動フレーミングし直す
               commitPose(autoPose);
+              clearFocusResult(); // 全体に戻したので「寄せています」を消す
               if (!streaming) capture(selectedScene || undefined);
             }}
           >

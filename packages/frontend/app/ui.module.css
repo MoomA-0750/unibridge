@@ -6293,6 +6293,12 @@ input.field[type="search"] {
   gap: 6px;
 }
 
+/* 寄せている先の1行は、映像の上でも読める濃さにする（薄い文字と半透明の下地では髪や服の上で消えた） */
+.previewOverlayNotes > .previewFocusNote {
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  color: inherit;
+}
+
 .previewOverlayNotes > * {
   background: color-mix(in srgb, var(--panel) 65%, transparent);
   backdrop-filter: blur(8px);
