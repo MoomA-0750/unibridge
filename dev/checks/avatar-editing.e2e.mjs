@@ -479,6 +479,41 @@ async function layoutsFit() {
   console.log("ok layoutsFit");
 }
 
+/** Inspector の「Add Component」は開くとすぐ打て、打つそばから絞り込み、Enter でいちばん上を足す（足す要求は止める） */
+async function addComponentPopup(locale) {
+  const { ctx, page, avatar } = await openProject(locale);
+  const sent = [];
+  await page.route("**/api/**", (route) => {
+    const r = route.request();
+    if (r.method() !== "POST" || !/"add-component"/.test(r.postData() ?? "")) return route.fallback();
+    sent.push(r.postData());
+    return route.abort();
+  });
+  await avatar.click();
+  const button = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Inspector/ }) }).first().getByText("Add Component").first();
+  await button.click({ timeout: 120000 });
+  const dialog = page.getByRole("dialog", { name: "Add Component" });
+  await dialog.getByRole("textbox").waitFor();
+  await page.keyboard.type("box col");
+  const first = dialog.locator("[data-component-item]").first();
+  await first.waitFor({ timeout: 120000 });
+  assert.match(await first.innerText(), /^Box Collider/, "打つそばから絞り込む");
+  assert.equal(await dialog.getByRole("alert").count(), 0, "一覧の用意で失敗を出さない");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await first.evaluate((el) => document.activeElement === el), true, "↓で候補へ");
+  await page.keyboard.press("Escape");
+  assert.equal(await dialog.count(), 0, "Esc で閉じる");
+  await button.click();
+  await page.keyboard.type("box col");
+  await first.waitFor();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(2000);
+  assert.equal(sent.length, 1, `Enter で足す: ${sent}`);
+  assert.match(sent[0], /BoxCollider/);
+  await ctx.close();
+  console.log(`ok addComponentPopup ${locale}`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -490,8 +525,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

@@ -9891,3 +9891,31 @@ a.boothCard {
 .tagDots .tagDot + .tagDot {
   margin-left: -3px;
 }
+
+/* Unity の Inspector の「Add Component」の小窓。一覧だけを内側で送る */
+.addComponentPopup {
+  width: min(420px, 100%);
+  height: min(560px, 86vh);
+}
+
+.addComponentPopup .addComponentBox {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  border: none;
+}
+
+.addComponentPopup .addComponentList {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.addComponentPopup .addComponentBox > input[data-search] {
+  flex: none;
+  width: 100%;
+  max-width: none;
+}

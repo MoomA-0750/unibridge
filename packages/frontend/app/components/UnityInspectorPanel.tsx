@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
 import { notifyUnityWindowChanged, onUnityContentChanged } from "@/lib/events";
 import { useHierarchyPick } from "../context/HierarchyContext";
@@ -10,6 +11,7 @@ import { EditorWindowsPanel } from "./EditorWindowsPanel";
 import { InspectorHeader, canDrawInspectorHeader, placeholderInspectorDetail } from "./InspectorHeader";
 import { ErrorNotice } from "./ErrorNotice";
 import { OwnComponentBody } from "./OwnComponentBody";
+import { AddComponentBox } from "./InspectorPanel";
 import type { UnityBand } from "./NativeWindowView";
 import { canDrawOwn } from "@/lib/own-components";
 import styles from "../ui.module.css";
@@ -45,7 +47,11 @@ function readUnityView(): boolean {
 
 export function UnityInspectorPanel() {
   const t = useT();
-  const { selectedNode, selectedIds, selectedAssetPath, selectedAssetPaths, selectionKind, inspectorDetail } = useHierarchyPick(
+  const { selectedNode, selectedIds, selectedAssetPath, selectedAssetPaths, selectionKind, inspectorDetail, addComponent, componentBusy, componentError, componentBlockReason } = useHierarchyPick(
+    "addComponent",
+    "componentBusy",
+    "componentError",
+    "componentBlockReason",
     "selectedNode",
     "selectedIds",
     "selectedAssetPath",
@@ -67,6 +73,8 @@ export function UnityInspectorPanel() {
   // ★Unity と同じく、南京錠を掛けていなければ最後に選んだもの（シーンの物かアセット）に追従する。
   //   掛けていれば、掛けたときに見ていたものを出し続ける
   const [locked, setLocked] = useState(false);
+  // 「Add Component」の小窓を、どの物に開いているか
+  const [addingTo, setAddingTo] = useState<string | null>(null);
   const panelHost = usePanelHost();
   // 複数選んでいれば、すべて（Unity と同じく、まとめて直す表示になる）
   const manyKey =
@@ -271,7 +279,12 @@ export function UnityInspectorPanel() {
       : undefined;
   // 何も選んでいなければ Unity の Inspector は空なのが正しい。案内は上に出す（下に出すと空の絵の下に隠れた）
   const nothingSelected = !targetId && !targetAsset;
+  // ★Unity の「Add Component」の小窓は写しでは打つそばから絞り込めず、打った文字がどこにも入らなかった。
+  //   画面の側の一覧（開くとすぐ打てる）に差し替える。「Unity の表示のまま」と、選択と違う物を見ている間は Unity のまま
+  const canAddHere = ownHeader && !!selectedNode && selectedNode.id === targetId;
+  const adding = canAddHere && addingTo === targetId;
   return (
+    <>
     <EditorWindowsPanel
       key={windowId}
       fixedWindowId={windowId}
@@ -302,9 +315,21 @@ export function UnityInspectorPanel() {
           </span>
         </>
       }
+      interceptPress={(anchor) => {
+        if (!canAddHere || anchor.text !== "Add Component") return false;
+        setAddingTo(targetId);
+        return true;
+      }}
       aboveWindow={
         ownHeader && headerDetail
-          ? (unity) => <InspectorHeader detail={headerDetail} unity={unity} />
+          ? (unity) => (
+              <>
+                {componentBusy && <p className={styles.busyNotice}>{t("common.loading")}</p>}
+                {componentBlockReason && <p className={styles.inspectorNotice}>{componentBlockReason}</p>}
+                {componentError ? <ErrorNotice error={componentError} /> : null}
+                <InspectorHeader detail={headerDetail} unity={unity} />
+              </>
+            )
           : nothingSelected
             ? () => <p className={styles.busyNotice}>{t("inspector.no_selection")}</p>
             : undefined
@@ -319,6 +344,37 @@ export function UnityInspectorPanel() {
         setAttempt((a) => a + 1);
       }}
     />
+    {adding &&
+      createPortal(
+        <div
+          className={styles.unityPopupBackdrop}
+          onClick={() => setAddingTo(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !e.nativeEvent.isComposing) setAddingTo(null);
+            // 裏の Hierarchy などのキー操作に渡さない
+            e.stopPropagation();
+          }}
+        >
+          <div className={`${styles.unityPopup} ${styles.addComponentPopup}`} role="dialog" aria-label="Add Component" onClick={(e) => e.stopPropagation()}>
+            <div className={styles.unityPopupTitleBar}>
+              <span className={styles.unityPopupTitle}>Add Component</span>
+              <button type="button" className={styles.inspectorMinorButton} onClick={() => setAddingTo(null)}>
+                {t("common.close")}
+              </button>
+            </div>
+            <AddComponentBox
+              startOpen
+              disabled={componentBusy}
+              onAdd={(entry) => {
+                setAddingTo(null);
+                void addComponent(entry);
+              }}
+            />
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

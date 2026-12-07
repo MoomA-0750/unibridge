@@ -846,9 +846,12 @@ function useHierarchyState() {
    * パッケージが変わったときだけなので、一度取れたら使い回す
    * （作るのにUnityを1往復するため）。`force` で作り直せる。
    */
+  // 同じ時に2回呼んでも作るのは1回（2つ目が「まだ作られていません」の失敗を出した）
+  const catalogBusyRef = useRef(false);
   const ensureComponentCatalog = async (force = false) => {
-    if (catalogLoading) return;
+    if (catalogBusyRef.current) return;
     if (componentCatalog && !force) return;
+    catalogBusyRef.current = true;
 
     setCatalogLoading(true);
     setCatalogError(null);
@@ -867,6 +870,7 @@ function useHierarchyState() {
     } catch (e) {
       setCatalogError(e);
     } finally {
+      catalogBusyRef.current = false;
       setCatalogLoading(false);
     }
   };
@@ -936,6 +940,7 @@ function useHierarchyState() {
         );
       }
 
+      notifyUnityContentChanged("hierarchy");
       requestRecapture(dumpedScenePath || undefined);
     } catch (e) {
       setComponentError(e);
@@ -1027,6 +1032,7 @@ function useHierarchyState() {
           : t("hierarchy.component.removed", { type: result.componentLabel ?? "" })
       );
 
+      notifyUnityContentChanged("hierarchy");
       requestRecapture(dumpedScenePath || undefined);
     } catch (e) {
       setComponentError(e);
@@ -1091,6 +1097,7 @@ function useHierarchyState() {
           ? t("hierarchy.component.array_inserted")
           : t("hierarchy.component.array_deleted", { index: index ?? 0 })
       );
+      notifyUnityContentChanged("hierarchy");
       requestRecapture(dumpedScenePath || undefined);
     } catch (e) {
       setComponentError(e);

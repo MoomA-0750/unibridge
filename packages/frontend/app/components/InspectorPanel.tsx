@@ -216,17 +216,25 @@ function RemoveComponentButton({
  * 一覧はUnityを1往復して作るので、**開いた時点では作らない**。
  * 「追加」を開いたときに初めて用意する。
  */
-function AddComponentBox({
+export function AddComponentBox({
   disabled,
   onAdd,
+  startOpen = false,
 }: {
   disabled: boolean;
   onAdd: (entry: ComponentTypeEntry) => void;
+  /** 最初から一覧を開く（Unity の Inspector の「Add Component」から出す小窓） */
+  startOpen?: boolean;
 }) {
   const t = useT();
   const { componentCatalog, catalogLoading, catalogError, ensureComponentCatalog } = useHierarchyPick("componentCatalog", "catalogLoading", "catalogError", "ensureComponentCatalog");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [filter, setFilter] = useState("");
+  useEffect(() => {
+    if (startOpen) void ensureComponentCatalog();
+    // 開いたときの1回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openBox = () => {
     setOpen(true);
@@ -252,17 +260,39 @@ function AddComponentBox({
   const q = normalizeForSearch(filter.trim());
   // 絞り込みは**表示名だけでなく型IDまで**見る。同名のコンポーネントが
   // 別パッケージにあるとき、どちらなのかは名前空間でしか区別できない
+  // 名前の頭が一致するものを先に（Enter はいちばん上を足す）
+  const rank = (e: ComponentTypeEntry) => {
+    const label = normalizeForSearch(e.label);
+    return label === q ? 0 : label.startsWith(q) ? 1 : label.includes(q) ? 2 : 3;
+  };
   const filtered = q
-    ? all.filter(
-        (e) =>
-          normalizeForSearch(e.label).includes(q) ||
-          normalizeForSearch(e.group).includes(q) ||
-          normalizeForSearch(e.fullName).includes(q),
-      )
+    ? all
+        .filter(
+          (e) =>
+            normalizeForSearch(e.label).includes(q) ||
+            normalizeForSearch(e.group).includes(q) ||
+            normalizeForSearch(e.fullName).includes(q),
+        )
+        .sort((a, b) => rank(a) - rank(b))
     : all;
+  const pick = (entry: ComponentTypeEntry) => {
+    setOpen(false);
+    setFilter("");
+    onAdd(entry);
+  };
+  // ↑↓で候補を移る（Unity の Add Component と同じ）
+  const moveByKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const input = e.currentTarget.querySelector<HTMLInputElement>("input");
+    const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-component-item]")];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = at + (e.key === "ArrowDown" ? 1 : -1);
+    (next < 0 ? input : items[Math.min(next, items.length - 1)])?.focus();
+  };
 
   return (
-    <div className={styles.addComponentBox}>
+    <div className={styles.addComponentBox} onKeyDown={moveByKey}>
       <input
         type="text"
         data-search
@@ -272,7 +302,10 @@ function AddComponentBox({
         disabled={disabled}
         autoFocus
         onChange={(e) => setFilter(e.target.value)}
-        onKeyDown={stopEnterPropagation}
+        onKeyDown={(e) => {
+          stopEnterPropagation(e);
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && q && filtered[0]) pick(filtered[0]);
+        }}
       />
 
       {catalogLoading && (
@@ -314,23 +347,21 @@ function AddComponentBox({
               <button
                 key={entry.id}
                 type="button"
+                data-component-item
                 className={styles.addComponentItem}
                 disabled={disabled}
                 title={entry.id}
-                onClick={() => {
-                  setOpen(false);
-                  setFilter("");
-                  onAdd(entry);
-                }}
+                onClick={() => pick(entry)}
               >
                 <span>
                   {entry.label}
-                  {entry.requires.length > 0 && (
+                  {entry.requires.some((r) => r !== "Transform") && (
                     // 頼んでいないものが一緒に生えることを**押す前に**出す
                     <span className={styles.addComponentGroup}>
                       {" "}
                       {t("inspector.add_component_requires", {
-                        list: entry.requires.join(", "),
+                        // Transform はどの物にもあるので言わない
+                        list: entry.requires.filter((r) => r !== "Transform").join(", "),
                       })}
                     </span>
                   )}

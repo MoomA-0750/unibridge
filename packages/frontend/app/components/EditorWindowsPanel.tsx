@@ -230,6 +230,7 @@ export function EditorWindowsPanel({
   onTitle,
   windowActions = true,
   headerExtra,
+  interceptPress,
   reopenWhenGone = false,
   blankHint,
   aboveWindow,
@@ -257,6 +258,8 @@ export function EditorWindowsPanel({
   windowActions?: boolean;
   /** 1つの窓のタブの上の行に足すもの（Inspector の南京錠など）。右端に置く */
   headerExtra?: React.ReactNode;
+  /** Unity の部品を押す前に呼ぶ。true なら Unity へ送らない（画面の側の小窓に差し替える） */
+  interceptPress?: (anchor: EditorWindowInputAnchor) => boolean;
   /** 1つの窓だけを出す（窓の名前のタブ）。省くと窓の一覧と型の一覧も出す */
   fixedWindowId?: number;
   /** その窓が無くなった（閉じた・Unity が入れ替わった） */
@@ -1007,6 +1010,7 @@ export function EditorWindowsPanel({
   const press = useCallback(
     async (events: EditorWindowInputEvent[], anchor?: EditorWindowInputAnchor, opts?: { undoMergeKey?: string }) => {
       if (modalRef.current) return pressModal(events, anchor);
+      if (anchor && interceptPress?.(anchor)) return;
       // ★このパネル以外（メニューなど）から開いたダイアログもある。Unity がダイアログの中に居るなら
       //   キューを通さずに押す。積むと前のジョブの後ろで順番が来ず、「OK」が届かなかった（Setup Outfit）
       const st = await refreshUnityStatus().catch(() => null);
@@ -1123,7 +1127,7 @@ export function EditorWindowsPanel({
         }
       });
     },
-    [run, replaceShot, pressModal, watchForModal, fixed, fixedWindowId, onWindowGone, panelHostForTabs],
+    [run, replaceShot, pressModal, watchForModal, fixed, fixedWindowId, onWindowGone, panelHostForTabs, interceptPress],
   );
 
   /** タブの中に出している選択窓・色の窓を閉じて、元の窓に戻る */
