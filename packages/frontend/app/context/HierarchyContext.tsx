@@ -300,6 +300,12 @@ function useHierarchyState() {
   const [deleteBlockReason, setDeleteBlockReason] = useState<string | null>(null);
   /** 削除の結果。**何が起きたのか**（removalKind）まで含めて出す */
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+  // 済んだ知らせは少しして消す（残り続けると、別の物を触っていても出たまま）。失敗と断りは残す
+  useEffect(() => {
+    if (deleteNotice === null) return;
+    const timer = setTimeout(() => setDeleteNotice(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [deleteNotice]);
 
   // 隠しているもの（Prefabの削除オーバーライド。GameObjectとコンポーネントの両方）の
   // 一覧と、1件だけ戻す操作。**ツリーには出てこないものを扱う**ので、
