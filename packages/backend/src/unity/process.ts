@@ -761,6 +761,13 @@ function createUnityRunner() {
           reject(new UnityCompileError(abortedForCompileErrors));
           return;
         }
+        // batchmode はコンパイルエラーだと打ち切りを待たずに自分で終わる。こちらの処理が始まらないまま
+        // 失敗したなら、同じくコンパイルエラーとして返す（呼び出し元が見分けられるように）
+        const errorsAtExit = compileErrors.length > 0 ? compileErrors : lastPassErrors;
+        if (code !== 0 && !timedOut && !ourCodeStarted && errorsAtExit.length > 0) {
+          reject(new UnityCompileError(errorsAtExit));
+          return;
+        }
 
         if (timedOut) {
           if (options.tolerateNonZeroExit) {

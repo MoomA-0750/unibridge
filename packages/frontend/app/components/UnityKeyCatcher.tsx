@@ -60,7 +60,9 @@ export const UnityKeyCatcher = forwardRef<
     queue.current.push(...events);
     setQueued((n) => n + 1);
   };
-  const type = (text: string) => push(...[...text].map((c) => ({ type: "KeyDown" as const, ...point.current, character: c })));
+  // ★Unity の1文字は UTF-16 の1単位（backend も1単位で受ける）。絵文字や「𠮷」を1つの字のまま送ると、
+  //   その回の分が丸ごと断られた。2単位に分けて続けて送る
+  const type = (text: string) => push(...text.split("").map((c) => ({ type: "KeyDown" as const, ...point.current, character: c })));
 
   useEffect(() => {
     if (!canPress || queue.current.length === 0) return;
@@ -91,7 +93,9 @@ export const UnityKeyCatcher = forwardRef<
       const rest = queue.current.splice(0);
       point.current = p;
       setAt({ left, top });
-      send([...rest.slice(-BATCH), ...events]);
+      // 残りは捨てずに全部送る。押す分と合わせて1回の上限を超えないように分ける
+      while (rest.length + events.length > BATCH && rest.length > 0) send(rest.splice(0, BATCH));
+      send([...rest, ...events]);
       input.current?.focus({ preventScroll: true });
     },
   }));

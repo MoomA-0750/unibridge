@@ -1115,7 +1115,7 @@ export function InspectorPanel() {
   // 「選択なし」は正式な状態（`clearSelection` のコメント）。
   // 異常ではないので、エラーではなく次にすることを出す
   if (!selectedNode) {
-    return <p className={styles.muted}>{t("inspector.no_selection")}</p>;
+    return <p className={`${styles.muted} ${styles.panelPlaceholder}`}>{t("inspector.no_selection")}</p>;
   }
 
   return (

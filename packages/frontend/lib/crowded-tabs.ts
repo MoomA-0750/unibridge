@@ -38,18 +38,38 @@ function check(strip: HTMLElement, need: WeakMap<HTMLElement, number>): void {
   if (available(strip) >= (need.get(strip) ?? Infinity)) strip.removeAttribute(ATTR);
 }
 
+/**
+ * 選んでいるタブが帯の外にあれば、帯を送って見えるようにする。
+ * ★タブの多い帯で「＋」からパネルを足すと、足したタブが「∨N」の裏に隠れ、何を開いたのか分からなかった
+ *   （dockview が送ったあとに、上の印でタブの幅が変わる）。手で帯を送っている間は引き戻さない（送るのは選びが替わったときと幅が変わったとき）
+ */
+function reveal(strip: HTMLElement, shown: WeakMap<HTMLElement, Element>): void {
+  const tab = strip.querySelector<HTMLElement>(":scope > .dv-active-tab");
+  if (!tab || shown.get(strip) === tab) return;
+  shown.set(strip, tab);
+  const box = strip.getBoundingClientRect();
+  const r = tab.getBoundingClientRect();
+  if (r.left < box.left) strip.scrollLeft -= box.left - r.left;
+  else if (r.right > box.right) strip.scrollLeft += Math.min(r.right - box.right, r.left - box.left);
+}
+
 export function useCrowdedTabStrips(root: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
     const need = new WeakMap<HTMLElement, number>();
+    const shown = new WeakMap<HTMLElement, Element>();
     const watched = new Set<HTMLElement>();
     // 帯の箱は中身で大きさが決まるので、帯を入れている箱（パネルの幅で変わる）も見る
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) {
         const t = e.target as HTMLElement;
         const strip = t.matches(".dv-tabs-container") ? t : t.querySelector<HTMLElement>(":scope > .dv-tabs-container");
-        if (strip) check(strip, need);
+        if (!strip) continue;
+        check(strip, need);
+        // 幅が変わったら、選んでいるタブをもう一度見える所へ
+        shown.delete(strip);
+        reveal(strip, shown);
       }
     });
     const scan = () => {
@@ -67,6 +87,7 @@ export function useCrowdedTabStrips(root: RefObject<HTMLElement | null>): void {
           need.set(strip, strip.scrollWidth);
           if (over) strip.setAttribute(ATTR, "");
         } else check(strip, need);
+        reveal(strip, shown);
       }
     };
     let queued = 0;

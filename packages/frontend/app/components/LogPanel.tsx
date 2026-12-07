@@ -89,7 +89,6 @@ export function LogPanel() {
   const rootRef = useRef<HTMLDivElement>(null);
   useSearchShortcut(rootRef);
   const listRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
 
   /**
    * いちばん下にいるか。
@@ -220,7 +219,10 @@ export function LogPanel() {
     followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
   }, []);
   useEffect(() => {
-    if (followRef.current) bottomRef.current?.scrollIntoView({ block: "nearest" });
+    // ★送るのは一覧の中だけ。scrollIntoView は外の箱も送るので、低いパネルでは上の絞り込みの帯が
+    //   画面の外へ押し出され、無くなったように見えた
+    const el = listRef.current;
+    if (followRef.current && el) el.scrollTop = el.scrollHeight;
   }, [rows]);
 
   // ピルの並び: 選んだものを左端に寄せる（並びが変わったら、前の位置から滑らせる。FLIP）
@@ -461,7 +463,6 @@ export function LogPanel() {
             </div>
           );
         })}
-        <div ref={bottomRef} />
       </div>
     </div>
   );

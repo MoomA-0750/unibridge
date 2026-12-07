@@ -292,7 +292,7 @@ function UploadDockPanel() {
   const { current } = useProjectContext();
   if (!current) return <PlaceholderBody />;
   return (
-    <div className={styles.dockPanelBody}>
+    <div className={styles.dockPanelBodyPadded}>
       <UploadPanel key={current.id} />
     </div>
   );

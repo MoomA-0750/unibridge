@@ -77,7 +77,8 @@ export async function remove(loc: FsLoc, rel: string): Promise<void> {
   const src = resolveIn(loc, rel);
   if (!fs.existsSync(src)) throw new FsOpError(`No such file: ${rel}`, "not_found");
   await moveToTrash(src);
-  if (hasMeta(loc) && fs.existsSync(src + ".meta")) await moveToTrash(src + ".meta");
+  // 本体は移った後なので、.meta が残っても失敗にしない
+  if (hasMeta(loc) && fs.existsSync(src + ".meta")) await moveToTrash(src + ".meta").catch(() => {});
 }
 
 /** from の場所の rel を、to の場所の dir へ写す・動かす。返すのは to の中のパス */

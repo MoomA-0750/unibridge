@@ -416,7 +416,7 @@ export function MenusPanel() {
   const noRecordsHere = catalog !== null && thisModeRecords === 0 && otherModeRecords > 0;
 
   return (
-    <div className={styles.dockPanelBody}>
+    <div className={styles.dockPanelBodyPadded}>
       <div className={styles.menuHead}>
         <span className={styles.addComponentGroup}>
           {selectedNode

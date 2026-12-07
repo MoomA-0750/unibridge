@@ -10,6 +10,7 @@ import { UnityCompileError } from "../../packages/backend/src/unity/process.ts";
 assert.ok(isCompileBlocked(new CodedError("unity_compile_error", { detail: "x" })));
 assert.ok(isCompileBlocked(new UnityCompileError(["a.cs(1,1): error CS0101: x"])));
 assert.ok(!isCompileBlocked(new CodedError("unity_license_unbound")));
+assert.ok(isCompileBlocked(new Error("Unity exited with code 1: Assets/a.cs(1,1): error CS0101: x")));
 assert.ok(!isCompileBlocked(new Error("timeout")));
 
 // 偽の gio でゴミ箱をまねて、アセットと .meta の両方が移り、Assets の外は断ることを見る

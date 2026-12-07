@@ -511,7 +511,7 @@ export function ToolAdaptersPanel() {
   const broken = filtered.filter((a) => a.state !== "ok").length;
 
   return (
-    <div className={styles.dockPanelBody}>
+    <div className={styles.dockPanelBodyPadded}>
       <div className={styles.menuHead}>
         <span className={styles.addComponentGroup}>
           {selectedNode

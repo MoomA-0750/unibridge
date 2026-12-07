@@ -1155,6 +1155,59 @@ async function busyStreamNoStorm() {
   console.log(`ok busyStreamNoStorm (${opened - before})`);
 }
 
+/** タブの多い帯で「＋」から足したパネルのタブが見える。文を並べるパネルは枠から離れている */
+async function manyTabsActiveVisible() {
+  const { ctx, page } = await openProject("en");
+  const center = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first();
+  await center.evaluate((e) => (e.dataset.ub = "center"));
+  const group = page.locator("[data-ub=center]");
+  const names = ["Animation", "Animator", "Bake", "Hierarchy", "History", "Git", "Console", "Settings", "Library", "Timeline", "Text", "Menus", "Recipes", "Window List"];
+  for (const name of names) {
+    await group.getByRole("button", { name: /Add a panel/ }).first().click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+    await page.waitForTimeout(700);
+    const seen = await group.evaluate((g) => {
+      const strip = g.querySelector(".dv-tabs-container");
+      const tab = strip.querySelector(":scope > .dv-active-tab");
+      const s = strip.getBoundingClientRect();
+      const r = tab.getBoundingClientRect();
+      return { ok: r.width > 20 && r.left >= s.left - 1 && r.right <= s.right + 1, s: [s.left, s.right], r: [r.left, r.right] };
+    });
+    assert.ok(seen.ok, `${name} のタブが帯の中に見える: ${JSON.stringify(seen)}`);
+    if (name === "Menus") {
+      const gap = await group.evaluate((g) => {
+        const box = g.getBoundingClientRect();
+        const input = [...g.querySelectorAll("input")].find((i) => i.getBoundingClientRect().width > 0);
+        return input.getBoundingClientRect().left - box.left;
+      });
+      assert.ok(gap >= 6, `Menus の欄が枠から離れている: ${gap}`);
+    }
+  }
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/many-tabs.png` });
+  await ctx.close();
+  console.log("ok manyTabsActiveVisible");
+}
+
+/** 低い窓でも Console の上の帯（検索・絞り込み）が見えたまま、一覧は末尾を追う */
+async function consoleToolbarStays() {
+  const { ctx, page } = await openProject("en", { width: 800, height: 600 });
+  const center = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first();
+  await center.evaluate((e) => (e.dataset.ub = "center"));
+  await page.locator("[data-ub=center]").getByRole("button", { name: /Add a panel/ }).first().click();
+  await page.getByRole("menuitem", { name: "Console", exact: true }).click();
+  const search = page.locator('[data-ub=center] input[class*="logSearch"]');
+  await search.waitFor({ timeout: 30000 });
+  await page.waitForTimeout(5000);
+  const box = await search.boundingBox();
+  const group = await page.locator("[data-ub=center]").boundingBox();
+  assert.ok(box.y >= group.y && box.y + box.height <= group.y + group.height, `検索欄がパネルの中に見える: ${box.y} / ${group.y}`);
+  const rest = await page.locator('[data-ub=center] [class*="logList"]').evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight);
+  assert.ok(rest < 24, `一覧は末尾: ${rest}`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/console-800.png` });
+  await ctx.close();
+  console.log("ok consoleToolbarStays");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -1166,8 +1219,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"], busyStreamNoStorm: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate, busyStreamNoStorm };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"], busyStreamNoStorm: ["ja"], manyTabsActiveVisible: ["en"], consoleToolbarStays: ["en"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate, busyStreamNoStorm, manyTabsActiveVisible, consoleToolbarStays };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

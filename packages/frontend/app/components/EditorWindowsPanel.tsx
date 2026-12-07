@@ -1551,7 +1551,7 @@ export function EditorWindowsPanel({
 
   return (
     <div
-      className={fixed ? styles.dockPanelBodyFlush : styles.dockPanelBody}
+      className={fixed ? styles.dockPanelBodyFlush : styles.dockPanelBodyPadded}
       ref={rootRef}
       // 1つの窓のタブは中身の高さまで伸ばした窓をパネルごと送る。スクロールバーが出た・消えたで
       // 幅が変わると、窓の右端が切れた（幅は伸ばす前に測っている）。場所を最初から取っておく

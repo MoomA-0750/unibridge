@@ -45,6 +45,7 @@ import {
 import { getDaemonPlayState, waitNdmfPreview } from "../unity/daemon.js";
 import { pushLog, reportLog, type LogLevel, type LogSource, type OnLog } from "../logs/bus.js";
 import { CodedError, errorText } from "../api-errors.js";
+import { UnityCompileError } from "../unity/process.js";
 import { peekQueue, queueFor, queueNameFor, setOnQueueCreated } from "./queue.js";
 import { activeProjectId, baseProjectOf, isMirrorKey, isValidProjectId, runInProject } from "../projects/scope.js";
 import { mirrorPathFor, mirrorSyncSettled, setMirrorWriterGuard, syncMirror } from "../projects/mirror.js";
@@ -768,7 +769,12 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
             try {
               await assetOp;
             } catch (e) {
-              if (d.op !== "delete" || !isCompileBlocked(e)) throw e;
+              if (!isCompileBlocked(e)) throw e;
+              if (d.op !== "delete") {
+                // 削除のほかは Unity が要る。理由は表示の言語で出す
+                if (e instanceof UnityCompileError) throw new CodedError("unity_compile_error", { detail: e.errors[0] });
+                throw e;
+              }
               await trashAssetWithoutUnity(requireCurrentProjectPath(), d.path);
               await onLog(`[asset-op] Unity can't start (compile error). Moved to the trash without Unity: ${d.path}`, "info");
               done = { path: d.path };

@@ -715,6 +715,13 @@ input.field[type="search"] {
   will-change: scroll-position;
 }
 
+/* 文と欄を自分で並べるパネル（メニュー・レシピ・ウィンドウの一覧・アップロード）。
+   ★中の行は余白を持たないので、文字とボタンが左右の枠に接していた */
+.dockPanelBodyPadded {
+  composes: dockPanelBody;
+  padding: 0 8px;
+}
+
 /* 絵を出すパネル（Scene・Game・Unity の窓）。余白を付けず、パネルいっぱいに出す */
 .dockPanelBodyFlush {
   height: 100%;

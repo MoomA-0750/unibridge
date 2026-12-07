@@ -6,7 +6,8 @@ import { moveToTrash } from "./trash.js";
 export function isCompileBlocked(e: unknown): boolean {
   if (!(e instanceof Error)) return false;
   if (e.name === "UnityCompileError") return true;
-  return (e as { code?: unknown }).code === "unity_compile_error";
+  // ログの抜粋にだけコンパイルエラーが出る形（Unity が終了コードで終わった）も拾う
+  return (e as { code?: unknown }).code === "unity_compile_error" || /\berror CS\d+/.test(e.message);
 }
 
 /**
@@ -20,5 +21,6 @@ export async function trashAssetWithoutUnity(projectRoot: string, assetPath: str
   const abs = path.resolve(projectRoot, assetPath);
   if (!abs.startsWith(assets + path.sep)) throw new Error(`Not inside Assets: ${assetPath}`);
   await moveToTrash(abs);
-  if (fs.existsSync(abs + ".meta")) await moveToTrash(abs + ".meta");
+  // 本体は移った後なので、.meta が残っても「削除しませんでした」とは言わない（残った .meta は Unity が捨てる）
+  if (fs.existsSync(abs + ".meta")) await moveToTrash(abs + ".meta").catch(() => {});
 }
