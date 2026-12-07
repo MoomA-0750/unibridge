@@ -230,6 +230,9 @@ export function EditorWindowsPanel({
   onTitle,
   windowActions = true,
   headerExtra,
+  dialogOnly,
+  stale,
+  onRetargeted,
   interceptPress,
   reopenWhenGone = false,
   blankHint,
@@ -260,6 +263,12 @@ export function EditorWindowsPanel({
   headerExtra?: React.ReactNode;
   /** Unity の部品を押す前に呼ぶ。true なら Unity へ送らない（画面の側の小窓に差し替える） */
   interceptPress?: (anchor: EditorWindowInputAnchor, elements: EditorWindowElement[]) => boolean;
+  /** ダイアログの小窓。その窓が閉じたら、続けて開いた窓は追わず `onWindowGone` に任せる */
+  dialogOnly?: boolean;
+  /** 写しがまだ前の対象のまま。薄くして、押せなくする（押すと前の物を直してしまう） */
+  stale?: boolean;
+  /** 対象を差し替えたあとの撮り直しが届いた */
+  onRetargeted?: () => void;
   /** 1つの窓だけを出す（窓の名前のタブ）。省くと窓の一覧と型の一覧も出す */
   fixedWindowId?: number;
   /** その窓が無くなった（閉じた・Unity が入れ替わった） */
@@ -837,6 +846,11 @@ export function EditorWindowsPanel({
     })();
   }, [shot, fixedWindowId, replaceShot]);
 
+  // 毎回作り直される関数なので、合図の受け手を付け直さないように控える
+  const onRetargetedRef = useRef(onRetargeted);
+  useEffect(() => {
+    onRetargetedRef.current = onRetargeted;
+  });
   // 1つの窓のタブ: 外から中身が変わった（Inspector の対象を合わせ直した等）ら撮り直す
   useEffect(() => {
     if (fixedWindowId === undefined) return;
@@ -853,6 +867,7 @@ export function EditorWindowsPanel({
         // ★ただし別の物を選んだ（対象を差し替えた）ら、選ぶ窓は閉じて戻る。前の物の欄を選ぶ窓が
         //   出たままになり、ページを読み直すまで何をしても消えなかった
         if (retarget) closeInlineRef.current();
+        if (retarget) onRetargetedRef.current?.();
         return;
       }
       void run("capture", async () => {
@@ -860,6 +875,7 @@ export function EditorWindowsPanel({
         const next = await captureSettled(id);
         setSelected({ id, generation: next.meta?.generation ?? "" });
         replaceShot(next);
+        if (retarget) onRetargetedRef.current?.();
       });
     });
   }, [fixedWindowId, run, replaceShot]);
@@ -929,6 +945,11 @@ export function EditorWindowsPanel({
             }
             return;
           }
+          // ★次のダイアログをここで選ぶと、同時に開いた本体の窓を取り違えて上に重ねた（FaceEmo の取り込み）
+          if (dialogOnly) {
+            onWindowGone?.();
+            return;
+          }
           // 閉じた窓は候補から外す（題名の控えも消す）
           modalBeforeRef.current?.titles.delete(meta.id);
           const { dialog, stuck } = pickDialog(list);
@@ -947,7 +968,7 @@ export function EditorWindowsPanel({
         setError(e);
       }
     },
-    [replaceShot, fixed, fixedWindowId, onWindowGone],
+    [replaceShot, fixed, fixedWindowId, onWindowGone, dialogOnly],
   );
 
   /**
@@ -1262,7 +1283,8 @@ export function EditorWindowsPanel({
   const renderShot = (s: EditorWindowShot, popup: boolean) => (
         <div
           ref={popup ? undefined : shotBoxRef}
-          className={popup ? styles.unityPopupShot : fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}
+          inert={stale && !popup}
+          className={`${popup ? styles.unityPopupShot : fixed ? styles.editorWindowShotFixed : styles.editorWindowShot}${stale && !popup ? ` ${styles.windowStale}` : ""}`}
           // 何も選んでいない Inspector では Unity の空の窓（灰色の地だけ）を隠す。上の白い案内との境が切れて見えた。
           // 幅は撮る大きさに使うので、消さずに高さだけ畳む
           style={idle && !popup ? { visibility: "hidden", height: 0, overflow: "hidden" } : undefined}

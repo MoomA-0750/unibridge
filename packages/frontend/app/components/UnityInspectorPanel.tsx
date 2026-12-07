@@ -176,6 +176,9 @@ export function UnityInspectorPanel() {
   // ★速く選び替えると、送った順と Unity が受けた順が入れ替わり、前に選んだ物を差したままになりえた。
   //   送るのは1本ずつ。送っている間に選び替えたら、終わってから最後のものだけを送る（2026-11-15）
   const targetQueueRef = useRef<{ running: boolean; next: (() => Promise<void>) | null }>({ running: false, next: null });
+  /** Unity の窓に差し終えた対象と、その撮り直しが画面に届いた対象 */
+  const appliedKeyRef = useRef("");
+  const [shownKey, setShownKey] = useState("");
   // 選んだ物に合わせる（何も選んでいなければ空の Inspector）
   useEffect(() => {
     if (windowId === null) return;
@@ -191,6 +194,7 @@ export function UnityInspectorPanel() {
           targetMany && targetAsset ? targetMany.split("|") : undefined,
         );
         if (!alive) return;
+        appliedKeyRef.current = `${targetId}\n${targetAsset}\n${targetMany}`;
         // ★前の失敗の表示を消す。Play を抜けた直後は、Hierarchy が新しい id を取り直す前に
         //   Play 中の id で差して「見つかりません」になり、取り直したあと差し直して通っても
         //   エラーが出たままだった
@@ -361,6 +365,9 @@ export function UnityInspectorPanel() {
             ? () => <p className={styles.busyNotice}>{t("inspector.no_selection")}</p>
             : undefined
       }
+      // ★Unity が忙しいと差し直しに十数秒かかる。その間は見出しだけ新しい物で、下は前の物のまま押せた
+      stale={!nothingSelected && shownKey !== targetKey}
+      onRetargeted={() => setShownKey(appliedKeyRef.current)}
       clipHeader={ownHeader}
       idle={nothingSelected}
       ownBodies={ownBodies}

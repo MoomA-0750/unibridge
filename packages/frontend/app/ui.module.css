@@ -3504,6 +3504,12 @@ input.field[type="search"] {
 
 /* ツールの窓を本物の部品で描き直したもの（NativeWindowView）。
    位置は窓ローカルの点のまま並べ、パネルより広ければ全体を縮める */
+/* 対象を差し替えて、新しい絵が届くまで。速く届くときはちらつかせないよう、少し待ってから薄くする */
+.windowStale {
+  opacity: 0.4;
+  transition: opacity 0.15s 0.4s;
+}
+
 .nativeWindowOuter {
   position: relative;
   width: 100%;
@@ -5983,6 +5989,25 @@ input.field[type="search"] {
 .nativeHit:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* アイコンだけのボタン。Unity の単色のアイコンを型抜きにして、画面の字の色で描く */
+.nativeIconButton > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--foreground);
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: auto 70%;
+}
+
+.nativeIconButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+.nativeIconButton:disabled > span {
+  opacity: 0.35;
 }
 
 .nativeLayer {

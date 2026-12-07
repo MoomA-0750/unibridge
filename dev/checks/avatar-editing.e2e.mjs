@@ -678,6 +678,51 @@ async function hierarchyDeepNames() {
   console.log("ok hierarchyDeepNames");
 }
 
+/** Unity が忙しくて差し直しが遅い間は、前の物の写しを薄くして押せない。届けば戻る（差し直しを遅らせて確かめる） */
+async function inspectorStaleWhileRetargeting() {
+  const { ctx, page } = await openProject("ja");
+  const tree = page.locator('ul[class*="hierarchyRoot"]').first();
+  const group = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Inspector/ }) }).first();
+  const stale = group.locator('[class*="windowStale"][inert]');
+  await tree.getByText("Hair", { exact: true }).first().click({ timeout: 60000 });
+  await group.getByText("Skinned Mesh Renderer").first().waitFor({ timeout: 120000 });
+  await stale.waitFor({ state: "detached", timeout: 60000 });
+  await page.route(/\/api\/editor-windows\/-?\d+\/target/, async (route) => {
+    await new Promise((done) => setTimeout(done, 5000));
+    await route.continue();
+  });
+  await tree.getByText("Body", { exact: true }).first().click();
+  await stale.waitFor({ timeout: 3000 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/inspector-stale.png` });
+  await stale.waitFor({ state: "detached", timeout: 60000 });
+  await ctx.close();
+  console.log("ok inspectorStaleWhileRetargeting");
+}
+
+/**
+ * アバターの行のボタンで FaceEmo がタブに出る（もう開いていても）。アイコンだけのボタンは説明を持つ。
+ * FaceEmo の起動役がまだ無ければ新しく作る（保存はしない）。出る確認ダイアログの答えは画面の中に見える
+ */
+async function faceEmoOpens() {
+  const { ctx, page } = await openProject("ja");
+  await page.getByRole("button", { name: "FaceEmo を開く" }).first().click({ timeout: 60000 });
+  const tab = page.getByRole("tab", { name: /^FaceEmo/ });
+  const answer = page.getByRole("dialog").getByText("Don’t enable");
+  await tab.or(answer).first().waitFor({ timeout: 180000 });
+  while (await answer.isVisible()) {
+    const box = await answer.boundingBox();
+    const body = await page.locator("[data-fit-height]").boundingBox();
+    assert.ok(box.y + box.height <= body.y + body.height, "答えのボタンが小窓の中に見える");
+    await answer.click();
+    await tab.waitFor({ timeout: 180000 });
+  }
+  const add = page.getByRole("button", { name: /^Create a new expression pattern/ });
+  await add.waitFor({ timeout: 120000 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/faceemo.png` });
+  await ctx.close();
+  console.log("ok faceEmoOpens");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -689,8 +734,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;
