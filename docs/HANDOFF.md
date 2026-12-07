@@ -1,16 +1,16 @@
-### 12-07 夜: アバター改変の流れの通しテスト（進行中。改変の 8 は指摘 10 まで済み。次は指摘 11・Expression Menu／Parameters・Animator）
+### 12-07 夜: アバター改変の流れの通しテスト（進行中。改変の 8 は指摘 10・11 まで済み・レビュー済み。次は Expression Menu／Parameters・Animator）
 - **本人の依頼**（取りまとめ役経由・12-07）: unibridge で、アバター改変のときに普通に行うマウス・キーボードの一連の操作を、人が使うのと同じように実際にやってテストする。ドラッグできない・表示が分かりにくい・状態の変化が適切に表れない・レイアウトがずれる／崩れる、を洗い出して直す。(1) 先に台本（取り込み、ファイルの検索・選択・複数選択、Hierarchy への D&D・並べ替え・親子付け、コンポーネントの追加と Inspector の数値のドラッグ・入力、マテリアル・テクスチャの差し替え、Scene の視点と移動・回転・拡大、表情やメニュー、Undo/Redo、コピー・貼り付け・削除・名前変更、右クリック、ショートカット、タブの移動とペインのリサイズ、小さい窓・拡大率違い、日英）(2) 部品の直接呼び出しではなく実入力（Playwright の mouse/keyboard。to-fu の画面操作は device-lease で借りる）で通し、各段の前後を撮って screen-auditor で点検。Web の画面は modern-web-guidance と日本語変換中の Enter の決まりに従う (3) 重い順の一覧にしてから直し、同じ操作で確かめる。主な操作は E2E に残す。本人の実データのプロジェクトは触らず、複製か試験用で行う。版が変わったら appshelf に載せる。区切りで HANDOFF 更新・commit（**push しない**・tofu へ反映しない）。報告は直したもの・直していないもの（理由）・本人に見てほしいもの、最後に【状態】【決めてほしい】【見てほしい】。
-- 済み: 台本と結果の表は `docs/plans/avatar-editing-test-2026-12-07.md`（詳細は `-A.md`・`-B.md`）。表の 1〜20 と改変の 5・6・7、改変の 8 の FaceEmo（末尾の「改変の 8」の表）を直して commit（9aa62b5〜8db8ab7）。理由は decisions.md の末尾。E2E `dev/checks/avatar-editing.e2e.mjs`（`ONLY=名前,名前`・`SHOT=<フォルダ>`。全部は 10 分を超えるので分ける）。新しい 2 件（inspectorStaleWhileRetargeting・faceEmoOpens）は通った。
-- 12-07 夜の続き: 指摘 10 は実入力で入る。返事待ちの流れる帯を足し E2E `faceEmoTargetAvatar`（71abc83）。Hierarchy の削除の知らせは 10 秒で消す（3b24127。画面では未確認）。
-- **tofu が遅い**: 12-07 20 時台、WSL で CEF のビルド（`/work/cef`、別の作業）が走り、backend の状態の問い合わせに 23 秒かかった。画面の試験は `curl -w '%{time_total}' http://localhost:3001/api/unity/status` が数秒未満になってから。
+- 済み: 台本と結果の表は `docs/plans/avatar-editing-test-2026-12-07.md`（詳細は `-A.md`・`-B.md`）。表の 1〜20 と改変の 5・6・7、改変の 8 の FaceEmo・指摘 10・11 を直して commit。change-reviewer（c6ff69b からの差分）の指摘 1〜6 も直した（理由は decisions.md の末尾）。E2E `dev/checks/avatar-editing.e2e.mjs`（`ONLY=名前,名前`・`SHOT=<フォルダ>`。全部は 10 分を超えるので分ける）。新しい faceEmoTargetAvatar・objectPicker・inspectorRetargets・filesMenuEnter は通った。
 - 次（順に）:
-  1. 改変の 8 の残り: 指摘 11（FaceEmo の起動役の Target Avatar の ◉ → 一覧で選んだ行に色が付くか）、VRC の Expression Menu／Parameters の値の編集、Animator の編集。
+  1. 改変の 8 の残り: VRC の Expression Menu／Parameters の値の編集、Animator の編集。
   2. 改変の 9（Undo/Redo・History・Ctrl+S）。
   3. B の残り（英語の全パネル・狭い窓の全パネル・Files の実操作・キーボードだけ・右クリックの端）。ub-world-test の CSimTest が未保存になった原因（未特定）。
-  4. 片付け → `change-reviewer`（c6ff69b からの差分。キー操作の焦点まわり、`files.ts` の仕事の積み方、`lib/dock-sizing.ts`、`FileBrowser.tsx` の OS の D&D と置き換え、`UnityInspectorPanel` の `interceptPress` と `stale`、`NativeWindowView` の検索欄の送りと小窓の縮め、`EditorWindowsPanel` の小窓の Esc と焦点・`dialogOnly`、`PlayControls` の続くダイアログ）。phase-board のフェーズは 1（改変の 8）が進行中。
+  4. 片付け → 以後の直しが大きければ change-reviewer をもう一度。phase-board のフェーズは 1 が進行中。
+- **tofu が重い**（12-07 20〜21 時）: WSL で CEF のビルド（別の作業、`/work/cef`）が走り、空きメモリ約 1.5GB。salt-avatar-eval の Unity が応答なしで 2 回起こし直され、起動に 10〜20 分かかった。試験の前に `curl -m 20 http://localhost:3001/api/tasks` で Unity の `jobs` が空なのを確かめる。起き直しで未保存だった試験用の FaceEmo の起動役は消えた（faceEmoTargetAvatar は起動役が要る。先に faceEmoOpens）。
+- **API は必ず `-H 'X-Unibridge-Project: salt-avatar-eval'` を付ける**。付けずに `GET /api/editor-windows` を呼び、本人の salt-avatar の Unity を起こした（ファイルの変更なし。`POST /api/unity/stop` で止めた）。
 - 直していないもの: FaceEmo の表情の作成・編集のメニュー（サムネイルに指を置くと出る作りで、Unity 側にマウスの位置が無い）・選んだパターンの行の黒い字・複数選択の F は 1 つにしか寄らない・ギズモが値の変更の絵より遅れる・Scene の操作の説明の帯がギズモに重なる・Files の物を欄へ落とすとシーンが未保存のまま・選ぶ窓の絵が同じで名前が切れる・Package Manager の写しの明るいボタン。Inspector の「灰色の長方形」はスクロールバーだった（直す物ではない）。
 - 点検役の残りの指摘（直していない）: Hierarchy の「〜を削除しました」の知らせが残り続ける・FaceEmo の案内文が小さく切れる・「Update When Offscree」が省略記号なしで切れる・800×600 のダイアログは文字が小さくスクロールバーがわずかに出る。
-- 確かめていない（反映後）: 表の 2（アップロードで Unity を起こし直さない）と 13 の実送信、FaceEmo の取り込みが落ちない直し（Unity 側。tofu のアプリは Unity の仕事のたびに自分の版へ書き戻すので、反映しないと試せない）。**今の画面でアップロードすると Unity は起動し直る**。
+- 確かめていない（反映後）: 表の 2（アップロードで Unity を起こし直さない）と 13 の実送信、まとめ送りの読み込みの相乗り、FaceEmo の取り込みが落ちない直し（Unity 側。tofu のアプリは Unity の仕事のたびに自分の版へ書き戻すので、反映しないと試せない）。**今の画面でアップロードすると Unity は起動し直る**。
 - 環境: 画面 3107（作業中のコード。next dev が起動中）→ `ssh -f -N -L 3001:127.0.0.1:3001 tofu`（張ったまま）→ tofu の Unity。画面は `/project/salt-avatar-eval`（改変）・`/project/ub-world-test`（配置）。手元の Unity はライセンス切れ。単発の確認は、`/usr/bin/chromium --headless=new --remote-debugging-port=<port>` を裏で起こして playwright-core（`~/.npm/_npx/*/node_modules`）の connectOverCDP で触ると速い。
 - 戻す物: salt-avatar-eval の控えは tofu の `C:\Users\MoomA\ub-app\verify-backup-20261207\`（Assets・ProjectSettings の tar と status.txt。元の変更は Salt_Chibi.unity と ProjectSettings.asset の 2 件）。テストで `Assets/_ubtest/`・シーンの追加物（`-A.md` の末尾、`/ubA_empty`・`/ubA_child` ほか）が残り保存済み。12-07 夜の FaceEmo の試験で、FaceEmo の起動役（未保存）と FaceEmo が作る Assets の下のファイルも増えた。Unity に Add Component の仮の窓が開いたままのことがある。**全部終えたら Unity を止めて控えから戻し、status を突き合わせる**。
 - 注意: 保存や配置を起こす試験は、要求を `page.route` で止める（止める条件を誤ると本当に書き換わる）。サブエージェントに通させるときは 1 人の項目を小さく切る。
