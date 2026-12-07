@@ -1279,7 +1279,7 @@ export function EditorWindowsPanel({
   const mainShot = popupOpen ? baseShot : shot;
   const popupEntry = popupOpen ? windows?.items.find((i) => i.id === shot!.meta!.id) : undefined;
 
-  const onNativePress = (...args: Parameters<typeof press>) => void press(...args);
+  const onNativePress = (...args: Parameters<typeof press>) => press(...args);
   // 絵の欄の中で ref を読むのは押した・引いたときの手当て（イベント）だけ。描画中には読まない。
   // 同じ絵の欄を、元の窓（下）と浮かせた窓（上）の2か所で出すので関数にしてある
   /* eslint-disable react-hooks/refs */

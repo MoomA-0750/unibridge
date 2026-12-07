@@ -7,6 +7,7 @@ import type {
   EditorWindowInputEvent,
   EditorWindowShot,
 } from "@unibridge/shared";
+import { UnityKeyCatcher, type UnityKeyCatcherHandle } from "./UnityKeyCatcher";
 import styles from "../ui.module.css";
 import { useAssetDropTarget, type DraggedAsset } from "@/lib/asset-drag";
 import { reflowElements } from "@/lib/native-reflow";
@@ -559,7 +560,7 @@ export type PressHandler = (
   events: EditorWindowInputEvent[],
   anchor?: EditorWindowInputAnchor,
   opts?: { undoMergeKey?: string },
-) => void;
+) => unknown;
 
 /** 引いている間の送り。Unity が受けたら true（断られた・失敗したら false。離したときに確定する） */
 export type LiveDragHandler = (events: EditorWindowInputEvent[], undoMergeKey: string) => Promise<boolean>;
@@ -572,6 +573,8 @@ export type LiveDragHandler = (events: EditorWindowInputEvent[], undoMergeKey: s
  *   「UI の拡大 125%」と同じ倍率で出し、行の高さ（Unity 20 点）も 25px でこちらの行（26px）にそろえる
  */
 export const UNITY_ZOOM = 1.25;
+/** 絵の上でこれより動いたらドラッグ（px） */
+const LAYER_DRAG_PX = 6;
 
 /**
  * プレビューの帯の見出し（地）。右クリック・指の長押しでメニューを出す（本家の「Convert to Floating Window」）。
@@ -679,6 +682,8 @@ export function NativeWindowView({
   // 物を入れる欄なら差し込まれ、Inspector の空いた所にスクリプトならコンポーネントとして付く
   // 窓は帯（Unity の描画の範囲）ごとに切って積むので、落とした点がどの帯かで窓の座標に戻す
   const outerRef = useRef<HTMLDivElement | null>(null);
+  const keysRef = useRef<UnityKeyCatcherHandle>(null);
+  const layerDownRef = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null);
   const dropRef = useAssetDropTarget<HTMLDivElement>((d) => {
     const el = outerRef.current;
     if (!el || !canPress) return;
@@ -1146,6 +1151,7 @@ export function NativeWindowView({
       }}
       {...(canPress ? { "data-asset-drop": "", "data-asset-from": "asset,gameobject" } : {})}
     >
+      {meta.isVirtual && meta.uiLayer && <UnityKeyCatcher ref={keysRef} canPress={canPress} onPress={onPress} />}
       <div style={{ width: width * scale }}>
         {slices.map((s, n) =>
           s.kind === "own" ? (
@@ -1175,13 +1181,52 @@ export function NativeWindowView({
                     draggable={false}
                     className={styles.nativeLayer}
                     style={{ width: meta.width, height: meta.height, cursor: canPress ? "pointer" : "default" }}
-                    onClick={(ev) => {
-                      if (!canPress) return;
-                      const at = { x: ev.nativeEvent.offsetX, y: ev.nativeEvent.offsetY };
-                      onPress([
+                    onPointerDown={(ev) => {
+                      layerDownRef.current = null;
+                      // 押せない間（前の操作の返事待ち）に別の所を押したら、打った字が前の欄に入り続けないようにする
+                      if (!canPress) return keysRef.current?.blur();
+                      if (ev.button !== 0) return;
+                      layerDownRef.current = {
+                        x: ev.nativeEvent.offsetX,
+                        y: ev.nativeEvent.offsetY,
+                        clientX: ev.clientX,
+                        clientY: ev.clientY,
+                      };
+                      // 指のなぞりはパネルのスクロールに任せる。マウスは絵の外で離しても受ける
+                      if (ev.pointerType !== "touch") ev.currentTarget.setPointerCapture(ev.pointerId);
+                    }}
+                    onPointerCancel={() => {
+                      layerDownRef.current = null;
+                    }}
+                    onPointerUp={(ev) => {
+                      const from = layerDownRef.current;
+                      layerDownRef.current = null;
+                      if (!from || !canPress) return;
+                      const at = { x: from.x, y: from.y };
+                      const end = { x: ev.nativeEvent.offsetX, y: ev.nativeEvent.offsetY };
+                      const dragged = Math.hypot(ev.clientX - from.clientX, ev.clientY - from.clientY) > LAYER_DRAG_PX;
+                      if (dragged && ev.pointerType === "touch") return;
+                      // ドラッグは絵だけの一覧の並べ替え（Expression Parameters の「=」）やスライダーに要る。
+                      // 途中の点を挟む（1回で飛ばすと掴み損ねる作りがある）
+                      const events: EditorWindowInputEvent[] = [
                         { type: "MouseDown", ...at, clickCount: 1 },
-                        { type: "MouseUp", ...at, clickCount: 1 },
-                      ]);
+                        ...(dragged
+                          ? [0.33, 0.66, 1].map((r) => ({
+                              type: "MouseDrag" as const,
+                              x: at.x + (end.x - at.x) * r,
+                              y: at.y + (end.y - at.y) * r,
+                            }))
+                          : []),
+                        { type: "MouseUp", ...(dragged ? end : at), clickCount: 1 },
+                      ];
+                      // 指で押したときは焦点を移さない（欄でない所を押すたびに文字盤が出てしまう）
+                      const outer = outerRef.current;
+                      if (ev.pointerType === "touch" || !keysRef.current || !outer) {
+                        onPress(events);
+                        return;
+                      }
+                      const r = outer.getBoundingClientRect();
+                      keysRef.current.press(events, at, ev.clientX - r.left + outer.scrollLeft, ev.clientY - r.top);
                     }}
                   />
                 )}

@@ -3542,6 +3542,30 @@ input.field[type="search"] {
   to { opacity: 1; }
 }
 
+/* Unity の絵の欄に打つ口。ふだんは見えない。日本語の変換中だけ、打っている字を押した所に出す */
+.unityKeyCatcher,
+.unityKeyCatcherComposing {
+  position: absolute;
+  z-index: 5;
+  font-size: 16px;
+}
+.unityKeyCatcher {
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.unityKeyCatcherComposing {
+  width: 12em;
+  max-width: 100%;
+  transform: translateY(8px);
+  padding: 2px 4px;
+  border: 1px solid #888;
+  border-radius: 4px;
+  background: #fff;
+  color: #000;
+}
+
 .nativeWindowOuter {
   position: relative;
   width: 100%;

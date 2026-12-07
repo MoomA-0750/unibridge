@@ -792,6 +792,64 @@ async function faceEmoTargetAvatar() {
   console.log("ok faceEmoTargetAvatar");
 }
 
+/**
+ * 絵だけで描かれる欄（VRC の Expression Parameters の一覧）に打てる・引いて並べ替えられる。
+ * 変換中の字は送らない。どちらも Ctrl+Z で戻して終える（名前の欄と順番は Unity の Undo に載る）
+ */
+async function pictureFieldTyping() {
+  const { ctx, page } = await openProject("ja");
+  await page.getByPlaceholder("名前で探す").first().fill("Salt_EXParameters");
+  await page.locator('[data-entry-path$="Salt_EXParameters.asset"]').first().click({ timeout: 60000 });
+  const layer = page.locator('img[class*="nativeLayer"]').first();
+  await layer.waitFor({ timeout: 120000 });
+  await page.waitForTimeout(12000);
+  const box = await layer.boundingBox();
+  const k = box.width / (await layer.evaluate((el) => parseFloat(el.style.width)));
+  const at = (x, y) => [box.x + x * k, box.y + y * k];
+  const sent = [];
+  page.on("request", (r) => { const d = r.postData() ?? ""; if (r.method() === "POST" && d.includes("editor-window-input")) sent.push(JSON.parse(d).events); });
+  const undone = async () => {
+    // 仕事は速いと1回の問い合わせで終わるので、押す前から待つ
+    const done = page.waitForResponse(async (r) => {
+      if (!/\/api\/jobs\/[^/]+$/.test(r.url())) return false;
+      const j = await r.json().catch(() => null);
+      return j?.name === "undo-op" && j.state === "completed";
+    }, { timeout: 120000 });
+    await page.keyboard.press("Control+z");
+    return (await (await done).json()).result.did;
+  };
+  const idle = () => page.getByRole("progressbar").first().waitFor({ state: "detached", timeout: 120000 });
+
+  await page.mouse.click(...at(74, 270)); // 3 行目の Name
+  await page.waitForTimeout(5000);
+  await idle();
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "みみ", selectionStart: 2, selectionEnd: 2 });
+  await page.waitForTimeout(1500);
+  assert.equal(sent.length, 1, "変換中は押した分しか送らない");
+  await cdp.send("Input.insertText", { text: "耳" });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(5000);
+  assert.ok(sent.at(-1).some((e) => e.character === "耳"), `打った字を送る: ${JSON.stringify(sent)}`);
+  await idle();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/parameters-typed.png` });
+  assert.match(await undone(), /name/, "名前が Unity に入っていた");
+  await page.waitForTimeout(5000);
+  await idle();
+
+  await page.mouse.move(...at(25, 247)); // 2 行目の「=」を 4 行目へ
+  await page.mouse.down();
+  await page.mouse.move(...at(25, 300), { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(5000);
+  assert.ok(sent.at(-1).some((e) => e.type === "MouseDrag"), "引いたことを送る");
+  await idle();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/parameters-reordered.png` });
+  assert.match(await undone(), /Parameters/, "並べ替えが Unity に入っていた");
+  await ctx.close();
+  console.log("ok pictureFieldTyping");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -803,8 +861,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

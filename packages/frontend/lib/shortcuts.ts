@@ -13,6 +13,8 @@
  */
 export function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
+  // Unity の絵の欄に打つ口（UnityKeyCatcher）。押しただけで焦点が移るので、Ctrl+Z・Ctrl+S は効かせる
+  if (el.hasAttribute("data-unity-keys")) return false;
   // ★チェックボックス・ボタン・スライダーは文字を打たない（Hierarchy の有効無効を押した直後に
   //   Ctrl+Z が効かなかった）
   if (el instanceof HTMLInputElement) {
