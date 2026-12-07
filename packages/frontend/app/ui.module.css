@@ -1513,6 +1513,11 @@ input.field[type="search"] {
   min-height: 10rem;
 }
 
+/* 下の「n 件を選択中」の帯は底から 8px 浮くので、その分を空けて木の横の送りの帯に重ならないようにする */
+.hierarchyRoot:has(+ .selectionBar) {
+  margin-bottom: 8px;
+}
+
 /* 行の有効/無効。Unity の Hierarchy の左端のチェックと同じ役 */
 .hierarchyActiveCheck {
   margin: 0;
