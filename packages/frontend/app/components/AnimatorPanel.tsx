@@ -1142,7 +1142,7 @@ function TransitionEditor({
           {t("animator.delete_transition")}
         </button>
         {dirty && (
-          <span className={styles.muted} role="status">
+          <span className={`${styles.muted} ${styles.animApplyNote}`} role="status">
             {t("animator.not_applied")}
           </span>
         )}

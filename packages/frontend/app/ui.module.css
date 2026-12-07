@@ -8469,6 +8469,10 @@ img.objectPreviewLayer {
   color: var(--accent-fg);
 }
 
+.animApplyNote {
+  align-self: center;
+}
+
 .animDetail {
   position: absolute;
   left: 8px;
