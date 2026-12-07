@@ -402,7 +402,8 @@ async function paneWidths() {
   }
   const { ctx, page } = await openProject("ja");
   await page.waitForTimeout(3000);
-  const widths = () => page.locator(".dv-groupview").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+  // 切れていて（…）、見えている幅が数文字に満たない名前
+  const unreadable = () => tree.evaluate((u) => [...u.querySelectorAll('[class*="hierarchyNameText"]')].filter((n) => n.scrollWidth > n.clientWidth && n.clientWidth < 32).map((n) => n.textContent));
   const before = await widths();
   const from = await page.getByRole("tab", { name: /^Claude/ }).boundingBox();
   const to = await page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first().boundingBox();
@@ -655,6 +656,28 @@ async function sceneFocusNoteClears() {
   console.log("ok sceneFocusNoteClears");
 }
 
+/** 細い Hierarchy の深い階層でも名前が読める幅が残り、足りなければ横に送れる。浅い行ははみ出さない */
+async function hierarchyDeepNames() {
+  const { ctx, page } = await openProject("ja");
+  await page.waitForTimeout(5000);
+  const tree = page.locator('ul[class*="hierarchyRoot"]').first();
+  // 切れていて（…）、見えている幅が数文字に満たない名前
+  const unreadable = () => tree.evaluate((u) => [...u.querySelectorAll('[class*="hierarchyNameText"]')].filter((n) => n.scrollWidth > n.clientWidth && n.clientWidth < 32).map((n) => n.textContent));
+  assert.equal(await tree.evaluate((u) => u.scrollWidth - u.clientWidth), 0, "浅い階層だけなら横に送らない");
+  // 一番深く開けるところまで開く（→ キー）
+  await tree.getByText("Armature", { exact: true }).first().click();
+  for (const name of ["Hips", "Spine", "Chest", "Neck", "Head"]) {
+    await page.keyboard.press("ArrowRight");
+    await tree.getByText(name, { exact: true }).first().click({ timeout: 30000 });
+  }
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(1000);
+  assert.deepEqual(await unreadable(), [], "数文字も読めない名前が無い");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hierarchy-deep.png` });
+  await ctx.close();
+  console.log("ok hierarchyDeepNames");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -666,8 +689,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

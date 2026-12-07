@@ -228,7 +228,10 @@ const TreeRow = memo(function TreeRow({
   // ★選ばれたら見える所まで送る（ほかのパネルから選んだとき、木の下の方で見えなかった）
   const rowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (selected) rowRef.current?.scrollIntoView({ block: "nearest" });
+    if (!selected) return;
+    rowRef.current?.scrollIntoView({ block: "nearest" });
+    // 深い階層は行が横にはみ出すので、名前の所まで横にも送る
+    rowRef.current?.querySelector("[data-node-id]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
 
   return (
@@ -236,6 +239,8 @@ const TreeRow = memo(function TreeRow({
       <div
         ref={rowRef}
         className={`${styles.hierarchyRow} ${selected ? styles.hierarchyRowSelected : ""}`}
+        // ★深い階層でも名前が読める幅を残し、足りなければ木を横に送れるようにする（字下げだけで幅を使い切り、名前が消えた）
+        style={{ minWidth: `calc(var(--hierarchy-indent, 16px) * ${depth} + 10rem)` }}
         // Project からアセットを落とすと、この行の子として置く。ほかの行を落とすと、
         // 真ん中なら子へ、上・下の端ならこの行の前・後ろへ動かす（Unity と同じ）
         data-asset-drop=""

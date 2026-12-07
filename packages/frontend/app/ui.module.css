@@ -1501,7 +1501,7 @@ input.field[type="search"] {
 .hierarchyRoot {
   list-style: none;
   container-type: inline-size;
-  overflow-y: auto;
+  overflow: auto;
   font-size: var(--ui-font);
   /*
     パネルは縦のflexで、下に「追加」「削除」の欄が並ぶ。overflow付きのflex項目は
