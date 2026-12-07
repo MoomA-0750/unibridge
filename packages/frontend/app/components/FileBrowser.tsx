@@ -537,7 +537,7 @@ export function FileBrowser({
   }, [entries]);
 
   // --- 操作のメニュー（アイコン表示の右クリック・長押し） -----------------------------------
-  const [menu, setMenu] = useState<{ entry: FileEntry | null; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ entry: FileEntry | null; x: number; y: number; fromTree?: boolean } | null>(null);
   /** 名前を変えているもの（パス） */
   const [renaming, setRenaming] = useState<string | null>(null);
   /** 消す前の確認を出しているもの */
@@ -920,6 +920,34 @@ export function FileBrowser({
     }
     return items;
   };
+
+  /**
+   * 左の木の行のメニュー。名前の欄は一覧に出るので、親のフォルダを開いてから変える。
+   * 消すときも先に親を開く（見ているフォルダが消えると、読み直しが失敗になる）
+   */
+  const treeActionsOf = (entry: FileEntry): PopupItem[] =>
+    actionsOf(entry)
+      .filter((it) => it.key !== "select")
+      .map((it) =>
+        it.key === "rename"
+          ? {
+              ...it,
+              onSelect: () => {
+                setCurrentPath(parentOf(entry.path));
+                setSelected(entry.path);
+                setRenaming(entry.path);
+              },
+            }
+          : it.key === "delete"
+            ? {
+                ...it,
+                onSelect: () => {
+                  if (currentPath === entry.path || currentPath.startsWith(`${entry.path}/`)) setCurrentPath(parentOf(entry.path));
+                  it.onSelect?.();
+                },
+              }
+            : it,
+      );
 
   /**
    * ファイルパネルから落とされた（落としたもの・ほかのプロジェクトのもの）。落としたフォルダへ写し、
@@ -1314,6 +1342,7 @@ export function FileBrowser({
               childrenOf={treeChildren}
               onToggle={toggleTree}
               onOpen={(p) => setCurrentPath(p)}
+              onMenu={(entry, x, y) => setMenu({ entry, x, y, fromTree: true })}
             />
           </div>
           <div className={styles.fileContentPane} {...backgroundMenu}>
@@ -1386,7 +1415,7 @@ export function FileBrowser({
           </div>
         ) : null;
       })()}
-      {menu && <PopupMenu items={actionsOf(menu.entry)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {menu && <PopupMenu items={menu.fromTree && menu.entry ? treeActionsOf(menu.entry) : actionsOf(menu.entry)} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {favMenu && (
         <PopupMenu
           items={[{ key: "unfav", label: t("files.menu.unfavorite"), onSelect: () => toggleFavorite(favMenu.path) }]}

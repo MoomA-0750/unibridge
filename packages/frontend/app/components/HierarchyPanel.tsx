@@ -542,6 +542,28 @@ export function HierarchyPanel() {
     [roots, isExpanded],
   );
 
+  // ★検索を消すと一覧が先頭に戻り、検索で選んだ物が画面の外になった。その行まで開いて見える所へ送る
+  const hadQueryRef = useRef(false);
+  const selectedRef = useRef(selectedNode?.id);
+  useEffect(() => {
+    selectedRef.current = selectedNode?.id;
+  }, [selectedNode?.id]);
+  useEffect(() => {
+    const had = hadQueryRef.current;
+    hadQueryRef.current = query !== "";
+    const id = selectedRef.current;
+    if (!had || query !== "" || !id) return;
+    for (const n of pathTo(rootsRef.current ?? [], id)?.slice(0, -1) ?? []) setExpanded(n.id, true);
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        Array.from(treeRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? [])
+          .find((e) => e.dataset.nodeId === id)
+          ?.scrollIntoView({ block: "center" });
+      }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [query, setExpanded]);
+
   // ★Unity と同じく、Inspector で物を入れる欄の真ん中を押したら、その物の行まで開いて一瞬光らせる（選びはしない）
   const [pingedId, setPingedId] = useState<{ id: string; seq: number } | null>(null);
   const rootsRef = useRef(roots);
@@ -653,6 +675,12 @@ export function HierarchyPanel() {
       })),
     }));
 
+  /** 空の GameObject を parentId の下に作り（""はいちばん上）、そのまま名前の欄にする */
+  const createEmpty = (parentId: string) =>
+    void gameObjectOp("create-empty", { parentId }, t("hierarchy.gameobject_op.create_empty")).then((ids) => {
+      if (ids?.[0]) setRenamingId(ids[0]);
+    });
+
   /** Unity の GameObject メニュー（ツールが足した作成の項目）をそのまま並べる */
   const createItems = (): PopupItem[] => {
     const root: PopupItem[] = [];
@@ -683,6 +711,8 @@ export function HierarchyPanel() {
     if (!popup) return [];
     if (popup.kind === "plus") {
       return [
+        // Unity の組み込みの項目はメニューの一覧に出てこないので、ここで足す
+        { key: "plus/empty", label: "Create Empty", shortcut: keysOf("create-empty"), onSelect: () => createEmpty("") },
         {
           key: "plus/prefab",
           label: selectedNode
@@ -777,6 +807,8 @@ export function HierarchyPanel() {
     const targets = targetsOf(node);
     const many = targets.length > 1;
     return [
+      // Unity の右クリックと同じく、押した物の子に作る
+      { key: "row/empty", label: "Create Empty", shortcut: keysOf("create-empty-child"), onSelect: () => createEmpty(node.id) },
       ...(!ms.picking
         ? [{ key: "row/select", label: t("select.start"), onSelect: () => { ms.click(node.id, { ctrl: !ms.has(node.id) }); ms.setPicking(true); } }]
         : []),
@@ -1081,9 +1113,7 @@ export function HierarchyPanel() {
       case "create-empty":
       case "create-empty-child": {
         const parentId = id === "create-empty-child" ? (sel?.id ?? "") : sel ? parentIdOf(sel.id) : "";
-        void gameObjectOp("create-empty", { parentId }, t("hierarchy.gameobject_op.create_empty")).then((ids) => {
-          if (ids?.[0]) setRenamingId(ids[0]);
-        });
+        createEmpty(parentId);
         return true;
       }
       case "toggle-active":

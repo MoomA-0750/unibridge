@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
+import { ApiError, fetchEditorWindows, openEditorWindow, setEditorWindowTarget } from "@/lib/api";
 import { notifyUnityWindowChanged, onUnityContentChanged } from "@/lib/events";
 import { useHierarchyPick } from "../context/HierarchyContext";
 import { usePanelHost } from "../context/PanelHostContext";
@@ -28,6 +28,12 @@ import styles from "../ui.module.css";
 // ---------------------------------------------------------------------------
 
 const UNITY_VIEW_KEY = "unibridge.inspector.unityView";
+
+/**
+ * 起き直した直後の Unity は、シーンを開き終える前は選んでいる物を見つけられない。
+ * この間隔で自分で差し直し、それでも無いときだけエラーを出す（合わせて30秒ほど）
+ */
+const MISSING_RETRY_MS = [1000, 2000, 4000, 8000, 15000];
 
 function readUnityView(): boolean {
   try {
@@ -91,6 +97,29 @@ export function UnityInspectorPanel() {
   /** 窓を開き直した回数（窓が無くなったら増やして開き直す） */
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<unknown>(null);
+  /** 同じ窓のまま対象だけ差し直した回数 */
+  const [retarget, setRetarget] = useState(0);
+  const missingRef = useRef({ key: "", count: 0 });
+  const targetKey = `${targetId}\n${targetAsset}\n${targetMany}`;
+  const missing = error instanceof ApiError && error.code === "unity.windows.gameobject_not_found";
+  /** 差し直しがまだ残っている（この間はエラーでなく読み込み中を出す） */
+  const [givenUp, setGivenUp] = useState(false);
+  useEffect(() => {
+    if (!missing) return;
+    const m = missingRef.current;
+    if (m.key !== targetKey) missingRef.current = { key: targetKey, count: 0 };
+    const delay = MISSING_RETRY_MS[missingRef.current.count];
+    const timer = window.setTimeout(
+      () => {
+        if (delay === undefined) return setGivenUp(true);
+        missingRef.current.count += 1;
+        setRetarget((n) => n + 1);
+      },
+      delay ?? 0,
+    );
+    return () => window.clearTimeout(timer);
+    // `error` は差し直しが失敗するたびに別の物になるので、次の回が予約される
+  }, [missing, error, targetKey]);
 
   // Inspector の窓を用意する（あれば使い回す）
   useEffect(() => {
@@ -142,6 +171,8 @@ export function UnityInspectorPanel() {
         //   Play 中の id で差して「見つかりません」になり、取り直したあと差し直して通っても
         //   エラーが出たままだった
         setError(null);
+        setGivenUp(false);
+        missingRef.current = { key: "", count: 0 };
         notifyUnityWindowChanged(windowId, { retarget: true });
       } catch (e) {
         if (alive) setError(e);
@@ -165,7 +196,7 @@ export function UnityInspectorPanel() {
     };
     // ★attempt も見る: つながらない間に対象を合わせ損ねると、つながり直して窓を取り直しても（id が同じなら）
     //   合わせ直さず、見出しは新しい物・中身は前の物のままだった（2026-11-03、backend を止めて確かめた）
-  }, [windowId, targetId, targetAsset, targetMany, attempt]);
+  }, [windowId, targetId, targetAsset, targetMany, attempt, retarget]);
 
   // ★Play に入る・抜けるときの読み込み直しの最中に窓を取りに行くと、通信が切れて失敗する
   //   （socket hang up）。入りきった・抜けきったときの「中身が変わった」でやり直す
@@ -188,14 +219,21 @@ export function UnityInspectorPanel() {
     };
   }, [windowId]);
 
-  if (error) {
+  if (error && !(missing && !givenUp)) {
     return (
       <div className={styles.dockPanelBody}>
-        <ErrorNotice error={error} onRetry={() => setAttempt((a) => a + 1)} />
+        <ErrorNotice
+          error={error}
+          onRetry={() => {
+            setGivenUp(false);
+            missingRef.current = { key: "", count: 0 };
+            setAttempt((a) => a + 1);
+          }}
+        />
       </div>
     );
   }
-  if (windowId === null) {
+  if (windowId === null || error) {
     return (
       <div className={styles.dockPanelBody}>
         <p className={`${styles.muted} ${styles.panelPlaceholder}`}>{t("common.loading")}</p>

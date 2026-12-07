@@ -92,7 +92,10 @@ export function FolderTree({
   onToggle,
   onOpen,
   dropTargets = true,
+  onMenu,
 }: {
+  /** 行の右クリック・長押し */
+  onMenu?: (entry: FileEntry, x: number, y: number) => void;
   path: string;
   depth: number;
   current: string;
@@ -110,18 +113,16 @@ export function FolderTree({
         const open = expanded.has(d.path);
         return (
           <li key={d.path}>
-            <div
-              className={d.path === current ? styles.folderTreeRowOn : styles.folderTreeRow}
-              style={{ paddingLeft: 4 + depth * 12 }}
-              {...(dropTargets ? { ...FOLDER_DROP, "data-drop-dir": d.path } : {})}
-            >
-              <button type="button" className={styles.folderTreeArrow} onClick={() => onToggle(d.path)} aria-label={d.name}>
-                <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
-              </button>
-              <button type="button" className={styles.folderTreeName} onClick={() => onOpen(d.path)}>
-                <FileIcon entry={d} /> {d.name}
-              </button>
-            </div>
+            <FolderTreeRow
+              entry={d}
+              depth={depth}
+              open={open}
+              current={d.path === current}
+              dropTargets={dropTargets}
+              onToggle={onToggle}
+              onOpen={onOpen}
+              onMenu={onMenu}
+            />
             {open && (
               <FolderTree
                 path={d.path}
@@ -132,12 +133,57 @@ export function FolderTree({
                 onToggle={onToggle}
                 onOpen={onOpen}
                 dropTargets={dropTargets}
+                onMenu={onMenu}
               />
             )}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+function FolderTreeRow({
+  entry,
+  depth,
+  open,
+  current,
+  dropTargets,
+  onToggle,
+  onOpen,
+  onMenu,
+}: {
+  entry: FileEntry;
+  depth: number;
+  open: boolean;
+  current: boolean;
+  dropTargets: boolean;
+  onToggle: (path: string) => void;
+  onOpen: (path: string) => void;
+  onMenu?: (entry: FileEntry, x: number, y: number) => void;
+}) {
+  const trigger = useContextMenuTrigger((x, y) => onMenu?.(entry, x, y));
+  const { consumedLongPress, ...handlers } = trigger;
+  return (
+    <div
+      className={current ? styles.folderTreeRowOn : styles.folderTreeRow}
+      style={{ paddingLeft: 4 + depth * 12 }}
+      {...(dropTargets ? { ...FOLDER_DROP, "data-drop-dir": entry.path } : {})}
+      {...(onMenu ? handlers : {})}
+    >
+      <button type="button" className={styles.folderTreeArrow} onClick={() => onToggle(entry.path)} aria-label={entry.name}>
+        <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
+      </button>
+      <button
+        type="button"
+        className={styles.folderTreeName}
+        onClick={() => {
+          if (!consumedLongPress()) onOpen(entry.path);
+        }}
+      >
+        <FileIcon entry={entry} /> {entry.name}
+      </button>
+    </div>
   );
 }
 

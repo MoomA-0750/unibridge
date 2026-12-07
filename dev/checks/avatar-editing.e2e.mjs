@@ -272,6 +272,73 @@ async function menusByKeys(locale) {
   console.log(`ok menusByKeys ${locale}`);
 }
 
+/** 起き直した直後の「見つかりません」は Inspector に出さず自分で差し直す。ずっと無いときも内部の ID は出さない（返事は差し替え） */
+async function inspectorRetargets(locale) {
+  const { ctx, page, avatar } = await openProject(locale);
+  await page.getByRole("tab", { name: /^Inspector/ }).first().waitFor();
+  let failures = 2;
+  let calls = 0;
+  const id = "GlobalObjectId_V1-2-0000-1-2";
+  await page.route("**/api/editor-windows/*/target*", (route) => {
+    calls++;
+    if (failures-- <= 0) return route.fallback();
+    return route.fulfill({ status: 400, json: { error: `GameObject not found: ${id}`, code: "unity.windows.gameobject_not_found", params: { id } } });
+  });
+  const panel = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Inspector/ }) }).first();
+  await page.waitForTimeout(3000);
+  await avatar.click();
+  await page.waitForTimeout(500);
+  assert.equal(await panel.getByRole("alert").count(), 0, "差し直している間はエラーを出さない");
+  await panel.getByText("Transform", { exact: true }).first().waitFor({ timeout: 200000 });
+  assert.ok(calls >= 3, `自分で差し直す: ${calls}`);
+  failures = 100;
+  await page.getByText("Armature", { exact: false }).first().click();
+  const alert = panel.getByRole("alert");
+  await alert.waitFor({ timeout: 60000 });
+  assert.ok(!(await alert.innerText()).includes("GlobalObjectId"), "内部の ID を出さない");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/inspector-missing-${locale}.png` });
+  await ctx.close();
+  console.log(`ok inspectorRetargets ${locale}`);
+}
+
+/** 「＋」と右クリックの Create Empty（要求は止めるのでシーンは変えない）・検索を消しても選んだ行が見える・左の木の右クリック */
+async function createEmptySearchTree(locale) {
+  const { ctx, page } = await openProject(locale);
+  const sent = [];
+  await page.route("**/api/**", (route) => {
+    const r = route.request();
+    if (r.method() !== "POST" || !/create-empty/.test(r.postData() ?? "")) return route.fallback();
+    sent.push(JSON.parse(r.postData()));
+    return route.abort();
+  });
+  await page.getByRole("button", { name: /^(作成|Create)$/ }).first().click();
+  await page.getByRole("menuitem", { name: /^Create Empty/ }).click();
+  await page.waitForTimeout(2000);
+  const row = page.locator("[data-node-id]", { hasText: AVATAR }).first();
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Create Empty/ }).click();
+  await page.waitForTimeout(2000);
+  const parents = sent.map((b) => b.parentId ?? b.opts?.parentId ?? "");
+  assert.equal(sent.length, 2, `作る頼みが2つ: ${JSON.stringify(sent)}`);
+  assert.equal(parents[0], "", "「＋」はいちばん上");
+  assert.ok(parents[1], "右クリックは子");
+  const search = page.getByPlaceholder(/^(検索|Search)$/).first();
+  await search.click();
+  await page.keyboard.type("Hips");
+  await page.locator("[data-node-id]", { hasText: /^Hips$/ }).first().click();
+  await search.fill("");
+  await page.waitForTimeout(1000);
+  const selected = page.locator('[class*="hierarchyRowSelected"]').first();
+  const box = await selected.boundingBox();
+  const panel = await page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Hierarchy/ }) }).first().boundingBox();
+  assert.ok(box && box.y >= panel.y && box.y + box.height <= panel.y + panel.height, `選んだ行が見える: ${JSON.stringify(box)}`);
+  await page.locator('[class*="fileTreePane"]').getByRole("button", { name: "Assets" }).last().click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^(新規作成|Create)$/ }).last().waitFor({ timeout: 5000 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tree-menu-${locale}.png` });
+  await ctx.close();
+  console.log(`ok createEmptySearchTree ${locale}`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -283,8 +350,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;
