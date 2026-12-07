@@ -250,6 +250,10 @@ export function PlayControls() {
           title={modalWindow.title}
           onCancel={() => void closeDialog()}
           onHide={() => setHidden(true)}
+          onGone={() => {
+            setModalWindow(null);
+            autoOpenPending.current = true;
+          }}
         />
       )}
       {inModal && (

@@ -660,6 +660,8 @@ export function NativeWindowView({
 }) {
   const t = useT();
   const meta = shot.meta;
+  /** 高さの上限のある小窓（`data-fit-height`）に入っているときの、使える高さ（px） */
+  const [availHeightPx, setAvailHeightPx] = useState<number | null>(null);
   /**
    * ★倍率は UNITY_ZOOM で固定する。パネルの幅に合わせて縮めると、Unity の部品だけ文字と行が
    *   周りより小さくなった（本人の指摘）。幅はタブの幅に合わせて Unity に組み直させ
@@ -698,8 +700,10 @@ export function NativeWindowView({
   //   本物の窓なら広げれば見えるが、ここでは大きさを変えられないので、はみ出した部品まで
   //   含めた広さで並べる。切ると右端の部品に届かなかった
   //   見えている範囲（スクロールで切れた分を除く）で測る
-  // ★UI Toolkit の絵を敷いた窓は、絵と部品がずれるので並べ直さない
-  const reflow = !!meta && layoutWidth !== undefined && !meta.uiLayer && Math.abs(layoutWidth - meta.width) >= 1;
+  // ★UI Toolkit の絵を敷いた窓は、絵と部品がずれるので並べ直さない。ダイアログの小窓も並べ直さず
+  //   そのまま縮める（細い画面で並べ直すと、右の端の答えのボタンがつぶれて消えた）
+  const reflow =
+    !!meta && availHeightPx === null && layoutWidth !== undefined && !meta.uiLayer && Math.abs(layoutWidth - meta.width) >= 1;
   const boxes = useMemo(
     () => (reflow && meta ? reflowElements(elements, meta.width, layoutWidth!, meta.type) : null),
     [reflow, meta, elements, layoutWidth],
@@ -712,7 +716,25 @@ export function NativeWindowView({
   // ★Inspector（自前の部品・上を切る窓）も、Unity の最小の幅（275 点）よりタブが少し細いときは、右が切れないように
   //   8 割まで縮める（拡大率 125% の端末の幅で、欄の右と選ぶボタンが見えなかった）。それより細ければ横に送る
   const minScale = !ownBodies && clipTop === 0 ? 0.5 : UNITY_ZOOM * 0.8;
-  const scale = availPx && width * UNITY_ZOOM > availPx + 2 ? Math.max(minScale, availPx / width) : UNITY_ZOOM;
+  // ★ダイアログの小窓は高さも収まるまで縮める。ツールのモーダルは下の端に答えのボタンを置くので、
+  //   送らないと見えず、何を押せばよいか分からなかった（FaceEmo の「Enable / Don't enable」）
+  const scale = Math.min(
+    availPx && width * UNITY_ZOOM > availPx + 2 ? Math.max(minScale, availPx / width) : UNITY_ZOOM,
+    availHeightPx && height ? Math.max(minScale, availHeightPx / height) : UNITY_ZOOM,
+  );
+  useEffect(() => {
+    const outer = outerRef.current;
+    const box = outer?.closest<HTMLElement>("[data-fit-height]");
+    if (!outer || !box) return;
+    const measure = () => {
+      const used = outer.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      const max = parseFloat(getComputedStyle(box).maxHeight);
+      setAvailHeightPx(max ? max - used - 4 : null);
+    };
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  }, [meta?.id]);
   useEffect(() => {
     const parent = outerRef.current?.parentElement;
     if (!parent) return;
@@ -801,8 +823,11 @@ export function NativeWindowView({
           if (e.style === "PreOverlayLabel" && lastOverlay.get(e.text) !== i) return null;
           // 帯の外の部品は置かない（見えない欄にフォーカスが入ると、そこへ送られて表示がずれる）
           if (e.y + e.h <= a || e.y >= b) return null;
-          // 絵を敷いたときは、UI Toolkit の文字・画像は絵に入っている（並べると二重になる）
-          if (meta.isVirtual && meta.uiLayer && e.via === "uie" && (kind === "label" || kind === "icon")) return null;
+          // 絵を敷いたときは、UI Toolkit の文字・画像は絵に入っている（並べると二重になる）。
+          // ★ただしアイコンだけのボタンは、絵にアイコンが写らず無地の四角に見える（FaceEmo の表情の追加・削除）。
+          //   一覧の下の ＋−（RL FooterButton）も、Unity の薄い灰色のアイコンが明るい地に溶けて見えなかった
+          const iconButton = (e.style === "uie-iconbutton" || e.style === "RL FooterButton") && !!e.imageData;
+          if (meta.isVirtual && meta.uiLayer && e.via === "uie" && !iconButton && (kind === "label" || kind === "icon")) return null;
           const box: React.CSSProperties = {
             left: boxes ? boxes[i].x : e.x,
             top: e.y,
@@ -822,6 +847,23 @@ export function NativeWindowView({
             /^Pre/.test(e.style) || ((kind === "label" || kind === "button") && onBackdrop(e)) ? ` ${styles.nativePre}` : "";
           const align = /center/i.test(e.align) ? "center" : /right/i.test(e.align) ? "flex-end" : "flex-start";
           const key = `${i}-${e.style}`;
+
+          if (iconButton) {
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`${styles.nativeEl} ${styles.nativeHit} ${styles.nativeIconButton}`}
+                style={box}
+                title={e.tooltip || undefined}
+                aria-label={e.tooltip || undefined}
+                disabled={!canPress || e.disabled}
+                onClick={() => onPress(click(e), anchorOf(e))}
+              >
+                <span aria-hidden style={{ maskImage: `url(${e.imageData})` }} />
+              </button>
+            );
+          }
 
           switch (kind) {
             case "rowOn":
@@ -1032,6 +1074,7 @@ export function NativeWindowView({
                 <span
                   key={key}
                   aria-hidden
+                  title={e.tooltip || undefined}
                   className={styles.nativeEl}
                   style={{ ...box, ...pictureStyle(e, shot) }}
                   onClick={() => canPress && onPress(click(e), anchorOf(e))}

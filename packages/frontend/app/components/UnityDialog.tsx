@@ -74,6 +74,7 @@ export function UnityWindowDialog({
   title,
   onCancel,
   onHide,
+  onGone,
 }: {
   windowId: number;
   title: string;
@@ -81,6 +82,8 @@ export function UnityWindowDialog({
   onCancel: () => void;
   /** このダイアログだけ隠す（帯から出し直せる） */
   onHide: () => void;
+  /** Unity の窓が閉じた（答えた）。続けて別のダイアログが開いていれば、それを出す */
+  onGone: () => void;
 }) {
   const t = useT();
   return createPortal(
@@ -88,8 +91,8 @@ export function UnityWindowDialog({
       <div className={`${styles.modal} ${styles.unityWindowDialog}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className={styles.unityDialogFrom}>{t("modal.from_unity")}</div>
         <h2 className={styles.modalTitle}>{title}</h2>
-        <div className={styles.unityWindowDialogBody}>
-          <EditorWindowsPanel fixedWindowId={windowId} windowActions={false} onWindowGone={onHide} />
+        <div className={styles.unityWindowDialogBody} data-fit-height="">
+          <EditorWindowsPanel key={windowId} fixedWindowId={windowId} windowActions={false} dialogOnly onWindowGone={onGone} />
         </div>
         <div className={styles.modalActions}>
           <button type="button" className={styles.button} onClick={onHide}>
