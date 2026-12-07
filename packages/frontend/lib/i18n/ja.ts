@@ -229,6 +229,7 @@ export const ja = {
   "play.banner_paused": "Play 中（一時停止）です。いまの変更は Play を抜けると消えます。シーンの保存もできません。",
   "play.failed": "Play の切り替えができませんでした: {error}",
   "editor_windows.popup": "ポップアップ",
+  "editor_windows.applying": "Unity で処理中…",
   "lock.lock": "固定する（選んだものに追従しない）",
   "lock.unlock": "固定を解除（選んだものに追従する）",
   "inspector_head.active": "有効",

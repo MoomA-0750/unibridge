@@ -1289,6 +1289,11 @@ export function EditorWindowsPanel({
           // 幅は撮る大きさに使うので、消さずに高さだけ畳む
           style={idle && !popup ? { visibility: "hidden", height: 0, overflow: "hidden" } : undefined}
         >
+          {/* 押した・落とした結果を Unity が返すまで。長びくと灰色のボタンしか手がかりが無く、
+              その間に落とした物が黙って捨てられたように見えた */}
+          <div className={styles.windowWorking}>
+            {busy === "input" && !modal && <span role="progressbar" aria-label={t("editor_windows.applying")} />}
+          </div>
           {s.elements && s.meta && !s.meta.isVirtual && (
             <div className={styles.menuItemBadges}>
               <button

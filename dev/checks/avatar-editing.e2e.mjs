@@ -723,6 +723,47 @@ async function faceEmoOpens() {
   console.log("ok faceEmoOpens");
 }
 
+/**
+ * FaceEmo の起動役の Target Avatar: × で外すと空になり、Hierarchy のアバターを運んで入れられる。返事が遅い間は流れる帯が出る。
+ * シーンに FaceEmo の起動役が要る（faceEmoOpens が作る）。終わりは元のアバターが入った状態（保存はしない）
+ */
+async function faceEmoTargetAvatar() {
+  const { ctx, page } = await openProject("ja");
+  const tree = page.locator('ul[class*="hierarchyRoot"]').first();
+  const group = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Inspector/ }) }).first();
+  await tree.getByText("FaceEmo", { exact: true }).last().click({ timeout: 60000 });
+  const field = group.locator('[class*="nativeObjectFieldMain"]').first();
+  const none = group.getByText("None (VRC Avatar Descriptor)");
+  const set = group.getByText(new RegExp(`^${AVATAR}.*\\(VRC Avatar Descriptor\\)`));
+  await none.or(set).first().waitFor({ timeout: 120000 });
+  if (await set.count()) {
+    await page.route("**/api/jobs", async (route) => {
+      if (route.request().method() === "POST" && route.request().postData()?.includes("editor-window-input")) await new Promise((done) => setTimeout(done, 3000));
+      await route.continue();
+    });
+    // 欄の右に「×」「◉」の順で並ぶ
+    await group.locator('[class*="nativeObjectField"] button:has(path[d="M4 4l8 8M12 4l-8 8"])').first().click();
+    await group.getByRole("progressbar").waitFor({ timeout: 3000 });
+    if (process.env.SHOT) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOT}/faceemo-working.png` }); }
+    await none.waitFor({ timeout: 180000 });
+    await page.unroute("**/api/jobs");
+  }
+  await group.getByRole("progressbar").waitFor({ state: "detached", timeout: 180000 });
+  const row = tree.getByText(AVATAR, { exact: false }).first();
+  await row.scrollIntoViewIfNeeded();
+  const from = await row.boundingBox();
+  const to = await field.boundingBox();
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 60, from.y + 30, { steps: 5 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 20 });
+  await page.mouse.up();
+  await set.waitFor({ timeout: 180000 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/faceemo-target.png` });
+  await ctx.close();
+  console.log("ok faceEmoTargetAvatar");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -734,8 +775,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

@@ -3510,6 +3510,38 @@ input.field[type="search"] {
   transition: opacity 0.15s 0.4s;
 }
 
+/* Unity へ送った操作の返事待ち。窓の上の端に流れる帯を重ねる（場所を取らない）。速く返るときは出さない */
+.windowWorking {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  /* 親の gap の分を打ち消して、中身の位置を変えない */
+  margin-bottom: -4px;
+}
+
+.windowWorking > span {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  background: var(--border);
+  opacity: 0;
+  animation: windowWorkingShow 0s 0.8s forwards;
+}
+
+.windowWorking > span::before {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--accent);
+  animation: browserDownloadSlide 1.2s linear infinite;
+}
+
+@keyframes windowWorkingShow {
+  to { opacity: 1; }
+}
+
 .nativeWindowOuter {
   position: relative;
   width: 100%;
