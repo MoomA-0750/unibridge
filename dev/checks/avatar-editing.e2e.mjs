@@ -574,6 +574,7 @@ async function objectPicker() {
   const search = dialog.getByRole("textbox").first();
   await search.waitFor({ timeout: 60000 });
   await page.waitForTimeout(1000);
+  assert.equal(await dialog.locator('[class*="nativeTabOn"]').count(), 1, "Assets／Scene の開いている方に印がある");
   await page.keyboard.type("zzz");
   await page.waitForTimeout(5000); // Unity へ送って撮り直すまで
   assert.equal(await dialog.count(), 1, "打っても閉じない");
@@ -760,6 +761,14 @@ async function faceEmoTargetAvatar() {
   await page.mouse.up();
   await set.waitFor({ timeout: 180000 });
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/faceemo-target.png` });
+  // ◉ の選ぶ窓では、いま入っている物の行に色が付く
+  await group.getByRole("progressbar").waitFor({ state: "detached", timeout: 180000 });
+  await group.locator('[class*="nativeObjectField"] button:has(circle)').first().click();
+  const picker = page.getByRole("dialog");
+  await picker.locator('[class*="nativeRowOn"]').waitFor({ timeout: 120000 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/faceemo-picker.png` });
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "detached", timeout: 60000 });
   await ctx.close();
   console.log("ok faceEmoTargetAvatar");
 }

@@ -3750,6 +3750,12 @@ input.field[type="search"] {
   pointer-events: none;
 }
 
+/* 選択窓の上の「Assets／Scene」で開いている方（Unity は地の色で見せる。描かないとどちらの一覧か分からなかった） */
+.nativeTabOn {
+  font-weight: 600;
+  box-shadow: inset 0 -2px var(--accent);
+}
+
 .nativeOn {
   background: color-mix(in srgb, var(--accent, #3b82f6) 22%, var(--background));
 }

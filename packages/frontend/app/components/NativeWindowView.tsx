@@ -453,7 +453,7 @@ function FitText({
   return (
     <span ref={ref} {...rest} style={{ ...rest.style, ...(size !== null ? { fontSize: size } : null) }}>
       {/* 1行の字は、縮めても収まらなければ「…」で切る（flex の箱では省略が効かないので中に包む） */}
-      <span ref={inner} className={wrap ? undefined : styles.nativeText} style={wrap ? undefined : { lineHeight: "inherit", minWidth: 0 }}>
+      <span ref={inner} className={wrap ? undefined : styles.nativeText} style={wrap ? undefined : { minWidth: 0 }}>
         {children}
       </span>
     </span>
@@ -1094,7 +1094,7 @@ export function NativeWindowView({
               );
               const props: React.HTMLAttributes<HTMLSpanElement> = {
                 title: tip,
-                className: `${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}`,
+                className: `${styles.nativeEl} ${styles.nativeLabel}${pre}${e.style === "PreOverlayLabel" ? ` ${styles.nativePreOverlay}` : ""}${e.style === "ObjectPickerTab" && e.on ? ` ${styles.nativeTabOn}` : ""}`,
                 style: {
                   ...box,
                   justifyContent: align,
