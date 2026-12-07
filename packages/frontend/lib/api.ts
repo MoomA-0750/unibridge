@@ -1,3 +1,4 @@
+import { flushPendingInput } from "./pending-input";
 import { readFramedStream, readFramedStreamInWorker } from "./framed-stream";
 import { withProject } from "./project-scope";
 import { getAnimRecording } from "./animRecord";
@@ -1048,10 +1049,11 @@ export function submitAssetDuplicateJob(path: string): Promise<SubmitJobResponse
  * 開いているシーンを、開き直さずにそのまま保存する。
  * メニュー実行の結果は常駐のメモリにしか無いので、残したいときに使う
  */
-export function submitSceneSaveJob(
+export async function submitSceneSaveJob(
   scenePath: string,
   label?: string,
 ): Promise<SubmitJobResponse> {
+  await flushPendingInput();
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({ name: "scene-save", scenePath, label }),
@@ -1642,7 +1644,8 @@ export function submitDeleteGameObjectJob(
 /** Unity の Undo／Redo（state は次に戻す・やり直す操作の名前を聞くだけ）。結果は undo・redo・did（戻した操作の名前） */
 export type UndoState = { undo: string; redo: string; did: string };
 
-export function submitUndoJob(action: "undo" | "redo" | "state", scenePath?: string, label?: string): Promise<SubmitJobResponse> {
+export async function submitUndoJob(action: "undo" | "redo" | "state", scenePath?: string, label?: string): Promise<SubmitJobResponse> {
+  if (action !== "state") await flushPendingInput();
   return request<SubmitJobResponse>("/api/jobs", {
     method: "POST",
     body: JSON.stringify({ name: "undo-op", action, scenePath, label }),

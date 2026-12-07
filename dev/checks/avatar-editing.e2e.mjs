@@ -1032,6 +1032,47 @@ async function historyRevertReloads() {
   console.log("ok historyRevertReloads");
 }
 
+/**
+ * 絵の欄に打ってすぐ Ctrl+S: 打った字が保存より先に Unity へ届き、.asset に入る。
+ * 最後は Ctrl+Z と Ctrl+S で元の中身に戻す。API=画面の裏の backend（既定 http://localhost:3001）
+ */
+async function ctrlSSavesTypedField() {
+  const { ctx, page } = await openProject("ja");
+  const api = process.env.API ?? "http://localhost:3001";
+  const asset = "Assets/Amatousagi/Salt/Animation/Expression/Salt_EXParameters.asset";
+  const read = async () => (await fetch(`${api}/api/files/download?path=${asset}`, { headers: { "X-Unibridge-Project": PROJECT } })).text();
+  const orig = await read();
+  await page.getByPlaceholder("名前で探す").first().fill("Salt_EXParameters");
+  await page.locator(`[data-entry-path="${asset}"]`).first().click({ timeout: 60000 });
+  const layer = page.locator('img[class*="nativeLayer"]').first();
+  await layer.waitFor({ timeout: 120000 });
+  await page.waitForTimeout(12000);
+  const box = await layer.boundingBox();
+  const k = box.width / (await layer.evaluate((el) => parseFloat(el.style.width)));
+  await page.mouse.click(box.x + 74 * k, box.y + 270 * k); // 3 行目の Name
+  await page.waitForTimeout(5000);
+  const save = async () => {
+    const done = page.waitForResponse(async (r) => {
+      if (!/\/api\/jobs\/[^/]+$/.test(r.url())) return false;
+      const j = await r.json().catch(() => null);
+      return j?.name === "scene-save" && j.state === "completed";
+    }, { timeout: 120000 });
+    await page.keyboard.press("Control+s");
+    await done;
+    await page.waitForTimeout(2000);
+  };
+  await page.keyboard.type("ubsave");
+  await page.keyboard.press("Enter");
+  await save(); // 待たずに押す
+  assert.ok((await read()).includes("ubsave"), "打った名前が .asset に保存される");
+  assert.match(await undone(page), /name/);
+  await page.waitForTimeout(3000);
+  await save();
+  assert.equal(await read(), orig, "元の中身に戻る");
+  await ctx.close();
+  console.log("ok ctrlSSavesTypedField");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -1043,8 +1084,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

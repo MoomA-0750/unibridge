@@ -8,6 +8,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { EditorWindowInputEvent } from "@unibridge/shared";
 import { useT } from "../context/LocaleContext";
+import { registerPendingInput } from "@/lib/pending-input";
 import styles from "../ui.module.css";
 
 /** 打った字をまとめて送るまでの間（打つたびに1件の仕事にしない） */
@@ -71,6 +72,16 @@ export const UnityKeyCatcher = forwardRef<
     // send は描くたびに変わるので見ない
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queued, canPress]);
+
+  // 保存・元に戻すの前に、残っている字を全部送って終わりを待つ
+  const flush = useRef<() => Promise<unknown>>(() => Promise.resolve());
+  useEffect(() => {
+    flush.current = () => {
+      while (queue.current.length > 0) send(queue.current.splice(0, BATCH));
+      return sending.current;
+    };
+  });
+  useEffect(() => registerPendingInput(() => flush.current()), []);
 
   useImperativeHandle(ref, () => ({
     blur() {

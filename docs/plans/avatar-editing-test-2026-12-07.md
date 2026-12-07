@@ -95,3 +95,18 @@
 | B | 成功した実行結果の吹き出しが Hierarchy を覆う（行のボタンから） | 直した |
 | A | 表情の作成・編集のメニュー（サムネイルに指を置くと出る）が出ない | 直していない（Unity 側にマウスの位置を持たせる必要。反映後に） |
 | C | 選んだ表情パターンの行（濃い青）の上の「Change Default Face」が黒い字で読みにくい | 直していない |
+
+## 改変の 9（Undo/Redo・History・Ctrl+S）
+
+通った: Ctrl+Z（Expression・Animator）・History から .controller を戻す／戻したのを戻す・Ctrl+S が未保存のアセット（Expression の .asset）も保存する。
+
+| 重さ | 起きること | 状態 |
+|---|---|---|
+| S | 絵の欄に打ってすぐ Ctrl+S を押すと、保存が打った字を追い越し「保存しました」なのに未保存 | 直した（E2E ctrlSSavesTypedField） |
+| S | Unity の窓を押すたびに履歴が増え、上限 200 件を使って戻せる控えを押し出す | 直した（別枠 50 件・history-retention.check。backend は反映後に効く） |
+| A | History から戻しても Animator の図が古いまま | 直した（E2E historyRevertReloads） |
+| B | 窓の操作の行が「Unityのウィンドウの操作: 」で中身が空・半分を占める。Undo の行が記録した時の言語 | 直した（E2E historyWindowInputs 日英） |
+| B | Unity の Undo のあとが「unibridge以外からの変更あり」と出る | 直した（「履歴にない変更」） |
+| C | 戻した知らせの長いパスで Hierarchy が横にスクロール | 直した |
+| A | Animator の「遷移を作る」の案内が詳細の欄の裏に隠れる | 直した（E2E animatorEditing） |
+| C | Prefab を開いている間の Ctrl+S は何も起きない（知らせも無い） | 直していない（Prefab の編集はその場で保存される。アセットの未保存だけが残る端の場合） |
