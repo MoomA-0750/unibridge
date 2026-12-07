@@ -1,10 +1,10 @@
-### 12-07 夜: アバター改変の流れの通しテスト（進行中）
-- 依頼（本人。取りまとめ役経由）: 改変の一連の操作を実際のマウス・キーボードで通し、不具合を洗い出して重い順に直し、主な操作を E2E に残す。台本と結果の表は `docs/plans/avatar-editing-test-2026-12-07.md`。**push・tofu 反映はしない**。版が変わったら appshelf。
-- 済み: 台本。操作の失敗の理由が消える不具合（Animator・Files）と見出し「予期しないエラー」を直して commit（日英の画面で確認）。Unity の失敗の訳は Animator の「同じ名前のパラメーター」で日英とも確認。SDK の無いときのアップロードの分は csc で通った。
-- いま: サブエージェント 2 人が台本の A（salt-avatar-eval）と B（ub-world-test）を通している（報告待ち。このセッションが閉じていたら、台本をやり直す）。
-- 次: 報告を重い順の表にする → 直す（表の p1〜p5 も）→ 同じ操作で確かめる → `dev/checks/avatar-editing.e2e.mjs`（下書き・**未実行・未 commit**）を足して走らせる → 片付け。
-- 環境: 手元の dev（3107）→ `ssh -f -N -L 3001:127.0.0.1:3001 tofu` → tofu の Unity。手元の Unity はライセンス切れ。控えは tofu の `C:\Users\MoomA\ub-app\verify-backup-20261207\`（salt-avatar-eval の Assets・ProjectSettings。元の変更は 2 件）。終わったら戻す。
-- 片付け: 見えない Chrome（9333・9334・9335）、トンネル（3300・3001）、tofu の Unity、足したパネル。`agent-screen down` はしない。
+### 12-07 夜: アバター改変の流れの通しテスト（進行中。次は直すところから）
+- **本人の依頼**（取りまとめ役経由・12-07）: unibridge で、アバター改変のときに普通に行うマウス・キーボードの一連の操作を、人が使うのと同じように実際にやってテストする。ドラッグできない・表示が分かりにくい・状態の変化が適切に表れない・レイアウトがずれる／崩れる、を洗い出して直す。(1) 先に台本（取り込み、ファイルの検索・選択・複数選択、Hierarchy への D&D・並べ替え・親子付け、コンポーネントの追加と Inspector の数値のドラッグ・入力、マテリアル・テクスチャの差し替え、Scene の視点と移動・回転・拡大、表情やメニュー、Undo/Redo、コピー・貼り付け・削除・名前変更、右クリック、ショートカット、タブの移動とペインのリサイズ、小さい窓・拡大率違い、日英）(2) 部品の直接呼び出しではなく実入力（Playwright の mouse/keyboard。to-fu の画面操作は device-lease で借りる）で通し、各段の前後を撮って screen-auditor で点検。Web の画面は modern-web-guidance と日本語変換中の Enter の決まりに従う (3) 重い順の一覧にしてから直し、同じ操作で確かめる。主な操作は E2E に残す。本人の実データのプロジェクトは触らず、複製か試験用で行う。版が変わったら appshelf に載せる。区切りで HANDOFF 更新・commit（**push しない**・tofu へ反映しない）。報告は直したもの・直していないもの（理由）・本人に見てほしいもの、最後に【状態】【決めてほしい】【見てほしい】。
+- 済み: 台本と結果の表（重い順・未実施の一覧）は `docs/plans/avatar-editing-test-2026-12-07.md`（詳細は `-A.md`・`-B.md`）。直して commit したのは「操作の失敗の理由が消える」と見出し「予期しないエラー」。E2E の 1 本目 `dev/checks/avatar-editing.e2e.mjs` は日英で通った。Unity の失敗の訳は Animator の同じ名前のパラメーターで日英とも確認。SDK の無いときのアップロードの分は csc で通った。
+- 次: 表の順に直す（2 は未保存が失われるかを先に確かめる）→ 直しごとに同じ操作で確かめ E2E に足す → 未実施（A の 5〜9・指摘 2/8/9/10・B の残り）を通す → 片付け。
+- 環境: 手元の dev（3107、起動中）→ `ssh -f -N -L 3001:127.0.0.1:3001 tofu` → tofu の Unity。画面は `/project/salt-avatar-eval`（改変）・`/project/ub-world-test`（配置）。手元の Unity はライセンス切れ。見えない Chrome は必要なら `google-chrome --headless=new --remote-debugging-port=<口>` で起こす（E2E は自分で起こす）。
+- 戻す物: salt-avatar-eval の控えは tofu の `C:\Users\MoomA\ub-app\verify-backup-20261207\`（Assets・ProjectSettings の tar と status.txt。元の変更は Salt_Chibi.unity と ProjectSettings.asset の 2 件）。テストで `Assets/_ubtest/`・シーンの追加物（`-A.md` の末尾）が残り、保存済み。**全部終えたら Unity を止めて控えから戻し、status を突き合わせる**。
+- 注意: サブエージェントに通させるときは、1 人の項目を小さく切る（2 人で各 18 万トークン・25 分かけても半分だった）。
 
 ### 12-06: 本人が手で使って気になった 23 項目（進行中。計画は `docs/plans/manual-use-2026-12-06.md`）
 - 本人の依頼: `docs/requests/2026-12-06-manual-use.md` の 23 項目を、不具合 → Inspector・Hierarchy・メニューバー → Files の Finder 化の順に直す。区切りごとに画面を撮って screen-auditor に見せて commit。push と tofu 反映は確認不要。好みが分かれる所（Finder の機能の選び方）は仮決定で進めて確認一覧に積む。日英の両方の文言を入れる。
