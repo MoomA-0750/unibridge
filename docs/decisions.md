@@ -2461,3 +2461,9 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - Animator パネルで同じ名前のパラメーターを足すと、仕事は `ub:unity.animator.parameter_exists{"name":"Grounded"} …` で失敗する（tofu の salt-avatar-eval）が、画面には何も出なかった。原因は訳ではなく、失敗で `setError` したあと読み直し、読み込みの成功が `setError(null)` していたこと（前からの不具合）。同じ形は Files（`DownloadsPanel`: 置く・展開など）にもあった。操作の失敗を読み込みの失敗と別の state にし、「閉じる」を付けた。
 - 手元の Unity はライセンス切れ（Unity Hub がサインインを求める）で起動できないので、確かめは tofu の salt-avatar-eval で行う。画面は手元の dev（3107）から tofu の backend へトンネル（`ssh -L 3001:127.0.0.1:3001 tofu`）すると、反映せずに直しを確かめられる。
 - アップロードの SDK の無いときの分（`#else`）は、`-define:VRC_SDK_VRCSDK3` を外した rsp の csc で通った。
+
+## 2026-12-08 アバター改変の通しテストの直し
+
+- PNG を 1 枚アップロードしただけで Unity が起動し直し、34〜72 秒操作できなかった。アップロードの口が `stopUnityDaemon`（未保存のシーンを保存しないで止める）を呼んでいた（常駐の方式を入れた 0e1193d のころからの作り。当時は外の変化を読み込む手段が起動し直しだけだった）。今は `asset-refresh` の仕事（ブラウザからの追加と同じ）で読み込ませ、起こし直すのはスクリプトを含むときだけで、未保存を保存してから。テキストの保存でスクリプトを書き換えたときも同じにした。止まっていれば起こさない。Windows の tofu へは反映していないので、実機では確かめていない。
+- Files の開いたフォルダの中身は、読んであれば読み直さなかった。開くとき・一覧を読み直すときに一緒に読み直す。
+- プロパティのパネル全体の Enter は保存だが、変換中の Enter と、入力欄でないもの（ボタン）の Enter は見ない。変換中の再現は CDP の `Input.imeSetComposition`（keydown の `isComposing` が true になる）。
