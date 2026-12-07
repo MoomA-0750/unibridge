@@ -90,6 +90,8 @@ function Items({ items, onDone }: { items: PopupItem[]; onDone: () => void }) {
               type="button"
               role="menuitem"
               className={styles.menuBarItem}
+              // 長い名前（プラグインのメニューのパス）は末尾で切れる。指を置けば全部読める
+              title={it.label}
               disabled={it.disabled}
               aria-haspopup={hasChildren || undefined}
               aria-expanded={hasChildren ? open === it.key : undefined}
