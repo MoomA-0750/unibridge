@@ -424,6 +424,31 @@ async function paneWidths() {
   console.log("ok paneWidths");
 }
 
+/** Unity の窓のパネルを開いても、同じ型の窓を開く要求は1回（要求は差し替え。Unity に窓は開かない） */
+async function oneToolWindow() {
+  const { ctx, page } = await openProject("ja");
+  const opens = [];
+  const made = [];
+  await page.route((u) => /^\/api\/editor-windows(\/open)?$/.test(u.pathname), async (route) => {
+    const r = route.request();
+    if (r.method() === "GET") {
+      await new Promise((res) => setTimeout(res, 800));
+      return route.fulfill({ json: { items: made } });
+    }
+    const type = r.postDataJSON().type;
+    if (type.includes("Lighting")) opens.push(type);
+    made.push({ id: -999999 - made.length, type, title: "Lighting", capturable: true, width: 400, height: 300 });
+    return route.fulfill({ json: made.at(-1) });
+  });
+  const group = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first();
+  await group.getByRole("button", { name: /この帯にパネルを追加|Add a panel/ }).first().click();
+  await page.getByRole("menuitem", { name: "Lighting", exact: true }).click();
+  await page.waitForTimeout(4000);
+  assert.equal(opens.length, 1, `開く要求: ${opens}`);
+  await ctx.close();
+  console.log("ok oneToolWindow");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -435,8 +460,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

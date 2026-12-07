@@ -14,6 +14,22 @@ import styles from "../ui.module.css";
 // 中身は Unity の窓を映す既存の仕組み（EditorWindowsPanel）で描く
 // ---------------------------------------------------------------------------
 
+/**
+ * ★同じ型を同時に開きに行くと、どちらも「まだ無い」を見て2枚できた（開発時の effect の2回実行・
+ *   同じ並びの復元）。開いている最中の要求は共有する
+ */
+const opening = new Map<string, ReturnType<typeof openEditorWindow>>();
+function ensureWindow(type: string, width: number, height: number) {
+  const pending = opening.get(type);
+  if (pending) return pending;
+  const next = (async () => {
+    const list = await fetchEditorWindows();
+    return list.items.find((i) => i.type === type && i.capturable) ?? (await openEditorWindow({ type, width, height }));
+  })().finally(() => opening.delete(type));
+  opening.set(type, next);
+  return next;
+}
+
 export function UnityToolWindowPanel({ windowType, width = 900, height = 640 }: { windowType: string; width?: number; height?: number }) {
   const t = useT();
   const [windowId, setWindowId] = useState<number | null>(null);
@@ -24,9 +40,7 @@ export function UnityToolWindowPanel({ windowType, width = 900, height = 640 }: 
     let alive = true;
     void (async () => {
       try {
-        const list = await fetchEditorWindows();
-        let w = list.items.find((i) => i.type === windowType && i.capturable);
-        if (!w) w = await openEditorWindow({ type: windowType, width, height });
+        const w = await ensureWindow(windowType, width, height);
         if (!alive) return;
         setError(null);
         setWindowId(w.id);
