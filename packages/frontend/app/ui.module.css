@@ -3628,6 +3628,23 @@ input.field[type="search"] {
   padding: 0 4px;
 }
 
+.nativeEl:has(> .nativeInputNarrow) {
+  padding: 0;
+}
+.nativeInputNarrow {
+  padding: 0 1px;
+}
+.nativeEl:has(> .nativeInputNarrow:focus) {
+  overflow: visible;
+  z-index: 4;
+}
+.nativeInputNarrow:focus {
+  width: 11em;
+  flex-shrink: 0;
+  padding: 0 4px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+
 /* ★Unity のチェックボックスの枠は箱とほぼ同じ幅（17px 前後）しか無い。左右の余白と 16px の箱を
    入れると右端が切れていた。余白を無くし、箱は Unity と同じ 14px にする（文字は別の部品で描かれる） */
 .nativeToggle {

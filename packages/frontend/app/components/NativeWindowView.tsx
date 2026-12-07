@@ -528,7 +528,10 @@ function TextInput({
     <input
       ref={ref}
       type="text"
-      className={styles.nativeInput}
+      spellCheck={false}
+      // ★SDK の組み方で数文字も入らない幅になる欄がある（Expression Menu の名前は幅 8pt）。焦点の間だけ広げる
+      className={element.w < NARROW_INPUT_PT ? `${styles.nativeInput} ${styles.nativeInputNarrow}` : styles.nativeInput}
+      title={element.w < NARROW_INPUT_PT ? value : undefined}
       value={value}
       disabled={disabled && !search}
       onChange={(ev) => setValue(ev.target.value)}
@@ -575,6 +578,8 @@ export type LiveDragHandler = (events: EditorWindowInputEvent[], undoMergeKey: s
 export const UNITY_ZOOM = 1.25;
 /** 絵の上でこれより動いたらドラッグ（px） */
 const LAYER_DRAG_PX = 6;
+/** これより細い文字の欄は、打つ間だけ広げる（点） */
+const NARROW_INPUT_PT = 32;
 
 /**
  * プレビューの帯の見出し（地）。右クリック・指の長押しでメニューを出す（本家の「Convert to Floating Window」）。
@@ -878,6 +883,8 @@ export function NativeWindowView({
             case "rowOn":
               return <span key={key} aria-hidden className={`${styles.nativeEl} ${styles.nativeRowOn}`} style={box} />;
             case "backdrop":
+              // 上に何も載らないプレビューの帯は描かない（資産の Inspector の下に、中身の無い黒い帯が出た）
+              if (e.style === "PreToolbar" && !elements.some((o) => o.text && o.y >= e.y - 2 && o.y + o.h <= e.y + e.h + 2)) return null;
               return (
                 e.style === "PreToolbar" && onPreviewMenu ? (
                   <PreviewToolbarBackdrop
