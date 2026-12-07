@@ -1245,8 +1245,10 @@ export function EditorWindowsPanel({
       return;
     }
     if (focusedPopupRef.current !== popupId) {
-      const field = popupRef.current?.querySelector<HTMLElement>("input[type=text]");
+      const field = popupRef.current?.querySelector<HTMLInputElement>("input[type=text]");
       (field ?? popupRef.current)?.focus();
+      // 前の検索語が残っていても、打てば置き換わる
+      field?.select();
       if (popupRef.current?.contains(document.activeElement)) focusedPopupRef.current = popupId;
     }
   });

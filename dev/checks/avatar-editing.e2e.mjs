@@ -577,6 +577,10 @@ async function objectPicker() {
   await page.waitForTimeout(5000); // Unity へ送って撮り直すまで
   assert.equal(await dialog.count(), 1, "打っても閉じない");
   assert.equal(await search.inputValue(), "zzz", "打った字が残る");
+  // Unity は検索語を覚えるので、空に戻しておく
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(3000);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached", timeout: 30000 });
   await ctx.close();
