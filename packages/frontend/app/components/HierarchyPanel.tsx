@@ -19,7 +19,7 @@ import { useReferenceTools } from "./ReferenceTools";
 import { notifyUnityContentChanged } from "@/lib/events";
 import styles from "../ui.module.css";
 import { Icon, type IconName } from "./Icon";
-import { startAssetDrag, useAssetDropTarget, type AssetDropZone, type DraggedAsset } from "@/lib/asset-drag";
+import { MODEL_ASSET, MODEL_ASSET_ACCEPT, startAssetDrag, useAssetDropTarget, type AssetDropZone, type DraggedAsset } from "@/lib/asset-drag";
 import { onUnityPing } from "@/lib/events";
 import { modsOf, useMultiSelect, useTwoFingerSelect, type ClickMods } from "@/lib/multi-select";
 import { emitShortcut, keysOf, onShortcut, type ShortcutId } from "@/lib/shortcuts";
@@ -146,7 +146,6 @@ function ExtraSceneHeader({ scene, onOp }: { scene: ExtraScene; onOp: (op: "clos
 }
 
 /** Hierarchy に落とせるもの（Prefab と、Prefab として置けるモデル） */
-const HIERARCHY_DROP_ACCEPT = "prefab,fbx,obj,blend,dae,3ds,dxf";
 
 function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
   for (const n of nodes) {
@@ -240,7 +239,7 @@ const TreeRow = memo(function TreeRow({
         // Project からアセットを落とすと、この行の子として置く。ほかの行を落とすと、
         // 真ん中なら子へ、上・下の端ならこの行の前・後ろへ動かす（Unity と同じ）
         data-asset-drop=""
-        data-asset-accept={HIERARCHY_DROP_ACCEPT}
+        data-asset-accept={MODEL_ASSET_ACCEPT}
         data-asset-from="asset,gameobject"
         data-asset-zones="gameobject"
         data-drop-node-id={node.id}
@@ -1062,7 +1061,7 @@ export function HierarchyPanel() {
     }
     void (async () => {
       for (const a of [d.asset, ...(d.asset.more ?? [])]) {
-        if (/\.(prefab|fbx|obj|blend|dae|3ds|dxf)$/i.test(a.name)) await addPrefabUnderSelected(a.path, parent);
+        if (MODEL_ASSET.test(a.name)) await addPrefabUnderSelected(a.path, parent);
       }
     })();
   });
@@ -1157,7 +1156,7 @@ export function HierarchyPanel() {
         dropRef(el);
       }}
       data-asset-drop=""
-      data-asset-accept={HIERARCHY_DROP_ACCEPT}
+      data-asset-accept={MODEL_ASSET_ACCEPT}
       data-asset-from="asset,gameobject"
     >
       {refs.dialog}

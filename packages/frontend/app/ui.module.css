@@ -6207,6 +6207,8 @@ input.field[type="search"] {
 }
 
 .previewOverlayTop {
+  /* 「表示」のメニューが、下の操作の説明の帯（後ろに書いた同じ高さの重ね）より手前に出る */
+  z-index: 4;
   top: 8px;
   left: 8px;
   right: 8px;
@@ -8687,12 +8689,19 @@ img.objectPreviewLayer {
   flex-direction: column;
   gap: 10px;
   min-width: 220px;
+  /* 高さの上限は開くときに Scene の枠の下端までにする（PreviewPanel の fitBelow） */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
   font-size: var(--ui-font);
+}
+
+.sceneViewMenu > * {
+  flex-shrink: 0;
 }
 
 .sceneViewGroup {

@@ -37,6 +37,10 @@ export type DraggedAsset = {
 
 export const ASSET_DROP_EVENT = "unibridge:asset-drop";
 
+/** シーンに置けるアセット（Prefab とモデル）の拡張子 */
+export const MODEL_ASSET_ACCEPT = "prefab,fbx,obj,blend,dae,3ds,dxf";
+export const MODEL_ASSET = new RegExp(`\\.(${MODEL_ASSET_ACCEPT.replaceAll(",", "|")})$`, "i");
+
 export type AssetDropZone = "before" | "in" | "after";
 
 export type AssetDropDetail = {

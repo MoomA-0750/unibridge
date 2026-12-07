@@ -105,8 +105,75 @@ async function inspectorImeEnter() {
   console.log("ok inspectorImeEnter");
 }
 
-async function openProject(locale) {
-  const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } });
+/** 低い画面でも Scene の「表示」のメニューは画面の中に収まり、いちばん下の項目まで押せる */
+async function sceneViewMenuFits(locale) {
+  const { ctx, page } = await openProject(locale, { width: 800, height: 600 });
+  await page.getByRole("button", { name: /^(Scene の表示|表示|Scene view|View)$/ }).filter({ has: page.locator("svg") }).first().click();
+  const menu = page.locator('[class*="sceneViewMenu"][role="dialog"]');
+  await menu.waitFor();
+  const box = await menu.boundingBox();
+  const frame = await page.locator('[data-shortcut-scope="scene"]').first().boundingBox();
+  assert.ok(box.y + box.height <= frame.y + frame.height, `Scene の枠の中に収まる: ${box.y + box.height} / ${frame.y + frame.height}`);
+  // 人と同じくメニューの上でホイールを回して下まで送る（枠ごと動いてはいけない）
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.mouse.wheel(0, 2000);
+  await page.waitForTimeout(500);
+  const last = menu.locator("input, select").last();
+  const lb = await last.boundingBox();
+  assert.ok(lb.y >= box.y && lb.y + lb.height <= box.y + box.height, "いちばん下の項目がメニューの中に見える");
+  await page.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2);
+  assert.equal(await last.evaluate((el) => document.activeElement === el), true, "押せる");
+  assert.equal((await menu.boundingBox()).y, box.y, "枠は動かない");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scene-view-menu-${locale}.png` });
+  await ctx.close();
+  console.log(`ok sceneViewMenuFits ${locale}`);
+}
+
+/** Files の Prefab を Scene の映像の上へドラッグすると、置く頼みが出る（頼みは止めるのでシーンは変えない） */
+async function dropPrefabOnScene() {
+  const { ctx, page } = await openProject("ja");
+  const sent = [];
+  await page.route("**/api/**", (route) => {
+    const r = route.request();
+    if (r.method() !== "POST" || !/"add-prefab".*pearl_drop_snow/.test(r.postData() ?? "")) return route.fallback();
+    sent.push(r.postData());
+    return route.abort();
+  });
+  await page.getByPlaceholder("名前で探す").first().fill("pearl_drop_snow");
+  const row = page.locator('[data-entry-path$="pearl_drop_snow.prefab"]').first();
+  await row.waitFor({ timeout: 60000 });
+  const from = await row.boundingBox();
+  const viewport = page.locator('[class*="previewViewport"]').first();
+  const to = await viewport.boundingBox();
+  await page.mouse.move(from.x + 60, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 20 });
+  assert.equal(await viewport.getAttribute("data-asset-over"), "", "落とせる所が光る");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/drop-on-scene.png` });
+  await page.mouse.up();
+  await page.waitForTimeout(3000);
+  assert.equal(sent.length, 1, `置く頼みが1つ出る: ${sent}`);
+  await ctx.close();
+  console.log("ok dropPrefabOnScene");
+}
+
+/** 拡大率 125% 相当の幅でも、Inspector の欄の右端がパネルの外に出ない */
+async function inspectorFitsNarrow() {
+  const { ctx, page, avatar } = await openProject("ja", { width: 1200, height: 760 });
+  await avatar.click();
+  const panel = page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Inspector/ }) }).first();
+  await panel.getByText("Transform", { exact: true }).first().waitFor({ timeout: 200000 });
+  await page.waitForTimeout(8000);
+  const pb = await panel.boundingBox();
+  const over = await panel.evaluate((el, right) => [...el.querySelectorAll("input, select")].filter((c) => c.offsetParent && c.getBoundingClientRect().width > 0 && c.getBoundingClientRect().right > right + 1).length, pb.x + pb.width);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/inspector-narrow.png` });
+  assert.equal(over, 0, "パネルの外に出た欄がある");
+  await ctx.close();
+  console.log("ok inspectorFitsNarrow");
+}
+
+async function openProject(locale, viewport = { width: 1500, height: 950 }) {
+  const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
   const page = await ctx.newPage();
   await page.goto(`${FRONT}/project/${PROJECT}`, { waitUntil: "domcontentloaded" });
@@ -116,8 +183,8 @@ async function openProject(locale) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

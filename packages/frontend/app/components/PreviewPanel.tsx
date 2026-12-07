@@ -1,6 +1,7 @@
 "use client";
 
 import { onShortcut, type ShortcutId } from "@/lib/shortcuts";
+import { MODEL_ASSET, MODEL_ASSET_ACCEPT, useAssetDropTarget } from "@/lib/asset-drag";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchPreviewFrame,
@@ -65,6 +66,13 @@ const CAPTURE_MAX_PIXELS = 3840 * 2160;
  * maxPixels: 画素数の上限。既定は 4K。止まったときの細かい1枚と「1枚ずつ」は、設定と回線で決めた上限
  * （lib/still-limit.ts の stillMaxPixels）を渡す
  */
+/** 下へ開くメニューを Scene の枠の中に収める（枠の外は切られる。収まらない分は中でスクロール） */
+function fitBelow(el: HTMLDivElement | null) {
+  if (!el) return;
+  const frame = el.closest('[data-shortcut-scope="scene"]')?.getBoundingClientRect().bottom ?? window.innerHeight;
+  el.style.maxHeight = `${Math.max(80, Math.min(frame, window.innerHeight) - el.getBoundingClientRect().top - 8)}px`;
+}
+
 function captureSize(clientWidth: number, clientHeight: number, maxPixels = CAPTURE_MAX_PIXELS): { width: number; height: number } {
   const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 1;
   let w = Math.max(64, clientWidth * dpr);
@@ -265,6 +273,22 @@ export function PreviewPanel({
       "selectNodesByIds",
       "clearSelection",
     );
+  // Files の Prefab・モデルを映像の上に落とすと、シーンのいちばん上に置く（Hierarchy の空いた所に落とすのと同じ）
+  const { addPrefabUnderSelected } = useHierarchyPick("addPrefabUnderSelected");
+  const assetDropRef = useAssetDropTarget<HTMLDivElement>((d) => {
+    void (async () => {
+      for (const a of [d.asset, ...(d.asset.more ?? [])]) {
+        if (MODEL_ASSET.test(a.name)) await addPrefabUnderSelected(a.path, null);
+      }
+    })();
+  });
+  const viewportDropRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      viewportRef.current = el;
+      assetDropRef(el);
+    },
+    [assetDropRef],
+  );
   // 映すシーンは Hierarchy で開いているもの（Unity の Scene ビューと同じ。選ぶ欄は置かない）
   const selectedScene = dumpedScenePath ?? "";
   /**
@@ -1584,7 +1608,7 @@ export function PreviewPanel({
             <Icon name="layers" size={16} />
           </button>
           {viewMenu && (
-            <div className={styles.sceneViewMenu} role="dialog" aria-label={t("sceneView.title")}>
+            <div ref={fitBelow} className={styles.sceneViewMenu} role="dialog" aria-label={t("sceneView.title")}>
               <div role="radiogroup" aria-label={t("sceneView.draw")} className={styles.sceneViewGroup}>
                 <span className={styles.muted}>{t("sceneView.draw")}</span>
                 {(["shaded", "wire", "shadedWire"] as SceneDrawMode[]).map((m) => (
@@ -1727,7 +1751,9 @@ export function PreviewPanel({
       </div>
 
       <div
-        ref={viewportRef}
+        ref={viewportDropRef}
+        data-asset-drop=""
+        data-asset-accept={MODEL_ASSET_ACCEPT}
         className={styles.previewViewport}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

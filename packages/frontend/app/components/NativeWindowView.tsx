@@ -681,10 +681,10 @@ export function NativeWindowView({
     ...elements.map((e, i) => Math.min(boxes ? boxes[i].x + boxes[i].w : e.x + e.w, e.cx + e.cw + (boxes ? boxes[i].x - e.x : 0))),
   );
   const height = Math.max(meta?.height ?? 0, ...elements.map((e) => Math.min(e.y + e.h, e.cy + e.ch)));
-  const scale =
-    !ownBodies && clipTop === 0 && availPx && width * UNITY_ZOOM > availPx + 2
-      ? Math.max(0.5, availPx / width)
-      : UNITY_ZOOM;
+  // ★Inspector（自前の部品・上を切る窓）も、Unity の最小の幅（275 点）よりタブが少し細いときは、右が切れないように
+  //   8 割まで縮める（拡大率 125% の端末の幅で、欄の右と選ぶボタンが見えなかった）。それより細ければ横に送る
+  const minScale = !ownBodies && clipTop === 0 ? 0.5 : UNITY_ZOOM * 0.8;
+  const scale = availPx && width * UNITY_ZOOM > availPx + 2 ? Math.max(minScale, availPx / width) : UNITY_ZOOM;
   useEffect(() => {
     const parent = outerRef.current?.parentElement;
     if (!parent) return;
