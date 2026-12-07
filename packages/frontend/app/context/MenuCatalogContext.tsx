@@ -53,7 +53,8 @@ type MenuCatalogValue = {
   clearResult: () => void;
   loadCatalog: (rebuild: boolean) => Promise<void>;
   /** `targetId` を渡すと、その GameObject を選んだものとして実行する（行のボタンから） */
-  runItem: (entry: MenuItemEntry, targetId?: string) => Promise<void>;
+  /** `quietIfClean`: 何も問題が無く、シーンの物も増減しなければ結果を出さない（行のボタンから呼ぶもの） */
+  runItem: (entry: MenuItemEntry, targetId?: string, opts?: { quietIfClean?: boolean }) => Promise<void>;
   selectedId: string | null;
   /** 一覧を見ている（Menus パネル・開いているメニュー）。見ている数を数え、戻す関数を返す */
   watch: () => () => void;
@@ -118,7 +119,7 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
   };
 
   /** メニューの実行のジョブを最後まで追って、結果を出す（ページを更新したあとの追い直しにも使う） */
-  const followRun = async (jobId: string, path: string) => {
+  const followRun = async (jobId: string, path: string, quietIfClean = false) => {
     setRunning(path);
     try {
       await awaitJobDone(jobId, "menus.job_failed");
@@ -132,7 +133,13 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
         setRunError(new UiError("menus.result_not_mine"));
         return;
       }
-      setResult(runResult);
+      const clean =
+        !runResult.failureCode &&
+        !runResult.hadErrors &&
+        !runResult.playModeEntered &&
+        runResult.addedSceneRoots.length === 0 &&
+        runResult.removedSceneRoots.length === 0;
+      if (!(quietIfClean && clean)) setResult(runResult);
 
       // 記録を取り直す（次に押す時の警告に効く）
       try {
@@ -160,7 +167,7 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
     }
   };
 
-  const runItem = async (entry: MenuItemEntry, targetId?: string) => {
+  const runItem = async (entry: MenuItemEntry, targetId?: string, opts?: { quietIfClean?: boolean }) => {
     if (running) return;
 
     // 未保存の編集を黙って捨てない。メニューはシーンを作り替えることがある
@@ -186,7 +193,7 @@ export function MenuCatalogProvider({ children }: { children: React.ReactNode })
       setRunning(null);
       return;
     }
-    await followRun(jobId, entry.path);
+    await followRun(jobId, entry.path, opts?.quietIfClean);
   };
 
   // ★開いたとき、ページを更新する前に始めたメニューの実行が走っていれば、その続きを出す

@@ -11,6 +11,7 @@ import { PanelActivity } from "./PanelActivity";
 import { PopupMenu, useContextMenuTrigger, type PopupItem } from "./PopupMenu";
 import { useMenuCatalog, useWatchMenuCatalog } from "../context/MenuCatalogContext";
 import { usePanelHost } from "../context/PanelHostContext";
+import { runMenuEntry } from "@/lib/run-menu-entry";
 import { additiveSceneOp, submitSceneSaveJob } from "@/lib/api";
 import { useUnityStatusFeed } from "@/lib/unity-status-feed";
 
@@ -158,6 +159,7 @@ function findNode(nodes: GameObjectNode[], id: string): GameObjectNode | null {
 
 /** 選んだアバターで FaceEmo を開く（`unity-editor/UnibridgeFaceEmoLaunch.cs`） */
 const FACEEMO_LAUNCH_MENU = "Tools/Unibridge/Launch FaceEmo for Selected Avatar";
+const FACEEMO_WINDOW_TYPE = "Suzuryg.FaceEmo.AppMain.MainWindow";
 
 /** 行の左のアイコン（持っているコンポーネントで決める。Unity の Hierarchy と同じく種類が分かる） */
 function hierarchyKindIcon(components: string[]): IconName {
@@ -971,9 +973,10 @@ export function HierarchyPanel() {
   const faceEmoEntry = catalog?.items.find((it) => it.path === FACEEMO_LAUNCH_MENU);
   const onLaunchFaceEmo = useCallback(
     (n: GameObjectNode) => {
-      if (faceEmoEntry) void runItem(faceEmoEntry, n.id);
+      if (!faceEmoEntry) return;
+      void runMenuEntry(faceEmoEntry, () => runItem(faceEmoEntry, n.id, { quietIfClean: true }), panelHost, (type) => type === FACEEMO_WINDOW_TYPE);
     },
-    [faceEmoEntry, runItem],
+    [faceEmoEntry, runItem, panelHost],
   );
   /** 行のチェック。選んでいる複数の物の 1 つなら、Unity と同じくまとめて切り替える（押した物の逆の値に揃える） */
   const toggleRowActions = useRef<(n: GameObjectNode) => void>(() => {});
