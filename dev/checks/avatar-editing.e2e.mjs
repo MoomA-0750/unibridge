@@ -941,6 +941,11 @@ async function animatorEditing() {
   const note = page.locator('[class*="animLinkNote"]');
   await note.waitFor();
   await detail.waitFor({ state: "detached" });
+  await page.waitForTimeout(500);
+  for (const n of await page.locator('svg[role="img"] g').filter({ hasText: /^(Entry|Exit|Kemono_Ear_ON|Kemono_Ear_OFF)$/ }).all()) {
+    const b = await n.boundingBox();
+    assert.ok(b.y >= g.y && b.y + b.height <= g.y + g.height, `行き先の候補が図の中に見える: ${await n.textContent()}`);
+  }
   assert.ok(await note.evaluate((n) => { const r = n.getBoundingClientRect(); return n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), "案内が隠れていない");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/animator-link.png` });
   await page.mouse.click(g.x + 20, g.y + 20);

@@ -1243,6 +1243,14 @@ function AnimatorGraph({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 遷移の行き先を選び始めたら詳細の欄は消えるので、欄をよけてずらした図を全体の表示にする
+  //（ずれたままだと行き先のステートが画面の外に残る）
+  useEffect(() => {
+    if (linking) fit(FIT_MIN_SCALE);
+    // 選び始めたときだけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linking]);
+
   // 選んだ物が下に出る詳細の欄に隠れるなら、図を上へずらす（引いて置いた直後に、置いたステートが見えなくなった）
   useEffect(() => {
     if (!selected) return;

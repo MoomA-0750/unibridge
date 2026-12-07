@@ -1,12 +1,16 @@
-### 12-07 夜: アバター改変の流れの通しテスト（進行中。改変の 8 まで済み。次は改変の 9）
+### 12-07 夜: アバター改変の流れの通しテスト（進行中。改変の 9 まで済み。次は B の残り）
 - **本人の依頼**（取りまとめ役経由・12-07）: unibridge で、アバター改変のときに普通に行うマウス・キーボードの一連の操作を、人が使うのと同じように実際にやってテストする。ドラッグできない・表示が分かりにくい・状態の変化が適切に表れない・レイアウトがずれる／崩れる、を洗い出して直す。(1) 先に台本（取り込み、ファイルの検索・選択・複数選択、Hierarchy への D&D・並べ替え・親子付け、コンポーネントの追加と Inspector の数値のドラッグ・入力、マテリアル・テクスチャの差し替え、Scene の視点と移動・回転・拡大、表情やメニュー、Undo/Redo、コピー・貼り付け・削除・名前変更、右クリック、ショートカット、タブの移動とペインのリサイズ、小さい窓・拡大率違い、日英）(2) 部品の直接呼び出しではなく実入力（Playwright の mouse/keyboard。to-fu の画面操作は device-lease で借りる）で通し、各段の前後を撮って screen-auditor で点検。Web の画面は modern-web-guidance と日本語変換中の Enter の決まりに従う (3) 重い順の一覧にしてから直し、同じ操作で確かめる。主な操作は E2E に残す。本人の実データのプロジェクトは触らず、複製か試験用で行う。版が変わったら appshelf に載せる。区切りで HANDOFF 更新・commit（**push しない**・tofu へ反映しない）。報告は直したもの・直していないもの（理由）・本人に見てほしいもの、最後に【状態】【決めてほしい】【見てほしい】。
 - 済み: 台本と結果の表は `docs/plans/avatar-editing-test-2026-12-07.md`（詳細は `-A.md`・`-B.md`）。表の 1〜20 と改変の 5〜8 を直して commit。改変 8 の残り（Expression Parameters／Menu・Animator）は 12-07 夜の 2 本目で済み（下）。E2E `dev/checks/avatar-editing.e2e.mjs`（`ONLY=名前,名前`・`SHOT=<フォルダ>`。全部は 10 分を超えるので分ける）。
   - 直した: 絵で出る欄（Expression Parameters の一覧など）に打てなかった・引いて並べ替えられなかった（新しい `UnityKeyCatcher.tsx`。`pictureFieldTyping`）／Expression Menu の名前の欄が幅 8pt・空の黒い帯（`expressionMenuName`）／Animator: 図が読めない倍率で開く・Override Controller が真っ白（`animatorOpensReadable`）・右クリックの「ステートを追加」が出ない・空いた所を押しても選びが外れない・選んだ物が詳細の欄に隠れる・Delete と Enter が効かない・遷移の未反映が分からない（`animatorEditing`）。理由は decisions.md の末尾。
   - 通った: Ctrl+Z（Expression の名前・並べ替え・型・Animator の編集）。Default・Saved のチェックは SDK が Unity の Undo に載せないことがある。
-- 次（順に）:
-  1. 改変の 9（Undo/Redo・History パネル・Ctrl+S）。History で .controller の控えから戻せるか、Ctrl+S が資産（Expression の .asset）も保存するかを見る。
-  2. B の残り（英語の全パネル・狭い窓の全パネル・Files の実操作・キーボードだけ・右クリックの端）。ub-world-test の CSimTest が未保存になった原因（未特定）。
-  3. 片付け → change-reviewer（4b9f0c8 からの差分。ポインターの扱いと打つ口を足した）。phase-board のフェーズは 1 が完了、2 から。
+- 改変の 9（Undo/Redo・History・Ctrl+S）は 3 本目で済み。結果は台本の「改変の 9」の表、理由は decisions.md の末尾。直した: 打ってすぐ Ctrl+S で字が保存されない（`lib/pending-input.ts`）／History の窓の操作が控えを押し出す・中身が空の行／戻しても Animator が古いまま／「unibridge 以外」の言い方／Animator の「遷移を作る」の案内が隠れる。E2E `historyWindowInputs`・`historyRevertReloads`・`ctrlSSavesTypedField`、`dev/checks/history-retention.check.mts`。History の別枠（backend の `history/retention.ts`）は反映後に効く。
+- 点検役の指摘で直していないもの: 履歴の行の名前が記録した時の言語・失敗の行は閉じたままだと理由が見えない・件数の数え方（窓の操作を除く）が一覧の行数と合って見えない。
+- 朝の確認一覧: push と tofu への反映（phase-board に記録済み）。
+- 次（順に。phase-board は 2 から）:
+  1. B の残り（英語の全パネル・狭い窓の全パネル・Files の実操作・キーボードだけ・右クリックの端）。ub-world-test の CSimTest が未保存になった原因（未特定）。
+  2. 片付け（下の「戻す物」）。
+  3. change-reviewer（4b9f0c8 からの差分と目的だけを渡す）。
+- 単発の確認の道具: 会話の scratchpad に置いた `run.mjs`（connectOverCDP で stdin の JS を実行）は消える。同じ形で作り直す。画面は HMR で読み直されると Animator のレイヤーの選びが戻る。
 - 確かめていない: 指で絵の欄に打つ口は無い（Unity が「欄を編集中か」を返す必要がある。Unity 側の変更は反映しないと試せないので残した）。
 - **tofu が重い**（12-07 20〜21 時）: WSL で CEF のビルド（別の作業、`/work/cef`）が走り、空きメモリ約 1.5GB。salt-avatar-eval の Unity が応答なしで 2 回起こし直され、起動に 10〜20 分かかった。試験の前に `curl -m 20 http://localhost:3001/api/tasks` で Unity の `jobs` が空なのを確かめる。起き直しで未保存だった試験用の FaceEmo の起動役は消えた（faceEmoTargetAvatar は起動役が要る。先に faceEmoOpens）。
 - **API は必ず `-H 'X-Unibridge-Project: salt-avatar-eval'` を付ける**。付けずに `GET /api/editor-windows` を呼び、本人の salt-avatar の Unity を起こした（ファイルの変更なし。`POST /api/unity/stop` で止めた）。
