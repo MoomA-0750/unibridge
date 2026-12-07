@@ -12,9 +12,9 @@ import { finishTask, startTask, type LocalTask } from "../tasks/registry.js";
 import fs from "fs";
 import path from "path";
 import yauzl from "yauzl";
-import { execFile } from "child_process";
 import { downloadsDir } from "./session.js";
 import { isInside } from "../files/paths.js";
+import { moveToTrash } from "../files/trash.js";
 
 export type DownloadEntry = {
   name: string;
@@ -279,14 +279,7 @@ export async function copyBetweenProjects(fromRoot: string, rel: string, toRoot:
 export async function removeDownload(rel: string): Promise<void> {
   const abs = resolveDownload(rel);
   if (abs === path.resolve(downloadsDir())) throw new DownloadPathError(rel);
-  // OS のゴミ箱へ（戻せる）。使えない環境では消す
-  try {
-    await new Promise<void>((resolve, reject) =>
-      execFile("gio", ["trash", abs], (err) => (err ? reject(err) : resolve())),
-    );
-  } catch {
-    await fs.promises.rm(abs, { recursive: true, force: true });
-  }
+  await moveToTrash(abs);
 }
 
 // ---------------------------------------------------------------------------

@@ -145,20 +145,23 @@ export function PopupMenu({
     const left = Math.max(8, Math.min(alignRight ? x - r.width : x, window.innerWidth - r.width - 8));
     const top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8));
     if (left !== pos.left || top !== pos.top) setPos({ left, top });
-    // 開いた位置が変わったときだけ寄せ直す（下の階層を開いて伸びた分は、中で送る）
+    // 開いた位置が変わったときだけ寄せ直す（下の階層を開いて伸びた分は、下の監視で寄せる）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y]);
 
-  // ★下の階層を開いて横に広がったら、右へはみ出さないよう左へ寄せ直す（縦は中で送るので動かさない）。
-  //   開いたときに1回測るだけだったので、スマホでは広がった分が画面の外へ出た
+  // ★下の階層を開いて大きくなったら、右と下へはみ出さないよう寄せ直す。
+  //   開いたときに1回測るだけだったので、スマホでは広がった分が画面の外へ出て、画面の下の方で
+  //   開いた Files の「新規作成」は下の項目が窓の外になって押せなかった
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const width = el.offsetWidth;
+      const height = el.offsetHeight;
       setPos((prev) => {
         const left = Math.max(8, Math.min(alignRight ? x - width : x, window.innerWidth - width - 8));
-        return left === prev.left ? prev : { ...prev, left };
+        const top = Math.max(8, Math.min(prev.top, window.innerHeight - height - 8));
+        return left === prev.left && top === prev.top ? prev : { left, top };
       });
     });
     ro.observe(el);

@@ -89,6 +89,8 @@ export type ApiErrorCode =
   | "unity_project_locked"
   | "unity_closed_for_limit"
   | "unity_license_unbound"
+  | "trash_failed"
+  | "unity_compile_error"
   | "revert_outside_project"
   | "revert_blocked"
   | "revert_reply_nothing"
@@ -326,6 +328,9 @@ const MESSAGES: Record<ApiErrorCode, string> = {
   // macOSのプライベートWi-Fiアドレスは定期的に変わるため、**何も壊していなくても
   // 2週間程度で常駐が起動しなくなる**。ログには「起動しなかった」としか出ないので、
   // 機能不具合と区別がつかない。名指しで返す（findings.md F0）
+  unity_compile_error:
+    "Unity can't start because of a script compile error. Fix the script in the Text panel, or delete it in the Files panel: {detail}",
+  trash_failed: "Could not move this to the trash, so nothing was deleted: {path}",
   unity_license_unbound:
     "Unity has no valid license on this machine right now. " +
     "This usually means the license's machine binding no longer matches " +

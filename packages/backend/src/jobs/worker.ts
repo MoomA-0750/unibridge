@@ -1,3 +1,4 @@
+import { isCompileBlocked, trashAssetWithoutUnity } from "../files/compile-blocked.js";
 import { perfSpan } from "../perf/trace.js";
 import { sceneViewFlags } from "../unity/scene-view.js";
 import { remoteEnv } from "../git/accounts.js";
@@ -742,7 +743,7 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
             fs.mkdirSync(config.screenshotDir, { recursive: true });
             const resultPath = path.join(config.screenshotDir, `asset-op-${job.id}.json`);
             fs.rmSync(resultPath, { force: true });
-            await runUnityJob(
+            const assetOp = runUnityJob(
               {
                 executeMethod: "UnibridgeTools.AssetOp",
                 // スクリプトを動かす・消すとコンパイルとドメインリロードが起きる。そのときだけ起動し直す
@@ -764,6 +765,14 @@ async function processJob(job: Job<AnyJobData>): Promise<unknown> {
                 await onLog(line, level);
               },
             );
+            try {
+              await assetOp;
+            } catch (e) {
+              if (d.op !== "delete" || !isCompileBlocked(e)) throw e;
+              await trashAssetWithoutUnity(requireCurrentProjectPath(), d.path);
+              await onLog(`[asset-op] Unity can't start (compile error). Moved to the trash without Unity: ${d.path}`, "info");
+              done = { path: d.path };
+            }
             if (!done && fs.existsSync(resultPath)) done = JSON.parse(fs.readFileSync(resultPath, "utf-8"));
             fs.rmSync(resultPath, { force: true });
             if (!done) throw new Error("Unity reported success but returned no path");

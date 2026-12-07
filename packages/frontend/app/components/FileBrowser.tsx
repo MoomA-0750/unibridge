@@ -735,9 +735,11 @@ export function FileBrowser({
   const shown = entries ? sortEntries(entries.filter((e) => !(e.type === "file" && e.name.endsWith(".meta"))).filter(tagOk), viewOpts.sortKey, viewOpts.sortDir) : null;
   useEffect(() => {
     if (!focusWanted || !loadedEntries || importing) return;
-    // ほかの所へ移っていたら、焦点は奪わない
+    // ほかの所へ移っていたら、焦点は奪わない。字の欄（作った直後の名前の欄など）からも奪わない
+    // ★新規作成の直後に出た名前の欄から行へ焦点が移り、欄の blur で名前が決まって閉じていた
     const now = document.activeElement;
-    if (!now || now === document.body || rootRef.current?.contains(now))
+    const typing = now instanceof HTMLInputElement || now instanceof HTMLTextAreaElement;
+    if (!typing && (!now || now === document.body || rootRef.current?.contains(now)))
       ((focusWanted.path && entryButton(focusWanted.path)) || rootRef.current)?.focus();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setFocusWanted(null);
@@ -849,6 +851,14 @@ export function FileBrowser({
     }
   };
 
+  /** 選んでいる物を複製する（Unity と同じくフォルダも・まとめても）。フォルダは同じ場所へ写す（重ならない名前になる） */
+  const duplicateAll = async (list: FileEntry[]) => {
+    for (const entry of list.filter((e) => e.path.startsWith("Assets/"))) {
+      if (entry.type === "file") await duplicate(entry);
+      else await moveOrCopy("copy", entry.path, parentOf(entry.path));
+    }
+  };
+
   const paste = async (dest: string) => {
     const clip = assetClipboard;
     if (!clip) return;
@@ -946,9 +956,7 @@ export function FileBrowser({
     if (asset) {
       items.push(
         { key: "rename", label: t("files.menu.rename"), separator: true, disabled: busy || many, onSelect: () => setRenaming(entry.path) },
-        ...(entry.type === "file" && !many
-          ? [{ key: "dup", label: t("files.menu.duplicate"), disabled: busy, onSelect: () => void duplicate(entry) }]
-          : []),
+        { key: "dup", label: t("files.menu.duplicate"), disabled: busy, onSelect: () => void duplicateAll(targets) },
         { key: "copy", label: t("files.menu.copy"), separator: true, onSelect: () => clipOf("copy", targets) },
         { key: "cut", label: t("files.menu.cut"), onSelect: () => clipOf("cut", targets) },
       );
@@ -1129,7 +1137,7 @@ export function FileBrowser({
     else if (e.key === "F2" && asset && targets.length === 1) setRenaming(entry.path);
     else if ((e.key === "Delete" || (e.key === "Backspace" && e.metaKey)) && asset)
       setConfirmDelete(targets.filter((x) => x.path.startsWith("Assets/")));
-    else if (mod && e.key.toLowerCase() === "d" && asset && entry.type === "file" && targets.length === 1) void duplicate(entry);
+    else if (mod && e.key.toLowerCase() === "d" && asset) void duplicateAll(targets);
     else if (mod && e.key.toLowerCase() === "c" && asset) clipOf("copy", targets);
     else if (mod && e.key.toLowerCase() === "x" && asset) clipOf("cut", targets);
     else if (mod && e.key.toLowerCase() === "v" && inAssets(currentPath)) void paste(currentPath);

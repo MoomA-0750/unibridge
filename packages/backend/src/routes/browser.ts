@@ -1,3 +1,4 @@
+import { CodedError } from "../api-errors.js";
 import fs from "fs";
 // =============================================================================
 // 画面の中のブラウザ（browser/session.ts）の口
@@ -634,6 +635,7 @@ function resolveReadable(rel: string): string {
 }
 
 function pathError(e: unknown) {
+  if (e instanceof CodedError) return e.body();
   if (e instanceof DownloadPathError) return { error: "No such file in downloads", code: "browser_download_not_found" };
   return { error: e instanceof Error ? e.message : String(e) };
 }
@@ -856,6 +858,7 @@ browserRouter.post("/fs-op", async (c) => {
         return c.json({ error: "Unknown op" }, 400);
     }
   } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 500);
     if (e instanceof FsOpError) return c.json({ error: e.message, code: `fs_${e.code}` }, e.code === "not_found" ? 404 : 400);
     return c.json({ error: e instanceof Error ? e.message : String(e) }, 500);
   }

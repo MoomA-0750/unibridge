@@ -1808,6 +1808,9 @@ export const en: Record<keyof typeof ja, string> = {
   "error.prefab_mode_unsupported":
     "This operation is not available on prefab assets yet (scene only)",
   "error.component_types_not_listed": "The component catalog has not been built yet",
+  "error.unity_compile_error":
+    "Unity can't start because of a script compile error. Fix the script in the Text panel, or delete it in the Files panel: {detail}",
+  "error.trash_failed": "Couldn't move this to the trash, so nothing was deleted: {path}",
   "error.unity_license_unbound":
     "Unity has no valid license on this machine right now. " +
     "This usually means the license's machine binding no longer matches " +

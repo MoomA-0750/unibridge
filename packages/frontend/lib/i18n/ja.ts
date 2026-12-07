@@ -1864,6 +1864,9 @@ export const ja = {
     "この操作はまだPrefabアセットに対しては行えません（シーン上でのみ可能です）",
   "error.component_types_not_listed":
     "コンポーネントの一覧がまだ作られていません",
+  "error.unity_compile_error":
+    "スクリプトのコンパイルエラーで Unity を起動できません。テキストパネルでスクリプトを直すか、ファイルパネルで削除してください: {detail}",
+  "error.trash_failed": "ゴミ箱に移動できないため、削除しませんでした: {path}",
   "error.unity_license_unbound":
     "このマシンで有効なUnityのライセンスが見つかりません。" +
     "ライセンスのマシン紐付けが外れている可能性が高いです" +

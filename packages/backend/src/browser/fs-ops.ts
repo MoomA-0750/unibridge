@@ -1,9 +1,8 @@
 import fs from "fs";
 import path from "path";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { downloadsDir } from "./session.js";
 import { isInside } from "../files/paths.js";
+import { moveToTrash } from "../files/trash.js";
 
 // ---------------------------------------------------------------------------
 // ファイルパネルの操作（新規フォルダ・名前を変更・削除・コピー・移動）。Unity の外のファイルを扱う
@@ -13,8 +12,6 @@ import { isInside } from "../files/paths.js";
 // - 同じプロジェクトの中で写すときは .meta を写さない（GUID が重なる。Unity が新しく付ける）
 // - 削除は OS のゴミ箱へ（戻せる）
 // ---------------------------------------------------------------------------
-
-const run = promisify(execFile);
 
 export type FsLoc = { kind: "download" } | { kind: "project"; project: string; root: string };
 
@@ -57,15 +54,6 @@ function checkName(name: string) {
 
 const hasMeta = (loc: FsLoc) => loc.kind === "project";
 
-async function trash(abs: string) {
-  try {
-    await run("gio", ["trash", abs]);
-  } catch {
-    // ゴミ箱が使えない環境では消す
-    await fs.promises.rm(abs, { recursive: true, force: true });
-  }
-}
-
 export async function mkdir(loc: FsLoc, dir: string, name: string): Promise<string> {
   checkName(name);
   const d = resolveIn(loc, dir, true);
@@ -88,8 +76,8 @@ export async function rename(loc: FsLoc, rel: string, name: string): Promise<str
 export async function remove(loc: FsLoc, rel: string): Promise<void> {
   const src = resolveIn(loc, rel);
   if (!fs.existsSync(src)) throw new FsOpError(`No such file: ${rel}`, "not_found");
-  await trash(src);
-  if (hasMeta(loc) && fs.existsSync(src + ".meta")) await trash(src + ".meta");
+  await moveToTrash(src);
+  if (hasMeta(loc) && fs.existsSync(src + ".meta")) await moveToTrash(src + ".meta");
 }
 
 /** from の場所の rel を、to の場所の dir へ写す・動かす。返すのは to の中のパス */

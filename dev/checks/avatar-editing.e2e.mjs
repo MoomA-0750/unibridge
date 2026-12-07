@@ -1078,6 +1078,50 @@ async function ctrlSSavesTypedField() {
   console.log("ok ctrlSSavesTypedField");
 }
 
+/**
+ * Files の実操作: 画面の下で開いたメニューは下の階層を開いても窓に収まる／新規フォルダはすぐ名前の欄が開く／
+ * 変換を確定する Enter では決めない／フォルダも Ctrl+D でまとめて複製できる。作った物は最後に消す
+ */
+async function filesCreateDuplicate() {
+  const { ctx, page } = await openProject("ja");
+  const row = (p) => page.locator(`li[data-entry-path="${p}"]`);
+  const button = (p) => row(p).locator('button[class*="fileRowButton"]');
+  const name = "_ube2e名前";
+  await row("Assets").click({ button: "right" });
+  await page.getByRole("menuitem", { name: /新規作成/ }).click();
+  const menu = page.getByRole("menu").first().locator("xpath=..");
+  await page.waitForTimeout(500);
+  const box = await menu.boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, `メニューが窓に収まる: ${JSON.stringify(box)}`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/files-new-menu.png` });
+  await page.getByRole("menuitem", { name: "フォルダ", exact: true }).click();
+  const input = page.locator("li[data-entry-path] input");
+  await input.waitFor({ timeout: 120000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await input.count(), 1, "名前の欄が開いたまま");
+  await page.keyboard.press("Control+a");
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: name, selectionStart: name.length, selectionEnd: name.length });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1000);
+  assert.equal(await input.count(), 1, "変換中の Enter では決めない");
+  await cdp.send("Input.insertText", { text: name });
+  await page.keyboard.press("Enter");
+  const made = `Assets/${name}`;
+  await button(made).waitFor({ timeout: 120000 });
+  await page.waitForTimeout(1500);
+  await page.keyboard.press("Control+d");
+  await button(`${made} 1`).waitFor({ timeout: 120000 });
+  await page.waitForTimeout(1500);
+  await button(made).click({ modifiers: ["Control"] });
+  await page.keyboard.press("Delete");
+  await page.getByRole("dialog").or(page.getByRole("alertdialog")).getByRole("button", { name: "削除", exact: true }).click();
+  await button(made).waitFor({ state: "detached", timeout: 120000 });
+  await button(`${made} 1`).waitFor({ state: "detached", timeout: 120000 });
+  await ctx.close();
+  console.log("ok filesCreateDuplicate");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -1089,8 +1133,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

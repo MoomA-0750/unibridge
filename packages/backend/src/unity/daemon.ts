@@ -1364,6 +1364,9 @@ function createDaemon() {
         ? `the listener did not come up within ${waitedSecs}s`
         : `the listener did not come up within ${waitedSecs}s and the Unity log stopped growing`;
 
+    // コンパイルエラーは直し方が決まっている（壊れたスクリプトを直すか消す）ので、名指しで返す
+    if (excerpt.summary && /error CS\d+/.test(excerpt.summary)) throw new CodedError("unity_compile_error", { detail: excerpt.summary });
+
     throw new DaemonStartupError(
       excerpt.summary
         ? `Could not start the resident Unity (${reason}): ${excerpt.summary}`
