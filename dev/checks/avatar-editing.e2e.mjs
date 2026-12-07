@@ -604,6 +604,42 @@ async function sceneStreamStarts() {
   console.log("ok sceneStreamStarts");
 }
 
+/** 覚えた視点で開き直したあと「フレームに合わせる」を押し、すぐドラッグ・ホイールしても操作が捨てられない */
+async function sceneFrameThenMove() {
+  const { ctx, page } = await openProject("ja");
+  const vp = page.locator('[class*="previewViewport"]').first();
+  const frame = page.getByRole("button", { name: "フレームに合わせる" });
+  const stream = () => page.waitForRequest((r) => r.method() === "POST" && /\/api\/preview\/stream\/[0-9a-f-]+/.test(r.url()), { timeout: 300000 });
+  await stream();
+  await page.waitForTimeout(5000);
+  const r = await vp.boundingBox();
+  const cx = r.x + r.width / 2;
+  const cy = r.y + r.height / 2;
+  const drag = async () => {
+    await page.mouse.move(cx + 200, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 80, cy, { steps: 8 });
+    await page.mouse.up();
+  };
+  for (const [name, move] of [["drag", drag], ["wheel", async () => { await page.mouse.move(cx, cy); await page.mouse.wheel(0, 500); }]]) {
+    await drag();
+    await page.waitForTimeout(1500); // 視点を覚えるのを待つ
+    const opened = stream();
+    await page.reload();
+    await opened;
+    await page.waitForTimeout(5000);
+    await frame.click();
+    await move();
+    await page.waitForTimeout(6000);
+    assert.equal(await frame.count(), 1, `${name}: 自動の構図から動いている（戻すボタンが出ている）`);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/frame-then-${name}.png` });
+    await frame.click();
+    await page.waitForTimeout(3000);
+  }
+  await ctx.close();
+  console.log("ok sceneFrameThenMove");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -615,8 +651,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

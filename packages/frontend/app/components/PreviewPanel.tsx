@@ -562,8 +562,12 @@ export function PreviewPanel({
    */
   const poseAtRef = useRef(0);
 
+  // 視点がまだ分からない間（「フレームに合わせる」の直後など）の操作。視点が届いたらまとめて当てる
+  const pendingMovesRef = useRef<((p: PreviewPose) => PreviewPose)[]>([]);
   const commitPose = useCallback(
-    (next: PreviewPose | null) => {
+    (target: PreviewPose | null) => {
+      const next = target && pendingMovesRef.current.reduce((p, move) => move(p), target);
+      pendingMovesRef.current = [];
       poseRef.current = next;
       poseAtRef.current = performance.now();
       wakeStreamRef.current?.();
@@ -1088,8 +1092,12 @@ export function PreviewPanel({
       // ★視点を捨てた直後（「フレームに合わせる」）でも、前に Unity が自動で決めた視点から動かす。
       //   次の1枚で視点が届くまでドラッグを受け付けず、戸惑わせていた（2026-12-06、本人の報告）
       const current = poseRef.current ?? autoPoseRef.current;
-      // 1枚も受け取っていない＝視点が分かっていない時は動かせない
-      if (!current) return;
+      // 自動の視点をまだ受け取っていなければ（覚えた視点で開いた直後など）、届くまで操作を取っておく
+      if (!current) {
+        pendingMovesRef.current.push(update);
+        wakeStreamRef.current?.();
+        return;
+      }
       commitPose(update(current));
     },
     [commitPose],
@@ -1350,13 +1358,11 @@ export function PreviewPanel({
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const current = poseRef.current;
-      if (!current) return;
-      commitPose(zoom(current, Math.exp(e.deltaY * 0.001)));
+      applyPose((p) => zoom(p, Math.exp(e.deltaY * 0.001)));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [commitPose]);
+  }, [applyPose]);
 
   // ★キーを押している間、毎コマ動かす（以前は keydown の 1 回ごとに 1 歩で、キーの繰り返しの
   //   間隔でカクついた。矢印キーでは動かなかった。2026-11-18、本人の要望）。
@@ -1425,7 +1431,6 @@ export function PreviewPanel({
     shiftHeld.current = e.shiftKey;
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code.startsWith("Arrow")) {
       e.preventDefault();
-      if (!poseRef.current) return;
       heldKeys.current.add(e.code);
       startMove();
       return;
