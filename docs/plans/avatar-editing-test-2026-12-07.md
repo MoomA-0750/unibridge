@@ -41,10 +41,10 @@
 | 1 | S | A1 | Files のリストで展開したフォルダの中身が古いまま | 直した（実入力で日英確認・E2E openFoldersReload） |
 | 2 | A/S | A2 | PNG を 1 枚アップロードすると Unity が起動し直す（知らせなし・未保存を保存せず止める恐れ。`files.ts:387`、SPEC は意図として記載） | 直した（コードと型検査のみ。backend の変更なので反映後に実機で確かめる） |
 | 3 | A | B2 | Inspector の文字列欄で変換確定の Enter が保存を走らせる（`InspectorPanel.tsx:769`。コード読みのみ） | 直した（変換中の Enter を CDP の変換で再現・E2E inspectorImeEnter。直す前は落ちる） |
-| 4 | A | B1 | 800×600 で Scene の「表示」メニューが画面外に出て下の 4 つが押せない | 未 |
-| 5 | A | A4 | Prefab を Scene へ D&D しても何も起きない | 未 |
-| 6 | A | B3 | 125% 相当で Inspector の右側が切れる（1 回の観察） | 未。再現を先に |
-| 7 | B | A3 | サムネイルが壊れ、Space のプレビューが空（画像の URL に project が無く 404） | 未 |
+| 4 | A | B1 | 800×600 で Scene の「表示」メニューが画面外に出て下の 4 つが押せない | 直した（800×600 でホイールで下まで送って押せる・E2E sceneViewMenuFits） |
+| 5 | A | A4 | Prefab を Scene へ D&D しても何も起きない | 直した（Hierarchy の空き地と同じく一番上に置く・E2E dropPrefabOnScene。落とした点の位置には置かない） |
+| 6 | A | B3 | 125% 相当で Inspector の右側が切れる（1 回の観察） | 直した（Unity の Inspector の最小幅 275 点より細いとき 8 割まで縮める・E2E inspectorFitsNarrow） |
+| 7 | B | A3 | サムネイルが壊れ、Space のプレビューが空（画像の URL に project が無く 404） | 直した（画像の URL にプロジェクトを付ける・E2E thumbnailsLoad） |
 | 8 | B | A6・A8・B5 | 矢印キー: Hierarchy は枠だけ動き Delete は元の選択が対象／Files とポップアップは効かない | 未 |
 | 9 | B | A7 | Files で名前変更・複製・削除のあとキー操作が効かない（フォーカスが body） | 未 |
 | 10 | B | A5・B4 | ☰ の子メニューが押すと閉じる／☰・ビルド対象が Escape で閉じない | 未 |

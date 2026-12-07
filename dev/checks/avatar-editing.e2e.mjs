@@ -172,6 +172,26 @@ async function inspectorFitsNarrow() {
   console.log("ok inspectorFitsNarrow");
 }
 
+/** Files のサムネイルが壊れた絵にならず、Space のプレビューに絵が出る */
+async function thumbnailsLoad() {
+  const { ctx, page } = await openProject("ja");
+  await page.getByPlaceholder("名前で探す").first().fill("pearl_drop_snow");
+  const row = page.locator('[data-entry-path$="pearl_drop_snow.prefab"]').first();
+  await row.waitFor({ timeout: 60000 });
+  const img = row.locator("img").first();
+  await img.waitFor({ timeout: 90000 });
+  await page.waitForTimeout(2000);
+  assert.ok(await img.evaluate((el) => el.complete && el.naturalWidth > 0), `絵が読めている: ${await img.getAttribute("src")}`);
+  await row.click();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(1500);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/quick-look.png` });
+  const broken = await page.evaluate(() => [...document.images].filter((i) => i.offsetParent && i.complete && i.naturalWidth === 0 && i.src.includes("/api/files/")).map((i) => i.src));
+  assert.deepEqual(broken, [], "壊れた絵がある");
+  await ctx.close();
+  console.log("ok thumbnailsLoad");
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -183,8 +203,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

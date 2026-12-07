@@ -2496,8 +2496,14 @@ export function fetchBlueprint(targetId: string, scenePath?: string): Promise<Bl
  * アセットのサムネイル（Project のアイコン表示。Unity の AssetPreview）。
  * pending はまだ Unity が作っている途中のもの（少し待って頼み直す）
  */
-export function fetchAssetPreviews(paths: string[]): Promise<{ previews: Record<string, string>; pending: string[] }> {
-  return request("/api/files/previews", { method: "POST", body: JSON.stringify({ paths }) });
+export async function fetchAssetPreviews(paths: string[]): Promise<{ previews: Record<string, string>; pending: string[] }> {
+  const res = await request<{ previews: Record<string, string>; pending: string[] }>("/api/files/previews", {
+    method: "POST",
+    body: JSON.stringify({ paths }),
+  });
+  // 絵は <img> で読むのでプロジェクトのヘッダを付けられない。URL で名乗る（無いと 404 で壊れた絵になった）
+  for (const [path, url] of Object.entries(res.previews)) res.previews[path] = withProject(url);
+  return res;
 }
 
 // ---------------------------------------------------------------------------
