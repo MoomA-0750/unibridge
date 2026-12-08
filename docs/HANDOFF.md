@@ -1,22 +1,29 @@
-### 12-07 夜: アバター改変の流れの通しテスト（済み。残りは push と tofu への反映、反映後の確かめ）
+### 12-08 朝: 通しテストの直しを push・tofu へ反映・確かめ済み
+- 本人の返事（取りまとめ役経由）: push と tofu への反映を「してください」。
+- 入れた物: `feat/a2ui-trial` を push し、tofu へ 32ceaa5 を反映（health ok）。Windows のアプリは 0.1.3。**appshelf に載っている 0.1.3（202612080840）は c90fee6 で、FaceEmo の直しが入っていない**。直し入りは tofu で組み終えた（`C:\Users\MoomA\ub-app\setup-build\dist\unibridge-setup-0.1.3-202612081003.exe`、32ceaa5）が、手元の空きメモリ不足で Claude Code が `shelf-win.sh` を止め、載せていない（本人の返事待ち）。
+- 反映後の確かめ: 全部通った（表は `docs/plans/avatar-editing-test-2026-12-07.md` の末尾）。FaceEmo の取り込みだけは落ちたので直して入れ直した（decisions.md 12-08）。
+- 戻し方: `install\unibridge.exe --quit` → install の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、控えから移す → `ub-app\start-app.ps1`。控えは `ub-app\install-prev-20261123-lib2` が今朝の反映前（a4ea166）、`-lib` は FaceEmo の直しの前（c90fee6）。**次に反映すると lib2 は消える**。
+- 残り: 「FaceEmo を開く」を押した画面に小窓が時々出ない（開き直すと出る。原因は未特定）・コンパイルエラーを消したあとも Inspector のエラーの箱が残る・下の「直していないもの」「点検役の残りの指摘」。
+- 次にやること: 本人が頼んだら、上の exe を `dist/windows/` へ持ってきて `appshelf publish`（引数は `scripts/shelf-win.sh` の末尾と同じ。commit は 32ceaa5）し、tofu の予定タスク `ub-shelf-build` が残っていれば消す。ほかに急ぎはない。小窓が出ないのを追うなら、押した画面の未完了の通信を記録して再現を待つ。
+- 片付け: `salt-avatar-eval` は確かめの前の状態（変更 2 件）。tofu の控え（`verify-backup-20261207`・`-20261208`）は消した。`ub-world-test` の `Assets/_ubverify` は消した（Windows のごみ箱に `ubv_*` が残る）。本人の `salt-avatar` は触っていない。
+- 注意: tofu を使う確かめの画面は `ssh -L 3200:127.0.0.1:3000`（入れた版の画面）と `-L 3001:...`。API は必ず `X-Unibridge-Project` を付ける。
+
+### 12-07 夜: アバター改変の流れの通しテスト（済み。push・反映・確かめは 12-08 の節）
 - **本人の依頼**（取りまとめ役経由・12-07）: unibridge で、アバター改変のときに普通に行うマウス・キーボードの一連の操作を、人が使うのと同じように実際にやってテストする。ドラッグできない・表示が分かりにくい・状態の変化が適切に表れない・レイアウトがずれる／崩れる、を洗い出して直す。(1) 先に台本（取り込み、ファイルの検索・選択・複数選択、Hierarchy への D&D・並べ替え・親子付け、コンポーネントの追加と Inspector の数値のドラッグ・入力、マテリアル・テクスチャの差し替え、Scene の視点と移動・回転・拡大、表情やメニュー、Undo/Redo、コピー・貼り付け・削除・名前変更、右クリック、ショートカット、タブの移動とペインのリサイズ、小さい窓・拡大率違い、日英）(2) 部品の直接呼び出しではなく実入力（Playwright の mouse/keyboard。to-fu の画面操作は device-lease で借りる）で通し、各段の前後を撮って screen-auditor で点検。Web の画面は modern-web-guidance と日本語変換中の Enter の決まりに従う (3) 重い順の一覧にしてから直し、同じ操作で確かめる。主な操作は E2E に残す。本人の実データのプロジェクトは触らず、複製か試験用で行う。版が変わったら appshelf に載せる。区切りで HANDOFF 更新・commit（**push しない**・tofu へ反映しない）。報告は直したもの・直していないもの（理由）・本人に見てほしいもの、最後に【状態】【決めてほしい】【見てほしい】。
 - 済み: 台本と結果の表は `docs/plans/avatar-editing-test-2026-12-07.md`（詳細は `-A.md`・`-B.md`）。表の 1〜20 と改変の 5〜8 を直して commit。改変 8 の残り（Expression Parameters／Menu・Animator）は 12-07 夜の 2 本目で済み（下）。E2E `dev/checks/avatar-editing.e2e.mjs`（`ONLY=名前,名前`・`SHOT=<フォルダ>`。全部は 10 分を超えるので分ける）。
   - 直した: 絵で出る欄（Expression Parameters の一覧など）に打てなかった・引いて並べ替えられなかった（新しい `UnityKeyCatcher.tsx`。`pictureFieldTyping`）／Expression Menu の名前の欄が幅 8pt・空の黒い帯（`expressionMenuName`）／Animator: 図が読めない倍率で開く・Override Controller が真っ白（`animatorOpensReadable`）・右クリックの「ステートを追加」が出ない・空いた所を押しても選びが外れない・選んだ物が詳細の欄に隠れる・Delete と Enter が効かない・遷移の未反映が分からない（`animatorEditing`）。理由は decisions.md の末尾。
   - 通った: Ctrl+Z（Expression の名前・並べ替え・型・Animator の編集）。Default・Saved のチェックは SDK が Unity の Undo に載せないことがある。
 - 改変の 9（Undo/Redo・History・Ctrl+S）は 3 本目で済み。結果は台本の「改変の 9」の表、理由は decisions.md の末尾。直した: 打ってすぐ Ctrl+S で字が保存されない（`lib/pending-input.ts`）／History の窓の操作が控えを押し出す・中身が空の行／戻しても Animator が古いまま／「unibridge 以外」の言い方／Animator の「遷移を作る」の案内が隠れる。E2E `historyWindowInputs`・`historyRevertReloads`・`ctrlSSavesTypedField`、`dev/checks/history-retention.check.mts`。History の別枠（backend の `history/retention.ts`）は反映後に効く。
 - 点検役の指摘で直していないもの: 履歴の行の名前が記録した時の言語・失敗の行は閉じたままだと理由が見えない・件数の数え方（窓の操作を除く）が一覧の行数と合って見えない。
-- 朝の確認一覧: push と tofu への反映（phase-board に記録済み。削除の完全消去と ffmpeg の漏れがあるので早めに、と追記）。
 - 4 本目（b7609d81）で済み: Files の実操作（台本の「B の残り」の表。削除が Windows で完全消去になっていた・コンパイルエラーから抜け出せない・メニューのはみ出し・新規作成の名前の欄・フォルダの複製）と、配信の開き直しの嵐で tofu に ffmpeg が 321 個残った直し。理由は decisions.md の末尾。**backend の直しはどれも反映後に効く**。
 - 英語・狭い窓の全 32 パネル、キーボードだけ、右クリックの端も済み（台本の末尾の表）。change-reviewer の指摘 5 件は直した。CSimTest の未保存は再現せず（原因は未特定）。
-- 片付けも済み: salt-avatar-eval は控えの時点（変更 2 件）に戻した。ub-world-test の試験で作った物は消した。控えの `salt-eval.tar`（2.5GB）は tofu に残っている（反映後の確かめが済んだら消してよい）。戻すときに、12-07 20:11 からの空の `.git/index.lock` を消した。
-- 次: push → tofu へ反映（朝の確認一覧）→ 反映後の確かめ（下の「確かめていない（反映後）」と、削除がごみ箱に入る・コンパイルエラーのまま .cs を削除できる・History の別枠・ffmpeg が残らない）。反映すると版が変わるなら appshelf に載せる。
+- 片付けも済み: salt-avatar-eval は控えの時点（変更 2 件）に戻した。ub-world-test の試験で作った物は消した。戻すときに、12-07 20:11 からの空の `.git/index.lock` を消した。
 - 単発の確認の道具: 会話の scratchpad に置いた `run.mjs`（connectOverCDP で stdin の JS を実行）は消える。同じ形で作り直す。画面は HMR で読み直されると Animator のレイヤーの選びが戻る。
 - 確かめていない: 指で絵の欄に打つ口は無い（Unity が「欄を編集中か」を返す必要がある。Unity 側の変更は反映しないと試せないので残した）。
 - **tofu が重い**（12-07 20〜21 時）: WSL で CEF のビルド（別の作業、`/work/cef`）が走り、空きメモリ約 1.5GB。salt-avatar-eval の Unity が応答なしで 2 回起こし直され、起動に 10〜20 分かかった。試験の前に `curl -m 20 http://localhost:3001/api/tasks` で Unity の `jobs` が空なのを確かめる。起き直しで未保存だった試験用の FaceEmo の起動役は消えた（faceEmoTargetAvatar は起動役が要る。先に faceEmoOpens）。
 - **API は必ず `-H 'X-Unibridge-Project: salt-avatar-eval'` を付ける**。付けずに `GET /api/editor-windows` を呼び、本人の salt-avatar の Unity を起こした（ファイルの変更なし。`POST /api/unity/stop` で止めた）。
 - 直していないもの: FaceEmo の表情の作成・編集のメニュー（サムネイルに指を置くと出る作りで、Unity 側にマウスの位置が無い）・選んだパターンの行の黒い字・複数選択の F は 1 つにしか寄らない・ギズモが値の変更の絵より遅れる・Scene の操作の説明の帯がギズモに重なる・Files の物を欄へ落とすとシーンが未保存のまま・選ぶ窓の絵が同じで名前が切れる・Package Manager の写しの明るいボタン。Inspector の「灰色の長方形」はスクロールバーだった（直す物ではない）。
 - 点検役の残りの指摘（直していない）: Hierarchy の「〜を削除しました」の知らせが残り続ける・FaceEmo の案内文が小さく切れる・「Update When Offscree」が省略記号なしで切れる・800×600 のダイアログは文字が小さくスクロールバーがわずかに出る。
-- 確かめていない（反映後）: 表の 2（アップロードで Unity を起こし直さない）と 13 の実送信、まとめ送りの読み込みの相乗り、FaceEmo の取り込みが落ちない直し（Unity 側。tofu のアプリは Unity の仕事のたびに自分の版へ書き戻すので、反映しないと試せない）。**今の画面でアップロードすると Unity は起動し直る**。
 - 環境: 画面 3107（作業中のコード。next dev は会話が閉じると落ちることがある。無ければ `cd packages/frontend && NODE_OPTIONS=--max-old-space-size=1536 setsid npx next dev -p 3107` を裏で）→ `ssh -f -N -L 3001:127.0.0.1:3001 tofu`（張ったまま）→ tofu の Unity。画面は `/project/salt-avatar-eval`（改変）・`/project/ub-world-test`（配置）。手元の Unity はライセンス切れ。単発の確認は、`/usr/bin/chromium --headless=new --remote-debugging-port=<port>` を裏で起こして playwright-core（`~/.npm/_npx/*/node_modules`）の connectOverCDP で触ると速い。
 - 注意: 保存や配置を起こす試験は、要求を `page.route` で止める（止める条件を誤ると本当に書き換わる）。サブエージェントに通させるときは 1 人の項目を小さく切る。
 
