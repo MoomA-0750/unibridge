@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clearUnityConsole, fetchUnityConsole, type UnityConsoleItem } from "@/lib/api";
+import { ApiError, clearUnityConsole, fetchUnityConsole, type UnityConsoleItem } from "@/lib/api";
 import { notifyUnityPing } from "@/lib/events";
 import styles from "../ui.module.css";
 
@@ -73,7 +73,9 @@ export function useUnityConsole(enabled = true) {
             }
           }
         } catch (e) {
-          if (alive && !(e instanceof DOMException && e.name === "AbortError")) setError(e);
+          // ダイアログの間は読めないだけ（帯が出ている）。次の回で読む
+          const modal = e instanceof ApiError && e.code === "unity_in_modal";
+          if (alive && !modal && !(e instanceof DOMException && e.name === "AbortError")) setError(e);
         }
       }
       timer = window.setTimeout(() => void tick(), POLL_MS);

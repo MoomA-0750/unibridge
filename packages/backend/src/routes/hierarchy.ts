@@ -159,7 +159,7 @@ hierarchyRouter.get("/visibility", async (c) => {
   let got: { hidden?: string[]; unpickable?: string[] } | null = null;
   const lines: string[] = [];
   try {
-    await runUnityJob({ executeMethod: "UnibridgeTools.GetSceneVisibility", idempotent: true }, (line) => {
+    await runUnityJob({ executeMethod: "UnibridgeTools.GetSceneVisibility", idempotent: true, failInModal: true }, (line) => {
       lines.push(line);
       const m = VIS_LINE.exec(line);
       if (m) got = JSON.parse(m[1]);
@@ -189,7 +189,7 @@ hierarchyRouter.get("/handles", async (c) => {
   const lines: string[] = [];
   try {
     await runUnityJob(
-      { executeMethod: "UnibridgeTools.GetSceneHandles", idempotent: true, extraArgs: ["-ids", ids.join(",")] },
+      { executeMethod: "UnibridgeTools.GetSceneHandles", idempotent: true, failInModal: true, extraArgs: ["-ids", ids.join(",")] },
       (line) => {
         lines.push(line);
         const m = HANDLES_LINE.exec(line);
@@ -246,7 +246,7 @@ async function referenceQuery(method: string, tag: string, c: { req: { query: (k
   const lines: string[] = [];
   try {
     await runUnityJob(
-      { executeMethod: `UnibridgeTools.${method}`, idempotent: true, extraArgs: assetPath ? ["-assetPath", assetPath] : ["-targetId", targetId] },
+      { executeMethod: `UnibridgeTools.${method}`, idempotent: true, failInModal: true, extraArgs: assetPath ? ["-assetPath", assetPath] : ["-targetId", targetId] },
       (line) => {
         lines.push(line);
         const m = re.exec(line);

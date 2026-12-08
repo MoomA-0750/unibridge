@@ -509,12 +509,15 @@ filesRouter.post("/previews", async (c) => {
     let line: string | null = null;
     try {
       await runUnityJob(
-        { executeMethod: "UnibridgeTools.MakeAssetPreviews", idempotent: true, extraArgs: ["-pathsFile", listFile, "-outDir", dir] },
+        { executeMethod: "UnibridgeTools.MakeAssetPreviews", idempotent: true, failInModal: true, extraArgs: ["-pathsFile", listFile, "-outDir", dir] },
         (l) => {
           const m = PREVIEW_LINE.exec(l);
           if (m) line = m[1];
         }
       );
+    } catch (e) {
+      // ダイアログの間は作れないだけ（画面は残りをあとで頼み直す）
+      if (!(e instanceof CodedError && e.body().code === "unity_in_modal")) throw e;
     } finally {
       fs.rmSync(listFile, { force: true });
     }
@@ -662,7 +665,7 @@ filesRouter.get("/creatable", async (c) => {
   let got: unknown = null;
   const lines: string[] = [];
   try {
-    await runUnityJob({ executeMethod: "UnibridgeTools.ListCreatableAssets", idempotent: true }, (line) => {
+    await runUnityJob({ executeMethod: "UnibridgeTools.ListCreatableAssets", idempotent: true, failInModal: true }, (line) => {
       lines.push(line);
       const m = CREATABLE_LINE.exec(line);
       if (m) got = JSON.parse(m[1]);

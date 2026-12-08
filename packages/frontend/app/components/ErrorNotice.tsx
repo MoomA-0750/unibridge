@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { ASSETS_CHANGED_EVENT } from "@/lib/assets-changed";
 import { isTransientError, onReconnectSignal } from "@/lib/connection";
 import { latestUnityStatus, useUnityStatusFeed } from "@/lib/unity-status-feed";
 
@@ -40,6 +41,9 @@ export function ErrorNotice({
     return <UnityBusyNotice activity={String(error.params?.activity ?? "other") as UnityActivity} onRetry={onRetry} />;
   }
   if (isTransientError(error)) return <ReconnectNotice error={error} onRetry={onRetry} />;
+  if (isCompileError(error)) {
+    return <CompileErrorNotice error={error} onRetry={onRetry} onDismiss={onDismiss} />;
+  }
   return <ErrorBox error={error} onRetry={onRetry} onDismiss={onDismiss} />;
 }
 
@@ -140,6 +144,40 @@ function UnityBusyNotice({ activity, onRetry }: { activity: UnityActivity; onRet
       {t(key)}
     </p>
   );
+}
+
+/** コンパイルエラーで Unity が起きない失敗か（要求の失敗と、ジョブの失敗の `ub:` の形の両方） */
+function isCompileError(error: unknown): boolean {
+  if (error instanceof ApiError) return error.code === "unity_compile_error";
+  return error instanceof Error && parseCodedText(error.message)?.code === "unity_compile_error";
+}
+
+/**
+ * コンパイルエラーで Unity が起きないときの箱。★原因のスクリプトを消したあとも「再試行」を押すまで
+ *   残っていた。アセットが変わった・ほかの操作で Unity が起きた、のどちらかで自分でやり直す。
+ *   やり直す口の無い箱（Scene の撮影の失敗など）は消す（まだ直っていなければ、次の操作がまた出す）
+ */
+function CompileErrorNotice({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () => void; onDismiss?: () => void }) {
+  /** 消した失敗（次の失敗が来たら、また出す） */
+  const [resolved, setResolved] = useState<unknown>(null);
+  const retryRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    retryRef.current = onRetry ?? (() => setResolved(() => error));
+  });
+  useEffect(() => {
+    const retry = () => retryRef.current();
+    window.addEventListener(ASSETS_CHANGED_EVENT, retry);
+    return () => window.removeEventListener(ASSETS_CHANGED_EVENT, retry);
+  }, []);
+  // 「起きていない → 起きた」の変わり目だけ（起きたままを見るたびにやり直すと繰り返す）
+  const wasState = useRef(latestUnityStatus()?.state ?? "running");
+  useUnityStatusFeed((st) => {
+    if (!st) return;
+    if (st.state === "running" && wasState.current !== "running") retryRef.current();
+    wasState.current = st.state;
+  });
+  if (resolved === error) return null;
+  return <ErrorBox error={error} onRetry={onRetry} onDismiss={onDismiss} />;
 }
 
 function ErrorBox({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () => void; onDismiss?: () => void }) {

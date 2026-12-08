@@ -1,3 +1,12 @@
+### 12-09 朝: 不具合2件の直し（REQ-13。commit まで・push しない・反映と appshelf は朝の確認）
+- 依頼（REQ-13、取りまとめ役経由）: 不具合2件を直す。push しない。終わったら (1) visor の直し（pid の使い回し・日付・12-05 の文言）を to-fu に入れて appshelf に載せる (2) ibasho の VRChat の橋渡し（`scripts/vrchat.sh push`、`docs/vrchat.md`。人格はプラム。VRChat へのログイン・AI アカウントの作成は本人の操作なのでしない）の順にセッションを立てる。夜間モード中は反映と appshelf を朝の確認に積む。
+- 直した: FaceEmo の小窓（と帯）が出ない → 順番待ちの要求がブラウザの接続を持ち続けるのが原因と判断。コンパイルエラーの箱が残る → 削除のあと自分で読み直す・消える。理由と戻し方は decisions.md 12-09。
+- 確かめ: backend・frontend の tsc、`modal-queue.check`、`i18n.check`、E2E `compileErrorBoxClears`・`dialogWindowFoundLate`（直す前は失敗）、`busyStreamNoStorm`。箱は to-fu の `ub-world-test` で実物を確かめた（画面は手元の 3107 → 反映済みの backend）。
+- **未確認**: backend の順番待ちの直しは実物の Unity で動かしていない（反映していない）。小窓が出ない現象そのものは今回は再現していない。
+- 次にやること: 夜間モードが明けたら反映（`scripts/deploy-tofu-lib.sh`。前の控え `install-prev-20261123-lib2` は消える）→「FaceEmo を開く」で確かめる → appshelf。
+- 気づいた残り（直していない）: コンパイルエラーのときは順番待ちの要求ごとに Unity を起こし直すので、削除が数分かかることがある／Hierarchy で無効な親の下の子が薄くならない（点検役の指摘。前からかは未確認）。
+- 片付け: `salt-avatar-eval` は試す前の状態（変更 2 件。計測で保存されたシーンは控えから戻し、控えは消した）。`ub-world-test` の `Assets/_ubverify` は消えている。to-fu の貸し出しは返した。
+
 ### 12-08 朝: 通しテストの直しを push・tofu へ反映・確かめ済み
 - 本人の返事（取りまとめ役経由）: push と tofu への反映を「してください」。
 - 入れた物: `feat/a2ui-trial` を push し、tofu へ 32ceaa5 を反映（health ok）。Windows のアプリは 0.1.3（appshelf は 202612081003、32ceaa5。FaceEmo の直し入り。前の 202612080840 も残る）。

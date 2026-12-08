@@ -25,6 +25,8 @@ type PlayState = "edit" | "entering" | "playing" | "exiting" | "unknown";
 
 /** 押してから切り替わりを待つ上限（Play に入る読み込み直しは十数秒、初回は1分近い） */
 const PENDING_LIMIT_MS = 90_000;
+/** ダイアログの窓を自動で探す回数の上限（状態の問い合わせ 0.7 秒おきに1回） */
+const DIALOG_SEARCH_TRIES = 8;
 
 export function PlayControls() {
   const t = useT();
@@ -47,10 +49,10 @@ export function PlayControls() {
   const wasModal = useRef(false);
   /**
    * ダイアログが出たら、言われなくてもタブで出す（Unity でも前に出てくるため）。
-   * 出た瞬間はまだ窓の一覧に載っていないことがあるので、見つかるまで次の問い合わせでも試す。
-   * 一度出したら、本人がタブを閉じても出し直さない（帯の「ダイアログを出す」で出せる）
+   * 出た瞬間はまだ窓の一覧に載っていないことがあるので、見つかるまで次の問い合わせでも試す
+   * （回数の上限つき）。一度出したら、本人がタブを閉じても出し直さない（帯の「ダイアログを出す」で出せる）
    */
-  const autoOpenPending = useRef(false);
+  const autoOpenPending = useRef(0);
   const lastSettled = useRef<"edit" | "playing">("edit");
 
   /**
@@ -64,8 +66,11 @@ export function PlayControls() {
 
   /** ツールの窓のダイアログを探している最中か（状態が届くたびに重ねて探さない） */
   const findingDialog = useRef(false);
-  /** いちばん手前のツールの窓のダイアログを探す。見つかったか返す */
-  const findDialogWindow = useCallback(async (): Promise<boolean> => {
+  /**
+   * いちばん手前のツールの窓のダイアログを探す。見つかったか返す。`frontOnly` は前面の窓だけ
+   * （ダイアログは前面になる。開く前の一覧には、ほかのツールの窓しか無いことがある）
+   */
+  const findDialogWindow = useCallback(async (frontOnly = false): Promise<boolean> => {
     const list = await fetchEditorWindows();
     const dialogs = list.items.filter(
       (w) =>
@@ -74,7 +79,7 @@ export function PlayControls() {
         w.type !== "UnibridgeMenuWindow" &&
         w.type !== "UnibridgeDialogWindow",
     );
-    const w = dialogs[dialogs.length - 1];
+    const w = dialogs.find((d) => d.focused) ?? (frontOnly ? undefined : dialogs[dialogs.length - 1]);
     if (!w) return false;
     setModalWindow((prev) => (prev?.id === w.id ? prev : { id: w.id, title: unityWindowTitle(w) }));
     return true;
@@ -90,22 +95,24 @@ export function PlayControls() {
       // ダイアログが閉じたら、待たされていたもの（Inspector など）を取り直させる
       if (wasModal.current && !modal) notifyUnityContentChanged();
       if (!wasModal.current && modal) {
-        autoOpenPending.current = true;
+        autoOpenPending.current = DIALOG_SEARCH_TRIES;
         setHidden(false);
       }
       if (!modal) {
-        autoOpenPending.current = false;
+        autoOpenPending.current = 0;
         setModalWindow(null);
       }
       wasModal.current = modal;
       // 確認のダイアログでなければ、ツールの窓のダイアログを探して出す
       // ★見つからないまま探し続けると、ダイアログの間 0.7 秒おきに窓の一覧を読み、問い合わせも重なっていた。
-      //   開くたびに1回だけ探す（見つからなければ、次に開くまで探さない）。探している間は重ねない（2026-11-15）
-      if (modal && !confirm && autoOpenPending.current && !findingDialog.current) {
-        autoOpenPending.current = false;
+      //   探している間は重ねない（2026-11-15）。1回で諦めると、ダイアログが開く前に出した一覧の問い合わせに
+      //   相乗りして（`request` が同じ GET をまとめる）窓が見つからず、小窓が出ないままになった（2026-12-09）
+      if (modal && !confirm && autoOpenPending.current > 0 && !findingDialog.current) {
+        autoOpenPending.current -= 1;
         findingDialog.current = true;
         try {
-          await findDialogWindow();
+          // 最後の回だけは、前面の印が無くても手前の窓を出す
+          if (await findDialogWindow(autoOpenPending.current > 0)) autoOpenPending.current = 0;
         } finally {
           findingDialog.current = false;
         }
@@ -252,7 +259,7 @@ export function PlayControls() {
           onHide={() => setHidden(true)}
           onGone={() => {
             setModalWindow(null);
-            autoOpenPending.current = true;
+            autoOpenPending.current = DIALOG_SEARCH_TRIES;
           }}
         />
       )}

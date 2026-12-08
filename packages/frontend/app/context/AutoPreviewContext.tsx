@@ -1,5 +1,6 @@
 "use client";
 
+import { ASSETS_CHANGED_EVENT } from "@/lib/assets-changed";
 import { currentSceneViewFlags } from "@/lib/sceneView";
 import { onUnityContentChanged } from "@/lib/events";
 import {
@@ -212,6 +213,17 @@ export function AutoPreviewProvider({ children }: { children: React.ReactNode })
    * 走っている方が終わったあとに1回だけ引き継いで撮る（キューには積み増さない）。
    * backendのworkerはconcurrency=1なので、積み増すとHierarchy取得やInspector取得まで詰まる。
    */
+  // アセットが変わったら、Unity が起きなかった撮影の失敗は消す（原因のスクリプトを消したあとも箱が残った）。
+  // ほかの失敗は消さない
+  useEffect(() => {
+    const clear = () =>
+      setError((e: unknown) =>
+        e instanceof Error && /unity_compile_error|Could not start the resident Unity/.test(e.message) ? null : e,
+      );
+    window.addEventListener(ASSETS_CHANGED_EVENT, clear);
+    return () => window.removeEventListener(ASSETS_CHANGED_EVENT, clear);
+  }, []);
+
   const runCapture = useCallback(async (req: CaptureRequest) => {
     if (capturingRef.current) {
       pendingRef.current = req;

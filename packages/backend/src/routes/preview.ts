@@ -1747,7 +1747,7 @@ previewRouter.post("/pick", async (c) => {
   let rectIds: string[] | null = null;
   const lines: string[] = [];
   try {
-    await runUnityJob({ executeMethod: "UnibridgeTools.PickPreviewObject", idempotent: true, extraArgs: args }, (line) => {
+    await runUnityJob({ executeMethod: "UnibridgeTools.PickPreviewObject", idempotent: true, failInModal: true, extraArgs: args }, (line) => {
       lines.push(line);
       const m = PICK_LINE.exec(line);
       if (m) picked = JSON.parse(m[1]);
@@ -1793,7 +1793,7 @@ previewRouter.post("/vertex", async (c) => {
   let got: { found?: boolean; world?: number[] } | null = null;
   const lines: string[] = [];
   try {
-    await runUnityJob({ executeMethod: "UnibridgeTools.NearestVertex", idempotent: true, extraArgs: args }, (line) => {
+    await runUnityJob({ executeMethod: "UnibridgeTools.NearestVertex", idempotent: true, failInModal: true, extraArgs: args }, (line) => {
       lines.push(line);
       const m = VERTEX_LINE.exec(line);
       if (m) got = JSON.parse(m[1]);

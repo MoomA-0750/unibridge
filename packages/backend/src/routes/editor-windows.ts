@@ -61,7 +61,7 @@ function failure(e: unknown, lines: string[]) {
   } catch (gui) {
     e = gui;
   }
-  if (e instanceof CodedError) return { status: 400 as const, body: e.body() };
+  if (e instanceof CodedError) return { status: e.body().code === "unity_in_modal" ? (409 as const) : (400 as const), body: e.body() };
   return {
     status: 500 as const,
     body: {
@@ -256,6 +256,7 @@ editorWindowsRouter.post("/:id/target", async (c) => {
     await runUnityJob(
       {
         executeMethod: "UnibridgeTools.SetEditorWindowTarget",
+        failInModal: true,
         extraArgs: [
           "-windowId",
           id,
@@ -303,7 +304,7 @@ editorWindowsRouter.post("/:id/resize", async (c) => {
     if (typeof body.width === "number" && body.width > 0) args.push("-width", String(Math.round(body.width)));
     if (typeof body.height === "number" && body.height > 0) args.push("-height", String(Math.round(body.height)));
     await runUnityJob(
-      { executeMethod: "UnibridgeTools.ResizeEditorWindow", extraArgs: args, modalPassthrough: modal },
+      { executeMethod: "UnibridgeTools.ResizeEditorWindow", extraArgs: args, modalPassthrough: modal, failInModal: !modal },
       (l) => lines.push(l)
     );
     return c.json({ ok: true, id: Number(id) });

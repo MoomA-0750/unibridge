@@ -19,6 +19,7 @@ import { graphicsApiArg } from "./graphics.js";
 import { getCurrentProject } from "../projects/manager.js";
 import { detectUnityLicenseFailure, extractUnityLogExcerpt } from "./log.js";
 import { unityCodedError } from "./coded-error.js";
+import { enqueueWithModal } from "./modal-queue.js";
 import { activeProjectId, runInProject } from "../projects/scope.js";
 import { parkedAt } from "./limit-parked.js";
 import { mustKeepAlive } from "./keep-alive.js";
@@ -172,6 +173,11 @@ export type DaemonJob = {
   modalPassthrough?: boolean;
   /** 無操作の計時を始め直さない（見ているだけの読み出し） */
   passive?: boolean;
+  /**
+   * 画面が待っている読み取り・差し替え。順番を待つ間にダイアログが開いたら `unity_in_modal` で断る
+   * （後ろに積んだままだと、ブラウザの接続を持ち続ける。`modal-queue.ts`）。裏の仕事には付けない
+   */
+  failInModal?: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -1775,14 +1781,14 @@ function createDaemon() {
     // ★モーダル中の窓操作だけは**直列化を飛ばす**（`DaemonJob.modalPassthrough`）。
     //   `chain` の先頭にはモーダルを開いた要求が居座っており、待つと永遠に来ない。
     //   Unity側でも通すのは同じ3つだけなので、他の処理を追い越すことはない
-    if (job.modalPassthrough && (await isDaemonInModal())) {
+    const passThrough = async () => {
       const res = await runOnce(job, projectPath, onLog);
       reportDaemonResult(job, res, onLog);
-      return;
-    }
+    };
+    if (job.modalPassthrough && (await isDaemonInModal())) return passThrough();
 
     // リクエストを直列化する（Unity側もメインスレッドで1件ずつ処理する）
-    const run = chain.then(async () => {
+    const task = async () => {
       let res: DaemonRunResponse;
       try {
         res = await runOnce(job, projectPath, onLog);
@@ -1825,11 +1831,20 @@ function createDaemon() {
       }
 
       reportDaemonResult(job, res, onLog);
-    });
+    };
 
-    // 失敗しても後続のリクエストが道連れにならないようにする
-    chain = run.catch(() => {});
-    return run;
+    // 待っている間にダイアログが開いたら、列を抜ける（`modal-queue.ts`）
+    const queued = enqueueWithModal(
+      chain,
+      task,
+      job.modalPassthrough
+        ? { inModal: isDaemonInModal, onModal: passThrough }
+        : job.failInModal
+          ? { inModal: isDaemonInModal, onModal: () => Promise.reject(new CodedError("unity_in_modal")) }
+          : undefined,
+    );
+    chain = queued.chain;
+    return queued.done;
   }
 
   return {

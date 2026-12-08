@@ -45,6 +45,8 @@ export type UnityJobOptions = {
    * 付けないと、開いておくだけで常駐がいつまでも止まらない
    */
   passive?: boolean;
+  /** @see DaemonJob.failInModal（常駐の時だけ効く） */
+  failInModal?: boolean;
   /**
    * true の場合、常駐を使わず毎回Unityを起動し直す。
    *
@@ -270,6 +272,7 @@ function createUnityRunner() {
           idempotent: options.idempotent === true,
           modalPassthrough: options.modalPassthrough === true,
           passive: options.passive === true,
+          failInModal: options.failInModal === true,
         },
         projectPath,
         onLog

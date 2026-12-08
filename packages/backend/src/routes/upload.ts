@@ -1,6 +1,6 @@
 import { config } from "../config.js";
 import { Hono } from "hono";
-import { apiError } from "../api-errors.js";
+import { apiError, CodedError } from "../api-errors.js";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { unityQueue } from "../jobs/queue.js";
@@ -318,8 +318,9 @@ uploadRouter.post("/remote", zValidator("json", z.object({ blueprintId: z.string
   if (await isDaemonInModal()) return c.json(apiError("unity_in_modal"), 409);
   const out = path.join(config.screenshotDir, `remote-${Date.now().toString(36)}.json`);
   try {
-    await runUnityJob({ executeMethod: "UnibridgeTools.FetchRemoteAvatar", idempotent: true, extraArgs: ["-blueprintId", blueprintId, "-out", out] });
+    await runUnityJob({ executeMethod: "UnibridgeTools.FetchRemoteAvatar", idempotent: true, failInModal: true, extraArgs: ["-blueprintId", blueprintId, "-out", out] });
   } catch (e) {
+    if (e instanceof CodedError) return c.json(e.body(), 409);
     return c.json({ ok: false, error: String(e) }, 502);
   }
   const deadline = Date.now() + 30_000;
@@ -349,7 +350,7 @@ uploadRouter.post(
     try {
       const args = ["-targetId", targetId, "-componentType", "VRC.Core.PipelineManager", "-paths", "blueprintId"];
       if (scenePath) args.push("-scenePath", scenePath);
-      await runUnityJob({ executeMethod: "UnibridgeTools.ReadComponentValues", extraArgs: args }, (l) => lines.push(l));
+      await runUnityJob({ executeMethod: "UnibridgeTools.ReadComponentValues", extraArgs: args, failInModal: true }, (l) => lines.push(l));
       let found: { found: boolean; componentIndex?: number; typeId?: string; values?: Record<string, string | null> } | null = null;
       for (const line of lines) {
         const m = /\[UnibridgeTools\] component-values (\{.*\})/.exec(line);
@@ -363,6 +364,7 @@ uploadRouter.post(
         blueprintId: found.values?.blueprintId ?? "",
       });
     } catch (e) {
+      if (e instanceof CodedError) return c.json(e.body(), 409);
       return c.json({ error: String(e), lines: lines.slice(-5) }, 500);
     }
   },

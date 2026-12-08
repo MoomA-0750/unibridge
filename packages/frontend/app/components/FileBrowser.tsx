@@ -880,6 +880,10 @@ export function FileBrowser({
       if (!done) break;
       n++;
     }
+    // Unity と同じく、消した物は選択から外す（Inspector が「アセットが見つかりません」の箱を出したままになった）
+    const gone = list.slice(0, n).map((e) => e.path);
+    const picked = [selectedAssetPath, ...(hierarchy?.selectedAssetPaths ?? [])];
+    if (picked.some((p) => p && gone.some((g) => p === g || p.startsWith(`${g}/`)))) hierarchy?.selectAsset(null);
     if (n > 0) {
       ms.clear();
       toast(list.length === 1 ? t("files.deleted", { name: list[0].name }) : t("files.deleted", { name: t("select.items", { count: n }) }));

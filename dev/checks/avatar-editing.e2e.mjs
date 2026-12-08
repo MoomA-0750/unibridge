@@ -1248,6 +1248,62 @@ async function keyboardTabsAndEdgeMenus() {
   console.log("ok keyboardTabsAndEdgeMenus");
 }
 
+/** コンパイルエラーの箱は、アセットが変わると自分で読み直して消える（返事は差し替え。プロジェクトは変えない） */
+async function compileErrorBoxClears() {
+  const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } });
+  await ctx.addCookies([{ name: "unibridge-locale", value: "ja", url: FRONT }]);
+  const page = await ctx.newPage();
+  let broken = true;
+  let listed = 0;
+  await page.route((u) => u.pathname === "/api/editor-windows", (route) => {
+    if (route.request().method() === "GET") listed += 1;
+    if (!broken || route.request().method() !== "GET") return route.continue();
+    return route.fulfill({ status: 400, json: { error: "compile", code: "unity_compile_error", params: { detail: "E2E.cs(1,1): error CS0101" } } });
+  });
+  await page.goto(`${FRONT}/project/${PROJECT}`, { waitUntil: "domcontentloaded" });
+  const box = page.getByRole("alert").filter({ hasText: "error CS0101" }).first();
+  await box.waitFor({ timeout: 300000 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/compile-error.png` });
+  broken = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("unibridge:assets-changed")));
+  await box.waitFor({ state: "detached", timeout: 120000 });
+  await page.waitForTimeout(25000);
+  const settled = listed;
+  await page.waitForTimeout(10000);
+  assert.ok(listed - settled <= 2, `読み直しは繰り返さない（10 秒で ${listed - settled} 回）`);
+  if (process.env.SHOT) { await page.waitForTimeout(8000); await page.screenshot({ path: `${process.env.SHOT}/compile-error-cleared.png` }); }
+  await ctx.close();
+  console.log("ok compileErrorBoxClears");
+}
+
+/** ダイアログの窓が最初の一覧にまだ無くても、小窓は出る（状態と窓の一覧は差し替え。Unity は触らない） */
+async function dialogWindowFoundLate() {
+  const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } });
+  await ctx.addCookies([{ name: "unibridge-locale", value: "ja", url: FRONT }]);
+  const page = await ctx.newPage();
+  let modal = false;
+  let listed = 0;
+  await page.route((u) => u.pathname === "/api/unity/status", async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: modal ? { ...body, state: "running", inModal: true, dialog: null } : body });
+  });
+  await page.route((u) => u.pathname.startsWith("/api/editor-windows"), (route) => {
+    if (!modal) return route.continue();
+    if (new URL(route.request().url()).pathname !== "/api/editor-windows") return route.fulfill({ status: 404, json: { error: "e2e" } });
+    listed += 1;
+    const other = { id: 999998, type: "E2E.Other", title: "E2E Other", capturable: true, x: 0, y: 0, width: 400, height: 200 };
+    const items = listed <= 2 ? [other] : [{ ...other, id: 999999, type: "E2E.Tool", title: "E2E Tool", focused: true }, other];
+    return route.fulfill({ json: { items } });
+  });
+  await page.goto(`${FRONT}/project/${PROJECT}`, { waitUntil: "domcontentloaded" });
+  await page.getByText(AVATAR, { exact: false }).first().waitFor({ timeout: 300000 });
+  modal = true;
+  await page.getByRole("dialog", { name: /E2E Tool/ }).waitFor({ timeout: 60000 });
+  await ctx.close();
+  console.log(`ok dialogWindowFoundLate (一覧 ${listed} 回)`);
+}
+
 async function openProject(locale, viewport = { width: 1500, height: 950 }) {
   const ctx = await b.newContext({ viewport });
   await ctx.addCookies([{ name: "unibridge-locale", value: locale, url: FRONT }]);
@@ -1259,8 +1315,8 @@ async function openProject(locale, viewport = { width: 1500, height: 950 }) {
 }
 
 // ONLY=名前,名前 で一部だけ走らせる
-const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"], busyStreamNoStorm: ["ja"], manyTabsActiveVisible: ["en"], consoleToolbarStays: ["en"], keyboardTabsAndEdgeMenus: ["ja"] };
-const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate, busyStreamNoStorm, manyTabsActiveVisible, consoleToolbarStays, keyboardTabsAndEdgeMenus };
+const checks = { operationErrorStays: ["ja", "en"], openFoldersReload: ["ja", "en"], inspectorImeEnter: ["ja"], sceneViewMenuFits: ["ja", "en"], dropPrefabOnScene: ["ja"], inspectorFitsNarrow: ["ja"], thumbnailsLoad: ["ja"], hierarchyArrows: ["ja"], filesArrows: ["ja"], menusByKeys: ["ja", "en"], inspectorRetargets: ["ja", "en"], createEmptySearchTree: ["ja", "en"], uploadFiles: ["ja", "en"], paneWidths: ["ja"], oneToolWindow: ["ja"], layoutsFit: ["ja"], addComponentPopup: ["ja", "en"], componentMenu: ["ja", "en"], dragFieldHighlight: ["ja"], objectPicker: ["ja"], sceneStreamStarts: ["ja"], sceneFrameThenMove: ["ja"], sceneFocusNoteClears: ["ja"], hierarchyDeepNames: ["ja"], inspectorStaleWhileRetargeting: ["ja"], faceEmoOpens: ["ja"], faceEmoTargetAvatar: ["ja"], filesMenuEnter: ["ja"], pictureFieldTyping: ["ja"], expressionMenuName: ["ja"], animatorOpensReadable: ["ja"], animatorEditing: ["ja"], historyWindowInputs: ["ja", "en"], historyRevertReloads: ["ja"], ctrlSSavesTypedField: ["ja"], filesCreateDuplicate: ["ja"], busyStreamNoStorm: ["ja"], manyTabsActiveVisible: ["en"], consoleToolbarStays: ["en"], keyboardTabsAndEdgeMenus: ["ja"], compileErrorBoxClears: ["ja"], dialogWindowFoundLate: ["ja"] };
+const run = { operationErrorStays, openFoldersReload, inspectorImeEnter, sceneViewMenuFits, dropPrefabOnScene, inspectorFitsNarrow, thumbnailsLoad, hierarchyArrows, filesArrows, menusByKeys, inspectorRetargets, createEmptySearchTree, uploadFiles, paneWidths, oneToolWindow, layoutsFit, addComponentPopup, componentMenu, dragFieldHighlight, objectPicker, sceneStreamStarts, sceneFrameThenMove, sceneFocusNoteClears, hierarchyDeepNames, inspectorStaleWhileRetargeting, faceEmoOpens, faceEmoTargetAvatar, filesMenuEnter, pictureFieldTyping, expressionMenuName, animatorOpensReadable, animatorEditing, historyWindowInputs, historyRevertReloads, ctrlSSavesTypedField, filesCreateDuplicate, busyStreamNoStorm, manyTabsActiveVisible, consoleToolbarStays, keyboardTabsAndEdgeMenus, compileErrorBoxClears, dialogWindowFoundLate };
 try {
   for (const [name, locales] of Object.entries(checks)) {
     if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) continue;

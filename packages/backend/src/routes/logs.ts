@@ -34,7 +34,7 @@ logsRouter.get("/unity", async (c) => {
   let got: unknown = null;
   try {
     await runUnityJob(
-      { executeMethod: "UnibridgeTools.ReadUnityConsole", idempotent: true, passive: true, extraArgs: ["-since", String(since)] },
+      { executeMethod: "UnibridgeTools.ReadUnityConsole", idempotent: true, passive: true, failInModal: true, extraArgs: ["-since", String(since)] },
       (line) => {
         const m = CONSOLE_LINE.exec(line);
         if (m) got = JSON.parse(m[1]);
