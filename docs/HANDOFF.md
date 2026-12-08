@@ -3,6 +3,9 @@
 - 直した: FaceEmo の小窓（と帯）が出ない → 順番待ちの要求がブラウザの接続を持ち続けるのが原因と判断。コンパイルエラーの箱が残る → 削除のあと自分で読み直す・消える。理由と戻し方は decisions.md 12-09。
 - 確かめ: backend・frontend の tsc、`modal-queue.check`、`i18n.check`、E2E `compileErrorBoxClears`・`dialogWindowFoundLate`（直す前は失敗）、`busyStreamNoStorm`。箱は to-fu の `ub-world-test` で実物を確かめた（画面は手元の 3107 → 反映済みの backend）。
 - **未確認**: backend の順番待ちの直しは実物の Unity で動かしていない（反映していない）。小窓が出ない現象そのものは今回は再現していない。
+- レビュー（change-reviewer）の指摘は反映した（読み取りの `failInModal` の付け漏れ・前面の窓を選ぶ・選択を外すのは複数選択も・撮影の失敗は起動できないものだけ消す）。**`failInModal` は付けた受け口だけで効く**（Unity を待つ受け口を足すときに付ける）。
+- 版: Windows アプリ 0.1.4（commit 3b2a31f）。インストーラーは組み済み・**未掲載**: `dist/windows/unibridge-setup-0.1.4-202612090707.exe`（朝に `appshelf publish -app unibridge -os windows -arch x86_64 -version 0.1.4 -build 202612090707 -commit 3b2a31f -title unibridge <exe>`）。
+- 次のセッション: visor を立てた（終わったら visor 側が ibasho を立てる）。このリポジトリで残るのは反映と掲載だけ（REQ-13 の分。確認一覧にある）。
 - 次にやること: 夜間モードが明けたら反映（`scripts/deploy-tofu-lib.sh`。前の控え `install-prev-20261123-lib2` は消える）→「FaceEmo を開く」で確かめる → appshelf。
 - 気づいた残り（直していない）: コンパイルエラーのときは順番待ちの要求ごとに Unity を起こし直すので、削除が数分かかることがある／Hierarchy で無効な親の下の子が薄くならない（点検役の指摘。前からかは未確認）。
 - 片付け: `salt-avatar-eval` は試す前の状態（変更 2 件。計測で保存されたシーンは控えから戻し、控えは消した）。`ub-world-test` の `Assets/_ubverify` は消えている。to-fu の貸し出しは返した。
