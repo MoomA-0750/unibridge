@@ -1,10 +1,10 @@
 ### 12-08 朝: 通しテストの直しを push・tofu へ反映・確かめ済み
 - 本人の返事（取りまとめ役経由）: push と tofu への反映を「してください」。
-- 入れた物: `feat/a2ui-trial` を push し、tofu へ 32ceaa5 を反映（health ok）。Windows のアプリは 0.1.3。**appshelf に載っている 0.1.3（202612080840）は c90fee6 で、FaceEmo の直しが入っていない**。直し入りは tofu で組み終えた（`C:\Users\MoomA\ub-app\setup-build\dist\unibridge-setup-0.1.3-202612081003.exe`、32ceaa5）が、手元の空きメモリ不足で Claude Code が `shelf-win.sh` を止め、載せていない（本人の返事待ち）。
+- 入れた物: `feat/a2ui-trial` を push し、tofu へ 32ceaa5 を反映（health ok）。Windows のアプリは 0.1.3（appshelf は 202612081003、32ceaa5。FaceEmo の直し入り。前の 202612080840 も残る）。
 - 反映後の確かめ: 全部通った（表は `docs/plans/avatar-editing-test-2026-12-07.md` の末尾）。FaceEmo の取り込みだけは落ちたので直して入れ直した（decisions.md 12-08）。
 - 戻し方: `install\unibridge.exe --quit` → install の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、控えから移す → `ub-app\start-app.ps1`。控えは `ub-app\install-prev-20261123-lib2` が今朝の反映前（a4ea166）、`-lib` は FaceEmo の直しの前（c90fee6）。**次に反映すると lib2 は消える**。
 - 残り: 「FaceEmo を開く」を押した画面に小窓が時々出ない（開き直すと出る。原因は未特定）・コンパイルエラーを消したあとも Inspector のエラーの箱が残る・下の「直していないもの」「点検役の残りの指摘」。
-- 次にやること: 本人が頼んだら、上の exe を `dist/windows/` へ持ってきて `appshelf publish`（引数は `scripts/shelf-win.sh` の末尾と同じ。commit は 32ceaa5）し、tofu の予定タスク `ub-shelf-build` が残っていれば消す。ほかに急ぎはない。小窓が出ないのを追うなら、押した画面の未完了の通信を記録して再現を待つ。
+- 次にやること: 急ぎはない。小窓が出ないのを追うなら、押した画面の未完了の通信を記録して再現を待つ。
 - 片付け: `salt-avatar-eval` は確かめの前の状態（変更 2 件）。tofu の控え（`verify-backup-20261207`・`-20261208`）は消した。`ub-world-test` の `Assets/_ubverify` は消した（Windows のごみ箱に `ubv_*` が残る）。本人の `salt-avatar` は触っていない。
 - 注意: tofu を使う確かめの画面は `ssh -L 3200:127.0.0.1:3000`（入れた版の画面）と `-L 3001:...`。API は必ず `X-Unibridge-Project` を付ける。
 
