@@ -40,7 +40,9 @@ public static partial class UnibridgeTools
         => FindTypeByName("Suzuryg.FaceEmo.AppMain.FaceEmoLauncher") != null && FaceEmoSelectedDescriptor() != null;
 
     [MenuItem(FaceEmoLaunchMenu, false, 2000)]
-    static void LaunchFaceEmoForSelectedAvatar()
+    static void LaunchFaceEmoForSelectedAvatar() => RunWithEvent(LaunchFaceEmo);
+
+    static void LaunchFaceEmo()
     {
         Component descriptor = FaceEmoSelectedDescriptor();
         Type launcher = FindTypeByName("Suzuryg.FaceEmo.AppMain.FaceEmoLauncher");

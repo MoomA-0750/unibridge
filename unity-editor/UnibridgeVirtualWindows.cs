@@ -324,9 +324,29 @@ public static partial class UnibridgeTools
         return false;
     }
 
+    private static bool virtualEventOutsideGui;
+
+    /// <summary>
+    /// ★描画の外（メニューの実行）では Event.current が null で、押した位置にダイアログを出すツール
+    ///   （FaceEmo の取り込みの OptoutableDialog）が落ちる。run の間だけ空の Event を読めるようにする
+    /// </summary>
+    private static void RunWithEvent(Action run)
+    {
+        if (!virtualInstalled) { run(); return; }
+        var prev = (Event)vEventCurrent.GetValue(null);
+        Event.current = new Event();
+        virtualEventOutsideGui = true;
+        try { run(); }
+        finally
+        {
+            virtualEventOutsideGui = false;
+            Event.current = prev;
+        }
+    }
+
     private static bool VirtualEventCurrentPrefix(ref Event __result)
     {
-        if (imguiHeadlessDepth == 0) return true;
+        if (imguiHeadlessDepth == 0 && !virtualEventOutsideGui) return true;
         __result = (Event)vEventCurrent.GetValue(null);
         return false;
     }
@@ -1224,6 +1244,8 @@ public static partial class UnibridgeTools
         // ★今のイベントは入れ子の描画で失われる。戻さないと、ツールが閉じたあとに続けて読んで落ちる
         //   （FaceEmo の取り込みは確認ダイアログを2つ続けて出し、2つめが Event.current を読む）。
         //   画面外の描画の中でないとき（メニューの実行から）は下の控えが働かないので、ここで持つ
+        bool outsideGui = virtualEventOutsideGui;
+        virtualEventOutsideGui = false;
         var outerEvent = (Event)vEventCurrent.GetValue(null);
         OuterImguiState outer = SuspendOuterImgui();
         try
@@ -1250,6 +1272,7 @@ public static partial class UnibridgeTools
         {
             ResumeOuterImgui(outer);
             Event.current = outerEvent;
+            virtualEventOutsideGui = outsideGui;
         }
         virtualWindows.RemoveAll(x => x == null);
         if (w != null)
