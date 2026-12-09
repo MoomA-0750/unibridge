@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-12-09 08:05）
+# 引き継ぎ（今の状態。2026-12-09 13:55）
 
 ## 目的
 
@@ -13,6 +13,8 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 - インストーラーは組み済み: `dist/windows/unibridge-setup-0.1.4-202612090707.exe`（git の外）。
 - REQ-13 の後続: visor のセッションを立てた（visor の REQ-20）。ibasho はそこから立てる依頼にしてある。
 
+- **REQ-70「リモートを作る」は実装・試験済み（commit 454fafe。未反映・未 push）**: Git パネルに、origin の無いリポジトリ向けの「リモートを作る」フォーム（日英）。非公開のリポジトリを作成→匿名で見えないことを確認→origin→push（進み具合つき）→再確認。`packages/backend/src/git/publish.ts`・`POST /api/git/publish`・`GitPublishForm.tsx`。試験 `dev/checks/git-publish.check.mts`、偽の Gitea で画面から成功・同名の失敗を確認。仕様は SPEC §16、理由は decisions の 12-09。**本物の Gitea ではまだ動かしていない。**
+
 ## 次のセッションが最初にやること
 
 夜間モードは 12-09 08:00 に明けた。残りは反映と掲載（確認一覧の「REQ-13 の反映」。本人の返事があればそれに従う。無ければ、反映の常設了承の対象なので進めてよい）。**push はしない**（REQ-13 の依頼）。
@@ -22,6 +24,7 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 3. `salt-avatar-eval` で「FaceEmo を開く」を何回か押して、帯と小窓が出ることを確かめる（起動役の無い状態は、保存せずに Unity を止めると戻る。**FaceEmo の起動でシーンが保存されることがある**ので、先に `Assets`・`ProjectSettings` の控えを取り、終わったら戻す）。
 4. `appshelf publish -app unibridge -os windows -arch x86_64 -version 0.1.4 -build 202612090707 -commit 3b2a31f -title unibridge dist/windows/unibridge-setup-0.1.4-202612090707.exe`
 5. このファイルと確認一覧を更新する。
+6. **REQ-70 の残り**: 上の反映のとき、REQ-70 の分も同じ反映に入る（版は 0.1.5 に上げて appshelf へ）。本人がトークンを登録したら（確認一覧「Gitea のアクセストークン…」）、to-fu の salt-avatar（オリジナル）を Unibridge で開いて「リモートを作る」を押し、約 2GB の push の進み具合と、作成後に匿名で見えないこと（`curl` で http://192.168.1.101:30008/mooma-0750/<名前> が 404）を確かめる。salt-avatar の LFS の有無（`.gitattributes`）と Gitea 側の上限（`client_max_body_size`・LFS）は未確認。履歴の控え: general-console の ~/Documents/salt-avatar-backup-2026-12-09/salt-avatar.bundle。済んだら `relay.py done REQ-70`。
 
 ## 残っていること（急ぎでない）
 
@@ -35,6 +38,7 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 ## 本人の判断待ち（確認一覧にある）
 
 - REQ-13 の反映と掲載（上のとおり。決める事項は特に無い）。
+- REQ-70: Gitea のトークンを作って Unibridge の設定に登録する（本人の操作。手順は確認一覧）。
 - 通しテストの直しの仮決定が合わなければ言う。
 - 手元（general-console）の Unity Hub にサインインし直す（ライセンス切れ）。
 - 公開は別リポジトリで、その時に整理する（本人の方針 12-01。確認項目は `docs/handoff-history.md`「本人の判断待ち」）。
