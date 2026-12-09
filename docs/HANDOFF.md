@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-12-09 13:55）
+# 引き継ぎ（今の状態。2026-12-09 14:40）
 
 ## 目的
 
@@ -13,6 +13,9 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 - インストーラーは組み済み: `dist/windows/unibridge-setup-0.1.4-202612090707.exe`（git の外）。
 - REQ-13 の後続: visor のセッションを立てた（visor の REQ-20）。ibasho はそこから立てる依頼にしてある。
 
+- **REQ-71: tofu へ反映済み（2026-12-09 14:29）**: HEAD a084fc0（REQ-13 の直し 854ea8e と REQ-70 を含む）を `scripts/deploy-tofu-lib.sh` で入れた。裏の仕事なし・Unity 停止中を確認、health ok、`/api/git/publish` が応答する。戻し方: `install\unibridge.exe --quit` → `ub-app\install` の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`ub-app\install-prev-20261123-lib`（今回できた直前の控え）から移す → `ub-app\start-app.ps1`。古い `-lib2` は一つ前のもの（入れ替えで更に古いのが消えた）。
+- **salt-avatar の「リモートを作る」は止まっている**: tofu に Gitea のアカウント（mooma-0750、id 892a71304683）は登録済みで読み取りはできるが、リポジトリ作成が 403（トークンに repository の**書き込み**が無い）。本人が書き込み付きのトークンを作って登録し直せば進む（同じ Gitea・同じ利用者の登録は上書きされる）。そのあと `POST /api/git/publish`（`X-Unibridge-Project: salt-avatar`、body `{accountId, name:"salt-avatar"}`）か画面で実行し、匿名で見えないことを確認する。salt-avatar には未コミットの変更が1つ（Salt_Chibi.unity）あるが、push はコミットだけ。
+- REQ-13 の FaceEmo の実物確認（手順3）と appshelf への掲載（手順4・0.1.5 の installer の組み立て）は未実施。
 - **REQ-70「リモートを作る」は実装・試験済み（commit 454fafe。未反映・未 push）**: Git パネルに、origin の無いリポジトリ向けの「リモートを作る」フォーム（日英）。非公開のリポジトリを作成→匿名で見えないことを確認→origin→push（進み具合つき）→再確認。`packages/backend/src/git/publish.ts`・`POST /api/git/publish`・`GitPublishForm.tsx`。試験 `dev/checks/git-publish.check.mts`、偽の Gitea で画面から成功・同名の失敗を確認。仕様は SPEC §16、理由は decisions の 12-09。**本物の Gitea ではまだ動かしていない。**
 
 ## 次のセッションが最初にやること
