@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-12-09 14:40）
+# 引き継ぎ（今の状態。2026-12-09 18:35）
 
 ## 目的
 
@@ -13,6 +13,7 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 - インストーラーは組み済み: `dist/windows/unibridge-setup-0.1.4-202612090707.exe`（git の外）。
 - REQ-13 の後続: visor のセッションを立てた（visor の REQ-20）。ibasho はそこから立てる依頼にしてある。
 
+- **REQ-90: 0.1.5 を appshelf に載せた**（build 202612091827、commit 10122d4 の HEAD から組んだ。`dist/windows/unibridge-setup-0.1.5-202612091827.exe`、git の外）。中身は REQ-70（リモートを作る）・push の進み具合のバー・更新後の状態保持・VPM カタログの結果文・Gitea トークンの案内の直し・REQ-13 の直し。戻し方: 0.1.4 は appshelf に残っている（unibridge の過去の版）。入れ直しで戻せる（設定とデータは上書き更新で残る）。tofu の本番は 18:2x に `deploy-tofu-lib.sh` で反映済みの版（`install-prev-20261123-lib` が直前）。
 - **REQ-89（実装済み・tofu 反映済み 2026-12-09 18:2x。画面での確認は未実施）**: VPM カタログのまとめてインストールの結果文を、更新後にも出す（`VpmCatalog.tsx`）。
 - **進み具合のバーと、更新後の状態の保持（commit e53dc2b・2c95eaf）は実装済み・手元の偽 Gitea で画面確認済み・tofu 反映済み**（push 完了後に反映。戻し方は REQ-71 と同じ、直前の控え `install-prev-20261123-lib`）。
 - **REQ-86（済み）**: 「すべての repository の read/write」でも 403 になる原因は、Gitea の `POST /user/repos` が **`write:user`** を要求するため（本文 `required=[write:user], token scope=write:repository,read:user`）。Unibridge の判定は正しく、案内文（user は読み取り）が誤りだった。案内・403 の文言・失敗の文（Gitea の本文を載せる）を直して tofu に反映（2026-12-09 18:0x。戻し方は REQ-71 と同じ手順で `install-prev-20261123-lib`）。**salt-avatar の「リモートを作る」は、本人が user も「読み取りと書き込み」にしたトークンを登録し直せば実行できる（REQ-71 の残り）**。
