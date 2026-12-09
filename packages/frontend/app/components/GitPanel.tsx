@@ -20,7 +20,7 @@ import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { streamSSE } from "@/lib/sse";
-import { findRunningOperation, operationStreamPath } from "@/lib/operations";
+import { fetchOperations, findRunningOperation, operationStreamPath } from "@/lib/operations";
 import styles from "../ui.module.css";
 
 function statusLabel(
@@ -224,17 +224,27 @@ export function GitPanel() {
   useEffect(() => {
     loadRef.current = load;
   });
+  // 「リモートを作る」を走らせた（または終えて間もない）なら、origin ができていてもフォームを出し続ける
+  useEffect(() => {
+    let alive = true;
+    void fetchOperations("git")
+      .then((ops) => alive && ops.some((o) => o.label.startsWith("publish ")) && setCanPublish(true))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   useEffect(() => {
     let alive = true;
     void (async () => {
       const op = await findRunningOperation("git");
       if (!alive || !op) return;
       const verb = op.label.split(" ")[0];
-      if (verb === "publish") return; // 「リモートを作る」の続きは GitPublishForm が出す
-      setBusy(verb === "push" || verb === "pull" || verb === "commit" ? verb : "pull");
+      const isPublish = verb === "publish"; // 結果の表示は GitPublishForm が出す。ここは操作中の印（ボタンを止める）とバーだけ
+      setBusy(verb === "push" || verb === "publish" ? "push" : verb === "pull" || verb === "commit" ? verb : "pull");
       try {
         for await (const evt of streamSSE(operationStreamPath(op.id), { method: "GET" })) {
-          if (evt.event !== "done" || !alive) continue;
+          if (evt.event !== "done" || !alive || isPublish) continue;
           const done = JSON.parse(evt.data) as { success: boolean; error?: string; output?: string; hash?: string };
           if (!done.success) setError(new Error(done.error ?? ""));
           else if (done.hash) setLastOutput(t("git.committed", { hash: done.hash }));

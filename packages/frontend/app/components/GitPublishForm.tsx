@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { fetchGitAccounts, type GitAccount } from "@/lib/api";
-import { findRunningOperation, operationStreamPath } from "@/lib/operations";
+import { fetchOperations, operationStreamPath } from "@/lib/operations";
 import { streamSSE } from "@/lib/sse";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
@@ -75,9 +75,15 @@ export function GitPublishForm({ projectName, onDone }: { projectName: string; o
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const op = await findRunningOperation("git");
-      if (!alive || !op || !op.label.startsWith("publish ")) return;
-      await consume(streamSSE(operationStreamPath(op.id), { method: "GET" }));
+      // 画面を離れた・更新したあとも、走っている続きと、終わって間もない結果（backend は 1 時間控える）を出す
+      const ops = await fetchOperations("git").catch(() => []);
+      const op = ops.find((o) => o.label.startsWith("publish "));
+      if (!alive || !op) return;
+      if (op.finishedAt === null) {
+        await consume(streamSSE(operationStreamPath(op.id), { method: "GET" }));
+      } else if (op.done) {
+        setDone(op.done as Done);
+      }
     })();
     return () => {
       alive = false;
