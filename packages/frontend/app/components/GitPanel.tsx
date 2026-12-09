@@ -15,6 +15,8 @@ import { notifyProjectsChanged } from "@/lib/events";
 import { applyRangeSelection } from "@/lib/rangeSelect";
 import type { GitBranch, GitChangedFile } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
+import { GitPublishForm } from "./GitPublishForm";
+import { useProjectContext } from "../context/ProjectContext";
 import { useT } from "../context/LocaleContext";
 import type { MessageKey } from "@/lib/i18n";
 import { streamSSE } from "@/lib/sse";
@@ -30,6 +32,7 @@ function statusLabel(
 
 export function GitPanel() {
   const t = useT();
+  const { current } = useProjectContext();
   const [branch, setBranch] = useState<string | null>(null);
   // null = まだ読み込んでいない
   const [isRepo, setIsRepo] = useState<boolean | null>(null);
@@ -42,6 +45,8 @@ export function GitPanel() {
   /** 外側がこのプロジェクトを無視する設定になっているか（作っても外側に影響しない） */
   const [outerIgnores, setOuterIgnores] = useState(false);
   const [remotes, setRemotes] = useState<{ name: string; url: string }[]>([]);
+  // 「リモートを作る」は origin が無いときに出す。作った直後は origin ができるが、結果の表示を残すため出し続ける
+  const [canPublish, setCanPublish] = useState(false);
   const [files, setFiles] = useState<GitChangedFile[]>([]);
   const [branches, setBranches] = useState<GitBranch[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -75,6 +80,7 @@ export function GitPanel() {
       setOuterIgnores(status.outerIgnoresProject ?? false);
       setBranch(status.branch);
       setRemotes(status.remotes);
+      if (status.remotes.length === 0) setCanPublish(true);
       setFiles(status.files);
       setBranches(branchesRes.branches);
       setSelected((prev) => {
@@ -203,6 +209,7 @@ export function GitPanel() {
       const op = await findRunningOperation("git");
       if (!alive || !op) return;
       const verb = op.label.split(" ")[0];
+      if (verb === "publish") return; // 「リモートを作る」の続きは GitPublishForm が出す
       setBusy(verb === "push" || verb === "pull" || verb === "commit" ? verb : "pull");
       try {
         for await (const evt of streamSSE(operationStreamPath(op.id), { method: "GET" })) {
@@ -339,6 +346,10 @@ export function GitPanel() {
 
       {isRepo === null && !error && (
         <p className={styles.muted}>{t("common.loading")}</p>
+      )}
+
+      {isRepo && canPublish && !outsideRoot && current && (
+        <GitPublishForm projectName={current.name} onDone={() => void load()} />
       )}
 
       {isRepo && files.length === 0 && (

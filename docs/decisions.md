@@ -2564,3 +2564,11 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - Inspector は「中身が変わった」でだけ読み直し、ファイルの削除は「アセットが変わった」しか出さない。`ErrorNotice` で、コンパイルエラーはアセットの変化と「起きていない→起きた」で読み直す（再試行の口が無ければ消す）。
 - 実物では他に2つ残った: 消したフォルダを Inspector が差したままの「アセットが見つかりません」（削除で選択を外す）、Scene の撮影の古い失敗（アセットの変化で消す）。
 - 戻し方: この日の commit を `git revert`。
+
+## 2026-12-09 「リモートを作る」（REQ-70）
+
+- 既にある Git アカウント（トークンは `~/.unibridge/git-accounts.json`）を使う。新しい秘密の置き場は作らない。Gitea のトークンの作り方の案内は設定にある（repository の読み書き・user の読み取りで足りる。リポジトリの作成は repository の書き込み）。
+- 公開で作る入力を作らない。作成の返事の `private` と、トークン無しの API・画面の URL の 200 の有無を、作った直後と push の後の 2 回確かめる。Gitea は非公開を 404 で隠すので 404・401・403・リダイレクトは「見えない」。
+- push は既存の `localPush`（出力を全部溜めて最後に返す）と別に、`spawn` で `--progress` を読む `pushWithProgress` にした（2GB の進み具合のため）。認証は今までどおり環境変数（`remoteEnv`）。`http.postBuffer=500MB`・`lowSpeedTime=180` を付けた。
+- GitHub も同じ口（`POST /user/repos`）で通る形にした。GitHub は未確認。
+- 版は上げていない（REQ-13 の 0.1.4 が未掲載のため、反映と掲載のときに 0.1.5 へ）。戻し方: この commit を `git revert`（DB の移行なし）。

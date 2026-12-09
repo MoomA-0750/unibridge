@@ -9,6 +9,9 @@ import * as gitea from "../git/gitea.js";
 import { pushLog } from "../logs/bus.js";
 import { getCurrentProject, ProjectNotOpenError } from "../projects/manager.js";
 import { stopUnityDaemon } from "../unity/process.js";
+import { operationSSE } from "../operations.js";
+import { isValidRepoName, publishRepo, PublishError, redact } from "../git/publish.js";
+import { requireCurrentProjectPath } from "../projects/manager.js";
 
 // ---------------------------------------------------------------------------
 // /api/git
@@ -496,5 +499,58 @@ gitRouter.post(
       }),
     );
     return c.json({ kinds });
+  },
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/git/publish — 「リモートを作る」（SSE）
+//   非公開のリポジトリを作る → 非公開を確かめる → origin を設定 → push → 匿名で見えないことを確かめる
+//   body: { accountId, name, description? }。公開で作る指定は無い（購入素材を含むため）
+//   イベント: step { step, progress? } … 進み具合 / done { success, ...結果 | code, error }
+// ---------------------------------------------------------------------------
+
+gitRouter.post(
+  "/publish",
+  zValidator(
+    "json",
+    z.object({
+      accountId: z.string().min(1),
+      name: z.string().min(1).max(100).refine(isValidRepoName, { message: "invalid repository name" }),
+      description: z.string().max(300).optional(),
+    }),
+  ),
+  async (c) => {
+    const { accountId, name, description = "" } = c.req.valid("json");
+    const account = gitAccount(accountId);
+    if (!account) return c.json({ error: "no such account" }, 404);
+    const cwd = requireCurrentProjectPath();
+    // 外側のリポジトリを見ているときは、そこへ origin を足してしまうので作らない
+    if (!(await local.isGitRepo()) || (await local.gitRootInfo()).outsideProject) {
+      return c.json({ error: "this project has no git repository of its own", code: "not_own_repo" }, 409);
+    }
+    return operationSSE(c, "git", `publish ${name}`, async (stream) => {
+      const secrets = [account.token];
+      try {
+        const branch = await local.currentBranch();
+        pushLog("git", `[git] リモートを作る: ${account.kind} ${account.baseUrl} / ${name}（非公開）`);
+        const result = await publishRepo({
+          cwd,
+          account,
+          name,
+          description,
+          branch,
+          onEvent: (e) => {
+            void stream.writeSSE({ event: "step", data: JSON.stringify(e) });
+          },
+        });
+        pushLog("git", `[git] リモートを作って push しました: ${result.fullName}（匿名では見えないことを確認）`);
+        await stream.writeSSE({ event: "done", data: JSON.stringify({ success: true, ...result }) });
+      } catch (e) {
+        const code = e instanceof PublishError ? e.code : "push_failed";
+        const msg = redact(e instanceof Error ? e.message : String(e), secrets);
+        pushLog("git", `[失敗] リモートを作る: ${msg}`, "error");
+        await stream.writeSSE({ event: "done", data: JSON.stringify({ success: false, code, error: msg }) });
+      }
+    });
   },
 );
