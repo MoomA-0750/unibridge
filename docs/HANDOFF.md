@@ -13,6 +13,8 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 - インストーラーは組み済み: `dist/windows/unibridge-setup-0.1.4-202612090707.exe`（git の外）。
 - REQ-13 の後続: visor のセッションを立てた（visor の REQ-20）。ibasho はそこから立てる依頼にしてある。
 
+- **REQ-89（実装済み・未反映）**: VPM カタログのまとめてインストールの結果文を、更新後にも出す（`VpmCatalog.tsx`）。画面での確認は未実施。
+- **進み具合のバーと、更新後の状態の保持（commit e53dc2b・2c95eaf）は実装済み・手元の偽 Gitea で画面確認済み・tofu 未反映**。tofu の salt-avatar の push（REQ-71）が走っている間は反映しない（backend の再起動で切れる）。終わったら `scripts/deploy-tofu-lib.sh`（裏の仕事と Unity を確かめ、device-lease で to-fu を借りる）。
 - **REQ-86（済み）**: 「すべての repository の read/write」でも 403 になる原因は、Gitea の `POST /user/repos` が **`write:user`** を要求するため（本文 `required=[write:user], token scope=write:repository,read:user`）。Unibridge の判定は正しく、案内文（user は読み取り）が誤りだった。案内・403 の文言・失敗の文（Gitea の本文を載せる）を直して tofu に反映（2026-12-09 18:0x。戻し方は REQ-71 と同じ手順で `install-prev-20261123-lib`）。**salt-avatar の「リモートを作る」は、本人が user も「読み取りと書き込み」にしたトークンを登録し直せば実行できる（REQ-71 の残り）**。
 - **REQ-71: tofu へ反映済み（2026-12-09 14:29）**: HEAD a084fc0（REQ-13 の直し 854ea8e と REQ-70 を含む）を `scripts/deploy-tofu-lib.sh` で入れた。裏の仕事なし・Unity 停止中を確認、health ok、`/api/git/publish` が応答する。戻し方: `install\unibridge.exe --quit` → `ub-app\install` の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`ub-app\install-prev-20261123-lib`（今回できた直前の控え）から移す → `ub-app\start-app.ps1`。古い `-lib2` は一つ前のもの（入れ替えで更に古いのが消えた）。
 - **salt-avatar の「リモートを作る」は止まっている**: tofu に Gitea のアカウント（mooma-0750、id 892a71304683）は登録済みで読み取りはできるが、リポジトリ作成が 403（トークンに repository の**書き込み**が無い）。本人が書き込み付きのトークンを作って登録し直せば進む（同じ Gitea・同じ利用者の登録は上書きされる）。そのあと `POST /api/git/publish`（`X-Unibridge-Project: salt-avatar`、body `{accountId, name:"salt-avatar"}`）か画面で実行し、匿名で見えないことを確認する。salt-avatar には未コミットの変更が1つ（Salt_Chibi.unity）あるが、push はコミットだけ。

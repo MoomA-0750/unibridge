@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchVpmCatalog } from "@/lib/api";
 import { applyRangeSelection } from "@/lib/rangeSelect";
 import { streamSSE } from "@/lib/sse";
+import { fetchOperations, operationStreamPath } from "@/lib/operations";
 import { notifyPackagesChanged, onPackagesChanged } from "@/lib/events";
 import type { VpmCatalogPackage, VpmCatalogResponse } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
@@ -125,6 +126,78 @@ export function VpmCatalog({
     anchor.current = id;
   };
 
+  type InstallManyDone = {
+    success: boolean;
+    error?: string;
+    installed?: string[];
+    failed?: { id: string; error: string }[];
+    skipped?: { id: string; by: string }[];
+  };
+  /** まとめてインストールの結果の文面（押した画面と、更新後に記録から出し直すときで同じ） */
+  const describeDone = (done: InstallManyDone): { message: string | null; failure: string | null } => {
+    let message: string | null = null;
+    let failure: string | null = null;
+    const installedCount = done.installed?.length ?? 0;
+    const skipped = done.skipped ?? [];
+    if (done.success) {
+      message =
+        t("vpm.catalog.installed_n", { count: installedCount }) +
+        // **依存として一緒に入った分は、自分では入れていない。**
+        // 数が合わないまま黙ると「押したのに入っていない」に見える
+        (skipped.length > 0 ? t("vpm.catalog.installed_deps", { ids: skipped.map((x) => x.id).join(", ") }) : "");
+    } else {
+      failure = done.error ? tReason(done.error) : t("vpm.catalog.install_failed");
+      // 全部失敗とは限らない。入った分は入ったと言う
+      if (installedCount > 0) message = t("vpm.catalog.partial", { count: installedCount });
+    }
+    return { message, failure };
+  };
+
+  // ★ページを更新したあと、まとめてインストールの続き・終わって間もない結果を出す
+  //   （入れている最中に更新すると、終わっても結果の文が出なかった）
+  const describeRef = useRef(describeDone);
+  useEffect(() => {
+    describeRef.current = describeDone;
+  });
+  useEffect(() => {
+    let alive = true;
+    const show = (done: InstallManyDone) => {
+      const r = describeRef.current(done);
+      setResult(r.message);
+      setFailure(r.failure);
+    };
+    void (async () => {
+      const ops = await fetchOperations("vpm").catch(() => []);
+      const op = ops.find((o) => o.label.startsWith("install ") && (o.finishedAt === null || (o.done as InstallManyDone | null)?.installed));
+      if (!alive || !op) return;
+      if (op.finishedAt === null) {
+        setBusy(true);
+        let last: InstallManyDone | null = null;
+        try {
+          for await (const evt of streamSSE(operationStreamPath(op.id), { method: "GET" })) {
+            if (evt.event === "done" && alive) {
+              const d = JSON.parse(evt.data) as InstallManyDone;
+              if (d.installed) last = d;
+            }
+          }
+          // 結果の文面は知らせを流したあとに書く（購読側で消しているため）
+          if (alive) notifyPackagesChanged();
+          if (alive && last) show(last);
+        } catch {
+          // 続きが読めなくても、操作そのものは backend で進んでいる
+        } finally {
+          if (alive) setBusy(false);
+        }
+      } else if (Date.now() - op.finishedAt < 10 * 60_000 && op.done) {
+        show(op.done as InstallManyDone);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // 開いたときに1回だけ
+  }, []);
+
   const installSelected = async () => {
     if (selected.size === 0) return;
     setBusy(true);
@@ -142,31 +215,9 @@ export function VpmCatalog({
       })) {
         // ログ行はbackendが集約バスへ流している。ここでは結果だけを見る
         if (evt.event !== "done") continue;
-        const done = JSON.parse(evt.data) as {
-          success: boolean;
-          error?: string;
-          installed?: string[];
-          failed?: { id: string; error: string }[];
-          skipped?: { id: string; by: string }[];
-        };
-        const installedCount = done.installed?.length ?? 0;
-        const skipped = done.skipped ?? [];
-        if (done.success) {
-          message =
-            t("vpm.catalog.installed_n", { count: installedCount }) +
-            // **依存として一緒に入った分は、自分では入れていない。**
-            // 数が合わないまま黙ると「押したのに入っていない」に見える
-            (skipped.length > 0
-              ? t("vpm.catalog.installed_deps", {
-                  ids: skipped.map((s) => s.id).join(", "),
-                })
-              : "");
-        } else {
-          failureMessage = done.error ? tReason(done.error) : t("vpm.catalog.install_failed");
-          // 全部失敗とは限らない。入った分は入ったと言う
-          if (installedCount > 0)
-            message = t("vpm.catalog.partial", { count: installedCount });
-        }
+        const r = describeDone(JSON.parse(evt.data) as InstallManyDone);
+        message = r.message;
+        failureMessage = r.failure;
       }
       setSelected(new Set());
       // **読み直しは知らせに一本化する。** 自分もこれを購読しているので
