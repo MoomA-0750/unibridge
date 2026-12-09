@@ -282,6 +282,7 @@ tasksRouter.get("/", async (c) => {
         finishedAt: o.finishedAt,
         ok: o.finishedAt === null ? null : (o.done as { success?: boolean } | null)?.success === true,
         error: (o.done as { error?: string } | null)?.error ?? null,
+        progress: o.progress,
       })),
     tasks: listTasks(),
     downloads: browserSession.activeDownloads(),

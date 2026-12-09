@@ -1,5 +1,6 @@
 import { execFile } from "child_process";
 import { remoteEnv } from "./accounts.js";
+import { pushWithProgress } from "./publish.js";
 import { CodedError } from "../api-errors.js";
 import fs from "fs";
 import path from "path";
@@ -498,7 +499,11 @@ export async function localCommit(message: string): Promise<{ hash: string }> {
  * 「そのブランチをどこにpushするか分からない」エラーになるため
  * （Phase 0で`git pull origin`が同種の理由で失敗するのを実測済み）
  */
-export async function localPush(remote = "origin", branch?: string): Promise<string> {
+export async function localPush(
+  remote = "origin",
+  branch?: string,
+  onProgress?: (p: { phase: string; percent: number | null; line: string; overall?: number }) => void,
+): Promise<string> {
   assertRefName(remote, "remote");
   if (branch !== undefined) assertRefName(branch);
   const targetBranch = branch ?? (await currentBranch());
@@ -506,14 +511,12 @@ export async function localPush(remote = "origin", branch?: string): Promise<str
   try {
     // push は stderr にも出るので両方取る
     const cwd = requireCurrentProjectPath();
-    const { stdout, stderr } = await execFileAsync("git", args, {
-      cwd,
-      env: await remoteEnv(cwd, remote),
-    });
-    return (stdout + stderr).trimEnd();
+    // 進み具合を読むため spawn で動かす（大きいリポジトリの push は長い）
+    return await pushWithProgress(cwd, await remoteEnv(cwd, remote), targetBranch, onProgress ?? (() => {}), [], remote, false);
   } catch (e: unknown) {
     const err = e as { stdout?: string; stderr?: string; message?: string };
-    throw new Error(`git push failed: ${err.stderr ?? err.message ?? String(e)}`);
+    const msg = err.stderr ?? err.message ?? String(e);
+    throw new Error(msg.startsWith("git push failed") ? msg : `git push failed: ${msg}`);
   }
 }
 

@@ -118,13 +118,23 @@ export async function isHiddenAnonymously(a: GitAccount, fullName: string, fetch
   return true;
 }
 
-export type PushProgress = { phase: string; percent: number | null; line: string };
+export type PushProgress = { phase: string; percent: number | null; line: string; overall?: number };
+
+/** push の段階ごとの重み（全体を 0〜1 にする。転送（Writing）が大半） */
+const PUSH_WEIGHTS: Record<string, [number, number]> = {
+  "Enumerating objects": [0, 0.03],
+  "Counting objects": [0.03, 0.08],
+  "Compressing objects": [0.08, 0.25],
+  "Writing objects": [0.25, 1],
+};
 
 /** git push の進み具合の行（"Writing objects:  45% (900/2000), 800 MiB | 20 MiB/s"）を読む */
 export function parseProgress(line: string): PushProgress | null {
   const m = /^(Enumerating objects|Counting objects|Compressing objects|Writing objects|Delta compression|remote: [A-Za-z ]+):?\s+(\d+)%/.exec(line.trim());
   if (!m) return null;
-  return { phase: m[1].replace(/^remote:\s*/, ""), percent: Number(m[2]), line: line.trim() };
+  const percent = Number(m[2]);
+  const w = PUSH_WEIGHTS[m[1]];
+  return { phase: m[1].replace(/^remote:\s*/, ""), percent, line: line.trim(), ...(w ? { overall: w[0] + (w[1] - w[0]) * (percent / 100) } : {}) };
 }
 
 /**
@@ -138,13 +148,14 @@ export function pushWithProgress(
   onProgress: (p: PushProgress) => void,
   secrets: string[],
   remote = "origin",
+  setUpstream = true,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const args = [
       "-c", "http.lowSpeedLimit=1000",
       "-c", "http.lowSpeedTime=180",
       "-c", "http.postBuffer=524288000",
-      "push", "--progress", "-u", remote, branch,
+      "push", "--progress", ...(setUpstream ? ["-u"] : []), remote, branch,
     ];
     const child = spawn("git", args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let tail = "";
@@ -180,10 +191,11 @@ async function gitRun(cwd: string, args: string[]): Promise<string> {
   });
 }
 
+/** overall: 操作全体の進み（0〜1）。タスク欄・Git パネルのバーに使う */
 export type PublishEvent =
-  | { step: "create" | "verify" | "remote" }
-  | { step: "push"; progress?: PushProgress }
-  | { step: "check-anonymous" };
+  | { step: "create" | "verify" | "remote"; overall: number }
+  | { step: "push"; progress?: PushProgress; overall: number }
+  | { step: "check-anonymous"; overall: number };
 
 export type PublishResult = { fullName: string; htmlUrl: string; cloneUrl: string; branch: string; hiddenAnonymously: true };
 
@@ -213,10 +225,10 @@ export async function publishRepo(opts: {
   const remotes = (await gitRun(cwd, ["remote"])).split("\n").filter(Boolean);
   if (remotes.includes("origin")) throw new PublishError("has_remote", "origin is already set");
 
-  onEvent({ step: "create" });
+  onEvent({ step: "create", overall: 0.01 });
   const repo = await createPrivateRepo(account, name, opts.description, f);
 
-  onEvent({ step: "verify" });
+  onEvent({ step: "verify", overall: 0.03 });
   if (!repo.private) {
     await forcePrivate(account, repo.fullName, f);
     throw new PublishError("not_private", `the created repository ${repo.fullName} came back as public; asked the server to make it private — check it on the site before going on`);
@@ -226,7 +238,7 @@ export async function publishRepo(opts: {
     throw new PublishError("not_private", `${repo.fullName} was visible without a token; asked the server to make it private — check it on the site before going on`);
   }
 
-  onEvent({ step: "remote" });
+  onEvent({ step: "remote", overall: 0.04 });
   // 認証は URL に入れない（トークンを git の設定に残さない）
   await gitRun(cwd, ["remote", "add", "origin", repo.cloneUrl]);
   await gitRun(cwd, ["config", ACCOUNT_CONFIG_KEY, account.id]);
@@ -237,11 +249,11 @@ export async function publishRepo(opts: {
     // file:// など（試験）。ホストの印は要らない
   }
 
-  onEvent({ step: "push" });
+  onEvent({ step: "push", overall: 0.05 });
   const env = await remoteEnv(cwd, "origin");
-  await pushWithProgress(cwd, env, branch, (progress) => onEvent({ step: "push", progress }), secrets);
+  await pushWithProgress(cwd, env, branch, (progress) => onEvent({ step: "push", progress, overall: 0.05 + 0.9 * (progress.overall ?? 0) }), secrets);
 
-  onEvent({ step: "check-anonymous" });
+  onEvent({ step: "check-anonymous", overall: 0.97 });
   if (!(await isHiddenAnonymously(account, repo.fullName, f))) {
     await forcePrivate(account, repo.fullName, f);
     throw new PublishError("not_private", `${repo.fullName} became visible without a token after the push; asked the server to make it private`);

@@ -47,7 +47,9 @@ function makeFetch(opts: { private: boolean; anonStatus: number; bare: string; c
   sh(tmp, "init", "--bare", "-b", "main", bare);
   const { impl, calls } = makeFetch({ private: true, anonStatus: 404, bare });
   const steps: string[] = [];
-  const r = await publishRepo({ cwd: dir, account, name: "proj", description: "", branch: "main", onEvent: (e) => steps.push(e.step), fetchImpl: impl });
+  const overalls: number[] = [];
+  const r = await publishRepo({ cwd: dir, account, name: "proj", description: "", branch: "main", onEvent: (e) => { steps.push(e.step); overalls.push(e.overall); }, fetchImpl: impl });
+  assert.ok(overalls.every((v, i) => i === 0 || v >= overalls[i - 1]) && overalls.at(-1)! < 1, "全体の進みは戻らない");
   assert.equal(r.fullName, "me/proj");
   assert.deepEqual([...new Set(steps)], ["create", "verify", "remote", "push", "check-anonymous"]);
   assert.equal(sh(dir, "remote", "get-url", "origin"), bare);
@@ -95,7 +97,11 @@ function makeFetch(opts: { private: boolean; anonStatus: number; bare: string; c
   assert.equal(sh(dir, "remote", "get-url", "origin"), path.join(tmp, "missing.git"));
 }
 // 6. 部品
-assert.deepEqual(parseProgress("Writing objects:  45% (900/2000), 800.00 MiB | 20.00 MiB/s"), { phase: "Writing objects", percent: 45, line: "Writing objects:  45% (900/2000), 800.00 MiB | 20.00 MiB/s" });
+const wp = parseProgress("Writing objects:  45% (900/2000), 800.00 MiB | 20.00 MiB/s")!;
+assert.equal(wp.phase, "Writing objects");
+assert.equal(wp.percent, 45);
+assert.ok(Math.abs(wp.overall! - (0.25 + 0.75 * 0.45)) < 1e-9, "転送の段階が全体の 25〜100% に重なる");
+assert.equal(parseProgress("Writing objects: 100% (2000/2000), 1.9 GiB | 20 MiB/s, done.")!.overall, 1);
 assert.equal(parseProgress("To http://x"), null);
 assert.equal(redact(`Authorization: Basic abcd== https://u:${TOKEN}@h/x ${TOKEN}`, [TOKEN]).includes(TOKEN), false);
 assert.ok(isValidRepoName("salt-avatar") && !isValidRepoName("-x") && !isValidRepoName("a b") && !isValidRepoName("x.git"));

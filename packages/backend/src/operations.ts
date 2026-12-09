@@ -133,13 +133,13 @@ export async function runOperation<T extends object>(
   c: Context,
   kind: OperationKind,
   label: string,
-  work: () => Promise<T>,
+  work: (report: (step: object) => void) => Promise<T>,
 ): Promise<Response> {
   const busy = runningOf(kind);
   if (busy) return busyResponse(c, busy);
   const op = create(kind, label);
   try {
-    const body = await work();
+    const body = await work((step) => record(op, { event: "step", data: JSON.stringify(step) }));
     record(op, { event: "done", data: JSON.stringify({ success: true, ...body }) });
     return c.json(body);
   } catch (e) {
@@ -179,6 +179,8 @@ export type OperationSummary = {
   finishedAt: number | null;
   /** 終わっていれば done の中身（JSON） */
   done: unknown;
+  /** 走っている間の進み（最後の step の出来事から。overall は 0〜1 で分かるときだけ） */
+  progress: { step: string; overall: number | null; phase: string | null; line: string | null } | null;
 };
 
 function summary(op: Operation): OperationSummary {
@@ -191,7 +193,17 @@ function summary(op: Operation): OperationSummary {
       parsed = null;
     }
   }
-  return { id: op.id, kind: op.kind, projectId: op.projectId, label: op.label, startedAt: op.startedAt, finishedAt: op.finishedAt, done: parsed };
+  let progress: OperationSummary["progress"] = null;
+  const last = [...op.events].reverse().find((e) => e.event === "step");
+  if (last && op.finishedAt === null) {
+    try {
+      const d = JSON.parse(last.data) as { step?: string; overall?: number; progress?: { phase?: string; line?: string } };
+      progress = { step: d.step ?? "", overall: typeof d.overall === "number" ? d.overall : null, phase: d.progress?.phase ?? null, line: d.progress?.line ?? null };
+    } catch {
+      progress = null;
+    }
+  }
+  return { id: op.id, kind: op.kind, projectId: op.projectId, label: op.label, startedAt: op.startedAt, finishedAt: op.finishedAt, done: parsed, progress };
 }
 
 /** この要求のプロジェクトの（とプロジェクトの作成の）、走っているものと終わってまだ新しいもの（新しい順） */

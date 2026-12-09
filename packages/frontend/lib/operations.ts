@@ -17,6 +17,8 @@ export type OperationSummary = {
   finishedAt: number | null;
   /** 終わっていれば done の中身 */
   done: unknown;
+  /** 走っている間の進み（overall は 0〜1） */
+  progress?: { step: string; overall: number | null; phase: string | null; line: string | null } | null;
 };
 
 export async function fetchOperations(kind: OperationKind): Promise<OperationSummary[]> {

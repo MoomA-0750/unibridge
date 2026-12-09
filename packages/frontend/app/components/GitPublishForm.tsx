@@ -9,7 +9,7 @@ import type { MessageKey } from "@/lib/i18n";
 import { ErrorNotice } from "./ErrorNotice";
 import styles from "../ui.module.css";
 
-type Progress = { step: string; phase?: string; percent?: number | null; line?: string };
+type Progress = { step: string; phase?: string; percent?: number | null; line?: string; overall?: number };
 type Done = { success: boolean; code?: string; error?: string; fullName?: string; htmlUrl?: string };
 
 /** フォルダ名などから、リポジトリ名の初期値を作る（backend の suggestRepoName と同じ） */
@@ -57,8 +57,8 @@ export function GitPublishForm({ projectName, onDone }: { projectName: string; o
       for await (const evt of events) {
         const data = JSON.parse(evt.data);
         if (evt.event === "step") {
-          const e = data as { step: string; progress?: { phase: string; percent: number | null; line: string } };
-          setProgress({ step: e.step, ...(e.progress ?? {}) });
+          const e = data as { step: string; overall?: number; progress?: { phase: string; percent: number | null; line: string } };
+          setProgress({ step: e.step, overall: e.overall, ...(e.progress ?? {}) });
         } else if (evt.event === "done") {
           setDone(data as Done);
         }
@@ -136,10 +136,17 @@ export function GitPublishForm({ projectName, onDone }: { projectName: string; o
       </button>
       </>)}
       {running && progress && (
-        <p className={styles.muted} role="status">
-          {stepText}
-          {progress.line ? <code> {progress.line}</code> : null}
-        </p>
+        <div role="status">
+          <p className={styles.muted}>
+            {stepText}
+            {progress.line ? <code> {progress.line}</code> : null}
+          </p>
+          {progress.overall != null && (
+            <span className={styles.browserDownloadProgress} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(progress.overall * 100)}>
+              <span style={{ width: `${Math.floor(progress.overall * 100)}%` }} />
+            </span>
+          )}
+        </div>
       )}
       {done?.success && (
         <p className={styles.muted} role="status">

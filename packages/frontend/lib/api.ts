@@ -2914,6 +2914,8 @@ export type BackgroundOperation = {
   finishedAt: number | null;
   ok: boolean | null;
   error: string | null;
+  /** 走っている間の進み（overall は 0〜1。分かるときだけ）。Git の push など */
+  progress?: { step: string; overall: number | null; phase: string | null; line: string | null } | null;
 };
 
 export type BackgroundTask = {

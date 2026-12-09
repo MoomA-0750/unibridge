@@ -55,6 +55,8 @@ export function GitPanel() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<"commit" | "push" | "pull" | "init" | null>(null);
   const [lastOutput, setLastOutput] = useState<string | null>(null);
+  // push・pull の進み（backend が操作の記録に載せる。1 秒おきに読む）
+  const [opProgress, setOpProgress] = useState<{ overall: number | null; line: string | null } | null>(null);
   /** Shift+クリックの起点（最後に押した行）。表示には出さないのでrefで持つ */
   const anchor = useRef<string | null>(null);
   /** 押した時にShiftが押されていたか（`lib/rangeSelect.ts` の頭を参照） */
@@ -167,6 +169,25 @@ export function GitPanel() {
     }
   };
 
+  useEffect(() => {
+    if (busy === null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setOpProgress(null);
+      return;
+    }
+    let alive = true;
+    const tick = async () => {
+      const op = await findRunningOperation("git");
+      if (alive) setOpProgress(op?.progress ? { overall: op.progress.overall, line: op.progress.line } : null);
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [busy]);
+
   const push = async () => {
     setBusy("push");
     setError(null);
@@ -273,6 +294,16 @@ export function GitPanel() {
         押した操作の結果（1〜数行）。**ログ行の羅列はログパネルへ寄せた**ので、
         ここは結果の表示に留める。git本体の出力はbackendが集約バスへ流している
       */}
+      {busy !== null && opProgress && opProgress.overall !== null && (
+        <div role="status">
+          <span className={styles.browserDownloadProgress} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(opProgress.overall * 100)}>
+            <span style={{ width: `${Math.floor(opProgress.overall * 100)}%` }} />
+          </span>
+          <p className={styles.muted}>
+            {Math.floor(opProgress.overall * 100)}%{opProgress.line ? <code> {opProgress.line}</code> : null}
+          </p>
+        </div>
+      )}
       {lastOutput && <p className={styles.muted}>{lastOutput}</p>}
 
       {/* 外側のリポジトリを見ている時は、並んでいるファイルが

@@ -475,7 +475,12 @@ export function RunningTaskItems({
           <span className={styles.taskKind}>{t(`tasks.op.${o.kind}` as MessageKey)}</span>
           <span className={styles.taskName} title={o.label}>{o.label}</span>
         </div>
-        <span className={styles.taskMeta}>{`${t("tasks.active")} · ${elapsed(o.startedAt, now)}`}</span>
+        <Progress value={o.progress?.overall ?? null} />
+        <span className={styles.taskMeta}>
+          {o.progress?.overall != null ? `${Math.floor(o.progress.overall * 100)}% · ` : ""}
+          {o.progress?.line ? `${o.progress.line} · ` : ""}
+          {`${t("tasks.active")} · ${elapsed(o.startedAt, now)}`}
+        </span>
       </li>
     ))}
     </>

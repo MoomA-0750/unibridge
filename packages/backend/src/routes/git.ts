@@ -272,9 +272,9 @@ gitRouter.post(
   })),
   async (c) => {
     const { remote = "origin", branch } = c.req.valid("json");
-    return runOperation(c, "git", "push", async () => {
+    return runOperation(c, "git", "push", async (report) => {
       pushLog("git", `[git] push ${remote}${branch ? ` ${branch}` : ""}`);
-      const output = await local.localPush(remote, branch);
+      const output = await local.localPush(remote, branch, (p) => report({ step: "push", progress: p, overall: p.overall ?? 0 }));
       pushLog("git", output);
       return { output };
     });
