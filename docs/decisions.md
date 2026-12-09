@@ -2572,3 +2572,8 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - push は既存の `localPush`（出力を全部溜めて最後に返す）と別に、`spawn` で `--progress` を読む `pushWithProgress` にした（2GB の進み具合のため）。認証は今までどおり環境変数（`remoteEnv`）。`http.postBuffer=500MB`・`lowSpeedTime=180` を付けた。
 - GitHub も同じ口（`POST /user/repos`）で通る形にした。GitHub は未確認。
 - 版は上げていない（REQ-13 の 0.1.4 が未掲載のため、反映と掲載のときに 0.1.5 へ）。戻し方: この commit を `git revert`（DB の移行なし）。
+
+## 2026-12-09 「リモートを作る」の 403 の原因（REQ-86）
+
+- tofu で登録済みのトークンの scope は `write:repository, read:user`。Gitea の `POST /user/repos` は `write:user` を要求し、403 の本文に `required=[write:user]` と出た（`GET /user`・`GET /user/repos` は 200。ユーザーの作成上限・プロキシは無関係）。Unibridge の判定は正しく、案内文（user は読み取り）が間違っていた。
+- 直し: Gitea のトークンの案内を「user も読み取りと書き込み」に、403 の画面の文言を repository・user の両方を書き込みにするよう変え、Gitea の本文（足りない scope）を失敗の文に載せる。戻し方: この commit を revert。

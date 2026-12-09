@@ -80,7 +80,9 @@ export async function createPrivateRepo(
     throw new PublishError("api_failed", `cannot reach ${a.baseUrl}: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (res.status === 401 || res.status === 403) {
-    throw new PublishError("token_rejected", `${a.kind} refused the token (${res.status}); it needs permission to create repositories`);
+    // Gitea は足りない scope を本文で教える（"required=[write:user], token scope=..."）。トークンそのものは含まない
+    const detail = redact((await res.text().catch(() => "")).slice(0, 300), [a.token]);
+    throw new PublishError("token_rejected", `${a.kind} refused the token (${res.status}); it needs permission to create repositories${detail ? `: ${detail}` : ""}`);
   }
   if (res.status === 409 || res.status === 422) {
     // Gitea: 409 = 同名あり。GitHub: 422 = 同名あり等
