@@ -2577,3 +2577,11 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 
 - tofu で登録済みのトークンの scope は `write:repository, read:user`。Gitea の `POST /user/repos` は `write:user` を要求し、403 の本文に `required=[write:user]` と出た（`GET /user`・`GET /user/repos` は 200。ユーザーの作成上限・プロキシは無関係）。Unibridge の判定は正しく、案内文（user は読み取り）が間違っていた。
 - 直し: Gitea のトークンの案内を「user も読み取りと書き込み」に、403 の画面の文言を repository・user の両方を書き込みにするよう変え、Gitea の本文（足りない scope）を失敗の文に載せる。戻し方: この commit を revert。
+
+## 2026-12-10 FaceEmo の初回に、空の Inspector のタブが前に出る（REQ-120）
+
+- to-fu の使い捨ての複製（`ub-faceemo-test`、salt-avatar の写し）で、Unity を止めた状態から「FaceEmo を開く」を押して確かめた。帯と小窓は 2 つのダイアログとも出る（帯は約 38 秒、小窓は約 44 秒）。
+- 答えたあと、FaceEmo のタブの前に中身の無い「Inspector」のタブが出た。Unity が起きる前は「押す前の窓の一覧」が空になるので、Unibridge の Inspector の窓まで新しい窓とみなしていた。
+- 直し: 出したい窓（`show`）が見つかれば、それだけを開く（`lib/run-menu-entry.ts`）。見つからなければ今までどおり新しい窓を開く。`show` を使わないメニューは変えていない。
+- E2E `faceEmoOpens` は 2 つめのダイアログ（OK）に答えず、失敗の理由が分からなかったので、答えるようにし、タブが前面にあることも確かめる。
+- 戻し方: この commit を `git revert`。

@@ -727,15 +727,27 @@ async function faceEmoOpens() {
   const { ctx, page } = await openProject("ja");
   await page.getByRole("button", { name: "FaceEmo を開く" }).first().click({ timeout: 60000 });
   const tab = page.getByRole("tab", { name: /^FaceEmo/ });
-  const answer = page.getByRole("dialog").getByText("Don’t enable");
-  await tab.or(answer).first().waitFor({ timeout: 180000 });
-  while (await answer.isVisible()) {
-    const box = await answer.boundingBox();
-    const body = await page.locator("[data-fit-height]").boundingBox();
-    assert.ok(box.y + box.height <= body.y + body.height, "答えのボタンが小窓の中に見える");
-    await answer.click();
-    await tab.waitFor({ timeout: 180000 });
+  // 起動役を初めて作るときは、答えが2回出る（有効にしない → 取り込み結果の OK）
+  const dialog = page.getByRole("dialog");
+  const answer = dialog.getByText("Don’t enable").or(dialog.getByText("OK", { exact: true }));
+  await tab.or(answer).filter({ visible: true }).first().waitFor({ timeout: 180000 });
+  while (await answer.filter({ visible: true }).count()) {
+    // 小窓は絵を撮り直す間、ボタンや枠の位置が取れないことがあるので、両方取れるまで測り直す
+    let box = null, body = null;
+    for (let i = 0; i < 60 && !(box && body); i++) {
+      await page.waitForTimeout(500);
+      box = await answer.filter({ visible: true }).first().boundingBox({ timeout: 5000 }).catch(() => null);
+      body = await page.locator("[data-fit-height]").first().boundingBox({ timeout: 5000 }).catch(() => null);
+    }
+    assert.ok(box && body && box.y + box.height <= body.y + body.height, "答えのボタンが小窓の中に見える");
+    const label = await answer.filter({ visible: true }).first().innerText();
+    await answer.filter({ visible: true }).first().click();
+    // 同じ答えの小窓が消えてから、次の小窓かタブを待つ
+    await dialog.getByText(label, { exact: true }).filter({ visible: true }).first().waitFor({ state: "hidden", timeout: 180000 });
+    await tab.or(answer).filter({ visible: true }).first().waitFor({ timeout: 180000 });
   }
+  // 本体のタブが前面に出る（起動役を作った直後に、空の Inspector のタブが前に出た）
+  assert.equal(await tab.first().getAttribute("aria-selected"), "true", "FaceEmo のタブが前面");
   const add = page.getByRole("button", { name: /^Create a new expression pattern/ });
   await add.waitFor({ timeout: 120000 });
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/faceemo.png` });

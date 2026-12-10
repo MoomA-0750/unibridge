@@ -25,8 +25,11 @@ export async function runMenuEntry(
   await runItem(entry);
   try {
     const after = await fetchEditorWindows();
-    for (const w of after.items) {
-      if ((before.has(w.id) && !show?.(w.type)) || !w.capturable || w.type === "UnibridgeMenuWindow") continue;
+    const usable = after.items.filter((w) => w.capturable && w.type !== "UnibridgeMenuWindow");
+    // ★出したい窓が決まっているときは、それだけを出す。Unity が起きる前に押すと「前の一覧」が空になり、
+    //   Unibridge の Inspector の窓まで新しい窓とみなされて、空のタブが本体の前に出た（2026-12-10）
+    const wanted = show ? usable.filter((w) => show(w.type)) : [];
+    for (const w of wanted.length ? wanted : usable.filter((w) => !before.has(w.id))) {
       panelHost?.openUnityWindow(w.id, unityWindowTitle(w));
     }
   } catch {
