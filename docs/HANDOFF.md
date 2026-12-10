@@ -16,6 +16,8 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 - REQ-86 の 403: Gitea の `POST /user/repos` は `write:repository` に加えて `write:user` を要求する。`repository` だけのトークンだと 403。両方を「読み取りと書き込み」にすると通る。
 - 試験に使った to-fu の `ub-faceemo-test`（salt-avatar の写し）・偽の Gitea・仮のアカウントは消した。salt-avatar は変えていない。
 
+- REQ-168（済）: mooma-0750 のアバターのリポジトリ 11 件と空の `K8s-yamls` を非公開にした（2026-12-10。一覧・戻し方は `docs/decisions.md`）。
+
 ## 次のセッションが最初にやること
 
 特に急ぎは無い。やるなら次のどれか（本人の指示を優先）。
@@ -33,7 +35,7 @@ FaceEmo を試すときは、`ub-world-test` はワールドで FaceEmo が無�
 - 通しテストの直しの仮決定が合わなければ言う。
 - 手元（general-console）の Unity Hub にサインインし直す（ライセンス切れ）。
 - 公開は別リポジトリで、その時に整理する（本人の方針 12-01。`docs/handoff-history.md`「本人の判断待ち」）。
-- Gitea の既存のアバターのリポジトリ（`chocolat-avatar` など多数）と `K8s-yamls` が公開。非公開にするか。
+- Gitea の `mooma-0751` の `*-avatar-a`（7 件）が公開。非公開にするか（持ち主が別なので触っていない）。
 
 ## 触ってはいけないもの・注意
 

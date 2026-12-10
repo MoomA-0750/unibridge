@@ -2585,3 +2585,15 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - 直し: 出したい窓（`show`）が見つかれば、それだけを開く（`lib/run-menu-entry.ts`）。見つからなければ今までどおり新しい窓を開く。`show` を使わないメニューは変えていない。
 - E2E `faceEmoOpens` は 2 つめのダイアログ（OK）に答えず、失敗の理由が分からなかったので、答えるようにし、タブが前面にあることも確かめる。
 - 戻し方: この commit を `git revert`。
+
+## 2026-12-10 Gitea の公開リポジトリを非公開にした（REQ-168、本人の指示）
+
+対象は mooma-0750 のものだけ。変更前はすべて公開（`private: false`）、変更後はすべて非公開。
+
+- `chocolat-avatar` `ciel-avatar` `karin-avatar` `lime-avatar` `mafuyu-avatar` `milfy-avatar` `milk-avatar` `rearalice-avatar` `rurune-avatar` `rusk-avatar` `sephira-avatar` `K8s-yamls`
+- 確かめ: トークン無しで web・API とも 404、`git ls-remote` は認証を要求。
+- 方法: to-fu の Unibridge に登録済みのトークンで `PATCH /api/v1/repos/mooma-0750/<名前>` `{"private": true}`（トークンは to-fu の外へ出していない）。
+- 戻し方: Gitea の画面でそのリポジトリの「設定」を開き、いちばん下の公開範囲の切り替えで公開にする。API なら同じ口に `{"private": false}`。
+- 影響: これらを匿名で clone・pull していた所があれば、認証が要るようになる。
+- `K8s-yamls` は commit が 1 つも無い空のリポジトリだった。クラスター（ks）に Argo CD・Flux は無く、k8s の物にも `~/Documents/git-cloned` にも参照が無いので非公開にした。Gitea のアクセスログ（nas へ ssh できない）と Semaphore の登録先（DB の読み取りは権限で止まった）は見ていない。空なので、取りに来ていても得られる中身は無い。
+- 公開のまま: 素材を含まない `ghostty-config` `oh-my-zsh-config` `quickstart` `rg-on-gitea-test` `starship-config` `vrc-pacman`。別の持ち主 `mooma-0751` の `*-avatar-a`（触らない指示）。
