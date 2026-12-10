@@ -2597,3 +2597,12 @@ push 前のレビュー（change-reviewer、0f789cb）で直したもの: (1) �
 - 影響: これらを匿名で clone・pull していた所があれば、認証が要るようになる。
 - `K8s-yamls` は commit が 1 つも無い空のリポジトリだった。クラスター（ks）に Argo CD・Flux は無く、k8s の物にも `~/Documents/git-cloned` にも参照が無いので非公開にした。Gitea のアクセスログ（nas へ ssh できない）と Semaphore の登録先（DB の読み取りは権限で止まった）は見ていない。空なので、取りに来ていても得られる中身は無い。
 - 公開のまま: 素材を含まない `ghostty-config` `oh-my-zsh-config` `quickstart` `rg-on-gitea-test` `starship-config` `vrc-pacman`。別の持ち主 `mooma-0751` の `*-avatar-a`（触らない指示）。
+
+## 2026-12-10 mooma-0751 のアバターのリポジトリも非公開にした（REQ-182、本人の指示）
+
+mooma-0751 も本人のアカウント。変更前はすべて公開（`private: false`）、変更後はすべて非公開。
+
+- `airi-avatar-a` `amanatsu-avatar-a` `chiffon-avatar-a` `chocolat-avatar-a` `manuka-avatar-a` `maya-avatar-a` `moe-avatar-a` `rurune-avatar-a`
+- 匿名で読める mooma-0751 のリポジトリはこの 8 件だけだった。
+- 方法は REQ-168 と同じ（to-fu の Unibridge に登録済みの mooma-0750 のトークンで変えられた）。確かめはトークン無しで web・API とも 404、`git ls-remote` は認証を要求。
+- 戻し方: Gitea の画面でそのリポジトリの「設定」から公開にする。API なら `PATCH /api/v1/repos/mooma-0751/<名前>` `{"private": false}`。
