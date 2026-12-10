@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-12-09 18:45）
+# 引き継ぎ（今の状態。2026-12-10）
 
 ## 目的
 
@@ -16,6 +16,12 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
   - Gitea のトークンの案内の直し（REQ-86。下の「注意」）
 - **salt-avatar は Gitea に上げ済み**（REQ-71）: `mooma-0750/salt-avatar`（非公開）に main 38 コミット。匿名では web・API とも 404、clone は認証要求、git の設定にトークン無しを確認。salt-avatar の未コミットの変更（Salt_Chibi.unity）は送っていない。
 - 手元の画面（偽の Gitea・使い捨ての backend）で、push 中のリロード後にバーと結果が出ることを確認済み。
+
+## 未完了の依頼
+
+- **REQ-70 / REQ-101**: 残りは to-fu が要るもの。2026-12-10 時点で to-fu に ssh できない（100.95.237.11:22 が応答なし）ため止まっている。to-fu が戻ったら下の 1・3 を行う。
+- 自己確認で済んだ分: salt-avatar は匿名で web・API とも 404、`git ls-remote` はユーザー名を要求（2026-12-10 に手元から確認）。
+- REQ-86 の 403 の説明: Gitea の `POST /user/repos` は `write:repository` に加え `write:user` を要求する。トークンに `repository` だけだと 403。両方を「読み取りと書き込み」にすると通る（詳細は「注意」と `docs/decisions.md` 12-09）。
 
 ## 次のセッションが最初にやること
 
@@ -55,23 +61,6 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 - 通しテストで直していないもの: FaceEmo の表情の作成・編集のメニュー（Unity 側にマウスの位置が無い）・選んだパターンの行の黒い字・複数選択の F は 1 つにしか寄らない・ギズモが値の変更の絵より遅れる・Scene の操作の説明の帯がギズモに重なる・Files の物を欄へ落とすとシーンが未保存のまま・選ぶ窓の絵が同じで名前が切れる・Package Manager の写しの明るいボタン・削除の知らせが残り続ける・FaceEmo の案内文が小さく切れる・履歴の行の名前が記録した時の言語。
 - 手で使って気になった 23 項目の残りは `docs/plans/manual-use-2026-12-06.md`。
 - 段階の残り（本人の指示があれば）: ライブラリのフォルダ／リスト、読むモードの `blob:` のダウンロードなど（`docs/handoff-history.md` の末尾）。
-
-## 本人の判断待ち（確認一覧にある）
-
-- REQ-13 の反映と掲載（上のとおり。決める事項は特に無い）。
-- REQ-70: Gitea のトークンを作って Unibridge の設定に登録する（本人の操作。手順は確認一覧）。
-- 通しテストの直しの仮決定が合わなければ言う。
-- 手元（general-console）の Unity Hub にサインインし直す（ライセンス切れ）。
-- 公開は別リポジトリで、その時に整理する（本人の方針 12-01。確認項目は `docs/handoff-history.md`「本人の判断待ち」）。
-
-## 触ってはいけないもの・注意
-
-- 本人の実データのプロジェクト（`salt-avatar` など）は触らない。試すのは `salt-avatar-eval`（今は変更 2 件が元の状態）と `ub-world-test`。
-- **API は必ず `X-Unibridge-Project` を付ける**（付けないと本人の `salt-avatar` の Unity が起きる）。
-- 計測や試験で開いたダイアログは閉じてから離れる（`POST /api/unity/escape-modal` を `inModal` が false になるまで。その後 `POST /api/unity/stop`）。
-- 本人の BLM（tofu の `%AppData%\pm.booth.library-manager`）は読み取りだけ。試験用の口 `ub-lib` の config は BOOTH の Cookie を含むので tofu の外へ出さない。downloads は本物へのジャンクション。
-- tofu で pwsh に渡す文字列に「ub-lib」「ub-fixture-server」を含めると `lib-kill.ps1` が自分を止める。
-- `scripts/check-no-tool-names.mjs` と `FileBrowser.tsx` の eslint（`react-hooks/refs` 2 件）は前から落ちる。
 
 ## 手元の検証環境（画面は作業中のコード、backend と Unity は to-fu の反映済みの版）
 
