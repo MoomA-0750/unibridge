@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-12-10）
+# 引き継ぎ（今の状態。2026-12-10 昼）
 
 ## 目的
 
@@ -7,46 +7,39 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 ## 今どこまでできたか
 
 - ブランチ `feat/a2ui-trial`（**push はしない**。本人の指示）。作業木はクリーン。
-- **to-fu の本番は 2026-12-09 18:2x 反映済み**（`scripts/deploy-tofu-lib.sh`。HEAD は 2c95eaf 相当に VPM の直しまで。直前の控えは `ub-app\install-prev-20261123-lib`）。**appshelf には 0.1.5（build 202612091827、commit 10122d4）を載せた**（`dist/windows/unibridge-setup-0.1.5-202612091827.exe`、git の外）。
-- 0.1.5 の中身:
-  - REQ-13 の直し（FaceEmo の小窓と帯が時々出ない／コンパイルエラーの箱が残る。854ea8e。理由は `docs/decisions.md` 12-09）
-  - REQ-70「リモートを作る」: Git パネルから非公開のリポジトリを作成→匿名で見えないことを確認→origin→push→再確認（`packages/backend/src/git/publish.ts`・`POST /api/git/publish`・`GitPublishForm.tsx`・SPEC §16。試験 `dev/checks/git-publish.check.mts`）
-  - push の進み具合のバー（Git パネル・リモート作成・タスク欄）。画面を離れる・更新しても進みと結果を出し直す（Git パネル）
-  - VPM カタログのまとめてインストールの続き・結果文を更新後にも出す（REQ-89）
-  - Gitea のトークンの案内の直し（REQ-86。下の「注意」）
-- **salt-avatar は Gitea に上げ済み**（REQ-71）: `mooma-0750/salt-avatar`（非公開）に main 38 コミット。匿名では web・API とも 404、clone は認証要求、git の設定にトークン無しを確認。salt-avatar の未コミットの変更（Salt_Chibi.unity）は送っていない。
-- 手元の画面（偽の Gitea・使い捨ての backend）で、push 中のリロード後にバーと結果が出ることを確認済み。
-
-## 未完了の依頼
-
-- **REQ-70 / REQ-101**: 残りは to-fu が要るもの。2026-12-10 時点で to-fu に ssh できない（100.95.237.11:22 が応答なし）ため止まっている。to-fu が戻ったら下の 1・3 を行う。
-- 自己確認で済んだ分: salt-avatar は匿名で web・API とも 404、`git ls-remote` はユーザー名を要求（2026-12-10 に手元から確認）。
-- REQ-86 の 403 の説明: Gitea の `POST /user/repos` は `write:repository` に加え `write:user` を要求する。トークンに `repository` だけだと 403。両方を「読み取りと書き込み」にすると通る（詳細は「注意」と `docs/decisions.md` 12-09）。
+- **to-fu の本番は 2026-12-10 11:10 に 9fc31fb（0.1.6）を反映済み**（`scripts/deploy-tofu-lib.sh`。直前の控えは `ub-app\install-prev-20261123-lib`）。appshelf にも 0.1.6（build 202612101112、commit 9fc31fb）を載せた（`dist/windows/`、git の外）。
+- 0.1.6 の中身: 「FaceEmo を開く」の初回（起動役を作る・Unity が止まっている）で、空の Inspector のタブが FaceEmo の前に出るのを直した（`docs/decisions.md` 12-10）。
+- REQ-70 / REQ-101 / REQ-120 の確かめは済んだ（2026-12-10、to-fu の実物）:
+  - FaceEmo: 帯と小窓は 2 つのダイアログとも出る（コールド起動で帯は約 38 秒、小窓は約 44 秒）。直した版でコールドの初回を手元の画面で 3 回、反映後に 1 回通した。
+  - 「リモートを作る」: Git パネルの結果は、ページを更新しても出る（偽の Gitea と使い捨てのリポジトリ。結果は backend のメモリに約 1 時間だけ残る）。
+  - salt-avatar は匿名で web・API とも 404、`git ls-remote` は認証を要求。
+- REQ-86 の 403: Gitea の `POST /user/repos` は `write:repository` に加えて `write:user` を要求する。`repository` だけのトークンだと 403。両方を「読み取りと書き込み」にすると通る。
+- 試験に使った to-fu の `ub-faceemo-test`（salt-avatar の写し）・偽の Gitea・仮のアカウントは消した。salt-avatar は変えていない。
 
 ## 次のセッションが最初にやること
 
 特に急ぎは無い。やるなら次のどれか（本人の指示を優先）。
 
-1. **REQ-13 の FaceEmo の実物確認**（未実施）: 本人が使っていないことを確かめ、`device-lease` で to-fu を借り、`ub-world-test`（`salt-avatar-eval` は削除済み）で「FaceEmo を開く」を何回か押して、帯と小窓が出るかを見る。**オリジナルの salt-avatar の `Assets`・`ProjectSettings` は触らない・保存させない**。FaceEmo の起動でシーンが保存されることがあるので、先に控えを取り、終わったら戻す。
-2. **0.1.5 の installer を実際に入れ直して動かす確認**（組み立て・掲載までで、入れ直しは未確認）。
-3. 画面での未確認: VPM カタログの結果文（`VpmCatalog.tsx`）、tofu の本物の画面での push のバー表示（手元の偽環境では確認済み）。
-4. REQ-70 は、上の 1〜3 が済めば `python3 ~/Documents/git-cloned/Obsidian-Vault/Meta/Scripts/relay.py done REQ-70`。
+1. 0.1.6 の installer を実際に入れ直して動かす確認（組み立て・掲載までで、入れ直しは未確認）。
+2. 画面での未確認: VPM カタログの結果文（`VpmCatalog.tsx`）、tofu の本物の画面での大きい push のバー表示（手元の偽環境では確認済み）。
+3. FaceEmo の起動でシーンが保存されたと出る回があった（反映前の版の画面。別の回は「まだ保存していません」）。条件は調べていない。
 
-戻し方（本番）: `install\unibridge.exe --quit` → `ub-app\install` の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`install-prev-20261123-lib` から移す → `ub-app\start-app.ps1`。appshelf は前の版（0.1.4 など）が残っていて、入れ直しで戻せる（設定とデータは残る）。
+FaceEmo を試すときは、`ub-world-test` はワールドで FaceEmo が無いので使えない。salt-avatar を `.git` を除いて別名に複製し、終わったら消す。起動役の無い状態に戻すには、`POST /api/unity/stop` のあと元のシーンの .unity を写し直す。
+
+戻し方（本番）: `install\unibridge.exe --quit` → `ub-app\install` の `packages`・`frontend`・`unity-editor`・`tool-data` を消し、`install-prev-20261123-lib` から移す → `ub-app\start-app.ps1`。appshelf は前の版（0.1.5 など）が残っていて、入れ直しで戻せる（設定とデータは残る）。
 
 ## 本人の判断待ち（確認一覧にある）
 
-- REQ-13 の反映と掲載の項目は、反映・掲載とも済んだ（FaceEmo の実物確認だけ残る。上の 1）。
 - 通しテストの直しの仮決定が合わなければ言う。
 - 手元（general-console）の Unity Hub にサインインし直す（ライセンス切れ）。
 - 公開は別リポジトリで、その時に整理する（本人の方針 12-01。`docs/handoff-history.md`「本人の判断待ち」）。
-- 見てほしい: Gitea の salt-avatar が非公開でログインなしから見えないこと。Gitea の既存のリポジトリ（`chocolat-avatar` など）が公開（private: false）になっている（購入素材を含むなら見直す）。
+- Gitea の既存のアバターのリポジトリ（`chocolat-avatar` など多数）と `K8s-yamls` が公開。非公開にするか。
 
 ## 触ってはいけないもの・注意
 
 - **Gitea のトークンの権限**: リポジトリの作成には `repository` と **`user`** の両方が「読み取りと書き込み」要る（Gitea の `POST /user/repos` が `write:user` を要求。tofu で 403 の本文を確かめた。`docs/decisions.md` 12-09）。tofu の Unibridge には mooma-0750 のアカウントが登録済み（トークンは `git-accounts.json`。画面・ログ・git の設定には出さない）。
 - 反映（backend の再起動）の前に、走っている裏の仕事（`/api/tasks` の operations・jobs、`/api/assistant/sessions` の running）が無いことを確かめる。走っている push が切れる。
-- 本人の実データのプロジェクト（`salt-avatar` など）は触らない。試すのは `ub-world-test`（と手元の使い捨て環境）。
+- 本人の実データのプロジェクト（`salt-avatar` など）は触らない。試すのは `ub-world-test`・使い捨ての複製・手元の使い捨て環境。
 - **API は必ず `X-Unibridge-Project` を付ける**（付けないと本人の `salt-avatar` の Unity が起きる）。
 - 本人の BLM（tofu の `%AppData%\pm.booth.library-manager`）は読み取りだけ。試験用の口 `ub-lib` の config は BOOTH の Cookie を含むので tofu の外へ出さない。
 - tofu で pwsh に渡す文字列に「ub-lib」「ub-fixture-server」を含めると `lib-kill.ps1` が自分を止める。
@@ -64,8 +57,9 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 
 ## 手元の検証環境（画面は作業中のコード、backend と Unity は to-fu の反映済みの版）
 
-- 画面 3107（next dev）と `ssh -f -N -L 3001:127.0.0.1:3001 tofu` は立ったまま（前のセッションから使い回し）。無ければ `cd packages/frontend && NODE_OPTIONS=--max-old-space-size=1536 setsid npx next dev -p 3107` と上の ssh。
-- E2E: `ONLY=名前,名前 node dev/checks/avatar-editing.e2e.mjs`（全部は 10 分を超えるので分ける）。tsx の試験は `packages/backend` で `npx tsx ../../dev/checks/<名前>`。
+- `ssh -fN -L 3301:127.0.0.1:3001 tofu` を張り、`cd packages/frontend && UNIBRIDGE_BACKEND_ORIGIN=http://127.0.0.1:3301 NODE_OPTIONS=--max-old-space-size=1536 npx next dev -p 3107`。反映済みの画面を見るだけなら `ssh -N -L 3300:127.0.0.1:3000 tofu`。
+- 手元に残っている `3001` のトンネル（12-07 から）は to-fu の再起動で応答しない。使わない。
+- E2E: `ONLY=名前,名前 node dev/checks/avatar-editing.e2e.mjs [画面] [プロジェクト]`（全部は 10 分を超えるので分ける）。tsx の試験は `packages/backend` で `npx tsx ../../dev/checks/<名前>`。
 
 ## 資料
 
