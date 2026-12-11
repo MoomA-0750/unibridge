@@ -6,7 +6,7 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 
 ## 今どこまでできたか
 
-- ブランチ `feat/a2ui-trial`（**push はしない**。本人の指示）。
+- ブランチ `feat/a2ui-trial`（**push はしない**。本人の指示）。`b323cbb` で REQ-398 をローカル commit 済み、作業木はクリーン。
 - **REQ-398（環境移行機能と移行前安全チェック）を実装し、自動テスト・Playwright E2E・画面確認を通した（2026-12-12）**:
   - 仕様は `SPEC.md` 19c、判断と戻し方は `docs/decisions.md`（2026-12-12）。
   - 追加・更新した機能:
@@ -43,6 +43,7 @@ FaceEmo を試すときは、`ub-world-test` はワールドで FaceEmo が無�
 
 ## 本人の判断待ち（確認一覧にある）
 
+- REQ-398 の夜間仮決定（`~/.local/state/agent-mode/queue/2026-12-12/unibridge-571479b8.md`）: 秘密情報を移行バンドルに含めずチェックリスト形式にした方針、`librarySnapshot` 既定オフ、実機（to-fu / Arch Linux）での通し移行確認を行うか。
 - 通しテストの直しの仮決定が合わなければ言う。
 - 手元（general-console）の Unity Hub にサインインし直す（ライセンス切れ）。
 - 公開は別リポジトリで、その時に整理する（本人の方針 12-01。`docs/handoff-history.md`「本人の判断待ち」）。
@@ -60,6 +61,7 @@ FaceEmo を試すときは、`ub-world-test` はワールドで FaceEmo が無�
 
 ## 残っていること（急ぎでない）
 
+- 環境移行の細部（`MigrationImportTab` の点検役 `[低]` 指摘）: プレビュー表の左右上下揃え、バンドル未収録（無効）行のコントラスト、VPM スキップ 1 件時の競合例欄。
 - コンパイルエラーのとき、順番待ちの要求ごとに Unity を起こし直すので、削除が数分かかることがある。
 - Hierarchy で、無効な親の下の子が薄くならない（点検役の指摘。前からかは未確認）。
 - `failInModal` は付けた受け口だけで効く。Unity を待つ画面向けの受け口を足すときは付ける。
