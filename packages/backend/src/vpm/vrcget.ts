@@ -366,18 +366,47 @@ export async function vrcgetUpdate(
 // そこに足しても**「未照合」が解消しない**ので廃止した（登録先はここだけ）。
 // ---------------------------------------------------------------------------
 
-/** `vrc-get repo <args>` を実行し、出力を1行ずつ流す */
+/** `vrc-get repo add` がタイムアウトした（適用されたか不明として報告するため区別する） */
+export class VrcgetTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`vrc-get repo add timed out after ${Math.round(timeoutMs / 1000)}s`);
+    this.name = "VrcgetTimeoutError";
+  }
+}
+
+/**
+ * `vrc-get repo <args>` を実行し、出力を1行ずつ流す。
+ * timeoutMs を指定した場合、超過時にプロセスを終了して VrcgetTimeoutError を投げる
+ */
 function runRepoCommand(
   bin: string,
   args: string[],
-  onLog?: (line: string) => void
+  onLog?: (line: string) => void,
+  timeoutMs?: number,
 ): Promise<void> {
   onLog?.(`[vrc-get] ${bin} ${args.join(" ")}`);
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
     const proc = execFile(bin, args, (err) => {
+      if (timer) clearTimeout(timer);
+      if (settled) return;
+      settled = true;
       if (err) reject(new Error(err.message));
       else resolve();
     });
+    if (timeoutMs && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // 既に終了している
+        }
+        reject(new VrcgetTimeoutError(timeoutMs));
+      }, timeoutMs);
+    }
     for (const s of [proc.stdout, proc.stderr]) {
       s?.on("data", (chunk: Buffer) => {
         for (const line of chunk.toString().split(/\r?\n/)) {
@@ -388,6 +417,29 @@ function runRepoCommand(
   });
 }
 
+/** VPM リポジトリの URL・名前を CLI 引数として安全な形に絞る（先頭 `-` や制御文字、file: 等を拒否） */
+export function assertSafeRepoArgs(url: string, name?: string): void {
+  const trimmedUrl = url.trim();
+  if (!trimmedUrl || trimmedUrl.startsWith("-") || /[\s\x00-\x1f\x7f]/.test(trimmedUrl)) {
+    throw new CodedError("migration_invalid_repo_url", { url });
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmedUrl);
+  } catch {
+    throw new CodedError("migration_invalid_repo_url", { url });
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new CodedError("migration_invalid_repo_url", { url });
+  }
+  if (name !== undefined) {
+    const trimmedName = name.trim();
+    if (trimmedName.startsWith("-") || /[\x00-\x1f\x7f]/.test(trimmedName)) {
+      throw new CodedError("migration_invalid_repo_url", { url: trimmedName });
+    }
+  }
+}
+
 /**
  * リポジトリを登録する。
  * **ネットワーク取得を伴う**（vrc-getがレジストリJSONを取りに行って検証する）ので、
@@ -396,13 +448,15 @@ function runRepoCommand(
 export async function vrcgetRepoAdd(
   url: string,
   name: string | undefined,
-  onLog?: (line: string) => void
+  onLog?: (line: string) => void,
+  timeoutMs = 30_000,
 ): Promise<void> {
+  assertSafeRepoArgs(url, name);
   const bin = await findVrcget();
   if (!bin) throw new VrcgetMissingError();
-  const args = ["repo", "add", url];
-  if (name) args.push(name);
-  await runRepoCommand(bin, args, onLog);
+  const args = ["repo", "add", url.trim()];
+  if (name?.trim()) args.push(name.trim());
+  await runRepoCommand(bin, args, onLog, timeoutMs);
 }
 
 /** リポジトリの登録を解除する（URLで指定。名前やidと違って一意） */

@@ -6,7 +6,7 @@ import { fetchOperationsRaw } from "./api";
 // `/api/operations/:id/stream` を、押したときと同じ受け取り方（`streamSSE`）で読めば続きが出る。
 // ---------------------------------------------------------------------------
 
-export type OperationKind = "vpm" | "project-create" | "git";
+export type OperationKind = "vpm" | "project-create" | "git" | "migration";
 
 export type OperationSummary = {
   id: string;

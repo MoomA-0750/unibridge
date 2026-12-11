@@ -34,6 +34,7 @@ const UploadPanel = dynamic(() => import("./UploadPanel").then((m) => m.UploadPa
 const LibraryPanel = dynamic(() => import("./LibraryPanel").then((m) => m.LibraryPanel), { ssr: false });
 const HistoryPanel = dynamic(() => import("./HistoryPanel").then((m) => m.HistoryPanel), { ssr: false });
 const SettingsPanel = dynamic(() => import("./SettingsPanel").then((m) => m.SettingsPanel), { ssr: false });
+const MigrationPanel = dynamic(() => import("./MigrationPanel").then((m) => m.MigrationPanel), { ssr: false });
 const LogPanel = dynamic(() => import("./LogPanel").then((m) => m.LogPanel), { ssr: false });
 const AssistantPanel = dynamic(() => import("./AssistantPanel").then((m) => m.AssistantPanel), { ssr: false });
 const AnimatorPanel = dynamic(() => import("./AnimatorPanel").then((m) => m.AnimatorPanel), { ssr: false });
@@ -311,6 +312,15 @@ function SettingsDockPanel() {
   );
 }
 
+/** 環境移行と移行前の安全チェック（プロジェクト未選択でも開ける） */
+function MigrationDockPanel() {
+  return (
+    <div className={styles.dockPanelBody}>
+      <MigrationPanel />
+    </div>
+  );
+}
+
 /**
  * ログパネルも**プロジェクトを選んでいなくても開ける**。
  * サーバーの起動やプロジェクトの切り替え自体のログがここに出るので、
@@ -509,6 +519,7 @@ export const panelComponents = guardPanels({
   history: HistoryDockPanel,
   library: LibraryDockPanel,
   settings: SettingsDockPanel,
+  migration: MigrationDockPanel,
   logs: LogsDockPanel,
   assistant: AssistantDockPanel,
   browser: BrowserDockPanel,
@@ -832,6 +843,13 @@ const ICON_PATHS: Record<PanelId, React.ReactNode> = {
       <circle cx="10.5" cy="11" r="1.8" />
     </>
   ),
+  // 往復の矢印と箱（環境移行）
+  migration: (
+    <>
+      <path d="M3 5.5h10M10.5 3L13 5.5 10.5 8" />
+      <path d="M13 10.5H3M5.5 8L3 10.5 5.5 13" />
+    </>
+  ),
 };
 
 /** パネルの種類を表すアイコン。タブとメニューの両方で使う */
@@ -891,6 +909,7 @@ export const MANAGE_PANELS: PanelSpec[] = [
   // （エラーの案内からこのパネルを開く導線が各パネルにある）
   { id: "logs", initial: false },
   { id: "settings", initial: false },
+  { id: "migration", initial: false },
 ];
 
 /**
@@ -933,6 +952,7 @@ export const EDITOR_PANELS: PanelSpec[] = [
   { id: "editorWindows", initial: false },
   { id: "toolAdapters", initial: false },
   { id: "settings", initial: false },
+  { id: "migration", initial: false },
   // Unity の Window メニューにあるもの。必要なときに「＋」から開く
   { id: "animator", initial: false },
   { id: "animation", initial: false },

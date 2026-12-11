@@ -980,3 +980,270 @@ export type ToolAdapterOutcomeRecord = {
   everAddedSceneRoots: boolean;
   everEnteredPlayMode: boolean;
 };
+
+// ---------------------------------------------------------------------------
+// 環境移行・移行前安全チェック（REQ-398）
+// ---------------------------------------------------------------------------
+
+export type SafetyStatus = "safe" | "caution" | "unknown" | "unsafe";
+export type SafetyIssueSeverity = "danger" | "unknown" | "warn" | "info";
+export type SafetyIssueAction =
+  | "git_init"
+  | "commit"
+  | "create_remote"
+  | "push"
+  | "stash"
+  | "open_git";
+
+export type SafetyIssue = {
+  code: string;
+  severity: SafetyIssueSeverity;
+  action?: SafetyIssueAction;
+  params?: Record<string, string | number>;
+};
+
+export type SafetyRemoteInfo = {
+  name: string;
+  fetchUrl: string;
+  pushUrl: string;
+  isLocalPath: boolean;
+};
+
+export type SafetyBranchSyncState =
+  | "synced"
+  | "ahead"
+  | "behind"
+  | "diverged"
+  | "no_upstream_unpushed"
+  | "no_upstream_reachable"
+  | "upstream_missing"
+  | "upstream_missing_unpushed"
+  | "local_remote_only"
+  | "unverifiable";
+
+export type SafetyBranchInfo = {
+  name: string;
+  oid: string;
+  upstream: string | null;
+  ahead: number | null;
+  behind: number | null;
+  syncState: SafetyBranchSyncState;
+};
+
+export type SafetyWorkingTree = {
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  conflicts: number;
+  inProgress: "merge" | "rebase" | "cherry-pick" | "revert" | "bisect" | null;
+};
+
+export type SafetyProjectReport = {
+  projectId: string;
+  name: string;
+  path: string;
+  status: SafetyStatus;
+  gitState: "ok" | "not_git" | "outside_project" | "unborn" | "error";
+  gitError?: string;
+  rootInfo: {
+    root: string | null;
+    outsideProject: boolean;
+    outerTracksProject: boolean;
+    outerIgnoresProject: boolean;
+    hasGitignore: boolean;
+  };
+  remotes: SafetyRemoteInfo[];
+  workingTree: SafetyWorkingTree;
+  head: {
+    detached: boolean;
+    branch: string | null;
+    detachedCommit: string | null;
+    detachedReachable: boolean | null;
+  };
+  branches: SafetyBranchInfo[];
+  stashes: {
+    count: number;
+    entries: string[];
+  };
+  hasSubmodules: boolean;
+  hasLfs: boolean;
+  checkedAgainst: "local_remote_refs";
+  lastFetchAt: string | null;
+  issues: SafetyIssue[];
+};
+
+export type SafetyToolStatus = {
+  name: string;
+  available: boolean;
+  requiredOnLinux: boolean;
+};
+
+export type SafetyEnvironmentInfo = {
+  platform: string;
+  projectsRoot: string;
+  nonUnityDirs: {
+    names: string[];
+    totalCount: number;
+  };
+  downloads: {
+    count: number;
+    totalBytes: number;
+    truncated: boolean;
+  };
+  browserProfileExists: boolean;
+  activeBlockers: { kind: "job" | "operation" | "task" | "download" | "assistant"; count: number }[];
+  tools: SafetyToolStatus[];
+};
+
+export type SafetyReport = {
+  startedAt: string;
+  checkedAt: string;
+  summary: {
+    total: number;
+    safe: number;
+    caution: number;
+    unknown: number;
+    unsafe: number;
+  };
+  projects: SafetyProjectReport[];
+  environment: SafetyEnvironmentInfo;
+};
+
+export type SafetyRemoteVerifyBranch = {
+  name: string;
+  localOid: string;
+  expectedRemoteBranch: string | null;
+  remoteOid: string | null;
+  status:
+    | "matched"
+    | "matched_other_branch"
+    | "ahead_of_remote"
+    | "behind_remote"
+    | "differs_from_remote"
+    | "not_on_remote";
+  matchedBranches?: string[];
+};
+
+export type SafetyRemoteVerifyResult = {
+  projectId: string;
+  remote: string;
+  remoteUrl: string;
+  checkedAt: string;
+  remoteHeadCount: number;
+  branches: SafetyRemoteVerifyBranch[];
+};
+
+export type MigrationSectionId =
+  | "vpmRepos"
+  | "layouts"
+  | "browserSettings"
+  | "library"
+  | "librarySnapshot"
+  | "toolData"
+  | "fitReferences";
+
+export type MigrationMergeMode = "merge" | "overwrite";
+
+export type MigrationEnvEntry = {
+  key: string;
+  origin: "env" | "default";
+  kind: "path" | "secret" | "value";
+  configured: boolean;
+  value?: string;
+};
+
+export type MigrationChecklist = {
+  gitAccounts: { kind: "github" | "gitea"; baseUrl: string; username: string }[];
+  hasEnvGiteaToken: boolean;
+  webPush: { configured: boolean; subscriptionCount: number };
+  envEntries: MigrationEnvEntry[];
+};
+
+export type MigrationSavedLayout = {
+  id: string;
+  name: string;
+  scope: "manage" | "editor";
+  savedAt: string;
+  savedWidth: number | null;
+  grid: unknown;
+};
+
+export type MigrationLibraryData = {
+  user?: { items: Record<string, { tags?: string[]; memo?: string }> };
+  boothMeta?: Record<string, unknown>;
+  links?: { files: Record<string, { itemId: number | null; downloadableId: number; at: number }> };
+  installs?: Record<string, Record<string, { at: number; source: "import" | "scan" }>>;
+};
+
+export type MigrationBundleV1 = {
+  schemaVersion: 1;
+  exportedAt: string;
+  sourcePlatform: string;
+  vpmRepos?: { name?: string; url: string }[];
+  vpmLocalOnlyWarnings?: { name: string; pathHint: string }[];
+  layouts?: MigrationSavedLayout[];
+  browserSettings?: { autoExtractZip: boolean };
+  library?: MigrationLibraryData;
+  librarySnapshot?: { at: number; items: unknown[] };
+  toolData?: { relPath: string; encoding: "utf8" | "base64"; content: string }[];
+  fitReferences?: { projectId: string; name: string; data: unknown }[];
+  checklist: MigrationChecklist;
+};
+
+export type MigrationInventorySection = {
+  id: MigrationSectionId;
+  count: number;
+  bytes: number;
+  available: boolean;
+};
+
+export type MigrationInventory = {
+  platform: string;
+  vrcgetAvailable: boolean;
+  sections: MigrationInventorySection[];
+  excludedDirs: string[];
+  checklist: MigrationChecklist;
+};
+
+export type MigrationPreviewSection = {
+  id: MigrationSectionId;
+  includedInBundle: boolean;
+  selected: boolean;
+  addCount: number;
+  overwriteCount: number;
+  skipCount: number;
+  conflictItems: string[];
+  warnings: { code: string; params?: Record<string, string | number> }[];
+};
+
+export type MigrationPreview = {
+  bundleSchemaVersion: number;
+  exportedAt: string;
+  sourcePlatform: string;
+  targetPlatform: string;
+  vrcgetAvailable: boolean;
+  mode: MigrationMergeMode;
+  sections: MigrationPreviewSection[];
+  environmentWarnings: { code: string; params?: Record<string, string | number> }[];
+  checklist: MigrationChecklist;
+};
+
+export type MigrationApplySectionResult = {
+  id: MigrationSectionId;
+  status: "applied" | "partial" | "skipped" | "failed" | "uncertain";
+  added: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  warnings: { code: string; params?: Record<string, string | number> }[];
+  errors: string[];
+};
+
+export type MigrationApplyResult = {
+  ok: boolean;
+  mode: MigrationMergeMode;
+  backupDir: string;
+  appliedAt: string;
+  sections: MigrationApplySectionResult[];
+  checklist: MigrationChecklist;
+};

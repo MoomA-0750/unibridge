@@ -9,7 +9,7 @@ import { listOperations, replayOperation, type OperationKind } from "../operatio
 
 export const operationsRouter = new Hono();
 
-const KINDS: readonly OperationKind[] = ["vpm", "project-create", "git"];
+const KINDS: readonly OperationKind[] = ["vpm", "project-create", "git", "migration"];
 
 /** GET /api/operations?kind=vpm — 新しい順 */
 operationsRouter.get("/", (c) => {

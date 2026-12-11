@@ -39,7 +39,7 @@ export type FitItem = { metric: string; currentMm: number; expectedMm: number; d
 const NAME = /^[\w.\-ぁ-んァ-ヶ一-龠ー]{1,60}$/u;
 
 export function validReferenceName(name: string): boolean {
-  return NAME.test(name);
+  return name !== "." && name !== ".." && !name.startsWith(".") && NAME.test(name);
 }
 
 function dirFor(projectId: string): string {

@@ -6,7 +6,8 @@ import Link from "next/link";
 import { fetchClosePreview, fetchProjects, setCurrentProject, type ClosePreview } from "@/lib/api";
 import { streamSSE } from "@/lib/sse";
 import { findRunningOperation, operationStreamPath } from "@/lib/operations";
-import { notifyProjectsChanged, onProjectsChanged } from "@/lib/events";
+import { notifyProjectsChanged, onProjectsChanged, requestMigrationTab } from "@/lib/events";
+import { usePanelHost } from "../context/PanelHostContext";
 import type { Project } from "@/lib/types";
 import { ErrorNotice } from "./ErrorNotice";
 import { PanelActivity } from "./PanelActivity";
@@ -39,6 +40,7 @@ export function ProjectPanel({
   onCurrentChange: (project: Project | null) => void;
 }) {
   const { t, tCode, tReason, locale } = useLocale();
+  const panelHost = usePanelHost();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** 切り替え中のプロジェクトID（多重クリック防止と表示に使う） */
@@ -247,6 +249,16 @@ export function ProjectPanel({
             disabled={busy}
           >
             {t("project.clone.button")}
+          </button>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => {
+              requestMigrationTab("safety");
+              panelHost?.showPanel("migration");
+            }}
+          >
+            {t("project.migration_check")}
           </button>
           <button
             type="button"

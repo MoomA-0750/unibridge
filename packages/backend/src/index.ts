@@ -42,6 +42,7 @@ import { editorWindowsRouter } from "./routes/editor-windows.js";
 import { toolAdaptersRouter } from "./routes/tool-adapters.js";
 import { assistantRouter } from "./routes/assistant.js";
 import { lifecycleRouter } from "./routes/lifecycle.js";
+import { migrationRouter } from "./routes/migration.js";
 import { shutdown } from "./lifecycle.js";
 import { animationRouter } from "./routes/animation.js";
 import { startWorker } from "./jobs/worker.js";
@@ -84,6 +85,7 @@ const NON_WRITING = [
   /^\/api\/(perf|logs|layouts)(\/.*)?$/,
   /^\/api\/hierarchy\/visibility$/,
   /^\/api\/files\/previews$/,
+  /^\/api\/migration\/(safety\/verify-remote|export|import\/preview)$/,
 ];
 function isNonWritingRequest(method: string, p: string): boolean {
   return method === "POST" && NON_WRITING.some((r) => r.test(p));
@@ -215,6 +217,7 @@ app.route("/api/browser", browserRouter);
 app.route("/api/booth", boothRouter);
 app.route("/api/x", xRouter);
 app.route("/api/lifecycle", lifecycleRouter);
+app.route("/api/migration", migrationRouter);
 
 // ---------------------------------------------------------------------------
 // 起動

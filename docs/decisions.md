@@ -2606,3 +2606,20 @@ mooma-0751 も本人のアカウント。変更前はすべて公開（`private:
 - 匿名で読める mooma-0751 のリポジトリはこの 8 件だけだった。
 - 方法は REQ-168 と同じ（to-fu の Unibridge に登録済みの mooma-0750 のトークンで変えられた）。確かめはトークン無しで web・API とも 404、`git ls-remote` は認証を要求。
 - 戻し方: Gitea の画面でそのリポジトリの「設定」から公開にする。API なら `PATCH /api/v1/repos/mooma-0751/<名前>` `{"private": false}`。
+
+## 2026-12-12 環境移行と移行前安全チェックの設計（REQ-398）
+
+Windows（to-fu）→ Arch Linux 移行に備えた環境移行（エクスポート／インポート）および移行前の安全チェックを追加した。設計にあたっては `design-planner`、`critical-reviewer`、および異系列レビューの結果を踏まえて以下を選んだ。
+
+1. **秘密情報をバンドルに含めず「移行後チェックリスト」にする**:
+   - Git アカウントのトークン、VAPID 秘密鍵・Web Push 購読情報、`.env` の機密値（`GITEA_TOKEN`・`REDIS_PASSWORD` 等）および OS 依存の生パス（`UNITY_EDITOR_PATH`・`PROJECTS_ROOT` 等）は JSON バンドルへ出力しない（VPM リポジトリ URL の userinfo も `***` に除去）。
+   - 理由: パスワード付き暗号化エクスポートにすると鍵管理・配布事故のリスクや新環境パス不整合が増えるため。代わりに移行先で再設定すべき項目をチェックリストで案内し、設定パネルの「アカウント」「通知」へ直接飛べる導線を置いた。
+2. **安全チェックは純粋読み取り専用・4 状態（「確認できない」を「安全」に丸めない）**:
+   - `scanProjects()`（条件次第で `Assets/Editor/` と `.git/info/exclude` を書く）や `git fetch`・Unity 起動を呼ばず、全 git 呼び出しに `GIT_OPTIONAL_LOCKS=0` を付けて `.git/index` のタイムスタンプすら変えない（`dev/checks/migration-safety.check.mts` で検証）。
+   - リモート追跡参照がないブランチや unborn HEAD は `unknown`（未確認）、ローカルパスのみの remote・detached HEAD・stash・submodule・LFS・上位フォルダの git 管理は `caution`（要確認）として区別し、必要時は `POST /api/migration/safety/verify-remote` のオンデマンド `git ls-remote --heads`（読み取り専用）で実リモート照合できる。
+3. **既存パネルと干渉しないハイブリッド UI＋破壊防止**:
+   - `migration` パネル（初期表示外）に 3 タブ（安全チェック／エクスポート／インポート）をまとめ、設定パネルの「環境移行」グループとプロジェクトパネルの「移行前チェック」ボタンから開く。行の「Git で対応」は既存の `GitPanel` を該当プロジェクト選択状態で前面表示する。
+   - インポートは事前ドライラン（`preview`）、`stopBlockers()`＋グローバル操作ロック（`kind: "migration"`）、`~/.unibridge/migration-backups/` への事前退避（最新 10 世代保持）、パス境界・シンボリックリンク検証（`assertContainedNoSymlink`）、`vrc-get` URL/タイムアウト検証を備え、既定は `merge`（既存を残して追加）とする。
+4. **`stopBlockers()` の Redis 未接続時高速化**:
+   - `GET /api/migration/safety` やインポートが呼ぶ `stopBlockers()`（`packages/backend/src/lifecycle.ts`）が、従来は `queueKeys()` 分（起動時は 7 キュー）直列に 3 秒タイムアウトを待っていたため Redis 停止時に 21 秒以上詰まっていた。`redis.status === "ready"` 時のみ並列問い合わせするよう直し、Redis 未接続時でも即座に応答するようになった（`dev/checks/lifecycle.check.mts` で確認）。
+- **戻し方**: 関連ファイルと上記変更を `git revert` で戻せる（既存の `SPEC.md` 他機能・実プロジェクトデータには触れていない）。

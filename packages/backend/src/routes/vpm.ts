@@ -334,12 +334,14 @@ async function outdatedKey(projectPath: string): Promise<string> {
  *   vrc-get を起こしていた（tofu で 1.7 秒。--offline なので結果はファイルの中身だけで決まる）
  */
 type OutdatedResult = Awaited<ReturnType<typeof vrcgetOutdated>>;
-const OUTDATED_DISK = path.join(config.configDir, "cache", "vpm-outdated.json");
 const OUTDATED_DISK_MAX = 30;
+function outdatedDiskPath(): string {
+  return path.join(config.configDir, "cache", "vpm-outdated.json");
+}
 
 function readOutdatedDisk(): Record<string, { key: string; value: OutdatedResult; at: number }> {
   try {
-    return JSON.parse(fs.readFileSync(OUTDATED_DISK, "utf8"));
+    return JSON.parse(fs.readFileSync(outdatedDiskPath(), "utf8"));
   } catch {
     return {};
   }
@@ -347,17 +349,28 @@ function readOutdatedDisk(): Record<string, { key: string; value: OutdatedResult
 
 function writeOutdatedDisk(projectPath: string, key: string, value: OutdatedResult): void {
   try {
+    const file = outdatedDiskPath();
     const all = readOutdatedDisk();
     all[projectPath] = { key, value, at: Date.now() };
     const kept = Object.entries(all)
       .sort((a, b) => b[1].at - a[1].at)
       .slice(0, OUTDATED_DISK_MAX);
-    fs.mkdirSync(path.dirname(OUTDATED_DISK), { recursive: true });
-    const tmp = `${OUTDATED_DISK}.${process.pid}.tmp`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(kept)));
-    fs.renameSync(tmp, OUTDATED_DISK);
+    fs.renameSync(tmp, file);
   } catch {
     // 残せなくても次に vrc-get を起こすだけ
+  }
+}
+
+/** outdated のメモリキャッシュとディスクキャッシュを破棄する（VPM リポジトリのインポート後など） */
+export function clearOutdatedCache(): void {
+  outdatedCache = null;
+  try {
+    fs.rmSync(outdatedDiskPath(), { force: true });
+  } catch {
+    // 無ければ何もしない
   }
 }
 

@@ -17,6 +17,11 @@ import type {
   InspectorResponse,
   LayoutScope,
   LayoutsResponse,
+  MigrationBundleV1,
+  MigrationInventory,
+  MigrationMergeMode,
+  MigrationPreview,
+  MigrationSectionId,
   OpenProjectResponse,
   PrefabsResponse,
   PreviewFrame,
@@ -24,6 +29,8 @@ import type {
   PreviewPose,
   ProjectListResponse,
   PropertyEdit,
+  SafetyRemoteVerifyResult,
+  SafetyReport,
   SavedLayout,
   ScenesResponse,
   SetCurrentProjectResponse,
@@ -2908,7 +2915,7 @@ export type BackgroundAssistant = {
 
 export type BackgroundOperation = {
   id: string;
-  kind: "vpm" | "project-create" | "git";
+  kind: "vpm" | "project-create" | "git" | "migration";
   label: string;
   startedAt: number;
   finishedAt: number | null;
@@ -3418,4 +3425,44 @@ export async function deletePushSubscription(endpoint: string): Promise<{ ok: bo
 
 export async function testPush(endpoint: string, title: string, body: string): Promise<{ ok: boolean; status: number }> {
   return await request("/api/push/test", { method: "POST", body: JSON.stringify({ endpoint, title, body }) });
+}
+
+// ---------------------------------------------------------------------------
+// 環境移行・移行前の安全チェック（backend の routes/migration.ts）
+// ---------------------------------------------------------------------------
+
+export async function fetchMigrationSafety(): Promise<SafetyReport> {
+  return await request<SafetyReport>("/api/migration/safety", { cache: "no-store" });
+}
+
+export async function verifyMigrationRemote(
+  projectId: string,
+  remote?: string,
+): Promise<SafetyRemoteVerifyResult> {
+  return await request<SafetyRemoteVerifyResult>("/api/migration/safety/verify-remote", {
+    method: "POST",
+    body: JSON.stringify({ projectId, ...(remote ? { remote } : {}) }),
+  });
+}
+
+export async function fetchMigrationInventory(): Promise<MigrationInventory> {
+  return await request<MigrationInventory>("/api/migration/export/inventory", { cache: "no-store" });
+}
+
+export async function exportMigrationBundle(sections: MigrationSectionId[]): Promise<MigrationBundleV1> {
+  return await request<MigrationBundleV1>("/api/migration/export", {
+    method: "POST",
+    body: JSON.stringify({ sections }),
+  });
+}
+
+export async function previewMigrationImport(payload: {
+  bundle: unknown;
+  mode: MigrationMergeMode;
+  sections?: MigrationSectionId[];
+}): Promise<MigrationPreview> {
+  return await request<MigrationPreview>("/api/migration/import/preview", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

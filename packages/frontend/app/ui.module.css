@@ -2679,6 +2679,10 @@ input.field[type="search"] {
   .settingsBody[data-active="unity"] > [data-group]:not([data-group="unity"]) {
     display: none;
   }
+
+  .settingsBody[data-active="migration"] > [data-group]:not([data-group="migration"]) {
+    display: none;
+  }
 }
 
 .settingsNavItem {
@@ -10099,4 +10103,279 @@ a.boothCard {
 
 .ownRefField:global([data-asset-field-over]) .ownRefMain {
   background: color-mix(in srgb, var(--accent) 28%, var(--background));
+}
+
+/* ---------------------------------------------------------------------------
+   環境移行と移行前の安全チェック（MigrationPanel）
+--------------------------------------------------------------------------- */
+
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+.migrationPanel {
+  padding: 10px 12px;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.migrationTabBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.migrationSectionStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.migrationSummaryBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.migrationTableWrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.migrationTable {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--ui-font);
+}
+
+.migrationTable th,
+.migrationTable td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.migrationTable thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--raised);
+  font-size: var(--ui-font-small);
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.migrationTable tbody tr:last-child th,
+.migrationTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+@container (width < 600px) {
+  .migrationTable,
+  .migrationTable thead,
+  .migrationTable tbody,
+  .migrationTable tr,
+  .migrationTable th,
+  .migrationTable td {
+    display: block;
+  }
+
+  .migrationTable thead {
+    display: none;
+  }
+
+  .migrationTable tbody tr {
+    padding: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .migrationTable tbody th,
+  .migrationTable tbody td {
+    padding: 4px 2px;
+    border-bottom: none;
+  }
+
+  .migrationTable tbody td:nth-child(2)::before {
+    content: var(--col-status) ": ";
+    color: var(--muted);
+    font-size: var(--ui-font-small);
+  }
+
+  .migrationTable tbody td:nth-child(3)::before {
+    content: var(--col-issues) ": ";
+    color: var(--muted);
+    font-size: var(--ui-font-small);
+  }
+
+  .migrationTable tbody td:nth-child(4)::before {
+    content: var(--col-actions) ": ";
+    color: var(--muted);
+    font-size: var(--ui-font-small);
+  }
+}
+
+.migrationProjectCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.migrationIssueList,
+.migrationSubList,
+.migrationToolsList {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--ui-font-small);
+}
+
+.migrationToolsList {
+  list-style: none;
+  padding-left: 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.migrationRowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.migrationDetails,
+.migrationAccordion {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  background: var(--raised);
+  margin-top: 6px;
+}
+
+.migrationDetails summary,
+.migrationAccordion summary {
+  cursor: pointer;
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.migrationDetails summary::before,
+.migrationAccordion summary::before {
+  content: "▸";
+  display: inline-block;
+  transition: transform 0.15s var(--ease-out);
+}
+
+.migrationDetails[open] > summary::before,
+.migrationAccordion[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.migrationDetailsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: var(--ui-font-small);
+}
+
+.migrationVerifyBox {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: var(--ui-font-small);
+}
+
+.migrationFieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.migrationLegend {
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.migrationFileField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.migrationFilePicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.migrationWarnStack {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--ui-font-small);
+}
+
+.nativeDialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--foreground);
+  max-width: min(460px, calc(100vw - 24px));
+  box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.35));
+}
+
+.nativeDialog:modal {
+  overscroll-behavior: contain;
+}
+
+.nativeDialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.nativeDialogBody {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }

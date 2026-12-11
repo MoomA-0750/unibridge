@@ -1,4 +1,4 @@
-# 引き継ぎ（今の状態。2026-12-10 昼）
+# 引き継ぎ（今の状態。2026-12-12）
 
 ## 目的
 
@@ -6,8 +6,16 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 
 ## 今どこまでできたか
 
-- ブランチ `feat/a2ui-trial`（**push はしない**。本人の指示）。作業木はクリーン。
-- **to-fu の本番は 2026-12-10 11:10 に 9fc31fb（0.1.6）を反映済み**（`scripts/deploy-tofu-lib.sh`。直前の控えは `ub-app\install-prev-20261123-lib`）。appshelf にも 0.1.6（build 202612101112、commit 9fc31fb）を載せた（`dist/windows/`、git の外）。
+- ブランチ `feat/a2ui-trial`（**push はしない**。本人の指示）。
+- **REQ-398（環境移行機能と移行前安全チェック）を実装し、自動テスト・Playwright E2E・画面確認を通した（2026-12-12）**:
+  - 仕様は `SPEC.md` 19c、判断と戻し方は `docs/decisions.md`（2026-12-12）。
+  - 追加・更新した機能:
+    - **移行前の安全チェック**（`packages/backend/src/git/safety.ts`, `GET /api/migration/safety`, `POST /api/migration/safety/verify-remote`）: `GIT_OPTIONAL_LOCKS=0`・読み取り専用走査・4 状態（`safe` / `caution` / `unknown` / `unsafe`）・`ls-remote` 実照合・`downloads/` や外部コマンド集計・`GitPanel` への導線。`stopBlockers()`（`packages/backend/src/lifecycle.ts`）が Redis 未接続時に直列 21 秒超待つ不具合も併せて修正。
+    - **環境のエクスポート／インポート**（`packages/backend/src/migration/{types,export,import}.ts`, `routes/migration.ts`）: `schemaVersion: 1`・上限 16MB・秘密情報（Git トークン・VAPID・`.env` 生パス等）除外＋移行後チェックリスト・`merge`/`overwrite` モード・事前 `preview`・`~/.unibridge/migration-backups/` 退避（10 世代）・symlink/URL 検証・VPM/レイアウトキャッシュ無効化。
+    - **画面（日本語・英語両対応）**: `MigrationPanel.tsx` / `MigrationSafetyTab.tsx` / `MigrationExportTab.tsx` / `MigrationImportTab.tsx`、設定パネル「環境移行」グループ、プロジェクトパネル「移行前チェック」ボタン。
+  - 追加した検証: `dev/checks/migration-safety.check.mts`、`dev/checks/migration-bundle.check.mts`、`dev/checks/i18n.check.mts`、`dev/checks/lifecycle.check.mts`、および使い捨てサーバー＋ Chromium による Playwright E2E＋`glitch_web.sh` 検査。
+  - 夜間モードの仮決定（秘密情報除外＋チェックリスト形式・`librarySnapshot` 既定オフ等）は `~/.local/state/agent-mode/queue/2026-12-12/unibridge-571479b8.md` に記録。
+- **to-fu の本番は 2026-12-10 11:10 に 9fc31fb（0.1.6）を反映済み**（`scripts/deploy-tofu-lib.sh`。直前の控えは `ub-app\install-prev-20261123-lib`）。appshelf にも 0.1.6（build 202612101112、commit 9fc31fb）を載せた（`dist/windows/`、git の外）。REQ-398 の変更はローカル commit のみで未反映・未 push。
 - 0.1.6 の中身: 「FaceEmo を開く」の初回（起動役を作る・Unity が止まっている）で、空の Inspector のタブが FaceEmo の前に出るのを直した（`docs/decisions.md` 12-10）。
 - REQ-70 / REQ-101 / REQ-120 の確かめは済んだ（2026-12-10、to-fu の実物）:
   - FaceEmo: 帯と小窓は 2 つのダイアログとも出る（コールド起動で帯は約 38 秒、小窓は約 44 秒）。直した版でコールドの初回を手元の画面で 3 回、反映後に 1 回通した。
@@ -24,9 +32,10 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 
 特に急ぎは無い。やるなら次のどれか（本人の指示を優先）。
 
-1. 0.1.6 の installer を実際に入れ直して動かす確認（組み立て・掲載までで、入れ直しは未確認）。
-2. 画面での未確認: VPM カタログの結果文（`VpmCatalog.tsx`）、tofu の本物の画面での大きい push のバー表示（手元の偽環境では確認済み）。
-3. FaceEmo の起動でシーンが保存されたと出る回があった（反映前の版の画面。別の回は「まだ保存していません」）。条件は調べていない。
+1. **REQ-398 の実機確認（任意）**: to-fu の実プロジェクト一覧（Windows 側）で移行前チェックとエクスポートを動かし、新環境（Arch Linux）側でのインポートを通しで試す（使い捨て・モック環境では通過済み、`SPEC.md` 19c 末尾の `（仮）` 項目）。
+2. 0.1.6 の installer を実際に入れ直して動かす確認（組み立て・掲載までで、入れ直しは未確認）。
+3. 画面での未確認: VPM カタログの結果文（`VpmCatalog.tsx`）、tofu の本物の画面での大きい push のバー表示（手元の偽環境では確認済み）。
+4. FaceEmo の起動でシーンが保存されたと出る回があった（反映前の版の画面。別の回は「まだ保存していません」）。条件は調べていない。
 
 FaceEmo を試すときは、`ub-world-test` はワールドで FaceEmo が無いので使えない。salt-avatar を `.git` を除いて別名に複製し、終わったら消す。起動役の無い状態に戻すには、`POST /api/unity/stop` のあと元のシーンの .unity を写し直す。
 

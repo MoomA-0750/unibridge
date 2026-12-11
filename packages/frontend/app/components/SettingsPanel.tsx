@@ -17,7 +17,11 @@ import {
   notifyPreviewControlsChanged,
   notifyRegistriesChanged,
   onRegistriesChanged,
+  onSettingsGroupRequested,
+  requestMigrationTab,
+  takeSettingsGroupRequest,
 } from "@/lib/events";
+import { usePanelHost } from "../context/PanelHostContext";
 import {
   readControlScheme,
   writeControlScheme,
@@ -71,14 +75,17 @@ function sourceLabel(
 }
 
 /** 設定の大項目（広いときに左に並べる。iOS の設定と同じ） */
-const SETTINGS_GROUPS = ["appearance", "view", "notify", "accounts", "packages", "browser", "unity"] as const;
+const SETTINGS_GROUPS = ["appearance", "view", "notify", "accounts", "packages", "browser", "unity", "migration"] as const;
 type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 const GROUP_KEY = "unibridge.settings.group";
 
 export function SettingsPanel() {
   const { t, tReason, choice: locale, setChoice: setLocale } = useLocale();
+  const panelHost = usePanelHost();
   /** 広いときに右に出す大項目（端末ごとに覚える） */
   const [group, setGroupState] = useState<SettingsGroup>(() => {
+    const requested = takeSettingsGroupRequest();
+    if (requested && SETTINGS_GROUPS.includes(requested)) return requested;
     try {
       const v = window.localStorage.getItem(GROUP_KEY);
       if (SETTINGS_GROUPS.includes(v as SettingsGroup)) return v as SettingsGroup;
@@ -129,6 +136,18 @@ export function SettingsPanel() {
   // 同じ合図をVPMパネルも聞いている。**vrc-getの導入の案内は両方に出る**ので、
   // どちらで「再確認」を押しても両方が直るようにする
   useEffect(() => onRegistriesChanged(() => void load()), [load]);
+
+  useEffect(() => {
+    const requested = takeSettingsGroupRequest();
+    if (requested && SETTINGS_GROUPS.includes(requested)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setGroupState(requested);
+    }
+    return onSettingsGroupRequested(() => {
+      const next = takeSettingsGroupRequest();
+      if (next && SETTINGS_GROUPS.includes(next)) setGroupState(next);
+    });
+  }, []);
 
   useEffect(() => {
     // 保存されている選択はlocalStorageにしかない。サーバー側の描画とは必ず
@@ -578,6 +597,43 @@ export function SettingsPanel() {
           </p>
         </>
       )}
+
+      <section className={styles.settingsSection} data-group="migration">
+        <h2 className={styles.settingsHeading}>{t("settings.migration.heading")}</h2>
+        <p className={styles.settingsNote}>{t("settings.migration.note")}</p>
+        <div className={styles.settingsChoices}>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => {
+              requestMigrationTab("safety");
+              panelHost?.showPanel("migration");
+            }}
+          >
+            {t("settings.migration.open_safety")}
+          </button>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => {
+              requestMigrationTab("export");
+              panelHost?.showPanel("migration");
+            }}
+          >
+            {t("settings.migration.open_export")}
+          </button>
+          <button
+            type="button"
+            className={styles.uploadButton}
+            onClick={() => {
+              requestMigrationTab("import");
+              panelHost?.showPanel("migration");
+            }}
+          >
+            {t("settings.migration.open_import")}
+          </button>
+        </div>
+      </section>
 
       {!settings && !error && <p className={styles.muted}>{t("common.loading")}</p>}
       </div>

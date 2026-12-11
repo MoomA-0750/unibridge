@@ -199,3 +199,47 @@ export function onAssistantDraftRequested(handler: () => void): () => void {
   window.addEventListener(ASSISTANT_DRAFT_REQUESTED, handler);
   return () => window.removeEventListener(ASSISTANT_DRAFT_REQUESTED, handler);
 }
+
+/** 移行パネルの開くタブを指定する（設定画面やプロジェクト一覧から誘導するとき） */
+export type MigrationTab = "safety" | "export" | "import";
+export const MIGRATION_TAB_REQUESTED = "unibridge:migration-tab-requested";
+
+let pendingMigrationTab: MigrationTab | null = null;
+
+export function requestMigrationTab(tab: MigrationTab): void {
+  pendingMigrationTab = tab;
+  window.dispatchEvent(new CustomEvent(MIGRATION_TAB_REQUESTED));
+}
+
+export function takeMigrationTabRequest(): MigrationTab | null {
+  const tab = pendingMigrationTab;
+  pendingMigrationTab = null;
+  return tab;
+}
+
+export function onMigrationTabRequested(handler: () => void): () => void {
+  window.addEventListener(MIGRATION_TAB_REQUESTED, handler);
+  return () => window.removeEventListener(MIGRATION_TAB_REQUESTED, handler);
+}
+
+/** 設定パネルの開く大項目を指定する（移行後のチェックリストから該当グループへ誘導するとき） */
+export type SettingsGroupTarget = "appearance" | "view" | "notify" | "accounts" | "packages" | "browser" | "unity" | "migration";
+export const SETTINGS_GROUP_REQUESTED = "unibridge:settings-group-requested";
+
+let pendingSettingsGroup: SettingsGroupTarget | null = null;
+
+export function requestSettingsGroup(group: SettingsGroupTarget): void {
+  pendingSettingsGroup = group;
+  window.dispatchEvent(new CustomEvent(SETTINGS_GROUP_REQUESTED));
+}
+
+export function takeSettingsGroupRequest(): SettingsGroupTarget | null {
+  const g = pendingSettingsGroup;
+  pendingSettingsGroup = null;
+  return g;
+}
+
+export function onSettingsGroupRequested(handler: () => void): () => void {
+  window.addEventListener(SETTINGS_GROUP_REQUESTED, handler);
+  return () => window.removeEventListener(SETTINGS_GROUP_REQUESTED, handler);
+}

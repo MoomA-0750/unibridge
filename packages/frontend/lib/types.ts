@@ -1196,3 +1196,31 @@ export type SavedLayout = {
 };
 
 export type LayoutsResponse = { layouts: SavedLayout[] };
+
+export type {
+  MigrationApplyResult,
+  MigrationApplySectionResult,
+  MigrationBundleV1,
+  MigrationChecklist,
+  MigrationEnvEntry,
+  MigrationInventory,
+  MigrationInventorySection,
+  MigrationMergeMode,
+  MigrationPreview,
+  MigrationPreviewSection,
+  MigrationSectionId,
+  SafetyBranchInfo,
+  SafetyBranchSyncState,
+  SafetyEnvironmentInfo,
+  SafetyIssue,
+  SafetyIssueAction,
+  SafetyIssueSeverity,
+  SafetyProjectReport,
+  SafetyRemoteInfo,
+  SafetyRemoteVerifyBranch,
+  SafetyRemoteVerifyResult,
+  SafetyReport,
+  SafetyStatus,
+  SafetyToolStatus,
+  SafetyWorkingTree,
+} from "@unibridge/shared";

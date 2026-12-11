@@ -11,6 +11,7 @@ import { browserSession } from "./browser/session.js";
 import { anyAssistantBusy } from "./assistant/claude.js";
 import { isQuietJob, isReadOnlyJob } from "./jobs/quiet.js";
 import { peekQueue, queueKeys } from "./jobs/queue.js";
+import { redis } from "./redis.js";
 import { listOperations } from "./operations.js";
 import { reportLog } from "./logs/bus.js";
 import { runInProject } from "./projects/scope.js";
@@ -24,13 +25,22 @@ export type BusyReason = { kind: "job" | "operation" | "task" | "download" | "as
 export async function stopBlockers(): Promise<BusyReason[]> {
   const out: BusyReason[] = [];
   let jobs = 0;
-  for (const key of queueKeys()) {
-    const q = peekQueue(key);
-    if (!q) continue;
-    // Redis に届かない（落ちている・起きる前）ときは待ち続けるので、3 秒で諦める。届かなければ仕事の列は動いていない
-    const read = <T,>(p: Promise<T[]>): Promise<T[]> => Promise.race([p.catch(() => [] as T[]), new Promise<T[]>((r) => setTimeout(() => r([]), 3000).unref())]);
-    const [active, waiting] = await Promise.all([read(q.getActive()), read(q.getWaiting())]);
-    jobs += [...active, ...waiting].filter((j) => j?.data && !isQuietJob(j.data) && !isReadOnlyJob(j.data)).length;
+  if (redis.status === "ready") {
+    // Redis に届かない・詰まっているときも各列を直列で 3 秒ずつ待たないよう並列に聞く
+    const read = <T,>(p: Promise<T[]>): Promise<T[]> =>
+      Promise.race([
+        p.catch(() => [] as T[]),
+        new Promise<T[]>((r) => setTimeout(() => r([]), 3000).unref()),
+      ]);
+    const counts = await Promise.all(
+      queueKeys().map(async (key) => {
+        const q = peekQueue(key);
+        if (!q) return 0;
+        const [active, waiting] = await Promise.all([read(q.getActive()), read(q.getWaiting())]);
+        return [...active, ...waiting].filter((j) => j?.data && !isQuietJob(j.data) && !isReadOnlyJob(j.data)).length;
+      }),
+    );
+    jobs = counts.reduce((sum, n) => sum + n, 0);
   }
   if (jobs) out.push({ kind: "job", count: jobs });
   const ops = listOperations().filter((o) => o.finishedAt === null).length;

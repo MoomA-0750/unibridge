@@ -21,7 +21,7 @@ import { activeProjectId } from "./projects/scope.js";
 //   始めたときのプロジェクトを控え、プロジェクトごとに見る（プロジェクトの作成はプロジェクトに属さないので全体で1つ）
 // ---------------------------------------------------------------------------
 
-export type OperationKind = "vpm" | "project-create" | "git";
+export type OperationKind = "vpm" | "project-create" | "git" | "migration";
 
 type OpEvent = { event: string; data: string };
 
@@ -52,9 +52,9 @@ function prune(): void {
   }
 }
 
-/** 操作が属するプロジェクト（プロジェクトの作成は全体で1つなので null） */
+/** 操作が属するプロジェクト（プロジェクトの作成と環境移行は全体で1つなので null） */
 function projectOf(kind: OperationKind): string | null {
-  return kind === "project-create" ? null : activeProjectId();
+  return kind === "project-create" || kind === "migration" ? null : activeProjectId();
 }
 
 function runningOf(kind: OperationKind): Operation | null {

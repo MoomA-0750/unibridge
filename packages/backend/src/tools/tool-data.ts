@@ -23,7 +23,7 @@ import { reportLog } from "../logs/bus.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** 配布元（リポジトリ直下の `tool-data/`）。既定値が入っている */
-function seedDir(): string {
+export function toolDataSeedDir(): string {
   // src/tools/ からも dist/tools/ からも同じ深さでリポジトリ直下に届く
   return path.resolve(__dirname, "..", "..", "..", "..", "tool-data");
 }
@@ -63,7 +63,7 @@ export function ensureToolData(): string {
     return dir;
   }
 
-  const seed = seedDir();
+  const seed = toolDataSeedDir();
   if (!fs.existsSync(seed)) {
     // 配布元が無い構成（distだけを配った場合など）。作った空のディレクトリで続行する
     return dir;

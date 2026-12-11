@@ -320,6 +320,12 @@ export function clearCache(url?: string): void {
   else cache.clear();
 }
 
+/** メモリ上のレジストリキャッシュとファイルキャッシュの両方を消去する（インポート後など） */
+export function clearAllCaches(): void {
+  cache.clear();
+  fileCache.clear();
+}
+
 // ---------------------------------------------------------------------------
 // パッケージ一覧の正規化（最新バージョンを先頭に）
 //

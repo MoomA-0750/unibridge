@@ -146,7 +146,17 @@ export type ApiErrorCode =
   | "tool_adapter_issue_type_id"
   | "tool_adapter_issue_shape"
   | "tool_adapter_issue_writes"
-  | "tool_adapter_issue_component_from_step";
+  | "tool_adapter_issue_component_from_step"
+  | "migration_bundle_too_large"
+  | "migration_invalid_bundle"
+  | "migration_unsupported_version"
+  | "migration_busy_tasks"
+  | "migration_invalid_path"
+  | "migration_backup_failed"
+  | "migration_remote_not_found"
+  | "migration_remote_local_only"
+  | "migration_remote_verify_failed"
+  | "migration_invalid_repo_url";
 
 export type ApiErrorParams = Record<string, string | number>;
 
@@ -363,6 +373,16 @@ const MESSAGES: Record<ApiErrorCode, string> = {
     "Packages/{name} is a folder without a package.json (and it is not in vpm-manifest.json). Unity warns about it on every start",
   vpm_no_registry:
     "Not found in any registry, so it cannot be compared against the latest version (its repository may not be registered)",
+  migration_bundle_too_large: "The migration file is too large (max {maxMb}MB).",
+  migration_invalid_bundle: "The migration file could not be read as a valid unibridge migration bundle ({detail}).",
+  migration_unsupported_version: "Unsupported migration bundle version: {version}.",
+  migration_busy_tasks: "Cannot import while other tasks or operations are running. Wait for them to finish and try again.",
+  migration_invalid_path: "Refused an unsafe file path in the migration bundle: {path}.",
+  migration_backup_failed: "Could not create a backup before importing: {detail}.",
+  migration_remote_not_found: "Remote not found in this repository: {remote}.",
+  migration_remote_local_only: "Remote {remote} points to a local path and cannot be verified over the network.",
+  migration_remote_verify_failed: "Could not verify remote {remote}: {detail}.",
+  migration_invalid_repo_url: "Invalid VPM repository URL: {url}.",
 };
 
 function fill(template: string, params?: ApiErrorParams): string {
