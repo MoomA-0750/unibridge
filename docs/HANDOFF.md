@@ -3,7 +3,8 @@
 ## 2026-12-21: モデル一覧の回復操作
 
 - モデル一覧の再取得、CLI ごとの認証要求・取得失敗表示、成功時のモデル一覧の保存と失敗時の再表示、日英のログイン案内を実装。CLI の生エラーを API に返す診断は終了。agy の会話とモデル一覧の実行ファイル解決も共通化。
-- to-fu の Windows デスクトップに `agy acp --login` の PowerShell を起動済み。本人の OAuth 操作を待ちながら反映を進める。SSH の認証情報は操作しない。
+- `feaa805` を to-fu へ反映済み。16:10 JST に health、画面の build、実モデル API（Codex 1 件、agy auth_required、キャッシュなし）を確認。型検査、既存 multi-agent check の認証エラー・キャッシュ・回復の回帰試験、日英辞書検査も通過。直前の 3911d29 は install-prev-20261123-lib に退避。
+- to-fu の Windows デスクトップに `agy acp --login` の PowerShell を起動済み（タスク ub-agy-relogin、再実行防止のため無効化）。本人の OAuth 操作待ち。完了後に実 API の agy 一覧を再確認し、タスク定義を削除する。SSH の認証情報は操作しない。
 
 ## 2026-12-21: agy 認証エラーの原因調査
 
