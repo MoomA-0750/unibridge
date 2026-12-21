@@ -1,8 +1,12 @@
 # 引き継ぎ（今の状態。2026-12-21）
 
+## 2026-12-21: README 更新
+
+- 公開向け README を現行の Unity 編集、VRChat アップロード、AI、VPM、ライブラリ、環境移行、Windows アプリとソースからの起動手順に合わせて整理。公開前の試作の経緯は README から除いた。ローカルの相対リンク確認済み。
+
 ## 2026-12-21: main への統合
 
-- 本人の明示指示により、従来の push 保留を解除。作業ブランチは main → feat/editor-tool-integration → feat/a2ui-trial の祖先関係にあり、全変更を main に fast-forward で統合する。統合済みブランチは整理する。
+- 本人の明示指示により、従来の push 保留を解除。作業ブランチは main → feat/editor-tool-integration → feat/a2ui-trial の祖先関係にあり、全変更を main に fast-forward で統合し、GitHub に push 済み。統合済みの 2 ブランチはローカルと GitHub から削除した。
 
 ## 2026-12-21: agy 再認証完了
 
