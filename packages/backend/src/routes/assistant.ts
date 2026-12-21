@@ -63,7 +63,14 @@ assistantRouter.get("/models", async (c) => {
     try { return await driver.listModels(); } finally { driver.close(); }
   };
   const agy = async () => {
-    const { stdout } = await promisify(execFile)(process.env.AGY_BIN || "agy", ["models"], { timeout: 15_000, maxBuffer: 512_000 });
+    // Windows desktop apps may start before the user's PowerShell profile adds
+    // LocalAppData\agy\bin to PATH. Resolve the installed CLI directly there
+    // so the model catalog uses the same executable as `agy login`.
+    const installedAgy = process.platform === "win32" && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, "agy", "bin", "agy.exe")
+      : "agy";
+    const bin = process.env.AGY_BIN || (installedAgy !== "agy" && fs.existsSync(installedAgy) ? installedAgy : "agy");
+    const { stdout } = await promisify(execFile)(bin, ["models"], { timeout: 15_000, maxBuffer: 512_000 });
     const models = new Map<string, string>();
     for (const line of stdout.split(/\r?\n/)) {
       const [slug, name] = line.split("\t");
