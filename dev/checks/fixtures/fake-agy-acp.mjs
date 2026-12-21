@@ -2,6 +2,10 @@
 import readline from "node:readline";
 import fs from "node:fs";
 if (process.argv[2] === "models") {
+  if (process.env.FAKE_AGY_AUTH_ERROR) {
+    process.stderr.write("Please sign in to view available models.\n");
+    process.exit(1);
+  }
   process.stdout.write("gemini-test-high\tGemini Test (High)\ngemini-test-low\tGemini Test (Low)\n");
   process.exit(0);
 }

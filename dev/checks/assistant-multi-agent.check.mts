@@ -24,6 +24,16 @@ try {
   const catalog = await (await assistantRouter.request("/models")).json();
   assert.deepEqual(catalog.codex, [{ id: "model1", name: "Model 1" }]);
   assert.deepEqual(catalog.agy, [{ id: "gemini-test", name: "Gemini Test" }]);
+  assert.equal(catalog.status.agy, "ok");
+  process.env.FAKE_AGY_AUTH_ERROR = "1";
+  const unavailable = await (await assistantRouter.request("/models")).json();
+  assert.deepEqual(unavailable.agy, catalog.agy);
+  assert.equal(unavailable.status.agy, "auth_required");
+  assert.equal(unavailable.cached.agy, true);
+  delete process.env.FAKE_AGY_AUTH_ERROR;
+  const recovered = await (await assistantRouter.request("/models")).json();
+  assert.equal(recovered.status.agy, "ok");
+  assert.equal(recovered.cached.agy, false);
   for (const agent of ["codex", "agy"] as const) {
     const log = path.join(dir, `${agent}.log`);
     process.env.FAKE_AGENTS_LOG = log;

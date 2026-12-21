@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { resolveAgyBin } from "../assistant/agy-driver.js";
 import { CodexDriver } from "../assistant/codex-driver.js";
 import { Hono } from "hono";
 import { config } from "../config.js";
@@ -56,20 +57,46 @@ assistantRouter.get("/defaults", (c) => {
   });
 });
 
-// Read the local CLIs' current catalog; unavailable CLIs return an empty list, not guessed models.
+const modelList = z.array(z.object({ id: z.string().min(1), name: z.string().min(1) }));
+type ModelList = z.infer<typeof modelList>;
+type CatalogStatus = "ok" | "auth_required" | "unavailable";
+
+// Store only model identifiers and display names, never CLI output or credentials.
+async function getModelCatalog(provider: "codex" | "agy", load: () => Promise<ModelList>) {
+  const file = path.join(config.configDir, "assistant", provider + "-models.json");
+  let status: CatalogStatus = "unavailable";
+  try {
+    const models = modelList.parse(await load());
+    if (models.length > 0) {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file + ".tmp", JSON.stringify(models));
+        fs.renameSync(file + ".tmp", file);
+      } catch { /* Discovery still succeeds if the cache cannot be saved. */ }
+      return { models, status: "ok" as const, cached: false };
+    }
+  } catch (error) {
+    const e = error as Error & { stderr?: string; stdout?: string };
+    if (/please sign in|authentication required|not signed in|invalid_grant/i.test([e?.message, e?.stderr, e?.stdout].join(" "))) {
+      status = "auth_required";
+    }
+  }
+  try {
+    const models = modelList.parse(JSON.parse(fs.readFileSync(file, "utf8")));
+    return { models, status, cached: models.length > 0 };
+  } catch {
+    return { models: [], status, cached: false };
+  }
+}
+
+// Refresh each CLI independently; preserve its last successful catalog on failure.
 assistantRouter.get("/models", async (c) => {
   const codex = async () => {
     const driver = new CodexDriver(() => {});
     try { return await driver.listModels(); } finally { driver.close(); }
   };
   const agy = async () => {
-    // Windows desktop apps may start before the user's PowerShell profile adds
-    // LocalAppData\agy\bin to PATH. Resolve the installed CLI directly there
-    // so the model catalog uses the same executable as `agy login`.
-    const localAppData = process.env.LOCALAPPDATA || (process.env.USERPROFILE ? path.join(process.env.USERPROFILE, "AppData", "Local") : "");
-    const installedAgy = process.platform === "win32" && localAppData ? path.join(localAppData, "agy", "bin", "agy.exe") : "agy";
-    const bin = process.env.AGY_BIN || (installedAgy !== "agy" && fs.existsSync(installedAgy) ? installedAgy : "agy");
-    const { stdout } = await promisify(execFile)(bin, ["models"], { timeout: 15_000, maxBuffer: 512_000 });
+    const { stdout } = await promisify(execFile)(resolveAgyBin(), ["models"], { timeout: 15_000, maxBuffer: 512_000 });
     const models = new Map<string, string>();
     for (const line of stdout.split(/\r?\n/)) {
       const [slug, name] = line.split("\t");
@@ -79,11 +106,12 @@ assistantRouter.get("/models", async (c) => {
     }
     return [...models].map(([id, name]) => ({ id, name }));
   };
-  const [a, b] = await Promise.allSettled([codex(), agy()]);
-  const agyError = b.status === "rejected" && b.reason instanceof Error
-    ? ((b.reason as Error & { stderr?: string; stdout?: string }).stderr || (b.reason as Error & { stdout?: string }).stdout || b.reason.message).slice(-500)
-    : null;
-  return c.json({ codex: a.status === "fulfilled" ? a.value : [], agy: b.status === "fulfilled" ? b.value : [], agyError });
+  const [a, b] = await Promise.all([getModelCatalog("codex", codex), getModelCatalog("agy", agy)]);
+  return c.json({
+    codex: a.models, agy: b.models,
+    status: { codex: a.status, agy: b.status },
+    cached: { codex: a.cached, agy: b.cached },
+  });
 });
 
 assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), running: runningSessionId() }));

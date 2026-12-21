@@ -81,12 +81,23 @@ export function ModelEffortMenu({
   const t = useT();
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<AssistantModels | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [loading, setLoading] = useState(false);
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    fetchAssistantModels().then((models) => { if (alive) setCatalog(models); }).catch(() => { if (alive) setCatalog({ codex: [], agy: [] }); });
+    setLoading(true);
+    fetchAssistantModels().then((models) => {
+      if (alive) setCatalog(models);
+    }).catch(() => {
+      if (alive) setCatalog((previous) => ({
+        codex: previous?.codex ?? [], agy: previous?.agy ?? [],
+        status: { codex: "unavailable", agy: "unavailable" },
+        cached: { codex: !!previous?.codex.length, agy: !!previous?.agy.length },
+      }));
+    }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [open]);
+  }, [open, refresh]);
   // ★上に開くメニューが、狭いパネルでは画面上のメニューバーの下に隠れて、上の項目を選べなかった（2026-11-19 の点検）。
   //   開くときに、ボタンの上からメニューバーの下までの高さに収め、はみ出す分は中でスクロールする
   const [maxH, setMaxH] = useState<number | undefined>(undefined);
@@ -186,9 +197,18 @@ export function ModelEffortMenu({
                   <span>{entry.name}</span>{agent === provider && agentModel === entry.id && <Icon name="check" />}
                 </button>
               ))}
-              {catalog && catalog[provider].length === 0 && <div className={styles.usageNote}>{t("assistant.models_unavailable")}</div>}
+              {catalog && (catalog.status?.[provider] === "auth_required" || catalog.status?.[provider] === "unavailable" || catalog[provider].length === 0) && (
+                <div className={styles.usageNote} role="status">
+                  {t(catalog.status?.[provider] === "auth_required" ? "assistant.models_auth_required" : "assistant.models_unavailable")}
+                  {provider === "agy" && catalog.status?.agy === "auth_required" && <div>{t("assistant.agy_login_hint")}</div>}
+                  {catalog.cached?.[provider] && <div>{t("assistant.models_cached")}</div>}
+                </div>
+              )}
             </div>
           ))}
+          <button type="button" role="menuitem" className={styles.modelMenuItem} disabled={loading} onClick={() => setRefresh((v) => v + 1)}>
+            {t(loading ? "assistant.models_loading" : "assistant.models_refresh")}
+          </button>
           {agent === "claude" && <>
           <div className={styles.modelMenuSeparator} role="separator" />
           {/* ★Effort を縦に開くと、パネルの上で一覧が切れた（2026-11-19）。横に並べて選ぶ */}

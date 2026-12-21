@@ -2333,7 +2333,7 @@ export function fetchAssistantSessions(): Promise<{ sessions: AssistantSessionSu
 }
 
 export type AssistantAgent = "claude" | "codex" | "agy";
-export type AssistantModels = { codex: { id: string; name: string }[]; agy: { id: string; name: string }[]; agyError?: string | null };
+export type AssistantModels = { codex: { id: string; name: string }[]; agy: { id: string; name: string }[]; status?: Record<"codex" | "agy", "ok" | "auth_required" | "unavailable">; cached?: Record<"codex" | "agy", boolean> };
 export function fetchAssistantModels(): Promise<AssistantModels> {
   return request("/api/assistant/models", { cache: "no-store" });
 }

@@ -1,11 +1,26 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import readline from "node:readline";
+import fs from "node:fs";
+import path from "node:path";
 import type { AgentEvent } from "./agent-events.js";
 
 type Frame = Record<string, unknown>;
 const object = (v: unknown): Frame => v !== null && typeof v === "object" && !Array.isArray(v) ? v as Frame : {};
 export type AcpMcpServer = { name: string; command: string; args: string[]; env: { name: string; value: string }[] };
 export type AcpPermission = { toolCall: Frame; options: { optionId: string; name: string; kind: string }[] };
+
+/** Use the same executable for discovery and conversations. */
+export function resolveAgyBin(): string {
+  if (process.env.AGY_BIN) return process.env.AGY_BIN;
+  if (process.platform === "win32") {
+    const local = process.env.LOCALAPPDATA || (process.env.USERPROFILE && path.join(process.env.USERPROFILE, "AppData", "Local"));
+    if (local) {
+      const installed = path.join(local, "agy", "bin", "agy.exe");
+      if (fs.existsSync(installed)) return installed;
+    }
+  }
+  return "agy";
+}
 
 /** ACP driver. Server requests are denied until a caller supplies an explicit approval handler. */
 export class AgyDriver {
@@ -17,7 +32,7 @@ export class AgyDriver {
   private closed = false;
   get process(): ChildProcessWithoutNullStreams { return this.child; }
   constructor(private readonly onEvent: (event: AgentEvent) => void, private readonly options: { bin?: string; env?: NodeJS.ProcessEnv; onPermission?: (request: AcpPermission) => Promise<string | null> } = {}) {
-    this.child = spawn(options.bin ?? process.env.AGY_BIN ?? "agy", ["acp"], { env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn(options.bin ?? resolveAgyBin(), ["acp"], { env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
     this.child.stderr.resume();
     readline.createInterface({ input: this.child.stdout }).on("line", (line) => {
       try { this.receive(object(JSON.parse(line))); } catch { this.fail(new Error("Invalid agy response")); }
