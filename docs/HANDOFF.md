@@ -1,5 +1,10 @@
 # 引き継ぎ（今の状態。2026-12-21）
 
+## 2026-12-21: 起動復旧
+
+- 本人から起動しないとの報告。to-fu の unibridge プロセスは存在せず、backend も接続拒否だった。対話型の一時タスクから `start-app.ps1` を起動して復旧。画面 `/ub-build` は `3911d29`、backend `/health` は正常（15:29 JST）。一時タスクは削除済み。停止の原因は未確定。
+- agy の一覧は復旧後も認証エラーで空。Codex の一覧は取得できた。
+
 ## 2026-12-21: Windows で agy の認証コンテキストを確認
 
 - `6538d5e` で Windows 標準の実行ファイル場所を直接使うようにしたが、アプリの一覧は空のまま。`3911d29` で `/api/assistant/models` に CLI のエラー本文を追加し、実行中 backend が `Please sign in to view available models` を受け取っていると確認。
