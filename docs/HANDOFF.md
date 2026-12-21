@@ -1,5 +1,9 @@
 # 引き継ぎ（今の状態。2026-12-21）
 
+## 2026-12-21: main への統合
+
+- 本人の明示指示により、従来の push 保留を解除。作業ブランチは main → feat/editor-tool-integration → feat/a2ui-trial の祖先関係にあり、全変更を main に fast-forward で統合する。統合済みブランチは整理する。
+
 ## 2026-12-21: agy 再認証完了
 
 - 本人が Windows デスクトップで `agy acp --login` の OAuth 操作を完了。16:34 JST、反映済み Unibridge の実モデル API で agy 8 系列（Gemini 4、Orchestrator 2、Claude 2）の新規取得、status=ok、cached=false を確認。Codex も OK。モデル一覧の認証問題は解消。再認証のタスク定義を削除済み。
@@ -52,7 +56,7 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
 
 ## 今どこまでできたか
 
-- ブランチ `feat/a2ui-trial`（**push はしない**。本人の指示）。`b323cbb` で REQ-398 をローカル commit 済み、作業木はクリーン。
+- 当時のブランチ `feat/a2ui-trial`（現在の push 方針は冒頭参照）。`b323cbb` で REQ-398 をローカル commit 済み、作業木はクリーン。
 - **REQ-398（環境移行機能と移行前安全チェック）を実装し、自動テスト・Playwright E2E・画面確認を通した（2026-12-12）**:
   - 仕様は `SPEC.md` 19c、判断と戻し方は `docs/decisions.md`（2026-12-12）。
   - 追加・更新した機能:
