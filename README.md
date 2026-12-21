@@ -4,25 +4,9 @@ Unity をブラウザから操作するための Web アプリケーションで
 
 Unity が動く PC に unibridge をセットアップし、同じ LAN や Tailscale 経由で接続します。
 
-## 画面イメージ
-
-### Web UI — アバター編集
-
-衣装を着たアバターの Scene、Hierarchy、Inspector、BlendShape の編集画面です。
-
 ![Web UI のアバター編集画面](docs/screenshots/avatar-ui.png)
 
-### Web UI — ワールド編集
-
-デモ用の Unity プロジェクトを実際に開き、Scene・Hierarchy・Inspector・ファイルパネルを表示した画面です。
-
 ![Web UI の編集画面](docs/screenshots/web-ui.png)
-
-### Windows アプリ
-
-Windows アプリの設定画面です。
-
-![Windows アプリの設定画面](docs/screenshots/windows-settings.png)
 
 ## 主な機能
 
@@ -44,6 +28,8 @@ Windows アプリの設定画面です。
 ## セットアップ
 
 ### Windows アプリ
+
+![Windows アプリの設定画面](docs/screenshots/windows-settings.png)
 
 Windows では WinUI 3 の常駐アプリを利用できます。Web 画面、バックエンド、Redis の起動・停止と設定をまとめて管理します。
 
