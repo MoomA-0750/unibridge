@@ -1,15 +1,16 @@
 # 引き継ぎ（今の状態。2026-12-21）
 
-## 2026-12-21: Windows で agy のモデル一覧を解決
+## 2026-12-21: Windows で agy の認証コンテキストを確認
 
-- ログイン後、to-fu の SSH からは `agy login --status` と `agy models` が成功する一方、Unibridge の `/api/assistant/models` では `agy: []` のまま。Windows GUI アプリ起動時の PATH に依存しないよう、標準インストール先 `%LOCALAPPDATA%\agy\bin\agy.exe` を直接使う変更を実装。`LOCALAPPDATA` が無い場合は `USERPROFILE\AppData\Local` から組み立て、`AGY_BIN` は引き続き優先する。
-- backend の型検査と既存 multi-agent check は通過。変更を to-fu に反映し、実 API の一覧を再確認する。
+- `6538d5e` で Windows 標準の実行ファイル場所を直接使うようにしたが、アプリの一覧は空のまま。`3911d29` で `/api/assistant/models` に CLI のエラー本文を追加し、実行中 backend が `Please sign in to view available models` を受け取っていると確認。
+- to-fu の SSH シェルでは `agy models` が成功。PowerShell の対話型タスクからも `agy login --status` は成功するが `agy models` がサインイン要求になる。つまり CLI のログイン状態が SSH シェルと Unibridge 起動側で共有されていない。PATH 解決だけでは直らない。
+- 本人操作待ち: to-fu の Windows デスクトップで、ログイン済みの PowerShell と同じシェルから `agy models` が成功することを確認し、そのシェルから `C:\Users\MoomA\ub-app\start-app.ps1` を起動する（実行中の仕事が無いとき）。この起動環境で `/api/assistant/models` を再確認する。現状の診断項目 `agyError` は原因確認用。
 
 ## 2026-12-21: to-fu への反映
 
 - `29fcc31` を Windows 用に組み、to-fu の `C:\Users\MoomA\ub-app\install` へ反映済み。画面 `/ub-build` は `29fcc31`、backend `/health` は正常。AI パネルに統合メニューが出る。環境移行機能（REQ-398）も含む。appshelf のインストーラーは更新していない。
 - 反映前に仕事と全会話の返答が無いことを確認。Windows の同じ起動環境で、Codex は実モデルで赤い画像の認識と、偽 backend に対する MCP の許可・実行が通った。agy のログイン後も Unibridge のモデル一覧だけ空だったため、Windows の GUI 起動 PATH に依存しないよう標準インストール先を直接解決する変更を行った（詳細は次の節）。週間枠は Gemini・Claude/GPT とも 0%（それぞれ 12 月 25 日 17:45 頃・20:22 頃、日本時間まで）。
-- 本人操作待ち: なし。モデル一覧修正の反映後に実 API の表示を確認する。agy の実際の返答・画像・MCP は枠の回復後に試す。確認一覧 `~/.local/state/agent-mode/queue/2026-12-21/unibridge-29fcc31b.md` に記録。
+- 本人操作待ち: Windows デスクトップのログイン済み PowerShell から `agy models` と Unibridge 起動を行い、実 API の一覧を確認する。agy の実際の返答・画像・MCP は枠の回復後に試す。確認一覧 `~/.local/state/agent-mode/queue/2026-12-21/unibridge-29fcc31b.md` に記録。
 - 戻す場合: 仕事が無いことを確かめて `C:\Users\MoomA\ub-app\install\unibridge.exe --quit`、現在の `install` の `packages`・`frontend`・`unity-editor`・`tool-data` を別名で退避し、`C:\Users\MoomA\ub-app\install-prev-20261123-lib` の同名 4 フォルダを戻し、`C:\Users\MoomA\ub-app\start-app.ps1` で起動。これは直前の `9fc31fb`。前の退避は `install-prev-20261123-lib2`、さらにその前の退避は `install-prev-preserved-20261221`。設定・データは移さない。
 - ビルド・入れ替え・確認用の scheduled task とローカルの SSH 転送は終了。ビルド前の `stage-lib` は `stage-lib-before-20261221` に残した。
 
