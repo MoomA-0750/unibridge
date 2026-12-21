@@ -424,7 +424,7 @@ async function paneWidths() {
   // 切れていて（…）、見えている幅が数文字に満たない名前
   const unreadable = () => tree.evaluate((u) => [...u.querySelectorAll('[class*="hierarchyNameText"]')].filter((n) => n.scrollWidth > n.clientWidth && n.clientWidth < 32).map((n) => n.textContent));
   const before = await widths();
-  const from = await page.getByRole("tab", { name: /^Claude/ }).boundingBox();
+  const from = await page.getByRole("tab", { name: /^AI/ }).boundingBox();
   const to = await page.locator(".dv-groupview").filter({ has: page.getByRole("tab", { name: /^Scene/ }) }).first().boundingBox();
   await page.mouse.move(from.x + 20, from.y + from.height / 2);
   await page.mouse.down();
@@ -434,7 +434,7 @@ async function paneWidths() {
   const split = await widths();
   assert.equal(split.length, before.length + 1, "分かれた");
   assert.equal(split[0], before[0], "左は変わらない");
-  const claude = page.locator(".dv-tab", { hasText: "Claude" }).first();
+  const claude = page.locator(".dv-tab", { hasText: "AI" }).first();
   await claude.hover();
   await claude.locator("svg").last().click();
   await page.waitForTimeout(1000);

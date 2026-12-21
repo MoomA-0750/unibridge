@@ -345,7 +345,7 @@ export const en: Record<keyof typeof ja, string> = {
   "upload.blueprint.list_failed": "Could not load your avatars from VRChat",
   "upload.blueprint.attach_label": "{name}: Blueprint ID {id}",
   "upload.blueprint.detach_label": "{name}: detach Blueprint ID",
-  "panel.assistant": "Claude",
+  "panel.assistant": "AI",
   "browser.keyboard_toggle": "Show or hide the keyboard",
   "browser.open_in_client": "Open in this device's browser",
   "panel.downloads": "Files",

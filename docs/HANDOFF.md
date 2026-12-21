@@ -1,5 +1,13 @@
 # 引き継ぎ（今の状態。2026-12-12）
 
+## 2026-12-21: AI パネルの複数エージェント対応（未完了）
+
+- 本人の依頼: Claude に加えて Codex と agy を使えるようにし、パネル名を AI にする。
+- パネル名は日英の辞書と E2E のタブ選択を AI に変更し、仕様の節名を直した。表示以外は Claude のまま。
+- 未実装: Codex・agy の選択、起動、会話の保存・再開、イベント、キャンセル、画像、Unity の MCP、許可モードなど。現状はまだ両者を使えない。
+- 次: `packages/backend/src/assistant/claude.ts` と `routes/assistant.ts`、`AssistantPanel.tsx` を起点に各 CLI の仕様と MCP・許可の仕組みを確かめて実装し、既存会話の互換性と各エージェントの動作を試験する。`agy --help` は stream-json と resume を、`codex exec --help` は JSONL と resume を示すが、Claude と同じ形式とは限らない。
+- 検証済み: `node scripts/check-ui-wording.mjs`、`git diff --check`。E2E は未実行。以下は前回の引き継ぎ。
+
 ## 目的
 
 unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワールドを改変する道具）を、本人が使いながら直していく。仕様の正本は `SPEC.md`。

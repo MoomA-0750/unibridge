@@ -355,7 +355,7 @@ export const ja = {
   "upload.blueprint.list_failed": "VRChat から自分のアバターを読み込めませんでした",
   "upload.blueprint.attach_label": "{name}: Blueprint ID {id}",
   "upload.blueprint.detach_label": "{name}: Blueprint ID を解除",
-  "panel.assistant": "Claude",
+  "panel.assistant": "AI",
   "browser.keyboard_toggle": "キーボードの表示・非表示",
   "browser.open_in_client": "この端末のブラウザで開く",
   "panel.downloads": "ファイル",
