@@ -30,6 +30,9 @@ const PROJECT = process.env.UNIBRIDGE_PROJECT || "";
 const NO_PROJECT = process.env.UNIBRIDGE_NO_PROJECT === "1" && !PROJECT;
 /** この MCP を起こした Claude パネルの会話（許可を聞くときに名乗る） */
 const SESSION = process.env.UNIBRIDGE_SESSION || "";
+// Other clients may not support Claude's permission-prompt-tool. In that case the MCP server
+// enforces permission itself, and refuses to run if it cannot bind the request to a session.
+const GUARD_TOOLS = process.env.UNIBRIDGE_GUARD_TOOLS === "1";
 const projectHeaders = {
   ...(PROJECT ? { "X-Unibridge-Project": PROJECT } : {}),
   // Claude パネルの中の道具だと名乗る（頼んだ仕事に返答の印が付き、返答ぶんをまとめて戻せる）
@@ -286,6 +289,15 @@ async function request(headers, method, path, body, label) {
 
 async function api(method, path, body) {
   return request(projectHeaders, method, path, body);
+}
+
+async function askToolPermission(toolName, input) {
+  const { id } = await api("POST", "/api/assistant/permission", { tool_name: toolName, input, ...(SESSION ? { session: SESSION } : {}) });
+  for (;;) {
+    const r = await api("GET", `/api/assistant/permission/${encodeURIComponent(id)}`);
+    if (r.decided) return r.allow === true;
+    await sleep(700);
+  }
 }
 
 /** 別のプロジェクトを名乗って読む（list_projects・browse_project・read_project_file） */
@@ -562,16 +574,10 @@ const tools = [
       required: ["tool_name"],
     },
     run: async ({ tool_name, input }) => {
-      const { id } = await api("POST", "/api/assistant/permission", { tool_name, input: input ?? {}, ...(SESSION ? { session: SESSION } : {}) });
-      for (;;) {
-        const r = await api("GET", `/api/assistant/permission/${encodeURIComponent(id)}`);
-        if (r.decided) {
-          return r.allow
-            ? { behavior: "allow", updatedInput: input ?? {} }
-            : { behavior: "deny", message: "The user declined this in unibridge." };
-        }
-        await sleep(700);
-      }
+      const allow = await askToolPermission(tool_name, input ?? {});
+      return allow
+        ? { behavior: "allow", updatedInput: input ?? {} }
+        : { behavior: "deny", message: "The user declined this in unibridge." };
     },
   },
   {
@@ -2547,7 +2553,7 @@ function send(msg) {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 
-const listed = tools.filter((t) => (IN_PANEL ? !t.outsideOnly : !t.chatOnly));
+const listed = tools.filter((t) => (IN_PANEL ? !t.outsideOnly : !t.chatOnly) && !(GUARD_TOOLS && t.name === "approve"));
 
 /** プロジェクトを開いていなくても使える道具（ブラウザ・BOOTH・X・落としたもの・別のプロジェクトを読む） */
 const PROJECTLESS_TOOLS = new Set([
@@ -2591,6 +2597,9 @@ async function handle(msg) {
     if (!tool) {
       return send({ jsonrpc: "2.0", id, error: { code: -32602, message: `unknown tool ${params?.name}` } });
     }
+    if (GUARD_TOOLS && tool.name === "approve") {
+      return send({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not available" } });
+    }
     if (NO_PROJECT && !PROJECTLESS_TOOLS.has(tool.name)) {
       return send({
         jsonrpc: "2.0",
@@ -2602,6 +2611,11 @@ async function handle(msg) {
       });
     }
     try {
+      if (GUARD_TOOLS) {
+        if (!IN_PANEL || !SESSION) throw new Error("Tool permission requires an active assistant session.");
+        const allow = await askToolPermission(`mcp__unibridge__${tool.name}`, params?.arguments ?? {});
+        if (!allow) throw new Error("The user declined this in unibridge.");
+      }
       const out = await tool.run(params?.arguments ?? {});
       // 絵などを返す道具は、中身をそのまま渡す
       if (out && typeof out === "object" && Array.isArray(out.__content)) {
