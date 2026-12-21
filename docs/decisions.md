@@ -2623,3 +2623,7 @@ Windows（to-fu）→ Arch Linux 移行に備えた環境移行（エクスポ�
 4. **`stopBlockers()` の Redis 未接続時高速化**:
    - `GET /api/migration/safety` やインポートが呼ぶ `stopBlockers()`（`packages/backend/src/lifecycle.ts`）が、従来は `queueKeys()` 分（起動時は 7 キュー）直列に 3 秒タイムアウトを待っていたため Redis 停止時に 21 秒以上詰まっていた。`redis.status === "ready"` 時のみ並列問い合わせするよう直し、Redis 未接続時でも即座に応答するようになった（`dev/checks/lifecycle.check.mts` で確認）。
 - **戻し方**: 関連ファイルと上記変更を `git revert` で戻せる（既存の `SPEC.md` 他機能・実プロジェクトデータには触れていない）。
+# 2026-12-21: AI のイベントの共通化（作業途中）
+
+- Codex の app-server と agy は Claude と異なるイベント形式を返すため、各形式を画面向けの共通イベントへ変換する基礎を分けた。agy は差分と最終結果の両方に同じ本文を含めるため、差分を受けた場合は最終結果の本文を重ねて出さない。
+- まだ接続や権限の方式は決めていない。Camp の Codex 駆動と ai-bridge の agy 実装を参考に、Unity の MCP と会話・許可を保って実装する。
