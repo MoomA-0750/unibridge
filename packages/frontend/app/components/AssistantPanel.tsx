@@ -17,6 +17,7 @@ import {
   fetchAssistantSessions,
   sendAssistantMessage,
   type AssistantMode,
+  type AssistantAgent,
   type AssistantMessage as Message,
   type AssistantSession,
   type AssistantSessionSummary,
@@ -414,6 +415,8 @@ export function AssistantPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [session, setSession] = useState<AssistantSession | null>(null);
+  const [newAgent, setNewAgent] = useState<AssistantAgent>("claude");
+  const activeAgent = currentId ? (session?.agent ?? "claude") : newAgent;
   // 送る前の文は、ページを更新しても残す
   const [draft, setDraft] = useSessionState("unibridge.assistant.draft");
   const [sending, setSending] = useState(false);
@@ -593,7 +596,7 @@ export function AssistantPanel() {
           // ★最後の返答だけを見ていて、返答中に送った発言で返答が分かれると、前の返答の変更を見落とした（2026-11-15）
           const from = runFrom.current ?? lastUserIndex(s.messages);
           runFrom.current = null;
-          const changed = s.messages.slice(Math.max(0, from)).some((m) =>
+          const changed = (s.agent !== undefined && s.agent !== "claude") || s.messages.slice(Math.max(0, from)).some((m) =>
             (m.tools ?? []).some((x) => CHANGING.has(x.name.replace(/^mcp__unibridge__/, "")) || /^(Bash|Edit|Write)$/.test(x.name)),
           );
           if (changed) {
@@ -669,14 +672,8 @@ export function AssistantPanel() {
   };
 
   const newSession = async () => {
-    try {
-      const s = await createAssistantSession();
-      await loadSessions();
-      select(s.id);
-      setSession({ ...s, running: false, permissions: [] });
-    } catch (e) {
-      setError(e);
-    }
+    select(null);
+    setAttachments([]);
   };
 
   // ★一覧の running は、どのプロジェクトの返答でも立つ。別のプロジェクトのタブの返答で、このタブから
@@ -693,7 +690,7 @@ export function AssistantPanel() {
     try {
       let id = currentId;
       if (!id) {
-        const s = await createAssistantSession();
+        const s = await createAssistantSession(newAgent);
         id = s.id;
         select(id);
       }
@@ -723,6 +720,7 @@ export function AssistantPanel() {
   const [choice, setChoice] = useState<AssistantChoice>(readChoice);
   const fileRef = useRef<HTMLInputElement>(null);
   const attach = async (files: Iterable<File>) => {
+    if (activeAgent !== "claude") return;
     const list = [...files].filter((f) => f.type.startsWith("image/")).slice(0, 8 - attachments.length);
     if (!list.length) return;
     setAttaching(true);
@@ -839,6 +837,11 @@ export function AssistantPanel() {
         </div>
       )}
       <div className={styles.assistantSessions}>
+        <select aria-label={t("assistant.agent")} value={activeAgent} disabled={!!currentId} onChange={(e) => { setNewAgent(e.target.value as AssistantAgent); setAttachments([]); }}>
+          <option value="claude">Claude</option>
+          <option value="codex">Codex</option>
+          <option value="agy">Antigravity</option>
+        </select>
         <button
           type="button"
           className={`${styles.button} ${styles.buttonSm} ${styles.assistantSessionSelect}`}
@@ -979,7 +982,7 @@ export function AssistantPanel() {
             <button
               type="button"
               className={styles.composerIconButton}
-              disabled={attaching || attachments.length >= 8}
+              disabled={activeAgent !== "claude" || attaching || attachments.length >= 8}
               onClick={() => fileRef.current?.click()}
               aria-label={t("assistant.attach")}
               title={t(attaching ? "assistant.attaching" : "assistant.attach")}
@@ -1045,23 +1048,23 @@ export function AssistantPanel() {
           </div>
         </div>
         <div className={styles.composerMeta}>
-          <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={session?.model} />
+          {activeAgent === "claude" && <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={session?.model} />}
           {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
-          <ModeMenu mode={mode} onChange={setMode} />
+          {activeAgent === "claude" && <ModeMenu mode={mode} onChange={setMode} />}
           {/* ★`(整理中 || 大きさ) && …` と書いていて、大きさが 0 の会話では式が数の 0 になり、輪の代わりに「0」の字だけが
               出て押せなかった（2026-11-19、本人の指摘）。会話があれば、0 でも輪を出す */}
           {/* 新しい会話でも最初から空の輪を出す（2026-11-19、本人の頼み） */}
-            <ContextRing
+            {activeAgent === "claude" && <ContextRing
               tokens={session?.context?.tokens ?? 0}
               compactAt={session?.compactAt ?? 150_000}
               // 引き継いだ回数も整理の回数に数える（どちらも会話を小さくした回数）
               compactions={(session?.context?.compactions ?? 0) + (session?.context?.handoffs ?? 0)}
               compacting={!!session?.compacting}
               handingOff={!!session?.handingOff}
-            />
+            />}
         </div>
         {/* 初めての人向けの説明。会話が始まったら出さない（スマホでは会話の場所が狭くなる） */}
-        {messages?.length === 0 && <p className={styles.previewHint}>{t("assistant.note")}</p>}
+        {messages?.length === 0 && <p className={styles.previewHint}>{t(activeAgent === "claude" ? "assistant.note" : "assistant.other_note")}</p>}
       </div>
     </div>
   );

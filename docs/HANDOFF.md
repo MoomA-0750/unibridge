@@ -1,17 +1,13 @@
 # 引き継ぎ（今の状態。2026-12-12）
 
-## 2026-12-21: AI パネルの複数エージェント対応（未完了）
+## 2026-12-21: AI パネルの複数エージェント対応
 
-- 本人の依頼: Claude に加えて Codex と agy を使えるようにし、パネル名を AI にする。
-- パネル名は日英の辞書と E2E のタブ選択を AI に変更し、仕様の節名を直した。表示以外は Claude のまま。
-- 未実装: Codex・agy の選択、起動、会話の保存・再開、イベント、キャンセル、画像、Unity の MCP、許可モードなど。現状はまだ両者を使えない。
-- イベント変換の基礎を追加: `packages/backend/src/assistant/agent-events.ts` は agy の init・応答差分・結果と Codex app-server の応答差分・ターン終了を共通形式にする。`dev/checks/assistant-agent-events.check.mts` と backend の型検査は通過。ただし **まだ駆動処理へ接続していない**。道具・許可などのイベントは未対応。
-- MCP の直接許可を追加: `UNIBRIDGE_GUARD_TOOLS=1` を付けた MCP は各道具を実行する前に既存の許可画面へ問い合わせる。セッションが無い・拒否・問い合わせ失敗なら実行しない。既存の Claude 用の起動には適用されない。`dev/checks/assistant-mcp-permission.check.mjs` と `assistant-guide.check.mts` は通過。新しい駆動側からこの環境変数を渡す部分は未実装。現時点では読み取りの道具も確認するため、使い勝手とモードの対応は接続時に調整・検証する。
-- Codex の駆動の基礎 `packages/backend/src/assistant/codex-driver.ts` を追加。app-server の初期化、会話の開始・再開（ID と作業場所を照合）、文字の差分、停止を扱う。未対応のサーバー要求は拒否する。`dev/checks/assistant-codex-driver.check.mts` は偽 app-server で開始・再開・誤った ID・応答・停止を確認し、backend の型検査も通過。**まだ画面・既存セッション管理・MCP・許可・画像に接続しておらず、実 Codex でも未確認**。終了時やエラーの既存の管理への伝達も接続時に実装する。
-- agy の ACP 駆動の基礎 `packages/backend/src/assistant/agy-driver.ts` を追加。会話開始・読み直し・文字の差分・中断要求、MCP の引数、許可要求の選択肢の受け渡しを扱う。許可を扱う側が無い・異なる会話・不正な選択なら取り消す。`dev/checks/assistant-agy-driver.check.mts` と型検査が通過。実 agy 1.6.1 の ACP 初期化・一時フォルダでの会話作成も確認（モデルへの発言や MCP は未確認）。**既存セッション管理・画面・MCP・許可・画像にはまだ接続していない**。実行中のプロセス終了の通知も接続時に必要。
-- 次: `packages/backend/src/assistant/claude.ts` と `routes/assistant.ts`、`AssistantPanel.tsx` を起点に各 CLI の仕様と MCP・許可の仕組みを確かめて実装し、既存会話の互換性と各エージェントの動作を試験する。`agy --help` は stream-json と resume を、`codex exec --help` は JSONL と resume を示すが、Claude と同じ形式とは限らない。
-- 流用の調査: `../camp/internal/session/codex.go` は app-server の会話再開・イベント・承認・中断の実装と試験があり、Codex 駆動の参考になる。`../ai-bridge/ai_bridge_codex.py`・`ai_bridge_agy.py` は Codex / agy のイベント処理と試験の参考になるが、同中継は会話を保存せず組み込み道具を無効にするため、Unity プロジェクトを操作するこのパネルにそのまま差し替えられない。`../cc-kit` は Claude の起動・記録の TypeScript 見本。Camp は Go、ai-bridge は Python なので TypeScript へ移す必要がある。Codex の MCP は Camp でも個別承認されない旨の注記があり、unibridge の許可の扱いを別に設計・検証する。
-- 検証済み: `node scripts/check-ui-wording.mjs`、`git diff --check`。E2E は未実行。以下は前回の引き継ぎ。
+- Claude・Codex・Antigravity CLI（agy）を新しい会話の前に選べる。以前の会話は Claude として開く。Codex は app-server、agy は ACP を使い、会話の保存・再開・停止と MCP の許可を既存の会話管理へ接続した。仕様は `SPEC.md` 18 節。戻すなら今回の commit を revert する（過去の会話は削除されない）。
+- 検証: 偽エージェントによる会話開始・再開・待機中の発言・停止、駆動、MCP の許可／拒否、型検査、日英辞書、既存 Claude の引き継ぎ試験。模擬 backend と Chromium で Codex 選択・会話作成・送信を確認。実 Codex は一時フォルダで回答と会話再開を確認し、偽 backend の MCP を許可つきで呼んだ。実 agy は ACP 開始・既定モード・再開・MCP の接続を確認したが、回答は使用量上限だったため、モデルを使う MCP 呼び出しは未確認。
+- 制約: Codex・agy は画像添付、モデル選択、Claude 専用のプラグインとフックを持たない。Codex は読み取り専用とし、MCP 以外の変更要求を断る。agy の操作確認は内容が分からないと断る。MCP は読み取りも含めて毎回許可を求める。道具の進行・完了の詳細はまだ Claude と同等ではない。プロジェクトが異なる画面からはその会話に送れない。
+- 残り: agy の枠が戻ったら、本物の回答・MCP 呼び出し・許可・中断を使い捨て環境で確認する。Codex・agy の画像、モデル選択、操作の進行表示と Claude フック相当の追加は未実装。
+- 画面試験の最初に一時 backend が既存 Redis に接続し、残っていた `menu-items` と `screenshot` の 2 ジョブを project_not_open で失敗させた。Unity は起動せずプロジェクトは変更していない。一時 backend と画面サーバーは停止済み。以後の画面試験は API の模擬応答を使用した。今後は実行前に Redis も独立させる。
+- 以下は前回の引き継ぎ（この節と食い違う現在地は上を優先）。
 
 ## 目的
 

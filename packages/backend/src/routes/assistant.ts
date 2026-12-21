@@ -59,9 +59,11 @@ assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), runni
 assistantRouter.get("/usage", (c) => c.json({ limits: assistantUsageLimits() }));
 
 // 新しく始める。いま開いているプロジェクトがあれば結び付ける
-assistantRouter.post("/sessions", (c) => {
+assistantRouter.post("/sessions", async (c) => {
   const project = getCurrentProject();
-  return c.json(createSession(project?.id ?? null), 201);
+  const body = (await c.req.json().catch(() => ({})) ?? {}) as { agent?: unknown };
+  if (body.agent !== undefined && (typeof body.agent !== "string" || !["claude", "codex", "agy"].includes(body.agent))) return c.json({ error: "Unknown agent" }, 400);
+  return c.json(createSession(project?.id ?? null, body.agent as "claude" | "codex" | "agy" | undefined), 201);
 });
 
 assistantRouter.get("/sessions/:id", (c) => {
@@ -105,11 +107,14 @@ assistantRouter.post(
     const busy = runningSessionId();
     if (busy && busy !== c.req.param("id")) return c.json(apiError("assistant_busy"), 409);
     const { message: text, mode, images, model, effort } = c.req.valid("json");
+    const selected = sessionView(c.req.param("id"));
+    if (selected?.agent && selected.agent !== "claude" && images?.length) return c.json({ error: "Images are not supported by this agent yet" }, 400);
     const message = [text.trim(), ...(images ?? []).map((id) => `[[unibridge-image:${id}]]`)].filter(Boolean).join("\n\n");
     if (!message) return c.json({ error: "empty message" }, 400);
     const project = getCurrentProject();
+    if (selected?.agent && selected.agent !== "claude" && selected.projectId !== (project?.id ?? null)) return c.json(apiError("project_switched"), 409);
     try {
-      askAssistant(c.req.param("id"), message, mode, project ? { id: project.id, name: project.name, path: project.path } : null, { model, effort });
+      askAssistant(c.req.param("id"), message, selected?.agent && selected.agent !== "claude" ? "manual" : mode, project ? { id: project.id, name: project.name, path: project.path } : null, { model, effort });
     } catch (e) {
       if (e instanceof Error && e.message === "assistant_busy") return c.json(apiError("assistant_busy"), 409);
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);

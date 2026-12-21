@@ -248,7 +248,7 @@ export function TaskCenter({ status }: { status: UnityStatusResponse | null }) {
           {data?.assistant && (
             <li className={styles.taskRow}>
               <div className={styles.taskRowHead}>
-                <span className={styles.taskKind}>Claude</span>
+                <span className={styles.taskKind}>AI</span>
                 <span className={styles.taskName}>{data.assistant.title ? tReason(data.assistant.title) : t("tasks.assistant")}</span>
                 {panelHost && (
                   <button type="button" className={`${styles.button} ${styles.buttonSm}`} onClick={() => panelHost.showPanel("assistant")}>

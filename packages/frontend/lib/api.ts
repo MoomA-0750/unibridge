@@ -2299,6 +2299,7 @@ export type AssistantSession = {
   /** 変わったかどうかの印（送り返すと、同じなら中身を受け取らない） */
   etag?: string;
   id: string;
+  agent?: AssistantAgent;
   title: string;
   projectId: string | null;
   messages: AssistantMessage[];
@@ -2330,8 +2331,9 @@ export function fetchAssistantSessions(): Promise<{ sessions: AssistantSessionSu
   return request("/api/assistant/sessions", { cache: "no-store" });
 }
 
-export function createAssistantSession(): Promise<AssistantSession> {
-  return request("/api/assistant/sessions", { method: "POST" });
+export type AssistantAgent = "claude" | "codex" | "agy";
+export function createAssistantSession(agent: AssistantAgent = "claude"): Promise<AssistantSession> {
+  return request("/api/assistant/sessions", { method: "POST", body: JSON.stringify({ agent }) });
 }
 
 /** `etag` を渡すと、変わっていなければ `{ unchanged: true }` だけが返る */

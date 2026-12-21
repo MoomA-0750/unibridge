@@ -2553,7 +2553,7 @@ function send(msg) {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 
-const listed = tools.filter((t) => (IN_PANEL ? !t.outsideOnly : !t.chatOnly) && !(GUARD_TOOLS && t.name === "approve"));
+const listed = tools.filter((t) => (IN_PANEL ? (!t.outsideOnly || (GUARD_TOOLS && t.name === "get_guide")) : !t.chatOnly) && !(GUARD_TOOLS && t.name === "approve"));
 
 /** プロジェクトを開いていなくても使える道具（ブラウザ・BOOTH・X・落としたもの・別のプロジェクトを読む） */
 const PROJECTLESS_TOOLS = new Set([

@@ -6,6 +6,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const req = JSON.parse(line);
   if (req.method === "initialize") send({ id: req.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
   if (req.method === "session/new") send({ id: req.id, result: { sessionId: "agy1" } });
+  if (req.method === "session/set_mode") send({ id: req.id, result: {} });
   if (req.method === "session/load") {
     send({ method: "session/update", params: { sessionId: req.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old" } } } });
     send({ id: req.id, result: {} });

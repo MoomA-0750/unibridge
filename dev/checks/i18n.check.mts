@@ -99,7 +99,7 @@ console.log("i18n: ok");
   assert.equal(localizeReason("ja", 'ub:unity.nope.unknown{"a":"1"} Something failed'), "Something failed");
   assert.equal(localizeReason("ja", "plain text"), "plain text");
   // 前後の文は残す・キーそのもの（ジョブの名前）も引ける
-  assert.equal(localizeReason("en", "Upload: ub:job_label.revert_claude_reply{} Revert Claude's reply"), "Upload: Revert Claude's reply");
+  assert.equal(localizeReason("en", "Upload: ub:job_label.revert_claude_reply{} Revert Claude's reply"), "Upload: Revert AI's reply");
   assert.equal(localizeReason("ja", 'ub:job_label.write_back_blueprint_id{"id":"avtr_1"} x'), "アップロードしたアバターの Blueprint ID（avtr_1）の書き戻し");
   // backend の CodedError（MESSAGES の code）も同じ形で運べる
   assert.equal(localizeReason("ja", errorText(new CodedError("stale_view", {}))), ja["error.stale_view"]);

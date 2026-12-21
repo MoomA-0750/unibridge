@@ -15,6 +15,7 @@ export class AgyDriver {
   private session = "";
   private loading = false;
   private closed = false;
+  get process(): ChildProcessWithoutNullStreams { return this.child; }
   constructor(private readonly onEvent: (event: AgentEvent) => void, private readonly options: { bin?: string; env?: NodeJS.ProcessEnv; onPermission?: (request: AcpPermission) => Promise<string | null> } = {}) {
     this.child = spawn(options.bin ?? process.env.AGY_BIN ?? "agy", ["acp"], { env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
     this.child.stderr.resume();
@@ -88,6 +89,7 @@ export class AgyDriver {
       const id = resumeId ?? result.sessionId;
       if (typeof id !== "string" || !id) throw new Error("agy returned no session ID");
       this.session = id;
+      await this.request("session/set_mode", { sessionId: id, modeId: "default" });
       return id;
     } finally { this.loading = false; }
   }

@@ -30,4 +30,16 @@ try {
   await waiting.interrupt();
   assert.deepEqual(await stopped, { type: "done", error: "interrupted" });
 } finally { waiting.close(); }
+for (const guardedMcp of [false, true]) {
+  const received: AgentEvent[] = [];
+  let doneApproval!: () => void;
+  const complete = new Promise<void>((resolve) => { doneApproval = resolve; });
+  const approval = new CodexDriver((event) => { received.push(event); if (event.type === "done") doneApproval(); }, { bin, guardedMcp, env: { ...process.env, FAKE_MCP_APPROVAL: "1" } });
+  try {
+    await approval.start(cwd);
+    await approval.sendMessage("test");
+    await complete;
+    assert.deepEqual(received[0], { type: "text", text: guardedMcp ? "accept" : "denied" });
+  } finally { approval.close(); }
+}
 console.log("assistant Codex driver: OK");

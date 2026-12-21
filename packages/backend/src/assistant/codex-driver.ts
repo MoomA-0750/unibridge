@@ -15,15 +15,16 @@ export class CodexDriver {
   private turn = "";
   private closed = false;
   private interruptRequested = false;
+  get process(): ChildProcessWithoutNullStreams { return this.child; }
 
-  constructor(private readonly onEvent: (event: AgentEvent) => void, options: { bin?: string; env?: NodeJS.ProcessEnv } = {}) {
+  constructor(private readonly onEvent: (event: AgentEvent) => void, private readonly options: { bin?: string; env?: NodeJS.ProcessEnv; guardedMcp?: boolean; onServerRequest?: (method: string, params: Frame) => void } = {}) {
     this.child = spawn(options.bin ?? process.env.CODEX_BIN ?? "codex", ["app-server"], {
       env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"],
     });
     // Drain stderr, but do not surface it to the UI: it can contain private paths or credentials.
     this.child.stderr.resume();
     readline.createInterface({ input: this.child.stdout }).on("line", (line) => {
-      try { this.receive(object(JSON.parse(line))); } catch { this.fail(new Error("Invalid Codex response")); }
+      try { const frame = object(JSON.parse(line)); if (frame.id !== undefined && typeof frame.method === "string") options.onServerRequest?.(frame.method, object(frame.params)); this.receive(frame); } catch { this.fail(new Error("Invalid Codex response")); }
     });
     this.child.on("error", (error) => this.fail(error));
     this.child.on("close", () => this.fail(new Error("Codex process exited")));
@@ -61,6 +62,13 @@ export class CodexDriver {
       return;
     }
     if (frame.id !== undefined && typeof frame.method === "string") {
+      const p = object(frame.params);
+      const schema = object(p.requestedSchema);
+      if (this.options.guardedMcp && frame.method === "mcpServer/elicitation/request" && p.serverName === "unibridge" && p.mode === "form" && typeof p.message === "string" && /^Allow the unibridge MCP server to run tool "[a-zA-Z0-9_]+"\?$/.test(p.message) && schema.type === "object" && Object.keys(object(schema.properties)).length === 0 && !schema.required) {
+        // The MCP process itself asks the user before it performs any operation.
+        this.send({ id: frame.id, result: { action: "accept", content: {} } });
+        return;
+      }
       // Until the UI can display and answer Codex's own requests, never approve implicitly.
       this.send({ id: frame.id, error: { code: -32601, message: "This request is not supported" } });
       return;
@@ -85,10 +93,12 @@ export class CodexDriver {
     this.pending.clear();
   }
 
-  async start(cwd: string, resumeId?: string): Promise<string> {
+  async start(cwd: string, resumeId?: string, config?: Frame): Promise<string> {
     await this.request("initialize", { clientInfo: { name: "unibridge", title: "unibridge", version: "1" } });
     this.send({ method: "initialized" });
-    const result = await this.request(resumeId ? "thread/resume" : "thread/start", resumeId ? { threadId: resumeId, cwd } : { cwd });
+    const params = { cwd, approvalPolicy: "untrusted", sandbox: "read-only", ...(config ? { config } : {}), ...(resumeId ? { threadId: resumeId } : {}) };
+    const result = await this.request(resumeId ? "thread/resume" : "thread/start", params);
+    if (result.approvalPolicy !== "untrusted" || object(result.sandbox).type !== "readOnly") throw new Error("Codex did not apply the requested permissions");
     const thread = object(result.thread);
     if (typeof thread.id !== "string" || !thread.id || (resumeId && thread.id !== resumeId)) throw new Error("Codex returned the wrong thread");
     if (typeof thread.cwd !== "string" || path.resolve(thread.cwd) !== path.resolve(cwd)) throw new Error("Codex returned the wrong working directory");
