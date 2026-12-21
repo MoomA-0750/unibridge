@@ -2654,3 +2654,8 @@ Windows（to-fu）→ Arch Linux 移行に備えた環境移行（エクスポ�
 - アプリとモデルを一つのメニューで選ぶ。CLI の更新に追従できるよう、Codex は app-server の `model/list`、agy は `agy models` の一覧を使い、取得できない場合も各アプリの既定を選べる。別のアプリを選ぶと元の会話を残して新しい会話にする。
 - Codex は画像を data URL、agy は ACP の image ブロックで送る。Codex の実モデルで赤い画像の回答を確認。agy の実モデルは週間枠が尽きているため、入力形式を偽 ACP で検査し、実モデルの選択だけ確認した。
 - agy は画面の許可モードを ACP に渡し、Codex・agy の操作イベントを会話に表示する。停止は各 CLI の中断を優先し、応じなければプロセスを終了する。Codex の MCP 外の書き換えと Claude 固有のフックは引き続き差がある。
+
+# 2026-12-21: AI パネルの to-fu 反映
+
+- `29fcc31` を Windows 向けに組み、to-fu の `ub-app\install` に反映。直前の 4 フォルダは `install-prev-20261123-lib` に退避し、古い退避も別名で保存した。戻し方は `docs/HANDOFF.md`。
+- 実際の起動環境で Codex の画像認識と偽 backend を使う MCP の実行・許可が通過。agy は通常起動のログオン環境で認証切れと判定されるため、本人のログインが必要。SSH のログオン側ではログイン済みと判定されるが、通常起動側の ACP では `Authentication required` が再現する。週間枠も尽きており、枠の回復後に実際の返答を確認する。

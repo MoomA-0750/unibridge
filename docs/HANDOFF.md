@@ -1,4 +1,12 @@
-# 引き継ぎ（今の状態。2026-12-12）
+# 引き継ぎ（今の状態。2026-12-21）
+
+## 2026-12-21: to-fu への反映
+
+- `29fcc31` を Windows 用に組み、to-fu の `C:\Users\MoomA\ub-app\install` へ反映済み。画面 `/ub-build` は `29fcc31`、backend `/health` は正常。AI パネルに統合メニューが出る。環境移行機能（REQ-398）も含む。appshelf のインストーラーは更新していない。
+- 反映前に仕事と全会話の返答が無いことを確認。Windows の同じ起動環境で、Codex は実モデルで赤い画像の認識と、偽 backend に対する MCP の許可・実行が通った。agy は Windows 上で ACP・モデル選択・MCP 接続までは通ったが、通常起動側では `agy login --status` が認証切れ、会話が `Authentication required` になる。SSH のログオン側ではログイン済みでも、通常起動側は使えない。週間枠も Gemini・Claude/GPT とも 0%（それぞれ 12 月 25 日 17:45 頃・20:22 頃、日本時間まで）。
+- 本人操作待ち: to-fu の Windows デスクトップの PowerShell で `agy login` を実行し、ブラウザでログインする。完了後 `agy login --status`、画面の Antigravity のモデル一覧を確認。実際の返答・画像・MCP は枠の回復後に試す。確認一覧 `~/.local/state/agent-mode/queue/2026-12-21/unibridge-29fcc31b.md` に記録。
+- 戻す場合: 仕事が無いことを確かめて `C:\Users\MoomA\ub-app\install\unibridge.exe --quit`、現在の `install` の `packages`・`frontend`・`unity-editor`・`tool-data` を別名で退避し、`C:\Users\MoomA\ub-app\install-prev-20261123-lib` の同名 4 フォルダを戻し、`C:\Users\MoomA\ub-app\start-app.ps1` で起動。これは直前の `9fc31fb`。前の退避は `install-prev-20261123-lib2`、さらにその前の退避は `install-prev-preserved-20261221`。設定・データは移さない。
+- ビルド・入れ替え・確認用の scheduled task とローカルの SSH 転送は終了。ビルド前の `stage-lib` は `stage-lib-before-20261221` に残した。
 
 ## 2026-12-21: AI パネルの複数エージェント対応
 
@@ -26,7 +34,7 @@ unibridge（Web の画面から to-fu の Unity で VRChat のアバター・ワ
     - **画面（日本語・英語両対応）**: `MigrationPanel.tsx` / `MigrationSafetyTab.tsx` / `MigrationExportTab.tsx` / `MigrationImportTab.tsx`、設定パネル「環境移行」グループ、プロジェクトパネル「移行前チェック」ボタン。
   - 追加した検証: `dev/checks/migration-safety.check.mts`、`dev/checks/migration-bundle.check.mts`、`dev/checks/i18n.check.mts`、`dev/checks/lifecycle.check.mts`、および使い捨てサーバー＋ Chromium による Playwright E2E＋`glitch_web.sh` 検査。
   - 夜間モードの仮決定（秘密情報除外＋チェックリスト形式・`librarySnapshot` 既定オフ等）は `~/.local/state/agent-mode/queue/2026-12-12/unibridge-571479b8.md` に記録。
-- **to-fu の本番は 2026-12-10 11:10 に 9fc31fb（0.1.6）を反映済み**（`scripts/deploy-tofu-lib.sh`。直前の控えは `ub-app\install-prev-20261123-lib`）。appshelf にも 0.1.6（build 202612101112、commit 9fc31fb）を載せた（`dist/windows/`、git の外）。REQ-398 の変更はローカル commit のみで未反映・未 push。
+- 2026-12-10 に `9fc31fb`（0.1.6）を反映し、appshelf にも掲載した。to-fu はその後 `29fcc31` に更新済み（上の「to-fu への反映」）。appshelf は旧版のまま。
 - 0.1.6 の中身: 「FaceEmo を開く」の初回（起動役を作る・Unity が止まっている）で、空の Inspector のタブが FaceEmo の前に出るのを直した（`docs/decisions.md` 12-10）。
 - REQ-70 / REQ-101 / REQ-120 の確かめは済んだ（2026-12-10、to-fu の実物）:
   - FaceEmo: 帯と小窓は 2 つのダイアログとも出る（コールド起動で帯は約 38 秒、小窓は約 44 秒）。直した版でコールドの初回を手元の画面で 3 回、反映後に 1 回通した。
