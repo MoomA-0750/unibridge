@@ -66,9 +66,8 @@ assistantRouter.get("/models", async (c) => {
     // Windows desktop apps may start before the user's PowerShell profile adds
     // LocalAppData\agy\bin to PATH. Resolve the installed CLI directly there
     // so the model catalog uses the same executable as `agy login`.
-    const installedAgy = process.platform === "win32" && process.env.LOCALAPPDATA
-      ? path.join(process.env.LOCALAPPDATA, "agy", "bin", "agy.exe")
-      : "agy";
+    const localAppData = process.env.LOCALAPPDATA || (process.env.USERPROFILE ? path.join(process.env.USERPROFILE, "AppData", "Local") : "");
+    const installedAgy = process.platform === "win32" && localAppData ? path.join(localAppData, "agy", "bin", "agy.exe") : "agy";
     const bin = process.env.AGY_BIN || (installedAgy !== "agy" && fs.existsSync(installedAgy) ? installedAgy : "agy");
     const { stdout } = await promisify(execFile)(bin, ["models"], { timeout: 15_000, maxBuffer: 512_000 });
     const models = new Map<string, string>();

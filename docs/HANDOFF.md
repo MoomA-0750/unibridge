@@ -2,7 +2,7 @@
 
 ## 2026-12-21: Windows で agy のモデル一覧を解決
 
-- ログイン後、to-fu の SSH からは `agy login --status` と `agy models` が成功する一方、Unibridge の `/api/assistant/models` では `agy: []` のまま。Windows GUI アプリ起動時の PATH に `agy.exe` の場所が含まれないと判断し、標準インストール先 `%LOCALAPPDATA%\agy\bin\agy.exe` を直接使う変更を実装。`AGY_BIN` は引き続き優先する。
+- ログイン後、to-fu の SSH からは `agy login --status` と `agy models` が成功する一方、Unibridge の `/api/assistant/models` では `agy: []` のまま。Windows GUI アプリ起動時の PATH に依存しないよう、標準インストール先 `%LOCALAPPDATA%\agy\bin\agy.exe` を直接使う変更を実装。`LOCALAPPDATA` が無い場合は `USERPROFILE\AppData\Local` から組み立て、`AGY_BIN` は引き続き優先する。
 - backend の型検査と既存 multi-agent check は通過。変更を to-fu に反映し、実 API の一覧を再確認する。
 
 ## 2026-12-21: to-fu への反映
