@@ -416,6 +416,8 @@ export function AssistantPanel() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [session, setSession] = useState<AssistantSession | null>(null);
   const [newAgent, setNewAgent] = useState<AssistantAgent>("claude");
+  const [agentModel, setAgentModel] = useState("");
+  const modelSessionRef = useRef<string | null>(null);
   const activeAgent = currentId ? (session?.agent ?? "claude") : newAgent;
   // 送る前の文は、ページを更新しても残す
   const [draft, setDraft] = useSessionState("unibridge.assistant.draft");
@@ -587,6 +589,7 @@ export function AssistantPanel() {
           return;
         }
         const s = got;
+        if (modelSessionRef.current !== currentId) { setAgentModel(s.agentModel ?? ""); modelSessionRef.current = currentId; }
         etag = s.etag;
         isRunning = s.running;
         setSession(s);
@@ -664,6 +667,7 @@ export function AssistantPanel() {
   };
 
   const select = (id: string | null) => {
+    modelSessionRef.current = null;
     setCurrentId(id);
     setSession(null);
     setDeleteArmed(false);
@@ -672,6 +676,7 @@ export function AssistantPanel() {
   };
 
   const newSession = async () => {
+    setNewAgent(activeAgent);
     select(null);
     setAttachments([]);
   };
@@ -694,7 +699,7 @@ export function AssistantPanel() {
         id = s.id;
         select(id);
       }
-      await sendAssistantMessage(id, text, mode, images, choice);
+      await sendAssistantMessage(id, text, mode, images, choice, activeAgent === "claude" ? undefined : agentModel);
       if (override === undefined) {
         setDraft("");
         setAttachments([]);
@@ -720,7 +725,6 @@ export function AssistantPanel() {
   const [choice, setChoice] = useState<AssistantChoice>(readChoice);
   const fileRef = useRef<HTMLInputElement>(null);
   const attach = async (files: Iterable<File>) => {
-    if (activeAgent !== "claude") return;
     const list = [...files].filter((f) => f.type.startsWith("image/")).slice(0, 8 - attachments.length);
     if (!list.length) return;
     setAttaching(true);
@@ -837,11 +841,6 @@ export function AssistantPanel() {
         </div>
       )}
       <div className={styles.assistantSessions}>
-        <select aria-label={t("assistant.agent")} value={activeAgent} disabled={!!currentId} onChange={(e) => { setNewAgent(e.target.value as AssistantAgent); setAttachments([]); }}>
-          <option value="claude">Claude</option>
-          <option value="codex">Codex</option>
-          <option value="agy">Antigravity</option>
-        </select>
         <button
           type="button"
           className={`${styles.button} ${styles.buttonSm} ${styles.assistantSessionSelect}`}
@@ -982,7 +981,7 @@ export function AssistantPanel() {
             <button
               type="button"
               className={styles.composerIconButton}
-              disabled={activeAgent !== "claude" || attaching || attachments.length >= 8}
+              disabled={attaching || attachments.length >= 8}
               onClick={() => fileRef.current?.click()}
               aria-label={t("assistant.attach")}
               title={t(attaching ? "assistant.attaching" : "assistant.attach")}
@@ -1048,9 +1047,9 @@ export function AssistantPanel() {
           </div>
         </div>
         <div className={styles.composerMeta}>
-          {activeAgent === "claude" && <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={session?.model} />}
+          <ModelEffortMenu choice={choice} onChange={setChoice} runningModel={session?.model} agent={activeAgent} agentModel={agentModel} onAgentModel={(agent, model) => { if (agent !== activeAgent) { select(null); setNewAgent(agent); } setAgentModel(model); }} />
           {/* 許可の扱い（Claude Code と同じ並び）。既定は Auto */}
-          {activeAgent === "claude" && <ModeMenu mode={mode} onChange={setMode} />}
+          {activeAgent !== "codex" && <ModeMenu mode={mode} onChange={setMode} />}
           {/* ★`(整理中 || 大きさ) && …` と書いていて、大きさが 0 の会話では式が数の 0 になり、輪の代わりに「0」の字だけが
               出て押せなかった（2026-11-19、本人の指摘）。会話があれば、0 でも輪を出す */}
           {/* 新しい会話でも最初から空の輪を出す（2026-11-19、本人の頼み） */}
@@ -1064,7 +1063,7 @@ export function AssistantPanel() {
             />}
         </div>
         {/* 初めての人向けの説明。会話が始まったら出さない（スマホでは会話の場所が狭くなる） */}
-        {messages?.length === 0 && <p className={styles.previewHint}>{t(activeAgent === "claude" ? "assistant.note" : "assistant.other_note")}</p>}
+        {messages?.length === 0 && <p className={styles.previewHint}>{t(activeAgent === "claude" ? "assistant.note" : activeAgent === "codex" ? "assistant.codex_note" : "assistant.agy_note")}</p>}
       </div>
     </div>
   );

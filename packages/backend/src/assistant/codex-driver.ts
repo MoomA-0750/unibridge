@@ -106,9 +106,16 @@ export class CodexDriver {
     return this.thread;
   }
 
-  async sendMessage(text: string): Promise<void> {
+  async listModels(): Promise<{ id: string; name: string }[]> {
+    await this.request("initialize", { clientInfo: { name: "unibridge", title: "unibridge", version: "1" } });
+    this.send({ method: "initialized" });
+    const result = await this.request("model/list", { limit: 100 });
+    return (Array.isArray(result.data) ? result.data : []).map(object).filter((v) => typeof v.model === "string" && typeof v.displayName === "string" && v.hidden !== true).map((v) => ({ id: v.model as string, name: v.displayName as string }));
+  }
+
+  async sendMessage(text: string, images: { mime: string; data: string }[] = [], model?: string): Promise<void> {
     if (!this.thread) throw new Error("Codex thread is not started");
-    await this.request("turn/start", { threadId: this.thread, input: [{ type: "text", text }] });
+    await this.request("turn/start", { threadId: this.thread, input: [{ type: "text", text }, ...images.map((image) => ({ type: "image", url: `data:${image.mime};base64,${image.data}` }))], ...(model ? { model } : {}) });
   }
 
   async interrupt(): Promise<void> {

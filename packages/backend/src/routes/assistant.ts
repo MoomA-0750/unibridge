@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { CodexDriver } from "../assistant/codex-driver.js";
 import { Hono } from "hono";
 import { config } from "../config.js";
 import { zValidator } from "@hono/zod-validator";
@@ -53,6 +56,27 @@ assistantRouter.get("/defaults", (c) => {
   });
 });
 
+// Read the local CLIs' current catalog; unavailable CLIs return an empty list, not guessed models.
+assistantRouter.get("/models", async (c) => {
+  const codex = async () => {
+    const driver = new CodexDriver(() => {});
+    try { return await driver.listModels(); } finally { driver.close(); }
+  };
+  const agy = async () => {
+    const { stdout } = await promisify(execFile)(process.env.AGY_BIN || "agy", ["models"], { timeout: 15_000, maxBuffer: 512_000 });
+    const models = new Map<string, string>();
+    for (const line of stdout.split(/\r?\n/)) {
+      const [slug, name] = line.split("\t");
+      if (!slug || !name || !/^[a-zA-Z0-9._-]+$/.test(slug)) continue;
+      const id = slug.replace(/-(low|medium|high|xhigh)$/, "");
+      models.set(id, name.replace(/\s*\((Low|Medium|High|XHigh)\)$/, ""));
+    }
+    return [...models].map(([id, name]) => ({ id, name }));
+  };
+  const [a, b] = await Promise.allSettled([codex(), agy()]);
+  return c.json({ codex: a.status === "fulfilled" ? a.value : [], agy: b.status === "fulfilled" ? b.value : [] });
+});
+
 assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), running: runningSessionId() }));
 
 // 使用量の上限（5時間・週。Claude Code が返答の中で知らせた最後のもの）。入力欄の下の輪から見る
@@ -100,21 +124,21 @@ assistantRouter.post(
       // 入力欄の下で選んだモデル・Effort（省けば Claude Code の既定）
       model: z.enum(ASSISTANT_MODELS).optional(),
       effort: z.enum(ASSISTANT_EFFORTS).optional(),
+      agentModel: z.string().max(120).regex(/^[a-zA-Z0-9._-]*$/).optional(),
     }),
   ),
   (c) => {
     // ★同じ会話が返答中なら、その返答に流し込む（Claude Code のキューと同じ）。別の会話が返答中なら断る
     const busy = runningSessionId();
     if (busy && busy !== c.req.param("id")) return c.json(apiError("assistant_busy"), 409);
-    const { message: text, mode, images, model, effort } = c.req.valid("json");
+    const { message: text, mode, images, model, effort, agentModel } = c.req.valid("json");
     const selected = sessionView(c.req.param("id"));
-    if (selected?.agent && selected.agent !== "claude" && images?.length) return c.json({ error: "Images are not supported by this agent yet" }, 400);
     const message = [text.trim(), ...(images ?? []).map((id) => `[[unibridge-image:${id}]]`)].filter(Boolean).join("\n\n");
     if (!message) return c.json({ error: "empty message" }, 400);
     const project = getCurrentProject();
     if (selected?.agent && selected.agent !== "claude" && selected.projectId !== (project?.id ?? null)) return c.json(apiError("project_switched"), 409);
     try {
-      askAssistant(c.req.param("id"), message, selected?.agent && selected.agent !== "claude" ? "manual" : mode, project ? { id: project.id, name: project.name, path: project.path } : null, { model, effort });
+      askAssistant(c.req.param("id"), message, selected?.agent === "codex" ? "manual" : mode, project ? { id: project.id, name: project.name, path: project.path } : null, { model, effort }, agentModel);
     } catch (e) {
       if (e instanceof Error && e.message === "assistant_busy") return c.json(apiError("assistant_busy"), 409);
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 404);

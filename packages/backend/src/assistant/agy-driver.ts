@@ -69,6 +69,10 @@ export class AgyDriver {
     if (params.sessionId !== this.session) return;
     const update = object(params.update);
     const content = object(update.content);
+    if ((update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") && typeof update.toolCallId === "string") {
+      if (update.sessionUpdate === "tool_call") this.onEvent({ type: "tool", id: update.toolCallId, name: typeof update.title === "string" ? update.title : "tool", input: object(update.rawInput) });
+      if (update.status === "completed" || update.status === "failed") this.onEvent({ type: "tool_result", id: update.toolCallId, ok: update.status === "completed" });
+    }
     if (update.sessionUpdate === "agent_message_chunk" && content.type === "text" && typeof content.text === "string") {
       this.onEvent({ type: "text", text: content.text });
     }
@@ -79,7 +83,7 @@ export class AgyDriver {
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(error); }
     this.pending.clear();
   }
-  async start(cwd: string, servers: AcpMcpServer[], resumeId?: string): Promise<string> {
+  async start(cwd: string, servers: AcpMcpServer[], resumeId?: string, model?: string, mode = "default"): Promise<string> {
     const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "unibridge", version: "1" } });
     if (init.protocolVersion !== 1) throw new Error("Unsupported agy ACP version");
     if (resumeId && object(init.agentCapabilities).loadSession !== true) throw new Error("agy cannot resume this session");
@@ -89,13 +93,14 @@ export class AgyDriver {
       const id = resumeId ?? result.sessionId;
       if (typeof id !== "string" || !id) throw new Error("agy returned no session ID");
       this.session = id;
-      await this.request("session/set_mode", { sessionId: id, modeId: "default" });
+      await this.request("session/set_mode", { sessionId: id, modeId: mode });
+      if (model) await this.request("session/set_config_option", { sessionId: id, configId: "model", value: model });
       return id;
     } finally { this.loading = false; }
   }
-  async sendMessage(text: string): Promise<void> {
+  async sendMessage(text: string, images: { mime: string; data: string }[] = []): Promise<void> {
     if (!this.session) throw new Error("agy session is not started");
-    const result = await this.request("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text }] }, 60 * 60_000);
+    const result = await this.request("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text }, ...images.map((image) => ({ type: "image", mimeType: image.mime, data: image.data }))] }, 60 * 60_000);
     const reason = result.stopReason;
     this.onEvent(reason === "end_turn" ? { type: "done" } : { type: "done", error: String(reason ?? "agy failed") });
   }

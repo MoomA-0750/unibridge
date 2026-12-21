@@ -2300,6 +2300,7 @@ export type AssistantSession = {
   etag?: string;
   id: string;
   agent?: AssistantAgent;
+  agentModel?: string;
   title: string;
   projectId: string | null;
   messages: AssistantMessage[];
@@ -2332,6 +2333,10 @@ export function fetchAssistantSessions(): Promise<{ sessions: AssistantSessionSu
 }
 
 export type AssistantAgent = "claude" | "codex" | "agy";
+export type AssistantModels = { codex: { id: string; name: string }[]; agy: { id: string; name: string }[] };
+export function fetchAssistantModels(): Promise<AssistantModels> {
+  return request("/api/assistant/models", { cache: "no-store" });
+}
 export function createAssistantSession(agent: AssistantAgent = "claude"): Promise<AssistantSession> {
   return request("/api/assistant/sessions", { method: "POST", body: JSON.stringify({ agent }) });
 }
@@ -2361,10 +2366,11 @@ export function sendAssistantMessage(
   mode: AssistantMode,
   images?: string[],
   choice?: AssistantChoice,
+  agentModel?: string,
 ): Promise<{ ok: boolean }> {
   return request(`/api/assistant/sessions/${encodeURIComponent(id)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ message, mode, ...(images?.length ? { images } : {}), ...(choice?.model ? { model: choice.model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}) }),
+    body: JSON.stringify({ message, mode, ...(images?.length ? { images } : {}), ...(choice?.model ? { model: choice.model } : {}), ...(choice?.effort ? { effort: choice.effort } : {}), ...(agentModel !== undefined ? { agentModel } : {}) }),
   });
 }
 

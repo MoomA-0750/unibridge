@@ -2,6 +2,8 @@
 export type AgentEvent =
   | { type: "session"; id: string }
   | { type: "text"; text: string }
+  | { type: "tool"; id: string; name: string; input: Record<string, unknown> }
+  | { type: "tool_result"; id: string; ok: boolean }
   | { type: "done"; error?: string };
 
 type ObjectValue = Record<string, unknown>;
@@ -47,6 +49,13 @@ export function codexEvents(value: unknown): AgentEvent[] {
   const params = object(frame.params);
   if (frame.method === "item/agentMessage/delta" && typeof params.delta === "string") {
     return [{ type: "text", text: params.delta }];
+  }
+  if (frame.method === "item/started" || frame.method === "item/completed") {
+    const item = object(params.item);
+    if (item.type === "mcpToolCall" && typeof item.id === "string" && typeof item.tool === "string") {
+      if (frame.method === "item/started") return [{ type: "tool", id: item.id, name: item.server === "unibridge" ? `mcp__unibridge__${item.tool}` : item.tool, input: object(item.arguments) }];
+      return [{ type: "tool_result", id: item.id, ok: item.status === "completed" && !item.error }];
+    }
   }
   if (frame.method === "turn/completed") {
     const turn = object(params.turn);

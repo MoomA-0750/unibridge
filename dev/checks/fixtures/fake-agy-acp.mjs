@@ -1,12 +1,19 @@
 #!/usr/bin/env node
 import readline from "node:readline";
+import fs from "node:fs";
+if (process.argv[2] === "models") {
+  process.stdout.write("gemini-test-high\tGemini Test (High)\ngemini-test-low\tGemini Test (Low)\n");
+  process.exit(0);
+}
 const send = (frame) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
 let promptId;
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const req = JSON.parse(line);
+  if (process.env.FAKE_AGENTS_LOG) fs.appendFileSync(process.env.FAKE_AGENTS_LOG, JSON.stringify(req) + "\n");
   if (req.method === "initialize") send({ id: req.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
   if (req.method === "session/new") send({ id: req.id, result: { sessionId: "agy1" } });
   if (req.method === "session/set_mode") send({ id: req.id, result: {} });
+  if (req.method === "session/set_config_option") send({ id: req.id, result: {} });
   if (req.method === "session/load") {
     send({ method: "session/update", params: { sessionId: req.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old" } } } });
     send({ id: req.id, result: {} });

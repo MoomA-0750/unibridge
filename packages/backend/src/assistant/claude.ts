@@ -147,6 +147,7 @@ type Running = {
   release: () => void;
   /** 標準入力を閉じる（プロセスが終わり、backlog があれば次のプロセスで送る） */
   closeInput: () => void;
+  interrupt?: () => void;
   /** 返答の合間に会話を整理している（/compact の結果がまだ来ていない） */
   compacting: boolean;
   /** 返答の合間に、新しい会話へ渡す要点を書かせている（結果が来たら Claude Code の会話を替える） */
@@ -308,6 +309,7 @@ function denyPermissionsOf(r: Running): void {
 export type AssistantSession = {
   id: string;
   agent?: "claude" | "codex" | "agy";
+  agentModel?: string;
   /** 一覧に出す名前（最初の発言から作る） */
   title: string;
   /** 結び付けたプロジェクト（無ければプロジェクトの外の作業フォルダで動く） */
@@ -617,6 +619,12 @@ export function cancelAssistant(sessionId?: string): boolean {
     return true;
   }
   denyPermissionsOf(r);
+  if (r.interrupt) {
+    r.interrupting = true;
+    r.interrupt();
+    setTimeout(() => { if (!r.superseded && r.interrupting) { r.killed = true; r.child.kill("SIGTERM"); } }, 8000).unref();
+    return true;
+  }
   if (!r.inputOpen) {
     r.killed = true;
     r.child.kill("SIGTERM");
@@ -687,7 +695,11 @@ function childEnv(): NodeJS.ProcessEnv {
  * 同じ会話が返答中なら、その返答に流し込む（Claude Code が区切りで取り込む）。別の会話が返答中なら断る。
  * openProject は、いま unibridge で開いているプロジェクト（Unity の道具と取り込みはこれに対して動く）
  */
-export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject, choice?: AssistantChoice): void {
+export function askAssistant(sessionId: string, message: string, mode: AssistantMode, openProject: OpenProject, choice?: AssistantChoice, agentModel?: string): void {
+  if (agentModel !== undefined) {
+    const s = liveSessions.get(sessionId) ?? loadSession(sessionId);
+    if (s) { s.agentModel = agentModel || undefined; saveSession(s); }
+  }
   // 選んだモデル・Effort は会話に覚える（起動するときに読む。区切りで起動し直すときも同じものを使う）
   if (choice) {
     const s = liveSessions.get(sessionId) ?? loadSession(sessionId);
@@ -888,6 +900,19 @@ function userContent(message: string): string | Record<string, unknown>[] {
   return blocks;
 }
 
+function otherContent(message: string): { text: string; images: { mime: string; data: string }[] } {
+  const ids = [...message.matchAll(IMAGE_MARK)].map((m) => m[1]);
+  if (ids.length > 8) throw new Error("Too many attached images");
+  const images = ids.map((id) => {
+    for (const [ext, mime] of [["jpg", "image/jpeg"], ["png", "image/png"]] as const) {
+      const file = path.join(config.configDir, "assistant", "images", `${id}.${ext}`);
+      if (fs.existsSync(file)) return { mime, data: fs.readFileSync(file).toString("base64") };
+    }
+    throw new Error("Attached image is unavailable");
+  });
+  return { text: message.replace(IMAGE_MARK, "").trim() || "Please describe the attached image.", images };
+}
+
 function newReplyId(): string {
   return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -907,7 +932,7 @@ const liveSessions = new Map<string, AssistantSession>();
 /** Codex and agy run one turn per process; queued messages start a new process on the same session. */
 function startOtherRun(session: AssistantSession, message: string, mode: AssistantMode, openProject: OpenProject): void {
   const now = new Date().toISOString();
-  if (!session.title) session.title = shortTitle(message.replace(/\s+/g, " ").trim()) || IMAGE_ONLY_TITLE;
+  if (!session.title) session.title = shortTitle(message.replace(IMAGE_MARK, "").replace(/\s+/g, " ").trim()) || IMAGE_ONLY_TITLE;
   session.messages.push({ role: "user", text: message, at: now });
   const reply: AssistantMessage = { id: newReplyId(), role: "assistant", text: "", tools: [], at: now };
   session.messages.push(reply);
@@ -929,7 +954,8 @@ function startOtherRun(session: AssistantSession, message: string, mode: Assista
       if (r.superseded) return;
       r.superseded = true;
       r.turnActive = false;
-      if (error) reply.error = r.killed ? "cancelled" : error;
+      if (r.killed || r.interrupting) reply.error = "cancelled";
+      else if (error) reply.error = error;
       reply.text = reply.text.trim();
       const queued = [...r.backlog];
       delete session.queued;
@@ -943,6 +969,8 @@ function startOtherRun(session: AssistantSession, message: string, mode: Assista
   const onEvent = (event: import("./agent-events.js").AgentEvent) => {
     if (r.superseded) return;
     if (event.type === "text") { reply.text += event.text; session.updatedAt = new Date().toISOString(); saveSession(session); }
+    if (event.type === "tool") { reply.tools!.push({ id: event.id, name: event.name, summary: summarize(event.name, event.input) }); session.updatedAt = new Date().toISOString(); saveSession(session); }
+    if (event.type === "tool_result") { const tool = reply.tools!.find((x) => x.id === event.id); if (tool) tool.ok = event.ok; session.updatedAt = new Date().toISOString(); saveSession(session); }
     if (event.type === "done") finish(event.error);
   };
   const onPermission = async (request: import("./agy-driver.js").AcpPermission): Promise<string | null> => {
@@ -964,6 +992,7 @@ function startOtherRun(session: AssistantSession, message: string, mode: Assista
     sessionId: session.id, child: driver.process, killed: false, interrupting: false, inputOpen: false,
     inFlight: [], backlog: [], mode, openProject, turnActive: true, superseded: false, compacting: false, handingOff: false,
     write: () => {}, closeInput: () => {},
+    interrupt: () => { if (driver instanceof CodexDriver) void driver.interrupt().catch(() => {}); else driver.cancel(); },
     emit: (event) => {
       if (event.type === "permission") reply.tools!.push({ id: event.permission.id, name: "permission", summary: event.permission.summary });
       if (event.type === "permission_decided") { const p = reply.tools!.find((x) => x.id === event.id); if (p) p.ok = event.allow; }
@@ -977,15 +1006,20 @@ function startOtherRun(session: AssistantSession, message: string, mode: Assista
   void (async () => {
     try {
       const previous = session.sessionId;
+      const model = session.agentModel;
+      const content = otherContent(message);
       const id = driver instanceof CodexDriver
         ? await driver.start(cwd, previous ?? undefined, { mcp_servers: { unibridge: { command: process.execPath, args: [MCP_SCRIPT], env } } })
-        : await driver.start(cwd, [{ name: "unibridge", command: process.execPath, args: [MCP_SCRIPT], env: Object.entries(env).map(([name, value]) => ({ name, value })) }], previous ?? undefined);
+        : await driver.start(cwd, [{ name: "unibridge", command: process.execPath, args: [MCP_SCRIPT], env: Object.entries(env).map(([name, value]) => ({ name, value })) }], previous ?? undefined, model, ({ manual: "default", acceptEdits: "accept-edits", auto: "auto", plan: "plan" })[mode]);
       if (r.superseded) return;
       session.sessionId = id;
       saveSession(session);
+      if (r.interrupting) { finish("cancelled"); return; }
       const context = openProject ? `Open project: ${openProject.name}` : "No Unity project is open.";
       const guide = SYSTEM_PROMPT.replace("「Claude」パネル", "「AI」パネル").replace("Skill の道具でその skill を読んでください", "get_guide の topic にその名前を渡して手順を読んでください");
-      await driver.sendMessage(previous ? message : `${guide}\n\n${context}\n\n${message}`);
+      const prompt = previous ? content.text : `${guide}\n\n${context}\n\n${content.text}`;
+      if (driver instanceof CodexDriver) await driver.sendMessage(prompt, content.images, model);
+      else await driver.sendMessage(prompt, content.images);
       await finished;
     } catch (error) { finish(error instanceof Error ? error.message : String(error)); }
   })();

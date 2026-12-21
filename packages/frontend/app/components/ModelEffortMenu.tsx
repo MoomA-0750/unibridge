@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ASSISTANT_EFFORTS, ASSISTANT_MODELS, ASSISTANT_MODES, fetchAssistantDefaults, type AssistantChoice, type AssistantMode } from "@/lib/api";
+import { ASSISTANT_EFFORTS, ASSISTANT_MODELS, ASSISTANT_MODES, fetchAssistantDefaults, fetchAssistantModels, type AssistantAgent, type AssistantModels, type AssistantChoice, type AssistantMode } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 import { useT } from "../context/LocaleContext";
 import { Icon } from "./Icon";
@@ -66,14 +66,27 @@ export function ModelEffortMenu({
   choice,
   onChange,
   runningModel,
+  agent,
+  agentModel,
+  onAgentModel,
 }: {
   choice: AssistantChoice;
   onChange: (c: AssistantChoice) => void;
   /** 今返答している Claude のモデルの id（claude-opus-5-5 など。名前と Effort の既定を決めるため） */
   runningModel?: string;
+  agent: AssistantAgent;
+  agentModel: string;
+  onAgentModel: (agent: AssistantAgent, model: string) => void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [catalog, setCatalog] = useState<AssistantModels | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    fetchAssistantModels().then((models) => { if (alive) setCatalog(models); }).catch(() => { if (alive) setCatalog({ codex: [], agy: [] }); });
+    return () => { alive = false; };
+  }, [open]);
   // ★上に開くメニューが、狭いパネルでは画面上のメニューバーの下に隠れて、上の項目を選べなかった（2026-11-19 の点検）。
   //   開くときに、ボタンの上からメニューバーの下までの高さに収め、はみ出す分は中でスクロールする
   const [maxH, setMaxH] = useState<number | undefined>(undefined);
@@ -136,22 +149,24 @@ export function ModelEffortMenu({
           setOpen((v) => !v);
         }}
       >
-        <span>{nameOf(model)}</span>
-        <span className={styles.modelMenuEffort}>{t(`assistant.effort_${effort}`)}</span>
+        <span>{agent === "claude" ? `Claude · ${nameOf(model)}` : `${agent === "codex" ? "Codex" : "Antigravity"} · ${catalog?.[agent].find((x) => x.id === agentModel)?.name ?? (agentModel || t("assistant.model_default"))}`}</span>
+        {agent === "claude" && <span className={styles.modelMenuEffort}>{t(`assistant.effort_${effort}`)}</span>}
         <Icon name="chevronDown" size={12} />
       </button>
       {open && (
         <div className={styles.modelMenu} role="menu" aria-label={t("assistant.model_menu")} style={maxH ? { maxHeight: maxH } : undefined}>
+          <div className={styles.modelMenuEffortRow}>Claude Code</div>
           {ASSISTANT_MODELS.map((m) => (
             <button
               key={m}
               type="button"
               role="menuitemradio"
-              aria-checked={model === m}
+              aria-checked={agent === "claude" && model === m}
               className={styles.modelMenuItem}
               onClick={() => {
                 // 既定と同じものを選んだら「選んでいない」に戻す（既定が変われば付いていく）
                 set({ ...choice, model: m === defaultModel ? undefined : m });
+                onAgentModel("claude", "");
                 setOpen(false);
               }}
             >
@@ -159,9 +174,22 @@ export function ModelEffortMenu({
                 {nameOf(m)}
                 {m === defaultModel && tag}
               </span>
-              {model === m && <Icon name="check" />}
+              {agent === "claude" && model === m && <Icon name="check" />}
             </button>
           ))}
+          {(["codex", "agy"] as const).map((provider) => (
+            <div key={provider}>
+              <div className={styles.modelMenuSeparator} role="separator" />
+              <div className={styles.modelMenuEffortRow}>{provider === "codex" ? "Codex" : "Antigravity"}</div>
+              {[{ id: "", name: t("assistant.model_default") }, ...(catalog?.[provider] ?? [])].map((entry) => (
+                <button key={entry.id} type="button" role="menuitemradio" aria-checked={agent === provider && agentModel === entry.id} className={styles.modelMenuItem} onClick={() => { onAgentModel(provider, entry.id); setOpen(false); }}>
+                  <span>{entry.name}</span>{agent === provider && agentModel === entry.id && <Icon name="check" />}
+                </button>
+              ))}
+              {catalog && catalog[provider].length === 0 && <div className={styles.usageNote}>{t("assistant.models_unavailable")}</div>}
+            </div>
+          ))}
+          {agent === "claude" && <>
           <div className={styles.modelMenuSeparator} role="separator" />
           {/* ★Effort を縦に開くと、パネルの上で一覧が切れた（2026-11-19）。横に並べて選ぶ */}
           <div className={styles.modelMenuEffortRow}>
@@ -182,6 +210,7 @@ export function ModelEffortMenu({
             ))}
           </div>
           <div className={styles.usageNote}>{t("assistant.model_note")}</div>
+          </>}
         </div>
       )}
     </span>

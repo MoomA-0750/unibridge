@@ -21,14 +21,32 @@ try {
   assert.equal((await created.json()).agent, "codex");
   const invalid = await assistantRouter.request("/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: "unknown" }) });
   assert.equal(invalid.status, 400);
+  const catalog = await (await assistantRouter.request("/models")).json();
+  assert.deepEqual(catalog.codex, [{ id: "model1", name: "Model 1" }]);
+  assert.deepEqual(catalog.agy, [{ id: "gemini-test", name: "Gemini Test" }]);
   for (const agent of ["codex", "agy"] as const) {
+    const log = path.join(dir, `${agent}.log`);
+    process.env.FAKE_AGENTS_LOG = log;
+    fs.mkdirSync(path.join(dir, "assistant", "images"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "assistant", "images", "abc.jpg"), Buffer.from("picture"));
     const session = m.createSession(null, agent);
-    m.askAssistant(session.id, "first", "manual", null);
+    m.askAssistant(session.id, "first\n\n[[unibridge-image:abc]]", "manual", null, undefined, "model1");
     await wait(() => !m.sessionView(session.id)!.running);
     let view = m.sessionView(session.id)!;
     assert.equal(view.agent, agent);
     assert.equal(view.messages[1].text, "hello");
     assert.equal(view.messages[1].error, undefined);
+    const frames = fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    if (agent === "codex") {
+      const turn = frames.find((v) => v.method === "turn/start");
+      assert.equal(turn.params.model, "model1");
+      assert.equal(turn.params.input[1].url, `data:image/jpeg;base64,${Buffer.from("picture").toString("base64")}`);
+    } else {
+      assert.equal(frames.find((v) => v.method === "session/set_config_option").params.value, "model1");
+      assert.equal(frames.find((v) => v.method === "session/set_mode").params.modeId, "default");
+      const prompt = frames.find((v) => v.method === "session/prompt");
+      assert.deepEqual(prompt.params.prompt[1], { type: "image", mimeType: "image/jpeg", data: Buffer.from("picture").toString("base64") });
+    }
     assert.ok(view.sessionId);
     const previous = view.sessionId;
     m.askAssistant(session.id, "second", "manual", null);
@@ -38,6 +56,7 @@ try {
     assert.equal(view.messages[3].text, "hello");
     assert.equal(view.messages[3].error, undefined);
   }
+  delete process.env.FAKE_AGENTS_LOG;
   process.env.FAKE_DELAY = "250";
   const queued = m.createSession(null, "codex");
   m.askAssistant(queued.id, "first", "manual", null);
