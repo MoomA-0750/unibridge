@@ -1,5 +1,10 @@
 # 引き継ぎ（今の状態。2026-12-21）
 
+## 2026-12-21: agy 認証エラーの原因調査
+
+- to-fu の agy 1.6.1 で、SSH は 23 件を取得（SSH_CLIENT/SSH_CONNECTION をプロセス内で除いても成功）。通常起動の対話型タスクは認証エラー。Windows 資格情報マネージャーの gemini:antigravity は通常起動側で存在し、SSH 側では見えない。ファイル式の認証保存先も存在する（内容・秘密情報は読んでいない）。
+- CLI ログの該当語だけを数えて比較した結果、通常起動側の失敗時には invalid_grant・expired・revoked があり、SSH の成功時には file-based がある。通常起動側の資格情報の更新が拒否されていることが原因と絞れた。Google 公式の類似報告 https://github.com/google-antigravity/antigravity-cli/issues/102 （認証保存先の違い）。既存の有効な SSH ログインを壊さないため、資格情報の削除・logout は未実施。通常の Windows デスクトップ側の CLI で再認証が必要。診断タスクは削除済み。
+
 ## 2026-12-21: 起動復旧
 
 - 本人から起動しないとの報告。to-fu の unibridge プロセスは存在せず、backend も接続拒否だった。対話型の一時タスクから `start-app.ps1` を起動して復旧。画面 `/ub-build` は `3911d29`、backend `/health` は正常（15:29 JST）。一時タスクは削除済み。停止の原因は未確定。
