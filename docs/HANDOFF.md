@@ -6,6 +6,7 @@
 - パネル名は日英の辞書と E2E のタブ選択を AI に変更し、仕様の節名を直した。表示以外は Claude のまま。
 - 未実装: Codex・agy の選択、起動、会話の保存・再開、イベント、キャンセル、画像、Unity の MCP、許可モードなど。現状はまだ両者を使えない。
 - 次: `packages/backend/src/assistant/claude.ts` と `routes/assistant.ts`、`AssistantPanel.tsx` を起点に各 CLI の仕様と MCP・許可の仕組みを確かめて実装し、既存会話の互換性と各エージェントの動作を試験する。`agy --help` は stream-json と resume を、`codex exec --help` は JSONL と resume を示すが、Claude と同じ形式とは限らない。
+- 流用の調査: `../camp/internal/session/codex.go` は app-server の会話再開・イベント・承認・中断の実装と試験があり、Codex 駆動の参考になる。`../ai-bridge/ai_bridge_codex.py`・`ai_bridge_agy.py` は Codex / agy のイベント処理と試験の参考になるが、同中継は会話を保存せず組み込み道具を無効にするため、Unity プロジェクトを操作するこのパネルにそのまま差し替えられない。`../cc-kit` は Claude の起動・記録の TypeScript 見本。Camp は Go、ai-bridge は Python なので TypeScript へ移す必要がある。Codex の MCP は Camp でも個別承認されない旨の注記があり、unibridge の許可の扱いを別に設計・検証する。
 - 検証済み: `node scripts/check-ui-wording.mjs`、`git diff --check`。E2E は未実行。以下は前回の引き継ぎ。
 
 ## 目的
