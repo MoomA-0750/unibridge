@@ -80,7 +80,10 @@ assistantRouter.get("/models", async (c) => {
     return [...models].map(([id, name]) => ({ id, name }));
   };
   const [a, b] = await Promise.allSettled([codex(), agy()]);
-  return c.json({ codex: a.status === "fulfilled" ? a.value : [], agy: b.status === "fulfilled" ? b.value : [] });
+  const agyError = b.status === "rejected" && b.reason instanceof Error
+    ? ((b.reason as Error & { stderr?: string; stdout?: string }).stderr || (b.reason as Error & { stdout?: string }).stdout || b.reason.message).slice(-500)
+    : null;
+  return c.json({ codex: a.status === "fulfilled" ? a.value : [], agy: b.status === "fulfilled" ? b.value : [], agyError });
 });
 
 assistantRouter.get("/sessions", (c) => c.json({ sessions: listSessions(), running: runningSessionId() }));
